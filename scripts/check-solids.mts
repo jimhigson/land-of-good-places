@@ -1064,21 +1064,36 @@ if (spacesInPart.length && !SKIP_CENSUS) {
   };
   const TOLERANCE = 0.15;
   /**
-   * **Where her body rests on it, when that is not under her feet.** Her body
-   * is a capsule: on the edge of a bench or a crate its rounded bottom rests
-   * on the edge with her middle off the top, her feet in the air beside it
-   * (the castle's crates: middle 0.30 m off a crate's corner, feet 0.35 m
-   * under its top). Under her feet there is then nothing drawn, rightly; what
-   * this clause asks — is the top she stands on drawn where it is solid — is
-   * asked where her body rests on it: a column on the solid within her
-   * radius whose solid top has its drawn top within {@link TOLERANCE}.
-   * Counted and said (with the furthest her middle was off it), never failed;
-   * a solid with no drawn top within tolerance anywhere under her still fails.
+   * **Where her body touches the solid she stands on**: the point of it nearest her bottom sphere's middle
+   * (`Collider.projectPoint` — her capsule is a round bottom on a stalk), when that sphere is within a few
+   * centimetres of resting on it. Her feet are the sphere's lowest point and her middle is over its middle, so
+   * on a narrow top (an ear's tip, a crate's corner, a battlement's crenel edge) her feet hang in the air beside
+   * the surface she rests on, a tolerance's worth or a half metre off its drawn top *under her feet* (RiPika's
+   * statue: feet 0.79 m over the drawn pet, resting on the tips of two ears). Asked there, at the contact, the
+   * drawn top is under the contact (in a small disc round it: a corner is where a ray straight down grazes the
+   * drawing) or it is not. Failing that, as before 10 Dec: any column of the solid within her radius, eight
+   * bearings at five radii, whose solid top has its drawn top (the tips of ears and crates' corners fall between them).
    */
+  const CONTACT_SLACK = 0.1;
+  const CONTACT_DISC = 0.05;
   const RINGS = [0.2, 0.3, 0.4, 0.5, 0.6];
   const _restUp = new Vector3();
+  const drawnWithin = (x: number, z: number, y: number): boolean => {
+    for (let k = -1; k < 8; k += 1) {
+      const a = (k / 8) * Math.PI * 2;
+      const px = k < 0 ? x : x + Math.cos(a) * CONTACT_DISC;
+      const pz = k < 0 ? z : z + Math.sin(a) * CONTACT_DISC;
+      const top = drawn.topAt(px, pz, y - 1.2, 2, 1.2 + 0.4, FOLIAGE);
+      if (top && Math.abs(top.y - y) <= TOLERANCE) return true; // flat-ok: both in this one column
+    }
+    return false;
+  };
   const restsOnDrawn = (at: Stand, solid: Collider): number | null => {
     const up = upFor(at.x, at.y, at.z, _restUp);
+    const centre = { x: at.x + up.x * PLAYER_RADIUS, y: at.y + up.y * PLAYER_RADIUS, z: at.z + up.z * PLAYER_RADIUS };
+    const near = solid.projectPoint(centre, false);
+    const gap = Math.hypot(near.point.x - centre.x, near.point.y - centre.y, near.point.z - centre.z);
+    if (gap <= PLAYER_RADIUS + CONTACT_SLACK && drawnWithin(near.point.x, near.point.z, near.point.y)) return Math.hypot(near.point.x - at.x, near.point.z - at.z); // flat-ok: both in this one column
     for (const r of RINGS) {
       for (let k = 0; k < 8; k += 1) {
         const a = (k / 8) * Math.PI * 2;
@@ -1129,7 +1144,7 @@ if (spacesInPart.length && !SKIP_CENSUS) {
     off.length === 0,
     `${measured} places she stood on a solid (one a metre per solid), measured against the drawn scene: ${off.length} more than ${TOLERANCE} m off the drawn top${off.length ? `, by kind:\n      ${[...byKind].map(([k, lines]) => `${k} ×${lines.length}: ${lines[0]}`).join('\n      ')}` : ''}`,
   );
-  note(`clause 2: ${perches} of the places she stood on a solid were her body resting on its edge, her feet off its top — its drawn top there where her body rests on it, within ${RINGS[RINGS.length - 1]} m of her middle (the furthest ${furthestPerch.toFixed(2)} m)`);
+  note(`clause 2: ${perches} of the places she stood on a solid were her body resting on its edge, her feet off its top — its drawn top there where her body rests on it, at the point of it her body touches, or on any column of it within ${RINGS[RINGS.length - 1]} m of her middle (the furthest ${furthestPerch.toFixed(2)} m)`);
   note(`clause 2 measured ${measured} of ${allTops.length} places she stood on a solid; ${foliage} were foliage-topped by ruling (${Object.entries(SOFT_TOPPED).map(([k, why]) => `${k}: ${why}`).join('; ')}); floors (${[...FLOOR_KINDS].join(', ')}) are not tops and are not measured here`);
 }
 
