@@ -5,6 +5,7 @@ import { hasWalk, type AssetHandle, type CreatureHandle } from '../../art/style/
 import type { Expression } from '../../art/style/faces';
 import { createJetpack, type JetpackHandle } from '../../art/models/jetpack';
 import { KID_HEIGHT } from '../../art/models/kid';
+import { BUILDING_STEP_UP } from '../../core/constants';
 import type { ShopItem } from '../../world/building/shops/catalogue';
 import type { PetBedSpot } from '../../world/hotel/Hotel';
 import { BED_POSE_X, BED_POSE_Y, posedBox, sleepingBox } from '../../world/hotel/petBedFit';
@@ -103,6 +104,35 @@ const BED_ARRIVE_RADIUS = 0.35;
  * lower one worth naming.
  */
 const BED_CLIMB_SECONDS = 0.8;
+
+/**
+ * **How fast a pet hops into its bed over the beds in front of it**, metres a
+ * second along the floor ({@link ParadeMember.hopIntoBed}). Jim, 10 Dec 2026:
+ * the pet beds stand 0.44 m apart and no pet fits between them, so a pet
+ * whose bed is behind another *hops over the other beds to reach its own*.
+ * Never quicker than the ordinary climb in ({@link BED_CLIMB_SECONDS}).
+ */
+const BED_HOP_SPEED = 3;
+
+/** The furthest, metres in plan, a pet hops into or out of its bed: two rows of beds, and a little. */
+const BED_HOP_REACH = 4;
+
+/** The highest, metres over its own feet, a pet hops: over a pet bed's canopy, never over a wall. */
+const BED_HOP_HIGHEST = 2.2;
+
+/** How far over the beds it hops clears them, metres. */
+const BED_HOP_CLEARANCE = 0.15;
+
+/** How often a pet on its way to a bed it cannot walk up to asks whether it can hop in from here, seconds. */
+const BED_HOP_ASK_SECONDS = 0.2;
+
+const _approach = /* @__PURE__ */ new Vector3();
+
+/** How far from its place in her line a companion is put down, at the most, before it waits in her backpack instead, metres. */
+const PLACE_FURTHEST = 3;
+
+/** How near its landing a hop's path is its own bed's middle, metres in plan: not hopped over, hopped into. */
+const BED_HOP_LANDING = 0.5;
 
 /** Where a pet is in {@link ParadeMember.goToBed}'s routine. */
 export type BedPhase = 'walking' | 'climbing' | 'asleep';
@@ -245,6 +275,12 @@ export class ParadeMember {
    * {@link ROOM_ASK_SECONDS}).
    */
   private waitingForRoom = false;
+  /**
+   * Whether its place in her line is on the line she has walked yet, so it
+   * may pop out of her backpack onto it: set by the parade every frame it
+   * waits. False keeps it in her backpack whatever room there is.
+   */
+  placeWalkedOut = true;
   private roomAskIn = 0;
   /** Where it stands aside to, and for how much longer ({@link stepAside}). */
   private readonly aside = new Vector3();
@@ -303,6 +339,30 @@ export class ParadeMember {
   };
   private phase_: BedPhase = 'walking';
   private climbTimer = 0;
+  /** How long this climb into bed takes: {@link BED_CLIMB_SECONDS}, or longer for a hop from further off. */
+  private climbSeconds = BED_CLIMB_SECONDS;
+  /** The height a hop into bed arcs over (the beds between); `-Infinity` for the ordinary climb in. */
+  private climbOver = Number.NEGATIVE_INFINITY;
+  /**
+   * Whether its body can stand on its bed's run-up spot, people aside:
+   * `false` when the next row's bed is too close in front of it for this
+   * animal to fit between, so it hops in instead. `null` until asked.
+   */
+  private runUpFits: boolean | null = null;
+  /**
+   * Where it hops into that bed from, and back out to: the nearest floor
+   * straight out from the bed's open side that its body fits on, people
+   * aside, within {@link BED_HOP_REACH}. `null` when the run-up fits, or
+   * nothing does.
+   */
+  private hopSpot: Vector3 | null = null;
+  private hopAskIn = 0;
+  /** A hop back out of bed under way: how long it takes, and how far through it is (`0` = none). */
+  private hopOutSeconds = 0;
+  private hopOutTimer = 0;
+  private hopOutOver = 0;
+  private readonly hopOutFrom = new Vector3();
+  private readonly hopOutTo = new Vector3();
   /** Where the climb starts from, captured on arrival at the run-up spot. */
   private readonly climbFrom = new Vector3();
   private climbFromFacing = 0;
@@ -410,6 +470,17 @@ export class ParadeMember {
   }
 
   /**
+   * **Where it walks to, on its way to bed**: the bed's run-up spot, or —
+   * when its body does not fit there, the next row's bed too close in front —
+   * the spot it hops in from ({@link considerHopIn}). Written into `out`.
+   */
+  bedApproach(bed: PetBedSpot, out: Vector3): Vector3 {
+    const body = this.body;
+    const spot = body && this.runUpWalledOff(bed, body) ? this.hopSpot : null;
+    return spot ? out.copy(spot) : out.set(bed.runUpX, bed.runUpY, bed.runUpZ);
+  }
+
+  /**
    * Where this one is in its bedtime routine, or `null` if it is not going to
    * bed at all. `'asleep'` is the only state a "Z" glyph — or a check — should
    * treat as *in bed*.
@@ -447,6 +518,10 @@ export class ParadeMember {
     this.bed = bed;
     this.phase_ = asleep ? 'asleep' : 'walking';
     this.climbTimer = 0;
+    this.runUpFits = null;
+    this.hopSpot = null;
+    this.hopAskIn = 0;
+    this.hopOutSeconds = 0;
   }
 
   /**
@@ -578,6 +653,21 @@ export class ParadeMember {
       // it down the chute, and it must not be waiting to be spent when the
       // ride hands the body back at the bottom.
       this.velocity.set(0, 0, 0);
+      // **A seat is not a place on the floor, so it needs no room.** A
+      // companion that had hopped into her backpack for want of room in her
+      // line (`waitForRoom`) is hidden by `updatePop` for as long as it waits,
+      // and with the ride owning its body nothing would ever ask the floor
+      // again — so the one animal meant to come down the chute behind her rode
+      // the whole descent unseen (`check:pet-slide` on seed 0 restart 3: the
+      // puff, Keeb-Kerb, the noodle plush and the snake, the widest bodies and
+      // so the least likely to find a clear spot where she boards). It is drawn
+      // from this frame, at once: she boards behind a closed iris, so there is
+      // no pop-in to see.
+      if (this.waitingForRoom) {
+        this.waitingForRoom = false;
+        this.pop = 1;
+        this.updatePop(0);
+      }
     }
     this.seat.x = seat.x;
     this.seat.y = seat.y;
@@ -616,15 +706,155 @@ export class ParadeMember {
   }
 
   /**
+   * **Hops into its own bed, over the beds in front of it**, when it cannot
+   * walk up to it. Jim, 10 Dec 2026: the pet beds stand 0.44 m apart and no
+   * pet fits between, so a pet whose bed is behind another *hops over the
+   * other beds to reach its own*. Asked a few times a second of a pet walking
+   * to a bed whose run-up spot its body does not fit on: once it is within
+   * {@link BED_HOP_REACH} of its cushion, and the air between is clear of
+   * everything a hop that high would meet — a partition, a wall, a lamp; only
+   * things lower than {@link BED_HOP_HIGHEST}, the beds, are hopped over —
+   * it leaves its feet. The same climb as from the run-up spot, from further
+   * off and arched: one owner of the body from here to the cushion.
+   */
+  private considerHopIn(bed: PetBedSpot, body: CrowdBody, dt: number): void {
+    this.hopAskIn -= dt;
+    if (this.hopAskIn > 0) return;
+    this.hopAskIn = BED_HOP_ASK_SECONDS;
+    if (!this.runUpWalledOff(bed, body)) return;
+    const landX = bed.cushionX + this.sleepOffset.x;
+    const landZ = bed.cushionZ + this.sleepOffset.z;
+    const over = this.hopOver(body, this.position.x, this.position.y, this.position.z, landX, landZ);
+    if (over === null) return;
+    const reach = Math.hypot(landX - this.position.x, landZ - this.position.z);
+    this.startClimb(Math.max(BED_CLIMB_SECONDS, reach / BED_HOP_SPEED), over);
+  }
+
+  /**
+   * Can its body not stand on the bed's own run-up spot, people aside? Asked
+   * once a bed, with {@link hopSpot} found then too.
+   */
+  private runUpWalledOff(bed: PetBedSpot, body: CrowdBody): boolean {
+    if (this.runUpFits === null) {
+      const asking = { exclude: body.body.collider, people: false };
+      const climb = body.body.rules.maxClimbDeg;
+      this.runUpFits = body.physics.restsAt(body.shape, bed.runUpX, bed.runUpY, bed.runUpZ, BUILDING_STEP_UP, climb, asking) !== null;
+      this.hopSpot = null;
+      const outX = bed.runUpX - bed.cushionX;
+      const outZ = bed.runUpZ - bed.cushionZ;
+      const out = Math.hypot(outX, outZ);
+      for (let along = out; !this.runUpFits && out > 1e-6 && along <= BED_HOP_REACH; along += 0.1) {
+        const x = bed.cushionX + (outX / out) * along;
+        const z = bed.cushionZ + (outZ / out) * along;
+        const spot = body.physics.restsAt(body.shape, x, bed.runUpY, z, BUILDING_STEP_UP, climb, asking);
+        if (!spot) continue;
+        this.hopSpot = new Vector3(spot.x, spot.y, spot.z);
+        break;
+      }
+    }
+    return !this.runUpFits;
+  }
+
+  /**
+   * **The height a hop from `(fromX, fromY, fromZ)` to `(toX, toZ)` arcs
+   * over** — the highest thing under the straight line between, its own bed's
+   * middle aside (the hop comes down into it) — or `null` when there is no
+   * such hop: too far, too high, or something in the air at that height.
+   */
+  private hopOver(body: CrowdBody, fromX: number, fromY: number, fromZ: number, toX: number, toZ: number): number | null {
+    const reach = Math.hypot(toX - fromX, toZ - fromZ);
+    if (reach > BED_HOP_REACH) return null;
+    const physics = body.physics;
+    const highest = fromY + BED_HOP_HIGHEST;
+    let over = fromY;
+    const samples = Math.ceil(reach / 0.1);
+    for (let index = 0; index <= samples; index += 1) {
+      const t = index / Math.max(1, samples);
+      const x = fromX + (toX - fromX) * t;
+      const z = fromZ + (toZ - fromZ) * t;
+      if (Math.hypot(toX - x, toZ - z) < BED_HOP_LANDING) continue;
+      const top = physics.groundBelow(x, highest, z, BED_HOP_HIGHEST + BUILDING_STEP_UP);
+      if (top && top.y > over) over = top.y;
+    }
+    const apex = over + BED_HOP_CLEARANCE;
+    if (apex > highest) return null;
+    const radius = body.shape.radius;
+    const asking = { exclude: body.body.collider, people: false };
+    // Up from where it stands, then across at the top of the hop.
+    if (!physics.sweepClear(radius, fromX, fromY + radius + BED_HOP_CLEARANCE, fromZ, fromX, apex + radius, fromZ, asking)) return null;
+    if (!physics.sweepClear(radius, fromX, apex + radius, fromZ, toX, apex + radius, toZ, asking)) return null;
+    return apex;
+  }
+
+  /**
+   * **Wakes in a bed it hopped into: hops back out**, the same way, onto the
+   * nearest floor straight out from its bed's open side that it fits on. Or
+   * `false` with nowhere to hop to, and it climbs out on foot as ever.
+   */
+  private hopOutOfBed(bed: PetBedSpot, body: CrowdBody): boolean {
+    if (!this.runUpWalledOff(bed, body)) return false;
+    const spot = this.hopSpot;
+    if (!spot) return false;
+    // The same air it hopped in through, flown the other way.
+    const over = this.hopOver(body, spot.x, spot.y, spot.z, this.position.x, this.position.z);
+    if (over === null) return false;
+    this.hopOutFrom.copy(this.position);
+    this.hopOutTo.copy(spot);
+    this.hopOutOver = over;
+    this.hopOutTimer = 0;
+    this.hopOutSeconds = Math.max(BED_CLIMB_SECONDS, Math.hypot(spot.x - this.position.x, spot.z - this.position.z) / BED_HOP_SPEED);
+    return true;
+  }
+
+  /** One frame of a hop back out of bed (see {@link hopOutOfBed}): the climb in's arc, run backwards. */
+  private updateHopOut(dt: number, elapsed: number): void {
+    this.updatePop(dt);
+    this.hopOutTimer += dt;
+    const t = clamp01(this.hopOutTimer / this.hopOutSeconds);
+    const eased = t * t * (3 - 2 * t);
+    const from = this.hopOutFrom;
+    const to = this.hopOutTo;
+    const y = from.y + (to.y - from.y) * eased;
+    const across = 2 * eased - 1;
+    const lift = Math.max(0, this.hopOutOver - y) * (1 - across * across * across * across);
+    const previousX = this.position.x;
+    const previousZ = this.position.z;
+    this.position.set(from.x + (to.x - from.x) * eased, y + lift, from.z + (to.z - from.z) * eased);
+    if (Math.hypot(this.position.x - previousX, this.position.z - previousZ) > 1e-4) {
+      this.facing = Math.atan2(this.position.x - previousX, this.position.z - previousZ);
+    }
+    this.root.position.copy(this.position);
+    faceOnGround(this.root, this.facing);
+    this.creature?.setWalkPhase(elapsed * 9, 1);
+    this.handle.update?.(dt, elapsed);
+    if (t >= 1) {
+      this.hopOutSeconds = 0;
+      this.position.copy(to);
+    }
+  }
+
+  private startClimb(seconds: number, over: number): void {
+    this.phase_ = 'climbing';
+    this.climbTimer = 0;
+    this.climbSeconds = seconds;
+    this.climbOver = over;
+    this.climbFrom.copy(this.position);
+    this.climbFromFacing = this.facing;
+  }
+
+  /**
    * The nap is over: stand back up, wherever the routine had got to, and
    * rejoin the line. A no-op for a member that was never sent to bed.
    */
   getOutOfBed(): void {
-    if (!this.bed) return;
+    const bed = this.bed;
+    if (!bed) return;
     this.bed = null;
     this.phase_ = 'walking';
     this.climbTimer = 0;
     this.root.rotation.set(0, this.facing, 0);
+    // Behind another bed it could only hop into: it hops back out.
+    if (this.body && this.placedYet) this.hopOutOfBed(bed, this.body);
     // No teleport out: {@link position} tracked the body the whole way into
     // the bed (see {@link updateInBed}), so the ordinary follow spring simply
     // carries it back to its place in the line from where it was lying.
@@ -645,6 +875,16 @@ export class ParadeMember {
   /** In her backpack for want of room in her line (see {@link waitingForRoom}): no body, not drawn. */
   get waiting(): boolean {
     return this.waitingForRoom;
+  }
+
+  /**
+   * Into her backpack until its place in her line is walked out and has room
+   * (`Parade.catchUpAfterTeleport`). A no-op with no body, flying or going.
+   */
+  waitForItsPlace(): void {
+    if (!this.body || this.flying || this.leaving || this.waitingForRoom) return;
+    this.placeWalkedOut = false;
+    this.waitForRoom();
   }
 
   /** Into her backpack until its place has room: its body out of the world, and it pops away. */
@@ -754,7 +994,11 @@ export class ParadeMember {
     this.position.set(x, y, z);
     if (this.body && !this.flying && !this.leaving) {
       this.body.setEnabled(true);
-      const spot = this.body.putDownIfRoom(x, y, z);
+      // Nearest its place first; with her line all round it (a story circle's
+      // cushions, her bedside), the nearest room further off, before her
+      // backpack — two of six companions off a library cushion went into it
+      // with clear floor a couple of metres away (#891).
+      const spot = this.body.putDownIfRoom(x, y, z) ?? this.body.putDownIfRoom(x, y, z, PLACE_FURTHEST);
       if (spot) this.position.copy(spot);
       else this.waitForRoom();
     }
@@ -839,6 +1083,13 @@ export class ParadeMember {
       return;
     }
 
+    // Hopping back out of a bed: the hop owns this body, as the climb in did.
+    if (this.hopOutSeconds > 0) {
+      this.body?.setEnabled(false);
+      this.updateHopOut(dt, elapsed);
+      return;
+    }
+
     const bed = this.bed;
     // Past the run-up spot the bedtime routine owns this body outright — the
     // climb and the sleeping pose are not a spring following a target, and
@@ -856,7 +1107,7 @@ export class ParadeMember {
     if (this.waitingForRoom) {
       this.updatePop(dt);
       this.roomAskIn -= dt;
-      if (this.roomAskIn > 0) return;
+      if (this.roomAskIn > 0 || !this.placeWalkedOut) return;
       this.roomAskIn = ROOM_ASK_SECONDS;
       const body = this.body!;
       body.setEnabled(true);
@@ -960,11 +1211,18 @@ export class ParadeMember {
 
     // Arrived at its own bed? Asked of the body that was just drawn, never of
     // {@link target}, which has been the run-up spot since the first frame.
-    if (bed && Math.hypot(this.position.x - bed.runUpX, this.position.z - bed.runUpZ) <= BED_ARRIVE_RADIUS) {
-      this.phase_ = 'climbing';
-      this.climbTimer = 0;
-      this.climbFrom.copy(this.position);
-      this.climbFromFacing = this.facing;
+    // (Or at the spot it hops in from, for a bed it cannot walk up to: then
+    // the climb in is a hop, over whatever stands between.)
+    const approach = bed ? this.bedApproach(bed, _approach) : null;
+    if (bed && approach && Math.hypot(this.position.x - approach.x, this.position.z - approach.z) <= BED_ARRIVE_RADIUS) {
+      const hopping = body && this.hopSpot && approach.equals(this.hopSpot);
+      const landX = bed.cushionX + this.sleepOffset.x;
+      const landZ = bed.cushionZ + this.sleepOffset.z;
+      const over = hopping ? this.hopOver(body, this.position.x, this.position.y, this.position.z, landX, landZ) : null;
+      const reach = Math.hypot(landX - this.position.x, landZ - this.position.z);
+      this.startClimb(Math.max(BED_CLIMB_SECONDS, reach / BED_HOP_SPEED), over ?? Number.NEGATIVE_INFINITY);
+    } else if (bed && body?.enabled && !this.flying && !this.leaving) {
+      this.considerHopIn(bed, body, dt);
     }
   }
 
@@ -1058,13 +1316,18 @@ export class ParadeMember {
 
     if (this.phase_ === 'climbing') {
       this.climbTimer += dt;
-      const t = clamp01(this.climbTimer / BED_CLIMB_SECONDS);
+      const t = clamp01(this.climbTimer / this.climbSeconds);
       // The same smoothstep the rest of the game eases a short move with, so a
       // pet getting into bed reads like everything else that arrives softly.
       const eased = t * t * (3 - 2 * t);
+      const y = this.climbFrom.y + (restY - this.climbFrom.y) * eased;
+      // A hop arcs up over the beds between: high over them through the middle
+      // of the leap, down into its own at the end.
+      const across = 2 * eased - 1;
+      const lift = Math.max(0, this.climbOver - y) * (1 - across * across * across * across);
       this.position.set(
         this.climbFrom.x + (restX - this.climbFrom.x) * eased,
-        this.climbFrom.y + (restY - this.climbFrom.y) * eased,
+        y + lift,
         this.climbFrom.z + (restZ - this.climbFrom.z) * eased,
       );
       this.root.rotation.set(

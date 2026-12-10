@@ -146,6 +146,14 @@ export class RouteShapes {
    * seen from above, which is then never cut at all.
    */
   readonly upright = new Grow(u8);
+  /**
+   * Per piece: 1 when the collider it was read from has **somewhere to stand
+   * on it** — a face that is a floor (`floor`) — or its faces are not known.
+   * 0 for a solid with faces and none of them a floor: a crystal's point, a
+   * newel's finial, a plant's cone. The route map steps her up onto what is
+   * within a step only when there is a top to step onto (`NavGrid.layPiece`).
+   */
+  readonly floored = new Grow(u8);
   /** Per solid piece: its whole outline seen from above, `(a, b)` points at `hulls[hullFrom[p] * 2 ..]`, `hullCount[p]` of them. */
   readonly hullFrom = new Grow(i32);
   readonly hullCount = new Grow(i32);
@@ -203,7 +211,7 @@ export class RouteShapes {
   private clear(): void {
     this.epoch += 1;
     this.cuts.clear();
-    for (const grow of [this.kind, this.live, this.frame, this.extent, this.plan, this.vertFrom, this.vertCount, this.verts, this.edgeFrom, this.edgeCount, this.edges, this.floor, this.floorPlan, this.floorLive, this.upright, this.hullFrom, this.hullCount, this.hulls]) grow.clear();
+    for (const grow of [this.kind, this.live, this.floored, this.frame, this.extent, this.plan, this.vertFrom, this.vertCount, this.verts, this.edgeFrom, this.edgeCount, this.edges, this.floor, this.floorPlan, this.floorLive, this.upright, this.hullFrom, this.hullCount, this.hulls]) grow.clear();
     this.blocks.clear();
     this.pieceTiles.clear();
     this.floorTiles.clear();
@@ -287,6 +295,9 @@ export class RouteShapes {
       // A box or a hull (or a sensor): one piece, with an inside.
       this.addSolid(points, faces, mx, my, mz, sensor ? PIECE_CLOSURE : PIECE_SOLID);
     }
+    // Faces read and none a floor: nothing on it to stand on. No faces: not known, so as before.
+    const floored = !faces || this.floorLive.length > floorFrom ? 1 : 0;
+    for (let p = pieceFrom; p < this.kind.length; p += 1) this.floored.data[p] = floored;
     this.blocks.set(collider.handle, { pieceFrom, pieceTo: this.kind.length, floorFrom, floorTo: this.floorLive.length });
   }
 
@@ -295,6 +306,7 @@ export class RouteShapes {
     const p = this.kind.length;
     this.kind.push(kind);
     this.live.push(1);
+    this.floored.push(1);
     upFor(cx, cy, cz, _up);
     // Across: world x laid flat against up, then up × across.
     const dot = _up.x;

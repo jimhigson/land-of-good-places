@@ -51,7 +51,10 @@ import type { RouteRequest } from './routeScheduler';
  * - **A level is somewhere to stand when her body fits there**: nothing solid
  *   comes within her radius between a step over her feet and her crown. Lower
  *   than a step is something she steps up onto, as the character controller
- *   does (`physics/CharacterBody.ts`); higher than her crown is over her head.
+ *   does (`physics/CharacterBody.ts`) — when it has a top to step onto: a
+ *   solid with no floor on it at all (a lamp's crystal point) is in her way
+ *   from just over her feet, as a closure is; higher than her crown is over
+ *   her head.
  *   And no closure (a sensor: the railway's corridor, the ferris cars' deck —
  *   ground the routes keep off) comes within her radius above her feet.
  * - **Neighbouring levels join when the rise between them is within the
@@ -1334,6 +1337,14 @@ export class NavGrid {
     for (let level = first; level < end; level += 1) {
       const up = ups[level] ?? 0;
       let lift = 0;
+      // Never past a floor over her own middle: a floor there, lower than her
+      // crown, is through her body however a neighbour lifts her. Levels are
+      // highest first, and one more than a step apart, so this is the one
+      // above (#891, Next day: the floor under the suite's beds was a node —
+      // the mattress a step up in the next cell lifted the band over the bed's
+      // own top, 0.64-0.70 m over the floor her middle stood on — and pets
+      // were routed into the bed through it).
+      const ceiling = level > first ? (ups[level - 1] ?? 0) - up - MAX_STEP - CLOSURE_CLEARANCE : Infinity;
       for (let k = 0; k < 4; k += 1) {
         const nx = cx + (k === 0 ? -1 : k === 1 ? 1 : 0);
         const nz = cz + (k === 2 ? -1 : k === 3 ? 1 : 0);
@@ -1344,7 +1355,7 @@ export class NavGrid {
           if (rise > lift && rise <= MAX_STEP) lift = rise;
         }
       }
-      lay.lift[level] = lift;
+      lay.lift[level] = Math.max(0, Math.min(lift, ceiling));
     }
   }
 
@@ -1379,7 +1390,14 @@ export class NavGrid {
     const bMax = (e[p * 6 + 3] ?? 0) + radius;
     const hMin = e[p * 6 + 4] ?? 0;
     const hMax = e[p * 6 + 5] ?? 0;
-    const closure = kind === PIECE_CLOSURE;
+    // A closure, and a solid with nothing on it to stand on (a crystal's
+    // point: `RouteShapes.floored`), are cut from just over the level: within
+    // a step or not, neither is something she steps up onto. Without it a
+    // bedside table's top, its lamp standing in the middle, was a node no body
+    // could reach: the crystal is within a step of the top, so it was "stepped
+    // onto", with no floor on it to step onto (#891, Next day: a pet routed
+    // there and held for good).
+    const closure = kind === PIECE_CLOSURE || (kind !== PIECE_SHEET && shapes.floored.data[p] === 0);
     const sheet = kind === PIECE_SHEET;
     const low = closure ? CLOSURE_CLEARANCE : MAX_STEP;
     const span = this.body.height - low;
