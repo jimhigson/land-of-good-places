@@ -64,7 +64,7 @@ import { brotliCompressSync, constants, gzipSync } from 'node:zlib';
 import type { ParkFile } from '../../src/world/prebuilt/parkFile.ts';
 import { PARK_FILE_FORMAT, PREBUILT_PARKS_MANIFEST, PREBUILT_PARKS_OUT, type CheckedInPark } from '../../src/world/prebuilt/parkFileName.ts';
 import type { AttemptFailure, AttemptVerdict } from '../park-attempt.mts';
-import { acceptanceMetadata, acceptPark, attemptInFreshProcess, type AcceptanceMetadata, type RestartRecord } from './acceptedPark.mts';
+import { acceptanceMetadata, acceptPark, attemptInFreshProcess, giveUpReasons, type AcceptanceMetadata, type RestartRecord } from './acceptedPark.mts';
 import { checkedInParkText, parkFilePath, parkFileSha, readParksManifest, writeParksManifest, writeWhole } from './checked-in-parks.mjs';
 import { parkSourceHash } from './park-source-hash.mjs';
 
@@ -251,7 +251,7 @@ function buildFailed(seed: number, restart: number, message: string, wallMs: num
     built: false,
     accepted: false,
     broken: null,
-    failures: [{ measure: 'build', count: 1, first: [message.slice(0, 400)] }],
+    failures: [{ measure: 'build', count: 1, first: [message.slice(0, 800)] }],
     measuresAsked: 0,
     cpuMs: { build: 0, invariants: 0, checks: 0, findings: 0 },
     backtracking: { plan: null, world: null },
@@ -380,10 +380,7 @@ export async function buildAcceptedParks(
                     // A solve that gave up says why on the spot: "build" alone
                     // left the reason in memory until the seed was accepted,
                     // and a seed that never is took it with it (build H's seed 15).
-                    record.forcedBy
-                      .filter((f) => f.measure === 'build')
-                      .map((f) => `\n      build: ${f.first.slice(0, 300)}`)
-                      .join('')),
+                    giveUpReasons(record, '      ')),
             ),
         };
         const accepted = await acceptPark(seed, options);

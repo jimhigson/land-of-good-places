@@ -259,6 +259,9 @@ export const DEFAULT_SOLVE_BUDGET: SolveBudget = {
  * `TypeError`/`RangeError`/... as bugs, and this is a park that could not be
  * made from this stream, which the root loop answers by starting again.
  */
+/** How much of a refusal's reason {@link ParkSolve}'s give-up line quotes: enough to tell two kinds apart. */
+const REFUSAL_KIND_CHARS = 90;
+
 export class ParkSolveExhausted extends Error {
   /** Which budget ran out — `SolveStats.exhausted` carries the same. */
   readonly budget: string;
@@ -369,6 +372,12 @@ export class ParkSolve {
   /** The small move each builder's NEXT increment is to be made at (0 = none), and the refusal that asked for it. */
   private readonly nextNudge = new Map<string, number>();
   private readonly nudgeCause = new Map<string, Refusal>();
+  /**
+   * How often each kind of refusal was given: the feature and its reason with
+   * the numbers taken out, so the same refusal at a different spot counts as
+   * the same. Read only by {@link exhaust}, to say what kept failing.
+   */
+  private readonly refusalKinds = new Map<string, number>();
   /** Increments placed so far per builder — its next section number. */
   private readonly placed = new Map<string, number>();
   private readonly finished = new Set<string>();
@@ -498,6 +507,8 @@ export class ParkSolve {
       return;
     }
     this.stats.refusals += 1;
+    const kind = `${builder.name}: ${outcome.reason.replace(/-?\d+(?:\.\d+)?/g, '#').slice(0, REFUSAL_KIND_CHARS)}`;
+    this.refusalKinds.set(kind, (this.refusalKinds.get(kind) ?? 0) + 1);
     this.note(
       `refused ${builder.name}#${this.placed.get(builder.name) ?? 0} attempt=${attempt} ` +
         `blockers=${outcome.blockers.join(',') || '-'} consumed=${(outcome.consumed ?? []).join(',') || '-'}: ${outcome.reason}`,
@@ -639,11 +650,38 @@ export class ParkSolve {
     return Number.isFinite(offered) ? Math.min(offered, this.budget.attemptsPerDecision) : this.budget.attemptsPerDecision;
   }
 
-  /** End the solve: record which budget ran out, and throw it as a failed attempt. */
+  /**
+   * End the solve: record which budget ran out, and throw it as a failed
+   * attempt. **The message's first line says what spent the solve** — the
+   * pieces each feature took and the refusals given most often — because the
+   * first line is all a log keeps (`parkFiles.mts` reads the thrown error's
+   * header): "40000000 steps without finishing (cruiser searching)" names
+   * where the budget ran out, not what used it up, and seed 4's six give-ups in
+   * build J said nothing more (10 Dec 2026). The trace follows as before.
+   */
   private exhaust(budget: string, why: string): never {
     this.stats.exhausted = `${budget}: ${why}`;
     this.note(`budget-exhausted ${budget}: ${why}`);
-    throw new ParkSolveExhausted(budget, `park solve: seed ${this.seed}: ${why} [budget ${budget}]. Trace:\n${this.lines.join('\n')}`);
+    throw new ParkSolveExhausted(
+      budget,
+      `park solve: seed ${this.seed}: ${why} [budget ${budget}]; ${this.whatSpentIt()}. Trace:\n${this.lines.join('\n')}`,
+    );
+  }
+
+  /** One line: the three features that took the most pieces, and the two refusals given most often, with their counts. */
+  private whatSpentIt(): string {
+    const amount = (n: number): string => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(0)}k` : `${n}`);
+    const pieces = Object.entries(this.stats.piecesByFeature)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 3)
+      .map(([feature, n]) => `${feature} ${amount(n)}`)
+      .join(', ');
+    const refused = [...this.refusalKinds]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 2)
+      .map(([kind, n]) => `${n}x ${kind}`)
+      .join(' | ');
+    return `pieces: ${pieces || 'none'}; most refused: ${refused || 'nothing'}`;
   }
 
   /** Count one redraw of decision zero, failing the attempt when that budget is spent. */
