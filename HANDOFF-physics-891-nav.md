@@ -428,3 +428,13 @@ D. Measure again (same sample), then re-solve the 10, validate --fresh all 16, t
   named offender found in logs. Skipped unless it recurs.
 - kerb|surface: KerbCover (pathGraph.ts ~1106) already buries kerb under other routes' paving; residue areas
   0.000-0.002 m2 on seeds 4 and 13 only (both being re-solved). Deferred.
+- cec29531 RAINBOW: railRaceBars builder refuses a station whose archFeet (both rings) come within TRACK_CLEARANCE
+  of distanceToRailCorridor (the invariant's measure); next clear station, then the train is re-chosen.
+  Proof pending: plan-only 11:0 (recorded 0.82 m) once a lane is free.
+- AFTER-RUN CONTAMINATED: after.log seed 0 r0 (slide-rider|pet-slide), r1 (bridges), r2 (pet-slide, 1157 s), then
+  r3 broke on my mid-edit (constants.ts export missing) -> NO PARK. Lesson: never edit the worktree an accept
+  run is reading. Re-run on a FIXED COMMIT worktree: .claude/worktrees/physics-891-measure (detached 2284e04a,
+  pnpm installed) -> scratchpad/nudge/after2.log/.json, seeds 3,0, 1 lane. Remove that worktree at the end.
+  Note seed 0's r3 is its shipped restart: the attempt hydrates parks/0.json (and was pet-slide red at base).
+- RE-SOLVE BLOCKER: check:pet-slide rejects 0r0/0r2/0r3/3r0 (switch fault, body agent). If it rejects every
+  attempt, build:parks for the 10 cannot accept any; re-solve waits for that fix.
