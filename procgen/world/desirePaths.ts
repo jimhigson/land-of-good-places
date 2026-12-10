@@ -20,14 +20,14 @@
  * ## What is laid
  *
  * The desire line walked by the most under-floor routes first (ties: the
- * longer stretch of grass), as a street between the two points where it
- * leaves and rejoins the paving, laid by `paths.ts`'s `layDesireStreet` — the
+ * longer stretch of grass), as a street between the junctions nearest where
+ * it leaves and rejoins the paving, laid by `paths.ts`'s `layDesireStreet` — the
  * connector's own router and screens, so it keeps to the street lattice, off
  * booths and buildings, off the railway and the bridges, off the rides'
  * corridors and the rainbow's feet, exactly as any optional street does. A
  * line refused is **nudged first** (`NUDGE_LADDER`, the solver's one owner of
- * a small move: both ends moved together, centimetres then decimetres), then
- * the next line is tried. After every street the routes are walked again,
+ * a small move: both ends moved together, centimetres then decimetres, each
+ * junction sliding along the path it joins), then the next line is tried. After every street the routes are walked again,
  * because a street changes where everyone walks, and which pairs the paving
  * can serve at all.
  *
@@ -36,11 +36,13 @@
  * In the solved build only, once every fixed structure has registered its
  * colliders and before the world phase decides the scenery: the routes are
  * the router's, and the router needs the physics world, which the plan phase
- * does not have. The streets are added to the plan's own path graph and the
- * garden's paths are redrawn, so the scenery the world phase plants keeps off
- * them, and the park file's path graph carries them: a hydrated park draws
- * them from the start, as if the path builder had laid them, which in every
- * sense that matters it did.
+ * does not have. The garden's paths are redrawn with them, so the scenery the
+ * world phase plants keeps off them. They are a built decision
+ * (`built.desirePaths`), not part of the plan's graph: the park file carries
+ * the plan's graph as the plan left it and the streets beside it, and a
+ * hydrated park lays them at the same moment of its build as the solved park
+ * did (`worldPhase.ts`'s `decideDesirePaths`) — so everything built before
+ * them saw the same paving in both, by construction rather than by care.
  *
  * It aims {@link DESIRE_HEADROOM} over the bar, because it walks a park with
  * no scenery in it yet and the measure walks the finished one. The measure
@@ -52,12 +54,12 @@
  */
 import { NUDGE_LADDER } from '../boot/featureBuilder';
 import { forgetPavingForTesting, pavingSourceForTesting, publishPaving } from '../../src/world/paving';
-import { forgetDrawnNetwork } from '../../src/world/pathGraph';
-import { planPart, setPathGraph } from '../../src/world/parkPlan';
-import { restoreLatticeState } from '../../src/world/paths';
-import { isOnPath } from '../../src/world/pathGraph';
+import { PATH_GRAPH, isOnPath, layDesireStreets, type DesireStreets } from '../../src/world/pathGraph';
+import { planPart } from '../../src/world/parkPlan';
+import { latticeStateSnapshot, restoreLatticeState, type PathEdge } from '../../src/world/paths';
 import type { DesireView } from '../../src/world/prebuilt/solverPort';
-import { layDesireStreet } from './paths';
+import { recordBuilt } from './builtLog';
+import { desireJunction, layDesireStreet } from './paths';
 import {
   PAVED_FLOOR,
   PAVED_SHARE,
@@ -143,29 +145,21 @@ function lineKey(a: readonly [number, number], b: readonly [number, number]): st
   return `${first}|${second}`;
 }
 
-export interface DesireReport {
-  /** The share of the population over the floor before the step, and after. */
-  readonly before: number;
-  readonly after: number;
-  readonly population: number;
-  readonly streets: readonly string[];
-  /** Lines put to the router and refused, nudges included. */
-  readonly refused: number;
-}
 
 /**
- * Lay the park's desire streets (see the header). Returns what it did; prints
- * one line to stderr whatever it did, so a park that needed none says so.
+ * Lay the park's desire streets (see the header) and record them as the
+ * park's `built.desirePaths`. Prints one line to stderr whatever it did, so a
+ * park that needed none says so. `aim` is for probing the step itself.
  */
-export function layDesirePaths(view: DesireView): DesireReport | null {
+export function layDesirePaths(view: DesireView, aim = PAVED_SHARE + DESIRE_HEADROOM): DesireStreets {
   const nodeProcess = (globalThis as { process?: { stderr?: { write: (s: string) => unknown }; env?: Record<string, string | undefined> } }).process;
+  // The network and the lattice as the plan left them: the streets join them.
+  layDesireStreets([]);
+  restoreLatticeState(planPart('pathLattice'));
   if (nodeProcess?.env?.['LGP_NO_DESIRE_PATHS'] === '1') {
     nodeProcess.stderr?.write('desire-paths: LEFT OUT (LGP_NO_DESIRE_PATHS=1) — the park keeps the paving its plan drew\n');
-    return null;
+    return recordBuilt('desirePaths', { edges: [], lattice: latticeStateSnapshot() });
   }
-  // The lattice as the plan left it: the streets join it, and a later solve's
-  // search may have walked the module's state elsewhere.
-  restoreLatticeState(planPart('pathLattice'));
 
   let grid = playerGrid(view);
   const { probes } = junctionProbes(view, grid);
@@ -189,14 +183,14 @@ export function layDesirePaths(view: DesireView): DesireReport | null {
     return { weighted, population, share: mostlyPavedShare(weighted, population).share };
   };
 
-  const target = PAVED_SHARE + DESIRE_HEADROOM;
   let now = census();
   const before = now.share;
+  const edges: PathEdge[] = [];
   const streets: string[] = [];
   const tried = new Set<string>();
   let asks = 0;
   let refused = 0;
-  while (now.share < target && streets.length < MAX_DESIRE_STREETS && asks < MAX_LAY_ASKS) {
+  while (now.share < aim && edges.length < MAX_DESIRE_STREETS && asks < MAX_LAY_ASKS) {
     const lines = new Map<string, DesireLine>();
     for (const i of now.population) {
       const run = now.weighted[i]!;
@@ -221,29 +215,33 @@ export function layDesirePaths(view: DesireView): DesireReport | null {
     let laid = false;
     for (const line of ranked) {
       tried.add(line.key);
-      const name = `desire-${streets.length}`;
+      const name = `desire-${edges.length}`;
+      const network = PATH_GRAPH;
       // The line as walked, then nudged: both ends moved together by the
-      // solver's own small moves before the line is given up for the next.
+      // solver's own small moves, each end then taken to the centre line it
+      // joins — so a nudge slides the junctions along their paths. Moves that
+      // land on junctions already asked about are not asked again.
+      const asked = new Set<string>();
       for (let step = 0; step <= NUDGE_LADDER.length && asks < MAX_LAY_ASKS; step += 1) {
         const move = step === 0 ? { dx: 0, dz: 0 } : NUDGE_LADDER[step - 1]!;
+        const from = desireJunction(network, line.from[0] + move.dx, line.from[1] + move.dz);
+        const to = desireJunction(network, line.to[0] + move.dx, line.to[1] + move.dz);
+        const junctions = `${from[0].toFixed(3)},${from[1].toFixed(3)}|${to[0].toFixed(3)},${to[1].toFixed(3)}`;
+        if (asked.has(junctions)) continue;
+        asked.add(junctions);
         asks += 1;
-        const edge = layDesireStreet(
-          planPart('pathGraph'),
-          [line.from[0] + move.dx, line.from[1] + move.dz],
-          [line.to[0] + move.dx, line.to[1] + move.dz],
-          name,
-        );
+        const edge = layDesireStreet(network, from, to, name);
         if (!edge) {
           refused += 1;
           continue;
         }
-        const graph = planPart('pathGraph');
-        setPathGraph({ ...graph, edges: [...graph.edges, edge] });
-        forgetDrawnNetwork();
+        edges.push(edge);
+        layDesireStreets(edges);
         view.redraw();
         streets.push(
-          `${name} for ${line.walkers} walk(s) over ${line.grass.toFixed(1)} m of grass` +
-            `${step > 0 ? ` (nudged ${NUDGE_LADDER[step - 1]!.distance} m)` : ''}`,
+          `${name} for ${line.walkers} walk(s) over ${line.grass.toFixed(1)} m of grass, ` +
+            `(${from[0].toFixed(1)}, ${from[1].toFixed(1)}) -> (${to[0].toFixed(1)}, ${to[1].toFixed(1)})` +
+            `${step > 0 ? `, nudged ${NUDGE_LADDER[step - 1]!.distance} m` : ''}`,
         );
         laid = true;
         break;
@@ -254,14 +252,13 @@ export function layDesirePaths(view: DesireView): DesireReport | null {
     grid = playerGrid(view);
     now = census();
   }
-  const report: DesireReport = { before, after: now.share, population: now.population.length, streets, refused };
   nodeProcess?.stderr?.write(
     `desire-paths: ${(before * 100).toFixed(1)}% -> ${(now.share * 100).toFixed(1)}% of ${now.population.length} routes ` +
-      `mostly paved (aim ${(target * 100).toFixed(0)}%, bar ${(PAVED_SHARE * 100).toFixed(0)}%), ` +
-      `${streets.length} street(s), ${refused} refused, ${asks} asked` +
-      (now.share < target ? ' — SHORT OF THE AIM: the measure decides' : '') +
+      `mostly paved (aim ${(aim * 100).toFixed(0)}%, bar ${(PAVED_SHARE * 100).toFixed(0)}%), ` +
+      `${edges.length} street(s), ${refused} refused, ${asks} asked` +
+      (now.share < aim ? ' — SHORT OF THE AIM: the measure decides' : '') +
       '\n',
   );
   for (const street of streets) nodeProcess?.stderr?.write(`desire-paths:   ${street}\n`);
-  return report;
+  return recordBuilt('desirePaths', { edges, lattice: latticeStateSnapshot() });
 }

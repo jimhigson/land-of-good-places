@@ -5,7 +5,7 @@
  * module, so the boundary's search can record into it while the game's modules
  * are still loading.
  */
-import { BUILT_DECISIONS, type BuiltDecision } from '../../src/world/prebuilt/parkFileName';
+import { BUILT_DECISIONS, LATER_BUILT_DECISIONS, type BuiltDecision } from '../../src/world/prebuilt/parkFileName';
 
 const recorded = new Map<BuiltDecision, unknown>();
 
@@ -19,6 +19,6 @@ export function recordBuilt<T>(key: BuiltDecision, value: T): T {
 export function builtDecisions(): { readonly values: Readonly<Record<string, unknown>>; readonly missing: readonly BuiltDecision[] } {
   return {
     values: Object.fromEntries(recorded),
-    missing: BUILT_DECISIONS.filter((key) => !recorded.has(key)),
+    missing: [...BUILT_DECISIONS, ...LATER_BUILT_DECISIONS].filter((key) => !recorded.has(key)),
   };
 }

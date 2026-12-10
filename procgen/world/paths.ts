@@ -5360,24 +5360,62 @@ function chooseConnector(
 
 /**
  * How near the front gate a desire street may come. The `Entrance` is built
- * before the desire paving and trims its road against the paving it finds
- * there, so a street laid into the gate's approach afterwards would be paving
- * the road never saw — and a hydrated park, which draws it from the start,
- * would trim its road differently from the park that was solved.
+ * before the desire paving and trims its road and gateway path against the
+ * paving it finds, so a street laid into the gate's approach afterwards would
+ * lie over paving the road was never trimmed for.
  */
 const DESIRE_GATE_KEEP_OFF = 20;
 
 /**
- * **A street between two points on the paving, laid by the connector's own
- * rules, or null if every way of drawing it is refused** — what
+ * **The nearest point of the network's drawn centre line to (x, z)** — where
+ * a desire street joins it. A street's end is a junction like any spur's that
+ * branches off `'ring'`, and the invariants hold a junction to the drawn
+ * centre line of the path it joins (`everySpurStartsOnTheDrawnCentreLine`),
+ * not to the paving's edge where a walker happens to step off. On the plaza's
+ * disc the point stands as it is: the plaza is paving all the way across.
+ */
+export function desireJunction(graph: PathGraph, x: number, z: number): readonly [number, number] {
+  if (Math.hypot(x - PLAZA.x, z - PLAZA.z) <= PLAZA.radius) return [x, z];
+  let best: readonly [number, number] = [x, z];
+  let bestDistance = Infinity;
+  for (const edge of graph.edges) {
+    if (!edge.paved) continue;
+    const drawn = drawnSamplesOf(edge.route);
+    const count = edge.route.closed ? drawn.length : drawn.length - 1;
+    for (let i = 0; i < count; i += 1) {
+      const a = drawn[i] as readonly [number, number];
+      const b = drawn[(i + 1) % drawn.length] as readonly [number, number];
+      const dx = b[0] - a[0];
+      const dz = b[1] - a[1];
+      const lengthSq = dx * dx + dz * dz;
+      const t = lengthSq < 1e-12 ? 0 : Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / lengthSq));
+      const px = a[0] + dx * t;
+      const pz = a[1] + dz * t;
+      const d = Math.hypot(x - px, z - pz);
+      if (d < bestDistance) {
+        bestDistance = d;
+        best = [px, pz];
+      }
+    }
+  }
+  return best;
+}
+
+/**
+ * **A street between two junctions on the network, laid by the connector's
+ * own rules, or null if every way of drawing it is refused** — what
  * `desirePaths.ts` asks for each stretch of grass the park's walkers cut
  * across (Jim, 10 Dec 2026: *"adding more paving if it fails, where the
- * character walked most often"*). Same lattice, same screens, no escapes
+ * character walked most often"*). The ends are {@link desireJunction}s. Same
+ * lattice, same router, same screens ({@link chooseConnector}), no escapes
  * (`paved` 0, so the disproportion escape cannot fire: a desire street is
- * never worth breaking a rule for), and two more: it never crosses the
+ * never worth breaking a rule for), and three more: it never crosses the
  * railway — the crossings were decided with the plan and are not re-decided
- * here — and it keeps {@link DESIRE_GATE_KEEP_OFF} from the gate. On success
- * the lattice carries its street; on refusal the lattice is as it was.
+ * here — it keeps {@link DESIRE_GATE_KEEP_OFF} from the gate, and its drawn
+ * ends are the junctions it was asked for, so it joins the network where the
+ * invariants will look for the join. Both ends name `'ring'`, the network
+ * itself, as a spur's do. On success the lattice carries its street; on
+ * refusal the lattice is as it was.
  */
 export function layDesireStreet(
   graph: PathGraph,
@@ -5393,8 +5431,8 @@ export function layDesireStreet(
   const ringRadius = backboneRadius(ringEdge ? [drawnEdgeOf(ringEdge.route)] : [], pavingGround.plaza);
   const before = latticeStateSnapshot();
   const chosen = chooseConnector(
-    { id: `${name}-from`, x: from[0], z: from[1], lead: [] },
-    { id: `${name}-to`, x: to[0], z: to[1], lead: [] },
+    { id: 'ring', x: from[0], z: from[1], lead: [] },
+    { id: 'ring', x: to[0], z: to[1], lead: [] },
     straight,
     0,
     graph.edges,
@@ -5404,15 +5442,22 @@ export function layDesireStreet(
   );
   if (!chosen) return null;
   const route: RouteDefinition = { name, width: CONNECTOR_WIDTH, closed: false, points: chosen.points };
+  const first = chosen.points[0];
+  const last = chosen.points[chosen.points.length - 1];
+  const endsHeld =
+    first !== undefined &&
+    last !== undefined &&
+    Math.hypot(first[0] - from[0], first[1] - from[1]) < 1e-3 &&
+    Math.hypot(last[0] - to[0], last[1] - to[1]) < 1e-3;
   const nearTheGate = [...chosen.points, ...drawnSamplesOf(route)].some(
     ([x, z]) => Math.hypot(x - ENTRANCE_GATE_X, z - ENTRANCE_GATE_Z) < DESIRE_GATE_KEEP_OFF,
   );
-  if (nearTheGate || polylineCrossesRail(chosen.points)) {
+  if (!endsHeld || nearTheGate || polylineCrossesRail(chosen.points)) {
     restoreLatticeState(before);
     return null;
   }
   if (chosen.plan) commitStreetPlan(chosen.plan);
-  return { from: `${name}-from`, to: `${name}-to`, paved: true, route };
+  return { from: 'ring', to: 'ring', paved: true, route };
 }
 
 /**

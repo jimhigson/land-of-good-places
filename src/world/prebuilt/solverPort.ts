@@ -12,6 +12,7 @@ import type { RailSampler } from '../rail/sweptRail';
 import type { LevelCrossing } from '../train/crossings';
 import type { PlannedFootprint, RealWorldQuery } from '../train/bridgeFootprint';
 import type { RouteConnector } from '../NavGrid';
+import type { DesireStreets } from '../pathGraph';
 
 /**
  * **The one port through which build tooling plugs a park solver into the
@@ -54,10 +55,10 @@ export interface DesireView {
 export interface ParkSolver {
   /**
    * Streets laid where the park's walkers cut across the grass, most-walked
-   * first, until most routes are mostly paved — added to the plan's path
-   * graph, so the park file carries them (`procgen/world/desirePaths.ts`).
+   * first, until most routes are mostly paved, laid and drawn, and recorded
+   * as `built.desirePaths` (`procgen/world/desirePaths.ts`).
    */
-  desirePaths(view: DesireView): void;
+  desirePaths(view: DesireView): DesireStreets;
   /** A fresh plan search for `PARK_SEED`, decisions written through `parkPlan.ts`'s setters. */
   plan(): PlanSolverRun;
   /** The world phase searched, for a `World` whose park has no park file. */

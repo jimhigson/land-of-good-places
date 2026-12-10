@@ -20,9 +20,7 @@ import { layDesirePaths } from './world/desirePaths';
 installParkSolver({
   plan: createPlanSolver,
   worldPhase: solveWorldPhase,
-  desirePaths: (view) => {
-    layDesirePaths(view);
-  },
+  desirePaths: (view) => layDesirePaths(view),
   bridgeFootprints: searchBridgeFootprints,
   ferrisExit: () => recordBuilt('ferrisExit', planFerrisExit()),
   slideLegs: (points, isClear) => recordBuilt('slideLegs', planSlideLegs(points, isClear)),

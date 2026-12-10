@@ -28,6 +28,8 @@ import {
   PLAZA,
   pointStandsOnABridgeRamp,
   routeCurve,
+  type LatticeStateSnapshot,
+  type PathEdge,
   type PathGraph,
   type RouteDefinition,
 } from './paths';
@@ -59,9 +61,51 @@ import { publishDrawnPath, publishPaving } from './paving';
  * generator, one order — the sliced boot cannot build a different park.
  */
 
-/** The solved graph — nodes, edges, backbone. One per build, like the park. */
+/**
+ * **The streets the desire paving laid** (`procgen/world/desirePaths.ts`):
+ * laid once the fixed structures stand and the walks between destinations can
+ * be measured, so after the plan — a built decision (`built.desirePaths`), not
+ * part of the plan's graph. A park file therefore carries the plan's graph as
+ * the plan left it and these beside it, and a hydrated park adds them at the
+ * same moment of its build as the solved park did: everything built before
+ * them saw the same paving in both. `lattice` is the street lattice with them
+ * on it.
+ */
+export interface DesireStreets {
+  readonly edges: readonly PathEdge[];
+  readonly lattice: LatticeStateSnapshot;
+}
+
+/** The desire streets, and the plan graph they were laid on — a re-decided graph has none. */
+let desire: { readonly on: PathGraph; readonly edges: readonly PathEdge[] } | null = null;
+/** The network as {@link graphNow} last made it, and the plan graph it was made from. */
+let graphMemo: { readonly from: PathGraph; readonly graph: PathGraph } | null = null;
+
+function graphNow(): PathGraph {
+  const plan = planPart('pathGraph');
+  if (graphMemo?.from !== plan) {
+    const streets = desire?.on === plan ? desire.edges : [];
+    graphMemo = { from: plan, graph: streets.length > 0 ? { ...plan, edges: [...plan.edges, ...streets] } : plan };
+  }
+  return graphMemo.graph;
+}
+
+/** The solved graph — nodes, edges, backbone, and the desire streets once laid. One per build, like the park. */
 /** A view: the park's driver decides the graph, and may re-decide it. */
-export const PATH_GRAPH: PathGraph = lazyView(() => planPart('pathGraph'));
+export const PATH_GRAPH: PathGraph = lazyView(graphNow);
+
+/**
+ * **Add the desire streets to the network** — every street laid so far (the
+ * list replaces the last). Everything this module derived from the network is
+ * forgotten, so the next {@link buildPaths} draws and publishes the network
+ * with them; drawing it is the caller's (`Garden.redrawPaths`).
+ */
+export function layDesireStreets(edges: readonly PathEdge[]): void {
+  desire = { on: planPart('pathGraph'), edges: [...edges] };
+  graphMemo = null;
+  routesMemo = null;
+  cachedBorderSegments = null;
+}
 
 /**
  * The ribbons actually drawn — the graph's paved edges. Exported so anything
@@ -71,25 +115,14 @@ export const PATH_GRAPH: PathGraph = lazyView(() => planPart('pathGraph'));
 let routesMemo: readonly RouteDefinition[] | null = null;
 export const ROUTES: readonly RouteDefinition[] = lazyArrayView(
   () =>
-    (routesMemo ??= planPart('pathGraph')
+    (routesMemo ??= graphNow()
       .edges.filter((edge) => edge.paved)
       .map((edge) => edge.route)),
 );
 registerPlanCache(() => {
   routesMemo = null;
+  graphMemo = null;
 });
-
-/**
- * **The graph grew after the paths were drawn.** The solver's desire paving
- * (`procgen/world/desirePaths.ts`) adds streets once the fixed structures
- * stand and the walks between destinations can be measured. Everything this
- * module derived from the old graph is forgotten, so the next
- * {@link buildPaths} draws — and publishes — the network as it now is.
- */
-export function forgetDrawnNetwork(): void {
-  routesMemo = null;
-  cachedBorderSegments = null;
-}
 
 /**
  * One straight, grid-axis-aligned stretch of a paved route, long enough to
