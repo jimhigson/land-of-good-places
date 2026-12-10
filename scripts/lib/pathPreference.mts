@@ -9,7 +9,7 @@
  * before returning, so the park it was handed is the park the caller had.
  */
 import type { HeadlessPark } from '../park-harness.mts';
-import { NavGrid, MAX_ROUTE_WAYPOINTS } from '../../src/world/NavGrid.ts';
+import { MAX_ROUTE_WAYPOINTS, type NavGrid } from '../../src/world/NavGrid.ts';
 import {
   OFF_PATH_COST_MULTIPLIER,
   forgetPavingForTesting,
@@ -17,15 +17,32 @@ import {
   publishPaving,
   pavingIsKnown,
 } from '../../src/world/paving.ts';
-import { PATH_GRAPH, distanceToPath, isOnPath, pathCentreline } from '../../src/world/pathGraph.ts';
+import { distanceToPath, pathCentreline } from '../../src/world/pathGraph.ts';
 import { JourneyPlanner } from '../../src/entities/npc/journey.ts';
 import { gardenAttractions } from '../../src/entities/npc/attractions.ts';
 import { SPACE_GARDEN } from '../../src/world/spaces.ts';
-import { GARDEN_PLAY_RADIUS, PLAYER_RADIUS } from '../../src/core/constants.ts';
-import { GARDEN_PLAY_BOUNDARY } from '../../src/world/boundary.ts';
-import { PLAYER_PUT_DOWN } from '../../src/entities/Player.ts';
 import type { ClauseKind } from './checkScope.mts';
-import { standingLevel } from './floorUnderfoot.mts';
+import { floorViewOf, standingLevel } from './floorUnderfoot.mts';
+// The probes, the routing, the paved-only lattice, the population and the bar
+// are the measure's own, moved out so the solver's desire paving asks exactly
+// the same questions (`procgen/world/pavedRoutes.ts`).
+import {
+  PAVED_FLOOR,
+  PAVED_SHARE,
+  insidePlay,
+  junctionProbes,
+  measureWalk,
+  pavedFraction,
+  pavedOnlyLattice,
+  pavedRoutePopulation,
+  playerGrid as gridFor,
+  sampleAxis,
+  servedBy,
+  standable as standableIn,
+  walk,
+  type Traced,
+  type WalkView,
+} from '../../procgen/world/pavedRoutes.ts';
 
 
 export interface PathPreferenceResult {
@@ -101,59 +118,16 @@ export async function pathPreference(
       return { voids: [lastError], decisions, code, table, summary: '' };
     }
 
-    /** The lattice a finger is routed on, built exactly as `Game.ts` builds it: her body, the physics world, the garden. */
-    function playerGrid(): NavGrid {
-      return new NavGrid(world.physics, PLAYER_PUT_DOWN, GARDEN_PLAY_BOUNDARY, world.routeConnectors);
-    }
-
-    // --------------------------------------------------------------- the probes
-    //
-    // Junction to junction of the *solved network*, so every coordinate here comes
-    // from the park that was actually built. Nothing is typed in; if the generator
-    // moves a spur — and #414 is about to move several, near the bridges — these
-    // probes move with it.
-
-    /** How far apart two junctions must be to be worth routing between. */
-    const MIN_PROBE_SEPARATION = 30;
-    /** And how far is far enough that the probe stops being about the paths. */
-    const MAX_PROBE_SEPARATION = 140;
-
-    interface Probe {
-      readonly label: string;
-      readonly ax: number;
-      readonly az: number;
-      readonly bx: number;
-      readonly bz: number;
-    }
+    const view: WalkView = { ...floorViewOf(world), routeConnectors: world.routeConnectors };
+    /** The lattice a finger is routed on, built exactly as `Game.ts` builds it (`pavedRoutes.ts`). */
+    const playerGrid = (): NavGrid => gridFor(view);
 
     // The weighted router — the one the game runs. Built here rather than further
     // down because the probe set is derived *from it*: see `standable` below.
     const weighted = playerGrid();
 
-    /**
-     * **Is this junction somewhere a child could actually stand?**
-     *
-     * Asked of `NavGrid.canStandAt`, which is the very test `findRoute` applies to
-     * its own goal — so this cannot invent a second idea of where a walk may end,
-     * any more than `isOnPath` lets this file invent a second idea of where the
-     * paving is. Nothing here is a list of node names: a junction is excluded
-     * because the lattice the router walks says a body cannot occupy its cell,
-     * which stays true when the park moves and a hand-maintained exclusion list
-     * would not.
-     *
-     * **Why the probe set has to be built this way.** `PATH_GRAPH`'s nodes are
-     * points on a *drawn plan*, and the plan does not know about the bollard the
-     * scenery placer later put 0.97 m away. Fattened by `PLAYER_RADIUS` and
-     * quantised to `NavGrid`'s 0.5 m lattice, a collider that close closes the
-     * node's own cell, and the junction becomes a place a route can pass but never
-     * finish. Asking for a route to it is asking for a route that cannot exist, so
-     * `every probe arrives` — rightly — fails. The sample set was the defect, not
-     * the assertion: before that assertion existed these probes were scored as
-     * **100% paved** 3 m stubs, which is the check flattering itself with its own
-     * failures.
-     */
-    const standable = (x: number, z: number): boolean =>
-      weighted.canStandAt(x, z, standingLevel(world, x, z));
+    /** Can a body stand here — `pavedRoutes.ts`'s `standable`, the test `findRoute` applies to its own goal. */
+    const standable = (x: number, z: number): boolean => standableIn(view, weighted, x, z);
 
     /**
      * How far from a point the nearest standable ground is, so an exclusion can
@@ -173,13 +147,7 @@ export async function pathPreference(
       return Infinity;
     }
 
-    const onPathNodes = PATH_GRAPH.nodes
-      .filter((node) => isOnPath(node.x, node.z))
-      .slice()
-      .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-
-    const junctions = onPathNodes.filter((node) => standable(node.x, node.z));
-    const excluded = onPathNodes.filter((node) => !standable(node.x, node.z));
+    const { onPathNodes, junctions, excluded, probes } = junctionProbes(view, weighted);
 
     // **Say what was dropped, every run.** A probe set that silently shrinks is how
     // the next regression hides: excluding endpoints can only make this check
@@ -202,53 +170,6 @@ export async function pathPreference(
     }
     if (excluded.length === 0) {
       write('  · none — every junction of the network is standable\n');
-    }
-
-    /**
-     * **Is this point at least `inset` metres inside the park?** Asked of
-     * `GARDEN_PLAY_BOUNDARY` — the outline the park was generated inside and the
-     * one `NavGrid` builds its lattice from — so every sample in this file covers
-     * the park that was built.
-     *
-     * Every sampler here used to ask `Math.hypot(x, z) > GARDEN_PLAY_RADIUS - n`
-     * instead: the circular park, 58 m, which the generated outline replaced at
-     * twice the area and which reaches out to 84 m on some seeds. So the junction
-     * probes, the kerb hops and the reachability lattice all sampled the middle
-     * of the park only, and nothing said so — the same stale radius that clipped
-     * the paved-only lattice below.
-     */
-    function insidePlay(x: number, z: number, inset: number): boolean {
-      return GARDEN_PLAY_BOUNDARY.distanceToEdge(x, z) >= inset;
-    }
-    /**
-     * The coordinates a lattice sampler at `pitch` walks: a square holding the
-     * whole park, **on the same grid the circle-bound samplers used** — anchored
-     * at `-GARDEN_PLAY_RADIUS` and stepped outwards — so the widened sample is a
-     * strict superset of the old one. Every probe the check used to ask it still
-     * asks; the park outside the old circle is added, nothing inside it moves.
-     */
-    function sampleAxis(pitch: number): number[] {
-      const extent = GARDEN_PLAY_BOUNDARY.maxRadius;
-      const start = -GARDEN_PLAY_RADIUS - pitch * Math.ceil((extent - GARDEN_PLAY_RADIUS) / pitch);
-      const out: number[] = [];
-      for (let v = start; v <= extent; v += pitch) out.push(v);
-      return out;
-    }
-
-    const probes: Probe[] = [];
-    for (let i = 0; i < junctions.length; i += 1) {
-      for (let j = i + 1; j < junctions.length; j += 1) {
-        const a = junctions[i]!;
-        const b = junctions[j]!;
-        const separation = Math.hypot(a.x - b.x, a.z - b.z);
-        if (separation < MIN_PROBE_SEPARATION || separation > MAX_PROBE_SEPARATION) continue;
-        // Both ends must be inside the garden's own play bounds, or the router
-        // is being asked about somewhere it does not plan. Asked of the boundary
-        // the park was built inside — see {@link insidePlay}.
-        if (!insidePlay(a.x, a.z, 2)) continue;
-        if (!insidePlay(b.x, b.z, 2)) continue;
-        probes.push({ label: `${a.id} → ${b.id}`, ax: a.x, az: a.z, bx: b.x, bz: b.z });
-      }
     }
 
     // **The guard that makes the exclusion above safe.** Dropping unstandable
@@ -280,37 +201,8 @@ export async function pathPreference(
     // every other "on the paving" question in this file is asked of, so this
     // cannot invent a second idea of where the paths are.
 
-    /** Cell size of the paved-only lattice. `NavGrid`'s own `CELL`. */
-    const PAVED_CELL = 0.5;
-    /**
-     * How far out the paved-only lattice reaches: the **park's** edge, read off
-     * the boundary the park was built inside, never the circular
-     * `GARDEN_PLAY_RADIUS` the park outgrew when its outline went to twice the
-     * area (`PARK_AREA_MULTIPLIER`).
-     *
-     * It used to be `GARDEN_PLAY_RADIUS + 2` = 60 m, and the paving on a
-     * generated outline runs out to 84 m. So every path that looped outside the
-     * old circle was cut where it crossed it, the paved network fell into pieces,
-     * and a pair of junctions joined by paving the whole way round read as having
-     * **no** all-paved walk at all — "not servable". Measured 25 Sep 2026 on the
-     * accepted parks: seed 11 lost 49 of its 76 probes that way and its population
-     * shrank to the 26 short, straight pairs the unweighted router also walks
-     * paved, so `the bar is a real bar` went red (23 of 26); seeds 4, 8, 9, 10 and
-     * 12 lost 29–56 probes each and stayed green only by luck.
-     */
-    const PAVED_REACH = GARDEN_PLAY_BOUNDARY.maxRadius + 2;
-    const pavedSide = Math.ceil((PAVED_REACH * 2) / PAVED_CELL);
-    const pavedOrigin = -PAVED_REACH + PAVED_CELL / 2;
-    const pavedCells = new Uint8Array(pavedSide * pavedSide);
-    let pavedCellCount = 0;
-    for (let cz = 0; cz < pavedSide; cz += 1) {
-      for (let cx = 0; cx < pavedSide; cx += 1) {
-        if (isOnPath(pavedOrigin + cx * PAVED_CELL, pavedOrigin + cz * PAVED_CELL)) {
-          pavedCells[cz * pavedSide + cx] = 1;
-          pavedCellCount += 1;
-        }
-      }
-    }
+    const pavedLattice = pavedOnlyLattice();
+    const pavedCellCount = pavedLattice.cellCount;
     if (pavedCellCount < 100) {
       err(
         `check:path-preference — the paved-only lattice found just ${pavedCellCount} ` +
@@ -320,168 +212,13 @@ export async function pathPreference(
       return { voids: [lastError], decisions, code, table, summary: '' };
     }
 
-    /** The paved cell nearest a world point, or -1 if none is within 3 m. */
-    function pavedCellAt(x: number, z: number): number {
-      const cx = Math.round((x - pavedOrigin) / PAVED_CELL);
-      const cz = Math.round((z - pavedOrigin) / PAVED_CELL);
-      const reach = Math.ceil(3 / PAVED_CELL);
-      let best = -1;
-      let bestD = Infinity;
-      for (let dz = -reach; dz <= reach; dz += 1) {
-        for (let dx = -reach; dx <= reach; dx += 1) {
-          const nx = cx + dx;
-          const nz = cz + dz;
-          if (nx < 0 || nz < 0 || nx >= pavedSide || nz >= pavedSide) continue;
-          const c = nz * pavedSide + nx;
-          if (!pavedCells[c]) continue;
-          const d = dx * dx + dz * dz;
-          if (d < bestD) {
-            bestD = d;
-            best = c;
-          }
-        }
-      }
-      return best;
-    }
-
-    /** Dijkstra over paved cells only, 8-connected. One field per source, cached. */
-    function pavedOnlyField(source: number): Float64Array {
-      const dist = new Float64Array(pavedSide * pavedSide).fill(Infinity);
-      const heapCell: number[] = [source];
-      const heapDist: number[] = [0];
-      dist[source] = 0;
-      const swap = (i: number, j: number): void => {
-        [heapCell[i], heapCell[j]] = [heapCell[j]!, heapCell[i]!];
-        [heapDist[i], heapDist[j]] = [heapDist[j]!, heapDist[i]!];
-      };
-      const up = (i: number): void => {
-        while (i > 0) {
-          const p = (i - 1) >> 1;
-          if (heapDist[p]! <= heapDist[i]!) break;
-          swap(i, p);
-          i = p;
-        }
-      };
-      const down = (i: number): void => {
-        for (;;) {
-          const l = i * 2 + 1;
-          const r = l + 1;
-          let s = i;
-          if (l < heapDist.length && heapDist[l]! < heapDist[s]!) s = l;
-          if (r < heapDist.length && heapDist[r]! < heapDist[s]!) s = r;
-          if (s === i) break;
-          swap(i, s);
-          i = s;
-        }
-      };
-      while (heapDist.length > 0) {
-        const c = heapCell[0]!;
-        const d = heapDist[0]!;
-        const lastCell = heapCell.pop()!;
-        const lastDist = heapDist.pop()!;
-        if (heapDist.length > 0) {
-          heapCell[0] = lastCell;
-          heapDist[0] = lastDist;
-          down(0);
-        }
-        if (d > dist[c]!) continue;
-        const cx = c % pavedSide;
-        const cz = (c / pavedSide) | 0;
-        for (let dz = -1; dz <= 1; dz += 1) {
-          for (let dx = -1; dx <= 1; dx += 1) {
-            if (dx === 0 && dz === 0) continue;
-            const nx = cx + dx;
-            const nz = cz + dz;
-            if (nx < 0 || nz < 0 || nx >= pavedSide || nz >= pavedSide) continue;
-            const n = nz * pavedSide + nx;
-            if (!pavedCells[n]) continue;
-            const step = (dx !== 0 && dz !== 0 ? Math.SQRT2 : 1) * PAVED_CELL;
-            const nd = d + step;
-            if (nd < dist[n]!) {
-              dist[n] = nd;
-              heapCell.push(n);
-              heapDist.push(nd);
-              up(heapDist.length - 1);
-            }
-          }
-        }
-      }
-      return dist;
-    }
-
-    const pavedFields = new Map<number, Float64Array>();
-    /** Length of the shortest all-paved walk between two points, or Infinity. */
-    function pavedOnlyDistance(ax: number, az: number, bx: number, bz: number): number {
-      const a = pavedCellAt(ax, az);
-      const b = pavedCellAt(bx, bz);
-      if (a < 0 || b < 0) return Infinity;
-      let field = pavedFields.get(a);
-      if (field === undefined) {
-        field = pavedOnlyField(a);
-        pavedFields.set(a, field);
-      }
-      return field[b] ?? Infinity;
-    }
-
     // ------------------------------------------------------------- measurement
 
     const out = new Float32Array(MAX_ROUTE_WAYPOINTS * 2);
 
-    /** How finely a route's length is walked when asking what it is standing on. */
-    const TRACE_STEP = 0.25;
-
-    interface Traced {
-      /** Planar length of the smoothed walk, in metres. */
-      readonly length: number;
-      /** Metres of it spent on paving. */
-      readonly paved: number;
-      readonly waypoints: number;
-      readonly reachedGoal: boolean;
-    }
-
-    /**
-     * Walks the smoothed waypoints `findRoute` just wrote into {@link out} and
-     * measures how much of the walk stands on paving.
-     *
-     * Shared by the player's grid and the children's planner, so the two can never
-     * be measured by two slightly different rulers — the whole point of the "both
-     * movers" probe below is that its number is comparable.
-     */
-    function measure(count: number, ax: number, az: number, reachedGoal: boolean): Traced {
-      let length = 0;
-      let paved = 0;
-      let px = ax;
-      let pz = az;
-      for (let i = 0; i < count; i += 1) {
-        const wx = out[i * 2] ?? px;
-        const wz = out[i * 2 + 1] ?? pz;
-        const legLength = Math.hypot(wx - px, wz - pz);
-        const steps = Math.max(1, Math.ceil(legLength / TRACE_STEP));
-        const slice = legLength / steps;
-        // Midpoint of each slice, so a slice is counted paved when most of it is.
-        for (let s = 0; s < steps; s += 1) {
-          const t = (s + 0.5) / steps;
-          if (isOnPath(px + (wx - px) * t, pz + (wz - pz) * t)) paved += slice;
-        }
-        length += legLength;
-        px = wx;
-        pz = wz;
-      }
-      return { length, paved, waypoints: count, reachedGoal };
-    }
-
-    function trace(
-      grid: NavGrid,
-      ax: number,
-      az: number,
-      bx: number,
-      bz: number,
-    ): Traced {
-      const ay = standingLevel(world, ax, az);
-      const by = standingLevel(world, bx, bz);
-      const count = grid.findRoute(ax, az, ay, bx, bz, by, out);
-      return measure(count, ax, az, grid.lastRouteReachedGoal);
-    }
+    /** Walks a route on `grid` and measures what it stands on (`pavedRoutes.ts`'s `walk`). */
+    const trace = (grid: NavGrid, ax: number, az: number, bx: number, bz: number): Traced =>
+      walk(view, grid, ax, az, bx, bz, out);
 
     const weightedRuns = probes.map((probe) => trace(weighted, probe.ax, probe.az, probe.bx, probe.bz));
 
@@ -502,7 +239,7 @@ export async function pathPreference(
         by,
         out,
       );
-      return measure(count, probe.ax, probe.az, true);
+      return measureWalk(out, count, probe.ax, probe.az, true);
     });
 
     // --------------------------------------------- and the same park, unweighted
@@ -613,8 +350,7 @@ export async function pathPreference(
 
     // ------------------------------------------------------------- the findings
 
-    const fraction = (run: Traced | { length: number; paved: number }): number =>
-      run.length > 0.01 ? run.paved / run.length : 1;
+    const fraction = pavedFraction;
 
     const weightedPaved = weightedRuns.map(fraction);
     const unweightedPaved = unweightedRuns.map(fraction);
@@ -698,11 +434,7 @@ export async function pathPreference(
      * Cutting the corner is the correct behaviour there, and a watching adult would
      * not ask why she went that way.
      */
-    const servable = probes.map((probe, i) => {
-      const paved = pavedOnlyDistance(probe.ax, probe.az, probe.bx, probe.bz);
-      const budget = OFF_PATH_COST_MULTIPLIER * unweightedRuns[i]!.length;
-      return { paved, budget, ok: paved <= budget };
-    });
+    const servable = servedBy(pavedLattice, probes, unweightedRuns);
     const servableCount = servable.filter((s) => s.ok).length;
 
     /**
@@ -767,15 +499,11 @@ export async function pathPreference(
       readonly u: number;
     }
 
-    const population: Measured[] = probes
-      .map((probe, i) => ({
-        label: probe.label,
-        w: weightedPaved[i]!,
-        u: unweightedPaved[i]!,
-        arrived: weightedRuns[i]!.reachedGoal && unweightedRuns[i]!.reachedGoal,
-        servable: servable[i]!.ok,
-      }))
-      .filter((r) => r.arrived && r.servable);
+    const population: Measured[] = pavedRoutePopulation(weightedRuns, unweightedRuns, servable).map((i) => ({
+      label: probes[i]!.label,
+      w: weightedPaved[i]!,
+      u: unweightedPaved[i]!,
+    }));
 
     if (population.length < 8) {
       err(
@@ -889,13 +617,12 @@ export async function pathPreference(
      * separate most cleanly: the unweighted router puts only 13.2–46.7% of its
      * routes over that line on any seed.
      */
-    const PAVED_FLOOR = 0.6;
-    /**
-     * …and the share of routes that must clear {@link PAVED_FLOOR}. Jim, 10 Dec
-     * 2026: *"lower the threshold for mostly paved routes to 75%"* (was 85%;
-     * the table above was measured against 85 and is kept as measured).
-     */
-    const PAVED_SHARE = 0.75;
+    //
+    // `PAVED_FLOOR` (60%) and `PAVED_SHARE` — 75%, Jim's ruling of 10 Dec 2026:
+    // *"lower the threshold for mostly paved routes to 75%"* (was 85%; the table
+    // above was measured against 85 and is kept as measured) — are owned by
+    // `procgen/world/pavedRoutes.ts`, because the solver's desire paving lays
+    // paving until the same bar is met and must not hold a copy of it.
 
     const overFloor = populationWeighted.filter((v) => v >= PAVED_FLOOR).length;
     const share = overFloor / population.length;
