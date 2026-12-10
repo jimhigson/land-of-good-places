@@ -32,7 +32,8 @@ import { CruiserMissedTheCastle, cruiserRouteSearch } from './coaster/route';
 const CASTLE_MISS_DRAWS = 2;
 import { type SolvedRailRoute } from '../../src/world/rail/generate';
 import { RailRouteUnsolvable } from './rail/generate';
-import { TrainRoute } from '../../src/world/train/route';
+import { TRACK_CLEARANCE, TrainRoute } from '../../src/world/train/route';
+import { archFeet } from '../../src/world/railRace/arch';
 import { TrainRouteUnsolvable, trainRouteSearch } from './train/route';
 import { planStations } from './train/stations';
 import { finishSlideSearch, slideRouteSearch, type SlideRefusal } from './slide/solve';
@@ -528,6 +529,30 @@ function builders(): readonly FeatureBuilder[] {
         // Nothing a later station can answer: unwind now, to what decided it.
         if (!plan.anotherStationMayHelp) archStationsOnOffer = attempt + 1;
         return refusal(plan.unplaceable, { consumed: plan.decidedBy });
+      }
+      // **The finish rainbow's feet keep off the railway** — asked here, where
+      // the arch's station is chosen, with `finishRainbowStandsOnTheGround`'s
+      // own measure: each foot's centre (`archFeet`, the one owner of where a
+      // foot comes down, on both rings) against the rail corridor
+      // (`distanceToRailCorridor`), needing `TRACK_CLEARANCE`. The station
+      // search keeps the feet off plots, the doormat, the exit and the cruiser,
+      // but never knew the railway: 0.82 m from it on seed 11 restart 0, a
+      // whole park restarted at the end for a rainbow the next station would
+      // have stood clear of. Refused, the builder takes the next clear station
+      // (attempt n is the n-th), moving the arch along its ring; when the ring
+      // has none left, the railway is among what is re-chosen.
+      for (const ring of [plan.walkPastRing, plan.raceRing]) {
+        for (const foot of archFeet(ring)) {
+          const gap = distanceToRailCorridor(foot.x, foot.z);
+          if (gap < TRACK_CLEARANCE) {
+            return refusal(
+              `rail race: a finish rainbow foot at (${foot.x.toFixed(1)}, ${foot.z.toFixed(1)}) comes down ` +
+                `${gap.toFixed(2)} m from the railway corridor (needs ${TRACK_CLEARANCE} m) with the arch at ` +
+                `${ring.startDistance.toFixed(2)} m (station ${attempt})`,
+              { consumed: [...new Set([...ring.archDecidedBy, 'train'])] },
+            );
+          }
+        }
       }
       try {
         return { archChoice: attempt, plan, bars: planRaceBars(plan) };
