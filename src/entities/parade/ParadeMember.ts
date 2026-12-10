@@ -275,6 +275,12 @@ export class ParadeMember {
    * {@link ROOM_ASK_SECONDS}).
    */
   private waitingForRoom = false;
+  /**
+   * Whether its place in her line is on the line she has walked yet, so it
+   * may pop out of her backpack onto it: set by the parade every frame it
+   * waits. False keeps it in her backpack whatever room there is.
+   */
+  placeWalkedOut = true;
   private roomAskIn = 0;
   /** Where it stands aside to, and for how much longer ({@link stepAside}). */
   private readonly aside = new Vector3();
@@ -856,6 +862,16 @@ export class ParadeMember {
     return this.waitingForRoom;
   }
 
+  /**
+   * Into her backpack until its place in her line is walked out and has room
+   * (`Parade.catchUpAfterTeleport`). A no-op with no body, flying or going.
+   */
+  waitForItsPlace(): void {
+    if (!this.body || this.flying || this.leaving || this.waitingForRoom) return;
+    this.placeWalkedOut = false;
+    this.waitForRoom();
+  }
+
   /** Into her backpack until its place has room: its body out of the world, and it pops away. */
   private waitForRoom(): void {
     this.waitingForRoom = true;
@@ -1076,7 +1092,7 @@ export class ParadeMember {
     if (this.waitingForRoom) {
       this.updatePop(dt);
       this.roomAskIn -= dt;
-      if (this.roomAskIn > 0) return;
+      if (this.roomAskIn > 0 || !this.placeWalkedOut) return;
       this.roomAskIn = ROOM_ASK_SECONDS;
       const body = this.body!;
       body.setEnabled(true);

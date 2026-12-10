@@ -872,7 +872,11 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
       else if (place) member.target.set(place.x, place.y, place.z);
       // In her backpack for want of room: where its place is, to pop out
       // onto — no walk to plan for a body that is not in the world.
-      else if (member.waiting) this.aimAtLine(member);
+      else if (member.waiting) {
+        // Out again only where its place is: on the line she has walked, not
+        // past its end (`catchUpAfterTeleport`).
+        member.placeWalkedOut = !this.aimAtLine(member) || member.offset <= this.trail.length;
+      }
       else this.aimAt(member, dt);
       // Out of anybody's way first: where it stands aside is where it aims.
       member.stepAside(dt, this.offLimits);
@@ -1141,6 +1145,12 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
         member.target.z,
         this.player.group.rotation.y,
       );
+      // **Its place is past the end of the line formed up behind her** — a
+      // cramped spot, a run a metre long: into her backpack, to pop out at its
+      // place once she has walked it out, rather than put down round her with
+      // every other such companion (#891: by her bed on a Next day morning,
+      // seven of them walled her in and then jammed each other).
+      if (member.offset > this.trail.length) member.waitForItsPlace();
     }
   }
 
