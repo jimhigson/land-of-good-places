@@ -1323,8 +1323,9 @@ if (spacesInPart.length && !SKIP_CENSUS) {
    * (every place she walks to or lands on, in the space) and her jump's apex is her own (`JUMP_APEX_HEIGHT`).
    *
    * Asserted of the ceilings that pass through something. Of every other ceiling it is a note, not an assertion: a room's ceiling is allowed to meet her
-   * hat from a place she was never meant to stand (the garden's bathroom nook roof, 2.64 m up, under a slab 2.14 m over it), and what keeps her off the
-   * wall tops is clauses 4, 6 and 9, not this.
+   * hat from a place she was never meant to stand (the hotel garden: she climbs to feet 2.07 m up the bathroom nook's stair, and a jump from there puts her
+   * hat 0.69 m through its 4.78 m slab — seed 5, 10 Dec 2026, with the planter back in the room), and what keeps her off the wall tops is clauses 4, 6 and
+   * 9, not this.
    */
   const slabs: { ceiling: NonNullable<ReturnType<typeof ceilingOf>>; minX: number; maxX: number; minZ: number; maxZ: number }[] = [];
   physics.world.forEachCollider((collider: Collider) => {
