@@ -309,3 +309,23 @@ B. Baseline before any move: tries per accepted park on a sample (accept:parks o
 C. Move the measures in the ranked order (1, 2, 3, ...), each as the same measure with one owner, a red
    run, and the acceptance check kept as the safety net.
 D. Measure again (same sample), then re-solve the 10, validate --fresh all 16, test:procgen.
+
+### Progress (10 Dec)
+- A DONE: rung 0 nudge, 198b36bd (featureBuilder NUDGE_LADDER 7 rings x 8 bearings, parkSolve ledger
+  (attempt, nudge), unwind target nudged before decision zero). test/parkSolveNudge.test.ts 6 tests, red 6/6
+  on a3aa8a09. No builder offers nudges yet (`nudges?(cause)`), so behaviour unchanged until they opt in.
+- Jim 10 Dec: path-preference bar 85% -> 75% (ced69f52, pavedRoutes.ts PAVED_SHARE quotes him). Mutation-2
+  red run at 75% NOT yet re-run (check-path-preference.mts header still has the 85% transcript).
+- Jim 10 Dec: "fix that by just adding more paving if it fails, where the character walked most often".
+  9afe5a6d: the measure's probes/walks/servability/population/bar moved to procgen/world/pavedRoutes.ts
+  (floor owner procgen/world/floorUnderfoot.ts; scripts/lib/floorUnderfoot.mts is a World-taking shim).
+  db0b5d28: procgen/world/desirePaths.ts layDesirePaths(view) -- census, grass stretches of under-floor
+  routes, most-walked first, laid by paths.ts layDesireStreet (= chooseConnector, lifted unchanged out of
+  addInterconnects, + no rail crossing, 20 m off the gate), NUDGE_LADDER on both ends, aim bar+5%.
+  Called from World before decideWorldPhase via solver port desirePaths(view); hydrated parks skip it
+  (the park file's pathGraph carries the streets). Garden.redrawPaths, pathGraph.forgetDrawnNetwork.
+  LGP_NO_DESIRE_PATHS=1 = red run. UNMEASURED: scratch probe scripts/physics/nav-desire.mts (not
+  committed) on seed 11 hydrated, output scratchpad/nudge/desire-11.txt.
+- Baseline: 2-lane run on 3,0,1,14 stopped after 25 min (log baseline-2lane-stopped.log: seed 0 r0-r3 and
+  seed 3 r0-r3 all rejected). Restarted 1 lane on 0,3 in the physics-891-base worktree (PID 14927, log
+  scratchpad/nudge/baseline.log) to free a lane for desire-paving measurement.
