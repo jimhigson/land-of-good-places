@@ -77,6 +77,12 @@ const ASIDE_SLACK = 0.15;
 const NO_ROOM_SECONDS = 0.4;
 /** How long one that hopped into her backpack to make way stays there before it asks for room, seconds. */
 const GAVE_WAY_SECONDS = 1;
+/**
+ * **Gone by**: its own place in the line this far from where it stands aside,
+ * metres, and the walker it gave way to has passed — it follows again, however
+ * long {@link ASIDE_SECONDS} has left (see {@link ParadeMember.stepAside}).
+ */
+const ASIDE_PASSED = 2;
 
 /** Seconds a joyful face is held before going back to neutral. */
 const JOY_SECONDS = 1.1;
@@ -953,6 +959,16 @@ export class ParadeMember {
       }
     }
     if (this.asideFor <= 0) return;
+    // **Out of the way until the walker has gone by**, not for a fixed time:
+    // its place in her line (where it was just aimed) has moved on past where
+    // it stands aside, so the one it gave way to has passed, and it follows.
+    // Held for the whole {@link ASIDE_SECONDS} instead, a companion she
+    // brushed at the start of a dash stood there while she ran on at 70 m/s:
+    // 20-100 m behind her when she arrived (check:tap-dash, 11 Dec).
+    if (!walker && Math.hypot(this.target.x - this.aside.x, this.target.z - this.aside.z) > ASIDE_PASSED) {
+      this.asideFor = 0;
+      return;
+    }
     this.asideFor -= dt;
     this.target.copy(this.aside);
   }

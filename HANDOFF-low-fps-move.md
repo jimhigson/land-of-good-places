@@ -63,9 +63,29 @@ index ebfd6a247..a9cd33c1b 100644
  
 ```
 
-## tap-dash (shard 19): in progress
-- Local baseline: 15 failures (seeds 5/0/9/13; slowest 7.97 s seed 9; seed 13 one dash gave up 142 m out).
-- Seed 9 longest (238 m, 60 fps) traced (scripts/zz-diag-dash.mts, ZZ_TRACE=1 LGP_TAP_DASH_CHILD=1 LGP_SEED=9):
-  11 "blocked" events, ALL against people: NPC children (frozen in the check: it never runs NpcSystem) and
-  her own companions. 2.5 s stuck circling child Iris with both pets pressed round her at (-36.6,-44.9).
-  Each block = DASH_RECOVER_SECONDS at a walk. Pets fall 20-140 m behind.
+## tap-dash (shard 19): still RED (15 failures locally before and after; numbers moved)
+Tracer: scripts/zz-diag-dash.mts (untracked copy of the check; ZZ_TRACE=1 ZZ_WHICH=<journey idx>
+ZZ_MODE=dash|walk LGP_TAP_DASH_CHILD=1 LGP_SEED=<seed>) prints every frame: her speed/boost/recovery,
+leg waypoint, each pet's target and what is round it, and BLOCKED with the solids round her.
+
+Causes found:
+1. **FIXED (ParadeMember.stepAside): a companion she brushed stood aside for the whole ASIDE_SECONDS
+   (1.2 s) while she dashed on at 70 m/s.** Now it follows again once its place in her line is more than
+   ASIDE_PASSED (2 m) from its aside spot. Seed 9 longest: pets at arrival 21.6 m -> 3.7 m.
+   check:library exit 0 with it; check:exits — see commit message / below.
+2. **NOT FIXED: frozen NPC children on her route.** check:tap-dash never runs NpcSystem (no world.update /
+   systems), so since #891 made people solid the crowd are statues standing where they spawned. Seed 9
+   longest: 11 blocks, all people; 2.5 s circling child Iris who stands ~on route waypoint
+   (-36.51,-44.18) — TapNavigator only retires a waypoint within WAYPOINT_RADIUS 0.7 m, and with a body
+   on it she can never get within 1.0 m. Each brush also costs DASH_RECOVER_SECONDS at a walk.
+   Options: (a) the check runs the crowd as Game.tick does (they then step aside); (b) game-side local
+   avoidance in TapNavigator (look ahead along her way for people, steer past them) and/or retire a
+   waypoint someone is standing on once she is held up beside it. Needs Jim/coordinator's call.
+3. **NOT FIXED: a companion freezes after she turns a corner at dash speed.** Seed 9 journey 1 (237.8 m,
+   60 fps): Little Kitten stops dead at (-54.98,-30.67) at t=5.917 (v 0, nothing but ground within
+   0.45 m) and never moves again; 52 m behind at arrival. Not diagnosed: next step is to log
+   ParadeMember.update's branch and CrowdBody.walk's path (quick/swept/still) for that member.
+4. **NOT FIXED: seed 13 213 m and seed 9 7.7 m "gave up" runs** are not dash-specific: the walk control
+   gets stuck at the same railway fence/post when run from a fresh start (seed 13 trace in walk mode:
+   stuck at (68.5,-8.6) against "railway fence post" from the first leg). The check's "walk arrives"
+   passes only on the prior run's leftover state. Looks like a route (NavGrid) clipping a fence post.
