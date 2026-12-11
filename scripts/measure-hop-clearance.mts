@@ -47,6 +47,18 @@
  * she walks onto walls of 0.645–0.805 m without jumping (pressed against the
  * face, her footing is taken from the wall and the step is measured from
  * there), and at 40° refuses one of exactly 0.62 m.
+ *
+ * ## The 40° rows, 11 Dec 2026
+ *
+ * After #891 merged, the 40° rows still said she walked onto 0.645 and
+ * 0.665 m walls at every frame rate. She had not: aslant, she slides along
+ * the face, the terrain under her rises along the wall (4 cm by 2.4 m along)
+ * and its flat top does not, and she went up where it was 0.604–0.622 m over
+ * her floor. So the step is judged where she went up ({@link Rig.climbedStep}),
+ * and each such wall is printed with both heights. Proved red the same day,
+ * on the same rig (walls 0.3 m half-thick, the terrain round the origin), with
+ * `STEP_MARGIN` 0.105 in `CharacterBody.ts`: "12 fps walk 0 deg: CLIMBED
+ * WITHOUT A JUMP 0.645 (0.645 where she went up) … 0.725 (0.725 …)", exit 1.
  */
 import { Physics } from '../src/physics/Physics.ts';
 import {
@@ -63,7 +75,7 @@ import { DEFAULT_RULES } from '../src/physics/CharacterBody.ts';
 import type { Collider } from '../src/physics/Physics.ts';
 import { planetRadiusAt, terrainHeight } from '../src/world/terrain.ts';
 import { RealPlayer, layTerrainGround } from './realPlayer.mts';
-import { inBoxFrame, plantBox } from './lib/plantedBox.mts';
+import { fromBoxFrame, inBoxFrame, plantBox } from './lib/plantedBox.mts';
 
 const note = (line: string): void => process.stderr.write(`${line}\n`);
 
@@ -103,6 +115,19 @@ class Rig {
   readonly her: RealPlayer;
   private wall: Collider | null = null;
   halfThickness = 0;
+  /**
+   * The step she took onto the wall in the last {@link attempt}, where she
+   * took it: its top over the floor she stood on at its face, there. `null`
+   * if she never stood over it.
+   *
+   * The wall's top is flat and the ground under it is not: walking aslant
+   * into it, she slides along its face, and 2.4 m along (the 40° rows) the
+   * terrain under her had risen 4 cm, so a wall 0.665 m over the floor at
+   * its middle was 0.626 m over hers where she went up — her step and its
+   * margin, which she is right to take. A wall's height is only a fact
+   * about where she stood.
+   */
+  climbedStep: number | null = null;
 
   constructor() {
     layTerrainGround(this.physics, -GROUND_REACH, GROUND_REACH, -GROUND_REACH, GROUND_REACH, 0.25);
@@ -122,6 +147,15 @@ class Rig {
     const face = halfThickness + PLAYER_RADIUS;
     const drop = terrainHeight(0, 0) - terrainHeight(0, -face);
     this.wall = plantBox(this.physics, 0, 0, { halfX: WALL_HALF_LENGTH, halfZ: halfThickness, height: height - drop }, 'wall');
+  }
+
+  /** The wall's top over the floor at its face, `x` along it (its own frame). */
+  stepAt(x: number): number {
+    const wall = this.wall!;
+    const face = this.halfThickness + PLAYER_RADIUS;
+    const at = fromBoxFrame(wall, x, 0, -face);
+    const floor = inBoxFrame(wall, at.x, terrainHeight(at.x, at.z), at.z);
+    return wall.halfExtents().y - floor.y;
   }
 
   /** Where she is across the wall: its own z, so 0 is its middle and `halfThickness` its far face. */
@@ -144,6 +178,7 @@ class Rig {
     her.teleportTo(-dirX * RUN_UP, terrainHeight(-dirX * RUN_UP, -dirZ * RUN_UP), -dirZ * RUN_UP, a);
     for (let f = 0; f < 3; f += 1) her.step(1 / fps, 0, 0, false);
     const past = this.halfThickness + PLAYER_RADIUS + 0.05;
+    this.climbedStep = null;
     let pressed = false;
     let jumpedFrame = -1;
     // Four seconds: a child holding the stick into a wall holds it.
@@ -155,6 +190,7 @@ class Rig {
       her.step(1 / fps, dirX, dirZ, sprint, jump);
       if (jump && her.insides.body.vUp > 0) jumpedFrame = frame;
       const local = inBoxFrame(this.wall!, her.position.x, her.position.y, her.position.z);
+      if (this.climbedStep === null && local.z > -this.halfThickness) this.climbedStep = this.stepAt(local.x);
       // Round the end is not over: slid along the face to the end, she has
       // gone round it.
       if (Math.abs(local.x) > WALL_HALF_LENGTH - PLAYER_RADIUS) return false;
@@ -231,11 +267,18 @@ for (const fps of FRAME_RATES) {
       const rig = new Rig();
       const refused: string[] = [];
       const climbed: string[] = [];
+      /** Over her step at the wall's middle, and within it where she went up ({@link Rig.climbedStep}). */
+      const along: string[] = [];
       for (const h of STEP_SCAN) {
         rig.setWall(h, 0.3);
         const over = rig.attempt(angle, sprint, fps, null);
         if (h <= BUILDING_STEP_UP && !over) refused.push(h.toFixed(3));
-        if (h > BUILDING_STEP_UP + STEP_ALLOWANCE && over) climbed.push(h.toFixed(3));
+        if (h > BUILDING_STEP_UP + STEP_ALLOWANCE && over) {
+          const step = rig.climbedStep ?? h;
+          const told = `${h.toFixed(3)} (${step.toFixed(3)} where she went up)`;
+          if (step > BUILDING_STEP_UP + STEP_ALLOWANCE) climbed.push(told);
+          else along.push(told);
+        }
       }
       stepRows += 1;
       const bad = refused.length > 0 || climbed.length > 0;
@@ -249,6 +292,9 @@ for (const fps of FRAME_RATES) {
           `${refused.length > 0 ? `REFUSED ${refused.join(' ')}` : 'every step climbed'}; ` +
           `${climbed.length > 0 ? `CLIMBED WITHOUT A JUMP ${climbed.join(' ')}` : 'nothing taller'}${bad ? '   <-- FAILED' : ''}`,
       );
+      if (along.length > 0) {
+        note(`        walked along its face to where it is her step, and up: ${along.join(', ')}`);
+      }
     }
   }
 }
