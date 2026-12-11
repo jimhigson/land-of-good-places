@@ -138,3 +138,20 @@ Causes found:
    'crowded' probe) but inside the finial from 10 cm on (0.011, 0.059 @15, 0.155 @25 cm). No room on the top
    there. A nudge that slides along the finial was tried and still lands nowhere standable; reverted.
    Clause 9's crowded probe (5 cm on) is shorter than the room a 0.62 m body needs on a top.
+
+## Slide top -> castle top floor (11 Dec) — worktree .claude/worktrees/slide-top-castle, 4c3433615
+Jim: "climb up the slide, but then on reaching the top, it transitions like walking into the castle, to the
+top floor of the castle, with the player positioned near the top of the lift as if just walked off it".
+`slideTopBand` (Building.ts): band across the chute's top end, 1.5 m back down it to 1 m past, half-width the
+chute's (0.95). Crossed going UP (bandWalkedThrough + direction + within 1.6 m of the chute floor) ->
+`changeToInterior(arriveFromTheSlide)` -> `stepThroughDoor(CASTLE_ROOF, LIFT_STAND_X, LIFT_DOOR_Z,
+LIFT_OUT_YAW)`. In `doorBands()` (third), so census/exits/tap-spacing see it as a door.
+Lift step-out is 41 m from the slide's boarding spot on the roof floor: no re-board loop.
+Headless seed 5: from 4/12/30 m down she arrives 0.06-0.38 m from the step-out, both pets behind her.
+Browser (vite, headless Chromium): /spawn?pos=-31.18,9.6,-16.96&facing=-131&seed=5 lands on the chute
+(-31.16, 9.55, -16.96); W held 8 s -> roof garden (1179.89, 605.00) facing 90, inside.
+
+## tap-dash: nobody else in the park (11 Dec), 391f91e81
+Jim: "this is a test right? for determinism, run this test with nobody else in the park". Crowd colliders
+('child: *', 'pet of *') disabled before any run, crowd never stepped; no parade until the pets run, which
+re-runs every dash of PET_ROUTE_METRES+ with her two pets and asserts only petsAtArrival.
