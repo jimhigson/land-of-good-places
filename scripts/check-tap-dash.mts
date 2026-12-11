@@ -27,9 +27,11 @@
  * game's own stride loop (`entities/frameStrides.ts`, which `Game.tick` runs).
  * Nothing about movement is modelled here. Journeys are drawn from the park's
  * own routes with a seeded RNG — the longest few the park has, a spread of the
- * rest, and some under the threshold — and each one is run three times at
- * frame steps of 1/60, 1/30 and the clamp (1/12 s, `MAX_FRAME_DELTA`), the
- * frame on which a dash covers the most ground at once.
+ * rest, and some under the threshold — and each one is run twice, at frame
+ * steps of 1/60 and 1/30: only frame rates the game targets (30 fps and up;
+ * the target is 120). Jim, 11 Dec 2026, *"I don't care about 12fps
+ * nonsense"* — the runs at the clamp (1/12 s, `MAX_FRAME_DELTA`) were
+ * deleted. A single clamped frame is still asked about: the hitch below.
  *
  * Per journey it asserts:
  *
@@ -134,8 +136,8 @@ function seedsToWalk(): readonly number[] {
   );
   return [supplied.seed];
 }
-/** Frame steps each journey is run at. The clamp is where a dash's frame is longest. */
-const FRAME_STEPS = [1 / 60, 1 / 30, MAX_FRAME_DELTA];
+/** Frame steps each journey is run at: 60 and 30 fps (no 12 fps runs: Jim, 11 Dec 2026). */
+const FRAME_STEPS = [1 / 60, 1 / 30];
 /** Every dash must have arrived by this, in seconds. "About 4 s". */
 const ARRIVE_BY = DASH_MAX_SECONDS + 0.35;
 /** The longest route on a seed must take at least this: the cap is reached. */
@@ -487,7 +489,7 @@ async function child(seed: number): Promise<void> {
    */
   const runJourney = (pair: Journey, dt: number, mode: Mode, steer = navigator, hitch = false) => {
     // A fresh stride loop per run, settled at the run's own frame rate — a
-    // device steadily at 12 fps is not having a hitch every frame.
+    // device steadily at 30 fps is not having a hitch every frame.
     strides = new FrameStrides();
     strides.settleAt(dt);
     navigator.cancel();
