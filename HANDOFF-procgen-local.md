@@ -35,10 +35,13 @@ Before (build J, 10 seeds): 46 tries, ~9 min each (accepted tries 9-14 min, reje
 - b9c6f528b plan budget 24 M pieces (was 40 M): J spent 15/46 tries giving up at 40 M.
 - Rebased onto origin/main (physics-891 squash-merged as #894; trees identical), force-pushed.
 
-## Build K (the final re-solve)
-Started at 5fa835567, source hash 5ca4dd4014dc, LGP_SOLVE_ALL=1 LGP_LANES=6 build:parks --force, detached.
-Log: scratchpad/local/buildK/build.log, meta.txt (start/exit). When it exits 0: commit parks/ alone, push,
-test:procgen --maxWorkers=2, open PR. Do NOT edit any source in the hash closure until parks are committed.
+## Build K (the final re-solve) — DONE, parks committed 0882aa9ce
+At 5fa835567 (source 5ca4dd4014dc), 6 lanes: 60 tries for 16 parks (3.75/park), 198 s a try (accepted
+241, rejected 182), 2985 s wall. 30 plan give-ups (24 M), 14 measure rejections (0.9/park). None of the
+moved rules fired. Before (J): 46 tries for 10 parks (4.6/park), 340 s a try, 15 give-ups, 21 measure
+rejections (2.1/park), 2 lanes, 9185 s wall. K's measure rejections: under-solid 4 (castle entrance steps
+0.18 m, arcade 0.14 m: plan footprints in distanceToBuiltSolids miss the steps / a corner), lawn 3,
+coplanar 3, paving over bridge 2, door 2, stranded 2, fold 1, others 1 each. Log: scratchpad/local/buildK.
 
 ## Left global / not moved
 - bridge fold (13r0, 7r0, both bridge-0.0): fold at the ramp toe's outer foundation corner (model along
