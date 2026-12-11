@@ -175,7 +175,9 @@ jobs:
         # moved here so neither half sits near its watchdog. And 2's
         # `check:served-tap-open-ground-4` (7 min) with them: Rapier's slides
         # put 2 at 1528 s of its 1591 s watchdog on 48834090670, from 1087 s
-        # on 48019962858.
+        # on 48019962858. Pruned, `check:hotel` still took 991 s on
+        # 48842264206 and shard 4 22m52s, so `check:library` (5 min there)
+        # went to the end of 7 (6 min on the same run).
         shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
     steps:
       # When this job started, for the watchdog: its budget is the job's cap

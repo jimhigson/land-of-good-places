@@ -34,3 +34,7 @@ Push policy: the PR branch is pushed deliberately (each push cancels CI); WIP ba
 - hop-clearance: rig judges the step where she went up (terrain rises along the wall). Green; proved red.
 - shard 2's tap-open-ground moved to shard 19 (shard 2 at 1528/1591 s).
 - PR body lists everything (fixed / still red).
+- check:library moved shard 4 -> shard 7 (shard 4 was 22m52s on 48842264206, hotel 991 s).
+- CI 48842264206 (708bb9665): red 1 (radial-hop), 3 (statue), 6 (nav-frame 6.00 ms vs 6 ms: a timing
+  flake, green the run before), 11 (ball pit cull), 12 (tap-open-ground park 0, ball pit floor at
+  (-40,-55)), 18 (bridge-shell), 19 (tap-dash). Parks all accepted; 2, 4, 5, 7-10, 13-17 green.
