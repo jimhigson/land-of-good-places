@@ -37,7 +37,13 @@ import { boxWithoutBatches } from './staticBatch';
  * them, rebuilt every frame from where the instance is.
  */
 export function measurePickBox(object: Object3D, out: Box3): Box3 {
-  return boxWithoutBatches(object, out);
+  // **Round what is drawn, not round each part's own box turned with it.** A
+  // part's box carried through its world matrix is boxed again at its turned
+  // corners, so a long curved part standing at 45° — the Reptile House's
+  // curling tail — reached metres past anything drawn, and a tap on the open
+  // ground beside it selected the tail (check:tap-open-ground, park 7: 4.2 m
+  // from it). Measured once per target and kept until it moves.
+  return boxWithoutBatches(object, out, true);
 }
 
 /** One measured box, and where its target's root stood when it was measured. */
