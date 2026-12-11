@@ -84,6 +84,7 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/lazy/hotelKitSplit.test.ts',
     'test/parkChangingSwitches.test.ts',
     'test/parkSolveBounded.test.ts',
+    'test/parkSolveNudge.test.ts',
   ],
   // 6
   [

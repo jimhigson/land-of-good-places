@@ -436,7 +436,7 @@ const BODY_SHARE_AT_A_METRE = 1.1;
 function bodyShareAtAMetre(along: number): number {
   const base = BODY_SHARE_AT_A_METRE * (1 + FEET_END_GAIN * Math.min(Math.max(along, HEAD_HIDES_FROM), FEET_END_MEASURED));
   if (along < HEAD_HIDES_FROM) {
-    return base * Math.max(0, (along - HEAD_HIDES_ALL) / (HEAD_HIDES_FROM - HEAD_HIDES_ALL)) ** HEAD_HIDES_POWER;
+    return base * Math.pow(Math.max(0, (along - HEAD_HIDES_ALL) / (HEAD_HIDES_FROM - HEAD_HIDES_ALL)), HEAD_HIDES_POWER);
   }
   if (along > FEET_HIDE_FROM) return base * Math.max(0, (1 - along) / (1 - FEET_HIDE_FROM));
   return base;
