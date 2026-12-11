@@ -83,6 +83,31 @@
  * segments 0.25 m. Unmutated, the deepest her feet go under any deck is
  * 0.0000 m.
  *
+ * ### Proved red again (11 Dec 2026), with sliding back accepted
+ *
+ * The mutation above no longer reaches any case: it was red only at 12 fps,
+ * whose runs are gone, and on 11 Dec its 30/60 fps runs are green. A fall
+ * through a deck now: her sweep, whenever her move goes down, does not see a
+ * mesh — a deck is a triangle mesh, the ground under it is not — so she drops
+ * through the slab and the ground catches her:
+ *
+ * ```
+ * // CharacterBody.sweep
+ * const falling = this.ask.dot(this.up) < 0;
+ * this.controller.computeColliderMovement(this.collider, this.ask, this.R.QueryFilterFlags.EXCLUDE_SENSORS, undefined,
+ *   falling ? (c: RAPIER_NS.Collider) => c.shape.type !== this.R.ShapeType.TriMesh : undefined);
+ * ```
+ *
+ * Exit 1, 34 problems: "she lost the deck (32 of 32 runs): walking up a 0.100
+ * deck at x0 0.0, 30 fps, phase 0: on frame 29 her feet are 0.625 m under the
+ * deck's surface 6.90 m along it", lost on 14 of the 16 decks — and on a deck
+ * she cannot climb, through it before she slid back: "sprinting up a 1.300
+ * deck at x0 0.0, 30 fps, phase 0: on frame 26 her feet are 0.625 m under the
+ * deck's surface 0.69 m along it" (4 of 32 runs). Geometry as above (slab
+ * 0.3 m, 6 m wide, 6 m clear, rise capped at 15 m, segments 0.25 m).
+ * Unmutated: 0 lost, deepest 0.0000 m, every up run on 1.3, 1.67 and 2.4
+ * (16 each, and 2.4 at the rim) slid back off its foot.
+ *
  * ### Red unmutated, on 8 Dec 2026: two defects in `Player`'s walk
  *
  * Neither is a fall-through; both are in how `Player.update` keeps the walk
