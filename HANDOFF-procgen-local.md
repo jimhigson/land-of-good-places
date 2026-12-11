@@ -84,3 +84,12 @@ reaches it. Plain check:exits on this park: the 3 off-lattice reds go, 2 new: a 
 hall wall's fill (1 frame), Little Kitten on the railway after tree-27. check:park, check:reptile-house green;
 check:collider-fit's `top|stall booth` 1.86 -> 2.34 m is likely the booth hull (the rest of its reds are main's).
 Not finished: the well (needs a union/closure fill, not per piece), the two new reds, collider-fit.
+
+## Decision (a), done on this branch
+- 4716f0357: `putDown` refuses a spot she cannot walk `WALK_AWAY` (1.5 m, now owned by dismount.ts)
+  from — `walksAway`, her body stepped on the ring-step lattice, up a step or down a drop (6 m), farthest
+  first. `Physics.standingSpot` takes an optional `accepts`.
+- 25d2426ca: check:exits' instrument controls stood her in each bench case through the rule; the rule now
+  moves her out of the sealed cases, so all six read "walks out". They now stand her on the case's own spot.
+- First run (before the control fix): the park sweeps green on both parks at stride 6 and 3; only the six
+  instrument controls red. pet-slide and backpack-peek green.
