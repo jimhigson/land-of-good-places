@@ -1040,12 +1040,17 @@ function walkOut(who: Player, physics: Physics, x: number, y: number, z: number,
     const who = quietly(() => new Player(physics, camera, new Vector3(c.at.x, c.at.y, c.at.z)));
     who.teleportTo(c.at.x, c.at.y, c.at.z);
     const spot = who.lastPutDown;
-    const placedAt = who.position.clone();
+    // The instrument is asked of the case's own spot, her body stood on it as
+    // the rule stands a body: the rule itself refuses a spot she cannot walk
+    // away from (#895), so in the trapped cases it puts her outside, and the
+    // instrument would never be asked about a pocket at all.
+    const stood = physics.standingSpot(HER, c.at.x, c.at.y, c.at.z, 0);
+    const placedAt = stood ? new Vector3(stood.x, stood.y, stood.z) : new Vector3(c.at.x, c.at.y, c.at.z);
     physics.step(0);
     const walked = walkOut(who, physics, placedAt.x, placedAt.y, placedAt.z);
     const said = walked.walking >= WALK_AWAY ? 'walks out' : walked.farthest >= WALK_AWAY ? 'jumps out' : 'trapped';
     verdicts.push(
-      `${c.what}: put down ${spot && spot.moved > 0 ? `${f2(spot.moved)} m off` : 'where asked'}; ${said} ` +
+      `${c.what}: the rule ${spot && spot.moved > 0 ? `puts her ${f2(spot.moved)} m off` : 'leaves her where asked'}; from the spot itself ${said} ` +
         `(walking ${f2(walked.walking)} m, jumping too ${f2(walked.farthest)} m; inside anything on ${walked.inside} frames)`,
     );
     if (said !== c.wanted) fail(`instrument CONTROL: ${c.what} — the walk-out says "${said}", wanted "${c.wanted}" (walking ${f2(walked.walking)} m, with jumps ${f2(walked.farthest)} m)`);
