@@ -739,7 +739,7 @@ console.log('\nFACADE — the shell is solid from 32 bearings but the doorway:')
   say(doorwaysIn > 0, `the doorway lets a body in: ${doorwaysIn} marches entered through it`);
   say(reachedShell >= 48, `${reachedShell} of 64 marches reached the shell (the rest met the tail or the sign)`);
   // A sprinter through the door stops on the back wall within two metres.
-  const band = reptileEntryBand(frame);
+  const band = reptileEntryBand(frame, terrainHeight);
   const start = facadeToWorld(frame, REPTILE_DOOR_BAND_OUTER + 3, 0);
   const probe = new Vector3(start.x, terrainHeight(start.x, start.z) + 3, start.z);
   const end = march(physics, probe, new Vector3(frame.x, 0, frame.z), PLAYER_LONGEST_STEP, 8);
@@ -779,7 +779,7 @@ console.log('\nDOORS — both ways, on the real building:');
   }
   say(house.interactZones().some((zone) => zone.id === 'reptile-entrance'), 'the entrance zone is offered from outside');
   // Walk in through the band, at a sprint stride.
-  const band = reptileEntryBand(house.facade);
+  const band = house.doorBands()[0]!;
   const outside = facadeToWorld(house.facade, REPTILE_DOOR_BAND_OUTER + 0.3, 0);
   const in1 = facadeToWorld(house.facade, REPTILE_DOOR_BAND_OUTER + 0.3 - PLAYER_LONGEST_STEP, 0);
   say(bandCrossed(band, outside.x, outside.z, in1.x, in1.z), 'a sprint stride across the front band fires it');

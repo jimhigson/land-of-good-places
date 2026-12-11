@@ -544,7 +544,7 @@ export class ReptileHouse implements GameSystem {
 
   /** The front door's band and the hall's exit, for the tap-spacing check and the invariants. */
   doorBands(): PortalBand[] {
-    return [reptileEntryBand(this.frame), reptileExitBand()];
+    return [this.entryBand(), reptileExitBand()];
   }
 
   interactZones(): InteractZone[] {
@@ -648,7 +648,7 @@ export class ReptileHouse implements GameSystem {
       // immediately pushes down used to walk off the plate and be popped back
       // to the arrival (the solidity review, 2 October 2026).
       if (this.spaces.settling) return;
-      const band = reptileEntryBand(this.frame);
+      const band = this.entryBand();
       // **A door that could not open stays shut until she has stepped away
       // from it.** Its floor failed to load (`refuseDoor`): firing again every
       // time the cooldown ran out, while she stood in the mouth or pushed into
@@ -803,6 +803,11 @@ export class ReptileHouse implements GameSystem {
     return this.deps.plot ? terrainHeight(x, z) : REPTILE_HOUSE_FLOOR_Y;
   }
 
+  /** The front door's band, on the floor outside it: the one owner, for the door, the entrance zone and the checks. */
+  private entryBand(): PortalBand {
+    return reptileEntryBand(this.frame, (x, z) => this.outsideLevel(x, z));
+  }
+
   /**
    * The building from outside, before she has walked in: one zone covering
    * the whole footprint, no actions (walking through the doorway is what
@@ -810,7 +815,7 @@ export class ReptileHouse implements GameSystem {
    * `Hotel.exteriorEntranceZone`'s shape and reasoning.
    */
   private exteriorEntranceZone(): InteractZone {
-    const band = reptileEntryBand(this.frame);
+    const band = this.entryBand();
     // The tail's own "Tickle tail!" zone stands at `REPTILE_TAIL_REACH`, so the
     // pick area stops a finger short of it (the tap-spacing rule) — in the
     // park as on the forecourt. Reaching out to the doormat as the hotel's
