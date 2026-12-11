@@ -43,6 +43,10 @@ rejections (2.1/park), 2 lanes, 9185 s wall. K's measure rejections: under-solid
 0.18 m, arcade 0.14 m: plan footprints in distanceToBuiltSolids miss the steps / a corner), lawn 3,
 coplanar 3, paving over bridge 2, door 2, stranded 2, fold 1, others 1 each. Log: scratchpad/local/buildK.
 
+## PR #895 (open, against main)
+test:procgen: 71/72 files green first run; scatterDecoupling-seed12 red (desire streets moved a wall 44 m
+away) fixed in ae63dbd58 and re-run green with the canonical file. tsc, typecheck:test, procgen-boundary 0.
+
 ## Left global / not moved
 - bridge fold (13r0, 7r0, both bridge-0.0): fold at the ramp toe's outer foundation corner (model along
   -18.36 = lengthNeg, y -0.6, across -2.03), terrain-dependent. Lever when moved: measureBentShell in
