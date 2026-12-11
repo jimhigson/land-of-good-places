@@ -72,3 +72,15 @@ Reproduced locally (5 problems, 7 min). Two causes, neither from placement:
   nudge removes them; nudging only moves the building off the sweep's sample grid. Jim's 11 Dec rule says
   no game change for these: reported back for a decision (options: put-down rejects a spot she cannot
   step 1.5 m from, in dismount.ts; or fill the hollows).
+
+## Decision (b), fill the pockets — parked on feat/fill-closed-solids (ccb688337), reverted here (7539ad64a)
+What it does: every 'mesh' solid also gets a compound of boxes filling each closed piece's inside
+(`solids.ts` fillFor: vertical lines on a 0.25 m grid, signed skin crossings, boxes inside at all four
+corners, hollows under 0.44 m skipped); the mini-game booth gets the hull of its back wall + side panels.
+Measured: put-down pockets near booths 0 (was 40 over 5 booths), hotel 5 (was 34). check:exits with the
+park sweep at stride 3 (scratch `EXITS_STRIDE`): main's park + fill 0 problems (was 6); this park 1 — a
+well between tower-main, spire-b and the crystals at (3.31, -50.79), inside no piece, so no per-piece fill
+reaches it. Plain check:exits on this park: the 3 off-lattice reds go, 2 new: a walk-out inside the reptile
+hall wall's fill (1 frame), Little Kitten on the railway after tree-27. check:park, check:reptile-house green;
+check:collider-fit's `top|stall booth` 1.86 -> 2.34 m is likely the booth hull (the rest of its reds are main's).
+Not finished: the well (needs a union/closure fill, not per piece), the two new reds, collider-fit.
