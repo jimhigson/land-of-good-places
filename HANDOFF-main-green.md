@@ -82,3 +82,20 @@ Push policy: the PR branch is pushed deliberately (each push cancels CI); WIP ba
 - Local on 67cb214dc's tree (before rebasing onto the movement agent's Player change): check:solids OK,
   check:solids-park 5 red = roof (Jim), one-way (reptile x2 + slide), fairy poles (slide), clause 9 x2 +
   one-answer x1 (CharacterBody). Rebased onto 008c3eec4 (Player plan-walk change) and pushed.
+
+## Round 4: reptile house one-ways (mine), CI watch
+- Coordinator: reptile shell is mine; slide/castle roof/fairy poles wait on Jim; stepUp faults are the
+  movement agent's. Keep the worktree; watch CI, report the shards still red and whose.
+- (28.9,-8.33,53.6) and (28.3,-8.13,53.0) were NOT collider pockets: both sit inside the front door's
+  band, and in play a jump landing there goes through the door (bandWalkedThrough is in plan). The census
+  missed the crossing because reptileEntryBand had y: 0 while the park's house is at y -8..-11 (sphere).
+  FIXED 247db3b3b: the band's y is outsideLevel at its centre (terrain with a plot). Both gone.
+- Then two new one-ways surfaced on the movement agent's Player change: 1 at (20.27,-7.88,55.62) on the
+  plinth rim under the coil and 456 at (20.27,-6.94,51.49) = the plinth INSIDE the greenhouse. The
+  greenhouse (rh-house-wall, radius 7.02 local) is one sheet of triangles round a hollow floored by the
+  plinth top; putDown (every teleport) from the rim found her body did not fit and stood her 1.4 m away
+  through the sheet. FIX (uncommitted at time of writing): greenhouseFill = physics.solid(rh-house-wall,
+  'hull'); load-time throw if the greenhouse reaches the bore's back wall (7.22 m). Probe mg/rh-wall.mts:
+  put-down from the rim now lands outside at (20.65,-8.27,57.17).
+- CI: check:solids-park moved from shard 3 to 18 (d73227a4f): shard 3 ran out its 26m30s watchdog with the
+  census done on 48869081168.
