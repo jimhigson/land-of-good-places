@@ -355,14 +355,7 @@ function buildOneBridge(crossing: LevelCrossing, footprint: BridgeFootprint): On
   // once the bridge is small in the picture (`bridgeLod.ts`), hidden until a
   // frame chooses it. Never both at once, which the coplanar sweep — blind to
   // `visible` — is told (`shownAlone`).
-  //
-  // **Not stood up along the planet's up** above the deck, as the model up
-  // close is (#891, for her body against the parapets): the far level has no
-  // edge loop on the road bed's knot, so the crease that lean puts there cuts
-  // across its faces and turned four of them over on every bridge
-  // (check:bridge-shell). Never walked, and only drawn once the bridge is
-  // small in the picture, it is carried up along the world's y as before.
-  const far = new Mesh(bendGeometry(bridgeShellFarModel(), bend, false), bridgeShellFarMaterial());
+  const far = new Mesh(bendGeometry(bridgeShellFarModel(), bend), bridgeShellFarMaterial());
   far.name = 'shell-far';
   far.castShadow = true;
   far.receiveShadow = true;
