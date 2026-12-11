@@ -115,3 +115,26 @@ Causes found:
 - Live crowd, new slow dashes: she meets a walking child at dash speed (seed 0 longest: hits Kiko at 71 m/s,
   is knocked 0.2 m off her route, and the straight line to the next waypoint then runs into the railway
   bridge; stuck at a walk 1.8 s until the navigator's rescue re-plans).
+
+## Round 3 (11 Dec) — worktree .claude/worktrees/round3-move, pushed to fix/main-green-rapier
+1. **deck-fallthrough (b249b1c0f, f60d28918):** up a deck steeper than her climb, the run ends the frame she is
+   back past its foot ("slid back" column; Jim: "Yes, accept sliding back"). Exit 0: 0 lost, deepest 0.0000 m,
+   every up run on 1.3/1.67/2.4 (and 2.4 at the rim) slid back. The old 12 fps mutation no longer reaches any
+   case (green at 30/60 fps). New proof, in the header: her sweep ignores meshes while her move goes down
+   (`computeColliderMovement(..., falling ? c => c.shape.type !== TriMesh : undefined)`): exit 1, 34 problems,
+   lost on 14 of 16 decks, incl. through the 1.3 deck before she slid back.
+2. **Railway fence (237ed8246):** TapNavigator.hopOntoTheMap — held up 0.25 s (HOP_SECONDS) on a route's first
+   leg from a spot NavGrid.canStandAt refuses, she presses jump (input.pressVirtual('jump')) once per stall.
+   Stall clock paused while airborne (a re-plan at the top of the hop ended her route at her feet). Both
+   give-ups gone. check:tap-dash and check:nav-frame input fakes honour pressVirtual (edge next frame).
+3. **Re-plan sooner (255a46cc7):** REPLAN_SECONDS 0.4 — once per stall, re-plan from where she is; not a
+   rescue (stall clock runs on, dash kept; a scheduler-answered route keeps them too via `replanAsked`).
+   Seed 0 273.6 m @60: 7.33 s -> 5.53 s (held at the bridge 0.4 s, not 1.8 s).
+4. **stepUp faults:** face 1 (-32.3, 53.0, 120 fps sprint) was already fixed by the Player un-lay (dab4e207f):
+   with the old Player.ts she stops at x -33.173, with the current she gets over on every clock.
+   Face 2 (52.4, 52.8): NOT a stepUp fault. She is radius 0.62; her rounded bottom on the coping's edge needs
+   0.177 m more along (the edge nudge) to stand, and a finial (x 52.77..53.15, z 52.90..53.27, y -12.41..-11.98)
+   sits on the coping's end 0.26 m to her side: lifted, her body is clear at 0 and 5 cm on (clause 9's
+   'crowded' probe) but inside the finial from 10 cm on (0.011, 0.059 @15, 0.155 @25 cm). No room on the top
+   there. A nudge that slides along the finial was tried and still lands nowhere standable; reverted.
+   Clause 9's crowded probe (5 cm on) is shorter than the room a 0.62 m body needs on a top.
