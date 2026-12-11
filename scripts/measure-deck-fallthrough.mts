@@ -35,10 +35,11 @@
  * Gradients from 0.1 to 2.4 — the park builds to `SPRINT_PEAK_GRADE_BUDGET`
  * (0.512) and a check refuses above `SPRINT_LOCAL_GRADE_CEILING` (0.670); her
  * body climbs to `maxClimbDeg` (50°, a gradient of 1.19) and no steeper — up
- * and down, walking and sprinting, at `MAX_FRAME_DELTA` (1/12 s: the slow
- * phone's frame, the one that carries a sprint `PLAYER_LONGEST_STEP`) and 15,
- * 20, 30 and 60 fps, from four starting offsets of the frame clock against the
- * deck (a fall-through is a coincidence of where a frame boundary falls).
+ * and down, walking and sprinting, at 30 and 60 fps, from four starting
+ * offsets of the frame clock against the deck (a fall-through is a
+ * coincidence of where a frame boundary falls). Only frame rates the game
+ * targets (30 fps and up; the target is 120): Jim, 11 Dec 2026, *"I don't
+ * care about 12fps nonsense"* — the 12, 15 and 20 fps runs were deleted.
  *
  * 1. **Never under the deck.** On every frame her feet are over it, they are
  *    no more than {@link LOST_MARGIN} under its surface. Falling through puts
@@ -90,7 +91,7 @@
  *   up 1.1 she does not get to the top in 20 s at 60 fps on 8 of 40 runs.
  */
 import { Physics } from '../src/physics/Physics.ts';
-import { GROUND_SPHERE_RADIUS, MAX_FRAME_DELTA, PLAYER_RADIUS, SPRINT_LOCAL_GRADE_CEILING, SPRINT_PEAK_GRADE_BUDGET } from '../src/core/constants.ts';
+import { GROUND_SPHERE_RADIUS, PLAYER_RADIUS, SPRINT_LOCAL_GRADE_CEILING, SPRINT_PEAK_GRADE_BUDGET } from '../src/core/constants.ts';
 import { DEFAULT_RULES } from '../src/physics/CharacterBody.ts';
 import { terrainHeight } from '../src/world/terrain.ts';
 import { RealPlayer, layTerrainGround } from './realPlayer.mts';
@@ -120,7 +121,8 @@ const MUST_CLIMB = 1.1;
 const AT_THE_RIM = [0.3, SPRINT_LOCAL_GRADE_CEILING, 1.1, 2.4];
 /** Where the rim deck starts: 45° round the planet. */
 const RIM_X = -GROUND_SPHERE_RADIUS * Math.SQRT1_2;
-const DELTAS = [MAX_FRAME_DELTA, 1 / 15, 1 / 20, 1 / 30, 1 / 60];
+/** Frame steps: the rates the game targets, 30 fps and up (see the header). */
+const DELTAS = [1 / 30, 1 / 60];
 const PHASES = [0, 0.25, 0.5, 0.75];
 /** Long enough for her slowest climb (see the speed table) to reach the top: this check asks whether she gets there, not how fast. */
 const RUN_SECONDS = 20;
@@ -304,7 +306,7 @@ for (const hole of HOLES) report(`hole ${hole} m`, HOLE_GRADIENT, sweep(0, HOLE_
 // whether she gets up, not how quickly). Said every run because on 8 Dec 2026
 // it was strongly frame-rate dependent — see the header.
 {
-  const rates = [12, 30, 60, 120];
+  const rates = [30, 60, 120];
   note(`\n  (not asserted) her steady walk up a deck at the park's middle, metres along the ground a second (flat: ${(7.4).toFixed(1)}):`);
   note(`    gradient ${rates.map((r) => `${String(r).padStart(5)} fps`).join(' ')}`);
   for (const gradient of [0.3, SPRINT_PEAK_GRADE_BUDGET, SPRINT_LOCAL_GRADE_CEILING, MUST_CLIMB]) {
