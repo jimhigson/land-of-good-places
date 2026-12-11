@@ -151,8 +151,13 @@ export interface BridgeBend {
    * where the model has one.
    */
   topAt(along: number, side: 1 | -1): number;
-  /** Carries one canonical point (`x` along, `y` height, `z` across) into the world. */
-  point(x0: number, y0: number, z0: number, out: Vector3): Vector3;
+  /**
+   * Carries one canonical point (`x` along, `y` height, `z` across) into the
+   * world. With `upright` false, what stands on the deck is carried up along
+   * the world's y rather than the planet's up — for the far level only, see
+   * {@link bendGeometry}.
+   */
+  point(x0: number, y0: number, z0: number, out: Vector3, upright?: boolean): Vector3;
 }
 
 /** Bends the canonical bridge onto `shape`. */
@@ -280,7 +285,7 @@ export function bridgeBend(shape: BridgeShape): BridgeBend {
     shape,
     planOf: (a0, c0) => ({ along: alongOf(a0), across: acrossOf(c0) }),
     topAt,
-    point: (x0, y0, z0, out) => {
+    point: (x0, y0, z0, out, upright = true) => {
       const c = acrossOf(z0);
       const a = alongOf(x0);
       const p = frame.worldAt(a, c, shift);
@@ -295,7 +300,7 @@ export function bridgeBend(shape: BridgeShape): BridgeBend {
       // spanning the surface, came out turned over on every bridge.
       const bed = real[2] as number;
       const above = y - bed;
-      if (above <= 0) return out.set(p.x, y, p.z);
+      if (above <= 0 || !upright) return out.set(p.x, y, p.z);
       const up = upAt(p.x, bed, p.z, _up);
       return out.set(p.x + up.x * above, bed + up.y * above, p.z + up.z * above);
     },
@@ -311,7 +316,7 @@ export function bridgeBend(shape: BridgeShape): BridgeBend {
  * point in one smoothing fan of the model (its `fan` attribute,
  * `bridgeShellModel`) share one here.
  */
-export function bendGeometry(model: BufferGeometry, bend: BridgeBend): BufferGeometry {
+export function bendGeometry(model: BufferGeometry, bend: BridgeBend, upright = true): BufferGeometry {
   const position = model.getAttribute('position');
   const fan = model.getAttribute('fan');
   const index = model.getIndex();
@@ -333,7 +338,7 @@ export function bendGeometry(model: BufferGeometry, bend: BridgeBend): BufferGeo
       out[i * 3 + 2] = out[twin * 3 + 2] as number;
       continue;
     }
-    bend.point(x, y, z, scratch);
+    bend.point(x, y, z, scratch, upright);
     out[i * 3] = scratch.x;
     out[i * 3 + 1] = scratch.y;
     out[i * 3 + 2] = scratch.z;
