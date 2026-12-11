@@ -164,6 +164,11 @@ jobs:
         # every solid and walk surface held against the drawn scene by rays,
         # ~20 s a park on an M-series Mac, four at a time. On a runner of its
         # own so its sixteen parks push no other shard towards its watchdog.
+        # `check:solids-park` (seed 5's census, ~11 min on a runner) joined it
+        # on 11 Dec 2026: it was the last step of 3, and no run had reached it
+        # until `check:solids` went green; then 3 ran out its 26m30s watchdog
+        # with the census done and its later clauses not (48869081168: 16m45s
+        # before it, 18 took 3 min).
         #
         # 19 is the back half of what was shard 4, from `check:labels` on
         # (11 Dec 2026). Under the Rapier engine (#891) `check:hotel` went from
