@@ -277,7 +277,13 @@ const BUDGETS: Readonly<Record<string, Scene>> = {
   // The render budget and the frame-time tail pass on this park unchanged.
   // Lamp-post and sleeper tiling, which would take most of it back, is its
   // own ticket.
-  'rail race': { path: '/rail-race', clock: 2, space: '', riding: true, offDraws: 5, offTris: 71_186, headroom: 1 },
+  //
+  // Re-measured after the Rapier switch (#891), on the same park 5 (#891 did
+  // not re-solve it): 72,698, the same five draws and the same offenders as
+  // #792's list (sleepers, bush and treeline tiles, the dodgems' batch, the
+  // boundary wall, flowers, tree lights, lamp posts), 1,512 triangles (2%)
+  // more of them off the screen. Nothing new is drawn off it.
+  'rail race': { path: '/rail-race', clock: 2, space: '', riding: true, offDraws: 5, offTris: 72_698, headroom: 1 },
   'sky cruiser': { path: '/sky-cruiser', clock: 2, space: '', riding: true, offDraws: 14, offTris: 184_936 },
   ferris: { path: '/ferris', clock: 2, space: '', riding: true, offDraws: 24, offTris: 302_884 },
   // Re-measured on #792's park with no headroom: see the Rail Race's note above.
