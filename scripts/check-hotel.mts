@@ -6118,6 +6118,7 @@ const peopleAway = (() => {
       // pocket. A deck over the room (the lobby's) is all such pockets.
       const lowest = pocket.reduce((low, cell) => Math.min(low, cell.y), Infinity);
       const candidates = floor.out
+        // flat-ok: a hotel room is its own flat space off the sphere; a pocket's floor against a floor round it, in it
         .filter((cell) => lowest - cell.y <= JUMP_APEX_HEIGHT + REACH_SLACK)
         .filter((cell) => pocket.some((p) => Math.hypot(p.x - cell.x, p.z - cell.z) <= ENTRY_REACH))
         .map((cell) => ({ cell, bearing: Math.atan2(cell.x - cx, cell.z - cz), distance: Math.hypot(cell.x - cx, cell.z - cz) }))

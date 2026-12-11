@@ -155,6 +155,7 @@ class Rig {
     const face = this.halfThickness + PLAYER_RADIUS;
     const at = fromBoxFrame(wall, x, 0, -face);
     const floor = inBoxFrame(wall, at.x, terrainHeight(at.x, at.z), at.z);
+    // flat-ok: both in the wall's own frame, its y the planet's up at its middle — 0.6 degrees off it 2.4 m along, a ten-thousandth of her step
     return wall.halfExtents().y - floor.y;
   }
 
