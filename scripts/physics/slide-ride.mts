@@ -75,7 +75,7 @@ function frame(dt: number): void {
   stepMs = performance.now() - before;
 }
 const pit = world.building.ballPit;
-const pitUp = new Vector3(0, 1, 0).applyQuaternion(pit.group.getWorldQuaternion(new Quaternion()));
+const pitUp = new Vector3(0, 1, 0).applyQuaternion(pit.group.getWorldQuaternion(new Quaternion())); // flat-ok: the pit group's own up, turned onto the sphere by its quaternion
 const pitFoot = pit.group.getWorldPosition(new Vector3());
 const ballAt = new Vector3();
 /** The highest ball over the grass at the pit, metres. */

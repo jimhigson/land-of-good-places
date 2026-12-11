@@ -182,7 +182,7 @@ export class BallPit {
     // Sits at the rim of the hole, not inside it — but it never casts either:
     // like the bowl, its shadow would land on a hole nobody can see into.
     this.rim.castShadow = false;
-    this.rim.rotation.x = Math.PI / 2;
+    this.rim.rotation.x = Math.PI / 2; // flat-ok: object-local, in the pit's group, which stands on the sphere
     this.rim.position.y = FLOOR_Y + WALL_HEIGHT;
     this.group.add(this.rim);
 
@@ -261,7 +261,7 @@ export class BallPit {
     // Down, in the world: the pit's own. A ball never gets far enough from it
     // for the planet's down to have turned by a degree.
     this.group.getWorldQuaternion(_q);
-    _down.set(0, -1, 0).applyQuaternion(_q);
+    _down.set(0, -1, 0).applyQuaternion(_q); // flat-ok: the pit group's own down, turned onto the sphere by its quaternion
     const pull = { x: _down.x * BALL_MASS * PLANET_PULL, y: _down.y * BALL_MASS * PLANET_PULL, z: _down.z * BALL_MASS * PLANET_PULL };
     const still = { x: 0, y: 0, z: 0, w: 1 };
     this.bodies = [];
