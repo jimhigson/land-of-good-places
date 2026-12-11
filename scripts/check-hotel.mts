@@ -6057,10 +6057,14 @@ const peopleAway = (() => {
   const ENTRY_REACH = 3;
   const ENTRY_STARTS = 12;
   const ENTRY_SECONDS = 2;
+  /** Over her jump's apex, how much higher a pocket may stand than a start and still be attacked from it: a lattice cell's floor is read to a skin, and a landing can bounce. */
+  const REACH_SLACK = 0.25;
   /** How long the stick is held through an edge hop: a hop's whole flight, and a little on the far side. */
   const EDGE_HOP_SECONDS = 1;
   interface Attack {
     readonly pockets: number;
+    /** Pockets with no floor that walks out within reach and under them by no more than her hop: never attacked. */
+    readonly overHerReach: number;
     readonly cells: number;
     readonly tops: number;
     readonly edgeHops: number;
@@ -6080,6 +6084,7 @@ const peopleAway = (() => {
     const pockets = patchesOf(floor, cut, WALK_STEP_UP);
     let tries = 0;
     let endedCut = 0;
+    let overHerReach = 0;
     const traps: string[] = [];
     const trapEnds: { x: number; z: number }[] = [];
     const judge = (what: string): void => {
@@ -6107,10 +6112,17 @@ const peopleAway = (() => {
       const cx = pocket.reduce((sum, cell) => sum + cell.x, 0) / pocket.length;
       const cz = pocket.reduce((sum, cell) => sum + cell.z, 0) / pocket.length;
       // Starts: floor that walks out, within reach of the pocket, spread round it by bearing.
+      // **And not under it by more than her hop**: nothing lifts her higher
+      // than her jump's apex (#891 — off her feet she takes no step), so a
+      // walk or a hop from a floor further down than that never ends in the
+      // pocket. A deck over the room (the lobby's) is all such pockets.
+      const lowest = pocket.reduce((low, cell) => Math.min(low, cell.y), Infinity);
       const candidates = floor.out
+        .filter((cell) => lowest - cell.y <= JUMP_APEX_HEIGHT + REACH_SLACK)
         .filter((cell) => pocket.some((p) => Math.hypot(p.x - cell.x, p.z - cell.z) <= ENTRY_REACH))
         .map((cell) => ({ cell, bearing: Math.atan2(cell.x - cx, cell.z - cz), distance: Math.hypot(cell.x - cx, cell.z - cz) }))
         .sort((a, b) => a.bearing - b.bearing || a.distance - b.distance);
+      if (candidates.length === 0) overHerReach += 1;
       const step = Math.max(1, candidates.length / ENTRY_STARTS);
       const starts: FloorCell[] = [];
       for (let i = 0; i < candidates.length && starts.length < ENTRY_STARTS; i += step) starts.push(candidates[Math.floor(i)]!.cell);
@@ -6164,7 +6176,7 @@ const peopleAway = (() => {
         }
       }
     }
-    return { pockets: pockets.length, cells: cut.length, tops: tops.length, edgeHops, tries, endedCut, traps, trapEnds };
+    return { pockets: pockets.length, overHerReach, cells: cut.length, tops: tops.length, edgeHops, tries, endedCut, traps, trapEnds };
   };
 
   // CONTROL, before any room is read: a pen she hops into and cannot get out of.
@@ -6257,11 +6269,13 @@ const peopleAway = (() => {
         problems.push(`probe 33: ${floor}`);
         continue;
       }
+      const attackStarted = performance.now();
       const found = attack(floor, null);
       trapSummaries.push(
-        `${room.space}: ${found.pockets} pocket(s) of floor she cannot walk out of (${(found.cells * NAV_CELL * NAV_CELL).toFixed(2)} m²), ` +
+        `${room.space}: ${found.pockets} pocket(s) of floor she cannot walk out of (${(found.cells * NAV_CELL * NAV_CELL).toFixed(2)} m²; ` +
+          `${found.overHerReach} of them over her hop from every floor in reach, not attacked), ` +
           `${found.tops} top(s) to walk off, ${found.edgeHops} hop(s) at its edges; ${found.tries} tries, ${found.endedCut} ended off the floor that walks out, ` +
-          `${found.traps.length} trapped her`,
+          `${found.traps.length} trapped her (${((performance.now() - attackStarted) / 1000).toFixed(0)} s)`,
       );
       if (found.traps.length > 0) {
         problems.push(
