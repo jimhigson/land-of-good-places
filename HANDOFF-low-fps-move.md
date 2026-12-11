@@ -96,3 +96,22 @@ Causes found:
    gets stuck at the same railway fence/post when run from a fresh start (seed 13 trace in walk mode:
    stuck at (68.5,-8.6) against "railway fence post" from the first leg). The check's "walk arrives"
    passes only on the prior run's leftover state. Looks like a route (NavGrid) clipping a fence post.
+
+## Round 2 (11 Dec, after the coordinator's five items) — pushed 38030a09a
+- tap-dash: 12 fps runs deleted (hitch at the clamp kept); the crowd runs every frame (`world.npcs.update`,
+  where World.update runs it). Deterministic: two runs, identical failure lines. 13 failures, exit 1.
+- Player.move un-lay fix committed (dab4e207f): deck-fallthrough 6 -> 4 problems (rim side drift gone; the 4
+  left are the steep-deck arrival rule, left alone pending Jim). radial-hop, exits, solids, hop-clearance,
+  test/collision all exit 0.
+- **Railway-fence give-ups, cause:** both journeys START INSIDE a closed railway stretch (between the fence and
+  the track: seed 9 (-77.19,-27.51) 0.74 m on the track side of the fence; seed 13 (68.53,-9.36) 1.5 m on it).
+  She can stand there (the fence is knee-high and hoppable, the closure is a sensor). The router seals the
+  stretch (fence.ts closures), so `NavGrid.startNodeNear` starts the route from the nearest open cell — across
+  the fence — and her first leg walks into it. Not placement, and not a post clipped by a chord. The "walk
+  arrives" control in the check is luck of run order: run alone, the walk sticks at the same fence.
+  Fix needs a call: (a) tap-to-move hops her out over the fence when the route's start is across it, or
+  (b) her own lattice opens a closed stretch she is standing in, so she walks along the line to a platform
+  gap. Choosing a "walkable" start node alone changes nothing: inside a sealed stretch there is none.
+- Live crowd, new slow dashes: she meets a walking child at dash speed (seed 0 longest: hits Kiko at 71 m/s,
+  is knocked 0.2 m off her route, and the straight line to the next waypoint then runs into the railway
+  bridge; stuck at a walk 1.8 s until the navigator's rescue re-plans).
