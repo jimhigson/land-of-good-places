@@ -79,7 +79,7 @@ import { Box3, type Object3D, type Vector3 } from 'three';
 import { buildHeadlessPark } from './park-harness.mts';
 import { buildTriangleSoup, type ColumnHit } from './lib/triangleSoup.mts';
 import { softTopped } from './lib/drawnTops.mts';
-import { boundsOf, isMoving, isPerson } from './physics/lib/physicsSolids.mts';
+import { boundsOf, isAsked, isMoving, isPerson } from './physics/lib/physicsSolids.mts';
 import { PARK_EDGE_SOLID } from '../src/world/Garden.ts';
 import type { Collider } from '../src/physics/Physics.ts';
 import { FOOT_HALF_WIDTH } from '../src/world/measuredTop.ts';
@@ -379,8 +379,10 @@ const shapes: Shape[] = [];
 physics.world.forEachCollider((c) => {
   // A sensor is a closure for the routes, not a body; the crowd are people,
   // not solids; the ground is the terrain itself, and the park's edge is
-  // drawn nowhere — neither has a drawing to hold it against.
-  if (c.isSensor() || isPerson(physics, c)) return;
+  // drawn nowhere — neither has a drawing to hold it against. Nor what no
+  // question of the game sees (the ball pit's balls and its keep-in wall):
+  // she never meets either as a solid.
+  if (c.isSensor() || isPerson(physics, c) || !isAsked(c)) return;
   const info = physics.infoOf(c);
   const kind = info?.what ?? '';
   if (kind === 'ground' || kind === PARK_EDGE_SOLID) return;

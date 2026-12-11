@@ -1322,13 +1322,11 @@ export class Game {
    * One display frame under `?clock=`: the world stepped as far as it may go,
    * then drawn held. The clock does not step while anything the world waits
    * on runs on the wall clock — an iris (its midpoint is a `setTimeout`) or a
-   * lazy part on its way — and a warm-up spread over frames by a millisecond
-   * budget is finished outright, which reaches the same pile.
+   * lazy part on its way.
    */
   private checkClockFrame(tick: LoopTick): void {
     this.checkClock?.frame(
       () => {
-        this.world.building.ballPit.settleNow();
         if (this.transitions.wiping) return 'iris';
         if (lazyPartsFetching() > 0) return 'lazy part';
         // A cover held for its warm-up (`core/viewWarmup.ts`) swallows the

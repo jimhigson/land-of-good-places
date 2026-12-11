@@ -31,10 +31,7 @@
  *   show, a room behind a door. It lands when the disk says, so the world
  *   waits for it rather than running on underneath;
  * - **an iris wipe** (`ui/Transitions.ts`): its midpoint — the teleport, the
- *   ride starting — runs on a `setTimeout`;
- * - **a warm-up spread across frames by a millisecond budget** (the ball pit's
- *   settling pile): finished outright instead, which reaches the same pile
- *   (`BallPit.settleNow`).
+ *   ride starting — runs on a `setTimeout`.
  *
  * Because the world does not move while any of those is pending, each of them
  * lands at the same moment of the world's time on every machine, however long

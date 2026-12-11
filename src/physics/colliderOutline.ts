@@ -29,11 +29,12 @@ const FIXED_BODY = 1;
 
 /**
  * The collision-group bits a body that walks or slides is a member of
- * (`Physics`'s `PEOPLE` and `SLIDER`). A collider whose membership is only
- * these is somebody, never part of the map; everything still is a member of
- * every group.
+ * (`Physics`'s `PEOPLE` and `SLIDER`), and those of what nobody walking meets
+ * (`LOOSE`, a ball; `KEEPS_IN`, the ball pit's wall). A collider whose
+ * membership is only these is never part of the map; everything still is a
+ * member of every group.
  */
-const SOMEBODY_BITS = 0x0003;
+const SOMEBODY_BITS = 0x000f;
 
 /** Sides of the polygon a round shape (a ball, a cylinder, a capsule) is read as. */
 const ROUND_SIDES = 16;
