@@ -80,8 +80,11 @@ import { LazyBookReader } from './world/library/reader/LazyBookReader';
 // loaded before anything can be entered, so every lazy chunk imports only
 // what is already here, and a retry under a fresh URL always recovers it.
 // `check:boot-chunk` fails if a lazy chunk imports another lazy one.
+// The ceilings (`world/ceilings.ts`) are the same case five ways: every room
+// chunk — castle, hotel, library, reptile hall, arcade — adds one.
 import './art/models/reptiles';
 import './minigames/ferrisWheel/friends';
+import './world/ceilings';
 import { markBookRead } from './world/library/readBooks';
 import { BookGlance } from './world/library/bookGlance';
 import { StoryCamera } from './world/library/storyCamera';
