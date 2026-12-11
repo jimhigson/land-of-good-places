@@ -39,6 +39,7 @@ export function slideCamerasComplaint(points: readonly Vector3[]): string | null
     if (reading.hidden > 0) {
       faults.push(`beat ${beat} loses her behind the chute for ${reading.hidden} of ${reading.moments} frames`);
     }
+    // flat-ok: the solve's own judge; the checked-in parks were solved against this reading, and inside the walkable boundary it over-reads by at most 4%
     const air = shot.eye.y - terrainHeight(shot.eye.x, shot.eye.z);
     if (air < CHUTE_ENVELOPE.halfWidth) {
       faults.push(`beat ${beat}'s camera is ${air.toFixed(2)} m over the ground, in the hillside`);

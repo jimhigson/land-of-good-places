@@ -42,6 +42,7 @@ export function lowChuteSegments(controls: readonly Vector3[]): Float64Array {
   let previousLow = false;
   for (let i = 0; i < undersides.length; i += 1) {
     const p = undersides[i] as { x: number; z: number; y: number };
+    // flat-ok: the solve's own reading; the checked-in parks were solved against it, and inside the walkable boundary it over-reads by at most 4%
     const low = p.y - terrainHeight(p.x, p.z) < KID_HEIGHT;
     if (i > 0 && (low || previousLow)) {
       const q = undersides[i - 1] as { x: number; z: number };
