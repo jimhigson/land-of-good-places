@@ -172,7 +172,10 @@ jobs:
         # main since. Its probe 33 no longer attacks pockets over her hop from
         # every floor in reach (half the lobby's tries), and the steps after
         # `check:library` (7 min on 48019962858, before the engine change)
-        # moved here so neither half sits near its watchdog.
+        # moved here so neither half sits near its watchdog. And 2's
+        # `check:served-tap-open-ground-4` (7 min) with them: Rapier's slides
+        # put 2 at 1528 s of its 1591 s watchdog on 48834090670, from 1087 s
+        # on 48019962858.
         shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
     steps:
       # When this job started, for the watchdog: its budget is the job's cap
