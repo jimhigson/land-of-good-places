@@ -35,13 +35,20 @@ import { Vector3 } from 'three';
  *    game was saved is where she wakes; and
  * 2. **her body fits there** — standing on that floor, it is clear of
  *    everything solid by most of the character controller's skin
- *    (`Physics.standsClear`).
+ *    (`Physics.standsClear`); and
+ * 3. **she can walk away from it** — her body, stepped across the floor a
+ *    {@link RING_STEP} at a time, up a step or down any drop, gets
+ *    {@link WALK_AWAY} m from it ({@link walksAway}). A body that fits is
+ *    inside nothing, but it can be inside a pocket: the ring search passes
+ *    through walls, and found room inside a booth between its back wall and
+ *    counter and in crevices of the hotel's and the Reptile House's own
+ *    triangles, where she could walk no more than 1.4 m (check:exits, #895).
  *
  * The spot asked for is tried first, and **handed back unchanged when it
  * fits** — every exit and arrival that was already sound puts her exactly where
  * it always did. Otherwise rings of {@link RING_STEP} around it, out to
  * {@link SEARCH_REACH}, nearest first, and the first spot that fits
- * (`Physics.standingSpot`).
+ * (`Physics.standingSpot`) and that she can walk away from.
  *
  * ## Reachability
  *
@@ -82,7 +89,7 @@ export interface PutDown {
   readonly floor: number;
   /** How far the rule moved her from the exit she was given, across the ground, metres; 0 when it fitted. */
   readonly moved: number;
-  /** False when nothing within reach fitted — she is put at the exit regardless, loudly. */
+  /** False when nothing within reach fitted that she can walk away from — she is put at the exit regardless, loudly. */
   readonly found: boolean;
 }
 
@@ -105,6 +112,12 @@ const SAME_SPOT = 0.001;
 
 /** Overlap that still counts as clear: float noise, a body resting in exact contact. */
 export const CLEAR_TOLERANCE = 1e-3;
+
+/** How far she must be able to walk from anywhere she is put down, metres (`check:exits` holds her body to it). */
+export const WALK_AWAY = 1.5;
+
+/** The deepest drop {@link walksAway} steps down, metres: off a crate, a ledge, a counter. */
+const WALK_AWAY_DROP = 6;
 
 const _up = /* @__PURE__ */ new Vector3();
 
@@ -130,17 +143,54 @@ export function putDown(physics: Physics, exit: RideExit, body: BodyShape, askin
   // a placing, not a drop.
   // flat-ok: the drop's offset in y, added back to the spot's y below: the same pair of columns, in the same units
   const lift = exit.velocity ? Math.max(0, exit.y - floor) : 0;
-  const spot = physics.standingSpot(shape, at.x, at.y, at.z, SEARCH_REACH, asking, RING_STEP);
+  const spot = physics.standingSpot(shape, at.x, at.y, at.z, SEARCH_REACH, asking, RING_STEP, (fits) => walksAway(physics, shape, fits, asking));
   if (spot) return { x: spot.x, z: spot.z, y: spot.y + lift, floor: spot.y, moved: acrossGround(exit, spot), found: true };
   // Nowhere within reach fits. Say so loudly — a silent teleport nobody can
   // find in QA is worse — and hand back the exit: it is still the best guess,
   // and there is nowhere else to put her. `check:exits` fails on any put-down
   // the game makes that lands here.
   console.warn(
-    `put-down: nowhere her body fits within ${SEARCH_REACH} m of ` +
+    `put-down: nowhere her body fits, and walks ${WALK_AWAY} m from, within ${SEARCH_REACH} m of ` +
       `(${exit.x.toFixed(2)}, ${exit.y.toFixed(2)}, ${exit.z.toFixed(2)})`,
   );
   return { x: exit.x, z: exit.z, y: exit.y, floor, moved: 0, found: false };
+}
+
+/**
+ * **Can she walk {@link WALK_AWAY} m from where her body stands at `from`?**
+ * Her body stepped across the floor on a {@link RING_STEP} lattice, nearest
+ * the edge of that reach first: each step onto a floor within a step above
+ * hers or any drop below it, where her body fits. Walking, not jumping: a
+ * spot she could leave only by a jump is not one to be put down on.
+ */
+function walksAway(physics: Physics, shape: BodyShape, from: { readonly x: number; readonly y: number; readonly z: number }, asking: Asking): boolean {
+  const step = BUILDING_STEP_UP;
+  const reached = new Set<string>(['0,0']);
+  const open: { i: number; j: number; y: number }[] = [{ i: 0, j: 0, y: from.y }];
+  while (open.length > 0) {
+    // Farthest out first: on open floor she walks straight out, a handful of steps.
+    let best = 0;
+    for (let k = 1; k < open.length; k += 1) if (open[k]!.i ** 2 + open[k]!.j ** 2 > open[best]!.i ** 2 + open[best]!.j ** 2) best = k;
+    const cell = open.splice(best, 1)[0]!;
+    for (let di = -1; di <= 1; di += 1) {
+      for (let dj = -1; dj <= 1; dj += 1) {
+        const i = cell.i + di;
+        const j = cell.j + dj;
+        const key = `${i},${j}`;
+        if (reached.has(key)) continue;
+        const x = from.x + i * RING_STEP;
+        const z = from.z + j * RING_STEP;
+        upFor(x, cell.y, z, _up);
+        const floor = physics.floorBelow(shape, x + _up.x * step, cell.y + _up.y * step, z + _up.z * step, step + WALK_AWAY_DROP, asking);
+        const fits = floor && physics.standingSpot(shape, floor.x, floor.y, floor.z, 0, asking);
+        if (!fits) continue;
+        if (Math.hypot(i, j) * RING_STEP >= WALK_AWAY) return true;
+        reached.add(key);
+        open.push({ i, j, y: fits.y });
+      }
+    }
+  }
+  return false;
 }
 
 /** How far `to` is from `from` across the ground: dropping her onto the floor along a leaning up is no move at all. */

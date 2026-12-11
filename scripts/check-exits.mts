@@ -134,7 +134,7 @@ import { buildHeadlessPark, quietly } from './park-harness.mts';
 import { JUMP_APEX_HEIGHT, PLAYER_PUT_DOWN, Player } from '../src/entities/Player.ts';
 import { groundNear } from '../src/world/building/ground.ts';
 import { IsoCamera } from '../src/core/IsoCamera.ts';
-import { putDown, SEARCH_REACH } from '../src/world/dismount.ts';
+import { putDown, SEARCH_REACH, WALK_AWAY } from '../src/world/dismount.ts';
 import { PEOPLE_GROUPS, Physics, SKIN, type Collider } from '../src/physics/Physics.ts';
 import type { CharacterBody } from '../src/physics/CharacterBody.ts';
 import { NAV_CELL } from '../src/world/NavGrid.ts';
@@ -964,8 +964,6 @@ function walkOut(who: Player, physics: Physics, x: number, y: number, z: number,
   return { farthest, walking, inside, firstInside, largestFrame, largestAt };
 }
 
-/** How far she must be able to get from anywhere she was put down, metres. */
-const WALK_AWAY = 1.5;
 
 /**
  * **The instrument's controls, on benches of its own** — a real `Player` on a

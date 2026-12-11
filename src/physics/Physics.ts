@@ -739,6 +739,8 @@ export class Physics {
    * there, else the nearest such spot on rings `ringStep` apart out to `reach`
    * metres; `null` if there is none. How most games find a spot to put a
    * character down: drop its body onto the floor and see whether it fits.
+   * `accepts`, given, must also take the spot (the put-down's "and she can
+   * walk away from it").
    */
   standingSpot(
     shape: BodyShape,
@@ -748,15 +750,16 @@ export class Physics {
     reach: number,
     asking: Asking = {},
     ringStep = 0.25,
+    accepts?: (spot: { x: number; y: number; z: number }) => boolean,
   ): { x: number; y: number; z: number } | null {
     const here = this.fitsAt(shape, x, y, z, asking);
-    if (here) return here;
+    if (here && (!accepts || accepts(here))) return here;
     for (let ring = ringStep; ring <= reach + 1e-9; ring += ringStep) {
       const samples = Math.max(8, Math.round((ring * Math.PI * 2) / ringStep));
       for (let i = 0; i < samples; i += 1) {
         const angle = (i / samples) * Math.PI * 2;
         const spot = this.fitsAt(shape, x + Math.cos(angle) * ring, y, z + Math.sin(angle) * ring, asking);
-        if (spot) return spot;
+        if (spot && (!accepts || accepts(spot))) return spot;
       }
     }
     return null;
