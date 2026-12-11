@@ -78,6 +78,17 @@ const NO_ROOM_SECONDS = 0.4;
 /** How long one that hopped into her backpack to make way stays there before it asks for room, seconds. */
 const GAVE_WAY_SECONDS = 1;
 /**
+ * **Stuck**: asked to walk at least {@link STUCK_ASK} m/s and getting under
+ * {@link STUCK_SHARE} of it, for this long, seconds — then it hops into her
+ * backpack and out again at its place in her line (see
+ * {@link ParadeMember.update}).
+ */
+const STUCK_SECONDS = 0.5;
+/** The slowest walk asked of it that can count as stuck, metres a second: below it, it is settling at its place. */
+const STUCK_ASK = 0.5;
+/** The share of the walk asked of it that it must make in a frame not to count as stuck. */
+const STUCK_SHARE = 0.1;
+/**
  * **Gone by**: its own place in the line this far from where it stands aside,
  * metres, and the walker it gave way to has passed — it follows again, however
  * long {@link ASIDE_SECONDS} has left (see {@link ParadeMember.stepAside}).
@@ -295,6 +306,8 @@ export class ParadeMember {
   private asideFor = 0;
   /** How long it has been in someone's way with nowhere to step aside to, seconds. */
   private noRoomFor = 0;
+  /** How long its walk has been getting nowhere, seconds ({@link STUCK_SECONDS}). */
+  private stuckFor = 0;
 
   /**
    * This one's own jet pack, built the first time the player ever takes off and
@@ -1189,9 +1202,24 @@ export class ParadeMember {
       smoothDamp(_wanted, this.velocity, target, FOLLOW_SMOOTH * this.followPace, dt, 'z');
       const vx = (_wanted.x - this.position.x) / dt;
       const vz = (_wanted.z - this.position.z) / dt;
+      const asked = Math.hypot(vx, vz);
       body.walk(vx, vz, dt);
       this.position.copy(body.feet);
-      body.walkedOver(this.velocity, Math.hypot(vx, vz));
+      body.walkedOver(this.velocity, asked);
+      // **Stuck, it hops into her backpack** and out again at its place in her
+      // line — the companion rule of most games (a pet that cannot reach its
+      // owner is brought along), in this game's own way of bringing one.
+      // Following her at a dash's pace it can cut a corner into a wedge her
+      // line never went through: check:tap-dash, 11 Dec 2026, seed 9 — Little
+      // Kitten (1.46 m tall) wedged between the ground and a railway bridge's
+      // underside, asked 200 m/s and walking 0, left 52 m behind her.
+      const went = Math.hypot(this.position.x - previousX, this.position.z - previousZ);
+      this.stuckFor = asked > STUCK_ASK && went < asked * dt * STUCK_SHARE ? this.stuckFor + dt : 0;
+      if (this.stuckFor >= STUCK_SECONDS) {
+        this.stuckFor = 0;
+        this.waitForItsPlace();
+        return;
+      }
     } else {
       // Flying with her, poofing out, or with no world to walk in: the spring
       // alone. Height is followed hard rather than sprung: a toy that lags in Y

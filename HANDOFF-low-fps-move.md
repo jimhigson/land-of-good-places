@@ -81,10 +81,17 @@ Causes found:
    Options: (a) the check runs the crowd as Game.tick does (they then step aside); (b) game-side local
    avoidance in TapNavigator (look ahead along her way for people, steer past them) and/or retire a
    waypoint someone is standing on once she is held up beside it. Needs Jim/coordinator's call.
-3. **NOT FIXED: a companion freezes after she turns a corner at dash speed.** Seed 9 journey 1 (237.8 m,
-   60 fps): Little Kitten stops dead at (-54.98,-30.67) at t=5.917 (v 0, nothing but ground within
-   0.45 m) and never moves again; 52 m behind at arrival. Not diagnosed: next step is to log
-   ParadeMember.update's branch and CrowdBody.walk's path (quick/swept/still) for that member.
+3. **FIXED (ParadeMember.update, stuck rule): a companion wedged and walking nowhere.** Seed 9 journey 1:
+   Little Kitten (1.46 m tall) cut a corner at dash pace into the wedge between the ground and a railway
+   bridge's underside; asked 200 m/s, its sweep moved 0 at every speed (KCC contacts at toi 0 with both),
+   52 m behind at arrival. Now a companion asked >= 0.5 m/s that makes < 10% of it for 0.5 s hops into
+   her backpack and pops out at its place in her line (waitForItsPlace, the existing mechanism).
+   Seed 9 journey 1: 52.2 m -> 3.8 m. Full tap-dash with both fixes: pets furthest seed 9 136 -> 7.4 m,
+   seed 13 passes, seed 5 100.6 -> 50.0 m (dt 1/12 runs only), seed 0 88.3 m unchanged (one 1/60 run 35.8 m).
+   **check:exits went red with the aside fix (1)** — baseline (no ParadeMember change) exit 0; with it
+   1 problem: "off the lattice, the Reptile House: inside something on 1 frame(s), first at
+   (614.90, 0.42, -582.86) heading 45°, in reptile hall wall" — EXITS_TRACE=614.9,-582.86 shows her walk
+   at 3.5 m/s beside companion Keeb-Kerb ending 1 frame inside the wall, next frame same feet not inside.
 4. **NOT FIXED: seed 13 213 m and seed 9 7.7 m "gave up" runs** are not dash-specific: the walk control
    gets stuck at the same railway fence/post when run from a fresh start (seed 13 trace in walk mode:
    stuck at (68.5,-8.6) against "railway fence post" from the first leg). The check's "walk arrives"
