@@ -281,11 +281,7 @@ const BUDGETS: Readonly<Record<string, Scene>> = {
   'sky cruiser': { path: '/sky-cruiser', clock: 2, space: '', riding: true, offDraws: 14, offTris: 184_936 },
   ferris: { path: '/ferris', clock: 2, space: '', riding: true, offDraws: 24, offTris: 302_884 },
   // Re-measured on #792's park with no headroom: see the Rail Race's note above.
-  // Then 214,076 → 214,294 when the ball pit's balls became physics bodies
-  // (600, piled where they fall, where 900 were packed): 344 of them are off
-  // the screen at this moment, 192 triangles each. Measured twice on this
-  // branch with SwiftShader, the same both times.
-  slide: { path: '/slide', clock: 2, space: '', riding: true, offDraws: 32, offTris: 214_294, headroom: 1 },
+  slide: { path: '/slide', clock: 2, space: '', riding: true, offDraws: 32, offTris: 214_076, headroom: 1 },
 };
 
 const at = (scene: Scene): string =>

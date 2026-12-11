@@ -57,13 +57,27 @@ const BALL_GRIP = 0.4;
 /**
  * **How much the pit's padded floor grips what lands on it**, and it wins
  * against whatever rubs on it (Rapier's `Max` rule): the slide's own plastic
- * lets her body slip at 0.05 (`SlideBody`), and without this she skidded
+ * lets her body slip at 0.01 (`SlideBody`), and without this she skidded
  * across the pit's floor on her back as if it were the chute.
  */
 const FLOOR_GRIP = 0.9;
 
 /** The floor's height in the pit's own frame (y = 0 is the grass). */
 const FLOOR_Y = -BALL_PIT_DEPTH;
+/**
+ * **How far the floor reaches past the wall's foot, under the lawn**, so that
+ * seen from straight above the floor meets the lawn on every bearing. The pit
+ * stands tilted onto the planet, and its floor, half a metre down its own
+ * axis, sits off the lawn's hole by `BALL_PIT_DEPTH` × the tilt: 7 cm on park
+ * 0, where a floor that stopped at the wall's foot left a crescent up to
+ * 14 cm wide with no floor under it at all. A tap is picked against floors
+ * seen from above (`pickWalkable`), and a steep tap into the pit fell through
+ * that crack and walked her nowhere (`check:tap-open-ground`, park 0). Hidden:
+ * the wall stands over it from inside, the lawn from outside.
+ */
+const FLOOR_UNDER_LAWN = 0.3;
+/** The floor's radius at its top, where everyone stands. */
+const FLOOR_RADIUS = BALL_PIT_WALL_FOOT_RADIUS + FLOOR_UNDER_LAWN;
 /** How tall the bowl's wall is, from the floor to its top, metres; the rim sits on its top. */
 const WALL_HEIGHT = 1.1;
 /** The rim: a ring this far out, its tube this thick, on top of the wall. */
@@ -86,6 +100,20 @@ const PILE_SEED = 90210;
 const HOME_DISTANCE = 30;
 /** Where a ball that went home is put down: somewhere on the pile within this radius of the middle. */
 const HOME_RADIUS = 3;
+
+/**
+ * **The balls are drawn in patches of the pit**, each its own instanced mesh
+ * with its own bound, so three culls whatever patch is off the screen: an
+ * inner and an outer ring, each cut into {@link RING_SECTORS} sectors. As one
+ * mesh, a pit half on the screen drew every ball, the half off it too: 486 of
+ * 900 balls, 93,312 triangles, at the giant slide's 2 s moment
+ * (`check:cull-audit`, the slide). A ball stays in its patch's mesh wherever
+ * it rolls; the patch's bound follows it ({@link BallPit.fitBounds}).
+ */
+const RING_SECTORS = 8;
+const BALL_WEDGES = RING_SECTORS * 2;
+/** How many balls each patch draws (the last, any fewer). */
+const WEDGE_BALLS = Math.ceil(BALL_PIT_COUNT / BALL_WEDGES);
 
 const COLOURS = [
   PALETTE.ballPitA,
@@ -114,16 +142,21 @@ const _down = /* @__PURE__ */ new Vector3();
  * the rim and onto the grass, and stays there until she has gone
  * ({@link update}).
  *
- * One instanced mesh, one draw call, posed from the bodies. A settled pile
- * sleeps (Rapier stops stepping it) and costs nothing until something touches
- * it.
+ * Drawn as {@link BALL_WEDGES} instanced meshes, a patch of the pit to each,
+ * posed from the bodies. A settled pile sleeps (Rapier stops stepping it) and
+ * costs nothing until something touches it.
  *
  * Local space — the group sits on the `ballPit` anchor, so y = 0 is the grass.
  */
 export class BallPit {
   readonly group = new Group();
 
-  private readonly mesh: InstancedMesh;
+  /** The balls, a patch of the pit to a mesh: ball `i` is instance `i % WEDGE_BALLS` of patch `floor(i / WEDGE_BALLS)`. */
+  private readonly wedges: InstancedMesh[] = [];
+  /** Each wedge's bound, in the group's own frame: sized by {@link fitBounds}. */
+  private readonly bounds: Sphere[] = [];
+  /** Which wedges had a ball move since they were last written. */
+  private readonly moved = new Uint8Array(BALL_WEDGES);
   /** Every ball's centre in the group's own frame, as last drawn. */
   private readonly local = new Float32Array(BALL_PIT_COUNT * 3);
   /** Whether each ball has left the bowl (and is waiting to be put back). */
@@ -138,10 +171,8 @@ export class BallPit {
   private readonly toWorld = new Matrix4();
   /** Handed in by `Building.attachPlayer`: how far she is decides when strays go home. */
   private player: Player | null = null;
-  /** Drawn (not culled) since the last {@link update}: three calls the mesh's `onBeforeRender` only then. */
+  /** Any of the balls drawn (not culled) since the last {@link update}: three calls a mesh's `onBeforeRender` only then. */
   private drawnSinceUpdate = false;
-  /** The balls' bound, in the mesh's own space — centred on the floor, sized by {@link fitBound}. */
-  private readonly bound = new Sphere(new Vector3(0, FLOOR_Y + BALL_RADIUS, 0), 0);
   /** How far one ball's drawn sphere reaches from its centre, as three bounds it. */
   private readonly ballReach: number;
   private readonly floor: Mesh;
@@ -154,7 +185,7 @@ export class BallPit {
     // The scooped floor and a chunky rim to sit on.
     this.floor = receiveOnly(
       new Mesh(
-        new CylinderGeometry(BALL_PIT_WALL_FOOT_RADIUS, BALL_PIT_WALL_FOOT_RADIUS * 0.94, 0.3, BALL_PIT_WALL_SIDES),
+        new CylinderGeometry(FLOOR_RADIUS, FLOOR_RADIUS * 0.94, 0.3, BALL_PIT_WALL_SIDES),
         softMaterial(PALETTE.stonePinkLight, 0.9),
       ),
     );
@@ -186,45 +217,56 @@ export class BallPit {
     this.rim.position.y = FLOOR_Y + WALL_HEIGHT;
     this.group.add(this.rim);
 
-    // The balls: one instanced mesh, posed from their bodies. In the pit's own
-    // hole (ARCHITECTURE.md: nothing in a hole casts a shadow — there is
-    // nothing down there for it to land on), so casting is off; they still
-    // receive, so the pile reads as lit rather than flat.
-    this.mesh = new InstancedMesh(
-      new SphereGeometry(BALL_RADIUS, 12, 9),
-      softMaterial(0xffffff, 0.42),
-      BALL_PIT_COUNT,
-    );
-    this.mesh.name = 'balls';
-    this.mesh.castShadow = false;
-    this.mesh.receiveShadow = true;
-    this.mesh.onBeforeRender = () => {
-      this.drawnSinceUpdate = true;
-    };
-    this.group.add(this.mesh);
-    // Ours, not three's — see `fitBound`.
-    const ball = this.mesh.geometry;
+    // The balls: instanced meshes, a patch of the pit to each, posed from
+    // their bodies. In the pit's own hole (ARCHITECTURE.md: nothing in a hole
+    // casts a shadow — there is nothing down there for it to land on), so
+    // casting is off; they still receive, so the pile reads as lit rather
+    // than flat.
+    const ball = new SphereGeometry(BALL_RADIUS, 12, 9);
     ball.computeBoundingSphere();
     this.ballReach = ball.boundingSphere!.center.length() + ball.boundingSphere!.radius;
-    this.mesh.boundingSphere = this.bound;
+    const material = softMaterial(0xffffff, 0.42);
+    const markDrawn = (): void => {
+      this.drawnSinceUpdate = true;
+    };
+    for (let w = 0; w < BALL_WEDGES; w += 1) {
+      const count = Math.min(WEDGE_BALLS, BALL_PIT_COUNT - w * WEDGE_BALLS);
+      const wedge = new InstancedMesh(ball, material, count);
+      wedge.name = `balls-${w}`;
+      wedge.castShadow = false;
+      wedge.receiveShadow = true;
+      wedge.onBeforeRender = markDrawn;
+      // Ours, not three's — see `fitBounds`.
+      const bound = new Sphere(new Vector3(), 0);
+      wedge.boundingSphere = bound;
+      this.wedges.push(wedge);
+      this.bounds.push(bound);
+      this.group.add(wedge);
+    }
 
     const colour = new Color();
     for (let i = 0; i < BALL_PIT_COUNT; i += 1) {
       colour.setHex(COLOURS[i % COLOURS.length] ?? PALETTE.ballPitA);
-      this.mesh.setColorAt(i, colour);
+      this.wedges[Math.floor(i / WEDGE_BALLS)]!.setColorAt(i % WEDGE_BALLS, colour);
     }
-    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
+    for (const wedge of this.wedges) if (wedge.instanceColor) wedge.instanceColor.needsUpdate = true;
 
     // The pile as it lies when the park opens: dropped in one ball at a time,
     // each into the lowest of a few spots (`layPile`), so it is already at
-    // rest — its bodies are made asleep and nothing settles at boot.
+    // rest — its bodies are made asleep and nothing settles at boot. Then
+    // numbered by where they lie, so each patch's balls lie together.
     layPile(this.local, BALL_RADIUS, PILE_SEED);
+    byPatch(this.local, WEDGE_BALLS * RING_SECTORS);
     const matrix = new Matrix4();
     for (let i = 0; i < BALL_PIT_COUNT; i += 1) {
-      this.mesh.setMatrixAt(i, matrix.makeTranslation(this.local[i * 3]!, this.local[i * 3 + 1]!, this.local[i * 3 + 2]!));
+      this.wedges[Math.floor(i / WEDGE_BALLS)]!.setMatrixAt(
+        i % WEDGE_BALLS,
+        matrix.makeTranslation(this.local[i * 3]!, this.local[i * 3 + 1]!, this.local[i * 3 + 2]!),
+      );
     }
-    this.mesh.instanceMatrix.needsUpdate = true;
-    this.fitBound();
+    for (const wedge of this.wedges) wedge.instanceMatrix.needsUpdate = true;
+    this.moved.fill(1);
+    this.fitBounds();
   }
 
   /**
@@ -312,6 +354,7 @@ export class BallPit {
       if (i === undefined) return;
       const p = body.translation();
       this.setLocal(i, _v.set(p.x, p.y, p.z).applyMatrix4(this.toLocal));
+      this.moved[Math.floor(i / WEDGE_BALLS)] = 1;
       moved = true;
     });
     if (moved) this.redraw();
@@ -375,6 +418,7 @@ export class BallPit {
       if (!this.away[i]) continue;
       const spot = pile.lowestSpot(PILE_TRIES, random, HOME_RADIUS);
       this.setLocal(i, _v.set(spot.x, spot.y, spot.z));
+      this.moved[Math.floor(i / WEDGE_BALLS)] = 1;
       pile.add(i);
       const body = this.bodies[i]!;
       this.worldOf(i, _v);
@@ -386,40 +430,92 @@ export class BallPit {
     this.redraw();
   }
 
-  /** Writes every ball's matrix from {@link local}, and fits the bound. */
+  /** Writes the matrices of every wedge a ball of moved in, from {@link local}, and fits the bounds. */
   private redraw(): void {
-    const matrices = this.mesh.instanceMatrix.array as Float32Array;
-    for (let i = 0; i < BALL_PIT_COUNT; i += 1) {
-      // A ball's matrix is a translation alone: only its last column moves.
-      matrices[i * 16 + 12] = this.local[i * 3]!;
-      matrices[i * 16 + 13] = this.local[i * 3 + 1]!;
-      matrices[i * 16 + 14] = this.local[i * 3 + 2]!;
+    for (let w = 0; w < BALL_WEDGES; w += 1) {
+      if (!this.moved[w]) continue;
+      const wedge = this.wedges[w]!;
+      const matrices = wedge.instanceMatrix.array as Float32Array;
+      const first = w * WEDGE_BALLS;
+      for (let k = 0; k < wedge.count; k += 1) {
+        // A ball's matrix is a translation alone: only its last column moves.
+        const i = first + k;
+        matrices[k * 16 + 12] = this.local[i * 3]!;
+        matrices[k * 16 + 13] = this.local[i * 3 + 1]!;
+        matrices[k * 16 + 14] = this.local[i * 3 + 2]!;
+      }
+      wedge.instanceMatrix.needsUpdate = true;
     }
-    this.mesh.instanceMatrix.needsUpdate = true;
-    this.fitBound();
+    this.fitBounds();
   }
 
   /**
-   * **The sphere three culls the balls by, kept true as they move.** three
+   * **The spheres three culls the balls by, kept true as they move.** three
    * works out an instanced mesh's bound on its first cull and never looks
    * again, and a ball thrown onto the grass is metres past the one it would
    * have cached for the settled pile — the whole pit was then free to be culled
    * with balls on screen (`check:cull-audit`'s stale-bound sweep). So the pit
-   * owns its bound: a sphere on the floor's centre reaching the furthest ball,
-   * re-measured — one pass, no allocation — only on a frame a ball moved,
-   * which is none at all once the pile sleeps.
+   * owns its bounds: each wedge's, a sphere round the box its balls lie in,
+   * re-measured — one pass, no allocation — only for a wedge a ball of moved
+   * in, which is none at all once the pile sleeps.
    */
-  private fitBound(): void {
-    const centreY = this.bound.center.y;
-    let furthest = 0;
-    for (let i = 0; i < BALL_PIT_COUNT; i += 1) {
-      const x = this.local[i * 3]!;
-      const y = this.local[i * 3 + 1]! - centreY;
-      const z = this.local[i * 3 + 2]!;
-      furthest = Math.max(furthest, x * x + y * y + z * z);
+  private fitBounds(): void {
+    for (let w = 0; w < BALL_WEDGES; w += 1) {
+      if (!this.moved[w]) continue;
+      this.moved[w] = 0;
+      const first = w * WEDGE_BALLS;
+      const last = first + this.wedges[w]!.count;
+      let minX = Infinity;
+      let minY = Infinity;
+      let minZ = Infinity;
+      let maxX = -Infinity;
+      let maxY = -Infinity;
+      let maxZ = -Infinity;
+      for (let i = first; i < last; i += 1) {
+        const x = this.local[i * 3]!;
+        const y = this.local[i * 3 + 1]!;
+        const z = this.local[i * 3 + 2]!;
+        minX = Math.min(minX, x);
+        minY = Math.min(minY, y);
+        minZ = Math.min(minZ, z);
+        maxX = Math.max(maxX, x);
+        maxY = Math.max(maxY, y);
+        maxZ = Math.max(maxZ, z);
+      }
+      const bound = this.bounds[w]!;
+      bound.center.set((minX + maxX) / 2, (minY + maxY) / 2, (minZ + maxZ) / 2);
+      let furthest = 0;
+      for (let i = first; i < last; i += 1) {
+        const x = this.local[i * 3]! - bound.center.x;
+        const y = this.local[i * 3 + 1]! - bound.center.y;
+        const z = this.local[i * 3 + 2]! - bound.center.z;
+        furthest = Math.max(furthest, x * x + y * y + z * z);
+      }
+      bound.radius = Math.sqrt(furthest) + this.ballReach;
     }
-    this.bound.radius = Math.sqrt(furthest) + this.ballReach;
   }
+}
+
+/**
+ * Renumbers the balls in `local` (x, y, z a ball) by where they lie: the
+ * `inner` nearest the middle first, then the rest, each lot by its bearing
+ * round the pit — so each patch's balls lie together.
+ */
+function byPatch(local: Float32Array, inner: number): void {
+  const count = local.length / 3;
+  const out = (i: number): number => Math.hypot(local[i * 3]!, local[i * 3 + 2]!);
+  const bearing = (i: number): number => Math.atan2(local[i * 3 + 2]!, local[i * 3]!);
+  const byOut = Array.from({ length: count }, (_, i) => i).sort((a, b) => out(a) - out(b));
+  const order = [
+    ...byOut.slice(0, inner).sort((a, b) => bearing(a) - bearing(b)),
+    ...byOut.slice(inner).sort((a, b) => bearing(a) - bearing(b)),
+  ];
+  const copy = local.slice();
+  order.forEach((from, to) => {
+    local[to * 3] = copy[from * 3]!;
+    local[to * 3 + 1] = copy[from * 3 + 1]!;
+    local[to * 3 + 2] = copy[from * 3 + 2]!;
+  });
 }
 
 /** The bowl's inner radius at height `y` in the pit's frame: its wall leans in a little towards the top, and the rim is narrower still. */
