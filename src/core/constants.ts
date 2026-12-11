@@ -948,9 +948,18 @@ export const SLIDE_SPEED = 12;
 
 /**
  * Number of balls in the ball pit, each a body in the physics world
- * (`BallPit.ts`). Enough to fill the bowl to about its rim.
+ * (`BallPit.ts`): a pile about a metre deep in the bowl.
+ *
+ * **Six hundred, not nine hundred, for the frame rate.** Asleep, the pile costs
+ * the physics step next to nothing (0.2-0.5 ms for the whole world, this
+ * Mac); awake — the few seconds after she lands in it, and while she wades —
+ * every ball is solved against every ball it touches. Measured landing off the
+ * giant slide on the sixteen parks (`scripts/physics/slide-ride.mts`), the step
+ * with the pile awake was 3.4-4.0 ms at nine hundred (p95 up to 5.3 ms): half
+ * the 8.3 ms a 120 fps frame has, on a desktop, before a phone's slower
+ * cores. At six hundred, 2.0-2.4 ms.
  */
-export const BALL_PIT_COUNT = 900;
+export const BALL_PIT_COUNT = 600;
 
 /**
  * **The planet's pull on a free body**, metres/second²: on her body sliding

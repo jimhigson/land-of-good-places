@@ -135,6 +135,8 @@ const GROUND_PROBE = 0.05;
  * for the ground too, near enough: it called her grounded 6 cm up.
  */
 const GROUND_REACH = 2 * SKIN + FOOTING_SLIMMER;
+/** Moved less than this, metres, her collider is not written: see `CharacterBody.pose`. */
+const POSE_STILL = SKIN / 50;
 /** Within this many skins of the ground she is resting on it, as the controller leaves her. */
 const SETTLED_SKINS = 1.5;
 /** The gap the ground is asked for again at, when asked at none found nothing, metres: see `groundHit`. */
@@ -240,7 +242,6 @@ export class CharacterBody {
   private readonly rotation = new Quaternion();
   /** Where the collider was last put, and how it was turned: see {@link pose}. */
   private readonly posedAt = new Vector3(Number.NaN, Number.NaN, Number.NaN);
-  private readonly posedTurn = new Quaternion(Number.NaN, Number.NaN, Number.NaN, Number.NaN);
   private readonly tangent = new Vector3();
   private readonly ask = new Vector3();
   private enabled = true;
@@ -746,7 +747,7 @@ export class CharacterBody {
    * micrometres a frame, along it wherever it is not quite square to her up
    * (a flat floor out in the park, off the point where it touches the
    * planet's curve): she crept 0.8 mm/s across the ball pit's floor, and every
-   * frame her collider was written the engine woke all nine hundred balls
+   * frame her collider was written the engine woke every ball
    * touching her, for as long as she stood there. Her collider is not written
    * at all on such a frame ({@link pose}).
    */
@@ -1285,22 +1286,24 @@ export class CharacterBody {
   }
 
   /**
-   * The capsule stood along up at her feet. **Only written when it moved**: a
-   * collider written is a collider moved, to the engine, and everything
-   * touching it is woken — a child standing still in the ball pit kept all
-   * nine hundred balls awake for as long as she stood there.
+   * The capsule stood along up at her feet. **Only written when it moved
+   * more than {@link POSE_STILL}**: a collider written is a collider moved, to
+   * the engine, and everything touching it is woken. A child standing still
+   * in the ball pit kept every ball awake for as long as she stood
+   * there, and so did one of the crowd wedged under the slide's mouth, her
+   * blocked walk trembling 0.16 mm to and fro every frame. So her collider
+   * keeps still through a tremble that small, and is at most that far from her
+   * feet — a fiftieth of the skin she keeps off everything.
    */
   private pose(): void {
     this.upAt(this.feet.x, this.feet.y, this.feet.z, this.up);
     this.centre.copy(this.feet).addScaledVector(this.up, this.shape.height / 2);
     this.rotation.setFromUnitVectors(Y, this.up);
-    if (!this.centre.equals(this.posedAt)) {
+    // `!(… <= …)`: never posed yet, the distance is NaN, and that writes.
+    if (!(this.centre.distanceToSquared(this.posedAt) <= POSE_STILL * POSE_STILL)) {
       this.collider.setTranslation(this.centre);
-      this.posedAt.copy(this.centre);
-    }
-    if (!this.rotation.equals(this.posedTurn)) {
       this.collider.setRotation(this.rotation);
-      this.posedTurn.copy(this.rotation);
+      this.posedAt.copy(this.centre);
     }
   }
 

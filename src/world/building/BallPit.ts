@@ -38,18 +38,19 @@ const BALL_RADIUS = 0.28;
 
 /**
  * **A ball, as the physics has it: a hollow plastic ball.** Light, so anything
- * moving into it shoves it easily; slowed hard by the air, so it floats and
- * flutters down rather than flying like a cannonball; a moderate bounce. All
- * set by eye from frames of her landing off the giant slide (see the PR).
+ * moving into it shoves it easily and it leaves faster than what hit it; slowed
+ * by the air, so it floats down rather than flying like a cannonball (it falls
+ * no faster than 9.81 / 0.4 ≈ 25 m/s, and is a long way off that when it
+ * lands); bouncy. Set by eye from frames of her landing off the giant slide.
  */
 /** What one weighs, kg: a beach ball's, next to her 21 kg. */
-const BALL_MASS = 0.15;
+const BALL_MASS = 0.06;
 /** How fast the air takes its speed away, per second (Rapier's linear damping): the floatiness. */
-const BALL_AIR = 1.1;
+const BALL_AIR = 0.4;
 /** How fast its spin dies, per second. */
 const BALL_SPIN_DAMPING = 0.8;
 /** How much of a hit it gives back. */
-const BALL_BOUNCE = 0.45;
+const BALL_BOUNCE = 0.7;
 /** How much it grips what it rolls on. */
 const BALL_GRIP = 0.4;
 

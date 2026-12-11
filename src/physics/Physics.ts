@@ -599,6 +599,11 @@ export class Physics {
       mover.was.copy(mover.now);
       mover.object.updateWorldMatrix(true, false);
       mover.now.copy(mover.object.matrixWorld);
+      // **Not moved, not written**: a body written is a body moved, to the
+      // engine, and everything touching it is woken — a child of the crowd
+      // standing in the ball pit kept all its balls awake for as long as she
+      // stood there.
+      if (mover.now.equals(mover.was)) continue;
       mover.now.decompose(_position, _rotation, _scale);
       // Placed, not driven: a body given a *next* pose gets the velocity
       // that pose implies, and the character controller would then add that
