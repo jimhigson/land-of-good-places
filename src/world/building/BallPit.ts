@@ -241,7 +241,10 @@ export class BallPit {
     // The floor: what everybody in the pit stands on, as drawn — she wades
     // down onto it, because the drawn grass stops at the bowl's wall
     // (`Garden.ts` cuts it). It reaches the wall's foot, so no gap shows.
-    const floor = colliderFor(R, drawnPieces(this.floor), 'mesh');
+    // Made as its hull — the drawn slab is convex, so that is its shape
+    // exactly — and not its triangles: four hundred balls rest on it, and a
+    // ball on a hull is a fraction of the work of a ball on a triangle mesh.
+    const floor = colliderFor(R, drawnPieces(this.floor), 'hull');
     if (floor) {
       physics.addStatic(
         floor.setFriction(FLOOR_GRIP).setFrictionCombineRule(R.CoefficientCombineRule.Max),

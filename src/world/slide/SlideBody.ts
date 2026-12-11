@@ -53,11 +53,21 @@ export const SLIDE_PUSH_BELOW = 4;
 /** How hard she shoves, m/s²: from a standing start, about a second to full push. */
 export const SLIDE_PUSH = 3;
 
-/** How much the chute rubs: a child in shorts on plastic. */
-export const SLIDE_FRICTION = 0.05;
+/**
+ * How much the chute rubs: a child in shorts on polished plastic. Was 0.05
+ * until Jim, 11 December 2026: *"the slide should be faster"*. Measured on the
+ * sixteen parks (`scripts/physics/slide-ride.mts`), friction was the lesser
+ * brake: at 0.005 air, taking it 0.05 → 0.02 changed her top speed by −0.2 to
+ * +0.8 m/s; the air was the greater (see {@link SLIDE_AIR}).
+ */
+export const SLIDE_FRICTION = 0.01;
 
-/** How much the air slows her, per metre: the faster she goes, the more. */
-export const SLIDE_AIR = 0.015;
+/**
+ * How much the air slows her, per metre: the faster she goes, the more. Was
+ * 0.015, which at her 6–8 m/s took 0.5–1 m/s² off her — as much as a gentle
+ * stretch of the chute gives — and was what held her top speed down most.
+ */
+export const SLIDE_AIR = 0.003;
 
 /**
  * How far her solid pieces stand out from her drawn skin, metres: the gap the

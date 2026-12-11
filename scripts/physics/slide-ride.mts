@@ -109,6 +109,9 @@ let next = 0.25;
 let mouthSpeed = Number.NaN;
 const pileTop = highestBall();
 let ballsTop = pileTop;
+/** The physics step's cost on every frame from her landing on with nearly the whole pile awake, ms. */
+const awakeSteps: number[] = [];
+let mostAway = 0;
 while (player.riding && ride < 60) {
   frame(DT);
   ride += DT;
@@ -118,11 +121,13 @@ while (player.riding && ride < 60) {
     marks.push(`${Math.round(next * 100)}% ${building.slideBody.speed.toFixed(1)} m/s @${ride.toFixed(1)}s`);
     next += 0.25;
   }
-  if (building.slideBody.out) ballsTop = Math.max(ballsTop, highestBall());
+  if (building.slideBody.out) {
+    ballsTop = Math.max(ballsTop, highestBall());
+    mostAway = Math.max(mostAway, pit.ballsAway);
+    if (pit.ballsAwake >= BALL_PIT_COUNT * 0.9) awakeSteps.push(stepMs);
+  }
 }
 // The balls after her landing: the step's cost while the pile is awake, until it sleeps again.
-const awakeSteps: number[] = [];
-let mostAway = 0;
 let after = 0;
 while (after < 20) {
   frame(DT);
