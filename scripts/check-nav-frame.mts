@@ -441,12 +441,26 @@ const sliced = MUTATE !== 'sync';
 routes.keepWarm(herGrid);
 if (sliced) world.npcs.useRouteScheduler(routes);
 
-/** The input surface the navigator and her body use, with no devices behind it — as `check:tap-dash` builds it. */
+/**
+ * The input surface the navigator and her body use, with no devices behind
+ * it — as `check:tap-dash` builds it, `pressVirtual('jump')` (the navigator
+ * hopping her onto its map) included: an edge from the next frame's start.
+ */
 const input = {
   moveX: 0,
   moveY: 0,
   manualMoveActive: false,
   sprint: false,
+  jumpAsked: false,
+  jumpNow: false,
+  pressVirtual(action: string): void {
+    if (action === 'jump') this.jumpAsked = true;
+  },
+  /** A frame's start: `InputSystem.update`. */
+  beginFrame(): void {
+    this.jumpNow = this.jumpAsked;
+    this.jumpAsked = false;
+  },
   setNavigationMove(x: number, y: number): void {
     const length = Math.hypot(x, y);
     this.moveX = length > 1 ? x / length : x;
@@ -458,8 +472,8 @@ const input = {
   isDown(action: string): boolean {
     return action === 'sprint' && this.sprint;
   },
-  justPressed(): boolean {
-    return false;
+  justPressed(action: string): boolean {
+    return action === 'jump' && this.jumpNow;
   },
   takeInteractPress(): boolean {
     return false;
@@ -518,6 +532,7 @@ const frame = (between?: () => void, during?: () => void): void => {
   frameWallMs = 0;
   frameParts = [];
   if (between) quietly(between);
+  input.beginFrame();
   routes.beginFrame();
   routes.run();
   context.dt = DT;
