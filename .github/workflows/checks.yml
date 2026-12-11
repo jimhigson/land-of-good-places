@@ -164,7 +164,26 @@ jobs:
         # every solid and walk surface held against the drawn scene by rays,
         # ~20 s a park on an M-series Mac, four at a time. On a runner of its
         # own so its sixteen parks push no other shard towards its watchdog.
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]
+        # `check:solids-park` (seed 5's census, ~11 min on a runner) joined it
+        # on 11 Dec 2026: it was the last step of 3, and no run had reached it
+        # until `check:solids` went green; then 3 ran out its 26m30s watchdog
+        # with the census done and its later clauses not (48869081168: 16m45s
+        # before it, 18 took 3 min).
+        #
+        # 19 is the back half of what was shard 4, from `check:labels` on
+        # (11 Dec 2026). Under the Rapier engine (#891) `check:hotel` went from
+        # 2m49s (48019962858) to 21m26s (48815241479), and 4 ran out its 26m25s
+        # watchdog with `check:labels` 35 s in, so nothing after it had run on
+        # main since. Its probe 33 no longer attacks pockets over her hop from
+        # every floor in reach (half the lobby's tries), and the steps after
+        # `check:library` (7 min on 48019962858, before the engine change)
+        # moved here so neither half sits near its watchdog. And 2's
+        # `check:served-tap-open-ground-4` (7 min) with them: Rapier's slides
+        # put 2 at 1528 s of its 1591 s watchdog on 48834090670, from 1087 s
+        # on 48019962858. Pruned, `check:hotel` still took 991 s on
+        # 48842264206 and shard 4 22m52s, so `check:library` (5 min there)
+        # went to the end of 7 (6 min on the same run).
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
     steps:
       # When this job started, for the watchdog: its budget is the job's cap
       # less what the steps before it already spent, so a slow Chromium

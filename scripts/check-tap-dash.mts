@@ -22,14 +22,25 @@
  *
  * ## 2. Real journeys on real parks (a child per seed)
  *
+ * **Nobody else is in the park** (Jim, 11 Dec 2026: *"this is a test right?
+ * for determinism, run this test with nobody else in the park"*). The
+ * crowd's children and their pets are taken out of the world before anything
+ * runs, and the journeys are walked with none of her own companions either:
+ * since #891 everyone is solid, and whether a dash met a child on the way —
+ * standing where it spawned, or walking on the crowd's own clock — said more
+ * about the run order than about the dash. Her pets are asked about in their
+ * own run (below), still with nobody else in the park.
+ *
  * Each seed's park is built headlessly (`park-harness.mts`) and the **real**
  * `Player` is walked by the **real** `TapNavigator`, frame by frame, through the
  * game's own stride loop (`entities/frameStrides.ts`, which `Game.tick` runs).
  * Nothing about movement is modelled here. Journeys are drawn from the park's
  * own routes with a seeded RNG — the longest few the park has, a spread of the
- * rest, and some under the threshold — and each one is run three times at
- * frame steps of 1/60, 1/30 and the clamp (1/12 s, `MAX_FRAME_DELTA`), the
- * frame on which a dash covers the most ground at once.
+ * rest, and some under the threshold — and each one is run twice, at frame
+ * steps of 1/60 and 1/30: only frame rates the game targets (30 fps and up;
+ * the target is 120). Jim, 11 Dec 2026, *"I don't care about 12fps
+ * nonsense"* — the runs at the clamp (1/12 s, `MAX_FRAME_DELTA`) were
+ * deleted. A single clamped frame is still asked about: the hitch below.
  *
  * Per journey it asserts:
  *
@@ -42,6 +53,10 @@
  *   (the dash forced off — the control), and the dash must arrive wherever the
  *   walk does, come to rest no further from the marker than the walk does
  *   (+{@link REST_SLACK}), and never fail a journey the walk completes.
+ * - **Her pets arrive with her**, in a run of their own: two pets bought as a
+ *   child buys them, walking in her parade exactly as `Game` builds it, on
+ *   every journey of {@link PET_ROUTE_METRES} or more at both frame steps —
+ *   only how far behind her they are when she arrives is asserted there.
  * - **No tunnelling.** Every stride of the dash is swept at 5 cm, and at every
  *   sample her centre-line is asked of the physics (`Physics.standsClear`, a
  *   column {@link TUNNEL_PROBE_RADIUS} thick from a step over her feet to the
@@ -134,8 +149,8 @@ function seedsToWalk(): readonly number[] {
   );
   return [supplied.seed];
 }
-/** Frame steps each journey is run at. The clamp is where a dash's frame is longest. */
-const FRAME_STEPS = [1 / 60, 1 / 30, MAX_FRAME_DELTA];
+/** Frame steps each journey is run at: 60 and 30 fps (no 12 fps runs: Jim, 11 Dec 2026). */
+const FRAME_STEPS = [1 / 60, 1 / 30];
 /** Every dash must have arrived by this, in seconds. "About 4 s". */
 const ARRIVE_BY = DASH_MAX_SECONDS + 0.35;
 /** The longest route on a seed must take at least this: the cap is reached. */
@@ -222,6 +237,15 @@ interface JourneyReport {
   readonly walk: JourneyRun;
 }
 
+/** One journey of the pets run: only how far behind her they are when she arrives is asked of it. */
+interface PetReport {
+  readonly metres: number;
+  readonly dt: number;
+  readonly arrived: boolean;
+  readonly petsAtArrival: number;
+  readonly pets: number;
+}
+
 interface SeedReport {
   readonly seed: number;
   readonly longestRoute: number;
@@ -229,6 +253,8 @@ interface SeedReport {
   readonly controlTunnels: number;
   readonly controlSamples: number;
   readonly interior: readonly JourneyReport[];
+  /** The pets run: her line with her and nobody else in the park, on every journey of {@link PET_ROUTE_METRES} or more. */
+  readonly pets: readonly PetReport[];
   readonly hitch: { readonly metres: number; readonly cruise: number; readonly travel: number; readonly arrived: boolean };
 }
 
@@ -304,12 +330,25 @@ async function child(seed: number): Promise<void> {
   /**
    * The input surface `Player` and `TapNavigator` use, with no devices behind
    * it. `setNavigationMove` clamps to the unit stick as `InputSystem`'s does.
+   * `pressVirtual('jump')` — the navigator hopping her onto its map — is seen
+   * by `justPressed` from the next frame's start, for that frame, as
+   * `InputSystem.update` turns a virtual press into an edge.
    */
   const input = {
     moveX: 0,
     moveY: 0,
     manualMoveActive: false,
     sprint: false,
+    jumpAsked: false,
+    jumpNow: false,
+    pressVirtual(action: string): void {
+      if (action === 'jump') this.jumpAsked = true;
+    },
+    /** A frame's start: `InputSystem.update`. */
+    beginFrame(): void {
+      this.jumpNow = this.jumpAsked;
+      this.jumpAsked = false;
+    },
     setNavigationMove(x: number, y: number): void {
       const length = Math.hypot(x, y);
       this.moveX = length > 1 ? x / length : x;
@@ -321,17 +360,32 @@ async function child(seed: number): Promise<void> {
     isDown(action: string): boolean {
       return action === 'sprint' && this.sprint;
     },
-    justPressed(): boolean {
-      return false;
+    justPressed(action: string): boolean {
+      return action === 'jump' && this.jumpNow;
     },
   };
   const navigator = quietly(() => new TapNavigator(player, camera, input as never, navGrid));
   let strides = new FrameStrides();
 
+  // **Nobody else in the park** (see the header): every child of the crowd and
+  // every pet of theirs out of the world, before anything runs. The crowd is
+  // never stepped here either, so nobody comes back.
+  let outOfThePark = 0;
+  physics.flush();
+  physics.world.forEachCollider((collider) => {
+    const what = physics.infoOf(collider)?.what ?? '';
+    if (what.startsWith('child: ') || what.startsWith('pet of ')) {
+      collider.setEnabled(false);
+      outOfThePark += 1;
+    }
+  });
+  if (outOfThePark === 0) throw new Error('check:tap-dash: found no crowd to take out of the park — has its naming changed? Nobody else in the park is then unproven');
+  process.stderr.write(`check:tap-dash: seed ${seed}: ${outOfThePark} of the crowd (children and their pets) out of the park for every run\n`);
+
   // **Her pets come with her** (#745's QA: on routes over ~90 m they were
-  // 40-120 m behind when she stopped). Two of them, bought as a child buys
-  // them, walking in her parade exactly as `Game` builds it — the same
-  // `NavGrid`, fed every stride by the game's own stride loop.
+  // 40-120 m behind when she stopped) — in their own run, after the rest
+  // (below). Two of them, bought as a child buys them; her parade is built
+  // only for that run, so no journey before it has a companion in it.
   gameStore.hydrate({ v: SAVE_VERSION, at: 0, purchases: 0, game: {}, flags: {} });
   gameStore.earn(1000);
   for (const id of ['pet.bunny', 'pet.kitten']) {
@@ -339,10 +393,8 @@ async function child(seed: number): Promise<void> {
     if (!spec || gameStore.buy(spec).outcome !== 'kept') throw new Error(`check:tap-dash: could not buy ${id} — the pets clause would measure nobody`);
   }
   gameStore.setCarried(null);
-  const parade = quietly(() => new Parade(player as never, world, camera));
-  park.scene.add(parade.group);
-  parade.setNavGrid(navGrid);
-  const followers = (parade as unknown as { members: { root: { position: InstanceType<typeof Vector3> } }[] }).members;
+  /** Her line, in the pets run: her parade exactly as `Game` builds it, the same `NavGrid`, fed every stride by the game's own stride loop. */
+  type Line = { parade: InstanceType<typeof Parade>; followers: { root: { position: InstanceType<typeof Vector3> } }[] };
   const context = {
     dt: 1 / 60,
     elapsed: 0,
@@ -485,9 +537,9 @@ async function child(seed: number): Promise<void> {
    * it. So the navigator is cancelled, the boost dropped and she is put down
    * fresh before every run, whatever the last one did.
    */
-  const runJourney = (pair: Journey, dt: number, mode: Mode, steer = navigator, hitch = false) => {
+  const runJourney = (pair: Journey, dt: number, mode: Mode, steer = navigator, hitch = false, line: Line | null = null) => {
     // A fresh stride loop per run, settled at the run's own frame rate — a
-    // device steadily at 12 fps is not having a hitch every frame.
+    // device steadily at 30 fps is not having a hitch every frame.
     strides = new FrameStrides();
     strides.settleAt(dt);
     navigator.cancel();
@@ -497,6 +549,8 @@ async function child(seed: number): Promise<void> {
     input.moveX = 0;
     input.moveY = 0;
     input.sprint = false;
+    input.jumpAsked = false;
+    input.jumpNow = false;
     player.poseThisUpdate = true;
     player.setTravelBoost = mode === 'walk' ? () => realBoost(1) : realBoost;
 
@@ -583,8 +637,9 @@ async function child(seed: number): Promise<void> {
       context.frame += 1;
       const beforeX = player.position.x;
       const beforeZ = player.position.z;
-      strides.step(context, steer, player, parade, record);
-      parade.update(context);
+      input.beginFrame();
+      strides.step(context, steer, player, line?.parade ?? null, record);
+      line?.parade.update(context);
       // And the physics catches up, as `Game.tick` ends every frame.
       physics.step(context.dt);
       if (hitch && firstFrame) hitchTravel = Math.hypot(player.position.x - beforeX, player.position.z - beforeZ);
@@ -620,7 +675,7 @@ async function child(seed: number): Promise<void> {
       seconds += dt;
       if (!steer.isNavigating) {
         arrived = Math.hypot(target.x - player.position.x, target.z - player.position.z) <= ARRIVE_RADIUS + 1e-6;
-        for (const pet of followers) {
+        for (const pet of line?.followers ?? []) {
           petsAtArrival = Math.max(petsAtArrival, Math.hypot(pet.root.position.x - player.position.x, pet.root.position.z - player.position.z));
         }
       }
@@ -628,8 +683,9 @@ async function child(seed: number): Promise<void> {
     // Hands off: she comes to rest wherever she comes to rest.
     for (let i = 0; i < Math.ceil(1.5 / dt); i += 1) {
       context.elapsed += dt;
-      strides.step(context, steer, player, parade, record);
-      parade.update(context);
+      input.beginFrame();
+      strides.step(context, steer, player, line?.parade ?? null, record);
+      line?.parade.update(context);
       physics.step(dt);
     }
     const restDistance = Math.hypot(target.x - player.position.x, target.z - player.position.z);
@@ -690,17 +746,20 @@ async function child(seed: number): Promise<void> {
       bandFired,
       cameraWorst,
       petsAtArrival,
-      pets: followers.length,
+      pets: line?.followers.length ?? 0,
       hitchTravel,
     };
     return { run, metres, cruise, samples: trace.length };
   };
 
   const journeys: JourneyReport[] = [];
+  /** The journeys long enough for the pets run, at the frame step each was run at. */
+  const petJourneys: { pair: Journey; dt: number }[] = [];
   for (const pair of chosen) {
     for (const dt of FRAME_STEPS) {
       const dash = runJourney(pair, dt, 'dash');
       const walk = runJourney(pair, dt, 'walk');
+      if (dash.metres >= PET_ROUTE_METRES) petJourneys.push({ pair, dt });
       journeys.push({
         from: [pair.from.x, pair.from.z],
         to: [pair.to.x, pair.to.z],
@@ -716,6 +775,17 @@ async function child(seed: number): Promise<void> {
   // the first frame after the tap as long as the clamp allows.
   const hitchRun = runJourney(longest[0] as Pair, 1 / 60, 'dash', navigator, true);
   const hitch = { metres: hitchRun.metres, cruise: hitchRun.cruise, travel: hitchRun.run.hitchTravel, arrived: hitchRun.run.arrived };
+
+  // **Her pets arrive with her** — their own run, still with nobody else in
+  // the park. Her parade is built only now, so every run above was her alone.
+  const parade = quietly(() => new Parade(player as never, world, camera));
+  park.scene.add(parade.group);
+  parade.setNavGrid(navGrid);
+  const line: Line = { parade, followers: (parade as unknown as { members: Line['followers'] }).members };
+  const pets: PetReport[] = petJourneys.map(({ pair, dt }) => {
+    const { run, metres } = runJourney(pair, dt, 'dash', navigator, false, line);
+    return { metres, dt, arrived: run.arrived, petsAtArrival: run.petsAtArrival, pets: run.pets };
+  });
 
   // **Indoors** (#745's review): the park's journeys never leave the park, and
   // a hotel lobby or a castle deck is where a route can still be long enough
@@ -768,6 +838,7 @@ async function child(seed: number): Promise<void> {
     controlTunnels: control.run.tunnels,
     controlSamples: control.samples,
     interior,
+    pets,
     hitch,
   };
   console.log(JSON.stringify(report));
@@ -968,14 +1039,16 @@ async function parent(): Promise<void> {
         `seed ${seed}: on ${filmed.length} dashes of ${CAMERA_ROUTE_METRES} m+ at ${PHONE.width}x${PHONE.height}, she never drifts more than ${CAMERA_DRIFT_LIMIT} of the half-screen from where she stands at rest (worst ${worst.toFixed(3)})${listed(drifted.map((j) => `${j.metres.toFixed(1)} m at dt 1/${Math.round(1 / j.dt)}: ${j.dash.cameraWorst.toFixed(3)}`))}`,
       );
     }
-    // **Her pets arrive with her.**
-    const petRuns = report.journeys.filter((j) => j.metres >= PET_ROUTE_METRES && j.dash.arrived);
-    const strays = petRuns.filter((j) => j.dash.petsAtArrival > PET_ARRIVAL_LIMIT);
-    const furthest = petRuns.length === 0 ? 0 : Math.max(...petRuns.map((j) => j.dash.petsAtArrival));
+    // **Her pets arrive with her** (their own run: her line, nobody else).
+    const petRuns = report.pets.filter((j) => j.arrived);
+    const strays = petRuns.filter((j) => j.petsAtArrival > PET_ARRIVAL_LIMIT);
+    const furthest = petRuns.length === 0 ? 0 : Math.max(...petRuns.map((j) => j.petsAtArrival));
     check(
-      petRuns.length > 0 && petRuns.every((j) => j.dash.pets === 2) && strays.length === 0,
-      `seed ${seed}: on ${petRuns.length} dashes of ${PET_ROUTE_METRES} m+, both pets are within ${PET_ARRIVAL_LIMIT} m of her when she arrives (furthest ${furthest.toFixed(2)} m)${listed(strays.map((j) => `${j.metres.toFixed(1)} m at dt 1/${Math.round(1 / j.dt)}: ${j.dash.petsAtArrival.toFixed(1)} m`))}`,
+      petRuns.length > 0 && petRuns.every((j) => j.pets === 2) && strays.length === 0,
+      `seed ${seed}: on ${petRuns.length} dashes of ${PET_ROUTE_METRES} m+ with her pets, both are within ${PET_ARRIVAL_LIMIT} m of her when she arrives (furthest ${furthest.toFixed(2)} m)${listed(strays.map((j) => `${j.metres.toFixed(1)} m at dt 1/${Math.round(1 / j.dt)}: ${j.petsAtArrival.toFixed(1)} m`))}`,
     );
+    const unfinished = report.pets.length - petRuns.length;
+    if (unfinished > 0) process.stderr.write(`check:tap-dash: seed ${seed}: ${unfinished} of ${report.pets.length} pets runs she did not finish — the pets clause asserts nothing about them\n`);
     // **A hitch does not pop her.**
     const allowed = (HITCH_FRAMES_ALLOWED / 60) * dashCruiseSpeed(report.hitch.metres) + 0.05;
     check(

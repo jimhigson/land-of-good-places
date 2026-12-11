@@ -1,6 +1,7 @@
 import { KID_HEIGHT } from '../art/models/kidHeight';
 import { JUMP_APEX_HEIGHT } from '../entities/Player';
 import type { Collider, Physics } from '../physics/Physics';
+import { CEILING_SUFFIX } from './ceilingSuffix';
 
 /**
  * **A ceiling for every interior — one solid nobody draws, from one owner.**
@@ -57,7 +58,7 @@ import type { Collider, Physics } from '../physics/Physics';
  * ceiling and asks her hat's highest reach of each. The slab then stands as high as the wall rule allows ({@link CeilingPlan.asHighAsAllowed}),
  * so the room under it is the most she can have.
  */
-export const CEILING_SUFFIX = 'ceiling (not drawn)';
+export { CEILING_SUFFIX };
 
 /** How thick the slab is: more than the longest a fast body can move in a frame, so nothing is carried through it. */
 export const CEILING_THICKNESS = 1.0;

@@ -5,7 +5,7 @@ import { isDrawn } from '../../core/drawn';
 import { CylinderGeometry, Group, Mesh, Object3D, Quaternion, Vector3, type PerspectiveCamera } from 'three';
 import { BUILDING_FLOOR_COUNT, BUILDING_FLOOR_HEIGHT, BUILDING_HALF_Z, BUILDING_SLAB, BUILDING_STEP_UP, INTERIOR_HALF_Z, INTERIOR_ORIGIN_X, INTERIOR_ORIGIN_Z, SLIDE_SPEED } from '../../core/constants';
 import { BUILDING_CENTRE_X, BUILDING_CENTRE_Z } from './layout';
-import { bandContains, distanceToBand, type PortalBand } from '../tapSpacing';
+import { bandContains, bandWalkedThrough, distanceToBand, type PortalBand } from '../tapSpacing';
 import { SpaceManager } from '../SpaceManager';
 import {
   CASTLE_FLOORS,
@@ -454,6 +454,46 @@ export function castleExitBand(): PortalBand {
   };
 }
 
+/**
+ * **How far back down the chute from its top end the slide's top band reaches**,
+ * metres, and how far past the end. Jim, 11 Dec 2026: *"climb up the slide, but
+ * then on reaching the top, it transitions like walking into the castle, to the
+ * top floor of the castle, with the player positioned near the top of the lift
+ * as if just walked off it"*. The chute's top end stands in the air over the
+ * castle's own roof (seed 5: 8.4 m over its curtain wall), so climbing out of it
+ * put her on the castle's roof and towers — places with nothing to do on them,
+ * and no way down but a jump (check:solids clause 4: 2149 of them). The band
+ * catches her inside the chute, before its end is under her feet.
+ */
+const SLIDE_TOP_INSIDE = 1.5;
+const SLIDE_TOP_PAST = 1;
+/** How far off the chute's floor at its top she may be and still be climbing through it, metres: the front door's figure. */
+const SLIDE_TOP_STOREY = 1.6;
+
+/**
+ * **The top of the ginormous slide, as a door** — crossed climbing up the
+ * chute, it takes her into the castle's top floor, as the front door takes her
+ * into the mall (`Building.checkDoorways`). Across the chute at its top end,
+ * along the way down it; on the chute's floor there.
+ */
+export function slideTopBand(slide: SlideRide): PortalBand {
+  const end = slide.pointAt(0, new Vector3());
+  const down = slide.tangentAt(0, new Vector3());
+  const flat = Math.hypot(down.x, down.z);
+  const dx = down.x / flat;
+  const dz = down.z / flat;
+  const centre = (SLIDE_TOP_INSIDE - SLIDE_TOP_PAST) / 2;
+  return {
+    what: 'the top of the ginormous slide',
+    centreX: end.x + dx * centre,
+    centreZ: end.z + dz * centre,
+    halfAlong: (SLIDE_TOP_INSIDE + SLIDE_TOP_PAST) / 2,
+    halfAcross: CHUTE_ENVELOPE.halfWidth,
+    yaw: Math.atan2(dx, dz),
+    y: end.y - CHUTE_ENVELOPE.below,
+  };
+}
+
 export class Building implements GameSystem {
   readonly name = 'building';
   /** The declared ways between levels (the hotel lobby's stair): `NavGrid`'s route data, not a floor. */
@@ -610,6 +650,8 @@ export class Building implements GameSystem {
    * leg may stand, where she lands in the balls — can look past it.
    */
   private readonly slideSolid: Solid;
+  /** The top of the chute, as a door into the top floor ({@link slideTopBand}). */
+  private readonly slideTop: PortalBand;
   /** Seconds she has been going nowhere on the slide: see {@link SLIDE_GIVE_UP}. */
   private slideStill = 0;
   /**
@@ -1073,6 +1115,7 @@ export class Building implements GameSystem {
     // over them rather than catching on every one.
     this.slideSolid = physics.solid(this.ginormousSlide.solidParts, 'smooth', 'the ginormous slide');
     this.slideBody = new SlideBody(physics, this.ginormousSlide);
+    this.slideTop = slideTopBand(this.ginormousSlide);
 
     // The trackside cameras, stood beside the chute that was just built — so
     // they are placed against the **solved route**, on whatever seed this is,
@@ -1230,7 +1273,7 @@ export class Building implements GameSystem {
    * a test harness can set it (the `test/procgen` trap CLAUDE.md describes).
    */
   doorBands(): PortalBand[] {
-    return [castleEntranceBand(), castleExitBand()];
+    return [castleEntranceBand(), castleExitBand(), this.slideTop];
   }
 
   interactZones(): InteractZone[] {
@@ -1600,6 +1643,11 @@ export class Building implements GameSystem {
    */
   private checkDoorways(player: Player): void {
     if (this.spaces.settling) return;
+    // Up the slide to its top: in, onto the top floor, as through a door.
+    if (!this.inside && !this.doorRefused && this.climbedToTheSlideTop(player)) {
+      this.changeToInterior(() => this.arriveFromTheSlide());
+      return;
+    }
     // How far she is off the floor of the door she might be crossing: the
     // interior is plumb at `BUILDING_BASE_Y`; the facade leans with the castle,
     // so its threshold is asked in the castle's own frame (a plumb compare was
@@ -1639,6 +1687,29 @@ export class Building implements GameSystem {
    */
   private enterInterior(): void {
     this.stepThroughDoor(CASTLE_MALL, CASTLE_DOOR_ARRIVAL_X, CASTLE_MALL.halfZ - CASTLE_DOOR_ARRIVAL_IN, Math.PI);
+  }
+
+  /**
+   * **Did she climb through the top of the slide this frame?** Its band
+   * ({@link slideTopBand}) crossed on the path she walked
+   * (`bandWalkedThrough`, as every door asks), on the chute's floor there, and
+   * going up it — not, if she were ever stood at its end, sliding off down it.
+   */
+  private climbedToTheSlideTop(player: Player): boolean {
+    const band = this.slideTop;
+    if (Math.abs(player.position.y - band.y) > SLIDE_TOP_STOREY) return false;
+    const up = (player.position.x - player.previousPosition.x) * -Math.sin(band.yaw) + (player.position.z - player.previousPosition.z) * -Math.cos(band.yaw);
+    return up > 0 && bandWalkedThrough(band, player);
+  }
+
+  /**
+   * **In at the top of the slide** — onto the top floor, where the lift lets
+   * everyone off (`liftRide.ts`'s step-out: `LIFT_STAND_X`, `LIFT_DOOR_Z`,
+   * facing `LIFT_OUT_YAW`), as if she had just ridden it up. Through
+   * {@link stepThroughDoor}, the front door's and the lift's own arrival.
+   */
+  private arriveFromTheSlide(): void {
+    this.stepThroughDoor(CASTLE_ROOF, LIFT_STAND_X, LIFT_DOOR_Z, LIFT_OUT_YAW);
   }
 
   /**

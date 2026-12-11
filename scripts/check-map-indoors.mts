@@ -1175,8 +1175,13 @@ async function visitCase(park: Park, visit: Case): Promise<void> {
       const clearHere = g.world.physics.standsClear(shape, p.x, p.y, p.z, { people: false });
       const clearBuried = g.world.physics.standsClear(shape, p.x, p.y - 0.5, p.z, { people: false });
       g.saveSystem.flush();
+      // Out with her means **out of her backpack**, not finished popping: a
+      // companion that waited in it (#891: after a teleport, until there is
+      // room) is put down beside her as she lands and pops up over the next
+      // third of a second, so at the iris's first frame it can be in the world
+      // and not yet drawn. One still waiting in her backpack is not out.
       const pets = g.parade.members
-        .filter((member: Any) => member.root.visible)
+        .filter((member: Any) => member.root.visible || !member.waiting)
         .map((member: Any) => ({
           d: Math.hypot(member.root.position.x - p.x, member.root.position.z - p.z),
           space: (window as unknown as Any).__spaces.spaceAt(member.root.position.x, member.root.position.z),
