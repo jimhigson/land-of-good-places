@@ -13,16 +13,18 @@ Push policy: the PR branch is pushed deliberately (each push cancels CI); WIP ba
 - map-indoors lobby: companions put down but still popping (pop 0) at the iris's first frame after
   waiting in her backpack; clause now counts `!member.waiting` as out. They are visible 2 s later.
 - collider-fit: baseline re-taken. Wall/bridge 1.4/1.5 m checked by rays: collider == drawn top.
-- bridge-shell (behind collider-fit): far bridge level folded 4 faces since #891's up-lean; far level
-  now bent without the lean (`bendGeometry(..., false)`).
 - cull-audit: rail race re-measured 72,698. SLIDE LEFT: ball pit balls 93,312 tris (feat/ballpit-rapier).
 - shard 4 timeout: probe 33 skips pockets over her hop from every start; labels..undrawn-still moved
-  to new shard 19 (check chain step sequence identical to main, parsed).
-- tap-open-ground park 7: precise pick boxes (pickBox.ts). Park 0 fails on the BALL PIT floor
-  (RouteShapes floor hole at (-40,-55) under 'ball pit floor'; fails with and without my change).
-- solids core: statue pet solid as 'mesh' (interior.ts) — verifying (check:solids + check:hotel running).
+  to new shard 19 (check chain step sequence identical to main, parsed; chain-coverage ok).
+- tap-open-ground park 7: precise pick boxes (pickBox.ts). Park 0 fails LOCALLY ONLY on the ball pit
+  floor (RouteShapes floor hole at (-40,-55); fails with and without my change; CI passed park 0).
 
-## Open / for the coordinator
-- shard 1 hop-clearance (revealed): at 40° she walks onto 0.645/0.665 m walls without a jump (step 0.62
-  + 0.02 allowance), all frame rates. Engine-level; not diagnosed within the time box.
-- ball pit: slide cull budget + park 0 tap at the ball pit floor → feat/ballpit-rapier.
+## Tried and reverted (over time box) — open
+- bridge-shell (shard 18, behind collider-fit): far level folds = 1 cm slivers of the far model
+  crossing the road bed knot (canonical x=+-14.74, y -0.6..0.8; x=-3.20, y 2.31..5.21). Un-leaning
+  the far level fixed it but park 1's acceptance then REJECTED (parapet see-through, bridge-62.0).
+  Needs the far model re-exported with an edge loop at the knot (3D Artist).
+- solids clause 2 (shard 3): RiPika statue hull roofs her ears, 0.40 m over drawn. 'mesh' and
+  per-piece hulls both made it 0.97 m (2 places). Not diagnosed.
+- hop-clearance (shard 1): at 40 deg she walks onto 0.645/0.665 m walls. Gating the stepUp footing
+  witness on floor normal did NOT change it. Not diagnosed.
