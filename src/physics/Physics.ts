@@ -141,7 +141,7 @@ export const KEEPS_IN_GROUPS = ((KEEPS_IN << 16) | LOOSE | SLIDER) >>> 0;
  */
 export const ASK = ((ALL << 16) | (ALL & ~UNASKED)) >>> 0;
 /** A question that does not count people as in the way: it sees everything else {@link ASK} does. */
-const ASK_PAST_PEOPLE = ((ALL << 16) | (ALL & ~PEOPLE & ~UNASKED)) >>> 0;
+export const ASK_PAST_PEOPLE = ((ALL << 16) | (ALL & ~PEOPLE & ~UNASKED)) >>> 0;
 
 /** A standing body's size: a capsule `radius` round and `height` tall, feet to crown, stood along up. */
 export interface BodyShape {
