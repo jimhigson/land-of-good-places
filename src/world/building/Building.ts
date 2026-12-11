@@ -33,7 +33,7 @@ import { RideCamera } from '../../core/RideCamera';
 import { PALETTE } from '../../core/palette';
 import type { FrameContext, GameSystem } from '../../core/types';
 import { standFrameInPlot, type AnchorPlots } from '../AnchorPlots';
-import { INDOOR_FLY_CEILING, PARK_FLY_CEILING, type Player, type RestPoint, type RideHolder } from '../../entities/Player';
+import { INDOOR_FLY_CEILING, PARK_FLY_CEILING, type Player, type RestPoint, type RideExit, type RideHolder } from '../../entities/Player';
 import type { OpenAreaPoint } from '../dismount';
 
 import { BallPit } from './BallPit';
@@ -2584,12 +2584,16 @@ export class Building implements GameSystem {
       // stands up.
       player.group.rotation.order = 'XYZ';
       player.group.rotation.x = 0;
+      // Where she is stood up, however the ride ended: one put-down below for
+      // both, so whichever ending a ride takes, it is the same line that
+      // places her (`check:exits` asks that every placement is driven).
+      let put: RideExit;
       if (landed) {
         // The pit's floor under her, past the chute she came out of; her
         // put-down (`Player.endRide`) stands her clear of everything solid.
         const floorY = this.groundNear(at.x, at.z, at.y, this.slideSolid);
         const heading = Math.hypot(going.x, going.z) > 0.1 ? Math.atan2(going.x, going.z) : Math.atan2(this.tangent.x, this.tangent.z);
-        player.endRide({ x: at.x, y: floorY, z: at.z, facing: heading, velocity: { x: going.x, y: 0, z: going.z } });
+        put = { x: at.x, y: floorY, z: at.z, facing: heading, velocity: { x: going.x, y: 0, z: going.z } };
       } else {
         // **Ended in the chute** (let go, or the stuck / thrown-out guard
         // above): she is put into the balls past the mouth — see
@@ -2606,14 +2610,15 @@ export class Building implements GameSystem {
         // of the hills and does not know the pit has been dug out of them.
         const ballsY = this.groundNear(spot.x, spot.z, worldPosition.y, this.slideSolid);
         // Handed back still moving; gravity closes the {@link LANDING_DROP}.
-        player.endRide({
+        put = {
           x: spot.x,
           y: ballsY + LANDING_DROP,
           z: spot.z,
           facing: Math.atan2(this.tangent.x, this.tangent.z),
           velocity: { x: this.tangent.x * 1.4, y: -0.6, z: this.tangent.z * 1.4 },
-        });
+        };
       }
+      player.endRide(put);
       // **The companions get off too** (#468) — from wherever on the chute each
       // had got to, back onto the ordinary follow spring, which carries them
       // down to her in the balls with no jump and nothing to catch up. Called

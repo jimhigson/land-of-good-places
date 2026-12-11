@@ -84,7 +84,8 @@ function highestBall(): number {
   for (let i = 0; i < BALL_PIT_COUNT; i += 1) top = Math.max(top, pit.ballPosition(i, ballAt).sub(pitFoot).dot(pitUp));
   return top;
 }
-const DT = 1 / 120;
+/** The frame: 1/120 s, the target; `--fps=30` rides it as a slow phone would. */
+const DT = 1 / (arg('fps') ?? 120);
 // Off the cat bus she arrives on, and stood still a moment.
 if (player.riding) player.letGo();
 for (let t = 0; t < 2; t += DT) frame(DT);
