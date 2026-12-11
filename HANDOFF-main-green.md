@@ -38,3 +38,19 @@ Push policy: the PR branch is pushed deliberately (each push cancels CI); WIP ba
 - CI 48842264206 (708bb9665): red 1 (radial-hop), 3 (statue), 6 (nav-frame 6.00 ms vs 6 ms: a timing
   flake, green the run before), 11 (ball pit cull), 12 (tap-open-ground park 0, ball pit floor at
   (-40,-55)), 18 (bridge-shell), 19 (tap-dash). Parks all accepted; 2, 4, 5, 7-10, 13-17 green.
+
+## Round 2 (coordinator, 11 Dec evening)
+- Another agent pushes CharacterBody/movement fixes to this branch (radial-hop, deck-fallthrough, tap-dash):
+  `git pull --rebase` before every push; keep out of those files. Jim: cases under 30 fps get deleted.
+- nav-frame: CPU ms per frame is printed, not gated (header says why). Done.
+- bridge-shell: far level gets an edge loop at the bed on its outer faces (bridge_shell_build.py
+  `cut_bed_line`), rebuilt headless (`pnpm run blend:bridge-shell`): 1316 -> 1492 tris; check:bridge-shell
+  ok (34 bridges, 0 folded). Parks: rely on CI's Parks job (local validate was on a mixed tree, stopped).
+- RiPika statue: body hull + one hull per ear ALSO gives 0.97 m x2 (same as mesh/per-piece/per-part).
+  Reverted to main's single hull (0.40 m x1). Stopped as told; reported.
+- nav-routes (shard 19, newly revealed): ceiling tops were route floors; a tap in the lobby picked the
+  ceiling 9.91 m up. RouteShapes skips floors of `* ceiling (not drawn)`; CEILING_SUFFIX moved to
+  world/ceilingSuffix.ts. check:nav-routes ok.
+- Shard 19 rest run locally: all green except nav-routes (fixed) and tap-dash (other agent).
+- CI 48851601029 on 1f8f76bf7: green 2, 4-10, 13-18, all parks + procgen. Red: 1 deck-fallthrough and
+  19 tap-dash (other agent), 3 statue (mine, stopped, coordinator's call), 11 + 12 ball pit (ball pit agent).
