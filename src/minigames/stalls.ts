@@ -366,9 +366,17 @@ export class MiniGameStalls implements GameSystem {
  * awning one box leaning with the cloth — each made from the meshes the
  * booth is drawn with (`StallProp.solids`), so the booth she bumps into is
  * the booth she sees. Owned by `'booth'`.
+ *
+ * **And the room between its walls is solid too**: the hull of the back wall
+ * and the side panels. Behind the counter, walled on three sides and roofed by
+ * the awning, it was a box a child fitted in and could not get out of — a
+ * put-down beside the booth found it (check:exits on #895: she walked 1.39 m
+ * from there, jumping too). Nothing stands in it, and nothing asks her to:
+ * her stand spot is in front of the counter, and the hull stops behind it.
  */
 function addMiniGameBoothSolids(physics: Physics, parts: StallSolids): Solid[] {
   return physics.ownedBy('booth', () => [
+    physics.solid([parts.backWall, ...parts.sidePanels], 'hull', 'stall booth'),
     physics.solid(parts.backWall, 'box', 'stall booth'),
     ...parts.sidePanels.map((panel) => physics.solid(panel, 'box', 'stall booth')),
     physics.solid(parts.counter, 'box', 'stall booth'),
