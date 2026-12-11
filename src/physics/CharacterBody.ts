@@ -238,6 +238,9 @@ export class CharacterBody {
   private readonly upAt: UpAt;
   private readonly centre = new Vector3();
   private readonly rotation = new Quaternion();
+  /** Where the collider was last put, and how it was turned: see {@link pose}. */
+  private readonly posedAt = new Vector3(Number.NaN, Number.NaN, Number.NaN);
+  private readonly posedTurn = new Quaternion(Number.NaN, Number.NaN, Number.NaN, Number.NaN);
   private readonly tangent = new Vector3();
   private readonly ask = new Vector3();
   private enabled = true;
@@ -313,6 +316,7 @@ export class CharacterBody {
   move(dt: number, gravity = this.rules.gravity): void {
     if (!this.enabled || dt <= 0) return;
     this.pose();
+    if (this.standingStill()) return;
     // **Her up as the move began, copied**: the sweep poses her at its end,
     // which rewrites {@link up} in place, and on the sphere the up where she
     // ends is not the up where she began. Read through the alias, `along`
@@ -732,6 +736,34 @@ export class CharacterBody {
    */
   private touching(ground: RAPIER_NS.ColliderShapeCastHit | null): ground is RAPIER_NS.ColliderShapeCastHit {
     return ground !== null && ground.time_of_impact <= GROUND_REACH;
+  }
+
+  /**
+   * **Standing still on her feet, she stays put**: on the ground last frame,
+   * asked for no walk and no rise, and still resting on a floor she stands on
+   * a skin under her — then there is no move to make, and none is made. Swept
+   * anyway, the controller settled her weight against the floor a few
+   * micrometres a frame, along it wherever it is not quite square to her up
+   * (a flat floor out in the park, off the point where it touches the
+   * planet's curve): she crept 0.8 mm/s across the ball pit's floor, and every
+   * frame her collider was written the engine woke all nine hundred balls
+   * touching her, for as long as she stood there. Her collider is not written
+   * at all on such a frame ({@link pose}).
+   */
+  private standingStill(): boolean {
+    if (!this.grounded || this.vUp > 0) return false;
+    const up = this.up;
+    const v = this.velocity;
+    const along = v.x * up.x + v.y * up.y + v.z * up.z;
+    if (v.lengthSq() - along * along > 1e-18) return false;
+    const ground = this.groundHit();
+    if (ground === null || !this.settled(ground)) return false;
+    const n = ground.normal1;
+    if (n.x * up.x + n.y * up.y + n.z * up.z < Math.cos((this.rules.maxClimbDeg * Math.PI) / 180)) return false;
+    this.vUp = 0;
+    this.velocity.set(0, 0, 0);
+    this.ground = ground.collider;
+    return true;
   }
 
   /** Is she resting on `ground` a skin over it, as the controller leaves her: nothing to put down? */
@@ -1252,13 +1284,24 @@ export class CharacterBody {
     );
   }
 
-  /** The capsule stood along up at her feet. */
+  /**
+   * The capsule stood along up at her feet. **Only written when it moved**: a
+   * collider written is a collider moved, to the engine, and everything
+   * touching it is woken — a child standing still in the ball pit kept all
+   * nine hundred balls awake for as long as she stood there.
+   */
   private pose(): void {
     this.upAt(this.feet.x, this.feet.y, this.feet.z, this.up);
     this.centre.copy(this.feet).addScaledVector(this.up, this.shape.height / 2);
     this.rotation.setFromUnitVectors(Y, this.up);
-    this.collider.setTranslation(this.centre);
-    this.collider.setRotation(this.rotation);
+    if (!this.centre.equals(this.posedAt)) {
+      this.collider.setTranslation(this.centre);
+      this.posedAt.copy(this.centre);
+    }
+    if (!this.rotation.equals(this.posedTurn)) {
+      this.collider.setRotation(this.rotation);
+      this.posedTurn.copy(this.rotation);
+    }
   }
 
   dispose(): void {

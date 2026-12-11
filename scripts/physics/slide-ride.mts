@@ -9,18 +9,23 @@
  * thrown out (it must not), and where she was put down against the ball pit.
  * Exit 1 if the ride never ended, ended early, or put her outside the pit.
  *
+ * And what her landing did to the balls (`BallPit`): how high they went, how
+ * many left the bowl, and the physics step's cost with the whole pile awake
+ * (just after the landing) and once it has gone back to sleep.
+ *
  * `--push= --push-below= --friction= --air=` try other tunings of her slide
  * (`slide/SlideBody.ts`'s `SLIDE_TUNING`). `--control=no-chute` takes the
  * chute away before she sets off: she must come out of it at once, or this
  * cannot tell a ride from a fall, and it exits 1.
  */
 import '../headless-canvas.mjs';
-import { Vector3 } from 'three';
+import { Quaternion, Vector3 } from 'three';
 import { buildHeadlessPark, quietly } from '../park-harness.mts';
 import { Player } from '../../src/entities/Player.ts';
 import { IsoCamera } from '../../src/core/IsoCamera.ts';
 import * as layout from '../../src/world/building/layout.ts';
 import { SlideBody, SLIDE_TUNING, type SlideTuning } from '../../src/world/slide/SlideBody.ts';
+import { BALL_PIT_COUNT } from '../../src/core/constants.ts';
 
 function arg(name: string): number | undefined {
   const found = process.argv.find((a) => a.startsWith(`--${name}=`));
@@ -58,12 +63,26 @@ console.warn = (...args: unknown[]) => {
 
 const still = { moveX: 0, moveY: 0, moveAmount: 0, manualMoveActive: false, isDown: () => false, justPressed: () => false, setMouseCaptureActive: (): void => {}, setNavigationMove: (): void => {}, setNavigationSprint: (): void => {} };
 let elapsed = 0;
+/** How long the last frame's physics step took, ms. */
+let stepMs = 0;
 function frame(dt: number): void {
   elapsed += dt;
   const context = { dt, elapsed, frame: Math.round(elapsed * 120), input: still, playerPosition: player.position, cameraForward: camera.forward };
   player.update(context as never);
   world.update(context as never);
+  const before = performance.now();
   world.physics.step(dt);
+  stepMs = performance.now() - before;
+}
+const pit = world.building.ballPit;
+const pitUp = new Vector3(0, 1, 0).applyQuaternion(pit.group.getWorldQuaternion(new Quaternion()));
+const pitFoot = pit.group.getWorldPosition(new Vector3());
+const ballAt = new Vector3();
+/** The highest ball over the grass at the pit, metres. */
+function highestBall(): number {
+  let top = -Infinity;
+  for (let i = 0; i < BALL_PIT_COUNT; i += 1) top = Math.max(top, pit.ballPosition(i, ballAt).sub(pitFoot).dot(pitUp));
+  return top;
 }
 const DT = 1 / 120;
 // Off the cat bus she arrives on, and stood still a moment.
@@ -82,21 +101,46 @@ if (!player.riding) {
   console.log(`park ${seed}: she never got on`);
   process.exit(1);
 }
-const building = world.building as unknown as { slideBody: { speed: number; across: number; t: number } };
+const building = world.building as unknown as { slideBody: { speed: number; across: number; t: number; out: boolean } };
 let ride = 0;
 let top = 0;
 const marks: string[] = [];
 let next = 0.25;
+let mouthSpeed = Number.NaN;
+const pileTop = highestBall();
+let ballsTop = pileTop;
 while (player.riding && ride < 60) {
   frame(DT);
   ride += DT;
   top = Math.max(top, building.slideBody.speed);
+  if (building.slideBody.out && Number.isNaN(mouthSpeed)) mouthSpeed = building.slideBody.speed;
   if (building.slideBody.t >= next) {
     marks.push(`${Math.round(next * 100)}% ${building.slideBody.speed.toFixed(1)} m/s @${ride.toFixed(1)}s`);
     next += 0.25;
   }
+  if (building.slideBody.out) ballsTop = Math.max(ballsTop, highestBall());
 }
-for (let t = 0; t < 1.5; t += DT) frame(DT);
+// The balls after her landing: the step's cost while the pile is awake, until it sleeps again.
+const awakeSteps: number[] = [];
+let mostAway = 0;
+let after = 0;
+while (after < 20) {
+  frame(DT);
+  after += DT;
+  ballsTop = Math.max(ballsTop, highestBall());
+  mostAway = Math.max(mostAway, pit.ballsAway);
+  const awake = pit.ballsAwake;
+  if (awake >= BALL_PIT_COUNT * 0.9) awakeSteps.push(stepMs);
+  if (awake === 0 && after > 1.5) break;
+}
+const asleepSteps: number[] = [];
+for (let i = 0; i < 240; i += 1) {
+  frame(DT);
+  asleepSteps.push(stepMs);
+}
+const mean = (xs: number[]): number => xs.reduce((a, b) => a + b, 0) / Math.max(1, xs.length);
+const p95 = (xs: number[]): number => [...xs].sort((a, b) => a - b)[Math.floor(xs.length * 0.95)] ?? Number.NaN;
+const ballLine = `balls: pile top ${pileTop.toFixed(2)} m over the grass, thrown to ${ballsTop.toFixed(2)} m, ${mostAway} out of the bowl at most, ${pit.ballsAway} still out; pile asleep again ${after.toFixed(1)} s after the ride ended (${pit.ballsAwake} awake); physics step with the pile awake ${mean(awakeSteps).toFixed(2)} ms (p95 ${p95(awakeSteps).toFixed(2)}, ${awakeSteps.length} frames), asleep ${mean(asleepSteps).toFixed(3)} ms`;
 console.warn = warn;
 const p = player.position;
 const fromPit = Math.hypot(p.x - layout.BALL_PIT_X, p.z - layout.BALL_PIT_Z);
@@ -104,7 +148,8 @@ const BALL_PIT_RADIUS = layout.BALL_PIT_RADIUS;
 const ended = player.riding ? 'NEVER ENDED' : `ended after ${ride.toFixed(1)} s`;
 const rodeIt = !player.riding && warnings.filter((w) => w.includes('ginormous slide')).length === 0 && fromPit < BALL_PIT_RADIUS;
 const ok = CONTROL === 'no-chute' ? !rodeIt && ride < 3 : rodeIt;
-console.log(`park ${seed}: ${ended}; top speed ${top.toFixed(1)} m/s; ${marks.join(' | ')}; put down ${fromPit.toFixed(1)} m from the pit's middle (pit ${BALL_PIT_RADIUS} m)${ok ? '' : ' — FAILED'}`);
+console.log(`park ${seed}: ${ended}; top speed ${top.toFixed(1)} m/s; ${marks.join(' | ')}; out of the mouth at ${mouthSpeed.toFixed(1)} m/s; put down ${fromPit.toFixed(1)} m from the pit's middle (pit ${BALL_PIT_RADIUS} m)${ok ? '' : ' — FAILED'}`);
+console.log(`   ${ballLine}`);
 for (const w of warnings.filter((w) => w.includes('ginormous slide'))) console.log(`   said: ${w}`);
 if (CONTROL === 'no-chute') {
   console.log(ok ? 'control: with no chute she came out of it at once, as she must' : 'CONTROL FAILED: with no chute she still rode it');
