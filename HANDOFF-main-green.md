@@ -67,11 +67,18 @@ Push policy: the PR branch is pushed deliberately (each push cancels CI); WIP ba
   2. Fairy light pole x3 (clause 2, 'nothing drawn under her' at 3.56 m): only reachable from the slide.
   3. One-way 3: 2 single spots on the reptile house's trimesh shell (28.9,-8.33,53.6) and
      (28.3,-8.13,53.0), 0 tries back; 1 on the castle courtyard (slide escape). Reptile house = #895's.
-  4. Clause 9 'stopped her dead' x6: instrument, except one. Contact rested on the coping itself
-     (ground falls away + planet lean): copings 0.85 m tall read as 0.38-0.45 m steps (3 faces). A
-     post beside a wooden wall's 9 cm end, and a finial over a coping's end, block her step (2 faces).
-     GENUINE: stone coping (-32.3,53.0), a 0.37 m step, stops her at 120 fps SPRINT only (walk and
-     60 fps climb). CharacterBody.stepUp = movement agent's file. Fix in check (uncommitted at writing):
-     contact steps out until she stands on something else; a hold whose lifted body is inside another
-     solid is 'crowded', counted and printed, not asked.
-  5. One-answer x2: the wooden wall/post face (crowded) and the same genuine 120 fps coping.
+  4. Clause 9 'stopped her dead' x6. FIXED in the check (67cb214dc) for 4: where her body at the contact
+     rests on the wall itself (ground falling away + planet lean), the rise is from the floor under her
+     middle (copings 0.85 m tall had read 0.38-0.45 m); a hold whose lifted body is inside another solid is
+     'crowded', printed not asked (wooden wall end against its post). STILL RED, real, CharacterBody.stepUp
+     (movement agent's file): coping (-32.3,53.0) 0.37 m stops her at a 120 fps SPRINT only; coping end
+     (52.4,52.8) 0.51 m stops her at a 60 fps walk with her lifted body clear (probe mg/held-by.mts).
+     An earlier variant (rise from under her middle everywhere) newly asked a railway-fence edge and a
+     dodgems barrier; rejected, the controller measures its floor where she touches the ground.
+  5. One-answer x2 -> x1: the post face is crowded now; the 120 fps coping stays (real).
+  6. Clause 13 'jumping on it' went red after the clause 9 edit alone: the train stopped wherever it first ran
+     clear, i.e. wherever all earlier driving left it, here under something with no engine top having a
+     jump's headroom. FIXED (67cb214dc): passes over up to 5 such stretches, printed (2 here, 0 skip-census).
+- Local on 67cb214dc's tree (before rebasing onto the movement agent's Player change): check:solids OK,
+  check:solids-park 5 red = roof (Jim), one-way (reptile x2 + slide), fairy poles (slide), clause 9 x2 +
+  one-answer x1 (CharacterBody). Rebased onto 008c3eec4 (Player plan-walk change) and pushed.
