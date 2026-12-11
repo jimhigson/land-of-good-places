@@ -2141,6 +2141,49 @@ def far_atlas(bm, sk, lay):
     return scale
 
 
+def cut_bed_line(bm, sk):
+    """An edge loop on the outer faces at the road bed's height: where the
+    game's bend (``bridgeDeform.ts``) stands the wall up along the planet's up
+    from the bed knot (#891), so the crease that puts in the outer face runs
+    along an edge rather than across a face. The far level's outer flank is
+    one face from the foot to the coping band, and the crease across it turned
+    1 cm slivers of it over on every bridge (``check:bridge-shell``, 11 Dec
+    2026: four a bridge, at the ramps' toes and the arch's springing).
+
+    Per face, by the plane through the bed's height at each end of it, at its
+    own across: the same height the game's knot is, ``surface − roadBedDrop``,
+    from the skeleton the game exported."""
+    kind = bm.faces.layers.int.get("kind")
+    walls = {KIND_ID["flank"], KIND_ID["abutment"]}
+    H = sk.H
+    done = 0
+    for f in list(bm.faces):
+        if not f.is_valid or f[kind] not in walls:
+            continue
+        pts = [b2g(v.co) for v in f.verts]
+        zs = [p[2] for p in pts]
+        if max(abs(z - zs[0]) for z in zs) > 1e-4 or abs(abs(zs[0]) - H) > 1e-4:
+            continue  # not on an outer face
+        across = zs[0]
+        a0 = min(p[0] for p in pts)
+        a1 = max(p[0] for p in pts)
+        b0 = sk.surface_at(a0, across) - sk.bed_drop
+        b1 = sk.surface_at(a1, across) - sk.bed_drop
+        ys = [p[1] for p in pts]
+        if not (min(ys) < max(b0, b1) - SNAP and max(ys) > min(b0, b1) + SNAP):
+            continue
+        if a1 - a0 < 1e-6:
+            no = (0.0, 1.0, 0.0)
+        else:
+            d = (a1 - a0, b1 - b0, 0.0)
+            no = (-d[1], d[0], 0.0)  # (d × across) in the wall's own plane
+        n = math.hypot(*no)
+        cut(bm, [f], g2b((a0, b0, across)), g2b((no[0] / n, no[1] / n, no[2] / n)))
+        done += 1
+    print("FAR bed line: faces cut", done)
+    return done
+
+
 def far_level(sk, lay, near_obj, mat_near):
     """The far level, built, unwrapped and baked from the model up close
     (``near_obj``), as the object ``bridge-far``: one closed piece, the bend's
@@ -2150,6 +2193,7 @@ def far_level(sk, lay, near_obj, mat_near):
     for a in sk.bend_seams["along"]:
         for along in sorted({a, -a}):
             cut(bm, list(bm.faces), g2b((along, 0.0, 0.0)), g2b((1.0, 0.0, 0.0)))
+    cut_bed_line(bm, sk)
     bmesh.ops.remove_doubles(bm, verts=list(bm.verts), dist=SNAP)
     bm = canonical(bm)
     texels = far_atlas(bm, sk, lay)
