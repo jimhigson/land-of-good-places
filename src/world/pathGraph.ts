@@ -234,9 +234,19 @@ export function pathCentreline(): readonly PathSample[] {
  * Negative means the point is on the paving.
  */
 export function distanceToPath(x: number, z: number): number {
+  return distanceToDrawnPaving(samples, x, z);
+}
+
+/**
+ * {@link distanceToPath}, of paving not yet drawn: the plaza and these samples
+ * (`drawnSamplesFor` over a graph about to be chosen). The one formula, so a
+ * plan screen asking it before the paths exist measures exactly what the
+ * built park will.
+ */
+export function distanceToDrawnPaving(drawn: readonly PathSample[], x: number, z: number): number {
   const plazaDistance = Math.hypot(x - PLAZA.x, z - PLAZA.z) - PLAZA.radius;
   let best = plazaDistance;
-  for (const sample of samples) {
+  for (const sample of drawn) {
     const d = Math.hypot(x - sample.x, z - sample.z) - sample.halfWidth;
     if (d < best) best = d;
   }
