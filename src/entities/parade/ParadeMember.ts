@@ -283,6 +283,17 @@ export class ParadeMember {
    * waits. False keeps it in her backpack whatever room there is.
    */
   placeWalkedOut = true;
+  /**
+   * **Ground it is never put down on** — the railway, by the train's own
+   * answer: the parade's `keepOff`, handed over by `Parade.sync`. Asked of
+   * every spot the room search finds when it is put down ({@link placeAt}) or
+   * pops back out of her backpack ({@link update}); refused there, it waits in
+   * her backpack for its place instead. The search looks up to
+   * `PLACE_FURTHEST` metres from its place and knows nothing of the line: off
+   * seed 5's train, let go between platforms, it put two of six companions on
+   * the railway beside a platform (check:exits, #895).
+   */
+  keepOff: ((x: number, y: number, z: number, radius: number) => boolean) | null = null;
   private roomAskIn = 0;
   /** Where it stands aside to, and for how much longer ({@link stepAside}). */
   private readonly aside = new Vector3();
@@ -907,6 +918,11 @@ export class ParadeMember {
     this.waitForRoom();
   }
 
+  /** Is its body, put down at `feet`, standing where it may never be put ({@link keepOff})? */
+  private offLimitsAt(feet: Readonly<Vector3>): boolean {
+    return this.body !== null && this.keepOff !== null && this.keepOff(feet.x, feet.y, feet.z, this.body.body.shape.radius);
+  }
+
   /** Into her backpack until its place has room: its body out of the world, and it pops away. */
   private waitForRoom(): void {
     this.waitingForRoom = true;
@@ -1021,7 +1037,7 @@ export class ParadeMember {
       // backpack — two of six companions off a library cushion went into it
       // with clear floor a couple of metres away (#891).
       const spot = this.body.putDownIfRoom(x, y, z) ?? this.body.putDownIfRoom(x, y, z, PLACE_FURTHEST);
-      if (spot) this.position.copy(spot);
+      if (spot && !this.offLimitsAt(spot)) this.position.copy(spot);
       else this.waitForRoom();
     }
     this.target.set(x, y, z);
@@ -1134,7 +1150,7 @@ export class ParadeMember {
       const body = this.body!;
       body.setEnabled(true);
       const spot = body.putDownIfRoom(this.target.x, this.target.y, this.target.z);
-      if (!spot) {
+      if (!spot || this.offLimitsAt(spot)) {
         body.setEnabled(false);
         return;
       }

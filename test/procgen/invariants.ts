@@ -214,6 +214,7 @@ import { LANDING_DROP, riderClearanceFromChute } from '../../src/world/slide/lan
 // import of that into `test/` fixes the park's seed before the harness sets
 // `LGP_SEED`. The leaf module imports nothing at all.
 import { SUPPORT_REACH_TOLERANCE as CRUISER_SUPPORT_REACH_TOLERANCE } from '../../src/world/coaster/cruiserDimensions.ts';
+import { CRUISER_MAX_UNSUPPORTED_SPAN } from '../../src/world/coaster/pylons.ts';
 import {
   BAR_HALF_SPAN_AT_PARK_SCALE,
   BEAM_DROP,
@@ -11852,18 +11853,18 @@ const duckBarsAreOnePerLaneAndNeverTouch: Invariant = (facts) => {
   return complaints;
 };
 
-/**
- * How much Sky Cruiser track may run without a support under it, in metres.
- *
- * Not the planner's own attempt spacing (12 m), which would only prove it agrees
- * with itself. This is the span at which a track reads as floating rather than
- * carried, and it is deliberately generous: the route deliberately flies over
+/*
+ * How much Sky Cruiser track may run without a support under it, in metres:
+ * `CRUISER_MAX_UNSUPPORTED_SPAN`, owned by `src/world/coaster/pylons.ts`
+ * because the pylon planner fills every gap down to it as it places (11 Dec
+ * 2026). Not the planner's own attempt spacing (12 m), which would only prove
+ * it agrees with itself. This is the span at which a track reads as floating
+ * rather than carried, and it is deliberately generous: the route flies over
  * the castle, plots and paved paths, where a post is genuinely not allowed, so
  * long unsupported stretches are correct and expected. What it catches is the
  * defect actually found — a keep-out rule that banned nearly the whole park and
  * left four posts on a 217 m loop, whose longest gap was over 100 m.
  */
-const CRUISER_MAX_UNSUPPORTED_SPAN = 90;
 
 /**
  * ...and how much track there may be per pylon, averaged over the loop.
@@ -11925,7 +11926,7 @@ const OPEN_SPAN_MIN_PYLON_HEIGHT = 1.4;
 /**
  * **No unsupported span may run this far over plain open lawn**, in metres —
  * the second half of issue #301's fix, and the tighter counterpart to
- * {@link CRUISER_MAX_UNSUPPORTED_SPAN} above.
+ * `CRUISER_MAX_UNSUPPORTED_SPAN` above.
  *
  * That constant is deliberately loose because a long gap over the castle, a
  * plot, the paved network, or the station's own boarding dip is *correct* —

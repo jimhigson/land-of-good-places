@@ -77,7 +77,8 @@ export interface ParkSolver {
   /** Where the Sky Cruiser's pylons stand. */
   cruiserPylons(
     route: RailSampler,
-    isClear: (x: number, z: number, radius: number) => boolean,
+    /** Clear ground in a column `radius` round and `height` tall (a child's height when not given). */
+    isClear: (x: number, z: number, radius: number, height?: number) => boolean,
     clearTreesNear: (x: number, z: number, radius: number) => number,
   ): CruiserPylon[];
 }

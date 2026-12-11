@@ -139,6 +139,18 @@ const stretchedSpurName = `spur-${process.env['LGP_SPUR_STRETCH_ID'] ?? 'stall.r
 const stretchedSpur =
   PATH_GRAPH.edges.find((edge) => edge.route.name === stretchedSpurName)?.route.points ?? [];
 
+/**
+ * **The desire streets** (`procgen/world/desirePaths.ts`), each as its points.
+ * They are laid where the whole park's walkers cut across the grass, so they
+ * answer every walk at once: bow one spur and the routes, and so the streets,
+ * can change anywhere (seed 12 restart 1, 11 Dec 2026: 13 streets against 8,
+ * one 44 m from the spur). They are paths that moved, so the test counts
+ * ground near a street one park laid and the other did not as near the change.
+ */
+const desireStreets = PATH_GRAPH.edges
+  .filter((edge) => edge.route.name.startsWith('desire-'))
+  .map((edge) => edge.route.points);
+
 const summary = {
   seed: PARK_SEED_ASKED,
   /**
@@ -157,6 +169,7 @@ const summary = {
   plan: parkPlanDecisions(),
   paths: { metres: Number(pathMetres.toFixed(3)), digest: digestOf(pathLabels) },
   spur: { name: stretchedSpurName, points: stretchedSpur },
+  desire: desireStreets,
   spurStretch: Number(process.env['LGP_SPUR_STRETCH'] ?? 0),
   spurStretchId: process.env['LGP_SPUR_STRETCH_ID'] ?? 'stall.railRacer',
   buildMs: Math.round(buildMs),

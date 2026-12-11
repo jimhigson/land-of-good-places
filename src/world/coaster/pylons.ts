@@ -10,6 +10,15 @@
  */
 export const PATH_CLEARANCE = 2.8;
 
+/**
+ * **How much Sky Cruiser track may run without a support under it, in metres**
+ * — the span at which a track reads as floating rather than carried. Owned
+ * here so the pylon planner (`procgen/world/coaster/pylons.ts`) fills to it
+ * as it places, and `skyCruiserStandsOnItsOwnSupports` holds the built park
+ * to the same figure. The full reasoning is on the invariant.
+ */
+export const CRUISER_MAX_UNSUPPORTED_SPAN = 90;
+
 export interface CruiserPylon {
   readonly x: number;
   readonly z: number;

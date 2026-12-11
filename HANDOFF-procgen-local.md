@@ -1,0 +1,95 @@
+# HANDOFF — procgen-local (rules at placement; acceptance only global)
+
+Branch `feat/procgen-local-rules` off `origin/feat/physics-891`, worktree `.claude/worktrees/procgen-local`.
+Task (coordinator, 11 Dec): every local acceptance rule asked at placement with nudges; acceptance keeps
+only global rules; game-behaviour checks leave acceptance. One control per moved rule. Re-solve all 16
+at the end (2 lanes, detached), commit parks/ alone, validate --fresh, test:procgen --maxWorkers=2.
+
+Before (build J, 10 seeds): 46 tries, ~9 min each (accepted tries 9-14 min, rejected 3-7 min, 2 lanes).
+
+## Done
+- park-attempt: sims (cat-bus, npc-dispersal, slide-rider, pet-slide, stall-accommodate), check:rail-race
+  script and check:hotel dropped from acceptance. Two stages: placement (invariants + park checks), whole
+  park (check:park). Doc: STRUCTURAL-BACKTRACKING.md.
+
+- de90885dc pylons: whole-gap fill (longest first, round the seam), column up to the rail (chute);
+  CRUISER_MAX_UNSUPPORTED_SPAN owned by src/world/coaster/pylons.ts. Control: scratchpad/local/pylon-control-s7.txt.
+- Repro at ee7c54e43 (scratchpad/local/repro/*.out, repro.sh): 6r1, 15r2 lattice and 2r5 door reproduce;
+  a rejected try now ~170-190 s wall (build ~90-110 s CPU, invariants ~40 s, checks ~40 s).
+- Coordinator 11 Dec: 6 lanes (4 if memory pressure); after re-solving all 16 at one commit, NO validate --fresh.
+
+- 8a50bb108 pathGraph screens: (a) street lattice on expectedBridgeFootprints (unobstructed real bridge;
+  padded reservation excused 6r1 via stone, 15r2 via onBridge); diagonals keep padded. Survey of the 16
+  shipped parks (scratchpad/local/survey2.txt, survey3.txt): screen refuses none. 6r1 plan now refuses 3x
+  and unwinds to train; its built park passes the lattice. (b) cruiser posts: plannedSpotRefusal (height,
+  paving, unspanned plots) one owner for tryPlace and longestRunWithoutASupportSpot; refuse > 90 m,
+  consumed cruiser. 7r2 cause: loop flies 75 m along a street (pylon-7-2.txt, LGP_DEBUG_PYLONS=1).
+- 4accc8f4d pathGraph screen: race-ring rainbow legs >= WALKABLE_GAP from drawn paving, consumed
+  railRaceBars. 13r3 cause: gate-approach 0.05 m from the legs (arch2-13-3.txt).
+- Scratch probes (untracked, scripts/physics/): plan-only.mts (LGP_SOLVE=1 to force a shipped seed),
+  lattice-probe.mts, lattice-survey.mts; exp worktree procgen-local-exp has fold-probe.mts.
+
+- Controls (plan-only, scratchpad/local/plan-*.txt): 7r2 cruiser screen fires (97.5/109.5 m, unwinds
+  to cruiser; that restart then gives up, no bad park); 13r3 rainbow screen fires (0.05 m), next arch
+  station, plan solves in 226 s; 7r3 shipped forced solve: no new refusal.
+- b9c6f528b plan budget 24 M pieces (was 40 M): J spent 15/46 tries giving up at 40 M.
+- Rebased onto origin/main (physics-891 squash-merged as #894; trees identical), force-pushed.
+
+## Build K (the final re-solve) — DONE, parks committed 0882aa9ce
+At 5fa835567 (source 5ca4dd4014dc), 6 lanes: 60 tries for 16 parks (3.75/park), 198 s a try (accepted
+241, rejected 182), 2985 s wall. 30 plan give-ups (24 M), 14 measure rejections (0.9/park). None of the
+moved rules fired. Before (J): 46 tries for 10 parks (4.6/park), 340 s a try, 15 give-ups, 21 measure
+rejections (2.1/park), 2 lanes, 9185 s wall. K's measure rejections: under-solid 4 (castle entrance steps
+0.18 m, arcade 0.14 m: plan footprints in distanceToBuiltSolids miss the steps / a corner), lawn 3,
+coplanar 3, paving over bridge 2, door 2, stranded 2, fold 1, others 1 each. Log: scratchpad/local/buildK.
+
+## PR #895 (open, against main)
+test:procgen: 71/72 files green first run; scatterDecoupling-seed12 red (desire streets moved a wall 44 m
+away) fixed in ae63dbd58 and re-run green with the canonical file. tsc, typecheck:test, procgen-boundary 0.
+
+## Left global / not moved
+- bridge fold (13r0, 7r0, both bridge-0.0): fold at the ramp toe's outer foundation corner (model along
+  -18.36 = lengthNeg, y -0.6, across -2.03), terrain-dependent. Lever when moved: measureBentShell in
+  planReal pass 2, shorten that ramp. Not done.
+- paving gate->door: plan nodes all reach paving (door.txt: 16 shipped and 13r1 within 0.18 m), so 13r1's
+  1.21 m and 2r5's unjoined paving arise in the built raster: stays at acceptance.
+- poi.stranded, built-the-park-asked-for: global by nature.
+- coplanar, lawn holes, castle-towers, paving under solid: not investigated.
+
+## Follow-up: check:exits red on #895 (11 Dec)
+Reproduced locally (5 problems, 7 min). Two causes, neither from placement:
+- **Train let go between platforms, pets on the railway** — the parade, not the train or the plan. Six
+  companions out of her backpack onto a 3.6 m run formed up on seed 5's platform 0 (-37.94, -20.08);
+  the four whose place was past its end were all aimed at its end and `placeAt`'s room search (up to 3 m,
+  blind to the railway) put two of them on the line. Fix (commit after 7955c248c): `ParadeMember.placeAt`
+  and its pop-out refuse a room-search spot the parade's `keepOff` (railway) refuses; it waits in her
+  backpack at its place instead. Red before (2 pets on the railway), green after; check:exits now has only
+  the 3 off-lattice reds. (A first try holding past-the-end members at the trail end put 18 companions
+  inside things on degenerate runs — library cushion, Rail Race, hotel café: reverted.)
+- **3 off-lattice put-downs** (hotel tower, a mini-game booth, reptile house): inherent pockets — the rule
+  finds a fit inside a booth's hollow / a building trimesh's crevice. Same on main: main's own park with
+  the park sweep at stride 3 (scratch `EXITS_STRIDE`) fails 6 (4 hotel, 2 reptile house). No placement
+  nudge removes them; nudging only moves the building off the sweep's sample grid. Jim's 11 Dec rule says
+  no game change for these: reported back for a decision (options: put-down rejects a spot she cannot
+  step 1.5 m from, in dismount.ts; or fill the hollows).
+
+## Decision (b), fill the pockets — parked on feat/fill-closed-solids (ccb688337), reverted here (7539ad64a)
+What it does: every 'mesh' solid also gets a compound of boxes filling each closed piece's inside
+(`solids.ts` fillFor: vertical lines on a 0.25 m grid, signed skin crossings, boxes inside at all four
+corners, hollows under 0.44 m skipped); the mini-game booth gets the hull of its back wall + side panels.
+Measured: put-down pockets near booths 0 (was 40 over 5 booths), hotel 5 (was 34). check:exits with the
+park sweep at stride 3 (scratch `EXITS_STRIDE`): main's park + fill 0 problems (was 6); this park 1 — a
+well between tower-main, spire-b and the crystals at (3.31, -50.79), inside no piece, so no per-piece fill
+reaches it. Plain check:exits on this park: the 3 off-lattice reds go, 2 new: a walk-out inside the reptile
+hall wall's fill (1 frame), Little Kitten on the railway after tree-27. check:park, check:reptile-house green;
+check:collider-fit's `top|stall booth` 1.86 -> 2.34 m is likely the booth hull (the rest of its reds are main's).
+Not finished: the well (needs a union/closure fill, not per piece), the two new reds, collider-fit.
+
+## Decision (a), done on this branch
+- 4716f0357: `putDown` refuses a spot she cannot walk `WALK_AWAY` (1.5 m, now owned by dismount.ts)
+  from — `walksAway`, her body stepped on the ring-step lattice, up a step or down a drop (6 m), farthest
+  first. `Physics.standingSpot` takes an optional `accepts`.
+- 25d2426ca: check:exits' instrument controls stood her in each bench case through the rule; the rule now
+  moves her out of the sealed cases, so all six read "walks out". They now stand her on the case's own spot.
+- First run (before the control fix): the park sweeps green on both parks at stride 6 and 3; only the six
+  instrument controls red. pet-slide and backpack-peek green.

@@ -250,7 +250,13 @@ export const DEFAULT_SOLVE_BUDGET: SolveBudget = {
   // At 4-12 us a piece (heavier pieces to 50 us), 40 M is a few hundred
   // seconds of solve; a restart that needs more is refused and the accept
   // loop takes the next one, as for any other spent budget.
-  pieces: 40_000_000,
+  //
+  // **24 M, from 40 M** (11 Dec 2026, failing faster). Build J spent 15 of its
+  // 46 tries running a plan to 40 M and giving up — a third of the tries, ~3
+  // minutes each. The 16 shipped plans took 0.5-23.7 M bar two (seeds 9 and
+  // 12, both 38 M): a plan past 24 M is more likely to give up than to finish,
+  // and the next restart is cheaper than the rest of it.
+  pieces: 24_000_000,
 };
 
 /**

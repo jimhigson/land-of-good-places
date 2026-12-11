@@ -5,7 +5,7 @@ import { PARK_LAYOUT } from '../../../src/world/parkLayout';
 import { terrainHeight } from '../../../src/world/terrain';
 import { distanceToPath } from '../../../src/world/pathGraph';
 import { POST_FOOT_RADIUS } from '../../../src/world/railRace/trestleGeometry';
-import { PATH_CLEARANCE, type CruiserPylon } from '../../../src/world/coaster/pylons';
+import { CRUISER_MAX_UNSUPPORTED_SPAN, PATH_CLEARANCE, type CruiserPylon } from '../../../src/world/coaster/pylons';
 /**
  * **Where the Sky Cruiser's pylons stand** — a slot pass and a gap-filling pass
  * along the loop. Moved verbatim from `src/world/coaster/pylons.ts`; the game
@@ -107,7 +107,25 @@ const NUDGES: readonly number[] = [0, 1.5, -1.5, 3, -3, 4.5, -4.5, 6, -6];
  * a park nobody has built yet: the crowding rule already stops a gap being
  * packed, and this is the belt to its braces.
  */
-const GAP_FILL_PASSES = 8;
+const GAP_FILL_PASSES = 32;
+
+
+/**
+ * How finely the gap-filling pass walks a gap looking for ground, in metres.
+ * The same step as {@link NUDGES}.
+ */
+const GAP_FILL_STEP = 1.5;
+
+
+/**
+ * How far below the rail a pylon's column is asked to be clear, in metres:
+ * the rail itself, and whatever the ride hangs off it, are the pylon's own.
+ */
+const COLUMN_TOP_ALLOWANCE = 0.5;
+
+
+/** How much wider than the post itself its column is asked to be clear. */
+const COLUMN_MARGIN = 0.1;
 
 
 /** Float slack when comparing a measured gap against the even slot spacing. */
@@ -174,12 +192,80 @@ function plotsThisRideSpans(route: RailSampler): ReadonlySet<string> {
 
 
 /**
+ * **The part of "may a pylon stand here?" the plan can answer** before anything
+ * is built: the post tall enough to be a post, clear of the paving, and out of
+ * the plots this ride does not span (a ride that flies over the castle cannot
+ * also keep 21.4 m clear of it — see the header). `tryPlace` asks it first;
+ * the plan's path screen asks it of the paving it is about to draw
+ * ({@link longestRunWithoutASupportSpot}). One owner, so the two cannot
+ * disagree about where a post may go.
+ */
+function plannedSpotRefusal(
+  point: Vector3,
+  spanned: ReadonlySet<string>,
+  pavingDistance: (x: number, z: number) => number,
+): string | null {
+  const height = point.y - terrainHeight(point.x, point.z);
+  if (height < MIN_PYLON_HEIGHT) return `too low (${height.toFixed(2)} m < ${MIN_PYLON_HEIGHT})`;
+  const paving = pavingDistance(point.x, point.z);
+  if (paving < PATH_CLEARANCE) return `paving ${paving.toFixed(2)} m < ${PATH_CLEARANCE}`;
+  const pinches = [...PARK_LAYOUT.entries].some(
+    ([id, entry]) =>
+      !spanned.has(id) && Math.hypot(point.x - entry.x, point.z - entry.z) < entry.boundingRadius + PLOT_SKIRT,
+  );
+  return pinches ? 'a plot it does not span' : null;
+}
+
+/**
+ * **The longest stretch of the Sky Cruiser's loop with no spot a post may
+ * stand on**, as far as the plan can tell — between consecutive spots
+ * {@link plannedSpotRefusal} allows, every {@link GAP_FILL_STEP} along the
+ * loop, round its seam as the invariant measures. With a pylon on every one
+ * of those spots the longest gap is this, so it is a floor under the gap the
+ * built park can leave: over {@link CRUISER_MAX_UNSUPPORTED_SPAN} and no
+ * placement can carry the track.
+ *
+ * Asked by the plan's path screen of the paving about to be drawn. Build J's
+ * seed 7 restart 2 ran the track 75 m along a street (paving under every spot
+ * from 96 m to 205 m) and was refused only once the park was finished, for a
+ * 110 m span.
+ */
+export function longestRunWithoutASupportSpot(
+  route: RailSampler,
+  pavingDistance: (x: number, z: number) => number,
+): { readonly length: number; readonly from: number; readonly x: number; readonly z: number } {
+  const spanned = plotsThisRideSpans(route);
+  const point = new Vector3();
+  const allowed: number[] = [];
+  for (let at = 0; at < route.length; at += GAP_FILL_STEP) {
+    route.pointAt(at, point);
+    if (!plannedSpotRefusal(point, spanned, pavingDistance)) allowed.push(at);
+  }
+  if (allowed.length === 0) {
+    route.pointAt(route.length / 2, point);
+    return { length: route.length, from: 0, x: point.x, z: point.z };
+  }
+  let length = 0;
+  let from = 0;
+  for (let i = 0; i < allowed.length; i += 1) {
+    const here = allowed[i] as number;
+    const next = allowed[i + 1] ?? (allowed[0] as number) + route.length;
+    if (next - here > length) {
+      length = next - here;
+      from = here;
+    }
+  }
+  route.pointAt((from + length / 2) % route.length, point);
+  return { length, from, x: point.x, z: point.z };
+}
+
+/**
  * Chooses where the Sky Cruiser's pylons stand. Pure — no scene, no collision
  * registration; the caller does both.
  */
 export function planCruiserPylons(
   route: RailSampler,
-  isClear: (x: number, z: number, radius: number) => boolean,
+  isClear: (x: number, z: number, radius: number, height?: number) => boolean,
   clearTreesNear: (x: number, z: number, radius: number) => number,
 ): CruiserPylon[] {
   const spanned = plotsThisRideSpans(route);
@@ -204,23 +290,9 @@ export function planCruiserPylons(
     route.pointAt(at, point);
     const ground = terrainHeight(point.x, point.z);
     const height = point.y - ground;
-    if (height < MIN_PYLON_HEIGHT) {
-      refusal = `too low (${height.toFixed(2)} m < ${MIN_PYLON_HEIGHT})`;
-      return null;
-    }
-    if (distanceToPath(point.x, point.z) < PATH_CLEARANCE) {
-      refusal = `paving ${distanceToPath(point.x, point.z).toFixed(2)} m < ${PATH_CLEARANCE}`;
-      return null;
-    }
-    // Only plots this ride does *not* span — see the header. A ride that flies
-    // over the castle cannot also keep 21.4 m clear of it.
-    const pinches = [...PARK_LAYOUT.entries].some(
-      ([id, entry]) =>
-        !spanned.has(id) &&
-        Math.hypot(point.x - entry.x, point.z - entry.z) < entry.boundingRadius + PLOT_SKIRT,
-    );
-    if (pinches) {
-      refusal = 'a plot it does not span';
+    const planned = plannedSpotRefusal(point, spanned, distanceToPath);
+    if (planned) {
+      refusal = planned;
       return null;
     }
     // Not too close to one already placed. Slots are spaced along the route,
@@ -262,6 +334,17 @@ export function planCruiserPylons(
         refusal = `ground still blocked at (${point.x.toFixed(1)}, ${point.z.toFixed(1)}) after felling`;
         return null;
       }
+    }
+    // **The whole post, not just its foot.** The ground ask above stands a
+    // child-tall column; the post goes all the way up to the rail, through
+    // anything overhead — the ginormous slide's chute (seed 7 restart 0 put a
+    // pylon through it, which `nothingStandsInTheSlide` then refused the whole
+    // park for), a deck, a canopy. Asked here, at placement, so the slot
+    // slides on to clear air instead.
+    const column = height - COLUMN_TOP_ALLOWANCE;
+    if (column > 0 && !isClear(point.x, point.z, POST_FOOT_RADIUS + COLUMN_MARGIN, column)) {
+      refusal = `something overhead at (${point.x.toFixed(1)}, ${point.z.toFixed(1)}), under the rail`;
+      return null;
     }
     return { x: point.x, z: point.z, ground, height, at };
   };
@@ -306,44 +389,66 @@ export function planCruiserPylons(
   // same `tryPlace` as the slots did — including the crowding rule, which is
   // what stops a gap being packed. A gap nothing can stand in stays as it is:
   // a park with an honest hole beats one with a pylon in a flowerbed.
+  //
+  // **The whole gap, longest first** (11 Dec 2026). The fill used to try only
+  // the gap's middle +/-6 m, so a gap whose middle lay over the castle or a
+  // plot was never filled at all, however much open lawn lay a quarter of the
+  // way along it — and `skyCruiserStandsOnItsOwnSupports` then refused the
+  // whole finished park for it (3 of build J's 46 tries: 91, 94 and 110 m).
+  // Now every spot in the gap is offered, nearest the middle first, and the
+  // longest gap is filled first, so the rule that judges the built park
+  // ({@link CRUISER_MAX_UNSUPPORTED_SPAN}) is met here as the pylons are placed.
   for (let pass = 0; pass < GAP_FILL_PASSES; pass += 1) {
     pylons.sort((a, b) => a.at - b.at);
+    // Round the loop's seam too, as the invariant measures it: slot 0 is not
+    // always placed, and the last pylon's gap then runs on past 0 m.
+    const gaps = pylons
+      .map((here, i) => ({ from: here.at, until: pylons[i + 1]?.at ?? (pylons[0] as CruiserPylon).at + route.length }))
+      .filter((gap) => gap.until - gap.from > slotSpacing + GAP_EPSILON)
+      .sort((a, b) => b.until - b.from - (a.until - a.from));
     let filled = false;
-    for (let i = 0; i < pylons.length; i += 1) {
-      const here = pylons[i] as CruiserPylon;
-      const next = pylons[i + 1];
-      // The last pylon's gap runs to the end of the route, not round to the
-      // first: `slot 0` sits at 0 m, so the loop's seam is already carried.
-      const until = next ? next.at : route.length;
-      if (until - here.at <= slotSpacing + GAP_EPSILON) continue;
-      const middle = (here.at + until) / 2;
-      refusal = 'no nudge in range';
-      for (const nudge of NUDGES) {
-        const placed = tryPlace(middle + nudge);
-        if (!placed) continue;
-        pylons.push(placed);
-        filled = true;
-        if (DEBUG_PYLONS) {
-          // eslint-disable-next-line no-console
-          console.log(
-            `[pylon] filled ${(until - here.at).toFixed(1)} m gap after ${here.at.toFixed(1)} m ` +
-              `with a pylon at ${placed.at.toFixed(1)} m`,
-          );
+    for (const { from, until } of gaps) {
+      const middle = (from + until) / 2;
+      const reach = (until - from) / 2 - GAP_FILL_STEP;
+      refusal = 'no spot in the gap';
+      for (let k = 0; k * GAP_FILL_STEP <= reach && !filled; k += 1) {
+        for (const sign of k === 0 ? [1] : [1, -1]) {
+          const placed = tryPlace((middle + sign * k * GAP_FILL_STEP) % route.length);
+          if (!placed) continue;
+          pylons.push(placed);
+          filled = true;
+          if (DEBUG_PYLONS) {
+            // eslint-disable-next-line no-console
+            console.log(
+              `[pylon] filled ${(until - from).toFixed(1)} m gap after ${from.toFixed(1)} m ` +
+                `with a pylon at ${placed.at.toFixed(1)} m`,
+            );
+          }
+          break;
         }
-        break;
       }
       if (filled) break;
       if (DEBUG_PYLONS) {
         // eslint-disable-next-line no-console
-        console.log(
-          `[pylon] ${(until - here.at).toFixed(1)} m gap after ${here.at.toFixed(1)} m ` +
-            `cannot be filled: ${refusal}`,
-        );
+        console.log(`[pylon] ${(until - from).toFixed(1)} m gap after ${from.toFixed(1)} m cannot be filled: ${refusal}`);
       }
     }
     if (!filled) break;
   }
   pylons.sort((a, b) => a.at - b.at);
+  const longest = pylons.reduce(
+    (most, here, i) => Math.max(most, (pylons[i + 1]?.at ?? route.length + (pylons[0]?.at ?? 0)) - here.at),
+    pylons.length === 0 ? route.length : 0,
+  );
+  if (longest > CRUISER_MAX_UNSUPPORTED_SPAN) {
+    // No spot in the gap can hold a post: said, so the acceptance tripwire
+    // that refuses the park is never the first anyone hears of it.
+    const nodeProcess = (globalThis as { process?: { stderr?: { write: (s: string) => unknown } } }).process;
+    nodeProcess?.stderr?.write(
+      `[pylons] ${longest.toFixed(1)} m of Sky Cruiser track left without a support (bar ` +
+        `${CRUISER_MAX_UNSUPPORTED_SPAN} m): no spot in the gap can hold a post\n`,
+    );
+  }
 
   return pylons;
 }
