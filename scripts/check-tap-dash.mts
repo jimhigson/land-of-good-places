@@ -22,6 +22,13 @@
  *
  * ## 2. Real journeys on real parks (a child per seed)
  *
+ * **The park's crowd lives while she goes** (`NpcSystem.update`, every frame,
+ * where `World.update` runs it in `Game.tick`: after her strides, before her
+ * parade). Since #891 everyone is solid, and a crowd that never ran was a park
+ * of statues standing where they spawned: children who never walk on and
+ * never step aside, held her up on every long dash (seed 9's longest: about
+ * 2.5 s circling one child standing on a waypoint of her route).
+ *
  * Each seed's park is built headlessly (`park-harness.mts`) and the **real**
  * `Player` is walked by the **real** `TapNavigator`, frame by frame, through the
  * game's own stride loop (`entities/frameStrides.ts`, which `Game.tick` runs).
@@ -353,6 +360,16 @@ async function child(seed: number): Promise<void> {
     cameraForward: camera.forward,
     frame: 0,
   };
+  /**
+   * **The crowd's frame, as the game runs it**: `World.update` steps the
+   * children after her strides and before the systems (her parade among
+   * them). Their walks, their stepping aside for her, their sitting down —
+   * the crowd's own, nothing modelled. The rest of the world's frame (doors,
+   * rides, zones) is not run: a journey here is her and the people round her.
+   */
+  const liveCrowd = (frame: typeof context): void => {
+    quietly(() => world.npcs.update(frame as never));
+  };
   if (Math.hypot(camera.right.x, camera.right.z) < 0.5 || Math.hypot(camera.forward.x, camera.forward.z) < 0.5) {
     throw new Error('check:tap-dash: the headless camera has no ground basis — the stick would steer nowhere');
   }
@@ -586,6 +603,7 @@ async function child(seed: number): Promise<void> {
       const beforeX = player.position.x;
       const beforeZ = player.position.z;
       strides.step(context, steer, player, parade, record);
+      liveCrowd(context);
       parade.update(context);
       // And the physics catches up, as `Game.tick` ends every frame.
       physics.step(context.dt);
@@ -631,6 +649,7 @@ async function child(seed: number): Promise<void> {
     for (let i = 0; i < Math.ceil(1.5 / dt); i += 1) {
       context.elapsed += dt;
       strides.step(context, steer, player, parade, record);
+      liveCrowd(context);
       parade.update(context);
       physics.step(dt);
     }
