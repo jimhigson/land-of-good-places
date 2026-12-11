@@ -1,4 +1,4 @@
-import { Group, Sphere, Vector3, type Object3D } from 'three';
+import { Group, Sphere, Vector3, type Mesh, type Object3D } from 'three';
 import type { PlacedDoorFrame } from '../../art/models/doorFrames';
 import type { Physics, Solid } from '../../physics/Physics';
 import { groundUnder } from '../building/ground';
@@ -70,6 +70,7 @@ import {
   REPTILE_HOUSE_ORIGIN_X,
   REPTILE_HOUSE_ORIGIN_Z,
   REPTILE_SHELL_RADIUS,
+  REPTILE_BACK_WALL_ALONG,
   REPTILE_BANYAN_HEIGHT,
   REPTILE_HALF_X,
   REPTILE_HALF_Z,
@@ -189,6 +190,8 @@ export class ReptileHouse implements GameSystem {
   readonly parkRoot = new Group();
   /** The exterior's solid — Sunny as drawn — so a check can take it out and go red. */
   readonly shellSolid: Solid;
+  /** The greenhouse's inside, filled: its hull (see the constructor). A check opening the shell takes this out too. */
+  readonly greenhouseFill: Solid;
   /** The doorway frame round the hall's way out (`doorFrames.ts`). */
   readonly exitDoorFrame: PlacedDoorFrame;
 
@@ -344,6 +347,24 @@ export class ReptileHouse implements GameSystem {
       'mesh',
       'reptile house',
     );
+    // **And solid inside** (11 Dec 2026). The greenhouse is one sheet of
+    // triangles round a hollow the size of a room, floored by the plinth, and
+    // nothing pushes a body out of a mesh it is inside. On the plinth's rim
+    // under the coil her body did not fit, and the put-down rule (every
+    // teleport, restored save and deep link) stood her at the nearest place it
+    // did: 1.4 m away, through the sheet, on the plinth inside — 456 places
+    // nobody can see or leave (check:solids clause 4, seed 5,
+    // /spawn?pos=20.3,-6.94,51.5). Its hull fills it: the greenhouse is round,
+    // so the hull is the drawn shape, and the door's bore stands clear of it.
+    const greenhouse = this.exterior.root.getObjectByName('rh-house-wall') as Mesh | undefined;
+    if (!greenhouse) throw new Error('ReptileHouse: no rh-house-wall to fill');
+    greenhouse.geometry.computeBoundingBox();
+    const reach = greenhouse.geometry.boundingBox!.clone().applyMatrix4(greenhouse.matrix);
+    const greenhouseReach = Math.max(-reach.min.x, reach.max.x, -reach.min.z, reach.max.z);
+    if (greenhouseReach >= REPTILE_BACK_WALL_ALONG) {
+      throw new Error(`ReptileHouse: the greenhouse reaches ${greenhouseReach.toFixed(2)} m, into the door's bore (its back wall ${REPTILE_BACK_WALL_ALONG.toFixed(2)} m) — its filled hull would shut the door`);
+    }
+    this.greenhouseFill = physics.solid(greenhouse, 'hull', 'reptile house');
     atlas.applyTo(this.exterior.sign);
   }
 

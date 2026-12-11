@@ -349,6 +349,7 @@ if (remove) {
 // ReptileHouse.ts to prove it.
 if (process.env['REPTILE_CHECK_OPEN_SHELL']) {
   physics.removeSolid(house.shellSolid);
+  physics.removeSolid(house.greenhouseFill);
   physics.stepWorld();
   note('OPENED the exterior on purpose — this run must go red');
 }
