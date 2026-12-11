@@ -42,10 +42,20 @@ slide faster (less friction/air), check she stays in the chute on 16 parks.
   bigger brake. 16 parks: ride 10.2-17.5 -> 8.9-15.4 s to the mouth, top
   6.0-8.0 -> 7.6-10.4 m/s; stays in the chute on all 16.
 - check:slide-rider exempts flight frames (SlideBody.out); green.
-- check:cull-audit slide ceiling 214,076 -> 214,294 (new pile); green.
+- (superseded) cull ceiling raise reverted; see below.
 - check:flat-primitives: my lines flat-ok; 4 findings left are main's.
 - Screenshots: scratchpad shots/s4-landing-3-1000ms.png (balls over the
   rim), s4-landing-5-2500ms.png (balls on the grass), park 4 (`?seed=4`).
 
+## Coordinator's two main-red checks (11 Dec, late)
+- check:cull-audit slide: balls drawn as 16 patch InstancedMeshes (2 rings x
+  8 sectors, `byPatch` orders balls), each with its own bound. Ceiling back at
+  main's 214,076; local 178,006 (CI ~ +12.7k). Commit 8ca4a0301.
+- check:tap-open-ground park 0 (-40,-55): the tilted pit's floor sat up to
+  14 cm off the lawn hole in plan; pickWalkable's steep ray fell through.
+  Floor (drawn + hull) now FOOT_RADIUS + 0.3 (FLOOR_UNDER_LAWN). Park 0 green
+  locally (557/557).
+- PR 897 = this branch. Preview comes from the `<!-- pr-preview-comment -->`.
+
 ## Left
-- PR + preview check; remove worktree.
+- Wait CI on 8ca4a0301; load preview /slide?seed=4 headless; remove worktree.
