@@ -1124,6 +1124,27 @@ if (spacesInPart.length && !SKIP_CENSUS) {
   };
   const TOLERANCE = 0.15;
   /**
+   * **Tops accepted over what is drawn, one name at a time** — each with the
+   * most it may stand over the drawing and why. Printed on every run, with
+   * what was found; past its `most` it fails like any other.
+   *
+   * - `hotel.petStatue.ripika` (11 Dec 2026, ruled by Jim's coordinator): the
+   *   statue's pet is one hull (`hotel/interior.ts`, `petStatue`), and it
+   *   roofs the V between RiPika's ears: one place a metre, 0.40 m over her
+   *   drawn head. Harmless, and a child would hardly ever stand there. Every
+   *   split tried was worse — the triangles, a hull per mesh, per built part,
+   *   and the body's hull plus one per ear all put her 0.97 m over the drawing
+   *   at 2 places. `most` is 0.45 m, so a new fault on the statue cannot hide
+   *   in it. Proved red the same day with `most` 0.35 m on seed 5: "✗ … 1
+   *   more than 0.15 m off the drawn top … hotel.petStatue.ripika ×1: … she
+   *   stands 0.40 m over the drawn hotel.petStatue.ripika", exit 1; at 0.45 m,
+   *   exit 0 with "1 place(s) accepted …, the highest 0.40 m".
+   */
+  const ACCEPTED_OVER: Readonly<Record<string, { readonly most: number; readonly why: string }>> = {
+    'hotel.petStatue.ripika': { most: 0.45, why: 'hull roofs the V between the ears; per-part hulls measured worse, 0.97 m' },
+  };
+  const accepted = new Map<string, number[]>();
+  /**
    * **A filled enclosure's lid.** An open enclosure's wall (the lagoon's, the iguanas', the snake grove's) is solid as a *hull*
    * (`exhibits.ts`, `buildWall`): the wall shrink-wrapped, the ground inside filled to its top, **on purpose** — a ring of its own triangles is a pit
    * 1.45 m deep she can drop into over a rim and cannot jump out of (measured 10 Dec 2026, seed 5, `SOLIDS_SPACES=reptile`: the three of them as
@@ -1224,7 +1245,20 @@ if (spacesInPart.length && !SKIP_CENSUS) {
       lids += 1;
       continue;
     }
+    const allowed = ACCEPTED_OVER[kind];
+    if (delta > TOLERANCE && allowed && delta <= allowed.most) {
+      accepted.set(kind, [...(accepted.get(kind) ?? []), delta]);
+      continue;
+    }
     if (Math.abs(delta) > TOLERANCE) off.push({ kind, line: `${kind} in ${space.name}: she stands ${delta > 0 ? `${f2(delta)} m over` : `${f2(-delta)} m sunk into`} the drawn ${hit.name.split('<')[0]}, ${space.link(at)}` });
+  }
+  for (const [kind, { most, why }] of Object.entries(ACCEPTED_OVER)) {
+    const found = accepted.get(kind) ?? [];
+    note(
+      `clause 2 EXCEPTION ${kind}: ${found.length} place(s) accepted over its drawn top, ` +
+        (found.length ? `the highest ${f2(Math.max(...found))} m` : 'none found this run, so the exception covers nothing') +
+        ` (accepted up to ${most} m, failed past it): ${why}`,
+    );
   }
   const byKind = new Map<string, string[]>();
   for (const entry of off) byKind.set(entry.kind, [...(byKind.get(entry.kind) ?? []), entry.line]);
