@@ -29,8 +29,22 @@ Before (build J, 10 seeds): 46 tries, ~9 min each (accepted tries 9-14 min, reje
 - Scratch probes (untracked, scripts/physics/): plan-only.mts (LGP_SOLVE=1 to force a shipped seed),
   lattice-probe.mts, lattice-survey.mts; exp worktree procgen-local-exp has fold-probe.mts.
 
-## Open
-- bridge fold (13r0, 7r0: both bridge-0.0, fold at foundation y -10/-18): fold-probe pending.
-- paving gate->door (2r5 waterFight 12.5 m, 13r1 slide exit 1.21 m): not started.
-- coplanar new kinds, lawn holes, castle-towers, paving under solid: not started.
-- Then: build:parks --force all 16 at one commit (6 lanes, detached), commit parks/ alone, test:procgen.
+- Controls (plan-only, scratchpad/local/plan-*.txt): 7r2 cruiser screen fires (97.5/109.5 m, unwinds
+  to cruiser; that restart then gives up, no bad park); 13r3 rainbow screen fires (0.05 m), next arch
+  station, plan solves in 226 s; 7r3 shipped forced solve: no new refusal.
+- b9c6f528b plan budget 24 M pieces (was 40 M): J spent 15/46 tries giving up at 40 M.
+- Rebased onto origin/main (physics-891 squash-merged as #894; trees identical), force-pushed.
+
+## Build K (the final re-solve)
+Started at 5fa835567, source hash 5ca4dd4014dc, LGP_SOLVE_ALL=1 LGP_LANES=6 build:parks --force, detached.
+Log: scratchpad/local/buildK/build.log, meta.txt (start/exit). When it exits 0: commit parks/ alone, push,
+test:procgen --maxWorkers=2, open PR. Do NOT edit any source in the hash closure until parks are committed.
+
+## Left global / not moved
+- bridge fold (13r0, 7r0, both bridge-0.0): fold at the ramp toe's outer foundation corner (model along
+  -18.36 = lengthNeg, y -0.6, across -2.03), terrain-dependent. Lever when moved: measureBentShell in
+  planReal pass 2, shorten that ramp. Not done.
+- paving gate->door: plan nodes all reach paving (door.txt: 16 shipped and 13r1 within 0.18 m), so 13r1's
+  1.21 m and 2r5's unjoined paving arise in the built raster: stays at acceptance.
+- poi.stranded, built-the-park-asked-for: global by nature.
+- coplanar, lawn holes, castle-towers, paving under solid: not investigated.
