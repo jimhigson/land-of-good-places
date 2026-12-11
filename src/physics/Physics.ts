@@ -95,10 +95,26 @@ export interface Mover {
  * people on the slide are her own pets, riding down behind her in seats the
  * ride gives them; they are carried, not sliding, and a pet's body posed into
  * hers would shove her along the chute.
+ *
+ * - Loose: a thing the step throws about on its own, light enough that
+ *   anything moving into it shoves it aside: the ball pit's balls. It meets
+ *   everything.
+ * - Keeps in: a solid that holds loose things and sliders in, not walkers: the
+ *   ball pit's padded wall, which a child wades in over (from the pit's floor
+ *   its rim is higher than she jumps, so a wall solid to her would shut her in).
+ *
+ * **No question asked of the world sees either** ({@link ASK}): a ball is
+ * never in anybody's way and the pit's wall never stops a walk. A walker wades
+ * through the balls and her body shoves them in the step, the way most games
+ * let a character through light debris.
  */
 const PEOPLE = 0x0001;
 const SLIDER = 0x0002;
+const LOOSE = 0x0004;
+const KEEPS_IN = 0x0008;
 const ALL = 0xffff;
+/** What no question sees: see the note above. */
+const UNASKED = LOOSE | KEEPS_IN;
 /** A walker held up by a person in front of it ({@link Physics.noteHeldUp}): where it stands, which way it wants to go (unit, across up), how wide it is. */
 export interface HeldUp {
   readonly x: number;
@@ -113,8 +129,19 @@ export const PEOPLE_GROUPS = ((PEOPLE << 16) | (ALL & ~SLIDER)) >>> 0;
 /** How long the step that lets queries see a body put down is, seconds: long enough to step at all (a zero step rebuilds nothing). */
 const SEE_PLACED_DT = 1e-6;
 export const SLIDER_GROUPS = ((SLIDER << 16) | (ALL & ~PEOPLE)) >>> 0;
-/** A question that does not count people as in the way: it sees everything else. */
-const ASK_PAST_PEOPLE = ((ALL << 16) | (ALL & ~PEOPLE)) >>> 0;
+/** A ball: meets everything. */
+export const LOOSE_GROUPS = ((LOOSE << 16) | ALL) >>> 0;
+/** The ball pit's wall: meets the balls and a slider, nothing else. */
+export const KEEPS_IN_GROUPS = ((KEEPS_IN << 16) | LOOSE | SLIDER) >>> 0;
+/**
+ * **What every question asked of the world sees**: everything but the loose
+ * things and what only keeps them in. Pass it wherever a query or the
+ * character controller takes collision groups; Rapier's default is every
+ * collider, balls and all.
+ */
+export const ASK = ((ALL << 16) | (ALL & ~UNASKED)) >>> 0;
+/** A question that does not count people as in the way: it sees everything else {@link ASK} does. */
+const ASK_PAST_PEOPLE = ((ALL << 16) | (ALL & ~PEOPLE & ~UNASKED)) >>> 0;
 
 /** A standing body's size: a capsule `radius` round and `height` tall, feet to crown, stood along up. */
 export interface BodyShape {
@@ -213,9 +240,11 @@ export class Physics {
 
   constructor() {
     this.R = rapier();
-    // No gravity in the engine: nothing here is a free body. Characters fall
-    // along their own up (towards the planet's centre outdoors), which is a
-    // direction per point, not one vector for the world.
+    // No gravity in the engine: up is a direction per point (towards the
+    // planet's centre outdoors), not one vector for the world. Characters fall
+    // along their own up; a free body is pulled by whoever made it — a slider
+    // piece by piece every step (`SlideBody.drive`), a ball by a steady force
+    // set once (`BallPit`).
     this.world = new this.R.World({ x: 0, y: 0, z: 0 });
   }
 
@@ -326,7 +355,8 @@ export class Physics {
     this.placedSinceStep = false;
     const free: { body: RigidBody; t: RAPIER_NS.Vector; r: RAPIER_NS.Rotation; v: RAPIER_NS.Vector; w: RAPIER_NS.Vector }[] = [];
     this.world.forEachRigidBody((body) => {
-      if (body.isDynamic()) free.push({ body, t: body.translation(), r: body.rotation(), v: body.linvel(), w: body.angvel() });
+      // Asleep, it is not moved by any step: nothing to put back.
+      if (body.isDynamic() && !body.isSleeping()) free.push({ body, t: body.translation(), r: body.rotation(), v: body.linvel(), w: body.angvel() });
     });
     const params = this.world.integrationParameters;
     const dt = params.dt;
@@ -459,9 +489,13 @@ export class Physics {
 
   /**
    * **A free body**: one the engine moves, by the pushes it is given, what it
-   * runs into and the joints it hangs on. The only ones are the pieces of a
-   * child sliding down the slide (`slide/SlideBody.ts`). Posed at
-   * `(x, y, z)`, turned by `rotation`.
+   * runs into and the joints it hangs on: the pieces of a child sliding down
+   * the slide (`slide/SlideBody.ts`) and the ball pit's balls
+   * (`building/BallPit.ts`). Posed at `(x, y, z)`, turned by `rotation`.
+   *
+   * `ccd`, on unless said: swept between steps so it cannot pass through a
+   * thin solid in one (a child at slide speed). A ball does not need it: it
+   * moves less than its own radius in a step.
    */
   addFreeBody(
     x: number,
@@ -470,12 +504,13 @@ export class Physics {
     rotation: { readonly x: number; readonly y: number; readonly z: number; readonly w: number },
     desc: ColliderDesc,
     what: string,
+    ccd = true,
   ): { readonly body: RigidBody; readonly collider: Collider } {
     const body = this.world.createRigidBody(
       this.R.RigidBodyDesc.dynamic()
         .setTranslation(x, y, z)
         .setRotation({ x: rotation.x, y: rotation.y, z: rotation.z, w: rotation.w })
-        .setCcdEnabled(true),
+        .setCcdEnabled(ccd),
     );
     const collider = this.world.createCollider(desc, body);
     this.info.set(collider.handle, { owner: this.ownerNow, what });
@@ -664,7 +699,7 @@ export class Physics {
         return false;
       },
       this.R.QueryFilterFlags.EXCLUDE_SENSORS,
-      asking.people === false ? ASK_PAST_PEOPLE : undefined,
+      asking.people === false ? ASK_PAST_PEOPLE : ASK,
       asking.exclude ?? undefined,
     );
     return clear;
@@ -690,7 +725,7 @@ export class Physics {
     const dy = toY - fromY;
     const dz = toZ - fromZ;
     const length = Math.hypot(dx, dy, dz);
-    if (length < 1e-9) return this.world.intersectionWithShape({ x: fromX, y: fromY, z: fromZ }, { x: 0, y: 0, z: 0, w: 1 }, ball, this.R.QueryFilterFlags.EXCLUDE_SENSORS, asking.people === false ? ASK_PAST_PEOPLE : undefined, asking.exclude ?? undefined) === null;
+    if (length < 1e-9) return this.world.intersectionWithShape({ x: fromX, y: fromY, z: fromZ }, { x: 0, y: 0, z: 0, w: 1 }, ball, this.R.QueryFilterFlags.EXCLUDE_SENSORS, asking.people === false ? ASK_PAST_PEOPLE : ASK, asking.exclude ?? undefined) === null;
     const hit = this.world.castShape(
       { x: fromX, y: fromY, z: fromZ },
       { x: 0, y: 0, z: 0, w: 1 },
@@ -700,7 +735,7 @@ export class Physics {
       length,
       true,
       this.R.QueryFilterFlags.EXCLUDE_SENSORS,
-      asking.people === false ? ASK_PAST_PEOPLE : undefined,
+      asking.people === false ? ASK_PAST_PEOPLE : ASK,
       asking.exclude ?? undefined,
     );
     return hit === null;
@@ -725,7 +760,7 @@ export class Physics {
       distance,
       true,
       this.R.QueryFilterFlags.EXCLUDE_SENSORS,
-      asking.people === false ? ASK_PAST_PEOPLE : undefined,
+      asking.people === false ? ASK_PAST_PEOPLE : ASK,
       asking.exclude ?? undefined,
     );
     if (!hit || hit.time_of_impact <= 0) return null;
@@ -810,7 +845,7 @@ export class Physics {
       reach,
       false,
       this.R.QueryFilterFlags.EXCLUDE_SENSORS,
-      asking.people === true ? undefined : ASK_PAST_PEOPLE,
+      asking.people === true ? ASK : ASK_PAST_PEOPLE,
       asking.exclude ?? undefined,
     );
     if (!hit) return null;
@@ -885,7 +920,7 @@ export class Physics {
         return false;
       },
       this.R.QueryFilterFlags.EXCLUDE_SENSORS,
-      asking.people === false ? ASK_PAST_PEOPLE : undefined,
+      asking.people === false ? ASK_PAST_PEOPLE : ASK,
       asking.exclude ?? undefined,
     );
     return touches ? null : { x: fx, y: fy, z: fz, floor: hit.collider };
@@ -974,7 +1009,7 @@ export class Physics {
       column,
       each,
       undefined,
-      asking.people === true ? undefined : ASK_PAST_PEOPLE,
+      asking.people === true ? ASK : ASK_PAST_PEOPLE,
       asking.exclude ?? undefined,
       undefined,
       (c) => !isGround(c),

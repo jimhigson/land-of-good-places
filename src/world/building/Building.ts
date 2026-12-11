@@ -18,7 +18,6 @@ import {
   type CastleFloor,
 } from './floors';
 import { GIANT_SLIDE_SPEED, SLIDE_PLAN } from '../slide/plan';
-import { LANDING_DROP, slideLandingSpot } from '../slide/landing';
 import { buildSlideSupports, type SlideLeg } from '../slide/supports';
 import { decideBuilt } from '../prebuilt/built';
 import { planSlideShots, SlideShotDirector, type SlideShot } from '../slide/cameras';
@@ -104,6 +103,7 @@ import type { InteractZone } from '../interact';
 import { softMaterial } from './parts';
 import { LiftAlcove } from '../lift/LiftAlcove';
 import { markMoving, markSolid, registerMarkedSolids } from './solidMarks';
+import { LANDING_DROP, slideLandingSpot } from '../slide/landing';
 import {
   BALL_PIT_RADIUS,
   LIFT_CAR_X,
@@ -306,24 +306,17 @@ export const CHASE_EYE_FLOOR = CHASE_EYE;
  */
 
 /**
- * How hard the balls are thrown when a rider lands in them.
- *
- * Multiplies `BallPit.splash`'s own `SPLASH_OUT_STRENGTH`/`SPLASH_UP_STRENGTH`,
- * so it stays one number describing "harder than walking in" rather than a
- * second set of physics constants beside the pit's. Was 1.15, fired from the
- * chute's mouth before she got there; she arrives at full slide and this is
- * the shot the ride exists for.
+ * **Out of the chute, she has landed once she is down to this**, m/s: in the
+ * balls, slowed to a wade. The ride hands her back then, the balls she threw
+ * still in the air.
  */
-const LANDING_SPLASH = 1.9;
-
+const SLIDE_LANDED_SPEED = 1;
 /**
- * How long the landing watcher will wait for a touchdown before giving up.
- *
- * A dead-man's handle. `LANDING_DROP` is 0.85 m, which is about 0.4 s of fall,
- * so anything approaching this means the touchdown test never became true and
- * the scatter should fire once and stop rather than stay armed.
+ * Seconds out of the chute before the ride hands her back however fast she is
+ * still going: a dead-man's handle, so a landing that somehow never slows her
+ * (it always has) still ends.
  */
-const SPLASH_PATIENCE = 2;
+const SLIDE_FLIGHT_PATIENCE = 2.5;
 
 interface ActiveRide {
   readonly slide: SlideRide;
@@ -628,23 +621,8 @@ export class Building implements GameSystem {
   /** Scratch for the rider's head, which is what the trackside camera aims at. */
   private readonly riderHead = new Vector3();
 
-  /**
-   * A landing that has been set up but not yet hit the balls.
-   *
-   * Jim, 5 August 2026: *"when the player lands in it via chase cam we should
-   * see the balls scatter"*. The scatter therefore has to happen on the frame
-   * she **touches** them. Splashing at `finishRide` — which is what the code did
-   * before, and from the chute's mouth rather than from where she lands — fires
-   * it a few frames early and a couple of metres short, so the balls have
-   * already finished moving by the time she arrives and it reads as the pit
-   * twitching on its own rather than as her landing in it.
-   *
-   * `waited` is a dead-man's handle, not a timer: nothing here should ever take
-   * {@link SPLASH_PATIENCE}, and if the touchdown is somehow never detected the
-   * scatter should still happen once and then stop, rather than being armed
-   * forever waiting for a frame that is not coming.
-   */
-  private pendingSplash: { x: number; z: number; waited: number } | null = null;
+  /** Seconds she has been out of the chute's mouth, flying into the balls: see {@link SLIDE_FLIGHT_PATIENCE}. */
+  private slideFlight = 0;
 
   /** The frame clock, kept so the ride camera's idle sway can be driven. */
   private elapsed = 0;
@@ -1163,7 +1141,8 @@ export class Building implements GameSystem {
     // registered with the old engine any more.
     registerMarkedSolids(physics, this.interiorRoot);
     registerMarkedSolids(physics, this.gardenRoot);
-    registerMarkedSolids(physics, this.ballPit.group);
+    // The ball pit: its floor, its wall, and every ball a body (`BallPit`).
+    this.ballPit.addToWorld(physics);
     addLobbyBackWall(physics);
     // The roof garden's one other undrawn solid: the wall over its battlement.
     const guardedRoof = this.shell.floorGroups[CASTLE_ROOF.index];
@@ -1498,11 +1477,10 @@ export class Building implements GameSystem {
     this.updateLiftAlcoves();
     this.trampoline.update(dt);
     this.toilets.update(dt, elapsed, this.toiletOccupied());
-    // The pit is the park's: stepped while it is drawn, or while its pile is
-    // still settling from the spawn (which must be over before she can ever
-    // see it, wherever she starts). Measured in the hotel lobby before this:
-    // 4.7 ms of every second on a pile of balls six hundred metres away.
-    if (this.ballPit.settling || isDrawn(this.ballPit.group)) this.ballPit.update(dt, elapsed);
+    // The pit's balls drawn where their bodies are, wherever she is: only the
+    // ones the physics has awake are read, so a sleeping pile costs nothing,
+    // and a ball thrown out goes home while she is elsewhere.
+    this.ballPit.update();
     // Deliberately above the `!player` return: the fire burns whether or not
     // anybody is standing in the room, which is also what makes it screenshot.
     this.castle?.fire.update(elapsed);
@@ -1559,11 +1537,6 @@ export class Building implements GameSystem {
         // The door asks again, and says so if it still cannot.
       });
     }
-
-    // Unconditionally, not inside the branch below: the whole point is that it
-    // runs on the frames just *after* a ride, and it must not be skipped
-    // because the iris happens still to be closing.
-    this.settleIntoTheBalls(player, dt);
 
     if (this.ride) {
       this.advanceRide(dt, player);
@@ -2236,31 +2209,43 @@ export class Building implements GameSystem {
       body.follow();
       ride.distance = body.t * ride.slide.length;
       this.slideStill = body.speed < SLIDE_STILL_SPEED ? this.slideStill + dt : 0;
-      // Out of the mouth, she is done. And if anything ever holds her in the
-      // chute or throws her out of it — nothing should, and `slide-ride` and the
-      // procgen invariant `nothingStandsInTheSlide` are what say so on every
-      // park — she is not left there: the ride ends, into the balls, and says so.
-      const stuck = this.slideStill > SLIDE_GIVE_UP;
-      const thrown = body.offLine > CHUTE_ENVELOPE.halfWidth + CHUTE_ENVELOPE.above;
-      if (body.t >= 1 || stuck || thrown) {
+      if (body.out) {
+        // **Out of the mouth, she flies on into the balls as the body she
+        // slid down as**, and it is her body hitting them that throws them
+        // (Jim, 11 December 2026). The ride hands her back once she has
+        // slowed to a wade, the last trackside camera still on her.
+        this.slideFlight += dt;
+        if (body.speed < SLIDE_LANDED_SPEED || this.slideFlight > SLIDE_FLIGHT_PATIENCE) {
+          this.finishRide(ride, player);
+          return;
+        }
+      } else {
+        this.slideFlight = 0;
+        // If anything ever holds her in the chute or throws her out of it —
+        // nothing should, and `slide-ride` and the procgen invariant
+        // `nothingStandsInTheSlide` are what say so on every park — she is not
+        // left there: the ride ends where she is, and says so.
+        const stuck = this.slideStill > SLIDE_GIVE_UP;
+        const thrown = body.offLine > CHUTE_ENVELOPE.halfWidth + CHUTE_ENVELOPE.above;
         if (stuck || thrown) {
           console.warn(
             `the ginormous slide: she was ${stuck ? 'stuck' : 'thrown out'} ${(body.t * ride.slide.length).toFixed(1)} m down (${body.across.toFixed(2)} across, ${body.lift.toFixed(2)} up); ended the ride`,
           );
+          this.finishRide(ride, player);
+          return;
         }
-        body.leave();
-        this.finishRide(ride, player);
-        return;
       }
       // And what moves her over the coming step: the planet's pull, the air,
-      // and her own push if she is slow.
+      // and — in the chute — her own push if she is slow.
       body.drive(dt);
     } else {
       ride.distance += SLIDE_SPEED * dt;
     }
-    const t = ride.distance / ride.slide.length;
+    // The giant slide's `t` stops at its mouth while she flies on: the
+    // cameras and the seat stay on the chute's last frame.
+    const t = Math.min(1, ride.distance / ride.slide.length);
 
-    if (t >= 1) {
+    if (t >= 1 && !ride.giant) {
       this.finishRide(ride, player);
       return;
     }
@@ -2521,46 +2506,6 @@ export class Building implements GameSystem {
   }
 
   /**
-   * **The balls scatter when she lands in them.**
-   *
-   * Watches the frames after the ginormous slide hands her back and fires
-   * `BallPit.splash` on the one where she reaches the balls — see
-   * {@link pendingSplash} for why it is not fired at `finishRide`.
-   *
-   * Touchdown is "she is no longer airborne, or she is at/below the ball
-   * surface". The second clause is not belt-and-braces: `LANDING_DROP` is short
-   * and the pit floor is scooped, so on a slow frame she can cross the whole
-   * drop within one step and arrive already resting, having never been observed
-   * airborne at all.
-   *
-   * The strength is above the walk-in splash the pit already does for a child
-   * wading in (`BallPit.splash`'s default 1) because this is an arrival, not a
-   * step — she comes out of the chute at full slide and the shot
-   * is the whole payoff for the ride. It is still one impulse into the existing
-   * simulation, not a second effect bolted beside it: the pit already knows how
-   * to be disturbed, and `ballPhysics.ts` settles it back down on its own.
-   */
-  private settleIntoTheBalls(player: Player, dt: number): void {
-    const pending = this.pendingSplash;
-    if (!pending) return;
-
-    pending.waited += dt;
-    const ballsY = this.groundNear(pending.x, pending.z, player.position.y, this.slideSolid);
-    const landed = !player.isAirborne || player.position.y <= ballsY + 0.05;
-    if (!landed && pending.waited < SPLASH_PATIENCE) return;
-
-    this.pendingSplash = null;
-    // Centred on where she actually is, not on where the plan said she would
-    // be: if anything has moved her in the meantime, the balls should burst
-    // away from the child, which is the thing a six-year-old is watching.
-    this.ballPit.splash(
-      player.position.x - BALL_PIT_X,
-      player.position.z - BALL_PIT_Z,
-      LANDING_SPLASH,
-    );
-  }
-
-  /**
    * Where the ginormous slide's **seat** is — the mount the chase camera hangs
    * off — in world space.
    *
@@ -2624,42 +2569,51 @@ export class Building implements GameSystem {
     // was a frame earlier cannot be in different coordinate frames.
     const worldPosition = this.ridePointToWorld(ride, this.point, new Vector3());
     if (ride.giant) {
+      // **Where her body came to rest in the balls**, if it flew out of the
+      // mouth: she gets up there, still going the way it was. The balls it hit
+      // on the way in are its own doing (`BallPit`); nothing here throws them.
+      const landed = this.slideBody.out;
+      const at = new Vector3();
+      const going = new Vector3();
+      if (landed) {
+        this.slideBody.position(at);
+        this.slideBody.velocity(going);
+      }
       this.slideBody.leave();
-      // **She lands in the balls** — see `slide/landing.ts` for why she used to
-      // land inside the chute instead, and why an offset could not have fixed
-      // it. Carried on past the mouth along the heading she is already
-      // travelling, so there is one description of where the ride ends rather
-      // than two fanned off the same bearing with nothing keeping them level.
-      //
-      // The exit node is untouched and still means what it meant: it is what
-      // `check:park` proves she can walk away from (GAME_DESIGN.md's EXIT
-      // rule). She climbs out of the pit onto it. It is simply no longer the
-      // place the ride drops her.
-      const spot = slideLandingSpot(worldPosition.x, worldPosition.z, this.tangent.x, this.tangent.z, {
-        x: BALL_PIT_X,
-        z: BALL_PIT_Z,
-        radius: BALL_PIT_RADIUS,
-      });
-      // The scooped pit floor, from the same sampler her own feet use all the
-      // rest of the time — not `terrainHeight`, which is a pure function of the
-      // hills and does not know the pit has been dug out of them.
-      const ballsY = this.groundNear(spot.x, spot.z, worldPosition.y, this.slideSolid);
       // Back to the default order (see `startGiantSlide`), and level: she
-      // arrives feet first.
+      // stands up.
       player.group.rotation.order = 'XYZ';
       player.group.rotation.x = 0;
-      // Handed back still moving, so the last thing the slide does is deliver
-      // her rather than switch off. Gravity closes the {@link LANDING_DROP}.
-      player.endRide({
-        x: spot.x,
-        y: ballsY + LANDING_DROP,
-        z: spot.z,
-        facing: Math.atan2(this.tangent.x, this.tangent.z),
-        velocity: { x: this.tangent.x * 1.4, y: -0.6, z: this.tangent.z * 1.4 },
-      });
-      // The balls scatter when she *hits* them, not now — `update` watches for
-      // the touchdown. See {@link pendingSplash}.
-      this.pendingSplash = { x: spot.x, z: spot.z, waited: 0 };
+      if (landed) {
+        // The pit's floor under her, past the chute she came out of; her
+        // put-down (`Player.endRide`) stands her clear of everything solid.
+        const floorY = this.groundNear(at.x, at.z, at.y, this.slideSolid);
+        const heading = Math.hypot(going.x, going.z) > 0.1 ? Math.atan2(going.x, going.z) : Math.atan2(this.tangent.x, this.tangent.z);
+        player.endRide({ x: at.x, y: floorY, z: at.z, facing: heading, velocity: { x: going.x, y: 0, z: going.z } });
+      } else {
+        // **Ended in the chute** (let go, or the stuck / thrown-out guard
+        // above): she is put into the balls past the mouth — see
+        // `slide/landing.ts` for why there, along the heading she was
+        // travelling, and not beside the chute. The exit node is untouched
+        // and still what `check:park` proves she can walk away from.
+        const spot = slideLandingSpot(worldPosition.x, worldPosition.z, this.tangent.x, this.tangent.z, {
+          x: BALL_PIT_X,
+          z: BALL_PIT_Z,
+          radius: BALL_PIT_RADIUS,
+        });
+        // The scooped pit floor, from the same sampler her own feet use all
+        // the rest of the time — not `terrainHeight`, which is a pure function
+        // of the hills and does not know the pit has been dug out of them.
+        const ballsY = this.groundNear(spot.x, spot.z, worldPosition.y, this.slideSolid);
+        // Handed back still moving; gravity closes the {@link LANDING_DROP}.
+        player.endRide({
+          x: spot.x,
+          y: ballsY + LANDING_DROP,
+          z: spot.z,
+          facing: Math.atan2(this.tangent.x, this.tangent.z),
+          velocity: { x: this.tangent.x * 1.4, y: -0.6, z: this.tangent.z * 1.4 },
+        });
+      }
       // **The companions get off too** (#468) — from wherever on the chute each
       // had got to, back onto the ordinary follow spring, which carries them
       // down to her in the balls with no jump and nothing to catch up. Called

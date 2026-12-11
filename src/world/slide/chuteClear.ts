@@ -16,7 +16,7 @@
  *   chute? {@link solidsInChute}, asked of the physics world, slice by slice.
  */
 import { Quaternion, Vector3 } from 'three';
-import type { Physics } from '../../physics/Physics';
+import { ASK, type Physics } from '../../physics/Physics';
 import { CHUTE_ENVELOPE, SlideFrame, chuteCentreLine, troughFloorAt, type SlideRide } from '../building/SlideRide';
 import { SLIDE_PLAN } from './plan';
 import { terrainHeight, upAt } from '../terrain';
@@ -125,7 +125,8 @@ export function solidsInChute(physics: Physics, slide: SlideRide, step = 0.25, p
       if (seen) seen.to = s;
       else found.set(c.handle, { owner: info?.owner ?? '(unknown)', what, from: s, to: s, at: centre.clone() });
       return true;
-    }, R.QueryFilterFlags.EXCLUDE_SENSORS);
+    // Nor a ball, nor the pit's padded wall: nothing a question sees (`Physics.ASK`).
+    }, R.QueryFilterFlags.EXCLUDE_SENSORS, ASK);
   }
   return [...found.values()];
 }

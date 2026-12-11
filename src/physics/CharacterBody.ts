@@ -44,7 +44,7 @@ import type RAPIER_NS from '@dimforge/rapier3d-compat';
 import { Matrix4, Quaternion, Vector3 } from 'three';
 import { BUILDING_STEP_UP, GRAVITY } from '../core/constants';
 import { upFor } from '../world/up';
-import { PEOPLE_GROUPS, SKIN, type Collider, type Mover, type Physics } from './Physics';
+import { ASK, PEOPLE_GROUPS, SKIN, type Collider, type Mover, type Physics } from './Physics';
 
 /** Her size: a capsule `radius` round and `height` tall, feet to crown. */
 export interface CharacterShape {
@@ -769,7 +769,7 @@ export class CharacterBody {
    * planet's ball do, now and then) must not leave her in it.
    */
   private overlapping(): boolean {
-    return this.physics.world.intersectionWithShape(this.centre, this.rotation, this.capsule, this.R.QueryFilterFlags.EXCLUDE_SENSORS, undefined, this.collider) !== null;
+    return this.physics.world.intersectionWithShape(this.centre, this.rotation, this.capsule, this.R.QueryFilterFlags.EXCLUDE_SENSORS, ASK, this.collider) !== null;
   }
 
   /** Is the point her body touches `hit` at no higher, along up, than `highest`? */
@@ -795,7 +795,7 @@ export class CharacterBody {
       distance,
       false,
       this.R.QueryFilterFlags.EXCLUDE_SENSORS,
-      undefined,
+      ASK,
       this.collider,
     );
     if (hit) return found;
@@ -870,7 +870,7 @@ export class CharacterBody {
         return count < WEDGE_MAX_CONTACTS;
       },
       this.R.QueryFilterFlags.EXCLUDE_SENSORS,
-      undefined,
+      ASK,
       this.collider,
     );
     let best = -1;
@@ -980,7 +980,7 @@ export class CharacterBody {
   private sweep(from: Vector3): { x: number; y: number; z: number } {
     this.feet.copy(from);
     this.pose();
-    this.controller.computeColliderMovement(this.collider, this.ask, this.R.QueryFilterFlags.EXCLUDE_SENSORS);
+    this.controller.computeColliderMovement(this.collider, this.ask, this.R.QueryFilterFlags.EXCLUDE_SENSORS, ASK);
     const m = this.controller.computedMovement();
     _moved.set(m.x, m.y, m.z);
     this.feet.add(_moved);
@@ -998,7 +998,7 @@ export class CharacterBody {
     this.pose();
     this.controller.setUp(this.up);
     this.ask.set(by.x, by.y, by.z);
-    this.controller.computeColliderMovement(this.collider, this.ask, this.R.QueryFilterFlags.EXCLUDE_SENSORS);
+    this.controller.computeColliderMovement(this.collider, this.ask, this.R.QueryFilterFlags.EXCLUDE_SENSORS, ASK);
     const moved = this.controller.computedMovement();
     this.feet.x += moved.x;
     this.feet.y += moved.y;
@@ -1022,7 +1022,7 @@ export class CharacterBody {
       reach,
       true,
       this.R.QueryFilterFlags.EXCLUDE_SENSORS,
-      undefined,
+      ASK,
       this.collider,
     );
     return hit ? hit.time_of_impact : Infinity;
@@ -1118,7 +1118,7 @@ export class CharacterBody {
           return true;
         },
         this.R.QueryFilterFlags.EXCLUDE_SENSORS,
-        undefined,
+        ASK,
         this.collider,
       );
       if (deepest >= -PUSH_SLOP) return;
@@ -1180,7 +1180,7 @@ export class CharacterBody {
           return true;
         },
         this.R.QueryFilterFlags.EXCLUDE_SENSORS,
-        undefined,
+        ASK,
         this.collider,
       );
       const left = direction.length();
@@ -1231,7 +1231,7 @@ export class CharacterBody {
     const ray = (this._ray ??= new this.R.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 }));
     ray.origin = { x: _snapFrom.x, y: _snapFrom.y, z: _snapFrom.z };
     ray.dir = { x: -up.x, y: -up.y, z: -up.z };
-    const hit = this.physics.world.castRayAndGetNormal(ray, reach + this.rules.skin, true, this.R.QueryFilterFlags.EXCLUDE_SENSORS, undefined, this.collider);
+    const hit = this.physics.world.castRayAndGetNormal(ray, reach + this.rules.skin, true, this.R.QueryFilterFlags.EXCLUDE_SENSORS, ASK, this.collider);
     if (!hit || hit.normal.x * up.x + hit.normal.y * up.y + hit.normal.z * up.z < cosClimb) return null;
     return _snapFrom.x * up.x + _snapFrom.y * up.y + _snapFrom.z * up.z - hit.timeOfImpact;
   }
@@ -1247,7 +1247,7 @@ export class CharacterBody {
       reach,
       true,
       this.R.QueryFilterFlags.EXCLUDE_SENSORS,
-      undefined,
+      ASK,
       this.collider,
     );
   }

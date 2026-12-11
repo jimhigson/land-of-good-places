@@ -28,9 +28,10 @@ import type { Physics, RigidBody } from '../../physics/Physics';
 import { SLIDER_GROUPS } from '../../physics/Physics';
 import { SlideFrame, type SlideRide } from '../building/SlideRide';
 import { upFor } from '../up';
+import { PLANET_PULL } from '../../core/constants';
 
-/** The planet's pull, m/s². The same as hers on foot (`GRAVITY`). */
-const PULL = 9.81;
+/** The planet's pull, m/s². */
+const PULL = PLANET_PULL;
 
 /**
  * **How firmly she keeps her feet pointing down the slide**, with her hands on
@@ -211,6 +212,12 @@ export class SlideBody {
     return target.set(p.x, p.y, p.z);
   }
 
+  /** How fast her middle is going, and which way. */
+  velocity(target: Vector3): Vector3 {
+    const v = this.middle!.body.linvel();
+    return target.set(v.x, v.y, v.z);
+  }
+
   /**
    * **Lays her in the chute as she is drawn now** — `rider` already placed
    * lying in it, her feet `t` of the way down — moving down it at `speed`.
@@ -332,16 +339,26 @@ export class SlideBody {
   }
 
   /**
+   * **Out of the chute**: her middle past its mouth, flying into the balls.
+   * From there the planet and the air have her, and nothing else: no push and
+   * no hands on the sides.
+   */
+  get out(): boolean {
+    return this.middle !== null && this.middleT >= 1;
+  }
+
+  /**
    * **Before the world steps:** the pull of the planet on every piece of her,
-   * the air, and her own push if she is slow. `dt` is the step the world is
-   * about to take.
+   * the air, and — in the chute — her own push if she is slow and her hands
+   * keeping her feet first. `dt` is the step the world is about to take.
    */
   drive(dt: number): void {
     if (!this.middle || dt <= 0) return;
     const frame = this.slide.frameAt(this.middleT, this.frame);
     const v = this.middle.body.linvel();
     const along = v.x * frame.tangent.x + v.y * frame.tangent.y + v.z * frame.tangent.z;
-    const shove = along < this.tuning.pushBelow ? Math.min(this.tuning.push * dt, this.tuning.pushBelow - along) : 0;
+    const inChute = !this.out;
+    const shove = inChute && along < this.tuning.pushBelow ? Math.min(this.tuning.push * dt, this.tuning.pushBelow - along) : 0;
     for (const { body } of this.pieces) {
       const p = body.translation();
       const w = body.linvel();
@@ -356,6 +373,7 @@ export class SlideBody {
       vz *= keep;
       body.setLinvel({ x: vx, y: vy, z: vz }, true);
     }
+    if (!inChute) return;
     // And her feet kept pointing down the slide: how far she has turned from it
     // about her own back's normal — on a bend she lies tipped up the trough's
     // wall, so that and not the trough's up is the axis she turns about — and

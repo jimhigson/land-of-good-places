@@ -947,11 +947,18 @@ export const ESCALATOR_SPEED = 1.1;
 export const SLIDE_SPEED = 12;
 
 /**
- * Number of squishy balls in the ball pit. Four-plus times the old
- * spring-based pit's count — comfortably inside the per-frame physics budget
- * on a desktop core with the AABB/MTV solver (see `BallPit.ts`).
+ * Number of balls in the ball pit, each a body in the physics world
+ * (`BallPit.ts`). Enough to fill the bowl to about its rim.
  */
 export const BALL_PIT_COUNT = 900;
+
+/**
+ * **The planet's pull on a free body**, metres/second²: on her body sliding
+ * down the giant slide (`slide/SlideBody.ts`) and on the ball pit's balls.
+ * Earth's, so a thrown thing falls as one does; her walking and jumping keep
+ * the game's own {@link GRAVITY}.
+ */
+export const PLANET_PULL = 9.81;
 
 // ----------------------------------------------------------------- camera
 
