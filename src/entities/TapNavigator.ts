@@ -124,6 +124,19 @@ const PROGRESS_EPSILON = 0.12;
 const REPLAN_SECONDS = 0.4;
 
 /**
+ * **Held up this long on the way onto her map, she hops** — presses jump, the
+ * button a child would press, once per stall. Her map ({@link NavGrid}) plans
+ * no hops: a route starts from the nearest place it lets her stand. When she
+ * stands somewhere it does not — the track side of the railway's knee-high
+ * fence, which seals the line between platforms (`world/train/fence.ts`) —
+ * that nearest place can be over the fence, and her first leg walks into it.
+ * check:tap-dash, 11 Dec 2026: seed 9 from 0.74 m inside the fence and seed
+ * 13 from about 1.5 m, both pressed into it until they gave up. Only on the
+ * first leg and only off the map, so a walk the map planned never hops.
+ */
+const HOP_SECONDS = 0.25;
+
+/**
  * Attempts at a fresh route before a stuck walk is abandoned.
  *
  * One, not none, because the commonest reason a good route stops working is a
@@ -212,6 +225,8 @@ export class TapNavigator implements GameSystem {
   private replannedThisStall = false;
   /** The route on its way ({@link request}) is that early re-plan's, so its landing keeps the stall clock and the dash. */
   private replanAsked = false;
+  /** Whether this stall has had its hop ({@link HOP_SECONDS}). */
+  private hoppedThisStall = false;
   /**
    * Her route, asked of {@link routes} and written into {@link route} when it
    * is answered. While it is {@link RouteRequest.pending} the route is empty
@@ -492,8 +507,13 @@ export class TapNavigator implements GameSystem {
       this.bestDistance = legDistance;
       this.sinceProgress = 0;
       this.replannedThisStall = false;
-    } else {
+      this.hoppedThisStall = false;
+    } else if (!this.player.isAirborne) {
+      // Held up is on her feet. In the air — her hop, a step down — nothing is
+      // holding her, and a route asked from mid-air starts from no floor at
+      // all (seed 9: re-planned at the top of her hop, it ended at her feet).
       this.sinceProgress += dt;
+      if (this.sinceProgress > HOP_SECONDS && !this.hoppedThisStall) this.hopOntoTheMap();
       if (this.sinceProgress > REPLAN_SECONDS && !this.replannedThisStall && this.routeLength > 0) this.replanFromHere();
       if (this.sinceProgress > STUCK_SECONDS && !this.rescue()) {
         // Wedged against something no route gets round. Let go gracefully
@@ -684,6 +704,21 @@ export class TapNavigator implements GameSystem {
     this.bestDistance = this.legDistance();
     this.sinceProgress = 0;
     this.replannedThisStall = false;
+    this.hoppedThisStall = false;
+  }
+
+  /**
+   * The hop ({@link HOP_SECONDS}): held up on the first leg of a route, from
+   * somewhere her map does not let her stand, she presses jump — her own
+   * jump, through the same door an on-screen button uses — and the seek
+   * carries her over whatever she was pressed into.
+   */
+  private hopOntoTheMap(): void {
+    this.hoppedThisStall = true;
+    if (this.routeLength === 0 || this.routeIndex !== 0) return;
+    const { x, y, z } = this.player.position;
+    if (this.navGrid.canStandAt(x, z, y)) return;
+    this.input.pressVirtual('jump');
   }
 
   /**

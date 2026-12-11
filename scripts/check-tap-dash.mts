@@ -313,12 +313,25 @@ async function child(seed: number): Promise<void> {
   /**
    * The input surface `Player` and `TapNavigator` use, with no devices behind
    * it. `setNavigationMove` clamps to the unit stick as `InputSystem`'s does.
+   * `pressVirtual('jump')` — the navigator hopping her onto its map — is seen
+   * by `justPressed` from the next frame's start, for that frame, as
+   * `InputSystem.update` turns a virtual press into an edge.
    */
   const input = {
     moveX: 0,
     moveY: 0,
     manualMoveActive: false,
     sprint: false,
+    jumpAsked: false,
+    jumpNow: false,
+    pressVirtual(action: string): void {
+      if (action === 'jump') this.jumpAsked = true;
+    },
+    /** A frame's start: `InputSystem.update`. */
+    beginFrame(): void {
+      this.jumpNow = this.jumpAsked;
+      this.jumpAsked = false;
+    },
     setNavigationMove(x: number, y: number): void {
       const length = Math.hypot(x, y);
       this.moveX = length > 1 ? x / length : x;
@@ -330,8 +343,8 @@ async function child(seed: number): Promise<void> {
     isDown(action: string): boolean {
       return action === 'sprint' && this.sprint;
     },
-    justPressed(): boolean {
-      return false;
+    justPressed(action: string): boolean {
+      return action === 'jump' && this.jumpNow;
     },
   };
   const navigator = quietly(() => new TapNavigator(player, camera, input as never, navGrid));
@@ -516,6 +529,8 @@ async function child(seed: number): Promise<void> {
     input.moveX = 0;
     input.moveY = 0;
     input.sprint = false;
+    input.jumpAsked = false;
+    input.jumpNow = false;
     player.poseThisUpdate = true;
     player.setTravelBoost = mode === 'walk' ? () => realBoost(1) : realBoost;
 
@@ -602,6 +617,7 @@ async function child(seed: number): Promise<void> {
       context.frame += 1;
       const beforeX = player.position.x;
       const beforeZ = player.position.z;
+      input.beginFrame();
       strides.step(context, steer, player, parade, record);
       liveCrowd(context);
       parade.update(context);
@@ -648,6 +664,7 @@ async function child(seed: number): Promise<void> {
     // Hands off: she comes to rest wherever she comes to rest.
     for (let i = 0; i < Math.ceil(1.5 / dt); i += 1) {
       context.elapsed += dt;
+      input.beginFrame();
       strides.step(context, steer, player, parade, record);
       liveCrowd(context);
       parade.update(context);
