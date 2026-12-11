@@ -94,8 +94,13 @@ Push policy: the PR branch is pushed deliberately (each push cancels CI); WIP ba
   plinth rim under the coil and 456 at (20.27,-6.94,51.49) = the plinth INSIDE the greenhouse. The
   greenhouse (rh-house-wall, radius 7.02 local) is one sheet of triangles round a hollow floored by the
   plinth top; putDown (every teleport) from the rim found her body did not fit and stood her 1.4 m away
-  through the sheet. FIX (uncommitted at time of writing): greenhouseFill = physics.solid(rh-house-wall,
+  through the sheet. FIXED f911b7f20: greenhouseFill = physics.solid(rh-house-wall,
   'hull'); load-time throw if the greenhouse reaches the bore's back wall (7.22 m). Probe mg/rh-wall.mts:
   put-down from the rim now lands outside at (20.65,-8.27,57.17).
 - CI: check:solids-park moved from shard 3 to 18 (d73227a4f): shard 3 ran out its 26m30s watchdog with the
   census done on 48869081168.
+- Verified on f911b7f20's tree: check:solids-park reds = roof 2149 + castle one-ways (slide, Jim), fairy
+  poles x3 (slide, Jim), clause 9 stopped at coping end (52.4,52.8) 60 fps walk (movement agent). Reptile
+  house 146 places (was 662), no reptile one-way. check:reptile-house green, OPEN_SHELL control red (64),
+  check:collider-fit, check:exits, check:tap-spacing, tap-target invariant x16 seeds green.
+- Next: watch CI on the head; report shards still red and whose.
