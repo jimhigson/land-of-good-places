@@ -99,6 +99,13 @@ const STEP_DOWN_WALL_DEG = 10;
 const STEP_DOWN_SAME_FACE_DEG = 1;
 /** A rise cut short by less than this, metres, was not cut short: see `move`. */
 const RISE_SHORT = 1e-4;
+/**
+ * **The longest single move, seconds**: a frame longer than this is moved as
+ * several equal moves, each no longer than a 60 fps frame (see `move`). 1/50,
+ * not 1/60, so a 60 Hz display's frames, which jitter a millisecond or two
+ * either side of 16.7 ms, stay one move each.
+ */
+export const MOVE_STEP = 1 / 50;
 /** In the air, a lift past her own rise by more than this, metres, is a lift: see `move`. */
 const AIR_LIFT = 1e-3;
 /**
@@ -306,12 +313,42 @@ export class CharacterBody {
   }
 
   /**
-   * One move: her walk ({@link velocity}) and her rise or fall ({@link vUp},
-   * with gravity applied first), swept through the world by the controller.
-   * Both are written back with what she actually moved.
+   * One frame's move: her walk ({@link velocity}) and her rise or fall
+   * ({@link vUp}, with gravity applied first), swept through the world by the
+   * controller. Both are written back with what she actually moved.
+   *
+   * **A long frame is several short moves**, as most games step a character
+   * at a fixed rate whatever the frame rate: a frame longer than
+   * {@link MOVE_STEP} is cut into equal moves no longer than a 60 fps frame
+   * (a slow phone's 1/12 s frame is five). What one long move got wrong was
+   * whatever the controller does with the part of a move it cannot make: a
+   * hop landing at 12 fps had up to 0.25 m of its fall left over on the
+   * landing frame, and the controller slid it along the ground's slight lean
+   * — she settled 1.1-1.3 cm from where she took off, against 1 mm at 60 fps
+   * (check:radial-hop). Five moves leave a fifth of it.
+   *
+   * **And a move never adds to her walk**, as `Player` already keeps it: what
+   * one move slid her along (a landing's leftover fall, a nudge off an edge)
+   * is not walk she asked for, so the next move of the frame goes at no more
+   * than she asked. Carried into the next move as walk, a landing's slide
+   * grew move by move (4.6 mm of it at 12 fps, and a creep of half a
+   * millimetre a frame after).
    */
   move(dt: number, gravity = this.rules.gravity): void {
     if (!this.enabled || dt <= 0) return;
+    const moves = Math.max(1, Math.ceil(dt / MOVE_STEP - 1e-9));
+    const asked = this.velocity.length();
+    for (let i = 0; i < moves; i += 1) {
+      if (i > 0) {
+        const kept = this.velocity.length();
+        if (kept > asked) this.velocity.multiplyScalar(asked / kept);
+      }
+      this.moveOnce(dt / moves, gravity);
+    }
+  }
+
+  /** One move of `dt`, no longer than {@link MOVE_STEP}: see {@link move}. */
+  private moveOnce(dt: number, gravity: number): void {
     this.pose();
     // **Her up as the move began, copied**: the sweep poses her at its end,
     // which rewrites {@link up} in place, and on the sphere the up where she
