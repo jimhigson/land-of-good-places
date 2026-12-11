@@ -61,8 +61,11 @@ Reproduced locally (5 problems, 7 min). Two causes, neither from placement:
 - **Train let go between platforms, pets on the railway** — the parade, not the train or the plan. Six
   companions out of her backpack onto a 3.6 m run formed up on seed 5's platform 0 (-37.94, -20.08);
   the four whose place was past its end were all aimed at its end and `placeAt`'s room search (up to 3 m,
-  blind to the railway) put two of them on the line. Fix: `Parade.disembark` sends past-the-end members
-  into her backpack as `catchUpAfterTeleport` does; `waitForItsPlace` holds them at their place.
+  blind to the railway) put two of them on the line. Fix (commit after 7955c248c): `ParadeMember.placeAt`
+  and its pop-out refuse a room-search spot the parade's `keepOff` (railway) refuses; it waits in her
+  backpack at its place instead. Red before (2 pets on the railway), green after; check:exits now has only
+  the 3 off-lattice reds. (A first try holding past-the-end members at the trail end put 18 companions
+  inside things on degenerate runs — library cushion, Rail Race, hotel café: reverted.)
 - **3 off-lattice put-downs** (hotel tower, a mini-game booth, reptile house): inherent pockets — the rule
   finds a fit inside a booth's hollow / a building trimesh's crevice. Same on main: main's own park with
   the park sweep at stride 3 (scratch `EXITS_STRIDE`) fails 6 (4 hotel, 2 reptile house). No placement

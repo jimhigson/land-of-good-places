@@ -1344,6 +1344,9 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
         continue;
       }
       const member = new ParadeMember(item.uid, catalogue);
+      // Never put down on the railway: asked as it stands when it is put down,
+      // so a `keepOff` given after it joined holds too.
+      member.keepOff = (x, y, z, radius) => this.offLimits?.(x, y, z, radius) ?? false;
       // Solid, as everybody is: as wide as it is drawn, as tall as it stands.
       const radius = solidRadius(member);
       member.embody(this.world.physics, { radius, height: Math.max(member.height, 2 * radius) });
