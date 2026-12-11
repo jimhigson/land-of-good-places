@@ -146,15 +146,27 @@ for (let i = 0; i < 240; i += 1) {
 const mean = (xs: number[]): number => xs.reduce((a, b) => a + b, 0) / Math.max(1, xs.length);
 const p95 = (xs: number[]): number => [...xs].sort((a, b) => a - b)[Math.floor(xs.length * 0.95)] ?? Number.NaN;
 const ballLine = `balls: pile top ${pileTop.toFixed(2)} m over the grass, thrown to ${ballsTop.toFixed(2)} m, ${mostAway} out of the bowl at most, ${pit.ballsAway} still out; pile asleep again ${after.toFixed(1)} s after the ride ended (${pit.ballsAwake} awake); physics step with the pile awake ${mean(awakeSteps).toFixed(2)} ms (p95 ${p95(awakeSteps).toFixed(2)}, ${awakeSteps.length} frames), asleep ${mean(asleepSteps).toFixed(3)} ms`;
+// **And the strays go home once she has walked away.** Out here nothing is
+// ever drawn, so the one rule (`BallPit.update`) is down to how far she is:
+// stood 40 m off, every ball out of the bowl must be back on the pile.
+const strays = pit.ballsAway;
+const landedAt = player.position.clone();
+const away = landedAt.clone().sub(new Vector3(layout.BALL_PIT_X, landedAt.y, layout.BALL_PIT_Z)).setY(0);
+if (away.lengthSq() < 1e-6) away.set(1, 0, 0);
+away.normalize().multiplyScalar(40);
+player.teleport(layout.BALL_PIT_X + away.x, layout.BALL_PIT_Z + away.z);
+for (let i = 0; i < 10; i += 1) frame(DT);
+const homeLine = `strays: ${strays} out of the bowl when she walked 40 m off, ${pit.ballsAway} still out after 10 frames`;
 console.warn = warn;
-const p = player.position;
+const p = landedAt;
 const fromPit = Math.hypot(p.x - layout.BALL_PIT_X, p.z - layout.BALL_PIT_Z);
 const BALL_PIT_RADIUS = layout.BALL_PIT_RADIUS;
 const ended = player.riding ? 'NEVER ENDED' : `ended after ${ride.toFixed(1)} s`;
 const rodeIt = !player.riding && warnings.filter((w) => w.includes('ginormous slide')).length === 0 && fromPit < BALL_PIT_RADIUS;
-const ok = CONTROL === 'no-chute' ? !rodeIt && ride < 3 : rodeIt;
+const ok = CONTROL === 'no-chute' ? !rodeIt && ride < 3 : rodeIt && pit.ballsAway === 0;
 console.log(`park ${seed}: ${ended}; top speed ${top.toFixed(1)} m/s; ${marks.join(' | ')}; out of the mouth at ${mouthSpeed.toFixed(1)} m/s; put down ${fromPit.toFixed(1)} m from the pit's middle (pit ${BALL_PIT_RADIUS} m)${ok ? '' : ' — FAILED'}`);
 console.log(`   ${ballLine}`);
+console.log(`   ${homeLine}`);
 for (const w of warnings.filter((w) => w.includes('ginormous slide'))) console.log(`   said: ${w}`);
 if (CONTROL === 'no-chute') {
   console.log(ok ? 'control: with no chute she came out of it at once, as she must' : 'CONTROL FAILED: with no chute she still rode it');
