@@ -26,5 +26,11 @@ Push policy: the PR branch is pushed deliberately (each push cancels CI); WIP ba
   Needs the far model re-exported with an edge loop at the knot (3D Artist).
 - solids clause 2 (shard 3): RiPika statue hull roofs her ears, 0.40 m over drawn. 'mesh' and
   per-piece hulls both made it 0.97 m (2 places). Not diagnosed.
-- hop-clearance (shard 1): at 40 deg she walks onto 0.645/0.665 m walls. Gating the stepUp footing
-  witness on floor normal did NOT change it. Not diagnosed.
+- radial-hop (shard 1): 12 fps standing hop lands 1.09-1.26 cm off (tol 1 cm).
+- deck-fallthrough (shard 1): falls through ramps at 12-15 fps. Engine.
+- tap-dash (shard 19): dashes up to 5.93 s vs 4.35 s; pets 100 m behind.
+
+## Also done since
+- hop-clearance: rig judges the step where she went up (terrain rises along the wall). Green; proved red.
+- shard 2's tap-open-ground moved to shard 19 (shard 2 at 1528/1591 s).
+- PR body lists everything (fixed / still red).
