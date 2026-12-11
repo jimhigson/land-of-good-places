@@ -108,6 +108,22 @@ const STUCK_SECONDS = 1.8;
 const PROGRESS_EPSILON = 0.12;
 
 /**
+ * **Held up this long, she re-plans from where she is** — once per stall,
+ * well before {@link STUCK_SECONDS}: the usual navigation rule, a route
+ * re-found when the walker is not getting along it. A route is a line from
+ * where she was; knocked off it — a child she ran into at a dash, a shove —
+ * the straight line from where she is now to the same waypoint can run into
+ * something the route went round. check:tap-dash, 11 Dec 2026, seed 0's
+ * longest dash: knocked 0.2 m off by a child at 71 m/s, her next waypoint was
+ * behind a railway bridge's edge from there, and she pressed into it at a walk
+ * for 1.8 s until the stuck rescue re-planned. Unlike that rescue, it leaves
+ * the stall clock running and the journey's dash as it was judged: the same
+ * walk, round something, so a walk no route gets her out of still gives up
+ * exactly when it did.
+ */
+const REPLAN_SECONDS = 0.4;
+
+/**
  * Attempts at a fresh route before a stuck walk is abandoned.
  *
  * One, not none, because the commonest reason a good route stops working is a
@@ -192,6 +208,10 @@ export class TapNavigator implements GameSystem {
   private routeLength = 0;
   private routeIndex = 0;
   private replansLeft = 0;
+  /** Whether this stall ({@link sinceProgress}) has had its early re-plan ({@link REPLAN_SECONDS}). */
+  private replannedThisStall = false;
+  /** The route on its way ({@link request}) is that early re-plan's, so its landing keeps the stall clock and the dash. */
+  private replanAsked = false;
   /**
    * Her route, asked of {@link routes} and written into {@link route} when it
    * is answered. While it is {@link RouteRequest.pending} the route is empty
@@ -471,8 +491,10 @@ export class TapNavigator implements GameSystem {
     if (legDistance < this.bestDistance - PROGRESS_EPSILON) {
       this.bestDistance = legDistance;
       this.sinceProgress = 0;
+      this.replannedThisStall = false;
     } else {
       this.sinceProgress += dt;
+      if (this.sinceProgress > REPLAN_SECONDS && !this.replannedThisStall && this.routeLength > 0) this.replanFromHere();
       if (this.sinceProgress > STUCK_SECONDS && !this.rescue()) {
         // Wedged against something no route gets round. Let go gracefully
         // rather than shivering against the wall, which is what a jittering
@@ -552,6 +574,7 @@ export class TapNavigator implements GameSystem {
    * for a tap, which arrives between frames, usually the very next frame.
    */
   private planRoute(): void {
+    this.replanAsked = false;
     this.routeIndex = 0;
     this.routeLength = 0;
     const { x, y, z } = this.player.position;
@@ -610,12 +633,20 @@ export class TapNavigator implements GameSystem {
   private routeLanded(): void {
     this.request.status = 'idle';
     this.takeRoute(this.request.count, this.request.reachedGoal, this.request.endY);
+    if (this.replanAsked) {
+      // The early re-plan's ({@link REPLAN_SECONDS}): the same walk, so the
+      // stall clock runs on and the dash stays as judged.
+      this.replanAsked = false;
+      this.bestDistance = this.legDistance();
+      return;
+    }
     this.beginLeg();
     this.planDash(this.scripted !== null);
   }
 
   /** Forgets a route asked for and not yet answered — the walk it was for is over. */
   private forgetRoute(): void {
+    this.replanAsked = false;
     if (this.routes) this.routes.cancel(this.request);
     else this.request.status = 'idle';
   }
@@ -626,6 +657,18 @@ export class TapNavigator implements GameSystem {
    * Returns false when there is nothing left to try, which is the caller's cue
    * to give the character back to the child.
    */
+  /**
+   * The early re-plan ({@link REPLAN_SECONDS}): a fresh route from where she
+   * stands, walked from its first waypoint. Not a {@link rescue} — no attempt
+   * spent, the stall clock left running, the dash left as judged.
+   */
+  private replanFromHere(): void {
+    this.replannedThisStall = true;
+    this.planRoute();
+    this.replanAsked = this.request.pending;
+    this.bestDistance = this.legDistance();
+  }
+
   private rescue(): boolean {
     if (this.replansLeft <= 0) return false;
 
@@ -640,6 +683,7 @@ export class TapNavigator implements GameSystem {
   private beginLeg(): void {
     this.bestDistance = this.legDistance();
     this.sinceProgress = 0;
+    this.replannedThisStall = false;
   }
 
   /**
