@@ -55,3 +55,17 @@ away) fixed in ae63dbd58 and re-run green with the canonical file. tsc, typechec
   1.21 m and 2r5's unjoined paving arise in the built raster: stays at acceptance.
 - poi.stranded, built-the-park-asked-for: global by nature.
 - coplanar, lawn holes, castle-towers, paving under solid: not investigated.
+
+## Follow-up: check:exits red on #895 (11 Dec)
+Reproduced locally (5 problems, 7 min). Two causes, neither from placement:
+- **Train let go between platforms, pets on the railway** — the parade, not the train or the plan. Six
+  companions out of her backpack onto a 3.6 m run formed up on seed 5's platform 0 (-37.94, -20.08);
+  the four whose place was past its end were all aimed at its end and `placeAt`'s room search (up to 3 m,
+  blind to the railway) put two of them on the line. Fix: `Parade.disembark` sends past-the-end members
+  into her backpack as `catchUpAfterTeleport` does; `waitForItsPlace` holds them at their place.
+- **3 off-lattice put-downs** (hotel tower, a mini-game booth, reptile house): inherent pockets — the rule
+  finds a fit inside a booth's hollow / a building trimesh's crevice. Same on main: main's own park with
+  the park sweep at stride 3 (scratch `EXITS_STRIDE`) fails 6 (4 hotel, 2 reptile house). No placement
+  nudge removes them; nudging only moves the building off the sweep's sample grid. Jim's 11 Dec rule says
+  no game change for these: reported back for a decision (options: put-down rejects a spot she cannot
+  step 1.5 m from, in dismount.ts; or fill the hollows).
