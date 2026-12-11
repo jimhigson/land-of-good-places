@@ -49,6 +49,13 @@
  * 3. **Up every deck she can climb, she gets to the top**: every gradient up to
  *    1.1 (47.7°, under her 50°). Steeper than her climb is reported every run
  *    (how far up she got), not asserted — that is her climb, not a fall.
+ *    **Up a deck steeper than her climb, sliding back off its foot is
+ *    correct** (Jim, 11 Dec 2026: *"Yes, accept sliding back"*): the run ends
+ *    the frame she is back past its foot, counted in the "slid back" column.
+ *    Before, she then fell the 6 m to the ground, walked on under the deck —
+ *    round its end, not through it — and clause 1 called her lost. Clause 1
+ *    still asks every frame up to that one: her feet over the deck and under
+ *    its surface is her through it, wherever she is on it.
  * 4. **A hole in the deck**, 0.1 to 0.5 m wide, at 0.3: narrower than she is,
  *    so she runs over it, never down it, and still gets to the top. (It was a
  *    latent hole in the old sample's sub-stepping; for a body it is a gap in
@@ -160,10 +167,12 @@ interface Tally {
   /** Runs, pushed straight along the deck, that left it by a side. */
   veered: number;
   firstVeered: string | null;
+  /** Up runs, on a deck steeper than her climb, that slid back off its foot: correct (clause 3). */
+  slidBack: number;
 }
 
 function newTally(): Tally {
-  return { runs: 0, lost: 0, deepest: 0, firstLost: null, upRuns: 0, topped: 0, furthestUp: 0, downRuns: 0, bottomed: 0, firstStuck: null, veered: 0, firstVeered: null };
+  return { runs: 0, lost: 0, deepest: 0, firstLost: null, upRuns: 0, topped: 0, furthestUp: 0, downRuns: 0, bottomed: 0, firstStuck: null, veered: 0, firstVeered: null, slidBack: 0 };
 }
 
 /** Every run on one deck: one world, one child, teleported for each. */
@@ -225,6 +234,12 @@ function sweep(x0: number, gradient: number, holeWidth = 0, tally = newTally()):
               arrived = true;
               break;
             }
+            // Back past the foot of a deck she cannot climb: she slid back off
+            // it, on it to the last frame (clause 1 asked every one). Done.
+            if (up && gradient > CLIMB_LIMIT && m.a < deck.a0) {
+              tally.slidBack += 1;
+              break;
+            }
             if (!m.over && m.a <= deck.a1 && m.a >= deck.a0) {
               // Off a side, pushed straight along it: something turned her walk.
               tally.veered += 1;
@@ -283,14 +298,14 @@ console.log(
   `  a slab ${DECK_THICKNESS} m thick, ${2 * DECK_HALF_WIDTH} m wide, ${DECK_CLEARANCE} m over the ground; ` +
     `${DELTAS.map((d) => `${(1 / d).toFixed(0)}`).join('/')} fps x ${PHASES.length} phases x walk/sprint x up/down; her climb ${DEFAULT_RULES.maxClimbDeg} deg = gradient ${CLIMB_LIMIT.toFixed(3)}\n`,
 );
-console.log('  where       gradient   lost/runs  deepest under   up: topped/runs furthest   down: bottomed/runs  off a side');
+console.log('  where       gradient   lost/runs  deepest under   up: topped/runs furthest   down: bottomed/runs  off a side  slid back');
 
 function report(where: string, gradient: number, t: Tally, label = gradient.toFixed(3)): void {
   const steep = gradient > MUST_CLIMB;
   console.log(
     `  ${where.padEnd(10)}  ${label.padStart(8)}   ${String(t.lost).padStart(4)}/${String(t.runs).padEnd(4)}  ${t.deepest.toFixed(4).padStart(9)} m     ` +
       `${String(t.topped).padStart(4)}/${String(t.upRuns).padEnd(4)} ${(t.furthestUp * 100).toFixed(0).padStart(4)}%` +
-      `   ${String(t.bottomed).padStart(4)}/${String(t.downRuns).padEnd(4)}  ${String(t.veered).padStart(3)}${steep ? '   (up: over her climb, not asserted)' : ''}`,
+      `   ${String(t.bottomed).padStart(4)}/${String(t.downRuns).padEnd(4)}  ${String(t.veered).padStart(3)}  ${String(t.slidBack).padStart(9)}${steep ? '   (up: over her climb, not asserted; sliding back off its foot is correct)' : ''}`,
   );
   if (t.veered > 0) problems.push(`${t.veered} of ${t.runs} runs left the deck by its side: ${t.firstVeered}`);
   if (t.lost > 0) problems.push(`she lost the deck (${t.lost} of ${t.runs} runs): ${t.firstLost}`);
