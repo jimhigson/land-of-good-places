@@ -20,7 +20,7 @@ import { placeOnSphere, terrainHeight } from './terrain';
 import { isOnPath } from './pathGraph';
 import { PATH_KERB_OVERHANG } from '../core/constants';
 import { clearOfCruiser, clearOfRailway } from './Scenery';
-import type { CollisionWorld } from './Collision';
+import type { Physics } from '../physics/Physics';
 import {
   LARGE_HEAD_SCALE,
   LARGE_STEM_SCALE,
@@ -143,7 +143,7 @@ const SIZE_SEED = 0x1a3e07;
  *
  * They exist for one reason beyond the modelling: to ask {@link
  * clearOfCruiser} whether the Sky Cruiser's car passes low over a spot before
- * a flower is planted there, and now {@link clearOfRailway} and the collision
+ * a flower is planted there, and now {@link clearOfRailway} and the physics
  * world the same question. Every other scattered thing in the park already
  * asked them — trees, bushes, hiding walls, lamp posts — and the meadow was
  * the one population that never did. Measured on seed 11: the car flies
@@ -245,9 +245,9 @@ export class Flowers implements GameSystem {
   private readonly scratchColour = new Color();
 
   /**
-   * **The collision world as it stands when the meadow is sown** — the one
-   * owner of "is this ground already taken", asked instead of the meadow
-   * keeping its own list of what to avoid.
+   * **The physics world as it stands when the meadow is sown** — the one
+   * owner of "is this ground already taken" (`Physics.groundClear`), asked
+   * instead of the meadow keeping its own list of what to avoid.
    *
    * This is #502's answer for bushes, adopted here for the same reason and
    * with the same honesty about its reach: `World` builds `Garden` and
@@ -259,10 +259,10 @@ export class Flowers implements GameSystem {
    * The three things built later that a flower must still avoid are asked of
    * their own owners in {@link pickSpawnPoint}, exactly as they always were.
    */
-  private readonly collision: CollisionWorld;
+  private readonly physics: Physics;
 
-  constructor(collision: CollisionWorld) {
-    this.collision = collision;
+  constructor(physics: Physics) {
+    this.physics = physics;
     this.group.name = 'flowers';
 
     // Which slots are large is settled before anything is planted, because the
@@ -619,11 +619,11 @@ export class Flowers implements GameSystem {
     // The meadow never asked it, and a flower duly grew out of the ballast
     // on pool seed 225 — see {@link clearOfRailway}.
     if (!clearOfRailway(x, z, WIDEST_FLOWER)) return false;
-    // And anything solid already standing here — see {@link collision}. A
-    // refusal drops the candidate rather than nudging it: a flower is
-    // decoration and has no claim on ground something solid already holds
-    // (#502's words, for the bushes this follows).
-    if (!this.collision.isClearCircle(x, z, WIDEST_FLOWER)) return false;
+    // And anything solid already standing here, as tall as a flower — see
+    // {@link collision}. A refusal drops the candidate rather than nudging it:
+    // a flower is decoration and has no claim on ground something solid
+    // already holds (#502's words, for the bushes this follows).
+    if (!this.physics.groundClear(x, z, WIDEST_FLOWER, TALLEST_FLOWER)) return false;
     return true;
   }
 
@@ -704,7 +704,7 @@ export class Flowers implements GameSystem {
    * is the same shape as {@link keepClearOfTapZones}, which the train's
    * platforms have always arrived through, and it is deliberately a *replant*
    * rather than a nudge: the flower is drawn a whole new spot through
-   * {@link pickSpawnPoint}, which now puts it to a collision world holding the
+   * {@link pickSpawnPoint}, which now puts it to a physics world holding the
    * entire park.
    */
   settleAgainstTheFinishedPark(): void {
@@ -713,8 +713,8 @@ export class Flowers implements GameSystem {
       const z = this.posZ[i] ?? 0;
       // **The same question the sowing asked**, not a subset of it — see
       // {@link acceptableSpot}. Paving in particular is laid after the meadow,
-      // so `isClearCircle` alone (paving carries no collider, a child walks on
-      // it) could never see a kerb built under a flower.
+      // and the ground alone (paving is not solid, a child walks on it) could
+      // never see a kerb built under a flower.
       if (this.acceptableSpot(x, z)) continue;
       this.spawnAt(i, true);
       this.writeMatrix(i);

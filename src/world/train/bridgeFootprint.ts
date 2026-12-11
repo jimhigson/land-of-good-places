@@ -4,7 +4,7 @@ import { BRIDGE_RISE, DECK_HALF_LENGTH } from './clearance';
 import { ENTRANCE_RAMP } from '../building/layout';
 import { GARDEN_PLAY_BOUNDARY } from '../boundary';
 import { clearOfPlots } from '../parkLayout';
-import type { CollisionWorld } from '../Collision';
+import type { Physics } from '../../physics/Physics';
 import { PATH_KERB_OVERHANG, PLAYER_RADIUS, SPRINT_PEAK_GRADE_BUDGET } from '../../core/constants';
 
 /**
@@ -33,7 +33,7 @@ import { PATH_KERB_OVERHANG, PLAYER_RADIUS, SPRINT_PEAK_GRADE_BUDGET } from '../
  * constructor — by then `World`'s build order (see `World.ts`'s own
  * comments) has already registered the boundary, every garden wall and
  * tree, every lamp post, the castle, the hotel, every stall and the water-
- * fight dressing with the shared `CollisionWorld`. Passing `real` here is
+ * fight dressing in the shared physics world. Passing `real` here is
  * what turns this from "check two or three hand-picked obstacle classes"
  * into "check whatever is actually there" — Jim, 22 August 2026: *"the
  * procgen should backtrack on collisions and make some different decisions
@@ -41,13 +41,13 @@ import { PATH_KERB_OVERHANG, PLAYER_RADIUS, SPRINT_PEAK_GRADE_BUDGET } from '../
  * is that backtracking: for each crossing, walk the width down, and try
  * shifting the deck sideways along the crossing, until a configuration is
  * found whose deck and at least one ramp genuinely clear
- * `collision.isClearCircle` — the identical planning query
- * `coaster/pylons.ts` already asks the same collision world for its own
+ * `Physics.groundClear` — the identical planning query
+ * `coaster/pylons.ts` already asks the same physics world for its own
  * pylon spots — rather than shrinking to a hard floor and shipping whatever
  * that floor happens to land on (issues #317 and #319: exactly that floor,
  * hit and shipped anyway, on 14 crossings across 5 seeds).
  *
- * The one obstacle class that genuinely *cannot* be asked of `real.collision`
+ * The one obstacle class that genuinely *cannot* be asked of `real.physics`
  * even on the late call is the rail's own exclusion fence: `fence.ts` builds
  * it **after** this planner runs, seamed around whatever footprint this
  * function returns, so at plan time it does not exist as a collider yet.
@@ -162,9 +162,9 @@ export const RAMP_CLEARANCE = 2.0;
  * Ordinary safety stride a ramp's own edge keeps past `GARDEN_PLAY_BOUNDARY`
  * in the early, conservative (no `real` world) reservation pass — see this
  * file's own header on the two calling conventions. The late, real pass
- * below does not use this at all: the boundary is a real, registered wall by
- * the time that pass runs, so it is simply one more thing
- * `collision.isClearCircle` already refuses to stand near.
+ * below does not use this at all: the boundary is a real, solid wall by the
+ * time that pass runs, so it is simply one more thing `Physics.groundClear`
+ * already refuses to stand near.
  */
 const RAMP_BOUNDARY_MARGIN = 1.5;
 
@@ -313,8 +313,8 @@ export const WIDTH_STEP = 0.5;
 export const SAMPLE_TS: readonly number[] = [-1, -0.9, -0.5, -0.45, 0, 0.45, 0.5, 0.9, 1];
 
 /**
- * How much real daylight a probe needs past whatever `real.collision` has
- * registered, on top of a walker's own body — smaller than the old
+ * How much real daylight a probe needs past whatever `real.physics` holds,
+ * on top of a walker's own body — smaller than the old
  * hand-picked margins (`RAMP_PLOT_MARGIN`, `RAMP_BOUNDARY_MARGIN`) because
  * this is now checking a real, exact collider rather than a proxy
  * (`boundingRadius`, `distanceToEdge` against a spline) that itself already
@@ -405,8 +405,8 @@ export const MIN_RAMP_RUN = WALKABLE_FLOOR + WALKABLE_MARGIN;
 export const MIN_BRIDGE_HALF_LENGTH = DECK_HALF_LENGTH + MIN_RAMP_RUN;
 
 /**
- * What the late, real pass needs from the caller: the actual collision
- * world to query, and — the last lever before giving up on a crossing
+ * What the late, real pass needs from the caller: the physics world to
+ * query, and — the last lever before giving up on a crossing
  * entirely — a way to fell a real, felt tree that turns out to be the one
  * thing standing in an otherwise-clear candidate's way, exactly the lever
  * `coaster/pylons.ts` already uses for its own placement search (issue
@@ -414,7 +414,7 @@ export const MIN_BRIDGE_HALF_LENGTH = DECK_HALF_LENGTH + MIN_RAMP_RUN;
  * the conservative reservation instead (see this file's own header).
  */
 export interface RealWorldQuery {
-  readonly collision: CollisionWorld;
+  readonly physics: Physics;
   /**
    * How far (x, z) stands from the solved rail corridor — `plan.ts`'s
    * `distanceToRailCorridor`, **handed in rather than imported**.

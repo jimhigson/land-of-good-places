@@ -1,0 +1,502 @@
+/**
+ * **A child sliding down the ginormous slide, as bodies the physics moves.**
+ *
+ * She is three pieces — her legs, her middle (arms and backpack with it) and
+ * her head (hair and hat with it) — each one solid in the shape of the part of
+ * her that is drawn, joined at the hips and the neck. That is a ragdoll, the
+ * way most games do a body that falls or slides: the planet pulls each piece
+ * down the chute, the chute holds them in and rubs, the air slows them, and
+ * where the trough curves under her she bends with it instead of lying across
+ * it like a plank (Jim, 8 December 2026: *"it seems reasonable for the rider's
+ * body to not be totally rigid … our physics engine supports joints, so that's
+ * the answer"*). The joints are springy, not limp: they pull her back towards
+ * lying straight, as a child holds herself on a slide.
+ *
+ * **And she pushes herself along when she is slow** (Jim, the same day:
+ * *"should be self-propelled under a certain speed"*). The chute's top runs
+ * level along the castle roof before it tips down, on every park, and a child
+ * on a level slide shoves herself along with her hands; so does she, up to
+ * {@link SLIDE_PUSH_BELOW}. Above that the slope carries her and she lets it.
+ *
+ * The ride reads where along the chute she is ({@link SlideBody.t}), how fast
+ * ({@link SlideBody.speed}), and lays her drawn self where the pieces are
+ * ({@link SlideBody.pose}).
+ */
+import { Matrix4, Quaternion, Vector3, type Object3D } from 'three';
+import type { BufferAttribute, Mesh } from 'three';
+import type { Physics, RigidBody } from '../../physics/Physics';
+import { SLIDER_GROUPS } from '../../physics/Physics';
+import { SlideFrame, type SlideRide } from '../building/SlideRide';
+import { upFor } from '../up';
+
+/** The planet's pull, m/s². The same as hers on foot (`GRAVITY`). */
+const PULL = 9.81;
+
+/**
+ * **How firmly she keeps her feet pointing down the slide**, with her hands on
+ * its sides as a child does: turned off it by an angle, she turns back at this
+ * many radians per second per second for each radian, damped by
+ * {@link STEER_DAMPING}. Left to itself the physics turned her up to 36° in the
+ * trough on park 5, and feet first is how she rides (Jim, 6 August 2026).
+ * Where across the trough she rides is still the physics' alone.
+ */
+const STEER_STIFFNESS = 30;
+const STEER_DAMPING = 8;
+
+/** How far ahead the slide's turn under her is read, metres. */
+const TURN_PROBE = 0.25;
+
+/** How fast she pushes herself along, m/s: below this she shoves, above it she rides. */
+export const SLIDE_PUSH_BELOW = 4;
+
+/** How hard she shoves, m/s²: from a standing start, about a second to full push. */
+export const SLIDE_PUSH = 3;
+
+/** How much the chute rubs: a child in shorts on plastic. */
+export const SLIDE_FRICTION = 0.05;
+
+/** How much the air slows her, per metre: the faster she goes, the more. */
+export const SLIDE_AIR = 0.015;
+
+/**
+ * How far her solid pieces stand out from her drawn skin, metres: the gap the
+ * chute keeps from what you can see of her, so no part of her is ever drawn
+ * into it.
+ */
+const SKIN_OUT = 0.03;
+
+/**
+ * **How firmly she holds herself straight**: her hips and neck spring back
+ * towards how she lay down, at this many radians per second per second for
+ * each radian bent, damped by {@link HOLD_DAMPING}. Firm enough that she does
+ * not fold up, soft enough that a curve in the trough bends her.
+ */
+const HOLD_STIFFNESS = 300;
+const HOLD_DAMPING = 30;
+
+/**
+ * **What each piece of her weighs, kg**: a six-year-old's 21 kg, shared the way
+ * a child's is. Not from her drawn size: as drawn she is a chibi, and her head
+ * alone came out at 60% of her, swinging the rest of her about.
+ */
+const PIECE_MASS: Readonly<Record<PieceName, number>> = { legs: 7, middle: 10, head: 4 };
+
+/** How quickly her pieces stop tumbling, per second: a child lying still, not a ball rolling. */
+const TUMBLE_DAMPING = 4;
+
+/** How finely the chute's line is sampled to find where she is along it, per metre. */
+const SAMPLES_PER_METRE = 20;
+
+export interface SlideTuning {
+  readonly push: number;
+  readonly pushBelow: number;
+  readonly friction: number;
+  readonly air: number;
+}
+
+export const SLIDE_TUNING: SlideTuning = {
+  push: SLIDE_PUSH,
+  pushBelow: SLIDE_PUSH_BELOW,
+  friction: SLIDE_FRICTION,
+  air: SLIDE_AIR,
+};
+
+/** Her drawn self, as the ride lays it: the whole of her, and the parts that bend. */
+export interface SlideRider {
+  /** All of her: placed by the ride. */
+  readonly group: Object3D;
+  /** Her body's own root, under which everything of her is drawn. */
+  readonly root: Object3D;
+  readonly head: Object3D;
+  readonly leftLeg: Object3D;
+  readonly rightLeg: Object3D;
+}
+
+type PieceName = 'legs' | 'middle' | 'head';
+
+interface Piece {
+  readonly name: PieceName;
+  readonly body: RigidBody;
+}
+
+/**
+ * A drawn part that goes with a piece: where it was in that piece and how it
+ * was turned as she lay down, and its parent's place within her.
+ */
+interface Bend {
+  readonly part: Object3D;
+  readonly piece: Piece;
+  /** Its own turn as she lay down. */
+  readonly rest: Quaternion;
+  /** Its own place as she lay down: where it goes back to when she gets out. */
+  readonly restAt: Vector3;
+  /** Its pivot, in the piece's own axes, from the piece's middle. */
+  readonly inPiece: Vector3;
+  /** Its parent's turn relative to her whole self, as she lay down. */
+  readonly parentInHer: Quaternion;
+  /** From her whole self's axes into its parent's: her `group` to its parent, inverted. */
+  readonly herToParent: Matrix4;
+}
+
+const _up = /* @__PURE__ */ new Vector3();
+const _here = /* @__PURE__ */ new Vector3();
+const _off = /* @__PURE__ */ new Vector3();
+const _seg = /* @__PURE__ */ new Vector3();
+const _q = /* @__PURE__ */ new Quaternion();
+const _qa = /* @__PURE__ */ new Quaternion();
+const _qb = /* @__PURE__ */ new Quaternion();
+const _v = /* @__PURE__ */ new Vector3();
+const _feet = /* @__PURE__ */ new Vector3();
+const _back = /* @__PURE__ */ new Vector3();
+const _down = /* @__PURE__ */ new Vector3();
+const _cross = /* @__PURE__ */ new Vector3();
+const _ahead = /* @__PURE__ */ new Vector3();
+const _w = /* @__PURE__ */ new Vector3();
+
+export class SlideBody {
+  private readonly physics: Physics;
+  private readonly slide: SlideRide;
+  private readonly tuning: SlideTuning;
+  private readonly samples: Vector3[];
+  private readonly frame = new SlideFrame();
+  private pieces: Piece[] = [];
+  private middle: Piece | null = null;
+  private legs: Piece | null = null;
+  /**
+   * Her toes, in her legs' own axes from her hips: what says how far down the
+   * chute she is ({@link t}), as the ride has always meant it — the chase
+   * camera lays its chord back from her feet, and she is out when they leave
+   * the mouth. Her hips are half a metre behind them.
+   */
+  private readonly toes = new Vector3();
+  /**
+   * How far ahead of her middle her toes lay as she boarded, metres along the
+   * chute: {@link t} is her middle's place and this. Her middle is her
+   * heaviest piece and the steadiest; her toes, on legs that bend at the hips,
+   * swing a few centimetres a frame, and the chase camera hangs off {@link t}
+   * (`check:pet-slide`: the lens jumped 10.7 mm/frame² against 10).
+   */
+  private toesAhead = 0;
+  private bends: Bend[] = [];
+  /** Where along the chute her middle is, for its frame. */
+  private middleT = 0;
+
+  /** How far down the chute her feet are, 0 at the top to 1 at the mouth. */
+  t = 0;
+  /** How far across the trough her middle is from its centre line, metres (along the frame's right). */
+  across = 0;
+  /** How far her middle is above the trough's centre line, metres (along the frame's up). */
+  lift = 0;
+  /** How fast she is going, m/s. */
+  speed = 0;
+  /** How fast she is going down the chute, m/s (negative if she is sliding back). */
+  along = 0;
+
+  constructor(physics: Physics, slide: SlideRide, tuning: SlideTuning = SLIDE_TUNING) {
+    this.physics = physics;
+    this.slide = slide;
+    this.tuning = tuning;
+    const count = Math.max(2, Math.ceil(slide.length * SAMPLES_PER_METRE));
+    this.samples = Array.from({ length: count + 1 }, (_, i) => slide.pointAt(i / count, new Vector3()).clone());
+  }
+
+  /** True while she is in the chute. */
+  get sliding(): boolean {
+    return this.middle !== null;
+  }
+
+  /** Where her middle is. */
+  position(target: Vector3): Vector3 {
+    const p = this.middle!.body.translation();
+    return target.set(p.x, p.y, p.z);
+  }
+
+  /**
+   * **Lays her in the chute as she is drawn now** — `rider` already placed
+   * lying in it, her feet `t` of the way down — moving down it at `speed`.
+   * Her three pieces are made from her drawn parts where they are.
+   */
+  board(t: number, speed: number, rider: SlideRider): void {
+    this.leave();
+    this.toes.set(0, 0, 0);
+    rider.group.updateMatrixWorld(true);
+    const her = rider.group.getWorldQuaternion(new Quaternion());
+    const herAt = rider.group.getWorldPosition(new Vector3());
+    const hips = rider.leftLeg.getWorldPosition(new Vector3()).add(rider.rightLeg.getWorldPosition(new Vector3())).multiplyScalar(0.5);
+    const neck = rider.head.getWorldPosition(new Vector3());
+    const points: Record<PieceName, number[]> = { legs: [], middle: [], head: [] };
+    rider.root.traverseVisible((node) => {
+      const mesh = node as Partial<Mesh> & Object3D;
+      const position = mesh.isMesh ? (mesh.geometry?.getAttribute('position') as BufferAttribute | undefined) : undefined;
+      if (!position) return;
+      const name = pieceOf(mesh, rider);
+      const list = points[name];
+      for (let i = 0; i < position.count; i += 1) {
+        _v.fromBufferAttribute(position, i).applyMatrix4(mesh.matrixWorld);
+        list.push(_v.x, _v.y, _v.z);
+      }
+    });
+    const origins: Record<PieceName, Vector3> = { legs: hips, middle: herAt, head: neck };
+    const R = this.physics.R;
+    const inverse = her.clone().invert();
+    const made: Partial<Record<PieceName, Piece>> = {};
+    for (const name of ['legs', 'middle', 'head'] as const) {
+      const origin = origins[name];
+      const world = points[name];
+      const local = new Float32Array(world.length);
+      for (let i = 0; i < world.length; i += 3) {
+        _v.set(world[i]! - origin.x, world[i + 1]! - origin.y, world[i + 2]! - origin.z).applyQuaternion(inverse);
+        local[i] = _v.x;
+        local[i + 1] = _v.y;
+        local[i + 2] = _v.z;
+        // Her toes: the furthest of her legs towards her feet (her +z).
+        if (name === 'legs' && _v.z > this.toes.z) this.toes.set(0, 0, _v.z);
+      }
+      const desc = R.ColliderDesc.roundConvexHull(local, SKIN_OUT);
+      if (!desc) throw new Error(`the ginormous slide: her ${name} has no shape to slide on`);
+      desc
+        .setFriction(this.tuning.friction)
+        .setFrictionCombineRule(R.CoefficientCombineRule.Min)
+        .setRestitution(0)
+        .setMass(PIECE_MASS[name])
+        .setCollisionGroups(SLIDER_GROUPS);
+      const { body } = this.physics.addFreeBody(origin.x, origin.y, origin.z, her, desc, 'a child on the slide');
+      body.setAngularDamping(TUMBLE_DAMPING);
+      made[name] = { name, body };
+    }
+    const legs = made.legs!;
+    const middle = made.middle!;
+    const head = made.head!;
+    this.join(middle, legs, hips, her);
+    this.join(middle, head, neck, her);
+    this.pieces = [legs, middle, head];
+    this.middle = middle;
+    this.legs = legs;
+    const herInverse = rider.group.matrixWorld.clone().invert();
+    this.bends = [rider.leftLeg, rider.rightLeg, rider.head].map((part) => {
+      const piece = part === rider.head ? head : legs;
+      const origin = origins[piece.name];
+      return {
+        part,
+        piece,
+        rest: part.quaternion.clone(),
+        restAt: part.position.clone(),
+        inPiece: part.getWorldPosition(new Vector3()).sub(origin).applyQuaternion(inverse),
+        parentInHer: inverse.clone().multiply(part.parent!.getWorldQuaternion(new Quaternion())),
+        herToParent: herInverse.clone().multiply(part.parent!.matrixWorld).invert(),
+      };
+    });
+    const tangent = this.slide.tangentAt(t, new Vector3());
+    for (const piece of this.pieces) {
+      piece.body.setLinvel({ x: tangent.x * speed, y: tangent.y * speed, z: tangent.z * speed }, true);
+    }
+    this.t = t;
+    this.middleT = t;
+    this.toesAhead = 0;
+    this.speed = speed;
+    this.along = speed;
+    // Where her toes and her middle lie along the chute as she boards, once.
+    {
+      const at = legs.body.translation();
+      const turn = legs.body.rotation();
+      _here.copy(this.toes).applyQuaternion(_q.set(turn.x, turn.y, turn.z, turn.w)).add(_v.set(at.x, at.y, at.z));
+      const toesT = this.nearestT(_here, t);
+      const m = middle.body.translation();
+      this.middleT = this.nearestT(_here.set(m.x, m.y, m.z), t);
+      this.toesAhead = (toesT - this.middleT) * this.slide.length;
+    }
+    this.follow();
+  }
+
+  /** Joins `piece` to `middle` at `at`, as she lay down, springing back to it. */
+  private join(middle: Piece, piece: Piece, at: Vector3, her: Quaternion): void {
+    const R = this.physics.R;
+    const inverse = her.clone().invert();
+    const m = middle.body.translation();
+    const p = piece.body.translation();
+    const inMiddle = _v.set(at.x - m.x, at.y - m.y, at.z - m.z).applyQuaternion(inverse).clone(); // flat-ok: a 3-D offset from one body to the joint, turned into her own frame; no height in it
+    const inPiece = new Vector3(at.x - p.x, at.y - p.y, at.z - p.z).applyQuaternion(inverse); // flat-ok: as `inMiddle` above
+    const joint = this.physics.world.createImpulseJoint(R.JointData.spherical(inMiddle, inPiece), middle.body, piece.body, true);
+    joint.setContactsEnabled(false);
+    // **Springing back to straight**, about all three of its turns. Asked of
+    // the joint set directly: the library hands a ball joint back as its
+    // generic kind, which has no spring to set (`type()` reports 6 where a ball
+    // is 5, so `ImpulseJoint.newTyped` picks the wrong class), though the
+    // joint itself is a ball and takes one. Measured: a bend of 0.15 rad is
+    // back to 0.006 in two thirds of a second, where without it the same push
+    // folds on to 1.8 rad.
+    const set = (joint as unknown as { rawSet: { jointConfigureMotorPosition(...args: number[]): void } }).rawSet;
+    for (const axis of [R.JointAxis.AngX, R.JointAxis.AngY, R.JointAxis.AngZ]) {
+      set.jointConfigureMotorPosition(joint.handle, axis, 0, HOLD_STIFFNESS, HOLD_DAMPING);
+    }
+  }
+
+  /**
+   * **Before the world steps:** the pull of the planet on every piece of her,
+   * the air, and her own push if she is slow. `dt` is the step the world is
+   * about to take.
+   */
+  drive(dt: number): void {
+    if (!this.middle || dt <= 0) return;
+    const frame = this.slide.frameAt(this.middleT, this.frame);
+    const v = this.middle.body.linvel();
+    const along = v.x * frame.tangent.x + v.y * frame.tangent.y + v.z * frame.tangent.z;
+    const shove = along < this.tuning.pushBelow ? Math.min(this.tuning.push * dt, this.tuning.pushBelow - along) : 0;
+    for (const { body } of this.pieces) {
+      const p = body.translation();
+      const w = body.linvel();
+      upFor(p.x, p.y, p.z, _up);
+      let vx = w.x - _up.x * PULL * dt + frame.tangent.x * shove;
+      let vy = w.y - _up.y * PULL * dt + frame.tangent.y * shove;
+      let vz = w.z - _up.z * PULL * dt + frame.tangent.z * shove;
+      const speed = Math.hypot(vx, vy, vz);
+      const keep = 1 / (1 + this.tuning.air * speed * dt);
+      vx *= keep;
+      vy *= keep;
+      vz *= keep;
+      body.setLinvel({ x: vx, y: vy, z: vz }, true);
+    }
+    // And her feet kept pointing down the slide: how far she has turned from it
+    // about her own back's normal — on a bend she lies tipped up the trough's
+    // wall, so that and not the trough's up is the axis she turns about — and
+    // how fast she is turning, steered back.
+    const r = this.middle.body.rotation();
+    _q.set(r.x, r.y, r.z, r.w);
+    _back.set(0, 1, 0).applyQuaternion(_q); // flat-ok: her body's own +Y (its back's normal) turned by its own rotation, an object-local axis
+    _feet.set(0, 0, 1).applyQuaternion(_q);
+    _down.copy(frame.tangent).addScaledVector(_back, -frame.tangent.dot(_back)).normalize();
+    const turned = Math.atan2(_cross.crossVectors(_down, _feet).dot(_back), _down.dot(_feet));
+    // How fast she turns **against the slide**, which itself turns under her
+    // on a bend: damping her absolute turning instead held her back from
+    // turning with it, and she settled 18° behind on park 5's bends.
+    const ahead = Math.min(1, this.middleT + TURN_PROBE / this.slide.length);
+    this.slide.tangentAt(ahead, _ahead);
+    const slideTurns = _cross.crossVectors(frame.tangent, _ahead).dot(_back) * (along / ((ahead - this.middleT) * this.slide.length || 1));
+    const spin = this.middle.body.angvel();
+    const turning = spin.x * _back.x + spin.y * _back.y + spin.z * _back.z - slideTurns;
+    const steer = -(STEER_STIFFNESS * turned + STEER_DAMPING * turning) * dt;
+    this.middle.body.setAngvel(
+      { x: spin.x + _back.x * steer, y: spin.y + _back.y * steer, z: spin.z + _back.z * steer },
+      true,
+    );
+  }
+
+  /** **After the world has stepped:** where along the chute she got to. */
+  follow(): void {
+    const middle = this.middle;
+    const legs = this.legs;
+    if (!middle || !legs) return;
+    const p = middle.body.translation();
+    this.middleT = this.nearestT(_here.set(p.x, p.y, p.z), this.middleT);
+    this.t = Math.min(1, this.middleT + this.toesAhead / this.slide.length);
+    const frame = this.slide.frameAt(this.middleT, this.frame);
+    _off.copy(_here).sub(frame.position);
+    this.across = _off.dot(frame.right);
+    this.lift = _off.dot(frame.up);
+    const v = middle.body.linvel();
+    this.speed = Math.hypot(v.x, v.y, v.z);
+    this.along = v.x * frame.tangent.x + v.y * frame.tangent.y + v.z * frame.tangent.z;
+  }
+
+  /** How far her middle is from the chute's centre line, metres. */
+  get offLine(): number {
+    return Math.hypot(this.across, this.lift);
+  }
+
+  /**
+   * **Lays her drawn self where her pieces are**: all of her with her middle,
+   * and her legs and head turned at the hips and neck as far as theirs are
+   * from her middle's. Hands back where she is and how she is turned, for the
+   * ride to place her with; the bends are written onto her parts. Called after
+   * her own pose for the frame, which this turns her legs and head on from.
+   */
+  pose(position: Vector3, orientation: Quaternion): void {
+    const middle = this.middle;
+    if (!middle) return;
+    const p = middle.body.translation();
+    const r = middle.body.rotation();
+    position.set(p.x, p.y, p.z);
+    orientation.set(r.x, r.y, r.z, r.w);
+    const herInverse = _qa.copy(orientation).invert();
+    for (const bend of this.bends) {
+      const q = bend.piece.body.rotation();
+      const at = bend.piece.body.translation();
+      // The piece's turn against her middle's, in her own axes …
+      _q.set(q.x, q.y, q.z, q.w).premultiply(herInverse);
+      // … carried into the part's parent's axes, and laid on the part as it lay.
+      _qb.copy(bend.parentInHer).invert().multiply(_q).multiply(bend.parentInHer);
+      bend.part.quaternion.copy(_qb).multiply(bend.rest);
+      // And its pivot where the piece carries it: in the world, then in her
+      // axes, then in its parent's. Turning it about its own pivot alone put
+      // a leg's foot 7 cm off its piece at a 50° bend, into the trough.
+      _w.copy(bend.inPiece).applyQuaternion(_q.set(q.x, q.y, q.z, q.w)).add(_v.set(at.x, at.y, at.z));
+      _w.sub(position).applyQuaternion(herInverse).applyMatrix4(bend.herToParent);
+      bend.part.position.copy(_w);
+    }
+  }
+
+  /**
+   * Takes her pieces out of the chute, and puts her legs and head back as
+   * they were on her: her own pose writes their turn only about one axis,
+   * and their place not at all, so a bend left on them would walk off with her.
+   */
+  leave(): void {
+    for (const bend of this.bends) {
+      bend.part.quaternion.copy(bend.rest);
+      bend.part.position.copy(bend.restAt);
+    }
+    for (const piece of this.pieces) this.physics.removeFreeBody(piece.body);
+    this.pieces = [];
+    this.bends = [];
+    this.middle = null;
+    this.legs = null;
+  }
+
+  /**
+   * **How far down the chute `p` is**, 0 to 1: the nearest sample, searched a
+   * little behind and further ahead of `near`, then onto the line between it
+   * and its nearer neighbour. Not the sample alone: that moved in 5 cm steps,
+   * and the chase camera, hung off it, jerked with them.
+   */
+  private nearestT(p: Vector3, near: number): number {
+    const samples = this.samples;
+    const n = samples.length - 1;
+    const from = Math.max(0, Math.floor(near * n) - 2 * SAMPLES_PER_METRE);
+    const to = Math.min(n, Math.ceil(near * n) + 6 * SAMPLES_PER_METRE);
+    let best = Math.max(0, Math.min(n, Math.round(near * n)));
+    let bestD = Infinity;
+    for (let i = from; i <= to; i += 1) {
+      const d = samples[i]!.distanceToSquared(p);
+      if (d < bestD) {
+        bestD = d;
+        best = i;
+      }
+    }
+    let at = best;
+    for (const [a, b] of [
+      [best - 1, best],
+      [best, best + 1],
+    ] as const) {
+      if (a < 0 || b > n) continue;
+      _seg.subVectors(samples[b]!, samples[a]!);
+      const length2 = _seg.lengthSq();
+      if (length2 < 1e-12) continue;
+      const f = _off.subVectors(p, samples[a]!).dot(_seg) / length2;
+      if (f >= 0 && f <= 1) {
+        at = a + f;
+        break;
+      }
+    }
+    return at / n;
+  }
+}
+
+/** Which of her pieces a drawn mesh of her goes with: by which part it hangs from. */
+function pieceOf(mesh: Object3D, rider: SlideRider): PieceName {
+  for (let node: Object3D | null = mesh; node && node !== rider.root; node = node.parent) {
+    if (node === rider.leftLeg || node === rider.rightLeg) return 'legs';
+    if (node === rider.head) return 'head';
+  }
+  return 'middle';
+}
+

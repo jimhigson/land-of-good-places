@@ -438,7 +438,7 @@ function arcForChord(
  * above it, so the one that passes under the camera passes *under* it — some
  * 70° below the axis of a shot whose lower edge is 38° down — and is simply not
  * in the picture, instead of being all of it. A hole in the line was visible
- * from the three trackside cameras, which see the whole line in profile and
+ * from the trackside cameras, which see the whole line in profile and
  * were never the shot the band was protecting. What #507 adds is not a second
  * hole: the bend allowance moves every companion the same way for the same
  * reason, and only ever backwards.

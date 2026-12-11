@@ -427,6 +427,25 @@ function* buildTrainContext(): Generator<number, TrainContext, void> {
  * stand is what {@link crossingSurvivesStationAt} does instead.
  */
 function loopKeepsItsCrossing(route: SolvedRailRoute): boolean {
+  return crossingMiss(route) === null;
+}
+
+/**
+ * **Which clause of {@link loopKeepsItsCrossing} a loop fails, and where** — or
+ * `null` when it keeps its crossing. The same clauses in the same order, so the
+ * "kept no crossing" refusal can say which one stopped it: the gate for the
+ * doorway clause, the pose the loop was grown from (where its bridge had to
+ * fit) for the bridge and destination clauses, and the station's spot for the
+ * station clause. Words only — a place for the layout's nudge was tried and
+ * did not pay (see the train builder in `planSolver.ts`).
+ */
+interface CrossingMiss {
+  readonly clause: 'gate' | 'bridge' | 'stations' | 'destinations';
+  readonly x: number;
+  readonly z: number;
+}
+
+function crossingMiss(route: SolvedRailRoute): CrossingMiss | null {
   // The loop as a polyline, sampled once — the same 720 samples and the same
   // nearest-sample answer `TrainRoute.distanceNear` gives, so this measures the
   // railway the crossing planner will later measure, not a finer or coarser
@@ -492,7 +511,9 @@ function loopKeepsItsCrossing(route: SolvedRailRoute): boolean {
   // unchanged — and sends the search on to the next start pose on the ones that
   // do not. Same reasoning as the two clauses below, which are here for the
   // same reason.
-  if (railDistanceAt(ENTRANCE_GATE_X, ENTRANCE_GATE_Z) < GATE_WALK_RAIL_CLEARANCE) return false;
+  if (railDistanceAt(ENTRANCE_GATE_X, ENTRANCE_GATE_Z) < GATE_WALK_RAIL_CLEARANCE) {
+    return { clause: 'gate', x: ENTRANCE_GATE_X, z: ENTRANCE_GATE_Z };
+  }
 
   const centre: Vec2 = { x: 0, z: 0 };
   const tangent: Vec2 = { x: 0, z: 0 };
@@ -508,7 +529,7 @@ function loopKeepsItsCrossing(route: SolvedRailRoute): boolean {
     -tangent.x,
     railCorridorBlocked(railDistanceAt),
   );
-  if (!fit) return false;
+  if (!fit) return { clause: 'bridge', x: centre.x, z: centre.z };
 
   // 2. Can both stations be placed somewhere that leaves the crossing alone?
   const corridor = chosenCrossingCorridor(centre, tangent);
@@ -524,13 +545,18 @@ function loopKeepsItsCrossing(route: SolvedRailRoute): boolean {
           return (i / samples) * route.length;
         })()
       : 0;
-    if (!crossingSurvivesStationAt(target, route.length, corridor, flatPointAt)) return false;
+    if (!crossingSurvivesStationAt(target, route.length, corridor, flatPointAt)) {
+      const station = route.pointAt(target, { x: 0, z: 0 });
+      return { clause: 'stations', x: station.x, z: station.z };
+    }
   }
 
   // 3. Is every destination on ground the crossing just proved joins up?
-  if (!loopLeavesEveryDestinationOnTheCrossing(xs, zs, centre, fit.dirX, fit.dirZ)) return false;
+  if (!loopLeavesEveryDestinationOnTheCrossing(xs, zs, centre, fit.dirX, fit.dirZ)) {
+    return { clause: 'destinations', x: centre.x, z: centre.z };
+  }
 
-  return true;
+  return null;
 }
 
 
@@ -803,10 +829,12 @@ export function* trainRouteSearch(
     }
   }
   if (unsatisfied) {
+    const miss = crossingMiss(unsatisfied);
     throw new TrainRouteUnsolvable(
       new RailRouteUnsolvable(
         `rail route kept no crossing: every loop the length ladder closed failed loopKeepsItsCrossing ` +
-          `(first: ${unsatisfied.length.toFixed(0)} m, ${unsatisfied.report.satisfyRejects} closed loop(s) refused on its rung)`,
+          `(first: ${unsatisfied.length.toFixed(0)} m, ${unsatisfied.report.satisfyRejects} closed loop(s) refused on its rung` +
+          `${miss ? `; its ${miss.clause} clause failed at (${miss.x.toFixed(1)}, ${miss.z.toFixed(1)})` : ''})`,
         unsatisfied.report,
       ),
       context.cruiserRejections(),

@@ -27,10 +27,13 @@ import {
 import { PALETTE } from '../core/palette';
 import { Rng } from '../core/mathUtils';
 import { grassTexture, pinkStoneTexture } from '../core/textures';
-import { placeOnSphere, terrainHeight, yAtAltitude } from './terrain';
+import { placeOnSphere, terrainHeight, tiltToSphere } from './terrain';
+import { cutRoundHole, type GroundMesh } from './groundHole';
+import { BALL_PIT_WALL_FOOT_RADIUS, BALL_PIT_WALL_SIDES, BALL_PIT_X, BALL_PIT_Z } from './building/layout';
 import { buildPaths } from './pathGraph';
-import type { CollisionWorld } from './Collision';
-import { BOUNDARY_WALL_COLLISION_HALF } from './boundary';
+import type { Physics } from '../physics/Physics';
+import { BOUNDARY_MASONRY_SOLIDS, BOUNDARY_WALL_COLLISION_HALF, BOUNDARY_WALL_OWNER } from './boundary';
+import { upFor } from './up';
 import { ENTRANCE_GATE_HALF_WIDTH, entranceGateFrame } from './entrance/layout';
 import { parkGateFeet } from './entrance/gateArch';
 
@@ -66,13 +69,37 @@ export { BOUNDARY_WALL_COLLISION_HALF };
 
 export class Garden {
   readonly group = new Group();
+  private pathMeshes: Mesh[] = [];
 
-  constructor(collision: CollisionWorld) {
+  constructor(physics: Physics) {
     this.group.name = 'garden';
 
-    this.group.add(buildTerrain());
-    for (const mesh of buildPaths()) this.group.add(mesh);
-    this.group.add(buildBoundaryWall(collision));
+    const terrain = buildTerrain();
+    this.group.add(terrain);
+    // The ground she walks on is the ground she sees: the drawn terrain.
+    physics.solid(terrain, 'mesh', 'ground');
+    this.drawPaths();
+    this.group.add(buildBoundaryWall(physics));
+  }
+
+  /**
+   * **Draw the network again, as the plan now has it.** Only the solver asks:
+   * its desire paving (`procgen/world/desirePaths.ts`) adds streets after this
+   * garden was built, and the park it goes on to decide must stand on the
+   * paving a hydrated park will draw from the start. The paving has no
+   * collider, so nothing but these meshes and the published paving changes.
+   */
+  redrawPaths(): void {
+    for (const mesh of this.pathMeshes) {
+      this.group.remove(mesh);
+      mesh.geometry.dispose();
+    }
+    this.drawPaths();
+  }
+
+  private drawPaths(): void {
+    this.pathMeshes = buildPaths();
+    for (const mesh of this.pathMeshes) this.group.add(mesh);
   }
 }
 
@@ -91,36 +118,25 @@ export class Garden {
 function buildTerrain(): Mesh {
   const rings = TERRAIN_SEGMENTS;
   const segments = 128;
-  const vertexCount = (rings + 1) * (segments + 1);
 
-  const positions = new Float32Array(vertexCount * 3);
-  const uvs = new Float32Array(vertexCount * 2);
-  const colours = new Float32Array(vertexCount * 3);
-  const indices: number[] = [];
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const colours: number[] = [];
 
   const tint = new Color();
   const grass = new Color(PALETTE.grass);
   const grassLight = new Color(PALETTE.grassLight);
   const grassDark = new Color(PALETTE.grassDark);
 
-  for (let ring = 0; ring <= rings; ring += 1) {
-    // Squared distribution puts more detail where the player actually walks.
-    const radius = Math.pow(ring / rings, 1.35) * terrainEdgeRadius();
-    for (let segment = 0; segment <= segments; segment += 1) {
-      const index = ring * (segments + 1) + segment;
-      const angle = (segment / segments) * Math.PI * 2;
-      const x = Math.cos(angle) * radius;
-      const z = Math.sin(angle) * radius;
-      const height = terrainHeight(x, z);
-
-      positions[index * 3] = x;
-      positions[index * 3 + 1] = height;
-      positions[index * 3 + 2] = z;
+  const ground: GroundMesh = {
+    positions,
+    indices: [],
+    addVertex(x, height, z) {
+      positions.push(x, height, z);
 
       // UVs come from world position so the grass tiles at a constant scale
       // instead of smearing out towards the rim.
-      uvs[index * 2] = x / GRASS_TILE_METRES;
-      uvs[index * 2 + 1] = z / GRASS_TILE_METRES;
+      uvs.push(x / GRASS_TILE_METRES, z / GRASS_TILE_METRES);
 
       // High ground catches more light, hollows read cooler and darker.
       const t = height / (TERRAIN_HEIGHT_SCALE * 1.3);
@@ -129,9 +145,19 @@ function buildTerrain(): Mesh {
 
       // A slow wobble breaks up the regularity of the sine hills.
       const wobble = 0.94 + 0.12 * Math.sin(x * 0.31 + z * 0.27);
-      colours[index * 3] = tint.r * wobble;
-      colours[index * 3 + 1] = tint.g * wobble;
-      colours[index * 3 + 2] = tint.b * wobble;
+      colours.push(tint.r * wobble, tint.g * wobble, tint.b * wobble);
+      return positions.length / 3 - 1;
+    },
+  };
+
+  for (let ring = 0; ring <= rings; ring += 1) {
+    // Squared distribution puts more detail where the player actually walks.
+    const radius = Math.pow(ring / rings, 1.35) * terrainEdgeRadius();
+    for (let segment = 0; segment <= segments; segment += 1) {
+      const angle = (segment / segments) * Math.PI * 2;
+      const x = Math.cos(angle) * radius;
+      const z = Math.sin(angle) * radius;
+      ground.addVertex(x, terrainHeight(x, z), z);
     }
   }
 
@@ -142,15 +168,23 @@ function buildTerrain(): Mesh {
       const b = a + 1;
       const c = a + stride;
       const d = c + 1;
-      indices.push(a, b, c, b, d, c);
+      ground.indices.push(a, b, c, b, d, c);
     }
   }
 
+  // The ball pit is sunk into the ground: the grass stops at its bowl's wall,
+  // so she wades down onto its floor rather than walking over grass drawn
+  // through the balls (her floor is the ground she sees, #891).
+  // Its frame is the plot's (`AnchorPlots`: stood on the sphere at its foot).
+  const pitFoot = new Vector3(BALL_PIT_X, terrainHeight(BALL_PIT_X, BALL_PIT_Z), BALL_PIT_Z);
+  const pitFrame = tiltToSphere(pitFoot.x, pitFoot.y, pitFoot.z);
+  cutRoundHole(ground, pitFoot, pitFrame, BALL_PIT_WALL_FOOT_RADIUS, BALL_PIT_WALL_SIDES, terrainHeight);
+
   const geometry = new BufferGeometry();
-  geometry.setAttribute('position', new BufferAttribute(positions, 3));
-  geometry.setAttribute('uv', new BufferAttribute(uvs, 2));
-  geometry.setAttribute('color', new BufferAttribute(colours, 3));
-  geometry.setIndex(indices);
+  geometry.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
+  geometry.setAttribute('uv', new BufferAttribute(new Float32Array(uvs), 2));
+  geometry.setAttribute('color', new BufferAttribute(new Float32Array(colours), 3));
+  geometry.setIndex(ground.indices);
   geometry.computeVertexNormals();
   geometry.computeBoundingSphere();
 
@@ -171,7 +205,69 @@ function buildTerrain(): Mesh {
  * The cute pink stone boundary wall: two courses of cobbles laid in a ring,
  * with fatter pillars capped by rounded knobs at regular intervals.
  */
-function buildBoundaryWall(collision: CollisionWorld): Group {
+/**
+ * **What the park's edge is called in the physics world** — the solid that
+ * holds her in, all the way round and across the gate (`parkEdgeLeash`). The
+ * one thing a walk *into* the park is meant to cross: the cat bus's children
+ * come in through it, scripted (`ArrivalSequence`).
+ */
+export const PARK_EDGE_SOLID = 'park edge (not drawn)';
+/** How far the park's edge holds her in above the ground there, metres: over the 12 m she flies to. */
+const LEASH_HEIGHT = 30;
+/** …and below it, so nothing slips under where the ground dips between two posts. */
+const LEASH_BELOW = 3;
+const LEASH_THICKNESS = 0.5;
+const _leashUp = new Vector3();
+const _leashAlong = new Vector3();
+const _leashOut = new Vector3();
+const _leashBasis = new Matrix4();
+const _leashTurn = new Quaternion();
+
+/**
+ * **The park's edge holds her in, however high she is**: a sheer, undrawn
+ * face standing on the edge line all the way round, from under the ground to
+ * well over the height she flies to, its inner face on the line.
+ *
+ * Not a new rule — the park has always had it: she can never be outside the
+ * edge (`GARDEN_PLAY_BOUNDARY`, the leash `Collision.resolve` pulled her back
+ * by, whatever her height). Made physical, because what the drawn wall alone
+ * left open was measured (`scripts/physics/edge-walks.mts`, seed 5): the
+ * entrance arch, 7 of 360 bearings, and 13 more where the railway fence beside
+ * the wall is a stair onto its top (291-312°).
+ */
+function parkEdgeLeash(physics: Physics): void {
+  const R = physics.R;
+  const outline = PARK_BOUNDARY.outline();
+  for (let i = 0; i < outline.length; i += 1) {
+    const [ax, az] = outline[i]!;
+    const [bx, bz] = outline[(i + 1) % outline.length]!;
+    const a = new Vector3(ax, terrainHeight(ax, az), az);
+    const b = new Vector3(bx, terrainHeight(bx, bz), bz);
+    const mid = a.clone().add(b).multiplyScalar(0.5);
+    upFor(mid.x, mid.y, mid.z, _leashUp);
+    _leashAlong.subVectors(b, a).addScaledVector(_leashUp, -b.clone().sub(a).dot(_leashUp));
+    const length = _leashAlong.length();
+    if (length < 1e-6) continue;
+    _leashAlong.multiplyScalar(1 / length);
+    // Out of the park: away from its middle, which is the origin it is drawn about.
+    _leashOut.crossVectors(_leashAlong, _leashUp);
+    if (_leashOut.x * mid.x + _leashOut.z * mid.z < 0) {
+      _leashAlong.negate();
+      _leashOut.negate();
+    }
+    _leashBasis.makeBasis(_leashAlong, _leashUp, _leashOut);
+    _leashTurn.setFromRotationMatrix(_leashBasis);
+    const centre = mid.addScaledVector(_leashUp, (LEASH_HEIGHT - LEASH_BELOW) / 2).addScaledVector(_leashOut, LEASH_THICKNESS / 2);
+    physics.addStatic(
+      R.ColliderDesc.cuboid(length / 2 + LEASH_THICKNESS / 2, (LEASH_HEIGHT + LEASH_BELOW) / 2, LEASH_THICKNESS / 2)
+        .setTranslation(centre.x, centre.y, centre.z)
+        .setRotation(_leashTurn),
+      PARK_EDGE_SOLID,
+    );
+  }
+}
+
+function buildBoundaryWall(physics: Physics): Group {
   const group = new Group();
   group.name = 'boundary-wall';
 
@@ -313,66 +409,17 @@ function buildBoundaryWall(collision: CollisionWorld): Group {
   pillars.instanceMatrix.needsUpdate = true;
   caps.instanceMatrix.needsUpdate = true;
   group.add(pillars, caps);
-
-  // The wall is solid **except through the arch**. The collision polygon walks
-  // the same outline the blocks do, at a coarser step — one segment per ~2 m
-  // of edge, so the chord never bows further from the drawn masonry than the
-  // masonry is thick — stops at exactly the two points the drawn wall stops
-  // at, and carries on from each of them to its pier, the same way the drawn
-  // returns do. So the hole you can see is the hole you can walk through, and
-  // it is the arch and nothing beside it.
-  //
-  // It used to skip every segment inside a strip squared to the gate. The
-  // boundary is pinned *through* the gate but not square to it — seed 0
-  // crosses at about 35 degrees — so the strip stopped the wall metres short
-  // of the piers: 3.16 m and 2.68 m of clear ground beside the arch on seed 0,
-  // a hole in the park wall wider than a child on six of the sixteen parks.
-  // `theWallClosesOntoTheGate` (test/procgen/invariants.ts) is what sees it.
-  const collisionStations = alongBoundary(PARK_BOUNDARY, 2)
-    .filter((st) => opening.clears(st, COLLISION_END_MIN))
-    .sort((a, b) => opening.fromToEnd(a.s) - opening.fromToEnd(b.s));
-  const chain: { x: number; z: number }[] = [
-    opening.ends[1],
-    ...collisionStations,
-    opening.ends[0],
-  ];
-  //
-  // Its top is the masonry's own: two courses of blocks, a real height she can
-  // jump to. That does not let her out — the soft play boundary holds at every
-  // height, and keeps her middle off the wall's footprint — and each pillar is
-  // solid to the top of its cap. A pillar's solid is the wall's own depth
-  // across it, not the pillar's: the park is laid out to keep its paths and
-  // exits off `BOUNDARY_WALL_COLLISION_HALF`, and a deeper solid there would
-  // reach a spur laid against that promise. (So the pillar's inner 0.3 m is
-  // still walked into, as it always was.)
-  const wallHeight = courses * courseHeight;
-  const wall = (ax: number, az: number, bx: number, bz: number): void => {
-    const top = yAtAltitude((ax + bx) / 2, (az + bz) / 2, wallHeight);
-    collision.ownedBy('boundary wall', () =>
-      collision.kinded('boundary wall', () =>
-        collision.addWall(ax, az, bx, bz, BOUNDARY_WALL_COLLISION_HALF, top, false, true),
-      ),
-    );
-  };
-  for (let i = 1; i < chain.length; i += 1) {
-    const a = chain[i - 1]!;
-    const b = chain[i]!;
-    wall(a.x, a.z, b.x, b.z);
-  }
-  for (let side = 0; side < 2; side += 1) {
-    const end = opening.ends[side]!;
-    const pier = opening.piers[side]!;
-    if (Math.hypot(pier.x - end.x, pier.z - end.z) < RETURN_MIN_LENGTH) continue;
-    wall(end.x, end.z, pier.x, pier.z);
-  }
-  for (const station of pillarStations) {
-    const top = yAtAltitude(station.x, station.z, PILLAR_CAP_Y + BOUNDARY_MASONRY_HALF_WIDTH * SQUASHED_CAP.y);
-    collision.ownedBy('boundary wall', () =>
-      collision.kinded('boundary pillar', () =>
-        collision.addBox(station.x, station.z, PILLAR_HALF_WIDTH, BOUNDARY_WALL_COLLISION_HALF, -station.yaw, 0, top, false, true),
-      ),
-    );
-  }
+  // Every block, pillar and cap is solid as drawn, so the wall is solid
+  // except through the arch: the hole you can see is the hole you can walk
+  // through, closed onto the piers by the returns either side of it.
+  // `theWallClosesOntoTheGate` (test/procgen/invariants.ts) sees a gap beside
+  // the arch.
+  physics.ownedBy(BOUNDARY_WALL_OWNER, () => {
+    physics.solidInstances(blocks, 'box', BOUNDARY_MASONRY_SOLIDS.block);
+    physics.solidInstances(pillars, 'box', BOUNDARY_MASONRY_SOLIDS.pillar);
+    physics.solidInstances(caps, 'hull', BOUNDARY_MASONRY_SOLIDS.cap);
+    parkEdgeLeash(physics);
+  });
 
   return group;
 }
@@ -432,8 +479,6 @@ interface GateOpening {
   readonly piers: readonly [{ x: number; z: number }, { x: number; z: number }];
   /** True if a piece `halfLength` either side of this station is clear of the opening. */
   clears(station: EdgeStation, halfLength: number): boolean;
-  /** Arc length from `ends[1]` forward round the ring to `s` — for ordering the wall. */
-  fromToEnd(s: number): number;
   /** Signed arc length from the gate crossing to `s`, in `[-P/2, P/2)`. */
   rel(s: number): number;
   /** Signed arc position of the two ends, `[0]` negative and `[1]` positive. */
@@ -510,7 +555,6 @@ function gateOpening(boundary: ParkBoundary): GateOpening {
       const r = rel(station.s);
       return r - halfLength >= to || r + halfLength <= from;
     },
-    fromToEnd: (s) => (((rel(s) - to) % perimeter) + perimeter) % perimeter,
     rel,
     span: [from, to],
     pointAt: (r) => {
@@ -531,12 +575,6 @@ interface ClosingPiece {
 
 /** Shorter than this, a trimmed block or a return is left out as a sliver. */
 const RETURN_MIN_LENGTH = 0.1;
-
-/**
- * A collision station this close to a wall end is dropped, so the chain does
- * not grow a sliver segment between the station and the end itself.
- */
-const COLLISION_END_MIN = 0.2;
 
 function piece(a: { x: number; z: number }, b: { x: number; z: number }): ClosingPiece {
   return {

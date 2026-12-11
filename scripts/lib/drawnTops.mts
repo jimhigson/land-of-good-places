@@ -11,7 +11,7 @@
  * people, light glows, decals and the like ignored by name, because a solid's
  * top is its own and not a child's hair or a lamp's halo above it.
  */
-import { Box3, type InstancedMesh, Matrix4, Mesh, type Object3D, Raycaster, Vector3, DoubleSide, type Material } from 'three';
+import { Box3, type BufferAttribute, type InstancedMesh, Matrix4, Mesh, type Object3D, Raycaster, Triangle, Vector3, DoubleSide, type Material } from 'three';
 
 /** What is never part of a solid's own top: people, light, paint, plants that bend. */
 export const DRAWN_IGNORE =
@@ -61,6 +61,7 @@ export const SOFT_TOPPED: Readonly<Record<string, string>> = {
   'mall planter': 'the shrubs in it are foliage (planters ruling, 7 Aug 2026)',
   bush: 'she stands in its leaves (the planters ruling); its solid is its crown over the clump',
   'water fight hedge': 'its top is puffs of leaves (the planters ruling)',
+  'hotel.hedge': "its top is bobbles of leaves — 'a hedge's top is foliage, not floor' — as the water fight's (the planters ruling)",
   tree: 'its top is the crown of leaves (the planters ruling)',
   'shop counter': "the stock on display is the shop's dressing: she stands on the counter's board among it",
   'palm at': 'its fronds are foliage',
@@ -85,10 +86,51 @@ export interface DrawnTopIndex {
    * own name `exclude` matches.
    */
   topAt(x: number, z: number, floor: number, span?: number, startAbove?: number, exclude?: RegExp): { y: number; name: string } | null;
+  /**
+   * **How far the nearest drawn surface is from the point `(x, y, z)`**, in metres, looking no further than `reach`
+   * (`null` when none is that near): the distance to the nearest drawn triangle, any facing — a face, an edge, a corner.
+   * For where a solid is touched by a body that is not on a top of it: a body against a crate's side, in a crenel,
+   * resting on a corner has no 'top under her' to ask about, but the surface she touches is drawn there or it is not.
+   */
+  nearestSurface(x: number, y: number, z: number, reach: number, exclude?: RegExp): { distance: number; name: string } | null;
+  /**
+   * **The highest drawn point of every mesh whose name path `part` matches** (`null` when none does): what is drawn's own height — an enclosure's wall
+   * top, said by what is drawn there and by nothing a collider says.
+   */
+  highestOf(part: RegExp): number | null;
   readonly meshes: number;
 }
 
 const CELL = 4;
+
+/** A mesh whose triangles cover this much plan (metres squared, {@link planAreaCovered}) *and* whose box is this large is the ground, a plaza, a room's floor: not a top. */
+const FLOOR_PLAN_AREA = 900;
+
+/**
+ * **How much plan a mesh's triangles cover**, in the world, the faces seen from above and from below both: what a floor has a lot of and a ring has
+ * little of, however far across it reaches. (`indexDrawnTops` used to ask the mesh's bounding box instead, and so dropped the castle roof's parapet kerb — a 0.6 m ring round a
+ * 43 × 32 m deck, 1353 m² of box over 100 m² of stone — as "ground", leaving every place she stood on it with *nothing drawn under her*: 66 of
+ * clause 2's 120, 10 Dec 2026.)
+ */
+function planAreaCovered(mesh: Mesh): number {
+  const position = mesh.geometry.getAttribute('position') as BufferAttribute;
+  const index = mesh.geometry.getIndex();
+  const count = index ? index.count : position.count;
+  const a = new Vector3();
+  const b = new Vector3();
+  const c = new Vector3();
+  const corner = (n: number, into: Vector3): Vector3 => into.fromBufferAttribute(position, index ? index.getX(n) : n).applyMatrix4(mesh.matrixWorld);
+  let area = 0;
+  for (let n = 0; n + 2 < count; n += 3) {
+    corner(n, a);
+    corner(n + 1, b);
+    corner(n + 2, c);
+    // flat-ok: the plan a triangle covers is half the y of its normal, whatever its slope
+    const up = (b.x - a.x) * (c.z - a.z) - (b.z - a.z) * (c.x - a.x);
+    area += Math.abs(up) / 2;
+  }
+  return area;
+}
 
 /**
  * `spaceRoots`: each building's whole inside, hidden while she is anywhere
@@ -126,8 +168,8 @@ export function indexDrawnTops(scene: Object3D, spaceRoots: readonly Object3D[] 
     }
     const box = geometry.boundingBox!.clone().applyMatrix4(mesh.matrixWorld);
     const area = (box.max.x - box.min.x) * (box.max.z - box.min.z);
-    // Ground-sized things (terrain, the plaza, a room's floor) are floors, not tops.
-    if (!Number.isFinite(area) || area > 900) return;
+    // Ground-sized things (terrain, the plaza, a room's floor) are floors, not tops: by what they cover, not by the box round them.
+    if (!Number.isFinite(area) || (area > FLOOR_PLAN_AREA && planAreaCovered(mesh) > FLOOR_PLAN_AREA)) return;
     entries.push({ mesh, box, name });
   });
   const grid = new Map<string, Entry[]>();
@@ -142,10 +184,15 @@ export function indexDrawnTops(scene: Object3D, spaceRoots: readonly Object3D[] 
     }
   }
   const ray = new Raycaster();
-  const down = new Vector3(0, -1, 0); // flat-ok: a solid's top is asked per world column (`CollisionWorld`'s tops are), so the oracle looks straight down that column
+  const down = new Vector3(0, -1, 0); // flat-ok: a solid's top is asked per world column, so the oracle looks straight down that column
   const origin = new Vector3();
   return {
     meshes: entries.length,
+    highestOf(part) {
+      let top: number | null = null;
+      for (const entry of entries) if (part.test(entry.name) && (top === null || entry.box.max.y > top)) top = entry.box.max.y; // flat-ok: asked of an upright wall's own mesh in a flat room (the reptile enclosures), whose box top is its top
+      return top;
+    },
     topAt(x, z, floor, span = 40, startAbove = Infinity, exclude) {
       const cell = grid.get(`${Math.floor(x / CELL)},${Math.floor(z / CELL)}`);
       if (!cell) return null;
@@ -164,5 +211,43 @@ export function indexDrawnTops(scene: Object3D, spaceRoots: readonly Object3D[] 
       }
       return best;
     },
+    nearestSurface(x, y, z, reach, exclude) {
+      const here = new Vector3(x, y, z);
+      let best: { distance: number; name: string } | null = null;
+      const seen = new Set<Entry>();
+      const from = { i: Math.floor((x - reach) / CELL), j: Math.floor((z - reach) / CELL) };
+      const to = { i: Math.floor((x + reach) / CELL), j: Math.floor((z + reach) / CELL) };
+      for (let i = from.i; i <= to.i; i += 1) {
+        for (let j = from.j; j <= to.j; j += 1) {
+          for (const entry of grid.get(`${i},${j}`) ?? []) {
+            if (seen.has(entry)) continue;
+            seen.add(entry);
+            if (exclude && exclude.test(entry.name.split('<')[0] ?? '')) continue;
+            const b = entry.box;
+            // flat-ok: a world-box cull before the exact triangle distances, conservative in every direction (the reach is added on all six sides)
+            if (x < b.min.x - reach || x > b.max.x + reach || y < b.min.y - reach || y > b.max.y + reach || z < b.min.z - reach || z > b.max.z + reach) continue;
+            const geometry = entry.mesh.geometry;
+            const position = geometry.getAttribute('position') as BufferAttribute;
+            const index = geometry.getIndex();
+            const count = index ? index.count : position.count;
+            const matrix = entry.mesh.matrixWorld;
+            const corner = (n: number, into: Vector3): Vector3 => into.fromBufferAttribute(position, index ? index.getX(n) : n).applyMatrix4(matrix);
+            for (let n = 0; n + 2 < count; n += 3) {
+              corner(n, _a);
+              corner(n + 1, _b);
+              corner(n + 2, _c);
+              const d = _triangle.set(_a, _b, _c).closestPointToPoint(here, _near).distanceTo(here);
+              if (d <= reach && (!best || d < best.distance)) best = { distance: d, name: entry.name };
+            }
+          }
+        }
+      }
+      return best;
+    },
   };
 }
+const _a = new Vector3();
+const _b = new Vector3();
+const _c = new Vector3();
+const _near = new Vector3();
+const _triangle = new Triangle();

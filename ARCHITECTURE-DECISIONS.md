@@ -154,13 +154,13 @@ Live, with real taps and telemetry (not inferred from code):
 ### The representation
 
 - **A route node is *(cell, level)*.** `NavGrid` keeps every walkable surface
-  over each free cell — asked of `WalkSurfaces.sample` top-down, the same one
+  over each free cell — asked of the old ground sampler's `sample` top-down, the same one
   authority as ever — and two nodes at the same `x, z` on different levels are
   different places. Neighbours connect when their heights are within
   `BUILDING_STEP_UP`, the same rule a walking foot obeys, which joins a ramp's
   levels with no declaration beyond being walkable. The lattice no longer
   cares how high the walker stands, so changing floor no longer rebuilds it.
-- **Blocked stays two-dimensional, deliberately.** `CollisionWorld` is
+- **Blocked stays two-dimensional, deliberately.** The old collision engine is
   height-agnostic for everything but a jump; a per-level blocked bit would
   promise routes the resolver refuses. One bit per cell mirrors the physics
   that actually runs. **Decision 8's load-bearing constraint carries forward
@@ -175,7 +175,7 @@ Live, with real taps and telemetry (not inferred from code):
 - **A stair is an edge, declared by the plan that built the stair.** Where
   solid flanks pinch the lattice shut (measured above: 0.12 m), no grid of
   any layering routes through — so the room's plan declares the way:
-  `WalkSurfaces.addConnector` takes the walk path, **derived from the same
+  the old ground sampler's `addConnector` takes the walk path, **derived from the same
   numbers as the treads** (`hotel/layout.ts` `mezzanineWalkConnectors`; never
   typed in beside them), and the router consumes it as an ordinary A* edge
   whose cost is the path's real length and whose geometry is spliced into the
@@ -199,7 +199,7 @@ sampler with keep-outs; both are single-level and neither crosses levels today
 change by lift and stair rides, not by walking. Migrating them in the same PR
 as the representation would have been a half-migrated monolith. The adoption
 path, when an NPC first needs to cross levels on foot: give its graph the same
-`WalkSurfaces.connectors` as edges between its nodes (the data is already
+the old ground sampler's `connectors` as edges between its nodes (the data is already
 world-space and body-agnostic), or route it over `NavGrid` directly with its
 own radius. Until then there are two planners **on purpose, and this entry is
 the record of that seam** — one router owns "how do feet get between levels"
@@ -355,10 +355,10 @@ person to touch procgen has a number to move rather than an anecdote.
 *(GitHub #116, REQUIREMENTS-2026-07-28.md §7. Unblocks check:park invariant 2.)*
 
 **Date:** 5 August 2026 · **Status:** decided, implementation in progress
-**Sources read:** `src/world/NavGrid.ts`, `src/world/building/surfaces.ts`
-(`WalkSurfaces`, `MovingPlatform`, `RampDefinition`), `src/world/building/layout.ts`,
+**Sources read:** `src/world/NavGrid.ts`, the old sampler module
+(the old ground sampler, the old moving-platform interface, `RampDefinition`), `src/world/building/layout.ts`,
 `src/world/train/{crossings,fence,route,track,trainModel}.ts`,
-`src/world/Collision.ts`, `src/entities/npc/poiGraph.ts`,
+the old collision module, `src/entities/npc/poiGraph.ts`,
 `scripts/check-park.mts`, `test/procgen/{invariants,parkFacts}.ts`.
 
 ### The ruling
@@ -366,7 +366,7 @@ person to touch procgen has a number to move rather than an anecdote.
 The family's ruling of 28 July is that paths cross the railway on **bridges,
 never level crossings**. A bridge registers itself as a walkable surface with an
 arbitrary **`covers(x, z)` predicate**, in the idiom `GlassLift.covers` and
-`Trampoline.covers` already use, and `WalkSurfaces`
+`Trampoline.covers` already use, and the old ground sampler
 answers with the deck's height where it covers.
 
 **`NavGrid` remains a single-layer 2D lattice.** This is worth stating flatly
@@ -384,7 +384,7 @@ fact decides most of this.
 
 - **Chosen: `covers(x, z)`.** An arbitrary predicate expresses an obliquely
   crossing deck. It is an existing, load-bearing pattern (`ShaftGuards.ts`
-  documents it), and `WalkSurfaces.addPlatform` is already public and already
+  documents it), and the old ground sampler's `addPlatform` is already public and already
   used for the train's own platforms out in the garden.
 - **Rejected: `RampDefinition`.** Its footprint is an axis-aligned `RectRegion`,
   which cannot describe a deck crossing at an angle. Its garden-space heights
@@ -829,9 +829,9 @@ stations", the spooky-house items, the CONTROL RULE), ORDER-OF-WORK.md Wave 4,
 decisions 1 and 2 below plus the family answers to decision 1 §6 (two-track
 coaster, first person only), and the code on `main` at 4876f69:
 `src/world/train/route.ts`, `track.ts`, `station.ts`, `ParkTrain.ts`,
-`src/world/terrain.ts`, `src/world/building/surfaces.ts` (`WalkSurfaces`),
+`src/world/terrain.ts`, the old sampler module (the old ground sampler),
 `src/world/AnchorPlots.ts`, `src/world/anchors.ts`, `src/world/paths.ts`,
-`src/world/Garden.ts`, `src/world/Collision.ts`,
+`src/world/Garden.ts`, the old collision module,
 `src/world/entrance/layout.ts`, `src/entities/npc/poiGraph.ts`,
 `src/minigames/ferrisWheel/look.ts`, `src/core/constants.ts`.
 
@@ -903,7 +903,7 @@ r 48–58, coaster owns the middle band" — so, plainly:
 ### 2. The one physical rule: build up, never dig
 
 The question "how do tunnels work when the terrain is a heightfield and
-walking is `WalkSurfaces.sample`?" has a sharp answer: **a real dug tunnel is
+walking is the old ground sampler's `sample`?" has a sharp answer: **a real dug tunnel is
 not representable at all** — a heightfield stores one height per (x, z), and
 ground-above-train-below needs two. Something must be *built* either way. So
 the cheap and honest version is ruled in:
@@ -921,21 +921,21 @@ the cheap and honest version is ruled in:
   railhead + the train's measured height + 0.4 m — measure the train model's
   bounding box at boot rather than hard-coding a number that rots. Walk
   surface lands ≈ 3.2 m up; total structure ≈ 24–28 m long, deck 4.2 m wide.
-- **Walkers stand on decks via one small extension to `WalkSurfaces`**:
+- **Walkers stand on decks via one small extension to the old ground sampler**:
 
   ```ts
   interface WalkPatch { heightAt(x: number, z: number): number | null }
-  WalkSurfaces.addPatch(patch: WalkPatch): void
+  the old ground sampler's addPatch(patch: WalkPatch): void
   ```
 
   Sampled in `sample()` exactly like platforms, but with a per-point height —
-  which `MovingPlatform`'s single `surfaceY` cannot express and ramps
+  which the old moving-platform interface's single `surfaceY` cannot express and ramps
   (axis-aligned, building-local) cannot either. Decision 3 (castle floors)
-  has since ruled: it rewrites `surfaces.ts` smaller but keeps `sample()`'s
+  has since ruled: it rewrites the old sampler module smaller but keeps `sample()`'s
   signature, keeps the registrable-surface pattern, and keeps
-  `MovingPlatform` unchanged — a `WalkPatch` is the same shape and lives in
+  the old moving-platform interface unchanged — a `WalkPatch` is the same shape and lives in
   the garden space, so it survives that rewrite as-is. The two edits to
-  `surfaces.ts` (this decision's T2, decision 3's S2) must simply be
+  the old sampler module (this decision's T2, decision 3's S2) must simply be
   **sequenced, not parallelised** — T2 is ~15 lines and should land first.
 - **Path ribbons learn one trick**: `RouteDefinition` in `paths.ts` gains an
   optional `elevation?: (x, z) => number | null`; `addRibbon` uses it instead
@@ -944,7 +944,7 @@ the cheap and honest version is ruled in:
   today.
 - Deck meshes register with `pickWalkable` so tap-to-move works over a
   bridge; NPC graph edges across decks validate exactly like any other edge
-  (clearance from `CollisionWorld`, height for free from ground sampling).
+  (clearance from the old collision engine, height for free from ground sampling).
 
 Two consequences worth saying out loud: the player is **never inside a
 tunnel** (only the train is — the walker is always on top, in full view of
@@ -1108,7 +1108,7 @@ interface CrossingDefinition {
 At boot, after the route solves: intersect the named path's centreline with
 the solved curve, orient the structure along the *track* tangent, and build
 everything from parameters — deck or shell mesh, portal arches, the
-`WalkPatch` for `WalkSurfaces`, the `elevation` callback handed to
+`WalkPatch` for the old ground sampler, the `elevation` callback handed to
 `paths.ts`, hedge funnels and their collision, `pickWalkable` registration,
 and two-or-three `poiGraph` nodes along the deck. **If the solver moves the
 track a metre to dodge something, every crossing moves with it.** Nothing is
@@ -1136,7 +1136,7 @@ chuff reverb — is polish, listed in §10, not architecture.
 it).** Generated from the solved curve, never hand-placed:
 
 - Two collision polylines offset **±2.0 m** from the track centreline
-  (`CollisionWorld.addWall` segments every ~2.5 m), height 2.5 m,
+  (the old collision engine's `addWall` segments every ~2.5 m), height 2.5 m,
   `autoHoppable: false` — above the jump-fling's reach, so Wave-1.4's
   airborne clearance path cannot skip them.
 - **Declared gaps only**: none. Platform faces get their own full-length
@@ -1257,7 +1257,7 @@ Wave-3 `Activity` extraction** (the trip block becomes
 | PR | What | Owns (files) | After |
 | --- | --- | --- | --- |
 | **T1** | Route: `profile.ts` (knots + reserve export), solver pull-to-profile, `RING_KEEP_OUT`, side-choosing obstacles, three asserts; `Scenery` honours the reserve. Stations land at the dips for free. | `src/world/train/route.ts`, `src/world/train/profile.ts` (new), `src/world/Scenery.ts` | — |
-| **T2** | Walk-height plumbing: `WalkSurfaces.addPatch`, `RouteDefinition.elevation`, `pickWalkable` deck registration. Tiny, enabling, no visible change. | `src/world/building/surfaces.ts`, `src/world/paths.ts`, `src/world/pickWalkable.ts` | — (parallel with T1) |
+| **T2** | Walk-height plumbing: the old ground sampler's `addPatch`, `RouteDefinition.elevation`, `pickWalkable` deck registration. Tiny, enabling, no visible change. | the old sampler module, `src/world/paths.ts`, `src/world/pickWalkable.ts` | — (parallel with T1) |
 | **T3** | Crossings: `crossings.ts`, the four instances, new path routes (esplanade, spooky spur, picnic spur), disembarking-kids esplanade audit, puff suppression under decks/shells. | `src/world/train/crossings.ts` (new), `src/world/paths.ts` (route rows), `src/world/entrance/disembarkingKids.ts`, `src/world/train/puffs.ts` | T1, T2 |
 | **T4** | Guards: `rails/guards.ts`, offset walls, platform-face walls, visible dressing at the reachable stretches, closure assert. | `src/world/rails/guards.ts` (new), small hooks in `src/world/train/ParkTrain.ts` | T1 (parallel with T3) |
 | **T5** | Stations & graph: station paving aprons, `poiGraph` seeds (spurs, platforms, decks, islands, esplanade), train-trip walk phase moves onto the graph. | `src/entities/npc/poiGraph.ts`, `src/entities/npc/activities/trainTrip.ts` | T1, T3, **and Wave 3** |
@@ -1281,7 +1281,7 @@ Wave-3 `Activity` extraction** (the trip block becomes
   time.
 - `Game.ts` is touched by C1 only. `paths.ts` is touched by T2 then T3 —
   same agent or strict sequence.
-- **T2 and decision 3's S2 both edit `building/surfaces.ts`** — land T2
+- **T2 and decision 3's S2 both edit the old sampler module** — land T2
   (tiny) before the castle split's rewrite, and S2 carries the patch list
   over.
 
@@ -1344,7 +1344,7 @@ floors", "Riding the lift" (the 27 July family addendum on `main` at
 `8f66095` — it changes the lift ruling below, see §4); ORDER-OF-WORK.md
 Wave 5; ARCHITECTURE.md ("The big building"); ARCHITECTURE-REVIEW.md Review 1
 S1/S5/S14 and Review 2 §4; and, in full: `src/world/building/layout.ts`,
-`surfaces.ts`, `floorFade.ts`, `Building.ts`, `Shell.ts`, `Stairs.ts`,
+the old sampler module, `floorFade.ts`, `Building.ts`, `Shell.ts`, `Stairs.ts`,
 `StairRide.ts`, `GlassLift.ts`, `Bubble.ts`, `Trampoline.ts`,
 `Escalators.ts`, `ShaftGuards.ts`, `dressing.ts`, `interactZones.ts`, plus
 `core/constants.ts` (building block), `entities/npc/poiGraph.ts`,
@@ -1449,7 +1449,7 @@ S1/S5/S14 and Review 2 §4; and, in full: `src/world/building/layout.ts`,
 place at its own far-off origin, exactly the way the interior as a whole is
 already a place 600 m from the park — the same trick, applied one level down,
 which is precisely how GAME_DESIGN 31f phrases the request. We keep **one
-scene, one renderer, one `CollisionWorld`, one `WalkSurfaces`** — the whole
+scene, one renderer, one the old collision engine, one the old ground sampler** — the whole
 reason the original interior offset cost almost no code — and we generalise
 the one mechanism that already exists in three copies (`Building.checkDoorways`
 door-in, door-out, and the ginormous-slide launch) into a small **portal**
@@ -1522,25 +1522,25 @@ load-bearing choice, and it is the same one the original interior made: every
 system that asks "where am I?" keeps working unchanged because coordinates
 answer the question. The rejected variant — all floors sharing one origin
 with visibility and collision swapped by a "current space" flag — was
-examined and refused: it puts a mode flag through `CollisionWorld` and
-`WalkSurfaces`, makes the sampler impure, and forecloses NPCs ever being in a
+examined and refused: it puts a mode flag through the old collision engine and
+the old ground sampler, makes the sampler impure, and forecloses NPCs ever being in a
 different space than the player. Height-blind collision becomes *harmless*
 under the split, because no two floors share a plan — the entire S1 bug
 class (counters walling off other decks) is dissolved by construction.
 
-**`WalkSurfaces` after the split** (`surfaces.ts`, rewritten smaller):
+**the old ground sampler after the split** (the old sampler module, rewritten smaller):
 
 - `sample(x, z, y)` keeps its exact signature and semantics — highest
   walkable surface within one step below the feet. Implementation: resolve
   the space from position; return that space's floor height, its local ramps
   (shop forecourt recesses, decorative steps, the porch), and any
-  `MovingPlatform` covering the point. The five-deck top-down scan, all of
+  the old moving-platform interface covering the point. The five-deck top-down scan, all of
   `DECK_HOLES`, `deckIsSolid`, and the hole invariant are **deleted**.
 - `deckAt(x, z, y)` becomes `spaceAt(x, z)` — no y needed, position alone
   answers. `ParkMap` (floor-by-floor drawing), `DayNight.setIndoors`
   (`playerInRoofedInterior` → current space is 0–3), and `InteriorLighting`
   key off it.
-- `MovingPlatform` survives unchanged — the park train's carriages use it.
+- The old moving-platform interface survives unchanged — the park train's carriages use it.
   Inside the castle it simply has no members any more.
 
 **The floor fader is deleted** (`floorFade.ts`, and the material
@@ -1618,7 +1618,7 @@ launch pattern — real motion in space A, iris, real motion in space B:
 | --- | --- |
 | Tap stairs + `StairRide` + `StairMenu` | **Deleted.** Replaced by straight stair portals. The 3.5× time-scale walk, the whoosh, the route waypoints and the Climb/Descend menu all go. (`Game.ts` keeps `setTimeScale` — Decision 2's queue skip owns it now.) |
 | Escalators | **Kept as a portal flavour.** Belt visuals and carry nudge survive on the half-ramps; the storey-spanning ramp and its well (`ESCALATOR_WELL`, S5's subject) go. |
-| **Glass lift** | **Kept — and this ruling changed while the memo was being written.** The 27 July family addendum ("Riding the lift", on `main` at `8f66095`) specifies: call panel styled as a toy elevator panel, lift comes quickly, auto-board, panel lists floors, straight to floor N. Under the split the lift becomes the castle's one **any-floor portal** and the panel is its UI: press floor N → auto-board → doors close (the iris, diegetic) → doors open in floor N's lift alcove. The `GlassLift` car/shaft state machine, `callTo`, dwell timers, `MovingPlatform` duty and shaft collision are all deleted — "comes quickly, never make a child wait" is satisfied trivially because nothing real has to travel. Every floor space has its lift alcove at the same local spot (a lift that wanders would read as broken). The panel must be built against a two-method seam — `floors(): FloorInfo[]`, `go(n: number)` — as the family note itself demands; anyone building the "lift call panel" Anytime item **before** S2 lands must target that seam (backed by today's `GlassLift`) or the work is thrown away. The lift does not undermine 5.3's exploration: it is the sanctioned easy mode, the scattered stairs are the game. |
+| **Glass lift** | **Kept — and this ruling changed while the memo was being written.** The 27 July family addendum ("Riding the lift", on `main` at `8f66095`) specifies: call panel styled as a toy elevator panel, lift comes quickly, auto-board, panel lists floors, straight to floor N. Under the split the lift becomes the castle's one **any-floor portal** and the panel is its UI: press floor N → auto-board → doors close (the iris, diegetic) → doors open in floor N's lift alcove. The `GlassLift` car/shaft state machine, `callTo`, dwell timers, the old moving-platform interface duty and shaft collision are all deleted — "comes quickly, never make a child wait" is satisfied trivially because nothing real has to travel. Every floor space has its lift alcove at the same local spot (a lift that wanders would read as broken). The panel must be built against a two-method seam — `floors(): FloorInfo[]`, `go(n: number)` — as the family note itself demands; anyone building the "lift call panel" Anytime item **before** S2 lands must target that seam (backed by today's `GlassLift`) or the work is thrown away. The lift does not undermine 5.3's exploration: it is the sanctioned easy mode, the scattered stairs are the game. |
 | Trampoline | **Tap-and-go portal** (31g). Pad + landing pad, no shaft. |
 | Bubble | **Removed, 29 August 2026** — see correction 5 in the addendum above. Jim: *"remove it and keep only the lift. It's the only one that works very well."* The July ruling here was "kept as the way onto the roof"; it was never built that way, and the bubble as it actually shipped — a sphere that drifts between decks with no control to find — is what he judged. Family question 1 (§8) is answered by its removal. |
 | Helter-skelter | **Ride portal, floor 2 → ground floor**, helix standing in the Great Hall (§5). |
@@ -1685,7 +1685,7 @@ longer a concept). `dressing.ts` runs per floor space unchanged in spirit.
 | PR | What | Owns (files) | Depends on |
 | --- | --- | --- | --- |
 | **S1** | Extract the mechanism, zero behaviour change: `SpaceManager` + `Portal` types; the door-in, door-out and giant-slide transitions become the first three portals. Game plays identically. | `spaces.ts`, `portals.ts` (new), `Building.ts`, `layout.ts` | — |
-| **S2** | **The split** (Wave 5.1–5.4): five floor spaces built from today's plans (footprints initially identical, holes gone); scattered straight stair/escalator portals; tap-and-go trampolines; bubble→roof; helter as ride portal; lift portal + panel seam; `WalkSurfaces` rewrite; deletions (`floorFade.ts`, `StairRide.ts`, `ui/StairMenu.ts`, `ShaftGuards.ts`, `GlassLift.ts` internals, `DECK_HOLES`/`deckIsSolid`, switchback stairs); boot validator; `ParkMap`, `interactZones.ts`, `World.ts`, `Game.ts`, `constants.ts` updates. Playable, still mall-themed. | **all of `src/world/building/**`**, `ui/StairMenu.ts` (delete), `ui/ParkMap.ts`, `Game.ts`, `core/constants.ts` | S1 |
+| **S2** | **The split** (Wave 5.1–5.4): five floor spaces built from today's plans (footprints initially identical, holes gone); scattered straight stair/escalator portals; tap-and-go trampolines; bubble→roof; helter as ride portal; lift portal + panel seam; the old ground sampler rewrite; deletions (`floorFade.ts`, `StairRide.ts`, `ui/StairMenu.ts`, `ShaftGuards.ts`, `GlassLift.ts` internals, `DECK_HOLES`/`deckIsSolid`, switchback stairs); boot validator; `ParkMap`, `interactZones.ts`, `World.ts`, `Game.ts`, `constants.ts` updates. Playable, still mall-themed. | **all of `src/world/building/**`**, `ui/StairMenu.ts` (delete), `ui/ParkMap.ts`, `Game.ts`, `core/constants.ts` | S1 |
 | **S3** | Castle style kit + the Great Hall (first slice of 5.5/5.6): `castleParts.ts` extracted from `Shell.ts`; floor 0 gets wall slice, stone re-theme, 8 m ceiling, helter tower. Establishes the pattern the other floors copy. | `castleParts.ts` (new), `floors/floor0.ts`, `parts.ts`, `Shell.ts` | S2 |
 | **S4–S7** | Floors 1–4 fan out, one agent per floor, in parallel: re-theme + wall slice + ceiling height (5.5/5.6), novelty shopfronts on their floor (5.8), snake room on floor 3 (5.7), roof polish. | `floors/floor1..4.ts` each; shopfront work confined to the owning floor's file + `shops/fitouts.ts` assigned to exactly one of them | S3 |
 
@@ -1709,15 +1709,15 @@ lift-panel work wired into `GlassLift`'s internals rather than the seam;
 ### 7. What changes, what stays
 
 **Changes:** `Building.ts` shrinks to a coordinator (rides, shops, grown-up)
-over a `SpaceManager`; `surfaces.ts` loses the deck scan; `layout.ts`
+over a `SpaceManager`; the old sampler module loses the deck scan; `layout.ts`
 becomes shared vocabulary + per-floor plans; six files die outright;
 `Player`'s position must carry a space id when Save/Continue lands
 (versioned format from day one — note for that Anytime item).
 **Stays untouched:** `Player`'s movement/ride API and `groundSampler`
-contract; `CollisionWorld` (collider count grows ~5× interior walls — a few
+contract; the old collision engine (collider count grows ~5× interior walls — a few
 hundred segments, within Review 2's "fine at current counts" but on its
 watch list; the one-line mitigation is culling by play-bounds distance);
-`SlideRide`; the iris (`Transitions`); the tap navigator; `MovingPlatform`
+`SlideRide`; the iris (`Transitions`); the tap navigator; the old moving-platform interface
 for the train; the facade in the garden; the ball pit; the mini-game host;
 and **Decision 2's park replan (2.1) is fully independent** — the castle
 interior is hundreds of metres from any park layout, and the facade is
@@ -2056,7 +2056,7 @@ every mini-game's internals.
   glance at the frame time before and after.
 - The queue paths are authored, and authored numbers rot (decision 1 said
   the same about the coaster): each queue's fence and slots should be
-  boot-validated against `CollisionWorld` the way stall placement was
+  boot-validated against the old collision engine the way stall placement was
   hand-checked, or a scattered bush will one day stand in slot 3.
 
 ---
@@ -2105,7 +2105,7 @@ the coaster (which is the part the family asked to keep). What they *should*
 share is engineering, not identity: both are "carts spaced along a closed
 arc-length-parameterised curve, with seats, that characters can ride". The
 train PR already built most of that (`TrainRoute`'s curve sampling,
-`placeCars`, the `TrainService` seat interface, `MovingPlatform` carriage
+`placeCars`, the `TrainService` seat interface, the old moving-platform interface carriage
 floors). Decision: **land the train PR untouched**, then extract the shared
 pieces into `src/world/rails/` when the coaster needs them (§5, PR-2/PR-6).
 Do not hold the train hostage to a refactor.
@@ -2214,7 +2214,7 @@ band other agents keep building into; the coaster's route is *authored*
 because twisting past landmarks is the design. But authored numbers rot, so
 adopt the hybrid: hand-placed control points, **validated at boot** by the
 train PR's own tricks — the obstacle table from `anchors.ts`, a
-`CollisionWorld.resolve()` probe for pylon feet, plus two new asserts:
+the old collision engine's `resolve()` probe for pylon feet, plus two new asserts:
 ≥ 5.5 m vertical clearance wherever the deck crosses the train's solved
 curve, and ≥ 3.5 m over any walkable ground (jumping child + parade). Build
 order consequence: the coaster constructs **after** the train in `World`, so

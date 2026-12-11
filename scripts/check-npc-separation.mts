@@ -18,19 +18,20 @@
  * check — a direct, general-purpose behavioural test of `NpcSystem`'s
  * child-child separation, with no bus, no seats, no invented margin.
  *
- * ## The mechanism under test
+ * ## The mechanisms under test
  *
- * `NpcSystem.update` calls a private `separate(dt)` every frame, over every
- * pair of live characters, which calls `first.separateFrom(second, SEPARATION,
- * maxPush)`. `SEPARATION` (exported from `NpcSystem.ts` so this check reads the
- * real number rather than a second copy of it) is `CHILD_FOOTPRINT` — 1.8 m,
- * a whole child wide — the distance at which two free children start a soft,
- * rate-limited push-apart. `NPC_RADIUS * 2` (1.0 m) is the real physical
- * floor: two centres closer than that are genuinely, physically inside one
- * another. Children are *not* registered as colliders with the shared
- * `CollisionWorld` (`NpcSystem`'s own header comment: a moving collider would
- * make every child a wall the others grind against) — `separate` is the
- * *only* thing standing between two children and full interpenetration.
+ * Two, and this checks both, because they are different promises:
+ *
+ * - **Bodies are solid** (#891). Every child is a body in the physics world,
+ *   walked by the character controller the player's is (`CrowdBody`), so two
+ *   children can never stand inside each other: `NPC_RADIUS * 2` (1.0 m)
+ *   between centres is the floor, physically.
+ * - **Personal space is a walk.** `NpcSystem.update` asks `stepAside()` every
+ *   frame, over every pair of live characters: closer than `SEPARATION`
+ *   (exported from `NpcSystem.ts` so this check reads the real number rather
+ *   than a second copy of it) — `CHILD_FOOTPRINT`, 1.8 m, a whole child wide —
+ *   each is handed a velocity away from the other (`NpcCharacter.aside`),
+ *   which her body walks like any other step.
  *
  * ## How this drives a genuine collision course
  *
@@ -39,31 +40,37 @@
  * selection `check-npc-perch.mts` uses. Their driver's `update` is replaced
  * (per-instance, only for these two) with one that always aims straight at
  * the other child's *current* position — a genuine, continuously-updated
- * collision course, driven through the real `move()` → `collision.resolve`
- * → `NpcSystem.separate` pipeline exactly as any other pair of children in
- * the park. Nothing about their `scripted`/`climbing` status changes, so they
- * are subject to the exact same separation any two wandering children are.
+ * collision course, driven through the real `move()` → `CrowdBody.walk` →
+ * physics pipeline, with the world's physics stepped after every frame as
+ * `Game.tick` steps it.
  *
  * ## What is measured, off the running simulation
  *
- * 1. **Closest approach never drops below `NPC_RADIUS * 2`** — genuine
- *    physical interpenetration never happens.
- * 2. **The mechanism actually engaged.** Closest approach must have reached at
- *    or near the `SEPARATION` trigger range, *and* — the more direct proof —
- *    `NpcCharacter.separateFrom` is instrumented (wrapping the real method,
- *    not re-implementing it) to record every frame it actually applies a
- *    non-zero correction to this specific pair. A closest-approach number
- *    alone cannot tell "the mechanism pushed them apart" from "they just
- *    happened not to get any closer"; counting real corrective pushes can.
+ * 1. **Their bodies never come closer than `NPC_RADIUS * 2`** — genuine
+ *    physical interpenetration never happens. Measured between the bodies
+ *    as drawn: each child a capsule `NPC_RADIUS` round and as tall as she is,
+ *    stood along the up at her feet (`upFor`), and the distance between the
+ *    two capsules' middle lines. Not the plan distance between their feet:
+ *    out in the park up leans with the planet, and two children side by side
+ *    on a slope, a skin apart, measured 0.976 m between feet in plan
+ *    (Rosa and Uma, seed default, a quarter of a metre apart in height).
+ * 2. **Stepping aside actually engaged.** Closest approach must have reached
+ *    at or near the `SEPARATION` trigger range, *and* — the more direct proof —
+ *    `NpcSystem.stepAside` is instrumented (wrapping the real method, not
+ *    re-implementing it) to record every frame it hands this pair a non-zero
+ *    step aside. A closest-approach number alone cannot tell "they stepped
+ *    aside" from "they just happened not to get any closer"; counting real
+ *    steps aside can.
  *
  * ## Proving the check is real
  *
- * `--mutate` no-ops `NpcCharacter.prototype.separateFrom` outright — the same
- * method `NpcSystem.separate` calls for every pair, so this disables the real
- * mechanism system-wide, not a copy of it. Two children with nothing to stop
- * them, magnetically drawn straight at each other, walk fully into one
- * another. Run once clean and once with `--mutate` and diff the two reports;
- * see this file's PR description for the actual numbers from both runs.
+ * - `--mutate` no-ops `NpcSystem.prototype.stepAside` outright — the real
+ *   mechanism, disabled crowd-wide. The two walk until their bodies meet:
+ *   clause 2 goes red (no step aside ever handed out), clause 1 holds (the
+ *   bodies are still solid).
+ * - `--mutate=ghost` does that **and** walks every crowd body straight
+ *   through everything (`CrowdBody.walk` replaced by a plain position write):
+ *   clause 1 goes red too — they walk into one another.
  */
 import './headless-canvas.mjs';
 import { Vector3 } from 'three';
@@ -71,8 +78,10 @@ import { buildHeadlessPark, quietly } from './park-harness.mts';
 import { InputSystem } from '../src/core/input/InputSystem.ts';
 import { NpcCharacter, NPC_RADIUS } from '../src/entities/npc/NpcCharacter.ts';
 import { WanderDriver } from '../src/entities/npc/wanderDriver.ts';
-import { SEPARATION } from '../src/entities/npc/NpcSystem.ts';
+import { NpcSystem, SEPARATION } from '../src/entities/npc/NpcSystem.ts';
+import { CrowdBody } from '../src/entities/npc/crowdBody.ts';
 import type { FrameContext } from '../src/core/types.ts';
+import { upFor } from '../src/world/up.ts';
 
 const DT = 1 / 60;
 
@@ -107,8 +116,9 @@ const WALK_FLOOR = 0.5;
  */
 const MIN_START_GAP = SEPARATION + 2 * WALK_FLOOR + 0.3;
 
-/** `--mutate` disables the real separation mechanism, to prove this check is real. */
-const mutate = process.argv.includes('--mutate');
+/** `--mutate` disables stepping aside, `--mutate=ghost` solid bodies too, to prove this check is real. */
+const ghost = process.argv.includes('--mutate=ghost');
+const mutate = ghost || process.argv.includes('--mutate');
 
 const failures: string[] = [];
 const notes: string[] = [];
@@ -166,10 +176,10 @@ const [pairA, pairB]: [NpcCharacter, NpcCharacter] = [childA, childB];
 // Replaces each child's own driver's `update` — per-instance, only these two
 // — with one that always aims straight at the *other* child's live position.
 // Everything downstream of `intent` is the real pipeline: `move()` turns it
-// into velocity, `collision.resolve` resolves it against real walls and
-// trees, and `NpcSystem.separate` is what (if anything) keeps the two from
-// meeting at the same point. Neither child is scripted or climbing, so they
-// are ordinary members of the crowd as far as `NpcSystem` is concerned.
+// into a walk, `NpcSystem.stepAside` adds what (if anything) takes them out
+// of each other's personal space, and the body walks it through the world.
+// Neither child is scripted or climbing, so they are ordinary members of the
+// crowd as far as `NpcSystem` is concerned.
 function aimStraightAt(mover: NpcCharacter, target: NpcCharacter): void {
   mover.driver.update = (_context, intent) => {
     intent.moveX = 0;
@@ -192,47 +202,39 @@ aimStraightAt(pairB, pairA);
 
 // ------------------------------------------------------------- instrumentation
 //
-// Wraps the real `NpcCharacter.prototype.separateFrom` — the exact method
-// `NpcSystem.separate` calls for every pair, every frame — rather than
-// re-implementing any part of the separation logic. For every frame this pair
-// is handed to it, records whether it actually moved either child (a real
-// corrective push, not a no-op because they were already far enough apart).
+// Wraps the real `NpcSystem.prototype.stepAside` — the exact method
+// `NpcSystem.update` calls every frame — rather than re-implementing any part
+// of it, and reads what it handed this pair (`NpcCharacter.aside`).
 //
-// `--mutate` replaces the same method with a no-op instead: this is not a
-// second, weaker copy of the mechanism standing in for testing purposes, it
-// is *the* mechanism `NpcSystem.separate` depends on, disabled system-wide.
+// `--mutate` replaces the same method with a no-op instead: not a second,
+// weaker copy of the mechanism, *the* mechanism, disabled crowd-wide.
 let separationFires = 0;
-let maxSingleFrameCorrection = 0;
-const originalSeparateFrom = NpcCharacter.prototype.separateFrom;
+let fastestAside = 0;
+type Asides = { stepAside(): void };
+const system = NpcSystem.prototype as unknown as Asides;
+const originalStepAside = system.stepAside;
 
 if (mutate) {
-  NpcCharacter.prototype.separateFrom = function (): void {
-    // no-op — proves this check is real (CLAUDE.md: "break every check
-    // deliberately and watch it go red before you trust it green").
+  system.stepAside = function (this: NpcSystem): void {
+    for (const character of this.all) character.aside.set(0, 0, 0);
   };
 } else {
-  NpcCharacter.prototype.separateFrom = function (
-    this: NpcCharacter,
-    other: NpcCharacter,
-    minimum: number,
-    maxPush?: number,
-  ): void {
-    const isPair = (this === pairA && other === pairB) || (this === pairB && other === pairA);
-    if (!isPair) {
-      originalSeparateFrom.call(this, other, minimum, maxPush);
-      return;
-    }
-    const beforeAX = this.position.x;
-    const beforeAZ = this.position.z;
-    const beforeBX = other.position.x;
-    const beforeBZ = other.position.z;
-    originalSeparateFrom.call(this, other, minimum, maxPush);
-    const movedA = Math.hypot(this.position.x - beforeAX, this.position.z - beforeAZ);
-    const movedB = Math.hypot(other.position.x - beforeBX, other.position.z - beforeBZ);
-    if (movedA > 1e-9 || movedB > 1e-9) {
+  system.stepAside = function (this: NpcSystem): void {
+    originalStepAside.call(this);
+    const a = Math.hypot(pairA.aside.x, pairA.aside.z);
+    const b = Math.hypot(pairB.aside.x, pairB.aside.z);
+    if (a > 1e-9 || b > 1e-9) {
       separationFires += 1;
-      maxSingleFrameCorrection = Math.max(maxSingleFrameCorrection, movedA, movedB);
+      fastestAside = Math.max(fastestAside, a, b);
     }
+  };
+}
+if (ghost) {
+  // Through everything: no controller, no quick path, nobody solid.
+  CrowdBody.prototype.walk = function (this: CrowdBody, vx: number, vz: number, dt: number): void {
+    const f = this.body.feet;
+    this.body.place(f.x + vx * dt, f.y, f.z + vz * dt);
+    this.body.velocity.set(vx, 0, vz);
   };
 }
 
@@ -244,6 +246,40 @@ const cameraForward = new Vector3(0, 0, 1);
 
 let closestApproachEver = Infinity;
 let closestApproachAt = 0;
+let closestBodiesEver = Infinity;
+let closestBodiesAt = 0;
+
+const upA = new Vector3();
+const upB = new Vector3();
+/** The middle line of a child's body as drawn: `NPC_RADIUS` up from her feet to `NPC_RADIUS` under her head, along her up. */
+function axis(child: NpcCharacter, up: Vector3): [Vector3, Vector3] {
+  const p = child.position;
+  upFor(p.x, p.y, p.z, up);
+  const top = Math.max(NPC_RADIUS, child.avatar.height - NPC_RADIUS);
+  return [p.clone().addScaledVector(up, NPC_RADIUS), p.clone().addScaledVector(up, top)];
+}
+/** The least distance between segments `p0p1` and `q0q1`. */
+function segmentDistance(p0: Vector3, p1: Vector3, q0: Vector3, q1: Vector3): number {
+  const d1 = p1.clone().sub(p0);
+  const d2 = q1.clone().sub(q0);
+  const r = p0.clone().sub(q0);
+  const a = d1.dot(d1);
+  const e = d2.dot(d2);
+  const f = d2.dot(r);
+  const c = d1.dot(r);
+  const b = d1.dot(d2);
+  const denom = a * e - b * b;
+  let s = denom > 1e-12 ? Math.min(1, Math.max(0, (b * f - c * e) / denom)) : 0;
+  let t = (b * s + f) / e;
+  if (t < 0) {
+    t = 0;
+    s = Math.min(1, Math.max(0, -c / a));
+  } else if (t > 1) {
+    t = 1;
+    s = Math.min(1, Math.max(0, (b - c) / a));
+  }
+  return p0.clone().addScaledVector(d1, s).distanceTo(q0.clone().addScaledVector(d2, t));
+}
 let farthestApart = 0;
 const startAX = pairA.position.x;
 const startAZ = pairA.position.z;
@@ -251,10 +287,9 @@ const startBX = pairB.position.x;
 const startBZ = pairB.position.z;
 
 for (let frame = 0; frame < FRAMES; frame += 1) {
-  // Kept near both children, so the crowd's far-LOD halving (`NpcSystem`'s
-  // `FAR_DISTANCE`) never applies to this pair — this check is about the
-  // separation pass, which runs every frame regardless, not about proving
-  // anything survives running at half rate.
+  // Kept near both children, so simulation LOD (`simLod.ts`) steps this pair
+  // every frame — this check is about stepping aside and solid bodies, not
+  // about proving anything survives running at half rate.
   playerPosition.set((pairA.position.x + pairB.position.x) / 2, 0, (pairA.position.z + pairB.position.z) / 2);
 
   const context: FrameContext = {
@@ -266,11 +301,19 @@ for (let frame = 0; frame < FRAMES; frame += 1) {
     frame,
   };
   quietly(() => world.update(context));
+  world.physics.step(DT);
 
   const gap = Math.hypot(pairA.position.x - pairB.position.x, pairA.position.z - pairB.position.z);
   if (gap < closestApproachEver) {
     closestApproachEver = gap;
     closestApproachAt = frame * DT;
+  }
+  const [a0, a1] = axis(pairA, upA);
+  const [b0, b1] = axis(pairB, upB);
+  const bodies = segmentDistance(a0, a1, b0, b1);
+  if (bodies < closestBodiesEver) {
+    closestBodiesEver = bodies;
+    closestBodiesAt = frame * DT;
   }
   farthestApart = Math.max(farthestApart, gap);
 }
@@ -295,9 +338,9 @@ check(
 // --- a. genuine physical interpenetration never happens --------------------
 const TRUE_OVERLAP_FLOOR = NPC_RADIUS * 2;
 check(
-  closestApproachEver >= TRUE_OVERLAP_FLOOR,
-  `${pairA.name} and ${pairB.name} came within ${closestApproachEver.toFixed(3)} m of each other at ` +
-    `${closestApproachAt.toFixed(2)} s — closer than NPC_RADIUS * 2 (${TRUE_OVERLAP_FLOOR.toFixed(2)} m), ` +
+  closestBodiesEver >= TRUE_OVERLAP_FLOOR,
+  `${pairA.name}'s and ${pairB.name}'s bodies came within ${closestBodiesEver.toFixed(3)} m of each other at ` +
+    `${closestBodiesAt.toFixed(2)} s — closer than NPC_RADIUS * 2 (${TRUE_OVERLAP_FLOOR.toFixed(2)} m), ` +
     'which is genuine physical interpenetration between two children',
 );
 
@@ -305,7 +348,7 @@ check(
 //
 // Two independent signals, because either alone can be misread: a closest
 // approach near the trigger range could in principle happen even if
-// `separate` never fired (a wall could be doing the stopping); a fire count
+// `stepAside` never fired (a wall could be doing the stopping); a fire count
 // alone says nothing about whether real overlap was actually threatened.
 // Together they say what happened and why.
 const REACHED_TRIGGER_RANGE = SEPARATION * 1.05;
@@ -313,12 +356,12 @@ check(
   closestApproachEver <= REACHED_TRIGGER_RANGE,
   `closest approach was ${closestApproachEver.toFixed(2)} m, never reaching SEPARATION's own trigger range ` +
     `(${SEPARATION.toFixed(2)} m, allowing to ${REACHED_TRIGGER_RANGE.toFixed(2)} m) — this run never actually ` +
-    'tested the separation mechanism, it just proves two children can avoid each other by accident',
+    'tested stepping aside, it just proves two children can avoid each other by accident',
 );
 check(
   separationFires > 0,
-  `NpcCharacter.separateFrom was never observed applying a real corrective push to ${pairA.name} and ` +
-    `${pairB.name} across ${FRAMES} frames — the mechanism this check exists to test did not engage`,
+  `NpcSystem.stepAside was never observed handing ${pairA.name} and ${pairB.name} a step aside ` +
+    `across ${FRAMES} frames — the mechanism this check exists to test did not engage`,
 );
 
 // ------------------------------------------------------------------- report
@@ -327,22 +370,29 @@ notes.push(
   `chosen pair: ${pairA.name} and ${pairB.name}, starting ${startGap.toFixed(2)} m apart ` +
     `(minimum required: ${MIN_START_GAP.toFixed(2)} m)`,
 );
-notes.push(`ran ${RUN_SECONDS} s (${FRAMES} frames) at ${DT.toFixed(4)} s/frame${mutate ? ', --mutate: separation disabled' : ''}`);
+notes.push(
+  `ran ${RUN_SECONDS} s (${FRAMES} frames) at ${DT.toFixed(4)} s/frame` +
+    `${ghost ? ', --mutate=ghost: no stepping aside, bodies walk through everything' : mutate ? ', --mutate: no stepping aside' : ''}`,
+);
 notes.push(`${pairA.name} walked ${walkedA.toFixed(2)} m, ${pairB.name} walked ${walkedB.toFixed(2)} m`);
 notes.push(
   `closest approach: ${closestApproachEver.toFixed(3)} m at ${closestApproachAt.toFixed(2)} s ` +
     `(true-overlap floor NPC_RADIUS*2 = ${TRUE_OVERLAP_FLOOR.toFixed(2)} m, SEPARATION trigger = ${SEPARATION.toFixed(2)} m)`,
 );
+notes.push(
+  `closest the two bodies came: ${closestBodiesEver.toFixed(3)} m between their middle lines at ${closestBodiesAt.toFixed(2)} s ` +
+    `(floor ${TRUE_OVERLAP_FLOOR.toFixed(2)} m)`,
+);
 notes.push(`farthest apart during the run: ${farthestApart.toFixed(2)} m`);
 notes.push(
-  `separateFrom applied a real correction to this pair on ${separationFires} of ${FRAMES} frames, ` +
-    `worst single-frame correction ${maxSingleFrameCorrection.toFixed(3)} m`,
+  `stepAside handed this pair a step aside on ${separationFires} of ${FRAMES} frames, ` +
+    `fastest ${fastestAside.toFixed(2)} m/s`,
 );
 
 for (const note of notes) console.log(`  ${note}`);
 
 if (failures.length > 0) {
-  console.error(`\nFAIL: child-child separation did not hold up${mutate ? ' (--mutate: expected)' : ''}.`);
+  console.error(`\nFAIL: child-child separation did not hold up${mutate ? ' (mutated: expected)' : ''}.`);
   for (const failure of failures) console.error(`  - ${failure}`);
   process.exit(1);
 }

@@ -117,6 +117,7 @@ function stepFrame(view: boolean): void {
   };
   steppedThisFrame.clear();
   quietly(() => world.update(context));
+  world.physics.step(context.dt);
   frame += 1;
 
   if (view) {
@@ -308,15 +309,23 @@ const circuit: (readonly [number, number])[] = [
 ];
 function walker(driver: CircuitDriver): NpcCharacter {
   const start = circuit[0]!;
-  const character = new NpcCharacter(stubAvatar(), driver, world.collision, start[0], start[1], 0, 'walker');
-  character.groundSampler = park.sample;
-  character.settle(at.y + 1);
+  const character = new NpcCharacter(stubAvatar(), driver, world.physics, start[0], start[1], 0, 'walker');
+  character.settle(at.y);
   return character;
 }
+// The park's crowd out of the circuit's way: this measures one walker's
+// banked time against another's, and a passer-by stepping in would be a
+// difference between the runs that is not the throttle's.
+for (const kid of npcs.all) {
+  const d = Math.hypot(kid.position.x - at.x, kid.position.z - at.z);
+  if (d < R * 3) kid.body.setEnabled(false);
+}
+// **One walker at a time, in the same world.** Their bodies are solid, so two
+// walking the same circuit at once would walk into each other: the
+// every-frame walker goes first and its position is kept for every frame,
+// then it leaves the world and the banked walker walks the same circuit.
 const everyFrameDriver = new CircuitDriver(circuit);
 const everyFrame = walker(everyFrameDriver);
-const banked = walker(new CircuitDriver(circuit));
-const lod = new NpcSimLod();
 let walked = 0;
 let worstDrift = 0;
 /** The longest single frame's walk of the every-frame walker — measured, not copied from her speed. */
@@ -325,26 +334,40 @@ let stride = 0;
 const drifts: { readonly second: number; readonly turns: number; readonly drift: number }[] = [];
 const last = new Vector3().copy(everyFrame.position);
 const steps = Math.round(SECONDS / DT);
+const everyFrameAt: Vector3[] = [];
+const turnsAt: number[] = [];
 for (let i = 0; i < steps; i += 1) {
   const elapsed = i * DT;
   realUpdate.call(everyFrame, DT, elapsed, zero, false);
+  world.physics.step(DT);
+  everyFrameAt.push(everyFrame.position.clone());
+  turnsAt.push(everyFrameDriver.turns);
+  const stepped = Math.hypot(everyFrame.position.x - last.x, everyFrame.position.z - last.z);
+  walked += stepped;
+  if (stepped > stride) stride = stepped;
+  last.copy(everyFrame.position);
+}
+const everyFrameEnd = everyFrame.position.clone();
+everyFrame.dispose();
+const banked = walker(new CircuitDriver(circuit));
+const lod = new NpcSimLod();
+for (let i = 0; i < steps; i += 1) {
+  const elapsed = i * DT;
   lod.beginFrame();
   const plan = lod.plan(0, DT, false, false);
   if (plan !== 0) {
     realUpdate.call(banked, mutation === 'drop-banked' ? DT : lod.stepDt, elapsed, zero, false, 0, false, (plan & SIM_POSE) !== 0);
   }
-  const stepped = Math.hypot(everyFrame.position.x - last.x, everyFrame.position.z - last.z);
-  walked += stepped;
-  if (stepped > stride) stride = stepped;
-  last.copy(everyFrame.position);
+  world.physics.step(DT);
   // Compared on the frames the banked walker has no time owing.
   if (plan !== 0) {
-    const drift = Math.hypot(everyFrame.position.x - banked.position.x, everyFrame.position.z - banked.position.z);
+    const then = everyFrameAt[i]!;
+    const drift = Math.hypot(then.x - banked.position.x, then.z - banked.position.z);
     if (drift > worstDrift) worstDrift = drift;
-    drifts.push({ second: elapsed, turns: everyFrameDriver.turns, drift });
+    drifts.push({ second: elapsed, turns: turnsAt[i]!, drift });
   }
 }
-const finalDrift = Math.hypot(everyFrame.position.x - banked.position.x, everyFrame.position.z - banked.position.z);
+const finalDrift = Math.hypot(everyFrameEnd.x - banked.position.x, everyFrameEnd.z - banked.position.z);
 if (walked < SECONDS * 2) {
   failures.push(`the every-frame walker covered only ${walked.toFixed(2)} m in ${SECONDS} s — the circuit is blocked and the drift measured nothing`);
 }

@@ -84,6 +84,7 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/lazy/hotelKitSplit.test.ts',
     'test/parkChangingSwitches.test.ts',
     'test/parkSolveBounded.test.ts',
+    'test/parkSolveNudge.test.ts',
   ],
   // 6
   [
@@ -97,20 +98,21 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/procgen/pavingLegibility.test.ts',
     'test/spookyJumpscare.test.ts',
     'test/pickBox.test.ts',
+    // A drawn solid is where its mesh is, on the physics world and the bare planet: milliseconds.
     'test/collision/drawnSolids.test.ts',
-    // The one owner of flight on the sphere, against plain geometry: milliseconds.
-    'test/entities/gravity.test.ts',
-    // A hop beside a box leaning with the planet, a few SimPlayer hops: milliseconds.
+    // The plate a drawn floor is read through, no world at all: milliseconds.
+    'test/collision/drawnPlate.test.ts',
+    // A hop beside a box leaning with the planet, a few hops of her body on the bare planet: milliseconds.
     'test/collision/radialFallBesideLean.test.ts',
-    // A hop beside a plumb box is set down where it took off (#842): a few SimPlayer hops, milliseconds.
+    // A hop beside a plumb box is set down where it took off (#842): a few hops of her body, milliseconds.
     'test/collision/plumbBesideRadialHop.test.ts',
-    // A step's reach carried where a push moves her (#842): one CollisionWorld, milliseconds.
-    'test/collision/stepReachCarried.test.ts',
-    // A drop's squeeze judged at her height where the push puts her (#842): one CollisionWorld, milliseconds.
+    // A step is a step wherever on the planet she walks at it (#842): her body on the bare planet, milliseconds.
+    'test/collision/stepAnywhere.test.ts',
+    // Off a carriage's far side 68 m out into a slot she does not fit (#842): her body on the bare planet, milliseconds.
     'test/collision/dropCarried.test.ts',
     // A hop walking down a ramp comes down (the fall stop's other half): milliseconds.
     'test/collision/hopDownhill.test.ts',
-    // The refused-drop rule's guard (#840's review): one CollisionWorld, milliseconds.
+    // A gap or ledge she does not fit is never somewhere she is left (#840's review): her body on the bare planet, milliseconds.
     'test/collision/refusedDrop.test.ts',
     'test/store/library-card.test.ts',
     'test/store/keeb-kerb-keychain.test.ts',

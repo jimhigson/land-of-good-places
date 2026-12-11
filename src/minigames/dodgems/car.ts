@@ -63,6 +63,12 @@ export interface CarModel {
   /** Total height including the pole and its star — used to hang name pills. */
   readonly height: number;
   /**
+   * **What the car is solid as** (#891), for a car standing still in the
+   * park: its body (the bumper, the tub and the nose) and the seat's high
+   * back. The driver is a person, and people are soft.
+   */
+  readonly solidParts: { readonly body: readonly Mesh[]; readonly seat: Mesh };
+  /**
    * Per-frame animation.
    *
    * `speed` is m/s, `turn` is how hard the nose is swinging round to face the
@@ -217,6 +223,7 @@ export function createCar(options: CarOptions): CarModel {
     bodyColour,
     driverKind: options.driver,
     height: 3.2,
+    solidParts: { body: [bumper, tub, nose], seat },
 
     animate(dt: number, elapsed: number, speed: number, turn: number, squash: number): void {
       // Lean into the corner. Damped rather than driven straight from `turn`,

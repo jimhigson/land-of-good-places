@@ -3,7 +3,8 @@ import { PARADE_MEMBER_RADIUS } from '../../core/constants';
 import type { FrameContext, GameSystem } from '../../core/types';
 import type { IsoCamera } from '../../core/IsoCamera';
 import type { TapPoint } from '../../core/input/PointerControls';
-import type { CollisionWorld } from '../../world/Collision';
+import type { BodyShape, Physics } from '../../physics/Physics';
+import { DEFAULT_RULES } from '../../physics/CharacterBody';
 import type { PetBedSpot, PetParadeLink } from '../../world/hotel/Hotel';
 import type { PetSlideLink, RiderBody, SlideSeat, SlideSeatFor } from '../../world/slide/petRiders';
 
@@ -13,8 +14,7 @@ import { modelReady, shopItem, type ShopItem } from '../../world/building/shops/
 import type { LazyPart } from '../../world/LazyPart';
 import { gameStore, walksInParade, type GameState, type InventoryItem } from '../../state';
 import type { CompanionRide, CompanionSeat, Player, RideHolder } from '../Player';
-import { BUILDING_STEP_UP, PLAYER_MAX_SPEED, PLAYER_SPRINT_MULTIPLIER } from '../../core/constants';
-import { CLEAR_TOLERANCE } from '../../world/dismount';
+import { BUILDING_STEP_UP, PLAYER_MAX_SPEED, PLAYER_RADIUS, PLAYER_SPRINT_MULTIPLIER } from '../../core/constants';
 import { PlayerTrail } from './trail';
 import { ParadeMember, type BedPhase, type PetTablePlace } from './ParadeMember';
 import { BackpackPeek } from './BackpackPeek';
@@ -40,7 +40,7 @@ import type { RouteScheduler } from '../../world/routeScheduler';
  * - the line goes round corners instead of cutting them, so it cannot clip
  *   through a wall or wade through the fountain;
  * - it goes up the stairs and the escalator, because the trail records the
- *   height the player's feet were at and `WalkSurfaces` snaps the follower to the
+ *   height the player's feet were at and the ground sampler (`groundNear`) snaps the follower to the
  *   same deck rather than to the grass twelve metres below;
  * - it forms up naturally from a standstill, because there is no trail to follow
  *   until the player walks.
@@ -119,6 +119,14 @@ const HOP_RIPPLE = 0.075;
 const ON_LINE_RADIUS = 0.6;
 
 /**
+ * **How far short of the end of her line a companion whose place is past it
+ * waits**, metres, at the most: its own spacing past the end, up to this. Near
+ * enough the line's start to be on it as soon as she has walked its place out;
+ * far enough that the companions waiting there are not all on the one point.
+ */
+const LINE_END_WAIT = 2;
+
+/**
  * **Where her line forms up when she gets off a ride** ({@link Parade.formUpBehind}):
  * how far out a clear run is looked for, metres — three companions' worth of
  * line — and in steps of a little more than a trail crumb.
@@ -129,9 +137,16 @@ const FORM_UP_STEP = 0.15;
 const FORM_UP_BEARINGS = [0, Math.PI / 4, -Math.PI / 4, Math.PI / 2, -Math.PI / 2, (3 * Math.PI) / 4, (-3 * Math.PI) / 4, Math.PI];
 /** As tall as the tallest of them stands (`PET_RENDER_HEIGHT` and a little). */
 const FORM_UP_HEIGHT = 1.55;
-/** How far into a solid a companion's body may reach and still be clear, metres: the put-down rule's own. */
-const FORM_UP_CLEAR = CLEAR_TOLERANCE;
-const FORM_UP_PROBE = new Vector3();
+/**
+ * **Clear air between two bodies in her line**, metres, past their own widths:
+ * a place in the line is never nearer her, or the one ahead, than their two
+ * bodies and this. Formed up 1.13 m off her middle against 1.15 m of her body
+ * and a kitten's, a companion started every run touching her (#891).
+ */
+const LINE_CLEARANCE = 0.1;
+
+/** How wide a member's solid body is: as wide as it is drawn, and never under {@link MEMBER_RADIUS}. The one owner. */
+const solidRadius = (member: ParadeMember): number => Math.max(member.bodyRadius, MEMBER_RADIUS);
 
 export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
   readonly name = 'parade';
@@ -149,7 +164,7 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
     // A companion riding with her — in its seat, or down the chute — is
     // aboard, not standing anywhere; the rest of her line is in her backpack.
     for (const member of this.members) {
-      if (member.root.visible && !member.onSeat && !member.onSlide) yield member.root.position;
+      if (member.root.visible && !member.waiting && !member.onSeat && !member.onSlide) yield member.root.position;
     }
   }
 
@@ -190,20 +205,25 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
   /**
    * Who of her line is out right now, and riding with her if anyone is — the
    * question `check:exits` asks of every ride she boards, answered by the one
-   * system that owns those bodies.
+   * system that owns those bodies. `unseen`: riding with her, but not drawn
+   * or shrinking away into her backpack.
    */
-  lineNow(): { readonly out: number; readonly seated: number; readonly sliding: number; readonly aboard: string | null } {
+  lineNow(): { readonly out: number; readonly seated: number; readonly sliding: number; readonly unseen: number; readonly aboard: string | null } {
     let seated = 0;
     let sliding = 0;
+    let unseen = 0;
     for (const member of this.members) {
       if (member.onSeat) seated += 1;
       if (member.onSlide) sliding += 1;
+      // Not drawn, or on its way out of sight: shrinking into her backpack.
+      if ((member.onSeat || member.onSlide) && (!member.drawn || member.waiting)) unseen += 1;
     }
-    return { out: this.members.length, seated, sliding, aboard: this.aboard?.holder.holding ?? null };
+    return { out: this.members.length, seated, sliding, unseen, aboard: this.aboard?.holder.holding ?? null };
   }
 
   private readonly player: Player;
-  private readonly collision: CollisionWorld;
+  /** Whatever holds the physics world she walks in (`World`, or a harness's collision world). */
+  private readonly world: { readonly physics: Physics };
   private readonly camera: IsoCamera;
   private readonly peek: BackpackPeek;
 
@@ -255,7 +275,7 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
    *   lattice is fattened by the walker's width, so a run-up spot wedged
    *   between two pet beds is honestly unstandable to it. It has routed.
    * - **`noRoute`** — off the line, wanted a route, and got nothing: no
-   *   router, no ground sampler, or a lattice that does not cover where it
+   *   router, or a lattice that does not cover where it
    *   is standing. **This is the one that hides the bug**, and it should be
    *   zero.
    */
@@ -302,9 +322,9 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
   /** Ground her line must not form up on — see {@link keepOff}. */
   private offLimits: ((x: number, y: number, z: number, radius: number) => boolean) | null = null;
 
-  constructor(player: Player, collision: CollisionWorld, camera: IsoCamera) {
+  constructor(player: Player, world: { readonly physics: Physics }, camera: IsoCamera) {
     this.player = player;
-    this.collision = collision;
+    this.world = world;
     this.camera = camera;
     this.group.name = 'parade';
 
@@ -415,6 +435,9 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
     // over the surface she is about to land on (the slide's drop into the
     // balls), and the line forms on that surface.
     const floor = this.groundAt(at.x, at.z, at.y);
+    // A place in the line fits the widest of them, as their bodies are.
+    const radius = this.members.reduce((widest, member) => Math.max(widest, solidRadius(member)), MEMBER_RADIUS);
+    const body: BodyShape = { radius, height: Math.max(FORM_UP_HEIGHT, 2 * radius) };
     let bestX = 0;
     let bestZ = 0;
     let best = 0;
@@ -425,12 +448,11 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
       for (let d = FORM_UP_STEP; d <= FORM_UP_REACH + 1e-9; d += FORM_UP_STEP) {
         const x = at.x + ux * d;
         const z = at.z + uz * d;
-        const y = this.groundAt(x, z, floor);
-        if (Math.abs(y - floor) > BUILDING_STEP_UP) break;
-        if (this.collision.closedAt(x, z) || !this.collision.clearOfBoundary(x, z, MEMBER_RADIUS)) break;
-        if (this.offLimits?.(x, y, z, MEMBER_RADIUS)) break;
-        FORM_UP_PROBE.set(x, y, z);
-        if (this.collision.deepestSolidOverlap(FORM_UP_PROBE, MEMBER_RADIUS, 0, undefined, FORM_UP_HEIGHT) > FORM_UP_CLEAR) break;
+        // A companion's body stands here — on a floor within a step of hers,
+        // clear of every solid (people aside: they move) — or the run ends.
+        const spot = this.world.physics.restsAt(body, x, floor, z, BUILDING_STEP_UP, DEFAULT_RULES.maxClimbDeg, { people: false });
+        if (!spot) break;
+        if (this.offLimits?.(x, spot.y, z, radius)) break;
         reached = d;
       }
       if (reached > best + 1e-9) {
@@ -825,6 +847,7 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
     const sprint = PLAYER_MAX_SPEED * PLAYER_SPRINT_MULTIPLIER;
     const followPace = pace > sprint ? (sprint / pace) ** 2 : 1;
 
+
     for (const member of this.members) {
       member.setFlying(flying);
       member.followPace = followPace;
@@ -851,7 +874,16 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
         // nothing to aim
       } else if (bed) this.aimAtBed(member, bed, dt);
       else if (place) member.target.set(place.x, place.y, place.z);
+      // In her backpack for want of room: where its place is, to pop out
+      // onto — no walk to plan for a body that is not in the world.
+      else if (member.waiting) {
+        // Out again only where its place is: on the line she has walked, not
+        // past its end (`catchUpAfterTeleport`).
+        member.placeWalkedOut = !this.aimAtLine(member) || member.offset <= this.trail.length;
+      }
       else this.aimAt(member, dt);
+      // Out of anybody's way first: where it stands aside is where it aims.
+      member.stepAside(dt, this.offLimits);
       member.update(dt, elapsed);
     }
 
@@ -938,12 +970,10 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
    * Works out where this member should be standing, and writes it into the
    * member's target.
    *
-   * Two corrections are applied to the raw trail point. The walk-surface sampler
-   * puts it on whatever the player was standing on there — the deck, the stair
-   * tread, the grass — using the recorded height as the hint that tells "deck
-   * three" from "the ground under deck three". Then collision nudges it out of
-   * anything solid, which only ever matters when the spring has cut a corner
-   * slightly on a fast turn.
+   * The raw trail point is where her own feet were, at the height they were
+   * — somewhere a body stood. The companion's body walks to it through the
+   * world, so a corner the spring cuts on a fast turn is walked round, not
+   * through.
    *
    * ## And then: is this animal still on the line at all? (#605)
    *
@@ -975,6 +1005,32 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
     // A member that has never been placed has no body to route *from* — see
     // `spaceOut`, which places it onto exactly this point.
     if (!member.placed) return;
+
+    // **Its place is past the end of the line she has walked** — just up
+    // and the trail a metre long, after a nap, a ride, a teleport. The trail
+    // answers every such place with its oldest crumb, so every companion that
+    // far back aimed at the one point and they jammed there, shoving each
+    // other off it (#891: "Next day" in the suite, Keeb-Kerb 7.7 m behind
+    // her). The line goes on past its end instead, toward where each one
+    // stands: it waits its own spacing back from the end (no more than
+    // `LINE_END_WAIT`), and comes on as she walks the line out.
+    const past = Math.min(member.offset - this.trail.length, LINE_END_WAIT);
+    if (past > 0) {
+      const body = member.root.position;
+      const end = member.target;
+      const away = Math.hypot(body.x - end.x, body.z - end.z);
+      if (away <= past) {
+        // Its place is not walked out yet: it waits where it stands — no
+        // walk to plan, and none to a spot under its own feet, which the
+        // lattice answers with a lap round the nearest bed.
+        end.copy(body);
+        this.routes.get(member.uid)?.clear();
+        return;
+      }
+      const k = past / away;
+      end.x += (body.x - end.x) * k;
+      end.z += (body.z - end.z) * k;
+    }
 
     // On the line: the trail is this animal's route, and it is already on it.
     if (this.trail.distanceTo(member.root.position.x, member.root.position.z) <= ON_LINE_RADIUS) {
@@ -1017,18 +1073,18 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
     // trail's, so the line still rounds corners and still cannot cut through a
     // wall on the way.
     //
-    // Clearance is hers too, so the followers are allowed over the same low
-    // walls she is instead of being shoved about by things they are ten metres
-    // above. `y` is followed hard (see `ParadeMember.update`), so they rise and
-    // settle with her rather than lagging.
+    // A follower in the air has its body out of the world (`ParadeMember.update`)
+    // and its `y` followed hard, so it rises and settles with her rather than
+    // lagging.
     if (this.player.isFlying) {
-      this.collision.resolve(point, MEMBER_RADIUS, this.player.heightAboveGround);
       point.y = this.player.position.y;
       return false;
     }
 
-    this.collision.resolve(point, MEMBER_RADIUS);
-    point.y = this.groundAt(point.x, point.z, point.y);
+    // Walking, the point is where her own feet were: somewhere a body stood,
+    // and the companion's body walks to it through the world, round whatever
+    // a cut corner puts in its way. Its height is only the hint that tells
+    // "deck three" from "the ground under deck three" — its body finds the floor.
     return true;
   }
 
@@ -1069,6 +1125,18 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
    * (#801): Keeb-Kerb and RiPika both at her exact feet, 0.0 m from her, for
    * the whole 25 s she stood there.
    */
+  /**
+   * **She was put where she stands, and her line comes with her** — formed up
+   * behind her as after any teleport ({@link catchUpAfterTeleport}), however
+   * short the move. The trail only calls a move of more than `TELEPORT_GAP` a
+   * teleport; a placement nearer than that (a check's walk-out put back on its
+   * spot for its next heading) would otherwise put her down inside whichever
+   * companion was following her over it.
+   */
+  formUpAroundHer(): void {
+    this.catchUpAfterTeleport();
+  }
+
   private catchUpAfterTeleport(): void {
     this.formUpBehind();
     for (const member of this.members) {
@@ -1081,6 +1149,12 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
         member.target.z,
         this.player.group.rotation.y,
       );
+      // **Its place is past the end of the line formed up behind her** — a
+      // cramped spot, a run a metre long: into her backpack, to pop out at its
+      // place once she has walked it out, rather than put down round her with
+      // every other such companion (#891: by her bed on a Next day morning,
+      // seven of them walled her in and then jammed each other).
+      if (member.offset > this.trail.length) member.waitForItsPlace();
     }
   }
 
@@ -1093,8 +1167,8 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
    * The two fall-throughs are counted rather than silent, because #605's whole
    * complaint is a straight line nobody could see:
    *
-   * - **No router and no ground sampler** — a harness, or before `Game` has
-   *   introduced the two. The old straight line, and honest about it.
+   * - **No router** — a harness, or before `Game` has introduced it. The old
+   *   straight line, and honest about it.
    * - **The route is spent**, which is the last leg. A lattice is fattened by
    *   the walker's width, so a route can stop honestly short of a goal wedged
    *   between two pet beds; that stretch is short and inside one room. See
@@ -1107,8 +1181,7 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
    */
   private routeTo(member: ParadeMember, goal: Vector3, dt: number): void {
     const navGrid = this.navGrid;
-    const sampler = this.player.groundSampler;
-    if (!navGrid || !sampler) {
+    if (!navGrid) {
       this.routing.noRoute += 1;
       return;
     }
@@ -1120,7 +1193,7 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
     const body = member.root.position;
     const goalY = goal.y;
     if (
-      route.advance(navGrid, sampler, goal.x, goal.z, goalY, body.x, body.z, goalY, dt, goal, this.routeScheduler)
+      route.advance(navGrid, goal.x, goal.z, goalY, body.x, body.z, goalY, dt, goal, this.routeScheduler)
     ) {
       // The waypoints are `x, z` only; the floor under one is the same
       // question the trail sample above asks, with the goal's own level as the
@@ -1173,19 +1246,19 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
    * before the animal had moved at all.
    */
   private aimAtBed(member: ParadeMember, bed: PetBedSpot, dt: number): void {
-    const point = member.target;
-    point.set(bed.runUpX, bed.runUpY, bed.runUpZ);
-    this.routeTo(member, point, dt);
+    // The run-up spot — or, for a bed behind another that it hops into, the
+    // spot it hops from (`ParadeMember.bedApproach`).
+    this.routeTo(member, member.bedApproach(bed, member.target), dt);
   }
 
   /**
-   * Where a companion's feet come to rest: **where hers would** —
-   * `Player.standingAt`, the ground or the top of a solid within a step. The
-   * line retraces her steps, so when she walked up onto a bed or a bench, the
-   * point a companion is aiming at is on top of it, and so is the companion.
+   * **The floor under `(x, z)` within a step of `y`** — the first solid
+   * straight down from a step over `y` (people aside) — or `y` itself with
+   * none. The line retraces her steps, so when she walked up onto a bed or a
+   * bench, the floor under a point she stood on is its top.
    */
   private groundAt(x: number, z: number, y: number): number {
-    return this.player.standingAt(x, z, y);
+    return this.world.physics.groundBelow(x, y + BUILDING_STEP_UP, z, BUILDING_STEP_UP * 2)?.y ?? y;
   }
 
   private rippleHop(): void {
@@ -1271,6 +1344,9 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
         continue;
       }
       const member = new ParadeMember(item.uid, catalogue);
+      // Solid, as everybody is: as wide as it is drawn, as tall as it stands.
+      const radius = solidRadius(member);
+      member.embody(this.world.physics, { radius, height: Math.max(member.height, 2 * radius) });
       this.group.add(member.root);
       ordered.push(member);
     }
@@ -1321,11 +1397,18 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
    * hole in the line and the other gets walked through.
    */
   private spaceOut(): void {
-    let offset = LEAD_GAP;
+    // Along her trail: never nearer her, or the one ahead, than their two
+    // bodies and {@link LINE_CLEARANCE}, so nobody starts touching.
+    let offset = 0;
+    let ahead = PLAYER_RADIUS;
+    let gap = LEAD_GAP;
     this.members.forEach((member, index) => {
+      const radius = solidRadius(member);
+      offset += Math.max(gap, ahead + radius + LINE_CLEARANCE);
+      ahead = radius;
+      gap = BASE_GAP + member.height * 0.5;
       member.slot = index;
       member.offset = offset;
-      offset += BASE_GAP + member.height * 0.5;
       // A brand new member has never been positioned. Drop it straight onto its
       // spot so it pops into the line rather than flying in from the origin.
       if (member.placed) return;

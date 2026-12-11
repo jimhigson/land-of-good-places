@@ -19,7 +19,6 @@ import {
   EXHIBIT_PLACEMENTS,
   HIDDEN_BABY_SPOTS,
   REPTILE_BED_DISC_RADIUS,
-  REPTILE_BED_TOP,
   REPTILE_HALF_Z,
   type BedSpec,
   type ExhibitShape,
@@ -60,7 +59,7 @@ import { segmentDistance } from './props';
 
 const KERB_HEIGHT = 0.12;
 /** The soil's top, standing on the kerb slab. Plants root just under it. */
-const SOIL_HEIGHT = 0.16;
+export const SOIL_HEIGHT = 0.16;
 const PLANT_Y = SOIL_HEIGHT - 0.04;
 const KERB_WIDTH = 0.18;
 /** Disc centres this far apart — well under two radii, so no slot between them. */
@@ -124,13 +123,15 @@ export class Planting {
     }
 
     for (const [x, z] of PALMS) {
-      ctx.root.add(...instancedPlant('rp-palm-trunk', [{ x, y: 0, z, yaw: ctx.rng.range(0, 6.28), scale: 1 }]));
+      const trunk = instancedPlant('rp-palm-trunk', [{ x, y: 0, z, yaw: ctx.rng.range(0, 6.28), scale: 1 }]);
+      ctx.root.add(...trunk);
+      ctx.props.drawn(`palm at (${x}, ${z})`, trunk[0]!, 'hull');
       const crown = reptilePlantTop('rp-palm-trunk') - 0.1;
       const fronds: PlantInstance[] = [];
       for (let k = 0; k < 7; k += 1) fronds.push({ x, y: crown, z, yaw: (k / 7) * Math.PI * 2 + x, scale: 1, tilt: 0.45 });
       ctx.root.add(...instancedPlant('rp-palm-frond', fronds));
       // The trunk to its crown; the fronds over it are foliage, soft.
-      ctx.props.disc(`palm at (${x}, ${z})`, x, z, 0.45, reptilePlantTop('rp-palm-trunk'));
+      ctx.props.disc(`palm at (${x}, ${z})`, x, z, 0.45);
     }
 
     ctx.root.add(...instancedPlant('rp-fern-frond', ferns));
@@ -163,6 +164,10 @@ export class Planting {
     soil.position.y = SOIL_HEIGHT;
     soil.name = `bed:${bed.id}:soil`;
     this.ctx.root.add(soil);
+    // Solid as drawn (#891): the kerb and the soil, 0.16 m tall — what is
+    // planted in it is foliage, soft. (The old engine's bed, below, is a
+    // wall to REPTILE_BED_TOP; the drawing is not.)
+    this.ctx.props.drawn(`bed '${bed.id}'`, [kerb, soil], 'mesh');
 
     // The collider: every grid point at least a disc's radius inside the
     // outline, thinned to the pitch. A bed too thin for the standard disc —
@@ -190,7 +195,7 @@ export class Planting {
       kept.push(cell.point);
     }
     for (const [index, point] of kept.entries()) {
-      this.ctx.props.disc(`bed '${bed.id}' disc ${index}`, point.x, point.z, radius, REPTILE_BED_TOP);
+      this.ctx.props.disc(`bed '${bed.id}' disc ${index}`, point.x, point.z, radius);
     }
 
     // The edge: one capsule per outline edge, its axis `EDGE_HALF` inside the
@@ -218,7 +223,6 @@ export class Planting {
         { x: a.x + n.x * EDGE_HALF + t.x * backA, z: a.z + n.z * EDGE_HALF + t.z * backA },
         { x: b.x + n.x * EDGE_HALF - t.x * backB, z: b.z + n.z * EDGE_HALF - t.z * backB },
         EDGE_HALF,
-        REPTILE_BED_TOP,
       );
     }
   }
@@ -285,10 +289,16 @@ export class Planting {
         heliconias.push({ x: at.x, y: PLANT_Y, z: at.z, yaw: rng.range(0, 6.28), scale: rng.range(0.9, 1.1) });
       }
     }
-    // Decorative rocks inside the mass — no collider of their own, the bed is solid.
+    // Decorative rocks inside the mass — no old-engine collider of their own, the bed is solid there.
     if (bounds.maxX - bounds.minX > 6) {
       const at = sample(1.6);
-      if (at) this.ctx.root.add(...instancedPlant(rng.chance(0.5) ? 'rp-rock-b' : 'rp-rock-c', [{ x: at.x, y: PLANT_Y, z: at.z, yaw: rng.range(0, 6.28), scale: 0.8 }]));
+      if (at) {
+        const rock = instancedPlant(rng.chance(0.5) ? 'rp-rock-b' : 'rp-rock-c', [{ x: at.x, y: PLANT_Y, z: at.z, yaw: rng.range(0, 6.28), scale: 0.8 }]);
+        this.ctx.root.add(...rock);
+        // Solid as drawn (#891): the bed it sits in is drawn 0.16 m tall, so
+        // the rock stands up out of it on its own.
+        this.ctx.props.drawn(`bed '${bed.id}' rock`, rock[0]!, 'hull');
+      }
     }
   }
 
@@ -332,17 +342,21 @@ export class Planting {
   /** Two hop-on rocks and one hop-on log in the foyer, solid with a plate on top. */
   private buildFloorProps(): void {
     for (const [name, x, z, yaw] of FLOOR_ROCKS) {
-      this.ctx.root.add(...instancedPlant(name, [{ x, y: 0, z, yaw, scale: 1 }]));
-      this.ctx.props.disc(`floor rock ${name}`, x, z, reptilePlantRadius(name), reptilePlantTop(name));
+      const rock = instancedPlant(name, [{ x, y: 0, z, yaw, scale: 1 }]);
+      this.ctx.root.add(...rock);
+      this.ctx.props.disc(`floor rock ${name}`, x, z, reptilePlantRadius(name));
+      this.ctx.props.drawn(`floor rock ${name}`, rock[0]!, 'hull');
     }
     const [a, b] = FLOOR_LOG;
-    this.ctx.root.add(...instancedPlant('rp-log-small', [{ x: (a.x + b.x) / 2, y: 0, z: (a.z + b.z) / 2, yaw: 0, scale: 1 }]));
+    const log = instancedPlant('rp-log-small', [{ x: (a.x + b.x) / 2, y: 0, z: (a.z + b.z) / 2, yaw: 0, scale: 1 }]);
+    this.ctx.root.add(...log);
+    this.ctx.props.drawn('the foyer log', log[0]!, 'hull');
     // Its round ends inside the drawn log's: a capsule run end to end stood
     // her a radius out past either end, on nothing (`check:solids`).
     const length = Math.hypot(b.x - a.x, b.z - a.z);
     const inX = ((b.x - a.x) / length) * FLOOR_LOG_HALF;
     const inZ = ((b.z - a.z) / length) * FLOOR_LOG_HALF;
-    this.ctx.props.wall('the foyer log', { x: a.x + inX, z: a.z + inZ }, { x: b.x - inX, z: b.z - inZ }, FLOOR_LOG_HALF, reptilePlantTop('rp-log-small'));
+    this.ctx.props.wall('the foyer log', { x: a.x + inX, z: a.z + inZ }, { x: b.x - inX, z: b.z - inZ }, FLOOR_LOG_HALF);
   }
 }
 

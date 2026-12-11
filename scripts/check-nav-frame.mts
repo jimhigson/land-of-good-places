@@ -7,6 +7,7 @@
  * pnpm run check:nav-frame
  * NAV_FRAME_MUTATE=sync pnpm run check:nav-frame       # her navigator, companions and crowd plan whole, as before: must go red
  * NAV_FRAME_MUTATE=deadline pnpm run check:nav-frame   # the scheduler ignores its deadline: must go red
+ * NAV_FRAME_MUTATE=window pnpm run check:nav-frame     # every put-down floods a window lattice, as before #891: must go red
  * ```
  *
  * **Where CI runs it:** behind `check:nav-spaces` (`check:shard-6`), as
@@ -61,10 +62,10 @@
  * cost. `v8.GCProfiler`, started round each call, says what the call paid for
  * collections; that is subtracted, and reported on every run.
  *
- * **The put-down rule's windows are timed apart**: `NavGrid.around` lattices
- * (`world/dismount.ts`), laid whole when she is set down (a door, a wedge
- * rescue). Not a route for a tap or a plan; reported on every run as what this
- * check does not cover.
+ * **The put-down lays no lattice** (#891): it asks the physics where her body
+ * fits (`world/dismount.ts`), so a window lattice (`NavGrid.around`, which the
+ * put-down once flooded whole when she was set down) would be a route-finding
+ * cost nothing here budgets. Any is timed apart, and asserted to be none.
  *
  * ## What is asserted
  *
@@ -187,19 +188,21 @@
  */
 import './headless-canvas.mjs';
 import v8 from 'node:v8';
-import { Vector3 } from 'three';
+import { Quaternion, Vector3 } from 'three';
 import { buildHeadlessPark, quietly } from './park-harness.mts';
 import { NAV_GRID_BUILDS, NAV_WARM_BUDGET_MS, NavGrid, TOP_REFERENCE } from '../src/world/NavGrid.ts';
 import { RouteScheduler, type RouteRequest } from '../src/world/routeScheduler.ts';
 import { playerNavGrid } from '../src/world/playerLattice.ts';
-import { Player } from '../src/entities/Player.ts';
+import { PLAYER_PUT_DOWN, Player } from '../src/entities/Player.ts';
+import { terrainHeight } from '../src/world/terrain.ts';
 import { TapNavigator } from '../src/entities/TapNavigator.ts';
 import { FrameStrides } from '../src/entities/frameStrides.ts';
 import { Parade } from '../src/entities/parade/Parade.ts';
 import { doorwayTapTarget } from '../src/entities/doorwayTap.ts';
 import { castleEntranceBand } from '../src/world/building/Building.ts';
 import { BUILDING_CENTRE_X, BUILDING_CENTRE_Z } from '../src/world/building/layout.ts';
-import { BUILDING_HALF_Z } from '../src/core/constants.ts';
+import { BUILDING_HALF_Z, PLAYER_RADIUS } from '../src/core/constants.ts';
+import { upFor } from '../src/world/up.ts';
 import { ARRIVAL_KID_COUNT } from '../src/world/entrance/ArrivalSequence.ts';
 import { CASTLE_MALL } from '../src/world/building/floors.ts';
 import { castleFloorBounds } from '../src/world/building/floorBounds.ts';
@@ -211,10 +214,11 @@ import { shopItem } from '../src/world/building/shops/catalogue.ts';
 import { PARK_SEED_ASKED, PARK_RESTART } from '../src/world/parkManifest.ts';
 import type { FrameContext } from '../src/core/types.ts';
 import type { TapPoint } from '../src/core/input/PointerControls.ts';
+import { GARDEN_PLAY_BOUNDARY, type ParkBoundary } from '../src/world/boundary.ts';
 
 const MUTATE = process.env['NAV_FRAME_MUTATE'] ?? '';
-if (MUTATE !== '' && MUTATE !== 'sync' && MUTATE !== 'deadline') {
-  throw new Error(`NAV_FRAME_MUTATE=${MUTATE}: the mutations are 'sync' and 'deadline'`);
+if (MUTATE !== '' && MUTATE !== 'sync' && MUTATE !== 'deadline' && MUTATE !== 'window') {
+  throw new Error(`NAV_FRAME_MUTATE=${MUTATE}: the mutations are 'sync', 'deadline' and 'window'`);
 }
 
 /** The most CPU one frame may spend finding its way: see the header. */
@@ -237,7 +241,6 @@ const note = (line: string): void => {
 saveFlags.markArrived();
 const park = quietly(() => buildHeadlessPark());
 const world = park.world;
-const collision = world.collision;
 const camera = park.camera;
 note(`seed ${PARK_SEED_ASKED} restart ${PARK_RESTART}${MUTATE ? `, MUTATED on purpose (${MUTATE}) — this run must go red` : ''}`);
 
@@ -250,11 +253,10 @@ let frameWallMs = 0;
 /** This frame's route-finding, by method and lattice size — for the worst frames' report. */
 let frameParts: string[] = [];
 /**
- * The put-down rule's lattices (`world/dismount.ts`, `NavGrid.around`) — a
- * small window flooded when the game sets her down (every change of space, a
- * wedge rescue). Not a route for a tap or a plan, and not this check's to
- * hold to the route budget: timed apart and reported on every run, so the
- * cover this check does not give is said out loud.
+ * Window lattices (`NavGrid.around`) — what the put-down once flooded whole
+ * every time the game set her down. Since #891 it asks the physics instead
+ * (`world/dismount.ts`), so there should be none: timed apart from the
+ * frames, and asserted to be none at the end.
  */
 let windowCpuUs = 0;
 let worstWindowMs = 0;
@@ -328,7 +330,6 @@ navProto['rebuild'] = function (this: unknown, ...args: unknown[]): unknown {
 interface Answer {
   readonly grid: NavGrid;
   readonly generation: number;
-  readonly sample: NonNullable<RouteRequest['sample']>;
   readonly start: readonly [number, number, number];
   readonly goal: readonly [number, number, number];
   readonly count: number;
@@ -347,11 +348,10 @@ navProto['advanceRequest'] = function (this: NavGrid, ...args: unknown[]): unkno
   const request = args[0] as RouteRequest;
   const deadline = MUTATE === 'deadline' ? Infinity : (args[1] as number);
   const answered = timedAdvance.call(this, request, deadline) as boolean;
-  if (answered && request.sample) {
+  if (answered) {
     answers.push({
       grid: this,
       generation: (this as unknown as GridInsides).generation,
-      sample: request.sample,
       start: [request.startX, request.startZ, request.startY],
       goal: [request.goalX, request.goalZ, request.goalY],
       count: request.count,
@@ -375,7 +375,7 @@ const verifyAnswers = (): void => {
       }
       const [sx, sz, sy] = answer.start;
       const [gx, gz, gy] = answer.goal;
-      const count = answer.grid.findRoute(sx, sz, sy, gx, gz, gy, answer.sample, scratch);
+      const count = answer.grid.findRoute(sx, sz, sy, gx, gz, gy, scratch);
       compared += 1;
       let same = count === answer.count && answer.grid.lastRouteReachedGoal === answer.reachedGoal && Object.is(answer.grid.lastRouteEndY, answer.endY);
       for (let i = 0; same && i < count * 2; i += 1) same = Object.is(scratch[i], answer.out[i]);
@@ -394,7 +394,7 @@ const verifyAnswers = (): void => {
 
 // ------------------------------------------------------- the game, as Game wires it
 
-const player = quietly(() => new Player(collision, camera, new Vector3(0, 0, 0)));
+const player = quietly(() => new Player(world.physics, camera, new Vector3(0, 0, 0)));
 park.scene.add(player.group);
 quietly(() => world.attachPlayer(player));
 // Nothing may hold her when the session starts. A holder taken away by
@@ -406,12 +406,24 @@ if (world.entrance.arrival !== null || player.riding) {
       `riding ${player.rideHolder?.holding ?? 'nothing'}): every tap below would be walked from wherever it puts her`,
   );
 }
+// `window`: every put-down floods a window of her lattice round the spot
+// first, as the rule did before #891 (`NavGrid.around`, 8 cells each way) —
+// the window clause below must see it.
+if (MUTATE === 'window') {
+  const own = player as unknown as { putDown: (spot: { x: number; y: number; z: number }) => unknown };
+  const real = own.putDown.bind(player);
+  own.putDown = (spot) => {
+    const window = NavGrid.around(world.physics, PLAYER_PUT_DOWN, world.spaceBounds, world.routeConnectors, spot.x, spot.z, 8);
+    window.canStandAt(spot.x, spot.z, spot.y);
+    return real(spot);
+  };
+}
 quietly(() => player.teleport(2, 6));
 
 const herGrid = playerNavGrid(world);
 const routes = new RouteScheduler(NAV_WARM_BUDGET_MS);
 const sliced = MUTATE !== 'sync';
-routes.keepWarm(herGrid, () => player.groundSampler);
+routes.keepWarm(herGrid);
 if (sliced) world.npcs.useRouteScheduler(routes);
 
 /** The input surface the navigator and her body use, with no devices behind it — as `check:tap-dash` builds it. */
@@ -451,7 +463,7 @@ for (const id of ['pet.bunny', 'pet.kitten']) {
   if (!spec || gameStore.buy(spec).outcome !== 'kept') throw new Error(`check:nav-frame: could not buy ${id}`);
 }
 gameStore.setCarried(null);
-const parade = quietly(() => new Parade(player as never, collision, camera));
+const parade = quietly(() => new Parade(player as never, world, camera));
 park.scene.add(parade.group);
 parade.setNavGrid(herGrid, sliced ? routes : null);
 
@@ -500,6 +512,9 @@ const frame = (between?: () => void, during?: () => void): void => {
   quietly(() => world.update(context));
   quietly(() => strides.step(context, navigator, player, parade));
   quietly(() => parade.update(context));
+  // And the physics catches up, as `Game.tick` ends every frame: every mover
+  // has moved, so the world steps once and her body settles where it is.
+  world.physics.step(DT);
   // Through a door: what `Game`'s `InteriorControls` do on the change of
   // space, which the harness's inert ones do not — drop the walk (`cancelWalk`)
   // and put the camera on her (`snapCamera`).
@@ -515,10 +530,14 @@ const frame = (between?: () => void, during?: () => void): void => {
   verifyAnswers();
 };
 
+/** Her speed, m/s, over which she has set off: 0.05 m/s is 0.8 mm a frame at 60 fps — an ordinary start's first frame is 0.046 and a body standing still reads 0. */
+const SET_OFF_SPEED = 0.02;
 interface TapTrace {
   readonly what: string;
   readonly metres: number;
   setOff: number;
+  /** When she set off late: what was round her body the frame after the tap (the physics' own names). */
+  held?: string;
   routed: number;
 }
 const taps: TapTrace[] = [];
@@ -535,12 +554,41 @@ const tapAndWalk = (what: string, x: number, z: number, seconds = 2.5, how: (x: 
   taps.push(trace);
   frame(() => how(x, park.sample(x, z, TOP_REFERENCE), z));
   for (let i = 1; i <= Math.ceil(seconds / DT); i += 1) {
-    if (trace.setOff < 0 && Math.hypot(player.position.x - fromX, player.position.z - fromZ) > 1e-3) trace.setOff = i;
+    // **She has set off the first frame she is moving at all** — her speed over {@link SET_OFF_SPEED}, not a
+    // millimetre of ground: from rest her walk accelerates at about 2 m/s², so the first frames cover 0.4, 0.8 and
+    // 1.4 mm (9 Dec 2026, seed 5: the very first tap of the session, near 3 m, "late: 3"), and a millimetre is
+    // reached on frame 3 by an ordinary start with nothing in her way and her route not even pending. Stood still
+    // her speed is 0 (the red run: a navigator that stands her still while her route is pending).
+    // Asked BEFORE the set-off is read, so a tap held on the frame after the limit says what held it.
+    const moving = player.velocity.length() > SET_OFF_SPEED;
+    if (trace.setOff < 0 && i === SET_OFF_FRAMES + 1 && !moving) trace.held = roundHer();
+    if (trace.setOff < 0 && moving) trace.setOff = i;
     if (trace.routed < 0 && !navigator.routePending) trace.routed = i;
     if (!navigator.isNavigating && i > 1) break;
     frame();
   }
   return trace;
+};
+
+/** Every solid within 5 cm of her body where she stands, by name, her own collider aside. */
+const roundHer = (): string => {
+  const physics = world.physics;
+  const body = (player as unknown as { body: { collider: { handle: number } } }).body;
+  const p = player.position;
+  const up = upFor(p.x, p.y, p.z, new Vector3());
+  const turn = new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), up); // flat-ok: her capsule is built along +Y, turned onto the local up
+  const half = PLAYER_PUT_DOWN.height / 2;
+  const names = new Set<string>();
+  physics.world.intersectionsWithShape(
+    { x: p.x + up.x * half, y: p.y + up.y * half, z: p.z + up.z * half },
+    { x: turn.x, y: turn.y, z: turn.z, w: turn.w },
+    new physics.R.Capsule(Math.max(0, half - PLAYER_PUT_DOWN.radius), PLAYER_PUT_DOWN.radius + 0.05),
+    (collider) => {
+      if (collider.handle !== body.collider.handle) names.add(physics.infoOf(collider)?.what ?? 'a solid');
+      return true;
+    },
+  );
+  return [...names].join(', ') || 'nothing';
 };
 
 const relativeTap = (what: string, dx: number, dz: number, seconds?: number): TapTrace =>
@@ -594,7 +642,14 @@ phase = 'castle';
 tapAndWalk('to the castle door', door.centreX, door.centreZ, 25);
 for (let i = 0; i < 1200 && spaceAt(player.position.x, player.position.z) === SPACE_GARDEN; i += 1) frame();
 const inCastle = spaceAt(player.position.x, player.position.z) === CASTLE_MALL.space;
-say(inCastle, `she walked into the castle mall (${spaceAt(player.position.x, player.position.z)})`);
+say(
+  inCastle,
+  `she walked into the castle mall (${spaceAt(player.position.x, player.position.z)})` +
+    (inCastle
+      ? ''
+      : `: stopped at (${player.position.x.toFixed(2)}, ${player.position.y.toFixed(2)}, ${player.position.z.toFixed(2)}), ${Math.hypot(player.position.x - door.centreX, player.position.z - door.centreZ).toFixed(2)} m from the door at ` +
+        `(${door.centreX.toFixed(2)}, ${door.centreZ.toFixed(2)}), navigating ${navigator.isNavigating}, round her: ${roundHer()}`),
+);
 const planner = (world.npcs as unknown as { planner: { beginFrame: () => void; plan: (...args: unknown[]) => number } }).planner;
 const childRoute = new Float32Array(256);
 let childPlanned = -1;
@@ -641,7 +696,14 @@ if (inCastle && exit) {
   for (let i = 0; i < 1500 && spaceAt(player.position.x, player.position.z) !== SPACE_GARDEN; i += 1) frame();
   walkedOut = spaceAt(player.position.x, player.position.z) === SPACE_GARDEN;
 }
-say(walkedOut, `the doorway tap walked her out of the castle (${exit ? exit.band.what : 'no castle exit found'})`);
+say(
+  walkedOut,
+  `the doorway tap walked her out of the castle (${exit ? exit.band.what : 'no castle exit found'})` +
+    (walkedOut
+      ? ''
+      : `: still in ${spaceAt(player.position.x, player.position.z)} at (${player.position.x.toFixed(2)}, ${player.position.y.toFixed(2)}, ${player.position.z.toFixed(2)}), ` +
+        `navigating ${navigator.isNavigating}, round her: ${roundHer()}`),
+);
 
 // 6. Taps in the park the moment she is back: her park lattice comes off the
 // shelf it was put on at the door, patched, rather than laid again.
@@ -715,13 +777,14 @@ say(
   `after her first lattice: ${sliceBuilt} lattice(s) laid in slices, ${oneTaskBuilds} laid whole in one task${oneTaskWhat.length ? ` (${oneTaskWhat.join(', ')})` : ''}, ` +
     `${forced} half-laid one finished in one go — must be 0 and 0, with at least 1 sliced`,
 );
-note(
-  `NOT asserted: the put-down rule's windows (world/dismount.ts) — ${windowCalls} call(s), ${(windowCpuUs / 1000).toFixed(1)} ms in all, ` +
-    `worst ${worstWindowMs.toFixed(2)} ms in one call; each is laid whole when she is set down (a door, a wedge rescue). Not route search; not this check's.`,
+say(
+  windowCalls === 0,
+  `the put-down laid no lattice: ${windowCalls} window call(s) (\`NavGrid.around\`), ${(windowCpuUs / 1000).toFixed(1)} ms in all, ` +
+    `worst ${worstWindowMs.toFixed(2)} ms — it asks the physics where her body fits (world/dismount.ts), so must be 0`,
 );
 
 const late = taps.filter((t) => t.setOff < 0 || t.setOff > SET_OFF_FRAMES);
-say(late.length === 0, `she set off within ${SET_OFF_FRAMES} frames of every tap (${taps.length} taps)${late.length ? `; late: ${late.map((t) => `${t.what} ${t.setOff}`).join(', ')}` : ''}`);
+say(late.length === 0, `she set off within ${SET_OFF_FRAMES} frames of every tap (${taps.length} taps)${late.length ? `; late: ${late.map((t) => `${t.what} ${t.setOff} (round her then: ${t.held ?? 'not asked'})`).join(', ')}` : ''}`);
 note(`taps — frames until she moved / until her route landed: ${taps.map((t) => `${t.what} (${t.metres.toFixed(0)} m) ${t.setOff}/${t.routed}`).join('; ')}`);
 
 // ------------------------------------------------------------------ the shelf
@@ -740,28 +803,34 @@ note(`taps — frames until she moved / until her route landed: ${taps.map((t) =
 // left the park: cell 127,221 differs after 20 s of world.update. That is
 // step 1's rule for moving colliders, not the shelf's.)
 {
-  const twin = playerNavGrid(world);
-  const parkBounds = collision.playBounds;
-  const sample = player.groundSampler;
-  if (!sample) throw new Error('check:nav-frame: no ground sampler to lay a lattice with');
+  // Her lattice's twin, following a space this clause moves it between — as
+  // `World.spaceBounds` follows where she stands.
+  const parkBounds = GARDEN_PLAY_BOUNDARY;
+  let here: ParkBoundary = parkBounds;
+  const twin = playerNavGrid({ physics: world.physics, spaceBounds: () => here, routeConnectors: world.routeConnectors });
+  const physics = world.physics;
   paused += 1;
-  while (!twin.warm(sample, 50));
+  while (!twin.warm(50));
   const before = { unshelved: NAV_GRID_BUILDS.unshelved, full: NAV_GRID_BUILDS.full, mismatches: NAV_GRID_BUILDS.mismatches.length };
   const blockedBefore = (twin as unknown as { blocked: Uint8Array }).blocked.slice();
-  collision.setPlayBounds(castleFloorBounds(CASTLE_MALL));
-  while (!twin.warm(sample, 50));
-  const dropped = Array.from({ length: 24 }, (_, i) => collision.addCircle((i % 6) * 5 - 12, Math.floor(i / 6) * 5 - 20, 1));
-  collision.setPlayBounds(parkBounds);
+  here = castleFloorBounds(CASTLE_MALL);
+  while (!twin.warm(50));
+  const dropped = Array.from({ length: 24 }, (_, i) => {
+    const x = (i % 6) * 5 - 12;
+    const z = Math.floor(i / 6) * 5 - 20;
+    return physics.addStatic(physics.R.ColliderDesc.cylinder(1.5, 1).setTranslation(x, terrainHeight(x, z) + 1, z), 'check:nav-frame drop');
+  });
+  here = parkBounds;
   const wholeBefore = NAV_GRID_BUILDS.full;
-  while (!twin.warm(sample, 50));
+  while (!twin.warm(50));
   const cameDownHere = NAV_GRID_BUILDS.unshelved - before.unshelved;
   const laidAgain = NAV_GRID_BUILDS.full - wholeBefore;
   const blockedAfter = (twin as unknown as { blocked: Uint8Array }).blocked;
   let seen = 0;
   for (let i = 0; i < blockedAfter.length; i += 1) if (blockedAfter[i] !== blockedBefore[i]) seen += 1;
-  (twin as unknown as { verifyAgainstWhole(boundary: unknown, sample: unknown): void }).verifyAgainstWhole(parkBounds, sample);
+  (twin as unknown as { verifyAgainstWhole(boundary: unknown): void }).verifyAgainstWhole(parkBounds);
   const differs = NAV_GRID_BUILDS.mismatches.slice(before.mismatches);
-  for (const id of dropped) collision.removeCircle(id);
+  for (const collider of dropped) physics.remove(collider);
   paused -= 1;
   say(
     cameDownHere === 1 && laidAgain === 0 && differs.length === 0,

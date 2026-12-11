@@ -10,6 +10,7 @@ import {
 } from 'three';
 import { PALETTE } from '../../../core/palette';
 import { interiorMaterial } from '../parts';
+import { markSolid } from '../solidMarks';
 import type { ShopUnitDefinition } from '../layout';
 import {
   BACK_PANEL_HEIGHT,
@@ -107,6 +108,10 @@ export function buildKiosk(unit: ShopUnitDefinition): KioskShell {
   const top = fitting(new BoxGeometry(COUNTER_HALF_WIDTH * 2 + 0.24, COUNTER_BOARD_THICKNESS, 0.86), cream);
   top.position.set(0, COUNTER_BOARD_Y, COUNTER_Z);
   group.add(top);
+  // The counter is solid as drawn, and so is the plank on it (#891). The
+  // shelving behind was never solid — she leans over and peers in.
+  markSolid(counter, 'box', 'shop counter');
+  markSolid(top, 'box', 'shop counter');
 
   // --- shelving -----------------------------------------------------------
   // 1.5 m, not the 1.8 it was: the canopies now have something standing on

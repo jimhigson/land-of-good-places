@@ -1,9 +1,11 @@
 import { STALL_STANDS } from '../../src/minigames/stallPlacement';
-import { PLAYER_MAX_SPEED, PLAYER_RADIUS } from '../../src/core/constants';
+import { Vector3 } from 'three';
+import { CLIMBABLE_TREE_FLOOR, COPLANAR_SEAM_BAND, PLAYER_MAX_SPEED, PLAYER_RADIUS } from '../../src/core/constants';
 import { PARK_SEED } from '../../src/world/parkManifest';
 import { shapesOverlap, type Claim, type GroundClaims } from '../../src/boot/groundClaims';
-import { type CollisionWorld } from '../../src/world/Collision';
-import { refusal, type FeatureBuilder, type Increment, type Refusal } from '../boot/featureBuilder';
+import type { Physics } from '../../src/physics/Physics';
+import { KID_HEIGHT } from '../../src/art/models/kidHeight';
+import { NUDGE_LADDER, refusal, type FeatureBuilder, type Increment, type Refusal } from '../boot/featureBuilder';
 import { Rng, TAU, candidateRng } from '../../src/core/mathUtils';
 import { TREE_REACH, TREE_TOP, pickTreeKind, rollTree, type RolledTree, type TreeKind } from '../../src/world/treeModel';
 import { hidesTheArrivingBus } from '../../src/world/entrance/arrivalSightline';
@@ -20,7 +22,7 @@ import { PARK_LAYOUT } from '../../src/world/parkLayout';
 import { RAIL_CORRIDOR_CLEARANCE, distanceToRailCorridor } from '../../src/world/train/plan';
 import { isInBridgeFootprint } from '../../src/world/train/bridgeKeepout';
 import { ANCHORS } from '../../src/world/anchors';
-import { BUSH_COLLIDER, CLIMBABLE_MIN_CANOPY_RADIUS, TREE_TRUNK_CLAIM, WALL_HALF_WIDTH, clearOfCruiser, disc, onRailway, rollBush, type BushDecision, type BushGround, type TreeDecision, type WallRun } from '../../src/world/Scenery';
+import { BUSH_COLLIDER, CLIMBABLE_MIN_CANOPY_RADIUS, TREE_TRUNK_CLAIM, WALL_HALF_WIDTH, clearOfCruiser, disc, onRailway, rollBush, wallTopFace, type BushDecision, type BushGround, type TreeDecision, type WallRun } from '../../src/world/Scenery';
 /**
  * **The trees', bushes' and walls' builders** — the world phase's scatter
  * and placement search. Moved verbatim from `src/world/Scenery.ts`, which
@@ -107,6 +109,9 @@ const WALL_TOP = 2.6;
  */
 const TREE_SALT = 0xc0ffee ^ PARK_SEED;
 
+/** The climbable floor's own candidate stream — see the tree builder's floor phase. */
+const CLIMB_FLOOR_SALT = 0xc11f10 ^ PARK_SEED;
+
 const BUSH_SALT = 0xb115e5 ^ PARK_SEED;
 
 const MAZE_SALT = 0x77a115 ^ PARK_SEED;
@@ -192,7 +197,8 @@ const BUSH_BUDGET = 4200;
  * **What the tree scatter did — for measurement only.** Nothing in the game
  * reads this. `candidates` is how many scatter candidates were drawn before the
  * scatter phase ended, `scatterPlanted` how many of them stand, `coverPlanted`
- * how many trees the climb-cover pass added after; `samplingM2` is the area the
+ * how many trees the climb-cover pass added after, `floorPlanted` how many the
+ * climbable floor added after that; `samplingM2` is the area the
  * scatter's candidates are drawn over (the boundary pulled in by its margin).
  * Read by `scripts/measure-tree-scatter.mts`.
  */
@@ -200,6 +206,7 @@ export const treeScatterLedger = {
   candidates: 0,
   scatterPlanted: 0,
   coverPlanted: 0,
+  floorPlanted: 0,
   samplingM2: 0,
   /** Each scatter tree as planted: the candidate index that planted it, and whether its canopy can be climbed. */
   scatterTrees: [] as (readonly [candidate: number, climbable: boolean])[],
@@ -242,7 +249,7 @@ function clearOfClaims(claim: Claim, keepClearOf: readonly Claim[]): boolean {
  * claims. A cover-pass tree stays climbable when it moves.
  */
 export function treeBuilder(
-  collision: CollisionWorld,
+  physics: Physics,
   claims: GroundClaims,
   walls: () => readonly (WallRun | null)[],
   bushes: () => readonly BushDecision[],
@@ -250,7 +257,7 @@ export function treeBuilder(
 ): FeatureBuilder {
   let attempts = 0;
   const candidates = Math.round(TREE_CANDIDATES_PER_M2 * treeSamplingM2());
-  let phase: 'scatter' | 'cover' = 'scatter';
+  let phase: 'scatter' | 'cover' | 'floor' = 'scatter';
   let cell = 0;
   let cells: { key: number; x: number; z: number }[] | null = null;
   const CLIMB_COVER_TARGET = PLAYER_MAX_SPEED * 7;
@@ -290,9 +297,9 @@ export function treeBuilder(
     }
     if (!clearOfCruiser(x, z, reach, TREE_TOP[kind])) return null;
     if (hidesTheArrivingBus(x, z, terrainHeight(x, z) + TREE_TOP[kind], reach)) return null;
-    // The real world as it stands: fixed structures' colliders (a bridge ramp,
+    // The real world as it stands: fixed structures' solids (a bridge ramp,
     // a stall) and every claim any feature has committed.
-    if (!collision.isClearCircle(x, z, TREE_TRUNK_CLAIM)) return null;
+    if (!physics.groundClear(x, z, TREE_TRUNK_CLAIM, KID_HEIGHT)) return null;
     const claim = disc(x, z, TREE_TRUNK_CLAIM);
     if (claims.blockers('trees', [claim]).length > 0) return null;
     if (!clearOfClaims(claim, keepClearOf)) return null;
@@ -347,7 +354,7 @@ export function treeBuilder(
         treeScatterLedger.scatterTrees = out.map((tree) => [tree.identity, tree.tree.topBallRadius >= CLIMBABLE_MIN_CANOPY_RADIUS] as const);
       }
       cells ??= coverCells();
-      while (cell < cells.length) {
+      while (phase === 'cover' && cell < cells.length) {
         const at = cells[cell] as { key: number; x: number; z: number };
         const resume = { attempts, phase, cell };
         cell += 1;
@@ -379,7 +386,40 @@ export function treeBuilder(
           return increment(decision, 'for climb cover at');
         }
       }
-      treeScatterLedger.coverPlanted = out.length - treeScatterLedger.scatterPlanted;
+      if (phase === 'cover') {
+        phase = 'floor';
+        treeScatterLedger.coverPlanted = out.length - treeScatterLedger.scatterPlanted;
+      }
+      // **The climbable floor**, the park's own measure asked where the trees
+      // are planted: `theParkIsFurnished` wants more than
+      // `CLIMBABLE_TREE_FLOOR` trees a child can climb, and before this the
+      // builder ended wherever the scatter and the cover pass happened to
+      // leave it — 18 to 24 on 21 of 202 acceptance tries, each a whole park
+      // restarted for want of a tree. So while the park is short, it plants a
+      // climbable lollipop through the same gate as every tree, drawn over the
+      // lawn the way the scatter draws, from its own stream, for as many
+      // candidates again as the scatter had. Nothing fells a tree after this
+      // phase, and a climbable tree that is asked to move stays climbable
+      // (`accommodate`), so the count planted here is the count built.
+      while (
+        out.filter((tree) => tree.tree.topBallRadius >= CLIMBABLE_MIN_CANOPY_RADIUS).length <= CLIMBABLE_TREE_FLOOR &&
+        attempts < 2 * candidates
+      ) {
+        const resume = { attempts, phase, cell };
+        attempts += 1;
+        const rng = candidateRng(CLIMB_FLOOR_SALT, attempts);
+        const angle = rng.range(0, TAU);
+        const distance = Math.sqrt(rng.unit()) * (edgeRadiusAt(PARK_BOUNDARY, angle) - TREE_EDGE_MARGIN);
+        const x = Math.cos(angle) * distance;
+        const z = Math.sin(angle) * distance;
+        if (!isPlantable(x, z, 2.6)) continue;
+        const tree = accept(rng, 'lollipop', x, z, true, -1, []);
+        if (!tree) continue;
+        const decision: TreeDecision = { x, z, kind: 'lollipop', tree, climbable: true, resume, identity: scatterIdentity('floor', attempts) };
+        out.push(decision);
+        return increment(decision, 'for the climbable floor at');
+      }
+      treeScatterLedger.floorPlanted = out.length - treeScatterLedger.scatterPlanted - treeScatterLedger.coverPlanted;
       return 'done';
     },
     back() {
@@ -401,7 +441,12 @@ export function treeBuilder(
         const x = old.x + Math.cos(angle) * r;
         const z = old.z + Math.sin(angle) * r;
         if (!isPlantable(x, z, 2.6)) continue;
-        const tree = accept(rng, old.kind, x, z, old.climbable, section, keepClearOf);
+        // A tree a child could climb stays one when it moves, whichever pass
+        // planted it: the climbable floor is counted when the trees are done,
+        // and a move that re-rolled a scatter tree's canopy smaller would take
+        // one away behind its back.
+        const climbable = old.climbable || old.tree.topBallRadius >= CLIMBABLE_MIN_CANOPY_RADIUS;
+        const tree = accept(rng, old.kind, x, z, climbable, section, keepClearOf);
         if (!tree) continue;
         const moved: TreeDecision = { ...old, x, z, tree };
         out[section] = moved;
@@ -494,12 +539,12 @@ function measureBushGround(refusalAt: (x: number, z: number) => string | null): 
  * key, offset clear of every scatter index — so it names the same object in
  * both parks whatever was refused before it.
  */
-function scatterIdentity(phase: 'scatter' | 'cover', candidate: number): number {
-  return phase === 'scatter' ? candidate : (1 << 24) + candidate;
+function scatterIdentity(phase: 'scatter' | 'cover' | 'floor', candidate: number): number {
+  return phase === 'scatter' ? candidate : phase === 'cover' ? (1 << 24) + candidate : (2 << 24) + candidate;
 }
 
 export function bushBuilder(
-  collision: CollisionWorld,
+  physics: Physics,
   claims: GroundClaims,
   walls: () => readonly (WallRun | null)[],
   trees: () => readonly TreeDecision[],
@@ -514,7 +559,7 @@ export function bushBuilder(
     if (ground) return ground;
     if (!clearOfCruiser(x, z, BUSH_REACH, BUSH_TOP)) return 'cruiser';
     if (hidesTheArrivingBus(x, z, terrainHeight(x, z) + BUSH_TOP, BUSH_REACH)) return 'hides-bus';
-    if (!collision.isClearCircle(x, z, BUSH_COLLIDER)) return 'collider';
+    if (!physics.groundClear(x, z, BUSH_COLLIDER, KID_HEIGHT)) return 'collider';
     if (!clearOfWalls(x, z, BUSH_COLLIDER, 0, runs())) return 'wall';
     for (const tree of trees()) {
       if (Math.hypot(x - tree.x, z - tree.z) < TREE_REACH[tree.kind] + BUSH_COLLIDER) return 'tree';
@@ -899,6 +944,91 @@ interface WallPlan {
 
 let cachedWallPlan: WallPlan | null = null;
 
+/** The drawn ground under (x, z) — the terrain mesh as the physics world holds it. See {@link setWallGround}. */
+let wallGround: ((x: number, z: number) => number) | null = null;
+
+/**
+ * **The walls are placed against the ground as drawn**, not the smooth
+ * function it was sampled from: the terrain is a mesh of flat facets metres
+ * across, and the seam a wall's top makes with it is a matter of millimetres.
+ * The world-phase solver sets this from its physics world before any wall is
+ * planned; the plan is forgotten with it.
+ */
+export function setWallGround(physics: Physics): void {
+  const above = 400;
+  wallGround = (x, z) => {
+    physics.flush();
+    const hit = physics.world.castRay(
+      new physics.R.Ray({ x, y: above, z }, { x: 0, y: -1, z: 0 }),
+      2 * above,
+      true,
+      physics.R.QueryFilterFlags.EXCLUDE_SENSORS,
+      undefined,
+      undefined,
+      undefined,
+      (collider) => physics.infoOf(collider)?.what === 'ground',
+    );
+    return hit ? above - hit.timeOfImpact : terrainHeight(x, z);
+  };
+  cachedWallPlan = null;
+}
+
+/**
+ * **The ground under a wall stays a seam band below the face it turns to the
+ * sky** ({@link wallTopFace}) — measured along that face's own up, over the
+ * whole face. A hillside that climbs to within `COPLANAR_SEAM_BAND` of a
+ * wall's top, or over it, lies in the top's plane where it crosses it:
+ * `check:coplanar`'s `terrain | wooden-walls` and `terrain | stone-walls`,
+ * three of the sixteen coplanar rejections in the recorded acceptance logs.
+ * Asked where the wall is placed, so the sweep should never see one.
+ */
+function groundClearsTop(run: WallRun): boolean {
+  const ground = wallGround;
+  if (!ground) throw new Error('sceneryBuilders: a wall was planned before setWallGround gave it the drawn ground');
+  const face = wallTopFace(run);
+  const point = new Vector3();
+  const steps = Math.max(2, Math.ceil((2 * face.halfLength) / 0.1));
+  for (let i = 0; i <= steps; i += 1) {
+    for (const k of [-1, -0.5, 0, 0.5, 1]) {
+      point
+        .copy(face.centre)
+        .addScaledVector(face.along, -face.halfLength + (2 * face.halfLength * i) / steps)
+        .addScaledVector(face.across, k * face.halfDepth);
+      if ((point.y - ground(point.x, point.z)) * face.up.y < COPLANAR_SEAM_BAND) return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * **A wall piece where it was drawn, or nudged until the ground stays under
+ * its tops** — the solver's one ladder of small moves (`NUDGE_LADDER`: the
+ * whole piece moved together, centimetres first), each move asked again every
+ * rule the piece was drawn under (`legal`), before the piece is given up for
+ * the generator's next candidate. Null if no move of it will do.
+ */
+const groundTally = { nudged: 0, refused: 0, trimmedOut: 0 };
+
+function settleOnTheGround(runs: readonly WallRun[], legal: (moved: readonly WallRun[]) => boolean): WallRun[] | null {
+  for (let step = 0; step <= NUDGE_LADDER.length; step += 1) {
+    const move = step === 0 ? { dx: 0, dz: 0 } : (NUDGE_LADDER[step - 1] as { dx: number; dz: number });
+    const moved = runs.map(
+      (run): WallRun => ({
+        ...run,
+        from: [run.from[0] + move.dx, run.from[1] + move.dz],
+        to: [run.to[0] + move.dx, run.to[1] + move.dz],
+      }),
+    );
+    if (step > 0 && !legal(moved)) continue;
+    if (moved.every(groundClearsTop)) {
+      if (step > 0) groundTally.nudged += 1;
+      return moved;
+    }
+  }
+  groundTally.refused += 1;
+  return null;
+}
+
 
 function wallPlan(): WallPlan {
   if (cachedWallPlan) return cachedWallPlan;
@@ -921,8 +1051,17 @@ function wallPlan(): WallPlan {
   // the far half — the half that was never near the path. Filtering the
   // candidates before the trim would miss exactly that, and it is the built
   // park `wallsRunAlongsideAPath` measures. See {@link wallAlongsideMax}.
-  const wood = clearOfAnchors(generateWallMaze(placed)).filter(runHugsPaving);
-  const stone = clearOfAnchors(generateStoneRuns(placed)).filter(runHugsPaving);
+  // `groundClearsTop` once more after the trim: a trimmed end stands on other
+  // ground, and a wall stands from the lower of its ends'.
+  groundTally.nudged = groundTally.refused = groundTally.trimmedOut = 0;
+  const onTheGround = (run: WallRun): boolean => groundClearsTop(run) || (groundTally.trimmedOut += 1) < 0;
+  const wood = clearOfAnchors(generateWallMaze(placed)).filter(runHugsPaving).filter(onTheGround);
+  const stone = clearOfAnchors(generateStoneRuns(placed)).filter(runHugsPaving).filter(onTheGround);
+  // Said on every solve, so a seam rule that never fires is heard as such.
+  (globalThis as { process?: { stderr?: { write(text: string): void } } }).process?.stderr?.write(
+    `walls: on the drawn ground — ${groundTally.nudged} piece(s) nudged clear of the seam band, ` +
+      `${groundTally.refused} candidate(s) refused at every nudge, ${groundTally.trimmedOut} trimmed run(s) dropped\n`,
+  );
   cachedWallPlan = { wood, stone, all: [...wood, ...stone] };
   return cachedWallPlan;
 }
@@ -1326,10 +1465,25 @@ function generateWallMaze(placed: WallRun[]): WallRun[] {
       piece,
     };
     if (!fitsAmong(armOne, placed) || !fitsAmong(armTwo, placed)) continue;
+    // Every rule above, asked again of the piece moved.
+    const settled = settleOnTheGround([armOne, armTwo], (moved) => {
+      const [one, two] = moved as [WallRun, WallRun];
+      const [mx, mz] = one.from;
+      if (cornerPoints.some(([px, pz]) => Math.hypot(mx - px, mz - pz) < MAZE_PIECE_GAP + MAZE_CORNER_SPREAD)) return false;
+      if (
+        distanceToBorderedThing(one.to[0], one.to[1]) > WALL_BORDER_MAX_DISTANCE ||
+        distanceToBorderedThing(two.to[0], two.to[1]) > WALL_BORDER_MAX_DISTANCE
+      ) {
+        return false;
+      }
+      if (!runIsClear(mx, mz, one.to[0], one.to[1]) || !runIsClear(mx, mz, two.to[0], two.to[1])) return false;
+      return fitsAmong(one, placed) && fitsAmong(two, placed);
+    });
+    if (!settled) continue;
 
-    runs.push(armOne, armTwo);
-    placed.push(armOne, armTwo);
-    cornerPoints.push([cx, cz]);
+    runs.push(...settled);
+    placed.push(...settled);
+    cornerPoints.push([settled[0]!.from[0], settled[0]!.from[1]]);
   }
   return runs;
 }
@@ -1344,11 +1498,14 @@ function generateStoneRuns(placed: WallRun[]): WallRun[] {
   // recorded on acceptance: a candidate refused for crossing a path must not
   // reserve the space it was refused from.
   const benchCentres: [number, number][] = [];
+  const legal = (run: WallRun): boolean =>
+    runIsClear(run.from[0], run.from[1], run.to[0], run.to[1]) && fitsAmong(run, placed);
   const consider = (run: WallRun): boolean => {
-    if (!runIsClear(run.from[0], run.from[1], run.to[0], run.to[1])) return false;
-    if (!fitsAmong(run, placed)) return false;
-    runs.push(run);
-    placed.push(run);
+    if (!legal(run)) return false;
+    const settled = settleOnTheGround([run], (moved) => legal(moved[0] as WallRun));
+    if (!settled) return false;
+    runs.push(...settled);
+    placed.push(...settled);
     return true;
   };
 

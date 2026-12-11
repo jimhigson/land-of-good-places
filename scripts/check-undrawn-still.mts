@@ -125,6 +125,7 @@ import './headless-canvas.mjs';
 import { InstancedMesh, type Mesh, Object3D, Vector3 } from 'three';
 import { buildHeadlessPark, quietly } from './park-harness.mts';
 import { saveFlags } from '../src/state/flags.ts';
+import { groundNear } from '../src/world/building/ground.ts';
 import { InputSystem } from '../src/core/input/InputSystem.ts';
 import { Player } from '../src/entities/Player.ts';
 import { CASTLE_ROOF } from '../src/world/building/floors.ts';
@@ -162,11 +163,11 @@ const hotelInterior = (): { animate(context: FrameContext): void; leaveToPark():
   (world.hotel as unknown as { interior: { animate(context: FrameContext): void; leaveToPark(): void } | null }).interior;
 
 const input = new InputSystem();
-const player = quietly(() => new Player(world.collision, camera, new Vector3(ENTRANCE_PLAYER_X, 0, ENTRANCE_PLAYER_Z)));
+const player = quietly(() => new Player(world.physics, camera, new Vector3(ENTRANCE_PLAYER_X, 0, ENTRANCE_PLAYER_Z)));
 scene.add(player.group);
 quietly(() => world.attachPlayer(player));
 const standInPark = (): void => {
-  player.teleportTo(ENTRANCE_PLAYER_X, world.building.surfaces.sample(ENTRANCE_PLAYER_X, ENTRANCE_PLAYER_Z, 3), ENTRANCE_PLAYER_Z, 0);
+  player.teleportTo(ENTRANCE_PLAYER_X, groundNear(world.physics, ENTRANCE_PLAYER_X, ENTRANCE_PLAYER_Z, 3), ENTRANCE_PLAYER_Z, 0);
 };
 standInPark();
 

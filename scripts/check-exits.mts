@@ -16,27 +16,38 @@
  * her out of chair and table into the strip between the tables and the west
  * wall, and neither the arrow keys nor a tap could get her out of it.
  *
- * The fix is one rule, `world/dismount.ts`'s `putDownSpot`, run by `Player`
+ * The fix is one rule, `world/dismount.ts`'s `putDown`, run by `Player`
  * inside the only three methods that ever place her (`endRide`, `teleportTo`,
- * `teleport`). This check holds all of that to account, on the real built park:
+ * `teleport`). Since #891 the rule is the way most games put a character
+ * down — drop her body onto the floor the exit names and see whether it fits,
+ * else the nearest spot within reach where it does — and it no longer floods
+ * for a way out: **whether she can get away is asked of her body**, by this
+ * check, on every put-down it makes. This check holds all of that to account,
+ * on the real built park:
  *
- * 1. **The rule's own clauses**, on small worlds built here: an open spot is
- *    left exactly where it is (the control); a spot in a sealed pocket is moved
- *    to one that reaches open floor; a spot inside a collider is moved out; a
- *    pocket holding a point of the space's open area is left alone; a crate's
- *    top she can walk off is left alone, and one in a sealed pit is not; and
- *    the cost of one put-down is bounded.
- * 2. **The instrument, and its controls.** "She can walk out" is the router's
- *    own whole-space flood (`NavGrid.floodFrom` — what a tap can reach) from
- *    where she stands to the space's way out (`World.openAreaAt`'s first point:
- *    the arrival a door or lift lands her on). Controls first: from the way out
- *    itself it must say "out", and from inside four walls registered round a
- *    spot of open floor it must say "trapped" — or nothing below means anything.
- *    **And the rule agrees with it**: across a sample of every space — every
- *    cell of every railway bridge, every stair point, a stride of every room's
- *    top surfaces — every spot the router could stand on and walk out of is one
- *    the rule leaves exactly where it is (its clause 4 *is* the router's flood,
- *    over a window of the router's own lattice).
+ * 1. **The rule's own clauses**, on small physics worlds built here: an open
+ *    spot is left exactly where it is (the control); a spot inside a collider
+ *    is moved clear of it by no more than her body needs; a stool within a
+ *    step is stood on and a crate over a step is not; a crate's top she is put
+ *    on is left alone; nowhere within reach says so; and a put-down's time is
+ *    bounded.
+ * 1b. **The walk-out instrument** — her real `Player`, on her own body, the
+ *    physics stepped after her every frame as `Game.tick` steps it: from where
+ *    she was put she must get {@link WALK_AWAY} m away, walking or jumping, one
+ *    of eight ways, and on no frame of any walk may a solid be more than a
+ *    skin into her body. Controls on benches of its own first — open floor and
+ *    a knee-high ring walk out, a waist-high ring only jumps out, a sealed
+ *    pocket, three boxes she only just fits and a crate in a sealed pit are
+ *    trapped — or nothing below means anything.
+ * 2. **The way out.** "She can get to the way out" is first the router's own
+ *    whole-space flood (`NavGrid.floodFrom` — what a tap can reach) from where
+ *    she stands to the space's way out (`World.openAreaAt`'s first point: the
+ *    arrival a door or lift lands her on); where the router says no, her body
+ *    is asked, and its answer stands. Controls first, for both. **And the rule
+ *    agrees with the router**: across a sample of every space — every cell of
+ *    every railway bridge, every stair point, a stride of every room's top
+ *    surfaces — every spot the router could stand on and walk out of, her body
+ *    clear there, is one the rule leaves where it is.
  * 3. **Every placement, enumerated from the source.** Every call that places
  *    her (`.endRide(`, `.teleportTo(`, `.teleport(`) and every ride that takes
  *    her (`.beginRide(`) outside `Player.ts`, listed by file and line; and no
@@ -76,9 +87,11 @@
  *    (5), or be named in {@link NOT_DRIVEN} with the reason; one that is neither
  *    fails. Coverage notes go to stderr, so a passing run says what it covered.
  *
- * Red on the old breakfast: with the rule bypassed (`putDownSpot` returning the
- * spot it was given) and `standUp` ending on the seat as it did, (4) fails on
- * `lobby-a-1` and `lobby-b-1` — see the PR for the transcript and geometry.
+ * Red on the old breakfast: with the rule bypassed (`putDownSpot`, as it was
+ * then, returning the spot it was given) and `standUp` ending on the seat as
+ * it did, (4) failed on `lobby-a-1` and `lobby-b-1` — see the PR for the
+ * transcript and geometry. On #891's rule the same breakfast is held by (1b):
+ * a put-down that leaves her body walled in cannot walk {@link WALK_AWAY} m.
  *
  * And 4c/4d are proved red by `EXITS_PROVE=<name>`:
  *
@@ -98,23 +111,38 @@
  *   the park's bounds — 4c's stepping off must find it flung.
  * - `bus-in-backpack`: the cat bus with no seat for her companion, as it was
  *   before PR #722's follow-up — 4c must find a ride with nobody beside her.
+ * - `companions-in`: the park pocket control with her line left in the pocket
+ *   with her, as it stood when #891 first ran it — a pet touching her from the
+ *   first frame shoves her out through the pocket's wall, so the control
+ *   "pocketed" must go red.
+ * - `count-falling`: the body search counts a walk that ends with her still
+ *   falling as a place, as it did before (#891) — the ledge control must go
+ *   red (a fall past the way out read as reaching it).
+ *   `EXITS_STOP_AFTER=controls` stops the run once the instrument controls have
+ *   spoken, for iterating on them (about 20 s instead of 11 minutes).
+ *   `EXITS_PETS_TRACE=1` prints, for every Next day whose pets did not follow,
+ *   her three pets every 0.2 s of the walk (where, their targets, their routes
+ *   and the trail's length) and at 1 s and 3 s their own contacts with plan
+ *   boxes and her lattice's levels under their targets, on stderr (a
+ *   question, never in the chain).
  */
 import './headless-canvas.mjs';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
-import { Vector3 } from 'three';
+import { Quaternion, Vector3 } from 'three';
 import { buildHeadlessPark, quietly } from './park-harness.mts';
-import { PLAYER_PUT_DOWN, Player } from '../src/entities/Player.ts';
+import { JUMP_APEX_HEIGHT, PLAYER_PUT_DOWN, Player } from '../src/entities/Player.ts';
+import { groundNear } from '../src/world/building/ground.ts';
 import { IsoCamera } from '../src/core/IsoCamera.ts';
-import { CollisionWorld } from '../src/world/Collision.ts';
-import { circleBoundary, GARDEN_PLAY_BOUNDARY } from '../src/world/boundary.ts';
-import { BARE_SPACE, PUT_DOWN_WINDOW_CELLS, putDownSpot, SEARCH_REACH } from '../src/world/dismount.ts';
+import { putDown, SEARCH_REACH } from '../src/world/dismount.ts';
+import { PEOPLE_GROUPS, Physics, SKIN, type Collider } from '../src/physics/Physics.ts';
+import type { CharacterBody } from '../src/physics/CharacterBody.ts';
 import { NAV_CELL } from '../src/world/NavGrid.ts';
 import { playerNavGrid } from '../src/world/playerLattice.ts';
-import { feetSampler } from '../src/world/standing.ts';
-import { KID_HEIGHT } from '../src/art/models/kidHeight.ts';
 import { altitudeAt, terrainHeight } from '../src/world/terrain.ts';
-import { DAY_LENGTH_SECONDS, DAY_START_TIME, PARADE_MEMBER_RADIUS, PLAYER_RADIUS } from '../src/core/constants.ts';
+import { upFor } from '../src/world/up.ts';
+import { localToWorld } from '../src/world/spaceOrigins.ts';
+import { BUILDING_STEP_UP, DAY_LENGTH_SECONDS, DAY_START_TIME, PARADE_MEMBER_RADIUS, PLAYER_MAX_SPEED, PLAYER_RADIUS, PLAYER_SPRINT_MULTIPLIER } from '../src/core/constants.ts';
 import {
   BREAKFAST,
   CORRIDOR,
@@ -128,7 +156,7 @@ import {
   SUITE,
   SUITE_BED_SPOTS,
 } from '../src/world/hotel/layout.ts';
-import type { PortalBand } from '../src/world/tapSpacing.ts';
+import { bandContains, type PortalBand } from '../src/world/tapSpacing.ts';
 import type { LiftPanelSource } from '../src/world/building/liftRide.ts';
 import { CASTLE_FLOORS } from '../src/world/building/floors.ts';
 import { SPACE_ARCADE, SPACE_GARDEN, SPACE_LIBRARY, SPACE_REPTILE_HOUSE, spaceAt, type SpaceId } from '../src/world/spaces.ts';
@@ -137,10 +165,11 @@ import { ENTRANCE_PLAYER_X, ENTRANCE_PLAYER_Z } from '../src/world/entrance/layo
 import { gameStore } from '../src/state/index.ts';
 import { saveFlags } from '../src/state/flags.ts';
 import { PRIMARY_ACTION, type InteractZone } from '../src/world/interact.ts';
+import { colliderBounds } from '../src/physics/colliderOutline.ts';
 import { Parade } from '../src/entities/parade/Parade.ts';
 import type { RideHolder } from '../src/entities/Player.ts';
-import { CLEAR_TOLERANCE } from '../src/world/dismount.ts';
 import { shopItem } from '../src/world/building/shops/catalogue.ts';
+import { WornJetpack } from '../src/entities/WornJetpack.ts';
 
 const problems: string[] = [];
 const notes: string[] = [];
@@ -153,197 +182,228 @@ const say = (line: string): void => {
 
 // ------------------------------------------------------------------ 1. the rule's clauses
 
-/**
- * The rule asked of small worlds of its own: a 30 m circle of flat floor, a
- * sampler that answers 0 everywhere (and a plate where a clause adds one).
- */
-{
-  const flat = (): number => 0;
-  const world = (): CollisionWorld => {
-    const collision = new CollisionWorld();
-    collision.setPlayBounds(circleBoundary(30, 0, 0));
-    return collision;
-  };
-  /**
-   * Four walls round a hollow middle — a pocket of floor, built as one on
-   * purpose. Not `addRectangle`: that is one filled box (#722), so a spot in
-   * its middle is inside a solid, which clause 3 answers, and the pocket these
-   * clauses are about would never be asked of clause 4 at all.
-   */
-  const walledRing = (collision: CollisionWorld, x: number, z: number, half: number, halfThickness: number): void => {
-    collision.addWall(x - half, z - half, x + half, z - half, halfThickness);
-    collision.addWall(x + half, z - half, x + half, z + half, halfThickness);
-    collision.addWall(x + half, z + half, x - half, z + half, halfThickness);
-    collision.addWall(x - half, z + half, x - half, z - half, halfThickness);
-  };
-  const sealedRing = (collision: CollisionWorld, x: number, z: number, half: number): void => {
-    walledRing(collision, x, z, half, 0.2);
-  };
+/** Her body, as the put-down asks after it: `Player`'s own put-down shape. */
+const HER = { radius: PLAYER_PUT_DOWN.radius, height: PLAYER_PUT_DOWN.height };
 
-  // (a) CONTROL: an open spot is handed back exactly as given.
+/**
+ * A floor of the bench's own: 60 m square, its top at y = 0, as triangles —
+ * the way the game's floors are made (`physics/solids.ts` builds a drawn
+ * floor as its own mesh).
+ *
+ * **Not a box.** A box this big is a floor Rapier answers loosely: on a 60 m
+ * slab, `Physics.floorBelow` puts her feet a skin over it and
+ * `Physics.standsClear` then calls her body *not* clear there — it needs her
+ * 1–5 mm higher, by where she stands (measured 8 Dec 2026: clear from 0.011 m
+ * at (3.3, -2.1), 0.015 m at the origin; a 0.1 m-thick slab worse) — so the
+ * put-down found nowhere to stand on open floor. Triangles answer to the
+ * millimetre. Reported; not this check's to fix.
+ */
+function slab(physics: Physics): void {
+  const h = 30;
+  const vertices = new Float32Array([-h, 0, -h, h, 0, -h, -h, 0, h, h, 0, h]);
+  physics.addStatic(physics.R.ColliderDesc.trimesh(vertices, new Uint32Array([0, 2, 1, 1, 2, 3])), 'floor');
+}
+/**
+ * A world of the rule's own: {@link slab}, and whatever a clause stands on it.
+ * Solids here are the physics' own shapes — the put-down asks nothing else
+ * (`world/dismount.ts`).
+ */
+function bench(): Physics {
+  const physics = new Physics();
+  slab(physics);
+  return physics;
+}
+/** A box standing on the floor (or on `base`): centre `(x, z)`, half-sizes, `height` tall. */
+function box(physics: Physics, x: number, z: number, halfX: number, halfZ: number, height: number, what = 'box', base = 0): void {
+  physics.addStatic(physics.R.ColliderDesc.cuboid(halfX, height / 2, halfZ).setTranslation(x, base + height / 2, z), what);
+}
+/**
+ * Four walls round a hollow middle — a pocket of floor, built as one on
+ * purpose: `half` to each wall's middle, `thickness` thick, `height` tall.
+ */
+function walledRing(physics: Physics, x: number, z: number, half: number, thickness: number, height: number): void {
+  const t = thickness / 2;
+  box(physics, x, z - half, half + t, t, height, 'wall');
+  box(physics, x, z + half, half + t, t, height, 'wall');
+  box(physics, x - half, z, t, half + t, height, 'wall');
+  box(physics, x + half, z, t, half + t, height, 'wall');
+}
+/**
+ * A round pit: `segments` wall panels on a circle, `inner` from `(x, z)` to
+ * their inner faces, `thickness` thick, `height` tall, meeting at their
+ * corners. Round so that nowhere inside is further than `inner` less her
+ * radius from its middle — a square's corners reach further.
+ */
+function roundPit(physics: Physics, x: number, z: number, inner: number, thickness: number, height: number, segments = 16): void {
+  const halfLength = (inner + thickness) * Math.tan(Math.PI / segments) + 0.05;
+  for (let i = 0; i < segments; i += 1) {
+    const angle = (i / segments) * Math.PI * 2;
+    const r = inner + thickness / 2;
+    const turn = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), -angle); // flat-ok: a bare bench is flat — its own +Y is its up
+    physics.addStatic(
+      physics.R.ColliderDesc.cuboid(thickness / 2, height / 2, halfLength)
+        .setTranslation(x + Math.cos(angle) * r, height / 2, z + Math.sin(angle) * r)
+        .setRotation({ x: turn.x, y: turn.y, z: turn.z, w: turn.w }),
+      'pit wall',
+    );
+  }
+}
+/**
+ * Walls she cannot get over: twice the most she can climb in one go, a jump
+ * with a step up on top of it (the character controller steps up mid-air as
+ * well as on the ground).
+ */
+const SEALED = 2 * (JUMP_APEX_HEIGHT + BUILDING_STEP_UP);
+/** The rule, asked of a bench as `Player` asks it. */
+function ruleOn(physics: Physics, exit: { x: number; y: number; z: number; facing?: number }): ReturnType<typeof putDown> {
+  physics.stepWorld();
+  return putDown(physics, exit, PLAYER_PUT_DOWN);
+}
+const f2 = (v: number): string => v.toFixed(2);
+/**
+ * The most one put-down may cost, ms of CPU: the rule's worst search (every
+ * ring to its reach, nothing fitting) measured 4.6–5.4 ms on an M4 Pro, 8 Dec
+ * 2026; this is about five times that, for a slower runner. A put-down
+ * happens once, at a door or a ride's end, never every frame.
+ */
+const PUT_DOWN_MS_LIMIT = 25;
+
+{
+  // (a) CONTROL: an open spot is handed back where it was given, her feet on
+  // the floor (a skin over it, where her body stands).
   {
-    const collision = world();
+    const physics = bench();
     const exit = { x: 3.3, y: 0, z: -2.1, facing: 1 };
-    const spot = putDownSpot(collision, flat, exit, PLAYER_PUT_DOWN);
-    if (!spot.found || spot.moved !== 0 || spot.x !== exit.x || spot.z !== exit.z || spot.y !== exit.y) {
+    const spot = ruleOn(physics, exit);
+    if (!spot.found || spot.moved !== 0 || Math.hypot(spot.x - exit.x, spot.z - exit.z) > SKIN || Math.abs(spot.y - exit.y) > 2 * SKIN) { // flat-ok: the rule's own bench is flat, one column
       fail(
         `rule (a) control: an open spot on empty floor was not left alone — asked (3.30, 0, -2.10), ` +
           `got (${spot.x.toFixed(3)}, ${spot.y.toFixed(3)}, ${spot.z.toFixed(3)}) moved ${spot.moved.toFixed(3)} found=${spot.found}`,
       );
     }
-    notes.push(`rule (a) open spot: left at (3.30, -2.10), moved ${spot.moved}, ${spot.cells} cells`);
+    notes.push(`rule (a) open spot: left at (3.30, ${spot.y.toFixed(3)}, -2.10), moved ${spot.moved}`);
   }
 
-  // (b) A sealed pocket — four walls round a 2.4 m square (inside, 1.1 m of
-  // free floor for her centre) — moves her out, to floor that reaches far.
+  // (c) Inside a collider — a 0.6 m round post, 1.5 m tall, on the spot —
+  // moves her clear of it, by no more than her body needs.
   {
-    const collision = world();
-    sealedRing(collision, 0, 0, 1.6);
-    const spot = putDownSpot(collision, flat, { x: 0, y: 0, z: 0 }, PLAYER_PUT_DOWN);
-    const outside = Math.max(Math.abs(spot.x), Math.abs(spot.z)) > 1.6 + 0.2 + PLAYER_RADIUS - 1e-6;
-    if (!spot.found || !outside) {
-      fail(
-        `rule (b) sealed pocket: asked (0, 0) inside walls at ±1.6 m, got (${spot.x.toFixed(2)}, ${spot.z.toFixed(2)}) ` +
-          `found=${spot.found} — still inside the walls`,
-      );
+    const physics = bench();
+    physics.addStatic(physics.R.ColliderDesc.cylinder(0.75, 0.6).setTranslation(5, 0.75, 5), 'post');
+    const spot = ruleOn(physics, { x: 5, y: 0, z: 5 });
+    const from = Math.hypot(spot.x - 5, spot.z - 5);
+    const clear = physics.standsClear(HER, spot.x, spot.y, spot.z);
+    if (!spot.found || !clear || from < 0.6 + HER.radius - 0.02 || from > 0.6 + HER.radius + 0.3) {
+      fail(`rule (c) inside a collider: asked (5, 5) in a 0.6 m post, got (${f2(spot.x)}, ${f2(spot.z)}) ${f2(from)} m from its axis, clear=${clear} found=${spot.found}`);
     }
-    notes.push(`rule (b) sealed pocket: moved ${spot.moved.toFixed(2)} m to (${spot.x.toFixed(2)}, ${spot.z.toFixed(2)}), ${spot.cells} cells`);
+    notes.push(`rule (c) inside a collider: moved ${f2(spot.moved)} m (her radius and the post's, ${f2(0.6 + HER.radius)}), clear=${clear}`);
   }
 
-  // (c) Inside a collider — a 0.6 m round prop on the spot — moves her clear of it.
+  // (e) A seat within a step of the floor the exit names is where her body
+  // comes to rest — the same as walking onto it: a 0.42 m stool, exit naming
+  // the floor at its middle. And (e2) a top more than a step over the named
+  // floor is not its floor: a 0.9 m crate, exit naming the floor at its
+  // middle, puts her beside it, on the floor.
   {
-    const collision = world();
-    collision.addCircle(5, 5, 0.6);
-    const spot = putDownSpot(collision, flat, { x: 5, y: 0, z: 5 }, PLAYER_PUT_DOWN);
-    const overlap = collision.deepestSolidOverlap(new Vector3(spot.x, 0, spot.z), PLAYER_RADIUS, 0);
-    if (!spot.found || overlap > 1e-3) {
-      fail(`rule (c) inside a collider: asked (5, 5) in a 0.6 m prop, got (${spot.x.toFixed(2)}, ${spot.z.toFixed(2)}) overlapping ${overlap.toFixed(3)} m`);
+    const physics = bench();
+    physics.addStatic(physics.R.ColliderDesc.cylinder(0.21, 0.3).setTranslation(-4, 0.21, 4), 'stool');
+    const spot = ruleOn(physics, { x: -4, y: 0, z: 4 });
+    // Straight up onto it: no further across than a skin — across the ground
+    // *as up leans*, which is what `moved` is. The bench is the park's own
+    // sphere, whose up leans by where it is (1.5° at (-4, 4)), so a straight
+    // 0.42 m rise reads as 0.011 m across it on the world's flat xz plane —
+    // a centimetre of the lean, not of the rule: the metre the xz plane asked
+    // here was the lean's, and tipped over the one-skin line the day the
+    // rest height settled at 0.430. `moved` is 0 for a body let straight down
+    // onto it. Proved red on 9 Dec 2026 (seed 5) by putting the rule's spot
+    // 0.25 m aside at the right height: got (-3.758, 0.430, 4.008), 0.249 m
+    // across, where unmutated it reads (-4.008, 0.430, 4.008), 0 m.
+    const across = spot.moved;
+    if (!spot.found || across > SKIN || Math.abs(spot.y - 0.42) > 2 * SKIN) {
+      fail(`rule (e) a stool within a step: got (${spot.x.toFixed(3)}, ${spot.y.toFixed(3)}, ${spot.z.toFixed(3)}), ${across.toFixed(3)} m across — wanted on its top, 0.42 m, where she would step up to`);
     }
-    notes.push(`rule (c) inside a collider: moved ${spot.moved.toFixed(2)} m, overlap after ${overlap.toFixed(3)} m`);
+    notes.push(`rule (e) a 0.42 m stool, the floor named under it: stood on its top at ${spot.y.toFixed(3)} m, ${across.toFixed(3)} m across`);
   }
-
-  // (d) The same sealed pocket, holding a point of the space's open area — a
-  // room whose design says she stands in it — is left alone.
   {
-    const collision = world();
-    sealedRing(collision, 0, 0, 1.6);
-    const spot = putDownSpot(collision, flat, { x: 0, y: 0, z: 0 }, PLAYER_PUT_DOWN, {
-      ...BARE_SPACE,
-      openArea: () => [{ x: 0.2, z: -0.1 }],
-    });
-    if (!spot.found || spot.moved !== 0) {
-      fail(`rule (d) open area honoured: a walled spot holding an open-area point was moved ${spot.moved.toFixed(2)} m`);
+    const physics = bench();
+    box(physics, 4, -4, 0.6, 0.6, 0.9, 'crate');
+    const spot = ruleOn(physics, { x: 4, y: 0, z: -4 });
+    const beside = Math.max(Math.abs(spot.x - 4), Math.abs(spot.z + 4));
+    if (!spot.found || Math.abs(spot.y) > 2 * SKIN || beside < 0.6 + HER.radius - 0.02) {
+      fail(`rule (e2) a crate over a step is not the floor: got (${f2(spot.x)}, ${spot.y.toFixed(3)}, ${f2(spot.z)}) found=${spot.found} — wanted beside it on the floor`);
     }
-  }
-
-  // (e) A surface above the floor the exit names is not its floor: a 0.42 m
-  // standable plate on a solid 0.3 m prop, exit naming the floor at its centre.
-  {
-    const collision = world();
-    collision.addCircle(-4, 4, 0.3, 0.42, false, true);
-    const seat = (x: number, z: number, y: number): number =>
-      Math.abs(x + 4) <= 0.225 && Math.abs(z - 4) <= 0.225 && y + 0.62 >= 0.42 ? 0.42 : 0;
-    const spot = putDownSpot(collision, seat, { x: -4, y: 0, z: 4 }, PLAYER_PUT_DOWN);
-    if (!spot.found || spot.y !== 0 || Math.hypot(spot.x + 4, spot.z - 4) < 0.3 + PLAYER_RADIUS - 1e-6) {
-      fail(`rule (e) a seat is not the floor: got (${spot.x.toFixed(2)}, ${spot.y.toFixed(2)}, ${spot.z.toFixed(2)})`);
-    }
-  }
-
-  // (g) A sealed box she fits inside but the router's lattice has no free cell
-  // in: four walls round her with 1.32-1.60 m of floor between them, centred on
-  // a corner of the router's cells, so every cell centre inside is stamped. The
-  // router plans a tap from the nearest free cell *outside* — and a rule that
-  // flooded from there would call the box open and leave her in it (the review
-  // of 503bd56f found exactly that). She must be moved out.
-  for (const innerHalf of [0.66, 0.72, 0.8]) {
-    const collision = world();
-    const wall = 0.1;
-    walledRing(collision, 0, 0, innerHalf + wall, wall);
-    const spot = putDownSpot(collision, flat, { x: 0, y: 0, z: 0 }, PLAYER_PUT_DOWN);
-    const outside = Math.max(Math.abs(spot.x), Math.abs(spot.z)) >= innerHalf + 2 * wall + PLAYER_RADIUS - 1e-6;
-    if (!spot.found || !outside) {
-      fail(
-        `rule (g) sealed box ${(innerHalf * 2).toFixed(2)} m inside: asked (0, 0), got (${spot.x.toFixed(2)}, ${spot.z.toFixed(2)}) ` +
-          `moved ${spot.moved.toFixed(2)} found=${spot.found} — LEFT INSIDE THE SEALED BOX`,
-      );
-    }
-    notes.push(`rule (g) sealed box ${(innerHalf * 2).toFixed(2)} m inside: moved ${spot.moved.toFixed(2)} m to (${spot.x.toFixed(2)}, ${spot.z.toFixed(2)})`);
-  }
-
-  // (g, thin) The same box with walls a tenth of a metre thick, moved 0.2 m
-  // off the corner the others sit on. Now free cells of the router's lattice
-  // stand within the rule's start reach of her centre, on the far side of a
-  // wall, and only the swept path to the start cell (`OpenFloor.walksTo`)
-  // keeps the flood from starting out there and calling the box open. The
-  // final review of 18c2ecd1 found 5 of 28 such boxes leave her inside
-  // without that sweep, and nothing else here noticed it missing.
-  {
-    const collision = world();
-    const innerHalf = 0.66;
-    const wall = 0.05;
-    const cx = 0.2;
-    const cz = 0;
-    walledRing(collision, cx, cz, innerHalf + wall, wall);
-    const spot = putDownSpot(collision, flat, { x: cx, y: 0, z: cz }, PLAYER_PUT_DOWN);
-    const outside = Math.max(Math.abs(spot.x - cx), Math.abs(spot.z - cz)) >= innerHalf + 2 * wall + PLAYER_RADIUS - 1e-6;
-    if (!spot.found || !outside) {
-      fail(
-        `rule (g) thin-walled box ${(innerHalf * 2).toFixed(2)} m inside, walls 0.10 m: asked (${cx.toFixed(2)}, ${cz.toFixed(2)}), ` +
-          `got (${spot.x.toFixed(2)}, ${spot.z.toFixed(2)}) moved ${spot.moved.toFixed(2)} found=${spot.found} — LEFT INSIDE THE SEALED BOX`,
-      );
-    }
-    notes.push(
-      `rule (g) thin-walled box ${(innerHalf * 2).toFixed(2)} m inside, walls 0.10 m: moved ${spot.moved.toFixed(2)} m to (${spot.x.toFixed(2)}, ${spot.z.toFixed(2)})`,
-    );
+    notes.push(`rule (e2) a 0.9 m crate, the floor named under it: put beside it on the floor (${spot.y.toFixed(3)} m), moved ${f2(spot.moved)} m`);
   }
 
   // (i) A spot on a solid's top is a place she may be put down (#722): a
-  // 0.9 m crate on open floor — more than a step up, so no level of her
-  // lattice — and the exit names its top. She gets down by walking off its
-  // edge, so it is left exactly where it is. Without the walk-off
-  // (`OpenFloor.getsDown`) nothing within reach at that height is open, and
-  // the rule finds nowhere.
+  // 0.9 m crate on open floor — more than a step up — and the exit names its
+  // top. Her body fits on it, so it is left exactly where it is; she gets
+  // down by walking off its edge (the instrument's controls below walk her
+  // off it).
   const CRATE_TOP = 0.9;
   {
-    const collision = world();
-    collision.addRectangle(0, 0, 0.6, 0.6, 0.05, CRATE_TOP, false, true);
-    const spot = putDownSpot(collision, flat, { x: 0, y: CRATE_TOP, z: 0 }, PLAYER_PUT_DOWN);
-    if (!spot.found || spot.moved !== 0 || Math.abs(spot.y - CRATE_TOP) > 1e-6) {
+    const physics = bench();
+    box(physics, 0, 0, 0.6, 0.6, CRATE_TOP, 'crate');
+    const spot = ruleOn(physics, { x: 0, y: CRATE_TOP, z: 0 });
+    if (!spot.found || spot.moved !== 0 || Math.abs(spot.y - CRATE_TOP) > 2 * SKIN) {
       fail(
         `rule (i) a crate's top: asked (0, ${CRATE_TOP}, 0) on a ${CRATE_TOP} m crate on open floor, got ` +
-          `(${spot.x.toFixed(2)}, ${spot.y.toFixed(2)}, ${spot.z.toFixed(2)}) moved ${spot.moved.toFixed(2)} found=${spot.found} — ` +
-          'she can walk off its edge, so it must be left alone',
+          `(${f2(spot.x)}, ${f2(spot.y)}, ${f2(spot.z)}) moved ${f2(spot.moved)} found=${spot.found} — her body fits on it, so it must be left alone`,
       );
     }
-    notes.push(`rule (i) a crate's top: left at (0, ${spot.y.toFixed(2)}, 0), moved ${spot.moved}, ${spot.cells} cells`);
+    notes.push(`rule (i) a crate's top: left at (0, ${spot.y.toFixed(3)}, 0), moved ${spot.moved}`);
   }
 
-  // (j) The same crate in a sealed pit — four walls round it, 3.6 m of floor
-  // inside — is not left as it is: every way off its top lands her in the pit.
+  // (n) Nowhere her body fits within reach — the spot asked for is the middle
+  // of a solid block 10 m across — says so, and hands back the spot as given
+  // with `found` false: never a spot inside anything.
   {
-    const collision = world();
-    walledRing(collision, 0, 0, 2, 0.2);
-    collision.addRectangle(0, 0, 0.6, 0.6, 0.05, CRATE_TOP, false, true);
+    const physics = bench();
+    box(physics, 0, 0, 5, 5, SEALED, 'block');
+    const warn = console.warn;
+    let warned = 0;
+    console.warn = (): void => {
+      warned += 1;
+    };
+    const spot = ruleOn(physics, { x: 0, y: 0, z: 0 });
+    console.warn = warn;
+    if (spot.found || warned !== 1) fail(`rule (n) nowhere within reach: found=${spot.found}, ${warned} warning(s) — wanted found=false and one warning`);
+    notes.push(`rule (n) nowhere within ${SEARCH_REACH} m (inside a 10 m block): found=${spot.found}, ${warned} warning`);
+  }
+
+  // (f) The cost bound, now a time bound: the worst search the rule can make
+  // — every ring out to its reach asked, nothing fitting (the block above) —
+  // and a maze of near-misses, each timed. A put-down happens at a door or a
+  // ride's end, once; it must stay well inside a frame's worth of a hitch.
+  {
+    const worst = bench();
+    box(worst, 0, 0, 5, 5, SEALED, 'block');
+    worst.stepWorld();
+    const maze = bench();
+    for (let i = -4; i <= 4; i += 1) box(maze, 0, i * 2 + 0.3, 9, 0.1, SEALED, 'maze wall');
+    maze.stepWorld();
     const warn = console.warn;
     console.warn = (): void => {};
-    const spot = putDownSpot(collision, flat, { x: 0, y: CRATE_TOP, z: 0 }, PLAYER_PUT_DOWN);
+    // On this thread's own CPU clock (`process.threadCpuUsage`, as
+    // `check:nav-frame` times route-finding): a busy machine descheduling the
+    // check does not count against the rule. Wall time on a loaded machine
+    // read 46 ms for the same search that costs 5.
+    const time = (physics: Physics, x: number, z: number): number => {
+      let best = Infinity;
+      for (let i = 0; i < 5; i += 1) {
+        const cpu = process.threadCpuUsage();
+        putDown(physics, { x, y: 0, z }, PLAYER_PUT_DOWN);
+        const used = process.threadCpuUsage(cpu);
+        best = Math.min(best, (used.user + used.system) / 1000);
+      }
+      return best;
+    };
+    const worstMs = time(worst, 0, 0);
+    const mazeMs = time(maze, 0.1, 0.3);
     console.warn = warn;
-    if (spot.found && spot.moved === 0) {
-      fail(`rule (j) a crate in a sealed pit: its top was left as given — every way off it lands in the pit, so it is not open`);
+    if (worstMs > PUT_DOWN_MS_LIMIT || mazeMs > PUT_DOWN_MS_LIMIT) {
+      fail(`rule (f) cost: the worst search took ${worstMs.toFixed(1)} ms and the maze ${mazeMs.toFixed(1)} ms — over ${PUT_DOWN_MS_LIMIT} ms`);
     }
-    notes.push(`rule (j) a crate in a sealed pit: found=${spot.found}, moved ${spot.moved.toFixed(2)} m`);
-  }
-
-  // (f) The cost bound: one window of the router's lattice, however bad the
-  // search — the window's size is the rule's own (`PUT_DOWN_WINDOW_CELLS`).
-  {
-    const collision = world();
-    for (let i = -4; i <= 4; i += 1) collision.addWall(-9, i * 2, 9, i * 2 + 0.6, 0.1); // a maze of near-misses
-    const t0 = performance.now();
-    const spot = putDownSpot(collision, flat, { x: 0.1, y: 0, z: 0.3 }, PLAYER_PUT_DOWN);
-    const ms = performance.now() - t0;
-    if (spot.cells > PUT_DOWN_WINDOW_CELLS) fail(`rule (f) cost: ${spot.cells} cells built, over the window's ${PUT_DOWN_WINDOW_CELLS}`);
-    notes.push(`rule (f) cost bound: ${spot.cells} of at most ${PUT_DOWN_WINDOW_CELLS} cells, ${ms.toFixed(1)} ms`);
+    notes.push(`rule (f) cost bound: the worst search (nothing fits within reach) ${worstMs.toFixed(1)} ms, a maze of near-misses ${mazeMs.toFixed(1)} ms (limit ${PUT_DOWN_MS_LIMIT} ms)`);
   }
 }
 
@@ -382,9 +442,9 @@ const TRAIN_LAP_SECONDS = 240;
 const TRAIN_LEAVES_SECONDS = 15;
 
 const { world, scene } = quietly(() => buildHeadlessPark());
-const { collision } = world;
+const { physics } = world;
 const camera = new IsoCamera();
-const player = quietly(() => new Player(collision, camera, new Vector3(ENTRANCE_PLAYER_X, 0, ENTRANCE_PLAYER_Z)));
+const player = quietly(() => new Player(physics, camera, new Vector3(ENTRANCE_PLAYER_X, 0, ENTRANCE_PLAYER_Z)));
 scene.add(player.group);
 // Every placement, recorded where it came from — the first frame outside Player.ts.
 const PLACEMENTS = ['endRide', 'teleportTo', 'teleport', 'beginRide'] as const;
@@ -402,8 +462,8 @@ function callerSite(stack: string | undefined): string | null {
   }
   return null;
 }
-/** The slowest single placement (endRide/teleportTo/teleport), and its cost in router cells. */
-const slowest = { ms: 0, cells: 0, site: '' };
+/** The slowest single placement (endRide/teleportTo/teleport). */
+const slowest = { ms: 0, site: '' };
 /**
  * Where she stood the instant the last put-down returned, and whether in the
  * air — what "she stands where the rule put her" is asked of, so that nothing
@@ -429,7 +489,7 @@ for (const name of PLACEMENTS) {
       Object.assign(placed, { x: player.position.x, z: player.position.z, airborne: player.isAirborne });
       putDownCount += 1;
       putDownMsTotal += ms;
-      if (ms > slowest.ms) Object.assign(slowest, { ms, cells: player.lastPutDown?.cells ?? 0, site: site ?? "this check's own placement" });
+      if (ms > slowest.ms) Object.assign(slowest, { ms, site: site ?? "this check's own placement" });
     }
     return result;
   };
@@ -446,12 +506,12 @@ if (process.env['EXITS_PROVE'] === 'bus-in-backpack') {
   if (!holder) throw new Error('bus-in-backpack: no cat bus to change');
   holder.companion = 'in her backpack';
 }
-const parade = new Parade(player as never, collision, camera);
+const parade = new Parade(player as never, world, camera);
 scene.add(parade.group);
 world.attachParade(parade);
 /** The red proofs (see the header): each breaks one thing 4c or 4d is for. */
 const PROVE = process.env['EXITS_PROVE'] ?? '';
-const PROOFS = ['pets-stay-out', 'pets-stay-in', 'pets-count-aboard', 'seat-says-backpack', 'bus-in-backpack', 'bus-lets-go-early'];
+const PROOFS = ['pets-stay-out', 'pets-stay-in', 'pets-count-aboard', 'seat-says-backpack', 'bus-in-backpack', 'bus-lets-go-early', 'companions-in', 'count-falling'];
 if (PROVE && !PROOFS.includes(PROVE)) throw new Error(`EXITS_PROVE=${PROVE} is no proof this check knows (${PROOFS.join(', ')})`);
 if (PROVE === 'bus-lets-go-early') {
   const arrival = world.entrance.arrival as unknown as { companionSeatPose(seat: unknown): boolean; playerPose: { walking: boolean } } | null;
@@ -494,9 +554,40 @@ const trees = new TreeClimbing(player, world.npcs, hudStub as never, world.scene
 world.stalls.onEnter = (stallId: string) => {
   world.boardStallRide(stallId);
 };
-const sample = (x: number, z: number, y: number): number => world.building.surfaces.sample(x, z, y);
-/** Her feet's sampler — the walk surface or a solid's top within a step — as `Player.groundAt` stands her: the levels of her lattice. */
-const feet = feetSampler(sample, collision);
+/**
+ * **The floor at `(x, z)`** — the walk sampler's answer in the park, and in every
+ * other space the space's own floor plate. The interiors' floors, steps and
+ * the castle's decks are physics solids since #891 and the sampler no longer
+ * holds them: asked, it answers with the terrain 600 m off across the planet
+ * (-220 m under the hotel), and every `teleportTo` with that height found
+ * "nowhere her body fits" and put her at the room's arrival instead — a door
+ * walk that started 13 m from its door, a lift call from outside its band. The
+ * same single owner as `Player.teleport`'s (`floorOfSpaceAt`, private).
+ */
+const sample = (x: number, z: number, y: number): number => {
+  const space = spaceAt(x, z);
+  if (space === SPACE_GARDEN) return groundNear(world.physics, x, z, y);
+  return localToWorld(space, x, 0, z)?.y ?? groundNear(world.physics, x, z, y);
+};
+/**
+ * **Where her body stands at `(x, z)` on the surface the walk sampler says is
+ * there** — dropped from a step above it onto whatever is within a step (a
+ * bench, a bed, a sofa is a floor of hers too), a skin over it; the surface
+ * itself where nothing catches her body.
+ */
+function feet(x: number, z: number, from: number): number {
+  return stand(x, z, from).y;
+}
+/**
+ * The same, as the point her body stands on: dropped along up, which leans
+ * out in the park, so it lands a little way across from `(x, z)` on a slope —
+ * and the put-down asked at `(x, z)` with the height from there would be
+ * asked about a point she cannot stand on.
+ */
+function stand(x: number, z: number, from: number): { x: number; y: number; z: number } {
+  const y = sample(x, z, from);
+  return world.physics.floorBelow(HER, x, y + BUILDING_STEP_UP, z, 2 * BUILDING_STEP_UP, { people: false }) ?? { x, y, z };
+}
 
 let elapsed = 1000;
 /** Nobody touching anything — with the input system's setters a ride may call on it. */
@@ -521,6 +612,8 @@ function tick(seconds: number, input = still): void {
     // `Game`'s systems, in `Game`'s order: the parade, then the trees.
     parade.update(context as never);
     trees.update(context as never);
+    // And the physics catches up, as `Game.tick` ends every frame.
+    world.physics.step(dt);
     watchCompanions(dt);
   }
 }
@@ -534,6 +627,20 @@ let lineOnFoot: number | null = null;
 let boarding: { holder: RideHolder; riding: number; asked: boolean; lineBefore: number } | null = null;
 /** Every holder her line was asked about, once each by name, with the answer. */
 const companionsAsked = new Map<string, string>();
+/**
+ * Rides boarded with her line waiting in her backpack for room (a put-down
+ * with no room for them leaves it so), by holder, with how many waited. Her
+ * companion is still seated beside her, and must be drawn there: a seat needs
+ * no room (`ParadeMember.seatedFromBackpack`). Seated while waiting, it once
+ * rode the whole way at pop 0, unseen.
+ */
+const boardedWaiting = new Map<string, number>();
+/** Her whole line into her backpack, waiting for room — as a put-down with no room for them leaves it. How many went. */
+function lineWaits(): number {
+  const members = (parade as unknown as { members: { waiting: boolean; waitForItsPlace(): void }[] }).members;
+  for (const member of members) member.waitForItsPlace();
+  return members.filter((member) => member.waiting).length;
+}
 /**
  * **Every holder that is a seat, not a ride** — by the name it gives
  * (`RideHolder.holding`). Nothing carries her anywhere in one, and each place
@@ -648,11 +755,11 @@ function companionsAboard(holder: RideHolder, before: number): void {
     ok = line.out === before && line.seated === 0;
     wanted = `all ${before} of her line still out — not a ride`;
   } else if (typeof ride === 'object') {
-    ok = before === 0 ? line.out === 0 : line.out === 1 && line.seated === 1;
-    wanted = 'one out, in its seat beside her, the rest in her backpack';
+    ok = before === 0 ? line.out === 0 : line.out === 1 && line.seated === 1 && line.unseen === 0;
+    wanted = 'one out, drawn in its seat beside her, the rest in her backpack';
   } else if (ride === 'carried by the ride') {
-    ok = before === 0 ? line.out === 0 : line.out === 1;
-    wanted = 'one out, carried down the chute behind her, the rest in her backpack';
+    ok = before === 0 ? line.out === 0 : line.out === 1 && line.unseen === 0;
+    wanted = 'one out, drawn, carried down the chute behind her, the rest in her backpack';
   } else if (ride === 'drawn by the ride') {
     ok = line.out === 0 && world.ferrisWheel.companionsAboard === (before === 0 ? 0 : 1);
     wanted = `none of her line out, and ${before === 0 ? 'nobody' : 'her companion'} in the car's own chair (it seats ${world.ferrisWheel.companionsAboard})`;
@@ -660,9 +767,10 @@ function companionsAboard(holder: RideHolder, before: number): void {
     ok = line.out === 0;
     wanted = 'all of her line in her backpack — no room beside her';
   }
-  const verdict = `${holder.holding}: ${line.out} of her ${before} out, ${line.seated} in a seat — ${ok ? 'as declared' : `WANTED ${wanted}`}`;
-  if (!companionsAsked.has(holder.holding) || !ok) companionsAsked.set(holder.holding, verdict);
-  if (!ok) fail(`her companions on ${holder.holding}: ${line.out} of her ${before} out, ${line.seated} in a seat beside her — wanted ${wanted}`);
+  const waited = boardedWaiting.has(holder.holding) ? `, boarded with ${boardedWaiting.get(holder.holding)} of her line waiting in her backpack` : '';
+  const verdict = `${holder.holding}${waited}: ${line.out} of her ${before} out, ${line.seated} in a seat, ${line.unseen} riding unseen — ${ok ? 'as declared' : `WANTED ${wanted}`}`;
+  if (!companionsAsked.has(holder.holding) || !ok || waited) companionsAsked.set(holder.holding, verdict);
+  if (!ok) fail(`her companions on ${holder.holding}${waited}: ${line.out} of her ${before} out, ${line.seated} in a seat beside her, ${line.unseen} riding with her unseen — wanted ${wanted}`);
 }
 /**
  * **Off the ride, all of them back out with her** — none still riding, none
@@ -681,51 +789,273 @@ function companionsBack(what: string, before: number): void {
     const state = parade.petState(member.uid);
     if (state && state.bedPhase !== null) continue;
     const at = member.root.position;
-    const inside = collision.deepestSolidOverlap(at.clone(), PARADE_MEMBER_RADIUS, 0, undefined, COMPANION_HEIGHT);
-    if (inside > CLEAR_TOLERANCE) fail(`${what}: ${member.displayName} came back out ${inside.toFixed(2)} m inside something, at (${at.x.toFixed(2)}, ${at.y.toFixed(2)}, ${at.z.toFixed(2)})`);
+    upFor(at.x, at.y, at.z, _insideUp);
+    const lift = 2 * SKIN;
+    const inside = !physics.standsClear(COMPANION_INSIDE, at.x + _insideUp.x * lift, at.y + _insideUp.y * lift, at.z + _insideUp.z * lift, { people: false });
+    if (inside) fail(`${what}: ${member.displayName} came back out inside something, at (${at.x.toFixed(2)}, ${at.y.toFixed(2)}, ${at.z.toFixed(2)})`);
     if (world.train.onTheLine(at.x, at.y, at.z, PARADE_MEMBER_RADIUS)) fail(`${what}: ${member.displayName} came back out on the railway, at (${at.x.toFixed(2)}, ${at.z.toFixed(2)})`);
   }
 }
 /** How tall a companion stands — the tallest walks 1.53 m (`PET_RENDER_HEIGHT`, the puff and the snakes). */
 const COMPANION_HEIGHT = 1.55;
+/** A companion's own size less two skins: what `standsClear` (which inflates by a skin) calls inside something. */
+const COMPANION_INSIDE = { radius: PARADE_MEMBER_RADIUS - 2 * SKIN, height: COMPANION_HEIGHT - 4 * SKIN };
 
-// ------------------------------------------------------------------ 1b. a wedge with nowhere to go backs off
+// ------------------------------------------------------------------ 1b. the walk-out instrument
 
 /**
- * **When the rule finds nowhere to put her, the wedge rescue waits longer
- * before it asks again** (`Player`'s `WEDGE_RETRY_MAX_SECONDS`). A real
- * `Player` on a world of her own: play bounds 1.2 m in radius, so no spot within
- * the rule's reach is open, and a world that reports her 0.2 m inside
- * something solid wherever she stands, so the wedge never lets up. Over 10 s,
- * retries every half second would be about 20 full searches and 20 warnings
- * (18 measured, with the back-off taken out); backing off,
- * doubling each time, it is four (at 0.5, 1.5, 3.5 and 7.5 s).
+ * **Can she get away from here on her own body?** A real `Player`, stood at
+ * `(x, y, z)` and stepped by its own `update`, then `alongside` (in the
+ * park, her parade), then the physics (as `Game.tick` steps them), the stick held each of eight ways for
+ * {@link WALK_OUT_SECONDS} — walking, and then, if walking did not get her
+ * `enough`, the same eight ways jumping every time she lands. The farthest
+ * she gets from the spot, across the ground.
+ *
+ * This is what replaced the put-down rule's own reachability flood (#891):
+ * the rule now only finds where her body fits, and this asks the body whether
+ * it can leave — the body's answer, not the router's, so it cannot share the
+ * router's blind spots (the review of 503bd56f found the router's start rule
+ * calling sealed nooks open, and every instrument that asked only the router
+ * agreed with it).
+ *
+ * Every frame of every walk also asks **whether she is inside anything**
+ * (`Physics.standsClear` at her body's feet, people aside) and how far the
+ * frame moved her: nothing but her own walk may move her, so no frame may
+ * carry her further than {@link FRAME_REACH}. Both are collected for every
+ * walk in the check and asserted at the end.
+ *
+ * `enough`, when given, stops at the first walk that gets that far — the
+ * sweep's question is only "can she get {@link WALK_AWAY} m?".
+ */
+interface WalkOut {
+  /** The farthest she got, and the farthest walking alone got. */
+  readonly farthest: number;
+  readonly walking: number;
+  /** Frames her body was inside something, the first of them, and the longest frame. */
+  readonly inside: number;
+  readonly firstInside: string;
+  readonly largestFrame: number;
+  /** Where that frame was: the heading, the moment, and from and to. */
+  readonly largestAt: string;
+}
+/** How long each way is held, seconds. */
+const WALK_OUT_SECONDS = 2.5;
+const WALK_OUT_DT = 1 / 30;
+/** The most one frame of walking may move her: a sprint's frame, and a margin for a step up's lift. */
+const FRAME_REACH = PLAYER_MAX_SPEED * PLAYER_SPRINT_MULTIPLIER * WALK_OUT_DT + 0.15;
+function bodyOf(who: Player): CharacterBody {
+  return (who as unknown as { body: CharacterBody }).body;
+}
+/**
+ * Her body less two skins all round, on the same middle: what a solid must
+ * reach into for her to be **inside** it. `Physics.standsClear` asks with up
+ * to a skin's extra round whatever it is given, so a solid has to come more
+ * than a skin into her real body to count — past the contact skin the
+ * character controller keeps her at, where every wall she leans on and every
+ * floor she stands on already is.
+ */
+const INSIDE = { radius: HER.radius - 2 * SKIN, height: HER.height - 4 * SKIN };
+const _insideUp = new Vector3();
+/**
+ * **What is round her body** with her feet at `feet` — every solid within
+ * `slack` of it, by name (her own collider aside): for a failure message, so
+ * a child stuck or a body inside something says what it is stuck in.
+ */
+function around(physics: Physics, feet: { readonly x: number; readonly y: number; readonly z: number }, slack: number, own?: CharacterBody): string {
+  const up = upFor(feet.x, feet.y, feet.z, new Vector3());
+  const turn = new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), up); // flat-ok: her capsule is built along +Y, turned onto the local up
+  const shape = new physics.R.Capsule(Math.max(0, HER.height / 2 - HER.radius), HER.radius + slack);
+  const names: string[] = [];
+  physics.world.intersectionsWithShape(
+    { x: feet.x + (up.x * HER.height) / 2, y: feet.y + (up.y * HER.height) / 2, z: feet.z + (up.z * HER.height) / 2 },
+    { x: turn.x, y: turn.y, z: turn.z, w: turn.w },
+    shape,
+    (collider) => {
+      if (collider.handle !== own?.collider.handle) names.push(physics.infoOf(collider)?.what ?? `collider ${collider.handle}`);
+      return true;
+    },
+  );
+  return names.length > 0 ? [...new Set(names)].join(', ') : 'nothing';
+}
+// `standsClear` inflates what it is asked by a skin, so INSIDE (her less two skins)
+// is probed at her less ONE skin: `around` must name what that probe sees, at
+// `-SKIN`. Named at `-2 * SKIN` it saw a smaller body and said "in nothing" for
+// every solid 1-2 skins deep (8 Dec: 9 of 20 "inside something" walks).
+function insideAnything(physics: Physics, feet: { readonly x: number; readonly y: number; readonly z: number }): boolean {
+  upFor(feet.x, feet.y, feet.z, _insideUp);
+  const lift = 2 * SKIN;
+  return !physics.standsClear(INSIDE, feet.x + _insideUp.x * lift, feet.y + _insideUp.y * lift, feet.z + _insideUp.z * lift, { people: false });
+}
+/** `EXITS_TRACE=x,z[,heading index]` — every frame of the walk-outs that start within 0.3 m of (x, z), on stderr (a question, never in the chain). */
+const TRACE = process.env['EXITS_TRACE'] ? process.env['EXITS_TRACE'].split(',').map(Number) : null;
+const traceLines: string[] = [];
+let traced = false;
+let traceAfter = 0;
+function walkOut(who: Player, physics: Physics, x: number, y: number, z: number, enough = Infinity, alongside?: (context: never) => void, putThere?: () => void): WalkOut {
+  const body = bodyOf(who);
+  let farthest = 0;
+  let walking = 0;
+  let inside = 0;
+  let firstInside = '';
+  let largestFrame = 0;
+  let largestAt = '';
+  for (const jumping of [false, true]) {
+    for (let k = 0; k < 8 && farthest < enough; k += 1) {
+      const heading = (k * Math.PI) / 4;
+      const stick = stickAlong(Math.sin(heading), Math.cos(heading));
+      const input = jumping ? { ...stick, justPressed: (key: string) => key === 'jump' } : stick;
+      who.position.set(x, y, z);
+      who.previousPosition.copy(who.position);
+      who.launch(0);
+      for (let t = 0; t < WALK_OUT_SECONDS && farthest < enough; t += WALK_OUT_DT) {
+        const px = who.position.x;
+        const pz = who.position.z;
+        elapsed += WALK_OUT_DT;
+        const context = { dt: WALK_OUT_DT, elapsed, frame: Math.round(elapsed * 30), input, playerPosition: who.position, cameraForward: camera.forward } as never;
+        who.update(context);
+        // Put back on her spot for each heading, as a placement: once her body
+        // is there, what walks with her comes with her and forms up round it,
+        // never left standing where she is put.
+        if (t === 0) putThere?.();
+        alongside?.(context);
+        physics.step(WALK_OUT_DT);
+        // The frame she was stood there in is the stand, not a walk.
+        const frameMetres = Math.hypot(who.position.x - px, who.position.z - pz);
+        if (t > 0 && frameMetres > largestFrame) {
+          largestFrame = frameMetres;
+          largestAt = `heading ${k * 45}°${jumping ? ', jumping' : ''}, ${t.toFixed(2)} s in, from (${f2(px)}, ${f2(pz)}) to (${f2(who.position.x)}, ${f2(who.position.y)}, ${f2(who.position.z)}); round her: ${around(physics, body.feet, 0.05, body)}`;
+        }
+        farthest = Math.max(farthest, Math.hypot(who.position.x - x, who.position.z - z));
+        const feet = body.feet;
+        if (TRACE && Math.hypot(x - TRACE[0]!, z - TRACE[1]!) < 0.3 && (TRACE[2] === undefined || TRACE[2] === k)) {
+          console.error(
+            `TRACE t ${t.toFixed(3)} k ${k}${jumping ? ' jump' : ''} start (${x.toFixed(2)}, ${z.toFixed(2)}): from (${px.toFixed(3)}, ${pz.toFixed(3)}) to (${feet.x.toFixed(3)}, ${feet.y.toFixed(3)}, ${feet.z.toFixed(3)}) ` +
+              `pushed (${body.pushed.x.toFixed(3)}, ${body.pushed.y.toFixed(3)}, ${body.pushed.z.toFixed(3)}) velocity (${body.velocity.x.toFixed(2)}, ${body.velocity.z.toFixed(2)}) grounded ${body.grounded} ` +
+              `inside ${insideAnything(physics, feet)}; round her: ${around(physics, feet, 0.05, body)}; her line: ${parade.lineNow().out} out`,
+          );
+        } else if (TRACE) {
+          traceLines.push(
+            `TRACE t ${t.toFixed(3)} k ${k}${jumping ? ' jump' : ''} start (${x.toFixed(2)}, ${z.toFixed(2)}): from (${px.toFixed(3)}, ${pz.toFixed(3)}) to (${feet.x.toFixed(3)}, ${feet.y.toFixed(3)}, ${feet.z.toFixed(3)}) ` +
+              `pushed (${body.pushed.x.toFixed(3)}, ${body.pushed.y.toFixed(3)}, ${body.pushed.z.toFixed(3)}) velocity (${body.velocity.x.toFixed(2)}, ${body.velocity.z.toFixed(2)}) ` +
+              `inside ${insideAnything(physics, feet)}; round her: ${around(physics, feet, 0.05, body)}`,
+          );
+          if (traceLines.length > 12) traceLines.shift();
+          if (traceAfter > 0) {
+            console.error(traceLines[traceLines.length - 1]);
+            traceAfter -= 1;
+          } else if (!traced && insideAnything(physics, feet) && Math.hypot(feet.x - TRACE[0]!, feet.z - TRACE[1]!) < 1) {
+            traced = true;
+            for (const line of traceLines) console.error(line);
+            traceAfter = 4;
+          }
+        }
+        if (insideAnything(physics, feet)) {
+          inside += 1;
+          firstInside ||= `(${feet.x.toFixed(2)}, ${feet.y.toFixed(2)}, ${feet.z.toFixed(2)}) heading ${k * 45}°${jumping ? ', jumping' : ''}, in ${around(physics, feet, -SKIN, body)}`;
+        }
+      }
+    }
+    if (!jumping) walking = farthest;
+    if (farthest >= enough) break;
+  }
+  who.position.set(x, y, z);
+  who.previousPosition.copy(who.position);
+  who.launch(0);
+  return { farthest, walking, inside, firstInside, largestFrame, largestAt };
+}
+
+/** How far she must be able to get from anywhere she was put down, metres. */
+const WALK_AWAY = 1.5;
+
+/**
+ * **The instrument's controls, on benches of its own** — a real `Player` on a
+ * world with nothing in it but a floor and the case. Before anything below is
+ * read: open floor and a knee-high ring must say "out" by walking, a waist-high
+ * ring "out" by jumping only, and four walls she cannot jump, a box she only
+ * just fits in and a crate in a sealed pit "trapped" — or the instrument
+ * cannot tell them apart and nothing below means anything.
+ *
+ * The sealed cases are also where the put-down rule's old clauses went: the
+ * rule no longer floods for a way out, and puts her down in each of them
+ * exactly where asked, because her body fits there (said on every run). That
+ * no exit in the game does so is this instrument's to show, on every put-down
+ * the check makes.
  */
 {
-  const box = new CollisionWorld();
-  box.setPlayBounds(circleBoundary(1.2, 0, 0));
-  const body = quietly(() => new Player(box, camera, new Vector3(0, 0, 0)));
-  body.groundSampler = (): number => 0;
-  box.deepestSolidOverlap = (): number => 0.2;
-  const warn = console.warn;
-  let warned = 0;
-  console.warn = (): void => {
-    warned += 1;
-  };
-  let clock = 0;
-  for (let t = 0; t < 10 - 1e-9; t += 1 / 30) {
-    clock += 1 / 30;
-    body.update({ dt: 1 / 30, elapsed: clock, frame: Math.round(clock * 30), input: still, playerPosition: body.position, cameraForward: camera.forward } as never);
+  interface Case {
+    readonly what: string;
+    readonly build: (physics: Physics) => void;
+    readonly at: { x: number; y: number; z: number };
+    readonly wanted: 'walks out' | 'jumps out' | 'trapped';
   }
-  console.warn = warn;
-  const tries = body.wedgeRescues;
-  if (tries < 3 || tries > 5 || warned !== tries) {
-    fail(
-      `the wedge rescue with nowhere to go: ${tries} tries and ${warned} warnings in 10 s — ` +
-        'it must back off, doubling its wait after each search that finds nowhere (4 tries, not 20)',
+  const cases: Case[] = [
+    { what: 'open floor', build: () => {}, at: { x: 0, y: 0, z: 0 }, wanted: 'walks out' },
+    { what: 'a knee-high ring (0.40 m)', build: (p) => walledRing(p, 0, 0, 1.6, 0.4, 0.4), at: { x: 0, y: 0, z: 0 }, wanted: 'walks out' },
+    { what: 'a waist-high ring (1.00 m)', build: (p) => walledRing(p, 0, 0, 1.6, 0.4, 1), at: { x: 0, y: 0, z: 0 }, wanted: 'jumps out' },
+    { what: `a sealed pocket (${f2(SEALED)} m walls, 2.4 m inside)`, build: (p) => walledRing(p, 0, 0, 1.6, 0.4, SEALED), at: { x: 0, y: 0, z: 0 }, wanted: 'trapped' },
+    ...[0.66, 0.72, 0.8].map((innerHalf): Case => ({
+      what: `a sealed box ${(innerHalf * 2).toFixed(2)} m inside`,
+      build: (p) => walledRing(p, 0.2, 0, innerHalf + 0.1, 0.2, SEALED),
+      at: { x: 0.2, y: 0, z: 0 },
+      wanted: 'trapped',
+    })),
+    { what: "a 0.90 m crate's top, on open floor", build: (p) => box(p, 0, 0, 0.6, 0.6, 0.9, 'crate'), at: { x: 0, y: 0.9, z: 0 }, wanted: 'walks out' },
+    {
+      // Room to get down beside the crate (1.3 m from its sides to the wall,
+      // her body is 1.24 m across) and nowhere in the pit 1.5 m from its middle.
+      what: "a 0.90 m crate's top, in a sealed round pit 3.4 m across",
+      build: (p) => {
+        roundPit(p, 0, 0, 1.7, 0.4, 0.9 + SEALED);
+        box(p, 0, 0, 0.4, 0.4, 0.9, 'crate');
+      },
+      at: { x: 0, y: 0.9, z: 0 },
+      wanted: 'trapped',
+    },
+  ];
+  // The "inside anything" probe's own control: her feet on open floor are in
+  // nothing; stood with her middle 0.3 m into a post's side (a solid
+  // 0.3 m into her body), and with her feet 5 cm down into the floor, she is
+  // inside something — or "inside on 0 frames" below could never be anything else.
+  {
+    const physics = bench();
+    physics.addStatic(physics.R.ColliderDesc.cylinder(0.75, 0.3).setTranslation(0, 0.75, 0), 'post');
+    physics.stepWorld();
+    const open = insideAnything(physics, { x: 5, y: SKIN, z: 5 });
+    const intoPost = insideAnything(physics, { x: 0.3 + HER.radius - 0.3, y: SKIN, z: 0 });
+    const intoFloor = insideAnything(physics, { x: 5, y: -0.05, z: 5 });
+    const resting = insideAnything(physics, { x: 0.3 + HER.radius + SKIN, y: SKIN, z: 0 });
+    if (open || resting || !intoPost || !intoFloor) {
+      fail(
+        `instrument CONTROL: the "inside anything" probe says open floor ${open}, leaning on a post ${resting}, ` +
+          `0.3 m into a post ${intoPost}, 5 cm into the floor ${intoFloor} — wanted false, false, true, true`,
+      );
+    }
+    notes.push(`instrument controls, on benches: the inside probe — open floor ${open}, leaning on a post ${resting}, 0.3 m into it ${intoPost}, 5 cm into the floor ${intoFloor}`);
+    physics.dispose();
+  }
+  const verdicts: string[] = [];
+  for (const c of cases) {
+    const physics = new Physics();
+    slab(physics);
+    c.build(physics);
+    physics.stepWorld();
+    const who = quietly(() => new Player(physics, camera, new Vector3(c.at.x, c.at.y, c.at.z)));
+    who.teleportTo(c.at.x, c.at.y, c.at.z);
+    const spot = who.lastPutDown;
+    const placedAt = who.position.clone();
+    physics.step(0);
+    const walked = walkOut(who, physics, placedAt.x, placedAt.y, placedAt.z);
+    const said = walked.walking >= WALK_AWAY ? 'walks out' : walked.farthest >= WALK_AWAY ? 'jumps out' : 'trapped';
+    verdicts.push(
+      `${c.what}: put down ${spot && spot.moved > 0 ? `${f2(spot.moved)} m off` : 'where asked'}; ${said} ` +
+        `(walking ${f2(walked.walking)} m, jumping too ${f2(walked.farthest)} m; inside anything on ${walked.inside} frames)`,
     );
+    if (said !== c.wanted) fail(`instrument CONTROL: ${c.what} — the walk-out says "${said}", wanted "${c.wanted}" (walking ${f2(walked.walking)} m, with jumps ${f2(walked.farthest)} m)`);
+    if (walked.inside > 0) fail(`instrument CONTROL: ${c.what} — her body was inside something on ${walked.inside} frames, first at ${walked.firstInside}`);
+    // A Player is torn down with her world: nothing else holds this one.
+    physics.dispose();
   }
-  notes.push(`rule (h) a wedge with nowhere to go: ${tries} tries in 10 s, ${warned} warnings (retrying every half second would be about 20)`);
+  notes.push(`instrument controls, on benches: ${verdicts.join('; ')}`);
 }
 
 // ------------------------------------------------------------------ 2. the instrument
@@ -734,105 +1064,199 @@ const COMPANION_HEIGHT = 1.55;
 const router = playerNavGrid(world);
 parade.setNavGrid(router);
 /** The rule, asked for a spot exactly as `Player` asks it. */
-function putDownAt(x: number, y: number, z: number): ReturnType<typeof putDownSpot> {
-  return putDownSpot(collision, sample, { x, y, z }, PLAYER_PUT_DOWN, world.putDownSpace);
+function putDownAt(x: number, y: number, z: number): ReturnType<typeof putDown> {
+  return putDown(world.physics, { x, y, z }, PLAYER_PUT_DOWN, { exclude: bodyOf(player).collider });
 }
 /** The space's way out: its open area's first point — the arrival a door or lift lands her on. */
 function wayOut(x: number, z: number): { x: number; z: number } | null {
   return world.openAreaAt(x, z)[0] ?? null;
 }
-/** Can a tap walk her from where she stands to the way out of the space she is in? */
+/**
+ * **Can she get from where she stands to the way out of the space she is in?**
+ * The router first — a tap's route, cheap, and it says yes almost everywhere.
+ * Where it says no, her body is asked ({@link bodyReaches}), and its answer
+ * stands: the router's lattice is built from the physics world's shapes, a
+ * coarser reading than the casts her body makes (#891), and the measured case that made
+ * this so — the hotel.garden painting's put-down, where the router said
+ * "cannot reach" and her body walked to 0.32 m of the way out — would
+ * otherwise fail the check for the router's mistake. Each such case is listed
+ * in the report.
+ */
 function walksOut(): { out: boolean; why: string } {
   const p = player.position;
   const door = wayOut(p.x, p.z);
   if (!door) return { out: false, why: `no way out known for ${spaceAt(p.x, p.z)}` };
-  const flood = router.floodFrom(p.x, p.z, p.y, sample);
+  const routed = routerWalksOut(door);
+  if (routed.out) return routed;
+  const reached = bodyReaches(p.clone(), door);
+  if (reached <= REACHED) {
+    routerWrong.push(`${spaceAt(p.x, p.z)} at (${f2(p.x)}, ${f2(p.y)}, ${f2(p.z)}): ${routed.why}; her body got to ${f2(reached)} m of it`);
+    return { out: true, why: '' };
+  }
+  return { out: false, why: `${routed.why}, and her body got no nearer than ${f2(reached)} m in ${BODY_SEARCH_PLACES} places` };
+}
+/** The router's answer alone: can its lattice flood from her feet reach the way out? */
+function routerWalksOut(door: { x: number; z: number }): { out: boolean; why: string } {
+  const p = player.position;
+  const flood = router.floodFrom(p.x, p.z, p.y);
   if (!flood) return { out: false, why: 'the router has no lattice where she stands' };
   const doorY = sample(door.x, door.z, p.y + 3);
   const out = flood.has(door.x, door.z, doorY) || nearAnyReached(flood, door);
   return { out, why: out ? '' : `the router cannot reach the way out at (${door.x.toFixed(1)}, ${door.z.toFixed(1)})` };
 }
+/** Near enough the way out to be on it: her own radius. */
+const REACHED = PLAYER_RADIUS;
+/** How many places her body may stand in, on its way to a way out, before the search gives up. */
+const BODY_SEARCH_PLACES = 400;
+/** Where the router said "cannot reach" and her body went there. */
+const routerWrong: string[] = [];
+/** How long a walk's end may take to come down onto something before it counts as falling, seconds: a jump's whole flight, with room. */
+const COME_TO_REST = 0.6;
 /**
- * **How far she gets on her own feet** from `(x, y, z)`: a real `Player`,
- * stood there and stepped by its own `update`, the stick held each of eight
- * ways for 2.5 s — the farthest she gets from the spot. The body's answer, not
- * the router's, so this cannot share the rule's blind spots: the review of
- * 503bd56f found the router's start rule calling sealed nooks open, and every
- * instrument here that asked only the router agreed with it.
+ * **How near her body gets to `door` from `from`**, walking and jumping:
+ * nearest-first over the places she comes to rest, from each a short walk
+ * (0.4 s, then 0.4 s to stop) each of eight ways, with and without a jump,
+ * stopping at {@link REACHED} or after {@link BODY_SEARCH_PLACES} places.
+ * The real `Player` and the physics, as {@link walkOut} steps them; she is
+ * stood back where she was after.
  *
- * `enough`, when given, stops at the first walk that gets that far — the
- * sweep's question is only "can she get {@link WALK_AWAY} m?", and asking it
- * of thousands of spots for the full 20 s each would cost minutes.
+ * **Only where she comes to rest.** A walk that ends with her still falling
+ * ({@link COME_TO_REST} after it) is no place, and is neither measured nor
+ * walked on from: nearness is across the ground, and a body falling past the
+ * way out is not at it. It once was — put down on the lip of the Reptile
+ * House's floor slab outside its south wall (#891), she walked off into the
+ * void, and her body "got to 0.60 m of" the way out while falling past it,
+ * 20 m under the floor, three runs in a row green. The ledge control below
+ * holds the search to this, and `EXITS_PROVE=count-falling` counts the falls
+ * again.
  */
-function walkAway(x: number, y: number, z: number, enough = Infinity, what = ''): number {
-  let farthest = 0;
-  for (let k = 0; k < 8 && farthest < enough; k += 1) {
-    const heading = (k * Math.PI) / 4;
-    const input = stickAlong(Math.sin(heading), Math.cos(heading));
-    player.position.set(x, y, z);
-    player.previousPosition.copy(player.position);
-    player.launch(0);
-    let rescues = player.wedgeRescues;
-    for (let t = 0; t < 2.5 && farthest < enough; t += 1 / 30) {
-      elapsed += 1 / 30;
-      player.update({ dt: 1 / 30, elapsed, frame: Math.round(elapsed * 30), input, playerPosition: player.position, cameraForward: camera.forward } as never);
-      farthest = Math.max(farthest, Math.hypot(player.position.x - x, player.position.z - z));
-      rescues = noteRescue(
-        `${what ? `${what}: ` : ''}walking away from (${x.toFixed(2)}, ${y.toFixed(2)}, ${z.toFixed(2)}) heading ${k * 45}°`,
-        rescues,
-      );
+function bodyReaches(from: Vector3, door: { x: number; z: number }): number {
+  const dt = 1 / 30;
+  const hold = (input: typeof still, seconds: number): void => {
+    for (let t = 0; t < seconds; t += dt) {
+      elapsed += dt;
+      const context = { dt, elapsed, frame: Math.round(elapsed * 30), input, playerPosition: player.position, cameraForward: camera.forward } as never;
+      player.update(context);
+      alongside(context);
+      world.physics.step(dt);
+    }
+  };
+  const away = (p: Vector3): number => Math.hypot(p.x - door.x, p.z - door.z);
+  const key = (p: Vector3): string => `${Math.round(p.x / 0.4)},${Math.round(p.y / 0.3)},${Math.round(p.z / 0.4)}`;
+  const seen = new Set<string>([key(from)]);
+  const open: Vector3[] = [from.clone()];
+  let best = away(from);
+  let places = 0;
+  while (open.length > 0 && best > REACHED && places < BODY_SEARCH_PLACES) {
+    open.sort((a, b) => away(a) - away(b));
+    const at = open.shift()!;
+    places += 1;
+    for (let k = 0; k < 8 && best > REACHED; k += 1) {
+      for (const jump of [false, true]) {
+        const stick = stickAlong(Math.sin((k * Math.PI) / 4), Math.cos((k * Math.PI) / 4));
+        player.position.copy(at);
+        player.previousPosition.copy(at);
+        player.launch(0);
+        hold(jump ? { ...stick, justPressed: (name: string) => name === 'jump' } : stick, 0.4);
+        hold(still, 0.4);
+        for (let t = 0; t < COME_TO_REST && player.isAirborne; t += dt) hold(still, dt);
+        if (player.isAirborne && PROVE !== 'count-falling') continue;
+        const now = player.position.clone();
+        best = Math.min(best, away(now));
+        if (!seen.has(key(now))) {
+          seen.add(key(now));
+          open.push(now);
+        }
+      }
     }
   }
-  walksWatched += 1;
-  player.position.set(x, y, z);
-  player.previousPosition.copy(player.position);
+  player.position.copy(from);
+  player.previousPosition.copy(from);
   player.launch(0);
-  return farthest;
+  return best;
 }
 /**
- * **The wedge rescue never misfires on an ordinary walk.** `Player` lets go of
- * her when she has been stuck inside something solid for half a second: a
- * wedge, a gap narrower than she is that a hop or a drop put her in
- * (`check:hotel` probe 33 finds those on purpose). Walking on the flat can
- * never put her in one — `resolveMovement` refuses a step that leaves her
- * deeper in anything — so a rescue that is not straight after a landing is
- * the rescue misfiring: catching her leaning on a wall, say, and teleporting
- * her. Every rescue on these walks is collected; one whose wedge took hold
- * more than {@link WEDGE_AFTER_LANDING} after her last landing fails the
- * check. One straight after a landing is a real wedge she dropped into, and is
- * named on every run. (Walking off the suite's bed onto the floor beside a
- * pet bed is one: with two pets, the pet bed stands where she comes down,
- * 0.67 m inside its footprint.)
+ * **Her companions out of the world, for the one thing that must be hers alone.**
+ * The pocket control below asks whether the *instrument* can say "trapped"; with
+ * her line formed up inside the pocket with her — a pet's capsule touching hers
+ * from the first frame — her body was moved 2.4 m in that one frame, out through
+ * a 0.4 m wall and a 3 m-high pocket (trace, 8 Dec: first frame (-1.60, 45.60)
+ * to (-1.10, 47.98), pocket wall at z 47.0-47.4, three pets within 0.8 m of
+ * her start). That is the controller shoving her out of a touch it starts in
+ * (#891, reported: a game-body question, not this instrument's), and it makes a
+ * sealed pocket read "out". So the control runs without them, **and says so**;
+ * the walks in the real park keep them, because they are the park's.
  */
-const rescuedOnWalks: { what: string; afterLanding: boolean }[] = [];
-let walksWatched = 0;
-/** How soon after a landing a wedge she came down in takes hold, seconds. */
-const WEDGE_AFTER_LANDING = 0.5;
-/** Records any rescue since `before`, under `what`; returns the count to watch from. */
-function noteRescue(what: string, before: number): number {
-  if (player.wedgeRescues === before || !player.lastWedge) return player.wedgeRescues;
-  const held = player.lastWedge;
-  rescuedOnWalks.push({
-    what:
-      `${what}: a wedge let go of her, held at (${held.x.toFixed(2)}, ${held.y.toFixed(2)}, ${held.z.toFixed(2)}) ` +
-      `${held.depth.toFixed(3)} m deep, taking hold ${Number.isFinite(held.afterLanding) ? `${held.afterLanding.toFixed(2)} s after a landing` : 'with no landing before it'}`,
-    afterLanding: held.afterLanding <= WEDGE_AFTER_LANDING,
+function withoutCompanions<T>(run: () => T): { value: T; taken: number } {
+  const own = bodyOf(player).collider;
+  const taken: Collider[] = [];
+  if (process.env['EXITS_PROVE'] === 'companions-in') return { value: run(), taken: 0 };
+  world.physics.world.forEachCollider((c) => {
+    if (c !== own && c.isEnabled() && c.collisionGroups() === PEOPLE_GROUPS && `${world.physics.infoOf(c)?.what}`.startsWith('companion')) taken.push(c);
   });
-  return player.wedgeRescues;
+  for (const c of taken) c.setEnabled(false);
+  companionsAside = true;
+  world.physics.stepWorld();
+  try {
+    return { value: run(), taken: taken.length };
+  } finally {
+    companionsAside = false;
+    for (const c of taken) c.setEnabled(true);
+    world.physics.stepWorld();
+  }
 }
-/** How far she must be able to walk from anywhere she was put down, metres. */
-const WALK_AWAY = 1.5;
-/** The shortest walk-away any put-down gave, for the report. */
+/** Every walk-out in the park, and what they saw: the shortest, the ones that needed a jump, any frame inside anything, the longest frame. */
+let walksWatched = 0;
 const nearest = { walked: Infinity, what: '' };
+const neededJumps: string[] = [];
+const insideOnWalks: string[] = [];
+const largestWalkFrame = { metres: 0, what: '' };
+/** Folds one walk-out into the tallies above. */
+function noteWalk(what: string, walked: WalkOut): void {
+  walksWatched += 1;
+  if (walked.inside > 0) insideOnWalks.push(`${what}: inside something on ${walked.inside} frame(s), first at ${walked.firstInside}`);
+  if (walked.largestFrame > largestWalkFrame.metres) Object.assign(largestWalkFrame, { metres: walked.largestFrame, what: `${what}: ${walked.largestAt}` });
+}
+/**
+ * What walks with her on a walk-out in the park: her companions, as `Game`
+ * steps her parade after her every frame. Solid to her (#891), and they
+ * follow her — frozen where they stood, a pet at her heels would be a wall
+ * she never meets in the game. Everyone else stands where they were: a
+ * walk-out does not run the world (doors, rides, zones), only her and hers.
+ */
+function alongside(context: never): void {
+  // Not while {@link withoutCompanions} has them out: the parade's own update
+  // switches each member's body back on every frame.
+  if (!companionsAside) parade.update(context);
+}
+let companionsAside = false;
+/** Her line formed up behind her where a walk-out puts her (not while {@link withoutCompanions} has them out). */
+function formUpWithHer(): void {
+  if (!companionsAside) parade.formUpAroundHer();
+}
+/** Her walk-out from where she stands in the park, through `walkOut`. */
+function walkAway(x: number, y: number, z: number, enough = Infinity, what = ''): number {
+  const walked = walkOut(player, world.physics, x, y, z, enough, alongside, formUpWithHer);
+  noteWalk(what || `(${f2(x)}, ${f2(y)}, ${f2(z)})`, walked);
+  if (walked.walking < WALK_AWAY && walked.farthest >= WALK_AWAY) neededJumps.push(`${what}: walking ${f2(walked.walking)} m, jumping ${f2(walked.farthest)} m`);
+  return walked.farthest;
+}
 function judgeWalkAway(what: string): void {
   const p = player.position.clone();
   const walked = walkAway(p.x, p.y, p.z, Infinity, what);
   if (walked < nearest.walked) Object.assign(nearest, { walked, what });
   if (walked < WALK_AWAY) {
     fail(
-      `${what}: from (${p.x.toFixed(2)}, ${p.y.toFixed(2)}, ${p.z.toFixed(2)}) she walks at most ${walked.toFixed(2)} m on her own feet ` +
-        `— eight ways, 2.5 s each; she must get ${WALK_AWAY} m`,
+      `${what}: from (${p.x.toFixed(2)}, ${p.y.toFixed(2)}, ${p.z.toFixed(2)}) she gets at most ${walked.toFixed(2)} m on her own body ` +
+        `— eight ways, walking and jumping, ${WALK_OUT_SECONDS} s each; she must get ${WALK_AWAY} m. Round her (within 5 cm): ${around(world.physics, p, 0.05, bodyOf(player))}`,
     );
+  }
+}
+/** Her body, asked whether it is inside anything where she stands now (people aside), during a walk the world runs. */
+function watchInside(what: string): void {
+  const feet = bodyOf(player).feet;
+  if (insideAnything(world.physics, feet)) {
+    insideOnWalks.push(`${what}: inside something at (${feet.x.toFixed(2)}, ${feet.y.toFixed(2)}, ${feet.z.toFixed(2)}) — ${around(world.physics, feet, -2 * SKIN, bodyOf(player))}`);
   }
 }
 /** The way out's own cell may sit inside a stamp; a reached cell within one cell of it counts. */
@@ -863,7 +1287,6 @@ const SPACES: SpaceVisit[] = [
     space: SPACE_GARDEN,
     enter: () => {
       releaseEverywhere();
-      collision.setPlayBounds(GARDEN_PLAY_BOUNDARY);
       player.teleportTo(ENTRANCE_PLAYER_X, sample(ENTRANCE_PLAYER_X, ENTRANCE_PLAYER_Z, 50), ENTRANCE_PLAYER_Z, Math.PI);
     },
   },
@@ -950,25 +1373,93 @@ function settle(): void {
   settle();
   park.enter();
   tick(0.3);
-  const atDoor = walksOut();
+  const atDoor = routerWalksOut(wayOut(player.position.x, player.position.z)!);
   if (!atDoor.out) {
-    fail(`instrument CONTROL: from the park's own way out it says "trapped" (${atDoor.why}) — it measures nothing`);
+    fail(`instrument CONTROL: from the park's own way out the router says "trapped" (${atDoor.why}) — it measures nothing`);
   }
-  // Four walls round her, on open floor 6 m into the park.
+  // Four walls round her, on open floor 6 m into the park: solids she cannot
+  // jump, stood round it — the router must say trapped in them, and her
+  // body's walk-out must too and free without them, in the park as on its
+  // benches. One pocket for both: the router is laid over the physics world
+  // (#891), so a pocket in any other register is one it cannot see. Stood
+  // along the park's up there, as everything drawn in the park stands: up
+  // leans 12° at this spot, and a wall left plumb to the world's y leans
+  // back from her by as much — a 78° slope, which holds her up for a jump
+  // (`CharacterBody`'s `HELD_UP`) and which she climbs by jumping off it
+  // again and again (measured: feet 7 m up a 3.8 m wall). A drawn wall is
+  // not that.
   const cx = ENTRANCE_PLAYER_X;
   const cz = ENTRANCE_PLAYER_Z - 6;
-  const walls = [
-    collision.addWall(cx - 1.6, cz - 1.6, cx + 1.6, cz - 1.6, 0.2),
-    collision.addWall(cx + 1.6, cz - 1.6, cx + 1.6, cz + 1.6, 0.2),
-    collision.addWall(cx + 1.6, cz + 1.6, cx - 1.6, cz + 1.6, 0.2),
-    collision.addWall(cx - 1.6, cz + 1.6, cx - 1.6, cz - 1.6, 0.2),
-  ];
+  const physics = world.physics;
+  const floorY = feet(cx, cz, 50);
+  const up = upFor(cx, floorY, cz, new Vector3());
+  const lean = new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), up); // flat-ok: the pocket is built along +Y, turned onto the local up
+  const solids = [
+    [0, -1.6, 1.8, 0.2],
+    [0, 1.6, 1.8, 0.2],
+    [-1.6, 0, 0.2, 1.8],
+    [1.6, 0, 0.2, 1.8],
+  ].map(([dx, dz, hx, hz]) => {
+    const centre = new Vector3(dx!, -1 + (SEALED + 1) / 2, dz!).applyQuaternion(lean).add(new Vector3(cx, floorY, cz));
+    return physics.addStatic(
+      physics.R.ColliderDesc.cuboid(hx!, (SEALED + 1) / 2, hz!)
+        .setTranslation(centre.x, centre.y, centre.z)
+        .setRotation({ x: lean.x, y: lean.y, z: lean.z, w: lean.w }),
+      'control pocket',
+    );
+  });
+  physics.stepWorld();
   // Put there raw — the rule would (rightly) refuse the pocket.
-  player.position.set(cx, sample(cx, cz, 50), cz);
-  const inPocket = walksOut();
-  if (inPocket.out) fail('instrument CONTROL: from inside four walls it says "out" — it cannot say "trapped", so it proves nothing');
-  for (const wall of walls) collision.removeWall(wall);
-  notes.push(`instrument controls: way out → out=${atDoor.out}; walled pocket → out=${inPocket.out}`);
+  player.position.set(cx, floorY, cz);
+  const inPocket = routerWalksOut(wayOut(cx, cz)!);
+  if (inPocket.out) fail('instrument CONTROL: from inside four walls the router says "out" — it cannot say "trapped", so it proves nothing');
+  const door = wayOut(cx, cz)!;
+  const sealedIn = withoutCompanions(() => ({
+    walk: walkOut(player, physics, cx, floorY, cz, Infinity, alongside),
+    reach: bodyReaches(new Vector3(cx, floorY, cz), door),
+  }));
+  const pocketed = sealedIn.value.walk;
+  const pocketedReach = sealedIn.value.reach;
+  for (const solid of solids) physics.remove(solid);
+  physics.stepWorld();
+  const openFloor = withoutCompanions(() => ({
+    walk: walkOut(player, physics, cx, floorY, cz, Infinity, alongside),
+    reach: bodyReaches(new Vector3(cx, floorY, cz), door),
+  }));
+  const freed = openFloor.value.walk;
+  const freedReach = openFloor.value.reach;
+  // A ledge over nothing, 30 m up, 2.5 m from the way out: every walk off it
+  // falls past the way out long before she lands, so the only places she comes
+  // to rest are on the ledge, and the search must say "cannot reach".
+  const toLedge = new Vector3(cx - door.x, 0, cz - door.z).normalize();
+  const ledgeAt = new Vector3(door.x + toLedge.x * 2.5, feet(door.x, door.z, 50), door.z + toLedge.z * 2.5).addScaledVector(up, 30);
+  const ledge = physics.addStatic(
+    physics.R.ColliderDesc.cuboid(0.8, 0.1, 0.8)
+      .setTranslation(ledgeAt.x, ledgeAt.y - 0.1 * up.y, ledgeAt.z)
+      .setRotation({ x: lean.x, y: lean.y, z: lean.z, w: lean.w }),
+    'control ledge',
+  );
+  physics.stepWorld();
+  const offLedge = withoutCompanions(() => bodyReaches(ledgeAt.clone(), door));
+  const ledgeReach = offLedge.value;
+  physics.remove(ledge);
+  physics.stepWorld();
+  if (ledgeReach <= REACHED) fail(`instrument CONTROL: her body on a ledge 30 m over the ground 2.5 m from the way out got to ${f2(ledgeReach)} m of it — the body search counts a fall past the way out as reaching it`);
+  if (pocketed.farthest >= WALK_AWAY) fail(`instrument CONTROL: her body walled in on the park's floor got ${f2(pocketed.farthest)} m — the walk-out cannot say "trapped" there`);
+  if (freed.farthest < WALK_AWAY) fail(`instrument CONTROL: her body on the same floor with the walls gone got only ${f2(freed.farthest)} m — the walk-out cannot say "out" there`);
+  if (pocketedReach <= REACHED) fail(`instrument CONTROL: her body walled in got to ${f2(pocketedReach)} m of the park's way out — the body search cannot say "cannot reach"`);
+  if (freedReach > REACHED) fail(`instrument CONTROL: her body with the walls gone got no nearer the park's way out than ${f2(freedReach)} m — the body search cannot say "reached"`);
+  if (process.env['EXITS_STOP_AFTER'] === 'controls') {
+    for (const problem of problems) console.error(`  ✗ ${problem}`);
+    console.error(`check:exits stopped after the instrument controls (EXITS_STOP_AFTER=controls): ${problems.length} problem(s)`);
+    process.exit(problems.length > 0 ? 1 : 0);
+  }
+  notes.push(
+    `instrument controls: way out → the router says out=${atDoor.out}; walled pocket → out=${inPocket.out}; her body walled in on the park's floor → ${f2(pocketed.farthest)} m, ` +
+      `nearest the way out ${f2(pocketedReach)} m; the walls gone → ${f2(freed.farthest)} m, nearest the way out ${f2(freedReach)} m; ` +
+      `a ledge 30 m up, 2.5 m from the way out → nearest it ${f2(ledgeReach)} m, standing ` +
+      `(her ${sealedIn.taken} companion(s) out of the world for these two, as a pet touching her from the first frame shoved her out through the pocket's wall)`,
+  );
 }
 
 // ------------------------------------------------------------------ 2b. the rule agrees with the router
@@ -989,7 +1480,21 @@ function settle(): void {
  */
 const TOP = 500;
 const AGREE_STRIDE = 3;
+/**
+ * **A settle, not a move**: out in the park, where up leans, the put-down
+ * raises the exit a step straight up the world's y and then drops her body
+ * along the leaning up (`dismount.ts`, `putDown`'s first `floorBelow`), so on
+ * a sloped deck the floor it names is the floor a few centimetres across, and
+ * the spot it hands back sits a centimetre off the one asked (measured 8 Dec
+ * 2026: about 0.01 m on the railway bridges' 31° ramps, 192 of 296 bridge
+ * points). Reported as a fault in the rule, not this check's to fix; said on
+ * every run. A move of the rule's own — to another ring of its search — is a
+ * quarter of a metre or more, so two skins tells the two apart.
+ */
+const SETTLE = 2 * SKIN;
 let agreeAsked = 0;
+let agreeSettled = 0;
+let agreeWorstSettle = 0;
 const agreeMoved: string[] = [];
 const agreeBySpace: string[] = [];
 for (const visit of SPACES) {
@@ -999,20 +1504,20 @@ for (const visit of SPACES) {
   const door = wayOut(player.position.x, player.position.z);
   if (!door) continue;
   const doorY = sample(door.x, door.z, player.position.y + 3);
-  const fromDoor = router.floodFrom(door.x, door.z, doorY, sample);
+  const fromDoor = router.floodFrom(door.x, door.z, doorY);
   if (!fromDoor) {
     fail(`router agreement: no flood from ${visit.name}'s way out — the clause cannot ask anything there`);
     continue;
   }
   const points: { x: number; y: number; z: number; what: string }[] = [];
   let column = 0;
-  router.forEachCellCentre(sample, (x, z, blocked) => {
+  router.forEachCellCentre((x, z, blocked) => {
     column += 1;
     if (blocked || spaceAt(x, z) !== visit.space) return;
     const onBridge = world.routeBridgeCovers(x, z);
     const strided = Math.round(x / NAV_CELL) % AGREE_STRIDE === 0 && Math.round(z / NAV_CELL) % AGREE_STRIDE === 0;
     if (visit.space === SPACE_GARDEN ? !onBridge : !strided) return;
-    points.push({ x, y: feet(x, z, TOP), z, what: onBridge ? 'a bridge' : 'a top surface' });
+    points.push({ ...stand(x, z, TOP), what: onBridge ? 'a bridge' : 'a top surface' });
   });
   for (const connector of world.routeConnectors()) {
     for (const point of connector.points) {
@@ -1022,13 +1527,15 @@ for (const visit of SPACES) {
   let asked = 0;
   let moved = 0;
   for (const point of points) {
-    if (!router.canStandAt(point.x, point.z, point.y, sample)) continue;
-    if (!collision.clearOfBoundary(point.x, point.z, PLAYER_RADIUS)) continue;
-    if (collision.deepestSolidOverlap(new Vector3(point.x, point.y, point.z), PLAYER_RADIUS, 0, undefined, KID_HEIGHT) > 1e-3) continue;
+    if (!router.canStandAt(point.x, point.z, point.y)) continue;
+    if (!world.physics.standsClear(HER, point.x, point.y, point.z, { exclude: bodyOf(player).collider })) continue;
     if (!fromDoor.has(point.x, point.z, point.y)) continue;
     asked += 1;
     const spot = putDownAt(point.x, point.y, point.z);
-    if (spot.moved > 0 || !spot.found) {
+    if (spot.found && spot.moved > 0 && spot.moved <= SETTLE) {
+      agreeSettled += 1;
+      agreeWorstSettle = Math.max(agreeWorstSettle, spot.moved);
+    } else if (spot.moved > 0 || !spot.found) {
       moved += 1;
       agreeMoved.push(
         `${visit.name}, ${point.what} at (${point.x.toFixed(2)}, ${point.y.toFixed(2)}, ${point.z.toFixed(2)}): ` +
@@ -1047,7 +1554,10 @@ if (agreeMoved.length > 0) {
       (agreeMoved.length > 12 ? `\n      … and ${agreeMoved.length - 12} more` : ''),
   );
 }
-notes.push(`router agreement: ${agreeAsked} points, ${agreeMoved.length} moved — ${agreeBySpace.join('; ')}`);
+notes.push(
+  `router agreement: ${agreeAsked} points, ${agreeMoved.length} moved; ${agreeSettled} settled by under ${SETTLE} m ` +
+    `(the worst ${agreeWorstSettle.toFixed(4)} m — the rule's straight-up raise against the park's leaning up, a fault in dismount.ts) — ${agreeBySpace.join('; ')}`,
+);
 
 // ------------------------------------------------------------------ 2d. put down, her line beside her
 
@@ -1148,10 +1658,10 @@ for (const visit of SPACES) {
   const standable = new Set<string>();
   const refused = new Set<string>();
   const cells: { x: number; z: number }[] = [];
-  router.forEachCellCentre(sample, (x, z, blocked) => {
+  router.forEachCellCentre((x, z, blocked) => {
     if (spaceAt(x, z) !== visit.space) return;
     cells.push({ x, z });
-    if (!blocked && router.canStandAt(x, z, floorAt(x, z), sample)) standable.add(cellKey(x, z));
+    if (!blocked && router.canStandAt(x, z, floorAt(x, z))) standable.add(cellKey(x, z));
     else refused.add(cellKey(x, z));
   });
   const within = (set: Set<string>, x: number, z: number): boolean => {
@@ -1177,7 +1687,7 @@ for (const visit of SPACES) {
   console.warn = (): void => {};
   // The floor she walks from where she came in. An exit with nowhere within
   // reach is exempt only off it: beyond a room's walls, where nothing puts her.
-  const herFloor = router.floodFrom(arrival.x, arrival.z, arrival.y, sample);
+  const herFloor = router.floodFrom(arrival.x, arrival.z, arrival.y);
   if (!herFloor) fail(`off the lattice: the router has no floor from her arrival in ${visit.name}, so no exit with nowhere to go can be shown off it`);
   for (const point of points) {
     const y = floorAt(point.x, point.z);
@@ -1193,7 +1703,11 @@ for (const visit of SPACES) {
       }
       continue;
     }
-    if (router.canStandAt(spot.x, spot.z, spot.y, sample)) continue;
+    // Open floor she walks from her arrival needs no walk: the router stands
+    // her there and walks her to the door. Anywhere else — off the router's
+    // lattice, or on a piece of it her arrival does not reach — her body is
+    // asked to get away.
+    if (router.canStandAt(spot.x, spot.z, spot.y) && herFloor?.has(spot.x, spot.z, spot.y)) continue;
     offLattice += 1;
     const walked = walkAway(spot.x, spot.y, spot.z, WALK_AWAY, `off the lattice, ${visit.name}`);
     if (walked < WALK_AWAY) {
@@ -1283,7 +1797,6 @@ interface ExitRecord {
   readonly left: string;
   readonly space: SpaceId;
   readonly moved: number;
-  readonly cells: number;
   readonly ms: number;
 }
 const exits: ExitRecord[] = [];
@@ -1364,7 +1877,8 @@ function petsNow(): string {
     const state = parade.petState(pet.uid);
     if (!state) return `the ${pet.who}: not in the parade`;
     const away = Math.hypot(state.x - player.position.x, state.z - player.position.z);
-    return `the ${pet.who}: ${state.bedPhase ?? 'up'}, ${away.toFixed(1)} m from her`;
+    const place = parade.followDistance(pet.uid) ?? 0;
+    return `the ${pet.who}: ${state.bedPhase ?? 'up'}, ${away.toFixed(1)} m from her (${Math.max(PET_HEEL_REACH, place + PET_LINE_SLACK).toFixed(1)} allowed: its place ${place.toFixed(2)} m back)`;
   }).join(', ');
 }
 /**
@@ -1374,8 +1888,39 @@ function petsNow(): string {
 function petsFollowHer(): string | null {
   const door = hotelDoorBands(SUITE).find((band) => band.kind === 'corridor-door');
   if (!door) return 'the suite has no corridor door to walk toward';
+  const petsTrace: string[] = []; // EXITS_PETS_TRACE
+  const snap = (when: string): void => { // EXITS_PETS_TRACE
+    const pa = parade as unknown as { trail: { travelled: number; size: number }; routes: Map<string, { index: number; length: number; planned: boolean; goalX: number; goalZ: number; points: Float32Array }>; members: { uid: string; offset: number; target: { x: number; z: number }; waiting: boolean; body: { body: CharacterBody } | null }[] };
+    const members = pa.members;
+    const routeOf = (uid: string): string => { const r = pa.routes.get(uid); if (!r) return 'no route'; const pts: string[] = []; for (let i = 0; i < r.length; i += 1) pts.push(`${f2(r.points[i * 2]!)},${f2(r.points[i * 2 + 1]!)}`); return `route ${r.index}/${r.length}${r.planned ? '' : ' unplanned'} goal (${f2(r.goalX)}, ${f2(r.goalZ)}) [${pts.join(' ')}]`; };
+    if (when === 't 3.0' || when === 't 1.0') for (const pet of PETS) { // EXITS_PETS_TRACE: its own shape's contacts, with their plan boxes
+      const m = members.find((c) => c.uid === pet.uid) as unknown as { asideFor: number; body: { body: CharacterBody; shape: { radius: number; height: number } } | null } | undefined;
+      const b = m?.body;
+      if (!b) continue;
+      const f = b.body.feet;
+      const sh = new world.physics.R.Capsule(Math.max(0, b.shape.height / 2 - b.shape.radius), b.shape.radius + 0.03);
+      const hits: string[] = [];
+      world.physics.world.intersectionsWithShape({ x: f.x, y: f.y + b.shape.height / 2, z: f.z }, { x: 0, y: 0, z: 0, w: 1 }, sh, (c) => {
+        if (c.handle === b.body.collider.handle) return true;
+        const bb = new Float64Array(4);
+        const ok = colliderBounds(c, bb);
+        hits.push(`${world.physics.infoOf(c)?.what ?? c.handle}${ok ? ` x ${f2(bb[0]!)}..${f2(bb[2]!)} z ${f2(bb[1]!)}..${f2(bb[3]!)}` : ''}`);
+        return true;
+      });
+      const tg = (m as unknown as { target: { x: number; z: number } }).target;
+      const lv = router.levelsAt(tg.x, tg.z);
+      petsTrace.push(`${when} ${pet.who} its target (${f2(tg.x)}, ${f2(tg.z)}): lattice levels [${lv.map(f2).join(', ')}]; ` + lv.map((y) => { const fl = world.physics.floorBelow(b.shape, tg.x, y + 0.3, tg.z, 0.8, { exclude: b.body.collider }); return `at ${f2(y)}: floor ${fl ? f2(fl.y) : 'none'}, its body clear ${fl ? world.physics.standsClear(b.shape, fl.x, fl.y, fl.z, { exclude: b.body.collider }) : '-'}, hers clear ${fl ? world.physics.standsClear(HER, fl.x, fl.y, fl.z, { exclude: b.body.collider }) : '-'}`; }).join('; '));
+      petsTrace.push(`${when} ${pet.who} r ${f2(b.shape.radius)} h ${f2(b.shape.height)} feet (${f2(f.x)}, ${f2(f.y)}, ${f2(f.z)}) aside ${f2(m.asideFor)} held ${world.physics.heldUpBy(b.body.collider) ? 'yes' : 'no'} grounded ${b.body.grounded} own contacts [${hits.join('; ')}]`);
+    }
+    petsTrace.push(`${when} trail travelled ${f2(pa.trail.travelled)} crumbs ${pa.trail.size}; offsets ${members.map((m) => f2(m.offset)).join(' ')}; ` + PETS.map((pet) => `${pet.who} ${routeOf(pet.uid)}; y ${f2(members.find((c) => c.uid === pet.uid)?.body?.body.feet.y ?? NaN)}`).join(' | '));
+    petsTrace.push(`${when} her (${f2(player.position.x)}, ${f2(player.position.z)}): ` + PETS.map((pet) => { const st = parade.petState(pet.uid); const m = members.find((c) => c.uid === pet.uid); const b = m?.body?.body; return st ? `${pet.who} (${f2(st.x)}, ${f2(st.z)}) ${st.bedPhase ?? 'up'}${st.visible ? '' : ' HIDDEN'} ${f2(Math.hypot(st.x - player.position.x, st.z - player.position.z))} m, target (${f2(m?.target.x ?? NaN)}, ${f2(m?.target.z ?? NaN)})${b ? ` touching [${around(world.physics, b.feet, 0.03, b)}]` : ''}` : `${pet.who} none`; }).join('; '));
+  };
+  snap('start');
+  let tk = 0; // EXITS_PETS_TRACE
   for (let t = 0; t < 3; t += 0.1) {
     tick(0.1, stickAlong(door.centreX - player.position.x, door.centreZ - player.position.z));
+    tk += 1;
+    if (tk % 2 === 0) snap(`t ${(tk / 10).toFixed(1)}`);
   }
   // At her heels, or at its own place in her line: she catches wild pets in
   // the roof garden on the way through (4), and her line is as long as she has
@@ -1385,6 +1930,7 @@ function petsFollowHer(): string | null {
     const reach = Math.max(PET_HEEL_REACH, (parade.followDistance(pet.uid) ?? 0) + PET_LINE_SLACK);
     return !state || state.bedPhase !== null || Math.hypot(state.x - player.position.x, state.z - player.position.z) > reach;
   });
+  if (lagging.length > 0 && process.env['EXITS_PETS_TRACE'] === '1') for (const line of petsTrace) process.stderr.write(`PETSTRACE ${line}\n`); // EXITS_PETS_TRACE
   return lagging.length === 0 ? null : `her pets did not get up and follow her (${petsNow()})`;
 }
 /** Out of the suite by its own door, then back by the corridor's: the space she ends in. */
@@ -1451,19 +1997,20 @@ function crossBand(band: PortalBand, sign: 1 | -1): boolean {
   player.teleportTo(startX, sample(startX, startZ, player.position.y + 1), startZ);
   tick(0.1);
   const before = player.putDowns;
-  let rescues = player.wedgeRescues;
   const from = spaceAt(player.position.x, player.position.z);
   const walking = `walking ${sign > 0 ? 'along' : 'against'} ${band.what} from ${from}`;
   for (let t = 0; t < 3 && spaceAt(player.position.x, player.position.z) === from; t += 0.1) {
     tick(0.1, stickAlong(sign * Math.sin(band.yaw), sign * Math.cos(band.yaw)));
-    rescues = noteRescue(walking, rescues);
+    watchInside(walking);
   }
   tick(0.3);
-  noteRescue(walking, rescues);
+  watchInside(walking);
   walksWatched += 1;
   return player.putDowns !== before;
 }
 
+/** Door walks that ended short of the door, and what was round her there. */
+const stoppedShort: string[] = [];
 /**
  * Walk across one band, from 1.6 m short of it on each side that lies in this
  * space, holding the stick through it — the way every door is used. Whatever
@@ -1476,7 +2023,24 @@ function walkAcross(visit: SpaceVisit, band: PortalBand): void {
     settle();
     visit.enter();
     const from = visit.space;
-    if (!crossBand(band, sign)) continue; // walked on past it: nothing placed her
+    if (!crossBand(band, sign)) {
+      // Nothing placed her: she walked on past it (a doorway within a space),
+      // or never got there. Said, with what stopped her, when she was stood
+      // at the start as asked and ended short of the band's far side — a
+      // door she could not reach places nothing, and is only otherwise seen
+      // as a call site this check never drove (6).
+      const along = (player.position.x - band.centreX) * sign * Math.sin(band.yaw) + (player.position.z - band.centreZ) * sign * Math.cos(band.yaw);
+      const start = player.lastPutDown;
+      if (along < band.halfAlong && start?.found && start.moved < 0.3) {
+        stoppedShort.push(
+          `${band.what}, walking ${sign > 0 ? 'along' : 'against'} it from ${from}: stopped ${f2(band.halfAlong - along)} m short of its far side, ` +
+            `at (${f2(player.position.x)}, ${f2(player.position.z)}) — started (${f2(startOf(band, sign)[0])}, ${f2(startOf(band, sign)[1])}), ` +
+            `band centre (${f2(band.centreX)}, ${f2(band.centreZ)}) ${f2(band.halfAlong)} along x ${f2(band.halfAcross)} across, yaw ${f2(band.yaw)}` +
+            ` — round her: ${around(world.physics, player.position, 0.05, bodyOf(player))}`,
+        );
+      }
+      continue;
+    }
     const to = spaceAt(player.position.x, player.position.z);
     const out = walksOut();
     arrivals.push(`${band.what}, walked ${sign > 0 ? 'along' : 'against'} it from ${from}: now in ${to}, out=${out.out}`);
@@ -1531,10 +2095,10 @@ function judge(what: string, before: number, holding: string, left: string, ms: 
   if (!out.out) {
     fail(
       `${what}: left by ${left} in ${space} at (${player.position.x.toFixed(2)}, ${player.position.y.toFixed(2)}, ${player.position.z.toFixed(2)}) — ` +
-        `${out.why}; the rule ${spot.moved > 0 ? `moved her ${spot.moved.toFixed(2)} m` : 'left the exit as given'}`,
+        `${out.why}; the rule ${spot.moved > 0 ? `moved her ${spot.moved.toFixed(2)} m` : 'left the exit as given'}; round her (within 5 cm): ${around(world.physics, player.position, 0.05, bodyOf(player))}`,
     );
   }
-  exits.push({ what, holding, left, space, moved: spot.moved, cells: spot.cells, ms });
+  exits.push({ what, holding, left, space, moved: spot.moved, ms });
 }
 
 /** Leave whatever has her: its own way-off chip if a zone offers one while riding, else `letGo`. */
@@ -1626,11 +2190,18 @@ for (const stallId of ['railRacer', 'skyCruiser', 'spaceFerrisWheel']) {
   SPACES[0]!.enter();
   tick(0.2);
   const startedAt = player.putDowns;
+  // The Rail Race boarded with her line waiting in her backpack: her companion
+  // must still be drawn in the seat beside her (see `boardedWaiting`).
+  const waiting = stallId === 'railRacer' ? lineWaits() : 0;
   const boarded = world.boardStallRide(stallId);
+  if (waiting > 0 && player.rideHolder) boardedWaiting.set(player.rideHolder.holding, waiting);
   tick(0.5);
   if (!boarded || !player.riding) {
     notes.push(`booth ride ${stallId}: would not board now (${boarded})`);
     continue;
+  }
+  if (stallId === 'railRacer' && !boardedWaiting.has(player.rideHolder?.holding ?? '')) {
+    fail(`booth ride railRacer: boarded with ${waiting} of her line waiting in her backpack — wanted all of it, so that her companion seated from her backpack is asked`);
   }
   const holding = player.rideHolder?.holding ?? '?';
   player.letGo();
@@ -1653,12 +2224,52 @@ for (const stallId of ['railRacer', 'skyCruiser', 'spaceFerrisWheel']) {
 
 // ------------------------------------------------------------------ 4b. lifts, the train, ride ends, backstops
 
+/**
+ * **Where she can stand in a lift's boarding band** — the point nearest its
+ * middle where the put-down rule leaves her exactly as asked. The hotel's band
+ * is "the alcove and the floor in front of it", centred in the alcove: since
+ * #891 the alcove's doors are solid as drawn, so the middle is inside a wall
+ * and `teleportTo` there put her 12-13 m away at the room's arrival, out of the
+ * band, and the lift never saw her (all six hotel rides read "would not take
+ * her", the lift's three call sites never driven). A band is where she must
+ * be able to stand, so ask the body for a place in it.
+ */
+function standInBand(band: PortalBand): { x: number; z: number } | { nearestFit: number } {
+  const sin = Math.sin(band.yaw);
+  const cos = Math.cos(band.yaw);
+  let best: { x: number; z: number; d: number } | null = null;
+  let closest = Infinity;
+  for (let along = -band.halfAlong; along <= band.halfAlong; along += 0.1) {
+    for (let across = -band.halfAcross; across <= band.halfAcross; across += 0.2) {
+      const x = band.centreX + along * sin + across * cos;
+      const z = band.centreZ + along * cos - across * sin;
+      const spot = ruleOn(world.physics, { x, y: sample(x, z, player.position.y + 1), z });
+      const d = Math.hypot(along, across);
+      if (spot.found) closest = Math.min(closest, spot.moved);
+      if (best && d >= best.d) continue;
+      if (spot.found && spot.moved <= SKIN && bandContains(band, x, z)) best = { x, z, d };
+    }
+  }
+  return best ? { x: best.x, z: best.z } : { nearestFit: closest };
+}
+
 /** Call a lift where she stands, ride it in, then off — by the floor button, or let go. */
-function rideLift(label: string, visit: SpaceVisit, panel: LiftPanelSource, doors: { x: number; z: number }, how: 'button' | 'letGo'): void {
+function rideLift(label: string, visit: SpaceVisit, panel: LiftPanelSource, doors: { x: number; z: number } | PortalBand, how: 'button' | 'letGo'): void {
   settle();
   visit.enter();
   tick(0.2);
-  player.teleportTo(doors.x, sample(doors.x, doors.z, player.position.y + 1), doors.z);
+  // A band is stood in where her body fits; a bare point (the castle's) as it is.
+  const band = 'halfAlong' in doors ? doors : null;
+  const stood: { x: number; z: number } | { nearestFit: number } = band ? standInBand(band) : (doors as { x: number; z: number });
+  if ('nearestFit' in stood) {
+    fail(
+      `${label}: no place in the lift's boarding band (${band?.what}: ${f2(band!.halfAlong * 2)} m along x ${f2(band!.halfAcross * 2)} m across, centre ` +
+        `(${f2(band!.centreX)}, ${f2(band!.centreZ)})) where her body fits and the rule leaves her put — the nearest the rule would put her to a band point was ${f2(stood.nearestFit)} m off; nobody could ever call it`,
+    );
+    return;
+  }
+  const at = stood;
+  player.teleportTo(at.x, sample(at.x, at.z, player.position.y + 1), at.z);
   tick(0.3);
   panel.call();
   for (let t = 0; t < 5 && !player.riding; t += 0.1) tick(0.1);
@@ -1692,18 +2303,23 @@ for (const floor of HOTEL_FLOORS) {
   const visit = SPACES.find((candidate) => candidate.space === floor.room.space);
   const lift = hotelDoorBands(floor.room).find((band) => band.kind === 'lift');
   if (!visit || !lift) continue;
-  rideLift(`the hotel lift from ${floor.name}`, visit, world.hotel.liftPanel, { x: lift.centreX, z: lift.centreZ }, 'button');
+  rideLift(`the hotel lift from ${floor.name}`, visit, world.hotel.liftPanel, lift, 'button');
 }
 {
   const lobbyLift = hotelDoorBands(LOBBY).find((band) => band.kind === 'lift');
   const lobby = SPACES.find((candidate) => candidate.space === LOBBY.space)!;
-  if (lobbyLift) rideLift('the hotel lift, let go', lobby, world.hotel.liftPanel, { x: lobbyLift.centreX, z: lobbyLift.centreZ }, 'letGo');
+  if (lobbyLift) rideLift('the hotel lift, let go', lobby, world.hotel.liftPanel, lobbyLift, 'letGo');
 }
 for (const floor of CASTLE_FLOORS) {
   const visit = SPACES.find((candidate) => candidate.space === floor.space)!;
   rideLift(`the castle lift from ${floor.name}`, visit, world.building.liftPanel, world.building.openArea(floor)[0]!, 'button');
 }
 
+if (process.env['EXITS_STOP_AFTER'] === 'lifts') {
+  for (const note of notes.filter((n) => /lift/.test(n))) console.error(`  note: ${note}`);
+  for (const problem of problems) console.error(`  ✗ ${problem}`);
+  process.exit(problems.length > 0 ? 1 : 0);
+}
 // The train: wait at the park for it to stand at a platform, get on, get off.
 {
   settle();
@@ -1956,16 +2572,29 @@ nextDayFrom('up a tree', () => {
   tick(1);
 });
 // …and in the air under the jet pack — not a ride, so the ☰ menu is up for it.
-nextDayFrom('a jet-pack flight', () => {
-  SPACES[0]!.enter();
-  tick(0.2);
-  // As holding the hop button leaves her: off the ground, the pack holding her.
-  player.position.y += 3;
-  player.launch(0);
-  (player as unknown as { flying: boolean }).flying = true;
-  tick(0.05);
-  if (!player.isFlying) fail('Next day from a jet-pack flight: the set-up never had her flying, so the case asserts nothing');
-});
+{
+  // A jet pack on her back, as `Game` puts one there: bought (a jet pack goes
+  // straight on), and her flight asking the same `WornJetpack` the HUD's fly
+  // button asks — the new `Player` will not fly without one (#891).
+  const jetpack = shopItem('gear.jetpack');
+  const bought = jetpack ? gameStore.buy(jetpack) : null;
+  gameStore.setCarried(null);
+  const pack = new WornJetpack(() => player.model.jetpackAnchor, (worn) => player.model.setJetpackWorn(worn));
+  player.wornJetpack = pack;
+  if (!bought || bought.outcome !== 'kept') fail('Next day from a jet-pack flight: the jet pack could not be bought');
+  nextDayFrom('a jet-pack flight', () => {
+    SPACES[0]!.enter();
+    tick(0.2);
+    // As a child takes off: the hop button pressed and held, well past the
+    // beat that turns a hop into a take-off.
+    const holding = { ...still, isDown: (key: string) => key === 'jump' } as typeof still;
+    tick(1 / 30, { ...holding, justPressed: (key: string) => key === 'jump' } as typeof still);
+    tick(1, holding);
+    if (!player.isFlying) fail(`Next day from a jet-pack flight: the set-up never had her flying (pack worn=${pack.isWorn}), so the case asserts nothing`);
+  });
+  // Taken off again, so nothing after this flies or has its backpack put away.
+  gameStore.setWornJetpack(null);
+}
 nextDayFrom('the Rail Race', () => {
   SPACES[0]!.enter();
   tick(0.2);
@@ -2021,34 +2650,44 @@ for (const key of Object.keys(NOT_DRIVEN)) {
   if (!keys.has(key)) fail(`NOT_DRIVEN names '${key}', which is no longer a placement — remove it, or name the line as it now reads`);
 }
 
-// ------------------------------------------------------------------ the wedge rescue, never on a walk
+// ------------------------------------------------------------------ her body, on every walk
 
-if (walksWatched < 100) fail(`the wedge rescue's watch saw only ${walksWatched} walks — too few to say it never misfires on one`);
-const misfires = rescuedOnWalks.filter((rescue) => !rescue.afterLanding);
-if (misfires.length > 0) {
+/**
+ * **On every walk this check makes — every walk-out and every doorway walk —
+ * her body is never inside anything, and nothing but her own walk moves her.**
+ * What the old wedge rescue's watch stood for (#891 took the rescue away: a
+ * body the physics moves is never left inside a solid, and a put-down only
+ * ever stands her where her body fits). Asked of every frame, at her body's
+ * own feet, people aside; and no frame of a walk-out may carry her further
+ * than {@link FRAME_REACH}, a sprint's frame and a step's lift.
+ */
+if (walksWatched < 100) fail(`her body on walks: only ${walksWatched} walks watched — too few to say she is never inside anything on one`);
+if (insideOnWalks.length > 0) {
   fail(
-    `the wedge rescue fired ${misfires.length} time(s) on ordinary walks for a wedge that took hold with no landing in the ${WEDGE_AFTER_LANDING} s before — ` +
-      `it must only ever let go of a wedge she landed in:\n      ` +
-      misfires.slice(0, 12).map((rescue) => rescue.what).join('\n      ') +
-      (misfires.length > 12 ? `\n      … and ${misfires.length - 12} more` : ''),
+    `her body was inside something on ${insideOnWalks.length} walk(s):\n      ` +
+      insideOnWalks.slice(0, 12).join('\n      ') +
+      (insideOnWalks.length > 12 ? `\n      … and ${insideOnWalks.length - 12} more` : ''),
   );
+}
+if (largestWalkFrame.metres > FRAME_REACH) {
+  fail(`her body on walks: one frame carried her ${largestWalkFrame.metres.toFixed(2)} m (${largestWalkFrame.what}) — more than her own walk can (${FRAME_REACH.toFixed(2)} m): something else moved her`);
 }
 
 // ------------------------------------------------------------------ report
 
 const moved = exits.filter((exit) => exit.moved > 0);
 say(`check:exits — the rule's own clauses:\n  ${notes.filter((note) => note.startsWith('rule')).join('\n  ')}`);
-say(`check:exits — ${notes.find((note) => note.startsWith('instrument')) ?? 'instrument controls: NOT RUN'}`);
+say(`check:exits — ${notes.find((note) => note.startsWith('instrument controls:')) ?? 'instrument controls: NOT RUN'}`);
 say(`check:exits — ${notes.find((note) => note.startsWith('router agreement')) ?? 'router agreement: NOT RUN'}`);
 say(`check:exits — ${notes.find((note) => note.startsWith('off the lattice')) ?? 'off the lattice: NOT RUN'}`);
-say(`check:exits — walked away from every put-down on her own feet: the shortest walk was ${nearest.walked.toFixed(2)} m (${nearest.what}); she must get ${WALK_AWAY} m`);
+say(`check:exits — ${notes.filter((note) => note.startsWith('instrument controls, on benches')).join('\n  ') || 'instrument controls on benches: NOT RUN'}`);
 say(
-  `check:exits — the wedge rescue on ordinary walking: ${rescuedOnWalks.length} firing(s) over ${walksWatched} walk-aways and doorway walks, ` +
-    `${misfires.length} with no landing just before (must be 0)` +
-    rescuedOnWalks
-      .filter((rescue) => rescue.afterLanding)
-      .map((rescue) => `\n  after a landing, a real wedge: ${rescue.what}`)
-      .join(''),
+  `check:exits — walked away from every put-down on her own body: the shortest was ${nearest.walked.toFixed(2)} m (${nearest.what}); she must get ${WALK_AWAY} m. ` +
+    `${neededJumps.length} got away only by jumping${neededJumps.length ? `:\n  ${neededJumps.slice(0, 12).join('\n  ')}${neededJumps.length > 12 ? `\n  … and ${neededJumps.length - 12} more` : ''}` : ''}`,
+);
+say(
+  `check:exits — her body on ${walksWatched} walk-outs and doorway walks: inside something on ${insideOnWalks.length} (must be 0); ` +
+    `the longest frame ${largestWalkFrame.metres.toFixed(3)} m (${largestWalkFrame.what || 'none'}), allowed ${FRAME_REACH.toFixed(2)} m`,
 );
 say(
   `check:exits — ${sites.size} placement call sites in src/ outside Player.ts (endRide/teleportTo/teleport/beginRide), ` +
@@ -2059,8 +2698,13 @@ say(
   `check:exits — ${exits.length} exits entered and left in ${SPACES.length} spaces; ${moved.length} of them the rule moved ` +
     `(worst ${Math.max(0, ...moved.map((exit) => exit.moved)).toFixed(2)} m). ${putDownCount} put-downs, ` +
     `${(putDownMsTotal / Math.max(1, putDownCount)).toFixed(1)} ms on average; the slowest ${slowest.ms.toFixed(1)} ms ` +
-    `(${slowest.cells} router cells) at ${slowest.site}:\n  ` +
+    `at ${slowest.site}:\n  ` +
     exits.map((exit) => `${exit.what} → ${exit.left}${exit.moved > 0 ? `, moved ${exit.moved.toFixed(2)} m` : ''}`).join('\n  '),
+);
+say(`check:exits — door walks stopped short of the door (${stoppedShort.length}):${stoppedShort.length ? `\n  ${stoppedShort.join('\n  ')}` : ' none'}`);
+say(
+  `check:exits — the router said "cannot reach the way out" ${routerWrong.length} time(s) where her body went there` +
+    (routerWrong.length ? `:\n  ${routerWrong.join('\n  ')}` : ''),
 );
 say(`check:exits — arrivals:\n  ${arrivals.join('\n  ')}`);
 say(`check:exits — Next day:\n  ${nextDays.join('\n  ')}`);

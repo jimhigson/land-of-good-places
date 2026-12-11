@@ -194,11 +194,11 @@ export interface StairArc {
  *
  * ## Why the landing may overhang now (the law changed)
  *
- * This used to be a solid mass, and the doc here said why: `CollisionWorld`
+ * This used to be a solid mass, and the doc here said why: collision
  * was height-agnostic, so the balustrade holding a child on the deck was the
  * same collider that invisibly walled off the floor beneath it. The imperial
  * composition's entire point is the see-through arch, so the law grew a third
- * answer: a **banded collider** (`Collision.ts`'s `baseHeight`) exists only
+ * answer: a **banded solid** (one whose underside is above the floor) exists only
  * for movers at or above its own base. The landing's rails carry
  * `height − 0.5` — solid to a child stood on the landing, thin air to the
  * child walking under the arch below, unreachable by a ground jump. The
@@ -262,8 +262,8 @@ export interface Mezzanine {
 export const CONNECTOR_APPROACH = 1.2;
 
 /**
- * How far below its deck's walking surface a banded balustrade collider's
- * base sits (`Collision.ts`'s `baseHeight`) — **none: a rail stands on its
+ * How far below its deck's walking surface a banded balustrade solid's
+ * base sits — **none: a rail stands on its
  * deck.**
  *
  * It was half a metre, when a banded collider met a mover by her *feet*: a
@@ -639,7 +639,7 @@ export interface HotelRoom {
    * When true, the **south and east** walls build at the full room
    * {@link wallHeight} like every other wall, but render invisible —
    * `mesh.visible = false`, not a fade or a transparency — while their
-   * collision (`CollisionWorld.addWall`) stays exactly as solid as any other
+   * collision stays exactly as solid as any other
    * wall. Defaults to false: an ordinary room draws all four walls the same.
    *
    * The camera sits at focus + (+X, +Y, +Z) at a fixed 38° pitch — see
@@ -1160,7 +1160,7 @@ const STAIR_ARC_Z = -2.5 - LOBBY_FOYER_GROWTH - RECEPTION_ORIGIN_SHIFT;
  * march's own `CROSSING_APPROACH` (1.0 m) before the wall even starts, so a
  * body approaching the inner stair-clearance door from the foyer collided
  * with the balustrade before it ever reached the doorway. Measured directly
- * against the built `CollisionWorld` (not the rule that placed it): the old
+ * against the built physics world (not the rule that placed it): the old
  * base (2.0) left every bearing on both stair-clearance doors blocked; 4.0
  * already cleared every bearing with margin; 5.0 was chosen for headroom
  * beyond that minimum, still gives the hall a full `RECEPTION_ROOM_DEPTH`
@@ -1515,8 +1515,8 @@ export const LOBBY: HotelRoom = {
  * 24 × 18 m against the lobby's 26 × 20: Jim asked for *"a large room with lots
  * of tables and a buffet with breakfast foods"*, and rooms are disjoint spaces,
  * so floor area here costs nothing anywhere else. The one real bound is
- * `HOTEL_PLAY_RADIUS` (24 m from the room's origin, the circle
- * `Hotel.boundTo` sets): the far corner of this plate is 15 m out and the
+ * `HOTEL_PLAY_RADIUS` (30 m from the room's origin, the room's edge
+ * as `playBoundsAt` gives it): the far corner of this plate is 15 m out and the
  * lift alcove's back wall 15.4 m, both comfortably inside it.
  */
 export const BREAKFAST: HotelRoom = {
@@ -1544,14 +1544,14 @@ export const BREAKFAST: HotelRoom = {
   // A further 0.6 m south (PR #281 review, 18 Aug 2026): the bathroom's own
   // NW corner — where `partitions[0]`'s west wall meets `partitions[1]`'s
   // north wall — sat only 0.226 m from table b1-d's own chair (local 8.49,
-  // 5.60; a real 0.324 m disc-into-wall overlap, since `CollisionWorld`
-  // clamps a wall's closest point to its segment, so the corner is a capsule
-  // cap, not just two flat faces). The whole bathroom sub-room (both
+  // 5.60; a real 0.324 m disc-into-wall overlap, measured against the wall's
+  // collision as it was then, whose corner was a capsule cap, not just two
+  // flat faces). The whole bathroom sub-room (both
   // partitions, the door, `buildBathroomFixtures`' rect query and every
   // fixture coordinate in `dressBreakfast`) is translated south by the same
   // 0.6 m together, so its own internal layout — door position, fixture
   // spacing, rug sizing — is unchanged; only its distance from the chair
-  // moves. Verified against the real `CollisionWorld` — see
+  // moves. Verified against the real collision — see
   // `check-hotel.mts`'s furniture-vs-wall probe.
   halfZ: 11.9,
   wallHeight: 3.0,
@@ -1653,10 +1653,15 @@ export const SUITE_DOOR_WIDTH = 2.4;
 // Bedroom1's and bedroom3's spots shifted 3.8 m with their bedrooms when
 // `SUITE.halfX` grew for issue #274 (see the comment there); bedroom2's is
 // untouched, since bedroom2 grew symmetrically about its own centre.
+// z is -4.85, it was -5.2 (9 Dec 2026, #891): behind a bed's head, between it and the north wall, her body fitted
+// in a lane 0.26 m wider than she is — walkable, but narrower than the router's 0.5 m cells, so the router saw
+// five isolated standable cells and no way to them (`check:hotel` probe 31, suite: "a child tapping there is
+// ignored"). At 1.85 m (0.6 m of slack) the lane is a lane to the router too. (Not narrower: a gap between
+// her body and her body + 2 skins HANGS her, as the ocean bathroom's strip did.)
 export const SUITE_BED_SPOTS: readonly (readonly [number, number])[] = [
-  [-10.7, -5.2],
-  [-0.4, -5.2],
-  [11.0, -5.2],
+  [-10.7, -4.85],
+  [-0.4, -4.85],
+  [11.0, -4.85],
 ];
 
 /**
@@ -1675,7 +1680,7 @@ export const MIDDLE_BEDROOM_INDEX = 1;
 
 /** Where the bedside tables stand — beside each bed, same reasoning as above. */
 export const SUITE_BEDSIDE_X: readonly number[] = [-9.2, 1.1, 12.5];
-export const SUITE_BEDSIDE_Z = -5.2;
+export const SUITE_BEDSIDE_Z = -4.85;
 
 /**
  * A human bed's own footprint half-extents — `Hotel.dressSuite`'s
@@ -2171,7 +2176,7 @@ export const OCEAN_FLOOR: HotelRoom = {
   // `gaps.west` z ±1.6, by a clean 0.4 m rather than sitting flush on its
   // very edge the way the old two-wall nook silently did —
   // `buildBathroomWall` built its own collider straight into the
-  // `CollisionWorld` and was never checked against the lift gap at all)
+  // collision world and was never checked against the lift gap at all)
   // closed on the east (open) side by a third partition carrying the door.
   // The south wall sits at z = 6.8, not the old nook's 5.6 — `check:hotel`
   // and `check:tap-spacing` between them ruled out every position for the
@@ -2180,10 +2185,21 @@ export const OCEAN_FLOOR: HotelRoom = {
   // to the wall's own face to shove a standing child sideways. There was
   // room to spare between the old nook's south wall and `halfZ` (8.5), so
   // the wall moved rather than the room.
+  //
+  // **The south wall at 6.625 (it was 6.8; 9 Dec 2026, #891).** Behind it, between its north face (7.0) and the
+  // room's north wall (inner face 8.25), ran a strip 1.25 m wide — a hair wider than she is (1.24 m) and
+  // narrower than she is with her skins (1.26 m). A child who walked off the privacy roof (2.64 m up, one jump
+  // from the pan) dropped into it and hung there, 1.69 m up, touching both walls and neither floor: `check:hotel`
+  // probe 33, 15 ways in, none out (a `Walker` off the roof's north edge, 100 frames, never grounded, y 1.687
+  // from frame 24). A gap narrower than she is hangs her too (1.15 m, wall at 6.9: y 1.934, still hung); at
+  // 6.625 it is 1.425 m and she drops to the floor (grounded at frame 30) and walks out east, 0.165 m to
+  // spare. (1.35 m, wall at 6.7, also lets her fall free — but `check:solids`' census asks her on a 0.5 m grid
+  // and its flood found no cell centre in a strip that narrow, so it called four places in it "jumped to, not
+  // walked back from"; at 1.425 m one cell centre fits.)
   partitions: [
     { along: 'x', at: 2.0, from: -11.4, to: -7.6, doors: [] },
-    { along: 'x', at: 6.8, from: -11.4, to: -7.6, doors: [] },
-    { along: 'z', at: -7.6, from: 2.0, to: 6.8, doors: [4.0] },
+    { along: 'x', at: 6.625, from: -11.4, to: -7.6, doors: [] },
+    { along: 'z', at: -7.6, from: 2.0, to: 6.625, doors: [4.0] },
   ],
   liftZ: 0,
   liftFloor: 3,

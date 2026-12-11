@@ -15,13 +15,17 @@
  * suite owns the invariants about whether the park's scattered furniture is
  * *placed sanely*, and holds them across many seeds with no allowances at all.
  */
-import { Box3, CylinderGeometry, InstancedMesh, Matrix4, Mesh, Quaternion, TubeGeometry, Vector3, type Curve } from 'three';
+import { Box3, CylinderGeometry, InstancedMesh, Matrix4, Mesh, Quaternion, TubeGeometry, Vector3, type Curve, type Object3D } from 'three';
 import { measureGateArch } from '../../scripts/gate-arch-measure.mts';
 import { createKid } from '../../src/art/models/kid.ts';
+import { KID_HEIGHT } from '../../src/art/models/kidHeight.ts';
 import { HAIR_STYLES } from '../../src/state/types.ts';
 import { createCatBus } from '../../src/world/entrance/catBus.ts';
 import type { World } from '../../src/world/World.ts';
 import type { HeadlessPark } from '../../scripts/park-harness.mts';
+import { floorUnderfoot } from '../../scripts/lib/floorUnderfoot.mts';
+import { drawnPathPolyline } from '../../src/world/pathDetour.ts';
+import { junctionReach } from '../../src/world/spurJoins.ts';
 import type { FountainHopClause } from '../../src/world/fountainHop.ts';
 import type { StandingCarFacts } from './standingCars.ts';
 import type { RailRaceRoute } from '../../src/world/railRace/route.ts';
@@ -44,6 +48,24 @@ export interface BridgeParapetRing {
   readonly inner: readonly [number, number];
   /** World height of the parapet's drawn top here. */
   readonly top: number;
+  /**
+   * The drawn top's outer and inner corners, in the world. The wall stands
+   * along the planet's up from the road (`bridgeDeform.ts`), so out on the
+   * planet its top is not over `outer`/`inner`, which are its foot in plan.
+   */
+  readonly outerTop: readonly [number, number, number];
+  readonly innerTop: readonly [number, number, number];
+  /**
+   * Whether the model lays its coping on this ring, and the same two corners
+   * at the wall's own top without it: where a coping begins, its end face
+   * hangs from the coped ring's corner, so the face from the ring before
+   * tops out at the wall, not the coping.
+   */
+  readonly coped: boolean;
+  readonly outerWallTop: readonly [number, number, number];
+  readonly innerWallTop: readonly [number, number, number];
+  /** The outer corner at the road bed: the wall's foot, where it stands up from (`bridgeDeform.ts`). */
+  readonly outerBed: readonly [number, number, number];
   /** How far that top stands over the terrain beside it. */
   readonly hump: number;
   /**
@@ -273,6 +295,8 @@ export interface StallFact {
    * inside the hollow touches no collider; this is what can see it.
    */
   readonly footprint: readonly (readonly [number, number])[];
+  /** The booth's drawn group in the built scene: its meshes are what its solids were made from. */
+  readonly group: Object3D;
   /** Where the built interact zone sends a child to be served. */
   readonly standX: number;
   readonly standZ: number;
@@ -637,6 +661,8 @@ export interface CastleTurretFact {
   readonly z: number;
   /** The drawn shaft's radius at its foot — the widest a child can reach. */
   readonly radiusBottom: number;
+  /** The drawn shaft's radius at its top: the narrowest it is anywhere, so a point nearer its axis than this is inside the stone at every height. */
+  readonly radiusTop: number;
 }
 
 /**
@@ -711,8 +737,8 @@ export interface ParkFacts {
   /**
    * Every clause of `src/world/fountainHop.ts`'s measurement, asked of this
    * park. Measured here rather than by the invariant because that module
-   * imports `Collision.ts`, which loads `parkManifest.ts`: a static import of
-   * it from `invariants.ts` pins every seed file to the default seed.
+   * imports the park's manifest, which loads `parkManifest.ts`: a static import
+   * of it from `invariants.ts` pins every seed file to the default seed.
    */
   readonly fountainHop: readonly FountainHopClause[];
   /** The entrance road's corridor, claimed and drawn — see {@link RoadCorridorFacts}. */
@@ -1154,6 +1180,23 @@ export interface ParkFacts {
    */
   readonly slideChute: readonly (readonly [number, number, number])[];
   /**
+   * **Every solid in the ginormous slide's chute**, asked of the built park's
+   * physics world (`slide/chuteClear.ts`'s `solidsInChute`, the function the
+   * game's own probe asks): the trough's inside, floor to lips, slice by slice
+   * down its length, less its top and mouth where it meets the castle and the
+   * pit on purpose. A child slides down in there; anything solid stops her.
+   * People are left out: they walk about.
+   */
+  readonly inTheSlideChute: readonly {
+    readonly owner: string;
+    readonly what: string;
+    readonly from: number;
+    readonly to: number;
+    readonly at: readonly [number, number, number];
+  }[];
+  /** How many metres of chute {@link inTheSlideChute} swept. */
+  readonly slideChuteSwept: number;
+  /**
    * The castle facade's own footprint rectangle.
    *
    * Emphatically **not** the `building` plot's position: the facade is nudged
@@ -1424,8 +1467,9 @@ export interface ParkFacts {
    * paraphrase of it. The same tactic `railRaceExitFitsTheParty` uses when it
    * asks the real put-down rule (`putDownPlayer`) rather than modelling one.
    *
-   * `groundY` comes from `WalkSurfaces.sample`, the sampler her own feet use,
-   * and not from `terrainHeight`: the pit is scooped out of the hills and
+   * `groundY` comes from the physics world's own floors (a plumb ray at the
+   * `'ground'` and `'ball pit floor'` solids, the ones she lands on), and not
+   * from `terrainHeight`: the pit is scooped out of the hills and
    * `terrainHeight` is deliberately a pure function of the hills. A landing
    * measured against the wrong one of those two is out by `BALL_PIT_DEPTH`,
    * which is most of the headroom this is checking for.
@@ -1456,6 +1500,12 @@ export interface ParkFacts {
    * observes a ride, the other measures where the cameras stand — different
    * questions, so two measurements rather than one asked to cover both.
    */
+  /**
+   * How much of the frame a trackside camera must show of her body —
+   * `slide/cameras.ts`'s `TRACKSIDE_BODY_FLOOR`, the number `check:slide-rider`
+   * gates the real ride on, carried here so the invariant asks its one owner.
+   */
+  readonly slideTracksideBodyFloor: number;
   readonly slideCameras: readonly {
     readonly beat: number;
     readonly eye: readonly [number, number, number];
@@ -1470,11 +1520,10 @@ export interface ParkFacts {
     readonly nearest: number;
     readonly farthest: number;
     /**
-     * **The least of her this eye can show anywhere in its own beat**, as the
-     * angular extent of her body: `sin(theta) / distance`, theta being between
-     * the line of sight and the axis she lies along. Her length is left out —
-     * it scales every beat equally and restating how big a child is would be a
-     * second definition of her.
+     * **The least of the frame her body fills from this eye anywhere in its own
+     * beat**, as `slide/cameras.ts`'s `worstBodyShare` predicts it — the score
+     * the placement search ranked this eye by, in the units `check:slide-rider`
+     * gates the real ride on (a share of the frame; 0.004 is 0.40%).
      *
      * Distance alone cannot see the failure this exists for. On
      * `feat/procgen-on-sphere`'s chute, beat 1's rider stayed 6.6–8.9 m from
@@ -1482,11 +1531,11 @@ export interface ParkFacts {
      * swung round to look straight down her, and her own head took her body
      * from 2.58% of the frame to **0.13%** against a 0.40% floor.
      */
-    readonly worstExtent: number;
+    readonly worstShare: number;
     /**
      * How nearly end-on that worst moment is: `|cos(theta)|`, 1 being straight
      * down her body and 0 square across it. Carried beside
-     * {@link worstExtent} because it is the half of it a person can picture,
+     * {@link worstShare} because it is the half of it a person can picture,
      * and a complaint that quotes both says which way a beat went wrong.
      */
     readonly worstEndOn: number;
@@ -1518,13 +1567,15 @@ export interface ParkFacts {
   readonly nearPairs: ReadonlySet<string>;
   /** Distance from a point to the solved rail centre line. */
   /**
-   * The park's own edge, off the **built** world (`collision.playBounds`).
+   * The park's own edge: `boundary.ts`'s `PARK_BOUNDARY`, the one the wall
+   * and the park-edge leash are built on — read here through a **dynamic**
+   * import, after the seed is set.
    *
-   * Not `boundary.ts`'s `PARK_BOUNDARY`. Importing that statically anywhere in
-   * this test tree loads `parkManifest.ts` before `LGP_SEED` is set, pinning
-   * every seed to the default park — the exact silent failure the seed guard
-   * above exists to catch, and it does catch it. Anything seed-dependent
-   * reaches an invariant through `ParkFacts`, never through a static import.
+   * Never import it statically anywhere in this test tree: that loads
+   * `parkManifest.ts` before `LGP_SEED` is set, pinning every seed to the
+   * default park — the exact silent failure the seed guard above exists to
+   * catch, and it does catch it. Anything seed-dependent reaches an invariant
+   * through `ParkFacts`, never through a static import.
    */
   readonly boundary: ParkBoundary;
   /**
@@ -1548,6 +1599,14 @@ export interface ParkFacts {
   readonly masonryHalfWidth: number;
   /** Half-thickness of the boundary wall as collision sees it, off `Garden.ts`. */
   readonly wallCollisionHalf: number;
+  /**
+   * What the leash at the park's edge is called in the physics world, off
+   * `Garden.ts` (`PARK_EDGE_SOLID`): the old soft play boundary, an undrawn
+   * solid just outside the wall that keeps her inside the park. It is not
+   * masonry and not a thing built *in* the park, so a measure of what stands
+   * in the way leaves it out.
+   */
+  readonly parkEdgeSolid: string;
   /**
    * How long one drawn block of the boundary wall is, off `Garden.ts`.
    *
@@ -1608,7 +1667,7 @@ export interface ParkFacts {
      *
      * **Taken whole from `measureGateArch`, never recomputed here.** It used to
      * be `lowestOverheadY - terrainHeight(centreX, centreZ)` on this line and
-     * the identical expression in `scripts/probe-gate-pool.mts` — one number
+     * the identical expression in a sibling script — one number
      * with two definitions, and a difference of world `y` is not a height on a
      * sphere.
      */
@@ -1626,30 +1685,21 @@ export interface ParkFacts {
     readonly forwardZ: number;
   } | null;
   readonly distanceToRail: (x: number, z: number) => number;
-  /** Can a walker of `radius` stand here without being pushed out? */
+  /** Could a walker of `radius` stand here: her body dropped onto the floor at this point (`Physics.standingSpot`) fits clear of every solid? */
   readonly isStandable: (x: number, z: number, radius?: number) => boolean;
   /**
    * **Where `Player.endRide` would put her down for this exit** — the game's
-   * own put-down rule (`world/dismount.ts`'s `putDownSpot`), asked as `Player`
-   * asks it: her own body (`PLAYER_PUT_DOWN`), the sampler her feet use and
-   * the world's own `putDownSpace`. Here rather than
+   * own put-down rule (`world/dismount.ts`'s `putDown`), asked of her own body
+   * (`PLAYER_PUT_DOWN`) — **past the crowd**, as every "could she stand here"
+   * in these facts is: the crowd move. In the game a child standing on the
+   * spot that moment moves her aside; a park is not judged by where its crowd
+   * happened to be standing when it was built (seed 1, restart 5: a crowd
+   * child 0.56 m from the Library's doormat moved her 0.48 m, and the way-out
+   * clause read that as a doormat she cannot land on). Here rather than
    * imported by an invariant: `Player.ts` reaches the park manifest, and a
    * static import of it from `invariants.ts` pins every seed to the default.
    */
   readonly putDownPlayer: (exit: { x: number; y: number; z: number; facing?: number }) => { x: number; z: number };
-  /**
-   * Where a walker of `radius` standing here actually ends up after collision
-   * resolves — not merely whether she moved.
-   *
-   * `isStandable` answers "was she pushed?", which cannot tell two blockers
-   * apart, and that is how half the gate's solidity clause died: the boundary
-   * wall and the gate pier both push a child at (-4.30, 59.00) in the same
-   * direction, so deleting the pier's collider changed nothing `isStandable`
-   * could see. *Where* she lands does tell them apart — the pier can only ever
-   * hold her at exactly its own reach, and anything further is somebody else's
-   * doing.
-   */
-  readonly pushedTo: (x: number, z: number, radius?: number) => { readonly x: number; readonly z: number };
   /**
    * Can the real nav lattice actually route a child here from where she
    * starts? The same question `scripts/check-park.mts` asks of every
@@ -1844,7 +1894,7 @@ export async function buildParkFacts(seed: number, restart = 0): Promise<ParkFac
   const { planConservativeFootprints } = await import('../../src/world/train/bridgeFootprint.ts');
   const bridgeReservations = planConservativeFootprints(world.train.crossings);
   const { measureFountainHop } = await import('../../src/world/fountainHop.ts');
-  const fountainHop = measureFountainHop(world.fountain, world.collision, sample);
+  const fountainHop = measureFountainHop(world.fountain, world.physics);
 
   // Same rule, same reason: the road's owner reaches PARK_BOUNDARY, so it is
   // imported here — after the world for this seed is built — and never at the
@@ -1869,6 +1919,7 @@ export async function buildParkFacts(seed: number, restart = 0): Promise<ParkFac
     x: tower.x,
     z: tower.z,
     radiusBottom: tower.radiusBottom,
+    radiusTop: tower.radiusTop,
   }));
 
   // The Rail Race's supports, as claimed and as drawn — see
@@ -1999,9 +2050,9 @@ export async function buildParkFacts(seed: number, restart = 0): Promise<ParkFac
   const { SITE_SNAP_TOLERANCE } = await import('../../src/world/train/crossings.ts');
   const plannedBridgeSiteDistances = CROSSING_SITES.map((site) => site.railDistance);
 
-  const { BOUNDARY_BLOCK_WIDTH, BOUNDARY_MASONRY_HALF_WIDTH, BOUNDARY_WALL_COLLISION_HALF } =
+  const { BOUNDARY_BLOCK_WIDTH, BOUNDARY_MASONRY_HALF_WIDTH, BOUNDARY_WALL_COLLISION_HALF, PARK_EDGE_SOLID } =
     await import('../../src/world/Garden.ts');
-  const { CIRCULAR_PARK_AREA, PARK_AREA_MULTIPLIER } = await import('../../src/world/boundary.ts');
+  const { CIRCULAR_PARK_AREA, PARK_AREA_MULTIPLIER, PARK_BOUNDARY } = await import('../../src/world/boundary.ts');
   const { PARK_LAYOUT } = await import('../../src/world/parkLayout.ts');
   const { ANCHORS } = await import('../../src/world/anchors.ts');
   const { PLAZA } = await import('../../src/world/paths.ts');
@@ -2017,8 +2068,8 @@ export async function buildParkFacts(seed: number, restart = 0): Promise<ParkFac
     '../../src/world/coaster/castleWindows.ts'
   );
   const { cruiserStrikes } = await import('../../src/world/coaster/clearance.ts');
-  const { JUMP_APEX_HEIGHT, PLAYER_PUT_DOWN } = await import('../../src/entities/Player.ts');
-  const { putDownSpot } = await import('../../src/world/dismount.ts');
+  const { PLAYER_PUT_DOWN } = await import('../../src/entities/Player.ts');
+  const { putDown } = await import('../../src/world/dismount.ts');
   const { ENTRANCE_PLAYER_X, ENTRANCE_PLAYER_Z } = await import(
     '../../src/world/entrance/layout.ts'
   );
@@ -2338,10 +2389,9 @@ export async function buildParkFacts(seed: number, restart = 0): Promise<ParkFac
   let parkGateArch: ParkFacts['parkGateArch'] = null;
   {
     // `scripts/gate-arch-measure.mts` is the one owner of this traversal and
-    // of the headroom raycast — `scripts/probe-gate-pool.mts` asks the same
-    // questions of the sixteen pool seeds and must get its answers the same
-    // way. It imports nothing but `three`, so it is safe here: nothing in it
-    // reads the seed at module load.
+    // of the headroom raycast — anything else that asks these questions must
+    // get its answers the same way. It imports nothing but `three`, so it is
+    // safe here: nothing in it reads the seed at module load.
     const { terrainHeight: groundAt } = await import('../../src/world/terrain.ts');
     const measured = measureGateArch(scene, groundAt);
     if (measured) {
@@ -2613,6 +2663,17 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
     }
   }
 
+  // What stands in it — see `inTheSlideChute`.
+  const { solidsInChute, CHUTE_TOP_GRACE, CHUTE_MOUTH_GRACE } = await import('../../src/world/slide/chuteClear.ts');
+  const inTheSlideChute = solidsInChute(world.physics, slide).map(({ owner, what, from, to, at }) => ({
+    owner,
+    what,
+    from,
+    to,
+    at: [at.x, at.y, at.z] as const,
+  }));
+  const slideChuteSwept = slide.length - CHUTE_TOP_GRACE - CHUTE_MOUTH_GRACE;
+
   // The same chute in the castle's own axes — see `slideChuteInCastleFrame`.
   const slideChuteInCastleFrame: (readonly [number, number, number])[] = [];
   {
@@ -2643,7 +2704,7 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
   const { PARAPET_GONE_HUMP, PARAPET_HEIGHT, PARAPET_CROWN_LIFT } = await import(
     '../../src/world/train/bridges.ts'
   );
-  const { CANONICAL_HALF_ACROSS, CANONICAL_ROAD_HALF, canonicalAlongs, canonicalTopAt } = await import(
+  const { CANONICAL_HALF_ACROSS, CANONICAL_ROAD_HALF, canonicalAlongs, canonicalCopedAt, canonicalShape, canonicalTopAt } = await import(
     '../../src/world/train/bridgeCanonical.ts'
   );
   /** The tallest a parapet is ever drawn — see {@link ParkFacts.maxParapetHeight}. */
@@ -2664,7 +2725,15 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
       for (const along0 of canonicalAlongs()) {
         for (const side of [1, -1] as const) {
           const outer = plan(along0, side * CANONICAL_HALF_ACROSS);
-          const top = bridge.bend.point(along0, canonicalTopAt(along0, side), side * CANONICAL_HALF_ACROSS, carried).y;
+          const outerTop = bridge.bend.point(along0, canonicalTopAt(along0, side), side * CANONICAL_HALF_ACROSS, carried);
+          const top = outerTop.y;
+          const innerTop = bridge.bend.point(along0, canonicalTopAt(along0, side), side * CANONICAL_ROAD_HALF, new Vector3());
+          const coped = canonicalCopedAt(along0, side, 2e-3);
+          const wallTop = canonicalTopAt(along0, side, false);
+          const outerWallTop = bridge.bend.point(along0, wallTop, side * CANONICAL_HALF_ACROSS, new Vector3());
+          const innerWallTop = bridge.bend.point(along0, wallTop, side * CANONICAL_ROAD_HALF, new Vector3());
+          const canonical = canonicalShape();
+          const outerBed = bridge.bend.point(along0, canonical.roadBedY(along0, side * CANONICAL_HALF_ACROSS, along0), side * CANONICAL_HALF_ACROSS, new Vector3());
           // The hump as the game reads it (`bridgeShape.ts`'s `humpAbove`): an altitude, so it leans with the planet.
           const hump = altitudeAt(outer[0], top, outer[1]);
           bridgeParapetRings.push({
@@ -2672,6 +2741,12 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
             outer,
             inner: plan(along0, side * CANONICAL_ROAD_HALF),
             top,
+            outerTop: [outerTop.x, outerTop.y, outerTop.z],
+            innerTop: [innerTop.x, innerTop.y, innerTop.z],
+            coped,
+            outerWallTop: [outerWallTop.x, outerWallTop.y, outerWallTop.z],
+            innerWallTop: [innerWallTop.x, innerWallTop.y, innerWallTop.z],
+            outerBed: [outerBed.x, outerBed.y, outerBed.z],
             hump,
             expected: hump > PARAPET_GONE_HUMP,
           });
@@ -2688,9 +2763,10 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
     samples: number;
     nearest: number;
     farthest: number;
-    worstExtent: number;
+    worstShare: number;
     worstEndOn: number;
   }[] = [];
+  let slideTracksideBodyFloor = NaN;
   const slideShotSpans = world.building.slideShots.shots.map((shot) => ({
     kind: shot.kind,
     from: shot.from,
@@ -2702,14 +2778,19 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
     // trough floor itself would be a harder test than the game ever asks for.
     const RIDER_ABOVE_FLOOR = 0.24;
     const SAMPLES = 40;
-    // How a reclining rider lies along the chute, from the one owner of it —
-    // `ridePose.ts`, the same angle `Building` poses her at and every pet
-    // follows her down at. Needed because how much of her a camera can show
-    // depends on the angle between its line of sight and the axis she is lying
-    // along, not on distance alone.
-    const { RIDE_RECLINE } = await import('../../src/entities/ridePose.ts');
-    const LEAN = Math.abs(RIDE_RECLINE);
-    const bodyAxis = new Vector3();
+    // **How much of her an eye can show is asked of the module that placed it**
+    // (`slide/cameras.ts`): the same riders — straight and turned either way in
+    // the trough, anywhere across it — the same "from behind her head hides her
+    // body", the same function the placement search ranked this eye by. This
+    // file kept its own copy of that measure once (her straight down the
+    // middle, no head), and it rejected eyes the placer had found best on
+    // fifteen of sixteen checked-in parks. Imported where it is used, as this
+    // function does for every `src/` module the seed could reach.
+    const { readTracksideEye, TRACKSIDE_BODY_FLOOR } = await import(
+      '../../src/world/slide/cameras.ts'
+    );
+    slideTracksideBodyFloor = TRACKSIDE_BODY_FLOOR;
+    const { GIANT_SLIDE_SPEED } = await import('../../src/world/slide/plan.ts');
     const caster = new RaycasterClass();
     const occluders = [slide.group, world.building.gardenRoot];
     const eye = new Vector3();
@@ -2723,11 +2804,8 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
     for (const [beat, shot] of world.building.slideShots.shots.entries()) {
       if (shot.kind !== 'trackside' || !shot.eye || !shot.covers) continue;
       eye.copy(shot.eye);
-      let blocked = 0;
       let nearest = Infinity;
       let farthest = 0;
-      let worstExtent = Infinity;
-      let worstEndOn = 0;
       for (let i = 0; i <= SAMPLES; i += 1) {
         const t = shot.from + ((shot.to - shot.from) * i) / SAMPLES;
         slide.pointAt(t, point);
@@ -2744,39 +2822,40 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
         const reach = toRider.length();
         nearest = Math.min(nearest, reach);
         farthest = Math.max(farthest, reach);
-        if (reach < 1e-4) continue;
-        caster.set(eye, toRider.normalize());
-        // Stop short of the rider, so grazing the chute floor she lies on is
-        // not counted as something standing in the way.
-        caster.far = reach - 0.12;
-        if (caster.intersectObjects(occluders, true).length > 0) blocked += 1;
-
-        // **How much of her this eye can show here**, as the angular extent of
-        // her body: `sin(theta) / distance`, where theta is between the line of
-        // sight and the axis she lies along. Her length is deliberately left
-        // out — it would be a second description of how big a child is, and it
-        // scales every beat equally anyway. `toRider` is already normalised by
-        // the raycast above.
-        bodyAxis
-          .copy(up)
-          .multiplyScalar(Math.cos(LEAN))
-          .addScaledVector(tangent.clone().normalize(), -Math.sin(LEAN))
-          .normalize();
-        const endOn = Math.abs(toRider.dot(bodyAxis));
-        const sin = Math.sqrt(Math.max(0, 1 - endOn * endOn));
-        worstExtent = Math.min(worstExtent, sin / reach);
-        worstEndOn = Math.max(worstEndOn, endOn);
       }
+      // **Can the eye see her on every frame of its beat** — her torso over
+      // the trough's middle and up the outside of the bend she is on
+      // (`RiderMoment.seen`), asked of the module that placed the eye
+      // (`ridersEveryFrame`, `momentsHidden`) and here also of the castle,
+      // which the placement could not probe (it runs before the castle is
+      // stood). This file once cast its own 41 rays, to a point 0.24 m over the
+      // chute's middle; the placer asked 21 moments; the ride asks every frame
+      // — three definitions of one sight line. The ride (`check:slide-rider`,
+      // a ray to her real torso every frame) is still the judge of where she
+      // actually rides.
+      //
+      // **How much of her this eye can show, at its worst** — over the whole
+      // beat, 41 moments (the placer scores 21 of them; the finer sweep is
+      // what makes this the harder of the two questions).
+      //
+      // Both read by `readTracksideEye`, which the slide's plan-time judge
+      // also asks (of the chute alone): one reading, so the judge cannot
+      // refuse a chute this clause would pass.
+      const reading = readTracksideEye(caster, eye, slide, shot.from, shot.to, GIANT_SLIDE_SPEED, occluders);
+      const blocked = reading.hidden;
+      const sightSamples = reading.moments;
+      const worstShare = reading.share;
+      const worstEndOn = Math.abs(reading.along);
       slideCameras.push({
         beat,
         eye: [eye.x, eye.y, eye.z],
         covers: [shot.covers.x, shot.covers.y, shot.covers.z],
         groundY: terrainHeight(eye.x, eye.z),
         blocked,
-        samples: SAMPLES + 1,
+        samples: sightSamples,
         nearest,
         farthest,
-        worstExtent,
+        worstShare,
         worstEndOn,
       });
     }
@@ -2818,6 +2897,11 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
   const { BALL_PIT_RADIUS, BALL_PIT_X, BALL_PIT_Z } = await import(
     '../../src/world/building/layout.ts'
   );
+  // The height she stands at, at (x, z): a bridge's deck, else the park's own
+  // floor, else (nothing under it) the terrain's height. `scripts/lib/floorUnderfoot.mts`
+  // is the one owner of the question, and says why a bridge is asked first.
+  const groundY = (x: number, z: number): number => floorUnderfoot(world, x, z) ?? terrainHeight(x, z);
+
   const slideLanding = (() => {
     const mouth = slide.pointAt(1, new Vector3());
     slide.group.localToWorld(mouth);
@@ -2832,7 +2916,7 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
     return {
       x: spot.x,
       z: spot.z,
-      groundY: world.building.surfaces.sample(spot.x, spot.z, mouth.y),
+      groundY: groundY(spot.x, spot.z),
       pitX: BALL_PIT_X,
       pitZ: BALL_PIT_Z,
       pitRadius: BALL_PIT_RADIUS,
@@ -2925,6 +3009,7 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
       drawnZ: at.z,
       box: boothBoxFor(id),
       footprint: [corners.frontLeft, corners.frontRight, corners.backRight, corners.backLeft],
+      group,
       standX: zone.standX,
       standZ: zone.standZ,
       steppedAside: Math.hypot(shiftX, shiftZ),
@@ -2954,14 +3039,9 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
     // and a second hand-rolled CatmullRom here would measure a path the
     // park no longer draws.
     const curve = routeCurve(route);
-    const length = curve.getLength();
-    const steps = Math.max(8, Math.ceil(length / 0.5));
-    const points: [number, number][] = [];
-    for (let i = 0; i <= steps; i += 1) {
-      const point = curve.getPointAt(i / steps);
-      points.push([point.x, point.z]);
-    }
-    return { length, points };
+    // One owner of the sampling: the path graph's builder asks the detour
+    // measure of the plan on exactly these points.
+    return { length: curve.getLength(), points: drawnPathPolyline(curve) };
   };
 
   // Read straight off the graph's paved edges rather than off `ROUTES`, which
@@ -3004,7 +3084,7 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
     kind: node.kind,
     x: node.x,
     z: node.z,
-    reach: node.kind === 'plaza' ? PLAZA.radius : 0,
+    reach: junctionReach(node, PLAZA.radius),
   }));
 
   const routes: RouteFact[] = paved.map((edge, index) => ({
@@ -3025,25 +3105,16 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
     return Math.hypot(point.x - x, point.z - z);
   };
 
-  // **Probed at the ground, not at y = 0** — `scripts/lib/parkFindings.mts`'s
+  // **Asked at the floor, not at y = 0** — `scripts/lib/parkFindings.mts`'s
   // `isStandable` made the same move first, for the fence seams under a bridge
-  // deck. Since every solid has its real top (17 Oct 2026), `resolve` measures
-  // a top against the probe's feet, and over most of the sphere the ground is
-  // metres below y = 0: a probe at 0 cleared the park gate's own piers and
-  // called the ground in front of them standable. The ground here is the walk
-  // sampler's — the terrain, or a bridge deck where one stands.
-  const probe = new Vector3();
-  const groundY = (x: number, z: number): number => world.building.surfaces.sample(x, z, 0);
-  const isStandable = (x: number, z: number, radius = 0.62): boolean => {
-    probe.set(x, groundY(x, z), z);
-    world.collision.resolve(probe, radius);
-    return Math.hypot(probe.x - x, probe.z - z) < 1e-3;
-  };
-  const pushedTo = (x: number, z: number, radius = 0.62): { x: number; z: number } => {
-    probe.set(x, groundY(x, z), z);
-    world.collision.resolve(probe, radius);
-    return { x: probe.x, z: probe.z };
-  };
+  // deck. Over most of the sphere the ground is metres below y = 0, so a body
+  // stood at 0 floats clear of everything on the ground. Her body dropped onto
+  // the floor at (x, z) fits clear of every solid or it does not
+  // (`Physics.standingSpot`, the one owner of that question); the crowd are not
+  // in the way, they move. The floor is {@link groundY}'s: a bridge's deck where
+  // one stands, otherwise the ground.
+  const isStandable = (x: number, z: number, radius = 0.62): boolean =>
+    world.physics.standingSpot({ radius, height: KID_HEIGHT }, x, groundY(x, z), z, 0, { people: false }) !== null;
 
   // Every ride's exit, straight off `PATH_GRAPH` — the same nodes `paths.ts`
   // gives a station or a stall's doormat, read back off the built graph
@@ -3055,17 +3126,15 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
     .map((node) => ({ id: node.id, x: node.x, z: node.z }));
 
   // The real nav lattice, built exactly as `scripts/check-park.mts` builds
-  // one and as `Game` itself does — the walker's own radius and jump apex,
-  // and every railway bridge's own covers() (issue #116, Decision 8), so
-  // "reachable" here means what it means in play, deck included.
-  const navGrid = new NavGrid(world.collision, PLAYER_RADIUS, JUMP_APEX_HEIGHT, undefined, (x, z) =>
-    world.train.bridges.some((bridge) => bridge.covers(x, z)),
-  );
+  // one and as `Game` itself does — her own body, read off the physics world
+  // the park is built in (#891), so "reachable" here means what it means in
+  // play, bridge decks included.
+  const navGrid = new NavGrid(world.physics, PLAYER_PUT_DOWN, world.spaceBounds(), world.routeConnectors);
   const routeBuffer = new Float32Array(MAX_ROUTE_WAYPOINTS * 2);
   // `goalY` defaults to ground level for every existing caller, which is
   // every ordinary stand point in the park; a bridge deck sits several
   // metres above the ground `sample(x, z, 0)` would otherwise find there
-  // (the ceiling test in `WalkSurfaces.sample` excludes anything more than
+  // (the ground sampler excludes anything more than
   // a step above the `y` it was asked about), so a caller that wants the
   // deck has to say so.
   const reachableFromEntrance = (x: number, z: number, goalY = 0): boolean => {
@@ -3076,7 +3145,6 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
       x,
       z,
       goalY,
-      sample,
       routeBuffer,
     );
     if (count === 0) return false;
@@ -3088,7 +3156,7 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
   let reachableGroundMemo: Float64Array | null = null;
   const reachableGroundCells = (): Float64Array => {
     if (reachableGroundMemo) return reachableGroundMemo;
-    const flood = navGrid.floodFrom(ENTRANCE_PLAYER_X, ENTRANCE_PLAYER_Z, sample(ENTRANCE_PLAYER_X, ENTRANCE_PLAYER_Z, 0), sample);
+    const flood = navGrid.floodFrom(ENTRANCE_PLAYER_X, ENTRANCE_PLAYER_Z, sample(ENTRANCE_PLAYER_X, ENTRANCE_PLAYER_Z, 0));
     const cells: number[] = [];
     flood?.forEachCell((x, z) => cells.push(x, z));
     reachableGroundMemo = Float64Array.from(cells);
@@ -3484,10 +3552,31 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
       // times. Daylight appears at the *downhill* edge, so that is where it has
       // to be looked for, and these legs land on the rim, the steepest ground
       // in the park.
-      const radius = (box.max.x - box.min.x) / 2;
+      //
+      // **The footprint is the leg's drawn vertices, not its bounding box.**
+      // Every other leg is turned half a facet (`leg.rotation.y`, against
+      // `check:coplanar`), and the world box of a turned prism is the box of
+      // its turned box: 0.385 m across the middle for a 0.295 m tube. Read
+      // off that, this sampled ground 9 cm beyond where the leg stands, which
+      // on the rim's 39° falls further than the leg is sunk — and refused
+      // legs that were buried (#891: seed 9 restart 4, "0.01 m above", legs
+      // 1, 3 and 5 only, exactly the turned ones). The outline shell is part
+      // of what is drawn, so it is in the footprint.
+      let radius = 0;
+      const corner = new Vec3();
+      child.traverse((part) => {
+        if (!(part instanceof Mesh)) return;
+        const position = part.geometry.getAttribute('position');
+        if (!position) return;
+        part.updateWorldMatrix(true, false);
+        for (let v = 0; v < position.count; v += 1) {
+          corner.fromBufferAttribute(position, v).applyMatrix4(part.matrixWorld);
+          radius = Math.max(radius, Math.hypot(corner.x - at.x, corner.z - at.z));
+        }
+      });
       let groundY = terrainHeight(at.x, at.z);
-      for (let k = 0; k < 16; k += 1) {
-        const angle = (k / 16) * Math.PI * 2;
+      for (let k = 0; k < 32; k += 1) {
+        const angle = (k / 32) * Math.PI * 2;
         const h = terrainHeight(at.x + Math.cos(angle) * radius, at.z + Math.sin(angle) * radius);
         if (h < groundY) groundY = h;
       }
@@ -4084,7 +4173,7 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
   })();
 
   const { measureStandingCars } = await import('./standingCars.ts');
-  const standingCars = await measureStandingCars(world, sample);
+  const standingCars = await measureStandingCars(world);
 
   return {
     standingCars,
@@ -4141,10 +4230,13 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
     pathConnectivityEdges,
     drawnPathSamples: pathCentreline().map(({ x, z, halfWidth, run }) => ({ x, z, halfWidth, run })),
     slideChute,
+    inTheSlideChute,
+    slideChuteSwept,
     slideChuteInCastleFrame,
     slideRiderFrame: { local: slideRiderLocal, world: slideRiderWorld },
     slideChuteBands,
     slideCameras,
+    slideTracksideBodyFloor,
     slideShotSpans,
     slideLanding,
     castleMasonryTopRadius,
@@ -4162,16 +4254,16 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
     reachableGroundCells,
     routes,
     nearPairs,
-    boundary: world.collision.playBounds,
+    boundary: PARK_BOUNDARY,
     drawnReach,
     boundaryTargetArea: CIRCULAR_PARK_AREA * PARK_AREA_MULTIPLIER,
     masonryHalfWidth: BOUNDARY_MASONRY_HALF_WIDTH,
     boundaryBlockWidth: BOUNDARY_BLOCK_WIDTH,
     wallCollisionHalf: BOUNDARY_WALL_COLLISION_HALF,
+    parkEdgeSolid: PARK_EDGE_SOLID,
     distanceToRail,
     isStandable,
-    putDownPlayer: (exit) => putDownSpot(world.collision, sample, exit, PLAYER_PUT_DOWN, world.putDownSpace),
-    pushedTo,
+    putDownPlayer: (exit) => putDown(world.physics, exit, PLAYER_PUT_DOWN, { people: false }),
     buildMs,
   };
 }

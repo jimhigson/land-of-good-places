@@ -8,8 +8,10 @@
 import { Matrix4, Quaternion, Vector3 } from 'three';
 import { quietly, type HeadlessPark } from '../park-harness.mts';
 import { NavGrid, MAX_ROUTE_WAYPOINTS, TOP_REFERENCE } from '../../src/world/NavGrid.ts';
-import { BUILDING_STEP_UP, PLAYER_LONGEST_STEP, PLAYER_RADIUS, WALKABLE_GAP } from '../../src/core/constants.ts';
-import { JUMP_APEX_HEIGHT } from '../../src/entities/Player.ts';
+import { BUILDING_STEP_UP, PLAYER_RADIUS, WALKABLE_GAP } from '../../src/core/constants.ts';
+import { PLAYER_PUT_DOWN } from '../../src/entities/Player.ts';
+import { GARDEN_PLAY_BOUNDARY } from '../../src/world/boundary.ts';
+import { KID_HEIGHT } from '../../src/art/models/kidHeight.ts';
 import { ANCHORS, anchorGroupName } from '../../src/world/anchors.ts';
 import { NUDGE_REACH, PoiGraph, SEEDS } from '../../src/entities/npc/poiGraph.ts';
 import { SPACE_GARDEN, spaceAt } from '../../src/world/spaces.ts';
@@ -21,7 +23,8 @@ import { BRIDGE_RISE } from '../../src/world/train/clearance.ts';
 import { bridgeHeightAt } from '../../src/world/train/bridges.ts';
 import type { InteractZone } from '../../src/world/interact.ts';
 import { distanceToPath } from '../../src/world/pathGraph.ts';
-import { unplaceFromSphere } from '../../src/world/terrain.ts';
+import { terrainHeight, unplaceFromSphere } from '../../src/world/terrain.ts';
+import { floorUnderfoot } from './floorUnderfoot.mts';
 import { LAYOUT_REFUSALS_IGNORED } from '../../src/world/parkLayout.ts';
 
 
@@ -136,23 +139,6 @@ export function measureParkFindings(park: HeadlessPark, ratchetEnforced: boolean
 
   const started = performance.now();
   const world = park.world;
-  const collision = world.collision;
-
-  // ------------------------------------------- 5. the existing boot asserts
-  //
-  // First, and in `Game`'s own order: `checkHoppableColliders` *demotes* a
-  // collider it does not trust and bumps the collision revision, which changes
-  // the map every route below is planned on. Running it after the lattice was
-  // built would plan on a park the game never has.
-
-  // Both shout at the console themselves, which is exactly right at boot and
-  // merely duplicate here: they hand back the same complaints as strings, and
-  // those become findings below.
-  const hoppable = quietly(() => collision.checkHoppableColliders(PLAYER_RADIUS, JUMP_APEX_HEIGHT));
-  const substep = quietly(() => collision.checkSubstepBudget(PLAYER_RADIUS, PLAYER_LONGEST_STEP));
-  for (const problem of [...hoppable, ...substep]) {
-    report({ invariant: 5, key: 'boot.asserts', measured: 1, detail: problem });
-  }
 
   // ------------------------------------------ 1 & 2. routes from the entrance
 
@@ -168,19 +154,11 @@ export function measureParkFindings(park: HeadlessPark, ratchetEnforced: boolean
   const ENTRANCE_Z = ENTRANCE_PLAYER_Z;
 
   /**
-   * The lattice a finger is routed on, built exactly as `Game` builds it — the
-   * player's own radius and her own jump apex, so a wall this says she can hop is
-   * one she hops.
+   * The lattice a finger is routed on, built exactly as `Game` builds it — her
+   * own body, on the physics world the park is built in (#891), over the
+   * garden: a railway bridge's deck is a floor of that world like any other.
    */
-  const navGrid = new NavGrid(
-    collision,
-    PLAYER_RADIUS,
-    JUMP_APEX_HEIGHT,
-    undefined,
-    // Every railway bridge's deck and ramps (issue #116, Decision 8) — see
-    // NavGrid's own `bridgeCovers` header.
-    (x, z) => world.train.bridges.some((bridge) => bridge.covers(x, z)),
-  );
+  const navGrid = new NavGrid(world.physics, PLAYER_PUT_DOWN, GARDEN_PLAY_BOUNDARY, world.routeConnectors);
   const route = new Float32Array(MAX_ROUTE_WAYPOINTS * 2);
 
   /** A place a child has to be able to get to, and what to call it if she cannot. */
@@ -244,14 +222,21 @@ export function measureParkFindings(park: HeadlessPark, ratchetEnforced: boolean
   /** Can the lattice route a child from the entrance to (x, z)? */
   const reachScratch = new Float64Array(MAX_ROUTE_WAYPOINTS * 2);
   function walkReachable(x: number, z: number): boolean {
+    // The level she would stand on there is `isStandable`'s: `floorUnderfoot`.
+    // Not `park.sample`, which answers with the highest surface within reach —
+    // at the edge of a railway bridge, the deck. Seed 0's (-74.7, -14.7) is
+    // track bed at -13.55 m beside a deck at -8.82: `isStandable` stood her on
+    // the bed, this asked whether the deck was reached, and a route that
+    // stopped on the deck a metre away answered for the track (`rail.walkable`
+    // 1, after the deck became a solid). One question, one owner.
+    const level = floorUnderfoot(world, x, z) ?? terrainHeight(x, z);
     const count = navGrid.findRoute(
       ENTRANCE_X,
       ENTRANCE_Z,
       park.sample(ENTRANCE_X, ENTRANCE_Z, 0),
       x,
       z,
-      park.sample(x, z, 0),
-      park.sample,
+      level,
       reachScratch,
     );
     if (count === 0) return false;
@@ -263,22 +248,23 @@ export function measureParkFindings(park: HeadlessPark, ratchetEnforced: boolean
     // has not walked anybody onto the track four metres below: since the
     // tunnel was modelled (PR #722) the line under each deck's edge is open
     // ground, and an end over it on the deck read as the track reached.
-    if (Math.abs(navGrid.lastRouteEndY - park.sample(x, z, 0)) > BUILDING_STEP_UP) return false;
+    if (Math.abs(navGrid.lastRouteEndY - level) > BUILDING_STEP_UP) return false;
     return Math.hypot(endX - x, endZ - z) < 1.5;
   }
 
   function isStandable(x: number, z: number, radius = PLAYER_RADIUS): boolean {
-    // Probed at the ground, not at y = 0. On the sphere the ground is metres
-    // below y = 0 over most of the park, and `resolve` clears a wall whose
-    // absolute top is below the probe — so a probe at 0 walked straight through
-    // every fence seam under a bridge deck and called the rail beside it
-    // standable (`rail.walkable: 1` on seeds 4, 6, 9; 3 after the seam was
-    // fixed). `walkReachable` below already stands at `park.sample`.
-    const probe = new Vector3(x, park.sample(x, z, 0), z);
-    collision.resolve(probe, radius);
-    const dx = probe.x - x;
-    const dz = probe.z - z;
-    return dx * dx + dz * dz < 1e-6;
+    // Her body dropped onto the floor at (x, z) — the ground, or anything low
+    // enough to step onto — fits clear of every solid (`Physics.standingSpot`,
+    // the one owner of that question; the crowd aside, because they move).
+    // Asked at the floor, not at y = 0: on the sphere the ground is metres
+    // below y = 0 over most of the park, and a probe at 0 once walked straight
+    // through every fence seam under a bridge deck and called the rail beside
+    // it standable (`rail.walkable: 1` on seeds 4, 6, 9). And not at
+    // `park.sample`, which is the terrain under a bridge now that a deck is a
+    // solid rather than a walk surface — a body stood there starts inside the
+    // ramp. `floorUnderfoot` is the one owner of where she stands.
+    const feet = floorUnderfoot(world, x, z) ?? terrainHeight(x, z);
+    return world.physics.standingSpot({ radius, height: KID_HEIGHT }, x, feet, z, 0, { people: false }) !== null;
   }
 
   /**
@@ -397,7 +383,6 @@ export function measureParkFindings(park: HeadlessPark, ratchetEnforced: boolean
       target.x,
       target.z,
       park.sample(target.x, target.z, 0),
-      park.sample,
       route,
     );
 
@@ -447,7 +432,10 @@ export function measureParkFindings(park: HeadlessPark, ratchetEnforced: boolean
       const toZ = route[i * 2 + 1] ?? fromZ;
       const hit = crossesTrack(fromX, fromZ, toX, toZ);
       if (hit) {
-        const deck = park.sample(hit.x, hit.z, TOP_REFERENCE);
+        // A bridge's deck is a solid, not a walk surface, so `park.sample` finds
+        // the terrain under it: the deck is asked of the bridge itself (and the
+        // park's own floor where none covers the point), as `isStandable` does.
+        const deck = floorUnderfoot(world, hit.x, hit.z) ?? park.sample(hit.x, hit.z, TOP_REFERENCE);
         const overBridge = deck - hit.rail >= BRIDGE_RISE;
         if (!overBridge) {
           crossings += 1;
@@ -522,7 +510,7 @@ export function measureParkFindings(park: HeadlessPark, ratchetEnforced: boolean
   // says so.
   {
     const entranceY = park.sample(ENTRANCE_X, ENTRANCE_Z, 0);
-    const reachable = navGrid.reachableFrom(ENTRANCE_X, ENTRANCE_Z, entranceY, park.sample);
+    const reachable = navGrid.reachableFrom(ENTRANCE_X, ENTRANCE_Z, entranceY);
     if (LAYOUT_REFUSALS_IGNORED.length === 0) {
       // Said on every run, on stderr, so it can be heard on a green one: with
       // the rung armed (or nothing refused) this guard iterates an empty list
@@ -539,7 +527,7 @@ export function measureParkFindings(park: HeadlessPark, ratchetEnforced: boolean
     for (const refusal of LAYOUT_REFUSALS_IGNORED) {
       const y = park.sample(refusal.at.x, refusal.at.z, TOP_REFERENCE);
       const spot = reachable
-        ? navGrid.nearestStandable(refusal.at.x, refusal.at.z, y, park.sample, NUDGE_REACH, reachable)
+        ? navGrid.nearestStandable(refusal.at.x, refusal.at.z, y, NUDGE_REACH, reachable)
         : null;
       const contradicted = spot !== null && reachable !== null && reachable(spot.x, spot.z, spot.y);
       table.push(
@@ -597,35 +585,18 @@ export function measureParkFindings(park: HeadlessPark, ratchetEnforced: boolean
   const FLANK_REACH = TRACK_CLEARANCE + 1;
 
   /** Distance from a point to a wall segment. */
-  function distanceToSegment(
-    x: number,
-    z: number,
-    x1: number,
-    z1: number,
-    x2: number,
-    z2: number,
-  ): number {
-    const ax = x2 - x1;
-    const az = z2 - z1;
-    const lengthSquared = ax * ax + az * az;
-    let t = lengthSquared < 1e-9 ? 0 : ((x - x1) * ax + (z - z1) * az) / lengthSquared;
-    t = t < 0 ? 0 : t > 1 ? 1 : t;
-    return Math.hypot(x - (x1 + ax * t), z - (z1 + az * t));
-  }
-
-  /** Is there something solid within {@link FLANK_REACH} of this point? */
+  /**
+   * Is there something solid within {@link FLANK_REACH} of this point, up to
+   * a child's height off the ground? Asked of the physics world
+   * (`Physics.groundBlockers`), counting only what would stop her: not a
+   * closure (a sensor, for routes), not the crowd, nothing that moves.
+   */
   function somethingSolidNear(x: number, z: number): boolean {
-    let found = false;
-    collision.forEachWall((x1, z1, x2, z2, halfThickness) => {
-      if (found) return;
-      if (distanceToSegment(x, z, x1, z1, x2, z2) - halfThickness <= FLANK_REACH) found = true;
+    const near = world.physics.groundBlockers(x, z, FLANK_REACH, KID_HEIGHT) ?? [];
+    return near.some((c) => {
+      const parent = c.parent();
+      return !c.isSensor() && (parent === null || parent.isFixed());
     });
-    if (found) return true;
-    collision.forEachCircle((cx, cz, radius) => {
-      if (found) return;
-      if (Math.hypot(x - cx, z - cz) - radius <= FLANK_REACH) found = true;
-    });
-    return found;
   }
 
   {
@@ -1033,8 +1004,8 @@ export function measureParkFindings(park: HeadlessPark, ratchetEnforced: boolean
   // prefer. The canonical park is held to all of them.
   const HARD_KEYS = new Set(
     ratchetEnforced
-      ? ['route.unreachable', 'route.crossesRail', 'poi.nospot', 'poi.stranded', 'poi.split', 'boot.asserts', 'layout.falseRefusal', 'rainbow.inPath']
-      : ['route.unreachable', 'route.crossesRail', 'boot.asserts', 'layout.falseRefusal', 'rainbow.inPath'],
+      ? ['route.unreachable', 'route.crossesRail', 'poi.nospot', 'poi.stranded', 'poi.split', 'layout.falseRefusal', 'rainbow.inPath']
+      : ['route.unreachable', 'route.crossesRail', 'layout.falseRefusal', 'rainbow.inPath'],
   );
   const regressions: string[] = [];
   const drift: string[] = [];

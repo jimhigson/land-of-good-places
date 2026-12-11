@@ -7,8 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { Vector3 } from 'three';
 import { LazyPart } from '../../src/world/LazyPart';
 import { REPTILE_HALL } from '../../src/world/interiors';
-import { CollisionWorld } from '../../src/world/Collision';
-import { WalkSurfaces } from '../../src/world/building/surfaces';
+import { Physics } from '../../src/physics/Physics';
 import { IsoCamera } from '../../src/core/IsoCamera';
 import { Player } from '../../src/entities/Player';
 import { ReptileHouse } from '../../src/world/reptileHouse/ReptileHouse';
@@ -146,14 +145,14 @@ describe('a save restored inside the Reptile House hall before its floor is load
       snapCamera: () => {},
       openShop: () => {},
     };
-    const collision = new CollisionWorld();
+    const physics = new Physics();
     const camera = new IsoCamera();
-    const house = new ReptileHouse(collision, controls, new WalkSurfaces(), { plot: null, anchorPlots: null, camera, nightFactor: () => 0 });
+    const house = new ReptileHouse(physics, controls, { plot: null, anchorPlots: null, camera, nightFactor: () => 0 });
     expect(house.furnished).toBe(false);
 
     // Where the save put her: a spot on the hall floor, hall-local (6, 15.8).
     const saved = { x: 6, z: 15.8 };
-    const player = new Player(collision, camera, new Vector3(REPTILE_HOUSE_ORIGIN_X + saved.x, 0, REPTILE_HOUSE_ORIGIN_Z + saved.z));
+    const player = new Player(physics, camera, new Vector3(REPTILE_HOUSE_ORIGIN_X + saved.x, 0, REPTILE_HOUSE_ORIGIN_Z + saved.z));
     house.attachPlayer(player);
     house.adoptRestoredPlayer();
     // What `Game` does next, after every adoption: puts her back on the spot

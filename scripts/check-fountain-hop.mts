@@ -1,50 +1,24 @@
 /**
- * **Can a child be sent into the fountain, and can she get out — and is she
- * left alone when she is only walking past?**
+ * **Can a child get into the fountain, can she get out — and is she left alone
+ * when she is only walking past?**
  *
  * ```
  * pnpm run sweep:fountain-hop
  * ```
  *
- * Jim, 29 August 2026: *"make the fountain wall hoppable, but give hoppable
- * walls a high penalty so the route finding goes around them unless they are a
- * much better path — for example the destination is the water in the fountain
- * itself."*
+ * Jim, 29 August 2026: *"make the fountain wall hoppable"*. Her body stands on
+ * what is drawn: the basin floor 0.16 m up inside a wall and rim whose crest
+ * is 1.27 m over the plaza, so in and out are both a jump and walking up to it
+ * the wall stops her. The measurement is `src/world/fountainHop.ts`, one owner
+ * for this and for CI, which asks it of every supported seed inside
+ * `test/procgen` (the `aTapOnTheFountainWadesIn` invariant, on the park each
+ * seed file has already built). This script stays for running by hand, over
+ * every seed: the ground round the rim is not level, and how high the rim
+ * stands over it is down to each park.
  *
- * That one sentence rests on **four** separate mechanisms, three of them added
- * together, and every one of them fails *silently* — the router does not throw,
- * it just quietly walks her to the kerb and stops:
- *
- * 1. the rim segments are registered `autoHoppable` at all;
- * 2. `RIM_TOP_HEIGHT` is at or under `MAX_AUTO_HOP_HEIGHT`, or the flag is
- *    **inert** — `autoHopClears` says no, `NavGrid` goes on stamping the rim
- *    solid and `Player`'s lookahead never fires. Nothing complains:
- *    `checkHoppableColliders` only inspects colliders the predicate already
- *    calls hoppable, so a rim that is too tall slips past it too;
- * 3. `NavGrid` prices a hoppable band instead of blocking it; and
- * 4. inside a band the level rule is the hop's reach rather than a walking
- *    step — without which the wading surface, which stands **0.63–0.66 m above
- *    the plaza** against a 0.62 m `BUILDING_STEP_UP`, is out of reach.
- *
- * Four ways for a tap on the water to go dead, and no way to see any of them in
- * a diff. So they are checked here, on the real built park, by planning the
- * three routes a child actually asks for. Proven red by reverting each of the
- * four mechanisms in turn.
- *
- * **CI asks it of every supported seed, inside `test/procgen`** — the
- * `aTapOnTheFountainWadesIn` invariant, on the park each seed file has already
- * built. It used to run here, over `CI_SWEEP_SEEDS`, building every park a
- * second time; at sixteen seeds that alone outgrew its check shard (killed at
- * 22 min on #706). The measurement is `src/world/fountainHop.ts`, one owner for
- * both. This script stays for running by hand. Every seed matters, and not
- * for thoroughness: it is the only reason mechanism 4 is checked at all. The terrain
- * round the rim is not level, so whether *some* cell pair happens to clear a
- * walking step is down to the ground under that particular park. Measured with
- * mechanism 4 removed: the canonical seed and seeds 2, 5 and 18 still get in,
- * by luck, on whichever bearing the terrain runs highest — and **seed 11 does
- * not get in at all** (its rim step is 0.658 m over ground that varies by only
- * 5 mm all the way round). A single-seed check would have sat there green over
- * a mechanism it was written to guard.
+ * Proven red by `scripts/physics/fountain-hop-control.mts`: with the basin and
+ * rim taken out of the world, walking past gets her "in" on 24 of 24 bearings
+ * and the walking-past clause fails (seed 5, 8 Dec 2026).
  *
  * `check:park` owns whether the park *works*; this owns the one spot where
  * getting in is a jump rather than a walk.
@@ -90,7 +64,7 @@ if (!process.env['LGP_SEED']) {
 }
 
 const park = buildHeadlessPark();
-const clauses = measureFountainHop(park.world.fountain, park.world.collision, park.sample);
+const clauses = measureFountainHop(park.world.fountain, park.world.physics);
 for (const { ok, what } of clauses) console.log(`${ok ? '  ok ' : 'FAIL '} ${what}`);
 const failures = clauses.filter((c) => !c.ok).map((c) => c.what);
 

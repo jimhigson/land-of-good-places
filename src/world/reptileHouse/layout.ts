@@ -200,8 +200,8 @@ export const REPTILE_PIER_POST_RADIUS = 0.45;
  * `KID_EYE_HEIGHT` (1.5164). She looks over, cannot get in, nothing inside
  * has to be leavable.
  *
- * **1.45, not the spec's 1.4.** `Collision.ts`'s `clearsTop` grants a mover
- * `JUMP_CLEARANCE_GRACE` (0.15 m) over her feet, so a body at the 1.28 m
+ * **1.45, not the spec's 1.4.** A jumping body is granted 0.15 m over her
+ * feet, so a body at the 1.28 m
  * apex clears anything up to 1.43 m — measured by `check:reptile-house`'s
  * hop probe, which marched a body over a 1.4 m wall from 25 of 60 bearings.
  * `ReptileHouse`'s constructor asserts this constant against the engine's
@@ -355,7 +355,13 @@ export const EXHIBIT_PLACEMENTS: readonly ExhibitPlacement[] = [
   westCase('skink', 4.1),
   {
     id: 'snakeGrove',
-    shape: { kind: 'disc', centre: { x: -20.6, z: -15.2 }, radius: REPTILE_ROUND_WALL_RADIUS },
+    // **Centre (-20.85, -15.35), it was (-20.6, -15.2)** (9 Dec 2026, #891): the disc 0.25 m closer to the
+    // south-west corner. Behind it, between the two walls and its curve, her body fitted in one sliver 0.12 x 0.2 m
+    // (world (577.0, -617.0)) — a place she could jump into from the enclosure (Jim lets her into it) and not
+    // out of (`check:solids` core: "jumps to and cannot walk back from", 3 tries; `check:reptile-house`: a
+    // clear cell nobody can leave). From the corner the curve was 3.17 m from the disc's centre against the
+    // 3.02 m her body needs; it is 2.85 now, and the sliver is gone.
+    shape: { kind: 'disc', centre: { x: -20.85, z: -15.35 }, radius: REPTILE_ROUND_WALL_RADIUS },
     stand: { x: -17.8, z: -12.4, facing: 315 },
   },
   {
@@ -422,21 +428,14 @@ export const METER_STAND: StandSpot = { x: 11.9, z: 14.9, facing: 225 };
  * **The Tortoise Ride** (Jim, 2 October 2026: *"Yeah, put the two rides in,
  * why not?"*): a big friendly tortoise parked along the south wall east of
  * the arrival, facing west towards her, that plods one lap of the ring with
- * her on its shell and comes back. Parked, it is a solid capsule; walking,
- * it is scenery (she is on it). The parking bay is the one patch of foyer
- * floor clear of every keep-out — the arrival, the doorway, the foyer's
- * nodes, the meter's stand — and of the wall; the stand spot, at its head,
- * is where she boards and is put down.
+ * her on its shell and comes back. It is solid as drawn, parked or walking.
+ * The parking bay is the one patch of foyer floor where the drawn tortoise
+ * is clear of every keep-out — the arrival, the doorway, the foyer's nodes,
+ * the meter's stand — and of the wall: 9.4 m east put its head 0.2 m into
+ * the doorway's, measured off the drawing (#891). The stand spot, at its
+ * head, is where she boards and is put down.
  */
-export const TORTOISE_RIDE_PARK: StandSpot = { x: 9.4, z: 16.7, facing: 270 };
-/**
- * Parked, the tortoise is one filled capsule along its body: this half-length
- * either way along its facing, this half-width across — a disc could not
- * cover a 2.9 m body whose head reaches 1.8 m ahead of its centre
- * (`check:reptile-house`'s drawn ⇒ solid clause found the head bare).
- */
-export const TORTOISE_RIDE_PARK_HALF_LENGTH = 0.7;
-export const TORTOISE_RIDE_PARK_HALF_WIDTH = 1;
+export const TORTOISE_RIDE_PARK: StandSpot = { x: 10.1, z: 16.7, facing: 270 };
 export const TORTOISE_RIDE_STAND: StandSpot = { x: 6.9, z: 15.6, facing: 66 };
 /**
  * The zone's tap area: the tortoise's shell and a little round it. Any

@@ -7,7 +7,8 @@ import { measureTop } from '../measuredTop';
 import { LIBRARY_LINES } from './libraryLines';
 import { LIBRARY_CAT_PILE } from './layout';
 import { CAT_ZONE_ID } from './roomIds';
-import { posedFootprint, sweep, type BoxFootprint, type BoxWalls, type LibraryProps } from './props';
+import type { Solid } from '../../physics/Physics';
+import { posedFootprint, sweep, type BoxFootprint, type LibraryProps } from './props';
 
 /**
  * **The library cat, asleep on a pile of books by the desk** (#719, plan
@@ -23,19 +24,16 @@ import { posedFootprint, sweep, type BoxFootprint, type BoxWalls, type LibraryPr
  *
  * ## Solid, in its own shape
  *
- * Two bodies, each measured off the built model (PR #722: one 3D body per
- * solid, its real top):
+ * Two solids, each its own drawing (#891, `Physics.solid`, a hull):
  *
- * - **the pile** — a filled box of its drawn plan, outlines included, turned
- *   with it, to the books' measured top (0.9 m: over a step, so she meets its
- *   side; a jump reaches it).
- * - **the cat** — a filled box over every point she is drawn at in every pose
- *   she takes (her breath drawn in, her ears twitched, her head lifted: see
- *   {@link posedFootprint}), from the floor to the tips of her ears on the
- *   pile. Her top measures under two centimetres either side of its crest (her
- *   ears' tips), so the width rule (`CollisionWorld.toppedNarrow`) has it hold
- *   nobody: **nobody stands on a sleeping cat, by physics, not by a flag or a
- *   blocker**.
+ * - **the pile** — its drawn books, to their measured top (0.9 m: over a
+ *   step, so she meets its side; a jump reaches it).
+ * - **the cat** — as she is drawn at rest on the pile. She stays where she
+ *   lies; only her ears, head, tail and breath move, a few centimetres, so she
+ *   is a still solid rather than a mover. Her footprint over every pose she
+ *   takes ({@link posedFootprint}) is what is held clear of every stand spot.
+ *   Whether a jump can stand on her is what her drawing's top says, measured
+ *   by `check:library`'s CREATURES — no flag decides it.
  *
  * The cat covers the pile's top all but a hand's breadth round her, so a child
  * who jumps up onto the books is pushed straight back off them by the cat.
@@ -103,14 +101,16 @@ export class LibraryCat {
   readonly group = new Group();
   readonly pile: BookPileHandle;
   readonly cat: CatHandle;
-  /** The pile's body: its drawn plan, room-local, its collider and its measured top. */
+  /** The pile's body: its drawn plan, room-local, its solid (as drawn, #891) and its measured top. */
   readonly pileFootprint: BoxFootprint;
-  readonly pileCollider: BoxWalls;
+  readonly pileSolid: Solid;
   readonly pileTop: number;
-  /** The cat's body: a box over every pose she is drawn in, room-local, its collider, its top over the floor and its measured width. */
+  /** The cat's body: a box over every pose she is drawn in, room-local, her solid (as drawn at rest, #891), her top over the floor and its measured width. */
   readonly catFootprint: BoxFootprint;
-  readonly catCollider: BoxWalls;
+  readonly catSolid: Solid;
   readonly catTop: number;
+  /** Her top over the floor at rest: what her solid (a hull of her drawing at rest) stands to, 11 mm under {@link catTop}, her top over every pose (head lifted, ears up). */
+  readonly catRestTop: number;
   readonly catTopHalf: number;
   readonly hearts: SpritePuffs;
 
@@ -171,6 +171,7 @@ export class LibraryCat {
     this.catFootprint = posed;
     // Her top over every pose too: her head lifted carries her ears higher than at rest.
     this.catTop = this.pileTop + Math.max(catTop.top, posed.top);
+    this.catRestTop = this.pileTop + catTop.top;
     this.restPose();
 
     this.group.name = 'library.catAndPile';
@@ -180,9 +181,14 @@ export class LibraryCat {
     this.group.add(this.pile.root, this.cat.root);
     roomRoot.add(this.group);
 
-    // Two bodies, each in its own shape (see the class doc).
-    this.pileCollider = props.box(CAT_PILE_SOLID, this.pileFootprint, this.pileTop, pileTop.topHalf);
-    this.catCollider = props.box(CAT_SOLID, this.catFootprint, this.catTop, this.catTopHalf);
+    // Two footprints, each held clear of every stand spot (see the class doc).
+    props.box(CAT_PILE_SOLID, this.pileFootprint, this.pileTop, pileTop.topHalf);
+    props.box(CAT_SOLID, this.catFootprint, this.catTop, this.catTopHalf);
+    // Solid as drawn (#891): the pile, and the cat in her rest pose. She stays
+    // where she is; only her ears, head, tail and breath move, a few
+    // centimetres, so she is solid where she lies rather than a mover.
+    this.pileSolid = props.drawn(CAT_PILE_SOLID, this.pile.root, 'hull');
+    this.catSolid = props.drawn(CAT_SOLID, this.cat.root, 'hull');
 
     this.hearts = new SpritePuffs(roomRoot, CAT_HEART_POOL, undefined, CAT_HEART_SCALE);
   }

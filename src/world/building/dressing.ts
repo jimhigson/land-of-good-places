@@ -14,6 +14,7 @@ import { PALETTE } from '../../core/palette';
 import { Rng, TAU } from '../../core/mathUtils';
 import { SLIDE_PLAN } from '../slide/plan';
 import { interiorMaterial, softMaterial } from './parts';
+import { markSolidInstances } from './solidMarks';
 import {
   insideInterior,
   regionContains,
@@ -311,6 +312,8 @@ function buildPlanterRing(deck: number): Group {
   });
   pots.instanceMatrix.needsUpdate = true;
   bushes.instanceMatrix.needsUpdate = true;
+  // Each pot solid as drawn, a hull of its taper; the bush stays foliage (#891).
+  markSolidInstances(pots, 'hull', 'mall planter');
 
   group.add(pots, bushes);
   return group;
@@ -415,7 +418,7 @@ export const BENCH_DEPTH = 0.72;
  *
  * A bench's yaw is only ever `0` or `π / 2` ({@link deckBenchSpots} picks from
  * those two), so a quarter turn is a swap of half-extents rather than a
- * rotated box — which matters because `CollisionWorld.addRectangle` is
+ * rotated box — which matters because the keep-out rectangle is
  * axis-aligned and has no way to express anything else. The `yaw > 0.1` test
  * is deliberately a test of the *spot*, not an assumption about it: if the
  * scatter ever rolls a free yaw, this rounds it to the nearer axis and
@@ -472,6 +475,8 @@ function buildBenches(deck: number, spots: readonly BenchSpot[]): InstancedMesh 
     benches.setMatrixAt(index, matrix);
   });
   benches.instanceMatrix.needsUpdate = true;
+  // Each bench solid as drawn: a box she stands on (#891).
+  markSolidInstances(benches, 'box', 'deck bench');
   return benches;
 }
 
@@ -494,8 +499,8 @@ function buildBenches(deck: number, spots: readonly BenchSpot[]): InstancedMesh 
  * talked out of the right fix.** It was one sentence carrying two facts, and
  * the prohibition only followed if both held: (A) the collision world is 2-D,
  * so a collider blocks at every height, and (B) two storeys share an (x, z),
- * so A reaches across them. `scripts/probe-height-blind.mts` measures each on
- * its own. **A still holds. B died with #377/#380.** There are three floors,
+ * so A reaches across them. Each was measured on its own. **A held. B died
+ * with #377/#380.** There are three floors,
  * not five, they stand 300 m apart, and the great hall's plate is 279 m from
  * the nearest point of any other storey: of 21250 points swept on the mall and
  * 21250 on the roof, a collider in the middle of the hall blocks **none**.
@@ -521,8 +526,8 @@ function buildBenches(deck: number, spots: readonly BenchSpot[]): InstancedMesh 
  * Since #459 the **deck benches, the roundel's planters and the roof
  * pavilion** carry colliders too — Jim, the same afternoon: *"the general rule
  * should be that nothing can be run through — the player is not a ghost."*
- * Anything that gains one takes an **absolute** top (`Collision.ts`'s
- * `topIsAbsolute`), never the default `Infinity`, or a 0.675 m table becomes an
+ * Anything that gains one is made solid from its drawing, with its real
+ * top, never a taller stand-in, or a 0.675 m table becomes an
  * invisible pillar to the ceiling. `world/hotel/place.ts` is the shipped
  * precedent, and `check:benches` is what holds this list to the result: it
  * floods the walkable floor from where the lift puts her down and requires

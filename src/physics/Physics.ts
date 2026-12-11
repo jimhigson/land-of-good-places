@@ -1,0 +1,994 @@
+/**
+ * **The park's physics world.**
+ *
+ * One Rapier `World` holds every solid in the game: the ground, every wall,
+ * prop, floor and stair (static colliders), everything that moves under its
+ * own steam — the train, the owl, the lifts, the ride decks (kinematic bodies
+ * that follow their drawn objects), and every character's capsule. The spaces
+ * (the park, each castle floor, each hotel room, the library…) are hundreds of
+ * metres apart, so one world holds them all and they never meet.
+ *
+ * Solids are made where things are built, from what is drawn: see
+ * `solids.ts`. Characters move through `CharacterBody`.
+ *
+ * **The frame.** Movers and characters move during the frame; {@link step}
+ * runs once, after all of them, before the frame is drawn:
+ *
+ * 1. every mover's body is posed from its drawn object's matrix (the
+ *    transform that places a mesh is the one owner of where its collider is);
+ * 2. the world steps, so every query from here on sees the new poses;
+ * 3. anybody standing on a mover is carried with it, and anybody a mover has
+ *    walked into is moved out of its way.
+ *
+ * **Why `physicsPipeline.step` and not `World.step`.** `World.step` ends by
+ * re-mapping every collider and body handle in JavaScript (it exists for
+ * colliders the engine makes on its own when soft bodies tear), which costs
+ * ~55 ns per collider every frame: 0.3 ms with five thousand solids. Nothing
+ * here asks the engine to create or remove a collider on its own; every one is
+ * made and removed through this class, which keeps Rapier's own handle map
+ * exact. The pipeline step alone is ~15 µs at ten thousand solids
+ * (`scripts/physics/stepbench3.mts`).
+ */
+import type RAPIER_NS from '@dimforge/rapier3d-compat';
+import { Matrix4, Quaternion, Vector3, type InstancedMesh, type Object3D } from 'three';
+import { rapier, type Rapier } from './rapier';
+import type { CharacterBody } from './CharacterBody';
+import { colliderFor, drawnPieces, instancePiece, type DrawnPiece, type SolidShape } from './solids';
+import { colliderBounds, isStill } from './colliderOutline';
+import { upFor } from '../world/up';
+import { BUILDING_STEP_UP } from '../core/constants';
+
+export type { SolidShape } from './solids';
+
+export type Collider = RAPIER_NS.Collider;
+export type ColliderDesc = RAPIER_NS.ColliderDesc;
+export type RigidBody = RAPIER_NS.RigidBody;
+
+/** What a collider is, for whoever asks what they met. */
+export interface SolidInfo {
+  /** The building or system that made it: `'castle'`, `'hotel'`, `'park'`. */
+  readonly owner: string;
+  /** What it is: `'bench'`, `'tree'`, `'train carriage'`. */
+  readonly what: string;
+}
+
+/**
+ * A solid made from a drawing. Its collider is built when the world is next
+ * stepped or asked anything (so a builder may register a part before it has
+ * finished placing the group it sits in), and it can be taken away again.
+ */
+export class Solid {
+  readonly what: string;
+  /** Its collider, once built; `null` before, and for a drawing with no volume. */
+  collider: Collider | null = null;
+  constructor(what: string) {
+    this.what = what;
+  }
+}
+
+interface PendingSolid {
+  readonly solid: Solid;
+  readonly owner: string;
+  readonly pieces: () => readonly DrawnPiece[];
+  readonly shape: SolidShape;
+}
+
+/** A kinematic body that follows a drawn object. */
+export interface Mover {
+  readonly body: RigidBody;
+  readonly object: Object3D;
+  readonly colliders: readonly Collider[];
+  /** Where it was before this frame's step, and where it is now. */
+  readonly was: Matrix4;
+  readonly now: Matrix4;
+}
+
+/**
+ * **Who meets whom.** Two groups, packed as Rapier wants them (members in the
+ * top sixteen bits, what they meet in the bottom sixteen); everything else is
+ * in every group and meets everything.
+ *
+ * - People: her body, the crowd, the pets and the owl.
+ * - A slider: a body sliding down the slide.
+ *
+ * The one pair that does not meet is a slider and a person, because the
+ * people on the slide are her own pets, riding down behind her in seats the
+ * ride gives them; they are carried, not sliding, and a pet's body posed into
+ * hers would shove her along the chute.
+ */
+const PEOPLE = 0x0001;
+const SLIDER = 0x0002;
+const ALL = 0xffff;
+/** A walker held up by a person in front of it ({@link Physics.noteHeldUp}): where it stands, which way it wants to go (unit, across up), how wide it is. */
+export interface HeldUp {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly dirX: number;
+  readonly dirY: number;
+  readonly dirZ: number;
+  readonly radius: number;
+}
+export const PEOPLE_GROUPS = ((PEOPLE << 16) | (ALL & ~SLIDER)) >>> 0;
+/** How long the step that lets queries see a body put down is, seconds: long enough to step at all (a zero step rebuilds nothing). */
+const SEE_PLACED_DT = 1e-6;
+export const SLIDER_GROUPS = ((SLIDER << 16) | (ALL & ~PEOPLE)) >>> 0;
+/** A question that does not count people as in the way: it sees everything else. */
+const ASK_PAST_PEOPLE = ((ALL << 16) | (ALL & ~PEOPLE)) >>> 0;
+
+/** A standing body's size: a capsule `radius` round and `height` tall, feet to crown, stood along up. */
+export interface BodyShape {
+  readonly radius: number;
+  readonly height: number;
+}
+
+/** Who a question about a body leaves out. */
+export interface Asking {
+  /** The asker's own body, which is never in its own way. */
+  readonly exclude?: Collider | null;
+  /** Whether people (her, the crowd, the pets) count as in the way. Yes unless said. */
+  readonly people?: boolean;
+}
+
+/**
+ * **The gap a character keeps between itself and everything**, metres: the
+ * character controller's skin. A body put down is put a skin clear of the
+ * floor, where the controller itself would leave it.
+ */
+export const SKIN = 0.01;
+/**
+ * How much of the skin a body asked "is it clear here?" must be clear by all
+ * round: most of it, short of all — its feet are a skin over the floor there,
+ * and a body a whole skin fatter would touch it.
+ */
+const CLEAR_OF_SKIN = 0.9;
+/**
+ * How far up from where it was let down a body is asked whether it fits,
+ * metres: half a skin. See `fitsAt` for the measurement.
+ */
+const FIT_PLAY = SKIN / 2;
+// flat-ok: a capsule's own axis in its own frame — Rapier's capsules stand along local +Y, and are turned onto up.
+const _Y = /* @__PURE__ */ new Vector3(0, 1, 0);
+const _askUp = /* @__PURE__ */ new Vector3();
+const _askFrom = /* @__PURE__ */ new Vector3();
+const _askTurn = /* @__PURE__ */ new Quaternion();
+
+const _position = /* @__PURE__ */ new Vector3();
+const _rotation = /* @__PURE__ */ new Quaternion();
+const _scale = /* @__PURE__ */ new Vector3();
+
+/**
+ * The longest step a free body takes in one go: a frame longer than this (a
+ * tab coming back from the background) is taken as this long, so a slider
+ * cannot jump a bend.
+ */
+const MAX_STEP = 1 / 20;
+
+/**
+ * How many changes to the still world {@link Physics.forEachChangeSince} keeps.
+ * A lazy room adds a few hundred solids at once; a reader further behind than
+ * this reads the world again whole.
+ */
+const CHANGES_KEPT = 8192;
+
+/** How high over the park {@link Physics.groundClear} looks down for the ground from: over everything built. */
+const GROUND_ASK_FROM = 1000;
+/** Where {@link Physics.groundClear} looks down from, over `(x, z)`: there, and a hair off it if that is a triangle's edge. */
+const GROUND_RAY_NUDGES = [0, 1e-4] as const;
+
+export class Physics {
+  readonly R: Rapier;
+  readonly world: RAPIER_NS.World;
+  private readonly info = new Map<number, SolidInfo>();
+  private readonly movers = new Map<number, Mover>();
+  private readonly moverOfCollider = new Map<number, Mover>();
+  private readonly characters = new Set<CharacterBody>();
+  private ownerNow = 'park';
+  private pending: PendingSolid[] = [];
+  /** Solids whose drawing had no volume to build a collider from. */
+  readonly unbuildable: string[] = [];
+
+  /**
+   * **Which version of the still world this is** — bumped once for every
+   * solid that never moves as it comes (built at a {@link flush}, or
+   * {@link addStatic}) and as it goes ({@link remove}, {@link removeSolid}).
+   * Sensors count (a closure is part of where the routes go); people and
+   * movers do not: a body is posed every frame and a mover every step, and
+   * nothing that reads the still world keeps them.
+   *
+   * What it is for: the route map (`world/NavGrid.ts`) is laid from the still
+   * world once and kept, and a room that furnishes itself when she first walks
+   * in (the arcade, the hotel's rooms) changes the world under it. A counter
+   * every change goes through makes the map's "am I still right?" a comparison,
+   * and {@link forEachChangeSince} says where, so it redoes only those cells.
+   */
+  private revisionNow = 0;
+  /** The change log: per change since {@link changesFrom}, the collider (null once gone), its handle, and its plan extent. */
+  private changeColliders: (Collider | null)[] = [];
+  private changeHandles: number[] = [];
+  private changeExtents: number[] = [];
+  /** The revision just before the oldest change still in the log. */
+  private changesFrom = 0;
+  private readonly changeBounds = new Float64Array(4);
+
+  constructor() {
+    this.R = rapier();
+    // No gravity in the engine: nothing here is a free body. Characters fall
+    // along their own up (towards the planet's centre outdoors), which is a
+    // direction per point, not one vector for the world.
+    this.world = new this.R.World({ x: 0, y: 0, z: 0 });
+  }
+
+  /**
+   * Builds whatever `build` builds with every solid it makes owned by `owner`:
+   * the castle's solids report `'castle'`, the hotel's `'hotel'`.
+   */
+  ownedBy<T>(owner: string, build: () => T): T {
+    const before = this.ownerNow;
+    this.ownerNow = owner;
+    try {
+      return build();
+    } finally {
+      this.ownerNow = before;
+    }
+  }
+
+  /**
+   * **A solid from a drawing**: `drawn` (a mesh, or a group and everything
+   * in it) is solid in the shape `shape` (see `solids.ts`). It never moves.
+   */
+  solid(drawn: Object3D | readonly Object3D[], shape: SolidShape, what: string): Solid {
+    const solid = new Solid(what);
+    this.pending.push({ solid, owner: this.ownerNow, pieces: () => drawnPieces(drawn), shape });
+    return solid;
+  }
+
+  /** One solid per instance of an instanced mesh (`indices`, or all of them). */
+  solidInstances(mesh: InstancedMesh, shape: SolidShape, what: string, indices?: readonly number[]): Solid[] {
+    const which = indices ?? Array.from({ length: mesh.count }, (_, i) => i);
+    return which.map((index) => {
+      const solid = new Solid(what);
+      this.pending.push({ solid, owner: this.ownerNow, pieces: () => [instancePiece(mesh, index)], shape });
+      return solid;
+    });
+  }
+
+  /** Takes a solid away (a tree felled to make room). */
+  removeSolid(solid: Solid): void {
+    const waiting = this.pending.findIndex((p) => p.solid === solid);
+    if (waiting !== -1) this.pending.splice(waiting, 1);
+    if (solid.collider) this.remove(solid.collider);
+    solid.collider = null;
+  }
+
+  /**
+   * **A moving solid**: `parts` (default: the object itself and all it holds)
+   * shaped `shape`, riding on a body that follows `object`'s drawn pose at
+   * every step.
+   */
+  movingSolid(object: Object3D, shape: SolidShape, what: string, parts: Object3D | readonly Object3D[] = object): Mover {
+    object.updateWorldMatrix(true, false);
+    const pose = object.matrixWorld.clone();
+    pose.decompose(_position, _rotation, _scale);
+    const toBody = new Matrix4().compose(_position, _rotation, new Vector3(1, 1, 1)).invert();
+    const desc = colliderFor(this.R, drawnPieces(parts), shape, toBody);
+    if (!desc) throw new Error(`physics: the moving solid '${what}' has no volume to build a collider from`);
+    return this.addMover(object, [desc], what);
+  }
+
+  /**
+   * **A person or a pet**: a capsule `radius` round and `height` tall, its
+   * feet at `object`'s origin and standing along its up, moving with it.
+   * Most games give a character exactly this, whatever it is wearing: she
+   * bumps into it, stands on it if she can get up there, and is moved out of
+   * its way when it walks into her.
+   */
+  movingCapsule(object: Object3D, radius: number, height: number, what: string): Mover {
+    const half = Math.max(0, height / 2 - radius);
+    return this.addMover(
+      object,
+      [this.R.ColliderDesc.capsule(half, radius).setTranslation(0, height / 2, 0).setCollisionGroups(PEOPLE_GROUPS)],
+      what,
+    );
+  }
+
+  /** Takes a mover out of the world for a while (a pet in her backpack, a child up a tree), or puts it back. */
+  setMoverEnabled(mover: Mover, enabled: boolean): void {
+    if (mover.body.isEnabled() === enabled) return;
+    mover.body.setEnabled(enabled);
+  }
+
+  /**
+   * A body put somewhere by hand since the engine last stepped — far enough
+   * that queries no longer find it ({@link seePlaced}).
+   */
+  private placedSinceStep = false;
+
+  /** A body was put down, turned on, or teleported: the next question must see where (see {@link seePlaced}). */
+  notePlaced(): void {
+    this.placedSinceStep = true;
+  }
+
+  /**
+   * **A body put down between steps is seen by the next question.** Rapier's
+   * queries read a tree that only its step rebuilds, and a collider moved by
+   * hand since the last step is in none of them — not where it was, not
+   * where it is — until the next one (`scripts/physics/query-after-place.mts`:
+   * a capsule moved 10 m is found at neither place). Her body put up on a
+   * train carriage was a ghost to her own pets' put-downs that same frame:
+   * they were stood inside her, and the step after shoved her 0.9 m off the
+   * carriage (check:solids clause 13); check:exits measured the same shove as
+   * 1.25-1.28 m frames. A step a microsecond long rebuilds the tree; the free
+   * bodies (the slide's) are put back exactly as they were, so it moves
+   * nothing. About 10 µs on seed 5's 3929 colliders.
+   */
+  private seePlaced(): void {
+    this.placedSinceStep = false;
+    const free: { body: RigidBody; t: RAPIER_NS.Vector; r: RAPIER_NS.Rotation; v: RAPIER_NS.Vector; w: RAPIER_NS.Vector }[] = [];
+    this.world.forEachRigidBody((body) => {
+      if (body.isDynamic()) free.push({ body, t: body.translation(), r: body.rotation(), v: body.linvel(), w: body.angvel() });
+    });
+    const params = this.world.integrationParameters;
+    const dt = params.dt;
+    params.dt = SEE_PLACED_DT;
+    this.stepWorld();
+    params.dt = dt;
+    for (const { body, t, r, v, w } of free) {
+      body.setTranslation(t, false);
+      body.setRotation(r, false);
+      body.setLinvel(v, false);
+      body.setAngvel(w, false);
+    }
+  }
+
+  /** Builds every solid registered since the last build, and steps so queries see them — and anything put down since ({@link seePlaced}). */
+  flush(): void {
+    if (this.pending.length === 0) {
+      if (this.placedSinceStep) this.seePlaced();
+      return;
+    }
+    const pending = this.pending;
+    this.pending = [];
+    for (const { solid, owner, pieces, shape } of pending) {
+      const desc = colliderFor(this.R, pieces(), shape);
+      if (!desc) {
+        this.unbuildable.push(`${owner}: ${solid.what}`);
+        continue;
+      }
+      const collider = this.world.createCollider(desc);
+      this.info.set(collider.handle, { owner, what: solid.what });
+      solid.collider = collider;
+      this.noteChange(collider, true);
+    }
+    this.stepWorld();
+  }
+
+  /** A solid that never moves, from a shape described directly (an invisible blocker, a test). */
+  addStatic(desc: ColliderDesc, what: string): Collider {
+    const collider = this.world.createCollider(desc);
+    this.info.set(collider.handle, { owner: this.ownerNow, what });
+    this.noteChange(collider, true);
+    return collider;
+  }
+
+  /** See {@link revision}. */
+  get revision(): number {
+    return this.revisionNow;
+  }
+
+  /**
+   * **Every change to the still world since `revision`**, oldest first:
+   * `visit` gets its plan extent, the collider (`null` when it is going, or
+   * has gone since), and its handle. False when the log no longer reaches
+   * back that far ({@link CHANGES_KEPT}) and the reader must read the world
+   * again whole.
+   */
+  forEachChangeSince(
+    revision: number,
+    visit: (minX: number, minZ: number, maxX: number, maxZ: number, collider: Collider | null, handle: number) => void,
+  ): boolean {
+    if (revision < this.changesFrom || revision > this.revisionNow) return false;
+    for (let r = revision; r < this.revisionNow; r += 1) {
+      const i = r - this.changesFrom;
+      const e = i * 4;
+      visit(
+        this.changeExtents[e] ?? 0,
+        this.changeExtents[e + 1] ?? 0,
+        this.changeExtents[e + 2] ?? 0,
+        this.changeExtents[e + 3] ?? 0,
+        this.changeColliders[i] ?? null,
+        this.changeHandles[i] ?? -1,
+      );
+    }
+    return true;
+  }
+
+  /** Records one still collider coming (`added`) or going; see {@link revision}. */
+  private noteChange(collider: Collider, added: boolean): void {
+    if (!isStill(collider)) return;
+    const bounds = this.changeBounds;
+    if (!colliderBounds(collider, bounds)) bounds.set([-Infinity, -Infinity, Infinity, Infinity]);
+    if (!added) {
+      // Whoever reads an older entry for it must find it gone.
+      for (let i = this.changeColliders.length - 1; i >= 0; i -= 1) {
+        if (this.changeColliders[i] === collider) this.changeColliders[i] = null;
+      }
+    }
+    this.changeColliders.push(added ? collider : null);
+    this.changeHandles.push(collider.handle);
+    this.changeExtents.push(bounds[0] ?? 0, bounds[1] ?? 0, bounds[2] ?? 0, bounds[3] ?? 0);
+    this.revisionNow += 1;
+    if (this.changeColliders.length > CHANGES_KEPT * 2) {
+      const drop = this.changeColliders.length - CHANGES_KEPT;
+      this.changeColliders.splice(0, drop);
+      this.changeHandles.splice(0, drop);
+      this.changeExtents.splice(0, drop * 4);
+      this.changesFrom += drop;
+    }
+  }
+
+  /**
+   * A solid that moves with a drawn object. `descs` are shaped in the
+   * object's own frame (its world scale baked in; see `solids.ts`); the body
+   * is posed from `object.matrixWorld` at every {@link step}.
+   */
+  addMover(object: Object3D, descs: readonly ColliderDesc[], what: string): Mover {
+    object.updateWorldMatrix(true, false);
+    const now = object.matrixWorld.clone();
+    now.decompose(_position, _rotation, _scale);
+    const body = this.world.createRigidBody(
+      this.R.RigidBodyDesc.kinematicPositionBased()
+        .setTranslation(_position.x, _position.y, _position.z)
+        .setRotation({ x: _rotation.x, y: _rotation.y, z: _rotation.z, w: _rotation.w }),
+    );
+    const colliders = descs.map((desc) => {
+      const collider = this.world.createCollider(desc, body);
+      this.info.set(collider.handle, { owner: this.ownerNow, what });
+      return collider;
+    });
+    const mover: Mover = { body, object, colliders, was: now.clone(), now };
+    this.movers.set(body.handle, mover);
+    for (const collider of colliders) this.moverOfCollider.set(collider.handle, mover);
+    return mover;
+  }
+
+  /** A character's own collider: posed by its `CharacterBody`, never by a step. */
+  addCharacterCollider(desc: ColliderDesc, what: string): Collider {
+    return this.addStatic(desc.setCollisionGroups(PEOPLE_GROUPS), what);
+  }
+
+  /**
+   * **A free body**: one the engine moves, by the pushes it is given, what it
+   * runs into and the joints it hangs on. The only ones are the pieces of a
+   * child sliding down the slide (`slide/SlideBody.ts`). Posed at
+   * `(x, y, z)`, turned by `rotation`.
+   */
+  addFreeBody(
+    x: number,
+    y: number,
+    z: number,
+    rotation: { readonly x: number; readonly y: number; readonly z: number; readonly w: number },
+    desc: ColliderDesc,
+    what: string,
+  ): { readonly body: RigidBody; readonly collider: Collider } {
+    const body = this.world.createRigidBody(
+      this.R.RigidBodyDesc.dynamic()
+        .setTranslation(x, y, z)
+        .setRotation({ x: rotation.x, y: rotation.y, z: rotation.z, w: rotation.w })
+        .setCcdEnabled(true),
+    );
+    const collider = this.world.createCollider(desc, body);
+    this.info.set(collider.handle, { owner: this.ownerNow, what });
+    return { body, collider };
+  }
+
+  /** Takes a free body out of the world for good. */
+  removeFreeBody(body: RigidBody): void {
+    for (let i = 0; i < body.numColliders(); i += 1) this.info.delete(body.collider(i).handle);
+    this.world.removeRigidBody(body);
+  }
+
+  /** Takes a solid out of the world for good. */
+  remove(collider: Collider): void {
+    this.noteChange(collider, false);
+    this.info.delete(collider.handle);
+    this.moverOfCollider.delete(collider.handle);
+    this.world.removeCollider(collider, false);
+  }
+
+  /** Takes a mover and all its colliders out of the world for good. */
+  removeMover(mover: Mover): void {
+    for (const collider of mover.colliders) {
+      this.info.delete(collider.handle);
+      this.moverOfCollider.delete(collider.handle);
+    }
+    this.movers.delete(mover.body.handle);
+    this.world.removeRigidBody(mover.body);
+  }
+
+  /** What a collider is, or `undefined` for one this class did not make. */
+  infoOf(collider: Collider): SolidInfo | undefined {
+    return this.info.get(collider.handle);
+  }
+
+  /** The mover a collider belongs to, if it moves. */
+  moverOf(collider: Collider): Mover | undefined {
+    return this.moverOfCollider.get(collider.handle);
+  }
+
+  /** How many solids the world holds. */
+  get colliderCount(): number {
+    return this.world.colliders.len();
+  }
+
+  /** @internal Called by `CharacterBody`: it is carried and pushed at every step. */
+  enrol(character: CharacterBody): void {
+    this.characters.add(character);
+  }
+
+  /** @internal Called by `CharacterBody.dispose`. */
+  unenrol(character: CharacterBody): void {
+    this.characters.delete(character);
+  }
+
+  /**
+   * The frame's step: movers posed from their drawn objects, the world
+   * stepped, riders carried, and anybody a mover walked into moved aside.
+   * Run once per frame, after everything has moved, with the frame's time:
+   * that is how far a free body travels (a slider; nothing else is moved by
+   * the engine itself). A paused frame (`dt` 0) moves nothing.
+   */
+  /**
+   * **Who is in whose way, this frame**: a walker (her, a child of the
+   * crowd, a companion) whose walk a person in front of it took mostly away
+   * (`CharacterBody.move`), by the collider of the one in the way. Read by
+   * whoever can step aside (`ParadeMember.stepAside`); forgotten each step.
+   */
+  private readonly inTheWay = new Map<number, HeldUp>();
+
+  /** `walker` was held up this frame by `by`, a person in front of it. */
+  noteHeldUp(by: Collider, walker: HeldUp): void {
+    this.inTheWay.set(by.handle, walker);
+  }
+
+  /** The walker `me` is in the way of this frame, if any. */
+  heldUpBy(me: Collider): HeldUp | undefined {
+    return this.inTheWay.get(me.handle);
+  }
+
+  step(dt = 1 / 60): void {
+    this.inTheWay.clear();
+    this.flush();
+    this.world.integrationParameters.dt = Math.min(Math.max(dt, 0), MAX_STEP);
+    for (const mover of this.movers.values()) {
+      mover.was.copy(mover.now);
+      mover.object.updateWorldMatrix(true, false);
+      mover.now.copy(mover.object.matrixWorld);
+      mover.now.decompose(_position, _rotation, _scale);
+      // Placed, not driven: a body given a *next* pose gets the velocity
+      // that pose implies, and the character controller would then add that
+      // velocity to anybody standing on it as well as {@link CharacterBody}'s
+      // own carry. Riders are carried once, exactly, by the drawn object's
+      // own motion (`CharacterBody.afterStep`).
+      mover.body.setTranslation(_position, false);
+      mover.body.setRotation(_rotation, false);
+    }
+    this.stepWorld();
+    for (const character of this.characters) character.afterStep();
+  }
+
+  /** Steps the engine itself; see the class note for why not `World.step`. */
+  stepWorld(): void {
+    this.placedSinceStep = false;
+    const w = this.world;
+    w.physicsPipeline.step(
+      w.gravity,
+      w.integrationParameters,
+      w.islands,
+      w.broadPhase,
+      w.narrowPhase,
+      w.bodies,
+      w.colliders,
+      w.softBodies,
+      w.impulseJoints,
+      w.multibodyJoints,
+      w.ccdSolver,
+    );
+  }
+
+  // ---------------------------------------------------------------- questions
+
+  private readonly bodies = new Map<string, { readonly capsule: RAPIER_NS.Capsule; readonly clear: RAPIER_NS.Capsule }>();
+
+  /** The capsules a body of `shape` is asked about with: as it is, and a skin fatter. */
+  private bodyOf(shape: BodyShape): { readonly capsule: RAPIER_NS.Capsule; readonly clear: RAPIER_NS.Capsule } {
+    const key = `${shape.radius}:${shape.height}`;
+    let body = this.bodies.get(key);
+    if (!body) {
+      const half = Math.max(0, shape.height / 2 - shape.radius);
+      body = { capsule: new this.R.Capsule(half, shape.radius), clear: new this.R.Capsule(half, shape.radius + SKIN * CLEAR_OF_SKIN) };
+      this.bodies.set(key, body);
+    }
+    return body;
+  }
+
+  /** The body's middle and turn, stood along up with its feet at `(x, y, z)`. */
+  private standAt(shape: BodyShape, x: number, y: number, z: number): Vector3 {
+    upFor(x, y, z, _askUp);
+    _askFrom.set(x, y, z).addScaledVector(_askUp, shape.height / 2);
+    _askTurn.setFromUnitVectors(_Y, _askUp);
+    return _askUp;
+  }
+
+  /**
+   * **Is a body of `shape` clear of everything, standing with its feet at
+   * `(x, y, z)`?** Clear by most of a skin, as a character controller keeps
+   * itself. Sensors (triggers) are never in the way.
+   */
+  standsClear(shape: BodyShape, x: number, y: number, z: number, asking: Asking = {}): boolean {
+    return this.clearAt(shape, x, y, z, asking, false);
+  }
+
+  /**
+   * {@link standsClear}, and with `measured`, every solid the overlap test
+   * names asked its true distance: only nearer than the clear capsule is in
+   * the way (a solid named with nothing of it within two skins — her body
+   * wholly inside it — still is).
+   *
+   * **For a body just let down** ({@link fitsAt}). The drop leaves it a skin
+   * off what it lands on, a tenth of a skin outside the clear capsule, and
+   * Rapier's yes/no overlap of a capsule with a mesh is not exact to that
+   * millimetre: at the foot of seed 5's bridge ramp a body let down 10.0 mm
+   * off the bridge's mesh overlapped it at 9.0 mm and not at 9.5 mm, and only
+   * in some processes, so the same point was standable in one run and not in
+   * the next (#891). The drop measured the distance; so must the question
+   * about where it left the body. Measuring was not enough on its own — the
+   * drop's own resting distance wanders by more than that tenth of a skin —
+   * which is why `fitsAt` also asks from half a skin higher.
+   */
+  private clearAt(shape: BodyShape, x: number, y: number, z: number, asking: Asking, measured: boolean): boolean {
+    this.flush();
+    this.standAt(shape, x, y, z);
+    const body = this.bodyOf(shape);
+    let clear = true;
+    this.world.intersectionsWithShape(
+      _askFrom,
+      _askTurn,
+      body.clear,
+      (collider) => {
+        if (measured) {
+          const contact = collider.contactShape(body.capsule, _askFrom, _askTurn, 2 * SKIN);
+          if (contact !== null && contact.distance >= SKIN * CLEAR_OF_SKIN) return true;
+        }
+        clear = false;
+        return false;
+      },
+      this.R.QueryFilterFlags.EXCLUDE_SENSORS,
+      asking.people === false ? ASK_PAST_PEOPLE : undefined,
+      asking.exclude ?? undefined,
+    );
+    return clear;
+  }
+
+  /** The balls {@link sweepClear} asks with, by radius. */
+  private readonly sweepBalls = new Map<number, RAPIER_NS.Ball>();
+
+  /**
+   * **Does a ball `radius` round, carried straight from `(fromX, fromY,
+   * fromZ)` to `(toX, toY, toZ)`, meet nothing solid on the way?** Sensors are
+   * never in the way; people are unless asked otherwise. What a body that
+   * leaves its feet (a pet's hop into its bed) asks of the air it crosses.
+   */
+  sweepClear(radius: number, fromX: number, fromY: number, fromZ: number, toX: number, toY: number, toZ: number, asking: Asking = {}): boolean {
+    this.flush();
+    let ball = this.sweepBalls.get(radius);
+    if (!ball) {
+      ball = new this.R.Ball(radius);
+      this.sweepBalls.set(radius, ball);
+    }
+    const dx = toX - fromX;
+    const dy = toY - fromY;
+    const dz = toZ - fromZ;
+    const length = Math.hypot(dx, dy, dz);
+    if (length < 1e-9) return this.world.intersectionWithShape({ x: fromX, y: fromY, z: fromZ }, { x: 0, y: 0, z: 0, w: 1 }, ball, this.R.QueryFilterFlags.EXCLUDE_SENSORS, asking.people === false ? ASK_PAST_PEOPLE : undefined, asking.exclude ?? undefined) === null;
+    const hit = this.world.castShape(
+      { x: fromX, y: fromY, z: fromZ },
+      { x: 0, y: 0, z: 0, w: 1 },
+      { x: dx / length, y: dy / length, z: dz / length },
+      ball,
+      0,
+      length,
+      true,
+      this.R.QueryFilterFlags.EXCLUDE_SENSORS,
+      asking.people === false ? ASK_PAST_PEOPLE : undefined,
+      asking.exclude ?? undefined,
+    );
+    return hit === null;
+  }
+
+  /**
+   * **The floor a body of `shape` lands on**, dropped along -up from feet at
+   * `(x, y, z)` no further than `distance`: where its feet stop, a skin clear
+   * of the floor (where a character controller leaves them), or `null` with
+   * nothing there or the body already within a skin of something where it
+   * starts.
+   */
+  floorBelow(shape: BodyShape, x: number, y: number, z: number, distance: number, asking: Asking = {}): { x: number; y: number; z: number } | null {
+    this.flush();
+    const up = this.standAt(shape, x, y, z);
+    const hit = this.world.castShape(
+      _askFrom,
+      _askTurn,
+      { x: -up.x, y: -up.y, z: -up.z },
+      this.bodyOf(shape).capsule,
+      SKIN,
+      distance,
+      true,
+      this.R.QueryFilterFlags.EXCLUDE_SENSORS,
+      asking.people === false ? ASK_PAST_PEOPLE : undefined,
+      asking.exclude ?? undefined,
+    );
+    if (!hit || hit.time_of_impact <= 0) return null;
+    const t = hit.time_of_impact;
+    return { x: x - up.x * t, y: y - up.y * t, z: z - up.z * t };
+  }
+
+  /**
+   * **Where a body of `shape` could stand, nearest `(x, y, z)`**: the spot
+   * itself if there is a floor under it within a step of `y` and the body fits
+   * there, else the nearest such spot on rings `ringStep` apart out to `reach`
+   * metres; `null` if there is none. How most games find a spot to put a
+   * character down: drop its body onto the floor and see whether it fits.
+   */
+  standingSpot(
+    shape: BodyShape,
+    x: number,
+    y: number,
+    z: number,
+    reach: number,
+    asking: Asking = {},
+    ringStep = 0.25,
+  ): { x: number; y: number; z: number } | null {
+    const here = this.fitsAt(shape, x, y, z, asking);
+    if (here) return here;
+    for (let ring = ringStep; ring <= reach + 1e-9; ring += ringStep) {
+      const samples = Math.max(8, Math.round((ring * Math.PI * 2) / ringStep));
+      for (let i = 0; i < samples; i += 1) {
+        const angle = (i / samples) * Math.PI * 2;
+        const spot = this.fitsAt(shape, x + Math.cos(angle) * ring, y, z + Math.sin(angle) * ring, asking);
+        if (spot) return spot;
+      }
+    }
+    return null;
+  }
+
+  /**
+   * The floor under `(x, z)` within a step of `y`, if a body of `shape` fits standing on it.
+   *
+   * **Asked {@link FIT_PLAY} up from where the drop left it, not there.** The
+   * drop leaves the body a skin off its floor only to within Rapier's own
+   * precision: let down at 5157 points of seed 2's park it came to rest 8.6 to
+   * 10.8 mm off, and "clear by {@link CLEAR_OF_SKIN} of a skin" (9 mm) was
+   * then deciding, by that noise, whether the floor it had just been stood on
+   * was in its way — one point refused by its own floor, two whose answer
+   * flipped 0.2 mm either side, a Rail Race rival "not on clear ground" on
+   * seed 2 and the foot of seed 5's bridge ramp in some runs and not others
+   * (#891). Half a skin up, the floor is ~4 mm clear of the question on every
+   * slope she can stand on, so nothing ties on it; walls beside her are
+   * asked exactly as before. The floor returned is still the one she lands on.
+   */
+  private fitsAt(shape: BodyShape, x: number, y: number, z: number, asking: Asking): { x: number; y: number; z: number } | null {
+    const up = upFor(x, y, z, new Vector3());
+    const step = BUILDING_STEP_UP;
+    const floor = this.floorBelow(shape, x + up.x * step, y + up.y * step, z + up.z * step, step * 2, asking);
+    if (floor === null) return null;
+    upFor(floor.x, floor.y, floor.z, up);
+    const asked = { x: floor.x + up.x * FIT_PLAY, y: floor.y + up.y * FIT_PLAY, z: floor.z + up.z * FIT_PLAY };
+    if (!this.clearAt(shape, asked.x, asked.y, asked.z, asking, true)) return null;
+    return floor;
+  }
+
+  /**
+   * **The ground under a point**: the first solid straight down along -up from
+   * `(x, y, z)`, no further than `reach`, and what it is. People are not
+   * ground unless asked (`people: true`); triggers never are. A point already
+   * inside a solid finds that solid's top only if it is hollow to the ray — ask
+   * from above what you want to find.
+   */
+  groundBelow(
+    x: number,
+    y: number,
+    z: number,
+    reach: number,
+    asking: Asking = {},
+  ): { readonly x: number; readonly y: number; readonly z: number; readonly collider: Collider } | null {
+    this.flush();
+    const up = upFor(x, y, z, _askUp);
+    const ray = new this.R.Ray({ x, y, z }, { x: -up.x, y: -up.y, z: -up.z });
+    const hit = this.world.castRay(
+      ray,
+      reach,
+      false,
+      this.R.QueryFilterFlags.EXCLUDE_SENSORS,
+      asking.people === true ? undefined : ASK_PAST_PEOPLE,
+      asking.exclude ?? undefined,
+    );
+    if (!hit) return null;
+    const t = hit.timeOfImpact;
+    return { x: x - up.x * t, y: y - up.y * t, z: z - up.z * t, collider: hit.collider };
+  }
+
+  private _restRay: RAPIER_NS.Ray | null = null;
+
+  /**
+   * **Where a body of `shape` rests on the floor under `(x, z)`, if it fits
+   * there**: the floor straight down from `climb` over `y`, no further than
+   * `climb` under it, no steeper than `steepest` degrees — and the body stood
+   * on it, its rounded bottom resting on the floor's slope a skin clear (as a
+   * character controller leaves it), touching nothing. Its feet and the
+   * floor, or `null` when there is no such floor or the body does not fit.
+   *
+   * **Touching nothing, not clear by a skin** ({@link standsClear}): a floor
+   * is not flat under a whole body — terrain rises a millimetre or two across
+   * a child's width — and a body a skin over the floor under its middle was
+   * within most of a skin of it on one point in forty of the park's open
+   * ground for her width (`scripts/physics/park-map-reach.mts`, 8 Dec 2026).
+   * A body let down instead (a shape cast) is exact, and costs twice the ray
+   * (11 µs against 6: ~160 µs a frame for the crowd).
+   *
+   * The question a body walking open ground asks instead of a sweep: a ray
+   * and one "does it touch anything?" (`scripts/physics/crowd-lab3.mts`:
+   * about 7 µs on the park's ground, against ~90 for a controller's move).
+   * Anything it cannot answer yes to — a kerb, a wall, somebody in the way, a
+   * drop — is the controller's.
+   */
+  restsAt(
+    shape: BodyShape,
+    x: number,
+    y: number,
+    z: number,
+    climb: number,
+    steepest: number,
+    asking: Asking = {},
+  ): { readonly x: number; readonly y: number; readonly z: number; readonly floor: Collider } | null {
+    this.flush();
+    const up = upFor(x, y, z, _askUp);
+    const ray = (this._restRay ??= new this.R.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 }));
+    ray.origin = { x: x + up.x * climb, y: y + up.y * climb, z: z + up.z * climb };
+    ray.dir = { x: -up.x, y: -up.y, z: -up.z };
+    const hit = this.world.castRayAndGetNormal(
+      ray,
+      climb * 2,
+      false,
+      this.R.QueryFilterFlags.EXCLUDE_SENSORS,
+      ASK_PAST_PEOPLE,
+      asking.exclude ?? undefined,
+    );
+    if (!hit) return null;
+    const n = hit.normal;
+    const cos = Math.abs(n.x * up.x + n.y * up.y + n.z * up.z);
+    if (cos < Math.cos((steepest * Math.PI) / 180)) return null;
+    // Its round bottom touches a slope `θ` where the slope rises under its
+    // middle by `r / cos θ − r`: lifted that much, and a skin, it rests.
+    const along = climb - hit.timeOfImpact + shape.radius / cos - shape.radius + SKIN;
+    const fx = x + up.x * along;
+    const fy = y + up.y * along;
+    const fz = z + up.z * along;
+    this.standAt(shape, fx, fy, fz);
+    let touches = false;
+    this.world.intersectionsWithShape(
+      _askFrom,
+      _askTurn,
+      this.bodyOf(shape).capsule,
+      () => {
+        touches = true;
+        return false;
+      },
+      this.R.QueryFilterFlags.EXCLUDE_SENSORS,
+      asking.people === false ? ASK_PAST_PEOPLE : undefined,
+      asking.exclude ?? undefined,
+    );
+    return touches ? null : { x: fx, y: fy, z: fz, floor: hit.collider };
+  }
+
+  /** The columns {@link groundClear} asks with, by size. */
+  private readonly columns = new Map<string, RAPIER_NS.Cylinder>();
+
+  /**
+   * **Is the ground clear here?** Nothing but the ground itself in a column
+   * `radius` round, standing on the ground at `(x, z)` and `height` tall
+   * along up: what a placement asks before it builds something on the ground,
+   * or sends somebody to stand there. The ground is the park's drawn terrain
+   * (`'ground'`); any other floor on it (a deck, a platform, a bridge's ramp)
+   * is something built there, and is in the way. So is ground the routes
+   * keep off where nothing drawn stands — a closure, the railway's corridor:
+   * a sensor, which no body meets but nothing is put on. No ground under
+   * `(x, z)` is not clear. People are not in the way unless asked
+   * (`people: true`).
+   *
+   * A solid made of its own triangles (`'mesh'`) is in the way only where the
+   * column meets them: a column wholly inside a hollow shell reads clear, so a
+   * placement keeps out of buildings by their ground claims, as it always has.
+   */
+  groundClear(x: number, z: number, radius: number, height: number, asking: Asking = {}): boolean {
+    let clear = true;
+    const onGround = this.onTheGround(x, z, radius, height, asking, () => {
+      clear = false;
+      return false;
+    });
+    return onGround && clear;
+  }
+
+  /**
+   * **What is in the way here** — every collider {@link groundClear} would
+   * find in the column, for a measure that has to say what stopped it; or
+   * `null` where there is no ground under `(x, z)`.
+   */
+  groundBlockers(x: number, z: number, radius: number, height: number, asking: Asking = {}): Collider[] | null {
+    const found: Collider[] = [];
+    const onGround = this.onTheGround(x, z, radius, height, asking, (c) => {
+      found.push(c);
+      return true;
+    });
+    return onGround ? found : null;
+  }
+
+  /** {@link groundClear}'s column, every collider in it handed to `each` (return `false` to stop); `false` where there is no ground. */
+  private onTheGround(x: number, z: number, radius: number, height: number, asking: Asking, each: (collider: Collider) => boolean): boolean {
+    this.flush();
+    const R = this.R;
+    const isGround = (c: Collider): boolean => this.info.get(c.handle)?.what === 'ground';
+    // Plumb down onto the ground at (x, z): a ray along -up from far over it
+    // would land on a different (x, z), the up turning with the planet. A ray
+    // straight down an edge of the ground's triangles misses both of them —
+    // every point on x = 0 or z = 0 did (seed 5: 893 of 113,369 points 0.5 m
+    // apart) — so a miss is asked again a tenth of a millimetre over.
+    let ground: RAPIER_NS.RayColliderHit | null = null;
+    for (const nudge of GROUND_RAY_NUDGES) {
+      ground = this.world.castRay(
+        new R.Ray({ x: x + nudge, y: GROUND_ASK_FROM, z: z + nudge }, { x: 0, y: -1, z: 0 }),
+        2 * GROUND_ASK_FROM,
+        true,
+        R.QueryFilterFlags.EXCLUDE_SENSORS,
+        undefined,
+        undefined,
+        undefined,
+        isGround,
+      );
+      if (ground) break;
+    }
+    if (!ground) return false;
+    const y = GROUND_ASK_FROM - ground.timeOfImpact;
+    const up = upFor(x, y, z, _askUp);
+    _askFrom.set(x, y, z).addScaledVector(up, height / 2);
+    _askTurn.setFromUnitVectors(_Y, up);
+    const key = `${radius}:${height}`;
+    let column = this.columns.get(key);
+    if (!column) {
+      column = new R.Cylinder(height / 2, radius);
+      this.columns.set(key, column);
+    }
+    this.world.intersectionsWithShape(
+      _askFrom,
+      _askTurn,
+      column,
+      each,
+      undefined,
+      asking.people === true ? undefined : ASK_PAST_PEOPLE,
+      asking.exclude ?? undefined,
+      undefined,
+      (c) => !isGround(c),
+    );
+    return true;
+  }
+
+  /** Frees the engine's memory. The world cannot be used afterwards. */
+  dispose(): void {
+    this.pending = [];
+    this.characters.clear();
+    this.movers.clear();
+    this.moverOfCollider.clear();
+    this.info.clear();
+    this.world.free();
+  }
+}

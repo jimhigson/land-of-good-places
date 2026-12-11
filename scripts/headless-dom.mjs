@@ -208,6 +208,8 @@ export function installHeadlessDom() {
   globalThis.window = {
     document,
     devicePixelRatio: 1,
+    // Rapier's wasm reads its clock through `window.performance.now()`.
+    performance,
     innerWidth: viewport.width,
     innerHeight: viewport.height,
     matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),

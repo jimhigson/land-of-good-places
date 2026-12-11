@@ -9,7 +9,7 @@ import { createConfetti, type Confetti } from '../../minigames/railRacer/confett
 import { gameStore } from '../../state';
 import { discoverSecret } from '../../state/secrets';
 import { terrainHeight } from '../terrain';
-import type { CollisionWorld } from '../Collision';
+import type { Physics } from '../../physics/Physics';
 import { createRailRaceExitCrowd, type RailRaceExitCrowd } from './exitCrowd';
 import { RaceCamera, faceTurnTowardsCamera, type FaceTurn } from './camera';
 import {
@@ -457,7 +457,7 @@ export class RailRace implements GameSystem {
   /** The running order last sent to the HUD, so it is only sent on a change. */
   private standings: number[] = [];
 
-  constructor(collision: CollisionWorld, groundClaims: GroundClaims, findSpots: TrestleSpotFinder) {
+  constructor(physics: Physics, groundClaims: GroundClaims, findSpots: TrestleSpotFinder) {
     this.group.name = 'railRace';
 
     // Both rings, built here and never again — see {@link Ring}. Level-
@@ -489,7 +489,7 @@ export class RailRace implements GameSystem {
     // by name, for the same reason.
     this.walkPastRing = {
       route: RAIL_RACE_PLAN.walkPastRing,
-      track: buildRailRaceTrack(RAIL_RACE_PLAN.walkPastRing, HAZARD_LAYOUT, collision, {
+      track: buildRailRaceTrack(RAIL_RACE_PLAN.walkPastRing, HAZARD_LAYOUT, physics, {
         ringName: 'railRace:walk-past-ring',
         respectsRoad: true,
         groundClaims,
@@ -500,7 +500,7 @@ export class RailRace implements GameSystem {
     };
     this.raceRing = {
       route: RAIL_RACE_PLAN.raceRing,
-      track: buildRailRaceTrack(RAIL_RACE_PLAN.raceRing, HAZARD_LAYOUT, collision, {
+      track: buildRailRaceTrack(RAIL_RACE_PLAN.raceRing, HAZARD_LAYOUT, physics, {
         ringName: 'railRace:race-ring',
         respectsRoad: false,
         groundClaims,
@@ -539,7 +539,7 @@ export class RailRace implements GameSystem {
     this.confetti = createConfetti();
     this.group.add(this.confetti.root);
 
-    this.exitCrowd = createRailRaceExitCrowd(collision);
+    this.exitCrowd = createRailRaceExitCrowd(physics);
     this.group.add(this.exitCrowd.root);
 
     this.setActiveRing(this.walkPastRing);

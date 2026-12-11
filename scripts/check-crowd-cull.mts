@@ -218,6 +218,7 @@ function step(at: Vector3, frames = 1): FrameContext {
       frame,
     };
     quietly(() => world.update(context));
+    world.physics.step(context.dt);
     frame += 1;
   }
   return context;

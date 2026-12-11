@@ -14,8 +14,17 @@ import {
 } from 'three';
 import { PALETTE } from '../../core/palette';
 import { castAndReceive, softMaterial } from './parts';
+import { markSolid } from './solidMarks';
 import { BALL_PIT_COUNT } from '../../core/constants';
-import { BALL_PIT_DEPTH, BALL_PIT_RADIUS, BALL_PIT_X, BALL_PIT_Z } from './layout';
+import {
+  BALL_PIT_DEPTH,
+  BALL_PIT_RADIUS,
+  BALL_PIT_WALL_FOOT_RADIUS,
+  BALL_PIT_WALL_SIDES,
+  BALL_PIT_WALL_TOP_RADIUS,
+  BALL_PIT_X,
+  BALL_PIT_Z,
+} from './layout';
 import { terrainHeight } from '../terrain';
 import {
   BALL_PHYSICS_STEP,
@@ -146,11 +155,17 @@ export class BallPit {
     // The scooped floor and a chunky rim to sit on.
     const floor = receiveOnly(
       new Mesh(
-        new CylinderGeometry(BALL_PIT_RADIUS, BALL_PIT_RADIUS * 0.94, 0.3, 40),
+        new CylinderGeometry(BALL_PIT_WALL_FOOT_RADIUS, BALL_PIT_WALL_FOOT_RADIUS * 0.94, 0.3, BALL_PIT_WALL_SIDES),
         softMaterial(PALETTE.stonePinkLight, 0.9),
       ),
     );
     floor.position.y = -BALL_PIT_DEPTH - 0.15;
+    // The pit's floor: she wades down onto it, because the drawn grass stops
+    // at the bowl's wall (`Garden.ts` cuts it) and her floor is what is drawn
+    // (#891). It reaches the wall's foot, so no gap shows between them. The
+    // wall and the rim stand 0.6–0.9 m over the grass and were never solid —
+    // a child wades in over them — so they are left soft.
+    markSolid(floor, 'mesh', 'ball pit floor');
     this.group.add(floor);
 
     // Open-ended cylinder, drawn on both sides: you look into the bowl.
@@ -158,7 +173,7 @@ export class BallPit {
     wallMaterial.side = DoubleSide;
     const wall = receiveOnly(
       new Mesh(
-        new CylinderGeometry(BALL_PIT_RADIUS + 0.35, BALL_PIT_RADIUS + 0.45, 1.1, 40, 1, true),
+        new CylinderGeometry(BALL_PIT_WALL_TOP_RADIUS, BALL_PIT_WALL_FOOT_RADIUS, 1.1, BALL_PIT_WALL_SIDES, 1, true),
         wallMaterial,
       ),
     );

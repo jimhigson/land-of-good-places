@@ -26,8 +26,8 @@ import { BackSide, Matrix4, Vector3, type BufferAttribute, type BufferGeometry, 
  * feet need 20 cm of it. A fence's rail, a post's cap, a panel's edge: she
  * can jump over them, not stand on them, which is the difference between a
  * wall and a ledge (17 Oct 2026: the census stood her on 9 cm rails and 6 cm
- * panel edges and used them as launch pads onto roofs). `CollisionWorld`'s
- * width rule (`toppedNarrow`) holds every top to it.
+ * panel edges and used them as launch pads onto roofs). A solid whose top is
+ * narrower than this is not made one she can stand on.
  */
 export const FOOT_HALF_WIDTH = 0.1;
 

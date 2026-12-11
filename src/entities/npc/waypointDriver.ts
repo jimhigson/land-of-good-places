@@ -10,8 +10,8 @@ import type { CharacterDriver, CharacterIntent, DriverContext } from './driver';
  * Jim asked for after playing the hotel: *"even other children can be walked
  * through even though in the park NPCs are solid — they should be the same
  * code."* They are. A hotel guest is an ordinary {@link NpcCharacter}: the
- * same body, the same walk cycle, the same `CollisionWorld`, the same
- * `WalkSurfaces` ground, and the same push-apart from the player and from
+ * same body, the same walk cycle, the same physics world, the same
+ * ground sampler, and the same push-apart from the player and from
  * each other that `NpcSystem` gives the park's twelve children. **Only the
  * decision layer is different**, which is precisely the split `driver.ts`
  * exists to make — see its header table.

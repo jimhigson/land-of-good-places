@@ -14,8 +14,6 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { PALETTE } from '../core/palette';
 import { STALL_PLACEMENTS, STALL_STANDS_BY_ID } from '../minigames/stallPlacement';
 import {
-  addBoothCollision,
-  KEYCHAIN_BOOTH_BOX,
   KEYCHAIN_CART_BOARD_Y,
   KEYCHAIN_PARASOL_RADIUS,
   KEYCHAIN_PARASOL_Y,
@@ -43,7 +41,7 @@ import { pressAction, type InteractZone, type ZoneAction } from './interact';
 import { highlightObject } from './highlight';
 import { standOnSphere, terrainHeight } from './terrain';
 import { screenBasis3DAt } from './up';
-import type { CollisionWorld } from './Collision';
+import type { Physics, SolidShape } from '../physics/Physics';
 import type { FrameContext, GameSystem } from '../core/types';
 import type { Player, RideHolder } from '../entities/Player';
 import { gameStore, discoverSecret, type InventoryItem } from '../state';
@@ -252,7 +250,7 @@ const stallZ = (): number => KEYCHAIN_PLACEMENT.position[1];
 const stallFacing = (): number => KEYCHAIN_PLACEMENT.facing;
 
 /** A garden cart, not a walk-in booth — smaller than the face-paint counter. */
-/** The booth's body, owned by `boothFootprint.ts` — the collider, the claim and the mesh all read the same two numbers. */
+/** The booth's body, owned by `boothFootprint.ts` — the claim and the mesh both read the same two numbers. */
 const STALL_WIDTH = KEYCHAIN_STALL_WIDTH;
 const STALL_DEPTH = KEYCHAIN_STALL_DEPTH;
 /** How close counts as "at the stall" for the proximity/interact check. */
@@ -600,6 +598,13 @@ export class KeychainShop implements GameSystem {
 
   /** Every keyring stood on the counter, built once in {@link buildCart}. */
   private readonly rack: RackKeyring[] = [];
+  /**
+   * The cart's drawn parts it is solid as (#891), noted by {@link buildCart}
+   * and made solid by {@link buildCollision}. Meshes, never a group: static
+   * batching takes a merged mesh off its parent, and a group walked
+   * afterwards would come back empty.
+   */
+  private readonly drawnSolids: { readonly parts: readonly Mesh[]; readonly shape: SolidShape; readonly what: string }[] = [];
 
   private readonly sparkles: Mesh[] = [];
   private readonly sparkleBase: { angle: number; radius: number; rise: number }[] = [];
@@ -717,7 +722,7 @@ export class KeychainShop implements GameSystem {
    */
   private turnedAt: number | null = null;
 
-  constructor(collision: CollisionWorld) {
+  constructor(physics: Physics) {
     this.group.name = 'keychainShop';
 
     this.groundY = terrainHeight(stallX(), stallZ());
@@ -758,7 +763,7 @@ export class KeychainShop implements GameSystem {
     );
 
     this.buildCart();
-    this.buildCollision(collision);
+    this.buildCollision(physics);
     this.buildSparklePool();
     this.buildViewBackdrop();
   }
@@ -1304,6 +1309,10 @@ export class KeychainShop implements GameSystem {
     const skirt = solid(new Mesh(new RoundedBoxGeometry(STALL_WIDTH - 0.04, 0.12, STALL_DEPTH - 0.04, 3, 0.04), trimMaterial));
     skirt.position.set(0, 0.32, 0);
     this.group.add(skirt);
+    // The cart's body, solid right through to its top board, as one box. The
+    // wheels are left out: they stand 11 cm proud of its front, and a box
+    // round them would stand her off the counter by as much all the way up.
+    this.drawnSolids.push({ parts: [body, top, skirt], shape: 'box', what: 'stall booth' });
 
     // Two wheels, so it reads as a cart she could push rather than a fixed
     // booth — a smaller, friendlier silhouette than the face-paint stall's.
@@ -1321,6 +1330,8 @@ export class KeychainShop implements GameSystem {
     const pole = solid(new Mesh(new CylinderGeometry(0.03, 0.03, 1.35, 8), poleMaterial));
     pole.position.set(0, 1.55, KEYCHAIN_PARASOL_Z);
     this.group.add(pole);
+    this.drawnSolids.push({ parts: [pole], shape: 'hull', what: 'stall parasol' });
+    const canopyParts: Mesh[] = [];
 
     const canopyColours = [PALETTE.markerPink, ART.miniLilac];
     const wedges = 8;
@@ -1335,10 +1346,15 @@ export class KeychainShop implements GameSystem {
       wedge.scale.set(1, 0.35, 1);
       wedge.position.set(0, KEYCHAIN_PARASOL_Y, KEYCHAIN_PARASOL_Z);
       this.group.add(wedge);
+      canopyParts.push(wedge);
     }
     const canopyCap = solid(new Mesh(new SphereGeometry(0.06, 10, 8), poleMaterial));
     canopyCap.position.set(0, 2.24, KEYCHAIN_PARASOL_Z);
     this.group.add(canopyCap);
+    // The canopy apart from its pole: one hull of both would be a cone from
+    // the pole's foot out to the canopy's rim, over half the counter.
+    canopyParts.push(canopyCap);
+    this.drawnSolids.push({ parts: canopyParts, shape: 'hull', what: 'stall parasol' });
 
     // The six keyrings themselves, stood on the counter as a display rack —
     // {@link RACK_COLUMNS} x {@link RACK_ROWS}, at {@link RACK_KEYRING_SCALE}
@@ -1522,14 +1538,14 @@ export class KeychainShop implements GameSystem {
     this.facingTable = Math.atan2(rackCentreX - this.viewStandX, rackCentreZ - this.viewStandZ);
   }
 
-  /**
-   * The booth's four walls, through `boothFootprint.ts` — the one owner of
-   * every booth's box, its rotation and its registration, so the collider a
-   * child bumps into and the claim the `stalls` feature builder commits are
-   * built from the same answer.
-   */
-  private buildCollision(collision: CollisionWorld): void {
-    addBoothCollision(collision, stallX(), stallZ(), stallFacing(), KEYCHAIN_BOOTH_BOX);
+  /** The cart's solids. */
+  private buildCollision(physics: Physics): void {
+    // **As solid as it is drawn** (#891): the cart's body, the parasol's pole
+    // and its canopy. The keyrings on the counter are things she picks, not
+    // things she bumps, and are not solid.
+    physics.ownedBy('booth', () => {
+      for (const { parts, shape, what } of this.drawnSolids) physics.solid(parts, shape, what);
+    });
   }
 
   /**

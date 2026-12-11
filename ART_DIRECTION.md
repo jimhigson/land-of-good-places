@@ -518,10 +518,10 @@ So:
   head — using it would have stood her 0.236 m off visible stone, which is an
   invisible wall, the same mesh-versus-collider disagreement pointed the other
   way (#562).
-- **Prefer a disc to a rectangle for anything round.** `CollisionWorld`'s
-  `addRectangle` is four walls round a hollow middle and a mover inside one is
-  never pushed out; `addCircle` pushes radially from wherever the mover is,
-  including dead centre, so it has no inside to be trapped in.
+- **Prefer a hull to a box for anything round.** A box has corners a child
+  catches on, and a mesh collider is a shell round a hollow middle that a mover
+  inside is never pushed out of; a hull of the drawn shape is filled and
+  follows it, so it has no inside to be trapped in.
 - **`topIsAbsolute` only when the answer really differs with height.** The
   turret shaft *narrows* upward (2.2140 at its foot, 2.0500 at its top), so the
   widest stone a child can reach is at her feet and one radius covers every

@@ -867,12 +867,35 @@ function* rescueTier(
  */
 function missedTheCastle(route: SolvedRailRoute, detail: string): RailRouteUnsolvable {
   const { report } = route;
+  const nearest = nearestApproachToTheCastle(route);
   return new CruiserMissedTheCastle(
     `every closed loop the search found missed the castle (${report.satisfyRejects} ` +
       `solved loop(s) rejected by crossesTheCastle over ${report.startPoseCount} start ` +
-      `poses), ${detail}`,
+      `poses; the reported loop came nearest at (${nearest.x.toFixed(1)}, ${nearest.z.toFixed(1)})), ${detail}`,
     report,
   );
+}
+
+/**
+ * Where a loop that missed came nearest the castle's middle, sampled every
+ * metre along it — said in the refusal, so a reader can see how far off the
+ * loops ran (on seed 4, 40-70 m: no one plot stood between them and the castle,
+ * which is why the refusal carries no place for the layout to nudge).
+ */
+function nearestApproachToTheCastle(route: SolvedRailRoute): { readonly x: number; readonly z: number } {
+  const point: Vec2 = { x: 0, z: 0 };
+  let best = { x: 0, z: 0 };
+  let bestDistance = Infinity;
+  const steps = Math.max(1, Math.ceil(route.length));
+  for (let i = 0; i < steps; i += 1) {
+    route.pointAt((i / steps) * route.length, point);
+    const d = Math.hypot(point.x - BUILDING_CENTRE_X, point.z - BUILDING_CENTRE_Z);
+    if (d < bestDistance) {
+      bestDistance = d;
+      best = { x: point.x, z: point.z };
+    }
+  }
+  return best;
 }
 
 /**

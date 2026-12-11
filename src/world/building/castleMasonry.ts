@@ -22,6 +22,7 @@ import {
   TOWER_ROOF_HEIGHT,
   TOWER_ROOF_OVERHANG,
 } from './layout';
+import { markSolidInstances } from './solidMarks';
 
 export { CASTLE_TURRET_FOOTPRINT_RADIUS } from './layout';
 
@@ -231,6 +232,12 @@ export interface TurretOptions {
    * worth having; one that hides the child from ten is not.
    */
   readonly withMast?: boolean;
+  /**
+   * What each turret's shaft and cone are solid as (#891): each a hull of its
+   * own drawing, one per turret (`solidMarks.ts`). The mast, finial and
+   * pennant are trimmings, out of reach above the cone.
+   */
+  readonly solidAs: string;
 }
 
 /**
@@ -336,6 +343,8 @@ export function buildCastleTurrets(options: TurretOptions): Group {
     mesh.instanceMatrix.needsUpdate = true;
     group.add(mesh);
   }
+  markSolidInstances(bodies, 'hull', options.solidAs);
+  markSolidInstances(roofs, 'hull', options.solidAs);
 
   return group;
 }

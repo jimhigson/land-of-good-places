@@ -1,19 +1,18 @@
-import { Box3, CatmullRomCurve3, Group, Raycaster, Vector3 } from 'three';
-import type { CollisionWorld, WallCollider } from '../Collision';
+import { Box3, CatmullRomCurve3, Group, Matrix4, Raycaster, Vector3 } from 'three';
 import type { InteriorControls } from '../building/Building';
 import type { CompanionSeat, Player, RideHolder } from '../../entities/Player';
 import { pressZone, type InteractZone } from '../interact';
 import { highlightObject } from '../highlight';
 import { createTortoise, type TortoiseHandle } from '../../art/models/reptiles';
 import type { ReptileProps } from './props';
+import { REPTILE_INNER_X, REPTILE_INNER_Z } from './shell';
+import { PLAYER_RADIUS } from '../../core/constants';
 import {
   REPTILE_HOUSE_FLOOR_Y,
   REPTILE_HOUSE_ORIGIN_X,
   REPTILE_HOUSE_ORIGIN_Z,
   TORTOISE_RIDE_LOOP,
   TORTOISE_RIDE_PARK,
-  TORTOISE_RIDE_PARK_HALF_LENGTH,
-  TORTOISE_RIDE_PARK_HALF_WIDTH,
   TORTOISE_RIDE_PICK_RADIUS,
   TORTOISE_RIDE_SCALE,
   TORTOISE_RIDE_SPEED,
@@ -48,45 +47,31 @@ import {
  * CONTROL rule: pressing left means go left — here it means get off and go
  * left, which is the same thing one frame later.
  *
- * **Solid when parked, scenery when walking.** Parked, the tortoise is a
- * drawn thing a child can lean on, so it is one `ReptileProps.wall` — a
- * filled capsule along its body, head included — at the parking spot
- * (keep-outs asserted like every other solid in the hall). Walking, she is
- * on it and nothing else is near it; the capsule comes out at boarding and
- * goes back at arrival — two collision edits per lap, not one per frame,
- * and the parking spot is never an invisible solid with no tortoise on it. The lap itself (`TORTOISE_RIDE_LOOP`) runs the ring and
+ * **Solid as drawn, parked or walking** (#891): the tortoise is one moving
+ * solid, posed by its own matrix at every step, so wherever it is drawn it is
+ * solid and the parking spot is clear floor the moment it leaves. Her body is
+ * out of the world while she rides (`Player.beginRide`). Its footprint at the
+ * parking spot — measured off the drawn tortoise standing there, never a
+ * figure for it — is held clear of the keep-outs like every other prop's: a
+ * figure missed its head, which poked 0.2 m into the doorway's keep-out and,
+ * once the tortoise was solid as drawn, pinned her against the door's right
+ * post 0.2 m short of the exit band (`check:doorframes`). The lap itself (`TORTOISE_RIDE_LOOP`) runs the ring and
  * the south opening, both wider than the tortoise by a stride; riding
  * bypasses collision, so a bed's kerb could not stop it anyway, which is why
  * the loop is proved against the layout's own path widths rather than trusted.
  */
 /**
- * How far from the parked capsule's line her shell's top is a place to stand:
- * the crown of the dome, within 0.15 m of its crest (`check:solids`).
+ * **A plan footprint as a capsule** — two hall-local ends and a half-width —
+ * along the longer side of a box: the ends half the shorter side in from the
+ * box's ends, so the capsule's round ends reach the box's.
  */
-const TORTOISE_DOME_HALF = 0.35;
-/**
- * …and how far along it from the crest: the dome falls away faster along her
- * length than across her back (0.12 m down 0.2 m along, 0.21 m down 0.4 m),
- * so her shell's top stops this far either side of its middle. Stood on out to
- * the parked capsule's ends, she stood 0.27 m over the drawn shell near its
- * tail (`check:solids`' drawn tops, the reptile house).
- */
-const TORTOISE_CROWN_ALONG = 0.25;
-
-/** How far past each end of the parked capsule's line its top runs — negative: short of them, to the crown alone. */
-function crownBeyond(front: LocalPoint, back: LocalPoint): number {
-  return TORTOISE_CROWN_ALONG - Math.hypot(back.x - front.x, back.z - front.z) / 2;
-}
-
-/** The parked capsule's two ends, hall-local: along the parking spot's facing, head end first. */
-function parkedCapsule(): [LocalPoint, LocalPoint] {
-  const yaw = (TORTOISE_RIDE_PARK.facing * Math.PI) / 180;
-  const dx = Math.sin(yaw) * TORTOISE_RIDE_PARK_HALF_LENGTH;
-  const dz = Math.cos(yaw) * TORTOISE_RIDE_PARK_HALF_LENGTH;
-  return [
-    { x: TORTOISE_RIDE_PARK.x + dx, z: TORTOISE_RIDE_PARK.z + dz },
-    { x: TORTOISE_RIDE_PARK.x - dx, z: TORTOISE_RIDE_PARK.z - dz },
-  ];
+function footprintCapsule(box: Box3): { readonly a: LocalPoint; readonly b: LocalPoint; readonly half: number } {
+  const cx = (box.min.x + box.max.x) / 2;
+  const cz = (box.min.z + box.max.z) / 2;
+  const hx = (box.max.x - box.min.x) / 2;
+  const hz = (box.max.z - box.min.z) / 2;
+  if (hx >= hz) return { a: { x: cx - (hx - hz), z: cz }, b: { x: cx + (hx - hz), z: cz }, half: hz };
+  return { a: { x: cx, z: cz - (hz - hx) }, b: { x: cx, z: cz + (hz - hx) }, half: hx };
 }
 
 /** What the ride reads of the frame's input: the two things that mean "off", wherever she is. */
@@ -100,6 +85,10 @@ const HOP_OFF_SIDE = 1.2;
 const HOP_OFF_UP = 3;
 /** Where she lands, beside the tortoise's flank, before the put-down rule has its say. */
 const DISMOUNT_BESIDE = 1.7;
+/** Whether her body stood at hall-local (x, z) is wholly inside the hall's walls. */
+function inTheHall(x: number, z: number): boolean {
+  return Math.abs(x) <= REPTILE_INNER_X - PLAYER_RADIUS && Math.abs(z) <= REPTILE_INNER_Z - PLAYER_RADIUS;
+}
 /**
  * **How far behind her seat her companion sits on the shell**, metres: past her
  * back (she reaches 0.44 m behind her seat, measured on the seated rig) and on
@@ -113,7 +102,6 @@ export class TortoiseRide {
   readonly tortoise: TortoiseHandle;
   private readonly root: Group;
   private readonly props: ReptileProps;
-  private readonly collision: CollisionWorld;
   private readonly controls: InteriorControls;
   private readonly loop: CatmullRomCurve3;
   private readonly length: number;
@@ -131,16 +119,10 @@ export class TortoiseRide {
   private along = 0;
   private phase = 0;
   private yaw = (TORTOISE_RIDE_PARK.facing * Math.PI) / 180;
-  /** The parked capsule's handle in the collision world, or `null` while it is out walking. */
-  private bay: WallCollider | null = null;
-  private readonly parkedSolid: ReptileProps['solids'][number];
-  /** The top of her shell, world `y` in the flat hall: the parked solid's top, every time it is added. */
-  private readonly shellTop: number;
 
-  constructor(root: Group, props: ReptileProps, collision: CollisionWorld, controls: InteriorControls) {
+  constructor(root: Group, props: ReptileProps, controls: InteriorControls) {
     this.root = root;
     this.props = props;
-    this.collision = collision;
     this.controls = controls;
     this.tortoise = createTortoise(2024, TORTOISE_RIDE_SCALE);
     this.tortoise.root.name = 'reptile.tortoise-ride';
@@ -166,16 +148,19 @@ export class TortoiseRide {
     );
     this.length = this.loop.getLength();
 
-    const [front, back] = parkedCapsule();
-    // To the top of her shell — the drawn tortoise, a real height — and stood
-    // on only on the crown of its dome (`TORTOISE_DOME_HALF`), not out over her head and tail.
-    this.shellTop = shell.max.y; // flat-ok: the same box the seat above is set from; the hall is flat (floor y 0, off the sphere)
-    collision.toppedSquare(crownBeyond(front, back), () =>
-      this.props.wall('the tortoise ride, parked', front, back, TORTOISE_RIDE_PARK_HALF_WIDTH, this.shellTop, TORTOISE_DOME_HALF),
-    );
-    this.parkedSolid = this.props.solids[this.props.solids.length - 1]!;
-    this.bay = this.parkedSolid.handle as WallCollider;
     this.park();
+    // Its footprint parked, as drawn: the tortoise's own box in the hall's
+    // frame, standing in its bay.
+    root.updateMatrixWorld(true);
+    const parked = new Box3().setFromObject(this.tortoise.root).applyMatrix4(new Matrix4().copy(root.matrixWorld).invert());
+    const footprint = footprintCapsule(parked);
+    this.props.wall('the tortoise ride, parked', footprint.a, footprint.b, footprint.half);
+    // On the physics world (#891): the tortoise as drawn, posed by its own
+    // matrix at every step — parked or on its lap — and made here, parked,
+    // so it starts in its bay rather than wherever it was drawn before. Her
+    // body is out of the world while she rides it (`Player.beginRide`), so
+    // it never carries her by pushing.
+    props.moving('the tortoise ride', this.tortoise.root, 'hull');
   }
 
   attachPlayer(player: Player): void {
@@ -186,9 +171,9 @@ export class TortoiseRide {
     return this.riding;
   }
 
-  /** Back in its bay with its capsule registered — for the check. */
+  /** Back in its bay — for the check. */
   get parked(): boolean {
-    return !this.walking && this.bay !== null;
+    return !this.walking;
   }
 
   /** "Hop on!" — from the chip, or from `/tortoise-ride` once she is in the hall. */
@@ -199,10 +184,6 @@ export class TortoiseRide {
     this.walking = true;
     this.riding = true;
     this.along = 0;
-    if (this.bay !== null) {
-      this.collision.removeWall(this.bay);
-      this.bay = null;
-    }
     player.beginRide(this.holder);
     this.place(0);
     return true;
@@ -268,9 +249,17 @@ export class TortoiseRide {
     // Beside its flank, on the side away from the ring's middle — the beds and
     // Noodle's kerb are inboard of the ring, the open floor outboard — and
     // `endRide`'s put-down rule moves her from there if that spot is not clear.
+    // **Unless that side is through the hall's wall**: by its bay the lap runs
+    // a stride inside the south wall, and the outboard spot there was past it.
+    // The rule's nearest spot that fitted was then outside the hall, on its
+    // floor slab's lip, and the hop off carried her over its edge into the
+    // void (#891, check:exits). The inboard flank is always the hall's floor.
     const sideX = Math.cos(this.yaw);
     const sideZ = -Math.sin(this.yaw);
-    const outward = sideX * this.at.x + sideZ * this.at.z >= 0 ? 1 : -1;
+    const awayFromMiddle = sideX * this.at.x + sideZ * this.at.z >= 0 ? 1 : -1;
+    const outward = inTheHall(this.at.x + sideX * awayFromMiddle * DISMOUNT_BESIDE, this.at.z + sideZ * awayFromMiddle * DISMOUNT_BESIDE)
+      ? awayFromMiddle
+      : -awayFromMiddle;
     player.endRide({
       x: REPTILE_HOUSE_ORIGIN_X + this.at.x + sideX * outward * DISMOUNT_BESIDE,
       y: REPTILE_HOUSE_FLOOR_Y,
@@ -313,32 +302,13 @@ export class TortoiseRide {
     this.player?.setRidePose(this.seatWorld.x, this.seatWorld.y, this.seatWorld.z, this.yaw);
   }
 
-  /** Back at the parking spot: the tortoise parks, the disc comes back, she gets off at the stand. */
+  /** Back at the parking spot: the tortoise parks, and she gets off at the stand. */
   private arrive(): void {
     const rider = this.riding;
     this.riding = false;
     this.walking = false;
     this.along = 0;
     this.park();
-    const [front, back] = parkedCapsule();
-    // Back as she was parked: to the top of her shell, stood on only on its
-    // dome. (Re-added with no top at all, she came back from her first lap
-    // an infinitely tall pillar.)
-    this.bay = this.collision.kinded('the tortoise ride, parked', () =>
-      this.collision.toppedSquare(crownBeyond(front, back), () => this.collision.toppedNarrow(TORTOISE_DOME_HALF, () =>
-        this.collision.addWall(
-          REPTILE_HOUSE_ORIGIN_X + front.x,
-          REPTILE_HOUSE_ORIGIN_Z + front.z,
-          REPTILE_HOUSE_ORIGIN_X + back.x,
-          REPTILE_HOUSE_ORIGIN_Z + back.z,
-          TORTOISE_RIDE_PARK_HALF_WIDTH,
-          this.shellTop,
-          false,
-          true,
-        ),
-      )),
-    );
-    this.parkedSolid.handle = this.bay;
     const player = this.player;
     if (!player || !rider) return;
     player.endRide({

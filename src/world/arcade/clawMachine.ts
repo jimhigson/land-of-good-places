@@ -1,5 +1,5 @@
 import { CanvasTexture, Group, Object3D, Plane, Quaternion, Raycaster, Sprite, SpriteMaterial, Vector2, Vector3, type Mesh } from 'three';
-import type { BoxCollider, CollisionWorld } from '../Collision';
+import type { Physics, Solid } from '../../physics/Physics';
 import type { Player, RideHolder } from '../../entities/Player';
 import type { IsoCamera } from '../../core/IsoCamera';
 import type { FrameContext } from '../../core/types';
@@ -24,9 +24,6 @@ import {
   CLAW_GLASS_MIN_X,
   CLAW_GLASS_MIN_Z,
   CLAW_GLASS_TOP_Y,
-  CLAW_MACHINE_HALF_X,
-  CLAW_MACHINE_HALF_Z,
-  CLAW_MACHINE_TOP_Y,
   CLAW_PIT_FLOOR_Y,
   CLAW_PLAY_MAX_X,
   CLAW_PLAY_MAX_Z,
@@ -66,21 +63,20 @@ import { ARCADE_CLAW_MACHINE, ARCADE_CLAW_STAND, ARCADE_CLAW_YAW, ARCADE_FLOOR_Y
 
 // ------------------------------------------------------------ in the room
 
-/** The claw machine as `furnishArcadeRoom` stood it: its model and its collider. */
+/** The claw machine as `furnishArcadeRoom` stood it: its model and its solid. */
 export interface ClawMachinePlaced {
   readonly model: ClawMachineModel;
   /** The model's root, placed and turned in the room. */
   readonly placed: Group;
-  readonly collider: BoxCollider;
+  readonly solid: Solid;
 }
 
 /**
  * **Stands the machine in the room, solid.** Its model at
- * `ARCADE_CLAW_MACHINE`, and one filled box over its whole footprint to its
- * top — the contract says nothing pokes out of that box at any height — the
- * cabinets' own collider shape.
+ * `ARCADE_CLAW_MACHINE`, solid as one box round its cabinet — the contract
+ * says nothing pokes out of that box at any height.
  */
-export function placeClawMachine(roomRoot: Group, collision: CollisionWorld): ClawMachinePlaced {
+export function placeClawMachine(roomRoot: Group, physics: Physics): ClawMachinePlaced {
   const model = createClawMachine();
   const placed = new Group();
   placed.name = 'arcade-claw-machine';
@@ -90,22 +86,12 @@ export function placeClawMachine(roomRoot: Group, collision: CollisionWorld): Cl
   // Its parts move: a handle, so nothing ever freezes or batches them (`world/staticFreeze.ts`).
   for (const node of movingParts(model)) node.userData['clawMachine'] = 'moves';
   roomRoot.add(placed);
-  // `addBox` turns by the angle of the box's local +X from world +X as
-  // `atan2(z, x)` measures it — the cabinets' conversion (`room.ts`).
-  const collider = collision.kinded('arcade claw machine', () =>
-    collision.addBox(
-      ARCADE_ORIGIN_X + ARCADE_CLAW_MACHINE.x,
-      ARCADE_ORIGIN_Z + ARCADE_CLAW_MACHINE.z,
-      CLAW_MACHINE_HALF_X,
-      CLAW_MACHINE_HALF_Z,
-      Math.atan2(-Math.sin(ARCADE_CLAW_YAW), Math.cos(ARCADE_CLAW_YAW)),
-      0,
-      ARCADE_FLOOR_Y + CLAW_MACHINE_TOP_Y,
-      false,
-      true,
-    ),
-  );
-  return { model, placed, collider };
+  // Solid as drawn: the cabinet, glass box and all, as one box in its own
+  // frame. The claw, its rail, carriage and cable, the stick, the button and
+  // the chute's flap move behind the glass, and every one of them is inside
+  // this box.
+  const solid = physics.solid(model.body, 'box', 'arcade claw machine');
+  return { model, placed, solid };
 }
 
 function movingParts(model: ClawMachineModel): Object3D[] {
@@ -131,7 +117,7 @@ const JOYSTICK_LEAN = 0.45;
 /** What `Arcade` hands the game: the camera, the room it is solved in, and where the screen's words go. */
 export interface ClawMachineDeps {
   readonly roomRoot: Group;
-  readonly collision: CollisionWorld;
+  readonly physics: Physics;
   readonly camera: IsoCamera;
 }
 
@@ -218,7 +204,7 @@ export class ClawMachine {
     this.prizeSprite.visible = false;
     model.root.add(this.prizeSprite);
     this.sights = sightMarks(model);
-    this.camera = new ClawCamera({ hall: deps.roomRoot, collision: deps.collision, camera: deps.camera, seeThrough: model.glass });
+    this.camera = new ClawCamera({ hall: deps.roomRoot, physics: deps.physics, camera: deps.camera, seeThrough: model.glass });
     this.her = { position: new Vector3(), facing: 0, riding: false, group: model.root, topHeight: 2 };
     this.playZone = this.buildPlayZone();
     this.dropZone = this.buildDropZone();

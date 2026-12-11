@@ -49,17 +49,17 @@ import './headless-canvas.mjs';
 import { Ray, Vector3 } from 'three';
 import { buildHeadlessPark } from './park-harness.mts';
 import { NavGrid, MAX_ROUTE_WAYPOINTS } from '../src/world/NavGrid.ts';
-import { CollisionWorld } from '../src/world/Collision.ts';
+import { Physics } from '../src/physics/Physics.ts';
+import { CharacterBody } from '../src/physics/CharacterBody.ts';
+import { capMesh } from '../src/world/terrain.ts';
 import { pickWalkablePoint } from '../src/world/pickWalkable.ts';
 import { circleBoundary, PARK_BOUNDARY, type ParkBoundary } from '../src/world/boundary.ts';
 import {
   CAMERA_PITCH_DEGREES,
   HOTEL_PLAY_RADIUS,
   PLAYER_MAX_SPEED,
-  PLAYER_RADIUS,
 } from '../src/core/constants.ts';
-import { damp } from '../src/core/mathUtils.ts';
-import { JUMP_APEX_HEIGHT } from '../src/entities/Player.ts';
+import { PLAYER_PUT_DOWN } from '../src/entities/Player.ts';
 import { LOBBY, mezzanineWalkConnectors } from '../src/world/hotel/layout.ts';
 
 const failures: string[] = [];
@@ -71,16 +71,11 @@ const check = (ok: boolean, what: string): void => {
 const park = buildHeadlessPark();
 
 // The lobby's own play bounds, exactly as `Hotel.boundTo` sets them.
-park.world.collision.setPlayBounds(
-  circleBoundary(HOTEL_PLAY_RADIUS, LOBBY.originX, LOBBY.originZ),
-);
+const lobbyBounds = circleBoundary(HOTEL_PLAY_RADIUS, LOBBY.originX, LOBBY.originZ);
 
-const navGrid = new NavGrid(
-  park.world.collision,
-  PLAYER_RADIUS,
-  JUMP_APEX_HEIGHT,
-  () => park.world.building.surfaces.connectors,
-);
+// Her own lattice (`playerNavGrid`'s body and connectors), on the park's
+// physics world, bounded by the lobby.
+const navGrid = new NavGrid(park.world.physics, PLAYER_PUT_DOWN, lobbyBounds, park.world.routeConnectors);
 
 // ---------------------------------------------------------------- the plan
 // Everything below is derived from LOBBY's own declaration. If a flight
@@ -106,6 +101,11 @@ const curveMouths = paths.slice(0, 2).map((path) => {
 // that the (cell, level) lattice can climb its ramp slices in any lane
 // (Decision 11 — a ramp joins its levels by being walkable, no declaration
 // needed), so a route may ascend it a stride away from the declared path.
+// Measured along the route's legs, not only at its waypoints: a climb straight
+// up the flight is one leg, and string-pulling leaves its two waypoints on the
+// landing and the gallery either side of the rectangle (#891, where the
+// physics world's treads carry the route up the flight with no connector
+// spliced in). A point inside the rectangle itself, no margin, counts.
 const straightRect = {
   minX: plan.straight.centreX - plan.straight.walkWidth / 2,
   maxX: plan.straight.centreX + plan.straight.walkWidth / 2,
@@ -121,8 +121,8 @@ const floorPoint = world(0, LOBBY.halfZ - 4);
 const landingPoint = world(0, (plan.landing.maxZ + plan.straight.frontZ) / 2);
 /** Floor just past the gallery's front balustrade, right below its edge. */
 const overRail = world(6, plan.maxZ + 1.2);
-/** Walk-through floor under the arch, visible from the camera through it. */
-const archPoint = world(0, plan.landing.maxZ - 1.5);
+/** Walk-through floor under the arch, 1.5 m in under the landing; see probe 6 for which x. */
+const archZ = plan.landing.maxZ - 1.5;
 
 const DECK_Y = plan.height;
 const LANDING_Y = plan.landing.height;
@@ -147,26 +147,36 @@ function route(
   to: { x: number; z: number },
   toY: number,
 ): Route {
-  const count = navGrid.findRoute(from.x, from.z, fromY, to.x, to.z, toY, park.sample, out);
+  const count = navGrid.findRoute(from.x, from.z, fromY, to.x, to.z, toY, out);
   const endX = count > 0 ? (out[(count - 1) * 2] ?? NaN) : from.x;
   const endZ = count > 0 ? (out[(count - 1) * 2 + 1] ?? NaN) : from.z;
   let viaCurveMouth = false;
   let viaStraight = false;
   const points: { x: number; z: number }[] = [];
+  const inStraight = (wx: number, wz: number, margin: number): boolean => {
+    const lx = wx - LOBBY.originX;
+    const lz = wz - LOBBY.originZ;
+    return (
+      lx >= straightRect.minX - margin &&
+      lx <= straightRect.maxX + margin &&
+      lz >= straightRect.minZ - margin &&
+      lz <= straightRect.maxZ + margin
+    );
+  };
   for (let i = 0; i < count; i += 1) {
     const wx = out[i * 2] ?? NaN;
     const wz = out[i * 2 + 1] ?? NaN;
     points.push({ x: wx, z: wz });
     if (curveMouths.some((m) => Math.hypot(wx - m.x, wz - m.z) <= 1.6)) viaCurveMouth = true;
-    const lx = wx - LOBBY.originX;
-    const lz = wz - LOBBY.originZ;
-    if (
-      lx >= straightRect.minX - 0.6 &&
-      lx <= straightRect.maxX + 0.6 &&
-      lz >= straightRect.minZ - 0.6 &&
-      lz <= straightRect.maxZ + 0.6
-    ) {
-      viaStraight = true;
+    if (inStraight(wx, wz, 0.6)) viaStraight = true;
+    const previous = points[i - 1];
+    if (previous && !viaStraight) {
+      const length = Math.hypot(wx - previous.x, wz - previous.z);
+      const samples = Math.ceil(length / 0.1);
+      for (let k = 1; k < samples && !viaStraight; k += 1) {
+        const t = k / samples;
+        if (inStraight(previous.x + (wx - previous.x) * t, previous.z + (wz - previous.z) * t, 0)) viaStraight = true;
+      }
     }
   }
   return {
@@ -183,9 +193,10 @@ function route(
 }
 
 /**
- * Walks a route's smoothed waypoints with the real resolver and the player's
- * own ground damp — the flesh of the walk, not the graph of it. Returns the
- * body's final position, or where it wedged when a leg could not be finished.
+ * Walks a route's smoothed waypoints with her own body (`CharacterBody`, her
+ * size and her rules, on the park's physics world) — the flesh of the walk,
+ * not the graph of it. Returns the body's final position, or where it wedged
+ * when a leg could not be finished.
  *
  * Exists because a route can be valid end-to-end while a *leg* of it is
  * unwalkable: the lattice crossed the grand flight's unstamped flank
@@ -201,38 +212,38 @@ function walkRoute(
   r: Route,
 ): { x: number; z: number; y: number; wedgedAt: number } {
   const dt = 1 / 60;
-  const position = new Vector3(from.x, fromY, from.z);
-  let wedgedAt = -1;
-  for (let leg = 0; leg < r.points.length; leg += 1) {
-    const wp = r.points[leg]!;
-    let arrived = false;
-    for (let step = 0; step < 60 * 12; step += 1) {
-      const dx = wp.x - position.x;
-      const dz = wp.z - position.z;
-      const planar = Math.hypot(dx, dz);
-      if (planar < 0.4) {
-        arrived = true;
+  const physics = park.world.physics;
+  const body = new CharacterBody(physics, { radius: PLAYER_PUT_DOWN.radius, height: PLAYER_PUT_DOWN.height }, 'check:nav-routes walk');
+  try {
+    const start = body.floorBelow(from.x, fromY + 1, from.z, 3);
+    if (!start) return { x: from.x, z: from.z, y: NaN, wedgedAt: 0 };
+    body.place(start.x, start.y, start.z);
+    let wedgedAt = -1;
+    for (let leg = 0; leg < r.points.length; leg += 1) {
+      const wp = r.points[leg]!;
+      let arrived = false;
+      for (let step = 0; step < 60 * 12; step += 1) {
+        const dx = wp.x - body.feet.x;
+        const dz = wp.z - body.feet.z;
+        const planar = Math.hypot(dx, dz);
+        if (planar < 0.4) {
+          arrived = true;
+          break;
+        }
+        const speed = Math.min(PLAYER_MAX_SPEED, planar / dt);
+        body.velocity.set((dx / planar) * speed, 0, (dz / planar) * speed);
+        body.move(dt);
+        physics.step(dt);
+      }
+      if (!arrived) {
+        wedgedAt = leg;
         break;
       }
-      const stride = Math.min(PLAYER_MAX_SPEED * dt, planar);
-      park.world.collision.resolveMovement(
-        position,
-        (dx / planar) * stride,
-        (dz / planar) * stride,
-        PLAYER_RADIUS,
-        0,
-        dt,
-      );
-      const floor = park.sample(position.x, position.z, position.y);
-      position.y = damp(position.y, floor, 0.04, dt);
-      if (position.y - floor > 0.5) position.y = floor;
     }
-    if (!arrived) {
-      wedgedAt = leg;
-      break;
-    }
+    return { x: body.feet.x, z: body.feet.z, y: body.feet.y, wedgedAt };
+  } finally {
+    body.dispose();
   }
-  return { x: position.x, z: position.z, y: position.y, wedgedAt };
 }
 
 function assertRoute(
@@ -300,7 +311,7 @@ assertRoute(
 // gallery's east lane beside the grand flight. The route was valid — and its
 // smoothed chord cut across the landing beside the flight's ramp, wedging the
 // walk against the gallery rail at 3.84 m (see `walkRoute`'s header). So the
-// smoothed waypoints are *walked*, with the resolver and the ground damp, and
+// smoothed waypoints are *walked*, by her own body on the physics world, and
 // the body must genuinely arrive on the gallery. Proven red by taking
 // `navStamped` off the grand flight's flanks: wedged on leg 18 at
 // (2.8, 3.84, −5.7) local, exactly the live symptom.
@@ -324,6 +335,10 @@ assertRoute(
   );
 }
 
+// What a tap's pick asks for the floor under a point: her lattice's own floors,
+// as `TapNavigator` asks it.
+const floors = (x: number, z: number, y: number): number => navGrid.floorBelow(x, z, y);
+
 // A tap ray exactly as the game casts one: backed out along the iso camera's
 // own offset, aimed at the target.
 function isoRayAt(target: Vector3): Ray {
@@ -338,7 +353,7 @@ function isoRayAt(target: Vector3): Ray {
   const target = new Vector3(deckPoint.x, DECK_Y, deckPoint.z);
   const hit = new Vector3();
   // Infinity: the lobby is an open-topped room, everything in it is visible.
-  const found = pickWalkablePoint(isoRayAt(target), park.sample, Infinity, hit);
+  const found = pickWalkablePoint(isoRayAt(target), floors, Infinity, hit);
   check(
     found && Math.abs(hit.y - DECK_Y) <= 0.62 && Math.hypot(hit.x - deckPoint.x, hit.z - deckPoint.z) <= 1.2,
     `pick from the floor lands on the gallery's top (hit ${found ? `(${hit.x.toFixed(1)}, ${hit.y.toFixed(2)}, ${hit.z.toFixed(1)})` : 'nothing'}, wanted y ≈ ${DECK_Y})`,
@@ -350,23 +365,58 @@ function isoRayAt(target: Vector3): Ray {
 // 3.84 m above it. The ray genuinely passes through the archway (it enters
 // below the soffit); only the pick's own march could get this wrong, and
 // did — the unbounded version answered y = 3.84 here.
+//
+// Which ray is *through* the arch is asked of the drawn world, not assumed:
+// the east curve's balustrade stands between the camera and the arch's
+// middle, and its rail is drawn (and solid, #891) — a ray at x = 0 meets the
+// rail at 3.96 m before it reaches the arch, so its pick rightly stops on the
+// rail. The target is the first point across the arch, from the middle
+// westward (away from the camera's side), whose ray's first meeting with
+// anything solid is the floor under the landing; finding none is a failure
+// of the probe, not a pass.
 {
-  const target = new Vector3(archPoint.x, 0, archPoint.z);
-  const hit = new Vector3();
-  const found = pickWalkablePoint(isoRayAt(target), park.sample, Infinity, hit);
-  check(
-    found && Math.abs(hit.y - FLOOR_Y) <= 0.3 && Math.hypot(hit.x - archPoint.x, hit.z - archPoint.z) <= 1.2,
-    `pick through the arch lands on the walk-through floor (hit ${found ? `(${hit.x.toFixed(1)}, ${hit.y.toFixed(2)}, ${hit.z.toFixed(1)})` : 'nothing'}, wanted y ≈ 0)`,
-  );
+  const physics = park.world.physics;
+  const firstHit = (ray: Ray): { y: number; x: number; z: number } | null => {
+    let best: { toi: number; y: number; x: number; z: number } | null = null;
+    physics.world.intersectionsWithRay(new physics.R.Ray(ray.origin, ray.direction), 200, true, (h) => {
+      if (!best || h.timeOfImpact < best.toi) {
+        const at = ray.origin.clone().addScaledVector(ray.direction, h.timeOfImpact);
+        best = { toi: h.timeOfImpact, x: at.x, y: at.y, z: at.z };
+      }
+      return true;
+    });
+    return best;
+  };
+  let target: Vector3 | null = null;
+  const tried: string[] = [];
+  for (let lx = 0; lx >= plan.landing.minX / 2; lx -= 0.5) {
+    const candidate = new Vector3(world(lx, archZ).x, 0, world(lx, archZ).z);
+    const meets = firstHit(isoRayAt(candidate));
+    tried.push(`x=${lx}: ${meets ? meets.y.toFixed(2) : 'nothing'}`);
+    if (meets && Math.abs(meets.y - FLOOR_Y) <= 0.05 && Math.hypot(meets.x - candidate.x, meets.z - candidate.z) <= 0.1) {
+      target = candidate;
+      break;
+    }
+  }
+  check(target !== null, `CONTROL: a ray from the camera reaches the floor under the arch with nothing in its way (first solid met, by target x local: ${tried.join(', ')})`);
+  if (target) {
+    const hit = new Vector3();
+    const found = pickWalkablePoint(isoRayAt(target), floors, Infinity, hit);
+    check(
+      found && Math.abs(hit.y - FLOOR_Y) <= 0.3 && Math.hypot(hit.x - target.x, hit.z - target.z) <= 1.2,
+      `pick through the arch lands on the walk-through floor at x = ${(target.x - LOBBY.originX).toFixed(1)} local (hit ${found ? `(${hit.x.toFixed(1)}, ${hit.y.toFixed(2)}, ${hit.z.toFixed(1)})` : 'nothing'}, wanted y ≈ 0)`,
+    );
+  }
 }
 
 // ---------------------------------------------------------- the boundary band
 //
-// `NavGrid.rebuild` blocks the boundary band by stamping `outline()`'s
-// segments at the walker's radius rather than asking `distanceToEdge` per
-// cell (189 ms of every lattice build, measured). That rewrite decides where
-// a child may walk, so it is held to the per-cell rule here on every run: a
-// lattice on a colliders-free world, every cell centre (the lattice's own,
+// `NavGrid` blocks the boundary band by stamping `outline()`'s segments at
+// the walker's radius rather than asking `distanceToEdge` per cell (189 ms of
+// every lattice build, measured). That rewrite decides where a child may
+// walk, so it is held to the per-cell rule here on every run: a lattice on a
+// world of bare ground (the planet's cap, nothing standing on it), every cell
+// centre (the lattice's own,
 // via `forEachCellCentre` — a re-derived layout compared different points and
 // reported 104 phantom disagreements once), against
 // `!contains || distanceToEdge < walkerRadius`. Exact on the park's spline,
@@ -384,24 +434,24 @@ function isoRayAt(target: Vector3): Ray {
     },
   ];
   for (const { name, boundary, tolerance } of bandCases) {
-    const empty = new CollisionWorld();
-    empty.setPlayBounds(boundary);
-    const grid = new NavGrid(empty, PLAYER_RADIUS, JUMP_APEX_HEIGHT);
+    const bare = new Physics();
+    const ground = capMesh(boundary.extent, 4, 8);
+    bare.addStatic(bare.R.ColliderDesc.trimesh(ground.vertices, ground.indices), 'ground');
+    const grid = new NavGrid(bare, PLAYER_PUT_DOWN, boundary);
+    const radius = PLAYER_PUT_DOWN.radius;
     let cells = 0;
     let blockedByRule = 0;
     const bad: string[] = [];
-    grid.forEachCellCentre(
-      () => 0,
-      (x, z, blocked) => {
-        cells += 1;
-        const d = boundary.distanceToEdge(x, z);
-        const ruleBlocked = !boundary.contains(x, z) || d < PLAYER_RADIUS;
-        if (ruleBlocked) blockedByRule += 1;
-        if (ruleBlocked !== blocked && Math.abs(d - PLAYER_RADIUS) > tolerance) {
-          bad.push(`(${x.toFixed(2)}, ${z.toFixed(2)}) d=${d.toFixed(4)} rule=${ruleBlocked} lattice=${blocked}`);
-        }
-      },
-    );
+    grid.forEachCellCentre((x, z, blocked) => {
+      cells += 1;
+      const d = boundary.distanceToEdge(x, z);
+      const ruleBlocked = !boundary.contains(x, z) || d < radius;
+      if (ruleBlocked) blockedByRule += 1;
+      if (ruleBlocked !== blocked && Math.abs(d - radius) > tolerance) {
+        bad.push(`(${x.toFixed(2)}, ${z.toFixed(2)}) d=${d.toFixed(4)} rule=${ruleBlocked} lattice=${blocked}`);
+      }
+    });
+    bare.dispose();
     const verdict = bad.length === 0 && cells > 0 && blockedByRule > 0;
     console.log(
       `  ${verdict ? 'ok  ' : 'FAIL'} boundary band, ${name}: ${cells} cell centres, ${blockedByRule} blocked by the ` +

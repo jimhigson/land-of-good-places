@@ -10,7 +10,8 @@ import { playSecretDoor, playSecretThunk } from '../../ui/chime';
 import { bookcaseCentre, bookInstances, bookSpot, READABLE_PROUD, StackFader, type PlacedBook } from './furnish';
 import { LIBRARY_SECRET_BOOK, LIBRARY_SECRET_BOOKCASE, type LocalPoint } from './layout';
 import { libraryDenGap } from './shell';
-import type { BoxFootprint, BoxWalls, LibraryProps } from './props';
+import type { Mover } from '../../physics/Physics';
+import type { BoxFootprint, LibraryProps, LibraryStandable } from './props';
 
 /**
  * **The secret shelf's leaf** (#719, plan Step 12) — the bookcase a child
@@ -30,16 +31,19 @@ import type { BoxFootprint, BoxWalls, LibraryProps } from './props';
  * have swung it out into the room, 1.9 m across stack-2-1 and through the
  * puller.)
  *
- * ## Two collider states, both registered at construction
+ * ## Solid as drawn, on every frame of the swing (#891)
  *
- * The shut leaf is `bookcase west-2`, the name every existing hook knows; the
- * open one is {@link SECRET_LEAF_OPEN}. Both go through `LibraryProps.box`, so
- * both footprints are held clear of every stand spot the moment the room is
- * built, and the open set is detached at once. **The shut set holds for the
- * whole swing**, so she can never walk through a half-open leaf, and the swap
- * is one frame, on landing — there is no state in which the drawn leaf is
- * hollow (Decision 23). `openInstantly` is the guard's road (Decision 24):
- * found in the den with the leaf shut, it is open with no sound and no sweep.
+ * The leaf is one moving solid made from its drawing ({@link SecretLeaf.solid},
+ * `Physics.movingSolid`), so shut, mid-swing and open it is solid exactly
+ * where it is drawn — there is no state in which the drawn leaf is hollow
+ * (Decision 23). Its two resting footprints — shut, `bookcase west-2`, the
+ * name every existing hook knows; open, {@link SECRET_LEAF_OPEN} — go through
+ * `LibraryProps.box`, so both are held clear of every stand spot the moment
+ * the room is built. **Under the old engine the shut box held the doorway for
+ * the whole swing; now the doorway opens as the drawn leaf swings out of it**,
+ * away from her and into the den. `openInstantly` is the guard's road
+ * (Decision 24): found in the den with the leaf shut, it is open with no
+ * sound and no sweep.
  *
  * ## What she sees
  *
@@ -52,7 +56,7 @@ import type { BoxFootprint, BoxWalls, LibraryProps } from './props';
  * slowing to the thunk — and the book eases home.
  */
 
-/** The open leaf's solid, by name: the shut one keeps its case's (`bookcase west-2`). */
+/** The open leaf's footprint, by name: the shut one keeps its case's (`bookcase west-2`). */
 export const SECRET_LEAF_OPEN = 'the secret shelf, open';
 
 /** How far the pull book slides out, metres, and over how long. */
@@ -63,7 +67,7 @@ export const SWING_SECONDS = 1.6;
 /**
  * Where the swing ends: a quarter turn, flat against the den's south wall.
  * **The one owner of the turn**: the drawn leaf lands here, and the open
- * collider is the shut one turned this far about the hinge
+ * footprint is the shut one turned this far about the hinge
  * ({@link turnedAboutHinge}), so neither can land without the other.
  */
 export const SWING_END = Math.PI / 2;
@@ -80,8 +84,8 @@ const STAR_WINK_GLOW = 1.2;
 /**
  * **A footprint turned `angle` about the hinge**, room-local, `angle` in the
  * leaf's own `rotation.y` sense: the box that covers the drawn leaf at that
- * turn, exactly as the shut footprint covers it at 0. The open collider is
- * the shut footprint turned {@link SWING_END}.
+ * turn, exactly as the shut footprint covers it at 0. The open footprint is
+ * the shut one turned {@link SWING_END}.
  */
 export function turnedAboutHinge(box: BoxFootprint, hinge: LocalPoint, angle: number): BoxFootprint {
   const dx = box.x - hinge.x;
@@ -111,9 +115,14 @@ export class SecretLeaf {
   /** The two footprints, room-local: the shut case where an ordinary one stands, and the open leaf along the den's south wall. */
   readonly shutFootprint: BoxFootprint;
   readonly openFootprint: BoxFootprint;
-  /** The two collider sets, both registered through props; exactly one is in the world at any time. */
-  readonly shutColliders: BoxWalls;
-  readonly openColliders: BoxWalls;
+  /**
+   * **The leaf's solid** (#891): the drawn case, its books and the pull book,
+   * one moving solid turning with it on its hinge — shut, mid-swing and open,
+   * it is solid exactly where it is drawn, and nowhere else.
+   */
+  readonly solid: Mover;
+  /** Its height: the top a jump lands on, shut or open. */
+  private readonly height: number;
   /**
    * The open leaf's fade, built on the **open** footprint: it stands between
    * the camera and a child in the den, and it can never fire while the leaf is
@@ -121,7 +130,6 @@ export class SecretLeaf {
    */
   readonly fader: StackFader;
 
-  private readonly props: LibraryProps;
   private readonly bookHome: Vector3;
   private readonly twinkleMaterial: SpriteMaterial;
   /** The star on the pull book's spine, its own paint, and its glow at rest (the kit's). */
@@ -135,7 +143,6 @@ export class SecretLeaf {
   private slide = 0;
 
   constructor(props: LibraryProps, roomRoot: Group, books: readonly PlacedBook[]) {
-    this.props = props;
     const spec = LIBRARY_SECRET_BOOKCASE;
     const model = createLibrarySecretLeaf();
     const { length, depth, height } = model.size;
@@ -204,15 +211,20 @@ export class SecretLeaf {
       z: hingeAt.z - this.bookHome.x * Math.sin(yaw) + this.bookHome.z * Math.cos(yaw),
     };
 
-    // Both collider states, keep-out checked as they go down; the open one
-    // taken out at once. Shut, the case stands where an ordinary one would;
-    // open, it is that box turned the swing's own quarter about the hinge.
+    // Both of its resting footprints, keep-out checked as they go down. Shut,
+    // the case stands where an ordinary one would; open, it is that box turned
+    // the swing's own quarter about the hinge. Neither is a solid: the leaf is.
     const centre = bookcaseCentre(spec);
     this.shutFootprint = { x: centre.x, z: centre.z, facing: spec.facing, halfLength: length / 2, halfDepth: depth / 2 };
     this.openFootprint = turnedAboutHinge(this.shutFootprint, hingeAt, SWING_END);
-    this.shutColliders = props.box(`bookcase ${spec.id}`, this.shutFootprint, height);
-    this.openColliders = props.box(SECRET_LEAF_OPEN, this.openFootprint, height);
-    props.detach(this.openColliders);
+    this.height = height;
+    props.box(`bookcase ${spec.id}`, this.shutFootprint, height, Number.NaN, false);
+    props.box(SECRET_LEAF_OPEN, this.openFootprint, height, Number.NaN, false);
+    // Solid as drawn (#891): the leaf itself, turning with it on its hinge —
+    // shut, mid-swing and open alike, so it is never hollow and never
+    // somewhere it is not drawn. It swings away from her, into the den, which
+    // is shut away behind it until it does.
+    this.solid = props.moving('the secret shelf', this.leaf, 'box');
 
     const fading: Material[] = [...model.materials, bookMaterial, ...ownPaint];
     this.fader = new StackFader(
@@ -225,12 +237,27 @@ export class SecretLeaf {
     );
   }
 
-  /** Landed open: the open set is in the world and the shut one out. */
+  /**
+   * **The top the leaf rests with** — the shut case's, under its own name, or
+   * the open leaf's along the den's south wall (`SECRET_LEAF_OPEN`) — or null
+   * while it swings, when its top is moving and nowhere to measure a landing.
+   */
+  get standable(): LibraryStandable | null {
+    if (this.state === 'swinging') return null;
+    const open = this.state === 'open';
+    return {
+      what: open ? SECRET_LEAF_OPEN : `bookcase ${LIBRARY_SECRET_BOOKCASE.id}`,
+      top: this.height,
+      footprint: open ? this.openFootprint : this.shutFootprint,
+    };
+  }
+
+  /** Landed open: the leaf lies along the den's south wall. */
   get open(): boolean {
     return this.state === 'open';
   }
 
-  /** Mid-swing: the shut set still holds, the leaf is turning. */
+  /** Mid-swing: the leaf is turning on its hinge, solid where it is drawn. */
   get swinging(): boolean {
     return this.state === 'swinging';
   }
@@ -257,7 +284,7 @@ export class SecretLeaf {
    * One frame: the twinkle while shut; the slide and the swing while
    * swinging — the angle is `SWING_END · (1 − (1 − u)³)` with `u` the swing's
    * own clock, monotone and never past `SWING_END`; on `u ≥ 1` the landing,
-   * which is the one frame the colliders swap; and the book easing home after.
+   * the leaf at rest open; and the book easing home after.
    */
   update(dt: number, elapsed: number): void {
     const shut = this.state === 'shut';
@@ -280,7 +307,7 @@ export class SecretLeaf {
   /**
    * **Open, now, silently** — the guard's road (plan Decision 24), and the way
    * a `/library?at=` link into the den, or a save restored there, finds the
-   * leaf: no creak, no swing through anyone, the colliders swapped this frame.
+   * leaf: no creak, no swing through anyone, open this frame.
    */
   openInstantly(): void {
     if (this.state === 'open') return;
@@ -296,17 +323,13 @@ export class SecretLeaf {
     this.tau = 0;
     this.slide = 0;
     this.setAngle(0);
-    this.props.detach(this.openColliders);
-    this.props.attach(this.shutColliders);
     this.pullBook.position.z = this.bookHome.z;
   }
 
-  /** The landing: exactly `SWING_END`, the one-frame swap of the colliders, and the thunk if it was a swing. */
+  /** The landing: exactly `SWING_END`, and the thunk if it was a swing. */
   private land(sound: boolean): void {
     this.setAngle(SWING_END);
     this.state = 'open';
-    this.props.detach(this.shutColliders);
-    this.props.attach(this.openColliders);
     if (sound) playSecretThunk();
   }
 

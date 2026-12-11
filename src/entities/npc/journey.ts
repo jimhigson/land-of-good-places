@@ -1,15 +1,13 @@
-import { NavGrid, MAX_ROUTE_WAYPOINTS } from '../../world/NavGrid';
+import { NavGrid, MAX_ROUTE_WAYPOINTS, type RouteConnector } from '../../world/NavGrid';
 import { ROUTE_PRIORITY, RouteRequest, type RouteScheduler } from '../../world/routeScheduler';
 import { ARRIVE_RADIUS, WAYPOINT_RADIUS } from '../TapNavigator';
 import { PARK_BOUNDARY, type ParkBoundary } from '../../world/boundary';
-import { PLAYER_RADIUS } from '../../core/constants';
-import { JUMP_APEX_HEIGHT } from '../Player';
+import { PLAYER_PUT_DOWN } from '../Player';
 import { SPACE_GARDEN, type SpaceId } from '../../world/spaces';
 import { castleFloorFor } from '../../world/building/floors';
 import { castleFloorBounds } from '../../world/building/floorBounds';
-import type { CollisionWorld } from '../../world/Collision';
+import type { Physics } from '../../physics/Physics';
 import type { GroundSampler } from '../Player';
-import type { LevelConnector } from '../../world/building/surfaces';
 import type { Rng } from '../../core/mathUtils';
 import { NPC_WALK_SPEED } from './NpcCharacter';
 import type { Attraction } from './attractions';
@@ -51,8 +49,8 @@ import { castlePortals, portalToward, type Portal } from './portals';
  * over the garden's floor and over the castle's, so a child rounds a tree the
  * same way the player does and stays that way as the pathfinder is tuned.
  *
- * The player's own grid cannot simply be shared, because it follows
- * `collision.playBounds` — which is the *player's* space, swapped as they walk
+ * The player's own grid cannot simply be shared, because it follows the
+ * *player's* space (`playBoundsAt` where she stands), which changes as she walks
  * through a door. A park child planning while the player is indoors would be
  * routed on the castle's lattice.
  *
@@ -178,9 +176,9 @@ function boundaryFor(space: SpaceId): ParkBoundary | null {
   if (space === SPACE_GARDEN) return PARK_BOUNDARY;
   const floor = castleFloorFor(space);
   if (floor) {
-    // The same edge `Building.boundTo` hands `setPlayBounds`, asked of its one
-    // owner (`castleFloorBounds`) rather than copied. Taken from the floor's
-    // own origin rather than captured from the collision world, so the child's
+    // The same edge `playBoundsAt` gives the floor, asked of its one owner
+    // (`castleFloorBounds`) rather than copied. Taken from the floor's own
+    // origin rather than from where the player happens to be, so the child's
     // lattice covers the floor whether or not the player has ever been on it —
     // and **per floor** since the split, because the three plates no longer
     // share a coordinate system and one edge can no longer stand for all of
@@ -198,9 +196,9 @@ function boundaryFor(space: SpaceId): ParkBoundary | null {
  * An interface rather than the class directly, because a driver's *decisions*
  * are testable without a park. `scripts/trace-npc-driver.mts` drives real
  * `WanderDriver`s over a synthetic 5x5 waypoint grid with **no
- * `CollisionWorld` at all** — its own header says so: "no collision, because
+ * physics world at all** — its own header says so: "no collision, because
  * collision is not what a driver decides" — and building a `NavGrid` lattice
- * needs a collision world and a park boundary. That script asks whether a
+ * needs a physics world and a park boundary. That script asks whether a
  * child gets wedged and whether the activity budgets hold, and neither
  * question wants a quarter of a million lattice cells behind it.
  *
@@ -264,24 +262,21 @@ export class JourneyPlanner implements RoutePlanner {
    */
   private insideCount = 0;
 
-  private readonly collision: CollisionWorld;
+  private readonly physics: Physics;
   private readonly sample: GroundSampler;
-  private readonly connectors: () => readonly LevelConnector[];
-  private readonly bridgeCovers: (x: number, z: number) => boolean;
+  private readonly connectors: () => readonly RouteConnector[];
   /** Every attraction in the world, in every space. See `attractions.ts`. */
   readonly attractions: readonly Attraction[];
 
   constructor(
-    collision: CollisionWorld,
+    physics: Physics,
     sample: GroundSampler,
-    connectors: () => readonly LevelConnector[],
-    bridgeCovers: (x: number, z: number) => boolean,
+    connectors: () => readonly RouteConnector[],
     attractions: readonly Attraction[],
   ) {
-    this.collision = collision;
+    this.physics = physics;
     this.sample = sample;
     this.connectors = connectors;
-    this.bridgeCovers = bridgeCovers;
     this.attractions = attractions;
     this.portals = castlePortals(sample);
   }
@@ -298,7 +293,7 @@ export class JourneyPlanner implements RoutePlanner {
     return this.gridFor(space);
   }
 
-  /** The ground sampler every grid here was built with — for the same caller. */
+  /** The walk-surface sampler the attractions and portals here were stood on — for the same caller. */
   get groundSampler(): GroundSampler {
     return this.sample;
   }
@@ -335,17 +330,15 @@ export class JourneyPlanner implements RoutePlanner {
     const boundary = boundaryFor(space);
     const grid = boundary
       ? new NavGrid(
-          this.collision,
+          this.physics,
           // The children are the same size as the player as far as the floor is
           // concerned; `NPC_RADIUS` is the push-apart radius, not the walker's.
-          // Planning at the player's width is also what makes "the same
+          // Planning at the player's body is also what makes "the same
           // pathfinding" true — a route the player could not walk is not the
           // player's route.
-          PLAYER_RADIUS,
-          JUMP_APEX_HEIGHT,
-          this.connectors,
-          this.bridgeCovers,
+          PLAYER_PUT_DOWN,
           boundary,
+          this.connectors,
         )
       : null;
     this.grids.set(space, grid);
@@ -417,7 +410,7 @@ export class JourneyPlanner implements RoutePlanner {
         request = new RouteRequest(ROUTE_PRIORITY.crowd, out);
         this.requests.set(out, request);
       }
-      routes.ask(request, grid, this.sample, startX, startZ, startY, goalX, goalZ, goalY);
+      routes.ask(request, grid, startX, startZ, startY, goalX, goalZ, goalY);
       if (request.status !== 'done') return -1;
       request.status = 'idle';
       return request.count;
@@ -426,7 +419,7 @@ export class JourneyPlanner implements RoutePlanner {
     const grid = this.gridFor(space);
     if (!grid) return 0;
     this.budget -= 1;
-    return grid.findRoute(startX, startZ, startY, goalX, goalZ, goalY, this.sample, out);
+    return grid.findRoute(startX, startZ, startY, goalX, goalZ, goalY, out);
   }
 
   forget(out: Float32Array): void {

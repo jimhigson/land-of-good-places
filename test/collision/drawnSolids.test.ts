@@ -1,313 +1,225 @@
 import { describe, expect, it } from 'vitest';
-import { Matrix4, Vector3 } from 'three';
-import { CollisionWorld, solidTopAt } from '../../src/world/Collision.ts';
-import type { ParkBoundary } from '../../src/world/boundary.ts';
-import { DrawnPlate } from '../../src/world/drawnPlate.ts';
+import { BoxGeometry, BufferGeometry, Float32BufferAttribute, Group, Mesh, MeshBasicMaterial, Vector3 } from 'three';
+import { Physics } from '../../src/physics/Physics';
+import { JUMP_SPEED } from '../../src/core/constants';
+import { bench, depthInto, frame, herBody, stand } from './physicsBench';
 
 /**
- * `CollisionWorld.addDrawn` and `DrawnPlate` (#832) — a solid and a floor read
- * off the matrix they are drawn with, without a park. Each case is set against
- * the geometry worked out by hand from the lean, and each has its control: the
- * same question of a plumb solid, which must answer as it always did.
+ * **A solid is where its mesh is drawn** (#832, on `Physics.solid` — #891).
+ * `Physics.solid` and `movingSolid` build a collider from the drawing's own
+ * triangles and the matrix it is drawn with, so a post drawn leaning is solid
+ * where it leans, its top is the drawn top, and a car that moves or tilts takes
+ * its solid with it. That is by construction now, which is exactly why it is
+ * asked outright: every case here is set against the geometry worked out by
+ * hand from the lean, and each has its control, the same question of a plumb
+ * drawing, which must answer as a plumb solid does.
  *
- * The park-wide question — does every kind match what is drawn, on every seed
- * — is `check:collider-fit`'s, not this file's.
+ * What they replace were a footprint plus a height, read back off the
+ * drawing's matrix, and the ways they could disagree with the mesh: the planner's foot and base, the
+ * gathered-query grid, a drawing that does not stand up. Her body has none of
+ * those, so none of their tests are carried over. `DrawnPlate`'s are in
+ * `drawnPlate.test.ts`. The park-wide question — does every kind match what is
+ * drawn, on every seed — is `check:collider-fit`'s, not this file's.
+ *
+ * The world here is bare: no ground, so a question about a top finds only the
+ * thing asked about, and what lies past its edge is nothing.
  */
 
 const DEG = Math.PI / 180;
+/** A probe the size of a ball 10 cm round: asked where its feet are, it is a point a hand's breadth up. */
+const SPOT = { radius: 0.1, height: 0.2 } as const;
 
-/** A drawing at `(x, y, z)` leaning `degrees` from plumb towards +x. */
-function leaningTowardsX(degrees: number, x = 0, y = 0, z = 0): Matrix4 {
-  return new Matrix4().makeRotationZ(-degrees * DEG).setPosition(x, y, z);
+/** A box drawn about its foot (the middle of its underside at the origin), leaning `degrees` towards +x, at `(x, y, z)`. */
+function leaningBox(width: number, height: number, depth: number, degrees: number, x = 0, y = 0, z = 0): Mesh {
+  const mesh = new Mesh(new BoxGeometry(width, height, depth), new MeshBasicMaterial());
+  mesh.geometry.translate(0, height / 2, 0);
+  mesh.rotation.z = -degrees * DEG;
+  mesh.position.set(x, y, z);
+  mesh.updateMatrixWorld(true);
+  return mesh;
 }
 
-/**
- * A world with no park edge to lean on: the default play bounds are the
- * checked-in park's, which a unit test has not loaded, and a push asks them.
- */
-function boundless(): CollisionWorld {
-  const world = new CollisionWorld();
-  const edge: ParkBoundary = {
-    contains: () => true,
-    distanceToEdge: () => 1e6,
-    area: Infinity,
-    perimeter: Infinity,
-    maxRadius: 1e6,
-    extent: { minX: -1e6, maxX: 1e6, minZ: -1e6, maxZ: 1e6 },
-    outline: () => [],
+/** Is a {@link SPOT} with its feet at `(x, feet, z)` clear of everything? */
+function clearAt(physics: Physics, x: number, feet: number, z = 0): boolean {
+  return physics.standsClear(SPOT, x, feet, z);
+}
+
+/** The top of whatever is under `(x, z)`, looked for from `from` over it: its height, and where in plan it was found. */
+function topAt(physics: Physics, x: number, z: number, from = 1.8): { x: number; y: number } | null {
+  const hit = physics.groundBelow(x, from, z, 4);
+  return hit ? { x: hit.x, y: hit.y } : null;
+}
+
+describe('a solid that leans is met where it is drawn', () => {
+  // A 0.4 m post 2 m tall leaning 30° towards +x: its section at height y is
+  // centred at x = y·tan 30° and is 0.2/cos 30° = 0.231 m either side of that
+  // along x, and 0.2 m either side across the lean.
+  const post = (degrees: number): Physics => {
+    const physics = new Physics();
+    physics.solid(leaningBox(0.4, 2, 0.4, degrees), 'box', 'post');
+    return physics;
   };
-  world.setPlayBounds(edge);
-  return world;
-}
 
-/** How deep a body of `radius` stands in anything solid, her feet at `feet`. */
-function depth(world: CollisionWorld, x: number, z: number, feet: number, radius = 0.3): number {
-  return world.deepestSolidOverlap(new Vector3(x, feet, z), radius, 0, undefined, 0, feet);
-}
-
-describe('addDrawn: a solid that leans is met where it is drawn', () => {
-  it('stands plumb exactly where addCircle would', () => {
-    const drawn = boundless();
-    drawn.addDrawn(leaningTowardsX(0, 4, 0, -2), { shape: 'circle', radius: 0.2, top: 2 });
-    const plain = boundless();
-    plain.addCircle(4, -2, 0.2, 2, false, true);
-    for (const [x, feet] of [
-      [4.45, 0],
-      [4.55, 0],
-      [4.45, 1.2],
-      [3.6, 0.5],
-    ] as const) {
-      expect(depth(drawn, x, -2, feet)).toBeCloseTo(depth(plain, x, -2, feet), 12);
-    }
-  });
-
-  it('meets a body at her feet where the drawn post is at that height', () => {
-    // A 0.2 m post leaning 30° towards +x: its section at height y is centred
-    // at x = y·tan 30°, and is an ellipse 0.2/cos 30° = 0.231 m along x.
-    const world = boundless();
-    world.addDrawn(leaningTowardsX(30), { shape: 'circle', radius: 0.2, top: 2 });
-    // At her feet on the ground, a body at 0.6 is clear of it (0.231 + 0.3 < 0.6)…
-    expect(depth(world, 0.6, 0, 0)).toBe(0);
-    // …and a metre up the post's section has come over to x = 0.577: she is in it.
-    expect(depth(world, 0.6, 0, 1)).toBeGreaterThan(0.45);
-    // The slant cut is longer than the post is wide: 0.52 m out is 0.011 m in.
-    expect(depth(world, 0.52, 0, 0)).toBeCloseTo(0.2 / Math.cos(30 * DEG) + 0.3 - 0.52, 2);
-    // Across the lean it is the post's own width: 0.52 m out sideways is clear.
-    expect(depth(world, 0, 0.52, 0)).toBe(0);
+  it('is in the way at the height it has leant over to, and not at her feet', () => {
+    const leaning = post(30);
+    // At her feet the post is at the origin and a body at 0.6 is well clear of it…
+    expect(clearAt(leaning, 0.6, 0)).toBe(true);
+    // …and nine tenths of a metre up the section has come over to x = 0.52, reaching 0.75: she is in it.
+    expect(clearAt(leaning, 0.6, 0.9)).toBe(false);
+    // The slant cut is wider than the post is: at the ball's height a body 0.35 out is in it, 0.5 out is not.
+    expect(clearAt(leaning, 0.35, 0)).toBe(false);
+    expect(clearAt(leaning, 0.5, 0)).toBe(true);
+    // Across the lean it is the post's own width: 0.52 m out sideways is clear, even where it has leant over.
+    expect(clearAt(leaning, 0.577, 0.9, 0.52)).toBe(true);
+    expect(clearAt(leaning, 0.577, 0.9, 0.2)).toBe(false);
   });
 
   it('control: the same post plumb is in the same place at every height', () => {
-    const world = boundless();
-    world.addDrawn(leaningTowardsX(0), { shape: 'circle', radius: 0.2, top: 2 });
-    expect(depth(world, 0.6, 0, 1)).toBe(0);
-    expect(depth(world, 0.52, 0, 0)).toBe(0);
-  });
-
-  it('pushes her out of the section at her feet, not the footprint at its foot', () => {
-    const world = boundless();
-    world.addDrawn(leaningTowardsX(30), { shape: 'circle', radius: 0.2, top: 2 });
-    const body = new Vector3(0.75, 1, 0);
-    world.resolve(body, 0.3, 0, Infinity, undefined, 0, 1);
-    // Out of the section centred at tan 30° = 0.577, reaching 0.231 along x: to 0.577 + 0.231 + 0.3.
-    expect(body.x).toBeCloseTo(Math.tan(30 * DEG) + 0.2 / Math.cos(30 * DEG) + 0.3, 3);
-    expect(body.z).toBe(0);
-  });
-
-  it('has a top square to its lean, over the drawn top face only', () => {
-    // A box 2 m long (local x) leaning 20° towards +x, its top 1 m up its axis:
-    // the top's middle is at x = sin 20°, y = cos 20°, and the face falls away
-    // at tan 20° per metre along x; drawn, it reaches ±cos 20° in plan.
-    const lean = 20 * DEG;
-    const world = boundless();
-    world.addDrawn(leaningTowardsX(20), { shape: 'box', halfX: 1, halfZ: 0.5, top: 1 });
-    const midX = Math.sin(lean);
-    const midY = Math.cos(lean);
-    expect(world.highestTopAt(midX, 0, Infinity)).toBeCloseTo(midY, 9);
-    expect(world.highestTopAt(midX + 0.9, 0, Infinity)).toBeCloseTo(midY - Math.tan(lean) * 0.9, 9);
-    expect(world.highestTopAt(midX - 0.9, 0, Infinity)).toBeCloseTo(midY + Math.tan(lean) * 0.9, 9);
-    // Past the face's drawn edge (cos 20° = 0.940 out) there is no top, though
-    // the box's cut at its foot reaches 1/cos 20° = 1.064 there.
-    expect(world.highestTopAt(midX + 0.97, 0, Infinity)).toBe(-Infinity);
-    expect(world.highestTopAt(midX - 0.97, 0, Infinity)).toBe(-Infinity);
-  });
-
-  it('control: a plumb drawing has a level top, wherever on the planet it stands', () => {
-    const world = boundless();
-    const box = world.addDrawn(new Matrix4().makeTranslation(60, 3, 10), { shape: 'box', halfX: 3, halfZ: 1, top: 1.2 });
-    expect(solidTopAt(box, 57.5, 10)).toBe(4.2);
-    expect(solidTopAt(box, 62.5, 10)).toBe(4.2);
-  });
-
-  it('is found by a gathered query wherever its section is, not only over its foot', () => {
-    // Enough colliders that queries gather from the grid (`GATHER_MIN_SOLIDS`),
-    // and a post leaning 45° whose section six metres up stands six metres over.
-    const world = boundless();
-    for (let i = 0; i < 60; i += 1) world.addCircle(-200 - i * 3, -200, 0.3, 2, false, true);
-    world.addDrawn(leaningTowardsX(45), { shape: 'circle', radius: 0.3, top: 12 });
-    expect(depth(world, 6, 0, 6)).toBeGreaterThan(0.5);
-    expect(depth(world, 0, 0, 6)).toBe(0);
-  });
-
-  it('refuses a drawing that does not stand up', () => {
-    const world = boundless();
-    expect(() => world.addDrawn(new Matrix4().makeRotationZ(Math.PI), { shape: 'circle', radius: 0.2, top: 1 })).toThrow();
-  });
-
-  // A 1 m crate drawn about its middle, as three.js's BoxGeometry is, leaning
-  // 20° towards +x with its foot on the ground at the origin: the drawing's
-  // origin is 0.5 m up its axis, at x = 0.5·sin 20° = 0.171. Its horizontal
-  // section is 0.5 / cos 20° = 0.532 m either side of the axis along x — on the
-  // ground −0.532…0.532, half-way up −0.361…0.703.
-  const middleOfCrate = (): Matrix4 => leaningTowardsX(20, 0.5 * Math.sin(20 * DEG), 0.5 * Math.cos(20 * DEG), 0);
-  const crate = { shape: 'box', halfX: 0.5, halfZ: 0.5, top: 0.5 } as const;
-
-  it('plans round its drawn foot, where it is told the foot is', () => {
-    const world = boundless();
-    world.addDrawn(middleOfCrate(), { ...crate, foot: -0.5, base: -0.5 });
-    // The planner's section is the one on the ground…
-    expect(world.isClearCircle(0.6, 0, 0.05)).toBe(true);
-    // …and it is planned round at all: a base at the foot is no underside, so
-    // the crate is not banded and skipped.
-    expect(world.isClearCircle(-0.5, 0, 0.05)).toBe(false);
-  });
-
-  it('control: told nothing, the planner reads the section at the origin, half-way up', () => {
-    const world = boundless();
-    world.addDrawn(middleOfCrate(), crate);
-    expect(world.isClearCircle(0.6, 0, 0.05)).toBe(false);
-    expect(world.isClearCircle(-0.5, 0, 0.05)).toBe(true);
-  });
-
-  it('refuses a base below its foot, which would drop it out of planning', () => {
-    const world = boundless();
-    expect(() => world.addDrawn(middleOfCrate(), { ...crate, base: -0.5 })).toThrow(/below the foot/);
-  });
-
-  it('names both fixes when it refuses: give the foot, or leave the base out of a sunk solid', () => {
-    const world = boundless();
-    // A leg drawn about its middle, sunk 0.15 m into its footing: its foot is right, its base below it.
-    const refusal = ((): string => {
-      try {
-        world.addDrawn(middleOfCrate(), { ...crate, foot: -0.35, base: -0.5 });
-      } catch (error) {
-        return String(error);
-      }
-      return 'no refusal';
-    })();
-    expect(refusal).toMatch(/give `foot`/);
-    expect(refusal).toMatch(/leave `base` out/);
-    // And the second fix is accepted: base left out, it stands on the ground and is planned round.
-    world.addDrawn(middleOfCrate(), { ...crate, foot: -0.35 });
-    expect(world.isClearCircle(0, 0, 0.05)).toBe(false);
+    const plumb = post(0);
+    expect(clearAt(plumb, 0.6, 0.9)).toBe(true);
+    expect(clearAt(plumb, 0.35, 0)).toBe(true);
+    expect(clearAt(plumb, 0.25, 0)).toBe(false);
+    expect(clearAt(plumb, 0.25, 0.9)).toBe(false);
   });
 });
 
-describe('addMovingDrawn / moveDrawn: a body that moves, read off its drawing as it goes', () => {
-  // A train car's tub, in its own frame: 1.64 m across (local x), 2.6 m
-  // long (local z), its rim 1.06 m up, its base 0.5 m under its datum.
-  const tub = { shape: 'box', halfX: 0.82, halfZ: 1.3, top: 1.06, base: -0.5 } as const;
+describe('a solid that leans has the drawn top, square to its lean', () => {
+  // A slab 2 m long (local x) leaning 20° towards +x, its top 1 m up its axis:
+  // the top's middle is at x = sin 20°, y = cos 20°, and the face falls away at
+  // tan 20° per metre along x; drawn, it reaches ±cos 20° in plan.
+  const LEAN = 20 * DEG;
+  const midX = Math.sin(LEAN);
+  const midY = Math.cos(LEAN);
 
-  it('control: plumb, it is addMovingBox at the same place', () => {
-    const drawn = boundless();
-    const box = drawn.addMovingDrawn(new Matrix4().makeTranslation(5, 0, -3), tub);
-    const plain = boundless();
-    plain.addMovingBox(5, -3, 0.82, 1.3, 0, 1.06, -0.5);
-    for (const [x, z, feet] of [
-      [5.9, -3, 0],
-      [6.2, -3, 0.5],
-      [5, -1.6, 0],
-      [5.5, -2, 1.2],
-    ] as const) {
-      expect(depth(drawn, x, z, feet)).toBeCloseTo(depth(plain, x, z, feet), 12);
+  it('reads the drawn plane over the drawn top face, and nothing beyond its edge', () => {
+    const physics = new Physics();
+    physics.solid(leaningBox(2, 1, 1, 20), 'box', 'slab');
+    for (const [offset, label] of [[0, 'middle'], [0.9, 'high side'], [-0.9, 'low side'], [0.4, 'quarter']] as const) {
+      const top = topAt(physics, midX + offset, 0);
+      expect(top, label).not.toBeNull();
+      // The plane through the top's middle, falling at tan 20° towards +x, read where the look found it.
+      expect(top!.y, label).toBeCloseTo(midY - Math.tan(LEAN) * (top!.x - midX), 3);
     }
-    expect(solidTopAt(box, 5.4, -2.5)).toBeCloseTo(1.06, 12);
+    // Past the drawn edge on the side it leans towards, nothing: the foot reaches
+    // further than the top does there, but the top is the top.
+    expect(topAt(physics, midX + 0.97, 0)).toBeNull();
+  });
+
+  it('control: a plumb drawing has a level top, wherever on the planet it stands', () => {
+    const physics = new Physics();
+    const slab = new Mesh(new BoxGeometry(6, 1.2, 2), new MeshBasicMaterial());
+    slab.position.set(60, 3.6, 10);
+    slab.updateMatrixWorld(true);
+    physics.solid(slab, 'box', 'slab');
+    // Radial look-downs from 1 m over it, which lean 15° out there — a level top reads level from any of them.
+    expect(topAt(physics, 57.5, 10, 4.5)!.y).toBeCloseTo(4.2, 2);
+    expect(topAt(physics, 62.5, 10, 4.5)!.y).toBeCloseTo(4.2, 2);
+  });
+});
+
+describe('a solid that moves is where its drawing goes', () => {
+  // A train car's tub, in its own frame: 1.64 m across (local x), 2.6 m long
+  // (local z), its rim 1.06 m up, its base 0.5 m under its datum.
+  const car = (): Group => {
+    const group = new Group();
+    const tub = new Mesh(new BoxGeometry(1.64, 1.56, 2.6), new MeshBasicMaterial());
+    tub.geometry.translate(0, 0.28, 0);
+    group.add(tub);
+    return group;
+  };
+
+  it('control: plumb, its top is its rim over the whole tub', () => {
+    const physics = new Physics();
+    const group = car();
+    group.position.set(5, 0, -3);
+    group.updateMatrixWorld(true);
+    physics.movingSolid(group, 'box', 'car');
+    physics.step();
+    for (const [x, z] of [[5.4, -2.5], [4.5, -3.8], [5, -3]] as const) {
+      expect(topAt(physics, x, z)!.y, `${x}, ${z}`).toBeCloseTo(1.06, 2);
+    }
   });
 
   it('moved to a leaning drawing, has the drawn top under her and the drawn side at her feet', () => {
     // Leant 26° towards +x, as a car is at seed 6's Bluebell Halt.
-    const world = boundless();
-    const box = world.addMovingDrawn(new Matrix4().makeTranslation(1e5, 0, 1e5), tub);
-    const drawing = leaningTowardsX(26, 2, 0.3, 0);
-    world.moveDrawn(box, drawing, tub);
-    for (const [lx, lz] of [
-      [0, 0],
-      [0.7, 1.1],
-      [-0.7, -1.1],
-    ] as const) {
-      const p = new Vector3(lx, 1.06, lz).applyMatrix4(drawing);
-      expect(world.highestTopAt(p.x, p.z, Infinity)).toBeCloseTo(p.y, 9);
+    const physics = new Physics();
+    const group = car();
+    physics.movingSolid(group, 'box', 'car');
+    group.position.set(2, 0.3, 0);
+    group.rotation.z = -26 * DEG;
+    group.updateMatrixWorld(true);
+    physics.step();
+    for (const local of [new Vector3(0, 1.06, 0), new Vector3(0.7, 1.06, 1.1), new Vector3(-0.7, 1.06, -1.1)]) {
+      const p = local.clone().applyMatrix4(group.matrixWorld);
+      const top = topAt(physics, p.x, p.z, p.y + 0.5);
+      expect(top, `${local.toArray()}`).not.toBeNull();
+      // The drawn rim's plane, read where the look found it: 26° off level.
+      // flat-ok: a point on a drawn plane against the plane's own slope, in a world with no ground under it
+      expect(top!.y - p.y, `${local.toArray()}`).toBeCloseTo(-Math.tan(26 * DEG) * (top!.x - p.x), 2);
     }
-    // At the drawn rim's own height the section's +x side is where the
-    // drawn side is there: a body just inside it is in, just outside it out.
-    const rim = new Vector3(0.82, 0.8, 0).applyMatrix4(drawing);
-    expect(depth(world, rim.x - 0.31, rim.z, rim.y)).toBeGreaterThan(0);
-    expect(depth(world, rim.x + 0.35, rim.z, rim.y)).toBe(0);
-    // The plumb box it used to be — level top through the middle — is not it.
-    const middle = new Vector3(0, 1.06, 0).applyMatrix4(drawing);
-    const edge = new Vector3(0.7, 1.06, 0).applyMatrix4(drawing);
-    expect(Math.abs(world.highestTopAt(edge.x, edge.z, Infinity) - middle.y)).toBeGreaterThan(0.3);
-  });
-
-  it('is passed by the planner, as any moving body is', () => {
-    const world = boundless();
-    world.addMovingDrawn(leaningTowardsX(10), tub);
-    expect(world.isClearCircle(0, 0, 0.3)).toBe(true);
-  });
-
-  it('moves only what addMovingDrawn registered', () => {
-    const world = boundless();
-    const still = world.addDrawn(new Matrix4(), { shape: 'box', halfX: 1, halfZ: 1, top: 1 }) as Parameters<CollisionWorld['moveDrawn']>[0];
-    expect(() => world.moveDrawn(still, new Matrix4(), tub)).toThrow(/only a body/);
-  });
-
-  it('a drawing it cannot read is refused in the name of whichever was called (#840 review)', () => {
-    const world = boundless();
-    const upsideDown = new Matrix4().makeRotationZ(Math.PI);
-    expect(() => world.addMovingDrawn(upsideDown, tub)).toThrow(/CollisionWorld\.addMovingDrawn:/);
-    const box = world.addMovingDrawn(new Matrix4(), tub);
-    expect(() => world.moveDrawn(box, upsideDown, tub)).toThrow(/CollisionWorld\.moveDrawn:/);
+    // At the drawn rim's own height the +x side is where it is drawn: a ball just inside it is in it, just outside it is out.
+    const side = new Vector3(0.82, 0.8, 0).applyMatrix4(group.matrixWorld);
+    const outward = new Vector3(Math.cos(26 * DEG), -Math.sin(26 * DEG), 0);
+    const inside = side.clone().addScaledVector(outward, -0.05);
+    const outside = side.clone().addScaledVector(outward, 0.25);
+    expect(clearAt(physics, inside.x, inside.y - SPOT.radius, inside.z)).toBe(false);
+    expect(clearAt(physics, outside.x, outside.y - SPOT.radius, outside.z)).toBe(true);
+    // The plumb tub it used to be — a level top through the middle — is not it.
+    const centre = new Vector3(0, 1.06, 0).applyMatrix4(group.matrixWorld);
+    const middle = topAt(physics, centre.x, centre.z, 3)!;
+    const edge = new Vector3(0.7, 1.06, 0).applyMatrix4(group.matrixWorld);
+    // flat-ok: two points on one drawn slab's own top, a metre apart, in a world with no ground under them
+    expect(Math.abs(topAt(physics, edge.x, edge.z, 3)!.y - middle.y)).toBeGreaterThan(0.3);
   });
 });
 
-describe('resolveMovement: her feet rising past a solid that leans over her', () => {
-  /** A thin wall along z leaning 45° towards +x — over a body standing on its +x side. */
-  function leaningWall(): CollisionWorld {
-    const world = boundless();
-    world.addDrawn(leaningTowardsX(45), { shape: 'capsule', x1: 0, z1: -3, x2: 0, z2: 3, halfThickness: 0.05, top: 3 });
-    return world;
-  }
+describe('a drawing with nothing to build a solid from is named, not dropped', () => {
+  it('a mesh with no triangles reports itself; a box does not', () => {
+    const physics = new Physics();
+    // Two vertices and no face: a drawing, but nothing to make a surface of.
+    const bare = new BufferGeometry().setAttribute('position', new Float32BufferAttribute([0, 0, 0, 1, 0, 0], 3));
+    physics.ownedBy('park', () => physics.solid(new Mesh(bare, new MeshBasicMaterial()), 'mesh', 'bare'));
+    physics.ownedBy('park', () => physics.solid(new Mesh(new BoxGeometry(1, 1, 1), new MeshBasicMaterial()), 'box', 'crate'));
+    physics.flush();
+    expect(physics.unbuildable).toEqual(['park: bare']);
+  });
+});
+
+describe('a solid that leans over her, from below', () => {
+  // A thin wall along z leaning 45° towards +x — over a body standing on its
+  // +x side. Its underside is the plane x = y + 0.07, so her crown, a body 3 m
+  // out, meets it 0.55 m up: a hop at 1.28 m is a rise she has no room for, and
+  // what the wall then does is slide her out along its underside.
+  const hop = (withWall: boolean): { apex: number; endX: number; into: number } => {
+    const { physics } = bench();
+    if (withWall) physics.solid(leaningBox(0.1, 8, 6, 45), 'box', 'leaning wall');
+    const her = herBody(physics);
+    stand(physics, her, 3, -0.02, 0);
+    const feet = her.feet.y;
+    her.vUp = JUMP_SPEED;
+    let apex = 0;
+    let into = 0;
+    for (let i = 0; i < 90; i += 1) {
+      frame(physics, her, 1 / 60);
+      // flat-ok: one body's rise over its own start, a metre of jump in a world with no ground to be a column of
+      apex = Math.max(apex, her.feet.y - feet);
+      into = Math.max(into, depthInto(physics, her));
+    }
+    return { apex, endX: her.feet.x, into };
+  };
 
   it('is met on the way up, not jumped through', () => {
-    // At her feet on the ground the wall is at x = 0 and she is clear of it at
-    // 0.4; a metre up it is at x = 1, the far side of her. Counted as travel,
-    // her feet's rise carries the wall's section across her in short pieces and
-    // she is pushed ahead of it, staying on her own side.
-    const world = leaningWall();
-    const body = new Vector3(0.4, 1, 0);
-    world.resolveMovement(body, 0, 0, 0.3, 0, Infinity, undefined, undefined, 0, 1, 1);
-    expect(body.x).toBeGreaterThan(1);
-  });
-
-  it('control: asked only where her feet end up, she is through it', () => {
-    const world = leaningWall();
-    const body = new Vector3(0.4, 1, 0);
-    world.resolveMovement(body, 0, 0, 0.3, 0, Infinity, undefined, undefined, 0, 1, 0);
-    expect(body.x).toBeCloseTo(0.4, 12);
-  });
-});
-
-describe('DrawnPlate: a floor read off its drawing', () => {
-  it('is the plane of the drawn top, over the drawn rectangle only', () => {
-    const lean = 22 * DEG;
-    const drawing = new Matrix4().makeRotationY(0.7).premultiply(new Matrix4().makeRotationZ(-lean)).setPosition(10, 2, -4);
-    const plate = new DrawnPlate(drawing, { halfX: 6, halfZ: 2, top: 0.4 });
-    for (const [lx, lz] of [
-      [0, 0],
-      [5.9, 1.9],
-      [-5.9, -1.9],
-      [3, -1],
-    ] as const) {
-      const p = new Vector3(lx, 0.4, lz).applyMatrix4(drawing);
-      expect(plate.covers(p.x, p.z)).toBe(true);
-      expect(plate.surfaceYAt(p.x, p.z)).toBeCloseTo(p.y, 9);
-    }
-    for (const [lx, lz] of [
-      [6.1, 0],
-      [0, 2.1],
-      [-6.1, 1],
-    ] as const) {
-      const p = new Vector3(lx, 0.4, lz).applyMatrix4(drawing);
-      expect(plate.covers(p.x, p.z)).toBe(false);
-    }
-  });
-
-  it('follows a drawing that moves', () => {
-    const drawing = new Matrix4().makeTranslation(0, 1, 0);
-    const plate = new DrawnPlate(() => drawing, { halfX: 1, halfZ: 1, top: 0.5 });
-    expect(plate.surfaceYAt(0, 0)).toBeCloseTo(1.5, 12);
-    drawing.makeRotationX(10 * DEG).setPosition(20, 3, 0);
-    expect(plate.covers(0, 0)).toBe(false);
-    expect(plate.covers(20, 0)).toBe(true);
-    expect(plate.surfaceY).toBeCloseTo(3 + 0.5 * Math.cos(10 * DEG), 12);
+    const under = hop(true);
+    const free = hop(false);
+    process.stderr.write(
+      `drawnSolids: hop under a 45 degree overhang: rose ${under.apex.toFixed(3)} m (no wall: ${free.apex.toFixed(3)} m), ` +
+        `ends at x ${under.endX.toFixed(3)} (no wall: ${free.endX.toFixed(3)}), deepest into it ${under.into.toFixed(4)} m\n`,
+    );
+    // Held back by it: a ceiling, not something she hops through to its far side.
+    expect(free.apex).toBeGreaterThan(1.1);
+    expect(under.apex).toBeLessThan(free.apex - 0.3);
+    // Out along its underside, never past it to the side it leans from, and never in it.
+    expect(under.endX).toBeGreaterThan(2.9);
+    expect(under.into).toBeLessThan(0.005);
   });
 });

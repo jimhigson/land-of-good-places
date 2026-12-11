@@ -28,14 +28,10 @@
  *
  * ## Solid, from the drawn shape
  *
- * {@link registerDoorFrameSolids} gives each post a box over its drawn
- * footprint (moss and all) to the lintel's top, which is what stands over it,
- * and the lintel a box **banded** from its underside to its top, so only a
- * flier ever meets it — a walker and a jump pass under, because every
- * lintel's underside is built over her head at a jump's apex (`Collision.ts`'s
- * `baseHeight`). Nothing about the frame is in the route lattice: the posts
- * stand where each wall's own collider already was, and a banded box is never
- * stamped.
+ * {@link doorFrameSolid} makes the baked frame solid as drawn — posts, moss,
+ * lintel and crest, its own triangles — so a walker and a jump pass under the
+ * lintel exactly where the drawing leaves room, because every lintel's
+ * underside is built over her head at a jump's apex.
  *
  * ## No face in a wall's plane
  *
@@ -43,8 +39,7 @@
  * gap edge is exactly where the hidden wall's end face was. So each room draws
  * its wall short of the gap by {@link doorFramePostWidth} — the post's own
  * width, asked of the kit — and the post's outer face meets the wall's end
- * face back to back (opposite normals never fight). The wall's **collider** is
- * untouched.
+ * face back to back (opposite normals never fight).
  */
 import { BackSide, BufferAttribute, Color, Group, Matrix4, Mesh, MeshBasicMaterial, type BufferGeometry, type Material } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -53,7 +48,7 @@ import { ART } from '../style/artPalette';
 import { DOORFRAMES_GLB_BASE64 } from '../assets/doorframesGlb';
 import { base64ToArrayBuffer, readGlbParts, type GlbPart } from '../style/glb';
 import { inkTint, markShared, outlineGeometry, solid, toonMaterial } from '../style/materials';
-import type { BoxCollider, CollisionWorld } from '../../world/Collision';
+import type { Physics, Solid } from '../../physics/Physics';
 
 /** The four interiors with a way out to the park, one style each. */
 export type DoorFrameStyle = 'hotel' | 'library' | 'reptile' | 'castle';
@@ -202,6 +197,11 @@ export interface DoorOpening {
 export interface DoorFrame {
   readonly style: DoorFrameStyle;
   readonly group: Group;
+  /**
+   * The frame as drawn — posts, lintel and crest baked into one mesh in
+   * {@link group} — which is what its physics solid is made of (#891).
+   */
+  readonly body: Mesh;
   readonly opening: DoorOpening;
   /** Each post's drawn footprint, in the same frame as the opening. */
   readonly posts: readonly { readonly minX: number; readonly maxX: number; readonly minZ: number; readonly maxZ: number }[];
@@ -319,8 +319,8 @@ function bakeFrame(parts: readonly PlacedPart[], name: string): { body: Mesh; ou
 
 /**
  * **Builds a frame round `opening`**, in the opening's own frame (the room's
- * local metres). Add `group` to the room; register the solids with
- * {@link registerDoorFrameSolids}.
+ * local metres). Add `group` to the room; make it solid with
+ * {@link doorFrameSolid}.
  */
 export function buildDoorFrame(style: DoorFrameStyle, opening: DoorOpening): DoorFrame {
   const k = kit(style);
@@ -367,6 +367,7 @@ export function buildDoorFrame(style: DoorFrameStyle, opening: DoorOpening): Doo
   return {
     style,
     group,
+    body: baked.body,
     opening,
     posts,
     clearHeight: k.seat,
@@ -377,68 +378,15 @@ export function buildDoorFrame(style: DoorFrameStyle, opening: DoorOpening): Doo
   };
 }
 
-/** The colliders {@link registerDoorFrameSolids} registered. */
-export interface DoorFrameSolids {
-  readonly posts: readonly BoxCollider[];
-  readonly lintel: BoxCollider;
-  readonly crest: BoxCollider;
-}
-
 /**
- * **The frame's solids**, in world metres: `originX`/`originZ` take the
- * frame's local metres to the world (the room's origin, `originY` its height). Each post a crisp box
- * over its drawn footprint to the lintel's top, which is what stands over it;
- * the lintel a box over the opening **banded** from its underside — inert to
- * a walk and to a jump, because the kit stands every lintel's underside over
- * her head at the top of one (`doorframes_build.py`'s `JUMP_HEAD`;
- * `check:doorframes` §5 runs the jumps) — and the crest a box banded over its
- * own drawn box.
+ * **The frame, solid as drawn** (#891): the baked frame's own triangles, so
+ * the opening between the posts and under the lintel stays open exactly as
+ * drawn. Made from `frame.body` at its world matrix when the physics world is
+ * next stepped, so the room must have added `frame.group` by then — every
+ * caller does, before it asks. Every room with a frame gets it from here.
  */
-export function registerDoorFrameSolids(collision: CollisionWorld, frame: DoorFrame, originX: number, originZ: number, originY = 0): DoorFrameSolids {
-  const floor = originY + frame.opening.floorY;
-  return collision.kinded('door frame', () => {
-    const posts = frame.posts.map((p) =>
-      collision.addBox(
-        originX + (p.minX + p.maxX) / 2,
-        originZ + (p.minZ + p.maxZ) / 2,
-        (p.maxX - p.minX) / 2,
-        (p.maxZ - p.minZ) / 2,
-        0,
-        0,
-        floor + frame.lintelTop,
-        false,
-        true,
-      ),
-    );
-    const lintel = collision.addBox(
-      originX + (frame.opening.minX + frame.opening.maxX) / 2,
-      originZ + frame.opening.z,
-      (frame.opening.maxX - frame.opening.minX) / 2,
-      frame.lintelHalfZ,
-      0,
-      0,
-      floor + frame.lintelTop,
-      false,
-      true,
-      floor + frame.clearHeight,
-    );
-    // The crest, banded over its own drawn box: out of every walker's and
-    // jumper's reach, there for a flier exactly where it is drawn.
-    const c = frame.crest;
-    const crest = collision.addBox(
-      originX + (c.minX + c.maxX) / 2,
-      originZ + (c.minZ + c.maxZ) / 2,
-      (c.maxX - c.minX) / 2,
-      (c.maxZ - c.minZ) / 2,
-      0,
-      0,
-      floor + c.top,
-      false,
-      true,
-      floor + c.bottom,
-    );
-    return { posts, lintel, crest };
-  });
+export function doorFrameSolid(physics: Physics, frame: DoorFrame): Solid {
+  return physics.solid(frame.body, 'mesh', 'door frame');
 }
 
 /**
@@ -462,7 +410,8 @@ export function drawnClearOfFrame(
 /** A frame as a room built it — what `check:doorframes` asks each room for. */
 export interface PlacedDoorFrame {
   readonly frame: DoorFrame;
-  readonly solids: DoorFrameSolids;
+  /** The frame's solid ({@link doorFrameSolid}), so a check can take it out and go red. */
+  readonly solid: Solid;
   /** The room's origin: the frame's local metres plus this are the world's. */
   readonly originX: number;
   readonly originZ: number;

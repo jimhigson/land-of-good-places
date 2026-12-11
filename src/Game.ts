@@ -8,8 +8,6 @@ import { InputSystem, PointerControls } from './core/input';
 import { isTouchDevice } from './core/device';
 import {
   CAMERA_ZOOM_STEP,
-  PLAYER_LONGEST_STEP,
-  PLAYER_RADIUS,
   VIEWMODEL_LAYER,
 } from './core/constants';
 import type { FrameContext, GameSystem } from './core/types';
@@ -39,7 +37,6 @@ import {
   WornJetpack,
   WornKeychain,
 } from './entities';
-import { JUMP_APEX_HEIGHT } from './entities/Player';
 import type { NavGrid } from './world/NavGrid';
 import { layHerLatticeNow, playerNavGrid } from './world/playerLattice';
 import { RouteScheduler } from './world/routeScheduler';
@@ -92,6 +89,7 @@ import { OwlLensFade } from './world/library/owlLensFade';
 import { LIBRARY_PLAYER_SEATS } from './world/library/layout';
 import { cullCrowdsFor } from './entities/npc/InstancedCrowd';
 import { chooseBridgeLevels } from './world/train/bridgeLod';
+import { playBoundsAt } from './world/spaceBounds';
 import { noteNpcViewCamera } from './entities/npc/simLod';
 
 /**
@@ -388,7 +386,7 @@ export class Game {
     // continued game left off (see `resolveSpawn`).
     const spawn = resolveSpawn(options.startPlace);
     this.perfStartPlace = options.startPlace?.space ?? null;
-    this.player = new Player(this.world.collision, this.camera, spawn);
+    this.player = new Player(this.world.physics, this.camera, spawn);
     this.engine.scene.add(this.player.group);
     // The building owns "how high is the ground?" from here on, so that its
     // decks, stairs and lift are all walkable.
@@ -403,7 +401,7 @@ export class Game {
     // …and the arcade's room (#791).
     this.world.arcade.adoptRestoredPlayer();
     this.bookGlance = new BookGlance(this.world.library);
-    this.storyCamera = new StoryCamera(this.world.library, this.world.collision, this.camera, this.player);
+    this.storyCamera = new StoryCamera(this.world.library, this.world.physics, this.camera, this.player);
     // `Player`'s constructor samples the terrain for its own height, which is
     // right for a fresh spawn and wrong for a restored one — she may have been
     // standing on a bridge, a deck or the fountain rim. Now that the building's
@@ -487,7 +485,7 @@ export class Game {
     // "into the backpack, please", not "walk to where the bunny is standing".
     // It follows the player's breadcrumb trail, so it must also be constructed
     // after `attachPlayer` installed the building's ground sampler.
-    this.parade = new Parade(this.player, this.world.collision, this.camera);
+    this.parade = new Parade(this.player, this.world, this.camera);
     this.engine.scene.add(this.parade.group);
     this.addSystem(this.parade);
     // Introduced to the park in one call: the hotel's beds, the castle's
@@ -507,33 +505,15 @@ export class Game {
     this.addSystem(this.heldBalloons);
 
     // The map a tapped walk is routed on (ORDER-OF-WORK 1.0). Built here, after
-    // `World`, because it bakes the *finished* collision world — everything
-    // solid is registered by the time World's constructor returns, and nothing
-    // is added afterwards. It does no work at all until the first walk asks for
-    // a route, and `CollisionWorld.revision` covers us if that ever stops being
-    // true. `PLAYER_RADIUS` and `JUMP_APEX_HEIGHT` are the player's own numbers
-    // rather than a second set: the lattice has to agree with the resolver
-    // about where she fits and with the auto-hop about which walls she clears.
-    // Before the lattice is ever baked, and for the same reason it is built
-    // here: the collision world is finished, so this is the one moment the
-    // whole park can be checked at once. It refuses to let a wall exist that
-    // the route planner would hop and the flight would not clear — the exact
-    // shape of bug that stranded a six-year-old against the 1.4 m wall at
-    // [3, 19] → [-4, 20]. See `Collision.checkHoppableColliders`.
-    this.world.collision.checkHoppableColliders(PLAYER_RADIUS, JUMP_APEX_HEIGHT);
-    // And, in the same breath and for the same reason: that the sub-steps her
-    // movement is cut into are still short enough for the thinnest thing the
-    // park has grown. See `Collision.checkSubstepBudget` — this is the guard
-    // on the P1 where a stuttering frame walked her clean through a wall.
-    this.world.collision.checkSubstepBudget(PLAYER_RADIUS, PLAYER_LONGEST_STEP);
-
-    // Her own lattice — the stairs, the bridges, and every solid she can step
-    // up onto — from its one owner, which `check:hotel` builds too, and whose
-    // windows the put-down rule floods (`world/dismount.ts`).
+    // `World`, because it bakes the *finished* park — everything solid is
+    // built by the time World's constructor returns. It does no work at all
+    // until the first walk asks for a route. Her own lattice — the physics
+    // world, read for her body, and the declared stairs — from its one owner,
+    // which `check:hotel` builds too.
     this.navGrid = playerNavGrid(this.world);
     // Her lattice is kept laid over the space she is in, ahead of anything
     // asked of it — behind the cat bus first, then on entering each space.
-    this.routes.keepWarm(this.navGrid, () => this.player.groundSampler);
+    this.routes.keepWarm(this.navGrid);
     this.world.npcs.useRouteScheduler(this.routes);
 
     // And the same map, handed to the parade — issues #602 and #605, the pets
@@ -2215,8 +2195,7 @@ export class Game {
    * `layHerLatticeNow`, which `check:nav-warm` also asks.
    */
   layNavigationNow(): void {
-    const sample = this.player.groundSampler;
-    if (sample) layHerLatticeNow(this.navGrid, this.world.collision, sample);
+    layHerLatticeNow(this.navGrid, this.world.spaceBounds);
   }
 
   /**
@@ -2573,15 +2552,14 @@ export class Game {
     // Drag-to-look-around's two per-frame duties (#419).
     //
     // The leash first: she may look anywhere she could *walk*, and no further.
-    // `playBounds` is a single mutable that `Collision.setPlayBounds` swaps on
-    // every change of space, so re-asserting it here — rather than handing the
-    // camera a boundary once at construction — is what makes this correct in
+    // The edge of the space she is in (`playBoundsAt`), asked every frame
+    // rather than handed to the camera once, is what makes this correct in
     // the castle. Its floors are disjoint spaces hundreds of metres apart and
     // per-space visibility means a camera that leaves the floor she is on
-    // renders empty sky; the boundary that is fitted while she is on that floor
-    // is exactly the floor, so the void is unreachable without the camera
-    // knowing anything about castles.
-    this.camera.setLookBounds(this.world.collision.playBounds);
+    // renders empty sky; the boundary of the floor she is on is exactly the
+    // floor, so the void is unreachable without the camera knowing anything
+    // about castles.
+    this.camera.setLookBounds(playBoundsAt(this.player.position.x, this.player.position.z));
     // And then: a ride, a mini-game or a panel takes the view back at once,
     // rather than easing. `cancelLook` says why an ease would be wrong here.
     // Unconditional while blocked, deliberately, so a ride that starts
@@ -2624,6 +2602,9 @@ export class Game {
     // nothing to hide and no second system with an opinion about whether a
     // pet is drawn. See `entities/parade/ParadeMember.ts`.
     for (const system of this.systems) system.update(this.frameContext);
+    // Everything has moved: the physics world catches up, carrying riders and
+    // moving anybody something walked into (`physics/Physics.ts`).
+    this.world.physics.step(this.frameContext.dt);
 
     this.updateHud(tick);
     // Every label has said what it wants this frame; now the one owner decides
@@ -2754,7 +2735,7 @@ export class Game {
       `x ${this.player.position.x.toFixed(1)} z ${this.player.position.z.toFixed(1)}`,
       `zoom ${this.camera.zoom.toFixed(2)}`,
       `night ${this.world.dayNight.nightFactor.toFixed(2)}`,
-      `colliders ${this.world.collision.colliderCount}`,
+      `colliders ${this.world.physics.colliderCount}`,
     ]);
   }
 

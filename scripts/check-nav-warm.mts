@@ -48,11 +48,12 @@
 import { buildHeadlessPark, quietly } from './park-harness.mts';
 import { NAV_GRID_BUILDS, NAV_WARM_BUDGET_MS, NavGrid } from '../src/world/NavGrid.ts';
 import { layHerLatticeNow, playerNavGrid } from '../src/world/playerLattice.ts';
-import { GARDEN_PLAY_BOUNDARY } from '../src/world/boundary.ts';
+import { GARDEN_PLAY_BOUNDARY, type ParkBoundary } from '../src/world/boundary.ts';
 import { CASTLE_MALL } from '../src/world/building/floors.ts';
 import { castleFloorBounds } from '../src/world/building/floorBounds.ts';
-import { PLAYER_RADIUS } from '../src/core/constants.ts';
-import { JUMP_APEX_HEIGHT } from '../src/entities/Player.ts';
+import { PLAYER_PUT_DOWN } from '../src/entities/Player.ts';
+import { terrainHeight } from '../src/world/terrain.ts';
+import type { Collider } from '../src/physics/Physics.ts';
 
 const MUTATE = process.env['NAV_WARM_MUTATE'] ?? '';
 if (MUTATE !== '' && MUTATE !== 'sync' && MUTATE !== 'short') throw new Error(`NAV_WARM_MUTATE=${MUTATE}: the mutations are 'sync' and 'short'`);
@@ -64,8 +65,7 @@ const say = (ok: boolean, line: string): void => {
 };
 
 const { world } = quietly(() => buildHeadlessPark());
-const collision = world.collision;
-const sample = (x: number, z: number, y: number): number => world.building.surfaces.sample(x, z, y);
+const physics = world.physics;
 if (MUTATE !== '') console.log(`  note: MUTATED on purpose (${MUTATE}) — this run must go red`);
 
 NAV_GRID_BUILDS.verify = true;
@@ -77,9 +77,9 @@ const lay = (name: string, grid: NavGrid, midway?: () => void): void => {
   NAV_GRID_BUILDS.worstSliceMs = 0;
   let frames = 0;
   if (MUTATE === 'sync') {
-    grid.canStandAt(0, 0, 0, sample);
+    grid.canStandAt(0, 0, 0);
   } else {
-    while (!grid.warm(sample, NAV_WARM_BUDGET_MS)) {
+    while (!grid.warm(NAV_WARM_BUDGET_MS)) {
       frames += 1;
       if (frames === 3 && midway) midway();
       if (frames > 200_000) break;
@@ -108,17 +108,25 @@ const lay = (name: string, grid: NavGrid, midway?: () => void): void => {
 };
 
 lay('her own lattice (playerNavGrid)', playerNavGrid(world));
-lay("the park children's lattice", new NavGrid(collision, PLAYER_RADIUS, JUMP_APEX_HEIGHT, world.routeConnectors, world.routeBridgeCovers, GARDEN_PLAY_BOUNDARY));
+lay("the park children's lattice", new NavGrid(physics, PLAYER_PUT_DOWN, GARDEN_PLAY_BOUNDARY, world.routeConnectors));
 
-// Colliders landing while the lattice is being laid: the build is stamped with
+// Solids landing while the lattice is being laid: the build is stamped with
 // the revision it began at, so these are a patch's to redo.
 if (MUTATE === 'short') NAV_GRID_BUILDS.reachScale = 0;
-let dropped: number[] = [];
-lay('her own lattice, 40 colliders dropped in the park after the third slice', playerNavGrid(world), () => {
-  dropped = Array.from({ length: 40 }, (_, i) => collision.addCircle((i % 8) * 6 - 21, Math.floor(i / 8) * 6 - 12, 1.2));
+let dropped: Collider[] = [];
+const revisionBefore = physics.revision;
+lay('her own lattice, 40 solids dropped in the park after the third slice', playerNavGrid(world), () => {
+  dropped = Array.from({ length: 40 }, (_, i) => {
+    const x = (i % 8) * 6 - 21;
+    const z = Math.floor(i / 8) * 6 - 12;
+    return physics.addStatic(physics.R.ColliderDesc.cylinder(1.5, 1.2).setTranslation(x, terrainHeight(x, z) + 1, z), 'check:nav-warm drop');
+  });
 });
-say(dropped.length === 40, `CONTROL: the mid-build colliders were really dropped (${dropped.length} of 40) — otherwise the clause above asserts nothing`);
-for (const id of dropped) collision.removeCircle(id);
+say(
+  dropped.length === 40 && physics.revision - revisionBefore === 40,
+  `CONTROL: the mid-build solids were really dropped (${dropped.length} of 40, the physics world's revision moved ${physics.revision - revisionBefore}) — otherwise the clause above asserts nothing`,
+);
+for (const collider of dropped) physics.remove(collider);
 NAV_GRID_BUILDS.reachScale = 1;
 
 // **A boot with no bus ride, restored into a room** (`layHerLatticeNow`, which
@@ -130,17 +138,20 @@ NAV_GRID_BUILDS.reachScale = 1;
 // while she walks out unrouted (about 10 s on the 4× phone stand-in, measured
 // 14 Nov 2026). The garden's must also equal a whole rebuild.
 {
-  const grid = playerNavGrid(world);
-  collision.setPlayBounds(castleFloorBounds(CASTLE_MALL));
+  // Her lattice, following a space this check moves her between — as
+  // `World.spaceBounds` follows where she stands.
+  let here: ParkBoundary = castleFloorBounds(CASTLE_MALL);
+  const herSpace = { physics, spaceBounds: (): ParkBoundary => here, routeConnectors: world.routeConnectors };
+  const grid = playerNavGrid(herSpace);
   const before = { full: NAV_GRID_BUILDS.full, unshelved: NAV_GRID_BUILDS.unshelved, mismatches: NAV_GRID_BUILDS.mismatches.length };
-  layHerLatticeNow(grid, collision, sample);
+  layHerLatticeNow(grid, herSpace.spaceBounds);
   const wholeAtBoot = NAV_GRID_BUILDS.full - before.full;
   // Her first way out: the first frame's warm, at the game's own budget.
-  collision.setPlayBounds(GARDEN_PLAY_BOUNDARY);
-  const readyAtOnce = grid.warm(sample, NAV_WARM_BUDGET_MS);
+  here = GARDEN_PLAY_BOUNDARY;
+  const readyAtOnce = grid.warm(NAV_WARM_BUDGET_MS);
   const cameDown = NAV_GRID_BUILDS.unshelved - before.unshelved;
   const laidAgain = NAV_GRID_BUILDS.full - before.full - wholeAtBoot;
-  (grid as unknown as { verifyAgainstWhole(boundary: unknown, sample: unknown): void }).verifyAgainstWhole(GARDEN_PLAY_BOUNDARY, sample);
+  (grid as unknown as { verifyAgainstWhole(boundary: unknown): void }).verifyAgainstWhole(GARDEN_PLAY_BOUNDARY);
   const differs = NAV_GRID_BUILDS.mismatches.slice(before.mismatches);
   say(wholeAtBoot === 2, `a boot restored into a room laid ${wholeAtBoot} lattice(s) whole before the first frame — must be 2, the room's and the garden's`);
   say(

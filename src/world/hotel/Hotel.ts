@@ -1,16 +1,16 @@
-import { TOWER_SHELL_RADIUS, TOWER_BACK_ALONG, TOWER_FACADE_ALONG, TOWER_DOOR_BAND_OUTER, TOWER_JAMB_REACH, TOWER_JAMB_HALF_THICKNESS } from './towerDimensions';
+import { TOWER_SHELL_RADIUS, TOWER_BACK_ALONG, TOWER_DOOR_BAND_OUTER } from './towerDimensions';
 import type { PlacedDoorFrame } from '../../art/models/doorFrames';
 import { Group, type Mesh, MeshToonMaterial, type PerspectiveCamera } from 'three';
 import { glbCanvasTexture } from '../../art/style/glb';
-import { GARDEN_PLAY_BOUNDARY } from '../boundary';
 import { PALETTE } from '../../core/palette';
 import type { FrameContext, GameSystem } from '../../core/types';
-import type { CollisionWorld } from '../Collision';
+import type { Physics } from '../../physics/Physics';
+import { groundUnder } from '../building/ground';
 import { standInPlot, type AnchorPlots } from '../AnchorPlots';
 import type { Player } from '../../entities/Player';
 import type { OpenAreaPoint } from '../dismount';
 import type { InteriorControls } from '../building';
-import type { WalkSurfaces } from '../building/surfaces';
+import type { LevelConnectors } from '../levelConnectors';
 import type { LiftPanelSource } from '../building/liftRide';
 import { createEntranceDoors, createHotelTower, type SlidingDoorsHandle } from '../../art/models/hotelAssets';
 import { SpeechBubble } from '../../ui/SpeechBubble';
@@ -25,7 +25,7 @@ import type { Shot } from './cinematic';
 import type { RoomKeepOut } from './place';
 import { spaceAt, SPACE_GARDEN } from '../spaces';
 import { SpaceManager } from '../SpaceManager';
-import { yAtAltitude } from '../terrain';
+import { terrainHeight } from '../terrain';
 import { HOTEL_INTERIOR } from '../interiors';
 import { LAZY_BODIES } from '../building/shops/catalogue';
 import type { LazyPart } from '../LazyPart';
@@ -94,6 +94,9 @@ const DOOR_LINE_HEIGHT = 3.4;
 
 /** How far past the door band she must step before a refused door will try again, in metres. */
 const DOOR_STEP_AWAY = 1.5;
+
+/** How far over the doormat's terrain the ground under it is looked for — over its own paving, under the porch. */
+const DOORMAT_LOOK = 1.5;
 
 export class Hotel implements GameSystem {
   readonly name = 'hotel';
@@ -166,22 +169,24 @@ export class Hotel implements GameSystem {
   private readonly entranceZ: number;
   private readonly tower: { readonly root: Group; readonly doorGlow: Mesh };
 
-  private readonly collision: CollisionWorld;
+  /** The physics world the tower and every room are solid in (#891). */
+  private readonly physics: Physics;
   private readonly controls: InteriorControls;
-  private readonly surfaces: WalkSurfaces;
+  /** Handed to the interior only for its stair's declared ways between levels (`NavGrid`'s route data). */
+  private readonly connectors: LevelConnectors;
   private readonly deps: HotelDeps;
 
   constructor(
-    collision: CollisionWorld,
+    physics: Physics,
     anchorPlots: AnchorPlots,
     controls: InteriorControls,
-    surfaces: WalkSurfaces,
+    connectors: LevelConnectors,
     deps: HotelDeps,
   ) {
-    this.collision = collision;
+    this.physics = physics;
     this.controls = controls;
     this.spaces = new SpaceManager(controls);
-    this.surfaces = surfaces;
+    this.connectors = connectors;
     this.deps = deps;
     // ------------------------------------------------------------ the tower
     const plot = placedEntry('hotel');
@@ -230,10 +235,14 @@ export class Hotel implements GameSystem {
     group.add(this.gardenRoot);
     anchorPlots.setPlaceholderVisible('hotel', false);
 
-    // Collision: an octagon of walls around the crystal cluster, with the
-    // doorway left open and a short lobby wall behind it — the same "a metre
-    // of hallway, then somewhere else entirely" trick as the castle facade.
-    registerTowerCollision(collision, plot.x, plot.z, this.facadeYaw, tower.height);
+    // **The tower as drawn** (#891): every crystal, the porch and the recess
+    // round the door, as their own triangles — taken before the sliding
+    // doors join the group, because they move. This replaced an undrawn
+    // octagon of walls round the cluster, which once had six child-sized gaps
+    // in it (Jim, playing, 9 Aug 2026: *"the hotel building is not solid, I
+    // can walk straight through it"*); the crystals themselves close, and
+    // `check:hotel` marches at them from every bearing to keep it so.
+    this.physics.solid([...tower.root.children], 'mesh', 'hotel tower');
     this.fitOuterDoors();
 
     // ------------------------------------------------------------ the rooms
@@ -278,8 +287,8 @@ export class Hotel implements GameSystem {
     const module = HOTEL_INTERIOR.loaded;
     if (!module || !HOTEL_PARTS.every((part) => part.loaded !== null)) return;
     const late = this.onLateResidents;
-    const interior = this.collision.ownedBy('hotel', () =>
-      new module.HotelInterior(this.collision, this.controls, this.surfaces, this.deps, {
+    const interior = this.physics.ownedBy('hotel', () =>
+      new module.HotelInterior(this.physics, this.controls, this.connectors, this.deps, {
         hotelRoot: this.hotelRoot,
         spaces: this.spaces,
         lift: this.lift,
@@ -361,7 +370,7 @@ export class Hotel implements GameSystem {
   wayOut(): WayOut {
     return {
       x: this.entranceX,
-      y: this.surfaces.sample(this.entranceX, this.entranceZ, 3),
+      y: groundUnder(this.physics, this.entranceX, this.entranceZ, terrainHeight(this.entranceX, this.entranceZ) + DOORMAT_LOOK),
       z: this.entranceZ,
       facing: this.facadeYaw,
     };
@@ -405,6 +414,16 @@ export class Hotel implements GameSystem {
   /** See `HotelInterior.propKeepOuts`. Empty until the interior is built. */
   get propKeepOuts(): readonly RoomKeepOut[] {
     return this.interior?.propKeepOuts ?? [];
+  }
+
+  /** See `HotelInterior.propSolids`. Empty until the interior is built. */
+  get propSolids(): HotelInterior['propSolids'] {
+    return this.interior?.propSolids ?? [];
+  }
+
+  /** See `HotelInterior.suiteDoorSolid`. */
+  get suiteDoorSolid(): HotelInterior['suiteDoorSolid'] {
+    return this.interior?.suiteDoorSolid ?? null;
   }
 
   get bathroomRooms(): readonly HotelRoom[] {
@@ -623,7 +642,9 @@ export class Hotel implements GameSystem {
       id: 'hotel-entrance',
       label: 'The Land Hotel',
       x: this.facadeX,
-      y: this.surfaces.sample(this.facadeX, this.facadeZ, 3),
+      // The ground the tower stands on — `World` asks for this zone while the
+      // park is still going up, before any solid exists to ask.
+      y: terrainHeight(this.facadeX, this.facadeZ),
       z: this.facadeZ,
       pickRadius: Math.max(TOWER_SHELL_RADIUS, entranceReach) + 1,
       standX: band.centreX,
@@ -657,7 +678,6 @@ export class Hotel implements GameSystem {
       this.restorePending = false;
       // Out of the empty room at once, onto the doormat — where she stays,
       // told why, if the interior cannot be fetched (`refuseDoor`).
-      this.collision.setPlayBounds(GARDEN_PLAY_BOUNDARY);
       const out = this.wayOut();
       player.teleportTo(out.x, out.y, out.z, out.facing);
       this.controls.snapCamera();
@@ -813,9 +833,6 @@ function paintSign(signboard: Mesh): void {
 // the park layout can place the doormat at the real door — see its header.
 export { TOWER_SHELL_RADIUS, TOWER_BACK_ALONG, TOWER_FACADE_ALONG } from './towerDimensions';
 
-/** The shell walls' own half-thickness. */
-const TOWER_SHELL_HALF_THICKNESS = 0.4;
-
 /**
  * Half the doorway's clear width, in metres — where its jambs stand. Wider
  * than the door leaves themselves ({@link DOOR_HALF}) so the aperture is
@@ -825,112 +842,3 @@ const TOWER_SHELL_HALF_THICKNESS = 0.4;
 export const TOWER_DOOR_HALF = DOOR_HALF + 0.5;
 
 
-/**
- * The tower's collision: a **closed** octagon around the crystal cluster with
- * exactly one hole in it — the doorway, as wide as the gap between its own
- * jambs — plus those jambs and a lobby back wall a couple of metres in.
- * Walking on through the doorway is what enters the hotel, and the back wall
- * is what stops a sprinting child ending up inside solid crystal while the
- * iris closes.
- *
- * ### It was not closed, and a child found it
- *
- * Jim, playing, 9 August 2026: *"the hotel building is not solid, I can walk
- * straight through it."* The ring was built by walking eight sectors and
- * trimming each one's *start* by the door's arc, when only the two sectors
- * beside the doorway ever wanted trimming. Every face therefore began 0.32 rad
- * late and ended on the nominal line, leaving **six 0.32 rad gaps** evenly
- * spaced round the tower — 2.29 m of arc each, 1.49 m of it clear of both
- * walls' half-thickness, against a 1.24 m-wide child. Measured on the built
- * park before the fix: of 48 bearings marched at the facade, 22 got inside the
- * 7.2 m shell and 8 reached the middle of it (radius 0.00 m). The doorway
- * itself was a 1.43 rad hole — 9.4 m of chord for a 2.6 m door — so three
- * quarters of the "doorway" was open wall you could walk in through beside the
- * jambs and miss the entry trigger entirely, which is the other half of what
- * he reported.
- *
- * So it is built as geometry now rather than as trimmed angles: a ring of
- * chords that closes, and one aperture cut in the middle of the face the door
- * is in. `scripts/check-hotel.mts` marches at it from 32 bearings and is the
- * thing that would say so again.
- */
-function registerTowerCollision(
-  collision: CollisionWorld,
-  x: number,
-  z: number,
-  yaw: number,
-  towerHeight: number,
-): void {
-  // Every wall of the shell stands to the tower's own measured height — a real
-  // top, far over anything she can jump to.
-  const add = (x1: number, z1: number, x2: number, z2: number, halfThickness: number): void => {
-    const top = yAtAltitude((x1 + x2) / 2, (z1 + z2) / 2, towerHeight);
-    collision.kinded('hotel tower', () => collision.addWall(x1, z1, x2, z2, halfThickness, top, false, true));
-  };
-  const R = TOWER_SHELL_RADIUS;
-  const SIDES = 8;
-  const sector = (Math.PI * 2) / SIDES;
-
-  // The facade's own frame: `along` runs out through the door, `across` it.
-  const alongX = Math.sin(yaw);
-  const alongZ = Math.cos(yaw);
-  const acrossX = Math.sin(yaw + Math.PI / 2);
-  const acrossZ = Math.cos(yaw + Math.PI / 2);
-  const wall = (
-    along1: number,
-    across1: number,
-    along2: number,
-    across2: number,
-    halfThickness: number,
-  ): void => {
-    add(
-      x + alongX * along1 + acrossX * across1,
-      z + alongZ * along1 + acrossZ * across1,
-      x + alongX * along2 + acrossX * across2,
-      z + alongZ * along2 + acrossZ * across2,
-      halfThickness,
-    );
-  };
-
-  // Vertices half a sector either side of the door's axis, so the doorway sits
-  // in the **middle of one face** rather than straddling a corner: the face it
-  // is in is then a chord at a constant distance out
-  // ({@link TOWER_FACADE_ALONG}), and the aperture is a plain gap in the
-  // middle of it.
-  const vertexAcross = R * Math.sin(sector / 2);
-
-  // The seven faces the door is not in — the ring, closed, corner to corner.
-  for (let face = 1; face < SIDES; face += 1) {
-    const a1 = yaw + (face - 0.5) * sector;
-    const a2 = yaw + (face + 0.5) * sector;
-    add(
-      x + Math.sin(a1) * R,
-      z + Math.cos(a1) * R,
-      x + Math.sin(a2) * R,
-      z + Math.cos(a2) * R,
-      TOWER_SHELL_HALF_THICKNESS,
-    );
-  }
-
-  // The facade itself: the same chord, in two stubs either side of the
-  // doorway. `TOWER_DOOR_HALF` (1.80 m) is well inside `vertexAcross`
-  // (2.76 m), so each stub is a real 0.96 m of wall meeting its jamb at the
-  // corner — and probe 22 in `scripts/check-hotel.mts` is what would notice
-  // if a wider door ever turned a stub inside out and reopened the shell.
-  for (const side of [-1, 1]) {
-    wall(
-      TOWER_FACADE_ALONG,
-      side * TOWER_DOOR_HALF,
-      TOWER_FACADE_ALONG,
-      side * vertexAcross,
-      TOWER_SHELL_HALF_THICKNESS,
-    );
-  }
-
-  // The jambs, running from the back wall out past the facade plane, and the
-  // lobby back wall across the far end between them.
-  for (const side of [-1, 1]) {
-    wall(TOWER_BACK_ALONG, side * TOWER_DOOR_HALF, TOWER_JAMB_REACH, side * TOWER_DOOR_HALF, TOWER_JAMB_HALF_THICKNESS);
-  }
-  wall(TOWER_BACK_ALONG, TOWER_DOOR_HALF, TOWER_BACK_ALONG, -TOWER_DOOR_HALF, 0.35);
-}

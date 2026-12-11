@@ -2,7 +2,8 @@ import type { RailRaceRoute } from '../../../src/world/railRace/route';
 import { trestleGridIndex, type HazardLayout } from '../../../src/world/railRace/hazards';
 import { RIDE_SCALE } from '../../../src/world/railRace/dimensions';
 import { shapesOverlap, type Claim } from '../../../src/boot/groundClaims';
-import { type CollisionWorld } from '../../../src/world/Collision';
+import type { Physics } from '../../../src/physics/Physics';
+import { KID_HEIGHT } from '../../../src/art/models/kidHeight';
 import { distanceToPath } from '../../../src/world/pathGraph';
 import { distanceToRailCorridor } from '../../../src/world/train/plan';
 import { PARK_LAYOUT } from '../../../src/world/parkLayout';
@@ -86,8 +87,8 @@ function trunkRise(tree: TrestleTree): { readonly height: number; readonly lean:
  * none does. Named so a refusal can say *which* one (ruling 4, 6 Sep 2026):
  * stage 5 reads what is left to migrate off the traces, not off this file.
  */
-function legacyRefuser(x: number, z: number, collision: CollisionWorld): LegacyPredicate | null {
-  if (!collision.isClearCircle(x, z, 1.1)) return 'legacy:collision';
+function legacyRefuser(x: number, z: number, physics: Physics): LegacyPredicate | null {
+  if (!physics.groundClear(x, z, 1.1, KID_HEIGHT)) return 'legacy:collision';
   if (distanceToPath(x, z) < 2.8) return 'legacy:distanceToPath';
   if (distanceToRailCorridor(x, z) < 2.4) return 'legacy:distanceToRailCorridor';
   const pinchesCorridor = [...PARK_LAYOUT.entries.values()].some(
@@ -297,7 +298,7 @@ export function barSlotWithNoSupportRoom(
  */
 export function trestleSpots({
   route,
-  collision,
+  physics,
   groundClaims,
   feature,
   ringName,
@@ -386,7 +387,7 @@ export function trestleSpots({
         if (refusedClaims.length < 64) refusedClaims.push(...claims);
         continue;
       }
-      const legacy = legacyRefuser(x, z, collision);
+      const legacy = legacyRefuser(x, z, physics);
       if (legacy !== null) {
         refusedBy.add(legacy);
         legacyTally.set(legacy, (legacyTally.get(legacy) ?? 0) + 1);

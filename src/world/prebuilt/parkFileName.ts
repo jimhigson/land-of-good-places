@@ -94,7 +94,15 @@ export interface PrebuiltParksManifest {
  * them cannot be used — the game would meet the gap mid-play.
  */
 export const BUILT_DECISIONS = ['bridges', 'pylons', 'slideLegs', 'ferrisExit', 'boundary'] as const;
-export type BuiltDecision = (typeof BUILT_DECISIONS)[number];
+
+/**
+ * Built decisions a file may lack because it was solved before they existed:
+ * the desire streets (`procgen/world/desirePaths.ts`, 10 Dec 2026). A file
+ * without one was accepted without one, so it means "none" — see
+ * `decideBuilt`'s `absent`. Every park solved since records it.
+ */
+export const LATER_BUILT_DECISIONS = ['desirePaths'] as const;
+export type BuiltDecision = (typeof BUILT_DECISIONS)[number] | (typeof LATER_BUILT_DECISIONS)[number];
 
 /** The features a park file carries, in the driver's build order. */
 export const PARK_FILE_FEATURES = ['layout', 'cruiser', 'train', 'railRaceBars', 'slide', 'crossings', 'pathGraph', 'world', 'built'] as const;

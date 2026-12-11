@@ -72,7 +72,7 @@ the scene, and call `game.addSystem(it)`.
 ## The world
 
 `world/World.ts` owns the build order, and the order matters: every builder
-registers its solid parts with a shared `CollisionWorld`, so that is constructed
+makes its solid parts in the one shared `Physics` world, so that is constructed
 first and handed to each of them.
 
 | File | What it is |
@@ -87,7 +87,7 @@ first and handed to each of them.
 | `building/` | The big building: five decks, six ways between them, the ginormous slide and the ball pit (see below). |
 | `Sky.ts` | Full-screen sky backdrop pass: gradient, sun, moon, stars. |
 | `DayNight.ts` | The clock. Drives lights, fog, and every Sky uniform. |
-| `Collision.ts` | Circles and thick line segments; push-out resolution. |
+| `../physics/` | The physics world (Rapier). `Physics.ts` holds every solid, every moving body and every character's capsule in one world; `solids.ts` makes a collider from a drawn object (a box, a hull, or its own triangles); `CharacterBody.ts` is the character controller: capsule along up, gravity, jump, step up, snap to ground, carried by what she stands on. |
 
 ### Three decisions worth knowing about
 
@@ -212,16 +212,18 @@ apart. The one rule that must not be broken: **every hole in a deck is fully
 spanned by a ramp, with solid deck at both ends** — otherwise walking towards the
 stairs drops you through the floor.
 
-**"How high is the ground?" is a question, not a constant.** `building/surfaces.ts`
-answers it with the highest walkable surface at a point that is within one step
-(`BUILDING_STEP_UP`) *below the walker's feet* — which is what makes the same
-`(x, z)` mean "deck three" or "the grass" depending on where you came from.
-`Player.groundSampler` is swapped to it in the `Game` constructor. Multi-storey
-floors, stairs, escalators, the lift and falling through a
-hole are all consequences of that one rule; there is no physics engine.
+**"How high is the ground?" is a question, not a constant.** `building/ground.ts`'s
+`groundNear` answers it with the highest solid at a point that is within one step
+(`BUILDING_STEP_UP`) *above the walker's feet* — a ray down the local up through
+the physics world's floors, ramps, steps, bridge decks and terrain
+(`Physics.groundBelow`) — which is what makes the same `(x, z)` mean "deck
+three" or "the grass" depending on where you came from. `Player.groundSampler`
+is set to it in `Building.attachPlayer`. Multi-storey floors, stairs, the lift
+and falling through a hole are all consequences of that one rule, and of her
+body standing on whatever solid is under her.
 
-A moving platform only has to implement `MovingPlatform` (`surfaceY` + `covers`)
-and register with `WalkSurfaces.addPlatform`.
+A moving floor is a kinematic body that follows its drawn object
+(`Physics.movingSolid`): whatever stands on it is carried by its matrix delta.
 
 **The cutaway is per-floor groups.** `BuildingShell` puts each deck in its own
 `Group`; `building/floorFade.ts` fades away every floor above the one the player
@@ -234,8 +236,7 @@ Two consequences worth knowing:
 - **`BUILDING_PARAPET` is the whole exterior look.** Low, and the tower reads as
   a grey glass office block; high, and the 38° camera cannot see over the near
   wall into the floor you are standing on.
-- **Collision is height-blind within one space** (see `Collision.ts`), but
-  since #377/#380 each castle floor is its own space, spaced
+- **Each castle floor is its own space** (#377/#380), spaced
   `FLOOR_SPACE_SPACING` = **300 m** apart (`floors.ts:64`; the nearest
   colliders of adjacent floors measured 279 m apart), so a shop counter on
   deck two blocks nothing on deck four (measured: 0 of 21250 swept points). The old exemption — "castle props get no collider because
@@ -377,6 +378,36 @@ its collider looks completely correct in code review, on screen and in a
 screenshot. It shows up when somebody walks through the wall. See CLAUDE.md,
 "Anything that looks solid must be solid".
 
+### Invisible blockers
+
+A solid nobody draws is the exception to "the collider is the drawing"
+(`physics.solid`). It is made with `physics.addStatic(desc, what)` and **named
+`… (not drawn)`**, which is how the censuses (`scripts/physics/castle.mts`,
+`check:solids`) tell it from a drawing. **They are kept few, and this is the
+list**: a new one goes in this table in the same commit, with the ruling or the
+measurement that justified it, and a check that proves it holds with a control
+(the solid taken out, and the check going red).
+
+| solid | where | why it exists |
+|---|---|---|
+| `park edge (not drawn)` | `world/Garden.ts`, `PARK_EDGE_SOLID` | Holds her in on the edge line all the way round, from under the ground to 30 m. The drawn wall alone left the entrance arch and the places where the railway fence is a stair onto its top (`scripts/physics/edge-walks.mts`). |
+| `castle roof guard (not drawn)` | `world/building/Shell.ts`, `addRoofGuard` | A wall over the roof garden's battlement, from the merlons' tops (1.60 m) up to a step over the highest her feet can reach from anything up there (`ROOF_GUARD_TOP`, 9.44 m: the trampoline's full bounce binds, a plain jump from the 0.55 m kerb needs only 2.5 m). **Jim, 9 December 2026** (ruling as relayed to the engineer), of the kerb standing beside the merlons, from which a jump landed on their tops and then off the castle — there is no ground under the roof garden: *an invisible wall above the battlements*, not raising them and not moving the kerb. **Its second piece restores the old roof edge at the slide's gap:** a wall on the plate's edge line (`ROOF_EDGE_Z`), floor to `ROOF_GUARD_TOP`, across the gap (`'castle roof guard, slide gap (not drawn)'`). The gap is a door — the slide boards her by arriving within 1.9 m of its pad — but a strip at its west end lies outside that circle, and walked out of it she fell for ever with no floor and no way back but Next day. The old engine's play bounds held her a body's radius inside the floor's edge at every height; this does the same, beyond the pad, so boarding is unchanged. Proof: `check:benches`, the rampart clauses (jumping, and bounces off the trampoline) and the slide-gap clause (14 lanes walked out: all stopped on the plate), each with its control run with the guard, or just its gap piece, taken out. |
+| `castle lobby back wall (not drawn)` | `world/building/Building.ts`, `addLobbyBackWall` | Stops her 1.8 m into the facade's lobby while the door has not yet taken her anywhere (`refuseDoor`, `SpaceManager.holdOff`). |
+| `arcade room wall (south, not drawn)`, `(east, not drawn)` | `world/arcade/room.ts` | The two walls on the camera's side, left out of the bake so the room can be seen. |
+| `<room> ceiling (not drawn)` — `hotel.lobby`, `hotel.breakfast`, `hotel.garden`, `hotel.ocean`, `hotel.corridor`, `hotel.suite`, `the library's reading room`, `the library's secret den`, `the arcade's room`, `the castle's mall`, `the castle's great hall`, `the reptile house's hall` | `world/ceilings.ts`, `addCeiling` — called by `hotel/interior.ts`, `library/room.ts`, `arcade/room.ts`, `building/castleInterior.ts` and `reptileHouse/hall.ts`, each with **its own layout's** footprint, floor and wall top | **Jim, 10 December 2026**, of the hotel corridor, where a jump from between the ears of the RiPika statue (1.84 m; 1.4 m off a 3.0 m wall) took her onto the wall's top and off it onto a ledge she could not leave (88 places, `check:solids` core; 153 wall-top stands): *"why does that room not have a ceiling? I think having a ceiling in all rooms solves this and others (not rendered)"*. One slab over each room (floor plate, walls and lift alcove), not rendered; the camera looks down through it. Its underside is **derived, not typed**: at least `JUMP_APEX_HEIGHT + KID_HEIGHT + JUMP_APEX_HEIGHT + 0.1` over the floor (a jump onto furniture she is meant to use, a jump off it, her hat: 4.78 m), over every wall top and every solid in the room (the physics world is asked whether the slab would be inside anything, and it is lifted: the castle door's frame, the arcade's, the owl's cruise), and **less than `KID_HEIGHT` over the wall tops** so that she has no room to stand on one. A room that cannot meet all of that **throws at build time with the numbers**. Not the castle's roof garden (open air: it keeps its guard, above). Proof: `SOLIDS_PROVE=no-ceilings` takes them out and the corridor's 88-place one-way and 153 wall-top stands come back; with them in, 0 and 0. **The reptile house's hall** is the one slab with two named exceptions, both said in its plan (`reptileHouse/hall.ts`, `addHallCeiling`): it **passes through its three arched ribs** (`CeilingPlan.outOfReach`, by name, with the reason) — their crowns stand 7.12 m, over the 6.22 m the wall rule lets any slab stand (wall 4.2 m + her 2.12 m − a hat's 0.1 m), so a slab that lifted over them would be a place to stand on the wall tops — and it **stands as high as that rule allows** (`CeilingPlan.asHighAsAllowed`) because she walks up Noodle's coils (feet 2.51 m, so her hat after a jump there is 5.91 m, 0.31 m under the slab; a slab at the furniture rule's 4.78 m would be a head-bump in the middle of a jump). The ribs are out of her reach exactly when her hat is under the slab: `check:solids` clause 14 measures her hat from every place the census stood her under each ceiling, **asserted** for a ceiling that passes through a named solid and noted for the rest; `SOLIDS_PROVE=low-ceilings` (every slab 1.5 m lower) turns it red (hat 5.72 m, 1.00 m through). `check:reptile-house` "THE CEILING" measures the rest: one ceiling solid; the slab inside the ribs and nothing else (control: a slab a metre lower names six palms); a wall top is not somewhere (control: with no ceiling she fits on 82 of 82 wall-top places, with it on 0, the real ceiling taken out 82 of 82 again). Seed 5, `SOLIDS_SPACES=reptile`, ceiling in vs `no-ceilings`: the same 5295 places, 5063 home, 37 landings, 765 metre-squares; the hall had no wall-top problem, the ceiling is Jim's every-room ruling. |
+| `reptile forecourt edge (not drawn)` | `world/reptileHouse/shell.ts` | A 4 m ring round the forecourt lawn on a park with no plot for the house: over a jump's apex and a step, so no jump clears it. |
+
+**Not a blocker, though it is named like one:** `railway corridor (not drawn)`
+(`world/closures.ts`, from `train/fence.ts`) is a *sensor*. It closes the line
+for the router and the planner, never for her.
+
+**An invisible blocker must not cost her a place to stand.** It stands where
+nothing she is meant to reach is: the roof guard is *over* the merlons, so
+nothing below 1.60 m changes, and it steps round the slide's and the lift's
+doorways exactly as the parapet does. Measured on seed 5 over a 0.25 m grid of
+the roof plate: 68 of 25 576 cells differ with the guard in, every one of them
+beyond the merlons' inner face (off the roof), none on it.
+
 ### Textures
 
 `core/textures.ts` generates and caches canvas textures by key. Authored image
@@ -393,8 +424,8 @@ that cheap is a split that is worth understanding before adding anything that
 moves under its own steam.
 
 **A character is a body with no opinion about where it should go.** It knows how
-to accelerate, how to resolve against `CollisionWorld`, how to ask a
-`GroundSampler` where the floor is, and how to drive a walk cycle off distance
+to accelerate, how to move through the physics world (her `CharacterBody`, or a posed
+capsule for the crowd), how to ask a `GroundSampler` where the floor is, and how to drive a walk cycle off distance
 travelled. It does not know whether it is being steered by a keyboard, a
 behaviour script, or a recording.
 
@@ -495,8 +526,8 @@ which is the only way to stop the GPU shading instances nobody can see.
 
 ## Adding things — quick recipes
 
-**A new piece of scenery.** Build it in `world/`, take `CollisionWorld` in the
-constructor if it is solid, expose a `group`, add it in `World`'s constructor. If
+**A new piece of scenery.** Build it in `world/`, take the `Physics` world in the
+constructor if it is solid, and make its solids from what it draws (`physics.solid`), expose a `group`, add it in `World`'s constructor. If
 it animates, implement `GameSystem` and call its `update` from `World.update`.
 
 **A new input action.** Add it to `core/input/actions.ts` with its keys and

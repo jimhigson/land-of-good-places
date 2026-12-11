@@ -73,8 +73,7 @@ import { PLAYER_RADIUS } from '../../core/constants';
  * worst outcome a solidity fix can have. Everything the arch carries above the
  * piers is over {@link GATE_ARCH_CLEAR_HEIGHT} up, well clear of the tallest
  * child in the tallest hat. Proved both ways by
- * `theParkGateArchStandsOverItsGateway` in `test/procgen/invariants.ts` and by
- * `scripts/probe-gate-pool.mts`.
+ * `theParkGateArchStandsOverItsGateway` in `test/procgen/invariants.ts`.
  */
 export interface GateArchOptions {
   /** Gate centre, in the coordinates of the scene this arch is going into. */

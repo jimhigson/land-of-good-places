@@ -24,13 +24,17 @@ import {
   BUILDING_HALF_Z,
   BUILDING_PARAPET,
   BUILDING_SLAB,
+  BUILDING_STEP_UP,
   CAMERA_PITCH_DEGREES,
   BUILDING_WALL_THICKNESS,
+  GRAVITY,
   INTERIOR_HALF_X,
   INTERIOR_HALF_Z,
   INTERIOR_PLAZA_DROP,
   INTERIOR_PLAZA_RADIUS,
+  JUMP_SPEED,
   PLAYER_RADIUS,
+  TRAMPOLINE_MAX_LAUNCH,
 } from '../../core/constants';
 import { KID_HEIGHT } from '../../art/models/kid';
 import { PALETTE } from '../../core/palette';
@@ -52,6 +56,7 @@ import { buildCeilingBeams, castleFloorMaterial, castleWallMaterial } from './ca
 import {
   buildCastleTurrets,
   buildMerlons,
+  CASTLE_MERLON_DEPTH,
   CASTLE_MERLON_WIDTH,
   CASTLE_STONE,
   rectangleMerlonSlots,
@@ -86,6 +91,9 @@ import {
 import { SLIDE_PLAN } from '../slide/plan';
 import { liftCarFloorFootprint } from '../lift/LiftAlcove';
 import { CHUTE_ENVELOPE, SlideRide } from './SlideRide';
+import { markSolid, markSolidInstances } from './solidMarks';
+import { TRAMPOLINE_SURFACE_HEIGHT } from './Trampoline';
+import type { Physics } from '../../physics/Physics';
 
 /** Decoration that takes light but is not worth a slot in the shadow pass. */
 function receiveOnly(mesh: Mesh): Mesh {
@@ -214,7 +222,8 @@ export class BuildingShell {
       this.floorGroups.push(floor);
       this.group.add(floor);
 
-      floor.add(buildDeck(plan, deck));
+      // The floor she stands on is the slab she sees (#891).
+      floor.add(markSolid(buildDeck(plan, deck), 'mesh', 'castle floor'));
 
       if (deck < plan.enclosedDecks) {
         // A plaza disc per *enclosed* floor, because each one now floats over
@@ -223,10 +232,12 @@ export class BuildingShell {
         // #455 — one for the roof garden too. See {@link buildInteriorPlaza}
         // for why the roof is now the exception.
         floor.add(buildInteriorPlaza());
-        floor.add(buildWalls(plan, deck, BUILDING_PARAPET));
-        floor.add(buildGlass(plan, deck));
-        floor.add(buildTrimBand(plan, deck));
-        floor.add(buildCornerPillars(plan));
+        // The storey's wall is solid to its ceiling as drawn: the painted
+        // stone, the glass over it and the trim band at the top (#891).
+        floor.add(markSolid(buildWalls(plan, deck, BUILDING_PARAPET), 'mesh', 'castle storey wall'));
+        floor.add(markSolid(buildGlass(plan, deck), 'mesh', 'castle storey wall'));
+        floor.add(markSolid(buildTrimBand(plan, deck), 'mesh', 'castle storey wall'));
+        floor.add(markSolidInstances(buildCornerPillars(plan), 'box', 'castle storey wall'));
         for (const mesh of buildWindows(plan, deck)) floor.add(mesh);
         const beams = buildCeilingBeams(deck);
         if (beams) floor.add(beams);
@@ -246,6 +257,15 @@ export class BuildingShell {
 }
 
 // ------------------------------------------------------------------- decks
+
+/**
+ * **The interior storeys' footprint, over the walls' outer faces** — half the slab in x and in z, floor-local metres: the one
+ * owner of how far a castle floor runs, for the ceilings (`ceilings.ts`) that stand over it.
+ */
+export function interiorSlabHalf(): { readonly x: number; readonly z: number } {
+  const plan = planFor('interior');
+  return { x: outerX(plan), z: outerZ(plan) };
+}
 
 function outerX(plan: ShellPlan): number {
   return plan.halfX + HALF_WALL;
@@ -652,6 +672,9 @@ function buildRoofTerrace(plan: ShellPlan, roof: Group): void {
     new Mesh(extrudePlan(shapes, ROOF_CRENEL_BASE), softMaterial(CASTLE_STONE, 0.78)),
   );
   lip.name = 'roof-parapet-lip';
+  // Solid as drawn (#891): the kerb, and every merlon on it a box of its own,
+  // so a crenel is the gap it is drawn as.
+  markSolid(lip, 'mesh', 'castle roof battlement');
 
   // Grouped under the name `check:castle` measures, because the question it
   // asks — *how high is the rail she looks over* — is answered by the merlons
@@ -661,13 +684,17 @@ function buildRoofTerrace(plan: ShellPlan, roof: Group): void {
   parapet.name = 'roof-parapet';
   parapet.add(lip);
   parapet.add(
-    buildMerlons(
-      'roof-battlement',
-      // The merlon run keeps off the slide's gap and the lift's, the same two
-      // openings the kerb below it steps round — asked of `segmentsMinusGaps`
-      // rather than restated, so a moved doorway takes its merlons with it.
-      roofMerlonSlots(plan),
-      ROOF_CRENEL_BASE,
+    markSolidInstances(
+      buildMerlons(
+        'roof-battlement',
+        // The merlon run keeps off the slide's gap and the lift's, the same two
+        // openings the kerb below it steps round — asked of `segmentsMinusGaps`
+        // rather than restated, so a moved doorway takes its merlons with it.
+        roofMerlonSlots(plan),
+        ROOF_CRENEL_BASE,
+      ),
+      'box',
+      'castle roof battlement',
     ),
   );
   roof.add(parapet);
@@ -681,6 +708,19 @@ function buildRoofTerrace(plan: ShellPlan, roof: Group): void {
   // floor you can now walk about on.
   const pavilion = buildRoofPavilion(1);
   pavilion.position.set(ROOF_PAVILION_X, 0, ROOF_PAVILION_Z);
+  // Solid as drawn (#891): the block a box, its pyramid roof and the mast and
+  // bobble on top hulls. Only this copy — the one on the facade's roof out in
+  // the park was never solid, and is reported rather than changed here.
+  for (const [name, shape] of [
+    ['roof-pavilion', 'box'],
+    ['roof-pavilion-roof', 'hull'],
+    ['roof-pavilion-mast', 'hull'],
+    ['roof-pavilion-bobble', 'hull'],
+  ] as const) {
+    const part = pavilion.getObjectByName(name);
+    if (!part) throw new Error(`Shell: the roof pavilion has no ${name}`);
+    markSolid(part, shape, 'roof pavilion');
+  }
   roof.add(pavilion);
 
   roof.add(buildSlideMouth(plan));
@@ -757,6 +797,127 @@ const ROOF_TURRET_EAVES = ROOF_CRENEL_BASE + CASTLE_MERLON_HEIGHT;
 export const ROOF_BATTLEMENT_TOP = ROOF_TURRET_EAVES;
 
 /**
+ * **What the roof garden's guard is called in the physics world** — the one
+ * solid on the roof that nobody draws. The `(not drawn)` is the census's cue
+ * (`scripts/physics/castle.mts`), and ARCHITECTURE.md's "Invisible blockers"
+ * lists it with the others.
+ */
+export const ROOF_GUARD_SOLID = 'castle roof guard (not drawn)';
+
+/**
+ * **The roof guard's other piece — across the slide's gap, at the plate's edge**
+ * (named apart from {@link ROOF_GUARD_SOLID} so a check can take it out alone;
+ * it is the same guard, made by {@link addRoofGuard}).
+ */
+export const ROOF_GUARD_EDGE_SOLID = 'castle roof guard, slide gap (not drawn)';
+
+/**
+ * **How high on the roof garden her feet can get above the floor** — the
+ * highest top she can *take off from*, and what a launch from there reaches.
+ * Every number is the game's own (`core/constants.ts`), none is typed here:
+ *
+ * - **A jump.** She walks up onto any top that is no higher than one step
+ *   ({@link BUILDING_STEP_UP}) — the kerb under the merlons (0.55 m), the
+ *   benches, the troughs, the trampoline's rim are all under it — and a jump
+ *   from there rises `JUMP_SPEED² / 2·GRAVITY` (1.28 m, `Player`'s
+ *   `JUMP_APEX_HEIGHT`) more: 1.90 m, over the merlons' 1.60 m tops.
+ * - **A bounce.** The trampoline's pad launches her at up to
+ *   {@link TRAMPOLINE_MAX_LAUNCH} from {@link TRAMPOLINE_SURFACE_HEIGHT}: 8.82 m.
+ *   Measured with no guard (`check:benches`' control, from the pad at a sprint,
+ *   seed 5): a 13 m/s bounce crossed the rim 1.5–1.9 m up, over the merlons'
+ *   1.60 m, and a 17 m/s one 7.2 m up — both off the castle; 10 of its 48
+ *   flights leave.
+ *
+ * The bounce binds. The guard (below) must stand over the higher of the two.
+ */
+const ROOF_FEET_REACH = Math.max(
+  BUILDING_STEP_UP + (JUMP_SPEED * JUMP_SPEED) / (2 * GRAVITY),
+  TRAMPOLINE_SURFACE_HEIGHT + (TRAMPOLINE_MAX_LAUNCH * TRAMPOLINE_MAX_LAUNCH) / (2 * GRAVITY),
+);
+
+/**
+ * **The top of the roof garden's guard** — over the floor, metres: a step
+ * ({@link BUILDING_STEP_UP}) over the highest her feet can reach
+ * ({@link ROOF_FEET_REACH}). Her feet have to be *above* a top to cross it, so
+ * a guard this high cannot be got over from any take-off on the roof: not the
+ * kerb, not a bench, not the trampoline at full bounce.
+ */
+export const ROOF_GUARD_TOP = ROOF_FEET_REACH + BUILDING_STEP_UP;
+
+/**
+ * **An invisible wall on top of the roof garden's battlement** — Jim, 9
+ * December 2026, of the 0.55 m kerb standing beside the 1.60 m merlons, from
+ * which a jump lands on the merlons' tops and then off the castle (there is no
+ * ground under the roof garden): of three ways to stop it — raise the
+ * battlement, move the kerb, or an invisible wall above it — *the invisible
+ * wall*.
+ *
+ * It stands where the stone does: over the merlons' own footprint, flush with
+ * their inner face, from their tops ({@link ROOF_BATTLEMENT_TOP}) up to
+ * {@link ROOF_GUARD_TOP}, all the way round and stepping round the same two
+ * doorways the parapet does (the slide's and the lift's). From the merlons'
+ * tops down nothing changed: it is **above** them, so the stone she can see is
+ * still what stops her below that, and a crenel is still a crenel.
+ *
+ * **And across the slide's gap, at the plate's edge, from the floor up**
+ * (Jim's answer applied to the walk-off, 9 December 2026). The gap is a door —
+ * the slide boards her **by arriving**, within 1.9 m of its pad
+ * (`Building.checkRideTriggers`) — but a strip at its west end (x 17.5 to 18.1)
+ * lies outside that circle, and past the plate's edge there is no floor: walked
+ * out of, she fell for ever (689 m at 10 s, no landing, only the menu's Next
+ * day brings her back). The old engine held her at the edge of the floor
+ * (`castleFloorBounds`, a body's radius inside it at every height: z 15.18 at
+ * the gap), and this piece restores exactly that: its inner face is the plate's
+ * edge line (`z = 15.8`), so a body stops with its middle at 15.18 as it did.
+ * It is **beyond** the pad (z 14.56), so the pad, the circle and the boarding are
+ * untouched.
+ *
+ * Not drawn, so not made from a drawing: its boxes are the ring's own numbers,
+ * posed by the roof's own matrix like every solid up here
+ * (`physics.addStatic`, as the lobby's back wall is).
+ */
+export function addRoofGuard(physics: Physics, roof: Group): void {
+  const plan = planFor('interior');
+  const ox = outerX(plan);
+  const oz = outerZ(plan);
+  // The merlons stand centred on the outer face line, `CASTLE_MERLON_DEPTH` deep
+  // (`rectangleMerlonSlots`), so the ring is that wide about it.
+  const half = CASTLE_MERLON_DEPTH / 2;
+  /** One box in plan, its floor, and what it is called. */
+  type Piece = readonly [minX: number, maxX: number, minZ: number, maxZ: number, bottom: number, what: string];
+  const above = (minX: number, maxX: number, minZ: number, maxZ: number): Piece => [
+    minX, maxX, minZ, maxZ, ROOF_BATTLEMENT_TOP, ROOF_GUARD_SOLID,
+  ];
+  const pieces: Piece[] = [
+    above(-ox - half, ox + half, -oz - half, -oz + half),
+    ...segmentsMinusGaps(-ox - half, ox + half, ROOF_SLIDE_GAPS).map(([start, end]) => above(start, end, oz - half, oz + half)),
+    ...segmentsMinusGaps(-oz + half, oz - half, [[LIFT_DOOR_MIN_Z, LIFT_DOOR_MAX_Z]]).map(([start, end]) =>
+      above(-ox - half, -ox + half, start, end),
+    ),
+    above(ox - half, ox + half, -oz + half, oz - half),
+    // Across the slide's gap: on the plate's edge line, from the floor (0, the
+    // plate's top) up, as far east as the ring's own end (the corner turret closes the rest).
+    ...ROOF_SLIDE_GAPS.map(
+      ([start, end]): Piece => [Math.max(start, -ox), Math.min(end, ox + half), oz, oz + 2 * half, 0, ROOF_GUARD_EDGE_SOLID],
+    ),
+  ];
+  roof.updateWorldMatrix(true, false);
+  const place = new Matrix4().copy(roof.matrixWorld);
+  const turn = new Quaternion().setFromRotationMatrix(place);
+  const centre = new Vector3();
+  for (const [minX, maxX, minZ, maxZ, bottom, what] of pieces) {
+    const halfHeight = (ROOF_GUARD_TOP - bottom) / 2;
+    centre.set((minX + maxX) / 2, bottom + halfHeight, (minZ + maxZ) / 2).applyMatrix4(place);
+    physics.addStatic(
+      physics.R.ColliderDesc.cuboid((maxX - minX) / 2, halfHeight, (maxZ - minZ) / 2)
+        .setTranslation(centre.x, centre.y, centre.z)
+        .setRotation({ x: turn.x, y: turn.y, z: turn.z, w: turn.w }),
+      what,
+    );
+  }
+}
+
+/**
  * **How tall a roof-garden turret's cone is — decided by the camera, not by
  * taste.**
  *
@@ -822,6 +983,7 @@ function buildRoofTurrets(): Group {
     bodyBelow: ROOF_CURTAIN_DROP,
     roofHeight: ROOF_TURRET_ROOF,
     withMast: false,
+    solidAs: 'roof turret',
   });
   group.name = 'roof-turrets';
   return group;
@@ -861,6 +1023,8 @@ function buildRoofCurtainWalls(plan: ShellPlan): Mesh {
     softMaterial(CASTLE_STONE, 0.78),
   );
   wall.name = 'roof-curtain-wall';
+  // The battlement's own stone, carried on down (#891).
+  markSolid(wall, 'mesh', 'castle roof battlement');
   // Below everything, lit but never a caster: a shadow from an 18 m cliff falls
   // on nothing at all, and the shadow pass is already 57% of draw calls (#251).
   wall.castShadow = false;
@@ -1141,6 +1305,8 @@ function buildInteriorPlaza(): Group {
   const disc = new Mesh(new CircleGeometry(INTERIOR_PLAZA_RADIUS, 56), ground);
   disc.rotation.x = -Math.PI / 2;
   disc.receiveShadow = true;
+  // The ground off the plate: the plaza disc the floor floats above.
+  markSolid(disc, 'mesh', 'castle plaza');
   group.add(disc);
 
   // The cut edge, dropped far enough that the 38° camera never sees its bottom.
@@ -1212,8 +1378,10 @@ const ROSE_WINDOW_Y = CASTLE_DOOR_HEIGHT + DOOR_ARCH_RADIUS + 1.9;
  * `floorGroups`.
  */
 function buildCastle(plan: ShellPlan, group: Group): void {
-  group.add(buildPlinth(plan));
-  group.add(buildEntranceSteps());
+  // Solid as drawn (#891): what she stands on — the plinth where it shows
+  // above the hill, the steps up to the door, the courtyard floor through it.
+  group.add(markSolid(buildPlinth(plan), 'box', 'castle plinth'));
+  group.add(markSolidInstances(buildEntranceSteps(), 'box', 'castle entrance steps'));
   group.add(buildCourtyard(plan));
   group.add(buildCastleRoofGarden(plan));
   group.add(buildCastleWalls(plan));
@@ -1281,6 +1449,7 @@ function buildCastleWalls(plan: ShellPlan): Group {
     );
     mesh.name = name;
     mesh.position.y = fromY;
+    markSolid(mesh, 'mesh', 'castle curtain wall');
     group.add(mesh);
   };
 
@@ -1414,6 +1583,8 @@ function buildCruiserWindows(plan: ShellPlan): Group {
     stones.setMatrixAt(index, matrix);
   });
   stones.instanceMatrix.needsUpdate = true;
+  // The surround is the wall's own stone, standing proud of it (#891).
+  markSolidInstances(stones, 'box', 'castle curtain wall');
   group.add(stones);
 
   return group;
@@ -1441,6 +1612,7 @@ function buildCourtyard(plan: ShellPlan): Group {
     interiorMaterial(PALETTE.stonePinkLight, 0.85),
   );
   floor.name = 'castle-courtyard-floor';
+  markSolid(floor, 'box', 'castle courtyard floor');
   floor.position.y = -BUILDING_SLAB;
   floor.receiveShadow = true;
   floor.castShadow = false;
@@ -1530,6 +1702,7 @@ function buildCastleRoofGarden(plan: ShellPlan): Group {
   // top of the castle's stonework; a deck that fell into it would be measured
   // as the battlements. See `castleFabric.ts` for the afternoon that cost.
   deck.name = 'castle-roof-deck';
+  markSolid(deck, 'box', 'castle roof deck');
   deck.receiveShadow = true;
   deck.castShadow = false;
   deck.position.y = CASTLE_WALL_HEIGHT - BUILDING_SLAB;
@@ -1570,10 +1743,14 @@ function buildCastleRoofGarden(plan: ShellPlan): Group {
  * on.
  */
 function buildCrenellations(plan: ShellPlan): InstancedMesh {
-  return buildMerlons(
-    'crenellations',
-    rectangleMerlonSlots(outerX(plan), outerZ(plan), plan.halfX, plan.halfZ),
-    CASTLE_WALL_HEIGHT,
+  return markSolidInstances(
+    buildMerlons(
+      'crenellations',
+      rectangleMerlonSlots(outerX(plan), outerZ(plan), plan.halfX, plan.halfZ),
+      CASTLE_WALL_HEIGHT,
+    ),
+    'box',
+    'castle curtain wall',
   );
 }
 
@@ -1600,6 +1777,7 @@ function buildCornerTowers(plan: ShellPlan): Group {
     ],
     baseY: 0,
     bodyHeight: TOWER_HEIGHT,
+    solidAs: 'castle tower',
   });
   group.name = 'castle-towers';
   return group;
@@ -1629,6 +1807,9 @@ function buildEntranceArch(plan: ShellPlan): Group {
     ),
   );
   arch.name = 'entrance-arch-ring';
+  // The arch and its pillars are the doorway's stone (#891): the arch its own
+  // triangles, so the opening under it stays open.
+  markSolid(arch, 'mesh', 'castle entrance arch');
   arch.position.set(DOOR_CENTRE_X, CASTLE_DOOR_HEIGHT, oz + 0.05);
   group.add(arch);
 
@@ -1650,6 +1831,7 @@ function buildEntranceArch(plan: ShellPlan): Group {
     pillars.setMatrixAt(index, matrix);
   });
   pillars.instanceMatrix.needsUpdate = true;
+  markSolidInstances(pillars, 'hull', 'castle entrance arch');
   group.add(pillars);
 
   return group;
@@ -1809,6 +1991,8 @@ function buildInteriorPorch(plan: ShellPlan, parent: Group): void {
     new Mesh(new BoxGeometry(9, 0.12, matTo - matFrom), softMaterial(PALETTE.stonePinkLight, 0.86)),
   );
   mat.name = 'interior-porch-mat';
+  // The porch she steps out onto (`INTERIOR_PORCH`), as drawn (#891).
+  markSolid(mat, 'box', 'castle porch');
   mat.position.set(0, -0.06, (matFrom + matTo) / 2);
   porch.add(mat);
 

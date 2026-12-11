@@ -108,7 +108,7 @@ P0 items delegated immediately. P1/P2 recorded here for scheduling.
 ## Review 2 — 27 July 2026 — core loop, collision, player, wanderDriver, docs
 
 **Scope actually covered** (read line-by-line, on a fresh clone of origin/main
-at `a660c64`): `src/Game.ts`, `src/world/World.ts`, `src/world/Collision.ts`,
+at `a660c64`): `src/Game.ts`, `src/world/World.ts`, the old collision module,
 `src/entities/Player.ts`, `src/entities/npc/wanderDriver.ts`,
 `src/entities/npc/driver.ts`, targeted reads of `src/world/FacePaintStall.ts`,
 `src/ui/CharacterCreation.ts`, `src/ui/characterCreationPreview.ts`, and all
@@ -289,8 +289,8 @@ From the files actually read:
   design (`Game.ts:219-231`), with `TapNavigator` doing the same on every
   tap through a second, duplicated closure (`Game.ts:124-127`). Cheap-ish
   today; worth one shared, mostly-cached provider when anyone is in there.
-- `CollisionWorld.resolve` is O(all colliders) × 2 passes × every mover ×
-  every frame, no spatial partition (`Collision.ts:246-317`). Fine at current
+- The old collision engine's `resolve` is O(all colliders) × 2 passes × every mover ×
+  every frame, no spatial partition (the old collision module). Fine at current
   counts, but Decision 2 plans NPC_COUNT 12 → 18 and the collider count is
   climbing (see the debug HUD). Watch item, not action item.
 - The stale 355–430 draw-call budget vs QA's 517 is in §2; do not re-tune
@@ -567,7 +567,7 @@ trust:
   `collision.playBoundsX/Z/Radius` rather than any interior origin, so
   Decision 3's far-apart per-floor origins are just "the bounds moved".
 - **`autoHopClears` is a real consolidation, not a fourth copy.** One
-  definition in `Collision.ts:74`, consumed by `resolve` (3 sites) and by the
+  definition in the old collision module, consumed by `resolve` (3 sites) and by the
   lattice builder (2 sites), fed by the single `JUMP_APEX_HEIGHT`.
 - **The staleness invariant is enforced, not asserted.** `revisionCounter` is
   private behind a getter and bumped by the mutators; `ensureLattice` compares
@@ -872,7 +872,7 @@ reaches for the constant half first.
 
 ### Structure
 
-- **#564** `CollisionWorld` has three rules for a zero-length wall (planning:
+- **#564** the old collision engine has three rules for a zero-length wall (planning:
   solid point; routing: solid point; physics: skipped), so such a wall blocks
   placement and routing while a child walks through it, and no probe can see
   it. Twelve copies of point-to-segment distance; `parkFacts`' copy is

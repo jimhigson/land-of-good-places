@@ -151,7 +151,7 @@ the count of distinct bad placements is smaller than the count of pairs.
 > the crossing at (−3.8, 35.2) **climbs 0.593 m in one sprinted frame**,
 > −14.5 m along its own centreline — a child running up it on a slow device
 > falls through her own deck. One clamped frame (0.0833 s) carries her 0.925 m,
-> and `WalkSurfaces.sample` only reaches `BUILDING_STEP_UP` (0.62 m)
+> and the old ground sampler's `sample` only reaches `BUILDING_STEP_UP` (0.62 m)
 
 A real playability defect with the arithmetic already worked out in the message:
 0.593 m needed against a 0.62 m reach, on a frame that carries her 0.925 m.

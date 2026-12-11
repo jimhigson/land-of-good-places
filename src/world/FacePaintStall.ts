@@ -14,8 +14,6 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { PALETTE } from '../core/palette';
 import { STALL_PLACEMENTS, STALL_STANDS_BY_ID } from '../minigames/stallPlacement';
 import {
-  addBoothCollision,
-  FACE_PAINT_BOOTH_BOX,
   FACE_PAINT_AWNING_TILT,
   FACE_PAINT_AWNING_Y,
   FACE_PAINT_AWNING_Z,
@@ -42,7 +40,7 @@ import { isFacePaintDesign } from '../entities/kidDressing';
 import { pressZone, type InteractZone } from './interact';
 import { highlightObject } from './highlight';
 import { placeOnSphere, standOnSphere, terrainHeight } from './terrain';
-import type { CollisionWorld } from './Collision';
+import type { Physics, SolidShape } from '../physics/Physics';
 import type { FrameContext, GameSystem } from '../core/types';
 import type { Player } from '../entities/Player';
 import { gameStore } from '../state';
@@ -103,7 +101,7 @@ const stallX = (): number => FACE_PAINT_PLACEMENT.position[0];
 const stallZ = (): number => FACE_PAINT_PLACEMENT.position[1];
 const stallFacing = (): number => FACE_PAINT_PLACEMENT.facing;
 
-/** The booth's body, owned by `boothFootprint.ts` — the collider, the claim and the mesh all read the same two numbers. */
+/** The booth's body, owned by `boothFootprint.ts` — the claim and the mesh both read the same two numbers. */
 const STALL_WIDTH = FACE_PAINT_STALL_WIDTH;
 const STALL_DEPTH = FACE_PAINT_STALL_DEPTH;
 /** How close counts as "at the stall" for the proximity/interact check. */
@@ -165,6 +163,13 @@ export class FacePaintStall implements GameSystem {
 
   private readonly painterUpper: Group;
   /**
+   * The booth's drawn parts it is solid as (#891), noted by {@link buildBooth}
+   * and made solid by {@link buildCollision}. Meshes, never a group: static
+   * batching takes a merged mesh off its parent, and a group walked
+   * afterwards would come back empty.
+   */
+  private readonly drawnSolids: { readonly parts: readonly Mesh[]; readonly shape: SolidShape; readonly what: string }[] = [];
+  /**
    * `FrameContext.elapsed` as of the last frame. Kept because the DOM click
    * handlers (`pickDesign`) fire between frames and still need the clock.
    */
@@ -193,7 +198,7 @@ export class FacePaintStall implements GameSystem {
 
   private hint: HTMLElement | null = null;
 
-  constructor(collision: CollisionWorld) {
+  constructor(physics: Physics) {
     this.group.name = 'facePaintStall';
 
     const ground = terrainHeight(stallX(), stallZ());
@@ -211,7 +216,7 @@ export class FacePaintStall implements GameSystem {
     this.standZ = stand.z;
 
     this.painterUpper = this.buildBooth();
-    this.buildCollision(collision);
+    this.buildCollision(physics);
     this.npcDecalRoot.name = 'facePaintNpcDecals';
     addNpcDecalPoolInto(this.npcDecalRoot, this.npcDecals);
     this.buildSparklePool();
@@ -545,6 +550,7 @@ export class FacePaintStall implements GameSystem {
     const counterTop = solid(new Mesh(new RoundedBoxGeometry(STALL_WIDTH - 0.1, 0.1, 0.7, 3, 0.05), boardMaterial));
     counterTop.position.set(0, FACE_PAINT_COUNTER_BOARD_Y, 0.75);
     this.group.add(counterTop);
+    this.drawnSolids.push({ parts: [back], shape: 'box', what: 'stall booth' }, { parts: [counter, counterTop], shape: 'box', what: 'stall booth' });
 
     // --- corner posts, candy-striped ------------------------------------------
     const postHeight = FACE_PAINT_POST_HEIGHT;
@@ -589,6 +595,7 @@ export class FacePaintStall implements GameSystem {
       const knob = solid(new Mesh(new SphereGeometry(0.12, 12, 9), stripeAMaterial));
       knob.position.set(side * (halfWidth - 0.1), postHeight + 0.06, 0.9);
       this.group.add(knob);
+      this.drawnSolids.push({ parts: [post, knob], shape: 'hull', what: 'stall booth' });
     }
 
     // --- striped awning --------------------------------------------------------
@@ -600,6 +607,8 @@ export class FacePaintStall implements GameSystem {
     const stripes = 7;
     const stripeWidth = STALL_WIDTH / stripes;
     const awningDepth = STALL_DEPTH * 0.8;
+    const awningParts: Mesh[] = [];
+    this.drawnSolids.push({ parts: awningParts, shape: 'box', what: 'stall awning' });
     for (let i = 0; i < stripes; i += 1) {
       const x = -halfWidth + (i + 0.5) * stripeWidth;
       const material = i % 2 === 0 ? stripeAMaterial : stripeBMaterial;
@@ -613,6 +622,7 @@ export class FacePaintStall implements GameSystem {
       scallop.rotation.z = Math.PI / 2;
       scallop.position.set(x, -0.08, awningDepth / 2);
       awning.add(scallop);
+      awningParts.push(cloth, scallop);
     }
 
     // The painted name board that used to hang over the counter is gone — the
@@ -726,14 +736,16 @@ export class FacePaintStall implements GameSystem {
     return upper;
   }
 
-  /**
-   * The booth's four walls, through `boothFootprint.ts` — the one owner of
-   * every booth's box, its rotation and its registration, so the collider a
-   * child bumps into and the claim the `stalls` feature builder commits are
-   * built from the same answer.
-   */
-  private buildCollision(collision: CollisionWorld): void {
-    addBoothCollision(collision, stallX(), stallZ(), stallFacing(), FACE_PAINT_BOOTH_BOX);
+  /** The booth's solids. */
+  private buildCollision(physics: Physics): void {
+    // **As solid as it is drawn** (#891): the back wall and the counter are
+    // boxes, the corner posts round, the awning one box leaning with the
+    // cloth. Open at the sides, as drawn — no wall where nothing stands.
+    // The pots and the brush on the counter, the mirror on the back wall and
+    // the painter (a person, and people are soft) are not solid.
+    physics.ownedBy('booth', () => {
+      for (const { parts, shape, what } of this.drawnSolids) physics.solid(parts, shape, what);
+    });
   }
 }
 

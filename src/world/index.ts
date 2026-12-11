@@ -1,7 +1,6 @@
 export { World, type WorldOptions } from './World';
 export { Sky, skyViewFor, type SkyView } from './Sky';
 export { DayNight } from './DayNight';
-export { CollisionWorld } from './Collision';
 export { AnchorPlots } from './AnchorPlots';
 export { Fountain } from './Fountain';
 export { terrainHeight, terrainNormal, groundPoint } from './terrain';

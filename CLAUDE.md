@@ -16,11 +16,14 @@ his six-year-old's park and finding her strolling through the furniture.
 **When you add something to the world, give it a collider in the same commit.**
 Two things to get right, both learned the hard way:
 
-- **`topIsAbsolute`** is what makes a knee-high prop solid to feet on the floor
-  and air to feet mid-jump. `hotel/place.ts` is the precedent.
-- **A `CollisionWorld` rectangle is four walls round a hollow middle, and a
-  mover inside one is never pushed out.** A child who gets inside a solid box
-  is stuck for good — this nearly shipped on the banquet. Either the inside is
+- **A solid has its real top.** A knee-high prop is solid to feet on the floor
+  and air to feet mid-jump because its collider is made from its drawing
+  (`Physics.solid`), with the height it is drawn at — never a taller stand-in.
+  `hotel/place.ts` is the precedent.
+- **A mesh collider is a shell round a hollow middle, and a mover inside one
+  is never pushed out.** (A box or a hull is filled: nobody is inside one.) A
+  child who gets inside a closed shell is stuck for good — this nearly shipped
+  on the banquet. Either the inside is
   genuinely enterable *and leavable*, or it must be unreachable.
 
 And the thing solidity must never cost: `keepOutsFor` is the single owner of
@@ -1035,8 +1038,8 @@ So, for anything a child can walk up to:
   four lines (`scripts/check-hotel.mts` probe 22) and it is the only kind of
   check that can see this class of bug. A gap you cannot walk into at 5 cm a
   step you may still tunnel into at `PLAYER_LONGEST_STEP`.
-- **Give the doorway the same treatment as the wall.** `CollisionWorld`
-  sub-steps so a long frame cannot carry a child through a wall; a trigger band
+- **Give the doorway the same treatment as the wall.** Her body casts its
+  capsule along every move, so a long frame cannot carry a child through a wall; a trigger band
   sampled once a frame has exactly the same hole pointed the other way. Ask
   what she *crossed*, not where she *landed* — `tapSpacing.ts`'s `bandCrossed`,
   against `Player.previousPosition`, is the one owner of that question.

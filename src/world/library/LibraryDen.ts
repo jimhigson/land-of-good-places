@@ -17,7 +17,8 @@ import { LIBRARY_LINES } from './libraryLines';
 import { ARRIVE_RADIUS } from '../../entities/TapNavigator';
 import { LIBRARY_DRAGON_NEST, LIBRARY_DRAGON_STAND, type LocalPoint } from './layout';
 import { DRAGON_REACH_RADIUS, DRAGON_STAND_RADIUS, DRAGON_ZONE_ID } from './roomIds';
-import { posedFootprint, sweep, type BoxFootprint, type BoxWalls, type LibraryProps } from './props';
+import type { Solid } from '../../physics/Physics';
+import { posedFootprint, sweep, type BoxFootprint, type LibraryProps } from './props';
 
 /**
  * **The baby dragon on its nest of books** (#719, plan Step 13) — Jim, 13
@@ -35,20 +36,16 @@ import { posedFootprint, sweep, type BoxFootprint, type BoxWalls, type LibraryPr
  * Anything drawn is solid, and since PR #722 a solid is one 3D body with its
  * real top (Jim, 17 Oct 2026: *"anything should be jumpable with no special
  * 'floor' being marked to make it so"*). So the nest and the dragon are two
- * bodies, each its own shape, each measured off the built model:
+ * solids, each its own drawing (#891, `Physics.solid`, a hull):
  *
- * - **the nest** — a filled disc of its drawn reach, outlines included, its top
- *   the books' measured top (0.19 m: a step she could take). The whole disc is
- *   its top: the ring of books measures 0.12 m either side of its crown, over
- *   the 0.1 her feet need (`FOOT_HALF_WIDTH`), and the engine's alternative for
- *   a disc — a top round its *centre* — would be the pad under the dragon.
- * - **the dragon** — a filled box over every point it is drawn at in every
- *   pose it takes (its head turned either way, its tail flicked, its breath
- *   drawn in: {@link posedFootprint}), from the floor to the top of its horns.
- *   Its top measures 1.5 cm either side of its crest (the horns' tips), so the
- *   width rule (`CollisionWorld.toppedNarrow`) has it hold nobody: **nobody
- *   stands on a baby dragon, by physics, not by a flag or a blocker** — the
- *   plan's "one disc to the ceiling" is gone with the ceiling flag (PR #722).
+ * - **the nest** — its drawn ring of books, to their measured top (0.19 m: a
+ *   step she could take).
+ * - **the dragon** — as it is drawn at rest in the nest. It stays where it
+ *   sits; only its head, tail and breath move, so it is a still solid rather
+ *   than a mover. Its footprint over every pose it takes (its head turned
+ *   either way, its tail flicked, its breath drawn in: {@link posedFootprint})
+ *   is what is held clear of every stand spot. Whether a jump can stand on it
+ *   is what its drawing's top says, measured by `check:library`'s CREATURES.
  *
  * The dragon's body covers the nest's middle and comes within a stride of
  * every point of its rim, so a child who steps up onto the books is pushed
@@ -165,13 +162,15 @@ export class LibraryDen {
   readonly group = new Group();
   readonly nest: DragonNestHandle;
   readonly dragon: DragonHandle;
-  /** The nest's collider: a filled disc of its drawn reach (its `props.disc` id). */
+  /** The nest's footprint: a disc of its drawn reach (its `props.disc` id). */
   readonly nestRadius: number;
   /** The nest's measured top over the den's floor — where a foot on its books would rest. */
   readonly nestTop: number;
-  /** The dragon's body: a filled box over every pose it is drawn in, room-local, and its collider. */
+  /** The dragon's body: a box over every pose it is drawn in, room-local, and its solid (as drawn at rest, #891). */
   readonly dragonFootprint: BoxFootprint;
-  readonly dragonCollider: BoxWalls;
+  readonly dragonSolid: Solid;
+  /** The nest's solid, as drawn (#891). */
+  readonly nestSolid: Solid;
   /** The top of the dragon's body over the den's floor (its horns), and how much of it a foot could stand on. */
   readonly dragonTop: number;
   readonly dragonTopHalf: number;
@@ -254,9 +253,14 @@ export class LibraryDen {
     this.group.add(this.nest.root, this.dragon.root);
     denRoot.add(this.group);
 
-    // Two bodies, each in its own shape (see the class doc).
+    // Two footprints, each held clear of every stand spot (see the class doc).
     props.disc(DRAGON_NEST_SOLID, spot.x, spot.z, this.nestRadius, this.nestTop);
-    this.dragonCollider = props.box(DRAGON_SOLID, this.dragonFootprint, this.dragonTop, this.dragonTopHalf);
+    props.box(DRAGON_SOLID, this.dragonFootprint, this.dragonTop, this.dragonTopHalf);
+    // Solid as drawn (#891): the nest, and the dragon at rest in it. It stays
+    // where it is; only its head, tail and breath move, so it is solid where
+    // it sits rather than a mover.
+    this.nestSolid = props.drawn(DRAGON_NEST_SOLID, this.nest.root, 'hull');
+    this.dragonSolid = props.drawn(DRAGON_SOLID, this.dragon.root, 'hull');
 
     this.puffs = new SpritePuffs(denRoot, DRAGON_PUFF_POOL, PALETTE.fairyWarm, DRAGON_PUFF_SCALE);
     this.face = createFaceLife((expression) => this.dragon.setExpression(expression));

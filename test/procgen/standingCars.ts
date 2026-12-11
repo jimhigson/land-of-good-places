@@ -14,8 +14,9 @@
  *
  * So this stops the train at every station in turn, as it stands there, and
  * over a grid on every car's drawn top — the gaps to the next car included —
- * drops her the game's own way (`SimPlayer`, the one faithful copy of
- * `Player`'s movement) from a hop over the car, lets her land, and from every
+ * drops her the game's own way (the Rapier character body `Player` walks,
+ * the physics world stepped each frame as `Game.tick` steps it, #891) from a
+ * hop over the car, lets her land, and from every
  * distinct place she came down on the train walks her for a while in each of
  * eight directions. Every landing must leave her in nothing, and every walk:
  *
@@ -32,19 +33,20 @@
  * The largest single frame of any walk is said on every run, and how many
  * walks had a frame over twice her own stride (a shove she would see).
  *
- * **Reported, not yet held.** On today's train every seed reads faults (seed
- * 6: 115 traps, 41 put out, 177 thrown on main at b4b8b4be). #820's perch fix
- * and carry guard take the traps to a handful; most of the rest comes of her
- * falling straight down the world's y beside cars that lean with the planet,
- * and it waits on falls that follow the planet's local up (#621). The
- * invariant says its counts on every run, and becomes a failure then.
+ * **Reported, not yet held.** The counts are said on every run and are not
+ * yet asked to be zero. She is the Rapier body the game walks (#891), which
+ * falls along the planet's local up and not the world's y, so the fault the
+ * old sampler had (a fall straight down beside cars that lean with the
+ * planet, #621) is gone; what it reads now is measured on that body (seed 5:
+ * 1 wedged by 0.054 m, 0 trapped, 5 put out, 2 thrown, 25 shoved at the time
+ * of writing), and it becomes a failure once every seed's counts have been
+ * read and are known to be honest.
  *
  * Imported dynamically by `parkFacts.ts` after the seed's world is built, and
  * so free to import what it likes.
  */
 import { Matrix4, Vector3, type Object3D } from 'three';
 import type { World } from '../../src/world/World.ts';
-import type { GroundSampler } from '../../scripts/playerSim.mts';
 
 /** One landing or walk that broke a clause. */
 export interface StandingCarCase {
@@ -75,7 +77,7 @@ export interface StandingCarFacts {
   readonly onTrain: number;
   readonly places: number;
   readonly walks: number;
-  /** Landings that left her wedged and that the rescue's put-down could not move. */
+  /** Landings that left her body wedged in something deeper than `WEDGE_DEPTH` once she had settled. */
   readonly wedged: number;
   readonly wedgedCases: readonly StandingCarCase[];
   /** Places she was frozen at in all eight directions. */
@@ -104,7 +106,14 @@ const KEEP = 4;
 /** Moved less than this in a walk: held where she stood. */
 const FROZEN = 0.05;
 /** The grid over a car's top, metres. */
-const GRID = 0.25;
+const GRID = 0.5;
+/**
+ * At most this many of the places she came down on a car, at each stop, are
+ * walked from (spread over the order they were found in): a body walked by
+ * the real character controller costs far more a frame than the old copy of
+ * her movement did, and every one of sixteen parks runs this.
+ */
+const PLACES_PER_CAR = 12;
 /** How long each walk is, seconds, and the frame. */
 const WALK = 0.75;
 const DT = 1 / 60;
@@ -112,8 +121,18 @@ const DT = 1 / 60;
 const DROP_OVER = 0.25;
 /** Come down this far below where she landed, in the car's own frame: off the car. */
 const CAME_DOWN = 0.3;
+/** Frames she is left to settle after she lands. */
+const SETTLE = 10;
 /** A stick pointing to a side by less than this (11°) did not send her that way. */
 const SQUARE = 0.2;
+
+/**
+ * How deep into a solid her settled body has to be to count as wedged, metres:
+ * the 5 cm the old put-down rule used, kept so this count stays comparable
+ * with the ones measured before #891 (the game itself no longer has a wedge
+ * rule: her body is simply pushed out of what it overlaps).
+ */
+const WEDGE_DEPTH = 0.05;
 
 type Train = {
   distance: number;
@@ -122,49 +141,67 @@ type Train = {
   placeCars(): void;
   route: { wrap(d: number): number };
   stations: readonly { name: string; distance: number }[];
-  bodies: readonly {
-    car: { root: Object3D };
-    pieces: readonly { x: number; z: number; halfX: number; halfZ: number; top: number }[];
-  }[];
+  cars: readonly { root: Object3D }[];
 };
 
-export async function measureStandingCars(world: World, sample: GroundSampler): Promise<StandingCarFacts> {
-  const { CollisionWorld } = await import('../../src/world/Collision.ts');
-  const { WEDGE_DEPTH, wedgeDepth } = await import('../../src/world/standing.ts');
+export async function measureStandingCars(world: World): Promise<StandingCarFacts> {
+  const { Physics } = await import('../../src/physics/Physics.ts');
+  const { CharacterBody } = await import('../../src/physics/CharacterBody.ts');
   const { KID_HEIGHT } = await import('../../src/art/models/kidHeight.ts');
   const { PLAYER_LONGEST_STEP, PLAYER_MAX_SPEED, PLAYER_RADIUS } = await import('../../src/core/constants.ts');
-  const { SimPlayer, playerHopProbe } = await import('../../scripts/playerSim.mts');
-  const { putDownSpot } = await import('../../src/world/dismount.ts');
-  const { PLAYER_PUT_DOWN } = await import('../../src/entities/Player.ts');
-  type Sim = InstanceType<typeof SimPlayer>;
-  type Collision = InstanceType<typeof CollisionWorld>;
-  const collision = world.collision;
+  type World3 = InstanceType<typeof Physics>;
+  type Body = InstanceType<typeof CharacterBody>;
   const R = PLAYER_RADIUS;
   const STEP = PLAYER_LONGEST_STEP;
   const stride = PLAYER_MAX_SPEED * DT;
+  const kid = { radius: R, height: KID_HEIGHT };
   // `ParkTrain` keeps where it stands to itself; a test stands it still.
   const train = world.train as unknown as Train;
   const keptDistance = train.distance;
   const keptSpeed = train.speed;
+  const physics = world.physics;
   const place = (distance: number): void => {
     train.distance = distance;
     train.speed = 0;
     train.placeCars();
+    // The cars' solids follow their drawings at a step (`Physics.step`'s movers).
+    physics.step(DT);
+    physics.step(DT);
   };
 
-  /** Lands a body dropped from `y` at `(x, z)` the game's own way; `null` if it never came down. */
-  const land = (into: Collision, ground: GroundSampler, x: number, y: number, z: number, floor: number): Sim | null => {
-    const sim = new SimPlayer(into, { ground, hopProbe: playerHopProbe(into) });
-    sim.position.set(x, y, z);
-    sim.previousPosition.copy(sim.position);
-    sim.groundHeight = floor;
-    sim.groundY = floor;
-    sim.airborne = true;
-    sim.verticalVelocity = 0;
-    for (let f = 0; f < 180 && sim.airborne; f += 1) sim.step(DT, 0, 0, false);
-    if (sim.airborne) return null;
-    for (let f = 0; f < 30; f += 1) sim.step(DT, 0, 0, false);
-    return sim;
+  /** How deep her body is in anything, metres: the deepest contact of her capsule with another solid. */
+  const wedgeDepthOf = (into: World3, body: Body): number => {
+    let deepest = 0;
+    into.world.intersectionsWithShape(
+      body.collider.translation(),
+      body.collider.rotation(),
+      body.collider.shape,
+      (c) => {
+        const contact = c.contactCollider(body.collider, 0);
+        if (contact && contact.distance < 0) deepest = Math.max(deepest, -contact.distance);
+        return true;
+      },
+      into.R.QueryFilterFlags.EXCLUDE_SENSORS,
+      undefined,
+      body.collider,
+    );
+    return deepest;
+  };
+
+  /**
+   * Lands her body dropped with its feet at `(x, y, z)` the game's own way
+   * (the character body `Player` walks); false if it never came down. The
+   * train stands still, so nothing in the world moves under her and the
+   * world is not stepped between her frames (a step would only carry her
+   * by a car that does not move): stepping it costs a park's whole world a
+   * frame, a hundred thousand times a seed.
+   */
+  const land = (body: Body, x: number, y: number, z: number): boolean => {
+    body.place(x, y, z);
+    for (let f = 0; f < 180 && !body.supported; f += 1) body.move(DT);
+    if (!body.supported) return false;
+    for (let f = 0; f < SETTLE; f += 1) body.move(DT);
+    return true;
   };
 
   interface Walk {
@@ -190,7 +227,7 @@ export async function measureStandingCars(world: World, sample: GroundSampler): 
    * the far side, or either side when she pushed along it. Pushed across or on
    * a diagonal and leaving by that side is where she was going.
    */
-  const walk = (into: Collision, ground: GroundSampler, from: Readonly<Vector3>, frame: Readonly<Matrix4>): { frozen: number; walks: Walk[] } => {
+  const walk = (body: Body, from: Readonly<Vector3>, frame: Readonly<Matrix4>): { frozen: number; walks: Walk[] } => {
     const e = frame.elements;
     const acrossLength = Math.hypot(e[0] as number, e[2] as number);
     const acrossX = (e[0] as number) / acrossLength;
@@ -210,23 +247,20 @@ export async function measureStandingCars(world: World, sample: GroundSampler): 
       const stick = Math.hypot(sx, sz);
       const dx = sx / stick;
       const dz = sz / stick;
-      const sim = new SimPlayer(into, { ground, hopProbe: playerHopProbe(into) });
-      sim.position.copy(from);
-      sim.previousPosition.copy(from);
-      sim.groundHeight = from.y;
-      sim.groundY = from.y;
+      body.place(from.x, from.y, from.z);
       let largestFrame = 0;
       let against = 0;
       let backFrame = 0;
       for (let f = 0; f < Math.round(WALK / DT); f += 1) {
-        const px = sim.position.x;
-        const pz = sim.position.z;
-        sim.step(DT, dx, dz, false);
-        largestFrame = Math.max(largestFrame, Math.hypot(sim.position.x - px, sim.position.z - pz));
-        backFrame = Math.max(backFrame, -((sim.position.x - px) * dx + (sim.position.z - pz) * dz));
-        against = Math.max(against, -((sim.position.x - from.x) * dx + (sim.position.z - from.z) * dz));
+        const px = body.feet.x;
+        const pz = body.feet.z;
+        body.velocity.set(dx * PLAYER_MAX_SPEED, 0, dz * PLAYER_MAX_SPEED);
+        body.move(DT);
+        largestFrame = Math.max(largestFrame, Math.hypot(body.feet.x - px, body.feet.z - pz));
+        backFrame = Math.max(backFrame, -((body.feet.x - px) * dx + (body.feet.z - pz) * dz));
+        against = Math.max(against, -((body.feet.x - from.x) * dx + (body.feet.z - from.z) * dz));
       }
-      const p = sim.position;
+      const p = body.feet;
       if (Math.hypot(p.x - from.x, p.z - from.z) < FROZEN) frozen += 1;
       const side = (p.x - from.x) * acrossX + (p.z - from.z) * acrossZ;
       // How much her stick pointed to the side she left by: a diagonal is
@@ -237,6 +271,35 @@ export async function measureStandingCars(world: World, sample: GroundSampler): 
       walks.push({ bearing: k * 45, ended: p.clone(), largestFrame, against, backFrame, sideways });
     }
     return { frozen, walks };
+  };
+
+  /** A car's drawn extent in its own frame: its half-width, half-length and top, from every mesh it holds. */
+  const extentOf = (root: Object3D): { halfX: number; halfZ: number; top: number } => {
+    root.updateMatrixWorld(true);
+    const toRoot = root.matrixWorld.clone().invert();
+    const corner = new Vector3();
+    let halfX = 0;
+    let halfZ = 0;
+    let top = -Infinity;
+    root.traverse((o) => {
+      const geometry = (o as Object3D & { geometry?: { boundingBox: { min: Vector3; max: Vector3 } | null; computeBoundingBox(): void } }).geometry;
+      if (!geometry || !(o as Object3D & { isMesh?: boolean }).isMesh) return;
+      geometry.computeBoundingBox();
+      const box = geometry.boundingBox!;
+      const toCar = toRoot.clone().multiply(o.matrixWorld);
+      for (const x of [box.min.x, box.max.x]) {
+        // flat-ok: the mesh's own local box, each corner carried into the car's frame by its matrix below
+        for (const y of [box.min.y, box.max.y]) {
+          for (const z of [box.min.z, box.max.z]) {
+            corner.set(x, y, z).applyMatrix4(toCar);
+            halfX = Math.max(halfX, Math.abs(corner.x));
+            halfZ = Math.max(halfZ, Math.abs(corner.z));
+            top = Math.max(top, corner.y);
+          }
+        }
+      }
+    });
+    return { halfX, halfZ, top };
   };
 
   let stops = 0;
@@ -255,60 +318,60 @@ export async function measureStandingCars(world: World, sample: GroundSampler): 
   const trappedCases: StandingCarCase[] = [];
   const putOutCases: StandingCarCase[] = [];
   const thrownCases: StandingCarCase[] = [];
-  const byCar = train.bodies.map(() => ({ places: 0, trapped: 0, putOut: 0, thrown: 0, shoved: 0 }));
-  const at = new Vector3();
+  const byCar = train.cars.map(() => ({ places: 0, trapped: 0, putOut: 0, thrown: 0, shoved: 0 }));
   const local = new Vector3();
   const v3 = (p: Readonly<Vector3>): readonly [number, number, number] => [p.x, p.y, p.z];
+  const body = new CharacterBody(physics, kid, 'standing-cars probe');
+  /** Is what she stands on one of the train's cars (a solid that follows a drawn car)? */
+  const onACar = (): boolean => body.ground !== null && physics.moverOf(body.ground) !== undefined;
   try {
     for (const station of train.stations) {
       place(train.route.wrap(station.distance + train.stopOffset));
       stops += 1;
       const walkedFrom = new Set<string>();
-      for (const [c, body] of train.bodies.entries()) {
-        const root = body.car.root;
-        root.updateMatrixWorld();
+      for (const [c, car] of train.cars.entries()) {
+        const root = car.root;
+        const { halfX, halfZ, top } = extentOf(root);
         const e = root.matrixWorld.elements;
         const upLength = Math.hypot(e[4] as number, e[5] as number, e[6] as number);
         steepestLean = Math.max(steepestLean, (Math.acos(Math.min(1, (e[5] as number) / upLength)) * 180) / Math.PI);
-        const halfX = Math.max(...body.pieces.map((piece) => Math.abs(piece.x) + piece.halfX));
-        const halfZ = Math.max(...body.pieces.map((piece) => Math.abs(piece.z) + piece.halfZ));
-        const top = Math.max(...body.pieces.map((piece) => piece.top));
         // Over the car's drawn top, and on along it into the gaps either end.
         const reachZ = halfZ + 0.25;
+        const landings: { p: Vector3; one: (extra?: Partial<StandingCarCase>) => StandingCarCase }[] = [];
         for (let lx = -halfX; lx <= halfX + 1e-9; lx += GRID) {
           for (let lz = -reachZ; lz <= reachZ + 1e-9; lz += GRID) {
             root.localToWorld(local.set(lx, top, lz));
             const x = local.x;
             const z = local.z;
             const y = local.y + DROP_OVER;
-            const ground = sample(x, z, -1e9);
             // Only from somewhere she could be: not in anything already.
-            at.set(x, y, z);
-            if (collision.deepestSolidOverlap(at, R, y - ground, undefined, KID_HEIGHT, y, true) > WEDGE_DEPTH) continue;
-            const sim = land(collision, sample, x, y, z, ground);
+            if (!physics.standsClear(kid, x, y, z, { people: false })) continue;
             drops += 1;
-            if (!sim) continue;
-            const p = sim.position;
+            if (!land(body, x, y, z)) continue;
+            const p = body.feet.clone();
             const one = (extra: Partial<StandingCarCase> = {}): StandingCarCase => ({ station: station.name, car: c, from: [x, y, z], landed: v3(p), ...extra });
-            const depth = wedgeDepth(collision, p, p.y);
+            const depth = wedgeDepthOf(physics, body);
             if (depth > WEDGE_DEPTH) {
-              const put = putDownSpot(collision, sample, { x: p.x, y: p.y, z: p.z }, PLAYER_PUT_DOWN);
-              if (!(put.found && put.moved > 1e-3)) {
-                wedged += 1;
-                if (wedgedCases.length < KEEP) wedgedCases.push(one({ depth }));
-              }
+              wedged += 1;
+              if (wedgedCases.length < KEEP) wedgedCases.push(one({ depth }));
               continue;
             }
             // Down on the ground beside or between the cars: the park's, not the train's.
-            if (p.y <= sample(p.x, p.z, -1e9) + 0.1) continue;
+            if (!onACar()) continue;
             onTrain += 1;
             const key = `${Math.round(p.x * 20)},${Math.round(p.y * 20)},${Math.round(p.z * 20)}`;
             if (walkedFrom.has(key)) continue;
             walkedFrom.add(key);
+            landings.push({ p, one });
+          }
+        }
+        const every = Math.max(1, Math.ceil(landings.length / PLACES_PER_CAR));
+        for (let n = 0; n < landings.length; n += every) {
+          const { p, one } = landings[n]!;
+          {
             places += 1;
             byCar[c]!.places += 1;
-            const landed = p.clone();
-            const asked = walk(collision, sample, landed, root.matrixWorld);
+            const asked = walk(body, p, root.matrixWorld);
             walks += asked.walks.length;
             if (asked.frozen === 8) {
               trapped += 1;
@@ -338,38 +401,60 @@ export async function measureStandingCars(world: World, sample: GroundSampler): 
       }
     }
   } finally {
+    body.dispose();
     train.speed = keptSpeed;
     train.distance = keptDistance;
     train.placeCars();
+    physics.step(DT);
   }
 
   /**
-   * The instrument's control, in a world of its own: a ring of walls she
-   * cannot leave is a trap; open floor is neither a trap nor a putting-out;
-   * and a deck she stands on whose side a wall shoves her off, square to her
-   * stick, is seen as put out.
+   * The instrument's control, in a physics world of its own (by the park's
+   * middle, where up is +y): a ring of walls she cannot leave is a trap; open
+   * floor is neither a trap nor a putting-out; and a deck she stands on whose
+   * side a post shoves her off, square to her stick, is seen as put out.
    */
   const control = ((): StandingCarFacts['control'] => {
-    const flat: GroundSampler = () => 0;
     const level = new Matrix4();
-    const ring = new CollisionWorld();
-    for (let k = 0; k < 16; k += 1) {
-      const a0 = (k * Math.PI) / 8;
-      const a1 = ((k + 1) * Math.PI) / 8;
-      ring.addWall(Math.sin(a0) * (R + 0.05), Math.cos(a0) * (R + 0.05), Math.sin(a1) * (R + 0.05), Math.cos(a1) * (R + 0.05), 0.05, 3, false, true);
-    }
-    const ringTrapped = walk(ring, flat, new Vector3(0, 0, 0), level).frozen === 8;
-    const open = walk(new CollisionWorld(), flat, new Vector3(0, 0, 0), level);
+    const floorOf = (into: World3): void => {
+      into.addStatic(into.R.ColliderDesc.cuboid(30, 0.5, 30).setTranslation(0, -0.5, 0), 'ground');
+    };
+    const walkIn = (build: (into: World3) => void, from: Vector3): { frozen: number; walks: Walk[] } => {
+      const into = new Physics();
+      floorOf(into);
+      build(into);
+      into.stepWorld();
+      const probe = new CharacterBody(into, kid, 'standing-cars control');
+      try {
+        return walk(probe, from, level);
+      } finally {
+        probe.dispose();
+        into.dispose();
+      }
+    };
+    const ring = walkIn((into) => {
+      for (let k = 0; k < 16; k += 1) {
+        const a = ((k + 0.5) * Math.PI) / 8;
+        const r = R + 0.1;
+        into.addStatic(
+          into.R.ColliderDesc.cuboid(0.05, 1.5, r * Math.tan(Math.PI / 16) + 0.02)
+            .setTranslation(Math.sin(a) * r, 1.5, Math.cos(a) * r)
+            .setRotation({ x: 0, y: Math.sin(a / 2), z: 0, w: Math.cos(a / 2) }),
+          'control ring',
+        );
+      }
+    }, new Vector3(0, 0, 0));
+    const open = walkIn(() => {}, new Vector3(0, 0, 0));
     // A deck 1 m up, 1.2 m wide along x, and a tall post 2 m along it, off
     // its middle towards -x and wider than the deck: walking along z, she is
     // shoved round it and off the deck's +x side.
-    const shove = new CollisionWorld();
-    shove.addBox(0, 0, 0.6, 20, 0, 0, 1, false, true);
-    shove.addCircle(-0.4, 2, 1, 3, false, true);
-    // flat-ok: a point on the control's own 1 m deck, in a flat CollisionWorld built here, not an up
-    const shoveWalk = walk(shove, flat, new Vector3(0, 1, 0), level).walks[0]!;
+    const shoveWalk = walkIn((into) => {
+      into.addStatic(into.R.ColliderDesc.cuboid(0.6, 0.5, 20).setTranslation(0, 0.5, 0), 'control deck');
+      into.addStatic(into.R.ColliderDesc.cylinder(1.5, 1).setTranslation(-0.4, 2.5, 2), 'control post');
+    // flat-ok: the control's own scene is flat, so its up is its own y
+    }, new Vector3(0, 1, 0)).walks[0]!;
     return {
-      ringTrapped,
+      ringTrapped: ring.frozen === 8,
       openTrapped: open.frozen === 8,
       openPutOut: open.walks.some((w) => w.sideways > R),
       shovePutOut: shoveWalk.sideways > R,
@@ -378,7 +463,7 @@ export async function measureStandingCars(world: World, sample: GroundSampler): 
 
   return {
     stops,
-    cars: train.bodies.length,
+    cars: train.cars.length,
     steepestLean,
     drops,
     onTrain,

@@ -32,6 +32,7 @@ import {
   type FeastProp,
 } from '../../art/models/castleAssets';
 import { castleFloorMaterial } from './castleFabric';
+import { markSolid } from './solidMarks';
 import { keepOutsFor, type KeepOut } from './dressing';
 
 import { CASTLE_HEARTH, castleTorchAnchors, type WallAnchor } from './castleLighting';
@@ -83,8 +84,7 @@ import { CASTLE_HEARTH, castleTorchAnchors, type WallAnchor } from './castleLigh
  * pillar on the floor above. That was true of a stacked castle and **it is not
  * true now**: since #377/#380 the hall's plate stands 279 m from the nearest
  * point of any other storey, so a collider here reaches nothing else at all.
- * The measurement, rather than the argument, is `scripts/probe-height-blind.mts`
- * and {@link greatHallSolids}, which is where the banquet's own solids are
+ * {@link greatHallSolids} is where the banquet's own solids are
  * derived. Jim, on #453: *"you can walk straight through the tables — they
  * should be solid."*
  *
@@ -93,8 +93,8 @@ import { CASTLE_HEARTH, castleTorchAnchors, type WallAnchor } from './castleLigh
  * rather than an architectural one: nobody has asked for it, and the approach
  * past the dais is only {@link FEAST_APPROACH} wide. **Placement is still the
  * whole of the protection there**, and `check:castle`'s prop assertions are
- * what enforce it. Anything that does gain one takes an **absolute** top
- * (`Collision.ts`'s `topIsAbsolute`), never `Infinity`: a bench a child cannot
+ * what enforce it. Anything that does gain one takes its **real** top
+ * (a solid made from its drawing), never a taller stand-in: a bench a child cannot
  * climb onto is the one object in the room built to be sat on turned into a
  * wall. `hotel/place.ts` is the shipped precedent for all of it.
  */
@@ -935,23 +935,23 @@ export interface HallSolid {
  *   A. the collision world is 2-D, so a collider blocks at every height;
  *   B. two storeys share an (x, z), so A reaches across them.
  *
- * `scripts/probe-height-blind.mts` measures each on its own, and the answer is
- * that **A still holds and B is dead**. An `Infinity`-top collider in the
- * middle of this hall still blocks at y = 100 — nothing about `CollisionWorld`
- * changed — but since #377/#380 the hall's plate stands **279 m** from the
+ * Each was measured on its own, and the answer was that **A held and B is
+ * dead**. An `Infinity`-top collider in the
+ * middle of this hall blocked at y = 100 (collision was height-blind then), and
+ * nothing about that changed — but since #377/#380 the hall's plate stands **279 m** from the
  * nearest point of any other storey, so height-blindness has nothing left to
  * reach: 0 of 21250 swept points on the mall and 0 of 21250 on the roof are
  * touched by it, and the park is untouched too. `floors.ts` predicted exactly
- * this ("what finally lets castle props have real colliders at all"); the probe
- * is what turns the prediction into a measurement.
+ * this ("what finally lets castle props have real colliders at all"); the
+ * measurement is what turned the prediction into a fact.
  *
  * ## Absolute tops, so a solid table is not an invisible pillar
  *
- * Every solid here states its **real** top, and `Building` registers it with
- * `Collision.ts`'s `topIsAbsolute`. Jim, 7 Aug 2026: *"I should be able to jump
+ * Every solid here states its **real** top, and `Building` makes it solid from its
+ * drawing. Jim, 7 Aug 2026: *"I should be able to jump
  * onto any solid item that's not too high, here and elsewhere in the game."* A
  * 0.675 m table against a 1.28 m jump apex is squarely inside that rule, and
- * the same probe's second row is the measurement: at feet 0.5 m the table
+ * the same measurement's second row: at feet 0.5 m the table
  * blocks, at 1.0 m and above it does not. An `Infinity` top would have been the
  * "every prop is a pillar" bug the hotel already paid for.
  *
@@ -1069,6 +1069,7 @@ function petTable(x: number, z: number, places: readonly PetPlace[]): Object3D[]
   top.translate(0, GREAT_HALL_PET_TABLE_TOP - PET_TABLE_PLANK / 2, 0);
   const plank = solid(new Mesh(top, softMaterial(PALETTE.woodLight, 0.78)));
   plank.name = 'castle-pet-table-top';
+  markSolid(plank, 'box', "the pets' table");
   plank.position.set(x, 0, z);
   plank.receiveShadow = true;
   addOutline(plank, 0.018);
@@ -1081,6 +1082,7 @@ function petTable(x: number, z: number, places: readonly PetPlace[]): Object3D[]
       geometry.translate(0, legHeight / 2, 0);
       const leg = solid(new Mesh(geometry, softMaterial(PALETTE.woodDark, 0.78)));
       leg.name = 'castle-pet-table-leg';
+      markSolid(leg, 'box', "the pets' table");
       leg.position.set(x + dx * (PET_TABLE_HALF_X - 0.18), 0, z + dz * (PET_TABLE_HALF_Z - 0.18));
       addOutline(leg, 0.016);
       out.push(leg);
@@ -1219,6 +1221,9 @@ export function dressGreatHall(deck: number, floor: Group): CastleDecorSolid[] {
   // The sitter faces +Z; `inward` is +1 on the north wall, so a throne on the
   // north wall looks down the hall at the door with no rotation at all.
   throne.root.rotation.y = inward > 0 ? 0 : Math.PI;
+  // Its own triangles (#891): a seat she can stand on in front of a back that
+  // stands over it — one hull would fill the space between them.
+  markSolid(throne.root, 'mesh', 'throne');
   group.add(throne.root);
   solids.push(
     footprintSolid('throne', CASTLE_THRONE_SEAT, axisX, throneZ, throne.root.rotation.y, CASTLE_DAIS_HEIGHT + CASTLE_THRONE_SEAT.top),
@@ -1266,6 +1271,7 @@ export function dressGreatHall(deck: number, floor: Group): CastleDecorSolid[] {
     // Turned to face the fire — the long axis is +Z, so a quarter turn lays it
     // along the hearth wall.
     fireside.root.rotation.y = Math.PI / 2;
+    markSolid(fireside.root, 'box', 'fireside bench');
     group.add(fireside.root);
     solids.push(
       footprintSolid(
@@ -1287,6 +1293,8 @@ export function dressGreatHall(deck: number, floor: Group): CastleDecorSolid[] {
   const chest = createCastleChest();
   chest.root.position.set(axisX + 9.5, 0, wallZ + inward * 3.4);
   chest.root.rotation.y = inward > 0 ? 0 : Math.PI;
+  // A hull, not a box: the lid is domed, and the box's top corners stand 0.20 m off it (`check:solids` clause 2: a girl resting on one had nothing drawn within 0.15 m).
+  markSolid(chest.root, 'hull', 'treasure chest');
   group.add(chest.root);
   solids.push(
     footprintSolid('treasure chest', CASTLE_CHEST_FOOTPRINT, chest.root.position.x, chest.root.position.z, chest.root.rotation.y, CASTLE_CHEST_FOOTPRINT.top),
@@ -1360,6 +1368,7 @@ function dais(x: number, z: number): Mesh {
   geometry.translate(0, CASTLE_DAIS_HEIGHT / 2, 0);
   const mesh = solid(new Mesh(geometry, castleFloorMaterial(PALETTE.stonePinkDark)));
   mesh.name = 'castle-throne-dais';
+  markSolid(mesh, 'box', 'throne dais');
   mesh.position.set(x, 0, z);
   mesh.receiveShadow = true;
   addOutline(mesh, 0.02);
@@ -1378,6 +1387,9 @@ function armourOnPlinth(x: number, z: number, inward: number): Object3D[] {
   armour.root.position.set(x, CASTLE_PLINTH_TOP, z);
   armour.root.rotation.y = inward > 0 ? 0 : Math.PI;
 
+  // The plinth a box, the knight on it a hull of his own shape (#891).
+  markSolid(plinth.root, 'box', 'armour on its plinth');
+  markSolid(armour.root, 'hull', 'armour on its plinth');
   return [plinth.root, armour.root];
 }
 
@@ -1412,6 +1424,8 @@ function feast(plan: GreatHallPlan, deck: number): Object3D[] {
     for (const z of feastTableCentres(plan)) {
       const table = createCastleFeastTable();
       table.root.position.set(rowX, 0, z);
+      // Each table a box to its top, as drawn (#891).
+      markSolid(table.root, 'box', 'banquet table');
       out.push(table.root);
 
       // Laid down the middle of the table, on its **measured** top. A goblet
@@ -1457,6 +1471,7 @@ function feast(plan: GreatHallPlan, deck: number): Object3D[] {
   for (const { x, z } of feastBenches(plan)) {
     const bench = createCastleBench();
     bench.root.position.set(x, 0, z);
+    markSolid(bench.root, 'box', 'banquet bench');
     out.push(bench.root);
   }
 

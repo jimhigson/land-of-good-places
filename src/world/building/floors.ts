@@ -179,7 +179,7 @@ export const CASTLE_ROOF = CASTLE_FLOORS[2]!;
  *
  * Position alone answering the question is the load-bearing choice, and it is
  * the same one the original interior offset made: no mode flag threads through
- * `CollisionWorld` or `WalkSurfaces`, the sampler stays a pure function, and
+ * the physics world, floor lookups stay a pure function of position, and
  * nothing has to be *told* when the player changes floor. The rejected
  * alternative — every floor at one origin with visibility and collision swapped
  * by a "current floor" flag — was examined in Decision 3 §2 and refused for

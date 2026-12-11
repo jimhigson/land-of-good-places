@@ -47,7 +47,7 @@ export const LARGE_HEAD_SCALE = 2.0;
  * {@link WIDEST_FLOWER} is a **horizontal half-extent**: how far the bloom
  * reaches from the stem it sits on. That is the number a keep-out wants, and
  * the number every caller here passes as a clearance radius —
- * `clearOfCruiser`, `clearOfRailway`, `CollisionWorld.isClearCircle`, and
+ * `clearOfCruiser`, `clearOfRailway`, `Physics.groundClear`, and
  * `test/procgen`'s `no flower grows on the railway`.
  */
 export const TALLEST_FLOWER = 0.32 * LARGE_STEM_SCALE + 0.27 * LARGE_HEAD_SCALE * 1.18;

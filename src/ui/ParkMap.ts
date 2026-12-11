@@ -1,11 +1,14 @@
 import { Vector3 } from 'three';
-import { PLAYER_RADIUS } from '../core/constants';
+import { BUILDING_STEP_UP, PLAYER_RADIUS } from '../core/constants';
+import { KID_HEIGHT } from '../art/models/kidHeight';
+import { DEFAULT_RULES } from '../physics/CharacterBody';
+import { terrainHeight } from '../world/terrain';
 import { PALETTE, hexToCss } from '../core/palette';
 import { isTouchDevice } from '../core/device';
 import { minTextPx, uiUnitPx } from '../core/uiScale';
 import { gameStore } from '../state';
 import { ANCHORS_BY_ID } from '../world/anchors';
-import { GARDEN_PLAY_BOUNDARY, PARK_BOUNDARY } from '../world/boundary';
+import { PARK_BOUNDARY } from '../world/boundary';
 import { PLAZA, type RouteDefinition } from '../world/paths';
 import { ROUTES, routeCurve } from '../world/pathGraph';
 import { STALLS } from '../minigames';
@@ -85,7 +88,11 @@ import type { LeavableBuilding, WayOut } from '../world/wayOut';
  */
 
 const PLAYER_MARKER_COLOUR = PALETTE.markerPink;
-const REACHABLE_TOLERANCE_SQ = 0.05 * 0.05;
+/** Her body, as the map asks whether she fits somewhere: as wide as she is, as tall as a child. */
+const HER_BODY = { radius: PLAYER_RADIUS, height: KID_HEIGHT } as const;
+
+/** How far down from over her own level (or the hill's) the floor under a tapped point is looked for, metres. */
+const FLOOR_REACH = 60;
 
 
 /**
@@ -801,7 +808,7 @@ export class ParkMap {
       this.showRefusal(clientX, clientY, "You're already here!");
       return;
     }
-    const y = this.deps.world.building.surfaces.sample(wx, wz, from.y);
+    const y = this.floorAt(wx, wz, from.y);
     // Issue #309: an attraction's stand point may sit inside its own collision
     // footprint — a shop counter, a booth — which is exactly what `isReachable`
     // exists to reject for open ground. Try the attraction first, so a tap that
@@ -921,42 +928,32 @@ export class ParkMap {
   }
 
   /**
-   * "Would a walker fit here?" — the same collider set the character bumps
-   * into, used as a query rather than a movement (the same trick the train's
-   * route-solver uses on the same `CollisionWorld`): put a probe at the tapped
-   * point and see how far it has to be pushed to stop overlapping anything.
-   * Barely moved at all means clear ground; shoved a real distance means a
-   * wall, a ride's fence, or outside the park/floor's soft boundary.
+   * **The floor under a tapped park point**: the first solid straight down
+   * from a step over her own level, or over the hill there if that is higher
+   * (asked of the physics world, people aside) — the floor she would stand on,
+   * never the roof over it. With none, her own level.
+   */
+  private floorAt(x: number, z: number, fromY: number): number {
+    const from = Math.max(fromY, terrainHeight(x, z)) + BUILDING_STEP_UP;
+    return this.deps.world.physics.groundBelow(x, from, z, FLOOR_REACH)?.y ?? fromY;
+  }
+
+  /**
+   * "Would she fit here?" — asked of the physics world her body walks in:
+   * does her body rest on the floor at the tapped point, touching nothing but
+   * people (`Physics.restsAt`)? A wall, a ride's fence, a tree, a bush, the
+   * park's edge: no. The same answer from a hotel room as from the lawn
+   * beside the spot (#789): the park's solids are the park's wherever she is.
    *
-   * **Asked at the ground's own height, `y`.** A solid states its top as a
-   * height in the world, and out in the park the ground stands around 14 m
-   * below y = 0 on the planet's curve — so a probe at y = 0 is a probe ten
-   * metres above every bench and wall in the park, and every one of them
-   * clears it. The probe stands where her feet would.
+   * **Asked at the floor's own height, `y`.** Out in the park the ground
+   * stands around 14 m below y = 0 on the planet's curve — a probe at y = 0
+   * would be ten metres above every bench and wall in the park.
    */
   private isReachable(x: number, y: number, z: number): boolean {
     // A building's ground is not open ground, whatever the probe says:
     // between its walls the probe is pushed nowhere (#810).
     if (this.onBuildingGround(x, z)) return false;
-    const collision = this.deps.world.collision;
-    const probe = new Vector3(x, y, z);
-    // **Against the park's own edge, wherever she is** (#789). Indoors the
-    // play bounds are the room's, and a park point is so far outside a room's
-    // edge that the edge has nothing to say about it (`inAnotherSpace`) — so a
-    // tap hard against the park's wall would be allowed from a hotel room and
-    // refused from the lawn beside it. The map is a map of the park, and asks
-    // the park's question: the same resolve, with the garden's bounds for the
-    // length of this one call.
-    const bounds = collision.playBounds;
-    collision.setPlayBounds(GARDEN_PLAY_BOUNDARY);
-    try {
-      collision.resolve(probe, PLAYER_RADIUS);
-    } finally {
-      collision.setPlayBounds(bounds);
-    }
-    const dx = probe.x - x;
-    const dz = probe.z - z;
-    return dx * dx + dz * dz < REACHABLE_TOLERANCE_SQ;
+    return this.deps.world.physics.restsAt(HER_BODY, x, y, z, BUILDING_STEP_UP, DEFAULT_RULES.maxClimbDeg, { people: false }) !== null;
   }
 
   private showRefusal(clientX: number, clientY: number, message: string): void {

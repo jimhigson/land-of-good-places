@@ -64,7 +64,7 @@ import { brotliCompressSync, constants, gzipSync } from 'node:zlib';
 import type { ParkFile } from '../../src/world/prebuilt/parkFile.ts';
 import { PARK_FILE_FORMAT, PREBUILT_PARKS_MANIFEST, PREBUILT_PARKS_OUT, type CheckedInPark } from '../../src/world/prebuilt/parkFileName.ts';
 import type { AttemptFailure, AttemptVerdict } from '../park-attempt.mts';
-import { acceptanceMetadata, acceptPark, attemptInFreshProcess, type AcceptanceMetadata, type RestartRecord } from './acceptedPark.mts';
+import { acceptanceMetadata, acceptPark, attemptInFreshProcess, giveUpReasons, type AcceptanceMetadata, type RestartRecord } from './acceptedPark.mts';
 import { checkedInParkText, parkFilePath, parkFileSha, readParksManifest, writeParksManifest, writeWhole } from './checked-in-parks.mjs';
 import { parkSourceHash } from './park-source-hash.mjs';
 
@@ -154,25 +154,48 @@ async function probe(
     }));
   } catch (error) {
     const failed = error as { stdout?: string; stderr?: string; message?: string };
-    const tail = `${failed.stderr ?? ''}\n${failed.stdout ?? ''}`.trim().split('\n').slice(-12).join('\n');
+    const all = `${failed.stderr ?? ''}\n${failed.stdout ?? ''}`.trim().split('\n');
+    const tail = all.slice(-12).join('\n');
+    // **The thrown error's own first line**, which Node prints above its stack —
+    // so a long stack, or a solve trace carried inside the message, pushes it out
+    // of any tail. Without it a solve that gave up was logged as `build` with
+    // the reason "Node.js v26.14.0", the last line Node prints (#891: 3 of seed
+    // 11's 8 rejected restarts said only that).
+    // A solve's give-up is wrapped (`Error: park plan forced here`, its
+    // `[cause]: ParkSolveExhausted: park solve: …`), so a programming error's
+    // line is preferred wherever it sits — the `broken` test below reads this
+    // message, and a TypeError above a long stack is outside any tail — then
+    // the solve's own line, then the first error Node printed.
+    const headers = all.map((line) => line.trim().replace(/^\[cause\]: /, '')).filter((line) => ERROR_HEADER.test(line));
+    const header =
+      headers.find((line) => /^(TypeError|RangeError|ReferenceError|SyntaxError)\b/.test(line)) ??
+      headers.find((line) => line.includes('park solve:')) ??
+      headers[0];
     const killed = (error as { killed?: boolean; signal?: string }).killed || (error as { signal?: string }).signal === 'SIGKILL';
     throw new ProbeFailed(
       killed
         ? `park-file-probe ${mode} seed ${seed} did not finish in ${PROBE_TIMEOUT_MS / 1000} s and was killed`
-        : `park-file-probe ${mode} seed ${seed} failed:\n${tail || failed.message}`,
+        : `park-file-probe ${mode} seed ${seed} failed:${header ? `\n${header}` : ''}\n${tail || failed.message}`,
       killed,
+      header ?? null,
     );
   }
   const last = stdout.trim().split('\n').at(-1) ?? '';
   return JSON.parse(last) as ProbeResult;
 }
 
+/** The first line Node prints for a thrown error: `ParkSolveExhausted: park solve: …`, `TypeError: …`. */
+const ERROR_HEADER = /^\w*(?:Error|Exhausted)(?: \[\w+\])?: /;
+
 /** A probe that exited non-zero (`hung`: killed at {@link PROBE_TIMEOUT_MS}). */
 class ProbeFailed extends Error {
   readonly hung: boolean;
-  constructor(message: string, hung: boolean) {
+  /** The thrown error's own first line, when the output had one. */
+  readonly header: string | null;
+  constructor(message: string, hung: boolean, header: string | null = null) {
     super(message);
     this.hung = hung;
+    this.header = header;
   }
 }
 
@@ -228,7 +251,7 @@ function buildFailed(seed: number, restart: number, message: string, wallMs: num
     built: false,
     accepted: false,
     broken: null,
-    failures: [{ measure: 'build', count: 1, first: [message.slice(0, 400)] }],
+    failures: [{ measure: 'build', count: 1, first: [message.slice(0, 800)] }],
     measuresAsked: 0,
     cpuMs: { build: 0, invariants: 0, checks: 0, findings: 0 },
     backtracking: { plan: null, world: null },
@@ -258,7 +281,7 @@ function fileAttempt(scratch: string, solves: Map<string, ProbeResult>) {
       solved = await probe('solve', seed, file, restart, signal);
     } catch (error) {
       if (!(error instanceof ProbeFailed) || error.hung) throw error;
-      const last = error.message.split('\n').filter(Boolean).at(-1) ?? error.message;
+      const last = error.header ?? error.message.split('\n').filter(Boolean).at(-1) ?? error.message;
       const failed = buildFailed(seed, restart, last, Math.round(performance.now() - began));
       // A programming error is a bug, not a park that could not be made — the
       // same rule park-attempt applies to a build (`lib/attemptError.mts`):
@@ -353,7 +376,11 @@ export async function buildAcceptedParks(
               `    seed ${String(seed).padStart(2)} restart ${record.restart}: ` +
                 (record.accepted
                   ? `accepted as shipped (${record.measuresAsked} measures, ${(record.wallMs / 1000).toFixed(0)} s)`
-                  : `rejected by ${record.forcedBy.map((f) => f.measure).join(' | ').slice(0, 240)} (${(record.wallMs / 1000).toFixed(0)} s)`),
+                  : `rejected by ${record.forcedBy.map((f) => f.measure).join(' | ').slice(0, 240)} (${(record.wallMs / 1000).toFixed(0)} s)` +
+                    // A solve that gave up says why on the spot: "build" alone
+                    // left the reason in memory until the seed was accepted,
+                    // and a seed that never is took it with it (build H's seed 15).
+                    giveUpReasons(record, '      ')),
             ),
         };
         const accepted = await acceptPark(seed, options);
@@ -628,7 +655,9 @@ export function describeValidation(v: ParkValidation): string {
   const clauses = v.failures.map((f) => `${f.measure} x${f.count}: ${(f.first[0] ?? '').split('\n').join(' ').slice(0, 300)}`);
   return (
     `seed ${v.seed} REJECTED by ${clauses[0] ?? '(no clause named)'}` +
-    (clauses.length > 1 ? ` [and ${clauses.length - 1} more: ${clauses.slice(1).map((c) => c.split(':')[0]).join(', ')}]` : '') +
+    // The names come from the failures, not from cutting the sentence at its first colon: a measure called
+    // `check:park rail.walkable` was shown as `check`, twice, on a rejected park that had two different ones.
+    (clauses.length > 1 ? ` [and ${clauses.length - 1} more: ${v.failures.slice(1).map((f) => `${f.measure} x${f.count}`).join(', ')}]` : '') +
     ` (${v.seconds.toFixed(0)} s). This source no longer accepts the checked-in park. If you meant to change park geometry, a footprint or a ` +
     `measure, run \`${fixCommand(v.seed)}\` (it re-solves only this seed) and commit ${PREBUILT_PARKS_OUT}/${v.seed}.json and ` +
     `${PREBUILT_PARKS_OUT}/${PREBUILT_PARKS_MANIFEST} with your change. If you did not, your change broke the park.`

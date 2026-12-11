@@ -2,7 +2,7 @@ import { nearADoormat } from './sceneryBuilders';
 import { REAL_PROBE_RADIUS } from '../../src/world/train/bridgeFootprint';
 import { ROUTES, distanceToPath, routeCurve } from '../../src/world/pathGraph';
 import { shapesOverlap, type Claim, type GroundClaims } from '../../src/boot/groundClaims';
-import { type CollisionWorld } from '../../src/world/Collision';
+import type { Physics } from '../../src/physics/Physics';
 import { refusal, type FeatureBuilder, type Increment, type Refusal } from '../boot/featureBuilder';
 import { isInEntranceGateOpening } from '../../src/world/entrance/layout';
 import { PLAYER_RADIUS } from '../../src/core/constants';
@@ -12,7 +12,8 @@ import { isInBridgeFootprint } from '../../src/world/train/bridgeKeepout';
 import { clearOfCruiser } from '../../src/world/Scenery';
 import { onRideExit } from './sceneryBuilders';
 import { CatmullRomCurve3 } from 'three';
-import { LAMP_RADIUS, type LampDecision } from '../../src/world/LampPosts';
+import { LAMP_RADIUS, LAMP_TOP, type LampDecision } from '../../src/world/LampPosts';
+import { chuteCrossesColumn } from '../../src/world/slide/chuteClear';
 /**
  * **The lamp posts' builder.** Moved verbatim from `src/world/LampPosts.ts`,
  * which keeps the decision type and draws the lamps. Build-time only.
@@ -73,9 +74,6 @@ const LAMP_GAP = 4;
  * definitions of one thing"). */
 const LAMP_BRIDGE_MARGIN = LAMP_RADIUS + REAL_PROBE_RADIUS;
 
-
-/** Top of the finial: base + shaft + housing + cap, with their overlaps. */
-const LAMP_TOP = 3.6;
 
 
 interface LampSlot {
@@ -146,7 +144,7 @@ function lampClaim(x: number, z: number, radius: number): Claim {
  * which is what the old placer did silently. Correction the other way: a lamp
  * asked to step aside re-climbs its own ladder, clear of the asker.
  */
-export function lampBuilder(collision: CollisionWorld, claims: GroundClaims, out: LampDecision[]): FeatureBuilder {
+export function lampBuilder(physics: Physics, claims: GroundClaims, out: LampDecision[]): FeatureBuilder {
   let slots: LampSlot[] | null = null;
   /** Slot index per committed section, so a claim index maps back to a slot. */
   const sections: number[] = [];
@@ -167,7 +165,7 @@ export function lampBuilder(collision: CollisionWorld, claims: GroundClaims, out
     const others = placed().filter((_, i) => i !== exclude);
     let refused: { blockers: readonly string[]; claim: Claim } | null = null;
     for (const [x, z] of slotCandidates(slot)) {
-      if (!lampFits(x, z, others, collision)) continue;
+      if (!lampFits(x, z, others, physics)) continue;
       const claim = probe(x, z);
       const blockers = claims.blockers('lamps', [claim]).map((b) => b.feature);
       if (blockers.length > 0 || keepClearOf.some((other) => shapesOverlap(claim.shape, other.shape))) {
@@ -241,7 +239,7 @@ function lampFits(
   x: number,
   z: number,
   placed: readonly (readonly [number, number])[],
-  collision: CollisionWorld,
+  physics: Physics,
 ): boolean {
   // **Out of the park's own front doorway** (issue #481). Asking
   // `entrance/layout.ts`, which is the one owner of where the way in is — the
@@ -294,6 +292,12 @@ function lampFits(
   // its low stretches matter, because the cruise floor clears a lamp.
   if (!clearOfCruiser(x, z, LAMP_RADIUS + 0.8, LAMP_TOP)) return false;
 
+  // Nor under the ginormous slide where it runs lower than a lamp: a child
+  // slides down the inside of it, and a lamp through the chute stops her
+  // (`slide/chuteClear.ts`; seven parks of sixteen had a lamp or a fairy-light
+  // pole through it before anything asked).
+  if (chuteCrossesColumn(x, z, LAMP_RADIUS, LAMP_TOP)) return false;
+
   // Never where a ride sets a child down — the same list the scenery keeps
   // off. A lamp is thinner than a tree and stood on the ferris exit anyway
   // (seed 2, the exit-clear invariant).
@@ -302,40 +306,13 @@ function lampFits(
   // Never in front of a door.
   if (nearADoormat(x, z)) return false;
 
-  // And clear of everything already built. Asking the collision world is the
-  // honest version of this: it knows where `Scenery` actually put its walls
-  // and trunks, which no table here could.
-  let clear = true;
-  const needed = LAMP_RADIUS + SOLID_CLEARANCE;
-  collision.forEachCircle((cx, cz, radius) => {
-    if (Math.hypot(x - cx, z - cz) < radius + needed) clear = false;
-  });
-  collision.forEachWall((x1, z1, x2, z2, halfThickness) => {
-    if (pointToSegment(x, z, x1, z1, x2, z2) < halfThickness + needed) clear = false;
-  });
-  if (!clear) return false;
+  // And clear of everything already built, as tall as the lamp. Asking the
+  // physics world is the honest version of this: it knows where `Scenery`
+  // actually put its walls and trunks, which no table here could.
+  if (!physics.groundClear(x, z, LAMP_RADIUS + SOLID_CLEARANCE, LAMP_TOP)) return false;
 
   return !placed.some(([px, pz]) => Math.hypot(x - px, z - pz) < LAMP_GAP);
 }
-
-
-function pointToSegment(
-  x: number,
-  z: number,
-  x1: number,
-  z1: number,
-  x2: number,
-  z2: number,
-): number {
-  const dx = x2 - x1;
-  const dz = z2 - z1;
-  const lengthSquared = dx * dx + dz * dz;
-  if (lengthSquared < 1e-12) return Math.hypot(x - x1, z - z1);
-  let t = ((x - x1) * dx + (z - z1) * dz) / lengthSquared;
-  t = t < 0 ? 0 : t > 1 ? 1 : t;
-  return Math.hypot(x - (x1 + dx * t), z - (z1 + dz * t));
-}
-
 
 /**
  * Samples the curve at `t` and steps `offset` metres off it, perpendicular to

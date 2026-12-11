@@ -24,14 +24,15 @@ import { type SolvedRailRoute } from '../rail/generate';
 export const CORRIDOR_RADIUS = 1.45;
 
 /**
- * How fast a rider travels down the ginormous slide, in metres per second.
+ * **How fast a rider goes down the ginormous slide, about**, in metres per
+ * second: what the ride's shots and the slide's comfort are planned for.
  *
- * Its own figure rather than `SLIDE_SPEED` (12 m/s), which the little
- * helter-skelter indoors keeps. 12 m/s is 43 km/h: fine over the gentle indoor
- * curve, watched from outside, and much too fast for this one now that it is
- * ridden from the rider's own eyes round a bend that wraps a castle. 8 m/s is
- * 29 km/h — still a proper rush down an 11–17 m drop, and it is what lets the
- * turns be tight enough to fit the park without throwing the camera about.
+ * Not her speed — she slides as a body the physics moves
+ * (`slide/SlideBody.ts`), gathering pace down the drop from the push she sets
+ * off with, and comes out of the mouth at whatever speed the chute gave her.
+ * Measured on parks 2, 5 and 10: a 16 s ride, 4 m/s along the level top, 7–8.5
+ * m/s at the fastest. This is the figure the plan works to, near the middle of
+ * that. The little helter-skelter indoors keeps its own `SLIDE_SPEED` (12 m/s).
  */
 export const GIANT_SLIDE_SPEED = 6.5;
 

@@ -34,7 +34,7 @@ import { FOOT_RADIUS, type SlideLeg } from '../../../src/world/slide/supports';
  *   support dropped straight down from that stretch is the obvious collision.
  *   Tested as a column over the post's whole height, not as a point.
  * - **Stand inside the castle**, whose interior is empty as far as
- *   `CollisionWorld` is concerned — the facade is thin walls, so "is this
+ *   the physics world is concerned — the facade is thin walls, so "is this
  *   clear?" happily says yes to the middle of the tower.
  * - **Block the walking network**, which is the coaster's pylon rule and its
  *   hard-won lesson: a 0.32 m post inflates past a lane's half-width in the

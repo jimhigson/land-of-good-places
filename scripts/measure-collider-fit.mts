@@ -1,53 +1,57 @@
 /**
- * **Does every collider and walk surface sit where its mesh is drawn — tilt
- * included?** Issue #832's instrument. One park per run (`LGP_SEED`): every
- * solid in its `CollisionWorld` and every platform in its `WalkSurfaces`, each
- * held against the drawn scene by rays — **never against an assumed lean**,
- * because some things are drawn plumb on purpose (the bridge plinths, PR #820).
+ * **Does every collider sit where its mesh is drawn — tilt included?** Issue
+ * #832's instrument. One park per run (`LGP_SEED`): every solid in its physics
+ * world, each held against the drawn scene by rays — **never against an
+ * assumed lean**, because some things are drawn plumb on purpose (the bridge
+ * plinths, PR #820).
  *
  * LGP_SEED=5 node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/measure-collider-fit.mts
  *
- * ### Tops (a solid's, a platform's)
+ * A solid here is a Rapier collider with an owner and a kind
+ * (`Physics.infoOf`): everything but the sensors (a closure is for the
+ * routes), the crowd's capsules, the terrain itself and the park's undrawn
+ * edge. It is read by asking the collider itself — a ray down for its top, a
+ * ray up for its underside, horizontal rays across its outline — so a box, a
+ * hull and a triangle mesh are measured alike, at the pose they were built at.
+ * Every floor, deck, stair and ramp is a solid, measured with the rest: there
+ * are no separate walk surfaces to hold against the drawing.
+ *
+ * ### Tops
  *
  * Its own drawn top is found where a leaned top and a level one still agree —
- * the up-facing face nearest the given top, within {@link ANCHOR}, at the
- * point of the footprint nearest its middle that has one — and taken as a
+ * the up-facing face nearest the collider's top, within {@link ANCHOR}, at the
+ * point of its plan nearest its middle that has one — and taken as a
  * **plane**: that face's point and normal. Then:
  *
- * - `lean`: the angle between the drawn top's normal and the given surface's
- *   own (a collider's top is a sphere about the planet's centre, so its normal
- *   is the local up; a platform's `surfaceY` is level in world `y`). This is
- *   the rotation mismatch itself, read off one face.
- * - `worst`: over the footprint, wherever that same plane is drawn (a face
- *   within {@link PLANE_TOL} of it and within {@link PLANE_ANGLE} of its
- *   normal), drawn minus given height. Positive she sinks into it, negative
- *   she stands on air over it. Points where the plane is not drawn are
- *   `beyond` — the footprint overhangs the drawn top, a different question.
+ * - `lean`: the angle between the drawn top's normal and the collider's own
+ *   (a collider's top is a sphere about the planet's centre, so its normal is
+ *   the local up). This is the rotation mismatch itself, read off one face.
+ * - `worst`: over the plan, wherever that same plane is drawn (a face within
+ *   {@link PLANE_TOL} of it and within {@link PLANE_ANGLE} of its normal),
+ *   drawn minus collider height. Positive she sinks into it, negative she
+ *   stands on air over it. Points where the plane is not drawn are `beyond` —
+ *   the collider overhangs the drawn top, a different question.
  * - No face within {@link ANCHOR} anywhere near the middle: `anchored` false,
  *   and `centre` is the nearest drawn top within {@link WINDOW} there.
  *
- * ### Sides (a solid's) — at her feet
+ * ### Sides — at her feet
  *
- * The engine asks every side question at her **feet**: is that point inside a
- * footprint, which is the same plan shape at every height. So a footprint is
- * right at a height her feet are at only if the drawn cross-section at that
- * world height is the same shape in the same place. Each probe is a
- * world-horizontal ray across the face at a height her feet can be beside it
- * ({@link LEVELS}: walking, and up through a jump; plus just under a low top,
- * the section she lands on), from {@link REACH} outside inward, against the
- * solid's own meshes (its top's, and any met by {@link OWN_SHARE} of a first
- * pass's rays — so a bench beside a wall is not read as the wall sticking
- * out). Where it meets a drawn side is its `offset`: positive outside the
- * collider's face (her feet go into the mesh), negative inside (she stops
- * short). A ray that starts inside the drawn thing looks outward for the side
- * it leaves by.
+ * Her feet are beside a solid at whatever height she stands or jumps to. Each
+ * probe is a world-horizontal line across the collider's face at a height her
+ * feet can be beside it ({@link LEVELS}: walking, and up through a jump; plus
+ * just under a low top, the section she lands on), where the collider's face
+ * is on that line at that height, against the solid's own meshes (its top's,
+ * and any met by {@link OWN_SHARE} of a first pass's lines — so a bench beside
+ * a wall is not read as the wall sticking out). Where it meets a drawn side is
+ * its `offset`: positive outside the collider's face (her feet go into the
+ * mesh), negative inside (she stops short). A line that starts inside the
+ * drawn thing looks outward for the side it leaves by.
  *
- * - `shift`, `grow`: `offset = grow + shift · n̂` fitted round the perimeter at
- *   her ankle — the drawn cross-section's displacement from the footprint and
+ * - `shift`, `grow`: `offset = grow + shift · n̂` fitted round the outline at
+ *   her ankle — the drawn cross-section's displacement from the collider and
  *   its uniform oversize.
- * - `spread`: how far the drawn side moves between the lowest and highest of
- *   her feet's heights probed at one point — what a footprint that is the
- *   same at every height cannot follow, wherever it is put.
+ * - `spread`: how far the drawn side moves, against the collider's face,
+ *   between the lowest and highest of her feet's heights probed at one point.
  * - `worldLean`: a drawn side leaned by θ toward plan direction L has normal
  *   `y = −sin θ (n̂ · L)` on a face of plan normal n̂, while a taper tips every
  *   face the same way; `ny = a + b · n̂` fitted over the faces hit gives
@@ -57,35 +61,30 @@
  * - `lean`, `toPlanet`, `taper`: the same fit against **her** up (she is drawn
  *   stood on the sphere at her feet, `faceOnGround`): ≈ 0 for a thing that
  *   leans with her, so her body and it stay parallel as she walks up to it.
- * - `relLean`: `worldLean` against the collider's own lean — the same fit with
- *   every face's normal taken back through the collider's shear
- *   (`CollisionWorld.addDrawn`, `SolidHeights.shearX`). A collider that leans
- *   as it is drawn reads ≈ 0; one registered plumb reads its `worldLean`.
- *
- * **A collider that leans is probed where it is at each height**: every probe
- * starts from its section at that height (the footprint moved by its shear),
- * so `offset`, `shift`, `grow` and `spread` are against the section her feet
- * meet there, and a top's points are its section at its own height.
+ * - `relLean`: the lean against the collider's own. A collider is posed as
+ *   drawn, so this is the `worldLean`.
  *
  * ### Output
  *
  * One JSON document to `$OUT` (or stdout); `measure-collider-fit-report.mts`
  * ranks many seeds' worst-first. `MUTATE=shift|lift|tilt` moves every measured
- * collider and surface 0.10 m east, 0.03 m up, or tips its top 5° — the
- * control that the instrument sees what it claims to. `MUTATE=shift-one` moves
- * one solid only, seed 5's first crate, 0.15 m east: the control that one
- * mismatched solid among hundreds of its kind is seen (#834 review).
+ * collider 0.10 m east, 0.03 m up, or tips its top 5° — the control that the
+ * instrument sees what it claims to. `MUTATE=shift-one` moves one solid only,
+ * seed 5's first crate, 0.15 m east: the control that one mismatched solid
+ * among hundreds of its kind is seen (#834 review).
  */
 import './headless-canvas.mjs';
 import { writeFileSync } from 'node:fs';
-import { Box3, type Object3D } from 'three';
+import { Box3, type Object3D, type Vector3 } from 'three';
 import { buildHeadlessPark } from './park-harness.mts';
 import { buildTriangleSoup, type ColumnHit } from './lib/triangleSoup.mts';
 import { softTopped } from './lib/drawnTops.mts';
-import { sectionShiftX, sectionShiftZ, solidBaseAt, solidTopAt } from '../src/world/Collision.ts';
+import { boundsOf, isMoving, isPerson } from './physics/lib/physicsSolids.mts';
+import { PARK_EDGE_SOLID } from '../src/world/Garden.ts';
+import type { Collider } from '../src/physics/Physics.ts';
+import { FOOT_HALF_WIDTH } from '../src/world/measuredTop.ts';
 import { terrainHeight, upAt } from '../src/world/terrain.ts';
 import { spaceAt, SPACE_GARDEN } from '../src/world/spaces.ts';
-import type { MovingPlatform } from '../src/world/building/surfaces.ts';
 
 /** How far either side of a given top a drawn face is looked for when nothing is near. */
 const WINDOW = 1.5;
@@ -199,7 +198,7 @@ interface SideFit {
 }
 
 interface SolidRecord {
-  shape: 'circle' | 'capsule' | 'box';
+  shape: 'box' | 'hull' | 'mesh';
   kind: string;
   owner: string;
   moving: boolean;
@@ -220,143 +219,175 @@ interface SolidRecord {
 }
 
 interface Shape {
-  shape: 'circle' | 'capsule' | 'box';
-  heights: Parameters<typeof solidTopAt>[0] & {
-    moving: boolean;
-    closure: boolean;
-    baseHeight: number;
-    topHeight: number;
-    topIsAbsolute: boolean;
-    kind: string;
-    owner: string;
-    shearX: number;
-    shearZ: number;
-    axisY: number;
-  };
+  shape: 'box' | 'hull' | 'mesh';
+  kind: string;
+  owner: string;
+  moving: boolean;
+  collider: Collider;
+  /** Its bounds in the world. */
+  min: Vector3;
+  max: Vector3;
   centre: [number, number];
-  /** Points inside the footprint, inset. */
+  /** World `y` of the collider's top over the column `(x, z)`: NaN where none is there. */
+  topAt(x: number, z: number): number;
+  /** World `y` of its underside over the column: NaN where none. */
+  baseAt(x: number, z: number): number;
+  /** The unit normal of its top over the column, pointing up; null where it has none. */
+  topNormalAt(x: number, z: number): [number, number, number] | null;
+  /** Points over its plan where it has a top, kept clear of its edge. */
   inside(): [number, number][];
-  /** Perimeter points with outward unit normals. */
+  /** Points on its outline at her ankle, with outward unit plan normals. */
   perimeter(): [number, number, number, number][];
+  /** How far along the horizontal line from `(x, y, z)` heading `(dx, dz)` the collider's face is, or null if the line misses it. */
+  faceAlong(x: number, y: number, z: number, dx: number, dz: number, reach: number): number | null;
 }
 
-const collision = world.collision as unknown as {
-  circles: { x: number; z: number; radius: number }[];
-  walls: { x1: number; z1: number; x2: number; z2: number; halfThickness: number }[];
-  boxes: { cx: number; cz: number; halfX: number; halfZ: number; cos: number; sin: number; rounding: number }[];
-};
+const physics = world.physics;
+physics.flush();
+// Everything that moves is posed where its drawing is, as a frame would.
+physics.step(0);
+const R = physics.R;
+const DOWN = { x: 0, y: -1, z: 0 } as const;
+const UP = { x: 0, y: 1, z: 0 } as const;
+/** How far apart the lines are that find a collider's outline, metres. */
+const OUTLINE_PITCH = 0.4;
+/** The most points a solid's top is measured at, and the most outline points its sides are. */
+const MOST_INSIDE = 60;
+const MOST_PERIMETER = 120;
+
+const shapeKindOf = (c: Collider): Shape['shape'] =>
+  c.shape.type === R.ShapeType.Cuboid ? 'box' : c.shape.type === R.ShapeType.TriMesh ? 'mesh' : 'hull';
+
+/** One collider read as a {@link Shape}: every question asked of the collider itself, by rays. */
+function shapeOf(c: Collider, owner: string, kind: string, min: Vector3, max: Vector3, moving: boolean): Shape {
+  // flat-ok: how long a ray must be to cross the collider's whole world box, leaning or not — a length, not a height
+  const heightOver = max.y - min.y;
+  const castFrom = (x: number, y: number, z: number, dir: { x: number; y: number; z: number }, reach: number): number => {
+    const toi = c.castRay(new R.Ray({ x, y, z }, dir), reach, false);
+    return toi >= 0 ? toi : Number.NaN;
+  };
+  const topAt = (x: number, z: number): number => {
+    const toi = castFrom(x, max.y + 1, z, DOWN, heightOver + 2);
+    return Number.isFinite(toi) ? max.y + 1 - toi : Number.NaN;
+  };
+  const baseAt = (x: number, z: number): number => {
+    const toi = castFrom(x, min.y - 1, z, UP, heightOver + 2);
+    return Number.isFinite(toi) ? min.y - 1 + toi : Number.NaN;
+  };
+  const topNormalAt = (x: number, z: number): [number, number, number] | null => {
+    const hit = c.castRayAndGetNormal(new R.Ray({ x, y: max.y + 1, z }, DOWN), heightOver + 2, false);
+    if (!hit) return null;
+    const { x: nx, y: ny, z: nz } = hit.normal;
+    const length = Math.hypot(nx, ny, nz) || 1;
+    // A face met from behind (a triangle wound the other way) reads its top: up is up.
+    const sign = ny < 0 ? -1 : 1;
+    return [(sign * nx) / length, (sign * ny) / length, (sign * nz) / length];
+  };
+  const clear = (x: number, z: number): boolean =>
+    [[0, 0], [INSET, 0], [-INSET, 0], [0, INSET], [0, -INSET]].every(([dx, dz]) => Number.isFinite(topAt(x + dx!, z + dz!)));
+  return {
+    shape: shapeKindOf(c),
+    kind,
+    owner,
+    moving,
+    collider: c,
+    min,
+    max,
+    centre: [(min.x + max.x) / 2, (min.z + max.z) / 2],
+    topAt,
+    baseAt,
+    topNormalAt,
+    inside() {
+      const out: [number, number][] = [];
+      const width = max.x - min.x;
+      const depth = max.z - min.z;
+      const step = Math.max(0.4, Math.sqrt((width * depth) / MOST_INSIDE));
+      for (let x = min.x + INSET; x <= max.x - INSET + 1e-9; x += step) {
+        for (let z = min.z + INSET; z <= max.z - INSET + 1e-9; z += step) if (clear(x, z)) out.push([x, z]);
+      }
+      if (out.length === 0) {
+        // A thin or hollow thing has no point clear of its edge: any point with a top.
+        for (let x = min.x; x <= max.x + 1e-9; x += Math.max(0.1, Math.min(step, width / 4 || step))) {
+          for (let z = min.z; z <= max.z + 1e-9; z += Math.max(0.1, Math.min(step, depth / 4 || step))) if (Number.isFinite(topAt(x, z))) out.push([x, z]);
+        }
+      }
+      return out;
+    },
+    perimeter() {
+      const out: [number, number, number, number][] = [];
+      const seen = new Set<string>();
+      // Her ankle, inside the collider's own height range.
+      const ground = sample(this.centre[0], this.centre[1], max.y);
+      const y = Math.min(max.y - 0.02, Math.max(min.y + 0.02, ground + LEVELS[0]));
+      const reach = Math.max(max.x - min.x, max.z - min.z) + 2;
+      const along = (sx: number, sz: number, dx: number, dz: number): void => {
+        const hit = c.castRayAndGetNormal(new R.Ray({ x: sx, y, z: sz }, { x: dx, y: 0, z: dz }), reach, false);
+        if (!hit) return;
+        const plan = Math.hypot(hit.normal.x, hit.normal.z);
+        if (plan < 0.3) return;
+        const px = sx + dx * hit.timeOfImpact;
+        const pz = sz + dz * hit.timeOfImpact;
+        const key = `${Math.round(px * 20)},${Math.round(pz * 20)}`;
+        if (seen.has(key)) return;
+        seen.add(key);
+        out.push([px, pz, hit.normal.x / plan, hit.normal.z / plan]);
+      };
+      for (let z = min.z + OUTLINE_PITCH / 2; z <= max.z; z += OUTLINE_PITCH) {
+        along(min.x - 1, z, 1, 0);
+        along(max.x + 1, z, -1, 0);
+      }
+      for (let x = min.x + OUTLINE_PITCH / 2; x <= max.x; x += OUTLINE_PITCH) {
+        along(x, min.z - 1, 0, 1);
+        along(x, max.z + 1, 0, -1);
+      }
+      if (out.length <= MOST_PERIMETER) return out;
+      const every = out.length / MOST_PERIMETER;
+      return Array.from({ length: MOST_PERIMETER }, (_, i) => out[Math.floor(i * every)]!);
+    },
+    faceAlong(x, y, z, dx, dz, reach) {
+      const toi = castFrom(x, y, z, { x: dx, y: 0, z: dz }, reach);
+      return Number.isFinite(toi) ? toi : null;
+    },
+  };
+}
+
+/**
+ * How wide the level part of a collider's top is round `(x, z)`, metres: the
+ * narrowest, over four directions, of how far its top stays within
+ * {@link LEVEL_TOL} of `top0` either side. A top narrower than her foot is an
+ * edge she leans on, not a surface she stands on (`measuredTop.ts`), so it has
+ * no drawn top to be held against.
+ */
+const LEVEL_TOL = 0.06;
+function levelWidth(shape: Shape, x: number, z: number, top0: number): number {
+  let narrowest = Infinity;
+  for (const a of [0, Math.PI / 4, Math.PI / 2, (3 * Math.PI) / 4]) {
+    let width = 0;
+    for (const sign of [1, -1]) {
+      for (let s = 0.02; s <= 0.3; s += 0.02) {
+        const t = shape.topAt(x + sign * Math.cos(a) * s, z + sign * Math.sin(a) * s);
+        if (!Number.isFinite(t) || Math.abs(t - top0) > LEVEL_TOL) break;
+        width += 0.02;
+      }
+    }
+    narrowest = Math.min(narrowest, width);
+  }
+  return narrowest;
+}
 
 const shapes: Shape[] = [];
-for (const circle of collision.circles) {
-  const r = circle.radius;
-  shapes.push({
-    shape: 'circle',
-    heights: circle as unknown as Shape['heights'],
-    centre: [circle.x, circle.z],
-    inside() {
-      const out: [number, number][] = [[circle.x, circle.z]];
-      const rr = r - INSET;
-      if (rr > 0.05) for (const f of [0.5, 1]) for (let i = 0; i < 8; i += 1) {
-        const a = (i / 8) * Math.PI * 2;
-        out.push([circle.x + Math.cos(a) * rr * f, circle.z + Math.sin(a) * rr * f]);
-      }
-      return out;
-    },
-    perimeter() {
-      const count = Math.max(12, Math.min(96, Math.ceil((2 * Math.PI * r) / 0.4)));
-      const out: [number, number, number, number][] = [];
-      for (let i = 0; i < count; i += 1) {
-        const a = (i / count) * Math.PI * 2;
-        out.push([circle.x + Math.cos(a) * r, circle.z + Math.sin(a) * r, Math.cos(a), Math.sin(a)]);
-      }
-      return out;
-    },
-  });
-}
-for (const wall of collision.walls) {
-  const dx = wall.x2 - wall.x1;
-  const dz = wall.z2 - wall.z1;
-  const length = Math.hypot(dx, dz);
-  const ux = length > 1e-6 ? dx / length : 1;
-  const uz = length > 1e-6 ? dz / length : 0;
-  const mx = -uz;
-  const mz = ux;
-  const ht = wall.halfThickness;
-  shapes.push({
-    shape: 'capsule',
-    heights: wall as unknown as Shape['heights'],
-    centre: [(wall.x1 + wall.x2) / 2, (wall.z1 + wall.z2) / 2],
-    inside() {
-      const steps = Math.max(1, Math.min(40, Math.ceil(length / 0.5)));
-      const lateral = ht - INSET > 0.05 ? [-(ht - INSET), 0, ht - INSET] : [0];
-      const out: [number, number][] = [];
-      for (let i = 0; i <= steps; i += 1) {
-        const s = (i / steps) * length;
-        for (const l of lateral) out.push([wall.x1 + ux * s + mx * l, wall.z1 + uz * s + mz * l]);
-      }
-      return out;
-    },
-    perimeter() {
-      const steps = Math.max(1, Math.min(120, Math.ceil(length / 0.4)));
-      const out: [number, number, number, number][] = [];
-      for (let i = 0; i <= steps; i += 1) {
-        const s = (i / steps) * length;
-        for (const side of [1, -1]) out.push([wall.x1 + ux * s + mx * ht * side, wall.z1 + uz * s + mz * ht * side, mx * side, mz * side]);
-      }
-      for (const [ex, ez, sign] of [[wall.x1, wall.z1, -1], [wall.x2, wall.z2, 1]] as const) {
-        for (const a of [-60, -30, 0, 30, 60]) {
-          const r = (a * Math.PI) / 180;
-          const nx = (ux * Math.cos(r) - mx * Math.sin(r)) * sign;
-          const nz = (uz * Math.cos(r) - mz * Math.sin(r)) * sign;
-          out.push([ex + nx * ht, ez + nz * ht, nx, nz]);
-        }
-      }
-      return out;
-    },
-  });
-}
-for (const box of collision.boxes) {
-  const toWorld = (lx: number, lz: number): [number, number] => [box.cx + lx * box.cos - lz * box.sin, box.cz + lx * box.sin + lz * box.cos];
-  const dirWorld = (lx: number, lz: number): [number, number] => [lx * box.cos - lz * box.sin, lx * box.sin + lz * box.cos];
-  const ex = box.halfX + box.rounding;
-  const ez = box.halfZ + box.rounding;
-  shapes.push({
-    shape: 'box',
-    heights: box as unknown as Shape['heights'],
-    centre: [box.cx, box.cz],
-    inside() {
-      const out: [number, number][] = [];
-      const ix = Math.max(0, ex - INSET);
-      const iz = Math.max(0, ez - INSET);
-      const nx = Math.max(1, Math.min(10, Math.ceil((2 * ix) / 0.5)));
-      const nz = Math.max(1, Math.min(10, Math.ceil((2 * iz) / 0.5)));
-      for (let i = 0; i <= nx; i += 1) for (let j = 0; j <= nz; j += 1) out.push(toWorld(-ix + (2 * ix * i) / nx, -iz + (2 * iz * j) / nz));
-      return out;
-    },
-    perimeter() {
-      const out: [number, number, number, number][] = [];
-      const faces: [number, number, number, number, number][] = [
-        // local normal x, z; the face's along-half; which local axis runs along it
-        [1, 0, box.halfZ, 0, 1],
-        [-1, 0, box.halfZ, 0, 1],
-        [0, 1, box.halfX, 1, 0],
-        [0, -1, box.halfX, 1, 0],
-      ];
-      for (const [nx, nz, half, ax, az] of faces) {
-        const steps = Math.max(2, Math.min(60, Math.ceil((2 * half) / 0.4)));
-        for (let i = 0; i <= steps; i += 1) {
-          const s = -half + (2 * half * i) / steps;
-          const lx = nx * ex + ax * s;
-          const lz = nz * ez + az * s;
-          const [px, pz] = toWorld(lx, lz);
-          const [wx, wz] = dirWorld(nx, nz);
-          out.push([px, pz, wx, wz]);
-        }
-      }
-      return out;
-    },
-  });
-}
+physics.world.forEachCollider((c) => {
+  // A sensor is a closure for the routes, not a body; the crowd are people,
+  // not solids; the ground is the terrain itself, and the park's edge is
+  // drawn nowhere — neither has a drawing to hold it against.
+  if (c.isSensor() || isPerson(physics, c)) return;
+  const info = physics.infoOf(c);
+  const kind = info?.what ?? '';
+  if (kind === 'ground' || kind === PARK_EDGE_SOLID) return;
+  const bounds = boundsOf(R, c);
+  if (!bounds) return;
+  shapes.push(shapeOf(c, info?.owner ?? '', kind, bounds.min, bounds.max, isMoving(c)));
+});
 
 /** A drawn top taken as a plane: a point on it and its unit normal. */
 interface Plane { x: number; y: number; z: number; nx: number; ny: number; nz: number }
@@ -397,7 +428,12 @@ const normalOf = (given: (x: number, z: number) => number, x: number, z: number)
  * Fit a given top (`given`, world `y` over a column) against the drawn one,
  * over `points` inside it. `centre` orders the search for the anchor.
  */
-const fitTop = (points: readonly [number, number][], centre: [number, number], given: (x: number, z: number) => number): TopFit => {
+const fitTop = (
+  points: readonly [number, number][],
+  centre: [number, number],
+  given: (x: number, z: number) => number,
+  normalAt?: (x: number, z: number) => [number, number, number] | null,
+): TopFit => {
   const ordered = [...points].sort((p, q) => Math.hypot(p[0] - centre[0], p[1] - centre[1]) - Math.hypot(q[0] - centre[0], q[1] - centre[1]));
   const far = Math.max(1e-6, Math.hypot(ordered[ordered.length - 1]![0] - centre[0], ordered[ordered.length - 1]![1] - centre[1]));
   let plane: Plane | null = null;
@@ -418,7 +454,7 @@ const fitTop = (points: readonly [number, number][], centre: [number, number], g
     const hit = Number.isFinite(y) ? nearestTop(x - SHIFT, z, y, WINDOW) : null;
     return { anchored: false, centre: hit ? hit.y - y : null, lean: 0, n: 0, beyond: 0, worst: 0, worstAt: [x, z], mesh: hit ? soup.names[hit.mesh]! : '' };
   }
-  const [gx, gy, gz] = normalOf(given, plane.x, plane.z);
+  const [gx, gy, gz] = normalAt?.(plane.x, plane.z) ?? normalOf(given, plane.x, plane.z);
   const lean = Math.acos(Math.min(1, gx * plane.nx + gy * plane.ny + gz * plane.nz)) * DEG;
   let n = 0;
   let beyond = 0;
@@ -488,69 +524,81 @@ const tiltAt = (x: number, y: number, z: number): number => {
 const records: SolidRecord[] = [];
 const t1 = performance.now();
 for (const shape of shapes) {
-  const h = shape.heights;
-  if (h.closure) continue;
   const [cx, cz] = shape.centre;
   const space = spaceAt(cx, cz);
-  const topAtCentre = solidTopAt(h, cx, cz);
-  const kind = h.kind || h.owner;
-  const groundAtCentre = sample(cx, cz, Number.isFinite(h.baseHeight) ? h.baseHeight : Number.isFinite(topAtCentre) ? topAtCentre - 0.05 : terrainHeight(cx, cz) + 1);
-  const given = (x: number, z: number): number => solidTopAt(h, x, z) + LIFT + TIP * (x - cx);
+  // Over its middle, or over the highest of its measured points where its middle has no top (a hollow shell).
+  const insidePoints = shape.inside();
+  let topAtCentre = shape.topAt(cx, cz);
+  if (!Number.isFinite(topAtCentre)) topAtCentre = Math.max(Number.NEGATIVE_INFINITY, ...insidePoints.map(([x, z]) => shape.topAt(x, z)).filter(Number.isFinite));
+  const kind = shape.kind || shape.owner;
+  // Her top to stand on: its highest point, level, and wider than her foot.
+  let highest = Number.NEGATIVE_INFINITY;
+  let highestAt: [number, number] = [cx, cz];
+  for (const [x, z] of insidePoints) {
+    const t = shape.topAt(x, z);
+    if (t > highest) { highest = t; highestAt = [x, z]; }
+  }
+  const upFacing = shape.topNormalAt(highestAt[0], highestAt[1]);
+  const standable =
+    Number.isFinite(highest) && upFacing !== null && upFacing[1] >= 0.9 && levelWidth(shape, highestAt[0], highestAt[1], highest) >= 2 * FOOT_HALF_WIDTH - 0.02;
+  // flat-ok: a reference height for the ground sampler when the collider has no top over its middle: its world box's floor
+  const groundAtCentre = sample(cx, cz, Number.isFinite(topAtCentre) ? topAtCentre - 0.05 : shape.min.y + 0.05);
+  // A solid whose underside is clear of the ground at its middle stands overhead (a canopy, a lintel): its sides are not at her feet.
+  const baseAtCentre = shape.baseAt(cx, cz);
+  const banded = Number.isFinite(baseAtCentre) && baseAtCentre > groundAtCentre + 0.3;
+  const given = (x: number, z: number): number => shape.topAt(x, z) + LIFT + TIP * (x - cx);
   // `MUTATE=shift-one`: this solid alone, if it is the one.
   if (MUTATE === 'shift-one') {
     const one = !shiftedOne && kind === SHIFT_ONE.kind && Number(process.env['LGP_SEED']) === SHIFT_ONE.seed;
     if (one) shiftedOne = true;
     SHIFT = one ? SHIFT_ONE.by : 0;
   }
-  // Where its section is at height y: the footprint moved by its shear (0 for
-  // a plumb collider) — asked of the engine, the one owner of it.
-  const sheared = h.shearX !== 0 || h.shearZ !== 0;
-  const dxAt = (y: number): number => sectionShiftX(h, y);
-  const dzAt = (y: number): number => sectionShiftZ(h, y);
-  // Its top's points: the section at the top's own height (the plane over the top's middle, found in two passes).
-  let topMid = topAtCentre;
-  if (sheared && Number.isFinite(topMid)) topMid = solidTopAt(h, cx + dxAt(topMid), cz + dzAt(topMid));
-  const topPoints = (): [number, number][] =>
-    sheared && Number.isFinite(topMid) ? shape.inside().map(([x, z]) => [x + dxAt(topMid), z + dzAt(topMid)]) : shape.inside();
-  const topCentre: [number, number] = sheared && Number.isFinite(topMid) ? [cx + dxAt(topMid), cz + dzAt(topMid)] : [cx, cz];
   const record: SolidRecord = {
     shape: shape.shape,
-    kind: h.kind,
-    owner: h.owner,
-    moving: h.moving,
-    banded: Number.isFinite(h.baseHeight),
+    kind: shape.kind,
+    owner: shape.owner,
+    moving: shape.moving,
+    banded,
     x: cx,
     z: cz,
     space,
     tilt: tiltAt(cx, groundAtCentre, cz),
-    sheared,
+    sheared: false,
     soft: softTopped(kind),
-    height: h.topIsAbsolute ? topAtCentre - groundAtCentre : h.topHeight,
-    top: h.topIsAbsolute && Number.isFinite(topAtCentre) ? fitTop(topPoints(), topCentre, given) : null,
+    height: Number.isFinite(topAtCentre) ? topAtCentre - groundAtCentre : Infinity,
+    top: standable && Number.isFinite(topAtCentre) && insidePoints.length > 0 ? fitTop(insidePoints, [cx, cz], given, TIP === 0 ? (x, z) => shape.topNormalAt(x, z) : undefined) : null,
     side: null,
   };
 
   // --- the sides: at her feet, two passes --------------------------------------
-  // The engine asks whether her *feet* are inside a footprint, at whatever
-  // height they are — so each probe is a world-horizontal ray across the face
-  // at a height her feet can be beside it. The first pass keeps, as the
-  // solid's own, its top's mesh and every mesh met by a fair share of rays;
-  // the second measures against those alone, so a bench beside a wall is not
-  // read as the wall sticking out.
-  const yRef = Number.isFinite(h.baseHeight) ? h.baseHeight : Number.isFinite(topAtCentre) ? topAtCentre - 0.05 : terrainHeight(cx, cz) + 1;
+  // Her feet are beside a solid at whatever height she stands or jumps to, so
+  // each probe is a world-horizontal line across the collider's own face at a
+  // height her feet can be beside it. The first pass keeps, as the solid's
+  // own, its top's mesh and every mesh met by a fair share of lines; the
+  // second measures against those alone, so a bench beside a wall is not read
+  // as the wall sticking out. The collider's face is read off the collider at
+  // that height, so a tapering one is held to the section she meets there.
+  const yRef = banded ? baseAtCentre : Number.isFinite(topAtCentre) ? topAtCentre - 0.05 : terrainHeight(cx, cz) + 1;
   interface Probe { gx: number; gy: number; gz: number; up: [number, number, number]; tx: number; ty: number; tz: number; level: number; key: string }
   const probes: Probe[] = [];
   for (const [px, pz, nx, nz] of shape.perimeter()) {
     const ground = sample(px + nx * 0.3, pz + nz * 0.3, yRef);
     const up: [number, number, number] = space === SPACE_GARDEN ? upAt(px, ground, pz).toArray() : [0, 1, 0];
-    const base = solidBaseAt(h, px, pz);
-    const top = h.topIsAbsolute ? given(px, pz) : ground + h.topHeight;
+    const topHere = shape.topAt(px - nx * 0.05, pz - nz * 0.05);
+    // flat-ok: the collider's world box top, for a probe line where no top is found over its edge
+    const top = Number.isFinite(topHere) ? topHere : shape.max.y;
+    const baseHere = banded ? shape.baseAt(px - nx * 0.05, pz - nz * 0.05) : Number.NEGATIVE_INFINITY;
     const levels: number[] = [...LEVELS];
     if (top - ground < LANDING_REACH && top - ground > 0.15) levels.push(top - ground - 0.05);
     for (const level of levels) {
       const y = ground + level;
-      if (y <= base + 0.02 || y >= top - 0.02) continue;
-      probes.push({ gx: px + dxAt(y) - SHIFT, gy: y, gz: pz + dzAt(y), up, tx: nx, ty: 0, tz: nz, level, key: `${px},${pz}` });
+      if (y <= baseHere + 0.02 || y >= top - 0.02) continue;
+      // Where the collider's face is on this line at this height.
+      const fromX = px + nx * REACH;
+      const fromZ = pz + nz * REACH;
+      const toFace = shape.faceAlong(fromX, y, fromZ, -nx, -nz, 2 * REACH);
+      if (toFace === null) continue;
+      probes.push({ gx: fromX - nx * toFace - SHIFT, gy: y, gz: fromZ - nz * toFace, up, tx: nx, ty: 0, tz: nz, level, key: `${px},${pz}` });
     }
   }
   if (probes.length) {
@@ -572,7 +620,6 @@ for (const shape of shapes) {
     const offsets: number[] = [];
     const radialFaces: [number, number, number][] = [];
     const worldFaces: [number, number, number][] = [];
-    const relFaces: [number, number, number][] = [];
     const byLevel = new Map<number, [number, number, number][]>();
     const byPoint = new Map<string, [number, number][]>();
     let miss = 0;
@@ -591,12 +638,6 @@ for (const shape of shapes) {
         if (plan > 1e-6) radialFaces.push([hx / plan, hz / plan, nu]);
         const worldPlan = Math.hypot(hit.nx, hit.nz);
         if (worldPlan > 1e-6) worldFaces.push([hit.nx / worldPlan, hit.nz / worldPlan, hit.ny]);
-        // Taken back through the collider's shear — a normal maps by the
-        // shear's transpose — so a face that leans exactly as the collider
-        // does comes back vertical.
-        const ry = hit.ny + h.shearX * hit.nx + h.shearZ * hit.nz;
-        const rLength = Math.hypot(hit.nx, ry, hit.nz);
-        if (worldPlan > 1e-6 && rLength > 1e-9) relFaces.push([hit.nx / worldPlan, hit.nz / worldPlan, ry / rLength]);
       } else if (own.size) {
         // Started inside the drawn thing: looking outward from the face, the
         // first of its own sides met is one it leaves by.
@@ -615,7 +656,6 @@ for (const shape of shapes) {
     };
     const radial = fitLean(radialFaces, LEAN_MAX_SIN);
     const world = fitLean(worldFaces, LEAN_MAX_SIN);
-    const relative = sheared ? fitLean(relFaces, LEAN_MAX_SIN) : world;
     const ankle = [...byLevel.keys()].sort((p, q) => p - q).map((level) => fitLean(byLevel.get(level)!)).find((fit) => fit !== null) ?? null;
     const spreads: number[] = [];
     for (const levels of byPoint.values()) if (levels.length >= 2) spreads.push(Math.abs(levels[levels.length - 1]![1] - levels[0]![1]));
@@ -633,7 +673,8 @@ for (const shape of shapes) {
       taper: radial ? Math.asin(Math.max(-1, Math.min(1, radial[0]))) * DEG : null,
       worldLean: world ? Math.asin(Math.min(1, Math.hypot(world[1], world[2]))) * DEG : null,
       worldToPlanet: world ? toOutward(-world[1], -world[2]) : null,
-      relLean: relative ? Math.asin(Math.min(1, Math.hypot(relative[1], relative[2]))) * DEG : null,
+      // The collider is the drawing's own pose: its lean is what is drawn, so the fit against it is the world fit.
+      relLean: world ? Math.asin(Math.min(1, Math.hypot(world[1], world[2]))) * DEG : null,
       spread: spreads.length ? spreads[Math.floor(spreads.length / 2)]! : 0,
       meshes: [...sideMeshes].sort((p, q) => q[1] - p[1]).slice(0, 2).map(([name]) => name),
     };
@@ -642,14 +683,17 @@ for (const shape of shapes) {
 }
 const solidsMs = performance.now() - t1;
 
-// `MUTATE=shift-one` moved one solid; none of the walk surfaces. A run that
-// found nothing to move proves nothing, and says so by failing.
+// `MUTATE=shift-one` moved one solid. A run that found nothing to move proves
+// nothing, and says so by failing.
 if (MUTATE === 'shift-one') {
   SHIFT = 0;
   if (Number(process.env['LGP_SEED']) === SHIFT_ONE.seed && !shiftedOne) throw new Error(`MUTATE=shift-one: no ${SHIFT_ONE.kind} measured on seed ${SHIFT_ONE.seed} to move`);
 }
 
 // --- walk surfaces -------------------------------------------------------------
+// There are none: every floor, deck, stair and ramp is a solid made from its
+// drawing, measured above with the rest. The document keeps the lists, empty,
+// so what reads it need not change.
 interface SurfaceRecord {
   label: string;
   space: string;
@@ -661,68 +705,8 @@ interface SurfaceRecord {
   top: TopFit;
 }
 const surfaceRecords: SurfaceRecord[] = [];
-const surfaces = world.building.surfaces as unknown as { platforms: MovingPlatform[] };
-const train = world.train as unknown as {
-  stations: { asPlatform(): MovingPlatform }[];
-  carriageFloors: readonly MovingPlatform[];
-  bridgePlatforms: readonly MovingPlatform[];
-};
-const regions: [number, number, number, number][] = [[-170, 170, -170, 170]];
-for (const root of spaceRoots) {
-  const box = new Box3().setFromObject(root);
-  if (Number.isFinite(box.min.x)) regions.push([box.min.x - 2, box.max.x + 2, box.min.z - 2, box.max.z + 2]);
-}
-const labelOf = (platform: MovingPlatform): string => {
-  if (train.bridgePlatforms.includes(platform)) return 'bridge deck';
-  // Known by identity: each is one plate, made once (#832 slice 2).
-  if (train.stations.some((station) => station.asPlatform() === platform)) return 'station platform';
-  if (train.carriageFloors.includes(platform)) return 'carriage floor';
-  return `${(platform as object).constructor?.name ?? 'platform'}`;
-};
-const STEP = 0.4;
-const t2 = performance.now();
-for (const platform of surfaces.platforms) {
-  const label = labelOf(platform);
-  const points: [number, number][] = [];
-  // The train's platforms are all out in the park; everything else is
-  // searched for inside the buildings first, and in the park only if absent.
-  const outdoor = label === 'bridge deck' || label === 'station platform' || label === 'carriage floor';
-  for (const where of outdoor ? [regions.slice(0, 1)] : [regions.slice(1), regions.slice(0, 1)]) {
-    for (const [x0, x1, z0, z1] of where) {
-      for (let x = x0; x <= x1; x += STEP) for (let z = z0; z <= z1; z += STEP) if (platform.covers(x, z)) points.push([x, z]);
-    }
-    if (points.length) break;
-  }
-  if (!points.length) continue;
-  const stride = Math.max(1, Math.floor(points.length / 600));
-  const kept = points.filter((_, i) => i % stride === 0);
-  let sx = 0;
-  let sz = 0;
-  for (const [x, z] of points) { sx += x; sz += z; }
-  const mx = sx / points.length;
-  const mz = sz / points.length;
-  const reach = Math.max(...points.map(([x, z]) => Math.hypot(x - mx, z - mz)));
-  const given = (x: number, z: number): number => (platform.surfaceYAt ? platform.surfaceYAt(x, z) : platform.surfaceY) + LIFT + TIP * (x - mx);
-  surfaceRecords.push({ label, space: spaceAt(mx, mz), x: mx, z: mz, tilt: tiltAt(mx, platform.surfaceY, mz), reach, top: fitTop(kept, [mx, mz], given) });
-}
-// Garden ramps — the castle's front steps: wherever the sampler answers above
-// the terrain and no platform covers the point, each point on its own (a
-// flight of steps is many planes).
 const rampPoints: { x: number; z: number; error: number | null; lean: number; mesh: string }[] = [];
-for (let x = -170; x <= 170; x += STEP) {
-  for (let z = -170; z <= 170; z += STEP) {
-    if (spaceAt(x, z) !== SPACE_GARDEN) continue;
-    const ground = terrainHeight(x, z);
-    const y = sample(x, z, ground + 3);
-    if (y <= ground + 0.03) continue;
-    if (surfaces.platforms.some((p) => p.covers(x, z))) continue;
-    const hit = nearestTop(x - SHIFT, z, y + LIFT, ANCHOR);
-    if (!hit) { rampPoints.push({ x, z, error: null, lean: 0, mesh: '' }); continue; }
-    const [gx, gy, gz] = upAt(x, y, z).toArray();
-    rampPoints.push({ x, z, error: hit.y - (y + LIFT), lean: Math.acos(Math.min(1, gx * hit.nx + gy * hit.ny + gz * hit.nz)) * DEG, mesh: soup.names[hit.mesh]! });
-  }
-}
-const surfacesMs = performance.now() - t2;
+const surfacesMs = 0;
 
 const document = {
   seed: Number(process.env['LGP_SEED'] ?? 'NaN'),

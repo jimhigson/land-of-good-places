@@ -369,10 +369,9 @@ export const PLAYER_ACCELERATION = 46;
 
 /**
  * Her jump: the upward speed it gives her, metres/second, and the gravity
- * that brings her down, metres/second² — `Player`'s, and so every measure of
- * how high and how far she can jump (`playerSim`, `check:solids`). Out
- * here so nothing has to restate them (`playerSim` once did, beside a note
- * that `Player.ts` could not be imported).
+ * that brings her down, metres/second² — her body's (`physics/CharacterBody`),
+ * and so every measure of how high and how far she can jump
+ * (`check:solids`). Out here so nothing has to restate them.
  */
 export const JUMP_SPEED = 6.6;
 export const GRAVITY = 17;
@@ -717,7 +716,7 @@ export const HOTEL_FLOOR_Y = 0;
  * far corner (`±halfX, +halfZ` = `±13, 25.4`) is now `√(13² + 25.4²) ≈
  * 28.5 m` from the room's origin — past the old 24 m boundary entirely, so
  * the front door itself (dead centre of that far wall, 25.4 m out) sat
- * outside the circle `Hotel.boundTo` clamps her to. She could never reach
+ * outside the circle that then held her in the room. She could never reach
  * it: every one of `check:hotel`'s front-door portal walks failed, silently
  * clamped short of the doorway band on every phase and stride, until this
  * was raised to give the new, deeper `LOBBY` room-real headroom (30 m, ~1.5
@@ -1325,42 +1324,13 @@ export const MAX_FRAME_DELTA = 1 / 12;
  * The furthest the player can move in a single integration step, in metres: a
  * flat-out sprint through the longest frame the loop will ever hand out.
  *
- * 0.93 m — **wider than any garden wall's whole footprint**, which is why
- * `CollisionWorld.resolveMovement` exists and why `Player` moves in sub-steps
- * rather than one leap. `CollisionWorld.checkSubstepBudget` is handed this
- * number at boot and complains if the park has grown something too thin for
- * it to be walked into safely.
+ * 0.93 m — **wider than any garden wall's whole footprint**, which is why her
+ * body casts its capsule along every move rather than testing where a move
+ * ends: a step that would end past a wall's middle is stopped at its face
+ * (`scripts/measure-wall-tunnelling.mts`).
  */
 export const PLAYER_LONGEST_STEP = PLAYER_MAX_SPEED * PLAYER_SPRINT_MULTIPLIER * MAX_FRAME_DELTA;
 
-/**
- * Half-life, in seconds, of the exponential damp `Player.update` runs the
- * character's height through so walking the gentle hills is not jittery.
- *
- * **It used to decide how steep a slope the game could have. Since #358 it does
- * not, and that is the point of the fix.** `Player.update` handed
- * `this.position.y` — the *damped, lagging* height — to the ground sampler, and
- * `WalkSurfaces.sample` will not return a surface more than
- * {@link BUILDING_STEP_UP} above what it is asked from. Climbing steadily the
- * damp never catches up: it keeps `2^(-dt / this)` of the gap each frame, so at
- * a clamped {@link MAX_FRAME_DELTA} the lag settled at 0.309x the per-frame
- * climb, and a sprinting child had to clear her own climb *plus* that lag — a
- * third of her step-up allowance spent on a smoothing filter.
- *
- * `Player` now keeps `groundHeight`, the surface she is actually standing on,
- * and asks the sampler from **that**. This half-life is once again only what it
- * says it is: how smoothly she is *drawn*, and it is no longer read by anything
- * that decides what the park may build — {@link SPRINT_PEAK_GRADE_BUDGET} was
- * a `Math.pow` away from this number until #358 and is now a frozen literal,
- * precisely so that changing this cannot re-plan a bridge behind your back.
- *
- * **It is still a feel change on a physics value, so measure it.** A longer
- * half-life makes her height lag further behind the ground, which is visible on
- * the steep bits and shows up in `npm run check:deck-fallthrough` as a changed
- * `true-surface reference only` row — that row is the one that still depends on
- * this. The ceiling of the shipping configuration does not.
- */
-export const PLAYER_HEIGHT_DAMP_HALF_LIFE = 0.04;
 
 /**
  * Drop further than this below the surface under your feet and you start
@@ -1377,98 +1347,44 @@ export const FALL_THRESHOLD = 0.5;
  * **The steepest slope a sprinting child can climb without losing the surface
  * under her** — the ceiling every walkable ramp in the park is built to.
  *
- * ### What this number was, and why it is no longer the truth (#358)
+ * She climbs by stepping: her body takes a rise of up to {@link BUILDING_STEP_UP}
+ * in a move, and one clamped frame carries a sprint {@link PLAYER_LONGEST_STEP}
+ * of plan, so the steepest grade she keeps her footing on is
+ * `BUILDING_STEP_UP / PLAYER_LONGEST_STEP` = 0.670
+ * ({@link SPRINT_LOCAL_GRADE_CEILING}). The planner builds to 0.512, well
+ * inside it: a generator may be as conservative as it likes, and a gentler
+ * ramp costs nothing.
  *
- * It used to be **0.512**, and that figure was the shape of a bug rather than a
- * fact about ramps. `Player` sampled the walking surface once per frame, at the
- * end of the whole frame's movement, asked from her *damped* height: so the
- * whole of one clamped frame's climb ({@link PLAYER_LONGEST_STEP}) had to fit
- * inside {@link BUILDING_STEP_UP} **plus** the damp's 0.309x lag, giving
- * `0.62 / 1.309 / 0.925` = 0.512. Past it a sprinting child fell through the
- * deck she was running across, and real browser QA watched it happen.
+ * ### Why the value is 0.512
  *
- * That is fixed. The ground sample now rides the same sub-steps
- * `CollisionWorld.resolveMovement` already cut lateral movement into, and is
- * asked from the surface she is standing on rather than the damped height she
- * is drawn at. **Measured** by `scripts/measure-deck-fallthrough.mts` — real
- * `WalkSurfaces.sample`, 27 gradients x 5 frame rates x 64 start phases x
- * walk/sprint x up/down, against a control that reproduces the old behaviour:
+ * Because {@link MAX_RAMP_GRADIENT} is derived from it, and changing it
+ * re-plans **every bridge on every seed** — more crossing sites prove out,
+ * `paths.ts` reroutes, and the whole park's layout moves. That is a
+ * deliberate, separately measured piece of work with real gameplay
+ * consequences, not a side effect of a physics change. **Whoever raises it**:
+ * the headroom is real — anything up to 0.670 is safe on any park — but re-run
+ * `pnpm run check:deck-fallthrough` and the procgen invariants against the
+ * geometry you actually end up with.
  *
- * ```
- *   neither (as shipped before #358)   0.512
- *   sub-stepping only                  0.512
- *   true-surface reference only        0.670
- *   both (what ships now)              1.670
- * ```
+ * ### Why it is a frozen literal and not arithmetic
  *
- * **Sub-stepping alone buys nothing**, and that is worth knowing before anyone
- * reverts the half that looks redundant: asked from the damped height, every
- * sub-step asks from the *same frozen number*, so the last one lands where the
- * single end-of-frame sample landed and answers identically. The two fixes are
- * interdependent, not additive.
- *
- * 1.670 matches the derived prediction of 1.676 — `BUILDING_STEP_UP` over the
- * worst sub-step (0.370 m, at 15 fps, against the park's thinnest 0.18 m
- * collider). The **park-independent floor**, if the park ever contained nothing
- * thin enough to force a sub-step at all, is `BUILDING_STEP_UP /
- * PLAYER_LONGEST_STEP` = **0.670** — still above the old ceiling, because the
- * damp lag no longer eats a third of the allowance.
- *
- * ### Why the value is still 0.512
- *
- * Because {@link MAX_RAMP_GRADIENT} is derived from it, and raising it re-plans
- * **every bridge on every seed** — more crossing sites prove out, `paths.ts`
- * reroutes, and the whole park's layout moves (measured on #349: crossing
- * counts changed on four of five seeds). That is a deliberate, separately
- * measured piece of work with real gameplay consequences, not a side effect of
- * a physics fix, so #358 deliberately leaves the number alone and only removes
- * the reason it had to be this low.
- *
- * **Whoever raises it**: the headroom is real and measured — anything up to
- * 0.670 is safe on any park whatever, and up to ~1.67 on this one — but re-run
- * `npm run check:deck-fallthrough` and the procgen invariants against the
- * geometry you actually end up with, because the safe ceiling is a function of
- * the park's thinnest collider and would fall if that ever got fatter.
- *
- * ### Why it is a frozen literal and not the arithmetic that produced it
- *
- * It used to be computed live:
- *
- * ```ts
- * const retention = Math.pow(2, -MAX_FRAME_DELTA / PLAYER_HEIGHT_DAMP_HALF_LIFE);
- * const lag = retention / (1 - retention);
- * return BUILDING_STEP_UP / (1 + lag) / PLAYER_LONGEST_STEP;
- * ```
- *
- * That arithmetic is **obsolete** — it models one ground sample per frame taken
- * from the damped height, and #358 made both halves of that untrue. Left live,
- * it was worse than merely wrong: it meant {@link PLAYER_HEIGHT_DAMP_HALF_LIFE},
- * a number whose entire remaining job is how smoothly the character is *drawn*,
- * still silently sized every ramp in the park. Nudging it from 0.04 to 0.06 for
- * feel would have moved this budget to 0.414 and `MAX_RAMP_GRADIENT` to 0.311,
- * re-planning every bridge on every seed as a side effect of an animation
- * tweak. Freezing it cuts that wire.
- *
- * The literal is the exact double the old expression produced, **not** a tidy
- * 0.512, and deliberately so: `MAX_RAMP_GRADIENT` feeds `SITE_RAMP_FLOOR`,
- * which is a *threshold* deciding whether a crossing site proves at all, so
- * even a 1e-4 rounding could flip a marginal site and silently re-plan a seed.
- * Frozen bit-identically, #358 provably changes no geometry anywhere.
- *
- * Change this number when you mean to change the park, and measure the bridges
- * when you do — that is issue #382's job, not something to arrive at by
- * arithmetic drift.
+ * `MAX_RAMP_GRADIENT` feeds `SITE_RAMP_FLOOR`, which is a *threshold* deciding
+ * whether a crossing site proves at all, so even a 1e-4 rounding could flip a
+ * marginal site and silently re-plan a seed. The literal is a bit-exact double
+ * (0.5121075476046892), **not** a tidy 0.512, and it does not hang off any
+ * other constant, so nudging a number that only changes how something *looks*
+ * can never move a park. Change this number when you mean to change the park,
+ * and measure the bridges when you do — that is issue #382's job, not
+ * something to arrive at by arithmetic drift.
  *
  * ### This is a planner target, not a check's ceiling (#636)
  *
- * The note above used to warn that "this is the second place the old model is
- * written down" — `test/procgen/invariants.ts` recomputed the obsolete damp
- * arithmetic for itself and refused any ramp above 0.512. It no longer does:
- * that ceiling is now {@link SPRINT_LOCAL_GRADE_CEILING}, derived from what the
- * post-#358 sampler actually permits, and it lives beside this one so the two
- * can be read together. **The check being looser than the planner is correct**
- * — the park is *built* to 0.512 and *refused* above 0.670, and the gap is the
- * margin a generator is allowed to be conservative in.
+ * The ceiling a *check* holds a built ramp to is
+ * {@link SPRINT_LOCAL_GRADE_CEILING}, derived from what her body permits, and it
+ * lives beside this one so the two can be read together. **The check being
+ * looser than the planner is correct** — the park is *built* to 0.512 and
+ * *refused* above 0.670, and the gap is the margin a generator is allowed to
+ * be conservative in.
  */
 export const SPRINT_PEAK_GRADE_BUDGET = 0.5121075476046892;
 
@@ -1478,53 +1394,31 @@ export const SPRINT_PEAK_GRADE_BUDGET = 0.5121075476046892;
  * {@link SPRINT_PEAK_GRADE_BUDGET}, which is the *target the planner aims at*.
  *
  * Two different jobs, and conflating them is what made this constant necessary
- * (#636). A planner target may be as conservative as you like — building
- * gentler than you have to costs nothing. A *check* may not: one that refuses
- * geometry the game in fact walks perfectly well is a check that will eventually
- * be argued down rather than believed, and one that recites an obsolete model in
- * its failure message teaches the next reader something untrue.
+ * (#636). A planner target may be as conservative as you like. A *check* may
+ * not: one that refuses geometry the game in fact walks perfectly well is a
+ * check that will eventually be argued down rather than believed.
  *
  * ### The derivation, from the game and nothing else
  *
- * One clamped frame ({@link MAX_FRAME_DELTA}, 1/12 s — the ceiling the engine
+ * One clamped frame ({@link MAX_FRAME_DELTA}, 1/12 s — the ceiling the loop
  * itself clamps to, i.e. a slow phone) carries a sprinting child
- * {@link PLAYER_LONGEST_STEP} = 0.925 m of travel. Since #358 `Player` samples
- * the walking surface once per **collision sub-step**, asked from the surface
- * she is standing on — not once per frame from her damped, lagging draw height
- * — and `WalkSurfaces.sample` will not return a surface more than
- * {@link BUILDING_STEP_UP} above what it is asked from.
- *
- * So the climb one frame may make and still be sampled is `BUILDING_STEP_UP`,
- * over a horizontal run of at most `PLAYER_LONGEST_STEP`:
+ * {@link PLAYER_LONGEST_STEP} = 0.925 m of travel, and her body takes a rise of
+ * at most {@link BUILDING_STEP_UP} in a move. So the climb one frame may make
+ * and still keep her footing is `BUILDING_STEP_UP`, over a horizontal run of
+ * at most `PLAYER_LONGEST_STEP`:
  *
  * ```
  * BUILDING_STEP_UP / PLAYER_LONGEST_STEP = 0.62 / 0.925 = 0.670
  * ```
  *
- * **That is not only derived, it is measured.** `measure-deck-fallthrough.mts`
- * (`pnpm run check:deck-fallthrough`) drives the real `WalkSurfaces.sample`
- * through 27 gradients x 5 frame rates x 64 start phases x walk/sprint x
- * up/down, and its `true-surface reference only` row — the configuration with
- * no sub-stepping help at all — reads **0.670**. The shipping configuration
- * reads 1.670, but that figure is a function of the park's thinnest collider
- * forcing a short sub-step, so it would fall if that collider ever got fatter.
- * **An invariant must lean on the park-independent floor, not on the park.**
- *
- * ### The old arithmetic this replaces, and why it had to go
- *
- * The invariant used to compute its own ceiling as
- * `BUILDING_STEP_UP / (1 + dampLag) / PLAYER_LONGEST_STEP` = 0.512 — the exact
- * expression {@link SPRINT_PEAK_GRADE_BUDGET}'s own note calls **obsolete**,
- * because #358 made both halves of its model untrue. It was the second place
- * that model was written down, and that note already asked for both to move
- * together. This is that move, for the check half only: nothing plans geometry
- * from this constant, so raising it re-plans **no** bridge on **any** seed.
- *
- * It is live arithmetic rather than a frozen literal for exactly that reason —
- * the freeze on `SPRINT_PEAK_GRADE_BUDGET` exists to stop a feel tweak silently
- * re-planning a park, and there is no park downstream of this one to re-plan.
- * If `BUILDING_STEP_UP` or the sprint speed ever changes, what a child can run
- * up changes with it and this should follow.
+ * `scripts/measure-deck-fallthrough.mts` (`pnpm run check:deck-fallthrough`)
+ * drives the real `Player` up and down decks of known grade at several frame
+ * rates and phases, and asks that she is never carried under the deck.
+ * **An invariant must lean on this park-independent figure, not on the park.**
+ * It is live arithmetic rather than a frozen literal because nothing plans
+ * geometry from it: raising it re-plans **no** bridge on **any** seed. If
+ * `BUILDING_STEP_UP` or the sprint speed ever changes, what a child can run up
+ * changes with it and this should follow.
  *
  * ### It is a grade **in her own frame**, and that word is load-bearing
  *
@@ -1536,25 +1430,32 @@ export const SPRINT_PEAK_GRADE_BUDGET = 0.5121075476046892;
  * point's own horizontal plane. `invariants.ts` carries controls that fail the
  * run if its measure ever stops doing that.
  *
- * **The sampler measures in the same frame (#643).** `WalkSurfaces.sample`'s
- * reach used to be literally world-`y` (`y + BUILDING_STEP_UP`), so the physics
- * that decides a fall-through spent the planet's own fall over each sub-step as
- * well as the ramp's rise, and this local-frame ceiling guarded a frame the
- * sampler did not use. The reach is now radial (`stepCeilingAt` in
- * `world/building/surfaces.ts`) and `Player` carries its sub-step reference at
- * her own distance from the planet's centre, so `BUILDING_STEP_UP` is spent on
- * local rise and nothing else. Measured by `scripts/measure-walk-reach.mts`,
- * and the two halves earn different things. **The carry** is what lifts the
- * steepest local grade a sprinting child keeps her footing on at r = 140 m
- * from 0.40 to 0.67 — a world-`y` reach with the carry reads 0.670 there too,
- * because along a ramp the carried reference is within centimetres of the
- * deck. **The radial reach** is what fixes the knee-high edges, where the
- * foot's lean multiplies the whole riser: on the canonical park 584 honest
- * step-ups refused and 55 over-tall ones admitted went to 0 and 0 — and it is
- * what `NavGrid` now agrees with pair for pair (`withinStep`).
- *
- * What still bends the figure far out is locomotion, not the reach: she moves
- * in plan, and climbing towards the park a plan metre is `1 / (cos θ − g sin θ)`
- * metres of ground. That is the walk metric's work (#621).
+ * Her step is measured in the same frame: her body's rise is along her own up,
+ * so `BUILDING_STEP_UP` is spent on local rise and nothing else, and `NavGrid`
+ * measures the same pair of heights as a rise along up
+ * (`scripts/measure-walk-reach.mts`). What still bends the figure far out is
+ * locomotion, not the reach: she moves in plan, and climbing towards the park a
+ * plan metre is `1 / (cos θ − g sin θ)` metres of ground. That is the walk
+ * metric's work (#621).
  */
 export const SPRINT_LOCAL_GRADE_CEILING = BUILDING_STEP_UP / PLAYER_LONGEST_STEP;
+
+/**
+ * **The coplanar seam band: two same-facing faces this close are a seam a
+ * child can see shimmer** — `check:coplanar`'s `near` (`scripts/coplanar-sweep.mts`,
+ * 1 cm, the looser of the two figures #467 reported). One owner, because
+ * placers now refuse a spot inside it (`procgen/world/sceneryBuilders.ts`'s
+ * walls) rather than leaving the sweep to restart the park.
+ */
+export const COPLANAR_SEAM_BAND = 1e-2;
+
+/**
+ * **A park plants more than this many trees a child can climb.** One owner,
+ * asked twice: by the tree builder, which keeps planting climbable trees until
+ * the park has more than this (`procgen/world/sceneryBuilders.ts`'s floor
+ * phase), and by `theParkIsFurnished`, which holds the built park to it. Why it
+ * is 24 and not scaled to the park is written there. In a leaf module because
+ * the invariants may not import `Scenery.ts` statically (it reads the seed's
+ * plans at load).
+ */
+export const CLIMBABLE_TREE_FLOOR = 24;

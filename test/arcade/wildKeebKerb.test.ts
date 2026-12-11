@@ -8,16 +8,13 @@ import { Group, Vector3 } from 'three';
 import type { IsoCamera } from '../../src/core/IsoCamera';
 import type { FrameContext } from '../../src/core/types';
 import type { InputSystem } from '../../src/core/input/InputSystem';
-import { CollisionWorld } from '../../src/world/Collision';
-import { WalkSurfaces } from '../../src/world/building/surfaces';
-import { circleBoundary } from '../../src/world/boundary';
+import { Physics } from '../../src/physics/Physics';
 import { furnishArcadeRoom } from '../../src/world/arcade/room';
 import {
   ARCADE_ARRIVAL,
   ARCADE_FLOOR_Y,
   ARCADE_ORIGIN_X,
   ARCADE_ORIGIN_Z,
-  ARCADE_PLAY_RADIUS,
   ARCADE_ROOM_INNER_X,
   ARCADE_ROOM_INNER_Z,
   arcadeFloorClear,
@@ -37,8 +34,9 @@ import { gameStore } from '../../src/state';
  * **The wild Keeb-Kerb in the arcade (#799)** — Jim, 2 Dec 2026: *"The pet can
  * be collected by catching it walking around inside the arcade."*
  *
- * Measured on the real furnished room, through the real `CollisionWorld`, with
- * the real `WildPets` running the arcade's habitat:
+ * Measured on the real furnished room, through the real physics world its
+ * cabinets and walls are solid in, with the real `WildPets` running the
+ * arcade's habitat:
  *
  * 1. **One is wandering, and it keeps off everything it must**: on every frame
  *    of a minute's chase it is its own radius clear of every cabinet, the
@@ -81,11 +79,17 @@ function frame(elapsed: number, dt: number, playerAt: Vector3): FrameContext {
   };
 }
 
-function furnishedRoom(): CollisionWorld {
-  const collision = new CollisionWorld();
-  collision.setPlayBounds(circleBoundary(ARCADE_PLAY_RADIUS, ARCADE_ORIGIN_X, ARCADE_ORIGIN_Z));
-  furnishArcadeRoom({ roomRoot: new Group(), collision, surfaces: new WalkSurfaces() });
-  return collision;
+function furnishedRoom(): Physics {
+  const physics = new Physics();
+  // Mounted where `Arcade` mounts it: its solids are made from where the
+  // drawn room stands, so a room left at the origin is solid in the wrong place.
+  const roomRoot = new Group();
+  roomRoot.position.set(ARCADE_ORIGIN_X, ARCADE_FLOOR_Y, ARCADE_ORIGIN_Z);
+  roomRoot.updateMatrixWorld(true);
+  furnishArcadeRoom({ roomRoot, physics });
+  roomRoot.updateMatrixWorld(true);
+  physics.flush();
+  return physics;
 }
 
 /** How fast she chases, m/s: a brisk walk, under her 7.4 top speed. */
@@ -102,11 +106,30 @@ interface Run {
   readonly worstAt: string;
 }
 
+/**
+ * How far over the floor a body is asked about from, metres: just over the
+ * room's confetti, baked 2 cm proud of the floor in the shell's own body
+ * (measured: the highest thing under 20 cm anywhere on the floor is 2.0 cm),
+ * and the 0.9 cm `standsClear` asks to be clear by.
+ */
+const OVER_THE_FLOOR = 0.03;
+
+/**
+ * How far a body of `radius` stood on the floor at `(x, z)` is into a solid:
+ * its radius less the widest it stands clear at (`Physics.standsClear`), to
+ * half a centimetre. Zero when it stands clear as it is.
+ */
+function depthInSolids(physics: Physics, x: number, z: number, radius: number, height: number): number {
+  const clear = (r: number): boolean => physics.standsClear({ radius: r, height: Math.max(height, 2 * r) }, x, ARCADE_FLOOR_Y + OVER_THE_FLOOR, z, { people: false });
+  let clearAt = radius;
+  while (clearAt > 0 && !clear(clearAt)) clearAt -= 0.005;
+  return radius - Math.max(0, clearAt);
+}
+
 /** A minute of the room: she stands at the arrival for 20 s, then chases it for 40. */
-function live(wild: WildPets, collision: CollisionWorld): Run {
+function live(wild: WildPets, physics: Physics): Run {
   const dt = 1 / 60;
   const her = new Vector3(ARCADE_ORIGIN_X + ARCADE_ARRIVAL.x, ARCADE_FLOOR_Y, ARCADE_ORIGIN_Z + ARCADE_ARRIVAL.z);
-  const probe = new Vector3();
   let frames = 0;
   let framesOut = 0;
   let travelled = 0;
@@ -130,8 +153,7 @@ function live(wild: WildPets, collision: CollisionWorld): Run {
       while (clearAt > 0 && !arcadeFloorClear(localX, localZ, clearAt)) clearAt -= 0.005;
       inside = one.radius - Math.max(0, clearAt);
     }
-    probe.set(one.x, ARCADE_FLOOR_Y, one.z);
-    inside = Math.max(inside, collision.deepestSolidOverlap(probe, one.radius, 0, undefined, one.height));
+    inside = Math.max(inside, depthInSolids(physics, one.x, one.z, one.radius, one.height));
     if (inside > worstInside) {
       worstInside = inside;
       worstAt = `room-local (${localX.toFixed(2)}, ${localZ.toFixed(2)}) at ${t.toFixed(2)} s, radius ${one.radius.toFixed(2)} m`;
@@ -156,10 +178,10 @@ describe('the wild Keeb-Kerb in the arcade (#799)', () => {
   });
 
   it('wanders the room, its own radius clear of every cabinet, the doorway and every stand spot, every frame', () => {
-    const collision = furnishedRoom();
-    const wild = new WildPets(arcadeHabitat(collision), camera);
+    const physics = furnishedRoom();
+    const wild = new WildPets(arcadeHabitat(physics), camera);
     expect(wild.inhabited, 'the room must have floor for it').toBe(true);
-    const run = live(wild, collision);
+    const run = live(wild, physics);
     process.stderr.write(
       `wildKeebKerb: out ${run.framesOut} of ${run.frames} frames, ran ${run.travelled.toFixed(1)} m, ` +
         `deepest into a keep-out or collider ${(run.worstInside * 100).toFixed(1)} cm (${run.worstAt}); ` +
@@ -172,14 +194,20 @@ describe('the wild Keeb-Kerb in the arcade (#799)', () => {
   });
 
   it('control: with its run test switched off, the same minute puts it inside a keep-out', () => {
-    const collision = furnishedRoom();
-    const habitat = arcadeHabitat(collision);
+    const physics = furnishedRoom();
+    const habitat = arcadeHabitat(physics);
     const careless: WildHabitat = { ...habitat, clearRun: () => true };
-    const run = live(new WildPets(careless, camera), collision);
+    const run = live(new WildPets(careless, camera), physics);
     process.stderr.write(
       `wildKeebKerb control: deepest into a keep-out or collider ${(run.worstInside * 100).toFixed(1)} cm (${run.worstAt})\n`,
     );
     expect(run.worstInside, 'the instrument must be able to see a creature inside a keep-out').toBeGreaterThan(0.05);
+    // And its physics half must see a solid on its own: a body stood in the
+    // middle of the claw machine — no keep-out asked — is deep inside it.
+    const claw = clawMachineToRoom(0, 0);
+    const inClaw = depthInSolids(physics, ARCADE_ORIGIN_X + claw.x, ARCADE_ORIGIN_Z + claw.z, 0.3, 1.0);
+    process.stderr.write(`wildKeebKerb control: a 0.30 m body in the claw machine's middle is ${(inClaw * 100).toFixed(1)} cm into a solid\n`);
+    expect(inClaw, 'the physics world must hold the claw machine as a solid').toBeGreaterThan(0.25);
   });
 
   it('refuses every spot she is invited to stand, the doorway and the claw machine, asked without the keep-out list', () => {
@@ -251,8 +279,8 @@ describe('the wild Keeb-Kerb in the arcade (#799)', () => {
   });
 
   it('caught, it is hers, and the room never grows another', () => {
-    const collision = furnishedRoom();
-    const wild = new WildPets(arcadeHabitat(collision), camera);
+    const physics = furnishedRoom();
+    const wild = new WildPets(arcadeHabitat(physics), camera);
     const her = new Vector3(ARCADE_ORIGIN_X + ARCADE_ARRIVAL.x, ARCADE_FLOOR_Y, ARCADE_ORIGIN_Z + ARCADE_ARRIVAL.z);
     const dt = 1 / 60;
     let t = 0;
@@ -283,8 +311,8 @@ describe('the wild Keeb-Kerb in the arcade (#799)', () => {
   it('one catch is one Keeb-Kerb: a second "Catch it!" on it, pressed before the next frame, catches nothing (#871)', () => {
     // A fresh profile: the test above caught one, and the room grows none once she has it.
     gameStore.hydrate({ v: 2, at: 0, purchases: 0, game: {}, flags: {} });
-    const collision = furnishedRoom();
-    const wild = new WildPets(arcadeHabitat(collision), camera);
+    const physics = furnishedRoom();
+    const wild = new WildPets(arcadeHabitat(physics), camera);
     const her = new Vector3(ARCADE_ORIGIN_X + ARCADE_ARRIVAL.x, ARCADE_FLOOR_Y, ARCADE_ORIGIN_Z + ARCADE_ARRIVAL.z);
     const dt = 1 / 60;
     let t = 0;

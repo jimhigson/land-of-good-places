@@ -24,7 +24,7 @@
 import { writeFileSync } from 'node:fs';
 import { cpus } from 'node:os';
 
-import { acceptPark, acceptParkCached, describeRestarts, type AcceptedPark } from './lib/acceptedPark.mts';
+import { acceptPark, acceptParkCached, describeRestarts, giveUpReasons, type AcceptedPark } from './lib/acceptedPark.mts';
 
 function parseSeeds(args: readonly string[]): number[] {
   const seeds: number[] = [];
@@ -78,7 +78,8 @@ await Promise.all(
               process.stdout.write(
                 `  seed ${seed} restart ${record.restart} rejected (${(record.wallMs / 1000).toFixed(0)} s): ` +
                   `${record.forcedBy.map((f) => f.measure).join(' | ').slice(0, 300)}` +
-                  `${record.notAsked ? ` — not asked: rejected at stage ${record.notAsked.rejectedAtStage} (${record.notAsked.measures.length} measures)` : ''}\n`,
+                  `${record.notAsked ? ` — not asked: rejected at stage ${record.notAsked.rejectedAtStage} (${record.notAsked.measures.length} measures)` : ''}` +
+                  `${giveUpReasons(record, '      ')}\n`,
               );
             }
           },

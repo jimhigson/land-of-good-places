@@ -29,7 +29,7 @@ import { RAIL_RACE_FEATURE } from './railRace/feature';
  * feature, so it is constructed after the phase's colliders exist, as before.
  */
 
-import type { CollisionWorld } from './Collision';
+import type { Physics } from '../physics/Physics';
 import type { GroundClaims, FeatureContribution } from '../boot/groundClaims';
 import type { CoasterRoute } from './coaster/route';
 import type { BushDecision, SceneryDecisions, TreeDecision, WallRun } from './Scenery';
@@ -42,8 +42,11 @@ import { setStallShift } from '../minigames/stallPlacement';
 import { PARK_SEED_ASKED } from './parkManifest';
 import { offeredParkFile, parkFileMissingReason } from './prebuilt/parkFileStore';
 import { ParkUnavailable } from './prebuilt/parkUnavailable';
-import { parkSolver } from './prebuilt/solverPort';
+import { parkSolver, type DesireView } from './prebuilt/solverPort';
 import { readWorld } from './prebuilt/parkFile';
+import { decideBuilt } from './prebuilt/built';
+import { layDesireStreets, type DesireStreets } from './pathGraph';
+import { restoreLatticeState } from './paths';
 
 /** Every decision the world phase makes — what a park file records. */
 export interface WorldDecisions {
@@ -110,7 +113,7 @@ export function worldPhaseFrom(decisions: WorldDecisions, railRace: RailRace): W
  */
 function hydrateWorldPhase(
   decisions: WorldDecisions,
-  collision: CollisionWorld,
+  physics: Physics,
   claims: GroundClaims,
   booths: BoothRelocator,
 ): WorldPhase {
@@ -124,7 +127,7 @@ function hydrateWorldPhase(
   for (const { feature, sections } of decisions.claims) {
     for (const [section, contribution] of sections) claims.commitSection(feature, section, contribution);
   }
-  const railRace = new RailRace(collision, claims, trestleSpotsFromDecisions(decisions.trestles));
+  const railRace = new RailRace(physics, claims, trestleSpotsFromDecisions(decisions.trestles));
   return worldPhaseFrom(decisions, railRace);
 }
 
@@ -136,15 +139,33 @@ function hydrateWorldPhase(
  * `booths` is how a stall steps aside: the `World` hands in a way to reach the
  * booths it has already built.
  */
+/**
+ * **The desire paving, before the world phase decides anything** — streets
+ * laid where the park's walkers cut across the grass (Jim, 10 Dec 2026:
+ * *"adding more paving if it fails, where the character walked most often"*;
+ * `procgen/world/desirePaths.ts`). A park file's `built.desirePaths`, or the
+ * solver's search; laid and drawn here in both, at the same moment of the
+ * build, so a hydrated park's paving before and after this line is the solved
+ * park's. A file solved before the step existed has none, and was accepted
+ * with none.
+ */
+export function decideDesirePaths(view: DesireView): void {
+  const streets = decideBuilt<DesireStreets | null>('desirePaths', (solver) => solver.desirePaths(view), { value: null });
+  layDesireStreets(streets?.edges ?? []);
+  if (!streets) return;
+  restoreLatticeState(streets.lattice);
+  if (streets.edges.length > 0) view.redraw();
+}
+
 export function decideWorldPhase(
-  collision: CollisionWorld,
+  physics: Physics,
   claims: GroundClaims,
   cruiserRoute: CoasterRoute | null,
   booths: BoothRelocator,
 ): WorldPhase {
   const file = offeredParkFile();
-  if (file) return hydrateWorldPhase(readWorld(file.features.world), collision, claims, booths);
+  if (file) return hydrateWorldPhase(readWorld(file.features.world), physics, claims, booths);
   const solver = parkSolver();
   if (!solver) throw new ParkUnavailable(PARK_SEED_ASKED, parkFileMissingReason() ?? 'no park file was loaded');
-  return solver.worldPhase(collision, claims, cruiserRoute, booths);
+  return solver.worldPhase(physics, claims, cruiserRoute, booths);
 }

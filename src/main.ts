@@ -1,4 +1,5 @@
 // First, before anything evaluates a Math function: see core/deterministicMath.ts.
+import { loadPhysics } from './physics/rapier';
 import './core/installDeterministicMath';
 import './style.css';
 import { Vector3 } from 'three';
@@ -900,7 +901,10 @@ function startFresh(
  * The module cache makes it idempotent, so calling it twice is free.
  */
 async function loadGame(): Promise<typeof import('./Game').Game> {
-  return (await import('./Game')).Game;
+  // Rapier (`physics/rapier.ts`) is fetched alongside the game: the world's
+  // solids are built in `new Game(...)`, so both must be in hand first.
+  const [module] = await Promise.all([import('./Game'), loadPhysics()]);
+  return module.Game;
 }
 
 /**

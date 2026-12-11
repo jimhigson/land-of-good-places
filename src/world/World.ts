@@ -1,4 +1,6 @@
 import type { Object3D, Scene } from 'three';
+import { GARDEN_PLAY_BOUNDARY, type ParkBoundary } from './boundary';
+import { playBoundsAt } from './spaceBounds';
 import type { WarmLighting } from '../boot/shaderWarmup';
 import type { DoorwayExit } from '../entities/doorwayTap';
 import { LOBBY, hotelDoorBands } from './hotel/layout';
@@ -7,7 +9,7 @@ import { libraryExitBand } from './library/shell';
 import { castleExitBand } from './building/Building';
 import type { Parade } from '../entities/parade/Parade';
 import { LabelManager } from '../ui/LabelManager';
-import { CollisionWorld } from './Collision';
+import { Physics } from '../physics/Physics';
 import { Garden } from './Garden';
 import { Scenery } from './Scenery';
 import { Flowers } from './Flowers';
@@ -45,7 +47,8 @@ import type { Player } from '../entities/Player';
 import type { OpenAreaPoint, PutDownSpace } from './dismount';
 import type { LeavableBuilding } from './wayOut';
 import type { AnchorId } from './anchors';
-import type { LevelConnector } from './building/surfaces';
+import type { RouteConnector } from './NavGrid';
+import { groundNear } from './building/ground';
 import { castleFloorFor } from './building/floors';
 import { roomFor } from './hotel/layout';
 import { ENTRANCE_PLAYER_X, ENTRANCE_PLAYER_Z } from './entrance/layout';
@@ -69,11 +72,11 @@ import { KeychainShop } from './KeychainShop';
 import { Entrance, type EntranceOptions } from './entrance/Entrance';
 import { ARRIVAL_KID_COUNT } from './entrance/ArrivalSequence';
 import { terrainHeight } from './terrain';
-import { bridgeHeightAt, bridgePavingHeightAt } from './train/bridges';
+import { bridgePavingHeightAt } from './train/bridges';
 import { drapePathsOverBridges } from './pathGraph';
 import type { GroundClaims } from '../boot/groundClaims';
 import { worldPlanClaims } from './parkPlan';
-import { decideWorldPhase } from './worldPhase';
+import { decideDesirePaths, decideWorldPhase } from './worldPhase';
 import { ROAD_FEATURE, entranceRoadClaims } from './entrance/roadCorridor';
 
 export interface WorldOptions {
@@ -86,21 +89,26 @@ export interface WorldOptions {
  * clock.
  *
  * World owns the build order, which matters — every builder registers its solid
- * bits with the shared {@link CollisionWorld}, so it must be constructed first
+ * bits with the shared {@link Physics} world, so it must be constructed first
  * and handed to each of them.
  *
- * Adding a new piece of world: build it in its own file, take `CollisionWorld`
+ * Adding a new piece of world: build it in its own file, take `Physics`
  * in the constructor if it is solid, expose a `group`, then add it here. If it
  * animates, implement `GameSystem` and call its `update` below.
  */
 export class World implements GameSystem {
   readonly name = 'world';
 
-  readonly collision = new CollisionWorld();
+  /**
+   * **The park's physics** (`physics/Physics.ts`): every solid, every moving
+   * body and every character's capsule. Stepped once a frame by `Game`,
+   * after everything has moved.
+   */
+  readonly physics = new Physics();
 
   /**
    * **The ground every placer claims against** — the registry side of
-   * {@link collision}, and threaded exactly as it is: one instance, owned here,
+   * {@link physics}, and threaded exactly as it is: one instance, owned here,
    * handed to whoever needs it rather than imported.
    *
    * The round-robin generator (`boot/parkGeneration.ts`) makes the park's
@@ -233,7 +241,7 @@ export class World implements GameSystem {
     camera: IsoCamera,
     options: WorldOptions = {},
   ) {
-    this.garden = new Garden(this.collision);
+    this.garden = new Garden(this.physics);
     // The scenery, fountain, fairy lights and lamp posts are decided by the
     // world phase below, after every fixed structure has registered its
     // colliders, and drawn from those decisions; the flowers come after them.
@@ -242,22 +250,22 @@ export class World implements GameSystem {
     // Drifting sparks over the lawn after dark. Depends on nothing but the
     // terrain and the reserved plots it keeps out of.
     this.fireflies = new Fireflies();
-    this.anchorPlots = new AnchorPlots(this.collision);
+    this.anchorPlots = new AnchorPlots(this.physics);
     // Built into the reserved plots, so it must come after AnchorPlots.
-    // Owned, so a measure can ask what a solid is (`CollisionWorld.ownedBy`).
-    this.building = this.collision.ownedBy('castle', () => new Building(this.collision, this.anchorPlots, interiorControls, camera));
+    // Owned, so a measure can ask what a solid is (`Physics.ownedBy`).
+    this.building = this.physics.ownedBy('castle', () => new Building(this.physics, this.anchorPlots, interiorControls, camera));
     // The Land Hotel (issue #236): a crystal tower near the castle whose door
-    // leads to rooms that are each their own space. Shares the building's
-    // WalkSurfaces sampler — its floor plates and mattress tops are ordinary
-    // static platforms to it.
+    // leads to rooms that are each their own space. It declares its stair's
+    // way between levels to the building's `LevelConnectors`; its floor plates
+    // and mattress tops are ordinary solids in the physics world.
     // The camera sizes the receptionist's speech bubble on screen; the clock is
     // read as a closure because `dayNight` is built further down this
     // constructor and a time read eagerly here would be dawn for ever.
-    this.hotel = this.collision.ownedBy('hotel', () => new Hotel(
-      this.collision,
+    this.hotel = this.physics.ownedBy('hotel', () => new Hotel(
+      this.physics,
       this.anchorPlots,
       interiorControls,
-      this.building.surfaces,
+      this.building.connectors,
       { camera, clock: () => this.dayNight.timeOfDay },
     ));
     // The hotel's exterior tap target (`hotel-entrance`) reaches out from the
@@ -278,7 +286,7 @@ export class World implements GameSystem {
     // hotel's, so a measure can ask what a collider is. The night is a closure
     // for the reason the hotel's clock is: `dayNight` is built further down
     // this constructor.
-    this.reptileHouse = this.collision.ownedBy('reptile house', () => new ReptileHouse(this.collision, interiorControls, this.building.surfaces, {
+    this.reptileHouse = this.physics.ownedBy('reptile house', () => new ReptileHouse(this.physics, interiorControls, {
       plot: placedEntry('reptileHouse'),
       anchorPlots: this.anchorPlots,
       camera,
@@ -288,7 +296,7 @@ export class World implements GameSystem {
     // The Library (#716): the pillared building on the `library` plot, its door
     // the way into a reading room that is its own space. Owned like the
     // hotel's solids, so a measure can ask what a collider is.
-    this.library = this.collision.ownedBy('library', () => new Library(this.collision, interiorControls, this.building.surfaces, {
+    this.library = this.physics.ownedBy('library', () => new Library(this.physics, interiorControls, {
       plot: placedEntry('library'),
       anchorPlots: this.anchorPlots,
       camera,
@@ -296,25 +304,25 @@ export class World implements GameSystem {
     tapZones.push(...this.library.interactZones());
     // The arcade (#791): the walk-in cabinet on the `arcade` plot, its
     // coin-door the way into a room of cabinets that is its own space.
-    this.arcade = this.collision.ownedBy('arcade', () => new Arcade(this.collision, interiorControls, this.building.surfaces, {
+    this.arcade = this.physics.ownedBy('arcade', () => new Arcade(this.physics, interiorControls, {
       plot: placedEntry('arcade'),
       anchorPlots: this.anchorPlots,
       camera,
     }));
     tapZones.push(...this.arcade.interactZones());
     // No collider: a creature she catches is not furniture, on the roof or here.
-    this.arcadeWildlife = new WildPets(arcadeHabitat(this.collision), camera);
+    this.arcadeWildlife = new WildPets(arcadeHabitat(this.physics), camera);
     this.arcade.roomRoot.add(this.arcadeWildlife.root);
     // The water-fight garden's shop window: takes the "coming soon" sign off the
     // `waterFight` plot and lays it out as a water-fight corner — pools, hedges,
     // a sprinkler and a rack of very big water guns. The fight itself is a
     // mini-game in its own world, entered from the stall standing in that plot.
-    dressWaterFightPlot(this.anchorPlots, this.collision);
+    dressWaterFightPlot(this.anchorPlots, this.physics);
 
     // Fun-fair stalls: each one is a doorway into a mini-game (see
     // `minigames/stalls.ts`). They stand on open lawn rather than in an anchor
     // plot, so they are built last and simply keep out of everyone's way.
-    this.stalls = new MiniGameStalls(this.collision);
+    this.stalls = new MiniGameStalls(this.physics);
 
     // The park train. Built after everything solid, because it does not have a
     // route until it has one: it solves its loop against the finished collision
@@ -325,7 +333,7 @@ export class World implements GameSystem {
     // them afterwards, against the bridges' footprints — so there is nothing
     // to fell and nothing fellable.
     this.train = new ParkTrain(
-      this.collision,
+      this.physics,
       () => 0,
       () => false,
     );
@@ -336,12 +344,11 @@ export class World implements GameSystem {
     // solved a loop, so this is the first moment there is an answer to lift it
     // onto; the paving is the same mesh either side of the ramp feet.
     drapePathsOverBridges((x, z) => bridgePavingHeightAt(this.train.bridges, x, z));
-    // The platforms and the carriage floors are things you stand on, so they go
-    // to the same sampler the lift uses.
-    for (const platform of this.train.platforms()) this.building.surfaces.addPlatform(platform);
-    // …and they are tap targets, which the meadow — planted before the loop
-    // was solved — must keep its pickable blooms out of (the tap-spacing
+    // The platforms are tap targets, which the meadow — planted before the
+    // loop was solved — must keep its pickable blooms out of (the tap-spacing
     // rule, `world/tapSpacing.ts`). Any flower already inside is replanted.
+    // (Standing on them, the carriage floors and the bridges is the physics
+    // world's: each is solid as drawn.)
     tapZones.push(...this.train.stationTapAreas());
 
     // Two rollercoasters (family ruling, 28 July): the Sky Cruiser, a
@@ -359,7 +366,7 @@ export class World implements GameSystem {
     // hanging in mid-air over a stump nobody can see. Building the coaster
     // first means every garland below is generated from the trees the park
     // actually keeps.
-    this.coaster = new Coaster(this.collision, this.train, {
+    this.coaster = new Coaster(this.physics, this.train, {
       plan: COASTER_PLANS.cruiser,
       camera: 'firstPerson',
       clearTreesNear: () => 0,
@@ -381,7 +388,7 @@ export class World implements GameSystem {
     // and the fake wooden tree, visible from right across the garden. Built
     // after AnchorPlots (it fills that plot and retires its "coming soon"
     // dressing); the ride you climb into is the mini-game behind the kiosk.
-    this.dodgems = buildDodgemsPlot(this.anchorPlots, this.collision);
+    this.dodgems = buildDodgemsPlot(this.anchorPlots, this.physics);
     this.dayNight = new DayNight(scene, sky);
 
     // The ferris wheel's ride. Built after `anchorPlots` (whose wheel it stands
@@ -389,7 +396,7 @@ export class World implements GameSystem {
     // past night and into space). Both are handed in as narrow closures rather
     // than whole objects: this ride needs to raise a sky and hide a wheel, and
     // nothing else.
-    this.ferrisWheel = new FerrisWheelRide(this.collision, {
+    this.ferrisWheel = new FerrisWheelRide(this.physics, {
       setSpaceFactor: (value) => this.dayNight.setSpaceFactor(value),
       setParkWheelVisible: (visible) => this.anchorPlots.setFerrisWheelVisible(visible),
       setParkVisible: (visible) => this.setParkVisible(visible),
@@ -397,25 +404,24 @@ export class World implements GameSystem {
     });
 
     // The face-painting stall (additive): built here, before the NPCs, because
-    // it registers four walls with `this.collision` and `NpcSystem` must be
+    // it makes its solids in the physics world and `NpcSystem` must be
     // built last of all (see below) — the order genuinely matters for the
     // waypoint graph's edge validation, even though the wander-target registry
     // it also registers with (`wanderDriver.ts`) does not care which order the
     // two are constructed in, since every `WanderDriver` reads that
     // module-level target on its own next update regardless.
-    this.facePaintStall = new FacePaintStall(this.collision);
+    this.facePaintStall = new FacePaintStall(this.physics);
 
     // The keychain stall (#119/#225): same reasoning, same build-order
-    // requirement — it registers its own walls with `this.collision` before
-    // `NpcSystem`'s waypoint graph is validated against the finished
-    // collision world.
-    this.keychainShop = new KeychainShop(this.collision);
+    // requirement — it makes its own solids before `NpcSystem`'s waypoint
+    // graph is validated against the finished physics world.
+    this.keychainShop = new KeychainShop(this.physics);
 
     // The front gate, its bus-stop shelter, and — for a player who has not
     // arrived yet — the cat bus that brings her in. Built before the NPCs for
-    // the same reason the stall above is: it registers collision circles for
-    // the arch posts and the shelter, and the waypoint graph is validated
-    // against the *finished* collision world.
+    // the same reason the stall above is: the arch's piers and the shelter
+    // are solid, and the waypoint graph is validated against the *finished*
+    // physics world.
     //
     // This is where the arrival lives, and deliberately not in `Game`: `Game`
     // builds a real `WebGLRenderer` and so cannot be constructed in a test,
@@ -429,7 +435,7 @@ export class World implements GameSystem {
     // picked before the loop existed (issue #303 QA) — see
     // `Entrance.findWelcomeSignSpot`. `this.train` above is built well before
     // this line for exactly that reason.
-    this.entrance = new Entrance(this.collision, this.train.route, options.entrance ?? {});
+    this.entrance = new Entrance(this.physics, this.train.route, options.entrance ?? {});
 
     // **The road claims its ground, from the road's own owner.**
     //
@@ -477,8 +483,8 @@ export class World implements GameSystem {
     // foot; this makes the question moot instead.
     //
     // Still before the NPCs, for the reason everything above is: the walk-past
-    // ring registers its posts with `this.collision`, and the waypoint graph is
-    // validated against the finished collision world.
+    // ring's posts are solid, and the waypoint graph is validated against the
+    // finished physics world.
     // **The world phase** (`worldPhase.ts`): the stalls, the fountain, walls,
     // trees, bushes, fairy-light poles, lamp posts and the rail race's
     // trestles each decide through the one driver against the registry — now
@@ -493,20 +499,33 @@ export class World implements GameSystem {
     // `null` — they do not move — and `stallsFeature.ts` turns that into an
     // ordinary refusal, so the feature that wanted the space is forgone
     // exactly as it is today rather than anything being left inconsistent.
+    // **The desire paving first** (`worldPhase.ts`): streets where the walks
+    // between destinations cut across the grass, laid now that every fixed
+    // structure stands to route round, and before the scenery is planted, so
+    // the trees and bushes and lamps keep off them as off any path.
+    decideDesirePaths({
+      physics: this.physics,
+      bridges: this.train.bridges,
+      routeConnectors: this.routeConnectors,
+      redraw: () => {
+        this.garden.redrawPaths();
+        drapePathsOverBridges((x, z) => bridgePavingHeightAt(this.train.bridges, x, z));
+      },
+    });
     const phase = decideWorldPhase(
-      this.collision,
+      this.physics,
       this.groundClaims,
       this.coaster.route,
       (id) => this.stalls.boothPlacement(id),
     );
-    this.scenery = new Scenery(this.collision, phase.scenery);
-    this.fountain = new Fountain(this.collision, PLAZA.x, PLAZA.z);
-    this.fairyLights = new FairyLights(this.collision, phase.fairyPoles);
-    this.lampPosts = new LampPosts(this.collision, phase.lamps);
+    this.scenery = new Scenery(this.physics, phase.scenery);
+    this.fountain = new Fountain(this.physics, PLAZA.x, PLAZA.z);
+    this.fairyLights = new FairyLights(this.physics, phase.fairyPoles);
+    this.lampPosts = new LampPosts(this.physics, phase.lamps);
     this.railRace = phase.railRace;
     // Living, pickable flowers — no collision, and they re-seat themselves
     // against the finished park below, so they come after everything solid.
-    this.flowers = new Flowers(this.collision);
+    this.flowers = new Flowers(this.physics);
     this.flowers.keepClearOfTapZones(tapZones);
     this.treeLights = new TreeLights(this.scenery.foliageOccluders, this.train.route);
 
@@ -538,20 +557,17 @@ export class World implements GameSystem {
     // two implementations. The hotel is built above, before this, precisely
     // so it has guests to offer by the time the crowd is made.
     this.npcs = new NpcSystem(
-      this.collision,
+      this.physics,
       camera,
-      (x, z, y) => this.building.surfaces.sample(x, z, y),
+      (x, z, y) => groundNear(this.physics, x, z, y),
       this.scenery.climbableTrees,
-      // Every railway bridge's own surface height (issue #116, Decision 8) —
-      // `train` is built well above, so every bridge already exists here.
-      (x, z) => bridgeHeightAt(this.train.bridges, x, z),
       this.entrance.arrival ? ARRIVAL_KID_COUNT : 0,
       // …and the library's three children (#718), residents in the same sense:
       // their models and drivers are the Library's, their bodies the crowd's.
       [...this.hotel.residents, ...this.library.residents],
       // The ways between the castle's decks, and the castle's shops as places
       // to go (issue #350). The building is built far above, so both exist.
-      () => this.building.surfaces.connectors,
+      () => this.building.connectors.all,
       this.building.shops.stands,
     );
 
@@ -663,6 +679,12 @@ export class World implements GameSystem {
     // the room, so they come and go with it here too.
     this.drawnSpaces.register('library', this.library.roomRoot, this.library.kidsRoot);
     this.drawnSpaces.register('arcade', this.arcade.roomRoot);
+    // **The park's solids are built now**, from every drawing where it was
+    // built: the live game goes straight on to merge its static meshes into
+    // batches (`batchParkStatics`), which takes each one out of the group it
+    // was drawn in, and a solid read from it after that would be built from
+    // nothing, or at the wrong place.
+    this.physics.flush();
   }
 
   /**
@@ -985,13 +1007,26 @@ export class World implements GameSystem {
 
   /**
    * **The declared ways between levels** — the lobby's sweeping stair and
-   * whatever else declares a connector (`WalkSurfaces.connectors`). One of the
+   * whatever else declares a connector (`LevelConnectors`). One of the
    * two things the route lattice is built from beyond the collision world, and
    * the one owner of where they come from: `Game`'s router, the put-down rule's
    * window of that lattice ({@link putDownSpace}) and the checks that build a
    * router "as Game does" all read this.
    */
-  readonly routeConnectors = (): readonly LevelConnector[] => this.building.surfaces.connectors;
+  readonly routeConnectors = (): readonly RouteConnector[] => this.building.connectors.all;
+
+  /**
+   * **The edge of the space she is in now** (`playBoundsAt` where she
+   * stands) — what a route map that follows her (`playerNavGrid`) is laid
+   * over. The garden's until she is attached.
+   */
+  readonly spaceBounds = (): ParkBoundary => {
+    const her = this.herFeet;
+    return her ? playBoundsAt(her.x, her.z) : GARDEN_PLAY_BOUNDARY;
+  };
+
+  /** Where she stands, once attached ({@link attachPlayer}): read live by {@link spaceBounds}. */
+  private herFeet: { readonly x: number; readonly z: number } | null = null;
 
   /**
    * **Over a railway bridge's deck or ramps?** (issue #116, Decision 8) — the
@@ -1155,6 +1190,7 @@ export class World implements GameSystem {
    * wading works without either system knowing about the other.
    */
   attachPlayer(player: Player): void {
+    this.herFeet = player.position;
     this.labels.add(player.label);
     // What her put-downs ask of the space — see `putDownSpace`.
     player.putDownSpace = this.putDownSpace;

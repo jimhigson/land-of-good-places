@@ -8,12 +8,11 @@ import {
 } from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { PALETTE } from '../../core/palette';
-import { Rng, TAU } from '../../core/mathUtils';
+import { Rng } from '../../core/mathUtils';
 import { addOutline, decal, softMaterial, solid, toonMaterial } from '../../art/style/materials';
 import { ANCHORS_BY_ID } from '../../world/anchors';
 import { groundInPlot, type AnchorPlots } from '../../world/AnchorPlots';
-import { solidInFrame } from '../../world/terrain';
-import { roundTopHalf, type CollisionWorld } from '../../world/Collision';
+import type { Physics } from '../../physics/Physics';
 
 /**
  * Dresses the `waterFight` anchor plot — the doorway into the garden.
@@ -52,17 +51,14 @@ const RACK_HALF_X = 1.1;
 const RACK_HALF_Z = 0.8;
 /** The rack's legs, the tallest of it. */
 const RACK_LEG_HEIGHT = 1.5;
-/** A paddling pool's inflatable rim: its tube's radius (it lies on the lawn), and the solid ring's segment length. */
+/** A paddling pool's inflatable rim: its tube's radius (it lies on the lawn). */
 const POOL_RIM_TUBE = 0.2;
 /** The gun rack's cross bar, as drawn: all of the rack's top there is. */
 const RACK_BAR_RADIUS = 0.07;
-const POOL_RIM_SEGMENT = 0.9;
 /** The light puffs along a hedge's crown: their height, radius and squash — their tops are the hedge's. */
 const HEDGE_PUFF_Y = 1.22;
 const HEDGE_PUFF_RADIUS = 0.55;
 const HEDGE_PUFF_SQUASH = 0.6;
-/** The sprinkler's solid: its stem, and a little for the head. */
-const SPRINKLER_SOLID_RADIUS = 0.15;
 
 /** How thick the mown-lawn slab is, and how far its middle sits off the plot's
  * own origin — so its top surface is at {@link LAWN_TOP}. One definition, read
@@ -73,7 +69,7 @@ const LAWN_MID = 0.05;
 /** Top of the mown lawn, in plot-local metres. */
 const LAWN_TOP = LAWN_MID + LAWN_THICKNESS / 2;
 
-export function dressWaterFightPlot(plots: AnchorPlots, collision: CollisionWorld): void {
+export function dressWaterFightPlot(plots: AnchorPlots, physics: Physics): void {
   const anchor = ANCHORS_BY_ID.waterFight;
   const [centreX, centreZ] = anchor.position;
   const rng = new Rng(0x77a7e5);
@@ -154,6 +150,8 @@ export function dressWaterFightPlot(plots: AnchorPlots, collision: CollisionWorl
   lawn.position.y = LAWN_MID;
   lawn.receiveShadow = true;
   root.add(lawn);
+  // The lawn is a floor she stands on where it lies over the grass (#891).
+  physics.solid(lawn, 'mesh', 'water fight lawn');
 
   // --- paddling pools ------------------------------------------------------------
   // Placed by hand rather than scattered: they have to stay off the path spur
@@ -174,32 +172,16 @@ export function dressWaterFightPlot(plots: AnchorPlots, collision: CollisionWorl
     rim.position.set(x, y + POOL_RIM_TUBE, z);
     root.add(rim);
     addOutline(rim, 0.016);
+    // The inflatable rim is the solid, its own round tube (#891): no higher
+    // than a step, so she walks up over it and paddles in the middle (the
+    // water is not solid), and climbs back out the same way.
+    physics.solid(rim, 'mesh', 'paddling pool rim');
 
     const surface = new Mesh(new CircleGeometry(radius, 28), materials.water);
     surface.rotation.x = -Math.PI / 2;
     surface.position.set(x, y + 0.16, z);
     surface.receiveShadow = true;
     root.add(surface);
-
-    // The inflatable rim is the solid, a ring of short walls to its own top —
-    // no higher than a step, so she walks up over it and paddles in the
-    // middle, and climbs back out the same way. (It used to be an invisible
-    // post in the middle of the water, with the rim she could see walked
-    // straight through.)
-    const rimTop = y + POOL_RIM_TUBE * 2;
-    const segments = Math.max(10, Math.ceil((TAU * radius) / POOL_RIM_SEGMENT));
-    for (let i = 0; i < segments; i += 1) {
-      const from = (i / segments) * TAU;
-      const to = ((i + 1) / segments) * TAU;
-      const at = (angle: number) =>
-        solidInFrame(centreX, centreZ, centreX + x + Math.cos(angle) * radius, centreZ + z + Math.sin(angle) * radius, y, rimTop);
-      const a = at(from);
-      const b = at(to);
-      const middle = at((from + to) / 2);
-      collision.kinded('paddling pool rim', () =>
-        collision.toppedNarrow(roundTopHalf(POOL_RIM_TUBE), () => collision.addWall(a.x, a.z, b.x, b.z, POOL_RIM_TUBE, middle.top, false, true)),
-      );
-    }
   }
 
   // --- hedges to duck behind ------------------------------------------------------
@@ -214,13 +196,9 @@ export function dressWaterFightPlot(plots: AnchorPlots, collision: CollisionWorl
     body.position.set(x, y + 0.6, z);
     root.add(body);
     addOutline(body, 0.02);
-    // Solid to the tops of the puffs along its crown.
-    const hedge = solidInFrame(centreX, centreZ, centreX + x, centreZ + z, y, y + HEDGE_PUFF_Y + HEDGE_PUFF_RADIUS * HEDGE_PUFF_SQUASH);
-    collision.kinded('water fight hedge', () =>
-      collision.addRectangle(hedge.x, hedge.z, extent, 0.55, 0.35, hedge.top, false, true),
-    );
 
     const puffs = Math.round(extent * 2);
+    const hedgeParts: Mesh[] = [body];
     for (let i = 0; i < puffs; i += 1) {
       const puff = decal(new Mesh(new SphereGeometry(HEDGE_PUFF_RADIUS, 12, 9), materials.hedgeLight));
       puff.scale.set(1.1, HEDGE_PUFF_SQUASH, 1);
@@ -230,7 +208,10 @@ export function dressWaterFightPlot(plots: AnchorPlots, collision: CollisionWorl
         z + rng.range(-0.08, 0.08),
       );
       root.add(puff);
+      hedgeParts.push(puff);
     }
+    // One box, the body and the puffs along its crown (#891).
+    physics.solid(hedgeParts, 'box', 'water fight hedge');
   }
 
   // --- a sprinkler ----------------------------------------------------------------
@@ -244,13 +225,8 @@ export function dressWaterFightPlot(plots: AnchorPlots, collision: CollisionWorl
   sprinklerHead.scale.set(1, 0.7, 1);
   sprinklerHead.position.set(sprinklerX, sprinklerY + 0.85, sprinklerZ);
   root.add(sprinklerHead);
-  // Solid, to the top of its head — a post she can see is one she bumps into.
-  {
-    const sprinkler = solidInFrame(centreX, centreZ, centreX + sprinklerX, centreZ + sprinklerZ, sprinklerY, sprinklerY + 0.85 + 0.2 * 0.7);
-    collision.kinded('water fight sprinkler', () =>
-      collision.addCircle(sprinkler.x, sprinkler.z, SPRINKLER_SOLID_RADIUS, sprinkler.top, false, true),
-    );
-  }
+  // Solid as drawn, to the top of its head — a post she can see is one she bumps into.
+  physics.solid([stem, sprinklerHead], 'hull', 'water fight sprinkler');
 
   // NO SIGN. There was a "Water Fight! / come and get soaked" board on two
   // posts standing exactly where the path spur arrives, and it was here for two
@@ -297,20 +273,20 @@ export function dressWaterFightPlot(plots: AnchorPlots, collision: CollisionWorl
   );
   const rackY = localGround(rackX, rackZ);
 
+  // The rack and the guns propped on it, as one hull (#891): a frame she
+  // cannot get under or between, with three guns leaning on it.
+  const rackParts: Mesh[] = [];
   for (const offset of [-0.85, 0.85]) {
     const leg = solid(new Mesh(new CylinderGeometry(0.09, 0.11, RACK_LEG_HEIGHT, 8), materials.post));
     leg.position.set(rackX + offset, rackY + RACK_LEG_HEIGHT / 2, rackZ);
     root.add(leg);
+    rackParts.push(leg);
   }
   const bar = solid(new Mesh(new CylinderGeometry(RACK_BAR_RADIUS, RACK_BAR_RADIUS, 2, 8), materials.post));
   bar.rotation.z = Math.PI / 2;
   bar.position.set(rackX, rackY + 1.42, rackZ);
   root.add(bar);
-  {
-    const rack = solidInFrame(centreX, centreZ, centreX + rackX, centreZ + rackZ, rackY, rackY + RACK_LEG_HEIGHT);
-    // A frame of legs and a 7 cm bar: met square, never stood on.
-    collision.kinded('water gun rack', () => collision.toppedNarrow(RACK_BAR_RADIUS, () => collision.addCircle(rack.x, rack.z, 0.9, rack.top, false, true)));
-  }
+  rackParts.push(bar);
 
   for (let i = 0; i < 3; i += 1) {
     const gun = new Group();
@@ -336,5 +312,7 @@ export function dressWaterFightPlot(plots: AnchorPlots, collision: CollisionWorl
     tank.rotation.x = Math.PI / 2;
     tank.position.y = 0.26;
     gun.add(tank);
+    rackParts.push(housing, barrel, tank);
   }
+  physics.solid(rackParts, 'hull', 'water gun rack');
 }

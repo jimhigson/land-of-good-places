@@ -40,7 +40,7 @@ export interface CarPiece {
   readonly halfZ: number;
   /** Its top, car-local metres above the car's datum (the sleepers). */
   readonly top: number;
-  /** How wide the top is either side of its middle — the box's own narrower half (`CollisionWorld.toppedNarrow`). */
+  /** How wide the top is either side of its middle — the box's own narrower half (the width rule, `measuredTop.ts`). */
   readonly topHalf: number;
 }
 

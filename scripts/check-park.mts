@@ -15,7 +15,7 @@
  *
  * So the six invariants are stated here as measurements of the **real** park —
  * the actual `World`, built headlessly by `scripts/park-harness.mts`, with the
- * actual `CollisionWorld`, the actual `NavGrid` lattice and the actual solved
+ * actual physics world (`world.physics`), the actual `NavGrid` lattice and the actual solved
  * train curve. Nothing here models the park; the precedent is
  * `scripts/measure-hop-clearance.mts`, and the reason is
  * `scripts/check-asset-contract.mts`'s: a number an author writes down is a
@@ -35,7 +35,10 @@
  *    were.
  * 4. **Rail exclusion is continuous** — invisible walls flank the whole solved
  *    curve, and no walkable cell lies on the track.
- * 5. **The boot asserts pass** — `checkHoppableColliders`, `checkSubstepBudget`.
+ * 5. *(Retired with the old collision engine: its boot asserts — hoppable
+ *    colliders, the sub-step budget — described a resolver that moved her as a
+ *    point. Her body casts its capsule along every move; tunnelling at her
+ *    longest step is `check:wall-tunnelling`.)*
  * 6. **Anchor keep-outs are respected** — `building/dressing.ts`'s "no bench in
  *    a stairwell" rule, generalised to the park.
  *

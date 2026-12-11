@@ -35,6 +35,8 @@ import { turnVocabulary } from '../rail/segments';
 import { Geo, worldYAtAltitude, worldYAtRadius } from '../../../src/world/geo';
 import { altitudeAt } from '../../../src/world/terrain';
 import { CHUTE_ENVELOPE, chuteCentreLine } from '../../../src/world/building/SlideRide';
+import { distanceToLowChute, lowChuteSegments } from './lowChute';
+import { slideCamerasComplaint } from './cameraJudge';
 
 /**
  * Gentlest turn the chute may make.
@@ -934,6 +936,9 @@ function approachIsClear(mouth: Pose2): boolean {
   );
 }
 
+/** Room left between the chute's side and a child standing on the ball pit's doormat ({@link pitDoorComplaint}). */
+const DOOR_KEEP_OFF = 0.5;
+
 /** Clear of the castle, of every plot but the two being joined, and in bounds. */
 function openGround(x: number, z: number): boolean {
   if (insideCastle(x, z, CORRIDOR_RADIUS)) return false;
@@ -1176,8 +1181,13 @@ function stubPoints(startX: number, startZ: number, headingX: number, headingZ: 
  * on — you climb out of the balls onto the grass. Searched outward from the
  * pit's own rim rather than stated, so it survives the pit moving.
  */
-function planExit(): { exitX: number; exitZ: number } {
+function planExit(points: readonly Vector3[]): { exitX: number; exitZ: number } {
   const fromCastle = Math.atan2(BALL_PIT_Z - BUILDING_CENTRE_Z, BALL_PIT_X - BUILDING_CENTRE_X);
+  // Where the chute is too low to walk under (`lowChute.ts`). "The far side
+  // from the castle keeps the exit off the chute" is only usually true — the
+  // mouth can arrive from any bearing — and an exit under the run-in is one a
+  // child is put down inside a solid trough at head height.
+  const low = lowChuteSegments(points);
   const bearings: number[] = [0];
   for (let step = 1; step <= 12; step += 1) {
     bearings.push((step * TAU) / 24, (-step * TAU) / 24);
@@ -1196,6 +1206,7 @@ function planExit(): { exitX: number; exitZ: number } {
       // exit against the fence).
       if (distanceToRailCorridor(x, z) < RAIL_CORRIDOR_CLEARANCE) continue;
       if (insideCastle(x, z, clearance)) continue;
+      if (distanceToLowChute(low, x, z) < clearance) continue;
       let blocked = false;
       for (const [id, entry] of PARK_LAYOUT.entries) {
         if (JOINED_PLOTS.has(id)) continue;
@@ -1484,15 +1495,37 @@ export interface SlideRefusal {
  * Every other slide search in that solve, and in the restart-0 solves of all
  * sixteen supported seeds, placed within 7.7 M pieces (seed 10, its sixth
  * layout draw); the next largest were 4.5 M and 4.1 M, and most under 0.6 M.
- * The ceiling stands at twice the largest of those, so a slide that is
- * placing in the ordinary way never meets it.
+ * The ceiling stood at twice the largest of those, 16 M.
+ *
+ * **8 M since 10 Dec 2026, because each refusal is paid again.** A search that
+ * runs out unwinds to the cruiser, and the next search stands on the same
+ * layout and door ladder, so it often runs out too: seed 4 restart 0 spent
+ * 16 M refusing, re-drew the cruiser, and was 15 M into the next search when
+ * the solve's 40 M ran out — 31 M of 40 M on one layout's slide. Measured over
+ * 188 slide searches (seed 4 restarts 0-7 and fifteen accepted parks' shipped
+ * restarts, `LGP_TRACE_LIVE`'s per-turn spend): 185 placed, 173 of them under
+ * 1.1 M, 4 above 4 M (5.0, 5.7, 9.1 and 15.0 M) — the last two on seed 4
+ * restarts that gave up anyway — and the 3 that refused each spent the whole
+ * 16 M. Per decision, no placing decision of 129 cost more than 3.9 M. So 8 M
+ * is above every placing search but those two, and halves what a layout whose
+ * slide will not come pays per refusal.
  *
  * Running out is a refusal like any other — the search could not find a chute
  * within what it is given — and names the same decisions a full refusal does
  * (the cruiser and the layout, in `parkPlan.ts`), so the driver answers it the
  * same way: its next rung.
  */
-export const SLIDE_PIECE_BUDGET = 16_000_000;
+export const SLIDE_PIECE_BUDGET = 8_000_000;
+
+/**
+ * `LGP_TRACE_LIVE=1`: what each decision of a slide search cost and how it
+ * ended, on stderr — the same switch the park driver's live trace reads, and
+ * like it never part of anything a park stores.
+ */
+const LIVE_DECISIONS = ((): { write: (s: string) => unknown } | null => {
+  const nodeProcess = (globalThis as { process?: { env?: Record<string, string | undefined>; stderr?: { write: (s: string) => unknown } } }).process;
+  return nodeProcess?.env?.['LGP_TRACE_LIVE'] === '1' && nodeProcess.stderr ? nodeProcess.stderr : null;
+})();
 
 /** The message a refusal is thrown as, by the callers that cannot yet live without a slide. */
 export function slideRefusalMessage(refusal: SlideRefusal): string {
@@ -1612,10 +1645,15 @@ export function* slideRouteSearch(
     tried += 1;
     yield tried;
     const chute = solveChuteAt(decision, seedSalt);
+    const spentBefore = spent;
+    const decided = (how: string): void => {
+      LIVE_DECISIONS?.write(`slide-decision~ ${tried}/${attempts.length} pieces=${spent - spentBefore} ${how}\n`);
+    };
     let step = chute.next();
     while (!step.done) {
       spent += 1;
       if (spent > SLIDE_PIECE_BUDGET) {
+        decided('budget');
         return {
           refused: true,
           attemptsTried: tried,
@@ -1630,11 +1668,26 @@ export function* slideRouteSearch(
     }
     const attempt = step.value;
     if (!attempt) {
+      decided('no-route');
       lastComplaint = `admitted no route ${describeSlideAttempt(decision)}`;
       continue;
     }
-    if (attempt.complaint === null) return { route: attempt.route };
-    lastComplaint = `${attempt.complaint} (${describeSlideAttempt(decision)})`;
+    if (attempt.complaint !== null) {
+      decided('complaint');
+      lastComplaint = `${attempt.complaint} (${describeSlideAttempt(decision)})`;
+      continue;
+    }
+    // **Then whether its own cameras can film it** — asked last because it is
+    // the dear one (about a second: the trackside eyes are searched and stood
+    // against the built chute), and asked here rather than left to the park's
+    // trackside clause, which could only refuse the whole park after a build.
+    // A chute that fails it is a collision like any other: the next decision.
+    // See `cameraJudge.ts`.
+    yield tried;
+    const unfilmed = slideCamerasComplaint(chutePoints(attempt.route));
+    decided(unfilmed === null ? 'placed' : 'unfilmed');
+    if (unfilmed === null) return { route: attempt.route };
+    lastComplaint = `${unfilmed} (${describeSlideAttempt(decision)})`;
   }
   return { refused: true, attemptsTried: tried, blocker: lastComplaint };
 }
@@ -1688,7 +1741,7 @@ export function* finishSlideSearch(route: SolvedRailRoute): Generator<number, Pl
     );
   }
 
-  const { exitX, exitZ } = planExit();
+  const { exitX, exitZ } = planExit(points);
   yield 0;
 
   // Where the chute actually goes through the wall, read back off the solved
@@ -1773,7 +1826,33 @@ export function* unrideableComplaintSearch(
 
   const chute = points ?? chutePoints(route);
   yield 0;
-  return yield* chuteComplaintSearch(chute);
+  const complaint = yield* chuteComplaintSearch(chute);
+  if (complaint) return complaint;
+  yield 0;
+  return pitDoorComplaint(chute);
+}
+
+/**
+ * **Does the chute leave the ball pit's own door standable?** The pit is one of
+ * the two plots this ride joins, so nothing else keeps the chute off it — and
+ * its last ~12 m are a solid trough at head height (`lowChute.ts`). Seed 2
+ * restart 3 came down along the pit's west side and in past its door, the
+ * trough's edge 0.30 m from the doormat at 1.0-1.3 m over the ground: the door
+ * could not be reached, and the pit's paving could not join the gate's
+ * (`drawnPavingReachesEveryDoor`). Asked of the curve that is built, because
+ * the chute arrives on a biarc: a straight run-in back from the mouth's pose
+ * missed this one by heading away from where the chute really came from.
+ */
+function pitDoorComplaint(controls: readonly Vector3[]): string | null {
+  const pit = PARK_LAYOUT.entries.get('ballPit');
+  if (!pit) return null;
+  const clear = distanceToLowChute(lowChuteSegments(controls), pit.entranceX, pit.entranceZ);
+  const needed = PLAYER_RADIUS + DOOR_KEEP_OFF;
+  if (clear >= needed) return null;
+  return (
+    `comes down past the ball pit's own door with its side ${clear.toFixed(2)} m from the doormat at ` +
+    `head height (a child standing there needs ${needed.toFixed(2)} m) — the pit could not be walked into`
+  );
 }
 
 /**

@@ -155,7 +155,7 @@ function probeReach(
  * Measured on seed 11, which is what found this: a proven site at (2.0, 43.0),
  * 17.1 m from the gate, with an 18.4 m ramp extent (`DECK_HALF_LENGTH +
  * rampReach`) against an arch at z = 54. The arch stood **mid-ramp**, and
- * `probe-blocked-ribbons` reported the first metre of the walk in as blocked:
+ * walking the ribbon reported its first metre in as blocked:
  *
  * ```
  * gate-approach: BLOCKED 0.0-1.0 m of 49.8 — at (0.0, 54.0)

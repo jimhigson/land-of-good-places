@@ -504,8 +504,8 @@ export interface FurnishedShelfBook extends ShelfBook {
  * **The secret shelf, as furnished** (#719): its spec and the books on its one
  * face, in the case-centred frame, with the pull book's gap left in the row.
  * The case itself is **not** drawn or made solid here — `secretShelf.ts`'s
- * `SecretLeaf` draws it on its hinge and registers both of its collider
- * states — so the furnisher hands the row over rather than instancing it.
+ * `SecretLeaf` draws it on its hinge and makes it one moving solid — so the
+ * furnisher hands the row over rather than instancing it.
  */
 export interface FurnishedSecret {
   readonly spec: BookcaseSpec;
@@ -549,8 +549,8 @@ export function furnishReadingRoom(root: Group, props: LibraryProps): Furnished 
   const outlineMaterial = bakedOutlineMaterial();
   const pieces = new Map<string, Object3D>();
 
-  /** A baked model's meshes, under `group`, with the given body/outline materials. */
-  const addBaked = (group: Group, baked: BakedModel, body: Material, outline: Material): void => {
+  /** A baked model's meshes, under `group`, with the given body/outline materials. Returns the body, what a solid is made of. */
+  const addBaked = (group: Group, baked: BakedModel, body: Material, outline: Material): Mesh => {
     const mesh = new Mesh(baked.body, body);
     mesh.name = `${group.name}.body`;
     group.add(mesh);
@@ -562,13 +562,18 @@ export function furnishReadingRoom(root: Group, props: LibraryProps): Furnished 
     }
     for (const glow of baked.glows) {
       const lit = new Mesh(glow.geometry, bakedGlowMaterial(glow.colour, glow.intensity));
-      lit.name = `${group.name}.glow`;
+      // `.lit`, not `.glow`: this is the lit part of a model — a lamp's shade, which is drawn and is solid — and `check:solids`' drawn-top oracle
+      // ignores every mesh named like a halo (`drawnTops.mts`'s `DRAWN_IGNORE`), so a shade named `glow` had nothing drawn under the girl who stood on it.
+      lit.name = `${group.name}.lit`;
       group.add(lit);
     }
+    return mesh;
   };
 
   // ------------------------------------------------------------ bookcases
   const fixedMatrices = new Map<BookcaseKind, Matrix4[]>();
+  /** Each fixed case's id, in its kind's instance order: what its solid is called. */
+  const fixedIds = new Map<BookcaseKind, string[]>();
   const fixedBooks: { shape: number; colour: number; matrix: Matrix4 }[] = [];
   const stacks: StackFader[] = [];
   const shelved = new Map<number, FurnishedShelfBook>();
@@ -578,9 +583,10 @@ export function furnishReadingRoom(root: Group, props: LibraryProps): Furnished 
     const size = libraryBookcaseSize(spec.kind);
     const centre = bookcaseCentre(spec);
     const transform = placement(centre.x, 0, centre.z, spec.facing);
-    // The secret shelf (#719) is solid in two states — shut in the wall, and
-    // swung open into the den — and `SecretLeaf` registers both, so it is the
-    // one case not made solid here.
+    // The secret shelf (#719) is one moving solid that rests shut in the wall
+    // or swung open into the den, and `SecretLeaf` holds both footprints
+    // clear, so it is the one case not placed here. The others' footprints
+    // are held clear here; their drawings are made solid below.
     if (!spec.secret) {
       props.box(`bookcase ${spec.id}`, { x: centre.x, z: centre.z, facing: spec.facing, halfLength: size.length / 2, halfDepth: size.depth / 2 }, size.height);
     }
@@ -626,6 +632,7 @@ export function furnishReadingRoom(root: Group, props: LibraryProps): Furnished 
       const list = fixedMatrices.get(spec.kind) ?? [];
       list.push(transform);
       fixedMatrices.set(spec.kind, list);
+      fixedIds.set(spec.kind, [...(fixedIds.get(spec.kind) ?? []), spec.id]);
       for (const book of books) fixedBooks.push({ ...book, matrix: new Matrix4().multiplyMatrices(transform, book.matrix) });
       // A wall case never fades: its readable books stand in the room itself.
       for (const placed of readable) {
@@ -640,7 +647,9 @@ export function furnishReadingRoom(root: Group, props: LibraryProps): Furnished 
     group.applyMatrix4(transform);
     const body = bakedBodyMaterial();
     const outline = bakedOutlineMaterial();
-    addBaked(group, libraryBookcaseBaked('stack'), body, outline);
+    const caseBody = addBaked(group, libraryBookcaseBaked('stack'), body, outline);
+    // Solid as drawn (#891): the case, its shelves filled.
+    props.drawn(`bookcase ${spec.id}`, caseBody, 'box');
     const bookMaterial = libraryBookMaterial().clone();
     const instanced = bookInstances(books, shapes, bookMaterial);
     instanced.name = `${group.name}.books`;
@@ -666,6 +675,8 @@ export function furnishReadingRoom(root: Group, props: LibraryProps): Furnished 
     cases.instanceMatrix.needsUpdate = true;
     cases.computeBoundingSphere();
     root.add(cases);
+    // Solid as drawn (#891): each case its own box, its shelves filled.
+    for (const [index, id] of (fixedIds.get(kind) ?? []).entries()) props.drawnInstance(`bookcase ${id}`, cases, index, 'box');
     if (baked.outline) {
       const shells = new InstancedMesh(baked.outline, outlineMaterial, matrices.length);
       shells.name = `library.cases.${kind}.outline`;
@@ -709,10 +720,10 @@ export function furnishReadingRoom(root: Group, props: LibraryProps): Furnished 
   /** A model's own-frame point carried to a spot and turned with it. */
   const turned = (piece: FurnitureSpec, x: number, z: number): LocalPoint => pieceToRoom(piece, x, z);
   /** Bake a model and stand it at a spot; a lamp marked `pool` hangs its light in the middle of its glowing shade. */
-  const place = (piece: FurnitureSpec, model: Object3D, y: number, lamp?: LampHandle): void => {
+  const place = (piece: FurnitureSpec, model: Object3D, y: number, lamp?: LampHandle): Mesh => {
     const group = new Group();
     group.name = `library.${piece.id}`;
-    addBaked(group, bakeModel(model), bodyMaterial, outlineMaterial);
+    const body = addBaked(group, bakeModel(model), bodyMaterial, outlineMaterial);
     group.applyMatrix4(placement(piece.at.x, y, piece.at.z, piece.facing));
     root.add(group);
     pieces.set(piece.id, group);
@@ -720,21 +731,33 @@ export function furnishReadingRoom(root: Group, props: LibraryProps): Furnished 
       const at = lamp.bulb.clone().applyMatrix4(placement(piece.at.x, y, piece.at.z, piece.facing));
       pools.push({ id: piece.id, x: at.x, y: at.y, z: at.z });
     }
+    return body;
+  };
+
+  /** Everything drawn for a piece — body and glowing parts alike — not just the body mesh `place` returns. */
+  const wholeAsDrawn = (piece: FurnitureSpec): Object3D => {
+    const group = pieces.get(piece.id);
+    if (!group) throw new Error(`Library: '${piece.id}' was not placed, so there is nothing drawn to make solid`);
+    return group;
   };
 
   let cushion = 0;
   for (const piece of LIBRARY_FURNITURE) {
     switch (piece.kind) {
       case 'desk': {
-        place(piece, createLibraryDesk().root, 0);
+        const drawn = place(piece, createLibraryDesk().root, 0);
         const centre = turned(piece, deskSize.centreX, deskSize.centreZ);
         props.box('the desk', { x: centre.x, z: centre.z, facing: piece.facing, halfLength: deskSize.width / 2, halfDepth: deskSize.depth / 2 }, deskSize.top);
+        props.drawn('the desk', drawn, 'box');
         break;
       }
       case 'armchair':
       case 'storyChair': {
         const cloth = CHAIR_CLOTH[piece.id] ?? PALETTE.markerPink;
-        place(piece, createLibraryArmchair(cloth).root, 0);
+        const drawn = place(piece, createLibraryArmchair(cloth).root, 0);
+        // Solid as drawn (#891): the chair's own surfaces, the seat she sits
+        // and stands on between its arms and back.
+        props.drawn(piece.id, drawn, 'mesh');
         // Its seat to the cushion, and its arms and back each to its own top,
         // tiling the chair's drawn plan (`libraryArmchairParts`): she sits and
         // stands on the seat; the rolled arms and the back's roll measure too
@@ -750,12 +773,18 @@ export function furnishReadingRoom(root: Group, props: LibraryProps): Furnished 
         place(piece, lamp.root, 0, lamp);
         const size = libraryFloorLampSize();
         props.disc(piece.id, piece.at.x, piece.at.z, size.radius, size.height, size.topHalf);
+        // The whole lamp as drawn — its shade is a glowing mesh the bake keeps apart from the
+        // body (`bakeModel`), so the body alone is a stem and a foot with the shade walk-through.
+        props.drawn(piece.id, wholeAsDrawn(piece), 'hull');
         break;
       }
       case 'readingLamp': {
         const lamp = createLibraryReadingLamp();
         const base = standsOn(piece);
         place(piece, lamp.root, base, lamp);
+        // The whole lamp as drawn, shade included (see the floor lamp): measured on the built park, the
+        // body alone is 0.10 m round at the height the drawn shade is 0.28 m round.
+        props.drawn(piece.id, wholeAsDrawn(piece), 'hull');
         // Solid like everything drawn: a jump onto the desk, or over a side
         // table, meets the lamp on it. Its crown is its finial's point, so
         // nothing lands on it (its measured top width, `topHalf`).
@@ -763,7 +792,7 @@ export function furnishReadingRoom(root: Group, props: LibraryProps): Furnished 
         break;
       }
       case 'sideTable': {
-        place(piece, createLibrarySideTable().root, 0);
+        props.drawn(piece.id, place(piece, createLibrarySideTable().root, 0), 'hull');
         // The table's own top; a lamp on it is its own solid
         // (`readingLamp`, above), so the tabletop round the lamp's foot is
         // somewhere to land and the lamp is something to bump.
@@ -781,7 +810,7 @@ export function furnishReadingRoom(root: Group, props: LibraryProps): Furnished 
         break;
       }
       case 'cushion': {
-        place(piece, createLibraryCushion(CUSHION_CLOTH[cushion % CUSHION_CLOTH.length]!).root, 0);
+        props.drawn(piece.id, place(piece, createLibraryCushion(CUSHION_CLOTH[cushion % CUSHION_CLOTH.length]!).root, 0), 'hull');
         cushion += 1;
         const size = libraryCushionSize();
         // Solid, like everything she can see: a cushion is a low soft lump to

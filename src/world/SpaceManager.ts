@@ -25,7 +25,7 @@ import type { InteriorControls } from './building/Building';
  * ## What it deliberately does not own yet
  *
  * ARCHITECTURE-DECISIONS Decision 3 has `SpaceManager` owning per-space root
- * visibility and `CollisionWorld.setPlayBounds` as well. It does not here, and
+ * visibility and the play bounds as well. It does not here, and
  * that is on purpose: this extraction is a **pure refactor** whose whole value
  * is being provably behaviour-free, and there is nothing yet for it to own
  * those with — no table of spaces, one per castle floor, to look a boundary up

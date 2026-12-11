@@ -2,7 +2,7 @@ import { Box3, InstancedMesh, Line3, Matrix4, Mesh, PerspectiveCamera, Ray, Rayc
 import { cutPieces, piecesOf, worthCutting } from './occluderPieces';
 import { CAMERA_DISTANCE, CAMERA_PITCH_DEGREES, CAMERA_SHOT_ZOOM_MAX, CAMERA_YAW_DEGREES, CAMERA_ZOOM_MAX, CAMERA_ZOOM_MIN, PLAYER_RADIUS, cameraViewHalfHeight } from '../../core/constants';
 import { cameraFocusLift, type IsoCamera } from '../../core/IsoCamera';
-import type { CollisionWorld } from '../Collision';
+import type { Physics } from '../../physics/Physics';
 import { REPTILE_HOUSE_FLOOR_Y, REPTILE_HOUSE_ORIGIN_X, REPTILE_HOUSE_ORIGIN_Z, REPTILE_WALL_HEIGHT } from './layout';
 import { REPTILE_INNER_X, REPTILE_INNER_Z } from './shell';
 
@@ -136,6 +136,12 @@ const WALL_MARGIN = 0.8;
 export const EYE_CLEARANCE = 0.3;
 /** The eye stands over open floor this wide, so it is never inside a case, a bed or a planter. */
 const EYE_FLOOR_CLEAR = 0.35;
+/**
+ * The open floor under the eye is a column this wide, from just off the floor
+ * up to the lowest eye: nothing solid stands in it (`Physics.standsClear`;
+ * the people are not in the way, they move).
+ */
+const EYE_FLOOR_COLUMN = { radius: EYE_FLOOR_CLEAR, height: EYE_HEIGHTS[0] - 0.1 } as const;
 
 /**
  * **The room a shot is taken in** — four walls round an open top, which is
@@ -333,7 +339,7 @@ export interface ExhibitShot {
 export interface ShotWorld {
   /** Everything drawn in the hall: the occluders. */
   readonly hall: Object3D;
-  readonly collision: CollisionWorld;
+  readonly physics: Physics;
   readonly camera: IsoCamera;
   /** Things that never block a sightline (the snake pools: an animal is not an obstacle). */
   readonly seeThrough: readonly Object3D[];
@@ -1468,10 +1474,9 @@ export function* solveExhibitShotSteps(
         /**
          * Whether the floor under this bearing and distance is open — the same
          * answer at every height, so asked once rather than once a height:
-         * `isClearCircle` walks every collider in the park, and asked for all
-         * 840 eyes it was most of the frame an exhibit's warm-up took on her
-         * first walk into the hall (a 63 ms frame, 33 ms of it here, measured on
-         * the shipped build). Asked lazily, at the first height that gets this
+         * asked for all 840 eyes it was once most of the frame an exhibit's
+         * warm-up took on her first walk into the hall (a 63 ms frame, 33 ms
+         * of it here, measured on the shipped build). Asked lazily, at the first height that gets this
          * far, so every eye still meets the tests in the order it always did —
          * and asked again after a pause, when the world may have moved on.
          */
@@ -1489,7 +1494,7 @@ export function* solveExhibitShotSteps(
             if (report) report.outside += 1;
             continue;
           }
-          floorClear ??= world.collision.isClearCircle(eye.x, eye.z, EYE_FLOOR_CLEAR);
+          floorClear ??= world.physics.standsClear(EYE_FLOOR_COLUMN, eye.x, room.floorY + 0.1, eye.z, { people: false });
           if (!floorClear) {
             if (report) report.overSolid += 1;
             continue;
@@ -1563,9 +1568,9 @@ export function* solveExhibitShotSteps(
   // it, so it is only ever a guess about where to start looking; but when it passes it is the
   // answer the fan would have given — it went first there too, and the first to pass is taken —
   // so the fan is built only when it fails. Building it is most of what a re-check costs: 840
-  // eyes, each one's floor asked of the whole collision world and its framing measured (the claw
-  // machine's press at 4x CPU throttle, #825: `isClearCircle` and the lens, 2.5–4 ms of each of
-  // its first frames, for an eye the warm-up had already found).
+  // eyes, each one's floor asked of the world and its framing measured (the claw machine's
+  // press at 4x CPU throttle, #825: the floor and the lens, 2.5–4 ms of each of its first
+  // frames, for an eye the warm-up had already found).
   const preferredZoom = preferred && insideHall(preferred, room) ? zoomFrom(preferred) : null;
   if (preferred && preferredZoom !== null && (!herBox || screenShare(world.camera, preferred, focus, preferredZoom, herBox) <= HER_SHARE_TO_SOLVE)) {
     tried += 1;

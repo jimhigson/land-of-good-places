@@ -28,6 +28,7 @@ import {
   type CastlePainting,
 } from '../../core/textures';
 import { softMaterial } from './parts';
+import { markSolid, markSolidInstances } from './solidMarks';
 import { BEAM_UNDERSIDE, BEAM_WIDTH, CASTLE_CEILING_CLEAR } from './castleFabric';
 import { CASTLE_HEARTH, castleTorchAnchors, type WallAnchor } from './castleLighting';
 import { DECK_ROUNDEL, deckIsFurnished, keepOutsFor } from './dressing';
@@ -66,11 +67,11 @@ import {
  *    collider on deck 0 walls off that square metre on all five storeys"*, and
  *    that stopped being true when #377/#380 landed: the floors are three
  *    disjoint spaces 300 m apart, and a collider in one is measured at 279 m
- *    from the nearest point of any other (`scripts/probe-height-blind.mts`;
- *    the banquet took real colliders on #453). Nothing here has been asked for
+ *    from the nearest point of any other (the banquet took real colliders on
+ *    #453). Nothing here has been asked for
  *    one, so placement is still the whole of the protection and `check:castle`
- *    still enforces it — but anything that does gain one takes an **absolute**
- *    top (`Collision.ts`'s `topIsAbsolute`), never `Infinity`.
+ *    still enforces it — but anything that does gain one takes its **real**
+ *    top (a solid made from its drawing), never a taller stand-in.
  * 2. **Nothing looms.** The ceiling is {@link CASTLE_CEILING_CLEAR} (3.30 m),
  *    {@link BEAM_UNDERSIDE} (3.08 m) within 0.40 m of a wall, and the tallest
  *    child in the game is 2.97 m. There is no headroom to spend.
@@ -666,6 +667,8 @@ function hearthside(solids: CastleDecorSolid[]): Group {
     }
   }
   logs.instanceMatrix.needsUpdate = true;
+  // The stack as one hull of every log in it (#891): a pile, no hollows.
+  markSolid(logs, 'hull', 'woodpile');
   group.add(logs);
   // The stack is solid, to its top row: logs lie along X, so it is the run of
   // their centres plus half a log either end, a log's girth deep, and the top
@@ -747,6 +750,8 @@ function cornerClutter(deck: number, rng: Rng, solids: CastleDecorSolid[]): Inst
     solids.push({ kind: 'crate', x: spot.x, z: spot.z, halfX: spot.size / 2, halfZ: spot.size / 2, yaw: spot.yaw, top: spot.size });
   });
   crates.instanceMatrix.needsUpdate = true;
+  // Each crate a box of its own drawing, battens and all (#891).
+  markSolidInstances(crates, 'box', 'crate');
   return crates;
 }
 
@@ -977,6 +982,8 @@ function dressRoofGarden(deck: number, floor: Group): CastleDecorSolid[] {
   troughs.instanceMatrix.needsUpdate = true;
   shrubs.instanceMatrix.needsUpdate = true;
   heads.instanceMatrix.needsUpdate = true;
+  // Each trough a box to its soil as drawn; the shrubs and flowers are foliage (#891).
+  markSolidInstances(troughs, 'box', 'roof trough');
 
   group.add(troughs, shrubs, heads);
 

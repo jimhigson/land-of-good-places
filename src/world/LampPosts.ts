@@ -3,10 +3,9 @@ import { PALETTE } from '../core/palette';
 import { glowTexture } from '../core/textures';
 import { toonMaterial, outlineGeometry, inkTint } from '../art/style/materials';
 import { clamp01, smoothstep } from '../core/mathUtils';
-import { placeOnSphere, terrainHeight, yAtAltitude } from './terrain';
+import { placeOnSphere, terrainHeight } from './terrain';
 import type { FrameContext, GameSystem } from '../core/types';
-import type { CollisionWorld } from './Collision';
-import { roundTopHalf } from './measuredTop';
+import type { Physics } from '../physics/Physics';
 import { PARK_LIGHTS_ON_ABOVE } from '../core/constants';
 
 /**
@@ -189,21 +188,12 @@ export class LampPosts implements GameSystem {
   private assigned = 0;
 
   /** Draws the lamps the world phase decided (`worldPhase.ts`, {@link lampBuilder}). */
-  constructor(collision: CollisionWorld, positions: readonly (readonly [number, number])[]) {
+  constructor(physics: Physics, positions: readonly (readonly [number, number])[]) {
     this.group.name = 'lamp-posts';
 
     for (const [x, z] of positions) {
       const ground = terrainHeight(x, z);
       this.lampPositions.push(new Vector3(x, ground, z));
-      // Solid to the top of its finial — far over her reach, and a real height
-      // — and its top is the finial's: a ball's crown, too narrow for her
-      // feet (`roundTopHalf`). As a lamp-wide disc it was the first link of a
-      // chain of lamp posts and fairy-light poles, eight metres apart, that
-      // carried a jump envelope across the park onto a station's roof (the
-      // railway fence's takeoffs, PR #722 round three).
-      collision.kinded('lamp post', () =>
-        collision.toppedNarrow(roundTopHalf(FINIAL_RADIUS), () => collision.addCircle(x, z, LAMP_RADIUS, yAtAltitude(x, z, LAMP_TOP), false, true)),
-      );
     }
     const count = this.lampPositions.length;
 
@@ -243,6 +233,13 @@ export class LampPosts implements GameSystem {
       mesh.receiveShadow = true;
       this.group.add(mesh);
     }
+    // Solid as drawn: each part of every lamp a hull of its own (a hull of
+    // the whole lamp would fill the air round the thin shaft between its
+    // foot and its head). The curls are trimming, inside the shaft's reach.
+    // Solid to the top of its finial, a ball too round to stand on: far over
+    // her reach, and never the first step of a chain of tops she could hop
+    // along across the park.
+    for (const mesh of [baseMesh, shaftMesh, housingMesh, capMesh, finialMesh]) physics.solidInstances(mesh, 'hull', 'lamp post');
 
     // Outlines on the silhouette parts only (shaft, housing) — ART_DIRECTION's
     // rule against outlining every little part, done by hand since `addOutline`
@@ -440,7 +437,7 @@ export class LampPosts implements GameSystem {
   }
 }
 
-/** The lamp's own collider radius, as registered below. */
+/** How much ground a lamp's foot claims, for the planner's spacing (its solid is its drawing). */
 export const LAMP_RADIUS = 0.22;
 
 /** A lamp's parts, foot to finial: the base, the shaft, the lantern's housing and its cap, and the ball on top. */
@@ -451,7 +448,7 @@ const CAP_HEIGHT = 0.34;
 const FINIAL_RADIUS = 0.09;
 const FINIAL_Y = BASE_HEIGHT + SHAFT_LENGTH + HOUSING_HEIGHT + CAP_HEIGHT + FINIAL_RADIUS;
 /** The top of the finial: the lamp's real height, which its solid stands to. */
-const LAMP_TOP = FINIAL_Y + FINIAL_RADIUS;
+export const LAMP_TOP = FINIAL_Y + FINIAL_RADIUS;
 
 /**
  * Every lamp in the park, walked off the **real** path network.

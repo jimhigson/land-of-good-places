@@ -288,6 +288,7 @@ export async function npcDispersal(
       frame,
     };
     quietly(() => world.update(context));
+    world.physics.step(context.dt);
     // Sampled every 10 s after the arrival has finished, so a single lucky
     // instant cannot carry the check — the assertions below are on the WORST
     // sample, not the last one. Counted in frames rather than by testing the

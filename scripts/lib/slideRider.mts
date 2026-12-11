@@ -75,7 +75,7 @@ export async function slideRider(
   if (slide.group.parent) slide.group.parent.updateMatrixWorld(true);
 
   const camera = new IsoCamera();
-  const player = new Player(world.collision, camera, new Vector3(0, 0, 0));
+  const player = new Player(world.physics, camera, new Vector3(0, 0, 0));
   scene.add(player.group);
   building.attachPlayer(player);
 
@@ -405,6 +405,18 @@ export async function slideRider(
   /** Which beats were ever live, and which were ever measured. */
   const beatsLive = new Set<number>();
   const beatsSampled = new Set<number>();
+  /** The beat live this frame, and how many frames it has been live in a row. */
+  let beatNow = -1;
+  let framesIntoBeat = 0;
+  /**
+   * **A beat not yet sampled is sampled this many frames in**, a third of a
+   * second — so every beat is measured at least once however short the ride and
+   * however coarse {@link PIXEL_EVERY}. At six beats, every 60 frames gave each
+   * beat two samples; at eight (#891) a 504-frame ride gives 63-frame beats, one
+   * sample each, and a shorter one could give a beat none, which would refuse a
+   * park for a limit of this instrument rather than for anything in it.
+   */
+  const FIRST_LOOK = 20;
   let framesWithNoCamera = 0;
   const framesByKind = { chase: 0, trackside: 0 };
 
@@ -456,8 +468,19 @@ export async function slideRider(
   /** The live camera's world turn, frame by frame — what the roll clause reads. */
   const shotTurn: import('three').Quaternion[] = [];
 
-  // The slide is ~65-75 m at 6.5 m/s, so 20 s is generous headroom for it to end.
-  const MAX_FRAMES = 20 * 60;
+  /**
+   * **How long the ride is followed before this gives up on it ending: a
+   * minute.** It was 20 s ("the slide is ~65-75 m at 6.5 m/s"), and the loop
+   * simply stopped there, so a longer ride passed with its end never measured:
+   * on seed 12 (restart 5, #891) she was still in the last beat at frame 1200
+   * and the check said nothing. The chutes have since grown to 8.4-12.9 s at
+   * the plan's speed, and she rides slower than the plan. A ride still going
+   * at a minute has stopped her somewhere, and is a complaint below rather
+   * than a silent cut.
+   */
+  const MAX_FRAMES = 60 * 60;
+  /** Ridden frames between two pixel samples. See the note where they are taken. */
+  const PIXEL_EVERY = Number(process.env['SLIDE_RIDER_EVERY'] ?? 60);
   // `CHUTE_ENVELOPE` is the trough she sits in; her own width is what can stick
   // out of it sideways. Taken from the game, never from the generator's
   // `CORRIDOR_RADIUS`, which is the wider margin the search steers by.
@@ -498,7 +521,9 @@ export async function slideRider(
    * 342 trackside frames blocked. Legibility and occlusion are two questions and
    * they need two tests.
    */
-  const TRACKSIDE_BODY_FLOOR = 0.004;
+  // One owner: the trackside score the placement search ranks eyes by is
+  // calibrated in this unit and held to this number (`slide/cameras.ts`).
+  const { TRACKSIDE_BODY_FLOOR } = await import('../../src/world/slide/cameras.ts');
 
   /**
    * **How far a trackside eye may drift within its own beat, in metres.**
@@ -577,7 +602,6 @@ export async function slideRider(
       cameraForward: new Vector3(0, 0, 1),
       frame: frames,
     } as never;
-    building.update(context);
     // **The player is updated too, and that is not incidental.** Her riding pose
     // is applied in `Player.update`, so a loop that only drove the building would
     // leave her in her default standing pose and the recline clauses below would
@@ -585,7 +609,17 @@ export async function slideRider(
     // with "sitting up for 686 of 686 frames" while the pose code was correct —
     // the harness was the thing that was wrong, which is the same class of bug as
     // the one it exists to catch.
+    //
+    // **And in the game's order: her, then the castle.** `Game.tick` updates her
+    // first (`FrameStrides`) and the world after, so the ride lays her where her
+    // body on the slide is, legs and head bent as its pieces are, after her own
+    // pose for the frame. Driven the other way round, her pose code wrote over
+    // the bend and put a foot 7 cm into the trough that the game never draws.
     player.update(context);
+    building.update(context);
+    // And the physics step, as `Game.tick` ends every frame: she slides down the
+    // ginormous slide as a body the physics moves.
+    world.physics.step(dt);
     elapsed += dt;
     frames += 1;
 
@@ -653,6 +687,8 @@ export async function slideRider(
       beatsLive.add(beat);
       framesByKind[liveShot.kind] += 1;
     }
+    framesIntoBeat = beat === beatNow ? framesIntoBeat + 1 : 1;
+    beatNow = beat;
 
     // The continuous sight line — see the note where `tracksideBlockedFrames` is
     // declared for why this exists beside the pixel samples rather than instead of
@@ -679,11 +715,14 @@ export async function slideRider(
     }
 
     // Sampled rather than every frame: even restricted to her own bounding box
+    // (`SLIDE_RIDER_EVERY=5` for a dense run: the measurements the trackside
+    // score in `slide/cameras.ts` was calibrated against were taken that way)
     // this is thousands of intersection tests, and the shot does not change
-    // materially between neighbouring frames. Every 60 gives at least two samples
-    // inside each of the six beats, and `beatsSampled` below fails outright if
-    // that ever stops being true rather than letting a beat pass unmeasured.
-    if (liveShot && liveCamera && beat >= 0 && ridingFrames % 60 === 0 && (all || liveShot.kind === 'trackside')) {
+    // materially between neighbouring frames. Every 60, plus {@link FIRST_LOOK}
+    // frames into any beat not yet sampled, and `beatsSampled` below still fails
+    // outright if a beat goes unmeasured rather than letting it pass.
+    const sampleNow = ridingFrames % PIXEL_EVERY === 0 || (framesIntoBeat === FIRST_LOOK && !beatsSampled.has(beat));
+    if (liveShot && liveCamera && beat >= 0 && sampleNow && (all || liveShot.kind === 'trackside')) {
       // **From the scene root, not from the camera.** `updateMatrixWorld` composes
       // an object's world matrix from its *parent's current* one and refreshes its
       // descendants — it does not walk up. The chase camera hangs off `eyeMount`
@@ -797,6 +836,13 @@ export async function slideRider(
   if (ridingFrames < 60) {
     complaints.push(
       `the ride only ran for ${ridingFrames} frames — nothing below was actually exercised`,
+    );
+  }
+  if (ridingNow) {
+    complaints.push(
+      `she was still riding when this stopped following her, ${(MAX_FRAMES / 60).toFixed(0)} s in ` +
+        `(${ridingFrames} frames ridden) — the end of the ride was never measured, and a slide ` +
+        'that long has stopped her somewhere on the way down',
     );
   }
   if (hiddenPartNames.size > 0) {

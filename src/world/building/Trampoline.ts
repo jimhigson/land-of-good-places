@@ -3,6 +3,7 @@ import { TRAMPOLINE_MAX_LAUNCH, TRAMPOLINE_MIN_LAUNCH } from '../../core/constan
 import { PALETTE } from '../../core/palette';
 import { Spring } from '../../core/Spring';
 import { castAndReceive, interiorMaterial } from './parts';
+import { markMoving, markSolid } from './solidMarks';
 
 /** Decoration that takes light but does not cast. */
 function receiveOnly(mesh: Mesh): Mesh {
@@ -21,6 +22,15 @@ import {
 
 /** How long after a bounce a second one still counts as "again!". */
 const COMBO_WINDOW = 2.6;
+
+/**
+ * **How high the springy surface is over the floor it stands on**, metres: the
+ * drawn pad's top (its 0.16 m slab centred at 0.24). The one owner of the
+ * number — {@link Trampoline.surfaceY} stands on it, and the roof garden's
+ * guard over the battlements (`Shell.ts`'s `ROOF_GUARD_TOP`) is as tall
+ * as a launch from it reaches.
+ */
+export const TRAMPOLINE_SURFACE_HEIGHT = 0.32;
 
 /** How snappy the pad's squash spring is pulled back towards flat. */
 const SQUASH_STIFFNESS = 190;
@@ -57,7 +67,11 @@ export class Trampoline {
       ),
     );
     this.pad.position.y = 0.24;
-    this.group.add(this.pad);
+    // **Solid as drawn** (#891), and the pad a moving solid: it squashes down
+    // under her and springs back, and the solid goes with it every step
+    // (`Physics.movingSolid`). Its top is where she lands, and the bounce is
+    // asked of where she stands ({@link covers}, {@link surfaceY}).
+    this.group.add(markMoving(this.pad, 'hull', 'trampoline pad'));
 
     const rim = receiveOnly(
       new Mesh(
@@ -67,7 +81,8 @@ export class Trampoline {
     );
     rim.rotation.x = Math.PI / 2;
     rim.position.y = 0.24;
-    this.group.add(rim);
+    // Its own triangles: a hull would fill the ring and bury the pad.
+    this.group.add(markSolid(rim, 'mesh', 'trampoline rim'));
 
     const skirt = receiveOnly(
       new Mesh(
@@ -76,12 +91,12 @@ export class Trampoline {
       ),
     );
     skirt.position.y = 0.09;
-    this.group.add(skirt);
+    this.group.add(markSolid(skirt, 'hull', 'trampoline skirt'));
   }
 
   /** World height of the springy surface. */
   get surfaceY(): number {
-    return BUILDING_BASE_Y + 0.32;
+    return BUILDING_BASE_Y + TRAMPOLINE_SURFACE_HEIGHT;
   }
 
   /** True if this world point is over the pad. */

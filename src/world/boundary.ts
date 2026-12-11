@@ -94,13 +94,17 @@ export interface FloorRect {
 /**
  * **A space whose edge is the edge of its floor** — the union of `rects`, for a
  * floor that does not stop at a wall: the castle's roof garden, whose battlement
- * is a low rampart over a drop of three hundred metres (`Building.boundTo`).
+ * is a low rampart over a drop of three hundred metres.
  *
- * The park's own edge is the same idea (`GARDEN_PLAY_BOUNDARY`): a soft
- * boundary that holds at every height, so the stone along it can be the height
- * it was drawn and a jump onto it is never a jump off the world. Positive
- * inside, by the deepest rectangle's own margin; outside, minus the distance to
- * the nearest one.
+ * **This is the map of that edge, not what holds her** (#891: the old engine's soft
+ * leash, which `Building.boundTo` once set, is gone). On the roof garden what holds
+ * her is solid: the kerb and merlons, `Shell.ts`'s `addRoofGuard` over them (up to
+ * `ROOF_GUARD_TOP`, so no jump or bounce clears the stone) and its piece across the
+ * slide's gap on the plate's edge line, and the lift's door. The park's edge is the
+ * same: a physical solid (`Garden.ts`'s `PARK_EDGE_SOLID`), not this. What reads
+ * this is whatever has to know how far a space reaches without walking it
+ * (`spaceBounds.ts`). Positive inside, by the deepest rectangle's own margin;
+ * outside, minus the distance to the nearest one.
  */
 export function rectanglesBoundary(rects: readonly FloorRect[]): ParkBoundary {
   const inside = (rect: FloorRect, x: number, z: number): number => {
@@ -701,6 +705,26 @@ export const GARDEN_PLAY_BOUNDARY: ParkBoundary = PARK_BOUNDARY;
  * wall with it.
  */
 export const BOUNDARY_WALL_COLLISION_HALF = 0.45;
+
+/**
+ * **What the boundary wall's drawn stone is called in the physics world**:
+ * the owner `Garden.ts` builds it under, and the solids it names. One owner,
+ * because more than one thing asks "is the stone here?" of the physics world
+ * (`check:gateway`, the railway fence keeping off it), and a copied list goes
+ * stale the day a part is renamed. The park's undrawn edge leash is owned by
+ * the wall too, and is deliberately not in the set: it is not stone.
+ */
+export const BOUNDARY_WALL_OWNER = 'boundary wall';
+export const BOUNDARY_MASONRY_SOLIDS = {
+  block: 'boundary wall',
+  pillar: 'boundary pillar',
+  cap: 'boundary pillar cap',
+} as const;
+const MASONRY_NAMES: ReadonlySet<string> = new Set(Object.values(BOUNDARY_MASONRY_SOLIDS));
+/** Is a solid of this owner and name the boundary wall's drawn stone? */
+export function isBoundaryMasonry<T extends { readonly owner: string; readonly what: string }>(info: T | undefined): info is T {
+  return info !== undefined && info.owner === BOUNDARY_WALL_OWNER && MASONRY_NAMES.has(info.what);
+}
 
 /**
  * How far inside the park's edge a ride's exit must sit, in metres.

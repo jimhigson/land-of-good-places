@@ -1,4 +1,4 @@
-import { Group, Mesh, MeshToonMaterial } from 'three';
+import { Group, Mesh, MeshToonMaterial, type Object3D } from 'three';
 import {
   createLiftCar,
   createLiftDial,
@@ -123,6 +123,16 @@ export class LiftAlcove {
 
   private readonly doors: SlidingDoorsHandle;
   private readonly dial: LiftDialHandle;
+
+  /**
+   * The two sliding leaves, for whoever builds the alcove into a place to
+   * make solid (#891): each a moving solid, posed by its own drawing at every
+   * step — shut across the doorway whenever she can walk up to it, parted
+   * while she is drawn into the car and stepped out of it.
+   */
+  get leaves(): readonly Object3D[] {
+    return [this.doors.left, this.doors.right];
+  }
   private readonly topOfScale: number;
 
   constructor(options: LiftAlcoveOptions) {

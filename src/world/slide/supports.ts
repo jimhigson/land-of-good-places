@@ -1,14 +1,12 @@
 import { CylinderGeometry, Group, Mesh } from 'three';
 import { PALETTE } from '../../core/palette';
 import { toonMaterial } from '../../art/style/materials';
-import type { CollisionWorld } from '../Collision';
+import type { Physics } from '../../physics/Physics';
 
 /** Radius of the post at the top, and at its foot. */
 const TOP_RADIUS = 0.34;
 export const FOOT_RADIUS = 0.52;
 
-/** What the post occupies in the collision world. */
-const POST_COLLISION_RADIUS = 0.42;
 /** How far a leg is sunk into the ground, so it never floats over a dip — its top comes down with it. */
 const LEG_SINK = 0.15;
 
@@ -34,13 +32,13 @@ export interface SlideLeg {
  * But a leg is not the castle's content. This ride *spans* two plots, and its
  * supports stand in the park between them, so the honest place for them is the
  * park, not the tower. They earn their own safety instead of inheriting the
- * castle's: every one stands on ground vetted by `isClearCircle`, keeps
- * {@link PATH_CLEARANCE} off the paved network, and is registered as a solid
- * circle so the nav lattice knows it is there.
+ * castle's: every one stands on ground the planner found clear, keeps
+ * {@link PATH_CLEARANCE} off the paved network, and is solid as drawn, so the
+ * nav lattice knows it is there.
  */
 export function buildSlideSupports(
   legs: readonly SlideLeg[],
-  collision: CollisionWorld,
+  physics: Physics,
 ): Group {
   const group = new Group();
   group.name = 'ginormous-slide-supports';
@@ -62,11 +60,8 @@ export function buildSlideSupports(
     post.castShadow = true;
     post.receiveShadow = true;
     group.add(post);
-
-    // Solid to its drawn top, under the slide it holds up.
-    collision.kinded('slide leg', () =>
-      collision.addCircle(leg.x, leg.z, POST_COLLISION_RADIUS, leg.top - LEG_SINK, false, true),
-    );
+    // Solid as drawn, to its top under the slide it holds up.
+    physics.solid(post, 'hull', 'slide leg');
   }
 
   return group;

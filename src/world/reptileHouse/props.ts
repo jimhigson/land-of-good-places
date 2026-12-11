@@ -1,4 +1,5 @@
-import type { CollisionWorld, WallCollider } from '../Collision';
+import type { Object3D } from 'three';
+import type { Mover, Physics, Solid, SolidShape } from '../../physics/Physics';
 import {
   EXHIBIT_PLACEMENTS,
   HIDDEN_BABY_SPOTS,
@@ -17,18 +18,15 @@ import {
 } from './layout';
 
 /**
- * **Putting a thing in the Reptile House is one call, and that call decides
- * whether a child can walk through it, whether she may stand there, and
- * whether a jump can land on it** — `hotel/place.ts`'s rule. Every solid here
- * is one {@link ReptileProps.disc} or one {@link ReptileProps.wall}, filled,
- * so nothing has an inside to be stuck in.
+ * **Putting a thing in the Reptile House is two calls: its drawing made solid
+ * ({@link ReptileProps.drawn}), and its footprint held clear of every spot she
+ * must stand on** ({@link ReptileProps.disc}, {@link ReptileProps.wall}).
  *
  * **A solid's top is where a jump lands, and nothing else says so** (Jim,
  * 17 Oct 2026: *"anything should be jumpable with no special 'floor' being
- * marked to make it so"*). There used to be a walkable plate laid on every
- * top a jump could reach and a `stand: false` to leave one off the foliage;
- * both are gone, and `world/standing.ts` puts her feet on any solid's top her
- * jump reaches. What keeps her out of an enclosure is how tall its glass is.
+ * marked to make it so"*): the physics world's solids are the drawings
+ * themselves, so a top is wherever the drawing's is. What keeps her out of an
+ * enclosure is how tall its glass is.
  *
  * ## The keep-outs are the other half
  *
@@ -71,65 +69,57 @@ export function reptileKeepOuts(): KeepOut[] {
   return out;
 }
 
-/**
- * A solid's top: a world height feet below it meet and feet above it clear.
- * Always a real height — the `'wall'` (always solid) option went with Jim's
- * ruling of 17 Oct 2026 that nothing drawn has a flag for a top.
- */
-export type PropTop = number;
+/** One solid the hall made from its drawing, by name — so a check can take it out and watch itself go red. */
+export interface PropSolid {
+  readonly what: string;
+  readonly solid: Solid | Mover;
+}
 
 export class ReptileProps {
   readonly violations: string[] = [];
-  /**
-   * Every registered solid, local, for the checks to walk — with the
-   * collision world's own handle, so a check can take one out deliberately
-   * and watch itself go red.
-   */
-  readonly solids: {
-    what: string;
-    shape: 'disc' | 'wall';
-    top: PropTop;
-    points: LocalPoint[];
-    radius: number;
-    handle: number | WallCollider;
-  }[] = [];
+  /** Every solid made from a drawing here, in the order it was made. */
+  readonly solids: PropSolid[] = [];
 
-  private readonly collision: CollisionWorld;
-  private readonly originX: number;
-  private readonly originZ: number;
+  private readonly physics: Physics;
   private readonly keepOuts: readonly KeepOut[];
 
-  constructor(collision: CollisionWorld, originX: number, originZ: number) {
-    this.collision = collision;
-    this.originX = originX;
-    this.originZ = originZ;
+  constructor(physics: Physics) {
+    this.physics = physics;
     this.keepOuts = reptileKeepOuts();
   }
 
-  /** A solid disc, hall-local, to its absolute `top`. */
-  disc(what: string, x: number, z: number, radius: number, top: PropTop): void {
+  /**
+   * A disc of floor a thing stands on, hall-local: its **footprint**, asserted
+   * clear of every keep-out. Not a solid — what is solid is its drawing
+   * ({@link drawn}); this is the placement rule the layout is held to.
+   */
+  disc(what: string, x: number, z: number, radius: number): void {
     this.checkKeepOuts(what, [{ x, z }], radius);
-    const worldX = this.originX + x;
-    const worldZ = this.originZ + z;
-    const handle = this.collision.kinded(what, () => this.collision.addCircle(worldX, worldZ, radius, top, false, true));
-    this.solids.push({ what, shape: 'disc', top, points: [{ x, z }], radius, handle });
+  }
+
+  /** A footprint between two hall-local points, `half` either side of the line — as {@link disc}. */
+  wall(what: string, a: LocalPoint, b: LocalPoint, half: number): void {
+    this.checkKeepOuts(what, [a, b], half);
   }
 
   /**
-   * A filled capsule between two hall-local points. `half` is the
-   * half-thickness; `topHalf`, when the thing is drawn thinner than its solid
-   * (a panel), is how much of its top is drawn — `CollisionWorld.toppedNarrow`.
+   * **What is drawn, solid as it is drawn** (#891): the physics world's solid
+   * for a prop, made from its drawing (`physics/solids.ts`) — `'hull'` for a
+   * glass case, a pot, a post, a rock; `'mesh'` for anything with an inside
+   * she walks into, under or through, or that is open at the top (the hollow
+   * log, a bed, the grotto's rock face).
    */
-  wall(what: string, a: LocalPoint, b: LocalPoint, half: number, top: PropTop, topHalf = Number.NaN): void {
-    this.checkKeepOuts(what, [a, b], half);
-    const ax = this.originX + a.x;
-    const az = this.originZ + a.z;
-    const bx = this.originX + b.x;
-    const bz = this.originZ + b.z;
-    const handle: WallCollider = this.collision.kinded(what, () =>
-      this.collision.toppedNarrow(topHalf, () => this.collision.addWall(ax, az, bx, bz, half, top, false, true)),
-    );
-    this.solids.push({ what, shape: 'wall', top, points: [a, b], radius: half, handle });
+  drawn(what: string, drawing: Object3D | readonly Object3D[], shape: SolidShape): void {
+    this.solids.push({ what, solid: this.physics.solid(drawing, shape, what) });
+  }
+
+  /**
+   * **What is drawn and moves, solid as it is drawn** (#891): one solid made
+   * from `drawing`, posed by its own matrix at every step — the tortoise on
+   * its lap, Noodle's head lifting to look (`Physics.movingSolid`).
+   */
+  moving(what: string, drawing: Object3D, shape: SolidShape): void {
+    this.solids.push({ what, solid: this.physics.movingSolid(drawing, shape, what) });
   }
 
   /** Throws with every solid found inside a keep-out — call once, after everything is placed. */

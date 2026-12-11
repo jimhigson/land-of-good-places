@@ -146,9 +146,10 @@ export function announcementFor(attraction: Attraction): string {
  * Everywhere outdoors worth walking to: every anchor's entrance, every stall's
  * stand.
  *
- * `sample` is the game's own ground sampler (`WalkSurfaces.sample`), asked from
- * {@link TOP_REFERENCE} down so it answers with the top surface at that point —
- * the same convention `NavGrid` builds its lattice with.
+ * `sample` is the game's own ground sampler (`groundNear`). Asked from
+ * {@link TOP_REFERENCE} it looks for no floor so high, and answers with the
+ * ground at the spot: an attraction stands on open ground, which is what a
+ * child walking up to one is standing on.
  */
 export function gardenAttractions(sample: GroundSampler): Attraction[] {
   const attractions: Attraction[] = [];

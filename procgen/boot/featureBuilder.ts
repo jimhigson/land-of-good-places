@@ -64,6 +64,14 @@ export interface Refusal {
   readonly optional?: boolean;
   /** Why, for the trace and for the one remaining failure's message. */
   readonly reason: string;
+  /**
+   * **Where it went wrong**, in plan view, when the refusal has a place: the
+   * paving that ran under a booth, the leg that landed on the corridor. A
+   * decision unwound for this refusal is first *nudged* (see
+   * {@link FeatureBuilder.nudges}), and a builder made of many parts — the
+   * layout's plots — moves the part nearest here rather than all of them.
+   */
+  readonly at?: { readonly x: number; readonly z: number };
 }
 
 export function refusal(
@@ -73,6 +81,7 @@ export function refusal(
     consumed?: readonly string[];
     claims?: readonly Claim[];
     optional?: boolean;
+    at?: { readonly x: number; readonly z: number };
   } = {},
 ): Refusal {
   return {
@@ -81,6 +90,7 @@ export function refusal(
     consumed: by.consumed ?? [],
     ...(by.claims ? { claims: by.claims } : {}),
     ...(by.optional ? { optional: true } : {}),
+    ...(by.at ? { at: by.at } : {}),
     reason,
   };
 }
@@ -109,7 +119,21 @@ export interface FeatureBuilder {
    * generator, so a long solve (a railway loop, a path graph) yields progress
    * and a browser can spread the park over frames; a headless build drains it.
    */
-  advance(attempt: number): Generator<number, Advance, void>;
+  advance(attempt: number, nudge?: Nudge): Generator<number, Advance, void>;
+  /**
+   * **How many small moves the next increment offers before a fresh draw** —
+   * the first rung of the ladder (Jim, 10 Dec 2026: *"small adjustments can
+   * fix it as it goes"*). When this increment is refused, or a later one
+   * unwinds to it, the driver asks for the same candidate again moved by the
+   * next step of {@link NUDGE_LADDER} — centimetres, then decimetres — before
+   * it bumps the attempt and draws something new. 0 or absent: this feature
+   * cannot be nudged and goes straight to the next rung. Clamped by the
+   * driver to {@link NUDGE_LADDER}'s length. `cause` is the refusal asking: a
+   * builder offers small moves only for a refusal a small move can answer —
+   * a seam, a scrape, a leg on the corridor's edge — and none for one that
+   * needs a different decision, so the rung costs nothing where it cannot pay.
+   */
+  nudges?(cause: Refusal): number;
   /** Undo the last increment this builder placed, restoring its own state exactly. */
   back(): void;
   /** How many distinct attempts the NEXT increment has to offer — the driver never bumps past this. */
@@ -137,6 +161,46 @@ export interface FeatureBuilder {
   forgo?(): void;
   /** Forget everything: the driver is unwinding through this feature's first increment. */
   reset(): void;
+}
+
+/**
+ * **The small moves, in the order they are tried** — what "nudge it and try
+ * again" means, for every feature, so no builder keeps its own idea of a small
+ * move. Rings of growing size (1 cm to 1 m), each walked at eight bearings,
+ * the bearing turned each ring so successive rings do not retrace one line.
+ * A builder reads the step it is given as a displacement in plan view (`dx`,
+ * `dz`), or — when its one free direction is not horizontal, as a wall's
+ * height against the ground it stands on — as the distance alone.
+ */
+export const NUDGE_RINGS: readonly number[] = [0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1];
+const NUDGE_BEARINGS = 8;
+export const NUDGE_LADDER: readonly { readonly dx: number; readonly dz: number; readonly distance: number }[] =
+  NUDGE_RINGS.flatMap((distance, ring) =>
+    Array.from({ length: NUDGE_BEARINGS }, (_, k) => {
+      const bearing = ((k + ring / 2) / NUDGE_BEARINGS) * Math.PI * 2;
+      return { dx: Math.cos(bearing) * distance, dz: Math.sin(bearing) * distance, distance };
+    }),
+  );
+
+/**
+ * **One small move, as the driver hands it to a builder**: which step of
+ * {@link NUDGE_LADDER} (from 1; 0 is never passed — an un-nudged advance gets
+ * no nudge at all), and the refusal that asked for it, so a builder of many
+ * parts can move the part nearest {@link Refusal.at}. A function of the seed
+ * like everything else the driver hands out: the same refusal and step give
+ * the same move.
+ */
+export interface Nudge {
+  readonly step: number;
+  readonly dx: number;
+  readonly dz: number;
+  readonly distance: number;
+  readonly cause: Refusal;
+}
+
+export function nudgeAt(step: number, cause: Refusal): Nudge {
+  const move = NUDGE_LADDER[(step - 1) % NUDGE_LADDER.length] as (typeof NUDGE_LADDER)[number];
+  return { step, dx: move.dx, dz: move.dz, distance: move.distance, cause };
 }
 
 /**
