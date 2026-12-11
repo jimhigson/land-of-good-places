@@ -33,7 +33,7 @@ import type RAPIER_NS from '@dimforge/rapier3d-compat';
 import { Matrix4, Quaternion, Vector3, type InstancedMesh, type Object3D } from 'three';
 import { rapier, type Rapier } from './rapier';
 import type { CharacterBody } from './CharacterBody';
-import { colliderFor, drawnPieces, fillFor, instancePiece, type DrawnPiece, type SolidShape } from './solids';
+import { colliderFor, drawnPieces, instancePiece, type DrawnPiece, type SolidShape } from './solids';
 import { colliderBounds, isStill } from './colliderOutline';
 import { upFor } from '../world/up';
 import { BUILDING_STEP_UP } from '../core/constants';
@@ -61,8 +61,6 @@ export class Solid {
   readonly what: string;
   /** Its collider, once built; `null` before, and for a drawing with no volume. */
   collider: Collider | null = null;
-  /** A `'mesh'` solid's closed pieces, filled (`solids.ts`'s `fillFor`); `null` with none. */
-  fill: Collider | null = null;
   constructor(what: string) {
     this.what = what;
   }
@@ -260,9 +258,7 @@ export class Physics {
     const waiting = this.pending.findIndex((p) => p.solid === solid);
     if (waiting !== -1) this.pending.splice(waiting, 1);
     if (solid.collider) this.remove(solid.collider);
-    if (solid.fill) this.remove(solid.fill);
     solid.collider = null;
-    solid.fill = null;
   }
 
   /**
@@ -354,8 +350,7 @@ export class Physics {
     const pending = this.pending;
     this.pending = [];
     for (const { solid, owner, pieces, shape } of pending) {
-      const drawn = pieces();
-      const desc = colliderFor(this.R, drawn, shape);
+      const desc = colliderFor(this.R, pieces(), shape);
       if (!desc) {
         this.unbuildable.push(`${owner}: ${solid.what}`);
         continue;
@@ -364,14 +359,6 @@ export class Physics {
       this.info.set(collider.handle, { owner, what: solid.what });
       solid.collider = collider;
       this.noteChange(collider, true);
-      // Its skin is all a triangle mesh is: the inside of every closed piece
-      // is solid as well, or a put-down can find room in it (`fillFor`).
-      const fill = shape === 'mesh' ? fillFor(this.R, drawn) : null;
-      if (fill) {
-        solid.fill = this.world.createCollider(fill);
-        this.info.set(solid.fill.handle, { owner, what: solid.what });
-        this.noteChange(solid.fill, true);
-      }
     }
     this.stepWorld();
   }
