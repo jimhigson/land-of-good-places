@@ -53,7 +53,7 @@ import { PARK_BOUNDARY } from '../../src/world/boundary';
 import { BOUNDARY_WALL_COLLISION_HALF } from '../../src/world/Garden';
 import { FENCE_HALF_THICKNESS, FENCE_OFFSET, PLATFORM_LENGTH, STATION_GAP } from '../../src/world/train/clearance';
 import { distanceToRailCorridor, nearestRailDistanceAlong } from '../../src/world/train/plan';
-import { PLAYER_RADIUS } from '../../src/core/constants';
+import { PLAYER_RADIUS, WALKABLE_GAP } from '../../src/core/constants';
 import type { PathSample } from '../../src/world/pathGraph';
 import { NAV_CELL } from '../../src/world/NavGrid';
 import { ARCH_STATIONS, planRailRaceAt } from './railRace/plan';
@@ -828,6 +828,24 @@ function builders(): readonly FeatureBuilder[] {
             `runs under it at (${unsupported.x.toFixed(1)}, ${unsupported.z.toFixed(1)})`,
           { consumed: ['cruiser'] },
         );
+      }
+      // **The finish rainbow's legs leave a child room to walk past.** The
+      // routers keep off the feet (`paths.ts`'s BLOCKERS), but a fixed route
+      // does not choose where it goes: build J's seed 13 restart 3 ran the
+      // gate approach 0.05 m from three of the race ring's legs, and the
+      // finished park was refused for it (`finishRainbowStandsOnTheGround`).
+      // Asked here with that measure — each leg's centre (`archFeet`, the one
+      // owner) against the drawn paving, needing `WALKABLE_GAP` — on the race
+      // ring, the one that builds its arch. The arch's station is what moves.
+      for (const foot of archFeet(planPart('railRaceBars').plan.raceRing)) {
+        const gap = distanceToDrawnPaving(drawn, foot.x, foot.z);
+        if (gap < WALKABLE_GAP) {
+          return refusal(
+            `paths: a finish rainbow leg at (${foot.x.toFixed(1)}, ${foot.z.toFixed(1)}) comes down ${gap.toFixed(2)} m ` +
+              `from the paving (needs ${WALKABLE_GAP} m)`,
+            { consumed: ['railRaceBars'] },
+          );
+        }
       }
       // **The drawn paving must read as a grid** — `pathsRunOnGridAxes` and
       // `streetsShareLatticeLines`, asked here of the graph about to be
