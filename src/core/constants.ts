@@ -957,7 +957,7 @@ export const SLIDE_SPEED = 12;
  * giant slide on the sixteen parks (`scripts/physics/slide-ride.mts`), the step
  * with the pile awake was 3.4-4.0 ms at nine hundred (p95 up to 5.3 ms): half
  * the 8.3 ms a 120 fps frame has, on a desktop, before a phone's slower
- * cores. At six hundred, 2.0-2.4 ms.
+ * cores. At six hundred, 2.3-2.7 ms (p95 up to 5.2 ms).
  */
 export const BALL_PIT_COUNT = 600;
 
