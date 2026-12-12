@@ -104,3 +104,17 @@ Push policy: the PR branch is pushed deliberately (each push cancels CI); WIP ba
   house 146 places (was 662), no reptile one-way. check:reptile-house green, OPEN_SHELL control red (64),
   check:collider-fit, check:exits, check:tap-spacing, tap-target invariant x16 seeds green.
 - Next: watch CI on the head; report shards still red and whose.
+
+## Round 5: clause 9 crowded test (coordinator, 12 Dec)
+- Jim ruled the slide: she may climb it; its top is a door into the castle's top floor (movement agent,
+  4c3433615). Not mine.
+- Clause 9's crowded test lifted her body only 5 cm on; the finial on the coping end at (52.4,52.8) is clear
+  at 5 cm and 0.1 m into her at 0.2 m, so it read 'stopped her dead'. 58fa8d0ed: sweep out to her radius.
+  Normal run: clause 9 green, crowded 2 (wooden wall (-76.9,-20.7) + the finial). BUT SOLIDS_PROVE=low-step:
+  6 stopped (still red) with crowded 13 — the sweep grazed the wall under a coping and the coping beside it,
+  excusing 11 faces the too-short step was refused at. 18351713c: the swept solids are taken out
+  (setEnabled false) and the same walk-in re-run; crowded only if she then steps up. Verifying now
+  (mg/solids-park-10.log, mg/solids-park-lowstep-3.log).
+- CI 48890968644 on 05d5247fc (last full run): red 1 (flat-primitives Building.ts:1700, 4c3433615's slide-top
+  storey test), 11 (cull-audit slide), 12 (tap-open-ground park 0 (-40,-55)), 18 (solids-park: roof 2122 +
+  castle one-ways + fairy poles + clause 9 finial), 19 (tap-dash pets 5 m).
