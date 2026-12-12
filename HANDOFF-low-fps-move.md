@@ -164,3 +164,13 @@ Result (11 Dec run): every dash clause green on all 4 seeds (no give-ups, slowes
 clause only: seed 5 183.3 m route (-65.5,-39.0)->(38.5,-59.5) one pet 36.3 m (1/60) / 47.3 m (1/30) behind;
 seed 9 248.0 m @1/30 54.0 m. Seed 5 trace: she goes up over the railway bridge (x 23-25, z -14..-46, deck ~1.3);
 one pet stays below at the bridge's foot, stuck at (25.0, -2.6, -25.4) by the railway fence there.
+
+## check:solids-park with the slide-top door (12 Dec, on 7423065c0): exit 1, 3 clauses
+The slide-top door does NOT clear clause 4: no roof reached 2149 -> 2122. The census reaches the whole castle
+by jump only (walk 0): castle roof deck 1320, courtyard floor 1194, the ginormous slide 1060, castle tower 829,
+curtain wall 479. She jumps onto the chute (slide legs / low end), walks up it, and drops out of its SIDE over
+the castle (the chute's first metres run over the curtain wall, courtyard and past a tower) — the end band
+only takes the last 2.5 m. Fairy-light-pole tops: still 3 (clause 2, e.g. /spawn?pos=-19.4,3.56,-6.5&seed=5),
+off the chute's side further down. Clearing either needs a blocker along the chute's sides (a design call:
+"ask before any blocker").
+check:exits 0, check:tap-spacing 0.
