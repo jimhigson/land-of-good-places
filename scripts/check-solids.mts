@@ -47,7 +47,12 @@
  *    wall top and rim she reaches, nothing throws her off; and walking into
  *    every face of a low wall, she steps up it where it is no taller than her
  *    step, is held at it where it is taller, never stopped dead at a step,
- *    and gets the same answer on every frame clock.
+ *    and gets the same answer on every frame clock. A step-high face where
+ *    another solid stands in her step's way — anywhere her body would be,
+ *    lifted to the top and carried on along her walk as far as her step
+ *    carries it (her radius, 0.62 m) — is crowded, not refused: counted and
+ *    printed, not asked. `low-step` proves that test still leaves a real stop
+ *    red.
  * 10. **Spawns.** A teleport with no height (`/spawn?pos=x,z`) never stands
  *    her on a roof.
  * 11. **Steps.** Pushing into a top she steps up onto steps her up or holds
@@ -1745,19 +1750,32 @@ if (spacesInPart.length && !SKIP_CENSUS) {
     const held = (!girl.airborne && girl.on().collider === wall) || Math.abs(sideOf(p.x, p.z)) < line.halfWidth + PLAYER_RADIUS + 0.15;
     if (!held) return 'other';
     // **Held at a step, and the step there not the wall's to give**: her body, lifted where she stands to the level
-    // she steps onto and on 5 cm the way she walks, is inside some other solid — the post a wooden wall's end butts
-    // into, 5 cm proud of its face; the finial on a coping's end, over her head. A face crowded by something else,
-    // not a step she was refused (11 Dec 2026: two of clause 9's six 'stopped her dead').
+    // she steps onto and carried on the way she walks as far as her step carries it, is inside some other solid —
+    // the post a wooden wall's end butts into, 5 cm proud of its face; the finial on a coping's end. A face crowded
+    // by something else, not a step she was refused (11 Dec 2026: two of clause 9's six 'stopped her dead').
+    //
+    // **As far as her step carries her body**, not 5 cm: her step goes up, on by her walk, and then on at the edge
+    // by up to her radius until it is under her (`CharacterBody.stepUp`), so a solid anywhere within her radius on
+    // along the top refuses it. Asked only 5 cm on, the stone finial on the end of the coping at (52.4, 52.8) on seed
+    // 5 — clear of her body 5 cm on, 0.1 m into it 0.2 m on — read as the step refusing her: 'stopped her dead'.
     if (step) {
       const feet = girl.feet;
       const lift = top - altitudeAt(feet.x, feet.y, feet.z) + 0.02;
-      const up = upFor(feet.x, feet.y, feet.z, _liftUp);
-      const raised = { x: feet.x + up.x * lift + dx * 0.05, y: feet.y + up.y * lift, z: feet.z + up.z * lift + dz * 0.05 };
-      if (lift > 0 && insideOf(physics, raised, 0.01, girl.collider).some((w) => w.collider !== wall)) return 'crowded';
+      if (lift > 0) {
+        const up = upFor(feet.x, feet.y, feet.z, _liftUp);
+        const samples = Math.ceil(HER.radius / CROWD_SAMPLE);
+        for (let k = 1; k <= samples; k += 1) {
+          const on = Math.min(k * CROWD_SAMPLE, HER.radius);
+          const raised = { x: feet.x + up.x * lift + dx * on, y: feet.y + up.y * lift, z: feet.z + up.z * lift + dz * on };
+          if (insideOf(physics, raised, 0.01, girl.collider).some((w) => w.collider !== wall)) return 'crowded';
+        }
+      }
     }
     return 'stopped';
   };
   const _liftUp = new Vector3();
+  /** How far apart, along her walk, her lifted body is asked whether another solid crowds her step. */
+  const CROWD_SAMPLE = 0.05;
   /** A point's worth of body, for the floor straight under her middle. */
   const POINT = { radius: 0.02, height: 0.05 } as const;
   let faces = 0;
