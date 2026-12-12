@@ -51,6 +51,7 @@ import { Trampoline } from './Trampoline';
 import { LevelConnectors } from '../levelConnectors';
 import { groundNear } from './ground';
 import { terrainHeight } from '../terrain';
+import { upFor } from '../up';
 import type { Physics, Solid } from '../../physics/Physics';
 import { buildingInteractZones } from './interactZones';
 import { dressDeck, keepOutsFor } from './dressing';
@@ -407,6 +408,9 @@ export interface InteriorControls {
 
 /** Scratch for `checkDoorways`' frame-local height. */
 const _doorLocal = new Vector3();
+const _slideTopUp = new Vector3();
+const _slideTopAt = new Vector3();
+const _slideTopOff = new Vector3();
 
 /**
  * The castle's front-door trigger, out in the garden — the rectangle
@@ -1681,7 +1685,11 @@ export class Building implements GameSystem {
    */
   private climbedToTheSlideTop(player: Player): boolean {
     const band = this.slideTop;
-    if (Math.abs(player.position.y - band.y) > SLIDE_TOP_STOREY) return false;
+    // How far her feet are off the chute's floor at its top, along the up
+    // there: out of a chute standing over the planet's lean, not a y difference.
+    upFor(band.centreX, band.y, band.centreZ, _slideTopUp);
+    const offFloor = _slideTopOff.copy(player.position).sub(_slideTopAt.set(band.centreX, band.y, band.centreZ)).dot(_slideTopUp);
+    if (Math.abs(offFloor) > SLIDE_TOP_STOREY) return false;
     const up = (player.position.x - player.previousPosition.x) * -Math.sin(band.yaw) + (player.position.z - player.previousPosition.z) * -Math.cos(band.yaw);
     return up > 0 && bandWalkedThrough(band, player);
   }

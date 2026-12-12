@@ -371,13 +371,20 @@ export class FairyLights implements GameSystem {
         this.group.add(pole);
 
         const knob = new Mesh(knobGeometry, knobMaterial);
+        knob.name = `fairy-knob-${poleNumber}`;
         flat.set(x, ground + poleHeight + KNOB_RISE, z);
         placeOnSphere(flat, yaw + 0.7, knob.position, knob.quaternion);
         knob.castShadow = true;
         this.group.add(knob);
         // **A pole is solid as drawn**: the pole and the knob on it, up to the
-        // top of its knob, a real height (far over her reach).
-        physics.solid([pole, knob], 'hull', 'fairy light pole');
+        // top of its knob, a real height (far over her reach). Each its own
+        // hull, as a lamp post's parts are: one hull round both flared from the
+        // post's foot (0.17 m) out to the knob's equator (0.22 m), an overhang
+        // nothing draws, and dropped beside a pole from the slide she crept
+        // down it for a second at a time, 0.8 m from the knob with nothing
+        // drawn under her (check:solids clause 2, 12 Dec 2026).
+        physics.solid(pole, 'hull', 'fairy light pole');
+        physics.solid(knob, 'hull', 'fairy light pole');
 
         // **Asked for, not re-derived.** `fairyAnchorAt` is the one owner of
         // where a cable is tied, and the ride-clearance test measures against

@@ -18,9 +18,15 @@ import { Box3, type BufferAttribute, type InstancedMesh, Matrix4, Mesh, type Obj
  * bend, and the ball pit's balls (`balls-*`, each one a body of its own that
  * rolls, drawn wherever it has got to: lying against the pit's low rim, one
  * was read as the rim's own side, 0.99 m off its collider, seed 10).
+ *
+ * Of the fairy lights, only the light: the strings and the bulbs. It was every
+ * `fairy-` name, and a name up the path counts, so the whole `fairy-lights`
+ * group went — the solid poles and their knobs with it — and clause 2 found
+ * her perched on a knob "with nothing drawn under her", touching the drawn
+ * ball all the while (12 Dec 2026).
  */
 export const DRAWN_IGNORE =
-  /^(crowd|hair|bakedFace|kid|npc|player|food-|lamp-ground-glow|fairy-|tree-light|ties|balls-|.*glow|.*halo|.*shadow|.*decal|flowers?|bloom|petal|grass|tuft|fireflies|label|bubble|.*outline)/i;
+  /^(crowd|hair|bakedFace|kid|npc|player|food-|lamp-ground-glow|fairy-(?:string|bulb)|tree-light|ties|balls-|.*glow|.*halo|.*shadow|.*decal|flowers?|bloom|petal|grass|tuft|fireflies|label|bubble|.*outline)/i;
 
 /**
  * **What counts as drawn — the one owner**, for {@link indexDrawnTops} and the
