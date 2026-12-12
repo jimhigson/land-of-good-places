@@ -77,10 +77,13 @@ slide faster (less friction/air), check she stays in the chute on 16 parks.
 - CI on 6c46799 caught two of mine, fixed in 24993c35d: check:coplanar (rim's
   flat top band vs seed 3's path -> 12-facet tube, ridge on top; coplanar OK
   16 seeds) and collider-fit reading a ball as the rim's side (balls- added to
-  DRAWN_IGNORE; seed 10 wall shift 0.076). Still open: collider-fit side drift
-  of the wall on seed 9 (0.266 m = 1.15 m band x tan 13 deg): every probe is
-  within 1e-6 m of the collider; the instrument reads a tilted hollow ring's
-  height from its high side (1.34 m) and charges a 'with planet' lean.
+  DRAWN_IGNORE; seed 10 wall shift 0.076). Still open (local run on
+  93067503b): collider-fit NEW placeOne|ball pit wall 0.212 m, seed 4. Every
+  probe meeting the wall from outside is within 1.3e-6 m of its collider
+  (built from the drawn triangles); the 0.21 comes from probes starting
+  inside the zero-thickness drawn cone (worstIn 0.14) fitted over a third of
+  the ring. Fix: give the wall thickness, or teach the instrument thin hollow
+  shells. The other 21 collider-fit entries are main's (#896).
 - Seed 4 balls out at 60/90/120/144/240 fps: new 19,14,12,19,17; old
   11,8,10,4,11. 16 parks at 120: new 47, old 16.
 - check:solids: 1 fail, hotel pet statue (not the pit; #896's file).
@@ -89,5 +92,8 @@ slide faster (less friction/air), check she stays in the chute on 16 parks.
   pile awake (1.0-1.5 ms step) until the errand's 60 s timeout.
 - Commits be00e33ee, 6aeca2dfb, 8c9749444, 24993c35d, 93067503b.
 
+- Preview loaded headless (af5d6e3): /slide?seed=4, 200, 0 console errors,
+  she lands in one layer of balls, ~7 balls visible on the grass after.
+
 ## Left
-- Preview /slide?seed=4 headless; report to coordinator; remove worktree.
+- Report to coordinator; remove worktree.
