@@ -79,18 +79,22 @@ const FLOOR_UNDER_LAWN = 0.3;
 /** The floor's radius at its top, where everyone stands. */
 const FLOOR_RADIUS = BALL_PIT_WALL_FOOT_RADIUS + FLOOR_UNDER_LAWN;
 /** How tall the bowl's wall is, from the floor to its top, metres; the rim sits on its top. */
-const WALL_HEIGHT = 0.38;
+const WALL_HEIGHT = 0.2;
 /** The rim: a ring this far out, its tube this thick, on top of the wall. */
 const RIM_RING = BALL_PIT_RADIUS + 0.4;
-const RIM_TUBE = 0.2;
+const RIM_TUBE = 0.15;
 /**
- * **How high the rim's top stands over the floor**, metres: 0.58, and 0.28
+ * **How high the rim's top stands over the floor**, metres: 0.35, and 0.2
  * over the grass (Jim, 11 December 2026: *"the walls should also be lower so
  * more balls leave the pit"*; it was 1.4 over the floor and 0.9 over the
  * grass). The wall and rim are solid to everyone, so this is what she steps
- * over, in and out: under her step (`BUILDING_STEP_UP`, 0.62), so a route and
- * a tap walk her over it, and over the pile's top (one layer of balls, 0.56
- * tall), so a pile at rest stays in and a landing throws them out.
+ * over, in and out: well under her step (`BUILDING_STEP_UP`, 0.62), so a route
+ * and a tap walk her over it. The pile is one layer, 0.56 tall, brimming over
+ * it: a ball lying on the level floor stays, and a knocked one has only the
+ * rim's 0.35 to climb. Measured landing off the giant slide on the sixteen
+ * parks (`scripts/physics/slide-ride.mts`), 81 balls left the pit in all
+ * (0-17 a park), where the metre-deep heap behind the old rim lost 16 (0-9);
+ * a rim 0.4 high lost 60, 0.58 high 21.
  */
 const RIM_TOP = WALL_HEIGHT + RIM_TUBE;
 

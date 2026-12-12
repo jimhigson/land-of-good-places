@@ -1752,10 +1752,10 @@ export function shopForecourtRegion(unit: ShopUnitDefinition): RectRegion {
 export const BALL_PIT_RADIUS = 6;
 /**
  * How far the pit floor sits below the surrounding grass: 0.5 m until 11 Dec
- * 2026, when the rim came down to a wall she steps over (`BallPit`'s rim: its
- * top no higher over the floor than she steps, and over the balls' tops).
+ * 2026, when the rim came down to a kerb she steps over (`BallPit`'s
+ * `RIM_TOP`), and the one layer of balls left in it brims over the grass.
  */
-export const BALL_PIT_DEPTH = 0.3;
+export const BALL_PIT_DEPTH = 0.15;
 /**
  * The bowl's wall: a cone round the pit, from its foot on the floor to its
  * top over the grass, drawn as a polygon of this many sides. It widens to its

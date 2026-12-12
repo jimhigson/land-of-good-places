@@ -1809,6 +1809,9 @@ function inAllowance(allowance: DoorAllowance, x: number, z: number): boolean {
  * owners that is not one of the things a path runs under or over by design:
  * the slide's chute (a ride, overhead for most of its run), a floor she walks
  * on rather than a thing in her way (the ball pit's floor, the castle's plaza),
+ * the ball pit's wall and rim (a kerb she steps onto, its top under her step:
+ * a path runs up to the pit and the rim stands on its last half metre, as the
+ * fountain's rim stands on the plaza),
  * a booth's awning or parasol (a stall's customers stand under them), and the
  * undrawn leash at the park's edge (not masonry, and paving *outside* the park
  * is {@link noDrawnPavingOutsideThePark}'s). A name is the whole of what the
@@ -1818,7 +1821,7 @@ function inAllowance(allowance: DoorAllowance, x: number, z: number): boolean {
 function isABodyOver(facts: ParkFacts, info: SolidInfo): boolean {
   if (!BUILT_SOLIDS.has(info.owner)) return false;
   if (info.what === facts.parkEdgeSolid || info.what === 'the ginormous slide') return false;
-  return !/ floor$|^castle plaza$|^stall (awning|parasol)$/.test(info.what);
+  return !/ floor$|^castle plaza$|^stall (awning|parasol)$|^ball pit wall$/.test(info.what);
 }
 
 /**

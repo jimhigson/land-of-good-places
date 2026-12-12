@@ -948,14 +948,14 @@ export const SLIDE_SPEED = 12;
 
 /**
  * Number of balls in the ball pit, each a body in the physics world
- * (`BallPit.ts`): one layer on the floor, level with the rim.
+ * (`BallPit.ts`): one layer on the floor, brimming over the low rim.
  *
  * **One layer, as the rim came down** (Jim, 11 December 2026: the walls
  * "should also be lower so more balls leave the pit"): the rim's top stands
- * 0.58 m over the floor, so she steps over it, and a pile any deeper would
- * stand over it and roll out at rest. The layer holds 349
- * (`ballPitLayer()`); 340 leaves a few gaps, so it reads as balls and not
- * as a grid.
+ * 0.35 m over the floor. One layer on a level floor lies still however low
+ * the rim; a heap over a rim that low would roll out at rest. The layer holds
+ * 361 (`ballPitLayer()`); 340 leaves a few gaps, so it reads as balls and
+ * not as a grid.
  *
  * **Six hundred, not nine hundred, for the frame rate**, when it was a pile
  * about a metre deep. Asleep, the pile costs
