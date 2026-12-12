@@ -78,8 +78,16 @@
  * seed 5's first crate, 0.15 m east: the control that one mismatched solid
  * among hundreds of its kind is seen (#834 review). `MUTATE=shift-pole` moves
  * seed 7's first fairy-light pole leaning 20° or more with the planet 0.3 m
- * east: the control that measuring a side against its own up still sees a
- * leaning thing's collider off its drawing. SHIFT_POLE_NUMBERS
+ * east (`SHIFT_BY` to try another distance): meant as the control that
+ * measuring a side against its own up still sees a leaning thing's collider
+ * off its drawing. **It does not go red, and did not before the side measure
+ * changed.** Measured 12 Dec 2026, seed 7's pole at (69.1, -31.7), leaning
+ * 20.2°: 5 side probes, no ankle fit (`shift` null) at any distance; read
+ * 0.05 m east, worstIn 0.059 m; 0.10 m, worstIn 0.163 m and 1 probe of 5
+ * missed; 0.15, 0.2 and 0.3 m, all 5 missed and nothing recorded. A thin
+ * solid's collider moved past its own radius loses its drawn side and is
+ * measured as nothing, and the side lean is fitted from the drawn faces'
+ * normals alone, which no move of the collider changes. An open gap.
  */
 import './headless-canvas.mjs';
 import { writeFileSync } from 'node:fs';
@@ -134,7 +142,7 @@ let SHIFT = MUTATE === 'shift' ? 0.1 : 0;
 /** `MUTATE=shift-one` / `shift-pole`: the kind and park whose first solid (leaning at least `minTilt`°) alone is moved, and how far. */
 const SHIFT_ONES: Readonly<Record<string, { kind: string; seed: number; by: number; minTilt: number }>> = {
   'shift-one': { kind: 'crate', seed: 5, by: 0.15, minTilt: 0 },
-  'shift-pole': { kind: 'fairy light pole', seed: 7, by: 0.3, minTilt: 20 },
+  'shift-pole': { kind: 'fairy light pole', seed: 7, by: Number(process.env['SHIFT_BY'] ?? 0.3), minTilt: 20 },
 };
 const SHIFT_ONE = SHIFT_ONES[MUTATE] ?? null;
 let shiftedOne = false;
