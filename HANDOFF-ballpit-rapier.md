@@ -95,5 +95,24 @@ slide faster (less friction/air), check she stays in the chute on 16 parks.
 - Preview loaded headless (af5d6e3): /slide?seed=4, 200, 0 console errors,
   she lands in one layer of balls, ~7 balls visible on the grass after.
 
+## Coordinator's four, 12 Dec
+1. Merged origin/fix/main-green-rapier (42efe1082) -> 6086db38d. Only
+   Game.ts and Building.ts touched by both; git merged them clean, both
+   sides' hunks present (endRide(put) and ceilings import). package.json:
+   mine changed no script; parsed scripts identical to #896's, check chain
+   19 steps, same set. tsc OK.
+2. Wall thickness (aa8d0c19b): `wallGeometry()` in BallPit.ts, inner cone as
+   before, outer face upright at the foot radius, top between; front side
+   only; collider still `drawnPieces([wall, rim])`. collider-fit: seed 4
+   shift 0.212 -> 0.031, seed 10 0.013, seed 9 none; full check:collider-fit
+   exit 0 (no NEW/WORSE). check:coplanar OK 16 seeds. Lab park 5 24/24,
+   0 wrong rays. Tap park 0 557/557.
+3. Park 2 (pit at 42.98,-15.28): paving visibly runs across the pit floor,
+   a sand band through the balls at grass level (0.06-0.13 over the middle,
+   floor at -0.32). Screens in scratchpad park2/oblique.png, above.png.
+   Not fixed: belongs with the parks PR (generation time).
+4. Seed 4 crowd child: see ride sweep numbers below.
+
 ## Left
-- Report to coordinator; remove worktree.
+- Watch #897 CI on aa8d0c19b; report red shards and whose.
+- Remove worktree.

@@ -182,9 +182,38 @@ const inHerWay = (): string => {
 };
 for (let b = 0; b < 24; b += 1) {
   const a = ((b + 0.5) / 24) * Math.PI * 2;
-  const start = at(OUT, a, 0);
-  const spot = body.standingSpot(start.x, terrainHeight(start.x, start.z), start.z, 1);
-  if (!spot) { console.log(`  ${(a * 180 / Math.PI).toFixed(1)}°: nowhere to stand 3 m out`); continue; }
+  // Where she sets off from, 3 m out on this bearing — or, if the park has
+  // built something there (the slide's mouth stands 3 m out at 232.5° on
+  // park 4), the nearest bearing either side that she can stand on: what is
+  // asked is whether she can get in and out past the wall, not whether the
+  // lawn on every bearing is empty.
+  let start = at(OUT, a, 0);
+  let spot: { x: number; y: number; z: number } | null = null;
+  let builtOn = '';
+  for (const t of [0, 1, -1, 2, -2, 3, -3]) {
+    const from = at(OUT, a + (t * Math.PI) / 12, 0);
+    spot = body.standingSpot(from.x, terrainHeight(from.x, from.z), from.z, 1);
+    if (spot) {
+      start = from;
+      break;
+    }
+    if (t === 0) {
+      const there = new Set<string>();
+      const shape = body.collider.shape as InstanceType<typeof R.Capsule>;
+      const centre = { x: from.x, y: terrainHeight(from.x, from.z) + shape.halfHeight + shape.radius, z: from.z };
+      physics.world.intersectionsWithShape(centre, body.collider.rotation(), new R.Capsule(shape.halfHeight + 0.5, shape.radius + 0.5), (c) => {
+        const what = physics.infoOf(c)?.what;
+        if (c !== body.collider && what && !/^(ground|ball pit floor)$/.test(what)) there.add(what);
+        return true;
+      });
+      builtOn = [...there].join(', ') || 'nothing solid';
+    }
+  }
+  if (!spot) {
+    console.log(`  ${(a * 180 / Math.PI).toFixed(1)}°: nowhere to stand 3 m out within 45° either side (on the bearing itself: ${builtOn})`);
+    continue;
+  }
+  if (builtOn) roundTheChute.push(`set off from beside ${builtOn} at ${(a * 180 / Math.PI).toFixed(1)}°`);
   body.place(spot.x, spot.y, spot.z);
   // How low her feet got inside the bowl: outside it the ground round the pit
   // can dip below the pit's floor (it does by 0.47 m, 9 m out on park 2), so
