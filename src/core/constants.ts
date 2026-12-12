@@ -952,7 +952,7 @@ export const SLIDE_SPEED = 12;
  *
  * **One layer, as the rim came down** (Jim, 11 December 2026: the walls
  * "should also be lower so more balls leave the pit"): the rim's top stands
- * 0.35 m over the floor. One layer on a level floor lies still however low
+ * 0.4 m over the floor. One layer on a level floor lies still however low
  * the rim; a heap over a rim that low would roll out at rest. The layer holds
  * 361 (`ballPitLayer()`); 340 leaves a few gaps, so it reads as balls and
  * not as a grid.
