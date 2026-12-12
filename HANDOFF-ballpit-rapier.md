@@ -57,5 +57,18 @@ slide faster (less friction/air), check she stays in the chute on 16 parks.
   locally (557/557).
 - PR 897 = this branch. Preview comes from the `<!-- pr-preview-comment -->`.
 
+## Jim's preview feedback, 11 Dec: rim not solid, and lower (12 Dec)
+- Walk-through cause: wall+rim collider was in KEEPS_IN group (balls and
+  sliders only). Group deleted from Physics.ts; wall+rim are ordinary solids.
+- Rim top 1.4 -> 0.35 m over the floor (0.9 -> 0.2 over the grass): pit depth
+  0.5 -> 0.15, WALL_HEIGHT 1.1 -> 0.2, RIM_TUBE 0.3 -> 0.15. She steps over it.
+- Pile: one jittered hex layer (`layPile`/`pileLattice`), 340 balls (lattice
+  holds 361). Random drops jam at ~half the floor and heap over a low rim.
+- Sweep (16 parks, balls on the grass after landing): old 16, rim 0.58 21,
+  rim 0.40 60, rim 0.35 81. Seed 4: 10 -> 17.
+- Paving invariant exempts 'ball pit wall' (low kerb, like the fountain rim).
+- Commits be00e33ee, 6aeca2dfb.
+
 ## Left
-- Wait CI on 8ca4a0301; load preview /slide?seed=4 headless; remove worktree.
+- Verify: 16-park ride, ball-pit lab, check:exits, test:procgen, tap check
+  park 0, then preview /slide?seed=4 headless; report to coordinator.
