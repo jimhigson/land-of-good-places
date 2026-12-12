@@ -1808,6 +1808,8 @@ if (spacesInPart.length && !SKIP_CENSUS) {
   let stairs = 0;
   let runClimbs = 0;
   const stoppedAt: string[] = [];
+  /** Every face that stopped her dead; `stoppedAt` keeps the first six to show. */
+  let stoppedFaces = 0;
   const walkedUp: string[] = [];
   const unsteady: string[] = [];
   for (const { wall, line } of low) {
@@ -1899,6 +1901,7 @@ if (spacesInPart.length && !SKIP_CENSUS) {
           if (crowded.length < 6) crowded.push(crowdedBy);
           continue;
         }
+        if (stoppedHere.length) stoppedFaces += 1;
         if (stoppedHere.length && stoppedAt.length < 6) stoppedAt.push(stoppedHere[0]!);
         if (knife) { /* a coin-flip foothold: climbed or held, counted above */ } else if (classes.walk.size > 1 || classes.sprint.size > 1) unsteady.push(`${where}: at a walk ${answers('walk')}, at a sprint ${answers('sprint')}`);
         else if (classes.walk.size === 1 && classes.sprint.size === 1 && answers('walk') !== answers('sprint')) runClimbs += 1;
@@ -1909,7 +1912,7 @@ if (spacesInPart.length && !SKIP_CENSUS) {
   physics.stepWorld();
   if (low.length === 0) note(`clause 9: no low wall in ${spacesInPart.map((run) => run.name).join(', ')}, so its faces half asserts nothing in this part`);
   else {
-    say(stepFaces > 0 && walkedSteps > 0 && stoppedAt.length === 0, `${stepFaces} faces of ${low.length} low walls no taller than her step (${BUILDING_STEP_UP} m), both sides, walked into at a walk and a sprint on ${CLOCKS.length} frame clocks (${walkedSteps} asked at a walk and a sprint, ${runUpSteps} faces whose first step-high level holds her middle for under ${KNIFE * 100} cm — a sofa's seat — are climbed or held, either, and never thrown): ${stoppedAt.length} stopped her dead${stoppedAt.length ? ` — ${stoppedAt.join('; ')}` : ''}`);
+    say(stepFaces > 0 && walkedSteps > 0 && stoppedFaces === 0, `${stepFaces} faces of ${low.length} low walls no taller than her step (${BUILDING_STEP_UP} m), both sides, walked into at a walk and a sprint on ${CLOCKS.length} frame clocks (${walkedSteps} asked at a walk and a sprint, ${runUpSteps} faces whose first step-high level holds her middle for under ${KNIFE * 100} cm — a sofa's seat — are climbed or held, either, and never thrown): ${stoppedFaces} stopped her dead${stoppedAt.length ? ` — ${stoppedFaces > stoppedAt.length ? `the first ${stoppedAt.length}: ` : ''}${stoppedAt.join('; ')}` : ''}`);
     say(wallFaces > 0 && walkedUp.length === 0, `${wallFaces} faces taller than her step and within her jump, walked into the same way: ${walkedUp.length} walked her up or over in one step (${stairs} climbed by steps, none more than her step: a staircase, a sofa's seat then its back)${walkedUp.length ? ` — ${walkedUp.join('; ')}` : ''}`);
     say(edgeStood.length === 0, `${edgeFaces} faces of walls whose top is narrower than a foot (${FOOT_HALF_WIDTH * 2} m: a fence's rail, an edge and not a ledge), walked into at a walk and a sprint on ${CLOCKS.length} frame clocks: ${edgeStood.length} put her up on one${edgeStood.length ? ` — ${edgeStood.join('; ')}` : ''}${edgeFaces === 0 ? ' (none in this part: this asserts nothing here)' : ''}`);
     say(unsteady.length === 0, `every one of ${faces} faces got one answer on every frame clock at each speed (${runClimbs} where a run climbs and a walk is held): ${unsteady.length} did not${unsteady.length ? ` — ${unsteady.slice(0, 6).join('; ')}` : ''}`);
