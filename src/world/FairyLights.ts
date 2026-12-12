@@ -371,6 +371,7 @@ export class FairyLights implements GameSystem {
         this.group.add(pole);
 
         const knob = new Mesh(knobGeometry, knobMaterial);
+        knob.name = `fairy-knob-${poleNumber}`;
         flat.set(x, ground + poleHeight + KNOB_RISE, z);
         placeOnSphere(flat, yaw + 0.7, knob.position, knob.quaternion);
         knob.castShadow = true;
