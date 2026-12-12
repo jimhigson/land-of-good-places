@@ -113,8 +113,11 @@ Push policy: the PR branch is pushed deliberately (each push cancels CI); WIP ba
   Normal run: clause 9 green, crowded 2 (wooden wall (-76.9,-20.7) + the finial). BUT SOLIDS_PROVE=low-step:
   6 stopped (still red) with crowded 13 — the sweep grazed the wall under a coping and the coping beside it,
   excusing 11 faces the too-short step was refused at. 18351713c: the swept solids are taken out
-  (setEnabled false) and the same walk-in re-run; crowded only if she then steps up. Verifying now
-  (mg/solids-park-10.log, mg/solids-park-lowstep-3.log).
+  (setEnabled false) and the same walk-in re-run; crowded only if she then steps up. 2d0419b39: the printed
+  stopped count was the six-example list's length; now every face is counted.
+  VERIFIED: normal run clause 9 green (0 stopped, crowded 2: wooden wall (-76.9,-20.7) + the finial);
+  SOLIDS_PROVE=low-step red, 53 stopped her dead, crowded 1. Remaining solids-park reds on 18351713c: roof
+  2122, castle one-ways, fairy poles x3 (all the slide; movement agent's slide-top door work).
 - CI 48890968644 on 05d5247fc (last full run): red 1 (flat-primitives Building.ts:1700, 4c3433615's slide-top
   storey test), 11 (cull-audit slide), 12 (tap-open-ground park 0 (-40,-55)), 18 (solids-park: roof 2122 +
   castle one-ways + fairy poles + clause 9 finial), 19 (tap-dash pets 5 m).
