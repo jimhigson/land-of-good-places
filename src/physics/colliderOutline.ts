@@ -30,7 +30,7 @@ const FIXED_BODY = 1;
 /**
  * The collision-group bits a body that walks or slides is a member of
  * (`Physics`'s `PEOPLE` and `SLIDER`), and those of what nobody walking meets
- * (`LOOSE`, a ball; `KEEPS_IN`, the ball pit's wall). A collider whose
+ * (`LOOSE`, a ball). A collider whose
  * membership is only these is never part of the map; everything still is a
  * member of every group.
  */

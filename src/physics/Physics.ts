@@ -84,7 +84,7 @@ export interface Mover {
 }
 
 /**
- * **Who meets whom.** Two groups, packed as Rapier wants them (members in the
+ * **Who meets whom.** Three groups, packed as Rapier wants them (members in the
  * top sixteen bits, what they meet in the bottom sixteen); everything else is
  * in every group and meets everything.
  *
@@ -99,22 +99,20 @@ export interface Mover {
  * - Loose: a thing the step throws about on its own, light enough that
  *   anything moving into it shoves it aside: the ball pit's balls. It meets
  *   everything.
- * - Keeps in: a solid that holds loose things and sliders in, not walkers: the
- *   ball pit's padded wall, which a child wades in over (from the pit's floor
- *   its rim is higher than she jumps, so a wall solid to her would shut her in).
  *
- * **No question asked of the world sees either** ({@link ASK}): a ball is
- * never in anybody's way and the pit's wall never stops a walk. A walker wades
- * through the balls and her body shoves them in the step, the way most games
- * let a character through light debris.
+ * **No question asked of the world sees a loose thing** ({@link ASK}): a ball
+ * is never in anybody's way. A walker wades through the balls and her body
+ * shoves them in the step, the way most games let a character through light
+ * debris. The pit's wall and rim are ordinary solids, to her and to everyone
+ * (Jim, 11 December 2026: *"the walls are not solid (can run right through
+ * them)"*): low enough that she steps over them (`BallPit`).
  */
 const PEOPLE = 0x0001;
 const SLIDER = 0x0002;
 const LOOSE = 0x0004;
-const KEEPS_IN = 0x0008;
 const ALL = 0xffff;
 /** What no question sees: see the note above. */
-const UNASKED = LOOSE | KEEPS_IN;
+const UNASKED = LOOSE;
 /** A walker held up by a person in front of it ({@link Physics.noteHeldUp}): where it stands, which way it wants to go (unit, across up), how wide it is. */
 export interface HeldUp {
   readonly x: number;
@@ -131,11 +129,9 @@ const SEE_PLACED_DT = 1e-6;
 export const SLIDER_GROUPS = ((SLIDER << 16) | (ALL & ~PEOPLE)) >>> 0;
 /** A ball: meets everything. */
 export const LOOSE_GROUPS = ((LOOSE << 16) | ALL) >>> 0;
-/** The ball pit's wall: meets the balls and a slider, nothing else. */
-export const KEEPS_IN_GROUPS = ((KEEPS_IN << 16) | LOOSE | SLIDER) >>> 0;
 /**
  * **What every question asked of the world sees**: everything but the loose
- * things and what only keeps them in. Pass it wherever a query or the
+ * things. Pass it wherever a query or the
  * character controller takes collision groups; Rapier's default is every
  * collider, balls and all.
  */

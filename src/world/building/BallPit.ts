@@ -22,7 +22,7 @@ import {
   BALL_PIT_WALL_SIDES,
   BALL_PIT_WALL_TOP_RADIUS,
 } from './layout';
-import { KEEPS_IN_GROUPS, LOOSE_GROUPS, type Physics, type RigidBody } from '../../physics/Physics';
+import { LOOSE_GROUPS, type Physics, type RigidBody } from '../../physics/Physics';
 import { colliderFor, drawnPieces } from '../../physics/solids';
 import type { Player } from '../../entities/Player';
 
@@ -67,10 +67,10 @@ const FLOOR_Y = -BALL_PIT_DEPTH;
 /**
  * **How far the floor reaches past the wall's foot, under the lawn**, so that
  * seen from straight above the floor meets the lawn on every bearing. The pit
- * stands tilted onto the planet, and its floor, half a metre down its own
- * axis, sits off the lawn's hole by `BALL_PIT_DEPTH` × the tilt: 7 cm on park
- * 0, where a floor that stopped at the wall's foot left a crescent up to
- * 14 cm wide with no floor under it at all. A tap is picked against floors
+ * stands tilted onto the planet, and its floor, `BALL_PIT_DEPTH` down its own
+ * axis, sits off the lawn's hole by that depth × the tilt: 7 cm on park 0 when
+ * the pit was half a metre deep, where a floor that stopped at the wall's foot
+ * left a crescent up to 14 cm wide with no floor under it at all. A tap is picked against floors
  * seen from above (`pickWalkable`), and a steep tap into the pit fell through
  * that crack and walked her nowhere (`check:tap-open-ground`, park 0). Hidden:
  * the wall stands over it from inside, the lawn from outside.
@@ -79,13 +79,25 @@ const FLOOR_UNDER_LAWN = 0.3;
 /** The floor's radius at its top, where everyone stands. */
 const FLOOR_RADIUS = BALL_PIT_WALL_FOOT_RADIUS + FLOOR_UNDER_LAWN;
 /** How tall the bowl's wall is, from the floor to its top, metres; the rim sits on its top. */
-const WALL_HEIGHT = 1.1;
+const WALL_HEIGHT = 0.38;
 /** The rim: a ring this far out, its tube this thick, on top of the wall. */
 const RIM_RING = BALL_PIT_RADIUS + 0.4;
-const RIM_TUBE = 0.3;
+const RIM_TUBE = 0.2;
+/**
+ * **How high the rim's top stands over the floor**, metres: 0.58, and 0.28
+ * over the grass (Jim, 11 December 2026: *"the walls should also be lower so
+ * more balls leave the pit"*; it was 1.4 over the floor and 0.9 over the
+ * grass). The wall and rim are solid to everyone, so this is what she steps
+ * over, in and out: under her step (`BUILDING_STEP_UP`, 0.62), so a route and
+ * a tap walk her over it, and over the pile's top (one layer of balls, 0.56
+ * tall), so a pile at rest stays in and a landing throws them out.
+ */
+const RIM_TOP = WALL_HEIGHT + RIM_TUBE;
 
-/** How many spots each ball of the spawned pile tries before it settles into the lowest. */
+/** How many spots a ball going home tries before it settles into the lowest. */
 const PILE_TRIES = 16;
+/** How far each ball of the spawned layer sits off its lattice point, at most, metres: the lattice leaves room for it, so no two touch. */
+const PILE_JITTER = 0.02;
 /** How far inside the wall the spawned pile keeps, metres: never touching it. */
 const PILE_WALL_GAP = 0.03;
 /** The spawned pile's seed. */
@@ -136,11 +148,10 @@ const _down = /* @__PURE__ */ new Vector3();
  * pulls on, the air slows and everything else knocks about. Nothing here
  * splashes them: her body arriving off the slide, her wading, a child or a pet
  * walking in, all shove them because all of those are solid in the same world.
- * The bowl is solid only as drawn: its floor (to everyone) and its wall and rim
- * as high as they stand (to the balls and to a body sliding in; a walker wades
- * over them — see `Physics`'s groups). So a ball knocked hard enough goes over
- * the rim and onto the grass, and stays there until she has gone
- * ({@link update}).
+ * The bowl is solid as drawn, to everyone: its floor, and its wall and rim as
+ * high as they stand — low, so she steps over them ({@link RIM_TOP}). So a
+ * ball knocked hard enough goes over the rim and onto the grass, and stays
+ * there until she has gone ({@link update}).
  *
  * Drawn as {@link BALL_WEDGES} instanced meshes, a patch of the pit to each,
  * posed from the bodies. A settled pile sleeps (Rapier stops stepping it) and
@@ -251,10 +262,10 @@ export class BallPit {
     }
     for (const wedge of this.wedges) if (wedge.instanceColor) wedge.instanceColor.needsUpdate = true;
 
-    // The pile as it lies when the park opens: dropped in one ball at a time,
-    // each into the lowest of a few spots (`layPile`), so it is already at
-    // rest — its bodies are made asleep and nothing settles at boot. Then
-    // numbered by where they lie, so each patch's balls lie together.
+    // The pile as it lies when the park opens: one layer on the floor
+    // (`layPile`), so it is already at rest — its bodies are made asleep and
+    // nothing settles at boot. Then numbered by where they lie, so each
+    // patch's balls lie together.
     layPile(this.local, BALL_RADIUS, PILE_SEED);
     byPatch(this.local, WEDGE_BALLS * RING_SECTORS);
     const matrix = new Matrix4();
@@ -294,11 +305,11 @@ export class BallPit {
         'ball pit floor',
       );
     }
-    // The wall and its rim, exactly as high as they are drawn: the balls and a
-    // body sliding in are kept in by them, and go over them if thrown hard
-    // enough. A child walking wades in over them (`Physics`: keeps in).
+    // The wall and its rim, exactly as high as they are drawn, and solid to
+    // everyone: the balls are kept in by them and go over them if thrown hard
+    // enough, and a child steps over them ({@link RIM_TOP}).
     const wall = colliderFor(R, drawnPieces([this.wall, this.rim]), 'mesh');
-    if (wall) physics.addStatic(wall.setCollisionGroups(KEEPS_IN_GROUPS), 'ball pit wall');
+    if (wall) physics.addStatic(wall, 'ball pit wall');
 
     // Down, in the world: the pit's own. A ball never gets far enough from it
     // for the planet's down to have turned by a degree.
@@ -608,11 +619,15 @@ class PileGrid {
 }
 
 /**
- * **The pile as the park opens**: `count` balls dropped into the empty bowl
- * one at a time, each into the lowest of {@link PILE_TRIES} random spots (so
- * it rolls into a hollow, as a dropped ball does), written into `into` in the
- * pit's frame. Every ball rests on the floor or on balls under it, so the pile
- * is at rest from the first frame.
+ * **The pile as the park opens: one layer, packed**, written into `into` in
+ * the pit's frame. The balls lie on the floor on a hexagonal lattice, each a
+ * little off its point ({@link PILE_JITTER}, which the lattice leaves room
+ * for) and the points left empty taken at random, so it reads as a pit of
+ * balls and not as a grid. One layer is what the rim holds ({@link RIM_TOP}):
+ * dropped in at random instead, balls jam with half the floor covered and heap
+ * up past a rim this low. Any more than the layer holds are dropped on top,
+ * each into the lowest of {@link PILE_TRIES} spots. Every ball rests on the
+ * floor or on balls under it, so the pile is at rest from the first frame.
  */
 function layPile(into: Float32Array, radius: number, seed: number): void {
   const count = into.length / 3;
@@ -621,13 +636,56 @@ function layPile(into: Float32Array, radius: number, seed: number): void {
     state = (state + 0x6d2b79f5) >>> 0;
     return mulberry(state);
   };
-  const pile = new PileGrid(into, 0, radius, () => false);
-  const within = bowlRadiusAt(FLOOR_Y) - radius - PILE_WALL_GAP;
-  for (let i = 0; i < count; i += 1) {
+  const y = FLOOR_Y + radius;
+  const points = pileLattice(radius);
+  // Which points are filled: all of them in a random order, the first `count`.
+  for (let i = points.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(random() * (i + 1));
+    [points[i], points[j]] = [points[j]!, points[i]!];
+  }
+  const layer = Math.min(count, points.length);
+  for (let i = 0; i < layer; i += 1) {
+    const angle = random() * Math.PI * 2;
+    const off = random() * PILE_JITTER;
+    into[i * 3] = points[i]!.x + Math.cos(angle) * off;
+    into[i * 3 + 1] = y;
+    into[i * 3 + 2] = points[i]!.z + Math.sin(angle) * off;
+  }
+  const pile = new PileGrid(into, layer, radius, () => true);
+  const within = bowlRadiusAt(y) - radius - PILE_WALL_GAP;
+  for (let i = layer; i < count; i += 1) {
     const spot = pile.lowestSpot(PILE_TRIES, random, within);
     into[i * 3] = spot.x;
     into[i * 3 + 1] = spot.y;
     into[i * 3 + 2] = spot.z;
     pile.add(i);
   }
+}
+
+/**
+ * The opening layer's lattice points, in the pit's frame: a hexagonal lattice
+ * of balls `radius` round with room for {@link PILE_JITTER} between them,
+ * every point whose ball, moved that far, stays inside the bowl.
+ */
+function pileLattice(radius: number): { x: number; z: number }[] {
+  const within = bowlRadiusAt(FLOOR_Y + radius) - radius - PILE_WALL_GAP - PILE_JITTER;
+  const spacing = radius * 2 + PILE_JITTER * 2;
+  const rowStep = (spacing * Math.sqrt(3)) / 2;
+  const points: { x: number; z: number }[] = [];
+  const rows = Math.floor(within / rowStep);
+  const columns = Math.ceil(within / spacing) + 1;
+  for (let row = -rows; row <= rows; row += 1) {
+    const shift = row % 2 === 0 ? 0 : spacing / 2;
+    for (let column = -columns; column <= columns; column += 1) {
+      const x = column * spacing + shift;
+      const z = row * rowStep;
+      if (Math.hypot(x, z) <= within) points.push({ x, z });
+    }
+  }
+  return points;
+}
+
+/** How many balls one layer of the opening pile holds ({@link layPile}), for whoever sizes the pile. */
+export function ballPitLayer(): number {
+  return pileLattice(BALL_RADIUS).length;
 }
