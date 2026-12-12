@@ -111,8 +111,21 @@ slide faster (less friction/air), check she stays in the chute on 16 parks.
    a sand band through the balls at grass level (0.06-0.13 over the middle,
    floor at -0.32). Screens in scratchpad park2/oblique.png, above.png.
    Not fixed: belongs with the parks PR (generation time).
-4. Seed 4 crowd child: see ride sweep numbers below.
+4. Seed 4 crowd child: still happens after the merge. Uma (TrainTrip)
+   5.78 m out, feet on the floor, touching rim/slide/balls; 177 awake at
+   20 s, same as before the merge.
+- 16-park ride on aa8d0c19b: all land, put down 0.6-5.1 m; balls out
+  3 0 1 0 15 0 4 3 0 3 2 0 9 0 2 3 = 45 (47 before); strays 0 on all.
+  Seed 15 pile 315 awake at 20 s (was 4 before the merge; same 315 on the
+  merge with the thin wall): crowd child Bodhi walks through the pit 4-12 s
+  after the ride (#896's crowd changes move the crowd), not a wedge.
+- Lab, 16 parks (dd8463c42, sets off beside the slide when it stands on the
+  bearing): 0 wrong rays on all; walking 24/24 on 13; parks 3 (23/24 in),
+  7 (22/24), 12 (22/24) fail to get in from start spots hemmed in by the
+  slide or castle tower. Same bearings fail at 9c62cd676 (pre-merge, thin
+  wall), so not the merge or the wall. Not investigated further.
 
 ## Left
-- Watch #897 CI on aa8d0c19b; report red shards and whose.
+- Watch #897 CI on dd8463c42; report red shards and whose. Do not push
+  again until it finishes (a push cancels the run).
 - Remove worktree.
