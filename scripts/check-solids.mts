@@ -49,10 +49,10 @@
  *    step, is held at it where it is taller, never stopped dead at a step,
  *    and gets the same answer on every frame clock. A step-high face where
  *    another solid stands in her step's way — anywhere her body would be,
- *    lifted to the top and carried on along her walk as far as her step
- *    carries it (her radius, 0.62 m) — is crowded, not refused: counted and
- *    printed, not asked. `low-step` proves that test still leaves a real stop
- *    red.
+ *    lifted to the top and carried on along her walk out to her radius
+ *    (0.62 m), and with it taken out the same walk steps her up — is crowded,
+ *    not refused: counted and printed, not asked. `low-step` proves a real
+ *    stop stays red through that test.
  * 10. **Spawns.** A teleport with no height (`/spawn?pos=x,z`) never stands
  *    her on a roof.
  * 11. **Steps.** Pushing into a top she steps up onto steps her up or holds
@@ -1721,7 +1721,7 @@ if (spacesInPart.length && !SKIP_CENSUS) {
   const SHELF = 0.1;
   /** A first level within a step of her feet that holds her middle for less than this is a knife-edge: climbed or held, either (a sofa's seat). */
   const KNIFE = 0.25;
-  const walkIn = (wall: Collider, line: WallLine, from: Stand, dx: number, dz: number, clock: () => number, sprint: boolean, nx: number, nz: number, top: number, step: boolean): Outcome => {
+  const walkIn = (wall: Collider, line: WallLine, from: Stand, dx: number, dz: number, clock: () => number, sprint: boolean, nx: number, nz: number, top: number, step: boolean, askCrowd = true): Outcome => {
     girl.place(from);
     const sideOf = (x: number, z: number): number => (x - line.cx) * nx + (z - line.cz) * nz;
     const startSide = sideOf(from.x, from.z);
@@ -1749,26 +1749,40 @@ if (spacesInPart.length && !SKIP_CENSUS) {
     // On a lower shelf of it, held at the rest: stopped at the face, not up it.
     const held = (!girl.airborne && girl.on().collider === wall) || Math.abs(sideOf(p.x, p.z)) < line.halfWidth + PLAYER_RADIUS + 0.15;
     if (!held) return 'other';
-    // **Held at a step, and the step there not the wall's to give**: her body, lifted where she stands to the level
-    // she steps onto and carried on the way she walks as far as her step carries it, is inside some other solid —
-    // the post a wooden wall's end butts into, 5 cm proud of its face; the finial on a coping's end. A face crowded
-    // by something else, not a step she was refused (11 Dec 2026: two of clause 9's six 'stopped her dead').
+    // **Held at a step, and the step there not the wall's to give**: another solid stands where her step would put
+    // her body — the post a wooden wall's end butts into, 5 cm proud of its face; the finial on a coping's end. A
+    // face crowded by something else, not a step she was refused (11 Dec 2026: two of clause 9's six 'stopped her
+    // dead').
     //
-    // **As far as her step carries her body**, not 5 cm: her step goes up, on by her walk, and then on at the edge
-    // by up to her radius until it is under her (`CharacterBody.stepUp`), so a solid anywhere within her radius on
-    // along the top refuses it. Asked only 5 cm on, the stone finial on the end of the coping at (52.4, 52.8) on seed
+    // **Where her step would put her body**: lifted where she stands to the level she steps onto and carried on the
+    // way she walks out to her radius — her step goes up, on by her walk, then on at the edge until it is under her
+    // (`CharacterBody.stepUp`). Asked only 5 cm on, the stone finial on the end of the coping at (52.4, 52.8) on seed
     // 5 — clear of her body 5 cm on, 0.1 m into it 0.2 m on — read as the step refusing her: 'stopped her dead'.
-    if (step) {
+    //
+    // **And it is crowded only if it is what stops her**: those solids taken out, the same walk in steps her up. A
+    // body lifted to a coping's top and carried 0.6 m on also grazes the wall it sits on and the coping beside it,
+    // so a sweep alone called eleven faces crowded that her step, made too short (`SOLIDS_PROVE=low-step`), was
+    // refused at with nothing in its way. Taken out, a real refusal still refuses: it stays 'stopped'.
+    if (step && askCrowd) {
       const feet = girl.feet;
       const lift = top - altitudeAt(feet.x, feet.y, feet.z) + 0.02;
+      const inTheWay = new Set<Collider>();
       if (lift > 0) {
         const up = upFor(feet.x, feet.y, feet.z, _liftUp);
         const samples = Math.ceil(HER.radius / CROWD_SAMPLE);
         for (let k = 1; k <= samples; k += 1) {
           const on = Math.min(k * CROWD_SAMPLE, HER.radius);
           const raised = { x: feet.x + up.x * lift + dx * on, y: feet.y + up.y * lift, z: feet.z + up.z * lift + dz * on };
-          if (insideOf(physics, raised, 0.01, girl.collider).some((w) => w.collider !== wall)) return 'crowded';
+          for (const w of insideOf(physics, raised, 0.01, girl.collider)) if (w.collider && w.collider !== wall) inTheWay.add(w.collider);
         }
+      }
+      if (inTheWay.size) {
+        for (const c of inTheWay) c.setEnabled(false);
+        physics.stepWorld();
+        const without = walkIn(wall, line, from, dx, dz, clock, sprint, nx, nz, top, step, false);
+        for (const c of inTheWay) c.setEnabled(true);
+        physics.stepWorld();
+        if (without === 'up' || without === 'steps') return 'crowded';
       }
     }
     return 'stopped';
