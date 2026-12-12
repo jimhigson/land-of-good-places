@@ -174,3 +174,17 @@ only takes the last 2.5 m. Fairy-light-pole tops: still 3 (clause 2, e.g. /spawn
 off the chute's side further down. Clearing either needs a blocker along the chute's sides (a design call:
 "ask before any blocker").
 check:exits 0, check:tap-spacing 0.
+
+## tap-dash pets clause (12 Dec) — ee8538ef3
+Why the stuck rule never fired on seed 5's 183.3 m route (bridge at x 23-25, z -14..-47):
+- 1/30: kitten stuck at the bridge foot (rule counting, 0.33 s), then crossed onto her trail -> "on the line" ->
+  spring aimed straight at its place 25 m on round the bend: asked 700 m/s; CrowdBody.quickStep (unswept,
+  end-spot only) took all 23 m in one frame through the bridge side onto the embankment. Fix: quick step only
+  when speed*dt <= body radius; longer = swept controller move.
+- 1/60: bunny stood aside (step-aside) 1.2 s while she ran 40 m: the gone-by test (ASIDE_PASSED 2 m) compared
+  the aside spot with `target`, which off the line is the next route waypoint (a step away). Fix: compare with
+  member.linePlace (written by Parade.aimAtLine); bed/bowl keep target.
+- Then, beside the bridge, routed at a deck waypoint overhead, it was shunted cm along the fence every few
+  frames -> stuck clock reset. Fix: leash, LOST_METRES 8 from linePlace for STUCK_SECONDS -> backpack, out at
+  its place; only while followsLine (Parade sets it: aimAt hit the line and offset <= trail length).
+Route alone after: 3.82 m (1/60), 3.70 m (1/30).
