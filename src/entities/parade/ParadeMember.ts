@@ -89,6 +89,19 @@ const STUCK_ASK = 0.5;
 /** The share of the walk asked of it that it must make in a frame not to count as stuck. */
 const STUCK_SHARE = 0.1;
 /**
+ * **Lost**: further than this from its place in her line, metres, for
+ * {@link STUCK_SECONDS} — and it hops into her backpack and out at its place,
+ * as when stuck: the leash most games give a companion. Walking her line it
+ * keeps within a stride of its place at any pace, a dash's included (0.1 m at
+ * 56 m/s, check:tap-dash). The stuck test alone asks only whether its walk is
+ * getting anywhere, and a walk that is going somewhere else passes it:
+ * check:tap-dash, 12 Dec 2026, seed 5 — Bunny, off her line beside a railway
+ * bridge she had run up, was walked along under it at a waypoint on its deck
+ * overhead, shunted a few centimetres along the fence every few frames, and
+ * was 46 m behind her when she arrived.
+ */
+const LOST_METRES = 8;
+/**
  * **Gone by**: its own place in the line this far from where it stands aside,
  * metres, and the walker it gave way to has passed — it follows again, however
  * long {@link ASIDE_SECONDS} has left (see {@link ParadeMember.stepAside}).
@@ -246,6 +259,18 @@ export class ParadeMember {
    * shrinks instead of chasing the line it has just left.
    */
   readonly target = new Vector3();
+  /**
+   * **Its place in her line**, as last aimed (`Parade.aimAtLine`) — where
+   * {@link target} points unless a route round something is walking it there
+   * a waypoint at a time. Written by the parade.
+   */
+  readonly linePlace = new Vector3();
+  /**
+   * Whether it is following her line this frame, to a place on the line she
+   * has walked ({@link linePlace}) — not to a bed or a bowl, not riding, not
+   * waiting past the end of a line just begun. Written by the parade.
+   */
+  followsLine = false;
 
   private readonly handle: AssetHandle;
   private readonly creature: CreatureHandle | null;
@@ -946,9 +971,11 @@ export class ParadeMember {
    * {@link NO_ROOM_SECONDS}, and out again where its place has room.
    *
    * Called after its place in the line is aimed: while it stands aside, that
-   * is where it aims instead.
+   * is where it aims instead. `place` is where it is going — its place in her
+   * line, or its bed, its bowl — which {@link target} is not while a route
+   * walks it there a waypoint at a time.
    */
-  stepAside(dt: number, keepOff: ((x: number, y: number, z: number, radius: number) => boolean) | null = null): void {
+  stepAside(dt: number, keepOff: ((x: number, y: number, z: number, radius: number) => boolean) | null = null, place: Readonly<Vector3> = this.target): void {
     const body = this.body;
     if (!STEP_ASIDE.enabled || !body?.enabled || !this.placedYet || this.waitingForRoom || this.flying || this.leaving || this.riding) {
       this.asideFor = 0;
@@ -977,8 +1004,13 @@ export class ParadeMember {
     // it stands aside, so the one it gave way to has passed, and it follows.
     // Held for the whole {@link ASIDE_SECONDS} instead, a companion she
     // brushed at the start of a dash stood there while she ran on at 70 m/s:
-    // 20-100 m behind her when she arrived (check:tap-dash, 11 Dec).
-    if (!walker && Math.hypot(this.target.x - this.aside.x, this.target.z - this.aside.z) > ASIDE_PASSED) {
+    // 20-100 m behind her when she arrived (check:tap-dash, 11 Dec). Its
+    // place, not its target: stood aside it is off her line, so its target is
+    // the next waypoint of a route back to it, a step from its feet — which
+    // never moved on, and a companion that stood aside as she went up a
+    // railway bridge stood there the whole 1.2 s while she ran 40 m on
+    // (check:tap-dash, 12 Dec, seed 5).
+    if (!walker && Math.hypot(place.x - this.aside.x, place.z - this.aside.z) > ASIDE_PASSED) {
       this.asideFor = 0;
       return;
     }
@@ -1214,7 +1246,8 @@ export class ParadeMember {
       // Kitten (1.46 m tall) wedged between the ground and a railway bridge's
       // underside, asked 200 m/s and walking 0, left 52 m behind her.
       const went = Math.hypot(this.position.x - previousX, this.position.z - previousZ);
-      this.stuckFor = asked > STUCK_ASK && went < asked * dt * STUCK_SHARE ? this.stuckFor + dt : 0;
+      const lost = this.followsLine && this.position.distanceTo(this.linePlace) > LOST_METRES;
+      this.stuckFor = lost || (asked > STUCK_ASK && went < asked * dt * STUCK_SHARE) ? this.stuckFor + dt : 0;
       if (this.stuckFor >= STUCK_SECONDS) {
         this.stuckFor = 0;
         this.waitForItsPlace();
