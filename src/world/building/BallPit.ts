@@ -1,7 +1,8 @@
 import {
+  BufferAttribute,
+  BufferGeometry,
   Color,
   CylinderGeometry,
-  DoubleSide,
   Group,
   InstancedMesh,
   Matrix4,
@@ -222,16 +223,10 @@ export class BallPit {
     this.floor.position.y = FLOOR_Y - 0.15;
     this.group.add(this.floor);
 
-    // Open-ended cylinder, drawn on both sides: you look into the bowl.
-    const wallMaterial = softMaterial(PALETTE.stonePink, 0.88);
-    wallMaterial.side = DoubleSide;
-    this.wall = receiveOnly(
-      new Mesh(
-        new CylinderGeometry(BALL_PIT_WALL_TOP_RADIUS, BALL_PIT_WALL_FOOT_RADIUS, WALL_HEIGHT, BALL_PIT_WALL_SIDES, 1, true),
-        wallMaterial,
-      ),
-    );
-    this.wall.position.y = FLOOR_Y + WALL_HEIGHT / 2;
+    // A wall with a thickness (`wallGeometry`): you look into the bowl at its
+    // inside, and from the lawn at its outside where it stands proud.
+    this.wall = receiveOnly(new Mesh(wallGeometry(), softMaterial(PALETTE.stonePink, 0.88)));
+    this.wall.position.y = FLOOR_Y;
     this.group.add(this.wall);
 
     this.rim = castAndReceive(
@@ -546,6 +541,78 @@ function byPatch(local: Float32Array, inner: number): void {
     local[to * 3 + 1] = copy[from * 3 + 1]!;
     local[to * 3 + 2] = copy[from * 3 + 2]!;
   });
+}
+
+/**
+ * **The bowl's wall, as a solid thing with an inside and an outside**: its
+ * inner face the cone from the floor's edge (`BALL_PIT_WALL_FOOT_RADIUS`) in
+ * to `BALL_PIT_WALL_TOP_RADIUS` at its top, its outer face upright at the
+ * foot's radius — the very polygon the lawn's hole is cut round
+ * (`cutRoundHole`, corner for corner), so the lawn meets it along its edge —
+ * and a top between them, inside the rim's tube. Its own frame, the floor at
+ * y = 0. No underside: it stands on the floor.
+ *
+ * It was one open cone drawn on both sides, which a ray cannot tell the
+ * inside of from the outside: `check:collider-fit` read a probe that met its
+ * back as one starting inside it, and the wall as 0.21 m off its collider on
+ * seed 4 — when the collider is these very triangles (`drawnPieces`).
+ */
+function wallGeometry(): BufferGeometry {
+  const sides = BALL_PIT_WALL_SIDES;
+  const foot = BALL_PIT_WALL_FOOT_RADIUS;
+  const top = BALL_PIT_WALL_TOP_RADIUS;
+  const positions: number[] = [];
+  const normals: number[] = [];
+  // Corners as `CylinderGeometry` lays them (the first on +Z), so the faces
+  // stand where the cone's did and where the lawn's hole was cut.
+  const at = (r: number, k: number, y: number): [number, number, number] => {
+    const theta = (k / sides) * Math.PI * 2;
+    return [r * Math.sin(theta), y, r * Math.cos(theta)];
+  };
+  const radial = (k: number): [number, number] => {
+    const theta = (k / sides) * Math.PI * 2;
+    return [Math.sin(theta), Math.cos(theta)];
+  };
+  // The inner face leans in towards its top: its normal points in, and down by the lean.
+  const lean = (foot - top) / WALL_HEIGHT;
+  const innerN = (k: number): [number, number, number] => {
+    const [x, z] = radial(k);
+    const l = Math.hypot(1, lean);
+    return [-x / l, -lean / l, -z / l];
+  };
+  const outerN = (k: number): [number, number, number] => {
+    const [x, z] = radial(k);
+    return [x, 0, z];
+  };
+  const upN = (): [number, number, number] => [0, 1, 0];
+  /** A quad of four corners, wound to face the way its corners' normals do. */
+  const quad = (
+    corners: [number, number, number][],
+    normalAt: [number, number, number][],
+  ): void => {
+    const [a, b, c] = corners as [[number, number, number], [number, number, number], [number, number, number]];
+    const want = normalAt.reduce((sum, n) => [sum[0]! + n[0], sum[1]! + n[1], sum[2]! + n[2]], [0, 0, 0]);
+    const ab = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+    const ac = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+    const n = [ab[1]! * ac[2]! - ab[2]! * ac[1]!, ab[2]! * ac[0]! - ab[0]! * ac[2]!, ab[0]! * ac[1]! - ab[1]! * ac[0]!];
+    const flip = n[0]! * want[0]! + n[1]! * want[1]! + n[2]! * want[2]! < 0;
+    const order = flip ? [0, 2, 1, 0, 3, 2] : [0, 1, 2, 0, 2, 3];
+    for (const i of order) {
+      positions.push(...corners[i]!);
+      normals.push(...normalAt[i]!);
+    }
+  };
+  for (let k = 0; k < sides; k += 1) {
+    const k1 = k + 1;
+    quad([at(foot, k, 0), at(foot, k1, 0), at(top, k1, WALL_HEIGHT), at(top, k, WALL_HEIGHT)], [innerN(k), innerN(k1), innerN(k1), innerN(k)]);
+    quad([at(foot, k, 0), at(foot, k1, 0), at(foot, k1, WALL_HEIGHT), at(foot, k, WALL_HEIGHT)], [outerN(k), outerN(k1), outerN(k1), outerN(k)]);
+    quad([at(top, k, WALL_HEIGHT), at(top, k1, WALL_HEIGHT), at(foot, k1, WALL_HEIGHT), at(foot, k, WALL_HEIGHT)], [upN(), upN(), upN(), upN()]);
+  }
+  const geometry = new BufferGeometry();
+  geometry.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
+  geometry.setAttribute('normal', new BufferAttribute(new Float32Array(normals), 3));
+  geometry.computeBoundingSphere();
+  return geometry;
 }
 
 /** The bowl's inner radius at height `y` in the pit's frame: its wall leans in a little towards the top, and the rim is narrower still. */
