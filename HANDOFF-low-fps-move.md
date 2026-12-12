@@ -150,8 +150,17 @@ Lift step-out is 41 m from the slide's boarding spot on the roof floor: no re-bo
 Headless seed 5: from 4/12/30 m down she arrives 0.06-0.38 m from the step-out, both pets behind her.
 Browser (vite, headless Chromium): /spawn?pos=-31.18,9.6,-16.96&facing=-131&seed=5 lands on the chute
 (-31.16, 9.55, -16.96); W held 8 s -> roof garden (1179.89, 605.00) facing 90, inside.
+**12 Dec, Jim on the preview: "you appear near the lift, not near the slide".** 7423065c0: arriveFromTheSlide
+now lands her at (SLIDE_PLAN.entryX, entryZ - 2.5) on CASTLE_ROOF facing pi (-Z; the roof mouth runs +Z out over
+the parapet, Shell.ts buildSlideMouth). 2.5 = SLIDE_BOARD_RADIUS 1.9 (now one constant with checkRideTriggers)
++ SLIDE_CLIMB_OUT_CLEAR 0.6, so she can't board on arrival. Browser, same /spawn link, W until inside: (1220.00,
+612.06) facing 180, inside, not riding; pet beside her; mouth behind her (partly hidden by a turret cone).
 
 ## tap-dash: nobody else in the park (11 Dec), 391f91e81
 Jim: "this is a test right? for determinism, run this test with nobody else in the park". Crowd colliders
 ('child: *', 'pet of *') disabled before any run, crowd never stepped; no parade until the pets run, which
 re-runs every dash of PET_ROUTE_METRES+ with her two pets and asserts only petsAtArrival.
+Result (11 Dec run): every dash clause green on all 4 seeds (no give-ups, slowest 4.27 s). Exit 1 on the pets
+clause only: seed 5 183.3 m route (-65.5,-39.0)->(38.5,-59.5) one pet 36.3 m (1/60) / 47.3 m (1/30) behind;
+seed 9 248.0 m @1/30 54.0 m. Seed 5 trace: she goes up over the railway bridge (x 23-25, z -14..-46, deck ~1.3);
+one pet stays below at the bridge's foot, stuck at (25.0, -2.6, -25.4) by the railway fence there.
