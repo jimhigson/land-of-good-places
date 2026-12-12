@@ -11,7 +11,7 @@
  *   `KID_HEIGHT`) comes to rest there — dropped onto the floor from a step up
  *   (`BUILDING_STEP_UP`, the step her character controller climbs), or from
  *   level with her feet (so a lintel over a doorway does not shut it), and
- *   only if it fits standing there (`Physics.standsClear`). Walking down is
+ *   only if it fits standing there (`Physics.fitsLetDown`). Walking down is
  *   any drop; walking up is never more than the step. A wall thinner than a
  *   cell still blocks: her body is 1.24 m round, so a cell either side of a
  *   10 cm fence is a cell she does not fit in.
@@ -494,7 +494,10 @@ export class Flood {
     const level = physics.floorBelow(HER, x, y + 0.05, z, FALL, PAST_PEOPLE);
     const stepUp = physics.floorBelow(HER, x, y + BUILDING_STEP_UP, z, BUILDING_STEP_UP + 0.1, PAST_PEOPLE);
     const to = stepUp && (!level || stepUp.y > level.y + 0.02) ? stepUp : level;
-    if (!to || !physics.standsClear(HER, to.x, to.y, to.z, PAST_PEOPLE)) return null;
+    // Asked as a body just let down is (`fitsLetDown`, measured): the yes/no
+    // overlap refused every cell of the castle's leaning courtyard floor a
+    // millimetre out, so each landing there was a place on its own (12 Dec 2026).
+    if (!to || !physics.fitsLetDown(HER, to, PAST_PEOPLE)) return null;
     return to;
   }
 
@@ -583,6 +586,14 @@ export interface CensusOptions {
    * strip of this one. Asked of every frame of every run; one that says yes is not a landing here.
    */
   readonly crossesDoor?: (fromX: number, fromZ: number, toX: number, toZ: number, y: number) => boolean;
+  /**
+   * **Is `(x, z)` in a doorway's band on the storey of feet at `y`?** A door she walks into is a way back:
+   * it takes her out of this space the way the game does (the band fires under her), into a space with
+   * its own census and its own door out. The flood never steps into a band — what is past a door is the
+   * other space's — so without this a place whose only way out is its door was "one-way" (the castle's
+   * hollow, 12 Dec 2026, where she walks round the lobby wall into the front door's band).
+   */
+  readonly atDoor?: (x: number, z: number, y: number) => boolean;
 }
 
 export interface CensusCost {
@@ -634,6 +645,8 @@ export interface Census {
   /** Landings that left her body inside something. */
   readonly inside: readonly { readonly at: Stand; readonly in: string; readonly depth: number; readonly how: string }[];
   readonly landings: number;
+  /** Places she walks into a door from ({@link CensusOptions.atDoor}): ways back as good as the start. */
+  readonly doorways: number;
   readonly stopped: boolean;
   readonly cost: CensusCost;
 }
@@ -733,7 +746,7 @@ export function census(options: CensusOptions): Census {
         const z = n.z + (dj / len) * k;
         if (!inSpace(x, z)) break;
         const spot = physics.floorBelow(HER, x, n.y + JUMP_APEX_HEIGHT + 0.05, z, JUMP_APEX_HEIGHT + 0.05 + 6, PAST_PEOPLE);
-        if (!spot || !physics.standsClear(HER, spot.x, spot.y, spot.z, PAST_PEOPLE)) continue;
+        if (!spot || !physics.fitsLetDown(HER, spot, PAST_PEOPLE)) continue;
         const key = `${index}>${Math.round(spot.x * 2)},${Math.round(spot.z * 2)},${Math.round(spot.y * 2)}`;
         if (tried?.has(key)) continue;
         if (!want(spot)) continue;
@@ -824,9 +837,25 @@ export function census(options: CensusOptions): Census {
       if (Math.hypot(m.x - start.x, m.z - start.z) <= CELL * 1.5 && Math.abs(m.y - flood.nodes[startIndex]!.y) < 0.05) roots.push(next);
     }
   }
-  const closure = (): Set<number> => {
+  // **A door she walks into is a way back** ({@link CensusOptions.atDoor}): any
+  // place with a cell of a band beside it that she walks onto. Not home —
+  // home is walked to and back from the start — but back.
+  const doors: number[] = [];
+  if (options.atDoor && startIndex >= 0) {
+    flood.nodes.forEach((n, index) => {
+      for (const [di, dj] of DIRS) {
+        const x = (n.i + di) * CELL;
+        const z = (n.j + dj) * CELL;
+        if (options.atDoor!(x, z, n.y) && flood.restAt(x, n.y, z)) {
+          doors.push(index);
+          return;
+        }
+      }
+    });
+  }
+  const closure = (from: readonly number[] = [...roots, ...doors]): Set<number> => {
     const into = reverse();
-    const seen = new Set<number>(roots);
+    const seen = new Set<number>(from);
     const stack = [...seen];
     while (stack.length) {
       const index = stack.pop()!;
@@ -838,12 +867,12 @@ export function census(options: CensusOptions): Census {
     }
     return seen;
   };
-  const walkBack = closure();
+  const walkHome = closure(roots);
   const home = new Set<number>();
   flood.nodes.forEach((n, index) => {
-    if (n.growth === 0 && walkBack.has(index)) home.add(index);
+    if (n.growth === 0 && walkHome.has(index)) home.add(index);
   });
-  let back = walkBack;
+  let back = closure();
   const away: Away[] = [];
   if (!until && startIndex >= 0) {
     clock = performance.now();
@@ -951,7 +980,7 @@ export function census(options: CensusOptions): Census {
     for (const index of flood.around(x, z, CELL * 0.75)) if (set.has(index) && Math.abs(flood.nodes[index]!.y - y) < 0.35) return true;
     return false;
   };
-  return { flood, home, back: finalBack, getsBackFrom: isIn(finalBack), isHome: isIn(home), stands, away, inside, landings: landings.length, stopped, cost };
+  return { flood, home, back: finalBack, getsBackFrom: isIn(finalBack), isHome: isIn(home), stands, away, inside, landings: landings.length, doorways: doors.length, stopped, cost };
 }
 
 /**

@@ -182,6 +182,14 @@ import { CharacterBody, DEFAULT_RULES } from '../src/physics/CharacterBody.ts';
  * - `stranded` (park): by the gate, a 0.4 m block filling a ring of 2.8 m
  *   walls she climbs to by a staircase of blocks — clause 4's way back must
  *   find her stranded on it.
+ * - `no-door-hollow` (park): the control on a door being a way back
+ *   (`atDoor`, 12 Dec 2026). The castle's outside is a hollow — curtain walls,
+ *   a roof deck over it, side windows whose sills are 3.9 m over its floor —
+ *   she drops into from the windows, and leaves only by walking round the
+ *   undrawn lobby wall into the front door's band. This walls the hollow off
+ *   from that band, across its full width under the roof deck: a walled pen
+ *   with no door. Clause 4's one-way line must find its landings. Measured on
+ *   seed 5 at 12 Dec 2026's geometry: CONTROL_NUMBERS.
  * - `low-exhibit` (park): a step by the gate carrying the kind of an
  *   exhibit — clause 4's enclosure line must find her on it. (`low-roof`,
  *   `reptile-roof`, `every-roof` and `shell-roof` proved the roof line red;
@@ -265,7 +273,7 @@ const altitudeAt = (x: number, y: number, z: number): number => (isOutdoors(x, z
 const PROVE = process.env['SOLIDS_PROVE'] ?? '';
 const PROOFS = [
   'infinite', 'new-roof', 'too-tall', 'trap', 'soft-block', 'ghost', 'no-bounds', 'bounce-back',
-  'tall-top', 'stranded', 'low-exhibit', 'open-edge', 'sealed-line',
+  'tall-top', 'stranded', 'no-door-hollow', 'low-exhibit', 'open-edge', 'sealed-line',
   'no-headroom', 'auto-hop', 'tall-step', 'low-step', 'clock-step', 'spawn-highest', 'walled-tunnels', 'low-vault',
   'train-ignores-her', 'train-ignores-pets', 'train-ignores-npcs', 'platform-holds-train', 'pets-count-aboard', 'pets-stay-out', 'child-left-on-line',
   'ghost-train', 'frozen-train', 'train-ignores-on-top', 'train-blind-mid-jump', 'train-ignores-her-line', 'no-hold', 'riders-ghosts', 'riders-push-her',
@@ -703,6 +711,24 @@ const runOf = (x: number, z: number): SpaceRun | undefined => spaceRuns.find((ru
     if (seat) addHull('station bench', [...pointsOf(seat.c.collider!), ...raisedPoints(pointsOf(seat.c.collider!), 0.5)]);
   }
   if (PROVE === 'low-exhibit') stepNearGate("proof's enclosure");
+  if (PROVE === 'no-door-hollow') {
+    const floor = ofKind('castle courtyard floor')[0]?.collider;
+    if (!floor) say(false, `proof ${PROVE}: no castle courtyard floor`);
+    else {
+      // In the hollow floor's own frame: a wall across its whole width, between its middle and the lobby wall, from under its floor to under the roof deck (8.5 m).
+      const t = floor.translation();
+      const r = floor.rotation();
+      const turn = new Quaternion(r.x, r.y, r.z, r.w);
+      const half = floor.halfExtents();
+      const at = (x: number, y: number, z: number): Vector3 => new Vector3(x, half.y + y, z).applyQuaternion(turn).add(new Vector3(t.x, t.y, t.z));
+      const a = at(-half.x, 0, 6.4);
+      const b = at(half.x, 0, 6.4);
+      const mid = at(0, 0, 6.4);
+      const ground = floorOfSpace(mid.x, mid.z);
+      addWall('proof: a wall shutting the castle hollow off from its front door', a.x, a.z, b.x, b.z, 0.3, mid.y - 1 - ground, mid.y + 8.4 - ground);
+      note(`proof ${PROVE}: a wall across the castle hollow from (${a.x.toFixed(1)}, ${a.z.toFixed(1)}) to (${b.x.toFixed(1)}, ${b.z.toFixed(1)}), from 1 m under its floor (${mid.y.toFixed(2)}) to 8.4 m over it`);
+    }
+  }
   if (PROVE === 'open-edge') {
     for (const c of colliders) if (BOUNDARY_KINDS.has(c.what) && Math.hypot(extentOf(c.collider!).x - gate.x, extentOf(c.collider!).z - gate.z) < 25) physics.remove(c.collider!);
     physics.stepWorld();
@@ -913,6 +939,7 @@ if (SKIP_CENSUS) {
       inSpace: run.inSpace,
       fps: CENSUS_FPS,
       crossesDoor: (ax, az, bx, bz, y) => PROVE !== 'jump-doors' && DOORS.some((band) => Math.abs(band.y - y) < DOOR_STOREY && bandCrossed(band, ax, az, bx, bz)),
+      atDoor: (x, z, y) => DOORS.some((band) => Math.abs(band.y - y) < DOOR_STOREY && bandContains(band, x, z)),
     });
     censuses.push({ run, result });
     // What she stood on, by kind, with a link to one of each.
@@ -931,7 +958,7 @@ if (SKIP_CENSUS) {
       allTops.push({ space: run, at: stand.at, on: stand.on, how: stand.how });
     }
     const tops = allTops.filter((t) => t.space === run).length;
-    console.log(`  ${run.name}: ${result.flood.nodes.length} places half a metre apart she stands, ${result.home.size} of them home (walked to and back), ${result.landings} landings that opened new ground, ${tops} metre-squares of ${new Set(allTops.filter((t) => t.space === run).map((t) => t.on.collider)).size} solids stood on, ${((performance.now() - t0) / 1000).toFixed(0)} s`);
+    console.log(`  ${run.name}: ${result.flood.nodes.length} places half a metre apart she stands, ${result.home.size} of them home (walked to and back), ${result.doorways} she walks into a door from (a way back), ${result.landings} landings that opened new ground, ${tops} metre-squares of ${new Set(allTops.filter((t) => t.space === run).map((t) => t.on.collider)).size} solids stood on, ${((performance.now() - t0) / 1000).toFixed(0)} s`);
     note(`clause 4, ${run.name}: ${costLine(result.cost)}`);
     for (const [kind, entry] of [...byKind].sort((a, b) => b[1].walk + b[1].jump - (a[1].walk + a[1].jump)).slice(0, 40)) {
       console.log(`    ${String(entry.walk + entry.jump).padStart(6)}  ${kind.padEnd(34)} [walk ${entry.walk}, jump ${entry.jump}]  ${run.link(entry.example)}`);
