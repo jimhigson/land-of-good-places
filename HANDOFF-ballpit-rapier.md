@@ -125,7 +125,14 @@ slide faster (less friction/air), check she stays in the chute on 16 parks.
   slide or castle tower. Same bearings fail at 9c62cd676 (pre-merge, thin
   wall), so not the merge or the wall. Not investigated further.
 
+- Second merge of #896 (it moved: fairy poles, check:solids clause 4,
+  slide top gate) -> 66ab7f6a6. Conflict in scripts/lib/drawnTops.mts
+  DRAWN_IGNORE: kept #896's `fairy-(?:string|bulb)` and my `balls-`
+  (checked by parsing the regex: balls-3, fairy-bulb ignored; fairy-lights,
+  fairy-pole, ball-pit not). Scripts identical to #896's. tsc OK.
+
 ## Left
-- Watch #897 CI on dd8463c42; report red shards and whose. Do not push
-  again until it finishes (a push cancels the run).
+- Watch #897 CI on 66ab7f6a6 (CI runs one at a time repo-wide; queued
+  behind main and #896); report red shards and whose. This handoff commit
+  is local until CI finishes (a push cancels the run).
 - Remove worktree.
