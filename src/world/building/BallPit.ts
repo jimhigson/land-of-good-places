@@ -84,6 +84,13 @@ const WALL_HEIGHT = 0.25;
 const RIM_RING = BALL_PIT_RADIUS + 0.4;
 const RIM_TUBE = 0.15;
 /**
+ * Facets round the rim's tube: twelve, so a corner of it is its top and no
+ * facet lies flat up there. With ten the top was a level band 9 cm wide, 7 cm
+ * over the grass, and where a path runs up to the pit that band and the
+ * paving shared a plane (`check:coplanar`, seed 3: 0.067 m², 9 mm apart).
+ */
+const RIM_TUBE_SIDES = 12;
+/**
  * **How high the rim's top stands over the floor**, metres: 0.4, and 0.08
  * over the grass at the pit's middle level (Jim, 11 December 2026: *"the
  * walls should also be lower so more balls leave the pit"*; it was 1.4 over
@@ -228,7 +235,7 @@ export class BallPit {
 
     this.rim = castAndReceive(
       new Mesh(
-        new TorusGeometry(RIM_RING, RIM_TUBE, 10, 44),
+        new TorusGeometry(RIM_RING, RIM_TUBE, RIM_TUBE_SIDES, 44),
         softMaterial(PALETTE.markerPink, 0.6),
       ),
     );

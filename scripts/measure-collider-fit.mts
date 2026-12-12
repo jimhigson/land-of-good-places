@@ -380,8 +380,8 @@ physics.world.forEachCollider((c) => {
   // A sensor is a closure for the routes, not a body; the crowd are people,
   // not solids; the ground is the terrain itself, and the park's edge is
   // drawn nowhere — neither has a drawing to hold it against. Nor what no
-  // question of the game sees (the ball pit's balls and its keep-in wall):
-  // she never meets either as a solid.
+  // question of the game sees (the ball pit's balls): she never meets one as
+  // a solid. The pit's wall and rim are solid to her, so they are measured.
   if (c.isSensor() || isPerson(physics, c) || !isAsked(c)) return;
   const info = physics.infoOf(c);
   const kind = info?.what ?? '';
