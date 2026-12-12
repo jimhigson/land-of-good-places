@@ -105,10 +105,11 @@ const RIM_TUBE_SIDES = 12;
  * (`BALL_PIT_DEPTH`), so the floor must sit 0.32 down to stay under the lawn
  * and the rim's top 0.08 up to stay over it, on every bearing of all sixteen
  * parks. Measured landing off the giant slide on the sixteen parks
- * (`scripts/physics/slide-ride.mts`), 48 balls left the pit in all (0-16 a
- * park; seed 4 16), where the metre-deep heap behind the old rim lost 16 (0-9;
- * seed 4 10). The count falls off steeply with the rim: 0.35 over the floor
- * lost 81, 0.45 lost 16, 0.58 lost 21.
+ * (`scripts/physics/slide-ride.mts`), 47 balls left the pit in all (0-12 a
+ * park), where the metre-deep heap behind the old rim lost 16 (0-9). Seed 4,
+ * landed at 60, 90, 120, 144 and 240 frames a second: 19, 14, 12, 19, 17
+ * (the old pit 11, 8, 10, 4, 11). The count falls off steeply with the rim:
+ * 0.35 over the floor lost 81, 0.45 lost 16, 0.58 lost 21.
  */
 const RIM_TOP = WALL_HEIGHT + RIM_TUBE;
 
