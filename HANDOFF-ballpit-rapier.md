@@ -74,10 +74,20 @@ slide faster (less friction/air), check she stays in the chute on 16 parks.
 - Verified: 16-park ride all land (put down 0.6-5.3 m from middle); lab 0
   wrong rays on all 16, park 5 24/24 in+out, control fails all 3; tap check
   park 0 557/557; check:exits OK; test:procgen 2401 pass; tsc OK.
+- CI on 6c46799 caught two of mine, fixed in 24993c35d: check:coplanar (rim's
+  flat top band vs seed 3's path -> 12-facet tube, ridge on top; coplanar OK
+  16 seeds) and collider-fit reading a ball as the rim's side (balls- added to
+  DRAWN_IGNORE; seed 10 wall shift 0.076). Still open: collider-fit side drift
+  of the wall on seed 9 (0.266 m = 1.15 m band x tan 13 deg): every probe is
+  within 1e-6 m of the collider; the instrument reads a tilted hollow ring's
+  height from its high side (1.34 m) and charges a 'with planet' lean.
+- Seed 4 balls out at 60/90/120/144/240 fps: new 19,14,12,19,17; old
+  11,8,10,4,11. 16 parks at 120: new 47, old 16.
+- check:solids: 1 fail, hotel pet statue (not the pit; #896's file).
 - Seen, not fixed: seed 4, crowd child Uma on a TrainTrip errand (straight-
   line steering) wedges between the rim and the chute's mouth, keeps the
   pile awake (1.0-1.5 ms step) until the errand's 60 s timeout.
-- Commits be00e33ee, 6aeca2dfb, 8c9749444.
+- Commits be00e33ee, 6aeca2dfb, 8c9749444, 24993c35d, 93067503b.
 
 ## Left
 - Preview /slide?seed=4 headless; report to coordinator; remove worktree.
