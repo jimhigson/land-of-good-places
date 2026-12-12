@@ -26,9 +26,13 @@
  *    onto one 1.6 m tall.
  * 4. **The census.** Everywhere she can reach, walking and jumping, chains
  *    included (`lib/solidReach.mts`), in the park and inside every building,
- *    grouped by what she stands on with a deep link to one of each. No
- *    escape is reached — a building's roof (an open-air canopy is an ordinary
- *    top), an enclosure, the far side of the park's edge, off a building's own
+ *    grouped by what she stands on with a deep link to one of each. A roof
+ *    she reaches is hers to reach, reported on stderr, never failed (Jim, 12
+ *    Dec 2026: *"not to spoil fun or exploration — if somewhere is physically
+ *    reachable, the default is just to let the character reach it"*): what a
+ *    roof must not be is a trap, or a top over nothing drawn, and those are
+ *    the clauses below and clause 2. No other escape is reached — an
+ *    enclosure, the far side of the park's edge, off a building's own
  *    floor — **every place she reaches she gets back from** by her own walking
  *    and jumping, **no landing leaves her body inside anything**, and from
  *    every point along the railway she gets off it again.
@@ -178,14 +182,11 @@ import { CharacterBody, DEFAULT_RULES } from '../src/physics/CharacterBody.ts';
  * - `stranded` (park): by the gate, a 0.4 m block filling a ring of 2.8 m
  *   walls she climbs to by a staircase of blocks — clause 4's way back must
  *   find her stranded on it.
- * - `low-roof`, `reptile-roof`, `low-exhibit` (park): a step by the gate
- *   carrying the kind of the castle's roof, of the reptile house's roof, an
- *   exhibit — each of clause 4's escapes must find her on it.
- * - `every-roof` (park): one such step for every kind in `ROOF_KINDS`, in a
- *   ring round the gate — clause 4 must name every one.
- * - `shell-roof` (park): by the gate, a block kinded `library` two metres up,
- *   by a step up — clause 4 must find her on a building's shell high over the
- *   ground, a roof.
+ * - `low-exhibit` (park): a step by the gate carrying the kind of an
+ *   exhibit — clause 4's enclosure line must find her on it. (`low-roof`,
+ *   `reptile-roof`, `every-roof` and `shell-roof` proved the roof line red;
+ *   since 12 Dec a roof reached is reported, not failed, and they went with
+ *   it.)
  * - `open-edge` (park): the park's edge taken away for 25 m either side of the
  *   gate — clause 4 must find her past it.
  * - `sealed-line` (park): every railway fence bay and post given a twin four
@@ -264,7 +265,7 @@ const altitudeAt = (x: number, y: number, z: number): number => (isOutdoors(x, z
 const PROVE = process.env['SOLIDS_PROVE'] ?? '';
 const PROOFS = [
   'infinite', 'new-roof', 'too-tall', 'trap', 'soft-block', 'ghost', 'no-bounds', 'bounce-back',
-  'tall-top', 'stranded', 'low-roof', 'reptile-roof', 'low-exhibit', 'every-roof', 'shell-roof', 'open-edge', 'sealed-line',
+  'tall-top', 'stranded', 'low-exhibit', 'open-edge', 'sealed-line',
   'no-headroom', 'auto-hop', 'tall-step', 'low-step', 'clock-step', 'spawn-highest', 'walled-tunnels', 'low-vault',
   'train-ignores-her', 'train-ignores-pets', 'train-ignores-npcs', 'platform-holds-train', 'pets-count-aboard', 'pets-stay-out', 'child-left-on-line',
   'ghost-train', 'frozen-train', 'train-ignores-on-top', 'train-blind-mid-jump', 'train-ignores-her-line', 'no-hold', 'riders-ghosts', 'riders-push-her',
@@ -701,18 +702,7 @@ const runOf = (x: number, z: number): SpaceRun | undefined => spaceRuns.find((ru
     const seat = ofKind('station bench').map((c) => ({ c, e: extentOf(c.collider!) })).sort((a, b) => a.e.maxY - b.e.maxY)[0];
     if (seat) addHull('station bench', [...pointsOf(seat.c.collider!), ...raisedPoints(pointsOf(seat.c.collider!), 0.5)]);
   }
-  if (PROVE === 'low-roof') stepNearGate('castle roof deck');
-  // The review's own control (PR #722): a step kinded as a roof the clause used not to know.
-  if (PROVE === 'reptile-roof') stepNearGate('reptile house roof');
-  if (PROVE === 'every-roof') Object.keys(ROOF_KINDS).forEach((kind, i, all) => stepNearGate(kind, i, all.length));
   if (PROVE === 'low-exhibit') stepNearGate("proof's enclosure");
-  if (PROVE === 'shell-roof') {
-    const spot = clearPatch(gate.x, gate.z, 2, 16, theParkRun.inSpace);
-    if (spot) {
-      addBlock('proof: a step up', spot.x + 1.4, spot.z, 0.7, 0.9, -0.2, 1.0);
-      addBlock('library', spot.x, spot.z, 0.7, 0.9, -0.2, 1.9);
-    }
-  }
   if (PROVE === 'open-edge') {
     for (const c of colliders) if (BOUNDARY_KINDS.has(c.what) && Math.hypot(extentOf(c.collider!).x - gate.x, extentOf(c.collider!).z - gate.z) < 25) physics.remove(c.collider!);
     physics.stepWorld();
@@ -868,12 +858,12 @@ if (inPart('core')) {
  * #722's review: a step kinded `reptile house roof` stayed green).
  */
 if (inPart('core')) {
-  console.log('\n4a. ROOFS — every kind named like a roof is one the census asserts, or says why not:');
+  console.log('\n4a. ROOFS — every kind named like a roof is one the census reports, or says why not:');
   const kinds = [...new Set(everyCollider(physics).map((c) => c.what))].filter((kind) => ROOFISH.test(kind));
   const unclassified = kinds.filter((kind) => !(kind in ROOF_KINDS) && !(kind in CANOPY_KINDS) && !(kind in NOT_ROOF_KINDS));
   say(
     unclassified.length === 0,
-    `${kinds.length} kinds named like a roof in the built park and its buildings: ${kinds.filter((kind) => kind in ROOF_KINDS).length} roofs the census asserts, ${kinds.filter((kind) => kind in CANOPY_KINDS).length} open-air canopies (ordinary tops), ${kinds.filter((kind) => kind in NOT_ROOF_KINDS).length} not roofs, with their reasons${unclassified.length ? ` — and ${unclassified.length} neither: ${unclassified.join(', ')}` : ''}`,
+    `${kinds.length} kinds named like a roof in the built park and its buildings: ${kinds.filter((kind) => kind in ROOF_KINDS).length} roofs the census reports, ${kinds.filter((kind) => kind in CANOPY_KINDS).length} open-air canopies (ordinary tops), ${kinds.filter((kind) => kind in NOT_ROOF_KINDS).length} not roofs, with their reasons${unclassified.length ? ` — and ${unclassified.length} neither: ${unclassified.join(', ')}` : ''}`,
   );
   note(`clause 4a: and ${Object.keys(SHELL_KINDS).length} building shells (${Object.keys(SHELL_KINDS).join(', ')}) are a roof wherever she stands on one more than ${SHELL_ROOF_LIFT} m over the ground — their walls, roof and door steps are one solid`);
 }
@@ -946,9 +936,11 @@ if (SKIP_CENSUS) {
     for (const [kind, entry] of [...byKind].sort((a, b) => b[1].walk + b[1].jump - (a[1].walk + a[1].jump)).slice(0, 40)) {
       console.log(`    ${String(entry.walk + entry.jump).padStart(6)}  ${kind.padEnd(34)} [walk ${entry.walk}, jump ${entry.jump}]  ${run.link(entry.example)}`);
     }
-    // Roofs and enclosures: the places themselves.
+    // Roofs and enclosures: the places themselves. A roof is hers to reach
+    // (Jim, 12 Dec 2026, in the header): said, never failed — a trap on one is
+    // the get-back clauses' below, standing over nothing drawn is clause 2's.
     const roofs = result.stands.filter((s) => roofAt(s.on, s.at) !== null);
-    say(roofs.length === 0, `${run.name}: no roof reached${roofs.length ? ` — ${roofs.length}: ${[...new Set(roofs.map((s) => `${roofAt(s.on, s.at)} (${s.on.what})`))].join(', ')}, e.g. ${run.link(roofs[0]!.at)}` : ''}`);
+    if (roofs.length) note(`${run.name}: ${roofs.length} place(s) on a roof — reachable, so hers (Jim, 12 Dec 2026), asserted only as every place is (gets back, drawn under her): ${[...new Set(roofs.map((s) => `${roofAt(s.on, s.at)} (${s.on.what})`))].join(', ')}, e.g. ${run.link(roofs[0]!.at)}`);
     const canopies = result.stands.filter((s) => s.on.what in CANOPY_KINDS);
     if (canopies.length) note(`${run.name}: ${canopies.length} place(s) on an open-air canopy — ordinary tops (Jim, 19 Oct 2026), not escapes: ${[...new Set(canopies.map((s) => CANOPY_KINDS[s.on.what]))].join(', ')}, e.g. ${run.link(canopies[0]!.at)}`);
     const exhibits = result.stands.filter((s) => isEnclosure(s.on.what));
