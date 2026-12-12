@@ -463,12 +463,23 @@ export function castleExitBand(): PortalBand {
  * castle's own roof (seed 5: 8.4 m over its curtain wall), so climbing out of it
  * put her on the castle's roof and towers — places with nothing to do on them,
  * and no way down but a jump (check:solids clause 4: 2149 of them). The band
- * catches her inside the chute, before its end is under her feet.
+ * catches her inside the chute, before its end is under her feet. Jim again,
+ * 12 Dec, having climbed it: *"you appear near the lift, not near the slide
+ * when getting to the top"* — so she arrives by the slide's own top on the roof
+ * garden ({@link Building.arriveFromTheSlide}), not at the lift.
  */
 const SLIDE_TOP_INSIDE = 1.5;
 const SLIDE_TOP_PAST = 1;
 /** How far off the chute's floor at its top she may be and still be climbing through it, metres: the front door's figure. */
 const SLIDE_TOP_STOREY = 1.6;
+/** How near the slide's boarding pad on the roof garden (`SLIDE_PLAN.entryX/entryZ`) she boards it, metres. */
+const SLIDE_BOARD_RADIUS = 1.9;
+/**
+ * How far outside {@link SLIDE_BOARD_RADIUS} she stands, metres, having climbed
+ * up the chute: clear of the pad's reach, and her body (0.62 m round) still
+ * clear of the roof mouth's inboard end, 1.6 m behind the pad.
+ */
+const SLIDE_CLIMB_OUT_CLEAR = 0.6;
 
 /**
  * **The top of the ginormous slide, as a door** — crossed climbing up the
@@ -1703,13 +1714,19 @@ export class Building implements GameSystem {
   }
 
   /**
-   * **In at the top of the slide** — onto the top floor, where the lift lets
-   * everyone off (`liftRide.ts`'s step-out: `LIFT_STAND_X`, `LIFT_DOOR_Z`,
-   * facing `LIFT_OUT_YAW`), as if she had just ridden it up. Through
-   * {@link stepThroughDoor}, the front door's and the lift's own arrival.
+   * **In at the top of the slide** — onto the roof garden, by the slide's own
+   * top there, as if she had just climbed out of it (Jim, 12 Dec 2026: *"you
+   * appear near the lift, not near the slide when getting to the top"*). The
+   * roof's slide mouth runs out from its boarding pad along +Z, over the
+   * parapet (`Shell.ts`'s `buildSlideMouth`), so climbing out of it is stepping
+   * back off its inboard end, towards −Z, and facing that way: the chute
+   * behind her. She stands {@link SLIDE_CLIMB_OUT_CLEAR} outside the pad's
+   * boarding reach, so arriving can never board the slide and send her
+   * straight back down it. Through {@link stepThroughDoor}, the front door's
+   * own arrival; her companions follow as through any door.
    */
   private arriveFromTheSlide(): void {
-    this.stepThroughDoor(CASTLE_ROOF, LIFT_STAND_X, LIFT_DOOR_Z, LIFT_OUT_YAW);
+    this.stepThroughDoor(CASTLE_ROOF, SLIDE_PLAN.entryX, SLIDE_PLAN.entryZ - (SLIDE_BOARD_RADIUS + SLIDE_CLIMB_OUT_CLEAR), Math.PI);
   }
 
   /**
@@ -2119,7 +2136,7 @@ export class Building implements GameSystem {
 
     const localX = player.position.x - floor.originX;
     const localZ = player.position.z - floor.originZ;
-    if (near(localX, localZ, SLIDE_PLAN.entryX, SLIDE_PLAN.entryZ, 1.9)) {
+    if (near(localX, localZ, SLIDE_PLAN.entryX, SLIDE_PLAN.entryZ, SLIDE_BOARD_RADIUS)) {
       this.startGiantSlide(player);
     }
   }
