@@ -60,15 +60,24 @@ slide faster (less friction/air), check she stays in the chute on 16 parks.
 ## Jim's preview feedback, 11 Dec: rim not solid, and lower (12 Dec)
 - Walk-through cause: wall+rim collider was in KEEPS_IN group (balls and
   sliders only). Group deleted from Physics.ts; wall+rim are ordinary solids.
-- Rim top 1.4 -> 0.35 m over the floor (0.9 -> 0.2 over the grass): pit depth
-  0.5 -> 0.15, WALL_HEIGHT 1.1 -> 0.2, RIM_TUBE 0.3 -> 0.15. She steps over it.
+- Final: pit depth 0.5 -> 0.32, WALL_HEIGHT 1.1 -> 0.25, RIM_TUBE 0.3 -> 0.15.
+  Rim top 1.4 -> 0.4 m over the floor (0.9 -> 0.08 over the middle's grass).
+  Why not lower: the lawn round the pit slopes against the pit's plane
+  (-0.29..+0.08 m, park 2); shallower floors poked out of the lawn (lab
+  section 1 caught it on park 0 at depth 0.15).
 - Pile: one jittered hex layer (`layPile`/`pileLattice`), 340 balls (lattice
-  holds 361). Random drops jam at ~half the floor and heap over a low rim.
-- Sweep (16 parks, balls on the grass after landing): old 16, rim 0.58 21,
-  rim 0.40 60, rim 0.35 81. Seed 4: 10 -> 17.
+  holds 361).
+- Balls on the grass after landing, 16 parks: old 16 (0-9), now 48 (0-16);
+  seed 4 10 -> 16. Rim 0.35 gave 81 but its floor poked out; 0.45 gave 16.
 - Paving invariant exempts 'ball pit wall' (low kerb, like the fountain rim).
-- Commits be00e33ee, 6aeca2dfb.
+- Lab (ball-pit.mts) walks in round slide legs/poles beside the rim too.
+- Verified: 16-park ride all land (put down 0.6-5.3 m from middle); lab 0
+  wrong rays on all 16, park 5 24/24 in+out, control fails all 3; tap check
+  park 0 557/557; check:exits OK; test:procgen 2401 pass; tsc OK.
+- Seen, not fixed: seed 4, crowd child Uma on a TrainTrip errand (straight-
+  line steering) wedges between the rim and the chute's mouth, keeps the
+  pile awake (1.0-1.5 ms step) until the errand's 60 s timeout.
+- Commits be00e33ee, 6aeca2dfb, 8c9749444.
 
 ## Left
-- Verify: 16-park ride, ball-pit lab, check:exits, test:procgen, tap check
-  park 0, then preview /slide?seed=4 headless; report to coordinator.
+- Preview /slide?seed=4 headless; report to coordinator; remove worktree.
