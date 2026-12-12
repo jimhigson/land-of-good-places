@@ -172,7 +172,7 @@ question asked is whether the bytes still match.
 | `cart.glb` | `npm run blend:cart` | — | the rail-race cart |
 | `duckbar.glb` | `npm run blend:duckbar` | — | the duck bar |
 | `hotel.glb` | `npm run blend:hotel` | 640 KB | the hotel's 19 interior factories |
-| `bridgeShell.glb` | `pnpm run blend:bridge-shell` | 567 KB | the railway bridge: one canonical model, bent onto every crossing by the game — 14 850 triangles under a 512² grain and normal map, and its far level, 1 316 triangles under a baked 1024×512 colour and normal atlas (#48) |
+| `bridgeShell.glb` | `pnpm run blend:bridge-shell` | 567 KB | the railway bridge: one canonical model, bent onto every crossing by the game — 14 850 triangles under a 512² grain and normal map, and its far level, 1 492 triangles under a baked 1024×512 colour and normal atlas (#48) |
 | `castle.glb` | `npm run blend:castle` | 128 KB | the castle interior, batch 1 — 23 nodes, 4 342 triangles |
 | `gateArch.glb` | `pnpm run blend:gate-arch` | 63 KB | the park's entrance arch — 5 nodes, 2 492 triangles |
 | `reptileHouse.glb` | `pnpm run blend:reptile-house` | 260 KB | the Reptile House's exterior, "Sunny" — 12 nodes, 10 424 triangles |
@@ -1005,7 +1005,10 @@ regenerated.
   4225, inner face 1695, voussoirs 1622, barrel 1375, quoins 292, keystones 83.
 - **Its far level**, `bridge-far`, built in the same run: the same envelope
   thinned to 1 cm (`FAR_CHORD_TOLERANCE`) — the arch ring, the coping line and
-  the ramps stay geometry, one closed piece — unrolled into one atlas by the
+  the ramps stay geometry, one closed piece, with an edge loop on its outer
+  faces at the road bed's height, where the game's bend stands the wall up
+  along the planet's up (#891; without it the crease turned 1 cm slivers over
+  on every bridge, 11 Dec 2026) — unrolled into one atlas by the
   same unrolling the model up close is textured by, and the model up close
   baked onto it in Cycles (colour, and a tangent normal map of the grooves).
   25 texels a metre. `src/world/train/bridgeLod.ts` draws it once the

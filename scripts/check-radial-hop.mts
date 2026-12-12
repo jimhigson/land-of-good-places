@@ -31,11 +31,14 @@
  *   bare world: these rows are the rim's leans, not its wall.)
  * - **A deck 3 m over the grass**, at the planet's radii: the same hop off
  *   something that is not the terrain.
- * - **Long frames**: the same standing hop at 30 and 12 fps, out to 45.5°.
+ * - **Long frames**: the same standing hop at 30 fps, out to 45.5°. Only
+ *   frame rates the game targets (30 fps and up; the target is 120): Jim,
+ *   11 Dec 2026, *"I don't care about 12fps nonsense"* — the 12 fps rows
+ *   were deleted, and the walk off the box top moved from 12 to 30 fps.
  * - **A hop landing on the run** comes down on the ground — not in it, not
- *   over it — and keeps her going, outward and inward, at 60, 30 and 12 fps.
+ *   over it — and keeps her going, outward and inward, at 60 and 30 fps.
  * - **A box top landed on running inward** keeps her speed, and she walks off
- *   it inward at 12 fps (two faults #842's review found in the old engine).
+ *   it inward at 30 fps (two faults #842's review found in the old engine).
  *
  * ## Proved red
  *
@@ -94,8 +97,8 @@ interface Hop {
 /**
  * Where her take-off column falls in a cell of the laid ground, metres from a
  * vertex. Not on one: a capsule landing at 12 fps square on a mesh vertex
- * slips about a centimetre in a fixed direction (a contact artefact of the
- * triangle mesh, reported on #891, and measured every run below) — a thing
+ * slipped about a centimetre in a fixed direction (a contact artefact of the
+ * triangle mesh, reported on #891; 12 fps is no longer run) — a thing
  * about the mesh, not about which way up is, and it would otherwise be read
  * as the radial drift this check exists for.
  */
@@ -224,20 +227,14 @@ note('');
 note(`A deck ${DECK_HEIGHT} m over the grass, at the planet's radii:`);
 for (const d of RADII) judge('deck    bearing   0', d, 0, true, 60, DECK_HEIGHT);
 note('');
-note('Long frames — the same standing hop at 30 and 12 fps:');
-for (const fps of [30, 12]) {
+note('Long frames — the same standing hop at 30 fps:');
+for (const fps of [30]) {
   for (const deg of [0, 15, 26, 45.5]) {
     const x = GROUND_SPHERE_RADIUS * Math.sin((deg * Math.PI) / 180);
     judge(`${String(fps).padStart(2)} fps   ${String(deg).padStart(4)} deg  `, x, 0, true, fps);
   }
 }
 
-// Measured, not asserted: the same 12 fps hop with her column square on a
-// mesh vertex (see OFF_VERTEX). Said every run so the number stays visible.
-{
-  const onVertex = hopAt(0, 0, 12, 0, 0);
-  note(`  (not asserted) 12 fps hop landing square on a mesh vertex at the origin: settles ${onVertex.drift.toFixed(4)} m from where she took off`);
-}
 
 // ---------------------------------------------------------------------------
 // A hop landing on the run comes down on the ground, and keeps her going.
@@ -316,7 +313,7 @@ for (const [label, dir] of [['outward', 1], ['inward ', -1]] as const) {
   for (const sprint of [true, false]) {
     const cells: string[] = [];
     let bad = false;
-    for (const fps of [60, 30, 12]) {
+    for (const fps of [60, 30]) {
       const control = runningHeight(fps, dir, sprint);
       let low = Infinity;
       let high = -Infinity;
@@ -364,7 +361,7 @@ for (const [label, dir] of [['outward', 1], ['inward ', -1]] as const) {
 // stopped by the corner and she is set on the top. Counted here, with the speed
 // she has three frames on, and NOT asserted.
 //
-// And standing on that top 26 and 28.5 deg out and walking inward at 12 fps,
+// And standing on that top 26 and 28.5 deg out and walking inward at 30 fps,
 // she must get off.
 note('');
 note(
@@ -388,7 +385,7 @@ for (const deg of [0, 15, 26, 28.5]) {
   for (const sprint of [false, true]) {
     const cells: string[] = [];
     let bad = false;
-    for (const fps of [60, 30, 12]) {
+    for (const fps of [60, 30]) {
       let onTop = 0;
       let caught = 0;
       let kept = Infinity;
@@ -442,6 +439,8 @@ for (const deg of [0, 15, 26, 28.5]) {
     note(`  ${String(deg).padStart(4)} deg ${sprint ? 'sprint' : 'walk  '}: ${cells.join(', ')}${bad ? '   <-- FAILED' : ''}`);
   }
 }
+/** The walk off the top's frame rate: 30 fps, the lowest the game targets. */
+const WALK_OFF_FPS = 30;
 for (const deg of [26, 28.5]) {
   const cx = GROUND_SPHERE_RADIUS * Math.sin((deg * Math.PI) / 180);
   const { physics, box } = boxWorld(cx);
@@ -451,20 +450,20 @@ for (const deg of [26, 28.5]) {
   const her = new RealPlayer(physics, over.x, over.z);
   const top = physics.groundBelow(over.x, over.y, over.z, 6);
   if (top) her.teleportTo(top.x, top.y, top.z);
-  her.step(1 / 12, 0, 0, false);
+  her.step(1 / WALK_OFF_FPS, 0, 0, false);
   const startedOnTop = her.insides.body.ground?.handle === box.handle;
   let blocked = 0;
   let off = -1;
-  for (let frame = 0; frame < 24; frame += 1) {
-    her.step(1 / 12, -1, 0, false);
+  for (let frame = 0; frame < WALK_OFF_FPS * 2; frame += 1) {
+    her.step(1 / WALK_OFF_FPS, -1, 0, false);
     if (her.insides.blocked) blocked += 1;
     if (off < 0 && inBoxFrame(box, her.position.x, her.position.y, her.position.z).x < -BOX_HALF - 0.7) off = frame;
   }
   const bad = !startedOnTop || off < 0 || blocked > 2;
   if (bad) failed = true;
   note(
-    `  walking inward off the top, ${deg} deg, 12 fps: ${startedOnTop ? '' : 'DID NOT START ON THE TOP, '}` +
-      `${off >= 0 ? `off at frame ${off}` : 'NEVER GOT OFF in 2 s'}, blocked ${blocked} of 24 frames` +
+    `  walking inward off the top, ${deg} deg, ${WALK_OFF_FPS} fps: ${startedOnTop ? '' : 'DID NOT START ON THE TOP, '}` +
+      `${off >= 0 ? `off at frame ${off}` : 'NEVER GOT OFF in 2 s'}, blocked ${blocked} of ${WALK_OFF_FPS * 2} frames` +
       (bad ? '   <-- FAILED' : ''),
   );
 }

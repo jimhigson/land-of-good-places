@@ -169,7 +169,14 @@ export class CrowdBody {
         body.velocity.set(0, 0, 0);
         return;
       }
-      if (speed >= STILL && this.quickStep(vx, vz, speed, dt)) {
+      // **Only a step no longer than its own radius is taken without a
+      // sweep**: anything solid it could cross in so short a step overlaps
+      // the body where the step ends, and `restsAt` refuses it there. A
+      // longer one is the controller's swept move. Asked 700 m/s for one
+      // frame (a companion aimed at its place 25 m on round a bend of her
+      // line, check:tap-dash, 12 Dec 2026, seed 5), a pet took the whole
+      // 23 m as one quick step, through the side of a railway bridge.
+      if (speed >= STILL && speed * dt <= this.shape.radius && this.quickStep(vx, vz, speed, dt)) {
         CrowdBody.counts.quick += 1;
         this.resting = true;
         return;

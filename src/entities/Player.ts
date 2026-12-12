@@ -1542,14 +1542,30 @@ export class Player implements GameSystem {
     // carried her and in the direction it went. A wall takes speed away and
     // never adds it. Mostly taken away is {@link blocked}: a dash
     // (`TapNavigator`) walks until it is past whatever she met.
+    //
+    // **Back to a plan walk by undoing how the body laid it**, not by dropping
+    // its height. The body lays her plan walk onto the ground along her up
+    // (`CharacterBody.move`), which shortens the part of it along the way up
+    // leans; dropping the height of what it moved did not lengthen that part
+    // back, so every frame the part *across* the lean grew against it — by
+    // 1/cos² of her lean a frame, double at 45°. Out at the rim, pushed
+    // straight down a steep deck, she flew off it and drifted 3 m sideways
+    // in the air, off its side (check:deck-fallthrough, 60 fps). The plan walk
+    // that lays onto what she moved is that move less as much of up as cancels
+    // its height: exactly the walk the body was given, when nothing turned it.
     this.blockedValue = false;
     if (dt > 0) {
-      const moved = body.velocity.length();
-      const across = Math.hypot(body.velocity.x, body.velocity.z);
+      const walked = body.velocity;
+      const moved = walked.length();
       this.blockedValue = speedBefore > 1 && moved < speedBefore * 0.5;
       if (moved <= speedBefore + 1e-6) {
+        const up = body.up;
+        const unlay = Math.abs(up.y) > 0.1 ? walked.y / up.y : 0;
+        const planX = walked.x - up.x * unlay;
+        const planZ = walked.z - up.z * unlay;
+        const across = Math.hypot(planX, planZ);
         const scale = across > 1e-9 ? moved / across : 0;
-        this.velocity.set(body.velocity.x * scale, 0, body.velocity.z * scale);
+        this.velocity.set(planX * scale, 0, planZ * scale);
       }
     }
 

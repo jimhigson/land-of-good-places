@@ -1304,6 +1304,7 @@ export function wallTopFace(run: WallRun): {
   const stone = run.kind === 'stone';
   if (stone) placeCoping(run, pose);
   else placeWoodBoards(run, pose);
+  // flat-ok: the board's/coping's own local +Y, carried into the world by its pose
   const up = new Vector3(0, 1, 0).applyQuaternion(pose.quaternion);
   return {
     centre: pose.position.clone().addScaledVector(up, stone ? COPING_HEIGHT / 2 : run.height / 2),

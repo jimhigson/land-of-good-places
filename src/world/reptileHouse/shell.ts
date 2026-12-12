@@ -96,8 +96,17 @@ export function worldToFacade(frame: FacadeFrame, x: number, z: number): { along
   };
 }
 
-/** The front door's walk-through band, from the back wall out to the doormat. */
-export function reptileEntryBand(frame: FacadeFrame): PortalBand {
+/**
+ * The front door's walk-through band, from the back wall out to the doormat.
+ * Its `y` is the floor it sits on (`PortalBand.y`, the same-storey test),
+ * `levelAt` its middle: the ground there in the park. It was a constant 0, the
+ * forecourt's floor, while the park's reptile house stands on the sphere 8 m
+ * and more below that — so every same-storey test in the park put its door on
+ * another storey, and a run-and-jump landing in the mouth (which takes her in,
+ * `bandWalkedThrough` being in plan) was censused as a place she could not get
+ * back from (check:solids clause 4, 11 Dec 2026).
+ */
+export function reptileEntryBand(frame: FacadeFrame, levelAt: (x: number, z: number) => number): PortalBand {
   const centreAlong = (REPTILE_BACK_WALL_ALONG + REPTILE_DOOR_BAND_OUTER) / 2;
   const centre = facadeToWorld(frame, centreAlong, 0);
   return {
@@ -107,7 +116,7 @@ export function reptileEntryBand(frame: FacadeFrame): PortalBand {
     halfAlong: (REPTILE_DOOR_BAND_OUTER - REPTILE_BACK_WALL_ALONG) / 2,
     halfAcross: REPTILE_ARCH_WIDTH / 2,
     yaw: frame.yaw,
-    y: 0,
+    y: levelAt(centre.x, centre.z),
     ownZoneId: 'reptile-entrance',
   };
 }
