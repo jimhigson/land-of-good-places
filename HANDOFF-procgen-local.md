@@ -111,3 +111,7 @@ Ask: paving keeps out of the pit's footprint + a small margin, nudged at placeme
 - PR #897 conflict to expect: it makes the rim RIM_RING/RIM_TUBE locals in BallPit.ts (tube 0.15); whoever
   merges second moves them to layout.ts's BALL_PIT_RIM_*.
 - Running: `LGP_SOLVE_ALL=1 LGP_LANES=6 pnpm run build:parks -- --force` (log in scratch pit/solve-all.log).
+- First run died after 39 min: seed 2 restart 0's probe ran past the 30 min probe timeout under 6-lane load
+  (a ProbeFailed `hung` aborts the whole build:parks). Seed 4 restart 0 used its 24M budget in 1358 s (slide
+  16.0M) — the same give-up its old restart 0 had. Relaunched with `LGP_PARK_TIMEOUT_MS=3600000` (harmless
+  switch), log pit/solve-all-2.log. Old parks needed up to 9 restarts (4, 13), so expect hours.
