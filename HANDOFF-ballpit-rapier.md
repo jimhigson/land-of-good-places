@@ -131,8 +131,22 @@ slide faster (less friction/air), check she stays in the chute on 16 parks.
   (checked by parsing the regex: balls-3, fairy-bulb ignored; fairy-lights,
   fairy-pole, ball-pit not). Scripts identical to #896's. tsc OK.
 
+- CI on 66ab7f6a6 (run 49028648542): 49 pass, red only shards 18 and 19,
+  both #896's:
+  - 18 check:collider-fit: NEW side|fairy light pole 0.621 m, seed 7.
+    measure-collider-fit seed 7 gives identical fairy-pole numbers on #896
+    alone (515fc1f1d) and on the combination. #896 has since pushed
+    e04d811f0/20ad072c4 (side drift against the solid's own up, baseline
+    re-taken), not merged here.
+  - 19 check:tap-dash: seeds 9, 13 dash 4.40/4.73 s (> 4.35): identical on
+    #896 alone. Seed 5 pets 37.43 m on a 191.5 m route that only my branch
+    draws (the pit changes NavGrid's random pairs); pinned on #896 alone the
+    same route gives 37.43 m (1/60), 13.06 m (1/30). Pet stuck at the
+    railway bridge (24.1, -14.4) 0.6 s, leashed to near her, then flung
+    29 m back in 0.25 s to (21.4, -21.2) beside the bridge. #896's
+    companion code (its 42efe1082 handoff is this bridge).
+
 ## Left
-- Watch #897 CI on 66ab7f6a6 (CI runs one at a time repo-wide; queued
-  behind main and #896); report red shards and whose. This handoff commit
-  is local until CI finishes (a push cancels the run).
+- Nothing of mine is red. Head is a handoff-only [skip ci] commit; CI'd
+  sha is 66ab7f6a6.
 - Remove worktree.
