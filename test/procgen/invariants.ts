@@ -2038,6 +2038,96 @@ const noDrawnPavingUnderASolid: Invariant = (facts) => {
   return complaints;
 };
 
+/** The nearest point of triangle abc to (px, pz), in plan: `[distance, x, z]`. */
+function nearestOnTriangle(
+  px: number, pz: number,
+  ax: number, az: number, bx: number, bz: number, cx: number, cz: number,
+): readonly [number, number, number] {
+  const side = (ux: number, uz: number, vx: number, vz: number, wx: number, wz: number): number =>
+    (vx - ux) * (wz - uz) - (vz - uz) * (wx - ux);
+  const d1 = side(ax, az, bx, bz, px, pz);
+  const d2 = side(bx, bz, cx, cz, px, pz);
+  const d3 = side(cx, cz, ax, az, px, pz);
+  if (!((d1 < 0 || d2 < 0 || d3 < 0) && (d1 > 0 || d2 > 0 || d3 > 0))) return [0, px, pz];
+  let best: readonly [number, number, number] = [Infinity, px, pz];
+  for (const [ux, uz, vx, vz] of [[ax, az, bx, bz], [bx, bz, cx, cz], [cx, cz, ax, az]] as const) {
+    const dx = vx - ux;
+    const dz = vz - uz;
+    const length = dx * dx + dz * dz;
+    const t = length < 1e-12 ? 0 : Math.max(0, Math.min(1, ((px - ux) * dx + (pz - uz) * dz) / length));
+    const x = ux + dx * t;
+    const z = uz + dz * t;
+    const d = Math.hypot(px - x, pz - z);
+    if (d < best[0]) best = [d, x, z];
+  }
+  return best;
+}
+
+/**
+ * **No drawn paving runs into the ball pit** — over its rim or into the hole
+ * inside it, the pit's drawn reach (`BALL_PIT_REACH`, the rim's outer edge).
+ * Measured off the built `path-surface` and `path-kerb` triangles, so a
+ * ribbon, its kerb, a junction apron and a door apron all count, exactly: the
+ * nearest point of any of them to the pit's middle.
+ *
+ * With the pit's rim down to a kerb a child steps over (#897), paving across
+ * it is a sandy band through the balls. On 12 Dec 2026 every one of the
+ * sixteen parks had some, 1.29-6.20 m from the middle against a 6.70 m rim:
+ * the slide exit's spur on most (the exit stood only 1.2 m past the pit's
+ * edge, and a spur arriving along the rim laid its kerb under it), a desire
+ * street straight through the middle on park 11. The generator keeps the
+ * paving off it as it keeps off a booth (`paths.ts`'s `distanceToBuiltSolids`)
+ * and stands the slide's exit far enough out to be reached from any side.
+ */
+const pavingKeepsOutOfTheBallPit: Invariant = (facts) => {
+  const meshes = drawnPathLayers(facts);
+  if (typeof meshes === 'string') return [meshes];
+  const { pitX, pitZ, pitReach } = facts.slideLanding;
+  if (!Number.isFinite(pitX) || !Number.isFinite(pitZ) || !(pitReach > 0)) {
+    return [`the ball pit has no usable place to measure from: (${pitX}, ${pitZ}) reaching ${pitReach} m`];
+  }
+  let nearest = Infinity;
+  let at: readonly [number, number] = [Number.NaN, Number.NaN];
+  let by = '';
+  let triangles = 0;
+  for (const mesh of meshes) {
+    const position = mesh.geometry.getAttribute('position');
+    const index = mesh.geometry.getIndex();
+    const owners = mesh.userData['vertexOwners'] as Int32Array | undefined;
+    const names = (mesh.userData['ownerNames'] as string[] | undefined) ?? [];
+    const count = index ? index.count : position.count;
+    const vertex = (slot: number): number => (index ? index.getX(slot) : slot);
+    for (let slot = 0; slot + 2 < count; slot += 3) {
+      const a = vertex(slot);
+      const b = vertex(slot + 1);
+      const c = vertex(slot + 2);
+      triangles += 1;
+      const [d, x, z] = nearestOnTriangle(
+        pitX, pitZ,
+        position.getX(a), position.getZ(a),
+        position.getX(b), position.getZ(b),
+        position.getX(c), position.getZ(c),
+      );
+      if (d >= nearest) continue;
+      nearest = d;
+      at = [x, z];
+      const owner = owners?.[a] ?? 0;
+      by = `${mesh.name} of ${owner >= 0 ? (names[owner] ?? `route ${owner}`) : `paving owner ${owner} (the plaza or an apron)`}`;
+    }
+  }
+  process.stderr.write(
+    `  pavingKeepsOutOfTheBallPit: ${triangles} paving triangles on seed ${facts.seed}; the nearest, ${by}, ` +
+      `comes ${nearest.toFixed(2)} m from the ball pit's middle, whose rim reaches ${pitReach.toFixed(2)} m\n`,
+  );
+  if (triangles === 0) return ['no drawn paving triangle was measured — this measured nothing'];
+  return nearest < pitReach
+    ? [
+        `drawn paving (${by}) runs into the ball pit: ${nearest.toFixed(2)} m from its middle at ${fmt(at)}, ` +
+          `inside its rim's ${pitReach.toFixed(2)} m`,
+      ]
+    : [];
+};
+
 /**
  * **No drawn paving lies outside the park.** Every paved cell of the drawn
  * `path-surface` and `path-kerb` stands inside the boundary
@@ -14407,6 +14497,7 @@ const INVARIANTS: readonly (readonly [string, Invariant])[] = [
   ['every doormat in the park can be walked to from the gate', everyDoormatIsReachableFromTheGate],
   ['the drawn paving runs from the gate all the way to every door', drawnPavingReachesEveryDoor],
   ['no drawn paving lies under a building, a booth or the boundary wall', noDrawnPavingUnderASolid],
+  ['no drawn paving runs into the ball pit', pavingKeepsOutOfTheBallPit],
   ['no drawn paving lies outside the park', noDrawnPavingOutsideThePark],
   ["no drawn paving lies inside the railway's fences unless a bridge carries it", noDrawnPavingInTheRailCorridor],
   ["every keychain keyring's stand point is standable and reachable", keychainStallStandIsUsable],

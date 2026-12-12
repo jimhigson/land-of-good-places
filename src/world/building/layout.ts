@@ -1764,5 +1764,19 @@ export const BALL_PIT_DEPTH = 0.5;
 export const BALL_PIT_WALL_FOOT_RADIUS = BALL_PIT_RADIUS + 0.45;
 export const BALL_PIT_WALL_TOP_RADIUS = BALL_PIT_RADIUS + 0.35;
 export const BALL_PIT_WALL_SIDES = 40;
+/**
+ * The rim: a ring this far from the pit's middle, its tube this thick, on top
+ * of the wall (`BallPit`). Its outer edge is the furthest out the pit draws.
+ */
+export const BALL_PIT_RIM_RING = BALL_PIT_RADIUS + 0.4;
+export const BALL_PIT_RIM_TUBE = 0.3;
+/**
+ * **How far the ball pit reaches from its middle, as drawn**: the rim's outer
+ * edge. Paving keeps off it as it keeps off a booth (`paths.ts`'s
+ * `distanceToBuiltSolids`, by `BUILT_SOLID_MARGIN`), and the slide's exit
+ * stands far enough out that its spur reaches it from any side without
+ * crossing it (`procgen/world/slide/solve.ts`'s `planExit`).
+ */
+export const BALL_PIT_REACH = BALL_PIT_RIM_RING + BALL_PIT_RIM_TUBE;
 /** Live, like the pit's position: rebound by {@link bindCastlePlacement}. */
 export let BALL_PIT_FLOOR_Y = Number.NaN;

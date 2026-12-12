@@ -1557,6 +1557,8 @@ export interface ParkFacts {
     readonly pitX: number;
     readonly pitZ: number;
     readonly pitRadius: number;
+    /** How far the pit reaches from its middle as drawn — its rim's outer edge (`BALL_PIT_REACH`). */
+    readonly pitReach: number;
   };
   /**
    * Pairs of plot ids the manifest deliberately puts close together, so the
@@ -2894,7 +2896,7 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
   const { slideLandingSpot } = await import('../../src/world/slide/landing.ts');
   // Dynamic because *this* one is seeded — `layout.ts` resolves a placement out
   // of the manifest at module load. `slide/landing.ts` above is not, on purpose.
-  const { BALL_PIT_RADIUS, BALL_PIT_X, BALL_PIT_Z } = await import(
+  const { BALL_PIT_RADIUS, BALL_PIT_REACH, BALL_PIT_X, BALL_PIT_Z } = await import(
     '../../src/world/building/layout.ts'
   );
   // The height she stands at, at (x, z): a bridge's deck, else the park's own
@@ -2920,6 +2922,7 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
       pitX: BALL_PIT_X,
       pitZ: BALL_PIT_Z,
       pitRadius: BALL_PIT_RADIUS,
+      pitReach: BALL_PIT_REACH,
     };
   })();
 

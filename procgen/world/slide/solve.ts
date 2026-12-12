@@ -2,6 +2,7 @@ import { CORRIDOR_RADIUS, CRUISER_AIR, CRUISER_LINE, CRUISER_OVERLAP, insideCast
 import { Vector3 } from 'three';
 import {
   BALL_PIT_RADIUS,
+  BALL_PIT_REACH,
   BALL_PIT_X,
   BALL_PIT_Z,
   BUILDING_BASE_Y,
@@ -17,7 +18,10 @@ import {
 import {
   BUILDING_HALF_X,
   BUILDING_HALF_Z,
+  BUILT_SOLID_MARGIN,
+  EXIT_SPUR_WIDTH,
   INTERIOR_HALF_Z,
+  PATH_KERB_OVERHANG,
   PLAYER_RADIUS,
 } from '../../../src/core/constants';
 import { TAU } from '../../../src/core/mathUtils';
@@ -1193,7 +1197,13 @@ function planExit(points: readonly Vector3[]): { exitX: number; exitZ: number } 
     bearings.push((step * TAU) / 24, (-step * TAU) / 24);
   }
   const clearance = PLAYER_RADIUS + 0.5;
-  for (let distance = BALL_PIT_RADIUS + 1.2; distance <= BALL_PIT_RADIUS + 12; distance += 0.5) {
+  // **Out past where the exit's own spur could reach the pit**, arriving from
+  // any side: the pit's drawn reach, the margin paving keeps off it
+  // (`paths.ts`'s `distanceToBuiltSolids`) and the spur's half-width and kerb.
+  // From `BALL_PIT_RADIUS + 1.2` until 12 Dec 2026, where a spur coming in
+  // along the rim laid its kerb under the rim on all sixteen parks.
+  const nearest = BALL_PIT_REACH + BUILT_SOLID_MARGIN + EXIT_SPUR_WIDTH / 2 + PATH_KERB_OVERHANG;
+  for (let distance = nearest; distance <= BALL_PIT_RADIUS + 12; distance += 0.5) {
     for (const offset of bearings) {
       // Out from the pit on the far side from the castle first: that is where a
       // child is facing when they land, and it keeps the exit off the chute.
@@ -1223,8 +1233,8 @@ function planExit(points: readonly Vector3[]): { exitX: number; exitZ: number } 
   // this, and the procgen invariant is the loud way to hear about it long
   // before a child does.
   return {
-    exitX: BALL_PIT_X + Math.cos(fromCastle) * (BALL_PIT_RADIUS + 1.2),
-    exitZ: BALL_PIT_Z + Math.sin(fromCastle) * (BALL_PIT_RADIUS + 1.2),
+    exitX: BALL_PIT_X + Math.cos(fromCastle) * nearest,
+    exitZ: BALL_PIT_Z + Math.sin(fromCastle) * nearest,
   };
 }
 

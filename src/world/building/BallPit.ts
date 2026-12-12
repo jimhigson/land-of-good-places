@@ -19,6 +19,8 @@ import { BALL_PIT_COUNT } from '../../core/constants';
 import {
   BALL_PIT_DEPTH,
   BALL_PIT_RADIUS,
+  BALL_PIT_RIM_RING,
+  BALL_PIT_RIM_TUBE,
   BALL_PIT_WALL_FOOT_RADIUS,
   BALL_PIT_WALL_SIDES,
   BALL_PIT_WALL_TOP_RADIUS,
@@ -182,7 +184,7 @@ export class BallPit {
 
     const rim = castAndReceive(
       new Mesh(
-        new TorusGeometry(BALL_PIT_RADIUS + 0.4, 0.3, 10, 44),
+        new TorusGeometry(BALL_PIT_RIM_RING, BALL_PIT_RIM_TUBE, 10, 44),
         softMaterial(PALETTE.markerPink, 0.6),
       ),
     );

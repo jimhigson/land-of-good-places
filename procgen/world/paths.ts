@@ -1,5 +1,5 @@
 import { distanceToBuiltSolids, BUILT_SOLID_MARGIN } from '../../src/world/paths';
-import { SPUR_PAVED_REACH, WIDEST_SPUR_WIDTH } from '../../src/core/constants';
+import { EXIT_SPUR_WIDTH, SPUR_PAVED_REACH, WIDEST_SPUR_WIDTH } from '../../src/core/constants';
 import { DOORMAT_LEAD } from './parkLayout';
 import { STALL_PLACEMENTS } from '../../src/minigames/stallPlacement';
 import type { AnchorFootprint } from '../../src/world/anchors';
@@ -4540,7 +4540,7 @@ export function* pathGraphSearch(): Generator<number, PathGraph, void> {
   // makes "you can walk away from the bottom of the slide" a thing the park
   // proves on every seed rather than a thing anyone remembered to check.
   for (const plan of [COASTER_PLANS.cruiser, RAIL_RACE_PLAN, SLIDE_PLAN]) {
-    spur(`exit-${plan.name}`, 'exit', plan.exitX, plan.exitZ, plan.exitX, plan.exitZ, 2.2);
+    spur(`exit-${plan.name}`, 'exit', plan.exitX, plan.exitZ, plan.exitX, plan.exitZ, EXIT_SPUR_WIDTH);
     yield (progress += 1);
   }
   spur(
@@ -4550,7 +4550,7 @@ export function* pathGraphSearch(): Generator<number, PathGraph, void> {
     FERRIS_WHEEL_EXIT.z,
     FERRIS_WHEEL_EXIT.x,
     FERRIS_WHEEL_EXIT.z,
-    2.2,
+    EXIT_SPUR_WIDTH,
   );
 
   // The interconnection pass (Jim, PR #286, 18 August 2026, on the grid-

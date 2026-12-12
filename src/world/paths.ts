@@ -7,6 +7,7 @@ import {
   REPTILE_TAIL_REACH,
 } from './reptileHouse/layout';
 import { LIBRARY_EXTERIOR_PLAN } from './library/layout';
+import { BALL_PIT_REACH } from './building/layout';
 import { ARCADE_KEEP_OFF } from './arcade/layout';
 import { BOUNDARY_WALL_COLLISION_HALF, PARK_BOUNDARY } from './boundary';
 import { distanceToBoothBodies } from '../minigames/stallPlacement';
@@ -831,9 +832,10 @@ export function siteFootprint(
  * **How far (x, z) stands from the nearest built solid** a path may not run
  * under — every booth's body (`distanceToBoothBodies`), the hotel tower's
  * shell out to the ends of its doorway jambs, the castle's walls and corner
- * turrets, and the boundary wall — negative inside one. Plan-time owners of the shapes the colliders
+ * turrets, the boundary wall, and the ball pit out to its rim — negative inside one. Plan-time owners of the shapes the colliders
  * are built from; `test/procgen`'s `noDrawnPavingUnderASolid` measures the
- * built park against the colliders themselves.
+ * built park against the colliders themselves, and `pavingKeepsOutOfTheBallPit`
+ * the drawn paving against the pit.
  */
 export function distanceToBuiltSolids(x: number, z: number): number {
   let best = distanceToBoothBodies(x, z);
@@ -892,6 +894,14 @@ export function distanceToBuiltSolids(x: number, z: number): number {
     const outside = Math.hypot(Math.max(along, 0), Math.max(across, 0));
     best = Math.min(best, outside > 0 ? outside : Math.max(along, across));
   }
+  // The ball pit: no collider a path runs under, but a hole in the lawn with a
+  // rim round it, and paving drawn across it is a sandy band through the balls
+  // (12 Dec 2026, with the rim coming down to a kerb). All sixteen parks laid
+  // some there — the slide exit's spur along or across the rim on most, a
+  // desire street through the middle on park 11. Its drawn reach, rim and all,
+  // is `BALL_PIT_REACH`, the same as the slide's exit is placed from.
+  const pit = PARK_LAYOUT.entries.get('ballPit');
+  if (pit) best = Math.min(best, Math.hypot(x - pit.x, z - pit.z) - BALL_PIT_REACH);
   const castle = PARK_LAYOUT.entries.get('building');
   if (castle) {
     const length = Math.hypot(castle.x, castle.z) || 1;
