@@ -93,3 +93,21 @@ Not finished: the well (needs a union/closure fill, not per piece), the two new 
   moves her out of the sealed cases, so all six read "walks out". They now stand her on the case's own spot.
 - First run (before the control fix): the park sweeps green on both parks at stride 6 and 3; only the six
   instrument controls red. pet-slide and backpack-peek green.
+
+## Ball pit paving (12 Dec) — rule in db471a26a, all 16 parks re-solving
+Ask: paving keeps out of the pit's footprint + a small margin, nudged at placement; re-solve affected parks.
+- Measured (scripts/measure-pit-paving.mts, built paving triangles vs the pit's middle; rim reaches 6.70 m):
+  before, park 0..15 nearest paving = 5.86 6.19 3.87 3.08 5.85 3.44 2.66 5.74 6.00 3.78 5.48 1.29 5.14 4.17
+  5.48 6.20 — **all 16 affected**. Owner: slide exit's spur on 13 (exit stood at BALL_PIT_RADIUS + 1.2 =
+  7.2 m, spur along the rim laid kerb under it), junction aprons at the exit on 10/14, desire-2 through
+  the middle on 11.
+- Rule: `BALL_PIT_REACH` (layout.ts, rim ring + tube; BallPit draws the rim from it).
+  `distanceToBuiltSolids` (src/world/paths.ts) counts the pit, so `routeClearsSolids` (every spur/connector/
+  desire candidate), the plan's `drawnSampleUnderASolid` and `clearOfBooths` (aprons) keep paving
+  `BUILT_SOLID_MARGIN` off the rim. Slide exit (`planExit`) now searched from BALL_PIT_REACH + margin +
+  EXIT_SPUR_WIDTH/2 + kerb (8.475 m) so its spur can arrive from any side. `EXIT_SPUR_WIDTH` = 2.2 in constants.
+- Invariant `pavingKeepsOutOfTheBallPit` (in INVARIANTS, so acceptance too). Red on old parks: park 1 6.19 m,
+  park 11 1.29 m (run-park-invariants, LGP_ONLY='ball pit').
+- PR #897 conflict to expect: it makes the rim RIM_RING/RIM_TUBE locals in BallPit.ts (tube 0.15); whoever
+  merges second moves them to layout.ts's BALL_PIT_RIM_*.
+- Running: `LGP_SOLVE_ALL=1 LGP_LANES=6 pnpm run build:parks -- --force` (log in scratch pit/solve-all.log).
