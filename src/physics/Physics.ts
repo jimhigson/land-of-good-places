@@ -782,20 +782,10 @@ export class Physics {
     const step = BUILDING_STEP_UP;
     const floor = this.floorBelow(shape, x + up.x * step, y + up.y * step, z + up.z * step, step * 2, asking);
     if (floor === null) return null;
-    return this.fitsLetDown(shape, floor, asking) ? floor : null;
-  }
-
-  /**
-   * **Does a body {@link floorBelow} has just let down at `floor` fit there?**
-   * The question `fitsAt` asks, for a caller that did its own drop: measured
-   * ({@link clearAt}'s `measured`), from half a skin higher. The yes/no
-   * overlap alone says no a millimetre out — on the castle's leaning
-   * courtyard floor a body let down 0.0100 m off it "met" it at every
-   * half-metre, so a census could not walk a step there (12 Dec 2026).
-   */
-  fitsLetDown(shape: BodyShape, floor: { readonly x: number; readonly y: number; readonly z: number }, asking: Asking = {}): boolean {
-    const up = upFor(floor.x, floor.y, floor.z, new Vector3());
-    return this.clearAt(shape, floor.x + up.x * FIT_PLAY, floor.y + up.y * FIT_PLAY, floor.z + up.z * FIT_PLAY, asking, true);
+    upFor(floor.x, floor.y, floor.z, up);
+    const asked = { x: floor.x + up.x * FIT_PLAY, y: floor.y + up.y * FIT_PLAY, z: floor.z + up.z * FIT_PLAY };
+    if (!this.clearAt(shape, asked.x, asked.y, asked.z, asking, true)) return null;
+    return floor;
   }
 
   /**
