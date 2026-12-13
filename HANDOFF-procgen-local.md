@@ -160,3 +160,20 @@ Ask: paving keeps out of the pit's footprint + a small margin, nudged at placeme
 - Still red: Checks shard 2 check:slide-rider (park 5, beat 5 trackside frame 720 body 0 px, head 12001 px)
   — #897's faster slide on our park 5; reproduced locally. Checks shard 11 check:cull-audit (park 5's rail
   race 8 draws/183,512 tris vs 5/72,698; slide 215,980 vs 214,076) — #792's precedent: re-measure, no headroom.
+- e3f53002d cull-audit re-measured (rail race 8/183,512, slide 19/215,980, mesh-by-mesh note); local exit 0. Pushed
+  with cfb097b32/8c951ce4e (CI run on e3f5300 in flight).
+- CI run on 43ccd23 also red: Checks shard 3 (check:solids core: shop counter (606.4, 594.2) 'stopped / up' at a
+  sprint) and shard 18 (check:solids-park clause 9: 8 coping faces 'stopped her dead', 1 coping unsteady). Both
+  reproduced locally; main passes core locally (same interior; the park changes Rapier's world, so a borderline
+  walk flips). Root causes (scratch trace scripts/check-solids.scratch.mts, untracked):
+  - she slid along the face and ROUND THE END at a 120 fps sprint (counter: ended x 605.36 past its end 606.10;
+    coping (85.7, 31.1) onto the end finial) and that counted as climbing it.
+  - 'stopped' coping faces are not steps from where she is held: rise from her feet 0.645-0.650 (wall at
+    (-26.25,-12.53): the contact body rested on the coping edge 9.4 cm up, standsOn's slimmer body said ground),
+    1.03 (-9.1, 9.7: contact rested 0.50 m up), ~0.69 (wall at (85.65,33.29) on the park rim, up leans 25°:
+    onTopAt's drop came down the far side and rested on the far edge, topAlt 0.435/0.546).
+  Fix in scripts/check-solids.mts clause 9: past the wall's end = held ('stopped'); a refused step is re-measured
+  from where she is held (heldRise: ray down her up onto the wall, radius+0.1 inside the face) and only counts if
+  under BUILDING_STEP_UP-0.05; a note lists the re-measured faces. Controls running: SOLIDS_PROVE=low-step and
+  tall-step on --part=park (logs scratch pit/sp-*.log).
+- Still to root-cause: check:slide-rider (beat 5 trackside frame 720, body 0 px, head 12001 px).
