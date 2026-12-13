@@ -150,3 +150,13 @@ Ask: paving keeps out of the pit's footprint + a small margin, nudged at placeme
     procgen-local-dashctl (#901's two TapNavigator fixes reverted).
   - Checks shard 20, check:collider-fit: 18 kinds NEW/WORSE + 13 loose — all from the re-solved parks (no
     collider code differs from main). #896's precedent: verify the big ones by rays, re-take the baseline.
+- Done locally (not yet pushed while CI run 49152900053 finishes):
+  - cfb097b32 tap-dash pins re-found (seed 0 207.8 m, seed 13 217.1 m, seed 9 263.2 m), each red under a
+    control worktree (procgen-local-dashctl{,-a,-b}: both fixes / hop fix / clear-ahead fix reverted). Real
+    check: fixed exit 0; hop-fix control exit 1 on exactly the seed 0 and 13 pins.
+  - 8c951ce4e collider-fit baseline re-taken (#896's precedent); local exit 0.
+  - Side-found, not fixed: seed 13 (-98.50, 4.24) -> (49.27, 54.00), 193.2 m off-map start, 4.48/4.50 s on
+    the fixed code (not a drawn journey, so CI does not walk it).
+- Still red: Checks shard 2 check:slide-rider (park 5, beat 5 trackside frame 720 body 0 px, head 12001 px)
+  — #897's faster slide on our park 5; reproduced locally. Checks shard 11 check:cull-audit (park 5's rail
+  race 8 draws/183,512 tris vs 5/72,698; slide 215,980 vs 214,076) — #792's precedent: re-measure, no headroom.
