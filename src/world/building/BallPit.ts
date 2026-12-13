@@ -19,7 +19,8 @@ import { castAndReceive, softMaterial } from './parts';
 import { BALL_PIT_COUNT, PLANET_PULL } from '../../core/constants';
 import {
   BALL_PIT_DEPTH,
-  BALL_PIT_RADIUS,
+  BALL_PIT_RIM_RING,
+  BALL_PIT_RIM_TUBE,
   BALL_PIT_WALL_FOOT_RADIUS,
   BALL_PIT_WALL_SIDES,
   BALL_PIT_WALL_TOP_RADIUS,
@@ -80,11 +81,13 @@ const FLOOR_Y = -BALL_PIT_DEPTH;
 const FLOOR_UNDER_LAWN = 0.2;
 /** The floor's radius at its top, where everyone stands. */
 const FLOOR_RADIUS = BALL_PIT_WALL_FOOT_RADIUS + FLOOR_UNDER_LAWN;
-/** How tall the bowl's wall is, from the floor to its top, metres; the rim sits on its top. */
+/**
+ * How tall the bowl's wall is, from the floor to its top, metres; the rim sits
+ * on its top. The rim's ring and tube are `layout.ts`'s `BALL_PIT_RIM_RING` and
+ * `BALL_PIT_RIM_TUBE`: one owner, because how far the rim reaches is also how
+ * far paving keeps off the pit (`BALL_PIT_REACH`).
+ */
 const WALL_HEIGHT = 0.25;
-/** The rim: a ring this far out, its tube this thick, on top of the wall. */
-const RIM_RING = BALL_PIT_RADIUS + 0.4;
-const RIM_TUBE = 0.15;
 /**
  * Facets round the rim's tube: twelve, so a corner of it is its top and no
  * facet lies flat up there. With ten the top was a level band 9 cm wide, 7 cm
@@ -113,7 +116,7 @@ const RIM_TUBE_SIDES = 12;
  * (the old pit 11, 8, 10, 4, 11). The count falls off steeply with the rim:
  * 0.35 over the floor lost 81, 0.45 lost 16, 0.58 lost 21.
  */
-const RIM_TOP = WALL_HEIGHT + RIM_TUBE;
+const RIM_TOP = WALL_HEIGHT + BALL_PIT_RIM_TUBE;
 
 /** How many spots a ball going home tries before it settles into the lowest. */
 const PILE_TRIES = 16;
@@ -232,7 +235,7 @@ export class BallPit {
 
     this.rim = castAndReceive(
       new Mesh(
-        new TorusGeometry(RIM_RING, RIM_TUBE, RIM_TUBE_SIDES, 44),
+        new TorusGeometry(BALL_PIT_RIM_RING, BALL_PIT_RIM_TUBE, RIM_TUBE_SIDES, 44),
         softMaterial(PALETTE.markerPink, 0.6),
       ),
     );
@@ -628,8 +631,8 @@ function bowlRadiusAt(y: number): number {
   // The wall is a polygon: its faces stand at its corners' radius times this.
   const faces = Math.cos(Math.PI / BALL_PIT_WALL_SIDES);
   const wall = (BALL_PIT_WALL_FOOT_RADIUS + (BALL_PIT_WALL_TOP_RADIUS - BALL_PIT_WALL_FOOT_RADIUS) * along) * faces;
-  const rimLow = FLOOR_Y + WALL_HEIGHT - RIM_TUBE;
-  return y + BALL_RADIUS > rimLow ? Math.min(wall, RIM_RING - RIM_TUBE) : wall;
+  const rimLow = FLOOR_Y + WALL_HEIGHT - BALL_PIT_RIM_TUBE;
+  return y + BALL_RADIUS > rimLow ? Math.min(wall, BALL_PIT_RIM_RING - BALL_PIT_RIM_TUBE) : wall;
 }
 
 /** One number in [0, 1) from a 32-bit state (mulberry32's output step). */

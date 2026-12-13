@@ -71,6 +71,50 @@ export function planBridgeFootprints(
 }
 
 
+/**
+ * **The bridge the real search builds when nothing is in its way** — one per
+ * crossing: the first candidate {@link planReal} tries (no lateral shift, the
+ * structural width the path's own paving fixes, both ramps at their full
+ * {@link idealRampRunFor}), with `stoneNear` reaching the masonry's own edge as
+ * `Bridge.footprintNear` does on the built park.
+ *
+ * For the plan's paving screen (`planSolver.ts`'s `illegiblePaving`). The
+ * conservative reservation is padded by the whole lateral-shift budget, so a
+ * street run the built stone does not excuse passed there and was refused
+ * only by the finished park (seeds 6 r1 and 15 r2 in build J, 11 Dec 2026).
+ * This is not a superset of the built stone: a shifted or shortened bridge can
+ * excuse less, and one shifted the other way more. Measured on the 16 shipped
+ * parks it refuses none of them, and it refuses both of those.
+ */
+export function expectedBridgeFootprints(
+  crossings: readonly LevelCrossing[],
+): { covers(x: number, z: number): boolean; stoneNear(x: number, z: number, pad: number): boolean }[] {
+  return crossings.map((crossing) => {
+    const frame = frameFor(crossing);
+    const origin = frame.worldAt(0, 0, 0);
+    const at = frame.pointAt(0);
+    const halfAcross = bridgeRoadHalfFor(crossing) + BRIDGE_WALL_THICKNESS;
+    const ramp = idealRampRunFor(crossing, crossings);
+    const footprint = footprintFromDecision(crossing, {
+      cx: origin.x,
+      cz: origin.z,
+      dirX: at.dirX,
+      dirZ: at.dirZ,
+      acrossX: at.acrossX,
+      acrossZ: at.acrossZ,
+      halfAcross,
+      shift: 0,
+      rampRunPos: ramp,
+      rampRunNeg: ramp,
+    });
+    const toStone = halfAcross - walkHalfFor(crossing);
+    return {
+      covers: (x: number, z: number): boolean => footprint.covers(x, z),
+      stoneNear: (x: number, z: number, pad: number): boolean => footprint.covers(x, z, pad + toStone),
+    };
+  });
+}
+
 // --------------------------------------------------------------------------
 // The late, real pass — genuine backtracking against the built park.
 // --------------------------------------------------------------------------

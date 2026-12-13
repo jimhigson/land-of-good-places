@@ -489,6 +489,9 @@ export const WIDEST_SPUR_WIDTH = 2.8;
  */
 export const SPUR_PAVED_REACH = WIDEST_SPUR_WIDTH / 2 + PATH_KERB_OVERHANG;
 
+/** A ride exit's spur, metres: every ride's put-down spot is joined to the paths by one this wide (`procgen/world/paths.ts`). */
+export const EXIT_SPUR_WIDTH = 2.2;
+
 /**
  * **How far the paving runs on in under a building's door**, metres — past the
  * door's drawn front (the hotel's sliding doors, the foot of the castle's

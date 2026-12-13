@@ -589,8 +589,8 @@ export class Coaster implements GameSystem {
     const pylonSpots: readonly CruiserPylon[] = decideBuilt('pylons', (solver) =>
       solver.cruiserPylons(
         this.route,
-        (x, z, radius) =>
-          physics.groundClear(x, z, radius, KID_HEIGHT) &&
+        (x, z, radius, height) =>
+          physics.groundClear(x, z, radius, height ?? KID_HEIGHT) &&
           !this.train.bridges.some((bridge) => bridge.footprintNear(x, z, radius)),
         this.options.clearTreesNear,
       ),

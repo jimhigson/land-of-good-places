@@ -2,7 +2,7 @@ import { DISABLE_LEGIBILITY_SCREEN, STREET_PITCH, bridgesThatWallPathsIn, drawnE
 import { type PlannedFootprint } from '../../src/world/train/bridgeFootprint';
 import { computeCrossings } from '../../src/world/train/crossings';
 import { longDiagonals, offLatticeStreetRuns } from '../../src/world/pavingLegibility';
-import { planBridgeFootprints } from './train/bridgeSearch';
+import { expectedBridgeFootprints, planBridgeFootprints } from './train/bridgeSearch';
 import { refuseBridgeSiteForPaths } from './train/crossingPlanSolve';
 /**
  * **The park plan's search** — the seven coarse builders the backtracking
@@ -43,7 +43,9 @@ import { type SolvedCrossingSites } from '../../src/world/train/crossingSite';
 import { resetPathsState, type PathGraph } from '../../src/world/paths';
 import { pathGraphSearch, resetPathSearchCaches } from './paths';
 import { screenDrawnPathsForOffSiteCrossings } from './train/crossingScreen';
-import { drawnSamplesFor, firstDrawnFootprint, routeCurve } from '../../src/world/pathGraph';
+import { distanceToDrawnPaving, drawnSamplesFor, firstDrawnFootprint, routeCurve } from '../../src/world/pathGraph';
+import { longestRunWithoutASupportSpot } from './coaster/pylons';
+import { CRUISER_MAX_UNSUPPORTED_SPAN } from '../../src/world/coaster/pylons';
 import { describeDetour, disproportionateDetours, drawnPathPolyline, sideOfRailway, straightLinePassesRide } from '../../src/world/pathDetour';
 import { entranceRoadClaims, ROAD_FEATURE } from '../../src/world/entrance/roadCorridor';
 import { Rng } from '../../src/core/mathUtils';
@@ -51,7 +53,7 @@ import { PARK_BOUNDARY } from '../../src/world/boundary';
 import { BOUNDARY_WALL_COLLISION_HALF } from '../../src/world/Garden';
 import { FENCE_HALF_THICKNESS, FENCE_OFFSET, PLATFORM_LENGTH, STATION_GAP } from '../../src/world/train/clearance';
 import { distanceToRailCorridor, nearestRailDistanceAlong } from '../../src/world/train/plan';
-import { PLAYER_RADIUS } from '../../src/core/constants';
+import { PLAYER_RADIUS, WALKABLE_GAP } from '../../src/core/constants';
 import type { PathSample } from '../../src/world/pathGraph';
 import { NAV_CELL } from '../../src/world/NavGrid';
 import { ARCH_STATIONS, planRailRaceAt } from './railRace/plan';
@@ -809,6 +811,42 @@ function builders(): readonly FeatureBuilder[] {
           { consumed: ['crossings'] },
         );
       }
+      // **The Sky Cruiser can still be held up over this paving.** A post may
+      // not stand on a path, so a loop that flies along a street has nowhere
+      // to put one: build J's seed 7 restart 2 ran 110 m between posts, every
+      // spot from 96 m to 205 m on paving, and the finished park was refused
+      // for it (`skyCruiserStandsOnItsOwnSupports`). Asked here, of the paving
+      // about to be drawn, through the pylon planner's own rules; the loop is
+      // the decision that put the track over the street, so it is re-chosen.
+      yield 0;
+      const cruiserRoute = planPart('cruiser').route;
+      const unsupported = longestRunWithoutASupportSpot(cruiserRoute, (x, z) => distanceToDrawnPaving(drawn, x, z));
+      if (unsupported.length > CRUISER_MAX_UNSUPPORTED_SPAN) {
+        return refusal(
+          `paths: the Sky Cruiser has no spot for a post for ${unsupported.length.toFixed(1)} m from ` +
+            `${unsupported.from.toFixed(1)} m along its loop (bar ${CRUISER_MAX_UNSUPPORTED_SPAN} m) — the paving ` +
+            `runs under it at (${unsupported.x.toFixed(1)}, ${unsupported.z.toFixed(1)})`,
+          { consumed: ['cruiser'] },
+        );
+      }
+      // **The finish rainbow's legs leave a child room to walk past.** The
+      // routers keep off the feet (`paths.ts`'s BLOCKERS), but a fixed route
+      // does not choose where it goes: build J's seed 13 restart 3 ran the
+      // gate approach 0.05 m from three of the race ring's legs, and the
+      // finished park was refused for it (`finishRainbowStandsOnTheGround`).
+      // Asked here with that measure — each leg's centre (`archFeet`, the one
+      // owner) against the drawn paving, needing `WALKABLE_GAP` — on the race
+      // ring, the one that builds its arch. The arch's station is what moves.
+      for (const foot of archFeet(planPart('railRaceBars').plan.raceRing)) {
+        const gap = distanceToDrawnPaving(drawn, foot.x, foot.z);
+        if (gap < WALKABLE_GAP) {
+          return refusal(
+            `paths: a finish rainbow leg at (${foot.x.toFixed(1)}, ${foot.z.toFixed(1)}) comes down ${gap.toFixed(2)} m ` +
+              `from the paving (needs ${WALKABLE_GAP} m)`,
+            { consumed: ['railRaceBars'] },
+          );
+        }
+      }
       // **The drawn paving must read as a grid** — `pathsRunOnGridAxes` and
       // `streetsShareLatticeLines`, asked here of the graph about to be
       // returned through `pavingLegibility.ts`, the one measure those two
@@ -852,7 +890,6 @@ function builders(): readonly FeatureBuilder[] {
       if (stray) {
         return refusal(`paths: ${describeStrayJoin(stray)}`, { consumed: ['layout'], at: { x: stray.x, z: stray.z } });
       }
-      const cruiserRoute = planPart('cruiser').route;
       const detours = disproportionateDetours({
         nodes: graph.nodes,
         edges: graph.edges.map((edge, index) => ({ points: drawnLines[index] as [number, number][], backbone: edge.route.closed })),
@@ -916,10 +953,15 @@ function builders(): readonly FeatureBuilder[] {
  * The first way the graph's drawn paving fails to read as a grid, or null —
  * `pavingLegibility.ts`'s two measures over every paved edge, standing on
  * the planned park with the bridges of the crossings this very graph makes
- * (`computeCrossings` over its own samples; the conservative footprint, the
- * one known before a bridge is built — a superset of the built one's, so
- * this can only ever be looser than the built park's verdict at a bridge,
- * never stricter, and a park the invariants accept is never refused here).
+ * (`computeCrossings` over its own samples).
+ *
+ * The diagonal measure stands on the conservative footprint (a superset of
+ * the built one's, so it can only be looser than the built park there). The
+ * street lattice stands on the bridge the real search builds with nothing in
+ * its way ({@link expectedBridgeFootprints}): the padded reservation excused
+ * street runs the built stone does not, and those parks were refused only
+ * once finished (Jim, 11 Dec 2026: correct as it goes, keep only truly global
+ * rules for the end).
  */
 function* illegiblePaving(
   graph: PathGraph,
@@ -929,23 +971,30 @@ function* illegiblePaving(
   // Four pieces, not one: together they measured 7-8 ms on the canonical
   // seed, the whole of a slice's budget (see the screens' own note above).
   let footprints: readonly PlannedFootprint[] = [];
+  let expected: ReturnType<typeof expectedBridgeFootprints> = [];
   try {
-    footprints = planBridgeFootprints(computeCrossings(route, [], drawn));
+    const crossings = computeCrossings(route, [], drawn);
+    footprints = planBridgeFootprints(crossings);
+    expected = expectedBridgeFootprints(crossings);
   } catch {
     // An off-site crossing — refused by the screen above before this runs.
   }
+  // The diagonal measure on the conservative footprint, padded: a superset of
+  // the built stone, so it can only excuse MORE here than the built park will.
   const ground = plannedPavingGround(
     (x, z) => footprints.some((footprint) => footprint?.covers(x, z) === true),
-    // The same conservative footprint, padded: a superset of the built stone,
-    // so like the exemption above it can only excuse MORE here than the
-    // built park will. Deliberately: no bridge exists yet to ask, and a
-    // screen without them would refuse every crossing's own diagonal ramp.
-    // What slips through is caught by the root acceptance loop — measured on
-    // seed 5 restart 0: `gate-approach` (z = 60.00) and `spur-building`
-    // (x = -12.56) pass this screen and fail the built park's lattice
-    // measure, the conservative footprint covering 29 gate-approach samples
-    // the built bridge does not (57 both, 0 built-only).
     (x, z, pad) => footprints.some((footprint) => footprint?.covers(x, z, pad) === true),
+  );
+  // The street lattice on the bridge the real search builds unobstructed, not
+  // the padded reservation, which excused runs the built bridge does not:
+  // seed 5 restart 0 (`gate-approach` z = 60.00, `spur-building` x = -12.56),
+  // and in build J seed 6 r1 (`spur-ferrisWheel`, 5.71 m off, excused by the
+  // stone) and 15 r2 (`spur-exit-railRace`, 0.96 m off, excused as over the
+  // deck), each refused only by the finished park. See
+  // `expectedBridgeFootprints` for what this measured on the shipped parks.
+  const latticeGround = plannedPavingGround(
+    (x, z) => expected.some((footprint) => footprint.covers(x, z)),
+    (x, z, pad) => expected.some((footprint) => footprint.stoneNear(x, z, pad)),
   );
   yield 0;
   const edges = graph.edges.filter((edge) => edge.paved).map((edge) => drawnEdgeOf(edge.route));
@@ -959,7 +1008,7 @@ function* illegiblePaving(
     );
   }
   yield 0;
-  const run = offLatticeStreetRuns(edges, ground, STREET_PITCH)[0];
+  const run = offLatticeStreetRuns(edges, latticeGround, STREET_PITCH)[0];
   if (run) {
     return (
       `${run.edge} runs ${run.axis === 'z' ? 'north-south' : 'east-west'} for ${run.length.toFixed(1)} m on ` +

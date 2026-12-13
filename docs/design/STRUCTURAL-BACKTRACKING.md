@@ -100,36 +100,21 @@ measure, through one owner shared by the check and the loop:
   would let an accepted park turn CI red), `check:castle-towers` (`lib/castleTowers.mts`),
   `check:path-preference` (`lib/pathPreference.mts`) and `check:waypoints`
   (`lib/waypointFindings.mts`: waypoints are sampled off a park's own paths).
-- **On a fresh World of its own, in the same process**
-  (`ACCEPTANCE_SIM_MEASURES`), for checks that play the park forward and so
-  move the world under them: `check:cat-bus` (`lib/catBus.mts`),
-  `check:npc-dispersal` (`lib/npcDispersal.mts`), `check:slide-rider`
-  (`lib/slideRider.mts`), `check:pet-slide` (`lib/petSlide.mts`) and
-  `check:stall-accommodate` (`lib/stallAccommodate.mts`). A second World over
-  the plan the process has already solved costs ~6.5 s on seed 5, where a
-  fresh process costs ~14 s plus the module load. The plan's ground-claims
-  registry each later World adopts is its own copy of the registry as the
-  plan left it (`worldPlanClaims`, `parkPlan.ts`). Before that fix a second
-  World adopted the first one's claims and was a different park (seed 5: 534
-  bushes, not 536). Now three Worlds digest identically, and the transcripts
-  match the scripts' own to the digit.
-- **In a process of its own** (`ACCEPTANCE_CHECK_SCRIPTS`): only
-  `check:rail-race`, which is still one top-level script.
 
-The loop asks for decision clauses only (`clauses: 'decisions'`), and skips
-work that feeds nothing else: path-preference's router sweeps, slide-rider's
-chase rasters and trough sweep, and pet-slide's control descent. CI's run of
-each script asks every clause.
+**Game-behaviour checks are not acceptance measures** (Jim, 11 Dec 2026: the
+generator "should only create good parks", and the final checks are "only for
+truly global rules"). `check:slide-rider`, `check:pet-slide`, `check:rail-race`,
+`check:hotel`, `check:cat-bus`, `check:npc-dispersal` and
+`check:stall-accommodate` play the game forward on a park. When one of them
+fails, the game code is at fault, never the layout. It is fixed at cause and is
+never a reason to restart a park. They still run on the checked-in parks in the
+`check` chain. Until 11 Dec they were acceptance stages 2 and 3, and they were
+most of an attempt's ~9 minutes.
 
-The measures are asked **in three cost stages**, and the attempt stops at the
-first stage that rejects (`lib/attemptStages.mts`). Stage 1 is the
-invariants, the checks on the attempt's own park, and `check:park`. Stage 2 is
-cat-bus and stall-accommodate. Stage 3 is npc-dispersal, slide-rider,
-pet-slide and `check:rail-race`. A rejected attempt pays only up to its stage,
-and its verdict names what was never asked ("not asked: rejected at stage N").
-An accepted attempt has been asked everything, so the guarantee is unchanged;
-`test/attemptStages.test.ts` holds a park that fails only stage 3 to a
-rejection. A void stops the attempt in any stage.
+The measures are asked **in two stages**, and the attempt stops at the first
+stage that rejects (`lib/attemptStages.mts`). Stage 1 is the invariants and the
+checks on the attempt's own park. Stage 2 is `check:park`, which runs last
+because it demotes hoppable colliders. A void stops the attempt in any stage.
 
 A check's clauses are sorted three ways. **Decision** clauses fail the attempt
 and the park starts again. **Voids** (a control that misbehaved, nothing found

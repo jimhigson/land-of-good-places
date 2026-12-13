@@ -116,19 +116,30 @@ const SEEDS = [5, 0, 9, 13];
  * Until 13 Dec 2026 the routes were drawn from the same stream the park build
  * spends, and three.js spends it on every UUID (167,592 draws building seed 0
  * on 5688e7b0), so any PR that added a material anywhere redrew every route.
- * The first route below appeared only when #801 and #829 were combined, and
- * it was a fault on `main` all along. The draws have their own stream now
- * (`child`), so they move only when the park under them does; the faults
- * found while they still moved are pinned here all the same.
+ * The draws have their own stream now (`child`), so they move only when the
+ * park under them does; the faults found while they still moved are pinned
+ * here all the same.
+ *
+ * **A pin is a journey on one park, and goes with it.** When a park is
+ * re-solved its pins are re-found on the new one against a control — the fix
+ * the pin guards taken out, the journey red; put back, green — and the `why`
+ * says which. Re-found 13 Dec 2026 for #895's re-solve of every park: seed 0's
+ * kerb pin (a 0.33 m kerb at (25.5, -38.35), its fix `stepLookahead`, which
+ * #896 removed with the old engine — nothing left to re-find it against),
+ * seed 13's fence pin and seed 9's fence-and-bridge pin no longer routed.
+ * Their replacements below were drawn on the new parks (3000 extra draws, the
+ * longest and the off-the-map starts) and each run under three controls: the
+ * hop-when-blocked fix out, the dash-when-clear fix (`DASH_CLEAR_AHEAD`) out,
+ * and both out.
  */
 const PINNED_JOURNEYS: readonly { readonly seed: number; readonly from: { x: number; z: number }; readonly to: { x: number; z: number }; readonly why: string }[] = [
   {
     seed: 0,
-    from: { x: 59.543573047014846, z: -49.63958602573131 },
-    to: { x: -11.340588556388825, z: 50.39913699066729 },
+    from: { x: -77.30092487738695, z: 20.71373821356733 },
+    to: { x: -63.38450092839914, z: -23.642907951883515 },
     why:
-      'a 0.33 m kerb at (25.5, -38.35), up a slope: a dash stride began 0.81 m from its face, the step verdict looked only 0.72 m ahead, ' +
-      'and she ran into it — blocked, a walk for DASH_RECOVER_SECONDS, 4.37 s door to door at 1/60 and 1/30 — until the lookahead covered the stride (`stepLookahead`)',
+      'a start off her map (207.8 m, re-found on #895\'s park): without the hop the moment she is blocked, 4.37 s door to door at 1/60 and 1/30, ' +
+      'and 4.65 s / 4.67 s with the dash-when-clear fix out as well; 4.35 s or under with both',
   },
   {
     seed: 5,
@@ -150,19 +161,20 @@ const PINNED_JOURNEYS: readonly { readonly seed: number; readonly from: { x: num
   },
   {
     seed: 13,
-    from: { x: 68.53165053476104, z: -9.36427271497453 },
-    to: { x: -70.09424795890924, z: -38.88825684659815 },
+    from: { x: -72.99021762844158, z: 44.28583203234403 },
+    to: { x: 82.55246684749463, z: 40.9561203597394 },
     why:
-      'a start 1.5 m on the track side of the railway fence, off her map: she pressed into the fence 0.27 s before hopping it, then walked 0.35 s ' +
-      'after brushing its post in the air, 4.68 s door to door at 1/60 and 4.73 s at 1/30 — until she hopped the moment she ran into it and dashed once clear',
+      'a start off her map (217.1 m, re-found on #895\'s park; the first such pin was 1.5 m on the track side of the railway fence): ' +
+      'without the hop the moment she is blocked, 4.42 s door to door at 1/60 and 4.57 s at 1/30; without the dash once clear, 4.37 s at 1/30; ' +
+      'without both, 4.72 s / 4.73 s — until she hopped the moment she ran into it and dashed once clear',
   },
   {
     seed: 9,
-    from: { x: -50.64064279232496, z: -41.98963976733223 },
-    to: { x: 37.865277965906316, z: -0.570003454433653 },
+    from: { x: -54.48246393309922, z: 7.364061389015514 },
+    to: { x: 53.905904593597526, z: -61.17538070197056 },
     why:
-      'drawn first by the journeys\' own stream, on main: a start on the track side of the railway fence and then a brush with the railway bridge at ' +
-      '(-41.7, -54.0), 4.67 s door to door at 1/60 — the same two causes as the two above',
+      'the longest route on #895\'s park (263.2 m), drawn by the journeys\' own stream: without the dash once its way is clear ' +
+      '(`DASH_CLEAR_AHEAD`), 4.48 s door to door at 1/60 and 4.50 s at 1/30 — the same with both fixes out, 4.35 s or under with the hop fix alone out',
   },
   {
     seed: 0,

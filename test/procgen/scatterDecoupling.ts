@@ -61,6 +61,8 @@ interface Digest {
   readonly plan: readonly string[];
   readonly paths: { readonly metres: number; readonly digest: string };
   readonly spur: { readonly name: string; readonly points: readonly (readonly [number, number])[] };
+  /** The desire streets this park laid, each as its points (`scatter-digest.mts`). */
+  readonly desire: readonly (readonly (readonly [number, number])[])[];
   readonly trees: Group;
   readonly bushes: Group;
   readonly walls: Group;
@@ -186,25 +188,25 @@ export async function proveScatterDecoupled(park: ScatterPark, options: { readon
   // layout attempt 5 against 4, trees "moved" 100 m.
   const restart = acceptedRestart(park.env);
   const seed = Number(park.env['LGP_SEED'] ?? CANONICAL_PARK_SEED);
-  // Seed 10 restart 4 since the arcade (#791, PR #792): the shipped park with
-  // the fastest plan at that source (3.2 s searched). Seed 10 restart 0, the
-  // pin since #708's band fix, is no longer shipped. The arcade's plot moved
-  // every layout, and its solve spent the solver's 40,000,000-step pieces
-  // budget, with the cruiser still searching (CI run 46939609020). A shipped
-  // restart is hydrated from its park file here (`scatter-digest.mts` runs
-  // under the `--import` hook), so the control costs nothing to build. Seed 0
-  // restart 3 (3.4 s) stands in when the park under test is seed 10 itself.
-  // A pinned restart goes stale when the park changes; re-pick from the Parks
-  // job's "plan N ms searched" lines.
-  const controlPark = seed === 10 ? { seed: 0, restart: 3 } : { seed: 10, restart: 4 };
-  const otherSeed = controlPark.seed;
+  // The control: seed 10 (seed 0 when the park under test is seed 10 itself),
+  // at the restart its checked-in park file ships, asked of the manifest
+  // through the same resolver as the baseline. A shipped restart is hydrated
+  // from its park file here (`scatter-digest.mts` runs under the `--import`
+  // hook), so the control costs nothing to build. It was pinned by hand, and
+  // the pin went stale twice: restart 4 stopped shipping at the 11 Dec 2026
+  // re-solve (CI run 46939609020), then restart 0 at the 13 Dec ball-pit
+  // re-solve, which ships restart 4 again — and an unshipped restart is solved
+  // live, which spent the 24 M pieces budget with the cruiser still searching
+  // (CI run 49069084053).
+  const otherSeed = seed === 10 ? 0 : 10;
+  const controlPark = { seed: otherSeed, restart: acceptedRestart({ LGP_SEED: String(otherSeed) }) };
   const [baseline, bowed, other] = await Promise.all([
     buildDigest(park.env),
     buildDigest({ ...park.env, LGP_PARK_RESTART: String(restart), LGP_SPUR_STRETCH: String(BOW) }),
-    // An explicit restart: the control needs *a* different park, not that
-    // seed's accepted one, and leaving the restart unset made the resolver run
-    // the whole acceptance loop for it (442 s on #705's CI, over the 240 s
-    // timeout), measuring nothing this test asks about.
+    // An explicit restart, the shipped one asked above: the child hydrates
+    // that park file. Before parks were checked in, leaving it unset made the
+    // resolver run the whole acceptance loop (442 s on #705's CI, over the
+    // 240 s timeout), measuring nothing this test asks about.
     options.control ? buildDigest({ LGP_SEED: String(otherSeed), LGP_PARK_RESTART: String(controlPark.restart) }) : Promise.resolve(null),
   ]);
 
@@ -251,7 +253,22 @@ export async function proveScatterDecoupled(park: ScatterPark, options: { readon
       });
 
       it('leaves every tree, bush and wall away from the change exactly where it was', () => {
-        const ribbons = [baseline.spur.points, bowed.spur.points];
+        // The bowed spur, and every desire street one park laid and the other
+        // did not: those answer the whole park's walking, so a bow moves them
+        // anywhere, and they are paths that moved (`scatter-digest.mts`).
+        const keyOf = (points: readonly (readonly [number, number])[]): string =>
+          points.map(([x, z]) => `${x.toFixed(3)},${z.toFixed(3)}`).join(' ');
+        const before = new Set(baseline.desire.map(keyOf));
+        const after = new Set(bowed.desire.map(keyOf));
+        const movedStreets = [
+          ...baseline.desire.filter((points) => !after.has(keyOf(points))),
+          ...bowed.desire.filter((points) => !before.has(keyOf(points))),
+        ];
+        process.stderr.write(
+          `[scatter locality] ${park.label}: near the change = the bowed spur and ${movedStreets.length} desire ` +
+            `street(s) laid by one park only (${baseline.desire.length} vs ${bowed.desire.length})\n`,
+        );
+        const ribbons = [baseline.spur.points, bowed.spur.points, ...movedStreets];
         const strays: string[] = [];
         for (const kind of ['trees', 'bushes', 'walls'] as const) {
           const before = new Set(baseline[kind].labels);

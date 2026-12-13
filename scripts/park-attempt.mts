@@ -20,8 +20,16 @@
  * 3. `check:park`'s measures (`scripts/lib/parkFindings.mts`), ratchet
  *    enforced — last, because `checkHoppableColliders` demotes colliders as
  *    the game's boot does, and the invariants are measured on the park as
- *    built, exactly as the suite measures them;
- * 4. the whole scripts in `ACCEPTANCE_CHECK_SCRIPTS`, each in its own process.
+ *    built, exactly as the suite measures them.
+ *
+ * **No game-behaviour check is asked** (Jim, 11 Dec 2026: the generation
+ * "should only create good parks", with the final checks "only for truly
+ * global rules"). `check:slide-rider`, `check:pet-slide`, `check:rail-race`,
+ * `check:hotel`, `check:cat-bus`, `check:npc-dispersal` and
+ * `check:stall-accommodate` play the game forward on a park: a failure there is
+ * the game code's, never the layout's, so it is fixed at cause and never a
+ * reason to start a park again. They still run, on the checked-in parks, in
+ * the `check` chain.
  *
  * Which checks are deliberately *not* asked, and why, is listed in
  * `docs/design/STRUCTURAL-BACKTRACKING.md` ("Outside acceptance").
@@ -42,12 +50,9 @@
  * itself broke.
  */
 import './headless-canvas.mjs';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
 import { cpuMs } from './lib/cpuClock.mts';
 import type { HeadlessPark } from './park-harness.mts';
 import { buildBug } from './lib/attemptError.mts';
-import { VOID_EXIT } from './lib/checkScope.mts';
 import {
   describeNotAsked,
   runStages,
@@ -56,83 +61,6 @@ import {
   type Stage,
   type StageMeasure,
 } from './lib/attemptStages.mts';
-
-/**
- * **Whole check scripts that judge a per-park decision, asked as acceptance
- * measures.** Some checks measure a property the park's own decisions set, but
- * are written as one top-level script rather than a function over a built park
- * — `check:rail-race`'s camera and face clauses depend on the ring's shape, and
- * the ring follows the park's boundary (seed 14 restart 2: the rider's far eye
- * faces the monitor lens at 0.336 against 0.35, at the face turn's 55° limit —
- * no rig change fixes that ring without breaking another clause). Rather than a
- * second copy of the check, the attempt runs the check itself, on the same
- * seed and restart, in its own process (it builds its own park: the seed and
- * restart are read once per process). One owner: the check. A park it rejects
- * is a failed attempt.
- */
-const ACCEPTANCE_CHECK_SCRIPTS: readonly string[] = [
-  'scripts/check-rail-race.mts',
-];
-
-/**
- * **Checks that play the park forward, asked in-process on a fresh World of
- * their own** — they move the world under them (an arrival, a crowd, a ride),
- * so they cannot share the attempt's park, but a second World over the plan
- * this process already solved costs ~6.5 s on seed 5 where a fresh process
- * re-solving the plan costs ~14 s plus module load. Each is handed `fresh`,
- * which builds that World as a fresh process would see it (the arrival due),
- * and asks only its decision clauses. Run after everything that reads the
- * attempt's own park.
- */
-const ACCEPTANCE_SIM_MEASURES: readonly (readonly [
-  string,
-  (fresh: () => HeadlessPark) => Promise<CheckVerdict>,
-])[] = [
-  [
-    'check:cat-bus',
-    async (fresh) => {
-      const { catBus } = await import('./lib/catBus.mts');
-      const { decisions, voids } = await catBus(fresh, { quiet: true, clauses: 'decisions' });
-      return { faults: decisions, voids };
-    },
-  ],
-  [
-    'check:npc-dispersal',
-    async (fresh) => {
-      const { npcDispersal } = await import('./lib/npcDispersal.mts');
-      const { decisions, voids } = await npcDispersal(fresh, { quiet: true, clauses: 'decisions' });
-      return { faults: decisions, voids };
-    },
-  ],
-  [
-    'check:slide-rider',
-    async () => {
-      // Builds its own World (it rides, so it needs live interior controls).
-      const { slideRider } = await import('./lib/slideRider.mts');
-      const { decisions, voids } = await slideRider({ quiet: true, clauses: 'decisions' });
-      return { faults: decisions, voids };
-    },
-  ],
-  [
-    'check:pet-slide',
-    async () => {
-      // Builds its own World; catches three companions into the game store
-      // (as the script does), so it runs after everything that reads the park.
-      const { petSlide } = await import('./lib/petSlide.mts');
-      const { decisions, voids } = await petSlide({ quiet: true, clauses: 'decisions' });
-      return { faults: decisions, voids };
-    },
-  ],
-  // Moves booths, and puts the module's stand table back as it found it.
-  [
-    'check:stall-accommodate',
-    async (fresh) => {
-      const { stallAccommodate } = await import('./lib/stallAccommodate.mts');
-      const { decisions, voids } = await stallAccommodate(fresh, { quiet: true, clauses: 'decisions' });
-      return { faults: decisions, voids };
-    },
-  ],
-];
 
 /**
  * What one in-process check measure says about a park: `faults` fail the
@@ -245,16 +173,6 @@ const ACCEPTANCE_CHECK_MEASURES: readonly (readonly [
     },
   ],
   [
-    'check:hotel',
-    async (park) => {
-      // Probe 22's park half — what stands in front of the tower. The rest of
-      // check:hotel is the authored hotel (and four park builds), the same on
-      // every park, so it stays the script's.
-      const { hotelTowerFindings } = await import('./lib/hotelTower.mts');
-      return { faults: (await hotelTowerFindings(park)).decisions, voids: [] };
-    },
-  ],
-  [
     'check:castle-window',
     async (park) => {
       const { castleWindowFindings } = await import('./lib/rideFindings.mts');
@@ -269,7 +187,6 @@ const ACCEPTANCE_CHECK_MEASURES: readonly (readonly [
     },
   ],
 ];
-const runScript = promisify(execFile);
 
 export interface AttemptFailure {
   /** The measure's name — an invariant's test name, `check:park <key>`, or `build`. */
@@ -466,18 +383,14 @@ const backtracking: AttemptVerdict['backtracking'] = {
  * accepted one has been asked every measure. The order is a cost order and
  * nothing else.
  *
- * 1. **Cheap** — every invariant, then the checks that read the attempt's own
- *    park, then `check:park`'s findings. Path-preference is in here rather
- *    than with the stage-2 checks because it routes over the attempt's park,
- *    and the findings then demote its hoppable colliders as the game's boot
- *    does; every check that reads the park must run before that, as the
- *    scripts measure an undemoted park.
- * 2. **Middle** — cat-bus and stall-accommodate, each on a fresh World.
- * 3. **Heavy** — npc-dispersal, slide-rider and pet-slide, each on a fresh
- *    World (pet-slide last: it puts companions into the game store), then the
- *    whole scripts in their own processes.
+ * 1. **Placement** — every invariant, then the checks that read the attempt's
+ *    own park (path-preference last of them, because it routes over the park).
+ * 2. **Whole park** — `check:park`'s findings, which demote the park's
+ *    hoppable colliders as the game's boot does, so every check that reads the
+ *    undemoted park runs before it.
+ *
+ * Nothing that plays the game forward is asked (see the header).
  */
-const STAGE_TWO_SIMS = new Set(['check:cat-bus', 'check:stall-accommodate']);
 let notAsked: NotAsked | null = null;
 let stageCpuMs: readonly number[] = [];
 if (facts) {
@@ -514,77 +427,11 @@ if (facts) {
     },
   };
 
-  const { buildHeadlessPark, quietly } = await import('./park-harness.mts');
-  const { saveFlags } = await import('../src/state/flags.ts');
-  const fresh = (): HeadlessPark => quietly(() => buildHeadlessPark());
-  const simCheck = ([name, measure]: (typeof ACCEPTANCE_SIM_MEASURES)[number]): StageMeasure => ({
-    name,
-    cpu: 'checks',
-    run: async () => {
-      // As a fresh process finds it: the arrival due (cat-bus records that it
-      // played, and every World built after it would otherwise have none).
-      saveFlags.hydrate({ arrivedByBus: false });
-      const { faults, voids } = await measure(fresh);
-      return outcome(name, faults, voids);
-    },
-  });
-  const scriptCheck = (script: string): StageMeasure => {
-    const name = `check:${script.replace(/^scripts\/check-|\.mts$/g, '')}`;
-    return {
-      name,
-      cpu: 'checks',
-      run: async () => {
-        try {
-          await runScript(process.execPath, ['--no-warnings', '--import', './scripts/ts-extension-resolver-register.mjs', script], {
-            // The scope: a script that knows it (`lib/checkScope.mts`) fails only on
-            // its decision clauses and exits VOID_EXIT when it could not measure.
-            env: { ...process.env, LGP_SEED: String(seed), LGP_PARK_RESTART: String(restart), LGP_CHECK_SCOPE: 'acceptance' },
-            encoding: 'utf8',
-            maxBuffer: 256 * 1024 * 1024,
-          });
-          return { failures: [], broken: null };
-        } catch (error) {
-          const failed = error as { stdout?: string; stderr?: string; code?: number };
-          const lines = `${failed.stdout ?? ''}\n${failed.stderr ?? ''}`
-            .split('\n')
-            .map((l) => l.trim())
-            .filter((l) => /^(FAIL|✗|- |· )|FAILED/.test(l));
-          const tail = `${failed.stdout ?? ''}\n${failed.stderr ?? ''}`.trim().split('\n').slice(-3).join(' / ');
-          return {
-            failures: [{ measure: name, count: Math.max(1, lines.length), first: (lines.length > 0 ? lines : ['exited non-zero with no FAIL line']).slice(0, FIRST) }],
-            broken: failed.code === VOID_EXIT ? `${name}: the instrument could not measure — ${tail.slice(0, 400)}` : null,
-          };
-        }
-      },
-    };
-  };
-
   const pathPreference = ACCEPTANCE_CHECK_MEASURES.filter(([name]) => name === 'check:path-preference');
   const lightChecks = ACCEPTANCE_CHECK_MEASURES.filter(([name]) => name !== 'check:path-preference');
   const stages: Stage[] = [
-    {
-      name: 'cheap',
-      measures: [...invariants, ...lightChecks.map(parkCheck), ...pathPreference.map(parkCheck), findings],
-    },
-    {
-      name: 'middle',
-      measures: [
-        // check:stall-accommodate included, on a park hydrated from its file
-        // too: it resumes the stalls builder over the hydrated park
-        // (`stallBuilder.ts`' `resumedStallBuilder`) rather than needing the
-        // one a world-phase search drove, so it no longer solves the seed again
-        // in a process of its own — and a checked-in park is asked it like
-        // every other clause.
-        ...ACCEPTANCE_SIM_MEASURES.filter(([name]) => STAGE_TWO_SIMS.has(name)).map(simCheck),
-      ],
-    },
-    {
-      name: 'heavy',
-      measures: [
-        ...ACCEPTANCE_SIM_MEASURES.filter(([name]) => !STAGE_TWO_SIMS.has(name)).map(simCheck),
-        ...ACCEPTANCE_CHECK_SCRIPTS.map(scriptCheck),
-      ],
-    },
+    { name: 'placement', measures: [...invariants, ...lightChecks.map(parkCheck), ...pathPreference.map(parkCheck)] },
+    { name: 'whole park', measures: [findings] },
   ];
   const result = await runStages(stages);
   failures.push(...result.failures);

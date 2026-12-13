@@ -137,7 +137,7 @@ import { REPTILE_ARRIVAL_X, REPTILE_ARRIVAL_Z, REPTILE_HOUSE_ORIGIN_X, REPTILE_H
 import { bandContains, bandCrossed, type PortalBand } from '../src/world/tapSpacing.ts';
 import { CEILING_HAT_CLEARANCE, CEILING_SUFFIX, ceilingOf, ceilingUnderside } from '../src/world/ceilings.ts';
 import { PARK_SEED_ASKED } from '../src/world/parkManifest.ts';
-import { FENCE_OFFSET } from '../src/world/train/clearance.ts';
+import { FENCE_OFFSET, PLATFORM_LENGTH } from '../src/world/train/clearance.ts';
 import { altitudeAt as outdoorsAltitudeAt, planetRadiusAt, terrainHeight, yAtRadius } from '../src/world/terrain.ts';
 import { FOOT_HALF_WIDTH } from '../src/world/measuredTop.ts';
 import { CharacterBody, DEFAULT_RULES } from '../src/physics/CharacterBody.ts';
@@ -1710,7 +1710,17 @@ if (spacesInPart.length && !SKIP_CENSUS) {
       wasGrounded = !girl.airborne;
       if (girl.airborne) continue;
       if (girl.on().collider === wall && now >= top - SHELF) return climbed();
-      if (sideOf(p.x, p.z) * startSide < 0 && Math.abs(sideOf(p.x, p.z)) > line.halfWidth + 0.05) return climbed();
+      if (sideOf(p.x, p.z) * startSide < 0 && Math.abs(sideOf(p.x, p.z)) > line.halfWidth + 0.05) {
+        // **Past its end she went round it, not over it**: held at the face, she slid along it and off its end. A
+        // face asked near an end has her body overlapping the end (the asks run to 0.8 of the half-length, nearer the
+        // end than her radius), and pressed into it there she drifts along it — a corner's normal turns her, and on
+        // the park's rim, where the planet's up leans 25° from the world's, so does the face's. At one frame clock in
+        // six she reached the end and came round: the shop counter in the castle's mall (606.4, 594.2) and a garden
+        // wall's coping on park 5 (85.7, 31.1), each 'up' at a 120 fps sprint and 'stopped' at the other eleven
+        // (13 Dec 2026). The face never put her up; it held her.
+        if (Math.abs((p.x - line.cx) * line.ux + (p.z - line.cz) * line.uz) > line.half) return 'stopped';
+        return climbed();
+      }
     }
     const p = girl.real.position;
     // On a lower shelf of it, held at the rest: stopped at the face, not up it.
@@ -1755,6 +1765,34 @@ if (spacesInPart.length && !SKIP_CENSUS) {
     return 'stopped';
   };
   const _liftUp = new Vector3();
+  /**
+   * **How high a face she is held at stands over the floor she is held on** — the measure her step takes
+   * (`CharacterBody.stepUp`: what she lands on against the floor she stood on, along one up), taken by the
+   * check, not by her: a ray straight down her up onto `wall`, just inside its face from where her walk in left
+   * her (her radius and a hand on, along her walk). `null` if that ray does not meet `wall`.
+   *
+   * **Why the face is asked again where she stands, not only where the contact was stood**: the contact is a
+   * body dropped beside the face in plan, and there it can be wrong in two ways she is not (13 Dec 2026, park 5,
+   * five 'stopped her dead' that were not steps):
+   * - **held up by the face itself**: dropped a few centimetres off a coping, her body came to rest on its edge
+   *   0.09-0.50 m over the ground, and her middle was over the ground, so `standsOn` (a slimmer body) said
+   *   'ground' and the rise was measured from up there — 0.54-0.56 m where she, on the ground, meets 0.65-1.03 m;
+   * - **under a leaning up**: on the park's rim the planet's up leans 25° from the world's, and `onTopAt`'s drop
+   *   from over the wall came down the far side, its body resting on the coping's far edge — a 'top' 0.44-0.55 m
+   *   up where the face she meets is 0.69 m.
+   * Everywhere else the two agree, and a step she is refused reads under her step here too, so it still fails.
+   */
+  const heldRise = (wall: Collider, dx: number, dz: number): number | null => {
+    const feet = girl.feet;
+    const up = upFor(feet.x, feet.y, feet.z, new Vector3());
+    const on = HER.radius + 0.1;
+    const rise = JUMP_APEX_HEIGHT + 0.5;
+    const hit = physics.groundBelow(feet.x + dx * on + up.x * rise, feet.y + up.y * rise, feet.z + dz * on + up.z * rise, rise + 0.5, { people: false });
+    if (!hit || hit.collider !== wall) return null;
+    return altitudeAt(hit.x, hit.y, hit.z) - altitudeAt(feet.x, feet.y, feet.z);
+  };
+  /** Faces held at as steps that, from where she was held, stand no lower than her step's band: each with its reading. */
+  const tallerHeld = new Map<string, string>();
   /** How far apart, along her walk, her lifted body is asked whether another solid crowds her step. */
   const CROWD_SAMPLE = 0.05;
   /** A point's worth of body, for the floor straight under her middle. */
@@ -1856,7 +1894,13 @@ if (spacesInPart.length && !SKIP_CENSUS) {
             const stoodOn = outcome === 'up' || outcome === 'steps';
             classes[sprint ? 'sprint' : 'walk'].add(want === 'edge' ? (stoodOn ? 'up' : 'held') : outcome === 'steps' ? 'up' : outcome);
             if (want === 'edge' && stoodOn && edgeStood.length < 6 && !edgeStood.some((w) => w.startsWith(where))) edgeStood.push(`${where} (${name}${sprint ? ', a sprint' : ''})`);
-            if (want === 'step' && outcome === 'stopped' && !knife && !stoppedHere.length) stoppedHere.push(`${where} (${name}${sprint ? ', a sprint' : ''})`);
+            if (want === 'step' && outcome === 'stopped' && !knife && !stoppedHere.length) {
+              const heldUnder = heldRise(wall, -nx * side, -nz * side);
+              if (heldUnder !== null && heldUnder >= BUILDING_STEP_UP - 0.05) {
+                // Held at a face that, from where she stands at it, is no step: misjudged from the contact, not refused.
+                if (!tallerHeld.has(where)) tallerHeld.set(where, `${where}: ${heldUnder.toFixed(2)} m over the floor she is held on (${name}${sprint ? ', a sprint' : ''})`);
+              } else stoppedHere.push(`${where} (${name}${sprint ? ', a sprint' : ''})${heldUnder === null ? '' : `, ${heldUnder.toFixed(2)} m over the floor she is held on`}`);
+            }
             if (want === 'wall' && outcome === 'up' && walkedUp.length < 6 && !walkedUp.some((w) => w.startsWith(where))) walkedUp.push(`${where} (${name}${sprint ? ', a sprint' : ''})`);
             if (want === 'wall' && outcome === 'steps') stairs += 1;
           }
@@ -1883,6 +1927,7 @@ if (spacesInPart.length && !SKIP_CENSUS) {
     say(wallFaces > 0 && walkedUp.length === 0, `${wallFaces} faces taller than her step and within her jump, walked into the same way: ${walkedUp.length} walked her up or over in one step (${stairs} climbed by steps, none more than her step: a staircase, a sofa's seat then its back)${walkedUp.length ? ` — ${walkedUp.join('; ')}` : ''}`);
     say(edgeStood.length === 0, `${edgeFaces} faces of walls whose top is narrower than a foot (${FOOT_HALF_WIDTH * 2} m: a fence's rail, an edge and not a ledge), walked into at a walk and a sprint on ${CLOCKS.length} frame clocks: ${edgeStood.length} put her up on one${edgeStood.length ? ` — ${edgeStood.join('; ')}` : ''}${edgeFaces === 0 ? ' (none in this part: this asserts nothing here)' : ''}`);
     say(unsteady.length === 0, `every one of ${faces} faces got one answer on every frame clock at each speed (${runClimbs} where a run climbs and a walk is held): ${unsteady.length} did not${unsteady.length ? ` — ${unsteady.slice(0, 6).join('; ')}` : ''}`);
+    note(`clause 9: ${tallerHeld.size} face(s) asked as steps, where she was held, stand no lower than her step's band over the floor she is held on (${BUILDING_STEP_UP - 0.05} m), so were not refused steps${tallerHeld.size ? ` — ${[...tallerHeld.values()].slice(0, 6).join('; ')}` : ''}`);
     note(`clause 9: ${crowdedFaces} step-high face(s) where she was held and her step there was blocked by another solid were not asked${crowded.length ? ` (e.g. ${crowded.join('; ')})` : ''}; ${onItsEdge} face point(s) met with her body resting on the wall's own edge were measured from the floor under her middle`);
     note(`clause 9: ${onAGuard} face point(s) met from the top of a guard (${Object.keys(PERCH_KINDS).join(', ')}) were not asked: that is walking along a guard, not up a face; ${noRoom} face point(s) with no room for her body on the wall's top there (a wall to her, not a step) and ${blocked} where she cannot stand at the face or behind it were not walked into; faces within 5 cm of her step either way are not asked which they are`);
   }
@@ -2412,14 +2457,23 @@ if (inPart('line')) {
   // train she walks along the track, then hops its fence out of the
   // corridor and stands there; her line follows her trail, so the animals at
   // its back are still down on the track bed while she waits beyond the fence.
+  //
+  // **Walked onto the line, never put on it.** She steps down off a
+  // platform's open edge — the one gap in the railway's fence (`fence.ts`) —
+  // and walks out along the track with her line behind her. Stood on the line
+  // by a hand, as this case once was, her line had nowhere off the railway to
+  // come out of her backpack, and a companion is never put down on the
+  // railway (`ParadeMember.keepOff`, #895): all three waited in her backpack,
+  // and the case asserted nothing. On main's park they had been put down on
+  // the line beside her — the bug #895 fixed.
   {
     // Ahead of it as it stands at a station: room to walk the line before it comes.
     play(240, STILL_INPUT, 1 / 30, () => train.stoppedAt() !== null);
     const herLine = (): { x: number; y: number; z: number }[] => [...parade.standing()].map((p) => ({ x: p.x, y: p.y, z: p.z }));
-    // Clear of every platform and bridge for the walk: along until it is.
-    const clearAt = (d: number): boolean => {
+    /** Clear of every platform and bridge for the walk out over the fence, going `way` along the line from `d`. */
+    const clearAt = (d: number, way: 1 | -1): boolean => {
       for (let k = -2; k <= 12; k += 1) {
-        route.pointAt(route.wrap(d + k), at);
+        route.pointAt(route.wrap(d + way * k), at);
         if (train.stations.some((station) => station.covers(at.x, at.z)) || train.bridges.some((bridge) => bridge.covers(at.x, at.z))) return false;
       }
       return true;
@@ -2458,17 +2512,78 @@ if (inPart('line')) {
       }
       return true;
     };
-    /** She hops out 0.6 s along the line from where she is stood on it. */
+    /** She hops out 0.6 s on along the line from `d`, going `way`. */
     const ALONG = 0.6 * PLAYER_MAX_SPEED;
-    const sideAt = (d: number): 1 | -1 | null => (roomOut(d + ALONG, 1) ? 1 : roomOut(d + ALONG, -1) ? -1 : null);
-    // Ahead of its nose — and less than half the loop round, past which a
-    // place reads as behind it (`edgeAhead`): asked 150 m round a 212 m loop,
-    // her line stood "48 m behind" a train that had not come at all.
-    const starts: number[] = [];
-    for (let along = 30; along <= route.length / 2 - 25 && starts.length < 6; along += 2) {
-      const d = route.wrap(train.noseDistance() + along);
-      if (clearAt(d) && sideAt(d) !== null) starts.push(d);
+    const sideAt = (d: number, way: 1 | -1): 1 | -1 | null => (roomOut(d + way * ALONG, 1) ? 1 : roomOut(d + way * ALONG, -1) ? -1 : null);
+    /** How far ahead of its nose `d` is, metres. */
+    const aheadOf = (d: number): number => route.forwardGap(train.noseDistance(), route.wrap(d));
+    // Where she walks the line from and to: off the end of a platform, either
+    // way along the line from it, to the nearest place clear of platforms and
+    // bridges with room past the fence to walk on, and no bridge over the walk.
+    // Every metre of it ahead of its nose and short of its tail coming round
+    // again; where she hops out 30 m ahead or more, as ever, and less than half
+    // the loop round, past which a place reads as behind it (`edgeAhead`: asked
+    // 150 m round a 212 m loop, her line stood "48 m behind" a train that had
+    // not come at all). The platform need not be that near: on main's park 5
+    // (a 156 m loop, two stations) the only one not under the train is 89 m
+    // ahead, and she walks back from it towards the train.
+    interface LineWalk { station: (typeof train.stations)[number]; way: 1 | -1; to: number; walk: number }
+    const starts: LineWalk[] = [];
+    /** Why each platform end gave no walk, for the message when none did. */
+    const refused: string[] = [];
+    const inWindow = (d: number, least: number): boolean => aheadOf(d) >= least && aheadOf(d) <= route.length / 2 - 25;
+    /** Ahead of its nose and short of its tail: not under it, not where it comes round to next. */
+    const clearOfTrain = (d: number): boolean => aheadOf(d) >= 5 && aheadOf(d) <= route.length - (LOCO_LENGTH + 3 * CARRIAGE_LENGTH + 3 * CAR_GAP) - 10;
+    for (const station of train.stations) {
+      for (const way of [1, -1] as const) {
+        const near = station.distance - way * (PLATFORM_LENGTH / 2);
+        const end = station.distance + way * (PLATFORM_LENGTH / 2);
+        const named = `${station.name} ${way > 0 ? 'on' : 'back'}`;
+        if (!clearOfTrain(near) || !clearOfTrain(end)) {
+          refused.push(`${named}: its platform ${aheadOf(near).toFixed(0)}–${aheadOf(end).toFixed(0)} m ahead, by the train`);
+          continue;
+        }
+        let why = 'no clear stretch with room past the fence in 80 m';
+        for (let k = 2; k <= 80; k += 2) {
+          const to = route.wrap(end + way * k);
+          route.pointAt(route.wrap(end + way * k), at);
+          const bridged = train.bridges.some((bridge) => bridge.covers(at.x, at.z));
+          route.pointAt(route.wrap(end + way * (k - 1)), at);
+          if (bridged || train.bridges.some((bridge) => bridge.covers(at.x, at.z))) {
+            why = `a bridge ${k} m on`;
+            break;
+          }
+          if (!clearOfTrain(to)) {
+            why = `up to the train ${k} m on (${aheadOf(to).toFixed(0)} m ahead)`;
+            break;
+          }
+          if (inWindow(to, 30) && inWindow(to + way * (ALONG + 2), 30) && clearAt(to, way) && sideAt(to, way) !== null) {
+            starts.push({ station, way, to, walk: k + PLATFORM_LENGTH / 2 });
+            why = '';
+            break;
+          }
+        }
+        if (why) refused.push(`${named}: ${why}`);
+      }
     }
+    starts.sort((a, b) => a.walk - b.walk);
+    /**
+     * **Walked along the line's middle, going `way`, to `to`** — steered a
+     * frame at a time at the middle 1.5 m on from where she is, so she follows
+     * it round a bend: down off the platform's edge first, from its stand
+     * point, wherever she starts beside the line. False if she is not there in
+     * `most` seconds.
+     */
+    const walkLineTo = (to: number, way: 1 | -1, most: number): boolean => {
+      for (let t = 0; t < most; t += 1 / 30) {
+        const here = route.distanceNear(player.position.x, player.position.z);
+        const left = way > 0 ? route.forwardGap(here, to) : route.forwardGap(to, here);
+        if (left < 0.25 || left > route.length / 2) return true;
+        route.pointAt(route.wrap(here + way * 1.5), at);
+        play(1 / 30, walkAlong(camera, at.x - player.position.x, at.z - player.position.z), 1 / 60);
+      }
+      return false;
+    };
     // Out over the fence with a hop, square across the line, on the side with
     // room to walk on (away from the park's middle where there is) — at the
     // next such place along when a hop meets a post (seed 4).
@@ -2476,12 +2591,18 @@ if (inPart('line')) {
     let outX = 0;
     let outZ = 0;
     let tries = 0;
+    let lineWalk = '';
     for (const start of starts) {
       tries += 1;
-      const side = sideAt(start) ?? 1;
-      standOnLine(start);
-      route.tangentAt(start, at);
-      play(0.6, walkAlong(camera, at.x, at.z));
+      const side = sideAt(start.to, start.way) ?? 1;
+      // On the platform where its chip stands her, her line formed up behind her there.
+      teleportToStand(start.station);
+      play(1, STILL_INPUT, 1 / 30);
+      const outOnPlatform = parade.lineNow().out;
+      const reached = walkLineTo(start.to, start.way, 40);
+      lineWalk = `from ${start.station.name}'s platform (${outOnPlatform} of her line out there), ${start.walk.toFixed(0)} m along the line ${start.way > 0 ? 'the way the train goes' : 'towards the train'}${reached ? '' : ', and she did NOT get there in 40 s'}`;
+      route.tangentAt(route.distanceNear(player.position.x, player.position.z), at);
+      play(0.6, walkAlong(camera, at.x * start.way, at.z * start.way));
       const out = outward(route.distanceNear(player.position.x, player.position.z), side);
       outX = out.x;
       outZ = out.z;
@@ -2494,9 +2615,9 @@ if (inPart('line')) {
       if (beyond >= FENCE_OFFSET + 0.4) break;
     }
     const onLine = herLine().filter((p) => train.onTheLine(p.x, p.y, p.z, PARADE_MEMBER_RADIUS));
-    if (starts.length === 0) say(false, `her line on the line: nowhere less than half the loop ahead of the train, clear of platforms and bridges, has room past the fence to walk on — the case asks nothing of her line`);
-    else if (beyond < FENCE_OFFSET + 0.4) say(false, `her line on the line: she did not get out over the fence in ${tries} tries (${beyond.toFixed(2)} m from the line's middle), so the case asks nothing of her line`);
-    else if (onLine.length === 0) say(false, `her line on the line: none of her ${herLine().length} companions was left on the line behind her, so the case asserts nothing`);
+    if (starts.length === 0) say(false, `her line on the line: nowhere less than half the loop ahead of the train, a walk along the line from a platform's end, clear of platforms and bridges, has room past the fence to walk on — the case asks nothing of her line (its nose ${train.noseDistance().toFixed(1)} m round a ${route.length.toFixed(0)} m loop; ${refused.join('; ')})`);
+    else if (beyond < FENCE_OFFSET + 0.4) say(false, `her line on the line: she did not get out over the fence in ${tries} tries (${beyond.toFixed(2)} m from the line's middle; the last walked ${lineWalk}), so the case asks nothing of her line`);
+    else if (onLine.length === 0) say(false, `her line on the line: none of her ${herLine().length} companions was left on the line behind her (she walked ${lineWalk}), so the case asserts nothing`);
     else {
       // Until the train has come up to the nearest of them and stood there.
       let nearest = Infinity;
@@ -2508,7 +2629,7 @@ if (inPart('line')) {
         stood = gap < 10 && train.runningSpeed === 0 ? stood + 1 / 30 : 0;
         return stood > 4;
       });
-      say(nearest >= MARGIN && nearest < 10 && stood > 3, `her line on the line: ${onLine.length} of her companions left on the track behind her as she hopped the fence, the train comes up and stops ${nearest.toFixed(2)} m short of the nearest (${MARGIN.toFixed(2)} asked), standing ${stood.toFixed(1)} s`);
+      say(nearest >= MARGIN && nearest < 10 && stood > 3, `her line on the line: she walked ${lineWalk}; ${onLine.length} of her companions left on the track behind her as she hopped the fence, the train comes up and stops ${nearest.toFixed(2)} m short of the nearest (${MARGIN.toFixed(2)} asked), standing ${stood.toFixed(1)} s`);
       // She walks on; her line follows her off the line, over the fence, and the train goes by.
       const spot = route.distanceNear(player.position.x, player.position.z);
       const walkedFrom = { x: player.position.x, z: player.position.z };
@@ -2709,10 +2830,12 @@ if (inPart('line')) {
     } as never;
   }
   if (PROVE === 'train-blind-mid-jump') {
+    // Her in the lookout where she is drawn, not where she stands (the radius
+    // is hers alone: her line's and the crowd's are other numbers).
     const looking = train as unknown as { lookout(): Iterable<{ x: number; y: number; z: number; radius: number }> };
     const looked = looking.lookout.bind(train);
     looking.lookout = function* () {
-      for (const body of looked()) yield body.radius === PLAYER_RADIUS && body.x === player.position.x && body.z === player.position.z ? { ...body, y: player.position.y } : body;
+      for (const body of looked()) yield body.radius === PLAYER_RADIUS ? { ...body, x: player.position.x, y: player.position.y, z: player.position.z } : body;
     } as never;
   }
   /**
@@ -2849,14 +2972,22 @@ if (inPart('line')) {
   };
   const carNames = ['the engine', 'carriage 1', 'carriage 2', 'carriage 3'];
   const _down = new Vector3();
-  /** The first of the train's solids straight down at `(x, z)` from `y`, past everything else (a canopy over it). */
+  /**
+   * The first of the train's solids straight down through `(x, y, z)` — a point at the rails' level — from 8 m
+   * over it along up, past everything else (a canopy over it). **Over it along up, never world y**: the ray
+   * goes down along up, and from 8 m up world y at 11° it came down 1.5 m to the side of the point asked —
+   * past the carriage's side, which is 0.8 m from its middle (#895, seed 5).
+   */
   const trainUnder = (x: number, y: number, z: number, reach = 12): { x: number; y: number; z: number; collider: Collider } | null => {
     physics.flush();
     const up = upFor(x, y, z, _down);
-    const hit = physics.world.castRay(new R.Ray({ x, y, z }, { x: -up.x, y: -up.y, z: -up.z }), reach, true, R.QueryFilterFlags.EXCLUDE_SENSORS, undefined, undefined, undefined, isTrain);
+    const fromX = x + up.x * 8;
+    const fromY = y + up.y * 8;
+    const fromZ = z + up.z * 8;
+    const hit = physics.world.castRay(new R.Ray({ x: fromX, y: fromY, z: fromZ }, { x: -up.x, y: -up.y, z: -up.z }), reach, true, R.QueryFilterFlags.EXCLUDE_SENSORS, undefined, undefined, undefined, isTrain);
     if (!hit) return null;
     const t = hit.timeOfImpact;
-    return { x: x - up.x * t, y: y - up.y * t, z: z - up.z * t, collider: hit.collider };
+    return { x: fromX - up.x * t, y: fromY - up.y * t, z: fromZ - up.z * t, collider: hit.collider };
   };
   // Standing at a station: wait for it to come in to one.
   play(240, STILL_INPUT, 1 / 30, () => train.stoppedAt() !== null);
@@ -2980,7 +3111,7 @@ if (inPart('line')) {
           if (bands.size >= perCar) break;
           const x = cx + tangent.x * along + tangent.z * side;
           const z = cz + tangent.z * along - tangent.x * side;
-          const top = trainUnder(x, railY + 8, z);
+          const top = trainUnder(x, railY, z);
           if (!top) continue;
           route.pointAt(route.distanceNear(x, z), rails);
           const lift = altitudeAt(top.x, top.y, top.z) - altitudeAt(rails.x, rails.y, rails.z);
@@ -2989,14 +3120,30 @@ if (inPart('line')) {
           let inFromEdge = true;
           for (let b = 0; inFromEdge && inset > 0 && b < 8; b += 1) {
             const bearing = (b / 8) * Math.PI * 2;
-            const near = trainUnder(x + Math.cos(bearing) * inset, railY + 8, z + Math.sin(bearing) * inset);
+            const near = trainUnder(x + Math.cos(bearing) * inset, railY, z + Math.sin(bearing) * inset);
             if (!near || Math.abs(planetRadiusAt(near.x, near.y, near.z) - planetRadiusAt(top.x, top.y, top.z)) > 0.05) inFromEdge = false;
           }
           if (!inFromEdge) continue;
           // Beside the platform: straight off it there, she is on it.
           if (stop && !stop.covers(x + acrossX * 2.2, z + acrossZ * 2.2)) continue;
-          const feet = physics.floorBelow(HER, top.x, top.y + 0.3, top.z, 0.6, { exclude: herBody.collider });
+          // **And on the platform's side of the car**, 0.4 m or more off the
+          // line's middle towards it: straight off a rim on the far side is the ballast, and 2.2 m across
+          // from it still found the platform's edge, so stepping off onto the
+          // platform meant crossing the carriage through its riders' seats. At
+          // Sunny Side (#895, seed 5) a child riding there, Kiko, stood in her
+          // way across carriage 2, and she could not step off.
+          if (stop && (x - cx) * acrossX + (z - cz) * acrossZ < 0.4) continue;
+          // Her body let down onto the top from 0.3 m over it along up (never world y: `floorBelow`
+          // sweeps along up, and from 0.3 m up world y at 11° her middle came down 6 cm to its side).
+          const over = upFor(top.x, top.y, top.z, new Vector3());
+          const feet = physics.floorBelow(HER, top.x + over.x * 0.3, top.y + over.y * 0.3, top.z + over.z * 0.3, 0.6, { exclude: herBody.collider });
           if (!feet) continue;
+          // **And standing on it** — her feet down on this top, under her middle, not held up off it by
+          // something else within her radius. Her body is 1.24 m across: over a carriage's rim by its end
+          // the bench back's top corner, 0.28 m higher and 0.46 m to her side, met her first, and she was
+          // perched on that corner with her middle over the ballast (#895, seed 5, Sunny Side: in the air
+          // for all 20 s, "NOT on it"). A perch on an edge up her side is not a place she stands.
+          if ((feet.x - top.x) * over.x + (feet.y - top.y) * over.y + (feet.z - top.z) * over.z > 0.03) continue; // flat-ok: the 3-D offset from the top to her feet, dotted with the local up
           const on = standsOn(physics, feet).collider;
           if (!on || !isTrain(on) || !physics.standsClear(HER, feet.x, feet.y, feet.z, { exclude: herBody.collider }) || roomOver(physics, feet) < room) continue;
           bands.add(band);
@@ -3007,6 +3154,8 @@ if (inPart('line')) {
     };
     const standings: string[] = [];
     const askedOn: string[] = [];
+    /** Who stood where she stepped down, each time she waited to step off again. */
+    const waitedFor: string[] = [];
     /** Places a child of the crowd sat down on, between the list and her being put there. */
     const takenSince: string[] = [];
     let stop: Stop = other && other !== station ? other : station;
@@ -3033,9 +3182,22 @@ if (inPart('line')) {
         // Held again while she steps off, so it waits for the next place.
         hold(true);
         route.pointAt(stop.distance, at);
-        play(1.2, walkAlong(camera, stop.standX - at.x, stop.standZ - at.z));
-        play(0.5);
-        const offIt = !upOnIt() && sideOf(player.position, stop) > CARRIAGE_BODY_HALF_WIDTH + PLAYER_RADIUS - 0.05;
+        // **And when someone stands where she steps down, she waits for them**
+        // and steps off again, up to three times a second apart: a child of the
+        // crowd boarding beside her carriage stood on the platform's edge just
+        // below her for a second (#895, seed 5, Sunny Side: Kiko, gone 0.5 s
+        // after her walk), and she is a child stepping off a train, not a
+        // battering ram. Who she waited for is in the line.
+        let offIt = false;
+        for (let tries = 0; tries < 3 && !offIt; tries += 1) {
+          if (tries > 0) {
+            waitedFor.push(`${spot.what} at ${stop.name}: ${roundHerNow()}`);
+            play(1, STILL_INPUT, 1 / 30);
+          }
+          play(1.2, walkAlong(camera, stop.standX - at.x, stop.standZ - at.z));
+          play(0.5);
+          offIt = !upOnIt() && sideOf(player.position, stop) > CARRIAGE_BODY_HALF_WIDTH + PLAYER_RADIUS - 0.05;
+        }
         if (!offIt) standings.push(`${spot.what} at ${stop.name}: she could NOT step off onto the platform (at ${herAt()}, ${sideOf(player.position, stop).toFixed(2)} m on the platform's side of the line, round her: ${roundHerNow()}; ${inHerWay(stop.standX - player.position.x, stop.standZ - player.position.z)})`);
       }
       if (askedOn.some((s) => s.includes(stop.name))) break;
@@ -3175,7 +3337,7 @@ if (inPart('line')) {
           const next = [car - 1, car + 1].find((o) => o >= 1 && o < cars.length && !world.npcs.all.some((character) => onTheTrain(character) && seatCar(character) === o));
           const nextAt = next === undefined ? null : (() => {
             route.pointAt(route.wrap(cars[next]!), at);
-            const top = trainUnder(at.x, at.y + 8, at.z);
+            const top = trainUnder(at.x, at.y, at.z);
             return top ? clearOver(top.x, top.y, top.z) : null;
           })();
           if (!nextAt) walks.push(`along the top from the next carriage: NOT ASKED, ${next === undefined ? 'a child rides in each beside it' : 'no room for her over its middle'}`);
@@ -3187,7 +3349,7 @@ if (inPart('line')) {
             walk(`hopping along the top from ${carNames[next!]}'s middle:`, 3, hopAlong(tx * along, tz * along));
           }
           // Dropped onto its middle from as low as her body is clear over it, and let go.
-          const middle = trainUnder(lineX, lineY + 8, lineZ);
+          const middle = trainUnder(lineX, lineY, lineZ);
           const over = middle ? clearOver(middle.x, middle.y, middle.z) : null;
           if (!over) dropped = 'dropped onto its middle: NOT ASKED, no room for her anywhere over it';
           else {
@@ -3226,7 +3388,7 @@ if (inPart('line')) {
     const onCarriage = askedOn.some((s) => s.startsWith('carriage'));
     const passed = passedBy.length ? ` (nowhere at ${passedBy.join(', ')})` : '';
     if (!askedOn.some((s) => s.startsWith('the engine'))) note('clause 13: nowhere on the engine had room for her beside a platform at either stop asked, so standing on it at a platform was asked of the carriages only (jumping on it, below, asks the engine out on the loop)');
-    say(onCarriage && standings.length === 0 && leftBy > 2, `standing on it: ${askedOn.length} places on it she fits — ${askedOn.join('; ') || 'NONE'}${passed} — it waits 20 s at every one and she steps off onto the platform${onCarriage ? '' : ' (NO CARRIAGE ASKED)'}${takenSince.length ? ` (${takenSince.length} taken by a child riding there by the time she was put up: ${takenSince.join('; ')})` : ''}, and with her gone it went on ${leftBy.toFixed(1)} m in 20 s${standings.length ? ` — ${standings.join('; ')}` : ''}`);
+    say(onCarriage && standings.length === 0 && leftBy > 2, `standing on it: ${askedOn.length} places on it she fits — ${askedOn.join('; ') || 'NONE'}${passed} — it waits 20 s at every one and she steps off onto the platform${onCarriage ? '' : ' (NO CARRIAGE ASKED)'}${takenSince.length ? ` (${takenSince.length} taken by a child riding there by the time she was put up: ${takenSince.join('; ')})` : ''}, and with her gone it went on ${leftBy.toFixed(1)} m in 20 s${waitedFor.length ? ` (she waited to step off ${waitedFor.length} time(s), round her: ${waitedFor.join('; ')})` : ''}${standings.length ? ` — ${standings.join('; ')}` : ''}`);
     // --- jumping on it, out on the loop: room over every top for a whole jump ---
     {
       const lineDir = new Vector3();
@@ -3459,8 +3621,9 @@ if (inPart('line')) {
         lastNose = train.noseDistance();
         const her = route.distanceNear(player.position.x, player.position.z);
         const beside = route.forwardGap(route.wrap(train.noseDistance() - span), her) <= span + PLAYER_RADIUS;
-        if (moved > 1e-4 && beside && (upOnIt() || train.downOnTheLine(player.position.x, player.feetSurface, player.position.z, PLAYER_RADIUS))) {
-          if (!movedFirst) movedFirst = `${t.toFixed(2)} s: she at ${herAt()}, feet on ${player.feetSurface.toFixed(2)}; ${whereItIs()}`;
+        const stands = player.feetSurfaceAt(new Vector3());
+        if (moved > 1e-4 && beside && (upOnIt() || train.downOnTheLine(stands.x, stands.y, stands.z, PLAYER_RADIUS))) {
+          if (!movedFirst) movedFirst = `${t.toFixed(2)} s: she at ${herAt()}, standing at ${at3(stands)}; ${whereItIs()}`;
           movedBeside += moved;
         }
       });
