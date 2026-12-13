@@ -219,5 +219,15 @@ Ask: paving keeps out of the pit's footprint + a small margin, nudged at placeme
   - 'her line on the line': standing her on the line by hand leaves her line in the backpack (#895's keep-off rule
     refuses a railway pop-out, correctly). Clause reworked: she starts on a platform the train is not at, her line
     out, and walks off its end along the line to a clear stretch, then hops out. Testing.
+  - 'her line on the line' rework passes (trace8): from Bluebell Halt's platform, 3 of her line out, 6 m along the
+    line; 3 companions left on the track; train stops 1.56 m short (1.24 asked). Controls still to run.
   - New after the above: the slot-drop clause now runs at Sunny Side (timing moved) and the carriage-2 far-side slot
-    drop leaves her unable to walk 1 m in 2 s (touching carriage, fence post, fence). Tracing (trace8.log).
+    drop left her unable to walk 1 m in 2 s. GAME bug, fixed 506047b14: the far-side slot (carriage side 0.82 m out,
+    fence rail inner face 1.955 m) is 1.135 m, narrower than her 1.24; she rests on the rail's inner edge 0.41 m up,
+    pressed into the carriage; stepUp measured her step from the ballast (rail 0.67 > step 0.62), so 0 m every way
+    (she could hop out). stepUp now steps from her feet when held by an edge up her side. edge-landing.mts case:
+    old engine exit 1 (2 wrong), new exit 0; --control exit 0. Main's check never dropped her in the slot: the world-y
+    drop at the other stations' lean put her on the carriage top (trace8: rested on 'train carriage').
+  - Pre-existing, NOT in any chain: scripts/physics/stairs-slopes.mts exits 1 on HEAD and with the fix, identically
+    (0.5 m risers down: 30/78/158/46 frames in the air).
+  - Targeted repro: TRACE_SLOT="Sunny Side" in the linetrace worktree's check-solids (43 s).

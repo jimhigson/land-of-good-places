@@ -13,6 +13,13 @@
  * - **Off a lip** (a floor slab's end over a 3 m drop), let go with her middle
  *   0.1, 0.3, 0.45 m past it: within 3 s she is on her feet (on the slab, or
  *   on the floor below), never still held up in the air.
+ * - **Held up in a slot narrower than her**: a standing carriage's 1.11 m
+ *   side and the railway fence's knee-high rail (0.67 m, 0.09 m wide, posts
+ *   every 2.4 m) 1.135 m beyond it — dropped in against the side she comes to
+ *   rest on the rail's inner edge 0.43 m up. She must walk out over the rail
+ *   in 2 s. Along the slot is reported, not asked: dropped 0.75 m out, the
+ *   controller's own sweep refuses a walk along it from the same rest (0.00
+ *   m, where dropped 0.63 m out she walks 15 m) — her way out is over the rail.
  *
  * **Control**: stood on the floor of a well 1.6 m across with 3 m walls, she
  * must NOT walk or jump out — the instrument can say "stuck".
@@ -174,6 +181,44 @@ for (const turn of [10, 30]) {
     }
   }
   body.dispose();
+}
+// Held up in a slot narrower than her: the far side of a standing carriage
+// (#895, check:solids-line, seed 5, Sunny Side). The step she walks out by is
+// measured from her feet, where the rail's edge holds her — from the ballast
+// under her the rail's 0.67 m is past her 0.62 m step, and she could not move
+// a centimetre in any direction (the train waits for anyone beside it).
+for (const startX of [0.63, 0.75]) {
+  for (const way of ['out over the rail', 'along the slot', 'back along the slot'] as const) {
+    const physics = new Physics();
+    const R = physics.R;
+    const gap = 1.135;
+    physics.addStatic(R.ColliderDesc.cuboid(30, 0.5, 30).setTranslation(0, -0.5, 0), 'floor');
+    physics.addStatic(R.ColliderDesc.cuboid(0.08, 0.555, 1.3).setTranslation(-0.08, 0.555, 0), 'carriage side');
+    physics.addStatic(R.ColliderDesc.cuboid(0.045, 0.05, 6).setTranslation(gap + 0.045, 0.62, 0), 'fence rail');
+    for (const z of [-3.0, -0.6, 1.8, 4.2]) physics.addStatic(R.ColliderDesc.cylinder(0.475, 0.11).setTranslation(gap + 0.045, 0.48, z), 'fence post');
+    physics.flush();
+    const body = new CharacterBody(physics, { radius: PLAYER_RADIUS, height: KID_HEIGHT }, 'her');
+    body.place(startX, 1.25, 0);
+    body.vUp = 0;
+    for (let f = 0; f < 180; f += 1) {
+      body.velocity.set(0, 0, 0);
+      body.move(DT);
+      physics.step(DT);
+    }
+    const rested = body.feet.clone();
+    for (let f = 0; f < 120; f += 1) {
+      if (way === 'out over the rail') body.velocity.set(PLAYER_MAX_SPEED, 0, 0);
+      else body.velocity.set(0, 0, way === 'along the slot' ? PLAYER_MAX_SPEED : -PLAYER_MAX_SPEED);
+      body.move(DT);
+      physics.step(DT);
+    }
+    const moved = Math.hypot(body.feet.x - rested.x, body.feet.z - rested.z);
+    const asked = way === 'out over the rail';
+    const ok = !asked || body.feet.x > gap + 0.3;
+    if (!ok) wrong += 1;
+    console.log(`  held in a ${gap} m slot between a carriage's side and the fence (dropped ${startX} m out, at rest ${rested.y.toFixed(2)} m up): walking ${way} she went ${moved.toFixed(2)} m${asked ? (ok ? ', over the rail' : ', still inside the rail  WRONG') : ' (reported, not asked)'}`);
+    body.dispose();
+  }
 }
 console.log(wrong ? `WRONG: ${wrong} case(s) left her held up where she could not get on` : 'she is never left hanging');
 process.exit(wrong ? 1 : 0);
