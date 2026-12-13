@@ -113,11 +113,13 @@ const SEEDS = [5, 0, 9, 13];
  * **Journeys walked whatever the seeded stream draws**: routes that once
  * caught a real fault, kept so a redraw cannot drop them.
  *
- * The routes are drawn from the same stream the park build spends, and
- * three.js spends it on every UUID: 167,592 draws while building seed 0 on
- * 5688e7b0, nearly all of them materials and geometry. So any PR that adds a
- * material anywhere redraws every route. The route below appeared only when
- * #801 and #829 were combined, and it was a fault on `main` all along.
+ * Until 13 Dec 2026 the routes were drawn from the same stream the park build
+ * spends, and three.js spends it on every UUID (167,592 draws building seed 0
+ * on 5688e7b0), so any PR that added a material anywhere redrew every route.
+ * The first route below appeared only when #801 and #829 were combined, and
+ * it was a fault on `main` all along. The draws have their own stream now
+ * (`child`), so they move only when the park under them does; the faults
+ * found while they still moved are pinned here all the same.
  */
 const PINNED_JOURNEYS: readonly { readonly seed: number; readonly from: { x: number; z: number }; readonly to: { x: number; z: number }; readonly why: string }[] = [
   {
@@ -127,6 +129,46 @@ const PINNED_JOURNEYS: readonly { readonly seed: number; readonly from: { x: num
     why:
       'a 0.33 m kerb at (25.5, -38.35), up a slope: a dash stride began 0.81 m from its face, the step verdict looked only 0.72 m ahead, ' +
       'and she ran into it — blocked, a walk for DASH_RECOVER_SECONDS, 4.37 s door to door at 1/60 and 1/30 — until the lookahead covered the stride (`stepLookahead`)',
+  },
+  {
+    seed: 5,
+    from: { x: -74.21371642201859, z: -51.36927695089553 },
+    to: { x: 7.377701228771983, z: -56.38970915983121 },
+    why:
+      'with her pets, over the railway bridge at x 23-25: a kitten wedged at the bridge\'s foot hopped into her backpack, popped out 1.1 m from her, ' +
+      'then ran 29 m back after the waypoint its old route still held — 37.4 m behind her at arrival, 1/60 — until a companion forgot its route in the backpack',
+  },
+  {
+    seed: 9,
+    from: { x: -60.994484755250696, z: 24.083838084787757 },
+    to: { x: 71.45982445941026, z: 27.823274292874732 },
+    why:
+      'a fairy-light pole the first leg passes 0.42 m from (she is 0.62 m round), brushed a few metres in: she walked the whole DASH_RECOVER_SECONDS ' +
+      'after she was past it, 4.40 s door to door at 1/30 — until a dash ran again once its way was clear (`DASH_CLEAR_AHEAD`)',
+  },
+  {
+    seed: 13,
+    from: { x: 68.53165053476104, z: -9.36427271497453 },
+    to: { x: -70.09424795890924, z: -38.88825684659815 },
+    why:
+      'a start 1.5 m on the track side of the railway fence, off her map: she pressed into the fence 0.27 s before hopping it, then walked 0.35 s ' +
+      'after brushing its post in the air, 4.68 s door to door at 1/60 and 4.73 s at 1/30 — until she hopped the moment she ran into it and dashed once clear',
+  },
+  {
+    seed: 9,
+    from: { x: -50.64064279232496, z: -41.98963976733223 },
+    to: { x: 37.865277965906316, z: -0.570003454433653 },
+    why:
+      'drawn first by the journeys\' own stream, on main: a start on the track side of the railway fence and then a brush with the railway bridge at ' +
+      '(-41.7, -54.0), 4.67 s door to door at 1/60 — the same two causes as the two above',
+  },
+  {
+    seed: 0,
+    from: { x: 75.22137941690859, z: 41.818962585988345 },
+    to: { x: -43.36290129905648, z: 51.195670577105474 },
+    why:
+      'drawn first by the journeys\' own stream, on main: a brush with the railway bridge at (-78.3, -6.7) walked out the whole DASH_RECOVER_SECONDS, ' +
+      '4.45 s door to door at 1/60 and 4.47 s at 1/30 — until a dash ran again once its way was clear (`DASH_CLEAR_AHEAD`)',
   },
 ];
 
@@ -260,17 +302,31 @@ interface SeedReport {
   readonly hitch: { readonly metres: number; readonly cruise: number; readonly travel: number; readonly arrived: boolean };
 }
 
-async function child(seed: number): Promise<void> {
-  // Deterministic: nothing below may depend on the wall clock or Math.random.
-  let state = (seed * 2654435761) >>> 0 || 1;
-  const random = (): number => {
+/** A seeded stream (mulberry32) starting from `start`. */
+function seededStream(start: number): () => number {
+  let state = start >>> 0 || 1;
+  return (): number => {
     state = (state + 0x6d2b79f5) >>> 0;
     let t = state;
     t = Math.imul(t ^ (t >>> 15), t | 1);
     t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
-  Math.random = random;
+}
+
+async function child(seed: number): Promise<void> {
+  // Deterministic: nothing below may depend on the wall clock or Math.random.
+  Math.random = seededStream(seed * 2654435761);
+  /**
+   * **The journeys draw from a stream of their own**, seeded by the seed
+   * alone. They used to draw from `Math.random`'s, after the park build had
+   * spent it — three.js spends it on every UUID, 167,592 draws building seed 0
+   * on 5688e7b0 — so any PR that added a material anywhere redrew every
+   * journey, and a fault could appear on one branch and vanish on the next
+   * (seed 5's 191.5 m pets route, drawn only once the ball pit landed). Now a
+   * journey moves only when the park under it does.
+   */
+  const random = seededStream((seed + 1) * 0x9e3779b1);
 
   const { Vector3 } = await import('three');
   const { buildHeadlessPark, quietly } = await import('./park-harness.mts');
@@ -933,10 +989,15 @@ async function parent(): Promise<void> {
         const seed = queue.shift();
         if (seed === undefined) return;
         const started = Date.now();
-        const { stdout } = await run(process.execPath, [...process.execArgv, HERE], {
+        const { stdout, stderr } = await run(process.execPath, [...process.execArgv, HERE], {
           env: { ...process.env, LGP_SEED: String(seed), LGP_TAP_DASH_CHILD: '1' },
           maxBuffer: 64 * 1024 * 1024,
         });
+        // The child's own notes — who it took out of the park, which pinned
+        // journeys it walked — were captured here and dropped, so no run ever
+        // said them. Passed on, its lines only (the park build's chatter
+        // stays behind).
+        for (const note of stderr.split('\n')) if (note.startsWith('check:tap-dash:')) process.stderr.write(`${note}\n`);
         reports.set(seed, JSON.parse(stdout.trim().split('\n').pop() as string) as SeedReport);
         process.stderr.write(`  seed ${seed} walked in ${((Date.now() - started) / 1000).toFixed(1)} s\n`);
       }
