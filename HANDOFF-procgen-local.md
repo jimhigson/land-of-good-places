@@ -231,3 +231,12 @@ Ask: paving keeps out of the pit's footprint + a small margin, nudged at placeme
   - Pre-existing, NOT in any chain: scripts/physics/stairs-slopes.mts exits 1 on HEAD and with the fix, identically
     (0.5 m risers down: 30/78/158/46 frames in the air).
   - Targeted repro: TRACE_SLOT="Sunny Side" in the linetrace worktree's check-solids (43 s).
+- 14 Dec 00:xx state (agent 2):
+  - With 506047b14: check:solids 0, check:solids-park 0, check:exits 0, check:hotel 0, vitest test/collision 0,
+    physics instruments 0 except stairs-slopes (pre-existing, identical). Main's park 5 check:solids-line exit 0
+    (procgen-local-linectl = head + main's parks/5.json + manifest).
+  - edb6b96be: her-line walks in from any platform not by the train (main park needed a 42 m walk back from
+    Bluebell Halt); standing spots on the platform's side of the car (far-rim step-off crossed a seated rider, Kiko).
+  - CI on 00a0857b2: shard 1 red on check:flat-primitives (feet-top offset dotted with up, now flat-ok) + shard 20.
+  - Head still red locally on 'standing on it' carriage 2 near rim at Sunny Side: stopped at side 1.01 (platform edge)
+    during the step-off in the full run, fine in the targeted TRACE_STAND run. Tracing with pet positions (trace10).
