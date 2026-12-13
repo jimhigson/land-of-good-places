@@ -2519,31 +2519,51 @@ if (inPart('line')) {
     const aheadOf = (d: number): number => route.forwardGap(train.noseDistance(), route.wrap(d));
     // Where she walks the line from and to: off the end of a platform, either
     // way along the line from it, to the nearest place clear of platforms and
-    // bridges with room past the fence to walk on — every metre of it, the
-    // platform included, ahead of its nose and less than half the loop round,
-    // past which a place reads as behind it (`edgeAhead`: asked 150 m round a
-    // 212 m loop, her line stood "48 m behind" a train that had not come at
-    // all); 30 m ahead or more where she hops out, as ever. No bridge over the
-    // walk.
+    // bridges with room past the fence to walk on, and no bridge over the walk.
+    // Every metre of it ahead of its nose and short of its tail coming round
+    // again; where she hops out 30 m ahead or more, as ever, and less than half
+    // the loop round, past which a place reads as behind it (`edgeAhead`: asked
+    // 150 m round a 212 m loop, her line stood "48 m behind" a train that had
+    // not come at all). The platform need not be that near: on main's park 5
+    // (a 156 m loop, two stations) the only one not under the train is 89 m
+    // ahead, and she walks back from it towards the train.
     interface LineWalk { station: (typeof train.stations)[number]; way: 1 | -1; to: number; walk: number }
     const starts: LineWalk[] = [];
+    /** Why each platform end gave no walk, for the message when none did. */
+    const refused: string[] = [];
     const inWindow = (d: number, least: number): boolean => aheadOf(d) >= least && aheadOf(d) <= route.length / 2 - 25;
+    /** Ahead of its nose and short of its tail: not under it, not where it comes round to next. */
+    const clearOfTrain = (d: number): boolean => aheadOf(d) >= 5 && aheadOf(d) <= route.length - (LOCO_LENGTH + 3 * CARRIAGE_LENGTH + 3 * CAR_GAP) - 10;
     for (const station of train.stations) {
       for (const way of [1, -1] as const) {
         const near = station.distance - way * (PLATFORM_LENGTH / 2);
         const end = station.distance + way * (PLATFORM_LENGTH / 2);
-        if (!inWindow(near, 5) || !inWindow(end, 5)) continue;
-        for (let k = 2; k <= 60; k += 2) {
+        const named = `${station.name} ${way > 0 ? 'on' : 'back'}`;
+        if (!clearOfTrain(near) || !clearOfTrain(end)) {
+          refused.push(`${named}: its platform ${aheadOf(near).toFixed(0)}–${aheadOf(end).toFixed(0)} m ahead, by the train`);
+          continue;
+        }
+        let why = 'no clear stretch with room past the fence in 80 m';
+        for (let k = 2; k <= 80; k += 2) {
           const to = route.wrap(end + way * k);
           route.pointAt(route.wrap(end + way * k), at);
-          if (train.bridges.some((bridge) => bridge.covers(at.x, at.z)) || !inWindow(to, 5)) break;
+          const bridged = train.bridges.some((bridge) => bridge.covers(at.x, at.z));
           route.pointAt(route.wrap(end + way * (k - 1)), at);
-          if (train.bridges.some((bridge) => bridge.covers(at.x, at.z))) break;
+          if (bridged || train.bridges.some((bridge) => bridge.covers(at.x, at.z))) {
+            why = `a bridge ${k} m on`;
+            break;
+          }
+          if (!clearOfTrain(to)) {
+            why = `up to the train ${k} m on (${aheadOf(to).toFixed(0)} m ahead)`;
+            break;
+          }
           if (inWindow(to, 30) && inWindow(to + way * (ALONG + 2), 30) && clearAt(to, way) && sideAt(to, way) !== null) {
             starts.push({ station, way, to, walk: k + PLATFORM_LENGTH / 2 });
+            why = '';
             break;
           }
         }
+        if (why) refused.push(`${named}: ${why}`);
       }
     }
     starts.sort((a, b) => a.walk - b.walk);
@@ -2595,7 +2615,7 @@ if (inPart('line')) {
       if (beyond >= FENCE_OFFSET + 0.4) break;
     }
     const onLine = herLine().filter((p) => train.onTheLine(p.x, p.y, p.z, PARADE_MEMBER_RADIUS));
-    if (starts.length === 0) say(false, `her line on the line: nowhere less than half the loop ahead of the train, a walk along the line from a platform's end, clear of platforms and bridges, has room past the fence to walk on — the case asks nothing of her line`);
+    if (starts.length === 0) say(false, `her line on the line: nowhere less than half the loop ahead of the train, a walk along the line from a platform's end, clear of platforms and bridges, has room past the fence to walk on — the case asks nothing of her line (its nose ${train.noseDistance().toFixed(1)} m round a ${route.length.toFixed(0)} m loop; ${refused.join('; ')})`);
     else if (beyond < FENCE_OFFSET + 0.4) say(false, `her line on the line: she did not get out over the fence in ${tries} tries (${beyond.toFixed(2)} m from the line's middle; the last walked ${lineWalk}), so the case asks nothing of her line`);
     else if (onLine.length === 0) say(false, `her line on the line: none of her ${herLine().length} companions was left on the line behind her (she walked ${lineWalk}), so the case asserts nothing`);
     else {
@@ -3106,6 +3126,13 @@ if (inPart('line')) {
           if (!inFromEdge) continue;
           // Beside the platform: straight off it there, she is on it.
           if (stop && !stop.covers(x + acrossX * 2.2, z + acrossZ * 2.2)) continue;
+          // **And on the platform's side of the car**, 0.4 m or more off the
+          // line's middle towards it: straight off a rim on the far side is the ballast, and 2.2 m across
+          // from it still found the platform's edge, so stepping off onto the
+          // platform meant crossing the carriage through its riders' seats. At
+          // Sunny Side (#895, seed 5) a child riding there, Kiko, stood in her
+          // way across carriage 2, and she could not step off.
+          if (stop && (x - cx) * acrossX + (z - cz) * acrossZ < 0.4) continue;
           // Her body let down onto the top from 0.3 m over it along up (never world y: `floorBelow`
           // sweeps along up, and from 0.3 m up world y at 11° her middle came down 6 cm to its side).
           const over = upFor(top.x, top.y, top.z, new Vector3());
