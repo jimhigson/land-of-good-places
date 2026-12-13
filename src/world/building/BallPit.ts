@@ -14,6 +14,7 @@ import {
   Vector3,
 } from 'three';
 import { PALETTE } from '../../core/palette';
+import { isDrawn } from '../../core/drawn';
 import { castAndReceive, softMaterial } from './parts';
 import { BALL_PIT_COUNT, PLANET_PULL } from '../../core/constants';
 import {
@@ -366,6 +367,14 @@ export class BallPit {
    * the whole bound, or the park is not the space being drawn) **and** she is
    * at least {@link HOME_DISTANCE} from the pit. Nobody sees one vanish, and
    * she does not turn round to find the grass she just played on tidied.
+   *
+   * **Drawn only where somebody can see it**: the balls' matrices are written
+   * only while the pit's space is drawn ({@link isDrawn}). Indoors the bodies
+   * still settle and their places are still read, so a ball is still known to
+   * be away and still goes home; the patches they moved in are written once,
+   * on her first frame back in the park. `check:undrawn-still` found a pile
+   * still settling rewriting all sixteen patches on every frame she spent in
+   * each room.
    */
   update(): void {
     const physics = this.physics;
@@ -373,18 +382,16 @@ export class BallPit {
     const drawn = this.drawnSinceUpdate;
     this.drawnSinceUpdate = false;
 
-    let moved = false;
     physics.world.forEachActiveRigidBody((body) => {
       const i = this.ballOf.get(body.handle);
       if (i === undefined) return;
       const p = body.translation();
       this.setLocal(i, _v.set(p.x, p.y, p.z).applyMatrix4(this.toLocal));
       this.moved[Math.floor(i / WEDGE_BALLS)] = 1;
-      moved = true;
     });
-    if (moved) this.redraw();
 
     if (this.awayCount > 0 && !drawn && this.farFromHer()) this.bringHome();
+    if (this.moved.includes(1) && isDrawn(this.group)) this.redraw();
   }
 
   /** How many balls are out of the bowl now. */
@@ -452,7 +459,7 @@ export class BallPit {
       body.setAngvel({ x: 0, y: 0, z: 0 }, false);
       body.sleep();
     }
-    this.redraw();
+    // Written by `update`, once the pit is drawn.
   }
 
   /** Writes the matrices of every wedge a ball of moved in, from {@link local}, and fits the bounds. */

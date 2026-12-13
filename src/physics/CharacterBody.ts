@@ -226,6 +226,8 @@ export class CharacterBody {
   private readonly footing: RAPIER_NS.Capsule;
   /** Her body a few skins fatter, for {@link wedged}: made once. */
   private reachShape: RAPIER_NS.Capsule | null = null;
+  /** Her body above a step, for {@link clearAhead}: made the first time it is asked. */
+  private aheadShape: RAPIER_NS.Cylinder | null = null;
   /** Scratch for `wedged`: the push of each thing touching her. */
   private readonly wedgeNormals: Vector3[] = [];
   /** How many of {@link wedgeNormals} the last {@link wedged} filled. */
@@ -1059,6 +1061,49 @@ export class CharacterBody {
       this.collider,
     );
     return hit ? hit.time_of_impact : Infinity;
+  }
+
+  /**
+   * **Is the way ahead of her clear?** Her body from a step over her feet to
+   * the top of her head — a cylinder her own width, so anything she could not
+   * step onto counts however low it is — carried `distance` metres along
+   * `(dirX, dirZ)` laid across her up: true when it meets nothing solid on
+   * the way. Sensors never count; people do. What she stands on and anything
+   * she would step up onto are under it, and so never in the way.
+   *
+   * Conservative by construction: ground rising more than a step within
+   * `distance` reads as in the way, and so does her being already pressed
+   * against something.
+   */
+  clearAhead(dirX: number, dirZ: number, distance: number): boolean {
+    if (!this.enabled) return false;
+    this.pose();
+    const up = this.up;
+    // The direction laid across up: on the planet, the ground's own level.
+    const along = dirX * up.x + dirZ * up.z;
+    const wx = dirX - up.x * along;
+    const wy = -up.y * along;
+    const wz = dirZ - up.z * along;
+    const length = Math.hypot(wx, wy, wz);
+    if (!(length > 1e-6) || !(distance > 0)) return false;
+    const step = this.rules.stepHeight;
+    const tall = Math.max(this.shape.radius, this.shape.height - step);
+    this.aheadShape ??= new this.R.Cylinder(tall / 2, this.shape.radius);
+    // `centre` is her middle; the cylinder's is half of `tall` over the step.
+    const lift = step + tall / 2 - this.shape.height / 2;
+    const hit = this.physics.world.castShape(
+      { x: this.centre.x + up.x * lift, y: this.centre.y + up.y * lift, z: this.centre.z + up.z * lift },
+      this.rotation,
+      { x: wx / length, y: wy / length, z: wz / length },
+      this.aheadShape,
+      0,
+      distance,
+      true,
+      this.R.QueryFilterFlags.EXCLUDE_SENSORS,
+      ASK,
+      this.collider,
+    );
+    return hit === null;
   }
 
   /**

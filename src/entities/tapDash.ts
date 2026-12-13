@@ -110,6 +110,21 @@ export const DASH_BRAKE_SECONDS = 0.3;
 export const DASH_RECOVER_SECONDS = 0.35;
 
 /**
+ * **Clear of it, she dashes again** — how far ahead along her way, in metres,
+ * her body must meet nothing (`Player.clearAhead`) for a dash that ran into
+ * something to stop walking before {@link DASH_RECOVER_SECONDS} is out. Four
+ * strides: more than a whole 60 fps frame of the fastest dash in the park
+ * (84 m/s, 1.4 m), so the frame she runs again cannot reach anything the look
+ * did not see; short enough that ordinary rolling ground under it is not taken
+ * for a wall. The look can only end a walk early, never make one longer.
+ *
+ * Without it a brush with a fairy-light pole a few metres into seed 9's
+ * longest route (235.8 m) walked her for the whole 0.35 s after she was past
+ * the pole: 4.40 s door to door, over Jim's "about 4 s".
+ */
+export const DASH_CLEAR_AHEAD = 2;
+
+/**
  * The longest single stride of a dash, in metres.
  *
  * A frame of dashing is split into strides no longer than this

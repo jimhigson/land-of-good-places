@@ -113,11 +113,13 @@ const SEEDS = [5, 0, 9, 13];
  * **Journeys walked whatever the seeded stream draws**: routes that once
  * caught a real fault, kept so a redraw cannot drop them.
  *
- * The routes are drawn from the same stream the park build spends, and
- * three.js spends it on every UUID: 167,592 draws while building seed 0 on
- * 5688e7b0, nearly all of them materials and geometry. So any PR that adds a
- * material anywhere redraws every route. The route below appeared only when
- * #801 and #829 were combined, and it was a fault on `main` all along.
+ * Until 13 Dec 2026 the routes were drawn from the same stream the park build
+ * spends, and three.js spends it on every UUID (167,592 draws building seed 0
+ * on 5688e7b0), so any PR that added a material anywhere redrew every route.
+ * The first route below appeared only when #801 and #829 were combined, and
+ * it was a fault on `main` all along. The draws have their own stream now
+ * (`child`), so they move only when the park under them does; the faults
+ * found while they still moved are pinned here all the same.
  */
 const PINNED_JOURNEYS: readonly { readonly seed: number; readonly from: { x: number; z: number }; readonly to: { x: number; z: number }; readonly why: string }[] = [
   {
@@ -127,6 +129,48 @@ const PINNED_JOURNEYS: readonly { readonly seed: number; readonly from: { x: num
     why:
       'a 0.33 m kerb at (25.5, -38.35), up a slope: a dash stride began 0.81 m from its face, the step verdict looked only 0.72 m ahead, ' +
       'and she ran into it — blocked, a walk for DASH_RECOVER_SECONDS, 4.37 s door to door at 1/60 and 1/30 — until the lookahead covered the stride (`stepLookahead`)',
+  },
+  {
+    seed: 5,
+    from: { x: -74.21371642201859, z: -51.36927695089553 },
+    to: { x: 7.377701228771983, z: -56.38970915983121 },
+    why:
+      'with her pets, over the railway bridge at x 23-25: a kitten wedged at the bridge\'s foot hopped into her backpack, popped out 1.1 m from her, ' +
+      'then ran 29 m back after the waypoint its old route still held — 37.4 m behind her at arrival, 1/60 — until a companion forgot its route in the backpack. ' +
+      'NB since the dash fixes of #901 her own run past the bridge no longer wedges the kitten, so this journey alone no longer reaches the backpack: ' +
+      'the route clearing was proven red/green on main\'s dash code (#901), and is not guarded here',
+  },
+  {
+    seed: 9,
+    from: { x: -60.994484755250696, z: 24.083838084787757 },
+    to: { x: 71.45982445941026, z: 27.823274292874732 },
+    why:
+      'a fairy-light pole the first leg passes 0.42 m from (she is 0.62 m round), brushed a few metres in: she walked the whole DASH_RECOVER_SECONDS ' +
+      'after she was past it, 4.40 s door to door at 1/30 — until a dash ran again once its way was clear (`DASH_CLEAR_AHEAD`)',
+  },
+  {
+    seed: 13,
+    from: { x: 68.53165053476104, z: -9.36427271497453 },
+    to: { x: -70.09424795890924, z: -38.88825684659815 },
+    why:
+      'a start 1.5 m on the track side of the railway fence, off her map: she pressed into the fence 0.27 s before hopping it, then walked 0.35 s ' +
+      'after brushing its post in the air, 4.68 s door to door at 1/60 and 4.73 s at 1/30 — until she hopped the moment she ran into it and dashed once clear',
+  },
+  {
+    seed: 9,
+    from: { x: -50.64064279232496, z: -41.98963976733223 },
+    to: { x: 37.865277965906316, z: -0.570003454433653 },
+    why:
+      'drawn first by the journeys\' own stream, on main: a start on the track side of the railway fence and then a brush with the railway bridge at ' +
+      '(-41.7, -54.0), 4.67 s door to door at 1/60 — the same two causes as the two above',
+  },
+  {
+    seed: 0,
+    from: { x: 75.22137941690859, z: 41.818962585988345 },
+    to: { x: -43.36290129905648, z: 51.195670577105474 },
+    why:
+      'drawn first by the journeys\' own stream, on main: a brush with the railway bridge at (-78.3, -6.7) walked out the whole DASH_RECOVER_SECONDS, ' +
+      '4.45 s door to door at 1/60 and 4.47 s at 1/30 — until a dash ran again once its way was clear (`DASH_CLEAR_AHEAD`)',
   },
 ];
 
@@ -239,6 +283,8 @@ interface JourneyReport {
 
 /** One journey of the pets run: only how far behind her they are when she arrives is asked of it. */
 interface PetReport {
+  readonly from: readonly [number, number];
+  readonly to: readonly [number, number];
   readonly metres: number;
   readonly dt: number;
   readonly arrived: boolean;
@@ -258,17 +304,31 @@ interface SeedReport {
   readonly hitch: { readonly metres: number; readonly cruise: number; readonly travel: number; readonly arrived: boolean };
 }
 
-async function child(seed: number): Promise<void> {
-  // Deterministic: nothing below may depend on the wall clock or Math.random.
-  let state = (seed * 2654435761) >>> 0 || 1;
-  const random = (): number => {
+/** A seeded stream (mulberry32) starting from `start`. */
+function seededStream(start: number): () => number {
+  let state = start >>> 0 || 1;
+  return (): number => {
     state = (state + 0x6d2b79f5) >>> 0;
     let t = state;
     t = Math.imul(t ^ (t >>> 15), t | 1);
     t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
-  Math.random = random;
+}
+
+async function child(seed: number): Promise<void> {
+  // Deterministic: nothing below may depend on the wall clock or Math.random.
+  Math.random = seededStream(seed * 2654435761);
+  /**
+   * **The journeys draw from a stream of their own**, seeded by the seed
+   * alone. They used to draw from `Math.random`'s, after the park build had
+   * spent it — three.js spends it on every UUID, 167,592 draws building seed 0
+   * on 5688e7b0 — so any PR that added a material anywhere redrew every
+   * journey, and a fault could appear on one branch and vanish on the next
+   * (seed 5's 191.5 m pets route, drawn only once the ball pit landed). Now a
+   * journey moves only when the park under it does.
+   */
+  const random = seededStream((seed + 1) * 0x9e3779b1);
 
   const { Vector3 } = await import('three');
   const { buildHeadlessPark, quietly } = await import('./park-harness.mts');
@@ -784,7 +844,7 @@ async function child(seed: number): Promise<void> {
   const line: Line = { parade, followers: (parade as unknown as { members: Line['followers'] }).members };
   const pets: PetReport[] = petJourneys.map(({ pair, dt }) => {
     const { run, metres } = runJourney(pair, dt, 'dash', navigator, false, line);
-    return { metres, dt, arrived: run.arrived, petsAtArrival: run.petsAtArrival, pets: run.pets };
+    return { from: [pair.from.x, pair.from.z], to: [pair.to.x, pair.to.z], metres, dt, arrived: run.arrived, petsAtArrival: run.petsAtArrival, pets: run.pets };
   });
 
   // **Indoors** (#745's review): the park's journeys never leave the park, and
@@ -847,6 +907,12 @@ async function child(seed: number): Promise<void> {
 // ==================================================================== parent
 
 const failures: string[] = [];
+/**
+ * Where a journey ran, to full precision — what a failing one needs to be
+ * pinned in {@link PINNED_JOURNEYS}, so a redraw cannot drop it.
+ */
+const journeyAt = (j: { readonly from: readonly [number, number]; readonly to: readonly [number, number] }): string =>
+  `[from: { x: ${j.from[0]}, z: ${j.from[1]} }, to: { x: ${j.to[0]}, z: ${j.to[1]} }]`;
 const check = (ok: boolean, what: string): void => {
   console.log(`${ok ? '  ok ' : 'FAIL '} ${what}`);
   if (!ok) failures.push(what);
@@ -925,10 +991,15 @@ async function parent(): Promise<void> {
         const seed = queue.shift();
         if (seed === undefined) return;
         const started = Date.now();
-        const { stdout } = await run(process.execPath, [...process.execArgv, HERE], {
+        const { stdout, stderr } = await run(process.execPath, [...process.execArgv, HERE], {
           env: { ...process.env, LGP_SEED: String(seed), LGP_TAP_DASH_CHILD: '1' },
           maxBuffer: 64 * 1024 * 1024,
         });
+        // The child's own notes — who it took out of the park, which pinned
+        // journeys it walked — were captured here and dropped, so no run ever
+        // said them. Passed on, its lines only (the park build's chatter
+        // stays behind).
+        for (const note of stderr.split('\n')) if (note.startsWith('check:tap-dash:')) process.stderr.write(`${note}\n`);
         reports.set(seed, JSON.parse(stdout.trim().split('\n').pop() as string) as SeedReport);
         process.stderr.write(`  seed ${seed} walked in ${((Date.now() - started) / 1000).toFixed(1)} s\n`);
       }
@@ -963,10 +1034,12 @@ async function parent(): Promise<void> {
     let arrivedCount = 0;
     let longestSeconds = Infinity;
     let longestMetres = 0;
+    let longestAt = '';
     let slowest = 0;
     for (const journey of report.journeys) {
       const { dash, walk } = journey;
       const label = `${journey.metres.toFixed(1)} m at dt 1/${Math.round(1 / journey.dt)}`;
+      const at = journeyAt(journey);
       console.log(
         `   ${journey.metres.toFixed(1).padStart(7)} m 1/${String(Math.round(1 / journey.dt)).padEnd(3)} ${journey.cruise.toFixed(2).padStart(6)}x ${dashSeconds(journey.metres).toFixed(2).padStart(7)} s ${dash.seconds.toFixed(2).padStart(6)} ${walk.seconds.toFixed(2).padStart(7)} ${dash.restDistance.toFixed(2).padStart(8)}/${walk.restDistance.toFixed(2)} ${dash.maxStride.toFixed(2).padStart(9)} m (moved ${dash.maxMoved.toFixed(2)}) ${String(dash.maxStrides).padStart(5)}`,
       );
@@ -978,24 +1051,25 @@ async function parent(): Promise<void> {
       }
       if (walk.arrived) {
         comparable += 1;
-        if (!dash.arrived) gaveUp.push(`${label}: the walk arrives, the dash gave up ${dash.restDistance.toFixed(2)} m out, at ${dash.stoppedAt}`);
+        if (!dash.arrived) gaveUp.push(`${label}: the walk arrives, the dash gave up ${dash.restDistance.toFixed(2)} m out, at ${dash.stoppedAt} ${at}`);
         if (dash.restDistance > Math.max(walk.restDistance, ARRIVE_RADIUS) + REST_SLACK) {
-          restWorse.push(`${label}: rests ${dash.restDistance.toFixed(2)} m from the marker, the walk ${walk.restDistance.toFixed(2)} m`);
+          restWorse.push(`${label}: rests ${dash.restDistance.toFixed(2)} m from the marker, the walk ${walk.restDistance.toFixed(2)} m ${at}`);
         }
       }
       if (dash.arrived) {
         arrivedCount += 1;
         slowest = Math.max(slowest, dash.seconds);
-        if (dash.seconds > ARRIVE_BY) late.push(`${label}: ${dash.seconds.toFixed(2)} s`);
+        if (dash.seconds > ARRIVE_BY) late.push(`${label}: ${dash.seconds.toFixed(2)} s ${at}`);
         if (journey.metres > longestMetres + 1e-6) {
           longestMetres = journey.metres;
           longestSeconds = dash.seconds;
+          longestAt = at;
         } else if (Math.abs(journey.metres - longestMetres) <= 1e-6) {
           longestSeconds = Math.min(longestSeconds, dash.seconds);
         }
       }
-      if (dash.tunnels > 0) tunnelled.push(`${label}: ${dash.tunnels} stride(s), first ${dash.firstTunnel}`);
-      if (dash.maxStride > PLAYER_LONGEST_STEP + 1e-6) longStride.push(`${label}: ${dash.maxStride.toFixed(3)} m`);
+      if (dash.tunnels > 0) tunnelled.push(`${label}: ${dash.tunnels} stride(s), first ${dash.firstTunnel} ${at}`);
+      if (dash.maxStride > PLAYER_LONGEST_STEP + 1e-6) longStride.push(`${label}: ${dash.maxStride.toFixed(3)} m ${at}`);
     }
     const listed = (items: readonly string[]): string => (items.length === 0 ? '' : ` — ${items.slice(0, 4).join('; ')}${items.length > 4 ? `; and ${items.length - 4} more` : ''}`);
     check(shortCount > 0 && shortOnes.length === 0, `seed ${seed}: ${shortCount} short journeys (≤ ${DASH_WALK_SECONDS} s at a walk) never go faster than the walk${listed(shortOnes)}`);
@@ -1004,7 +1078,7 @@ async function parent(): Promise<void> {
     check(arrivedCount > 0 && late.length === 0, `seed ${seed}: every dash arrives within ${ARRIVE_BY} s door to door (slowest ${slowest.toFixed(2)} s)${listed(late)}`);
     check(
       longestSeconds >= LONGEST_AT_LEAST && longestSeconds <= ARRIVE_BY,
-      `seed ${seed}: the longest route walked (${longestMetres.toFixed(1)} m) takes ${longestSeconds.toFixed(2)} s — "about 4 s" (${LONGEST_AT_LEAST}-${ARRIVE_BY} s)`,
+      `seed ${seed}: the longest route walked (${longestMetres.toFixed(1)} m) takes ${longestSeconds.toFixed(2)} s — "about 4 s" (${LONGEST_AT_LEAST}-${ARRIVE_BY} s)${longestSeconds >= LONGEST_AT_LEAST && longestSeconds <= ARRIVE_BY ? '' : ` ${longestAt}`}`,
     );
     check(tunnelled.length === 0, `seed ${seed}: no tunnelling on any of ${report.journeys.length} dashes${listed(tunnelled)}`);
     check(longStride.length === 0, `seed ${seed}: no stride longer than PLAYER_LONGEST_STEP (${PLAYER_LONGEST_STEP.toFixed(3)} m)${listed(longStride)}`);
@@ -1024,7 +1098,7 @@ async function parent(): Promise<void> {
     const missed = banded.filter((j) => !j.dash.bandFired);
     check(
       banded.length > 0 && missed.length === 0,
-      `seed ${seed}: a door-sized band stood across the middle of ${banded.length} dash routes fires on every one (bandWalkedThrough)${listed(missed.map((j) => `${j.metres.toFixed(1)} m at dt 1/${Math.round(1 / j.dt)}: never fired`))}`,
+      `seed ${seed}: a door-sized band stood across the middle of ${banded.length} dash routes fires on every one (bandWalkedThrough)${listed(missed.map((j) => `${j.metres.toFixed(1)} m at dt 1/${Math.round(1 / j.dt)}: never fired ${journeyAt(j)}`))}`,
     );
     // **She stays on screen** — a phone held upright, routes of 250 m or more.
     const filmed = report.journeys.filter((j) => j.metres >= CAMERA_ROUTE_METRES);
@@ -1036,7 +1110,7 @@ async function parent(): Promise<void> {
       const worst = Math.max(...filmed.map((j) => j.dash.cameraWorst));
       check(
         drifted.length === 0,
-        `seed ${seed}: on ${filmed.length} dashes of ${CAMERA_ROUTE_METRES} m+ at ${PHONE.width}x${PHONE.height}, she never drifts more than ${CAMERA_DRIFT_LIMIT} of the half-screen from where she stands at rest (worst ${worst.toFixed(3)})${listed(drifted.map((j) => `${j.metres.toFixed(1)} m at dt 1/${Math.round(1 / j.dt)}: ${j.dash.cameraWorst.toFixed(3)}`))}`,
+        `seed ${seed}: on ${filmed.length} dashes of ${CAMERA_ROUTE_METRES} m+ at ${PHONE.width}x${PHONE.height}, she never drifts more than ${CAMERA_DRIFT_LIMIT} of the half-screen from where she stands at rest (worst ${worst.toFixed(3)})${listed(drifted.map((j) => `${j.metres.toFixed(1)} m at dt 1/${Math.round(1 / j.dt)}: ${j.dash.cameraWorst.toFixed(3)} ${journeyAt(j)}`))}`,
       );
     }
     // **Her pets arrive with her** (their own run: her line, nobody else).
@@ -1045,7 +1119,7 @@ async function parent(): Promise<void> {
     const furthest = petRuns.length === 0 ? 0 : Math.max(...petRuns.map((j) => j.petsAtArrival));
     check(
       petRuns.length > 0 && petRuns.every((j) => j.pets === 2) && strays.length === 0,
-      `seed ${seed}: on ${petRuns.length} dashes of ${PET_ROUTE_METRES} m+ with her pets, both are within ${PET_ARRIVAL_LIMIT} m of her when she arrives (furthest ${furthest.toFixed(2)} m)${listed(strays.map((j) => `${j.metres.toFixed(1)} m at dt 1/${Math.round(1 / j.dt)}: ${j.petsAtArrival.toFixed(1)} m`))}`,
+      `seed ${seed}: on ${petRuns.length} dashes of ${PET_ROUTE_METRES} m+ with her pets, both are within ${PET_ARRIVAL_LIMIT} m of her when she arrives (furthest ${furthest.toFixed(2)} m)${listed(strays.map((j) => `${j.metres.toFixed(1)} m at dt 1/${Math.round(1 / j.dt)}: ${j.petsAtArrival.toFixed(1)} m ${journeyAt(j)}`))}`,
     );
     const unfinished = report.pets.length - petRuns.length;
     if (unfinished > 0) process.stderr.write(`check:tap-dash: seed ${seed}: ${unfinished} of ${report.pets.length} pets runs she did not finish — the pets clause asserts nothing about them\n`);

@@ -671,6 +671,16 @@ export class Player implements GameSystem {
   get blocked(): boolean {
     return this.blockedValue;
   }
+
+  /**
+   * Is her way ahead clear — her body, above a step, carried `distance`
+   * metres along `(dirX, dirZ)` meeting nothing solid? See
+   * `CharacterBody.clearAhead`. A dash that ran into something
+   * (`TapNavigator`) asks this before it runs again.
+   */
+  clearAhead(dirX: number, dirZ: number, distance: number): boolean {
+    return this.body.clearAhead(dirX, dirZ, distance);
+  }
   /** Seconds of movement since the pose was last drawn. See {@link poseThisUpdate}. */
   private poseSeconds = 0;
 

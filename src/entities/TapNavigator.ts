@@ -9,7 +9,7 @@ import { ROUTE_PRIORITY, RouteRequest, type RouteScheduler } from '../world/rout
 import { TapMarker } from '../art/models/tapMarker';
 import type { Player } from './Player';
 import { PLAYER_MAX_SPEED } from '../core/constants';
-import { DASH_RECOVER_SECONDS, dashBoost, dashBoostNow, dashSubsteps } from './tapDash';
+import { DASH_CLEAR_AHEAD, DASH_RECOVER_SECONDS, dashBoost, dashBoostNow, dashSubsteps } from './tapDash';
 
 /**
  * Tap a place, and Eleri walks there — round whatever is in the way.
@@ -133,6 +133,11 @@ const REPLAN_SECONDS = 0.4;
  * check:tap-dash, 11 Dec 2026: seed 9 from 0.74 m inside the fence and seed
  * 13 from about 1.5 m, both pressed into it until they gave up. Only on the
  * first leg and only off the map, so a walk the map planned never hops.
+ *
+ * **Or the moment she runs into it** (`Player.blocked`), whichever is first:
+ * pressed into the fence, there is nothing a quarter of a second of pressing
+ * finds out that the first stride did not. On seed 13's longest dash (213.4 m,
+ * from 1.5 m inside the fence) the wait was 0.27 s of a 4.68 s journey.
  */
 const HOP_SECONDS = 0.25;
 
@@ -513,7 +518,7 @@ export class TapNavigator implements GameSystem {
       // holding her, and a route asked from mid-air starts from no floor at
       // all (seed 9: re-planned at the top of her hop, it ended at her feet).
       this.sinceProgress += dt;
-      if (this.sinceProgress > HOP_SECONDS && !this.hoppedThisStall) this.hopOntoTheMap();
+      if ((this.sinceProgress > HOP_SECONDS || this.player.blocked) && !this.hoppedThisStall) this.hopOntoTheMap();
       if (this.sinceProgress > REPLAN_SECONDS && !this.replannedThisStall && this.routeLength > 0) this.replanFromHere();
       if (this.sinceProgress > STUCK_SECONDS && !this.rescue()) {
         // Wedged against something no route gets round. Let go gracefully
@@ -552,7 +557,10 @@ export class TapNavigator implements GameSystem {
     // Eased off over the last stretch, so the dash hands over to the walk's
     // own easing into the marker (`DASH_BRAKE_SECONDS`) — and a walk for the
     // rest of any leg on which it ran into something (`walkingLeg`).
+    // Clear of it — her way ahead along this leg meets nothing — she dashes
+    // again at once, rather than walking out the rest of the time.
     if (this.cruiseBoost > 1 && this.player.blocked) this.recovering = DASH_RECOVER_SECONDS;
+    else if (this.recovering > 0 && this.player.clearAhead(dx * inverse, dz * inverse, Math.min(this.legDistance(), DASH_CLEAR_AHEAD))) this.recovering = 0;
     else this.recovering = Math.max(0, this.recovering - dt);
     this.boost = this.recovering > 0 ? 1 : dashBoostNow(this.cruiseBoost, this.remainingRoute());
     this.player.setTravelBoost(this.boost);

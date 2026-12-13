@@ -361,6 +361,11 @@ if (mutate) console.log('--mutate: the park and its crowd updated wherever she i
 // that only writes a material (a light's intensity, an emissive colour) or a
 // label's screen size for a space nobody can see is invisible to it.
 process.stderr.write('undrawn-still: not measured — material and uniform writes (light intensities, colours) and label sizing; transforms and vertex/instance buffers only\n');
+// Nor does it step the physics world, which `Game.tick` steps after every
+// system: a free body (a ball of the ball pit) stays as the park's build left
+// it, and anything only a step moves is not seen. Stepping it here reads one
+// more failure, the crowd's buffers rewritten in the great hall (#902).
+process.stderr.write('undrawn-still: not measured — anything only the physics step moves: the world is not stepped here, as Game.tick steps it (#902)\n');
 
 // ------------------------------------------------------------------- garden
 
