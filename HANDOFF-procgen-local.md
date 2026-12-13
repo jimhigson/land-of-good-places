@@ -125,3 +125,6 @@ Ask: paving keeps out of the pit's footprint + a small margin, nudged at placeme
   The deep old intrusions (2.7-4.2 m) were spurs to the exit at 7.2 m: the exit move removes them by construction.
 - Seen, not fixed: seed 1 r1 (accepted before) now refused — exit-ginormousSlide's doormat paving does not join
   the gate's network (5.06 m). Accept loop took r2. New park 11 needs no desire streets (80.7% paved, aim 80%).
+- DONE 13 Dec: all 16 re-solved and committed (head 55a333091). Also 4 5.85->7.19 (r12, pit moved), 9 3.78->6.96
+  (r7), 12 5.14->7.63 (r5, pit moved), 14 5.48->7.10 (r4), 15 6.20->7.40 (r3). Every accepted park passed all 134
+  acceptance measures incl. pavingKeepsOutOfTheBallPit. check:exits and check:pet-slide green locally. CI pending.
