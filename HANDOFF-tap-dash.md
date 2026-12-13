@@ -32,11 +32,16 @@ History: HANDOFF-low-fps-move.md (last sections).
   (the dash change avoids the wedge), so seed 5's pin does not on its own guard the Parade fix.
 - Branch: check:tap-dash exit 0.
 
-## Other checks on 18accc72a (Parade fix landed mid-run; to re-run on head)
-look-around 0, nav-routes 0, nav-frame 0, doorframes 0, library 0, solids 0, exits 0, vitest test/collision 0.
-map-indoors / walking / tap-open-ground need a server: use the check:served-* variants.
+## check:undrawn-still (shard 19, after tap-dash) — unmasked once tap-dash went green
+Red since #897 (ball pit on Rapier) but never ran: the && chain stopped at tap-dash. 3840 undrawn
+changes per room on seed 5: BallPit.update rewrote all 16 ball patches every frame. Cause in the
+check: it never steps the physics world (Game.tick does), so the balls stay awake at ~0.33 m/s for
+the whole run. Game fix 241018e77: BallPit writes matrices only while isDrawn(group); bringHome
+no longer redraws itself; patches are written on the first drawn frame. Check exit 0; control =
+CI run on 040d62f5e (no gate) red with the 3840s. Coverage note added (1536b0962) + issue #902:
+stepping physics in the check shows the crowd rewritten on 27/240 frames in the great hall.
 
-## Tracer (untracked): scripts/zz-diag-dash.mts
-LGP_SEED=n ZZ_FROM=x,z ZZ_TO=x,z ZZ_FPS=60|30 ZZ_TRACE=1 [ZZ_PETS=1] [ZZ_NEAR=x,z,r]: one journey,
-every frame, each blocked stride with what is round her. Control worktree .claude/worktrees/tap-dash-control
-(main + scratch copies; remove when done).
+## Local results on head (040d62f5e + the gate)
+vitest test/collision 0, nav-frame 0, tap-dash 0, library 0, solids 0, pet-slide 0, exits 0,
+hotel 0, served-walking 0, served-map-indoors 0, served-tap-open-ground-1..4 0,
+undrawn-still 0, served-cull-audit 0, tsc 0.
