@@ -380,10 +380,11 @@ export class SlideBody {
    * **Once out, out for the rest of the ride** (#906). It was asked afresh
    * every frame, of where along the chute her middle was nearest, and a
    * landing can carry her back within the chute's line: on park 5 at 60 fps
-   * she went out of the mouth, and in the balls her nearest point on the
-   * chute came back to 98% down it. The ride then took her for still in the
-   * chute and thrown off it (`Building.advanceRide`), and put her down in the
-   * middle of the balls, on top of them, which sent them flying 815 m.
+   * she went out of the mouth, a ball in the pit flung her back at 109 m/s
+   * (swept collision, since turned off — `Physics.addFreeBody`), and her
+   * nearest point on the chute came back to 98% down it. The ride then took
+   * her for still in the chute and thrown off it (`Building.advanceRide`),
+   * and put her down in the middle of the balls; balls flew 815 m.
    */
   get out(): boolean {
     return this.middle !== null && this.flown;
