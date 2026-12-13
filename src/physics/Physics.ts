@@ -489,9 +489,19 @@ export class Physics {
    * the slide (`slide/SlideBody.ts`) and the ball pit's balls
    * (`building/BallPit.ts`). Posed at `(x, y, z)`, turned by `rotation`.
    *
-   * `ccd`, on unless said: swept between steps so it cannot pass through a
-   * thin solid in one (a child at slide speed). A ball does not need it: it
-   * moves less than its own radius in a step.
+   * `ccd`, **off unless said**: Rapier's continuous collision detection,
+   * which sweeps a body between steps and, where it would hit something,
+   * re-solves it in a sub-step of what is left. It was on for her on the
+   * slide, so she could not pass through the chute's thin trough in one step,
+   * and in the ball pit it blew her up (#906): a ball caught between her and
+   * the pit's floor, re-solved over a sliver of a step, flung her at 110 m/s
+   * (park 5 at 60 fps; park 10 at 20 or 30 fps, 136 m/s). Without it her
+   * ride down the chute measured the same on all sixteen parks at 20, 30, 60
+   * and 120 fps — the same speeds at the mouth, and the same few low-frame-
+   * rate rides thrown out of it either way (`scripts/physics/slide-ride.mts`)
+   * — because she never comes at the trough fast: she lies in it, touching
+   * it, every step. A ball never needed it: it moves less than its own radius
+   * in a step.
    */
   addFreeBody(
     x: number,
@@ -500,7 +510,7 @@ export class Physics {
     rotation: { readonly x: number; readonly y: number; readonly z: number; readonly w: number },
     desc: ColliderDesc,
     what: string,
-    ccd = true,
+    ccd = false,
   ): { readonly body: RigidBody; readonly collider: Collider } {
     const body = this.world.createRigidBody(
       this.R.RigidBodyDesc.dynamic()

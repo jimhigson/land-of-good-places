@@ -209,6 +209,11 @@ export class SlideBody {
   private bends: Bend[] = [];
   /** Where along the chute her middle is, for its frame. */
   private middleT = 0;
+  /**
+   * **She has left the chute's mouth**: set the first step her middle passes
+   * it, and kept until she gets off — see {@link out}.
+   */
+  private flown = false;
 
   /** How far down the chute her feet are, 0 at the top to 1 at the mouth. */
   t = 0;
@@ -327,6 +332,7 @@ export class SlideBody {
     }
     this.t = t;
     this.middleT = t;
+    this.flown = false;
     this.toesAhead = 0;
     this.speed = speed;
     this.along = speed;
@@ -367,12 +373,20 @@ export class SlideBody {
   }
 
   /**
-   * **Out of the chute**: her middle past its mouth, flying into the balls.
-   * From there the planet and the air have her, and nothing else: no push and
-   * no hands on the sides.
+   * **Out of the chute**: her middle has passed its mouth, and she is flying
+   * into the balls, or in them. From there the planet, the air and whatever
+   * she hits have her, and nothing else: no push and no hands on the sides.
+   *
+   * **Once out, out for the rest of the ride** (#906). It was asked afresh
+   * every frame, of where along the chute her middle was nearest, and a
+   * landing can carry her back within the chute's line: on park 5 at 60 fps
+   * she went out of the mouth, and in the balls her nearest point on the
+   * chute came back to 98% down it. The ride then took her for still in the
+   * chute and thrown off it (`Building.advanceRide`), and put her down in the
+   * middle of the balls, on top of them, which sent them flying 815 m.
    */
   get out(): boolean {
-    return this.middle !== null && this.middleT >= 1;
+    return this.middle !== null && this.flown;
   }
 
   /**
@@ -427,14 +441,23 @@ export class SlideBody {
     );
   }
 
-  /** **After the world has stepped:** where along the chute she got to. */
+  /**
+   * **After the world has stepped:** where along the chute she got to — and
+   * once she is out of it ({@link out}), the mouth, for good: where she flies
+   * and lands is measured against the chute's last frame.
+   */
   follow(): void {
     const middle = this.middle;
     const legs = this.legs;
     if (!middle || !legs) return;
     const p = middle.body.translation();
-    this.middleT = this.nearestT(_here.set(p.x, p.y, p.z), this.middleT);
-    this.t = Math.min(1, this.middleT + this.toesAhead / this.slide.length);
+    _here.set(p.x, p.y, p.z);
+    if (!this.flown) this.middleT = this.nearestT(_here, this.middleT);
+    if (this.middleT >= 1) {
+      this.middleT = 1;
+      this.flown = true;
+    }
+    this.t = this.flown ? 1 : Math.min(1, this.middleT + this.toesAhead / this.slide.length);
     const frame = this.slide.frameAt(this.middleT, this.frame);
     _off.copy(_here).sub(frame.position);
     this.across = _off.dot(frame.right);
@@ -496,6 +519,7 @@ export class SlideBody {
     this.bends = [];
     this.middle = null;
     this.legs = null;
+    this.flown = false;
   }
 
   /**

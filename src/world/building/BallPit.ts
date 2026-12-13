@@ -343,7 +343,7 @@ export class BallPit {
         .setRestitution(BALL_BOUNCE)
         .setFriction(BALL_GRIP)
         .setCollisionGroups(LOOSE_GROUPS);
-      const { body } = physics.addFreeBody(_v.x, _v.y, _v.z, still, desc, 'a ball', false);
+      const { body } = physics.addFreeBody(_v.x, _v.y, _v.z, still, desc, 'a ball');
       body.setLinearDamping(BALL_AIR);
       body.setAngularDamping(BALL_SPIN_DAMPING);
       // The planet's pull: a steady force, set once. Rapier keeps a force
