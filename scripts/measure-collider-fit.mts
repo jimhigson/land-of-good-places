@@ -61,8 +61,13 @@
  * - `lean`, `toPlanet`, `taper`: the same fit against **her** up (she is drawn
  *   stood on the sphere at her feet, `faceOnGround`): ≈ 0 for a thing that
  *   leans with her, so her body and it stay parallel as she walks up to it.
- * - `relLean`: the lean against the collider's own. A collider is posed as
- *   drawn, so this is the `worldLean`.
+ * - `relLean`: the lean against the solid's own up — the up of the ground it
+ *   stands on, as `lean` is: what `sideDrift` reads. It was the `worldLean`,
+ *   on the reasoning that a collider is posed as drawn; but a solid made from
+ *   its drawing leans *with* the drawing, so a side leaning with the planet
+ *   as drawn read as drift — 0.62 m for a lamp post and a fairy-light pole
+ *   side by side at seed 7's edge (28.4° world lean, 0.04° against their own
+ *   up), nothing wrong with either (12 Dec 2026).
  *
  * ### Output
  *
@@ -71,7 +76,18 @@
  * collider 0.10 m east, 0.03 m up, or tips its top 5° — the control that the
  * instrument sees what it claims to. `MUTATE=shift-one` moves one solid only,
  * seed 5's first crate, 0.15 m east: the control that one mismatched solid
- * among hundreds of its kind is seen (#834 review).
+ * among hundreds of its kind is seen (#834 review). `MUTATE=shift-pole` moves
+ * seed 7's first fairy-light pole leaning 20° or more with the planet 0.3 m
+ * east (`SHIFT_BY` to try another distance): meant as the control that
+ * measuring a side against its own up still sees a leaning thing's collider
+ * off its drawing. **It does not go red, and did not before the side measure
+ * changed.** Measured 12 Dec 2026, seed 7's pole at (69.1, -31.7), leaning
+ * 20.2°: 5 side probes, no ankle fit (`shift` null) at any distance; read
+ * 0.05 m east, worstIn 0.059 m; 0.10 m, worstIn 0.163 m and 1 probe of 5
+ * missed; 0.15, 0.2 and 0.3 m, all 5 missed and nothing recorded. A thin
+ * solid's collider moved past its own radius loses its drawn side and is
+ * measured as nothing, and the side lean is fitted from the drawn faces'
+ * normals alone, which no move of the collider changes. An open gap.
  */
 import './headless-canvas.mjs';
 import { writeFileSync } from 'node:fs';
@@ -123,8 +139,12 @@ const LEAN_MAX_SIN = Math.sin((50 * Math.PI) / 180);
 const MUTATE = process.env['MUTATE'] ?? '';
 /** How far east the measure reads the drawing against a collider: `MUTATE=shift`'s, or `shift-one`'s on its one solid. */
 let SHIFT = MUTATE === 'shift' ? 0.1 : 0;
-/** `MUTATE=shift-one`: the kind and park whose first solid alone is moved, and how far. */
-const SHIFT_ONE = { kind: 'crate', seed: 5, by: 0.15 } as const;
+/** `MUTATE=shift-one` / `shift-pole`: the kind and park whose first solid (leaning at least `minTilt`°) alone is moved, and how far. */
+const SHIFT_ONES: Readonly<Record<string, { kind: string; seed: number; by: number; minTilt: number }>> = {
+  'shift-one': { kind: 'crate', seed: 5, by: 0.15, minTilt: 0 },
+  'shift-pole': { kind: 'fairy light pole', seed: 7, by: Number(process.env['SHIFT_BY'] ?? 0.3), minTilt: 20 },
+};
+const SHIFT_ONE = SHIFT_ONES[MUTATE] ?? null;
 let shiftedOne = false;
 const LIFT = MUTATE === 'lift' ? 0.03 : 0;
 const TIP = MUTATE === 'tilt' ? Math.tan((5 * Math.PI) / 180) : 0;
@@ -547,10 +567,13 @@ for (const shape of shapes) {
   const baseAtCentre = shape.baseAt(cx, cz);
   const banded = Number.isFinite(baseAtCentre) && baseAtCentre > groundAtCentre + 0.3;
   const given = (x: number, z: number): number => shape.topAt(x, z) + LIFT + TIP * (x - cx);
-  // `MUTATE=shift-one`: this solid alone, if it is the one.
-  if (MUTATE === 'shift-one') {
-    const one = !shiftedOne && kind === SHIFT_ONE.kind && Number(process.env['LGP_SEED']) === SHIFT_ONE.seed;
-    if (one) shiftedOne = true;
+  // `MUTATE=shift-one` / `shift-pole`: this solid alone, if it is the one.
+  if (SHIFT_ONE) {
+    const one = !shiftedOne && kind === SHIFT_ONE.kind && Number(process.env['LGP_SEED']) === SHIFT_ONE.seed && tiltAt(cx, groundAtCentre, cz) >= SHIFT_ONE.minTilt;
+    if (one) {
+      shiftedOne = true;
+      process.stderr.write(`MUTATE=${MUTATE}: the ${kind} at (${cx.toFixed(1)}, ${cz.toFixed(1)}), leaning ${tiltAt(cx, groundAtCentre, cz).toFixed(1)}° with the planet, read ${SHIFT_ONE.by} m east of its collider\n`);
+    }
     SHIFT = one ? SHIFT_ONE.by : 0;
   }
   const record: SolidRecord = {
@@ -673,8 +696,8 @@ for (const shape of shapes) {
       taper: radial ? Math.asin(Math.max(-1, Math.min(1, radial[0]))) * DEG : null,
       worldLean: world ? Math.asin(Math.min(1, Math.hypot(world[1], world[2]))) * DEG : null,
       worldToPlanet: world ? toOutward(-world[1], -world[2]) : null,
-      // The collider is the drawing's own pose: its lean is what is drawn, so the fit against it is the world fit.
-      relLean: world ? Math.asin(Math.min(1, Math.hypot(world[1], world[2]))) * DEG : null,
+      // Against the solid's own up (the header's `relLean`): the same fit as `lean`.
+      relLean: radial ? Math.asin(Math.min(1, Math.hypot(radial[1], radial[2]))) * DEG : null,
       spread: spreads.length ? spreads[Math.floor(spreads.length / 2)]! : 0,
       meshes: [...sideMeshes].sort((p, q) => q[1] - p[1]).slice(0, 2).map(([name]) => name),
     };
@@ -685,9 +708,9 @@ const solidsMs = performance.now() - t1;
 
 // `MUTATE=shift-one` moved one solid. A run that found nothing to move proves
 // nothing, and says so by failing.
-if (MUTATE === 'shift-one') {
+if (SHIFT_ONE) {
   SHIFT = 0;
-  if (Number(process.env['LGP_SEED']) === SHIFT_ONE.seed && !shiftedOne) throw new Error(`MUTATE=shift-one: no ${SHIFT_ONE.kind} measured on seed ${SHIFT_ONE.seed} to move`);
+  if (Number(process.env['LGP_SEED']) === SHIFT_ONE.seed && !shiftedOne) throw new Error(`MUTATE=${MUTATE}: no ${SHIFT_ONE.kind} measured on seed ${SHIFT_ONE.seed} to move`);
 }
 
 // --- walk surfaces -------------------------------------------------------------

@@ -9,6 +9,7 @@
  * LGP_RATCHET=off pnpm run check:collider-fit         # report, do not fail
  * MUTATE=shift pnpm run check:collider-fit            # the control: every collider 0.10 m east
  * MUTATE=shift-one pnpm run check:collider-fit        # one crate on seed 5, 0.15 m east: one solid is seen
+ * MUTATE=shift-pole pnpm run check:collider-fit       # one pole leaning with the planet on seed 7, 0.3 m east
  * ```
  *
  * Jim, 4 Dec 2026: *"All collision meshes should match the render meshes,

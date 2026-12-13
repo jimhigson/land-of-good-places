@@ -37,6 +37,7 @@
  */
 import { Vector3 } from 'three';
 import { upFor } from '../world/up';
+import { CEILING_SUFFIX } from '../world/ceilingSuffix';
 import { DEFAULT_RULES } from './CharacterBody';
 import { isStill, worldShape } from './colliderOutline';
 import type { Collider, Physics } from './Physics';
@@ -236,7 +237,14 @@ export class RouteShapes {
     const pieceFrom = this.kind.length;
     const floorFrom = this.floorLive.length;
     const { points, faces } = shape;
-    const ground = this.physics.infoOf(collider)?.what === 'ground';
+    const what = this.physics.infoOf(collider)?.what;
+    const ground = what === 'ground';
+    // A room's ceiling (`world/ceilings.ts`) is solid and nowhere to stand: it
+    // stands under her height over the wall tops, so a body has no room on it,
+    // and it is not drawn. Its top as a floor was where a tap in a room
+    // landed — an iso ray met it first, 9.91 m over the hotel lobby
+    // (check:nav-routes) — so it is read as a solid with no floor.
+    const ceiling = what?.endsWith(CEILING_SUFFIX) ?? false;
     const sensor = collider.isSensor();
     const mesh = (collider.shapeType() as number) === TRIMESH;
     const count = points.length / 3;
@@ -267,7 +275,7 @@ export class RouteShapes {
         const cy = points[c + 1] ?? 0;
         const cz = points[c + 2] ?? 0;
         if (mesh && !ground) this.addSheet(ax, ay, az, bx, by, bz, cx, cy, cz);
-        if (sensor) continue;
+        if (sensor || ceiling) continue;
         // Is this face somewhere to stand? A mesh's triangle is two-sided (a
         // floor whichever way it is wound); a solid's face only from outside.
         let nx = (by - ay) * (cz - az) - (bz - az) * (cy - ay);
