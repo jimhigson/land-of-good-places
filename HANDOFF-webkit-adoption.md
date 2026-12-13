@@ -8,40 +8,42 @@ CI "A reload gets the new build in WebKit" failed once (run 49142810539, job
 the page sat on the old build with `waiting=true gate=down`. Root-cause and fix
 the app; no retries/longer waits.
 
-## Cause (established)
+## Cause
 - `gate=down` + `waiting=true` 25 s after release = `adopt()`'s
   `within(whenDownloaded, 20 s)` timed out and stood the gate down:
-  **`onNeedRefresh` never fired** in the reloaded page.
+  **`onNeedRefresh` never fired** in the reloaded page (the page's own console
+  line, seen when forced: "a newer build is on the server but had not
+  downloaded after 20s").
 - `onNeedRefresh` = workbox-window's `waiting` event. workbox-window 7.4.1
   `register()` reports a worker already *waiting* at registration and follows
   a later `updatefound` — **a worker still *installing* when `register()`
   resolves is never followed** (its updatefound fired for the old page).
 - Normally hidden: a `register()` made mid-download queues behind the install
-  job and resolves only after it (probe: 0 of ~230 local runs resolved early).
-  Only consistent explanation of CI's final reading (installing=false,
-  waiting=true, gate down): `register()` resolved while it was still installing.
-- Forced in the harness (`FORCE_EARLY_REGISTER=1` in the scratch probe: the
-  reloaded page's `register()` resolves with the real registration while its
-  worker is installing): fails exactly like CI, both engines, before the fix.
+  and resolves after it. Instrumented: 288 of 288 local WebKit runs resolved
+  after the install; 84 CI macOS runs (repro run 49147269851) all passed too.
+  CI's last reading (installing=false, waiting=true, gate down) is what an
+  early resolution leaves behind.
+- Forced (scratch probe, `FORCE_EARLY_REGISTER=1`: the reloaded page's
+  `register()` resolves with the real registration while its worker is still
+  installing): fails exactly like CI — 6/6 WebKit, 6/6 Chromium — before the fix.
 
-## Fix (commit 24e5b1de2, src/updateGateSetup.ts)
+## Fix (src/updateGateSetup.ts)
 - `watchForArrival(registration, arrived)`: one owner of "a newer build has
   arrived" — follows waiting, installing, and every updatefound; reports a
-  worker reaching `installed` on a controlled page. Fed from `onRegisteredSW`.
-  `onNeedRefresh` no longer used.
-- Our own `controllerchange` → `reloadIntoNewBuild` armed in `adopt()`
-  (plugin's `controlling` listener only exists when workbox saw the waiting
-  worker); `onNeedReload: reloadIntoNewBuild` so both go through one reload.
-- Forced ordering after the fix: passes in WebKit and Chromium.
+  worker reaching `installed` while the registration has an active worker.
+  Fed from `onRegisteredSW`. `onNeedRefresh` no longer used.
+  (Not `controller`: a first-visit page is never controlled; checked with a
+  first-session-deploy scenario — controller variant failed it, final passes,
+  same 4-5 s path as before.)
+- Own `controllerchange` → `reloadIntoNewBuild` armed in `adopt()`;
+  `onNeedReload: reloadIntoNewBuild` so the plugin's listener shares one reload.
+- Forced ordering after the fix: 6/6 WebKit, 6/6 Chromium pass.
 
-## State / next
-- TEMPORARY commit aca0e13b8 adds `.github/workflows/update-adoption-repro.yml`
-  + `scripts/probe-update-adoption.mts` (CI loop on macos-latest, run
-  49147269851, unfixed code). **Revert both before the PR goes to review.**
-- Fix pushed to `origin/fix/webkit-adoption-wip` only (pushing the main branch
-  would cancel the repro run). Push to `fix/webkit-adoption` once it is done.
-- Then: repeated unforced runs (counts), revert temp files, `pnpm run check`,
-  `pnpm run test:procgen`, open PR.
+## State
+- Temporary repro workflow + probe were added and removed on this branch
+  (net zero in the three-dot diff).
+- Remaining: final unforced loop counts, `pnpm run check`, `pnpm run
+  test:procgen`, push, PR.
 
 Scratch (not in repo): /private/tmp/claude-501/s/721454580087/scratchpad —
-`probe.mts` (instrumented check), `loop.sh`, `runs/`, `forced/`.
+`probe.mts` (instrumented check), `loop.sh`, `runs/`, `forced/`, `fv/`.
