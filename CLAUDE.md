@@ -957,8 +957,8 @@ own baked-in version — a browser only checks a service worker for updates on
 navigation otherwise, and the family leaves the game open on a phone for hours
 mid-session. `version.txt` is generated fresh every build (`vite.config.ts`'s
 `versionFilePlugin`, straight into `dist/`, never a tracked file) from the
-current commit; the poll is only a *trigger* for the existing `onNeedRefresh`
-→ `UpdateGate` flow, not a second update path — pressing "Take me there!"
+current commit; the poll is only a *trigger* for the existing `watchForArrival`
+→ `UpdateGate` flow (`src/updateGateSetup.ts`), not a second update path — pressing "Take me there!"
 still does exactly what it always did.
 
 **The boot waits for that first answer before it starts the park** (bounded,
