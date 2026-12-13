@@ -3143,7 +3143,7 @@ if (inPart('line')) {
           // the bench back's top corner, 0.28 m higher and 0.46 m to her side, met her first, and she was
           // perched on that corner with her middle over the ballast (#895, seed 5, Sunny Side: in the air
           // for all 20 s, "NOT on it"). A perch on an edge up her side is not a place she stands.
-          if ((feet.x - top.x) * over.x + (feet.y - top.y) * over.y + (feet.z - top.z) * over.z > 0.03) continue;
+          if ((feet.x - top.x) * over.x + (feet.y - top.y) * over.y + (feet.z - top.z) * over.z > 0.03) continue; // flat-ok: the 3-D offset from the top to her feet, dotted with the local up
           const on = standsOn(physics, feet).collider;
           if (!on || !isTrain(on) || !physics.standsClear(HER, feet.x, feet.y, feet.z, { exclude: herBody.collider }) || roomOver(physics, feet) < room) continue;
           bands.add(band);
@@ -3154,6 +3154,8 @@ if (inPart('line')) {
     };
     const standings: string[] = [];
     const askedOn: string[] = [];
+    /** Who stood where she stepped down, each time she waited to step off again. */
+    const waitedFor: string[] = [];
     /** Places a child of the crowd sat down on, between the list and her being put there. */
     const takenSince: string[] = [];
     let stop: Stop = other && other !== station ? other : station;
@@ -3180,9 +3182,22 @@ if (inPart('line')) {
         // Held again while she steps off, so it waits for the next place.
         hold(true);
         route.pointAt(stop.distance, at);
-        play(1.2, walkAlong(camera, stop.standX - at.x, stop.standZ - at.z));
-        play(0.5);
-        const offIt = !upOnIt() && sideOf(player.position, stop) > CARRIAGE_BODY_HALF_WIDTH + PLAYER_RADIUS - 0.05;
+        // **And when someone stands where she steps down, she waits for them**
+        // and steps off again, up to three times a second apart: a child of the
+        // crowd boarding beside her carriage stood on the platform's edge just
+        // below her for a second (#895, seed 5, Sunny Side: Kiko, gone 0.5 s
+        // after her walk), and she is a child stepping off a train, not a
+        // battering ram. Who she waited for is in the line.
+        let offIt = false;
+        for (let tries = 0; tries < 3 && !offIt; tries += 1) {
+          if (tries > 0) {
+            waitedFor.push(`${spot.what} at ${stop.name}: ${roundHerNow()}`);
+            play(1, STILL_INPUT, 1 / 30);
+          }
+          play(1.2, walkAlong(camera, stop.standX - at.x, stop.standZ - at.z));
+          play(0.5);
+          offIt = !upOnIt() && sideOf(player.position, stop) > CARRIAGE_BODY_HALF_WIDTH + PLAYER_RADIUS - 0.05;
+        }
         if (!offIt) standings.push(`${spot.what} at ${stop.name}: she could NOT step off onto the platform (at ${herAt()}, ${sideOf(player.position, stop).toFixed(2)} m on the platform's side of the line, round her: ${roundHerNow()}; ${inHerWay(stop.standX - player.position.x, stop.standZ - player.position.z)})`);
       }
       if (askedOn.some((s) => s.includes(stop.name))) break;
@@ -3373,7 +3388,7 @@ if (inPart('line')) {
     const onCarriage = askedOn.some((s) => s.startsWith('carriage'));
     const passed = passedBy.length ? ` (nowhere at ${passedBy.join(', ')})` : '';
     if (!askedOn.some((s) => s.startsWith('the engine'))) note('clause 13: nowhere on the engine had room for her beside a platform at either stop asked, so standing on it at a platform was asked of the carriages only (jumping on it, below, asks the engine out on the loop)');
-    say(onCarriage && standings.length === 0 && leftBy > 2, `standing on it: ${askedOn.length} places on it she fits — ${askedOn.join('; ') || 'NONE'}${passed} — it waits 20 s at every one and she steps off onto the platform${onCarriage ? '' : ' (NO CARRIAGE ASKED)'}${takenSince.length ? ` (${takenSince.length} taken by a child riding there by the time she was put up: ${takenSince.join('; ')})` : ''}, and with her gone it went on ${leftBy.toFixed(1)} m in 20 s${standings.length ? ` — ${standings.join('; ')}` : ''}`);
+    say(onCarriage && standings.length === 0 && leftBy > 2, `standing on it: ${askedOn.length} places on it she fits — ${askedOn.join('; ') || 'NONE'}${passed} — it waits 20 s at every one and she steps off onto the platform${onCarriage ? '' : ' (NO CARRIAGE ASKED)'}${takenSince.length ? ` (${takenSince.length} taken by a child riding there by the time she was put up: ${takenSince.join('; ')})` : ''}, and with her gone it went on ${leftBy.toFixed(1)} m in 20 s${waitedFor.length ? ` (she waited to step off ${waitedFor.length} time(s), round her: ${waitedFor.join('; ')})` : ''}${standings.length ? ` — ${standings.join('; ')}` : ''}`);
     // --- jumping on it, out on the loop: room over every top for a whole jump ---
     {
       const lineDir = new Vector3();
