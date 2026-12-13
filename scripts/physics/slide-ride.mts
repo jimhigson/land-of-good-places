@@ -155,6 +155,12 @@ function outFromPit(p: { x: number; y: number; z: number }): number {
 }
 const mouth = castle.ginormousSlide.pointAt(1, new Vector3());
 const mouthOut = outFromPit(mouth);
+const mouthLocal = pit.group.worldToLocal(mouth.clone());
+/** How far from the mouth, in the pit's own plane. */
+function fromMouth(p: { x: number; y: number; z: number }): number {
+  pit.group.worldToLocal(pitLocal.set(p.x, p.y, p.z));
+  return Math.hypot(pitLocal.x - mouthLocal.x, pitLocal.z - mouthLocal.z);
+}
 /** How far out a landing may come and still be in the balls: the floor's edge, less her radius. */
 const inTheBalls = layout.BALL_PIT_RADIUS - PLAYER_RADIUS;
 const physics = world.physics;
@@ -188,6 +194,8 @@ const landing = {
   furthest: 0,
   /** Where she was three seconds after touching down. */
   rest: Number.NaN,
+  /** The furthest any piece of her, then her feet, got from the chute's mouth in those three seconds: the landing run `SLIDE_LANDING_RUN` is measured from. */
+  run: 0,
   /** Whether the ride had handed her back by one second after. */
   handedBack1: false,
 };
@@ -259,6 +267,7 @@ function watchLanding(): void {
   if (since > 3 + 1e-9) return;
   const out = onSlide ? Math.max(...pieces().map(({ body: b }) => outFromPit(b.translation()))) : outFromPit(herNow);
   landing.furthest = Math.max(landing.furthest, out);
+  landing.run = Math.max(landing.run, onSlide ? Math.max(...pieces().map(({ body: b }) => fromMouth(b.translation()))) : fromMouth(herNow));
   if (Number.isNaN(landing.speed1) && since >= 1 - 1e-9 && !Number.isNaN(speed)) {
     landing.speed1 = speed;
     landing.handedBack1 = !onSlide;
@@ -335,8 +344,8 @@ const landedIn = landing.out <= inTheBalls && landing.furthest <= inTheBalls;
 const ok = CONTROL === 'no-chute' ? !rodeIt && ride < 3 : rodeIt && landedIn && pit.ballsAway === 0 && headFirst <= HEAD_FIRST_FOR;
 console.log(`park ${seed}: ${ended}; top speed ${top.toFixed(1)} m/s; ${marks.join(' | ')}; out of the mouth at ${mouthSpeed.toFixed(1)} m/s; put down ${fromPit.toFixed(1)} m from the pit's middle (pit ${BALL_PIT_RADIUS} m)${ok ? '' : ' — FAILED'}`);
 console.log(`   feet first: turned ${worstTurn.toFixed(0)}° from it at worst, ${(worstTurnAt * 100).toFixed(0)}% down; head first for ${headFirst.toFixed(2)} s at the longest (${HEAD_FIRST_FOR} s allowed)${headFirst > HEAD_FIRST_FOR ? ' — FAILED' : ''}`);
-console.log(`   landing: the mouth ${mouthOut.toFixed(1)} m from the pit's middle; touched ${landing.what || 'nothing'} ${landing.at.toFixed(2)} s out of it, ${landing.out.toFixed(1)} m out, at ${landing.speed.toFixed(1)} m/s; ${landing.speed1.toFixed(1)} m/s a second later${landing.handedBack1 ? ' (on her feet)' : ' (still riding)'}; furthest out ${landing.furthest.toFixed(1)} m, ${landing.rest.toFixed(1)} m out three seconds after (in the balls within ${inTheBalls.toFixed(2)} m)${landedIn ? '' : ' — FAILED'}`);
-console.log(`LANDING ${JSON.stringify({ seed, fps: Math.round(1 / DT), radius: layout.BALL_PIT_RADIUS, mouth: +mouthOut.toFixed(2), touched: landing.what, touchAt: +landing.at.toFixed(3), touchOut: +landing.out.toFixed(2), touchSpeed: +landing.speed.toFixed(2), speed1: +landing.speed1.toFixed(2), handedBack1: landing.handedBack1, furthest: +landing.furthest.toFixed(2), rest: +landing.rest.toFixed(2), putDown: +fromPit.toFixed(2), thrown: warnings.some((w) => w.includes('thrown')), ballsTop: +ballsTop.toFixed(1), ballsOut: mostAway, ok })}`);
+console.log(`   landing: the mouth ${mouthOut.toFixed(1)} m from the pit's middle; touched ${landing.what || 'nothing'} ${landing.at.toFixed(2)} s out of it, ${landing.out.toFixed(1)} m out, at ${landing.speed.toFixed(1)} m/s; ${landing.speed1.toFixed(1)} m/s a second later${landing.handedBack1 ? ' (on her feet)' : ' (still riding)'}; furthest out ${landing.furthest.toFixed(1)} m (${landing.run.toFixed(1)} m from the mouth), ${landing.rest.toFixed(1)} m out three seconds after (in the balls within ${inTheBalls.toFixed(2)} m)${landedIn ? '' : ' — FAILED'}`);
+console.log(`LANDING ${JSON.stringify({ seed, fps: Math.round(1 / DT), radius: layout.BALL_PIT_RADIUS, mouth: +mouthOut.toFixed(2), touched: landing.what, touchAt: +landing.at.toFixed(3), touchOut: +landing.out.toFixed(2), touchSpeed: +landing.speed.toFixed(2), speed1: +landing.speed1.toFixed(2), handedBack1: landing.handedBack1, furthest: +landing.furthest.toFixed(2), run: +landing.run.toFixed(2), rest: +landing.rest.toFixed(2), putDown: +fromPit.toFixed(2), thrown: warnings.some((w) => w.includes('thrown')), ballsTop: +ballsTop.toFixed(1), ballsOut: mostAway, ok })}`);
 console.log(`   ${ballLine}`);
 console.log(`   ${homeLine}`);
 for (const w of warnings.filter((w) => w.includes('ginormous slide'))) console.log(`   said: ${w}`);
