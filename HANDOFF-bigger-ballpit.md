@@ -47,10 +47,17 @@ it in whenever it moves; once #895 is on main, merge main). Do not push to
 (32 rides, P=7 ~1.5 min), `table.mjs <dir>`. Dirs: `base` (#895 as was),
 `latch-ccd0` (fix, 6 m pit), `r8-oldsites` (8 m pit, old parks).
 
+- Low-fps chute throws filed as #907.
+- On **main** itself park 5 at 60 fps lands normally (put down 2.6 m); the
+  thrown/815 m landing is on #895's head (this branch's base). Parks 4 and 9
+  on main: put down 11.0 and 8.9 m (reproduced).
+- Invariant control on old parks with the 8 m pit (seeds 0, 10, 13): floor
+  invariant red on 13 only (11 rays); mouth room red on 0 (10.97 m) and 13
+  (9.33 m), green on 10 (12.76 m); paving red on all three. As predicted.
+
 ## Next
 
-1. Control the new invariants on old parks (should fail: seeds with mouth
-   <4.62 m from middle; seeds 5, 9, 12, 13, 15 floor).
-2. Re-solve all 16 (`LGP_SOLVE_ALL=1 LGP_LANES=6 pnpm run build:parks`),
-   commit `parks/`.
-3. Ride table after; checks; screenshot; PR; preview.
+1. Re-solve running: `LGP_SOLVE_ALL=1 LGP_LANES=8 pnpm run build:parks`,
+   log in scratchpad `bp/build-parks.log`. Commit `parks/` when done.
+2. Ride table after (`ride-all.sh after`); checks; screenshot
+   (`bp/shoot-landing.mjs <port> <seed> <out>`); PR; preview.
