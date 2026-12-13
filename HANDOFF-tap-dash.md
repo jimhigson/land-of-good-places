@@ -1,41 +1,21 @@
-# HANDOFF — tap to go: long journeys dash (Jim, 11 Nov)
+# HANDOFF: tap-dash (branch fix/tap-dash, worktree .claude/worktrees/tap-dash)
 
-Branch `tap-superspeed`, worktree `.claude/worktrees/tap-superspeed`.
+Goal: `pnpm run check:tap-dash` exit 0 on main's code by fixing real causes, no limit widened.
+History: HANDOFF-low-fps-move.md (last sections).
 
-## Design (decided)
-- Owner of the curve + constants: `src/entities/tapDash.ts`.
-  speed(L) = v for L <= v*1.5 (11.1 m); else v*(1-1.5/3.5) + L/3.5. Cruise asymptote 3.5 s; door to door
-  measured 3.95-4.07 s on the longest real routes (220-282 m) because the brake + walk easing add ~0.5-0.7 s.
-- `TapNavigator` judges the journey once at plan (`planDash`), eases the boost to 1 over the last
-  v*0.3 = 2.2 m (`dashBoostNow`), and hands it to `Player.setTravelBoost` each frame. Scripted walks never dash.
-- `Player`: speed limit = v*max(sprint, boost); accel x boost^2 (same turn arc as a walk);
-  boost removed mid-dash clamps velocity to walk (interruption at normal speed). Leg cadence capped at
-  `DASH_CADENCE_SPEED`; extra lean/swing via `dashLean`. Dust pool 12->16.
-- `Game.stepPlayer`: during a dash the frame is split into strides <= 0.5 m (`dashSubsteps`), each a full
-  navigator+Player.update; previousPosition restored to frame start for bandCrossed; `Parade.followStride` per stride.
+## Baseline on main 937ff7744 (13 Dec): exit 1, 4 failures, identical to CI
+- seed 5 pets: 191.5 m at 1/60, one pet 37.4 m behind.
+  from (-74.21371642201859, -51.36927695089553) to (7.377701228771983, -56.38970915983121)
+- seed 9: 235.8 m at 1/30, 4.40 s.
+  from (-60.994484755250696, 24.083838084787757) to (71.45982445941026, 27.823274292874732)
+- seed 13: 213.4 m, 4.68 s (1/60) / 4.73 s (1/30); also fails "longest takes 3.6-4.35 s".
+  from (68.53165053476104, -9.36427271497453) to (-70.09424795890924, -38.88825684659815)
+  NB this start is the "inside the closed railway stretch" spot (hopOntoTheMap) from the old handoff.
 
-## Gotcha
-Player.ts/TapNavigator/Parade/dustPuff/tapDash are in the park-source-hash closure -> CI re-solves parks
-on every push touching them. Local dev: main's parks artifact restamped into .parks (local only).
+## Done
+- 0a912c437: FAIL lines print the journey's from/to in full.
 
-## Status
-- [x] code
-- [x] check:tap-dash (curve, tunnelling on seeds 5/0/9/13 x dt 1/60,1/30,1/12, arrival vs walk control) green
-- [x] reds (logs in scratchpad sup/red1-4.log): CRUISE=5 -> late + cap; BRAKE=0 -> rest 0.73-0.89 m vs walk 0.36, gave up;
-      threshold*0.5 -> short journeys not walks; STRIDE=2 -> stride > PLAYER_LONGEST_STEP. Instrument control: straight line
-      through park flags 16-38 strides; walk flags 0.
-- Note: under the CRUISE=5 mutation seed 0 flagged one airborne stride descending 0.3 m into a 0.44 m non-hoppable wall's
-  far edge (escort pushed her on) — existing hop-landing behaviour, not dash-specific; shipping config clean.
-- [ ] full check, test:procgen, PR, CI, preview screenshots + frame sheet
-
-## Review + QA round (11 Nov, later)
-- Camera: `IsoCamera.cameraLead(speed, dt)` (frame-exact lead above a sprint) + stride-by-stride follow along
-  `Player.framePath`. 250 m+ dashes at 390x844 drift <= 0.18 NDC (red with old lead: 1.05).
-- Doors: `framePath.ts` + `tapSpacing.bandWalkedThrough` (Hotel/Library/ReptileHouse). Contract clause red under
-  deleting the previousPosition restore.
-- Pose + marker once per frame; resolveMovement result reused; Player callbacks bound once; trail ring buffer.
-- Pets: `followPace = (sprint/pace)^2` past a sprint -> 3.7 m at arrival (red at followPace=1: 52-163 m).
-- Hitch: FrameStrides clamps a dash's movement on a frame > 1.25x typical (red: 5.4-6.7 m jump).
-- Interior: two hotel-lobby journeys. Runs reset between journeys. Tunnel sweep honours solidStepCeiling.
-- Local gate on e0d3b177: check 0, test:procgen 0 (2168), build 0.
-- TODO: CI green, phone frame sheet of a 250 m+ dash on the newest preview (seed 0, start ~65.7,43.4).
+## Next
+- Tracer: scripts/zz-diag-dash.mts (untracked copy of the check).
+- Own stream for journey draws; pin the three journeys above.
+- Root-cause seed 9 / 13 slow dashes and seed 5 pet fling.
