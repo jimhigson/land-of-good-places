@@ -92,8 +92,24 @@ const HOLD_DAMPING = 30;
  */
 const PIECE_MASS: Readonly<Record<PieceName, number>> = { legs: 7, middle: 10, head: 4 };
 
-/** How quickly her pieces stop tumbling, per second: a child lying still, not a ball rolling. */
-const TUMBLE_DAMPING = 4;
+/**
+ * **How quickly her pieces stop tumbling, per second**: a child lying still,
+ * not a ball rolling.
+ *
+ * Was 4 until 13 December 2026. Since the slide got faster (#897), a tight bend
+ * throws her up the chute's straight side wall, and at 4 she could go over
+ * there — her back's normal ending up pointing down the chute — and ride the
+ * rest of the way head first, which is what `check:slide-rider` caught on park
+ * 5: a trackside camera seeing 12,001 px of her head and none of her body.
+ * Which rides went over was chaotic, not a matter of frame rate: park 5 at 60,
+ * 110, 119 and 121 fps but not at 50, 90, 100, 120, 130 or 144; main's parks 6
+ * and 14 at 60. At 8, park 9 still went over at 120 fps; firmer feet-first
+ * steering ({@link STEER_STIFFNESS} 60) did not stop it either. At 10, none of
+ * the sixteen parks turned more than 55° from feet first at 60 or 120 fps, nor
+ * park 5 at 61–144 (`scripts/physics/slide-ride.mts`, `--tumble=` to try
+ * another).
+ */
+const TUMBLE_DAMPING = 10;
 
 /** How finely the chute's line is sampled to find where she is along it, per metre. */
 const SAMPLES_PER_METRE = 20;
@@ -103,6 +119,7 @@ export interface SlideTuning {
   readonly pushBelow: number;
   readonly friction: number;
   readonly air: number;
+  readonly tumble: number;
 }
 
 export const SLIDE_TUNING: SlideTuning = {
@@ -110,6 +127,7 @@ export const SLIDE_TUNING: SlideTuning = {
   pushBelow: SLIDE_PUSH_BELOW,
   friction: SLIDE_FRICTION,
   air: SLIDE_AIR,
+  tumble: TUMBLE_DAMPING,
 };
 
 /** Her drawn self, as the ride lays it: the whole of her, and the parts that bend. */
@@ -278,7 +296,7 @@ export class SlideBody {
         .setMass(PIECE_MASS[name])
         .setCollisionGroups(SLIDER_GROUPS);
       const { body } = this.physics.addFreeBody(origin.x, origin.y, origin.z, her, desc, 'a child on the slide');
-      body.setAngularDamping(TUMBLE_DAMPING);
+      body.setAngularDamping(this.tuning.tumble);
       made[name] = { name, body };
     }
     const legs = made.legs!;

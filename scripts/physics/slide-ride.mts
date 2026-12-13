@@ -13,10 +13,18 @@
  * many left the bowl, and the physics step's cost with the whole pile awake
  * (just after the landing) and once it has gone back to sleep.
  *
- * `--push= --push-below= --friction= --air=` try other tunings of her slide
- * (`slide/SlideBody.ts`'s `SLIDE_TUNING`). `--control=no-chute` takes the
- * chute away before she sets off: she must come out of it at once, or this
- * cannot tell a ride from a fall, and it exits 1.
+ * And whether she rode it **feet first all the way** (Jim, 6 August 2026): her
+ * drawn self, head to feet, against the chute's way down, on every frame in
+ * the chute. Past 90° her head leads; for longer than {@link HEAD_FIRST_FOR}
+ * at a stretch she has gone over, and it exits 1. (A frame or two past 90° as
+ * she leaves the mouth is her legs swinging up into the flight, not a ride.)
+ *
+ * `--push= --push-below= --friction= --air= --tumble=` try other tunings of
+ * her slide (`slide/SlideBody.ts`'s `SLIDE_TUNING`); `--fps=` another frame
+ * rate (`--tumble=4 --fps=60` on park 5 is her going over: the control for
+ * feet first). `--control=no-chute` takes the chute away before she sets
+ * off: she must come out of it at once, or this cannot tell a ride from a
+ * fall, and it exits 1.
  */
 import '../headless-canvas.mjs';
 import { Quaternion, Vector3 } from 'three';
@@ -25,6 +33,7 @@ import { Player } from '../../src/entities/Player.ts';
 import { IsoCamera } from '../../src/core/IsoCamera.ts';
 import * as layout from '../../src/world/building/layout.ts';
 import { SlideBody, SLIDE_TUNING, type SlideTuning } from '../../src/world/slide/SlideBody.ts';
+import type { SlideRide } from '../../src/world/building/SlideRide.ts';
 import { BALL_PIT_COUNT } from '../../src/core/constants.ts';
 
 function arg(name: string): number | undefined {
@@ -32,6 +41,8 @@ function arg(name: string): number | undefined {
   return found === undefined ? undefined : Number(found.slice(name.length + 3));
 }
 const CONTROL = process.argv.find((a) => a.startsWith('--control='))?.slice(10);
+/** The longest she may lie past 90° from feet first at a stretch, s: a moment at the mouth, not a ride. */
+const HEAD_FIRST_FOR = 0.25;
 
 const seed = process.env['LGP_SEED'] ?? '(canonical)';
 const { world, scene } = quietly(() => buildHeadlessPark());
@@ -46,8 +57,9 @@ const tuning: SlideTuning = {
   pushBelow: arg('push-below') ?? SLIDE_TUNING.pushBelow,
   friction: arg('friction') ?? SLIDE_TUNING.friction,
   air: arg('air') ?? SLIDE_TUNING.air,
+  tumble: arg('tumble') ?? SLIDE_TUNING.tumble,
 };
-const castle = world.building as unknown as { slideBody: SlideBody; ginormousSlide: never };
+const castle = world.building as unknown as { slideBody: SlideBody; ginormousSlide: SlideRide };
 castle.slideBody = new SlideBody(world.physics, castle.ginormousSlide, tuning);
 if (CONTROL === 'no-chute') {
   world.physics.world.forEachCollider((c) => {
@@ -113,10 +125,29 @@ let ballsTop = pileTop;
 /** The physics step's cost on every frame from her landing on with nearly the whole pile awake, ms. */
 const awakeSteps: number[] = [];
 let mostAway = 0;
+/** How far she was turned from feet first, worst, degrees, and where; the longest she rode head first, s. */
+let worstTurn = 0;
+let worstTurnAt = 0;
+let headFirst = 0;
+let headFirstNow = 0;
+const herHead = new Vector3();
+const herFeet = new Vector3();
 while (player.riding && ride < 60) {
   frame(DT);
   ride += DT;
   top = Math.max(top, building.slideBody.speed);
+  if (!building.slideBody.out) {
+    player.model.head.getWorldPosition(herHead);
+    const toFeet = player.model.root.getWorldPosition(herFeet).sub(herHead).normalize();
+    const down = castle.ginormousSlide.frameAt(building.slideBody.t).tangent;
+    const turned = (Math.acos(Math.max(-1, Math.min(1, toFeet.dot(down)))) * 180) / Math.PI;
+    if (turned > worstTurn) {
+      worstTurn = turned;
+      worstTurnAt = building.slideBody.t;
+    }
+    headFirstNow = turned > 90 ? headFirstNow + DT : 0;
+    headFirst = Math.max(headFirst, headFirstNow);
+  }
   if (building.slideBody.out && Number.isNaN(mouthSpeed)) mouthSpeed = building.slideBody.speed;
   if (building.slideBody.t >= next) {
     marks.push(`${Math.round(next * 100)}% ${building.slideBody.speed.toFixed(1)} m/s @${ride.toFixed(1)}s`);
@@ -164,8 +195,9 @@ const fromPit = Math.hypot(p.x - layout.BALL_PIT_X, p.z - layout.BALL_PIT_Z);
 const BALL_PIT_RADIUS = layout.BALL_PIT_RADIUS;
 const ended = player.riding ? 'NEVER ENDED' : `ended after ${ride.toFixed(1)} s`;
 const rodeIt = !player.riding && warnings.filter((w) => w.includes('ginormous slide')).length === 0 && fromPit < BALL_PIT_RADIUS;
-const ok = CONTROL === 'no-chute' ? !rodeIt && ride < 3 : rodeIt && pit.ballsAway === 0;
+const ok = CONTROL === 'no-chute' ? !rodeIt && ride < 3 : rodeIt && pit.ballsAway === 0 && headFirst <= HEAD_FIRST_FOR;
 console.log(`park ${seed}: ${ended}; top speed ${top.toFixed(1)} m/s; ${marks.join(' | ')}; out of the mouth at ${mouthSpeed.toFixed(1)} m/s; put down ${fromPit.toFixed(1)} m from the pit's middle (pit ${BALL_PIT_RADIUS} m)${ok ? '' : ' — FAILED'}`);
+console.log(`   feet first: turned ${worstTurn.toFixed(0)}° from it at worst, ${(worstTurnAt * 100).toFixed(0)}% down; head first for ${headFirst.toFixed(2)} s at the longest (${HEAD_FIRST_FOR} s allowed)${headFirst > HEAD_FIRST_FOR ? ' — FAILED' : ''}`);
 console.log(`   ${ballLine}`);
 console.log(`   ${homeLine}`);
 for (const w of warnings.filter((w) => w.includes('ginormous slide'))) console.log(`   said: ${w}`);
