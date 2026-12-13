@@ -75,11 +75,19 @@ jobs:
     # **Each shard's cap, and the watchdog reads it from here** (`--job
     # shards` in `check:watchdog`), so there is one number, not two.
     #
-    # Shards are balanced to ~9-10 minutes on a slow runner (see the PR that
-    # split them for the per-step CI durations), so 30 is ~3x headroom, not a
-    # cap sitting just above the real duration. That gap is the point: a job
-    # killed by `timeout-minutes` reports as `cancelled`, which reads
-    # identically to a concurrency kill and so fails silently.
+    # **The rule the shards are balanced to: no shard over ~60% of its
+    # watchdog's budget (~26m30s, so ~16 min) at main's measured speed**, so a
+    # runner 1.3x slower still passes (13 Dec 2026, from main's run
+    # 49128913452; shard 18 had sat at 83% and ran out on a runner 1.2x
+    # slower, 49132767836). A shard at 75-88% of its cap is a coin toss on
+    # runner speed, and flaky is failing. The steps that drive a browser
+    # (`check:served-*`) swing further than 1.3x between runners — up to ~1.9x
+    # (`-map-indoors-rooms`: 7m29s on 49128913452, 13m33s on 49132767836) — so
+    # a shard of them wants more room than that. Measure with
+    # `pnpm run measure:check-chain <job log>`; the watchdog prints the margin
+    # on every run. The gap under the cap is the point: a job killed by
+    # `timeout-minutes` reports as `cancelled`, which reads identically to a
+    # concurrency kill and so fails silently.
     timeout-minutes: 30
     strategy:
       # Every shard runs to its own verdict. With fail-fast one red shard
@@ -92,7 +100,8 @@ jobs:
         # 9 is `check:served-book-reader` (14 Oct, the Library PR: beside
         # `check:served-walking` in 8 it ran shard 8 out of its 27-min watchdog
         # on its first CI run, 38580957653, killed after 19 min in it), and
-        # `check:served-menu-reach` after it (PR #721).
+        # `check:served-menu-reach` after it (PR #721). `check:served-keeb-kerb`
+        # was a third here until 13 Dec 2026; see 21.
         #
         # 10 is `check:served-render-budget` (120 fps plan, step 0): six deep
         # links booted under the software renderer, on its own runner so it
@@ -138,10 +147,11 @@ jobs:
         # min), `-2` in 8 (4.7–4.9), `-3` in 10 (4.2–5.2) and `-4` in 2
         # (6.1–7.9). A quarter adds ~5–7.5 min to each.
         #
-        # Shard 12 therefore carries both `check:served-map-indoors-rooms`
-        # (9m19s) and `check:served-tap-open-ground-1` (2.3–2.5 min before,
-        # ~5–7.5 min added): an estimated 15–17 min inside its 26m28s
-        # watchdog, combined when #798 merged after #794. Not yet measured.
+        # Shard 12 carried both `check:served-map-indoors-rooms` and
+        # `check:served-tap-open-ground-1` until 13 Dec 2026: 14m09s on main's
+        # run 49128913452, but 20m25s on 49126170596 and 25m11s of its 26m43s
+        # watchdog on 49132767836 (rooms 13m33s, the taps 7m47s). `-1` is in
+        # 21 now.
         #
         # 13 and 14 are `check:no-midwalk-links` (15 Nov): boots the park and
         # tours it under the software renderer, counting shader programs made
@@ -160,11 +170,48 @@ jobs:
         #
         # 17 is the `-rest` part of `check:served-map-indoors`; see 12 above.
         #
-        # 18 is `check:collider-fit` (#832): every shipped park built and its
-        # every solid and walk surface held against the drawn scene by rays,
-        # ~20 s a park on an M-series Mac, four at a time. On a runner of its
-        # own so its sixteen parks push no other shard towards its watchdog.
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]
+        # 18 is `check:solids-park` on its own: seed 5's census of the park and
+        # every clause measured over what it reached (2, 6, 9, 11, 14, the jet
+        # pack's report) and 10. It was the last step of 3 and moved here on 11
+        # Dec 2026 (3 ran out its 26m30s watchdog with the census done and its
+        # later clauses not, 48869081168), beside `check:collider-fit` and
+        # `check:bridge-shell`. Under Rapier it grew to 19m08s, and 18 took
+        # 21m50s of its 26m20s watchdog on main's run 49128913452 and ran it out
+        # on 49132767836, every step there ~1.2x slower: census 8m07s, clause 2
+        # 3m58s, clause 9 2m44s, the train (8 and 13) 3m51s. The census and
+        # what is measured over it cannot be cut without a second census, so
+        # the railway's clauses (12, 8 and 13), which ask nothing of it, became
+        # `check:solids-line` (`--part=line`) and went to 20 with the other two.
+        #
+        # 20 (13 Dec 2026) is what came off 18, 4 and 2, all headless: from 18
+        # `check:collider-fit` (#832: every shipped park held against the drawn
+        # scene by rays, 1m28s), `check:bridge-shell` (1m15s) and
+        # `check:solids-line` (3m51s of clauses); from 4 `check:hall-solid`
+        # (30s) and `check:reptile-house` (54s), so `check:hotel` (16m27s, its
+        # probe 33 14m46s of it) is alone there; from 2
+        # `check:speech-bubbles:wide` (1m35s; 2 was 16m23s). All on
+        # 49128913452.
+        #
+        # 21 (13 Dec 2026) is what came off 9 and 12, both browser shards that
+        # had come within minutes of their watchdog on a slow runner:
+        # `check:served-tap-open-ground-1` from 12 (above) and
+        # `check:served-keeb-kerb` from 9 (4m16s on 49128913452; 9 itself was
+        # 15m14s there, but 23m38s on 49042969893 and 23m26s on 49069084053).
+        #
+        # 19 is the back half of what was shard 4, from `check:labels` on
+        # (11 Dec 2026). Under the Rapier engine (#891) `check:hotel` went from
+        # 2m49s (48019962858) to 21m26s (48815241479), and 4 ran out its 26m25s
+        # watchdog with `check:labels` 35 s in, so nothing after it had run on
+        # main since. Its probe 33 no longer attacks pockets over her hop from
+        # every floor in reach (half the lobby's tries), and the steps after
+        # `check:library` (7 min on 48019962858, before the engine change)
+        # moved here so neither half sits near its watchdog. And 2's
+        # `check:served-tap-open-ground-4` (7 min) with them: Rapier's slides
+        # put 2 at 1528 s of its 1591 s watchdog on 48834090670, from 1087 s
+        # on 48019962858. Pruned, `check:hotel` still took 991 s on
+        # 48842264206 and shard 4 22m52s, so `check:library` (5 min there)
+        # went to the end of 7 (6 min on the same run).
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]
     steps:
       # When this job started, for the watchdog: its budget is the job's cap
       # less what the steps before it already spent, so a slow Chromium

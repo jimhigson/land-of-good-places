@@ -1,24 +1,18 @@
 name: Deploy
 
 # Builds the game and publishes dist/ to Cloudflare Workers (static assets)
-# on every push to main.
+# on every push to main, **straight away, with no tests in front of it.**
+#
+# Jim, 13 Dec 2026: "why do we run tests before deploying? The tests already
+# ran on the PRs, this is wrong". The tests run on the pull request; a merge
+# to main is published as it lands. This job used to be called from ci.yml
+# behind the Parks validation of the merged commit, so every deploy waited
+# for a whole CI run on main, queued behind every other run for runners.
 on:
-  # Called from ci.yml, and **only** from there. The parks it builds from are
-  # the checked-in ones (`parks/`), read straight from this checkout: nothing
-  # is solved or restored, so nothing in this job asks whether this commit's
-  # source still accepts them. ci.yml's `deploy` job is what does: it needs
-  # the Parks validation of this exact commit to succeed, and main.
-  #
-  # **No `workflow_dispatch` here, deliberately.** Run by hand from the Actions
-  # tab, this workflow would publish any branch's checked-in parks — or a main
-  # whose Parks validation is red — with nothing validating them. To deploy by
-  # hand, run CI on main instead, which puts the validation in front:
-  #
-  #     gh workflow run ci.yml --ref main
-  workflow_call:
-
-# The deploy queue is on the job below, not here: a called workflow's
-# `github.workflow` is the caller's, so a workflow-level group would collide.
+  push:
+    branches: [main]
+  # By hand: `gh workflow run deploy.yml --ref main`.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -108,9 +102,8 @@ jobs:
 
       # The parks are checked in (`parks/`): `vite build` below ships them
       # from this checkout and fails if one is missing or is not the file its
-      # manifest line records. Nothing is solved or restored in this job, and
-      # it only runs once `parks.yml` has shown this commit still accepts them
-      # (`ci.yml`).
+      # manifest line records. Nothing is solved or restored in this job; the
+      # pull request's Parks validation is what showed they are accepted.
 
       # **`build` builds. It does not check.**
       #

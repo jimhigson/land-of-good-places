@@ -26,12 +26,18 @@
  *    onto one 1.6 m tall.
  * 4. **The census.** Everywhere she can reach, walking and jumping, chains
  *    included (`lib/solidReach.mts`), in the park and inside every building,
- *    grouped by what she stands on with a deep link to one of each. No
- *    escape is reached — a building's roof (an open-air canopy is an ordinary
- *    top), an enclosure, the far side of the park's edge, off a building's own
- *    floor — **every place she reaches she gets back from** by her own walking
- *    and jumping, **no landing leaves her body inside anything**, and from
- *    every point along the railway she gets off it again.
+ *    grouped by what she stands on with a deep link to one of each. A roof
+ *    she reaches is hers to reach, reported on stderr, never failed (Jim, 12
+ *    Dec 2026: *"not to spoil fun or exploration — if somewhere is physically
+ *    reachable, the default is just to let the character reach it"*): what a
+ *    roof must not be is a trap, or a top over nothing drawn, and those are
+ *    the clauses below and clause 2. No other escape is reached — an
+ *    enclosure, the far side of the park's edge, off a building's own
+ *    floor — **no landing leaves her body inside anything**, and from every
+ *    point along the railway she gets off it again. *That every place she
+ *    reaches she gets back from* is **retired** (Jim, 12 Dec 2026; #899): its
+ *    controls (`stranded`, `trap`, `jump-doors`, a walled hollow) did not go
+ *    red, so a green said nothing; every run says so on stderr.
  * 5. **Marches.** Every kind of solid the engine rework added is walked at
  *    from sixteen bearings, a short stride and the longest frame's stride, and
  *    her body never goes into one.
@@ -47,7 +53,12 @@
  *    wall top and rim she reaches, nothing throws her off; and walking into
  *    every face of a low wall, she steps up it where it is no taller than her
  *    step, is held at it where it is taller, never stopped dead at a step,
- *    and gets the same answer on every frame clock.
+ *    and gets the same answer on every frame clock. A step-high face where
+ *    another solid stands in her step's way — anywhere her body would be,
+ *    lifted to the top and carried on along her walk out to her radius
+ *    (0.62 m), and with it taken out the same walk steps her up — is crowded,
+ *    not refused: counted and printed, not asked. `low-step` proves a real
+ *    stop stays red through that test.
  * 10. **Spawns.** A teleport with no height (`/spawn?pos=x,z`) never stands
  *    her on a roof.
  * 11. **Steps.** Pushing into a top she steps up onto steps her up or holds
@@ -148,17 +159,12 @@ import { CharacterBody, DEFAULT_RULES } from '../src/physics/CharacterBody.ts';
  *   at all on the kerb before 10 Dec (`drawnTops.mts` had dropped the kerb from what is drawn as "ground": 66 places, none of them real).
  * - `high-lid` (core): the lagoon's filled enclosure given a block 0.5 m over its lid — clause 2 must find her 0.5 m over the drawn wall's top, which the lid
  *   allowance (`lidOf`) does not forgive.
- * - `jump-doors` (core): the census's runs are not asked whether they went through a door, as before 10 Dec — a jump over the hotel lobby's
- *   front-door band lands on the strip outside it (34 places, one-way) in the lobby: clause 4's one-way line.
  * - `infinite` (core): a pillar by the gate a thousand kilometres tall —
  *   clause 1.
  * - `new-roof` (core): a step kinded `proof: a garage roof`, named like a roof
  *   and in neither list — clause 4a.
  * - `too-tall` (core): a block over the precedent castle bench, two metres
  *   over its seat, past her reach — clause 3 cannot land on the bench.
- * - `trap` (core): in the castle's mall, a pit with 2.8 m walls she climbs to
- *   by a staircase of blocks and drops into, its floor the mall's — clause 4's
- *   way back must find a place she cannot get back from.
  * - `soft-block` (core): in the mall, a 1 m block the census's questions see
  *   and her body does not (a slide's collision groups) — clause 4's landings
  *   must find her body inside it.
@@ -170,17 +176,11 @@ import { CharacterBody, DEFAULT_RULES } from '../src/physics/CharacterBody.ts';
  *   at a face — clause 11 must find her shuttled.
  * - `tall-top` (park): a block round a station bench half a metre over its
  *   drawn seat — clause 2 finds her standing on air.
- * - `stranded` (park): by the gate, a 0.4 m block filling a ring of 2.8 m
- *   walls she climbs to by a staircase of blocks — clause 4's way back must
- *   find her stranded on it.
- * - `low-roof`, `reptile-roof`, `low-exhibit` (park): a step by the gate
- *   carrying the kind of the castle's roof, of the reptile house's roof, an
- *   exhibit — each of clause 4's escapes must find her on it.
- * - `every-roof` (park): one such step for every kind in `ROOF_KINDS`, in a
- *   ring round the gate — clause 4 must name every one.
- * - `shell-roof` (park): by the gate, a block kinded `library` two metres up,
- *   by a step up — clause 4 must find her on a building's shell high over the
- *   ground, a roof.
+ * - `low-exhibit` (park): a step by the gate carrying the kind of an
+ *   exhibit — clause 4's enclosure line must find her on it. (`low-roof`,
+ *   `reptile-roof`, `every-roof` and `shell-roof` proved the roof line red;
+ *   since 12 Dec a roof reached is reported, not failed, and they went with
+ *   it.)
  * - `open-edge` (park): the park's edge taken away for 25 m either side of the
  *   gate — clause 4 must find her past it.
  * - `sealed-line` (park): every railway fence bay and post given a twin four
@@ -192,55 +192,56 @@ import { CharacterBody, DEFAULT_RULES } from '../src/physics/CharacterBody.ts';
  *   along the tops must find her hopped off.
  * - `tall-step` (park): her step made 1.0 m — clause 9 must find her walked up
  *   a face taller than `BUILDING_STEP_UP`.
- * - `low-step` (park): her step made 0.2 m — clause 9 must find her stopped
- *   dead at a face a step high, and clause 13 off a station's bench.
+ * - `low-step` (park, and line for clause 13): her step made 0.2 m — clause 9
+ *   must find her stopped dead at a face a step high, and clause 13 off a
+ *   station's bench.
  * - `clock-step` (park): her step 0.62 m on a fast frame and 0.2 m on a slow
  *   one — clause 9 must find a face that gets two answers.
  * - `spawn-highest` (park): a spawn asked from the highest thing over the
  *   spot, as it was — clause 10.
- * - `walled-tunnels` (park): a wall from the ground to the deck across both
+ * - `walled-tunnels` (line): a wall from the ground to the deck across both
  *   mouths of every tunnel — clause 12 must find her stopped under a bridge.
- * - `low-vault` (park): a solid ceiling under each tunnel's arch, 0.35 m under
+ * - `low-vault` (line): a solid ceiling under each tunnel's arch, 0.35 m under
  *   where her head reaches at the top of a jump — clause 12's standing jumps
  *   must find a ceiling under the drawn soffit.
- * - `train-ignores-her`, `train-ignores-pets`, `train-ignores-npcs` (park):
+ * - `train-ignores-her`, `train-ignores-pets`, `train-ignores-npcs` (line):
  *   the train no longer looking out for her, for her line, or for the crowd —
  *   clause 8 must find it run into each.
- * - `platform-holds-train` (park): her platform counted as the line — clause
+ * - `platform-holds-train` (line): her platform counted as the line — clause
  *   8's every-station case must find it never leaving a station she stands at.
- * - `pets-count-aboard` (park): her companion counted as standing while it
+ * - `pets-count-aboard` (line): her companion counted as standing while it
  *   rides beside her — clause 8's ride must find the train never leaving.
- * - `pets-stay-out` (park): no backpack — clause 8's ride must find her line
+ * - `pets-stay-out` (line): no backpack — clause 8's ride must find her line
  *   left on the track.
- * - `child-left-on-line` (park): the crowd never takes a child off the line —
+ * - `child-left-on-line` (line): the crowd never takes a child off the line —
  *   clause 8's child, let go, must find the train standing for them for good.
- * - `ghost-train` (park): the train's colliders on a slide's collision groups,
+ * - `ghost-train` (line): the train's colliders on a slide's collision groups,
  *   so her body passes through them — clause 13 must find her inside it.
- * - `frozen-train` (park): the train's colliders never posed again after
+ * - `frozen-train` (line): the train's colliders never posed again after
  *   clause 8 — clause 13 must find her walking through it where it has gone.
- * - `train-ignores-on-top` (park): the train blind to anybody higher than its
+ * - `train-ignores-on-top` (line): the train blind to anybody higher than its
  *   floor — clause 13 must find it leaving with her standing on it.
- * - `train-blind-mid-jump` (park): her height in the train's lookout taken
+ * - `train-blind-mid-jump` (line): her height in the train's lookout taken
  *   where she is drawn, not where she stands — clause 13's jumping on it must
  *   find it pulling away under her.
- * - `train-ignores-her-line` (park): her and her line out of the train's
+ * - `train-ignores-her-line` (line): her and her line out of the train's
  *   lookout — clause 13's drops beside it must find it moving while she is
  *   beside it.
- * - `no-hold` (park): the check's own hold on the train never told to it —
+ * - `no-hold` (line): the check's own hold on the train never told to it —
  *   the control on the hold itself: clause 13's drops must find it gone.
- * - `riders-ghosts` (park): a child riding with no body in the world —
+ * - `riders-ghosts` (line): a child riding with no body in the world —
  *   clause 13's riders are solid must find her inside one.
- * - `riders-push-her` (park): a rider in the crowd's push-apart again —
+ * - `riders-push-her` (line): a rider in the crowd's push-apart again —
  *   clause 13's riders are solid must find a shove from one.
- * - `put-down-in-train` (park): her put-down from a ride asked as a plain
+ * - `put-down-in-train` (line): her put-down from a ride asked as a plain
  *   placement, nowhere else — clause 13 must find a put-down leaving her inside
  *   the train.
- * - `soft-canopy` (park): the low canopy of clause 13's hop switched off as
+ * - `soft-canopy` (line): the low canopy of clause 13's hop switched off as
  *   she starts to hop, so her head goes through where it was — clause 13's hop
  *   must find her head through it.
- * - `low-canopy` (park): every station canopy built 1.2 m lower — clause 13
+ * - `low-canopy` (line): every station canopy built 1.2 m lower — clause 13
  *   must find a hat through it.
- * - `shove-throws` (park): the crowd's shove fifteen times as strong — clause
+ * - `shove-throws` (line): the crowd's shove fifteen times as strong — clause
  *   13's shove onto a station's bench must find her thrown clear.
  * - `enclosures-shut` (core): the 9 Dec ruling taken away — the five enclosures she
  *   may climb into are failures again, so the reptile house's clause must go red.
@@ -258,12 +259,12 @@ import { CharacterBody, DEFAULT_RULES } from '../src/physics/CharacterBody.ts';
 const altitudeAt = (x: number, y: number, z: number): number => (isOutdoors(x, z) ? outdoorsAltitudeAt(x, y, z) : y);
 const PROVE = process.env['SOLIDS_PROVE'] ?? '';
 const PROOFS = [
-  'infinite', 'new-roof', 'too-tall', 'trap', 'soft-block', 'ghost', 'no-bounds', 'bounce-back',
-  'tall-top', 'stranded', 'low-roof', 'reptile-roof', 'low-exhibit', 'every-roof', 'shell-roof', 'open-edge', 'sealed-line',
+  'infinite', 'new-roof', 'too-tall', 'soft-block', 'ghost', 'no-bounds', 'bounce-back',
+  'tall-top', 'low-exhibit', 'open-edge', 'sealed-line',
   'no-headroom', 'auto-hop', 'tall-step', 'low-step', 'clock-step', 'spawn-highest', 'walled-tunnels', 'low-vault',
   'train-ignores-her', 'train-ignores-pets', 'train-ignores-npcs', 'platform-holds-train', 'pets-count-aboard', 'pets-stay-out', 'child-left-on-line',
   'ghost-train', 'frozen-train', 'train-ignores-on-top', 'train-blind-mid-jump', 'train-ignores-her-line', 'no-hold', 'riders-ghosts', 'riders-push-her',
-  'put-down-in-train', 'soft-canopy', 'low-canopy', 'shove-throws', 'enclosures-shut', 'jump-doors', 'knife-everywhere', 'no-ceilings', 'low-ceilings', 'wide-kerb', 'high-lid',
+  'put-down-in-train', 'soft-canopy', 'low-canopy', 'shove-throws', 'enclosures-shut', 'knife-everywhere', 'no-ceilings', 'low-ceilings', 'wide-kerb', 'high-lid',
 ] as const;
 if (PROVE && !(PROOFS as readonly string[]).includes(PROVE)) {
   console.error(`check:solids: SOLIDS_PROVE is one of ${PROOFS.join(', ')}, not '${PROVE}'`);
@@ -284,17 +285,25 @@ const NO_AIR_STEP = process.env['SOLIDS_NO_AIR_STEP'] === '1';
 const ONLY_SPACES = (process.env['SOLIDS_SPACES'] ?? '').split(',').map((word: string) => word.trim()).filter(Boolean);
 
 /**
- * **Which part of the check this run is: `--part=core` or `--part=park`** — or
- * every clause, with no `--part`. The chain runs the two as two steps, so that
- * each fits a CI shard on its own:
+ * **Which part of the check this run is: `--part=core`, `--part=park` or
+ * `--part=line`** — or every clause, with no `--part`. The chain runs the three
+ * as three steps, so that each fits a CI shard on its own:
  *
  * - `core` (`check:solids`): clauses 1, 3, 4a, 5, 7, and the census (4, with
- *   2, 6, 9 and 11 over what it reached) inside every building — the castle's
- *   floors, the hotel's rooms, the library, the reptile house.
- * - `park` (`check:solids-park`): the census of the park, with 2, 6, 9 and 11
- *   over what it reached and the jet pack's report; 10, 12, 8 and 13.
+ *   2, 6, 9, 11 and 14 over what it reached) inside every building — the
+ *   castle's floors, the hotel's rooms, the library, the reptile house.
+ * - `park` (`check:solids-park`): the census of the park, with 2, 6, 9, 11 and
+ *   14 over what it reached and the jet pack's report; and 10, the park's
+ *   roofs asked of a spawn.
+ * - `line` (`check:solids-line`): the railway — 12 (under its bridges), 8 and
+ *   13 (its train). None of the three asks anything of a census, so they are
+ *   the one cut that costs no second census.
+ *
+ * `park` and `line` were one part until 13 Dec 2026: 19m08s of a shard's 26m20s
+ * watchdog on main (run 49128913452: the census 8m07s, clause 2 3m58s, clause
+ * 9 2m44s, 8 and 13 3m51s), and a runner 1.2x slower ran it out (49132767836).
  */
-const PARTS = ['core', 'park'] as const;
+const PARTS = ['core', 'park', 'line'] as const;
 type Part = (typeof PARTS)[number];
 const PART_ASKED = process.argv.find((arg: string) => arg.startsWith('--part='))?.slice('--part='.length) ?? null;
 if (PART_ASKED !== null && !(PARTS as readonly string[]).includes(PART_ASKED)) {
@@ -303,7 +312,7 @@ if (PART_ASKED !== null && !(PARTS as readonly string[]).includes(PART_ASKED)) {
 }
 /** Does this run do `part`'s clauses? */
 const inPart = (part: Part): boolean => PART_ASKED === null || PART_ASKED === part;
-const STEP_OF: Readonly<Record<Part, string>> = { core: 'check:solids', park: 'check:solids-park' };
+const STEP_OF: Readonly<Record<Part, string>> = { core: 'check:solids', park: 'check:solids-park', line: 'check:solids-line' };
 
 let failures = 0;
 function say(ok: boolean, line: string): void {
@@ -615,26 +624,6 @@ const runOf = (x: number, z: number): SpaceRun | undefined => spaceRuns.find((ru
     if (!spot) return say(false, `proof ${PROVE}: nowhere clear by the gate for a step kinded '${kind}'`);
     addBlock(kind, spot.x, spot.z, 0.7, 0.7, -0.2, 0.4);
   };
-  /**
-   * **A staircase to a pit**: a 1.0 m block she jumps onto, a 1.9 m one beside
-   * it, and a ring of 2.8 m walls beside that round a pit 2.5 m across — which
-   * `floored` fills with a 0.4 m block. From the ring she drops in; from in
-   * there nothing she can do gets her out.
-   */
-  const pit = (run: SpaceRun, floored: boolean): void => {
-    const spot = clearPatch(run.start.x, run.start.z, 4, 30, run.inSpace);
-    if (!spot) return say(false, `proof ${PROVE}: nowhere clear in ${run.name} for the pit`);
-    const { x: cx, z: cz } = spot;
-    addBlock('proof: the first step up', cx + 4.4, cz, 0.7, 0.9, -0.2, 1.0);
-    addBlock('proof: the second step up', cx + 2.9, cz, 0.8, 0.9, -0.2, 1.9);
-    for (let i = 0; i < 12; i += 1) {
-      const a = (i / 12) * Math.PI * 2;
-      const b = ((i + 1) / 12) * Math.PI * 2;
-      addWall('proof: the ring round the pit', cx + Math.cos(a) * 1.6, cz + Math.sin(a) * 1.6, cx + Math.cos(b) * 1.6, cz + Math.sin(b) * 1.6, 0.35, -0.2, 2.8);
-    }
-    if (floored) addBlock("proof: the pit's floor", cx, cz, 0.85, 0.85, -0.2, 0.4);
-    note(`proof ${PROVE}: the pit in ${run.name} at (${cx.toFixed(1)}, ${cz.toFixed(1)})`);
-  };
   if (PROVE === 'no-ceilings') {
     // The ceilings (`ceilings.ts`, Jim 10 Dec 2026) out of every room: a jump from the corridor statues reaches its wall top again.
     let taken = 0;
@@ -685,8 +674,6 @@ const runOf = (x: number, z: number): SpaceRun | undefined => spaceRuns.find((ru
   }
   if (PROVE === 'infinite') addBlock('proof: a pillar with no top', gate.x + 4, gate.z, 0.4, 0.4, -0.2, 1e6);
   if (PROVE === 'new-roof') stepNearGate('proof: a garage roof');
-  if (PROVE === 'trap') pit(theMall, false);
-  if (PROVE === 'stranded') pit(theParkRun, true);
   if (PROVE === 'soft-block') {
     const spot = clearPatch(theMall.start.x, theMall.start.z, 1, 20, theMall.inSpace);
     if (spot) addBlock('proof: a block her body passes through', spot.x, spot.z, 0.6, 0.6, -0.2, 1.0, 0, SLIDER_GROUPS);
@@ -696,18 +683,7 @@ const runOf = (x: number, z: number): SpaceRun | undefined => spaceRuns.find((ru
     const seat = ofKind('station bench').map((c) => ({ c, e: extentOf(c.collider!) })).sort((a, b) => a.e.maxY - b.e.maxY)[0];
     if (seat) addHull('station bench', [...pointsOf(seat.c.collider!), ...raisedPoints(pointsOf(seat.c.collider!), 0.5)]);
   }
-  if (PROVE === 'low-roof') stepNearGate('castle roof deck');
-  // The review's own control (PR #722): a step kinded as a roof the clause used not to know.
-  if (PROVE === 'reptile-roof') stepNearGate('reptile house roof');
-  if (PROVE === 'every-roof') Object.keys(ROOF_KINDS).forEach((kind, i, all) => stepNearGate(kind, i, all.length));
   if (PROVE === 'low-exhibit') stepNearGate("proof's enclosure");
-  if (PROVE === 'shell-roof') {
-    const spot = clearPatch(gate.x, gate.z, 2, 16, theParkRun.inSpace);
-    if (spot) {
-      addBlock('proof: a step up', spot.x + 1.4, spot.z, 0.7, 0.9, -0.2, 1.0);
-      addBlock('library', spot.x, spot.z, 0.7, 0.9, -0.2, 1.9);
-    }
-  }
   if (PROVE === 'open-edge') {
     for (const c of colliders) if (BOUNDARY_KINDS.has(c.what) && Math.hypot(extentOf(c.collider!).x - gate.x, extentOf(c.collider!).z - gate.z) < 25) physics.remove(c.collider!);
     physics.stepWorld();
@@ -863,12 +839,12 @@ if (inPart('core')) {
  * #722's review: a step kinded `reptile house roof` stayed green).
  */
 if (inPart('core')) {
-  console.log('\n4a. ROOFS — every kind named like a roof is one the census asserts, or says why not:');
+  console.log('\n4a. ROOFS — every kind named like a roof is one the census reports, or says why not:');
   const kinds = [...new Set(everyCollider(physics).map((c) => c.what))].filter((kind) => ROOFISH.test(kind));
   const unclassified = kinds.filter((kind) => !(kind in ROOF_KINDS) && !(kind in CANOPY_KINDS) && !(kind in NOT_ROOF_KINDS));
   say(
     unclassified.length === 0,
-    `${kinds.length} kinds named like a roof in the built park and its buildings: ${kinds.filter((kind) => kind in ROOF_KINDS).length} roofs the census asserts, ${kinds.filter((kind) => kind in CANOPY_KINDS).length} open-air canopies (ordinary tops), ${kinds.filter((kind) => kind in NOT_ROOF_KINDS).length} not roofs, with their reasons${unclassified.length ? ` — and ${unclassified.length} neither: ${unclassified.join(', ')}` : ''}`,
+    `${kinds.length} kinds named like a roof in the built park and its buildings: ${kinds.filter((kind) => kind in ROOF_KINDS).length} roofs the census reports, ${kinds.filter((kind) => kind in CANOPY_KINDS).length} open-air canopies (ordinary tops), ${kinds.filter((kind) => kind in NOT_ROOF_KINDS).length} not roofs, with their reasons${unclassified.length ? ` — and ${unclassified.length} neither: ${unclassified.join(', ')}` : ''}`,
   );
   note(`clause 4a: and ${Object.keys(SHELL_KINDS).length} building shells (${Object.keys(SHELL_KINDS).join(', ')}) are a roof wherever she stands on one more than ${SHELL_ROOF_LIFT} m over the ground — their walls, roof and door steps are one solid`);
 }
@@ -896,7 +872,7 @@ const censuses: { run: SpaceRun; result: Census }[] = [];
  */
 const DRAWN_FEET_ONLY = process.env['SOLIDS_DRAWN'] === 'feet-only';
 if (DRAWN_FEET_ONLY) process.stderr.write('check:solids clause 2: SOLIDS_DRAWN=feet-only — the drawn top asked only under her feet, as before 9 Dec\n');
-if (PROVE === 'soft-block' || PROVE === 'trap') note(`proof ${PROVE} is in ${theMall.name}: run it with --part=core`);
+if (PROVE === 'soft-block') note(`proof ${PROVE} is in ${theMall.name}: run it with --part=core`);
 if (SKIP_CENSUS) {
   note('clause 4 (the census) SKIPPED by SOLIDS_SKIP_CENSUS=1 — this run says nothing about what she can reach');
 } else if (spacesInPart.length) {
@@ -917,7 +893,7 @@ if (SKIP_CENSUS) {
       start: run.start,
       inSpace: run.inSpace,
       fps: CENSUS_FPS,
-      crossesDoor: (ax, az, bx, bz, y) => PROVE !== 'jump-doors' && DOORS.some((band) => Math.abs(band.y - y) < DOOR_STOREY && bandCrossed(band, ax, az, bx, bz)),
+      crossesDoor: (ax, az, bx, bz, y) => DOORS.some((band) => Math.abs(band.y - y) < DOOR_STOREY && bandCrossed(band, ax, az, bx, bz)),
     });
     censuses.push({ run, result });
     // What she stood on, by kind, with a link to one of each.
@@ -941,9 +917,11 @@ if (SKIP_CENSUS) {
     for (const [kind, entry] of [...byKind].sort((a, b) => b[1].walk + b[1].jump - (a[1].walk + a[1].jump)).slice(0, 40)) {
       console.log(`    ${String(entry.walk + entry.jump).padStart(6)}  ${kind.padEnd(34)} [walk ${entry.walk}, jump ${entry.jump}]  ${run.link(entry.example)}`);
     }
-    // Roofs and enclosures: the places themselves.
+    // Roofs and enclosures: the places themselves. A roof is hers to reach
+    // (Jim, 12 Dec 2026, in the header): said, never failed — a trap on one is
+    // the get-back clauses' below, standing over nothing drawn is clause 2's.
     const roofs = result.stands.filter((s) => roofAt(s.on, s.at) !== null);
-    say(roofs.length === 0, `${run.name}: no roof reached${roofs.length ? ` — ${roofs.length}: ${[...new Set(roofs.map((s) => `${roofAt(s.on, s.at)} (${s.on.what})`))].join(', ')}, e.g. ${run.link(roofs[0]!.at)}` : ''}`);
+    if (roofs.length) note(`${run.name}: ${roofs.length} place(s) on a roof — reachable, so hers (Jim, 12 Dec 2026), asserted only as every place is (gets back, drawn under her): ${[...new Set(roofs.map((s) => `${roofAt(s.on, s.at)} (${s.on.what})`))].join(', ')}, e.g. ${run.link(roofs[0]!.at)}`);
     const canopies = result.stands.filter((s) => s.on.what in CANOPY_KINDS);
     if (canopies.length) note(`${run.name}: ${canopies.length} place(s) on an open-air canopy — ordinary tops (Jim, 19 Oct 2026), not escapes: ${[...new Set(canopies.map((s) => CANOPY_KINDS[s.on.what]))].join(', ')}, e.g. ${run.link(canopies[0]!.at)}`);
     const exhibits = result.stands.filter((s) => isEnclosure(s.on.what));
@@ -1005,16 +983,10 @@ if (SKIP_CENSUS) {
       );
       note(`clause 4, the line: ${points} points along it asked in ${((performance.now() - t4b) / 1000).toFixed(0)} s`);
     }
-    // **Every place she gets to, she gets back from** — by walking, or by her
-    // own jumps out of it at somewhere she walks back from.
-    for (const [how, label] of [['walked or dropped to', 'place(s) she walks or drops into and cannot walk back out of'], ['jumped to', 'top(s) and place(s) she jumps to and cannot walk back from']] as const) {
-      const groups = result.away.filter((group) => group.how === how);
-      const stuck = groups.filter((group) => !group.escaped);
-      say(
-        stuck.length === 0,
-        `${run.name}: every one of ${groups.length} ${label}, she gets back from by her own jumps${stuck.length ? ` — ${stuck.length} not: ${stuck.slice(0, 6).map((group) => `${group.nodes.length} place(s) on ${group.on.what}, first come to at ${at3(group.entry)} (${run.link(group.entry)}), ${group.tries} tries at getting back`).join('; ')}` : ''}`,
-      );
-    }
+    // **Every place she gets to, she gets back from** — RETIRED (Jim, 12 Dec
+    // 2026; #899): its controls did not go red. Said on every run, never asserted.
+    const stuck = result.away.filter((group) => !group.escaped);
+    note(`${run.name}: clause 4's "she gets back from every place she reaches" is RETIRED (#899, Jim 12 Dec 2026) — its controls did not go red, so it asserts nothing; ${result.away.length} one-way group(s) found, ${stuck.length} the census did not get her out of${stuck.length ? `, e.g. ${run.link(stuck[0]!.entry)}` : ''}`);
     // Never inside anything: the character controller keeps her a skin clear
     // of everything, and every landing is asked.
     say(
@@ -1124,6 +1096,27 @@ if (spacesInPart.length && !SKIP_CENSUS) {
   };
   const TOLERANCE = 0.15;
   /**
+   * **Tops accepted over what is drawn, one name at a time** — each with the
+   * most it may stand over the drawing and why. Printed on every run, with
+   * what was found; past its `most` it fails like any other.
+   *
+   * - `hotel.petStatue.ripika` (11 Dec 2026, ruled by Jim's coordinator): the
+   *   statue's pet is one hull (`hotel/interior.ts`, `petStatue`), and it
+   *   roofs the V between RiPika's ears: one place a metre, 0.40 m over her
+   *   drawn head. Harmless, and a child would hardly ever stand there. Every
+   *   split tried was worse — the triangles, a hull per mesh, per built part,
+   *   and the body's hull plus one per ear all put her 0.97 m over the drawing
+   *   at 2 places. `most` is 0.45 m, so a new fault on the statue cannot hide
+   *   in it. Proved red the same day with `most` 0.35 m on seed 5: "✗ … 1
+   *   more than 0.15 m off the drawn top … hotel.petStatue.ripika ×1: … she
+   *   stands 0.40 m over the drawn hotel.petStatue.ripika", exit 1; at 0.45 m,
+   *   exit 0 with "1 place(s) accepted …, the highest 0.40 m".
+   */
+  const ACCEPTED_OVER: Readonly<Record<string, { readonly most: number; readonly why: string }>> = {
+    'hotel.petStatue.ripika': { most: 0.45, why: 'hull roofs the V between the ears; per-part hulls measured worse, 0.97 m' },
+  };
+  const accepted = new Map<string, number[]>();
+  /**
    * **A filled enclosure's lid.** An open enclosure's wall (the lagoon's, the iguanas', the snake grove's) is solid as a *hull*
    * (`exhibits.ts`, `buildWall`): the wall shrink-wrapped, the ground inside filled to its top, **on purpose** — a ring of its own triangles is a pit
    * 1.45 m deep she can drop into over a rim and cannot jump out of (measured 10 Dec 2026, seed 5, `SOLIDS_SPACES=reptile`: the three of them as
@@ -1224,7 +1217,20 @@ if (spacesInPart.length && !SKIP_CENSUS) {
       lids += 1;
       continue;
     }
+    const allowed = ACCEPTED_OVER[kind];
+    if (delta > TOLERANCE && allowed && delta <= allowed.most) {
+      accepted.set(kind, [...(accepted.get(kind) ?? []), delta]);
+      continue;
+    }
     if (Math.abs(delta) > TOLERANCE) off.push({ kind, line: `${kind} in ${space.name}: she stands ${delta > 0 ? `${f2(delta)} m over` : `${f2(-delta)} m sunk into`} the drawn ${hit.name.split('<')[0]}, ${space.link(at)}` });
+  }
+  for (const [kind, { most, why }] of Object.entries(ACCEPTED_OVER)) {
+    const found = accepted.get(kind) ?? [];
+    note(
+      `clause 2 EXCEPTION ${kind}: ${found.length} place(s) accepted over its drawn top, ` +
+        (found.length ? `the highest ${f2(Math.max(...found))} m` : 'none found this run, so the exception covers nothing') +
+        ` (accepted up to ${most} m, failed past it): ${why}`,
+    );
   }
   const byKind = new Map<string, string[]>();
   for (const entry of off) byKind.set(entry.kind, [...(byKind.get(entry.kind) ?? []), entry.line]);
@@ -1659,7 +1665,7 @@ if (spacesInPart.length && !SKIP_CENSUS) {
     const line = wallLine(c.collider);
     if (isWall(line)) low.push({ wall: c.collider, line });
   }
-  type Outcome = 'up' | 'steps' | 'stopped' | 'other';
+  type Outcome = 'up' | 'steps' | 'stopped' | 'crowded' | 'other';
   let jitterSeed = 1;
   const jitter = (): number => {
     jitterSeed = (jitterSeed * 1103515245 + 12345) & 0x7fffffff;
@@ -1682,7 +1688,7 @@ if (spacesInPart.length && !SKIP_CENSUS) {
   const SHELF = 0.1;
   /** A first level within a step of her feet that holds her middle for less than this is a knife-edge: climbed or held, either (a sofa's seat). */
   const KNIFE = 0.25;
-  const walkIn = (wall: Collider, line: WallLine, from: Stand, dx: number, dz: number, clock: () => number, sprint: boolean, nx: number, nz: number, top: number): Outcome => {
+  const walkIn = (wall: Collider, line: WallLine, from: Stand, dx: number, dz: number, clock: () => number, sprint: boolean, nx: number, nz: number, top: number, step: boolean, askCrowd = true): Outcome => {
     girl.place(from);
     const sideOf = (x: number, z: number): number => (x - line.cx) * nx + (z - line.cz) * nz;
     const startSide = sideOf(from.x, from.z);
@@ -1708,14 +1714,59 @@ if (spacesInPart.length && !SKIP_CENSUS) {
     }
     const p = girl.real.position;
     // On a lower shelf of it, held at the rest: stopped at the face, not up it.
-    if (!girl.airborne && girl.on().collider === wall) return 'stopped';
-    return Math.abs(sideOf(p.x, p.z)) < line.halfWidth + PLAYER_RADIUS + 0.15 ? 'stopped' : 'other';
+    const held = (!girl.airborne && girl.on().collider === wall) || Math.abs(sideOf(p.x, p.z)) < line.halfWidth + PLAYER_RADIUS + 0.15;
+    if (!held) return 'other';
+    // **Held at a step, and the step there not the wall's to give**: another solid stands where her step would put
+    // her body — the post a wooden wall's end butts into, 5 cm proud of its face; the finial on a coping's end. A
+    // face crowded by something else, not a step she was refused (11 Dec 2026: two of clause 9's six 'stopped her
+    // dead').
+    //
+    // **Where her step would put her body**: lifted where she stands to the level she steps onto and carried on the
+    // way she walks out to her radius — her step goes up, on by her walk, then on at the edge until it is under her
+    // (`CharacterBody.stepUp`). Asked only 5 cm on, the stone finial on the end of the coping at (52.4, 52.8) on seed
+    // 5 — clear of her body 5 cm on, 0.1 m into it 0.2 m on — read as the step refusing her: 'stopped her dead'.
+    //
+    // **And it is crowded only if it is what stops her**: those solids taken out, the same walk in steps her up. A
+    // body lifted to a coping's top and carried 0.6 m on also grazes the wall it sits on and the coping beside it,
+    // so a sweep alone called eleven faces crowded that her step, made too short (`SOLIDS_PROVE=low-step`), was
+    // refused at with nothing in its way. Taken out, a real refusal still refuses: it stays 'stopped'.
+    if (step && askCrowd) {
+      const feet = girl.feet;
+      const lift = top - altitudeAt(feet.x, feet.y, feet.z) + 0.02;
+      const inTheWay = new Set<Collider>();
+      if (lift > 0) {
+        const up = upFor(feet.x, feet.y, feet.z, _liftUp);
+        const samples = Math.ceil(HER.radius / CROWD_SAMPLE);
+        for (let k = 1; k <= samples; k += 1) {
+          const on = Math.min(k * CROWD_SAMPLE, HER.radius);
+          const raised = { x: feet.x + up.x * lift + dx * on, y: feet.y + up.y * lift, z: feet.z + up.z * lift + dz * on };
+          for (const w of insideOf(physics, raised, 0.01, girl.collider)) if (w.collider && w.collider !== wall) inTheWay.add(w.collider);
+        }
+      }
+      if (inTheWay.size) {
+        for (const c of inTheWay) c.setEnabled(false);
+        physics.stepWorld();
+        const without = walkIn(wall, line, from, dx, dz, clock, sprint, nx, nz, top, step, false);
+        for (const c of inTheWay) c.setEnabled(true);
+        physics.stepWorld();
+        if (without === 'up' || without === 'steps') return 'crowded';
+      }
+    }
+    return 'stopped';
   };
+  const _liftUp = new Vector3();
+  /** How far apart, along her walk, her lifted body is asked whether another solid crowds her step. */
+  const CROWD_SAMPLE = 0.05;
+  /** A point's worth of body, for the floor straight under her middle. */
+  const POINT = { radius: 0.02, height: 0.05 } as const;
   let faces = 0;
   let stepFaces = 0;
   let wallFaces = 0;
   let edgeFaces = 0;
   let onAGuard = 0;
+  let onItsEdge = 0;
+  let crowdedFaces = 0;
+  const crowded: string[] = [];
   const edgeStood: string[] = [];
   let noRoom = 0;
   let blocked = 0;
@@ -1724,6 +1775,8 @@ if (spacesInPart.length && !SKIP_CENSUS) {
   let stairs = 0;
   let runClimbs = 0;
   const stoppedAt: string[] = [];
+  /** Every face that stopped her dead; `stoppedAt` keeps the first six to show. */
+  let stoppedFaces = 0;
   const walkedUp: string[] = [];
   const unsteady: string[] = [];
   for (const { wall, line } of low) {
@@ -1757,7 +1810,16 @@ if (spacesInPart.length && !SKIP_CENSUS) {
         // **The face is the first level she meets**, not the highest top over it: a sofa's front is its seat (0.5 m) and then
         // its back (0.92), two steps; its arms' ends 0.64 m. A plain wall's first level is its top.
         const level = firstLevel(wall, ex + nx * side * line.halfWidth, ez + nz * side * line.halfWidth, -nx * side, -nz * side);
-        const contactAlt = altitudeAt(contact.x, contact.y, contact.z);
+        // **Where her body there rests on the wall itself, over the floor under her middle.** On ground falling away
+        // from a wall, under an up that leans with the planet, her body a hand's breadth off the face in plan rests on
+        // the wall's own edge: copings 0.85 m over the ground read 0.38-0.45 m 'over where she meets it', measured
+        // from halfway up them, and were asked as steps (11 Dec 2026: three of clause 9's six 'stopped her dead').
+        // Anywhere else her resting height stays the measure: on a slope it is where she touches the ground, as it
+        // is for her step (`CharacterBody.stepUp`'s floor).
+        const restsOnIt = standsOn(physics, contact).collider === wall;
+        const under = restsOnIt ? (physics.floorBelow(POINT, contact.x, contact.y + 0.05, contact.z, 3, { people: false }) ?? contact) : contact;
+        if (restsOnIt) onItsEdge += 1;
+        const contactAlt = altitudeAt(under.x, under.y, under.z);
         const topAlt = altitudeAt(top.x, top.y, top.z);
         const firstAlt = Number.isFinite(level.y) && level.y < topAlt - SHELF ? level.y : topAlt;
         const rise = firstAlt - contactAlt;
@@ -1784,19 +1846,30 @@ if (spacesInPart.length && !SKIP_CENSUS) {
         const where = `${physics.infoOf(wall)?.what} at (${ex.toFixed(1)}, ${ez.toFixed(1)}), ${rise.toFixed(2)} m over where she meets it, from /spawn?pos=${from.x.toFixed(1)},${from.z.toFixed(1)}&seed=${seed}`;
         // One answer per speed: a run at a face may climb it and a walk be held, on every frame clock alike.
         const classes: Record<'walk' | 'sprint', Set<string>> = { walk: new Set(), sprint: new Set() };
+        let crowdedBy = '';
+        const stoppedHere: string[] = [];
         for (const { name, clock, phase } of CLOCKS) {
           for (const sprint of [false, true]) {
             const start = { x: from.x + nx * side * phase, y: from.y, z: from.z + nz * side * phase };
-            const outcome = walkIn(wall, line, start, -nx * side, -nz * side, clock, sprint, nx, nz, want === 'step' ? firstAlt : topAlt);
+            const outcome = walkIn(wall, line, start, -nx * side, -nz * side, clock, sprint, nx, nz, want === 'step' ? firstAlt : topAlt, want === 'step' && !knife);
+            if (outcome === 'crowded' && !crowdedBy) crowdedBy = `${where} (${name}${sprint ? ', a sprint' : ''})`;
             const stoodOn = outcome === 'up' || outcome === 'steps';
             classes[sprint ? 'sprint' : 'walk'].add(want === 'edge' ? (stoodOn ? 'up' : 'held') : outcome === 'steps' ? 'up' : outcome);
             if (want === 'edge' && stoodOn && edgeStood.length < 6 && !edgeStood.some((w) => w.startsWith(where))) edgeStood.push(`${where} (${name}${sprint ? ', a sprint' : ''})`);
-            if (want === 'step' && outcome === 'stopped' && !knife && stoppedAt.length < 6 && !stoppedAt.some((w) => w.startsWith(where))) stoppedAt.push(`${where} (${name}${sprint ? ', a sprint' : ''})`);
+            if (want === 'step' && outcome === 'stopped' && !knife && !stoppedHere.length) stoppedHere.push(`${where} (${name}${sprint ? ', a sprint' : ''})`);
             if (want === 'wall' && outcome === 'up' && walkedUp.length < 6 && !walkedUp.some((w) => w.startsWith(where))) walkedUp.push(`${where} (${name}${sprint ? ', a sprint' : ''})`);
             if (want === 'wall' && outcome === 'steps') stairs += 1;
           }
         }
         const answers = (speed: 'walk' | 'sprint'): string => [...classes[speed]].join(' / ');
+        // A step crowded by another solid on any clock is not this wall's to answer for: counted and printed, not asked.
+        if (crowdedBy) {
+          crowdedFaces += 1;
+          if (crowded.length < 6) crowded.push(crowdedBy);
+          continue;
+        }
+        if (stoppedHere.length) stoppedFaces += 1;
+        if (stoppedHere.length && stoppedAt.length < 6) stoppedAt.push(stoppedHere[0]!);
         if (knife) { /* a coin-flip foothold: climbed or held, counted above */ } else if (classes.walk.size > 1 || classes.sprint.size > 1) unsteady.push(`${where}: at a walk ${answers('walk')}, at a sprint ${answers('sprint')}`);
         else if (classes.walk.size === 1 && classes.sprint.size === 1 && answers('walk') !== answers('sprint')) runClimbs += 1;
       }
@@ -1806,10 +1879,11 @@ if (spacesInPart.length && !SKIP_CENSUS) {
   physics.stepWorld();
   if (low.length === 0) note(`clause 9: no low wall in ${spacesInPart.map((run) => run.name).join(', ')}, so its faces half asserts nothing in this part`);
   else {
-    say(stepFaces > 0 && walkedSteps > 0 && stoppedAt.length === 0, `${stepFaces} faces of ${low.length} low walls no taller than her step (${BUILDING_STEP_UP} m), both sides, walked into at a walk and a sprint on ${CLOCKS.length} frame clocks (${walkedSteps} asked at a walk and a sprint, ${runUpSteps} faces whose first step-high level holds her middle for under ${KNIFE * 100} cm — a sofa's seat — are climbed or held, either, and never thrown): ${stoppedAt.length} stopped her dead${stoppedAt.length ? ` — ${stoppedAt.join('; ')}` : ''}`);
+    say(stepFaces > 0 && walkedSteps > 0 && stoppedFaces === 0, `${stepFaces} faces of ${low.length} low walls no taller than her step (${BUILDING_STEP_UP} m), both sides, walked into at a walk and a sprint on ${CLOCKS.length} frame clocks (${walkedSteps} asked at a walk and a sprint, ${runUpSteps} faces whose first step-high level holds her middle for under ${KNIFE * 100} cm — a sofa's seat — are climbed or held, either, and never thrown): ${stoppedFaces} stopped her dead${stoppedAt.length ? ` — ${stoppedFaces > stoppedAt.length ? `the first ${stoppedAt.length}: ` : ''}${stoppedAt.join('; ')}` : ''}`);
     say(wallFaces > 0 && walkedUp.length === 0, `${wallFaces} faces taller than her step and within her jump, walked into the same way: ${walkedUp.length} walked her up or over in one step (${stairs} climbed by steps, none more than her step: a staircase, a sofa's seat then its back)${walkedUp.length ? ` — ${walkedUp.join('; ')}` : ''}`);
     say(edgeStood.length === 0, `${edgeFaces} faces of walls whose top is narrower than a foot (${FOOT_HALF_WIDTH * 2} m: a fence's rail, an edge and not a ledge), walked into at a walk and a sprint on ${CLOCKS.length} frame clocks: ${edgeStood.length} put her up on one${edgeStood.length ? ` — ${edgeStood.join('; ')}` : ''}${edgeFaces === 0 ? ' (none in this part: this asserts nothing here)' : ''}`);
     say(unsteady.length === 0, `every one of ${faces} faces got one answer on every frame clock at each speed (${runClimbs} where a run climbs and a walk is held): ${unsteady.length} did not${unsteady.length ? ` — ${unsteady.slice(0, 6).join('; ')}` : ''}`);
+    note(`clause 9: ${crowdedFaces} step-high face(s) where she was held and her step there was blocked by another solid were not asked${crowded.length ? ` (e.g. ${crowded.join('; ')})` : ''}; ${onItsEdge} face point(s) met with her body resting on the wall's own edge were measured from the floor under her middle`);
     note(`clause 9: ${onAGuard} face point(s) met from the top of a guard (${Object.keys(PERCH_KINDS).join(', ')}) were not asked: that is walking along a guard, not up a face; ${noRoom} face point(s) with no room for her body on the wall's top there (a wall to her, not a step) and ${blocked} where she cannot stand at the face or behind it were not walked into; faces within 5 cm of her step either way are not asked which they are`);
   }
 }
@@ -1946,7 +2020,7 @@ let tunnelsOnLine: readonly { readonly from: number; readonly to: number }[] = [
  * owner); and a standing jump under the arch is capped by the drawn arch,
  * never by something under it.
  */
-if (inPart('park')) {
+if (inPart('line')) {
   console.log('\n12. TUNNELS — the line under every bridge, both ways:');
   const route = world.train.route;
   const bridges = world.train.bridges;
@@ -2150,7 +2224,7 @@ function walkAlong(camera: IsoCamera, dx: number, dz: number): typeof STILL_INPU
 }
 /** The first solid straight down at `(x, z)` from `from`: the floor a hand puts somebody on. */
 const floorAt = (x: number, z: number, from: number): number => physics.groundBelow(x, from, z, Math.max(4, from - terrainHeight(x, z) + 4))?.y ?? terrainHeight(x, z);
-if (inPart('park')) {
+if (inPart('line')) {
   // The census's girl out of the world, and the crowd and the train back in it.
   girl.body.setEnabled(false);
   crowdAndTrain(true);
@@ -3171,16 +3245,36 @@ if (inPart('park')) {
         return train.runningSpeed > 0.5;
       };
       herLineOut(false);
-      play(240, STILL_INPUT, 1 / 30, openLine);
       const jumpings: string[] = [];
       const askedJumps: string[] = [];
       let highestFeet = 0;
-      if (!openLine()) say(false, `jumping on it: it never ran clear of every station and bridge in 240 s — ${whereItIs()}`);
-      else {
+      // **Stopped where the engine has room over it for her jump**, not wherever it first ran clear of the stations
+      // and bridges: a tree's crown or a ride over the line there leaves no top of the engine with a jump's headroom,
+      // and the engine is then never asked. Where it stopped was the end of everything the check had driven before
+      // this clause, so any change upstream moved it (11 Dec 2026: a clause 9 edit stopped it under something, and
+      // 'NOTHING ON THE ENGINE ASKED' went red with nothing about the train changed). Held and let go again, on to the
+      // next clear stretch, up to five times; how many were passed over is printed.
+      // Each top asked at least 5 cm in from its edge (Jim, 6 Dec 2026, on #842): whether she lands on a top, not on its exact edge.
+      const jumpRoom = KID_HEIGHT + JUMP_APEX_HEIGHT + 0.1;
+      let spots: Spot[] = [];
+      let passedOver = 0;
+      let ranClear = false;
+      for (;;) {
+        play(240, STILL_INPUT, 1 / 30, openLine);
+        if (!openLine()) break;
+        ranClear = true;
         hold(true);
         play(4, STILL_INPUT, 1 / 30);
-        // Each top asked at least 5 cm in from its edge (Jim, 6 Dec 2026, on #842): whether she lands on a top, not on its exact edge.
-        for (const spot of spotsAt(null, KID_HEIGHT + JUMP_APEX_HEIGHT + 0.1, 0.05)) {
+        spots = spotsAt(null, jumpRoom, 0.05);
+        if (spots.some((spot) => spot.what.startsWith('the engine')) || passedOver >= 5) break;
+        passedOver += 1;
+        hold(false);
+        play(20, STILL_INPUT, 1 / 30);
+      }
+      note(`clause 13, jumping on it: ${passedOver} clear stretch(es) of the loop passed over with no top of the engine having room for her jump`);
+      if (!ranClear) say(false, `jumping on it: it never ran clear of every station and bridge in 240 s — ${whereItIs()}`);
+      else {
+        for (const spot of spots) {
           hold(true);
           play(0.5, STILL_INPUT, 1 / 30);
           player.position.set(spot.x, spot.y, spot.z);

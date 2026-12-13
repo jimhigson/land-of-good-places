@@ -23,10 +23,9 @@ name: Live version
 # Note that `workflow_run` always runs the copy of this file on the default
 # branch, so this trigger only starts working once merged.
 on:
-  # The deploy is a job in the CI workflow's run on main (`ci.yml` calls
-  # `deploy.yml`), so this follows CI on main, however it ended.
+  # Follows every Deploy run on main, however it ended.
   workflow_run:
-    workflows: [CI]
+    workflows: [Deploy]
     types: [completed]
     branches: [main]
   schedule:
@@ -83,9 +82,9 @@ jobs:
           # the seven workflows (#506).
           node-version-file: .node-version
 
-      # The deploy is a job in `ci.yml`'s run on main, behind its Parks validation,
-      # so "main is ahead of live" is the normal, correct state for tens of minutes
-      # after a merge. Failing in that window would be a flaky check, and flaky is
+      # The deploy (`deploy.yml`) runs on every push to main, so "main is ahead
+      # of live" is the normal, correct state for the minutes it takes to build
+      # and publish. Failing in that window would be a flaky check, and flaky is
       # failing (CLAUDE.md). So this waits until the head of main, as it stood when
       # the wait began, has had its deploy, and then pins it for the check.
       #
@@ -126,7 +125,7 @@ jobs:
               `moving while \`main\` goes on ahead, and every preview and deploy after it is ` +
               `describing a build nobody can see.\n\n` +
               `The exact commits it saw are in the [failing run](${runUrl}).\n\n` +
-              `To republish by hand: \`gh workflow run ci.yml --ref main\`. This issue closes itself ` +
+              `To republish by hand: \`gh workflow run deploy.yml --ref main\`. This issue closes itself ` +
               `on the next run that finds the site current again.`;
             const { data: open } = await github.rest.issues.listForRepo({
               owner: context.repo.owner,

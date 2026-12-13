@@ -35,10 +35,11 @@
  * Gradients from 0.1 to 2.4 — the park builds to `SPRINT_PEAK_GRADE_BUDGET`
  * (0.512) and a check refuses above `SPRINT_LOCAL_GRADE_CEILING` (0.670); her
  * body climbs to `maxClimbDeg` (50°, a gradient of 1.19) and no steeper — up
- * and down, walking and sprinting, at `MAX_FRAME_DELTA` (1/12 s: the slow
- * phone's frame, the one that carries a sprint `PLAYER_LONGEST_STEP`) and 15,
- * 20, 30 and 60 fps, from four starting offsets of the frame clock against the
- * deck (a fall-through is a coincidence of where a frame boundary falls).
+ * and down, walking and sprinting, at 30 and 60 fps, from four starting
+ * offsets of the frame clock against the deck (a fall-through is a
+ * coincidence of where a frame boundary falls). Only frame rates the game
+ * targets (30 fps and up; the target is 120): Jim, 11 Dec 2026, *"I don't
+ * care about 12fps nonsense"* — the 12, 15 and 20 fps runs were deleted.
  *
  * 1. **Never under the deck.** On every frame her feet are over it, they are
  *    no more than {@link LOST_MARGIN} under its surface. Falling through puts
@@ -48,6 +49,13 @@
  * 3. **Up every deck she can climb, she gets to the top**: every gradient up to
  *    1.1 (47.7°, under her 50°). Steeper than her climb is reported every run
  *    (how far up she got), not asserted — that is her climb, not a fall.
+ *    **Up a deck steeper than her climb, sliding back off its foot is
+ *    correct** (Jim, 11 Dec 2026: *"Yes, accept sliding back"*): the run ends
+ *    the frame she is back past its foot, counted in the "slid back" column.
+ *    Before, she then fell the 6 m to the ground, walked on under the deck —
+ *    round its end, not through it — and clause 1 called her lost. Clause 1
+ *    still asks every frame up to that one: her feet over the deck and under
+ *    its surface is her through it, wherever she is on it.
  * 4. **A hole in the deck**, 0.1 to 0.5 m wide, at 0.3: narrower than she is,
  *    so she runs over it, never down it, and still gets to the top. (It was a
  *    latent hole in the old sample's sub-stepping; for a body it is a gap in
@@ -75,6 +83,31 @@
  * segments 0.25 m. Unmutated, the deepest her feet go under any deck is
  * 0.0000 m.
  *
+ * ### Proved red again (11 Dec 2026), with sliding back accepted
+ *
+ * The mutation above no longer reaches any case: it was red only at 12 fps,
+ * whose runs are gone, and on 11 Dec its 30/60 fps runs are green. A fall
+ * through a deck now: her sweep, whenever her move goes down, does not see a
+ * mesh — a deck is a triangle mesh, the ground under it is not — so she drops
+ * through the slab and the ground catches her:
+ *
+ * ```
+ * // CharacterBody.sweep
+ * const falling = this.ask.dot(this.up) < 0;
+ * this.controller.computeColliderMovement(this.collider, this.ask, this.R.QueryFilterFlags.EXCLUDE_SENSORS, undefined,
+ *   falling ? (c: RAPIER_NS.Collider) => c.shape.type !== this.R.ShapeType.TriMesh : undefined);
+ * ```
+ *
+ * Exit 1, 34 problems: "she lost the deck (32 of 32 runs): walking up a 0.100
+ * deck at x0 0.0, 30 fps, phase 0: on frame 29 her feet are 0.625 m under the
+ * deck's surface 6.90 m along it", lost on 14 of the 16 decks — and on a deck
+ * she cannot climb, through it before she slid back: "sprinting up a 1.300
+ * deck at x0 0.0, 30 fps, phase 0: on frame 26 her feet are 0.625 m under the
+ * deck's surface 0.69 m along it" (4 of 32 runs). Geometry as above (slab
+ * 0.3 m, 6 m wide, 6 m clear, rise capped at 15 m, segments 0.25 m).
+ * Unmutated: 0 lost, deepest 0.0000 m, every up run on 1.3, 1.67 and 2.4
+ * (16 each, and 2.4 at the rim) slid back off its foot.
+ *
  * ### Red unmutated, on 8 Dec 2026: two defects in `Player`'s walk
  *
  * Neither is a fall-through; both are in how `Player.update` keeps the walk
@@ -90,7 +123,7 @@
  *   up 1.1 she does not get to the top in 20 s at 60 fps on 8 of 40 runs.
  */
 import { Physics } from '../src/physics/Physics.ts';
-import { GROUND_SPHERE_RADIUS, MAX_FRAME_DELTA, PLAYER_RADIUS, SPRINT_LOCAL_GRADE_CEILING, SPRINT_PEAK_GRADE_BUDGET } from '../src/core/constants.ts';
+import { GROUND_SPHERE_RADIUS, PLAYER_RADIUS, SPRINT_LOCAL_GRADE_CEILING, SPRINT_PEAK_GRADE_BUDGET } from '../src/core/constants.ts';
 import { DEFAULT_RULES } from '../src/physics/CharacterBody.ts';
 import { terrainHeight } from '../src/world/terrain.ts';
 import { RealPlayer, layTerrainGround } from './realPlayer.mts';
@@ -120,7 +153,8 @@ const MUST_CLIMB = 1.1;
 const AT_THE_RIM = [0.3, SPRINT_LOCAL_GRADE_CEILING, 1.1, 2.4];
 /** Where the rim deck starts: 45° round the planet. */
 const RIM_X = -GROUND_SPHERE_RADIUS * Math.SQRT1_2;
-const DELTAS = [MAX_FRAME_DELTA, 1 / 15, 1 / 20, 1 / 30, 1 / 60];
+/** Frame steps: the rates the game targets, 30 fps and up (see the header). */
+const DELTAS = [1 / 30, 1 / 60];
 const PHASES = [0, 0.25, 0.5, 0.75];
 /** Long enough for her slowest climb (see the speed table) to reach the top: this check asks whether she gets there, not how fast. */
 const RUN_SECONDS = 20;
@@ -158,10 +192,12 @@ interface Tally {
   /** Runs, pushed straight along the deck, that left it by a side. */
   veered: number;
   firstVeered: string | null;
+  /** Up runs, on a deck steeper than her climb, that slid back off its foot: correct (clause 3). */
+  slidBack: number;
 }
 
 function newTally(): Tally {
-  return { runs: 0, lost: 0, deepest: 0, firstLost: null, upRuns: 0, topped: 0, furthestUp: 0, downRuns: 0, bottomed: 0, firstStuck: null, veered: 0, firstVeered: null };
+  return { runs: 0, lost: 0, deepest: 0, firstLost: null, upRuns: 0, topped: 0, furthestUp: 0, downRuns: 0, bottomed: 0, firstStuck: null, veered: 0, firstVeered: null, slidBack: 0 };
 }
 
 /** Every run on one deck: one world, one child, teleported for each. */
@@ -223,6 +259,12 @@ function sweep(x0: number, gradient: number, holeWidth = 0, tally = newTally()):
               arrived = true;
               break;
             }
+            // Back past the foot of a deck she cannot climb: she slid back off
+            // it, on it to the last frame (clause 1 asked every one). Done.
+            if (up && gradient > CLIMB_LIMIT && m.a < deck.a0) {
+              tally.slidBack += 1;
+              break;
+            }
             if (!m.over && m.a <= deck.a1 && m.a >= deck.a0) {
               // Off a side, pushed straight along it: something turned her walk.
               tally.veered += 1;
@@ -281,14 +323,14 @@ console.log(
   `  a slab ${DECK_THICKNESS} m thick, ${2 * DECK_HALF_WIDTH} m wide, ${DECK_CLEARANCE} m over the ground; ` +
     `${DELTAS.map((d) => `${(1 / d).toFixed(0)}`).join('/')} fps x ${PHASES.length} phases x walk/sprint x up/down; her climb ${DEFAULT_RULES.maxClimbDeg} deg = gradient ${CLIMB_LIMIT.toFixed(3)}\n`,
 );
-console.log('  where       gradient   lost/runs  deepest under   up: topped/runs furthest   down: bottomed/runs  off a side');
+console.log('  where       gradient   lost/runs  deepest under   up: topped/runs furthest   down: bottomed/runs  off a side  slid back');
 
 function report(where: string, gradient: number, t: Tally, label = gradient.toFixed(3)): void {
   const steep = gradient > MUST_CLIMB;
   console.log(
     `  ${where.padEnd(10)}  ${label.padStart(8)}   ${String(t.lost).padStart(4)}/${String(t.runs).padEnd(4)}  ${t.deepest.toFixed(4).padStart(9)} m     ` +
       `${String(t.topped).padStart(4)}/${String(t.upRuns).padEnd(4)} ${(t.furthestUp * 100).toFixed(0).padStart(4)}%` +
-      `   ${String(t.bottomed).padStart(4)}/${String(t.downRuns).padEnd(4)}  ${String(t.veered).padStart(3)}${steep ? '   (up: over her climb, not asserted)' : ''}`,
+      `   ${String(t.bottomed).padStart(4)}/${String(t.downRuns).padEnd(4)}  ${String(t.veered).padStart(3)}  ${String(t.slidBack).padStart(9)}${steep ? '   (up: over her climb, not asserted; sliding back off its foot is correct)' : ''}`,
   );
   if (t.veered > 0) problems.push(`${t.veered} of ${t.runs} runs left the deck by its side: ${t.firstVeered}`);
   if (t.lost > 0) problems.push(`she lost the deck (${t.lost} of ${t.runs} runs): ${t.firstLost}`);
@@ -304,7 +346,7 @@ for (const hole of HOLES) report(`hole ${hole} m`, HOLE_GRADIENT, sweep(0, HOLE_
 // whether she gets up, not how quickly). Said every run because on 8 Dec 2026
 // it was strongly frame-rate dependent — see the header.
 {
-  const rates = [12, 30, 60, 120];
+  const rates = [30, 60, 120];
   note(`\n  (not asserted) her steady walk up a deck at the park's middle, metres along the ground a second (flat: ${(7.4).toFixed(1)}):`);
   note(`    gradient ${rates.map((r) => `${String(r).padStart(5)} fps`).join(' ')}`);
   for (const gradient of [0.3, SPRINT_PEAK_GRADE_BUDGET, SPRINT_LOCAL_GRADE_CEILING, MUST_CLIMB]) {

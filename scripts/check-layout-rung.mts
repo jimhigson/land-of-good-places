@@ -49,6 +49,10 @@ import { PARK_LAYOUT, type PlacedEntry } from '../src/world/parkLayout.ts';
 import { probeDoormats } from '../procgen/world/parkLayout.ts';
 import { PARK_BOUNDARY } from '../src/world/boundary.ts';
 import { ARRIVAL_EXEMPT_NEAR } from '../src/world/streetRules.ts';
+import { loadPhysics } from '../src/physics/rapier.ts';
+
+// The doormat probe builds a physics world to stand her in; Rapier's wasm loads once, here.
+await loadPhysics();
 
 const failures: string[] = [];
 const said: string[] = [];
@@ -195,7 +199,7 @@ const child = spawnSync(
     // solve — the layout's own rungs run inside `layoutRestartSearch`, and
     // decision zero is `parkPlan.ts`'s driver drawing the next restart. A bare
     // `import()` decides nothing (see the note on the machinery half above).
-    'const m = await import("./src/world/parkLayout.ts"); void m.PARK_LAYOUT.entries.size;',
+    'await (await import("./src/physics/rapier.ts")).loadPhysics(); const m = await import("./src/world/parkLayout.ts"); void m.PARK_LAYOUT.entries.size;',
   ],
   {
     env: { ...process.env, LGP_LAYOUT_REFUSE: 'hotel:40' },

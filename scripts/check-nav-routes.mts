@@ -61,6 +61,7 @@ import {
 } from '../src/core/constants.ts';
 import { PLAYER_PUT_DOWN } from '../src/entities/Player.ts';
 import { LOBBY, mezzanineWalkConnectors } from '../src/world/hotel/layout.ts';
+import { CEILING_SUFFIX } from '../src/world/ceilings.ts';
 
 const failures: string[] = [];
 const check = (ok: boolean, what: string): void => {
@@ -373,12 +374,15 @@ function isoRayAt(target: Vector3): Ray {
 // rail. The target is the first point across the arch, from the middle
 // westward (away from the camera's side), whose ray's first meeting with
 // anything solid is the floor under the landing; finding none is a failure
-// of the probe, not a pass.
+// of the probe, not a pass. The lobby's ceiling (`world/ceilings.ts`) is
+// solid and not drawn — the camera looks into the room through it — so a
+// ray passes it.
 {
   const physics = park.world.physics;
   const firstHit = (ray: Ray): { y: number; x: number; z: number } | null => {
     let best: { toi: number; y: number; x: number; z: number } | null = null;
     physics.world.intersectionsWithRay(new physics.R.Ray(ray.origin, ray.direction), 200, true, (h) => {
+      if (physics.infoOf(h.collider)?.what.endsWith(CEILING_SUFFIX)) return true;
       if (!best || h.timeOfImpact < best.toi) {
         const at = ray.origin.clone().addScaledVector(ray.direction, h.timeOfImpact);
         best = { toi: h.timeOfImpact, x: at.x, y: at.y, z: at.z };

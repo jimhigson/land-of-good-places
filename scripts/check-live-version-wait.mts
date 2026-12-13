@@ -93,7 +93,7 @@ for (const status of ['queued', 'in_progress', 'waiting', 'pending', 'requested'
 }
 
 {
-  // The stale-site issue says to republish by hand (`gh workflow run ci.yml --ref main`). That is a second, higher-numbered
+  // The stale-site issue says to republish by hand (`gh workflow run deploy.yml --ref main`). That is a second, higher-numbered
   // run of the head. Its deploy is the one that may yet land, so it must be waited for. Measuring "up to the head's run" from
   // its first run rather than its last would end the wait before the republish lands.
   const verdict = judge(B3, [run(47581666000, 866, B3, 'in_progress', 'workflow_dispatch'), run(47581665587, 861, B3, 'completed'), before]);
@@ -119,13 +119,13 @@ for (const status of ['queued', 'in_progress', 'waiting', 'pending', 'requested'
   // #858 itself was the listing, not the judgement: a status filter that came back empty mid-transition.
   const path = runsListPath('owner/name', 'main');
   say(
-    !/[?&](status|event)=/.test(path) && path.includes('branch=main') && path.includes('/workflows/ci.yml/runs'),
+    !/[?&](status|event)=/.test(path) && path.includes('branch=main') && path.includes('/workflows/deploy.yml/runs'),
     `the runs are listed with no status or event filter, on the default branch only: ${path}`,
   );
 }
 
 {
-  // A hand-made republish (`gh workflow run ci.yml --ref main`) is a deploy too, whatever its event.
+  // A hand-made republish (`gh workflow run deploy.yml --ref main`) is a deploy too, whatever its event.
   const verdict = judge(B3, [run(47581665999, 862, FA, 'in_progress', 'workflow_dispatch'), run(47581665587, 861, B3, 'completed'), before]);
   say(
     verdict.ready && verdict.alsoAccept.join() === FA,

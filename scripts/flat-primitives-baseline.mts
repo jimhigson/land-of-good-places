@@ -243,7 +243,6 @@ export const FLAT_PRIMITIVE_BASELINE: Readonly<Record<string, BaselineEntry>> = 
   "src/world/Selection.ts::Y_DIFFERENCE::position.y - zone.y": { count: 2, rule: 'Y_DIFFERENCE' },
   "src/world/Sky.ts::HARD_UP::VIEW_UP.set(0, 1, 0)": { count: 1, rule: 'HARD_UP' },
   "src/world/Sky.ts::HARD_UP::new Vector3(0, 1, 0)": { count: 2, rule: 'HARD_UP' },
-  "src/world/building/BallPit.ts::FLAT_DISC::rim.rotation.x = Math.PI / 2": { count: 1, rule: 'FLAT_DISC' },
   "src/world/building/Building.ts::Y_OVER_GROUND::player.position.y - this.trampoline.surfaceY": { count: 1, rule: 'Y_OVER_GROUND' },
   "src/world/building/FloorArrows.ts::FLAT_DISC::mesh.rotation.x = -Math.PI / 2": { count: 1, rule: 'FLAT_DISC' },
   "src/world/building/GrownUp.ts::FLAT_DISC::scarf.rotation.x = Math.PI / 2": { count: 1, rule: 'FLAT_DISC' },

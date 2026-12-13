@@ -40,6 +40,24 @@ deck. That exemption is dead: since #377/#380 the floors are disjoint spaces
 measured, 0 of 21250 swept points. If you meet a comment still claiming
 otherwise, it is stale; correct it where you find it.
 
+## Don't spoil fun or exploration
+
+Jim, 12 December 2026: *"not to spoil fun or exploration — if somewhere is
+physically reachable, the default is just to let the character reach it."*
+
+If she can physically get somewhere, let her. That covers climbing the slide
+the wrong way, hopping a knee-high fence, and dropping off the slide onto the
+castle's roof. Don't add invisible walls, teleports or special rules to keep
+her out of a place. If a check reports a newly reachable place, that's a
+feature, not a fault.
+
+Only two things still need fixing:
+- **A trap:** a place she can get into but can't get out of. Give it a way out.
+- **Standing on air:** a collider that doesn't match what's drawn. Make the
+  collider match the drawing.
+
+Anything that would stop her reaching a place needs Jim's say-so first.
+
 ## The one rule that keeps costing us work
 
 **Never work in the shared checkout at `/Users/jim/dev/landOfGoodPlaces`.**
@@ -939,9 +957,9 @@ own baked-in version — a browser only checks a service worker for updates on
 navigation otherwise, and the family leaves the game open on a phone for hours
 mid-session. `version.txt` is generated fresh every build (`vite.config.ts`'s
 `versionFilePlugin`, straight into `dist/`, never a tracked file) from the
-current commit; the poll is only a *trigger* for the existing `onNeedRefresh`
-→ `UpdateGate` flow, not a second update path — pressing "Take me there!"
-still does exactly what it always did.
+current commit; the poll is only a *trigger* for the existing
+`watchForArrival` → `UpdateGate` flow (`src/updateGateSetup.ts`), not a second
+update path — pressing "Take me there!" still does exactly what it always did.
 
 **The boot waits for that first answer before it starts the park** (bounded,
 2 s, in parallel with the park file). Jim's iPhone, 15 Nov 2026: *"refreshed

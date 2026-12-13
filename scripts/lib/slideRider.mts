@@ -93,6 +93,8 @@ export async function slideRider(
   // question `Game.ts` asks and apply the same rule — rather than hard-coding
   // `true` here, which would stop testing the thing that decides it.
   let ridingNow = false;
+  /** Frames of the ride after the mouth, her body in the air over the ball pit. */
+  let flightFrames = 0;
   building.onRideChange = (riding) => {
     ridingNow = riding;
     player.group.visible = !riding || building.playerStaysVisible;
@@ -628,6 +630,14 @@ export async function slideRider(
       continue;
     }
 
+    // **Out of the mouth she is flying, not riding.** Her body has left the
+    // chute for the ball pit (`SlideBody.out`) and lands in the balls as the
+    // physics throws her; every clause below is about her on the chute.
+    if ((building as unknown as { slideBody: { out: boolean } }).slideBody.out) {
+      flightFrames += 1;
+      continue;
+    }
+
     ridingFrames += 1;
 
     // Her whole self, part by part — not just the group she hangs off.
@@ -832,6 +842,9 @@ export async function slideRider(
   /** The instrument measured nothing it could judge by — a void, never a restart. */
   const voids: string[] = [];
 
+  process.stderr.write(
+    `  flying from the mouth into the ball pit: ${flightFrames} frames, not measured by the chute clauses\n`,
+  );
   // Coverage first: a sweep that did nothing must not pass.
   if (ridingFrames < 60) {
     complaints.push(

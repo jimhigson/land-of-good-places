@@ -211,10 +211,11 @@ function devParksPlugin(version: string): Plugin {
  * the new worker "waiting" until something calls `updateSW()`, which is what
  * lets `src/main.ts` raise the full-screen "A brand new park!" gate
  * (`src/ui/UpdateGate.ts`) rather than reloading out of nowhere.
- * `injectRegister: false` because that gate needs the `onNeedRefresh`
- * callback, which means registering the service worker ourselves from
- * `virtual:pwa-register` instead of letting the plugin inject its own
- * registration script — doing both would register twice.
+ * `injectRegister: false` because that gate needs the registration itself
+ * (`onRegisteredSW`, followed by `watchForArrival` in `src/updateGateSetup.ts`
+ * to know when a new build has arrived), which means registering the service
+ * worker ourselves from `virtual:pwa-register` instead of letting the plugin
+ * inject its own registration script — doing both would register twice.
  *
  * **Who calls `updateSW()` is decided in the page, not here** — see
  * `src/update-adoption.ts`. On a page nobody has touched yet (a returning

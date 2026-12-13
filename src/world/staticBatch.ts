@@ -135,8 +135,12 @@ export function isStaticBatch(object: Object3D): boolean {
  * three's own `expandByObject` on every subtree that holds none, and a walk
  * through the few nodes that do. Those are always groups (a batch group is
  * only ever added to an area root), which this asserts rather than assumes.
+ *
+ * `precise` is three's own flag: each vertex through its world matrix, so a
+ * turned mesh is boxed round what is drawn rather than round its own box's
+ * turned corners.
  */
-export function boxWithoutBatches(object: Object3D, target: Box3): Box3 {
+export function boxWithoutBatches(object: Object3D, target: Box3, precise = false): Box3 {
   target.makeEmpty();
   const holders = new Set<Object3D>();
   object.traverse((node) => {
@@ -146,11 +150,11 @@ export function boxWithoutBatches(object: Object3D, target: Box3): Box3 {
       if (at === object) break;
     }
   });
-  if (holders.size === 0) return target.setFromObject(object);
+  if (holders.size === 0) return target.setFromObject(object, precise);
   const visit = (node: Object3D): void => {
     if (isStaticBatch(node)) return;
     if (!holders.has(node)) {
-      target.expandByObject(node);
+      target.expandByObject(node, precise);
       return;
     }
     if ((node as Mesh).geometry !== undefined) throw new Error(`boxWithoutBatches: ${node.name || node.type} holds a batch group but has geometry of its own`);

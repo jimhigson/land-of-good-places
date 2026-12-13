@@ -1750,8 +1750,17 @@ export function shopForecourtRegion(unit: ShopUnitDefinition): RectRegion {
 
 /** Centre of the ball pit, in world coordinates (the `ballPit` anchor). */
 export const BALL_PIT_RADIUS = 6;
-/** How far the pit floor sits below the surrounding grass. */
-export const BALL_PIT_DEPTH = 0.5;
+/**
+ * How far the pit floor sits below the surrounding grass (the grass at the
+ * pit's middle, along the pit's own up): 0.5 m until 11 Dec 2026, when the rim
+ * came down to a kerb she steps over (`BallPit`'s `RIM_TOP`). No shallower,
+ * because the pit stands square to the planet and the lawn round it does not:
+ * across the sixteen parks the lawn at the wall's foot and over the floor's
+ * reach under it (`FLOOR_UNDER_LAWN`) dips up to 0.29 m below the middle's
+ * level (park 2), and the floor must stay under the lawn on every bearing
+ * (`scripts/physics/ball-pit.mts`, section 1).
+ */
+export const BALL_PIT_DEPTH = 0.32;
 /**
  * The bowl's wall: a cone round the pit, from its foot on the floor to its
  * top over the grass, drawn as a polygon of this many sides. It widens to its
@@ -1766,17 +1775,21 @@ export const BALL_PIT_WALL_TOP_RADIUS = BALL_PIT_RADIUS + 0.35;
 export const BALL_PIT_WALL_SIDES = 40;
 /**
  * The rim: a ring this far from the pit's middle, its tube this thick, on top
- * of the wall (`BallPit`). Its outer edge is the furthest out the pit draws.
+ * of the wall (`BallPit` draws it, and its bowl holds the balls inside it).
+ * The tube was 0.3 until 11 Dec 2026, when the rim came down to a kerb she
+ * steps over (`BallPit`'s `RIM_TOP`).
  */
 export const BALL_PIT_RIM_RING = BALL_PIT_RADIUS + 0.4;
-export const BALL_PIT_RIM_TUBE = 0.3;
+export const BALL_PIT_RIM_TUBE = 0.15;
 /**
- * **How far the ball pit reaches from its middle, as drawn**: the rim's outer
- * edge. Paving keeps off it as it keeps off a booth (`paths.ts`'s
- * `distanceToBuiltSolids`, by `BUILT_SOLID_MARGIN`), and the slide's exit
- * stands far enough out that its spur reaches it from any side without
- * crossing it (`procgen/world/slide/solve.ts`'s `planExit`).
+ * **How far the ball pit reaches from its middle, as drawn**: the furthest of
+ * the rim's outer edge and the wall's upright outer face (`BallPit`'s
+ * `wallGeometry`, at the foot's radius) — today the rim, 6.55 m. Paving keeps
+ * off it as it keeps off a booth (`paths.ts`'s `distanceToBuiltSolids`, by
+ * `BUILT_SOLID_MARGIN`), and the slide's exit stands far enough out that its
+ * spur reaches it from any side without crossing it
+ * (`procgen/world/slide/solve.ts`'s `planExit`).
  */
-export const BALL_PIT_REACH = BALL_PIT_RIM_RING + BALL_PIT_RIM_TUBE;
+export const BALL_PIT_REACH = Math.max(BALL_PIT_RIM_RING + BALL_PIT_RIM_TUBE, BALL_PIT_WALL_FOOT_RADIUS);
 /** Live, like the pit's position: rebound by {@link bindCastlePlacement}. */
 export let BALL_PIT_FLOOR_Y = Number.NaN;

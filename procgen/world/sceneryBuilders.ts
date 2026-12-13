@@ -994,6 +994,7 @@ function groundClearsTop(run: WallRun): boolean {
         .copy(face.centre)
         .addScaledVector(face.along, -face.halfLength + (2 * face.halfLength * i) / steps)
         .addScaledVector(face.across, k * face.halfDepth);
+      // flat-ok: the drawn ground's own column height, against a seam band of centimetres the 1/cos over-read cannot cross
       if ((point.y - ground(point.x, point.z)) * face.up.y < COPLANAR_SEAM_BAND) return false;
     }
   }

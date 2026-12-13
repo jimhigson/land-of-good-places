@@ -865,6 +865,7 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
       // pet in this game.
       const bed = member.bedSpot;
       const place = member.tablePlace;
+      member.followsLine = false;
       // **A companion on the ginormous slide (#468) is aimed at nothing at
       // all.** The ride has already written its seat on the chute and the
       // member ignores {@link ParadeMember.target} while it is riding, so
@@ -880,10 +881,21 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
         // Out again only where its place is: on the line she has walked, not
         // past its end (`catchUpAfterTeleport`).
         member.placeWalkedOut = !this.aimAtLine(member) || member.offset <= this.trail.length;
+        // **And the walk it was on is forgotten.** It pops out at its place,
+        // somewhere else entirely, and must plan from there: kept, the route
+        // was replayed from its first unwalked waypoint — back where it was
+        // stuck. check:tap-dash, 13 Dec 2026, seed 5's 191.5 m dash with her
+        // pets: a kitten wedged at the foot of a railway bridge hopped into
+        // her backpack, popped out 1.1 m from her, then ran 29 m back to the
+        // bridge's foot after its old waypoint, and was 37.4 m behind her
+        // when she arrived.
+        this.routes.get(member.uid)?.clear();
       }
-      else this.aimAt(member, dt);
+      else member.followsLine = this.aimAt(member, dt) && member.offset <= this.trail.length;
       // Out of anybody's way first: where it stands aside is where it aims.
-      member.stepAside(dt, this.offLimits);
+      // Going to its bed or its bowl, that is where it is going; otherwise its
+      // place in her line, wherever a route back to it has its target.
+      member.stepAside(dt, this.offLimits, bed || place ? member.target : member.linePlace);
       member.update(dt, elapsed);
     }
 
@@ -997,14 +1009,15 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
    * is put somewhere, so nothing can be forgotten when a new way of putting it
    * somewhere is added.
    */
-  private aimAt(member: ParadeMember, dt: number): void {
+  /** Aims `member` at its place in her line, or a route to it; true when that place is a walked-to spot on the ground ({@link aimAtLine}). */
+  private aimAt(member: ParadeMember, dt: number): boolean {
     // Everything up to here is *where the line is*, and it is wanted on its own
     // by `spaceOut` and by `catchUpAfterTeleport` — see {@link aimAtLine}.
-    if (!this.aimAtLine(member)) return;
+    if (!this.aimAtLine(member)) return false;
 
     // A member that has never been placed has no body to route *from* — see
     // `spaceOut`, which places it onto exactly this point.
-    if (!member.placed) return;
+    if (!member.placed) return true;
 
     // **Its place is past the end of the line she has walked** — just up
     // and the trail a metre long, after a nap, a ride, a teleport. The trail
@@ -1025,7 +1038,7 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
         // lattice answers with a lap round the nearest bed.
         end.copy(body);
         this.routes.get(member.uid)?.clear();
-        return;
+        return true;
       }
       const k = past / away;
       end.x += (body.x - end.x) * k;
@@ -1036,10 +1049,11 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
     if (this.trail.distanceTo(member.root.position.x, member.root.position.z) <= ON_LINE_RADIUS) {
       this.routes.get(member.uid)?.clear();
       this.routing.onLine += 1;
-      return;
+      return true;
     }
     // Off it: walk back on, round whatever is in the way.
     this.routeTo(member, member.target, dt);
+    return true;
   }
 
   /**
@@ -1061,6 +1075,13 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
    */
   private aimAtLine(member: ParadeMember): boolean {
     const point = member.target;
+    const aimed = this.lineAt(member, point);
+    member.linePlace.copy(point);
+    return aimed;
+  }
+
+  /** {@link aimAtLine}'s answer, into `point`. */
+  private lineAt(member: ParadeMember, point: Vector3): boolean {
     if (!this.trail.sample(member.offset, point)) {
       point.copy(this.player.position);
       return false;

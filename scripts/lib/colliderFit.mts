@@ -111,7 +111,7 @@ export function sideClass(solid: FitSolid): 'with planet' | 'plumb' | 'other' | 
 /**
  * **How far a solid's drawn side drifts off its collider across the band her
  * feet use beside it** — ankle to a jump's apex, or to its top if lower —
- * metres: the drawn side's lean against the collider's own (`relLean`) over
+ * metres: the drawn side's lean against the solid's own up (`relLean`) over
  * that band. 0 for a side the fit reads as a shape rather than a lean, unless
  * the collider was registered leaning: then any lean left is a mismatch.
  */
