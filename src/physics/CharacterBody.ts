@@ -649,7 +649,20 @@ export class CharacterBody {
     const under = this.groundHit();
     const met = under ? under.witness1.x * up.x + under.witness1.y * up.y + under.witness1.z * up.z : null;
     const underFeet = met !== null && met <= feetAt + this.shape.radius * (1 - cosClimb) + rules.skin;
-    const floor = underFeet ? met : this.floorUnderFeet(up, rules.stepHeight + GROUND_PROBE, cosClimb);
+    // **Held up off the floor by an edge up her side, she steps from where she
+    // is held** — her feet, never the floor further down. Dropped beside a
+    // standing carriage on the far side from the platform, the slot between
+    // its side and the railway fence (1.135 m) is narrower than she is: she
+    // came to rest on the fence rail's inner edge 0.41 m off the ballast,
+    // pressed into the carriage, and stepped from the ballast the rail's
+    // 0.67 m was past her step — she could not walk a centimetre either way,
+    // and the train, which waits for anyone beside it, waited for good
+    // (check:solids-line, #895, seed 5, Sunny Side). Stepped from her feet,
+    // the rail is 0.26 m up and she walks out over it. On the floor her feet
+    // are the floor, so a balustrade met beside her is still measured from
+    // the floor she stands on (check:hotel, the gallery's east balustrade).
+    const held = !underFeet && met !== null && met > feetAt;
+    const floor = underFeet ? met : held ? feetAt : this.floorUnderFeet(up, rules.stepHeight + GROUND_PROBE, cosClimb);
     if (floor === null) return null;
     const highest = floor + rules.stepHeight + STEP_MARGIN;
     // Up: until her feet clear the highest top she may step onto, by a skin.
