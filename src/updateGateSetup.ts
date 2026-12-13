@@ -22,7 +22,7 @@ export interface UpdateGateSetup {
 
 /**
  * **The one owner of "a newer build has finished downloading"**: calls
- * `arrived` when a worker newer than the one running this page reaches
+ * `arrived` when a worker newer than the registration's active one reaches
  * `installed` — the browser's "waiting", where `prompt` mode leaves it until
  * `SKIP_WAITING`.
  *
@@ -42,16 +42,18 @@ export interface UpdateGateSetup {
  * `register()` made mid-download usually resolves only *after* the install —
  * it queues behind it — is what kept this hidden; nothing promises it.
  *
- * "Newer than the one running this page" is `navigator.serviceWorker.controller`
- * being set: on a first visit there is no controller, and the first worker
- * passes through `installed` on its way straight to `activating`, which is not
- * a new build arriving.
+ * "Newer than the active one" because the very first worker a device ever
+ * installs also passes through `installed`, on its way straight to
+ * `activating` with nothing active yet: that is the game being installed, not a
+ * new build arriving. Not `navigator.serviceWorker.controller`: a page from a
+ * first visit is never controlled (`clientsClaim: false`), and a deploy that
+ * lands while that first session is still open must still reach the gate.
  */
 function watchForArrival(registration: ServiceWorkerRegistration, arrived: () => void): void {
   const follow = (worker: ServiceWorker | null): void => {
     if (!worker) return;
     const check = (): void => {
-      if (worker.state === 'installed' && navigator.serviceWorker.controller) arrived();
+      if (worker.state === 'installed' && registration.active) arrived();
     };
     worker.addEventListener('statechange', check);
     check();
