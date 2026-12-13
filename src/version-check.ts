@@ -46,7 +46,7 @@ async function askServer(): Promise<ServerBuild> {
  * know, before the park starts, that a newer one is on its way.
  *
  * This is not a second update mechanism competing with
- * `onNeedRefresh`/`UpdateGate`; it is a second way to *trigger* that exact
+ * `watchForArrival`/`UpdateGate`; it is a second way to *trigger* that exact
  * same flow sooner, with nothing more than a plain HTTP GET of a text file.
  *
  * Paused while the tab is in the background — no point spending battery or
@@ -67,7 +67,7 @@ export function startVersionCheck(onAnotherBuild: () => void): Promise<ServerBui
     onAnotherBuild();
     // `update()` is what makes the service worker actually re-check the
     // network for a new build; everything downstream — a new worker
-    // installing, going "waiting", and `onNeedRefresh` firing — is the exact
+    // installing, going "waiting", and `watchForArrival` seeing it — is the exact
     // same machinery `setupUpdateGate` already wires up. If the navigation's
     // own check already started that download, this one queues behind it and
     // finds nothing new: harmless. Not awaited — while a download is under way

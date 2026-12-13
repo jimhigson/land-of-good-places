@@ -20,6 +20,53 @@ export interface UpdateGateSetup {
   readonly readyToBoot: Promise<void>;
 }
 
+/**
+ * **The one owner of "a newer build has finished downloading"**: calls
+ * `arrived` when a worker newer than the registration's active one reaches
+ * `installed` — the browser's "waiting", where `prompt` mode leaves it until
+ * `SKIP_WAITING`.
+ *
+ * It follows every worker the registration can show it: one already waiting
+ * when the page registers, one still **installing** when the page registers,
+ * and every later `updatefound`. The middle one is why this exists. The
+ * plugin's `onNeedRefresh` comes from workbox-window's `waiting` event, and
+ * workbox-window (7.4.1) looks at a registration once, as `register()`
+ * resolves: a worker already waiting is reported, a later `updatefound` is
+ * followed, but **a worker that is mid-install at that moment is never
+ * followed at all**. Its `updatefound` fired for the page before — the one that
+ * started the download — and the page that reloaded into the middle of it is
+ * told nothing when it finishes. So the gate sat at "Getting it…" for the whole
+ * `FETCH_NEW_BUILD_WITHIN_MS`, gave up, and booted the old park on top of a
+ * build that had been waiting since the download finished: CI's WebKit, 13 Dec
+ * 2026 (`check:update-adoption` phase 4, run 49142810539, and only that run).
+ * What kept it rare: a `register()` made mid-download normally queues behind
+ * the install and resolves after it, with the worker already waiting — it did
+ * in every one of 288 instrumented local runs. The CI run's last reading
+ * (installed and waiting, gate stood down) is what one that resolved early
+ * leaves behind, and forcing that order in the check fails it the same way, in
+ * WebKit and Chromium alike.
+ *
+ * "Newer than the active one" because the very first worker a device ever
+ * installs also passes through `installed`, on its way straight to
+ * `activating` with nothing active yet: that is the game being installed, not a
+ * new build arriving. Not `navigator.serviceWorker.controller`: a page from a
+ * first visit is never controlled (`clientsClaim: false`), and a deploy that
+ * lands while that first session is still open must still reach the gate.
+ */
+function watchForArrival(registration: ServiceWorkerRegistration, arrived: () => void): void {
+  const follow = (worker: ServiceWorker | null): void => {
+    if (!worker) return;
+    const check = (): void => {
+      if (worker.state === 'installed' && registration.active) arrived();
+    };
+    worker.addEventListener('statechange', check);
+    check();
+  };
+  follow(registration.waiting);
+  follow(registration.installing);
+  registration.addEventListener('updatefound', () => follow(registration.installing));
+}
+
 /** `true` if `promise` settles within `ms`; `false` if it rejects or the time runs out first. */
 function within(promise: Promise<unknown>, ms: number): Promise<boolean> {
   return new Promise((resolve) => {
@@ -39,14 +86,14 @@ function within(promise: Promise<unknown>, ms: number): Promise<boolean> {
 
 /**
  * Registers the service worker ourselves (rather than the PWA plugin's own
- * injected script — see `vite.config.ts`'s `injectRegister: false`) purely to
- * get at `onNeedRefresh`: the one hook that fires when a new deploy has
- * finished downloading in the background and is sat waiting.
+ * injected script — see `vite.config.ts`'s `injectRegister: false`) to get at
+ * the registration, which {@link watchForArrival} follows to say when a new
+ * deploy has finished downloading in the background and is sat waiting.
  *
  * `startVersionCheck` (`version-check.ts`), in production only, is the other
  * trigger: a small `version.txt` request at boot, every two minutes, and
  * whenever the tab comes back to the front, which says a newer build *exists*
- * long before `onNeedRefresh` can say it has *arrived*. Both triggers make the
+ * long before the registration can say it has *arrived*. Both triggers make the
  * same one decision ({@link decide}) and go through the same one door, the
  * gate's button ({@link takeIt}).
  *
@@ -56,7 +103,7 @@ function within(promise: Promise<unknown>, ms: number): Promise<boolean> {
  * eventually we have it"*. Measured, in Chromium and WebKit: a reload after a
  * deploy is answered by the old worker, so the old build boots — fully
  * playable — while the new one downloads behind it, which on a phone is
- * seconds. `onNeedRefresh` fires only when that download is done, and adopts
+ * seconds. The arrival was reported only when that download was done, and adopted
  * only if nobody has touched the page in the meantime. So the first tap (she
  * starts playing) turned the adoption into a question, and a reload during the
  * download just booted the old build again. Several reloads, then, until one
@@ -80,7 +127,7 @@ function within(promise: Promise<unknown>, ms: number): Promise<boolean> {
 export function setupUpdateGate(uiRoot: HTMLElement): UpdateGateSetup {
   const gate = new UpdateGate(uiRoot);
 
-  /** A newer build has finished downloading and is waiting to take over: `onNeedRefresh` has fired. */
+  /** A newer build has finished downloading and is waiting to take over: {@link watchForArrival} has said so. */
   let downloaded = false;
   let markDownloaded = (): void => {};
   const whenDownloaded = new Promise<void>((resolve) => {
@@ -107,18 +154,45 @@ export function setupUpdateGate(uiRoot: HTMLElement): UpdateGateSetup {
     else if (downloaded) gate.show(takeIt);
   };
 
+  /** The new build has arrived: say so to the swap waiting for it, and decide. */
+  const arrived = (): void => {
+    downloaded = true;
+    markDownloaded();
+    decide();
+  };
+
+  /**
+   * The new worker has taken control of this page: reload into the build it
+   * serves. Once — the plugin's own "controlling" listener ends up here too
+   * (`onNeedReload`), and only the first of the two may navigate.
+   */
+  let reloading = false;
+  const reloadIntoNewBuild = (): void => {
+    if (reloading) return;
+    reloading = true;
+    window.location.reload();
+  };
+
   /**
    * The gate's button, pressed by a finger or by the page itself: wait,
    * bounded, for the new build to finish downloading, then ask it to take over
-   * (`updateSW(true)`, which posts `SKIP_WAITING`; the plugin reloads the page
-   * when the new worker takes control). One swap at a time — a second press,
-   * or a trigger arriving mid-swap, joins the one under way.
+   * (`updateSW(true)`, which posts `SKIP_WAITING`) and reload when it has. One
+   * swap at a time — a second press, or a trigger arriving mid-swap, joins the
+   * one under way.
    */
   const takeIt = (): Promise<boolean> => (adopting ??= adopt());
 
   const adopt = async (): Promise<boolean> => {
     if (await within(whenDownloaded, FETCH_NEW_BUILD_WITHIN_MS)) {
       noteAdopting();
+      // Ours, not only the plugin's: the plugin listens for the takeover only
+      // once workbox itself has reported the waiting worker, and the build
+      // `watchForArrival` finds when workbox did not is exactly the one this
+      // has to reload into. Without it that swap would still happen, but the
+      // page would sit on the old build until `UpdateGate`'s fallback reload.
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.addEventListener('controllerchange', reloadIntoNewBuild, { once: true });
+      }
       await updateSW(true);
       return true;
     }
@@ -141,11 +215,14 @@ export function setupUpdateGate(uiRoot: HTMLElement): UpdateGateSetup {
     // smaller the window in which this page pulls lazy chunks that the incoming
     // worker is about to sweep out of the precache — see `update-adoption.ts`.
     immediate: true,
-    onNeedRefresh: () => {
-      downloaded = true;
-      markDownloaded();
-      decide();
+    // Not `onNeedRefresh`: that is workbox-window's `waiting` event, which
+    // misses a build that was mid-download when this page registered — see
+    // `watchForArrival`, which sees every one and is the only thing that
+    // reports an arrival.
+    onRegisteredSW: (_scriptUrl, registration) => {
+      if (registration) watchForArrival(registration, arrived);
     },
+    onNeedReload: reloadIntoNewBuild,
     onRegisterError: (error: unknown) => {
       console.error('Land of Good Places: service worker registration failed.', error);
     },

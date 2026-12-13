@@ -133,7 +133,7 @@ export class UpdateGate {
   /**
    * Raises the gate, wiring `onRefresh` to the one button.
    *
-   * A no-op once it is up: `onNeedRefresh` firing twice must not rebuild the
+   * A no-op once it is up: an arrival reported twice must not rebuild the
    * panel under a finger that is already on its way to the button.
    */
   show(onRefresh: TakeIt): void {
