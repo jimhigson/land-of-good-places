@@ -136,3 +136,17 @@ Ask: paving keeps out of the pit's footprint + a small margin, nudged at placeme
 - package.json identical to main's (21 check steps, same set). tsc, typecheck:test 0.
 - Next: validate:parks --fresh (log scratch pit/validate.log), measure-pit-paving x16, check:exits,
   check:pet-slide, test:procgen; CI; preview link with /spawn beside park 11's pit.
+- Local on the merge: validate:parks --fresh exit 0 (16/16 accepted, every placement digest as recorded);
+  measure-pit-paving all 16 clear (6.81-7.85 m vs reach 6.55, keep-out 6.80; park 13's apron follows the
+  keep-out: 6.96 at 6.95 before, 6.81 at 6.80 now — measured on e8144bbe3); check:exits 0; check:pet-slide 0.
+- CI reds on the merge and their causes:
+  - Procgen shard 3, scatterDecoupling-seed12: control pinned seed 10 r0, no longer shipped (park 10 is r4
+    now) -> solved live -> budget. Fixed 43ccd236c (asks the manifest). Local vitest 6/6.
+  - Checks shard 1, check:flat-primitives: pylons.ts plannedSpotRefusal's second `point.y - terrainHeight`.
+    Fixed a642a9418 (postUnder, one owner, same arithmetic). Local exit 0.
+  - Checks shard 19, check:tap-dash: #901's PINNED_JOURNEYS sit on main's parks 0/5/9/13. On ours 3 of 6 no
+    longer route (seed 0 kerb pin, seed 13 fence pin, seed 9 fence+bridge pin); with those skipped the check
+    is all clear (scratch copy scripts/tap-dash.scratch.mts, untracked). Re-finding them: control worktree
+    procgen-local-dashctl (#901's two TapNavigator fixes reverted).
+  - Checks shard 20, check:collider-fit: 18 kinds NEW/WORSE + 13 loose — all from the re-solved parks (no
+    collider code differs from main). #896's precedent: verify the big ones by rays, re-take the baseline.
