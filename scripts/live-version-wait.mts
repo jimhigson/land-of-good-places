@@ -11,7 +11,7 @@ import { DEPLOYING_WORKFLOW, describeRun, judge, runsListPath, type CiRun, type 
  * `scripts/lib/liveVersionWait.mts`.
  *
  * It takes the head of the default branch when it starts and keeps it. Then it
- * waits until that commit's CI run, and every earlier run, has finished. A
+ * waits until that commit's Deploy run, and every earlier run, has finished. A
  * merge landing during the wait never moves the target, so the wait always
  * ends.
  *
@@ -20,7 +20,7 @@ import { DEPLOYING_WORKFLOW, describeRun, judge, runsListPath, type CiRun, type 
  * into a "live site is stale" issue about a deploy that had not been tried yet.
  * Both of the following stop the job red, with the runs named:
  *
- * - the head having no CI run after {@link NO_RUN_LIMIT_MS};
+ * - the head having no Deploy run after {@link NO_RUN_LIMIT_MS};
  * - a run still in flight after {@link LIMIT_MS}.
  *
  * Both limits are inside the job's own `timeout-minutes`. A job that times out
@@ -45,7 +45,7 @@ const NAME = 'live-version-wait';
  */
 const LIMIT_MS = 75 * 60 * 1000;
 
-/** **How long the head may go without a CI run at all.** A push starts its run within seconds. */
+/** **How long the head may go without a Deploy run at all.** A push starts its run within seconds. */
 const NO_RUN_LIMIT_MS = 10 * 60 * 1000;
 
 const POLL_MS = 60 * 1000;
