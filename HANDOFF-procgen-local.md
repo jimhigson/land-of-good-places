@@ -204,3 +204,20 @@ Ask: paving keeps out of the pit's footprint + a small margin, nudged at placeme
   - 'jumping on it': the train moved 0.65 m while she jumped on the engine (top 2.40); the two carriage spots after
     it were then stale -> 'NOT on it'. Hypothesis being traced: ParkTrain.nearLine measures lateral/height in world
     xz/y, so mid-jump under a leaning up she reads as off the line (scratch scripts/check-solids-line.scratch.mts).
+- Shard 20 root causes (13 Dec, agent 2):
+  - 'jumping on it' (GAME bug, fixed 0e6e548e8): ParkTrain.nearLine asked height in world y; on the cab roof 42 m out
+    (up leans 11 deg) she read 2.449 over the rails vs trainTop 2.380, so "off the line" and the train crept 0.65 m.
+    Radial down her up gave 2.412 (cars lean but do not pitch); the car's own frame gives 2.380 exactly. nearLine now
+    measures along-line/lateral down the planet radius and height in the spanning car's frame (heightOnCar); the
+    lookout uses Player.feetSurfaceAt (the point she stands on, not mid-jump x/z with standing y).
+  - 'standing on it' (CHECK bug, fixed): spotsAt let her down from top + 0.3 in WORLD y, so floorBelow (which sweeps
+    along up) came down 6 cm to the side; on carriage 2's 0.16 m rim that was off the edge and she perched on the
+    bench back's corner, middle over ballast 1.07 m down. trainUnder now casts from 8 m over along up; spotsAt lets
+    her down along up and keeps a spot only if her feet end within 3 cm of the sampled top along up.
+  - Side finding, NOT fixed: a capsule put on a carriage's end-wall rim corner can stay "supported but not grounded"
+    (held in the air) indefinitely: scratch perch sweep, 1-5 hangs per 1099 put-downs at lean 11; she can still jump.
+  - 'her line on the line': standing her on the line by hand leaves her line in the backpack (#895's keep-off rule
+    refuses a railway pop-out, correctly). Clause reworked: she starts on a platform the train is not at, her line
+    out, and walks off its end along the line to a clear stretch, then hops out. Testing.
+  - New after the above: the slot-drop clause now runs at Sunny Side (timing moved) and the carriage-2 far-side slot
+    drop leaves her unable to walk 1 m in 2 s (touching carriage, fence post, fence). Tracing (trace8.log).
