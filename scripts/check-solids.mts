@@ -1710,7 +1710,17 @@ if (spacesInPart.length && !SKIP_CENSUS) {
       wasGrounded = !girl.airborne;
       if (girl.airborne) continue;
       if (girl.on().collider === wall && now >= top - SHELF) return climbed();
-      if (sideOf(p.x, p.z) * startSide < 0 && Math.abs(sideOf(p.x, p.z)) > line.halfWidth + 0.05) return climbed();
+      if (sideOf(p.x, p.z) * startSide < 0 && Math.abs(sideOf(p.x, p.z)) > line.halfWidth + 0.05) {
+        // **Past its end she went round it, not over it**: held at the face, she slid along it and off its end. A
+        // face asked near an end has her body overlapping the end (the asks run to 0.8 of the half-length, nearer the
+        // end than her radius), and pressed into it there she drifts along it — a corner's normal turns her, and on
+        // the park's rim, where the planet's up leans 25° from the world's, so does the face's. At one frame clock in
+        // six she reached the end and came round: the shop counter in the castle's mall (606.4, 594.2) and a garden
+        // wall's coping on park 5 (85.7, 31.1), each 'up' at a 120 fps sprint and 'stopped' at the other eleven
+        // (13 Dec 2026). The face never put her up; it held her.
+        if (Math.abs((p.x - line.cx) * line.ux + (p.z - line.cz) * line.uz) > line.half) return 'stopped';
+        return climbed();
+      }
     }
     const p = girl.real.position;
     // On a lower shelf of it, held at the rest: stopped at the face, not up it.
@@ -1755,6 +1765,34 @@ if (spacesInPart.length && !SKIP_CENSUS) {
     return 'stopped';
   };
   const _liftUp = new Vector3();
+  /**
+   * **How high a face she is held at stands over the floor she is held on** — the measure her step takes
+   * (`CharacterBody.stepUp`: what she lands on against the floor she stood on, along one up), taken by the
+   * check, not by her: a ray straight down her up onto `wall`, just inside its face from where her walk in left
+   * her (her radius and a hand on, along her walk). `null` if that ray does not meet `wall`.
+   *
+   * **Why the face is asked again where she stands, not only where the contact was stood**: the contact is a
+   * body dropped beside the face in plan, and there it can be wrong in two ways she is not (13 Dec 2026, park 5,
+   * five 'stopped her dead' that were not steps):
+   * - **held up by the face itself**: dropped a few centimetres off a coping, her body came to rest on its edge
+   *   0.09-0.50 m over the ground, and her middle was over the ground, so `standsOn` (a slimmer body) said
+   *   'ground' and the rise was measured from up there — 0.54-0.56 m where she, on the ground, meets 0.65-1.03 m;
+   * - **under a leaning up**: on the park's rim the planet's up leans 25° from the world's, and `onTopAt`'s drop
+   *   from over the wall came down the far side, its body resting on the coping's far edge — a 'top' 0.44-0.55 m
+   *   up where the face she meets is 0.69 m.
+   * Everywhere else the two agree, and a step she is refused reads under her step here too, so it still fails.
+   */
+  const heldRise = (wall: Collider, dx: number, dz: number): number | null => {
+    const feet = girl.feet;
+    const up = upFor(feet.x, feet.y, feet.z, new Vector3());
+    const on = HER.radius + 0.1;
+    const rise = JUMP_APEX_HEIGHT + 0.5;
+    const hit = physics.groundBelow(feet.x + dx * on + up.x * rise, feet.y + up.y * rise, feet.z + dz * on + up.z * rise, rise + 0.5, { people: false });
+    if (!hit || hit.collider !== wall) return null;
+    return altitudeAt(hit.x, hit.y, hit.z) - altitudeAt(feet.x, feet.y, feet.z);
+  };
+  /** Faces held at as steps that, from where she was held, stand no lower than her step's band: each with its reading. */
+  const tallerHeld = new Map<string, string>();
   /** How far apart, along her walk, her lifted body is asked whether another solid crowds her step. */
   const CROWD_SAMPLE = 0.05;
   /** A point's worth of body, for the floor straight under her middle. */
@@ -1856,7 +1894,13 @@ if (spacesInPart.length && !SKIP_CENSUS) {
             const stoodOn = outcome === 'up' || outcome === 'steps';
             classes[sprint ? 'sprint' : 'walk'].add(want === 'edge' ? (stoodOn ? 'up' : 'held') : outcome === 'steps' ? 'up' : outcome);
             if (want === 'edge' && stoodOn && edgeStood.length < 6 && !edgeStood.some((w) => w.startsWith(where))) edgeStood.push(`${where} (${name}${sprint ? ', a sprint' : ''})`);
-            if (want === 'step' && outcome === 'stopped' && !knife && !stoppedHere.length) stoppedHere.push(`${where} (${name}${sprint ? ', a sprint' : ''})`);
+            if (want === 'step' && outcome === 'stopped' && !knife && !stoppedHere.length) {
+              const heldUnder = heldRise(wall, -nx * side, -nz * side);
+              if (heldUnder !== null && heldUnder >= BUILDING_STEP_UP - 0.05) {
+                // Held at a face that, from where she stands at it, is no step: misjudged from the contact, not refused.
+                if (!tallerHeld.has(where)) tallerHeld.set(where, `${where}: ${heldUnder.toFixed(2)} m over the floor she is held on (${name}${sprint ? ', a sprint' : ''})`);
+              } else stoppedHere.push(`${where} (${name}${sprint ? ', a sprint' : ''})${heldUnder === null ? '' : `, ${heldUnder.toFixed(2)} m over the floor she is held on`}`);
+            }
             if (want === 'wall' && outcome === 'up' && walkedUp.length < 6 && !walkedUp.some((w) => w.startsWith(where))) walkedUp.push(`${where} (${name}${sprint ? ', a sprint' : ''})`);
             if (want === 'wall' && outcome === 'steps') stairs += 1;
           }
@@ -1883,6 +1927,7 @@ if (spacesInPart.length && !SKIP_CENSUS) {
     say(wallFaces > 0 && walkedUp.length === 0, `${wallFaces} faces taller than her step and within her jump, walked into the same way: ${walkedUp.length} walked her up or over in one step (${stairs} climbed by steps, none more than her step: a staircase, a sofa's seat then its back)${walkedUp.length ? ` — ${walkedUp.join('; ')}` : ''}`);
     say(edgeStood.length === 0, `${edgeFaces} faces of walls whose top is narrower than a foot (${FOOT_HALF_WIDTH * 2} m: a fence's rail, an edge and not a ledge), walked into at a walk and a sprint on ${CLOCKS.length} frame clocks: ${edgeStood.length} put her up on one${edgeStood.length ? ` — ${edgeStood.join('; ')}` : ''}${edgeFaces === 0 ? ' (none in this part: this asserts nothing here)' : ''}`);
     say(unsteady.length === 0, `every one of ${faces} faces got one answer on every frame clock at each speed (${runClimbs} where a run climbs and a walk is held): ${unsteady.length} did not${unsteady.length ? ` — ${unsteady.slice(0, 6).join('; ')}` : ''}`);
+    note(`clause 9: ${tallerHeld.size} face(s) asked as steps, where she was held, stand no lower than her step's band over the floor she is held on (${BUILDING_STEP_UP - 0.05} m), so were not refused steps${tallerHeld.size ? ` — ${[...tallerHeld.values()].slice(0, 6).join('; ')}` : ''}`);
     note(`clause 9: ${crowdedFaces} step-high face(s) where she was held and her step there was blocked by another solid were not asked${crowded.length ? ` (e.g. ${crowded.join('; ')})` : ''}; ${onItsEdge} face point(s) met with her body resting on the wall's own edge were measured from the floor under her middle`);
     note(`clause 9: ${onAGuard} face point(s) met from the top of a guard (${Object.keys(PERCH_KINDS).join(', ')}) were not asked: that is walking along a guard, not up a face; ${noRoom} face point(s) with no room for her body on the wall's top there (a wall to her, not a step) and ${blocked} where she cannot stand at the face or behind it were not walked into; faces within 5 cm of her step either way are not asked which they are`);
   }
