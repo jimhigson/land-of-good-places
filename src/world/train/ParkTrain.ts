@@ -1,5 +1,5 @@
 import { Group, type Object3D, PointLight, Quaternion, Vector3 } from 'three';
-import { PARADE_MEMBER_RADIUS, PLAYER_RADIUS } from '../../core/constants';
+import { GROUND_SPHERE_RADIUS, PARADE_MEMBER_RADIUS, PLAYER_RADIUS } from '../../core/constants';
 import { KID_HEIGHT } from '../../art/models/kidHeight';
 import { clamp01 } from '../../core/mathUtils';
 import { PALETTE } from '../../core/palette';
@@ -11,7 +11,7 @@ import { PRIMARY_ACTION, type InteractZone, type ZoneAction } from '../interact'
 import { TRACK_CLEARANCE, TrainRoute } from './route';
 import { distanceToRailCorridor, TRAIN_PLAN } from './plan';
 import { FENCE_HALF_THICKNESS, FENCE_OFFSET } from './clearance';
-import { terrainHeight } from '../terrain';
+import { planetRadiusAt, terrainHeight } from '../terrain';
 import { PARK_BOUNDARY } from '../boundary';
 import { buildTrack, type Track } from './track';
 import { Station } from './station';
@@ -302,6 +302,10 @@ export class ParkTrain implements GameSystem, TrainService {
   private player: Player | null = null;
   private readonly point = new Vector3();
   private readonly tangent = new Vector3();
+  /** Where she stands, for {@link lookout}. */
+  private readonly standing = new Vector3();
+  /** A car's up, for {@link heightOnCar}. */
+  private readonly carUp = new Vector3();
   private readonly seatWorld = new Vector3();
 
   constructor(
@@ -526,37 +530,90 @@ export class ParkTrain implements GameSystem, TrainService {
 
   private readonly nearScratch = { at: 0, lateral: 0, onPlatform: false };
 
-  /** {@link lineAt}'s measure, before any reach is applied: `null` only above or below the line's level. */
+  /**
+   * {@link lineAt}'s measure, before any reach is applied: `null` only above or below the line's level.
+   *
+   * **Measured in the frame the train stands in, never in world `y`.** The
+   * railway lies on the planet and its cars lean with it (`placeCars`), so
+   * where along the line a body is and how far off it are asked down the
+   * planet's radius through the body — down its up, to the rails' level —
+   * and how high it is, up on a car, in that car's own frame: the frame its
+   * tops ({@link trainTop}) are measured in. A car leans with the planet but
+   * does not pitch with the gradient, so the rails under her feet are not its
+   * floor's level either. Off the train, it is her height over the rails down
+   * her up.
+   *
+   * Asked in world `y` and `x`/`z`, a child standing on the engine's cab roof
+   * 42 m out, where up leans 11°, read 2.449 m over the rails against the
+   * roof's 2.38: off the line, and the train crept 0.65 m on under her as she
+   * jumped there (check:solids-line, #895, seed 5). Down her up to the rails
+   * the same feet were 2.412 m over them — the car not pitched with the
+   * gradient, the cab still 3 cm short of her; in the cab's own frame they
+   * are 2.380, its roof exactly.
+   */
   private nearLine(x: number, y: number, z: number): { at: number; lateral: number; onPlatform: boolean } | null {
+    // How far she is from the planet's middle; her foot at the rails' level
+    // is that radius scaled down to theirs, along the same line.
+    const cy = y + GROUND_SPHERE_RADIUS;
+    const reach = Math.hypot(x, cy, z);
     // Where along the line she is, to the centimetre: the route's nearest
     // sample, then onto the line itself along its tangent there — the samples
     // alone put a pet 0.13 m nearer than it stood.
     let at = this.route.distanceNear(x, z);
-    for (let k = 0; k < 2; k += 1) {
+    let scale = 1;
+    for (let k = 0; k < 3; k += 1) {
       this.route.pointAt(at, this.point);
+      scale = planetRadiusAt(this.point.x, this.point.y, this.point.z) / reach;
       this.route.tangentAt(at, this.tangent);
-      at = this.route.wrap(at + (x - this.point.x) * this.tangent.x + (z - this.point.z) * this.tangent.z);
+      at = this.route.wrap(at + (x * scale - this.point.x) * this.tangent.x + (z * scale - this.point.z) * this.tangent.z);
     }
     this.route.pointAt(at, this.point);
+    const rails = planetRadiusAt(this.point.x, this.point.y, this.point.z);
     // Feet anywhere from the track bed up to the train's highest top — on
     // the line, beside it, or up on the train — and never a bridge's deck.
-    // Asked of where a body *stands* (`lookout` gives her standing height):
+    // Asked of where a body *stands* (`lookout` gives her standing point):
     // a jump on its roof is still her on its roof.
-    if (y > this.point.y + this.trainTop + ON_TOP_SLACK || y < this.point.y - 1.5) return null;
+    const over = this.heightOnCar(at, x, y, z) ?? reach - rails;
+    if (over > this.trainTop + ON_TOP_SLACK || over < -1.5) return null;
+    scale = rails / reach;
     const near = this.nearScratch;
     near.at = at;
-    near.lateral = Math.hypot(x - this.point.x, z - this.point.z);
+    near.lateral = Math.hypot(x * scale - this.point.x, cy * scale - GROUND_SPHERE_RADIUS - this.point.y, z * scale - this.point.z);
     // The deck's own top in her column: a platform leans with the planet (#805).
     near.onPlatform = this.stations.some((station) => station.covers(x, z) && y >= station.surfaceYAt(x, z) - 0.05);
     return near;
+  }
+
+  /**
+   * **How high `(x, y, z)` is in the frame of the car that spans `at`** along
+   * the line — over its datum (the sleepers at its middle), along its own up:
+   * where its tops ({@link trainTop}) are measured. `null` where no car spans
+   * `at` (ahead of the train, behind it, between two cars).
+   */
+  private heightOnCar(at: number, x: number, y: number, z: number): number | null {
+    for (let i = 0; i < this.cars.length; i += 1) {
+      const car = this.cars[i]!;
+      const half = (car === this.locomotive ? LOCO_LENGTH : CARRIAGE_LENGTH) / 2;
+      let along = this.route.wrap(at - (this.distance - (this.carOffsets[i] ?? 0)));
+      if (along > this.route.length / 2) along -= this.route.length;
+      if (Math.abs(along) > half) continue;
+      const root = car.root;
+      const up = this.carUp.set(0, 1, 0).applyQuaternion(root.quaternion); // flat-ok: the car's own +Y, turned onto its pose
+      return (x - root.position.x) * up.x + (y - root.position.y) * up.y + (z - root.position.z) * up.z;
+    }
+    return null;
   }
 
   /** Everybody the train looks out for: her, her line, and whoever else {@link keepClearOf} was given. */
   private *lookout(): Iterable<OnTheLine> {
     const player = this.player;
     // Where she stands, not where she is drawn: mid-jump on its roof she is
-    // on its roof (`Player.feetSurface`).
-    if (player && !player.riding) yield { x: player.position.x, y: player.feetSurface, z: player.position.z, radius: PLAYER_RADIUS };
+    // on its roof (`Player.feetSurfaceAt` — all three of its coordinates,
+    // never her drawn x and z with its height).
+    if (player && !player.riding) {
+      const stands = player.feetSurfaceAt(this.standing);
+      yield { x: stands.x, y: stands.y, z: stands.z, radius: PLAYER_RADIUS };
+    }
     if (this.parade) for (const at of this.parade.standing()) yield { x: at.x, y: at.y, z: at.z, radius: PARADE_MEMBER_RADIUS };
     for (const source of this.clearOf) yield* source();
   }

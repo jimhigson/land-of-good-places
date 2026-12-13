@@ -1032,15 +1032,23 @@ export class Player implements GameSystem {
   }
 
   /**
-   * **The height of what is under her feet** — what she stands on, or, in
-   * the air, what she will come down on (`groundHeight`). Where she *stands*,
-   * for anything that asks that rather than where she is drawn: the train
-   * waits for a child standing on its roof whether or not she is mid-jump
-   * (`ParkTrain.lookout` — PR #722's review: a jump took her feet out of its
-   * reach, and it pulled away under her).
+   * **Where she stands** — her feet, or, in the air, the point on what she
+   * will come down on straight down her up (`groundHeight` is its height),
+   * written into `target`. For anything that asks where she *stands* rather
+   * than where she is drawn: the train waits for a child standing on its roof
+   * whether or not she is mid-jump (`ParkTrain.lookout` — PR #722's review: a
+   * jump took her feet out of its reach, and it pulled away under her).
+   *
+   * **A point, not a height.** Out in the park up leans, so what she will come
+   * down on is not under her in world `x` and `z`: 1.3 m up a jump on the
+   * train's roof, 11° out, it is 0.25 m from her drawn `x`/`z`. Her drawn `x`
+   * and `z` with this height was a place she never was (#895: the train read
+   * her as off its roof and crept on under her).
    */
-  get feetSurface(): number {
-    return this.groundHeight;
+  feetSurfaceAt(target: Vector3): Vector3 {
+    const up = this.body.up;
+    const hop = Math.abs(up.y) > 0.1 ? (this.position.y - this.groundHeight) / up.y : 0;
+    return target.copy(this.position).addScaledVector(up, -hop);
   }
 
   /**
