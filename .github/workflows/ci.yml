@@ -8,11 +8,15 @@ name: CI
 # validates them — hydrates each seed's file with this commit's code and asks
 # it the acceptance a fresh solve gets, one seed per runner.
 #
-# **A rejected park must not merge and must not deploy**, so:
+# **A rejected park must not merge**, so:
 #
 # - the two required aggregators at the bottom `needs:` the Parks validation
 #   as well as their own shards, and are red if it is;
-# - the PR preview and the deploy `needs:` it and run only on its success.
+# - the PR preview `needs:` it and runs only on its success.
+#
+# **CI runs on pull requests, not on main.** Jim, 13 Dec 2026: "why do we run
+# tests before deploying? The tests already ran on the PRs, this is wrong".
+# A merge to main is published by deploy.yml on the push, straight away.
 #
 # The other consumers do not wait for it. If a change breaks how a park
 # hydrates, many of them go red at once; the Parks job for a seed is the one
@@ -36,15 +40,12 @@ name: CI
 # `update-adoption.yml` and `live-version.yml` build no park and stay separate.
 on:
   pull_request:
-  push:
-    branches: [main]
   workflow_dispatch:
 
-# A PR's superseded run is cancelled. A push to main is never cancelled: each
-# commit is its own group, because this run deploys, and a cancelled deploy is
-# the 29 August outage (the deploy job also queues on `deploy-main` itself).
+# A PR's superseded run is cancelled. This workflow no longer deploys
+# (deploy.yml does, on the push), so no run of it needs protecting.
 concurrency:
-  group: ci-${{ github.event_name == 'push' && github.sha || github.ref }}
+  group: ci-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -99,17 +100,6 @@ jobs:
       # The preview link is a PR conversation comment: the Issues API.
       issues: write
       pull-requests: write
-
-  deploy:
-    name: Deploy
-    needs: [parks]
-    # A push to main, or by hand on main (`gh workflow run ci.yml --ref main`).
-    # **Never with a rejected park**: `needs.parks.result` is `success` only
-    # when all sixteen validate jobs passed for this exact commit — including a
-    # direct push to main, which no PR gate ever saw.
-    if: ${{ !cancelled() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.parks.result == 'success' }}
-    uses: ./.github/workflows/deploy.yml
-    secrets: inherit
 
   # **This string is a required status check on `main`.** See the header.
   check:

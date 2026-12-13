@@ -4,13 +4,13 @@
  * `scripts/live-version-wait.mts`, kept free of the network so it can be
  * replayed against any list of runs (#858).
  *
- * The deploy is a job inside `ci.yml`'s run on `main`. It `needs:` the Parks
- * validation only, so it publishes partway through the run, while the check
- * shards are still going. Three facts follow:
+ * The deploy is `deploy.yml`, run on every push to `main` with no tests in
+ * front of it (13 Dec 2026; until then it was a job in `ci.yml`'s run on `main`,
+ * behind the Parks validation). Three facts follow:
  *
- * - **A commit's deploy has had its chance once that commit's CI run is
+ * - **A commit's deploy has had its chance once that commit's Deploy run is
  *   `completed`.** Nothing earlier is safe to read, because the deploy may still
- *   be queued behind the Parks validation.
+ *   be queued on `deploy-main` or building.
  * - **An older run still in flight may yet publish after it.** Its deploy queues
  *   on `deploy-main`, so the commit waited for is only settled once every run
  *   up to its own has finished.
@@ -50,14 +50,14 @@
  * limit. Waiting for one fixed commit's run always ends, because that run ends.
  */
 
-/** The workflow whose run on the default branch deploys: `ci.yml` calls `deploy.yml` as a job. */
-export const DEPLOYING_WORKFLOW = 'ci.yml';
+/** The workflow whose run on the default branch deploys. */
+export const DEPLOYING_WORKFLOW = 'deploy.yml';
 
 /**
  * **The REST path the runs are read from: every run on `branch`, with no
  * status filter and no event filter.** A status filter is #858 itself. An
  * event filter of `push` would hide a hand-made republish
- * (`gh workflow run ci.yml --ref main`), which deploys too. `pull_request` runs
+ * (`gh workflow run deploy.yml --ref main`), which deploys too. `pull_request` runs
  * are dropped by {@link judge} instead, because `branch=` matches a fork's PR
  * opened from its own `main`.
  */
@@ -105,15 +105,15 @@ export function describeRun(run: CiRun): string {
  * flight: in practice the newest page, newest first or in any order.
  */
 export function judge(head: string, listed: readonly CiRun[]): Verdict {
-  // A `pull_request` run never deploys: `ci.yml`'s deploy job is gated on
-  // `github.event_name != 'pull_request'`. But the list's `branch=main` matches
+  // A `pull_request` run never deploys: `deploy.yml` runs only on a push to
+  // `main` or by hand. But the list's `branch=main` matches
   // a run's head branch, and that includes a fork's PR opened from its own
   // `main`. Left in, such a run would hold the wait for an hour and then turn
   // it red, and its commit, which is not on main, would be accepted as later.
   const runs = listed.filter((run) => run.event !== 'pull_request');
   const own = runs.filter((run) => run.head_sha === head);
   if (own.length === 0) {
-    return { ready: false, waitingOn: [], why: `main's head ${short(head)} has no CI run yet` };
+    return { ready: false, waitingOn: [], why: `main's head ${short(head)} has no Deploy run yet` };
   }
   const last = Math.max(...own.map((run) => run.run_number));
   const inFlight = runs.filter((run) => run.run_number <= last && run.status !== 'completed').sort((a, b) => a.run_number - b.run_number);
