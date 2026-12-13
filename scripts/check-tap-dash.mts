@@ -239,6 +239,8 @@ interface JourneyReport {
 
 /** One journey of the pets run: only how far behind her they are when she arrives is asked of it. */
 interface PetReport {
+  readonly from: readonly [number, number];
+  readonly to: readonly [number, number];
   readonly metres: number;
   readonly dt: number;
   readonly arrived: boolean;
@@ -784,7 +786,7 @@ async function child(seed: number): Promise<void> {
   const line: Line = { parade, followers: (parade as unknown as { members: Line['followers'] }).members };
   const pets: PetReport[] = petJourneys.map(({ pair, dt }) => {
     const { run, metres } = runJourney(pair, dt, 'dash', navigator, false, line);
-    return { metres, dt, arrived: run.arrived, petsAtArrival: run.petsAtArrival, pets: run.pets };
+    return { from: [pair.from.x, pair.from.z], to: [pair.to.x, pair.to.z], metres, dt, arrived: run.arrived, petsAtArrival: run.petsAtArrival, pets: run.pets };
   });
 
   // **Indoors** (#745's review): the park's journeys never leave the park, and
@@ -847,6 +849,12 @@ async function child(seed: number): Promise<void> {
 // ==================================================================== parent
 
 const failures: string[] = [];
+/**
+ * Where a journey ran, to full precision — what a failing one needs to be
+ * pinned in {@link PINNED_JOURNEYS}, so a redraw cannot drop it.
+ */
+const journeyAt = (j: { readonly from: readonly [number, number]; readonly to: readonly [number, number] }): string =>
+  `[from: { x: ${j.from[0]}, z: ${j.from[1]} }, to: { x: ${j.to[0]}, z: ${j.to[1]} }]`;
 const check = (ok: boolean, what: string): void => {
   console.log(`${ok ? '  ok ' : 'FAIL '} ${what}`);
   if (!ok) failures.push(what);
@@ -963,10 +971,12 @@ async function parent(): Promise<void> {
     let arrivedCount = 0;
     let longestSeconds = Infinity;
     let longestMetres = 0;
+    let longestAt = '';
     let slowest = 0;
     for (const journey of report.journeys) {
       const { dash, walk } = journey;
       const label = `${journey.metres.toFixed(1)} m at dt 1/${Math.round(1 / journey.dt)}`;
+      const at = journeyAt(journey);
       console.log(
         `   ${journey.metres.toFixed(1).padStart(7)} m 1/${String(Math.round(1 / journey.dt)).padEnd(3)} ${journey.cruise.toFixed(2).padStart(6)}x ${dashSeconds(journey.metres).toFixed(2).padStart(7)} s ${dash.seconds.toFixed(2).padStart(6)} ${walk.seconds.toFixed(2).padStart(7)} ${dash.restDistance.toFixed(2).padStart(8)}/${walk.restDistance.toFixed(2)} ${dash.maxStride.toFixed(2).padStart(9)} m (moved ${dash.maxMoved.toFixed(2)}) ${String(dash.maxStrides).padStart(5)}`,
       );
@@ -978,24 +988,25 @@ async function parent(): Promise<void> {
       }
       if (walk.arrived) {
         comparable += 1;
-        if (!dash.arrived) gaveUp.push(`${label}: the walk arrives, the dash gave up ${dash.restDistance.toFixed(2)} m out, at ${dash.stoppedAt}`);
+        if (!dash.arrived) gaveUp.push(`${label}: the walk arrives, the dash gave up ${dash.restDistance.toFixed(2)} m out, at ${dash.stoppedAt} ${at}`);
         if (dash.restDistance > Math.max(walk.restDistance, ARRIVE_RADIUS) + REST_SLACK) {
-          restWorse.push(`${label}: rests ${dash.restDistance.toFixed(2)} m from the marker, the walk ${walk.restDistance.toFixed(2)} m`);
+          restWorse.push(`${label}: rests ${dash.restDistance.toFixed(2)} m from the marker, the walk ${walk.restDistance.toFixed(2)} m ${at}`);
         }
       }
       if (dash.arrived) {
         arrivedCount += 1;
         slowest = Math.max(slowest, dash.seconds);
-        if (dash.seconds > ARRIVE_BY) late.push(`${label}: ${dash.seconds.toFixed(2)} s`);
+        if (dash.seconds > ARRIVE_BY) late.push(`${label}: ${dash.seconds.toFixed(2)} s ${at}`);
         if (journey.metres > longestMetres + 1e-6) {
           longestMetres = journey.metres;
           longestSeconds = dash.seconds;
+          longestAt = at;
         } else if (Math.abs(journey.metres - longestMetres) <= 1e-6) {
           longestSeconds = Math.min(longestSeconds, dash.seconds);
         }
       }
-      if (dash.tunnels > 0) tunnelled.push(`${label}: ${dash.tunnels} stride(s), first ${dash.firstTunnel}`);
-      if (dash.maxStride > PLAYER_LONGEST_STEP + 1e-6) longStride.push(`${label}: ${dash.maxStride.toFixed(3)} m`);
+      if (dash.tunnels > 0) tunnelled.push(`${label}: ${dash.tunnels} stride(s), first ${dash.firstTunnel} ${at}`);
+      if (dash.maxStride > PLAYER_LONGEST_STEP + 1e-6) longStride.push(`${label}: ${dash.maxStride.toFixed(3)} m ${at}`);
     }
     const listed = (items: readonly string[]): string => (items.length === 0 ? '' : ` — ${items.slice(0, 4).join('; ')}${items.length > 4 ? `; and ${items.length - 4} more` : ''}`);
     check(shortCount > 0 && shortOnes.length === 0, `seed ${seed}: ${shortCount} short journeys (≤ ${DASH_WALK_SECONDS} s at a walk) never go faster than the walk${listed(shortOnes)}`);
@@ -1004,7 +1015,7 @@ async function parent(): Promise<void> {
     check(arrivedCount > 0 && late.length === 0, `seed ${seed}: every dash arrives within ${ARRIVE_BY} s door to door (slowest ${slowest.toFixed(2)} s)${listed(late)}`);
     check(
       longestSeconds >= LONGEST_AT_LEAST && longestSeconds <= ARRIVE_BY,
-      `seed ${seed}: the longest route walked (${longestMetres.toFixed(1)} m) takes ${longestSeconds.toFixed(2)} s — "about 4 s" (${LONGEST_AT_LEAST}-${ARRIVE_BY} s)`,
+      `seed ${seed}: the longest route walked (${longestMetres.toFixed(1)} m) takes ${longestSeconds.toFixed(2)} s — "about 4 s" (${LONGEST_AT_LEAST}-${ARRIVE_BY} s)${longestSeconds >= LONGEST_AT_LEAST && longestSeconds <= ARRIVE_BY ? '' : ` ${longestAt}`}`,
     );
     check(tunnelled.length === 0, `seed ${seed}: no tunnelling on any of ${report.journeys.length} dashes${listed(tunnelled)}`);
     check(longStride.length === 0, `seed ${seed}: no stride longer than PLAYER_LONGEST_STEP (${PLAYER_LONGEST_STEP.toFixed(3)} m)${listed(longStride)}`);
@@ -1024,7 +1035,7 @@ async function parent(): Promise<void> {
     const missed = banded.filter((j) => !j.dash.bandFired);
     check(
       banded.length > 0 && missed.length === 0,
-      `seed ${seed}: a door-sized band stood across the middle of ${banded.length} dash routes fires on every one (bandWalkedThrough)${listed(missed.map((j) => `${j.metres.toFixed(1)} m at dt 1/${Math.round(1 / j.dt)}: never fired`))}`,
+      `seed ${seed}: a door-sized band stood across the middle of ${banded.length} dash routes fires on every one (bandWalkedThrough)${listed(missed.map((j) => `${j.metres.toFixed(1)} m at dt 1/${Math.round(1 / j.dt)}: never fired ${journeyAt(j)}`))}`,
     );
     // **She stays on screen** — a phone held upright, routes of 250 m or more.
     const filmed = report.journeys.filter((j) => j.metres >= CAMERA_ROUTE_METRES);
@@ -1036,7 +1047,7 @@ async function parent(): Promise<void> {
       const worst = Math.max(...filmed.map((j) => j.dash.cameraWorst));
       check(
         drifted.length === 0,
-        `seed ${seed}: on ${filmed.length} dashes of ${CAMERA_ROUTE_METRES} m+ at ${PHONE.width}x${PHONE.height}, she never drifts more than ${CAMERA_DRIFT_LIMIT} of the half-screen from where she stands at rest (worst ${worst.toFixed(3)})${listed(drifted.map((j) => `${j.metres.toFixed(1)} m at dt 1/${Math.round(1 / j.dt)}: ${j.dash.cameraWorst.toFixed(3)}`))}`,
+        `seed ${seed}: on ${filmed.length} dashes of ${CAMERA_ROUTE_METRES} m+ at ${PHONE.width}x${PHONE.height}, she never drifts more than ${CAMERA_DRIFT_LIMIT} of the half-screen from where she stands at rest (worst ${worst.toFixed(3)})${listed(drifted.map((j) => `${j.metres.toFixed(1)} m at dt 1/${Math.round(1 / j.dt)}: ${j.dash.cameraWorst.toFixed(3)} ${journeyAt(j)}`))}`,
       );
     }
     // **Her pets arrive with her** (their own run: her line, nobody else).
@@ -1045,7 +1056,7 @@ async function parent(): Promise<void> {
     const furthest = petRuns.length === 0 ? 0 : Math.max(...petRuns.map((j) => j.petsAtArrival));
     check(
       petRuns.length > 0 && petRuns.every((j) => j.pets === 2) && strays.length === 0,
-      `seed ${seed}: on ${petRuns.length} dashes of ${PET_ROUTE_METRES} m+ with her pets, both are within ${PET_ARRIVAL_LIMIT} m of her when she arrives (furthest ${furthest.toFixed(2)} m)${listed(strays.map((j) => `${j.metres.toFixed(1)} m at dt 1/${Math.round(1 / j.dt)}: ${j.petsAtArrival.toFixed(1)} m`))}`,
+      `seed ${seed}: on ${petRuns.length} dashes of ${PET_ROUTE_METRES} m+ with her pets, both are within ${PET_ARRIVAL_LIMIT} m of her when she arrives (furthest ${furthest.toFixed(2)} m)${listed(strays.map((j) => `${j.metres.toFixed(1)} m at dt 1/${Math.round(1 / j.dt)}: ${j.petsAtArrival.toFixed(1)} m ${journeyAt(j)}`))}`,
     );
     const unfinished = report.pets.length - petRuns.length;
     if (unfinished > 0) process.stderr.write(`check:tap-dash: seed ${seed}: ${unfinished} of ${report.pets.length} pets runs she did not finish — the pets clause asserts nothing about them\n`);
