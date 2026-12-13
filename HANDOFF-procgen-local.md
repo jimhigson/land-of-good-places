@@ -177,3 +177,13 @@ Ask: paving keeps out of the pit's footprint + a small margin, nudged at placeme
   under BUILDING_STEP_UP-0.05; a note lists the re-measured faces. Controls running: SOLIDS_PROVE=low-step and
   tall-step on --part=park (logs scratch pit/sp-*.log).
 - Still to root-cause: check:slide-rider (beat 5 trackside frame 720, body 0 px, head 12001 px).
+- 85510ec82 (pushed) check:solids clause 9 fix. Controls: low-step exit 1 ("19 stopped her dead"), tall-step exit 1
+  ("6 walked her up"); fixed park exit 0, core exit 0.
+- check:slide-rider root cause (13 Dec): SHE TUMBLES ROUND ON THE SLIDE. At speed (#897) on a tight bend she rides up
+  the chute's vertical side wall (across ~0.7, lift 0.4-0.6) and pitches over; her back's normal ends up along the
+  chute (back.tangent ~0.8) and she rides the rest head first, so the trackside eye sees head, no body.
+  Chaotic, not a frame-rate bug: park 5 spins at 60, 110, 119, 121 fps; holds at 50, 90, 100, 120, 130, 144, 240.
+  Pre-existing on main: main's parks 6 and 14 spin at 60 fps (main's park 5 happens not to). Stiffer yaw steering
+  (STEER 60/12) does not fix it; 1/120 s substeps do not fix it. TUMBLE_DAMPING 4 -> 10 held all six failing
+  cases (worst 52 deg). Sweep of 16 parks x {60,120} + jittered rates running with XT=10 (scratch
+  scripts/physics/slide-turn.scratch.mts; SlideBody.ts constants temporarily env-overridable XS/XD/XT — REVERT).
