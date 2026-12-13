@@ -128,3 +128,11 @@ Ask: paving keeps out of the pit's footprint + a small margin, nudged at placeme
 - DONE 13 Dec: all 16 re-solved and committed (head 55a333091). Also 4 5.85->7.19 (r12, pit moved), 9 3.78->6.96
   (r7), 12 5.14->7.63 (r5, pit moved), 14 5.48->7.10 (r4), 15 6.20->7.40 (r3). Every accepted park passed all 134
   acceptance measures incl. pavingKeepsOutOfTheBallPit. check:exits and check:pet-slide green locally. CI pending.
+
+## Merge of main (13 Dec, second engineer)
+- db7e5a45f merges origin/main (#896 #897 #900 #901 #904). One conflict, BallPit.ts's rim: layout.ts owns
+  BALL_PIT_RIM_RING (6.4) / BALL_PIT_RIM_TUBE (now #897's 0.15); BallPit's rim mesh, RIM_TOP and bowlRadiusAt
+  read them. BALL_PIT_REACH = max(rim outer edge, wall foot radius) = 6.70 -> 6.55 m (keep-out 6.95 -> 6.80).
+- package.json identical to main's (21 check steps, same set). tsc, typecheck:test 0.
+- Next: validate:parks --fresh (log scratch pit/validate.log), measure-pit-paving x16, check:exits,
+  check:pet-slide, test:procgen; CI; preview link with /spawn beside park 11's pit.
