@@ -192,6 +192,20 @@ function plotsThisRideSpans(route: RailSampler): ReadonlySet<string> {
 
 
 /**
+ * **A post standing under this rail point**: the ground it stands on, and how
+ * tall it is up to the rail. One owner for the plan's ask
+ * ({@link plannedSpotRefusal}) and the pylon placed ({@link planCruiserPylons}),
+ * so the two cannot measure a post two ways. Still the rail's y over the
+ * ground, as the placed pylon has always measured it (`check:flat-primitives`'
+ * baseline holds it, once): `altitude()` would move posts and re-plan the
+ * parks, which is a change of its own.
+ */
+function postUnder(point: Vector3): { readonly ground: number; readonly height: number } {
+  const ground = terrainHeight(point.x, point.z);
+  return { ground, height: point.y - ground };
+}
+
+/**
  * **The part of "may a pylon stand here?" the plan can answer** before anything
  * is built: the post tall enough to be a post, clear of the paving, and out of
  * the plots this ride does not span (a ride that flies over the castle cannot
@@ -205,7 +219,7 @@ function plannedSpotRefusal(
   spanned: ReadonlySet<string>,
   pavingDistance: (x: number, z: number) => number,
 ): string | null {
-  const height = point.y - terrainHeight(point.x, point.z);
+  const { height } = postUnder(point);
   if (height < MIN_PYLON_HEIGHT) return `too low (${height.toFixed(2)} m < ${MIN_PYLON_HEIGHT})`;
   const paving = pavingDistance(point.x, point.z);
   if (paving < PATH_CLEARANCE) return `paving ${paving.toFixed(2)} m < ${PATH_CLEARANCE}`;
@@ -288,8 +302,7 @@ export function planCruiserPylons(
       return null;
     }
     route.pointAt(at, point);
-    const ground = terrainHeight(point.x, point.z);
-    const height = point.y - ground;
+    const { ground, height } = postUnder(point);
     const planned = plannedSpotRefusal(point, spanned, distanceToPath);
     if (planned) {
       refusal = planned;
