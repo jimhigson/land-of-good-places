@@ -115,3 +115,13 @@ Ask: paving keeps out of the pit's footprint + a small margin, nudged at placeme
   (a ProbeFailed `hung` aborts the whole build:parks). Seed 4 restart 0 used its 24M budget in 1358 s (slide
   16.0M) — the same give-up its old restart 0 had. Relaunched with `LGP_PARK_TIMEOUT_MS=3600000` (harmless
   switch), log pit/solve-all-2.log. Old parks needed up to 9 restarts (4, 13), so expect hours.
+- Run 2 also died (seed 5 r3 probe > 60 min, `hung` aborts all). Run 3: the 14 left, `LGP_PARK_TIMEOUT_MS=14400000`,
+  log pit/solve-all-3.log. Committed as accepted (before -> after, m from pit middle; rim 6.70, keep-out 6.95):
+  0 5.86->7.34 (r0), 3 3.08->7.04 (r0), 1 6.19->7.48 (r2), 5 3.44->7.13 (r3), 6 2.66->7.04 (r1),
+  7 5.74->6.95 (r3), 2 3.87->6.94 (r3), 8 6.00->7.20 (r1), 11 1.29->7.50 (r0), 10 5.48->7.85 (r4, pit moved),
+  13 4.17->6.96 (r1, pit moved). Still solving: 4, 9, 12, 14, 15.
+- Proof the screen fires (instrumented copy in scratch worktree procgen-pit-probe, not committed): park 2 r3,
+  4 candidates for the slide exit's spur refused at 6.94 m; park 5 r3, a 2.6 m route refused twice at 6.75 m.
+  The deep old intrusions (2.7-4.2 m) were spurs to the exit at 7.2 m: the exit move removes them by construction.
+- Seen, not fixed: seed 1 r1 (accepted before) now refused — exit-ginormousSlide's doormat paving does not join
+  the gate's network (5.06 m). Accept loop took r2. New park 11 needs no desire streets (80.7% paved, aim 80%).
