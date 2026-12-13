@@ -33,9 +33,11 @@
  *    roof must not be is a trap, or a top over nothing drawn, and those are
  *    the clauses below and clause 2. No other escape is reached — an
  *    enclosure, the far side of the park's edge, off a building's own
- *    floor — **every place she reaches she gets back from** by her own walking
- *    and jumping, **no landing leaves her body inside anything**, and from
- *    every point along the railway she gets off it again.
+ *    floor — **no landing leaves her body inside anything**, and from every
+ *    point along the railway she gets off it again. *That every place she
+ *    reaches she gets back from* is **retired** (Jim, 12 Dec 2026; #899): its
+ *    controls (`stranded`, `trap`, `jump-doors`, a walled hollow) did not go
+ *    red, so a green said nothing; every run says so on stderr.
  * 5. **Marches.** Every kind of solid the engine rework added is walked at
  *    from sixteen bearings, a short stride and the longest frame's stride, and
  *    her body never goes into one.
@@ -157,17 +159,12 @@ import { CharacterBody, DEFAULT_RULES } from '../src/physics/CharacterBody.ts';
  *   at all on the kerb before 10 Dec (`drawnTops.mts` had dropped the kerb from what is drawn as "ground": 66 places, none of them real).
  * - `high-lid` (core): the lagoon's filled enclosure given a block 0.5 m over its lid — clause 2 must find her 0.5 m over the drawn wall's top, which the lid
  *   allowance (`lidOf`) does not forgive.
- * - `jump-doors` (core): the census's runs are not asked whether they went through a door, as before 10 Dec — a jump over the hotel lobby's
- *   front-door band lands on the strip outside it (34 places, one-way) in the lobby: clause 4's one-way line.
  * - `infinite` (core): a pillar by the gate a thousand kilometres tall —
  *   clause 1.
  * - `new-roof` (core): a step kinded `proof: a garage roof`, named like a roof
  *   and in neither list — clause 4a.
  * - `too-tall` (core): a block over the precedent castle bench, two metres
  *   over its seat, past her reach — clause 3 cannot land on the bench.
- * - `trap` (core): in the castle's mall, a pit with 2.8 m walls she climbs to
- *   by a staircase of blocks and drops into, its floor the mall's — clause 4's
- *   way back must find a place she cannot get back from.
  * - `soft-block` (core): in the mall, a 1 m block the census's questions see
  *   and her body does not (a slide's collision groups) — clause 4's landings
  *   must find her body inside it.
@@ -179,9 +176,6 @@ import { CharacterBody, DEFAULT_RULES } from '../src/physics/CharacterBody.ts';
  *   at a face — clause 11 must find her shuttled.
  * - `tall-top` (park): a block round a station bench half a metre over its
  *   drawn seat — clause 2 finds her standing on air.
- * - `stranded` (park): by the gate, a 0.4 m block filling a ring of 2.8 m
- *   walls she climbs to by a staircase of blocks — clause 4's way back must
- *   find her stranded on it.
  * - `low-exhibit` (park): a step by the gate carrying the kind of an
  *   exhibit — clause 4's enclosure line must find her on it. (`low-roof`,
  *   `reptile-roof`, `every-roof` and `shell-roof` proved the roof line red;
@@ -264,12 +258,12 @@ import { CharacterBody, DEFAULT_RULES } from '../src/physics/CharacterBody.ts';
 const altitudeAt = (x: number, y: number, z: number): number => (isOutdoors(x, z) ? outdoorsAltitudeAt(x, y, z) : y);
 const PROVE = process.env['SOLIDS_PROVE'] ?? '';
 const PROOFS = [
-  'infinite', 'new-roof', 'too-tall', 'trap', 'soft-block', 'ghost', 'no-bounds', 'bounce-back',
-  'tall-top', 'stranded', 'low-exhibit', 'open-edge', 'sealed-line',
+  'infinite', 'new-roof', 'too-tall', 'soft-block', 'ghost', 'no-bounds', 'bounce-back',
+  'tall-top', 'low-exhibit', 'open-edge', 'sealed-line',
   'no-headroom', 'auto-hop', 'tall-step', 'low-step', 'clock-step', 'spawn-highest', 'walled-tunnels', 'low-vault',
   'train-ignores-her', 'train-ignores-pets', 'train-ignores-npcs', 'platform-holds-train', 'pets-count-aboard', 'pets-stay-out', 'child-left-on-line',
   'ghost-train', 'frozen-train', 'train-ignores-on-top', 'train-blind-mid-jump', 'train-ignores-her-line', 'no-hold', 'riders-ghosts', 'riders-push-her',
-  'put-down-in-train', 'soft-canopy', 'low-canopy', 'shove-throws', 'enclosures-shut', 'jump-doors', 'knife-everywhere', 'no-ceilings', 'low-ceilings', 'wide-kerb', 'high-lid',
+  'put-down-in-train', 'soft-canopy', 'low-canopy', 'shove-throws', 'enclosures-shut', 'knife-everywhere', 'no-ceilings', 'low-ceilings', 'wide-kerb', 'high-lid',
 ] as const;
 if (PROVE && !(PROOFS as readonly string[]).includes(PROVE)) {
   console.error(`check:solids: SOLIDS_PROVE is one of ${PROOFS.join(', ')}, not '${PROVE}'`);
@@ -621,26 +615,6 @@ const runOf = (x: number, z: number): SpaceRun | undefined => spaceRuns.find((ru
     if (!spot) return say(false, `proof ${PROVE}: nowhere clear by the gate for a step kinded '${kind}'`);
     addBlock(kind, spot.x, spot.z, 0.7, 0.7, -0.2, 0.4);
   };
-  /**
-   * **A staircase to a pit**: a 1.0 m block she jumps onto, a 1.9 m one beside
-   * it, and a ring of 2.8 m walls beside that round a pit 2.5 m across — which
-   * `floored` fills with a 0.4 m block. From the ring she drops in; from in
-   * there nothing she can do gets her out.
-   */
-  const pit = (run: SpaceRun, floored: boolean): void => {
-    const spot = clearPatch(run.start.x, run.start.z, 4, 30, run.inSpace);
-    if (!spot) return say(false, `proof ${PROVE}: nowhere clear in ${run.name} for the pit`);
-    const { x: cx, z: cz } = spot;
-    addBlock('proof: the first step up', cx + 4.4, cz, 0.7, 0.9, -0.2, 1.0);
-    addBlock('proof: the second step up', cx + 2.9, cz, 0.8, 0.9, -0.2, 1.9);
-    for (let i = 0; i < 12; i += 1) {
-      const a = (i / 12) * Math.PI * 2;
-      const b = ((i + 1) / 12) * Math.PI * 2;
-      addWall('proof: the ring round the pit', cx + Math.cos(a) * 1.6, cz + Math.sin(a) * 1.6, cx + Math.cos(b) * 1.6, cz + Math.sin(b) * 1.6, 0.35, -0.2, 2.8);
-    }
-    if (floored) addBlock("proof: the pit's floor", cx, cz, 0.85, 0.85, -0.2, 0.4);
-    note(`proof ${PROVE}: the pit in ${run.name} at (${cx.toFixed(1)}, ${cz.toFixed(1)})`);
-  };
   if (PROVE === 'no-ceilings') {
     // The ceilings (`ceilings.ts`, Jim 10 Dec 2026) out of every room: a jump from the corridor statues reaches its wall top again.
     let taken = 0;
@@ -691,8 +665,6 @@ const runOf = (x: number, z: number): SpaceRun | undefined => spaceRuns.find((ru
   }
   if (PROVE === 'infinite') addBlock('proof: a pillar with no top', gate.x + 4, gate.z, 0.4, 0.4, -0.2, 1e6);
   if (PROVE === 'new-roof') stepNearGate('proof: a garage roof');
-  if (PROVE === 'trap') pit(theMall, false);
-  if (PROVE === 'stranded') pit(theParkRun, true);
   if (PROVE === 'soft-block') {
     const spot = clearPatch(theMall.start.x, theMall.start.z, 1, 20, theMall.inSpace);
     if (spot) addBlock('proof: a block her body passes through', spot.x, spot.z, 0.6, 0.6, -0.2, 1.0, 0, SLIDER_GROUPS);
@@ -891,7 +863,7 @@ const censuses: { run: SpaceRun; result: Census }[] = [];
  */
 const DRAWN_FEET_ONLY = process.env['SOLIDS_DRAWN'] === 'feet-only';
 if (DRAWN_FEET_ONLY) process.stderr.write('check:solids clause 2: SOLIDS_DRAWN=feet-only — the drawn top asked only under her feet, as before 9 Dec\n');
-if (PROVE === 'soft-block' || PROVE === 'trap') note(`proof ${PROVE} is in ${theMall.name}: run it with --part=core`);
+if (PROVE === 'soft-block') note(`proof ${PROVE} is in ${theMall.name}: run it with --part=core`);
 if (SKIP_CENSUS) {
   note('clause 4 (the census) SKIPPED by SOLIDS_SKIP_CENSUS=1 — this run says nothing about what she can reach');
 } else if (spacesInPart.length) {
@@ -912,7 +884,7 @@ if (SKIP_CENSUS) {
       start: run.start,
       inSpace: run.inSpace,
       fps: CENSUS_FPS,
-      crossesDoor: (ax, az, bx, bz, y) => PROVE !== 'jump-doors' && DOORS.some((band) => Math.abs(band.y - y) < DOOR_STOREY && bandCrossed(band, ax, az, bx, bz)),
+      crossesDoor: (ax, az, bx, bz, y) => DOORS.some((band) => Math.abs(band.y - y) < DOOR_STOREY && bandCrossed(band, ax, az, bx, bz)),
     });
     censuses.push({ run, result });
     // What she stood on, by kind, with a link to one of each.
@@ -1002,16 +974,10 @@ if (SKIP_CENSUS) {
       );
       note(`clause 4, the line: ${points} points along it asked in ${((performance.now() - t4b) / 1000).toFixed(0)} s`);
     }
-    // **Every place she gets to, she gets back from** — by walking, or by her
-    // own jumps out of it at somewhere she walks back from.
-    for (const [how, label] of [['walked or dropped to', 'place(s) she walks or drops into and cannot walk back out of'], ['jumped to', 'top(s) and place(s) she jumps to and cannot walk back from']] as const) {
-      const groups = result.away.filter((group) => group.how === how);
-      const stuck = groups.filter((group) => !group.escaped);
-      say(
-        stuck.length === 0,
-        `${run.name}: every one of ${groups.length} ${label}, she gets back from by her own jumps${stuck.length ? ` — ${stuck.length} not: ${stuck.slice(0, 6).map((group) => `${group.nodes.length} place(s) on ${group.on.what}, first come to at ${at3(group.entry)} (${run.link(group.entry)}), ${group.tries} tries at getting back`).join('; ')}` : ''}`,
-      );
-    }
+    // **Every place she gets to, she gets back from** — RETIRED (Jim, 12 Dec
+    // 2026; #899): its controls did not go red. Said on every run, never asserted.
+    const stuck = result.away.filter((group) => !group.escaped);
+    note(`${run.name}: clause 4's "she gets back from every place she reaches" is RETIRED (#899, Jim 12 Dec 2026) — its controls did not go red, so it asserts nothing; ${result.away.length} one-way group(s) found, ${stuck.length} the census did not get her out of${stuck.length ? `, e.g. ${run.link(stuck[0]!.entry)}` : ''}`);
     // Never inside anything: the character controller keeps her a skin clear
     // of everything, and every landing is asked.
     say(
