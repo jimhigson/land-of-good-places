@@ -188,24 +188,25 @@ export async function proveScatterDecoupled(park: ScatterPark, options: { readon
   // layout attempt 5 against 4, trees "moved" 100 m.
   const restart = acceptedRestart(park.env);
   const seed = Number(park.env['LGP_SEED'] ?? CANONICAL_PARK_SEED);
-  // Seed 10 restart 0: the shipped park since the 11 Dec 2026 re-solve (restart
-  // 4 before it, since the arcade, #791, PR #792, moved every layout and an
-  // unshipped restart spent the solver's whole pieces budget with the cruiser
-  // still searching, CI run 46939609020). A shipped restart is hydrated from
-  // its park file here (`scatter-digest.mts` runs under the `--import` hook),
-  // so the control costs nothing to build. Seed 0 restart 0, also shipped,
-  // stands in when the park under test is seed 10 itself.
-  // A pinned restart goes stale when the park changes; re-pick from the Parks
-  // job's "plan N ms searched" lines.
-  const controlPark = seed === 10 ? { seed: 0, restart: 0 } : { seed: 10, restart: 0 };
-  const otherSeed = controlPark.seed;
+  // The control: seed 10 (seed 0 when the park under test is seed 10 itself),
+  // at the restart its checked-in park file ships, asked of the manifest
+  // through the same resolver as the baseline. A shipped restart is hydrated
+  // from its park file here (`scatter-digest.mts` runs under the `--import`
+  // hook), so the control costs nothing to build. It was pinned by hand, and
+  // the pin went stale twice: restart 4 stopped shipping at the 11 Dec 2026
+  // re-solve (CI run 46939609020), then restart 0 at the 13 Dec ball-pit
+  // re-solve, which ships restart 4 again — and an unshipped restart is solved
+  // live, which spent the 24 M pieces budget with the cruiser still searching
+  // (CI run 49069084053).
+  const otherSeed = seed === 10 ? 0 : 10;
+  const controlPark = { seed: otherSeed, restart: acceptedRestart({ LGP_SEED: String(otherSeed) }) };
   const [baseline, bowed, other] = await Promise.all([
     buildDigest(park.env),
     buildDigest({ ...park.env, LGP_PARK_RESTART: String(restart), LGP_SPUR_STRETCH: String(BOW) }),
-    // An explicit restart: the control needs *a* different park, not that
-    // seed's accepted one, and leaving the restart unset made the resolver run
-    // the whole acceptance loop for it (442 s on #705's CI, over the 240 s
-    // timeout), measuring nothing this test asks about.
+    // An explicit restart, the shipped one asked above: the child hydrates
+    // that park file. Before parks were checked in, leaving it unset made the
+    // resolver run the whole acceptance loop (442 s on #705's CI, over the
+    // 240 s timeout), measuring nothing this test asks about.
     options.control ? buildDigest({ LGP_SEED: String(otherSeed), LGP_PARK_RESTART: String(controlPark.restart) }) : Promise.resolve(null),
   ]);
 
