@@ -317,8 +317,13 @@ const BUDGETS: Readonly<Record<string, Scene>> = {
   'sky cruiser': { path: '/sky-cruiser', clock: 2, space: '', riding: true, offDraws: 14, offTris: 184_936 },
   ferris: { path: '/ferris', clock: 2, space: '', riding: true, offDraws: 24, offTris: 302_884 },
   // Re-measured on #792's park, and again on #895's, with no headroom: see the
-  // Rail Race's notes above.
-  slide: { path: '/slide', clock: 2, space: '', riding: true, offDraws: 19, offTris: 215_980, headroom: 1 },
+  // Rail Race's notes above. Then 19 / 215,980 -> 20 / 220,962 when her body
+  // on the slide got its tumble damping 4 -> 10 (`slide/SlideBody.ts`, the
+  // same PR): two seconds in, the chase camera following her stands a few
+  // centimetres elsewhere, and two of the ball pit's ball batches (balls-9,
+  // balls-11, 4,224 triangles each) go wholly off the screen where they were
+  // at its edge. Measured the same on SwiftShader here and in CI.
+  slide: { path: '/slide', clock: 2, space: '', riding: true, offDraws: 20, offTris: 220_962, headroom: 1 },
 };
 
 const at = (scene: Scene): string =>
