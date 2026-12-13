@@ -19,5 +19,18 @@ measured speeds (run 49128913452, PR #900 = main's code). Don't retry, split.
   the census, 2, 6, 9, 11, 14, jet pack, and 10.
 - New shard 20: check:solids-line + collider-fit + bridge-shell + things moved off 2 and 4.
 
-## State
-- (update as you go)
+## Done (pushed)
+- 10747e8a4 check-solids `--part=line` (12, 8, 13); `park` keeps census, 2, 6, 9, 10, 11, 14, jet pack.
+- 63d16d353 package.json + checks.yml: 18 = solids-park alone; 20 = collider-fit,
+  bridge-shell, solids-line, hall-solid, reptile-house, speech-bubbles:wide; 21 =
+  served-tap-open-ground-1 (off 12), served-keeb-kerb (off 9). chain-coverage ok.
+- Step sets compared by parsing (scratchpad bin/compare-steps.mjs): 0 dropped, 1 added
+  (check:solids-line), none twice.
+- ci.yml's `Checks` aggregator counts upstream JOBS (checks, parks) = 2, not shards:
+  a new matrix leg needs no change there.
+- Local: line part 101 s, exit 0, 26 ✓.
+
+## Next
+- Local park part after the split; compare its ✓ lines + line part's with the
+  unsplit baseline (scratchpad baseline-park.out).
+- PR, CI run, per-shard durations via measure:check-chain.
