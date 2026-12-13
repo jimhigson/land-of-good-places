@@ -37,10 +37,14 @@ export interface UpdateGateSetup {
  * started the download — and the page that reloaded into the middle of it is
  * told nothing when it finishes. So the gate sat at "Getting it…" for the whole
  * `FETCH_NEW_BUILD_WITHIN_MS`, gave up, and booted the old park on top of a
- * build that had been waiting since a second after the reload: CI's WebKit,
- * 13 Dec 2026 (`check:update-adoption` phase 4, run 49142810539). That a
- * `register()` made mid-download usually resolves only *after* the install —
- * it queues behind it — is what kept this hidden; nothing promises it.
+ * build that had been waiting since the download finished: CI's WebKit, 13 Dec
+ * 2026 (`check:update-adoption` phase 4, run 49142810539, and only that run).
+ * What kept it rare: a `register()` made mid-download normally queues behind
+ * the install and resolves after it, with the worker already waiting — it did
+ * in every one of 288 instrumented local runs. The CI run's last reading
+ * (installed and waiting, gate stood down) is what one that resolved early
+ * leaves behind, and forcing that order in the check fails it the same way, in
+ * WebKit and Chromium alike.
  *
  * "Newer than the active one" because the very first worker a device ever
  * installs also passes through `installed`, on its way straight to
