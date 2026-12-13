@@ -1,6 +1,6 @@
 /**
  * **Can she wade down into the ball pit, and out again?** (#891) The pit is
- * sunk 0.5 m into the ground: the drawn grass stops at its bowl's wall
+ * sunk `BALL_PIT_DEPTH` into the ground: the drawn grass stops at its bowl's wall
  * (`Garden.ts`, `cutRoundHole`), and its floor is solid. Her floor is what is
  * drawn, so before the grass was cut she walked over the balls at grass
  * height.
@@ -13,12 +13,14 @@
  *    position — the seam and the middle are drawn twice) are its outer rim and
  *    the hole's sides, and nothing else.
  * 3. **Walking**: on 24 bearings, from 3 m outside the wall to the middle and
- *    back out. She must get down to the floor in the middle and out again.
- *    The ginormous slide's chute ends in the pit and is solid, so a walk
- *    straight back out that meets it goes round it: out towards the start of
- *    a neighbouring bearing, up to 45° either side. She must get out on every
- *    bearing, straight or round the chute; the walks that went round are
- *    counted, with what stopped the straight one.
+ *    back out, over the rim, which is solid to her and low enough to step
+ *    over. She must get down to the floor in the middle and out again.
+ *    The ginormous slide's chute ends in the pit and is solid, and a slide's
+ *    leg or a fairy-light pole can stand beside the rim, so a walk straight in
+ *    or out that meets one goes round it: towards a neighbouring bearing, up
+ *    to 45° either side. She must get in and out on every bearing, straight
+ *    or round; the walks that went round are counted, with what stopped the
+ *    straight one.
  *
  * Control (`--control`): a disc of grass laid back over the pit, as it once
  * was drawn, and one triangle taken out of the ground next to the hole. Every
@@ -180,13 +182,63 @@ const inHerWay = (): string => {
 };
 for (let b = 0; b < 24; b += 1) {
   const a = ((b + 0.5) / 24) * Math.PI * 2;
-  const start = at(OUT, a, 0);
-  const spot = body.standingSpot(start.x, terrainHeight(start.x, start.z), start.z, 1);
-  if (!spot) { console.log(`  ${(a * 180 / Math.PI).toFixed(1)}°: nowhere to stand 3 m out`); continue; }
+  // Where she sets off from, 3 m out on this bearing — or, if the park has
+  // built something there (the slide's mouth stands 3 m out at 232.5° on
+  // park 4), the nearest bearing either side that she can stand on: what is
+  // asked is whether she can get in and out past the wall, not whether the
+  // lawn on every bearing is empty.
+  let start = at(OUT, a, 0);
+  let spot: { x: number; y: number; z: number } | null = null;
+  let builtOn = '';
+  for (const t of [0, 1, -1, 2, -2, 3, -3]) {
+    const from = at(OUT, a + (t * Math.PI) / 12, 0);
+    spot = body.standingSpot(from.x, terrainHeight(from.x, from.z), from.z, 1);
+    if (spot) {
+      start = from;
+      break;
+    }
+    if (t === 0) {
+      const there = new Set<string>();
+      const shape = body.collider.shape as InstanceType<typeof R.Capsule>;
+      const centre = { x: from.x, y: terrainHeight(from.x, from.z) + shape.halfHeight + shape.radius, z: from.z };
+      physics.world.intersectionsWithShape(centre, body.collider.rotation(), new R.Capsule(shape.halfHeight + 0.5, shape.radius + 0.5), (c) => {
+        const what = physics.infoOf(c)?.what;
+        if (c !== body.collider && what && !/^(ground|ball pit floor)$/.test(what)) there.add(what);
+        return true;
+      });
+      builtOn = [...there].join(', ') || 'nothing solid';
+    }
+  }
+  if (!spot) {
+    console.log(`  ${(a * 180 / Math.PI).toFixed(1)}°: nowhere to stand 3 m out within 45° either side (on the bearing itself: ${builtOn})`);
+    continue;
+  }
+  if (builtOn) roundTheChute.push(`set off from beside ${builtOn} at ${(a * 180 / Math.PI).toFixed(1)}°`);
   body.place(spot.x, spot.y, spot.z);
-  let lowest = Infinity;
-  walkTo(at(0, a, 0), 6, () => { lowest = Math.min(lowest, depth(body.feet)); });
-  if (Math.abs(lowest + BALL_PIT_DEPTH) < 0.05) gotDown += 1;
+  // How low her feet got inside the bowl: outside it the ground round the pit
+  // can dip below the pit's floor (it does by 0.47 m, 9 m out on park 2), so
+  // only her steps inside the wall's foot say whether she got down onto it.
+  // Since the rim is solid (11 Dec 2026), what stands beside it — a slide's
+  // leg, a fairy-light pole — can block a bearing; she goes round it, as she
+  // does on the way out.
+  const inFrom = (target: Vector3): boolean => {
+    body.place(spot.x, spot.y, spot.z);
+    let lowest = Infinity;
+    walkTo(target, 6, () => {
+      if (outFromAxis() < BALL_PIT_WALL_FOOT_RADIUS) lowest = Math.min(lowest, depth(body.feet));
+    });
+    return Math.abs(lowest + BALL_PIT_DEPTH) < 0.05;
+  };
+  if (inFrom(at(0, a, 0))) gotDown += 1;
+  else {
+    const stoppedIn = `stopped ${outFromAxis().toFixed(2)} m out by ${inHerWay()}`;
+    const turn = [1, -1, 2, -2, 3, -3].find((t) => inFrom(at(2, a + (t * Math.PI) / 12, 0)));
+    if (turn !== undefined) {
+      gotDown += 1;
+      roundTheChute.push(`in at ${(a * 180 / Math.PI).toFixed(1)}° (straight in ${stoppedIn}; in at ${(turn * 15).toFixed(0)}°)`);
+    } else console.log(`  in: ${(a * 180 / Math.PI).toFixed(1)}°, ${stoppedIn}, and at every turn up to 45°`);
+    walkTo(at(0, a, 0), 6, () => {});
+  }
   const middle = body.feet.clone();
   walkTo(start, 6, () => {});
   if (outFromAxis() > OUT - 0.5) {
@@ -204,7 +256,7 @@ for (let b = 0; b < 24; b += 1) {
     }
   }
 }
-console.log(`3. walking: down onto the floor ${gotDown}/24, out again ${gotOut}/24 (${roundTheChute.length} round the chute)`);
+console.log(`3. walking: down onto the floor ${gotDown}/24, out again ${gotOut}/24 (${roundTheChute.length} round something beside the pit)`);
 for (const n of roundTheChute) console.log(`  round: ${n}`);
 if (gotDown < 24 || gotOut < 24) failed += 1;
 

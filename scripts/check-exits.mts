@@ -2614,7 +2614,7 @@ const NOT_DRIVEN: Readonly<Record<string, string>> = {
     'the tree holder let go with no tree in hand — defensive: a climb always has its tree; the same endRide as the driven letGo beside it',
   'src/world/TreeClimbing.ts: if (this.player.riding) this.player.endRide(this.startSpot());':
     'the climb bailing out because its tree vanished mid-climb — defensive, unreachable in a built park; endRide through the rule like every other',
-  'src/world/building/Building.ts: player.endRide({ #2':
+  'src/world/building/Building.ts: player.endRide({':
     "the helter-skelter's own landing — no trigger in this build starts a non-giant slide (`startRide` is only called for the ginormous slide)",
   'src/world/hotel/Hotel.ts: player.teleportTo(out.x, out.y, out.z, out.facing);':
     "a save inside the hotel restored before its interior loaded (to the hotel's way out, `Hotel.wayOut`) — only when main.ts's preload of it failed; every headless build has the interior up front (eagerInteriors), so she is never restored into an unbuilt room here",

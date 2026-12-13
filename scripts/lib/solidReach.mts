@@ -38,7 +38,7 @@
  */
 import { Quaternion, Vector3 } from 'three';
 import type RAPIER_NS from '@dimforge/rapier3d-compat';
-import { PEOPLE_GROUPS, type Collider, type Physics } from '../../src/physics/Physics.ts';
+import { ASK, ASK_PAST_PEOPLE, PEOPLE_GROUPS, type Collider, type Physics } from '../../src/physics/Physics.ts';
 import { BUILDING_STEP_UP, PLAYER_RADIUS } from '../../src/core/constants.ts';
 import { KID_HEIGHT } from '../../src/art/models/kidHeight.ts';
 import { JUMP_APEX_HEIGHT } from '../../src/entities/Player.ts';
@@ -84,8 +84,8 @@ export function standOnFloor(physics: Physics, x: number, z: number, reach = 3):
   return physics.standingSpot(HER, x, floorOfSpace(x, z), z, reach, PAST_PEOPLE);
 }
 
-/** The filter that asks past the people: every solid but her, the crowd and the pets (`Physics`'s own `ASK_PAST_PEOPLE`). */
-export const PAST_PEOPLE_GROUPS = ((0xffff << 16) | (0xffff & ~(PEOPLE_GROUPS >>> 16))) >>> 0;
+/** The filter that asks past the people: every solid but her, the crowd and the pets — `Physics`'s own, never a copy (a copy here went on seeing the ball pit's balls once they were bodies). */
+export const PAST_PEOPLE_GROUPS = ASK_PAST_PEOPLE;
 
 /** Is `collider` one of the people (her, the crowd, the pets)? */
 export const isPerson = (collider: Collider): boolean => collider.collisionGroups() === PEOPLE_GROUPS;
@@ -179,6 +179,7 @@ export function insideOf(
       return true;
     },
     physics.R.QueryFilterFlags.EXCLUDE_SENSORS,
+    ASK,
   );
   return found.sort((a, b) => b.depth - a.depth);
 }

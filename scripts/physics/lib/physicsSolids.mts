@@ -17,7 +17,7 @@
  */
 import type RAPIER_NS from '@dimforge/rapier3d-compat';
 import { Quaternion, Vector3 } from 'three';
-import type { Physics } from '../../../src/physics/Physics.ts';
+import { ASK, type Physics } from '../../../src/physics/Physics.ts';
 
 type Collider = RAPIER_NS.Collider;
 
@@ -44,6 +44,17 @@ export const FLOOR = /ground|deck|platform|ramp|floor|stair|step|plaza/;
 export function isPerson(physics: Physics, c: Collider): boolean {
   const what = physics.infoOf(c)?.what ?? '';
   return what.startsWith('child: ') || what.startsWith('companion: ');
+}
+
+/**
+ * Does any question the game asks of the world see this collider
+ * (`Physics.ASK`, the groups every one of them asks with)? Not the ball pit's
+ * loose balls, nor its wall that only keeps them in: nobody stands on, walks
+ * into or is placed against either.
+ */
+export function isAsked(c: Collider): boolean {
+  const groups = c.collisionGroups() >>> 0;
+  return ((groups >>> 16) & ASK & 0xffff) !== 0 && ((ASK >>> 16) & groups & 0xffff) !== 0;
 }
 
 /** Does this collider move (on a body that is not fixed)? */

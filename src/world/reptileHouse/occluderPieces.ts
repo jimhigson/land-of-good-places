@@ -31,7 +31,7 @@ import { BufferAttribute, BufferGeometry, type InterleavedBufferAttribute, type 
  * ({@link cutPieces} is a generator), so it never makes a long frame of its
  * own; a geometry not yet cut is simply cast against whole, as it always was.
  * Repo search, 4 Dec 2026: nothing else here indexes a mesh's triangles for
- * rays (`ballPhysics.ts` hashes balls, `NavGrid` is a walk lattice); the
+ * rays (the ball pit's old `ballPhysics.ts` hashed balls, `NavGrid` is a walk lattice); the
  * solver's per-instance proxies are the precedent this extends.
  */
 

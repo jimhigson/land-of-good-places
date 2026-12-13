@@ -1750,8 +1750,17 @@ export function shopForecourtRegion(unit: ShopUnitDefinition): RectRegion {
 
 /** Centre of the ball pit, in world coordinates (the `ballPit` anchor). */
 export const BALL_PIT_RADIUS = 6;
-/** How far the pit floor sits below the surrounding grass. */
-export const BALL_PIT_DEPTH = 0.5;
+/**
+ * How far the pit floor sits below the surrounding grass (the grass at the
+ * pit's middle, along the pit's own up): 0.5 m until 11 Dec 2026, when the rim
+ * came down to a kerb she steps over (`BallPit`'s `RIM_TOP`). No shallower,
+ * because the pit stands square to the planet and the lawn round it does not:
+ * across the sixteen parks the lawn at the wall's foot and over the floor's
+ * reach under it (`FLOOR_UNDER_LAWN`) dips up to 0.29 m below the middle's
+ * level (park 2), and the floor must stay under the lawn on every bearing
+ * (`scripts/physics/ball-pit.mts`, section 1).
+ */
+export const BALL_PIT_DEPTH = 0.32;
 /**
  * The bowl's wall: a cone round the pit, from its foot on the floor to its
  * top over the grass, drawn as a polygon of this many sides. It widens to its

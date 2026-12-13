@@ -92,7 +92,7 @@ import { frameFor } from '../../src/world/train/bridgeSpine.ts';
 // seeded (its route is a type-only import), so a static import cannot pin
 // every seed to the default park (checked: seed 13 runs as seed 13, no skips).
 import { STATION_PART } from '../../src/world/train/station.ts';
-import { PEOPLE_GROUPS, type SolidInfo } from '../../src/physics/Physics.ts';
+import { ASK, PEOPLE_GROUPS, type SolidInfo } from '../../src/physics/Physics.ts';
 import { CharacterBody } from '../../src/physics/CharacterBody.ts';
 import type { StandingCarCase } from './standingCars.ts';
 import type { Collider } from '@dimforge/rapier3d-compat';
@@ -1809,6 +1809,9 @@ function inAllowance(allowance: DoorAllowance, x: number, z: number): boolean {
  * owners that is not one of the things a path runs under or over by design:
  * the slide's chute (a ride, overhead for most of its run), a floor she walks
  * on rather than a thing in her way (the ball pit's floor, the castle's plaza),
+ * the ball pit's wall and rim (a kerb she steps onto, its top under her step:
+ * a path runs up to the pit and the rim stands on its last half metre, as the
+ * fountain's rim stands on the plaza),
  * a booth's awning or parasol (a stall's customers stand under them), and the
  * undrawn leash at the park's edge (not masonry, and paving *outside* the park
  * is {@link noDrawnPavingOutsideThePark}'s). A name is the whole of what the
@@ -1818,7 +1821,7 @@ function inAllowance(allowance: DoorAllowance, x: number, z: number): boolean {
 function isABodyOver(facts: ParkFacts, info: SolidInfo): boolean {
   if (!BUILT_SOLIDS.has(info.owner)) return false;
   if (info.what === facts.parkEdgeSolid || info.what === 'the ginormous slide') return false;
-  return !/ floor$|^castle plaza$|^stall (awning|parasol)$/.test(info.what);
+  return !/ floor$|^castle plaza$|^stall (awning|parasol)$|^ball pit wall$/.test(info.what);
 }
 
 /**
@@ -1850,7 +1853,8 @@ function plumbDown(
     fromY + 1000,
     true,
     physics.R.QueryFilterFlags.EXCLUDE_SENSORS,
-    undefined,
+    // Asked as the game asks (`Physics.ASK`): not the ball pit's loose balls, nor its wall that only keeps them in.
+    ASK,
     undefined,
     undefined,
     (c) => {
@@ -1892,7 +1896,8 @@ function solidAbove(facts: ParkFacts, x: number, z: number, accept: (info: Solid
     UP_REACH,
     true,
     physics.R.QueryFilterFlags.EXCLUDE_SENSORS,
-    undefined,
+    // Asked as the game asks (`Physics.ASK`): not the ball pit's loose balls, nor its wall that only keeps them in.
+    ASK,
     undefined,
     undefined,
     (c) => {
@@ -14706,7 +14711,7 @@ const _gapTo = new Vector3();
 function solidGapAt(facts: ParkFacts, point: { x: number; y: number; z: number }, accept: (what: string) => boolean = () => true): number {
   const physics = facts.world.physics;
   physics.flush();
-  const hit = physics.world.projectPoint(point, true, physics.R.QueryFilterFlags.EXCLUDE_SENSORS, undefined, undefined, undefined, (c) => !isPerson(facts, c) && accept(physics.infoOf(c)?.what ?? ''));
+  const hit = physics.world.projectPoint(point, true, physics.R.QueryFilterFlags.EXCLUDE_SENSORS, ASK, undefined, undefined, (c) => !isPerson(facts, c) && accept(physics.infoOf(c)?.what ?? ''));
   if (!hit) return Infinity;
   return hit.isInside ? 0 : _gapFrom.set(hit.point.x, hit.point.y, hit.point.z).distanceTo(_gapTo.set(point.x, point.y, point.z));
 }
@@ -14888,7 +14893,7 @@ function solidMeets(facts: ParkFacts, point: Vector3, accept: (c: Collider) => b
       return false;
     },
     physics.R.QueryFilterFlags.EXCLUDE_SENSORS,
-    undefined,
+    ASK,
     undefined,
     undefined,
     accept,

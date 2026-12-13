@@ -44,7 +44,7 @@ import type RAPIER_NS from '@dimforge/rapier3d-compat';
 import { Matrix4, Quaternion, Vector3 } from 'three';
 import { BUILDING_STEP_UP, GRAVITY } from '../core/constants';
 import { upFor } from '../world/up';
-import { PEOPLE_GROUPS, SKIN, type Collider, type Mover, type Physics } from './Physics';
+import { ASK, PEOPLE_GROUPS, SKIN, type Collider, type Mover, type Physics } from './Physics';
 
 /** Her size: a capsule `radius` round and `height` tall, feet to crown. */
 export interface CharacterShape {
@@ -135,6 +135,8 @@ const GROUND_PROBE = 0.05;
  * for the ground too, near enough: it called her grounded 6 cm up.
  */
 const GROUND_REACH = 2 * SKIN + FOOTING_SLIMMER;
+/** Moved less than this, metres, her collider is not written: see `CharacterBody.pose`. */
+const POSE_STILL = SKIN / 50;
 /** Within this many skins of the ground she is resting on it, as the controller leaves her. */
 const SETTLED_SKINS = 1.5;
 /** The gap the ground is asked for again at, when asked at none found nothing, metres: see `groundHit`. */
@@ -238,6 +240,8 @@ export class CharacterBody {
   private readonly upAt: UpAt;
   private readonly centre = new Vector3();
   private readonly rotation = new Quaternion();
+  /** Where the collider was last put, and how it was turned: see {@link pose}. */
+  private readonly posedAt = new Vector3(Number.NaN, Number.NaN, Number.NaN);
   private readonly tangent = new Vector3();
   private readonly ask = new Vector3();
   private enabled = true;
@@ -313,6 +317,7 @@ export class CharacterBody {
   move(dt: number, gravity = this.rules.gravity): void {
     if (!this.enabled || dt <= 0) return;
     this.pose();
+    if (this.standingStill()) return;
     // **Her up as the move began, copied**: the sweep poses her at its end,
     // which rewrites {@link up} in place, and on the sphere the up where she
     // ends is not the up where she began. Read through the alias, `along`
@@ -734,6 +739,34 @@ export class CharacterBody {
     return ground !== null && ground.time_of_impact <= GROUND_REACH;
   }
 
+  /**
+   * **Standing still on her feet, she stays put**: on the ground last frame,
+   * asked for no walk and no rise, and still resting on a floor she stands on
+   * a skin under her — then there is no move to make, and none is made. Swept
+   * anyway, the controller settled her weight against the floor a few
+   * micrometres a frame, along it wherever it is not quite square to her up
+   * (a flat floor out in the park, off the point where it touches the
+   * planet's curve): she crept 0.8 mm/s across the ball pit's floor, and every
+   * frame her collider was written the engine woke every ball
+   * touching her, for as long as she stood there. Her collider is not written
+   * at all on such a frame ({@link pose}).
+   */
+  private standingStill(): boolean {
+    if (!this.grounded || this.vUp > 0) return false;
+    const up = this.up;
+    const v = this.velocity;
+    const along = v.x * up.x + v.y * up.y + v.z * up.z;
+    if (v.lengthSq() - along * along > 1e-18) return false;
+    const ground = this.groundHit();
+    if (ground === null || !this.settled(ground)) return false;
+    const n = ground.normal1;
+    if (n.x * up.x + n.y * up.y + n.z * up.z < Math.cos((this.rules.maxClimbDeg * Math.PI) / 180)) return false;
+    this.vUp = 0;
+    this.velocity.set(0, 0, 0);
+    this.ground = ground.collider;
+    return true;
+  }
+
   /** Is she resting on `ground` a skin over it, as the controller leaves her: nothing to put down? */
   private settled(ground: RAPIER_NS.ColliderShapeCastHit | null): boolean {
     return ground !== null && ground.time_of_impact <= this.rules.skin * SETTLED_SKINS;
@@ -769,7 +802,7 @@ export class CharacterBody {
    * planet's ball do, now and then) must not leave her in it.
    */
   private overlapping(): boolean {
-    return this.physics.world.intersectionWithShape(this.centre, this.rotation, this.capsule, this.R.QueryFilterFlags.EXCLUDE_SENSORS, undefined, this.collider) !== null;
+    return this.physics.world.intersectionWithShape(this.centre, this.rotation, this.capsule, this.R.QueryFilterFlags.EXCLUDE_SENSORS, ASK, this.collider) !== null;
   }
 
   /** Is the point her body touches `hit` at no higher, along up, than `highest`? */
@@ -795,7 +828,7 @@ export class CharacterBody {
       distance,
       false,
       this.R.QueryFilterFlags.EXCLUDE_SENSORS,
-      undefined,
+      ASK,
       this.collider,
     );
     if (hit) return found;
@@ -870,7 +903,7 @@ export class CharacterBody {
         return count < WEDGE_MAX_CONTACTS;
       },
       this.R.QueryFilterFlags.EXCLUDE_SENSORS,
-      undefined,
+      ASK,
       this.collider,
     );
     let best = -1;
@@ -980,7 +1013,7 @@ export class CharacterBody {
   private sweep(from: Vector3): { x: number; y: number; z: number } {
     this.feet.copy(from);
     this.pose();
-    this.controller.computeColliderMovement(this.collider, this.ask, this.R.QueryFilterFlags.EXCLUDE_SENSORS);
+    this.controller.computeColliderMovement(this.collider, this.ask, this.R.QueryFilterFlags.EXCLUDE_SENSORS, ASK);
     const m = this.controller.computedMovement();
     _moved.set(m.x, m.y, m.z);
     this.feet.add(_moved);
@@ -998,7 +1031,7 @@ export class CharacterBody {
     this.pose();
     this.controller.setUp(this.up);
     this.ask.set(by.x, by.y, by.z);
-    this.controller.computeColliderMovement(this.collider, this.ask, this.R.QueryFilterFlags.EXCLUDE_SENSORS);
+    this.controller.computeColliderMovement(this.collider, this.ask, this.R.QueryFilterFlags.EXCLUDE_SENSORS, ASK);
     const moved = this.controller.computedMovement();
     this.feet.x += moved.x;
     this.feet.y += moved.y;
@@ -1022,7 +1055,7 @@ export class CharacterBody {
       reach,
       true,
       this.R.QueryFilterFlags.EXCLUDE_SENSORS,
-      undefined,
+      ASK,
       this.collider,
     );
     return hit ? hit.time_of_impact : Infinity;
@@ -1118,7 +1151,7 @@ export class CharacterBody {
           return true;
         },
         this.R.QueryFilterFlags.EXCLUDE_SENSORS,
-        undefined,
+        ASK,
         this.collider,
       );
       if (deepest >= -PUSH_SLOP) return;
@@ -1180,7 +1213,7 @@ export class CharacterBody {
           return true;
         },
         this.R.QueryFilterFlags.EXCLUDE_SENSORS,
-        undefined,
+        ASK,
         this.collider,
       );
       const left = direction.length();
@@ -1231,7 +1264,7 @@ export class CharacterBody {
     const ray = (this._ray ??= new this.R.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 }));
     ray.origin = { x: _snapFrom.x, y: _snapFrom.y, z: _snapFrom.z };
     ray.dir = { x: -up.x, y: -up.y, z: -up.z };
-    const hit = this.physics.world.castRayAndGetNormal(ray, reach + this.rules.skin, true, this.R.QueryFilterFlags.EXCLUDE_SENSORS, undefined, this.collider);
+    const hit = this.physics.world.castRayAndGetNormal(ray, reach + this.rules.skin, true, this.R.QueryFilterFlags.EXCLUDE_SENSORS, ASK, this.collider);
     if (!hit || hit.normal.x * up.x + hit.normal.y * up.y + hit.normal.z * up.z < cosClimb) return null;
     return _snapFrom.x * up.x + _snapFrom.y * up.y + _snapFrom.z * up.z - hit.timeOfImpact;
   }
@@ -1247,18 +1280,31 @@ export class CharacterBody {
       reach,
       true,
       this.R.QueryFilterFlags.EXCLUDE_SENSORS,
-      undefined,
+      ASK,
       this.collider,
     );
   }
 
-  /** The capsule stood along up at her feet. */
+  /**
+   * The capsule stood along up at her feet. **Only written when it moved
+   * more than {@link POSE_STILL}**: a collider written is a collider moved, to
+   * the engine, and everything touching it is woken. A child standing still
+   * in the ball pit kept every ball awake for as long as she stood
+   * there, and so did one of the crowd wedged under the slide's mouth, her
+   * blocked walk trembling 0.16 mm to and fro every frame. So her collider
+   * keeps still through a tremble that small, and is at most that far from her
+   * feet — a fiftieth of the skin she keeps off everything.
+   */
   private pose(): void {
     this.upAt(this.feet.x, this.feet.y, this.feet.z, this.up);
     this.centre.copy(this.feet).addScaledVector(this.up, this.shape.height / 2);
     this.rotation.setFromUnitVectors(Y, this.up);
-    this.collider.setTranslation(this.centre);
-    this.collider.setRotation(this.rotation);
+    // `!(… <= …)`: never posed yet, the distance is NaN, and that writes.
+    if (!(this.centre.distanceToSquared(this.posedAt) <= POSE_STILL * POSE_STILL)) {
+      this.collider.setTranslation(this.centre);
+      this.collider.setRotation(this.rotation);
+      this.posedAt.copy(this.centre);
+    }
   }
 
   dispose(): void {
