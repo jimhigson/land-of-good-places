@@ -283,11 +283,42 @@ const BUDGETS: Readonly<Record<string, Scene>> = {
   // #792's list (sleepers, bush and treeline tiles, the dodgems' batch, the
   // boundary wall, flowers, tree lights, lamp posts), 1,512 triangles (2%)
   // more of them off the screen. Nothing new is drawn off it.
-  'rail race': { path: '/rail-race', clock: 2, space: '', riding: true, offDraws: 5, offTris: 72_698, headroom: 1 },
+  //
+  // **Re-measured on #895's park 5, with no headroom.** #895 (paving kept out
+  // of the ball pit) re-solved all sixteen parks, park 5 with them (restart
+  // 3), so the same park meshes stand somewhere else relative to these two
+  // rides' cameras again. Compared mesh by mesh, main's park 5 against
+  // #895's, both measured on SwiftShader with `MEASURE=1 OUT=` (off-screen
+  // triangles, main -> #895):
+  //
+  //   rail race, 5 draws / 72,698 -> 8 / 183,512. Most of it is the lamp
+  //   posts: each of the lamp's ten park-wide instanced meshes (nine parts and
+  //   the bulbs) is drawn with 79-80 of its 100 instances off the screen, where
+  //   on main's park it was 1 of 96 (724 -> 57,856). Then bush tiles 13,680
+  //   -> 28,620, the dodgems' batch 5,914 -> 15,738, fairy lights and bulbs 716 -> 14,902,
+  //   flower heads 2,576 -> 12,264, the race's own sleepers 13,428 -> 16,908;
+  //   treeline tiles fell 15,216 -> 4,328. The eight draws are partly visible
+  //   tiles and batches (bushes 2, scenery 3, the dodgems 1, fairy lights 1,
+  //   fairy bulbs 1) where main's five were treeline and tree tiles.
+  //   slide, 7 draws / 168,598 on main's park (ceiling 32 / 214,076, #792's)
+  //   -> 19 / 215,980: the water fight's batch 0 -> 12,644, lamp posts 26,408
+  //   -> 38,208, fairy bulbs and lights 6,386 -> 23,216 (5 draws), bushes
+  //   21,960 -> 27,540, tree-light bulbs 8,000 -> 13,040; the ball pit's balls
+  //   20,352 -> 12,672 and the stalls' batch 3,548 -> 0 fell. Its draw ceiling
+  //   comes down from #792's 32 to the 19 measured.
+  //
+  // None is built by code #895 touches (it moves paving and Sky Cruiser posts,
+  // and draws the ball pit's rim from layout.ts's constants): every offender
+  // is a park-wide instanced mesh, a tile or a static batch caught at the edge
+  // of the view. CI's SwiftShader measured the same two figures (run
+  // 49152900053, Checks shard 11). Lamp-post and sleeper tiling is still the
+  // ticket that would take most of it back.
+  'rail race': { path: '/rail-race', clock: 2, space: '', riding: true, offDraws: 8, offTris: 183_512, headroom: 1 },
   'sky cruiser': { path: '/sky-cruiser', clock: 2, space: '', riding: true, offDraws: 14, offTris: 184_936 },
   ferris: { path: '/ferris', clock: 2, space: '', riding: true, offDraws: 24, offTris: 302_884 },
-  // Re-measured on #792's park with no headroom: see the Rail Race's note above.
-  slide: { path: '/slide', clock: 2, space: '', riding: true, offDraws: 32, offTris: 214_076, headroom: 1 },
+  // Re-measured on #792's park, and again on #895's, with no headroom: see the
+  // Rail Race's notes above.
+  slide: { path: '/slide', clock: 2, space: '', riding: true, offDraws: 19, offTris: 215_980, headroom: 1 },
 };
 
 const at = (scene: Scene): string =>
