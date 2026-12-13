@@ -96,14 +96,15 @@ export const LANDING_RUN_ON = 2.6;
  * `theSlideMouthHasRoomToLand`).
  *
  * Measured, not chosen (#906): `scripts/physics/slide-ride.mts` rode the
- * giant slide down on all sixteen parks at 60 and 120 frames a second into the
- * 8 m pit, and the furthest any piece of her got from the mouth in the three
- * seconds after she touched down was 11.16 m (park 2, 60 fps; the rest 3.1 to
- * 10.6). Twelve leaves 0.84 m over that. In the 6 m pit the wall stopped her
- * short of where she would have got, and six rides of the thirty-two ended
+ * giant slide down at 60 and 120 frames a second into the 8 m pit, and the
+ * furthest any piece of her got from the mouth in the three seconds after she
+ * touched down was 11.16 m on the sixteen parks solved for the 6 m pit (park
+ * 2, 60 fps), and 12.36 m on the first parks solved for the 8 m one (park 4,
+ * 60 fps). Thirteen leaves 0.64 m over that. In the 6 m pit the wall stopped
+ * her short of where she would have got, and six rides of the thirty-two ended
  * past `BALL_PIT_RADIUS - PLAYER_RADIUS`, out over the rim.
  */
-export const SLIDE_LANDING_RUN = 12;
+export const SLIDE_LANDING_RUN = 13;
 
 /**
  * How high above the balls she is handed back, in metres.

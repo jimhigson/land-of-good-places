@@ -863,14 +863,14 @@ function doorPoses(centreLocal: number): Pose2[] {
 
 /**
  * **How far from the pit's middle the chute's mouth may stand**, furthest
- * first: a metre in from the floor's edge, then a metre at a time further in,
- * so long as she has {@link SLIDE_LANDING_RUN} of pit ahead of her to stop in
- * (#906) — 7, 6 and 5 m in the 8 m pit. The 6 m pit offered 5, 3.5 and 2,
- * and the two parks whose mouth stood 2 m from the middle were two of the five
- * that carried her out over the far rim (`scripts/physics/slide-ride.mts`, at
- * 60 and 120 frames a second).
+ * first: a metre in from the floor's edge, then half a metre at a time further
+ * in, so long as she has {@link SLIDE_LANDING_RUN} of pit ahead of her to stop
+ * in (#906) — 7, 6.5 and 6 m in the 8 m pit. The 6 m pit offered 5, 3.5 and
+ * 2, and the two parks whose mouth stood 2 m from the middle were two of the
+ * five that carried her out over the far rim (`scripts/physics/slide-ride.mts`,
+ * at 60 and 120 frames a second).
  */
-const MOUTH_RADII: readonly number[] = [1, 2, 3]
+const MOUTH_RADII: readonly number[] = [1, 1.5, 2]
   .map((back) => BALL_PIT_RADIUS - back)
   .filter((radius) => radius + BALL_PIT_RADIUS - PLAYER_RADIUS >= SLIDE_LANDING_RUN);
 

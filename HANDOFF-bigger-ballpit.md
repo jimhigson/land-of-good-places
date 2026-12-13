@@ -24,9 +24,12 @@ it in whenever it moves; once #895 is on main, merge main). Do not push to
   the pit must have the lawn from wall foot to floor edge within
   [-(depth-0.03), +(kerb-0.02)] of the middle's level. At R=8 only ~44% of park
   sites pass (planet curve alone drops 0.16 m at 8.65 m).
-- **`SLIDE_LANDING_RUN` = 12** (`slide/landing.ts`): max measured run from the
-  mouth 11.16 m (park 2, 60 fps, 8 m pit on old sites). `pitPoses` offers
-  mouths at R-1, R-2, R-3 (7, 6, 5) only if radius + R - PLAYER_RADIUS >= 12.
+- **`SLIDE_LANDING_RUN` = 13** (`slide/landing.ts`): max measured run from the
+  mouth 11.16 m (park 2, 60 fps, 8 m pit on old sites), then 12.36 m on new
+  park 4 (60 fps) — raised from 12 to 13 mid-solve (23:50). `pitPoses` offers
+  mouths at R-1, R-1.5, R-2 (7, 6.5, 6) only if radius + R - PLAYER_RADIUS >= 13.
+  Parks solved before the change with a mouth < 5.62 m out will be rejected by
+  the final validate and need one more `build:parks`.
 - Invariants: `theBallPitFloorStaysUnderTheLawn`, `theSlideMouthHasRoomToLand`,
   slide-finishes clause uses the pit's radius not a literal 6.
 - Lab `scripts/physics/slide-ride.mts`: LANDING json, `run`, `--trace`.
