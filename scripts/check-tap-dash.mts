@@ -136,7 +136,9 @@ const PINNED_JOURNEYS: readonly { readonly seed: number; readonly from: { x: num
     to: { x: 7.377701228771983, z: -56.38970915983121 },
     why:
       'with her pets, over the railway bridge at x 23-25: a kitten wedged at the bridge\'s foot hopped into her backpack, popped out 1.1 m from her, ' +
-      'then ran 29 m back after the waypoint its old route still held — 37.4 m behind her at arrival, 1/60 — until a companion forgot its route in the backpack',
+      'then ran 29 m back after the waypoint its old route still held — 37.4 m behind her at arrival, 1/60 — until a companion forgot its route in the backpack. ' +
+      'NB since the dash fixes of #901 her own run past the bridge no longer wedges the kitten, so this journey alone no longer reaches the backpack: ' +
+      'the route clearing was proven red/green on main\'s dash code (#901), and is not guarded here',
   },
   {
     seed: 9,
