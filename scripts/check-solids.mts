@@ -192,55 +192,56 @@ import { CharacterBody, DEFAULT_RULES } from '../src/physics/CharacterBody.ts';
  *   along the tops must find her hopped off.
  * - `tall-step` (park): her step made 1.0 m — clause 9 must find her walked up
  *   a face taller than `BUILDING_STEP_UP`.
- * - `low-step` (park): her step made 0.2 m — clause 9 must find her stopped
- *   dead at a face a step high, and clause 13 off a station's bench.
+ * - `low-step` (park, and line for clause 13): her step made 0.2 m — clause 9
+ *   must find her stopped dead at a face a step high, and clause 13 off a
+ *   station's bench.
  * - `clock-step` (park): her step 0.62 m on a fast frame and 0.2 m on a slow
  *   one — clause 9 must find a face that gets two answers.
  * - `spawn-highest` (park): a spawn asked from the highest thing over the
  *   spot, as it was — clause 10.
- * - `walled-tunnels` (park): a wall from the ground to the deck across both
+ * - `walled-tunnels` (line): a wall from the ground to the deck across both
  *   mouths of every tunnel — clause 12 must find her stopped under a bridge.
- * - `low-vault` (park): a solid ceiling under each tunnel's arch, 0.35 m under
+ * - `low-vault` (line): a solid ceiling under each tunnel's arch, 0.35 m under
  *   where her head reaches at the top of a jump — clause 12's standing jumps
  *   must find a ceiling under the drawn soffit.
- * - `train-ignores-her`, `train-ignores-pets`, `train-ignores-npcs` (park):
+ * - `train-ignores-her`, `train-ignores-pets`, `train-ignores-npcs` (line):
  *   the train no longer looking out for her, for her line, or for the crowd —
  *   clause 8 must find it run into each.
- * - `platform-holds-train` (park): her platform counted as the line — clause
+ * - `platform-holds-train` (line): her platform counted as the line — clause
  *   8's every-station case must find it never leaving a station she stands at.
- * - `pets-count-aboard` (park): her companion counted as standing while it
+ * - `pets-count-aboard` (line): her companion counted as standing while it
  *   rides beside her — clause 8's ride must find the train never leaving.
- * - `pets-stay-out` (park): no backpack — clause 8's ride must find her line
+ * - `pets-stay-out` (line): no backpack — clause 8's ride must find her line
  *   left on the track.
- * - `child-left-on-line` (park): the crowd never takes a child off the line —
+ * - `child-left-on-line` (line): the crowd never takes a child off the line —
  *   clause 8's child, let go, must find the train standing for them for good.
- * - `ghost-train` (park): the train's colliders on a slide's collision groups,
+ * - `ghost-train` (line): the train's colliders on a slide's collision groups,
  *   so her body passes through them — clause 13 must find her inside it.
- * - `frozen-train` (park): the train's colliders never posed again after
+ * - `frozen-train` (line): the train's colliders never posed again after
  *   clause 8 — clause 13 must find her walking through it where it has gone.
- * - `train-ignores-on-top` (park): the train blind to anybody higher than its
+ * - `train-ignores-on-top` (line): the train blind to anybody higher than its
  *   floor — clause 13 must find it leaving with her standing on it.
- * - `train-blind-mid-jump` (park): her height in the train's lookout taken
+ * - `train-blind-mid-jump` (line): her height in the train's lookout taken
  *   where she is drawn, not where she stands — clause 13's jumping on it must
  *   find it pulling away under her.
- * - `train-ignores-her-line` (park): her and her line out of the train's
+ * - `train-ignores-her-line` (line): her and her line out of the train's
  *   lookout — clause 13's drops beside it must find it moving while she is
  *   beside it.
- * - `no-hold` (park): the check's own hold on the train never told to it —
+ * - `no-hold` (line): the check's own hold on the train never told to it —
  *   the control on the hold itself: clause 13's drops must find it gone.
- * - `riders-ghosts` (park): a child riding with no body in the world —
+ * - `riders-ghosts` (line): a child riding with no body in the world —
  *   clause 13's riders are solid must find her inside one.
- * - `riders-push-her` (park): a rider in the crowd's push-apart again —
+ * - `riders-push-her` (line): a rider in the crowd's push-apart again —
  *   clause 13's riders are solid must find a shove from one.
- * - `put-down-in-train` (park): her put-down from a ride asked as a plain
+ * - `put-down-in-train` (line): her put-down from a ride asked as a plain
  *   placement, nowhere else — clause 13 must find a put-down leaving her inside
  *   the train.
- * - `soft-canopy` (park): the low canopy of clause 13's hop switched off as
+ * - `soft-canopy` (line): the low canopy of clause 13's hop switched off as
  *   she starts to hop, so her head goes through where it was — clause 13's hop
  *   must find her head through it.
- * - `low-canopy` (park): every station canopy built 1.2 m lower — clause 13
+ * - `low-canopy` (line): every station canopy built 1.2 m lower — clause 13
  *   must find a hat through it.
- * - `shove-throws` (park): the crowd's shove fifteen times as strong — clause
+ * - `shove-throws` (line): the crowd's shove fifteen times as strong — clause
  *   13's shove onto a station's bench must find her thrown clear.
  * - `enclosures-shut` (core): the 9 Dec ruling taken away — the five enclosures she
  *   may climb into are failures again, so the reptile house's clause must go red.
@@ -284,17 +285,25 @@ const NO_AIR_STEP = process.env['SOLIDS_NO_AIR_STEP'] === '1';
 const ONLY_SPACES = (process.env['SOLIDS_SPACES'] ?? '').split(',').map((word: string) => word.trim()).filter(Boolean);
 
 /**
- * **Which part of the check this run is: `--part=core` or `--part=park`** — or
- * every clause, with no `--part`. The chain runs the two as two steps, so that
- * each fits a CI shard on its own:
+ * **Which part of the check this run is: `--part=core`, `--part=park` or
+ * `--part=line`** — or every clause, with no `--part`. The chain runs the three
+ * as three steps, so that each fits a CI shard on its own:
  *
  * - `core` (`check:solids`): clauses 1, 3, 4a, 5, 7, and the census (4, with
- *   2, 6, 9 and 11 over what it reached) inside every building — the castle's
- *   floors, the hotel's rooms, the library, the reptile house.
- * - `park` (`check:solids-park`): the census of the park, with 2, 6, 9 and 11
- *   over what it reached and the jet pack's report; 10, 12, 8 and 13.
+ *   2, 6, 9, 11 and 14 over what it reached) inside every building — the
+ *   castle's floors, the hotel's rooms, the library, the reptile house.
+ * - `park` (`check:solids-park`): the census of the park, with 2, 6, 9, 11 and
+ *   14 over what it reached and the jet pack's report; and 10, the park's
+ *   roofs asked of a spawn.
+ * - `line` (`check:solids-line`): the railway — 12 (under its bridges), 8 and
+ *   13 (its train). None of the three asks anything of a census, so they are
+ *   the one cut that costs no second census.
+ *
+ * `park` and `line` were one part until 13 Dec 2026: 19m08s of a shard's 26m20s
+ * watchdog on main (run 49128913452: the census 8m07s, clause 2 3m58s, clause
+ * 9 2m44s, 8 and 13 3m51s), and a runner 1.2x slower ran it out (49132767836).
  */
-const PARTS = ['core', 'park'] as const;
+const PARTS = ['core', 'park', 'line'] as const;
 type Part = (typeof PARTS)[number];
 const PART_ASKED = process.argv.find((arg: string) => arg.startsWith('--part='))?.slice('--part='.length) ?? null;
 if (PART_ASKED !== null && !(PARTS as readonly string[]).includes(PART_ASKED)) {
@@ -303,7 +312,7 @@ if (PART_ASKED !== null && !(PARTS as readonly string[]).includes(PART_ASKED)) {
 }
 /** Does this run do `part`'s clauses? */
 const inPart = (part: Part): boolean => PART_ASKED === null || PART_ASKED === part;
-const STEP_OF: Readonly<Record<Part, string>> = { core: 'check:solids', park: 'check:solids-park' };
+const STEP_OF: Readonly<Record<Part, string>> = { core: 'check:solids', park: 'check:solids-park', line: 'check:solids-line' };
 
 let failures = 0;
 function say(ok: boolean, line: string): void {
@@ -2011,7 +2020,7 @@ let tunnelsOnLine: readonly { readonly from: number; readonly to: number }[] = [
  * owner); and a standing jump under the arch is capped by the drawn arch,
  * never by something under it.
  */
-if (inPart('park')) {
+if (inPart('line')) {
   console.log('\n12. TUNNELS — the line under every bridge, both ways:');
   const route = world.train.route;
   const bridges = world.train.bridges;
@@ -2215,7 +2224,7 @@ function walkAlong(camera: IsoCamera, dx: number, dz: number): typeof STILL_INPU
 }
 /** The first solid straight down at `(x, z)` from `from`: the floor a hand puts somebody on. */
 const floorAt = (x: number, z: number, from: number): number => physics.groundBelow(x, from, z, Math.max(4, from - terrainHeight(x, z) + 4))?.y ?? terrainHeight(x, z);
-if (inPart('park')) {
+if (inPart('line')) {
   // The census's girl out of the world, and the crowd and the train back in it.
   girl.body.setEnabled(false);
   crowdAndTrain(true);

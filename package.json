@@ -189,6 +189,7 @@
     "check:bridge-shell": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-bridge-shell.mts",
     "check:solids": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-solids.mts --part=core",
     "check:solids-park": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-solids.mts --part=park",
+    "check:solids-line": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-solids.mts --part=line",
     "sweep:gateway": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-gateway.mts",
     "sweep:park-pool": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-park-pool.mts",
     "check:seed-coverage": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-seed-coverage.mts",
