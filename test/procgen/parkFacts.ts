@@ -1559,6 +1559,9 @@ export interface ParkFacts {
     readonly pitRadius: number;
     /** How far the pit reaches from its middle as drawn — its rim's outer edge (`BALL_PIT_REACH`). */
     readonly pitReach: number;
+    /** The built chute's mouth, and the way it points there (world space, not normalised). */
+    readonly mouth: readonly [number, number, number];
+    readonly heading: readonly [number, number, number];
   };
   /**
    * Pairs of plot ids the manifest deliberately puts close together, so the
@@ -2923,6 +2926,8 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
       pitZ: BALL_PIT_Z,
       pitRadius: BALL_PIT_RADIUS,
       pitReach: BALL_PIT_REACH,
+      mouth: [mouth.x, mouth.y, mouth.z] as const,
+      heading: [heading.x, heading.y, heading.z] as const,
     };
   })();
 

@@ -208,7 +208,8 @@ import { TRAIN_MIN_TURN_RADIUS } from '../../src/world/train/turning.ts';
 // seeded — see the note on `PitCircle`. It takes the pit as an argument for
 // exactly this reason, so importing it here cannot fix the park's seed before
 // the harness sets `LGP_SEED`.
-import { LANDING_DROP, riderClearanceFromChute } from '../../src/world/slide/landing.ts';
+import { LANDING_DROP, SLIDE_LANDING_RUN, riderClearanceFromChute } from '../../src/world/slide/landing.ts';
+import { BALL_PIT_DEPTH, BALL_PIT_WALL_FOOT_RADIUS } from '../../src/world/building/ballPitSize.ts';
 // `railRace/trestleGeometry.ts` rather than `railRace/track.ts`, for the reason
 // the train imports give above: `track.ts` reaches `parkLayout.ts`, and a static
 // import of that into `test/` fixes the park's seed before the harness sets
@@ -2071,7 +2072,8 @@ function nearestOnTriangle(
 /**
  * **No drawn paving runs into the ball pit** — over its rim or into the hole
  * inside it, the pit's drawn reach (`BALL_PIT_REACH`, the rim's outer edge,
- * 6.55 m since the rim's tube came down to 0.15 m in #897).
+ * 6.55 m since the rim's tube came down to 0.15 m in #897, and 8.55 m since
+ * the pit grew to 8 m in #906).
  * Measured off the built `path-surface` and `path-kerb` triangles, so a
  * ribbon, its kerb, a junction apron and a door apron all count, exactly: the
  * nearest point of any of them to the pit's middle.
@@ -2131,6 +2133,126 @@ const pavingKeepsOutOfTheBallPit: Invariant = (facts) => {
     ? [
         `drawn paving (${by}) runs into the ball pit: ${nearest.toFixed(2)} m from its middle at ${fmt(at)}, ` +
           `inside its rim's ${pitReach.toFixed(2)} m`,
+      ]
+    : [];
+};
+
+/**
+ * **The ball pit's floor stays under the lawn round it, on every bearing.**
+ *
+ * The pit stands square to the planet and is sunk `BALL_PIT_DEPTH` into the
+ * lawn; the lawn round it rises and falls against its plane with the ground's
+ * waves and the planet's curve, and the wider the pit the further down the
+ * curve its rim reaches. Where the lawn dips under the floor's level, the
+ * floor — which reaches under the lawn past the wall's foot, so a steep tap
+ * cannot fall through a crack (`BALL_PIT_FLOOR_UNDER_LAWN`) — shows through
+ * the grass. In the 8 m pit (#906) on the 6 m pit's sites, five of the sixteen
+ * parks showed it (`scripts/physics/ball-pit.mts`, section 1, which this is,
+ * on every seed): the layout now puts the pit where the lawn is level enough
+ * (`ManifestEntry.level`), and this measures the pit that was built.
+ *
+ * Looking down the pit's own up from 2 m over it, every 0.15 m out to a metre
+ * past the wall's foot on 48 bearings, at the floor and the ground only:
+ * inside the foot the floor comes first, at its depth; outside it the ground,
+ * at the lawn's height.
+ */
+const theBallPitFloorStaysUnderTheLawn: Invariant = (facts) => {
+  const { pitX, pitZ } = facts.slideLanding;
+  if (!Number.isFinite(pitX) || !Number.isFinite(pitZ)) return [`the ball pit has no usable place to measure from: (${pitX}, ${pitZ})`];
+  const physics = facts.world.physics;
+  physics.flush();
+  const foot = new Vector3(pitX, terrainHeight(pitX, pitZ), pitZ);
+  const up = upAt(foot.x, foot.y, foot.z);
+  const e1 = new Vector3(1, 0, 0).addScaledVector(up, -up.x).normalize();
+  const e2 = new Vector3().crossVectors(up, e1);
+  const down = up.clone().negate();
+  const complaints: string[] = [];
+  let rays = 0;
+  let wrong = 0;
+  let floors = 0;
+  let grounds = 0;
+  for (let b = 0; b < 48; b += 1) {
+    const a = ((b + 0.5) / 48) * Math.PI * 2;
+    for (let r = 0; r <= BALL_PIT_WALL_FOOT_RADIUS + 1; r += 0.15) {
+      if (Math.abs(r - BALL_PIT_WALL_FOOT_RADIUS) < 0.03) continue; // on the edge itself, either is right
+      const from = foot.clone().addScaledVector(e1, Math.cos(a) * r).addScaledVector(e2, Math.sin(a) * r).addScaledVector(up, 2);
+      const hit = physics.world.castRay(
+        new physics.R.Ray(from, down), 4, true, physics.R.QueryFilterFlags.EXCLUDE_SENSORS, undefined, undefined, undefined,
+        (c) => /^(ball pit floor|ground)/.test(physics.infoOf(c)?.what ?? ''),
+      );
+      rays += 1;
+      const what = hit ? physics.infoOf(hit.collider)?.what ?? '?' : 'nothing';
+      const along = hit ? 2 - hit.timeOfImpact : Number.NaN;
+      const inside = r < BALL_PIT_WALL_FOOT_RADIUS;
+      let ok: boolean;
+      if (inside) {
+        ok = what === 'ball pit floor' && Math.abs(along + BALL_PIT_DEPTH) < 0.03;
+        if (ok) floors += 1;
+      } else {
+        const lawn = new Vector3(from.x, terrainHeight(from.x, from.z), from.z).sub(foot).dot(up);
+        ok = what === 'ground' && Math.abs(along - lawn) < 0.1;
+        if (ok) grounds += 1;
+      }
+      if (!ok) {
+        wrong += 1;
+        if (complaints.length < 6) {
+          complaints.push(
+            `looking down the ball pit at ${((a * 180) / Math.PI).toFixed(1)}°, ${r.toFixed(2)} m from its middle ` +
+              `(the wall's foot ${BALL_PIT_WALL_FOOT_RADIUS.toFixed(2)} m): ${what} at ${Number.isFinite(along) ? along.toFixed(3) : '—'} m ` +
+              `along its up, where ${inside ? `the floor should be at -${BALL_PIT_DEPTH}` : 'the lawn should be'}`,
+          );
+        }
+      }
+    }
+  }
+  process.stderr.write(
+    `  theBallPitFloorStaysUnderTheLawn: seed ${facts.seed}, ${rays} rays down the pit, ${floors} on its floor, ${grounds} on the lawn round it, ${wrong} wrong\n`,
+  );
+  if (floors === 0 || grounds === 0) complaints.push(`the rays found ${floors} on the pit's floor and ${grounds} on the lawn — this measured nothing`);
+  if (wrong > 6) complaints.push(`…and ${wrong - 6} more of the ${rays} rays`);
+  return complaints;
+};
+
+/**
+ * **The giant slide's mouth has room ahead of it for her to stop in the balls.**
+ *
+ * Once she flies out of the chute's mouth, the balls and the padded floor
+ * under them take up to {@link SLIDE_LANDING_RUN} to stop her — measured riding
+ * all sixteen parks at 60 and 120 frames a second (`scripts/physics/slide-ride.mts`,
+ * #906). So along the way the built mouth points, the pit must reach that far
+ * ahead of it to `pitRadius - PLAYER_RADIUS` from its middle, where all of her
+ * is still in the balls. In the 6 m pit, mouths 2 m from the middle had 5.4 m
+ * and carried her out over the far rim.
+ *
+ * Measured in the pit's own plane (it stands square to the planet), off the
+ * built chute's mouth and its heading there, never off `pitPoses`.
+ */
+const theSlideMouthHasRoomToLand: Invariant = (facts) => {
+  const { pitX, pitZ, pitRadius, mouth, heading } = facts.slideLanding;
+  if (![pitX, pitZ, pitRadius, ...mouth, ...heading].every(Number.isFinite)) {
+    return [`the slide's landing could not be measured: pit (${pitX}, ${pitZ}) ${pitRadius} m, mouth (${mouth.join(', ')}), heading (${heading.join(', ')})`];
+  }
+  const foot = new Vector3(pitX, terrainHeight(pitX, pitZ), pitZ);
+  const up = upAt(foot.x, foot.y, foot.z);
+  const d = new Vector3(...mouth).sub(foot);
+  d.addScaledVector(up, -d.dot(up));
+  const h = new Vector3(...heading);
+  h.addScaledVector(up, -h.dot(up));
+  if (h.lengthSq() < 1e-12) return [`the slide's mouth at ${fmt([mouth[0], mouth[2]])} points straight down the pit's up — no way to measure what is ahead of it`];
+  h.normalize();
+  const inTheBalls = pitRadius - PLAYER_RADIUS;
+  // Along the heading from the mouth to the circle of `inTheBalls`: |d + t h| = inTheBalls.
+  const along = d.dot(h);
+  const disc = along * along - (d.lengthSq() - inTheBalls * inTheBalls);
+  const room = disc < 0 ? 0 : Math.max(0, -along + Math.sqrt(disc));
+  process.stderr.write(
+    `  theSlideMouthHasRoomToLand: seed ${facts.seed}, the mouth ${d.length().toFixed(2)} m from the pit's middle, ` +
+      `${room.toFixed(2)} m of pit ahead of it to ${inTheBalls.toFixed(2)} m out (needs ${SLIDE_LANDING_RUN})\n`,
+  );
+  return room < SLIDE_LANDING_RUN
+    ? [
+        `the ginormous slide's mouth stands ${d.length().toFixed(2)} m from the ball pit's middle with ${room.toFixed(2)} m of pit ahead of it ` +
+          `to ${inTheBalls.toFixed(2)} m out — she needs ${SLIDE_LANDING_RUN} m to stop in the balls`,
       ]
     : [];
 };
@@ -5175,9 +5297,9 @@ const theGinormousSlideIsRideable: Invariant = (facts) => {
   if (!pit) complaints.push('there is no ball pit for the ginormous slide to land in');
   else {
     const missed = Math.hypot(last[0] - pit.x, last[2] - pit.z);
-    // BALL_PIT_RADIUS is 6; the plot's bounding radius is larger than the pit
-    // itself, so the pit's own radius is what "lands in the balls" means.
-    if (missed > 6) {
+    // The plot's bounding radius is larger than the pit itself, so the pit's
+    // own radius is what "lands in the balls" means.
+    if (missed > facts.slideLanding.pitRadius) {
       complaints.push(
         `the ginormous slide ends ${missed.toFixed(1)} m from the middle of the ball pit ` +
           `at ${fmt([last[0], last[2]])} — it should end in the balls`,
@@ -14505,6 +14627,8 @@ const INVARIANTS: readonly (readonly [string, Invariant])[] = [
   ['the drawn paving runs from the gate all the way to every door', drawnPavingReachesEveryDoor],
   ['no drawn paving lies under a building, a booth or the boundary wall', noDrawnPavingUnderASolid],
   ['no drawn paving runs into the ball pit', pavingKeepsOutOfTheBallPit],
+  ["the ball pit's floor stays under the lawn round it", theBallPitFloorStaysUnderTheLawn],
+  ["the giant slide's mouth has room ahead of it to land in the balls", theSlideMouthHasRoomToLand],
   ['no drawn paving lies outside the park', noDrawnPavingOutsideThePark],
   ["no drawn paving lies inside the railway's fences unless a bridge carries it", noDrawnPavingInTheRailCorridor],
   ["every keychain keyring's stand point is standable and reachable", keychainStallStandIsUsable],
