@@ -240,3 +240,11 @@ Ask: paving keeps out of the pit's footprint + a small margin, nudged at placeme
   - CI on 00a0857b2: shard 1 red on check:flat-primitives (feet-top offset dotted with up, now flat-ok) + shard 20.
   - Head still red locally on 'standing on it' carriage 2 near rim at Sunny Side: stopped at side 1.01 (platform edge)
     during the step-off in the full run, fine in the targeted TRACE_STAND run. Tracing with pet positions (trace10).
+- ba5fc57f0 (14 Dec): local check:solids-line exit 0 (26 pass, 0 fail) and on main's park 5 exit 0. Last cause:
+  a child of the crowd boarding beside carriage 2 stood on the platform edge below her for ~1 s as she stepped off;
+  the step-off now waits and retries (up to 3, a second apart) and names whom she waited for.
+  Controls on the final check: train-ignores-pets exit 1 (her line: stops -19.48 m short), train-blind-mid-jump
+  exit 1 (jumping: moved 3.13 m), train-ignores-on-top exit 1 (standing, jumping, drops). shard-1 exit 0, build 0.
+  Side findings NOT fixed: perch hang (held in air on an edge, supported, no slide); a drop into the engine/carriage-1
+  gap can hang in the air for 7+ s on the old engine too (TRACE_SLOT, TRACE_BACK=4.01, TRACE_LATERAL=0);
+  stairs-slopes.mts red on HEAD (0.5 m risers down).
