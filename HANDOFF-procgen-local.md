@@ -187,3 +187,20 @@ Ask: paving keeps out of the pit's footprint + a small margin, nudged at placeme
   (STEER 60/12) does not fix it; 1/120 s substeps do not fix it. TUMBLE_DAMPING 4 -> 10 held all six failing
   cases (worst 52 deg). Sweep of 16 parks x {60,120} + jittered rates running with XT=10 (scratch
   scripts/physics/slide-turn.scratch.mts; SlideBody.ts constants temporarily env-overridable XS/XD/XT — REVERT).
+- be6a82f68 (pushed) slide fix: TUMBLE_DAMPING 4 -> 10, now SLIDE_TUNING.tumble; scripts/physics/slide-ride.mts measures
+  feet-first (fails when head first > 0.25 s at a stretch; control --tumble=4 --fps=60 park 5 = 3.07 s, exit 1).
+  check:slide-rider exit 0 with 8/10/12. Sweep (44 rides, damping 10): no ride over 55 deg.
+  Side-found, NOT fixed: park 5 at 60 fps (damping 10) left the mouth, came back within the chute's line, the
+  'thrown out' path ended the ride and put her down in the pile: balls thrown 815 m (SlideBody.out is not latched).
+  Old damping also flings balls (133 m, park 5 at 60). Main's parks 4 and 9 at 60 fps overshoot the pit (11.0, 8.9 m).
+- CI on 85510ec: only Checks shards 2 (slide-rider, fixed in be6a82f) and 20 red; Procgen invariants green.
+- Shard 20 = check:solids --part=line on park 5 (never reached before: collider-fit ahead of it in the chain was red).
+  Main passes it locally; ours exit 1 on 3 clauses:
+  - 'her line on the line: none of her 0 companions': standOnLine teleports her to the line's middle; formUpBehind's
+    first 0.15 m step is on the line (offLimits) on every bearing, so all three companions wait in her backpack, and a
+    waiting companion never pops out onto the railway (ParadeMember offLimitsAt). On main's start they were out.
+  - 'standing on it: carriage 2 (top 1.06) at Sunny Side NOT on it': put at (-39.11,-3.29,-18.64), 0.5 s later
+    ungrounded at (-39.06,-3.36,-18.58), ground none, and still there 20 s on (wedged? Kiko rides carriage 2 there).
+  - 'jumping on it': the train moved 0.65 m while she jumped on the engine (top 2.40); the two carriage spots after
+    it were then stale -> 'NOT on it'. Hypothesis being traced: ParkTrain.nearLine measures lateral/height in world
+    xz/y, so mid-jump under a leaning up she reads as off the line (scratch scripts/check-solids-line.scratch.mts).
