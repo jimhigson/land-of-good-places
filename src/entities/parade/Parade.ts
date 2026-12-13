@@ -881,6 +881,15 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
         // Out again only where its place is: on the line she has walked, not
         // past its end (`catchUpAfterTeleport`).
         member.placeWalkedOut = !this.aimAtLine(member) || member.offset <= this.trail.length;
+        // **And the walk it was on is forgotten.** It pops out at its place,
+        // somewhere else entirely, and must plan from there: kept, the route
+        // was replayed from its first unwalked waypoint — back where it was
+        // stuck. check:tap-dash, 13 Dec 2026, seed 5's 191.5 m dash with her
+        // pets: a kitten wedged at the foot of a railway bridge hopped into
+        // her backpack, popped out 1.1 m from her, then ran 29 m back to the
+        // bridge's foot after its old waypoint, and was 37.4 m behind her
+        // when she arrived.
+        this.routes.get(member.uid)?.clear();
       }
       else member.followsLine = this.aimAt(member, dt) && member.offset <= this.trail.length;
       // Out of anybody's way first: where it stands aside is where it aims.
