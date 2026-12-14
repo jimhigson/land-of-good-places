@@ -51,6 +51,8 @@ export async function slideRider(
   const { PLAYER_RADIUS } = await import('../../src/core/constants.ts');
   const { IsoCamera } = await import('../../src/core/IsoCamera.ts');
   const { Raycaster, Box3, Quaternion } = await import('three');
+  const { TRACKSIDE_TILT_CEILING } = await import('../../src/world/slide/cameras.ts');
+  const { upAt } = await import('../../src/world/terrain.ts');
   type InteriorControls = import('../../src/world/building/Building.ts').InteriorControls;
 
   // **Not `park-harness`'s `inertInteriorControls`.** That one throws on every
@@ -552,6 +554,11 @@ export async function slideRider(
    * worst is 0.217°/frame. Half a degree is still slower than
    * the pan itself at closest approach (~1.4°/frame), so a roll this clause lets
    * through is never the thing a child notices first.
+   *
+   * Since the pictures were stood upright (December 2026) the plan holds each
+   * one to `TRACKSIDE_ROLL_CEILING`, 20°/s, against her planned path; this is
+   * the real body's ride, which wanders off that path up the trough's walls, and
+   * the ten degrees a second between the two are its allowance for that.
    */
   const TRACKSIDE_ROLL_PER_FRAME = 0.5;
 
@@ -909,7 +916,28 @@ export async function slideRider(
     let worstTracksideRoll = 0;
     let worstTracksideRollAt = -1;
     let worstChaseRoll = 0;
+    let worstTracksideTilt = 0;
+    let worstTracksideTiltAt = -1;
+    let tracksideFrames = 0;
     const rollDelta = new Quaternion();
+    const planetUp = new Vector3();
+    const pictureRight = new Vector3();
+    const pictureTop = new Vector3();
+    // **Which way up is the picture?** Every trackside frame, the planet's up at
+    // the eye against the top of the picture (Jim, riding park 2: "why does the
+    // camera go on its side at the end of that run?" — 178° off, then).
+    for (let i = 0; i < shotEye.length; i += 1) {
+      if (shotIsTrackside[i] !== true) continue;
+      tracksideFrames += 1;
+      upAt(shotEye[i]!.x, shotEye[i]!.y, shotEye[i]!.z, planetUp);
+      pictureRight.set(1, 0, 0).applyQuaternion(shotTurn[i]!);
+      pictureTop.set(0, 1, 0).applyQuaternion(shotTurn[i]!);
+      const tilt = (Math.abs(Math.atan2(planetUp.dot(pictureRight), planetUp.dot(pictureTop))) * 180) / Math.PI;
+      if (tilt > worstTracksideTilt) {
+        worstTracksideTilt = tilt;
+        worstTracksideTiltAt = i;
+      }
+    }
     let withinBeat = 0;
     for (let i = 1; i < shotEye.length; i += 1) {
       // Within a beat only. The cut BETWEEN beats is a deliberate hard cut with
@@ -979,10 +1007,24 @@ export async function slideRider(
       complaints.push(
         `a trackside picture rolled ${worstTracksideRoll.toFixed(2)}° about its own centre in one ` +
           `frame (frame ${worstTracksideRollAt}), against ${TRACKSIDE_ROLL_PER_FRAME}° allowed — the ` +
-          'image is turning over as she passes, which reads as the camera falling. The pan axis in ' +
-          '`slide/cameras.ts` (`panAxisFor`) is what keeps it steady',
+          'image is turning over as she passes, which reads as the camera falling. The lean ' +
+          '`slide/cameras.ts` plans (`leanFor`), and the eyes it refuses, are what keep it steady',
       );
     }
+    const tiltCeiling = (TRACKSIDE_TILT_CEILING * 180) / Math.PI;
+    if (tracksideFrames === 0) {
+      complaints.push('no trackside frame was ridden, so which way up its pictures are was never asked');
+    } else if (!(worstTracksideTilt <= tiltCeiling + 1e-6)) {
+      complaints.push(
+        `a trackside picture stood ${worstTracksideTilt.toFixed(2)}° off upright (frame ` +
+          `${worstTracksideTiltAt}), against ${tiltCeiling.toFixed(1)}° allowed — the park is on its ` +
+          'side in the picture. `slide/cameras.ts` pans about the planet\'s up at the eye (`aimTrackside`)',
+      );
+    }
+    write(
+      `  which way up: trackside worst ${worstTracksideTilt.toFixed(2)}° off the planet's up over ` +
+        `${tracksideFrames} frames (allowed ${tiltCeiling.toFixed(1)})\n`,
+    );
     write(
       `  the shot's roll: trackside worst ${worstTracksideRoll.toFixed(3)}°/frame (allowed ` +
         `${TRACKSIDE_ROLL_PER_FRAME}), chase worst ${worstChaseRoll.toFixed(3)}°/frame (banks with the ` +
