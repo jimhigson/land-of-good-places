@@ -203,6 +203,45 @@ once; kill everything by PID. Do not merge; Jim approves the preview.
 - Landing re-shot at head (park 2, dev server): unchanged — scratchpad
   bp/deep/landing-head/2/sheet-head2-small.jpg.
 
+## Coordinator's third brief (14 Dec, late night)
+1. KICK must read as a spray from the game camera, prod build, sheet every
+   0.1 s: dozens of balls well above her head, arcing out. Real impulses.
+2. LANDING VIEW: wait for the coordinator to say fix/slide-cameras-upright is
+   finished, merge it in (do NOT edit cameras.ts), then shoot the landing at
+   1x and 0.25x from the game camera, prod build, parks 2/5/9: every frame
+   upright; leave mouth, hit heap, splash, slow, rest, get up.
+
+## Done (14 Dec, late night) — 1e895a968 .. (PR #918)
+- 1e895a968 KICK as a spray. Root cause of the weak kick: 43 balls each at
+  its own random speed, nearest hardest, so they rammed each other and the
+  heap and stopped 0.5 m on (median). Now a fan 3.5 m long, 0.8 -> 2.5 m
+  half-width, every ball given the velocity of where it lay (along 3 -> 7
+  with distance, up 7 -> 13 with height, aside +-2.5 at the fan's edge,
+  15 % jitter): a field that only spreads, so nothing catches anything.
+  Park 2: 144 kicked, 105 over her hat; park 9: 110 / 70.
+- 00e573447 check:ball-pit: 24+ balls a metre over the top of her (mesh
+  bounds, 2.12 m) at the end of 6+ of the first 10 tenths. Proved red on the
+  OLD kick, park 2: tenths 0 5 13 16 21 22 21 20 19 19, FAIL. (At her top
+  rather than a metre over, the old kick passed, so the bar is a metre up.)
+  New kick, all 16 parks: 8-9 of 10 tenths, peaks 59 (park 9) .. 108.
+- d42009f6f heap sleep fix, found by the 16-park run (park 10 part 3 red,
+  1280 mm into the floor). bringHome(settle) -> restAll -> sleepAll after two
+  full-frame steps left ball 125 (lying on the floor) marked asleep AND
+  falling through it; 162 more followed. Now restAll ends in sleepHeap()
+  (sleep + microstep, twice — same as fitToWorld). All 16 parks green.
+- Prod-build shots: scratchpad bp/deep/spray/shoot-spray.mjs drives a
+  VIRTUAL CLOCK (init script owns rAF + performance.now after the park is
+  up), so frames are exact 1/60 s steps however slow headless GL is. No
+  window.game needed: /spawn?seed=N&pos=x,y,z&facing=deg (from
+  scratch-kick/where.mts in bp/deep/spray), wait for "Kick balls", press E.
+  Sheets: bp/deep/spray/kick-p2-away-sheet.jpg, kick-p2-across-sheet.jpg,
+  kick-p9-away-sheet.jpg (park 9: the slide's ladder hides part of it).
+- Scratch probes must NOT live in the worktree's scripts/ during a check
+  run: check:flat-primitives scans untracked files too (red, 7 sites).
+
 ## Next
+- Wait for the coordinator: fix/slide-cameras-upright finished -> merge it
+  in, then the landing shots (item 2 above). The shooter above does 0.25x by
+  stepping 1-2 frames per shot.
 - PR #918 waits for Jim's yes on the preview. Do not merge.
 - Remove worktree bp-main-control (clean, detached on origin/main).
