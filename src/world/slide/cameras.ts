@@ -1212,6 +1212,34 @@ export function momentsHidden(
 }
 
 /**
+ * **Would this thing, as drawn, hide her from any of these trackside
+ * cameras?** — on any frame she spends in any trackside beat, by the one
+ * description of a sight line, {@link momentsHidden}.
+ *
+ * What the slide's legs are stood clear of (`procgen/world/slide/legs.ts`),
+ * against the shots planned past the chute alone: a leg that hides her from
+ * none of those eyes changes none of them when the shots are planned again
+ * past the chute *and* its legs, so the eyes the game stands are the eyes the
+ * slide's plan-time judge measured.
+ */
+export function tracksideHiddenBy(
+  shots: readonly SlideShot[],
+  curve: RideCurve,
+  speed: number,
+): (thing: Object3D) => boolean {
+  const sight = new Raycaster();
+  const watched: { readonly eye: Vector3; readonly moments: readonly RiderMoment[] }[] = [];
+  for (const shot of shots) {
+    if (shot.kind !== 'trackside' || !shot.eye) continue;
+    watched.push({ eye: shot.eye, moments: ridersEveryFrame(curve, shot.from, shot.to, speed) });
+  }
+  return (thing) => {
+    thing.updateMatrixWorld(true);
+    return watched.some(({ eye, moments }) => momentsHidden(sight, eye, moments, thing, true) > 0);
+  };
+}
+
+/**
  * **How many steps the park's trackside clause cuts a beat into** to find how
  * little of the frame she fills — 41 moments, twice the placer's
  * {@link BEAT_SAMPLES}. The finer sweep is what makes the clause the harder of

@@ -72,8 +72,12 @@ export interface ParkSolver {
   bridgeFootprints(crossings: readonly LevelCrossing[], real: RealWorldQuery): PlannedFootprint[];
   /** Where a ferris wheel rider steps off. */
   ferrisExit(): FerrisExit;
-  /** Where the slide's legs stand. */
-  slideLegs(points: readonly Vector3[], isClear: (x: number, z: number, radius: number) => boolean): SlideLeg[];
+  /** Where the slide's legs stand: on clear ground, and out of every trackside camera's way. */
+  slideLegs(
+    points: readonly Vector3[],
+    isClear: (x: number, z: number, radius: number) => boolean,
+    hidesHer: (leg: SlideLeg) => boolean,
+  ): SlideLeg[];
   /** Where the Sky Cruiser's pylons stand. */
   cruiserPylons(
     route: RailSampler,

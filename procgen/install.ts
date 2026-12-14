@@ -23,6 +23,6 @@ installParkSolver({
   desirePaths: (view) => layDesirePaths(view),
   bridgeFootprints: searchBridgeFootprints,
   ferrisExit: () => recordBuilt('ferrisExit', planFerrisExit()),
-  slideLegs: (points, isClear) => recordBuilt('slideLegs', planSlideLegs(points, isClear)),
+  slideLegs: (points, isClear, hidesHer) => recordBuilt('slideLegs', planSlideLegs(points, isClear, hidesHer)),
   cruiserPylons: (route, isClear, clearTreesNear) => recordBuilt('pylons', planCruiserPylons(route, isClear, clearTreesNear)),
 });

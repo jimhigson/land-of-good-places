@@ -39,6 +39,14 @@ import { FOOT_RADIUS, type SlideLeg } from '../../../src/world/slide/supports';
  * - **Block the walking network**, which is the coaster's pylon rule and its
  *   hard-won lesson: a 0.32 m post inflates past a lane's half-width in the
  *   nav lattice, and one placed in a gap between plots pinches it shut.
+ * - **Stand between a trackside camera and her** (`hidesHer`). The chute
+ *   loops back over the ball pit on some parks, and a leg holding it up there
+ *   can stand right in the landing shot: on park 5 one stood 12 m out along the
+ *   mouth's heading, 1.2 m off her line, and hid her flight into the balls for
+ *   74 of the shot's 150 frames (parks 0, 1 and 6: 16, 23, 20). Asked of the
+ *   cameras as planned past the chute alone — so they are the cameras the
+ *   game stands, since a leg that hides her from none of them changes none of
+ *   them.
  */
 
 /** The two plots this ride spans. See the pinch test in {@link planSlideLegs}. */
@@ -124,6 +132,8 @@ const PATH_CLEARANCE = 2.8;
 export function planSlideLegs(
   chute: readonly Vector3[],
   isClear: (x: number, z: number, radius: number) => boolean,
+  /** Would this leg, as drawn, stand between a trackside camera and her? */
+  hidesHer: (leg: SlideLeg) => boolean,
 ): SlideLeg[] {
   // Arc length along the chute, so spacing means metres of ride rather than
   // metres of straight line — the difference is large on a curve this tight.
@@ -195,7 +205,10 @@ export function planSlideLegs(
           Math.hypot(point.x - placed.x, point.z - placed.z) < 2 * FOOT_RADIUS + WALKABLE_GAP,
       );
       if (crowds) continue;
-      legs.push({ x: point.x, z: point.z, ground, top: point.y });
+      const leg = { x: point.x, z: point.z, ground, top: point.y };
+      // Last, being the dearest: a few hundred rays at the post.
+      if (hidesHer(leg)) continue;
+      legs.push(leg);
       break;
     }
   }

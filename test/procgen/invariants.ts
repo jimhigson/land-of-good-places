@@ -6247,9 +6247,11 @@ const theSlideTracksideCamerasCanSeeTheRide: Invariant = (facts) => {
     if (camera.blocked > 0) {
       complaints.push(
         `the trackside camera on beat ${camera.beat}, at (${camera.eye[0].toFixed(1)}, ` +
-          `${camera.eye[1].toFixed(1)}, ${camera.eye[2].toFixed(1)}), cannot see the chute ` +
+          `${camera.eye[1].toFixed(1)}, ${camera.eye[2].toFixed(1)}), cannot see her ` +
           `for ${camera.blocked} of ${camera.samples} samples across its own beat — the ` +
-          'chute or the castle is in the way. If it is the near hand-rail, the elevation ' +
+          'chute, one of its legs or the castle is in the way (`Building.slideSightBlockers`; ' +
+          'a leg should have been stood out of the way, `procgen/world/slide/legs.ts`). ' +
+          'If it is the near hand-rail, the elevation ' +
           'in `slide/cameras.ts` is too shallow: the sweep recorded there puts the ' +
           'threshold at 50°',
       );

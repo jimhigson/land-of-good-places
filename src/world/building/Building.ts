@@ -18,9 +18,9 @@ import {
   type CastleFloor,
 } from './floors';
 import { GIANT_SLIDE_SPEED, SLIDE_PLAN } from '../slide/plan';
-import { buildSlideSupports, type SlideLeg } from '../slide/supports';
+import { buildSlideSupports, drawSlideSupports, type SlideLeg } from '../slide/supports';
 import { decideBuilt } from '../prebuilt/built';
-import { planSlideShots, SlideShotDirector, type SlideShot } from '../slide/cameras';
+import { planSlideShots, SlideShotDirector, tracksideHiddenBy, type SlideShot } from '../slide/cameras';
 import {
   emptyRiderBody,
   petSeatOnSlide,
@@ -1137,18 +1137,38 @@ export class Building implements GameSystem {
     // from the park file: by then everything pending in the world was built
     // already in its place (the garden, the plots, the chute, the door frame),
     // so the early build this question forces builds nothing out of place.
-    this.slideLegs = decideBuilt('slideLegs', (solver) =>
-      solver.slideLegs(SLIDE_PLAN.points, (x, z, radius) => {
-        physics.flush();
-        return physics.standsClear(
-          { radius, height: Math.max(2 * radius, SLIDE_LEG_CLEAR_HEIGHT) },
-          x,
-          terrainHeight(x, z) + SLIDE_LEG_CLEAR_LIFT,
-          z,
-          { people: false, exclude: this.slideSolid.collider },
-        );
-      }),
-    );
+    //
+    // **And out of every trackside camera's way**: the cameras as planned past
+    // the chute alone, which are then the very cameras planned past the chute
+    // and its legs below, since a leg that hides her from none of them changes
+    // none of them — and the ones the slide's plan-time judge measured.
+    const slideCentre = { x: BUILDING_CENTRE_X, z: BUILDING_CENTRE_Z };
+    this.slideLegs = decideBuilt('slideLegs', (solver) => {
+      const hidesHer = tracksideHiddenBy(
+        planSlideShots(this.ginormousSlide, slideCentre, this.ginormousSlide.group, GIANT_SLIDE_SPEED),
+        this.ginormousSlide,
+        GIANT_SLIDE_SPEED,
+      );
+      return solver.slideLegs(
+        SLIDE_PLAN.points,
+        (x, z, radius) => {
+          physics.flush();
+          return physics.standsClear(
+            { radius, height: Math.max(2 * radius, SLIDE_LEG_CLEAR_HEIGHT) },
+            x,
+            terrainHeight(x, z) + SLIDE_LEG_CLEAR_LIFT,
+            z,
+            { people: false, exclude: this.slideSolid.collider },
+          );
+        },
+        (leg) => {
+          const post = drawSlideSupports([leg]);
+          const hidden = hidesHer(post);
+          for (const each of post.children) (each as Mesh).geometry.dispose();
+          return hidden;
+        },
+      );
+    });
     // At park level, not under the castle's plot — the ride spans two plots and
     // its legs stand in the park between them. See `buildSlideSupports`.
     this.slideSupports = buildSlideSupports(this.slideLegs, physics);
@@ -1174,7 +1194,7 @@ export class Building implements GameSystem {
     this.slideShots = new SlideShotDirector(
       planSlideShots(
         this.ginormousSlide,
-        { x: BUILDING_CENTRE_X, z: BUILDING_CENTRE_Z },
+        slideCentre,
         // The chute and its legs as **built**, so the placement search probes
         // the real geometry it has to see past rather than a model of it.
         [this.ginormousSlide.group, this.slideSupports],
