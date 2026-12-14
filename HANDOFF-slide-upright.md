@@ -104,13 +104,19 @@ clean there. Not CI-gated (CI rides seed 5). Reported, not fixed.
   with `LGP_SEEDS=5 pnpm run build:parks` (validates + re-stamps, no solve).
 - A wider landing-eye search was tried and DROPPED: with main's legs no eye
   within 30 m sees her past chute + legs (the "found" eye was the fallback).
-  Planning past the castle too was tried: castle hides nothing on any park, and
-  it tripled plan time; dropped. Kept: every-frame landing standoff in the
-  plan's try loop (cameras.ts).
-- validate:parks all 16 running (scratch validate-all-final.txt).
+  Planning past the castle too was tried and dropped: the park clause already
+  refuses any chosen eye the castle hides, so it bought nothing. Kept:
+  every-frame landing standoff in the plan's try loop (cameras.ts).
+- validate:parks all 16: 15 accepted, 5 refused only by the manifest guard
+  (file sha). Proven the solver's own: park-file-probe `solve` at restart 7
+  under this source == parks/5.json decision for decision; digests
+  af168a22bfe9ee84 / 1a236b13c9009940 both. Stamped with stampManifestLine
+  (c84a369ad); validate seed 5 accepted 119 s. build:parks can't: it re-solves
+  from restart 0 and lands on restart 3.
+- measure:slide-upright: only park 5 changed, 0.3 deg / 14.9 deg/s.
 
 ## Still to do
-re-stamp 5; rider on 5 (CI seed); frames every 0.2 s on main's park 5
+rider on 5 (CI seed); red re-run seed 5; frames every 0.2 s on main's park 5
 (replace fine5); re-measure table row 5; check + test:procgen + build; PR
 (draft ok); preview /slide?seed=2; report to coordinator with frames. Nothing
 visible merges until Jim says yes. Don't edit src/procgen/test while a
