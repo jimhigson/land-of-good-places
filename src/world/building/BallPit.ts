@@ -351,7 +351,20 @@ export class BallPit {
     // The wall and its rim, exactly as high as they are drawn, and solid to
     // everyone: the balls are kept in by them and go over them if thrown hard
     // enough, and a child steps over them ({@link BALL_PIT_RIM_TOP}).
-    const wall = colliderFor(R, drawnPieces([this.wall, this.rim]), 'mesh');
+    //
+    // Closed underneath (`wallUnderside`), so it is a solid with an inside,
+    // as drawn. The drawing leaves its underside out because nobody can see
+    // it — it lies on the floor's top, and drawing it there would be two faces
+    // in one plane — but a shell open along its foot is not the thing drawn:
+    // a line run in under its foot met the back of its sloping inside as if
+    // that were its outside. That was `check:collider-fit` on park 1,
+    // reading the wall 0.17 m off its drawing where collider and drawing
+    // agree to the millimetre on every line across them.
+    const wall = colliderFor(
+      R,
+      [...drawnPieces([this.wall, this.rim]), { geometry: wallUnderside(), matrix: this.wall.matrixWorld.clone() }],
+      'mesh',
+    );
     if (wall) this.bowl.push(physics.addStatic(wall, 'ball pit wall'));
 
     // Down, in the world: the pit's own. A ball never gets far enough from it
@@ -774,12 +787,7 @@ function wallGeometry(): BufferGeometry {
   const top = BALL_PIT_WALL_TOP_RADIUS;
   const positions: number[] = [];
   const normals: number[] = [];
-  // Corners as `CylinderGeometry` lays them (the first on +Z), so the faces
-  // stand where the cone's did and where the lawn's hole was cut.
-  const at = (r: number, k: number, y: number): [number, number, number] => {
-    const theta = (k / sides) * Math.PI * 2;
-    return [r * Math.sin(theta), y, r * Math.cos(theta)];
-  };
+  const at = wallCorner;
   const radial = (k: number): [number, number] => {
     const theta = (k / sides) * Math.PI * 2;
     return [Math.sin(theta), Math.cos(theta)];
@@ -823,6 +831,37 @@ function wallGeometry(): BufferGeometry {
   geometry.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
   geometry.setAttribute('normal', new BufferAttribute(new Float32Array(normals), 3));
   geometry.computeBoundingSphere();
+  return geometry;
+}
+
+/**
+ * A corner of the bowl's wall, in its own frame: `r` from the middle on the
+ * `k`th of {@link BALL_PIT_WALL_SIDES} bearings, `y` over the floor. Laid as
+ * `CylinderGeometry` lays them (the first on +Z), so the faces stand where the
+ * cone's did and where the lawn's hole was cut.
+ */
+function wallCorner(r: number, k: number, y: number): [number, number, number] {
+  const theta = (k / BALL_PIT_WALL_SIDES) * Math.PI * 2;
+  return [r * Math.sin(theta), y, r * Math.cos(theta)];
+}
+
+/**
+ * **The wall's underside**, for its collider only: the ring between its
+ * inner and outer foot ({@link wallGeometry}), on the floor, facing down. Not
+ * drawn: it lies on the floor's top, where nobody can see it and where it
+ * would be a second face in the floor's plane. Index-free, wound to face down.
+ */
+function wallUnderside(): BufferGeometry {
+  const positions: number[] = [];
+  for (let k = 0; k < BALL_PIT_WALL_SIDES; k += 1) {
+    const a = wallCorner(BALL_PIT_WALL_INNER_FOOT_RADIUS, k, 0);
+    const b = wallCorner(BALL_PIT_WALL_INNER_FOOT_RADIUS, k + 1, 0);
+    const c = wallCorner(BALL_PIT_WALL_FOOT_RADIUS, k + 1, 0);
+    const d = wallCorner(BALL_PIT_WALL_FOOT_RADIUS, k, 0);
+    positions.push(...a, ...b, ...c, ...a, ...c, ...d);
+  }
+  const geometry = new BufferGeometry();
+  geometry.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
   return geometry;
 }
 
