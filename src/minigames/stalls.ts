@@ -304,7 +304,15 @@ export class MiniGameStalls implements GameSystem {
         stall.standX = stand.x;
         stall.standZ = stand.z;
         prop.root.position.set(x, terrainHeight(x, z), z);
-        prop.root.rotation.y = stall.definition.facing;
+        // The whole turn set afresh, never `rotation.y` alone: the root still
+        // leans the way `standOnSphere` leant it at its old spot, and setting
+        // only the yaw keeps that lean, so the call below leant it a second
+        // time on top (`terrain.ts`'s own warning). A booth that stepped aside
+        // stood at twice the planet's tilt — 46° where it should be 23° for
+        // the water fight's on park 5, 85 m out — and its solids, made from
+        // that drawing, leant with it: one side panel's foot 1.5 m from the
+        // wall it should be (`check:stall-accommodate`, 14 Dec 2026).
+        prop.root.rotation.set(0, stall.definition.facing, 0);
         standOnSphere(prop.root);
         // Made after the move: a solid is built from where its drawing stands.
         this.solids.set(id, addMiniGameBoothSolids(this.physics, prop.solids));

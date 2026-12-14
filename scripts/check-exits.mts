@@ -298,6 +298,43 @@ const PUT_DOWN_MS_LIMIT = 25;
     notes.push(`rule (c) inside a collider: moved ${f2(spot.moved)} m (her radius and the post's, ${f2(0.6 + HER.radius)}), clear=${clear}`);
   }
 
+  // (s) Inside a hollow drawn solid — a closed box of triangles, 5 m across
+  // and 3 m tall, its floor sunk 5 cm, the exit named on the floor at its
+  // middle — she is put outside it (#906). Inside, her body fits and touches
+  // nothing and can walk 1.5 m, so only the rule's shell question can refuse
+  // it: on #906's park 5 the rule stood her inside a hotel spire and the
+  // Reptile House's head. CONTROL, on the same bench: with the shell question
+  // answering "no shell" she must be left inside, or this clause could not
+  // tell the rule from a bench where nothing is inside anything.
+  {
+    const shellBench = (): Physics => {
+      const physics = bench();
+      const [cx, cz, h, top, bottom] = [2, 2, 2.5, 3, -0.05];
+      const v: number[] = [];
+      for (const y of [bottom, top]) for (const [dx, dz] of [[-h, -h], [h, -h], [h, h], [-h, h]] as const) v.push(cx + dx, y, cz + dz);
+      // Bottom, top, then the four sides: twelve triangles, closed.
+      const faces = [0, 1, 2, 0, 2, 3, 4, 6, 5, 4, 7, 6, 0, 4, 5, 0, 5, 1, 1, 5, 6, 1, 6, 2, 2, 6, 7, 2, 7, 3, 3, 7, 4, 3, 4, 0];
+      physics.addStatic(physics.R.ColliderDesc.trimesh(new Float32Array(v), new Uint32Array(faces)), 'a hollow shell');
+      return physics;
+    };
+    const inside = (spot: { x: number; z: number }): boolean => Math.abs(spot.x - 2) < 2.5 && Math.abs(spot.z - 2) < 2.5;
+    const physics = shellBench();
+    const spot = ruleOn(physics, { x: 2, y: 0, z: 2 });
+    if (!spot.found || inside(spot)) {
+      fail(`rule (s) inside a hollow shell: asked its middle (2, 2), got (${f2(spot.x)}, ${f2(spot.z)}) found=${spot.found} — wanted outside its 5 m box`);
+    }
+    const control = shellBench();
+    control.shellRound = (): null => null;
+    const unasked = ruleOn(control, { x: 2, y: 0, z: 2 });
+    if (!inside(unasked)) {
+      fail(`rule (s) CONTROL: with the shell question off the rule still put her outside the shell, at (${f2(unasked.x)}, ${f2(unasked.z)}) — this clause cannot see the shell question`);
+    }
+    notes.push(
+      `rule (s) inside a hollow shell: put ${inside(spot) ? 'INSIDE it' : 'outside it'} at (${f2(spot.x)}, ${f2(spot.z)}), moved ${f2(spot.moved)} m; ` +
+        `control, the shell question off: ${inside(unasked) ? 'left inside' : 'put OUTSIDE'} at (${f2(unasked.x)}, ${f2(unasked.z)})`,
+    );
+  }
+
   // (e) A seat within a step of the floor the exit names is where her body
   // comes to rest — the same as walking onto it: a 0.42 m stool, exit naming
   // the floor at its middle. And (e2) a top more than a step over the named
@@ -1997,7 +2034,16 @@ function crossBand(band: PortalBand, sign: 1 | -1): boolean {
   // fires in it, which is the point of it, and a walk through one inside it
   // walks off the end of the room's floor instead.
   tick(1.2);
-  player.teleportTo(startX, sample(startX, startZ, player.position.y + 1), startZ);
+  // Stood on the ground at the start, looked for from just over the ground
+  // there — never from where the last visit left her. In the park that was the
+  // gate, and on the park solved for seed 5 with the 8 m ball pit (#906) the
+  // library stands 5 m below it: looked for from the gate's height, the start
+  // inside its door found its roof (a solid at y -4.11) before its floor
+  // (-11.10), and the walk "against" the door began with her body in the roof
+  // (feet at -4.72) — 31 frames "inside something", none of them hers. Indoors the
+  // sampler answers from the space's own floor and the height is not used.
+  const lookFrom = spaceAt(startX, startZ) === SPACE_GARDEN ? terrainHeight(startX, startZ) + 1 : player.position.y + 1;
+  player.teleportTo(startX, sample(startX, startZ, lookFrom), startZ);
   tick(0.1);
   const before = player.putDowns;
   const from = spaceAt(player.position.x, player.position.z);

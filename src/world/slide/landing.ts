@@ -88,6 +88,30 @@ export interface PitCircle {
 export const LANDING_RUN_ON = 2.6;
 
 /**
+ * **How far she gets from the chute's mouth once she flies out of it**, at
+ * most, metres: in the air, into the balls and through them until they and the
+ * padded floor under them have stopped her. The chute's mouth must have this
+ * much pit ahead of it, to `BALL_PIT_RADIUS - PLAYER_RADIUS` from the pit's
+ * middle along the way it points (`pitPoses`, and the procgen invariant
+ * `theSlideMouthHasRoomToLand`).
+ *
+ * Measured (#906): `scripts/physics/slide-ride.mts` rode the giant slide down
+ * at 60 and 120 frames a second into the 8 m pit on the sixteen parks solved
+ * for it, and the furthest any piece of her got from the mouth in the three
+ * seconds after she touched down was 13.0 m (park 2, 120 fps), then 12.7 m
+ * (park 15, 60 fps) and 11.8 m (park 4, 60 fps) — re-measured with her
+ * look-ahead and energy ceiling out of the mouth (`SlideBody`); before them
+ * park 2 at 120 fps ran 13.9 m. **That is not under this number, so it is not
+ * a bound on her run.** It is what the nearest mouth `pitPoses` offers
+ * (`BALL_PIT_RADIUS − 2`, 13.38 m) can promise; park 2 has 14.71 m ahead of
+ * its mouth and she stopped 1.6 m short of the far side. A
+ * park is proven by riding it, not by this; one with exactly 13 m of room and
+ * park 2's run would not be. In the 6 m pit six rides of the thirty-two ended
+ * past `BALL_PIT_RADIUS - PLAYER_RADIUS`, out over the rim.
+ */
+export const SLIDE_LANDING_RUN = 13;
+
+/**
  * How high above the balls she is handed back, in metres.
  *
  * Small on purpose. She is not thrown — the last thing a slide does is deliver

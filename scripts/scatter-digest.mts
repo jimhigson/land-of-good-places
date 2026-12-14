@@ -34,6 +34,7 @@ import { buildHeadlessPark } from './park-harness.mts';
 import { PARK_RESTART, PARK_SEED_ASKED } from '../src/world/parkManifest.ts';
 import { PATH_GRAPH } from '../src/world/pathGraph.ts';
 import { parkPlanDecisions } from '../procgen/world/planSolver.ts';
+import { treeScatterLedger } from '../procgen/world/sceneryBuilders.ts';
 
 /**
  * Rounded to a millimetre before hashing.
@@ -68,6 +69,29 @@ const trees: Placed[] = world.scenery.foliageOccluders.map((tree) => ({
   x: tree.x,
   z: tree.z,
 }));
+
+/**
+ * **The trees the climbable floor planted** (`treeBuilder`'s third pass), as
+ * the same labels as {@link trees}. The floor tops the park up to a park-wide
+ * count of climbable trees, so it answers the whole park at once: bow one spur
+ * and plant one more climbable tree beside it, and the floor plants one fewer,
+ * wherever its last one stood. They are trees a park-wide count moved, and the
+ * test counts ground near a floor tree one park planted and the other did not
+ * as near the change, no more of them than the floor's count changed by.
+ * `seen` is false when this process built the park from its file rather than
+ * solving it, and the scatter's ledger never ran.
+ */
+const floorFeet = new Set(
+  treeScatterLedger.trees.filter((tree) => tree.resume.phase === 'floor').map((tree) => `${tree.x},${tree.z}`),
+);
+const floor = {
+  seen: treeScatterLedger.trees.length > 0,
+  planted: treeScatterLedger.floorPlanted,
+  labels: world.scenery.foliageOccluders
+    .filter((tree) => floorFeet.has(`${tree.footX},${tree.footZ}`))
+    .map((tree) => `tree ${fixed(tree.x)} ${fixed(tree.z)} r=${fixed(tree.radius)}`)
+    .sort(),
+};
 
 const bushes: Placed[] = world.scenery.bushes.map((bush) => ({
   label: `bush ${fixed(bush.x)} ${fixed(bush.z)} r=${fixed(bush.radius)}`,
@@ -170,6 +194,7 @@ const summary = {
   paths: { metres: Number(pathMetres.toFixed(3)), digest: digestOf(pathLabels) },
   spur: { name: stretchedSpurName, points: stretchedSpur },
   desire: desireStreets,
+  floor,
   spurStretch: Number(process.env['LGP_SPUR_STRETCH'] ?? 0),
   spurStretchId: process.env['LGP_SPUR_STRETCH_ID'] ?? 'stall.railRacer',
   buildMs: Math.round(buildMs),

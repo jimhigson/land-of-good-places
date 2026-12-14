@@ -210,6 +210,13 @@ export const treeScatterLedger = {
   samplingM2: 0,
   /** Each scatter tree as planted: the candidate index that planted it, and whether its canopy can be climbed. */
   scatterTrees: [] as (readonly [candidate: number, climbable: boolean])[],
+  /**
+   * The builder's own list of trees, the one the park is built from, so a
+   * reader sees each tree where it finally stands (a later feature may have
+   * moved it) and which pass planted it (`resume.phase`). Read by
+   * `scripts/scatter-digest.mts` for the climbable floor's trees.
+   */
+  trees: [] as readonly TreeDecision[],
 };
 
 /** The tree scatter's candidate margin inside the boundary, in metres. */
@@ -420,6 +427,7 @@ export function treeBuilder(
         return increment(decision, 'for the climbable floor at');
       }
       treeScatterLedger.floorPlanted = out.length - treeScatterLedger.scatterPlanted - treeScatterLedger.coverPlanted;
+      treeScatterLedger.trees = out;
       return 'done';
     },
     back() {

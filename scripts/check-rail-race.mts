@@ -107,7 +107,14 @@ import {
   faceTurnTowardsCamera,
 } from '../src/world/railRace/camera.ts';
 import { SEAT_HEIGHT, WHEEL_RADIUS } from '../src/world/railRace/cart.ts';
-import { measureRaceCamera, POSES } from './lib/raceCameraFindings.mts';
+import {
+  EYE_FACING_MIN,
+  EYE_MARGIN_MIN,
+  FACE_STATIONS,
+  measureRaceCamera,
+  measureRiderFace,
+  POSES,
+} from './lib/raceCameraFindings.mts';
 import { DUCK_CLEARANCE_AT_PARK_SCALE } from '../src/world/railRace/hazards.ts';
 import {
   BONK_SWAY,
@@ -1189,133 +1196,21 @@ say('');
 
 // --- can you actually SEE her face? ------------------------------------------
 //
-// PR #223 gave the riders a frowning expression for a bonk. It was invisible in
-// normal play, and every check passed anyway, because "the frown state was set"
-// is not the same claim as "somebody can see a frown" — the face was pointing
-// 81° away from the lens. Jim, riding it on 5 August 2026: *"we can't see the
-// face because the player needs to face towards the camera so you can see their
-// expression."*
-//
-// So this asserts **visibility**, and does it the only way that cannot be
-// fooled: it builds a real kid, poses her with `faceTurnTowardsCamera` — the
-// very function the ride poses her with, not a copy of it — and then asks each
-// of her two eyes two questions off the real projection matrix.
-//
-//   1. Is this eye on the near side of her head at all? Every eye sits on the
-//      skull's own surface (the face is baked into its UVs, ART_DIRECTION §3),
-//      so the outward normal there dotted with the direction to the camera is
-//      exactly "is this bit of face turned towards the lens or round the back".
-//      Zero or less means the eye is behind the silhouette and is not drawn.
-//   2. Does it land on screen?
-//
-// Measured before the turn existed, for the record: the far eye sat at −0.254
-// on a monitor and −0.348 on a phone — genuinely not rendered — while the near
-// one grazed at 0.48/0.39 and *both* projected to the same screen x, which is
-// what a profile looks like in numbers.
+// Her face round the whole lap, posed as the ride poses her — the measure, its
+// two floors and why they are what they are live in `measureRiderFace`
+// (`scripts/lib/raceCameraFindings.mts`), the one owner the procgen invariant
+// `riderFaceStaysInView` asks too: whether she can be seen depends on the
+// ring's bends, and the ring is a park's decision.
 
 say('');
 
-/**
- * How square-on the *worse* of the two eyes must sit to the lens to read as an
- * eye. Zero is the hard floor — at zero it is behind the silhouette and simply
- * is not rendered — so this is a real margin over "technically drawn".
- */
-const EYE_FACING_MIN = 0.35;
-
-/**
- * ...and how far inside the picture it must stay, in NDC. Small, because a
- * phone in portrait frames her hard left on purpose (`RIDER_SCREEN_X_PORTRAIT`)
- * and there is genuinely not much room out there — but not zero, or "just
- * barely on screen" would pass and the next tweak to the framing would push her
- * face off the edge with nothing complaining.
- */
-const EYE_MARGIN_MIN = 0.03;
-
-interface FaceView {
-  readonly worstFacing: number;
-  readonly worstOnScreen: number;
-  readonly eyeSpread: number;
-  readonly turn: number;
-}
-
-function faceView(width: number, height: number, sadness: number): FaceView {
-  rig.resize(width, height);
-  // **The real player, in a cart placed and seated by `railRace/seat.ts`** —
-  // so she leans with the ring exactly as the game draws her. This used to be a
-  // bare kid stood straight up world `+Y` with a plain yaw, which is a rider the
-  // game stopped drawing when the ring was leant onto the sphere.
-  const player = new Player(new Physics(), new IsoCamera(), new Vector3());
-  player.beginRide();
-  player.model.root.scale.setScalar(RIDE_SCALE);
-  const cart = new Group();
-  const heading: CartHeading = { yaw: 0, pitch: 0 };
-  const faceIdleInput = {
-    isDown: () => false,
-    wasPressed: () => false,
-    moveX: 0,
-    moveY: 0,
-  } as unknown as InputSystem;
-  const crown = player.model.hatAnchor.parent;
-  if (!crown) throw new Error('check-rail-race: the kid rig has no crown under its hat anchor');
-
-  let worstFacing = 1;
-  let worstOnScreen = 1;
-  let eyeSpread = 1;
-  let turn = 0;
-  const eye = new Vector3();
-  const normal = new Vector3();
-  const toCamera = new Vector3();
-  const skull = new Vector3();
-
-  for (let i = 0; i < 48; i += 1) {
-    const travelled = (i / 48) * route.length;
-    rig.reset(travelled);
-    const at = route.wrap(route.startDistance + travelled);
-    placeRaceCart(route, PLAYER_LANE, at, cart, heading);
-    const point = cart.position;
-
-    // Exactly `RailRace.poseRider`'s pose: the cart's yaw plus the body's share
-    // of the turn on the root, the head's share on the head.
-    const facing = faceTurnTowardsCamera(heading.yaw, point, rig.camera.position, sadness);
-    turn = facing.body + facing.head;
-    seatRaceRider(player, cart, heading, route.scale, 0, facing.body);
-    player.model.head.rotation.y = facing.head;
-    // Through her real update, seated, so the body's own lean in the seat moves
-    // her head the way it does on screen.
-    player.railRaceRide = SEATED;
-    player.update({
-      dt: 1 / 60,
-      elapsed: 1,
-      input: faceIdleInput,
-      playerPosition: player.position,
-      cameraForward: new Vector3(0, 0, 1),
-      frame: i,
-    } satisfies FrameContext);
-    player.group.updateMatrixWorld(true);
-
-    crown.getWorldPosition(skull);
-    const screenX: number[] = [];
-    for (const side of [-1, 1] as const) {
-      crown.localToWorld(eye.copy(kidEyeCentre(side)));
-      normal.subVectors(eye, skull).normalize();
-      toCamera.subVectors(rig.camera.position, eye).normalize();
-      worstFacing = Math.min(worstFacing, normal.dot(toCamera));
-      const ndc = eye.clone().project(rig.camera);
-      worstOnScreen = Math.min(worstOnScreen, 1 - Math.max(Math.abs(ndc.x), Math.abs(ndc.y)));
-      screenX.push(ndc.x);
-    }
-    eyeSpread = Math.min(eyeSpread, Math.abs((screenX[0] ?? 0) - (screenX[1] ?? 0)));
-  }
-  player.dispose();
-  return { worstFacing, worstOnScreen, eyeSpread, turn };
-}
-
 for (const shape of POSES) {
   // --- sad: she looks round at you, and the frown is worth having ------------
-  const view = faceView(shape.w, shape.h, 1);
+  const view = measureRiderFace(route, rig, shape.w, shape.h, 1);
   say(
     `face ${shape.name.padEnd(9)} sad: turned ${((view.turn * 180) / Math.PI).toFixed(1)}°   ` +
-      `worst eye facing ${view.worstFacing.toFixed(3)}   ` +
+      `worst eye facing ${view.worstFacing.toFixed(3)} (${view.worstFacingAt.toFixed(1)} m past the arch, ` +
+      `${FACE_STATIONS} stations round the lap)   ` +
       `on screen by ${view.worstOnScreen.toFixed(3)}   ` +
       `eyes ${view.eyeSpread.toFixed(3)} apart across the picture`,
   );
@@ -1323,7 +1218,8 @@ for (const shape of POSES) {
   require(
     view.worstFacing > EYE_FACING_MIN,
     `in a ${shape.name} window one of the rider's eyes is only ${view.worstFacing.toFixed(3)} ` +
-      `turned towards the lens (needs > ${EYE_FACING_MIN}); at 0 it is round the back of her ` +
+      `turned towards the lens ${view.worstFacingAt.toFixed(1)} m past the arch (needs > ` +
+      `${EYE_FACING_MIN}); at 0 it is round the back of her ` +
       'head and not drawn at all, and an expression nobody can see is not a feature. See ' +
       'FACE_TURN_MAX in railRace/camera.ts.',
   );
@@ -1351,7 +1247,7 @@ for (const shape of POSES) {
   // head cricked round at the camera — which is the complaint that started all
   // this, inverted. So the happy case is asserted just as hard: no turn at all,
   // and a face genuinely back in profile, watching the track.
-  const calm = faceView(shape.w, shape.h, 0);
+  const calm = measureRiderFace(route, rig, shape.w, shape.h, 0);
   say(
     `face ${shape.name.padEnd(9)} calm: turned ${((calm.turn * 180) / Math.PI).toFixed(1)}°   ` +
       `eyes ${calm.eyeSpread.toFixed(4)} apart (stacked = facing down the track)`,

@@ -63,6 +63,8 @@ interface Digest {
   readonly spur: { readonly name: string; readonly points: readonly (readonly [number, number])[] };
   /** The desire streets this park laid, each as its points (`scatter-digest.mts`). */
   readonly desire: readonly (readonly (readonly [number, number])[])[];
+  /** The trees the climbable floor planted, as tree labels, and how many (`scatter-digest.mts`). */
+  readonly floor: { readonly seen: boolean; readonly planted: number; readonly labels: readonly string[] };
   readonly trees: Group;
   readonly bushes: Group;
   readonly walls: Group;
@@ -268,7 +270,42 @@ export async function proveScatterDecoupled(park: ScatterPark, options: { readon
           `[scatter locality] ${park.label}: near the change = the bowed spur and ${movedStreets.length} desire ` +
             `street(s) laid by one park only (${baseline.desire.length} vs ${bowed.desire.length})\n`,
         );
-        const ribbons = [baseline.spur.points, bowed.spur.points, ...movedStreets];
+        // And every tree the climbable floor planted in one park only. The
+        // floor tops the park up to a park-wide count of trees a child can
+        // climb (`treeBuilder`'s third pass, #891), so one climbable tree more
+        // or less beside the bow is one floor tree less or more wherever the
+        // floor's last one stood: seed 12's 8 m-pit park (#906) lost a floor
+        // tree 36 m from the spur, and bushes grew into its place. Those are
+        // trees a count moved, so they are near the change — but no more of
+        // them than the floor's count moved by, or the floor itself is coupled.
+        const bowedTrees = new Set(bowed.trees.labels);
+        const baseTrees = new Set(baseline.trees.labels);
+        const floorMoved = [
+          ...baseline.floor.labels.filter((label) => !bowedTrees.has(label)),
+          ...bowed.floor.labels.filter((label) => !baseTrees.has(label)),
+        ];
+        const floorBy = Math.abs(baseline.floor.planted - bowed.floor.planted);
+        const farFloor = floorMoved.filter(
+          (label) => distanceToSpur(positionOf(label), [baseline.spur.points, bowed.spur.points, ...movedStreets]) > LOCALITY_LIMIT,
+        );
+        process.stderr.write(
+          `[scatter locality] ${park.label}: the climbable floor planted ${baseline.floor.planted} vs ${bowed.floor.planted}` +
+            (baseline.floor.seen && bowed.floor.seen ? '' : ' (NOT SEEN: a park was built from its file, so no floor tree is told apart)') +
+            `; ${floorMoved.length} floor tree(s) in one park only, ${farFloor.length} of them over ${LOCALITY_LIMIT} m from the spur, counted as moved\n`,
+        );
+        expect(
+          farFloor.length,
+          `the climbable floor moved ${farFloor.length} tree(s) over ${LOCALITY_LIMIT} m from the spur, but its count only ` +
+            `moved by ${floorBy} (${baseline.floor.planted} vs ${bowed.floor.planted}), so the floor is coupled beyond its count:\n` +
+            farFloor.join('\n'),
+        ).toBeLessThanOrEqual(floorBy);
+        const isFloorMoved = new Set(farFloor);
+        const ribbons = [
+          baseline.spur.points,
+          bowed.spur.points,
+          ...movedStreets,
+          ...farFloor.map((label) => [positionOf(label), positionOf(label)] as const),
+        ];
         const strays: string[] = [];
         for (const kind of ['trees', 'bushes', 'walls'] as const) {
           const before = new Set(baseline[kind].labels);
@@ -278,6 +315,7 @@ export async function proveScatterDecoupled(park: ScatterPark, options: { readon
             ...[...after].filter((label) => !before.has(label)).map((l) => `new:  ${l}`),
           ];
           for (const entry of changed) {
+            if (kind === 'trees' && isFloorMoved.has(entry.slice(6))) continue;
             const distance = distanceToSpur(positionOf(entry.slice(6)), ribbons);
             if (distance > LOCALITY_LIMIT) {
               strays.push(`${entry} — ${distance.toFixed(1)} m from the spur that moved`);
