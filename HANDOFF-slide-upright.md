@@ -18,27 +18,38 @@ roll 8.5-12.7 deg/s. Before-table: scratch `upright-before.txt`.
 
 ## Fix (committed, pushed)
 - `slide/cameras.ts`: pan about `upAt(eye)`; `uprightTwists` + `leanFor`
-  (minimax lean schedule, roll <= TRACKSIDE_ROLL_CEILING 20 deg/s per plan
-  step); `aimTrackside` is the one aiming function (director + reading);
-  `readTracksidePicture` + `tracksidePictureFault` are the one reading/statement
-  (judge + invariant). Ceilings: tilt 10 deg, roll 20 deg/s, nadir guard 15 deg.
+  (minimax lean schedule holding roll <= 20 deg/s for her ANYWHERE across the
+  trough: middle and +-RIDES_ACROSS); `aimTrackside` is the one aiming function
+  (director + reading); `readTracksidePicture` + `tracksidePictureFault` are the
+  one reading/statement (judge + invariant). Ceilings: tilt 10, roll 20 deg/s,
+  nadir guard 15 (all over every place across the trough).
 - Eye search widened: APPROACH_ANCHORS 4 past beat end, SWINGS +-60 deg,
   ranked by LEAN_BANDS then share; `clearsNearWall` analytic prefilter;
-  last-hiding moment asked first. Planning 0.36-0.71 s/park (main 0.25-0.70).
+  every-frame lean/nadir before rays; last-hiding moment asked first.
+- Lens 30 -> 20 deg (steady upright eyes stand further off; at 30 she was half
+  the size: median worst share 0.58% vs main 1.12%; at 20: 1.30%). Share score
+  scaled by `lensGain`, not re-measured.
 - `cameraJudge.ts` refuses chutes whose pictures fail; new invariant
-  `everySlideTracksidePictureStaysUpright` in invariants.ts (stderr note).
+  `everySlideTracksidePictureStaysUpright` (stderr note). Proved red twice:
+  scratch `red-A.txt` (up = world X, seed 2: tilt 93.6) and `red-B.txt` (lean
+  dropped, seed 5: roll 84.2 deg/s); geometry in `red-geometry.txt`.
 - `slideRider.mts`: which-way-up clause (TRACKSIDE_TILT_CEILING) + roll message.
 
+## Real rides (check:slide-rider, LGP_SEED=N) with 20 deg lens
+0, 2, 5, 12 pass: body >= 0.65-1.32%, roll 0.27-0.39 deg/frame (gate 0.5),
+tilt <= 7.9. Seed 13: one frame (628, t=0.988) the near lip grazes the line to
+her body origin (she rides 0.76 m up the outside wall at the mouth); main is
+clean there. Not CI-gated (CI rides seed 5). Reported, not fixed.
+
 ## State
-- Judge on all 16 parks: only park 8 refused (beat 7 hidden 49/91 frames) ->
-  needs `LGP_SEEDS=8 pnpm run build:parks`.
-- After-table (plan aim ~ her middle): scratch `upright-after2.txt`, worst
-  tilt 10.0, worst roll 27 deg/s (measure script aims at an approximate middle;
-  the plan aims at the trough centre).
+validate:parks: 14 accepted, 8 and 11 rejected (hidden trackside frames) ->
+`LGP_SEEDS=8,11 pnpm run build:parks` running (scratch build-8-11.txt).
 
 ## Still to do
-prove invariant red (paste geometry), validate:parks, re-solve 8, checks,
-ride /slide?seed=2 + 2 others headless, PR, preview URL.
+commit parks 8/11; fix lean counts in TRACKSIDE_TILT_CEILING doc from the
+after-table; after-table (measure:slide-upright); checks + test:procgen +
+build; PR; preview URL with /slide?seed=2.
 
 ## Scratch (not committed)
-scripts/_*.mts
+scripts/_*.mts; main comparison worktree .claude/worktrees/slide-upright-main
+(remove at end).
