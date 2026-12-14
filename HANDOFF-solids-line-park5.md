@@ -33,17 +33,24 @@ Two clauses red on new park 5 (deterministic), both INSTRUMENT faults:
 
 ## Status
 
-- Fixed run: check:solids-line EXIT 0 (scratch `sl/fix1.txt`).
+- Fix commit 5326c1036 (on 7b76120e0). Park 5 was re-solved (restart 7,
+  df39b5188): merged df39b5188 in as 934fd7cc8 (force-push was refused, so a
+  merge, not a rebase; 5326c1036 cherry-picks cleanly onto df39b5188).
+- Old park 5 = `LGP_PARK_FILE=.../scratchpad/bp/5-new.json`.
+- Fixed run on old park: check:solids-line EXIT 0 (`sl/fix1.txt`).
 - Baseline (7b76120e0) EXIT 1, both clauses red (`sl/baseline.txt`).
-- Next: proofs (train-ignores-pets, no-hold, train-ignores-on-top), then
-  check:solids, check:solids-park.
+- In flight: new-fixed, new-prefix, old-fixed, old-prefix, old/new-revert13
+  (`sl/run.sh <name> <script> ENV=..`). Then proofs on new park and
+  check:solids, check:solids-park on 934fd7cc8.
 
 ## Side findings (not fixed, report only)
 
-- Walking along carriage 2 from its backrest towards its back end she can
-  end perched on the back of the lantern ball over the car gap (feet
-  car(0.717, 1.520, -1.420), gap 10.1 mm) and a straight-out walk moves her
-  4 cm only. Reachable in play; other directions untested.
+- Old park 5: walking along carriage 2 from its backrest (car-local
+  (0.70, -0.78)) towards its back end she ends perched on the back of the
+  lantern ball over the car gap (feet car(0.717, 1.520, -1.420), gap
+  10.1 mm); straight out towards the platform moves her 4 cm only. Every
+  other way (out+forward 8.2 m, out+back 6.0 m, forward, back, in) and a jump
+  straight out (8.6 m) take her off. A quirk, not a trap.
 - "riders are solid" reports NOT MEASURED for every walk (baseline too):
   `nearestRider` finds no enabled rider body — may assert nothing.
 
