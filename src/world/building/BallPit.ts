@@ -151,33 +151,50 @@ const _kickDir = /* @__PURE__ */ new Vector3();
 /**
  * **A kick** (Jim, 14 December 2026: *"while in the ball pit with balls in
  * front, the action label should be 'kick balls' and pressing this should
- * send them flying too"*): which balls it reaches, as a box in front of her
+ * send them flying too"*): which balls it reaches, as a fan in front of her
  * in the pit's frame — from just ahead of her feet to {@link KICK_REACH}
- * along her facing, {@link KICK_HALF_WIDTH} either side, and up to
+ * along her facing, {@link KICK_HALF_WIDTH_NEAR} either side at her toes
+ * widening to {@link KICK_HALF_WIDTH_FAR} at the far end, and up to
  * {@link KICK_HIGH} over her feet, which is the whole heap: kicked from
- * inside it, a ball with balls on top of it goes nowhere unless they go too —
- * and how it sends them, metres a second: away from her, up, and scattered
- * across. Set by eye and by `check:ball-pit`: a kick 3 m from the middle,
- * into the four-deep heap, on all sixteen parks, sends 41-45 balls (26 on
- * park 9, where the slide's legs stand in the pit), 25-33 of them a metre or
- * more up, the furthest coming down 3.6-8.0 m away. Kicking only what lay
- * under her waist, 2 of 22 went up a metre.
+ * inside it, a ball with balls on top of it goes nowhere unless they go too.
  *
- * **Up first, then away.** The heap rises in front of her towards the middle,
- * and it soaks up a kick along the ground: followed ball by ball, the kicked
- * balls had lost half their way forward in a sixth of a second, into the balls
- * not kicked, and only the ones that cleared the heap kept going. At a lift of
- * 8 the furthest came down 2.4 m away on park 14 whether the kick along was 5
- * or 6.5; at 11 the top of what she kicks clears the heap, 3.6-5.9 m on the
- * three parks that were shortest.
+ * **A spray, not a shove.** The first kick sent the 43 balls of a box 1.8 m
+ * long each at its own random speed, the nearest hardest: the ones behind ran
+ * into the ones in front, the front ones into the heap, and half a metre on
+ * they had stopped. From the game's camera that read as a ring round her and
+ * a handful of balls lifting, and the coordinator said so. So every ball now
+ * leaves at the speed of where it lay, a field that only ever spreads out:
+ * the further along, the faster along ({@link KICK_ALONG_NEAR} to
+ * {@link KICK_ALONG_FAR}); the higher in the heap, the faster up
+ * ({@link KICK_LIFT_LOW} to {@link KICK_LIFT_HIGH}, from
+ * {@link KICK_COLUMN_FOOT} under her feet to {@link KICK_COLUMN} over that);
+ * the further aside, the faster aside ({@link KICK_FAN} at the fan's edge).
+ * No ball is then catching up with another, so they leave as a fountain and
+ * only {@link KICK_JITTER} of scatter keeps it from looking drilled.
+ *
+ * Measured with her 3 m from the middle facing it (parks 2 and 5, then park
+ * 9 with the slide's legs in the pit): 144, 151 and 110 balls kicked, 105,
+ * 113 and 70 of them higher than the top of her hat, and in 8 or 9 of the
+ * first 10 tenths of a second 20 or more were up there at once; they come
+ * down a median 1.1-1.6 m and a tenth of them over 5.0-6.4 m from where they
+ * lay, a few over the rim. From
+ * the rim facing in, uphill into the dome, 57 still go over her head; from
+ * the middle facing out, 34 of 140 go over the rim and come home later
+ * ({@link update}). `check:ball-pit` holds the count over her head.
  */
 const KICK_NEAR = 0.1;
-const KICK_REACH = 1.8;
-const KICK_HALF_WIDTH = 1;
+const KICK_REACH = 3.5;
+const KICK_HALF_WIDTH_NEAR = 0.8;
+const KICK_HALF_WIDTH_FAR = 2.5;
 const KICK_HIGH = 3;
-const KICK_SPEED = 6.5;
-const KICK_LIFT = 11;
-const KICK_SPREAD = 1.5;
+const KICK_ALONG_NEAR = 3;
+const KICK_ALONG_FAR = 7;
+const KICK_LIFT_LOW = 7;
+const KICK_LIFT_HIGH = 13;
+const KICK_COLUMN_FOOT = -0.3;
+const KICK_COLUMN = 1.8;
+const KICK_FAN = 2.5;
+const KICK_JITTER = 0.15;
 
 /**
  * The pit of balls the ginormous slide lands in.
@@ -506,8 +523,8 @@ export class BallPit {
 
   /**
    * **Kicks the balls in front of her**: every one {@link ballsInFront} counts
-   * is sent flying away from her and up — the nearest hardest — with a
-   * scatter of its own. They are bodies like any other ball, so they fly,
+   * is sent flying away from her, up and out across the fan — the higher and
+   * further it lay, the faster — with a little scatter of its own. They are bodies like any other ball, so they fly,
    * knock others, and go over the rim if they are going fast enough (and
    * home again later, {@link update}). Returns how many flew.
    */
@@ -524,16 +541,18 @@ export class BallPit {
     const up = _up.set(0, 1, 0).applyQuaternion(_q); // flat-ok: the pit group's own up, turned onto the sphere by its quaternion
     const ahead = _ahead.set(_kickDir.x, 0, _kickDir.z).applyQuaternion(_q); // flat-ok: her forward in the pit's own frame, turned onto the sphere
     const right = _right.crossVectors(ahead, up);
+    const jitter = (): number => 1 + KICK_JITTER * (random() * 2 - 1);
     let kicked = 0;
     for (let i = 0; i < BALL_PIT_COUNT; i += 1) {
       if (!this.kickable(i)) continue;
       const body = this.bodies[i]!;
-      // Nearer, harder: a ball at her toes leaves at the full speed, one at the
-      // far end of her reach at a little over half of it.
-      const near = 1 - 0.45 * Math.min(1, this.kickAlong / KICK_REACH);
-      const speed = KICK_SPEED * near * (0.85 + 0.3 * random());
-      const lift = KICK_LIFT * (0.75 + 0.5 * random());
-      const spread = KICK_SPREAD * (random() * 2 - 1);
+      // The field: along with how far along, up with how high, aside with how
+      // far aside — each ball as fast as where it lay, so none catches another.
+      const along = Math.min(1, this.kickAlong / KICK_REACH);
+      const high = Math.min(1, Math.max(0, (this.kickUp - KICK_COLUMN_FOOT) / KICK_COLUMN));
+      const speed = (KICK_ALONG_NEAR + (KICK_ALONG_FAR - KICK_ALONG_NEAR) * along) * jitter();
+      const lift = (KICK_LIFT_LOW + (KICK_LIFT_HIGH - KICK_LIFT_LOW) * high) * jitter();
+      const spread = KICK_FAN * (this.kickAside / this.kickHalf) * jitter();
       const v = body.linvel();
       body.setLinvel(
         {
@@ -548,8 +567,12 @@ export class BallPit {
     return kicked;
   }
 
-  /** How far along her forward the last ball {@link kickable} asked about lies, metres. */
+  /** Where the last ball {@link kickable} asked about lies from her feet, metres: along her forward, to her right, up. */
   private kickAlong = 0;
+  private kickAside = 0;
+  private kickUp = 0;
+  /** How far either side the fan reaches where that ball lies, metres. */
+  private kickHalf = 1;
 
   /**
    * Sets up {@link kickable} for her standing at `feet` facing `forward`:
@@ -575,8 +598,14 @@ export class BallPit {
     if (oy > KICK_HIGH) return false;
     const along = ox * _kickDir.x + oz * _kickDir.z;
     if (along < KICK_NEAR || along > KICK_REACH) return false;
-    if (Math.abs(ox * _kickDir.z - oz * _kickDir.x) > KICK_HALF_WIDTH) return false;
+    // Her right, in the pit's frame: her forward crossed with up.
+    const aside = oz * _kickDir.x - ox * _kickDir.z;
+    const half = KICK_HALF_WIDTH_NEAR + (KICK_HALF_WIDTH_FAR - KICK_HALF_WIDTH_NEAR) * (along / KICK_REACH);
+    if (Math.abs(aside) > half) return false;
     this.kickAlong = along;
+    this.kickAside = aside;
+    this.kickUp = oy;
+    this.kickHalf = half;
     return true;
   }
 
