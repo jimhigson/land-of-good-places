@@ -2225,11 +2225,19 @@ const theBallPitFloorStaysUnderTheLawn: Invariant = (facts) => {
  *
  * - **Four deep**: the top of the highest ball within 2 m of the middle stands
  *   at least four layers of balls over the floor, each in the hollows of the
- *   one under it — the least four layers can stand, `2r + 3·2r·√(2/3)`. The
- *   ball's size is read off the drawn ball, the floor off the pit's floor
- *   solid (a ray straight down the middle).
+ *   one under it — the least four layers can stand, `2r + 3·2r·√(2/3)`, to
+ *   a millimetre (a heap exactly four deep reads back a hair either side of
+ *   it through the pit's frame). The ball's size is read off the drawn ball,
+ *   the floor off the pit's floor solid (a ray straight down the middle).
  * - **Domed**: that top is at least a ball higher than the highest ball over
  *   the last metre and a half of the floor, by the bowl's slope.
+ * - **At rest as laid**: every ball off the floor sits on three balls under
+ *   it, each touching it to a millimetre, its middle over their triangle. A
+ *   heap that is not at rest slumps as soon as the engine steps it: laid by
+ *   dropping balls where they first touched, it fell from 2.1 m to 1.6 m in
+ *   its first five seconds. Its control on every run: the same heap with
+ *   every ball off the floor lifted 2 mm must be found loose, ball for ball.
+ *   That the heap then lies still in the engine is `check:ball-pit`.
  * - **In the open**: no two balls closer than a ball across (1 mm given), none
  *   out of the bowl (`ballsAway`), and none inside a solid that stands still
  *   other than the bowl's own floor and wall — the giant slide's chute comes in
@@ -2290,6 +2298,34 @@ const theBallPitHeapIsDeepDomedAndClear: Invariant = (facts) => {
     return c ? physics.infoOf(c)?.what ?? '?' : null;
   };
   const buried = balls.map(inside).filter((what): what is string => what !== null);
+
+  // **At rest as laid**: every ball off the floor sits on three balls under
+  // it, each touching it (to a millimetre), its middle over their triangle —
+  // or the physics rolls it off and the heap slumps (a heap laid by dropping
+  // balls where they first touched fell from 2.1 m to 1.6 m in five seconds).
+  const restsOnThree = (p: Vector3, heap: readonly Vector3[]): boolean => {
+    const under = heap.filter((q) => q !== p && q.y < p.y - 0.01 && Math.abs(q.distanceTo(p) - 2 * r) <= 0.001);
+    const side = (m: Vector3, n: Vector3): number => (n.x - m.x) * (p.z - m.z) - (n.z - m.z) * (p.x - m.x);
+    for (let a = 0; a < under.length; a += 1) {
+      for (let b = a + 1; b < under.length; b += 1) {
+        for (let c = b + 1; c < under.length; c += 1) {
+          const s1 = side(under[a]!, under[b]!);
+          const s2 = side(under[b]!, under[c]!);
+          const s3 = side(under[c]!, under[a]!);
+          if ((s1 >= 0 && s2 >= 0 && s3 >= 0) || (s1 <= 0 && s2 <= 0 && s3 <= 0)) return true;
+        }
+      }
+    }
+    return false;
+  };
+  const offFloor = balls.filter((p) => p.y - floorY - r >= 0.01);
+  const offTheFloor = offFloor.length;
+  const loose = offFloor.filter((p) => !restsOnThree(p, balls)).length;
+  // Its control: each ball off the floor, on its own, lifted 2 mm off what
+  // it rests on. Every one must be found loose, or the instrument cannot see
+  // a ball resting on nothing.
+  const looseLifted = offFloor.filter((p) => !restsOnThree(p.clone().setY(p.y + 0.002), balls.filter((q) => q !== p))).length;
+
   // The control: the same heap, laid with no world to keep clear of.
   const unfitted = new (pit.constructor as new () => typeof pit)();
   let unfittedBuried = 0;
@@ -2307,10 +2343,11 @@ const theBallPitHeapIsDeepDomedAndClear: Invariant = (facts) => {
       `heap ${middleTop.toFixed(2)} m over the floor in the middle (four deep is ${fourDeep.toFixed(2)}), ` +
       `${edgeTop.toFixed(2)} m by the slope; closest two ${closest.toFixed(4)} m apart; ${pit.ballsAway} out of the bowl; ` +
       `${buried.length} in a solid (laid without the world, ${unfittedBuried}${into.size > 0 ? `, in ${[...into].join(', ')}` : ''}` +
-      `${unfittedBuried === 0 ? ': the clause asserts nothing on this park' : ''})\n`,
+      `${unfittedBuried === 0 ? ': the clause asserts nothing on this park' : ''}); ` +
+      `${loose} of the ${offTheFloor} off the floor not resting on three balls (lifted 2 mm, ${looseLifted})\n`,
   );
   const complaints: string[] = [];
-  if (!(middleTop >= fourDeep)) {
+  if (!(middleTop >= fourDeep - 0.001)) {
     complaints.push(`the ball pit's heap stands ${middleTop.toFixed(2)} m over the floor in the middle, under the ${fourDeep.toFixed(2)} m of four layers of balls`);
   }
   if (!(middleTop - edgeTop >= 2 * r)) {
@@ -2321,6 +2358,8 @@ const theBallPitHeapIsDeepDomedAndClear: Invariant = (facts) => {
   if (!(closest >= 2 * r - 0.001)) complaints.push(`two of the ball pit's balls start ${closest.toFixed(4)} m apart, inside each other (a ball is ${(2 * r).toFixed(2)} m across)`);
   if (pit.ballsAway !== 0) complaints.push(`${pit.ballsAway} of the ball pit's balls start out of the bowl`);
   if (buried.length > 0) complaints.push(`${buried.length} of the ball pit's balls start inside a solid: ${[...new Set(buried)].join(', ')}`);
+  if (loose > 0) complaints.push(`${loose} of the ball pit's ${offTheFloor} balls off the floor do not rest on three balls under them: the heap is not at rest as laid`);
+  if (looseLifted !== offTheFloor) complaints.push(`the ball pit's rest test found ${looseLifted} of ${offTheFloor} balls lifted 2 mm off their rest loose: it cannot see a ball resting on nothing`);
   return complaints;
 };
 
@@ -14802,7 +14841,7 @@ const INVARIANTS: readonly (readonly [string, Invariant])[] = [
   ['no drawn paving lies under a building, a booth or the boundary wall', noDrawnPavingUnderASolid],
   ['no drawn paving runs into the ball pit', pavingKeepsOutOfTheBallPit],
   ["the ball pit's floor stays under the lawn round it", theBallPitFloorStaysUnderTheLawn],
-  ['the ball pit opens four balls deep, domed, every ball in the open', theBallPitHeapIsDeepDomedAndClear],
+  ['the ball pit opens four balls deep, domed, at rest, every ball in the open', theBallPitHeapIsDeepDomedAndClear],
   ["the giant slide's mouth has room ahead of it to land in the balls", theSlideMouthHasRoomToLand],
   ['no drawn paving lies outside the park', noDrawnPavingOutsideThePark],
   ["no drawn paving lies inside the railway's fences unless a bridge carries it", noDrawnPavingInTheRailCorridor],
