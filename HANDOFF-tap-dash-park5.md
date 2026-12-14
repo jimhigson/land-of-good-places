@@ -40,8 +40,27 @@ No route bites all three. Closest (in / no-hop / no-clear / both, 1/60 / 1/30):
 - FINDING (not this ticket): 189.7 m (-77.83, -33.75)→(69.68, 53.46) is 4.43 s
   with BOTH fixes in (no-clear 4.67) — a slow dash the check's own draws miss.
 
+## Seeds 0, 9, 13 are fine
+
+Real check with seed 5's dead pin deleted (temp copy
+`scripts/tmp-check-tap-dash-nopin5.mts`, untracked): exit 0, all clear —
+their pins pass with both fixes in, and seed 5's own draws are green.
+
+## Streams 1-4 (3500 draws each, top 250 each): nothing bites all three
+
+Two kinds of route on park 5:
+- starts at x 78-93, z 21-23 or (29, 1.7), (54, 9): the hop bites (+0.25-0.33 s)
+  but the clear-dash adds only 0.15-0.2 s — no-clear green.
+- starts at x 80-93, z 26-29: hop irrelevant (in = no-hop), clear-dash +0.27 s,
+  but most are ALREADY LATE with both fixes in (4.37-4.68 s): a slow-dash spot
+  on park 5's east side. Finding, not this ticket. E.g. 187.6 m
+  (80.54, 28.10)→(34.66, -61.91) is 4.68/4.70 under every variant.
+- closest: 167.3 m (91.996, 21.72)→(-59.05, 43.14): in 4.12/4.13, no-hop
+  4.33/4.33 (green by 0.02), no-clear 4.57/4.57, both 4.92/4.93.
+
 ## Status
 
-- [x] scan A — nothing
-- [ ] scans on streams 1-4 (3500 draws, top 250 each)
+- [x] scan A, streams 1-4 — nothing
+- [ ] targeted: starts drawn in discs (92,21.7,r2.5), (88,22.5,r4), (82,22.7,r4)
+  (`PROBE_FROM=cx,cz,r`), ends anywhere
 - [ ] pin in the file, real check green + 3 controls red
