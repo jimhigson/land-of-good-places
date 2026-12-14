@@ -227,6 +227,32 @@ it in whenever it moves; once #895 is on main, merge main). Do not push to
 - **Running now**: the full `check` and `test:procgen` (bp/final/).
 - **PR body draft**: bp/pr-body.md, all sections in. Update the exit codes, head and CI, then run `gh pr edit 909 --body-file`.
 
+## 14 Dec, about 11:00 (Jim's preview report, coordinator's order a-d)
+
+Jim on #909's preview: "in one run the player clipped into the ground and was
+shot into the sky" (about 1 ride in 5, seed 2 probably, 120 Hz Mac). Also: pit
+4 balls deep, walls twice as high, domed heap, "kick balls" action — those go
+in ONE follow-up PR off main after #909 merges (order d). Leave the sideways
+camera alone (another agent).
+
+- **CI on a2b5633de**: shard 20 collider-fit (baseline re-taken, e985a52e6),
+  shard 7 npc-sim-lod and shard 11 cull-audit — both red locally too, both from
+  the new park 5. A helper is on them in worktree `909-park5-reds`, branch
+  `fix/909-park5-reds` (cherry-pick its commits, skip its handoff commit).
+- **Launch reproduced** with `scripts/physics/launch-hunt.mts` (untracked so far):
+  `LGP_SEED=2 ... launch-hunt.mts --rides=1 --fps=120 --rng=12 --pets=3 --walk=0`
+  -> a 46.7 ms frame at 10.016 s with her middle 5.5 cm over the pit floor going
+  down 2.7 m/s; next frame middle +9.23 m/s, all of her 3.3 m over the floor.
+  Cause: no swept collision on her pieces (CCD off since e368802fd), so a long
+  step carries her into the balls under her, and the balls pinned on the floor
+  are pushed out of her at once.
+- **Fix under test**: soft CCD (`setSoftCcdPrediction`) per piece in
+  `SlideBody.drive`, 2x her step, min her skin. Experiments on the repro: soft
+  0.3 m -> fastest up <= 2.4 m/s, all of her <= 0.35 m; substep 1/120 also fixed
+  it; contact frequency 10 did not.
+- Main worktree `909-main-launch` (origin/main + the hunt) to check main.
+- Pets matter: the launch showed with 3 companions out (`--pets=3`).
+
 ## Next
 
 1. Finish the above. Then a local full `check` + `test:procgen`, push, and get
