@@ -871,8 +871,8 @@ const LEAN_RESOLUTION = (0.05 * Math.PI) / 180;
  *
  * Next to nothing is what nearly every beat gets (see {@link leanFor}): the
  * search takes an eye that needs no lean before one that does (see
- * {@link LEAN_BANDS}), and on the sixteen checked-in parks 57 of 64 trackside
- * beats lean under half a degree and one leans 7.9°. This is the most a beat
+ * {@link LEAN_BANDS}), and on the sixteen checked-in parks 48 of 64 trackside
+ * beats lean under half a degree and the most any leans is 7.0°. This is the most a beat
  * may need, for the moment she passes nearest under the eye. Ten degrees is
  * well inside what reads as the camera being *held* rather than *dropped* — a
  * horizon sloping like a hillside, not a wall running up the side of the
@@ -884,20 +884,38 @@ const LEAN_RESOLUTION = (0.05 * Math.PI) / 180;
 export const TRACKSIDE_TILT_CEILING = (10 * Math.PI) / 180;
 
 /**
- * **How fast a trackside picture may turn about its own centre, in radians a
- * second — 20°/s**, for her anywhere across the trough (see {@link leanFor}).
- * A third of a degree a frame at 60 Hz, inside the half a degree a frame
- * `check:slide-rider` measures on the real ride and allows, with a third of it
- * spare for what the plan cannot see: the director aims at her body, half way
- * from her feet to her head, where the plan aims at the trough she lies in,
- * and she does not ride at exactly `GIANT_SLIDE_SPEED`. Measured on the real
- * ride, that spare is what it takes: 0.36-0.47°/frame on parks 0, 2, 5, 12 and
- * 13. It was 12°/s about the fan axis, which hardly turns the picture at all;
- * about an upright axis a picture turns whenever the camera pans while looking
- * down — what anyone watching a crane shot expects — and this is how much of it
- * is allowed.
+ * **How fast a trackside picture may turn about its own centre in the plan, in
+ * radians a second — 20°/s**, for her anywhere across the trough at
+ * `GIANT_SLIDE_SPEED` (see {@link leanFor}). It was 12°/s about the fan axis,
+ * which hardly turns the picture at all; about an upright axis a picture turns
+ * whenever the camera pans while looking down — what anyone watching a crane
+ * shot expects — and this is how much of it the plan may need.
+ *
+ * Kept under the {@link TRACKSIDE_ROLL_LIMIT} the director holds the real
+ * picture to, so that at the speed the plan is for the limit never has to step
+ * in, and the picture the plan reads is the picture she sees.
  */
 export const TRACKSIDE_ROLL_CEILING = (20 * Math.PI) / 180;
+
+/**
+ * **How fast a trackside picture ever turns about its own centre, in radians a
+ * second — 24°/s**, whatever her speed: held frame by frame where it is played
+ * ({@link aimTrackside}), against the picture of the frame before.
+ *
+ * The plan is for her at `GIANT_SLIDE_SPEED`, 6.5 m/s, and she does not ride
+ * at it: the physics gives her whatever the chute does, and on the parks #909
+ * solved she leaves the last beat at up to 12 m/s (park 13). A plan held to
+ * {@link TRACKSIDE_ROLL_CEILING} turns as much per metre whatever her speed,
+ * so per frame it turned 1.85 times as fast — 0.62°/frame on park 13 and
+ * 0.53 on park 8, measured on the real ride, over `check:slide-rider`'s
+ * 0.5°/frame (30°/s). Planning for her fastest instead would have refused
+ * most of the eyes at the top of the ride, where she goes 4 m/s. So the
+ * picture is held where her real speed is known: it leans a little more, for
+ * the few frames she is going too fast for the plan's lean to keep up, and
+ * comes back to the plan as she goes on. A fifth under the gate, so the gate is
+ * still a measurement of it rather than its echo.
+ */
+export const TRACKSIDE_ROLL_LIMIT = (24 * Math.PI) / 180;
 
 /**
  * **How near straight down a trackside eye may ever look at her, radians — 10°.**
@@ -1378,14 +1396,42 @@ export function planSlideShots(
  * way up in the picture; then turned about the lens by the plan's lean at `t`,
  * which is zero except where she passes so close under the eye that an upright
  * picture would spin (see {@link leanFor}).
+ *
+ * Given the picture of the frame `after` which this one comes, the lean is held
+ * to whatever keeps the picture from turning faster than
+ * {@link TRACKSIDE_ROLL_LIMIT} since: the plan is for her at
+ * `GIANT_SLIDE_SPEED`, and she rides faster than that.
  */
-export function aimTrackside(camera: PerspectiveCamera, shot: SlideShot, t: number, aim: Vector3): void {
+export function aimTrackside(
+  camera: PerspectiveCamera,
+  shot: SlideShot,
+  t: number,
+  aim: Vector3,
+  after?: PictureBefore,
+): void {
   if (!shot.eye || !shot.up) return;
   camera.position.copy(shot.eye);
   camera.up.copy(shot.up);
   camera.lookAt(aim);
-  const lean = leanAt(shot, t);
+  let lean = leanAt(shot, t);
+  if (after) {
+    // How far the upright picture has turned about the lens since the last
+    // frame's: leaning by `lean` adds exactly `lean` to that, so the lean that
+    // keeps the turn inside the limit, nearest the plan's, is a clamp.
+    _step.copy(after.turn).invert().multiply(camera.quaternion);
+    const turned = signedTwist(_step);
+    const most = TRACKSIDE_ROLL_LIMIT * Math.max(0, after.seconds);
+    lean = Math.min(most - turned, Math.max(-most - turned, lean));
+  }
   if (lean !== 0) camera.rotateZ(lean);
+}
+
+/** The picture a trackside camera showed last frame, and how long ago. See {@link aimTrackside}. */
+export interface PictureBefore {
+  /** The camera's turn last frame. */
+  readonly turn: Quaternion;
+  /** Seconds since. */
+  readonly seconds: number;
 }
 
 /** The plan's lean at `t`, read between its every-frame moments. */
@@ -1446,7 +1492,7 @@ export function readTracksidePicture(shot: SlideShot, curve: RideCurve, speed: n
   for (const path of pathsAcross(moments)) {
     for (const [i, aim] of path.entries()) {
       const t = shot.from + ((shot.to - shot.from) * i) / Math.max(1, path.length - 1);
-      aimTrackside(camera, shot, t, aim);
+      aimTrackside(camera, shot, t, aim, i > 0 ? { turn: before, seconds } : undefined);
       camera.updateMatrix();
       right.setFromMatrixColumn(camera.matrix, 0);
       top.setFromMatrixColumn(camera.matrix, 1);
@@ -1505,6 +1551,9 @@ export class SlideShotDirector {
   /** Which shot is live, as an index into {@link shots}. −1 before the ride. */
   private live = -1;
   private readonly aim = new Vector3();
+  /** The trackside picture last frame, and which shot it was of (−1 none). */
+  private readonly before = new Quaternion();
+  private beforeShot = -1;
 
   constructor(shots: readonly SlideShot[]) {
     this.shots = shots;
@@ -1532,28 +1581,37 @@ export class SlideShotDirector {
   }
 
   /**
-   * One frame. `t` is how far down the chute she is; `feet` and `head` are her
-   * model's two ends in world space.
+   * One frame, `seconds` after the last. `t` is how far down the chute she is;
+   * `feet` and `head` are her model's two ends in world space.
    *
    * Returns the shot now live, having already moved and aimed the trackside
    * camera if it is the one being rendered. A caller that sees a different shot
    * from last frame should **cut** to it — see the hard-cut note at the top.
    */
-  update(t: number, feet: Vector3, head: Vector3): SlideShot {
+  update(t: number, feet: Vector3, head: Vector3, seconds: number): SlideShot {
     const shot = this.shotAt(t);
     this.live = this.shots.indexOf(shot);
-    if (shot.kind !== 'trackside' || !shot.eye) return shot;
+    if (shot.kind !== 'trackside' || !shot.eye) {
+      this.beforeShot = -1;
+      return shot;
+    }
 
-    // Aim at her middle, upright, leaned as the plan says — see
+    // Aim at her middle, upright, leaned as the plan says and turning no
+    // faster than the limit since last frame's picture of this shot — a new
+    // shot is a cut, with nothing before it to turn from. See
     // {@link aimTrackside}.
     this.aim.lerpVectors(feet, head, AIM_ALONG_BODY);
-    aimTrackside(this.camera, shot, t, this.aim);
+    const after = this.beforeShot === this.live ? { turn: this.before, seconds } : undefined;
+    aimTrackside(this.camera, shot, t, this.aim, after);
+    this.before.copy(this.camera.quaternion);
+    this.beforeShot = this.live;
     return shot;
   }
 
   /** Back to before the ride, so the first frame of the next one is a fresh cut. */
   reset(): void {
     this.live = -1;
+    this.beforeShot = -1;
   }
 
   /** Which shot is live, or `null` between rides. */

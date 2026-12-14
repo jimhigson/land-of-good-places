@@ -556,9 +556,12 @@ export async function slideRider(
    * through is never the thing a child notices first.
    *
    * Since the pictures were stood upright (December 2026) the plan holds each
-   * one to `TRACKSIDE_ROLL_CEILING`, 20°/s, against her planned path; this is
-   * the real body's ride, which wanders off that path up the trough's walls, and
-   * the ten degrees a second between the two are its allowance for that.
+   * one to `TRACKSIDE_ROLL_CEILING`, 20°/s, against her planned path at the
+   * planned speed, and the director holds the real picture to
+   * `TRACKSIDE_ROLL_LIMIT`, 24°/s, frame by frame. This is the real body's
+   * ride, which goes faster than the plan's speed and wanders off its path up
+   * the trough's walls. Before the director held it, #909's parks rolled 0.62°
+   * here (park 13, 10.5 m/s) and 0.53° (park 8, 9.3 m/s).
    */
   const TRACKSIDE_ROLL_PER_FRAME = 0.5;
 
@@ -1008,7 +1011,8 @@ export async function slideRider(
         `a trackside picture rolled ${worstTracksideRoll.toFixed(2)}° about its own centre in one ` +
           `frame (frame ${worstTracksideRollAt}), against ${TRACKSIDE_ROLL_PER_FRAME}° allowed — the ` +
           'image is turning over as she passes, which reads as the camera falling. The lean ' +
-          '`slide/cameras.ts` plans (`leanFor`), and the eyes it refuses, are what keep it steady',
+          '`slide/cameras.ts` plans (`leanFor`), the eyes it refuses, and the limit `aimTrackside` ' +
+          'holds each frame to (`TRACKSIDE_ROLL_LIMIT`) are what keep it steady',
       );
     }
     const tiltCeiling = (TRACKSIDE_TILT_CEILING * 180) / Math.PI;

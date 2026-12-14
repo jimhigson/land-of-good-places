@@ -2515,7 +2515,7 @@ export class Building implements GameSystem {
       // freezing it for two seconds and cutting back would hand over a view that
       // had stopped following the chute.
       this.rideView?.update(dt, this.elapsed);
-      this.cutTheSlideShot(t, player);
+      this.cutTheSlideShot(t, player, dt);
     }
 
     // **And the pets come down behind her** (#468). Every frame, in line order,
@@ -2590,10 +2590,10 @@ export class Building implements GameSystem {
    * stood before boarding. The same idiom as {@link rideSeatWorldPosition}:
    * measure the scene graph, having first made sure it is current.
    */
-  private cutTheSlideShot(t: number, player: Player): void {
+  private cutTheSlideShot(t: number, player: Player, dt: number): void {
     player.group.updateMatrixWorld(true);
     player.model.head.getWorldPosition(this.riderHead);
-    const shot = this.slideShots.update(t, player.position, this.riderHead);
+    const shot = this.slideShots.update(t, player.position, this.riderHead, dt);
 
     const camera = this.cameraForShot(shot);
     if (!camera || camera === this.liveRideCamera) return;

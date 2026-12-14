@@ -99,7 +99,7 @@ for (const seed of seeds) {
       .addScaledVector(chute.tangent, -Math.cos(RISE))
       .multiplyScalar(BODY)
       .add(feet);
-    const shot = director.update(t, feet, head);
+    const shot = director.update(t, feet, head, 1 / FPS);
     const beat = director.shots.indexOf(shot);
     if (shot.kind !== 'trackside') {
       previous = null;
