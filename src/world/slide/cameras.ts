@@ -728,7 +728,8 @@ export const TRACKSIDE_BODY_FLOOR = 0.004;
  * singularity — 118.7-146.8° in one frame. Three things keep that out, and none
  * of them is a different axis:
  *
- * - **No eye looks nearly straight down at her**: {@link TRACKSIDE_NADIR_GUARD}.
+ * - **No eye looks nearly straight down at her**: {@link TRACKSIDE_NADIR_GUARD},
+ *   and the search would rather stand further off still ({@link NADIR_PREFERRED}).
  * - **The search finds eyes an upright pan is steady from** — beside her as she
  *   comes towards it, rather than over her as she sweeps past (see
  *   {@link placeTracksideEye}).
@@ -899,7 +900,7 @@ export const TRACKSIDE_TILT_CEILING = (10 * Math.PI) / 180;
 export const TRACKSIDE_ROLL_CEILING = (20 * Math.PI) / 180;
 
 /**
- * **How near straight down a trackside eye may ever look at her, radians — 15°.**
+ * **How near straight down a trackside eye may ever look at her, radians — 10°.**
  *
  * Straight down is where an upright pan axis is no axis at all: the picture
  * turns over as she passes under (#680, 118.7-146.8° in one frame), and the
@@ -909,12 +910,23 @@ export const TRACKSIDE_ROLL_CEILING = (20 * Math.PI) / 180;
  * still the picture when she is not exactly where it was planned — riding up a
  * wall of the trough, three quarters of a metre off its middle — which is why
  * it is asked of every place across the trough she may be, not of its middle
- * alone. Fifteen degrees off nadir puts the spot under the eye at least 5°
- * outside the {@link TRACKSIDE_FOV}° lens of a landscape picture. Twenty was
- * tried, and left four more trackside beats of the checked-in parks with no eye
- * at all.
+ * alone. Ten degrees off nadir keeps the spot under the eye out of a landscape
+ * picture through the {@link TRACKSIDE_FOV}° lens, whose half-height it is.
+ *
+ * The search would rather not come this close ({@link NADIR_PREFERRED}). As a
+ * floor 15° left a beat of three of the sixteen parks #909 solved with no eye
+ * that could film it, and 20° four more of the parks before those.
  */
-export const TRACKSIDE_NADIR_GUARD = (15 * Math.PI) / 180;
+export const TRACKSIDE_NADIR_GUARD = (10 * Math.PI) / 180;
+
+/**
+ * **How near straight down the search would rather not look, radians — 15°.**
+ * An eye closer than this to nadir, down to {@link TRACKSIDE_NADIR_GUARD}, is
+ * stood only where no eye further off can film the beat: it is ranked behind
+ * every one that is. The further off it is, the less the picture depends on
+ * where across the trough she really rides.
+ */
+const NADIR_PREFERRED = (15 * Math.PI) / 180;
 
 /** The least angle between straight down at `eye` and its sight line to any of `moments`, radians. */
 export function steepestFromNadir(eye: Vector3, up: Vector3, moments: readonly RiderMoment[]): number {
@@ -1193,13 +1205,17 @@ function placeTracksideEye(
             // Cheapest first: an eye that ever looks nearly straight down at
             // her, or that shows less of her than the gate passes, is not
             // worth the lean it would take to measure.
-            if (steepestFromNadir(eye, planetUp, riders) < TRACKSIDE_NADIR_GUARD) continue;
+            const steepest = steepestFromNadir(eye, planetUp, riders);
+            if (steepest < TRACKSIDE_NADIR_GUARD) continue;
             const score = worstBodyShare(eye, riders).share;
             if (score < TRACKSIDE_BODY_FLOOR) continue;
             const lean = leanAcross(eye, planetUp, paths, TRACKSIDE_ROLL_CEILING * sampleSeconds).worst;
             if (!(lean <= TRACKSIDE_TILT_CEILING)) continue;
+            // Ranked by how near straight down it looks, then by how far it
+            // leans: see NADIR_PREFERRED and LEAN_BANDS.
             const band = LEAN_BANDS.findIndex((most) => lean <= most);
-            const tier = band < 0 ? LEAN_BANDS.length : band;
+            const tier =
+              (steepest < NADIR_PREFERRED ? LEAN_BANDS.length + 1 : 0) + (band < 0 ? LEAN_BANDS.length : band);
             candidates.push({ eye, covers, up: planetUp, tier, score });
           }
         }
