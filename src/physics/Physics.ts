@@ -185,7 +185,7 @@ const _scale = /* @__PURE__ */ new Vector3();
  * tab coming back from the background) is taken as this long, so a slider
  * cannot jump a bend.
  */
-const MAX_STEP = 1 / 20;
+export const MAX_STEP = 1 / 20;
 
 /**
  * How many changes to the still world {@link Physics.forEachChangeSince} keeps.
