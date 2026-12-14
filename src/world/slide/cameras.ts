@@ -1,6 +1,7 @@
 import { Object3D, PerspectiveCamera, Raycaster, Vector3 } from 'three';
 import { fitCameraToViewport } from '../../core/RideCamera';
 import { CHUTE_ENVELOPE, troughFloorAt, type SlideFrame } from '../building/SlideRide';
+import { upFor } from '../up';
 
 /**
  * **The ginormous slide is cut like a real on-ride video**: trackside cameras
@@ -1049,13 +1050,16 @@ export class SlideShotDirector {
     if (shot.kind !== 'trackside' || !shot.eye) return shot;
 
     this.camera.position.copy(shot.eye);
-    // Aim at her middle, panning about the shot's own axis — see
-    // `panAxisFor`. World up is what this used to pan about, for a level
-    // horizon; but these eyes look steeply down, where there is no horizon in
-    // a 30° lens, and an eye nearly over her made world up the one axis the
-    // picture could not turn about: 118-147° of roll in a single frame.
+    // Aim at her middle, **upright: a gimbal that pans and tilts and never
+    // rolls** (Jim, 14 December 2026, via the coordinator: the slide's cameras
+    // pan left and right and tilt up and down only, with the world's up always
+    // up). The world's up is the park's own up where the eye stands
+    // (`upFor`): on the sphere it leans up to ~14° from +Y where the slides
+    // stand, and +Y there would have rolled the picture by that much. The
+    // shot's own pan axis (`panAxisFor`) stays the plan's judge of which eyes
+    // are worth cutting to; it no longer turns the picture.
     this.aim.lerpVectors(feet, head, AIM_ALONG_BODY);
-    this.camera.up.copy(shot.up ?? UP);
+    upFor(shot.eye.x, shot.eye.y, shot.eye.z, this.camera.up);
     this.camera.lookAt(this.aim);
     return shot;
   }

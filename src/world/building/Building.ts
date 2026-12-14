@@ -749,6 +749,9 @@ export class Building implements GameSystem {
   private chaseBackVelocity = 0;
   private chaseHighVelocity = 0;
   private readonly chaseAim = new Vector3();
+  /** Scratch for {@link levelTheChaseLens}: where the lens is and what it looks at, in the world. */
+  private readonly levelEye = new Vector3();
+  private readonly levelAt = new Vector3();
   private readonly chasePet = new Vector3();
   /** The body the near bound used this frame — centre (#518) and size (#803) — and whether it is set. */
   private readonly chaseBody: RiderBody = emptyRiderBody();
@@ -2573,6 +2576,7 @@ export class Building implements GameSystem {
       // freezing it for two seconds and cutting back would hand over a view that
       // had stopped following the chute.
       this.rideView?.update(dt, this.elapsed);
+      this.levelTheChaseLens();
       this.cutTheSlideShot(t, player);
     }
 
@@ -2627,6 +2631,27 @@ export class Building implements GameSystem {
     this.lensAnchorVelocity += Math.max(-limit, Math.min(limit, wanted - this.lensAnchorVelocity));
     this.lensAnchor += this.lensAnchorVelocity * dt;
     return this.lensAnchor;
+  }
+
+  /**
+   * **The chase lens, upright** (Jim, 14 December 2026, via the coordinator:
+   * the slide's cameras pan left and right and tilt up and down only, like a
+   * gimbal, with the world's up always up). It hangs off the chute's own
+   * frame (`lensMount` → `eyeMount` → `eyeBoom`), so it banked with every
+   * turn of the chute. Re-aimed here from where it is, along where it looks,
+   * about the park's up at the lens (`upFor`): the same pan and the same
+   * tilt, and no roll. `Object3D.lookAt` takes `up` in the world and allows
+   * for the mounts' turn. `RideCamera.update` sets the lens's turn afresh
+   * every frame, so this is undone and redone each frame, never compounded.
+   */
+  private levelTheChaseLens(): void {
+    const camera = this.rideView?.camera;
+    if (!camera) return;
+    camera.updateWorldMatrix(true, false);
+    camera.getWorldPosition(this.levelEye);
+    camera.getWorldDirection(this.levelAt);
+    upFor(this.levelEye.x, this.levelEye.y, this.levelEye.z, camera.up);
+    camera.lookAt(this.levelAt.add(this.levelEye));
   }
 
   /**
