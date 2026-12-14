@@ -312,17 +312,22 @@ export const CHASE_EYE_FLOOR = CHASE_EYE;
  */
 
 /**
- * **Out of the chute, she has landed once she is down to this**, m/s: in the
- * balls, slowed to a wade. The ride hands her back then, the balls she threw
- * still in the air.
+ * **Out of the chute, she has come to rest once she is down to this**, m/s,
+ * for {@link SLIDE_AT_REST_FOR}: lying in the balls, stopped by them. The ride
+ * hands her back then, and she gets up from there (`Player.getUpFrom`) — it
+ * used to hand her back at a wade, 1 m/s, still moving, stood upright in one
+ * frame behind a wipe, and she seemed to appear at the bottom of the slide
+ * (Jim, 14 December 2026).
  */
-const SLIDE_LANDED_SPEED = 1;
+const SLIDE_LANDED_SPEED = 0.4;
+/** Seconds she must stay under {@link SLIDE_LANDED_SPEED} to have come to rest: the balls still settling round her nudge her. */
+const SLIDE_AT_REST_FOR = 0.3;
 /**
  * Seconds out of the chute before the ride hands her back however fast she is
  * still going: a dead-man's handle, so a landing that somehow never slows her
  * (it always has) still ends.
  */
-const SLIDE_FLIGHT_PATIENCE = 2.5;
+const SLIDE_FLIGHT_PATIENCE = 5;
 
 interface ActiveRide {
   readonly slide: SlideRide;
@@ -561,8 +566,13 @@ export class Building implements GameSystem {
    */
   readonly slideShots: SlideShotDirector;
 
-  /** Told when the ginormous slide is boarded and left, so `Game` can swap camera. */
-  onRideChange: ((riding: boolean) => void) | null = null;
+  /**
+   * Told when the ginormous slide is boarded and left, so `Game` can swap
+   * camera. Left with `inTheBalls` true when her body came to rest in the ball
+   * pit and she gets up where she lies — nothing to hide, so no wipe — and false
+   * when the ride put her somewhere else (it ended in the chute).
+   */
+  onRideChange: ((riding: boolean, inTheBalls?: boolean) => void) | null = null;
 
   /**
    * Told **mid-ride** when the shot changes, so `Game` can swap camera again.
@@ -688,6 +698,8 @@ export class Building implements GameSystem {
 
   /** Seconds she has been out of the chute's mouth, flying into the balls: see {@link SLIDE_FLIGHT_PATIENCE}. */
   private slideFlight = 0;
+  /** Seconds out of the chute she has been under {@link SLIDE_LANDED_SPEED}, without a break. */
+  private slideResting = 0;
 
   /** The frame clock, kept so the ride camera's idle sway can be driven. */
   private elapsed = 0;
@@ -2226,6 +2238,7 @@ export class Building implements GameSystem {
       // (`check:pet-slide`: 4.33 m in one frame). From rest: she shoves off.
       this.slideBody.leave();
       this.slideStill = 0;
+      this.slideResting = 0;
       const ride = this.ride;
       if (ride) {
         this.boardGiantSlide(ride, player);
@@ -2354,12 +2367,14 @@ export class Building implements GameSystem {
         // (Jim, 11 December 2026). The ride hands her back once she has
         // slowed to a wade, the last trackside camera still on her.
         this.slideFlight += dt;
-        if (body.speed < SLIDE_LANDED_SPEED || this.slideFlight > SLIDE_FLIGHT_PATIENCE) {
+        this.slideResting = body.speed < SLIDE_LANDED_SPEED ? this.slideResting + dt : 0;
+        if (this.slideResting >= SLIDE_AT_REST_FOR || this.slideFlight > SLIDE_FLIGHT_PATIENCE) {
           this.finishRide(ride, player);
           return;
         }
       } else {
         this.slideFlight = 0;
+        this.slideResting = 0;
         // If anything ever holds her in the chute or throws her out of it —
         // nothing should, and `slide-ride` and the procgen invariant
         // `nothingStandsInTheSlide` are what say so on every park — she is not
@@ -2718,6 +2733,8 @@ export class Building implements GameSystem {
         this.slideBody.position(at);
         this.slideBody.velocity(going);
       }
+      // As she lies, before her parts are put back: she gets up from this.
+      const lying = landed ? player.lyingPose() : null;
       this.slideBody.leave();
       // Back to the default order (see `startGiantSlide`), and level: she
       // stands up.
@@ -2730,9 +2747,11 @@ export class Building implements GameSystem {
       if (landed) {
         // The pit's floor under her, past the chute she came out of; her
         // put-down (`Player.endRide`) stands her clear of everything solid.
+        // At rest, and stood there: she gets up from where she lies
+        // (`Player.getUpFrom`), facing the way she was last going.
         const floorY = this.groundNear(at.x, at.z, at.y, this.slideSolid);
         const heading = Math.hypot(going.x, going.z) > 0.1 ? Math.atan2(going.x, going.z) : Math.atan2(this.tangent.x, this.tangent.z);
-        put = { x: at.x, y: floorY, z: at.z, facing: heading, velocity: { x: going.x, y: 0, z: going.z } };
+        put = { x: at.x, y: floorY, z: at.z, facing: heading };
       } else {
         // **Ended in the chute** (let go, or the stuck / thrown-out guard
         // above): she is put into the balls past the mouth — see
@@ -2758,6 +2777,7 @@ export class Building implements GameSystem {
         };
       }
       player.endRide(put);
+      if (lying) player.getUpFrom(lying);
       // **The companions get off too** (#468) — from wherever on the chute each
       // had got to, back onto the ordinary follow spring, which carries them
       // down to her in the balls with no jump and nothing to catch up. Called
@@ -2775,7 +2795,7 @@ export class Building implements GameSystem {
       this.spaces.holdOff();
       this.slideShots.reset();
       this.liveRideCamera = null;
-      this.onRideChange?.(false);
+      this.onRideChange?.(false, landed);
     } else {
       player.endRide({
         x: worldPosition.x,

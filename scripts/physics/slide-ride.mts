@@ -37,6 +37,15 @@
  * feet first). `--control=no-chute` takes the chute away before she sets
  * off: she must come out of it at once, or this cannot tell a ride from a
  * fall, and it exits 1.
+ *
+ * **And what stopped her** (Jim, 14 December 2026, on the landing: *"not like a
+ * real physics model slowed down by the balls"*): from touching down to the
+ * ride handing her back, every push on her body from everything it touches,
+ * summed along the way she is going across the pit — the balls', and the pit
+ * floor's and wall's — against how much of her going she lost all told. What
+ * the balls did not take was the floor's grip and the air. Its control,
+ * `--control=no-balls`, takes every ball out of the pit before she sets off:
+ * the balls must then read nothing, or the ledger is inventing a brake.
  */
 import '../headless-canvas.mjs';
 import { Quaternion, Vector3 } from 'three';
@@ -79,6 +88,13 @@ castle.slideBody = new SlideBody(world.physics, castle.ginormousSlide, tuning);
 if (CONTROL === 'no-chute') {
   world.physics.world.forEachCollider((c) => {
     if (world.physics.infoOf(c)?.what === 'the ginormous slide') c.setEnabled(false);
+  });
+}
+if (CONTROL === 'no-balls') {
+  world.physics.world.forEachCollider((c) => {
+    if (world.physics.infoOf(c)?.what !== 'a ball') return;
+    c.setEnabled(false);
+    c.parent()?.setEnabled(false);
   });
 }
 
@@ -199,6 +215,61 @@ const landing = {
   /** Whether the ride had handed her back by one second after. */
   handedBack1: false,
 };
+/**
+ * **What stopped her**, N·s along the way she was going across the pit (her
+ * body's momentum, level in the pit's frame), from touching down until the
+ * ride let her go: how much she had, how much the balls' pushes took, the
+ * pit's floor and wall pushes (straight out of them: their grip is not in
+ * this), anything else, and how much she lost all told.
+ */
+const brake = { had: Number.NaN, balls: 0, bowl: 0, other: 0, lost: 0, steps: 0 };
+const _along = new Vector3();
+const _push = new Vector3();
+const _momentum = new Vector3();
+const lastMomentum = new Vector3(Number.NaN, 0, 0);
+/** Her body's momentum, level in the pit's frame, into `target`. */
+function levelMomentum(target: Vector3): Vector3 {
+  target.set(0, 0, 0);
+  for (const { body: b } of pieces()) {
+    const v = b.linvel();
+    target.x += b.mass() * v.x;
+    target.y += b.mass() * v.y;
+    target.z += b.mass() * v.z;
+  }
+  return target.addScaledVector(pitUp, -target.dot(pitUp));
+}
+/** A step of the ledger: the pushes on her this step, along the way she was going at its start. */
+function noteBrake(): void {
+  levelMomentum(_momentum);
+  if (Number.isNaN(lastMomentum.x)) {
+    brake.had = _momentum.length();
+    lastMomentum.copy(_momentum);
+    return;
+  }
+  if (lastMomentum.lengthSq() < 1e-9) return;
+  _along.copy(lastMomentum).normalize();
+  brake.lost += lastMomentum.dot(_along) - _momentum.dot(_along);
+  for (const { body: b } of pieces()) {
+    const mine = b.collider(0);
+    physics.world.contactPairsWith(mine, (other) => {
+      const what = physics.infoOf(other)?.what ?? '?';
+      if (what === 'the ginormous slide' || what === 'a child on the slide') return;
+      physics.world.contactPair(mine, other, (m, flipped) => {
+        let j = 0;
+        for (let i = 0; i < m.numContacts(); i += 1) j += m.contactImpulse(i);
+        const n = m.normal();
+        // The push on her: away from the other thing.
+        _push.set(n.x, n.y, n.z).multiplyScalar(flipped ? j : -j);
+        const took = -_push.dot(_along);
+        if (what === 'a ball') brake.balls += took;
+        else if (/^ball pit (floor|wall)$/.test(what)) brake.bowl += took;
+        else brake.other += took;
+      });
+    });
+  }
+  brake.steps += 1;
+  lastMomentum.copy(_momentum);
+}
 let sinceMouth = Number.NaN;
 const lastFeet = new Vector3();
 let lastFeetSet = false;
@@ -263,6 +334,7 @@ function watchLanding(): void {
     landing.out = onSlide ? Math.max(...pieces().map(({ body: b }) => outFromPit(b.translation()))) : outFromPit(herNow);
     landing.speed = speed;
   }
+  if (onSlide) noteBrake();
   const since = sinceMouth - landing.at;
   if (since > 3 + 1e-9) return;
   const out = onSlide ? Math.max(...pieces().map(({ body: b }) => outFromPit(b.translation()))) : outFromPit(herNow);
@@ -346,6 +418,14 @@ console.log(`park ${seed}: ${ended}; top speed ${top.toFixed(1)} m/s; ${marks.jo
 console.log(`   feet first: turned ${worstTurn.toFixed(0)}° from it at worst, ${(worstTurnAt * 100).toFixed(0)}% down; head first for ${headFirst.toFixed(2)} s at the longest (${HEAD_FIRST_FOR} s allowed)${headFirst > HEAD_FIRST_FOR ? ' — FAILED' : ''}`);
 console.log(`   landing: the mouth ${mouthOut.toFixed(1)} m from the pit's middle; touched ${landing.what || 'nothing'} ${landing.at.toFixed(2)} s out of it, ${landing.out.toFixed(1)} m out, at ${landing.speed.toFixed(1)} m/s; ${landing.speed1.toFixed(1)} m/s a second later${landing.handedBack1 ? ' (on her feet)' : ' (still riding)'}; furthest out ${landing.furthest.toFixed(1)} m (${landing.run.toFixed(1)} m from the mouth), ${landing.rest.toFixed(1)} m out three seconds after (in the balls within ${inTheBalls.toFixed(2)} m)${landedIn ? '' : ' — FAILED'}`);
 console.log(`LANDING ${JSON.stringify({ seed, fps: Math.round(1 / DT), radius: layout.BALL_PIT_RADIUS, mouth: +mouthOut.toFixed(2), touched: landing.what, touchAt: +landing.at.toFixed(3), touchOut: +landing.out.toFixed(2), touchSpeed: +landing.speed.toFixed(2), speed1: +landing.speed1.toFixed(2), handedBack1: landing.handedBack1, furthest: +landing.furthest.toFixed(2), run: +landing.run.toFixed(2), rest: +landing.rest.toFixed(2), putDown: +fromPit.toFixed(2), thrown: warnings.some((w) => w.includes('thrown')), ballsTop: +ballsTop.toFixed(1), ballsOut: mostAway, ok })}`);
+{
+  const share = (n: number): string => `${n.toFixed(1)} N·s (${brake.had > 0 ? ((100 * n) / brake.had).toFixed(0) : '-'}%)`;
+  console.log(
+    `   what stopped her: she touched down with ${brake.had.toFixed(1)} N·s going across the pit; till the ride let her go (${brake.steps} steps) the balls took ${share(brake.balls)}, ` +
+      `the pit's floor and wall pushing back ${share(brake.bowl)}, anything else ${share(brake.other)}; she lost ${share(brake.lost)} all told, so ${share(brake.lost - brake.balls - brake.bowl - brake.other)} was the floor's grip and the air`,
+  );
+  console.log(`BRAKE ${JSON.stringify({ seed, fps: Math.round(1 / DT), control: CONTROL ?? null, ...Object.fromEntries(Object.entries(brake).map(([k, v]) => [k, +v.toFixed(2)])) })}`);
+}
 console.log(`   ${ballLine}`);
 console.log(`   ${homeLine}`);
 for (const w of warnings.filter((w) => w.includes('ginormous slide'))) console.log(`   said: ${w}`);
