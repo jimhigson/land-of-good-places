@@ -28,8 +28,11 @@
  *    chip and the E key both call) must send balls flying: within
  *    {@link WATCH} seconds at least {@link FLEW} of them rise {@link ROSE} m
  *    over where they lay, and one comes down ({@link LANDED} s after the
- *    kick) at least {@link FAR} m from where it lay. She swings her leg
- *    (`Player.kickBalls`): her right leg must come forward of where it hangs.
+ *    kick) at least {@link FAR} m from where it lay. And it must read as a
+ *    spray from her camera: in at least {@link SPRAY_TENTHS} of the first
+ *    second's ten tenths, {@link SPRAY} or more balls are {@link WELL_OVER} m
+ *    over the top of her. She swings her leg (`Player.kickBalls`): her right leg must come
+ *    forward of where it hangs.
  * 2. **The control**: she stands on the lawn outside the rim, facing the pit
  *    (out of the pit, the heap in front of her beyond the rim). The park must
  *    offer no kick there, and the kick pressed anyway must send no ball up and
@@ -49,7 +52,7 @@
  * Every number it measured is printed, and it exits 1 on any failure.
  */
 import './headless-canvas.mjs';
-import { Matrix4, Quaternion, Vector3 } from 'three';
+import { Box3, Matrix4, Mesh, Quaternion, Vector3 } from 'three';
 import { buildHeadlessPark, quietly } from './park-harness.mts';
 import { Player } from '../src/entities/Player.ts';
 import { IsoCamera } from '../src/core/IsoCamera.ts';
@@ -72,6 +75,24 @@ const FLEW = 5;
 const ROSE = 1;
 /** How far from where it lay at least one ball must come down, metres. */
 const FAR = 3;
+/**
+ * **A spray, seen from her camera.** How many balls must be well over her
+ * head at once — {@link WELL_OVER} m higher than the top of her, hat and all —
+ * at the end of a tenth of a second for it to count, and in how many of the
+ * first second's ten tenths. The coordinator, on the first kick's frames:
+ * *"a big spray of dozens of balls thrown up and out in front of her, well
+ * above her head ... balls in the air are obvious at a glance in most frames
+ * of the first second."* Two dozen, in six tenths of ten. The first kick (43
+ * balls, a box 1.8 m long, the nearest hardest), which read from the camera
+ * as a ring round her and a handful lifting, is the control: on park 2 it
+ * had at most 22 balls a metre over her, and 24 in none of the ten tenths
+ * (red). Counted only to the top of her it had 32 and 24 in eight tenths,
+ * and passed — which is why the bar is a metre up. The spray (`BallPit`'s
+ * kick since 14 December) has 102 there on park 2 and 59 on park 9.
+ */
+const SPRAY = 24;
+const SPRAY_TENTHS = 6;
+const WELL_OVER = 1;
 const DT = 1 / 60;
 /** How long the heap is watched as the park opens, seconds. */
 const STILL_FOR = 3;
@@ -141,10 +162,38 @@ function kickZone(): InteractZone | undefined {
 
 const lay = (): Vector3[] => Array.from({ length: BALL_PIT_COUNT }, (_, i) => pit.ballPosition(i, new Vector3()).applyMatrix4(toLocal));
 
-/** Presses the zone's action now, and watches: how many balls rose, how far the furthest came down, how far her right leg swung forward. */
-function pressAndWatch(zone: Pick<InteractZone, 'actions'> | undefined): { sent: number; flew: number; furthest: number; swing: number; label: string } {
+/** The top of her, hat and all, in the pit's frame, metres: the highest corner of any of her meshes' bounds. */
+function herTop(): number {
+  player.model.root.updateWorldMatrix(true, true);
+  let top = -Infinity;
+  const box = new Box3();
+  const corner = new Vector3();
+  player.model.root.traverse((o) => {
+    if (!(o instanceof Mesh) || !o.visible) return;
+    o.geometry.computeBoundingBox();
+    box.copy(o.geometry.boundingBox!);
+    for (let c = 0; c < 8; c += 1) {
+      corner.set(c & 1 ? box.max.x : box.min.x, c & 2 ? box.max.y : box.min.y, c & 4 ? box.max.z : box.min.z);
+      top = Math.max(top, corner.applyMatrix4(o.matrixWorld).applyMatrix4(toLocal).y);
+    }
+  });
+  return top;
+}
+
+/**
+ * Presses the zone's action now, and watches: how many balls rose, how far the
+ * furthest came down, how far her right leg swung forward, the most balls over
+ * her head at once and in how many of the first ten tenths of a second there
+ * were {@link SPRAY} or more.
+ */
+function pressAndWatch(zone: Pick<InteractZone, 'actions'> | undefined): { sent: number; flew: number; furthest: number; swing: number; label: string; overHead: number; sprayTenths: number; tenths: number[]; top: number } {
   const before = lay();
   const peak = before.map((p) => p.y);
+  const top = herTop();
+  let overHead = 0;
+  let sprayTenths = 0;
+  let frames = 0;
+  const tenths: number[] = [];
   const rest = player.model.rightLeg.rotation.x;
   let swing = 0;
   const action = zone?.actions?.()[0];
@@ -155,8 +204,19 @@ function pressAndWatch(zone: Pick<InteractZone, 'actions'> | undefined): { sent:
   pit.kick = kick;
   for (let t = 0; t < WATCH; t += DT) {
     frame();
+    frames += 1;
     swing = Math.max(swing, rest - player.model.rightLeg.rotation.x);
-    for (let i = 0; i < BALL_PIT_COUNT; i += 1) peak[i] = Math.max(peak[i]!, pit.ballPosition(i, new Vector3()).applyMatrix4(toLocal).y);
+    let over = 0;
+    for (let i = 0; i < BALL_PIT_COUNT; i += 1) {
+      const y = pit.ballPosition(i, new Vector3()).applyMatrix4(toLocal).y;
+      peak[i] = Math.max(peak[i]!, y);
+      if (y > top + WELL_OVER) over += 1;
+    }
+    overHead = Math.max(overHead, over);
+    if (frames % 6 === 0 && frames <= 60) {
+      tenths.push(over);
+      if (over >= SPRAY) sprayTenths += 1;
+    }
   }
   for (let t = WATCH; t < LANDED; t += DT) frame();
   const after = lay();
@@ -166,7 +226,7 @@ function pressAndWatch(zone: Pick<InteractZone, 'actions'> | undefined): { sent:
     if (peak[i]! - before[i]!.y >= ROSE) flew += 1;
     furthest = Math.max(furthest, Math.hypot(after[i]!.x - before[i]!.x, after[i]!.z - before[i]!.z));
   }
-  return { sent, flew, furthest, swing, label: action?.label ?? '(none)' };
+  return { sent, flew, furthest, swing, label: action?.label ?? '(none)', overHead, sprayTenths, tenths, top };
 }
 
 const failures: string[] = [];
@@ -228,7 +288,12 @@ console.log(
   `   pressed: ${kicked.sent} balls kicked, ${kicked.flew} rose ${ROSE} m or more within ${WATCH} s (at least ${FLEW} must), ` +
     `the furthest came down ${kicked.furthest.toFixed(2)} m from where it lay (at least ${FAR} m must); her right leg swung ${kicked.swing.toFixed(2)} rad forward`,
 );
+console.log(
+  `   the spray: the top of her is ${(kicked.top - her.y).toFixed(2)} m over her feet; balls ${WELL_OVER} m over that at each tenth of the first second: ` +
+    `${kicked.tenths.join(' ')} (at most ${kicked.overHead}); ${kicked.sprayTenths} of 10 had ${SPRAY} or more (at least ${SPRAY_TENTHS} must)`,
+);
 if (kicked.flew < FLEW) failures.push(`a kick sent ${kicked.flew} balls up ${ROSE} m, under ${FLEW}`);
+if (kicked.sprayTenths < SPRAY_TENTHS) failures.push(`a kick had ${SPRAY} or more balls ${WELL_OVER} m over her head in ${kicked.sprayTenths} of the first second's 10 tenths, under ${SPRAY_TENTHS}: from her camera that is not a spray`);
 if (kicked.furthest < FAR) failures.push(`a kick's furthest ball came down ${kicked.furthest.toFixed(2)} m from where it lay, under ${FAR} m`);
 if (kicked.swing < 0.5) failures.push(`her leg swung ${kicked.swing.toFixed(2)} rad forward on a kick: she did not kick`);
 for (let t = 0; t < 3; t += DT) frame();
@@ -259,7 +324,7 @@ if (outside) failures.push('standing on the lawn outside the pit, the park offer
 // and not the kick.
 const building = world.building as unknown as { kickBalls(): void };
 const quiet = pressAndWatch({ actions: () => [{ id: 'primary', label: 'Kick balls', run: () => building.kickBalls() }] });
-console.log(`   the kick pressed there: ${quiet.flew} balls rose ${ROSE} m, the furthest moved ${quiet.furthest.toFixed(2)} m, her leg swung ${quiet.swing.toFixed(2)} rad`);
+console.log(`   the kick pressed there: ${quiet.flew} balls rose ${ROSE} m, the furthest moved ${quiet.furthest.toFixed(2)} m, ${quiet.overHead} were ever ${WELL_OVER} m over her head, her leg swung ${quiet.swing.toFixed(2)} rad`);
 if (quiet.flew > 0) failures.push(`a kick pressed from outside the pit still sent ${quiet.flew} balls up: the instrument cannot tell a kick from the heap`);
 if (quiet.swing > 0.1) failures.push(`a kick pressed from outside the pit still swung her leg ${quiet.swing.toFixed(2)} rad`);
 
