@@ -131,58 +131,58 @@ const SEEDS = [5, 0, 9, 13];
  * longest and the off-the-map starts) and each run under three controls: the
  * hop-when-blocked fix out, the dash-when-clear fix (`DASH_CLEAR_AHEAD`) out,
  * and both out.
+ *
+ * Re-found again 14 Dec 2026 for #906's re-solve (the ball pit grown, every
+ * park solved afresh): seed 5's bridge pin and seed 9's fairy-light pin no
+ * longer routed, and the rest, though they still routed, no longer ran red
+ * under any control (seed 0's two, seed 9's longest, seed 13's — 3.0-4.0 s
+ * with both fixes out). Five pins stand where six did, each drawn from 3500
+ * extra routes on the new park (the 150 longest scanned) and each green with both fixes
+ * in, and red at both 1/60 and 1/30 (over ARRIVE_BY, 4.35 s) with the hop
+ * out, the clear-dash out and both out.
  */
 const PINNED_JOURNEYS: readonly { readonly seed: number; readonly from: { x: number; z: number }; readonly to: { x: number; z: number }; readonly why: string }[] = [
   {
     seed: 0,
-    from: { x: -77.30092487738695, z: 20.71373821356733 },
-    to: { x: -63.38450092839914, z: -23.642907951883515 },
+    from: { x: -81.9192606539335, z: 55.800687627264885 },
+    to: { x: -45.67016496853137, z: -62.252642923768605 },
     why:
-      'a start off her map (207.8 m, re-found on #895\'s park): without the hop the moment she is blocked, 4.37 s door to door at 1/60 and 1/30, ' +
-      'and 4.65 s / 4.67 s with the dash-when-clear fix out as well; 4.35 s or under with both',
+      'a 182.2 m route across the park\'s west side (re-found on #906\'s park): 4.20 s door to door at 1/60 and 1/30; without the hop the moment she is blocked, ' +
+      '4.43 s at 1/60 and 4.47 s at 1/30; without the dash once clear, 4.40 s at both; without both, 4.73 s / 4.77 s',
   },
   {
     seed: 5,
-    from: { x: -74.21371642201859, z: -51.36927695089553 },
-    to: { x: 7.377701228771983, z: -56.38970915983121 },
+    from: { x: -87.81115707489968, z: 57.43729780504957 },
+    to: { x: -46.198957177090115, z: -35.491360516121816 },
     why:
-      'with her pets, over the railway bridge at x 23-25: a kitten wedged at the bridge\'s foot hopped into her backpack, popped out 1.1 m from her, ' +
-      'then ran 29 m back after the waypoint its old route still held — 37.4 m behind her at arrival, 1/60 — until a companion forgot its route in the backpack. ' +
-      'NB since the dash fixes of #901 her own run past the bridge no longer wedges the kitten, so this journey alone no longer reaches the backpack: ' +
-      'the route clearing was proven red/green on main\'s dash code (#901), and is not guarded here',
+      'a 193.4 m route (re-found on #906\'s park): 4.17 s door to door at 1/60 and 4.20 s at 1/30; without the hop the moment she is blocked, 4.40 s at both; ' +
+      'without the dash once clear, 4.38 s at 1/60 and 4.40 s at 1/30; without both, 4.72 s / 4.73 s. ' +
+      'NB it replaces the pets-over-the-railway-bridge pin, which no longer routes and which, since the dash fixes of #901, no longer reached the backpack either: ' +
+      'the route clearing it proved (a companion forgetting its route in the backpack) was red/green on main\'s dash code (#901) and is not guarded here',
   },
   {
     seed: 9,
-    from: { x: -60.994484755250696, z: 24.083838084787757 },
-    to: { x: 71.45982445941026, z: 27.823274292874732 },
+    from: { x: -56.9856647573409, z: 43.69687810998444 },
+    to: { x: 73.23124111892865, z: -21.095411489638185 },
     why:
-      'a fairy-light pole the first leg passes 0.42 m from (she is 0.62 m round), brushed a few metres in: she walked the whole DASH_RECOVER_SECONDS ' +
-      'after she was past it, 4.40 s door to door at 1/30 — until a dash ran again once its way was clear (`DASH_CLEAR_AHEAD`)',
+      'a 251.9 m route (re-found on #906\'s park, replacing the fairy-light-pole pin that no longer routes): 4.22 s door to door at 1/60 and 4.23 s at 1/30; ' +
+      'without the hop the moment she is blocked, 4.47 s / 4.50 s; without the dash once its way is clear (`DASH_CLEAR_AHEAD`), 4.43 s at both; without both, 4.78 s / 5.13 s',
+  },
+  {
+    seed: 9,
+    from: { x: -77.79965847012801, z: 38.504575614208974 },
+    to: { x: 74.270027886548, z: -36.45342691772743 },
+    why:
+      'a 218.0 m route (re-found on #906\'s park): 4.15 s door to door at 1/60 and 4.20 s at 1/30; without the hop the moment she is blocked, 4.42 s / 4.43 s; ' +
+      'without the dash once clear, 4.37 s / 4.40 s; without both, 4.72 s at 1/60 and 4.43 s at 1/30',
   },
   {
     seed: 13,
-    from: { x: -72.99021762844158, z: 44.28583203234403 },
-    to: { x: 82.55246684749463, z: 40.9561203597394 },
+    from: { x: -94.3455118552208, z: 25.67312074579785 },
+    to: { x: 57.83275221428874, z: -67.46496107149464 },
     why:
-      'a start off her map (217.1 m, re-found on #895\'s park; the first such pin was 1.5 m on the track side of the railway fence): ' +
-      'without the hop the moment she is blocked, 4.42 s door to door at 1/60 and 4.57 s at 1/30; without the dash once clear, 4.37 s at 1/30; ' +
-      'without both, 4.72 s / 4.73 s — until she hopped the moment she ran into it and dashed once clear',
-  },
-  {
-    seed: 9,
-    from: { x: -54.48246393309922, z: 7.364061389015514 },
-    to: { x: 53.905904593597526, z: -61.17538070197056 },
-    why:
-      'the longest route on #895\'s park (263.2 m), drawn by the journeys\' own stream: without the dash once its way is clear ' +
-      '(`DASH_CLEAR_AHEAD`), 4.48 s door to door at 1/60 and 4.50 s at 1/30 — the same with both fixes out, 4.35 s or under with the hop fix alone out',
-  },
-  {
-    seed: 0,
-    from: { x: 75.22137941690859, z: 41.818962585988345 },
-    to: { x: -43.36290129905648, z: 51.195670577105474 },
-    why:
-      'drawn first by the journeys\' own stream, on main: a brush with the railway bridge at (-78.3, -6.7) walked out the whole DASH_RECOVER_SECONDS, ' +
-      '4.45 s door to door at 1/60 and 4.47 s at 1/30 — until a dash ran again once its way was clear (`DASH_CLEAR_AHEAD`)',
+      'a 207.8 m route (re-found on #906\'s park): 4.20 s door to door at 1/60 and 4.23 s at 1/30; without the hop the moment she is blocked, 4.48 s / 4.47 s; ' +
+      'without the dash once clear, 4.42 s / 4.47 s; without both, 4.77 s / 5.17 s',
   },
 ];
 
