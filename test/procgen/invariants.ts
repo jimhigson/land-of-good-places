@@ -11497,6 +11497,65 @@ const raceCameraNeverRunsBackwards: Invariant = (facts) => {
   ];
 };
 
+/**
+ * **The race camera frames the ride the way its rig promises, on this park's
+ * ring** — the road ahead of her, a phone narrower than a monitor, the side
+ * view's two walls and the rest of `measureRaceCamera`'s picture, asked by the
+ * function `check:rail-race` prints.
+ *
+ * A question about the park, not about the camera: the clauses are read with
+ * the rig at the start line, standing still, and where the start line sits on a
+ * hairpin the rig's zoom ceiling (`RaceCamera.measureZoomCeiling`) has already
+ * pulled it in, so the picture the rig is solved for is not the one a child
+ * gets while she waits for the lights. Park 5 as #906 solved it put its arch on
+ * the ring's tightest hairpin, ceiling 0.724: 18.7 m of road ahead on a monitor
+ * against the 20.25 m promised, and a phone spanning 23.2 m against a
+ * monitor's 25.8. Until 11 Dec 2026 park acceptance ran the whole check and
+ * caught this; #895 took game checks out of acceptance, and it came back here
+ * on 14 Dec.
+ */
+const raceCameraFramesTheRide: Invariant = (facts) =>
+  facts.raceCameraProblems.map((problem) => `with the race ring this park built: ${problem}`);
+
+/**
+ * **Her face stays turned to the camera all round the lap** — at every one of
+ * `FACE_STATIONS` stations, in both window shapes the pose clauses sweep, the
+ * worse of her two eyes faces the lens by more than `EYE_FACING_MIN` and stays
+ * `EYE_MARGIN_MIN` inside the picture (`measureRiderFace`, the measure
+ * `check:rail-race` prints; why those floors, there).
+ *
+ * The ring is the park's boundary pushed outward, and pushing a boundary out
+ * tightens its concave corners. On a tight enough one the zoom ceiling pulls
+ * the camera in and round, her turn towards it stops at `FACE_TURN_MAX`, and
+ * the far eye goes round the back of her head. Measured on 14 Dec 2026 with 512
+ * stations: every park on main 0.361 or better; #906's fresh solves of parks 3,
+ * 5 and 15, 0.319, 0.311 and 0.335, on hairpins whose ceilings fall to 0.683,
+ * 0.686 and 0.824. No rig change mends such a ring without breaking another
+ * clause (seed 14 restart 2, 3 Oct 2026, the note park acceptance carried), so
+ * the ring is what has to change.
+ */
+const riderFaceStaysInView: Invariant = (facts) => {
+  if (facts.riderFace.length === 0) return ['her face was not measured in any window shape'];
+  const complaints: string[] = [];
+  for (const { pose, view, facingFloor, marginFloor, stations } of facts.riderFace) {
+    if (!(view.worstFacing > facingFloor)) {
+      complaints.push(
+        `in a ${pose} window her far eye faces the lens at only ${view.worstFacing.toFixed(3)} ` +
+          `${view.worstFacingAt.toFixed(1)} m past the arch (needs > ${facingFloor}, over ${stations} ` +
+          'stations round the lap) — a hairpin there pulls the camera in and round further than her ' +
+          'turn (FACE_TURN_MAX) can follow, so a bonked rider frowns at nobody.',
+      );
+    }
+    if (!(view.worstOnScreen > marginFloor)) {
+      complaints.push(
+        `in a ${pose} window her eye comes within ${view.worstOnScreen.toFixed(3)} of the picture's ` +
+          `edge (needs > ${marginFloor}).`,
+      );
+    }
+  }
+  return complaints;
+};
+
 // ---------------------------------------------------------- supports & sleepers
 
 /**
@@ -14615,6 +14674,8 @@ const INVARIANTS: readonly (readonly [string, Invariant])[] = [
   ],
   ['the Sky Cruiser stands on its own supports', skyCruiserStandsOnItsOwnSupports],
   ['the Rail Race camera never runs backwards', raceCameraNeverRunsBackwards],
+  ['the Rail Race camera frames the ride as its rig promises', raceCameraFramesTheRide],
+  ['her face stays turned to the Rail Race camera all round the lap', riderFaceStaysInView],
   [
     'both Rail Race rings stand outside the park, built to their own size, ' +
       'and only the walk-past one is solid',
