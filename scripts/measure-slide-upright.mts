@@ -11,8 +11,9 @@
  * Jim, riding park 2: *"why does the camera go on its side at the end of that
  * run?"* This is the measurement that answers it, for every park at once,
  * without a browser: the slide's route is read straight out of `parks/N.json`,
- * the chute is built by the game's own recipe (`ginormousSlideRide`), the shots
- * are planned by the game's own `planSlideShots`, and the game's own
+ * the chute is built by the game's own recipe (`ginormousSlideRide`) and stood
+ * on the legs the park file names, the shots are planned by the game's own
+ * `planSlideShots`, and the game's own
  * `SlideShotDirector` aims the camera every frame of a 60 Hz ride at
  * `GIANT_SLIDE_SPEED` — so what is measured is the camera, not the rule that
  * placed it.
@@ -33,6 +34,7 @@
 import { Vector3 } from 'three';
 import { readFileSync } from 'node:fs';
 import { ginormousSlideRide } from '../src/world/building/SlideRide.ts';
+import { drawSlideSupports, type SlideLeg } from '../src/world/slide/supports.ts';
 import { planSlideShots, SlideShotDirector } from '../src/world/slide/cameras.ts';
 import { GIANT_SLIDE_SPEED } from '../src/world/slide/planned.ts';
 import { upAt } from '../src/world/terrain.ts';
@@ -65,6 +67,7 @@ for (const seed of seeds) {
     features: {
       slide: { points: number[] };
       layout: { entries: { id: string; x: number; z: number }[] };
+      built: { slideLegs: SlideLeg[] };
     };
   };
   const flat = file.features.slide.points;
@@ -78,7 +81,10 @@ for (const seed of seeds) {
     z: anchor.z - (anchor.z / length) * BUILDING_CENTRE_NUDGE,
   };
   const slide = ginormousSlideRide(points);
-  const director = new SlideShotDirector(planSlideShots(slide, castle, slide.group, GIANT_SLIDE_SPEED));
+  // Its legs, from the park file, in the cameras' way as they are in the game.
+  const legs = drawSlideSupports(file.features.built.slideLegs);
+  legs.updateMatrixWorld(true);
+  const director = new SlideShotDirector(planSlideShots(slide, castle, [slide.group, legs], GIANT_SLIDE_SPEED));
 
   const beats: BeatReading[] = [];
   const frameCount = Math.ceil((slide.length / GIANT_SLIDE_SPEED) * FPS);

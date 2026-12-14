@@ -414,13 +414,17 @@ export async function slideRider(
   /**
    * What can stand between a camera and the child.
    *
-   * The chute she is lying in, **the castle the chute wraps round**, and her own
-   * model. The castle is new with the trackside cameras: the old list was the
-   * chute alone, so an eye that ended up behind a tower would have measured a
-   * perfectly clear shot. Her own model has to be here because self-occlusion is
-   * the entire reason the chase camera cannot show a body.
+   * The chute she is lying in, its legs, **the castle the chute wraps round**
+   * (`Building.slideSightBlockers`, the list the park's trackside clause asks
+   * too), and her own model. The castle is new with the trackside cameras: the
+   * old list was the chute alone, so an eye that ended up behind a tower would
+   * have measured a perfectly clear shot. The legs came later and for the same
+   * reason: on park 5 a leg stood square in the landing shot and hid her for
+   * most of her flight, while this check, not asking the legs, read every frame
+   * clear and rendered her whole. Her own model has to be here because
+   * self-occlusion is the entire reason the chase camera cannot show a body.
    */
-  const occluders = [slide.group, building.gardenRoot, player.model.root];
+  const occluders = [...building.slideSightBlockers, player.model.root];
 
   /** Which beats were ever live, and which were ever measured. */
   const beatsLive = new Set<number>();
@@ -934,7 +938,7 @@ export async function slideRider(
   }
   if (landingBlocked > 0) {
     decisions.push(
-      `the chute or the castle stands between the landing shot's lens and her on ${landingBlocked} of ` +
+      `the chute, a leg or the castle stands between the landing shot's lens and her on ${landingBlocked} of ` +
         `${landingFrames} frames of her flight into the balls`,
     );
   }
@@ -1203,7 +1207,7 @@ export async function slideRider(
     voids.push('no frame was ever on a trackside camera, so its sight line was never tested');
   } else if (tracksideBlockedFrames > 0) {
     decisions.push(
-      `the chute or the castle stands between a trackside camera and the child on ` +
+      `the chute, a leg or the castle stands between a trackside camera and the child on ` +
         `${tracksideBlockedFrames} of ${tracksideFrames} trackside frames (first at ridden ` +
         `frame ${firstBlockedFrame}) — she disappears behind scenery mid-shot. If this is the ` +
         'near hand-rail, the trackside elevation in `slide/cameras.ts` is too shallow; the ' +

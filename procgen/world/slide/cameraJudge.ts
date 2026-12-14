@@ -29,8 +29,11 @@ import { terrainHeight } from '../../../src/world/terrain';
  * {@link planSlideShots}, on the same chute from {@link ginormousSlideRide},
  * from the same castle centre) and reads each eye with the clause's own
  * {@link readTracksideEye} and thresholds. What it leaves out is only what
- * does not exist yet: the castle as an occluder. So everything this refuses,
- * the clause refuses too; the clause stays the judge of the rest.
+ * does not exist yet: the castle, and the slide's own legs, which are stood
+ * after the route. So everything this refuses, the clause refuses too; the
+ * clause stays the judge of the rest. (The game plans its eyes past the legs —
+ * so where a leg is in the way it stands a different eye from this one, and
+ * the clause judges that one.)
  *
  * About a second per chute that passes everything else, against a park build.
  *

@@ -1189,8 +1189,9 @@ function landingSpan(curve: RideCurve, from: number, to: number, speed: number):
  * at the first hidden moment: all a placement needs to be refused.
  *
  * The one description of a trackside sight line: the placement search asks it
- * of the built chute, and `test/procgen/parkFacts.ts` asks it of the chute and
- * the castle, so the two cannot disagree about what "she can be seen" means.
+ * of the built chute and its legs, and `test/procgen/parkFacts.ts` asks it of
+ * those and the castle (`Building.slideSightBlockers`), so the two cannot
+ * disagree about what "she can be seen" means.
  */
 export function momentsHidden(
   sight: Raycaster,
@@ -1310,7 +1311,7 @@ export function readTracksideEye(
 function placeTracksideEye(
   curve: RideCurve,
   awayFrom: { readonly x: number; readonly z: number },
-  chute: Object3D,
+  inTheWay: Object3D | readonly Object3D[],
   speed: number,
   from: number,
   to: number,
@@ -1471,12 +1472,12 @@ function placeTracksideEye(
     const steady = leanAcross(candidate.eye, candidate.up, everyFramePaths, TRACKSIDE_ROLL_CEILING * frameSeconds);
     if (!(steady.worst <= TRACKSIDE_TILT_CEILING)) continue;
     if (!everyFrame.every((moment) => clearsNearWall(candidate.eye, moment))) continue;
-    const hiding = everyFewFrames.findIndex((moment) => momentsHidden(sight, candidate.eye, [moment], chute, true) > 0);
+    const hiding = everyFewFrames.findIndex((moment) => momentsHidden(sight, candidate.eye, [moment], inTheWay, true) > 0);
     if (hiding >= 0) {
       everyFewFrames.unshift(...everyFewFrames.splice(hiding, 1));
       continue;
     }
-    if (momentsHidden(sight, candidate.eye, everyFrame, chute, true) > 0) continue;
+    if (momentsHidden(sight, candidate.eye, everyFrame, inTheWay, true) > 0) continue;
     return { eye: candidate.eye, covers: candidate.covers, up: candidate.up, lean: steady.lean };
   }
   // Nowhere in the search sees her all the way through, upright. Stand the
@@ -1562,7 +1563,12 @@ const NEAR_WALL_MARGIN = 0.05;
 export function planSlideShots(
   curve: RideCurve,
   awayFrom: { readonly x: number; readonly z: number },
-  chute: Object3D,
+  /**
+   * What is built that could stand between an eye and her: the chute, and the
+   * legs that hold it up (`Building.slideSightBlockers`, less the castle, which
+   * is stood after). The slide's plan-time judge has only the chute.
+   */
+  inTheWay: Object3D | readonly Object3D[],
   /** How fast she goes down it, m/s — `GIANT_SLIDE_SPEED`, handed in by its owner. */
   speed: number,
 ): SlideShot[] {
@@ -1579,7 +1585,7 @@ export function planSlideShots(
       shots.push({ kind: 'chase', from, to, eye: null, covers: null, up: null, lean: [], landing: null });
       continue;
     }
-    const placed = placeTracksideEye(curve, awayFrom, chute, speed, from, to);
+    const placed = placeTracksideEye(curve, awayFrom, inTheWay, speed, from, to);
     shots.push({
       kind: 'trackside',
       from,

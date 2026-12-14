@@ -2878,7 +2878,8 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
     };
     const { GIANT_SLIDE_SPEED } = await import('../../src/world/slide/plan.ts');
     const caster = new RaycasterClass();
-    const occluders = [slide.group, world.building.gardenRoot];
+    // The chute, its legs and the castle — the one list the real ride asks too.
+    const occluders = world.building.slideSightBlockers;
     const eye = new Vector3();
     const point = new Vector3();
     const tangent = new Vector3();
@@ -2914,7 +2915,8 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
       // (`RiderMoment.seen`), asked of the module that placed the eye
       // (`ridersEveryFrame`, `momentsHidden`) and here also of the castle,
       // which the placement could not probe (it runs before the castle is
-      // stood). This file once cast its own 41 rays, to a point 0.24 m over the
+      // stood), and of the legs, which the slide's plan-time judge could not
+      // (they are stood after the route). This file once cast its own 41 rays, to a point 0.24 m over the
       // chute's middle; the placer asked 21 moments; the ride asks every frame
       // — three definitions of one sight line. The ride (`check:slide-rider`,
       // a ray to her real torso every frame) is still the judge of where she

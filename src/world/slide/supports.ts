@@ -40,6 +40,18 @@ export function buildSlideSupports(
   legs: readonly SlideLeg[],
   physics: Physics,
 ): Group {
+  const group = drawSlideSupports(legs);
+  // Solid as drawn, to its top under the slide it holds up.
+  for (const post of group.children) physics.solid(post as Mesh, 'hull', 'slide leg');
+  return group;
+}
+
+/**
+ * The legs as drawn and nothing more — what {@link buildSlideSupports} makes
+ * solid, and what `scripts/measure-slide-upright.mts` stands in the trackside
+ * cameras' way exactly as the game does, without a physics world.
+ */
+export function drawSlideSupports(legs: readonly SlideLeg[]): Group {
   const group = new Group();
   group.name = 'ginormous-slide-supports';
 
@@ -60,8 +72,6 @@ export function buildSlideSupports(
     post.castShadow = true;
     post.receiveShadow = true;
     group.add(post);
-    // Solid as drawn, to its top under the slide it holds up.
-    physics.solid(post, 'hull', 'slide leg');
   }
 
   return group;

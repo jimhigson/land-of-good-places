@@ -869,6 +869,20 @@ export class Building implements GameSystem {
 
   /** Where its legs stand, so `test/procgen` can measure those too. */
   readonly slideLegs: readonly SlideLeg[];
+  /** The legs as drawn. */
+  private readonly slideSupports: Group;
+
+  /**
+   * **Everything that can stand between a trackside camera and her** — the
+   * chute, its legs and the castle: the one list the park's trackside clause
+   * (`test/procgen/parkFacts.ts`) and the real ride (`check:slide-rider`) ask
+   * a sight line of. The shot plan asks all of it but the castle, which is not
+   * stood yet when the plan is made, so the clause is what refuses a castle in
+   * the way.
+   */
+  get slideSightBlockers(): readonly Object3D[] {
+    return [this.ginormousSlide.group, this.slideSupports, this.gardenRoot];
+  }
   /** The building's own fixed lights — on indoors, off outside and on the roof. */
   private readonly interiorLighting = new InteriorLighting();
 
@@ -1110,27 +1124,6 @@ export class Building implements GameSystem {
     this.slideBody = new SlideBody(physics, this.ginormousSlide);
     this.slideTop = slideTopBand(this.ginormousSlide);
 
-    // The trackside cameras, stood beside the chute that was just built — so
-    // they are placed against the **solved route**, on whatever seed this is,
-    // and never against coordinates somebody wrote down once.
-    //
-    // **Deliberately not added to any group.** Its eye positions are world
-    // coordinates straight off the chute, and an unparented camera's local
-    // transform *is* its world transform — so there is no parent offset that has
-    // to be zero for the arithmetic to work, and nothing to fall out of step if
-    // one ever is not. three.js supports this directly: `WebGLRenderer.render`
-    // updates a camera with no parent itself.
-    this.slideShots = new SlideShotDirector(
-      planSlideShots(
-        this.ginormousSlide,
-        { x: BUILDING_CENTRE_X, z: BUILDING_CENTRE_Z },
-        // The chute as **built**, so the placement search probes the real
-        // geometry it has to see past rather than a model of it.
-        this.ginormousSlide.group,
-        GIANT_SLIDE_SPEED,
-      ),
-    );
-
     // Something to stand it on. ~95 m of chute with nothing under it reads as
     // floating, and this park's things are meant to look built — see
     // `slide/supports.ts` for why the legs are sparse rather than regular.
@@ -1158,7 +1151,36 @@ export class Building implements GameSystem {
     );
     // At park level, not under the castle's plot — the ride spans two plots and
     // its legs stand in the park between them. See `buildSlideSupports`.
-    anchorPlots.group.add(buildSlideSupports(this.slideLegs, physics));
+    this.slideSupports = buildSlideSupports(this.slideLegs, physics);
+    anchorPlots.group.add(this.slideSupports);
+    this.slideSupports.updateMatrixWorld(true);
+
+    // The trackside cameras, stood beside the chute that was just built — so
+    // they are placed against the **solved route**, on whatever seed this is,
+    // and never against coordinates somebody wrote down once.
+    //
+    // **After the legs, and looking past them.** The last shot watches her fly
+    // out of the mouth into the balls, from across the pit — where the chute's
+    // last legs stand. Planned before them, on park 5 a leg stood square in
+    // that picture and hid her for 74 of its 150 frames (parks 0, 1 and 6: 16,
+    // 23 and 20), and nothing measured it, because nothing asked the legs.
+    //
+    // **Deliberately not added to any group.** Its eye positions are world
+    // coordinates straight off the chute, and an unparented camera's local
+    // transform *is* its world transform — so there is no parent offset that has
+    // to be zero for the arithmetic to work, and nothing to fall out of step if
+    // one ever is not. three.js supports this directly: `WebGLRenderer.render`
+    // updates a camera with no parent itself.
+    this.slideShots = new SlideShotDirector(
+      planSlideShots(
+        this.ginormousSlide,
+        { x: BUILDING_CENTRE_X, z: BUILDING_CENTRE_Z },
+        // The chute and its legs as **built**, so the placement search probes
+        // the real geometry it has to see past rather than a model of it.
+        [this.ginormousSlide.group, this.slideSupports],
+        GIANT_SLIDE_SPEED,
+      ),
+    );
 
     // The rider's seat hangs off the **same group as the chute** — so the
     // chute's points and the mount's position are the same coordinates and
