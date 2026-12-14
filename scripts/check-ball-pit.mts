@@ -173,7 +173,7 @@ function herTop(): number {
     o.geometry.computeBoundingBox();
     box.copy(o.geometry.boundingBox!);
     for (let c = 0; c < 8; c += 1) {
-      corner.set(c & 1 ? box.max.x : box.min.x, c & 2 ? box.max.y : box.min.y, c & 4 ? box.max.z : box.min.z);
+      corner.set(c & 1 ? box.max.x : box.min.x, c & 2 ? box.max.y : box.min.y, c & 4 ? box.max.z : box.min.z); // flat-ok: a corner of the mesh's own local bounds, each carried through its matrixWorld into the pit's frame
       top = Math.max(top, corner.applyMatrix4(o.matrixWorld).applyMatrix4(toLocal).y);
     }
   });
