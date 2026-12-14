@@ -164,8 +164,45 @@ it in whenever it moves; once #895 is on main, merge main). Do not push to
   46c012021 being watched. Left: exit codes into PR body, preview URL loaded
   (/slide?seed=2), final report.
 
+- 14 Dec 10:30: CI on 7b76120e0: three reds, each masked before.
+  - shard 19 `check:rail-race` on park 5. Root cause: #895 (993dff3f7) took
+    the whole check out of acceptance; its camera/face clauses depend on the
+    ring (boundary). Parks 3, 5, 15 (this branch's re-solves) have hairpins
+    where her far eye faces the lens at 0.319/0.311/0.335 (< 0.35, 512
+    stations); park 5's arch also sits on its hairpin (ceiling 0.724: 18.7 m
+    ahead < 20.25, phone 23.2 m vs monitor 25.8). Main's 16 parks: all >=
+    0.361. FIX COMMITTED d8417817d: face measure moved into
+    lib/raceCameraFindings.mts (512 stations, was 48), invariants
+    `raceCameraFramesTheRide` + `riderFaceStaysInView`. Red on 3, 5, 15; green
+    on 0, 6. Full 16-seed sweep main (control) + branch:
+    bp/inv/{main,branch}-all.txt.
+  - RE-SOLVING 3, 5, 15 in side worktree `.claude/worktrees/bigger-ballpit-solve`
+    (detached d8417817d; log bp/build-parks-face.log). When done: copy
+    parks/{3,5,15}.json + their manifest lines into this worktree, remove the
+    side worktree. Then:
+    - re-ride 3, 5, 15 for the landing table (60 + 120 fps);
+    - validate:parks 3,5,15;
+    - re-take the collider-fit baseline (helper script commit 8abd3fe02) and
+      the tap-dash pins (08914aa11);
+    - the full check chain plus test:procgen.
+  - Park 6 also fails check:rail-race, on level 3 balance: 5/24 wins against a
+    6/24 floor. Main's parks range 6-19 (park 10 is at 6). That is game balance,
+    not ring shape. File an issue, don't fix.
+  - shard 20 `check:solids-line` on park 5: (a) the "her line on the line"
+    case finds no start; (b) she can't step off carriage 2 at Bluebell Halt.
+    A helper agent is on it in `.claude/worktrees/bigger-ballpit-solids`
+    (branch fix/solids-line-park5). Cherry-pick its commits. NB park 5 will
+    change with the re-solve, so re-run solids-line after.
+  - shard 11 `check:served-claw-machine`: one frame of the machine's own work
+    took 9.2 ms against 8.33.
+    - CI desktop p99 was 12.4 ms here; earlier runs on this branch measured
+      4.2 and 2.9 ms.
+    - Locally it is 2.7-3.3 ms (3 runs, exit 0). The claw is untouched by this
+      branch.
+    - Needs a root cause; time-box it to about an hour.
+
 ## Next
 
-1. Wait for the local checks and PR #909's CI (`Checks`, `Procgen
-   invariants`); root-cause any red.
+1. Finish the above. Then a local full `check` + `test:procgen`, push, and get
+   CI green.
 2. Newest "Deploy PR preview" URL + `/slide?seed=2`; load it; report.
