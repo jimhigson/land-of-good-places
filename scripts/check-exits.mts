@@ -330,8 +330,8 @@ const PUT_DOWN_MS_LIMIT = 25;
       fail(`rule (s) CONTROL: with the shell question off the rule still put her outside the shell, at (${f2(unasked.x)}, ${f2(unasked.z)}) — this clause cannot see the shell question`);
     }
     notes.push(
-      `rule (s) inside a hollow shell: put outside it at (${f2(spot.x)}, ${f2(spot.z)}), moved ${f2(spot.moved)} m; ` +
-        `control, the shell question off: left inside at (${f2(unasked.x)}, ${f2(unasked.z)})`,
+      `rule (s) inside a hollow shell: put ${inside(spot) ? 'INSIDE it' : 'outside it'} at (${f2(spot.x)}, ${f2(spot.z)}), moved ${f2(spot.moved)} m; ` +
+        `control, the shell question off: ${inside(unasked) ? 'left inside' : 'put OUTSIDE'} at (${f2(unasked.x)}, ${f2(unasked.z)})`,
     );
   }
 
