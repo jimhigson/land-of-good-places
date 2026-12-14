@@ -111,6 +111,11 @@ const HELD_WARMUP_BUDGET_MS = 30;
  */
 const GLIDE_HOME_SECONDS = 1.2;
 
+/** No turn: where {@link Game.advanceGlide}'s swing starts from. */
+const _still = new Quaternion();
+/** Scratch: her feet from a lens. */
+const _herFromLens = new Vector3();
+
 /**
  * Milliseconds a frame of play may give the park's warm-up **only if a cover
  * let go before it was done** (`RevealHold`'s time limit, which exists for a
@@ -2770,37 +2775,70 @@ export class Game {
 
   /** The camera drawn through while {@link glideHome} carries the view from a ride's last shot to her own. */
   private readonly glideCamera = new PerspectiveCamera();
-  /** Where the glide set off from, and how it was turned and zoomed; `glideFor` is how long it has been going, NaN when none is. */
-  private readonly glideFromAt = new Vector3();
-  private readonly glideFromTurn = new Quaternion();
-  private glideFromFov = 50;
+  /** How long the glide has been going, seconds; NaN when none is. */
   private glideFor = Number.NaN;
-  private readonly glideToAt = new Vector3();
-  private readonly glideToTurn = new Quaternion();
+  /**
+   * Where the glide set off from, as a swing round her: the point the ride's
+   * last shot looked at (on its line of sight, nearest her), the way back
+   * from there to its lens and how far, which way was up on screen, and its zoom.
+   */
+  private readonly glideFromFocus = new Vector3();
+  private readonly glideFromWay = new Vector3();
+  private glideFromReach = 1;
+  private readonly glideFromUp = new Vector3();
+  private glideFromFov = 50;
+  /** Scratch for the same four of her own camera, each frame, and for the glide's. */
+  private readonly glideToFocus = new Vector3();
+  private readonly glideToWay = new Vector3();
+  private readonly glideToUp = new Vector3();
+  private readonly glideFocus = new Vector3();
+  private readonly glideWay = new Vector3();
+  private readonly glideTurn = new Quaternion();
 
   /**
    * **From the ride's last shot to her own camera, moving**: over
-   * {@link GLIDE_HOME_SECONDS} the view eases from where the ride left it to
-   * where her camera is now, following her as it goes, and then her camera has
-   * it. No wipe and no cut: what was on screen stays on screen while she gets
-   * up in it.
+   * {@link GLIDE_HOME_SECONDS} the view swings round her from where the ride
+   * left it to where her camera is, and then her camera has it. No wipe and no
+   * cut: what was on screen stays on screen while she gets up in it.
+   *
+   * **A swing round her, not a straight line between two lenses.** The first
+   * cut of this moved the lens straight across and turned it separately, and
+   * half-way the two disagreed: on park 5 the view left her lying in the balls
+   * and looked at the grass beside the slide's legs for a frame, then the
+   * castle. Each end is held as *what it looks at* plus *the way back to the
+   * lens*; the glide moves the first, swings the second, and always looks at
+   * the first, so she stays in the middle of the move from end to end.
    */
   private glideHome(): void {
     this.player.group.visible = true;
     const from = this.cameraOverride;
     if (!from) return;
-    from.updateMatrixWorld();
-    from.getWorldPosition(this.glideFromAt);
-    from.getWorldQuaternion(this.glideFromTurn);
-    this.glideFromFov = from.fov;
     // Her camera settled on her where she lies, so the glide heads somewhere
     // still: it followed her down the whole ride with its own lag, and
     // gliding at a camera still catching up flew the view out past the pit
     // and back (park 2: a frame of the park wall from 20 m up).
     this.camera.snapToPlayer(this.player.position);
+    this.glideFromReach = this.lookedAt(from, this.glideFromFocus, this.glideFromWay, this.glideFromUp);
+    this.glideFromFov = from.fov;
     this.glideFor = 0;
     this.cameraOverride = this.glideCamera;
     this.advanceGlide(0);
+  }
+
+  /**
+   * What `camera` is looking at, for {@link glideHome}: the point on its line
+   * of sight nearest her into `focus`, the way back from there to the lens
+   * into `way`, and its up on screen into `up`; returns how far the lens is.
+   */
+  private lookedAt(camera: PerspectiveCamera, focus: Vector3, way: Vector3, up: Vector3): number {
+    camera.updateMatrixWorld();
+    camera.getWorldPosition(way);
+    camera.getWorldDirection(focus);
+    const reach = Math.max(1, _herFromLens.copy(this.player.position).sub(way).dot(focus));
+    focus.multiplyScalar(reach).add(way);
+    way.sub(focus).normalize();
+    up.set(0, 1, 0).applyQuaternion(camera.getWorldQuaternion(this.glideTurn)); // flat-ok: the camera's own up, turned as it is
+    return reach;
   }
 
   /** A frame of {@link glideHome}, after her own camera has moved; hands the view to it at the end, or stops if anything else took it. */
@@ -2813,12 +2851,18 @@ export class Game {
     this.glideFor += dt;
     const k = smoothstep(0, 1, this.glideFor / GLIDE_HOME_SECONDS);
     const own = this.camera.camera;
-    own.updateMatrixWorld();
-    own.getWorldPosition(this.glideToAt);
-    own.getWorldQuaternion(this.glideToTurn);
+    const toReach = this.lookedAt(own, this.glideToFocus, this.glideToWay, this.glideToUp);
     const glide = this.glideCamera;
-    glide.position.lerpVectors(this.glideFromAt, this.glideToAt, k);
-    glide.quaternion.slerpQuaternions(this.glideFromTurn, this.glideToTurn, k);
+    this.glideFocus.lerpVectors(this.glideFromFocus, this.glideToFocus, k);
+    // The way back to the lens, swung from one end's to the other's.
+    this.glideTurn.setFromUnitVectors(this.glideFromWay, this.glideToWay);
+    this.glideTurn.slerpQuaternions(_still, this.glideTurn, k);
+    this.glideWay.copy(this.glideFromWay).applyQuaternion(this.glideTurn);
+    glide.position.copy(this.glideFocus).addScaledVector(this.glideWay, lerp(this.glideFromReach, toReach, k));
+    glide.up.lerpVectors(this.glideFromUp, this.glideToUp, k);
+    if (glide.up.lengthSq() < 1e-6) glide.up.copy(this.glideToUp);
+    glide.up.normalize();
+    glide.lookAt(this.glideFocus);
     glide.fov = lerp(this.glideFromFov, own.fov, k);
     glide.aspect = own.aspect;
     glide.near = own.near;
