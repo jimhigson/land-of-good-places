@@ -145,3 +145,25 @@ export const BALL_PIT_REACH = Math.max(BALL_PIT_RIM_RING + BALL_PIT_RIM_TUBE, BA
 export const BALL_PIT_FLOOR_UNDER_LAWN = 0.2;
 /** The floor's radius at its top, where everyone stands. */
 export const BALL_PIT_FLOOR_RADIUS = BALL_PIT_WALL_FOOT_RADIUS + BALL_PIT_FLOOR_UNDER_LAWN;
+
+/**
+ * **The bowl's inside, as a height over its floor**, at `r` metres from the
+ * pit's middle: 0 on the flat floor (out to
+ * {@link BALL_PIT_WALL_INNER_FOOT_RADIUS}), then the wall's inner face, which
+ * rises straight to {@link BALL_PIT_WALL_HEIGHT} at
+ * {@link BALL_PIT_WALL_TOP_RADIUS} (`BallPit`'s `wallGeometry`); `NaN` past
+ * that, where the wall's top and the rim stand and then the lawn. Round the
+ * circle the wall's {@link BALL_PIT_WALL_SIDES} sides stand on: a side's
+ * middle is 0.3% nearer the middle than its corners.
+ *
+ * The ground under anything over the pit, for a measure that would otherwise
+ * ask the grass: the giant slide runs out onto this floor
+ * (`slide/runOut.ts`), 0.55 m under the lawn round it.
+ */
+export function ballPitInsideAt(r: number): number {
+  if (r <= BALL_PIT_WALL_INNER_FOOT_RADIUS) return 0;
+  if (r <= BALL_PIT_WALL_TOP_RADIUS) {
+    return ((r - BALL_PIT_WALL_INNER_FOOT_RADIUS) / (BALL_PIT_WALL_TOP_RADIUS - BALL_PIT_WALL_INNER_FOOT_RADIUS)) * BALL_PIT_WALL_HEIGHT;
+  }
+  return Number.NaN;
+}

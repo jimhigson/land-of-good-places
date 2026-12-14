@@ -210,7 +210,7 @@ import { TRAIN_MIN_TURN_RADIUS } from '../../src/world/train/turning.ts';
 // exactly this reason, so importing it here cannot fix the park's seed before
 // the harness sets `LGP_SEED`.
 import { LANDING_DROP, SLIDE_LANDING_RUN, riderClearanceFromChute } from '../../src/world/slide/landing.ts';
-import { BALL_PIT_DEPTH, BALL_PIT_WALL_FOOT_RADIUS } from '../../src/world/building/ballPitSize.ts';
+import { BALL_PIT_DEPTH, BALL_PIT_WALL_FOOT_RADIUS, ballPitInsideAt } from '../../src/world/building/ballPitSize.ts';
 // `railRace/trestleGeometry.ts` rather than `railRace/track.ts`, for the reason
 // the train imports give above: `track.ts` reaches `parkLayout.ts`, and a static
 // import of that into `test/` fixes the park's seed before the harness sets
@@ -5469,12 +5469,33 @@ const theGinormousSlideIsRideable: Invariant = (facts) => {
   // (`altitudeAt`), at every built sample. Nothing asked this, and seed 326's
   // chute ran 0.48 m under the grass 8 m before the pit; a faster search then
   // found routes on seeds 11 and 24 that went 1.47 m and 0.06 m under.
+  //
+  // Over the ball pit the ground is the pit's inside, not the grass: since 14
+  // December 2026 the chute runs out onto its floor, 0.55 m under the lawn
+  // (`slide/runOut.ts`), and measured against the grass every park's last
+  // metres read as buried (0.49 m on park 2) while standing on the floor. So
+  // there it is measured against the floor and the bowl's sloping inside
+  // (`ballPitInsideAt`), along the pit's own up.
   {
+    const pitPlot = facts.plots.find((plot) => plot.id === 'ballPit');
+    const pitFoot = pitPlot ? new Vector3(pitPlot.x, terrainHeight(pitPlot.x, pitPlot.z), pitPlot.z) : null;
+    const pitUp = pitFoot ? upAt(pitFoot.x, pitFoot.y, pitFoot.z) : null;
+    const offset = new Vector3();
+    /** How far over the ground under it a point is: the pit's inside where it is over that, the grass elsewhere. */
+    const overGround = (point: readonly [number, number, number]): number => {
+      if (pitFoot && pitUp) {
+        offset.set(point[0], point[1], point[2]).sub(pitFoot);
+        const h = offset.dot(pitUp);
+        const inside = ballPitInsideAt(offset.addScaledVector(pitUp, -h).length());
+        if (Number.isFinite(inside)) return h + BALL_PIT_DEPTH - inside;
+      }
+      return altitudeAt(point[0], point[1], point[2]);
+    };
     let deepest = 0;
     let deepestAt: readonly [number, number, number] = first;
     let buried = 0;
     for (const point of chute) {
-      const underside = altitudeAt(point[0], point[1], point[2]) - facts.chuteEnvelope.below;
+      const underside = overGround(point) - facts.chuteEnvelope.below;
       if (underside < 0) buried += 1;
       if (underside < deepest) {
         deepest = underside;
@@ -5484,7 +5505,7 @@ const theGinormousSlideIsRideable: Invariant = (facts) => {
     if (buried > 0) {
       complaints.push(
         `the ginormous slide runs into the ground: ${buried} of ${chute.length} samples have ` +
-          `the trough's underside below the grass, deepest ${(-deepest).toFixed(2)} m at ` +
+          `the trough's underside below the grass (or, over the ball pit, its inside), deepest ${(-deepest).toFixed(2)} m at ` +
           `(${deepestAt[0].toFixed(1)}, ${deepestAt[1].toFixed(1)}, ${deepestAt[2].toFixed(1)})`,
       );
     }
