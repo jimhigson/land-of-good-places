@@ -601,6 +601,7 @@ const FEET_HIDE_FROM = 0.6;
  */
 function apparentBodyShare(eye: Vector3, at: Vector3, bodyAxis: Vector3): { share: number; along: number } {
   const dx = at.x - eye.x;
+  // flat-ok: one component of the 3-D line from the eye to her, whose whole length is what is used; not a height
   const dy = at.y - eye.y;
   const dz = at.z - eye.z;
   const squared = dx * dx + dy * dy + dz * dz;

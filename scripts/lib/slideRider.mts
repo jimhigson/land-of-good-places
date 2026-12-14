@@ -1020,7 +1020,9 @@ export async function slideRider(
       if (shotIsTrackside[i] !== true) continue;
       tracksideFrames += 1;
       upAt(shotEye[i]!.x, shotEye[i]!.y, shotEye[i]!.z, planetUp);
+      // flat-ok: the lens's own axes, turned into the world by the lens's turn: the picture's right and top, not an up
       pictureRight.set(1, 0, 0).applyQuaternion(shotTurn[i]!);
+      // flat-ok: the lens's own axes, turned into the world by the lens's turn: the picture's right and top, not an up
       pictureTop.set(0, 1, 0).applyQuaternion(shotTurn[i]!);
       const tilt = (Math.abs(Math.atan2(planetUp.dot(pictureRight), planetUp.dot(pictureTop))) * 180) / Math.PI;
       if (tilt > worstTracksideTilt) {
