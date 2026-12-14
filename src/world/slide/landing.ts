@@ -95,13 +95,16 @@ export const LANDING_RUN_ON = 2.6;
  * middle along the way it points (`pitPoses`, and the procgen invariant
  * `theSlideMouthHasRoomToLand`).
  *
- * Measured, not chosen (#906): `scripts/physics/slide-ride.mts` rode the
- * giant slide down at 60 and 120 frames a second into the 8 m pit, and the
- * furthest any piece of her got from the mouth in the three seconds after she
- * touched down was 11.16 m on the sixteen parks solved for the 6 m pit (park
- * 2, 60 fps), and 12.36 m on the first parks solved for the 8 m one (park 4,
- * 60 fps). Thirteen leaves 0.64 m over that. In the 6 m pit the wall stopped
- * her short of where she would have got, and six rides of the thirty-two ended
+ * Measured (#906): `scripts/physics/slide-ride.mts` rode the giant slide down
+ * at 60 and 120 frames a second into the 8 m pit on the sixteen parks solved
+ * for it, and the furthest any piece of her got from the mouth in the three
+ * seconds after she touched down was 13.9 m (park 2, 120 fps), then 12.36 m
+ * (park 4, 60 fps) and 12.33 m (park 2, 60 fps). **That is more than this
+ * number, so it is not a bound on her run.** It is what the nearest mouth
+ * `pitPoses` offers (`BALL_PIT_RADIUS − 2`, 13.38 m) can promise; park 2 has
+ * 14.71 m ahead of its mouth and she stopped 0.79 m short of the far side. A
+ * park is proven by riding it, not by this; one with exactly 13 m of room and
+ * park 2's run would not be. In the 6 m pit six rides of the thirty-two ended
  * past `BALL_PIT_RADIUS - PLAYER_RADIUS`, out over the rim.
  */
 export const SLIDE_LANDING_RUN = 13;

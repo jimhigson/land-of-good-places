@@ -2217,12 +2217,14 @@ const theBallPitFloorStaysUnderTheLawn: Invariant = (facts) => {
  * **The giant slide's mouth has room ahead of it for her to stop in the balls.**
  *
  * Once she flies out of the chute's mouth, the balls and the padded floor
- * under them take up to {@link SLIDE_LANDING_RUN} to stop her — measured riding
- * all sixteen parks at 60 and 120 frames a second (`scripts/physics/slide-ride.mts`,
- * #906). So along the way the built mouth points, the pit must reach that far
- * ahead of it to `pitRadius - PLAYER_RADIUS` from its middle, where all of her
- * is still in the balls. In the 6 m pit, mouths 2 m from the middle had 5.4 m
- * and carried her out over the far rim.
+ * under them stop her within 13.9 m on every park solved for the 8 m pit
+ * (`scripts/physics/slide-ride.mts` at 60 and 120 frames a second, #906). So
+ * along the way the built mouth points, the pit must reach
+ * {@link SLIDE_LANDING_RUN} ahead of it to `pitRadius - PLAYER_RADIUS` from its
+ * middle, where all of her is still in the balls. That is a floor, not her
+ * longest run: see its doc for why it is 13 and what that does not promise. In
+ * the 6 m pit, mouths 2 m from the middle had 5.4 m and carried her out over
+ * the far rim.
  *
  * Measured in the pit's own plane (it stands square to the planet), off the
  * built chute's mouth and its heading there, never off `pitPoses`.
