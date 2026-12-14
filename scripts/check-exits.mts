@@ -1997,7 +1997,16 @@ function crossBand(band: PortalBand, sign: 1 | -1): boolean {
   // fires in it, which is the point of it, and a walk through one inside it
   // walks off the end of the room's floor instead.
   tick(1.2);
-  player.teleportTo(startX, sample(startX, startZ, player.position.y + 1), startZ);
+  // Stood on the ground at the start, looked for from just over the ground
+  // there — never from where the last visit left her. In the park that was the
+  // gate, and on the park solved for seed 5 with the 8 m ball pit (#906) the
+  // library stands 5 m below it: looked for from the gate's height, the start
+  // inside its door found its roof (a solid at y -4.11) before its floor
+  // (-11.10), and the walk "against" the door began with her body in the roof
+  // (feet at -4.72) — 31 frames "inside something", none of them hers. Indoors the
+  // sampler answers from the space's own floor and the height is not used.
+  const lookFrom = spaceAt(startX, startZ) === SPACE_GARDEN ? terrainHeight(startX, startZ) + 1 : player.position.y + 1;
+  player.teleportTo(startX, sample(startX, startZ, lookFrom), startZ);
   tick(0.1);
   const before = player.putDowns;
   const from = spaceAt(player.position.x, player.position.z);
