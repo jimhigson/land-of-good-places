@@ -259,8 +259,34 @@ once; kill everything by PID. Do not merge; Jim approves the preview.
   ride-p2-every-0.5s.jpg, landing-p{2,5,9}-every-0.1s.jpg,
   landing-p{2,5,9}-quarter-speed.jpg.
 
+## Camera, final call (coordinator, 14 Dec night): exactly 7ec006f + the glide fix
+- Jim rode the 7ec006f preview: gimbal cameras, world up via upFor, nothing
+  else ("who cares if a support blocks the view for a tiny time?").
+- 0efc3a900 REVERTS c30fa0e9d (it moved every trackside eye); src/ was then
+  byte-identical to 7ec006f14. Of CI's four reds on 2fff669, three were
+  c30fa0e9d: Park 4 still accepted + Procgen shard 5 (seed 4 beat 5's moved
+  eye lost her behind the castle 80/93 frames; 7ec006f's eye sees all 93),
+  and Checks shard 1 (flat-primitives baseline LOOSE: c30fa0e9d deleted
+  cameras.ts's UP const). Shard 2 was the old 0.5 deg/frame turn clause.
+- 7da80df8e: check:slide-rider's turn clause replaced by a no-roll clause
+  (right vector square to upFor(eye) within 0.1 deg, every trackside and chase
+  frame). Green 0.0000/0.0000 over 855 frames. Red with cameras.ts@958b1ff40
+  (shot.up) + levelTheChaseLens removed: 73.545 deg (frame 626) / 11.892 deg
+  (frame 613). No whip clause (coordinator).
+- Legs view-test work DROPPED. Survey kept in scratch bp/deep/spray/survey/:
+  legs moved no eye on 16 parks; park 9's blocker was a sky cruiser pylon.
+- da025c9b5: Jim's "suddenly jumps" after the slide. Game.advanceGlide did
+  glideTurn.slerpQuaternions(_still, glideTurn, k): three copies `a` into
+  itself first, so the swing was always identity; the glide kept the ride's
+  bearing and the normal camera took over 21.18 m / 13.40 deg away (park 2).
+  Fixed with a separate glideSwing. Per-frame logs (dev, log-glide.mjs +
+  glide-steps.mjs in scratch): handover step now 0.012-0.024 m, under every
+  glide step, parks 2/5/9.
+
 ## Next
-- Coordinator decides on the trackside twist (lower the elevation floor /
-  cut before closest approach / re-word the clause) and the park 9 leg.
+- CI on #918 to all green; newest preview links (/slide?seed=2 and the
+  /spawn kick link) loaded, 200, no page errors.
+- Prod-build 0.1 s landing+glide sheets, parks 2/5/9 (shoot-ride.mjs with a
+  start time; sheet.sh).
 - PR #918 waits for Jim's yes on the preview. Do not merge.
 - Remove worktree bp-main-control (clean, detached on origin/main).
