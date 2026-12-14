@@ -1,11 +1,25 @@
 /**
- * **`check:ball-pit-kick` — "Kick balls" in the ball pit sends them flying.**
+ * **`check:ball-pit` — the heap lies still as the park opens, and "Kick balls"
+ * sends them flying.**
+ *
+ * The park's own zones and the game's own frame loop (`player.update`,
+ * `world.update`, then the physics step, as `Game.tick` runs them), on the
+ * park `LGP_SEED` names (the default park otherwise):
+ *
+ * 0. **The heap as the park opens lies still.** For {@link STILL_FOR} seconds
+ *    from the first frame, with her far off, no ball may move more than
+ *    {@link STILL} m from where it was laid, and by the end the engine must
+ *    have every ball asleep. A heap laid where balls do not rest slumps: one
+ *    laid by dropping balls where they first touched fell 0.5 m in five
+ *    seconds, every ball awake. And put to sleep before the engine had ever
+ *    stepped them, the balls had no contacts with each other: woken, every
+ *    ball off the floor fell through the ones under it. **Its control**: one
+ *    ball then lifted {@link LIFT} m by hand must be seen to fall at least
+ *    {@link LIFT_SEEN} m — or the instrument cannot see a ball move.
  *
  * Jim, 14 December 2026, on #909's preview: *"while in the ball pit with balls
  * in front, the action label should be 'kick balls' and pressing this should
- * send them flying too"*. The park's own zones and the game's own frame loop
- * (`player.update`, `world.update`, then the physics step, as `Game.tick`
- * runs them), on the park `LGP_SEED` names (the default park otherwise):
+ * send them flying too"*:
  *
  * 1. **In the pit, facing balls**: she is stood on the pit's floor 3 m from
  *    its middle, facing the middle, with the heap in front of her. The park
@@ -13,9 +27,9 @@
  *    "Kick balls", and pressing it (the action's own `run`, which is what the
  *    chip and the E key both call) must send balls flying: within
  *    {@link WATCH} seconds at least {@link FLEW} of them rise {@link ROSE} m
- *    over where they lay, and one lands at least {@link FAR} m from where it
- *    lay. She swings her leg (`Player.kickBalls`): her right leg must come
- *    forward of where it hangs.
+ *    over where they lay, and one comes down ({@link LANDED} s after the
+ *    kick) at least {@link FAR} m from where it lay. She swings her leg
+ *    (`Player.kickBalls`): her right leg must come forward of where it hangs.
  * 2. **The control**: she stands on the lawn outside the rim, facing the pit
  *    (out of the pit, the heap in front of her beyond the rim). The park must
  *    offer no kick there, and the kick pressed anyway must send no ball up and
@@ -33,8 +47,14 @@ import { BALL_PIT_COUNT } from '../src/core/constants.ts';
 import { BALL_PIT_DEPTH, BALL_PIT_WALL_INNER_FOOT_RADIUS } from '../src/world/building/ballPitSize.ts';
 import type { InteractZone } from '../src/world/interact.ts';
 
-/** How long a kick is watched for, seconds. */
+/** How long a kick is watched for balls rising, seconds. */
 const WATCH = 1.5;
+/**
+ * How long after a kick a ball is taken to have come down, seconds: one sent
+ * up at {@link ROSE} m and more is still in the air at {@link WATCH} (kicked
+ * up at 10 m/s, it tops out 0.86 s later and comes down after about 1.8 s).
+ */
+const LANDED = 3;
 /** How many balls must fly. */
 const FLEW = 5;
 /** How far over where it lay a ball must rise to have flown, metres. */
@@ -42,6 +62,13 @@ const ROSE = 1;
 /** How far from where it lay at least one ball must come down, metres. */
 const FAR = 3;
 const DT = 1 / 60;
+/** How long the heap is watched as the park opens, seconds. */
+const STILL_FOR = 3;
+/** How far a ball of the opening heap may move in that time, metres. */
+const STILL = 0.01;
+/** The control's lift, metres, and how far it must then be seen to fall. */
+const LIFT = 0.3;
+const LIFT_SEEN = 0.2;
 
 const seed = process.env['LGP_SEED'] ?? '(default)';
 const { world, scene } = quietly(() => buildHeadlessPark());
@@ -99,6 +126,7 @@ function pressAndWatch(zone: Pick<InteractZone, 'actions'> | undefined): { sent:
     swing = Math.max(swing, rest - player.model.rightLeg.rotation.x);
     for (let i = 0; i < BALL_PIT_COUNT; i += 1) peak[i] = Math.max(peak[i]!, pit.ballPosition(i, new Vector3()).applyMatrix4(toLocal).y);
   }
+  for (let t = WATCH; t < LANDED; t += DT) frame();
   const after = lay();
   let flew = 0;
   let furthest = 0;
@@ -110,7 +138,46 @@ function pressAndWatch(zone: Pick<InteractZone, 'actions'> | undefined): { sent:
 }
 
 const failures: string[] = [];
-console.log(`check:ball-pit-kick — park ${seed}, ${BALL_PIT_COUNT} balls`);
+console.log(`check:ball-pit — park ${seed}, ${BALL_PIT_COUNT} balls`);
+
+// 0. The heap as the park opens, with her far off: it lies still and sleeps.
+{
+  const laid = lay();
+  let moved = 0;
+  let movedMost = -1;
+  for (let t = 0; t < STILL_FOR; t += DT) {
+    frame();
+    const now = lay();
+    for (let i = 0; i < BALL_PIT_COUNT; i += 1) {
+      const d = now[i]!.distanceTo(laid[i]!);
+      if (d > moved) {
+        moved = d;
+        movedMost = i;
+      }
+    }
+  }
+  const awake = pit.ballsAwake;
+  const her = player.position.clone().applyMatrix4(toLocal);
+  const herOut = Math.hypot(her.x, her.z);
+  console.log(
+    `0. the heap as the park opens, her ${herOut.toFixed(0)} m from the middle: in ${STILL_FOR} s no ball moved more than ${(moved * 1000).toFixed(1)} mm ` +
+      `(ball ${movedMost}; at most ${STILL * 1000} mm may), ${awake} of ${BALL_PIT_COUNT} awake at the end (none may be)`,
+  );
+  if (moved > STILL) failures.push(`a ball of the opening heap moved ${(moved * 1000).toFixed(1)} mm in its first ${STILL_FOR} s: the heap is not at rest as laid`);
+  if (awake > 0) failures.push(`${awake} balls of the opening heap are still awake after ${STILL_FOR} s`);
+  // The control: one ball off the floor, lifted by hand and let go.
+  const top = laid.reduce((best, p, i) => (p.y > laid[best]!.y ? i : best), 0);
+  const bodies = (pit as unknown as { bodies: { translation(): { x: number; y: number; z: number }; setTranslation(t: { x: number; y: number; z: number }, wake: boolean): void }[] }).bodies;
+  const before = new Vector3().copy(bodies[top]!.translation() as Vector3);
+  const up = new Vector3(0, LIFT, 0).applyQuaternion(pitTurn); // flat-ok: the pit's own up, turned onto the sphere
+  bodies[top]!.setTranslation({ x: before.x + up.x, y: before.y + up.y, z: before.z + up.z }, true);
+  const lifted = new Vector3(before.x + up.x, before.y + up.y, before.z + up.z).applyMatrix4(toLocal);
+  for (let t = 0; t < 1; t += DT) frame();
+  const fell = lifted.y - lay()[top]!.y;
+  console.log(`   control: ball ${top}, the heap's highest, lifted ${LIFT} m by hand, was seen to fall ${fell.toFixed(3)} m in 1 s (at least ${LIFT_SEEN} m must)`);
+  if (!(fell >= LIFT_SEEN)) failures.push(`a ball lifted ${LIFT} m by hand was seen to fall ${fell.toFixed(3)} m: the instrument cannot see a ball move`);
+  for (let t = 0; t < 2; t += DT) frame();
+}
 
 // 1. In the pit, facing the heap.
 standAt(-3, floorY, 0, 1, 0);

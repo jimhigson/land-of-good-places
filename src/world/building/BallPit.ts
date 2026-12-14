@@ -141,6 +141,8 @@ const _sum = /* @__PURE__ */ new Vector3();
 const _up = /* @__PURE__ */ new Vector3();
 const _ahead = /* @__PURE__ */ new Vector3();
 const _right = /* @__PURE__ */ new Vector3();
+/** Standing still, for a ball put down by hand. */
+const _zero = { x: 0, y: 0, z: 0 };
 /** Her feet, in the pit's frame, for the kick being asked about. */
 const _kickFeet = /* @__PURE__ */ new Vector3();
 /** Her forward, level in the pit's frame, for the kick being asked about. */
@@ -155,9 +157,10 @@ const _kickDir = /* @__PURE__ */ new Vector3();
  * {@link KICK_HIGH} over her feet, which is the whole heap: kicked from
  * inside it, a ball with balls on top of it goes nowhere unless they go too —
  * and how it sends them, metres a second: away from her, up, and scattered
- * across. Set by eye and by `check:ball-pit-kick`: a kick 3 m from the
- * middle sent 27 balls, 21 of them a metre or more up, the furthest 4.8 m;
- * kicking only what lay under her waist, 2 of 22 went up a metre.
+ * across. Set by eye and by `check:ball-pit`: a kick 3 m from the middle,
+ * into the four-deep heap, sent 43-44 balls, 22-26 of them a metre or more up,
+ * the furthest coming down 3.2-7.9 m away (parks 0, 2, 5, 9); kicking only
+ * what lay under her waist, 2 of 22 went up a metre.
  */
 const KICK_NEAR = 0.1;
 const KICK_REACH = 1.8;
@@ -292,10 +295,9 @@ export class BallPit {
     }
     for (const wedge of this.wedges) if (wedge.instanceColor) wedge.instanceColor.needsUpdate = true;
 
-    // The pile as it lies when the park opens: one layer on the floor
-    // (`layPile`), so it is already at rest — its bodies are made asleep and
-    // nothing settles at boot. Then numbered by where they lie, so each
-    // patch's balls lie together.
+    // The pile as it lies when the park opens: a dome, stacked the way balls
+    // stack (`layPile`), so it is at rest as laid and nothing settles at boot.
+    // Then numbered by where they lie, so each patch's balls lie together.
     layPile(this.local, BALL_RADIUS, PILE_SEED);
     byPatch(this.local, WEDGE_BALLS * RING_SECTORS);
     const matrix = new Matrix4();
@@ -398,9 +400,15 @@ export class BallPit {
     };
     layPile(this.local, BALL_RADIUS, PILE_SEED, blocked);
     byPatch(this.local, WEDGE_BALLS * RING_SECTORS);
+    // Moved, and stopped: the step that built the park's solids found the
+    // balls laid inside them and threw them out, and a ball moved on with
+    // that speed knocked the whole heap down (parks 0, 5 and 9, where the
+    // slide's legs stand in the pit: every ball moved, the furthest 1.5 m).
     for (let i = 0; i < BALL_PIT_COUNT; i += 1) {
       const body = this.bodies[i]!;
       body.setTranslation(this.worldOf(i, _v), true);
+      body.setLinvel(_zero, true);
+      body.setAngvel(_zero, true);
     }
     this.restAll();
     this.moved.fill(1);
@@ -947,9 +955,10 @@ function domeLift(out: number): number {
  * climbs where the dome is highest — with each spot's lift a little off
  * ({@link DOME_RAGGED}) so a layer's edge is ragged; a spot is taken only once
  * all three balls it would sit on are there. Some of the first layer's points
- * are left empty ({@link PILE_HOLES}), but none beside a ball that holds
- * another up: the ball on top pushes the three under it apart, and one with a
- * gap beside it would roll into it.
+ * are left empty ({@link PILE_HOLES}), and so is a point inside something
+ * else (a slide's leg, a post), but none beside a ball that holds another up:
+ * the ball on top pushes the three under it apart, and one with a gap beside
+ * it would roll into it.
  */
 function layPile(into: Float32Array, radius: number, seed: number, blocked?: Blocked): void {
   const count = into.length / 3;
@@ -982,8 +991,9 @@ function layPile(into: Float32Array, radius: number, seed: number, blocked?: Blo
   for (const { i, j } of floor) {
     if (laid >= count) break;
     const at = lattice.at(0, i, j);
-    if (blocked?.(at.x, at.y, at.z)) continue;
-    if (Math.hypot(at.x, at.z) >= PILE_HOLES_FROM && random() < PILE_HOLES) {
+    // A point inside something else is a gap too: a post is thinner than a
+    // ball, and the balls round it could roll in against it.
+    if (blocked?.(at.x, at.y, at.z) || (Math.hypot(at.x, at.z) >= PILE_HOLES_FROM && random() < PILE_HOLES)) {
       taken.set(name(0, i, j), -2);
       continue;
     }
