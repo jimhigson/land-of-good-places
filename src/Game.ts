@@ -2793,6 +2793,11 @@ export class Game {
     from.getWorldPosition(this.glideFromAt);
     from.getWorldQuaternion(this.glideFromTurn);
     this.glideFromFov = from.fov;
+    // Her camera settled on her where she lies, so the glide heads somewhere
+    // still: it followed her down the whole ride with its own lag, and
+    // gliding at a camera still catching up flew the view out past the pit
+    // and back (park 2: a frame of the park wall from 20 m up).
+    this.camera.snapToPlayer(this.player.position);
     this.glideFor = 0;
     this.cameraOverride = this.glideCamera;
     this.advanceGlide(0);
