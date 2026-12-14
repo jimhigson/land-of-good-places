@@ -58,6 +58,16 @@ it in whenever it moves; once #895 is on main, merge main). Do not push to
   invariant red on 13 only (11 rays); mouth room red on 0 (10.97 m) and 13
   (9.33 m), green on 10 (12.76 m); paving red on all three. As predicted.
 
+- 14 Dec 00:50: main build:parks has 12 seeds accepted (0 1 4 5 6 7 8 9 10 11
+  13 14), 2 3 12 15 still restarting. Seed 6 was solved under the old 12 m
+  rule (mouth 5.0 m, room 12.38 < 13): re-solving it alone in a side worktree
+  `.claude/worktrees/bigger-ballpit-s6` (log `bp/build-parks-s6.log`); copy its
+  `parks/6.json` + manifest line over when done, then remove that worktree.
+- New parks ridden so far (`bp/early`): all land in the balls; park 9 at 120
+  fps lies 90-98 deg on the chute's last stretch for 0.32 s (lab allows 0.25).
+- Merged origin/main (#895 squashed as 17142b2df) at 5cff4cffb; three-dot diff
+  shows only this branch's files.
+
 ## Next
 
 1. Re-solve running: `LGP_SOLVE_ALL=1 LGP_LANES=8 pnpm run build:parks`,
