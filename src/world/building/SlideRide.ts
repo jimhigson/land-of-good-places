@@ -15,8 +15,12 @@ import {
 import { PALETTE } from '../../core/palette';
 import { toonMaterial } from '../../art/style/materials';
 
-/** Cross-section of a chute, as (across, up) pairs in metres. */
-const PROFILE: readonly (readonly [number, number])[] = [
+/**
+ * Cross-section of a chute, as (across, up) pairs in metres. Exported for
+ * `slide/runOut.ts`, which lays the chute's end over the ball pit's rim by
+ * the trough it draws, not by its centre line.
+ */
+export const PROFILE: readonly (readonly [number, number])[] = [
   [-0.95, 0.86],
   [-0.95, 0.3],
   [-0.66, 0.03],
