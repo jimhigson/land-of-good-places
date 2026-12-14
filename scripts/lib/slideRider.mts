@@ -49,6 +49,7 @@ export async function slideRider(
     '../../src/world/building/SlideRide.ts'
   );
   const { PLAYER_RADIUS } = await import('../../src/core/constants.ts');
+  const { upFor } = await import('../../src/world/up.ts');
   const { IsoCamera } = await import('../../src/core/IsoCamera.ts');
   const { Raycaster, Box3, Quaternion } = await import('three');
   type InteriorControls = import('../../src/world/building/Building.ts').InteriorControls;
@@ -595,6 +596,21 @@ export async function slideRider(
    */
   const TROUGH_CLEARANCE_FLOOR = 0;
 
+  /**
+   * **How far her head may move in one frame as the ride lets her go, and
+   * while she gets up**, metres at {@link dt}: a tenth of a metre, six metres a
+   * second. Jim, riding #909's landing, 14 December 2026: *"she just appears
+   * at the bottom of the slide, not like a real physics model slowed down by
+   * the balls"* — the ride handed her back moving, and stood her up in one
+   * frame behind a wipe: her head jumped from lying in the balls to standing,
+   * measured 0.6–0.9 m in a frame. She now comes to rest lying and rises from
+   * there (`Player.getUpFrom`), her head at most a few centimetres a frame.
+   */
+  const HAND_BACK_STEP = 0.1;
+  /** Her drawn head at the end of this frame and the one before: the hand-back is measured across them. */
+  const headNow = new Vector3();
+  const headWas = new Vector3();
+
   while (frames < MAX_FRAMES) {
     const context = {
       dt,
@@ -625,6 +641,8 @@ export async function slideRider(
     elapsed += dt;
     frames += 1;
 
+    headWas.copy(headNow);
+    player.model.head.getWorldPosition(headNow);
     if (!ridingNow) {
       if (ridingFrames > 0) break; // the ride has finished
       continue;
@@ -810,6 +828,41 @@ export async function slideRider(
     const headOff = distanceToChute(head);
     if (headOff > worstHeadOffChute) worstHeadOffChute = headOff;
   }
+
+  // **The hand-back, and her getting up.** The frame the ride let her go is
+  // the one the loop stopped on; then on, frame by frame, until she is up.
+  const handBackStep = ridingNow ? Number.NaN : headNow.distanceTo(headWas);
+  let worstGetUpStep = 0;
+  let getUpFrames = 0;
+  const upright = new Vector3();
+  if (!ridingNow) {
+    for (let i = 0; i < Math.ceil(1.5 / dt); i += 1) {
+      const context = {
+        dt,
+        elapsed,
+        input: { justPressed: () => false, isDown: () => false } as never,
+        playerPosition: player.position,
+        cameraForward: new Vector3(0, 0, 1),
+        frame: frames,
+      } as never;
+      player.update(context);
+      building.update(context);
+      world.physics.step(dt);
+      elapsed += dt;
+      frames += 1;
+      headWas.copy(headNow);
+      player.model.head.getWorldPosition(headNow);
+      worstGetUpStep = Math.max(worstGetUpStep, headNow.distanceTo(headWas));
+      getUpFrames += 1;
+    }
+    upright.set(0, 1, 0).applyQuaternion(player.group.quaternion); // flat-ok: her own up, turned as she is drawn
+  }
+  const standsUp = upright.dot(upFor(player.position.x, player.position.y, player.position.z));
+  write(
+    `  handed back: her head moved ${handBackStep.toFixed(3)} m the frame the ride let her go, ` +
+      `${worstGetUpStep.toFixed(3)} m a frame at most over the ${getUpFrames} frames after ` +
+      `(${HAND_BACK_STEP} m allowed); standing ${(Math.acos(Math.min(1, standsUp)) * (180 / Math.PI)).toFixed(1)}° off upright at the end\n`,
+  );
 
   const plan = building.slideShots.shots;
   log(`  the cut: ${plan.length} beats — ${plan.map((s) => s.kind).join(' | ')}`);
@@ -1104,6 +1157,21 @@ export async function slideRider(
     complaints.push(
       `the child's head reached ${worstHeadOffChute.toFixed(2)} m from the chute against ` +
         `${ON_CHUTE.toFixed(2)} m of trough — she is lying across the slide, not along it`,
+    );
+  }
+  if (!ridingNow && !(handBackStep <= HAND_BACK_STEP && worstGetUpStep <= HAND_BACK_STEP)) {
+    complaints.push(
+      `her head moved ${handBackStep.toFixed(3)} m the frame the slide let her go and up to ` +
+        `${worstGetUpStep.toFixed(3)} m a frame while she got up, against ${HAND_BACK_STEP} m — she ` +
+        'is snapped to her feet rather than getting up from where she lay in the balls (Jim: ' +
+        '"she just appears at the bottom of the slide")',
+    );
+  }
+  if (!ridingNow && !(standsUp > Math.cos((5 * Math.PI) / 180))) {
+    complaints.push(
+      `${(1.5).toFixed(1)} s after the slide let her go she is ` +
+        `${(Math.acos(Math.max(-1, Math.min(1, standsUp))) * (180 / Math.PI)).toFixed(1)}° off upright — ` +
+        'she never finished getting up',
     );
   }
   if (worstSeatGap > ON_CHUTE) {
