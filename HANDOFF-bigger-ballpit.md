@@ -151,6 +151,12 @@ it in whenever it moves; once #895 is on main, merge main). Do not push to
     their end + clause that every park tap ends in the garden. Debug copy
     scripts/check-nav-frame-dbg.mts (untracked, delete). scripts/tmp-probe/
     untracked, delete.
+- 14 Dec 09:00: nav-frame fix COMMITTED f26477d76 (taps aimed from the last
+  route's planned end; 8/8 green at budgets 1-6 ms; control red). Filed #910
+  (hotel door band on lawn) and #911 (crowd child strands her at the castle
+  exit, 0.3 ms budget only). check:hotel fix written, red/green runs in
+  flight (bp/checks/hotel-{red,green}.txt); commit when green. PR body draft
+  updated in scratch bp/pr-body.md (not yet pushed to the PR).
 
 ## Next
 
