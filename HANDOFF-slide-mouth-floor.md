@@ -17,6 +17,28 @@ Cut from feat/ballpit-deep @ 97e3e4c (#918, must not change). Own PR vs main.
 - bc2bc399c check:ball-pit part 4 (red on old kick, park 2).
 - b11f49c9b kick anywhere: BallPit.inFront/kickable ungated; chip selectRank -1.
   Green park 2.
+- afb1d0bd1 + 609fe59d1 src/world/slide/runOut.ts, applied in SLIDE_PLAN
+  (plan.ts, memoised per decided plan). Follows the solved chute's own
+  Catmull-Rom, then a Hermite down to a 0.5 m level lip 0.02 m over the pit
+  floor. Searched (leave point, run-on, start-down); all 16 parks pass, 29.5-
+  36.4 deg steepest, 7-20 ms. No park re-solved; park files untouched.
+- a1f28975f invariant theSlideRunsOutOnThePitFloor (+ parkFacts lip/overBowl),
+  red on raw plan (1.27 m) and on RIM_AIR -0.6 (-0.376 m through the rim).
+- 17cee575b scripts/physics/slide-walk-up.mts: green 2/5/9 (on at 0.27 s,
+  climbs 19.95 m); red on 97e3e4c (never on, stopped 1.43 m from the lip).
+
+## Ride sweeps (scratchpad bp/mouth/land-*)
+- base 97e3e4c: 30/32 ok; 15@60 (rest 7.38) and 9@120 (head first 0.32 s) fail.
+- first run-out (chords) afb1d0bd1: 7@60 and 15@120 failed head first; cause a
+  kink where it joined the solved chute (speed 8.89 -> 7.99 in a frame).
+  Fixed in 609fe59d1; re-sweep land-run2 on worktree mouth-run.
+
+## Still to do
+- land-run2 result; checks (check, test:procgen, validate:parks, ball-pit,
+  slide-rider, coplanar, collider-fit); sheets (walk-up, landing park 2, stray
+  kick red+green) on a production build; PR; CI; preview links; report.
+- Scratch: scripts/scratch-mouth/ untracked, never commit. Remove worktrees
+  mouth-base and mouth-run when done.
 
 ## Findings
 - Old mouth: trough floor 1.27 m over the pit floor (0.72 over the grass at the
