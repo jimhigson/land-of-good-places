@@ -199,6 +199,30 @@ const GROUND_ASK_FROM = 1000;
 /** Where {@link Physics.groundClear} looks down from, over `(x, z)`: there, and a hair off it if that is a triangle's edge. */
 const GROUND_RAY_NUDGES = [0, 1e-4] as const;
 
+/**
+ * The ways {@link Physics.shellRound} looks out from a point: six, each well
+ * off the world's axes and each other, so no ray runs along a wall or down a
+ * seam of a drawing made square to them. Unit length.
+ */
+const SHELL_RAYS: readonly (readonly [number, number, number])[] = [
+  [0.8, 0.36, 0.48],
+  [-0.64, 0.6, 0.48],
+  [0.48, 0.6, -0.64],
+  [-0.6, 0.48, -0.64],
+  [0.36, -0.8, 0.48],
+  [-0.48, -0.64, -0.6],
+];
+/** How far {@link Physics.shellRound}'s rays look, metres: further than any building is across. */
+const SHELL_RAY_REACH = 150;
+/** The most surfaces one ray counts across one solid before giving up. */
+const SHELL_RAY_HITS = 64;
+/** Along how many of the {@link SHELL_RAYS} a solid must be crossed an odd number of times to be round the point. */
+const SHELL_RAYS_ODD = 5;
+/** The box {@link Physics.shellRound} asks which solids hold the point with: the point, give or take a millimetre. */
+const SHELL_POINT_BOX = { x: 1e-3, y: 1e-3, z: 1e-3 } as const;
+/** How far past a surface a ray starts again: a millimetre, less than any drawn wall is thick. */
+const SHELL_RAY_PAST = 1e-3;
+
 export class Physics {
   readonly R: Rapier;
   readonly world: RAPIER_NS.World;
@@ -867,6 +891,66 @@ export class Physics {
     return { x: x - up.x * t, y: y - up.y * t, z: z - up.z * t, collider: hit.collider };
   }
 
+  /**
+   * **The solid built of its own triangles that closes round `(x, y, z)`**, or
+   * `null`: a point inside a hollow drawn shell — a crystal of the hotel, the
+   * Reptile House's head — where a body fits, touching nothing, and nothing
+   * would ever push it out (a mesh is only its surface).
+   *
+   * The way a renderer or a mesh tool tells inside from outside: a ray from
+   * the point crosses a closed surface an odd number of times from inside and
+   * an even number from outside, whichever way it goes. Each solid whose box
+   * holds the point is asked on its own, along the {@link SHELL_RAYS}, and is
+   * round the point when it is crossed an odd number of times along
+   * {@link SHELL_RAYS_ODD} of them. One solid at a time, because where two
+   * pieces share a surface (a spire grown out of the tower's trunk) a ray cast
+   * at both stops at one and steps past the other's crossing unseen. Five of
+   * six, not six, so one ray that grazes an edge cannot hide a shell. A
+   * drawing that does not close (an awning, a porch roof) is crossed oddly
+   * only along the rays that happen to meet it, and two of the six look down,
+   * under any roof. Only
+   * solids that never move and are their own triangles (`'mesh'`), and not
+   * the ground. A ray stops at {@link SHELL_RAY_REACH}.
+   */
+  shellRound(x: number, y: number, z: number): Collider | null {
+    this.flush();
+    const R = this.R;
+    const ray = (this._shellRay ??= new R.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 }));
+    const shells: Collider[] = [];
+    this.world.collidersWithAabbIntersectingAabb({ x, y, z }, SHELL_POINT_BOX, (c) => {
+      if (c.shapeType() === R.ShapeType.TriMesh && !c.isSensor() && isStill(c) && this.info.get(c.handle)?.what !== 'ground') shells.push(c);
+      return true;
+    });
+    for (const shell of shells) {
+      const only = (c: Collider): boolean => c.handle === shell.handle;
+      let odd = 0;
+      for (const [dx, dy, dz] of SHELL_RAYS) {
+        let crossings = 0;
+        let ox = x;
+        let oy = y;
+        let oz = z;
+        let left = SHELL_RAY_REACH;
+        for (let n = 0; n < SHELL_RAY_HITS && left > 0; n += 1) {
+          ray.origin = { x: ox, y: oy, z: oz };
+          ray.dir = { x: dx, y: dy, z: dz };
+          const hit = this.world.castRay(ray, left, false, undefined, undefined, undefined, undefined, only);
+          if (!hit) break;
+          crossings += 1;
+          // On past the surface it crossed, by less than any wall is thick.
+          const t = hit.timeOfImpact + SHELL_RAY_PAST;
+          ox += dx * t;
+          oy += dy * t;
+          oz += dz * t;
+          left -= t;
+        }
+        if (crossings % 2 === 1) odd += 1;
+      }
+      if (odd >= SHELL_RAYS_ODD) return shell;
+    }
+    return null;
+  }
+
+  private _shellRay: RAPIER_NS.Ray | null = null;
   private _restRay: RAPIER_NS.Ray | null = null;
 
   /**
