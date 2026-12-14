@@ -253,8 +253,38 @@ camera alone (another agent).
 - Main worktree `909-main-launch` (origin/main + the hunt) to check main.
 - Pets matter: the launch showed with 3 companions out (`--pets=3`).
 
+## 14 Dec, about 12:30 — launch fixed (7d5b52ff8, edfa6f9a8)
+
+- **Two launches, both fixed in `SlideBody`, both only once out of the mouth:**
+  1. long frame sinks her into pinned balls -> look-ahead (soft CCD, 2x step).
+  2. lying still at 60 fps (park 2, `--fps=60 --rng=13 --pets=1`, ride 7): her
+     hip spring pressed her legs into the pit floor; one 18 ms step pushed them
+     out at 14.5 m/s (196 N·s, legs 8.8 -> 101 rad/s), all of her 5 m up, 22 m
+     away. Fix: **energy ceiling** (`SPARE_LIFT` 5 cm): her energy (KE incl.
+     spin + PE along up) never above the least since the mouth + 5 cm lift;
+     over it, all pieces' lin/ang velocity scaled. `holdEnergy()` in `follow()`.
+     With it: same ride took 5626 J, all of her 0.88 m, handed back 3.5 m.
+- **Tried and dropped**: limiting the hip/neck motor force (`jointSetMotorMaxForce`,
+  3x the piece's weight torque) blew her up IN THE CHUTE at 30 fps (legs 260 m/s,
+  nothing touching) -> out at 33 m/s, over the pit wall. Do not retry.
+- **Battery with both fixes** (bp/launch/fix5): 66 rides on park 2 at 30/45/60/120
+  fps, 0-3 pets — no throw (the hunt's LAUNCH flag on ride 7 is the one-step
+  post-step spike, all of her 0.88 m).
+- **Main** (909-main-launch, origin/main 17142b2df): 30 rides at 60/120 fps, no
+  launch. Main has the old small pit; Jim's launch is #909's.
+- **check:slide-launch** (in shard 2): parks 2, 5 at 120 fps; legs pressed 10 cm
+  into the floor as she sinks; energy rise <= 0.25 m lift (52 J). Control (both
+  fixes off) 477/451 J; game 1/4 J; ceiling removed -> red at 432/466 J. At 60 fps
+  the press only gave the control 56 J, at 30 fps 0, so 120 only. Takes ~10 s.
+- `scripts/physics/launch-hunt.mts` committed as a lab (`--no-guard`, `--no-look-ahead`).
+- Old full local check (check2) was stopped: it predates the fix. Re-run it.
+
 ## Next
 
-1. Finish the above. Then a local full `check` + `test:procgen`, push, and get
-   CI green.
-2. Newest "Deploy PR preview" URL + `/slide?seed=2`; load it; report.
+1. Cherry-pick the helper's park-5 fixes (npc-sim-lod, served-cull-audit) when
+   it reports. Then landing table re-measure (slide-ride.mts, 16 parks, 60+120),
+   check:slide-rider, pet-slide, exits, solids, solids-park, test:procgen,
+   validate:parks, served-cull-audit, full `check`. Push; CI green.
+2. Newest "Deploy PR preview" URL + `/slide?seed=2`; load it; report (b) to
+   the coordinator. Do not merge.
+3. (d) follow-up PR off main after #909 merges.
