@@ -143,11 +143,32 @@ once; kill everything by PID. Do not merge; Jim approves the preview.
   on a screenshot (load?) — retry. The trackside camera is rolled ~70° on the
   last shot (cameras.ts, the other agent's).
 
+## Done (14 Dec, evening 2) — 138ea38d9 and after
+
+- KICK_LIFT 11 (was 8), KICK_SPEED 6.5: all 16 parks kick >= 3.6 m.
+- Landing frames, slow motion (0.25x), every 0.2 s, dev server: scratchpad
+  bp/deep/landing/sheet2-a.png, sheet2-b.png, sheet5.png, sheet9.png and
+  landing/<park>/lab-NN.png. She ploughs in and slows over ~2 s (park 9:
+  9.7 -> 0.1 m/s in 1.6 s), handed back at rest, gets up, view swings round.
+- Kick in the browser (shoot-kick3.mjs, park 2, 4 m out, heap settled): chip
+  "Kick balls"; 15 rose 1 m, 9 rose 2 m, top five 7-8.4 m, fastest 13.8 m/s.
+  From the game's camera only the high ones read: kick3-full.png.
+- land4 (16 parks x 30/60/120): only park 15 @60 is new: lip launch (as main)
+  then slides down the dome's far side to the wall, rest 7.6 m (> 7.38).
+  Ball material (bounce 0.2, grip 0.9, spin damping 4) does not fix it.
+  30 fps parks 0/4/7/8 and 120 fps park 9 are identical on main. Commented
+  on #907; landing.ts doc updated.
+- /spawn into the heap on load: ball at 29.7 m/s (long first frames). Node:
+  10-15 fps gives 12-16 m/s on branch AND main; walking in is fine. #917.
+- Perf (M4 Pro, quiet): node step awake 3.5-4.3 ms (main 1.7); browser prod
+  landing window CPU p50 8.9 / p95 10.1 ms (live main 6.6 / 7.4). Heap sleeps
+  ~8 s after she stands still with pets. BALL_PIT_COUNT doc rewritten.
+- Dev server :5877 killed. Preview :5878 PID in scratchpad preview.pid.
+
 ## Next
-- bp16 (check:ball-pit x16 with KICK 6.5) -> KICK doc; landing frames park 9
-  (+ re-shoot 2 and 5 with the swing glide); kick from /spawn in the pit.
-- Landing table again (hand-back changed) -> landing.ts comments;
-  quiet step-cost run -> BALL_PIT_COUNT doc (stale: says one layer);
-  served-cull-audit; ball-pit.mts walk in/out; validate:parks;
-  pnpm run check, test:procgen; screenshots; PR; preview; report.
+- validate:parks; pnpm run check; pnpm run test:procgen (exit codes).
+- Delete scripts/scratch-bp (both worktrees); restore launch-hunt in
+  bigger-ballpit and remove it; remove qa-shots worktree.
+- Merge origin/main if moved; PR (not to be merged until Jim says yes);
+  preview URL from the newest pr-preview-comment; report to coordinator.
 - Old worktree bigger-ballpit: remove after its check (final2) ends.
