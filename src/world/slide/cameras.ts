@@ -324,6 +324,8 @@ const FAR = 3200;
  */
 const AIM_ALONG_BODY = 0.5;
 
+const UP = new Vector3(0, 1, 0);
+
 // ----------------------------------------------------------------- the plan
 
 /**
@@ -654,12 +656,14 @@ function panAxisFor(
   sampleSeconds: number,
 ): { up: Vector3; worstRoll: number } {
   const sights = riders.map((rider) => rider.at.clone().sub(eye).normalize());
-  // **The park's up, always** (Jim, 14 December 2026: the slide's cameras pan
-  // and tilt like a gimbal and never roll). The fan's own normal, which this
-  // used to pan about, kept a steep eye from spinning by rolling the picture
-  // instead; a gimbal cannot, so the roll measured below is now the spin of
-  // an upright camera, and an eye that would spin is refused by the search.
-  const up = upFor(eye.x, eye.y, eye.z);
+  const up = new Vector3();
+  const turn = new Vector3();
+  for (let i = 0; i + 1 < sights.length; i += 1) {
+    up.add(turn.crossVectors(sights[i]!, sights[i + 1]!));
+  }
+  if (up.lengthSq() < 1e-12) up.copy(UP);
+  up.normalize();
+  if (up.dot(UP) < 0) up.negate();
   let worstRoll = 0;
   for (let i = 0; i + 1 < sights.length; i += 1) {
     const swing = sights[i]!.angleTo(sights[i + 1]!) / sampleSeconds;
