@@ -282,8 +282,11 @@ const R = 3;
  * then walked, no physics) over 1600 start phases: never more than 0.954 of
  * `(n + 1)` strides. And on seed 5's open square nearest the planet's top:
  * her lead after each corner +0.49, −0.53, −1.54, −2.54 … −6.54 strides,
- * 28.05 cm at worst after 8 corners and 50.1 m against 38.3 cm allowed — the
- * 13 Nov reading at the spawn to the millimetre, taken before up leaned there.
+ * 28.05 cm at worst after 8 corners and 50.1 m, against 40.0 cm allowed (38.3
+ * of it the throttle's, 1.7 for the 2.1° up still leans there) — the 13 Nov
+ * reading at the spawn to the millimetre, taken before up leaned there. Every
+ * shipped park measures the same 28.0–28.1 cm: on open, level ground the walk
+ * does not depend on the park, which is the point.
  *
  * That 13 Nov reading said a corner costs "one stride, for a corner turned a
  * frame late". It is the right bound for an incomplete reason: she turns early
@@ -444,12 +447,17 @@ const SEARCH_OUT_TO = 30;
  *   search starts at the planet's top (0, 0) and works outwards ring by ring,
  *   and whatever up still leans on the square it finds is paid for in the
  *   bound, by `leanCost`, from the lean measured at its corners.
- * - **Open.** Nothing in the way: a 20 s lap the every-frame walker walks
- *   without the controller ever sweeping a move (`CrowdBody.counts.swept`) —
- *   no wall, kerb, lamp post or child met, no hop, no fall. Meeting something
- *   is not the throttle's arithmetic: two walkers striking a lamp post in steps
- *   of different lengths come off it differently. The throttled walker's own
- *   lap is held to the same, below.
+ * - **Open.** Nothing in the way of either walker: two 20 s laps, one each,
+ *   in which the controller never once has to sweep a move
+ *   (`CrowdBody.counts.swept`) — no wall, kerb, lamp post or child met, no hop,
+ *   no fall, no crease in the ground's mesh that refuses a step. Meeting
+ *   anything is not the throttle's arithmetic: two walkers striking a lamp
+ *   post in steps of different lengths come off it differently. It has to be
+ *   both laps, because their steps land in different places: on seed 14 the
+ *   square nearest the top is clear for every one of the every-frame
+ *   walker's 4.25 cm steps, but one of the throttled walker's 8.5 cm steps
+ *   ends on a crease of plain `ground` the quick step refuses, and the swept
+ *   move that takes over carries her 7.2 cm of the 8.5 (14 Dec 2026).
  *
  * And she starts *on* the square: it is laid from wherever she was put down
  * at its first corner, asked from that corner's own ground. Until 14 Dec she
@@ -462,7 +470,12 @@ const SEARCH_OUT_TO = 30;
  * Chosen by these premises alone, never by the drift: the first square that
  * satisfies them is the one measured, whatever it then measures.
  */
-function findOpenLevelSquare(): { readonly lap: Lap; readonly centre: readonly [number, number]; readonly notOpen: number } | null {
+function findOpenLevelSquare(): {
+  readonly lap: Lap;
+  readonly banked: ThrottledLap;
+  readonly centre: readonly [number, number];
+  readonly notOpen: number;
+} | null {
   let notOpen = 0;
   for (let ring = 0; ring * RING_STEP <= SEARCH_OUT_TO; ring += 1) {
     const count = ring === 0 ? 1 : 8 * ring;
@@ -472,7 +485,8 @@ function findOpenLevelSquare(): { readonly lap: Lap; readonly centre: readonly [
       const z = Math.sin(angle) * ring * RING_STEP;
       if (squareFrom(x - R, z - R).some(([cx, cz]) => spaceAt(cx, cz) !== SPACE_GARDEN)) continue;
       const lap = everyFrameLap(x, z);
-      if (lap) return { lap, centre: [x, z], notOpen };
+      const banked = lap && throttledLap(x, z, lap);
+      if (lap && banked) return { lap, banked, centre: [x, z], notOpen };
       notOpen += 1;
     }
   }
@@ -505,6 +519,60 @@ function longestTurn(speeds: readonly number[]): number {
   return longest;
 }
 
+interface ThrottledLap {
+  /** Drift on each frame she owes no time, with the corners the every-frame walker had turned by then. */
+  readonly drifts: readonly { readonly second: number; readonly turns: number; readonly drift: number }[];
+  readonly worstDrift: number;
+  readonly finalDrift: number;
+}
+
+/**
+ * The throttled walker's 20 s round the same square, on the throttle's own
+ * schedule, compared with the every-frame lap frame by frame — or `null` at
+ * the first move the controller had to sweep.
+ */
+function throttledLap(x: number, z: number, lap: Lap): ThrottledLap | null {
+  // One world step, so the questions she is put down with no longer see the every-frame walker.
+  world.physics.step(DT);
+  const driver = new CircuitDriver();
+  const banked = walker(driver, x - R, z - R);
+  driver.corners = lap.corners;
+  if (banked.position.x !== lap.start.x || banked.position.z !== lap.start.z) {
+    failures.push(
+      `the throttled walker was put down at (${banked.position.x.toFixed(3)}, ${banked.position.z.toFixed(3)}) and the every-frame one at ` +
+        `(${lap.start.x.toFixed(3)}, ${lap.start.z.toFixed(3)}) — the world changed between their laps, and the drift would measure that`,
+    );
+  }
+  const sweptBefore = CrowdBody.counts.swept;
+  const lod = new NpcSimLod();
+  let worstDrift = 0;
+  const drifts: { readonly second: number; readonly turns: number; readonly drift: number }[] = [];
+  for (let i = 0; i < steps; i += 1) {
+    const elapsed = i * DT;
+    lod.beginFrame();
+    const plan = lod.plan(0, DT, false, false);
+    if (plan !== 0) {
+      realUpdate.call(banked, mutation === 'drop-banked' ? DT : lod.stepDt, elapsed, zero, false, 0, false, (plan & SIM_POSE) !== 0);
+    }
+    world.physics.step(DT);
+    if (CrowdBody.counts.swept !== sweptBefore) {
+      banked.dispose();
+      return null;
+    }
+    // Compared on the frames she has no time owing.
+    if (plan !== 0) {
+      const then = lap.at[i]!;
+      const drift = Math.hypot(then.x - banked.position.x, then.z - banked.position.z);
+      if (drift > worstDrift) worstDrift = drift;
+      drifts.push({ second: elapsed, turns: lap.turnsAt[i]!, drift });
+    }
+  }
+  const end = lap.at[lap.at.length - 1]!;
+  const finalDrift = Math.hypot(end.x - banked.position.x, end.z - banked.position.z);
+  banked.dispose();
+  return { drifts, worstDrift, finalDrift };
+}
+
 interface BankedTime {
   readonly lap: Lap;
   readonly centre: readonly [number, number];
@@ -520,58 +588,16 @@ function measureBankedTime(): BankedTime | null {
   const found = findOpenLevelSquare();
   if (!found) {
     failures.push(
-      `no open square within ${SEARCH_OUT_TO} m of the planet's top: every one tried had something in the every-frame walker's way, so banked time was not measured`,
+      `no open square within ${SEARCH_OUT_TO} m of the planet's top: every one tried had something in one walker's way or the other's, so banked time was not measured`,
     );
     return null;
   }
-  const { lap, centre, notOpen } = found;
-  // One world step, so the questions the throttled walker is put down with no longer see the every-frame one.
-  world.physics.step(DT);
-  const driver = new CircuitDriver();
-  const banked = walker(driver, centre[0] - R, centre[1] - R);
-  driver.corners = lap.corners;
-  if (banked.position.x !== lap.start.x || banked.position.z !== lap.start.z) {
-    failures.push(
-      `the throttled walker was put down at (${banked.position.x.toFixed(3)}, ${banked.position.z.toFixed(3)}) and the every-frame one at ` +
-        `(${lap.start.x.toFixed(3)}, ${lap.start.z.toFixed(3)}) — the world changed between their laps, and the drift would measure that`,
-    );
-  }
-  const sweptBefore = CrowdBody.counts.swept;
-  const lod = new NpcSimLod();
-  let worstDrift = 0;
-  /** Drift on each frame the banked walker owes no time, with the corners the every-frame walker had turned by then. */
-  const drifts: { readonly second: number; readonly turns: number; readonly drift: number }[] = [];
-  for (let i = 0; i < steps; i += 1) {
-    const elapsed = i * DT;
-    lod.beginFrame();
-    const plan = lod.plan(0, DT, false, false);
-    if (plan !== 0) {
-      realUpdate.call(banked, mutation === 'drop-banked' ? DT : lod.stepDt, elapsed, zero, false, 0, false, (plan & SIM_POSE) !== 0);
-    }
-    world.physics.step(DT);
-    // Compared on the frames the banked walker has no time owing.
-    if (plan !== 0) {
-      const then = lap.at[i]!;
-      const drift = Math.hypot(then.x - banked.position.x, then.z - banked.position.z);
-      if (drift > worstDrift) worstDrift = drift;
-      drifts.push({ second: elapsed, turns: lap.turnsAt[i]!, drift });
-    }
-  }
-  const bankedSwept = CrowdBody.counts.swept - sweptBefore;
-  const end = lap.at[lap.at.length - 1]!;
-  const finalDrift = Math.hypot(end.x - banked.position.x, end.z - banked.position.z);
-  banked.dispose();
-
+  const { lap, banked, centre, notOpen } = found;
+  const { drifts, worstDrift, finalDrift } = banked;
   const lean = leanTurnPerStep(lap.corners);
   const turnSteps = longestTurn(lap.speeds);
   const leanCost = (lap.stride * turnSteps * turnSteps * lean.perStep) / 2;
 
-  if (bankedSwept > 0) {
-    failures.push(
-      `the throttled walker's lap needed ${bankedSwept} moves the controller had to sweep, on a square the every-frame walker lapped without one — ` +
-        `she left his route, and the drift measures that, not banked time`,
-    );
-  }
   if (lap.walked < SECONDS * 2) {
     failures.push(`the every-frame walker covered only ${lap.walked.toFixed(2)} m in ${SECONDS} s — the circuit is blocked and the drift measured nothing`);
   }
@@ -600,7 +626,7 @@ const bankedLine = ((): string => {
   const { lap, centre, notOpen, lean, turnSteps, leanCost, finalDrift, worstDrift } = bankedTime;
   return (
     `  banked time: ${lap.walked.toFixed(1)} m and ${lap.turns} corners walked in ${SECONDS} s on the open square nearest the planet's top ` +
-    `(centre (${centre[0].toFixed(1)}, ${centre[1].toFixed(1)}), ${Math.hypot(centre[0], centre[1]).toFixed(1)} m out; ${notOpen} nearer had something in the way); ` +
+    `(centre (${centre[0].toFixed(1)}, ${centre[1].toFixed(1)}), ${Math.hypot(centre[0], centre[1]).toFixed(1)} m out; ${notOpen} nearer had something in one walker's way or the other's); ` +
     `throttled walker ${(finalDrift * 100).toFixed(1)} cm off at the end, ${(worstDrift * 100).toFixed(1)} cm at worst, ` +
     `${(driftAllowedAfter(lap.turns, lap.stride, leanCost) * 100).toFixed(1)} cm allowed by then ` +
     `(${(lap.stride * 100).toFixed(2)} cm stride; up leans at most ${lean.degrees.toFixed(2)}° there, ${(leanCost * 100).toFixed(3)} cm a corner for it over ${turnSteps}-step turns)\n`
