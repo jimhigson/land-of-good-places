@@ -1,7 +1,9 @@
 import { Matrix4, Object3D, PerspectiveCamera, Quaternion, Raycaster, Vector3 } from 'three';
 import { fitCameraToViewport } from '../../core/RideCamera';
-import { CHUTE_ENVELOPE, troughFloorAt, type SlideFrame } from '../building/SlideRide';
-import { upAt } from '../terrain';
+import { CHUTE_ENVELOPE, SlideFrame, troughFloorAt } from '../building/SlideRide';
+import { groundPoint, upAt } from '../terrain';
+import { PLANET_PULL } from '../../core/constants';
+import { SLIDE_LANDING_RUN } from './landing';
 
 /**
  * **The ginormous slide is cut like a real on-ride video**: trackside cameras
@@ -257,6 +259,59 @@ const SWINGS: readonly number[] = [-60, -45, -30, -15, 0, 15, 30, 45, 60].map((d
 const LEAN_BANDS: readonly number[] = [0.3, 2, 5].map((degrees) => (degrees * Math.PI) / 180);
 
 /**
+ * **How near the last shot's eye may stand to anywhere she lands, metres: 7.**
+ *
+ * The last shot covers the end of the chute, the mouth, and her flight into
+ * the balls until the ride hands her back ({@link ridersLanding}). Jim's ask,
+ * 14 December 2026: she is seen shooting out into the balls and being slowed by
+ * them, the right way up, with her and the balls both readable — and no
+ * close-up of her face that hides the pit. Before this the shot did exactly
+ * that: the eye stood for the chute alone, 2-4 m over where she came to rest,
+ * and filmed the top of her head with a ring of balls round it.
+ *
+ * Seven metres through the {@link TRACKSIDE_FOV}° lens is a picture 2.5 m tall
+ * and 4 m wide where she is, about twice her length each way, so the balls are
+ * all round her; and she still reads at well over the {@link TRACKSIDE_BODY_FLOOR}
+ * the whole ride is held to.
+ */
+export const LANDING_STANDOFF = 7;
+
+/**
+ * **Where the last shot looks for an eye over the landing**, as well as along
+ * the chute: stood off one of {@link LANDING_ANCHORS} places along her flight,
+ * on a bearing up to 120° either side of straight ahead of her (0, where she
+ * flies at the lens and an upright camera follows her by tilting down), at
+ * {@link LANDING_ELEVATIONS} over the balls and from {@link LANDING_STANDOFF}
+ * out to {@link LANDING_REACH} metres. These are ranked before any eye stood
+ * against the chute, which on the last shot is a fallback: a low eye in front
+ * of the landing is the shot of a child coming down at the lens and into the
+ * balls, where an eye beside the chute looks down on her from above.
+ */
+const LANDING_BEARINGS: readonly number[] = Array.from({ length: 17 }, (_, i) => ((-120 + 15 * i) * Math.PI) / 180);
+/** How high over where she lands the landing eyes stand, radians: 15° to 50°. See {@link LANDING_BEARINGS}. */
+const LANDING_ELEVATIONS: readonly number[] = Array.from({ length: 8 }, (_, i) => ((15 + 5 * i) * Math.PI) / 180);
+/** How far off where she lands they stand at most, metres. See {@link LANDING_BEARINGS}. */
+const LANDING_REACH = 18;
+/** How many places along her flight they are stood against: the mouth, the end of her run, and evenly between. */
+const LANDING_ANCHORS = 4;
+
+/**
+ * **How much of the chute the landing shot shows before the mouth, metres: 3.**
+ * The last shot is the landing's: she is seen sliding down the last of the
+ * chute, shooting out of the mouth and into the balls, and slowed by them,
+ * on the one eye and with no cut until the ride hands her back. It starts
+ * here rather than at its beat's start, and the chase before it runs on to
+ * meet it, because one eye cannot hold a whole beat of chute and thirteen
+ * metres of flight both: on the sixteen parks, an eye far enough off the
+ * landing not to be a close-up ({@link LANDING_STANDOFF}) showed her under the
+ * floor somewhere along the beat from all but a handful of places, and from
+ * none at all on most parks. Three metres is a quarter to half a second of
+ * her coming down at the speeds the real ride reaches, enough to see where she
+ * comes out of.
+ */
+const LANDING_LEAD = 3;
+
+/**
  * How far short of the rider a sight-line probe stops, in metres.
  *
  * She lies **in** the trough, so a ray that ran the whole way to her would end
@@ -410,9 +465,25 @@ export interface SlideShot {
    * Zero all the way through on nearly every beat; where she passes so close
    * under the eye that an upright picture would spin, it leans by as little as
    * keeps it from spinning, and never past {@link TRACKSIDE_TILT_CEILING}. See
-   * {@link leanFor}. Empty on a chase shot.
+   * {@link leanFor}. Empty on a chase shot. On the last shot it goes on past
+   * the mouth, a value for every one of {@link ridersLanding}'s moments, read
+   * by how far she has flown ({@link landing}).
    */
   readonly lean: readonly number[];
+  /** Where the last shot's plan goes on past the mouth; `null` on every other shot. */
+  readonly landing: LandingSpan | null;
+}
+
+/** Where the last shot's plan goes on past the mouth: see {@link ridersLanding}. */
+export interface LandingSpan {
+  /** The chute's mouth: its last frame's position. */
+  readonly mouth: Vector3;
+  /** Her heading out of it, level with the planet there. */
+  readonly heading: Vector3;
+  /** Metres between two of its moments: one frame at the plan's speed. */
+  readonly step: number;
+  /** How many of the shot's `lean` values are the chute's, the mouth's included. */
+  readonly inChute: number;
 }
 
 /**
@@ -582,6 +653,12 @@ function riderAxisAt(tangent: Vector3, up: Vector3, target: Vector3): Vector3 {
 export interface RiderMoment {
   /** The middle of the trough at this moment — the chute's own `frame.position`. */
   readonly at: Vector3;
+  /**
+   * In the chute, or out of its mouth flying into the balls
+   * ({@link ridersLanding}), where there is no trough round her and `frame` is
+   * only the way she is going.
+   */
+  readonly inChute: boolean;
   /** The chute's own cross-section here (`SlideRide.frameAt`), which {@link clearsNearWall} measures against. */
   readonly frame: SlideFrame;
   /** Which way she lies, feet to head: straight, and turned {@link TURNS_IN_TROUGH} either way. */
@@ -627,6 +704,7 @@ export function ridersAcross(curve: RideCurve, from: number, to: number, samples
         .addScaledVector(frame.up, troughFloorAt(across) + TORSO_OVER_FLOOR);
     riders.push({
       at,
+      inChute: true,
       frame,
       axes: [0, -TURNS_IN_TROUGH, TURNS_IN_TROUGH].map((turn) =>
         riderAxisAt(frame.tangent, frame.up, new Vector3()).applyAxisAngle(frame.up, turn),
@@ -1007,8 +1085,97 @@ function chuteBlocksView(sight: Raycaster, eye: Vector3, at: Vector3, chute: Obj
  * by whatever measures its result.
  */
 export function ridersEveryFrame(curve: RideCurve, from: number, to: number, speed: number): RiderMoment[] {
+  return shotMoments(curve, from, to, speed, everyFrameSamples(curve, from, to, speed));
+}
+
+/** How many steps of {@link ridersAcross} a beat takes at a frame each. */
+function everyFrameSamples(curve: RideCurve, from: number, to: number, speed: number): number {
   const seconds = ((to - from) * curve.length) / speed;
-  return ridersAcross(curve, from, to, Math.max(BEAT_SAMPLES, Math.ceil(seconds * SIGHT_CHECKS_PER_SECOND)));
+  return Math.max(BEAT_SAMPLES, Math.ceil(seconds * SIGHT_CHECKS_PER_SECOND));
+}
+
+/**
+ * **Every moment a shot has to show, `samples` steps across its beat** — and,
+ * for the last shot, on past the mouth at the same spacing while she flies into
+ * the balls ({@link ridersLanding}). The one list the search, the reading and
+ * the park's own measures all take, so the landing is held to everything the
+ * chute is.
+ */
+export function shotMoments(curve: RideCurve, from: number, to: number, speed: number, samples: number): RiderMoment[] {
+  const chute = ridersAcross(curve, from, to, samples);
+  if (to < 1) return chute;
+  return [...chute, ...ridersLanding(curve, ((to - from) * curve.length) / samples, speed)];
+}
+
+/**
+ * **Where she is once she has shot out of the mouth**, every `step` metres out
+ * to `SLIDE_LANDING_RUN` (`slide/landing.ts`, the furthest she gets) — what the
+ * last shot keeps in the picture along with the end of the chute. Jim, 14
+ * December 2026: *"she just appears at the bottom of the slide, not like a
+ * real physics model slowed down by the balls"*; the shot that covers the mouth
+ * has to show her shooting out into the balls and being slowed by them.
+ *
+ * Along the mouth's own heading, level with the planet there, falling as a body
+ * thrown off the mouth at `speed` falls, until she meets the lawn the balls
+ * fill the pit up to. Measured on the real ride (`check:slide-rider`, parks 2,
+ * 5 and 13): she stopped 4.2-9.9 m out and drifted at most 1.1 m to the side,
+ * which `anywhere` covers as it covers the trough.
+ */
+export function ridersLanding(curve: RideCurve, step: number, speed: number): RiderMoment[] {
+  const { mouth, up, heading, right, rise, flat } = mouthHeading(curve);
+  const along = speed * flat;
+  const ground = new Vector3();
+  const moments: RiderMoment[] = [];
+  for (let k = 1; k * step <= SLIDE_LANDING_RUN + 1e-9; k += 1) {
+    const out = k * step;
+    const at = mouth.clone().addScaledVector(heading, out);
+    const thrown = (out * rise) / flat - (PLANET_PULL * out * out) / (2 * along * along);
+    groundPoint(at.x, at.z, ground);
+    at.addScaledVector(up, Math.max(thrown, ground.sub(mouth).dot(up)));
+    const frame = new SlideFrame();
+    frame.position.copy(at);
+    frame.tangent.copy(heading);
+    frame.right.copy(right);
+    frame.up.copy(up);
+    moments.push({
+      at,
+      inChute: false,
+      frame,
+      axes: [0, -TURNS_IN_TROUGH, TURNS_IN_TROUGH].map((turn) =>
+        riderAxisAt(heading, up, new Vector3()).applyAxisAngle(up, turn),
+      ),
+      anywhere: [at, ...[-RIDES_ACROSS, RIDES_ACROSS].map((across) => at.clone().addScaledVector(right, across))],
+      seen: [at.clone().addScaledVector(up, TORSO_OVER_FLOOR)],
+    });
+  }
+  return moments;
+}
+
+/** The chute's mouth, and the way out of it, level with the planet there. */
+function mouthHeading(curve: RideCurve): {
+  mouth: Vector3;
+  up: Vector3;
+  heading: Vector3;
+  right: Vector3;
+  /** How much of the mouth's own direction is up, and how much is level. */
+  rise: number;
+  flat: number;
+} {
+  const end = curve.frameAt(1);
+  const mouth = end.position.clone();
+  const up = upAt(mouth.x, mouth.y, mouth.z);
+  const rise = end.tangent.dot(up);
+  const level = end.tangent.clone().addScaledVector(up, -rise);
+  const flat = Math.max(1e-6, level.length());
+  const heading = level.divideScalar(flat);
+  return { mouth, up, heading, right: new Vector3().crossVectors(heading, up).normalize(), rise, flat };
+}
+
+/** The last shot's plan past the mouth, as {@link shotMoments} lays it out at a frame a step. */
+function landingSpan(curve: RideCurve, from: number, to: number, speed: number): LandingSpan {
+  const samples = everyFrameSamples(curve, from, to, speed);
+  const { mouth, heading } = mouthHeading(curve);
+  return { mouth, heading, step: ((to - from) * curve.length) / samples, inChute: samples + 1 };
 }
 
 /**
@@ -1080,7 +1247,7 @@ export function readTracksideEye(
   occluders: Object3D | readonly Object3D[],
 ): TracksideReading {
   const moments = ridersEveryFrame(curve, from, to, speed);
-  const seen = worstBodyShare(eye, ridersAcross(curve, from, to, TRACKSIDE_SHARE_SAMPLES));
+  const seen = worstBodyShare(eye, shotMoments(curve, from, to, speed, TRACKSIDE_SHARE_SAMPLES));
   return {
     hidden: momentsHidden(sight, eye, moments, occluders),
     moments: moments.length,
@@ -1146,14 +1313,16 @@ function placeTracksideEye(
 ): PlacedEye {
   // Where she will be, and which way she will be lying, across the beat — one
   // sweep, reused by every candidate.
-  const riders = ridersAcross(curve, from, to, BEAT_SAMPLES);
+  const riders = shotMoments(curve, from, to, speed, BEAT_SAMPLES);
   // How long she takes between two of those samples, in seconds — what turns
   // an angle between two sight lines into a rate the eye can feel.
   const sampleSeconds = ((to - from) * curve.length) / speed / BEAT_SAMPLES;
   // Every frame of the beat, which the chosen eye's sight lines and lean are
   // finally held to.
   const everyFrame = ridersEveryFrame(curve, from, to, speed);
-  const frameSeconds = ((to - from) * curve.length) / speed / Math.max(1, everyFrame.length - 1);
+  const frameSeconds = ((to - from) * curve.length) / speed / everyFrameSamples(curve, from, to, speed);
+  // The last shot goes on past the mouth: see LANDING_STANDOFF.
+  const lastShot = to >= 1;
   // Every path across the trough she may ride, at both resolutions: the lean
   // has to hold all of them (see {@link leanFor}).
   const paths = pathsAcross(riders);
@@ -1168,6 +1337,28 @@ function placeTracksideEye(
   // spent on a candidate worth having.
   const candidates: { eye: Vector3; covers: Vector3; up: Vector3; tier: number; score: number }[] = [];
   const beatSpan = to - from;
+  // Scored, and kept if it could be the eye: `family` ranks the landing's eyes
+  // before the chute's on the last shot (see LANDING_BEARINGS).
+  const consider = (eye: Vector3, covers: Vector3, family: number): void => {
+    if (lastShot && nearestLanding(eye, riders) < LANDING_STANDOFF) return;
+    const planetUp = upAt(eye.x, eye.y, eye.z);
+    // Cheapest first: an eye that ever looks nearly straight down at her, or
+    // that shows less of her than the gate passes, is not worth the lean it
+    // would take to measure.
+    const steepest = steepestFromNadir(eye, planetUp, riders);
+    if (steepest < TRACKSIDE_NADIR_GUARD) return;
+    const score = worstBodyShare(eye, riders).share;
+    if (score < TRACKSIDE_BODY_FLOOR) return;
+    const lean = leanAcross(eye, planetUp, paths, TRACKSIDE_ROLL_CEILING * sampleSeconds).worst;
+    if (!(lean <= TRACKSIDE_TILT_CEILING)) return;
+    // Ranked by how near straight down it looks, then by how far it leans:
+    // see NADIR_PREFERRED and LEAN_BANDS.
+    const band = LEAN_BANDS.findIndex((most) => lean <= most);
+    const tier =
+      (steepest < NADIR_PREFERRED ? LEAN_BANDS.length + 1 : 0) + (band < 0 ? LEAN_BANDS.length : band);
+    candidates.push({ eye, covers, up: planetUp, tier: family + tier, score });
+  };
+  const chuteFamily = lastShot ? 2 * (LEAN_BANDS.length + 1) : 0;
 
   for (let a = 0; a <= ANCHOR_CANDIDATES + APPROACH_ANCHORS; a += 1) {
     const anchorT = Math.min(1, from + (beatSpan * a) / ANCHOR_CANDIDATES);
@@ -1219,22 +1410,28 @@ function placeTracksideEye(
               .clone()
               .addScaledVector(across, standoff * cosE)
               .addScaledVector(up, standoff * sinE);
-            const planetUp = upAt(eye.x, eye.y, eye.z);
-            // Cheapest first: an eye that ever looks nearly straight down at
-            // her, or that shows less of her than the gate passes, is not
-            // worth the lean it would take to measure.
-            const steepest = steepestFromNadir(eye, planetUp, riders);
-            if (steepest < TRACKSIDE_NADIR_GUARD) continue;
-            const score = worstBodyShare(eye, riders).share;
-            if (score < TRACKSIDE_BODY_FLOOR) continue;
-            const lean = leanAcross(eye, planetUp, paths, TRACKSIDE_ROLL_CEILING * sampleSeconds).worst;
-            if (!(lean <= TRACKSIDE_TILT_CEILING)) continue;
-            // Ranked by how near straight down it looks, then by how far it
-            // leans: see NADIR_PREFERRED and LEAN_BANDS.
-            const band = LEAN_BANDS.findIndex((most) => lean <= most);
-            const tier =
-              (steepest < NADIR_PREFERRED ? LEAN_BANDS.length + 1 : 0) + (band < 0 ? LEAN_BANDS.length : band);
-            candidates.push({ eye, covers, up: planetUp, tier, score });
+            consider(eye, covers, chuteFamily);
+          }
+        }
+      }
+    }
+  }
+
+  // The last shot's eyes over the landing: see LANDING_BEARINGS.
+  if (lastShot) {
+    const flown = riders.filter((moment) => !moment.inChute);
+    for (let a = 0; a < LANDING_ANCHORS && flown.length > 0; a += 1) {
+      const anchor = flown[Math.round((a * (flown.length - 1)) / (LANDING_ANCHORS - 1))]!;
+      const { position: covers, tangent: heading, right, up } = anchor.frame;
+      for (const bearing of LANDING_BEARINGS) {
+        const across = heading.clone().multiplyScalar(Math.cos(bearing)).addScaledVector(right, Math.sin(bearing));
+        for (const elevation of LANDING_ELEVATIONS) {
+          for (let standoff = LANDING_STANDOFF; standoff <= LANDING_REACH + 1e-9; standoff += 1) {
+            const eye = covers
+              .clone()
+              .addScaledVector(across, standoff * Math.cos(elevation))
+              .addScaledVector(up, standoff * Math.sin(elevation));
+            consider(eye, covers.clone(), 0);
           }
         }
       }
@@ -1330,6 +1527,8 @@ function squareOnEye(
  * the wider search above would otherwise spend its time on.
  */
 function clearsNearWall(eye: Vector3, moment: RiderMoment): boolean {
+  // Out of the mouth there is no trough round her to look into the side of.
+  if (!moment.inChute) return true;
   const { position, right, up, tangent } = moment.frame;
   for (const seen of moment.seen) {
     _offset.copy(seen).sub(position);
@@ -1364,13 +1563,16 @@ export function planSlideShots(
   speed: number,
 ): SlideShot[] {
   const shots: SlideShot[] = [];
+  // The last shot is the landing's, so it starts only a little before the
+  // mouth and the chase before it runs on to meet it: see LANDING_LEAD.
+  const landingFrom = Math.max((BEATS - 1) / BEATS, 1 - LANDING_LEAD / curve.length);
   for (let beat = 0; beat < BEATS; beat += 1) {
-    const from = beat / BEATS;
-    const to = (beat + 1) / BEATS;
+    const from = beat === BEATS - 1 ? landingFrom : beat / BEATS;
+    const to = beat === BEATS - 2 ? landingFrom : (beat + 1) / BEATS;
     // Odd beats are trackside, so the ride opens on the chase and — because
     // `BEATS` is even — closes trackside. See the rhythm note.
     if (beat % 2 === 0) {
-      shots.push({ kind: 'chase', from, to, eye: null, covers: null, up: null, lean: [] });
+      shots.push({ kind: 'chase', from, to, eye: null, covers: null, up: null, lean: [], landing: null });
       continue;
     }
     const placed = placeTracksideEye(curve, awayFrom, chute, speed, from, to);
@@ -1382,6 +1584,7 @@ export function planSlideShots(
       covers: placed.covers,
       up: placed.up,
       lean: placed.lean,
+      landing: to < 1 ? null : landingSpan(curve, from, to, speed),
     });
   }
   return shots;
@@ -1413,7 +1616,7 @@ export function aimTrackside(
   camera.position.copy(shot.eye);
   camera.up.copy(shot.up);
   camera.lookAt(aim);
-  let lean = leanAt(shot, t);
+  let lean = leanAt(shot, t, aim);
   if (after) {
     // How far the upright picture has turned about the lens since the last
     // frame's: leaning by `lean` adds exactly `lean` to that, so the lean that
@@ -1434,15 +1637,26 @@ export interface PictureBefore {
   readonly seconds: number;
 }
 
-/** The plan's lean at `t`, read between its every-frame moments. */
-function leanAt(shot: SlideShot, t: number): number {
+/**
+ * The plan's lean at `t`, read between its every-frame moments — or, once she
+ * is out of the mouth (`t` stops at 1 while she flies on), at how far past it
+ * the camera is aimed.
+ */
+function leanAt(shot: SlideShot, t: number, aim: Vector3): number {
   const lean = shot.lean;
   if (lean.length === 0) return 0;
   if (lean.length === 1) return lean[0]!;
-  const span = shot.to - shot.from;
-  const along = span > 0 ? Math.min(1, Math.max(0, (t - shot.from) / span)) : 0;
-  const at = along * (lean.length - 1);
-  const i = Math.min(lean.length - 2, Math.floor(at));
+  const landing = shot.landing;
+  const mouth = (landing ? Math.min(lean.length, landing.inChute) : lean.length) - 1;
+  let at: number;
+  if (landing && t >= 1) {
+    const out = _offset.copy(aim).sub(landing.mouth).dot(landing.heading);
+    at = Math.min(lean.length - 1, mouth + Math.max(0, out) / landing.step);
+  } else {
+    const span = shot.to - shot.from;
+    at = (span > 0 ? Math.min(1, Math.max(0, (t - shot.from) / span)) : 0) * mouth;
+  }
+  const i = Math.max(0, Math.min(lean.length - 2, Math.floor(at)));
   return lean[i]! + (lean[i + 1]! - lean[i]!) * (at - i);
 }
 
@@ -1456,6 +1670,8 @@ export interface TracksidePicture {
   readonly steepest: number;
   /** How many frames that was read over. */
   readonly frames: number;
+  /** The nearest the eye stands to anywhere she lands, metres: Infinity on any shot but the last. See {@link LANDING_STANDOFF}. */
+  readonly nearestLanding: number;
 }
 
 /**
@@ -1474,9 +1690,12 @@ export interface TracksidePicture {
  * to the same numbers, so the judge can only refuse what the clause would.
  */
 export function readTracksidePicture(shot: SlideShot, curve: RideCurve, speed: number): TracksidePicture {
-  if (shot.kind !== 'trackside' || !shot.eye) return { tilt: 0, roll: 0, steepest: Math.PI, frames: 0 };
-  const moments = ridersEveryFrame(curve, shot.from, shot.to, speed);
-  const seconds = ((shot.to - shot.from) * curve.length) / speed / Math.max(1, moments.length - 1);
+  if (shot.kind !== 'trackside' || !shot.eye) {
+    return { tilt: 0, roll: 0, steepest: Math.PI, frames: 0, nearestLanding: Infinity };
+  }
+  const samples = everyFrameSamples(curve, shot.from, shot.to, speed);
+  const moments = shotMoments(curve, shot.from, shot.to, speed, samples);
+  const seconds = ((shot.to - shot.from) * curve.length) / speed / samples;
   // A camera, not a bare `Object3D`: `lookAt` points a camera's `-z` at the
   // target and anything else's `+z`, so only a camera is aimed as the director's is.
   const camera = new PerspectiveCamera();
@@ -1491,7 +1710,8 @@ export function readTracksidePicture(shot: SlideShot, curve: RideCurve, speed: n
   // either wall — because the picture is the one plan whichever she does.
   for (const path of pathsAcross(moments)) {
     for (const [i, aim] of path.entries()) {
-      const t = shot.from + ((shot.to - shot.from) * i) / Math.max(1, path.length - 1);
+      // Out of the mouth `t` stops at 1, as it does in the game.
+      const t = Math.min(1, shot.from + ((shot.to - shot.from) * i) / samples);
       aimTrackside(camera, shot, t, aim, i > 0 ? { turn: before, seconds } : undefined);
       camera.updateMatrix();
       right.setFromMatrixColumn(camera.matrix, 0);
@@ -1504,7 +1724,23 @@ export function readTracksidePicture(shot: SlideShot, curve: RideCurve, speed: n
       before.copy(camera.quaternion);
     }
   }
-  return { tilt, roll, steepest: steepestFromNadir(shot.eye, planetUp, moments), frames: moments.length };
+  return {
+    tilt,
+    roll,
+    steepest: steepestFromNadir(shot.eye, planetUp, moments),
+    frames: moments.length,
+    nearestLanding: nearestLanding(shot.eye, moments),
+  };
+}
+
+/** The nearest `eye` stands to anywhere she is out of the chute among `moments`, metres; Infinity if she never is. */
+function nearestLanding(eye: Vector3, moments: readonly RiderMoment[]): number {
+  let nearest = Infinity;
+  for (const moment of moments) {
+    if (moment.inChute) continue;
+    for (const at of moment.anywhere) nearest = Math.min(nearest, eye.distanceTo(at));
+  }
+  return nearest;
 }
 
 /**
@@ -1524,6 +1760,11 @@ export function tracksidePictureFault(picture: TracksidePicture): string | null 
   }
   if (!(picture.roll <= TRACKSIDE_ROLL_CEILING + 1e-9)) {
     faults.push(`turns about its own centre at ${degrees(picture.roll)}°/s against ${degrees(TRACKSIDE_ROLL_CEILING)}°/s allowed`);
+  }
+  if (!(picture.nearestLanding >= LANDING_STANDOFF - 1e-9)) {
+    faults.push(
+      `stands ${picture.nearestLanding.toFixed(1)} m from where she lands against ${LANDING_STANDOFF} m allowed, a close-up of her that hides the balls`,
+    );
   }
   if (!(picture.steepest >= TRACKSIDE_NADIR_GUARD - 1e-9)) {
     faults.push(`looks ${degrees(picture.steepest)}° off straight down at her against ${degrees(TRACKSIDE_NADIR_GUARD)}° allowed`);
@@ -1571,12 +1812,13 @@ export class SlideShotDirector {
    */
   shotAt(t: number): SlideShot {
     const clamped = t < 0 ? 0 : t > 1 ? 1 : t;
-    const index = Math.min(this.shots.length - 1, Math.floor(clamped * BEATS));
+    // The beats are not all the same length (the landing's is short: see
+    // LANDING_LEAD), so the one that covers `t` is found by where it ends.
     // Non-null by construction — `planSlideShots` always fills every beat — but
     // asserted rather than assumed, because an empty plan silently answering
     // "chase forever" is precisely a check that cannot fail.
-    const shot = this.shots[index];
-    if (!shot) throw new Error(`the slide shot plan has no beat ${index} of ${BEATS}`);
+    const shot = this.shots.find((each) => clamped < each.to) ?? this.shots[this.shots.length - 1];
+    if (!shot) throw new Error(`the slide shot plan has no beat covering ${clamped} of ${BEATS}`);
     return shot;
   }
 
