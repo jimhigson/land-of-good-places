@@ -313,7 +313,36 @@ const BUDGETS: Readonly<Record<string, Scene>> = {
   // of the view. CI's SwiftShader measured the same two figures (run
   // 49152900053, Checks shard 11). Lamp-post and sleeper tiling is still the
   // ticket that would take most of it back.
-  'rail race': { path: '/rail-race', clock: 2, space: '', riding: true, offDraws: 8, offTris: 183_512, headroom: 1 },
+  //
+  // **Re-measured on #909's park 5, with no headroom.** #909 (the bigger ball
+  // pit, #906) re-solved park 5 again (restart 3 -> 7), so the same park
+  // meshes stand somewhere else relative to these two rides' cameras again.
+  // Mesh by mesh, main's park 5 (17142b2d) against #909's (e985a52e), both
+  // with `MEASURE=1 OUT=`, wholly off-screen draws:
+  //
+  //   rail race, 8 / 183,512 -> 9 / 153,818. In: the park train's sleepers
+  //   (one mesh, 2,928 triangles), the stone walls' finials and collars tiles
+  //   @0,0, a tree-canopy tile and a tree-trunk tile. Out: the dodgems' batch
+  //   (15,738), a bush tile, a fairy-bulb tile and a fairy-lights batch. The
+  //   scenery batches (3) and a bush tile are off it on both. Lamp posts
+  //   46,656 -> 34,216 triangles.
+  //   slide, 20 / 220,962 -> 21 / 170,562. In: the water fight's four batches
+  //   (16,464; partly visible on main's park), three scenery batches, two bush
+  //   tiles and three fairy-bulb tiles. Out: the ball pit's balls-9 and
+  //   balls-11 (below), two bush tiles, two fairy-bulb tiles, a fairy-lights
+  //   batch and four tree and treeline tiles. The castle facade's eight and
+  //   one fairy-lights batch are off it on both. No mesh of the ball pit is
+  //   drawn off the screen at all on #909's park.
+  //
+  // None is built by code #909 touches (the ball pit, the slide's body once
+  // out of the mouth, the put-down rule, the hotel's colliders, a stall's
+  // rotation): every offender is a park-wide tile, static batch or instanced
+  // mesh caught at the edge of the view, and off-screen triangles fell on
+  // both (16 % and 23 %). The step from #909's previous park 5 (restart 4,
+  // 53a51625: 4 / 135,144 and 14 / 157,656) is the park too — #909's head
+  // code on that park measures those figures exactly. CI's SwiftShader
+  // measured the same two figures (run 49263929633, Checks shard 11).
+  'rail race': { path: '/rail-race', clock: 2, space: '', riding: true, offDraws: 9, offTris: 153_818, headroom: 1 },
   'sky cruiser': { path: '/sky-cruiser', clock: 2, space: '', riding: true, offDraws: 14, offTris: 184_936 },
   ferris: { path: '/ferris', clock: 2, space: '', riding: true, offDraws: 24, offTris: 302_884 },
   // Re-measured on #792's park, and again on #895's, with no headroom: see the
@@ -322,8 +351,10 @@ const BUDGETS: Readonly<Record<string, Scene>> = {
   // same PR): two seconds in, the chase camera following her stands a few
   // centimetres elsewhere, and two of the ball pit's ball batches (balls-9,
   // balls-11, 4,224 triangles each) go wholly off the screen where they were
-  // at its edge. Measured the same on SwiftShader here and in CI.
-  slide: { path: '/slide', clock: 2, space: '', riding: true, offDraws: 20, offTris: 220_962, headroom: 1 },
+  // at its edge. Measured the same on SwiftShader here and in CI. Then 21 /
+  // 170,562 on #909's park 5, where no ball batch is off the screen: see the
+  // Rail Race's notes above.
+  slide: { path: '/slide', clock: 2, space: '', riding: true, offDraws: 21, offTris: 170_562, headroom: 1 },
 };
 
 const at = (scene: Scene): string =>
