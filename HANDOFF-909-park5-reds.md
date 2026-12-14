@@ -28,4 +28,18 @@ no-throttle, blind all exit 1.
 Side finding (not fixed, report only): throttled children turn corners differently on leaning
 ground; per a no-physics model it grows fast with distance (≈9.5 strides/corner at 100 m out).
 
-## 2. check:served-cull-audit — IN PROGRESS
+## 2. check:served-cull-audit — DONE (972caa930)
+
+Not #909's code: the park 5 re-solve (restart 3 -> 7) moved park-wide meshes relative to the two
+rides' cameras. main 17142b2d vs head e985a52e, MEASURE=1 OUT=, mesh by mesh:
+- rail race 8 / 183,512 -> 9 / 153,818. In: train-track sleepers, stone-wall finials + collars tiles
+  @0,0, a tree-canopy and a tree-trunk tile. Out: dodgems batch, a bush tile, a fairy-bulb tile, a
+  fairy-lights batch.
+- slide 20 / 220,962 -> 21 / 170,562. In: water-fight batches x4, scenery batches x3, 2 bush tiles,
+  3 fairy-bulb tiles. Out: ball pit balls-9/balls-11, 2 bush tiles, 2 fairy-bulb tiles, a
+  fairy-lights batch, 4 tree/treeline tiles. No ball-pit mesh off the screen on head.
+- Head code on #909's previous park 5 (53a51625) = 4 / 135,144 and 14 / 157,656, same as that commit.
+- CI SwiftShader (run 49263929633, shard 11) = the same figures as the M4 Pro.
+Ceilings re-taken at measured, headroom 1, comment in the precedent's style. Full audit exit 0.
+
+Scratch worktree 909-cull-base (used for the main / 53a5162 baselines) removed. No servers left.
