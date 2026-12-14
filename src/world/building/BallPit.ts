@@ -437,11 +437,36 @@ export class BallPit {
     // that went missing: every question asked of the park before its first
     // step lost solids nowhere near the pit — check:collider-fit found 8708
     // fewer sides of the park's solids, and boundary pillars 0.42 m off.
-    physics.notePlaced();
-    physics.flush();
-    this.restAll();
+    //
+    // That flush is also the heap's one step awake (a microsecond long, and
+    // the balls put back exactly where they lay), which is all the engine
+    // needs to find which balls touch which ({@link restAll}). So the heap
+    // goes to sleep at once, not two frames on: those two frames are stepped at
+    // the frame's own length, and the first frames after a load are the
+    // longest the game has — up to `MAX_STEP`. On a slow machine a heap four
+    // deep stepped that long jostled itself apart: 0.4 m/s on the first step,
+    // balls at 16 m/s within the first second, and the whole pile awake for
+    // ten seconds at its full cost, with nobody near it (Chrome throttled six
+    // times, software GL, park 5).
+    //
+    // Twice. That step put the balls back where they lay by hand
+    // (`Physics.seePlaced`), and the engine takes a body put somewhere in at
+    // its next step and wakes it: asleep after one, the heap was awake again
+    // at the first step of the game (1057 of 1100 balls, park 5). After a
+    // second, there is nothing left for it to take in, and the heap stays
+    // asleep until something touches it.
+    for (let pass = 0; pass < 2; pass += 1) {
+      physics.notePlaced();
+      physics.flush();
+      this.sleepAll();
+    }
+    this.restAt = 0;
     this.moved.fill(1);
     this.redraw();
+  }
+
+  private sleepAll(): void {
+    for (const body of this.bodies) body.sleep();
   }
 
   /**
@@ -582,7 +607,7 @@ export class BallPit {
     this.updates += 1;
     if (this.restAt > 0 && this.updates >= this.restAt) {
       this.restAt = 0;
-      for (const body of this.bodies) body.sleep();
+      this.sleepAll();
     }
 
     /** Balls in the bowl the engine still has awake: the pile is still moving. */
