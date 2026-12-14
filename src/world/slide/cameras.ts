@@ -457,7 +457,7 @@ const BODY_SHARE_AT_A_METRE = 1.1;
  *   down onto a body lying back, the nearer the feet, the more of her front.
  *   Held at +0.4, the furthest any eye was measured from.
  * - **From beyond her head, her head hides her** — from −0.3, all of her by
- *   −0.95, faster than linearly ({@link HEAD_HIDES_POWER}). The extent score
+ *   −0.95, faster than linearly (to the power 1.5). The extent score
  *   this replaced took the head away at `1 + along`, half of her at −0.5 where
  *   the pixels say 89% shows: so it pushed every beat's eye away from the end of
  *   its own beat, and refused eyes the pixels pass (park 1's beat 3: extent
@@ -476,7 +476,12 @@ const BODY_SHARE_AT_A_METRE = 1.1;
 function bodyShareAtAMetre(along: number): number {
   const base = BODY_SHARE_AT_A_METRE * (1 + FEET_END_GAIN * Math.min(Math.max(along, HEAD_HIDES_FROM), FEET_END_MEASURED));
   if (along < HEAD_HIDES_FROM) {
-    return base * Math.pow(Math.max(0, (along - HEAD_HIDES_ALL) / (HEAD_HIDES_FROM - HEAD_HIDES_ALL)), HEAD_HIDES_POWER);
+    // To the power 1.5, written `x·√x`: the eye search asks this millions of
+    // times a park, and the deterministic `Math.pow` was a tenth of the boot's
+    // planning. `Math.sqrt` is correctly rounded everywhere, so it needs no
+    // deterministic stand-in.
+    const showing = Math.max(0, (along - HEAD_HIDES_ALL) / (HEAD_HIDES_FROM - HEAD_HIDES_ALL));
+    return base * showing * Math.sqrt(showing);
   }
   if (along > FEET_HIDE_FROM) return base * Math.max(0, (1 - along) / (1 - FEET_HIDE_FROM));
   return base;
@@ -485,7 +490,6 @@ const FEET_END_GAIN = 0.3;
 const FEET_END_MEASURED = 0.4;
 const HEAD_HIDES_FROM = -0.3;
 const HEAD_HIDES_ALL = -0.95;
-const HEAD_HIDES_POWER = 1.5;
 const FEET_HIDE_FROM = 0.6;
 
 /**
@@ -495,11 +499,15 @@ const FEET_HIDE_FROM = 0.6;
  * {@link bodyShareAtAMetre}.
  */
 function apparentBodyShare(eye: Vector3, at: Vector3, bodyAxis: Vector3): { share: number; along: number } {
-  const toRider = at.clone().sub(eye);
-  const distance = toRider.length();
-  if (distance < 1e-4) return { share: 0, along: 0 };
-  const along = toRider.divideScalar(distance).dot(bodyAxis);
-  return { share: bodyShareAtAMetre(along) / (distance * distance), along };
+  const dx = at.x - eye.x;
+  const dy = at.y - eye.y;
+  const dz = at.z - eye.z;
+  const squared = dx * dx + dy * dy + dz * dz;
+  if (squared < 1e-8) return { share: 0, along: 0 };
+  // Plain arithmetic rather than a cloned vector: the eye search asks this
+  // a few million times per park, and it is the bulk of the boot's planning.
+  const along = (dx * bodyAxis.x + dy * bodyAxis.y + dz * bodyAxis.z) / Math.sqrt(squared);
+  return { share: bodyShareAtAMetre(along) / squared, along };
 }
 
 /**
