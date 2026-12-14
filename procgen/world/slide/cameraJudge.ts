@@ -6,9 +6,7 @@ import {
   readTracksideEye,
   readTracksidePicture,
   TRACKSIDE_BODY_FLOOR,
-  TRACKSIDE_NADIR_GUARD,
-  TRACKSIDE_ROLL_CEILING,
-  TRACKSIDE_TILT_CEILING,
+  tracksidePictureFault,
 } from '../../../src/world/slide/cameras';
 import { GIANT_SLIDE_SPEED } from '../../../src/world/slide/planned';
 import { terrainHeight } from '../../../src/world/terrain';
@@ -73,31 +71,4 @@ export function slideCamerasComplaint(points: readonly Vector3[]): string | null
     mesh.geometry?.dispose();
   });
   return faults.length === 0 ? null : `cannot be filmed by its own trackside cameras: ${faults.join('; ')}`;
-}
-
-/**
- * **What is wrong with a trackside picture, or null** — the one statement of
- * the ceilings a picture is held to, asked by this judge and by the park's
- * trackside clause (`test/procgen/invariants.ts`), so the two cannot disagree.
- * Degrees in the words, because a person reads them.
- */
-export function tracksidePictureFault(picture: {
-  readonly tilt: number;
-  readonly roll: number;
-  readonly steepest: number;
-  readonly frames: number;
-}): string | null {
-  const degrees = (radians: number): string => ((radians * 180) / Math.PI).toFixed(1);
-  if (picture.frames === 0) return 'was never read, so its uprightness proves nothing';
-  const faults: string[] = [];
-  if (!(picture.tilt <= TRACKSIDE_TILT_CEILING + 1e-9)) {
-    faults.push(`leans ${degrees(picture.tilt)}° off upright against ${degrees(TRACKSIDE_TILT_CEILING)}° allowed`);
-  }
-  if (!(picture.roll <= TRACKSIDE_ROLL_CEILING + 1e-9)) {
-    faults.push(`turns about its own centre at ${degrees(picture.roll)}°/s against ${degrees(TRACKSIDE_ROLL_CEILING)}°/s allowed`);
-  }
-  if (!(picture.steepest >= TRACKSIDE_NADIR_GUARD - 1e-9)) {
-    faults.push(`looks ${degrees(picture.steepest)}° off straight down at her against ${degrees(TRACKSIDE_NADIR_GUARD)}° allowed`);
-  }
-  return faults.length === 0 ? null : faults.join(', and ');
 }

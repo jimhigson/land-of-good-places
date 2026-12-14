@@ -1133,11 +1133,20 @@ function placeTracksideEye(
   // any ray, the near hand-rail at her own cross-section ({@link clearsNearWall}),
   // which is arithmetic: an eye low enough to look into the side of the trough
   // she is lying in is refused for nothing.
+  //
+  // The thinned moments are asked **the one that last hid her first**: eyes
+  // next to each other in the ranking are usually hidden at the same moment
+  // (the start of the beat, as she comes out of a bend), so a refused eye then
+  // costs one ray rather than a dozen.
   const stride = Math.max(1, Math.floor(everyFrame.length / BEAT_SAMPLES));
   const everyFewFrames = everyFrame.filter((_, i) => i % stride === 0);
   for (const candidate of candidates) {
     if (!everyFrame.every((moment) => clearsNearWall(candidate.eye, moment))) continue;
-    if (momentsHidden(sight, candidate.eye, everyFewFrames, chute, true) > 0) continue;
+    const hiding = everyFewFrames.findIndex((moment) => momentsHidden(sight, candidate.eye, [moment], chute, true) > 0);
+    if (hiding >= 0) {
+      everyFewFrames.unshift(...everyFewFrames.splice(hiding, 1));
+      continue;
+    }
     if (momentsHidden(sight, candidate.eye, everyFrame, chute, true) > 0) continue;
     // Held to the ceiling on every frame, not only on the twenty-one moments
     // it was ranked by: the lean the director will play is this one.
@@ -1339,6 +1348,30 @@ export function readTracksidePicture(shot: SlideShot, curve: RideCurve, speed: n
     before.copy(camera.quaternion);
   }
   return { tilt, roll, steepest: steepestFromNadir(shot.eye, planetUp, moments), frames: moments.length };
+}
+
+/**
+ * **What is wrong with a trackside picture, or null** — the one statement of
+ * the ceilings a picture is held to, asked by the slide's plan-time judge
+ * (`procgen/world/slide/cameraJudge.ts`) and by the park's trackside clause
+ * (`test/procgen/invariants.ts`, through `parkFacts.ts`), so the two cannot
+ * disagree.
+ * Degrees in the words, because a person reads them.
+ */
+export function tracksidePictureFault(picture: TracksidePicture): string | null {
+  const degrees = (radians: number): string => ((radians * 180) / Math.PI).toFixed(1);
+  if (picture.frames === 0) return 'was never read, so its uprightness proves nothing';
+  const faults: string[] = [];
+  if (!(picture.tilt <= TRACKSIDE_TILT_CEILING + 1e-9)) {
+    faults.push(`leans ${degrees(picture.tilt)}° off upright against ${degrees(TRACKSIDE_TILT_CEILING)}° allowed`);
+  }
+  if (!(picture.roll <= TRACKSIDE_ROLL_CEILING + 1e-9)) {
+    faults.push(`turns about its own centre at ${degrees(picture.roll)}°/s against ${degrees(TRACKSIDE_ROLL_CEILING)}°/s allowed`);
+  }
+  if (!(picture.steepest >= TRACKSIDE_NADIR_GUARD - 1e-9)) {
+    faults.push(`looks ${degrees(picture.steepest)}° off straight down at her against ${degrees(TRACKSIDE_NADIR_GUARD)}° allowed`);
+  }
+  return faults.length === 0 ? null : faults.join(', and ');
 }
 
 // ------------------------------------------------------------- the director

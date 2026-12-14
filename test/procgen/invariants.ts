@@ -6179,6 +6179,80 @@ const theSlideTracksideCamerasCanSeeTheRide: Invariant = (facts) => {
 };
 
 /**
+ * **Every trackside picture on the ginormous slide keeps the park the right way
+ * up, and does not spin, on every seed.**
+ *
+ * Jim, riding park 2 on 14 December 2026: *"why does the camera go on its side
+ * at the end of that run?"* The trackside camera panned about the normal to the
+ * fan of its own sight lines (#680), and whenever she crossed the picture top to
+ * bottom that normal lay flat — a picture rolled onto its side. Measured on the
+ * game's own camera at the time, every one of the sixteen checked-in parks had a
+ * trackside picture 50-180° off upright; park 2's last, into the ball pit, 178°.
+ * Nothing measured it, because nothing asked which way was up.
+ *
+ * Read off the camera as the director aims it, frame by frame across each
+ * trackside beat (`slide/cameras.ts`'s `readTracksidePicture`), and held to the
+ * one statement of the ceilings (`tracksidePictureFault`), which the slide's
+ * plan-time judge also asks — so a chute is refused while it is being searched
+ * for exactly what this would refuse in the built park:
+ *
+ * - **tilt** — the planet's up at the eye (the ground curves; world `y` is not
+ *   it) stands no further off the top of the picture than
+ *   `TRACKSIDE_TILT_CEILING`;
+ * - **roll** — the picture turns about its own centre no faster than
+ *   `TRACKSIDE_ROLL_CEILING`, which is what keeps #680's flip out;
+ * - **nadir** — the eye never looks nearer straight down at her than
+ *   `TRACKSIDE_NADIR_GUARD`, where up in the picture is undefined.
+ *
+ * Says on every run, on stderr, the worst of each it measured.
+ */
+const everySlideTracksidePictureStaysUpright: Invariant = (facts) => {
+  const complaints: string[] = [];
+  const cameras = facts.slideCameras;
+  const ceilings = facts.slideTracksidePictureCeilings;
+  const degrees = (radians: number): string => ((radians * 180) / Math.PI).toFixed(1);
+  if (cameras.length === 0) {
+    complaints.push('the ginormous slide has no trackside cameras, so no picture was asked which way is up');
+    return complaints;
+  }
+  if (![ceilings.tilt, ceilings.roll, ceilings.nadir].every(Number.isFinite)) {
+    complaints.push(
+      `the slide's picture ceilings never arrived (tilt ${ceilings.tilt}, roll ${ceilings.roll}, ` +
+        `nadir ${ceilings.nadir}), so nothing was held to them`,
+    );
+    return complaints;
+  }
+  for (const camera of cameras) {
+    if (camera.pictureFrames < 2 || !Number.isFinite(camera.tilt) || !Number.isFinite(camera.roll)) {
+      complaints.push(
+        `the trackside picture on beat ${camera.beat} was read over ${camera.pictureFrames} frame(s) ` +
+          `(tilt ${camera.tilt}, roll ${camera.roll}) — it proves nothing`,
+      );
+      continue;
+    }
+    if (camera.pictureFault !== null) {
+      complaints.push(
+        `the trackside picture on beat ${camera.beat}, from (${camera.eye[0].toFixed(1)}, ` +
+          `${camera.eye[1].toFixed(1)}, ${camera.eye[2].toFixed(1)}), ${camera.pictureFault} — a child ` +
+          'watching sees the park tipped over or turning round her',
+      );
+    }
+  }
+  const worst = (pick: (camera: (typeof cameras)[number]) => number, most: boolean): string => {
+    const values = cameras.map(pick);
+    return degrees(most ? Math.max(...values) : Math.min(...values));
+  };
+  process.stderr.write(
+    `  seed ${facts.seed}: ${cameras.length} trackside pictures over ` +
+      `${cameras.reduce((sum, camera) => sum + camera.pictureFrames, 0)} frames; worst tilt ` +
+      `${worst((camera) => camera.tilt, true)}° (ceiling ${degrees(ceilings.tilt)}°), worst roll ` +
+      `${worst((camera) => camera.roll, true)}°/s (ceiling ${degrees(ceilings.roll)}°/s), nearest straight ` +
+      `down ${worst((camera) => camera.steepest, false)}° (guard ${degrees(ceilings.nadir)}°)\n`,
+  );
+  return complaints;
+};
+
+/**
  * **The Sky Cruiser fits through the castle it flies into.** (Issue #113.)
  *
  * The other cruiser invariants ask whether the loop *misses* things. This one
@@ -14536,6 +14610,10 @@ const INVARIANTS: readonly (readonly [string, Invariant])[] = [
   [
     "the ginormous slide's cameras cover the whole ride and can see it",
     theSlideTracksideCamerasCanSeeTheRide,
+  ],
+  [
+    "every trackside picture of the ginormous slide keeps the park the right way up",
+    everySlideTracksidePictureStaysUpright,
   ],
   ['a child boarding the ginormous slide is put down on the chute', theSlideRiderSitsOnTheChute],
   [

@@ -1539,7 +1539,32 @@ export interface ParkFacts {
      * and a complaint that quotes both says which way a beat went wrong.
      */
     readonly worstEndOn: number;
+    /**
+     * **What this camera's picture does across its beat**, read off the
+     * camera as the director aims it (`slide/cameras.ts`'s
+     * `readTracksidePicture`): how far the planet's up at the eye stands off
+     * the top of the picture (`tilt`), how fast the picture turns about its
+     * own centre (`roll`, per second), and how near straight down it ever
+     * looks at her (`steepest`) — radians. Jim, riding park 2: *"why does the
+     * camera go on its side at the end of that run?"* It was 178°.
+     */
+    readonly tilt: number;
+    readonly roll: number;
+    readonly steepest: number;
+    /** How many frames the picture was read over. */
+    readonly pictureFrames: number;
+    /**
+     * What is wrong with that picture against the ceilings it is held to, or
+     * null — `slide/cameras.ts`'s `tracksidePictureFault`, the one statement of
+     * them, which the slide's plan-time judge asks too.
+     */
+    readonly pictureFault: string | null;
   }[];
+  /**
+   * The slide's picture ceilings, radians, carried from their one owner
+   * (`slide/cameras.ts`) so the invariant can quote them.
+   */
+  readonly slideTracksidePictureCeilings: { readonly tilt: number; readonly roll: number; readonly nadir: number };
   /**
    * The shot plan as spans of the ride, in order — so "every part of the ride is
    * covered by some camera" is measurable as arithmetic on the built plan rather
@@ -2767,8 +2792,14 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
     farthest: number;
     worstShare: number;
     worstEndOn: number;
+    tilt: number;
+    roll: number;
+    steepest: number;
+    pictureFrames: number;
+    pictureFault: string | null;
   }[] = [];
   let slideTracksideBodyFloor = NaN;
+  let slideTracksidePictureCeilings = { tilt: NaN, roll: NaN, nadir: NaN };
   const slideShotSpans = world.building.slideShots.shots.map((shot) => ({
     kind: shot.kind,
     from: shot.from,
@@ -2788,10 +2819,21 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
     // middle, no head), and it rejected eyes the placer had found best on
     // fifteen of sixteen checked-in parks. Imported where it is used, as this
     // function does for every `src/` module the seed could reach.
-    const { readTracksideEye, TRACKSIDE_BODY_FLOOR } = await import(
-      '../../src/world/slide/cameras.ts'
-    );
+    const {
+      readTracksideEye,
+      readTracksidePicture,
+      tracksidePictureFault,
+      TRACKSIDE_BODY_FLOOR,
+      TRACKSIDE_NADIR_GUARD,
+      TRACKSIDE_ROLL_CEILING,
+      TRACKSIDE_TILT_CEILING,
+    } = await import('../../src/world/slide/cameras.ts');
     slideTracksideBodyFloor = TRACKSIDE_BODY_FLOOR;
+    slideTracksidePictureCeilings = {
+      tilt: TRACKSIDE_TILT_CEILING,
+      roll: TRACKSIDE_ROLL_CEILING,
+      nadir: TRACKSIDE_NADIR_GUARD,
+    };
     const { GIANT_SLIDE_SPEED } = await import('../../src/world/slide/plan.ts');
     const caster = new RaycasterClass();
     const occluders = [slide.group, world.building.gardenRoot];
@@ -2848,6 +2890,10 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
       const sightSamples = reading.moments;
       const worstShare = reading.share;
       const worstEndOn = Math.abs(reading.along);
+      // **Is the picture the right way up, and steady?** Read off the camera
+      // as the director aims it — the same reading the slide's plan-time judge
+      // refuses a chute by.
+      const picture = readTracksidePicture(shot, slide, GIANT_SLIDE_SPEED);
       slideCameras.push({
         beat,
         eye: [eye.x, eye.y, eye.z],
@@ -2859,6 +2905,11 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
         farthest,
         worstShare,
         worstEndOn,
+        tilt: picture.tilt,
+        roll: picture.roll,
+        steepest: picture.steepest,
+        pictureFrames: picture.frames,
+        pictureFault: tracksidePictureFault(picture),
       });
     }
   }
@@ -4240,6 +4291,7 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
     slideChuteBands,
     slideCameras,
     slideTracksideBodyFloor,
+    slideTracksidePictureCeilings,
     slideShotSpans,
     slideLanding,
     castleMasonryTopRadius,
