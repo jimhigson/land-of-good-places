@@ -205,7 +205,7 @@ console.log(`check:ball-pit — park ${seed}, ${BALL_PIT_COUNT} balls`);
   bodies[top]!.setTranslation({ x: before.x + up.x, y: before.y + up.y, z: before.z + up.z }, true);
   const lifted = new Vector3(before.x + up.x, before.y + up.y, before.z + up.z).applyMatrix4(toLocal);
   for (let t = 0; t < 1; t += DT) frame();
-  const fell = lifted.y - lay()[top]!.y;
+  const fell = lifted.y - lay()[top]!.y; // flat-ok: both in the pit's own frame (toLocal), where y is along the pit's up
   console.log(`   control: ball ${top}, the heap's highest, lifted ${LIFT} m by hand, was seen to fall ${fell.toFixed(3)} m in 1 s (at least ${LIFT_SEEN} m must)`);
   if (!(fell >= LIFT_SEEN)) failures.push(`a ball lifted ${LIFT} m by hand was seen to fall ${fell.toFixed(3)} m: the instrument cannot see a ball move`);
   for (let t = 0; t < 2; t += DT) frame();
