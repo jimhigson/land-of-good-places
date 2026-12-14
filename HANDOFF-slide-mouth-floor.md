@@ -33,10 +33,22 @@ Cut from feat/ballpit-deep @ 97e3e4c (#918, must not change). Own PR vs main.
   kink where it joined the solved chute (speed 8.89 -> 7.99 in a frame).
   Fixed in 609fe59d1; re-sweep land-run2 on worktree mouth-run.
 
+- land-run2 (609fe59d1): 31/32 ok; 13@60 leans head first 0.32 s (0.25 allowed)
+  after lifting 0.29 m off the crest, still lands in the balls. Reported, not fixed.
+- Sheets done, on GitHub at a7c4a42db (raw .../slide-mouth-floor/*.jpg).
+- 6087cf964 rule 1b measures the trough's underside against the pit's inside
+  over the pit (ballPitInsideAt); was rejecting 14/16 parks.
+- 8fe988a6c solidsInChute sweeps the trough's hull (PROFILE), not a box: the
+  box's air under the sloping walls held the pit wall's top (6 parks).
+- (uncommitted when written) cameras.ts: a trackside beat no eye sees all the
+  way is cut to later (chase before it runs on), 1/16 beat steps, at most half.
+  Parks 1,5,6,7's last beat (validate2). Director finds shots by span.
+
 ## Still to do
-- land-run2 result; checks (check, test:procgen, validate:parks, ball-pit,
-  slide-rider, coplanar, collider-fit); sheets (walk-up, landing park 2, stray
-  kick red+green) on a production build; PR; CI; preview links; report.
+- validate3 (all 16) with the camera fix; check:pet-slide drift headroom
+  (worst pet step 0.214 m vs 0.40/2 on the canonical park, STEPTRACE scratch
+  instrument in petSlide.mts is NOT to be committed); full check + test:procgen;
+  PR; CI; preview links; report.
 - Scratch: scripts/scratch-mouth/ untracked, never commit. Remove worktrees
   mouth-base and mouth-run when done.
 
