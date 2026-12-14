@@ -50,8 +50,22 @@ const BALL_RADIUS = 0.28;
  * no faster than 9.81 / 0.4 ≈ 25 m/s, and is a long way off that when it
  * lands); bouncy. Set by eye from frames of her landing off the giant slide.
  */
-/** What one weighs, kg: a beach ball's, next to her 21 kg. */
-const BALL_MASS = 0.06;
+/**
+ * What one weighs, kg: a big beach ball's, next to her 21 kg.
+ *
+ * It was 0.06 until the heap went four deep (14 December 2026). Then, lying in
+ * the heap at 30 frames a second on park 14 (`scripts/physics/slide-ride.mts
+ * --fps=30`), she had balls caught between the pieces of her body and the
+ * floor. Asked to hold a 10 kg piece of her off a 60 g ball, the solver threw
+ * balls out at 59 and 93 m/s: 112 of them left the bowl, and one went 196 m
+ * up. The engine solves a light thing pinned under a heavy one badly, and
+ * the fix is a smaller gap between their masses. At 0.12, 0.15 or 0.2 kg, no
+ * ball on that ride went faster than 15 m/s. Twice the solver iterations
+ * (8) at 0.06 kg still threw one at 38 m/s. `scripts/physics/launch-hunt.mts`
+ * calls a ball over 25 m/s a BALL BLAST, and `--ball-mass=` tries another
+ * weight.
+ */
+const BALL_MASS = 0.15;
 /** How fast the air takes its speed away, per second (Rapier's linear damping): the floatiness. */
 const BALL_AIR = 0.4;
 /** How fast its spin dies, per second. */
@@ -138,16 +152,19 @@ const _kickDir = /* @__PURE__ */ new Vector3();
  * send them flying too"*): which balls it reaches, as a box in front of her
  * in the pit's frame — from just ahead of her feet to {@link KICK_REACH}
  * along her facing, {@link KICK_HALF_WIDTH} either side, and up to
- * {@link KICK_HIGH} over her feet — and how it sends them, metres a second:
- * away from her, up, and scattered across. Set by eye, so a kick lands most
- * of what it reaches a few metres off and sends the ones by the rim over it.
+ * {@link KICK_HIGH} over her feet, which is the whole heap: kicked from
+ * inside it, a ball with balls on top of it goes nowhere unless they go too —
+ * and how it sends them, metres a second: away from her, up, and scattered
+ * across. Set by eye and by `check:ball-pit-kick`: a kick 3 m from the
+ * middle sent 27 balls, 21 of them a metre or more up, the furthest 4.8 m;
+ * kicking only what lay under her waist, 2 of 22 went up a metre.
  */
 const KICK_NEAR = 0.1;
 const KICK_REACH = 1.8;
 const KICK_HALF_WIDTH = 1;
-const KICK_HIGH = 1.4;
-const KICK_SPEED = 6;
-const KICK_LIFT = 5;
+const KICK_HIGH = 3;
+const KICK_SPEED = 5;
+const KICK_LIFT = 8;
 const KICK_SPREAD = 1.5;
 
 /**

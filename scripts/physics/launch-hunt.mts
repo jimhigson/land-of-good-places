@@ -23,11 +23,13 @@
  * `--settle=` s, or a piece going up faster than `--launch-speed=` — read
  * straight after the world steps, so a one-step spike the energy ceiling then
  * takes away (`SlideBody`'s `SPARE_LIFT`; `the ceiling took` says how much)
- * still counts: read the height. A ride the game gave up on (stuck in or thrown
- * out of the chute) counts too. Exit 1 on any.
+ * still counts: read the height. **BALL BLAST**: a ball of the pit going faster
+ * than `--ball-speed=` (25 m/s; see {@link BALL_BLAST}). A ride the game gave
+ * up on (stuck in or thrown out of the chute) counts too. Exit 1 on any.
  *
  * Controls, each taking one fix away: `--no-guard` (the energy ceiling),
  * `--no-look-ahead` (her swept collision out of the mouth).
+ * `--ball-mass=` makes every ball that heavy (kg).
  * `--pets=` puts companions out with her; `--landing-dt=`/`--landing-frames=`
  * force long frames from the mouth; `--trace` prints every frame.
  *
@@ -76,6 +78,15 @@ const NATURAL_FREQUENCY = arg('natural-frequency', 0);
 const LANDING_DT = arg('landing-dt', 0) / 1000;
 const LANDING_FRAMES = arg('landing-frames', 0);
 const DEPTH_LIMIT = arg('depth', 0.1);
+/**
+ * **A ball thrown faster than this is a BALL BLAST**, m/s: the fastest a ball
+ * can fairly leave anything that hits it is twice that thing's speed, and the
+ * fastest thing in the pit is her, 12 m/s at most out of the mouth; past 25 a
+ * ball is also falling faster than the air lets it (`BallPit`'s `BALL_AIR`).
+ */
+const BALL_BLAST = arg('ball-speed', 25);
+/** `--ball-mass=`: every ball made this heavy, kg, to try another. */
+const BALL_MASS = arg('ball-mass', 0);
 // Controls, each taking one of the fixes away: her energy ceiling out of the
 // mouth (`--no-guard`), her look-ahead (`--no-look-ahead`).
 const NO_GUARD = process.argv.includes('--no-guard');
@@ -178,7 +189,20 @@ function frame(): void {
   const t0 = performance.now();
   world.physics.step(dt);
   lastStepMs = performance.now() - t0;
+  // The fastest ball this step, and where.
+  physics.world.forEachActiveRigidBody((body) => {
+    if (physics.infoOf(body.collider(0))?.what !== 'a ball') return;
+    const v = body.linvel();
+    const speed = Math.hypot(v.x, v.y, v.z);
+    if (speed <= fastestBall) return;
+    const p = body.translation();
+    fastestBall = speed;
+    fastestBallAt = `${Math.hypot(p.x - pitMiddle.x, p.z - pitMiddle.z).toFixed(1)} m from the pit's middle, ${player.riding ? 'riding' : 'on foot'}`;
+  });
 }
+/** The fastest any ball went this ride, m/s, and where. */
+let fastestBall = 0;
+let fastestBallAt = '';
 /** Wall-clock milliseconds the last physics step took here: what a frame of hers costs the engine. */
 let lastStepMs = 0;
 
@@ -311,6 +335,11 @@ let landed = false;
 let outAt = 0;
 
 const pit = world.building.ballPit;
+if (BALL_MASS > 0) {
+  physics.world.forEachRigidBody((body) => {
+    if (physics.infoOf(body.collider(0))?.what === 'a ball') body.collider(0).setMass(BALL_MASS);
+  });
+}
 const pitMiddle = pit.group.getWorldPosition(new Vector3());
 const pitQuat = pit.group.getWorldQuaternion(new Quaternion());
 if (player.riding) player.letGo();
@@ -320,6 +349,8 @@ for (let ride = 1; ride <= RIDES; ride += 1) {
   const w = fresh();
   guardTaken = 0;
   guardMost = 0;
+  fastestBall = 0;
+  fastestBallAt = '';
   landed = false;
   gaveUp = '';
   input = still;
@@ -365,14 +396,15 @@ for (let ride = 1; ride <= RIDES; ride += 1) {
   const clip = w.deepest > DEPTH_LIMIT || w.lowest < -0.25 || w.chuteLowest < -0.25;
   // Shot up: all of her off the floor by more than `--launch-height=`, or any piece going up faster than `--launch-speed=`.
   const launch = w.wholeHighest > LAUNCH_HEIGHT || w.fastestUp > LAUNCH_SPEED;
-  if (clip || launch || gaveUp) failures += 1;
+  const blast = fastestBall > BALL_BLAST;
+  if (clip || launch || gaveUp || blast) failures += 1;
   console.log(
     `ride ${ride}: lowest ${w.lowest.toFixed(3)} m over ${w.lowestWhat} (${w.lowestAt}); highest ${w.highest.toFixed(2)} m (${w.highestAt}); ` +
-      `fastest up ${w.fastestUp.toFixed(2)} m/s (${w.fastestUpAt}); deepest ${w.deepest.toFixed(3)} m (${w.deepestAt}); all of her up to ${w.wholeHighest.toFixed(2)} m (${w.wholeHighestAt}); handed back ${handedBackFromPit.toFixed(1)} m from the pit's middle; slowest step ${w.slowestStep.toFixed(1)} ms (${w.slowestStepAt}); in the chute lowest ${w.chuteLowest.toFixed(2)} m over the ground (${w.chuteLowestAt}), ${w.offLine.toFixed(2)} m off its line at most; the ceiling took ${guardTaken.toFixed(0)} J (${guardMost.toFixed(0)} J at most in one step)` +
+      `fastest up ${w.fastestUp.toFixed(2)} m/s (${w.fastestUpAt}); deepest ${w.deepest.toFixed(3)} m (${w.deepestAt}); all of her up to ${w.wholeHighest.toFixed(2)} m (${w.wholeHighestAt}); handed back ${handedBackFromPit.toFixed(1)} m from the pit's middle; slowest step ${w.slowestStep.toFixed(1)} ms (${w.slowestStepAt}); in the chute lowest ${w.chuteLowest.toFixed(2)} m over the ground (${w.chuteLowestAt}), ${w.offLine.toFixed(2)} m off its line at most; the ceiling took ${guardTaken.toFixed(0)} J (${guardMost.toFixed(0)} J at most in one step); the fastest ball ${fastestBall.toFixed(1)} m/s (${fastestBallAt})` +
       `${gaveUp ? ` GAVE UP: ${gaveUp}` : ''}` +
-      `${clip ? ' CLIP' : ''}${launch ? ' LAUNCH' : ''}`,
+      `${clip ? ' CLIP' : ''}${launch ? ' LAUNCH' : ''}${blast ? ' BALL BLAST' : ''}`,
   );
 }
 console.warn = warn;
-console.log(`HUNT ${JSON.stringify({ seed, pets: PETS, noGuard: NO_GUARD, noLookAhead: NO_LOOK_AHEAD, substep: SUBSTEP, softCcd: SOFT_CCD, naturalFrequency: NATURAL_FREQUENCY, fps: FPS, jitter: JITTER, spikeEvery: SPIKE_EVERY, landingDt: LANDING_DT, landingFrames: LANDING_FRAMES, rng: RNG, rides: RIDES, failures })}`);
+console.log(`HUNT ${JSON.stringify({ seed, ballMass: BALL_MASS || 'as built', pets: PETS, noGuard: NO_GUARD, noLookAhead: NO_LOOK_AHEAD, substep: SUBSTEP, softCcd: SOFT_CCD, naturalFrequency: NATURAL_FREQUENCY, fps: FPS, jitter: JITTER, spikeEvery: SPIKE_EVERY, landingDt: LANDING_DT, landingFrames: LANDING_FRAMES, rng: RNG, rides: RIDES, failures })}`);
 process.exit(failures > 0 ? 1 : 0);

@@ -1,0 +1,157 @@
+/**
+ * **`check:ball-pit-kick` — "Kick balls" in the ball pit sends them flying.**
+ *
+ * Jim, 14 December 2026, on #909's preview: *"while in the ball pit with balls
+ * in front, the action label should be 'kick balls' and pressing this should
+ * send them flying too"*. The park's own zones and the game's own frame loop
+ * (`player.update`, `world.update`, then the physics step, as `Game.tick`
+ * runs them), on the park `LGP_SEED` names (the default park otherwise):
+ *
+ * 1. **In the pit, facing balls**: she is stood on the pit's floor 3 m from
+ *    its middle, facing the middle, with the heap in front of her. The park
+ *    must offer the zone `ball-pit-kick`, its one action labelled
+ *    "Kick balls", and pressing it (the action's own `run`, which is what the
+ *    chip and the E key both call) must send balls flying: within
+ *    {@link WATCH} seconds at least {@link FLEW} of them rise {@link ROSE} m
+ *    over where they lay, and one lands at least {@link FAR} m from where it
+ *    lay. She swings her leg (`Player.kickBalls`): her right leg must come
+ *    forward of where it hangs.
+ * 2. **The control**: she stands on the lawn outside the rim, facing the pit
+ *    (out of the pit, the heap in front of her beyond the rim). The park must
+ *    offer no kick there, and the kick pressed anyway must send no ball up and
+ *    swing no leg — or the instrument in 1 was measuring the heap settling, or
+ *    her walk, and not the kick.
+ *
+ * Every number it measured is printed, and it exits 1 on any failure.
+ */
+import './headless-canvas.mjs';
+import { Matrix4, Quaternion, Vector3 } from 'three';
+import { buildHeadlessPark, quietly } from './park-harness.mts';
+import { Player } from '../src/entities/Player.ts';
+import { IsoCamera } from '../src/core/IsoCamera.ts';
+import { BALL_PIT_COUNT } from '../src/core/constants.ts';
+import { BALL_PIT_DEPTH, BALL_PIT_WALL_INNER_FOOT_RADIUS } from '../src/world/building/ballPitSize.ts';
+import type { InteractZone } from '../src/world/interact.ts';
+
+/** How long a kick is watched for, seconds. */
+const WATCH = 1.5;
+/** How many balls must fly. */
+const FLEW = 5;
+/** How far over where it lay a ball must rise to have flown, metres. */
+const ROSE = 1;
+/** How far from where it lay at least one ball must come down, metres. */
+const FAR = 3;
+const DT = 1 / 60;
+
+const seed = process.env['LGP_SEED'] ?? '(default)';
+const { world, scene } = quietly(() => buildHeadlessPark());
+const camera = new IsoCamera();
+const player = quietly(() => new Player(world.physics, camera, new Vector3(0, 0, 0)));
+scene.add(player.group);
+world.attachPlayer(player as never);
+if (player.riding) player.letGo();
+
+const idle = { moveX: 0, moveY: 0, moveAmount: 0, manualMoveActive: false, isDown: () => false, justPressed: () => false, setMouseCaptureActive: (): void => {}, setNavigationMove: (): void => {}, setNavigationSprint: (): void => {} };
+let elapsed = 0;
+function frame(): void {
+  elapsed += DT;
+  const context = { dt: DT, elapsed, frame: Math.round(elapsed * 60), input: idle, playerPosition: player.position, cameraForward: camera.forward };
+  player.update(context as never);
+  world.update(context as never);
+  world.physics.step(DT);
+}
+
+const pit = world.building.ballPit;
+pit.group.updateWorldMatrix(true, false);
+const toWorld = new Matrix4().copy(pit.group.matrixWorld);
+const toLocal = toWorld.clone().invert();
+const pitTurn = pit.group.getWorldQuaternion(new Quaternion());
+const floorY = -BALL_PIT_DEPTH;
+
+/** Stands her at `(x, z)` in the pit's frame, on what is there, facing along `(fx, fz)` in the pit's frame. */
+function standAt(x: number, y: number, z: number, fx: number, fz: number): void {
+  const at = new Vector3(x, y, z).applyMatrix4(toWorld);
+  const facing = new Vector3(fx, 0, fz).applyQuaternion(pitTurn); // flat-ok: a direction in the pit's own frame, turned onto the sphere
+  player.teleportTo(at.x, at.y, at.z, Math.atan2(facing.x, facing.z));
+  for (let t = 0; t < 0.5; t += DT) frame();
+}
+
+function kickZone(): InteractZone | undefined {
+  return world.interactZones().find((zone) => zone.id === 'ball-pit-kick');
+}
+
+const lay = (): Vector3[] => Array.from({ length: BALL_PIT_COUNT }, (_, i) => pit.ballPosition(i, new Vector3()).applyMatrix4(toLocal));
+
+/** Presses the zone's action now, and watches: how many balls rose, how far the furthest came down, how far her right leg swung forward. */
+function pressAndWatch(zone: Pick<InteractZone, 'actions'> | undefined): { sent: number; flew: number; furthest: number; swing: number; label: string } {
+  const before = lay();
+  const peak = before.map((p) => p.y);
+  const rest = player.model.rightLeg.rotation.x;
+  let swing = 0;
+  const action = zone?.actions?.()[0];
+  const kick = pit.kick.bind(pit);
+  let sent = 0;
+  pit.kick = (feet, forward) => (sent = kick(feet, forward));
+  action?.run();
+  pit.kick = kick;
+  for (let t = 0; t < WATCH; t += DT) {
+    frame();
+    swing = Math.max(swing, rest - player.model.rightLeg.rotation.x);
+    for (let i = 0; i < BALL_PIT_COUNT; i += 1) peak[i] = Math.max(peak[i]!, pit.ballPosition(i, new Vector3()).applyMatrix4(toLocal).y);
+  }
+  const after = lay();
+  let flew = 0;
+  let furthest = 0;
+  for (let i = 0; i < BALL_PIT_COUNT; i += 1) {
+    if (peak[i]! - before[i]!.y >= ROSE) flew += 1;
+    furthest = Math.max(furthest, Math.hypot(after[i]!.x - before[i]!.x, after[i]!.z - before[i]!.z));
+  }
+  return { sent, flew, furthest, swing, label: action?.label ?? '(none)' };
+}
+
+const failures: string[] = [];
+console.log(`check:ball-pit-kick — park ${seed}, ${BALL_PIT_COUNT} balls`);
+
+// 1. In the pit, facing the heap.
+standAt(-3, floorY, 0, 1, 0);
+const her = player.position.clone().applyMatrix4(toLocal);
+const zone = kickZone();
+const actions = zone?.actions?.() ?? [];
+console.log(
+  `1. in the pit at (${her.x.toFixed(2)}, ${(her.y - floorY).toFixed(2)} over the floor, ${her.z.toFixed(2)}) facing the middle: ` +
+    (zone ? `zone offered, ${actions.length} action(s): ${actions.map((a) => `"${a.label}"`).join(', ')}` : 'no kick offered'),
+);
+if (!zone) failures.push('standing in the pit facing the heap, the park offers no kick');
+else if (actions.length !== 1 || actions[0]!.label !== 'Kick balls') failures.push(`the kick's actions are ${actions.map((a) => `"${a.label}"`).join(', ')}, not one "Kick balls"`);
+if (Math.abs(her.y - floorY) > 0.1) failures.push(`she was meant to stand on the pit's floor and stands ${(her.y - floorY).toFixed(2)} m over it`);
+const kicked = pressAndWatch(zone);
+console.log(
+  `   pressed: ${kicked.sent} balls kicked, ${kicked.flew} rose ${ROSE} m or more within ${WATCH} s (at least ${FLEW} must), ` +
+    `the furthest came down ${kicked.furthest.toFixed(2)} m from where it lay (at least ${FAR} m must); her right leg swung ${kicked.swing.toFixed(2)} rad forward`,
+);
+if (kicked.flew < FLEW) failures.push(`a kick sent ${kicked.flew} balls up ${ROSE} m, under ${FLEW}`);
+if (kicked.furthest < FAR) failures.push(`a kick's furthest ball came down ${kicked.furthest.toFixed(2)} m from where it lay, under ${FAR} m`);
+if (kicked.swing < 0.5) failures.push(`her leg swung ${kicked.swing.toFixed(2)} rad forward on a kick: she did not kick`);
+for (let t = 0; t < 3; t += DT) frame();
+
+// 2. Controls.
+standAt(0, 0, -(BALL_PIT_WALL_INNER_FOOT_RADIUS + 4), 0, 1);
+const outside = kickZone();
+const out = player.position.clone().applyMatrix4(toLocal);
+console.log(`2. on the lawn ${(Math.hypot(out.x, out.z)).toFixed(2)} m from the middle, facing the pit: ${outside ? 'a kick OFFERED' : 'no kick offered'}`);
+if (outside) failures.push('standing on the lawn outside the pit, the park offers a kick');
+
+// The same press from there, with her out of the pit: it must kick nothing,
+// and move nothing — or the instrument above was measuring the heap settling
+// and not the kick.
+const building = world.building as unknown as { kickBalls(): void };
+const quiet = pressAndWatch({ actions: () => [{ id: 'primary', label: 'Kick balls', run: () => building.kickBalls() }] });
+console.log(`   the kick pressed there: ${quiet.flew} balls rose ${ROSE} m, the furthest moved ${quiet.furthest.toFixed(2)} m, her leg swung ${quiet.swing.toFixed(2)} rad`);
+if (quiet.flew > 0) failures.push(`a kick pressed from outside the pit still sent ${quiet.flew} balls up: the instrument cannot tell a kick from the heap`);
+if (quiet.swing > 0.1) failures.push(`a kick pressed from outside the pit still swung her leg ${quiet.swing.toFixed(2)} rad`);
+
+if (failures.length > 0) {
+  for (const f of failures) console.log(`FAIL ${f}`);
+  process.exit(1);
+}
+console.log('ok');
