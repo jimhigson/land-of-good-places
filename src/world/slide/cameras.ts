@@ -72,6 +72,16 @@ import { upFor } from '../up';
  *   same on every seed rather than drifting with the route's length. This is the
  *   argument `SlideRide`'s `BAND_PERIOD` already makes for the see-through
  *   bands, and it is why the beats are not written in seconds.
+ * - **Except a trackside beat no eye can see her all the way through**, which
+ *   is cut to later, the chase before it running on, a sixteenth of a beat at a
+ *   time and never past half of it (`planSlideShots`). Since the chute runs out
+ *   onto the ball pit's floor (`slide/runOut.ts`, 14 December 2026) its last
+ *   beat drops 1.3 m more, most of it over the pit's wall: an eye low enough to
+ *   show her coming off the lip is too low to see over the near lip where the
+ *   beat starts, and one over the start sees her down the drop end-on. On four
+ *   parks of sixteen no eye did both — park 7 hid her for 44 of 96 frames, park
+ *   1 for 26 of 83 — and cutting 1.1 m (park 1) and 2.6 m (park 7) later found
+ *   one that sees her on every frame, for a last shot of about 1.2 s.
  * - **It opens on the chase.** The first beat is the flat lip at the top (the
  *   chute is dead level until t≈0.22 and only then starts to fall), so the ride
  *   begins with speed and height and *no idea what you look like* — and the
@@ -689,6 +699,8 @@ interface PlacedEye {
   readonly eye: Vector3;
   readonly covers: Vector3;
   readonly up: Vector3;
+  /** Whether it sees her on every frame of its beat; false for the best-scoring stand-in when nowhere does. */
+  readonly clear: boolean;
 }
 
 /**
@@ -843,7 +855,7 @@ export function readTracksideEye(
  * - **{@link TRACKSIDE_STANDOFF_FLOOR}**, the pan whip. A shot that reads as a
  *   lurch is a bad shot at any body fraction.
  */
-function placeTracksideEye(
+export function placeTracksideEye(
   curve: RideCurve,
   awayFrom: { readonly x: number; readonly z: number },
   chute: Object3D,
@@ -943,14 +955,16 @@ function placeTracksideEye(
     if (candidate.score < TRACKSIDE_BODY_FLOOR) continue;
     if (momentsHidden(sight, candidate.eye, everyFewFrames, chute, true) > 0) continue;
     if (momentsHidden(sight, candidate.eye, everyFrame, chute, true) > 0) continue;
-    return { eye: candidate.eye, covers: candidate.covers, up: candidate.up };
+    return { eye: candidate.eye, covers: candidate.covers, up: candidate.up, clear: true };
   }
   // Nowhere in the search sees her all the way through. Stand the best
   // scoring eye, so the plan still has one: the park's own measure of this
   // sight line (`test/procgen`'s trackside clause, the same `momentsHidden`)
   // refuses the park, and that is how the solver backtracks to a different
   // chute.
-  const best: PlacedEye | null = ranked[0] ? { eye: ranked[0].eye, covers: ranked[0].covers, up: ranked[0].up } : null;
+  const best: PlacedEye | null = ranked[0]
+    ? { eye: ranked[0].eye, covers: ranked[0].covers, up: ranked[0].up, clear: false }
+    : null;
 
   // Non-null by construction — the sweep always produces at least one
   // candidate, since the elevation floor is clamped to 90° and the standoff
@@ -977,10 +991,24 @@ export function planSlideShots(
       shots.push({ kind: 'chase', from, to, eye: null, covers: null, up: null });
       continue;
     }
-    const placed = placeTracksideEye(curve, awayFrom, chute, speed, from, to);
+    // **Cut to it later if no eye sees her all the way** — see the rhythm note:
+    // the chase before it runs on, a sixteenth of a beat at a time, for at
+    // most half the beat. If none clears even then, the beat keeps its place
+    // and the best-scoring eye, and the park's trackside clause refuses it.
+    let placed = placeTracksideEye(curve, awayFrom, chute, speed, from, to);
+    let cut = from;
+    for (let later = 1; !placed.clear && later <= LATEST_CUT; later += 1) {
+      const tried = from + ((to - from) * later) / CUT_STEPS;
+      const there = placeTracksideEye(curve, awayFrom, chute, speed, tried, to);
+      if (!there.clear) continue;
+      placed = there;
+      cut = tried;
+    }
+    const chase = shots.pop()!;
+    shots.push({ ...chase, to: cut });
     shots.push({
       kind: 'trackside',
-      from,
+      from: cut,
       to,
       eye: placed.eye,
       covers: placed.covers,
@@ -989,6 +1017,11 @@ export function planSlideShots(
   }
   return shots;
 }
+
+/** How finely a late cut to a trackside beat is tried: a sixteenth of the beat at a time. */
+const CUT_STEPS = 16;
+/** How late it may come, in those steps: half the beat, so the trackside shot keeps the larger half. */
+const LATEST_CUT = CUT_STEPS / 2;
 
 // ------------------------------------------------------------- the director
 
@@ -1027,7 +1060,10 @@ export class SlideShotDirector {
    */
   shotAt(t: number): SlideShot {
     const clamped = t < 0 ? 0 : t > 1 ? 1 : t;
-    const index = Math.min(this.shots.length - 1, Math.floor(clamped * BEATS));
+    // By where each beat ends, not by `clamped * BEATS`: a trackside beat may
+    // be cut to late (`planSlideShots`), so the beats are not all equal.
+    const ending = this.shots.findIndex((shot) => clamped < shot.to);
+    const index = ending < 0 ? this.shots.length - 1 : ending;
     // Non-null by construction — `planSlideShots` always fills every beat — but
     // asserted rather than assumed, because an empty plan silently answering
     // "chase forever" is precisely a check that cannot fail.
