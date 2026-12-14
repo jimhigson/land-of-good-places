@@ -36,7 +36,8 @@
  * parade, then `endFrame`. Through it:
  *
  * 1. her lattice laid from cold (in the game, the cat-bus ride's work);
- * 2. taps in the park: near, middling, far, and onto a solid (the flood case);
+ * 2. taps in the park: near, middling, far, and onto a solid (the flood case),
+ *    each aimed from where the last one's route ends (`parkTap`);
  * 3. the whole crowd choosing somewhere new in the same frame;
  * 4. a routed walk in through the castle's front door, a crowd child's first
  *    plan on the mall (the floor's lattice laid inside it, on main), and taps
@@ -583,7 +584,9 @@ const tapAndWalk = (what: string, x: number, z: number, seconds = 2.5, how: (x: 
   const trace: TapTrace = { what, metres: Math.hypot(x - fromX, z - fromZ), setOff: -1, routed: -1 };
   taps.push(trace);
   frame(() => how(x, park.sample(x, z, TOP_REFERENCE), z));
+  lastRoute.end = null;
   for (let i = 1; i <= Math.ceil(seconds / DT); i += 1) {
+    noteRouteEnd();
     // **She has set off the first frame she is moving at all** — her speed over {@link SET_OFF_SPEED}, not a
     // millimetre of ground: from rest her walk accelerates at about 2 m/s², so the first frames cover 0.4, 0.8 and
     // 1.4 mm (9 Dec 2026, seed 5: the very first tap of the session, near 3 m, "late: 3"), and a millimetre is
@@ -624,6 +627,54 @@ const roundHer = (): string => {
 const relativeTap = (what: string, dx: number, dz: number, seconds?: number): TapTrace =>
   tapAndWalk(what, player.position.x + dx, player.position.z + dz, seconds);
 
+/**
+ * **Where the last tap's route ends**, as the search planned it — the last
+ * waypoint, read every frame the navigator holds a route (an arrival clears
+ * it). `null` until a route has landed.
+ */
+const lastRoute: { end: { x: number; z: number } | null } = { end: null };
+function noteRouteEnd(): void {
+  const own = navigator as unknown as { route: Float32Array; routeLength: number };
+  if (own.routeLength <= 0) return;
+  lastRoute.end = { x: own.route[(own.routeLength - 1) * 2] ?? NaN, z: own.route[(own.routeLength - 1) * 2 + 1] ?? NaN };
+}
+
+/** Puts her down where the last tap's route ends, if it has one and she is not there. */
+function standAtLastRouteEnd(): { x: number; z: number } {
+  const end = lastRoute.end ?? { x: player.position.x, z: player.position.z };
+  if (Math.hypot(end.x - player.position.x, end.z - player.position.z) > 1e-3) player.teleport(end.x, end.z);
+  return end;
+}
+
+/**
+ * **A park tap, aimed from where the last one's route ends** — she is put
+ * down there first, then taps `(dx, dz)` from it, and walks it for 2.5 s.
+ *
+ * Until 14 Dec 2026 each was aimed from wherever the last 2.5 s walk had
+ * left her, and that was the wall clock's to say: how soon a route landed
+ * (the scheduler's 2 ms budget), and whether her two pets, closing in while
+ * she stood, wedged her on the first metre — on seed 5 her 18 m tap went
+ * round a lamp post, stood pinned between them for over a second and was
+ * given up on some runs and not others. Every later tap was then aimed
+ * somewhere else. On #906's re-solved park 5 one of those somewheres sent
+ * the "far, 67 m" tap along the hotel tower's front, through its door band
+ * (#910), and the castle taps after it were made from inside the hotel,
+ * 900 m away (CI on #909; two runs in three on this Mac). A route is the
+ * whole search's, float for float (asserted below), so its end is the same
+ * on every machine, and every tap is now aimed from the same spot whatever
+ * the clock or the pets did. Where each walk left her is said, and every one
+ * must be in the park.
+ */
+const parkTapEnds: string[] = [];
+const parkTapAt = (what: string, aim: (from: { x: number; z: number }) => { x: number; z: number }): TapTrace => {
+  const to = aim(standAtLastRouteEnd());
+  const trace = tapAndWalk(what, to.x, to.z);
+  const p = player.position;
+  parkTapEnds.push(`${what} → (${p.x.toFixed(1)}, ${p.z.toFixed(1)}) ${spaceAt(p.x, p.z)}`);
+  return trace;
+};
+const parkTap = (what: string, dx: number, dz: number): TapTrace => parkTapAt(what, (from) => ({ x: from.x + dx, z: from.z + dz }));
+
 // 1. Her lattice from cold (in the game, laid behind the cat-bus ride).
 for (let i = 0; i < 4000 && !routes.isWarm(herGrid); i += 1) frame();
 say(routes.isWarm(herGrid), `her park lattice was laid by the scheduler (${frames.length} frames)`);
@@ -638,12 +689,12 @@ NAV_GRID_BUILDS.worstPatchMs = 0;
 
 // 2. Taps in the park.
 phase = 'park taps';
-relativeTap('near, 3 m', 3, 0);
-relativeTap('near, 5 m', 0, -5);
-relativeTap('middling, 18 m', 15, 10);
-relativeTap('middling, 21 m', -20, 5);
-relativeTap('far, 67 m', 60, -30);
-relativeTap('far, 80 m', -70, 40);
+parkTap('near, 3 m', 3, 0);
+parkTap('near, 5 m', 0, -5);
+parkTap('middling, 18 m', 15, 10);
+parkTap('middling, 21 m', -20, 5);
+parkTap('far, 67 m', 60, -30);
+parkTap('far, 80 m', -70, 40);
 // Onto a solid: just inside the castle's back wall — a goal no route can
 // stand on, so the search floods everything it can reach, the most expensive
 // question there is. The back wall, not the front: the closest she can get to
@@ -651,8 +702,13 @@ relativeTap('far, 80 m', -70, 40);
 const door = castleEntranceBand();
 const wallX = BUILDING_CENTRE_X;
 const wallZ = BUILDING_CENTRE_Z - BUILDING_HALF_Z + 1.5;
-tapAndWalk('onto the castle wall', wallX, wallZ);
-relativeTap('far, 82 m', 50, 65);
+parkTapAt('onto the castle wall', () => ({ x: wallX, z: wallZ }));
+parkTap('far, 82 m', 50, 65);
+note(`park taps, each aimed from the last one's route end: ${parkTapEnds.join('; ')}`);
+say(
+  parkTapEnds.every((end) => end.endsWith(` ${SPACE_GARDEN}`)),
+  'every park tap left her in the park — one that walks her through a door is aimed somewhere else',
+);
 
 // 3. The whole crowd chooses somewhere new in the same frame.
 phase = 'crowd';
@@ -669,6 +725,8 @@ for (let i = 0; i < 600; i += 1) frame();
 
 // 4. In through the castle's front door, a child's first plan on the mall, taps inside.
 phase = 'castle';
+// From where the last park tap's route ends, for the reason `parkTap` gives.
+standAtLastRouteEnd();
 tapAndWalk('to the castle door', door.centreX, door.centreZ, 25);
 for (let i = 0; i < 1200 && spaceAt(player.position.x, player.position.z) === SPACE_GARDEN; i += 1) frame();
 const inCastle = spaceAt(player.position.x, player.position.z) === CASTLE_MALL.space;

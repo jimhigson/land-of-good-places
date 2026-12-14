@@ -111,6 +111,16 @@ never a reason to restart a park. They still run on the checked-in parks in the
 `check` chain. Until 11 Dec they were acceptance stages 2 and 3, and they were
 most of an attempt's ~9 minutes.
 
+One check's clauses are about the layout, not the game: `check:rail-race`'s
+camera and face clauses depend on the ring's shape, and the ring follows the
+park's boundary. A tight enough hairpin pulls the race camera in until her
+face turns from the lens, and no rig change mends that ring without breaking
+another clause (seed 14 restart 2, 3 Oct 2026). With the whole check out of
+acceptance, three of #906's sixteen fresh solves (parks 3, 5 and 15, 14 Dec
+2026) shipped such rings. Those clauses are asked again as the invariants
+`raceCameraFramesTheRide` and `riderFaceStaysInView`, through the same
+functions the check prints (`scripts/lib/raceCameraFindings.mts`).
+
 The measures are asked **in two stages**, and the attempt stops at the first
 stage that rejects (`lib/attemptStages.mts`). Stage 1 is the invariants and the
 checks on the attempt's own park. Stage 2 is `check:park`, which runs last

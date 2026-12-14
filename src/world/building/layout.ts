@@ -68,6 +68,20 @@ import {
 import { CASTLE_HALL, CASTLE_MALL, CASTLE_ROOF } from './floors';
 import { TAP_FINGER_METRES } from '../tapSpacing';
 import { planetRadiusAt, terrainHeight, upAt, yAtRadius } from '../terrain';
+import {
+  BALL_PIT_DEPTH,
+  BALL_PIT_FLOOR_RADIUS,
+  BALL_PIT_FLOOR_UNDER_LAWN,
+  BALL_PIT_RADIUS,
+  BALL_PIT_REACH,
+  BALL_PIT_RIM_RING,
+  BALL_PIT_RIM_TOP,
+  BALL_PIT_RIM_TUBE,
+  BALL_PIT_WALL_FOOT_RADIUS,
+  BALL_PIT_WALL_HEIGHT,
+  BALL_PIT_WALL_SIDES,
+  BALL_PIT_WALL_TOP_RADIUS,
+} from './ballPitSize';
 import { Frame, Geo } from '../geo';
 
 /**
@@ -1748,48 +1762,21 @@ export function shopForecourtRegion(unit: ShopUnitDefinition): RectRegion {
 
 // --------------------------------------------------------------- ball pit
 
-/** Centre of the ball pit, in world coordinates (the `ballPit` anchor). */
-export const BALL_PIT_RADIUS = 6;
-/**
- * How far the pit floor sits below the surrounding grass (the grass at the
- * pit's middle, along the pit's own up): 0.5 m until 11 Dec 2026, when the rim
- * came down to a kerb she steps over (`BallPit`'s `RIM_TOP`). No shallower,
- * because the pit stands square to the planet and the lawn round it does not:
- * across the sixteen parks the lawn at the wall's foot and over the floor's
- * reach under it (`FLOOR_UNDER_LAWN`) dips up to 0.29 m below the middle's
- * level (park 2), and the floor must stay under the lawn on every bearing
- * (`scripts/physics/ball-pit.mts`, section 1).
- */
-export const BALL_PIT_DEPTH = 0.32;
-/**
- * The bowl's wall: a cone round the pit, from its foot on the floor to its
- * top over the grass, drawn as a polygon of this many sides. It widens to its
- * foot, which is also the floor's edge and where the drawn grass stops
- * (`Garden.ts`, `cutRoundHole`, corner for corner): the grass's edge is
- * outside the wall wherever the ground stands over the floor, so from inside
- * the bowl it is behind the wall, and from above the wall's own sloping face
- * fills the sliver between them.
- */
-export const BALL_PIT_WALL_FOOT_RADIUS = BALL_PIT_RADIUS + 0.45;
-export const BALL_PIT_WALL_TOP_RADIUS = BALL_PIT_RADIUS + 0.35;
-export const BALL_PIT_WALL_SIDES = 40;
-/**
- * The rim: a ring this far from the pit's middle, its tube this thick, on top
- * of the wall (`BallPit` draws it, and its bowl holds the balls inside it).
- * The tube was 0.3 until 11 Dec 2026, when the rim came down to a kerb she
- * steps over (`BallPit`'s `RIM_TOP`).
- */
-export const BALL_PIT_RIM_RING = BALL_PIT_RADIUS + 0.4;
-export const BALL_PIT_RIM_TUBE = 0.15;
-/**
- * **How far the ball pit reaches from its middle, as drawn**: the furthest of
- * the rim's outer edge and the wall's upright outer face (`BallPit`'s
- * `wallGeometry`, at the foot's radius) — today the rim, 6.55 m. Paving keeps
- * off it as it keeps off a booth (`paths.ts`'s `distanceToBuiltSolids`, by
- * `BUILT_SOLID_MARGIN`), and the slide's exit stands far enough out that its
- * spur reaches it from any side without crossing it
- * (`procgen/world/slide/solve.ts`'s `planExit`).
- */
-export const BALL_PIT_REACH = Math.max(BALL_PIT_RIM_RING + BALL_PIT_RIM_TUBE, BALL_PIT_WALL_FOOT_RADIUS);
+// Its size has a leaf module of its own, so the park's manifest can size the
+// pit's plot from it without importing this file (`ballPitSize.ts`).
+export {
+  BALL_PIT_DEPTH,
+  BALL_PIT_FLOOR_RADIUS,
+  BALL_PIT_FLOOR_UNDER_LAWN,
+  BALL_PIT_RADIUS,
+  BALL_PIT_REACH,
+  BALL_PIT_RIM_RING,
+  BALL_PIT_RIM_TOP,
+  BALL_PIT_RIM_TUBE,
+  BALL_PIT_WALL_FOOT_RADIUS,
+  BALL_PIT_WALL_HEIGHT,
+  BALL_PIT_WALL_SIDES,
+  BALL_PIT_WALL_TOP_RADIUS,
+};
 /** Live, like the pit's position: rebound by {@link bindCastlePlacement}. */
 export let BALL_PIT_FLOOR_Y = Number.NaN;

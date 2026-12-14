@@ -27,7 +27,7 @@ import type { BufferAttribute, Mesh } from 'three';
 import type { Physics, RigidBody } from '../../physics/Physics';
 import { SLIDER_GROUPS } from '../../physics/Physics';
 import { SlideFrame, type SlideRide } from '../building/SlideRide';
-import { upFor } from '../up';
+import { heightAlongUp, upFor } from '../up';
 import { PLANET_PULL } from '../../core/constants';
 
 /** The planet's pull, m/s². */
@@ -86,11 +86,59 @@ const HOLD_STIFFNESS = 300;
 const HOLD_DAMPING = 30;
 
 /**
+ * **Out of the mouth, nothing gives her energy**: no push, no hands, only the
+ * planet, the air and the balls, and balls only take it. So all of her — every
+ * piece's motion and spin, and its height at the planet's pull — never comes
+ * to more than the least she has had since the mouth and this much lifting of
+ * her whole weight, metres: the give in her hip and neck springs and in the
+ * solver's sums, and no more.
+ *
+ * It is the engine that breaks the rule, not the pit. Park 2 at 60 fps
+ * (`scripts/physics/launch-hunt.mts --fps=60 --rng=13 --pets=1`, ride 7): lying
+ * still in the balls, her legs pressed into the pit's floor by her own hip
+ * spring went from 8.8 to 101 rad/s and up at 14.5 m/s in one 18 ms frame, on a
+ * 196 N·s push from the floor, and all of her went 5 m up. Her look-ahead
+ * ({@link LOOK_AHEAD_STEPS}) stops the way found first; this holds against that
+ * one and whatever way is next. Limiting the spring's strength instead blew
+ * her up in the chute at 30 fps, legs at 260 m/s with nothing touching them,
+ * so the springs are left as they were. It cannot slow a fair ride: falling,
+ * landing and wading only spend energy.
+ */
+const SPARE_LIFT = 0.05;
+
+/**
  * **What each piece of her weighs, kg**: a six-year-old's 21 kg, shared the way
  * a child's is. Not from her drawn size: as drawn she is a chibi, and her head
  * alone came out at 60% of her, swinging the rest of her about.
  */
 const PIECE_MASS: Readonly<Record<PieceName, number>> = { legs: 7, middle: 10, head: 4 };
+
+/**
+ * **How far ahead each piece of her looks for what it is about to hit**, in
+ * steps of her own way: Rapier's soft swept collision (`setSoftCcdPrediction`),
+ * which makes her contacts with whatever lies along the coming step *before*
+ * the step, so the step stops her at it rather than carrying her into it.
+ *
+ * Without it, one long frame threw her into the sky (Jim, riding #909's
+ * preview at 120 Hz: *"in one run the player clipped into the ground and was
+ * shot into the sky"*, about one ride in five). A contact is made only within
+ * 2 cm of a body, so a step longer than her way through 2 cm carried her
+ * straight into the balls under her: park 2, a 46.7 ms frame with her middle
+ * going down at 2.7 m/s 5.5 cm over the pit's floor, and every ball pressed
+ * between her and the floor was then pushed back out of her at once — 9.2 m/s
+ * up, all of her 3.3 m over the floor. Swept collision that stops and
+ * re-solves in the step (`ccd`) is what flung her at 110 m/s off one ball, and
+ * stays off (`Physics.addFreeBody`): this one only looks.
+ *
+ * Twice the step her speed takes her, and never less than her skin, so a piece
+ * the joints swing faster than her middle within the step is still seen
+ * (`scripts/physics/launch-hunt.mts`). **Only once she is out of the mouth**:
+ * in the chute she lies touching the trough every step, and looking ahead
+ * there found the trough's own triangles ahead of her and slowed her the more
+ * the longer the frame — out of the mouth at 9.8 s instead of 9.2 at 120 fps,
+ * 13.0 s instead of 9.3 at 30 fps, on park 2.
+ */
+const LOOK_AHEAD_STEPS = 2;
 
 /**
  * **How quickly her pieces stop tumbling, per second**: a child lying still,
@@ -209,6 +257,13 @@ export class SlideBody {
   private bends: Bend[] = [];
   /** Where along the chute her middle is, for its frame. */
   private middleT = 0;
+  /**
+   * **She has left the chute's mouth**: set the first step her middle passes
+   * it, and kept until she gets off — see {@link out}.
+   */
+  private flown = false;
+  /** The most energy she may have, joules, once out of the mouth ({@link SPARE_LIFT}); infinite before. */
+  private ceiling = Number.POSITIVE_INFINITY;
 
   /** How far down the chute her feet are, 0 at the top to 1 at the mouth. */
   t = 0;
@@ -327,6 +382,8 @@ export class SlideBody {
     }
     this.t = t;
     this.middleT = t;
+    this.flown = false;
+    this.ceiling = Number.POSITIVE_INFINITY;
     this.toesAhead = 0;
     this.speed = speed;
     this.along = speed;
@@ -367,12 +424,21 @@ export class SlideBody {
   }
 
   /**
-   * **Out of the chute**: her middle past its mouth, flying into the balls.
-   * From there the planet and the air have her, and nothing else: no push and
-   * no hands on the sides.
+   * **Out of the chute**: her middle has passed its mouth, and she is flying
+   * into the balls, or in them. From there the planet, the air and whatever
+   * she hits have her, and nothing else: no push and no hands on the sides.
+   *
+   * **Once out, out for the rest of the ride** (#906). It was asked afresh
+   * every frame, of where along the chute her middle was nearest, and a
+   * landing can carry her back within the chute's line: on park 5 at 60 fps
+   * she went out of the mouth, a ball in the pit flung her back at 109 m/s
+   * (swept collision, since turned off — `Physics.addFreeBody`), and her
+   * nearest point on the chute came back to 98% down it. The ride then took
+   * her for still in the chute and thrown off it (`Building.advanceRide`),
+   * and put her down in the middle of the balls; balls flew 815 m.
    */
   get out(): boolean {
-    return this.middle !== null && this.middleT >= 1;
+    return this.middle !== null && this.flown;
   }
 
   /**
@@ -400,6 +466,7 @@ export class SlideBody {
       vy *= keep;
       vz *= keep;
       body.setLinvel({ x: vx, y: vy, z: vz }, true);
+      body.setSoftCcdPrediction(inChute ? 0 : Math.max(SKIN_OUT, speed * keep * dt * LOOK_AHEAD_STEPS));
     }
     if (!inChute) return;
     // And her feet kept pointing down the slide: how far she has turned from it
@@ -427,14 +494,24 @@ export class SlideBody {
     );
   }
 
-  /** **After the world has stepped:** where along the chute she got to. */
+  /**
+   * **After the world has stepped:** where along the chute she got to — and
+   * once she is out of it ({@link out}), the mouth, for good: where she flies
+   * and lands is measured against the chute's last frame.
+   */
   follow(): void {
     const middle = this.middle;
     const legs = this.legs;
     if (!middle || !legs) return;
     const p = middle.body.translation();
-    this.middleT = this.nearestT(_here.set(p.x, p.y, p.z), this.middleT);
-    this.t = Math.min(1, this.middleT + this.toesAhead / this.slide.length);
+    _here.set(p.x, p.y, p.z);
+    if (!this.flown) this.middleT = this.nearestT(_here, this.middleT);
+    if (this.middleT >= 1) {
+      this.middleT = 1;
+      this.flown = true;
+    }
+    if (this.flown) this.holdEnergy();
+    this.t = this.flown ? 1 : Math.min(1, this.middleT + this.toesAhead / this.slide.length);
     const frame = this.slide.frameAt(this.middleT, this.frame);
     _off.copy(_here).sub(frame.position);
     this.across = _off.dot(frame.right);
@@ -442,6 +519,48 @@ export class SlideBody {
     const v = middle.body.linvel();
     this.speed = Math.hypot(v.x, v.y, v.z);
     this.along = v.x * frame.tangent.x + v.y * frame.tangent.y + v.z * frame.tangent.z;
+  }
+
+  /**
+   * **Her energy kept to what she has had** ({@link SPARE_LIFT}): over it,
+   * every piece's motion and spin are slowed alike until it is not. Hands
+   * back the joules taken, 0 on a fair step.
+   */
+  private holdEnergy(): number {
+    let kinetic = 0;
+    let height = 0;
+    let mass = 0;
+    for (const { body } of this.pieces) {
+      const p = body.translation();
+      const v = body.linvel();
+      const m = body.mass();
+      mass += m;
+      height += m * PULL * heightAlongUp(p.x, p.y, p.z);
+      kinetic += 0.5 * m * (v.x * v.x + v.y * v.y + v.z * v.z);
+      // Spin, about the piece's own principal axes.
+      const w = body.angvel();
+      const r = body.rotation();
+      const f = body.principalInertiaLocalFrame();
+      _q.set(r.x, r.y, r.z, r.w).multiply(_qa.set(f.x, f.y, f.z, f.w)).invert();
+      _v.set(w.x, w.y, w.z).applyQuaternion(_q); // flat-ok: her spin turned into the piece's own principal axes, no height in it
+      const i = body.principalInertia();
+      kinetic += 0.5 * (i.x * _v.x * _v.x + i.y * _v.y * _v.y + i.z * _v.z * _v.z);
+    }
+    let taken = 0;
+    if (kinetic + height > this.ceiling) {
+      const allowed = Math.max(0, this.ceiling - height);
+      const keep = kinetic > 0 ? Math.sqrt(allowed / kinetic) : 0;
+      for (const { body } of this.pieces) {
+        const v = body.linvel();
+        const w = body.angvel();
+        body.setLinvel({ x: v.x * keep, y: v.y * keep, z: v.z * keep }, true);
+        body.setAngvel({ x: w.x * keep, y: w.y * keep, z: w.z * keep }, true);
+      }
+      taken = kinetic - allowed;
+      kinetic = allowed;
+    }
+    this.ceiling = Math.min(this.ceiling, kinetic + height + mass * PULL * SPARE_LIFT);
+    return taken;
   }
 
   /** How far her middle is from the chute's centre line, metres. */
@@ -496,6 +615,8 @@ export class SlideBody {
     this.bends = [];
     this.middle = null;
     this.legs = null;
+    this.flown = false;
+    this.ceiling = Number.POSITIVE_INFINITY;
   }
 
   /**

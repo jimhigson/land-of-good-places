@@ -1,0 +1,307 @@
+/**
+ * **The engine pushing her out of something must not throw her into the sky.**
+ *
+ * ```
+ * pnpm run check:slide-launch
+ * ```
+ *
+ * Jim, riding #909's preview on a 120 Hz Mac, 14 December 2026: *"in one run
+ * the player clipped into the ground and was shot into the sky"* — about one
+ * ride in five. `scripts/physics/launch-hunt.mts`, riding park after park with
+ * jittered frame times, found two ways:
+ *
+ * - a long frame (46.7 ms) carried her into the balls under her, and the balls
+ *   pinned between her and the floor were pushed out of her at once: all of
+ *   her 3.3 m up. Out of the mouth her pieces now look ahead along their
+ *   coming step (`SlideBody`'s `LOOK_AHEAD_STEPS`).
+ * - lying still in the balls at 60 fps, her legs pressed into the pit's floor
+ *   by her own hip spring were pushed out of it at 14.5 m/s in one 18 ms frame:
+ *   5626 J, all of her 5 m up and 22 m away. Out of the mouth all of her energy
+ *   now never rises above the least it has been and a little (`SlideBody`'s
+ *   `SPARE_LIFT`), since nothing there gives her any.
+ *
+ * ## What it does
+ *
+ * On each park in {@link PARKS}, at the steady frame rate in {@link RATES}, a
+ * real `Player` with three companions out (the front of her line rides the
+ * chute behind her, as in the game) rides the ginormous slide. The first frame
+ * out of the mouth that her middle is sinking within {@link PRESS_OVER} of the
+ * floor, her legs are put {@link PRESS_DEPTH} into the pit's floor — the
+ * second way above, made to happen rather than waited for. Her energy (every
+ * piece's motion, and its height along up at the planet's pull) is sampled as
+ * she is driven for each step, after the ride has read where the last one put
+ * her.
+ *
+ * ## What it asserts
+ *
+ * 1. **She is not thrown.** Her energy never rises above the least it has been
+ *    since the mouth by more than {@link THROWN_LIFT} of all of her lifted.
+ * 2. **The control is.** The same ride with both fixes taken away (every
+ *    `setSoftCcdPrediction` and `SlideBody.holdEnergy` a no-op) must break
+ *    clause 1 on every park and rate. If it does not, the ride could not have
+ *    caught a throw, and asserted nothing: that is a failure, not a pass.
+ *
+ * Each park, rate and arm is its own process, from the park as built.
+ *
+ * ## What it does not cover — said on every run
+ *
+ * Her look-ahead on its own: no landing was found where taking it away alone
+ * throws her (the ceiling stops that throw too). Slower frame rates (see
+ * {@link RATES}). Jittered frames, a ride after the first on a park, the other
+ * parks: `launch-hunt.mts`'s, a lab, not a gate — 66 rides of it on park 2 at
+ * 30, 45, 60 and 120 fps found no throw with both fixes in.
+ */
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+
+/** Jim's park, and the canonical one. */
+const PARKS = [2, 5] as const;
+
+/**
+ * **The steady frame rate she rides at**: Jim's 120 Hz Mac. Slower, the same
+ * press is pushed out more gently — the control rose 477 J at 120 fps, 56 J at
+ * 60 and none at 30 on park 2 — so a ride there could not tell a fix from none.
+ */
+const RATES = [120] as const;
+
+/**
+ * **Pressed in**: when her middle first comes within this of the floor going
+ * down, metres, her legs are put this far into the pit's floor ({@link PRESS_DEPTH}),
+ * the way her own hip spring pressed them in on park 2 at 60 fps.
+ */
+const PRESS_OVER = 0.5;
+const PRESS_DEPTH = 0.1;
+
+/**
+ * **Thrown**: her energy risen above the least it has been since the mouth by
+ * more than lifting all of her this far, metres. A launch found was thousands
+ * of joules (5626 J in one 18 ms step); her springs and the solver's sums give
+ * back a few (the game allows her 5 cm, `SlideBody`'s `SPARE_LIFT`).
+ */
+const THROWN_LIFT = 0.25;
+
+const ARM = process.env['SLIDE_LAUNCH_ARM'];
+const RATE = Number(process.env['SLIDE_LAUNCH_FPS']);
+
+interface ArmResult {
+  readonly park: number;
+  readonly fps: number;
+  readonly arm: 'fixed' | 'control';
+  /** Seconds into the ride when her legs were pressed in, or null if they never were. */
+  readonly firedAt: number | null;
+  /** Her energy samples out of the mouth: none means nothing was measured. */
+  readonly samples: number;
+  /** {@link THROWN_LIFT} as joules: her whole mass lifted that far at the planet's pull. */
+  readonly limit: number;
+  /** The most her energy rose above the least it had been since the mouth, joules, and when. */
+  readonly rise: number;
+  readonly riseAt: number;
+  /** All of her (her lowest piece) over the floor, at most, after her legs were pressed in, metres. */
+  readonly allOfHerUp: number;
+  readonly handedBack: boolean;
+}
+
+if (ARM) {
+  if (!RATES.includes(RATE as (typeof RATES)[number])) throw new Error(`check:slide-launch — no frame rate "${RATE}"`);
+  const result = await ride(ARM === 'control', RATE);
+  process.stdout.write(`SLIDE_LAUNCH ${JSON.stringify(result)}\n`);
+  process.exit(0);
+} else {
+  await parent();
+}
+
+async function ride(control: boolean, fps: number): Promise<ArmResult> {
+  await import('./headless-canvas.mjs');
+  const { Vector3 } = await import('three');
+  const { buildHeadlessPark, quietly } = await import('./park-harness.mts');
+  const { Player } = await import('../src/entities/Player.ts');
+  const { IsoCamera } = await import('../src/core/IsoCamera.ts');
+  const { Parade } = await import('../src/entities/parade/Parade.ts');
+  const { gameStore } = await import('../src/state/index.ts');
+  const { shopItem } = await import('../src/world/building/shops/catalogue.ts');
+  const { SlideBody } = await import('../src/world/slide/SlideBody.ts');
+  const { PLANET_PULL } = await import('../src/core/constants.ts');
+  const { upFor, heightAlongUp } = await import('../src/world/up.ts');
+  type RigidBody = import('../src/physics/Physics.ts').RigidBody;
+  type Collider = import('../src/physics/Physics.ts').Collider;
+
+  const park = Number(process.env['LGP_SEED']);
+  const { world, scene } = quietly(() => buildHeadlessPark());
+  const physics = world.physics;
+  const slideProto = SlideBody.prototype as unknown as { holdEnergy(): number; drive(dt: number): void };
+  if (control) {
+    // The control: both of the fixes taken away — her pieces never look
+    // ahead, and nothing holds her energy down.
+    physics.R.RigidBody.prototype.setSoftCcdPrediction = function (): void {};
+    if (typeof slideProto.holdEnergy !== 'function') throw new Error('check:slide-launch — SlideBody has no holdEnergy to take away: the control would not be one');
+    slideProto.holdEnergy = (): number => 0;
+  }
+  const camera = new IsoCamera();
+  const player = quietly(() => new Player(physics, camera, new Vector3(0, 0, 0)));
+  scene.add(player.group);
+  world.attachPlayer(player as never);
+  for (const id of ['pet.kitten', 'pet.bunny', 'pet.mouse']) {
+    const spec = shopItem(id);
+    if (!spec) throw new Error(`check:slide-launch — no catalogue entry for ${id}`);
+    gameStore.catchWildPet(spec);
+  }
+  const parade = new Parade(player, world as never, camera);
+  scene.add(parade.group);
+  const building = world.building as unknown as {
+    petParade: unknown;
+    requestBoardSlide(withGrownUp: boolean): boolean;
+    slideBody: { readonly sliding: boolean; readonly out: boolean; readonly pieces: readonly { readonly body: RigidBody }[] };
+  };
+  building.petParade = parade;
+  const warn = console.warn;
+  console.warn = (): void => {};
+
+  const FLOORS = new Set(['ground', 'ball pit floor', 'ball pit wall']);
+  const isFloor = (c: Collider): boolean => FLOORS.has(physics.infoOf(c)?.what ?? '');
+  const up = new Vector3();
+  const ray = new physics.R.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
+  /** Height of `p` over the floor under it, along its up. */
+  function overFloor(p: { x: number; y: number; z: number }): number {
+    upFor(p.x, p.y, p.z, up);
+    ray.origin = { x: p.x + up.x * 40, y: p.y + up.y * 40, z: p.z + up.z * 40 };
+    ray.dir = { x: -up.x, y: -up.y, z: -up.z };
+    const hit = physics.world.castRay(ray, 80, true, physics.R.QueryFilterFlags.EXCLUDE_SENSORS, undefined, undefined, undefined, isFloor);
+    return hit ? hit.timeOfImpact - 40 : Number.NaN;
+  }
+  const pieces = (): readonly { readonly body: RigidBody }[] => building.slideBody.pieces;
+  /** Her energy, joules: every piece's motion, and its height along up at the planet's pull. Spin left out: it only adds. */
+  function energy(): number {
+    let e = 0;
+    for (const { body } of pieces()) {
+      const p = body.translation();
+      const v = body.linvel();
+      e += body.mass() * (0.5 * (v.x * v.x + v.y * v.y + v.z * v.z) + PLANET_PULL * heightAlongUp(p.x, p.y, p.z));
+    }
+    return e;
+  }
+
+  // **Measured where the game has finished with each step**: as she is
+  // driven for the next, after the ride has read where the last one put her.
+  let t = 0;
+  let firedAt: number | null = null;
+  let samples = 0;
+  let least = Number.POSITIVE_INFINITY;
+  let rise = Number.NEGATIVE_INFINITY;
+  let riseAt = 0;
+  let mass = Number.NaN;
+  const drive = slideProto.drive;
+  slideProto.drive = function (this: unknown, dt: number): void {
+    if (building.slideBody.out) {
+      const e = energy();
+      samples += 1;
+      if (e < least) least = e;
+      if (e - least > rise) {
+        rise = e - least;
+        riseAt = t;
+      }
+      mass = pieces().reduce((sum, { body }) => sum + body.mass(), 0);
+    }
+    drive.call(this, dt);
+  };
+
+  const still = { moveX: 0, moveY: 0, moveAmount: 0, manualMoveActive: false, isDown: () => false, justPressed: () => false, setMouseCaptureActive: (): void => {}, setNavigationMove: (): void => {}, setNavigationSprint: (): void => {} };
+  const STEADY = 1 / fps;
+  let elapsed = 0;
+  let frameNo = 0;
+  function frame(dt: number): void {
+    frameNo += 1;
+    elapsed += dt;
+    const context = { dt, elapsed, frame: frameNo, input: still, playerPosition: player.position, cameraForward: camera.forward };
+    player.update(context as never);
+    world.update(context as never);
+    parade.update(context as never);
+    physics.step(dt);
+  }
+
+  /** Puts her legs `depth` into the floor under them, straight down along up. */
+  function pressLegsIn(depth: number): void {
+    const legs = pieces()[0]!.body;
+    const collider = legs.collider(0);
+    const p = legs.translation();
+    upFor(p.x, p.y, p.z, up);
+    const hit = physics.world.castShape(p, legs.rotation(), { x: -up.x, y: -up.y, z: -up.z }, collider.shape, 0, 10, true, physics.R.QueryFilterFlags.EXCLUDE_SENSORS, undefined, undefined, legs, isFloor);
+    if (!hit) throw new Error(`check:slide-launch — park ${park}: no floor under her legs to press them into`);
+    const down = hit.time_of_impact + depth;
+    legs.setTranslation({ x: p.x - up.x * down, y: p.y - up.y * down, z: p.z - up.z * down }, true);
+  }
+
+  if (player.riding) player.letGo();
+  for (let s = 0; s < 2; s += STEADY) frame(STEADY);
+  if (!building.requestBoardSlide(false)) throw new Error(`check:slide-launch — park ${park}: the slide would not board`);
+  for (let s = 0; !player.riding && s < 10; s += STEADY) frame(STEADY);
+
+  let allOfHerUp = Number.NEGATIVE_INFINITY;
+  while (player.riding && t < 60) {
+    const body = building.slideBody;
+    if (body.sliding && body.out && firedAt === null) {
+      const middle = pieces()[1]!.body;
+      const p = middle.translation();
+      const v = middle.linvel();
+      upFor(p.x, p.y, p.z, up);
+      if (overFloor(p) < PRESS_OVER && v.x * up.x + v.y * up.y + v.z * up.z < 0) {
+        firedAt = t;
+        pressLegsIn(PRESS_DEPTH);
+      }
+    }
+    frame(STEADY);
+    t += STEADY;
+    if (firedAt !== null && building.slideBody.sliding) {
+      let lowest = Number.POSITIVE_INFINITY;
+      for (const { body: piece } of pieces()) lowest = Math.min(lowest, overFloor(piece.translation()));
+      if (lowest > allOfHerUp) allOfHerUp = lowest;
+    }
+  }
+  console.warn = warn;
+  return { park, fps, arm: control ? 'control' : 'fixed', firedAt, samples, limit: mass * PLANET_PULL * THROWN_LIFT, rise, riseAt, allOfHerUp, handedBack: !player.riding };
+}
+
+async function parent(): Promise<void> {
+  const run = promisify(execFile);
+  const self = new URL(import.meta.url).pathname;
+  const rides = PARKS.flatMap((park) => RATES.flatMap((fps) => (['fixed', 'control'] as const).map((arm) => ({ park, fps, arm }))));
+  const results = await Promise.all(
+    rides.map(async ({ park, fps, arm }): Promise<ArmResult> => {
+      const { stdout } = await run(process.execPath, ['--no-warnings', '--import', './scripts/ts-extension-resolver-register.mjs', self], {
+        env: { ...process.env, LGP_SEED: String(park), SLIDE_LAUNCH_ARM: arm, SLIDE_LAUNCH_FPS: String(fps) },
+        maxBuffer: 64 * 1024 * 1024,
+      });
+      const line = stdout.split('\n').find((l) => l.startsWith('SLIDE_LAUNCH '));
+      if (!line) throw new Error(`check:slide-launch — park ${park} at ${fps} fps, ${arm}: the ride printed no result`);
+      return JSON.parse(line.slice('SLIDE_LAUNCH '.length)) as ArmResult;
+    }),
+  );
+
+  const failures: string[] = [];
+  const say = (r: ArmResult): string =>
+    r.firedAt === null
+      ? 'her legs were never pressed in: she never sank within reach of the floor'
+      : `legs pressed in ${r.firedAt.toFixed(2)} s in; her energy rose ${r.rise.toFixed(0)} J over the least it had been (${r.riseAt.toFixed(2)} s), thrown past ${r.limit.toFixed(0)}; ` +
+        `all of her up to ${r.allOfHerUp.toFixed(2)} m over the floor; ${r.samples} steps measured${r.handedBack ? '' : '; NEVER HANDED BACK'}`;
+  for (const park of PARKS) {
+    for (const fps of RATES) {
+      const fixed = results.find((r) => r.park === park && r.fps === fps && r.arm === 'fixed')!;
+      const control = results.find((r) => r.park === park && r.fps === fps && r.arm === 'control')!;
+      process.stderr.write(`check:slide-launch park ${park} at ${fps} fps\n  as the game is: ${say(fixed)}\n  control:        ${say(control)}\n`);
+      const where = `park ${park} at ${fps} fps`;
+      if (fixed.firedAt === null || fixed.samples === 0) failures.push(`${where}: nothing was measured — ${say(fixed)}`);
+      else if (!(fixed.rise <= fixed.limit)) failures.push(`${where}: she was thrown — ${say(fixed)}`);
+      if (!fixed.handedBack) failures.push(`${where}: the ride never handed her back`);
+      if (control.firedAt === null || !(control.rise > control.limit)) {
+        failures.push(`${where}: the control (no look-ahead, no energy ceiling) was not thrown — ${say(control)} — so this ride could not have caught a throw, and asserted nothing`);
+      }
+    }
+  }
+  process.stderr.write(
+    `check:slide-launch — not covered: her look-ahead on its own (no landing found where taking it away alone throws her — the energy ceiling stops that throw too), frame rates under 120 fps (the press throws the control too gently there to tell), jittered frames, rides after the first on a park, the other ${16 - PARKS.length} parks (scripts/physics/launch-hunt.mts rides those; a lab, not a gate)\n`,
+  );
+  if (failures.length > 0) {
+    process.stderr.write(`check:slide-launch FAILED:\n${failures.map((f) => `  - ${f}`).join('\n')}\n`);
+    process.exit(1);
+  }
+  process.stderr.write('check:slide-launch OK\n');
+}

@@ -11,6 +11,13 @@ import { LIBRARY_BOUNDING_RADIUS, LIBRARY_FOOTPRINT_RADIUS, LIBRARY_STEPS_FRONT_
 import { ARCADE_BOUNDING_RADIUS, ARCADE_FOOTPRINT_RADIUS } from './arcade/dimensions';
 import { ARCADE_DOOR_LEAVES_Z, ARCADE_FRAME_FRONT_Z } from './arcade/layout';
 import { parkSeedAsked } from './parkSeedPool';
+import {
+  BALL_PIT_DEPTH,
+  BALL_PIT_FLOOR_RADIUS,
+  BALL_PIT_REACH,
+  BALL_PIT_RIM_TOP,
+  BALL_PIT_WALL_FOOT_RADIUS,
+} from './building/ballPitSize';
 import { generationSeed, restartFor } from './parkRestart';
 import { BUILT_SOLID_MARGIN, CASTLE_PLOT_REACH, PARK_SURFACE_SCALE, SPUR_PAVED_REACH } from '../core/constants';
 import { assertDeterministicMath } from '../core/deterministicMath';
@@ -95,8 +102,11 @@ export const PARK_SEED = generationSeed(PARK_SEED_ASKED, PARK_RESTART);
  *
  * 5: the castle's and the hotel's doormats moved to their real doors
  * (`ManifestEntry.door`), which moves their entrances on every seed.
+ *
+ * 6: the ball pit grew from 6 m to 8 (#906): a bigger plot further from the
+ * castle, on level enough lawn (`ManifestEntry.level`).
  */
-export const LAYOUT_VERSION = 5;
+export const LAYOUT_VERSION = 6;
 
 export interface ManifestEntry {
   readonly id: string;
@@ -120,6 +130,19 @@ export interface ManifestEntry {
    * min is the whole rule for that one pair.
    */
   readonly near?: { readonly id: string; readonly min: number; readonly max: number };
+  /**
+   * **A plot sunk into the lawn, square to the planet** — the ball pit (#906):
+   * its floor `under` metres below the grass at its middle and its kerb `over`
+   * metres above it, both along the middle's own up, while the lawn round it
+   * rises and falls with the ground's waves and the planet's curve. The lawn
+   * from `from` to `to` metres out (`terrain.ts`'s `lawnOffLevel`) must stay
+   * between them, so the floor is under the lawn and the kerb over it on every
+   * bearing. Asked of every candidate, so the solver puts the plot somewhere
+   * level enough rather than the park finding out afterwards
+   * (`scripts/physics/ball-pit.mts`, section 1, and the procgen invariant
+   * `theBallPitFloorStaysUnderTheLawn`).
+   */
+  readonly level?: { readonly from: number; readonly to: number; readonly under: number; readonly over: number };
   /**
    * Keep this entry's *edge* within [min, max] metres of the park boundary —
    * for the things whose whole point is the rim. Distance is measured from
@@ -272,19 +295,37 @@ const AUTHORED_MANIFEST: readonly ManifestEntry[] = [
   },
   // The ginormous slide leaves the building's roof and lands here, so the
   // pit must stay within a slide's reach of the building whatever the seed.
+  //
+  // **Sized from the pit as drawn** (`building/ballPitSize.ts`), so it follows
+  // the pit when the pit changes size: its plot 0.95 m past the rim's reach and
+  // its bounding circle 2.45 m past it, which is what they were round the 6 m
+  // pit (7.5 and 9), and its middle 17.45-19.95 m plus its reach from the
+  // castle's — the 6 m pit's 24-26.5. When it grew to 8 m (#906) it grew away
+  // from the castle: its near edge stands where it did, so the chute's mouth
+  // over it does too, with 4 m more pit ahead of her.
   {
     id: 'ballPit',
-    footprint: { kind: 'circle', radius: 7.5 },
-    boundingRadius: 9,
+    footprint: { kind: 'circle', radius: BALL_PIT_REACH + 0.95 },
+    boundingRadius: BALL_PIT_REACH + 2.45,
     band: { min: 10, max: 80 },
-    // max 26.5, from 30 via 28 (issue #241): the slide's chute has a 75 m
-    // rideable ceiling (length is gradient — see slide/plan.ts), and every
-    // time the rides re-solve, the seeds whose pit rolled the far end of
-    // the ring are the ones whose every solvable route comes out 80-90 m —
-    // the chute detours round whatever the cruiser grew between castle and
-    // pit. Each 1.5 m off the relation's far end has bought a failing seed
-    // back without costing the near end anything a player can see.
-    near: { id: 'building', min: 24, max: 26.5 },
+    // The far end 2.5 m past the near, from 4 m and 6 before it (issue #241):
+    // the slide's chute has a 75 m rideable ceiling (length is gradient — see
+    // slide/plan.ts), and every time the rides re-solve, the seeds whose pit
+    // rolled the far end of the ring are the ones whose every solvable route
+    // comes out 80-90 m — the chute detours round whatever the cruiser grew
+    // between castle and pit. Each 1.5 m off the relation's far end has bought
+    // a failing seed back without costing the near end anything a player can
+    // see.
+    near: { id: 'building', min: BALL_PIT_REACH + 17.45, max: BALL_PIT_REACH + 19.95 },
+    // The floor 3 cm under the lawn at least, and the kerb 2 cm over it: the
+    // margins the 6 m pit had on the worst of the sixteen parks (park 2, the
+    // lawn 0.29 m under the middle's level).
+    level: {
+      from: BALL_PIT_WALL_FOOT_RADIUS,
+      to: BALL_PIT_FLOOR_RADIUS,
+      under: BALL_PIT_DEPTH - 0.03,
+      over: BALL_PIT_RIM_TOP - BALL_PIT_DEPTH - 0.02,
+    },
   },
   // The Land Hotel (issue #236, Eleri's own spec): a crystal tower CLOSE TO
   // THE CASTLE — the near relation is her requirement verbatim. Fifty
