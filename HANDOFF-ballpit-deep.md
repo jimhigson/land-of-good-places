@@ -84,9 +84,28 @@ Branch `feat/ballpit-deep` off main 71a5ec645 (#909 squash-merged). Worktree
   failure at 0.15 kg is #907 (thrown out in the chute); 0.06 kg also CLIPped
   once on park 15 (legs 0.112 into the floor).
 
+## Done (14 Dec, night) — 5f34aca17, c5a4a54de
+
+- BALL_MASS back to 0.06: the 0.15 kg "fix" was confounded (mass changed
+  without the pull). The 30 fps ball blast does not recur with the at-rest heap.
+- **Heap stacked as balls stack** (`layPile`): hex first layer, each layer
+  over the hollows, a spot taken only on three present (and, for layer 1,
+  firm) balls; dome by `domeLift` (DOME_STEP 1.8): 4 deep in the middle 2 m,
+  1.93 m top. Laid at rest: nothing settles at boot.
+- **Rapier root cause**: bodies slept before their first step have no
+  contacts; woken, balls fall through each other. Now created awake and slept
+  after 2 updates (`restAll`, REST_AFTER_UPDATES).
+- **Parks 0/5/9 (slide legs in the pit)**: `flush()` steps with the first lay
+  (balls inside legs) and fitToWorld kept their speed; let lie, the whole heap
+  moved up to 1.5 m. fitToWorld now zeroes linvel/angvel: <= 6 mm on 0/2/5/9.
+- `check:ball-pit` (renamed from -kick, in shard 2, parsed, chain-coverage
+  exit 0): part 0 heap still + control; red with the speed kept (42.6 mm, park
+  5). Kick landing measured at 3 s (mid-air at 1.5 s): 3.2-7.9 m, KICK 5/8 kept.
+- Invariant: `restsOnThree` clause + per-ball 2 mm lift control.
+
 ## Next
-- land2 (0.15 kg, 16 x 30/60/120) -> landing.ts comments; validate:parks;
-  quiet step-cost run -> BALL_PIT_COUNT doc; served-cull-audit on park 5;
-  ball-pit.mts walk in/out; kick check + invariant again at 0.15 kg;
+- land3 (scratchpad bp/deep/land3, 16 x 30/60/120) -> landing.ts comments;
+  quiet step-cost run -> BALL_PIT_COUNT doc (stale: says one layer);
+  served-cull-audit; ball-pit.mts walk in/out; validate:parks;
   pnpm run check, test:procgen; screenshots; PR; preview; report.
 - Old worktree bigger-ballpit: remove after its check (final2) ends.
