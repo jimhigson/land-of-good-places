@@ -953,8 +953,9 @@ const LEAN_RESOLUTION = (0.05 * Math.PI) / 180;
  *
  * Next to nothing is what nearly every beat gets (see {@link leanFor}): the
  * search takes an eye that needs no lean before one that does (see
- * {@link LEAN_BANDS}), and on the sixteen checked-in parks 48 of 64 trackside
- * beats lean under half a degree and the most any leans is 7.0°. This is the most a beat
+ * {@link LEAN_BANDS}), and on the sixteen checked-in parks 60 of 64 trackside
+ * beats lean under half a degree and the most any leans is 4.8° (park 14's
+ * beat 1; `pnpm run measure:slide-upright`, 14 December). This is the most a beat
  * may need, for the moment she passes nearest under the eye. Ten degrees is
  * well inside what reads as the camera being *held* rather than *dropped* — a
  * horizon sloping like a hillside, not a wall running up the side of the
