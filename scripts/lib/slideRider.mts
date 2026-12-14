@@ -97,6 +97,15 @@ export async function slideRider(
   let ridingNow = false;
   /** Frames of the ride after the mouth, her body in the air over the ball pit. */
   let flightFrames = 0;
+  /** Flight frames on the landing shot; on anything else (a cut away); with her hidden; the nearest the lens came, m. */
+  let landingFrames = 0;
+  let landingCutAway = 0;
+  let landingBlocked = 0;
+  let landingNearest = Infinity;
+  /** All of her (head and body) as a share of the frame, every {@link LANDING_PIXEL_EVERY} landing frames. */
+  const landingShares: number[] = [];
+  /** A fifth of a second at 60 Hz. */
+  const LANDING_PIXEL_EVERY = 12;
   building.onRideChange = (riding) => {
     ridingNow = riding;
     player.group.visible = !riding || building.playerStaysVisible;
@@ -260,6 +269,13 @@ export async function slideRider(
    */
   interface Shot {
     readonly kind: 'chase' | 'trackside';
+    /**
+     * Taken while she flies out of the mouth into the balls, on the landing
+     * shot — where the balls close over her body as they slow her, so she is
+     * held to reading as all of her rather than as her body (see the landing
+     * clause).
+     */
+    readonly landing: boolean;
     /** Which beat of the shot plan this was taken during. */
     readonly beat: number;
     /** Which ridden frame it was taken on. */
@@ -645,6 +661,52 @@ export async function slideRider(
     // physics throws her; every clause below is about her on the chute.
     if ((building as unknown as { slideBody: { out: boolean } }).slideBody.out) {
       flightFrames += 1;
+      // **And the landing is watched, on the landing shot, until she is handed
+      // back** (Jim, 14 December 2026: she has to be seen shooting out into the
+      // balls and being slowed by them). The last shot, trackside, on every
+      // frame — no cut away — with nothing between the lens and her, and its
+      // picture held to the same which-way-up and roll clauses as the chute's:
+      // it is recorded into the same frame-by-frame lists below.
+      const landingShot = building.slideShots.shots[building.slideShots.shots.length - 1];
+      const flightShot = building.slideShots.liveShot;
+      const flightCamera = building.rideCameraNow;
+      if (!flightShot || flightShot !== landingShot || flightShot.kind !== 'trackside' || !flightCamera) {
+        landingCutAway += 1;
+        continue;
+      }
+      const flightBeat = building.slideShots.shots.indexOf(flightShot);
+      landingFrames += 1;
+      (flightCamera as { updateMatrixWorld(force: boolean): void }).updateMatrixWorld(true);
+      (flightCamera as { getWorldPosition(v: Vector3): Vector3 }).getWorldPosition(eyeAt);
+      shotEye.push(eyeAt.clone());
+      shotAim.push(new Vector3(0, 0, -1).applyQuaternion((flightCamera as { quaternion: never }).quaternion));
+      shotTurn.push(
+        (flightCamera as { getWorldQuaternion(q: import('three').Quaternion): import('three').Quaternion })
+          .getWorldQuaternion(new Quaternion()),
+      );
+      shotBeat.push(flightBeat);
+      shotIsTrackside.push(true);
+      player.model.body.getWorldPosition(bodyAt);
+      const toBody = bodyAt.clone().sub(eyeAt);
+      const reach = toBody.length();
+      landingNearest = Math.min(landingNearest, reach);
+      if (reach > 1e-4) {
+        sightLine.set(eyeAt, toBody.normalize());
+        sightLine.far = reach;
+        const hit = sightLine.intersectObjects(occluders, true)[0];
+        if (hit && !isDescendantOf(hit.object, player.model.root)) landingBlocked += 1;
+      }
+      // Sampled as the chute's trackside frames are, and counted as samples of
+      // the landing shot's beat: its stretch of chute is only the last few
+      // metres, too short to be sure of a sample of its own (see FIRST_LOOK),
+      // and her flight is the shot's point.
+      if (landingFrames % LANDING_PIXEL_EVERY === 1) {
+        scene.updateMatrixWorld(true);
+        const pixels = shoot(flightCamera as never, occluders, player.model as never);
+        landingShares.push((pixels.bodyPixels + pixels.headPixels) / pixels.framePixels);
+        shots.push({ kind: 'trackside', landing: true, beat: flightBeat, frame: ridingFrames + landingFrames, ...pixels });
+        beatsSampled.add(flightBeat);
+      }
       continue;
     }
 
@@ -758,7 +820,7 @@ export async function slideRider(
       // aim; this asks again rather than assuming so.
       (liveCamera as { updateMatrixWorld(force: boolean): void }).updateMatrixWorld(true);
       const pixels = shoot(liveCamera as never, occluders, player.model as never);
-      shots.push({ kind: liveShot.kind, beat, frame: ridingFrames, ...pixels });
+      shots.push({ kind: liveShot.kind, landing: false, beat, frame: ridingFrames, ...pixels });
       beatsSampled.add(beat);
     }
 
@@ -838,7 +900,8 @@ export async function slideRider(
     );
   }
 
-  const trackside = shots.filter((s) => s.kind === 'trackside');
+  const trackside = shots.filter((s) => s.kind === 'trackside' && !s.landing);
+  const landed = shots.filter((s) => s.landing);
   const chase = shots.filter((s) => s.kind === 'chase');
 
   const complaints: string[] = [];
@@ -853,8 +916,28 @@ export async function slideRider(
   const voids: string[] = [];
 
   process.stderr.write(
-    `  flying from the mouth into the ball pit: ${flightFrames} frames, not measured by the chute clauses\n`,
+    `  flying from the mouth into the ball pit: ${flightFrames} frames, measured by the landing clauses: ` +
+      `${landingFrames} on the landing shot, ${landingCutAway} cut away from it, ${landingBlocked} with something ` +
+      `between the lens and her; nearest the lens came ${landingNearest.toFixed(1)} m; all of her ` +
+      `${landingShares.length ? `${(Math.min(...landingShares) * 100).toFixed(2)}-${(Math.max(...landingShares) * 100).toFixed(2)}%` : 'never sampled'} ` +
+      `of the frame\n`,
   );
+  if (flightFrames === 0) {
+    voids.push('she never flew out of the mouth, so the landing shot was never watched');
+  }
+  if (landingCutAway > 0) {
+    complaints.push(
+      `the picture left the landing shot on ${landingCutAway} of ${flightFrames} frames of her flight into ` +
+        'the balls, before she was handed back — the landing has to be watched to the end on the one shot ' +
+        '(`slide/cameras.ts`, `ridersLanding`)',
+    );
+  }
+  if (landingBlocked > 0) {
+    decisions.push(
+      `the chute or the castle stands between the landing shot's lens and her on ${landingBlocked} of ` +
+        `${landingFrames} frames of her flight into the balls`,
+    );
+  }
   // Coverage first: a sweep that did nothing must not pass.
   if (ridingFrames < 60) {
     complaints.push(
@@ -1078,6 +1161,20 @@ export async function slideRider(
     complaints.push(
       `beats ${neverSampled.join(', ')} were never sampled, so nothing below proves anything ` +
         'about them — the sampling interval has grown too coarse for the beats',
+    );
+  }
+
+  // **She reads on the landing shot, all of her.** Out of the mouth the balls
+  // close over her body as they slow her — that is the landing working — so
+  // here it is all of her, head and body, that is held to the floor: she is
+  // seen, in the balls, on every sample until she is handed back.
+  const unseenLanding = landed.filter((s) => (s.headPixels + s.bodyPixels) / s.framePixels < TRACKSIDE_BODY_FLOOR);
+  if (unseenLanding.length > 0) {
+    const worst = unseenLanding.reduce((a, b) => (b.headPixels + b.bodyPixels < a.headPixels + a.bodyPixels ? b : a));
+    decisions.push(
+      `the child is ${(((worst.headPixels + worst.bodyPixels) / worst.framePixels) * 100).toFixed(2)}% of the ` +
+        `frame on the landing shot (frame ${worst.frame}), against ${(TRACKSIDE_BODY_FLOOR * 100).toFixed(2)}% ` +
+        `required — ${unseenLanding.length} of ${landed.length} landing samples are under it`,
     );
   }
 
