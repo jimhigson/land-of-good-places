@@ -32,7 +32,16 @@ Instrument controls (park 0 unchanged since 08914aa11):
 - seed 0's dropped pin (75.2, 41.8)→(-43.4, 51.2): 3.88/3.90 both out, no bite
   — as 08914aa11 said.
 
+## Scan A (stream 7777: 3203 routes of 3500 draws, longest 201.9 m, top 150)
+
+No route bites all three. Closest (in / no-hop / no-clear / both, 1/60 / 1/30):
+- 174.5 m (88.60, 22.25)→(-49.92, -25.54): 4.03/4.07; 4.38/4.40; 4.23/4.23; 4.58/4.60 — no-clear green.
+- 185.9 m (88.63, 22.88)→(-59.53, 2.26): 4.07/4.07; 4.32/4.33; 4.27/4.27; 4.62/4.60.
+- FINDING (not this ticket): 189.7 m (-77.83, -33.75)→(69.68, 53.46) is 4.43 s
+  with BOTH fixes in (no-clear 4.67) — a slow dash the check's own draws miss.
+
 ## Status
 
-- [ ] candidate search on park 5 (scan A: stream 7777, 3500 draws, top 150)
+- [x] scan A — nothing
+- [ ] scans on streams 1-4 (3500 draws, top 250 each)
 - [ ] pin in the file, real check green + 3 controls red
