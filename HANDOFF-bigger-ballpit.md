@@ -201,6 +201,22 @@ it in whenever it moves; once #895 is on main, merge main). Do not push to
       branch.
     - Needs a root cause; time-box it to about an hour.
 
+## 14 Dec, about 12:30
+
+- **Parks 3 and 5 re-solved** under the race-camera invariants (df39b5188).
+  - Park 3: restart 2. Park 5: restart 7.
+  - Rides (bp/face-rides): 3 lands at 5.28 m (60 fps) and 5.80 m (120 fps); 5 lands at 5.84 / 5.41 m. Pit radius 8.
+  - Seed 15 is still solving at restart 30 or later, in the side worktree.
+- **New park 5:** check:rail-race 0 (eye 0.395), slide-rider 0, pet-slide 0, hotel 0, stall-accommodate 0.
+- **solids-line fix** (helper, check-only) cherry-picked as f9d4e2678. Exit 0 on both park 5s.
+- **tap-dash pin** for the new park 5 brought in as fc59b2a2d. The controls go red, all three.
+- **check:exits went RED on the new park 5.** Off-the-lattice put-downs landed inside the hotel's spire-a crystal and inside the Reptile House's head, two hollow drawn meshes.
+  - FIX 0bbdfc4f8. `Physics.shellRound` uses ray parity, per solid, along 6 skewed rays; 5 of 6 odd means inside. `putDown` refuses any spot whose middle is inside a shell.
+  - The hotel tower is now one solid per piece. Merged, its parity was unreliable: 62 of 8450 sweep put-downs were left inside, against 0 split.
+  - Independent control instrument: `scripts/tmp-probe/drawn.mts` (three.js parity on drawn meshes; SHELL_OFF=1 is the control).
+- **Filed:** #914 (solids side findings) and #915 (east-side tap-dash).
+- **TODO after the put-down change:** test:procgen, validate:parks on all 16 (putDown feeds the invariants), check:exits, check:hotel, check:reptile-house, check:solids, check:solids-park, then the full check.
+
 ## Next
 
 1. Finish the above. Then a local full `check` + `test:procgen`, push, and get
