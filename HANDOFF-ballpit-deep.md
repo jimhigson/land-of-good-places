@@ -66,7 +66,27 @@ Branch `feat/ballpit-deep` off main 71a5ec645 (#909 squash-merged). Worktree
   BallPit laid without the world). Mutations proved red: no fitToWorld,
   DOME_RISE 0, 600 balls.
 
+## Done (14 Dec, evening) — b15a9cb67
+
+- Invariant committed (13874d199).
+- `check:ball-pit-kick` (scripts/check-ball-pit-kick.mts), in `check:shard-2`
+  (parsed). Park 5: 27 kicked, 21 rose 1 m, furthest 4.8 m; control on the
+  lawn 0 rose, leg 0. Red with a dead kick (exit 1). KICK_HIGH 3 = the whole
+  column: kicking only what is under her waist sent 2 of 22 up.
+- **Ball blast at 30 fps** (park 14, slide-ride --fps=30): balls pinned under
+  her 10 kg pieces thrown at 59/93 m/s, 112 out of the bowl. Not her guard, not
+  look-ahead: solver mass ratio. 8 solver iterations still 38 m/s. Balls
+  0.06 -> 0.15 kg (BALL_MASS): none over 15 m/s. launch-hunt.mts got BALL
+  BLAST (>25 m/s) and `--ball-mass=`.
+- Landing table land1 (0.06 kg): 60/120 all 32 land in, longest 11.8 m (was
+  13.0). 30 fps: parks 0 and 8 thrown out in the chute = #907 (open, predates).
+- Hunts at 30 fps (rides=6 rng=3, parks 14 2 1 15 13): every remaining
+  failure at 0.15 kg is #907 (thrown out in the chute); 0.06 kg also CLIPped
+  once on park 15 (legs 0.112 into the floor).
+
 ## Next
-- Commit invariant; landing table (16 parks x 60/120, and 30); validate:parks;
-  cull-audit ceilings (more balls on screen); frame time in a browser; kick
-  check; screenshots; PR; preview.
+- land2 (0.15 kg, 16 x 30/60/120) -> landing.ts comments; validate:parks;
+  quiet step-cost run -> BALL_PIT_COUNT doc; served-cull-audit on park 5;
+  ball-pit.mts walk in/out; kick check + invariant again at 0.15 kg;
+  pnpm run check, test:procgen; screenshots; PR; preview; report.
+- Old worktree bigger-ballpit: remove after its check (final2) ends.
