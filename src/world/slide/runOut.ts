@@ -23,33 +23,37 @@
  *
  * ### Its shape
  *
- * From the last point of the solved chute outside the rim's outer edge, the
- * chute follows its own plan line to its old mouth and then straight on the
- * way it pointed, and comes down as one smooth curve (a cubic Hermite in the
- * pit's own up): leaving the solved chute at its height and slope, and
- * arriving level with its floor {@link RUN_OUT_LIP} over the pit's floor, for
- * a lip {@link RUN_OUT_LEVEL} long. Over
- * the rim it must stay {@link RIM_AIR} clear of the rim's top, and nowhere may
- * it be steeper than {@link RUN_OUT_STEEPEST}, so she can walk up it.
+ * The chute keeps its solved line — the very curve `SlideRide` sweeps through
+ * the solved points, not the chords between them — to its old mouth and then
+ * straight on the way it pointed; and its solved height until, somewhere
+ * after the last solved point outside the rim (or a few points before it),
+ * it starts down in one smooth curve (a cubic Hermite in the pit's own up),
+ * leaving at the solved chute's height and slope there and arriving level,
+ * its floor {@link RUN_OUT_LIP} over the pit's floor, for a lip
+ * {@link RUN_OUT_LEVEL} long. Every vertex of the trough it draws must pass
+ * {@link RIM_AIR} over the rim's top and the bowl's sloping inside, and
+ * nowhere may it be steeper than {@link RUN_OUT_STEEPEST}, so she can walk up
+ * it.
  *
- * **How far on, decided and backtracked over**: as far as the landing allows
- * first — the mouth must keep `SLIDE_LANDING_RUN` of pit ahead of it
- * (`theSlideMouthHasRoomToLand`), and every metre it goes on makes the curve
- * gentler — then a quarter-metre less at a time, down to stopping where it
- * stopped. If no length clears the rim at a slope she can climb, the solved
- * chute is left exactly as it was, and `theSlideRunsOutOnThePitFloor` in
- * `test/procgen/invariants.ts` says so with the numbers.
+ * **Searched, as procgen is**: which point it may leave the solved chute
+ * after, how far on it runs — from as far as the landing allows (the mouth
+ * must keep `SLIDE_LANDING_RUN` of pit ahead of it,
+ * `theSlideMouthHasRoomToLand`) down to not at all — and where it starts down,
+ * every {@link DOWN_STEP}. Of those that clear, the gentlest. If none does,
+ * the solved chute is left exactly as it was, and
+ * `theSlideRunsOutOnThePitFloor` in `test/procgen/invariants.ts` says so with
+ * the numbers.
  *
- * At her speed out of the chute (10 m/s or so) the curve's top is far sharper
- * than the planet's pull can hold her to, so she leaves the floor where it
- * tips down and flies over the run-out into the balls, as she flew out of the
- * old mouth; it is a ride's end to come down, and a slope to walk up.
+ * She rides it down: at 6-10 m/s the curve's top is gentle enough to hold
+ * her, and she reaches the lip on the pit's floor and goes on into the balls
+ * at floor level, which stop her within about 1.3-3.5 m of the lip
+ * (`scripts/physics/slide-ride.mts`, 16 parks at 60 and 120 fps).
  *
  * **This module deliberately reaches nothing seeded**, like `landing.ts`: the
  * pit comes in as an argument, so a test can import it before the seed is set.
  */
 import { Vector3 } from 'three';
-import { PROFILE, troughFloorAt } from '../building/SlideRide';
+import { PROFILE, chuteCurve, troughFloorAt } from '../building/SlideRide';
 
 /** The pit the chute runs out into, in the world. */
 export interface RunOutPit {
@@ -92,6 +96,8 @@ const DOWN_STEP = 0.1;
 const EARLIER_STARTS = 3;
 /** How far apart the run-out's points are laid, metres: the solved chute's are about 0.9. */
 const LAID_EVERY = 0.3;
+/** How finely the solved chute's own curve is read, metres. */
+const READ_EVERY = 0.05;
 /**
  * The level lip at its end, metres: the step she takes onto the slide. Without
  * it the chute's curve ends along its last chord, 17° down on park 2.
@@ -134,27 +140,86 @@ export function runOutOntoPitFloor(solved: readonly Vector3[], pit: RunOutPit): 
   const left = (why: string): RunOut => ({ points: solved.map((p) => p.clone()), runOn: Number.NaN, length: 0, steepest: 0, refused: why });
   if (n < 3) return left(`the chute has ${n} points`);
 
-  // Each point as (along the pit's plane, height over the grass at the middle).
-  const flat = solved.map((p) => {
+  /** A point as (along the pit's plane from its middle, height over the grass at the middle). */
+  const flatten = (p: Vector3): { across: Vector3; h: number } => {
     const d = p.clone().sub(middle);
     const h = d.dot(up);
     return { across: d.addScaledVector(up, -h), h };
-  });
-  const out = (i: number): number => flat[i]!.across.length();
+  };
 
-  // The last solved point outside the rim's outer edge: the nearest the run-out may start.
+  // The last solved point outside the rim's outer edge: the nearest the run-out may leave it after.
   let nearest = n - 1;
-  while (nearest > 0 && out(nearest) < pit.rimOuter) nearest -= 1;
-  if (nearest === n - 1) return left(`the solved mouth stands ${out(n - 1).toFixed(2)} m from the pit's middle, outside its rim`);
+  while (nearest > 0 && flatten(solved[nearest]!).across.length() < pit.rimOuter) nearest -= 1;
+  if (nearest === n - 1) return left(`the solved mouth stands ${flatten(solved[n - 1]!).across.length().toFixed(2)} m from the pit's middle, outside its rim`);
   if (nearest === 0) return left('the whole chute is inside the rim');
+  const earliest = Math.max(1, nearest - EARLIER_STARTS);
 
-  // The way the mouth points, in the pit's plane.
-  const way = flat[n - 1]!.across.clone().sub(flat[n - 2]!.across);
+  // The solved chute's own curve, read every few centimetres from the earliest
+  // point it may be left at: where it runs, and how high.
+  const curve3 = chuteCurve(solved);
+  const total = curve3.getLength();
+  const lengths = curve3.getLengths(Math.max(n * 8, Math.ceil(total / READ_EVERY)));
+  const fractionOf = (p: Vector3): number => {
+    // The knot's own arc fraction: the curve passes through it.
+    let best = 0;
+    let bestD = Infinity;
+    for (let k = 0; k <= lengths.length - 1; k += 1) {
+      const d = curve3.getPoint(k / (lengths.length - 1)).distanceToSquared(p);
+      if (d < bestD) {
+        bestD = d;
+        best = k / (lengths.length - 1);
+      }
+    }
+    return best;
+  };
+  const startU = fractionOf(solved[earliest]!);
+  const samples = Math.max(2, Math.ceil(((1 - startU) * total) / READ_EVERY));
+  const read: { across: Vector3; h: number; s: number }[] = [];
+  for (let k = 0; k <= samples; k += 1) {
+    const f = flatten(curve3.getPoint(startU + ((1 - startU) * k) / samples));
+    const s = k === 0 ? 0 : read[k - 1]!.s + f.across.distanceTo(read[k - 1]!.across);
+    read.push({ ...f, s });
+  }
+  const readEnd = read[read.length - 1]!;
+  const way = readEnd.across.clone().sub(read[read.length - 2]!.across);
   if (way.lengthSq() < 1e-12) return left('the mouth points straight down the pit');
   way.normalize();
+  const endSlope = (readEnd.h - read[read.length - 2]!.h) / Math.max(1e-6, readEnd.s - read[read.length - 2]!.s);
+  /** Where the solved chute runs at `s` metres along (in the pit's plane, from the earliest leave point), and straight on past its mouth. */
+  const readAt = (s: number, target: Vector3): number => {
+    if (s >= readEnd.s) {
+      target.copy(readEnd.across).addScaledVector(way, s - readEnd.s);
+      return readEnd.h + endSlope * (s - readEnd.s);
+    }
+    let lo = 0;
+    let hi = read.length - 1;
+    while (hi - lo > 1) {
+      const mid = (lo + hi) >> 1;
+      if (read[mid]!.s <= s) lo = mid;
+      else hi = mid;
+    }
+    const a = read[lo]!;
+    const b = read[hi]!;
+    const t = (s - a.s) / Math.max(1e-9, b.s - a.s);
+    target.copy(a.across).lerp(b.across, t);
+    return a.h + (b.h - a.h) * t;
+  };
+  const sOf = (i: number): number => {
+    const f = flatten(solved[i]!);
+    let best = 0;
+    let bestD = Infinity;
+    for (const r of read) {
+      const d = r.across.distanceToSquared(f.across);
+      if (d < bestD) {
+        bestD = d;
+        best = r.s;
+      }
+    }
+    return best;
+  };
 
   // The room ahead of the solved mouth, to where she is still in the balls.
-  const mouth = flat[n - 1]!.across;
+  const mouth = readEnd.across;
   const along = mouth.dot(way);
   const disc = along * along - (mouth.lengthSq() - pit.inTheBalls * pit.inTheBalls);
   const room = disc < 0 ? 0 : -along + Math.sqrt(disc);
@@ -162,111 +227,89 @@ export function runOutOntoPitFloor(solved: readonly Vector3[], pit: RunOutPit): 
   // Arriving level, its floor at the lip over the pit's floor.
   const h1 = -pit.depth + RUN_OUT_LIP - troughFloorAt(0);
   const at = new Vector3();
-
-  // Three decisions, searched: where it leaves the solved chute (the last
-  // point outside the rim, or up to {@link EARLIER_STARTS} points before it),
-  // how far on it runs (from as far as the landing allows down to not at
-  // all), and where it starts down — straight on along the solved chute's own
-  // slope from where it leaves it, then down in one smooth curve, so it can
-  // stay up over the rim and come down inside it. Of those that clear the rim
-  // and the bowl, the gentlest: she walks up it.
-  let because = '';
-  let best: RunOut | null = null;
   const tangent = new Vector3();
   const right = new Vector3();
   const frameUp = new Vector3();
   const vertex = new Vector3();
   const steepestGrade = Math.tan((RUN_OUT_STEEPEST * Math.PI) / 180);
-  for (let from = nearest; from >= Math.max(1, nearest - EARLIER_STARTS); from -= 1) {
-  // The plan line from there to the mouth, then on the way the mouth points.
-  const plan: Vector3[] = [];
-  const arc: number[] = [];
-  for (let i = from; i < n; i += 1) {
-    plan.push(flat[i]!.across);
-    arc.push(i === from ? 0 : arc[arc.length - 1]! + flat[i]!.across.distanceTo(flat[i - 1]!.across));
-  }
-  const toMouth = arc[arc.length - 1]!;
-  const spacing = toMouth / (n - 1 - from);
-  const planAt = (s: number, target: Vector3): Vector3 => {
-    if (s >= toMouth) return target.copy(mouth).addScaledVector(way, s - toMouth);
-    let k = 1;
-    while (k < arc.length - 1 && arc[k]! < s) k += 1;
-    const t = (s - arc[k - 1]!) / Math.max(1e-9, arc[k]! - arc[k - 1]!);
-    return target.copy(plan[k - 1]!).lerp(plan[k]!, t);
-  };
-  // Leaving the solved chute at its height and its slope there.
-  const h0 = flat[from]!.h;
-  const m0 = (flat[from]!.h - flat[from - 1]!.h) / Math.max(1e-6, flat[from]!.across.distanceTo(flat[from - 1]!.across));
-
   const runOns = [longest];
   for (let runOn = Math.floor(longest / RUN_ON_STEP) * RUN_ON_STEP; runOn >= -1e-9; runOn -= RUN_ON_STEP) if (runOn < longest - 1e-6) runOns.push(Math.max(0, runOn));
-  for (const runOn of runOns) {
-    const length = toMouth + runOn;
-    const curve = length - RUN_OUT_LEVEL;
-    for (let down = 0; down < curve - spacing; down += DOWN_STEP) {
-      const tried = `running on ${runOn.toFixed(2)} m past the solved mouth, starting down ${down.toFixed(2)} m in`;
-      const top = h0 + m0 * down;
-      const span = curve - down;
-      // A smooth curve's steepest is half as steep again as its average: not worth measuring past that.
-      if ((1.5 * (top - h1)) / span > steepestGrade * 1.05) {
-        because = `${tried}, it drops ${(top - h1).toFixed(2)} m in ${span.toFixed(2)} m, steeper than ${RUN_OUT_STEEPEST}°`;
-        break;
-      }
-      // Nor past one no gentler than the gentlest that has cleared already.
-      if (best && (Math.atan((1.5 * (top - h1)) / span) * 180) / Math.PI > best.steepest + 1) continue;
-      const height = (s: number): number => {
-        if (s >= curve) return h1;
-        if (s <= down) return h0 + m0 * s;
-        const u = (s - down) / span;
-        const u2 = u * u;
-        const u3 = u2 * u;
-        return (2 * u3 - 3 * u2 + 1) * top + (u3 - 2 * u2 + u) * span * m0 + (-2 * u3 + 3 * u2) * h1;
-      };
-      // Every 5 cm: the drawn trough over the rim and the bowl's slope, and how steep.
-      let steepest = 0;
-      let fault = '';
-      for (let s = 0; s <= length + 1e-9 && !fault; s += 0.05) {
-        const a = Math.max(0, s - 0.05);
-        const b = Math.min(length, s + 0.05);
-        steepest = Math.max(steepest, (Math.atan(Math.abs(height(b) - height(a)) / (b - a)) * 180) / Math.PI);
-        // The chute's frame there, as `SlideRide` sweeps it: right is level in the world.
-        const p = middle.clone().add(planAt(s, at)).addScaledVector(up, height(s));
-        const q = middle.clone().add(planAt(b, at)).addScaledVector(up, height(b));
-        const p0 = middle.clone().add(planAt(a, at)).addScaledVector(up, height(a));
-        tangent.copy(q).sub(p0).normalize();
-        right.crossVectors(tangent, WORLD_UP).normalize();
-        frameUp.crossVectors(right, tangent).normalize();
-        for (const [across, upward] of PROFILE) {
-          vertex.copy(p).addScaledVector(right, across).addScaledVector(frameUp, upward).sub(middle);
-          const over = vertex.dot(up);
-          const r = vertex.addScaledVector(up, -over).length();
-          const bowl = bowlAt(pit, r);
-          if (over < bowl + RIM_AIR) {
-            fault = `its trough passes ${(over - bowl).toFixed(2)} m over the ${r > pit.rimInner ? "rim's top" : "bowl's slope"} ${r.toFixed(2)} m out (${RIM_AIR} owed)`;
-            break;
+
+  let because = '';
+  let best: RunOut | null = null;
+  for (let from = nearest; from >= earliest; from -= 1) {
+    const s0 = sOf(from);
+    for (const runOn of runOns) {
+      const end = readEnd.s + runOn;
+      const curve = end - RUN_OUT_LEVEL;
+      for (let down = s0; down < curve - LAID_EVERY; down += DOWN_STEP) {
+        const tried = `left after the solved point ${(readEnd.s - s0).toFixed(2)} m before its mouth, running on ${runOn.toFixed(2)} m, starting down ${(down - s0).toFixed(2)} m after it`;
+        const top = readAt(down, at);
+        const m0 = (readAt(down + 0.01, at) - top) / 0.01;
+        const span = curve - down;
+        // A smooth curve's steepest is half as steep again as its average: not worth measuring past that.
+        const roughly = (1.5 * (top - h1)) / span;
+        if (roughly > steepestGrade * 1.05) {
+          because = `${tried}, it drops ${(top - h1).toFixed(2)} m in ${span.toFixed(2)} m, steeper than ${RUN_OUT_STEEPEST}°`;
+          break;
+        }
+        // Nor past one no gentler than the gentlest that has cleared already.
+        if (best && (Math.atan(roughly) * 180) / Math.PI > best.steepest + 1) continue;
+        const height = (s: number): number => {
+          if (s >= curve) return h1;
+          if (s <= down) return readAt(s, at);
+          const u = (s - down) / span;
+          const u2 = u * u;
+          const u3 = u2 * u;
+          return (2 * u3 - 3 * u2 + 1) * top + (u3 - 2 * u2 + u) * span * m0 + (-2 * u3 + 3 * u2) * h1;
+        };
+        const place = (s: number, target: Vector3): Vector3 => {
+          const h = height(s);
+          readAt(s, target);
+          return target.add(middle).addScaledVector(up, h);
+        };
+        // Every 5 cm from where it leaves the solved points: the drawn trough over the rim and the bowl's slope, and how steep.
+        let steepest = 0;
+        let fault = '';
+        const p = new Vector3();
+        const q = new Vector3();
+        const p0 = new Vector3();
+        for (let s = s0; s <= end + 1e-9 && !fault; s += 0.05) {
+          const a = Math.max(s0, s - 0.05);
+          const b = Math.min(end, s + 0.05);
+          steepest = Math.max(steepest, (Math.atan(Math.abs(height(b) - height(a)) / (b - a)) * 180) / Math.PI);
+          // The chute's frame there, as `SlideRide` sweeps it: right is level in the world.
+          place(s, p);
+          tangent.copy(place(b, q)).sub(place(a, p0)).normalize();
+          right.crossVectors(tangent, WORLD_UP).normalize();
+          frameUp.crossVectors(right, tangent).normalize();
+          for (const [across, upward] of PROFILE) {
+            vertex.copy(p).addScaledVector(right, across).addScaledVector(frameUp, upward).sub(middle);
+            const over = vertex.dot(up);
+            const r = vertex.addScaledVector(up, -over).length();
+            const bowl = bowlAt(pit, r);
+            if (over < bowl + RIM_AIR) {
+              fault = `its trough passes ${(over - bowl).toFixed(2)} m over the ${r > pit.rimInner ? "rim's top" : "bowl's slope"} ${r.toFixed(2)} m out (${RIM_AIR} owed)`;
+              break;
+            }
           }
         }
-      }
-      if (!fault && steepest > RUN_OUT_STEEPEST) fault = `it is ${steepest.toFixed(1)}° at its steepest (${RUN_OUT_STEEPEST}° at most)`;
-      if (fault) {
-        because = `${tried}, ${fault}`;
-        continue;
-      }
-      if (best && best.steepest <= steepest) continue;
+        if (!fault && steepest > RUN_OUT_STEEPEST) fault = `it is ${steepest.toFixed(1)}° at its steepest (${RUN_OUT_STEEPEST}° at most)`;
+        if (fault) {
+          because = `${tried}, ${fault}`;
+          continue;
+        }
+        if (best && best.steepest <= steepest) continue;
 
-      // Laid as points {@link LAID_EVERY} apart, close enough that the curve
-      // through them is the one measured here, and one more at the end of the
-      // level lip.
-      const count = Math.max(2, Math.ceil(curve / LAID_EVERY));
-      const points = solved.slice(0, from + 1).map((p) => p.clone());
-      for (let k = 1; k <= count + 1; k += 1) {
-        const s = k <= count ? (curve * k) / count : length;
-        planAt(s, at);
-        points.push(middle.clone().add(at).addScaledVector(up, height(s)));
+        // Laid as points {@link LAID_EVERY} apart along the solved curve and
+        // on, close enough that the curve through them is the one measured
+        // here, and one more at the end of the level lip.
+        const count = Math.max(2, Math.ceil((curve - s0) / LAID_EVERY));
+        const points = solved.slice(0, from + 1).map((v) => v.clone());
+        for (let k = 1; k <= count + 1; k += 1) points.push(place(k <= count ? s0 + ((curve - s0) * k) / count : end, new Vector3()));
+        best = { points, runOn, length: end - s0, steepest, refused: null };
       }
-      best = { points, runOn, length, steepest, refused: null };
     }
-  }
   }
   if (best) return best;
   return left(because || `no room to run on (${room.toFixed(2)} m of pit ahead of the mouth)`);
