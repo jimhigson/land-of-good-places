@@ -34,7 +34,8 @@
  *    (out of the pit, the heap in front of her beyond the rim). The park must
  *    offer no kick there, and the kick pressed anyway must send no ball up and
  *    swing no leg — or the instrument in 1 was measuring the heap settling, or
- *    her walk, and not the kick.
+ *    her walk, and not the kick. Pressed once the heap is at rest again, as it
+ *    was for 1: the balls 1 sent are not what it is asking about.
  * 3. **Strays go home onto a heap still moving, and it stays a heap.** With
  *    her {@link AWAY_FROM_PIT} m off, every ball in the bowl is set moving at
  *    up to {@link STIR} m/s, as a child of the crowd wading through it does,
@@ -80,6 +81,8 @@ const STILL = 0.01;
 const LIFT = 0.3;
 const LIFT_SEEN = 0.2;
 
+/** The longest the control waits for the kicked heap to come to rest, seconds. */
+const REST_WAIT = 20;
 /** How far off she stands for part 3, metres: past where strays go home (`BallPit`'s 30). */
 const AWAY_FROM_PIT = 40;
 /** How fast the heap is set moving in part 3, at most, m/s: a child wading through it. */
@@ -88,8 +91,14 @@ const STIR = 2.5;
 const STRAYS = 5;
 /** How long part 3 watches, seconds. */
 const SETTLE_FOR = 4;
-/** How far into the floor a ball's bottom may go, metres: a third of a ball. */
-const SUNK = 0.1;
+/**
+ * How far into the floor a ball's bottom may go, metres: its own radius. Past
+ * that its middle is under the floor's top and the floor pushes it out of the
+ * bottom: it has gone through. Pressed in by a stirred heap four deep, a ball
+ * gives up to 101 mm (park 9, the slide's legs in the pit) and lies on it; a
+ * pile slept mid-tumble put one 1280 mm in (parks 2 and 4).
+ */
+const SUNK = BALL_RADIUS;
 /** The fastest a ball of a stirred heap may go, m/s: four times the stir. */
 const STIR_TOP = 4 * STIR;
 
@@ -226,9 +235,23 @@ for (let t = 0; t < 3; t += DT) frame();
 
 // 2. Controls.
 standAt(0, 0, -(BALL_PIT_WALL_INNER_FOOT_RADIUS + 4), 0, 1);
+// From the heap as part 1 had it: at rest. Pressed while the balls part 1
+// sent are still coming down, the control sees them and not the press. The
+// heap is the balls in the bowl: one kicked over the wall can roll down a
+// slope of the lawn for as long as the lawn goes on (park 1: five, still
+// rolling 20 s on, 15 m out), which is not the heap moving.
+const sleepers = (pit as unknown as { bodies: { isSleeping(): boolean }[] }).bodies;
+const heapAwake = (): number => lay().filter((p, i) => Math.hypot(p.x, p.z) <= BALL_PIT_WALL_FOOT_RADIUS && !sleepers[i]!.isSleeping()).length;
+let restedIn = 0;
+while (heapAwake() > 0 && restedIn < REST_WAIT) {
+  frame();
+  restedIn += DT;
+}
+const stillAwake = heapAwake();
 const outside = kickZone();
 const out = player.position.clone().applyMatrix4(toLocal);
-console.log(`2. on the lawn ${(Math.hypot(out.x, out.z)).toFixed(2)} m from the middle, facing the pit: ${outside ? 'a kick OFFERED' : 'no kick offered'}`);
+console.log(`2. on the lawn ${(Math.hypot(out.x, out.z)).toFixed(2)} m from the middle, facing the pit, the heap at rest again ${restedIn.toFixed(1)} s on (${stillAwake} in the bowl awake, ${pit.ballsAwake} in all): ${outside ? 'a kick OFFERED' : 'no kick offered'}`);
+if (stillAwake > 0) failures.push(`${stillAwake} balls in the bowl were still awake ${REST_WAIT} s after part 1's kick: the control could not start from a heap at rest`);
 if (outside) failures.push('standing on the lawn outside the pit, the park offers a kick');
 
 // The same press from there, with her out of the pit: it must kick nothing,
@@ -283,7 +306,7 @@ if (quiet.swing > 0.1) failures.push(`a kick pressed from outside the pit still 
   console.log(
     `3. her ${Math.hypot(her.x, her.z).toFixed(0)} m from the middle, the heap set moving at up to ${STIR} m/s and ${STRAYS} balls put over the wall: ` +
       `${Number.isNaN(homeAt) ? `${pit.ballsAway} still out` : `all home ${homeAt.toFixed(2)} s on`}; in ${SETTLE_FOR} s the deepest a ball went into the floor was ${(sunk * 1000).toFixed(0)} mm ` +
-      `(ball ${sunkBall}; ${SUNK * 1000} mm may), the fastest ${fastest.toFixed(1)} m/s (${STIR_TOP} may), ${pit.ballsAwake} awake at the end`,
+      `(ball ${sunkBall}; ${(SUNK * 1000).toFixed(0)} mm may), the fastest ${fastest.toFixed(1)} m/s (${STIR_TOP} may), ${pit.ballsAwake} awake at the end`,
   );
   if (Math.hypot(her.x, her.z) < 30) failures.push(`she stood ${Math.hypot(her.x, her.z).toFixed(1)} m from the middle for part 3, where strays do not go home: nothing was measured`);
   if (!Number.isFinite(homeAt)) failures.push(`${pit.ballsAway} balls put over the wall were still out ${SETTLE_FOR} s later, with her ${AWAY_FROM_PIT} m off`);

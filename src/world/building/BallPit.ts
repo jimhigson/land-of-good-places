@@ -158,16 +158,25 @@ const _kickDir = /* @__PURE__ */ new Vector3();
  * inside it, a ball with balls on top of it goes nowhere unless they go too —
  * and how it sends them, metres a second: away from her, up, and scattered
  * across. Set by eye and by `check:ball-pit`: a kick 3 m from the middle,
- * into the four-deep heap, sent 43-44 balls, 22-26 of them a metre or more up,
- * the furthest coming down 3.2-7.9 m away (parks 0, 2, 5, 9); kicking only
- * what lay under her waist, 2 of 22 went up a metre.
+ * into the four-deep heap, on all sixteen parks, sends 41-45 balls (26 on
+ * park 9, where the slide's legs stand in the pit), 25-33 of them a metre or
+ * more up, the furthest coming down 3.6-8.0 m away. Kicking only what lay
+ * under her waist, 2 of 22 went up a metre.
+ *
+ * **Up first, then away.** The heap rises in front of her towards the middle,
+ * and it soaks up a kick along the ground: followed ball by ball, the kicked
+ * balls had lost half their way forward in a sixth of a second, into the balls
+ * not kicked, and only the ones that cleared the heap kept going. At a lift of
+ * 8 the furthest came down 2.4 m away on park 14 whether the kick along was 5
+ * or 6.5; at 11 the top of what she kicks clears the heap, 3.6-5.9 m on the
+ * three parks that were shortest.
  */
 const KICK_NEAR = 0.1;
 const KICK_REACH = 1.8;
 const KICK_HALF_WIDTH = 1;
 const KICK_HIGH = 3;
 const KICK_SPEED = 6.5;
-const KICK_LIFT = 8;
+const KICK_LIFT = 11;
 const KICK_SPREAD = 1.5;
 
 /**
