@@ -217,6 +217,16 @@ it in whenever it moves; once #895 is on main, merge main). Do not push to
 - **Filed:** #914 (solids side findings) and #915 (east-side tap-dash).
 - **TODO after the put-down change:** test:procgen, validate:parks on all 16 (putDown feeds the invariants), check:exits, check:hotel, check:reptile-house, check:solids, check:solids-park, then the full check.
 
+## 14 Dec, about 14:00
+
+- **Park 15 in**: restart 32 (8175de102). Rides: 5.53 m at 60 fps, 6.14 m at 120 fps; both in.
+- `validate:parks` on all 16 under the shell rule: exit 0, 16 of 16 accepted.
+- **Shell rule proven red**: rule (s) plus the Reptile head exit (bp/rule-s/mutated.txt). Real `check:exits` exit 0.
+- **Independent sweep**: 53 put-downs inside a shell with the rule off, 0 with it on (bp/drawn/).
+- Side worktrees `-solve` and `-mainref` are removed.
+- **Running now**: the full `check` and `test:procgen` (bp/final/).
+- **PR body draft**: bp/pr-body.md, all sections in. Update the exit codes, head and CI, then run `gh pr edit 909 --body-file`.
+
 ## Next
 
 1. Finish the above. Then a local full `check` + `test:procgen`, push, and get
