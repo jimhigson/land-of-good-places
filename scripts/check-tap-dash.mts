@@ -152,13 +152,9 @@ const PINNED_JOURNEYS: readonly { readonly seed: number; readonly from: { x: num
   },
   {
     seed: 5,
-    from: { x: -87.81115707489968, z: 57.43729780504957 },
-    to: { x: -46.198957177090115, z: -35.491360516121816 },
-    why:
-      'a 193.4 m route (re-found on #906\'s park): 4.17 s door to door at 1/60 and 4.20 s at 1/30; without the hop the moment she is blocked, 4.40 s at both; ' +
-      'without the dash once clear, 4.38 s at 1/60 and 4.40 s at 1/30; without both, 4.72 s / 4.73 s. ' +
-      'NB it replaces the pets-over-the-railway-bridge pin, which no longer routes and which, since the dash fixes of #901, no longer reached the backpack either: ' +
-      'the route clearing it proved (a companion forgetting its route in the backpack) was red/green on main\'s dash code (#901) and is not guarded here',
+    from: { x: 91.93748469394632, z: 21.760575928073376 },
+    to: { x: -50.36787115959573, z: 70.83313716363959 },
+    why: 'PENDING',
   },
   {
     seed: 9,
