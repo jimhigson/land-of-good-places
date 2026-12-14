@@ -25,10 +25,11 @@ import {
   BALL_PIT_RIM_TUBE,
   BALL_PIT_WALL_FOOT_RADIUS,
   BALL_PIT_WALL_HEIGHT,
+  BALL_PIT_WALL_INNER_FOOT_RADIUS,
   BALL_PIT_WALL_SIDES,
   BALL_PIT_WALL_TOP_RADIUS,
 } from './ballPitSize';
-import { LOOSE_GROUPS, type Physics, type RigidBody } from '../../physics/Physics';
+import { LOOSE_GROUPS, type Collider, type Physics, type RigidBody } from '../../physics/Physics';
 import { colliderFor, drawnPieces } from '../../physics/solids';
 import type { Player } from '../../entities/Player';
 
@@ -122,6 +123,32 @@ const COLOURS = [
 const _v = /* @__PURE__ */ new Vector3();
 const _q = /* @__PURE__ */ new Quaternion();
 const _down = /* @__PURE__ */ new Vector3();
+const _sum = /* @__PURE__ */ new Vector3();
+const _up = /* @__PURE__ */ new Vector3();
+const _ahead = /* @__PURE__ */ new Vector3();
+const _right = /* @__PURE__ */ new Vector3();
+/** Her feet, in the pit's frame, for the kick being asked about. */
+const _kickFeet = /* @__PURE__ */ new Vector3();
+/** Her forward, level in the pit's frame, for the kick being asked about. */
+const _kickDir = /* @__PURE__ */ new Vector3();
+
+/**
+ * **A kick** (Jim, 14 December 2026: *"while in the ball pit with balls in
+ * front, the action label should be 'kick balls' and pressing this should
+ * send them flying too"*): which balls it reaches, as a box in front of her
+ * in the pit's frame — from just ahead of her feet to {@link KICK_REACH}
+ * along her facing, {@link KICK_HALF_WIDTH} either side, and up to
+ * {@link KICK_HIGH} over her feet — and how it sends them, metres a second:
+ * away from her, up, and scattered across. Set by eye, so a kick lands most
+ * of what it reaches a few metres off and sends the ones by the rim over it.
+ */
+const KICK_NEAR = 0.1;
+const KICK_REACH = 1.8;
+const KICK_HALF_WIDTH = 1;
+const KICK_HIGH = 1.4;
+const KICK_SPEED = 6;
+const KICK_LIFT = 5;
+const KICK_SPREAD = 1.5;
 
 /**
  * The pit of balls the ginormous slide lands in.
@@ -158,7 +185,11 @@ export class BallPit {
   private readonly away = new Uint8Array(BALL_PIT_COUNT);
   private awayCount = 0;
   private physics: Physics | null = null;
+  /** The bowl's own solids, its floor and its wall: what a ball is laid against, not kept out of ({@link fitToWorld}). */
+  private readonly bowl: Collider[] = [];
   private bodies: RigidBody[] = [];
+  /** How many kicks there have been: each one's scatter is its own, and the same on every run ({@link kick}). */
+  private kicks = 0;
   /** Body handle to ball index, for the bodies the engine says are awake. */
   private readonly ballOf = new Map<number, number>();
   /** From the world into the group's own frame, and back: the anchor never moves. */
@@ -278,16 +309,18 @@ export class BallPit {
     // ball on a hull is a fraction of the work of a ball on a triangle mesh.
     const floor = colliderFor(R, drawnPieces(this.floor), 'hull');
     if (floor) {
-      physics.addStatic(
-        floor.setFriction(FLOOR_GRIP).setFrictionCombineRule(R.CoefficientCombineRule.Max),
-        'ball pit floor',
+      this.bowl.push(
+        physics.addStatic(
+          floor.setFriction(FLOOR_GRIP).setFrictionCombineRule(R.CoefficientCombineRule.Max),
+          'ball pit floor',
+        ),
       );
     }
     // The wall and its rim, exactly as high as they are drawn, and solid to
     // everyone: the balls are kept in by them and go over them if thrown hard
     // enough, and a child steps over them ({@link BALL_PIT_RIM_TOP}).
     const wall = colliderFor(R, drawnPieces([this.wall, this.rim]), 'mesh');
-    if (wall) physics.addStatic(wall, 'ball pit wall');
+    if (wall) this.bowl.push(physics.addStatic(wall, 'ball pit wall'));
 
     // Down, in the world: the pit's own. A ball never gets far enough from it
     // for the planet's down to have turned by a degree.
@@ -318,6 +351,136 @@ export class BallPit {
   /** Hands the pit the player: how far she is decides when strays go home. */
   attachPlayer(player: Player): void {
     this.player = player;
+  }
+
+  /**
+   * **Lays the opening heap again, clear of every other solid in the park**,
+   * once the park's solids are built (`World`, after it builds them): the
+   * ginormous slide's chute comes in over the balls, low at its mouth, and a
+   * heap four balls deep would stand through it there — a ball laid inside a
+   * solid is thrown out of it at the first touch. So the same lay, from the
+   * same seed, leaves out every spot where a ball would meet something that
+   * stands still other than the bowl itself; the balls go elsewhere on the heap.
+   */
+  fitToWorld(): void {
+    const physics = this.physics;
+    if (!physics) return;
+    const R = physics.R;
+    const ball = new R.Ball(BALL_RADIUS);
+    const still = { x: 0, y: 0, z: 0, w: 1 };
+    const flags =
+      R.QueryFilterFlags.EXCLUDE_DYNAMIC | R.QueryFilterFlags.EXCLUDE_KINEMATIC | R.QueryFilterFlags.EXCLUDE_SENSORS;
+    const notTheBowl = (collider: Collider): boolean => !this.bowl.includes(collider);
+    const blocked = (x: number, y: number, z: number): boolean => {
+      _v.set(x, y, z).applyMatrix4(this.toWorld);
+      return physics.world.intersectionWithShape(_v, still, ball, flags, undefined, undefined, undefined, notTheBowl) !== null;
+    };
+    layPile(this.local, BALL_RADIUS, PILE_SEED, blocked);
+    byPatch(this.local, WEDGE_BALLS * RING_SECTORS);
+    for (let i = 0; i < BALL_PIT_COUNT; i += 1) {
+      const body = this.bodies[i]!;
+      body.setTranslation(this.worldOf(i, _v), false);
+      body.sleep();
+    }
+    this.moved.fill(1);
+    this.redraw();
+  }
+
+  /**
+   * **The balls in front of her that a kick would send flying**: how many,
+   * and the middle of them in the world, into `at`. None unless she is down
+   * in the pit, under its rim. `feet` is where she stands, `forward` the way
+   * she faces.
+   */
+  ballsInFront(feet: Vector3, forward: Vector3, at: Vector3): number {
+    if (!this.inFront(feet, forward)) return 0;
+    let count = 0;
+    _sum.set(0, 0, 0);
+    for (let i = 0; i < BALL_PIT_COUNT; i += 1) {
+      if (!this.kickable(i)) continue;
+      count += 1;
+      _sum.x += this.local[i * 3]!;
+      _sum.y += this.local[i * 3 + 1]!;
+      _sum.z += this.local[i * 3 + 2]!;
+    }
+    if (count > 0) at.copy(_sum.divideScalar(count)).applyMatrix4(this.toWorld);
+    return count;
+  }
+
+  /**
+   * **Kicks the balls in front of her**: every one {@link ballsInFront} counts
+   * is sent flying away from her and up — the nearest hardest — with a
+   * scatter of its own. They are bodies like any other ball, so they fly,
+   * knock others, and go over the rim if they are going fast enough (and
+   * home again later, {@link update}). Returns how many flew.
+   */
+  kick(feet: Vector3, forward: Vector3): number {
+    if (!this.inFront(feet, forward)) return 0;
+    this.kicks += 1;
+    let seed = (PILE_SEED ^ Math.imul(this.kicks, 0x9e3779b1)) >>> 0;
+    const random = (): number => {
+      seed = (seed + 0x6d2b79f5) >>> 0;
+      return mulberry(seed);
+    };
+    // The pit's up and her forward and right across it, in the world.
+    this.group.getWorldQuaternion(_q);
+    const up = _up.set(0, 1, 0).applyQuaternion(_q); // flat-ok: the pit group's own up, turned onto the sphere by its quaternion
+    const ahead = _ahead.set(_kickDir.x, 0, _kickDir.z).applyQuaternion(_q); // flat-ok: her forward in the pit's own frame, turned onto the sphere
+    const right = _right.crossVectors(ahead, up);
+    let kicked = 0;
+    for (let i = 0; i < BALL_PIT_COUNT; i += 1) {
+      if (!this.kickable(i)) continue;
+      const body = this.bodies[i]!;
+      // Nearer, harder: a ball at her toes leaves at the full speed, one at the
+      // far end of her reach at a little over half of it.
+      const near = 1 - 0.45 * Math.min(1, this.kickAlong / KICK_REACH);
+      const speed = KICK_SPEED * near * (0.85 + 0.3 * random());
+      const lift = KICK_LIFT * (0.75 + 0.5 * random());
+      const spread = KICK_SPREAD * (random() * 2 - 1);
+      const v = body.linvel();
+      body.setLinvel(
+        {
+          x: v.x + ahead.x * speed + up.x * lift + right.x * spread,
+          y: v.y + ahead.y * speed + up.y * lift + right.y * spread,
+          z: v.z + ahead.z * speed + up.z * lift + right.z * spread,
+        },
+        true,
+      );
+      kicked += 1;
+    }
+    return kicked;
+  }
+
+  /** How far along her forward the last ball {@link kickable} asked about lies, metres. */
+  private kickAlong = 0;
+
+  /**
+   * Sets up {@link kickable} for her standing at `feet` facing `forward`:
+   * false unless she is down in the pit, under its rim.
+   */
+  private inFront(feet: Vector3, forward: Vector3): boolean {
+    _kickFeet.copy(feet).applyMatrix4(this.toLocal);
+    if (Math.hypot(_kickFeet.x, _kickFeet.z) > BALL_PIT_WALL_FOOT_RADIUS) return false;
+    if (_kickFeet.y > FLOOR_Y + BALL_PIT_RIM_TOP) return false;
+    _kickDir.copy(forward).transformDirection(this.toLocal);
+    const flat = Math.hypot(_kickDir.x, _kickDir.z);
+    if (flat < 1e-6) return false;
+    _kickDir.set(_kickDir.x / flat, 0, _kickDir.z / flat);
+    return true;
+  }
+
+  /** Whether ball `i` is in front of her, within a kick ({@link inFront} first). */
+  private kickable(i: number): boolean {
+    if (this.away[i]) return false;
+    const ox = this.local[i * 3]! - _kickFeet.x;
+    const oy = this.local[i * 3 + 1]! - _kickFeet.y;
+    const oz = this.local[i * 3 + 2]! - _kickFeet.z;
+    if (oy > KICK_HIGH) return false;
+    const along = ox * _kickDir.x + oz * _kickDir.z;
+    if (along < KICK_NEAR || along > KICK_REACH) return false;
+    if (Math.abs(ox * _kickDir.z - oz * _kickDir.x) > KICK_HALF_WIDTH) return false;
+    this.kickAlong = along;
+    return true;
   }
 
   /**
@@ -411,7 +574,8 @@ export class BallPit {
     const pile = new PileGrid(this.local, BALL_PIT_COUNT, BALL_RADIUS, (i) => this.away[i] === 0);
     for (let i = 0; i < BALL_PIT_COUNT; i += 1) {
       if (!this.away[i]) continue;
-      const spot = pile.lowestSpot(PILE_TRIES, random, HOME_RADIUS);
+      // Nowhere inside the bowl at all (it cannot happen with the middle in reach): on top, in the middle.
+      const spot = pile.lowestSpot(PILE_TRIES, random, HOME_RADIUS) ?? { x: 0, y: pile.restingY(0, 0), z: 0 };
       this.setLocal(i, _v.set(spot.x, spot.y, spot.z));
       this.moved[Math.floor(i / WEDGE_BALLS)] = 1;
       pile.add(i);
@@ -515,9 +679,10 @@ function byPatch(local: Float32Array, inner: number): void {
 
 /**
  * **The bowl's wall, as a solid thing with an inside and an outside**: its
- * inner face the cone from the floor's edge (`BALL_PIT_WALL_FOOT_RADIUS`) in
- * to `BALL_PIT_WALL_TOP_RADIUS` at its top, its outer face upright at the
- * foot's radius — the very polygon the lawn's hole is cut round
+ * inner face the slope from the flat floor's edge
+ * (`BALL_PIT_WALL_INNER_FOOT_RADIUS`) up and out to `BALL_PIT_WALL_TOP_RADIUS`
+ * at its top, which she walks up out of the pit; its outer face upright at the
+ * foot's radius (`BALL_PIT_WALL_FOOT_RADIUS`) — the very polygon the lawn's hole is cut round
  * (`cutRoundHole`, corner for corner), so the lawn meets it along its edge —
  * and a top between them, inside the rim's tube. Its own frame, the floor at
  * y = 0. No underside: it stands on the floor.
@@ -530,6 +695,7 @@ function byPatch(local: Float32Array, inner: number): void {
 function wallGeometry(): BufferGeometry {
   const sides = BALL_PIT_WALL_SIDES;
   const foot = BALL_PIT_WALL_FOOT_RADIUS;
+  const innerFoot = BALL_PIT_WALL_INNER_FOOT_RADIUS;
   const top = BALL_PIT_WALL_TOP_RADIUS;
   const positions: number[] = [];
   const normals: number[] = [];
@@ -543,8 +709,8 @@ function wallGeometry(): BufferGeometry {
     const theta = (k / sides) * Math.PI * 2;
     return [Math.sin(theta), Math.cos(theta)];
   };
-  // The inner face leans in towards its top: its normal points in, and down by the lean.
-  const lean = (foot - top) / BALL_PIT_WALL_HEIGHT;
+  // The inner face slopes out towards its top: its normal points in, and up by the slope.
+  const lean = (innerFoot - top) / BALL_PIT_WALL_HEIGHT;
   const innerN = (k: number): [number, number, number] => {
     const [x, z] = radial(k);
     const l = Math.hypot(1, lean);
@@ -574,7 +740,7 @@ function wallGeometry(): BufferGeometry {
   };
   for (let k = 0; k < sides; k += 1) {
     const k1 = k + 1;
-    quad([at(foot, k, 0), at(foot, k1, 0), at(top, k1, BALL_PIT_WALL_HEIGHT), at(top, k, BALL_PIT_WALL_HEIGHT)], [innerN(k), innerN(k1), innerN(k1), innerN(k)]);
+    quad([at(innerFoot, k, 0), at(innerFoot, k1, 0), at(top, k1, BALL_PIT_WALL_HEIGHT), at(top, k, BALL_PIT_WALL_HEIGHT)], [innerN(k), innerN(k1), innerN(k1), innerN(k)]);
     quad([at(foot, k, 0), at(foot, k1, 0), at(foot, k1, BALL_PIT_WALL_HEIGHT), at(foot, k, BALL_PIT_WALL_HEIGHT)], [outerN(k), outerN(k1), outerN(k1), outerN(k)]);
     quad([at(top, k, BALL_PIT_WALL_HEIGHT), at(top, k1, BALL_PIT_WALL_HEIGHT), at(foot, k1, BALL_PIT_WALL_HEIGHT), at(foot, k, BALL_PIT_WALL_HEIGHT)], [upN(), upN(), upN(), upN()]);
   }
@@ -585,14 +751,28 @@ function wallGeometry(): BufferGeometry {
   return geometry;
 }
 
-/** The bowl's inner radius at height `y` in the pit's frame: its wall leans in a little towards the top, and the rim is narrower still. */
-function bowlRadiusAt(y: number): number {
-  const along = Math.min(1, Math.max(0, (y - FLOOR_Y) / BALL_PIT_WALL_HEIGHT));
-  // The wall is a polygon: its faces stand at its corners' radius times this.
-  const faces = Math.cos(Math.PI / BALL_PIT_WALL_SIDES);
-  const wall = (BALL_PIT_WALL_FOOT_RADIUS + (BALL_PIT_WALL_TOP_RADIUS - BALL_PIT_WALL_FOOT_RADIUS) * along) * faces;
-  const rimLow = FLOOR_Y + BALL_PIT_WALL_HEIGHT - BALL_PIT_RIM_TUBE;
-  return y + BALL_RADIUS > rimLow ? Math.min(wall, BALL_PIT_RIM_RING - BALL_PIT_RIM_TUBE) : wall;
+/** The bowl's wall is a polygon: its faces stand at its corners' radius times this. */
+const WALL_FACES = Math.cos(Math.PI / BALL_PIT_WALL_SIDES);
+/** How steep the bowl's inside is, radians from level: from the floor's edge up to the wall's top. */
+const WALL_SLOPE = Math.atan2(
+  BALL_PIT_WALL_HEIGHT,
+  (BALL_PIT_WALL_TOP_RADIUS - BALL_PIT_WALL_INNER_FOOT_RADIUS) * WALL_FACES,
+);
+
+/**
+ * **How far from the middle a ball's centre may be at height `y`** in the
+ * pit's frame, metres, touching nothing of the bowl and {@link PILE_WALL_GAP}
+ * clear of it: clear of its sloping inside, measured square to the slope, and
+ * inside the rim's tube once it is up by the rim. Not the floor: whoever asks
+ * puts it on the floor or on balls.
+ */
+function ballRoomAt(y: number, radius: number): number {
+  const up = y - FLOOR_Y;
+  const slope =
+    BALL_PIT_WALL_INNER_FOOT_RADIUS * WALL_FACES + up / Math.tan(WALL_SLOPE) - radius / Math.sin(WALL_SLOPE);
+  const rimLow = BALL_PIT_WALL_HEIGHT - BALL_PIT_RIM_TUBE;
+  const rim = up + radius > rimLow ? BALL_PIT_RIM_RING - BALL_PIT_RIM_TUBE - radius : Number.POSITIVE_INFINITY;
+  return Math.min(slope, rim) - PILE_WALL_GAP;
 }
 
 /** One number in [0, 1) from a 32-bit state (mulberry32's output step). */
@@ -656,36 +836,85 @@ class PileGrid {
     return y;
   }
 
-  /** The lowest of `tries` random spots within `within` of the middle (and inside the bowl). */
-  lowestSpot(tries: number, random: () => number, within: number): { x: number; y: number; z: number } {
-    let best = { x: 0, y: Infinity, z: 0 };
+  /**
+   * **The best of `tries` random spots** within `within` of the middle, inside
+   * the bowl and not `blocked`: the lowest a ball dropped there would rest,
+   * less `lift` that far out — so a `lift` that falls away from the middle
+   * heaps the pile up there ({@link DOME_RISE}). Null if no try was any good.
+   */
+  lowestSpot(
+    tries: number,
+    random: () => number,
+    within: number,
+    lift: (out: number) => number = noLift,
+    blocked?: Blocked,
+  ): { x: number; y: number; z: number } | null {
+    let best: { x: number; y: number; z: number } | null = null;
+    let bestScore = Number.POSITIVE_INFINITY;
     for (let k = 0; k < tries; k += 1) {
       const angle = random() * Math.PI * 2;
       const out = Math.sqrt(random()) * within;
       const x = Math.cos(angle) * out;
       const z = Math.sin(angle) * out;
       const y = this.restingY(x, z);
-      if (Math.hypot(x, z) > bowlRadiusAt(y) - this.radius - PILE_WALL_GAP) continue;
-      if (y < best.y) best = { x, y, z };
+      if (out > ballRoomAt(y, this.radius)) continue;
+      if (blocked?.(x, y, z)) continue;
+      const score = y - lift(out);
+      if (score < bestScore) {
+        bestScore = score;
+        best = { x, y, z };
+      }
     }
-    // Nowhere inside the bowl at all (it cannot happen with the middle in reach): on top, in the middle.
-    if (!Number.isFinite(best.y)) best = { x: 0, y: this.restingY(0, 0), z: 0 };
     return best;
   }
 }
 
+/** Whether a ball centred here (the pit's frame) would be inside some other solid of the park. */
+type Blocked = (x: number, y: number, z: number) => boolean;
+
+function noLift(): number {
+  return 0;
+}
+
 /**
- * **The pile as the park opens: one layer, packed**, written into `into` in
- * the pit's frame. The balls lie on the floor on a hexagonal lattice, each a
- * little off its point ({@link PILE_JITTER}, which the lattice leaves room
- * for) and the points left empty taken at random, so it reads as a pit of
- * balls and not as a grid. One layer is what the rim holds ({@link BALL_PIT_RIM_TOP}):
- * dropped in at random instead, balls jam with half the floor covered and heap
- * up past a rim this low. Any more than the layer holds are dropped on top,
- * each into the lowest of {@link PILE_TRIES} spots. Every ball rests on the
+ * **How far apart the layers of a packed heap lie**, metres: each ball in a
+ * hollow of the three under it.
+ */
+const LAYER = BALL_RADIUS * 2 * Math.sqrt(2 / 3);
+/**
+ * **How much higher the opening heap stands in the middle than at the floor's
+ * edge**, metres: two layers, so it is four balls deep in the middle where it
+ * is two against the bowl's slope. Jim, 14 December 2026: *"make the ball
+ * initial positions start as domed, with more on the top than in the
+ * middle"*. Each ball past the first layer goes where the heap is furthest
+ * under that dome ({@link domeLift}); how many there are
+ * ({@link BALL_PIT_COUNT}) is what fills it four deep.
+ */
+const DOME_RISE = 3 * LAYER;
+
+/** How much a spot `out` metres from the middle is preferred, as height: the dome, falling away from the middle to nothing at the floor's edge. */
+function domeLift(out: number): number {
+  const along = Math.min(1, out / BALL_PIT_WALL_INNER_FOOT_RADIUS);
+  return DOME_RISE * (1 - along * along);
+}
+
+/** How many times a ball is offered {@link PILE_TRIES} spots before the pile gives up on it. */
+const PILE_ROUNDS = 64;
+
+/**
+ * **The pile as the park opens: a dome**, written into `into` in the pit's
+ * frame, every ball clear of the bowl and of anything `blocked`.
+ *
+ * The first layer is packed: the balls lie on the floor on a hexagonal
+ * lattice, each a little off its point ({@link PILE_JITTER}, which the
+ * lattice leaves room for) and the points left empty taken at random, so it
+ * reads as a pit of balls and not as a grid; dropped in at random instead,
+ * balls jam with half the floor covered. The rest are dropped on top, each
+ * into the best of {@link PILE_TRIES} spots ({@link PileGrid.lowestSpot}),
+ * low and near the middle ({@link domeLift}): a dome. Every ball rests on the
  * floor or on balls under it, so the pile is at rest from the first frame.
  */
-function layPile(into: Float32Array, radius: number, seed: number): void {
+function layPile(into: Float32Array, radius: number, seed: number, blocked?: Blocked): void {
   const count = into.length / 3;
   let state = seed >>> 0;
   const random = (): number => {
@@ -694,23 +923,33 @@ function layPile(into: Float32Array, radius: number, seed: number): void {
   };
   const y = FLOOR_Y + radius;
   const points = pileLattice(radius);
-  // Which points are filled: all of them in a random order, the first `count`.
+  // Which points are filled: all of them in a random order, the first `count`
+  // that nothing else stands in.
   for (let i = points.length - 1; i > 0; i -= 1) {
     const j = Math.floor(random() * (i + 1));
     [points[i], points[j]] = [points[j]!, points[i]!];
   }
-  const layer = Math.min(count, points.length);
-  for (let i = 0; i < layer; i += 1) {
+  let laid = 0;
+  for (const point of points) {
+    if (laid >= count) break;
     const angle = random() * Math.PI * 2;
     const off = random() * PILE_JITTER;
-    into[i * 3] = points[i]!.x + Math.cos(angle) * off;
-    into[i * 3 + 1] = y;
-    into[i * 3 + 2] = points[i]!.z + Math.sin(angle) * off;
+    const x = point.x + Math.cos(angle) * off;
+    const z = point.z + Math.sin(angle) * off;
+    if (blocked?.(x, y, z)) continue;
+    into[laid * 3] = x;
+    into[laid * 3 + 1] = y;
+    into[laid * 3 + 2] = z;
+    laid += 1;
   }
-  const pile = new PileGrid(into, layer, radius, () => true);
-  const within = bowlRadiusAt(y) - radius - PILE_WALL_GAP;
-  for (let i = layer; i < count; i += 1) {
-    const spot = pile.lowestSpot(PILE_TRIES, random, within);
+  const pile = new PileGrid(into, laid, radius, () => true);
+  const within = ballRoomAt(y, radius);
+  for (let i = laid; i < count; i += 1) {
+    let spot: { x: number; y: number; z: number } | null = null;
+    for (let round = 0; spot === null && round < PILE_ROUNDS; round += 1) {
+      spot = pile.lowestSpot(PILE_TRIES, random, within, domeLift, blocked);
+    }
+    if (!spot) throw new Error(`BallPit: nowhere in the bowl for ball ${i} of ${count}`);
     into[i * 3] = spot.x;
     into[i * 3 + 1] = spot.y;
     into[i * 3 + 2] = spot.z;
@@ -724,7 +963,7 @@ function layPile(into: Float32Array, radius: number, seed: number): void {
  * every point whose ball, moved that far, stays inside the bowl.
  */
 function pileLattice(radius: number): { x: number; z: number }[] {
-  const within = bowlRadiusAt(FLOOR_Y + radius) - radius - PILE_WALL_GAP - PILE_JITTER;
+  const within = ballRoomAt(FLOOR_Y + radius, radius) - PILE_JITTER;
   const spacing = radius * 2 + PILE_JITTER * 2;
   const rowStep = (spacing * Math.sqrt(3)) / 2;
   const points: { x: number; z: number }[] = [];

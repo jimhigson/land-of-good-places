@@ -972,7 +972,7 @@ export const SLIDE_SPEED = 12;
  * hundred in the 8 m pit, the same rides: 1.9-2.2 ms awake (p95 up to 2.5),
  * 0.2-0.4 ms asleep; one layer of 340 in the 6 m pit was 1.1-1.3 ms awake.
  */
-export const BALL_PIT_COUNT = 600;
+export const BALL_PIT_COUNT = 1100;
 
 /**
  * **The planet's pull on a free body**, metres/second²: on her body sliding

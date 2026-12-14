@@ -269,6 +269,12 @@ function floorOfSpaceAt(x: number, z: number): number {
  * simply gives way (see {@link Player.applyFlowerPick}) — so this is how long
  * the flourish lasts when she chooses to stand and watch it.
  */
+/**
+ * **How long her kick at the ball pit's balls lasts**, seconds: one swing of
+ * her leg, out and back — see {@link Player.kickBalls}.
+ */
+const KICK_SECONDS = 0.42;
+
 const PICK_BEND_IN = 0.24;
 const PICK_PLUCK = 0.28;
 const PICK_PLUCK_END = 0.42;
@@ -626,6 +632,8 @@ export class Player implements GameSystem {
   private pickTime = -1;
   /** True while the flourish is at the sniff — makes her smile. */
   private smelling = false;
+  /** Seconds into a kick ({@link kickBalls}), or `-1` when there is none. */
+  private kickTime = -1;
 
   /**
    * Multiplies the speed limit below — 1 normally. The fountain sets this to
@@ -1009,6 +1017,18 @@ export class Player implements GameSystem {
   pickFlower(): void {
     if (this.ridingFlag || this.airborne) return;
     this.pickTime = 0;
+  }
+
+  /**
+   * **A kick**, as she sends the ball pit's balls flying (`BallPit.kick`,
+   * from its "Kick balls" chip): one swing of her right leg, forwards and
+   * back. Like {@link pickFlower} it changes nothing but the pose, layered
+   * over the one `animate` writes from scratch every frame ({@link applyKick}),
+   * so walking off mid-kick or a hop simply takes over.
+   */
+  kickBalls(): void {
+    if (this.ridingFlag || this.airborne) return;
+    this.kickTime = 0;
   }
 
   /**
@@ -1801,6 +1821,26 @@ export class Player implements GameSystem {
     return this.labelTopHeight();
   }
 
+  /** One frame of {@link kickBalls}'s swing, over the pose `animate` has just written. */
+  private applyKick(dt: number): void {
+    if (this.kickTime < 0) return;
+    if (this.ridingFlag || this.airborne) {
+      this.kickTime = -1;
+      return;
+    }
+    const t = this.kickTime;
+    this.kickTime += dt;
+    if (this.kickTime >= KICK_SECONDS) this.kickTime = -1;
+    // Out and back, quickest at the middle.
+    const swing = Math.sin((Math.min(t, KICK_SECONDS) / KICK_SECONDS) * Math.PI);
+    const model = this.model;
+    // The rig's convention: a negative `rotation.x` swings a leg forwards.
+    model.rightLeg.rotation.x -= swing * 1.15;
+    model.leftLeg.rotation.x += swing * 0.15;
+    // Leaning back a little to balance it.
+    model.body.rotation.x += swing * 0.2;
+  }
+
   /**
    * The flower flourish, laid over this frame's finished pose.
    *
@@ -1991,6 +2031,8 @@ export class Player implements GameSystem {
     // Bend, pick, smell. Layered on top of everything above, and on top of a
     // pose that has just been written from scratch — see `applyFlowerPick`.
     this.applyFlowerPick(dt, gait);
+    // A kick at the ball pit's balls, layered the same way.
+    this.applyKick(dt);
 
     // Flying. Also layered rather than branched, and for the same reason: every
     // value it touches is rewritten from scratch at the top of the next

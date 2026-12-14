@@ -95,12 +95,17 @@ const SLIDE_LEG_CLEAR_LIFT = 0.1;
 const SLIDE_LEG_CLEAR_HEIGHT = 1;
 
 /** What the door says when the interior could not be fetched (offline before it was ever cached). */
+/** The ball pit's kick, as a zone ({@link Building.ballPitZones}): one id, so the selection holds it as she moves. */
+export const BALL_PIT_KICK_ZONE = 'ball-pit-kick';
+/** How near the balls she would kick a tap must land to pick the kick, metres. */
+const KICK_PICK_RADIUS = 0.9;
+
 const DOOR_REFUSED_LINE = 'The knights are still laying the tables — try again in a moment!';
 
 /** How high over the doorstep that line hangs, in metres — over her head. */
 const DOOR_LINE_HEIGHT = 2.6;
 import type { IsoCamera } from '../../core/IsoCamera';
-import type { InteractZone } from '../interact';
+import { pressAction, type InteractZone } from '../interact';
 import { softMaterial } from './parts';
 import { LiftAlcove } from '../lift/LiftAlcove';
 import { markMoving, markSolid, registerMarkedSolids } from './solidMarks';
@@ -674,6 +679,9 @@ export class Building implements GameSystem {
   );
   /** Scratch for {@link ridePointToWorld}, so the ride allocates nothing per frame. */
   private readonly riderPoint = new Vector3();
+  /** Scratch for the ball pit's kick: her forward, and where the balls she would kick are ({@link ballPitZones}). */
+  private readonly kickForward = new Vector3();
+  private readonly kickAt = new Vector3();
 
   /** Scratch for the rider's head, which is what the trackside camera aims at. */
   private readonly riderHead = new Vector3();
@@ -1271,7 +1279,42 @@ export class Building implements GameSystem {
   }
 
   interactZones(): InteractZone[] {
-    return [...this.wildPets.interactZones(), ...this.buildingZones()];
+    return [...this.wildPets.interactZones(), ...this.buildingZones(), ...this.ballPitZones()];
+  }
+
+  /**
+   * **"Kick balls"**, while she stands down in the ball pit with balls in
+   * front of her (Jim, 14 December 2026: *"while in the ball pit with balls
+   * in front, the action label should be 'kick balls' and pressing this should
+   * send them flying too"*). The chip floats over the balls she would kick,
+   * and she is always standing at it: its stand is where she is.
+   */
+  private ballPitZones(): InteractZone[] {
+    const player = this.player;
+    if (!player || player.riding || player.isAirborne) return [];
+    const forward = this.kickForward.set(0, 0, 1).applyQuaternion(player.group.quaternion); // flat-ok: her model's own forward (+Z), turned by her pose
+    if (this.ballPit.ballsInFront(player.position, forward, this.kickAt) === 0) return [];
+    return [
+      {
+        id: BALL_PIT_KICK_ZONE,
+        label: 'Kick balls',
+        x: this.kickAt.x,
+        y: this.kickAt.y,
+        z: this.kickAt.z,
+        pickRadius: KICK_PICK_RADIUS,
+        standX: player.position.x,
+        standZ: player.position.z,
+        actions: () => pressAction('Kick balls', () => this.kickBalls(), '🦶'),
+      },
+    ];
+  }
+
+  /** Sends the balls in front of her flying, and swings her leg. */
+  private kickBalls(): void {
+    const player = this.player;
+    if (!player || player.riding) return;
+    const forward = this.kickForward.set(0, 0, 1).applyQuaternion(player.group.quaternion); // flat-ok: her model's own forward (+Z), turned by her pose
+    if (this.ballPit.kick(player.position, forward) > 0) player.kickBalls();
   }
 
   /** The building's world labels, for `World` to register with the park's `LabelManager`. */
