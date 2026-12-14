@@ -468,7 +468,7 @@ export async function slideRider(
   const shotAim: Vector3[] = [];
   const shotBeat: number[] = [];
   const shotIsTrackside: boolean[] = [];
-  /** The live camera's world turn, frame by frame — what the roll clause reads. */
+  /** The live camera's world turn, frame by frame — what the lean clause reads. */
   const shotTurn: import('three').Quaternion[] = [];
 
   /**
@@ -543,18 +543,20 @@ export async function slideRider(
   const TRACKSIDE_DRIFT = 1e-6;
 
   /**
-   * **How far a trackside picture may roll about its own centre in one frame, in
-   * degrees — half a degree, 30°/s at 60 Hz.**
+   * **How far the camera's horizon may lean, in degrees — a tenth.** The slide's
+   * cameras never roll: Jim asked for them to "look up and down and left and
+   * right, only", so both lenses are gimbals about the park's own up at the eye
+   * (`upFor`), and the picture's horizontal — the camera's right vector — stays
+   * square to that up on every trackside and chase frame. A tenth of a degree is
+   * float noise with room to spare; any roll a child could see is whole degrees.
    *
-   * Proved red against #680's first placement search (canonical seed, chute
-   * 77.09 m, `180af164`'s `slide/cameras.ts`), which put beat 1's eye 0.37-0.67°
-   * from straight above her and panned it about world up: **86.15° in one frame**
-   * here (118.7-146.8° in the reviewer's browser ride). With the pan axis the
-   * worst is 0.217°/frame. Half a degree is still slower than
-   * the pan itself at closest approach (~1.4°/frame), so a roll this clause lets
-   * through is never the thing a child notices first.
+   * Replaces a clause that held the picture's *turn per frame* to 0.5° (#680),
+   * which guarded roll under the old camera, whose trackside lens panned about
+   * the chute's fan. Under the gimbal a pan turns the picture about its centre
+   * by design (by the pan times how steeply it looks down), so that clause
+   * measured the pan, not a roll. Lean is the roll.
    */
-  const TRACKSIDE_ROLL_PER_FRAME = 0.5;
+  const HORIZON_LEAN = 0.1;
 
   /**
    * **How hard the shot may change its turn rate, in degrees per frame squared.**
@@ -959,10 +961,29 @@ export async function slideRider(
     let worstDriftAt = -1;
     let worstTurnAccel = 0;
     let worstTurnAccelAt = -1;
-    let worstTracksideRoll = 0;
-    let worstTracksideRollAt = -1;
-    let worstChaseRoll = 0;
-    const rollDelta = new Quaternion();
+    // **Lean, on every frame**, cut frames included: a camera rolled on the
+    // frame it cuts in is rolled all the same.
+    let worstTracksideLean = 0;
+    let worstTracksideLeanAt = -1;
+    let worstChaseLean = 0;
+    let worstChaseLeanAt = -1;
+    const leanRight = new Vector3();
+    const leanUp = new Vector3();
+    for (let i = 0; i < shotEye.length; i += 1) {
+      const eye = shotEye[i]!;
+      leanRight.set(1, 0, 0).applyQuaternion(shotTurn[i]!);
+      upFor(eye.x, eye.y, eye.z, leanUp);
+      const lean = (Math.asin(Math.min(1, Math.abs(leanRight.dot(leanUp)))) * 180) / Math.PI;
+      if (shotIsTrackside[i] === true) {
+        if (lean > worstTracksideLean) {
+          worstTracksideLean = lean;
+          worstTracksideLeanAt = i;
+        }
+      } else if (lean > worstChaseLean) {
+        worstChaseLean = lean;
+        worstChaseLeanAt = i;
+      }
+    }
     let withinBeat = 0;
     for (let i = 1; i < shotEye.length; i += 1) {
       // Within a beat only. The cut BETWEEN beats is a deliberate hard cut with
@@ -976,25 +997,6 @@ export async function slideRider(
         if (drift > worstDrift) {
           worstDrift = drift;
           worstDriftAt = i;
-        }
-      }
-      {
-        // **Roll: how far the picture turned about its own centre**, the twist
-        // about the lens axis of the turn from last frame to this one. The aim
-        // clause below cannot see it — a camera can point smoothly at her while
-        // the image spins round her, and that is exactly what #680's first
-        // trackside search did.
-        rollDelta.copy(shotTurn[i - 1]!).invert().multiply(shotTurn[i]!);
-        let roll = Math.abs(2 * Math.atan2(rollDelta.z, rollDelta.w));
-        if (roll > Math.PI) roll = 2 * Math.PI - roll;
-        const rollDegrees = (roll * 180) / Math.PI;
-        if (shotIsTrackside[i] === true) {
-          if (rollDegrees > worstTracksideRoll) {
-            worstTracksideRoll = rollDegrees;
-            worstTracksideRollAt = i;
-          }
-        } else if (rollDegrees > worstChaseRoll) {
-          worstChaseRoll = rollDegrees;
         }
       }
       if (i >= 2 && shotBeat[i - 1] === shotBeat[i - 2]) {
@@ -1028,18 +1030,21 @@ export async function slideRider(
           'camera is juddering rather than panning, which no still frame can show',
       );
     }
-    if (worstTracksideRoll > TRACKSIDE_ROLL_PER_FRAME) {
+    if (shotEye.length === 0) {
+      complaints.push('no frame of the ride had a live camera, so nothing measured whether a slide camera rolls');
+    }
+    if (worstTracksideLean > HORIZON_LEAN || worstChaseLean > HORIZON_LEAN) {
       complaints.push(
-        `a trackside picture rolled ${worstTracksideRoll.toFixed(2)}° about its own centre in one ` +
-          `frame (frame ${worstTracksideRollAt}), against ${TRACKSIDE_ROLL_PER_FRAME}° allowed — the ` +
-          'image is turning over as she passes, which reads as the camera falling. The pan axis in ' +
-          '`slide/cameras.ts` (`panAxisFor`) is what keeps it steady',
+        `a slide camera's horizon leaned off the park's up: trackside worst ${worstTracksideLean.toFixed(3)}° ` +
+          `(frame ${worstTracksideLeanAt}), chase worst ${worstChaseLean.toFixed(3)}° (frame ` +
+          `${worstChaseLeanAt}), against ${HORIZON_LEAN}° allowed — the camera is rolling, and ` +
+          'the slide\'s cameras only pan and tilt. Both lenses take `upFor` at the eye as their up ' +
+          '(`SlideShotDirector.update`, `Building.levelTheChaseLens`)',
       );
     }
     write(
-      `  the shot's roll: trackside worst ${worstTracksideRoll.toFixed(3)}°/frame (allowed ` +
-        `${TRACKSIDE_ROLL_PER_FRAME}), chase worst ${worstChaseRoll.toFixed(3)}°/frame (banks with the ` +
-        'chute; reported, not gated)\n',
+      `  the shot's lean: trackside worst ${worstTracksideLean.toFixed(4)}°, chase worst ` +
+        `${worstChaseLean.toFixed(4)}° over ${shotEye.length} frames (allowed ${HORIZON_LEAN})\n`,
     );
     write(
       `  the shot, in motion: ${withinBeat} frame pairs inside a beat; worst trackside drift ` +
