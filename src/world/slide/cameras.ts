@@ -80,8 +80,8 @@ import { upFor } from '../up';
  *   show her coming off the lip is too low to see over the near lip where the
  *   beat starts, and one over the start sees her down the drop end-on. On four
  *   parks of sixteen no eye did both — park 7 hid her for 44 of 96 frames, park
- *   1 for 26 of 83 — and cutting 1.1 m (park 1) and 2.6 m (park 7) later found
- *   one that sees her on every frame, for a last shot of about 1.2 s.
+ *   1 for 26 of 83 — and cutting 1.1-2.6 m later (parks 1, 5, 6 and 7) found
+ *   one that sees her on every frame, for a last shot of 1.1-1.3 s.
  * - **It opens on the chase.** The first beat is the flat lip at the top (the
  *   chute is dead level until t≈0.22 and only then starts to fall), so the ride
  *   begins with speed and height and *no idea what you look like* — and the
@@ -855,7 +855,7 @@ export function readTracksideEye(
  * - **{@link TRACKSIDE_STANDOFF_FLOOR}**, the pan whip. A shot that reads as a
  *   lurch is a bad shot at any body fraction.
  */
-export function placeTracksideEye(
+function placeTracksideEye(
   curve: RideCurve,
   awayFrom: { readonly x: number; readonly z: number },
   chute: Object3D,
