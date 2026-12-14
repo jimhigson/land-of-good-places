@@ -157,6 +157,12 @@ it in whenever it moves; once #895 is on main, merge main). Do not push to
   exit, 0.3 ms budget only). check:hotel fix written, red/green runs in
   flight (bp/checks/hotel-{red,green}.txt); commit when green. PR body draft
   updated in scratch bp/pr-body.md (not yet pushed to the PR).
+- 14 Dec 09:20: check:hotel fix COMMITTED 46c012021 (red copy exit 1, green
+  exit 0). check:served-cull-audit exit 0. PR body pushed. All five CI reds now
+  have a commit. Running locally on 46c012021: full `pnpm run check` and
+  `test:procgen` (bp/checks/check-final.txt, procgen-final.txt). CI on
+  46c012021 being watched. Left: exit codes into PR body, preview URL loaded
+  (/slide?seed=2), final report.
 
 ## Next
 
