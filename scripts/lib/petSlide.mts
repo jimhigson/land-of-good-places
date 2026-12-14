@@ -172,7 +172,9 @@ export async function petSlide(
    *
    * She slides the chute at up to about 8.5 m/s (measured, parks 2, 5, 10), so a
    * frame at 60 fps covers 0.14 m and nothing on this ride has any business going
-   * faster. 0.35 m is two and a half times that: clear of the honest motion, and two orders
+   * faster. (Since the chute runs out onto the ball pit's floor, 14 December
+   * 2026, the drop over the pit's wall takes a companion up to 0.223 m in a
+   * frame on the canonical park: still 1.6x under this.) 0.35 m is two and a half times that: clear of the honest motion, and two orders
    * of magnitude under the sort of hand-off failure it is here to catch — a pet
    * left at the top and snapped down, or dropped to the ground under the chute.
    */
@@ -204,7 +206,7 @@ export async function petSlide(
    * | | distance |
    * |---|---|
    * | one frame of travel, which this comparison is stale by *by construction* | **measured** — see below |
-   * | **0.40 m — this threshold** | a few frames' headroom |
+   * | **0.50 m — this threshold** | a few frames' headroom |
    * | the derived stand-in tried first, and rejected | 0.70 m |
    * | the **seat**, i.e. a straight reversion to #518 | ~0.95 m |
    *
@@ -221,8 +223,16 @@ export async function petSlide(
    * is the fault this very PR is about. The failure message interpolates the
    * measured value, and {@link bodyDriftHeadroom} asserts the relationship still
    * holds rather than trusting a comment about it.
+   *
+   * **It was 0.40 m until 14 December 2026**, when the chute was run out onto
+   * the ball pit's floor (`slide/runOut.ts`): its last metres now drop 1.3 m
+   * further, over the pit's wall, and a companion coming over that crest
+   * behind her moved up to 0.223 m in a frame on the canonical park (it had
+   * been ~0.14 m), which left 0.40 m only 1.8x a frame and tripped the
+   * headroom clause ("the drift window still has room"). 0.50 m is 2.2x that frame and still 0.20 m
+   * under the 0.70 m it must reject.
    */
-  const MAX_BODY_DRIFT = 0.4;
+  const MAX_BODY_DRIFT = 0.5;
 
   /**
    * How many frames of travel {@link MAX_BODY_DRIFT} must stay clear of.
@@ -1278,7 +1288,7 @@ export async function petSlide(
             // One frame of travel is **not written down** — this file measures it
             // as `worstStep` and the clause interpolates that measurement, so
             // there is one owner of it rather than a literal to keep in step.
-            // {@link MAX_BODY_DRIFT} is 0.40 m, well under both 0.70 m and the
+            // {@link MAX_BODY_DRIFT} is 0.50 m, well under both 0.70 m and the
             // seat's 0.95 m. A threshold at ~0.95 m — proposed at one point —
             // would sit *above* the error it was offered as catching, which is
             // the same fault one layer out.
@@ -1478,7 +1488,8 @@ export async function petSlide(
     // is about 3.4x a frame", which would rot silently the moment the ride's
     // speed or frame step changed, the relationship is asserted.
     //
-    // At her top speed down the slide a frame is ~0.14 m, giving ~2.9x. If a frame
+    // At her top speed down the slide a frame is ~0.14 m, giving ~2.9x (0.223 m
+    // over the pit's wall since the run-out, 2.2x against 0.50 m). If a frame
     // ever grew past `MAX_BODY_DRIFT / MIN_DRIFT_HEADROOM` the threshold would
     // start catching honest staleness as if it were a wrong point, and nothing
     // would announce it. This does.
