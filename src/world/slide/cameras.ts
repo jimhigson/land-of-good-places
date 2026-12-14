@@ -712,16 +712,16 @@ export const TRACKSIDE_BODY_FLOOR = 0.004;
  *   See {@link leanFor}.
  *
  * This is **how far an upright picture turns about its own centre between each
- * of `moments` and the next**, radians, signed about the lens axis the way
+ * of `aims` and the next**, radians, signed about the lens axis the way
  * `Object3D.rotateZ` turns: the camera at `eye`, panning about `up`, aimed at
- * each moment's `at`. Measured with the very `lookAt` the director aims with,
- * not with a formula for it.
+ * each in turn. Measured with the very `lookAt` the director aims with, not
+ * with a formula for it.
  */
-export function uprightTwists(eye: Vector3, up: Vector3, moments: readonly { readonly at: Vector3 }[]): number[] {
+export function uprightTwists(eye: Vector3, up: Vector3, aims: readonly Vector3[]): number[] {
   const twists: number[] = [];
   let before: Quaternion | null = null;
-  for (const moment of moments) {
-    _aim.lookAt(eye, moment.at, up);
+  for (const aim of aims) {
+    _aim.lookAt(eye, aim, up);
     const now: Quaternion = (before === _turnA ? _turnB : _turnA).setFromRotationMatrix(_aim);
     if (before) {
       _step.copy(before).invert().multiply(now);
@@ -751,17 +751,39 @@ function signedTwist(turn: Quaternion): number {
  * the leans that achieve it, the one nearest upright at every moment. A beat
  * an upright pan already holds steady leans nowhere.
  *
- * `twists` are an upright picture's steps ({@link uprightTwists}); leaning by
- * `lean[i]` turns step `i` into `twists[i] + lean[i + 1] - lean[i]`. The beat
- * opens on a hard cut, so its first lean is free.
+ * `paths` are an upright picture's steps ({@link uprightTwists}), one sequence
+ * for each place across the trough she may be riding ({@link RiderMoment}'s
+ * `anywhere`): the lean is one schedule, played whichever she does, so it has
+ * to hold every one of them. Leaning by `lean[i]` turns step `i` of every path
+ * into `twist + lean[i + 1] - lean[i]`, so a step whose paths disagree by more
+ * than `2 · limit` cannot be held by any lean at all — the eye is so nearly
+ * over her that which side of the trough she rides decides which way the
+ * picture spins — and the answer is `worst: Infinity`. The beat opens on a hard
+ * cut, so its first lean is free.
  */
-export function leanFor(twists: readonly number[], limit: number): { lean: number[]; worst: number } {
+export function leanFor(paths: readonly (readonly number[])[], limit: number): { lean: number[]; worst: number } {
+  const steps = paths[0]?.length ?? 0;
+  // Each step's middle twist, and how much of `limit` is left once the paths'
+  // disagreement about it is paid for.
+  const twist = new Array<number>(steps);
+  const slack = new Array<number>(steps);
+  for (let i = 0; i < steps; i += 1) {
+    let least = Infinity;
+    let most = -Infinity;
+    for (const path of paths) {
+      least = Math.min(least, path[i]!);
+      most = Math.max(most, path[i]!);
+    }
+    twist[i] = (least + most) / 2;
+    slack[i] = limit - (most - least) / 2;
+    if (!(slack[i]! >= 0)) return { lean: new Array<number>(steps + 1).fill(0), worst: Infinity };
+  }
   const reach = (bound: number): { lo: number[]; hi: number[] } | null => {
     const lo = [-bound];
     const hi = [bound];
-    for (const [i, twist] of twists.entries()) {
-      const nextLo = Math.max(-bound, lo[i]! - twist - limit);
-      const nextHi = Math.min(bound, hi[i]! - twist + limit);
+    for (let i = 0; i < steps; i += 1) {
+      const nextLo = Math.max(-bound, lo[i]! - twist[i]! - slack[i]!);
+      const nextHi = Math.min(bound, hi[i]! - twist[i]! + slack[i]!);
       if (nextLo > nextHi) return null;
       lo.push(nextLo);
       hi.push(nextHi);
@@ -773,7 +795,7 @@ export function leanFor(twists: readonly number[], limit: number): { lean: numbe
   if (!span) {
     let feasible = Math.PI;
     span = reach(feasible);
-    if (!span) return { lean: twists.map(() => Math.PI).concat(Math.PI), worst: Infinity };
+    if (!span) return { lean: new Array<number>(steps + 1).fill(0), worst: Infinity };
     let infeasible = 0;
     while (feasible - infeasible > LEAN_RESOLUTION) {
       const mid = (feasible + infeasible) / 2;
@@ -784,18 +806,35 @@ export function leanFor(twists: readonly number[], limit: number): { lean: numbe
     span = reach(bound)!;
   }
   const { lo, hi } = span;
-  const lean = new Array<number>(twists.length + 1);
-  const last = twists.length;
-  lean[last] = Math.min(Math.max(0, lo[last]!), hi[last]!);
-  for (let i = last - 1; i >= 0; i -= 1) {
-    const twist = twists[i]!;
-    const from = Math.max(lo[i]!, lean[i + 1]! + twist - limit);
-    const to = Math.min(hi[i]!, lean[i + 1]! + twist + limit);
+  const lean = new Array<number>(steps + 1);
+  lean[steps] = Math.min(Math.max(0, lo[steps]!), hi[steps]!);
+  for (let i = steps - 1; i >= 0; i -= 1) {
+    const from = Math.max(lo[i]!, lean[i + 1]! + twist[i]! - slack[i]!);
+    const to = Math.min(hi[i]!, lean[i + 1]! + twist[i]! + slack[i]!);
     lean[i] = Math.min(Math.max(0, from), to);
   }
   let worst = 0;
   for (const value of lean) worst = Math.max(worst, Math.abs(value));
   return { lean, worst };
+}
+
+/**
+ * Every place across the trough she may be riding, as one path each: the
+ * `k`th of every moment's `anywhere` — the middle, and up either wall.
+ */
+function pathsAcross(moments: readonly RiderMoment[]): Vector3[][] {
+  const paths: Vector3[][] = [];
+  const count = moments[0]?.anywhere.length ?? 0;
+  for (let k = 0; k < count; k += 1) paths.push(moments.map((moment) => moment.anywhere[k]!));
+  return paths;
+}
+
+/** The lean an eye needs to hold every path she may ride, at `limit` a step. See {@link leanFor}. */
+function leanAcross(eye: Vector3, up: Vector3, paths: readonly (readonly Vector3[])[], limit: number): { lean: number[]; worst: number } {
+  return leanFor(
+    paths.map((path) => uprightTwists(eye, up, path)),
+    limit,
+  );
 }
 /** How finely the least worst lean is found, radians — a twentieth of a degree. */
 const LEAN_RESOLUTION = (0.05 * Math.PI) / 180;
@@ -843,11 +882,13 @@ export const TRACKSIDE_ROLL_CEILING = (20 * Math.PI) / 180;
 export const TRACKSIDE_NADIR_GUARD = (15 * Math.PI) / 180;
 
 /** The least angle between straight down at `eye` and its sight line to any of `moments`, radians. */
-export function steepestFromNadir(eye: Vector3, up: Vector3, moments: readonly { readonly at: Vector3 }[]): number {
+export function steepestFromNadir(eye: Vector3, up: Vector3, moments: readonly RiderMoment[]): number {
   let least = Math.PI;
   for (const moment of moments) {
-    _sight.copy(moment.at).sub(eye).normalize();
-    least = Math.min(least, Math.acos(Math.max(-1, Math.min(1, -_sight.dot(up)))));
+    for (const at of moment.anywhere) {
+      _sight.copy(at).sub(eye).normalize();
+      least = Math.min(least, Math.acos(Math.max(-1, Math.min(1, -_sight.dot(up)))));
+    }
   }
   return least;
 }
@@ -1048,6 +1089,10 @@ function placeTracksideEye(
   // finally held to.
   const everyFrame = ridersEveryFrame(curve, from, to, speed);
   const frameSeconds = ((to - from) * curve.length) / speed / Math.max(1, everyFrame.length - 1);
+  // Every path across the trough she may ride, at both resolutions: the lean
+  // has to hold all of them (see {@link leanFor}).
+  const paths = pathsAcross(riders);
+  const everyFramePaths = pathsAcross(everyFrame);
 
   // **Two questions, in order, and the order is the point.** An eye that hides
   // her behind the chute is not a candidate at all, however much of the frame
@@ -1116,7 +1161,7 @@ function placeTracksideEye(
             if (steepestFromNadir(eye, planetUp, riders) < TRACKSIDE_NADIR_GUARD) continue;
             const score = worstBodyShare(eye, riders).share;
             if (score < TRACKSIDE_BODY_FLOOR) continue;
-            const lean = leanFor(uprightTwists(eye, planetUp, riders), TRACKSIDE_ROLL_CEILING * sampleSeconds).worst;
+            const lean = leanAcross(eye, planetUp, paths, TRACKSIDE_ROLL_CEILING * sampleSeconds).worst;
             if (!(lean <= TRACKSIDE_TILT_CEILING)) continue;
             const band = LEAN_BANDS.findIndex((most) => lean <= most);
             const tier = band < 0 ? LEAN_BANDS.length : band;
@@ -1149,6 +1194,12 @@ function placeTracksideEye(
   const stride = Math.max(1, Math.floor(everyFrame.length / BEAT_SAMPLES));
   const everyFewFrames = everyFrame.filter((_, i) => i % stride === 0);
   for (const candidate of candidates) {
+    // Held to the guard and the ceilings on every frame, not only on the
+    // twenty-one moments it was ranked by — arithmetic, so before any ray. The
+    // lean the director will play is this one.
+    if (steepestFromNadir(candidate.eye, candidate.up, everyFrame) < TRACKSIDE_NADIR_GUARD) continue;
+    const steady = leanAcross(candidate.eye, candidate.up, everyFramePaths, TRACKSIDE_ROLL_CEILING * frameSeconds);
+    if (!(steady.worst <= TRACKSIDE_TILT_CEILING)) continue;
     if (!everyFrame.every((moment) => clearsNearWall(candidate.eye, moment))) continue;
     const hiding = everyFewFrames.findIndex((moment) => momentsHidden(sight, candidate.eye, [moment], chute, true) > 0);
     if (hiding >= 0) {
@@ -1156,10 +1207,6 @@ function placeTracksideEye(
       continue;
     }
     if (momentsHidden(sight, candidate.eye, everyFrame, chute, true) > 0) continue;
-    // Held to the ceiling on every frame, not only on the twenty-one moments
-    // it was ranked by: the lean the director will play is this one.
-    const steady = leanFor(uprightTwists(candidate.eye, candidate.up, everyFrame), TRACKSIDE_ROLL_CEILING * frameSeconds);
-    if (steady.worst > TRACKSIDE_TILT_CEILING) continue;
     return { eye: candidate.eye, covers: candidate.covers, up: candidate.up, lean: steady.lean };
   }
   // Nowhere in the search sees her all the way through, upright. Stand the
@@ -1174,7 +1221,7 @@ function placeTracksideEye(
     eye: fallback.eye,
     covers: fallback.covers,
     up: fallbackUp,
-    lean: leanFor(uprightTwists(fallback.eye, fallbackUp, everyFrame), TRACKSIDE_ROLL_CEILING * frameSeconds).lean,
+    lean: leanAcross(fallback.eye, fallbackUp, everyFramePaths, TRACKSIDE_ROLL_CEILING * frameSeconds).lean,
   };
 }
 
@@ -1316,8 +1363,9 @@ export interface TracksidePicture {
 
 /**
  * **What a trackside picture does across its beat, read off the camera** —
- * aimed by {@link aimTrackside}, exactly as the director aims it, at the middle
- * of the trough on every frame of her ride at `speed` ({@link ridersEveryFrame}),
+ * aimed by {@link aimTrackside}, exactly as the director aims it, on every frame
+ * of her ride at `speed` ({@link ridersEveryFrame}), at the middle of the trough
+ * and again up either wall (she rides both, and the picture is the same plan),
  * and measured from the camera's own matrix: how far the planet's up at the eye
  * (`world/terrain.ts`'s `upAt`) stands from the top of the picture, and how fast
  * the picture turns about its own centre from one frame to the next (the twist
@@ -1342,18 +1390,22 @@ export function readTracksidePicture(shot: SlideShot, curve: RideCurve, speed: n
   const step = new Quaternion();
   let tilt = 0;
   let roll = 0;
-  for (const [i, moment] of moments.entries()) {
-    const t = shot.from + ((shot.to - shot.from) * i) / Math.max(1, moments.length - 1);
-    aimTrackside(camera, shot, t, moment.at);
-    camera.updateMatrix();
-    right.setFromMatrixColumn(camera.matrix, 0);
-    top.setFromMatrixColumn(camera.matrix, 1);
-    tilt = Math.max(tilt, Math.abs(Math.atan2(planetUp.dot(right), planetUp.dot(top))));
-    if (i > 0) {
-      step.copy(before).invert().multiply(camera.quaternion);
-      roll = Math.max(roll, Math.abs(signedTwist(step)) / seconds);
+  // Once for every path across the trough she may ride — the middle, and up
+  // either wall — because the picture is the one plan whichever she does.
+  for (const path of pathsAcross(moments)) {
+    for (const [i, aim] of path.entries()) {
+      const t = shot.from + ((shot.to - shot.from) * i) / Math.max(1, path.length - 1);
+      aimTrackside(camera, shot, t, aim);
+      camera.updateMatrix();
+      right.setFromMatrixColumn(camera.matrix, 0);
+      top.setFromMatrixColumn(camera.matrix, 1);
+      tilt = Math.max(tilt, Math.abs(Math.atan2(planetUp.dot(right), planetUp.dot(top))));
+      if (i > 0) {
+        step.copy(before).invert().multiply(camera.quaternion);
+        roll = Math.max(roll, Math.abs(signedTwist(step)) / seconds);
+      }
+      before.copy(camera.quaternion);
     }
-    before.copy(camera.quaternion);
   }
   return { tilt, roll, steepest: steepestFromNadir(shot.eye, planetUp, moments), frames: moments.length };
 }
