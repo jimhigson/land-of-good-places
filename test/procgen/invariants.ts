@@ -2410,6 +2410,55 @@ const theSlideMouthHasRoomToLand: Invariant = (facts) => {
 };
 
 /**
+ * **The giant slide runs out onto the ball pit's floor**, so from the floor
+ * she walks onto it and up it with no jump (Jim, 14 December 2026: *"the
+ * slide should end at ground level, equal to the height of the ball pit
+ * floor, so walking up it doesn't need a jump onto it first"*). The pit's
+ * floor, not the grass: it is `BALL_PIT_DEPTH` under it, and it is what she
+ * stands on in the pit.
+ *
+ * 1. The built chute's lip — its trough's floor at the mouth — stands over
+ *    the pit's floor, along the pit's up, by no more than her step
+ *    (`BUILDING_STEP_UP`), and not under it. The solved mouth stood 1.26-1.31
+ *    m over it on every park.
+ * 2. Coming down to it, every vertex of the drawn trough over the bowl's
+ *    sloping inside or the rim stands over them (`slide/runOut.ts` lays it
+ *    5 cm clear), and every one within 3 m outside the rim stands over the
+ *    lawn. How many it measured is said on every run.
+ *
+ * Measured off the built chute (`parkFacts`' `slideLanding`), never off the
+ * run-out's own numbers.
+ */
+const theSlideRunsOutOnThePitFloor: Invariant = (facts) => {
+  const { pitX, pitZ, lip, overBowl } = facts.slideLanding;
+  if (![pitX, pitZ, ...lip].every(Number.isFinite)) {
+    return [`the slide's lip could not be measured: pit (${pitX}, ${pitZ}), lip (${lip.join(', ')})`];
+  }
+  const foot = new Vector3(pitX, terrainHeight(pitX, pitZ), pitZ);
+  const up = upAt(foot.x, foot.y, foot.z);
+  const overFloor = new Vector3(...lip).sub(foot).dot(up) + BALL_PIT_DEPTH;
+  process.stderr.write(
+    `  theSlideRunsOutOnThePitFloor: seed ${facts.seed}, the lip ${overFloor.toFixed(3)} m over the pit's floor (0 to ${BUILDING_STEP_UP}); ` +
+      `the trough over the bowl's slope and rim ${overBowl.count === 0 ? 'nowhere: that clause asserts nothing on this park' : `at ${overBowl.count} vertices, the least ${overBowl.least.toFixed(3)} m over them`}; ` +
+      `over the lawn within 3 m of the rim ${overBowl.lawnCount === 0 ? 'nowhere' : `at ${overBowl.lawnCount}, the least ${overBowl.lawnLeast.toFixed(3)} m`}\n`,
+  );
+  const complaints: string[] = [];
+  if (!(overFloor >= 0 && overFloor <= BUILDING_STEP_UP)) {
+    complaints.push(
+      `the ginormous slide's lip stands ${overFloor.toFixed(2)} m over the ball pit's floor: ` +
+        (overFloor > BUILDING_STEP_UP ? `higher than she steps (${BUILDING_STEP_UP} m), so she cannot walk onto it from the pit` : 'under it'),
+    );
+  }
+  if (overBowl.count > 0 && !(overBowl.least >= 0)) {
+    complaints.push(`the ginormous slide's trough passes ${overBowl.least.toFixed(3)} m over the ball pit's rim or sloping inside at ${fmt(overBowl.at)}: through it`);
+  }
+  if (overBowl.lawnCount > 0 && !(overBowl.lawnLeast >= 0)) {
+    complaints.push(`the ginormous slide's trough goes ${(-overBowl.lawnLeast).toFixed(3)} m into the lawn within 3 m of the ball pit's rim`);
+  }
+  return complaints;
+};
+
+/**
  * **No drawn paving lies outside the park.** Every paved cell of the drawn
  * `path-surface` and `path-kerb` stands inside the boundary
  * (`facts.boundary.distanceToEdge`, the play bounds the wall is built on), so
@@ -14843,6 +14892,7 @@ const INVARIANTS: readonly (readonly [string, Invariant])[] = [
   ["the ball pit's floor stays under the lawn round it", theBallPitFloorStaysUnderTheLawn],
   ['the ball pit opens four balls deep, domed, at rest, every ball in the open', theBallPitHeapIsDeepDomedAndClear],
   ["the giant slide's mouth has room ahead of it to land in the balls", theSlideMouthHasRoomToLand],
+  ["the giant slide runs out onto the ball pit's floor, a step from it", theSlideRunsOutOnThePitFloor],
   ['no drawn paving lies outside the park', noDrawnPavingOutsideThePark],
   ["no drawn paving lies inside the railway's fences unless a bridge carries it", noDrawnPavingInTheRailCorridor],
   ["every keychain keyring's stand point is standable and reachable", keychainStallStandIsUsable],

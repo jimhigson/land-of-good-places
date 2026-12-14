@@ -1583,6 +1583,21 @@ export interface ParkFacts {
     /** The built chute's mouth, and the way it points there (world space, not normalised). */
     readonly mouth: readonly [number, number, number];
     readonly heading: readonly [number, number, number];
+    /**
+     * **The built chute's lip**: the floor of its trough at the mouth, where she
+     * steps onto it from the pit (`SlideRide.frameAt(1)` and `troughFloorAt(0)`),
+     * world space.
+     */
+    readonly lip: readonly [number, number, number];
+    /**
+     * **The drawn trough over the pit's bowl**, off every vertex of the chute's
+     * solid meshes, in the pit's own plane (it stands square to the planet):
+     * the least height of a vertex over the rim's top or the bowl's sloping
+     * inside, whichever is under it, of the `count` that are over either; and
+     * the least height over the lawn of the `lawnCount` within 3 m outside the
+     * rim. NaN where there were none.
+     */
+    readonly overBowl: { readonly least: number; readonly count: number; readonly at: readonly [number, number]; readonly lawnLeast: number; readonly lawnCount: number };
   };
   /**
    * Pairs of plot ids the manifest deliberately puts close together, so the
@@ -2928,9 +2943,48 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
   // is the one owner of the question, and says why a bridge is asked first.
   const groundY = (x: number, z: number): number => floorUnderfoot(world, x, z) ?? terrainHeight(x, z);
 
+  const { troughFloorAt } = await import('../../src/world/building/SlideRide.ts');
+  const { BALL_PIT_DEPTH: pitDepth, BALL_PIT_RIM_RING, BALL_PIT_RIM_TUBE, BALL_PIT_RIM_TOP, BALL_PIT_WALL_INNER_FOOT_RADIUS } = await import(
+    '../../src/world/building/ballPitSize.ts'
+  );
+  const { altitudeAt: lawnAltitude, upAt: pitUpAt } = await import('../../src/world/terrain.ts');
   const slideLanding = (() => {
     const mouth = slide.pointAt(1, new Vector3());
     slide.group.localToWorld(mouth);
+    slide.group.updateMatrixWorld(true);
+    const end = slide.frameAt(1);
+    const lip = end.position.clone().addScaledVector(end.up, troughFloorAt(0)).applyMatrix4(slide.group.matrixWorld);
+    // The drawn trough over the bowl, vertex by vertex, in the pit's plane.
+    const middle = new Vector3(BALL_PIT_X, terrainHeight(BALL_PIT_X, BALL_PIT_Z), BALL_PIT_Z);
+    const pitUp = pitUpAt(middle.x, middle.y, middle.z, new Vector3());
+    const rimInner = BALL_PIT_RIM_RING - BALL_PIT_RIM_TUBE;
+    const rimOuter = BALL_PIT_RIM_RING + BALL_PIT_RIM_TUBE;
+    const rimTop = BALL_PIT_RIM_TOP - pitDepth;
+    const overBowl = { least: Number.NaN, count: 0, at: [Number.NaN, Number.NaN] as [number, number], lawnLeast: Number.NaN, lawnCount: 0 };
+    const v = new Vector3();
+    for (const part of slide.solidParts) {
+      part.updateWorldMatrix(true, false);
+      const position = part.geometry.getAttribute('position');
+      for (let i = 0; i < position.count; i += 1) {
+        v.fromBufferAttribute(position, i).applyMatrix4(part.matrixWorld);
+        const world = v.clone();
+        v.sub(middle);
+        const over = v.dot(pitUp);
+        const r = v.addScaledVector(pitUp, -over).length();
+        if (r > BALL_PIT_WALL_INNER_FOOT_RADIUS && r <= rimOuter) {
+          const bowl = r < rimInner ? -pitDepth + ((r - BALL_PIT_WALL_INNER_FOOT_RADIUS) / (rimInner - BALL_PIT_WALL_INNER_FOOT_RADIUS)) * (rimTop + pitDepth) : rimTop;
+          overBowl.count += 1;
+          if (!(over - bowl >= overBowl.least)) {
+            overBowl.least = over - bowl;
+            overBowl.at = [world.x, world.z];
+          }
+        } else if (r > rimOuter && r <= rimOuter + 3) {
+          overBowl.lawnCount += 1;
+          const lawn = lawnAltitude(world.x, world.y, world.z);
+          if (!(lawn >= overBowl.lawnLeast)) overBowl.lawnLeast = lawn;
+        }
+      }
+    }
     const heading = slide.tangentAt(1, new Vector3());
     slide.group.updateMatrixWorld(true);
     heading.transformDirection(slide.group.matrixWorld);
@@ -2949,6 +3003,8 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
       pitReach: BALL_PIT_REACH,
       mouth: [mouth.x, mouth.y, mouth.z] as const,
       heading: [heading.x, heading.y, heading.z] as const,
+      lip: [lip.x, lip.y, lip.z] as const,
+      overBowl,
     };
   })();
 
