@@ -33,12 +33,14 @@
  *    second's ten tenths, {@link SPRAY} or more balls are {@link WELL_OVER} m
  *    over the top of her. She swings her leg (`Player.kickBalls`): her right leg must come
  *    forward of where it hangs.
- * 2. **The control**: she stands on the lawn outside the rim, facing the pit
- *    (out of the pit, the heap in front of her beyond the rim). The park must
- *    offer no kick there, and the kick pressed anyway must send no ball up and
- *    swing no leg — or the instrument in 1 was measuring the heap settling, or
- *    her walk, and not the kick. Pressed once the heap is at rest again, as it
- *    was for 1: the balls 1 sent are not what it is asking about.
+ * 2. **The control**: she stands on the lawn outside the rim, facing away
+ *    from the pit, with no ball in front of her. The park must offer no kick
+ *    there, and the kick pressed anyway must send no ball up and swing no leg
+ *    — or the instrument in 1 was measuring the heap settling, or her walk,
+ *    and not the kick. Pressed once the heap is at rest again, as it was for
+ *    1: the balls 1 sent are not what it is asking about. (It faced the pit
+ *    until 14 December, when a kick stopped needing her in the pit: from the
+ *    lawn, the balls inside the rim are in front of her too.)
  * 3. **Strays go home onto a heap still moving, and it stays a heap.** With
  *    her {@link AWAY_FROM_PIT} m off, every ball in the bowl is set moving at
  *    up to {@link STIR} m/s, as a child of the crowd wading through it does,
@@ -48,6 +50,20 @@
  *    {@link STIR_TOP} m/s. On park 4 a pile put to sleep mid-tumble as the
  *    strays came home woke 0.4 s later into a blast: 558 balls through the
  *    floor, at up to 26 m/s, while Eleri rode the slide (`BallPit.bringHome`).
+ *
+ * Jim, 14 December 2026: *"should be able to kick balls no matter where they
+ * are, not only while they're in the ball pit area"*:
+ *
+ * 4. **A stray on the lawn**: one ball is put on the grass
+ *    {@link STRAY_OUT} m outside the wall's foot, and she stands
+ *    {@link STRAY_BEHIND} m behind it on the lawn, facing it and away from the
+ *    pit, so that ball is all there is in front of her. The park must offer
+ *    `ball-pit-kick`, labelled "Kick balls", ranked under every zone you act
+ *    on (`selectRank` below 0, as flowers and signs: a door, a ride, a stall
+ *    or a person she stands at wins the button), and pressing it must kick
+ *    that one ball and no other: it rises {@link ROSE} m and comes down at
+ *    least {@link STRAY_FAR} m from where it lay, and her leg swings. Red on
+ *    the kick as it was before, which was offered only in the pit.
  *
  * Every number it measured is printed, and it exits 1 on any failure.
  */
@@ -106,6 +122,12 @@ const LIFT_SEEN = 0.2;
 const REST_WAIT = 20;
 /** How far off she stands for part 3, metres: past where strays go home (`BallPit`'s 30). */
 const AWAY_FROM_PIT = 40;
+/** How far outside the wall's foot part 4's stray lies, metres. */
+const STRAY_OUT = 3;
+/** How far behind the stray she stands for part 4, metres: inside a kick's reach. */
+const STRAY_BEHIND = 1;
+/** How far from where it lay part 4's stray must come down, metres. */
+const STRAY_FAR = 2;
 /** How fast the heap is set moving in part 3, at most, m/s: a child wading through it. */
 const STIR = 2.5;
 /** How many balls part 3 puts over the wall. */
@@ -298,8 +320,8 @@ if (kicked.furthest < FAR) failures.push(`a kick's furthest ball came down ${kic
 if (kicked.swing < 0.5) failures.push(`her leg swung ${kicked.swing.toFixed(2)} rad forward on a kick: she did not kick`);
 for (let t = 0; t < 3; t += DT) frame();
 
-// 2. Controls.
-standAt(0, 0, -(BALL_PIT_WALL_INNER_FOOT_RADIUS + 4), 0, 1);
+// 2. Controls: on the lawn, facing away from the pit.
+standAt(0, 0, -(BALL_PIT_WALL_INNER_FOOT_RADIUS + 4), 0, -1);
 // From the heap as part 1 had it: at rest. Pressed while the balls part 1
 // sent are still coming down, the control sees them and not the press. The
 // heap is the balls in the bowl: one kicked over the wall can roll down a
@@ -315,9 +337,9 @@ while (heapAwake() > 0 && restedIn < REST_WAIT) {
 const stillAwake = heapAwake();
 const outside = kickZone();
 const out = player.position.clone().applyMatrix4(toLocal);
-console.log(`2. on the lawn ${(Math.hypot(out.x, out.z)).toFixed(2)} m from the middle, facing the pit, the heap at rest again ${restedIn.toFixed(1)} s on (${stillAwake} in the bowl awake, ${pit.ballsAwake} in all): ${outside ? 'a kick OFFERED' : 'no kick offered'}`);
+console.log(`2. on the lawn ${(Math.hypot(out.x, out.z)).toFixed(2)} m from the middle, facing away from the pit, the heap at rest again ${restedIn.toFixed(1)} s on (${stillAwake} in the bowl awake, ${pit.ballsAwake} in all): ${outside ? 'a kick OFFERED' : 'no kick offered'}`);
 if (stillAwake > 0) failures.push(`${stillAwake} balls in the bowl were still awake ${REST_WAIT} s after part 1's kick: the control could not start from a heap at rest`);
-if (outside) failures.push('standing on the lawn outside the pit, the park offers a kick');
+if (outside) failures.push('standing on the lawn facing away from the pit, no ball in front of her, the park offers a kick');
 
 // The same press from there, with her out of the pit: it must kick nothing,
 // and move nothing — or the instrument above was measuring the heap settling
@@ -325,8 +347,8 @@ if (outside) failures.push('standing on the lawn outside the pit, the park offer
 const building = world.building as unknown as { kickBalls(): void };
 const quiet = pressAndWatch({ actions: () => [{ id: 'primary', label: 'Kick balls', run: () => building.kickBalls() }] });
 console.log(`   the kick pressed there: ${quiet.flew} balls rose ${ROSE} m, the furthest moved ${quiet.furthest.toFixed(2)} m, ${quiet.overHead} were ever ${WELL_OVER} m over her head, her leg swung ${quiet.swing.toFixed(2)} rad`);
-if (quiet.flew > 0) failures.push(`a kick pressed from outside the pit still sent ${quiet.flew} balls up: the instrument cannot tell a kick from the heap`);
-if (quiet.swing > 0.1) failures.push(`a kick pressed from outside the pit still swung her leg ${quiet.swing.toFixed(2)} rad`);
+if (quiet.flew > 0) failures.push(`a kick pressed with no ball in front of her still sent ${quiet.flew} balls up: the instrument cannot tell a kick from the heap`);
+if (quiet.swing > 0.1) failures.push(`a kick pressed with no ball in front of her still swung her leg ${quiet.swing.toFixed(2)} rad`);
 
 // 3. Strays go home onto a heap still moving.
 {
@@ -377,6 +399,49 @@ if (quiet.swing > 0.1) failures.push(`a kick pressed from outside the pit still 
   if (!Number.isFinite(homeAt)) failures.push(`${pit.ballsAway} balls put over the wall were still out ${SETTLE_FOR} s later, with her ${AWAY_FROM_PIT} m off`);
   if (sunk > SUNK) failures.push(`a stirred heap, its strays brought home, put ball ${sunkBall} ${(sunk * 1000).toFixed(0)} mm into the floor: the heap was stopped mid-tumble and blew apart`);
   if (fastest > STIR_TOP) failures.push(`a stirred heap, its strays brought home, threw a ball at ${fastest.toFixed(1)} m/s`);
+}
+
+// 4. A single stray on the lawn, kicked where it lies.
+{
+  // Brought back near the pit first, where strays stay out (part 3 left her 40 m off).
+  standAt(0, 0, -(BALL_PIT_WALL_FOOT_RADIUS + STRAY_OUT + STRAY_BEHIND), 0, -1);
+  for (let t = 0; t < 3; t += DT) frame();
+  const bodies = (pit as unknown as { bodies: { setTranslation(t: { x: number; y: number; z: number }, wake: boolean): void; setLinvel(v: { x: number; y: number; z: number }, wake: boolean): void; setAngvel(v: { x: number; y: number; z: number }, wake: boolean): void }[] }).bodies;
+  const laid = lay();
+  const stray = laid.reduce((best, p, i) => (p.y > laid[best]!.y ? i : best), 0);
+  // On the grass, a ball's radius up, on the side of the pit away from part 1's kick.
+  const strayAt = new Vector3(0, 0, BALL_PIT_WALL_FOOT_RADIUS + STRAY_OUT);
+  bodies[stray]!.setTranslation(new Vector3(strayAt.x, BALL_RADIUS + 0.4, strayAt.z).applyMatrix4(toWorld), true);
+  bodies[stray]!.setLinvel({ x: 0, y: 0, z: 0 }, true);
+  bodies[stray]!.setAngvel({ x: 0, y: 0, z: 0 }, true);
+  // Let it drop onto the grass and stop.
+  for (let t = 0; t < 2; t += DT) frame();
+  const lies = lay()[stray]!;
+  standAt(lies.x, lies.y - BALL_RADIUS, lies.z - STRAY_BEHIND, 0, 1);
+  const her = player.position.clone().applyMatrix4(toLocal);
+  const zone = kickZone();
+  const actions = zone?.actions?.() ?? [];
+  console.log(
+    `4. a stray on the lawn ${Math.hypot(lies.x, lies.z).toFixed(2)} m from the middle (${(Math.hypot(lies.x, lies.z) - BALL_PIT_WALL_FOOT_RADIUS).toFixed(2)} m outside the wall's foot), ` +
+      `${pit.ballsAway} out of the bowl; her ${Math.hypot(her.x, her.z).toFixed(2)} m from the middle, ${Math.hypot(lies.x - her.x, lies.z - her.z).toFixed(2)} m behind it facing it: ` +
+      (zone ? `zone offered, rank ${zone.selectRank ?? 0}, ${actions.length} action(s): ${actions.map((a) => `"${a.label}"`).join(', ')}` : 'no kick offered'),
+  );
+  if (!zone) failures.push('standing on the lawn behind a stray ball, facing it, the park offers no kick');
+  else {
+    if (actions.length !== 1 || actions[0]!.label !== 'Kick balls') failures.push(`the stray's kick actions are ${actions.map((a) => `"${a.label}"`).join(', ')}, not one "Kick balls"`);
+    if (!((zone.selectRank ?? 0) < 0)) failures.push(`the kick ranks ${zone.selectRank ?? 0}: level with a door, a ride, a stall or a person, it takes the button from them by standing nearest`);
+  }
+  const kicked = pressAndWatch(zone);
+  const after = lay()[stray]!;
+  const came = Math.hypot(after.x - lies.x, after.z - lies.z);
+  console.log(
+    `   pressed: ${kicked.sent} ball(s) kicked, ${kicked.flew} rose ${ROSE} m or more (the stray, exactly, must), it came down ${came.toFixed(2)} m from where it lay ` +
+      `(at least ${STRAY_FAR} m must); her right leg swung ${kicked.swing.toFixed(2)} rad forward`,
+  );
+  if (kicked.sent !== 1) failures.push(`a kick at one stray on the lawn kicked ${kicked.sent} balls, not the one`);
+  if (kicked.flew !== 1) failures.push(`a kick at one stray on the lawn sent ${kicked.flew} balls up ${ROSE} m, not the one`);
+  if (came < STRAY_FAR) failures.push(`a kicked stray came down ${came.toFixed(2)} m from where it lay, under ${STRAY_FAR} m`);
+  if (kicked.swing < 0.5) failures.push(`her leg swung ${kicked.swing.toFixed(2)} rad forward kicking a stray: she did not kick`);
 }
 
 if (failures.length > 0) {
