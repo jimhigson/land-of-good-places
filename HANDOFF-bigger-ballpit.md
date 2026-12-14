@@ -86,6 +86,21 @@ it in whenever it moves; once #895 is on main, merge main). Do not push to
 - Park 9 at 120 fps head first 0.32 s: trace shows her 0.55-0.66 m across and
   0.45 m up the chute's side wall over its last 3 %, turned sideways — chute
   bend on the new park, not the pit. Lab-only gate (not CI). File an issue.
+- 14 Dec 02:45: seed 6 (13 m rule) copied in; side worktree removed. Seed 15
+  solving alone: `LGP_SEEDS=15 LGP_RESTART_LANES=4 LGP_PARK_TIMEOUT_MS=5400000
+  pnpm run build:parks` (log `bp/build-parks-s15.log`). A 6-lane run died on a
+  solve hung past the 1800 s probe timeout (`bp/build-parks-s15-hung.log`).
+  Do NOT edit `src/world/slide/landing.ts` (or anything in
+  `node scripts/lib/park-source-hash.mjs --files`) until seed 15 is written:
+  a moved source hash makes build:parks exit 1.
+- check:slide-rider 0, check:pet-slide 0 on new park 5. check:exits went red
+  on new park 5: the door walk's start was looked for from the gate's height,
+  and the library there is 5 m lower, so the start inside its door landed in
+  its roof. Fixed in the instrument (f8986d9e4), re-run exit 0. Same notes as
+  #895's CI for old park 5 otherwise.
+- Filed #908 (park 9 at 120 fps sideways on the last bend).
+- Screenshots of a landing on new park 2: `bp/shots-2/seed2-01.png` (in the
+  balls), `seed2-15.png` (stood in the pit after).
 
 ## Next
 
