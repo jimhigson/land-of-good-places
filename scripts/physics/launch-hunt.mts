@@ -336,8 +336,15 @@ let outAt = 0;
 
 const pit = world.building.ballPit;
 if (BALL_MASS > 0) {
+  // The planet's pull on a ball is a force set once, its mass times the pull
+  // (`BallPit`): scaled with the mass, or a heavier ball falls slower.
   physics.world.forEachRigidBody((body) => {
-    if (physics.infoOf(body.collider(0))?.what === 'a ball') body.collider(0).setMass(BALL_MASS);
+    if (physics.infoOf(body.collider(0))?.what !== 'a ball') return;
+    const k = BALL_MASS / body.mass();
+    const pull = body.userForce();
+    body.resetForces(false);
+    body.addForce({ x: pull.x * k, y: pull.y * k, z: pull.z * k }, false);
+    body.collider(0).setMass(BALL_MASS);
   });
 }
 const pitMiddle = pit.group.getWorldPosition(new Vector3());
