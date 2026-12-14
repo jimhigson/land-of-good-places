@@ -332,11 +332,20 @@ const BEAT_SAMPLES = 20;
  *
  * **Deliberately a long lens**, which is what a real trackside camera is. The
  * chase camera is 60°, wide, because you are inside the ride looking out; this
- * one is outside looking in, and a long lens is what keeps a child who is 7–10 m
- * away big enough to see. It also compresses the background, which is what makes
- * the pass read as fast.
+ * one is outside looking in, and a long lens is what keeps a child who is
+ * 10–16 m away big enough to see. It also compresses the background, which is
+ * what makes the pass read as fast.
+ *
+ * **20°, since the pictures were stood upright (December 2026); it was 30°.**
+ * An upright picture is only steady from an eye she comes towards, or passes
+ * well clear of (see {@link uprightTwists}), and those eyes stand further off
+ * than the ones over her shoulder this lens was chosen for: at 30° they showed
+ * her at about half the share of the frame the old eyes did (median worst
+ * moment of a beat across the sixteen parks, 0.58% against 1.12%). The longer
+ * lens gives that back — `(tan 15° / tan 10°)²`, 2.3 times — from the same
+ * steady eyes.
  */
-const TRACKSIDE_FOV = 30;
+const TRACKSIDE_FOV = 20;
 
 const NEAR = 0.05;
 const FAR = 3200;
@@ -421,12 +430,16 @@ export interface SlideShot {
  * castle **behind her**, so a child watching can see where she has just come
  * from.
  */
+/** The lens {@link BODY_SHARE_AT_A_METRE}'s 1.1 was measured through, degrees. */
+const SHARE_MEASURED_THROUGH = 30;
+
 /**
  * **How much of the frame her body fills, seen square-on from one metre** —
- * a fraction of the trackside picture times metres squared: **1.1**.
+ * a fraction of the trackside picture times metres squared: **1.1** through a
+ * 30° lens, and through {@link TRACKSIDE_FOV}° as {@link lensGain} scales it.
  *
  * Measured, not modelled, through `check:slide-rider`'s own raster (240x135
- * rays through a {@link TRACKSIDE_FOV}° lens, her body and not her head, the
+ * rays through the 30° lens the camera had then, her body and not her head, the
  * chute in front of her): 1576 frames of parks 0, 1, 2, 3, 4, 5 and 9, every 5
  * frames of the ride, from the eye the game stood and from six eyes picked at random out of
  * the placement search's own grid, every 20 (`scripts/lib/slideRider.mts`,
@@ -440,7 +453,20 @@ export interface SlideShot {
  * 0.051, park 1's 0.39% at 0.045 — and a floor on it had to be set high enough
  * to refuse fifteen parks of sixteen whose pixels were fine.
  */
-const BODY_SHARE_AT_A_METRE = 1.1;
+const BODY_SHARE_AT_A_METRE = 1.1 * lensGain(SHARE_MEASURED_THROUGH, TRACKSIDE_FOV);
+
+
+/**
+ * How much bigger a share of the frame something far off fills through a lens of
+ * `to` degrees than through one of `from` — the square of the ratio of their
+ * half-angles' tangents, exactly, for a pinhole lens and a body small in the
+ * picture. It is how the share measured through one lens is asked of another,
+ * without being measured again.
+ */
+function lensGain(from: number, to: number): number {
+  const ratio = Math.tan((from * Math.PI) / 360) / Math.tan((to * Math.PI) / 360);
+  return ratio * ratio;
+}
 
 /**
  * **Her share of the frame from a metre, by where along her the eye looks** —
@@ -842,26 +868,33 @@ const LEAN_RESOLUTION = (0.05 * Math.PI) / 180;
 /**
  * **How far a trackside picture may lean off upright, radians — 10°.**
  *
- * Zero is what nearly every beat gets (see {@link leanFor}); this is the most a
- * beat may need, for the moment she passes nearest under the eye. Ten degrees is
- * well inside what reads as the camera being *held* rather than *dropped* — the
+ * Next to nothing is what nearly every beat gets (see {@link leanFor}): the
+ * search takes an eye that needs no lean before one that does (see
+ * {@link LEAN_BANDS}), and on the sixteen checked-in parks 57 of 64 trackside
+ * beats lean under half a degree and one leans 7.9°. This is the most a beat
+ * may need, for the moment she passes nearest under the eye. Ten degrees is
+ * well inside what reads as the camera being *held* rather than *dropped* — a
  * horizon sloping like a hillside, not a wall running up the side of the
- * picture, which is what Jim saw at 90° — and it is what the search needs: on
- * the sixteen checked-in parks, 10° is the least ceiling at which every
- * trackside beat has an eye (see the PR). An eye that needs more is refused.
+ * picture, which is what Jim saw at 90°. Fifteen and twenty were tried and
+ * bought nothing: an eye close enough to want more lean than this would want
+ * far more, because the roll it is cancelling adds up over the whole pass. An
+ * eye that needs more is refused.
  */
 export const TRACKSIDE_TILT_CEILING = (10 * Math.PI) / 180;
 
 /**
  * **How fast a trackside picture may turn about its own centre, in radians a
- * second — 20°/s.** A third of a degree a frame at 60 Hz, inside the half a
- * degree a frame `check:slide-rider` measures on the real ride and allows,
- * with a third of it spare for what the plan cannot see: she rides across the
- * trough as well as down it, and the director aims at her body rather than at
- * the chute's middle. It was 12°/s about the fan axis, which hardly turns the
- * picture at all; about an upright axis a picture turns whenever the camera pans
- * while looking down — that is what the eye of anyone watching a crane shot
- * expects — and this is how much of it is allowed.
+ * second — 20°/s**, for her anywhere across the trough (see {@link leanFor}).
+ * A third of a degree a frame at 60 Hz, inside the half a degree a frame
+ * `check:slide-rider` measures on the real ride and allows, with a third of it
+ * spare for what the plan cannot see: the director aims at her body, half way
+ * from her feet to her head, where the plan aims at the trough she lies in,
+ * and she does not ride at exactly `GIANT_SLIDE_SPEED`. Measured on the real
+ * ride, that spare is what it takes: 0.36-0.47°/frame on parks 0, 2, 5, 12 and
+ * 13. It was 12°/s about the fan axis, which hardly turns the picture at all;
+ * about an upright axis a picture turns whenever the camera pans while looking
+ * down — what anyone watching a crane shot expects — and this is how much of it
+ * is allowed.
  */
 export const TRACKSIDE_ROLL_CEILING = (20 * Math.PI) / 180;
 
@@ -874,10 +907,12 @@ export const TRACKSIDE_ROLL_CEILING = (20 * Math.PI) / 180;
  * lean ({@link leanFor}) already refuses an eye whose planned picture would
  * spin; this keeps the eye far enough off the singularity that the plan is
  * still the picture when she is not exactly where it was planned — riding up a
- * wall of the trough, half a metre off its middle. Fifteen degrees off nadir is
- * the bottom edge of the {@link TRACKSIDE_FOV}° lens: the spot under the eye is
- * never in a landscape picture. Twenty was tried, and left four more trackside
- * beats of the checked-in parks with no eye at all.
+ * wall of the trough, three quarters of a metre off its middle — which is why
+ * it is asked of every place across the trough she may be, not of its middle
+ * alone. Fifteen degrees off nadir puts the spot under the eye at least 5°
+ * outside the {@link TRACKSIDE_FOV}° lens of a landscape picture. Twenty was
+ * tried, and left four more trackside beats of the checked-in parks with no eye
+ * at all.
  */
 export const TRACKSIDE_NADIR_GUARD = (15 * Math.PI) / 180;
 
