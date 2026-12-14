@@ -114,6 +114,21 @@ it in whenever it moves; once #895 is on main, merge main). Do not push to
 - Landing run doc corrected (2ed7adfb8): longest run 13.9 m > 13 m demand.
 - Running now: validate:parks -> check:served-cull-audit -> check (chain),
   and full test:procgen; exit codes land in `bp/checks/exits.txt`.
+- 14 Dec 08:30: PR #909 CI (head 53a516254): Procgen invariants PASS, all 16
+  "Park N still accepted" PASS, Checks FAIL on 5 shards, all from the new
+  parks (main is green and unchanged):
+  - shard 20 check:collider-fit: 9 kinds NEW/WORSE (ratchet baseline). Helper
+    re-taking per precedent 8c951ce4e on branch `feat/bigger-ballpit-colfit`.
+  - shard 19 check:tap-dash: seed 5's pinned journey no longer routes. Helper
+    re-finding per precedent cfb097b32 on `feat/bigger-ballpit-tapdash`.
+  - shard 7 check:stall-accommodate: waterFight moved, 1 new side without a
+    booth solid under it (groundBlockers at the wall claim's middle).
+  - shard 6 check:nav-frame: after the "far, 80 m" relative tap she ended in
+    hotel.lobby (the tap likely lands on the new park's hotel tower), so the
+    castle-door tap starts 900 m away.
+  - shard 4 check:hotel: crowd child Uma 5.81 m below the lobby floor at
+    (600.0, 609.1) after 8 s.
+  Cherry-pick helpers' commits from their branches when they report.
 
 ## Next
 
