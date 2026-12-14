@@ -472,14 +472,30 @@ export class BallPit {
     // at the first step of the game (1057 of 1100 balls, park 5). After a
     // second, there is nothing left for it to take in, and the heap stays
     // asleep until something touches it.
+    this.sleepHeap(physics);
+    this.restAt = 0;
+    this.moved.fill(1);
+    this.redraw();
+  }
+
+  /**
+   * **Every ball to sleep, so that it stays asleep**: put to sleep, stepped a
+   * microsecond (`Physics.flush`), twice — see {@link fitToWorld} for why
+   * twice. Not put to sleep and left for the frame's own step: on park 10,
+   * after a kick, the strays went home onto the heap and it was put to sleep
+   * two frames on, as it then was ({@link restAll}), and the next step — a
+   * whole frame long — left a ball lying on the floor marked asleep and
+   * falling through the floor (ball 125, 0.28 m over it to 1 m under in 0.7
+   * s); 162 more followed it in the next half second, and the heap was awake
+   * and falling for good (`check:ball-pit` part 3). Stepped a microsecond
+   * straight after, the same heap sleeps and stays where it lay.
+   */
+  private sleepHeap(physics: Physics): void {
     for (let pass = 0; pass < 2; pass += 1) {
       physics.notePlaced();
       physics.flush();
       this.sleepAll();
     }
-    this.restAt = 0;
-    this.moved.fill(1);
-    this.redraw();
   }
 
   private sleepAll(): void {
@@ -495,6 +511,7 @@ export class BallPit {
    * until the engine caught up and threw them back out. Stepped once awake and
    * then put to sleep, the same heap wakes and lies still
    * (`scripts/physics/ball-pit.mts`). Laid at rest, one step moves it nothing.
+   * Put to sleep by {@link sleepHeap}, the way it was laid.
    */
   private restAll(): void {
     this.restAt = this.updates + REST_AFTER_UPDATES;
@@ -636,7 +653,7 @@ export class BallPit {
     this.updates += 1;
     if (this.restAt > 0 && this.updates >= this.restAt) {
       this.restAt = 0;
-      this.sleepAll();
+      this.sleepHeap(physics);
     }
 
     /** Balls in the bowl the engine still has awake: the pile is still moving. */
