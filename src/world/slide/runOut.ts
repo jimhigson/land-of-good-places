@@ -44,10 +44,13 @@
  * `theSlideRunsOutOnThePitFloor` in `test/procgen/invariants.ts` says so with
  * the numbers.
  *
- * She rides it down: at 6-10 m/s the curve's top is gentle enough to hold
- * her, and she reaches the lip on the pit's floor and goes on into the balls
- * at floor level, which stop her within about 1.3-3.5 m of the lip
- * (`scripts/physics/slide-ride.mts`, 16 parks at 60 and 120 fps).
+ * She rides it down. At her speed there (7-9 m/s) the top of the curve is
+ * sharper than the planet's pull can hold her to, so she lifts off the floor
+ * over it (0.29 m at most on park 13) and comes down on the run-out again,
+ * then goes off the lip into the balls at floor level: on all sixteen parks
+ * at 60 and 120 fps she touches a ball within 0.13 s of the lip, is going
+ * under 3 m/s a second later, and comes to rest 1.2-5.1 m from the pit's
+ * middle (`scripts/physics/slide-ride.mts`, 14 December 2026).
  *
  * **This module deliberately reaches nothing seeded**, like `landing.ts`: the
  * pit comes in as an argument, so a test can import it before the seed is set.
