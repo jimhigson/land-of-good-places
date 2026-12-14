@@ -1,6 +1,7 @@
-import { Object3D, PerspectiveCamera, Raycaster, Vector3 } from 'three';
+import { Matrix4, Object3D, PerspectiveCamera, Quaternion, Raycaster, Vector3 } from 'three';
 import { fitCameraToViewport } from '../../core/RideCamera';
 import { CHUTE_ENVELOPE, troughFloorAt, type SlideFrame } from '../building/SlideRide';
+import { upAt } from '../terrain';
 
 /**
  * **The ginormous slide is cut like a real on-ride video**: trackside cameras
@@ -227,6 +228,35 @@ const ELEVATION_STEP = (2.5 * Math.PI) / 180;
 const ANCHOR_CANDIDATES = 8;
 
 /**
+ * **How many more anchors the search stands past the beat's end**, each an
+ * eighth of the beat further on: so an eye may wait for her up to half a beat
+ * (about five metres) ahead of where the beat cuts away.
+ *
+ * Ahead of her is where an upright picture is steady: she comes towards the
+ * lens, and the camera follows her by tilting down rather than by panning
+ * round (see {@link uprightTwists}). Of the sixty-four trackside beats on the
+ * checked-in parks, the eye that won stood ahead of its beat's middle on
+ * nearly all of them, and past its end on a quarter.
+ */
+const APPROACH_ANCHORS = 4;
+
+/**
+ * **How far an eye may be swung from square to the chute towards where she is
+ * going (or back), radians**: −60° to +60° in 15° steps. Square (0) is the old
+ * search; swung, the eye watches her come rather than sweep past.
+ */
+const SWINGS: readonly number[] = [-60, -45, -30, -15, 0, 15, 30, 45, 60].map((degrees) => (degrees * Math.PI) / 180);
+
+/**
+ * **Upright first.** Candidates are ranked by how far the picture would have
+ * to lean, in bands, and only within a band by how big she reads: an eye that
+ * needs no lean (under a third of a degree, nothing anyone can see) beats one
+ * that leans 2°, which beats one that leans 5°, which beats one that leans up
+ * to {@link TRACKSIDE_TILT_CEILING} — and nothing past that is a candidate.
+ */
+const LEAN_BANDS: readonly number[] = [0.3, 2, 5].map((degrees) => (degrees * Math.PI) / 180);
+
+/**
  * How far short of the rider a sight-line probe stops, in metres.
  *
  * She lies **in** the trough, so a ray that ran the whole way to her would end
@@ -323,8 +353,6 @@ const FAR = 3200;
  */
 const AIM_ALONG_BODY = 0.5;
 
-const UP = new Vector3(0, 1, 0);
-
 // ----------------------------------------------------------------- the plan
 
 /**
@@ -360,10 +388,22 @@ export interface SlideShot {
   /** The point on the chute the eye was placed against — its beat's midpoint. */
   readonly covers: Vector3 | null;
   /**
-   * Which way is up in the trackside picture — the axis the camera pans about.
-   * `null` on a chase shot. See {@link panAxisFor}.
+   * Which way is up in the trackside picture: **the planet's up at the eye**
+   * (`world/terrain.ts`'s `upAt` — the ground curves, so world `y` is not it),
+   * the axis the camera pans about. `null` on a chase shot. See
+   * {@link uprightTwists}.
    */
   readonly up: Vector3 | null;
+  /**
+   * **How far the picture leans off upright, in radians, across the beat** —
+   * one value per moment of {@link ridersEveryFrame} from `from` to `to`, the
+   * camera turned that far about its own lens axis after it is aimed upright.
+   * Zero all the way through on nearly every beat; where she passes so close
+   * under the eye that an upright picture would spin, it leans by as little as
+   * keeps it from spinning, and never past {@link TRACKSIDE_TILT_CEILING}. See
+   * {@link leanFor}. Empty on a chase shot.
+   */
+  readonly lean: readonly number[];
 }
 
 /**
@@ -508,6 +548,8 @@ function riderAxisAt(tangent: Vector3, up: Vector3, target: Vector3): Vector3 {
 export interface RiderMoment {
   /** The middle of the trough at this moment — the chute's own `frame.position`. */
   readonly at: Vector3;
+  /** The chute's own cross-section here (`SlideRide.frameAt`), which {@link clearsNearWall} measures against. */
+  readonly frame: SlideFrame;
   /** Which way she lies, feet to head: straight, and turned {@link TURNS_IN_TROUGH} either way. */
   readonly axes: readonly Vector3[];
   /**
@@ -551,6 +593,7 @@ export function ridersAcross(curve: RideCurve, from: number, to: number, samples
         .addScaledVector(frame.up, troughFloorAt(across) + TORSO_OVER_FLOOR);
     riders.push({
       at,
+      frame,
       axes: [0, -TURNS_IN_TROUGH, TURNS_IN_TROUGH].map((turn) =>
         riderAxisAt(frame.tangent, frame.up, new Vector3()).applyAxisAngle(frame.up, turn),
       ),
@@ -628,66 +671,186 @@ export function worstBodyShare(eye: Vector3, riders: readonly RiderMoment[]): { 
 export const TRACKSIDE_BODY_FLOOR = 0.004;
 
 /**
- * **Which way is up in a trackside picture: the axis the camera pans about, and
- * how fast the picture would roll about its own centre with it.**
+ * **The trackside picture keeps the park the right way up.** Jim, riding park
+ * 2 (14 December 2026): *"why does the camera go on its side at the end of that
+ * run?"*
  *
  * `lookAt` turns a camera about the `up` it is given — a pan-and-tilt head
- * whose pan axis is `up`. As the sight line `F` swings at `ω`, the picture
- * rolls about its own centre at `ω · |cot θ|`, `θ` the angle between `F` and
- * the pan axis. With world up as the axis that is harmless for an eye looking
- * across at her and a singularity for one looking down on her: #680's search
- * put beat 1's eye within 0.37° of straight down as she passed under it, and
- * the picture turned over — 118.7-146.8° of roll in one frame.
+ * whose pan axis is `up` — and the picture's own up is that axis as the lens
+ * sees it. This used to be the normal to the fan of sight lines from the eye to
+ * her (#680), chosen because it stops the picture turning about its own centre.
+ * It also put the park on its side whenever she crossed the frame top to
+ * bottom: a fan standing upright has a level normal, and a level pan axis is a
+ * picture rolled 90°. `measure:slide-upright` read the game's own camera, frame
+ * by frame, on all sixteen checked-in parks: **every park** had a trackside
+ * picture 50-180° off upright, and park 2's last, into the ball pit, was 178°.
  *
- * A camera operator pans about the axis square to the plane she crosses the
- * frame in, so she tracks across the picture and it does not turn at all. That
- * is this: the normal to the fan of sight lines from `eye` to her across the
- * beat, `Σ Fᵢ × Fᵢ₊₁`, signed skywards. Every sight line is then as far from
- * the pan axis as it can be — 90° for a fan that is flat — and the roll the
- * shot will actually have is measured, not assumed, for the search to reject.
+ * So the pan axis is now **the planet's up at the eye** (`world/terrain.ts`'s
+ * `upAt`: the ground curves, so world `y` is not it). The horizon is level, the
+ * castle's towers stand up in the picture, and the picture's up is the park's up
+ * by construction. What that gives back is #680's problem: panning about an
+ * upright axis while looking down turns the picture about its own centre at
+ * `ω · sin(depression)`, `ω` the pan, and an eye nearly over her is the
+ * singularity — 118.7-146.8° in one frame. Three things keep that out, and none
+ * of them is a different axis:
  *
- * The horizon it gives up was never in these shots: a 30° lens looking at
- * least 55° down (`TRACKSIDE_ELEVATION_FLOOR`) sees no sky.
+ * - **No eye looks nearly straight down at her**: {@link TRACKSIDE_NADIR_GUARD}.
+ * - **The search finds eyes an upright pan is steady from** — beside her as she
+ *   comes towards it, rather than over her as she sweeps past (see
+ *   {@link placeTracksideEye}).
+ * - **Where she still passes close enough under it to spin the picture, it
+ *   leans**, by the least that holds the spin to {@link TRACKSIDE_ROLL_CEILING},
+ *   and the eye is refused if that is more than {@link TRACKSIDE_TILT_CEILING}.
+ *   See {@link leanFor}.
+ *
+ * This is **how far an upright picture turns about its own centre between each
+ * of `moments` and the next**, radians, signed about the lens axis the way
+ * `Object3D.rotateZ` turns: the camera at `eye`, panning about `up`, aimed at
+ * each moment's `at`. Measured with the very `lookAt` the director aims with,
+ * not with a formula for it.
  */
-function panAxisFor(
-  eye: Vector3,
-  riders: readonly { readonly at: Vector3 }[],
-  sampleSeconds: number,
-): { up: Vector3; worstRoll: number } {
-  const sights = riders.map((rider) => rider.at.clone().sub(eye).normalize());
-  const up = new Vector3();
-  const turn = new Vector3();
-  for (let i = 0; i + 1 < sights.length; i += 1) {
-    up.add(turn.crossVectors(sights[i]!, sights[i + 1]!));
+export function uprightTwists(eye: Vector3, up: Vector3, moments: readonly { readonly at: Vector3 }[]): number[] {
+  const twists: number[] = [];
+  let before: Quaternion | null = null;
+  for (const moment of moments) {
+    _aim.lookAt(eye, moment.at, up);
+    const now: Quaternion = (before === _turnA ? _turnB : _turnA).setFromRotationMatrix(_aim);
+    if (before) {
+      _step.copy(before).invert().multiply(now);
+      twists.push(signedTwist(_step));
+    }
+    before = now;
   }
-  if (up.lengthSq() < 1e-12) up.copy(UP);
-  up.normalize();
-  if (up.dot(UP) < 0) up.negate();
-  let worstRoll = 0;
-  for (let i = 0; i + 1 < sights.length; i += 1) {
-    const swing = sights[i]!.angleTo(sights[i + 1]!) / sampleSeconds;
-    const along = Math.min(1, Math.abs(up.dot(sights[i]!)));
-    const roll = (swing * along) / Math.max(1e-6, Math.sqrt(1 - along * along));
-    if (roll > worstRoll) worstRoll = roll;
-  }
-  return { up, worstRoll };
+  return twists;
+}
+const _aim = /* @__PURE__ */ new Matrix4();
+const _turnA = /* @__PURE__ */ new Quaternion();
+const _turnB = /* @__PURE__ */ new Quaternion();
+const _step = /* @__PURE__ */ new Quaternion();
+
+/** The twist about a camera's own lens axis (local `z`) of a turn, radians, in (-π, π]. */
+function signedTwist(turn: Quaternion): number {
+  let twist = 2 * Math.atan2(turn.z, turn.w);
+  if (twist > Math.PI) twist -= 2 * Math.PI;
+  if (twist <= -Math.PI) twist += 2 * Math.PI;
+  return twist;
 }
 
 /**
- * **How fast a trackside picture may roll about its own centre, in radians a
- * second — 12°/s.** A fifth of a degree a frame at 60 Hz: the picture turns by
- * less than it pans, and far inside the half-degree a frame `check:slide-rider`
- * measures on the real ride and allows. The pan axis of {@link panAxisFor}
- * keeps nearly every candidate far below it; this is what refuses the ones
- * whose sight lines do not lie in a plane — a chute bending away under the eye.
+ * **How far the picture must lean, moment by moment, so it never turns about
+ * its own centre faster than `limit` a step** — and as little as that allows:
+ * the least worst lean (a bisection on a reachable-interval sweep), then, of
+ * the leans that achieve it, the one nearest upright at every moment. A beat
+ * an upright pan already holds steady leans nowhere.
+ *
+ * `twists` are an upright picture's steps ({@link uprightTwists}); leaning by
+ * `lean[i]` turns step `i` into `twists[i] + lean[i + 1] - lean[i]`. The beat
+ * opens on a hard cut, so its first lean is free.
  */
-const TRACKSIDE_ROLL_CEILING = (12 * Math.PI) / 180;
+export function leanFor(twists: readonly number[], limit: number): { lean: number[]; worst: number } {
+  const reach = (bound: number): { lo: number[]; hi: number[] } | null => {
+    const lo = [-bound];
+    const hi = [bound];
+    for (const [i, twist] of twists.entries()) {
+      const nextLo = Math.max(-bound, lo[i]! - twist - limit);
+      const nextHi = Math.min(bound, hi[i]! - twist + limit);
+      if (nextLo > nextHi) return null;
+      lo.push(nextLo);
+      hi.push(nextHi);
+    }
+    return { lo, hi };
+  };
+  let bound = 0;
+  let span = reach(0);
+  if (!span) {
+    let feasible = Math.PI;
+    span = reach(feasible);
+    if (!span) return { lean: twists.map(() => Math.PI).concat(Math.PI), worst: Infinity };
+    let infeasible = 0;
+    while (feasible - infeasible > LEAN_RESOLUTION) {
+      const mid = (feasible + infeasible) / 2;
+      if (reach(mid)) feasible = mid;
+      else infeasible = mid;
+    }
+    bound = feasible;
+    span = reach(bound)!;
+  }
+  const { lo, hi } = span;
+  const lean = new Array<number>(twists.length + 1);
+  const last = twists.length;
+  lean[last] = Math.min(Math.max(0, lo[last]!), hi[last]!);
+  for (let i = last - 1; i >= 0; i -= 1) {
+    const twist = twists[i]!;
+    const from = Math.max(lo[i]!, lean[i + 1]! + twist - limit);
+    const to = Math.min(hi[i]!, lean[i + 1]! + twist + limit);
+    lean[i] = Math.min(Math.max(0, from), to);
+  }
+  let worst = 0;
+  for (const value of lean) worst = Math.max(worst, Math.abs(value));
+  return { lean, worst };
+}
+/** How finely the least worst lean is found, radians — a twentieth of a degree. */
+const LEAN_RESOLUTION = (0.05 * Math.PI) / 180;
+
+/**
+ * **How far a trackside picture may lean off upright, radians — 10°.**
+ *
+ * Zero is what nearly every beat gets (see {@link leanFor}); this is the most a
+ * beat may need, for the moment she passes nearest under the eye. Ten degrees is
+ * well inside what reads as the camera being *held* rather than *dropped* — the
+ * horizon sloping like a hillside, not a wall running up the side of the
+ * picture, which is what Jim saw at 90° — and it is what the search needs: on
+ * the sixteen checked-in parks, 10° is the least ceiling at which every
+ * trackside beat has an eye (see the PR). An eye that needs more is refused.
+ */
+export const TRACKSIDE_TILT_CEILING = (10 * Math.PI) / 180;
+
+/**
+ * **How fast a trackside picture may turn about its own centre, in radians a
+ * second — 20°/s.** A third of a degree a frame at 60 Hz, inside the half a
+ * degree a frame `check:slide-rider` measures on the real ride and allows,
+ * with a third of it spare for what the plan cannot see: she rides across the
+ * trough as well as down it, and the director aims at her body rather than at
+ * the chute's middle. It was 12°/s about the fan axis, which hardly turns the
+ * picture at all; about an upright axis a picture turns whenever the camera pans
+ * while looking down — that is what the eye of anyone watching a crane shot
+ * expects — and this is how much of it is allowed.
+ */
+export const TRACKSIDE_ROLL_CEILING = (20 * Math.PI) / 180;
+
+/**
+ * **How near straight down a trackside eye may ever look at her, radians — 15°.**
+ *
+ * Straight down is where an upright pan axis is no axis at all: the picture
+ * turns over as she passes under (#680, 118.7-146.8° in one frame), and the
+ * only thing in it that says which way is up is the ground going past. The
+ * lean ({@link leanFor}) already refuses an eye whose planned picture would
+ * spin; this keeps the eye far enough off the singularity that the plan is
+ * still the picture when she is not exactly where it was planned — riding up a
+ * wall of the trough, half a metre off its middle. Fifteen degrees off nadir is
+ * the bottom edge of the {@link TRACKSIDE_FOV}° lens: the spot under the eye is
+ * never in a landscape picture. Twenty was tried, and left four more trackside
+ * beats of the checked-in parks with no eye at all.
+ */
+export const TRACKSIDE_NADIR_GUARD = (15 * Math.PI) / 180;
+
+/** The least angle between straight down at `eye` and its sight line to any of `moments`, radians. */
+export function steepestFromNadir(eye: Vector3, up: Vector3, moments: readonly { readonly at: Vector3 }[]): number {
+  let least = Math.PI;
+  for (const moment of moments) {
+    _sight.copy(moment.at).sub(eye).normalize();
+    least = Math.min(least, Math.acos(Math.max(-1, Math.min(1, -_sight.dot(up)))));
+  }
+  return least;
+}
+const _sight = /* @__PURE__ */ new Vector3();
 
 /** One candidate eye, and the point on the chute its frame was built at. */
 interface PlacedEye {
   readonly eye: Vector3;
   readonly covers: Vector3;
   readonly up: Vector3;
+  readonly lean: readonly number[];
 }
 
 /**
@@ -834,6 +997,23 @@ export function readTracksideEye(
  * **worst** {@link apparentBodyShare} across its own beat — the worst moment is
  * what the check gates on, so it is what is optimised — and the best is taken.
  *
+ * **And the picture has to stay the right way up** (see {@link uprightTwists}).
+ * An eye square beside her and above, which is where this search used to
+ * stand every one, is the worst place for that: she sweeps across under it, and
+ * an upright pan spins the picture as she goes. So the sweep reaches further:
+ *
+ * - **ahead of the beat** ({@link APPROACH_ANCHORS}), and
+ * - **swung along the chute** from square ({@link SWINGS}),
+ *
+ * where she comes *towards* the eye and the pan is a tilt down rather than a
+ * spin — the shot every real on-ride camera takes, of a child coming down at
+ * the lens. Measured on the sixteen checked-in parks, the eye that wins is
+ * nearly always there (see the PR). Candidates are then taken **upright first**:
+ * an eye that needs no lean beats one that does ({@link LEAN_BANDS}), and only
+ * between equals does the bigger picture of her win. Upright costs little:
+ * across the sixteen parks the best upright eye shows her within about a tenth
+ * of the best leaning one.
+ *
  * Two hard constraints survive from the measurements that earned them, because
  * neither is something this score can see:
  *
@@ -856,18 +1036,24 @@ function placeTracksideEye(
   // How long she takes between two of those samples, in seconds — what turns
   // an angle between two sight lines into a rate the eye can feel.
   const sampleSeconds = ((to - from) * curve.length) / speed / BEAT_SAMPLES;
+  // Every frame of the beat, which the chosen eye's sight lines and lean are
+  // finally held to.
+  const everyFrame = ridersEveryFrame(curve, from, to, speed);
+  const frameSeconds = ((to - from) * curve.length) / speed / Math.max(1, everyFrame.length - 1);
 
   // **Two questions, in order, and the order is the point.** An eye that hides
   // her behind the chute is not a candidate at all, however much of the frame
   // she would have filled — so every placement is *scored* on how big she reads
-  // and then *tried* against the built geometry in that order, taking the first
-  // that is actually clear. Ranking first and probing in rank order is what
-  // keeps this cheap: the winner is usually found in the first handful of
-  // probes, and a raycast is only ever spent on a candidate worth having.
-  const candidates: { eye: Vector3; covers: Vector3; up: Vector3; roll: number; score: number }[] = [];
+  // and how upright it stays, and then *tried* against the built geometry in
+  // that order, taking the first that is actually clear. Ranking first and
+  // probing in rank order is what keeps this cheap: a raycast is only ever
+  // spent on a candidate worth having.
+  const candidates: { eye: Vector3; covers: Vector3; up: Vector3; tier: number; score: number }[] = [];
+  const beatSpan = to - from;
 
-  for (let a = 0; a <= ANCHOR_CANDIDATES; a += 1) {
-    const anchorT = from + ((to - from) * a) / ANCHOR_CANDIDATES;
+  for (let a = 0; a <= ANCHOR_CANDIDATES + APPROACH_ANCHORS; a += 1) {
+    const anchorT = Math.min(1, from + (beatSpan * a) / ANCHOR_CANDIDATES);
+    if (a > ANCHOR_CANDIDATES && anchorT >= 1) break;
     // The chute's own frame, from its one owner — so "beside the chute" and
     // "above the chute" mean here what they mean to the trough itself, on a
     // bend and on a slope alike.
@@ -894,70 +1080,148 @@ function placeTracksideEye(
     const floor = Math.min(Math.PI / 2, TRACKSIDE_ELEVATION_FLOOR + Math.max(0, pitch));
 
     for (const side of [outwardSide, -outwardSide]) {
-      for (let elevation = floor; elevation <= Math.PI / 2 + 1e-9; elevation += ELEVATION_STEP) {
-        const cosE = Math.cos(elevation);
-        const sinE = Math.sin(elevation);
-        for (
-          let standoff = TRACKSIDE_STANDOFF_FLOOR;
-          standoff <= TRACKSIDE_STANDOFF_CEILING + 1e-9;
-          standoff += STANDOFF_STEP
-        ) {
-          const eye = covers
-            .clone()
-            .addScaledVector(right, side * standoff * cosE)
-            .addScaledVector(up, standoff * sinE);
-          const score = worstBodyShare(eye, riders).share;
-          const pan = panAxisFor(eye, riders, sampleSeconds);
-          candidates.push({ eye, covers, up: pan.up, roll: pan.worstRoll, score });
+      for (const swing of SWINGS) {
+        // Square to the chute when `swing` is 0; swung towards where she is
+        // going (or has been) by `swing`. At the chute's own vertical every
+        // swing is the same eye, so it is only stood once.
+        const across = right
+          .clone()
+          .multiplyScalar(side * Math.cos(swing))
+          .addScaledVector(tangent, Math.sin(swing));
+        for (let elevation = floor; elevation <= Math.PI / 2 + 1e-9; elevation += ELEVATION_STEP) {
+          if (swing !== 0 && elevation > Math.PI / 2 - 1e-9) continue;
+          const cosE = Math.cos(elevation);
+          const sinE = Math.sin(elevation);
+          for (
+            let standoff = TRACKSIDE_STANDOFF_FLOOR;
+            standoff <= TRACKSIDE_STANDOFF_CEILING + 1e-9;
+            standoff += STANDOFF_STEP
+          ) {
+            const eye = covers
+              .clone()
+              .addScaledVector(across, standoff * cosE)
+              .addScaledVector(up, standoff * sinE);
+            const planetUp = upAt(eye.x, eye.y, eye.z);
+            // Cheapest first: an eye that ever looks nearly straight down at
+            // her, or that shows less of her than the gate passes, is not
+            // worth the lean it would take to measure.
+            if (steepestFromNadir(eye, planetUp, riders) < TRACKSIDE_NADIR_GUARD) continue;
+            const score = worstBodyShare(eye, riders).share;
+            if (score < TRACKSIDE_BODY_FLOOR) continue;
+            const lean = leanFor(uprightTwists(eye, planetUp, riders), TRACKSIDE_ROLL_CEILING * sampleSeconds).worst;
+            if (!(lean <= TRACKSIDE_TILT_CEILING)) continue;
+            const band = LEAN_BANDS.findIndex((most) => lean <= most);
+            const tier = band < 0 ? LEAN_BANDS.length : band;
+            candidates.push({ eye, covers, up: planetUp, tier, score });
+          }
         }
       }
     }
   }
 
-  candidates.sort((x, y) => y.score - x.score);
-
-  // **A picture that spins is not a candidate either**, whatever it frames —
-  // so an eye whose shot would roll faster than {@link TRACKSIDE_ROLL_CEILING}
-  // is dropped before a single ray is spent on it. See {@link panAxisFor}.
-  const steady = candidates.filter((candidate) => candidate.roll <= TRACKSIDE_ROLL_CEILING);
-  const ranked = steady.length > 0 ? steady : [...candidates].sort((x, y) => x.roll - y.roll);
+  candidates.sort((x, y) => x.tier - y.tier || y.score - x.score);
 
   const sight = new Raycaster();
-  // **Searched until clear.** The best-scoring placement whose sight lines
+  // **Searched until clear.** The best-ranked placement whose sight lines
   // reach her (see `RiderMoment.seen`) on every frame she spends in the beat,
   // however far down the ranking it stands. See SIGHT_CHECKS_PER_SECOND,
   // OUTSIDE_LAG.
-  const everyFrame = ridersEveryFrame(curve, from, to, speed);
+  //
   // Every few frames first, the same moments thinned: most refused eyes are
   // refused there, and a candidate clear on every frame is clear on these, so
-  // it only orders the work (seed 6: 4.0 s of planning without it).
+  // it only orders the work (seed 6: 4.0 s of planning without it). And before
+  // any ray, the near hand-rail at her own cross-section ({@link clearsNearWall}),
+  // which is arithmetic: an eye low enough to look into the side of the trough
+  // she is lying in is refused for nothing.
   const stride = Math.max(1, Math.floor(everyFrame.length / BEAT_SAMPLES));
   const everyFewFrames = everyFrame.filter((_, i) => i % stride === 0);
-  for (const candidate of ranked) {
-    // **Under the floor is not worth a ray.** An eye that shows less of her than
-    // `check:slide-rider` passes refuses the park whether or not it can see her
-    // (the park's trackside clause holds every eye to {@link TRACKSIDE_BODY_FLOOR}
-    // over a superset of these moments), so probing it only spends the time —
-    // and this search runs in the player's browser, in `Building`'s constructor.
-    if (candidate.score < TRACKSIDE_BODY_FLOOR) continue;
+  for (const candidate of candidates) {
+    if (!everyFrame.every((moment) => clearsNearWall(candidate.eye, moment))) continue;
     if (momentsHidden(sight, candidate.eye, everyFewFrames, chute, true) > 0) continue;
     if (momentsHidden(sight, candidate.eye, everyFrame, chute, true) > 0) continue;
-    return { eye: candidate.eye, covers: candidate.covers, up: candidate.up };
+    // Held to the ceiling on every frame, not only on the twenty-one moments
+    // it was ranked by: the lean the director will play is this one.
+    const steady = leanFor(uprightTwists(candidate.eye, candidate.up, everyFrame), TRACKSIDE_ROLL_CEILING * frameSeconds);
+    if (steady.worst > TRACKSIDE_TILT_CEILING) continue;
+    return { eye: candidate.eye, covers: candidate.covers, up: candidate.up, lean: steady.lean };
   }
-  // Nowhere in the search sees her all the way through. Stand the best
-  // scoring eye, so the plan still has one: the park's own measure of this
-  // sight line (`test/procgen`'s trackside clause, the same `momentsHidden`)
-  // refuses the park, and that is how the solver backtracks to a different
-  // chute.
-  const best: PlacedEye | null = ranked[0] ? { eye: ranked[0].eye, covers: ranked[0].covers, up: ranked[0].up } : null;
-
-  // Non-null by construction — the sweep always produces at least one
-  // candidate, since the elevation floor is clamped to 90° and the standoff
-  // floor is below its ceiling — but asserted rather than assumed, because a
-  // beat silently getting no eye is a camera nobody has ever looked through.
-  if (!best) throw new Error(`no trackside eye could be placed for the beat ${from}..${to}`);
-  return best;
+  // Nowhere in the search sees her all the way through, upright. Stand the
+  // best-ranked eye — or, if not one candidate survived the lean and the
+  // nadir, the square-on eye at the beat's middle — so the plan still has one:
+  // the park's own measures of this shot (`test/procgen`'s trackside clause,
+  // the same `momentsHidden` and {@link readTracksidePicture}) refuse the park,
+  // and that is how the solver backtracks to a different chute.
+  const fallback = candidates[0] ?? squareOnEye(curve, awayFrom, from, to);
+  const fallbackUp = upAt(fallback.eye.x, fallback.eye.y, fallback.eye.z);
+  return {
+    eye: fallback.eye,
+    covers: fallback.covers,
+    up: fallbackUp,
+    lean: leanFor(uprightTwists(fallback.eye, fallbackUp, everyFrame), TRACKSIDE_ROLL_CEILING * frameSeconds).lean,
+  };
 }
+
+/**
+ * The eye the search falls back to when nothing in it survives: square to the
+ * beat's middle on the side away from the castle, at the elevation floor and a
+ * middling standoff. Only ever stood for the park's own measures to refuse.
+ */
+function squareOnEye(
+  curve: RideCurve,
+  awayFrom: { readonly x: number; readonly z: number },
+  from: number,
+  to: number,
+): { eye: Vector3; covers: Vector3 } {
+  const { position: covers, right, up } = curve.frameAt((from + to) / 2);
+  const side = new Vector3(covers.x - awayFrom.x, 0, covers.z - awayFrom.z).dot(right) >= 0 ? 1 : -1;
+  const standoff = (TRACKSIDE_STANDOFF_FLOOR + TRACKSIDE_STANDOFF_CEILING) / 2;
+  const eye = covers
+    .clone()
+    .addScaledVector(right, side * standoff * Math.cos(TRACKSIDE_ELEVATION_FLOOR))
+    .addScaledVector(up, standoff * Math.sin(TRACKSIDE_ELEVATION_FLOOR));
+  return { eye, covers: covers.clone() };
+}
+
+/**
+ * **Can a sight line from `eye` clear the near hand-rail at her own
+ * cross-section, to every place she has to be seen at this moment?** —
+ * arithmetic on the chute's profile, asked before any ray is spent.
+ *
+ * Not a replacement for the raycast ({@link chuteBlocksView} says why the
+ * analytic version was retired as the judge: it cannot see a different stretch
+ * of chute bending back across the line). It is a **necessary** condition
+ * only: a line that passes under the lip of the wall beside her, within a metre
+ * of her along the chute, is into that wall whatever else is true. So it only
+ * ever refuses an eye the raycast would refuse, and spares the raycast the
+ * thousands of eyes ahead of a bend that look into its side — which is what
+ * the wider search above would otherwise spend its time on.
+ */
+function clearsNearWall(eye: Vector3, moment: RiderMoment): boolean {
+  const { position, right, up, tangent } = moment.frame;
+  for (const seen of moment.seen) {
+    _offset.copy(seen).sub(position);
+    const across = _offset.dot(right);
+    const height = _offset.dot(up);
+    _offset.copy(eye).sub(seen);
+    const dx = _offset.dot(right);
+    const dy = _offset.dot(up);
+    const dz = _offset.dot(tangent);
+    const wall = Math.sign(dx) * CHUTE_ENVELOPE.halfWidth;
+    // Over the trough rather than beside it: no near wall to clear.
+    if (dx === 0 || Math.abs(across + dx) <= CHUTE_ENVELOPE.halfWidth) continue;
+    const reach = (wall - across) / dx;
+    if (reach <= 0 || reach >= 1) continue;
+    // Too far along the chute for its cross-section here to say where the wall is.
+    if (Math.abs(reach * dz) > NEAR_WALL_TRUSTED) continue;
+    if (height + reach * dy < CHUTE_ENVELOPE.above - NEAR_WALL_MARGIN) return false;
+  }
+  return true;
+}
+const _offset = /* @__PURE__ */ new Vector3();
+/** How far along the chute its cross-section is trusted to say where the wall is, metres. */
+const NEAR_WALL_TRUSTED = 1;
+/** How far under the lip a line must pass before the arithmetic refuses it, metres — slack for a bend. */
+const NEAR_WALL_MARGIN = 0.05;
 
 export function planSlideShots(
   curve: RideCurve,
@@ -973,7 +1237,7 @@ export function planSlideShots(
     // Odd beats are trackside, so the ride opens on the chase and — because
     // `BEATS` is even — closes trackside. See the rhythm note.
     if (beat % 2 === 0) {
-      shots.push({ kind: 'chase', from, to, eye: null, covers: null, up: null });
+      shots.push({ kind: 'chase', from, to, eye: null, covers: null, up: null, lean: [] });
       continue;
     }
     const placed = placeTracksideEye(curve, awayFrom, chute, speed, from, to);
@@ -984,9 +1248,97 @@ export function planSlideShots(
       eye: placed.eye,
       covers: placed.covers,
       up: placed.up,
+      lean: placed.lean,
     });
   }
   return shots;
+}
+
+/**
+ * **Aim a trackside camera at `aim`, `t` of the way down the ride — the one
+ * owner of how a trackside picture is turned.** The director aims with it every
+ * frame, and {@link readTracksidePicture} measures the pictures it makes.
+ *
+ * Panned about the planet's up at the eye (`shot.up`), so the park is the right
+ * way up in the picture; then turned about the lens by the plan's lean at `t`,
+ * which is zero except where she passes so close under the eye that an upright
+ * picture would spin (see {@link leanFor}).
+ */
+export function aimTrackside(camera: PerspectiveCamera, shot: SlideShot, t: number, aim: Vector3): void {
+  if (!shot.eye || !shot.up) return;
+  camera.position.copy(shot.eye);
+  camera.up.copy(shot.up);
+  camera.lookAt(aim);
+  const lean = leanAt(shot, t);
+  if (lean !== 0) camera.rotateZ(lean);
+}
+
+/** The plan's lean at `t`, read between its every-frame moments. */
+function leanAt(shot: SlideShot, t: number): number {
+  const lean = shot.lean;
+  if (lean.length === 0) return 0;
+  if (lean.length === 1) return lean[0]!;
+  const span = shot.to - shot.from;
+  const along = span > 0 ? Math.min(1, Math.max(0, (t - shot.from) / span)) : 0;
+  const at = along * (lean.length - 1);
+  const i = Math.min(lean.length - 2, Math.floor(at));
+  return lean[i]! + (lean[i + 1]! - lean[i]!) * (at - i);
+}
+
+/** How a trackside picture moves across its beat. See {@link readTracksidePicture}. */
+export interface TracksidePicture {
+  /** The most the planet's up at the eye stands off the top of the picture, radians: 0 upright, π/2 on its side. */
+  readonly tilt: number;
+  /** The fastest the picture turns about its own centre, radians a second. */
+  readonly roll: number;
+  /** The least angle between straight down at the eye and its sight line to her, radians. */
+  readonly steepest: number;
+  /** How many frames that was read over. */
+  readonly frames: number;
+}
+
+/**
+ * **What a trackside picture does across its beat, read off the camera** —
+ * aimed by {@link aimTrackside}, exactly as the director aims it, at the middle
+ * of the trough on every frame of her ride at `speed` ({@link ridersEveryFrame}),
+ * and measured from the camera's own matrix: how far the planet's up at the eye
+ * (`world/terrain.ts`'s `upAt`) stands from the top of the picture, and how fast
+ * the picture turns about its own centre from one frame to the next (the twist
+ * about the lens axis, the quantity `check:slide-rider` gates per frame).
+ *
+ * The one reading of it: the slide's plan-time judge
+ * (`procgen/world/slide/cameraJudge.ts`) refuses a chute whose pictures fail it,
+ * and the park's trackside clause (`test/procgen`) holds every checked-in park
+ * to the same numbers, so the judge can only refuse what the clause would.
+ */
+export function readTracksidePicture(shot: SlideShot, curve: RideCurve, speed: number): TracksidePicture {
+  if (shot.kind !== 'trackside' || !shot.eye) return { tilt: 0, roll: 0, steepest: Math.PI, frames: 0 };
+  const moments = ridersEveryFrame(curve, shot.from, shot.to, speed);
+  const seconds = ((shot.to - shot.from) * curve.length) / speed / Math.max(1, moments.length - 1);
+  // A camera, not a bare `Object3D`: `lookAt` points a camera's `-z` at the
+  // target and anything else's `+z`, so only a camera is aimed as the director's is.
+  const camera = new PerspectiveCamera();
+  const planetUp = upAt(shot.eye.x, shot.eye.y, shot.eye.z);
+  const right = new Vector3();
+  const top = new Vector3();
+  const before = new Quaternion();
+  const step = new Quaternion();
+  let tilt = 0;
+  let roll = 0;
+  for (const [i, moment] of moments.entries()) {
+    const t = shot.from + ((shot.to - shot.from) * i) / Math.max(1, moments.length - 1);
+    aimTrackside(camera, shot, t, moment.at);
+    camera.updateMatrix();
+    right.setFromMatrixColumn(camera.matrix, 0);
+    top.setFromMatrixColumn(camera.matrix, 1);
+    tilt = Math.max(tilt, Math.abs(Math.atan2(planetUp.dot(right), planetUp.dot(top))));
+    if (i > 0) {
+      step.copy(before).invert().multiply(camera.quaternion);
+      roll = Math.max(roll, Math.abs(signedTwist(step)) / seconds);
+    }
+    before.copy(camera.quaternion);
+  }
+  return { tilt, roll, steepest: steepestFromNadir(shot.eye, planetUp, moments), frames: moments.length };
 }
 
 // ------------------------------------------------------------- the director
@@ -1048,15 +1400,10 @@ export class SlideShotDirector {
     this.live = this.shots.indexOf(shot);
     if (shot.kind !== 'trackside' || !shot.eye) return shot;
 
-    this.camera.position.copy(shot.eye);
-    // Aim at her middle, panning about the shot's own axis — see
-    // `panAxisFor`. World up is what this used to pan about, for a level
-    // horizon; but these eyes look steeply down, where there is no horizon in
-    // a 30° lens, and an eye nearly over her made world up the one axis the
-    // picture could not turn about: 118-147° of roll in a single frame.
+    // Aim at her middle, upright, leaned as the plan says — see
+    // {@link aimTrackside}.
     this.aim.lerpVectors(feet, head, AIM_ALONG_BODY);
-    this.camera.up.copy(shot.up ?? UP);
-    this.camera.lookAt(this.aim);
+    aimTrackside(this.camera, shot, t, this.aim);
     return shot;
   }
 
