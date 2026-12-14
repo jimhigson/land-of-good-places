@@ -47,7 +47,8 @@ Two clauses red on new park 5 (deterministic), both INSTRUMENT faults:
   -8.66 / -0.12 m short), no-hold (her line: "did not stand where the check
   held it"), train-ignores-on-top (standing on it: moved 76.02 / 37.12 m).
 - check:flat-primitives 0 (after deleting my untracked lab).
-- In flight: check:solids, check:solids-park on 934fd7cc8 (new park).
+- check:solids (core) 0 and check:solids-park 0 on 934fd7cc8 (park 5 r7).
+- DONE. Worktree removed; branch stays on origin.
 
 ## Side findings (not fixed, report only)
 
@@ -62,5 +63,5 @@ Two clauses red on new park 5 (deterministic), both INSTRUMENT faults:
 
 ## Scratch
 
-`/private/tmp/claude-501/s/721454580087/scratchpad/sl/`. Untracked probes:
-`scripts/tmp-sl-probe13e.mts`, `scripts/physics/tmp-lantern-lab.mts` (delete).
+`/private/tmp/claude-501/s/721454580087/scratchpad/sl/` (all run outputs).
+Temp probes deleted.
