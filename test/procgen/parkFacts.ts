@@ -1580,12 +1580,26 @@ export interface ParkFacts {
      * them, which the slide's plan-time judge asks too.
      */
     readonly pictureFault: string | null;
+    /**
+     * On the last shot, which goes on past the mouth to watch her land in the
+     * balls (`slide/cameras.ts`'s `ridersLanding`): how many of its frames are
+     * of her out of the chute, and the nearest the eye stands to anywhere she
+     * lands, metres. None, and Infinity, on every other shot.
+     */
+    readonly landingFrames: number;
+    readonly nearestLanding: number;
   }[];
   /**
    * The slide's picture ceilings, radians, carried from their one owner
    * (`slide/cameras.ts`) so the invariant can quote them.
    */
-  readonly slideTracksidePictureCeilings: { readonly tilt: number; readonly roll: number; readonly nadir: number };
+  readonly slideTracksidePictureCeilings: {
+    readonly tilt: number;
+    readonly roll: number;
+    readonly nadir: number;
+    /** `LANDING_STANDOFF`, metres: how near the last shot's eye may stand to where she lands. */
+    readonly landingStandoff: number;
+  };
   /**
    * The shot plan as spans of the ride, in order — so "every part of the ride is
    * covered by some camera" is measurable as arithmetic on the built plan rather
@@ -2821,9 +2835,11 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
     steepest: number;
     pictureFrames: number;
     pictureFault: string | null;
+    landingFrames: number;
+    nearestLanding: number;
   }[] = [];
   let slideTracksideBodyFloor = NaN;
-  let slideTracksidePictureCeilings = { tilt: NaN, roll: NaN, nadir: NaN };
+  let slideTracksidePictureCeilings = { tilt: NaN, roll: NaN, nadir: NaN, landingStandoff: NaN };
   const slideShotSpans = world.building.slideShots.shots.map((shot) => ({
     kind: shot.kind,
     from: shot.from,
@@ -2851,12 +2867,14 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
       TRACKSIDE_NADIR_GUARD,
       TRACKSIDE_ROLL_CEILING,
       TRACKSIDE_TILT_CEILING,
+      LANDING_STANDOFF,
     } = await import('../../src/world/slide/cameras.ts');
     slideTracksideBodyFloor = TRACKSIDE_BODY_FLOOR;
     slideTracksidePictureCeilings = {
       tilt: TRACKSIDE_TILT_CEILING,
       roll: TRACKSIDE_ROLL_CEILING,
       nadir: TRACKSIDE_NADIR_GUARD,
+      landingStandoff: LANDING_STANDOFF,
     };
     const { GIANT_SLIDE_SPEED } = await import('../../src/world/slide/plan.ts');
     const caster = new RaycasterClass();
@@ -2934,6 +2952,8 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
         steepest: picture.steepest,
         pictureFrames: picture.frames,
         pictureFault: tracksidePictureFault(picture),
+        landingFrames: picture.landingFrames,
+        nearestLanding: picture.nearestLanding,
       });
     }
   }

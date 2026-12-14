@@ -6303,6 +6303,57 @@ const theSlideTracksideCamerasCanSeeTheRide: Invariant = (facts) => {
 };
 
 /**
+ * **The ginormous slide's last shot watches her land in the balls, from far
+ * enough off to show them.**
+ *
+ * Jim, on the live slide, 14 December 2026: *"she just appears at the bottom
+ * of the slide, not like a real physics model slowed down by the balls"*. The
+ * last trackside eye was stood for the end of the chute alone, 2-4 m over where
+ * she came to rest, and filmed the top of her head ringed by balls. The last
+ * shot now starts just before the mouth and its plan goes on past it while she
+ * flies into the balls (`slide/cameras.ts`'s `ridersLanding`), so the clauses
+ * that hold every trackside shot — she is seen on every frame and big enough
+ * (`theSlideTracksideCamerasCanSeeTheRide`), the picture stays upright and
+ * steady (`everySlideTracksidePictureStaysUpright`) — hold the landing too.
+ * This one says that they do: exactly one trackside shot, the last, goes past
+ * the mouth, and its eye stands no nearer than `LANDING_STANDOFF` to anywhere
+ * she lands.
+ *
+ * Says on every run, on stderr, how far off the eye stood and over how many
+ * frames of her flight.
+ */
+const theSlidesLastShotWatchesHerLand: Invariant = (facts) => {
+  const complaints: string[] = [];
+  const cameras = facts.slideCameras;
+  const standoff = facts.slideTracksidePictureCeilings.landingStandoff;
+  if (!Number.isFinite(standoff)) {
+    complaints.push(`the landing standoff never arrived (${standoff}), so nothing was held to it`);
+    return complaints;
+  }
+  const landing = cameras.filter((camera) => camera.landingFrames > 0);
+  const last = cameras[cameras.length - 1];
+  if (landing.length !== 1 || !last || landing[0] !== last) {
+    complaints.push(
+      `${landing.length} trackside shot(s) watch her land (beats ${landing.map((camera) => camera.beat).join(', ') || 'none'}), ` +
+        `where exactly one, the last (beat ${last?.beat ?? 'none'}), should: the landing is unfilmed or filmed twice`,
+    );
+    return complaints;
+  }
+  if (!(last.nearestLanding >= standoff)) {
+    complaints.push(
+      `the landing shot on beat ${last.beat}, from (${last.eye[0].toFixed(1)}, ${last.eye[1].toFixed(1)}, ` +
+        `${last.eye[2].toFixed(1)}), stands ${last.nearestLanding.toFixed(2)} m from where she lands, against ` +
+        `${standoff} m allowed: a close-up of her that hides the balls`,
+    );
+  }
+  process.stderr.write(
+    `  seed ${facts.seed}: the landing shot (beat ${last.beat}) watches ${last.landingFrames} frames of her flight ` +
+      `from ${last.nearestLanding.toFixed(1)} m at the nearest (at least ${standoff} m)\n`,
+  );
+  return complaints;
+};
+
+/**
  * **Every trackside picture on the ginormous slide keeps the park the right way
  * up, and does not spin, on every seed.**
  *
@@ -6357,8 +6408,7 @@ const everySlideTracksidePictureStaysUpright: Invariant = (facts) => {
     if (camera.pictureFault !== null) {
       complaints.push(
         `the trackside picture on beat ${camera.beat}, from (${camera.eye[0].toFixed(1)}, ` +
-          `${camera.eye[1].toFixed(1)}, ${camera.eye[2].toFixed(1)}), ${camera.pictureFault} — a child ` +
-          'watching sees the park tipped over or turning round her',
+          `${camera.eye[1].toFixed(1)}, ${camera.eye[2].toFixed(1)}), ${camera.pictureFault}`,
       );
     }
   }
@@ -14802,6 +14852,7 @@ const INVARIANTS: readonly (readonly [string, Invariant])[] = [
     "every trackside picture of the ginormous slide keeps the park the right way up",
     everySlideTracksidePictureStaysUpright,
   ],
+  ["the ginormous slide's last shot watches her land in the balls", theSlidesLastShotWatchesHerLand],
   ['a child boarding the ginormous slide is put down on the chute', theSlideRiderSitsOnTheChute],
   [
     'a child finishing the ginormous slide lands in the balls, clear of the chute',

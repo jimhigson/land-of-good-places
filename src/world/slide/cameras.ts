@@ -259,7 +259,7 @@ const SWINGS: readonly number[] = [-60, -45, -30, -15, 0, 15, 30, 45, 60].map((d
 const LEAN_BANDS: readonly number[] = [0.3, 2, 5].map((degrees) => (degrees * Math.PI) / 180);
 
 /**
- * **How near the last shot's eye may stand to anywhere she lands, metres: 7.**
+ * **How near the last shot's eye may stand to anywhere she lands, metres: 12.**
  *
  * The last shot covers the end of the chute, the mouth, and her flight into
  * the balls until the ride hands her back ({@link ridersLanding}). Jim's ask,
@@ -269,12 +269,16 @@ const LEAN_BANDS: readonly number[] = [0.3, 2, 5].map((degrees) => (degrees * Ma
  * that: the eye stood for the chute alone, 2-4 m over where she came to rest,
  * and filmed the top of her head with a ring of balls round it.
  *
- * Seven metres through the {@link TRACKSIDE_FOV}° lens is a picture 2.5 m tall
- * and 4 m wide where she is, about twice her length each way, so the balls are
- * all round her; and she still reads at well over the {@link TRACKSIDE_BODY_FLOOR}
- * the whole ride is held to.
+ * Twelve metres through the {@link TRACKSIDE_FOV}° lens is a picture over 4 m
+ * tall where she is, three times her length, so the balls are all round her,
+ * and she still reads over the {@link TRACKSIDE_BODY_FLOOR} the whole ride is
+ * held to. Looked at on park 2's ride: at 7 and 10 m her head still filled a
+ * quarter of the picture once she had come to rest (she ends lower and further
+ * out than the plan lays her, sunk in the balls); at 14 m she was small in a
+ * field of balls, but three of the sixteen parks then had no eye at all, where
+ * twelve leaves two to solve again.
  */
-export const LANDING_STANDOFF = 7;
+export const LANDING_STANDOFF = 12;
 
 /**
  * **Where the last shot looks for an eye over the landing**, as well as along
@@ -291,7 +295,7 @@ const LANDING_BEARINGS: readonly number[] = Array.from({ length: 17 }, (_, i) =>
 /** How high over where she lands the landing eyes stand, radians: 15° to 50°. See {@link LANDING_BEARINGS}. */
 const LANDING_ELEVATIONS: readonly number[] = Array.from({ length: 8 }, (_, i) => ((15 + 5 * i) * Math.PI) / 180);
 /** How far off where she lands they stand at most, metres. See {@link LANDING_BEARINGS}. */
-const LANDING_REACH = 18;
+const LANDING_REACH = 22;
 /** How many places along her flight they are stood against: the mouth, the end of her run, and evenly between. */
 const LANDING_ANCHORS = 4;
 
@@ -1672,6 +1676,8 @@ export interface TracksidePicture {
   readonly frames: number;
   /** The nearest the eye stands to anywhere she lands, metres: Infinity on any shot but the last. See {@link LANDING_STANDOFF}. */
   readonly nearestLanding: number;
+  /** How many of {@link frames} are of her out of the mouth, flying into the balls: none on any shot but the last. */
+  readonly landingFrames: number;
 }
 
 /**
@@ -1691,7 +1697,7 @@ export interface TracksidePicture {
  */
 export function readTracksidePicture(shot: SlideShot, curve: RideCurve, speed: number): TracksidePicture {
   if (shot.kind !== 'trackside' || !shot.eye) {
-    return { tilt: 0, roll: 0, steepest: Math.PI, frames: 0, nearestLanding: Infinity };
+    return { tilt: 0, roll: 0, steepest: Math.PI, frames: 0, nearestLanding: Infinity, landingFrames: 0 };
   }
   const samples = everyFrameSamples(curve, shot.from, shot.to, speed);
   const moments = shotMoments(curve, shot.from, shot.to, speed, samples);
@@ -1730,6 +1736,7 @@ export function readTracksidePicture(shot: SlideShot, curve: RideCurve, speed: n
     steepest: steepestFromNadir(shot.eye, planetUp, moments),
     frames: moments.length,
     nearestLanding: nearestLanding(shot.eye, moments),
+    landingFrames: moments.filter((moment) => !moment.inChute).length,
   };
 }
 
