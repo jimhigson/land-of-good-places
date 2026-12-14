@@ -1501,6 +1501,11 @@ function placeTracksideEye(
     if (steepestFromNadir(candidate.eye, candidate.up, everyFrame) < TRACKSIDE_NADIR_GUARD) continue;
     const steady = leanAcross(candidate.eye, candidate.up, everyFramePaths, TRACKSIDE_ROLL_CEILING * frameSeconds);
     if (!(steady.worst <= TRACKSIDE_TILT_CEILING)) continue;
+    // The landing's standoff too, on every frame of the flight, as the park's
+    // landing clause reads it ({@link readTracksidePicture}): ranked on the
+    // coarser moments, an eye can stand a hair inside it — park 5's best
+    // ranked eye came to 11.981 m.
+    if (lastShot && nearestLanding(candidate.eye, everyFrame) < LANDING_STANDOFF) continue;
     if (!everyFrame.every((moment) => clearsNearWall(candidate.eye, moment))) continue;
     const hiding = everyFewFrames.findIndex((moment) => momentsHidden(sight, candidate.eye, [moment], inTheWay, true) > 0);
     if (hiding >= 0) {
