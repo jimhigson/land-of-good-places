@@ -129,6 +129,28 @@ it in whenever it moves; once #895 is on main, merge main). Do not push to
   - shard 4 check:hotel: crowd child Uma 5.81 m below the lobby floor at
     (600.0, 609.1) after 8 s.
   Cherry-pick helpers' commits from their branches when they report.
+- 14 Dec 09:10 status:
+  - collider-fit: cherry-picked eb7f6be81 (baseline re-taken, exit 0; re-run
+    exit 0 after the lean fix too).
+  - tap-dash: cherry-picked 3216249ac (5 pins re-found, controls red; exit 0
+    after the lean fix).
+  - stall-accommodate: ROOT CAUSE game bug, fixed 1bb74c751: `placeAt` set
+    rotation.y on a root still leaning, then leant again (double planet tilt).
+    NOTE the commit message's last line is WRONG: hydrated parks DO call
+    placeAt (worldPhase.ts hydrateWorldPhase, stallMoves), so parks 5, 8, 10,
+    13 (ferris booth) leant twice in game; main's park 12 too. validate:parks
+    5,8,10,13 after the fix: all accepted (exit 0).
+  - check:hotel: instrument. Uma came through the castle door 3 frames before
+    the measure, 0.37 m over the mall floor; the column top is the mall's
+    ceiling (not drawn) at -1.03, read as "5.81 m below". Fix (uncommitted at
+    this note): column looks past ceilings (`ceilingOf`), plus an in-the-air
+    control. Red copy scripts/check-hotel-red.mts (untracked, delete).
+  - check:nav-frame: instrument flake. Park taps 2.5 s each chained off
+    timing; on new park 5 the 67 m tap crosses the hotel door band (on lawn,
+    filed #910) on some runs. Fix (uncommitted at this note): park taps walk to
+    their end + clause that every park tap ends in the garden. Debug copy
+    scripts/check-nav-frame-dbg.mts (untracked, delete). scripts/tmp-probe/
+    untracked, delete.
 
 ## Next
 
