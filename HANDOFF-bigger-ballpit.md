@@ -68,6 +68,25 @@ it in whenever it moves; once #895 is on main, merge main). Do not push to
 - Merged origin/main (#895 squashed as 17142b2df) at 5cff4cffb; three-dot diff
   shows only this branch's files.
 
+- 14 Dec 01:15: 15 of 16 seeds re-solved and sitting UNCOMMITTED in this
+  worktree's `parks/` (copies in scratchpad `bp/N-new.json`); seed 6 came from
+  the side worktree (13 m rule), now removed. Only seed 15 still solving in
+  the main run. All 15 ridden at 60 and 120 fps (`bp/early`): all land in the
+  balls, none thrown.
+- Park 2 at 120 fps ran 13.9 m from the mouth (furthest 6.59 m from the middle,
+  limit 7.38): `SLIDE_LANDING_RUN` = 13 is below the longest run measured. Park
+  2 has ~14.7 m of room, so it lands; a future park with exactly 13 m would
+  not be guaranteed. Raising it to 14.5 needs mouths at R-0.5 and re-solving
+  ~9 parks: report it, do not do it now. Fix the constant's doc.
+- Tried to shorten the run by physics on parks 2 and 4 (env overrides in a
+  throwaway worktree): ball spin damping 5; balls gripping her (Max rule) with
+  and without spin damping 8 and grip 0.9; floor grip 1.5; ball grip 0.1.
+  Gripping balls carry her 15-20 m (bearings); the rest change nothing
+  material. Kept the physics as it is.
+- Park 9 at 120 fps head first 0.32 s: trace shows her 0.55-0.66 m across and
+  0.45 m up the chute's side wall over its last 3 %, turned sideways — chute
+  bend on the new park, not the pit. Lab-only gate (not CI). File an issue.
+
 ## Next
 
 1. Re-solve running: `LGP_SOLVE_ALL=1 LGP_LANES=8 pnpm run build:parks`,
