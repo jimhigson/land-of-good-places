@@ -39,9 +39,15 @@ Two clauses red on new park 5 (deterministic), both INSTRUMENT faults:
 - Old park 5 = `LGP_PARK_FILE=.../scratchpad/bp/5-new.json`.
 - Fixed run on old park: check:solids-line EXIT 0 (`sl/fix1.txt`).
 - Baseline (7b76120e0) EXIT 1, both clauses red (`sl/baseline.txt`).
-- In flight: new-fixed, new-prefix, old-fixed, old-prefix, old/new-revert13
-  (`sl/run.sh <name> <script> ENV=..`). Then proofs on new park and
-  check:solids, check:solids-park on 934fd7cc8.
+- check:solids-line, exit codes (`sl/<name>.txt`):
+  new park 5 (r7): fixed 0; pre-fix 0 (neither case arises there).
+  old park 5 (r4): fixed 0; pre-fix 1 (both red); placement-only revert 1
+  (standing on it red, message now "its top there -0.01 m").
+- Proofs, all EXIT 1 on both parks: train-ignores-pets (her line: stops
+  -8.66 / -0.12 m short), no-hold (her line: "did not stand where the check
+  held it"), train-ignores-on-top (standing on it: moved 76.02 / 37.12 m).
+- check:flat-primitives 0 (after deleting my untracked lab).
+- In flight: check:solids, check:solids-park on 934fd7cc8 (new park).
 
 ## Side findings (not fixed, report only)
 
