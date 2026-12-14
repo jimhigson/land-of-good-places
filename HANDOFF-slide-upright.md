@@ -64,11 +64,30 @@ clean there. Not CI-gated (CI rides seed 5). Reported, not fixed.
   Dev server on 5893 (kill by PID when done). One browser at a time; <= 3 heavy
   processes (Jim's load rule).
 
+- check:slide-rider landing clauses committed (d8e8c61c5); park 2 exit 0,
+  107 flight frames on the landing shot, 0 cut away, nearest 13.5 m.
+- Park 8 re-solved (b81cfc5b6). Park 0's re-solve was stopped (restarts kept
+  failing for unrelated reasons; re-run under the leg rule below).
+- FOUND (coarse frames, park 5 at 16 s): a slide LEG hid her landing. Legs
+  were in nobody's occluders (plan, park clause, rider). Measured with
+  scripts/_legs.mts (controlled): landing shot behind a leg on parks 0/1/5/6
+  (16, 23, 74, 20 of 150 frames). The leg stands IN the 8 m ball pit ~12 m out
+  on her line (chute loops over the pit). Legs stand inside the pit on parks
+  0/1/5/6 at all (pre-existing on main, #909's bigger pit) - report, design call.
+- Fix: 96f341c1b - plan past [chute, legs]; Building.slideSightBlockers (chute,
+  legs, castle) is the one list for parkFacts + slideRider; drawSlideSupports.
+  5454b4956 - legs.ts refuses a leg that hides her from the chute-only plan's
+  eyes (tracksideHiddenBy) => game eyes == judge eyes. Refuses exactly the one
+  blocking leg on 0/1/5/6, none elsewhere.
+- Running: validate park 5 (red proof, scratch validate-5-red.txt); re-solve
+  0,1,6 (scratch build-0-1-6.txt, 2 lanes); then re-solve 5.
+
 ## Still to do
-re-solve 0/8 -> commit; validate:parks all; rider on 3 parks; frames 3 parks
-every 0.2 s (last bend -> control); fix lean counts in tilt-ceiling doc;
-check + test:procgen + build; PR (draft ok); preview /slide?seed=2; report to
-coordinator with frames. Nothing visible merges until Jim says yes.
+re-solve 0/1/5/6 -> commit; validate:parks all; rider on 3 parks; frames 3
+parks every 0.2 s (last bend -> control); fix lean counts in tilt-ceiling doc;
+re-measure table; check + test:procgen + build; PR (draft ok); preview
+/slide?seed=2; report to coordinator with frames. Nothing visible merges until
+Jim says yes. Don't edit src/procgen/test while a solve/validate runs.
 
 ## Scratch (not committed)
 scripts/_*.mts; main comparison worktree .claude/worktrees/slide-upright-main
