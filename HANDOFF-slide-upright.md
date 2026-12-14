@@ -41,14 +41,21 @@ tilt <= 7.9. Seed 13: one frame (628, t=0.988) the near lip grazes the line to
 her body origin (she rides 0.76 m up the outside wall at the mouth); main is
 clean there. Not CI-gated (CI rides seed 5). Reported, not fixed.
 
-## State
-validate:parks: 14 accepted, 8 and 11 rejected (hidden trackside frames) ->
-`LGP_SEEDS=8,11 pnpm run build:parks` running (scratch build-8-11.txt).
+## State (after #909 merged, 14 Dec)
+- origin/main 71a5ec645 (#909, all 16 parks re-solved) MERGED into the branch
+  (merge commit db291b79d, no conflicts; check chain parsed equal + my one
+  added script).
+- Before/after tables on #909's parks: scratch `upright-before-909.txt`
+  (main: worst tilt 85-180 on every park) and `upright-after-909.txt`
+  (branch: worst tilt <= 7.0, roll <= 18.3 deg/s).
+- Nadir: 10 deg floor, 15 preferred (ranking tier). Judge: 13/16 filmed; 4, 6,
+  9 need re-solve. validate:parks running (scratch validate-909.txt); then
+  `LGP_SEEDS=4,6,9 pnpm run build:parks`.
+- Old-parks re-solve of 8/11 was abandoned (superseded by #909).
 
 ## Still to do
-commit parks 8/11; fix lean counts in TRACKSIDE_TILT_CEILING doc from the
-after-table; after-table (measure:slide-upright); checks + test:procgen +
-build; PR; preview URL with /slide?seed=2.
+re-solve rejected; fix lean counts in TRACKSIDE_TILT_CEILING doc; final
+after-table; checks + test:procgen + build; PR; preview URL /slide?seed=2.
 
 ## Scratch (not committed)
 scripts/_*.mts; main comparison worktree .claude/worktrees/slide-upright-main
