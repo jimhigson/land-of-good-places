@@ -87,6 +87,7 @@
     "measure:rail-radii": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/measure-rail-radii.mts",
     "measure:cruiser-fingerprint": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/fingerprint-cruiser.mts",
     "measure:slide-comfort": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/measure-slide-comfort.mts",
+    "measure:slide-upright": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/measure-slide-upright.mts",
     "measure:slide-towers": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/measure-slide-towers.mts",
     "measure:slide-fingerprint": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/fingerprint-slide.mts",
     "measure:slide-boot": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/measure-slide-boot.mts",
