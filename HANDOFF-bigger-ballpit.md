@@ -101,10 +101,22 @@ it in whenever it moves; once #895 is on main, merge main). Do not push to
 - Filed #908 (park 9 at 120 fps sideways on the last bend).
 - Screenshots of a landing on new park 2: `bp/shots-2/seed2-01.png` (in the
   balls), `seed2-15.png` (stood in the pit after).
+- 14 Dec 05:10: all 16 parks committed (56f358e7d). Draft PR #909 against
+  main. Ride table after: `bp/after` (all in the balls; 9@120 head-first
+  0.32 s is #908). PR body source `bp/pr-body.md`, table `bp/table.md`.
+- test:procgen (all but 15) was red on scatterDecoupling-seed12: the
+  climbable floor (#891) is a park-wide count; bowing the spur added one
+  climbable tree, the floor planted 5 vs 6, its sixth tree 36 m away went.
+  Fixed (e5153626f): the digest names floor trees, the test counts a floor
+  tree in one park only as near the change, bounded by the floor count's
+  change. Controls offline (`bp/scatter2/control.mjs`): without the
+  allowance 9 strays (the CI list), floorBy 0 -> red. Seed 12 file exit 0.
+- Landing run doc corrected (2ed7adfb8): longest run 13.9 m > 13 m demand.
+- Running now: validate:parks -> check:served-cull-audit -> check (chain),
+  and full test:procgen; exit codes land in `bp/checks/exits.txt`.
 
 ## Next
 
-1. Re-solve running: `LGP_SOLVE_ALL=1 LGP_LANES=8 pnpm run build:parks`,
-   log in scratchpad `bp/build-parks.log`. Commit `parks/` when done.
-2. Ride table after (`ride-all.sh after`); checks; screenshot
-   (`bp/shoot-landing.mjs <port> <seed> <out>`); PR; preview.
+1. Wait for the local checks and PR #909's CI (`Checks`, `Procgen
+   invariants`); root-cause any red.
+2. Newest "Deploy PR preview" URL + `/slide?seed=2`; load it; report.
