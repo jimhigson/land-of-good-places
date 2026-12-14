@@ -165,10 +165,44 @@ once; kill everything by PID. Do not merge; Jim approves the preview.
   ~8 s after she stands still with pets. BALL_PIT_COUNT doc rewritten.
 - Dev server :5877 killed. Preview :5878 PID in scratchpad preview.pid.
 
+## Done (14 Dec, night 2) — 7a2b83cb6 .. 268b8e3b1 (PR #918)
+
+- 7a2b83cb6: fitToWorld ends with notePlaced + flush. Moving the balls by
+  hand after the park's flush left Rapier's query tree stale: collider-fit
+  lost 8708 sides park-wide (boundary pillars 0.42 m off).
+- e58255dc9: the wall's collider closed underneath (wallUnderside, undrawn:
+  drawn it would share the floor's plane, check:coplanar). collider-fit's
+  outline slice ran in under the tilted wall's foot and met the back of the
+  sloping inside: placeOne 0.172 m on seed 1 though collider == drawing to
+  the mm on every line (ray probe). Now 0.078 m, no other key moved;
+  MUTATE=shift reads the wall 0.09-0.16 m. An instrument fix (outermost face,
+  skip non-side faces) was tried and REJECTED: it moved a dozen other kinds
+  both ways (would need a baseline re-take).
+- dca92b6f3: the laid heap sleeps at once after two microsecond steps (not two
+  frame-length updates). Chrome 6x throttled + swiftshader, park 5: before,
+  balls to 16 m/s on the first frames and the whole heap awake ~10 s at full
+  cost (CI shard 11 claw frames p99 25.6 ms vs main 10); after, 0 awake from
+  frame 1. One pass is not enough: seePlaced's put-back wakes every ball at
+  the next step (1057 of 1100). Woken where it lies, <= 3.7 mm in 1 s.
+  check:ball-pit green; rides p2/p5/p9 @120 unchanged.
+- 268b8e3b1: check:castle-towers' gap: a negative contact distance stands only
+  if her body intersects the stone. Trimesh contact read from a triangle's far
+  side (+0.0101, -0.0101, +0.0104 m on consecutive frames, normal reversed).
+  Main + one extra microstep reproduces the red. Control: body 3 cm nearer
+  -> all four turrets fail.
+- Local procgen failure (scatterDecoupling-canonical, 24 M steps) was my own
+  concurrent source experiments making the shipped park file stale (live
+  solve). Isolated: passes on branch, pre-fix and main.
+- Probes kept in scratchpad bp/deep: awake-probe.mjs, wake-trace.mjs,
+  scratch-bp-copy2/ (wall-line, wake-after-lay).
+- CI on 268b8e3b1: all 54 checks green (claw desktop p99 9.0 ms, worst
+  10.6; castle-towers 0.000 m; collider-fit OK). Local: test:procgen 71/71
+  files green; check chain red only at check:prebuilt-park (probe solve
+  killed at 1800 s under load avg ~20 from other agents); alone it passed
+  in 167 s. Steps after it in the chain ran on CI only.
+- Landing re-shot at head (park 2, dev server): unchanged — scratchpad
+  bp/deep/landing-head/2/sheet-head2-small.jpg.
+
 ## Next
-- validate:parks; pnpm run check; pnpm run test:procgen (exit codes).
-- Delete scripts/scratch-bp (both worktrees); restore launch-hunt in
-  bigger-ballpit and remove it; remove qa-shots worktree.
-- Merge origin/main if moved; PR (not to be merged until Jim says yes);
-  preview URL from the newest pr-preview-comment; report to coordinator.
-- Old worktree bigger-ballpit: remove after its check (final2) ends.
+- PR #918 waits for Jim's yes on the preview. Do not merge.
+- Remove worktree bp-main-control (clean, detached on origin/main).
