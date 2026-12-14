@@ -1298,11 +1298,20 @@ export class Building implements GameSystem {
   }
 
   /**
-   * **"Kick balls"**, while she stands down in the ball pit with balls in
-   * front of her (Jim, 14 December 2026: *"while in the ball pit with balls
-   * in front, the action label should be 'kick balls' and pressing this should
-   * send them flying too"*). The chip floats over the balls she would kick,
-   * and she is always standing at it: its stand is where she is.
+   * **"Kick balls"**, whenever balls are in front of her, wherever they are
+   * (Jim, 14 December 2026: *"while in the ball pit with balls in front, the
+   * action label should be 'kick balls' and pressing this should send them
+   * flying too"*, and later the same day, *"should be able to kick balls no
+   * matter where they are, not only while they're in the ball pit area"*).
+   * The chip floats over the balls she would kick, and she is always
+   * standing at it: its stand is where she is.
+   *
+   * **Ranked under everything she can properly do something with**
+   * (`selectRank` -1, as flowers and signs). Its stand is her own feet, so at
+   * the default rank it was the nearest zone wherever it was offered, and a
+   * ball rolled to a door, a ride, a stall or a person would have taken the
+   * button from them. Those win now; against a flower or a sign, the same
+   * rank, the nearer stand wins, which is the kick's.
    */
   private ballPitZones(): InteractZone[] {
     const player = this.player;
@@ -1319,6 +1328,7 @@ export class Building implements GameSystem {
         pickRadius: KICK_PICK_RADIUS,
         standX: player.position.x,
         standZ: player.position.z,
+        selectRank: -1,
         actions: () => pressAction('Kick balls', () => this.kickBalls(), '🦶'),
       },
     ];

@@ -126,8 +126,8 @@ const AWAY_FROM_PIT = 40;
 const STRAY_OUT = 3;
 /** How far behind the stray she stands for part 4, metres: inside a kick's reach. */
 const STRAY_BEHIND = 1;
-/** How far from where it lay part 4's stray must come down, metres. */
-const STRAY_FAR = 2;
+/** How far from where it lay part 4's stray must come down, metres: one not kicked rolled 2.56 m down the lawn on park 2, one kicked came down 10.15 m. */
+const STRAY_FAR = 5;
 /** How fast the heap is set moving in part 3, at most, m/s: a child wading through it. */
 const STIR = 2.5;
 /** How many balls part 3 puts over the wall. */

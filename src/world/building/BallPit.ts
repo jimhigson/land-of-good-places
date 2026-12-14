@@ -519,9 +519,11 @@ export class BallPit {
 
   /**
    * **The balls in front of her that a kick would send flying**: how many,
-   * and the middle of them in the world, into `at`. None unless she is down
-   * in the pit, under its rim. `feet` is where she stands, `forward` the way
-   * she faces.
+   * and the middle of them in the world, into `at`. Wherever she is: in the
+   * pit, on the lawn beside it, or behind one stray on a path (Jim, 14
+   * December 2026: *"should be able to kick balls no matter where they are,
+   * not only while they're in the ball pit area"*). `feet` is where she
+   * stands, `forward` the way she faces.
    */
   ballsInFront(feet: Vector3, forward: Vector3, at: Vector3): number {
     if (!this.inFront(feet, forward)) return 0;
@@ -593,12 +595,14 @@ export class BallPit {
 
   /**
    * Sets up {@link kickable} for her standing at `feet` facing `forward`:
-   * false unless she is down in the pit, under its rim.
+   * false only if no ball can be in reach — every ball in the bowl, and her
+   * too far from it for a kick to reach the bowl's edge. Until 14 December it
+   * was false unless she was down in the pit, under its rim, so a ball kicked
+   * over the wall could not be kicked again.
    */
   private inFront(feet: Vector3, forward: Vector3): boolean {
     _kickFeet.copy(feet).applyMatrix4(this.toLocal);
-    if (Math.hypot(_kickFeet.x, _kickFeet.z) > BALL_PIT_WALL_FOOT_RADIUS) return false;
-    if (_kickFeet.y > FLOOR_Y + BALL_PIT_RIM_TOP) return false;
+    if (this.awayCount === 0 && Math.hypot(_kickFeet.x, _kickFeet.z) > BALL_PIT_WALL_FOOT_RADIUS + KICK_REACH + BALL_RADIUS) return false;
     _kickDir.copy(forward).transformDirection(this.toLocal);
     const flat = Math.hypot(_kickDir.x, _kickDir.z);
     if (flat < 1e-6) return false;
@@ -606,9 +610,13 @@ export class BallPit {
     return true;
   }
 
-  /** Whether ball `i` is in front of her, within a kick ({@link inFront} first). */
+  /**
+   * Whether ball `i` is in front of her, within a kick ({@link inFront}
+   * first): in the bowl or out of it, the same fan. Out on the lawn the
+   * pit's frame is still hers to a degree or so (the planet curves 0.3° a
+   * metre), so the fan is measured in it wherever she is.
+   */
   private kickable(i: number): boolean {
-    if (this.away[i]) return false;
     const ox = this.local[i * 3]! - _kickFeet.x;
     const oy = this.local[i * 3 + 1]! - _kickFeet.y;
     const oz = this.local[i * 3 + 2]! - _kickFeet.z;
