@@ -41,21 +41,34 @@ tilt <= 7.9. Seed 13: one frame (628, t=0.988) the near lip grazes the line to
 her body origin (she rides 0.76 m up the outside wall at the mouth); main is
 clean there. Not CI-gated (CI rides seed 5). Reported, not fixed.
 
-## State (after #909 merged, 14 Dec)
-- origin/main 71a5ec645 (#909, all 16 parks re-solved) MERGED into the branch
-  (merge commit db291b79d, no conflicts; check chain parsed equal + my one
-  added script).
-- Before/after tables on #909's parks: scratch `upright-before-909.txt`
-  (main: worst tilt 85-180 on every park) and `upright-after-909.txt`
-  (branch: worst tilt <= 7.0, roll <= 18.3 deg/s).
-- Nadir: 10 deg floor, 15 preferred (ranking tier). Judge: 13/16 filmed; 4, 6,
-  9 need re-solve. validate:parks running (scratch validate-909.txt); then
-  `LGP_SEEDS=4,6,9 pnpm run build:parks`.
-- Old-parks re-solve of 8/11 was abandoned (superseded by #909).
+## State (14 Dec, later)
+- #909 merged in (db291b79d). Parks 4, 6, 9 re-solved for upright eyes (435a89208).
+- Runtime roll limit (e29867cf0): aimTrackside clamps the lean so the real
+  picture turns <= TRACKSIDE_ROLL_LIMIT 24 deg/s; she rides up to 12 m/s vs the
+  plan's 6.5 (parks 8, 13 rolled 0.53/0.62 deg/frame before; 0.400 after).
+- Seed 4 real ride: 2 frames (646-647, start of beat 5) the near lip grazes the
+  ray to her body (she rides 0.27 m across, 0.11 up). Plan torso model margin;
+  not CI-gated (CI rides seed 5). To report, not fixed.
+- NEW ASK (Jim via coordinator): landing shot. Last shot now = landing's:
+  starts LANDING_LEAD 3 m before the mouth (chase before it runs on), plan goes
+  past the mouth (ridersLanding: mouth heading, ballistic then lawn, out to
+  SLIDE_LANDING_RUN 13 m), extra eye family (LANDING_BEARINGS etc.), eye >=
+  LANDING_STANDOFF 12 m from landing points (fault in tracksidePictureFault),
+  lean read past the mouth by flown distance (LandingSpan). New invariant
+  theSlidesLastShotWatchesHerLand. Commits e646947fe, a88d21b63.
+- Judge at 12 m: 14/16; parks 0, 8 re-solving (scratch build-0-8.txt, 2 lanes).
+- check:slide-rider (scripts/lib/slideRider.mts, uncommitted at time of
+  writing): flight frames recorded into roll/tilt lists, cut-away and sight-line
+  clauses, landing pixel samples count for the landing beat.
+- Frames: scratch landing/clockride.mjs with ?clock= + __checkClock.extend.
+  Dev server on 5893 (kill by PID when done). One browser at a time; <= 3 heavy
+  processes (Jim's load rule).
 
 ## Still to do
-re-solve rejected; fix lean counts in TRACKSIDE_TILT_CEILING doc; final
-after-table; checks + test:procgen + build; PR; preview URL /slide?seed=2.
+re-solve 0/8 -> commit; validate:parks all; rider on 3 parks; frames 3 parks
+every 0.2 s (last bend -> control); fix lean counts in tilt-ceiling doc;
+check + test:procgen + build; PR (draft ok); preview /slide?seed=2; report to
+coordinator with frames. Nothing visible merges until Jim says yes.
 
 ## Scratch (not committed)
 scripts/_*.mts; main comparison worktree .claude/worktrees/slide-upright-main
