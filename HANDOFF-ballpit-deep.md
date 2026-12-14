@@ -103,8 +103,50 @@ Branch `feat/ballpit-deep` off main 71a5ec645 (#909 squash-merged). Worktree
   5). Kick landing measured at 3 s (mid-air at 1.5 s): 3.2-7.9 m, KICK 5/8 kept.
 - Invariant: `restsOnThree` clause + per-ball 2 mm lift control.
 
+## Coordinator's second brief (14 Dec, night): the landing must read as physics
+
+Jim: *"she just appears at the bottom of the slide, not like a real physics
+model slowed down by the balls"*. Done = she ploughs in, the balls brake her
+visibly, she comes to rest IN the balls and gets up where she lies; no wipe,
+no snap. Ride 3+ parks and look at frames every ~0.2 s; kick from a /spawn in
+the pit. RULES: one headless browser at a time, close it; at most 3 sims at
+once; kill everything by PID. Do not merge; Jim approves the preview.
+
+## Done (14 Dec, late) — abf5bf428 .. aa46dc320
+
+- Hand-back at rest: `SLIDE_LANDED_SPEED` 0.4 for `SLIDE_AT_REST_FOR` 0.3 s
+  (was 1 m/s, moving), patience 5 s; no velocity on the put-down.
+- `Player.lyingPose()` / `getUpFrom()` (GET_UP_SECONDS 0.8): her drawn self
+  rises from the lying pose, walk and jump held. Laid in `settleOnBody`'s
+  wake (`holdGettingUp`), parts restored first thing in `update`.
+- Game: after a landing in the balls (`onRideChange(false, true)`), no iris:
+  `glideHome` swings the view round her from the ride's last shot to her own
+  camera over 1.2 s (focus on each camera's line of sight nearest her). Iso
+  camera snapped to her first (it lagged: the glide flew out past the pit).
+- `check:slide-rider` clause: head step at hand-back and during get-up <=
+  0.1 m/frame, upright after 1.5 s. Green 0.000 / 0.056 m; red with
+  getUpFrom removed: 1.232 m (exit 1).
+- slide-ride.mts: BRAKE ledger (balls' contact impulses along her way vs all
+  she lost) + `--control=no-balls` (balls read 0 on parks 2 and 5). 120 fps,
+  16 parks: balls take 60-104% (median ~89%); park 4 read 20% because of the
+  bug below; 73% after the fix.
+- **Bug found and fixed: `BallPit.bringHome` slept a moving pile.** Park 4: a
+  crowd child (Vera) waded through the heap while she rode, a ball went over,
+  bringHome ran (she was 30 m+ off) and restAll slept the pile mid-tumble;
+  0.4 s later 558 balls went through the floor at 26 m/s. Now sleeps the pile
+  only if no in-bowl ball was awake. check:ball-pit part 3 (stir the heap at
+  2.5 m/s, 5 strays over the wall, her 40 m off): green 1-2 mm / 2.6 m/s; red
+  with the old rule 1280 mm / 21.7-26.5 m/s (parks 2 and 4).
+- KICK_SPEED 5 -> 6.5: park 4's furthest kicked ball came down 2.89 m (< 3).
+- Landing frames (dev server :5877, window.game is DEV only): scratchpad
+  bp/deep/landing/{2,5}/, sheets landing/sheet-*.png. Park 9's shoot timed out
+  on a screenshot (load?) — retry. The trackside camera is rolled ~70° on the
+  last shot (cameras.ts, the other agent's).
+
 ## Next
-- land3 (scratchpad bp/deep/land3, 16 x 30/60/120) -> landing.ts comments;
+- bp16 (check:ball-pit x16 with KICK 6.5) -> KICK doc; landing frames park 9
+  (+ re-shoot 2 and 5 with the swing glide); kick from /spawn in the pit.
+- Landing table again (hand-back changed) -> landing.ts comments;
   quiet step-cost run -> BALL_PIT_COUNT doc (stale: says one layer);
   served-cull-audit; ball-pit.mts walk in/out; validate:parks;
   pnpm run check, test:procgen; screenshots; PR; preview; report.

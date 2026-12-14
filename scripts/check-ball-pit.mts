@@ -35,6 +35,15 @@
  *    offer no kick there, and the kick pressed anyway must send no ball up and
  *    swing no leg — or the instrument in 1 was measuring the heap settling, or
  *    her walk, and not the kick.
+ * 3. **Strays go home onto a heap still moving, and it stays a heap.** With
+ *    her {@link AWAY_FROM_PIT} m off, every ball in the bowl is set moving at
+ *    up to {@link STIR} m/s, as a child of the crowd wading through it does,
+ *    and {@link STRAYS} are put over the wall on the lawn. In the
+ *    {@link SETTLE_FOR} s after, the strays must all be home, no ball may go
+ *    {@link SUNK} m into the floor, and none may go faster than
+ *    {@link STIR_TOP} m/s. On park 4 a pile put to sleep mid-tumble as the
+ *    strays came home woke 0.4 s later into a blast: 558 balls through the
+ *    floor, at up to 26 m/s, while Eleri rode the slide (`BallPit.bringHome`).
  *
  * Every number it measured is printed, and it exits 1 on any failure.
  */
@@ -44,8 +53,9 @@ import { buildHeadlessPark, quietly } from './park-harness.mts';
 import { Player } from '../src/entities/Player.ts';
 import { IsoCamera } from '../src/core/IsoCamera.ts';
 import { BALL_PIT_COUNT } from '../src/core/constants.ts';
-import { BALL_PIT_DEPTH, BALL_PIT_WALL_INNER_FOOT_RADIUS } from '../src/world/building/ballPitSize.ts';
+import { BALL_PIT_DEPTH, BALL_PIT_WALL_FOOT_RADIUS, BALL_PIT_WALL_INNER_FOOT_RADIUS } from '../src/world/building/ballPitSize.ts';
 import type { InteractZone } from '../src/world/interact.ts';
+import { BALL_RADIUS } from '../src/world/building/BallPit.ts';
 
 /** How long a kick is watched for balls rising, seconds. */
 const WATCH = 1.5;
@@ -69,6 +79,19 @@ const STILL = 0.01;
 /** The control's lift, metres, and how far it must then be seen to fall. */
 const LIFT = 0.3;
 const LIFT_SEEN = 0.2;
+
+/** How far off she stands for part 3, metres: past where strays go home (`BallPit`'s 30). */
+const AWAY_FROM_PIT = 40;
+/** How fast the heap is set moving in part 3, at most, m/s: a child wading through it. */
+const STIR = 2.5;
+/** How many balls part 3 puts over the wall. */
+const STRAYS = 5;
+/** How long part 3 watches, seconds. */
+const SETTLE_FOR = 4;
+/** How far into the floor a ball's bottom may go, metres: a third of a ball. */
+const SUNK = 0.1;
+/** The fastest a ball of a stirred heap may go, m/s: four times the stir. */
+const STIR_TOP = 4 * STIR;
 
 const seed = process.env['LGP_SEED'] ?? '(default)';
 const { world, scene } = quietly(() => buildHeadlessPark());
@@ -216,6 +239,57 @@ const quiet = pressAndWatch({ actions: () => [{ id: 'primary', label: 'Kick ball
 console.log(`   the kick pressed there: ${quiet.flew} balls rose ${ROSE} m, the furthest moved ${quiet.furthest.toFixed(2)} m, her leg swung ${quiet.swing.toFixed(2)} rad`);
 if (quiet.flew > 0) failures.push(`a kick pressed from outside the pit still sent ${quiet.flew} balls up: the instrument cannot tell a kick from the heap`);
 if (quiet.swing > 0.1) failures.push(`a kick pressed from outside the pit still swung her leg ${quiet.swing.toFixed(2)} rad`);
+
+// 3. Strays go home onto a heap still moving.
+{
+  const middle = new Vector3(0, 0, 0).applyMatrix4(toWorld);
+  const away = new Vector3(0, 0, AWAY_FROM_PIT).applyQuaternion(pitTurn); // flat-ok: a direction in the pit's own frame, turned onto the sphere
+  player.teleport(middle.x + away.x, middle.z + away.z, 0);
+  for (let t = 0; t < 0.5; t += DT) frame();
+  const her = player.position.clone().applyMatrix4(toLocal);
+  const bodies = (pit as unknown as { bodies: { translation(): { x: number; y: number; z: number }; setTranslation(t: { x: number; y: number; z: number }, wake: boolean): void; setLinvel(v: { x: number; y: number; z: number }, wake: boolean): void; linvel(): { x: number; y: number; z: number } }[] }).bodies;
+  // Deterministic, so a red run is the same red run.
+  const r = (k: number): number => (((Math.sin(k * 12.9898) * 43758.5453) % 1) + 1) % 1;
+  const v = new Vector3();
+  for (let i = 0; i < BALL_PIT_COUNT; i += 1) {
+    v.set(r(i * 3) * 2 - 1, r(i * 3 + 1) * 0.5, r(i * 3 + 2) * 2 - 1).normalize().multiplyScalar(STIR * r(i + 0.5)).applyQuaternion(pitTurn); // flat-ok: a velocity in the pit's own frame, turned onto the sphere
+    bodies[i]!.setLinvel(v, true);
+  }
+  const laid = lay();
+  const tops = laid.map((p, i) => [p.y, i] as const).sort((a, b) => b[0] - a[0]).slice(0, STRAYS);
+  tops.forEach(([, i], k) => {
+    const angle = (k / STRAYS) * Math.PI * 2;
+    const at = new Vector3(Math.cos(angle) * (BALL_PIT_WALL_FOOT_RADIUS + 1.5), 0.5, Math.sin(angle) * (BALL_PIT_WALL_FOOT_RADIUS + 1.5)).applyMatrix4(toWorld);
+    bodies[i]!.setTranslation(at, true);
+  });
+  let sunk = 0;
+  let sunkBall = -1;
+  let fastest = 0;
+  let homeAt = Number.NaN;
+  for (let t = 0; t < SETTLE_FOR; t += DT) {
+    frame();
+    const now = lay();
+    for (let i = 0; i < BALL_PIT_COUNT; i += 1) {
+      const into = floorY - (now[i]!.y - BALL_RADIUS);
+      if (into > sunk) {
+        sunk = into;
+        sunkBall = i;
+      }
+      const u = bodies[i]!.linvel();
+      fastest = Math.max(fastest, Math.hypot(u.x, u.y, u.z));
+    }
+    if (Number.isNaN(homeAt) && pit.ballsAway === 0) homeAt = t;
+  }
+  console.log(
+    `3. her ${Math.hypot(her.x, her.z).toFixed(0)} m from the middle, the heap set moving at up to ${STIR} m/s and ${STRAYS} balls put over the wall: ` +
+      `${Number.isNaN(homeAt) ? `${pit.ballsAway} still out` : `all home ${homeAt.toFixed(2)} s on`}; in ${SETTLE_FOR} s the deepest a ball went into the floor was ${(sunk * 1000).toFixed(0)} mm ` +
+      `(ball ${sunkBall}; ${SUNK * 1000} mm may), the fastest ${fastest.toFixed(1)} m/s (${STIR_TOP} may), ${pit.ballsAwake} awake at the end`,
+  );
+  if (Math.hypot(her.x, her.z) < 30) failures.push(`she stood ${Math.hypot(her.x, her.z).toFixed(1)} m from the middle for part 3, where strays do not go home: nothing was measured`);
+  if (!Number.isFinite(homeAt)) failures.push(`${pit.ballsAway} balls put over the wall were still out ${SETTLE_FOR} s later, with her ${AWAY_FROM_PIT} m off`);
+  if (sunk > SUNK) failures.push(`a stirred heap, its strays brought home, put ball ${sunkBall} ${(sunk * 1000).toFixed(0)} mm into the floor: the heap was stopped mid-tumble and blew apart`);
+  if (fastest > STIR_TOP) failures.push(`a stirred heap, its strays brought home, threw a ball at ${fastest.toFixed(1)} m/s`);
+}
 
 if (failures.length > 0) {
   for (const f of failures) console.log(`FAIL ${f}`);

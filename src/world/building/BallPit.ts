@@ -41,7 +41,7 @@ function receiveOnly(mesh: Mesh): Mesh {
 }
 
 /** How big a ball is, metres: about the size of her head. */
-const BALL_RADIUS = 0.28;
+export const BALL_RADIUS = 0.28;
 
 /**
  * **A ball, as the physics has it: a hollow plastic ball.** Light, so anything
@@ -166,7 +166,7 @@ const KICK_NEAR = 0.1;
 const KICK_REACH = 1.8;
 const KICK_HALF_WIDTH = 1;
 const KICK_HIGH = 3;
-const KICK_SPEED = 5;
+const KICK_SPEED = 6.5;
 const KICK_LIFT = 8;
 const KICK_SPREAD = 1.5;
 
@@ -556,15 +556,18 @@ export class BallPit {
       for (const body of this.bodies) body.sleep();
     }
 
+    /** Balls in the bowl the engine still has awake: the pile is still moving. */
+    let stirring = 0;
     physics.world.forEachActiveRigidBody((body) => {
       const i = this.ballOf.get(body.handle);
       if (i === undefined) return;
       const p = body.translation();
       this.setLocal(i, _v.set(p.x, p.y, p.z).applyMatrix4(this.toLocal));
       this.moved[Math.floor(i / WEDGE_BALLS)] = 1;
+      if (!this.away[i]) stirring += 1;
     });
 
-    if (this.awayCount > 0 && !drawn && this.farFromHer()) this.bringHome();
+    if (this.awayCount > 0 && !drawn && this.farFromHer()) this.bringHome(stirring === 0);
     if (this.moved.includes(1) && isDrawn(this.group)) this.redraw();
   }
 
@@ -612,8 +615,16 @@ export class BallPit {
   /**
    * Every ball that has left the bowl, put down on the pile near the middle:
    * into the lowest of a few spots, as the pile was laid, so it lands at rest.
+   *
+   * **And the whole pile put to sleep with them only if it was lying still**
+   * (`settle`). Put to sleep while it was still moving, a heap four deep is
+   * stopped mid-tumble, pressed together, and the next touch wakes it into a
+   * blast: on park 4 a child of the crowd waded through it while Eleri rode
+   * the slide, a ball went over the wall, and the pile slept at once with her
+   * 30 m off — 0.4 s later 558 balls had gone through the floor at 26 m/s.
+   * Still moving, the engine is left to settle it and put it to sleep itself.
    */
-  private bringHome(): void {
+  private bringHome(settle: boolean): void {
     let seed = (PILE_SEED + this.awayCount * 7919) >>> 0;
     const random = (): number => {
       seed = (seed + 0x6d2b79f5) >>> 0;
@@ -633,7 +644,7 @@ export class BallPit {
       body.setAngvel({ x: 0, y: 0, z: 0 }, false);
     }
     // Awake, it wakes the pile it is put on, for a step: then all of it sleeps ({@link restAll}).
-    this.restAll();
+    if (settle) this.restAll();
     // Written by `update`, once the pit is drawn.
   }
 
