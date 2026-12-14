@@ -42,17 +42,7 @@ import { Vector3 } from 'three';
  *    inside nothing, but it can be inside a pocket: the ring search passes
  *    through walls, and found room inside a booth between its back wall and
  *    counter and in crevices of the hotel's and the Reptile House's own
- *    triangles, where she could walk no more than 1.4 m (check:exits, #895);
- *    and
- * 4. **it is not inside a hollow drawn solid** — a body that fits and can
- *    walk away can still be standing inside a shell: the hotel's crystal
- *    spires and the Reptile House's head are surfaces round a hollow, the
- *    ring search passes through them, and nothing pushes a body out of a
- *    mesh it is inside. On #906's park 5 the rule found room inside both: in
- *    a spire she walked 1.50 m, in the head 0.11 m, and either way never got
- *    out (check:exits' off-the-lattice sweep). A point inside a closed
- *    surface is the one every ray from it leaves an odd number of times
- *    (`Physics.shellRound`), and the rule asks that of her middle.
+ *    triangles, where she could walk no more than 1.4 m (check:exits, #895).
  *
  * The spot asked for is tried first, and **handed back unchanged when it
  * fits** — every exit and arrival that was already sound puts her exactly where
@@ -153,7 +143,7 @@ export function putDown(physics: Physics, exit: RideExit, body: BodyShape, askin
   // a placing, not a drop.
   // flat-ok: the drop's offset in y, added back to the spot's y below: the same pair of columns, in the same units
   const lift = exit.velocity ? Math.max(0, exit.y - floor) : 0;
-  const spot = physics.standingSpot(shape, at.x, at.y, at.z, SEARCH_REACH, asking, RING_STEP, (fits) => !inAShell(physics, shape, fits) && walksAway(physics, shape, fits, asking));
+  const spot = physics.standingSpot(shape, at.x, at.y, at.z, SEARCH_REACH, asking, RING_STEP, (fits) => walksAway(physics, shape, fits, asking));
   if (spot) return { x: spot.x, z: spot.z, y: spot.y + lift, floor: spot.y, moved: acrossGround(exit, spot), found: true };
   // Nowhere within reach fits. Say so loudly — a silent teleport nobody can
   // find in QA is worse — and hand back the exit: it is still the best guess,
@@ -164,18 +154,6 @@ export function putDown(physics: Physics, exit: RideExit, body: BodyShape, askin
       `(${exit.x.toFixed(2)}, ${exit.y.toFixed(2)}, ${exit.z.toFixed(2)})`,
   );
   return { x: exit.x, z: exit.z, y: exit.y, floor, moved: 0, found: false };
-}
-
-/**
- * **Is her body, standing at `feet`, inside a hollow drawn solid?** Asked at
- * her middle (`Physics.shellRound`). A body there touches nothing, and can
- * even walk {@link WALK_AWAY} m round the inside of a big enough shell, so
- * neither of the rule's other questions can see it.
- */
-function inAShell(physics: Physics, shape: BodyShape, feet: { readonly x: number; readonly y: number; readonly z: number }): boolean {
-  upFor(feet.x, feet.y, feet.z, _up);
-  const half = shape.height / 2;
-  return physics.shellRound(feet.x + _up.x * half, feet.y + _up.y * half, feet.z + _up.z * half) !== null;
 }
 
 /**

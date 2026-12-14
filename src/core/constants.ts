@@ -956,9 +956,9 @@ export const SLIDE_SPEED = 12;
  * **One layer, as the rim came down** (Jim, 11 December 2026: the walls
  * "should also be lower so more balls leave the pit"): the rim's top stands
  * 0.4 m over the floor. One layer on a level floor lies still however low
- * the rim; a heap over a rim that low would roll out at rest. In the 8 m pit
- * (#906) the layer holds 637 (`ballPitLayer()`); 600 leaves a few gaps, so it
- * reads as balls and not as a grid. It was 340 of 361 in the 6 m pit.
+ * the rim; a heap over a rim that low would roll out at rest. The layer holds
+ * 361 (`ballPitLayer()`); 340 leaves a few gaps, so it reads as balls and
+ * not as a grid.
  *
  * **Six hundred, not nine hundred, for the frame rate**, when it was a pile
  * about a metre deep. Asleep, the pile costs
@@ -968,11 +968,9 @@ export const SLIDE_SPEED = 12;
  * giant slide on the sixteen parks (`scripts/physics/slide-ride.mts`), the step
  * with the pile awake was 3.4-4.0 ms at nine hundred (p95 up to 5.3 ms): half
  * the 8.3 ms a 120 fps frame has, on a desktop, before a phone's slower
- * cores. At six hundred, 2.3-2.7 ms (p95 up to 5.2 ms). One layer of six
- * hundred in the 8 m pit, the same rides: 1.9-2.2 ms awake (p95 up to 2.5),
- * 0.2-0.4 ms asleep; one layer of 340 in the 6 m pit was 1.1-1.3 ms awake.
+ * cores. At six hundred, 2.3-2.7 ms (p95 up to 5.2 ms).
  */
-export const BALL_PIT_COUNT = 600;
+export const BALL_PIT_COUNT = 340;
 
 /**
  * **The planet's pull on a free body**, metres/second²: on her body sliding

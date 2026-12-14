@@ -29,7 +29,6 @@ import { junctionReach } from '../../src/world/spurJoins.ts';
 import type { FountainHopClause } from '../../src/world/fountainHop.ts';
 import type { StandingCarFacts } from './standingCars.ts';
 import type { RailRaceRoute } from '../../src/world/railRace/route.ts';
-import type { FaceView } from '../../scripts/lib/raceCameraFindings.mts';
 import type { BarIntrusion } from '../../src/world/railRace/barReach.ts';
 import type { ParkBoundary } from '../../src/world/boundary.ts';
 import type { Claim } from '../../src/boot/groundClaims.ts';
@@ -821,26 +820,6 @@ export interface ParkFacts {
    */
   readonly cameraTracking: CameraTrackingFact;
   /**
-   * **What the race camera promises about its picture, asked of this park's
-   * ring** — every clause `measureRaceCamera` (`scripts/lib/raceCameraFindings.mts`,
-   * the one owner `check:rail-race` prints) found broken, as sentences. Empty
-   * when the rig frames the ride as promised in every window shape.
-   */
-  readonly raceCameraProblems: readonly string[];
-  /**
-   * **Her face round the whole lap, at each window shape the pose clauses
-   * sweep** — `measureRiderFace`, with the floors it is held to carried beside
-   * it so the invariant need not import the measure (it builds a player, and a
-   * static import here would pin every seed to the default park).
-   */
-  readonly riderFace: readonly {
-    readonly pose: string;
-    readonly view: FaceView;
-    readonly facingFloor: number;
-    readonly marginFloor: number;
-    readonly stations: number;
-  }[];
-  /**
    * The Sky Cruiser's pass through the castle (#113), measured by the *same*
    * functions the boot assert and `check:castle-window` use.
    *
@@ -1580,9 +1559,6 @@ export interface ParkFacts {
     readonly pitRadius: number;
     /** How far the pit reaches from its middle as drawn — its rim's outer edge (`BALL_PIT_REACH`). */
     readonly pitReach: number;
-    /** The built chute's mouth, and the way it points there (world space, not normalised). */
-    readonly mouth: readonly [number, number, number];
-    readonly heading: readonly [number, number, number];
   };
   /**
    * Pairs of plot ids the manifest deliberately puts close together, so the
@@ -2947,8 +2923,6 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
       pitZ: BALL_PIT_Z,
       pitRadius: BALL_PIT_RADIUS,
       pitReach: BALL_PIT_REACH,
-      mouth: [mouth.x, mouth.y, mouth.z] as const,
-      heading: [heading.x, heading.y, heading.z] as const,
     };
   })();
 
@@ -3488,25 +3462,6 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
     probes: cameraProbes * 2,
     standOff,
   };
-
-  // --- can the race camera film the ride on this ring? -----------------------
-  //
-  // The rig's picture and her face, asked by the very functions
-  // `check:rail-race` prints, each on a rig of its own (both resize the rig
-  // they are given). The ring follows the park's boundary, and a hairpin tight
-  // enough pulls the camera in until her far eye turns from the lens — so these
-  // are questions about the park, asked of every seed.
-  const { EYE_FACING_MIN, EYE_MARGIN_MIN, FACE_STATIONS, POSES, measureRaceCamera, measureRiderFace } =
-    await import('../../scripts/lib/raceCameraFindings.mts');
-  const raceCameraProblems = measureRaceCamera(raceRoute, new RaceCamera(raceRoute)).problems;
-  const faceRig = new RaceCamera(raceRoute);
-  const riderFace = POSES.map((pose) => ({
-    pose: pose.name,
-    view: measureRiderFace(raceRoute, faceRig, pose.w, pose.h, 1),
-    facingFloor: EYE_FACING_MIN,
-    marginFloor: EYE_MARGIN_MIN,
-    stations: FACE_STATIONS,
-  }));
 
   // --- headroom under the finish rainbow -----------------------------------
   const { RIDER_HEAD_TOP_AT_PARK_SCALE } = await import('../../src/world/railRace/hazards.ts');
@@ -4239,8 +4194,6 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
     duckBarReach,
     duckBarPlan,
     cameraTracking,
-    raceCameraProblems,
-    riderFace,
     castlePass,
     cruiserStrikes: cruiserStrikes(world.coaster.route, world.coaster.group, [world.coaster.group]),
     cruiserRouteGroundClearance,

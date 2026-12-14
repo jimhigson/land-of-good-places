@@ -11,7 +11,7 @@ import { NAV_CELL, NavGrid, STAND_SEARCH_REACH, type ReachSet } from '../../src/
 import { ARRIVAL_EXEMPT_NEAR } from '../../src/world/streetRules';
 import { Quaternion, Vector3 } from 'three';
 import { Physics, type BodyShape } from '../../src/physics/Physics';
-import { capHeight, capMesh, lawnOffLevel, tiltToSphere, upAt } from '../../src/world/terrain';
+import { capHeight, capMesh, tiltToSphere, upAt } from '../../src/world/terrain';
 import { KID_HEIGHT } from '../../src/art/models/kidHeight';
 import { PARK_BOUNDARY } from '../../src/world/boundary';
 import { Rng, TAU, candidateRng, hashString } from '../../src/core/mathUtils';
@@ -1016,14 +1016,6 @@ function validate(
   }
 
   if (inGateCorridor(x, z, entry.boundingRadius)) return fail('blocks the gate corridor');
-
-  // A plot sunk into the lawn square to the planet stands where the lawn round
-  // it is level enough for its floor and its kerb (`ManifestEntry.level`).
-  if (entry.level) {
-    const { under, over } = lawnOffLevel(x, z, entry.level.from, entry.level.to);
-    if (under > entry.level.under) return fail(`stands where the lawn round it dips ${under.toFixed(2)} m under its level`);
-    if (over > entry.level.over) return fail(`stands where the lawn round it rises ${over.toFixed(2)} m over its level`);
-  }
 
   // The doormat, and the lead a path arrives along, stand clear of the wall.
   if (entry.id !== 'fountain') {

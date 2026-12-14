@@ -31,15 +31,6 @@
  * reason to start a park again. They still run, on the checked-in parks, in
  * the `check` chain.
  *
- * **Except where a clause is about the layout, and then it is an invariant.**
- * `check:rail-race`'s camera and face clauses depend on the ring's shape, which
- * follows the park's boundary: no rig change mends a ring whose hairpin turns
- * her face from the lens (seed 14 restart 2, 3 Oct 2026). Taking the whole
- * check out on 11 Dec took those with it, and three of #906's sixteen fresh
- * solves (parks 3, 5, 15) then shipped such rings. They are asked again, as the
- * invariants `raceCameraFramesTheRide` and `riderFaceStaysInView`, through the
- * functions the check prints (`lib/raceCameraFindings.mts`).
- *
  * Which checks are deliberately *not* asked, and why, is listed in
  * `docs/design/STRUCTURAL-BACKTRACKING.md` ("Outside acceptance").
  *

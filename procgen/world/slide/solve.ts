@@ -41,7 +41,6 @@ import { altitudeAt } from '../../../src/world/terrain';
 import { CHUTE_ENVELOPE, chuteCentreLine } from '../../../src/world/building/SlideRide';
 import { distanceToLowChute, lowChuteSegments } from './lowChute';
 import { slideCamerasComplaint } from './cameraJudge';
-import { SLIDE_LANDING_RUN } from '../../../src/world/slide/landing';
 
 /**
  * Gentlest turn the chute may make.
@@ -862,19 +861,6 @@ function doorPoses(centreLocal: number): Pose2[] {
 }
 
 /**
- * **How far from the pit's middle the chute's mouth may stand**, furthest
- * first: a metre in from the floor's edge, then half a metre at a time further
- * in, so long as she has {@link SLIDE_LANDING_RUN} of pit ahead of her to stop
- * in (#906) — 7, 6.5 and 6 m in the 8 m pit. The 6 m pit offered 5, 3.5 and
- * 2, and the two parks whose mouth stood 2 m from the middle were two of the
- * five that carried her out over the far rim (`scripts/physics/slide-ride.mts`,
- * at 60 and 120 frames a second).
- */
-const MOUTH_RADII: readonly number[] = [1, 1.5, 2]
-  .map((back) => BALL_PIT_RADIUS - back)
-  .filter((radius) => radius + BALL_PIT_RADIUS - PLAYER_RADIUS >= SLIDE_LANDING_RUN);
-
-/**
  * Where the chute may finish, best first: on the rim of the ball pit, pointing
  * into it.
  *
@@ -904,7 +890,7 @@ function pitPoses(): Pose2[] {
     // Both options overhang the balls. A mouth that stops short of the rim
     // leaves a child stepping down onto grass instead of dropping into the pit,
     // which is the whole reward for going down it.
-    for (const radius of MOUTH_RADII) {
+    for (const radius of [BALL_PIT_RADIUS - 1, BALL_PIT_RADIUS - 2.5, BALL_PIT_RADIUS - 4]) {
       const x = BALL_PIT_X + Math.cos(bearing) * radius;
       const z = BALL_PIT_Z + Math.sin(bearing) * radius;
       // Facing the middle of the pit, so a rider is delivered into the balls.

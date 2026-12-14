@@ -242,16 +242,7 @@ export class Hotel implements GameSystem {
     // in it (Jim, playing, 9 Aug 2026: *"the hotel building is not solid, I
     // can walk straight through it"*); the crystals themselves close, and
     // `check:hotel` marches at them from every bearing to keep it so.
-    //
-    // **One solid per piece, not one for the lot** (#906): a spire is a
-    // closed crystal round a hollow, and the put-down rule tells a point
-    // inside one by counting a ray's crossings of each solid
-    // (`Physics.shellRound`). Counted across the whole tower, a ray out of a
-    // spire also crossed a piece that does not close, and pieces that share a
-    // surface hid each other's crossings, so a point inside the spire read
-    // as outside along some rays, and the rule stood her in it (check:exits,
-    // park 5).
-    for (const piece of tower.root.children) this.physics.solid(piece, 'mesh', 'hotel tower');
+    this.physics.solid([...tower.root.children], 'mesh', 'hotel tower');
     this.fitOuterDoors();
 
     // ------------------------------------------------------------ the rooms

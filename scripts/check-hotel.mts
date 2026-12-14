@@ -113,7 +113,7 @@ import {
   mezzanineGuardedEdges,
   mezzanineHidesPoint,
 } from '../src/world/hotel/layout.ts';
-import { ceilingName, ceilingOf } from '../src/world/ceilings.ts';
+import { ceilingName } from '../src/world/ceilings.ts';
 import { isClearOfDoorways } from '../src/world/hotel/place.ts';
 import { petBedFit } from '../src/world/hotel/petBedFit.ts';
 import { defaultCharacterChoice } from '../src/ui/CharacterCreation.ts';
@@ -378,42 +378,28 @@ for (let frame = 0; frame < 60 * SETTLE_SECONDS; frame += 1) {
 //
 // The clause below judges each body against the first solid under her feet,
 // or under the whole column when nothing is at her feet. Before it is trusted
-// it is run on three bodies whose answer is known: one stood on the lobby's
-// floor (held up), one 3 m under it (fallen through) — the very regression
-// this clause exists for, made on purpose — and one in the air half a metre
-// over it, under the lobby's ceiling (not fallen: she is over her floor). If
-// the instrument cannot tell them apart, `check:hotel` goes red naming the
-// numbers.
+// it is run on two bodies whose answer is known: one stood on the lobby's
+// floor (held up) and one 3 m under it (fallen through) — the very regression
+// this clause exists for, made on purpose. If the instrument cannot tell
+// those two apart, `check:hotel` goes red naming both numbers.
 
 /**
  * **The first thing that stays where it is under `(x, y, z)`**: the solid
- * `groundBelow` finds, past anything that moves — and, with `pastCeilings`,
- * past a room's ceiling (`ceilings.ts`).
- *
- * **A ceiling is over her head, as a bus roof is over a rider.** Since every
- * room got one (10 Dec 2026) the top of an indoor column is its ceiling, never
- * its floor, so a body anywhere under it and not at her feet's surface read
- * as "under the surface" by the ceiling's height. On #906's park 5 (14 Dec
- * 2026) a crowd child, Uma, came through the castle door three frames before
- * the measurement and stood 0.37 m over the mall floor (-6.84 over -7.21),
- * dropping onto it as everyone who comes through that door does — and was
- * reported "5.81 m BELOW the surface", the surface being the mall's ceiling at
- * -1.03. Only the column looks past ceilings: under her feet a ceiling is
- * still a solid she could be stood on. A bus's roof, a lift car or a
+ * `groundBelow` finds, past anything that moves. A bus's roof, a lift car or a
  * ride's carriage is a mover, and a rider inside one has it over her head, not
  * under her feet — the column of the 10 park kids on the cat bus at 81 m out
  * ended at its roof 3.8 m above them, and the clause read them as fallen
  * through the world. `-Infinity` with nothing under.
  */
-function staticBelow(x: number, y: number, z: number, reach: number, pastCeilings = false): number {
+function staticBelow(x: number, y: number, z: number, reach: number): number {
   const from = new Vector3(x, y, z);
   const up = new Vector3();
   let left = reach;
   for (let hops = 0; hops < 16; hops += 1) {
     const hit = physics.groundBelow(from.x, from.y, from.z, left);
     if (!hit) return -Infinity;
-    if (!physics.moverOf(hit.collider) && !(pastCeilings && ceilingOf(hit.collider))) return hit.y;
-    // Past the mover (or the ceiling): from just under where the ray met it, along the same line down.
+    if (!physics.moverOf(hit.collider)) return hit.y;
+    // Past the mover: from just under where the ray met it, along the same line down.
     const met = new Vector3(hit.x, hit.y, hit.z);
     left -= from.distanceTo(met) + 0.01;
     upFor(met.x, met.y, met.z, up);
@@ -438,7 +424,7 @@ function belowSurface(at: { readonly x: number; readonly y: number; readonly z: 
   // them at all).
   const up = upFor(at.x, at.y, at.z, new Vector3());
   const underfoot = staticBelow(at.x + up.x * BUILDING_STEP_UP, at.y + up.y * BUILDING_STEP_UP, at.z + up.z * BUILDING_STEP_UP, BUILDING_STEP_UP + 40);
-  const column = staticBelow(at.x + up.x * COLUMN_LOOK, at.y + up.y * COLUMN_LOOK, at.z + up.z * COLUMN_LOOK, COLUMN_LOOK + 40, true);
+  const column = staticBelow(at.x + up.x * COLUMN_LOOK, at.y + up.y * COLUMN_LOOK, at.z + up.z * COLUMN_LOOK, COLUMN_LOOK + 40);
   const holdsHerUp = underfoot - at.y >= -CLEAR_OF_SURFACE;
   const surface = holdsHerUp ? underfoot : column;
   return { underfoot, column, holdsHerUp, below: surface - at.y };
@@ -456,22 +442,6 @@ function belowSurface(at: { readonly x: number; readonly y: number; readonly z: 
     problems.push(
       `CONTROL FAILED: a body 3 m under the lobby floor reads only ${fallen.below.toFixed(2)} m below its surface ` +
         `(underfoot ${fallen.underfoot.toFixed(2)}, column ${fallen.column.toFixed(2)}) — the falling clause cannot see a fall`,
-    );
-  }
-  // In the air under the ceiling: over her floor, so not fallen — and the
-  // ceiling really is in her column, or this control asserts nothing.
-  const aloft = belowSurface({ x: LOBBY.originX, y: 0.5, z: LOBBY.originZ });
-  const columnTop = staticBelow(LOBBY.originX, COLUMN_LOOK, LOBBY.originZ, COLUMN_LOOK + 40);
-  if (!(columnTop > aloft.column + 1)) {
-    problems.push(
-      `CONTROL FAILED: no ceiling over the lobby's middle (column top ${columnTop.toFixed(2)}, past ceilings ${aloft.column.toFixed(2)}) — ` +
-        'the in-the-air control below asserts nothing',
-    );
-  }
-  if (aloft.below > FALLEN_BELOW_SURFACE) {
-    problems.push(
-      `CONTROL FAILED: a body 0.5 m over the lobby floor, under its ceiling at ${columnTop.toFixed(2)}, reads ${aloft.below.toFixed(2)} m below its surface ` +
-        `(underfoot ${aloft.underfoot.toFixed(2)}, column ${aloft.column.toFixed(2)}) — the falling clause takes a ceiling for a floor`,
     );
   }
 }
@@ -516,9 +486,9 @@ process.stderr.write(
   `[hotel fall] ${npcs.all.length} character(s) measured against the solid beneath each; ` +
     `worst was ${worstBelow === null ? 'nothing measured' : `${worstBelow.toFixed(3)} m`} below its own surface ` +
     `(fails over ${FALLEN_BELOW_SURFACE} m); ` +
-    `${carried} stood clear of theirs, held up by something that is not a solid or in the air over it — ` +
-    `which here means above the HIGHEST solid in their own column (a room's ceiling aside: it is over ` +
-    `their heads), so a body that has fallen through a floor cannot be counted among them.\n` +
+    `${carried} stood clear of theirs, held up by something that is not a solid — ` +
+    `which here means above the HIGHEST solid in their own column, so a body that has ` +
+    `fallen through a floor cannot be counted among them.\n` +
     `[hotel fall] NOT COVERED: leaving a vehicle. A rider who fell through the bus floor ` +
     `would land on the ground and read as standing on grass. This clause answers "is she ` +
     `under the surface that holds her up", not "is she still in the thing she was riding".\n`,

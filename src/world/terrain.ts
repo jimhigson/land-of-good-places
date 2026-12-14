@@ -183,52 +183,6 @@ export function upAt(x: number, y: number, z: number, target = new Vector3()): V
   return target.set(x, y + GROUND_SPHERE_RADIUS, z).normalize();
 }
 
-/**
- * **How far the lawn round a point dips under, and rises over, that point's
- * own level**: along its up ({@link upAt}), on 48 bearings at every 0.1 m of
- * an annulus `from` to `to` metres out in the plane square to that up. Both
- * are metres and never negative.
- *
- * For a thing built square to the planet and sunk into the lawn — the ball
- * pit, whose floor must stay under the lawn round its wall and whose kerb must
- * stay over it (#906). The lawn round it rises and falls against its plane
- * with the ground's waves and with the planet's own curve, which alone drops
- * it `r² / 2R` (0.16 m eight metres out), so a wider pit sits on a deeper dish.
- */
-export function lawnOffLevel(x: number, z: number, from: number, to: number): { readonly under: number; readonly over: number } {
-  const y = terrainHeight(x, z);
-  const up = upAt(x, y, z, _lawnUp);
-  // Two directions across the up: world +X with its up part taken out, and up × that.
-  const e1 = _lawnAcross.set(1, 0, 0).addScaledVector(up, -up.x).normalize();
-  const e2x = up.y * e1.z - up.z * e1.y;
-  const e2y = up.z * e1.x - up.x * e1.z;
-  const e2z = up.x * e1.y - up.y * e1.x;
-  let under = 0;
-  let over = 0;
-  for (let r = from; r <= to + 1e-9; r += 0.1) {
-    for (let b = 0; b < 48; b += 1) {
-      const a = (b / 48) * Math.PI * 2;
-      const c = Math.cos(a) * r;
-      const s = Math.sin(a) * r;
-      const px = x + e1.x * c + e2x * s;
-      const py = y + e1.y * c + e2y * s;
-      const pz = z + e1.z * c + e2z * s;
-      // Along the up from there to the lawn: the lawn is nearly square to it, so three steps land on it.
-      let along = 0;
-      for (let k = 0; k < 3; k += 1) {
-        const qx = px + up.x * along;
-        const qz = pz + up.z * along;
-        along += (terrainHeight(qx, qz) - (py + up.y * along)) / up.y;
-      }
-      under = Math.max(under, -along);
-      over = Math.max(over, along);
-    }
-  }
-  return { under, over };
-}
-const _lawnUp = /* @__PURE__ */ new Vector3();
-const _lawnAcross = /* @__PURE__ */ new Vector3();
-
 /** Plain `+Y`, for interiors. A named constant so the choice is legible at the call site. */
 export const INDOOR_UP = /* @__PURE__ */ new Vector3(0, 1, 0);
 
