@@ -19,7 +19,20 @@ seed 5 is fixed.
   line
 - both out.
 
+## Probe (untracked, delete at end)
+
+`scripts/tmp-tapdash-probe.mts` + temporary `globalThis.__PROBE_NO_HOP` /
+`__PROBE_NO_CLEAR` flags patched into TapNavigator.ts (uncommitted). Draws
+PROBE_DRAWS routes on a separate stream, scans the PROBE_TOP longest: both-out
+at 1/60 and 1/30 first, then in / no-hop / no-clear, then pets on finalists.
+
+Instrument controls (park 0 unchanged since 08914aa11):
+- seed 0's pin reproduces 08914aa11 exactly: in 4.20/4.20, no-hop 4.43/4.47,
+  no-clear 4.40/4.40, both out 4.73/4.77; pets 3.71/3.59 m.
+- seed 0's dropped pin (75.2, 41.8)→(-43.4, 51.2): 3.88/3.90 both out, no bite
+  — as 08914aa11 said.
+
 ## Status
 
-- [ ] candidate search on park 5 (probe: untracked `scripts/tmp-tapdash-probe.mts`)
+- [ ] candidate search on park 5 (scan A: stream 7777, 3500 draws, top 150)
 - [ ] pin in the file, real check green + 3 controls red
