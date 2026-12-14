@@ -239,9 +239,28 @@ once; kill everything by PID. Do not merge; Jim approves the preview.
 - Scratch probes must NOT live in the worktree's scripts/ during a check
   run: check:flat-primitives scans untracked files too (red, 7 sites).
 
+## Camera change of plan (coordinator, 14 Dec late night) — 7ec006f14, c30fa0e9d
+- fix/slide-cameras-upright is CANCELLED: do not merge it, do not re-solve.
+- 7ec006f14: trackside aims about upFor(eye) (not shot.up); chase lens
+  re-aimed after rideView.update (Building.levelTheChaseLens): same position,
+  same look direction, up = upFor at the lens. upFor not +Y: the park is a
+  sphere, +Y leans ~14 deg at the slides.
+- check:slide-rider went RED: trackside roll 11.57 deg/frame (seed 5, frame
+  302, allowed 0.5). c30fa0e9d: panAxisFor now measures spin about upFor(eye)
+  so the search refuses spinning eyes -> 1.65 deg/frame (beat 7, frame 854),
+  STILL RED. Every trackside beat twists 0.8-1.65 deg/frame in its last
+  ~0.3 s: eyes are >= 55 deg up (TRACKSIDE_ELEVATION_FLOOR), and an upright
+  head cannot track a fast subject passing under it without turning the
+  picture. That judge change also moved every trackside eye; on park 9 the
+  landing eye now sits behind a slide leg for ~0.7 s (frames 10.8-11.5 s).
+  Waiting on the coordinator's decision.
+- Shots (prod build, virtual 120 fps clock, shoot-ride.mjs + sheet.sh in
+  scratchpad bp/deep/spray): ride-p{2,5,9}/ (every 0.025 s), sheets
+  ride-p2-every-0.5s.jpg, landing-p{2,5,9}-every-0.1s.jpg,
+  landing-p{2,5,9}-quarter-speed.jpg.
+
 ## Next
-- Wait for the coordinator: fix/slide-cameras-upright finished -> merge it
-  in, then the landing shots (item 2 above). The shooter above does 0.25x by
-  stepping 1-2 frames per shot.
+- Coordinator decides on the trackside twist (lower the elevation floor /
+  cut before closest approach / re-word the clause) and the park 9 leg.
 - PR #918 waits for Jim's yes on the preview. Do not merge.
 - Remove worktree bp-main-control (clean, detached on origin/main).
