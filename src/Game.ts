@@ -2794,6 +2794,8 @@ export class Game {
   private readonly glideFocus = new Vector3();
   private readonly glideWay = new Vector3();
   private readonly glideTurn = new Quaternion();
+  /** The whole of the swing, from one end's way back to the other's; {@link glideTurn} is the share of it done. */
+  private readonly glideSwing = new Quaternion();
 
   /**
    * **From the ride's last shot to her own camera, moving**: over
@@ -2854,9 +2856,14 @@ export class Game {
     const toReach = this.lookedAt(own, this.glideToFocus, this.glideToWay, this.glideToUp);
     const glide = this.glideCamera;
     this.glideFocus.lerpVectors(this.glideFromFocus, this.glideToFocus, k);
-    // The way back to the lens, swung from one end's to the other's.
-    this.glideTurn.setFromUnitVectors(this.glideFromWay, this.glideToWay);
-    this.glideTurn.slerpQuaternions(_still, this.glideTurn, k);
+    // The way back to the lens, swung from one end's to the other's. **Two
+    // quaternions, not one:** `slerpQuaternions(a, b)` copies `a` into itself
+    // before it reads `b`, so handed itself as `b` it slerped from no turn to
+    // no turn. The swing never happened — the glide kept the ride's last
+    // bearing, and the normal camera then took over 21 m and 13 degrees away
+    // in one frame (park 2; Jim: "suddenly jumps").
+    this.glideSwing.setFromUnitVectors(this.glideFromWay, this.glideToWay);
+    this.glideTurn.slerpQuaternions(_still, this.glideSwing, k);
     this.glideWay.copy(this.glideFromWay).applyQuaternion(this.glideTurn);
     glide.position.copy(this.glideFocus).addScaledVector(this.glideWay, lerp(this.glideFromReach, toReach, k));
     glide.up.lerpVectors(this.glideFromUp, this.glideToUp, k);
