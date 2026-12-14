@@ -79,8 +79,17 @@ clean there. Not CI-gated (CI rides seed 5). Reported, not fixed.
   5454b4956 - legs.ts refuses a leg that hides her from the chute-only plan's
   eyes (tracksideHiddenBy) => game eyes == judge eyes. Refuses exactly the one
   blocking leg on 0/1/5/6, none elsewhere.
-- Running: validate park 5 (red proof, scratch validate-5-red.txt); re-solve
-  0,1,6 (scratch build-0-1-6.txt, 2 lanes); then re-solve 5.
+- Red: validate old park 5 exit 1 (beat 7 cannot see her 62/150; scratch
+  red-C-legs.txt). Leg-aware rider on old park 5 exit 1 (28 of 352 trackside
+  frames hidden; red-D-rider-legs.txt); the same park read 0 hidden before.
+- Re-solved + committed: 5 (2381705ad), 1 (acf8e9bb7; same layout, the one
+  leg moved ~1 m). 0 and 6 still solving (build-0-1-6.txt).
+- Real rides with legs: 5 exit 0 (85 flight frames, nearest 14.3 m), 13 exit 0
+  (114, 13.4 m), 2 exit 0 earlier (107, 13.5 m).
+- Frames every 0.2 s (scratch landing/): fine2 (6-12 s), fine13 (11.6-16.8),
+  fine5 (10.6-16.4, re-solved park), sheets *-sheet.png. Before: coarse5/f-16.0
+  (leg hides her, old park 5), coarse2 (old chase close-up of her face).
+- Vite 5893 killed. Validating the other 14 (validate-14.txt, 1 lane).
 
 ## Still to do
 re-solve 0/1/5/6 -> commit; validate:parks all; rider on 3 parks; frames 3
