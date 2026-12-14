@@ -91,12 +91,30 @@ clean there. Not CI-gated (CI rides seed 5). Reported, not fixed.
   (leg hides her, old park 5), coarse2 (old chase close-up of her face).
 - Vite 5893 killed. Validating the other 14 (validate-14.txt, 1 lane).
 
+## State (14 Dec, evening)
+- Parks 0, 6 re-solved (1a76febe0), tilt-ceiling doc counts (048cf95d7),
+  flat-ok markers (63418bda7).
+- Park 5 re-solved whole (restart 3) BROKE check:hotel (walk-past probe:
+  hotel 56 m out on a slope) and scatterDecoupling-canonical. So 72f35e911
+  puts back MAIN's park 5 (restart 7) and re-decides only its slideLegs under
+  the leg rule (game's planSlideLegs at the same point in the same build; done
+  with a scratch env patch in built.ts, not committed). One leg moves
+  (-20.65,-47.93) -> (-22.48,-47.49); rest of the file is main's byte for byte.
+  Seed 5's four slide camera clauses pass. Manifest line still main's: re-stamp
+  with `LGP_SEEDS=5 pnpm run build:parks` (validates + re-stamps, no solve).
+- A wider landing-eye search was tried and DROPPED: with main's legs no eye
+  within 30 m sees her past chute + legs (the "found" eye was the fallback).
+  Planning past the castle too was tried: castle hides nothing on any park, and
+  it tripled plan time; dropped. Kept: every-frame landing standoff in the
+  plan's try loop (cameras.ts).
+- validate:parks all 16 running (scratch validate-all-final.txt).
+
 ## Still to do
-re-solve 0/1/5/6 -> commit; validate:parks all; rider on 3 parks; frames 3
-parks every 0.2 s (last bend -> control); fix lean counts in tilt-ceiling doc;
-re-measure table; check + test:procgen + build; PR (draft ok); preview
-/slide?seed=2; report to coordinator with frames. Nothing visible merges until
-Jim says yes. Don't edit src/procgen/test while a solve/validate runs.
+re-stamp 5; rider on 5 (CI seed); frames every 0.2 s on main's park 5
+(replace fine5); re-measure table row 5; check + test:procgen + build; PR
+(draft ok); preview /slide?seed=2; report to coordinator with frames. Nothing
+visible merges until Jim says yes. Don't edit src/procgen/test while a
+solve/validate runs.
 
 ## Scratch (not committed)
 scripts/_*.mts; main comparison worktree .claude/worktrees/slide-upright-main
