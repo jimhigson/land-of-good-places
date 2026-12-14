@@ -419,6 +419,13 @@ export class BallPit {
       body.setLinvel(_zero, true);
       body.setAngvel(_zero, true);
     }
+    // Put down by hand, so the queries' tree is rebuilt now rather than at the
+    // next step (`Physics.notePlaced`). Left stale, it was not only the balls
+    // that went missing: every question asked of the park before its first
+    // step lost solids nowhere near the pit — check:collider-fit found 8708
+    // fewer sides of the park's solids, and boundary pillars 0.42 m off.
+    physics.notePlaced();
+    physics.flush();
     this.restAll();
     this.moved.fill(1);
     this.redraw();
