@@ -84,6 +84,17 @@ Cut from feat/ballpit-deep @ 97e3e4c (#918, must not change). Own PR vs main.
   (#918: 9@120; hooked: 13@60 0.32 s). Comparing hooked vs graded at 50/90/144
   fps (fps-hook, fps-graded; worktree .claude/worktrees/ride-hook = HEAD with
   1dfd3a562 runOut.ts; remove when done).
+- d04bbf243: validate 16/16, test:procgen green, walk-up 2/5/9 ok. fps sweep
+  50/90/144: hooked chute 2/48 tumble (13@144, 15@144), graded 1/48 (13@50);
+  with land-run4 graded 2/80 vs hooked 3/80 -> same rate, pre-existing (#918
+  9@120). Report, don't chase. Red (old camera rule, today's chute): default
+  62%, park 2 94% at 3.2 m (allowed 60%).
+- CI on 780a1de7b red: (1) pow-operator (my `**`) fixed b25ba7a70;
+  (2) check:pet-slide drift headroom: companions step 0.27-0.28 m/frame at
+  ridden 880-882 (her ~0.7 m short of the mouth, the run-out's bottom sag,
+  R ~1 m): her nearest-point t races there; probing (petslide-dist.txt);
+  (3) check:exits: slide walk-out frame 0.523 > 0.52 (heading 225, ball + pit
+  wall); probing (exits-probe.txt, temp probe in check-exits.mts: REVERT).
 - Re-measuring on graded: ride sweep -> land-run3, raster -> px10g. Then fix
   numbers in cameras.ts (uncommitted note edit) + slideRider doc, red re-run
   (landing-red needs graded runOut.ts), full check, sheets again, previews.
