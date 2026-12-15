@@ -11,6 +11,7 @@
  * people, light glows, decals and the like ignored by name, because a solid's
  * top is its own and not a child's hair or a lamp's halo above it.
  */
+import { NOT_GROUND } from '../../src/world/measuredTop.ts';
 import { Box3, type BufferAttribute, type InstancedMesh, Matrix4, Mesh, type Object3D, Raycaster, Triangle, Vector3, DoubleSide, type Material } from 'three';
 
 /**
@@ -180,7 +181,8 @@ export function indexDrawnTops(scene: Object3D, spaceRoots: readonly Object3D[] 
     const box = geometry.boundingBox!.clone().applyMatrix4(mesh.matrixWorld);
     const area = (box.max.x - box.min.x) * (box.max.z - box.min.z);
     // Ground-sized things (terrain, the plaza, a room's floor) are floors, not tops: by what they cover, not by the box round them.
-    if (!Number.isFinite(area) || (area > FLOOR_PLAN_AREA && planAreaCovered(mesh) > FLOOR_PLAN_AREA)) return;
+    // A mesh its builder says is never the ground (`NOT_GROUND`: the boundary wall, a ring round the whole park) is a top however much it covers.
+    if (!Number.isFinite(area) || (area > FLOOR_PLAN_AREA && !mesh.userData[NOT_GROUND] && planAreaCovered(mesh) > FLOOR_PLAN_AREA)) return;
     entries.push({ mesh, box, name });
   });
   const grid = new Map<string, Entry[]>();

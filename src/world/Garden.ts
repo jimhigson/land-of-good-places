@@ -33,6 +33,7 @@ import { buildPaths } from './pathGraph';
 import type { Physics } from '../physics/Physics';
 import { BOUNDARY_MASONRY_SOLIDS, BOUNDARY_WALL_COLLISION_HALF, BOUNDARY_WALL_OWNER } from './boundary';
 import { upFor } from './up';
+import { NOT_GROUND } from './measuredTop';
 import { ENTRANCE_GATE_HALF_WIDTH, entranceGateFrame } from './entrance/layout';
 import { parkGateFeet } from './entrance/gateArch';
 
@@ -707,6 +708,8 @@ function buildWallStone(runs: readonly WallLinePoint[][]): Mesh {
   });
   const mesh = new Mesh(geometry, material);
   mesh.name = 'boundary-stone';
+  // A wall round the park, not the ground it stands on (see NOT_GROUND).
+  mesh.userData[NOT_GROUND] = true;
   mesh.castShadow = true;
   mesh.receiveShadow = true;
   return mesh;
