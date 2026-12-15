@@ -30,10 +30,11 @@ import { PARK_BOUNDARY, edgeRadiusAt, isBoundaryMasonry } from '../../src/world/
 import { PARK_SEED_ASKED } from '../../src/world/parkManifest.ts';
 import { PLAYER_LONGEST_STEP, PLAYER_MAX_SPEED, PLAYER_RADIUS } from '../../src/core/constants.ts';
 import { KID_HEIGHT } from '../../src/art/models/kidHeight.ts';
-import { altitudeAt, terrainHeight, unplaceFromSphere } from '../../src/world/terrain.ts';
+import { altitudeAt, terrainHeight, unplaceFromSphere, upAt } from '../../src/world/terrain.ts';
+import { STONE_SOLID_PIECES } from '../../src/world/Garden.ts';
 import { isInGateArchSpan } from '../../src/world/entrance/gateArch.ts';
 import { ENTRANCE_GATE_OPENING_REACH } from '../../src/world/entrance/layout.ts';
-import { InstancedMesh, Mesh, Vector3 } from 'three';
+import { InstancedMesh, Mesh, Raycaster, Vector3 } from 'three';
 
 const BEARINGS = Number(process.argv.find((a) => a.startsWith('--bearings='))?.split('=')[1] ?? 720);
 const CONTROL = process.argv.includes('--control');
@@ -74,7 +75,56 @@ physics.world.forEachCollider((c) => {
 console.log(`wall: ${triangles} triangles, ${drawCalls} draw calls (+${shadowCasters} in the shadow pass), ${colliderTotal} colliders under its owner`);
 for (const [what, n] of colliders) console.log(`  collider ${what}: ${n}`);
 
-// --- 2. solidity ---------------------------------------------------------
+// --- 2. footing ----------------------------------------------------------
+// Where the stone's foot is against the drawn ground: along both faces'
+// bottom edges every 0.25 m, how far over the grass the foot stands, measured
+// along the up there to the terrain mesh as drawn. Positive would be daylight
+// under the wall.
+const stone = wall.getObjectByName('boundary-stone');
+if (stone instanceof Mesh) {
+  const terrain = park.world.garden.group.getObjectByName('terrain');
+  if (!(terrain instanceof Mesh)) throw new Error('no terrain mesh to measure the footing against');
+  const pieces = stone.geometry.userData[STONE_SOLID_PIECES] as number[][];
+  const position = stone.geometry.getAttribute('position');
+  const ray = new Raycaster();
+  const a = new Vector3();
+  const b = new Vector3();
+  const p = new Vector3();
+  const up = new Vector3();
+  let highest = -Infinity;
+  let deepest = Infinity;
+  let samples = 0;
+  let worstAt = '';
+  for (const piece of pieces) {
+    for (const [from, to] of [[piece[0]!, piece[4]!], [piece[2]!, piece[6]!]] as const) {
+      a.fromBufferAttribute(position, from);
+      b.fromBufferAttribute(position, to);
+      const n = Math.max(1, Math.ceil(a.distanceTo(b) / 0.25));
+      for (let k = 0; k <= n; k += 1) {
+        p.lerpVectors(a, b, k / n);
+        upAt(p.x, p.y, p.z, up);
+        ray.set(p.clone().addScaledVector(up, 6), up.clone().negate());
+        const hit = ray.intersectObject(terrain, false)[0];
+        if (!hit) continue;
+        const over = p.clone().sub(hit.point).dot(up);
+        samples += 1;
+        if (over > highest) {
+          highest = over;
+          worstAt = `(${p.x.toFixed(2)}, ${p.z.toFixed(2)})`;
+        }
+        deepest = Math.min(deepest, over);
+      }
+    }
+  }
+  console.log(
+    `footing: ${samples} samples along the stone's foot; it stands between ${(-highest).toFixed(3)} m and ` +
+      `${(-deepest).toFixed(3)} m under the drawn grass (shallowest at ${worstAt})${highest > 0 ? ' — DAYLIGHT UNDER THE WALL' : ''}`,
+  );
+} else {
+  console.log('footing: no single stone mesh (the wall is laid as blocks) — not measured');
+}
+
+// --- 3. solidity ---------------------------------------------------------
 physics.world.forEachCollider((c) => {
   const info = physics.infoOf(c);
   const what = info?.what ?? '';
