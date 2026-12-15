@@ -81,7 +81,7 @@ export function segmentGeometryAlongGround(
    * in space — a rule of the edge alone, so both triangles either side of it
    * (even in a geometry whose triangles share no vertices) cut it at the same
    * point. Halving instead would round every edge up to a power of two pieces:
-   * an edge of 23.8 m wants 9, and halving gives it 16.
+   * an edge five times too long would get eight.
    */
   const cutOf = (i: number, j: number): number => {
     const key = i < j ? i * 4294967296 + j : j * 4294967296 + i;
@@ -192,12 +192,139 @@ export function segmentGeometryAlongGround(
     }
   };
 
+  /**
+   * A strip-shaped quad `w x y z` — `w`→`x` and `z`→`y` its long sides, the
+   * other two short — stitched across from the `w`–`z` end, the same way as
+   * {@link stitch}.
+   */
+  const stripQuad = (w: number, x: number, y: number, z: number): void => {
+    const sideP = along(w, x);
+    const sideQ = along(z, y);
+    const p = sideP.length - 1;
+    const q = sideQ.length - 1;
+    let i = 0;
+    let j = 0;
+    while (i < p || j < q) {
+      if (j >= q || (i < p && (i + 1) / p <= (j + 1) / q)) {
+        split(sideP[i]!, sideP[i + 1]!, sideQ[j]!, 1);
+        i += 1;
+      } else {
+        split(sideP[i]!, sideQ[j + 1]!, sideQ[j]!, 1);
+        j += 1;
+      }
+    }
+  };
+
+  const spot = (v: number): string => {
+    const list = values[0]!;
+    return `${list[v * 3]},${list[v * 3 + 1]},${list[v * 3 + 2]}`;
+  };
+  const edgeKey = (i: number, j: number): string => {
+    const a = spot(i);
+    const b = spot(j);
+    return a < b ? `${a}|${b}` : `${b}|${a}`;
+  };
+  const component = (k: number, v: number, c: number): number => values[k]![v * (sizes[k] ?? 1) + c]!;
+  /**
+   * **A long diagonal across a flat quad is not an edge anything sees**, so
+   * two triangles that make one flat, convex, strip-shaped quad — a wall's
+   * face, a cornice's — are cut as that quad, from end to end. Cut as two
+   * triangles, the diagonal is as long as the wall and is cut as often, which
+   * doubles the strip: 4n − 2 triangles where the quad needs 2n.
+   *
+   * Only where nothing can show it: the two lie in one plane, and every
+   * attribute (normal, uv, colour) is one affine function across both — the
+   * fourth corner's values are what the first triangle's would be extended
+   * there — so any triangulation of the quad draws exactly the same thing.
+   * Returns false, having emitted nothing, for any pair that is not such a quad.
+   */
+  const asStrip = (a: number, b: number, c: number, u: readonly number[]): boolean => {
+    // `u` must hold the shared edge the other way round (b then a): one facing.
+    const pa = spot(a);
+    const pb = spot(b);
+    let r = -1;
+    for (let k = 0; k < 3; k += 1) if (spot(u[k]!) === pb && spot(u[(k + 1) % 3]!) === pa) r = k;
+    if (r < 0) return false;
+    const b2 = u[r]!;
+    const a2 = u[(r + 1) % 3]!;
+    const d = u[(r + 2) % 3]!;
+    for (let k = 1; k < names.length; k += 1) {
+      for (let cc = 0; cc < (sizes[k] ?? 1); cc += 1) {
+        if (Math.abs(component(k, a, cc) - component(k, a2, cc)) > 1e-6) return false;
+        if (Math.abs(component(k, b, cc) - component(k, b2, cc)) > 1e-6) return false;
+      }
+    }
+    // Where d sits in a, b, c's plane, and how far off it.
+    const e1 = [0, 1, 2].map((cc) => component(0, b, cc) - component(0, a, cc));
+    const e2 = [0, 1, 2].map((cc) => component(0, c, cc) - component(0, a, cc));
+    const w = [0, 1, 2].map((cc) => component(0, d, cc) - component(0, a, cc));
+    const dot = (x: number[], y: number[]): number => x[0]! * y[0]! + x[1]! * y[1]! + x[2]! * y[2]!;
+    const d11 = dot(e1, e1);
+    const d12 = dot(e1, e2);
+    const d22 = dot(e2, e2);
+    const den = d11 * d22 - d12 * d12;
+    if (!(den > 1e-12)) return false;
+    const beta = (d22 * dot(w, e1) - d12 * dot(w, e2)) / den;
+    const gamma = (d11 * dot(w, e2) - d12 * dot(w, e1)) / den;
+    const alpha = 1 - beta - gamma;
+    // Convex: the diagonals cross.
+    if (!(alpha > 1e-6 && beta > 1e-6 && gamma < -1e-6)) return false;
+    for (let k = 0; k < names.length; k += 1) {
+      const slack = k === 0 ? 1e-5 : 1e-4;
+      for (let cc = 0; cc < (sizes[k] ?? 1); cc += 1) {
+        const expected = alpha * component(k, a, cc) + beta * component(k, b, cc) + gamma * component(k, c, cc);
+        if (Math.abs(component(k, d, cc) - expected) > slack) return false;
+      }
+    }
+    // The quad goes a, d, b, c; strip-shaped one way or the other.
+    const long = (i: number, j: number): boolean => run(i, j) > maxSegment;
+    if (long(a, d) && long(b, c) && !long(d, b) && !long(c, a)) stripQuad(a, d, b, c);
+    else if (long(d, b) && long(c, a) && !long(a, d) && !long(b, c)) stripQuad(d, b, c, a);
+    else return false;
+    return true;
+  };
+  const cutRange = (start: number, end: number): void => {
+    const triangles: (readonly number[])[] = [];
+    for (let k = start; k + 2 < end; k += 3) triangles.push([at(k), at(k + 1), at(k + 2)]);
+    const byEdge = new Map<string, number[]>();
+    triangles.forEach((t, n) => {
+      for (let s = 0; s < 3; s += 1) {
+        const i = t[s]!;
+        const j = t[(s + 1) % 3]!;
+        if (run(i, j) <= maxSegment) continue;
+        const key = edgeKey(i, j);
+        const list = byEdge.get(key);
+        if (list) list.push(n);
+        else byEdge.set(key, [n]);
+      }
+    });
+    const done = new Uint8Array(triangles.length);
+    triangles.forEach((t, n) => {
+      if (done[n]) return;
+      done[n] = 1;
+      for (let s = 0; s < 3; s += 1) {
+        const a = t[s]!;
+        const b = t[(s + 1) % 3]!;
+        if (run(a, b) <= maxSegment) continue;
+        const sharing = byEdge.get(edgeKey(a, b));
+        if (!sharing || sharing.length !== 2) continue;
+        const other = sharing[0] === n ? sharing[1]! : sharing[0]!;
+        if (done[other]) continue;
+        if (asStrip(a, b, t[(s + 2) % 3]!, triangles[other]!)) {
+          done[other] = 1;
+          return;
+        }
+      }
+      split(t[0]!, t[1]!, t[2]!, 0);
+    });
+  };
+
   const ranges = geometry.groups.length > 0 ? geometry.groups : [{ start: 0, count: corners }];
   const segmented = new BufferGeometry();
   for (const range of ranges) {
     const from = out.length;
     const end = Math.min(corners, range.start + range.count);
-    for (let k = range.start; k + 2 < end; k += 3) split(at(k), at(k + 1), at(k + 2), 0);
+    cutRange(range.start, end);
     if (geometry.groups.length > 0) {
       const material = (range as { materialIndex?: number }).materialIndex;
       segmented.addGroup(from, out.length - from, material);
