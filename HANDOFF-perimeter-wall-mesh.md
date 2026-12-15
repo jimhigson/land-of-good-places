@@ -1,0 +1,33 @@
+# Handoff: perimeter wall as one generated mesh
+
+Branch `feat/perimeter-wall-mesh`, worktree `.claude/worktrees/perimeter-wall-mesh`.
+
+## Ask
+Jim: replace the boundary wall's bonded "z" blocks with one mesh extruded along the
+park's planned edge, same look, collider in the same change. Coordinator add-on: raise
+the balls on the wall posts so ~20% is inside the post (Jim: "only about 20% should be
+clipped by the post").
+
+## Where things are
+- Builder: `src/world/Garden.ts` `buildBoundaryWall` (blocks, pillars, caps, leash).
+  The post-and-ball (pillar + cap) is built only there; the garden stone walls in
+  `Scenery.ts` have end finials on coping (not posts) and the gate piers are an authored glb.
+- Probe + cost: `scripts/physics/boundary-wall.mts` (`LGP_SEED=n`, `--control`).
+- Invariants reading the wall's drawn stone: `theGateIsAHoleInTheWall`,
+  `theRailwayFenceStandsClearOfTheWall` (instanced-only before; must learn the new mesh).
+
+## Before (origin/main 9e59a4967), wall = blocks + pillars + caps
+| seed | triangles | draw calls | stone colliders (blocks+pillars+caps) | leash | buildBoundaryWall ms |
+|---|---|---|---|---|---|
+| 0 | 15420 | 3 (+3 shadow) | 691+27+27 = 745 | 512 | 44 (cold) |
+| 2 | 15864 | 3 (+3 shadow) | 706+28+28 = 762 | 512 | 24 |
+| 5 | 15132 | 3 (+3 shadow) | 667+27+27 = 721 | 512 | 22 |
+| 9 | 15216 | 3 (+3 shadow) | 674+27+27 = 728 | 512 | 15 |
+
+Probe before (leash off, 720 bearings, walk 60 fps and 0.925 m stride): 0 through the wall on
+0, 5, 9. Seed 2: 1 at walking stride, bearing 167.5°, feet 1.25 m up before crossing = she
+stepped up onto the wall top from something beside it (not a gap). Control (stone+leash off),
+seed 0: 647/720 out (632 wall + 15 arch).
+
+Cap: ball radius 0.86 squashed 0.72 (vertical semi-axis 0.619), centre 0.05 m over the
+post top: 42% of its volume inside the post. Target 20% -> centre 0.264 m over the top.
