@@ -17,9 +17,10 @@ import { isKeptRigidOnSphere, SPHERE_WARP_MAX_SEGMENT } from './warp';
  *
  * Every triangle edge longer than `maxSegment` **along the ground** — its
  * `(x, z)` run in the thing's frame, which `toThing` carries the geometry into
- * (by default the geometry's own, `+Y` up) — is halved, and the halves again,
- * until none is. Whether an edge is halved depends on that edge alone, so the
- * two triangles either side of it cut it at the same new vertex and no crack
+ * (by default the geometry's own, `+Y` up) — is cut, and the pieces again, into
+ * the fewest pieces that fit; an edge that is short enough, vertical or not, is
+ * never touched. Where an edge is cut depends on that edge alone, so the two
+ * triangles either side of it cut it at the same new vertex and no crack
  * opens. Every attribute is carried to the new vertex by interpolation (normals
  * renormalised), material groups are kept, and a geometry with nothing too
  * long comes back untouched.
@@ -74,10 +75,24 @@ export function segmentGeometryAlongGround(
   const normalAt = names.indexOf('normal');
   let vertices = position.count;
   const middles = new Map<number, number>();
-  const middleOf = (i: number, j: number): number => {
+  /**
+   * Where edge i–j is cut: so that it ends in exactly `ceil(run / max)` pieces,
+   * the fewest that fit, cut `floor(n/2)` pieces from whichever end comes first
+   * in space — a rule of the edge alone, so both triangles either side of it
+   * (even in a geometry whose triangles share no vertices) cut it at the same
+   * point. Halving instead would round every edge up to a power of two pieces:
+   * an edge of 23.8 m wants 9, and halving gives it 16.
+   */
+  const cutOf = (i: number, j: number): number => {
     const key = i < j ? i * 4294967296 + j : j * 4294967296 + i;
     const known = middles.get(key);
     if (known !== undefined) return known;
+    const pieces = Math.ceil(run(i, j) / maxSegment - 1e-9);
+    const p = values[0]!;
+    const iFirst =
+      p[i * 3]! !== p[j * 3]! ? p[i * 3]! < p[j * 3]! : p[i * 3 + 1]! !== p[j * 3 + 1]! ? p[i * 3 + 1]! < p[j * 3 + 1]! : p[i * 3 + 2]! <= p[j * 3 + 2]!;
+    const [from, to] = iFirst ? [i, j] : [j, i];
+    const t = Math.floor(pieces / 2) / pieces;
     const m = vertices;
     vertices += 1;
     names.forEach((_, k) => {
@@ -85,7 +100,7 @@ export function segmentGeometryAlongGround(
       const list = values[k]!;
       let length = 0;
       for (let c = 0; c < size; c += 1) {
-        const value = (list[i * size + c]! + list[j * size + c]!) / 2;
+        const value = list[from * size + c]! + (list[to * size + c]! - list[from * size + c]!) * t;
         list.push(value);
         length += value * value;
       }
@@ -99,7 +114,42 @@ export function segmentGeometryAlongGround(
     return m;
   };
 
+  /** Edge i–j as the vertices along it, `i` first: cut where {@link cutOf} cuts it, and its pieces again. */
+  const along = (i: number, j: number): number[] => {
+    if (run(i, j) <= maxSegment) return [i, j];
+    const m = cutOf(i, j);
+    return [...along(i, m), ...along(m, j).slice(1)];
+  };
+
   const out: number[] = [];
+  /**
+   * A sliver — two long edges out of `a`, a short one from `b` to `c` — cut as
+   * a strip: the vertices along `a`–`b` and along `a`–`c`, stitched across,
+   * each step taken on whichever side is behind. Cut like a broad triangle
+   * instead (both long edges cut, three triangles, each a sliver again), an
+   * edge of `n` pieces cost 3^log2(n) triangles where the strip costs 2n − 1:
+   * 27 against 15 at eight pieces. Faces long one way and short the other — a
+   * wall, a cornice, the fan an extruded plan's cap is triangulated into — are
+   * nearly all slivers.
+   */
+  const stitch = (a: number, b: number, c: number, next: number): void => {
+    const sideB = along(a, b);
+    const sideC = along(a, c);
+    const p = sideB.length - 1;
+    const q = sideC.length - 1;
+    split(a, sideB[1]!, sideC[1]!, next);
+    let i = 1;
+    let j = 1;
+    while (i < p || j < q) {
+      if (j >= q || (i < p && (i + 1) / p <= (j + 1) / q)) {
+        split(sideB[i]!, sideB[i + 1]!, sideC[j]!, next);
+        i += 1;
+      } else {
+        split(sideB[i]!, sideC[j + 1]!, sideC[j]!, next);
+        j += 1;
+      }
+    }
+  };
   const split = (a: number, b: number, c: number, depth: number): void => {
     const ab = run(a, b) > maxSegment;
     const bc = run(b, c) > maxSegment;
@@ -110,41 +160,33 @@ export function segmentGeometryAlongGround(
     }
     const next = depth + 1;
     if (ab && bc && ca) {
-      const mab = middleOf(a, b);
-      const mbc = middleOf(b, c);
-      const mca = middleOf(c, a);
+      // Broad: long every way, so it needs vertices inside it, not only along
+      // its edges.
+      const mab = cutOf(a, b);
+      const mbc = cutOf(b, c);
+      const mca = cutOf(c, a);
       split(a, mab, mca, next);
       split(mab, b, mbc, next);
       split(mca, mbc, c, next);
       split(mab, mbc, mca, next);
     } else if (ab && bc) {
-      const mab = middleOf(a, b);
-      const mbc = middleOf(b, c);
-      split(mab, b, mbc, next);
-      split(a, mab, mbc, next);
-      split(a, mbc, c, next);
+      stitch(b, c, a, next);
     } else if (bc && ca) {
-      const mbc = middleOf(b, c);
-      const mca = middleOf(c, a);
-      split(mca, mbc, c, next);
-      split(a, b, mbc, next);
-      split(a, mbc, mca, next);
+      stitch(c, a, b, next);
     } else if (ca && ab) {
-      const mca = middleOf(c, a);
-      const mab = middleOf(a, b);
-      split(a, mab, mca, next);
-      split(mab, b, c, next);
-      split(mab, c, mca, next);
+      stitch(a, b, c, next);
     } else if (ab) {
-      const m = middleOf(a, b);
+      // One long edge, so the other two are short and so is any line from the
+      // cut to the far corner.
+      const m = cutOf(a, b);
       split(a, m, c, next);
       split(m, b, c, next);
     } else if (bc) {
-      const m = middleOf(b, c);
+      const m = cutOf(b, c);
       split(a, b, m, next);
       split(a, m, c, next);
     } else {
-      const m = middleOf(c, a);
+      const m = cutOf(c, a);
       split(a, b, m, next);
       split(m, b, c, next);
     }
