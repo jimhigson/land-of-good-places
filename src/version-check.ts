@@ -2,13 +2,6 @@ import { VERSION_FILE_PATH } from './version-file';
 
 const CHECK_INTERVAL_MS = 2 * 60 * 1000;
 
-/**
- * A tab brought back to the front is asked about again — but not if it was
- * asked this recently, so flicking between apps does not fire a request a
- * flick.
- */
-const RECHECK_ON_RETURN_AFTER_MS = 30 * 1000;
-
 /** What the server would hand a brand-new visitor right now, against this bundle. */
 export type ServerBuild = 'this build' | 'another build' | 'unknown';
 
@@ -56,11 +49,9 @@ async function askServer(): Promise<ServerBuild> {
  */
 export function startVersionCheck(onAnotherBuild: () => void): Promise<ServerBuild> {
   if (!('serviceWorker' in navigator)) return Promise.resolve('unknown');
-  let askedAt = -Infinity;
 
   const check = async (): Promise<ServerBuild> => {
     if (document.visibilityState !== 'visible') return 'unknown';
-    askedAt = Date.now();
     const answer = await askServer();
     if (answer !== 'another build') return answer;
 
@@ -83,11 +74,10 @@ export function startVersionCheck(onAnotherBuild: () => void): Promise<ServerBui
   // "Simply opening the game" on a phone is often not a navigation at all:
   // the tab or the home-screen app was only in the background, and comes back
   // exactly as it was. Without this, a deploy that landed meanwhile would wait
-  // for the next tick of the interval above.
+  // for the next tick of the interval above. Asked every time, at once — Jim,
+  // 15 Dec 2026: "It should check right away and then every 2 minutes."
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && Date.now() - askedAt >= RECHECK_ON_RETURN_AFTER_MS) {
-      void check();
-    }
+    if (document.visibilityState === 'visible') void check();
   });
   return check();
 }
