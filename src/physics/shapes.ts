@@ -39,7 +39,7 @@ import { Vector3 } from 'three';
 import { upFor } from '../world/up';
 import { CEILING_SUFFIX } from '../world/ceilingSuffix';
 import { DEFAULT_RULES } from './CharacterBody';
-import { isStill, worldParts } from './colliderOutline';
+import { isStill, worldShape } from './colliderOutline';
 import type { Collider, Physics } from './Physics';
 
 /** A piece's kind: a solid (a box or a hull), a thin sheet (one triangle of a mesh), or a closure (a sensor). */
@@ -232,20 +232,11 @@ export class RouteShapes {
   /** Reads one still collider into pieces and floors. */
   private read(collider: Collider): void {
     if (!isStill(collider)) return;
-    const parts = worldParts(collider);
-    if (!parts) return;
+    const shape = worldShape(collider);
+    if (!shape) return;
     const pieceFrom = this.kind.length;
     const floorFrom = this.floorLive.length;
-    // A compound (the boundary wall's runs) is read part by part, each the
-    // solid it would be as a collider of its own.
-    for (const part of parts) this.readPart(collider, part.points, part.faces);
-    this.blocks.set(collider.handle, { pieceFrom, pieceTo: this.kind.length, floorFrom, floorTo: this.floorLive.length });
-  }
-
-  /** Reads one solid part of a still collider (the whole of it, unless it is a compound). */
-  private readPart(collider: Collider, points: Float64Array, faces: Uint32Array | null): void {
-    const pieceFrom = this.kind.length;
-    const floorFrom = this.floorLive.length;
+    const { points, faces } = shape;
     const what = this.physics.infoOf(collider)?.what;
     const ground = what === 'ground';
     // A room's ceiling (`world/ceilings.ts`) is solid and nowhere to stand: it
@@ -315,6 +306,7 @@ export class RouteShapes {
     // Faces read and none a floor: nothing on it to stand on. No faces: not known, so as before.
     const floored = !faces || this.floorLive.length > floorFrom ? 1 : 0;
     for (let p = pieceFrom; p < this.kind.length; p += 1) this.floored.data[p] = floored;
+    this.blocks.set(collider.handle, { pieceFrom, pieceTo: this.kind.length, floorFrom, floorTo: this.floorLive.length });
   }
 
   /** Room for one more piece's fixed-size records; returns its number. */

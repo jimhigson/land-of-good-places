@@ -347,40 +347,26 @@ function buildBoundaryWall(physics: Physics): Group {
   // The stone is one mesh but not one solid: a triangle mesh is a hollow skin,
   // and "does this fence post stand in the stone?" (`fence.ts`) is asked of
   // the physics world, which cannot see a post wholly inside a skin. So each
-  // stretch between two of its sections is a convex solid — the hull of that
-  // stretch's eight drawn corners, read off the stone's own vertices — and
-  // each run of stretches between two pillars is **one** collider, a compound
-  // of them: the run is one drawn solid, and as separate colliders the faces
-  // where two stretches meet would be faces with nothing drawn on them, which
-  // `check:collider-fit` rightly reads as a solid off its drawing (#832). The
-  // stretches meet face to face on the mitres they share, so there is no seam
-  // to slip through and no hollow inside.
+  // stretch between two of its sections is its own convex solid — the hull of
+  // that stretch's eight drawn corners, read off the stone's own vertices —
+  // and the stretches meet face to face on the mitres they share, leaving no
+  // seam to slip through.
   physics.ownedBy(BOUNDARY_WALL_OWNER, () => {
     const R = physics.R;
     const position = stone.geometry.getAttribute('position');
     stone.updateWorldMatrix(true, false);
     const corner = new Vector3();
-    const pieces = stoneSolidPieces(stone);
-    const origin = { x: 0, y: 0, z: 0 };
-    const unturned = { x: 0, y: 0, z: 0, w: 1 };
-    for (const [from, to] of stone.geometry.userData[STONE_SOLID_RUNS] as readonly (readonly [number, number])[]) {
-      const shapes: InstanceType<typeof R.ConvexPolyhedron>[] = [];
-      for (let k = from; k < to; k += 1) {
-        const piece = pieces[k]!;
-        const points = new Float32Array(piece.length * 3);
-        piece.forEach((vertex, i) => {
-          corner.fromBufferAttribute(position, vertex).applyMatrix4(stone.matrixWorld);
-          points[3 * i] = corner.x;
-          points[3 * i + 1] = corner.y;
-          points[3 * i + 2] = corner.z;
-        });
-        // A stretch with no volume has no hull; Rapier says so here rather than inside the compound.
-        if (R.ColliderDesc.convexHull(points)) shapes.push(new R.ConvexPolyhedron(points, null));
-        else physics.unbuildable.push(`${BOUNDARY_WALL_OWNER}: ${BOUNDARY_MASONRY_SOLIDS.block} (a stretch with no volume)`);
-      }
-      if (shapes.length === 0) continue;
-      const desc = R.ColliderDesc.compound(shapes, shapes.map(() => origin), shapes.map(() => unturned));
-      physics.addStatic(desc, BOUNDARY_MASONRY_SOLIDS.block);
+    for (const piece of stoneSolidPieces(stone)) {
+      const points = new Float32Array(piece.length * 3);
+      piece.forEach((vertex, k) => {
+        corner.fromBufferAttribute(position, vertex).applyMatrix4(stone.matrixWorld);
+        points[3 * k] = corner.x;
+        points[3 * k + 1] = corner.y;
+        points[3 * k + 2] = corner.z;
+      });
+      const desc = R.ColliderDesc.convexHull(points);
+      if (desc) physics.addStatic(desc, BOUNDARY_MASONRY_SOLIDS.block);
+      else physics.unbuildable.push(`${BOUNDARY_WALL_OWNER}: ${BOUNDARY_MASONRY_SOLIDS.block} (a stretch with no volume)`);
     }
     physics.solidInstances(pillars, 'box', BOUNDARY_MASONRY_SOLIDS.pillar);
     physics.solidInstances(caps, 'hull', BOUNDARY_MASONRY_SOLIDS.cap);
@@ -451,14 +437,6 @@ export const STONE_SOLID_PIECES = 'solidPieces';
 function stoneSolidPieces(stone: Mesh): readonly (readonly number[])[] {
   return stone.geometry.userData[STONE_SOLID_PIECES] as readonly (readonly number[])[];
 }
-
-/**
- * **Which of those pieces make each collider**, as `[from, to)` into
- * {@link STONE_SOLID_PIECES}: an unbroken run of stone between two pillars is
- * one drawn solid, so it is one collider — except that the run from each gate
- * pier is joined with the next (see {@link buildWallStone}).
- */
-export const STONE_SOLID_RUNS = 'solidRuns';
 
 /** A point on the line the wall is built along. */
 interface WallLinePoint {
@@ -627,7 +605,6 @@ function buildWallStone(runs: readonly WallLinePoint[][]): Mesh {
   const uvs: number[] = [];
   const indices: number[] = [];
   const pieces: number[][] = [];
-  const runSpans: [number, number][] = [];
 
   const vertex = (point: Vector3, normal: Vector3, u: number, v: number): number => {
     positions.push(point.x, point.y, point.z);
@@ -653,34 +630,6 @@ function buildWallStone(runs: readonly WallLinePoint[][]): Mesh {
     const top = [vertex(topAt(1), up, u + 0.5, 0), vertex(topAt(-1), up, u + 0.5, 1)] as const;
     return { sides, top };
   };
-  /**
-   * A run's end at a pillar closed with one quad, facing `outward` along the
-   * line: the run ends inside the pillar, so this is never seen, but it makes
-   * the run a closed solid as drawn — the collider made of it (one per run)
-   * then has no face without a drawing on it, which is what
-   * `check:collider-fit` holds a solid to (#832). Without it a probe from one
-   * run's end across the pillar met the next run through its open end and
-   * read it as this one. The two ends at the gate stay open: past the pier
-   * there is only the gateway.
-   */
-  const endCap = (end: WallColumn, outward: Vector3): void => {
-    const corners = [end.sides[0][0], end.sides[0][3], end.sides[1][3], end.sides[1][0]].map((i) => _wallPoint.set(positions[3 * i]!, positions[3 * i + 1]!, positions[3 * i + 2]!).clone());
-    const across = (2 * WALL_HALF_THICKNESS) / BOUNDARY_BLOCK_WIDTH;
-    const low = -WALL_FOOTING / COURSE_HEIGHT;
-    const high = WALL_HEIGHT / COURSE_HEIGHT;
-    const [a, b, c, d] = [
-      vertex(corners[0]!, outward, 0, low),
-      vertex(corners[1]!, outward, 0, high),
-      vertex(corners[2]!, outward, across, high),
-      vertex(corners[3]!, outward, across, low),
-    ];
-    quad(a, b, c, d);
-  };
-  /** The unit direction along the line from `from` to `to`, square to `up`. */
-  const alongLine = (from: WallLinePoint, to: WallLinePoint, up: Vector3): Vector3 => {
-    const direction = new Vector3(to.x - from.x, 0, to.z - from.z);
-    return direction.addScaledVector(up, -direction.dot(up)).normalize();
-  };
   /** A quad a-b-c-d, wound to face the way its vertices' normals say. */
   const quad = (a: number, b: number, c: number, d: number): void => {
     const p = (i: number, k: number): number => positions[3 * i + k]!;
@@ -693,12 +642,8 @@ function buildWallStone(runs: readonly WallLinePoint[][]): Mesh {
     else indices.push(a, d, c, a, c, b);
   };
 
-  for (const [r, run] of runs.entries()) {
+  for (const run of runs) {
     const count = run.length;
-    // A run ends at a pillar, capped, or at the gate (the line's two ends), open inside the pier.
-    const capStart = r > 0;
-    const capEnd = r < runs.length - 1;
-    const runFrom = pieces.length;
     let previous: WallColumn | null = null;
     for (let j = 0; j < count; j += 1) {
       const p = run[j]!;
@@ -727,8 +672,6 @@ function buildWallStone(runs: readonly WallLinePoint[][]): Mesh {
       const smooth = _wallAcross.clone();
       const arriving = column(_wallFoot, _wallUp, across, creased ? squareToUp(first[0], first[1], _wallUp, new Vector3()) : smooth, p.d);
       const leaving = creased ? column(_wallFoot, _wallUp, across, squareToUp(second[0], second[1], _wallUp, new Vector3()), p.d) : arriving;
-      if (count > 1 && j === 0 && capStart) endCap(arriving, alongLine(run[1]!, p, _wallUp));
-      if (count > 1 && j === count - 1 && capEnd) endCap(leaving, alongLine(run[j - 1]!, p, _wallUp));
       if (previous) {
         const c0 = previous;
         const c1 = arriving;
@@ -746,17 +689,6 @@ function buildWallStone(runs: readonly WallLinePoint[][]): Mesh {
       }
       previous = leaving;
     }
-    if (pieces.length > runFrom) runSpans.push([runFrom, pieces.length]);
-  }
-  // The run from each gate pier is one collider with the run after it (the
-  // pillar between them is solid on its own). A run from a pier can be a
-  // metre or two long, much of it inside the pier, and on its own the probes
-  // `check:collider-fit` reads a solid by meet the pier first — so it was
-  // read against the pier's drawing, 0.65 m off (seed 10, #832).
-  if (runSpans.length >= 4) {
-    const last = runSpans.length - 1;
-    runSpans.splice(last - 1, 2, [runSpans[last - 1]![0], runSpans[last]![1]]);
-    runSpans.splice(0, 2, [runSpans[0]![0], runSpans[1]![1]]);
   }
 
   const geometry = new BufferGeometry();
@@ -766,7 +698,6 @@ function buildWallStone(runs: readonly WallLinePoint[][]): Mesh {
   geometry.setIndex(indices);
   geometry.computeBoundingSphere();
   geometry.userData[STONE_SOLID_PIECES] = pieces;
-  geometry.userData[STONE_SOLID_RUNS] = runSpans;
 
   const material = new MeshStandardMaterial({
     map: pinkStoneTexture(1, 1),

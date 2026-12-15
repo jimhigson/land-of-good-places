@@ -47,10 +47,6 @@ import { SPACE_GARDEN, spaceAt } from '../../src/world/spaces.ts';
 import { localToWorld } from '../../src/world/spaceOrigins.ts';
 import { terrainHeight } from '../../src/world/terrain.ts';
 import { RealPlayer } from '../realPlayer.mts';
-import { worldParts } from '../../src/physics/colliderOutline.ts';
-
-/** Rapier's compound shape kind, by number (`ShapeType.Compound`). */
-const COMPOUND_SHAPE = 8;
 
 /** Her body, as the physics knows it. */
 export const HER = { radius: PLAYER_RADIUS, height: KID_HEIGHT } as const;
@@ -215,9 +211,6 @@ export interface Extent {
 const _q = new Quaternion();
 /** Every point that bounds `collider`'s shape, in the world: a box's corners, a hull's or a mesh's vertices, a capsule's or a ball's box. */
 export function pointsOf(collider: Collider): Vector3[] {
-  // A compound (the boundary wall's runs): every corner of every hull in it.
-  const parts = collider.shapeType() === COMPOUND_SHAPE ? worldParts(collider) : null;
-  if (parts) return parts.flatMap(({ points }) => Array.from({ length: points.length / 3 }, (_, i) => new Vector3(points[i * 3], points[i * 3 + 1], points[i * 3 + 2])));
   const t = collider.translation();
   const r = collider.rotation();
   _q.set(r.x, r.y, r.z, r.w);

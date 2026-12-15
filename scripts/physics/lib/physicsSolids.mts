@@ -18,7 +18,6 @@
 import type RAPIER_NS from '@dimforge/rapier3d-compat';
 import { Quaternion, Vector3 } from 'three';
 import { ASK, type Physics } from '../../../src/physics/Physics.ts';
-import { worldParts } from '../../../src/physics/colliderOutline.ts';
 
 type Collider = RAPIER_NS.Collider;
 
@@ -91,18 +90,6 @@ export function boundsOf(R: Physics['R'], c: Collider): { min: Vector3; max: Vec
     case R.ShapeType.TriMesh: {
       const v = (shape as RAPIER_NS.ConvexPolyhedron | RAPIER_NS.TriMesh).vertices;
       for (let i = 0; i < v.length; i += 3) add(v[i]!, v[i + 1]!, v[i + 2]!);
-      break;
-    }
-    case R.ShapeType.Compound: {
-      // The boundary wall's runs: every corner of every hull, already in the world.
-      for (const part of worldParts(c) ?? []) {
-        const p = part.points;
-        for (let i = 0; i < p.length; i += 3) {
-          _v.set(p[i]!, p[i + 1]!, p[i + 2]!);
-          min.min(_v);
-          max.max(_v);
-        }
-      }
       break;
     }
     case R.ShapeType.Cuboid: {

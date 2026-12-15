@@ -23,7 +23,6 @@ const ROUND_CUBOID = 12;
 const ROUND_CYLINDER = 14;
 const ROUND_CONE = 15;
 const ROUND_CONVEX = 16;
-const COMPOUND = 8;
 
 /** Rapier's body kinds, by number (`RigidBodyType`): only a fixed body's colliders are still. */
 const FIXED_BODY = 1;
@@ -41,14 +40,7 @@ const SOMEBODY_BITS = 0x000f;
 const ROUND_SIDES = 16;
 
 const _q = /* @__PURE__ */ new Quaternion();
-const _qPart = /* @__PURE__ */ new Quaternion();
 const _v = /* @__PURE__ */ new Vector3();
-
-/** A solid's corners and faces in world space (see {@link worldShape}). */
-export interface WorldShape {
-  readonly points: Float64Array;
-  readonly faces: Uint32Array | null;
-}
 
 /** Is this collider part of the still world — on no body or a fixed one, and not a person? */
 export function isStill(collider: Collider): boolean {
@@ -58,105 +50,13 @@ export function isStill(collider: Collider): boolean {
 }
 
 /**
- * **A collider's solid parts**, each as {@link worldShape} reads a whole
- * collider: one part for every shape but a compound, and one per hull of a
- * compound. The boundary wall is the compound made in this game (`Garden.ts`:
- * a run of stone between two pillars is one collider of convex stretches), and
- * a compound's hulls come back from Rapier without their faces, so they are
- * found here. `null` for a shape the map does not read.
- */
-export function worldParts(collider: Collider): WorldShape[] | null {
-  if ((collider.shapeType() as number) !== COMPOUND) {
-    const one = worldShape(collider);
-    return one ? [one] : null;
-  }
-  const compound = collider.shape as unknown as {
-    readonly shapes: readonly { readonly vertices?: Float32Array | null }[];
-    readonly positions: readonly { readonly x: number; readonly y: number; readonly z: number }[];
-    readonly rotations: readonly { readonly x: number; readonly y: number; readonly z: number; readonly w: number }[];
-  };
-  const t = collider.translation();
-  const r = collider.rotation();
-  _q.set(r.x, r.y, r.z, r.w);
-  const parts: WorldShape[] = [];
-  for (let s = 0; s < compound.shapes.length; s += 1) {
-    const vertices = compound.shapes[s]?.vertices;
-    const at = compound.positions[s];
-    const turn = compound.rotations[s];
-    // Only hulls are made into compounds here; anything else is not read.
-    if (!vertices || vertices.length < 12 || !at || !turn) return null;
-    _qPart.set(turn.x, turn.y, turn.z, turn.w);
-    const points = new Float64Array(vertices.length);
-    for (let i = 0; i < vertices.length; i += 3) {
-      _v.set(vertices[i] ?? 0, vertices[i + 1] ?? 0, vertices[i + 2] ?? 0).applyQuaternion(_qPart);
-      _v.set(_v.x + at.x, _v.y + at.y, _v.z + at.z).applyQuaternion(_q);
-      points[i] = _v.x + t.x;
-      points[i + 1] = _v.y + t.y;
-      points[i + 2] = _v.z + t.z;
-    }
-    parts.push({ points, faces: hullFaces(points) });
-  }
-  return parts.length ? parts : null;
-}
-
-/** A hull with more corners than this is not faced by {@link hullFaces}: the search is quartic. */
-const HULL_FACES_MOST = 24;
-/** How far off a face's plane a corner may be and still be on it, metres. */
-const HULL_FACE_TOLERANCE = 1e-4;
-
-/**
- * The faces of the convex hull of a few points, three point indices each:
- * every triangle with no point beyond it. A planar quad comes back as both its
- * pairs of triangles, which cover it twice — the same floor and the same
- * edges, read twice. `null` past {@link HULL_FACES_MOST} points.
- */
-function hullFaces(points: Float64Array): Uint32Array | null {
-  const n = points.length / 3;
-  if (n > HULL_FACES_MOST) return null;
-  const faces: number[] = [];
-  for (let i = 0; i < n; i += 1) {
-    const ax = points[i * 3] ?? 0;
-    const ay = points[i * 3 + 1] ?? 0;
-    const az = points[i * 3 + 2] ?? 0;
-    for (let j = i + 1; j < n; j += 1) {
-      const ux = (points[j * 3] ?? 0) - ax;
-      const uy = (points[j * 3 + 1] ?? 0) - ay;
-      const uz = (points[j * 3 + 2] ?? 0) - az;
-      for (let k = j + 1; k < n; k += 1) {
-        const vx = (points[k * 3] ?? 0) - ax;
-        const vy = (points[k * 3 + 1] ?? 0) - ay;
-        const vz = (points[k * 3 + 2] ?? 0) - az;
-        let nx = uy * vz - uz * vy;
-        let ny = uz * vx - ux * vz;
-        let nz = ux * vy - uy * vx;
-        const length = Math.hypot(nx, ny, nz);
-        if (length < 1e-9) continue;
-        nx /= length;
-        ny /= length;
-        nz /= length;
-        let above = false;
-        let below = false;
-        for (let m = 0; m < n && !(above && below); m += 1) {
-          if (m === i || m === j || m === k) continue;
-          const d = nx * ((points[m * 3] ?? 0) - ax) + ny * ((points[m * 3 + 1] ?? 0) - ay) + nz * ((points[m * 3 + 2] ?? 0) - az);
-          if (d > HULL_FACE_TOLERANCE) above = true;
-          else if (d < -HULL_FACE_TOLERANCE) below = true;
-        }
-        if (!(above && below)) faces.push(i, j, k);
-      }
-    }
-  }
-  return Uint32Array.from(faces);
-}
-
-/**
  * A collider's corners and faces, in world space: `points` (x, y, z each) and,
  * for a shape with faces, `faces` (three point indices each). A round shape is
  * read as a polygonal one of {@link ROUND_SIDES} sides — near enough for a map
  * laid at half a metre. `null` for a shape the map does not read (a height
- * field, a half space) and for a compound, which {@link worldParts} reads.
+ * field, a half space, a compound): none is made in this game.
  */
-export function worldShape(collider: Collider): WorldShape | null {
+export function worldShape(collider: Collider): { points: Float64Array; faces: Uint32Array | null } | null {
   const t = collider.translation();
   const r = collider.rotation();
   _q.set(r.x, r.y, r.z, r.w);
@@ -255,21 +155,20 @@ export function worldShape(collider: Collider): WorldShape | null {
  * can have touched.
  */
 export function colliderBounds(collider: Collider, out: Float64Array): boolean {
-  const parts = worldParts(collider);
-  if (!parts) return false;
+  const shape = worldShape(collider);
+  if (!shape) return false;
   let minX = Infinity;
   let minZ = Infinity;
   let maxX = -Infinity;
   let maxZ = -Infinity;
-  for (const { points: p } of parts) {
-    for (let i = 0; i < p.length; i += 3) {
-      const x = p[i] ?? 0;
-      const z = p[i + 2] ?? 0;
-      if (x < minX) minX = x;
-      if (x > maxX) maxX = x;
-      if (z < minZ) minZ = z;
-      if (z > maxZ) maxZ = z;
-    }
+  const p = shape.points;
+  for (let i = 0; i < p.length; i += 3) {
+    const x = p[i] ?? 0;
+    const z = p[i + 2] ?? 0;
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (z < minZ) minZ = z;
+    if (z > maxZ) maxZ = z;
   }
   out[0] = minX;
   out[1] = minZ;
