@@ -28,6 +28,7 @@ import { drawnPathPolyline } from '../../src/world/pathDetour.ts';
 import { junctionReach } from '../../src/world/spurJoins.ts';
 import type { FountainHopClause } from '../../src/world/fountainHop.ts';
 import type { StandingCarFacts } from './standingCars.ts';
+import { thingsOnThePlanet as measureThingsOnThePlanet, type ThingOnThePlanet } from './thingsOnThePlanet.ts';
 import type { RailRaceRoute } from '../../src/world/railRace/route.ts';
 import type { FaceView } from '../../scripts/lib/raceCameraFindings.mts';
 import type { BarIntrusion } from '../../src/world/railRace/barReach.ts';
@@ -1434,6 +1435,13 @@ export interface ParkFacts {
    * higher than the chute's own 14.84 m start, and are a 0.09 m pole and a
    * 0.26 m ball — decoration rather than mass.
    */
+  /**
+   * **Every thing stood on the planet outdoors, measured off the built scene**
+   * for Jim's 13 cm rule (`geo/warp.ts`): how far it reaches, whether its
+   * vertices say it was warped, its triangles, and any edge too long to bend.
+   * See `thingsOnThePlanet.ts`.
+   */
+  readonly thingsOnThePlanet: readonly ThingOnThePlanet[];
   readonly castleTowers: readonly {
     readonly name: string;
     /**
@@ -2668,6 +2676,8 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
     radiusBottom: number; radiusTop: number;
     footDaylight: number; axisOffLocalUp: number;
   }[] = [];
+  const { isOutdoors: outdoorsForThings } = await import('../../src/world/up.ts');
+  const thingsOnThePlanet = measureThingsOnThePlanet(scene, outdoorsForThings);
   const { altitudeAt: towerAltitudeAt } = await import('../../src/world/terrain.ts');
   const { GROUND_SPHERE_RADIUS: towerPlanetRadius } = await import('../../src/core/constants.ts');
   scene.traverse((object) => {
@@ -4384,6 +4394,7 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
     castleRoofGardenInCastleFrame,
     parkGateArch,
     castleTowers,
+    thingsOnThePlanet,
     chuteEnvelope: CHUTE_ENVELOPE,
     slideLegs: world.building.slideLegs,
     castleFootprint,

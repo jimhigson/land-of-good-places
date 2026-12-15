@@ -76,7 +76,7 @@ import {
 // second definition CLAUDE.md's "two definitions of one thing" names.
 import { Geo } from '../../src/world/geo/Geo.ts';
 // A leaf module too (`three` and `core/constants`): the warp's own tolerance.
-import { SPHERE_WARP_CHORD_TOLERANCE } from '../../src/world/geo/warp.ts';
+import { SPHERE_WARP_CHORD_TOLERANCE, SPHERE_WARP_MAX_SEGMENT, SPHERE_WARP_MIN_REACH, SPHERE_WARP_MIN_SAG } from '../../src/world/geo/warp.ts';
 // Leaf module, safe to import statically: `dismountGroup.ts`'s only import is a
 // type. The put-down rule itself (`world/dismount.ts`) reaches `NavGrid` and the
 // park manifest, so it is asked through `facts.putDownPlayer` instead.
@@ -13503,6 +13503,65 @@ const distancePointToSegment = (
 };
 
 /**
+ * **Jim's 13 cm rule: every thing big enough is warped onto the planet, and
+ * built with edges short enough to bend.**
+ *
+ * Jim, 15 Dec 2026: *"let's warp the mesh to curve everything 13cm and above,
+ * recording this rule"*, and, on how a long straight edge gets curved, *"let's
+ * solve that by just adding extra triangles to the mesh at the start rather
+ * than making the curvature util do it"*. So, of every thing stood on the
+ * planet outdoors (`thingsOnThePlanet.ts`, read off the built scene):
+ *
+ * 1. one that reaches `SPHERE_WARP_MIN_REACH` (7.56 m: `d²/2R` = 13 cm) from
+ *    its own vertical must read as warped **from its vertices** — they line up
+ *    on shared verticals and levels only once unwarped — by a clear margin;
+ * 2. a warped one must have no edge running further than
+ *    `SPHERE_WARP_MAX_SEGMENT` (2.97 m) along the ground, or the warp, which
+ *    only moves vertices, leaves a chord cutting under the curve.
+ *
+ * Parts declared to move (`keepRigidOnSphere`) stand whole and are counted on
+ * stderr, not measured.
+ */
+const bigThingsAreWarpedOntoThePlanet: Invariant = (facts) => {
+  const big = facts.thingsOnThePlanet.filter((thing) => thing.reach >= SPHERE_WARP_MIN_REACH);
+  if (big.length === 0) {
+    return [
+      `seed ${facts.seed}: no thing on the planet reaches ${SPHERE_WARP_MIN_REACH.toFixed(2)} m — the castle alone does, ` +
+        'so this clause has stopped measuring the park rather than passing',
+    ];
+  }
+  const wrong: string[] = [];
+  for (const thing of big) {
+    const sag = (thing.reach * thing.reach) / (2 * GROUND_SPHERE_RADIUS);
+    // Warped by a clear margin: lining up at least twice as well unwarped —
+    // and lining up at all, or there is nothing to tell by.
+    if (!(thing.linedUpUnwarped > 0 && thing.linedUpUnwarped >= 2 * thing.linedUpAsDrawn)) {
+      wrong.push(
+        `seed ${facts.seed}: ${thing.path} reaches ${thing.reach.toFixed(2)} m (a flat drawing misses the planet by ` +
+          `${(sag * 100).toFixed(1)} cm, over the ${(SPHERE_WARP_MIN_SAG * 100).toFixed(0)} cm rule) but is not warped onto it: ` +
+          `${thing.linedUpAsDrawn} of its vertices line up as drawn and ${thing.linedUpUnwarped} once unwarped`,
+      );
+      continue;
+    }
+    for (const long of thing.longEdges) {
+      wrong.push(
+        `seed ${facts.seed}: ${thing.path} is warped, but ${long.drawing} (${long.geometry}) has ${long.count} edge(s) ` +
+          `running up to ${long.longest.toFixed(2)} m along the ground, over ${SPHERE_WARP_MAX_SEGMENT.toFixed(2)} m — ` +
+          'build it with more segments, or the warp leaves a chord under the curve',
+      );
+    }
+  }
+  process.stderr.write(
+    `[13 cm rule] seed ${facts.seed}: ${big.length} thing(s) reach ${SPHERE_WARP_MIN_REACH.toFixed(2)} m or more: ` +
+      big
+        .map((t) => `${t.path.split(' / ').pop()} ${t.reach.toFixed(2)} m ${t.triangles} tris longest edge ${t.longestEdge.toFixed(2)} m` + (t.standingWhole ? ` (${t.standingWhole} moving part(s) stand whole)` : ''))
+        .join('; ') +
+      '\n',
+  );
+  return wrong;
+};
+
+/**
  * **Every castle tower stands on its own local up, and its foot meets the
  * ground** — no daylight under any of it.
  *
@@ -14891,6 +14950,7 @@ const INVARIANTS: readonly (readonly [string, Invariant])[] = [
   ],
   ['every castle corner turret is solid', castleTurretsAreSolid],
   ['every castle tower stands on its own up and meets the ground', castleTowersMeetTheGround],
+  ["every thing big enough for Jim's 13 cm rule is warped, with edges short enough to bend", bigThingsAreWarpedOntoThePlanet],
   ['the arrival reaches its end and hands over', theArrivalReachesItsEnd],
   ['every Rail Race support is claimed exactly as it is drawn', railRaceSupportsAreClaimedAsDrawn],
   ["the road's corridor claim covers the whole run the bus drives", theRoadClaimCoversTheBusRun],
