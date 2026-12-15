@@ -362,13 +362,16 @@ export function runOutOntoPitFloor(solved: readonly Vector3[], pit: RunOutPit): 
 function layingGaps(solvedGap: number, span: number, count: number): number[] {
   const first = solvedGap * LAID_GRADE;
   const last = RUN_OUT_LEVEL * LAID_GRADE;
-  const gapsDownTo = (floor: number): number[] => {
-    const gaps: number[] = [];
-    for (let k = 0; k < count; k += 1) {
-      gaps.push(Math.max(floor, first * LAID_GRADE ** k, last * LAID_GRADE ** (count - 1 - k)));
-    }
-    return gaps;
-  };
+  // Closing from each end by repeated multiplication, which is exact on every
+  // machine (`**` is not: `check:pow-operator`).
+  const fromFirst: number[] = [];
+  const fromLast: number[] = [];
+  for (let k = 0, a = first, b = last; k < count; k += 1, a *= LAID_GRADE, b *= LAID_GRADE) {
+    fromFirst.push(a);
+    fromLast.push(b);
+  }
+  const gapsDownTo = (floor: number): number[] =>
+    fromFirst.map((gap, k) => Math.max(floor, gap, fromLast[count - 1 - k]!));
   const total = (gaps: readonly number[]): number => gaps.reduce((sum, gap) => sum + gap, 0);
   // The higher the floor, the longer they run: at `span / count` they run at least `span`.
   let low = 0;
