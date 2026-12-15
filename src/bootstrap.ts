@@ -34,10 +34,9 @@ import { parkSeedAsked } from './world/parkSeedPool';
  *    `ParkUnavailable` card is shown instead, before the character creator or
  *    anything else she could put work into.
  */
-const uiRoot = document.getElementById('ui-root');
-const updates = uiRoot ? setupUpdateGate(uiRoot) : null;
+const updates = setupUpdateGate();
 
-await Promise.all([loadPrebuiltPark(), updates?.readyToBoot]);
+await Promise.all([loadPrebuiltPark(), updates.readyToBoot]);
 // No usable park file: say so now, before the game loads. Loading it would put
 // the character creator up first, and a character made for a park that cannot
 // open is a character thrown away (QA on #705, `/?seed=99`).

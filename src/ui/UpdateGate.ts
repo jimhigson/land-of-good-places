@@ -37,6 +37,18 @@
  * So nothing here touches `gameStore`, `Game` or any world system — it is
  * plain DOM over whatever is (or is not) on screen.
  *
+ * ## And it must survive the park starting
+ *
+ * Mounted on `document.body`, **not** on `#ui-root`. `Hud`'s constructor
+ * empties `#ui-root` (`innerHTML = ''`), and the gate is built long before the
+ * HUD is — so it used to be taken out of the document the moment the park
+ * started, and every deploy that landed while she was playing raised a gate
+ * nobody could see. Worse than nothing: an invisible gate still counts as up,
+ * so nothing ever offered the update again, and its keyboard trap kept on
+ * swallowing every key she pressed. Jim's open tab sat on an old build for over
+ * an hour that way, 15 Dec 2026 (issue #923). `JourneySkip` is mounted on the
+ * body for the same reason.
+ *
  * ## And it must look like the game
  *
  * A browser's own "reload?" bar reads as something has gone wrong. This reads
@@ -95,7 +107,7 @@ export class UpdateGate {
     this.button.focus();
   };
 
-  constructor(container: HTMLElement) {
+  constructor() {
     this.root = document.createElement('div');
     this.root.className = 'update-gate';
     this.root.dataset.show = 'false';
@@ -122,7 +134,8 @@ export class UpdateGate {
 
     card.append(this.line, this.button);
     this.root.append(card);
-    container.append(this.root);
+    // Not `#ui-root`: see "it must survive the park starting" above.
+    document.body.append(this.root);
   }
 
   /** Whether the gate is on screen — asking, getting the new build, or saying it is still on its way. */

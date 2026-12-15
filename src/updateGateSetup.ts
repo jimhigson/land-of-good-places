@@ -91,8 +91,8 @@ function within(promise: Promise<unknown>, ms: number): Promise<boolean> {
  * deploy has finished downloading in the background and is sat waiting.
  *
  * `startVersionCheck` (`version-check.ts`), in production only, is the other
- * trigger: a small `version.txt` request at boot, every two minutes, and
- * whenever the tab comes back to the front, which says a newer build *exists*
+ * trigger: a small `version.txt` request at boot, every two seconds, and
+ * whenever the tab is shown or focused, which says a newer build *exists*
  * long before the registration can say it has *arrived*. Both triggers make the
  * same one decision ({@link decide}) and go through the same one door, the
  * gate's button ({@link takeIt}).
@@ -124,8 +124,8 @@ function within(promise: Promise<unknown>, ms: number): Promise<boolean> {
  * able to refresh their way to a fix. `UpdateGate` touches nothing but the
  * DOM for the same reason.
  */
-export function setupUpdateGate(uiRoot: HTMLElement): UpdateGateSetup {
-  const gate = new UpdateGate(uiRoot);
+export function setupUpdateGate(): UpdateGateSetup {
+  const gate = new UpdateGate();
 
   /** A newer build has finished downloading and is waiting to take over: {@link watchForArrival} has said so. */
   let downloaded = false;
@@ -138,6 +138,15 @@ export function setupUpdateGate(uiRoot: HTMLElement): UpdateGateSetup {
   let adopting: Promise<boolean> | null = null;
 
   /**
+   * The gate has already waited `FETCH_NEW_BUILD_WITHIN_MS` for a download and
+   * stood down. From then on the new build is taken when it *arrives*, never
+   * waited for again: `version.txt` is asked every two seconds, and without
+   * this every answer would raise "Getting it…" over her park for another
+   * twenty seconds, again and again, for as long as a slow download takes.
+   */
+  let gaveUpWaiting = false;
+
+  /**
    * The one decision, whichever trigger asks for it.
    *
    * The whole of issue #341 is the first branch. A reload cannot promote a
@@ -146,11 +155,12 @@ export function setupUpdateGate(uiRoot: HTMLElement): UpdateGateSetup {
    * which is the 15 Nov half. Once she is playing, the gate waits for its
    * button as it always has, because a swap means a reload and a reload
    * mid-ride loses the ride — and it asks only once there is something to swap
-   * to, so she is never held at a card for a download.
+   * to, so she is never held at a card for a download. Nor held twice: once
+   * the gate has given up waiting for one, it waits for the arrival instead.
    */
   const decide = (): void => {
     if (gate.isUp || adopting) return;
-    if (canAdoptWithoutAsking()) gate.showAndGo(takeIt);
+    if (canAdoptWithoutAsking() && (downloaded || !gaveUpWaiting)) gate.showAndGo(takeIt);
     else if (downloaded) gate.show(takeIt);
   };
 
@@ -201,6 +211,7 @@ export function setupUpdateGate(uiRoot: HTMLElement): UpdateGateSetup {
         `${FETCH_NEW_BUILD_WITHIN_MS / 1000}s — playing the build this device already has. ` +
         'It will be offered as soon as it arrives.',
     );
+    gaveUpWaiting = true;
     await gate.standDown();
     adopting = null;
     // It may have arrived while the gate was saying it had not.
