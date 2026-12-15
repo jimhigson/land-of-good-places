@@ -1067,12 +1067,15 @@ export function planSlideShots(
  * frame as she came under it, and the picture then looked straight down on her
  * hat from about 3 m until the ride ended, with no pit in it.
  *
- * At 8 m from the chute and the run, her head is never nearer than 6.8 m on
- * any of the sixteen parks (park 4), where the 30° lens frames 3.6 m top to
- * bottom: a metre of head and hat is at most 28% of the picture, and the balls
- * round her are in it.
+ * Her head and party hat stand 2.4 m from chin to bobble. At 10 m from the
+ * chute and the run her head is never nearer the eye than 8 m on any of the
+ * sixteen parks (7.96 m, park 9 ridden at 60 fps), where the 30° lens frames
+ * 4.3 m top to bottom, so the balls round her are in the picture. At 8 m it
+ * came to 6.2 m on park 9,
+ * where her head reached across 57% of the frame; at 12 m parks 4, 8 and 15
+ * have no eye left that sees the chute.
  */
-const LANDING_EYE_CLEARANCE = 8;
+const LANDING_EYE_CLEARANCE = 10;
 
 /**
  * **And never looks down on her in the chute steeper than this**, in degrees
@@ -1080,8 +1083,8 @@ const LANDING_EYE_CLEARANCE = 8;
  * (`SlideShotDirector.update`), so a landing seen from straight above is her
  * hat and nothing else; held to 60° over the chute, the eye sees her come off
  * the end at an angle and the pit beyond her. (Her landing run is not held to
- * it: an eye 8 m above its far end is no nearer her than that, and she stops
- * short of it.)
+ * it: an eye 10 m above its far end is no nearer her than that, and she
+ * stops short of it.)
  */
 const LANDING_STEEPEST = (60 * Math.PI) / 180;
 
@@ -1117,7 +1120,7 @@ function keepsOffTheLanding(eye: Vector3, riders: readonly RiderMoment[], landin
 
 /**
  * **Eyes round where she lands**, for the beat that holds on her into the
- * balls: on shells 8–14 m from a point 2 m past the mouth and a metre up
+ * balls: on shells 10–14 m from a point 2 m past the mouth and a metre up
  * (where she is as she ploughs in), every 30° round it and 25–55° above it.
  *
  * The beside-the-chute eyes alone cannot always keep off her landing: on parks
@@ -1135,7 +1138,7 @@ function landingEyes(landing: readonly Vector3[]): Vector3[] {
   const eyes: Vector3[] = [];
   for (let azimuth = 0; azimuth < 360; azimuth += 30) {
     for (let elevation = 25; elevation <= 55; elevation += 10) {
-      for (let reach = 8; reach <= 14; reach += 2) {
+      for (let reach = 10; reach <= 14; reach += 2) {
         const a = (azimuth * Math.PI) / 180;
         const e = (elevation * Math.PI) / 180;
         eyes.push(
