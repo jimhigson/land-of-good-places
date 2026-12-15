@@ -235,6 +235,7 @@ let pylonShift = 0;
 for (const pylon of pylons) {
   // The control: on the old curve the stored post is exactly where the solve put it.
   oldRoute.pointAt(pylon.at, rail);
+  // flat-ok: the stored post height is planCruiserPylons' own (`postUnder`: rail y less ground y); matching it to the micron is the control
   if (Math.hypot(rail.x - pylon.x, rail.z - pylon.z) > 1e-9 || Math.abs(rail.y - pylon.ground - pylon.height) > 1e-9) {
     throw new Error(`recarve-cruiser-window: seed ${seed}'s pylon at ${pylon.at} m is not under the stored rail — not measured the way this script measures it`);
   }
@@ -269,6 +270,7 @@ for (const pylon of pylons) {
   }
   if (bestOff > 1e-5) throw new Error(`recarve-cruiser-window: seed ${seed}'s new rail never passes within 0.01 mm of the pylon at (${pylon.x}, ${pylon.z}) — ${bestOff} m`);
   newRoute.pointAt(best, rail);
+  // flat-ok: re-measured exactly as planCruiserPylons stores it (`postUnder`), so the re-carved park reads back like a solved one
   const height = rail.y - pylon.ground;
   if (Math.abs(height - pylon.height) > 1e-3) pylonsMoved += 1;
   pylonShift = Math.max(pylonShift, Math.abs(height - pylon.height));

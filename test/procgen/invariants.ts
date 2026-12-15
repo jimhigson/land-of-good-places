@@ -14534,6 +14534,7 @@ function libraryWalks(facts: ParkFacts, walker: Walker): string[] {
       const drawn = plumbDown(facts, p.x, p.y + LIBRARY_PLUMB_ABOVE, p.z, (_c, info) => info.what === 'library');
       if (!drawn) continue;
       over += 1;
+      // flat-ok: one vertical — plumbDown casts straight down through her own x, z, so this is a length along it
       const sink = drawn.y - p.y;
       if (sink > deepest) {
         deepest = sink;

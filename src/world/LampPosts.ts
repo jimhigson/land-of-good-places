@@ -290,6 +290,7 @@ export class LampPosts implements GameSystem {
     // built with a vertex every 2 m or so, then warped once onto the planet, so
     // its corners lie on the grass instead of standing 18 cm off it.
     const glowPlane = new PlaneGeometry(GLOW_SIZE, GLOW_SIZE, sphereGridSegments(GLOW_SIZE), sphereGridSegments(GLOW_SIZE));
+    // flat-ok: laid in its own flat frame, then bent onto the planet whole by bendGeometryOntoSphere on the next line
     glowPlane.rotateX(-Math.PI / 2);
     const glowGeometry = bendGeometryOntoSphere(glowPlane);
     this.groundGlow = instanceAt(glowGeometry, this.groundGlowMaterial, this.lampPositions, GLOW_LIFT, count);

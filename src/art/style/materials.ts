@@ -401,6 +401,7 @@ export function withoutOutlineFloor(slab: Mesh): void {
     b.fromBufferAttribute(position, 3 * t + 1);
     c.fromBufferAttribute(position, 3 * t + 2);
     const normalY = b.sub(a).cross(c.sub(a)).normalize().y;
+    // flat-ok: the slab's own geometry, before it is stood or bent — -Y is its own underside here
     if (normalY > -0.999) keep.push(t);
   }
   const floorless = new BufferGeometry();
