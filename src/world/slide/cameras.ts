@@ -87,7 +87,9 @@ import { SLIDE_LANDING_RUN } from './landing';
  *   it, because its eye also holds on her landing and has to keep well off
  *   it (`LANDING_EYE_CLEARANCE`): on park 8 only an eye over the chute sees
  *   the start of that beat, and none of those is far enough off, so the chase
- *   runs on 9/16 of the beat and the landing shot opens 3.8 m short of the mouth.
+ *   runs on and the landing shot opens 3.8 m short of the mouth. Measured on
+ *   the sixteen parks, the last shot has 0.56-1.37 s of chute in it (park 5
+ *   the least) and then holds on her through the landing for 0.9-2.2 s more.
  * - **It opens on the chase.** The first beat is the flat lip at the top (the
  *   chute is dead level until t≈0.22 and only then starts to fall), so the ride
  *   begins with speed and height and *no idea what you look like* — and the
