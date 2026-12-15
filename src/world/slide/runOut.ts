@@ -99,6 +99,21 @@ const DOWN_STEP = 0.1;
 const EARLIER_STARTS = 3;
 /** How far apart the run-out's points are laid, metres: the solved chute's are about 0.9. */
 const LAID_EVERY = 0.3;
+/**
+ * **And how fast the spacing may close down to that**: each gap at least this
+ * fraction of the one before, from the solved chute's own where the run-out
+ * leaves it.
+ *
+ * The chute is a uniform Catmull-Rom (`chuteCurve`), which turns each control
+ * point's neighbours into its tangent without asking how far away they are. A
+ * 0.9 m gap straight into a 0.3 m one put a hook in it at the join, on every
+ * park: on the default park the drawn chute turned 1.3 rad/m there against
+ * 0.19 either side of it, 4.4 m short of the mouth, and its arc-length table
+ * ran 0.72-1.40 times true over the same metre. She was jolted over it, and the
+ * chase lens, riding on to the landing, jumped 34.5 mm/frame² (`check:pet-slide`
+ * allows 10).
+ */
+const LAID_GRADE = 0.8;
 /** How finely the solved chute's own curve is read, metres. */
 const READ_EVERY = 0.05;
 /**
@@ -304,16 +319,39 @@ export function runOutOntoPitFloor(solved: readonly Vector3[], pit: RunOutPit): 
         }
         if (best && best.steepest <= steepest) continue;
 
-        // Laid as points {@link LAID_EVERY} apart along the solved curve and
-        // on, close enough that the curve through them is the one measured
-        // here, and one more at the end of the level lip.
-        const count = Math.max(2, Math.ceil((curve - s0) / LAID_EVERY));
+        // Laid as points along the solved curve and on, closing from the
+        // solved chute's own spacing to {@link LAID_EVERY} apart
+        // ({@link LAID_GRADE}), close enough that the curve through them is
+        // the one measured here, and one more at the end of the level lip.
         const points = solved.slice(0, from + 1).map((v) => v.clone());
-        for (let k = 1; k <= count + 1; k += 1) points.push(place(k <= count ? s0 + ((curve - s0) * k) / count : end, new Vector3()));
+        let laidTo = s0;
+        for (const gap of layingGaps(solved[from - 1]!.distanceTo(solved[from]!), curve - s0)) {
+          laidTo += gap;
+          points.push(place(laidTo, new Vector3()));
+        }
+        points.push(place(end, new Vector3()));
         best = { points, runOn, length: end - s0, steepest, refused: null };
       }
     }
   }
   if (best) return best;
   return left(because || `no room to run on (${room.toFixed(2)} m of pit ahead of the mouth)`);
+}
+
+/**
+ * **The gaps between the run-out's points**, `span` metres of them in all: the
+ * first {@link LAID_GRADE} of `solvedGap`, each after that {@link LAID_GRADE} of
+ * the one before until they are {@link LAID_EVERY}, then that, all scaled a
+ * little so they end exactly at `span`. At least two.
+ */
+function layingGaps(solvedGap: number, span: number): number[] {
+  const gaps: number[] = [];
+  let gap = Math.max(LAID_EVERY, solvedGap * LAID_GRADE);
+  let total = 0;
+  while (total < span || gaps.length < 2) {
+    gaps.push(gap);
+    total += gap;
+    gap = Math.max(LAID_EVERY, gap * LAID_GRADE);
+  }
+  return gaps.map((g) => (g * span) / total);
 }
