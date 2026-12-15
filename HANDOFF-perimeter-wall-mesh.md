@@ -58,3 +58,14 @@ Draw calls unchanged: 3 (+3 shadow).
 
 Screenshots: scratchpad `shots/{before,after}-{close,wide,posttop,spawn}.png`, cameras
 in `/view?seed=0&...` (see report). Dev server for shots: port 5917.
+
+## State, 15 Dec (coordinator: "plausible version + local links, skip the broad proofs")
+- validate:parks 16/16 accepted; check:solids OK.
+- check:collider-fit RED (open): `placeOne|boundary wall` 1.38 m (seed 1 (88.7,-2.8)) and
+  `top|boundary wall` 1.16 m (seed 14 (4.4, 62.0)). Cause of placeOne: the joints between
+  stretch hulls have no drawn face, so the instrument's "look outward from inside" probe runs
+  along the wall and leaves through the long face a metre away. Cause of top: the return's last
+  piece ends at the gate pier's centre. Tried a narrow instrument rule (exit face must face
+  within 60 deg of the probe's face) - clears seed 1, seed 8 (19.6,-81.5) still 1.15 m; a
+  top-normal rule loosened 13 other kinds, so rejected. Not committed.
+- Local dev server: port 5912 (`vite --port 5912 --strictPort --host`).
