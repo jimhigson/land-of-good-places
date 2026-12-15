@@ -1,4 +1,4 @@
-import { BUILDING_HALF_X, BUILDING_HALF_Z, BUILDING_WALL_THICKNESS } from '../../core/constants';
+import { BUILDING_HALF_X, BUILDING_HALF_Z, BUILDING_WALL_THICKNESS, GROUND_SPHERE_RADIUS } from '../../core/constants';
 import { CART_ENVELOPE } from '../coaster/cart';
 import { Vector3 } from 'three';
 import { terrainHeight, upAt } from '../terrain';
@@ -250,15 +250,16 @@ export function toCastleLocal(
  *
  * The route is solved flat — an `(x, z)` and a height above the ground there —
  * and drawn through `placeOnSphere`, which stands that height up along the local
- * up at its own column. The castle is a rigid body leant by {@link CASTLE_FRAME}.
- * So the question the solver has to ask is not "what world `y` is the deck
- * here" but "what authored height lands the *drawn* car at the window", and it
- * is linear in that height:
+ * up at its own column. The castle is drawn bent onto the planet about
+ * {@link CASTLE_FRAME}'s origin (`geo/warp.ts`), so a castle-local height is a
+ * distance from the frame's own planet centre `C` — `castleToWorld(0, −R, 0)` —
+ * less `R`. So the question the solver has to ask is not "what world `y` is the
+ * deck here" but "what authored height lands the *drawn* car at the window":
  *
  * ```
  * drawn = G + u·h          (G the ground point, u its up)
- * ly(h) = (G − O)·U + h (u·U)   (O, U the castle's origin and up)
- * h     = (localY − (G − O)·U) / (u·U)
+ * |drawn − C| = R + localY
+ * h = −u·D + √((u·D)² − |D|² + (R + localY)²),   D = G − C
  * ```
  *
  * History, both measured at scale 1 on the canonical seed, castle leaning
@@ -270,21 +271,24 @@ export function toCastleLocal(
  *   put the **flat** route point on the plane. The drawn car it becomes sat
  *   **0.144 m** higher and up to **0.403 m** along the facade from it, so the
  *   window was cut round a car nobody sees.
+ * - Then the castle was rigid and this was linear in `h` against its one up;
+ *   since the castle is bent, its levels are spheres and this is the exact
+ *   root.
  *
  * This answers for the drawn car, which is the one `check:castle-window` and
  * `check:cruiser-clearance` now sweep.
  */
 export function castleDeckClearanceAt(localY: number, x: number, z: number): number {
-  CASTLE_FRAME.up(_deckUp);
-  CASTLE_FRAME.at.toWorld(_deckOrigin);
+  castleToWorld(_deckCentre.set(0, -GROUND_SPHERE_RADIUS, 0), _deckCentre);
   _deckGround.set(x, terrainHeight(x, z), z);
   upAt(_deckGround.x, _deckGround.y, _deckGround.z, _groundUp);
-  const groundLocal = _deckRel.subVectors(_deckGround, _deckOrigin).dot(_deckUp);
-  return (localY - groundLocal) / _groundUp.dot(_deckUp);
+  const rel = _deckRel.subVectors(_deckGround, _deckCentre);
+  const along = _groundUp.dot(rel);
+  const reach = GROUND_SPHERE_RADIUS + localY;
+  return -along + Math.sqrt(Math.max(0, along * along - rel.lengthSq() + reach * reach));
 }
 
-const _deckUp = /* @__PURE__ */ new Vector3();
-const _deckOrigin = /* @__PURE__ */ new Vector3();
+const _deckCentre = /* @__PURE__ */ new Vector3();
 const _deckGround = /* @__PURE__ */ new Vector3();
 const _groundUp = /* @__PURE__ */ new Vector3();
 const _deckRel = /* @__PURE__ */ new Vector3();

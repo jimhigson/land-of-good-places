@@ -21,6 +21,7 @@ import type RAPIER_NS from '@dimforge/rapier3d-compat';
 import { InstancedMesh, Matrix4, Mesh, Quaternion, Vector3, type BufferGeometry, type Object3D } from 'three';
 import { isOutlineMesh } from '../art/style/materials';
 import type { Rapier } from './rapier';
+import { isBentOntoSphere } from '../world/geo/warp';
 
 /**
  * How a drawing becomes a solid: `'box'`, the tightest box round it; `'hull'`,
@@ -90,6 +91,12 @@ export function colliderFor(R: Rapier, pieces: readonly DrawnPiece[], shape: Sol
     case 'hull':
       return R.ColliderDesc.convexHull(points(pieces, toFrame));
     case 'box':
+      // A drawing bent onto the planet (`geo/warp.ts`) is no longer a box: a
+      // plinth's top follows the ground down at its corners, and the tightest
+      // box round it would stand her on air there. Its hull is the bent box.
+      if (pieces.some((piece) => isBentOntoSphere(piece.geometry))) {
+        return R.ColliderDesc.convexHull(points(pieces, toFrame));
+      }
       return boxCollider(R, pieces, toFrame);
   }
 }

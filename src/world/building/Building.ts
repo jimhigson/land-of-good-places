@@ -120,6 +120,7 @@ import {
   BUILDING_BASE_Y,
   CASTLE_FRAME,
   CASTLE_WALL_HEIGHT,
+  castleQuaternionAt,
   castleToWorld,
   castleWorldY,
   worldToCastle,
@@ -2992,11 +2993,10 @@ function addRideEntrances(floorGroups: readonly Group[]): void {
 function addLobbyBackWall(physics: Physics): void {
   const halfX = (ENTRANCE_MAX_X - ENTRANCE_MIN_X) / 2 + LOBBY_WALL_HALF;
   const halfY = (CASTLE_WALL_HEIGHT - BUILDING_SLAB) / 2;
-  const centre = castleToWorld(
-    new Vector3((ENTRANCE_MIN_X + ENTRANCE_MAX_X) / 2, halfY, BUILDING_HALF_Z - 1.8),
-    new Vector3(),
-  );
-  const q = CASTLE_FRAME.q;
+  const local = new Vector3((ENTRANCE_MIN_X + ENTRANCE_MAX_X) / 2, halfY, BUILDING_HALF_Z - 1.8);
+  const centre = castleToWorld(local, new Vector3());
+  // On the local up where it stands: the castle is bent onto the planet.
+  const q = castleQuaternionAt(local, new Quaternion());
   physics.addStatic(
     physics.R.ColliderDesc.cuboid(halfX, halfY, LOBBY_WALL_HALF)
       .setTranslation(centre.x, centre.y, centre.z)

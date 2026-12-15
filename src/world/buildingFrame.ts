@@ -1,5 +1,6 @@
 import { Matrix4, Quaternion, Vector3 } from 'three';
 import { placeOnSphere, planetRadiusAt, yAtRadius } from './terrain';
+import { unwarpFromSphere, warpToSphere } from './geo/warp';
 
 /**
  * **Where a building stands, and the one map between its own metres and the
@@ -29,9 +30,14 @@ export class BuildingFrame {
     this.inverse.copy(this.matrix).invert();
   }
 
-  /** Building-local metres -> world. */
+  /**
+   * Building-local metres -> world, **through the planet's warp**
+   * (`geo/warp.ts`): the building is authored flat in these metres and drawn
+   * bent onto the sphere about this origin (`standInPlot` bends it), so a door,
+   * a step or a skirt asked for here is where the drawn one is.
+   */
   toWorld(localX: number, localY: number, localZ: number, target = new Vector3()): Vector3 {
-    return target.set(localX, localY, localZ).applyMatrix4(this.matrix);
+    return warpToSphere(target.set(localX, localY, localZ), target).applyMatrix4(this.matrix);
   }
 
   /**
@@ -44,9 +50,9 @@ export class BuildingFrame {
     return Math.hypot(up.x, up.z) / up.y;
   }
 
-  /** World -> building-local metres. */
+  /** World -> building-local (authored, flat) metres: the inverse of {@link toWorld}. */
   toLocal(worldX: number, worldY: number, worldZ: number, target = new Vector3()): Vector3 {
-    return target.set(worldX, worldY, worldZ).applyMatrix4(this.inverse);
+    return unwarpFromSphere(target.set(worldX, worldY, worldZ).applyMatrix4(this.inverse), target);
   }
 
   /** The world plan point at the foot of a building-local (x, z) — where a collider goes. */

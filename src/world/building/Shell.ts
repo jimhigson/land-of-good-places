@@ -86,7 +86,9 @@ import {
   ROOF_PARAPET_THICKNESS,
   roofTurretSpots,
   TOP_DECK,
+  TOWER_FOOT_DEPTH,
   TOWER_HEIGHT,
+  CASTLE_PLINTH_DEPTH,
 } from './layout';
 import { SLIDE_PLAN } from '../slide/plan';
 import { liftCarFloorFootprint } from '../lift/LiftAlcove';
@@ -1777,6 +1779,8 @@ function buildCornerTowers(plan: ShellPlan): Group {
     ],
     baseY: 0,
     bodyHeight: TOWER_HEIGHT,
+    // Down to the plinth's foot, so the ground meets it wherever it falls.
+    bodyBelow: TOWER_FOOT_DEPTH,
     solidAs: 'castle tower',
   });
   group.name = 'castle-towers';
@@ -1908,13 +1912,13 @@ function buildPlinth(plan: ShellPlan): Mesh {
   const oz = outerZ(plan);
   const mesh = castAndReceive(
     new Mesh(
-      extrudePlan([planRect(-ox - 0.6, ox + 0.6, -oz - 0.6, oz + 0.6)], 2.4),
+      extrudePlan([planRect(-ox - 0.6, ox + 0.6, -oz - 0.6, oz + 0.6)], CASTLE_PLINTH_DEPTH),
       softMaterial(PALETTE.stonePinkDark, 0.9),
     ),
   );
   mesh.name = 'plinth';
   // Buried in the hill: only the top 0.3 m or so shows, whatever the ground does.
-  mesh.position.y = -2.4 - BUILDING_SLAB;
+  mesh.position.y = -CASTLE_PLINTH_DEPTH - BUILDING_SLAB;
   return mesh;
 }
 

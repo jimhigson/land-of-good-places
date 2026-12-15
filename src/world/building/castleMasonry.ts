@@ -203,8 +203,9 @@ export interface TurretOptions {
   readonly bodyHeight: number;
   /**
    * How far the shaft is carried **below** {@link baseY}. The facade's towers
-   * stand on the ground and take 0; the roof garden's carry on down the
-   * outside of the castle, so its wall has something at the corners rather
+   * run down to the foot of the plinth (`layout.ts`'s `TOWER_FOOT_DEPTH`), so
+   * the ground meets them wherever it falls; the roof garden's carry on down
+   * the outside of the castle, so its wall has something at the corners rather
    * than being a flat cliff.
    */
   readonly bodyBelow?: number;

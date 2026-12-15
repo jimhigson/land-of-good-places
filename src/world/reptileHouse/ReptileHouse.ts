@@ -313,9 +313,10 @@ export class ReptileHouse implements GameSystem {
       // hotel's 13 Sep "floating in space" fix, Hotel.ts).
       const group = deps.anchorPlots.getGroup('reptileHouse');
       this.parkRoot.name = 'the-reptile-house-outside';
-      standInPlot(group, this.parkRoot, plot.x, plot.z, 0, 0);
       this.exterior.root.rotation.y = this.frame.yaw;
       this.parkRoot.add(this.exterior.root);
+      // Stood last, once assembled: it bends what it stands onto the planet.
+      standInPlot(group, this.parkRoot, plot.x, plot.z, 0, 0);
       group.add(this.parkRoot);
       deps.anchorPlots.setPlaceholderVisible('reptileHouse', false);
     } else {

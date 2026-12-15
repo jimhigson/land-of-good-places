@@ -130,8 +130,9 @@ export class Arcade implements GameSystem {
     const exterior = createArcadeExterior(arcadeSkirtDepth(this.frame));
     const group = deps.anchorPlots.getGroup('arcade');
     this.parkRoot.name = 'the-arcade-outside';
-    standInPlot(group, this.parkRoot, plot.x, plot.z, sink, yaw);
     this.parkRoot.add(exterior.root);
+    // Stood last, once assembled: it bends what it stands onto the planet.
+    standInPlot(group, this.parkRoot, plot.x, plot.z, sink, yaw);
     this.chase = exterior.chase;
     group.add(this.parkRoot);
     deps.anchorPlots.setPlaceholderVisible('arcade', false);
