@@ -117,7 +117,6 @@ export const COLLIDER_FIT_BASELINE: Readonly<Record<string, number>> = {
   "side|hotel tower": 0.20, // seed 9 (41.3, 8.9)
   "side|stall booth": 0.15, // seed 14 (31.6, 6.9)
   "top|arcade": 1.14, // seed 10 (-23.6, 51.9)
-  "top|boundary wall": 0.40, // seed 7 (-4.5, 62.4)
   "top|castle curtain wall": 0.33, // seed 8 (-50.7, -41.0)
   "top|castle entrance arch": 2.63, // seed 11 (-21.7, -34.0)
   "top|castle entrance steps": 0.81, // seed 5 (1.2, -44.4)

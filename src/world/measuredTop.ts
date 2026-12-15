@@ -32,6 +32,18 @@ import { BackSide, Matrix4, Vector3, type BufferAttribute, type BufferGeometry, 
 export const FOOT_HALF_WIDTH = 0.1;
 
 /**
+ * **A mesh that is a top, never the ground, however much plan it covers** —
+ * `userData[NOT_GROUND] = true`, set by what builds it. A census of where she
+ * stands (`scripts/lib/drawnTops.mts`) takes a mesh covering more than 900 m²
+ * of plan as a floor — the terrain, a plaza, a room's floor — and does not
+ * look for tops on it. The park's boundary wall is one mesh round the whole
+ * park, 0.7 m wide and over 600 m long, and covers that much by its length
+ * alone, so without this every place she stood on it read "nothing drawn under
+ * her" (#920: 705 places on seed 5).
+ */
+export const NOT_GROUND = 'notGround';
+
+/**
  * **The part of something round in section she could stand on** — a tube, a
  * torus, a rolled rim: its crown, the middle 60 % of its width, where the
  * surface is within a fifth of its radius of the crest. A round rail under
