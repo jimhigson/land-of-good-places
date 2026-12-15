@@ -172,7 +172,10 @@ export async function petSlide(
    *
    * She slides the chute at up to about 8.5 m/s (measured, parks 2, 5, 10), so a
    * frame at 60 fps covers 0.14 m and nothing on this ride has any business going
-   * faster. 0.35 m is two and a half times that: clear of the honest motion, and two orders
+   * faster. (Since the chute runs out onto the ball pit's floor, 14 December
+   * 2026, the drop over the pit's wall takes a companion up to 0.284 m in a
+   * frame on the canonical park, on the last trackside shot — see
+   * {@link MAX_BODY_DRIFT}: still 1.2x under this.) 0.35 m is two and a half times that: clear of the honest motion, and two orders
    * of magnitude under the sort of hand-off failure it is here to catch — a pet
    * left at the top and snapped down, or dropped to the ground under the chute.
    */
@@ -204,7 +207,7 @@ export async function petSlide(
    * | | distance |
    * |---|---|
    * | one frame of travel, which this comparison is stale by *by construction* | **measured** — see below |
-   * | **0.40 m — this threshold** | a few frames' headroom |
+   * | **0.50 m — this threshold** | a few frames' headroom |
    * | the derived stand-in tried first, and rejected | 0.70 m |
    * | the **seat**, i.e. a straight reversion to #518 | ~0.95 m |
    *
@@ -216,13 +219,33 @@ export async function petSlide(
    * rewritten to remove.
    *
    * **The floor is never written down here.** One frame of travel is a quantity
-   * this file already *measures* — `worstStep`, printed as "biggest single-frame
-   * step" — so quoting it as a literal would be two owners of one number, which
+   * this file already *measures* — `worstChaseStep`, the biggest step on the
+   * chase frames this clause is measured on, printed beside the ride's "biggest
+   * single-frame step" — so quoting it as a literal would be two owners of one number, which
    * is the fault this very PR is about. The failure message interpolates the
    * measured value, and {@link bodyDriftHeadroom} asserts the relationship still
    * holds rather than trusting a comment about it.
+   *
+   * **It was 0.40 m until 14 December 2026**, when the chute was run out onto
+   * the ball pit's floor (`slide/runOut.ts`): its last metres now drop 1.3 m
+   * further, over the pit's wall, and a companion coming over that crest
+   * behind her moved up to 0.223 m in a frame on the canonical park (it had
+   * been ~0.14 m), which left 0.40 m only 1.8x a frame and tripped the
+   * headroom clause ("the drift window still has room"). 0.50 m is 2.2x that frame and still 0.20 m
+   * under the 0.70 m it must reject.
+   *
+   * **And it is a chase frame's travel, since 15 December 2026.** The drift is
+   * measured only while the chase camera is live, so a chase frame's step is
+   * the only staleness it is exposed to; the headroom was asked of every ridden
+   * frame. With the run-out's points graded (`slide/runOut.ts`, `LAID_GRADE`)
+   * a companion went over its crest 0.284 m in a frame on the canonical park,
+   * on the last trackside shot, where no drift is measured: her place on the
+   * chute (her middle's nearest point) ran on 1.5x her speed through the
+   * run-out's bottom, 0.65 m off the trough, and the companion, lifted off the
+   * trough round the crest, half as fast again. On chase frames the most was
+   * 0.152 m: 3.3x under 0.50 m.
    */
-  const MAX_BODY_DRIFT = 0.4;
+  const MAX_BODY_DRIFT = 0.5;
 
   /**
    * How many frames of travel {@link MAX_BODY_DRIFT} must stay clear of.
@@ -836,6 +859,10 @@ export async function petSlide(
     let ratioSamples = 0;
     let worstOffChute = 0;
     let worstStep = 0;
+    // The biggest step this frame, and on the chase frames only: the drift
+    // clause is measured on those alone, so its headroom is about them.
+    let frameStep = 0;
+    let worstChaseStep = 0;
     let closestPair = Infinity;
     let worstRegroup = 0;
     let chaseFrames = 0;
@@ -914,6 +941,7 @@ export async function petSlide(
         break;
       }
       ridingFrames += 1;
+      frameStep = 0;
       // Her own drawn parts, found on the first ridden frame — her model is built
       // by then and does not change shape for the rest of the descent.
       if (childParts.length === 0) childParts = drawnParts(player.model.root as never);
@@ -1067,6 +1095,7 @@ export async function petSlide(
         if (was && ridingFrames > 1) {
           const step = was.distanceTo(at);
           if (step > worstStep) worstStep = step;
+          if (step > frameStep) frameStep = step;
           if (step > MAX_STEP) {
             say(
               'no jump',
@@ -1084,6 +1113,7 @@ export async function petSlide(
       const liveShot = building.slideShots.liveShot;
       const liveCamera = building.rideCameraNow;
       const first = bodies[0];
+      if (liveShot?.kind === 'chase' && liveCamera && frameStep > worstChaseStep) worstChaseStep = frameStep;
       // **#516: is the lens itself inside the ball pit's rim?** Measured on every
       // ridden frame **whatever shot is live**, and that "whatever" is the whole
       // point — the first version of this sampler sat inside the `kind === 'chase'`
@@ -1276,9 +1306,9 @@ export async function petSlide(
             // exists to reject.
             //
             // One frame of travel is **not written down** — this file measures it
-            // as `worstStep` and the clause interpolates that measurement, so
+            // as `worstChaseStep` and the clause interpolates that measurement, so
             // there is one owner of it rather than a literal to keep in step.
-            // {@link MAX_BODY_DRIFT} is 0.40 m, well under both 0.70 m and the
+            // {@link MAX_BODY_DRIFT} is 0.50 m, well under both 0.70 m and the
             // seat's 0.95 m. A threshold at ~0.95 m — proposed at one point —
             // would sit *above* the error it was offered as catching, which is
             // the same fault one layer out.
@@ -1473,20 +1503,23 @@ export async function petSlide(
     // **The window has not closed up underneath us (#518).**
     //
     // `MAX_BODY_DRIFT` only means anything relative to one frame of travel, which
-    // this comparison is stale by. That quantity is **measured** here as
-    // `worstStep`, not written down — so instead of a comment asserting "0.40 m
+    // this comparison is stale by: a chase frame's, the only frames it is made
+    // on. That quantity is **measured** here as
+    // `worstChaseStep`, not written down — so instead of a comment asserting "0.40 m
     // is about 3.4x a frame", which would rot silently the moment the ride's
     // speed or frame step changed, the relationship is asserted.
     //
-    // At her top speed down the slide a frame is ~0.14 m, giving ~2.9x. If a frame
+    // On a chase frame it is at most 0.152 m on the canonical park, 3.3x against
+    // 0.50 m; the ride's biggest step, 0.284 m over the run-out's crest, is on
+    // the last trackside shot, where no drift is measured. If a frame
     // ever grew past `MAX_BODY_DRIFT / MIN_DRIFT_HEADROOM` the threshold would
     // start catching honest staleness as if it were a wrong point, and nothing
     // would announce it. This does.
-    if (worstStep > 0 && MAX_BODY_DRIFT / worstStep < MIN_DRIFT_HEADROOM) {
+    if (worstChaseStep > 0 && MAX_BODY_DRIFT / worstChaseStep < MIN_DRIFT_HEADROOM) {
       say(
         'the drift window still has room',
-        `one frame of travel is now ${worstStep.toFixed(3)} m, so ${MAX_BODY_DRIFT.toFixed(2)} m ` +
-          `of allowed drift is only ${(MAX_BODY_DRIFT / worstStep).toFixed(1)}x a frame, against ` +
+        `one frame of travel on a chase frame is now ${worstChaseStep.toFixed(3)} m, so ${MAX_BODY_DRIFT.toFixed(2)} m ` +
+          `of allowed drift is only ${(MAX_BODY_DRIFT / worstChaseStep).toFixed(1)}x a frame, against ` +
           `${MIN_DRIFT_HEADROOM}x required. The drift clause is measured across a one-frame ` +
           'staleness it cannot remove, so a threshold this close to a frame will start failing ' +
           'honest runs. Raise MAX_BODY_DRIFT (it has room below the 0.70 m it must still reject) ' +
@@ -1517,8 +1550,8 @@ export async function petSlide(
         `the point the chase solve used for the nearest companion sat ` +
           `${worstBodyDrift.toFixed(2)} m from that animal's drawn centre on ridden frame ` +
           `${worstBodyDriftFrame}, against ${MAX_BODY_DRIFT.toFixed(2)} m allowed (this run's ` +
-          `biggest single-frame step, which the comparison is stale by, was ` +
-          `${worstStep.toFixed(3)} m). The near bound is reasoning about a point the animal is not at, ` +
+          `biggest single-frame step on a chase frame, which the comparison is stale by, was ` +
+          `${worstChaseStep.toFixed(3)} m). The near bound is reasoning about a point the animal is not at, ` +
           `which is #518: measuring to the seat reads ~0.95 m out and estimates 6% of frame ` +
           `where the raster measures 21%. Ask the parade for the drawn body; do not derive it`,
       );
@@ -1602,7 +1635,7 @@ export async function petSlide(
         `${worstNeighbour === Infinity ? 'n/a' : `${worstNeighbour.toFixed(2)} m`} ` +
         `(deepest inside it ${deepestNeighbour.toFixed(2)} m), ` +
         `most upright lie ${worstLie.toFixed(3)} against ${LYING_DOWN_DOT}, ` +
-        `biggest single-frame step ${worstStep.toFixed(3)} m, ` +
+        `biggest single-frame step ${worstStep.toFixed(3)} m (${worstChaseStep.toFixed(3)} m on chase frames), ` +
         `nearest pet in shot on ${(framedFraction * 100).toFixed(0)}% of rasters ` +
         `(smallest ${smallestNearest === Infinity ? 'n/a' : `${(smallestNearest * 100).toFixed(1)}%`}), ` +
         `${chaseFrames} chase frames, ` +

@@ -1,6 +1,8 @@
 import { Object3D, PerspectiveCamera, Raycaster, Vector3 } from 'three';
 import { fitCameraToViewport } from '../../core/RideCamera';
 import { CHUTE_ENVELOPE, troughFloorAt, type SlideFrame } from '../building/SlideRide';
+import { upFor } from '../up';
+import { SLIDE_LANDING_RUN } from './landing';
 
 /**
  * **The ginormous slide is cut like a real on-ride video**: trackside cameras
@@ -71,6 +73,23 @@ import { CHUTE_ENVELOPE, troughFloorAt, type SlideFrame } from '../building/Slid
  *   same on every seed rather than drifting with the route's length. This is the
  *   argument `SlideRide`'s `BAND_PERIOD` already makes for the see-through
  *   bands, and it is why the beats are not written in seconds.
+ * - **Except a trackside beat no eye can see her all the way through**, which
+ *   is cut to later, the chase before it running on, a sixteenth of a beat at a
+ *   time and never past half of it (`planSlideShots`). Since the chute runs out
+ *   onto the ball pit's floor (`slide/runOut.ts`, 14 December 2026) its last
+ *   beat drops 1.3 m more, most of it over the pit's wall: an eye low enough to
+ *   show her coming off the lip is too low to see over the near lip where the
+ *   beat starts, and one over the start sees her down the drop end-on. On four
+ *   parks of sixteen no eye did both — park 7 hid her for 44 of 96 frames, park
+ *   1 for 26 of 83 — and cutting 1.1-2.6 m later (parks 1, 5, 6 and 7) found
+ *   one that sees her on every frame, for a last shot of 1.1-1.3 s.
+ *   The last beat may be cut to as late as three quarters of the way down
+ *   it, because its eye also holds on her landing and has to keep well off
+ *   it (`LANDING_EYE_CLEARANCE`): on park 13 no eye far enough off sees her
+ *   through the beat cut half way (53 moments hidden), so the chase runs on
+ *   9/16 of it and the landing shot opens 4.5 m short of the mouth. Measured
+ *   on the sixteen parks, the last shot has 0.69-1.37 s of chute in it (park 13
+ *   the least) and then holds on her through the landing for 0.8-2.2 s more.
  * - **It opens on the chase.** The first beat is the flat lip at the top (the
  *   chute is dead level until t≈0.22 and only then starts to fall), so the ride
  *   begins with speed and height and *no idea what you look like* — and the
@@ -688,6 +707,8 @@ interface PlacedEye {
   readonly eye: Vector3;
   readonly covers: Vector3;
   readonly up: Vector3;
+  /** Whether it sees her on every frame of its beat; false for the best-scoring stand-in when nowhere does. */
+  readonly clear: boolean;
 }
 
 /**
@@ -849,6 +870,8 @@ function placeTracksideEye(
   speed: number,
   from: number,
   to: number,
+  /** Her landing run, for the beat whose eye holds on her through the landing (`landingRun`); empty for the rest. */
+  landing: readonly Vector3[] = [],
 ): PlacedEye {
   // Where she will be, and which way she will be lying, across the beat — one
   // sweep, reused by every candidate.
@@ -906,11 +929,24 @@ function placeTracksideEye(
             .clone()
             .addScaledVector(right, side * standoff * cosE)
             .addScaledVector(up, standoff * sinE);
+          if (landing.length > 0 && !keepsOffTheLanding(eye, riders, landing)) continue;
           const score = worstBodyShare(eye, riders).share;
           const pan = panAxisFor(eye, riders, sampleSeconds);
           candidates.push({ eye, covers, up: pan.up, roll: pan.worstRoll, score });
         }
       }
+    }
+  }
+  // **And, for the beat that holds on her into the balls, eyes round the
+  // landing itself** — not only the ones stood square to the chute. See
+  // {@link landingEyes}.
+  if (landing.length > 0) {
+    const mouth = curve.frameAt(1).position;
+    for (const eye of landingEyes(landing)) {
+      if (!keepsOffTheLanding(eye, riders, landing)) continue;
+      const score = worstBodyShare(eye, riders).share;
+      const pan = panAxisFor(eye, riders, sampleSeconds);
+      candidates.push({ eye, covers: mouth, up: pan.up, roll: pan.worstRoll, score });
     }
   }
 
@@ -942,14 +978,23 @@ function placeTracksideEye(
     if (candidate.score < TRACKSIDE_BODY_FLOOR) continue;
     if (momentsHidden(sight, candidate.eye, everyFewFrames, chute, true) > 0) continue;
     if (momentsHidden(sight, candidate.eye, everyFrame, chute, true) > 0) continue;
-    return { eye: candidate.eye, covers: candidate.covers, up: candidate.up };
+    return { eye: candidate.eye, covers: candidate.covers, up: candidate.up, clear: true };
+  }
+  // Nowhere keeps off her landing (the last beat only): the eye the search
+  // would stand without that rule, marked not clear so that a later cut is
+  // tried. None of the sixteen parks comes here; one that did would land as
+  // every park did before 15 December, under an eye at the mouth.
+  if (ranked.length === 0 && landing.length > 0) {
+    return { ...placeTracksideEye(curve, awayFrom, chute, speed, from, to), clear: false };
   }
   // Nowhere in the search sees her all the way through. Stand the best
   // scoring eye, so the plan still has one: the park's own measure of this
   // sight line (`test/procgen`'s trackside clause, the same `momentsHidden`)
   // refuses the park, and that is how the solver backtracks to a different
   // chute.
-  const best: PlacedEye | null = ranked[0] ? { eye: ranked[0].eye, covers: ranked[0].covers, up: ranked[0].up } : null;
+  const best: PlacedEye | null = ranked[0]
+    ? { eye: ranked[0].eye, covers: ranked[0].covers, up: ranked[0].up, clear: false }
+    : null;
 
   // Non-null by construction — the sweep always produces at least one
   // candidate, since the elevation floor is clamped to 90° and the standoff
@@ -976,10 +1021,29 @@ export function planSlideShots(
       shots.push({ kind: 'chase', from, to, eye: null, covers: null, up: null });
       continue;
     }
-    const placed = placeTracksideEye(curve, awayFrom, chute, speed, from, to);
+    // **Cut to it later if no eye sees her all the way** — see the rhythm note:
+    // the chase before it runs on, a sixteenth of a beat at a time, for at
+    // most half the beat (three quarters for the last: LATEST_LANDING_CUT).
+    // If none clears even then, the beat keeps its place
+    // and the best-scoring eye, and the park's trackside clause refuses it.
+    const landing = to >= 1 ? landingRun(curve) : [];
+    // The last beat holds on her into the balls, so its eye also keeps off
+    // where she lands: see LANDING_EYE_CLEARANCE.
+    let placed = placeTracksideEye(curve, awayFrom, chute, speed, from, to, landing);
+    let cut = from;
+    const latest = landing.length > 0 ? LATEST_LANDING_CUT : LATEST_CUT;
+    for (let later = 1; !placed.clear && later <= latest; later += 1) {
+      const tried = from + ((to - from) * later) / CUT_STEPS;
+      const there = placeTracksideEye(curve, awayFrom, chute, speed, tried, to, landing);
+      if (!there.clear) continue;
+      placed = there;
+      cut = tried;
+    }
+    const chase = shots.pop()!;
+    shots.push({ ...chase, to: cut });
     shots.push({
       kind: 'trackside',
-      from,
+      from: cut,
       to,
       eye: placed.eye,
       covers: placed.covers,
@@ -988,6 +1052,122 @@ export function planSlideShots(
   }
   return shots;
 }
+
+/**
+ * **The eye that holds on her through the landing keeps its distance**, in
+ * metres, from all of her ride while it is live: its beat's stretch of chute,
+ * and her landing run past the mouth ({@link landingRun}).
+ *
+ * The last trackside beat's eye is not cut away from at the mouth: it holds on
+ * her while she ploughs into the balls and comes to rest, until the game's own
+ * camera takes her back. Its search only ever judged the chute, and since the
+ * chute runs out onto the pit's floor (`slide/runOut.ts`, 14 December 2026)
+ * she no longer flies 5–13 m on across the pit: ridden on all sixteen parks
+ * at 120 fps, her head is 0.2–5.1 m from the mouth when the ride hands her
+ * back. The search stood its eye
+ * as close to the chute as it allows (4.5 m, for the size of her it rewards),
+ * so it was right over where she now stops. On park 2 her face filled the
+ * frame as she came under it, and the picture then looked straight down on her
+ * hat from about 3 m until the ride ended, with no pit in it.
+ *
+ * Her head and party hat stand 2.4 m from chin to bobble. At 10 m from the
+ * chute and the run her head is never nearer the eye than 8.5 m on any of
+ * the sixteen parks (8.51 m, park 9 ridden at 60 fps), where the 30° lens
+ * frames 4.6 m top to bottom, so the balls round her are in the picture. At
+ * 8 m it came to 6.2 m on park 9, where her head reached across 57% of the
+ * frame; at 12 m parks 4, 8, 9 and 15 have no eye left that sees all of the
+ * chute.
+ */
+const LANDING_EYE_CLEARANCE = 10;
+
+/**
+ * **And never looks down on her in the chute steeper than this**, in degrees
+ * below the park's own level at the eye. The picture is kept upright
+ * (`SlideShotDirector.update`), so a landing seen from straight above is her
+ * hat and nothing else; held to 60° over the chute, the eye sees her come off
+ * the end at an angle and the pit beyond her. (Her landing run is not held to
+ * it: an eye 10 m above its far end is no nearer her than that, and she
+ * stops short of it.)
+ */
+const LANDING_STEEPEST = (60 * Math.PI) / 180;
+
+/**
+ * **Where she goes after the mouth**: straight on from it, level along the
+ * park's own up there, every half metre as far as she can run in the balls
+ * (`SLIDE_LANDING_RUN`, its one owner).
+ */
+function landingRun(curve: RideCurve): Vector3[] {
+  const end = curve.frameAt(1);
+  const up = upFor(end.position.x, end.position.y, end.position.z, new Vector3());
+  const way = end.tangent.clone().addScaledVector(up, -end.tangent.dot(up)).normalize();
+  const points: Vector3[] = [];
+  for (let along = 0; along <= SLIDE_LANDING_RUN + 1e-9; along += 0.5) {
+    points.push(end.position.clone().addScaledVector(way, along));
+  }
+  return points;
+}
+
+/** Does `eye` keep {@link LANDING_EYE_CLEARANCE} from her beat and her landing, and look on her beat no steeper than {@link LANDING_STEEPEST}? */
+function keepsOffTheLanding(eye: Vector3, riders: readonly RiderMoment[], landing: readonly Vector3[]): boolean {
+  for (const rider of riders) if (rider.at.distanceTo(eye) < LANDING_EYE_CLEARANCE) return false;
+  for (const point of landing) if (point.distanceTo(eye) < LANDING_EYE_CLEARANCE) return false;
+  const up = upFor(eye.x, eye.y, eye.z, new Vector3());
+  const sinSteepest = Math.sin(LANDING_STEEPEST);
+  const sight = new Vector3();
+  for (const rider of riders) {
+    sight.copy(rider.at).sub(eye);
+    if (-sight.dot(up) / sight.length() > sinSteepest) return false;
+  }
+  return true;
+}
+
+/**
+ * **Eyes round where she lands**, for the beat that holds on her into the
+ * balls: on shells 10–14 m from a point 2 m past the mouth and a metre up
+ * (where she is as she ploughs in), every 30° round it and 25–55° above it.
+ *
+ * The beside-the-chute eyes alone cannot always keep off her landing: on parks
+ * 2, 5 and 7 every one of them far enough from the run is either hidden by the
+ * chute or sees her from behind her head. These see the end of the chute from
+ * across the pit, or from beside it, as well as from behind. They are ranked,
+ * judged against the chute and refused exactly as the others are.
+ */
+function landingEyes(landing: readonly Vector3[]): Vector3[] {
+  const mouth = landing[0]!;
+  const up = upFor(mouth.x, mouth.y, mouth.z, new Vector3());
+  const way = landing[1]!.clone().sub(mouth).normalize();
+  const across = new Vector3().crossVectors(up, way).normalize();
+  const centre = mouth.clone().addScaledVector(way, 2).addScaledVector(up, 1);
+  const eyes: Vector3[] = [];
+  for (let azimuth = 0; azimuth < 360; azimuth += 30) {
+    for (let elevation = 25; elevation <= 55; elevation += 10) {
+      for (let reach = 10; reach <= 14; reach += 2) {
+        const a = (azimuth * Math.PI) / 180;
+        const e = (elevation * Math.PI) / 180;
+        eyes.push(
+          centre
+            .clone()
+            .addScaledVector(way, -Math.cos(a) * Math.cos(e) * reach)
+            .addScaledVector(across, Math.sin(a) * Math.cos(e) * reach)
+            .addScaledVector(up, Math.sin(e) * reach),
+        );
+      }
+    }
+  }
+  return eyes;
+}
+
+/** How finely a late cut to a trackside beat is tried: a sixteenth of the beat at a time. */
+const CUT_STEPS = 16;
+/** How late it may come, in those steps: half the beat, so the trackside shot keeps the larger half. */
+const LATEST_CUT = CUT_STEPS / 2;
+/**
+ * **And for the last beat, three quarters**: its shot holds on her landing as
+ * well, a second or more after the mouth, so it keeps its length even when the
+ * chute part is short; and its eye must keep off the landing, which on park 13
+ * no eye that sees the beat from half way can (cut there at 9/16).
+ */
+const LATEST_LANDING_CUT = (CUT_STEPS * 3) / 4;
 
 // ------------------------------------------------------------- the director
 
@@ -1026,7 +1206,10 @@ export class SlideShotDirector {
    */
   shotAt(t: number): SlideShot {
     const clamped = t < 0 ? 0 : t > 1 ? 1 : t;
-    const index = Math.min(this.shots.length - 1, Math.floor(clamped * BEATS));
+    // By where each beat ends, not by `clamped * BEATS`: a trackside beat may
+    // be cut to late (`planSlideShots`), so the beats are not all equal.
+    const ending = this.shots.findIndex((shot) => clamped < shot.to);
+    const index = ending < 0 ? this.shots.length - 1 : ending;
     // Non-null by construction — `planSlideShots` always fills every beat — but
     // asserted rather than assumed, because an empty plan silently answering
     // "chase forever" is precisely a check that cannot fail.
@@ -1049,13 +1232,16 @@ export class SlideShotDirector {
     if (shot.kind !== 'trackside' || !shot.eye) return shot;
 
     this.camera.position.copy(shot.eye);
-    // Aim at her middle, panning about the shot's own axis — see
-    // `panAxisFor`. World up is what this used to pan about, for a level
-    // horizon; but these eyes look steeply down, where there is no horizon in
-    // a 30° lens, and an eye nearly over her made world up the one axis the
-    // picture could not turn about: 118-147° of roll in a single frame.
+    // Aim at her middle, **upright: a gimbal that pans and tilts and never
+    // rolls** (Jim, 14 December 2026, via the coordinator: the slide's cameras
+    // pan left and right and tilt up and down only, with the world's up always
+    // up). The world's up is the park's own up where the eye stands
+    // (`upFor`): on the sphere it leans up to ~14° from +Y where the slides
+    // stand, and +Y there would have rolled the picture by that much. The
+    // shot's own pan axis (`panAxisFor`) stays the plan's judge of which eyes
+    // are worth cutting to; it no longer turns the picture.
     this.aim.lerpVectors(feet, head, AIM_ALONG_BODY);
-    this.camera.up.copy(shot.up ?? UP);
+    upFor(shot.eye.x, shot.eye.y, shot.eye.z, this.camera.up);
     this.camera.lookAt(this.aim);
     return shot;
   }

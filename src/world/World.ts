@@ -685,6 +685,9 @@ export class World implements GameSystem {
     // was drawn in, and a solid read from it after that would be built from
     // nothing, or at the wrong place.
     this.physics.flush();
+    // The ball pit's heap, laid clear of every solid just built: the slide's
+    // chute comes in low over it (`BallPit.fitToWorld`).
+    this.building.ballPit.fitToWorld();
   }
 
   /**

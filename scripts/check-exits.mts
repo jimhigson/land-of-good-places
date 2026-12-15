@@ -878,7 +878,12 @@ interface WalkOut {
 /** How long each way is held, seconds. */
 const WALK_OUT_SECONDS = 2.5;
 const WALK_OUT_DT = 1 / 30;
-/** The most one frame of walking may move her: a sprint's frame, and a margin for a step up's lift. */
+const _walkUp = new Vector3();
+/**
+ * The most one frame of walking may move her, along her own ground (her rise
+ * along her up is not a walk: see {@link walkOut}): a sprint's frame, and a
+ * margin for her step's nudge onto an edge (`CharacterBody.stepUp`).
+ */
 const FRAME_REACH = PLAYER_MAX_SPEED * PLAYER_SPRINT_MULTIPLIER * WALK_OUT_DT + 0.15;
 function bodyOf(who: Player): CharacterBody {
   return (who as unknown as { body: CharacterBody }).body;
@@ -946,6 +951,7 @@ function walkOut(who: Player, physics: Physics, x: number, y: number, z: number,
       who.launch(0);
       for (let t = 0; t < WALK_OUT_SECONDS && farthest < enough; t += WALK_OUT_DT) {
         const px = who.position.x;
+        const py = who.position.y;
         const pz = who.position.z;
         elapsed += WALK_OUT_DT;
         const context = { dt: WALK_OUT_DT, elapsed, frame: Math.round(elapsed * 30), input, playerPosition: who.position, cameraForward: camera.forward } as never;
@@ -956,8 +962,18 @@ function walkOut(who: Player, physics: Physics, x: number, y: number, z: number,
         if (t === 0) putThere?.();
         alongside?.(context);
         physics.step(WALK_OUT_DT);
-        // The frame she was stood there in is the stand, not a walk.
-        const frameMetres = Math.hypot(who.position.x - px, who.position.z - pz);
+        // The frame she was stood there in is the stand, not a walk. And her
+        // walk is along her own ground: what the frame moved her along her up
+        // is a step's or a jump's rise, and her up leans off the world's y away
+        // from the park's middle (14.5° where the slide's landing walks out at
+        // its pit's rim), so measured in the world's x and z a 0.51 m step up
+        // there read as 0.13 m more walking.
+        upFor(px, py, pz, _walkUp);
+        const dx = who.position.x - px;
+        const dy = who.position.y - py; // flat-ok: one component of the frame's 3-D move, whose part along her up is taken off next
+        const dz = who.position.z - pz;
+        const rise = dx * _walkUp.x + dy * _walkUp.y + dz * _walkUp.z;
+        const frameMetres = Math.hypot(dx - _walkUp.x * rise, dy - _walkUp.y * rise, dz - _walkUp.z * rise);
         if (t > 0 && frameMetres > largestFrame) {
           largestFrame = frameMetres;
           largestAt = `heading ${k * 45}°${jumping ? ', jumping' : ''}, ${t.toFixed(2)} s in, from (${f2(px)}, ${f2(pz)}) to (${f2(who.position.x)}, ${f2(who.position.y)}, ${f2(who.position.z)}); round her: ${around(physics, body.feet, 0.05, body)}`;

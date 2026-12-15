@@ -54,7 +54,22 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
-/** Jim's park, and the canonical one. */
+/**
+ * Jim's park, and the canonical one.
+ *
+ * **Park 8 stood in for park 2 for a day**, the swap the seed's, not the
+ * assertion's. When the chute was first run out onto the pit's floor
+ * (`slide/runOut.ts`, 14 December 2026) she rode off park 2's lip at 11.3 m/s
+ * and its control was **not thrown** at any press tried (0 J at this press,
+ * 1 J and 0 J pressed 0.2 and 0.3 m in, 0 J once she had slowed in the balls
+ * under 3 or 1 m/s), so park 2 asserted nothing; park 8's control rose 236 J.
+ * With the run-out's points graded (`LAID_GRADE`, 15 December) it is the other
+ * way round: park 2's control rose 241 J (fixed 4 J) and park 8's 2 J. Which
+ * ride the press throws turns on millimetres of chute, which is why each
+ * park's control must be thrown for the park to count. Controls at 120 fps on
+ * the sixteen that day, in J: 463, 93, 241, 478, 543, 417 (park 5), 477, 440,
+ * 2, 10, 64, 0, 413, 419, 4, and park 15 never pressed.
+ */
 const PARKS = [2, 5] as const;
 
 /**

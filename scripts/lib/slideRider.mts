@@ -49,6 +49,7 @@ export async function slideRider(
     '../../src/world/building/SlideRide.ts'
   );
   const { PLAYER_RADIUS } = await import('../../src/core/constants.ts');
+  const { upFor } = await import('../../src/world/up.ts');
   const { IsoCamera } = await import('../../src/core/IsoCamera.ts');
   const { Raycaster, Box3, Quaternion } = await import('three');
   type InteriorControls = import('../../src/world/building/Building.ts').InteriorControls;
@@ -330,13 +331,19 @@ export async function slideRider(
     camera: never,
     targets: readonly unknown[],
     model: { root: unknown; head: unknown },
-  ): { headPixels: number; bodyPixels: number; framePixels: number } {
+  ): { headPixels: number; bodyPixels: number; framePixels: number; headRows: number; headColumns: number } {
     const caster = new Raycaster();
     let headPixels = 0;
     let bodyPixels = 0;
     const framePixels = SHOT_W * SHOT_H;
+    // How many rows and columns of the frame her head (and whatever she wears
+    // on it) reaches across — what "her head fills the frame" means.
+    let top = Infinity;
+    let bottom = -Infinity;
+    let left = Infinity;
+    let right = -Infinity;
     const window = searchWindow(camera as never, model.root);
-    if (window === null) return { headPixels: 0, bodyPixels: 0, framePixels };
+    if (window === null) return { headPixels: 0, bodyPixels: 0, framePixels, headRows: 0, headColumns: 0 };
     for (let iy = window.y0; iy <= window.y1; iy += 1) {
       const ndcY = 1 - (2 * (iy + 0.5)) / SHOT_H;
       for (let ix = window.x0; ix <= window.x1; ix += 1) {
@@ -345,11 +352,18 @@ export async function slideRider(
         const hit = caster.intersectObjects(targets as never[], true)[0];
         if (!hit) continue;
         if (!isDescendantOf(hit.object, model.root)) continue;
-        if (isDescendantOf(hit.object, model.head)) headPixels += 1;
-        else bodyPixels += 1;
+        if (isDescendantOf(hit.object, model.head)) {
+          headPixels += 1;
+          top = Math.min(top, iy);
+          bottom = Math.max(bottom, iy);
+          left = Math.min(left, ix);
+          right = Math.max(right, ix);
+        } else bodyPixels += 1;
       }
     }
-    return { headPixels, bodyPixels, framePixels };
+    const headRows = headPixels > 0 ? bottom - top + 1 : 0;
+    const headColumns = headPixels > 0 ? right - left + 1 : 0;
+    return { headPixels, bodyPixels, framePixels, headRows, headColumns };
   }
 
   function bodyParts(model: {
@@ -449,6 +463,36 @@ export async function slideRider(
   let tracksideFrames = 0;
   let tracksideBlockedFrames = 0;
   let firstBlockedFrame = -1;
+
+  /**
+   * **How much of the landing shot her head may reach across: three fifths of
+   * its height or its width.** More than that is her face or her hat filling
+   * the picture.
+   *
+   * The last trackside eye is not cut away from at the mouth; it holds on her
+   * while she ploughs into the balls and comes to rest. Since the chute ran
+   * out onto the pit's floor she stops within a few metres of the mouth, and
+   * an eye stood for the chute alone was right over her: on park 2 her face
+   * filled the frame and the shot then looked down on her hat from about 3 m,
+   * with no pit in it (`slide/cameras.ts`, `LANDING_EYE_CLEARANCE`). Counted
+   * in the raster's own pixels — the rows and columns her head and party hat
+   * (2.4 m chin to bobble) reach across ({@link shoot}) — every
+   * {@link LANDING_EVERY} frames from the mouth to the hand-back.
+   *
+   * Measured, 15 December 2026, on the run-out as graded (`LAID_GRADE`): that
+   * eye gave 94% on park 2 (3.20 m from her head) and 62% on the default park
+   * (5.10 m). Kept 10 m off her, the sixteen parks give 24-40%, the most park
+   * 15 (9.30 m) and the nearest eye park 9's (37%, 8.51 m), which on a
+   * production build is her head and hat a quarter to a third of the frame's
+   * height with the balls all round her; the default park gives 26% (13.12 m).
+   */
+  const LANDING_HEAD_SPAN = 3 / 5;
+  /** How often the landing is rastered, in frames: a tenth of a second. */
+  const LANDING_EVERY = 6;
+  let landingFrames = 0;
+  let landingWorstShare = 0;
+  let landingWorstReach = Infinity;
+  let landingWorstFrame = -1;
   let worstSeatGap = 0;
   let uprightFrames = 0;
   let headForwardFrames = 0;
@@ -467,7 +511,7 @@ export async function slideRider(
   const shotAim: Vector3[] = [];
   const shotBeat: number[] = [];
   const shotIsTrackside: boolean[] = [];
-  /** The live camera's world turn, frame by frame — what the roll clause reads. */
+  /** The live camera's world turn, frame by frame — what the lean clause reads. */
   const shotTurn: import('three').Quaternion[] = [];
 
   /**
@@ -542,18 +586,20 @@ export async function slideRider(
   const TRACKSIDE_DRIFT = 1e-6;
 
   /**
-   * **How far a trackside picture may roll about its own centre in one frame, in
-   * degrees — half a degree, 30°/s at 60 Hz.**
+   * **How far the camera's horizon may lean, in degrees — a tenth.** The slide's
+   * cameras never roll: Jim asked for them to "look up and down and left and
+   * right, only", so both lenses are gimbals about the park's own up at the eye
+   * (`upFor`), and the picture's horizontal — the camera's right vector — stays
+   * square to that up on every trackside and chase frame. A tenth of a degree is
+   * float noise with room to spare; any roll a child could see is whole degrees.
    *
-   * Proved red against #680's first placement search (canonical seed, chute
-   * 77.09 m, `180af164`'s `slide/cameras.ts`), which put beat 1's eye 0.37-0.67°
-   * from straight above her and panned it about world up: **86.15° in one frame**
-   * here (118.7-146.8° in the reviewer's browser ride). With the pan axis the
-   * worst is 0.217°/frame. Half a degree is still slower than
-   * the pan itself at closest approach (~1.4°/frame), so a roll this clause lets
-   * through is never the thing a child notices first.
+   * Replaces a clause that held the picture's *turn per frame* to 0.5° (#680),
+   * which guarded roll under the old camera, whose trackside lens panned about
+   * the chute's fan. Under the gimbal a pan turns the picture about its centre
+   * by design (by the pan times how steeply it looks down), so that clause
+   * measured the pan, not a roll. Lean is the roll.
    */
-  const TRACKSIDE_ROLL_PER_FRAME = 0.5;
+  const HORIZON_LEAN = 0.1;
 
   /**
    * **How hard the shot may change its turn rate, in degrees per frame squared.**
@@ -595,6 +641,21 @@ export async function slideRider(
    */
   const TROUGH_CLEARANCE_FLOOR = 0;
 
+  /**
+   * **How far her head may move in one frame as the ride lets her go, and
+   * while she gets up**, metres at {@link dt}: a tenth of a metre, six metres a
+   * second. Jim, riding #909's landing, 14 December 2026: *"she just appears
+   * at the bottom of the slide, not like a real physics model slowed down by
+   * the balls"* — the ride handed her back moving, and stood her up in one
+   * frame behind a wipe: her head jumped from lying in the balls to standing,
+   * measured 0.6–0.9 m in a frame. She now comes to rest lying and rises from
+   * there (`Player.getUpFrom`), her head at most a few centimetres a frame.
+   */
+  const HAND_BACK_STEP = 0.1;
+  /** Her drawn head at the end of this frame and the one before: the hand-back is measured across them. */
+  const headNow = new Vector3();
+  const headWas = new Vector3();
+
   while (frames < MAX_FRAMES) {
     const context = {
       dt,
@@ -625,6 +686,8 @@ export async function slideRider(
     elapsed += dt;
     frames += 1;
 
+    headWas.copy(headNow);
+    player.model.head.getWorldPosition(headNow);
     if (!ridingNow) {
       if (ridingFrames > 0) break; // the ride has finished
       continue;
@@ -635,6 +698,22 @@ export async function slideRider(
     // physics throws her; every clause below is about her on the chute.
     if ((building as unknown as { slideBody: { out: boolean } }).slideBody.out) {
       flightFrames += 1;
+      // Except one: how big her head is on the shot that holds on her landing.
+      const landingShot = building.slideShots.liveShot;
+      const landingLens = building.rideCameraNow;
+      if (landingShot?.kind === 'trackside' && landingLens && flightFrames % LANDING_EVERY === 1) {
+        scene.updateMatrixWorld(true);
+        (landingLens as { updateMatrixWorld(force: boolean): void }).updateMatrixWorld(true);
+        const pixels = shoot(landingLens as never, occluders, player.model as never);
+        const share = Math.max(pixels.headRows / SHOT_H, pixels.headColumns / SHOT_W);
+        landingFrames += 1;
+        if (share > landingWorstShare) {
+          landingWorstShare = share;
+          (landingLens as { getWorldPosition(v: Vector3): Vector3 }).getWorldPosition(eyeAt);
+          landingWorstReach = eyeAt.distanceTo(headNow);
+          landingWorstFrame = flightFrames;
+        }
+      }
       continue;
     }
 
@@ -811,6 +890,41 @@ export async function slideRider(
     if (headOff > worstHeadOffChute) worstHeadOffChute = headOff;
   }
 
+  // **The hand-back, and her getting up.** The frame the ride let her go is
+  // the one the loop stopped on; then on, frame by frame, until she is up.
+  const handBackStep = ridingNow ? Number.NaN : headNow.distanceTo(headWas);
+  let worstGetUpStep = 0;
+  let getUpFrames = 0;
+  const upright = new Vector3();
+  if (!ridingNow) {
+    for (let i = 0; i < Math.ceil(1.5 / dt); i += 1) {
+      const context = {
+        dt,
+        elapsed,
+        input: { justPressed: () => false, isDown: () => false } as never,
+        playerPosition: player.position,
+        cameraForward: new Vector3(0, 0, 1),
+        frame: frames,
+      } as never;
+      player.update(context);
+      building.update(context);
+      world.physics.step(dt);
+      elapsed += dt;
+      frames += 1;
+      headWas.copy(headNow);
+      player.model.head.getWorldPosition(headNow);
+      worstGetUpStep = Math.max(worstGetUpStep, headNow.distanceTo(headWas));
+      getUpFrames += 1;
+    }
+    upright.set(0, 1, 0).applyQuaternion(player.group.quaternion); // flat-ok: her own up, turned as she is drawn
+  }
+  const standsUp = upright.dot(upFor(player.position.x, player.position.y, player.position.z));
+  write(
+    `  handed back: her head moved ${handBackStep.toFixed(3)} m the frame the ride let her go, ` +
+      `${worstGetUpStep.toFixed(3)} m a frame at most over the ${getUpFrames} frames after ` +
+      `(${HAND_BACK_STEP} m allowed); standing ${(Math.acos(Math.min(1, standsUp)) * (180 / Math.PI)).toFixed(1)}° off upright at the end\n`,
+  );
+
   const plan = building.slideShots.shots;
   log(`  the cut: ${plan.length} beats — ${plan.map((s) => s.kind).join(' | ')}`);
   log(
@@ -843,7 +957,9 @@ export async function slideRider(
   const voids: string[] = [];
 
   process.stderr.write(
-    `  flying from the mouth into the ball pit: ${flightFrames} frames, not measured by the chute clauses\n`,
+    `  flying from the mouth into the ball pit: ${flightFrames} frames, not measured by the chute clauses\n` +
+      `  the landing: ${landingFrames} of them rastered on the trackside eye, her head across at most ` +
+      `${(landingWorstShare * 100).toFixed(0)}% of the frame (eye ${landingWorstReach.toFixed(2)} m from it)\n`,
   );
   // Coverage first: a sweep that did nothing must not pass.
   if (ridingFrames < 60) {
@@ -906,10 +1022,29 @@ export async function slideRider(
     let worstDriftAt = -1;
     let worstTurnAccel = 0;
     let worstTurnAccelAt = -1;
-    let worstTracksideRoll = 0;
-    let worstTracksideRollAt = -1;
-    let worstChaseRoll = 0;
-    const rollDelta = new Quaternion();
+    // **Lean, on every frame**, cut frames included: a camera rolled on the
+    // frame it cuts in is rolled all the same.
+    let worstTracksideLean = 0;
+    let worstTracksideLeanAt = -1;
+    let worstChaseLean = 0;
+    let worstChaseLeanAt = -1;
+    const leanRight = new Vector3();
+    const leanUp = new Vector3();
+    for (let i = 0; i < shotEye.length; i += 1) {
+      const eye = shotEye[i]!;
+      leanRight.set(1, 0, 0).applyQuaternion(shotTurn[i]!);
+      upFor(eye.x, eye.y, eye.z, leanUp);
+      const lean = (Math.asin(Math.min(1, Math.abs(leanRight.dot(leanUp)))) * 180) / Math.PI;
+      if (shotIsTrackside[i] === true) {
+        if (lean > worstTracksideLean) {
+          worstTracksideLean = lean;
+          worstTracksideLeanAt = i;
+        }
+      } else if (lean > worstChaseLean) {
+        worstChaseLean = lean;
+        worstChaseLeanAt = i;
+      }
+    }
     let withinBeat = 0;
     for (let i = 1; i < shotEye.length; i += 1) {
       // Within a beat only. The cut BETWEEN beats is a deliberate hard cut with
@@ -923,25 +1058,6 @@ export async function slideRider(
         if (drift > worstDrift) {
           worstDrift = drift;
           worstDriftAt = i;
-        }
-      }
-      {
-        // **Roll: how far the picture turned about its own centre**, the twist
-        // about the lens axis of the turn from last frame to this one. The aim
-        // clause below cannot see it — a camera can point smoothly at her while
-        // the image spins round her, and that is exactly what #680's first
-        // trackside search did.
-        rollDelta.copy(shotTurn[i - 1]!).invert().multiply(shotTurn[i]!);
-        let roll = Math.abs(2 * Math.atan2(rollDelta.z, rollDelta.w));
-        if (roll > Math.PI) roll = 2 * Math.PI - roll;
-        const rollDegrees = (roll * 180) / Math.PI;
-        if (shotIsTrackside[i] === true) {
-          if (rollDegrees > worstTracksideRoll) {
-            worstTracksideRoll = rollDegrees;
-            worstTracksideRollAt = i;
-          }
-        } else if (rollDegrees > worstChaseRoll) {
-          worstChaseRoll = rollDegrees;
         }
       }
       if (i >= 2 && shotBeat[i - 1] === shotBeat[i - 2]) {
@@ -975,18 +1091,21 @@ export async function slideRider(
           'camera is juddering rather than panning, which no still frame can show',
       );
     }
-    if (worstTracksideRoll > TRACKSIDE_ROLL_PER_FRAME) {
+    if (shotEye.length === 0) {
+      complaints.push('no frame of the ride had a live camera, so nothing measured whether a slide camera rolls');
+    }
+    if (worstTracksideLean > HORIZON_LEAN || worstChaseLean > HORIZON_LEAN) {
       complaints.push(
-        `a trackside picture rolled ${worstTracksideRoll.toFixed(2)}° about its own centre in one ` +
-          `frame (frame ${worstTracksideRollAt}), against ${TRACKSIDE_ROLL_PER_FRAME}° allowed — the ` +
-          'image is turning over as she passes, which reads as the camera falling. The pan axis in ' +
-          '`slide/cameras.ts` (`panAxisFor`) is what keeps it steady',
+        `a slide camera's horizon leaned off the park's up: trackside worst ${worstTracksideLean.toFixed(3)}° ` +
+          `(frame ${worstTracksideLeanAt}), chase worst ${worstChaseLean.toFixed(3)}° (frame ` +
+          `${worstChaseLeanAt}), against ${HORIZON_LEAN}° allowed — the camera is rolling, and ` +
+          'the slide\'s cameras only pan and tilt. Both lenses take `upFor` at the eye as their up ' +
+          '(`SlideShotDirector.update`, `Building.levelTheChaseLens`)',
       );
     }
     write(
-      `  the shot's roll: trackside worst ${worstTracksideRoll.toFixed(3)}°/frame (allowed ` +
-        `${TRACKSIDE_ROLL_PER_FRAME}), chase worst ${worstChaseRoll.toFixed(3)}°/frame (banks with the ` +
-        'chute; reported, not gated)\n',
+      `  the shot's lean: trackside worst ${worstTracksideLean.toFixed(4)}°, chase worst ` +
+        `${worstChaseLean.toFixed(4)}° over ${shotEye.length} frames (allowed ${HORIZON_LEAN})\n`,
     );
     write(
       `  the shot, in motion: ${withinBeat} frame pairs inside a beat; worst trackside drift ` +
@@ -1068,6 +1187,20 @@ export async function slideRider(
     );
   }
 
+  // **She comes off the end into the balls in a shot of the pit, not of her
+  // hat.** See LANDING_HEAD_SPAN.
+  if (landingFrames === 0) {
+    voids.push('no frame after the mouth was rastered on a trackside camera, so the landing shot was never measured');
+  } else if (landingWorstShare > LANDING_HEAD_SPAN) {
+    decisions.push(
+      `her head reaches across ${(landingWorstShare * 100).toFixed(0)}% of the landing shot ` +
+        `${landingWorstFrame} frames after she left the mouth — the trackside eye is ` +
+        `${landingWorstReach.toFixed(2)} m from it, against at most ` +
+        `${(LANDING_HEAD_SPAN * 100).toFixed(0)}% (${landingFrames} frames rastered). The eye that ` +
+        'holds on her landing is stood over where she stops: `LANDING_EYE_CLEARANCE` in `slide/cameras.ts`',
+    );
+  }
+
   // **The chase is held to a different question, on purpose.** It may be all head
   // — that is the shape of a rider lying feet-first with a lens behind her, and
   // demanding body pixels here would fail correct behaviour. What it may not be
@@ -1104,6 +1237,21 @@ export async function slideRider(
     complaints.push(
       `the child's head reached ${worstHeadOffChute.toFixed(2)} m from the chute against ` +
         `${ON_CHUTE.toFixed(2)} m of trough — she is lying across the slide, not along it`,
+    );
+  }
+  if (!ridingNow && !(handBackStep <= HAND_BACK_STEP && worstGetUpStep <= HAND_BACK_STEP)) {
+    complaints.push(
+      `her head moved ${handBackStep.toFixed(3)} m the frame the slide let her go and up to ` +
+        `${worstGetUpStep.toFixed(3)} m a frame while she got up, against ${HAND_BACK_STEP} m — she ` +
+        'is snapped to her feet rather than getting up from where she lay in the balls (Jim: ' +
+        '"she just appears at the bottom of the slide")',
+    );
+  }
+  if (!ridingNow && !(standsUp > Math.cos((5 * Math.PI) / 180))) {
+    complaints.push(
+      `${(1.5).toFixed(1)} s after the slide let her go she is ` +
+        `${(Math.acos(Math.max(-1, Math.min(1, standsUp))) * (180 / Math.PI)).toFixed(1)}° off upright — ` +
+        'she never finished getting up',
     );
   }
   if (worstSeatGap > ON_CHUTE) {

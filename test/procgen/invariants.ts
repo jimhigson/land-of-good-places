@@ -131,6 +131,7 @@ import {
   gradientAtParkRadius,
   parkRadiusForGradient,
   TERRAIN_HEIGHT_SCALE,
+  BALL_PIT_COUNT,
 } from '../../src/core/constants.ts';
 import {
   ENTRANCE_GATE_HALF_WIDTH,
@@ -209,7 +210,7 @@ import { TRAIN_MIN_TURN_RADIUS } from '../../src/world/train/turning.ts';
 // exactly this reason, so importing it here cannot fix the park's seed before
 // the harness sets `LGP_SEED`.
 import { LANDING_DROP, SLIDE_LANDING_RUN, riderClearanceFromChute } from '../../src/world/slide/landing.ts';
-import { BALL_PIT_DEPTH, BALL_PIT_WALL_FOOT_RADIUS } from '../../src/world/building/ballPitSize.ts';
+import { BALL_PIT_DEPTH, BALL_PIT_WALL_FOOT_RADIUS, ballPitInsideAt } from '../../src/world/building/ballPitSize.ts';
 // `railRace/trestleGeometry.ts` rather than `railRace/track.ts`, for the reason
 // the train imports give above: `track.ts` reaches `parkLayout.ts`, and a static
 // import of that into `test/` fixes the park's seed before the harness sets
@@ -2214,6 +2215,155 @@ const theBallPitFloorStaysUnderTheLawn: Invariant = (facts) => {
 };
 
 /**
+ * **The ball pit opens four balls deep in the middle, heaped into a dome, and
+ * every ball of it lies in the open** — inside the bowl, clear of every other
+ * ball, and inside nothing else that is solid. Jim, 14 December 2026, on #909's
+ * preview: *"the ball pit also needs to be like 4 balls deep … make the ball
+ * initial positions start as domed"*.
+ *
+ * Measured on the heap the built park opens with, in the pit's own frame:
+ *
+ * - **Four deep**: the top of the highest ball within 2 m of the middle stands
+ *   at least four layers of balls over the floor, each in the hollows of the
+ *   one under it — the least four layers can stand, `2r + 3·2r·√(2/3)`, to
+ *   a millimetre (a heap exactly four deep reads back a hair either side of
+ *   it through the pit's frame). The ball's size is read off the drawn ball,
+ *   the floor off the pit's floor solid (a ray straight down the middle).
+ * - **Domed**: that top is at least a ball higher than the highest ball over
+ *   the last metre and a half of the floor, by the bowl's slope.
+ * - **At rest as laid**: every ball off the floor sits on three balls under
+ *   it, each touching it to a millimetre, its middle over their triangle. A
+ *   heap that is not at rest slumps as soon as the engine steps it: laid by
+ *   dropping balls where they first touched, it fell from 2.1 m to 1.6 m in
+ *   its first five seconds. Its control on every run: the same heap with
+ *   every ball off the floor lifted 2 mm must be found loose, ball for ball.
+ *   That the heap then lies still in the engine is `check:ball-pit`.
+ * - **In the open**: no two balls closer than a ball across (1 mm given), none
+ *   out of the bowl (`ballsAway`), and none inside a solid that stands still
+ *   other than the bowl's own floor and wall — the giant slide's chute comes in
+ *   low over the balls, and a ball laid inside a solid is thrown out at the
+ *   first touch (`BallPit.fitToWorld`, which lays the heap clear of them).
+ *
+ * The last clause carries its own control on every run: the same heap laid
+ * without the world to keep clear of (a fresh `BallPit`, put where the park's
+ * stands) is measured against the same solids. Where that finds none, the
+ * clause asserts nothing on this park, and says so.
+ */
+const theBallPitHeapIsDeepDomedAndClear: Invariant = (facts) => {
+  const physics = facts.world.physics;
+  physics.flush();
+  const R = physics.R;
+  const pit = facts.world.building.ballPit;
+  pit.group.updateWorldMatrix(true, true);
+  const toWorld = pit.group.matrixWorld.clone();
+  const toLocal = toWorld.clone().invert();
+  const drawn = pit.group.children.find((child): child is InstancedMesh => child instanceof InstancedMesh);
+  const geometry = drawn?.geometry as { parameters?: { radius?: number } } | undefined;
+  const r = geometry?.parameters?.radius ?? Number.NaN;
+  if (!(r > 0)) return [`the ball pit draws no ball whose size could be read (${r})`];
+  // The floor: straight down the middle onto the pit's floor solid.
+  const up = new Vector3(0, 1, 0).transformDirection(toWorld); // flat-ok: the pit group's own up, turned onto the sphere by its matrix
+  const middle = new Vector3(0, 3, 0).applyMatrix4(toWorld); // flat-ok: 3 m over the grass at the pit's middle, in its own frame
+  const hit = physics.world.castRay(
+    new R.Ray(middle, up.clone().negate()), 10, true, R.QueryFilterFlags.EXCLUDE_SENSORS, undefined, undefined, undefined,
+    (c) => physics.infoOf(c)?.what === 'ball pit floor',
+  );
+  if (!hit) return ['the ball pit has no floor straight down its middle to measure the heap from'];
+  const floorY = 3 - hit.timeOfImpact;
+
+  const balls: Vector3[] = [];
+  for (let i = 0; i < BALL_PIT_COUNT; i += 1) balls.push(pit.ballPosition(i, new Vector3()).applyMatrix4(toLocal));
+  const out = (p: Vector3): number => Math.hypot(p.x, p.z);
+  const topWithin = (from: number, to: number): number =>
+    Math.max(...balls.filter((p) => out(p) >= from && out(p) < to).map((p) => p.y + r - floorY));
+  const layer = 2 * r * Math.sqrt(2 / 3);
+  const fourDeep = 2 * r + 3 * layer;
+  const floorEdge = Math.max(...balls.map(out));
+  const middleTop = topWithin(0, 2);
+  const edgeTop = topWithin(floorEdge - 1.5, floorEdge + 1);
+
+  let closest = Number.POSITIVE_INFINITY;
+  for (let i = 0; i < balls.length; i += 1) {
+    for (let j = i + 1; j < balls.length; j += 1) closest = Math.min(closest, balls[i]!.distanceTo(balls[j]!));
+  }
+
+  // Inside anything that stands still but the bowl.
+  const shape = new R.Ball(r - 0.001);
+  const still = { x: 0, y: 0, z: 0, w: 1 };
+  const flags = R.QueryFilterFlags.EXCLUDE_DYNAMIC | R.QueryFilterFlags.EXCLUDE_KINEMATIC | R.QueryFilterFlags.EXCLUDE_SENSORS;
+  const notTheBowl = (c: Collider): boolean => !/^ball pit (floor|wall)$/.test(physics.infoOf(c)?.what ?? '');
+  const inside = (local: Vector3): string | null => {
+    const at = local.clone().applyMatrix4(toWorld);
+    const c = physics.world.intersectionWithShape(at, still, shape, flags, undefined, undefined, undefined, notTheBowl);
+    return c ? physics.infoOf(c)?.what ?? '?' : null;
+  };
+  const buried = balls.map(inside).filter((what): what is string => what !== null);
+
+  // **At rest as laid**: every ball off the floor sits on three balls under
+  // it, each touching it (to a millimetre), its middle over their triangle —
+  // or the physics rolls it off and the heap slumps (a heap laid by dropping
+  // balls where they first touched fell from 2.1 m to 1.6 m in five seconds).
+  const restsOnThree = (p: Vector3, heap: readonly Vector3[]): boolean => {
+    const under = heap.filter((q) => q !== p && q.y < p.y - 0.01 && Math.abs(q.distanceTo(p) - 2 * r) <= 0.001);
+    const side = (m: Vector3, n: Vector3): number => (n.x - m.x) * (p.z - m.z) - (n.z - m.z) * (p.x - m.x);
+    for (let a = 0; a < under.length; a += 1) {
+      for (let b = a + 1; b < under.length; b += 1) {
+        for (let c = b + 1; c < under.length; c += 1) {
+          const s1 = side(under[a]!, under[b]!);
+          const s2 = side(under[b]!, under[c]!);
+          const s3 = side(under[c]!, under[a]!);
+          if ((s1 >= 0 && s2 >= 0 && s3 >= 0) || (s1 <= 0 && s2 <= 0 && s3 <= 0)) return true;
+        }
+      }
+    }
+    return false;
+  };
+  const offFloor = balls.filter((p) => p.y - floorY - r >= 0.01);
+  const offTheFloor = offFloor.length;
+  const loose = offFloor.filter((p) => !restsOnThree(p, balls)).length;
+  // Its control: each ball off the floor, on its own, lifted 2 mm off what
+  // it rests on. Every one must be found loose, or the instrument cannot see
+  // a ball resting on nothing.
+  const looseLifted = offFloor.filter((p) => !restsOnThree(p.clone().setY(p.y + 0.002), balls.filter((q) => q !== p))).length;
+
+  // The control: the same heap, laid with no world to keep clear of.
+  const unfitted = new (pit.constructor as new () => typeof pit)();
+  let unfittedBuried = 0;
+  const into = new Set<string>();
+  for (let i = 0; i < BALL_PIT_COUNT; i += 1) {
+    const what = inside(unfitted.ballPosition(i, new Vector3()));
+    if (what !== null) {
+      unfittedBuried += 1;
+      into.add(what);
+    }
+  }
+
+  process.stderr.write(
+    `  theBallPitHeapIsDeepDomedAndClear: seed ${facts.seed}, ${BALL_PIT_COUNT} balls ${r.toFixed(2)} m round; ` +
+      `heap ${middleTop.toFixed(2)} m over the floor in the middle (four deep is ${fourDeep.toFixed(2)}), ` +
+      `${edgeTop.toFixed(2)} m by the slope; closest two ${closest.toFixed(4)} m apart; ${pit.ballsAway} out of the bowl; ` +
+      `${buried.length} in a solid (laid without the world, ${unfittedBuried}${into.size > 0 ? `, in ${[...into].join(', ')}` : ''}` +
+      `${unfittedBuried === 0 ? ': the clause asserts nothing on this park' : ''}); ` +
+      `${loose} of the ${offTheFloor} off the floor not resting on three balls (lifted 2 mm, ${looseLifted})\n`,
+  );
+  const complaints: string[] = [];
+  if (!(middleTop >= fourDeep - 0.001)) {
+    complaints.push(`the ball pit's heap stands ${middleTop.toFixed(2)} m over the floor in the middle, under the ${fourDeep.toFixed(2)} m of four layers of balls`);
+  }
+  if (!(middleTop - edgeTop >= 2 * r)) {
+    complaints.push(
+      `the ball pit's heap is not a dome: ${middleTop.toFixed(2)} m in the middle and ${edgeTop.toFixed(2)} m by the slope, less than a ball (${(2 * r).toFixed(2)} m) apart`,
+    );
+  }
+  if (!(closest >= 2 * r - 0.001)) complaints.push(`two of the ball pit's balls start ${closest.toFixed(4)} m apart, inside each other (a ball is ${(2 * r).toFixed(2)} m across)`);
+  if (pit.ballsAway !== 0) complaints.push(`${pit.ballsAway} of the ball pit's balls start out of the bowl`);
+  if (buried.length > 0) complaints.push(`${buried.length} of the ball pit's balls start inside a solid: ${[...new Set(buried)].join(', ')}`);
+  if (loose > 0) complaints.push(`${loose} of the ball pit's ${offTheFloor} balls off the floor do not rest on three balls under them: the heap is not at rest as laid`);
+  if (looseLifted !== offTheFloor) complaints.push(`the ball pit's rest test found ${looseLifted} of ${offTheFloor} balls lifted 2 mm off their rest loose: it cannot see a ball resting on nothing`);
+  return complaints;
+};
+
+/**
  * **The giant slide's mouth has room ahead of it for her to stop in the balls.**
  *
  * Once she flies out of the chute's mouth, the balls and the padded floor
@@ -2257,6 +2407,55 @@ const theSlideMouthHasRoomToLand: Invariant = (facts) => {
           `to ${inTheBalls.toFixed(2)} m out — she needs ${SLIDE_LANDING_RUN} m to stop in the balls`,
       ]
     : [];
+};
+
+/**
+ * **The giant slide runs out onto the ball pit's floor**, so from the floor
+ * she walks onto it and up it with no jump (Jim, 14 December 2026: *"the
+ * slide should end at ground level, equal to the height of the ball pit
+ * floor, so walking up it doesn't need a jump onto it first"*). The pit's
+ * floor, not the grass: it is `BALL_PIT_DEPTH` under it, and it is what she
+ * stands on in the pit.
+ *
+ * 1. The built chute's lip — its trough's floor at the mouth — stands over
+ *    the pit's floor, along the pit's up, by no more than her step
+ *    (`BUILDING_STEP_UP`), and not under it. The solved mouth stood 1.26-1.31
+ *    m over it on every park.
+ * 2. Coming down to it, every vertex of the drawn trough over the bowl's
+ *    sloping inside or the rim stands over them (`slide/runOut.ts` lays it
+ *    5 cm clear), and every one within 3 m outside the rim stands over the
+ *    lawn. How many it measured is said on every run.
+ *
+ * Measured off the built chute (`parkFacts`' `slideLanding`), never off the
+ * run-out's own numbers.
+ */
+const theSlideRunsOutOnThePitFloor: Invariant = (facts) => {
+  const { pitX, pitZ, lip, overBowl } = facts.slideLanding;
+  if (![pitX, pitZ, ...lip].every(Number.isFinite)) {
+    return [`the slide's lip could not be measured: pit (${pitX}, ${pitZ}), lip (${lip.join(', ')})`];
+  }
+  const foot = new Vector3(pitX, terrainHeight(pitX, pitZ), pitZ);
+  const up = upAt(foot.x, foot.y, foot.z);
+  const overFloor = new Vector3(...lip).sub(foot).dot(up) + BALL_PIT_DEPTH;
+  process.stderr.write(
+    `  theSlideRunsOutOnThePitFloor: seed ${facts.seed}, the lip ${overFloor.toFixed(3)} m over the pit's floor (0 to ${BUILDING_STEP_UP}); ` +
+      `the trough over the bowl's slope and rim ${overBowl.count === 0 ? 'nowhere: that clause asserts nothing on this park' : `at ${overBowl.count} vertices, the least ${overBowl.least.toFixed(3)} m over them`}; ` +
+      `over the lawn within 3 m of the rim ${overBowl.lawnCount === 0 ? 'nowhere' : `at ${overBowl.lawnCount}, the least ${overBowl.lawnLeast.toFixed(3)} m`}\n`,
+  );
+  const complaints: string[] = [];
+  if (!(overFloor >= 0 && overFloor <= BUILDING_STEP_UP)) {
+    complaints.push(
+      `the ginormous slide's lip stands ${overFloor.toFixed(2)} m over the ball pit's floor: ` +
+        (overFloor > BUILDING_STEP_UP ? `higher than she steps (${BUILDING_STEP_UP} m), so she cannot walk onto it from the pit` : 'under it'),
+    );
+  }
+  if (overBowl.count > 0 && !(overBowl.least >= 0)) {
+    complaints.push(`the ginormous slide's trough passes ${overBowl.least.toFixed(3)} m over the ball pit's rim or sloping inside at ${fmt(overBowl.at)}: through it`);
+  }
+  if (overBowl.lawnCount > 0 && !(overBowl.lawnLeast >= 0)) {
+    complaints.push(`the ginormous slide's trough goes ${(-overBowl.lawnLeast).toFixed(3)} m into the lawn within 3 m of the ball pit's rim`);
+  }
+  return complaints;
 };
 
 /**
@@ -5270,12 +5469,33 @@ const theGinormousSlideIsRideable: Invariant = (facts) => {
   // (`altitudeAt`), at every built sample. Nothing asked this, and seed 326's
   // chute ran 0.48 m under the grass 8 m before the pit; a faster search then
   // found routes on seeds 11 and 24 that went 1.47 m and 0.06 m under.
+  //
+  // Over the ball pit the ground is the pit's inside, not the grass: since 14
+  // December 2026 the chute runs out onto its floor, 0.55 m under the lawn
+  // (`slide/runOut.ts`), and measured against the grass every park's last
+  // metres read as buried (0.49 m on park 2) while standing on the floor. So
+  // there it is measured against the floor and the bowl's sloping inside
+  // (`ballPitInsideAt`), along the pit's own up.
   {
+    const pitPlot = facts.plots.find((plot) => plot.id === 'ballPit');
+    const pitFoot = pitPlot ? new Vector3(pitPlot.x, terrainHeight(pitPlot.x, pitPlot.z), pitPlot.z) : null;
+    const pitUp = pitFoot ? upAt(pitFoot.x, pitFoot.y, pitFoot.z) : null;
+    const offset = new Vector3();
+    /** How far over the ground under it a point is: the pit's inside where it is over that, the grass elsewhere. */
+    const overGround = (point: readonly [number, number, number]): number => {
+      if (pitFoot && pitUp) {
+        offset.set(point[0], point[1], point[2]).sub(pitFoot);
+        const h = offset.dot(pitUp);
+        const inside = ballPitInsideAt(offset.addScaledVector(pitUp, -h).length());
+        if (Number.isFinite(inside)) return h + BALL_PIT_DEPTH - inside;
+      }
+      return altitudeAt(point[0], point[1], point[2]);
+    };
     let deepest = 0;
     let deepestAt: readonly [number, number, number] = first;
     let buried = 0;
     for (const point of chute) {
-      const underside = altitudeAt(point[0], point[1], point[2]) - facts.chuteEnvelope.below;
+      const underside = overGround(point) - facts.chuteEnvelope.below;
       if (underside < 0) buried += 1;
       if (underside < deepest) {
         deepest = underside;
@@ -5285,7 +5505,7 @@ const theGinormousSlideIsRideable: Invariant = (facts) => {
     if (buried > 0) {
       complaints.push(
         `the ginormous slide runs into the ground: ${buried} of ${chute.length} samples have ` +
-          `the trough's underside below the grass, deepest ${(-deepest).toFixed(2)} m at ` +
+          `the trough's underside below the grass (or, over the ball pit, its inside), deepest ${(-deepest).toFixed(2)} m at ` +
           `(${deepestAt[0].toFixed(1)}, ${deepestAt[1].toFixed(1)}, ${deepestAt[2].toFixed(1)})`,
       );
     }
@@ -14691,7 +14911,9 @@ const INVARIANTS: readonly (readonly [string, Invariant])[] = [
   ['no drawn paving lies under a building, a booth or the boundary wall', noDrawnPavingUnderASolid],
   ['no drawn paving runs into the ball pit', pavingKeepsOutOfTheBallPit],
   ["the ball pit's floor stays under the lawn round it", theBallPitFloorStaysUnderTheLawn],
+  ['the ball pit opens four balls deep, domed, at rest, every ball in the open', theBallPitHeapIsDeepDomedAndClear],
   ["the giant slide's mouth has room ahead of it to land in the balls", theSlideMouthHasRoomToLand],
+  ["the giant slide runs out onto the ball pit's floor, a step from it", theSlideRunsOutOnThePitFloor],
   ['no drawn paving lies outside the park', noDrawnPavingOutsideThePark],
   ["no drawn paving lies inside the railway's fences unless a bridge carries it", noDrawnPavingInTheRailCorridor],
   ["every keychain keyring's stand point is standable and reachable", keychainStallStandIsUsable],

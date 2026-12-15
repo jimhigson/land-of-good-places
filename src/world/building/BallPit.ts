@@ -25,10 +25,11 @@ import {
   BALL_PIT_RIM_TUBE,
   BALL_PIT_WALL_FOOT_RADIUS,
   BALL_PIT_WALL_HEIGHT,
+  BALL_PIT_WALL_INNER_FOOT_RADIUS,
   BALL_PIT_WALL_SIDES,
   BALL_PIT_WALL_TOP_RADIUS,
 } from './ballPitSize';
-import { LOOSE_GROUPS, type Physics, type RigidBody } from '../../physics/Physics';
+import { LOOSE_GROUPS, type Collider, type Physics, type RigidBody } from '../../physics/Physics';
 import { colliderFor, drawnPieces } from '../../physics/solids';
 import type { Player } from '../../entities/Player';
 
@@ -40,7 +41,7 @@ function receiveOnly(mesh: Mesh): Mesh {
 }
 
 /** How big a ball is, metres: about the size of her head. */
-const BALL_RADIUS = 0.28;
+export const BALL_RADIUS = 0.28;
 
 /**
  * **A ball, as the physics has it: a hollow plastic ball.** Light, so anything
@@ -78,10 +79,24 @@ const FLOOR_Y = -BALL_PIT_DEPTH;
  */
 const RIM_TUBE_SIDES = 12;
 
+/**
+ * **How many frames a pile laid by hand stays awake** before it is put to
+ * sleep ({@link BallPit.restAll}): {@link BallPit.update} runs before the
+ * frame's step, so the second update after the lay is the first that comes
+ * after a step.
+ */
+const REST_AFTER_UPDATES = 2;
 /** How many spots a ball going home tries before it settles into the lowest. */
 const PILE_TRIES = 16;
-/** How far each ball of the spawned layer sits off its lattice point, at most, metres: the lattice leaves room for it, so no two touch. */
-const PILE_JITTER = 0.02;
+/**
+ * **The share of the first layer's points left empty** out towards the
+ * floor's edge (past {@link PILE_HOLES_FROM}), so the pit reads as balls and
+ * not as a grid; and no ball of the heap leans on a ball beside a gap
+ * ({@link layPile}).
+ */
+const PILE_HOLES = 1 / 8;
+/** How far out the first layer may have gaps, metres: the heap stands inside it. */
+const PILE_HOLES_FROM = 5.5;
 /** How far inside the wall the spawned pile keeps, metres: never touching it. */
 const PILE_WALL_GAP = 0.03;
 /** The spawned pile's seed. */
@@ -122,6 +137,64 @@ const COLOURS = [
 const _v = /* @__PURE__ */ new Vector3();
 const _q = /* @__PURE__ */ new Quaternion();
 const _down = /* @__PURE__ */ new Vector3();
+const _sum = /* @__PURE__ */ new Vector3();
+const _up = /* @__PURE__ */ new Vector3();
+const _ahead = /* @__PURE__ */ new Vector3();
+const _right = /* @__PURE__ */ new Vector3();
+/** Standing still, for a ball put down by hand. */
+const _zero = { x: 0, y: 0, z: 0 };
+/** Her feet, in the pit's frame, for the kick being asked about. */
+const _kickFeet = /* @__PURE__ */ new Vector3();
+/** Her forward, level in the pit's frame, for the kick being asked about. */
+const _kickDir = /* @__PURE__ */ new Vector3();
+
+/**
+ * **A kick** (Jim, 14 December 2026: *"while in the ball pit with balls in
+ * front, the action label should be 'kick balls' and pressing this should
+ * send them flying too"*): which balls it reaches, as a fan in front of her
+ * in the pit's frame — from just ahead of her feet to {@link KICK_REACH}
+ * along her facing, {@link KICK_HALF_WIDTH_NEAR} either side at her toes
+ * widening to {@link KICK_HALF_WIDTH_FAR} at the far end, and up to
+ * {@link KICK_HIGH} over her feet, which is the whole heap: kicked from
+ * inside it, a ball with balls on top of it goes nowhere unless they go too.
+ *
+ * **A spray, not a shove.** The first kick sent the 43 balls of a box 1.8 m
+ * long each at its own random speed, the nearest hardest: the ones behind ran
+ * into the ones in front, the front ones into the heap, and half a metre on
+ * they had stopped. From the game's camera that read as a ring round her and
+ * a handful of balls lifting, and the coordinator said so. So every ball now
+ * leaves at the speed of where it lay, a field that only ever spreads out:
+ * the further along, the faster along ({@link KICK_ALONG_NEAR} to
+ * {@link KICK_ALONG_FAR}); the higher in the heap, the faster up
+ * ({@link KICK_LIFT_LOW} to {@link KICK_LIFT_HIGH}, from
+ * {@link KICK_COLUMN_FOOT} under her feet to {@link KICK_COLUMN} over that);
+ * the further aside, the faster aside ({@link KICK_FAN} at the fan's edge).
+ * No ball is then catching up with another, so they leave as a fountain and
+ * only {@link KICK_JITTER} of scatter keeps it from looking drilled.
+ *
+ * Measured with her 3 m from the middle facing it (parks 2 and 5, then park
+ * 9 with the slide's legs in the pit): 144, 151 and 110 balls kicked, 105,
+ * 113 and 70 of them higher than the top of her hat, and in 8 or 9 of the
+ * first 10 tenths of a second 20 or more were up there at once; they come
+ * down a median 1.1-1.6 m and a tenth of them over 5.0-6.4 m from where they
+ * lay, a few over the rim. From
+ * the rim facing in, uphill into the dome, 57 still go over her head; from
+ * the middle facing out, 34 of 140 go over the rim and come home later
+ * ({@link update}). `check:ball-pit` holds the count over her head.
+ */
+const KICK_NEAR = 0.1;
+const KICK_REACH = 3.5;
+const KICK_HALF_WIDTH_NEAR = 0.8;
+const KICK_HALF_WIDTH_FAR = 2.5;
+const KICK_HIGH = 3;
+const KICK_ALONG_NEAR = 3;
+const KICK_ALONG_FAR = 7;
+const KICK_LIFT_LOW = 7;
+const KICK_LIFT_HIGH = 13;
+const KICK_COLUMN_FOOT = -0.3;
+const KICK_COLUMN = 1.8;
+const KICK_FAN = 2.5;
+const KICK_JITTER = 0.15;
 
 /**
  * The pit of balls the ginormous slide lands in.
@@ -158,7 +231,15 @@ export class BallPit {
   private readonly away = new Uint8Array(BALL_PIT_COUNT);
   private awayCount = 0;
   private physics: Physics | null = null;
+  /** The bowl's own solids, its floor and its wall: what a ball is laid against, not kept out of ({@link fitToWorld}). */
+  private readonly bowl: Collider[] = [];
+  /** How many times {@link update} has run: the frames since the park opened. */
+  private updates = 0;
+  /** The {@link update} at which the whole pile is put to sleep ({@link restAll}); 0 for none due. */
+  private restAt = 0;
   private bodies: RigidBody[] = [];
+  /** How many kicks there have been: each one's scatter is its own, and the same on every run ({@link kick}). */
+  private kicks = 0;
   /** Body handle to ball index, for the bodies the engine says are awake. */
   private readonly ballOf = new Map<number, number>();
   /** From the world into the group's own frame, and back: the anchor never moves. */
@@ -240,10 +321,9 @@ export class BallPit {
     }
     for (const wedge of this.wedges) if (wedge.instanceColor) wedge.instanceColor.needsUpdate = true;
 
-    // The pile as it lies when the park opens: one layer on the floor
-    // (`layPile`), so it is already at rest — its bodies are made asleep and
-    // nothing settles at boot. Then numbered by where they lie, so each
-    // patch's balls lie together.
+    // The pile as it lies when the park opens: a dome, stacked the way balls
+    // stack (`layPile`), so it is at rest as laid and nothing settles at boot.
+    // Then numbered by where they lie, so each patch's balls lie together.
     layPile(this.local, BALL_RADIUS, PILE_SEED);
     byPatch(this.local, WEDGE_BALLS * RING_SECTORS);
     const matrix = new Matrix4();
@@ -278,16 +358,31 @@ export class BallPit {
     // ball on a hull is a fraction of the work of a ball on a triangle mesh.
     const floor = colliderFor(R, drawnPieces(this.floor), 'hull');
     if (floor) {
-      physics.addStatic(
-        floor.setFriction(FLOOR_GRIP).setFrictionCombineRule(R.CoefficientCombineRule.Max),
-        'ball pit floor',
+      this.bowl.push(
+        physics.addStatic(
+          floor.setFriction(FLOOR_GRIP).setFrictionCombineRule(R.CoefficientCombineRule.Max),
+          'ball pit floor',
+        ),
       );
     }
     // The wall and its rim, exactly as high as they are drawn, and solid to
     // everyone: the balls are kept in by them and go over them if thrown hard
     // enough, and a child steps over them ({@link BALL_PIT_RIM_TOP}).
-    const wall = colliderFor(R, drawnPieces([this.wall, this.rim]), 'mesh');
-    if (wall) physics.addStatic(wall, 'ball pit wall');
+    //
+    // Closed underneath (`wallUnderside`), so it is a solid with an inside,
+    // as drawn. The drawing leaves its underside out because nobody can see
+    // it — it lies on the floor's top, and drawing it there would be two faces
+    // in one plane — but a shell open along its foot is not the thing drawn:
+    // a line run in under its foot met the back of its sloping inside as if
+    // that were its outside. That was `check:collider-fit` on park 1,
+    // reading the wall 0.17 m off its drawing where collider and drawing
+    // agree to the millimetre on every line across them.
+    const wall = colliderFor(
+      R,
+      [...drawnPieces([this.wall, this.rim]), { geometry: wallUnderside(), matrix: this.wall.matrixWorld.clone() }],
+      'mesh',
+    );
+    if (wall) this.bowl.push(physics.addStatic(wall, 'ball pit wall'));
 
     // Down, in the world: the pit's own. A ball never gets far enough from it
     // for the planet's down to have turned by a degree.
@@ -309,15 +404,234 @@ export class BallPit {
       // The planet's pull: a steady force, set once. Rapier keeps a force
       // until it is reset, and a force does not keep a body awake.
       body.addForce(pull, false);
-      body.sleep();
       this.bodies.push(body);
       this.ballOf.set(body.handle, i);
     }
+    this.restAll();
   }
 
   /** Hands the pit the player: how far she is decides when strays go home. */
   attachPlayer(player: Player): void {
     this.player = player;
+  }
+
+  /**
+   * **Lays the opening heap again, clear of every other solid in the park**,
+   * once the park's solids are built (`World`, after it builds them): the
+   * ginormous slide's chute comes in over the balls, low at its mouth, and a
+   * heap four balls deep would stand through it there — a ball laid inside a
+   * solid is thrown out of it at the first touch. So the same lay, from the
+   * same seed, leaves out every spot where a ball would meet something that
+   * stands still other than the bowl itself; the balls go elsewhere on the heap.
+   */
+  fitToWorld(): void {
+    const physics = this.physics;
+    if (!physics) return;
+    const R = physics.R;
+    const ball = new R.Ball(BALL_RADIUS);
+    const still = { x: 0, y: 0, z: 0, w: 1 };
+    const flags =
+      R.QueryFilterFlags.EXCLUDE_DYNAMIC | R.QueryFilterFlags.EXCLUDE_KINEMATIC | R.QueryFilterFlags.EXCLUDE_SENSORS;
+    const notTheBowl = (collider: Collider): boolean => !this.bowl.includes(collider);
+    const blocked = (x: number, y: number, z: number): boolean => {
+      _v.set(x, y, z).applyMatrix4(this.toWorld);
+      return physics.world.intersectionWithShape(_v, still, ball, flags, undefined, undefined, undefined, notTheBowl) !== null;
+    };
+    layPile(this.local, BALL_RADIUS, PILE_SEED, blocked);
+    byPatch(this.local, WEDGE_BALLS * RING_SECTORS);
+    // Moved, and stopped: the step that built the park's solids found the
+    // balls laid inside them and threw them out, and a ball moved on with
+    // that speed knocked the whole heap down (parks 0, 5 and 9, where the
+    // slide's legs stand in the pit: every ball moved, the furthest 1.5 m).
+    for (let i = 0; i < BALL_PIT_COUNT; i += 1) {
+      const body = this.bodies[i]!;
+      body.setTranslation(this.worldOf(i, _v), true);
+      body.setLinvel(_zero, true);
+      body.setAngvel(_zero, true);
+    }
+    // Put down by hand, so the queries' tree is rebuilt now rather than at the
+    // next step (`Physics.notePlaced`). Left stale, it was not only the balls
+    // that went missing: every question asked of the park before its first
+    // step lost solids nowhere near the pit — check:collider-fit found 8708
+    // fewer sides of the park's solids, and boundary pillars 0.42 m off.
+    //
+    // That flush is also the heap's one step awake (a microsecond long, and
+    // the balls put back exactly where they lay), which is all the engine
+    // needs to find which balls touch which ({@link restAll}). So the heap
+    // goes to sleep at once, not two frames on: those two frames are stepped at
+    // the frame's own length, and the first frames after a load are the
+    // longest the game has — up to `MAX_STEP`. On a slow machine a heap four
+    // deep stepped that long jostled itself apart: 0.4 m/s on the first step,
+    // balls at 16 m/s within the first second, and the whole pile awake for
+    // ten seconds at its full cost, with nobody near it (Chrome throttled six
+    // times, software GL, park 5).
+    //
+    // Twice. That step put the balls back where they lay by hand
+    // (`Physics.seePlaced`), and the engine takes a body put somewhere in at
+    // its next step and wakes it: asleep after one, the heap was awake again
+    // at the first step of the game (1057 of 1100 balls, park 5). After a
+    // second, there is nothing left for it to take in, and the heap stays
+    // asleep until something touches it.
+    this.sleepHeap(physics);
+    this.restAt = 0;
+    this.moved.fill(1);
+    this.redraw();
+  }
+
+  /**
+   * **Every ball to sleep, so that it stays asleep**: put to sleep, stepped a
+   * microsecond (`Physics.flush`), twice — see {@link fitToWorld} for why
+   * twice. Not put to sleep and left for the frame's own step: on park 10,
+   * after a kick, the strays went home onto the heap and it was put to sleep
+   * two frames on, as it then was ({@link restAll}), and the next step — a
+   * whole frame long — left a ball lying on the floor marked asleep and
+   * falling through the floor (ball 125, 0.28 m over it to 1 m under in 0.7
+   * s); 162 more followed it in the next half second, and the heap was awake
+   * and falling for good (`check:ball-pit` part 3). Stepped a microsecond
+   * straight after, the same heap sleeps and stays where it lay.
+   */
+  private sleepHeap(physics: Physics): void {
+    for (let pass = 0; pass < 2; pass += 1) {
+      physics.notePlaced();
+      physics.flush();
+      this.sleepAll();
+    }
+  }
+
+  private sleepAll(): void {
+    for (const body of this.bodies) body.sleep();
+  }
+
+  /**
+   * **The whole pile to sleep, once the engine has stepped it** — not now.
+   * The engine works out which balls touch which only for balls awake when it
+   * steps: put to sleep where it was laid, a heap had no contacts between its
+   * balls at all, and when it woke every ball off the floor fell through the
+   * ones under it as if they were not there — 48 mm in a tenth of a second —
+   * until the engine caught up and threw them back out. Stepped once awake and
+   * then put to sleep, the same heap wakes and lies still
+   * (`scripts/physics/ball-pit.mts`). Laid at rest, one step moves it nothing.
+   * Put to sleep by {@link sleepHeap}, the way it was laid.
+   */
+  private restAll(): void {
+    this.restAt = this.updates + REST_AFTER_UPDATES;
+  }
+
+  /**
+   * **The balls in front of her that a kick would send flying**: how many,
+   * and the middle of them in the world, into `at`. Wherever she is: in the
+   * pit, on the lawn beside it, or behind one stray on a path (Jim, 14
+   * December 2026: *"should be able to kick balls no matter where they are,
+   * not only while they're in the ball pit area"*). `feet` is where she
+   * stands, `forward` the way she faces.
+   */
+  ballsInFront(feet: Vector3, forward: Vector3, at: Vector3): number {
+    if (!this.inFront(feet, forward)) return 0;
+    let count = 0;
+    _sum.set(0, 0, 0);
+    for (let i = 0; i < BALL_PIT_COUNT; i += 1) {
+      if (!this.kickable(i)) continue;
+      count += 1;
+      _sum.x += this.local[i * 3]!;
+      _sum.y += this.local[i * 3 + 1]!;
+      _sum.z += this.local[i * 3 + 2]!;
+    }
+    if (count > 0) at.copy(_sum.divideScalar(count)).applyMatrix4(this.toWorld);
+    return count;
+  }
+
+  /**
+   * **Kicks the balls in front of her**: every one {@link ballsInFront} counts
+   * is sent flying away from her, up and out across the fan — the higher and
+   * further it lay, the faster — with a little scatter of its own. They are bodies like any other ball, so they fly,
+   * knock others, and go over the rim if they are going fast enough (and
+   * home again later, {@link update}). Returns how many flew.
+   */
+  kick(feet: Vector3, forward: Vector3): number {
+    if (!this.inFront(feet, forward)) return 0;
+    this.kicks += 1;
+    let seed = (PILE_SEED ^ Math.imul(this.kicks, 0x9e3779b1)) >>> 0;
+    const random = (): number => {
+      seed = (seed + 0x6d2b79f5) >>> 0;
+      return mulberry(seed);
+    };
+    // The pit's up and her forward and right across it, in the world.
+    this.group.getWorldQuaternion(_q);
+    const up = _up.set(0, 1, 0).applyQuaternion(_q); // flat-ok: the pit group's own up, turned onto the sphere by its quaternion
+    const ahead = _ahead.set(_kickDir.x, 0, _kickDir.z).applyQuaternion(_q); // flat-ok: her forward in the pit's own frame, turned onto the sphere
+    const right = _right.crossVectors(ahead, up);
+    const jitter = (): number => 1 + KICK_JITTER * (random() * 2 - 1);
+    let kicked = 0;
+    for (let i = 0; i < BALL_PIT_COUNT; i += 1) {
+      if (!this.kickable(i)) continue;
+      const body = this.bodies[i]!;
+      // The field: along with how far along, up with how high, aside with how
+      // far aside — each ball as fast as where it lay, so none catches another.
+      const along = Math.min(1, this.kickAlong / KICK_REACH);
+      const high = Math.min(1, Math.max(0, (this.kickUp - KICK_COLUMN_FOOT) / KICK_COLUMN));
+      const speed = (KICK_ALONG_NEAR + (KICK_ALONG_FAR - KICK_ALONG_NEAR) * along) * jitter();
+      const lift = (KICK_LIFT_LOW + (KICK_LIFT_HIGH - KICK_LIFT_LOW) * high) * jitter();
+      const spread = KICK_FAN * (this.kickAside / this.kickHalf) * jitter();
+      const v = body.linvel();
+      body.setLinvel(
+        {
+          x: v.x + ahead.x * speed + up.x * lift + right.x * spread,
+          y: v.y + ahead.y * speed + up.y * lift + right.y * spread,
+          z: v.z + ahead.z * speed + up.z * lift + right.z * spread,
+        },
+        true,
+      );
+      kicked += 1;
+    }
+    return kicked;
+  }
+
+  /** Where the last ball {@link kickable} asked about lies from her feet, metres: along her forward, to her right, up. */
+  private kickAlong = 0;
+  private kickAside = 0;
+  private kickUp = 0;
+  /** How far either side the fan reaches where that ball lies, metres. */
+  private kickHalf = 1;
+
+  /**
+   * Sets up {@link kickable} for her standing at `feet` facing `forward`:
+   * false only if no ball can be in reach — every ball in the bowl, and her
+   * too far from it for a kick to reach the bowl's edge. Until 14 December it
+   * was false unless she was down in the pit, under its rim, so a ball kicked
+   * over the wall could not be kicked again.
+   */
+  private inFront(feet: Vector3, forward: Vector3): boolean {
+    _kickFeet.copy(feet).applyMatrix4(this.toLocal);
+    if (this.awayCount === 0 && Math.hypot(_kickFeet.x, _kickFeet.z) > BALL_PIT_WALL_FOOT_RADIUS + KICK_REACH + BALL_RADIUS) return false;
+    _kickDir.copy(forward).transformDirection(this.toLocal);
+    const flat = Math.hypot(_kickDir.x, _kickDir.z);
+    if (flat < 1e-6) return false;
+    _kickDir.set(_kickDir.x / flat, 0, _kickDir.z / flat);
+    return true;
+  }
+
+  /**
+   * Whether ball `i` is in front of her, within a kick ({@link inFront}
+   * first): in the bowl or out of it, the same fan. Out on the lawn the
+   * pit's frame is still hers to a degree or so (the planet curves 0.3° a
+   * metre), so the fan is measured in it wherever she is.
+   */
+  private kickable(i: number): boolean {
+    const ox = this.local[i * 3]! - _kickFeet.x;
+    const oy = this.local[i * 3 + 1]! - _kickFeet.y;
+    const oz = this.local[i * 3 + 2]! - _kickFeet.z;
+    if (oy > KICK_HIGH) return false;
+    const along = ox * _kickDir.x + oz * _kickDir.z;
+    if (along < KICK_NEAR || along > KICK_REACH) return false;
+    // Her right, in the pit's frame: her forward crossed with up.
+    const aside = oz * _kickDir.x - ox * _kickDir.z;
+    const half = KICK_HALF_WIDTH_NEAR + (KICK_HALF_WIDTH_FAR - KICK_HALF_WIDTH_NEAR) * (along / KICK_REACH);
+    if (Math.abs(aside) > half) return false;
+    this.kickAlong = along;
+    this.kickAside = aside;
+    this.kickUp = oy;
+    this.kickHalf = half;
+    return true;
   }
 
   /**
@@ -344,16 +658,24 @@ export class BallPit {
     if (!physics) return;
     const drawn = this.drawnSinceUpdate;
     this.drawnSinceUpdate = false;
+    this.updates += 1;
+    if (this.restAt > 0 && this.updates >= this.restAt) {
+      this.restAt = 0;
+      this.sleepHeap(physics);
+    }
 
+    /** Balls in the bowl the engine still has awake: the pile is still moving. */
+    let stirring = 0;
     physics.world.forEachActiveRigidBody((body) => {
       const i = this.ballOf.get(body.handle);
       if (i === undefined) return;
       const p = body.translation();
       this.setLocal(i, _v.set(p.x, p.y, p.z).applyMatrix4(this.toLocal));
       this.moved[Math.floor(i / WEDGE_BALLS)] = 1;
+      if (!this.away[i]) stirring += 1;
     });
 
-    if (this.awayCount > 0 && !drawn && this.farFromHer()) this.bringHome();
+    if (this.awayCount > 0 && !drawn && this.farFromHer()) this.bringHome(stirring === 0);
     if (this.moved.includes(1) && isDrawn(this.group)) this.redraw();
   }
 
@@ -401,8 +723,16 @@ export class BallPit {
   /**
    * Every ball that has left the bowl, put down on the pile near the middle:
    * into the lowest of a few spots, as the pile was laid, so it lands at rest.
+   *
+   * **And the whole pile put to sleep with them only if it was lying still**
+   * (`settle`). Put to sleep while it was still moving, a heap four deep is
+   * stopped mid-tumble, pressed together, and the next touch wakes it into a
+   * blast: on park 4 a child of the crowd waded through it while Eleri rode
+   * the slide, a ball went over the wall, and the pile slept at once with her
+   * 30 m off — 0.4 s later 558 balls had gone through the floor at 26 m/s.
+   * Still moving, the engine is left to settle it and put it to sleep itself.
    */
-  private bringHome(): void {
+  private bringHome(settle: boolean): void {
     let seed = (PILE_SEED + this.awayCount * 7919) >>> 0;
     const random = (): number => {
       seed = (seed + 0x6d2b79f5) >>> 0;
@@ -417,11 +747,12 @@ export class BallPit {
       pile.add(i);
       const body = this.bodies[i]!;
       this.worldOf(i, _v);
-      body.setTranslation(_v, false);
+      body.setTranslation(_v, true);
       body.setLinvel({ x: 0, y: 0, z: 0 }, false);
       body.setAngvel({ x: 0, y: 0, z: 0 }, false);
-      body.sleep();
     }
+    // Awake, it wakes the pile it is put on, for a step: then all of it sleeps ({@link restAll}).
+    if (settle) this.restAll();
     // Written by `update`, once the pit is drawn.
   }
 
@@ -515,9 +846,10 @@ function byPatch(local: Float32Array, inner: number): void {
 
 /**
  * **The bowl's wall, as a solid thing with an inside and an outside**: its
- * inner face the cone from the floor's edge (`BALL_PIT_WALL_FOOT_RADIUS`) in
- * to `BALL_PIT_WALL_TOP_RADIUS` at its top, its outer face upright at the
- * foot's radius — the very polygon the lawn's hole is cut round
+ * inner face the slope from the flat floor's edge
+ * (`BALL_PIT_WALL_INNER_FOOT_RADIUS`) up and out to `BALL_PIT_WALL_TOP_RADIUS`
+ * at its top, which she walks up out of the pit; its outer face upright at the
+ * foot's radius (`BALL_PIT_WALL_FOOT_RADIUS`) — the very polygon the lawn's hole is cut round
  * (`cutRoundHole`, corner for corner), so the lawn meets it along its edge —
  * and a top between them, inside the rim's tube. Its own frame, the floor at
  * y = 0. No underside: it stands on the floor.
@@ -530,21 +862,17 @@ function byPatch(local: Float32Array, inner: number): void {
 function wallGeometry(): BufferGeometry {
   const sides = BALL_PIT_WALL_SIDES;
   const foot = BALL_PIT_WALL_FOOT_RADIUS;
+  const innerFoot = BALL_PIT_WALL_INNER_FOOT_RADIUS;
   const top = BALL_PIT_WALL_TOP_RADIUS;
   const positions: number[] = [];
   const normals: number[] = [];
-  // Corners as `CylinderGeometry` lays them (the first on +Z), so the faces
-  // stand where the cone's did and where the lawn's hole was cut.
-  const at = (r: number, k: number, y: number): [number, number, number] => {
-    const theta = (k / sides) * Math.PI * 2;
-    return [r * Math.sin(theta), y, r * Math.cos(theta)];
-  };
+  const at = wallCorner;
   const radial = (k: number): [number, number] => {
     const theta = (k / sides) * Math.PI * 2;
     return [Math.sin(theta), Math.cos(theta)];
   };
-  // The inner face leans in towards its top: its normal points in, and down by the lean.
-  const lean = (foot - top) / BALL_PIT_WALL_HEIGHT;
+  // The inner face slopes out towards its top: its normal points in, and up by the slope.
+  const lean = (innerFoot - top) / BALL_PIT_WALL_HEIGHT;
   const innerN = (k: number): [number, number, number] => {
     const [x, z] = radial(k);
     const l = Math.hypot(1, lean);
@@ -574,7 +902,7 @@ function wallGeometry(): BufferGeometry {
   };
   for (let k = 0; k < sides; k += 1) {
     const k1 = k + 1;
-    quad([at(foot, k, 0), at(foot, k1, 0), at(top, k1, BALL_PIT_WALL_HEIGHT), at(top, k, BALL_PIT_WALL_HEIGHT)], [innerN(k), innerN(k1), innerN(k1), innerN(k)]);
+    quad([at(innerFoot, k, 0), at(innerFoot, k1, 0), at(top, k1, BALL_PIT_WALL_HEIGHT), at(top, k, BALL_PIT_WALL_HEIGHT)], [innerN(k), innerN(k1), innerN(k1), innerN(k)]);
     quad([at(foot, k, 0), at(foot, k1, 0), at(foot, k1, BALL_PIT_WALL_HEIGHT), at(foot, k, BALL_PIT_WALL_HEIGHT)], [outerN(k), outerN(k1), outerN(k1), outerN(k)]);
     quad([at(top, k, BALL_PIT_WALL_HEIGHT), at(top, k1, BALL_PIT_WALL_HEIGHT), at(foot, k1, BALL_PIT_WALL_HEIGHT), at(foot, k, BALL_PIT_WALL_HEIGHT)], [upN(), upN(), upN(), upN()]);
   }
@@ -585,14 +913,59 @@ function wallGeometry(): BufferGeometry {
   return geometry;
 }
 
-/** The bowl's inner radius at height `y` in the pit's frame: its wall leans in a little towards the top, and the rim is narrower still. */
-function bowlRadiusAt(y: number): number {
-  const along = Math.min(1, Math.max(0, (y - FLOOR_Y) / BALL_PIT_WALL_HEIGHT));
-  // The wall is a polygon: its faces stand at its corners' radius times this.
-  const faces = Math.cos(Math.PI / BALL_PIT_WALL_SIDES);
-  const wall = (BALL_PIT_WALL_FOOT_RADIUS + (BALL_PIT_WALL_TOP_RADIUS - BALL_PIT_WALL_FOOT_RADIUS) * along) * faces;
-  const rimLow = FLOOR_Y + BALL_PIT_WALL_HEIGHT - BALL_PIT_RIM_TUBE;
-  return y + BALL_RADIUS > rimLow ? Math.min(wall, BALL_PIT_RIM_RING - BALL_PIT_RIM_TUBE) : wall;
+/**
+ * A corner of the bowl's wall, in its own frame: `r` from the middle on the
+ * `k`th of {@link BALL_PIT_WALL_SIDES} bearings, `y` over the floor. Laid as
+ * `CylinderGeometry` lays them (the first on +Z), so the faces stand where the
+ * cone's did and where the lawn's hole was cut.
+ */
+function wallCorner(r: number, k: number, y: number): [number, number, number] {
+  const theta = (k / BALL_PIT_WALL_SIDES) * Math.PI * 2;
+  return [r * Math.sin(theta), y, r * Math.cos(theta)];
+}
+
+/**
+ * **The wall's underside**, for its collider only: the ring between its
+ * inner and outer foot ({@link wallGeometry}), on the floor, facing down. Not
+ * drawn: it lies on the floor's top, where nobody can see it and where it
+ * would be a second face in the floor's plane. Index-free, wound to face down.
+ */
+function wallUnderside(): BufferGeometry {
+  const positions: number[] = [];
+  for (let k = 0; k < BALL_PIT_WALL_SIDES; k += 1) {
+    const a = wallCorner(BALL_PIT_WALL_INNER_FOOT_RADIUS, k, 0);
+    const b = wallCorner(BALL_PIT_WALL_INNER_FOOT_RADIUS, k + 1, 0);
+    const c = wallCorner(BALL_PIT_WALL_FOOT_RADIUS, k + 1, 0);
+    const d = wallCorner(BALL_PIT_WALL_FOOT_RADIUS, k, 0);
+    positions.push(...a, ...b, ...c, ...a, ...c, ...d);
+  }
+  const geometry = new BufferGeometry();
+  geometry.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
+  return geometry;
+}
+
+/** The bowl's wall is a polygon: its faces stand at its corners' radius times this. */
+const WALL_FACES = Math.cos(Math.PI / BALL_PIT_WALL_SIDES);
+/** How steep the bowl's inside is, radians from level: from the floor's edge up to the wall's top. */
+const WALL_SLOPE = Math.atan2(
+  BALL_PIT_WALL_HEIGHT,
+  (BALL_PIT_WALL_TOP_RADIUS - BALL_PIT_WALL_INNER_FOOT_RADIUS) * WALL_FACES,
+);
+
+/**
+ * **How far from the middle a ball's centre may be at height `y`** in the
+ * pit's frame, metres, touching nothing of the bowl and {@link PILE_WALL_GAP}
+ * clear of it: clear of its sloping inside, measured square to the slope, and
+ * inside the rim's tube once it is up by the rim. Not the floor: whoever asks
+ * puts it on the floor or on balls.
+ */
+function ballRoomAt(y: number, radius: number): number {
+  const up = y - FLOOR_Y;
+  const slope =
+    BALL_PIT_WALL_INNER_FOOT_RADIUS * WALL_FACES + up / Math.tan(WALL_SLOPE) - radius / Math.sin(WALL_SLOPE);
+  const rimLow = BALL_PIT_WALL_HEIGHT - BALL_PIT_RIM_TUBE;
+  const rim = up + radius > rimLow ? BALL_PIT_RIM_RING - BALL_PIT_RIM_TUBE - radius : Number.POSITIVE_INFINITY;
+  return Math.min(slope, rim) - PILE_WALL_GAP;
 }
 
 /** One number in [0, 1) from a 32-bit state (mulberry32's output step). */
@@ -665,7 +1038,7 @@ class PileGrid {
       const x = Math.cos(angle) * out;
       const z = Math.sin(angle) * out;
       const y = this.restingY(x, z);
-      if (Math.hypot(x, z) > bowlRadiusAt(y) - this.radius - PILE_WALL_GAP) continue;
+      if (out > ballRoomAt(y, this.radius)) continue;
       if (y < best.y) best = { x, y, z };
     }
     // Nowhere inside the bowl at all (it cannot happen with the middle in reach): on top, in the middle.
@@ -674,74 +1047,195 @@ class PileGrid {
   }
 }
 
+/** Whether a ball centred here (the pit's frame) would be inside some other solid of the park. */
+type Blocked = (x: number, y: number, z: number) => boolean;
+
 /**
- * **The pile as the park opens: one layer, packed**, written into `into` in
- * the pit's frame. The balls lie on the floor on a hexagonal lattice, each a
- * little off its point ({@link PILE_JITTER}, which the lattice leaves room
- * for) and the points left empty taken at random, so it reads as a pit of
- * balls and not as a grid. One layer is what the rim holds ({@link BALL_PIT_RIM_TOP}):
- * dropped in at random instead, balls jam with half the floor covered and heap
- * up past a rim this low. Any more than the layer holds are dropped on top,
- * each into the lowest of {@link PILE_TRIES} spots. Every ball rests on the
- * floor or on balls under it, so the pile is at rest from the first frame.
+ * **How far apart the layers of a packed heap lie**, metres: each ball in a
+ * hollow of the three under it.
  */
-function layPile(into: Float32Array, radius: number, seed: number): void {
+const LAYER = BALL_RADIUS * 2 * Math.sqrt(2 / 3);
+/**
+ * **How far in each layer of the opening heap ends from the one under it**,
+ * metres: a dome. Jim, 14 December 2026: *"make the ball initial positions
+ * start as domed, with more on the top than in the middle"*, and *"like 4
+ * balls deep"*. The first layer covers the floor; each one above ends this
+ * much nearer the middle ({@link domeLift}), and how many balls there are
+ * ({@link BALL_PIT_COUNT}) is how high it climbs: 1100 lay four layers in the
+ * middle 2 m, three out to about 4 m and two out to about 5.7 m. A dome
+ * falling away as the square of the distance out (as it first was) spends
+ * the same balls on a wide second and third layer and is three deep in the
+ * middle.
+ */
+const DOME_STEP = 1.8;
+/**
+ * How unevenly the heap's layers end, metres of {@link domeLift}: each spot
+ * gets up to this much more or less, so a layer's edge is ragged and not a
+ * ring.
+ */
+const DOME_RAGGED = 0.6 * LAYER;
+/** The most layers the heap stands, the first included. */
+const PILE_LAYERS = 8;
+
+/** How much a spot `out` metres from the middle is preferred, as height: a layer for every {@link DOME_STEP} in from the floor's edge. */
+function domeLift(out: number): number {
+  return (LAYER * Math.max(0, BALL_PIT_WALL_INNER_FOOT_RADIUS - out)) / DOME_STEP;
+}
+
+/**
+ * **The pile as the park opens: a dome, stacked the way balls stack**,
+ * written into `into` in the pit's frame, every ball clear of the bowl and of
+ * anything `blocked`.
+ *
+ * Every ball is where it would come to rest, so the heap lies as it is laid:
+ * the first layer close-packed on the floor, each ball touching its six
+ * neighbours, and every ball above it in a hollow of three touching balls
+ * under it, layer on layer the way oranges stack (each layer over the hollows
+ * of the one under, `A B C A`). Dropped at random and left where it first
+ * touched, a ball sits on the top of another; the physics rolls it off, and a
+ * heap laid that way fell from 2.1 m to 1.6 m in its first five seconds, every
+ * ball of it awake.
+ *
+ * A layer's spots are taken lowest first, less {@link domeLift} — so the heap
+ * climbs where the dome is highest — with each spot's lift a little off
+ * ({@link DOME_RAGGED}) so a layer's edge is ragged; a spot is taken only once
+ * all three balls it would sit on are there. Some of the first layer's points
+ * are left empty ({@link PILE_HOLES}), and so is a point inside something
+ * else (a slide's leg, a post), but none beside a ball that holds another up:
+ * the ball on top pushes the three under it apart, and one with a gap beside
+ * it would roll into it.
+ */
+function layPile(into: Float32Array, radius: number, seed: number, blocked?: Blocked): void {
   const count = into.length / 3;
   let state = seed >>> 0;
   const random = (): number => {
     state = (state + 0x6d2b79f5) >>> 0;
     return mulberry(state);
   };
-  const y = FLOOR_Y + radius;
-  const points = pileLattice(radius);
-  // Which points are filled: all of them in a random order, the first `count`.
-  for (let i = points.length - 1; i > 0; i -= 1) {
-    const j = Math.floor(random() * (i + 1));
-    [points[i], points[j]] = [points[j]!, points[i]!];
+  const lattice = pileLattice(radius);
+  /** Spots by layer and lattice point; the ball there, or -1 for empty, or -2 for a gap left in the first layer. */
+  const taken = new Map<string, number>();
+  const name = (k: number, i: number, j: number): string => `${k}:${i}:${j}`;
+  let laid = 0;
+  const put = (k: number, i: number, j: number): void => {
+    const at = lattice.at(k, i, j);
+    into[laid * 3] = at.x;
+    into[laid * 3 + 1] = at.y;
+    into[laid * 3 + 2] = at.z;
+    taken.set(name(k, i, j), laid);
+    laid += 1;
+  };
+
+  // The first layer: every point clear of the bowl and of anything blocked,
+  // in a random order, a few left as gaps.
+  const floor = lattice.points(0);
+  for (let n = floor.length - 1; n > 0; n -= 1) {
+    const m = Math.floor(random() * (n + 1));
+    [floor[n], floor[m]] = [floor[m]!, floor[n]!];
   }
-  const layer = Math.min(count, points.length);
-  for (let i = 0; i < layer; i += 1) {
-    const angle = random() * Math.PI * 2;
-    const off = random() * PILE_JITTER;
-    into[i * 3] = points[i]!.x + Math.cos(angle) * off;
-    into[i * 3 + 1] = y;
-    into[i * 3 + 2] = points[i]!.z + Math.sin(angle) * off;
+  for (const { i, j } of floor) {
+    if (laid >= count) break;
+    const at = lattice.at(0, i, j);
+    // A point inside something else is a gap too: a post is thinner than a
+    // ball, and the balls round it could roll in against it.
+    if (blocked?.(at.x, at.y, at.z) || (Math.hypot(at.x, at.z) >= PILE_HOLES_FROM && random() < PILE_HOLES)) {
+      taken.set(name(0, i, j), -2);
+      continue;
+    }
+    put(0, i, j);
   }
-  const pile = new PileGrid(into, layer, radius, () => true);
-  const within = bowlRadiusAt(y) - radius - PILE_WALL_GAP;
-  for (let i = layer; i < count; i += 1) {
-    const spot = pile.lowestSpot(PILE_TRIES, random, within);
-    into[i * 3] = spot.x;
-    into[i * 3 + 1] = spot.y;
-    into[i * 3 + 2] = spot.z;
-    pile.add(i);
+  // A first-layer ball another may lean on: one with no gap left beside it.
+  const firm = (i: number, j: number): boolean => lattice.beside(i, j).every(([a, b]) => taken.get(name(0, a, b)) !== -2);
+
+  // The layers above, spot by spot, lowest under the dome first.
+  const spots: { k: number; i: number; j: number; score: number }[] = [];
+  for (let k = 1; k < PILE_LAYERS; k += 1) {
+    for (const { i, j } of lattice.points(k)) {
+      const at = lattice.at(k, i, j);
+      spots.push({ k, i, j, score: at.y - domeLift(Math.hypot(at.x, at.z)) + (random() - 0.5) * DOME_RAGGED });
+    }
+  }
+  spots.sort((a, b) => a.score - b.score);
+  const held = (k: number, i: number, j: number): boolean =>
+    lattice.under(k, i, j).every(([a, b]) => (taken.get(name(k - 1, a, b)) ?? -1) >= 0 && (k > 1 || firm(a, b)));
+  const done = new Set<number>();
+  while (laid < count) {
+    let took = false;
+    for (let n = 0; n < spots.length && laid < count; n += 1) {
+      if (done.has(n)) continue;
+      const { k, i, j } = spots[n]!;
+      if (!held(k, i, j)) continue;
+      done.add(n);
+      const at = lattice.at(k, i, j);
+      if (blocked?.(at.x, at.y, at.z)) continue;
+      put(k, i, j);
+      took = true;
+      // Lowest first again: this ball may hold up a spot that scores better.
+      break;
+    }
+    if (!took) throw new Error(`BallPit: nowhere in the bowl for ball ${laid} of ${count}`);
   }
 }
 
 /**
- * The opening layer's lattice points, in the pit's frame: a hexagonal lattice
- * of balls `radius` round with room for {@link PILE_JITTER} between them,
- * every point whose ball, moved that far, stays inside the bowl.
+ * **The heap's spots**, in the pit's frame: a close-packed lattice of balls
+ * `radius` round on the floor, and over it each layer's points above the
+ * hollows of the one under, layer `k` a {@link LAYER} higher — only the points
+ * where a ball stands clear of the bowl ({@link ballRoomAt}).
  */
-function pileLattice(radius: number): { x: number; z: number }[] {
-  const within = bowlRadiusAt(FLOOR_Y + radius) - radius - PILE_WALL_GAP - PILE_JITTER;
-  const spacing = radius * 2 + PILE_JITTER * 2;
-  const rowStep = (spacing * Math.sqrt(3)) / 2;
-  const points: { x: number; z: number }[] = [];
-  const rows = Math.floor(within / rowStep);
-  const columns = Math.ceil(within / spacing) + 1;
-  for (let row = -rows; row <= rows; row += 1) {
-    const shift = row % 2 === 0 ? 0 : spacing / 2;
-    for (let column = -columns; column <= columns; column += 1) {
-      const x = column * spacing + shift;
-      const z = row * rowStep;
-      if (Math.hypot(x, z) <= within) points.push({ x, z });
+function pileLattice(radius: number): {
+  at(k: number, i: number, j: number): { x: number; y: number; z: number };
+  points(k: number): { i: number; j: number }[];
+  under(k: number, i: number, j: number): [number, number][];
+  beside(i: number, j: number): [number, number][];
+} {
+  const spacing = radius * 2;
+  // Two steps of the lattice, and a hollow between them: the middle of the
+  // triangle (0, a, b). Layer k sits k hollows along, so A B C A.
+  const ax = spacing;
+  const bx = spacing / 2;
+  const bz = (spacing * Math.sqrt(3)) / 2;
+  const hx = (ax + bx) / 3;
+  const hz = bz / 3;
+  const at = (k: number, i: number, j: number): { x: number; y: number; z: number } => {
+    const shift = k % 3;
+    return { x: i * ax + j * bx + shift * hx, y: FLOOR_Y + radius + k * LAYER, z: j * bz + shift * hz };
+  };
+  const points = (k: number): { i: number; j: number }[] => {
+    const y = FLOOR_Y + radius + k * LAYER;
+    const within = ballRoomAt(y, radius);
+    if (!(within > 0)) return [];
+    const reach = Math.ceil(within / bz) + 2;
+    const found: { i: number; j: number }[] = [];
+    for (let j = -reach; j <= reach; j += 1) {
+      for (let i = -reach * 2; i <= reach * 2; i += 1) {
+        const p = at(k, i, j);
+        if (Math.hypot(p.x, p.z) <= within) found.push({ i, j });
+      }
     }
-  }
-  return points;
+    return found;
+  };
+  // The three points of layer k - 1 a ball of layer k sits on: the corners of
+  // the triangle round the hollow under it, found as the points that far off.
+  const hollow = spacing / Math.sqrt(3);
+  const under = (k: number, i: number, j: number): [number, number][] => {
+    const p = at(k, i, j);
+    const found: [number, number][] = [];
+    for (let dj = -2; dj <= 2; dj += 1) {
+      for (let di = -2; di <= 2; di += 1) {
+        const q = at(k - 1, i + di, j + dj);
+        if (Math.abs(Math.hypot(q.x - p.x, q.z - p.z) - hollow) < 1e-6) found.push([i + di, j + dj]);
+      }
+    }
+    return found;
+  };
+  const beside = (i: number, j: number): [number, number][] => [
+    [i + 1, j], [i - 1, j], [i, j + 1], [i, j - 1], [i + 1, j - 1], [i - 1, j + 1],
+  ];
+  return { at, points, under, beside };
 }
 
 /** How many balls one layer of the opening pile holds ({@link layPile}), for whoever sizes the pile. */
 export function ballPitLayer(): number {
-  return pileLattice(BALL_RADIUS).length;
+  return pileLattice(BALL_RADIUS).points(0).length;
 }

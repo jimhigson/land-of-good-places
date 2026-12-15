@@ -1,6 +1,20 @@
+import { Vector3 } from 'three';
 import type { PlannedSlide } from './planned';
 import { lazyView } from '../../boot/lazyView';
 import { planPart } from '../parkPlan';
+import { PLAYER_RADIUS } from '../../core/constants';
+import { BALL_PIT_X, BALL_PIT_Z } from '../building/layout';
+import {
+  BALL_PIT_DEPTH,
+  BALL_PIT_RADIUS,
+  BALL_PIT_RIM_RING,
+  BALL_PIT_RIM_TOP,
+  BALL_PIT_RIM_TUBE,
+  BALL_PIT_WALL_INNER_FOOT_RADIUS,
+} from '../building/ballPitSize';
+import { terrainHeight, upAt } from '../terrain';
+import { SLIDE_LANDING_RUN } from './landing';
+import { runOutOntoPitFloor } from './runOut';
 
 /**
  * **The ginormous slide's solved plan, and nothing else.**
@@ -56,4 +70,36 @@ import { planPart } from '../parkPlan';
 /** A view: the park's driver decides the slide, and may re-decide it. */
 export { GIANT_SLIDE_SPEED, type PlannedSlide } from './planned';
 
-export const SLIDE_PLAN: PlannedSlide = lazyView(() => planPart('slide'));
+export const SLIDE_PLAN: PlannedSlide = lazyView(() => runOut(planPart('slide')));
+
+/**
+ * **The solved slide with its last metres run out onto the ball pit's floor**
+ * (`runOut.ts`, Jim, 14 December 2026: *"the slide should end at ground level,
+ * equal to the height of the ball pit floor"*), once per decided slide. The
+ * park file keeps the chute as solved; this is the one place it is run out,
+ * so the castle that builds it and every check that reads `SLIDE_PLAN` see
+ * the same chute.
+ */
+function runOut(planned: PlannedSlide): PlannedSlide {
+  if (!Array.isArray(planned.points)) return planned; // the import-time scan's inert stub
+  let ran = ranOut.get(planned);
+  if (!ran) {
+    const y = terrainHeight(BALL_PIT_X, BALL_PIT_Z);
+    const { points } = runOutOntoPitFloor(planned.points, {
+      middle: { x: BALL_PIT_X, y, z: BALL_PIT_Z },
+      up: upAt(BALL_PIT_X, y, BALL_PIT_Z, new Vector3()),
+      depth: BALL_PIT_DEPTH,
+      rimInner: BALL_PIT_RIM_RING - BALL_PIT_RIM_TUBE,
+      rimOuter: BALL_PIT_RIM_RING + BALL_PIT_RIM_TUBE,
+      rimTop: BALL_PIT_RIM_TOP - BALL_PIT_DEPTH,
+      innerFoot: BALL_PIT_WALL_INNER_FOOT_RADIUS,
+      inTheBalls: BALL_PIT_RADIUS - PLAYER_RADIUS,
+      landingRun: SLIDE_LANDING_RUN,
+    });
+    const mouth = points[points.length - 1]!;
+    ran = { ...planned, points, endY: mouth.y };
+    ranOut.set(planned, ran);
+  }
+  return ran;
+}
+const ranOut = new WeakMap<PlannedSlide, PlannedSlide>();

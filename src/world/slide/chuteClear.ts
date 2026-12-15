@@ -17,7 +17,7 @@
  */
 import { Quaternion, Vector3 } from 'three';
 import { ASK, type Physics } from '../../physics/Physics';
-import { CHUTE_ENVELOPE, SlideFrame, chuteCentreLine, troughFloorAt, type SlideRide } from '../building/SlideRide';
+import { CHUTE_ENVELOPE, PROFILE, SlideFrame, chuteCentreLine, type SlideRide } from '../building/SlideRide';
 import { SLIDE_PLAN } from './plan';
 import { terrainHeight, upAt } from '../terrain';
 
@@ -95,8 +95,8 @@ export interface InTheChute {
 }
 
 /**
- * **Every solid in the chute's inside**, floor to lips, swept down its length
- * in `step`-metre slices. People (the crowd, the pets) are left out unless
+ * **Every solid in the chute's inside**, floor and walls to lips, swept down
+ * its length in `step`-metre slices. People (the crowd, the pets) are left out unless
  * `people` is set: they walk about, and stand where they are only at the
  * moment of asking.
  */
@@ -106,14 +106,25 @@ export function solidsInChute(physics: Physics, slide: SlideRide, step = 0.25, p
   const frame = new SlideFrame();
   const turn = new Quaternion();
   const centre = new Vector3();
-  const floor = troughFloorAt(0);
-  const halfUp = (CHUTE_ENVELOPE.above - floor) / 2 - 0.02;
-  const slice = new R.Cuboid(CHUTE_ENVELOPE.halfWidth - 0.02, halfUp, step / 2);
+  // **The trough's inside as it is drawn**: the hull of its cross-section
+  // (`PROFILE`, a U open at the top), 2 cm in off its floor and walls and down
+  // from its lips, a slice `step` long, in the frame's own axes (`orientation`:
+  // x across, y up, z along). It was a box round that until 14 December 2026,
+  // and a box also takes in the air under the trough's sloping walls, which is
+  // outside the chute: where the chute runs out over the ball pit's wall 5 cm
+  // clear of it (`slide/runOut.ts`), that air held the wall's top, and the wall
+  // was "in the chute" on six parks while a child sliding down it touched
+  // nothing.
+  const inset = (CHUTE_ENVELOPE.halfWidth - 0.02) / CHUTE_ENVELOPE.halfWidth;
+  const lips = CHUTE_ENVELOPE.above - 0.02;
+  const hull: number[] = [];
+  for (const [across, up] of PROFILE) for (const along of [-step / 2, step / 2]) hull.push(across * inset, Math.min(up + 0.02, lips), along);
+  const slice = new R.ConvexPolyhedron(new Float32Array(hull), null);
   const found = new Map<number, { owner: string; what: string; from: number; to: number; at: Vector3 }>();
   for (let s = CHUTE_TOP_GRACE; s <= slide.length - CHUTE_MOUTH_GRACE; s += step) {
     slide.frameAt(s / slide.length, frame);
     frame.orientation(turn);
-    centre.copy(frame.position).addScaledVector(frame.up, floor + 0.02 + halfUp);
+    centre.copy(frame.position);
     // **Past sensors**: a closure (the railway's corridor, the ferris deck) is ground a route keeps off, not a
     // thing that stands, and its column runs 30 m up — so a chute crossing high over the line was "in" it (seed 1).
     physics.world.intersectionsWithShape(centre, turn, slice, (c) => {

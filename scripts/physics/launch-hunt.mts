@@ -23,11 +23,13 @@
  * `--settle=` s, or a piece going up faster than `--launch-speed=` — read
  * straight after the world steps, so a one-step spike the energy ceiling then
  * takes away (`SlideBody`'s `SPARE_LIFT`; `the ceiling took` says how much)
- * still counts: read the height. A ride the game gave up on (stuck in or thrown
- * out of the chute) counts too. Exit 1 on any.
+ * still counts: read the height. **BALL BLAST**: a ball of the pit going faster
+ * than `--ball-speed=` (25 m/s; see {@link BALL_BLAST}). A ride the game gave
+ * up on (stuck in or thrown out of the chute) counts too. Exit 1 on any.
  *
  * Controls, each taking one fix away: `--no-guard` (the energy ceiling),
  * `--no-look-ahead` (her swept collision out of the mouth).
+ * `--ball-mass=` makes every ball that heavy (kg).
  * `--pets=` puts companions out with her; `--landing-dt=`/`--landing-frames=`
  * force long frames from the mouth; `--trace` prints every frame.
  *
@@ -38,7 +40,7 @@
  * 45, 60 and 120 fps threw her nowhere.
  */
 import '../headless-canvas.mjs';
-import { Quaternion, Vector3 } from 'three';
+import { Matrix4, Quaternion, Vector3 } from 'three';
 import { buildHeadlessPark, quietly } from '../park-harness.mts';
 import { Player } from '../../src/entities/Player.ts';
 import { IsoCamera } from '../../src/core/IsoCamera.ts';
@@ -48,6 +50,8 @@ import { Parade } from '../../src/entities/parade/Parade.ts';
 import { gameStore } from '../../src/state/index.ts';
 import { shopItem } from '../../src/world/building/shops/catalogue.ts';
 import type { Collider, RigidBody } from '../../src/physics/Physics.ts';
+import { PLAYER_RADIUS } from '../../src/core/constants.ts';
+import { BALL_PIT_RADIUS } from '../../src/world/building/ballPitSize.ts';
 
 function arg(name: string, fallback: number): number {
   const found = process.argv.find((a) => a.startsWith(`--${name}=`));
@@ -76,6 +80,15 @@ const NATURAL_FREQUENCY = arg('natural-frequency', 0);
 const LANDING_DT = arg('landing-dt', 0) / 1000;
 const LANDING_FRAMES = arg('landing-frames', 0);
 const DEPTH_LIMIT = arg('depth', 0.1);
+/**
+ * **A ball thrown faster than this is a BALL BLAST**, m/s: the fastest a ball
+ * can fairly leave anything that hits it is twice that thing's speed, and the
+ * fastest thing in the pit is her, 12 m/s at most out of the mouth; past 25 a
+ * ball is also falling faster than the air lets it (`BallPit`'s `BALL_AIR`).
+ */
+const BALL_BLAST = arg('ball-speed', 25);
+/** `--ball-mass=`: every ball made this heavy, kg, to try another. */
+const BALL_MASS = arg('ball-mass', 0);
 // Controls, each taking one of the fixes away: her energy ceiling out of the
 // mouth (`--no-guard`), her look-ahead (`--no-look-ahead`).
 const NO_GUARD = process.argv.includes('--no-guard');
@@ -178,7 +191,20 @@ function frame(): void {
   const t0 = performance.now();
   world.physics.step(dt);
   lastStepMs = performance.now() - t0;
+  // The fastest ball this step, and where.
+  physics.world.forEachActiveRigidBody((body) => {
+    if (physics.infoOf(body.collider(0))?.what !== 'a ball') return;
+    const v = body.linvel();
+    const speed = Math.hypot(v.x, v.y, v.z);
+    if (speed <= fastestBall) return;
+    const p = body.translation();
+    fastestBall = speed;
+    fastestBallAt = `${Math.hypot(p.x - pitMiddle.x, p.z - pitMiddle.z).toFixed(1)} m from the pit's middle, ${player.riding ? 'riding' : 'on foot'}`;
+  });
 }
+/** The fastest any ball went this ride, m/s, and where. */
+let fastestBall = 0;
+let fastestBallAt = '';
 /** Wall-clock milliseconds the last physics step took here: what a frame of hers costs the engine. */
 let lastStepMs = 0;
 
@@ -279,6 +305,7 @@ function watch(w: Worst, phase: string, t: number): void {
       outAt = elapsed;
       forced = LANDING_FRAMES;
     }
+    if (Number.isNaN(touchAt) && touchedDown()) touchAt = elapsed;
     let lowestPiece = Infinity;
     for (const [k, { body: rb }] of pieces().entries()) {
       const { depth, what: into } = sunk(rb.collider(0));
@@ -292,6 +319,7 @@ function watch(w: Worst, phase: string, t: number): void {
       if (h > w.highest) Object.assign(w, { highest: h, highestAt: at(PIECE_NAMES[k]!) });
       if (vUp > w.fastestUp) Object.assign(w, { fastestUp: vUp, fastestUpAt: at(PIECE_NAMES[k]!) });
       if (h < lowestPiece) lowestPiece = h;
+      if (landing()) noteOut(p.x, p.y, p.z);
       if (TRACE) console.log(`trace ${phase} ${t.toFixed(3)} ${PIECE_NAMES[k]} h ${h.toFixed(3)} over ${what} vUp ${vUp.toFixed(2)} speed ${Math.hypot(v.x, v.y, v.z).toFixed(2)} fromPit ${Math.hypot(p.x - pitMiddle.x, p.z - pitMiddle.z).toFixed(2)} sunk ${depth.toFixed(3)} dt ${(lastDt * 1000).toFixed(1)} spin ${Math.hypot(rb.angvel().x, rb.angvel().y, rb.angvel().z).toFixed(1)} touching ${touching(rb.collider(0))}`);
     }
     if (elapsed - outAt > SETTLE && lowestPiece > w.wholeHighest) Object.assign(w, { wholeHighest: lowestPiece, wholeHighestAt: at('all of her') });
@@ -299,6 +327,9 @@ function watch(w: Worst, phase: string, t: number): void {
   }
   if (player.riding) return;
   const p = player.position;
+  // Handed back before touching anything: that is her touch-down.
+  if (landed && Number.isNaN(touchAt)) touchAt = elapsed;
+  if (landing()) noteOut(p.x, p.y, p.z);
   const { h, what } = overFloor(p);
   const vUp = player.verticalSpeed;
   if (h < w.lowest) Object.assign(w, { lowest: h, lowestWhat: what, lowestAt: at(`her feet at (${p.x.toFixed(2)}, ${p.y.toFixed(2)}, ${p.z.toFixed(2)})`) });
@@ -309,10 +340,59 @@ function watch(w: Worst, phase: string, t: number): void {
 }
 let landed = false;
 let outAt = 0;
+/**
+ * **How far out from the pit's middle any piece of her got**, metres, in its
+ * own frame, in the three seconds from her first touching anything out of the
+ * mouth (her feet, once the ride has handed her back): PAST THE BALLS over
+ * `BALL_PIT_RADIUS - PLAYER_RADIUS`. `slide-ride.mts`'s landing test, measured
+ * the same way. Not counted a failure: read, not judged.
+ */
+let furthestOut = 0;
+/** When she first touched something out of the mouth, `elapsed` seconds; NaN until she does. */
+let touchAt = Number.NaN;
+/** Is any piece of her touching anything but the chute and herself? (`slide-ride.mts`'s `touching`.) */
+function touchedDown(): boolean {
+  for (const { body: rb } of pieces()) {
+    const mine = rb.collider(0);
+    let hit = false;
+    physics.world.contactPairsWith(mine, (other) => {
+      const what = physics.infoOf(other)?.what ?? '?';
+      if (hit || what === 'the ginormous slide' || what === 'a child on the slide') return;
+      physics.world.contactPair(mine, other, (m) => {
+        for (let i = 0; i < m.numContacts(); i += 1) if (m.contactDist(i) < 0.01) hit = true;
+      });
+    });
+    if (hit) return true;
+  }
+  return false;
+}
+/** Within three seconds of touching down. */
+const landing = (): boolean => !Number.isNaN(touchAt) && elapsed - touchAt <= 3;
+const PAST_THE_BALLS = BALL_PIT_RADIUS - PLAYER_RADIUS;
+const _out = new Vector3();
+function noteOut(x: number, y: number, z: number): void {
+  _out.set(x, y, z).applyMatrix4(toPit);
+  furthestOut = Math.max(furthestOut, Math.hypot(_out.x, _out.z));
+}
 
 const pit = world.building.ballPit;
+if (BALL_MASS > 0) {
+  // The planet's pull on a ball is a force set once, its mass times the pull
+  // (`BallPit`): scaled with the mass, or a heavier ball falls slower.
+  physics.world.forEachRigidBody((body) => {
+    if (physics.infoOf(body.collider(0))?.what !== 'a ball') return;
+    const k = BALL_MASS / body.mass();
+    const pull = body.userForce();
+    body.resetForces(false);
+    body.addForce({ x: pull.x * k, y: pull.y * k, z: pull.z * k }, false);
+    body.collider(0).setMass(BALL_MASS);
+  });
+}
 const pitMiddle = pit.group.getWorldPosition(new Vector3());
 const pitQuat = pit.group.getWorldQuaternion(new Quaternion());
+pit.group.updateWorldMatrix(true, false);
+const toPit = new Matrix4().copy(pit.group.matrixWorld).invert();
+let pastTheBalls = 0;
 if (player.riding) player.letGo();
 for (let t = 0; t < 2; t += lastDt) frame();
 let failures = 0;
@@ -320,6 +400,10 @@ for (let ride = 1; ride <= RIDES; ride += 1) {
   const w = fresh();
   guardTaken = 0;
   guardMost = 0;
+  fastestBall = 0;
+  fastestBallAt = '';
+  furthestOut = 0;
+  touchAt = Number.NaN;
   landed = false;
   gaveUp = '';
   input = still;
@@ -365,14 +449,17 @@ for (let ride = 1; ride <= RIDES; ride += 1) {
   const clip = w.deepest > DEPTH_LIMIT || w.lowest < -0.25 || w.chuteLowest < -0.25;
   // Shot up: all of her off the floor by more than `--launch-height=`, or any piece going up faster than `--launch-speed=`.
   const launch = w.wholeHighest > LAUNCH_HEIGHT || w.fastestUp > LAUNCH_SPEED;
-  if (clip || launch || gaveUp) failures += 1;
+  const blast = fastestBall > BALL_BLAST;
+  if (clip || launch || gaveUp || blast) failures += 1;
+  const past = landed && furthestOut > PAST_THE_BALLS;
+  if (past) pastTheBalls += 1;
   console.log(
     `ride ${ride}: lowest ${w.lowest.toFixed(3)} m over ${w.lowestWhat} (${w.lowestAt}); highest ${w.highest.toFixed(2)} m (${w.highestAt}); ` +
-      `fastest up ${w.fastestUp.toFixed(2)} m/s (${w.fastestUpAt}); deepest ${w.deepest.toFixed(3)} m (${w.deepestAt}); all of her up to ${w.wholeHighest.toFixed(2)} m (${w.wholeHighestAt}); handed back ${handedBackFromPit.toFixed(1)} m from the pit's middle; slowest step ${w.slowestStep.toFixed(1)} ms (${w.slowestStepAt}); in the chute lowest ${w.chuteLowest.toFixed(2)} m over the ground (${w.chuteLowestAt}), ${w.offLine.toFixed(2)} m off its line at most; the ceiling took ${guardTaken.toFixed(0)} J (${guardMost.toFixed(0)} J at most in one step)` +
+      `fastest up ${w.fastestUp.toFixed(2)} m/s (${w.fastestUpAt}); deepest ${w.deepest.toFixed(3)} m (${w.deepestAt}); all of her up to ${w.wholeHighest.toFixed(2)} m (${w.wholeHighestAt}); handed back ${handedBackFromPit.toFixed(1)} m from the pit's middle; slowest step ${w.slowestStep.toFixed(1)} ms (${w.slowestStepAt}); in the chute lowest ${w.chuteLowest.toFixed(2)} m over the ground (${w.chuteLowestAt}), ${w.offLine.toFixed(2)} m off its line at most; the ceiling took ${guardTaken.toFixed(0)} J (${guardMost.toFixed(0)} J at most in one step); the fastest ball ${fastestBall.toFixed(1)} m/s (${fastestBallAt}); furthest out ${landed ? furthestOut.toFixed(2) : '-'} m from the pit's middle${past ? ' PAST THE BALLS' : ''}` +
       `${gaveUp ? ` GAVE UP: ${gaveUp}` : ''}` +
-      `${clip ? ' CLIP' : ''}${launch ? ' LAUNCH' : ''}`,
+      `${clip ? ' CLIP' : ''}${launch ? ' LAUNCH' : ''}${blast ? ' BALL BLAST' : ''}`,
   );
 }
 console.warn = warn;
-console.log(`HUNT ${JSON.stringify({ seed, pets: PETS, noGuard: NO_GUARD, noLookAhead: NO_LOOK_AHEAD, substep: SUBSTEP, softCcd: SOFT_CCD, naturalFrequency: NATURAL_FREQUENCY, fps: FPS, jitter: JITTER, spikeEvery: SPIKE_EVERY, landingDt: LANDING_DT, landingFrames: LANDING_FRAMES, rng: RNG, rides: RIDES, failures })}`);
+console.log(`HUNT ${JSON.stringify({ seed, ballMass: BALL_MASS || 'as built', pets: PETS, noGuard: NO_GUARD, noLookAhead: NO_LOOK_AHEAD, substep: SUBSTEP, softCcd: SOFT_CCD, naturalFrequency: NATURAL_FREQUENCY, fps: FPS, jitter: JITTER, spikeEvery: SPIKE_EVERY, landingDt: LANDING_DT, landingFrames: LANDING_FRAMES, rng: RNG, rides: RIDES, failures, pastTheBalls })}`);
 process.exit(failures > 0 ? 1 : 0);

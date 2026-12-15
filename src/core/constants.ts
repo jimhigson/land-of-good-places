@@ -951,28 +951,38 @@ export const SLIDE_SPEED = 12;
 
 /**
  * Number of balls in the ball pit, each a body in the physics world
- * (`BallPit.ts`): one layer on the floor, brimming over the low rim.
+ * (`BallPit.ts`): a heap four deep in the middle, domed down to one layer at
+ * the wall.
  *
- * **One layer, as the rim came down** (Jim, 11 December 2026: the walls
- * "should also be lower so more balls leave the pit"): the rim's top stands
- * 0.4 m over the floor. One layer on a level floor lies still however low
- * the rim; a heap over a rim that low would roll out at rest. In the 8 m pit
- * (#906) the layer holds 637 (`ballPitLayer()`); 600 leaves a few gaps, so it
- * reads as balls and not as a grid. It was 340 of 361 in the 6 m pit.
+ * **Four deep, domed** (Jim, 14 December 2026: *"the ball pit also needs to be
+ * like 4 balls deep. Make the walls twice as high and make the ball initial
+ * positions start as domed"*). One layer of 600 could not brake her off the
+ * giant slide — she skidded over the floor under it — and a heap can: the balls'
+ * own contacts take 60-104% of what she loses on the sixteen parks
+ * (`scripts/physics/slide-ride.mts`'s ledger; none with the balls taken out).
+ * Laid as balls stack (`BallPit`'s `layPile`): four layers in the middle 2 m,
+ * one fewer every `DOME_STEP` out, its top 1.93 m over the floor. 1100 fill
+ * that; the doubled wall keeps a heap that high in at rest.
  *
- * **Six hundred, not nine hundred, for the frame rate**, when it was a pile
- * about a metre deep. Asleep, the pile costs
- * the physics step next to nothing (0.2-0.5 ms for the whole world, this
- * Mac); awake — the few seconds after she lands in it, and while she wades —
- * every ball is solved against every ball it touches. Measured landing off the
- * giant slide on the sixteen parks (`scripts/physics/slide-ride.mts`), the step
- * with the pile awake was 3.4-4.0 ms at nine hundred (p95 up to 5.3 ms): half
- * the 8.3 ms a 120 fps frame has, on a desktop, before a phone's slower
- * cores. At six hundred, 2.3-2.7 ms (p95 up to 5.2 ms). One layer of six
- * hundred in the 8 m pit, the same rides: 1.9-2.2 ms awake (p95 up to 2.5),
- * 0.2-0.4 ms asleep; one layer of 340 in the 6 m pit was 1.1-1.3 ms awake.
+ * **What it costs the frame rate.** Asleep, next to nothing: 0.2 ms for the
+ * whole world's step. Awake — her landing off the slide, while she wades, and
+ * about 8 s after she and her pets stand still in it (park 2, three pets) —
+ * every ball is solved against every ball it touches, and the heap is one
+ * island, so anything moving in it wakes all of it. Measured 14 December on
+ * this Mac (M4 Pro), one ride at a time:
+ *
+ * - the physics step at 120 fps, the heap awake after her landing
+ *   (`slide-ride.mts`): 3.5-4.3 ms, p95 4.7-5.5, parks 2 and 5 — main's one
+ *   layer of 600, the same rides, 1.7 ms.
+ * - the whole frame's CPU in a production build in Chrome, 4 s before to 10 s
+ *   after she is handed back on park 2: p50 8.9 ms, p95 10.1 — main's, 6.6
+ *   and 7.4. The ride itself is unchanged (6.5 / 8.6).
+ *
+ * **So while the heap is awake a fast desktop is over the 8.3 ms a 120 fps
+ * frame has**; a phone's slower cores are further over, and 30 fps (33 ms) is
+ * the floor that holds. Not measured on a phone.
  */
-export const BALL_PIT_COUNT = 600;
+export const BALL_PIT_COUNT = 1100;
 
 /**
  * **The planet's pull on a free body**, metres/second²: on her body sliding

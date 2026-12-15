@@ -16,6 +16,7 @@ import {
   BALL_PIT_FLOOR_RADIUS,
   BALL_PIT_REACH,
   BALL_PIT_RIM_TOP,
+  BALL_PIT_STEP_IN,
   BALL_PIT_WALL_FOOT_RADIUS,
 } from './building/ballPitSize';
 import { generationSeed, restartFor } from './parkRestart';
@@ -319,11 +320,13 @@ const AUTHORED_MANIFEST: readonly ManifestEntry[] = [
     near: { id: 'building', min: BALL_PIT_REACH + 17.45, max: BALL_PIT_REACH + 19.95 },
     // The floor 3 cm under the lawn at least, and the kerb 2 cm over it: the
     // margins the 6 m pit had on the worst of the sixteen parks (park 2, the
-    // lawn 0.29 m under the middle's level).
+    // lawn 0.29 m under the middle's level). And the lawn no further under
+    // the rim than she steps up onto it from there (`BALL_PIT_STEP_IN`): the
+    // lower of the two since the rim went up (14 Dec 2026), and the same 0.29.
     level: {
       from: BALL_PIT_WALL_FOOT_RADIUS,
       to: BALL_PIT_FLOOR_RADIUS,
-      under: BALL_PIT_DEPTH - 0.03,
+      under: Math.min(BALL_PIT_DEPTH - 0.03, BALL_PIT_STEP_IN - (BALL_PIT_RIM_TOP - BALL_PIT_DEPTH)),
       over: BALL_PIT_RIM_TOP - BALL_PIT_DEPTH - 0.02,
     },
   },

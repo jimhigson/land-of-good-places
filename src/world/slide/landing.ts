@@ -108,6 +108,20 @@ export const LANDING_RUN_ON = 2.6;
  * park is proven by riding it, not by this; one with exactly 13 m of room and
  * park 2's run would not be. In the 6 m pit six rides of the thirty-two ended
  * past `BALL_PIT_RADIUS - PLAYER_RADIUS`, out over the rim.
+ *
+ * Into the four-deep domed heap, riding on until she is at rest
+ * (`Building`'s `SLIDE_AT_REST_FOR`), 14 December, at 30, 60 and 120 fps: the
+ * furthest runs were 13.7 m (park 15, 60 fps), 13.1 m (park 15, 30 fps),
+ * 12.7 m (park 2, 120 fps) and 11.0 m (park 15, 120 fps); every other ride
+ * 10.2 m or less (park 4 at 30 fps aside, below). Park 15 at 60 fps
+ * is the one ride of the forty-eight that did not come to rest inside
+ * `BALL_PIT_RADIUS - PLAYER_RADIUS - 0.3`: she leaves its mouth rising 0.6 m
+ * off the lip, first touches a ball 2.3 m from the middle — past the near
+ * half of the dome, as on main, where she first touched at 2.25 m — and slides
+ * down the far side of the dome to rest against the wall's inner foot, 7.6 m
+ * out (main, one layer: 6.6 m). At 30 fps parks 0 and 8 are thrown out of the
+ * chute (#907), park 4 leaves the mouth at 29 m/s and park 7 rides 1.8 s head
+ * first — all four exactly as on main.
  */
 export const SLIDE_LANDING_RUN = 13;
 

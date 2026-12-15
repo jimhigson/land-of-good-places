@@ -109,11 +109,27 @@ export async function castleTowerFindings(park: HeadlessPark): Promise<CastleTow
       closest = Math.min(closest, Math.hypot(feet.x - tx, feet.z - tz));
       if (stone) {
         const contact = stone.contactCollider(walker.body.collider, 0.5);
-        if (contact) gap = Math.min(gap, contact.distance);
+        if (contact) gap = Math.min(gap, gapTo(stone, contact.distance));
         if (stone.containsPoint({ x: feet.x, y: feet.y + HER.height / 2, z: feet.z })) inside = true;
       }
     }
     return { closest, gap, inside };
+  };
+
+  /**
+   * **How far her body is from `stone`, by a contact's distance — believed,
+   * when it says she is in the stone, only if she is.** Against a triangle
+   * mesh the contact can be measured from a triangle's far side: at an edge of
+   * the turret's mesh, a march whose feet moved a centimetre a frame read
+   * +0.0101, -0.0101 and +0.0104 m on three frames running, the middle one with
+   * its normal reversed — a skin clear of the stone on all three, and her
+   * march at it held there. So a negative distance stands only if her body
+   * meets the stone's surface; a reading of the other side's is its size.
+   */
+  const gapTo = (solid: Collider, distance: number): number => {
+    if (distance >= 0) return distance;
+    const body = walker.body.collider;
+    return solid.intersectsShape(body.shape, body.translation(), body.rotation()) ? distance : -distance;
   };
 
   const BEARINGS = 48;

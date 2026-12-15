@@ -1,5 +1,6 @@
-import { PerspectiveCamera, Vector3, type Camera } from 'three';
+import { PerspectiveCamera, Quaternion, Vector3, type Camera } from 'three';
 import { doorwayTapTarget } from './entities/doorwayTap';
+import { lerp, smoothstep } from './core/mathUtils';
 import { FrameStrides } from './entities/frameStrides';
 import { Engine } from './core/Engine';
 import { Loop, type LoopTick } from './core/Loop';
@@ -102,6 +103,18 @@ import { noteNpcViewCamera } from './entities/npc/simLod';
  * started, not how long one takes.
  */
 const HELD_WARMUP_BUDGET_MS = 30;
+
+/**
+ * How long the view takes to glide from the giant slide's last shot back to
+ * her own camera, seconds ({@link Game.glideHome}): long enough to read as the
+ * camera coming round to her, short enough that she is up by the time it has.
+ */
+const GLIDE_HOME_SECONDS = 1.2;
+
+/** No turn: where {@link Game.advanceGlide}'s swing starts from. */
+const _still = new Quaternion();
+/** Scratch: her feet from a lens. */
+const _herFromLens = new Vector3();
 
 /**
  * Milliseconds a frame of play may give the park's warm-up **only if a cover
@@ -1061,11 +1074,24 @@ export class Game {
     // the shot plan's business (`world/slide/cameras.ts`) — asking the ride
     // keeps that one decision in one place, so changing the opening shot does
     // not also mean editing this file.
-    this.world.building.onRideChange = (riding) =>
+    //
+    // **Off it into the balls, no wipe** (Jim, 14 December 2026: *"she just
+    // appears at the bottom of the slide, not like a real physics model slowed
+    // down by the balls"*). Her body came to rest in the pit and she gets up
+    // where she lies (`Player.getUpFrom`): there is nothing to hide, and a wipe
+    // over it is what made her seem to appear there. The camera glides from the
+    // ride's last shot back to her own ({@link glideHome}). Only a ride that
+    // ended somewhere else — in the chute — still wipes, over the put-down.
+    this.world.building.onRideChange = (riding, inTheBalls) => {
+      if (!riding && inTheBalls) {
+        this.glideHome();
+        return;
+      }
       rideCamera(
         riding ? this.world.building.rideCameraNow : null,
         this.world.building.playerStaysVisible,
       );
+    };
     // **Mid-ride, a hard cut** — no wipe, deliberately. A real on-ride video
     // cuts between the cart cam and the trackside cameras, and an iris here
     // would turn each of the ride's five edits into a blink. `slide/cameras.ts`
@@ -2576,6 +2602,7 @@ export class Game {
       this.player.framePath,
       this.player.topHeight,
     );
+    this.advanceGlide(this.frameContext.dt);
     // Straight after the camera moves and before the sky is drawn: the stars,
     // the moon and the sun all slide with the park so the night sky reads as a
     // place a long way off rather than as wallpaper stuck to the screen. Fed
@@ -2745,6 +2772,115 @@ export class Game {
    * one — the first-person rides. The sky pass keeps the park's sky.
    */
   private cameraOverride: import('three').PerspectiveCamera | null = null;
+
+  /** The camera drawn through while {@link glideHome} carries the view from a ride's last shot to her own. */
+  private readonly glideCamera = new PerspectiveCamera();
+  /** How long the glide has been going, seconds; NaN when none is. */
+  private glideFor = Number.NaN;
+  /**
+   * Where the glide set off from, as a swing round her: the point the ride's
+   * last shot looked at (on its line of sight, nearest her), the way back
+   * from there to its lens and how far, which way was up on screen, and its zoom.
+   */
+  private readonly glideFromFocus = new Vector3();
+  private readonly glideFromWay = new Vector3();
+  private glideFromReach = 1;
+  private readonly glideFromUp = new Vector3();
+  private glideFromFov = 50;
+  /** Scratch for the same four of her own camera, each frame, and for the glide's. */
+  private readonly glideToFocus = new Vector3();
+  private readonly glideToWay = new Vector3();
+  private readonly glideToUp = new Vector3();
+  private readonly glideFocus = new Vector3();
+  private readonly glideWay = new Vector3();
+  private readonly glideTurn = new Quaternion();
+  /** The whole of the swing, from one end's way back to the other's; {@link glideTurn} is the share of it done. */
+  private readonly glideSwing = new Quaternion();
+
+  /**
+   * **From the ride's last shot to her own camera, moving**: over
+   * {@link GLIDE_HOME_SECONDS} the view swings round her from where the ride
+   * left it to where her camera is, and then her camera has it. No wipe and no
+   * cut: what was on screen stays on screen while she gets up in it.
+   *
+   * **A swing round her, not a straight line between two lenses.** The first
+   * cut of this moved the lens straight across and turned it separately, and
+   * half-way the two disagreed: on park 5 the view left her lying in the balls
+   * and looked at the grass beside the slide's legs for a frame, then the
+   * castle. Each end is held as *what it looks at* plus *the way back to the
+   * lens*; the glide moves the first, swings the second, and always looks at
+   * the first, so she stays in the middle of the move from end to end.
+   */
+  private glideHome(): void {
+    this.player.group.visible = true;
+    const from = this.cameraOverride;
+    if (!from) return;
+    // Her camera settled on her where she lies, so the glide heads somewhere
+    // still: it followed her down the whole ride with its own lag, and
+    // gliding at a camera still catching up flew the view out past the pit
+    // and back (park 2: a frame of the park wall from 20 m up).
+    this.camera.snapToPlayer(this.player.position);
+    this.glideFromReach = this.lookedAt(from, this.glideFromFocus, this.glideFromWay, this.glideFromUp);
+    this.glideFromFov = from.fov;
+    this.glideFor = 0;
+    this.cameraOverride = this.glideCamera;
+    this.advanceGlide(0);
+  }
+
+  /**
+   * What `camera` is looking at, for {@link glideHome}: the point on its line
+   * of sight nearest her into `focus`, the way back from there to the lens
+   * into `way`, and its up on screen into `up`; returns how far the lens is.
+   */
+  private lookedAt(camera: PerspectiveCamera, focus: Vector3, way: Vector3, up: Vector3): number {
+    camera.updateMatrixWorld();
+    camera.getWorldPosition(way);
+    camera.getWorldDirection(focus);
+    const reach = Math.max(1, _herFromLens.copy(this.player.position).sub(way).dot(focus));
+    focus.multiplyScalar(reach).add(way);
+    way.sub(focus).normalize();
+    up.set(0, 1, 0).applyQuaternion(camera.getWorldQuaternion(this.glideTurn)); // flat-ok: the camera's own up, turned as it is
+    return reach;
+  }
+
+  /** A frame of {@link glideHome}, after her own camera has moved; hands the view to it at the end, or stops if anything else took it. */
+  private advanceGlide(dt: number): void {
+    if (Number.isNaN(this.glideFor)) return;
+    if (this.cameraOverride !== this.glideCamera) {
+      this.glideFor = Number.NaN;
+      return;
+    }
+    this.glideFor += dt;
+    const k = smoothstep(0, 1, this.glideFor / GLIDE_HOME_SECONDS);
+    const own = this.camera.camera;
+    const toReach = this.lookedAt(own, this.glideToFocus, this.glideToWay, this.glideToUp);
+    const glide = this.glideCamera;
+    this.glideFocus.lerpVectors(this.glideFromFocus, this.glideToFocus, k);
+    // The way back to the lens, swung from one end's to the other's. **Two
+    // quaternions, not one:** `slerpQuaternions(a, b)` copies `a` into itself
+    // before it reads `b`, so handed itself as `b` it slerped from no turn to
+    // no turn. The swing never happened — the glide kept the ride's last
+    // bearing, and the normal camera then took over 21 m and 13 degrees away
+    // in one frame (park 2; Jim: "suddenly jumps").
+    this.glideSwing.setFromUnitVectors(this.glideFromWay, this.glideToWay);
+    this.glideTurn.slerpQuaternions(_still, this.glideSwing, k);
+    this.glideWay.copy(this.glideFromWay).applyQuaternion(this.glideTurn);
+    glide.position.copy(this.glideFocus).addScaledVector(this.glideWay, lerp(this.glideFromReach, toReach, k));
+    glide.up.lerpVectors(this.glideFromUp, this.glideToUp, k);
+    if (glide.up.lengthSq() < 1e-6) glide.up.copy(this.glideToUp);
+    glide.up.normalize();
+    glide.lookAt(this.glideFocus);
+    glide.fov = lerp(this.glideFromFov, own.fov, k);
+    glide.aspect = own.aspect;
+    glide.near = own.near;
+    glide.far = own.far;
+    glide.updateProjectionMatrix();
+    glide.updateMatrixWorld(true);
+    if (k >= 1) {
+      this.cameraOverride = null;
+      this.glideFor = Number.NaN;
+    }
+  }
 
   /**
    * Whether the arrival has written anything to the camera that still needs

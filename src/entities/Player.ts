@@ -99,6 +99,39 @@ const DUST_STANCE = 0.14;
 export const JUMP_APEX_HEIGHT = (JUMP_SPEED * JUMP_SPEED) / (2 * GRAVITY);
 
 /**
+ * **How long she takes to get up from lying in the balls**, seconds, once the
+ * giant slide has let her go (Jim, 14 December 2026, of the landing: *"she just
+ * appears at the bottom of the slide, not like a real physics model slowed
+ * down by the balls"*). She was lying where her body came to rest; she rises
+ * from there, in place, and has her feet back once she is up.
+ */
+export const GET_UP_SECONDS = 0.8;
+
+/** The parts of her a lying pose bends, in the order {@link Player.lyingPose} reads them. */
+type PosedPart = 'root' | 'body' | 'head' | 'leftArm' | 'rightArm' | 'leftLeg' | 'rightLeg';
+const POSED_PARTS: readonly PosedPart[] = ['root', 'body', 'head', 'leftArm', 'rightArm', 'leftLeg', 'rightLeg'];
+
+/** Her drawn self lying, as {@link Player.lyingPose} copied it: where and how she lay, and each part's bend. */
+export interface LyingPose {
+  readonly at: Vector3;
+  readonly turn: Quaternion;
+  readonly parts: readonly { readonly turn: Quaternion; readonly at: Vector3 }[];
+}
+
+/** A get-up under way: how far through, what she rises from, and each part as her own pose had it this frame. */
+interface GettingUp {
+  t: number;
+  readonly from: LyingPose;
+  /** Each part's own turn and place this frame, before the rise is laid over them. */
+  readonly own: { readonly turn: Quaternion; readonly at: Vector3 }[];
+  /** The rise is laid over the parts now: put them back before her own pose is written again. */
+  laid: boolean;
+}
+
+const _standing = /* @__PURE__ */ new Quaternion();
+const _standAt = /* @__PURE__ */ new Vector3();
+
+/**
  * **Her body, as the route map and the put-down rule size it** — her radius,
  * how tall she is (her capsule stands `KID_HEIGHT` tall), that she stands on
  * solids, and the apex of her jump (which neither of them plans with since
@@ -269,6 +302,12 @@ function floorOfSpaceAt(x: number, z: number): number {
  * simply gives way (see {@link Player.applyFlowerPick}) — so this is how long
  * the flourish lasts when she chooses to stand and watch it.
  */
+/**
+ * **How long her kick at the ball pit's balls lasts**, seconds: one swing of
+ * her leg, out and back — see {@link Player.kickBalls}.
+ */
+const KICK_SECONDS = 0.42;
+
 const PICK_BEND_IN = 0.24;
 const PICK_PLUCK = 0.28;
 const PICK_PLUCK_END = 0.42;
@@ -588,6 +627,8 @@ export class Player implements GameSystem {
    * ignored.
    */
   ridePosture: RidePosture = 'seated';
+  /** Rising from where a ride left her lying ({@link getUpFrom}); null on her feet. */
+  private gettingUpNow: GettingUp | null = null;
   /**
    * How fast a `'walking'` posture should *look* like it is going, in metres a
    * second. Written by the sequence that is walking her; see
@@ -626,6 +667,8 @@ export class Player implements GameSystem {
   private pickTime = -1;
   /** True while the flourish is at the sniff — makes her smile. */
   private smelling = false;
+  /** Seconds into a kick ({@link kickBalls}), or `-1` when there is none. */
+  private kickTime = -1;
 
   /**
    * Multiplies the speed limit below — 1 normally. The fountain sets this to
@@ -799,7 +842,10 @@ export class Player implements GameSystem {
     this.physics = physics;
     this.camera = camera;
     this.body = new CharacterBody(physics, { radius: PLAYER_RADIUS, height: KID_HEIGHT }, 'player');
-    this.body.onSettled = () => this.settleOnBody();
+    this.body.onSettled = () => {
+      this.settleOnBody();
+      this.holdGettingUp();
+    };
     this.group.name = 'player';
 
     const playerState = gameStore.get().player;
@@ -1009,6 +1055,18 @@ export class Player implements GameSystem {
   pickFlower(): void {
     if (this.ridingFlag || this.airborne) return;
     this.pickTime = 0;
+  }
+
+  /**
+   * **A kick**, as she sends the ball pit's balls flying (`BallPit.kick`,
+   * from its "Kick balls" chip): one swing of her right leg, forwards and
+   * back. Like {@link pickFlower} it changes nothing but the pose, layered
+   * over the one `animate` writes from scratch every frame ({@link applyKick}),
+   * so walking off mid-kick or a hop simply takes over.
+   */
+  kickBalls(): void {
+    if (this.ridingFlag || this.airborne) return;
+    this.kickTime = 0;
   }
 
   /**
@@ -1410,6 +1468,84 @@ export class Player implements GameSystem {
   }
 
   /**
+   * **Her drawn self as it lies now**: where and how the whole of her is laid,
+   * and each part's bend — copied, for {@link getUpFrom} to rise from once the
+   * ride has let her go and her parts are put back.
+   */
+  lyingPose(): LyingPose {
+    return {
+      at: this.group.position.clone(),
+      turn: this.group.quaternion.clone(),
+      parts: POSED_PARTS.map((name) => ({ turn: this.model[name].quaternion.clone(), at: this.model[name].position.clone() })),
+    };
+  }
+
+  /**
+   * **She gets up from where she lay**, over {@link GET_UP_SECONDS}: her drawn
+   * self turns and lifts from `lying` to standing where {@link endRide} has
+   * just put her, and her own walk is held still until she is up. Her body is
+   * stood there already; this is how she is drawn on the way.
+   */
+  getUpFrom(lying: LyingPose): void {
+    this.gettingUpNow = {
+      t: 0,
+      from: lying,
+      own: POSED_PARTS.map((name) => ({ turn: this.model[name].quaternion.clone(), at: this.model[name].position.clone() })),
+      laid: false,
+    };
+    this.velocity.set(0, 0, 0);
+    this.holdGettingUp();
+  }
+
+  /** True while she is getting up from lying ({@link getUpFrom}). */
+  get gettingUp(): boolean {
+    return this.gettingUpNow !== null;
+  }
+
+  /** Each frame, first: her parts back as her own pose had them, and the rise moved on. */
+  private advanceGettingUp(dt: number): void {
+    const rise = this.gettingUpNow;
+    if (!rise) return;
+    if (rise.laid) {
+      POSED_PARTS.forEach((name, i) => {
+        this.model[name].quaternion.copy(rise.own[i]!.turn);
+        this.model[name].position.copy(rise.own[i]!.at);
+      });
+      rise.laid = false;
+    }
+    rise.t += dt;
+    if (rise.t >= GET_UP_SECONDS || this.ridingFlag) this.gettingUpNow = null;
+  }
+
+  /**
+   * After the step, last: the rise laid over her as the frame stood her —
+   * the whole of her from where she lay to where she stands, and each part
+   * from its bend to her own pose. Asked twice in one frame, it lays it once.
+   */
+  private holdGettingUp(): void {
+    const rise = this.gettingUpNow;
+    if (!rise) return;
+    if (!rise.laid) {
+      POSED_PARTS.forEach((name, i) => {
+        rise.own[i]!.turn.copy(this.model[name].quaternion);
+        rise.own[i]!.at.copy(this.model[name].position);
+      });
+    }
+    const k = smoothstep(0, 1, rise.t / GET_UP_SECONDS);
+    _standAt.copy(this.position);
+    faceOnGround(this.group, this.facingAngle);
+    _standing.copy(this.group.quaternion);
+    this.group.position.lerpVectors(rise.from.at, _standAt, k);
+    this.group.quaternion.slerpQuaternions(rise.from.turn, _standing, k);
+    POSED_PARTS.forEach((name, i) => {
+      const part = this.model[name];
+      part.quaternion.slerpQuaternions(rise.from.parts[i]!.turn, rise.own[i]!.turn, k);
+      part.position.lerpVectors(rise.from.parts[i]!.at, rise.own[i]!.at, k);
+    });
+    rise.laid = true;
+  }
+
+  /**
    * **What she is asked to do this frame**: the stick (or keys, or a tap's
    * route) laid onto the camera's ground basis, so "up" is always
    * up-screen, and her walk eased towards it. Returns how hard the stick is
@@ -1452,6 +1588,7 @@ export class Player implements GameSystem {
 
   update(context: FrameContext): void {
     const { dt } = context;
+    this.advanceGettingUp(dt);
 
     // Before the ride check, so a rainbow started on the ground still finishes
     // if you hop straight onto something. Dust settles on the same terms — the
@@ -1516,6 +1653,8 @@ export class Player implements GameSystem {
     const body = this.body;
     this.syncBody();
     this.steer(context);
+    // Getting up: not walking yet (`getUpFrom`).
+    if (this.gettingUpNow) this.velocity.set(0, 0, 0);
     this.previousPosition.copy(this.position);
     const speedBefore = Math.hypot(this.velocity.x, this.velocity.z);
     const wasFlying = this.flying;
@@ -1527,7 +1666,7 @@ export class Player implements GameSystem {
     // room to fly: the hop that never came back down.
     const canFly = this.canFlyHere;
     let hopped = false;
-    if (input.justPressed('jump') && body.supported && !this.flying) {
+    if (input.justPressed('jump') && body.supported && !this.flying && !this.gettingUpNow) {
       body.vUp = JUMP_SPEED;
       this.jumpHeldFor = 0;
       hopped = true;
@@ -1801,6 +1940,26 @@ export class Player implements GameSystem {
     return this.labelTopHeight();
   }
 
+  /** One frame of {@link kickBalls}'s swing, over the pose `animate` has just written. */
+  private applyKick(dt: number): void {
+    if (this.kickTime < 0) return;
+    if (this.ridingFlag || this.airborne) {
+      this.kickTime = -1;
+      return;
+    }
+    const t = this.kickTime;
+    this.kickTime += dt;
+    if (this.kickTime >= KICK_SECONDS) this.kickTime = -1;
+    // Out and back, quickest at the middle.
+    const swing = Math.sin((Math.min(t, KICK_SECONDS) / KICK_SECONDS) * Math.PI);
+    const model = this.model;
+    // The rig's convention: a negative `rotation.x` swings a leg forwards.
+    model.rightLeg.rotation.x -= swing * 1.15;
+    model.leftLeg.rotation.x += swing * 0.15;
+    // Leaning back a little to balance it.
+    model.body.rotation.x += swing * 0.2;
+  }
+
   /**
    * The flower flourish, laid over this frame's finished pose.
    *
@@ -1991,6 +2150,8 @@ export class Player implements GameSystem {
     // Bend, pick, smell. Layered on top of everything above, and on top of a
     // pose that has just been written from scratch — see `applyFlowerPick`.
     this.applyFlowerPick(dt, gait);
+    // A kick at the ball pit's balls, layered the same way.
+    this.applyKick(dt);
 
     // Flying. Also layered rather than branched, and for the same reason: every
     // value it touches is rewritten from scratch at the top of the next
