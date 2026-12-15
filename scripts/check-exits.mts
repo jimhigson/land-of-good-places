@@ -970,7 +970,7 @@ function walkOut(who: Player, physics: Physics, x: number, y: number, z: number,
         // there read as 0.13 m more walking.
         upFor(px, py, pz, _walkUp);
         const dx = who.position.x - px;
-        const dy = who.position.y - py;
+        const dy = who.position.y - py; // flat-ok: one component of the frame's 3-D move, whose part along her up is taken off next
         const dz = who.position.z - pz;
         const rise = dx * _walkUp.x + dy * _walkUp.y + dz * _walkUp.z;
         const frameMetres = Math.hypot(dx - _walkUp.x * rise, dy - _walkUp.y * rise, dz - _walkUp.z * rise);

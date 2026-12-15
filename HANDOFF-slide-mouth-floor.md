@@ -95,6 +95,16 @@ Cut from feat/ballpit-deep @ 97e3e4c (#918, must not change). Own PR vs main.
   R ~1 m): her nearest-point t races there; probing (petslide-dist.txt);
   (3) check:exits: slide walk-out frame 0.523 > 0.52 (heading 225, ball + pit
   wall); probing (exits-probe.txt, temp probe in check-exits.mts: REVERT).
+- Fixed: 20f7d0e98 pet-slide headroom vs chase frames (0.152 m there; the
+  0.284 m is trackside over the crest; control still red at 1.049);
+  dca425656 check:exits walk frame along her own ground (0.521 world-xz ->
+  0.408; red with reach 0.40 -> 0.41 m); flat-ok on its dy (flat-primitives).
+  Probes reverted. Scratch parked out of scripts/.
+- Sheets on dca425656 (prod, 5918 PIDs 17030/17043): p2/p5/p9 landing good,
+  uploaded c767e5ba7; #918 p9 2f6257bc3. Mid-ride close-ups (beat 3/5 ends)
+  on p2 8.0, p5 8.8-9.2 + 11.2-11.7, p9 9.5-9.8: same on #918. Report.
+- Left: docs numbers (px10h), local check, PR body, CI, previews, cleanup
+  (kill 17030/17043; remove landing-red, eye-base).
 - Re-measuring on graded: ride sweep -> land-run3, raster -> px10g. Then fix
   numbers in cameras.ts (uncommitted note edit) + slideRider doc, red re-run
   (landing-red needs graded runOut.ts), full check, sheets again, previews.
