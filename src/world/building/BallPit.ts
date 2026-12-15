@@ -31,7 +31,7 @@ import {
 } from './ballPitSize';
 import { LOOSE_GROUPS, type Collider, type Physics, type RigidBody } from '../../physics/Physics';
 import { colliderFor, drawnPieces } from '../../physics/solids';
-import { bendOntoSphere, keepRigidOnSphere } from '../geo/warp';
+import { bendGeometryOntoSphere, bendOntoSphere, isBentOntoSphere, keepRigidOnSphere } from '../geo/warp';
 import type { Player } from '../../entities/Player';
 
 /** The bowl takes light but does not cast: it sits in its own hole. */
@@ -390,9 +390,22 @@ export class BallPit {
     // that were its outside. That was `check:collider-fit` on park 1,
     // reading the wall 0.17 m off its drawing where collider and drawing
     // agree to the millimetre on every line across them.
+    //
+    // Bent as the wall was (`bendOntoSphere` above), through the bowl's own
+    // frame, where the warp is defined: left flat, the ring stood 0.16 m over
+    // the bent wall's foot at its edge, inside the wall, and the shell was open
+    // under it again (`check:collider-fit`, park 15: 0.60 m).
+    let underside = wallUnderside();
+    if (isBentOntoSphere(this.wall.geometry as BufferGeometry)) {
+      const toBowl = new Matrix4().copy(this.group.matrixWorld).invert().multiply(this.wall.matrixWorld);
+      underside.applyMatrix4(toBowl);
+      const bent = bendGeometryOntoSphere(underside);
+      if (!isBentOntoSphere(bent)) throw new Error('BallPit: the wall is bent onto the planet and its underside is not');
+      underside = bent.applyMatrix4(toBowl.invert());
+    }
     const wall = colliderFor(
       R,
-      [...drawnPieces([this.wall, this.rim]), { geometry: wallUnderside(), matrix: this.wall.matrixWorld.clone() }],
+      [...drawnPieces([this.wall, this.rim]), { geometry: underside, matrix: this.wall.matrixWorld.clone() }],
       'mesh',
     );
     if (wall) this.bowl.push(physics.addStatic(wall, 'ball pit wall'));
