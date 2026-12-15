@@ -77,6 +77,13 @@ Cut from feat/ballpit-deep @ 97e3e4c (#918, must not change). Own PR vs main.
   uniform Catmull-Rom on every park (1.3 rad/m). 8cd8f00ca grades the spacing
   (LAID_GRADE 0.8). Default park chase now 4.7. validate 16/16, procgen green,
   walk-up 2/5/9 green. Cuts moved: park 13 now the one needing 9/16 (not 8).
+- 8cd8f00ca laid 3 fewer points -> park 13@60 head first 4.32 s (chaos: the
+  uniform CR's parameter re-spaced up the whole chute). d04bbf243 keeps the
+  count, grades from both ends (no lip hook). land-run4: 31/32, but 15@120
+  head first 3.66 s (from 75% down). Tumbles move park to park with mm changes
+  (#918: 9@120; hooked: 13@60 0.32 s). Comparing hooked vs graded at 50/90/144
+  fps (fps-hook, fps-graded; worktree .claude/worktrees/ride-hook = HEAD with
+  1dfd3a562 runOut.ts; remove when done).
 - Re-measuring on graded: ride sweep -> land-run3, raster -> px10g. Then fix
   numbers in cameras.ts (uncommitted note edit) + slideRider doc, red re-run
   (landing-red needs graded runOut.ts), full check, sheets again, previews.
