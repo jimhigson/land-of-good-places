@@ -15,7 +15,7 @@ import {
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { PALETTE } from '../../core/palette';
 import { ART } from '../style/artPalette';
-import { addOutline, decal, markShared, solid, toonMaterial, type ToonOptions } from '../style/materials';
+import { addOutline, decal, markShared, solid, toonMaterial, withoutOutlineFloor, type ToonOptions } from '../style/materials';
 import { visibleBounds, visiblePoints } from '../style/measure';
 import type { AssetHandle } from '../style/asset';
 import type { GlbPart } from '../style/glb';
@@ -434,9 +434,27 @@ export interface LibraryExterior {
  */
 export function createLibraryExterior(): LibraryExterior {
   const root = assemble('library.exterior', LIBRARY_SHELL_NODES);
+  // The plinth and its steps stand in the ground: their outlines' floors are underground or under them.
+  for (const name of ['shell-plinth', 'shell-steps']) {
+    const slab = root.getObjectByName(name);
+    if (!(slab instanceof Mesh)) throw new Error(`libraryAssets: the shell has no ${name} node`);
+    withoutOutlineFloor(slab);
+  }
   const windows = root.getObjectByName('shell-windows');
   if (!(windows instanceof Mesh)) throw new Error('libraryAssets: the shell has no windows node');
   return { root, windows };
+}
+
+/** A box with its +y face taken out (`BoxGeometry` builds its faces +x, -x, +y, -y, +z, -z, one group each). */
+function withoutTopFace(box: BoxGeometry): BufferGeometry {
+  const top = box.groups[2];
+  const index = box.getIndex();
+  if (!top || !index) throw new Error('libraryAssets: a box with no +y face to take out');
+  const kept = Array.from(index.array);
+  kept.splice(top.start, top.count);
+  box.setIndex(kept);
+  box.clearGroups();
+  return box;
 }
 
 /**
@@ -464,7 +482,10 @@ export function createLibrarySkirt(depth: number): Group {
     // plinth's front, as the drawn plinth and steps do (opposite faces only).
     const backZ = bounds.minZ + (name === 'library-skirt-steps' ? 0 : inset);
     const frontZ = bounds.maxZ - (name === 'library-skirt-plinth' ? 0 : inset);
-    const mesh = ownPart(name, new BoxGeometry(width, depth, frontZ - backZ), style);
+    // No top: it is the drawn plinth's base, under the plinth (§7, delete the
+    // hidden face) — and bent onto the planet it ran parallel to the rolling
+    // ground under the plinth's rim (`check:coplanar`, seeds 1 and 11).
+    const mesh = ownPart(name, withoutTopFace(new BoxGeometry(width, depth, frontZ - backZ)), style);
     mesh.position.set((bounds.minX + bounds.maxX) / 2, -depth / 2, (backZ + frontZ) / 2);
     root.add(mesh);
   }

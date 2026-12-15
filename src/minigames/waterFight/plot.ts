@@ -66,7 +66,23 @@ const HEDGE_PUFF_SQUASH = 0.6;
  * own origin — so its top surface is at {@link LAWN_TOP}. One definition, read
  * by the slab that is built and by the ground query every prop stands on. */
 const LAWN_THICKNESS = 0.08;
-const LAWN_MID = 0.05;
+/**
+ * 7 cm higher than it was when it was flat (0.05). Bent onto the planet (the
+ * foot of {@link dressWaterFightPlot}) the lawn's top runs parallel to the
+ * ground instead of crossing it at an angle, and the ground under this plot
+ * rolls ±0.3 m, so wherever the top of a roll comes up to within a centimetre
+ * of the lawn's top the two share a plane (`check:coplanar`; seed 4 was 4.4 m²
+ * at 3.3 mm). No height is clear of that on every park by construction — it
+ * is where the rolls happen to crest — so this one was **measured**: the bent
+ * lawn swept against the drawn terrain, the lawn's middle stepped a millimetre
+ * at a time, on all sixteen shipped parks. 0.115–0.124 m is the lowest band
+ * clear on every one of them (0.05 met seeds 4 and 14; 0.07, seeds 2 and 10;
+ * 0.111–0.114, seed 5; 0.125, seed 1), and this is its middle, 5 mm clear of
+ * either edge. A park solved later is held to the same by its own acceptance,
+ * which runs `check:coplanar` on the garden. 7 cm is nothing at play scale:
+ * the lawn already stands proud of the low ground by more than that.
+ */
+const LAWN_MID = 0.12;
 
 /** Top of the mown lawn, in plot-local metres. */
 const LAWN_TOP = LAWN_MID + LAWN_THICKNESS / 2;

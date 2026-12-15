@@ -10,7 +10,8 @@ import {
   NearestFilter,
   RedFormat,
   UnsignedByteType,
-  type BufferAttribute,
+  BufferAttribute,
+  Vector3,
   type Material,
   type Texture,
 } from 'three';
@@ -370,6 +371,49 @@ function addOutlineFromGeometry(
 /** Is this mesh an ink outline — an inverted hull, drawn back-faced in a basic material ({@link addOutline})? */
 export function isOutlineMesh(mesh: Mesh): boolean {
   return mesh.material instanceof MeshBasicMaterial && mesh.material.side === BackSide;
+}
+
+/**
+ * **Takes the floor out of a ground slab's ink outline** — the inverted hull's
+ * faces that point straight down.
+ *
+ * Under a slab standing in the ground (a plinth), the hull's floor lies an
+ * outline's thickness under the slab's base and reaches that far past its
+ * footprint: underground, or under the slab itself, where nobody sees it
+ * (`ART_DIRECTION.md` §7, delete the hidden face). It is not harmless there:
+ * drawn back-faced it counts as facing up, and once the slab is bent onto the
+ * planet (`world/geo/warp.ts`) it runs parallel to the rolling ground, so
+ * wherever a roll of the ground comes up to the slab's base the two share a
+ * plane (`check:coplanar`: the reptile house's and the Library's plinths). The
+ * hull's walls, which draw the slab's silhouette, are kept.
+ */
+export function withoutOutlineFloor(slab: Mesh): void {
+  const outline = slab.children.find((child): child is Mesh => (child as Mesh).isMesh === true && isOutlineMesh(child as Mesh));
+  if (!outline) throw new Error(`withoutOutlineFloor: '${slab.name}' has no ink outline`);
+  const source = outline.geometry.index ? outline.geometry.toNonIndexed() : outline.geometry;
+  const position = source.getAttribute('position');
+  const keep: number[] = [];
+  const a = new Vector3();
+  const b = new Vector3();
+  const c = new Vector3();
+  for (let t = 0; t < position.count / 3; t += 1) {
+    a.fromBufferAttribute(position, 3 * t);
+    b.fromBufferAttribute(position, 3 * t + 1);
+    c.fromBufferAttribute(position, 3 * t + 2);
+    const normalY = b.sub(a).cross(c.sub(a)).normalize().y;
+    if (normalY > -0.999) keep.push(t);
+  }
+  const floorless = new BufferGeometry();
+  for (const name of Object.keys(source.attributes)) {
+    const attribute = source.getAttribute(name);
+    const values = new Float32Array(keep.length * 3 * attribute.itemSize);
+    keep.forEach((t, i) => {
+      for (let k = 0; k < 3 * attribute.itemSize; k += 1) values[i * 3 * attribute.itemSize + k] = attribute.array[t * 3 * attribute.itemSize + k]!;
+    });
+    floorless.setAttribute(name, new BufferAttribute(values, attribute.itemSize, attribute.normalized));
+  }
+  floorless.computeBoundingSphere();
+  outline.geometry = floorless;
 }
 
 /** Marks a mesh as a solid, shadow-casting part of the world. */
