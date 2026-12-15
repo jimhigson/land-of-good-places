@@ -16,6 +16,8 @@ import {
   Vector3,
 } from 'three';
 import { buildDoorFrame, doorFramePostWidth, type DoorFrame } from '../../art/models/doorFrames';
+import { sphereGridSegments } from '../geo/warp';
+import { segmentGeometryAlongGround } from '../geo/segmentAlongGround';
 import { lazyArrayView } from '../../boot/lazyView';
 import {
   BUILDING_FLOOR_COUNT,
@@ -48,6 +50,7 @@ import {
   extrudePlan,
   glassMaterial,
   interiorMaterial,
+  planHole,
   planRect,
   softMaterial,
 } from './parts';
@@ -86,7 +89,9 @@ import {
   ROOF_PARAPET_THICKNESS,
   roofTurretSpots,
   TOP_DECK,
+  TOWER_FOOT_DEPTH,
   TOWER_HEIGHT,
+  CASTLE_PLINTH_DEPTH,
 } from './layout';
 import { SLIDE_PLAN } from '../slide/plan';
 import { liftCarFloorFootprint } from '../lift/LiftAlcove';
@@ -294,8 +299,7 @@ function buildDeck(plan: ShellPlan, deck: number): Mesh {
   const oz = outerZ(plan);
   // **No holes.** Every floor is one unbroken slab now: the shafts the stairs,
   // the escalator, the trampoline and the helter-skelter needed are gone with
-  // them, and the lift does not travel through anything. `parts.ts`'s
-  // `planHole` lost its last caller with them.
+  // them, and the lift does not travel through anything.
   const slab = planRect(-ox, ox, -oz, oz);
   // **The lift alcove's own floor, part of the same slab.** The alcove hangs
   // off the west wall, past the plate — so before #450 there was simply nothing
@@ -1073,10 +1077,14 @@ export function buildRoofPavilion(scale: number, withMast = true): Group {
 
   const pavilion = castAndReceive(
     new Mesh(
+      // Cut along the ground so the castle's warp has vertices to bend (`geo/warp.ts`).
       new BoxGeometry(
         ROOF_PAVILION_HALF_X * 2 * scale,
         ROOF_PAVILION_HEIGHT * scale,
         ROOF_PAVILION_HALF_Z * 2 * scale,
+        sphereGridSegments(ROOF_PAVILION_HALF_X * 2 * scale),
+        1,
+        sphereGridSegments(ROOF_PAVILION_HALF_Z * 2 * scale),
       ),
       softMaterial(PALETTE.buildingWall, 0.78),
     ),
@@ -1089,10 +1097,13 @@ export function buildRoofPavilion(scale: number, withMast = true): Group {
   // *circum*radius — size it off the box's diagonal or it swamps the roof.
   const pavilionRoof = castAndReceive(
     new Mesh(
-      new ConeGeometry(
-        (Math.hypot(ROOF_PAVILION_HALF_X, ROOF_PAVILION_HALF_Z) + 0.5) * scale,
-        ROOF_PAVILION_ROOF_HEIGHT * scale,
-        4,
+      // A pyramid has no segment count along its eaves: cut it here instead.
+      segmentGeometryAlongGround(
+        new ConeGeometry(
+          (Math.hypot(ROOF_PAVILION_HALF_X, ROOF_PAVILION_HALF_Z) + 0.5) * scale,
+          ROOF_PAVILION_ROOF_HEIGHT * scale,
+          4,
+        ),
       ),
       softMaterial(PALETTE.buildingRoofDeep, 0.72),
     ),
@@ -1409,22 +1420,66 @@ interface RingGaps {
 
 const NO_GAPS: RingGaps = { south: [], east: [], west: [] };
 
-/** One ring of four walls in plan, with the given gaps left in each run. */
-function ringShapes(plan: ShellPlan, gaps: RingGaps): Shape[] {
+/**
+ * **Where every piece of the castle's foot breaks its runs**: the doorway's two
+ * jambs along x (the north and south runs), every window's two jambs along z
+ * (the east and west runs, both of them). Every wall band and the courtyard
+ * floor split there whether or not they have a gap there, so all of them have
+ * the same vertices along every seam they share.
+ *
+ * The bend needs it (`geo/warp.ts`): an edge is bent as straight pieces between
+ * its own vertices, so two meshes meeting along a seam with different vertices
+ * on it bend to two different polylines, and the seam opens or overlaps by the
+ * sag between them — up to centimetres on a 9 m piece, and an overlap is two
+ * faces in one plane (`check:coplanar`). Same vertices, same polyline.
+ */
+interface RingBreaks {
+  readonly x: readonly number[];
+  readonly z: readonly number[];
+}
+
+function castleFootBreaks(plan: ShellPlan): RingBreaks {
+  return {
+    x: [plan.doorMinX, plan.doorMaxX],
+    z: CASTLE_WINDOWS.flatMap((w) => [w.minZ, w.maxZ]),
+  };
+}
+
+/** `spans`, each split at every cut strictly inside it. */
+function splitAt(spans: readonly (readonly [number, number])[], cuts: readonly number[]): [number, number][] {
+  const sorted = [...cuts].sort((a, b) => a - b);
+  const out: [number, number][] = [];
+  for (const [start, end] of spans) {
+    let from = start;
+    for (const cut of sorted) {
+      if (cut > from + 1e-6 && cut < end - 1e-6) {
+        out.push([from, cut]);
+        from = cut;
+      }
+    }
+    out.push([from, end]);
+  }
+  return out;
+}
+
+/** One ring of four walls in plan, with the given gaps left in each run, split at `breaks`. */
+function ringShapes(plan: ShellPlan, gaps: RingGaps, breaks: RingBreaks): Shape[] {
   const shapes: Shape[] = [];
   const ox = outerX(plan);
   const oz = outerZ(plan);
   const runMinZ = -plan.halfZ + HALF_WALL;
   const runMaxZ = plan.halfZ - HALF_WALL;
 
-  shapes.push(planRect(-ox, ox, -oz, runMinZ));
-  for (const [start, end] of segmentsMinusGaps(-ox, ox, gaps.south)) {
+  for (const [start, end] of splitAt([[-ox, ox]], breaks.x)) {
+    shapes.push(planRect(start, end, -oz, runMinZ));
+  }
+  for (const [start, end] of splitAt(segmentsMinusGaps(-ox, ox, gaps.south), breaks.x)) {
     shapes.push(planRect(start, end, runMaxZ, oz));
   }
-  for (const [start, end] of segmentsMinusGaps(runMinZ, runMaxZ, gaps.east)) {
+  for (const [start, end] of splitAt(segmentsMinusGaps(runMinZ, runMaxZ, gaps.east), breaks.z)) {
     shapes.push(planRect(plan.halfX - HALF_WALL, ox, start, end));
   }
-  for (const [start, end] of segmentsMinusGaps(runMinZ, runMaxZ, gaps.west)) {
+  for (const [start, end] of splitAt(segmentsMinusGaps(runMinZ, runMaxZ, gaps.west), breaks.z)) {
     shapes.push(planRect(-ox, -plan.halfX + HALF_WALL, start, end));
   }
 
@@ -1445,7 +1500,7 @@ function buildCastleWalls(plan: ShellPlan): Group {
 
   const band = (name: string, shapes: Shape[], fromY: number, toY: number): void => {
     const mesh = castAndReceive(
-      new Mesh(extrudePlan(shapes, toY - fromY), softMaterial(PALETTE.buildingWall, 0.78)),
+      new Mesh(extrudePlan(shapes, toY - fromY, { warped: true }), softMaterial(PALETTE.buildingWall, 0.78)),
     );
     mesh.name = name;
     mesh.position.y = fromY;
@@ -1458,12 +1513,13 @@ function buildCastleWalls(plan: ShellPlan): Group {
     east: [],
     west: [],
   };
-  band('castle-wall-lower', ringShapes(plan, doorGaps), 0, CASTLE_DOOR_HEIGHT);
+  const breaks = castleFootBreaks(plan);
+  band('castle-wall-lower', ringShapes(plan, doorGaps, breaks), 0, CASTLE_DOOR_HEIGHT);
 
   // No loop through the castle on this seed, so no holes: the wall is the two
   // bands it has always been, built by exactly the code that always built them.
   if (CASTLE_WINDOWS.length === 0) {
-    band('castle-wall-upper', ringShapes(plan, NO_GAPS), CASTLE_DOOR_HEIGHT, CASTLE_WALL_HEIGHT);
+    band('castle-wall-upper', ringShapes(plan, NO_GAPS, breaks), CASTLE_DOOR_HEIGHT, CASTLE_WALL_HEIGHT);
     return group;
   }
 
@@ -1477,9 +1533,9 @@ function buildCastleWalls(plan: ShellPlan): Group {
     east: CASTLE_WINDOWS.filter((w) => w.wall === 'east').map((w) => [w.minZ, w.maxZ] as const),
     west: CASTLE_WINDOWS.filter((w) => w.wall === 'west').map((w) => [w.minZ, w.maxZ] as const),
   };
-  band('castle-wall-upper', ringShapes(plan, NO_GAPS), CASTLE_DOOR_HEIGHT, WINDOW_SILL_Y);
-  band('castle-wall-window', ringShapes(plan, windowGaps), WINDOW_SILL_Y, WINDOW_HEAD_Y);
-  band('castle-wall-lintel', ringShapes(plan, NO_GAPS), WINDOW_HEAD_Y, CASTLE_WALL_HEIGHT);
+  band('castle-wall-upper', ringShapes(plan, NO_GAPS, breaks), CASTLE_DOOR_HEIGHT, WINDOW_SILL_Y);
+  band('castle-wall-window', ringShapes(plan, windowGaps, breaks), WINDOW_SILL_Y, WINDOW_HEAD_Y);
+  band('castle-wall-lintel', ringShapes(plan, NO_GAPS, breaks), WINDOW_HEAD_Y, CASTLE_WALL_HEIGHT);
 
   return group;
 }
@@ -1607,8 +1663,19 @@ function buildCourtyard(plan: ShellPlan): Group {
   const ox = outerX(plan);
   const oz = outerZ(plan);
 
+  // In cells split where the walls split (`castleFootBreaks`), so the floor's
+  // edge under the curtain wall bends to the wall's own polyline.
+  const breaks = castleFootBreaks(plan);
+  const runMinZ = -plan.halfZ + HALF_WALL;
+  const runMaxZ = plan.halfZ - HALF_WALL;
+  const cells: Shape[] = [];
+  for (const [minX, maxX] of splitAt([[-ox, ox]], breaks.x)) {
+    for (const [minZ, maxZ] of splitAt([[-oz, oz]], [runMinZ, runMaxZ, ...breaks.z])) {
+      cells.push(planRect(minX, maxX, minZ, maxZ));
+    }
+  }
   const floor = new Mesh(
-    extrudePlan([planRect(-ox, ox, -oz, oz)], BUILDING_SLAB),
+    extrudePlan(cells, BUILDING_SLAB, { warped: true }),
     interiorMaterial(PALETTE.stonePinkLight, 0.85),
   );
   floor.name = 'castle-courtyard-floor';
@@ -1695,7 +1762,7 @@ function buildCastleRoofGarden(plan: ShellPlan): Group {
   // The roof garden's own paving, in the roof garden's own colour — `buildDeck`
   // gives the top deck `stonePinkLight`, and this is that same floor.
   const deck = new Mesh(
-    extrudePlan([planRect(-innerX, innerX, -innerZ, innerZ)], BUILDING_SLAB),
+    extrudePlan([planRect(-innerX, innerX, -innerZ, innerZ)], BUILDING_SLAB, { warped: true }),
     interiorMaterial(PALETTE.stonePinkLight, 0.82),
   );
   // **Never `castle-wall-`.** `parkFacts.ts` matches that prefix to find the
@@ -1777,6 +1844,8 @@ function buildCornerTowers(plan: ShellPlan): Group {
     ],
     baseY: 0,
     bodyHeight: TOWER_HEIGHT,
+    // Down to the plinth's foot, so the ground meets it wherever it falls.
+    bodyBelow: TOWER_FOOT_DEPTH,
     solidAs: 'castle tower',
   });
   group.name = 'castle-towers';
@@ -1902,19 +1971,27 @@ function buildRoseWindow(plan: ShellPlan): Group {
 
 // ---------------------------------------------------------------- entrance
 
-/** A wide skirt of pastel stone the whole tower stands on. */
+/**
+ * A wide skirt of pastel stone the whole tower stands on.
+ *
+ * A ring round the curtain wall's outer face, not a slab under the whole
+ * castle: inside that line its top is under the courtyard floor and the walls,
+ * where nobody sees it (`ART_DIRECTION.md` §7, delete the hidden face). Bent
+ * onto the planet a slab's top runs parallel to the ground, and wherever a
+ * roll of the ground came up to meet it under the courtyard the two shared a
+ * plane (`check:coplanar`, seeds 0 and 6).
+ */
 function buildPlinth(plan: ShellPlan): Mesh {
   const ox = outerX(plan);
   const oz = outerZ(plan);
+  const ring = planRect(-ox - 0.6, ox + 0.6, -oz - 0.6, oz + 0.6);
+  ring.holes.push(planHole({ kind: 'rect', minX: -ox, maxX: ox, minZ: -oz, maxZ: oz }));
   const mesh = castAndReceive(
-    new Mesh(
-      extrudePlan([planRect(-ox - 0.6, ox + 0.6, -oz - 0.6, oz + 0.6)], 2.4),
-      softMaterial(PALETTE.stonePinkDark, 0.9),
-    ),
+    new Mesh(extrudePlan([ring], CASTLE_PLINTH_DEPTH, { warped: true }), softMaterial(PALETTE.stonePinkDark, 0.9)),
   );
   mesh.name = 'plinth';
   // Buried in the hill: only the top 0.3 m or so shows, whatever the ground does.
-  mesh.position.y = -2.4 - BUILDING_SLAB;
+  mesh.position.y = -CASTLE_PLINTH_DEPTH - BUILDING_SLAB;
   return mesh;
 }
 

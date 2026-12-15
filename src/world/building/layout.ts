@@ -1,4 +1,4 @@
-import { Vector3 } from 'three';
+import { Quaternion, Vector3 } from 'three';
 import { PALETTE } from '../../core/palette';
 import type { ParkLayout } from '../parkLayout';
 import { lazyArrayView, lazyView } from '../../boot/lazyView';
@@ -84,6 +84,7 @@ import {
   BALL_PIT_WALL_TOP_RADIUS,
 } from './ballPitSize';
 import { Frame, Geo } from '../geo';
+import { sphereTurnAt, unwarpFromSphere, warpToSphere } from '../geo/warp';
 
 /**
  * The floor plan of the big building, as data.
@@ -255,15 +256,35 @@ function castleFrameNow(): Frame {
  */
 export const CASTLE_FRAME: Frame = lazyView(() => (castleFrameMemo ??= castleFrameNow()));
 
-/** A castle-local point, in world space. The inverse of {@link worldToCastle}. */
+/**
+ * A castle-local point, in world space. The inverse of {@link worldToCastle}.
+ *
+ * **Through the planet's warp** (`geo/warp.ts`): the castle is authored flat in
+ * these coordinates and drawn bent onto the sphere about {@link CASTLE_FRAME}'s
+ * origin (`standFrameInPlot` bends it), so its walls and towers stand on the
+ * local up under each of them. Every question asked in castle-local metres —
+ * a window cut, a doorway's height, a tower the slide must miss — is answered
+ * against the castle as drawn because it comes through here.
+ */
 export function castleToWorld(local: Readonly<Vector3>, target: Vector3): Vector3 {
-  return CASTLE_FRAME.toWorld(local, target);
+  return CASTLE_FRAME.toWorld(warpToSphere(local, _warped), target);
 }
 
-/** A world point, in the castle's own axes. The inverse of {@link castleToWorld}. */
+/** A world point, in the castle's own (authored, flat) axes. The inverse of {@link castleToWorld}. */
 export function worldToCastle(world: Readonly<Vector3>, target: Vector3): Vector3 {
-  return CASTLE_FRAME.toLocal(world, target);
+  return unwarpFromSphere(CASTLE_FRAME.toLocal(world, _warped), target);
 }
+
+/**
+ * The castle's rotation at a castle-local point, as drawn: {@link CASTLE_FRAME}
+ * turned onto the local up there (`geo/warp.ts`'s `sphereTurnAt`) — for a
+ * solid described as a primitive, so it stands as the stone round it does.
+ */
+export function castleQuaternionAt(local: Readonly<Vector3>, target: Quaternion): Quaternion {
+  return target.copy(CASTLE_FRAME.q).multiply(sphereTurnAt(local, _castleTurn));
+}
+const _warped = /* @__PURE__ */ new Vector3();
+const _castleTurn = /* @__PURE__ */ new Quaternion();
 
 /** World `y` of a castle-local point — the facade's door, its steps — as the shell is actually standing. */
 export function castleWorldY(localX: number, localY: number, localZ: number): number {
@@ -605,6 +626,26 @@ export {
 export const TOWER_HEIGHT = 10.6;
 export const TOWER_ROOF_HEIGHT = 4.2;
 
+/** How far the castle's plinth runs down into the hill under its courtyard slab. */
+export const CASTLE_PLINTH_DEPTH = 2.4;
+
+/**
+ * **How far a facade tower's shaft runs below the castle's deck: to the foot of
+ * the plinth**, so it meets the ground however the ground falls under it.
+ *
+ * A tower stands on a corner, half outside the plinth and the slab, and the
+ * deck is held `BUILDING_PLINTH` above the highest ground under the footprint.
+ * Its shaft used to stop at the deck, so it hung over the grass on its outer
+ * side — measured on the canonical seed before the castle was bent onto the
+ * planet, the far rim of a tower's foot stood **0.5–1.0 m** off the ground,
+ * most of it the sphere falling away from a flat castle (`d²/2R` at 15–17 m)
+ * and the rest the deck's own lift. Jim, 15 Dec 2026: *"check why the castle
+ * towers from the outside don't touch the floor."* Bent, the sphere's part is
+ * gone; carried down to where the plinth stops, the lift's part is buried
+ * with the plinth.
+ */
+export const TOWER_FOOT_DEPTH = CASTLE_PLINTH_DEPTH + BUILDING_SLAB;
+
 
 // `CASTLE_TURRET_FOOTPRINT_RADIUS` is owned by `core/constants.ts` since the
 // park manifest's castle radius is derived from it, and the manifest cannot
@@ -707,7 +748,7 @@ function castleTowersNow(): readonly TowerSolid[] {
       z,
       localX,
       localZ,
-      localBottomY: 0,
+      localBottomY: -TOWER_FOOT_DEPTH,
       localTopY: TOWER_HEIGHT,
       radiusBottom: CASTLE_TURRET_BASE_RADIUS,
       radiusTop: TOWER_RADIUS,

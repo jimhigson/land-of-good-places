@@ -31,6 +31,7 @@ import {
 } from './ballPitSize';
 import { LOOSE_GROUPS, type Collider, type Physics, type RigidBody } from '../../physics/Physics';
 import { colliderFor, drawnPieces } from '../../physics/solids';
+import { bendGeometryOntoSphere, bendOntoSphere, isBentOntoSphere, keepRigidOnSphere } from '../geo/warp';
 import type { Player } from '../../entities/Player';
 
 /** The bowl takes light but does not cast: it sits in its own hole. */
@@ -287,6 +288,18 @@ export class BallPit {
     this.rim.position.y = FLOOR_Y + BALL_PIT_WALL_HEIGHT;
     this.group.add(this.rim);
 
+    // A bowl 17 m across is big enough for Jim's 13 cm rule (`geo/warp.ts`):
+    // its wall and rim are bent onto the planet once, here, so the rim lies on
+    // the lawn all the way round instead of standing 16 cm proud of it at the
+    // edge. **The floor stands whole**, flat, as the heap was built for: four
+    // hundred balls are laid on it at rest and pulled straight down the pit's
+    // middle, and a floor bent under them (drawn, besides, as straight chords up
+    // to 4 cm under the curve) would roll the heap. Flat, it is 0.39 m under the
+    // lawn at the wall rather than 0.55, and the bent wall's foot goes down
+    // into it there, under its top, where nobody sees it.
+    keepRigidOnSphere(this.floor);
+    bendOntoSphere(this.group);
+
     // The balls: instanced meshes, a patch of the pit to each, posed from
     // their bodies. In the pit's own hole (ARCHITECTURE.md: nothing in a hole
     // casts a shadow — there is nothing down there for it to land on), so
@@ -377,9 +390,22 @@ export class BallPit {
     // that were its outside. That was `check:collider-fit` on park 1,
     // reading the wall 0.17 m off its drawing where collider and drawing
     // agree to the millimetre on every line across them.
+    //
+    // Bent as the wall was (`bendOntoSphere` above), through the bowl's own
+    // frame, where the warp is defined: left flat, the ring stood 0.16 m over
+    // the bent wall's foot at its edge, inside the wall, and the shell was open
+    // under it again (`check:collider-fit`, park 15: 0.60 m).
+    let underside = wallUnderside();
+    if (isBentOntoSphere(this.wall.geometry as BufferGeometry)) {
+      const toBowl = new Matrix4().copy(this.group.matrixWorld).invert().multiply(this.wall.matrixWorld);
+      underside.applyMatrix4(toBowl);
+      const bent = bendGeometryOntoSphere(underside);
+      if (!isBentOntoSphere(bent)) throw new Error('BallPit: the wall is bent onto the planet and its underside is not');
+      underside = bent.applyMatrix4(toBowl.invert());
+    }
     const wall = colliderFor(
       R,
-      [...drawnPieces([this.wall, this.rim]), { geometry: wallUnderside(), matrix: this.wall.matrixWorld.clone() }],
+      [...drawnPieces([this.wall, this.rim]), { geometry: underside, matrix: this.wall.matrixWorld.clone() }],
       'mesh',
     );
     if (wall) this.bowl.push(physics.addStatic(wall, 'ball pit wall'));

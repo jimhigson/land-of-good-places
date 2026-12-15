@@ -146,6 +146,14 @@ const PUSH_SLOP = 0.002;
 /** Rounds of push-out per step; each takes the deepest overlap out. */
 const PUSH_ROUNDS = 4;
 /**
+ * Deeper in something than this, metres, after a sweep that began clear of it,
+ * and the sweep went through it (`CharacterBody.sweep`): two skins, well past
+ * the slop a sweep leaves her within, far short of anything walked into.
+ */
+const SWEPT_INTO = 2 * SKIN;
+/** A sweep that went into something is walked again in this many short sweeps. */
+const SWEEP_RETRIES = 4;
+/**
  * Within this of her body, she touches it, metres: two skins — the
  * controller leaves her one off what she leans on, and a push out of
  * something else must slide along it, never into it ({@link CharacterBody.pushOut}).
@@ -167,6 +175,9 @@ const BOXED_IN = 0.05;
 const Y = /* @__PURE__ */ new Vector3(0, 1, 0);
 const _p = /* @__PURE__ */ new Vector3();
 const _moved = /* @__PURE__ */ new Vector3();
+const _sweptTo = /* @__PURE__ */ new Vector3();
+const _sweptFrom = /* @__PURE__ */ new Vector3();
+const _sweepAsk = /* @__PURE__ */ new Vector3();
 const _moveUp = /* @__PURE__ */ new Vector3();
 const _start = /* @__PURE__ */ new Vector3();
 const _walked = /* @__PURE__ */ new Vector3();
@@ -1026,14 +1037,76 @@ export class CharacterBody {
    * and capsule are where it took her. Returns what she moved.
    */
   private sweep(from: Vector3): { x: number; y: number; z: number } {
+    this.sweepOnce(from);
+    // **A sweep never leaves her inside something she was clear of.** The
+    // controller's sweep now and then misses what is in front of her when
+    // she starts it a skin off something else as well — her feet a skin over
+    // the ground and her side a skin off a wall she has been sliding along —
+    // and the whole move went through: on seed 4 she walked downhill into a
+    // castle tower's foot, slid a step along it, and the next step carried her
+    // 0.92 m into it, 0.82 m deep (`test/procgen/invariants.ts`, "every castle
+    // corner turret is solid"). The same move from a pose a tenth of a
+    // millimetre away stops her, so it is no shape's fault; asked straight,
+    // the world's own sweep meets the tower at once. So she is never left
+    // there: the move is walked again in short sweeps from where it began,
+    // each kept only if it leaves her clear, and she stops where one does not.
+    if (this.overlapDepth() > SWEPT_INTO) {
+      _sweptTo.copy(this.feet);
+      this.feet.copy(from);
+      this.pose();
+      if (this.overlapDepth() > SWEPT_INTO) {
+        // In it before she moved (something moved into her): not the sweep's doing.
+        this.feet.copy(_sweptTo);
+        this.pose();
+      } else {
+        _sweepAsk.copy(this.ask);
+        this.ask.multiplyScalar(1 / SWEEP_RETRIES);
+        for (let i = 0; i < SWEEP_RETRIES; i += 1) {
+          _sweptFrom.copy(this.feet);
+          this.sweepOnce(_sweptFrom);
+          if (this.overlapDepth() > SWEPT_INTO) {
+            this.feet.copy(_sweptFrom);
+            this.pose();
+            break;
+          }
+        }
+        this.ask.copy(_sweepAsk);
+      }
+    }
+    return _moved.subVectors(this.feet, from);
+  }
+
+  /** The controller's sweep of {@link ask} from feet at `from`, applied. */
+  private sweepOnce(from: Vector3): void {
     this.feet.copy(from);
     this.pose();
     this.controller.computeColliderMovement(this.collider, this.ask, this.R.QueryFilterFlags.EXCLUDE_SENSORS, ASK);
     const m = this.controller.computedMovement();
-    _moved.set(m.x, m.y, m.z);
-    this.feet.add(_moved);
+    this.feet.x += m.x;
+    this.feet.y += m.y;
+    this.feet.z += m.z;
     this.pose();
-    return _moved;
+  }
+
+  /** How deep her body, where it stands now, is in the deepest thing it is in: 0 for nothing. */
+  private overlapDepth(): number {
+    const world = this.physics.world;
+    if (world.intersectionWithShape(this.centre, this.rotation, this.capsule, this.R.QueryFilterFlags.EXCLUDE_SENSORS, ASK, this.collider) === null) return 0;
+    let deepest = 0;
+    world.intersectionsWithShape(
+      this.centre,
+      this.rotation,
+      this.capsule,
+      (other) => {
+        const contact = this.collider.contactCollider(other, 0);
+        if (contact && -contact.distance > deepest) deepest = -contact.distance;
+        return true;
+      },
+      this.R.QueryFilterFlags.EXCLUDE_SENSORS,
+      ASK,
+      this.collider,
+    );
+    return deepest;
   }
 
   /**

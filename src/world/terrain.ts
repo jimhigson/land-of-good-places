@@ -1,5 +1,6 @@
 import { Quaternion, Vector3, type Object3D } from 'three';
 import { GROUND_SPHERE_RADIUS, TERRAIN_HEIGHT_SCALE } from '../core/constants';
+import { bendOntoSphere } from './geo/warp';
 
 /**
  * The shape of the ground, as a pure function.
@@ -428,10 +429,17 @@ const _tilt = /* @__PURE__ */ new Quaternion();
  * next `rotation.y = yaw` inherits this tilt as if it had been asked for and
  * leans again on top of it. `world/up.ts`'s `faceOnGround` is the per-frame
  * form; it takes the yaw and never reads what is already there.
+ *
+ * **And it bends what is under it onto the planet** (`geo/warp.ts`'s
+ * `bendOntoSphere`): the one tilt is right for the object's own vertical, and
+ * anything further than 2.10 m from it is warped so that every part stands on
+ * its own local up and meets the ground there. Only what is already under the
+ * object is bent, so assemble it first and stand it last.
  */
 export function standOnSphere(object: Object3D): void {
   const { x, y, z } = object.position;
   object.quaternion.premultiply(tiltToSphere(x, y, z, _tilt));
+  bendOntoSphere(object);
 }
 
 /**

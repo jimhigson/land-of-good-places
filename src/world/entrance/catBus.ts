@@ -22,6 +22,8 @@ import { addOutline, decal, solid, toonMaterial } from '../../art/style/material
 import { applyStaticBakedFace, type FacePaintOptions } from '../../art/style/faces';
 import { blob } from '../../art/style/asset';
 import { drapeStripeUvs, tigerStripeTexture } from './tigerStripes';
+import { keepRigidOnSphere } from '../geo/warp';
+import { segmentAlongGround } from '../geo/segmentAlongGround';
 
 /**
  * The cat bus.
@@ -2037,6 +2039,15 @@ export function createCatBus(): CatBusHandle {
         `move the constants, not the mesh.`,
     );
   }
+
+  // The bus is big enough for Jim's 13 cm rule (`world/geo/warp.ts`): its long
+  // panels are cut so the warp has vertices to bend, and its wheels and door,
+  // which turn on their own, stand whole on the warped body rather than having
+  // a shape baked for one pose. The warp itself is the arrival's to apply, where
+  // the bus comes onto the planet (`ArrivalSequence`).
+  for (const wheel of wheels) keepRigidOnSphere(wheel);
+  keepRigidOnSphere(doorGroup);
+  segmentAlongGround(root);
 
   let doorOpenAmount = 0;
   let wheelSpin = 0;

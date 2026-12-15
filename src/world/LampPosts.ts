@@ -1,9 +1,10 @@
-import { BackSide, Color, ConeGeometry, CylinderGeometry, Group, InstancedMesh, Matrix4, MeshBasicMaterial, PlaneGeometry, PointLight, Quaternion, SphereGeometry, TorusGeometry, Vector3 } from 'three';
+import { BackSide, Color, type BufferGeometry, ConeGeometry, CylinderGeometry, Group, InstancedMesh, Matrix4, MeshBasicMaterial, PlaneGeometry, PointLight, Quaternion, SphereGeometry, TorusGeometry, Vector3 } from 'three';
 import { PALETTE } from '../core/palette';
 import { glowTexture } from '../core/textures';
 import { toonMaterial, outlineGeometry, inkTint } from '../art/style/materials';
 import { clamp01, smoothstep } from '../core/mathUtils';
 import { placeOnSphere, terrainHeight } from './terrain';
+import { bendGeometryOntoSphere, sphereGridSegments } from './geo/warp';
 import type { FrameContext, GameSystem } from '../core/types';
 import type { Physics } from '../physics/Physics';
 import { PARK_LIGHTS_ON_ABOVE } from '../core/constants';
@@ -285,8 +286,13 @@ export class LampPosts implements GameSystem {
       opacity: 0,
       depthWrite: false,
     });
-    const glowGeometry = new PlaneGeometry(GLOW_SIZE, GLOW_SIZE);
-    glowGeometry.rotateX(-Math.PI / 2);
+    // A pool 12.6 m across is big enough for Jim's 13 cm rule (`geo/warp.ts`):
+    // built with a vertex every 2 m or so, then warped once onto the planet, so
+    // its corners lie on the grass instead of standing 18 cm off it.
+    const glowPlane = new PlaneGeometry(GLOW_SIZE, GLOW_SIZE, sphereGridSegments(GLOW_SIZE), sphereGridSegments(GLOW_SIZE));
+    // flat-ok: laid in its own flat frame, then bent onto the planet whole by bendGeometryOntoSphere on the next line
+    glowPlane.rotateX(-Math.PI / 2);
+    const glowGeometry = bendGeometryOntoSphere(glowPlane);
     this.groundGlow = instanceAt(glowGeometry, this.groundGlowMaterial, this.lampPositions, GLOW_LIFT, count);
     this.groundGlow.name = 'lamp-ground-glow';
     this.group.add(this.groundGlow);
@@ -481,7 +487,7 @@ const scratchQuaternion = new Quaternion();
 
 /** One InstancedMesh, upright, at every lamp base plus a fixed Y offset. */
 function instanceAt(
-  geometry: ConeGeometry | CylinderGeometry | SphereGeometry | TorusGeometry | PlaneGeometry,
+  geometry: BufferGeometry,
   material: MeshBasicMaterial | ReturnType<typeof toonMaterial>,
   bases: readonly Vector3[],
   yOffset: number,

@@ -238,7 +238,6 @@ export const FLAT_PRIMITIVE_BASELINE: Readonly<Record<string, BaselineEntry>> = 
   "src/world/Fountain.ts::FLAT_DISC::this.waterGeometry.rotateX(-Math.PI / 2)": { count: 1, rule: 'FLAT_DISC' },
   "src/world/Fountain.ts::HARD_UP::new Vector3(0, 1, 0)": { count: 1, rule: 'HARD_UP' },
   "src/world/Highlights.ts::FLAT_DISC::this.ring.rotation.x = -Math.PI / 2": { count: 1, rule: 'FLAT_DISC' },
-  "src/world/LampPosts.ts::FLAT_DISC::glowGeometry.rotateX(-Math.PI / 2)": { count: 1, rule: 'FLAT_DISC' },
   "src/world/NavGrid.ts::Y_DIFFERENCE::b.y - a.y": { count: 1, rule: 'Y_DIFFERENCE' },
   "src/world/Selection.ts::Y_DIFFERENCE::position.y - zone.y": { count: 2, rule: 'Y_DIFFERENCE' },
   "src/world/Sky.ts::HARD_UP::VIEW_UP.set(0, 1, 0)": { count: 1, rule: 'HARD_UP' },

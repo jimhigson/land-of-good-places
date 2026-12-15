@@ -29,8 +29,13 @@ import { beforeAll, describe, expect, it } from 'vitest';
 // 46939609020). Seed 10 restart 4 is the shipped park with the fastest plan at
 // this source (3.2 s searched, under load). It is also the pin
 // `railRaceRoadBounded.test.ts` measured best: 26 turns, 0 decision-zero, 3.0 s.
-process.env['LGP_SEED'] = '10';
-process.env['LGP_PARK_RESTART'] = '4';
+//
+// Seed 1 restart 5 since the planet's warp (Decision 13, PR #921): bending the
+// castle moved seed 10 restart 4's live plan, and this file went from 94 s to
+// 221 s on CI (run 49536333631, 19 s under the hook). Seed 1 restart 5 is
+// `railRaceRoadBounded.test.ts`'s new pin: 7 tests in 10 s, locally.
+process.env['LGP_SEED'] = '1';
+process.env['LGP_PARK_RESTART'] = '5';
 // Through a variable, as the other tests reach Node-only scripts, so the test
 // project's typecheck does not follow it (`test/node-env.d.ts`).
 const HEADLESS_CANVAS = '../scripts/headless-canvas.mjs';

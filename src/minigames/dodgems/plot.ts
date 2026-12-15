@@ -15,6 +15,7 @@ import { PALETTE } from '../../core/palette';
 import { Rng, TAU } from '../../core/mathUtils';
 import { addOutline, decal, softMaterial, solid, toonMaterial } from '../../art/style/materials';
 import { revolvedSolid } from '../../art/style/shapes';
+import { bendOntoSphere, keepRigidOnSphere, SPHERE_WARP_MAX_SEGMENT } from '../../world/geo/warp';
 import { ANCHORS_BY_ID } from '../../world/anchors';
 import type { AnchorPlots } from '../../world/AnchorPlots';
 import type { Physics } from '../../physics/Physics';
@@ -111,7 +112,7 @@ export function buildDodgemsPlot(
         ],
         56,
         // Edge 3 runs across the floor; the rest is kerb.
-        { materialOf: (edge) => (edge === 3 ? 1 : 0) },
+        { materialOf: (edge) => (edge === 3 ? 1 : 0), alongGround: SPHERE_WARP_MAX_SEGMENT },
       ),
       [toonMaterial(PALETTE.buildingTrimDeep), floorMaterial],
     ),
@@ -222,6 +223,8 @@ export function buildDodgemsPlot(
     // (`world/staticFreeze.ts`, `world/staticBatch.ts`), which would otherwise
     // freeze or merge it as furniture.
     bulb.userData.twinkles = true;
+    // It pulses about its own middle: stood whole on the warped plot, never baked.
+    keepRigidOnSphere(bulb);
     root.add(bulb);
     bulbs.push(bulb);
   }
@@ -269,6 +272,10 @@ export function buildDodgemsPlot(
   // The car's body round, its seat's back a box (#891); RiPika is soft.
   physics.solid(parked.solidParts.body, 'hull', 'dodgems car');
   physics.solid(parked.solidParts.seat, 'box', 'dodgems car');
+
+  // A rink 19 m across is big enough for Jim's 13 cm rule: warped onto the
+  // planet once, here, before any of its solids is made from it.
+  bendOntoSphere(plot);
 
   return {
     name: 'dodgemsPlot',

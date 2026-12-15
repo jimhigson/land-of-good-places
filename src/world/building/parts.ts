@@ -12,6 +12,7 @@ import {
 import { PALETTE } from '../../core/palette';
 import { toonMaterial } from '../../art/style/materials';
 import type { Region } from './layout';
+import { segmentGeometryAlongGround } from '../geo/segmentAlongGround';
 
 /**
  * Shared odds and ends for the building builders.
@@ -119,15 +120,21 @@ export function planHole(region: Region): Path {
  * Extrudes plan shapes upwards into one geometry — several shapes in, one draw
  * call out. Used for deck slabs (with their holes) and for walls, whose
  * doorways simply become gaps between segments.
+ *
+ * `warped: true` for a part of the castle's outside, which is warped onto the
+ * planet (`geo/warp.ts`): its long faces are built with vertices every
+ * `SPHERE_WARP_MAX_SEGMENT` along the ground (`geo/segmentAlongGround.ts`), so
+ * the warp has something to bend. The inside, which is not on the planet, is
+ * built as it always was.
  */
-export function extrudePlan(shapes: Shape[], height: number): BufferGeometry {
+export function extrudePlan(shapes: Shape[], height: number, options: { readonly warped?: boolean } = {}): BufferGeometry {
   const geometry = new ExtrudeGeometry(shapes, {
     depth: height,
     bevelEnabled: false,
     curveSegments: 20,
   });
   geometry.rotateX(-Math.PI / 2);
-  return geometry;
+  return options.warped ? segmentGeometryAlongGround(geometry) : geometry;
 }
 
 // `segmentsMinusGaps` lived here until 8 August 2026; it is now

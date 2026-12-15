@@ -52,6 +52,7 @@ import {
   entranceRoadAt,
   entranceRoadFacing,
 } from './roadRoute';
+import { bendOntoSphere } from '../geo/warp';
 
 /**
  * **The cat bus arrival — the scripted timeline.**
@@ -1496,6 +1497,10 @@ export class ArrivalSequence {
     this.group.name = 'cat-bus-arrival';
 
     this.bus = options.bus ?? createCatBus();
+    // Onto the planet: the bus is big enough for Jim's 13 cm rule, and this is
+    // where it arrives on the sphere. Once, here; it carries the warp with it
+    // wherever it drives (`world/geo/warp.ts`).
+    bendOntoSphere(this.bus.root);
     this.group.add(this.bus.root);
     this.bus.setDoorOpen(0);
 

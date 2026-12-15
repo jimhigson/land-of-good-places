@@ -20,7 +20,7 @@ import {
 import { GIANT_SLIDE_SPEED, SLIDE_PLAN } from '../slide/plan';
 import { buildSlideSupports, type SlideLeg } from '../slide/supports';
 import { decideBuilt } from '../prebuilt/built';
-import { planSlideShots, SlideShotDirector, type SlideShot } from '../slide/cameras';
+import { castleTowersAsDrawn, disposeOccluders, planSlideShots, SlideShotDirector, type SlideShot } from '../slide/cameras';
 import {
   emptyRiderBody,
   petSeatOnSlide,
@@ -120,6 +120,7 @@ import {
   BUILDING_BASE_Y,
   CASTLE_FRAME,
   CASTLE_WALL_HEIGHT,
+  castleQuaternionAt,
   castleToWorld,
   castleWorldY,
   worldToCastle,
@@ -1143,16 +1144,19 @@ export class Building implements GameSystem {
     // to be zero for the arithmetic to work, and nothing to fall out of step if
     // one ever is not. three.js supports this directly: `WebGLRenderer.render`
     // updates a camera with no parent itself.
+    // The chute as **built**, so the placement search probes the real
+    // geometry it has to see past rather than a model of it; and the castle's
+    // towers as drawn, which stand where the castle will (`castleTowersAsDrawn`).
+    const towers = castleTowersAsDrawn();
     this.slideShots = new SlideShotDirector(
       planSlideShots(
         this.ginormousSlide,
         { x: BUILDING_CENTRE_X, z: BUILDING_CENTRE_Z },
-        // The chute as **built**, so the placement search probes the real
-        // geometry it has to see past rather than a model of it.
-        this.ginormousSlide.group,
+        [this.ginormousSlide.group, towers],
         GIANT_SLIDE_SPEED,
       ),
     );
+    disposeOccluders(towers);
 
     // Something to stand it on. ~95 m of chute with nothing under it reads as
     // floating, and this park's things are meant to look built — see
@@ -2992,16 +2996,16 @@ function addRideEntrances(floorGroups: readonly Group[]): void {
 function addLobbyBackWall(physics: Physics): void {
   const halfX = (ENTRANCE_MAX_X - ENTRANCE_MIN_X) / 2 + LOBBY_WALL_HALF;
   const halfY = (CASTLE_WALL_HEIGHT - BUILDING_SLAB) / 2;
-  const centre = castleToWorld(
-    new Vector3((ENTRANCE_MIN_X + ENTRANCE_MAX_X) / 2, halfY, BUILDING_HALF_Z - 1.8),
-    new Vector3(),
-  );
-  const q = CASTLE_FRAME.q;
+  const local = new Vector3((ENTRANCE_MIN_X + ENTRANCE_MAX_X) / 2, halfY, BUILDING_HALF_Z - 1.8);
+  const centre = castleToWorld(local, new Vector3());
+  // On the local up where it stands: the castle is bent onto the planet.
+  const q = castleQuaternionAt(local, new Quaternion());
   physics.addStatic(
     physics.R.ColliderDesc.cuboid(halfX, halfY, LOBBY_WALL_HALF)
       .setTranslation(centre.x, centre.y, centre.z)
       .setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }),
     'castle lobby back wall (not drawn)',
+    { warped: true },
   );
 }
 

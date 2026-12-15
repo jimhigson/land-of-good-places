@@ -68,9 +68,23 @@ import { describe, expect, it } from 'vitest';
  *   - seed 3 restart 0: 52, 2, 17.2
  *   - seed 2 restart 3: 56, 2, 25.0
  * Seed 10 restart 4 has the fewest decision-zero redraws and is the cheapest.
+ *
+ * **Re-picked for the planet's warp (Decision 13, PR #921)**, the sixth time.
+ * Bending the castle onto the planet moved seed 10 restart 4's live solve: its
+ * mutated solve went from 113 turns (12 unwinds, 0 decision-zero; 104 s on a
+ * sibling PR's CI, run 49533627678) to 242 (21, 3; 254 s on #921's, run
+ * 49536333631, red at the 240 s timeout). Measured the same way, live, on the
+ * shipped parks (turns, decision-zero, s, locally):
+ *   - seed 1 restart 5: 31, 0, 13
+ *   - seed 8 restart 1: 115, 3, 35
+ *   - seed 14 restart 0: 65, 2, 48
+ *   - seed 3 restart 2: 216, 2, 113
+ *   - seed 0 restart 4: spent the train's 24,000,000-step pieces budget, 131
+ * Seed 1 restart 5 has the fewest decision-zero redraws and is the cheapest —
+ * 31 turns, as it was for the arcade: the warp did not move its solve.
  */
-process.env['LGP_SEED'] = '10';
-process.env['LGP_PARK_RESTART'] = '4';
+process.env['LGP_SEED'] = '1';
+process.env['LGP_PARK_RESTART'] = '5';
 // Through a variable, as the other tests reach Node-only scripts (`test/node-env.d.ts`).
 const HEADLESS_CANVAS = '../scripts/headless-canvas.mjs';
 await import(/* @vite-ignore */ HEADLESS_CANVAS);

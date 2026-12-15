@@ -221,7 +221,41 @@ export async function measureSweptBus(park: HeadlessPark): Promise<SeedReport> {
   // own bounding *box*, and a tilted cone's box rises by its radius times the
   // sine of the tilt — the ears' boxes put the top at 6.15 m when no vertex
   // is above 6.04. The drawn bus is its vertices, not boxes round its parts.
-  const busBox = new Box3().setFromObject(bus, true);
+  //
+  // **And read through the planet's warp** (Jim's 13 cm rule, `geo/warp.ts`):
+  // the bus is longer than the warp's reach, so its drawing is bent once onto
+  // the planet round its own origin, and a vertex at the face, 5.5 m ahead,
+  // sits ~8 cm below the bus's tangent plane — exactly as far as the ground
+  // under it does. Its height over the ground there is what the road's headroom
+  // is about, so each vertex is unwarped into the bus's flat frame first: a box
+  // in the tangent plane read the crown 6.42 m against a drawn 6.50.
+  const { isWarpedOntoSphere, unwarpFromSphere } = await import('../../src/world/geo/warp.ts');
+  const warped = isWarpedOntoSphere(bus);
+  const flatBox = (object: Object3D): InstanceType<typeof Box3> => {
+    if (!warped) return new Box3().setFromObject(object, true);
+    const box = new Box3();
+    const vertex = new Vector3();
+    const instance = new Matrix4();
+    const placed = new Matrix4();
+    object.updateWorldMatrix(true, true);
+    object.traverse((node) => {
+      const mesh = node as InstancedMesh;
+      if (!mesh.isMesh) return;
+      const position = mesh.geometry.getAttribute('position');
+      if (!position) return;
+      const count = mesh.isInstancedMesh ? mesh.count : 1;
+      for (let k = 0; k < count; k += 1) {
+        if (mesh.isInstancedMesh) mesh.getMatrixAt(k, instance);
+        else instance.identity();
+        placed.multiplyMatrices(mesh.matrixWorld, instance);
+        for (let v = 0; v < position.count; v += 1) {
+          box.expandByPoint(unwarpFromSphere(vertex.fromBufferAttribute(position, v).applyMatrix4(placed), vertex));
+        }
+      }
+    });
+    return box;
+  };
+  const busBox = flatBox(bus);
   // Still at the origin, unrotated: the poses below are in the bus's own frame.
   const { CAT_BUS_TOP, CAT_BUS_DRIVEN_TOP, CAT_BUS_RIDE_LIFT, CAT_BUS_MAX_HEAVE, CAT_BUS_MAX_PITCH, CAT_BUS_MAX_ROLL } =
     await import('../../src/world/entrance/catBus.ts');
@@ -246,7 +280,7 @@ export async function measureSweptBus(park: HeadlessPark): Promise<SeedReport> {
       chassis.rotation.z = rollSign * CAT_BUS_MAX_ROLL;
       bus.updateMatrixWorld(true);
       // flat-ok: posed in the bus's own at-origin frame, not in the world — see restTop above
-      const top = new Box3().setFromObject(bus, true).max.y;
+      const top = flatBox(bus).max.y;
       if (top > drivenTop) {
         drivenTop = top;
         drivenPose = `heave +${CAT_BUS_MAX_HEAVE}, pitch ${pitchSign > 0 ? '+' : '-'}${CAT_BUS_MAX_PITCH}, roll ${rollSign === 0 ? '0' : (rollSign > 0 ? '+' : '-') + CAT_BUS_MAX_ROLL}`;

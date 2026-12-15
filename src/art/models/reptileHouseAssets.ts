@@ -3,7 +3,7 @@ import { PALETTE } from '../../core/palette';
 import { ART } from '../style/artPalette';
 import { REPTILE_HOUSE_GLB_BASE64 } from '../assets/reptileHouseGlb';
 import type { AssetHandle } from '../style/asset';
-import { showMap } from '../style/materials';
+import { showMap, withoutOutlineFloor } from '../style/materials';
 import { visibleTop } from '../style/measure';
 import {
   REPTILE_ARCH_HEIGHT,
@@ -15,6 +15,7 @@ import { assertMeasured, loadReptileKit, partBox, partRadiusXZ, partReachXZ, typ
 import { TALLEST_CHILD_HEIGHT } from './kid';
 import type { BufferAttribute } from 'three';
 import { sunnyFaceTextures, type SnakeExpression } from './snakeFace';
+import { keepRigidOnSphere } from '../../world/geo/warp';
 
 /**
  * **"Sunny, the snake who is the building"** — the Reptile House's exterior
@@ -279,7 +280,10 @@ export function createReptileHouseExterior(): ReptileHouseExterior {
   root.name = 'reptileHouse.exterior';
 
   for (const name of ['rh-plinth', 'rh-coil', 'rh-coil-belly', 'rh-coil-spots', 'rh-house-wall']) {
-    root.add(parts.mesh(name));
+    const mesh = parts.mesh(name);
+    // The plinth stands in the ground: its outline's floor is underground or under it.
+    if (name === 'rh-plinth') withoutOutlineFloor(mesh);
+    root.add(mesh);
   }
 
   const windows = parts.mesh('rh-windows');
@@ -313,6 +317,10 @@ export function createReptileHouseExterior(): ReptileHouseExterior {
   // leave them live (`world/staticFreeze.ts`, `world/staticBatch.ts`).
   head.userData.sways = true;
   tongue.userData.wags = true;
+  // And they stand whole on the warped house (`world/geo/warp.ts`): a shape
+  // baked for one pose would be wrong the moment it swayed.
+  keepRigidOnSphere(head);
+  keepRigidOnSphere(tongue);
   windows.userData.glows = true;
 
   const tail = new Group();

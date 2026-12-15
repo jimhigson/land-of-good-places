@@ -9,6 +9,7 @@ import { pressAction, type InteractZone } from '../interact';
 import { highlightObject } from '../highlight';
 import type { PlacedEntry } from '../parkLayout';
 import { standInPlot, type AnchorPlots } from '../AnchorPlots';
+import { segmentAlongGround } from '../geo/segmentAlongGround';
 import { terrainHeight } from '../terrain';
 import { BuildingFrame } from '../buildingFrame';
 import type { Player } from '../../entities/Player';
@@ -130,8 +131,12 @@ export class Arcade implements GameSystem {
     const exterior = createArcadeExterior(arcadeSkirtDepth(this.frame));
     const group = deps.anchorPlots.getGroup('arcade');
     this.parkRoot.name = 'the-arcade-outside';
-    standInPlot(group, this.parkRoot, plot.x, plot.z, sink, yaw);
     this.parkRoot.add(exterior.root);
+    // Big enough for Jim's 13 cm rule (`geo/warp.ts`): its long faces cut so
+    // the warp has vertices to bend, then stood last, once assembled — standing
+    // it warps it onto the planet.
+    segmentAlongGround(this.parkRoot);
+    standInPlot(group, this.parkRoot, plot.x, plot.z, sink, yaw);
     this.chase = exterior.chase;
     group.add(this.parkRoot);
     deps.anchorPlots.setPlaceholderVisible('arcade', false);

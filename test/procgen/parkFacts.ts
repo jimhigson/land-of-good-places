@@ -28,6 +28,7 @@ import { drawnPathPolyline } from '../../src/world/pathDetour.ts';
 import { junctionReach } from '../../src/world/spurJoins.ts';
 import type { FountainHopClause } from '../../src/world/fountainHop.ts';
 import type { StandingCarFacts } from './standingCars.ts';
+import { thingsOnThePlanet as measureThingsOnThePlanet, type ThingOnThePlanet } from './thingsOnThePlanet.ts';
 import type { RailRaceRoute } from '../../src/world/railRace/route.ts';
 import type { FaceView } from '../../scripts/lib/raceCameraFindings.mts';
 import type { BarIntrusion } from '../../src/world/railRace/barReach.ts';
@@ -664,6 +665,16 @@ export interface CastleTurretFact {
   readonly radiusBottom: number;
   /** The drawn shaft's radius at its top: the narrowest it is anywhere, so a point nearer its axis than this is inside the stone at every height. */
   readonly radiusTop: number;
+  /**
+   * How far a world point is from the **drawn** shaft's axis, metres: asked in
+   * the castle's own axes through `worldToCastle`, so through the planet's warp
+   * and the castle's lean, which is how the shaft is drawn. {@link x}/{@link z}
+   * are the tower's plan position, not its drawn foot (`TowerSolid.x`): on the
+   * castle bent onto the planet the two part by 0.4 m at the foot of seed 4's
+   * `tower-body-2`, and a line stood up through the plan position missed the
+   * drawn axis by that much.
+   */
+  readonly offAxis: (world: Readonly<Vector3>) => number;
 }
 
 /**
@@ -1434,6 +1445,13 @@ export interface ParkFacts {
    * higher than the chute's own 14.84 m start, and are a 0.09 m pole and a
    * 0.26 m ball — decoration rather than mass.
    */
+  /**
+   * **Every thing stood on the planet outdoors, measured off the built scene**
+   * for Jim's 13 cm rule (`geo/warp.ts`): how far it reaches, whether its
+   * vertices say it was warped, its triangles, and any edge too long to bend.
+   * See `thingsOnThePlanet.ts`.
+   */
+  readonly thingsOnThePlanet: readonly ThingOnThePlanet[];
   readonly castleTowers: readonly {
     readonly name: string;
     /**
@@ -1454,6 +1472,20 @@ export interface ParkFacts {
     readonly tipZ: number;
     readonly radiusBottom: number;
     readonly radiusTop: number;
+    /**
+     * **How far the highest point of the drawn foot's rim stands above the
+     * ground**, metres — positive is daylight under the part there.
+     * `altitudeAt` of 32 points round the bottom circle, at `radiusBottom`
+     * about the drawn axis. Only means "does it meet the ground" for the
+     * shafts (`tower-bodies`); a roof's foot is its eaves.
+     */
+    readonly footDaylight: number;
+    /**
+     * Radians between the drawn axis and the planet's own up (its radial) at
+     * the foot — 0 for a part standing on its own local vertical, as Jim ruled
+     * the towers must (not parallel to each other).
+     */
+    readonly axisOffLocalUp: number;
   }[];
   /** The space the built chute occupies around its centre line. */
   readonly chuteEnvelope: {
@@ -1957,7 +1989,8 @@ export async function buildParkFacts(seed: number, restart = 0): Promise<ParkFac
   // Same rule, same reason as above: the turrets' world position is a function
   // of the seed, so `layout.ts` is imported here rather than at a test file's
   // top level.
-  const { CASTLE_TOWERS } = await import('../../src/world/building/layout.ts');
+  const { CASTLE_TOWERS, worldToCastle: turretFrame } = await import('../../src/world/building/layout.ts');
+  const turretLocal = new Vector3();
   const castleTurrets = CASTLE_TOWERS.filter((tower) =>
     tower.name.startsWith('tower-body-'),
   ).map((tower) => ({
@@ -1966,6 +1999,10 @@ export async function buildParkFacts(seed: number, restart = 0): Promise<ParkFac
     z: tower.z,
     radiusBottom: tower.radiusBottom,
     radiusTop: tower.radiusTop,
+    offAxis: (world: Readonly<Vector3>): number => {
+      turretFrame(world, turretLocal);
+      return Math.hypot(turretLocal.x - tower.localX, turretLocal.z - tower.localZ);
+    },
   }));
 
   // The Rail Race's supports, as claimed and as drawn — see
@@ -2356,15 +2393,21 @@ export async function buildParkFacts(seed: number, restart = 0): Promise<ParkFac
     // `layout.ts`'s `CASTLE_MASONRY_TOP` is written in. It is what lets an
     // invariant check the *value* rather than only the frame — see
     // `theGinormousSlideLeavesOverTheBattlements`.
+    //
+    // Through `worldToCastle`, never the facade group's own inverse matrix: the
+    // castle is drawn bent onto the planet (Jim's 13 cm rule, `geo/warp.ts`), so
+    // a level in the facade's frame is a sphere in the world, and a merlon 15 m
+    // out from the castle's middle sits 0.5 m under the tangent plane the rigid
+    // inverse reads its height in. `worldToCastle` is the one owner that undoes
+    // the bend, and gives the battlements back at the height they were built to.
     if (castleMasonryTopRadius > -Infinity) {
       let facade: import('three').Object3D | null = null;
       scene.traverse((object) => {
         if (object.name === 'building-facade') facade = object;
       });
       if (facade) {
-        castleMasonryTopFacadeY = (facade as import('three').Object3D).worldToLocal(
-          topAt.clone(),
-        ).y;
+        const { worldToCastle } = await import('../../src/world/building/layout.ts');
+        castleMasonryTopFacadeY = worldToCastle(topAt.clone(), new Vector3()).y;
       }
     }
   }
@@ -2657,7 +2700,12 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
     footX: number; footY: number; footZ: number;
     tipX: number; tipY: number; tipZ: number;
     radiusBottom: number; radiusTop: number;
+    footDaylight: number; axisOffLocalUp: number;
   }[] = [];
+  const { isOutdoors: outdoorsForThings } = await import('../../src/world/up.ts');
+  const thingsOnThePlanet = measureThingsOnThePlanet(scene, outdoorsForThings);
+  const { altitudeAt: towerAltitudeAt } = await import('../../src/world/terrain.ts');
+  const { GROUND_SPHERE_RADIUS: towerPlanetRadius } = await import('../../src/core/constants.ts');
   scene.traverse((object) => {
     if (!(object instanceof InstancedMeshClass)) return;
     if (!/^tower-(bodies|roofs)$/.test(object.name)) return;
@@ -2681,16 +2729,30 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
       axis.setFromMatrixColumn(composed, 1);
       const length = axis.length() * params.height;
       axis.normalize();
+      const foot = new Vector3().copy(centre).addScaledVector(axis, -length / 2);
+      // The foot's rim, about the drawn axis: two directions square to it.
+      const across = new Vector3(1, 0, 0).cross(axis).normalize();
+      const across2 = new Vector3().crossVectors(axis, across).normalize();
+      const rim = new Vector3();
+      let footDaylight = -Infinity;
+      for (let k = 0; k < 32; k += 1) {
+        const phi = (k / 32) * Math.PI * 2;
+        rim.copy(foot).addScaledVector(across, Math.cos(phi) * radiusBottom).addScaledVector(across2, Math.sin(phi) * radiusBottom);
+        footDaylight = Math.max(footDaylight, towerAltitudeAt(rim.x, rim.y, rim.z));
+      }
+      const radial = new Vector3(foot.x, foot.y + towerPlanetRadius, foot.z).normalize();
       castleTowers.push({
         name: `${object.name}[${i}]`,
-        footX: centre.x - (axis.x * length) / 2,
-        footY: centre.y - (axis.y * length) / 2,
-        footZ: centre.z - (axis.z * length) / 2,
+        footX: foot.x,
+        footY: foot.y,
+        footZ: foot.z,
         tipX: centre.x + (axis.x * length) / 2,
         tipY: centre.y + (axis.y * length) / 2,
         tipZ: centre.z + (axis.z * length) / 2,
         radiusBottom,
         radiusTop,
+        footDaylight,
+        axisOffLocalUp: axis.angleTo(radial),
       });
     }
   });
@@ -4358,6 +4420,7 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
     castleRoofGardenInCastleFrame,
     parkGateArch,
     castleTowers,
+    thingsOnThePlanet,
     chuteEnvelope: CHUTE_ENVELOPE,
     slideLegs: world.building.slideLegs,
     castleFootprint,

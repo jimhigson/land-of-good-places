@@ -75,6 +75,8 @@ import {
 // centre", and a hand-written `Math.hypot(x, y + R, z)` beside it would be the
 // second definition CLAUDE.md's "two definitions of one thing" names.
 import { Geo } from '../../src/world/geo/Geo.ts';
+// A leaf module too (`three` and `core/constants`): the warp's own tolerance.
+import { SPHERE_WARP_CHORD_TOLERANCE, SPHERE_WARP_MAX_SEGMENT, SPHERE_WARP_MIN_REACH, SPHERE_WARP_MIN_SAG } from '../../src/world/geo/warp.ts';
 // Leaf module, safe to import statically: `dismountGroup.ts`'s only import is a
 // type. The put-down rule itself (`world/dismount.ts`) reaches `NavGrid` and the
 // park manifest, so it is asked through `facts.putDownPlayer` instead.
@@ -13565,6 +13567,126 @@ const distancePointToSegment = (
 };
 
 /**
+ * **Jim's 13 cm rule: every thing big enough is warped onto the planet, and
+ * built with edges short enough to bend.**
+ *
+ * Jim, 15 Dec 2026: *"let's warp the mesh to curve everything 13cm and above,
+ * recording this rule"*, and, on how a long straight edge gets curved, *"let's
+ * solve that by just adding extra triangles to the mesh at the start rather
+ * than making the curvature util do it"*. So, of every thing stood on the
+ * planet outdoors (`thingsOnThePlanet.ts`, read off the built scene):
+ *
+ * 1. one that reaches `SPHERE_WARP_MIN_REACH` (7.56 m: `d²/2R` = 13 cm) from
+ *    its own vertical must read as warped **from its vertices** — they line up
+ *    on shared verticals and levels only once unwarped — by a clear margin;
+ * 2. a warped one must have no edge running further than
+ *    `SPHERE_WARP_MAX_SEGMENT` (2.97 m) along the ground, or the warp, which
+ *    only moves vertices, leaves a chord cutting under the curve.
+ *
+ * Parts declared to move (`keepRigidOnSphere`) stand whole and are counted on
+ * stderr, not measured.
+ */
+const bigThingsAreWarpedOntoThePlanet: Invariant = (facts) => {
+  const big = facts.thingsOnThePlanet.filter((thing) => thing.reach >= SPHERE_WARP_MIN_REACH);
+  if (big.length === 0) {
+    return [
+      `seed ${facts.seed}: no thing on the planet reaches ${SPHERE_WARP_MIN_REACH.toFixed(2)} m — the castle alone does, ` +
+        'so this clause has stopped measuring the park rather than passing',
+    ];
+  }
+  const wrong: string[] = [];
+  for (const thing of big) {
+    const sag = (thing.reach * thing.reach) / (2 * GROUND_SPHERE_RADIUS);
+    // Warped by a clear margin: lining up at least twice as well unwarped —
+    // and lining up at all, or there is nothing to tell by.
+    if (!(thing.linedUpUnwarped > 0 && thing.linedUpUnwarped >= 2 * thing.linedUpAsDrawn)) {
+      wrong.push(
+        `seed ${facts.seed}: ${thing.path} reaches ${thing.reach.toFixed(2)} m (a flat drawing misses the planet by ` +
+          `${(sag * 100).toFixed(1)} cm, over the ${(SPHERE_WARP_MIN_SAG * 100).toFixed(0)} cm rule) but is not warped onto it: ` +
+          `${thing.linedUpAsDrawn} of its vertices line up as drawn and ${thing.linedUpUnwarped} once unwarped`,
+      );
+      continue;
+    }
+    for (const long of thing.longEdges) {
+      wrong.push(
+        `seed ${facts.seed}: ${thing.path} is warped, but ${long.drawing} (${long.geometry}) has ${long.count} edge(s) ` +
+          `running up to ${long.longest.toFixed(2)} m along the ground, over ${SPHERE_WARP_MAX_SEGMENT.toFixed(2)} m — ` +
+          'build it with more segments, or the warp leaves a chord under the curve',
+      );
+    }
+  }
+  process.stderr.write(
+    `[13 cm rule] seed ${facts.seed}: ${big.length} thing(s) reach ${SPHERE_WARP_MIN_REACH.toFixed(2)} m or more: ` +
+      big
+        .map((t) => `${t.path.split(' / ').pop()} ${t.reach.toFixed(2)} m ${t.triangles} tris longest edge ${t.longestEdge.toFixed(2)} m` + (t.standingWhole ? ` (${t.standingWhole} moving part(s) stand whole)` : ''))
+        .join('; ') +
+      '\n',
+  );
+  return wrong;
+};
+
+/**
+ * **Every castle tower stands on its own local up, and its foot meets the
+ * ground** — no daylight under any of it.
+ *
+ * Jim, 15 Dec 2026: *"check why the castle towers from the outside don't touch
+ * the floor — does the building not bend for earth curvature maybe?"* It did
+ * not. The castle stood rigid on the up at its own middle, so a tower 15 m out
+ * stood on ground the planet had dropped `d²/2R` away from under it, and its
+ * shaft stopped at the deck: measured on main before the fix, the far rim of
+ * every foot hung **0.5-1.0 m** over the grass and every shaft leant **4.0°**
+ * off its own local vertical, all four parallel — where Jim ruled they should
+ * not be.
+ *
+ * Two questions of each drawn shaft (`tower-bodies`, read per instance off the
+ * built park):
+ *
+ * 1. the highest point of its foot's rim stands no more than the warp's own
+ *    tolerance (`SPHERE_WARP_CHORD_TOLERANCE`, 5 mm) above the ground;
+ * 2. its top stands no further than that tolerance off the local vertical
+ *    through its foot — it stands on its own up, not the castle middle's.
+ *
+ * Buried is fine — the plinth is buried 2.4 m by design — daylight is not.
+ */
+const castleTowersMeetTheGround: Invariant = (facts) => {
+  const shafts = facts.castleTowers.filter((tower) => tower.name.startsWith('tower-bodies['));
+  if (shafts.length === 0) {
+    return [
+      `seed ${facts.seed}: the park published no castle tower shafts, so nothing about where they meet ` +
+        'the ground was measured — this clause has stopped covering the towers rather than passing',
+    ];
+  }
+  const wrong: string[] = [];
+  let worstDaylight = -Infinity;
+  let worstLean = 0;
+  for (const shaft of shafts) {
+    const length = Math.hypot(shaft.tipX - shaft.footX, shaft.tipY - shaft.footY, shaft.tipZ - shaft.footZ);
+    const lean = Math.sin(shaft.axisOffLocalUp) * length;
+    worstDaylight = Math.max(worstDaylight, shaft.footDaylight);
+    worstLean = Math.max(worstLean, lean);
+    if (!(shaft.footDaylight <= SPHERE_WARP_CHORD_TOLERANCE)) {
+      wrong.push(
+        `seed ${facts.seed}: ${shaft.name}'s foot stands ${(shaft.footDaylight * 100).toFixed(1)} cm off the ground ` +
+          `at its highest rim point (foot at ${shaft.footX.toFixed(2)}, ${shaft.footY.toFixed(2)}, ${shaft.footZ.toFixed(2)}) ` +
+          `— daylight under a castle tower, over the ${(SPHERE_WARP_CHORD_TOLERANCE * 1000).toFixed(0)} mm allowed`,
+      );
+    }
+    if (!(lean <= SPHERE_WARP_CHORD_TOLERANCE)) {
+      wrong.push(
+        `seed ${facts.seed}: ${shaft.name} leans ${((shaft.axisOffLocalUp * 180) / Math.PI).toFixed(2)}° off its own ` +
+          `local vertical — its top ${(lean * 100).toFixed(1)} cm off the up through its foot over a ` +
+          `${length.toFixed(2)} m shaft — standing on the castle middle's up rather than its own`,
+      );
+    }
+  }
+  process.stderr.write(
+    `[castle towers] seed ${facts.seed}: ${shafts.length} shafts; worst foot daylight ` +
+      `${(worstDaylight * 100).toFixed(1)} cm, worst lean off the local up ${(worstLean * 100).toFixed(2)} cm at the top\n`,
+  );
+  return wrong;
+};
+
+/**
  * **Every castle corner turret is solid, on every seed.**
  *
  * Issue #549: the facade's collider is a rectangle and the four turrets stand
@@ -13622,9 +13744,6 @@ const castleTurretsAreSolid: Invariant = (facts) => {
       }
 
       // 2. Marched at from eight bearings, at the stride that tunnels.
-      const axisFoot = groundHeightAt(facts, turret.x, turret.z);
-      const axis = new Vector3(turret.x, axisFoot, turret.z);
-      const axisUp = upAt(axis.x, axis.y, axis.z, new Vector3());
       for (let i = 0; i < 8; i += 1) {
         const bearing = (i / 8) * Math.PI * 2;
         const from = turret.radiusBottom + 8;
@@ -13632,16 +13751,18 @@ const castleTurretsAreSolid: Invariant = (facts) => {
           unstood += 1;
           continue;
         }
-        // **Measured from the tower's own axis**, which leans with the planet as
-        // the drawn shaft does (`upAt`), at her middle: a plumb distance in plan
-        // reads 0.2 m short of a leaning tower on the side it leans away from.
-        // And against the shaft's *narrowest* radius, its top: the shaft tapers,
+        // **Measured from the tower's own axis as drawn**, at her middle: in
+        // the castle's own axes (`CastleTurretFact.offAxis`), so through the
+        // planet's warp and the castle's lean, as the shaft is drawn. A plumb
+        // distance in plan reads 0.2 m short of a leaning tower on the side it
+        // leans away from, and a line stood up through the tower's plan
+        // position misses the bent castle's drawn axis by 0.4 m. And against the shaft's *narrowest* radius, its top: the shaft tapers,
         // her head meets it higher up than her feet do, and a point nearer the
         // axis than the top radius is inside the stone at every height.
         let closest = Infinity;
         for (let travelled = 0; travelled < from + 3; travelled += PLAYER_LONGEST_STEP) {
           walk(-Math.sin(bearing), -Math.cos(bearing), PLAYER_LONGEST_STEP);
-          closest = Math.min(closest, distanceToLeanedAxis(body, axis, axisUp));
+          closest = Math.min(closest, turret.offAxis(_axisMiddle.copy(body.feet).addScaledVector(body.up, KID_HEIGHT / 2)));
         }
         marched += 1;
         if (closest < worstApproach) {
@@ -14394,6 +14515,8 @@ const theParkIsFurnished: Invariant = (facts) => {
  * "on" the stone means on its top to float noise ({@link LIBRARY_FEET_TOLERANCE}).
  */
 const LIBRARY_FEET_TOLERANCE = 1e-3;
+/** Where the plumb line onto the Library's drawn stone starts, over her feet: under her head, over any riser she can step. */
+const LIBRARY_PLUMB_ABOVE = BUILDING_STEP_UP + 0.2;
 
 const aChildWalksUpTheLibraryStepsAndIn: Invariant = (facts) =>
   withWalker(facts, 'library steps walk', (walker) => libraryWalks(facts, walker));
@@ -14458,10 +14581,27 @@ function libraryWalks(facts: ParkFacts, walker: Walker): string[] {
       if (still > 12) break;
       const top = stoneTop(p.x, p.z);
       if (top === null) continue;
+      // Her feet against the stone **as drawn** under her: straight down onto
+      // the Library's own solid from just over her head. The Library is bent
+      // onto the planet (Jim's 13 cm rule, `geo/warp.ts`) and a top is drawn
+      // as straight chords between vertices up to `SPHERE_WARP_MAX_SEGMENT`
+      // apart — up to `SPHERE_WARP_CHORD_TOLERANCE` under the curve the plan's
+      // height names, by Jim's ruling (*"just an approx curve is fine"*). The
+      // drawn top is what she stands on; the plan's is only where to look.
+      //
+      // Over the plan's stone and not the drawn: her middle is past a drawn
+      // edge, which the chords leave a few centimetres inside the plan's
+      // (seeds 3, 13, 14, 15: 1–3 cm). She is not over the stone there, so
+      // there is nothing under her to sink into — and `over` counts only
+      // stone that was really under her, so a walk that never met any is
+      // still the foul below.
+      const drawn = plumbDown(facts, p.x, p.y + LIBRARY_PLUMB_ABOVE, p.z, (_c, info) => info.what === 'library');
+      if (!drawn) continue;
       over += 1;
-      const feet = frame.toLocal(p.x, p.y, p.z, local).y;
-      if (top - feet > deepest) {
-        deepest = top - feet;
+      // flat-ok: one vertical — plumbDown casts straight down through her own x, z, so this is a length along it
+      const sink = drawn.y - p.y;
+      if (sink > deepest) {
+        deepest = sink;
         riser = top - frame.toLocal(p.x, terrainHeight(p.x, p.z), p.z, local).y;
       }
     }
@@ -14891,6 +15031,8 @@ const INVARIANTS: readonly (readonly [string, Invariant])[] = [
     stallsAreDrawnClaimedAndSolidTogether,
   ],
   ['every castle corner turret is solid', castleTurretsAreSolid],
+  ['every castle tower stands on its own up and meets the ground', castleTowersMeetTheGround],
+  ["every thing big enough for Jim's 13 cm rule is warped, with edges short enough to bend", bigThingsAreWarpedOntoThePlanet],
   ['the arrival reaches its end and hands over', theArrivalReachesItsEnd],
   ['every Rail Race support is claimed exactly as it is drawn', railRaceSupportsAreClaimedAsDrawn],
   ["the road's corridor claim covers the whole run the bus drives", theRoadClaimCoversTheBusRun],
@@ -15468,18 +15610,8 @@ function solidMeets(facts: ParkFacts, point: Vector3, accept: (c: Collider) => b
   return found;
 }
 
+/** Her middle, for a turret's {@link CastleTurretFact.offAxis}. */
 const _axisMiddle = new Vector3();
-/**
- * How far her middle is from a leaning axis — the line through `foot` along
- * `up`, measured square to it — metres. The park is a cap of a sphere and a
- * tower leans with it, so "how near the axis" is a distance from that line, not
- * from a plumb one.
- */
-function distanceToLeanedAxis(body: CharacterBody, foot: Vector3, up: Vector3): number {
-  _axisMiddle.copy(body.feet).addScaledVector(body.up, KID_HEIGHT / 2).sub(foot);
-  _axisMiddle.addScaledVector(up, -_axisMiddle.dot(up));
-  return _axisMiddle.length();
-}
 
 /** How high a box collider's top stands, world y: its centre plus its half extents turned onto the world's y. */
 function topOfBox(c: Collider): number {

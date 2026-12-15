@@ -1,7 +1,7 @@
 import { Raycaster, type Vector3 } from 'three';
 import { CHUTE_ENVELOPE, ginormousSlideRide } from '../../../src/world/building/SlideRide';
 import { BUILDING_CENTRE_X, BUILDING_CENTRE_Z } from '../../../src/world/building/layout';
-import { planSlideShots, readTracksideEye, TRACKSIDE_BODY_FLOOR } from '../../../src/world/slide/cameras';
+import { castleTowersAsDrawn, disposeOccluders, planSlideShots, readTracksideEye, TRACKSIDE_BODY_FLOOR } from '../../../src/world/slide/cameras';
 import { GIANT_SLIDE_SPEED } from '../../../src/world/slide/planned';
 import { terrainHeight } from '../../../src/world/terrain';
 
@@ -22,22 +22,25 @@ import { terrainHeight } from '../../../src/world/terrain';
  * collision. It stands the cameras exactly as `Building` will (the same
  * {@link planSlideShots}, on the same chute from {@link ginormousSlideRide},
  * from the same castle centre) and reads each eye with the clause's own
- * {@link readTracksideEye} and thresholds. What it leaves out is only what
- * does not exist yet: the castle as an occluder. So everything this refuses,
- * the clause refuses too; the clause stays the judge of the rest.
+ * {@link readTracksideEye} and thresholds, against the chute and the castle's
+ * towers as drawn (`castleTowersAsDrawn`). What it leaves out is only what
+ * does not exist yet: the rest of the castle as an occluder. So everything this
+ * refuses, the clause refuses too; the clause stays the judge of the rest.
  *
  * About a second per chute that passes everything else, against a park build.
  */
 export function slideCamerasComplaint(points: readonly Vector3[]): string | null {
   const slide = ginormousSlideRide(points);
-  const shots = planSlideShots(slide, { x: BUILDING_CENTRE_X, z: BUILDING_CENTRE_Z }, slide.group, GIANT_SLIDE_SPEED);
+  const towers = castleTowersAsDrawn();
+  const occluders = [slide.group, towers];
+  const shots = planSlideShots(slide, { x: BUILDING_CENTRE_X, z: BUILDING_CENTRE_Z }, occluders, GIANT_SLIDE_SPEED);
   const sight = new Raycaster();
   const faults: string[] = [];
   for (const [beat, shot] of shots.entries()) {
     if (shot.kind !== 'trackside' || !shot.eye) continue;
-    const reading = readTracksideEye(sight, shot.eye, slide, shot.from, shot.to, GIANT_SLIDE_SPEED, slide.group);
+    const reading = readTracksideEye(sight, shot.eye, slide, shot.from, shot.to, GIANT_SLIDE_SPEED, occluders);
     if (reading.hidden > 0) {
-      faults.push(`beat ${beat} loses her behind the chute for ${reading.hidden} of ${reading.moments} frames`);
+      faults.push(`beat ${beat} loses her behind the chute or a castle tower for ${reading.hidden} of ${reading.moments} frames`);
     }
     // flat-ok: the solve's own judge; the checked-in parks were solved against this reading, and inside the walkable boundary it over-reads by at most 4%
     const air = shot.eye.y - terrainHeight(shot.eye.x, shot.eye.z);
@@ -55,5 +58,6 @@ export function slideCamerasComplaint(points: readonly Vector3[]): string | null
     const mesh = object as { geometry?: { dispose(): void } };
     mesh.geometry?.dispose();
   });
+  disposeOccluders(towers);
   return faults.length === 0 ? null : `cannot be filmed by its own trackside cameras: ${faults.join('; ')}`;
 }

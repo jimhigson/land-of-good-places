@@ -11,7 +11,9 @@ import { PALETTE } from '../../core/palette';
 import { Rng } from '../../core/mathUtils';
 import { addOutline, decal, softMaterial, solid, toonMaterial } from '../../art/style/materials';
 import { ANCHORS_BY_ID } from '../../world/anchors';
-import { groundInPlot, type AnchorPlots } from '../../world/AnchorPlots';
+import { groundInWarpedPlot, type AnchorPlots } from '../../world/AnchorPlots';
+import { bendOntoSphere } from '../../world/geo/warp';
+import { segmentAlongGround } from '../../world/geo/segmentAlongGround';
 import type { Physics } from '../../physics/Physics';
 
 /**
@@ -64,7 +66,23 @@ const HEDGE_PUFF_SQUASH = 0.6;
  * own origin — so its top surface is at {@link LAWN_TOP}. One definition, read
  * by the slab that is built and by the ground query every prop stands on. */
 const LAWN_THICKNESS = 0.08;
-const LAWN_MID = 0.05;
+/**
+ * 7 cm higher than it was when it was flat (0.05). Bent onto the planet (the
+ * foot of {@link dressWaterFightPlot}) the lawn's top runs parallel to the
+ * ground instead of crossing it at an angle, and the ground under this plot
+ * rolls ±0.3 m, so wherever the top of a roll comes up to within a centimetre
+ * of the lawn's top the two share a plane (`check:coplanar`; seed 4 was 4.4 m²
+ * at 3.3 mm). No height is clear of that on every park by construction — it
+ * is where the rolls happen to crest — so this one was **measured**: the bent
+ * lawn swept against the drawn terrain, the lawn's middle stepped a millimetre
+ * at a time, on all sixteen shipped parks. 0.115–0.124 m is the lowest band
+ * clear on every one of them (0.05 met seeds 4 and 14; 0.07, seeds 2 and 10;
+ * 0.111–0.114, seed 5; 0.125, seed 1), and this is its middle, 5 mm clear of
+ * either edge. A park solved later is held to the same by its own acceptance,
+ * which runs `check:coplanar` on the garden. 7 cm is nothing at play scale:
+ * the lawn already stands proud of the low ground by more than that.
+ */
+const LAWN_MID = 0.12;
 
 /** Top of the mown lawn, in plot-local metres. */
 const LAWN_TOP = LAWN_MID + LAWN_THICKNESS / 2;
@@ -105,7 +123,9 @@ export function dressWaterFightPlot(plots: AnchorPlots, physics: Physics): void 
    * the cap's drop. What survives is the rolling waves, which is what a paddling
    * pool should be following anyway.
    */
-  const localGround = (x: number, z: number): number => groundInPlot(centreX, centreZ, x, z);
+  // In the plot's flat frame: the dressing is warped onto the planet once it is
+  // built (the foot of this function), and the warp puts the sphere's fall in.
+  const localGround = (x: number, z: number): number => groundInWarpedPlot(centreX, centreZ, x, z);
 
   /**
    * The height a **paddling pool** stands at: whichever of the ground and the
@@ -315,4 +335,10 @@ export function dressWaterFightPlot(plots: AnchorPlots, physics: Physics): void 
     rackParts.push(housing, barrel, tank);
   }
   physics.solid(rackParts, 'hull', 'water gun rack');
+
+  // A garden 32 m across is big enough for Jim's 13 cm rule (`geo/warp.ts`):
+  // its long faces built with vertices to bend, then the whole plot warped onto
+  // the planet once, before any of its solids is made from it.
+  segmentAlongGround(root);
+  bendOntoSphere(plots.getGroup('waterFight'));
 }

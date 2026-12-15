@@ -16,6 +16,7 @@ import { pressZone } from '../interact';
 import { highlightObject } from '../highlight';
 import type { PlacedEntry } from '../parkLayout';
 import { standInPlot, type AnchorPlots } from '../AnchorPlots';
+import { segmentAlongGround } from '../geo/segmentAlongGround';
 import type { Player } from '../../entities/Player';
 import type { FrameContext, GameSystem } from '../../core/types';
 import type { IsoCamera } from '../../core/IsoCamera';
@@ -313,9 +314,13 @@ export class ReptileHouse implements GameSystem {
       // hotel's 13 Sep "floating in space" fix, Hotel.ts).
       const group = deps.anchorPlots.getGroup('reptileHouse');
       this.parkRoot.name = 'the-reptile-house-outside';
-      standInPlot(group, this.parkRoot, plot.x, plot.z, 0, 0);
       this.exterior.root.rotation.y = this.frame.yaw;
       this.parkRoot.add(this.exterior.root);
+      // Big enough for Jim's 13 cm rule (`geo/warp.ts`): its long faces cut so
+      // the warp has vertices to bend, then stood last, once assembled — standing
+      // it warps it onto the planet.
+      segmentAlongGround(this.parkRoot);
+      standInPlot(group, this.parkRoot, plot.x, plot.z, 0, 0);
       group.add(this.parkRoot);
       deps.anchorPlots.setPlaceholderVisible('reptileHouse', false);
     } else {
@@ -342,8 +347,11 @@ export class ReptileHouse implements GameSystem {
     // it (the door), her tail and bell, and the sign — her own triangles, so
     // the bore stays open and the coil is somewhere a flier can land. All but
     // the tongue: it is the doormat, lying on the paving, and it wags.
+    // (The tongue is found by holding rather than by being a child: stood whole
+    // on the planet, it sits inside a holder, `geo/warp.ts`.)
+    const tongue = this.exterior.tongue;
     this.shellSolid = physics.solid(
-      this.exterior.root.children.filter((part) => part !== this.exterior.tongue),
+      this.exterior.root.children.filter((part) => part.getObjectById(tongue.id) === undefined),
       'mesh',
       'reptile house',
     );
