@@ -2178,19 +2178,53 @@ console.log('\nSTEPS — up the steps across the whole front, feet on the stone:
     }
     return top;
   };
+  /**
+   * **The stone as drawn** under her feet, in the building's own metres: a ray
+   * down her own vertical onto `library.exterior`, from a step's height over
+   * her feet. The Library is bent onto the planet (Jim's 13 cm rule,
+   * `geo/warp.ts`) and its stone drawn as straight chords between vertices up
+   * to `SPHERE_WARP_MAX_SEGMENT` apart — up to `SPHERE_WARP_CHORD_TOLERANCE`
+   * under the curve the plan's height names, by Jim's ruling (*"just an approx
+   * curve is fine"*). The drawn top is what she stands on; the plan's only says
+   * where to look. `null` where her middle is past a drawn edge the chords leave
+   * inside the plan's — there is no stone under her there to sink into.
+   */
+  const drawnStone = scene.getObjectByName('library.exterior');
+  const plumb = new Raycaster();
+  const plumbFrom = new Vector3();
+  const plumbLine = new Vector3();
+  const feetLocal = new Vector3();
+  const drawnTop = (p: Vector3): number | null => {
+    if (!drawnStone) return null;
+    frame.toLocal(p.x, p.y, p.z, feetLocal);
+    frame.toWorld(feetLocal.x, feetLocal.y + BUILDING_STEP_UP + 0.1, feetLocal.z, plumbFrom);
+    frame.toWorld(feetLocal.x, feetLocal.y, feetLocal.z, plumbLine).sub(plumbFrom).normalize();
+    plumb.set(plumbFrom, plumbLine);
+    const hit = plumb.intersectObject(drawnStone, true).find((h) => (h.object as Mesh).renderOrder >= 0 && h.object.visible);
+    return hit ? frame.toLocal(hit.point.x, hit.point.y, hit.point.z, local).y : null;
+  };
   let worst = { at: 0, deepest: 0 };
+  let againstPlan = 0;
+  let standing = 0;
   let over = 0;
   for (const x of across) {
     const start = frame.foot(x, plan.stepFrontZ + 2.5);
     const toward = new Vector3(start.x - Math.sin(frame.yaw), 0, start.z - Math.cos(frame.yaw));
     march(physics, onGround(start.x, start.z), toward, 0.05, 4.5, (p) => {
-      const top = stoneTop(p.x, p.z);
+      const planTop = stoneTop(p.x, p.z);
+      if (planTop === null) return;
+      const top = drawnTop(p);
       if (top === null) return;
       over += 1;
       const feet = frame.toLocal(p.x, p.y, p.z, local).y;
       if (top - feet > worst.deepest) worst = { at: x, deepest: top - feet };
+      againstPlan = Math.max(againstPlan, planTop - feet);
+      if (Math.abs(top - feet) <= SKIN + 0.01) standing += 1;
     });
   }
+  say(drawnStone !== undefined, 'the library\'s drawn stone was found in the scene (her feet are measured against it)');
+  say(standing > over / 2, `CONTROL: on ${standing} of ${over} samples the drawn top the ray finds is within 1 cm of her feet, past the skin she rests on (the rest mid-step) — it finds the stone she stands on`);
+  note(`against the plan's heights the same feet read at worst ${againstPlan.toFixed(3)} m under the curve — the drawn chords' sag (SPHERE_WARP_CHORD_TOLERANCE), not a sink`);
   say(over > 50, `${over} samples over the stone, ${across.length} climbs`);
   say(worst.deepest <= FEET_TOLERANCE, `her feet at worst ${worst.deepest.toFixed(3)} m into the stone (${worst.at.toFixed(2)} m across; step-up rule ${BUILDING_STEP_UP} m, base set ${library.baseSink.toFixed(3)} m)`);
 }
