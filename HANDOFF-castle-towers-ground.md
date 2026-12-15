@@ -43,6 +43,23 @@ BUILDING_PLINTH (0.3) above the highest ground plus waves, with the shaft stoppi
 Dev server on port 5911 (--host) now runs from worktree castle-towers-ground-ci (5 cm code), PID via `lsof -iTCP:5911`.
 Old worktree castle-towers-ground is stale (pre-rebase); remove it.
 
+## Since (decisions relayed 15 Dec)
+- Cruiser window re-carved in the 16 parks by `scripts/recarve-cruiser-window.mts` (one-off, committed, refuses a 2nd run).
+- Castle seams: shared jamb breaks + ring plinth (Shell.ts). Plinths: outline-hull floors dropped
+  (`withoutOutlineFloor`, materials.ts) for reptile house + library; library skirt boxes have no top.
+- Water-fight lawn LAWN_MID 0.05 -> 0.12: measured on all 16 parks (bent lawn vs drawn terrain, 1 mm steps);
+  0.115-0.124 is the lowest band clear everywhere. A 2 cm lift only moved the seam to seed 10.
+- Library steps measure: skip points whose middle misses drawn stone (commit 7ce5c6f1c).
+- Seed 4 turret: NOT geometry. Rapier's controller sweep missed the tower when she started it a skin off
+  the ground and a skin off the tower (knife-edge: same move from a pose 1e-4 m away stops her) and walked
+  0.92 m into it. Fix: `CharacterBody.sweep` re-walks a sweep that ends > 2 skins inside something it began
+  clear of, in 4 short sweeps, keeping each only if clear. Turret invariant now measures from the drawn
+  axis (`CastleTurretFact.offAxis`, via worldToCastle); the old line through the plan position was 0.4 m off.
+- Seed 4 slide camera beat 5: blocked 8/96 by `tower-bodies` mid-height (bent castle moved the tower into
+  the sight line). Plan: placer + plan-time judge also ray against the towers as drawn (built from
+  CASTLE_TOWERS via castleToWorld/castleQuaternionAt), so the eye search avoids them.
+- Then: re-solve seeds 2 and 7 only (`LGP_SEEDS=2,7 pnpm run build:parks`), report slide/pit changes + /slide?seed=2.
+
 ## Open before any merge
 - validate:parks at 5 cm: running (scratchpad validate4.txt). castle-window / coplanar still to check.
   Do not re-solve parks without telling main.
