@@ -65,8 +65,12 @@ Cut from feat/ballpit-deep @ 97e3e4c (#918, must not change). Own PR vs main.
 - Her head group is BIG: skull 1.5 m, head+party hat 2.4 m tall. A "1 m ball"
   under-reads. Ride-check clause now rasters (shoot) her head's rows/columns:
   <= 50% of frame. Old rule park 2: 73% (3.70 m) red; C=8 park 9: 57% red.
-- Trying C=10 (uncommitted): eye >= 8.5 m from her head on all 16 (land11);
-  validate + pixel rides on 9/15 running. Sheets at C=8: p2/p5 good, p9 too close.
+- C=10 committed 0c9267758 (validate 16/16). Clause bound 3/5 committed
+  dc2cdfb94: red old-rule default 62%/park 2 73%; green default 25%, max 53% p9.
+- Sheets at C=10 on qa-screenshots 5713202c3 (p2, p5, p9 + #918 p2, p5); PR
+  body updated. Mid-ride face close-ups (beats 3/5) are on #918 too: flagged only.
+- scratch scripts parked at scratchpad/bp/mouth/scratch-mouth-parked (they
+  tripped check:flat-primitives locally). Next: check + test:procgen, CI, previews.
 - Scratch worktree .claude/worktrees/landing-red = HEAD with 90c8bf6 cameras.ts
   (for the red proof); remove when done. Also eye-base (#918).
 
