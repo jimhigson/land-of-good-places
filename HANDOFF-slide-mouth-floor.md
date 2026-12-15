@@ -70,7 +70,16 @@ Cut from feat/ballpit-deep @ 97e3e4c (#918, must not change). Own PR vs main.
 - Sheets at C=10 on qa-screenshots 5713202c3 (p2, p5, p9 + #918 p2, p5); PR
   body updated. Mid-ride face close-ups (beats 3/5) are on #918 too: flagged only.
 - scratch scripts parked at scratchpad/bp/mouth/scratch-mouth-parked (they
-  tripped check:flat-primitives locally). Next: check + test:procgen, CI, previews.
+  tripped check:flat-primitives locally; land10/11 + jerk/kink probes copied
+  back into scripts/scratch-mouth for now: MOVE OUT before a local check).
+- check:pet-slide went red (chase lens 34.5 mm/f2 at t 0.9476, 10 allowed):
+  the run-out's points jumped 0.9 -> 0.3 m apart at the join, a hook in the
+  uniform Catmull-Rom on every park (1.3 rad/m). 8cd8f00ca grades the spacing
+  (LAID_GRADE 0.8). Default park chase now 4.7. validate 16/16, procgen green,
+  walk-up 2/5/9 green. Cuts moved: park 13 now the one needing 9/16 (not 8).
+- Re-measuring on graded: ride sweep -> land-run3, raster -> px10g. Then fix
+  numbers in cameras.ts (uncommitted note edit) + slideRider doc, red re-run
+  (landing-red needs graded runOut.ts), full check, sheets again, previews.
 - Scratch worktree .claude/worktrees/landing-red = HEAD with 90c8bf6 cameras.ts
   (for the red proof); remove when done. Also eye-base (#918).
 
