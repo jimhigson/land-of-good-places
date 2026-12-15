@@ -105,3 +105,11 @@ in `/view?seed=0&...` (see report). Dev server for shots: port 5917.
   collider vertices on drawn vertices + one collider per stretch, foot under the grass,
   720-bearing walk-out at two strides with the leash off. Controls: MUTATE=drop-run,
   MUTATE=shift-collider. scripts/physics/boundary-wall.mts removed (folded in).
+- check:boundary-wall result, 16 parks: plain green (0 through; 5 over-the-top walks on
+  seeds 4/7/11, counted apart: feet on the stone, top 1.22-1.27 m over the ground inside —
+  as on main, where seed 2 did it to the blocks). drop-run red 16/16 (20-27 out per park),
+  shift-collider red 16/16 (0.200000 m). Numbers in the "proved red" commit.
+- The fit exemption is in fitWorsts (scripts/lib/colliderFit.mts) + the gate's coverage
+  count; measure-collider-fit.mts is byte-for-byte main.
+- Wall triangles now 6574-7036 over the 16 parks (main 15132-15864 on 0/2/5/9).
+- Next: pnpm run check, test:procgen, build -> PR -> CI green -> preview link. Don't merge.
