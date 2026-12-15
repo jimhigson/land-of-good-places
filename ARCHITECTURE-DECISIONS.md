@@ -2425,3 +2425,54 @@ and subagents take only bankable, independently-restartable pieces (the
 checker, dressing adapters). The first-person train and shared `RideCamera`
 (Decision 4 C-steps) are *not* in tonight's scope — they build on the
 replanned park and want a fresh session.
+
+## Decision 6 — Big things are bent onto the planet once, at build time (15 December 2026)
+
+**Date:** 15 December 2026 · **Status:** decided by Jim · **Owner:**
+`src/world/geo/warp.ts`
+
+### The ruling
+
+The castle's towers stood up to 1.29 m off the ground: the castle was built
+flat and stood rigid on a planet of radius `GROUND_SPHERE_RADIUS` (220 m),
+and a flat thing misses a sphere at its edge by `d²/2R`. Jim's rulings, in
+order:
+
+1. *"let's warp the mesh to curve everything 13cm and above, recording this
+   rule"* — a thing whose flat drawing would miss the planet by
+   `SPHERE_WARP_MIN_SAG` (0.13 m) or more at its edge, i.e. reaching
+   `SPHERE_WARP_MIN_REACH` (7.56 m) from its own vertical, is bent onto the
+   planet. Smaller things (the hotel at 12.3 cm, the ferris wheel, every
+   stall) stand rigid on the up at their own origin as before.
+2. **A one-off bake, not a per-frame thing.** `bendOntoSphere` runs once where
+   the thing is stood, before the colliders are made from the drawing; nothing
+   is recomputed per frame.
+3. *"not just moving points ... let's solve that by just adding extra
+   triangles to the mesh at the start rather than making the curvature util do
+   it"* — the warp moves vertices and nothing else. Builders give long faces
+   the vertices to bend at (`sphereSegments`, `sphereGridSegments`,
+   `segmentGeometryAlongGround`).
+4. *"the bends all look good but yes that's too many new triangles, it doesn't
+   have to be perfect, just an approx curve is fine"* — a straight edge may cut
+   `SPHERE_WARP_CHORD_TOLERANCE` (5 cm) inside the curve, so only faces longer
+   than `SPHERE_WARP_MAX_SEGMENT` (9.38 m) along the ground are cut; everything
+   else is left as authored. Net cost on seed 5: +0.65% triangles over the
+   bent things.
+
+### What follows from it
+
+- **One map.** `warpToSphere`/`unwarpFromSphere` take a thing's flat metres
+  (origin on the ground, `+Y` up) to the planet and back. Vertical lines go to
+  radials and levels to spheres, so a height in the flat frame is a height over
+  the ground. `CurvedChart`, `castleToWorld`/`worldToCastle` and
+  `BuildingFrame` all ask it.
+- **Measures read through it.** A measure that wants a height in a bent
+  thing's own frame unwarps (`worldToCastle` for the castle); a rigid inverse
+  of the thing's matrix reads a bent level as falling away from the middle.
+- **Moving parts stand whole.** Instanced parts and anything marked
+  `keepRigidOnSphere` (a door, a wheel, a snake's head) are turned onto the up
+  at their own pivot instead of bent, so their own motion stays what their
+  code says.
+- **Guarded by** `castleTowersMeetTheGround` and
+  `bigThingsAreWarpedOntoThePlanet` in `test/procgen/invariants.ts`, both red
+  on the code before this decision.
