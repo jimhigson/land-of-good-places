@@ -15,6 +15,7 @@ import { JUMP_APEX_HEIGHT } from '../../src/entities/Player.ts';
 import { altitudeAt, terrainHeight } from '../../src/world/terrain.ts';
 import { PLAYER_MAX_SPEED } from '../../src/core/constants.ts';
 import { PARK_BOUNDARY } from '../../src/world/boundary.ts';
+import { boundsOf } from './lib/physicsSolids.mts';
 
 const park = quietly(() => buildHeadlessPark());
 const physics = park.world.physics;
@@ -101,8 +102,9 @@ console.log(`  distance ${(p.x - x0).toFixed(2)} m (walk speed ${PLAYER_MAX_SPEE
 let wall: { x: number; z: number } | null = null;
 park.world.physics.world.forEachCollider((c) => {
   if (wall || park.world.physics.infoOf(c)?.what !== 'boundary wall') return;
-  const at = c.translation();
-  wall = { x: at.x, z: at.z };
+  // The middle of its bounds: a stretch of stone is a hull of world-placed corners, translated nowhere.
+  const bounds = boundsOf(R, c);
+  if (bounds) wall = { x: (bounds.min.x + bounds.max.x) / 2, z: (bounds.min.z + bounds.max.z) / 2 };
 });
 const w = wall!;
 const d = Math.hypot(w.x, w.z);
