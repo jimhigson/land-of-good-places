@@ -347,8 +347,11 @@ export class ReptileHouse implements GameSystem {
     // it (the door), her tail and bell, and the sign — her own triangles, so
     // the bore stays open and the coil is somewhere a flier can land. All but
     // the tongue: it is the doormat, lying on the paving, and it wags.
+    // (The tongue is found by holding rather than by being a child: stood whole
+    // on the planet, it sits inside a holder, `geo/warp.ts`.)
+    const tongue = this.exterior.tongue;
     this.shellSolid = physics.solid(
-      this.exterior.root.children.filter((part) => part !== this.exterior.tongue),
+      this.exterior.root.children.filter((part) => part.getObjectById(tongue.id) === undefined),
       'mesh',
       'reptile house',
     );

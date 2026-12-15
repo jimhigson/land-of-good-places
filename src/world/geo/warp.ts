@@ -334,6 +334,7 @@ const _n = /* @__PURE__ */ new Vector3();
 const _turn = /* @__PURE__ */ new Quaternion();
 const _instance = /* @__PURE__ */ new Matrix4();
 const _bend = /* @__PURE__ */ new Matrix4();
+const _holder = /* @__PURE__ */ new Matrix4();
 const _shift = /* @__PURE__ */ new Matrix4();
 
 /** The rigid move, in the root's frame, that stands a piece authored at `at` whole on its own up there. */
@@ -377,8 +378,15 @@ function standWhole(part: Object3D, fromWorld: Matrix4): void {
   _p.setFromMatrixPosition(part.matrixWorld).applyMatrix4(fromWorld);
   const holder = new Group();
   holder.name = `${part.name || part.type}:stood-on-sphere`;
-  holder.matrixAutoUpdate = false;
-  holder.matrix.copy(parentToRoot).invert().multiply(wholeBendAt(_p, _bend)).multiply(parentToRoot);
+  // Held as a position and a turn, not as a fixed `matrix`: three only
+  // recomputes the world matrix of a node with `matrixAutoUpdate` off when told
+  // to, so a fixed holder kept the world matrix it had here — before the thing
+  // was carried to its plot — and the colliders made from it at the next
+  // `Physics.flush` stood the snake's head and tongue 60 m away, at the park's
+  // middle, where the paving ran into them. A rigid bend conjugated by the
+  // parent's frame is rigid, so it decomposes exactly.
+  _holder.copy(parentToRoot).invert().multiply(wholeBendAt(_p, _bend)).multiply(parentToRoot);
+  _holder.decompose(holder.position, holder.quaternion, holder.scale);
   const at = parent.children.indexOf(part);
   parent.children[at] = holder;
   holder.parent = parent;
