@@ -69,3 +69,27 @@ in `/view?seed=0&...` (see report). Dev server for shots: port 5917.
   within 60 deg of the probe's face) - clears seed 1, seed 8 (19.6,-81.5) still 1.15 m; a
   top-normal rule loosened 13 other kinds, so rejected. Not committed.
 - Local dev server: port 5912 (`vite --port 5912 --strictPort --host`).
+
+## Collider-fit, 15 Dec afternoon (coordinator: make it mergeable, no visible change)
+- Committed 3e7d83a16: one compound collider per run (stretch hulls), end caps inside the
+  pillars, gate runs joined with the next run (pier no longer read as the run's own).
+  Joint reds gone; full fit run then left ONE red: seed 15 (49.9, 68.5) 0.222 m.
+- Root cause of that red: the fit script reads a solid at ONE ankle height (ground at its box
+  middle + 0.1). A 20 m run whose ground falls 4.5 m along it is under that line at its high
+  end; the line meets the wall's underside, whose normal leans 20 deg with the planet (world
+  plan part 0.38 > the 0.3 side filter), and a probe from there crosses the stone slantwise.
+- Coordinator approved a fit-script fix. Tried (each a 16-park run, ~12 min):
+  1. re-cast at the local ankle when an underside/top is met, local-up side test -> seed 15
+     0.000; but NEW seed 8 gate end, WORSE library + wooden garden wall (tops re-cast).
+  2. underside only -> NEW seed 7 boundary wall 0.195 (fewer valid hits, pillar [15] counted
+     own: 3 of 19 first hits) and NEW place|dodgems tree 0.101 (flat fakeTree base plates
+     were only measured through their undersides; trunks honestly read ~0.10).
+  3. probe ground excluding the solid itself -> 15 kinds WORSE/NEW. Rejected.
+  4. pillars drawn in the stone mesh + in both neighbouring run compounds + PILLAR_FOOTING
+     0.6 (stone pokes below a 0.2 pillar footing on slopes) -> NEW seed 7 1.345 (underside
+     junk where the re-cast fails along a climbing wall), WORSE top|boundary wall 0.884 seed 11.
+  Control `MUTATE=shift-wall` (seed 15 run near (83.8, 49.9), 0.2 m east) reads 0.199 on
+  both old and new script.
+- WIP of route A saved as scratchpad routeA-wip.patch (not committed). Asked coordinator to
+  choose A (keep fixing the script) or B (short ~1.5 m colliders, closed drawn chunks, like
+  the old blocks; script untouched).
