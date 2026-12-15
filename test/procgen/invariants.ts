@@ -76,7 +76,7 @@ import {
 // second definition CLAUDE.md's "two definitions of one thing" names.
 import { Geo } from '../../src/world/geo/Geo.ts';
 // A leaf module too (`three` and `core/constants`): the warp's own tolerance.
-import { SPHERE_WARP_TOLERANCE } from '../../src/world/geo/warp.ts';
+import { SPHERE_WARP_CHORD_TOLERANCE } from '../../src/world/geo/warp.ts';
 // Leaf module, safe to import statically: `dismountGroup.ts`'s only import is a
 // type. The put-down rule itself (`world/dismount.ts`) reaches `NavGrid` and the
 // park manifest, so it is asked through `facts.putDownPlayer` instead.
@@ -13519,7 +13519,7 @@ const distancePointToSegment = (
  * built park):
  *
  * 1. the highest point of its foot's rim stands no more than the warp's own
- *    tolerance (`SPHERE_WARP_TOLERANCE`, 1 cm) above the ground;
+ *    tolerance (`SPHERE_WARP_CHORD_TOLERANCE`, 5 mm) above the ground;
  * 2. its top stands no further than that tolerance off the local vertical
  *    through its foot — it stands on its own up, not the castle middle's.
  *
@@ -13541,14 +13541,14 @@ const castleTowersMeetTheGround: Invariant = (facts) => {
     const lean = Math.sin(shaft.axisOffLocalUp) * length;
     worstDaylight = Math.max(worstDaylight, shaft.footDaylight);
     worstLean = Math.max(worstLean, lean);
-    if (!(shaft.footDaylight <= SPHERE_WARP_TOLERANCE)) {
+    if (!(shaft.footDaylight <= SPHERE_WARP_CHORD_TOLERANCE)) {
       wrong.push(
         `seed ${facts.seed}: ${shaft.name}'s foot stands ${(shaft.footDaylight * 100).toFixed(1)} cm off the ground ` +
           `at its highest rim point (foot at ${shaft.footX.toFixed(2)}, ${shaft.footY.toFixed(2)}, ${shaft.footZ.toFixed(2)}) ` +
-          `— daylight under a castle tower, over the ${(SPHERE_WARP_TOLERANCE * 100).toFixed(0)} cm allowed`,
+          `— daylight under a castle tower, over the ${(SPHERE_WARP_CHORD_TOLERANCE * 1000).toFixed(0)} mm allowed`,
       );
     }
-    if (!(lean <= SPHERE_WARP_TOLERANCE)) {
+    if (!(lean <= SPHERE_WARP_CHORD_TOLERANCE)) {
       wrong.push(
         `seed ${facts.seed}: ${shaft.name} leans ${((shaft.axisOffLocalUp * 180) / Math.PI).toFixed(2)}° off its own ` +
           `local vertical — its top ${(lean * 100).toFixed(1)} cm off the up through its foot over a ` +

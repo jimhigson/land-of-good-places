@@ -15,6 +15,7 @@ import { assertMeasured, loadReptileKit, partBox, partRadiusXZ, partReachXZ, typ
 import { TALLEST_CHILD_HEIGHT } from './kid';
 import type { BufferAttribute } from 'three';
 import { sunnyFaceTextures, type SnakeExpression } from './snakeFace';
+import { keepRigidOnSphere } from '../../world/geo/warp';
 
 /**
  * **"Sunny, the snake who is the building"** — the Reptile House's exterior
@@ -313,6 +314,10 @@ export function createReptileHouseExterior(): ReptileHouseExterior {
   // leave them live (`world/staticFreeze.ts`, `world/staticBatch.ts`).
   head.userData.sways = true;
   tongue.userData.wags = true;
+  // And they stand whole on the warped house (`world/geo/warp.ts`): a shape
+  // baked for one pose would be wrong the moment it swayed.
+  keepRigidOnSphere(head);
+  keepRigidOnSphere(tongue);
   windows.userData.glows = true;
 
   const tail = new Group();

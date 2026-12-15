@@ -16,6 +16,8 @@ import {
   Vector3,
 } from 'three';
 import { buildDoorFrame, doorFramePostWidth, type DoorFrame } from '../../art/models/doorFrames';
+import { sphereGridSegments } from '../geo/warp';
+import { segmentGeometryAlongGround } from '../geo/segmentAlongGround';
 import { lazyArrayView } from '../../boot/lazyView';
 import {
   BUILDING_FLOOR_COUNT,
@@ -1075,10 +1077,14 @@ export function buildRoofPavilion(scale: number, withMast = true): Group {
 
   const pavilion = castAndReceive(
     new Mesh(
+      // Cut along the ground so the castle's warp has vertices to bend (`geo/warp.ts`).
       new BoxGeometry(
         ROOF_PAVILION_HALF_X * 2 * scale,
         ROOF_PAVILION_HEIGHT * scale,
         ROOF_PAVILION_HALF_Z * 2 * scale,
+        sphereGridSegments(ROOF_PAVILION_HALF_X * 2 * scale),
+        1,
+        sphereGridSegments(ROOF_PAVILION_HALF_Z * 2 * scale),
       ),
       softMaterial(PALETTE.buildingWall, 0.78),
     ),
@@ -1091,10 +1097,13 @@ export function buildRoofPavilion(scale: number, withMast = true): Group {
   // *circum*radius — size it off the box's diagonal or it swamps the roof.
   const pavilionRoof = castAndReceive(
     new Mesh(
-      new ConeGeometry(
-        (Math.hypot(ROOF_PAVILION_HALF_X, ROOF_PAVILION_HALF_Z) + 0.5) * scale,
-        ROOF_PAVILION_ROOF_HEIGHT * scale,
-        4,
+      // A pyramid has no segment count along its eaves: cut it here instead.
+      segmentGeometryAlongGround(
+        new ConeGeometry(
+          (Math.hypot(ROOF_PAVILION_HALF_X, ROOF_PAVILION_HALF_Z) + 0.5) * scale,
+          ROOF_PAVILION_ROOF_HEIGHT * scale,
+          4,
+        ),
       ),
       softMaterial(PALETTE.buildingRoofDeep, 0.72),
     ),
@@ -1447,7 +1456,7 @@ function buildCastleWalls(plan: ShellPlan): Group {
 
   const band = (name: string, shapes: Shape[], fromY: number, toY: number): void => {
     const mesh = castAndReceive(
-      new Mesh(extrudePlan(shapes, toY - fromY), softMaterial(PALETTE.buildingWall, 0.78)),
+      new Mesh(extrudePlan(shapes, toY - fromY, { warped: true }), softMaterial(PALETTE.buildingWall, 0.78)),
     );
     mesh.name = name;
     mesh.position.y = fromY;
@@ -1610,7 +1619,7 @@ function buildCourtyard(plan: ShellPlan): Group {
   const oz = outerZ(plan);
 
   const floor = new Mesh(
-    extrudePlan([planRect(-ox, ox, -oz, oz)], BUILDING_SLAB),
+    extrudePlan([planRect(-ox, ox, -oz, oz)], BUILDING_SLAB, { warped: true }),
     interiorMaterial(PALETTE.stonePinkLight, 0.85),
   );
   floor.name = 'castle-courtyard-floor';
@@ -1697,7 +1706,7 @@ function buildCastleRoofGarden(plan: ShellPlan): Group {
   // The roof garden's own paving, in the roof garden's own colour — `buildDeck`
   // gives the top deck `stonePinkLight`, and this is that same floor.
   const deck = new Mesh(
-    extrudePlan([planRect(-innerX, innerX, -innerZ, innerZ)], BUILDING_SLAB),
+    extrudePlan([planRect(-innerX, innerX, -innerZ, innerZ)], BUILDING_SLAB, { warped: true }),
     interiorMaterial(PALETTE.stonePinkLight, 0.82),
   );
   // **Never `castle-wall-`.** `parkFacts.ts` matches that prefix to find the
@@ -1912,7 +1921,7 @@ function buildPlinth(plan: ShellPlan): Mesh {
   const oz = outerZ(plan);
   const mesh = castAndReceive(
     new Mesh(
-      extrudePlan([planRect(-ox - 0.6, ox + 0.6, -oz - 0.6, oz + 0.6)], CASTLE_PLINTH_DEPTH),
+      extrudePlan([planRect(-ox - 0.6, ox + 0.6, -oz - 0.6, oz + 0.6)], CASTLE_PLINTH_DEPTH, { warped: true }),
       softMaterial(PALETTE.stonePinkDark, 0.9),
     ),
   );

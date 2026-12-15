@@ -10,6 +10,7 @@ import { pressAction, type InteractZone } from '../interact';
 import { highlightObject } from '../highlight';
 import type { PlacedEntry } from '../parkLayout';
 import { standInPlot, type AnchorPlots } from '../AnchorPlots';
+import { segmentAlongGround } from '../geo/segmentAlongGround';
 import { terrainHeight } from '../terrain';
 import type { Player, RideHolder } from '../../entities/Player';
 import type { CharacterModel } from '../../entities/CharacterModel';
@@ -465,7 +466,10 @@ export class Library implements GameSystem {
     // The plot's own origin is the ground under the building, leant to the
     // local up; `standInPlot` carries the world transform back through it, so
     // the plinth stands on the sphere (the hotel's 13 Sep "floating" fix).
-    // Stood last, once assembled: it bends what it stands onto the planet.
+    // Big enough for Jim's 13 cm rule (`geo/warp.ts`): its long faces cut so
+    // the warp has vertices to bend, then stood last, once assembled — standing
+    // it warps it onto the planet.
+    segmentAlongGround(this.parkRoot);
     standInPlot(group, this.parkRoot, plot.x, plot.z, sink, yaw);
     group.add(this.parkRoot);
     deps.anchorPlots.setPlaceholderVisible('library', false);

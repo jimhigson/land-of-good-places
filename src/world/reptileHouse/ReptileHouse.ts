@@ -16,6 +16,7 @@ import { pressZone } from '../interact';
 import { highlightObject } from '../highlight';
 import type { PlacedEntry } from '../parkLayout';
 import { standInPlot, type AnchorPlots } from '../AnchorPlots';
+import { segmentAlongGround } from '../geo/segmentAlongGround';
 import type { Player } from '../../entities/Player';
 import type { FrameContext, GameSystem } from '../../core/types';
 import type { IsoCamera } from '../../core/IsoCamera';
@@ -315,7 +316,10 @@ export class ReptileHouse implements GameSystem {
       this.parkRoot.name = 'the-reptile-house-outside';
       this.exterior.root.rotation.y = this.frame.yaw;
       this.parkRoot.add(this.exterior.root);
-      // Stood last, once assembled: it bends what it stands onto the planet.
+      // Big enough for Jim's 13 cm rule (`geo/warp.ts`): its long faces cut so
+      // the warp has vertices to bend, then stood last, once assembled — standing
+      // it warps it onto the planet.
+      segmentAlongGround(this.parkRoot);
       standInPlot(group, this.parkRoot, plot.x, plot.z, 0, 0);
       group.add(this.parkRoot);
       deps.anchorPlots.setPlaceholderVisible('reptileHouse', false);

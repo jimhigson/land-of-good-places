@@ -1,6 +1,6 @@
 import {
   BufferGeometry,
-  Float32BufferAttribute,
+  Group,
   InstancedMesh,
   Line,
   Matrix3,
@@ -9,22 +9,22 @@ import {
   Points,
   Quaternion,
   Vector3,
-  type BufferAttribute,
-  type InterleavedBufferAttribute,
   type Object3D,
 } from 'three';
 import { GROUND_SPHERE_RADIUS } from '../../core/constants';
 
 /**
  * **The one warp from a thing's flat local metres onto the planet** — and the
- * one pass that bends a built thing's meshes by it.
+ * one pass that bakes it into a big thing's meshes, once, at build time.
  *
  * Jim, 15 December 2026, on the castle's corner towers hanging over the grass:
  * *"like every non-small item, it needs a constant warp applied to its mesh, as
- * a function of the earth radius"*, and, earlier (13 September): *"buildings
- * externals and bridges etc need to bend downwards so that they use local
- * horizontal/vertical, not a global one"* — and the castle's four towers
- * should **not** stay parallel.
+ * a function of the earth radius"*; then *"let's warp the mesh to curve
+ * everything 13cm and above, recording this rule. Confirm please that this is
+ * a one-off warp for all items bigger than that, not a per-frame thing."* And
+ * earlier (13 September): buildings *"need to bend downwards so that they use
+ * local horizontal/vertical, not a global one"* — so the castle's four towers
+ * are **not** parallel.
  *
  * ## The warp
  *
@@ -40,8 +40,9 @@ import { GROUND_SPHERE_RADIUS } from '../../core/constants';
  *
  * with `R` = {@link GROUND_SPHERE_RADIUS}, the one constant. It is a function of
  * the point and the planet only — not of where the thing stands — so it is
- * baked into the geometry once, at build time, and is right wherever the thing
- * is then put. It costs nothing per frame.
+ * baked into the vertices once, when the thing is built, and is right wherever
+ * the thing is then put, a moving one included. **Nothing runs per frame**: no
+ * shader, no update; after load it costs nothing.
  *
  * It is the exponential map `geo/Chart.ts`'s curved chart reads, written in the
  * thing's own frame; the chart asks this file rather than keeping a copy.
@@ -51,52 +52,87 @@ import { GROUND_SPHERE_RADIUS } from '../../core/constants';
  * very slightly; every level becomes a sphere, so a floor and a plinth follow
  * the ground down at their edges by `d²/2R` instead of hanging over it.
  *
- * ## What is small enough to leave alone
+ * ## Which things: 13 cm of sag and over
  *
- * A flat thing misses the sphere at its edge by `d²/2R`. Under
- * {@link SPHERE_WARP_TOLERANCE} (1 cm) that is {@link SPHERE_WARP_MIN_REACH},
- * **2.10 m**: a part whose every vertex lies that close to the thing's own
- * vertical is left exactly as it is. A bench, a lamp, a sign.
+ * A flat thing misses the sphere at its edge by `d²/2R`. Jim's rule is
+ * {@link SPHERE_WARP_MIN_SAG}: a thing whose drawing reaches
+ * {@link SPHERE_WARP_MIN_REACH} (**7.56 m**) from its own vertical is warped,
+ * and everything smaller stands rigid on the up at its own origin as before.
  *
- * ## Straight edges, curved space
+ * ## It moves vertices and nothing else
  *
- * A warp moves vertices; the edge between two of them stays straight. So a
- * long face is cut first, until no edge's straight line misses the warped curve
- * by more than the tolerance ({@link SPHERE_WARP_MAX_EDGE}, 4.20 m along the
- * ground) — a castle wall 24 m long is otherwise four corners and a chord
- * that cuts 51 cm under the battlements laid along the arc. Whether to cut an
- * edge depends on the edge alone, so both triangles either side of it cut it at
- * the same point and no crack opens.
+ * A warp moves vertices; the edge between two of them stays straight. So a long
+ * face has to be **built** with enough vertices along it — Jim: *"let's solve
+ * that by just adding extra triangles to the mesh at the start rather than
+ * making the curvature util do it"*. Every builder of a warped thing segments
+ * its long faces to {@link SPHERE_WARP_MAX_SEGMENT} (**2.97 m**) along the
+ * ground, through {@link sphereSegments}; this file never adds a triangle.
  *
- * ## Instanced parts bend whole
+ * ## Instanced parts, and parts that move, stand whole
  *
  * An instanced mesh shares one geometry between instances that stand in
  * different places, so it cannot be warped vertex by vertex. Each instance is
  * moved instead: its middle to where the warp puts it, turned onto the local up
  * there. Along the instance's own vertical that is exact — the warp maps a
- * vertical line to the radial at its foot, and so does the turn — and off it
- * the error is the sag across the instance's own half-width (a castle tower,
- * 2.2 m: 1.1 cm).
+ * vertical line to the radial at its foot, and so does the turn.
+ *
+ * A part that moves against the thing it belongs to — a door that swings, a
+ * bulb that pulses — is marked {@link keepRigidOnSphere} and is stood the same
+ * way, whole, at its own pivot: its shape is never baked, so its own motion
+ * stays what its code says.
  */
 
 const R = GROUND_SPHERE_RADIUS;
 
-/** How far a flat part may miss the planet before it is bent: one centimetre. */
-export const SPHERE_WARP_TOLERANCE = 0.01;
+/**
+ * **Jim's rule, 15 December 2026: a thing whose flat drawing would miss the
+ * planet by 13 cm or more at its edge is warped onto it.** *"let's warp the mesh
+ * to curve everything 13cm and above, recording this rule."* Smaller things —
+ * the hotel (12.3 cm), the ferris wheel (11.7 cm), a stall, a bench — stand
+ * rigid on the local up at their own origin. Recorded in
+ * ARCHITECTURE-DECISIONS.md; `test/procgen/invariants.ts`'s
+ * `bigThingsAreWarpedOntoThePlanet` fails on any thing at or over it that is not.
+ */
+export const SPHERE_WARP_MIN_SAG = 0.13;
 
 /**
- * **2.10 m**: the reach from a thing's own vertical inside which a flat part
- * misses the planet by under {@link SPHERE_WARP_TOLERANCE} — the sag
- * `d²/2R` solved for `d`.
+ * **7.56 m**: the reach from a thing's own vertical at which a flat drawing
+ * misses the planet by {@link SPHERE_WARP_MIN_SAG} — the sag `d²/2R` solved
+ * for `d`. A thing that reaches this far is warped.
  */
-export const SPHERE_WARP_MIN_REACH = Math.sqrt(2 * R * SPHERE_WARP_TOLERANCE);
+export const SPHERE_WARP_MIN_REACH = Math.sqrt(2 * R * SPHERE_WARP_MIN_SAG);
 
 /**
- * **4.20 m**: the longest edge, along the ground, whose straight line between
- * two warped ends stays within {@link SPHERE_WARP_TOLERANCE} of the warped
- * curve — the chord's sag `L²/8R` solved for `L`.
+ * **How far a straight edge of a warped thing may cut inside the curve it
+ * stands for: 5 mm.** The warp moves vertices, so between two of them the
+ * drawing is a chord of the arc the ground follows.
  */
-export const SPHERE_WARP_MAX_EDGE = Math.sqrt(8 * R * SPHERE_WARP_TOLERANCE);
+export const SPHERE_WARP_CHORD_TOLERANCE = 0.005;
+
+/**
+ * **2.97 m**: the longest a warped thing's edge may run along the ground — the
+ * chord's sag `L²/8R` held to {@link SPHERE_WARP_CHORD_TOLERANCE}, solved for
+ * `L`. Every builder of a warped thing reads it, through {@link sphereSegments}.
+ */
+export const SPHERE_WARP_MAX_SEGMENT = Math.sqrt(8 * R * SPHERE_WARP_CHORD_TOLERANCE);
+
+/**
+ * **How many segments a face `length` metres long along the ground is built
+ * with**, so that warped, it stays within {@link SPHERE_WARP_CHORD_TOLERANCE} of
+ * the curve. At least `atLeast` (a builder's own count for its own reasons).
+ */
+export function sphereSegments(length: number, atLeast = 1): number {
+  return Math.max(atLeast, Math.ceil(Math.abs(length) / SPHERE_WARP_MAX_SEGMENT - 1e-9));
+}
+
+/**
+ * The same, for one side of a face that lies **across** the ground (a floor, a
+ * box's top): cut both sides by this and every cell's diagonal — an edge too —
+ * stays within {@link SPHERE_WARP_MAX_SEGMENT}.
+ */
+export function sphereGridSegments(length: number, atLeast = 1): number {
+  return sphereSegments(length * Math.SQRT2, atLeast);
+}
 
 /** `local` warped onto the planet, in the same frame. See the file's header. */
 export function warpToSphere(local: { readonly x: number; readonly y: number; readonly z: number }, target: Vector3): Vector3 {
@@ -149,16 +185,27 @@ const BENT = 'bentOntoSphere';
 const RIGID = 'rigidOnSphere';
 /** Instance matrices already bent — an ink outline shares its body's. */
 const bentInstanceMatrices = new WeakSet<object>();
+/**
+ * Drawings and things already done — kept here rather than in `userData`,
+ * because a node carrying any `userData` is one somebody drives, and the
+ * browser's static passes leave it live (`world/staticFreeze.ts`).
+ */
+const bentDrawings = new WeakSet<Object3D>();
+const warpedThings = new WeakSet<Object3D>();
 
 /**
- * Leaves `object` and everything under it out of {@link bendOntoSphere}: a part
- * that moves against the thing it belongs to (a wheel that turns), or whose
- * vertices its own code rewrites, where a shape baked at build time would be
- * wrong the moment it moved. Returns it.
+ * Marks a part that moves against the thing it belongs to — a door that
+ * swings, a bulb that pulses — so {@link bendOntoSphere} stands it whole at its
+ * own pivot instead of baking its shape. Returns it.
  */
 export function keepRigidOnSphere<T extends Object3D>(object: T): T {
   object.userData[RIGID] = true;
   return object;
+}
+
+/** Is this part marked to stand whole ({@link keepRigidOnSphere})? */
+export function isKeptRigidOnSphere(object: Object3D): boolean {
+  return object.userData[RIGID] === true;
 }
 
 /** Was this geometry warped by {@link bendOntoSphere}? A collider made from it asks (`physics/solids.ts`). */
@@ -166,42 +213,112 @@ export function isBentOntoSphere(geometry: BufferGeometry): boolean {
   return geometry.userData[BENT] === true;
 }
 
+/** Was this thing warped onto the planet by {@link bendOntoSphere}? */
+export function isWarpedOntoSphere(root: Object3D): boolean {
+  return warpedThings.has(root);
+}
+
 /**
- * **Bends everything drawn under `root` onto the planet, about `root`'s own
- * origin** — the one place the warp is applied to meshes.
+ * **How far `root`'s drawing reaches from its own vertical**, metres along the
+ * ground: the furthest drawn vertex from `root`'s `+Y` axis, every instance of
+ * an instanced mesh included, parts marked {@link keepRigidOnSphere} left out.
+ * What {@link SPHERE_WARP_MIN_SAG} is decided on.
+ */
+export function sphereWarpReach(root: Object3D): number {
+  root.updateWorldMatrix(true, true);
+  const fromWorld = new Matrix4().copy(root.matrixWorld).invert();
+  const toRoot = new Matrix4();
+  let reach = 0;
+  const visit = (object: Object3D): void => {
+    if (object !== root && object.userData[RIGID]) return;
+    if (object instanceof Mesh || object instanceof Line || object instanceof Points) {
+      const position = (object.geometry as BufferGeometry).getAttribute('position');
+      if (position) {
+        toRoot.multiplyMatrices(fromWorld, object.matrixWorld);
+        const instances = object instanceof InstancedMesh ? object.count : 1;
+        for (let k = 0; k < instances; k += 1) {
+          if (object instanceof InstancedMesh) {
+            object.getMatrixAt(k, _instance);
+            _instance.premultiply(toRoot);
+          } else {
+            _instance.copy(toRoot);
+          }
+          for (let i = 0; i < position.count; i += 1) {
+            _p.fromBufferAttribute(position, i).applyMatrix4(_instance);
+            reach = Math.max(reach, Math.hypot(_p.x, _p.z));
+          }
+        }
+      }
+    }
+    for (const child of object.children) visit(child);
+  };
+  visit(root);
+  return reach;
+}
+
+/**
+ * **The one-off warp: bakes the planet into everything drawn under `root`,
+ * about `root`'s own origin — if `root` is big enough to need it.**
  *
  * `root` is a thing authored flat: its origin on the ground at its base, `+Y`
  * its up. Called by the placement helpers that stand such a thing on the
  * sphere (`terrain.ts`'s `standOnSphere`, `AnchorPlots.ts`'s `standInPlot` and
- * `standFrameInPlot`), so it runs once per thing, at build time, before any
- * collider is made from the drawing — a solid built from a mesh is built from
- * the bent mesh (`Physics.flush` reads drawings then).
+ * `standFrameInPlot`) and by the builders of the things placed otherwise (an
+ * anchor plot's dressing, the cat bus). It runs once per thing, at build time,
+ * before any collider is made from the drawing — a solid built from a mesh is
+ * built from the warped mesh (`Physics.flush` reads drawings then).
  *
- * - A mesh within {@link SPHERE_WARP_MIN_REACH} of the root's vertical is left
- *   as it is.
- * - Any other mesh gets a geometry of its own (shared ones are copied, so
- *   nothing outside this thing changes), cut to {@link SPHERE_WARP_MAX_EDGE},
- *   every vertex warped and every normal turned with it.
- * - An instanced mesh has each instance bent whole (the header says why).
+ * - Under {@link SPHERE_WARP_MIN_REACH} it does nothing at all: the thing stays
+ *   rigid, as Jim's rule has it.
+ * - Otherwise every drawn mesh gets a geometry of its own (shared ones are
+ *   copied, so nothing outside this thing changes) with **every vertex moved**
+ *   by {@link warpToSphere} and every normal turned with it. No vertex is added:
+ *   the builder has already segmented its long faces ({@link sphereSegments}).
+ * - An instanced mesh has each instance stood whole, and so does a part marked
+ *   {@link keepRigidOnSphere} (the header says why).
  *
- * Idempotent: a mesh or instance set is bent once, by the first thing that
- * reaches it. Nothing under a {@link keepRigidOnSphere} mark is touched. Only
- * what is under `root` when this runs is bent — anything added afterwards
- * stands as authored, so put the thing together first and stand it last.
+ * Idempotent. Only what is under `root` when it runs is warped, so put the
+ * thing together first and stand it last.
  */
 export function bendOntoSphere(root: Object3D): void {
-  root.updateWorldMatrix(true, true);
+  if (warpedThings.has(root)) return;
+  if (sphereWarpReach(root) < SPHERE_WARP_MIN_REACH) return;
+  warpedThings.add(root);
   const fromWorld = new Matrix4().copy(root.matrixWorld).invert();
   const copies = new Map<BufferGeometry, { readonly matrix: Matrix4; readonly bent: BufferGeometry }[]>();
+  const rigid: Object3D[] = [];
   const visit = (object: Object3D): void => {
-    if (object.userData[RIGID]) return;
-    if (!object.userData[BENT]) {
+    if (object !== root && object.userData[RIGID]) {
+      rigid.push(object);
+      return;
+    }
+    if (!bentDrawings.has(object)) {
       if (object instanceof InstancedMesh) bendInstances(object, fromWorld);
       else if (object instanceof Mesh || object instanceof Line || object instanceof Points) bendDrawing(object, fromWorld, copies);
     }
     for (const child of object.children) visit(child);
   };
   visit(root);
+  for (const part of rigid) standWhole(part, fromWorld);
+}
+
+/**
+ * **The one-off warp for a geometry that is a thing on its own** — one drawn at
+ * many places by an instanced mesh, each instance stood at its own origin (a
+ * lamp's pool of light on the grass). Since the warp depends only on the point
+ * and the planet, one warped copy is right under every instance. Returns the
+ * warped copy, or `geometry` itself if it reaches less than
+ * {@link SPHERE_WARP_MIN_REACH} from its own vertical — the same rule as
+ * {@link bendOntoSphere}. The builder segments it first.
+ */
+export function bendGeometryOntoSphere(geometry: BufferGeometry): BufferGeometry {
+  if (isBentOntoSphere(geometry)) return geometry;
+  const position = geometry.getAttribute('position');
+  if (!position) return geometry;
+  let reach = 0;
+  for (let i = 0; i < position.count; i += 1) reach = Math.max(reach, Math.hypot(position.getX(i), position.getZ(i)));
+  if (reach < SPHERE_WARP_MIN_REACH) return geometry;
+  return warpedGeometry(geometry, new Matrix4());
 }
 
 const _p = /* @__PURE__ */ new Vector3();
@@ -212,8 +329,17 @@ const _instance = /* @__PURE__ */ new Matrix4();
 const _bend = /* @__PURE__ */ new Matrix4();
 const _shift = /* @__PURE__ */ new Matrix4();
 
+/** The rigid move, in the root's frame, that stands a piece authored at `at` whole on its own up there. */
+function wholeBendAt(at: Vector3, target: Matrix4): Matrix4 {
+  warpToSphere(at, _w);
+  sphereTurnAt(at, _turn);
+  // `at` to the origin, turned onto its own up, out to where the warp puts it.
+  target.makeRotationFromQuaternion(_turn).setPosition(_w);
+  return target.multiply(_shift.makeTranslation(-at.x, -at.y, -at.z));
+}
+
 function bendInstances(mesh: InstancedMesh, fromWorld: Matrix4): void {
-  mesh.userData[BENT] = true;
+  bentDrawings.add(mesh);
   if (bentInstanceMatrices.has(mesh.instanceMatrix)) return;
   bentInstanceMatrices.add(mesh.instanceMatrix);
   const toRoot = new Matrix4().multiplyMatrices(fromWorld, mesh.matrixWorld);
@@ -224,12 +350,7 @@ function bendInstances(mesh: InstancedMesh, fromWorld: Matrix4): void {
     mesh.getMatrixAt(i, _instance);
     _instance.premultiply(toRoot);
     _p.copy(middle).applyMatrix4(_instance);
-    warpToSphere(_p, _w);
-    sphereTurnAt(_p, _turn);
-    // Middle to the origin, turned onto its own up, out to where the warp puts it.
-    _bend.makeRotationFromQuaternion(_turn).setPosition(_w);
-    _bend.multiply(_shift.makeTranslation(-_p.x, -_p.y, -_p.z));
-    _instance.premultiply(_bend).premultiply(fromRoot);
+    _instance.premultiply(wholeBendAt(_p, _bend)).premultiply(fromRoot);
     mesh.setMatrixAt(i, _instance);
   }
   mesh.instanceMatrix.needsUpdate = true;
@@ -237,176 +358,70 @@ function bendInstances(mesh: InstancedMesh, fromWorld: Matrix4): void {
   mesh.computeBoundingSphere();
 }
 
+/**
+ * Stands a {@link keepRigidOnSphere} part whole at its own pivot, by putting it
+ * in a holder that carries the move — so the part's own position, rotation and
+ * scale, which its code animates, are left exactly as they were.
+ */
+function standWhole(part: Object3D, fromWorld: Matrix4): void {
+  const parent = part.parent;
+  if (!parent) return;
+  const parentToRoot = new Matrix4().multiplyMatrices(fromWorld, parent.matrixWorld);
+  _p.setFromMatrixPosition(part.matrixWorld).applyMatrix4(fromWorld);
+  const holder = new Group();
+  holder.name = `${part.name || part.type}:stood-on-sphere`;
+  holder.matrixAutoUpdate = false;
+  holder.matrix.copy(parentToRoot).invert().multiply(wholeBendAt(_p, _bend)).multiply(parentToRoot);
+  const at = parent.children.indexOf(part);
+  parent.children[at] = holder;
+  holder.parent = parent;
+  holder.children.push(part);
+  part.parent = holder;
+  holder.updateMatrixWorld(true);
+}
+
 function bendDrawing(
   drawing: Mesh | Line | Points,
   fromWorld: Matrix4,
   copies: Map<BufferGeometry, { readonly matrix: Matrix4; readonly bent: BufferGeometry }[]>,
 ): void {
-  drawing.userData[BENT] = true;
+  bentDrawings.add(drawing);
   const geometry = drawing.geometry as BufferGeometry;
-  const position = geometry.getAttribute('position');
-  if (!position) return;
+  if (!geometry.getAttribute('position')) return;
   const toRoot = new Matrix4().multiplyMatrices(fromWorld, drawing.matrixWorld);
-  let reach = 0;
-  for (let i = 0; i < position.count; i += 1) {
-    _p.fromBufferAttribute(position, i).applyMatrix4(toRoot);
-    reach = Math.max(reach, Math.hypot(_p.x, _p.z));
-  }
-  if (reach < SPHERE_WARP_MIN_REACH) return;
   // Shared within the thing at the same matrix (a body and its ink outline):
-  // one bent copy serves both.
+  // one warped copy serves both.
   const known = copies.get(geometry) ?? [];
   const same = known.find((copy) => copy.matrix.equals(toRoot));
   if (same) {
     drawing.geometry = same.bent;
     return;
   }
-  const bent = bentGeometry(geometry, toRoot, drawing instanceof Mesh);
+  const bent = warpedGeometry(geometry, toRoot);
   known.push({ matrix: toRoot, bent });
   copies.set(geometry, known);
   drawing.geometry = bent;
 }
 
-type Attribute = BufferAttribute | InterleavedBufferAttribute;
-
-/** A copy of `source`, cut fine enough (triangles only) and warped, through `toRoot` and back. */
-function bentGeometry(source: BufferGeometry, toRoot: Matrix4, triangles: boolean): BufferGeometry {
+/** A copy of `source` with every vertex warped (through `toRoot` and back) and every normal turned with it. */
+function warpedGeometry(source: BufferGeometry, toRoot: Matrix4): BufferGeometry {
+  const bent = source.clone();
   const fromRoot = toRoot.clone().invert();
-  const names = Object.keys(source.attributes);
-  const attributes = names.map((name) => source.getAttribute(name) as Attribute);
-  const sizes = attributes.map((a) => a.itemSize);
-  const stride = sizes.reduce((sum, size) => sum + size, 0);
-  const positionAt = names.indexOf('position');
-  const offsets: number[] = [];
-  sizes.reduce((at, size) => (offsets.push(at), at + size), 0);
-  const positionOffset = offsets[positionAt] ?? 0;
-  const index = source.getIndex();
-  const vertexOf = (i: number): number => (index ? index.getX(i) : i);
-  const record = (vertex: number): Float64Array => {
-    const out = new Float64Array(stride + 3);
-    attributes.forEach((a, k) => {
-      const at = offsets[k] ?? 0;
-      for (let c = 0; c < a.itemSize; c += 1) out[at + c] = a.getComponent(vertex, c);
-    });
-    _p.set(out[positionOffset] ?? 0, out[positionOffset + 1] ?? 0, out[positionOffset + 2] ?? 0).applyMatrix4(toRoot);
-    out[stride] = _p.x;
-    out[stride + 1] = _p.y;
-    out[stride + 2] = _p.z;
-    return out;
-  };
-  const midpoint = (a: Float64Array, b: Float64Array): Float64Array => {
-    const out = new Float64Array(a.length);
-    for (let k = 0; k < a.length; k += 1) out[k] = ((a[k] ?? 0) + (b[k] ?? 0)) / 2;
-    return out;
-  };
-  /** Does the straight edge a–b miss the warped curve by more than the tolerance? Symmetric in a and b. */
-  const tooLong = (a: Float64Array, b: Float64Array): boolean => {
-    const h = Math.hypot((a[stride] ?? 0) - (b[stride] ?? 0), (a[stride + 2] ?? 0) - (b[stride + 2] ?? 0));
-    const v = Math.abs((a[stride + 1] ?? 0) - (b[stride + 1] ?? 0));
-    // The chord's own sag, plus the spread of the verticals across a rise.
-    return (h * h + 2 * h * v) / (8 * R) > SPHERE_WARP_TOLERANCE;
-  };
-  const out: Float64Array[] = [];
-  const split = (a: Float64Array, b: Float64Array, c: Float64Array, depth: number): void => {
-    const ab = tooLong(a, b);
-    const bc = tooLong(b, c);
-    const ca = tooLong(c, a);
-    if (depth > 12 || (!ab && !bc && !ca)) {
-      out.push(a, b, c);
-      return;
-    }
-    const next = depth + 1;
-    if (ab && bc && ca) {
-      const mab = midpoint(a, b);
-      const mbc = midpoint(b, c);
-      const mca = midpoint(c, a);
-      split(a, mab, mca, next);
-      split(mab, b, mbc, next);
-      split(mca, mbc, c, next);
-      split(mab, mbc, mca, next);
-    } else if (ab && bc) {
-      const mab = midpoint(a, b);
-      const mbc = midpoint(b, c);
-      split(mab, b, mbc, next);
-      split(a, mab, mbc, next);
-      split(a, mbc, c, next);
-    } else if (bc && ca) {
-      const mbc = midpoint(b, c);
-      const mca = midpoint(c, a);
-      split(mca, mbc, c, next);
-      split(a, b, mbc, next);
-      split(a, mbc, mca, next);
-    } else if (ca && ab) {
-      const mca = midpoint(c, a);
-      const mab = midpoint(a, b);
-      split(a, mab, mca, next);
-      split(mab, b, c, next);
-      split(mab, c, mca, next);
-    } else if (ab) {
-      const m = midpoint(a, b);
-      split(a, m, c, next);
-      split(m, b, c, next);
-    } else if (bc) {
-      const m = midpoint(b, c);
-      split(a, b, m, next);
-      split(a, m, c, next);
-    } else {
-      const m = midpoint(c, a);
-      split(a, b, m, next);
-      split(m, b, c, next);
-    }
-  };
-
-  const count = index ? index.count : (source.getAttribute('position')?.count ?? 0);
-  const groups: { start: number; count: number; materialIndex?: number }[] = [];
-  const ranges = source.groups.length > 0 ? source.groups : [{ start: 0, count, materialIndex: 0 }];
-  for (const range of ranges) {
-    const from = out.length;
-    const end = Math.min(count, range.start + range.count);
-    if (triangles) {
-      for (let i = range.start; i + 2 < end; i += 3) split(record(vertexOf(i)), record(vertexOf(i + 1)), record(vertexOf(i + 2)), 0);
-    } else {
-      for (let i = range.start; i < end; i += 1) out.push(record(vertexOf(i)));
-    }
-    groups.push(range.materialIndex === undefined ? { start: from, count: out.length - from } : { start: from, count: out.length - from, materialIndex: range.materialIndex });
-  }
-
-  // Warp every vertex, and turn every normal with it.
-  const normalAt = names.indexOf('normal');
-  const normalOffset = normalAt === -1 ? -1 : (offsets[normalAt] ?? -1);
+  const position = bent.getAttribute('position');
+  const normal = bent.getAttribute('normal');
   const toRootNormals = new Matrix3().getNormalMatrix(toRoot);
   const fromRootNormals = new Matrix3().getNormalMatrix(fromRoot);
-  for (const vertex of out) {
-    _p.set(vertex[stride] ?? 0, vertex[stride + 1] ?? 0, vertex[stride + 2] ?? 0);
-    warpToSphere(_p, _w).applyMatrix4(fromRoot);
-    vertex[positionOffset] = _w.x;
-    vertex[positionOffset + 1] = _w.y;
-    vertex[positionOffset + 2] = _w.z;
-    if (normalOffset >= 0) {
-      _n.set(vertex[normalOffset] ?? 0, vertex[normalOffset + 1] ?? 0, vertex[normalOffset + 2] ?? 0).applyMatrix3(toRootNormals).normalize();
+  for (let i = 0; i < position.count; i += 1) {
+    _p.fromBufferAttribute(position, i).applyMatrix4(toRoot);
+    if (normal) {
+      _n.fromBufferAttribute(normal, i).applyMatrix3(toRootNormals);
       _n.applyQuaternion(sphereTurnAt(_p, _turn)).applyMatrix3(fromRootNormals).normalize();
-      vertex[normalOffset] = _n.x;
-      vertex[normalOffset + 1] = _n.y;
-      vertex[normalOffset + 2] = _n.z;
+      normal.setXYZ(i, _n.x, _n.y, _n.z);
     }
+    warpToSphere(_p, _w).applyMatrix4(fromRoot);
+    position.setXYZ(i, _w.x, _w.y, _w.z);
   }
-
-  const bent = new BufferGeometry();
-  attributes.forEach((a, k) => {
-    const at = offsets[k] ?? 0;
-    const array = new Float32Array(out.length * a.itemSize);
-    out.forEach((vertex, v) => {
-      for (let c = 0; c < a.itemSize; c += 1) array[v * a.itemSize + c] = vertex[at + c] ?? 0;
-    });
-    bent.setAttribute(names[k] ?? '', new Float32BufferAttribute(array, a.itemSize));
-  });
-  if (source.groups.length > 0) for (const g of groups) bent.addGroup(g.start, g.count, g.materialIndex);
-  bent.name = source.name;
   bent.userData = { ...source.userData, [BENT]: true };
-  // A primitive's own description (`CylinderGeometry.parameters`) is still what
-  // it was built from; some measures read it.
-  const parameters = (source as unknown as { parameters?: unknown }).parameters;
-  if (parameters !== undefined) (bent as unknown as { parameters?: unknown }).parameters = parameters;
   bent.computeBoundingBox();
   bent.computeBoundingSphere();
   return bent;

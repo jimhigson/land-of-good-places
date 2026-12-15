@@ -16,7 +16,7 @@ import {
 import { TAU } from '../core/mathUtils';
 import type { Frame } from './geo';
 import { placeOnSphere, standOnSphere, terrainHeight, tiltToSphere, upAt } from './terrain';
-import { bendOntoSphere } from './geo/warp';
+import { bendOntoSphere, unwarpFromSphere } from './geo/warp';
 import { ANCHORS, anchorGroupName, type AnchorDefinition, type AnchorId } from './anchors';
 import { createFerrisWheelProp, type FerrisWheelProp } from '../minigames/ferrisWheel/wheelProp';
 import type { FrameContext, GameSystem } from '../core/types';
@@ -140,6 +140,19 @@ export function groundInPlot(
   const rise = terrainHeight(centreX + localX, centreZ + localZ) - centre;
   return _plotUp.x * localX + _plotUp.y * rise + _plotUp.z * localZ;
 }
+
+/**
+ * {@link groundInPlot} for a plot whose dressing is **warped onto the planet**
+ * (`geo/warp.ts`): the height to author a prop at, in the plot's flat frame, so
+ * that once warped it stands on the real ground. The sphere's fall across the
+ * plot is the warp's to put in, so it is taken back out here
+ * (`unwarpFromSphere`), leaving the rolling waves — which, like
+ * {@link groundInPlot}'s, is what a prop should follow.
+ */
+export function groundInWarpedPlot(centreX: number, centreZ: number, localX: number, localZ: number): number {
+  return unwarpFromSphere(_groundInPlot.set(localX, groundInPlot(centreX, centreZ, localX, localZ), localZ), _groundInPlot).y;
+}
+const _groundInPlot = /* @__PURE__ */ new Vector3();
 
 export class AnchorPlots implements GameSystem {
   readonly name = 'anchorPlots';

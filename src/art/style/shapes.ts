@@ -146,6 +146,11 @@ function normalizeTo(
  * same heights inside and out. `materialOf(edge)` puts edge `i` (from point `i`
  * to point `i + 1`) in a material group, for a solid whose floor and wall are
  * painted differently; without it the whole solid is group 0.
+ *
+ * `alongGround` is for a solid big enough to be warped onto the planet
+ * (`world/geo/warp.ts`): each edge's band is built with enough rings that no
+ * edge of it — round, across or diagonal — runs further than that along the
+ * ground, so the warp has vertices to bend. Pass `SPHERE_WARP_MAX_SEGMENT`.
  */
 export function revolvedSolid(
   profile: readonly (readonly [number, number])[],
@@ -153,6 +158,7 @@ export function revolvedSolid(
   options: {
     readonly vAt?: (radius: number, y: number) => number;
     readonly materialOf?: (edge: number) => number;
+    readonly alongGround?: number;
   } = {},
 ): BufferGeometry {
   const byMaterial = new Map<number, BufferGeometry[]>();
@@ -161,7 +167,14 @@ export function revolvedSolid(
     const [r1, y1] = profile[(i + 1) % profile.length]!;
     // An edge lying on the axis sweeps no area at all.
     if (r0 === 0 && r1 === 0) continue;
-    const band = new LatheGeometry([new Vector2(r0, y0), new Vector2(r1, y1)], segments);
+    // Rings along the edge: the round step at the wider end takes its share of
+    // the allowance, and the step across takes what is left.
+    const round = (2 * Math.PI * Math.max(r0, r1)) / segments;
+    const across = options.alongGround === undefined ? Infinity : Math.sqrt(Math.max(1e-6, options.alongGround ** 2 - round ** 2));
+    const rings = Math.max(1, Math.ceil(Math.abs(r1 - r0) / across - 1e-9));
+    const points: Vector2[] = [];
+    for (let k = 0; k <= rings; k += 1) points.push(new Vector2(r0 + ((r1 - r0) * k) / rings, y0 + ((y1 - y0) * k) / rings));
+    const band = new LatheGeometry(points, segments);
     if (options.vAt) {
       const uv = band.getAttribute('uv');
       const position = band.getAttribute('position');

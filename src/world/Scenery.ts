@@ -27,7 +27,6 @@ import { SKULL_RADIUS } from '../art/models/kid';
 import { TRAIN_PLAN } from './train/plan';
 import { isInBridgeFootprint } from './train/bridgeKeepout';
 import { groundRadiusAt, placeOnSphere, planetRadiusAt, standOnSphere, terrainHeight } from './terrain';
-import { bendOntoSphere } from './geo/warp';
 import { COASTER_PLANS } from './coaster/plan';
 import { hidesTheArrivingBus } from './entrance/arrivalSightline';
 import { distanceToEntranceCorridor } from './entrance/roadRoute';
@@ -1369,10 +1368,6 @@ function buildStoneWalls(physics: Physics, built: PlacedWallRun[], runs: readonl
     // A rounded coping stone along the top — reads as "sit on me".
     const coping = new Mesh(new BoxGeometry(length + 2 * COPING_END_OVERHANG, COPING_HEIGHT, COPING_DEPTH), copingMaterial);
     placeCoping(run, coping);
-    // Both bent onto the planet about their own middles (`geo/warp.ts`), as the
-    // wooden boards are by `standOnSphere`: a run is long enough to need it.
-    bendOntoSphere(wall);
-    bendOntoSphere(coping);
     coping.castShadow = true;
     coping.receiveShadow = true;
     group.add(coping);

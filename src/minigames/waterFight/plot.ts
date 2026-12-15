@@ -11,7 +11,9 @@ import { PALETTE } from '../../core/palette';
 import { Rng } from '../../core/mathUtils';
 import { addOutline, decal, softMaterial, solid, toonMaterial } from '../../art/style/materials';
 import { ANCHORS_BY_ID } from '../../world/anchors';
-import { groundInPlot, type AnchorPlots } from '../../world/AnchorPlots';
+import { groundInWarpedPlot, type AnchorPlots } from '../../world/AnchorPlots';
+import { bendOntoSphere } from '../../world/geo/warp';
+import { segmentAlongGround } from '../../world/geo/segmentAlongGround';
 import type { Physics } from '../../physics/Physics';
 
 /**
@@ -105,7 +107,9 @@ export function dressWaterFightPlot(plots: AnchorPlots, physics: Physics): void 
    * the cap's drop. What survives is the rolling waves, which is what a paddling
    * pool should be following anyway.
    */
-  const localGround = (x: number, z: number): number => groundInPlot(centreX, centreZ, x, z);
+  // In the plot's flat frame: the dressing is warped onto the planet once it is
+  // built (the foot of this function), and the warp puts the sphere's fall in.
+  const localGround = (x: number, z: number): number => groundInWarpedPlot(centreX, centreZ, x, z);
 
   /**
    * The height a **paddling pool** stands at: whichever of the ground and the
@@ -315,4 +319,10 @@ export function dressWaterFightPlot(plots: AnchorPlots, physics: Physics): void 
     rackParts.push(housing, barrel, tank);
   }
   physics.solid(rackParts, 'hull', 'water gun rack');
+
+  // A garden 32 m across is big enough for Jim's 13 cm rule (`geo/warp.ts`):
+  // its long faces built with vertices to bend, then the whole plot warped onto
+  // the planet once, before any of its solids is made from it.
+  segmentAlongGround(root);
+  bendOntoSphere(plots.getGroup('waterFight'));
 }

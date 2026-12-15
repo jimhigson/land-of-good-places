@@ -31,6 +31,8 @@ import {
 } from './ballPitSize';
 import { LOOSE_GROUPS, type Collider, type Physics, type RigidBody } from '../../physics/Physics';
 import { colliderFor, drawnPieces } from '../../physics/solids';
+import { bendOntoSphere, isWarpedOntoSphere, sphereUpAt, warpToSphere } from '../geo/warp';
+import { segmentGeometryAlongGround } from '../geo/segmentAlongGround';
 import type { Player } from '../../entities/Player';
 
 /** The bowl takes light but does not cast: it sits in its own hole. */
@@ -261,7 +263,8 @@ export class BallPit {
     // The scooped floor and a chunky rim to sit on.
     this.floor = receiveOnly(
       new Mesh(
-        new CylinderGeometry(BALL_PIT_FLOOR_RADIUS, BALL_PIT_FLOOR_RADIUS * 0.94, 0.3, BALL_PIT_WALL_SIDES),
+        // Its round faces are fans out to 8.65 m: cut so the warp below can bend them.
+        segmentGeometryAlongGround(new CylinderGeometry(BALL_PIT_FLOOR_RADIUS, BALL_PIT_FLOOR_RADIUS * 0.94, 0.3, BALL_PIT_WALL_SIDES)),
         softMaterial(PALETTE.stonePinkLight, 0.9),
       ),
     );
@@ -286,6 +289,13 @@ export class BallPit {
     this.rim.rotation.x = Math.PI / 2; // flat-ok: object-local, in the pit's group, which stands on the sphere
     this.rim.position.y = FLOOR_Y + BALL_PIT_WALL_HEIGHT;
     this.group.add(this.rim);
+
+    // A bowl 17 m across is big enough for Jim's 13 cm rule (`geo/warp.ts`):
+    // its floor, wall and rim are warped onto the planet once, here, so the rim
+    // lies on the lawn all the way round instead of standing 15 cm proud of it
+    // at the edge. The balls are not drawn shapes of the bowl: they are bodies,
+    // laid on the warped floor below and drawn where the engine has them.
+    bendOntoSphere(this.group);
 
     // The balls: instanced meshes, a patch of the pit to each, posed from
     // their bodies. In the pit's own hole (ARCHITECTURE.md: nothing in a hole
@@ -326,6 +336,7 @@ export class BallPit {
     // Then numbered by where they lie, so each patch's balls lie together.
     layPile(this.local, BALL_RADIUS, PILE_SEED);
     byPatch(this.local, WEDGE_BALLS * RING_SECTORS);
+    this.carryPileOntoFloor();
     const matrix = new Matrix4();
     for (let i = 0; i < BALL_PIT_COUNT; i += 1) {
       this.wedges[Math.floor(i / WEDGE_BALLS)]!.setMatrixAt(
@@ -384,11 +395,10 @@ export class BallPit {
     );
     if (wall) this.bowl.push(physics.addStatic(wall, 'ball pit wall'));
 
-    // Down, in the world: the pit's own. A ball never gets far enough from it
-    // for the planet's down to have turned by a degree.
+    // Down, in the world: the planet's, where each ball was laid. The floor is
+    // warped onto the planet, so across its 17 m the down turns by 4.5°; a
+    // ball given the middle's down would roll to the wall from anywhere else.
     this.group.getWorldQuaternion(_q);
-    _down.set(0, -1, 0).applyQuaternion(_q); // flat-ok: the pit group's own down, turned onto the sphere by its quaternion
-    const pull = { x: _down.x * BALL_MASS * PLANET_PULL, y: _down.y * BALL_MASS * PLANET_PULL, z: _down.z * BALL_MASS * PLANET_PULL };
     const still = { x: 0, y: 0, z: 0, w: 1 };
     this.bodies = [];
     for (let i = 0; i < BALL_PIT_COUNT; i += 1) {
@@ -403,7 +413,8 @@ export class BallPit {
       body.setAngularDamping(BALL_SPIN_DAMPING);
       // The planet's pull: a steady force, set once. Rapier keeps a force
       // until it is reset, and a force does not keep a body awake.
-      body.addForce(pull, false);
+      sphereUpAt(_up.set(this.local[i * 3]!, 0, this.local[i * 3 + 2]!), _down).negate().applyQuaternion(_q); // flat-ok: the planet's down at the ball's own place in the pit, turned onto the sphere by the pit's quaternion
+      body.addForce({ x: _down.x * BALL_MASS * PLANET_PULL, y: _down.y * BALL_MASS * PLANET_PULL, z: _down.z * BALL_MASS * PLANET_PULL }, false);
       this.bodies.push(body);
       this.ballOf.set(body.handle, i);
     }
@@ -434,11 +445,12 @@ export class BallPit {
       R.QueryFilterFlags.EXCLUDE_DYNAMIC | R.QueryFilterFlags.EXCLUDE_KINEMATIC | R.QueryFilterFlags.EXCLUDE_SENSORS;
     const notTheBowl = (collider: Collider): boolean => !this.bowl.includes(collider);
     const blocked = (x: number, y: number, z: number): boolean => {
-      _v.set(x, y, z).applyMatrix4(this.toWorld);
+      this.onFloor(_v.set(x, y, z)).applyMatrix4(this.toWorld);
       return physics.world.intersectionWithShape(_v, still, ball, flags, undefined, undefined, undefined, notTheBowl) !== null;
     };
     layPile(this.local, BALL_RADIUS, PILE_SEED, blocked);
     byPatch(this.local, WEDGE_BALLS * RING_SECTORS);
+    this.carryPileOntoFloor();
     // Moved, and stopped: the step that built the park's solids found the
     // balls laid inside them and threw them out, and a ball moved on with
     // that speed knocked the whole heap down (parks 0, 5 and 9, where the
@@ -742,7 +754,7 @@ export class BallPit {
     for (let i = 0; i < BALL_PIT_COUNT; i += 1) {
       if (!this.away[i]) continue;
       const spot = pile.lowestSpot(PILE_TRIES, random, HOME_RADIUS);
-      this.setLocal(i, _v.set(spot.x, spot.y, spot.z));
+      this.setLocal(i, this.onFloor(_v.set(spot.x, spot.y, spot.z)));
       this.moved[Math.floor(i / WEDGE_BALLS)] = 1;
       pile.add(i);
       const body = this.bodies[i]!;
@@ -754,6 +766,21 @@ export class BallPit {
     // Awake, it wakes the pile it is put on, for a step: then all of it sleeps ({@link restAll}).
     if (settle) this.restAll();
     // Written by `update`, once the pit is drawn.
+  }
+
+  /**
+   * A place laid out on the flat floor, carried onto the floor as drawn — the
+   * warped one (`geo/warp.ts`), when the bowl was warped.
+   */
+  private onFloor(flat: Vector3): Vector3 {
+    return isWarpedOntoSphere(this.group) ? warpToSphere(flat, flat) : flat;
+  }
+
+  /** The pile, laid out on the flat floor (`layPile`), carried onto the floor as drawn, so each ball lies at rest on it. */
+  private carryPileOntoFloor(): void {
+    for (let i = 0; i < BALL_PIT_COUNT; i += 1) {
+      this.setLocal(i, this.onFloor(_v.set(this.local[i * 3]!, this.local[i * 3 + 1]!, this.local[i * 3 + 2]!)));
+    }
   }
 
   /** Writes the matrices of every wedge a ball of moved in, from {@link local}, and fits the bounds. */
