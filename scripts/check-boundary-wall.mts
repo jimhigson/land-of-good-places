@@ -52,6 +52,10 @@ const BEARINGS = 720;
 const ON_A_VERTEX = 1e-3;
 /** The most bearings that may find no floor to start on before the walk is not a test of the whole wall. */
 const MOST_UNSTARTED = BEARINGS / 20;
+/** A walk that ends within this of the wall's line, metres, was held by the stone: her body against a 0.7 m-thick wall stands ~0.65 m off its line. */
+const AT_THE_STONE = 1;
+/** The least share of walks the stone itself must hold, or the walk is mostly testing whatever stands in front of it. Set from what 16 parks measure (see the commit adding it). */
+const LEAST_AT_THE_STONE = 0.5;
 /** How far under the stone's top her feet may be at its line and still be crossing over it, metres: a through-walk is at its foot, 1.24 m down. */
 const OVER_THE_TOP_SLACK = 0.3;
 const MUTATE = process.env['MUTATE'] ?? '';
@@ -177,6 +181,8 @@ async function onePark(): Promise<ParkResult> {
         }
       }
     }
+    // None within a centimetre's cells: then how far it really is, the slow way, so a failure carries the number.
+    if (best === Infinity) for (const list of drawn.values()) for (const v of list) best = Math.min(best, v.distanceTo(p));
     return best;
   };
   let vertices = 0;
@@ -200,7 +206,7 @@ async function onePark(): Promise<ParkResult> {
     }
   }
   const stretches = (stone.geometry.userData[STONE_SOLID_PIECES] as readonly unknown[] | undefined)?.length ?? 0;
-  const offText = Number.isFinite(worstOff) ? `${worstOff.toFixed(6)} m` : 'no drawn vertex within 2 cm';
+  const offText = `${worstOff.toFixed(6)} m`;
   lines.push(`${stoneColliders.length} stone colliders for ${stretches} drawn stretches; ${vertices} collider vertices, the furthest ${offText} from a drawn vertex${worstAt ? ` at ${worstAt}` : ''}`);
   if (stoneColliders.length !== stretches) fails.push(`${stoneColliders.length} stone colliders for ${stretches} drawn stretches`);
   if (vertices === 0) fails.push('no stone collider vertices to hold against the drawing');
@@ -254,42 +260,6 @@ async function onePark(): Promise<ParkResult> {
     if (what.startsWith('child: ') || what.startsWith('companion: ')) c.setEnabled(false);
     if (what === PARK_EDGE_SOLID) c.setEnabled(false);
   });
-  if (MUTATE === 'drop-run') {
-    // The run of stone between the two pillars either side of bearing 45° from the park's middle.
-    const pillars = wall.getObjectByName('boundary-pillars');
-    const bearings: number[] = [];
-    if (pillars instanceof InstancedMesh) {
-      const m = new Matrix4();
-      const at = new Vector3();
-      for (let i = 0; i < pillars.count; i += 1) {
-        pillars.getMatrixAt(i, m);
-        at.setFromMatrixPosition(m).applyMatrix4(pillars.matrixWorld);
-        bearings.push(Math.atan2(at.z, at.x));
-      }
-    }
-    const target = Math.PI / 4;
-    const before = Math.max(...bearings.filter((b) => b < target));
-    const after = Math.min(...bearings.filter((b) => b > target));
-    let dropped = 0;
-    for (const c of stoneColliders) {
-      const t = worldShape(c);
-      if (!t) continue;
-      let x = 0;
-      let z = 0;
-      for (let k = 0; k + 2 < t.points.length; k += 3) {
-        x += t.points[k]!;
-        z += t.points[k + 2]!;
-      }
-      const bearing = Math.atan2(z, x);
-      if (bearing > before && bearing < after) {
-        c.setEnabled(false);
-        dropped += 1;
-      }
-    }
-    lines.push(`MUTATE=drop-run: ${dropped} stone colliders off, the run between the pillars at bearings ${((before * 180) / Math.PI).toFixed(1)}° and ${((after * 180) / Math.PI).toFixed(1)}°`);
-  }
-  physics.stepWorld();
-
   const foot = new Vector3();
   const pastEdge = (feet: Vector3): number => {
     unplaceFromSphere(feet, foot);
@@ -330,7 +300,82 @@ async function onePark(): Promise<ParkResult> {
   const strides = [
     { label: 'walk at 60 fps', dt: 1 / 60, speed: PLAYER_MAX_SPEED },
     { label: `longest step (${PLAYER_LONGEST_STEP.toFixed(3)} m)`, dt: PLAYER_LONGEST_STEP / (PLAYER_MAX_SPEED * 1.5), speed: PLAYER_MAX_SPEED * 1.5 },
-  ];
+  ] as const;
+  /** Her walk straight out from 5 m inside the edge on bearing `a`, for 3 s: where it crossed the edge's line, if it did, and where it ended. */
+  const walkOut = (a: number, stride: (typeof strides)[number]): { crossed: [number, number] | null; furthest: number; ended: number } | null => {
+    const r = edgeRadiusAt(PARK_BOUNDARY, a) - 5;
+    const x = Math.cos(a) * r;
+    const z = Math.sin(a) * r;
+    const spot = body.standingSpot(x, terrainHeight(x, z), z, 2);
+    if (!spot) return null;
+    body.place(spot.x, spot.y, spot.z);
+    let crossed: [number, number] | null = null;
+    let furthest = -Infinity;
+    was.copy(body.feet);
+    let wasPast = pastEdge(was);
+    for (let t = 0; t < 3; t += stride.dt) {
+      body.velocity.set(Math.cos(a) * stride.speed, 0, Math.sin(a) * stride.speed);
+      body.move(stride.dt);
+      physics.step(stride.dt);
+      const past = pastEdge(body.feet);
+      if (past > 0 && !crossed) {
+        crossed = [foot.x, foot.z];
+        // Her feet where she crossed the wall's line, between the frame before and this one.
+        crossing.lerpVectors(was, body.feet, wasPast < 0 ? -wasPast / (past - wasPast) : 0);
+      }
+      furthest = Math.max(furthest, past);
+      was.copy(body.feet);
+      wasPast = past;
+    }
+    return { crossed, furthest, ended: wasPast };
+  };
+  physics.stepWorld();
+
+  if (MUTATE === 'drop-run') {
+    // One run of stone, between two pillars, with no colliders: the first run
+    // of these bearings' that her walk meets (on some parks the railway or a
+    // hedge stands in front of the stone at 45°, and a run she never reaches
+    // would leave the control green for the wrong reason).
+    const pillars = wall.getObjectByName('boundary-pillars');
+    const bearings: number[] = [];
+    if (pillars instanceof InstancedMesh) {
+      const m = new Matrix4();
+      const at = new Vector3();
+      for (let i = 0; i < pillars.count; i += 1) {
+        pillars.getMatrixAt(i, m);
+        at.setFromMatrixPosition(m).applyMatrix4(pillars.matrixWorld);
+        bearings.push(Math.atan2(at.z, at.x));
+      }
+    }
+    const target = [45, 135, -45, -135, 0, 90, -90, 180]
+      .map((deg) => (deg * Math.PI) / 180)
+      .find((a) => {
+        const walk = walkOut(a, strides[0]);
+        return walk !== null && walk.crossed === null && walk.ended > -AT_THE_STONE;
+      });
+    if (target === undefined) throw new Error('MUTATE=drop-run: none of the eight bearings tried meets the stone');
+    const before = Math.max(...bearings.filter((b) => b < target));
+    const after = Math.min(...bearings.filter((b) => b > target));
+    let dropped = 0;
+    for (const c of stoneColliders) {
+      const t = worldShape(c);
+      if (!t) continue;
+      let x = 0;
+      let z = 0;
+      for (let k = 0; k + 2 < t.points.length; k += 3) {
+        x += t.points[k]!;
+        z += t.points[k + 2]!;
+      }
+      const bearing = Math.atan2(z, x);
+      if (bearing > before && bearing < after) {
+        c.setEnabled(false);
+        dropped += 1;
+      }
+    }
+    lines.push(`MUTATE=drop-run: ${dropped} stone colliders off, the run between the pillars at bearings ${((before * 180) / Math.PI).toFixed(1)}° and ${((after * 180) / Math.PI).toFixed(1)}°`);
+    physics.stepWorld();
+  }
+
   for (const stride of strides) {
     let tries = 0;
     let unstarted = 0;
@@ -338,37 +383,20 @@ async function onePark(): Promise<ParkResult> {
     const out: string[] = [];
     const overTop: string[] = [];
     const low: string[] = [];
+    let atTheStone = 0;
     for (let b = 0; b < BEARINGS; b += 1) {
       const a = (b / BEARINGS) * Math.PI * 2;
-      const r = edgeRadiusAt(PARK_BOUNDARY, a) - 5;
-      const x = Math.cos(a) * r;
-      const z = Math.sin(a) * r;
-      const spot = body.standingSpot(x, terrainHeight(x, z), z, 2);
-      if (!spot) {
+      const walk = walkOut(a, stride);
+      if (!walk) {
         unstarted += 1;
         continue;
       }
-      body.place(spot.x, spot.y, spot.z);
       tries += 1;
-      let crossed: [number, number] | null = null;
-      let furthest = -Infinity;
-      was.copy(body.feet);
-      let wasPast = pastEdge(was);
-      for (let t = 0; t < 3; t += stride.dt) {
-        body.velocity.set(Math.cos(a) * stride.speed, 0, Math.sin(a) * stride.speed);
-        body.move(stride.dt);
-        physics.step(stride.dt);
-        const past = pastEdge(body.feet);
-        if (past > 0 && !crossed) {
-          crossed = [foot.x, foot.z];
-          // Her feet where she crossed the wall's line, between the frame before and this one.
-          crossing.lerpVectors(was, body.feet, wasPast < 0 ? -wasPast / (past - wasPast) : 0);
-        }
-        furthest = Math.max(furthest, past);
-        was.copy(body.feet);
-        wasPast = past;
+      const { crossed, furthest } = walk;
+      if (!crossed) {
+        if (walk.ended > -AT_THE_STONE) atTheStone += 1;
+        continue;
       }
-      if (!crossed) continue;
       // Between the pier faces, anywhere along the opening the wall leaves:
       // the edge crosses the gate at a slant, so she may cross it metres
       // before or after the arch's own line and still be out through the arch.
@@ -389,8 +417,12 @@ async function onePark(): Promise<ParkResult> {
     }
     lines.push(
       `${stride.label}: ${tries} walks of ${BEARINGS} bearings (${unstarted} with no floor to start on); ${throughGate} out through the arch, ` +
-        `${overTop.length + low.length} over the stone's top (the leash's job: check:solids), ${out.length} out through the wall`,
+        `${overTop.length + low.length} over the stone's top (the leash's job: check:solids), ${out.length} out through the wall; ` +
+        `${atTheStone} held at the stone, ${tries - atTheStone - throughGate - overTop.length - low.length - out.length} stopped short of it by something else (the stone not tested on those)`,
     );
+    if (atTheStone < tries * LEAST_AT_THE_STONE) {
+      fails.push(`${stride.label}: only ${atTheStone} of ${tries} walks were held at the stone — the walk is not testing the wall`);
+    }
     for (const line of overTop) lines.push(`  over the top, run off falling ground: ${line}`);
     if (low.length > 0) fails.push(`${stride.label}: ${low.length} walks stepped onto the wall's top, first ${low.slice(0, 3).join('; ')}`);
     if (out.length > 0) fails.push(`${stride.label}: ${out.length} walks out through the wall, first ${out.slice(0, 3).join('; ')}`);
