@@ -52,6 +52,19 @@ Cut from feat/ballpit-deep @ 97e3e4c (#918, must not change). Own PR vs main.
   longer thrown (0 J) since the lip is at the floor. Green (5: 453/1 J, 8: 236/0 J).
 - test:procgen green (2513 + 1 expected fail). PR #919 open.
 
+## Landing camera regression (coordinator, 15 Dec)
+- Cause: the last trackside eye holds on her until the hand-back; with the
+  floor-level mouth she stops 0.1-4.7 m past the mouth (all 16, 120 fps), right
+  under an eye the search stood 4.5 m from the chute. Not the chase boom, not
+  the late cut. Park 2: head 59% of frame 2 frames out of the mouth, 3.23 m.
+- 492f30b3a: last beat's eye keeps 8 m from its beat and the 13 m landing run,
+  looks down on the chute <= 60 deg, plus a landing family of eyes (shells
+  8-14 m round 2 m past the mouth). After: head <= 28% (>= 6.8 m) on all 16.
+- Uncommitted when written: check:slide-rider landing clause (head <= 1/3 of
+  frame height after the mouth). Red on 90c8bf6 rule park 2 (59%, 3.23 m).
+  Scratch worktree .claude/worktrees/landing-red = HEAD with 90c8bf6 cameras.ts
+  (for the red proof); remove when done.
+
 ## Still to do
 - full check (check3, running) green; CI green on #919; load the newest
   preview links (spawn in pit facing mouth, /slide?seed=2, spawn for kick);
