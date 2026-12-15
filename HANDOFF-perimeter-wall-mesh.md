@@ -31,3 +31,30 @@ seed 0: 647/720 out (632 wall + 15 arch).
 
 Cap: ball radius 0.86 squashed 0.72 (vertical semi-axis 0.619), centre 0.05 m over the
 post top: 42% of its volume inside the post. Target 20% -> centre 0.264 m over the top.
+
+## Done (commits on the branch)
+- `Garden.ts`: `wallLine` (pier -> return -> edge the long way round -> return -> pier),
+  `wallRuns` (cut 0.6 m short of each pillar middle; a section every 4 degrees of turn or
+  5 m), `buildWallStone` (one mesh, 2 courses x 0.62 m, 0.35 m half-thick, 0.2 m footing,
+  no underside/ends, UV period 1.7 m with upper course +0.5, creased corners at the gate).
+  Collider = one convex hull per stretch from its 8 drawn corners
+  (`geometry.userData[STONE_SOLID_PIECES]`). Pillars: no bottom face, 0.2 m footing, same
+  texture scale. Caps: centre 0.264 m over the post top (`capRise`), 20.0% of volume
+  below the top (19.96% inside the post), drawn down to row 7 of 10 (rest inside the post).
+- Invariants: `theGateIsAHoleInTheWall` walks the stone's triangle edges;
+  `theRailwayFenceStandsClearOfTheWall` boxes its pieces (`drawnStoneBoxes`). Red-proved:
+  returns into the doorway -> 888 corners (seed 0) / 906 (seed 14); fence ignoring stone ->
+  31 pairs on seed 14, worst 0.405 m in.
+
+## After
+| seed | triangles | stone tris | stone colliders | probe (leash off, 2 strides) | footing under grass |
+|---|---|---|---|---|---|
+| 0 | 6924 | 1740 | 174+27+27 = 228 | 0 through the wall | 0.173-0.220 m |
+| 2 | 7036 | 1660 | 166+28+28 = 222 | 0 | 0.171-0.222 |
+| 5 | 6734 | 1550 | 155+27+27 = 209 | 0 | 0.173-0.225 |
+| 9 | 6814 | 1630 | 163+27+27 = 217 | 0 | 0.173-0.220 |
+Controls (stone+leash off): seed 0 633/632 out through the wall, seed 2 669/669.
+Draw calls unchanged: 3 (+3 shadow).
+
+Screenshots: scratchpad `shots/{before,after}-{close,wide,posttop,spawn}.png`, cameras
+in `/view?seed=0&...` (see report). Dev server for shots: port 5917.
