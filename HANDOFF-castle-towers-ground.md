@@ -78,4 +78,4 @@ Open, need a ruling:
 - check:collider-fit: mesh colliders identical to their drawing read 0.1-2 m off once bent (reptile house,
   pool rim, lawn, arcade); the lobby wall (not drawn) pairs a deck 8.5 m up. Instrument slices at one world
   height / fits planes. Possibly real: bent-slab hulls vs drawn chords (courtyard floor 0.109).
-Probe scripts: scratchpad zz-tapdash-probe.*; main worktree .claude/worktrees/ctg-main (detached), ctg-exp.
+Probe scripts (tap-dash timing per route, branch and main copies): /private/tmp/claude-501/s/721454580087/scratchpad/zz-tapdash-probe.{branch,main}.mts. CI on c0c6d6312: only shards 19 (tap-dash seed 5) and 20 (collider-fit) red; procgen all green.
