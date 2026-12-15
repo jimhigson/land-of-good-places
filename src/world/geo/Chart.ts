@@ -1,11 +1,13 @@
 import { Vector3 } from 'three';
 import { Frame } from './Frame';
 import { Geo, PLANET_RADIUS } from './Geo';
+import { sphereUpAt, unwarpFromSphere, warpToSphere } from './warp';
 
 const _e1 = /* @__PURE__ */ new Vector3();
 const _e2 = /* @__PURE__ */ new Vector3();
 const _n = /* @__PURE__ */ new Vector3();
 const _t = /* @__PURE__ */ new Vector3();
+const _w = /* @__PURE__ */ new Vector3();
 
 export type ChartId = string & { readonly __chart?: unique symbol };
 
@@ -160,55 +162,36 @@ class CurvedChart implements Chart {
    */
   toGeo(local: Readonly<Vector3>, target: Geo): Geo {
     basis(this.anchor);
-    const d = Math.hypot(local.x, local.z);
-    const r = PLANET_RADIUS + local.y;
-    if (d === 0) return target.set(_n.x * r, _n.y * r, _n.z * r);
-    const theta = d / PLANET_RADIUS;
-    const cos = Math.cos(theta);
-    const sin = Math.sin(theta);
-    // The unit tangent this displacement points along, in world space.
-    const tx = (_e1.x * local.x + _e2.x * local.z) / d;
-    const ty = (_e1.y * local.x + _e2.y * local.z) / d;
-    const tz = (_e1.z * local.x + _e2.z * local.z) / d;
+    // The map itself is `warp.ts`'s, in the anchor's own frame: one owner.
+    warpToSphere(local, _w);
+    const lift = PLANET_RADIUS + _w.y;
     return target.set(
-      (_n.x * cos + tx * sin) * r,
-      (_n.y * cos + ty * sin) * r,
-      (_n.z * cos + tz * sin) * r,
+      _e1.x * _w.x + _n.x * lift + _e2.x * _w.z,
+      _e1.y * _w.x + _n.y * lift + _e2.y * _w.z,
+      _e1.z * _w.x + _n.z * lift + _e2.z * _w.z,
     );
   }
 
   /** The logarithmic map — the exact inverse of {@link toGeo}. */
   toLocal(g: Readonly<Geo>, target: Vector3): Vector3 {
     basis(this.anchor);
-    const r = g.radius();
-    if (r === 0) return target.set(0, -PLANET_RADIUS, 0);
-    const ux = g.cx / r;
-    const uy = g.cy / r;
-    const uz = g.cz / r;
-    let cos = ux * _n.x + uy * _n.y + uz * _n.z;
-    cos = cos < -1 ? -1 : cos > 1 ? 1 : cos;
-    const theta = Math.acos(cos);
-    const d = PLANET_RADIUS * theta;
-    // Tangential part of the direction, normalised. At the origin itself there
-    // is no bearing, and the answer is the origin, not a NaN.
-    _t.set(ux - _n.x * cos, uy - _n.y * cos, uz - _n.z * cos);
-    const tl = _t.length();
-    if (tl < 1e-12) return target.set(0, r - PLANET_RADIUS, 0);
-    _t.multiplyScalar(1 / tl);
-    return target.set(d * _t.dot(_e1), r - PLANET_RADIUS, d * _t.dot(_e2));
+    if (g.radius() === 0) return target.set(0, -PLANET_RADIUS, 0);
+    // Into the anchor's own frame, then `warp.ts`'s inverse.
+    _w.set(
+      g.cx * _e1.x + g.cy * _e1.y + g.cz * _e1.z,
+      g.cx * _n.x + g.cy * _n.y + g.cz * _n.z - PLANET_RADIUS,
+      g.cx * _e2.x + g.cy * _e2.y + g.cz * _e2.z,
+    );
+    return unwarpFromSphere(_w, target);
   }
 
   upAt(local: Readonly<Vector3>, target: Vector3): Vector3 {
     basis(this.anchor);
-    const d = Math.hypot(local.x, local.z);
-    if (d === 0) return target.copy(_n);
-    const theta = d / PLANET_RADIUS;
-    const cos = Math.cos(theta);
-    const sin = Math.sin(theta);
+    sphereUpAt(local, _t);
     return target.set(
-      _n.x * cos + ((_e1.x * local.x + _e2.x * local.z) / d) * sin,
-      _n.y * cos + ((_e1.y * local.x + _e2.y * local.z) / d) * sin,
-      _n.z * cos + ((_e1.z * local.x + _e2.z * local.z) / d) * sin,
+      _e1.x * _t.x + _n.x * _t.y + _e2.x * _t.z,
+      _e1.y * _t.x + _n.y * _t.y + _e2.y * _t.z,
+      _e1.z * _t.x + _n.z * _t.y + _e2.z * _t.z,
     );
   }
 }
