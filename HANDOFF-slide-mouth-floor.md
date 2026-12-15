@@ -60,10 +60,15 @@ Cut from feat/ballpit-deep @ 97e3e4c (#918, must not change). Own PR vs main.
 - 492f30b3a: last beat's eye keeps 8 m from its beat and the 13 m landing run,
   looks down on the chute <= 60 deg, plus a landing family of eyes (shells
   8-14 m round 2 m past the mouth). After: head <= 28% (>= 6.8 m) on all 16.
-- Uncommitted when written: check:slide-rider landing clause (head <= 1/3 of
-  frame height after the mouth). Red on 90c8bf6 rule park 2 (59%, 3.23 m).
-  Scratch worktree .claude/worktrees/landing-red = HEAD with 90c8bf6 cameras.ts
-  (for the red proof); remove when done.
+- baf0e5d9d: last beat may cut to 12/16 (park 8 was rejected: only eyes over
+  the chute see its run-out start; clears at 9/16). validate 16/16 at C=8.
+- Her head group is BIG: skull 1.5 m, head+party hat 2.4 m tall. A "1 m ball"
+  under-reads. Ride-check clause now rasters (shoot) her head's rows/columns:
+  <= 50% of frame. Old rule park 2: 73% (3.70 m) red; C=8 park 9: 57% red.
+- Trying C=10 (uncommitted): eye >= 8.5 m from her head on all 16 (land11);
+  validate + pixel rides on 9/15 running. Sheets at C=8: p2/p5 good, p9 too close.
+- Scratch worktree .claude/worktrees/landing-red = HEAD with 90c8bf6 cameras.ts
+  (for the red proof); remove when done. Also eye-base (#918).
 
 ## Still to do
 - full check (check3, running) green; CI green on #919; load the newest
