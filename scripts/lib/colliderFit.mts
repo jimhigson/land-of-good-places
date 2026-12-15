@@ -6,6 +6,32 @@
  * holds and the number a person ranks by are one number (#832).
  */
 import { FOOT_HALF_WIDTH } from '../../src/world/measuredTop.ts';
+import { BOUNDARY_MASONRY_SOLIDS } from '../../src/world/boundary.ts';
+
+/**
+ * **Kinds this ratchet does not hold, and what does instead** — measured by
+ * `measure-collider-fit.mts` like any solid (the instrument is unchanged),
+ * left out of {@link fitWorsts} and out of `check:collider-fit`'s coverage
+ * count, and each announced on every run of that check (on stderr, so a
+ * passing run says it too), never silently missing from it.
+ *
+ * - **The boundary wall's stone.** Its colliders are the convex hulls of its
+ *   own drawn corners, one per stretch between two sections (`Garden.ts`'
+ *   `buildWallStone`), so they match the drawing by construction —
+ *   `check:boundary-wall` asserts that every collider vertex is a drawn
+ *   vertex of the stone. This instrument cannot see that: it reads a solid's
+ *   sides along level lines at one ankle height for the whole solid, and holds
+ *   every face of a collider against a drawn face. The stone's stretches meet
+ *   on mitre faces inside the wall, which nothing draws, and lean 20° and more
+ *   with the planet on ground falling metres along a run, so a level line
+ *   meets their undersides — both read as a solid off its drawing when it is
+ *   not (#832, 15 Dec 2026: seed 15 (49.9, 68.5) read 0.22 m off a hull of its
+ *   own corners). Whether she can get through it is `check:boundary-wall`'s
+ *   720-bearing walk at both strides on every park.
+ */
+export const NOT_MEASURED_BY_FIT: Readonly<Record<string, string>> = {
+  [BOUNDARY_MASONRY_SOLIDS.block]: 'not measured by collider-fit (hull of its drawn corners); solidity is check:boundary-wall',
+};
 
 /**
  * **How far a drawn top may sit off where it is measured and still be that
@@ -179,6 +205,7 @@ export function fitWorsts(docs: readonly FitDocument[]): Map<string, FitWorst> {
     }
     for (const solid of doc.solids) {
       const kind = kindOf(solid);
+      if (kind in NOT_MEASURED_BY_FIT) continue;
       if (solid.top?.anchored && !solid.soft) note(fitKey('top', kind), Math.abs(solid.top.worst), at(doc.seed, solid.top.worstAt[0], solid.top.worstAt[1]));
       const drift = sideDrift(solid);
       if (drift > 0) note(fitKey('side', kind), drift, at(doc.seed, solid.x, solid.z));

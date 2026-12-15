@@ -10299,7 +10299,35 @@ const theGateIsAHoleInTheWall: Invariant = (facts) => {
   const composed = new Matrix4();
   const centre = new Vector3();
   const corner = new Vector3();
+  let stoneEdges = 0;
+  const along = new Vector3();
   facts.world.garden.group.traverse((object) => {
+    // **The stone itself is one mesh** (`Garden.ts`' `buildWallStone`), not
+    // instances: measured as drawn, along every edge of every triangle it is
+    // drawn with, every 0.25 m — so a face reaching into the gateway is found
+    // whether or not one of its corners does.
+    if (object instanceof Mesh && !(object instanceof InstancedMesh) && object.geometry.userData[facts.stoneSolidPieces]) {
+      object.updateWorldMatrix(true, false);
+      const position = object.geometry.getAttribute('position');
+      const index = object.geometry.getIndex();
+      const count = index ? index.count : position.count;
+      const vertexAt = (k: number, target: Vector3): Vector3 =>
+        target.fromBufferAttribute(position, index ? index.getX(k) : k).applyMatrix4(object.matrixWorld);
+      for (let t = 0; t + 2 < count; t += 3) {
+        for (let e = 0; e < 3; e += 1) {
+          vertexAt(t + e, centre);
+          vertexAt(t + ((e + 1) % 3), corner);
+          const steps = Math.max(1, Math.ceil(centre.distanceTo(corner) / 0.25));
+          for (let k = 0; k <= steps; k += 1) {
+            along.lerpVectors(centre, corner, k / steps);
+            blocks.push({ x: along.x, z: along.z });
+            corners.push({ x: along.x, z: along.z, name: object.name });
+          }
+          stoneEdges += 1;
+        }
+      }
+      return;
+    }
     if (!(object instanceof InstancedMesh)) return;
     if (!/^boundary-(blocks|pillars)?/.test(object.name) && object.name !== 'boundary-blocks') return;
     object.geometry.computeBoundingBox();
@@ -10327,6 +10355,7 @@ const theGateIsAHoleInTheWall: Invariant = (facts) => {
   });
 
   if (blocks.length === 0) return ['found no boundary wall blocks at all to measure'];
+  if (stoneEdges === 0) return ['found no boundary wall stone mesh to measure — only its pillars, which say nothing about the stone between them'];
 
   const fouls: string[] = [];
   // **Tested at the block's own footprint, read off the built instance — never
@@ -10416,6 +10445,39 @@ function drawnInstanceBoxes(root: Object3D, keep: (mesh: InstancedMesh) => boole
 }
 
 /**
+ * **The boundary wall's stone as drawn boxes**: one per convex piece its
+ * geometry carries under `key` (`Garden.ts`' `STONE_SOLID_PIECES` — each a
+ * stretch between two sections, its eight corners: the foot and top of one
+ * face, then of the other, at one section and then the next). Boxed in the
+ * stretch's own frame — along it, up it, across it — so the box is the stretch
+ * itself, give or take the sliver its mitred ends lean by.
+ */
+function drawnStoneBoxes(root: Object3D, key: string): DrawnBox[] {
+  const boxes: DrawnBox[] = [];
+  root.updateMatrixWorld(true);
+  root.traverse((object) => {
+    if (!(object instanceof Mesh) || object instanceof InstancedMesh) return;
+    const pieces = object.geometry.userData[key] as readonly (readonly number[])[] | undefined;
+    if (!pieces) return;
+    const position = object.geometry.getAttribute('position');
+    for (const piece of pieces) {
+      const corners = piece.map((i) => new Vector3().fromBufferAttribute(position, i).applyMatrix4(object.matrixWorld));
+      const mean = (which: readonly number[]): Vector3 =>
+        which.reduce((sum, i) => sum.add(corners[i]!), new Vector3()).multiplyScalar(1 / which.length);
+      const centre = mean([0, 1, 2, 3, 4, 5, 6, 7]);
+      const along = mean([4, 5, 6, 7]).sub(mean([0, 1, 2, 3])).normalize();
+      const up = mean([1, 3, 5, 7]).sub(mean([0, 2, 4, 6]));
+      up.addScaledVector(along, -up.dot(along)).normalize();
+      const across = new Vector3().crossVectors(along, up);
+      const axes = [along, up, across];
+      const half = axes.map((axis) => Math.max(...corners.map((c) => Math.abs(c.clone().sub(centre).dot(axis)))));
+      boxes.push({ centre, axes, half, reach: Math.hypot(half[0]!, half[1]!, half[2]!) });
+    }
+  });
+  return boxes;
+}
+
+/**
  * How far apart two drawn boxes are on the axis that separates them best (the
  * fifteen of the separating-axis test): positive is a gap at least that wide,
  * zero or less is the two boxes meeting.
@@ -10463,8 +10525,10 @@ const theRailwayFenceStandsClearOfTheWall: Invariant = (facts) => {
   const wall = facts.world.garden.group.getObjectByName('boundary-wall');
   const fence = facts.world.train.group.getObjectByName('rail-fence');
   if (!wall || !fence) return [`found ${wall ? '' : 'no boundary wall'}${!wall && !fence ? ' and ' : ''}${fence ? '' : 'no railway fence'} to measure`];
-  const stone = drawnInstanceBoxes(wall);
+  const stoneRun = drawnStoneBoxes(wall, facts.stoneSolidPieces);
+  const stone = [...drawnInstanceBoxes(wall), ...stoneRun];
   const pieces = drawnInstanceBoxes(fence);
+  if (stoneRun.length === 0) return ['found no boundary wall stone mesh to measure — only its pillars and their balls'];
   if (stone.length === 0 || pieces.length === 0) {
     return [`measured ${stone.length} stone(s) of the wall and ${pieces.length} fence piece(s): nothing to compare`];
   }

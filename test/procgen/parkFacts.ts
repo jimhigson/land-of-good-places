@@ -1681,13 +1681,18 @@ export interface ParkFacts {
    */
   readonly parkEdgeSolid: string;
   /**
-   * How long one drawn block of the boundary wall is, off `Garden.ts`.
-   *
-   * A station is where a block's **middle** goes, so any clause asking "is this
-   * block standing somewhere it should not?" needs half of this to ask about
-   * the block rather than about its centre point.
+   * How far along the boundary wall its stone pattern repeats — one block's
+   * length from when the wall was laid as blocks — off `Garden.ts`.
    */
   readonly boundaryBlockWidth: number;
+  /**
+   * Where the boundary wall's stone mesh keeps its convex pieces, off
+   * `Garden.ts` (`STONE_SOLID_PIECES`): the key in its geometry's `userData`
+   * of a list of vertex-index lists, one per stretch between two sections —
+   * that stretch's eight corners. How a clause measures the drawn stone as
+   * solid rather than as a hollow skin.
+   */
+  readonly stoneSolidPieces: string;
   /**
    * **The park's front gate, read off the built scene** — the crossbar mesh
    * `Entrance.ts` names `park-gate-arch`, and the ground it stands on.
@@ -2128,7 +2133,7 @@ export async function buildParkFacts(seed: number, restart = 0): Promise<ParkFac
   const { SITE_SNAP_TOLERANCE } = await import('../../src/world/train/crossings.ts');
   const plannedBridgeSiteDistances = CROSSING_SITES.map((site) => site.railDistance);
 
-  const { BOUNDARY_BLOCK_WIDTH, BOUNDARY_MASONRY_HALF_WIDTH, BOUNDARY_WALL_COLLISION_HALF, PARK_EDGE_SOLID } =
+  const { BOUNDARY_BLOCK_WIDTH, BOUNDARY_MASONRY_HALF_WIDTH, BOUNDARY_WALL_COLLISION_HALF, PARK_EDGE_SOLID, STONE_SOLID_PIECES } =
     await import('../../src/world/Garden.ts');
   const { CIRCULAR_PARK_AREA, PARK_AREA_MULTIPLIER, PARK_BOUNDARY } = await import('../../src/world/boundary.ts');
   const { PARK_LAYOUT } = await import('../../src/world/parkLayout.ts');
@@ -4428,6 +4433,7 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
     boundaryTargetArea: CIRCULAR_PARK_AREA * PARK_AREA_MULTIPLIER,
     masonryHalfWidth: BOUNDARY_MASONRY_HALF_WIDTH,
     boundaryBlockWidth: BOUNDARY_BLOCK_WIDTH,
+    stoneSolidPieces: STONE_SOLID_PIECES,
     wallCollisionHalf: BOUNDARY_WALL_COLLISION_HALF,
     parkEdgeSolid: PARK_EDGE_SOLID,
     distanceToRail,
