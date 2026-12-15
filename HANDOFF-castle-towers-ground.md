@@ -64,3 +64,18 @@ Old worktree castle-towers-ground is stale (pre-rebase); remove it.
 - validate:parks at 5 cm: running (scratchpad validate4.txt). castle-window / coplanar still to check.
   Do not re-solve parks without telling main.
 - pnpm run check / test:procgen / build; ADR entry; PR.
+
+## CI on #921 (run 49536333631, head e2a4205) — 15 Dec pm
+Fixed and pushed: flat-primitives (4 sites flat-ok + lamp baseline line dropped); check:library STEPS
+(measures feet against the drawn stone; the 0.036 m was chord sag; red-proved with a 3 cm sink);
+railRaceRoadBounded + railRaceRefusals re-pinned to seed 1 restart 5 (10r4's live solve moved: 242 turns;
+1r5 31 turns, 0 decision-zero, 14 s both); ball pit wall underside bent with the wall (was flat, 0.596 m).
+Open, need a ruling:
+- check:tap-dash seed 5: new longest route (78.6,32.8)->(-4.9,-65.3) stalls 0.5 s on the water-fight hedge's
+  east end (4.43 s; main 3.92 s on the same route). Not the sweep guard (off: 4.43), not the lawn (0.05: 4.43);
+  hedge as box: 4.35/4.37. The dash drifts 0.5-0.8 m north of its planned line on the cross-slope (main too);
+  the branch's route runs ~14 cm nearer the hedge (first waypoint (23.42,34.25), main kinks at (51.42,33.25)).
+- check:collider-fit: mesh colliders identical to their drawing read 0.1-2 m off once bent (reptile house,
+  pool rim, lawn, arcade); the lobby wall (not drawn) pairs a deck 8.5 m up. Instrument slices at one world
+  height / fits planes. Possibly real: bent-slab hulls vs drawn chords (courtyard floor 0.109).
+Probe scripts: scratchpad zz-tapdash-probe.*; main worktree .claude/worktrees/ctg-main (detached), ctg-exp.
