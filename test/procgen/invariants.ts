@@ -14452,6 +14452,8 @@ const theParkIsFurnished: Invariant = (facts) => {
  * "on" the stone means on its top to float noise ({@link LIBRARY_FEET_TOLERANCE}).
  */
 const LIBRARY_FEET_TOLERANCE = 1e-3;
+/** Where the plumb line onto the Library's drawn stone starts, over her feet: under her head, over any riser she can step. */
+const LIBRARY_PLUMB_ABOVE = BUILDING_STEP_UP + 0.2;
 
 const aChildWalksUpTheLibraryStepsAndIn: Invariant = (facts) =>
   withWalker(facts, 'library steps walk', (walker) => libraryWalks(facts, walker));
@@ -14517,9 +14519,17 @@ function libraryWalks(facts: ParkFacts, walker: Walker): string[] {
       const top = stoneTop(p.x, p.z);
       if (top === null) continue;
       over += 1;
-      const feet = frame.toLocal(p.x, p.y, p.z, local).y;
-      if (top - feet > deepest) {
-        deepest = top - feet;
+      // Her feet against the stone **as drawn** under her: straight down onto
+      // the Library's own solid from just over her head. The Library is bent
+      // onto the planet (Jim's 13 cm rule, `geo/warp.ts`) and a top is drawn
+      // as straight chords between vertices up to `SPHERE_WARP_MAX_SEGMENT`
+      // apart — up to `SPHERE_WARP_CHORD_TOLERANCE` under the curve the plan's
+      // height names, by Jim's ruling (*"just an approx curve is fine"*). The
+      // drawn top is what she stands on; the plan's is only where to look.
+      const drawn = plumbDown(facts, p.x, p.y + LIBRARY_PLUMB_ABOVE, p.z, (_c, info) => info.what === 'library');
+      const sink = drawn ? drawn.y - p.y : top - frame.toLocal(p.x, p.y, p.z, local).y;
+      if (sink > deepest) {
+        deepest = sink;
         riser = top - frame.toLocal(p.x, terrainHeight(p.x, p.z), p.z, local).y;
       }
     }
