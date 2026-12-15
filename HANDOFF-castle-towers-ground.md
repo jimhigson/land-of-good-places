@@ -12,27 +12,31 @@ Far rim of each tower foot 95–129 cm off the ground; every shaft 3.98° off it
 ≈70 cm of that is the sphere falling from a flat castle (d²/2R at 17.5 m); the rest is the deck held
 BUILDING_PLINTH (0.3) above the highest ground plus waves, with the shaft stopping at the deck.
 
+## Rulings since (Jim, 15 Dec)
+- Warp only things with sag >= 13 cm (reach >= 7.56 m): `SPHERE_WARP_MIN_SAG` in geo/warp.ts.
+- Warp util only moves vertices; builders add triangles (edges <= `SPHERE_WARP_MAX_SEGMENT` 2.97 m, 5 mm chord).
+- Speed: plausible version + local links first; invariants/ADR/full checks only if Jim wants it merged.
+
 ## What the branch does
-- `src/world/geo/warp.ts`: the one warp (`warpToSphere`/`unwarpFromSphere`/`sphereUpAt`/`sphereTurnAt`),
-  tolerance 1 cm → min reach 2.10 m, max edge 4.20 m; `bendOntoSphere(root)` cuts + warps meshes,
-  bends instances whole. `Chart.ts` curved chart now calls it (no copy of the formula).
-- Called from `standOnSphere`, `standInPlot`, `standFrameInPlot` (stand last; library/arcade/reptile reordered).
-  Stone walls call it explicitly (placed by placeOnSphere).
-- `castleToWorld`/`worldToCastle` and `BuildingFrame.toWorld/toLocal` go through the warp.
-- Castle towers: shaft to plinth foot (`TOWER_FOOT_DEPTH`), CASTLE_TOWERS bottom matches.
-- `solids.ts`: 'box' on a bent drawing → hull.
-- Invariant `castleTowersMeetTheGround` (parkFacts `footDaylight`, `axisOffLocalUp`).
-  Red on main (seed 5): daylight 95.1–128.8 cm, lean 3.98° (73.5 cm at top). Green on branch:
-  daylight −209.7 cm (buried), lean 0.16 cm.
+- `geo/warp.ts`: warp/unwarp/upAt/turnAt; `bendOntoSphere(root)` (no-op under 7.56 m; vertex-only bake;
+  instances and `keepRigidOnSphere` parts stood whole via a holder group); `bendGeometryOntoSphere` (lamp glow).
+- `geo/segmentAlongGround.ts`: builders' helper (geometry- and thing-level) for faces with no segment params.
+- Called from standOnSphere / standInPlot / standFrameInPlot; explicitly for dodgems, water fight
+  (now authored on `groundInWarpedPlot`), ball pit (balls laid on warped floor, per-ball pull), cat bus (ArrivalSequence).
+- castleToWorld/worldToCastle and BuildingFrame (arcade only) go through the warp; castleDeckClearanceAt exact.
+- Tower shafts to plinth foot (`TOWER_FOOT_DEPTH`). 'box' solids on bent drawings -> hull.
+- Invariants: `castleTowersMeetTheGround`, `bigThingsAreWarpedOntoThePlanet` (test/procgen/thingsOnThePlanet.ts).
+  Red on main seed 5 (towers 95-129 cm daylight, 3.98 deg; 9 things unwarped); green on branch;
+  red with dodgems rink unsegmented (448 edges up to 8.65 m).
+- Triangles main -> branch (seed 5): castle 1468->10776, water fight 17052->24268, reptile 18280->15048
+  (head/tongue now stand whole, not counted), library 8414->29252, dodgems 59994->57474 (bulbs stand whole),
+  lamp glow 2->98 (x115 instances), ball pit 1456->2096, arcade 10074->15500, cat bus 80480->87904.
 
-## Left rigid on purpose (report)
-Anchor-plot contents stood before built (water fight, ferris wheel already place parts by
-groundInPlot; dodgems/ball pit floors carry cars/balls), fountain (stood before built; animated
-flat water), train stations (stood before built; flat DrawnPlate deck), vehicles, lamp glow decals.
+## Running for Jim
+Dev server PID 96343, port 5911 (--host), seed=5 links sent to main. Leave it running.
 
-## Instruments
-`scripts/rigid-items.mts` (the list). Control worktree `.claude/worktrees/castle-towers-ground-control`
-= origin/main + test files + warp.ts (remove when done).
-
-## Next
-screenshots before/after, validate:parks, check, test:procgen, build, PR, CI, preview.
+## Open before any merge
+- validate:parks rejected all seeds on an earlier build: slide battlement-top measure reads castle rigid
+  (9.658 vs 9.850 facade frame), check:castle-window, check:coplanar. Fix the measures (use worldToCastle),
+  do not re-solve parks without telling main.
+- pnpm run check / test:procgen / build; ADR entry; PR.
