@@ -479,11 +479,12 @@ export async function slideRider(
    * (2.4 m chin to bobble) reach across ({@link shoot}) — every
    * {@link LANDING_EVERY} frames from the mouth to the hand-back.
    *
-   * Measured, 15 December 2026: that eye gave 73% on park 2 (3.70 m from her
-   * head) and 62% on the default park (4.83 m). Kept 10 m off her, the most
-   * on any of the sixteen parks is 53%, park 9 (7.96 m), which on a production
-   * build is her head and hat about half the frame's height for 0.4 s with the
-   * balls all round her; the default park gives 25% (13.59 m).
+   * Measured, 15 December 2026, on the run-out as graded (`LAID_GRADE`): that
+   * eye gave 94% on park 2 (3.20 m from her head) and 62% on the default park
+   * (5.10 m). Kept 10 m off her, the sixteen parks give 24-40%, the most park
+   * 15 (9.30 m) and the nearest eye park 9's (37%, 8.51 m), which on a
+   * production build is her head and hat a quarter to a third of the frame's
+   * height with the balls all round her; the default park gives 26% (13.12 m).
    */
   const LANDING_HEAD_SPAN = 3 / 5;
   /** How often the landing is rastered, in frames: a tenth of a second. */

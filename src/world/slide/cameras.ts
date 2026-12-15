@@ -85,11 +85,11 @@ import { SLIDE_LANDING_RUN } from './landing';
  *   one that sees her on every frame, for a last shot of 1.1-1.3 s.
  *   The last beat may be cut to as late as three quarters of the way down
  *   it, because its eye also holds on her landing and has to keep well off
- *   it (`LANDING_EYE_CLEARANCE`): on park 8 only an eye over the chute sees
- *   the start of that beat, and none of those is far enough off, so the chase
- *   runs on and the landing shot opens 3.8 m short of the mouth. Measured on
- *   the sixteen parks, the last shot has 0.56-1.37 s of chute in it (park 5
- *   the least) and then holds on her through the landing for 0.9-2.2 s more.
+ *   it (`LANDING_EYE_CLEARANCE`): on park 13 no eye far enough off sees her
+ *   through the beat cut half way (53 moments hidden), so the chase runs on
+ *   9/16 of it and the landing shot opens 4.5 m short of the mouth. Measured
+ *   on the sixteen parks, the last shot has 0.69-1.37 s of chute in it (park 13
+ *   the least) and then holds on her through the landing for 0.8-2.2 s more.
  * - **It opens on the chase.** The first beat is the flat lip at the top (the
  *   chute is dead level until t≈0.22 and only then starts to fall), so the ride
  *   begins with speed and height and *no idea what you look like* — and the
@@ -1062,20 +1062,21 @@ export function planSlideShots(
  * her while she ploughs into the balls and comes to rest, until the game's own
  * camera takes her back. Its search only ever judged the chute, and since the
  * chute runs out onto the pit's floor (`slide/runOut.ts`, 14 December 2026)
- * she no longer flies 5–13 m on across the pit: ridden on all sixteen parks,
- * her head comes to rest 0.1–4.7 m from the mouth. The search stood its eye
+ * she no longer flies 5–13 m on across the pit: ridden on all sixteen parks
+ * at 120 fps, her head is 0.2–5.1 m from the mouth when the ride hands her
+ * back. The search stood its eye
  * as close to the chute as it allows (4.5 m, for the size of her it rewards),
  * so it was right over where she now stops. On park 2 her face filled the
  * frame as she came under it, and the picture then looked straight down on her
  * hat from about 3 m until the ride ended, with no pit in it.
  *
  * Her head and party hat stand 2.4 m from chin to bobble. At 10 m from the
- * chute and the run her head is never nearer the eye than 8 m on any of the
- * sixteen parks (7.96 m, park 9 ridden at 60 fps), where the 30° lens frames
- * 4.3 m top to bottom, so the balls round her are in the picture. At 8 m it
- * came to 6.2 m on park 9,
- * where her head reached across 57% of the frame; at 12 m parks 4, 8 and 15
- * have no eye left that sees the chute.
+ * chute and the run her head is never nearer the eye than 8.5 m on any of
+ * the sixteen parks (8.51 m, park 9 ridden at 60 fps), where the 30° lens
+ * frames 4.6 m top to bottom, so the balls round her are in the picture. At
+ * 8 m it came to 6.2 m on park 9, where her head reached across 57% of the
+ * frame; at 12 m parks 4, 8, 9 and 15 have no eye left that sees all of the
+ * chute.
  */
 const LANDING_EYE_CLEARANCE = 10;
 
@@ -1163,8 +1164,8 @@ const LATEST_CUT = CUT_STEPS / 2;
 /**
  * **And for the last beat, three quarters**: its shot holds on her landing as
  * well, a second or more after the mouth, so it keeps its length even when the
- * chute part is short; and its eye must keep off the landing, which on park 8
- * no eye that sees the start of the beat can (cut there at 9/16).
+ * chute part is short; and its eye must keep off the landing, which on park 13
+ * no eye that sees the beat from half way can (cut there at 9/16).
  */
 const LATEST_LANDING_CUT = (CUT_STEPS * 3) / 4;
 
