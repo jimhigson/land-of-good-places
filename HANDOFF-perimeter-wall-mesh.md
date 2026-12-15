@@ -113,3 +113,4 @@ in `/view?seed=0&...` (see report). Dev server for shots: port 5917.
   count; measure-collider-fit.mts is byte-for-byte main.
 - Wall triangles now 6574-7036 over the 16 parks (main 15132-15864 on 0/2/5/9).
 - Next: pnpm run check, test:procgen, build -> PR -> CI green -> preview link. Don't merge.
+- #920 CI clause 2 red (705 on seed 5): drawnTops.mts dropped the stone as a 'floor' (covers 908 m2 of plan by length). Fixed fa5179553 with userData[NOT_GROUND] (owner measuredTop.ts). Local: check:solids-park seeds 5 and 0 OK (0 off of 4467/4545), check:boundary-wall OK. Sonnet agent watches CI. Don't merge.
