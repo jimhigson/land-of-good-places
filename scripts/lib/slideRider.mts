@@ -331,13 +331,19 @@ export async function slideRider(
     camera: never,
     targets: readonly unknown[],
     model: { root: unknown; head: unknown },
-  ): { headPixels: number; bodyPixels: number; framePixels: number } {
+  ): { headPixels: number; bodyPixels: number; framePixels: number; headRows: number; headColumns: number } {
     const caster = new Raycaster();
     let headPixels = 0;
     let bodyPixels = 0;
     const framePixels = SHOT_W * SHOT_H;
+    // How many rows and columns of the frame her head (and whatever she wears
+    // on it) reaches across — what "her head fills the frame" means.
+    let top = Infinity;
+    let bottom = -Infinity;
+    let left = Infinity;
+    let right = -Infinity;
     const window = searchWindow(camera as never, model.root);
-    if (window === null) return { headPixels: 0, bodyPixels: 0, framePixels };
+    if (window === null) return { headPixels: 0, bodyPixels: 0, framePixels, headRows: 0, headColumns: 0 };
     for (let iy = window.y0; iy <= window.y1; iy += 1) {
       const ndcY = 1 - (2 * (iy + 0.5)) / SHOT_H;
       for (let ix = window.x0; ix <= window.x1; ix += 1) {
@@ -346,11 +352,18 @@ export async function slideRider(
         const hit = caster.intersectObjects(targets as never[], true)[0];
         if (!hit) continue;
         if (!isDescendantOf(hit.object, model.root)) continue;
-        if (isDescendantOf(hit.object, model.head)) headPixels += 1;
-        else bodyPixels += 1;
+        if (isDescendantOf(hit.object, model.head)) {
+          headPixels += 1;
+          top = Math.min(top, iy);
+          bottom = Math.max(bottom, iy);
+          left = Math.min(left, ix);
+          right = Math.max(right, ix);
+        } else bodyPixels += 1;
       }
     }
-    return { headPixels, bodyPixels, framePixels };
+    const headRows = headPixels > 0 ? bottom - top + 1 : 0;
+    const headColumns = headPixels > 0 ? right - left + 1 : 0;
+    return { headPixels, bodyPixels, framePixels, headRows, headColumns };
   }
 
   function bodyParts(model: {
@@ -450,6 +463,35 @@ export async function slideRider(
   let tracksideFrames = 0;
   let tracksideBlockedFrames = 0;
   let firstBlockedFrame = -1;
+
+  /**
+   * **How much of the landing shot her head may reach across: three fifths of
+   * its height or its width.** More than that is her face or her hat filling
+   * the picture.
+   *
+   * The last trackside eye is not cut away from at the mouth; it holds on her
+   * while she ploughs into the balls and comes to rest. Since the chute ran
+   * out onto the pit's floor she stops within a few metres of the mouth, and
+   * an eye stood for the chute alone was right over her: on park 2 her face
+   * filled the frame and the shot then looked down on her hat from about 3 m,
+   * with no pit in it (`slide/cameras.ts`, `LANDING_EYE_CLEARANCE`). Counted
+   * in the raster's own pixels — the rows and columns her head and party hat
+   * (2.4 m chin to bobble) reach across ({@link shoot}) — every
+   * {@link LANDING_EVERY} frames from the mouth to the hand-back.
+   *
+   * Measured, 15 December 2026: that eye gave 73% on park 2 (3.70 m from her
+   * head) and 62% on the default park (4.83 m). Kept 10 m off her, the most
+   * on any of the sixteen parks is 53%, park 9 (7.96 m), which on a production
+   * build is her head and hat about half the frame's height for 0.4 s with the
+   * balls all round her; the default park gives 25% (13.59 m).
+   */
+  const LANDING_HEAD_SPAN = 3 / 5;
+  /** How often the landing is rastered, in frames: a tenth of a second. */
+  const LANDING_EVERY = 6;
+  let landingFrames = 0;
+  let landingWorstShare = 0;
+  let landingWorstReach = Infinity;
+  let landingWorstFrame = -1;
   let worstSeatGap = 0;
   let uprightFrames = 0;
   let headForwardFrames = 0;
@@ -655,6 +697,22 @@ export async function slideRider(
     // physics throws her; every clause below is about her on the chute.
     if ((building as unknown as { slideBody: { out: boolean } }).slideBody.out) {
       flightFrames += 1;
+      // Except one: how big her head is on the shot that holds on her landing.
+      const landingShot = building.slideShots.liveShot;
+      const landingLens = building.rideCameraNow;
+      if (landingShot?.kind === 'trackside' && landingLens && flightFrames % LANDING_EVERY === 1) {
+        scene.updateMatrixWorld(true);
+        (landingLens as { updateMatrixWorld(force: boolean): void }).updateMatrixWorld(true);
+        const pixels = shoot(landingLens as never, occluders, player.model as never);
+        const share = Math.max(pixels.headRows / SHOT_H, pixels.headColumns / SHOT_W);
+        landingFrames += 1;
+        if (share > landingWorstShare) {
+          landingWorstShare = share;
+          (landingLens as { getWorldPosition(v: Vector3): Vector3 }).getWorldPosition(eyeAt);
+          landingWorstReach = eyeAt.distanceTo(headNow);
+          landingWorstFrame = flightFrames;
+        }
+      }
       continue;
     }
 
@@ -898,7 +956,9 @@ export async function slideRider(
   const voids: string[] = [];
 
   process.stderr.write(
-    `  flying from the mouth into the ball pit: ${flightFrames} frames, not measured by the chute clauses\n`,
+    `  flying from the mouth into the ball pit: ${flightFrames} frames, not measured by the chute clauses\n` +
+      `  the landing: ${landingFrames} of them rastered on the trackside eye, her head across at most ` +
+      `${(landingWorstShare * 100).toFixed(0)}% of the frame (eye ${landingWorstReach.toFixed(2)} m from it)\n`,
   );
   // Coverage first: a sweep that did nothing must not pass.
   if (ridingFrames < 60) {
@@ -1123,6 +1183,20 @@ export async function slideRider(
         `frame ${firstBlockedFrame}) — she disappears behind scenery mid-shot. If this is the ` +
         'near hand-rail, the trackside elevation in `slide/cameras.ts` is too shallow; the ' +
         'sweep recorded there puts the threshold at 50°',
+    );
+  }
+
+  // **She comes off the end into the balls in a shot of the pit, not of her
+  // hat.** See LANDING_HEAD_SPAN.
+  if (landingFrames === 0) {
+    voids.push('no frame after the mouth was rastered on a trackside camera, so the landing shot was never measured');
+  } else if (landingWorstShare > LANDING_HEAD_SPAN) {
+    decisions.push(
+      `her head reaches across ${(landingWorstShare * 100).toFixed(0)}% of the landing shot ` +
+        `${landingWorstFrame} frames after she left the mouth — the trackside eye is ` +
+        `${landingWorstReach.toFixed(2)} m from it, against at most ` +
+        `${(LANDING_HEAD_SPAN * 100).toFixed(0)}% (${landingFrames} frames rastered). The eye that ` +
+        'holds on her landing is stood over where she stops: `LANDING_EYE_CLEARANCE` in `slide/cameras.ts`',
     );
   }
 
