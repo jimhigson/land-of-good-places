@@ -14518,7 +14518,6 @@ function libraryWalks(facts: ParkFacts, walker: Walker): string[] {
       if (still > 12) break;
       const top = stoneTop(p.x, p.z);
       if (top === null) continue;
-      over += 1;
       // Her feet against the stone **as drawn** under her: straight down onto
       // the Library's own solid from just over her head. The Library is bent
       // onto the planet (Jim's 13 cm rule, `geo/warp.ts`) and a top is drawn
@@ -14526,8 +14525,17 @@ function libraryWalks(facts: ParkFacts, walker: Walker): string[] {
       // apart — up to `SPHERE_WARP_CHORD_TOLERANCE` under the curve the plan's
       // height names, by Jim's ruling (*"just an approx curve is fine"*). The
       // drawn top is what she stands on; the plan's is only where to look.
+      //
+      // Over the plan's stone and not the drawn: her middle is past a drawn
+      // edge, which the chords leave a few centimetres inside the plan's
+      // (seeds 3, 13, 14, 15: 1–3 cm). She is not over the stone there, so
+      // there is nothing under her to sink into — and `over` counts only
+      // stone that was really under her, so a walk that never met any is
+      // still the foul below.
       const drawn = plumbDown(facts, p.x, p.y + LIBRARY_PLUMB_ABOVE, p.z, (_c, info) => info.what === 'library');
-      const sink = drawn ? drawn.y - p.y : top - frame.toLocal(p.x, p.y, p.z, local).y;
+      if (!drawn) continue;
+      over += 1;
+      const sink = drawn.y - p.y;
       if (sink > deepest) {
         deepest = sink;
         riser = top - frame.toLocal(p.x, terrainHeight(p.x, p.z), p.z, local).y;
