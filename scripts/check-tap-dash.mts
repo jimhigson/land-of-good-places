@@ -138,7 +138,7 @@ const SEEDS = [5, 0, 9, 13];
  * under any control (seed 0's two, seed 9's longest, seed 13's — 3.0-4.0 s
  * with both fixes out). Five pins stand where six did, each drawn from 3500
  * extra routes on the new park (the 150 longest scanned) and each green with both fixes
- * in, and red at both 1/60 and 1/30 (over ARRIVE_BY, 4.35 s) with the hop
+ * in, and red at both 1/60 and 1/30 (over ARRIVE_BY, then 4.35 s) with the hop
  * out, the clear-dash out and both out.
  *
  * And again for park 5 alone (#909: restart 7, solved under the race camera
@@ -219,8 +219,15 @@ function seedsToWalk(): readonly number[] {
 }
 /** Frame steps each journey is run at: 60 and 30 fps (no 12 fps runs: Jim, 11 Dec 2026). */
 const FRAME_STEPS = [1 / 60, 1 / 30];
-/** Every dash must have arrived by this, in seconds. "About 4 s". */
-const ARRIVE_BY = DASH_MAX_SECONDS + 0.35;
+/**
+ * Every dash must have arrived by this, in seconds. "About 4 s".
+ *
+ * 4.5 s, raised from 4.35 for the planet's warp (Decision 13, PR #921): park
+ * 5's longest route (78.6, 32.8) to (-4.9, -65.3) ran 4.43 s, half a second
+ * caught on the water-fight hedge's end. Jim, 15 Dec 2026: *"just increase
+ * the budget, I don't care"*.
+ */
+const ARRIVE_BY = DASH_MAX_SECONDS + 0.5;
 /** The longest route on a seed must take at least this: the cap is reached. */
 const LONGEST_AT_LEAST = 3.6;
 /** How much further from the marker than the walk a dash may come to rest. */
