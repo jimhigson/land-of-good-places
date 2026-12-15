@@ -65,8 +65,9 @@ import { GROUND_SPHERE_RADIUS } from '../../core/constants';
  * face has to be **built** with enough vertices along it — Jim: *"let's solve
  * that by just adding extra triangles to the mesh at the start rather than
  * making the curvature util do it"*. Every builder of a warped thing segments
- * its long faces to {@link SPHERE_WARP_MAX_SEGMENT} (**2.97 m**) along the
+ * its long faces to {@link SPHERE_WARP_MAX_SEGMENT} (**9.38 m**) along the
  * ground, through {@link sphereSegments}; this file never adds a triangle.
+ * Everything shorter is left exactly as authored.
  *
  * ## Instanced parts, and parts that move, stand whole
  *
@@ -104,13 +105,19 @@ export const SPHERE_WARP_MIN_REACH = Math.sqrt(2 * R * SPHERE_WARP_MIN_SAG);
 
 /**
  * **How far a straight edge of a warped thing may cut inside the curve it
- * stands for: 5 mm.** The warp moves vertices, so between two of them the
+ * stands for: 5 cm.** The warp moves vertices, so between two of them the
  * drawing is a chord of the arc the ground follows.
+ *
+ * Jim, 15 December 2026, on 5 mm, which tripled the library's triangles: *"the
+ * bends all look good but yes that's too many new triangles, it doesn't have to
+ * be perfect, just an approx curve is fine"*. 5 cm is an approximate curve: it
+ * cuts only a face longer than {@link SPHERE_WARP_MAX_SEGMENT}, and leaves every
+ * other one as it was authored.
  */
-export const SPHERE_WARP_CHORD_TOLERANCE = 0.005;
+export const SPHERE_WARP_CHORD_TOLERANCE = 0.05;
 
 /**
- * **2.97 m**: the longest a warped thing's edge may run along the ground — the
+ * **9.38 m**: the longest a warped thing's edge may run along the ground — the
  * chord's sag `L²/8R` held to {@link SPHERE_WARP_CHORD_TOLERANCE}, solved for
  * `L`. Every builder of a warped thing reads it, through {@link sphereSegments}.
  */
