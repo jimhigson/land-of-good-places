@@ -2373,15 +2373,21 @@ export async function buildParkFacts(seed: number, restart = 0): Promise<ParkFac
     // `layout.ts`'s `CASTLE_MASONRY_TOP` is written in. It is what lets an
     // invariant check the *value* rather than only the frame — see
     // `theGinormousSlideLeavesOverTheBattlements`.
+    //
+    // Through `worldToCastle`, never the facade group's own inverse matrix: the
+    // castle is drawn bent onto the planet (Jim's 13 cm rule, `geo/warp.ts`), so
+    // a level in the facade's frame is a sphere in the world, and a merlon 15 m
+    // out from the castle's middle sits 0.5 m under the tangent plane the rigid
+    // inverse reads its height in. `worldToCastle` is the one owner that undoes
+    // the bend, and gives the battlements back at the height they were built to.
     if (castleMasonryTopRadius > -Infinity) {
       let facade: import('three').Object3D | null = null;
       scene.traverse((object) => {
         if (object.name === 'building-facade') facade = object;
       });
       if (facade) {
-        castleMasonryTopFacadeY = (facade as import('three').Object3D).worldToLocal(
-          topAt.clone(),
-        ).y;
+        const { worldToCastle } = await import('../../src/world/building/layout.ts');
+        castleMasonryTopFacadeY = worldToCastle(topAt.clone(), new Vector3()).y;
       }
     }
   }
