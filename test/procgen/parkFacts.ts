@@ -2946,6 +2946,9 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
       // refuse a chute this clause would pass.
       const reading = readTracksideEye(caster, eye, slide, shot.from, shot.to, GIANT_SLIDE_SPEED, occluders);
       const blocked = reading.hidden;
+      const sightSamples = reading.moments;
+      const worstShare = reading.share;
+      const worstEndOn = Math.abs(reading.along);
       slideCameras.push({
         beat,
         eye: [eye.x, eye.y, eye.z],
