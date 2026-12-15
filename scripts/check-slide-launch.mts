@@ -54,8 +54,20 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
-/** Jim's park, and the canonical one. */
-const PARKS = [2, 5] as const;
+/**
+ * The canonical park, and park 8.
+ *
+ * **Park 8 stands in for Jim's park 2 since 14 December 2026**, and the swap is
+ * the seed's, not the assertion's. The chute now runs out onto the pit's floor
+ * (`slide/runOut.ts`), so she no longer drops 1.3 m off the mouth into the
+ * balls: she rides off a lip at the floor, and on park 2 at 11.3 m/s, the
+ * fastest of the sixteen. Pressed there, the control was **not thrown** —
+ * 0 J at this press, 1 J and 0 J pressed 0.2 and 0.3 m in, 0 J pressed once
+ * she had slowed in the balls under 3 or 1 m/s — so park 2 could no longer tell
+ * a fix from none, and asserted nothing. Park 8's control rose 236 J (fixed
+ * 0 J); park 11's rose 10 J and was not taken.
+ */
+const PARKS = [5, 8] as const;
 
 /**
  * **The steady frame rate she rides at**: Jim's 120 Hz Mac. Slower, the same
