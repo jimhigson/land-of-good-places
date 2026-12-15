@@ -75,6 +75,8 @@ import {
 // centre", and a hand-written `Math.hypot(x, y + R, z)` beside it would be the
 // second definition CLAUDE.md's "two definitions of one thing" names.
 import { Geo } from '../../src/world/geo/Geo.ts';
+// A leaf module too (`three` and `core/constants`): the warp's own tolerance.
+import { SPHERE_WARP_TOLERANCE } from '../../src/world/geo/warp.ts';
 // Leaf module, safe to import statically: `dismountGroup.ts`'s only import is a
 // type. The put-down rule itself (`world/dismount.ts`) reaches `NavGrid` and the
 // park manifest, so it is asked through `facts.putDownPlayer` instead.
@@ -13501,6 +13503,67 @@ const distancePointToSegment = (
 };
 
 /**
+ * **Every castle tower stands on its own local up, and its foot meets the
+ * ground** — no daylight under any of it.
+ *
+ * Jim, 15 Dec 2026: *"check why the castle towers from the outside don't touch
+ * the floor — does the building not bend for earth curvature maybe?"* It did
+ * not. The castle stood rigid on the up at its own middle, so a tower 15 m out
+ * stood on ground the planet had dropped `d²/2R` away from under it, and its
+ * shaft stopped at the deck: measured on main before the fix, the far rim of
+ * every foot hung **0.5-1.0 m** over the grass and every shaft leant **4.0°**
+ * off its own local vertical, all four parallel — where Jim ruled they should
+ * not be.
+ *
+ * Two questions of each drawn shaft (`tower-bodies`, read per instance off the
+ * built park):
+ *
+ * 1. the highest point of its foot's rim stands no more than the warp's own
+ *    tolerance (`SPHERE_WARP_TOLERANCE`, 1 cm) above the ground;
+ * 2. its top stands no further than that tolerance off the local vertical
+ *    through its foot — it stands on its own up, not the castle middle's.
+ *
+ * Buried is fine — the plinth is buried 2.4 m by design — daylight is not.
+ */
+const castleTowersMeetTheGround: Invariant = (facts) => {
+  const shafts = facts.castleTowers.filter((tower) => tower.name.startsWith('tower-bodies['));
+  if (shafts.length === 0) {
+    return [
+      `seed ${facts.seed}: the park published no castle tower shafts, so nothing about where they meet ` +
+        'the ground was measured — this clause has stopped covering the towers rather than passing',
+    ];
+  }
+  const wrong: string[] = [];
+  let worstDaylight = -Infinity;
+  let worstLean = 0;
+  for (const shaft of shafts) {
+    const length = Math.hypot(shaft.tipX - shaft.footX, shaft.tipY - shaft.footY, shaft.tipZ - shaft.footZ);
+    const lean = Math.sin(shaft.axisOffLocalUp) * length;
+    worstDaylight = Math.max(worstDaylight, shaft.footDaylight);
+    worstLean = Math.max(worstLean, lean);
+    if (!(shaft.footDaylight <= SPHERE_WARP_TOLERANCE)) {
+      wrong.push(
+        `seed ${facts.seed}: ${shaft.name}'s foot stands ${(shaft.footDaylight * 100).toFixed(1)} cm off the ground ` +
+          `at its highest rim point (foot at ${shaft.footX.toFixed(2)}, ${shaft.footY.toFixed(2)}, ${shaft.footZ.toFixed(2)}) ` +
+          `— daylight under a castle tower, over the ${(SPHERE_WARP_TOLERANCE * 100).toFixed(0)} cm allowed`,
+      );
+    }
+    if (!(lean <= SPHERE_WARP_TOLERANCE)) {
+      wrong.push(
+        `seed ${facts.seed}: ${shaft.name} leans ${((shaft.axisOffLocalUp * 180) / Math.PI).toFixed(2)}° off its own ` +
+          `local vertical — its top ${(lean * 100).toFixed(1)} cm off the up through its foot over a ` +
+          `${length.toFixed(2)} m shaft — standing on the castle middle's up rather than its own`,
+      );
+    }
+  }
+  process.stderr.write(
+    `[castle towers] seed ${facts.seed}: ${shafts.length} shafts; worst foot daylight ` +
+      `${(worstDaylight * 100).toFixed(1)} cm, worst lean off the local up ${(worstLean * 100).toFixed(2)} cm at the top\n`,
+  );
+  return wrong;
+};
+
+/**
  * **Every castle corner turret is solid, on every seed.**
  *
  * Issue #549: the facade's collider is a rectangle and the four turrets stand
@@ -14827,6 +14890,7 @@ const INVARIANTS: readonly (readonly [string, Invariant])[] = [
     stallsAreDrawnClaimedAndSolidTogether,
   ],
   ['every castle corner turret is solid', castleTurretsAreSolid],
+  ['every castle tower stands on its own up and meets the ground', castleTowersMeetTheGround],
   ['the arrival reaches its end and hands over', theArrivalReachesItsEnd],
   ['every Rail Race support is claimed exactly as it is drawn', railRaceSupportsAreClaimedAsDrawn],
   ["the road's corridor claim covers the whole run the bus drives", theRoadClaimCoversTheBusRun],

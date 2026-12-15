@@ -1454,6 +1454,20 @@ export interface ParkFacts {
     readonly tipZ: number;
     readonly radiusBottom: number;
     readonly radiusTop: number;
+    /**
+     * **How far the highest point of the drawn foot's rim stands above the
+     * ground**, metres — positive is daylight under the part there.
+     * `altitudeAt` of 32 points round the bottom circle, at `radiusBottom`
+     * about the drawn axis. Only means "does it meet the ground" for the
+     * shafts (`tower-bodies`); a roof's foot is its eaves.
+     */
+    readonly footDaylight: number;
+    /**
+     * Radians between the drawn axis and the planet's own up (its radial) at
+     * the foot — 0 for a part standing on its own local vertical, as Jim ruled
+     * the towers must (not parallel to each other).
+     */
+    readonly axisOffLocalUp: number;
   }[];
   /** The space the built chute occupies around its centre line. */
   readonly chuteEnvelope: {
@@ -2652,7 +2666,10 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
     footX: number; footY: number; footZ: number;
     tipX: number; tipY: number; tipZ: number;
     radiusBottom: number; radiusTop: number;
+    footDaylight: number; axisOffLocalUp: number;
   }[] = [];
+  const { altitudeAt: towerAltitudeAt } = await import('../../src/world/terrain.ts');
+  const { GROUND_SPHERE_RADIUS: towerPlanetRadius } = await import('../../src/core/constants.ts');
   scene.traverse((object) => {
     if (!(object instanceof InstancedMeshClass)) return;
     if (!/^tower-(bodies|roofs)$/.test(object.name)) return;
@@ -2676,16 +2693,30 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
       axis.setFromMatrixColumn(composed, 1);
       const length = axis.length() * params.height;
       axis.normalize();
+      const foot = new Vector3().copy(centre).addScaledVector(axis, -length / 2);
+      // The foot's rim, about the drawn axis: two directions square to it.
+      const across = new Vector3(1, 0, 0).cross(axis).normalize();
+      const across2 = new Vector3().crossVectors(axis, across).normalize();
+      const rim = new Vector3();
+      let footDaylight = -Infinity;
+      for (let k = 0; k < 32; k += 1) {
+        const phi = (k / 32) * Math.PI * 2;
+        rim.copy(foot).addScaledVector(across, Math.cos(phi) * radiusBottom).addScaledVector(across2, Math.sin(phi) * radiusBottom);
+        footDaylight = Math.max(footDaylight, towerAltitudeAt(rim.x, rim.y, rim.z));
+      }
+      const radial = new Vector3(foot.x, foot.y + towerPlanetRadius, foot.z).normalize();
       castleTowers.push({
         name: `${object.name}[${i}]`,
-        footX: centre.x - (axis.x * length) / 2,
-        footY: centre.y - (axis.y * length) / 2,
-        footZ: centre.z - (axis.z * length) / 2,
+        footX: foot.x,
+        footY: foot.y,
+        footZ: foot.z,
         tipX: centre.x + (axis.x * length) / 2,
         tipY: centre.y + (axis.y * length) / 2,
         tipZ: centre.z + (axis.z * length) / 2,
         radiusBottom,
         radiusTop,
+        footDaylight,
+        axisOffLocalUp: axis.angleTo(radial),
       });
     }
   });
