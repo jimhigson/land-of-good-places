@@ -203,31 +203,34 @@ const CASTLE_SPAN_PAD = 2;
  * sample that lands inside the footprint and keeping the complement of the
  * **largest cyclic gap** between them, which is exact for the ordinary case of
  * one visit and degrades sanely to "the whole visit" if a loop ever managed two.
+ * `inside` is the castle's footprint test; only `scripts/recarve-cruiser-window.mts`
+ * passes another (the rigid castle's, to read the checked-in parks as solved).
  */
-function spanInsideCastle(
+export function spanInsideCastle(
   sampleAt: (distance: number, into: Vec2) => void,
   length: number,
+  inside: (x: number, z: number, pad: number) => boolean = insideCastleFootprint,
 ): { from: number; to: number } | null {
   const probe: Vec2 = { x: 0, z: 0 };
-  const inside: number[] = [];
+  const samples: number[] = [];
   for (let d = 0; d < length; d += 0.5) {
     sampleAt(d, probe);
-    if (insideCastleFootprint(probe.x, probe.z, CASTLE_SPAN_PAD)) inside.push(d);
+    if (inside(probe.x, probe.z, CASTLE_SPAN_PAD)) samples.push(d);
   }
-  if (inside.length === 0) return null;
+  if (samples.length === 0) return null;
   let widestGap = -Infinity;
   let gapAt = 0;
-  for (let i = 0; i < inside.length; i += 1) {
-    const here = inside[i]!;
-    const next = inside[(i + 1) % inside.length]!;
-    const gap = i === inside.length - 1 ? next + length - here : next - here;
+  for (let i = 0; i < samples.length; i += 1) {
+    const here = samples[i]!;
+    const next = samples[(i + 1) % samples.length]!;
+    const gap = i === samples.length - 1 ? next + length - here : next - here;
     if (gap > widestGap) {
       widestGap = gap;
       gapAt = i;
     }
   }
-  const from = inside[(gapAt + 1) % inside.length]!;
-  const to = inside[gapAt]!;
+  const from = samples[(gapAt + 1) % samples.length]!;
+  const to = samples[gapAt]!;
   return { from: from - 0.5, to: (to >= from ? to : to + length) + 0.5 };
 }
 
@@ -924,6 +927,24 @@ function wrapAround(distance: number, length: number): number {
 
 
 /**
+ * **How much of a control point `s` metres along the plan the castle window's
+ * carve leaves to the hills**: 0 on the flat run through the masonry (the
+ * carve owns it outright), easing up to 1 over {@link WINDOW_RAMP} either side,
+ * and `null` beyond, where the carve does not reach. The carve sets a height
+ * `h` to `wanted + (h − wanted) · ease`.
+ *
+ * Its own function so that `scripts/recarve-cruiser-window.mts` re-carves the
+ * checked-in parks' stretch through the castle with exactly the solve's carve.
+ */
+export function castleCarveEase(castleSpan: { readonly from: number; readonly to: number }, s: number, planLength: number): number | null {
+  const away = outsideSpan(castleSpan, s, planLength);
+  if (away < WINDOW_FLAT) return 0;
+  if (away >= WINDOW_FLAT + WINDOW_RAMP) return null;
+  const t = (away - WINDOW_FLAT) / WINDOW_RAMP;
+  return t * t * (3 - 2 * t);
+}
+
+/**
  * **The loop, finished — a repair pass at a time.**
  *
  * Everything after the plan-view search: the hill profile, the station and
@@ -1062,15 +1083,12 @@ export function* coasterProfileSearch(
     // which is what the paragraph above asked for in the first place.
     for (let i = 0; i < controls; i += 1) {
       const s = (i / controls) * plan.length;
-      const away = outsideSpan(castleSpan, s, plan.length);
+      const eased = castleCarveEase(castleSpan, s, plan.length);
+      if (eased === null) continue;
       const spot = flat[i]!;
       const wanted = castleDeckClearanceAt(WINDOW_TRACK_Y, spot.x, spot.z);
-      if (away < WINDOW_FLAT) heights[i] = wanted;
-      else if (away < WINDOW_FLAT + WINDOW_RAMP) {
-        const t = (away - WINDOW_FLAT) / WINDOW_RAMP;
-        const eased = t * t * (3 - 2 * t);
-        heights[i] = wanted + (heights[i]! - wanted) * eased;
-      }
+      if (eased === 0) heights[i] = wanted;
+      else heights[i] = wanted + (heights[i]! - wanted) * eased;
     }
   }
   yield 0;
@@ -1086,20 +1104,7 @@ export function* coasterProfileSearch(
     return coasterCurve(points);
   };
 
-  const stationOn = (curve: CatmullRomCurve3, length: number): number => {
-    let best = 0;
-    let bestDistance = Infinity;
-    const probe = new Vector3();
-    for (let d = 0; d < length; d += 1) {
-      curve.getPointAt(d / length, probe);
-      const toStall = Math.hypot(probe.x - stall.x, probe.z - stall.z);
-      if (toStall < bestDistance) {
-        bestDistance = toStall;
-        best = d;
-      }
-    }
-    return best;
-  };
+  const stationOn = (curve: CatmullRomCurve3, length: number): number => stationOnCurve(curve, length, stall);
 
   // --- vertical repair: measure the finished curve, not the plan ---------
   // Control-point heights are claims; between them the spline interpolates
@@ -1185,25 +1190,56 @@ export function* coasterProfileSearch(
   // The span riders actually fly, in the metres every other consumer counts
   // in: `openingsFor`, the swept-car assert and the station-overlap check all
   // index the built curve, so this is measured on the built curve.
-  const built = new Vector3();
   // Named apart from the plan-space `castleSpan` above, which carved the height
   // profile. These are two different measurements of the same stretch — plan
   // metres run ~1.5% short of curve metres — and treating one as the other is a
   // bug this file has already had.
-  const builtCastleSpan = spanInsideCastle((d, into) => {
+  const builtCastleSpan = castleSpanOnCurve(curve, length);
+  yield 0;
+
+  return { curve, length, stationDistance: station, castleSpan: builtCastleSpan, crestY: crestOf(curve, length) };
+}
+
+/** Where along `curve` its station is: the metre nearest the station's stall. */
+export function stationOnCurve(curve: CatmullRomCurve3, length: number, stall: { readonly x: number; readonly z: number }): number {
+  let best = 0;
+  let bestDistance = Infinity;
+  const probe = new Vector3();
+  for (let d = 0; d < length; d += 1) {
+    curve.getPointAt(d / length, probe);
+    const toStall = Math.hypot(probe.x - stall.x, probe.z - stall.z);
+    if (toStall < bestDistance) {
+      bestDistance = toStall;
+      best = d;
+    }
+  }
+  return best;
+}
+
+/** The castle span on the built curve, in curve metres: what cuts the windows. */
+export function castleSpanOnCurve(
+  curve: CatmullRomCurve3,
+  length: number,
+  inside: (x: number, z: number, pad: number) => boolean = insideCastleFootprint,
+): { from: number; to: number } | null {
+  const built = new Vector3();
+  return spanInsideCastle((d, into) => {
     curve.getPointAt(wrapAround(d, length) / length, built);
     into.x = built.x;
     into.z = built.z;
-  }, length);
-  yield 0;
+  }, length, inside);
+}
 
+/** The loop's highest point over the ground under it, metres. */
+export function crestOf(curve: CatmullRomCurve3, length: number): number {
+  const probe = new Vector3();
   let crest = 0;
   for (let d = 0; d < length; d += 1) {
     curve.getPointAt(d / length, probe);
     const above = probe.y - terrainHeight(probe.x, probe.z);
     if (above > crest) crest = above;
   }
-  return { curve, length, stationDistance: station, castleSpan: builtCastleSpan, crestY: crest };
+  return crest;
 }
 
 
