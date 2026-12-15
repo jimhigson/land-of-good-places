@@ -13680,9 +13680,6 @@ const castleTurretsAreSolid: Invariant = (facts) => {
       }
 
       // 2. Marched at from eight bearings, at the stride that tunnels.
-      const axisFoot = groundHeightAt(facts, turret.x, turret.z);
-      const axis = new Vector3(turret.x, axisFoot, turret.z);
-      const axisUp = upAt(axis.x, axis.y, axis.z, new Vector3());
       for (let i = 0; i < 8; i += 1) {
         const bearing = (i / 8) * Math.PI * 2;
         const from = turret.radiusBottom + 8;
@@ -13690,16 +13687,18 @@ const castleTurretsAreSolid: Invariant = (facts) => {
           unstood += 1;
           continue;
         }
-        // **Measured from the tower's own axis**, which leans with the planet as
-        // the drawn shaft does (`upAt`), at her middle: a plumb distance in plan
-        // reads 0.2 m short of a leaning tower on the side it leans away from.
-        // And against the shaft's *narrowest* radius, its top: the shaft tapers,
+        // **Measured from the tower's own axis as drawn**, at her middle: in
+        // the castle's own axes (`CastleTurretFact.offAxis`), so through the
+        // planet's warp and the castle's lean, as the shaft is drawn. A plumb
+        // distance in plan reads 0.2 m short of a leaning tower on the side it
+        // leans away from, and a line stood up through the tower's plan
+        // position misses the bent castle's drawn axis by 0.4 m. And against the shaft's *narrowest* radius, its top: the shaft tapers,
         // her head meets it higher up than her feet do, and a point nearer the
         // axis than the top radius is inside the stone at every height.
         let closest = Infinity;
         for (let travelled = 0; travelled < from + 3; travelled += PLAYER_LONGEST_STEP) {
           walk(-Math.sin(bearing), -Math.cos(bearing), PLAYER_LONGEST_STEP);
-          closest = Math.min(closest, distanceToLeanedAxis(body, axis, axisUp));
+          closest = Math.min(closest, turret.offAxis(_axisMiddle.copy(body.feet).addScaledVector(body.up, KID_HEIGHT / 2)));
         }
         marched += 1;
         if (closest < worstApproach) {
@@ -15546,18 +15545,8 @@ function solidMeets(facts: ParkFacts, point: Vector3, accept: (c: Collider) => b
   return found;
 }
 
+/** Her middle, for a turret's {@link CastleTurretFact.offAxis}. */
 const _axisMiddle = new Vector3();
-/**
- * How far her middle is from a leaning axis — the line through `foot` along
- * `up`, measured square to it — metres. The park is a cap of a sphere and a
- * tower leans with it, so "how near the axis" is a distance from that line, not
- * from a plumb one.
- */
-function distanceToLeanedAxis(body: CharacterBody, foot: Vector3, up: Vector3): number {
-  _axisMiddle.copy(body.feet).addScaledVector(body.up, KID_HEIGHT / 2).sub(foot);
-  _axisMiddle.addScaledVector(up, -_axisMiddle.dot(up));
-  return _axisMiddle.length();
-}
 
 /** How high a box collider's top stands, world y: its centre plus its half extents turned onto the world's y. */
 function topOfBox(c: Collider): number {

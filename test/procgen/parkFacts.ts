@@ -665,6 +665,16 @@ export interface CastleTurretFact {
   readonly radiusBottom: number;
   /** The drawn shaft's radius at its top: the narrowest it is anywhere, so a point nearer its axis than this is inside the stone at every height. */
   readonly radiusTop: number;
+  /**
+   * How far a world point is from the **drawn** shaft's axis, metres: asked in
+   * the castle's own axes through `worldToCastle`, so through the planet's warp
+   * and the castle's lean, which is how the shaft is drawn. {@link x}/{@link z}
+   * are the tower's plan position, not its drawn foot (`TowerSolid.x`): on the
+   * castle bent onto the planet the two part by 0.4 m at the foot of seed 4's
+   * `tower-body-2`, and a line stood up through the plan position missed the
+   * drawn axis by that much.
+   */
+  readonly offAxis: (world: Readonly<Vector3>) => number;
 }
 
 /**
@@ -1974,7 +1984,8 @@ export async function buildParkFacts(seed: number, restart = 0): Promise<ParkFac
   // Same rule, same reason as above: the turrets' world position is a function
   // of the seed, so `layout.ts` is imported here rather than at a test file's
   // top level.
-  const { CASTLE_TOWERS } = await import('../../src/world/building/layout.ts');
+  const { CASTLE_TOWERS, worldToCastle: turretFrame } = await import('../../src/world/building/layout.ts');
+  const turretLocal = new Vector3();
   const castleTurrets = CASTLE_TOWERS.filter((tower) =>
     tower.name.startsWith('tower-body-'),
   ).map((tower) => ({
@@ -1983,6 +1994,10 @@ export async function buildParkFacts(seed: number, restart = 0): Promise<ParkFac
     z: tower.z,
     radiusBottom: tower.radiusBottom,
     radiusTop: tower.radiusTop,
+    offAxis: (world: Readonly<Vector3>): number => {
+      turretFrame(world, turretLocal);
+      return Math.hypot(turretLocal.x - tower.localX, turretLocal.z - tower.localZ);
+    },
   }));
 
   // The Rail Race's supports, as claimed and as drawn — see
@@ -2931,9 +2946,6 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
       // refuse a chute this clause would pass.
       const reading = readTracksideEye(caster, eye, slide, shot.from, shot.to, GIANT_SLIDE_SPEED, occluders);
       const blocked = reading.hidden;
-      const sightSamples = reading.moments;
-      const worstShare = reading.share;
-      const worstEndOn = Math.abs(reading.along);
       slideCameras.push({
         beat,
         eye: [eye.x, eye.y, eye.z],
