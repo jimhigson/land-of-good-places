@@ -111,10 +111,20 @@ Cut from feat/ballpit-deep @ 97e3e4c (#918, must not change). Own PR vs main.
 - Scratch worktree .claude/worktrees/landing-red = HEAD with 90c8bf6 cameras.ts
   (for the red proof); remove when done. Also eye-base (#918).
 
+- 9e8d9680a check:slide-launch back to parks [2, 5]: CI on dca had park 8's
+  control at 2 J (unthrown). Controls at 120 fps, all 16 (J): 463 93 241 478
+  543 417 477 440 2 10 64 0 413 419 4, p15 never pressed. Local OK: p2 4/241,
+  p5 9/417.
+- 18bd514b9 docs: raster 16 parks 24-40% (p15 40% 9.30 m, p9 37% 8.51 m),
+  red 62%/5.10 m default, 94%/3.20 m p2. Pushed. test:procgen green locally
+  (2513 + 1 expected fail). Previews pr-919-18bd514 loaded headless: 3 links
+  HTTP 200, HUD up, no errors. Also pre-existing p2 close-up at 3.7-3.9 s
+  (name tag), same on #918 at 3.6-3.7 s; sheets uploaded 89c2b0e09; PR body
+  updated. landing-red and eye-base worktrees removed.
+
 ## Still to do
-- full check (check3, running) green; CI green on #919; load the newest
-  preview links (spawn in pit facing mouth, /slide?seed=2, spawn for kick);
-  report via SubagentHandback. Remove worktrees mouth-base, mouth-run.
+- local `pnpm run check` on 18bd514b9 (running) and CI run 49470330493 green;
+  kill preview server PIDs 17030/17043; report via SubagentHandback.
 
 ## Findings
 - Old mouth: trough floor 1.27 m over the pit floor (0.72 over the grass at the
