@@ -55,19 +55,22 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
 /**
- * The canonical park, and park 8.
+ * Jim's park, and the canonical one.
  *
- * **Park 8 stands in for Jim's park 2 since 14 December 2026**, and the swap is
- * the seed's, not the assertion's. The chute now runs out onto the pit's floor
- * (`slide/runOut.ts`), so she no longer drops 1.3 m off the mouth into the
- * balls: she rides off a lip at the floor, and on park 2 at 11.3 m/s, the
- * fastest of the sixteen. Pressed there, the control was **not thrown** —
- * 0 J at this press, 1 J and 0 J pressed 0.2 and 0.3 m in, 0 J pressed once
- * she had slowed in the balls under 3 or 1 m/s — so park 2 could no longer tell
- * a fix from none, and asserted nothing. Park 8's control rose 236 J (fixed
- * 0 J); park 11's rose 10 J and was not taken.
+ * **Park 8 stood in for park 2 for a day**, the swap the seed's, not the
+ * assertion's. When the chute was first run out onto the pit's floor
+ * (`slide/runOut.ts`, 14 December 2026) she rode off park 2's lip at 11.3 m/s
+ * and its control was **not thrown** at any press tried (0 J at this press,
+ * 1 J and 0 J pressed 0.2 and 0.3 m in, 0 J once she had slowed in the balls
+ * under 3 or 1 m/s), so park 2 asserted nothing; park 8's control rose 236 J.
+ * With the run-out's points graded (`LAID_GRADE`, 15 December) it is the other
+ * way round: park 2's control rose 241 J (fixed 4 J) and park 8's 2 J. Which
+ * ride the press throws turns on millimetres of chute, which is why each
+ * park's control must be thrown for the park to count. Controls at 120 fps on
+ * the sixteen that day, in J: 463, 93, 241, 478, 543, 417 (park 5), 477, 440,
+ * 2, 10, 64, 0, 413, 419, 4, and park 15 never pressed.
  */
-const PARKS = [5, 8] as const;
+const PARKS = [2, 5] as const;
 
 /**
  * **The steady frame rate she rides at**: Jim's 120 Hz Mac. Slower, the same
