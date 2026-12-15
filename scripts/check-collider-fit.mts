@@ -67,7 +67,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { SUPPORTED_PARK_SEEDS } from '../src/world/parkSeedPool.ts';
 import { COLLIDER_FIT_BASELINE } from './collider-fit-baseline.mts';
-import { MEASURES, RATCHET_SLACK, fitWorsts, type FitDocument, type Measure } from './lib/colliderFit.mts';
+import { MEASURES, NOT_MEASURED_BY_FIT, RATCHET_SLACK, fitWorsts, type FitDocument, type Measure } from './lib/colliderFit.mts';
 
 const verbose = process.argv.includes('--verbose');
 const printBaseline = process.argv.includes('--print-baseline');
@@ -202,6 +202,9 @@ for (const line of loose) (ratchetEnforced ? console.error : console.log)(`BASEL
       `Placement is held per kind at its median and at its worst solid: in a kind already in the baseline, a second solid off by less than its worst is not caught.\n`,
   );
 }
+
+// What this check does not measure at all, every run, passing or not.
+for (const [kind, instead] of Object.entries(NOT_MEASURED_BY_FIT)) process.stderr.write(`${kind}: ${instead}\n`);
 
 const seconds = ((performance.now() - started) / 1000).toFixed(0);
 if (loose.length > 0 && ratchetEnforced && regressions.length === 0) {

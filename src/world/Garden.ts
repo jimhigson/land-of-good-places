@@ -890,7 +890,7 @@ const WALL_HALF_THICKNESS = 0.35;
  * How far the wall's faces run on under the grass. The stone is straight
  * between two sections while the ground under it curves with the planet and
  * the waves; the most the drawn ground rises over the wall's foot anywhere is
- * a few centimetres (measured: see `scripts/physics/boundary-wall.mts`), so
+ * a few centimetres (measured: `check:boundary-wall`), so
  * this is margin, and nothing of it is a face anyone sees.
  */
 const WALL_FOOTING = 0.2;

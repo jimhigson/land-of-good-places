@@ -12,7 +12,7 @@ clipped by the post").
 - Builder: `src/world/Garden.ts` `buildBoundaryWall` (blocks, pillars, caps, leash).
   The post-and-ball (pillar + cap) is built only there; the garden stone walls in
   `Scenery.ts` have end finials on coping (not posts) and the gate piers are an authored glb.
-- Probe + cost: `scripts/physics/boundary-wall.mts` (`LGP_SEED=n`, `--control`).
+- Probe + cost: now `pnpm run check:boundary-wall` (all 16 parks; `MUTATE=drop-run|shift-collider`).
 - Invariants reading the wall's drawn stone: `theGateIsAHoleInTheWall`,
   `theRailwayFenceStandsClearOfTheWall` (instanced-only before; must learn the new mesh).
 
@@ -93,3 +93,15 @@ in `/view?seed=0&...` (see report). Dev server for shots: port 5917.
 - WIP of route A saved as scratchpad routeA-wip.patch (not committed). Asked coordinator to
   choose A (keep fixing the script) or B (short ~1.5 m colliders, closed drawn chunks, like
   the old blocks; script untouched).
+
+## Decision, 15 Dec (coordinator): neither A nor B
+- Fit-script experiments reverted; compound commit reverted (4697bc9c8): one hull per stretch,
+  no hidden caps, no gate-run join.
+- The stone's kind ('boundary wall') is exempt from check:collider-fit:
+  `NOT_MEASURED_BY_FIT` in scripts/lib/colliderFit.mts (reason in its doc), skipped in
+  measure-collider-fit.mts, announced on stderr every run by check-collider-fit.mts.
+  Baseline entry `top|boundary wall` deleted (not measured -> loose).
+- New `check:boundary-wall` (scripts/check-boundary-wall.mts, in check:shard-20): per park,
+  collider vertices on drawn vertices + one collider per stretch, foot under the grass,
+  720-bearing walk-out at two strides with the leash off. Controls: MUTATE=drop-run,
+  MUTATE=shift-collider. scripts/physics/boundary-wall.mts removed (folded in).
