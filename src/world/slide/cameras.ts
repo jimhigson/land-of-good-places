@@ -83,6 +83,11 @@ import { SLIDE_LANDING_RUN } from './landing';
  *   parks of sixteen no eye did both — park 7 hid her for 44 of 96 frames, park
  *   1 for 26 of 83 — and cutting 1.1-2.6 m later (parks 1, 5, 6 and 7) found
  *   one that sees her on every frame, for a last shot of 1.1-1.3 s.
+ *   The last beat may be cut to as late as three quarters of the way down
+ *   it, because its eye also holds on her landing and has to keep well off
+ *   it (`LANDING_EYE_CLEARANCE`): on park 8 only an eye over the chute sees
+ *   the start of that beat, and none of those is far enough off, so the chase
+ *   runs on 9/16 of the beat and the landing shot opens 3.8 m short of the mouth.
  * - **It opens on the chase.** The first beat is the flat lip at the top (the
  *   chute is dead level until t≈0.22 and only then starts to fall), so the ride
  *   begins with speed and height and *no idea what you look like* — and the
@@ -1016,14 +1021,16 @@ export function planSlideShots(
     }
     // **Cut to it later if no eye sees her all the way** — see the rhythm note:
     // the chase before it runs on, a sixteenth of a beat at a time, for at
-    // most half the beat. If none clears even then, the beat keeps its place
+    // most half the beat (three quarters for the last: LATEST_LANDING_CUT).
+    // If none clears even then, the beat keeps its place
     // and the best-scoring eye, and the park's trackside clause refuses it.
     const landing = to >= 1 ? landingRun(curve) : [];
     // The last beat holds on her into the balls, so its eye also keeps off
     // where she lands: see LANDING_EYE_CLEARANCE.
     let placed = placeTracksideEye(curve, awayFrom, chute, speed, from, to, landing);
     let cut = from;
-    for (let later = 1; !placed.clear && later <= LATEST_CUT; later += 1) {
+    const latest = landing.length > 0 ? LATEST_LANDING_CUT : LATEST_CUT;
+    for (let later = 1; !placed.clear && later <= latest; later += 1) {
       const tried = from + ((to - from) * later) / CUT_STEPS;
       const there = placeTracksideEye(curve, awayFrom, chute, speed, tried, to, landing);
       if (!there.clear) continue;
@@ -1148,6 +1155,13 @@ function landingEyes(landing: readonly Vector3[]): Vector3[] {
 const CUT_STEPS = 16;
 /** How late it may come, in those steps: half the beat, so the trackside shot keeps the larger half. */
 const LATEST_CUT = CUT_STEPS / 2;
+/**
+ * **And for the last beat, three quarters**: its shot holds on her landing as
+ * well, a second or more after the mouth, so it keeps its length even when the
+ * chute part is short; and its eye must keep off the landing, which on park 8
+ * no eye that sees the start of the beat can (cut there at 9/16).
+ */
+const LATEST_LANDING_CUT = (CUT_STEPS * 3) / 4;
 
 // ------------------------------------------------------------- the director
 
