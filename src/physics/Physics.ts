@@ -36,6 +36,7 @@ import type { CharacterBody } from './CharacterBody';
 import { colliderFor, drawnPieces, instancePiece, type DrawnPiece, type SolidShape } from './solids';
 import { colliderBounds, isStill } from './colliderOutline';
 import { upFor } from '../world/up';
+import { isBentOntoSphere } from '../world/geo/warp';
 import { BUILDING_STEP_UP } from '../core/constants';
 
 export type { SolidShape } from './solids';
@@ -50,6 +51,13 @@ export interface SolidInfo {
   readonly owner: string;
   /** What it is: `'bench'`, `'tree'`, `'train carriage'`. */
   readonly what: string;
+  /**
+   * Part of a thing warped onto the planet (`world/geo/warp.ts`'s
+   * `bendOntoSphere`): built from its bent drawing, or stood in its bent frame.
+   * `check:collider-fit` leaves these kinds out — it measures in flat slices,
+   * which cannot read a bent mesh.
+   */
+  readonly warped?: true;
 }
 
 /**
@@ -400,23 +408,29 @@ export class Physics {
     const pending = this.pending;
     this.pending = [];
     for (const { solid, owner, pieces, shape } of pending) {
-      const desc = colliderFor(this.R, pieces(), shape);
+      const drawn = pieces();
+      const desc = colliderFor(this.R, drawn, shape);
       if (!desc) {
         this.unbuildable.push(`${owner}: ${solid.what}`);
         continue;
       }
       const collider = this.world.createCollider(desc);
-      this.info.set(collider.handle, { owner, what: solid.what });
+      const warped = drawn.some((piece) => isBentOntoSphere(piece.geometry));
+      this.info.set(collider.handle, warped ? { owner, what: solid.what, warped: true } : { owner, what: solid.what });
       solid.collider = collider;
       this.noteChange(collider, true);
     }
     this.stepWorld();
   }
 
-  /** A solid that never moves, from a shape described directly (an invisible blocker, a test). */
-  addStatic(desc: ColliderDesc, what: string): Collider {
+  /**
+   * A solid that never moves, from a shape described directly (an invisible
+   * blocker, a test). `warped`: stood in the bent frame of a thing warped onto
+   * the planet ({@link SolidInfo.warped}).
+   */
+  addStatic(desc: ColliderDesc, what: string, options: { readonly warped?: true } = {}): Collider {
     const collider = this.world.createCollider(desc);
-    this.info.set(collider.handle, { owner: this.ownerNow, what });
+    this.info.set(collider.handle, options.warped ? { owner: this.ownerNow, what, warped: true } : { owner: this.ownerNow, what });
     this.noteChange(collider, true);
     return collider;
   }

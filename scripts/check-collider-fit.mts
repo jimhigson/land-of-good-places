@@ -67,7 +67,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { SUPPORTED_PARK_SEEDS } from '../src/world/parkSeedPool.ts';
 import { COLLIDER_FIT_BASELINE } from './collider-fit-baseline.mts';
-import { MEASURES, RATCHET_SLACK, fitWorsts, type FitDocument, type Measure } from './lib/colliderFit.mts';
+import { MEASURES, RATCHET_SLACK, fitWorsts, kindOf, type FitDocument, type Measure } from './lib/colliderFit.mts';
 
 const verbose = process.argv.includes('--verbose');
 const printBaseline = process.argv.includes('--print-baseline');
@@ -114,8 +114,20 @@ try {
   rmSync(scratch, { recursive: true, force: true });
 }
 docs.sort((a, b) => a.seed - b.seed);
-const worsts = fitWorsts(docs);
 const measureOf = (key: string): Measure => key.split('|')[0] as Measure;
+/**
+ * **The kinds of things warped onto the planet are left out** (Jim, 15 Dec
+ * 2026). This check measures in flat slices — world-horizontal probes, tops
+ * fitted as planes — which cannot read a bent mesh, and their colliders are
+ * built from the warped drawing itself (`Physics`'s `SolidInfo.warped`). Only
+ * those kinds, named on every run; their baseline entries are left alone.
+ */
+const warpedKinds = new Set(docs.flatMap((doc) => doc.solids.filter((solid) => solid.warped).map(kindOf)));
+const leftOut = (key: string): boolean => measureOf(key) !== 'surface' && warpedKinds.has(key.slice(key.indexOf('|') + 1));
+const worsts = new Map([...fitWorsts(docs)].filter(([key]) => !leftOut(key)));
+process.stderr.write(
+  `check:collider-fit: NOT measured — ${warpedKinds.size} kind(s) warped onto the planet, which flat slices cannot read: ${[...warpedKinds].sort().join(', ') || 'none'}\n`,
+);
 const over = [...worsts].filter(([key, worst]) => worst.value > MEASURES[measureOf(key)].threshold).sort((a, b) => a[0].localeCompare(b[0]));
 /**
  * What the baseline records: every key over its tolerance, **and every key
@@ -160,6 +172,7 @@ for (const [key, worst] of over) {
   else if (worst.value > was + RATCHET_SLACK) regressions.push(`WORSE ${key}: ${says} ${worst.value.toFixed(3)} m, baseline ${was.toFixed(2)} m — ${worst.where}`);
 }
 for (const [key, was] of Object.entries(COLLIDER_FIT_BASELINE)) {
+  if (leftOut(key)) continue;
   const now = worsts.get(key);
   const threshold = MEASURES[measureOf(key)].threshold;
   if (!now || now.value <= threshold - RATCHET_SLACK) loose.push(`${key}: now within tolerance (${now ? now.value.toFixed(3) : 'not measured'} m) — delete its entry`);

@@ -47,6 +47,8 @@ export interface FitSolid {
   kind: string;
   owner: string;
   moving: boolean;
+  /** Part of a thing warped onto the planet: `check:collider-fit` leaves its kind out (absent in documents measured before 15 Dec 2026). */
+  warped?: boolean;
   banded: boolean;
   x: number;
   z: number;

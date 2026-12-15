@@ -222,6 +222,8 @@ interface SolidRecord {
   kind: string;
   owner: string;
   moving: boolean;
+  /** Part of a thing warped onto the planet (`Physics`'s `SolidInfo.warped`): its kind is left out of the check. */
+  warped: boolean;
   banded: boolean;
   x: number;
   z: number;
@@ -243,6 +245,7 @@ interface Shape {
   kind: string;
   owner: string;
   moving: boolean;
+  warped: boolean;
   collider: Collider;
   /** Its bounds in the world. */
   min: Vector3;
@@ -279,7 +282,7 @@ const shapeKindOf = (c: Collider): Shape['shape'] =>
   c.shape.type === R.ShapeType.Cuboid ? 'box' : c.shape.type === R.ShapeType.TriMesh ? 'mesh' : 'hull';
 
 /** One collider read as a {@link Shape}: every question asked of the collider itself, by rays. */
-function shapeOf(c: Collider, owner: string, kind: string, min: Vector3, max: Vector3, moving: boolean): Shape {
+function shapeOf(c: Collider, owner: string, kind: string, min: Vector3, max: Vector3, moving: boolean, warped: boolean): Shape {
   // flat-ok: how long a ray must be to cross the collider's whole world box, leaning or not — a length, not a height
   const heightOver = max.y - min.y;
   const castFrom = (x: number, y: number, z: number, dir: { x: number; y: number; z: number }, reach: number): number => {
@@ -310,6 +313,7 @@ function shapeOf(c: Collider, owner: string, kind: string, min: Vector3, max: Ve
     kind,
     owner,
     moving,
+    warped,
     collider: c,
     min,
     max,
@@ -408,7 +412,7 @@ physics.world.forEachCollider((c) => {
   if (kind === 'ground' || kind === PARK_EDGE_SOLID) return;
   const bounds = boundsOf(R, c);
   if (!bounds) return;
-  shapes.push(shapeOf(c, info?.owner ?? '', kind, bounds.min, bounds.max, isMoving(c)));
+  shapes.push(shapeOf(c, info?.owner ?? '', kind, bounds.min, bounds.max, isMoving(c), info?.warped === true));
 });
 
 /** A drawn top taken as a plane: a point on it and its unit normal. */
@@ -583,6 +587,7 @@ for (const shape of shapes) {
     kind: shape.kind,
     owner: shape.owner,
     moving: shape.moving,
+    warped: shape.warped,
     banded,
     x: cx,
     z: cz,

@@ -3005,6 +3005,7 @@ function addLobbyBackWall(physics: Physics): void {
       .setTranslation(centre.x, centre.y, centre.z)
       .setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }),
     'castle lobby back wall (not drawn)',
+    { warped: true },
   );
 }
 
