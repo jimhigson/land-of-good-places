@@ -9,9 +9,11 @@ import { FOOT_HALF_WIDTH } from '../../src/world/measuredTop.ts';
 import { BOUNDARY_MASONRY_SOLIDS } from '../../src/world/boundary.ts';
 
 /**
- * **Kinds this instrument does not measure, and what does instead** — each
- * announced on every run of `check:collider-fit` (on stderr, so a passing run
- * says it too), never silently missing from the ratchet.
+ * **Kinds this ratchet does not hold, and what does instead** — measured by
+ * `measure-collider-fit.mts` like any solid (the instrument is unchanged),
+ * left out of {@link fitWorsts} and out of `check:collider-fit`'s coverage
+ * count, and each announced on every run of that check (on stderr, so a
+ * passing run says it too), never silently missing from it.
  *
  * - **The boundary wall's stone.** Its colliders are the convex hulls of its
  *   own drawn corners, one per stretch between two sections (`Garden.ts`'
@@ -201,6 +203,7 @@ export function fitWorsts(docs: readonly FitDocument[]): Map<string, FitWorst> {
     }
     for (const solid of doc.solids) {
       const kind = kindOf(solid);
+      if (kind in NOT_MEASURED_BY_FIT) continue;
       if (solid.top?.anchored && !solid.soft) note(fitKey('top', kind), Math.abs(solid.top.worst), at(doc.seed, solid.top.worstAt[0], solid.top.worstAt[1]));
       const drift = sideDrift(solid);
       if (drift > 0) note(fitKey('side', kind), drift, at(doc.seed, solid.x, solid.z));

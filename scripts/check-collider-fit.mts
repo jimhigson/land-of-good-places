@@ -67,7 +67,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { SUPPORTED_PARK_SEEDS } from '../src/world/parkSeedPool.ts';
 import { COLLIDER_FIT_BASELINE } from './collider-fit-baseline.mts';
-import { MEASURES, NOT_MEASURED_BY_FIT, RATCHET_SLACK, fitWorsts, type FitDocument, type Measure } from './lib/colliderFit.mts';
+import { MEASURES, NOT_MEASURED_BY_FIT, RATCHET_SLACK, fitWorsts, kindOf, type FitDocument, type Measure } from './lib/colliderFit.mts';
 
 const verbose = process.argv.includes('--verbose');
 const printBaseline = process.argv.includes('--print-baseline');
@@ -175,6 +175,7 @@ if (verbose) {
 for (const line of loose) (ratchetEnforced ? console.error : console.log)(`BASELINE LOOSE: ${line} (scripts/collider-fit-baseline.mts)`);
 
 // The coverage line, every run: what was measured, and what was not.
+const notHeld = new Map<string, number>(Object.keys(NOT_MEASURED_BY_FIT).map((kind) => [kind, 0]));
 {
   let solids = 0;
   let sided = 0;
@@ -184,6 +185,11 @@ for (const line of loose) (ratchetEnforced ? console.error : console.log)(`BASEL
   let moving = 0;
   for (const doc of docs) {
     for (const solid of doc.solids) {
+      const kind = kindOf(solid);
+      if (kind in NOT_MEASURED_BY_FIT) {
+        notHeld.set(kind, (notHeld.get(kind) ?? 0) + 1);
+        continue;
+      }
       solids += 1;
       if (solid.side && solid.side.probes > solid.side.miss) sided += 1;
       else if (solid.banded) canopies += 1;
@@ -203,8 +209,10 @@ for (const line of loose) (ratchetEnforced ? console.error : console.log)(`BASEL
   );
 }
 
-// What this check does not measure at all, every run, passing or not.
-for (const [kind, instead] of Object.entries(NOT_MEASURED_BY_FIT)) process.stderr.write(`${kind}: ${instead}\n`);
+// What this check does not hold at all (`NOT_MEASURED_BY_FIT`), every run, passing or not.
+for (const [kind, instead] of Object.entries(NOT_MEASURED_BY_FIT)) {
+  process.stderr.write(`${kind}: ${instead}\n  (${notHeld.get(kind) ?? 0} ${kind} solids over ${docs.length} parks left out of the ratchet and the count above)\n`);
+}
 
 const seconds = ((performance.now() - started) / 1000).toFixed(0);
 if (loose.length > 0 && ratchetEnforced && regressions.length === 0) {

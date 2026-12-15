@@ -96,7 +96,6 @@ import { buildHeadlessPark } from './park-harness.mts';
 import { buildTriangleSoup, type ColumnHit } from './lib/triangleSoup.mts';
 import { softTopped } from './lib/drawnTops.mts';
 import { boundsOf, isAsked, isMoving, isPerson } from './physics/lib/physicsSolids.mts';
-import { NOT_MEASURED_BY_FIT } from './lib/colliderFit.mts';
 import { PARK_EDGE_SOLID } from '../src/world/Garden.ts';
 import type { Collider } from '../src/physics/Physics.ts';
 import { FOOT_HALF_WIDTH } from '../src/world/measuredTop.ts';
@@ -403,11 +402,10 @@ physics.world.forEachCollider((c) => {
   // drawn nowhere — neither has a drawing to hold it against. Nor what no
   // question of the game sees (the ball pit's balls): she never meets one as
   // a solid. The pit's wall and rim are solid to her, so they are measured.
-  // Nor a kind measured elsewhere (`NOT_MEASURED_BY_FIT`, which says why).
   if (c.isSensor() || isPerson(physics, c) || !isAsked(c)) return;
   const info = physics.infoOf(c);
   const kind = info?.what ?? '';
-  if (kind === 'ground' || kind === PARK_EDGE_SOLID || kind in NOT_MEASURED_BY_FIT) return;
+  if (kind === 'ground' || kind === PARK_EDGE_SOLID) return;
   const bounds = boundsOf(R, c);
   if (!bounds) return;
   shapes.push(shapeOf(c, info?.owner ?? '', kind, bounds.min, bounds.max, isMoving(c)));
