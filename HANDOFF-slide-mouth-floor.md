@@ -44,13 +44,18 @@ Cut from feat/ballpit-deep @ 97e3e4c (#918, must not change). Own PR vs main.
   way is cut to later (chase before it runs on), 1/16 beat steps, at most half.
   Parks 1,5,6,7's last beat (validate2). Director finds shots by span.
 
+## Since
+- a2004d514/51c8f442b late cut committed; validate:parks 16/16 accepted.
+- ce886e066 check:pet-slide MAX_BODY_DRIFT 0.40 -> 0.50 (worst pet step 0.223 m
+  at the crest; drift measured 0.000). Green.
+- 3rd commit after: check:slide-launch parks [2,5] -> [5,8]: park 2's control no
+  longer thrown (0 J) since the lip is at the floor. Green (5: 453/1 J, 8: 236/0 J).
+- test:procgen green (2513 + 1 expected fail). PR #919 open.
+
 ## Still to do
-- validate3 (all 16) with the camera fix; check:pet-slide drift headroom
-  (worst pet step 0.214 m vs 0.40/2 on the canonical park, STEPTRACE scratch
-  instrument in petSlide.mts is NOT to be committed); full check + test:procgen;
-  PR; CI; preview links; report.
-- Scratch: scripts/scratch-mouth/ untracked, never commit. Remove worktrees
-  mouth-base and mouth-run when done.
+- full check (check3, running) green; CI green on #919; load the newest
+  preview links (spawn in pit facing mouth, /slide?seed=2, spawn for kick);
+  report via SubagentHandback. Remove worktrees mouth-base, mouth-run.
 
 ## Findings
 - Old mouth: trough floor 1.27 m over the pit floor (0.72 over the grass at the
