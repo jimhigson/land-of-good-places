@@ -1,6 +1,7 @@
-import { Object3D, PerspectiveCamera, Raycaster, Vector3 } from 'three';
+import { CylinderGeometry, Group, Mesh, MeshBasicMaterial, Object3D, PerspectiveCamera, Quaternion, Raycaster, Vector3 } from 'three';
 import { fitCameraToViewport } from '../../core/RideCamera';
 import { CHUTE_ENVELOPE, troughFloorAt, type SlideFrame } from '../building/SlideRide';
+import { castleQuaternionAt, castleToWorld, castleTowerSolids } from '../building/layout';
 import { upFor } from '../up';
 import { SLIDE_LANDING_RUN } from './landing';
 
@@ -193,9 +194,10 @@ export const BEATS = 8;
  * transform is not yet set and a ray fired at it there would measure a castle
  * that is not where the castle is. That is a wrong measurement rather than a
  * missing one, which is worse, so the castle is not probed and this angle
- * stands in for it. `check:slide-rider` and the trackside invariant both ray
- * against the built castle afterwards, when it *is* placed, and would catch a
- * floor set too low.
+ * stands in for it — all but its towers, which are probed as drawn
+ * ({@link castleTowersAsDrawn}: they need the castle's frame, not its group).
+ * `check:slide-rider` and the trackside invariant both ray against the built
+ * castle afterwards, when it *is* placed, and would catch a floor set too low.
  *
  * It is not the answer to "how much of her does the frame show". **75° used to
  * be**, and that is the number this change deletes: it was read off one
@@ -805,6 +807,54 @@ export interface TracksideReading {
 }
 
 /**
+ * **The castle's towers as they are drawn, for a sight line to clear** — the
+ * eight solids of revolution `CASTLE_TOWERS` describes (four shafts, four
+ * roofs), stood where `Shell.ts` stands them: in the castle's own axes,
+ * through the planet's warp ({@link castleToWorld}) and on the up there
+ * ({@link castleQuaternionAt}), sixteen sides like the drawn ones.
+ *
+ * The shot plan is made before the castle's own group is stood in its plot, so
+ * the castle cannot be rayed against then (see
+ * {@link TRACKSIDE_ELEVATION_FLOOR}); these need no group, only the castle's
+ * frame, which is known. They are what the floor could not stand in for: the
+ * towers rise 15 m over the deck, and bent onto the planet with the rest of the
+ * castle a corner one leans 4° out and moves half a metre — enough, on seed 4,
+ * to stand in the last beat's sight line for 8 of its 96 frames (the park's
+ * trackside clause, which rays the built castle). Asked of the search, an eye
+ * a tower hides is not a candidate.
+ *
+ * Free the result with {@link disposeOccluders} once the plan is made.
+ */
+export function castleTowersAsDrawn(): Group {
+  const towers = new Group();
+  towers.name = 'castle-towers-as-drawn';
+  const material = new MeshBasicMaterial();
+  const centre = new Vector3();
+  const turn = new Quaternion();
+  for (const tower of castleTowerSolids()) {
+    const height = tower.localTopY - tower.localBottomY;
+    const mesh = new Mesh(new CylinderGeometry(tower.radiusTop, tower.radiusBottom, height, 16), material);
+    mesh.name = tower.name;
+    centre.set(tower.localX, (tower.localBottomY + tower.localTopY) / 2, tower.localZ);
+    castleToWorld(centre, mesh.position);
+    mesh.quaternion.copy(castleQuaternionAt(centre, turn));
+    towers.add(mesh);
+  }
+  towers.updateMatrixWorld(true);
+  return towers;
+}
+
+/** Frees what {@link castleTowersAsDrawn} made. */
+export function disposeOccluders(occluders: Object3D): void {
+  occluders.traverse((object) => {
+    if (object instanceof Mesh) {
+      object.geometry.dispose();
+      (object.material as MeshBasicMaterial).dispose();
+    }
+  });
+}
+
+/**
  * **What a placed trackside eye shows of her across its beat — the one reading
  * of it.** `test/procgen/parkFacts.ts` takes it against the chute and the
  * castle, for the park's trackside clause. The slide's plan-time judge
@@ -859,14 +909,15 @@ export function readTracksideEye(
  * neither is something this score can see:
  *
  * - **{@link TRACKSIDE_ELEVATION_FLOOR}**, standing in for the castle and the
- *   hillside, which are not yet placed when this runs and so cannot be probed.
+ *   hillside, which are not yet placed when this runs and so cannot be probed
+ *   (the castle's towers can be, and are: {@link castleTowersAsDrawn}).
  * - **{@link TRACKSIDE_STANDOFF_FLOOR}**, the pan whip. A shot that reads as a
  *   lurch is a bad shot at any body fraction.
  */
 function placeTracksideEye(
   curve: RideCurve,
   awayFrom: { readonly x: number; readonly z: number },
-  chute: Object3D,
+  chute: Object3D | readonly Object3D[],
   speed: number,
   from: number,
   to: number,
@@ -1007,7 +1058,8 @@ function placeTracksideEye(
 export function planSlideShots(
   curve: RideCurve,
   awayFrom: { readonly x: number; readonly z: number },
-  chute: Object3D,
+  /** What a sight line must clear: the chute as built, and the castle's towers ({@link castleTowersAsDrawn}). */
+  chute: Object3D | readonly Object3D[],
   /** How fast she goes down it, m/s — `GIANT_SLIDE_SPEED`, handed in by its owner. */
   speed: number,
 ): SlideShot[] {

@@ -20,7 +20,7 @@ import {
 import { GIANT_SLIDE_SPEED, SLIDE_PLAN } from '../slide/plan';
 import { buildSlideSupports, type SlideLeg } from '../slide/supports';
 import { decideBuilt } from '../prebuilt/built';
-import { planSlideShots, SlideShotDirector, type SlideShot } from '../slide/cameras';
+import { castleTowersAsDrawn, disposeOccluders, planSlideShots, SlideShotDirector, type SlideShot } from '../slide/cameras';
 import {
   emptyRiderBody,
   petSeatOnSlide,
@@ -1144,16 +1144,19 @@ export class Building implements GameSystem {
     // to be zero for the arithmetic to work, and nothing to fall out of step if
     // one ever is not. three.js supports this directly: `WebGLRenderer.render`
     // updates a camera with no parent itself.
+    // The chute as **built**, so the placement search probes the real
+    // geometry it has to see past rather than a model of it; and the castle's
+    // towers as drawn, which stand where the castle will (`castleTowersAsDrawn`).
+    const towers = castleTowersAsDrawn();
     this.slideShots = new SlideShotDirector(
       planSlideShots(
         this.ginormousSlide,
         { x: BUILDING_CENTRE_X, z: BUILDING_CENTRE_Z },
-        // The chute as **built**, so the placement search probes the real
-        // geometry it has to see past rather than a model of it.
-        this.ginormousSlide.group,
+        [this.ginormousSlide.group, towers],
         GIANT_SLIDE_SPEED,
       ),
     );
+    disposeOccluders(towers);
 
     // Something to stand it on. ~95 m of chute with nothing under it reads as
     // floating, and this park's things are meant to look built — see
