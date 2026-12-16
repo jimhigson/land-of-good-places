@@ -4,6 +4,7 @@ import { CAMERA_FACING_YAW } from '../core/constants';
 import { ANCHORS_BY_ID } from '../world/anchors';
 import { counterFacing, placedEntry } from '../world/parkLayout';
 import { boothBoxFor, boothCorners } from './boothFootprint';
+import { SPOOKY_HOUSE_DOOR_REACH } from '../world/spookyHouse/layout';
 
 /**
  * Where each stall stands, and where a child stands to be served.
@@ -185,7 +186,8 @@ function stallPlacementsNow() {
   return {
     railRacer: shifted('railRacer', placedStall('stall.railRacer')),
     skyCruiser: shifted('skyCruiser', placedStall('stall.skyCruiser')),
-    spookyHouse: shifted('spookyHouse', placedStall('stall.spookyHouse')),
+    // A whole house, not a booth: she stands out in front of its door.
+    spookyHouse: shifted('spookyHouse', { ...placedStall('stall.spookyHouse'), standDistance: SPOOKY_HOUSE_DOOR_REACH }),
     waterFight: shifted('waterFight', placedStall('stall.waterFight')),
     spaceFerrisWheel: shifted('spaceFerrisWheel', ferrisKiosk()),
     dodgems: shifted('dodgems', placedStall('stall.dodgems')),

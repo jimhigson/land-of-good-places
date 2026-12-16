@@ -9,6 +9,12 @@ import {
 } from './reptileHouse/layout';
 import { LIBRARY_BOUNDING_RADIUS, LIBRARY_FOOTPRINT_RADIUS, LIBRARY_STEPS_FRONT_Z } from './library/layout';
 import { ARCADE_BOUNDING_RADIUS, ARCADE_FOOTPRINT_RADIUS } from './arcade/dimensions';
+import {
+  SPOOKY_HOUSE_BOUNDING_RADIUS,
+  SPOOKY_HOUSE_DOOR_REACH,
+  SPOOKY_HOUSE_FOOTPRINT_RADIUS,
+  SPOOKY_HOUSE_FRONT_Z,
+} from './spookyHouse/layout';
 import { ARCADE_DOOR_LEAVES_Z, ARCADE_FRAME_FRONT_Z } from './arcade/layout';
 import { parkSeedAsked } from './parkSeedPool';
 import {
@@ -431,12 +437,19 @@ const AUTHORED_MANIFEST: readonly ManifestEntry[] = [
     band: { min: 13, max: 110 },
     nearEdge: { min: 2, max: 10 },
   },
+  // The Spooky House is a whole house, not a booth (Jim, 16 Dec 2026: *"the
+  // spooky house should look like it looks on the map"*): a two-storey haunted
+  // house modelled in Blender, its sizes its own (`spookyHouse/layout.ts`). The
+  // plot is the circle holding it at child height at any camera-facing turn;
+  // the doormat is where she stands to go in, and the paving runs on across
+  // the lawn to the door — lawn she walks, so `apronWalked`.
   {
     id: 'stall.spookyHouse',
     cameraFacing: true,
-    footprint: { kind: 'circle', radius: 2.6 },
-    boundingRadius: 3.4,
+    footprint: { kind: 'circle', radius: SPOOKY_HOUSE_FOOTPRINT_RADIUS },
+    boundingRadius: SPOOKY_HOUSE_BOUNDING_RADIUS,
     band: { min: 13, max: 60 },
+    door: { reach: SPOOKY_HOUSE_DOOR_REACH, pavedTo: SPOOKY_HOUSE_FRONT_Z, apronWalked: true },
   },
   {
     id: 'stall.waterFight',

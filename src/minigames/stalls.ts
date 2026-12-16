@@ -7,7 +7,8 @@ import type { Physics, Solid } from '../physics/Physics';
 import { pressZone, type InteractZone } from '../world/interact';
 import { standOnSphere, terrainHeight } from '../world/terrain';
 import { highlightObject } from '../world/highlight';
-import { createStallProp, type StallProp, type StallSolids } from './stallProp';
+import { createStallProp, type StallSolids } from './stallProp';
+import { createSpookyHouseExterior } from '../art/models/spookyHouse';
 import { chunkPart } from '../world/lazyChunks';
 import type * as DodgemsModule from './dodgems/Dodgems';
 import type * as SpookyHouseModule from './spookyHouse/SpookyHouse';
@@ -214,7 +215,7 @@ export class MiniGameStalls implements GameSystem {
   readonly group = new Group();
   readonly stalls: readonly StallInstance[];
 
-  private readonly props: StallProp[] = [];
+  private readonly props: BoothProp[] = [];
   /** Each booth's solids (#891), made from its drawn parts, so exactly those can be taken back if it moves. */
   private readonly solids = new Map<string, Solid[]>();
   private readonly physics: Physics;
@@ -239,7 +240,7 @@ export class MiniGameStalls implements GameSystem {
       const [x, z] = definition.position;
       const ground = terrainHeight(x, z);
 
-      const prop = createStallProp(definition);
+      const prop = boothPropFor(definition);
       prop.root.position.set(x, ground, z);
       prop.root.rotation.y = definition.facing;
       // Counter, canopy, posts and sign are all children of this one root, so
@@ -252,7 +253,7 @@ export class MiniGameStalls implements GameSystem {
 
       // The booth is solid; the paved apron in front of it is not, so a child
       // can run right up to the counter.
-      this.solids.set(definition.id, addMiniGameBoothSolids(physics, prop.solids));
+      this.solids.set(definition.id, prop.addSolids(physics));
 
       // Taken from `STALL_STANDS`, not recomputed here. This used to derive its
       // own from `STALL_STAND_DISTANCE`, which was harmless only for as long as
@@ -315,7 +316,7 @@ export class MiniGameStalls implements GameSystem {
         prop.root.rotation.set(0, stall.definition.facing, 0);
         standOnSphere(prop.root);
         // Made after the move: a solid is built from where its drawing stands.
-        this.solids.set(id, addMiniGameBoothSolids(this.physics, prop.solids));
+        this.solids.set(id, prop.addSolids(this.physics));
       },
     };
   }
@@ -366,6 +367,40 @@ export class MiniGameStalls implements GameSystem {
   dispose(): void {
     for (const prop of this.props) prop.dispose();
   }
+}
+
+/**
+ * **A booth as built**: what is drawn, and the solids made from it. Every
+ * stall is a striped mini-game booth ({@link createStallProp}) except the
+ * Spooky House, which is a whole house now (Jim, 16 Dec 2026: *"the spooky
+ * house should look like it looks on the map"*). Both are solid as drawn.
+ */
+interface BoothProp {
+  readonly root: Group;
+  update(elapsed: number): void;
+  dispose(): void;
+  /** Makes this booth's solids from its drawn meshes (#891), owned by `'booth'`. */
+  addSolids(physics: Physics): Solid[];
+}
+
+function boothPropFor(definition: StallDefinition): BoothProp {
+  if (definition.id === 'spookyHouse') {
+    const house = createSpookyHouseExterior();
+    return {
+      root: house.root,
+      update: () => {},
+      dispose: () => house.dispose(),
+      addSolids: (physics) =>
+        physics.ownedBy('booth', () => house.solids.map((part) => physics.solid(part.meshes, part.shape, part.what))),
+    };
+  }
+  const prop = createStallProp(definition);
+  return {
+    root: prop.root,
+    update: (elapsed) => prop.update(elapsed),
+    dispose: () => prop.dispose(),
+    addSolids: (physics) => addMiniGameBoothSolids(physics, prop.solids),
+  };
 }
 
 /**

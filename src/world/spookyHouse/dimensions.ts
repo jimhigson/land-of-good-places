@@ -6,8 +6,8 @@
  * Blender (`art/blend/spooky_house_build.py`), and these are the numbers the
  * model and the game share. A leaf of plain literals: the build script reads
  * them with `ts_const` and asserts the emitted vertices against them, and the
- * game builds the house's ground claim (`boothFootprint.ts`), its stand point
- * (`stallPlacement.ts`) and its layout plot (`parkManifest.ts`) from them.
+ * game builds the house's ground claim (`boothFootprint.ts`), its plot and its
+ * door (`layout.ts`, beside this) from them.
  *
  * House frame: origin on the ground at the middle of the house, +Z out of the
  * front door, +X to her right as she faces the door (the booths' convention).
@@ -33,14 +33,7 @@ export const SPOOKY_HOUSE_GROUND_REACH = 0.3;
 /**
  * **The furthest any vertex reaches from the house's middle**, in plan, eaves
  * and chimney included — the circle the layout reserves holds this at any turn.
- * Asserted against the emitted mesh by the build script.
+ * Asserted against the emitted mesh by the build script. Outlines aside
+ * (`layout.ts` adds their allowance).
  */
 export const SPOOKY_HOUSE_PLAN_REACH = 5.2;
-/**
- * Where she stands to go in: in front of the door, out from the middle. The
- * walls' front plus their ground reach, then the same 1.75 m of clear ground
- * the mini-game booths leave in front of their counters (their 3.1 m stand
- * against a 1.35 m front), so the doormat stays walkable once the nav lattice
- * inflates the house by the walker radius.
- */
-export const SPOOKY_HOUSE_STAND_DISTANCE = 5.05;

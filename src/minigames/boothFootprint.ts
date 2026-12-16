@@ -19,6 +19,11 @@
  */
 
 import type { Claim } from '../boot/groundClaims';
+import {
+  SPOOKY_HOUSE_GROUND_REACH,
+  SPOOKY_HOUSE_HALF_DEPTH,
+  SPOOKY_HOUSE_HALF_WIDTH,
+} from '../world/spookyHouse/dimensions';
 
 /**
  * A booth's body in its own local frame, before rotation: `±halfWidth` across
@@ -63,6 +68,19 @@ export const MINI_GAME_BOOTH_BOX: BoothBox = {
   front: 1.35,
   back: -1.3,
   wallHalfThickness: 0.3,
+};
+
+/**
+ * The Spooky House (`art/models/spookyHouse.ts`), a whole house since Jim's
+ * 16 Dec 2026 ask: its walls, and the claims round them as thick as the house
+ * reaches out of its walls at child height (door boards, sills, plinth). The
+ * eaves, the door's hood and the ghost reach further, over her head.
+ */
+export const SPOOKY_HOUSE_BOOTH_BOX: BoothBox = {
+  halfWidth: SPOOKY_HOUSE_HALF_WIDTH,
+  front: SPOOKY_HOUSE_HALF_DEPTH,
+  back: -SPOOKY_HOUSE_HALF_DEPTH,
+  wallHalfThickness: SPOOKY_HOUSE_GROUND_REACH,
 };
 
 /**
@@ -127,7 +145,7 @@ export const KEYCHAIN_BOOTH_BOX: BoothBox = {
 const BOX_BY_ID: Readonly<Record<string, BoothBox>> = {
   railRacer: MINI_GAME_BOOTH_BOX,
   skyCruiser: MINI_GAME_BOOTH_BOX,
-  spookyHouse: MINI_GAME_BOOTH_BOX,
+  spookyHouse: SPOOKY_HOUSE_BOOTH_BOX,
   waterFight: MINI_GAME_BOOTH_BOX,
   spaceFerrisWheel: MINI_GAME_BOOTH_BOX,
   dodgems: MINI_GAME_BOOTH_BOX,

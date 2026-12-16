@@ -1,0 +1,130 @@
+import { Group, Mesh } from 'three';
+import { SPOOKY_HOUSE_GLB_BASE64 } from '../assets/spookyHouseGlb';
+import { base64ToArrayBuffer, readGlbParts, type GlbPart } from '../style/glb';
+import { addOutline, disposeTree, solid, toonMaterial } from '../style/materials';
+import { visibleBounds } from '../style/measure';
+import { PALETTE } from '../../core/palette';
+
+/**
+ * **The Spooky House's outside** — a purple haunted house, modelled in Blender
+ * to look like its drawing on the park map.
+ *
+ * Jim, 16 Dec 2026: *"the spooky house should look like it looks on the map,
+ * currently it looks again like a stall, nothing like what it is - model in
+ * blender please"*. The map's drawing (`drawSpookyHouse`, `ui/parkMapArt.ts`)
+ * is the reference: purple walls, a steep roof gabled to the front, warm
+ * windows, a boarded door and a little ghost. `art/blend/spooky_house_build.py`
+ * owns the shape; this file owns the colour, exactly as `gateArch.ts` does for
+ * the entrance arch. The numbers the two share live in
+ * `world/spookyHouse/dimensions.ts`.
+ *
+ * Only the outside changed. It is still the Spooky House stall
+ * (`minigames/stalls.ts`): she stands at the door, presses, and the curtain
+ * drops on the same mini-game as before.
+ */
+
+const parts: Map<string, GlbPart> = readGlbParts(base64ToArrayBuffer(SPOOKY_HOUSE_GLB_BASE64));
+
+interface PartStyle {
+  readonly colour: number;
+  /** Inverted-hull outline thickness in local metres, or omitted for none. */
+  readonly outline?: number;
+  /** Lit from within: the windows. */
+  readonly glow?: true;
+}
+
+/**
+ * One row per node in `spookyHouse.glb`. A node with no row, or a row with no
+ * node, throws at load rather than rendering grey or silently going missing.
+ */
+const STYLES: Readonly<Record<string, PartStyle>> = {
+  'spooky-plinth': { colour: PALETTE.stoneGreyDeep, outline: 0.025 },
+  'spooky-walls': { colour: PALETTE.spookyPurple, outline: 0.03 },
+  'spooky-trim': { colour: PALETTE.spookyPurpleDeep, outline: 0.015 },
+  'spooky-windows': { colour: PALETTE.spookyWindow, glow: true },
+  'spooky-door': { colour: PALETTE.woodDark, outline: 0.02 },
+  'spooky-boards': { colour: PALETTE.wood, outline: 0.015 },
+  'spooky-roof': { colour: PALETTE.spookyPurpleLight, outline: 0.03 },
+  'spooky-roof-trim': { colour: PALETTE.spookyPurpleDeep, outline: 0.02 },
+  'spooky-hood': { colour: PALETTE.spookyPurpleLight, outline: 0.02 },
+  'spooky-chimney': { colour: PALETTE.stoneGreyDeep, outline: 0.025 },
+  'spooky-ghost': { colour: 0xffffff, outline: 0.02 },
+  'spooky-ghost-face': { colour: PALETTE.ink },
+};
+
+{
+  const nodes = [...parts.keys()].sort();
+  const rows = Object.keys(STYLES).sort();
+  if (nodes.join() !== rows.join()) {
+    throw new Error(`spookyHouse: spookyHouse.glb's nodes (${nodes.join(', ')}) and STYLES (${rows.join(', ')}) disagree — run \`pnpm run blend:spooky-house\``);
+  }
+}
+
+/**
+ * **What she bumps into**: each entry one solid, made from exactly these drawn
+ * meshes (`minigames/stalls.ts` makes them, owned by `'booth'`). Everything
+ * drawn is in one of them. The walls, the trim round the windows and the door
+ * are boxes; the roof, its trim, the door's hood, the chimney and the ghost are
+ * hulls, so a slope stays a slope.
+ */
+export interface SpookyHouseSolid {
+  readonly meshes: readonly Mesh[];
+  readonly shape: 'box' | 'hull';
+  readonly what: string;
+}
+
+export interface SpookyHouseExterior {
+  readonly root: Group;
+  /** Top of the chimney, outline included. */
+  readonly height: number;
+  readonly solids: readonly SpookyHouseSolid[];
+  dispose(): void;
+}
+
+function houseMesh(name: string): Mesh {
+  const style = STYLES[name];
+  const part = parts.get(name);
+  if (!style || !part) throw new Error(`spookyHouse: no node or no style for '${name}'`);
+  const mesh = new Mesh(
+    part.geometry,
+    toonMaterial(style.colour, style.glow ? { emissive: style.colour, emissiveIntensity: 0.7 } : {}),
+  );
+  mesh.name = name;
+  // Every node is authored in the house's own frame with its placement baked
+  // in — `spooky_house_export.py` asserts no node carries a transform.
+  solid(mesh);
+  if (style.outline !== undefined) addOutline(mesh, style.outline);
+  return mesh;
+}
+
+/**
+ * Builds the house. **Origin** is the ground at the middle of the house and
+ * the door faces **+Z**, the stall contract (ART_DIRECTION §7), so a booth's
+ * `root.rotation.y` turns it to face the camera like any other.
+ */
+export function createSpookyHouseExterior(): SpookyHouseExterior {
+  const root = new Group();
+  root.name = 'stall:spookyHouse';
+  const mesh = new Map<string, Mesh>();
+  for (const name of Object.keys(STYLES)) {
+    const part = houseMesh(name);
+    mesh.set(name, part);
+    root.add(part);
+  }
+  const of = (...names: string[]): Mesh[] => names.map((name) => mesh.get(name) as Mesh);
+  return {
+    root,
+    height: visibleBounds(root).top,
+    solids: [
+      { meshes: of('spooky-plinth', 'spooky-walls'), shape: 'box', what: 'spooky house walls' },
+      { meshes: of('spooky-trim', 'spooky-windows'), shape: 'box', what: 'spooky house windows' },
+      { meshes: of('spooky-door', 'spooky-boards'), shape: 'box', what: 'spooky house door' },
+      { meshes: of('spooky-roof'), shape: 'hull', what: 'spooky house roof' },
+      { meshes: of('spooky-roof-trim'), shape: 'hull', what: 'spooky house roof' },
+      { meshes: of('spooky-hood'), shape: 'hull', what: 'spooky house door hood' },
+      { meshes: of('spooky-chimney'), shape: 'hull', what: 'spooky house chimney' },
+      { meshes: of('spooky-ghost', 'spooky-ghost-face'), shape: 'hull', what: 'spooky house ghost' },
+    ],
+    dispose: () => disposeTree(root),
+  };
+}
