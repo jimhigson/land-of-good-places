@@ -39,4 +39,7 @@ her own room opens the character creator cut down to clothes only.
   `CHECK_HOTEL_PROVE=wardrobe-shut` said 0x, inside does not walk out;
   `CHECK_HOTEL_PROVE=wardrobe-spill` 12 cells lost, stand spot cut off.
 - [x] check:coplanar: back rainbow inset 4 cm (flush/1 cm both flagged)
-- [ ] draft PR, preview link, screenshots
+- [x] PR #927 (ready, not merged — Jim has to see it). `pnpm run check` exit 0
+  on b92a6aa, `test:procgen` exit 0 (same src), all 54 CI checks green.
+  Preview `/hotel-wardrobe` loaded headless: walk-in opens the 5-tab screen,
+  All done closes it, menu has no Look. Remaining: Jim's eyes.
