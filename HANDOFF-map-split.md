@@ -58,7 +58,21 @@ same time: touch only the park-name, Help and Map entries in `src/ui/Hud.ts`.
   served-map-indoors rooms + rest).
 - [x] merged origin/main (#926 Cute-o-dex shelf): menu = dex, Look, Next day, Map;
   check:menu-reach MUST_SHOW = dex, next-day, map. Menu checks 0 on the merge.
-- [ ] load the new PR preview /map (landscape + portrait) and report (5 lines).
+- [x] 3235d89 preview checked (/map, Y, indoors) and reported.
+
+## Round 3 (16 Dec): the map turned to match the game; a pick leaves it open
+- `parkMapProjection.ts`: `PARK_MAP_FRAME` = `screenBasis(CAMERA_YAW_DEGREES)`;
+  framing and the clamp are worked across/down the turned page, and `MapView`
+  keeps a world centre. `MapProjection.turn` rotates world-square shapes
+  (footprints). The marker's beak and cone go through the projection.
+- check:park-map: bearings are compared with the camera's screen axes, and
+  `--mutate=unturned` gives 45°, red. Scale is measured per page axis. All 12
+  mutations are red.
+- `pickAt` no longer closes the map. check:map-indoors reads a refusal from
+  its chip and expects the map open after a pick.
+- Measured: map up/down/left/right lie within 1.6–8.2° of the game screen;
+  diagonals differ by up to 25° (pitch foreshortening, deliberately not copied).
+- [ ] touched checks on the head; push; preview screenshots; SendMessage report.
 
 QA scripts (not committed) live in the session scratchpad `qa/`; they use
 `chromium.launch({ channel: 'chromium', headless: true })` — the default
