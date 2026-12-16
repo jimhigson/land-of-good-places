@@ -1,5 +1,70 @@
+import { CAMERA_YAW_DEGREES } from '../core/constants';
+import { DEG } from '../core/mathUtils';
+import { screenBasis } from '../core/screenBasis';
 import { PARK_BOUNDARY, type BoundaryExtent } from '../world/boundary';
 import { busStopOnMap } from './parkMapContent';
+
+/**
+ * **Which way the map is turned on the page.** World metres to the frame's own
+ * `(across, down)` metres and back, and the angle that turn draws at.
+ *
+ * A frame is a turn and nothing else — no scale, no shift — so a length or a
+ * difference of two points goes through it unchanged in size.
+ */
+export interface MapFrame {
+  /** World `(x, z)` to `(across, down)`: across the page left to right, down it top to bottom. */
+  toFrame(x: number, z: number): readonly [number, number];
+  /** `(across, down)` back to world `(x, z)`. */
+  fromFrame(across: number, down: number): readonly [number, number];
+  /**
+   * The canvas angle the world's +X axis is drawn at, in radians (canvas `y`
+   * runs down, so a positive angle turns clockwise as seen). For a shape drawn
+   * square to the world, such as a ride's footprint: `ctx.rotate(turn)`.
+   */
+  readonly turn: number;
+}
+
+/** No turn: world +X across the page, +Z down it. The indoor floor plan, and the map before 16 Dec 2026. */
+export const UNTURNED: MapFrame = {
+  toFrame: (x, z) => [x, z],
+  fromFrame: (across, down) => [across, down],
+  turn: 0,
+};
+
+/**
+ * The frame a camera at compass angle `yaw` (radians) sees the ground in:
+ * across is its right on the screen, down is its up on the screen reversed —
+ * both from {@link screenBasis}, the one owner of "which way is up the screen".
+ * At yaw 0 this is exactly {@link UNTURNED}.
+ */
+export function frameForCameraYaw(yaw: number): MapFrame {
+  const b = screenBasis(yaw);
+  return {
+    toFrame: (x, z) => [x * b.rightX + z * b.rightZ, -(x * b.upX + z * b.upZ)],
+    // The basis is orthonormal, so the way back is its transpose.
+    fromFrame: (across, down) => [across * b.rightX - down * b.upX, across * b.rightZ - down * b.upZ],
+    // World +X lands at (rightX, -upX) on the page.
+    turn: Math.atan2(-b.upX, b.rightX),
+  };
+}
+
+/**
+ * **The park map is turned the way the game looks at the park** (Jim, 16
+ * December 2026, with the map beside the running game: *"the orientation of
+ * the map doesn't match the game, it needs to be rotated to the closest match
+ * to the isometric-ish perspecitve"*). Up on the map is up on the game's
+ * screen, so the castle she can see at the top of her half is at the top of
+ * the map's. Turned only — a flat plan still, one scale both ways, not skewed
+ * into the camera's slant, so a metre is a metre in every direction and the
+ * names stay upright. The park camera's own yaw, `CAMERA_YAW_DEGREES`, read
+ * through `screenBasis` exactly as `IsoCamera` and the steering read it.
+ */
+export const PARK_MAP_FRAME: MapFrame = frameForCameraYaw(CAMERA_YAW_DEGREES * DEG);
+
+/** The park's drawn outline, turned into {@link PARK_MAP_FRAME}. */
+function outlineInFrame(): Polygon {
+  return PARK_BOUNDARY.outline().map(([x, z]) => PARK_MAP_FRAME.toFrame(x, z));
+}
 
 /**
  * **The rectangle the map frames and lets the child pan around** — the park's
@@ -25,14 +90,25 @@ import { busStopOnMap } from './parkMapContent';
  * in a test harness that builds two.
  */
 export function mapFramedExtent(): BoundaryExtent {
-  const { extent } = PARK_BOUNDARY;
-  const bus = busStopOnMap();
-  return {
-    minX: Math.min(extent.minX, bus.x),
-    maxX: Math.max(extent.maxX, bus.x),
-    minZ: Math.min(extent.minZ, bus.z),
-    maxZ: Math.max(extent.maxZ, bus.z),
-  };
+  // **In the map's own frame** ({@link PARK_MAP_FRAME}): `minX`/`maxX` run
+  // across the page and `minZ`/`maxZ` down it. Turned, the park's box is not
+  // `PARK_BOUNDARY.extent` any more, so it is measured off the same outline the
+  // map draws, turned the same way.
+  const [busAcross, busDown] = (() => {
+    const bus = busStopOnMap();
+    return PARK_MAP_FRAME.toFrame(bus.x, bus.z);
+  })();
+  let minX = busAcross;
+  let maxX = busAcross;
+  let minZ = busDown;
+  let maxZ = busDown;
+  for (const [across, down] of outlineInFrame()) {
+    if (across < minX) minX = across;
+    if (across > maxX) maxX = across;
+    if (down < minZ) minZ = down;
+    if (down > maxZ) maxZ = down;
+  }
+  return { minX, maxX, minZ, maxZ };
 }
 
 /**
@@ -74,6 +150,8 @@ export interface MapProjection {
   readonly originPxY: number;
   readonly canvasWidth: number;
   readonly canvasHeight: number;
+  /** The canvas angle world +X is drawn at — {@link MapFrame.turn}. */
+  readonly turn: number;
   /** World (or interior-local) metres -> canvas CSS pixels. */
   toCanvas(x: number, z: number): readonly [number, number];
   /** Canvas CSS pixels -> world (or interior-local) metres. */
@@ -107,6 +185,8 @@ export function frameExtent(
   canvasWidth: number,
   canvasHeight: number,
   margin = MAP_EDGE_MARGIN_M,
+  /** The turn `extent` is measured in; the projection draws through it. */
+  frame: MapFrame = UNTURNED,
 ): MapProjection {
   const minX = extent.minX - margin;
   const maxX = extent.maxX + margin;
@@ -126,14 +206,34 @@ export function frameExtent(
   const originPxX = width / 2 - centreX * scale;
   const originPxY = height / 2 - centreZ * scale;
 
+  return projectionThrough(frame, scale, originPxX, originPxY, width, height);
+}
+
+/**
+ * The one affine map, through a frame: turn, then scale, then shift. Every
+ * projection the map uses is built here, so what is drawn and what a tap
+ * inverts are the same arithmetic.
+ */
+function projectionThrough(
+  frame: MapFrame,
+  scale: number,
+  originPxX: number,
+  originPxY: number,
+  canvasWidth: number,
+  canvasHeight: number,
+): MapProjection {
   return {
     scale,
     originPxX,
     originPxY,
-    canvasWidth: width,
-    canvasHeight: height,
-    toCanvas: (x, z) => [originPxX + x * scale, originPxY + z * scale],
-    toPlane: (px, py) => [(px - originPxX) / scale, (py - originPxY) / scale],
+    canvasWidth,
+    canvasHeight,
+    turn: frame.turn,
+    toCanvas: (x, z) => {
+      const [across, down] = frame.toFrame(x, z);
+      return [originPxX + across * scale, originPxY + down * scale];
+    },
+    toPlane: (px, py) => frame.fromFrame((px - originPxX) / scale, (py - originPxY) / scale),
   };
 }
 
@@ -158,7 +258,7 @@ export function frameExtent(
 export interface MapView {
   /** 1 = whole park. Clamped to [{@link MAP_MIN_ZOOM}, {@link MAP_MAX_ZOOM}]. */
   readonly zoom: number;
-  /** The world point held at the centre of the canvas. */
+  /** The world point held at the centre of the canvas — world metres, not the map's turned frame. */
   readonly centreX: number;
   readonly centreZ: number;
 }
@@ -180,7 +280,7 @@ export const MAP_MAX_ZOOM = 4;
 
 /** The default view: the whole park, centred as #334 framed it. */
 export function defaultMapView(canvasWidth: number, canvasHeight: number): MapView {
-  const base = frameExtent(mapFramedExtent(), canvasWidth, canvasHeight);
+  const base = outdoorParkMapProjection(canvasWidth, canvasHeight);
   const [centreX, centreZ] = base.toPlane(base.canvasWidth / 2, base.canvasHeight / 2);
   return { zoom: MAP_MIN_ZOOM, centreX, centreZ };
 }
@@ -201,7 +301,10 @@ export function clampMapView(
   canvasWidth: number,
   canvasHeight: number,
 ): MapView {
-  const base = frameExtent(mapFramedExtent(), canvasWidth, canvasHeight);
+  // All of this is worked in the map's turned frame — across and down the
+  // page — where the canvas is a plain rectangle; the view's centre goes in
+  // and comes out in world metres.
+  const base = outdoorParkMapProjection(canvasWidth, canvasHeight);
   const zoom = Math.min(MAP_MAX_ZOOM, Math.max(MAP_MIN_ZOOM, view.zoom));
 
   // **The park, not the framing.** This used to clamp against the world
@@ -247,12 +350,9 @@ export function clampMapView(
   // (`PARK_BOUNDARY.outline()`, the same polygon `ParkMap` fills). A window
   // centred on park always has park under its middle, whatever the seed.
   const box: CentreBox = { minX: boxMinX, maxX: boxMaxX, minZ: boxMinZ, maxZ: boxMaxZ };
-  const [centreX, centreZ] = nearestCentreOnPark(
-    view.centreX,
-    view.centreZ,
-    box,
-    PARK_BOUNDARY.outline(),
-  );
+  const [wantAcross, wantDown] = PARK_MAP_FRAME.toFrame(view.centreX, view.centreZ);
+  const [across, down] = nearestCentreOnPark(wantAcross, wantDown, box, outlineInFrame());
+  const [centreX, centreZ] = PARK_MAP_FRAME.fromFrame(across, down);
   return { zoom, centreX, centreZ };
 }
 
@@ -416,11 +516,14 @@ export function pannedBy(
   canvasHeight: number,
 ): MapView {
   const projection = outdoorParkMapProjection(canvasWidth, canvasHeight, view);
+  // The drag is across and down the turned page; a frame is a turn alone, so
+  // the same turn takes the move back into world metres.
+  const [dx, dz] = PARK_MAP_FRAME.fromFrame(-dxPx / projection.scale, -dyPx / projection.scale);
   return clampMapView(
     {
       zoom: view.zoom,
-      centreX: view.centreX - dxPx / projection.scale,
-      centreZ: view.centreZ - dyPx / projection.scale,
+      centreX: view.centreX + dx,
+      centreZ: view.centreZ + dz,
     },
     canvasWidth,
     canvasHeight,
@@ -449,20 +552,17 @@ export function zoomedAboutPoint(
 ): MapView {
   const before = outdoorParkMapProjection(canvasWidth, canvasHeight, view);
   const [worldX, worldZ] = before.toPlane(focalPxX, focalPxY);
+  const [focalAcross, focalDown] = PARK_MAP_FRAME.toFrame(worldX, worldZ);
 
-  const base = frameExtent(mapFramedExtent(), canvasWidth, canvasHeight);
+  const base = outdoorParkMapProjection(canvasWidth, canvasHeight);
   const zoom = Math.min(MAP_MAX_ZOOM, Math.max(MAP_MIN_ZOOM, nextZoom));
   const scale = base.scale * zoom;
 
-  return clampMapView(
-    {
-      zoom,
-      centreX: worldX + (base.canvasWidth / 2 - focalPxX) / scale,
-      centreZ: worldZ + (base.canvasHeight / 2 - focalPxY) / scale,
-    },
-    canvasWidth,
-    canvasHeight,
+  const [centreX, centreZ] = PARK_MAP_FRAME.fromFrame(
+    focalAcross + (base.canvasWidth / 2 - focalPxX) / scale,
+    focalDown + (base.canvasHeight / 2 - focalPxY) / scale,
   );
+  return clampMapView({ zoom, centreX, centreZ }, canvasWidth, canvasHeight);
 }
 
 /**
@@ -485,27 +585,20 @@ export function outdoorParkMapProjection(
   canvasHeight: number,
   view?: MapView,
 ): MapProjection {
-  const base = frameExtent(mapFramedExtent(), canvasWidth, canvasHeight);
+  const base = frameExtent(mapFramedExtent(), canvasWidth, canvasHeight, MAP_EDGE_MARGIN_M, PARK_MAP_FRAME);
   if (!view) return base;
 
   // Zoom and pan reach the transform *only* here, and only by multiplying the
-  // scale and re-centring the origin. Same one-line affine map as before, same
+  // scale and re-centring the origin. Same one affine map as before, same
   // `toCanvas`/`toPlane` pair derived from it — so a tap still inverts exactly
   // what was drawn, at any zoom. See the note on `MapView`.
   const { zoom, centreX, centreZ } = clampMapView(view, canvasWidth, canvasHeight);
   const scale = base.scale * zoom;
-  const originPxX = base.canvasWidth / 2 - centreX * scale;
-  const originPxY = base.canvasHeight / 2 - centreZ * scale;
+  const [centreAcross, centreDown] = PARK_MAP_FRAME.toFrame(centreX, centreZ);
+  const originPxX = base.canvasWidth / 2 - centreAcross * scale;
+  const originPxY = base.canvasHeight / 2 - centreDown * scale;
 
-  return {
-    scale,
-    originPxX,
-    originPxY,
-    canvasWidth: base.canvasWidth,
-    canvasHeight: base.canvasHeight,
-    toCanvas: (x, z) => [originPxX + x * scale, originPxY + z * scale],
-    toPlane: (px, py) => [(px - originPxX) / scale, (py - originPxY) / scale],
-  };
+  return projectionThrough(PARK_MAP_FRAME, scale, originPxX, originPxY, base.canvasWidth, base.canvasHeight);
 }
 
 /**

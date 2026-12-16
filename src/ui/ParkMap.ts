@@ -67,7 +67,8 @@ import type { LeavableBuilding, WayOut } from '../world/wayOut';
  * view — the castle's floor plan, a floor at a time — and nothing in any other
  * building; a pick on the park from a hotel room walked nowhere.
  *
- * Tapping a reachable spot closes the map and sends the character there through
+ * Tapping a reachable spot sends the character there, the map staying open
+ * beside her (Jim, 16 December 2026), through
  * `TapNavigator.navigateTo` — the same walk everything else in the game uses,
  * not a second movement system. From inside a building she is first taken out
  * through its own front door (`ParkMapDeps.leaveBuilding`: the door's own
@@ -780,9 +781,12 @@ export class ParkMap {
       this.showRefusal(clientX, clientY, "Can't walk there!");
       return;
     }
+    // **The map stays open** (Jim, 16 December 2026: *"clicking on the map
+    // shouldn't close it any more"*). It sits beside the park now, so she
+    // watches herself set off in one half and her marker move in the other.
+    // ✕, Y, M and Esc/B shut it, and so does going into a building (`update`).
     if (!from.inside) {
       this.picks += 1;
-      this.close();
       go();
       return;
     }
@@ -798,7 +802,6 @@ export class ParkMap {
       return;
     }
     this.picks = pick;
-    this.close();
   }
 
   /**
@@ -1101,11 +1104,18 @@ export class ParkMap {
       if (anchor.footprint.kind === 'circle') {
         ctx.ellipse(ax, ay, anchor.footprint.radius * this.scale, anchor.footprint.radius * this.scale, 0, 0, Math.PI * 2);
       } else {
+        // Square to the world, so turned with the map (`MapProjection.turn`):
+        // the patch stays under the ground the ride stands on, and under the
+        // finger `onBuildingGround` measures in world metres.
         const halfW = anchor.footprint.halfX * this.scale;
         const halfH = anchor.footprint.halfZ * this.scale;
         const radius = Math.min(halfW, halfH) * 0.35;
-        if (ctx.roundRect) ctx.roundRect(ax - halfW, ay - halfH, halfW * 2, halfH * 2, radius);
-        else ctx.rect(ax - halfW, ay - halfH, halfW * 2, halfH * 2);
+        ctx.save();
+        ctx.translate(ax, ay);
+        ctx.rotate(this.projection.turn);
+        if (ctx.roundRect) ctx.roundRect(-halfW, -halfH, halfW * 2, halfH * 2, radius);
+        else ctx.rect(-halfW, -halfH, halfW * 2, halfH * 2);
+        ctx.restore();
       }
       ctx.fill();
     }
@@ -1547,20 +1557,25 @@ export class ParkMap {
   private drawPlayerMarker(planeX: number, planeZ: number, facing: number): void {
     const [px, py] = this.planeToCanvas(planeX, planeZ);
     // Forward on the ground plane, matching the (sin, cos) convention every
-    // yaw in this game uses (see `anchors.ts`'s `signYaw` doc).
-    const dx = Math.sin(facing);
-    const dz = Math.cos(facing);
+    // yaw in this game uses (see `anchors.ts`'s `signYaw` doc) — and then onto
+    // the page through the projection, a metre ahead of her, so it turns with
+    // the map. `(dx, dz)` is that direction on the canvas, unit length.
+    const [aheadX, aheadY] = this.planeToCanvas(planeX + Math.sin(facing), planeZ + Math.cos(facing));
+    const ahead = Math.hypot(aheadX - px, aheadY - py) || 1;
+    const dx = (aheadX - px) / ahead;
+    const dz = (aheadY - py) / ahead;
 
     const ctx = this.ctx;
     ctx.save();
     ctx.translate(px, py);
 
-    // A little cone of facing, so which way she is looking reads at a glance.
-    const coneAngle = Math.atan2(dx, dz);
+    // A little cone of facing, so which way she is looking reads at a glance:
+    // centred on the beak's own direction.
+    const coneAngle = Math.atan2(dz, dx);
     ctx.fillStyle = 'rgba(255, 143, 192, 0.35)';
     ctx.beginPath();
     ctx.moveTo(0, 0);
-    ctx.arc(0, 0, 24, coneAngle - Math.PI / 2 - 0.5, coneAngle - Math.PI / 2 + 0.5);
+    ctx.arc(0, 0, 24, coneAngle - 0.5, coneAngle + 0.5);
     ctx.closePath();
     ctx.fill();
 

@@ -73,6 +73,9 @@
  *      save would record the garden;
  *    - every one of her companions out of her backpack is beside her, in the
  *      park;
+ *    - the map is **still open** beside her (Jim, 16 Dec 2026: *"clicking on
+ *      the map shouldn't close it any more"*; only going into a building
+ *      shuts it, and she has just come out of one);
  * 5. one held frame later (`World.update` runs on a drawn frame), **the
  *    interior is undrawn** — no root of any building in the scene graph
  *    (`DrawnSpaces.census`) — and the park is;
@@ -847,8 +850,15 @@ async function eachBuildingTappedFromThePark(page: Page): Promise<void> {
         fail(`from the park: could not tap ${where}: ${after.problem}`);
         continue;
       }
-      if (after.map) {
-        fail(`from the park: a tap on ${where} was refused ("${after.refusal ?? ''}") — it should walk her to the door`);
+      // A refusal is its chip. The map stays open after a pick as well now
+      // (Jim, 16 Dec 2026: "clicking on the map shouldn't close it any more"),
+      // so whether it shut says nothing about whether the tap was taken.
+      if (after.refusal !== null) {
+        fail(`from the park: a tap on ${where} was refused ("${after.refusal}") — it should walk her to the door`);
+        continue;
+      }
+      if (!after.map) {
+        fail(`from the park: a tap on ${where} shut the map — a pick leaves it open`);
         continue;
       }
       const off = Math.hypot(after.tx - sweep.out.x, after.tz - sweep.out.z);
@@ -1110,7 +1120,7 @@ async function visitCase(park: Park, visit: Case): Promise<void> {
     if (!tapped.refusal) fail(`${visit.name}: no refusal was shown for a tap on the castle she is in`);
     if (refused.wiping || refused.changing) fail(`${visit.name}: the tap on her own castle started a change of space`);
     if (after.space !== visit.space) fail(`${visit.name}: the tap on her own castle moved her to ${after.space}`);
-    if (!after.map) fail(`${visit.name}: the map closed, as if the tap were taken`);
+    if (!after.map) fail(`${visit.name}: the map closed on a refused tap`);
     if (after.map) {
       await page.keyboard.press('KeyM');
       await page.waitForFunction(() => !(window as unknown as { game: Any }).game.parkMap.isOpen, undefined, { timeout: 10_000 });
@@ -1132,7 +1142,8 @@ async function visitCase(park: Park, visit: Case): Promise<void> {
     const second = await page.evaluate(() => (window as unknown as Any).__secondPick as { wiping: boolean; navigating: boolean; map: boolean });
     // The control: the second pick must land while the first is still held.
     if (!second.wiping) fail(`${visit.name}: the second pick landed after the iris had opened, so "the later pick wins" asserts nothing`);
-    if (!second.navigating || second.map) fail(`${visit.name}: the second pick, from the park, was not taken (walking ${second.navigating}, map open ${second.map})`);
+    if (!second.navigating) fail(`${visit.name}: the second pick, from the park, was not taken (walking ${second.navigating}, map open ${second.map})`);
+    if (!second.map) fail(`${visit.name}: the second pick shut the map — a pick leaves it open`);
   }
   const programsBefore = await page.evaluate(() => (window as unknown as { game: Any }).game.engine.renderer.info.programs?.length ?? 0);
   try {
@@ -1219,7 +1230,10 @@ async function visitCase(park: Park, visit: Case): Promise<void> {
   if (landed.space !== 'garden') fail(`${visit.name}: out of the door she is in ${landed.space}, not the park`);
   if (!landed.parkBounds) fail(`${visit.name}: the play bounds are not the park's own — the space switch did not happen`);
   if (landed.saved !== 'garden') fail(`${visit.name}: the save would record ${String(landed.saved)}, not the park`);
-  if (landed.mapOpen) fail(`${visit.name}: the map is still open`);
+  // Out of the door and in the park, the map she picked on is still beside
+  // her (Jim, 16 Dec 2026: a pick no longer shuts it; leaving a building does
+  // not either — only going into one does).
+  if (!landed.mapOpen) fail(`${visit.name}: the map shut on the pick or on the way out — it stays open`);
   const strays = landed.pets.filter((pet: { d: number; space: string }) => pet.d > PET_WITHIN || pet.space !== 'garden');
   // Against the count she started with, not just the ones still drawn: a pet
   // left behind and hidden would otherwise drop out of the count, not fail it.
