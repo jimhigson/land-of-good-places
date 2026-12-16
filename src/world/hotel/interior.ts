@@ -129,6 +129,7 @@ import {
   sunburst,
   trellisArch,
   trellisArchTimber,
+  walkInWardrobe,
 } from './dressing';
 import { hotelResidents } from './HotelGuests';
 import { measureTop, type PropPart } from '../measuredTop';
@@ -179,8 +180,12 @@ import {
   mezzanineHidesPoint,
   type SuitePartition,
   type WallSide,
+  SUITE_WARDROBE_STAND,
+  suiteWardrobeBand,
+  wardrobeFootprint,
 } from './layout';
 import {
+  bandContains,
   bandWalkedThrough,
   distanceToBand,
   TAP_FINGER_METRES,
@@ -195,6 +200,9 @@ import { loadHotelInsideKit } from '../../art/models/hotelInsideKit';
 
 /** What a bedside table's solids say they are (`Physics.infoOf`), so a measure reports the kind by name. */
 export const BEDSIDE_KIND = 'hotel bedside table';
+
+/** What her walk-in wardrobe's solids say they are (`Physics.infoOf`) — see `layout.ts`'s `SUITE_WARDROBE`. */
+export const WARDROBE_KIND = 'hotel wardrobe';
 
 /**
  * How long the room's light and the sleep glyphs take to fade in or out at
@@ -1204,6 +1212,11 @@ export class HotelInterior {
   private readonly cine: HotelCinematic;
   /** Set by `Game`; the seam that hands a camera to `Game.cameraOverride`. */
   onCinematic: ((camera: PerspectiveCamera | null) => void) | null = null;
+  /**
+   * Set by `Game`: she has just walked into her wardrobe — open her clothes
+   * (`Game.openWardrobe`). See {@link checkWardrobe}.
+   */
+  onWardrobe: (() => void) | null = null;
   /** Whether the override is currently ours, so the seam is told only on a change. */
   private cineOn = false;
   /**
@@ -2213,7 +2226,10 @@ export class HotelInterior {
       return;
     }
 
-    if (!this.spaces.isChanging && !player.riding) this.checkDoorways(player);
+    if (!this.spaces.isChanging && !player.riding) {
+      this.checkDoorways(player);
+      this.checkWardrobe(player);
+    }
 
     // Nobody falls out of the world. Every doorway is a portal or a wall, but
     // the proof is a backstop rather than an audit of doorways: anything that
@@ -2312,6 +2328,50 @@ export class HotelInterior {
     if (room === SUITE && walkedThrough('corridor-door')) {
       this.spaces.changeTo(() => this.stepThroughDoor(CORRIDOR, CORRIDOR_SUITE_LANDING));
     }
+  }
+
+  /**
+   * **Did she just walk into her wardrobe?** The same question every doorway
+   * here asks — the line she walked this frame, against the band
+   * (`bandWalkedThrough`, so a long stride cannot step over it) — and one more:
+   * that she was **outside** it a frame ago. Walking in is what opens her
+   * clothes; standing in it is not, so a save restored inside it, or a deep
+   * link that stands her there, does not open it until she walks out and in.
+   */
+  private checkWardrobe(player: Player): void {
+    if (!this.inside || this.currentRoom() !== SUITE || !this.onWardrobe) return;
+    const band = suiteWardrobeBand();
+    const from = player.previousPosition;
+    if (bandContains(band, from.x, from.z)) return;
+    if (bandWalkedThrough(band, player)) this.onWardrobe();
+  }
+
+  /**
+   * **Out of the wardrobe, in her new clothes**: stood on the floor between
+   * its open doors, facing the room ({@link SUITE_WARDROBE_STAND}) — where
+   * `Game.openWardrobe`'s "All done!" leaves her. Does nothing unless she is in
+   * the suite.
+   */
+  stepOutOfWardrobe(): void {
+    const player = this.player;
+    if (!player || !this.inside || this.currentRoom() !== SUITE) return;
+    const stand = SUITE_WARDROBE_STAND;
+    player.teleportTo(SUITE.originX + stand.x, 0, SUITE.originZ + stand.z, stand.facing);
+    this.controls.snapCamera();
+  }
+
+  /**
+   * The `/hotel-wardrobe` deep link: in her bedroom, a step in front of her
+   * wardrobe, **facing it** — {@link SUITE_WARDROBE_STAND} turned round. One
+   * step forward and she is in.
+   */
+  enterWardrobeFront(): void {
+    const player = this.player;
+    if (!player) return;
+    this.inside = true;
+    this.hotelRoot.visible = true;
+    const stand = SUITE_WARDROBE_STAND;
+    player.teleportTo(SUITE.originX + stand.x, 0, SUITE.originZ + stand.z, stand.facing + Math.PI);
   }
 
   enterLobby(): void {
@@ -4783,6 +4843,22 @@ export class HotelInterior {
         what: BEDSIDE_KIND,
       });
     }
+
+    // **Her walk-in wardrobe**, in her own bedroom (Jim, 16 Dec 2026) — solid
+    // as it is drawn, every panel, door, garment and hat of it, round an
+    // empty floor she walks into. Where it stands is `layout.ts`'s
+    // (`SUITE_WARDROBE`), because the pet beds keep clear of it.
+    const wardrobe = walkInWardrobe();
+    const wardrobeFoot = wardrobeFootprint();
+    this.props.place(shell, SUITE, wardrobe.model, {
+      x: (wardrobeFoot.minX + wardrobeFoot.maxX) / 2,
+      z: (wardrobeFoot.minZ + wardrobeFoot.maxZ) / 2,
+      halfX: (wardrobeFoot.maxX - wardrobeFoot.minX) / 2,
+      halfZ: (wardrobeFoot.maxZ - wardrobeFoot.minZ) / 2,
+      top: wardrobe.top,
+      drawn: wardrobe.solids,
+      what: WARDROBE_KIND,
+    });
 
     // **A pet bed for each pet she owns**, in the middle bedroom — Eleri's
     // own brief for the bed (one shared four-poster, occupied), grown by

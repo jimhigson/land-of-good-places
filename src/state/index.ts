@@ -8,6 +8,7 @@ export {
   wearableSlot,
   type Acquisition,
   type CharacterCreationChoice,
+  type ClothesChoice,
   type PurchaseSpec,
 } from './store';
 export { shopWords, type ShopWords } from './wording';

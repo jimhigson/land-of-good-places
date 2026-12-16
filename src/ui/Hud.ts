@@ -56,7 +56,6 @@ export class Hud {
   private padConnected = false;
   private padPillTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly debugPill: HTMLElement;
-  private readonly lookButton: HTMLButtonElement;
   private readonly nextDayButton: HTMLButtonElement;
   private readonly promptPill: HTMLElement;
   private readonly hintToggle: HTMLButtonElement;
@@ -65,10 +64,7 @@ export class Hud {
   private readonly unsubscribe: () => void;
   private fps = 60;
   private menuOpen = false;
-  private lookHandler: (() => void) | null = null;
   private nextDayHandler: (() => void) | null = null;
-  /** See {@link setLookAvailable}. Starts true: she spawns on her own feet. */
-  private lookAvailable = true;
   /** See {@link setMenuAvailable}. Starts true: she spawns on her own feet. */
   private menuAvailable = true;
   private promptText: string | null = null;
@@ -123,28 +119,16 @@ export class Hud {
     this.parkPill = pill('pill pill--park');
     this.moneyPill = pill('pill pill--money');
 
-    // "Change how I look" — reopens the character creator over the running
-    // park. Requested directly, mid-session, on 31 July 2026: a child picks a
-    // hairdo once at the very start and has no way back to that screen ever
-    // again otherwise. The handler is injected, because the HUD still knows
-    // nothing about the game — the HUD still knows nothing about the game, only
-    // that something wants to hear about a tap.
-    this.lookButton = document.createElement('button');
-    this.lookButton.type = 'button';
-    this.lookButton.className = 'pill pill--look';
-    this.lookButton.setAttribute('aria-label', 'Change how I look');
-    this.lookButton.innerHTML = '<span class="emoji">🪞</span><span>Look</span>';
-    this.lookButton.addEventListener('click', () => {
-      this.lookButton.blur();
-      this.lookHandler?.();
-    });
+    // There is no "Look" pill any more. Jim, 16 Dec 2026: *"I want the 'look'
+    // menu item removing from the menu, and instead should be a
+    // walk-in-wardrobe in the player's room"* — her clothes are changed by
+    // walking into the wardrobe in her hotel bedroom (`Game.openWardrobe`).
 
     // "Next day" — a way out of anywhere (Jim, 17 Oct 2026: *"a 'manual
     // rescue' feature like in the menu an option that says 'next day' and then
     // you wake up in the hotel bed"*). Wherever she is and whatever she is
     // stuck in, it is tomorrow morning and she wakes up in her own bed. The
-    // handler is injected like the "Look" pill's: the HUD knows nothing about
-    // beds.
+    // handler is injected: the HUD knows nothing about beds.
     this.nextDayButton = document.createElement('button');
     this.nextDayButton.type = 'button';
     this.nextDayButton.className = 'pill pill--next-day';
@@ -179,7 +163,6 @@ export class Hud {
     this.menuItems.append(
       this.parkPill,
       this.moneyPill,
-      this.lookButton,
       this.nextDayButton,
       this.hintToggle,
     );
@@ -247,37 +230,9 @@ export class Hud {
     this.moneyPill.after(pill);
   }
 
-  /** Who to tell when the "Look" pill is pressed. */
-  setLookHandler(handler: () => void): void {
-    this.lookHandler = handler;
-  }
-
   /** Who to tell when the "Next day" pill is pressed. */
   setNextDayHandler(handler: () => void): void {
     this.nextDayHandler = handler;
-  }
-
-  /**
-   * Whether the "Look" pill is offered at all — hidden outright while she is
-   * on a ride or up a tree, the same way the money pill is hidden in normal
-   * mode rather than greyed out.
-   *
-   * Changing her look rebuilds the player's model in place
-   * (`Player.replaceModel`), and a ride or a climb has already written state
-   * onto the model she is *currently* wearing: `RailRace` scales it up on
-   * boarding, and `TreeClimbing` holds a list of the very body parts it hid to
-   * leave only her head showing through the leaves. A brand-new model has
-   * neither, so it would ride at the wrong size or pop its whole body out of
-   * the canopy. Offering the pill only when she is on her own two feet is far
-   * cheaper, and far harder to get wrong later, than teaching every ride to
-   * re-apply itself to a model that changed underneath it.
-   *
-   * Called every frame, so it short-circuits when nothing has changed.
-   */
-  setLookAvailable(available: boolean): void {
-    if (this.lookAvailable === available) return;
-    this.lookAvailable = available;
-    this.lookButton.style.display = available ? '' : 'none';
   }
 
   /**
@@ -305,14 +260,14 @@ export class Hud {
    * is that its pill is no longer sitting there pressable and inert: a button
    * that does nothing when a six-year-old presses it reads as the game being
    * broken. So it hides rather than greys out — the same choice the money
-   * pill and the "Look" pill already make.
+   * pill already makes.
    *
    * An open menu is **closed** on the way in, before it is hidden. `menuOpen`
    * left true behind a hidden element is a drawer sitting open on the frame
    * the ride ends, which is not what "the ride is over" should look like.
    *
    * Called every frame from `Game.tick`, so it short-circuits when nothing has
-   * changed — same shape as {@link setLookAvailable}, and for the same reason:
+   * changed, for the reason every per-frame setter here does:
    * re-asserting a derived fact every frame is what stops it drifting.
    */
   setMenuAvailable(available: boolean): void {

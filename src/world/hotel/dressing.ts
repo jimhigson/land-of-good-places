@@ -25,7 +25,14 @@ import { ART } from '../../art/style/artPalette';
 import { Rng, TAU } from '../../core/mathUtils';
 import { addOutline, decal, solid, toonMaterial } from '../../art/style/materials';
 import { BED_MATTRESS_TOP } from '../../art/models/hotelAssets';
-import { BEDSIDE_TABLE_HALF_X, BEDSIDE_TABLE_HALF_Z } from './layout';
+import {
+  BEDSIDE_TABLE_HALF_X,
+  BEDSIDE_TABLE_HALF_Z,
+  SUITE_WARDROBE,
+  SUITE_WARDROBE_DOOR_REACH,
+  SUITE_WARDROBE_FRONT_Z,
+  wardrobeFootprint,
+} from './layout';
 
 
 /**
@@ -1613,4 +1620,126 @@ export function bedsideTable(): { readonly model: Group; readonly solids: readon
   lamp.position.y = 0.82;
   group.add(lamp);
   return { model: group, solids: [box, stem, lamp] };
+}
+
+/**
+ * **Her walk-in wardrobe** (`layout.ts`'s {@link SUITE_WARDROBE}, which owns
+ * every number): a tall cream cabinet with a lilac inside, its two doors swung
+ * wide open, a rail of clothes along the back, a shelf of hats over them, shoes
+ * under them, a mirror inside the left door and a rainbow along its top. Open
+ * to +Z, like every prop here; its origin is the middle of
+ * `wardrobeFootprint()` (doors included), which is where `dressSuite` stands
+ * it, so the footprint it is placed with is the one it is drawn in.
+ *
+ * Returns the meshes it is solid as (`PropPlan.drawn`) — **every one she can
+ * see, inside and out**: the panels, the roof, both doors and their knobs, the
+ * rail, each garment, the shelf and its hats, the shoes and the crystal on top.
+ * Only the flat appliqués (the mirror, the rainbow trim) are not, as on every
+ * prop. The inside between the panels is empty floor on purpose: it is where
+ * she walks in.
+ */
+export function walkInWardrobe(): { readonly model: Group; readonly solids: readonly Mesh[]; readonly top: number } {
+  const w = SUITE_WARDROBE;
+  const foot = wardrobeFootprint();
+  // Everything below is drawn about the footprint's middle.
+  const ox = (foot.minX + foot.maxX) / 2;
+  const oz = (foot.minZ + foot.maxZ) / 2;
+  const back = w.backZ - oz;
+  const front = SUITE_WARDROBE_FRONT_Z - oz;
+  const halfW = w.width / 2;
+  const inside = halfW - w.panel;
+  const under = w.height - w.panel;
+  const centreX = w.x - ox;
+
+  const group = new Group();
+  group.name = 'hotel.wardrobe';
+  const solids: Mesh[] = [];
+  const body = toonMaterial(PALETTE.blossomWhite);
+  const lining = toonMaterial(PALETTE.markerLilac);
+  const doorPaint = toonMaterial(PALETTE.markerPink);
+
+  const part = (name: string, geometry: BoxGeometry | CylinderGeometry | ConeGeometry, material: ReturnType<typeof toonMaterial>, x: number, y: number, z: number, outline = 0): Mesh => {
+    const mesh = solid(new Mesh(geometry, material));
+    mesh.name = `hotel.wardrobe.${name}`;
+    mesh.position.set(centreX + x, y, z);
+    if (outline > 0) addOutline(mesh, outline);
+    group.add(mesh);
+    solids.push(mesh);
+    return mesh;
+  };
+
+  // The carcass: two sides the full depth, the back between them, the roof over all three.
+  for (const side of [-1, 1] as const) {
+    part(side < 0 ? 'side-left' : 'side-right', new BoxGeometry(w.panel, under, w.depth), body, side * (halfW - w.panel / 2), under / 2, (back + front) / 2, 0.022);
+  }
+  part('back', new BoxGeometry(inside * 2, under, w.panel), lining, 0, under / 2, back + w.panel / 2);
+  part('roof', new BoxGeometry(w.width, w.panel, w.depth), body, 0, w.height - w.panel / 2, (back + front) / 2, 0.022);
+
+  // The doors, swung open square to the front, hinged at its two corners.
+  const doorHeight = under - 0.06;
+  for (const side of [-1, 1] as const) {
+    const name = side < 0 ? 'door-left' : 'door-right';
+    part(name, new BoxGeometry(w.door, doorHeight, SUITE_WARDROBE_DOOR_REACH), doorPaint, side * (halfW - w.door / 2), 0.03 + doorHeight / 2, front + SUITE_WARDROBE_DOOR_REACH / 2, 0.02);
+    // A knob on the face that looks into the opening, near the door's free edge.
+    const knob = glowCrystal(PALETTE.markerLemon, 0.06);
+    knob.name = `hotel.wardrobe.${name}.knob`;
+    knob.position.set(centreX + side * (halfW - w.door - 0.06), 1.15, front + SUITE_WARDROBE_DOOR_REACH - 0.14);
+    group.add(knob);
+    solids.push(knob);
+  }
+
+  // A mirror on the inside of the left door — the face the camera sees.
+  const mirror = decal(new Mesh(new BoxGeometry(0.02, 1.2, 0.6), toonMaterial(0xdff3ff, { emissive: 0xdff3ff, emissiveIntensity: 0.25 })));
+  mirror.name = 'hotel.wardrobe.mirror';
+  mirror.position.set(centreX - halfW + w.door + 0.01, 1.45, front + SUITE_WARDROBE_DOOR_REACH / 2);
+  group.add(mirror);
+  const gleam = decal(new Mesh(new BoxGeometry(0.02, 0.5, 0.06), toonMaterial(0xffffff, { emissive: 0xffffff, emissiveIntensity: 0.6 })));
+  gleam.position.set(centreX - halfW + w.door + 0.025, 1.6, front + SUITE_WARDROBE_DOOR_REACH / 2 - 0.15);
+  gleam.rotation.x = 0.5;
+  group.add(gleam);
+
+  // The rainbow along the top of its front, a band per colour of the suite's rainbow.
+  const bands = ART.rainbow.length;
+  const bandHeight = (w.panel + 0.12) / bands;
+  ART.rainbow.forEach((colour, index) => {
+    const stripe = decal(new Mesh(new BoxGeometry(w.width - 0.02, bandHeight, 0.02), toonMaterial(colour)));
+    stripe.position.set(centreX, w.height - (index + 0.5) * bandHeight, front + 0.012);
+    group.add(stripe);
+  });
+
+  // The rail of clothes along the back: shirts and dresses in the rainbow.
+  const railZ = back + w.panel + w.rail / 2;
+  part('rail', new BoxGeometry(inside * 2, 0.05, 0.05), toonMaterial(PALETTE.liftFrame), 0, 2.2, railZ);
+  const hangAt = [-0.75, -0.25, 0.25, 0.75];
+  hangAt.forEach((x, index) => {
+    const colour = ART.rainbow[(index * 2 + 1) % bands] ?? PALETTE.markerSky;
+    const cloth = toonMaterial(colour);
+    if (index % 2 === 0) {
+      part(`shirt-${index}`, new BoxGeometry(0.44, 0.16, 0.32), cloth, x, 2.08, railZ, 0.014);
+      part(`shirt-${index}-body`, new BoxGeometry(0.32, 0.6, 0.3), cloth, x, 1.7, railZ, 0.014);
+    } else {
+      // A dress: a cone, tip at the hanger, skirt out at the hem.
+      part(`dress-${index}`, new ConeGeometry(0.22, 1.0, 10), cloth, x, 1.66, railZ, 0.014);
+    }
+  });
+
+  // A shelf of hats over the rail, and two pairs of shoes under the clothes.
+  part('shelf', new BoxGeometry(inside * 2, 0.05, w.rail - 0.04), body, 0, 2.42, back + w.panel + (w.rail - 0.04) / 2);
+  part('hat-top', new CylinderGeometry(0.12, 0.12, 0.2, 12), toonMaterial(PALETTE.markerSky), -0.5, 2.545, railZ, 0.012);
+  part('hat-top-brim', new CylinderGeometry(0.2, 0.2, 0.03, 14), toonMaterial(PALETTE.markerSky), -0.5, 2.46, railZ);
+  part('hat-party', new ConeGeometry(0.14, 0.24, 10), toonMaterial(PALETTE.markerMint), 0.5, 2.565, railZ, 0.012);
+  for (const [x, colour] of [[-0.45, PALETTE.markerPink], [0.35, PALETTE.markerLemon]] as const) {
+    for (const offset of [-0.08, 0.08]) {
+      part(`shoe-${x}-${offset}`, new BoxGeometry(0.12, 0.1, 0.26), toonMaterial(colour), x + offset, 0.05, railZ);
+    }
+  }
+
+  // A crystal on top, like the tower's own: this one is hers.
+  const crown = glowCrystal(PALETTE.markerPink, 0.2);
+  crown.name = 'hotel.wardrobe.crown';
+  crown.position.set(centreX, w.height + 0.2, (back + front) / 2);
+  group.add(crown);
+  solids.push(crown);
+
+  return { model: group, solids, top: w.height + 0.4 };
 }

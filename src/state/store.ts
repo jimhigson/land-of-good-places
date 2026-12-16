@@ -109,6 +109,20 @@ export interface CharacterCreationChoice {
   readonly pet: PurchaseSpec;
 }
 
+/**
+ * **What the wardrobe changes: her clothes, and nothing that is her.** Jim,
+ * 16 Dec 2026: *"a walk-in-wardrobe in the player's room where they can change
+ * their clothes (but not skin colour, pet, etc)"*. The fields of
+ * {@link CharacterCreationChoice} that she wears — picked out of it by name, so
+ * a field added to the creator is not a clothing field until somebody says so
+ * here. Her name, skin, hair, eyes and pet are not in it, so
+ * {@link GameStore.changeClothes} cannot touch them.
+ */
+export type ClothesChoice = Pick<
+  CharacterCreationChoice,
+  'outfitColour' | 'outfitArmsColour' | 'shoeKind' | 'shoeColour' | 'glassesKind' | 'backpackKind' | 'backpackColour' | 'hat'
+>;
+
 type Listener = (state: GameState) => void;
 
 /** The one refusal, shared — it carries no data, so it never needs allocating. */
@@ -339,6 +353,27 @@ class GameStore {
     }
     this.grantFreeOnce(choice.pet, false);
 
+    this.notify();
+  }
+
+  /**
+   * **The wardrobe's "All done!"** — {@link ClothesChoice} and nothing else:
+   * what {@link completeCharacterCreation} does to her clothes and her hat,
+   * without the name, the body or the pet. The hat is granted once and worn
+   * exactly as the creator grants it ({@link grantFreeOnce}, {@link setWornHat}),
+   * so a hat tried on in the wardrobe is the same hat in the Cute-o-dex.
+   */
+  changeClothes(choice: ClothesChoice): void {
+    const player = this.state.player;
+    player.outfitColour = choice.outfitColour;
+    player.outfitArmsColour = choice.outfitArmsColour;
+    player.shoeKind = choice.shoeKind;
+    player.shoeColour = choice.shoeColour;
+    player.glassesKind = choice.glassesKind;
+    player.backpackKind = choice.backpackKind;
+    player.backpackColour = choice.backpackColour;
+    if (choice.hat) this.setWornHat(this.grantFreeOnce(choice.hat, true).uid);
+    else this.setWornHat(null);
     this.notify();
   }
 

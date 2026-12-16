@@ -4,7 +4,7 @@ import { PLAYER_DEFAULT_NAME } from '../core/constants';
 import { KID_EYE_COLOURS, KID_SKIN_TONES } from '../art/models/kid';
 import { itemsForShop, shopItem, type ShopItem } from '../world/building/shops/catalogue';
 import { gameStore } from '../state';
-import type { BackpackKind, CharacterCreationChoice, GlassesKind, HairStyle, PlayerState, ShoeKind } from '../state';
+import type { BackpackKind, CharacterCreationChoice, ClothesChoice, GlassesKind, HairStyle, PlayerState, ShoeKind } from '../state';
 import { saveFlags } from '../state/flags';
 import { CharacterPreview, type PreviewFocus } from './characterCreationPreview';
 import { ColourWheelPicker } from './ColourWheelPicker';
@@ -39,9 +39,23 @@ import { ColourWheelPicker } from './ColourWheelPicker';
  * changed" behaviour from *the last control tapped* to *the tab currently
  * open*.
  */
-export interface CharacterCreationHandlers {
-  onComplete(choice: CharacterCreationChoice): void;
-}
+export type CharacterCreationHandlers =
+  | {
+      /** The whole creator, the front door of the game. The default. */
+      readonly mode?: 'create';
+      onComplete(choice: CharacterCreationChoice): void;
+    }
+  | {
+      /**
+       * **The wardrobe in her bedroom** (Jim, 16 Dec 2026): this same screen
+       * with fewer choices — GAME_DESIGN.md's PREVIEW RULE — showing only what
+       * she wears ({@link WARDROBE_TABS}). No name, no skin, hair or eyes, no
+       * pet, and it hands back a {@link ClothesChoice}, which carries nothing
+       * else.
+       */
+      readonly mode: 'wardrobe';
+      onComplete(choice: ClothesChoice): void;
+    };
 
 interface Swatch {
   readonly colour: number;
@@ -324,6 +338,15 @@ const TAB_META: readonly { readonly id: TabId; readonly label: string; readonly 
 ];
 
 /**
+ * **The wardrobe's tabs, in its order** — the things she wears, outfit first
+ * because that is what a wardrobe is for. Every other tab in {@link TAB_META}
+ * is her (skin, hair, eyes) or not clothing at all (her pet), so it is not
+ * offered when she changes her clothes (Jim, 16 Dec 2026: *"change their
+ * clothes (but not skin colour, pet, etc)"*).
+ */
+const WARDROBE_TABS: readonly TabId[] = ['outfit', 'shoes', 'hat', 'glasses', 'backpack'];
+
+/**
  * Hair styles a hat cannot sit on top of — so far, none: the Mohican that
  * would be the first entry (Jim's words, 31 July 2026: "a Mohican and a hat
  * are mutually exclusive… selecting this should count against the hat,
@@ -394,7 +417,10 @@ export class CharacterCreation {
   private readonly root: HTMLElement;
   private readonly preview: CharacterPreview;
   private readonly previewWrap: HTMLElement;
-  private readonly nameInput: HTMLInputElement;
+  /** The name box — absent in the wardrobe, which does not change her name. */
+  private readonly nameInput: HTMLInputElement | null;
+  /** Whether this is the whole creator or the wardrobe's clothes-only cut of it. */
+  private readonly wardrobe: boolean;
 
   private readonly handlers: CharacterCreationHandlers;
   private readonly resizeObserver: ResizeObserver;
@@ -485,6 +511,10 @@ export class CharacterCreation {
 
   constructor(container: HTMLElement, handlers: CharacterCreationHandlers) {
     this.handlers = handlers;
+    this.wardrobe = handlers.mode === 'wardrobe';
+    // The wardrobe is no place for a pet: it shows her, in her clothes. `''`
+    // is the preview's own "nothing" (see `refreshPreview`'s `hatId`).
+    if (this.wardrobe) this.petId = '';
 
     // Seed every appearance field from her current look when one already
     // exists, rather than this screen's own hardcoded defaults — see
@@ -534,7 +564,7 @@ export class CharacterCreation {
     this.root.dataset.open = 'false';
     this.root.setAttribute('role', 'dialog');
     this.root.setAttribute('aria-modal', 'true');
-    this.root.setAttribute('aria-label', 'Make your character');
+    this.root.setAttribute('aria-label', this.wardrobe ? 'Change your clothes' : 'Make your character');
 
     const form = document.createElement('form');
     form.className = 'charcreate-card shop-card';
@@ -570,27 +600,30 @@ export class CharacterCreation {
     controls.className = 'charcreate-controls';
 
     // Name -----------------------------------------------------------------
+    // Only in the whole creator: the wardrobe changes her clothes, not who she
+    // is, so it is built and never attached (`nameInput` stays null there).
     const nameSection = document.createElement('div');
     nameSection.className = 'charcreate-section';
     const nameLabel = document.createElement('label');
     nameLabel.className = 'charcreate-label';
     nameLabel.htmlFor = 'charcreate-name-input';
     nameLabel.textContent = 'Your name';
-    this.nameInput = document.createElement('input');
-    this.nameInput.id = 'charcreate-name-input';
-    this.nameInput.className = 'charcreate-name-input';
-    this.nameInput.type = 'text';
-    this.nameInput.maxLength = 18;
-    this.nameInput.autocomplete = 'off';
-    this.nameInput.spellcheck = false;
+    const nameInput = document.createElement('input');
+    nameInput.id = 'charcreate-name-input';
+    nameInput.className = 'charcreate-name-input';
+    nameInput.type = 'text';
+    nameInput.maxLength = 18;
+    nameInput.autocomplete = 'off';
+    nameInput.spellcheck = false;
     // Seeded from her current name when she has one already, same reasoning
     // as every appearance field above (`currentAppearance`'s doc comment) —
     // this one field used to be the exception, hardcoded to the literal
     // default even when the Look pill reopened this screen over a save that
     // already had a name, which is exactly what reset it.
-    this.nameInput.value = current?.player.name ?? PLAYER_DEFAULT_NAME;
-    this.nameInput.setAttribute('aria-label', 'Your name');
-    nameSection.append(nameLabel, this.nameInput);
+    nameInput.value = current?.player.name ?? PLAYER_DEFAULT_NAME;
+    nameInput.setAttribute('aria-label', 'Your name');
+    nameSection.append(nameLabel, nameInput);
+    this.nameInput = this.wardrobe ? null : nameInput;
 
     // Skin tone ---------------------------------------------------------------
     const skinToneSection = this.buildSwatchSection(
@@ -781,8 +814,13 @@ export class CharacterCreation {
       this.preview.setResting(target.meta.focus);
     };
 
+    // The tabs this screen offers: all of them, or the wardrobe's clothes.
+    const shownTabs = this.wardrobe
+      ? WARDROBE_TABS.map((id) => TAB_META.find((tab) => tab.id === id)).filter((tab) => tab !== undefined)
+      : TAB_META;
+
     let isFirstTab = true;
-    for (const tab of TAB_META) {
+    for (const tab of shownTabs) {
       const active = isFirstTab;
       isFirstTab = false;
 
@@ -830,9 +868,19 @@ export class CharacterCreation {
     // one exception, un-hidden directly rather than through `selectTab` so
     // construction does not also fire an unnecessary `preview.setResting`
     // call before the preview it would move even exists.
-    panels.skin.hidden = false;
+    const firstTab = shownTabs[0];
+    if (firstTab) {
+      panels[firstTab.id].hidden = false;
+      // The creator's first tab rests on the whole child, which is where the
+      // preview starts anyway; the wardrobe's (her outfit) frames her body.
+      if (firstTab.focus !== 'all') this.preview.setResting(firstTab.focus);
+    }
 
-    controls.append(nameSection, tabStripSection, ...TAB_META.map((tab) => panels[tab.id]));
+    controls.append(
+      ...(this.nameInput ? [nameSection] : []),
+      tabStripSection,
+      ...shownTabs.map((tab) => panels[tab.id]),
+    );
     body.append(this.previewWrap, controls);
 
     // --- footer ----------------------------------------------------------
@@ -841,7 +889,9 @@ export class CharacterCreation {
     const goButton = document.createElement('button');
     goButton.type = 'submit';
     goButton.className = 'shop-buy charcreate-go';
-    goButton.innerHTML = '<span class="emoji">🚌</span><span>Let’s go!</span>';
+    goButton.innerHTML = this.wardrobe
+      ? '<span class="emoji">👗</span><span>All done!</span>'
+      : '<span class="emoji">🚌</span><span>Let’s go!</span>';
     footer.append(goButton);
 
     form.append(body, footer);
@@ -870,8 +920,10 @@ export class CharacterCreation {
     // every other panel in the game gets, see style.css.
     requestAnimationFrame(() => {
       this.root.dataset.open = 'true';
-      this.nameInput.focus();
-      this.nameInput.select();
+      // The wardrobe has no box to type in, and nothing else is focused for
+      // her: a hop pressed on the way in would otherwise press it.
+      this.nameInput?.focus();
+      this.nameInput?.select();
     });
   }
 
@@ -1153,7 +1205,8 @@ export class CharacterCreation {
    */
   private buildHatSection(): HTMLElement {
     return this.buildCardSection(
-      'Starting hat',
+      // In the wardrobe it is simply the hat she puts on, not one to start with.
+      this.wardrobe ? 'Hat' : 'Starting hat',
       HAT_OPTIONS,
       this.hatId ?? '',
       (item) => {
@@ -1289,13 +1342,28 @@ export class CharacterCreation {
     // not a lookup miss, so it is not defaulted to `HAT_OPTIONS[0]` the way a
     // genuinely-unresolvable id below still is.
     const hat = this.hatId === null ? null : (shopItem(this.hatId) ?? HAT_OPTIONS[0] ?? null);
+    if (this.handlers.mode === 'wardrobe') {
+      // Her clothes, and nothing that is her — see `ClothesChoice`.
+      this.handlers.onComplete({
+        outfitColour: this.outfitColour,
+        outfitArmsColour: this.outfitArmsColour,
+        shoeKind: this.shoeKind,
+        shoeColour: this.shoeColour,
+        glassesKind: this.glasses,
+        backpackKind: this.backpackKind,
+        backpackColour: this.backpackColour,
+        hat,
+      });
+      this.close();
+      return;
+    }
     const pet = shopItem(this.petId) ?? PET_OPTIONS[0];
     // Both option lists are built from the live catalogue and always have at
     // least one entry in this game's shop line-up, but a fully-typed fallback
     // keeps this from ever throwing if that ever changed.
     if (pet) {
       const choice: CharacterCreationChoice = {
-        name: this.nameInput.value,
+        name: this.nameInput?.value ?? PLAYER_DEFAULT_NAME,
         skinColour: this.skinColour,
         hairColour: this.hairColour,
         hairStyle: this.hairStyle,
@@ -1312,9 +1380,14 @@ export class CharacterCreation {
       };
       this.handlers.onComplete(choice);
     }
+    this.close();
+  }
 
-    // Fade out (the `.shop-panel` transition, see style.css) then dispose —
-    // matches every other overlay's close beat, just with no way back in.
+  /**
+   * Fade out (the `.shop-panel` transition, see style.css) then dispose —
+   * matches every other overlay's close beat, just with no way back in.
+   */
+  private close(): void {
     this.root.dataset.open = 'false';
     this.closeTimer = window.setTimeout(() => this.dispose(), 220);
   }
