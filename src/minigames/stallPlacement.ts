@@ -289,7 +289,7 @@ function facePaintStall(): StallPlacement {
  * The layout entry each stall's spot is drawn from, for the stalls feature
  * builder: when it asks whether a shifted booth is clear of the park's plots,
  * the booth's **own** plot must be the one exception. The ferris kiosk has no
- * entry of its own — it is placed by relation to the wheel's entrance
+ * entry of its own — it is placed by relation to the wheel, beside its deck
  * ({@link ferrisKiosk}) — so it is deliberately absent.
  */
 export const STALL_LAYOUT_IDS: Readonly<Record<string, string>> = {
