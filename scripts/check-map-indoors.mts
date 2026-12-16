@@ -363,7 +363,12 @@ interface ZoneSeen {
  * result behind the state it left.
  */
 async function openPark(first: boolean): Promise<Park> {
-  const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  // `reducedMotion`: the map slides in and out over 0.3 s (`style.css`'s
+  // `.parkmap`), and these cases open it and tap it inside one evaluate — on
+  // the opening frame it is still off the screen's edge. With reduced motion
+  // it is where it settles the moment it opens, which is the map this check is
+  // about: where a tap on it sends her, not how it arrives.
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' });
   const page = await context.newPage();
   page.on('pageerror', (error) => pageErrors.push(String(error)));
   page.on('console', (message) => {

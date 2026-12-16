@@ -2894,13 +2894,53 @@ kbd {
    `data-open` rather than a second flag on `<body>`, so the map and the split
    cannot disagree. `orientation` is the browser's own "which side is longer",
    so turning the phone re-splits it with nothing to listen for. The two halves
-   are the same `50%` from the same edge, so they meet with no seam and no gap. */
+   are the same `50%` from the same edge, so they meet with no seam and no gap.
+
+   **It slides** (Jim: *"the map coming out should animate, not just appear"*):
+   in from the screen's edge — the right, or the bottom held upright — while
+   `#app` eases from the whole screen to its half, and back the same way out.
+   One duration and one curve for both, so the map's leading edge and the
+   game's trailing edge are the same line all the way: the map moves its own
+   width in the time `#app` gives up half the screen. The park is drawn at
+   every size it passes through, never stretched: `#app` resizing is what
+   `Engine` already listens to, and `Game` redraws the park inside that
+   resize, before the frame is painted (see its `engine.onResize`).
+
+   Shut, the map waits just off its edge, hidden and pressing nothing — hidden
+   only once it has slid out (`visibility` holds for the slide), unpressable
+   the moment it starts to go. */
+:root {
+  --lgp-map-slide: 300ms;
+  --lgp-map-slide-curve: cubic-bezier(0.22, 0.8, 0.36, 1);
+}
+
 .parkmap {
   position: fixed;
   inset: 0 0 0 50%;
   /* Over `#app`'s stacking context, which `position: fixed` makes. */
   z-index: 1;
   background: var(--lgp-sky);
+  transform: translateX(100%);
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    transform var(--lgp-map-slide) var(--lgp-map-slide-curve),
+    visibility 0s linear var(--lgp-map-slide);
+}
+
+.parkmap[data-open='true'] {
+  transform: none;
+  visibility: visible;
+  pointer-events: auto;
+  transition:
+    transform var(--lgp-map-slide) var(--lgp-map-slide-curve),
+    visibility 0s;
+}
+
+#app {
+  transition:
+    right var(--lgp-map-slide) var(--lgp-map-slide-curve),
+    bottom var(--lgp-map-slide) var(--lgp-map-slide-curve);
 }
 
 body:has(.parkmap[data-open='true']) #app {
@@ -2910,6 +2950,7 @@ body:has(.parkmap[data-open='true']) #app {
 @media (orientation: portrait) {
   .parkmap {
     inset: 50% 0 0 0;
+    transform: translateY(100%);
   }
 
   body:has(.parkmap[data-open='true']) #app {
@@ -2923,10 +2964,6 @@ body:has(.parkmap[data-open='true']) #app {
     max-height: calc(50vh - 5.5rem - env(safe-area-inset-top));
     max-height: calc(50dvh - 5.5rem - env(safe-area-inset-top));
   }
-}
-
-.parkmap[data-open='false'] {
-  display: none;
 }
 
 /* Edge to edge: no card, no border, no margin. The paper the map draws on runs
@@ -3008,6 +3045,13 @@ body:has(.parkmap[data-open='true']) #app {
 @media (prefers-reduced-motion: reduce) {
   .parkmap-refuse {
     animation: none;
+  }
+
+  /* No slide: the split simply happens. */
+  .parkmap,
+  .parkmap[data-open='true'],
+  #app {
+    transition: none;
   }
 }
 

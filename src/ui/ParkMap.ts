@@ -38,13 +38,16 @@ import type { LeavableBuilding, WayOut } from '../world/wayOut';
  * **Half the screen, beside the game** (Jim, 16 December 2026: *"Map should
  * split the screen 50/50 about its longest axis, with the map taking half and
  * the game in the other half, no borders, edge-to-edge, with an 'x' button to
- * close the map."*). Opened by a HUD pill or the `M` key, it takes the right
- * half of a landscape screen or the bottom half of a portrait one, and the park
- * keeps running in the other half — her camera and the whole HUD drawn for that
- * half, not squashed into it. The split is CSS alone (`.parkmap` in
- * `style.css`): `#app`, which holds the game's canvas and its HUD, shrinks to
- * its half while the map is open, and `Engine` already resizes the renderer and
- * every camera to `#app`. So a rotation re-splits by itself.
+ * close the map."*). Opened by a HUD pill, the `M` key or Y on a pad, it takes
+ * the right half of a landscape screen or the bottom half of a portrait one,
+ * and the park keeps running in the other half — her camera and the whole HUD
+ * drawn for that half, not squashed into it. The split is CSS alone
+ * (`.parkmap` in `style.css`): `#app`, which holds the game's canvas and its
+ * HUD, shrinks to its half while the map is open, and `Engine` already resizes
+ * the renderer and every camera to `#app`. So a rotation re-splits by itself,
+ * and the slide in and out (*"the map coming out should animate, not just
+ * appear"*) is two CSS transitions on that one flag: the map's own, and
+ * `#app`'s, which `Game` redraws the park through at every size it passes.
  *
  * It draws the park **from the same data everything else in the game is built from** —
  * `world/anchors.ts`'s plots, `world/paths.ts`'s route control points, the
@@ -288,6 +291,11 @@ export class ParkMap {
    */
   private readonly base: HTMLCanvasElement;
   private readonly baseCtx: CanvasRenderingContext2D;
+  /**
+   * The building she was in last frame (`null` in the park) — see
+   * {@link update}: going into one shuts the map.
+   */
+  private lastInside: LeavableBuilding | null = null;
   /** Where the marker was last painted, in canvas pixels, or `null` for none. */
   private markerDrawn: { readonly px: number; readonly py: number; readonly facing: number } | null = null;
   private readonly resizeObserver: ResizeObserver;
@@ -478,6 +486,8 @@ export class ParkMap {
     this.open = true;
     this.root.dataset.open = 'true';
     this.button.dataset.active = 'true';
+    // Opened inside a building, it stays open there — see `update`.
+    this.lastInside = this.deps.whereInPark()?.inside ?? null;
     // Drawn now, on the opening frame: the split is laid out the moment
     // `data-open` changes, and measuring the canvas below forces that layout.
     this.render();
@@ -485,8 +495,17 @@ export class ParkMap {
 
   /**
    * Every frame, from `Game.tick`. Shuts the map the frame something else
-   * takes the park ({@link mustShut}); otherwise moves her marker if she has
-   * moved.
+   * takes the park ({@link mustShut}), or the frame she goes into a building;
+   * otherwise moves her marker if she has moved.
+   *
+   * **Into a building, the map slides away** (Jim, 16 December 2026: *"the map
+   * indoors should slide out of view too, ie auto-close when entering a
+   * building (but be able to open again)"*). Read off where she is, as
+   * everything else here is — the building she is in this frame against the
+   * one she was in last frame — so every door is covered without any door
+   * knowing. Opened again inside, it stays open there and works as it always
+   * has from indoors (#789); going from room to room of the same building is
+   * not going into one; coming out leaves it as it was.
    */
   update(): void {
     if (!this.open) return;
@@ -494,7 +513,16 @@ export class ParkMap {
       this.close();
       return;
     }
-    this.refreshMarker();
+    const at = this.deps.whereInPark();
+    if (at) {
+      const wentIn = at.inside !== null && at.inside !== this.lastInside;
+      this.lastInside = at.inside;
+      if (wentIn) {
+        this.close();
+        return;
+      }
+    }
+    this.refreshMarker(at);
   }
 
   close(): void {
@@ -572,6 +600,10 @@ export class ParkMap {
   }
 
   private onCanvasPointerDown(event: PointerEvent): void {
+    // Sliding away, it is not the map any more: a finger on it must not pick.
+    // (`pointer-events: none` in `style.css` already says so; this is the map's
+    // own word on it, for a press that arrives by any other road.)
+    if (!this.open) return;
     // Via `PointerControls.capture`, which swallows the `NotFoundError` a
     // released or synthesised pointer throws. Called raw it threw for the
     // reviewer of #372, and because it was the first line the rest of this
@@ -943,7 +975,7 @@ export class ParkMap {
     this.base.width = this.canvas.width;
     this.base.height = this.canvas.height;
     this.baseCtx.drawImage(this.canvas, 0, 0);
-    this.paintMarker();
+    this.paintMarker(this.deps.whereInPark());
     // How many names actually got placed, for QA to read off the DOM.
     // Counting painted text runs from outside over-counts, because a long name
     // is drawn as two lines — which is exactly how a "9 of 14" was reported to
@@ -1152,8 +1184,7 @@ export class ParkMap {
    * somewhere (#789). Nothing at all from a place with no way into the park: a
    * marker there would be a guess.
    */
-  private paintMarker(): void {
-    const at = this.deps.whereInPark();
+  private paintMarker(at: ParkStand | null): void {
     if (!at) {
       this.markerDrawn = null;
       return;
@@ -1169,8 +1200,7 @@ export class ParkMap {
    * turn too small to see — most frames, as most of the park is a long way
    * across a map.
    */
-  private refreshMarker(): void {
-    const at = this.deps.whereInPark();
+  private refreshMarker(at: ParkStand | null): void {
     const was = this.markerDrawn;
     if (!at && !was) return;
     if (at && was) {
@@ -1183,7 +1213,7 @@ export class ParkMap {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.drawImage(this.base, 0, 0);
     ctx.restore();
-    this.paintMarker();
+    this.paintMarker(at);
   }
 
   /**

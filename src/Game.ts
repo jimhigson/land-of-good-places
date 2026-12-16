@@ -283,6 +283,8 @@ export class Game {
    * from it rather than tracked separately.
    */
   private lookOpen = false;
+  /** Whether a pad's Y was down last frame, so Y toggles the map once a press — see `tick`. */
+  private padYHeld = false;
   /** Freezes the park while {@link lookOpen} — see `core/overlayPause.ts`. */
   private readonly lookPause = new OverlayPause();
 
@@ -2247,6 +2249,18 @@ export class Game {
     // The map beside the park shuts itself the frame anything else takes the
     // park, and follows her about while nothing does — see `ParkMap.update`.
     this.parkMap.update();
+    // **Y on a pad opens and shuts the map** (Jim, 16 Dec 2026), as `M` does on
+    // a keyboard and the ☰ menu's Map pill does by touch: the same `toggle`,
+    // so the same refusals and the same split. Y is button 3, which
+    // `GAMEPAD_ACTION_BINDINGS` names `photo`: the park has no photo mode, and
+    // the one thing that does read it, Keeb-Kerb's "drop a power", is a curtain
+    // game the map is refused over anyway — so Y keeps that meaning there.
+    // Read off the pad alone (`gamepadFrame`), not as `justPressed('photo')`,
+    // which the keyboard's P would also answer; an edge, so a Y still held as a
+    // curtain game ends does not open the map on the way out.
+    const padY = this.input.gamepadFrame?.held.has('photo') ?? false;
+    if (padY && !this.padYHeld) this.parkMap.toggle();
+    this.padYHeld = padY;
     // Re-derived every frame, like the shop's and the face-paint stall's.
     this.syncLookPaused();
 
@@ -2291,7 +2305,7 @@ export class Game {
       }
     } else if (this.parkMap.isOpen) {
       // Escape and B close the map, same as every overlay. `M` is handled
-      // inside `ParkMap` itself. The park beside it plays on.
+      // inside `ParkMap` itself, and Y above. The park beside it plays on.
       if (this.input.justPressed('menu') || this.input.justPressed('cancel')) {
         this.parkMap.close();
       }
