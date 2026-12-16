@@ -17,7 +17,11 @@ the bottom of the stairs."*
 - No room in today's parks: within ±20 m of the booth on seed 0 the strip
   inside the wall carries a path (2–4 m in) and the railway (1–8 m in). So the
   station needs its own plot in the layout, and **all 16 parks re-solve**.
-- A seed-0 solve of one restart (park-file-probe `write`) took: see below.
+- A seed-0 solve on main (park-file-probe `write`, restart 4) took 3 min 42 s.
+- Sky Cruiser branch (#933) has no boarding walk yet, and plans to edit
+  `parks/*.json` by script (raise its station) — conflict with this branch's
+  re-solve: whichever merges second re-solves/re-runs. Boarding here stays
+  the booth's own (no walk up the stairs to board).
 
 ## Plan
 
@@ -35,4 +39,13 @@ the bottom of the stairs."*
 
 ## State
 
-- (nothing committed yet beyond this file)
+- Done, pushed: 1 dimensions leaf; 2 Blender build/export/pack (4 nodes,
+  3 068 tris, 152 KB); 3 manifest plot `railRaceStation` + booth `near` it,
+  LAYOUT_VERSION 7, arch from the station's bearing
+  (`src/world/railRace/stationPlot.ts`); 4 `src/world/railRace/station.ts`
+  (placement + build, `physics.solid(group,'mesh')`), built last in
+  `RailRace`'s constructor; 5 invariant
+  `railRaceBoothStandsAtTheFootOfItsStairs`; ASSET_MANIFEST row.
+- Next: trial-solve seed 0 (scratchpad), then `LGP_SOLVE_ALL=1 pnpm run
+  build:parks`, commit `parks/`, run check + test:procgen, PR preview,
+  screenshot via headless playwright.
