@@ -25,4 +25,15 @@ is 41°, under `maxClimbDeg` 50. The way out is the line she ran in on.
 Errand has timeout + unstick.
 
 ## State
-- (fill in as it goes)
+- Draft PR #928. Activity, laugh, kick pose, registration all pushed.
+- Laugh rendered offline: peak 0.070 at volume 1 (gain 0.15), = the shop
+  chime's loudest note. Fades linearly to 0 at 30 m.
+- Probe `scripts/physics/npc-ball-pit.mts` (BASE, SEED, SECONDS, SHOT):
+  seed 5, she 13 m from the pit: first child in at 21.1 s of world time;
+  120 s: 2 turns, 5 kicks, 283 balls; longest inside 8.4 s; nobody stranded.
+  Control (walk-out removed): children left in the pit with no turn are
+  seen (1.7 s idle inside — the wander core walks them out on its own).
+- check:ball-pit on the default seed: ok, and no child plays during it
+  (measured with a temporary stderr line, reverted).
+- Dev server: mine on port 6183 (vite node PID 15103, pnpm wrapper 15090).
+  5947 belongs to someone else — leave it.
