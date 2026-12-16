@@ -37,9 +37,23 @@ same time: touch only the park-name, Help and Map entries in `src/ui/Hud.ts`.
 - [x] a94964cd6: Game redraws inside Engine's resize callback (a resized buffer is
   cleared before paint; measured (0,0,0,0) without, park pixels with).
 - [x] 52a0ab4ab: portrait split caps the ☰ drawer at 50dvh so it wraps in her half.
-- [ ] check + test:procgen on the final head (a check run started at 4b26ac832
-  overlapped later edits — rerun on the head before marking ready)
-- [ ] load the PR preview /map in landscape + portrait, report to Overseer
+- [x] check exit 0 on cd8704646; preview /map checked landscape + portrait, reported.
+
+## Round 2 (Jim liked it; 16 Dec): worked on `feat/map-split-y`, worktree
+`.claude/worktrees/map-split-2`, pushed onto the PR branch once cd87046's gate finished.
+- Y (pad button 3) toggles the map, edge-detected off `input.gamepadFrame` in
+  `Game.tick`. Y was bound to `photo`, which the park never reads; Keeb-Kerb reads
+  it as "drop" and keeps it (the map is refused while a mini-game is `frozen`).
+- Slide: `.parkmap` slides by `left`/`top` (not `transform` — on the compositor it
+  ran ahead of `#app`'s edge while a room loaded: a strip of sky on the hotel door),
+  `#app` transitions `right`/`bottom`, same 300 ms + curve. Measured over open+close:
+  0 wrong-shaped and 0 black frames; controls (Engine RO cut / redraw off) give
+  46 wrong-shaped / 52 black.
+- Going into a building shuts an open map (`ParkMap.update`: `inside` changed to a
+  building). Opened inside, it stays (`lastInside` set in `openMap`).
+- check:map-indoors now runs with `reducedMotion: 'reduce'` (it opens and taps in
+  one evaluate; mid-slide the map is still off the edge).
+- [ ] rerun touched checks on the pushed head; PR comment preview /map; report.
 
 QA scripts (not committed) live in the session scratchpad `qa/`; they use
 `chromium.launch({ channel: 'chromium', headless: true })` — the default
