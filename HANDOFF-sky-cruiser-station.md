@@ -22,9 +22,16 @@ everything solid.
 - Lap is 52-110 s, so idle NPC laps must not make her wait a whole lap.
 
 ## Plan / state
-1. [ ] dimensions leaf `src/world/coaster/cruiserStationDimensions.ts` (owns STATION_HEIGHT)
-2. [ ] raise script + run on 16 parks
-3. [ ] station planner + decision plumbing + record poses
+1. [x] dimensions leaf `src/world/coaster/cruiserStationDimensions.ts` (owns STATION_HEIGHT)
+2. [x] raise script + run on 16 parks (`scripts/raise-cruiser-station.mts`, committed)
+3. [~] station planner (`procgen/world/coaster/station.ts`, geometry `cruiserStation.ts`,
+   world adapter `stationWorld.ts`) + decision plumbing done. Recording poses into the
+   checked-in parks (`scripts/place-cruiser-station.mts`) FITS ONLY 2/16 (seeds 5, 8):
+   - 6-8 seeds: the cart's stop is on the castle window carve, not a level 3 m flat
+     (`checkCoasterClearances` already warns this; it is only a console.warn). Seeds
+     0,4,6,11,12,13 fully; 9,10 partly. Pre-existing: the old deck floated there too.
+   - the rest: paths (dominant), bushes, lamp posts, fairy poles, slide legs beside the booth.
+   Options being weighed: fell scenery in place (pylon precedent) vs re-solve rejected seeds.
 4. [ ] Blender build/export/pack (`art/blend/cruiser_station_*.py`)
 5. [ ] `CruiserStation` in game, cart stops at the platform, old deck gone
 6. [ ] boarding walk, NPC idle laps, exit at the stair foot, invariant

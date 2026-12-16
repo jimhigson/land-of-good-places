@@ -13,13 +13,13 @@ import {
   type StationWorld,
 } from '../../../src/world/coaster/cruiserStation';
 import { STATION_HEIGHT, STATION_PLATFORM_HALF_LENGTH, STATION_POST_RADIUS } from '../../../src/world/coaster/cruiserStationDimensions';
+import { STATION_FLAT } from '../../../src/world/coaster/route';
 
 /**
  * How far the track may stray from the deck's height anywhere along the deck:
  * the deck is level, and she steps off it into the cart.
  */
 const LEVEL_TOLERANCE = 0.05;
-import { STATION_FLAT } from '../../../src/world/coaster/route';
 
 /**
  * **Where the Sky Cruiser's station stands** — searched in build tooling, read
