@@ -75,6 +75,7 @@ import {
 // centre", and a hand-written `Math.hypot(x, y + R, z)` beside it would be the
 // second definition CLAUDE.md's "two definitions of one thing" names.
 import { Geo } from '../../src/world/geo/Geo.ts';
+import { STATION_RISER } from '../../src/world/railRace/stationDimensions.ts';
 // A leaf module too (`three` and `core/constants`): the warp's own tolerance.
 import { SPHERE_WARP_CHORD_TOLERANCE, SPHERE_WARP_MAX_SEGMENT, SPHERE_WARP_MIN_REACH, SPHERE_WARP_MIN_SAG } from '../../src/world/geo/warp.ts';
 // Leaf module, safe to import statically: `dismountGroup.ts`'s only import is a
@@ -5005,6 +5006,89 @@ const railRaceStallDoormatIsUsable: Invariant = (facts) => {
       `the rail-race stall's doormat at ${at} cannot be walked to from the park entrance`,
     );
   }
+  return complaints;
+};
+
+/**
+ * **The Rail Race booth stands at the foot of the station's stairs, the stairs
+ * can be walked to, and the platform at their top reaches the wall without
+ * crossing it.** Jim, 16 Dec 2026: *"the rail race needs a platform and stairs
+ * leading up to it (over the park wall) ... with the entrance stall at the
+ * bottom of the stairs."*
+ *
+ * Measured off the built, warped station (`railRace:station`): the foot of the
+ * stairs is the grass just in front of the first tread (the one tread whose top
+ * is a single riser up), and the platform's reach is the outermost vertex of
+ * anything drawn in it. Thresholds are the game's: a booth whose doormat is
+ * over {@link BOOTH_TO_STAIR_FOOT} from the foot is not "at the bottom of the
+ * stairs"; a platform ending over {@link PLATFORM_EDGE_GAP} short of the edge
+ * line does not reach the wall; one over {@link PLATFORM_EDGE_OVERHANG} past
+ * it hangs over the race ring's lanes.
+ */
+const BOOTH_TO_STAIR_FOOT = 10;
+const PLATFORM_EDGE_GAP = 0.5;
+const PLATFORM_EDGE_OVERHANG = 0.15;
+const railRaceBoothStandsAtTheFootOfItsStairs: Invariant = (facts) => {
+  const complaints: string[] = [];
+  const station = facts.world.railRace.group.getObjectByName('railRace:station');
+  if (!station) return ["the built park has no 'railRace:station' — the Rail Race has no stairs up to its platform"];
+  station.updateMatrixWorld(true);
+  const steps = station.getObjectByName('rail-race-station-steps');
+  if (!(steps instanceof Mesh)) return ["the Rail Race station has no 'rail-race-station-steps' mesh to measure"];
+
+  // The platform's reach: every vertex of everything drawn in the station.
+  const world = new Vector3();
+  let outermost = Infinity;
+  let outermostAt = '';
+  station.traverse((object) => {
+    if (!(object instanceof Mesh) || isOutlineMesh(object)) return;
+    const position = object.geometry.getAttribute('position');
+    for (let i = 0; i < position.count; i += 1) {
+      world.fromBufferAttribute(position, i).applyMatrix4(object.matrixWorld);
+      const inside = facts.boundary.distanceToEdge(world.x, world.z);
+      if (inside < outermost) {
+        outermost = inside;
+        outermostAt = `(${world.x.toFixed(2)}, ${world.z.toFixed(2)}) in ${object.name}`;
+      }
+    }
+  });
+  if (outermost > PLATFORM_EDGE_GAP) {
+    complaints.push(`the Rail Race platform stops ${outermost.toFixed(2)} m short of the park's edge at ${outermostAt} — it does not reach over the wall`);
+  }
+  if (outermost < -PLATFORM_EDGE_OVERHANG) {
+    complaints.push(`the Rail Race station reaches ${(-outermost).toFixed(2)} m past the park's edge at ${outermostAt}, out over the race ring's lanes`);
+  }
+
+  // The first tread: the steps' vertices one riser up (the drawing's own
+  // frame, warped by millimetres this near the tower's middle).
+  const position = steps.geometry.getAttribute('position');
+  let front = -Infinity;
+  let sumX = 0;
+  let count = 0;
+  for (let i = 0; i < position.count; i += 1) {
+    front = Math.max(front, position.getZ(i));
+    if (Math.abs(position.getY(i) - STATION_RISER) < 0.05 && Math.hypot(position.getX(i), position.getZ(i)) < 5) {
+      sumX += position.getX(i);
+      count += 1;
+    }
+  }
+  if (count === 0) return [...complaints, `the Rail Race stairs have no first tread ${STATION_RISER} m up to measure the foot from`];
+  const foot = new Vector3(sumX / count, 0, front + 0.8).applyMatrix4(steps.matrixWorld);
+  const at = `(${foot.x.toFixed(1)}, ${foot.z.toFixed(1)})`;
+  if (!facts.reachableFromEntrance(foot.x, foot.z)) {
+    complaints.push(`the foot of the Rail Race stairs at ${at} cannot be walked to from the park entrance`);
+  }
+  const doormat = facts.entrances.find((entrance) => entrance.id === 'stall:railRacer');
+  if (!doormat) return [...complaints, "the built park has no 'stall:railRacer' doormat"];
+  const apart = Math.hypot(doormat.x - foot.x, doormat.z - foot.z);
+  if (apart > BOOTH_TO_STAIR_FOOT) {
+    complaints.push(
+      `the Rail Race booth's doormat at (${doormat.x.toFixed(1)}, ${doormat.z.toFixed(1)}) is ${apart.toFixed(1)} m from the foot of the stairs at ${at} — not at the bottom of them`,
+    );
+  }
+  process.stderr.write(
+    `[rail race station] seed ${facts.seed}: foot of stairs ${at}, booth doormat ${apart.toFixed(1)} m away, platform's outermost point ${outermost.toFixed(2)} m inside the edge\n`,
+  );
   return complaints;
 };
 
@@ -15112,6 +15196,7 @@ const INVARIANTS: readonly (readonly [string, Invariant])[] = [
     everyPostIsSolidAllTheWayUpAChild,
   ],
   ["the rail-race stall's doormat is standable and reachable", railRaceStallDoormatIsUsable],
+  ["the rail-race booth stands at the foot of the station's stairs, and its platform reaches the wall", railRaceBoothStandsAtTheFootOfItsStairs],
   ['every doormat in the park can be walked to from the gate', everyDoormatIsReachableFromTheGate],
   ['the drawn paving runs from the gate all the way to every door', drawnPavingReachesEveryDoor],
   ['no drawn paving lies under a building, a booth or the boundary wall', noDrawnPavingUnderASolid],
