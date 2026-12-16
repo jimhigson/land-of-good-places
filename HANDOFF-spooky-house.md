@@ -25,4 +25,16 @@ glowing windows, brown boarded door, white ghost with ink eyes.
 4. One invariant in `test/procgen/invariants.ts`.
 
 ## State
-- (nothing yet)
+- PR #930 (draft). Model built, exported, packed (`pnpm run blend:spooky-house`),
+  coloured (`art/models/spookyHouse.ts`), wired in `minigames/stalls.ts`.
+- Sizes: walls 7 x 6 m, wall top 5.2, ridge 10, plan reach 5.18 (one owner:
+  `src/world/spookyHouse/dimensions.ts`; derived plot/doormat in `layout.ts`).
+  Footprint 5.03, bounding 5.3, door reach 5.375 (= stand distance), paving to
+  the door (`door: { reach, pavedTo: 3.3, apronWalked }`).
+- Invariant `boothsFitTheirPlots` added (test/procgen/invariants.ts). Control:
+  run on an OLD checked-in park it must go red (house 5.18 m vs plot 3.4).
+- Parks: the file stores the footprint, so all 16 need re-solving
+  (`LGP_SEEDS=0 pnpm run build:parks -- --force` first, then the rest with
+  `LGP_SOLVE_ALL=1 ... -- --force`). Machine load ~35 on 14 cores: slow.
+- Scratch render of the model: workbench render script in the agent scratchpad
+  (not committed).
