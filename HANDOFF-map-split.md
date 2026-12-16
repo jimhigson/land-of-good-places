@@ -33,8 +33,13 @@ same time: touch only the park-name, Help and Map entries in `src/ui/Hud.ts`.
   open, marker follows, map wheel/pinch never zoom the park (control run with
   `holds` broken does zoom it), rotate re-splits, M/✕ close, Cute-o-dex shuts it.
 - [x] /map deep link
-- [ ] draft PR
-- [ ] check + test:procgen
+- [x] draft PR #925
+- [x] a94964cd6: Game redraws inside Engine's resize callback (a resized buffer is
+  cleared before paint; measured (0,0,0,0) without, park pixels with).
+- [x] 52a0ab4ab: portrait split caps the ☰ drawer at 50dvh so it wraps in her half.
+- [ ] check + test:procgen on the final head (a check run started at 4b26ac832
+  overlapped later edits — rerun on the head before marking ready)
+- [ ] load the PR preview /map in landscape + portrait, report to Overseer
 
 QA scripts (not committed) live in the session scratchpad `qa/`; they use
 `chromium.launch({ channel: 'chromium', headless: true })` — the default
