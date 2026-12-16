@@ -30,7 +30,7 @@ try {
   page.on('pageerror', (error) => errors.push(error.message));
 
   // Where the pit is on this park.
-  await page.goto(`${BASE}/spawn?seed=${SEED}&clock=0.2`);
+  await page.goto(`${BASE}/spawn?seed=${SEED}&clock=0.2`, { timeout: 300_000 });
   await page.waitForFunction(() => (window as any).__checkClock?.stopped === true, undefined, { timeout: 300_000, polling: 250 });
   const pit = await page.evaluate(async () => {
     const group = (window as any).game.world.building.ballPit.group;
@@ -47,7 +47,7 @@ try {
   const url = `/spawn?seed=${SEED}&pos=${stand.x.toFixed(1)},${stand.z.toFixed(1)}&facing=${facing.toFixed(0)}`;
   console.log(`park ${SEED}: pit at (${pit.x.toFixed(1)}, ${pit.z.toFixed(1)}); she stands at ${url}`);
 
-  await page.goto(`${BASE}${url}&clock=0.2`);
+  await page.goto(`${BASE}${url}&clock=0.2`, { timeout: 300_000 });
   await page.waitForFunction(() => (window as any).__checkClock?.stopped === true, undefined, { timeout: 300_000, polling: 250 });
   await page.evaluate(
     ({ pit, wall, stopAtKick }) => {

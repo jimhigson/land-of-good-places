@@ -16,22 +16,22 @@ import { audioContext } from '../../core/audio';
  */
 
 /** How far off a laugh is still heard, metres: past this, nothing. */
-export const LAUGH_HEARD_WITHIN = 28;
+export const LAUGH_HEARD_WITHIN = 30;
 
-/** How loud a laugh `distance` metres from her is, 0..1: falling off with the square of how near. */
+/** How loud a laugh `distance` metres from her is, 0..1: fading out evenly to nothing at {@link LAUGH_HEARD_WITHIN}. */
 export function laughVolumeAt(distance: number): number {
-  const near = 1 - distance / LAUGH_HEARD_WITHIN;
-  return near <= 0 ? 0 : near * near;
+  return Math.max(0, 1 - distance / LAUGH_HEARD_WITHIN);
 }
 
 /** Quieter than this, a laugh is not played at all. */
 const QUIETEST = 0.01;
 
 /**
- * The whole laugh's gain at volume 1. Gentle, like the shop chimes (peaks
- * of 0.05-0.07): a child is holding the tablet near her face.
+ * The whole laugh's gain at volume 1: it peaks at 0.07, the shop chime's
+ * loudest note (rendered offline and measured, both, 16 Dec 2026). No
+ * louder: a child is holding the tablet near her face.
  */
-const LAUGH_GAIN = 0.05;
+const LAUGH_GAIN = 0.15;
 /** Syllables in a laugh. */
 const SYLLABLES = 5;
 /** Seconds from one "ha" to the next. */
