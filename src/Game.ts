@@ -625,18 +625,14 @@ export class Game {
       // curtain opening/closing, during which the transition renders to the
       // park's own canvas and a pinch there always worked, before and after
       // this guard.
-      // **`parkMap.isOpen` added for #359**, which gives the map its own
-      // pinch-to-zoom. `PointerControls` recognises pinch on a window-level
-      // capture listener (deliberately — see its own note, so a finger resting
-      // on a HUD button cannot break the gesture), which means two fingers on
-      // the *open map overlay* are still seen here. Without this guard a pinch
-      // meant for the map would zoom the map **and** silently drift the park
-      // camera's `zoomTarget` underneath it, to jump the moment the map
-      // closed. That is `onWheelZoom`'s `cameraOverride` failure exactly, and
-      // #359 would have introduced a fresh instance of it rather than
-      // inheriting one.
+      // **The park map is not guarded here: its fingers never arrive.** The
+      // map has a pinch of its own (#359), and since it sits beside the
+      // running park (16 Dec 2026) a pinch on the park's half must still zoom
+      // the park. So `ignores` below drops every pointer that comes down on the
+      // map before it is tracked, rather than this refusing every pinch while
+      // the map is open.
       onPinch: (delta) => {
-        if (this.cameraOverride || this.miniGames.hidesPark || this.parkMap.isOpen) return;
+        if (this.cameraOverride || this.miniGames.hidesPark) return;
         this.camera.nudgeZoom(delta * CAMERA_ZOOM_STEP * 6);
       },
       // The wheel is the mouse equivalent of pinch (issue #242): same call,
@@ -680,6 +676,10 @@ export class Game {
         if (point) this.selection.setCursor(point.ndcX, point.ndcY);
         else this.selection.clearCursor();
       },
+      // The map's own pan and pinch are the map's: see `onPinch` above.
+      // `parkMap` is built further down; the closure only runs once play has
+      // started.
+      ignores: (target) => this.parkMap.holds(target),
     });
 
     // The HUD clears the overlay when it is built, so everything else that puts
@@ -884,9 +884,7 @@ export class Game {
     this.liftPanel = new LiftPanel(
       uiRoot,
       this.world.building.liftPanel,
-      () =>
-        (this.uiOwnsTheScreen() && !this.player.riding) ||
-        this.parkMap.isOpen,
+      () => this.uiOwnsTheScreen() && !this.player.riding,
     );
     this.addSystem(this.liftPanel);
 
@@ -897,9 +895,7 @@ export class Game {
     this.hotelLiftPanel = new LiftPanel(
       uiRoot,
       this.world.hotel.liftPanel,
-      () =>
-        (this.uiOwnsTheScreen() && !this.player.riding) ||
-        this.parkMap.isOpen,
+      () => this.uiOwnsTheScreen() && !this.player.riding,
     );
     this.addSystem(this.hotelLiftPanel);
 
@@ -1620,8 +1616,9 @@ export class Game {
   }
 
   /**
-   * True while ANYTHING is up over the park — a panel, the map, a stair menu,
-   * a sign being read, or a plain pause.
+   * True while ANYTHING is up over the park — a panel, a stair menu, a sign
+   * being read, or a plain pause. Not the map: it sits beside the park, which
+   * plays on in the other half of the screen (16 Dec 2026).
    *
    * {@link uiOwnsTheScreen} plus the overlays that are not panels. This is the
    * predicate the highlight system has always used to switch the rainbow
@@ -1633,11 +1630,7 @@ export class Game {
    * button you need. Overlap is always a bug (GAME_DESIGN.md).
    */
   private screenIsBusy(): boolean {
-    return (
-      this.uiOwnsTheScreen() ||
-      this.parkMap.isOpen ||
-      gameStore.get().paused
-    );
+    return this.uiOwnsTheScreen() || gameStore.get().paused;
   }
 
   /**
@@ -1657,11 +1650,11 @@ export class Game {
    *   hides the HUD on) and not every ride installs a `cameraOverride` — up a
    *   tree the park's own rig is still drawing, and dragging the view off her
    *   while she is stuck in a branch is not a thing to offer.
-   * - **`miniGames.hidesPark`** and **`parkMap.isOpen`** — the same two guards
-   *   `onPinch` above already carries, for the same reason it carries them: a
-   *   window-level capture listener still sees fingers dragging on an overlay,
-   *   and without this a swipe across the open map would silently drag the park
-   *   underneath it, to be discovered the moment the map closed.
+   * - **`miniGames.hidesPark`** — the guard `onPinch` above already carries,
+   *   for the same reason it carries it: a window-level capture listener still
+   *   sees fingers dragging on an overlay. The park map is not listed: it sits
+   *   beside the park now, and a drag on it never reaches `PointerControls`
+   *   (`ignores`), so a drag on the park's half may still look around.
    * - **`screenIsBusy()`** — a panel, a sign, a pause. The park is not being
    *   walked around.
    *
@@ -1676,7 +1669,6 @@ export class Game {
       this.player.riding ||
       this.treeClimbing.playerClimbing ||
       this.miniGames.hidesPark ||
-      this.parkMap.isOpen ||
       this.screenIsBusy()
     );
   }
@@ -1700,7 +1692,6 @@ export class Game {
       this.bookReader.isOpen ||
       this.whatsNew.isOpen ||
       this.miniGames.frozen ||
-      this.parkMap.isOpen ||
       gameStore.get().paused
     );
   }
@@ -2246,6 +2237,9 @@ export class Game {
     // The book reader is not an attraction, but it owns the screen the same
     // way: while a book is open, the menu (and the map pill in it) goes too.
     this.hud.setMenuAvailable(!this.attractionHasHer() && !this.bookReader.isOpen);
+    // The map beside the park shuts itself the frame anything else takes the
+    // park, and follows her about while nothing does — see `ParkMap.update`.
+    this.parkMap.update();
     // Re-derived every frame, like the shop's and the face-paint stall's.
     this.syncLookPaused();
 
@@ -2289,8 +2283,8 @@ export class Game {
         if (this.input.justPressed('jump')) this.bookReader.pressFocused();
       }
     } else if (this.parkMap.isOpen) {
-      // The map has the screen: Escape and B close it, same as every other
-      // full-screen overlay. `M` is handled inside `ParkMap` itself.
+      // Escape and B close the map, same as every overlay. `M` is handled
+      // inside `ParkMap` itself. The park beside it plays on.
       if (this.input.justPressed('menu') || this.input.justPressed('cancel')) {
         this.parkMap.close();
       }
