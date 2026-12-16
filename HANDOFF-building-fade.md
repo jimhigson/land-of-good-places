@@ -20,6 +20,15 @@ Branch `fix/building-occlusion-fade`, worktree `.claude/worktrees/building-fade`
   anything else in the scene. Already-transparent ones exist (castle rose
   window 0.42), so base opacity/transparent/depthWrite must be kept.
 
+- Seed 5 (`?seed=5`), headless swiftshader: hotel, castle, library, reptile
+  house, arcade all fade behind, stay solid beside and at the door — except the
+  castle with a furthest-corner radius (19.05 m), which went to glass on its own
+  doormat. Fixed by making the radius the half-width across the picture
+  (`screenBasis3DAt` right axis). Hotel centre on seed 5 ≈ (21.8, -27.5);
+  (14.1, -35.2) is behind it.
+- The shared scratchpad is shared with other agents: keep probe files and the
+  vite pid in `scratchpad/building-fade/`. My vite: port 7533.
+
 ## Plan
 
 - `art/style/glassFade.ts`: one owner of "turn these materials see-through".
