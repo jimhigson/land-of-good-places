@@ -21,8 +21,16 @@ clicks/presses button etc (or on gamepad)"*
 
 ## State
 
-- [ ] store hook + queue
-- [ ] reveal view + flight
-- [ ] Game.tick gate + input
-- [ ] `/cute-o-dex?collect=<id>` deep link
-- [ ] check + test:procgen, screenshots
+- [x] store hook + queue
+- [x] reveal view + flight
+- [x] Game.tick gate + input
+- [x] `/cute-o-dex?collect=<id>` deep link (comma-separated for a queue)
+- [x] looked at headless (swiftshader): big / mid-flight / landed on desktop and
+      phone; queue of two (key, then tap); a buy over the Toy Shop, Escape
+      closes only the book. Scratch scripts were in the session scratchpad.
+      Swiftshader on `/spawn` draws ~1 frame per 2-4 s at 1280x800: wait, or
+      shrink the viewport. In-page time dilation (wrap RAF + performance.now)
+      is how the mid-flight frame was caught.
+- [ ] check + test:procgen
+- Note: Enter on a focused shop Buy button never clicks it (InputSystem
+  preventDefaults Enter as `interact`) — pre-existing, not touched.

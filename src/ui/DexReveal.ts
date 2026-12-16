@@ -62,7 +62,7 @@ const ARM_SECONDS = 0.6;
 /** How long the flight home takes. */
 const FLY_SECONDS = 0.9;
 /** The big square's side, as a fraction of the page's shorter side. */
-const BIG = 0.62;
+const BIG = 0.74;
 /** Where the big square's middle sits, down the page — above the words. */
 const BIG_CENTRE_Y = 0.42;
 /** How high the flight arcs on its way down, as a fraction of the page's height. */
