@@ -33,5 +33,9 @@ using an item (wear, hold, bring along) happens from the dex; no separate
 - Scratch screenshot script: `.claude/dexshot.mts <base> <path> <out.png> <w> <h> "click=sel;wait=ms;scroll=y"`
 - style.css line ~458 still says "the backpack" in the menu-pulse comment: left
   alone because the map-split engineer edits that comment; fix after their merge.
-- [ ] model rename + save migration + tests
-- [ ] checks updated (menu-reach, book-reader), check + test:procgen green
+- [x] model rename + save migration + tests (`test/store/dex-shelf-migration.test.ts`)
+- [x] checks updated: menu-reach, book-reader (both run green against my dev server),
+      solids/petSlide/keeb-kerb-pet/qa-petbed use `following`
+- [x] comments + GAME_DESIGN.md ruling recorded
+- [ ] local `pnpm run check` (first run caught check:flat-primitives on the
+      shelf's fit — fixed with flat-ok) and `pnpm run test:procgen`, then mark #926 ready
