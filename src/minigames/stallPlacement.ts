@@ -1,9 +1,19 @@
 import { lazyArrayView, lazyView } from '../boot/lazyView';
 import { registerPlanCache } from '../boot/planCaches';
-import { CAMERA_FACING_YAW } from '../core/constants';
+import { CAMERA_FACING_YAW, DOORMAT_LEAD, PLAYER_RADIUS, WALKABLE_GAP } from '../core/constants';
 import { ANCHORS_BY_ID } from '../world/anchors';
 import { counterFacing, placedEntry } from '../world/parkLayout';
 import { boothBoxFor, boothCorners } from './boothFootprint';
+import {
+  FERRIS_BASE_RECT,
+  FERRIS_DECK_MOUTH_X,
+  FERRIS_DECK_RECT,
+  distanceToWheelRect,
+  ferrisWheelYaw,
+  wheelToWorld,
+  worldToWheel,
+  type WheelRect,
+} from './ferrisWheel/wheelPlan';
 
 /**
  * Where each stall stands, and where a child stands to be served.
@@ -66,23 +76,176 @@ function placedStall(layoutId: string): StallPlacement {
 }
 
 /**
- * The ferris kiosk is the one placement with a *relation*, not a free spot:
- * it belongs beside the ride's entrance. Beside, not on — the kiosk's four
- * walls used to stand exactly on the anchor's entrance, which walled the
- * stand point in and made the ride unreachable (`check:park` found it on the
- * hand-authored park too; it was the recorded `route.unreachable`). It now
- * sits to the side of the doormat, its collision clear of the spur's end.
+ * The ferris kiosk is the one placement with a *relation*, not a free spot: it
+ * belongs **right beside the wheel's boarding deck**. Jim, 16 Dec 2026: *"the
+ * entrance booth for the space ferris wheel should be right up next to it, not
+ * a few meters away"* — it used to stand five metres to the side of the plot's
+ * doormat, about nine from the deck, which is {@link besideTheDoormat} and is
+ * now only the fallback.
+ *
+ * Searched, not computed, because the counter is always turned to the camera
+ * and the wheel is turned to its own entrance, so how the booth sits against
+ * the deck differs on every park. Rings round the deck's **mouth** — the open
+ * end she gets on at, `FERRIS_DECK_MOUTH_X` in the wheel's own frame — nearest
+ * first, on the side of the wheel's approach the kiosk always stood on (the
+ * ride's exit is searched for on the other side, `procgen/world/ferrisExit.ts`,
+ * so getting off never lands her in the queue). The first spot that passes
+ * {@link kioskFitsBesideTheWheel} is the kiosk's.
  */
 function ferrisKiosk(): StallPlacement {
   const wheel = ANCHORS_BY_ID.ferrisWheel;
-  const [ex, ez] = wheel.entrance;
-  // Perpendicular to the entrance-to-middle direction, a booth-width away.
-  const towardMiddleX = -ex;
-  const towardMiddleZ = -ez;
-  const length = Math.hypot(towardMiddleX, towardMiddleZ) || 1;
-  const sideX = -towardMiddleZ / length;
-  const sideZ = towardMiddleX / length;
-  return { position: [ex + sideX * 5, ez + sideZ * 5], facing: wheel.signYaw };
+  const facing = wheel.signYaw;
+  const fallback = besideTheDoormat(wheel.entrance, facing);
+  const yaw = ferrisWheelYaw(wheel.position, wheel.entrance);
+  const side = Math.sign(worldToWheel(wheel.position, yaw, fallback.position[0], fallback.position[1])[1]) || -1;
+  for (let ring = 0; ring * KIOSK_RING_STEP <= KIOSK_REACH + 1e-9; ring += 1) {
+    const radius = ring * KIOSK_RING_STEP;
+    for (let b = 0; b <= KIOSK_BEARINGS; b += 1) {
+      // From straight out of the mouth, round the kiosk's side, to beside the deck.
+      const angle = (b / KIOSK_BEARINGS) * Math.PI;
+      const [x, z] = wheelToWorld(
+        wheel.position,
+        yaw,
+        FERRIS_DECK_MOUTH_X - Math.cos(angle) * radius,
+        side * Math.sin(angle) * radius,
+      );
+      if (kioskFitsBesideTheWheel(wheel.position, wheel.entrance, yaw, x, z, facing)) return { position: [x, z], facing };
+      if (radius === 0) break;
+    }
+  }
+  return fallback;
+}
+
+/** How finely, how far, and round how many bearings of a half-turn the kiosk is searched for. */
+const KIOSK_RING_STEP = 0.1;
+const KIOSK_REACH = 12;
+const KIOSK_BEARINGS = 72;
+/** How finely a walk to the kiosk's counter is marched. */
+const KIOSK_WALK_STEP = 0.1;
+
+/**
+ * The kiosk's old relation, and its fallback: five metres to the side of the
+ * wheel's doormat, perpendicular to the line to the park's middle. Beside, not
+ * on — the kiosk's four walls once stood exactly on the anchor's entrance,
+ * which walled the stand point in and made the ride unreachable (`check:park`
+ * found it on the hand-authored park too; it was the recorded
+ * `route.unreachable`).
+ */
+function besideTheDoormat(entrance: readonly [number, number], facing: number): StallPlacement {
+  const [ex, ez] = entrance;
+  const length = Math.hypot(ex, ez) || 1;
+  const sideX = ez / length;
+  const sideZ = -ex / length;
+  return { position: [ex + sideX * 5, ez + sideZ * 5], facing };
+}
+
+/**
+ * **Does the kiosk fit at (x, z), right beside the wheel?** Asked in the
+ * wheel's own frame (`wheelPlan.ts`, the plan the wheel is built from):
+ *
+ * - its body is a child's walkable gap ({@link WALKABLE_GAP}) clear of the
+ *   deck and of everything the wheel stands on — no slot to wedge into, and no
+ *   awning under a knee brace or a passing car;
+ * - it keeps out of the **lane** from the doormat to the deck's mouth, so the
+ *   way up to the deck stays open;
+ * - its counter can be stood at, and the path's head-on lead out in front of
+ *   the counter ({@link DOORMAT_LEAD}, the stretch `paths.ts` arrives along)
+ *   stays off the wheel, so the paving that serves it never runs under the
+ *   deck or a foot;
+ * - and that lead can be walked to straight from somewhere along the lane —
+ *   the way she actually comes, up the approach from the doormat.
+ */
+function kioskFitsBesideTheWheel(
+  centre: readonly [number, number],
+  entrance: readonly [number, number],
+  yaw: number,
+  x: number,
+  z: number,
+  facing: number,
+): boolean {
+  const box = boothBoxFor('spaceFerrisWheel');
+  const c = boothCorners(x, z, facing, box);
+  const body = [c.frontLeft, c.frontRight, c.backRight, c.backLeft].map(([cx, cz]) => worldToWheel(centre, yaw, cx, cz));
+  const wall = box.wallHalfThickness;
+  if (quadToRectGap(body, FERRIS_DECK_RECT) - wall < WALKABLE_GAP) return false;
+  if (quadToRectGap(body, FERRIS_BASE_RECT) - wall < WALKABLE_GAP) return false;
+  const entranceX = worldToWheel(centre, yaw, entrance[0], entrance[1])[0];
+  const lane: WheelRect = {
+    x0: Math.min(entranceX, FERRIS_DECK_MOUTH_X),
+    x1: FERRIS_DECK_MOUTH_X,
+    z0: FERRIS_DECK_RECT.z0,
+    z1: FERRIS_DECK_RECT.z1,
+  };
+  if (quadToRectGap(body, lane) - wall <= 0) return false;
+
+  const clearance = (lx: number, lz: number): number =>
+    Math.min(
+      distanceToQuad(lx, lz, body) - wall,
+      distanceToWheelRect(lx, lz, FERRIS_DECK_RECT),
+      distanceToWheelRect(lx, lz, FERRIS_BASE_RECT),
+    );
+  const walkable = (ax: number, az: number, bx: number, bz: number): boolean => {
+    const steps = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / KIOSK_WALK_STEP));
+    for (let i = 0; i <= steps; i += 1) {
+      const t = i / steps;
+      if (clearance(ax + (bx - ax) * t, az + (bz - az) * t) < PLAYER_RADIUS) return false;
+    }
+    return true;
+  };
+  const [standX, standZ] = worldToWheel(
+    centre,
+    yaw,
+    x + Math.sin(facing) * STALL_STAND_DISTANCE,
+    z + Math.cos(facing) * STALL_STAND_DISTANCE,
+  );
+  const [leadX, leadZ] = worldToWheel(
+    centre,
+    yaw,
+    x + Math.sin(facing) * (STALL_STAND_DISTANCE + DOORMAT_LEAD),
+    z + Math.cos(facing) * (STALL_STAND_DISTANCE + DOORMAT_LEAD),
+  );
+  if (clearance(standX, standZ) < PLAYER_RADIUS) return false;
+  if (!walkable(standX, standZ, leadX, leadZ)) return false;
+  for (let along = lane.x0; along <= lane.x1 - PLAYER_RADIUS; along += 0.25) {
+    if (walkable(along, 0, leadX, leadZ)) return true;
+  }
+  return false;
+}
+
+/**
+ * Plan gap between a convex quad and a rectangle, both in the wheel's frame —
+ * zero where they overlap. Disjoint convex shapes are closest vertex-to-edge,
+ * one way or the other; overlapping ones have a vertex inside the other or two
+ * edges crossing.
+ */
+function quadToRectGap(quad: readonly (readonly [number, number])[], rect: WheelRect): number {
+  const corners: readonly (readonly [number, number])[] = [
+    [rect.x0, rect.z0],
+    [rect.x1, rect.z0],
+    [rect.x1, rect.z1],
+    [rect.x0, rect.z1],
+  ];
+  let best = Infinity;
+  for (const [qx, qz] of quad) best = Math.min(best, distanceToWheelRect(qx, qz, rect));
+  for (const [rx, rz] of corners) best = Math.min(best, Math.max(0, distanceToQuad(rx, rz, quad)));
+  if (best === 0) return 0;
+  for (let i = 0; i < quad.length; i += 1) {
+    for (let j = 0; j < corners.length; j += 1) {
+      if (segmentsCross(quad[i]!, quad[(i + 1) % quad.length]!, corners[j]!, corners[(j + 1) % corners.length]!)) return 0;
+    }
+  }
+  return best;
+}
+
+function segmentsCross(
+  a: readonly [number, number],
+  b: readonly [number, number],
+  c: readonly [number, number],
+  d: readonly [number, number],
+): boolean {
+  const turn = (p: readonly [number, number], q: readonly [number, number], r: readonly [number, number]): number =>
+    Math.sign((q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]));
+  return turn(a, b, c) * turn(a, b, d) < 0 && turn(c, d, a) * turn(c, d, b) < 0;
 }
 
 /**

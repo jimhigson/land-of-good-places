@@ -1,4 +1,4 @@
-import { SPUR_PAVED_REACH } from '../../src/core/constants';
+import { DOORMAT_LEAD, SPUR_PAVED_REACH } from '../../src/core/constants';
 import { BOUNDARY_WALL_COLLISION_HALF } from '../../src/world/boundary';
 import { entranceFacing } from '../../src/world/parkLayout';
 import { drawnCentreOf } from '../../src/world/parkLayout';
@@ -137,12 +137,8 @@ function doormatFor(entry: ManifestEntry, x: number, z: number): readonly [numbe
       : doormatClearOfThePlot(entry, placedFootprint, x, z, door, standOff);
 }
 
-/**
- * How far out along its facing a path arrives at a doormat from — the head-on
- * lead `paths.ts` routes every spur through. One owner, asked here so a plot
- * is never placed with that lead in the boundary wall.
- */
-export const DOORMAT_LEAD = 3.5;
+/** The head-on lead every spur arrives through — owned by `src/core/constants.ts`. */
+export { DOORMAT_LEAD };
 
 /**
  * How far inside the boundary a doormat, and its lead, must stand: the widest

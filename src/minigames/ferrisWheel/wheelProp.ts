@@ -22,6 +22,16 @@ import { groundInPlot } from '../../world/AnchorPlots';
 import { closeTheRoute } from '../../world/closures';
 import type { AnchorDefinition } from '../../world/anchors';
 import type { Physics } from '../../physics/Physics';
+import {
+  FERRIS_DECK_LENGTH as DECK_LENGTH,
+  FERRIS_DECK_WIDTH as DECK_WIDTH,
+  FERRIS_DECK_X,
+  FERRIS_FOOT_PAD_RADIUS,
+  FERRIS_FOOT_SPREAD_X,
+  FERRIS_FOOT_SPREAD_Z,
+  ferrisWheelYaw,
+  wheelToWorld,
+} from './wheelPlan';
 
 /**
  * The Space Ferris Wheel, as it stands in the park.
@@ -39,8 +49,8 @@ import type { Physics } from '../../physics/Physics';
  * **Three things shape the build.**
  *
  * *It faces the camera.* The wheel is authored as a disc in local XY with its
- * axle down local +Z, and the whole root is then turned by {@link WHEEL_YAW} —
- * 45°, which is exactly where the default isometric camera stands. A ferris
+ * axle down local +Z, and the whole root is then turned by `ferrisWheelYaw`
+ * (`wheelPlan.ts`), which aims the boarding deck at the entrance. A ferris
  * wheel seen edge-on is a pole, and the one thing this ride must never be is a
  * pole.
  *
@@ -55,16 +65,6 @@ import type { Physics } from '../../physics/Physics';
  * solid. The plot is a place to run about in, exactly as it was when it was an
  * empty patch of pegs.
  */
-
-/** Where the camera stands, so this is where the wheel faces. */
-/**
- * Fallback only: the real yaw is derived per-park so the boarding deck's
- * local -X side faces the anchor's entrance wherever the layout solver put
- * it (Decision 5). The authored constant aimed the deck at where the
- * entrance *used* to be, which pocketed the doormat the first time the park
- * regenerated.
- */
-const WHEEL_YAW = Math.PI / 4;
 
 /**
  * Height of the axle above the plot, in metres.
@@ -87,10 +87,12 @@ const RIM_GAP = 1.05;
 /** A leg's radius at its foot. */
 const LEG_FOOT_RADIUS = 0.34;
 
-/** The boarding deck: its platform's size and corner rounding, and its two railings. */
-const DECK_WIDTH = 3.2;
+/**
+ * The boarding deck's height, corner rounding and two railings. Where it stands
+ * and how big it is on the ground is `wheelPlan.ts`'s, which the ticket kiosk
+ * reads too.
+ */
 const DECK_HEIGHT = 0.44;
-const DECK_LENGTH = 4.2;
 const DECK_ROUNDING = 0.12;
 const DECK_RAIL_TUBE = 0.09;
 const DECK_RAIL_LENGTH = 3.1;
@@ -160,20 +162,11 @@ export function createFerrisWheelProp(
   root.name = 'prop.ferrisWheel';
 
   const [centreX, centreZ] = anchor.position;
-  // Aim the boarding deck (local -X) at the entrance: local -X maps to world
-  // (-cos yaw, +sin yaw), so yaw = atan2(dz, -dx) for entrance direction d.
-  const entranceDx = anchor.entrance[0] - centreX;
-  const entranceDz = anchor.entrance[1] - centreZ;
-  const wheelYaw =
-    Math.hypot(entranceDx, entranceDz) > 1e-6
-      ? Math.atan2(entranceDz, -entranceDx)
-      : WHEEL_YAW;
+  // Aim the boarding deck (local -X) at the entrance.
+  const wheelYaw = ferrisWheelYaw(anchor.position, anchor.entrance);
   root.rotation.y = wheelYaw;
   /** Plot-local (x, z) to world (x, z), through the wheel's own yaw. */
-  const toWorld = (lx: number, lz: number): [number, number] => [
-    centreX + lx * Math.cos(wheelYaw) + lz * Math.sin(wheelYaw),
-    centreZ - lx * Math.sin(wheelYaw) + lz * Math.cos(wheelYaw),
-  ];
+  const toWorld = (lx: number, lz: number): [number, number] => wheelToWorld(anchor.position, wheelYaw, lx, lz);
 
   const frame = toonMaterial(PALETTE.stonePink);
   const frameDeep = toonMaterial(PALETTE.stonePinkDark);
@@ -185,8 +178,8 @@ export function createFerrisWheelProp(
   // Two splayed A-frames, one either side of the wheel. Each leg is a tapered
   // cylinder leaned in towards the axle; nothing here is plumb, which is the
   // rule for everything in this park.
-  const footSpreadX = 3.2;
-  const footSpreadZ = 4.5;
+  const footSpreadX = FERRIS_FOOT_SPREAD_X;
+  const footSpreadZ = FERRIS_FOOT_SPREAD_Z;
   const axleHalf = RIM_GAP / 2 + 0.35;
 
   for (const sx of [-1, 1] as const) {
@@ -212,7 +205,7 @@ export function createFerrisWheelProp(
 
       // A fat pad under each foot, so the wheel sits ON the grass rather than
       // being stuck into it.
-      const pad = solid(new Mesh(new CylinderGeometry(0.62, 0.72, 0.34, 12), frameDeep));
+      const pad = solid(new Mesh(new CylinderGeometry(0.62, FERRIS_FOOT_PAD_RADIUS, 0.34, 12), frameDeep));
       pad.position.set(sx * footSpreadX, footY + 0.17, sz * footSpreadZ);
       root.add(pad);
       // The leg and its foot pad, each round, each as drawn (#891): one hull of
@@ -369,7 +362,7 @@ export function createFerrisWheelProp(
   // wheel's yaw aims north-west, at the plot entrance and the ticket kiosk. The
   // cars come down between its two railings the way they do on the real thing,
   // which is worth the two metres of authenticity it costs.
-  const deckX = -2.6;
+  const deckX = FERRIS_DECK_X;
   const deck = new Group();
   deck.position.set(deckX, 0, 0);
   root.add(deck);
