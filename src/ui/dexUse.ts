@@ -54,10 +54,10 @@ export function dexUses(id: string, state: GameState): DexUse[] {
             label: 'Put it away',
             run: () => {
               if (held) gameStore.setCarried(null);
-              gameStore.setStowedById(id, true);
+              gameStore.setFollowingById(id, false);
             },
           }
-        : { label: 'Hold it', run: () => gameStore.setStowedById(id, false) },
+        : { label: 'Hold it', run: () => gameStore.setFollowingById(id, true) },
     );
     return uses;
   }
@@ -66,8 +66,8 @@ export function dexUses(id: string, state: GameState): DexUse[] {
   if (newest.paradeable) {
     uses.push(
       isOut(id, state)
-        ? { label: 'Put it away', run: () => gameStore.setStowedById(id, true) }
-        : { label: 'Come along!', run: () => gameStore.setStowedById(id, false) },
+        ? { label: 'Put it away', run: () => gameStore.setFollowingById(id, false) }
+        : { label: 'Come along!', run: () => gameStore.setFollowingById(id, true) },
     );
   }
 
@@ -109,7 +109,7 @@ export function dexInUse(id: string, state: GameState): boolean {
 }
 
 function isOut(id: string, state: GameState): boolean {
-  return state.inventory.some((item) => item.id === id && item.paradeable && !item.stowed);
+  return state.inventory.some((item) => item.id === id && item.following);
 }
 
 function isWorn(item: InventoryItem, state: GameState): boolean {

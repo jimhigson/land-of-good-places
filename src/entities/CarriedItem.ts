@@ -26,7 +26,7 @@ import { gameStore, type GameState } from '../state';
  * length, tipped like a toy, is wrong for something on a string: a balloon is
  * *held*, floating above the player on a bending string, whether or not it
  * happens to be the newest purchase. `entities/HeldBalloon.ts` owns every
- * balloon the player has not stowed unconditionally, so this class simply
+ * balloon the player has out with her unconditionally, so this class simply
  * declines to also render whichever one is `carriedUid`; without that carve-out
  * the same balloon would be drawn twice, once at each system's idea of where
  * it belongs.

@@ -769,7 +769,7 @@ function parseDegrees(text: string | null): number | undefined {
  * Makes sure a ride deep link has somebody to ride with.
  *
  * `/ferris` boards on the first frame, and the gondola seats whatever is
- * paradeable and not stowed at the instant it is built — so a continued
+ * following her at the instant it is built — so a continued
  * profile whose pets are all in the backpack arrives in an empty car, and
  * "your parade rides with you" is the half of that ride a developer typing the
  * URL most often wants to see. Does nothing at all if anything is already out,
@@ -888,7 +888,7 @@ function startFresh(
   }
   if (deepLink) {
     // `defaultCharacterChoice` includes the default pet and
-    // `completeCharacterCreation` grants it unstowed, so a brand-new profile
+    // `completeCharacterCreation` grants it following her, so a brand-new profile
     // already has something to ride with. The belt-and-braces call is for the
     // *continued* profile above, which may have none.
     gameStore.completeCharacterCreation(defaultCharacterChoice());

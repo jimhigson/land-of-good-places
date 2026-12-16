@@ -510,7 +510,7 @@ export class Game {
     // every one of them: the parade owns its animals' bodies the whole way.
     this.world.attachParade(this.parade);
 
-    // Every balloon the player owns and has not stowed, held above them on a
+    // Every balloon the player owns and has out with her, held above them on a
     // bending string — see `entities/HeldBalloon.ts`'s doc comment for why
     // this is not simply parented to the hand, and `entities/parade/Parade.ts`
     // for the other half of the fix (balloons no longer join the walking
@@ -1199,7 +1199,7 @@ export class Game {
       // parade rather than a stand-in.
       //
       // **Three are granted here and four ride**, because the character creator
-      // already gave her a starting pet, unstowed and paradeable from the first
+      // already gave her a starting pet, following her from the first
       // frame (`grantFree`'s other caller). That is the better test rather than
       // an accident: an extra body means the chain is solved one link deeper
       // than `check:pet-slide`'s own three. If a starting pet ever *is* one of

@@ -299,7 +299,7 @@ describe('the wild Keeb-Kerb in the arcade (#799)', () => {
 
     const caught = gameStore.get().inventory.filter((item) => item.id === 'pet.keebKerb');
     expect(caught.length).toBe(before + 1);
-    expect(caught[caught.length - 1]!.stowed, 'it falls in behind her, not into her backpack').toBe(false);
+    expect(caught[caught.length - 1]!.following, 'it falls in behind her, not onto her shelf').toBe(true);
     expect(wild.out.length, 'gone from the room').toBe(0);
 
     // A minute later — the roof would have grown three more by now.
