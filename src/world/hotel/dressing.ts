@@ -1678,12 +1678,15 @@ export function walkInWardrobe(): { readonly model: Group; readonly solids: read
   part('back', new BoxGeometry(inside * 2, w.height, w.panel), lining, 0, w.height / 2, back + w.panel / 2, 0.022);
 
   // The rainbow along the tops of the walls, a band per colour, on the faces the camera sees.
+  // The back's stops 4 cm short of each side wall: flush, its ends would be the
+  // same faces as the shelf's, which runs wall to wall through it, and a hair
+  // short is a stand-off (`check:coplanar`, ART_DIRECTION §7) — a margin is not.
   const bands = ART.rainbow.length;
   const bandHeight = 0.05;
   ART.rainbow.forEach((colour, index) => {
     const y = w.height - (index + 0.5) * bandHeight;
     const paint = toonMaterial(colour);
-    const onBack = decal(new Mesh(new BoxGeometry(inside * 2, bandHeight, 0.02), paint));
+    const onBack = decal(new Mesh(new BoxGeometry(inside * 2 - 0.08, bandHeight, 0.02), paint));
     onBack.position.set(centreX, y, back + w.panel + 0.012);
     group.add(onBack);
     const onSide = decal(new Mesh(new BoxGeometry(0.02, bandHeight, w.depth), paint));
