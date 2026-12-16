@@ -25,9 +25,17 @@ same time: touch only the park-name, Help and Map entries in `src/ui/Hud.ts`.
   (`ignores` option), so a pinch/drag on the map never zooms/pans the park; the
   old `parkMap.isOpen` guards in Game are gone.
 
+- The ✕'s box is reserved in `iconBoxes` so map names place round it.
+
 ## State
-- [ ] menu tidy
-- [ ] split
-- [ ] /map deep link
+- [x] menu tidy (e4c330651)
+- [x] split (2fbd27b7c, 4b26ac832) — headless-verified: keyboard + tap walk while
+  open, marker follows, map wheel/pinch never zoom the park (control run with
+  `holds` broken does zoom it), rotate re-splits, M/✕ close, Cute-o-dex shuts it.
+- [x] /map deep link
 - [ ] draft PR
 - [ ] check + test:procgen
+
+QA scripts (not committed) live in the session scratchpad `qa/`; they use
+`chromium.launch({ channel: 'chromium', headless: true })` — the default
+headless shell with swiftshader stalls the loop at frame 10.
