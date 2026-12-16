@@ -2915,6 +2915,14 @@ body:has(.parkmap[data-open='true']) #app {
   body:has(.parkmap[data-open='true']) #app {
     inset: 0 0 50% 0;
   }
+
+  /* The ☰ drawer's height is the screen's less the button; with the map
+     underneath, her half is half the screen, so a column that would have run
+     on down behind the map wraps into a second one instead. */
+  body:has(.parkmap[data-open='true']) .hud-menu-items {
+    max-height: calc(50vh - 5.5rem - env(safe-area-inset-top));
+    max-height: calc(50dvh - 5.5rem - env(safe-area-inset-top));
+  }
 }
 
 .parkmap[data-open='false'] {
