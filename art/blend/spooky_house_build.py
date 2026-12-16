@@ -109,7 +109,9 @@ DOOR_WIDTH = 1.6
 DOOR_HEIGHT = 2.9
 #: Where the ghost floats: in front of the upstairs window right of the door,
 #: high enough that she walks under it (it is solid, so a jump bumps it).
-GHOST_MIDDLE = (2.1, -3.75, 3.6)
+GHOST_MIDDLE = (2.1, -3.7, 3.55)
+#: The ghost is drawn a metre across, about the map's share of the door.
+GHOST_SCALE = 1.6
 #: Below this, anything drawn must stand inside the walls plus the ground
 #: reach — the hood's brackets start at 2.8 m and the ghost at 3 m, over the
 #: head of a child (`KID_HEIGHT`, 2.12 m).
@@ -378,7 +380,7 @@ def build_ghost(ghost: Part, face: Part) -> None:
         (0.32, -0.42),
         (0.0, -0.34),
     ]
-    at = translate(*GHOST_MIDDLE)
+    at = translate(*GHOST_MIDDLE) @ Matrix.Scale(GHOST_SCALE, 4)
     ghost.add(*revolve_hem(profile, 24, 6, 0.07, 6), at)
     for side in (-1, 1):
         ghost.add(*ellipsoid(0.09, 0.09, 0.17, 1), at @ translate(side * 0.44, -0.04, -0.02) @ rot_y(side * 0.7))
