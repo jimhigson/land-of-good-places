@@ -63,9 +63,9 @@ const STYLES: Readonly<Record<string, PartStyle>> = {
 /**
  * **What she bumps into**: each entry one solid, made from exactly these drawn
  * meshes (`minigames/stalls.ts` makes them, owned by `'booth'`). Everything
- * drawn is in one of them. The walls, the trim round the windows and the door
- * are boxes; the roof, its trim, the door's hood, the chimney and the ghost are
- * hulls, so a slope stays a slope.
+ * drawn is in one of them. Hulls, so a slope stays a slope: a box round the
+ * walls would take in the whole rectangle up to the attic's apex and stand
+ * her on air over the eaves. Only the door, a flat slab, is a box.
  */
 export interface SpookyHouseSolid {
   readonly meshes: readonly Mesh[];
@@ -116,8 +116,8 @@ export function createSpookyHouseExterior(): SpookyHouseExterior {
     root,
     height: visibleBounds(root).top,
     solids: [
-      { meshes: of('spooky-plinth', 'spooky-walls'), shape: 'box', what: 'spooky house walls' },
-      { meshes: of('spooky-trim', 'spooky-windows'), shape: 'box', what: 'spooky house windows' },
+      { meshes: of('spooky-plinth', 'spooky-walls'), shape: 'hull', what: 'spooky house walls' },
+      { meshes: of('spooky-trim', 'spooky-windows'), shape: 'hull', what: 'spooky house windows' },
       { meshes: of('spooky-door', 'spooky-boards'), shape: 'box', what: 'spooky house door' },
       { meshes: of('spooky-roof'), shape: 'hull', what: 'spooky house roof' },
       { meshes: of('spooky-roof-trim'), shape: 'hull', what: 'spooky house roof' },
