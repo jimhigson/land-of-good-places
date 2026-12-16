@@ -20,7 +20,8 @@ import { Errand, NO_LIMIT } from './errand';
  * kicks the heap once or a few times with the player's own kick
  * (`BallPit.kick`, the very balls and the very spray the "Kick balls" chip
  * sends flying), laughing each time some fly; then walks back out to where
- * she was when she decided, and goes on her way.
+ * she was when she decided, and goes on her way. Only while the player is
+ * near enough to see it ({@link WATCHED_WITHIN}).
  *
  * **Nobody stays in the pit.** Nothing in it can hold a walker: the balls are
  * never in anybody's way (`Physics.ts`, a loose thing is not asked about),
@@ -107,6 +108,9 @@ export class BallPitPlay implements Activity {
       const dz = context.position.z - pit.z;
       const out = Math.hypot(dx, dz);
       if (out < OUTSIDE || out > NEAR) return false;
+      // Only with her about to see it: a kick wakes the whole heap in the
+      // physics step, which is not worth paying for a game nobody watches.
+      if (Math.hypot(context.playerPosition.x - pit.x, context.playerPosition.z - pit.z) > WATCHED_WITHIN) return false;
       if (!host.rng.chance(PLAY_CHANCE)) {
         this.cooldown = host.rng.range(RETRY_MIN, RETRY_MAX);
         return false;
@@ -298,6 +302,12 @@ const LOOK_AGAIN = 1;
 const OUTSIDE = BALL_PIT_WALL_FOOT_RADIUS + 0.6;
 /** Near it: within this of its middle, metres — the lawn round it. */
 const NEAR = BALL_PIT_WALL_FOOT_RADIUS + 7;
+/**
+ * How near the pit the player must be for anybody to go in, metres: about as
+ * far as the game's camera shows, and past where the laugh fades out
+ * (`LAUGH_HEARD_WITHIN`).
+ */
+const WATCHED_WITHIN = 40;
 /** Chance, each second she is near it, that she goes in. */
 const PLAY_CHANCE = 0.3;
 /** Seconds before she asks again after deciding not to. */
