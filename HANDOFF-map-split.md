@@ -53,7 +53,12 @@ same time: touch only the park-name, Help and Map entries in `src/ui/Hud.ts`.
   building). Opened inside, it stays (`lastInside` set in `openMap`).
 - check:map-indoors now runs with `reducedMotion: 'reduce'` (it opens and taps in
   one evaluate; mid-slide the map is still off the edge).
-- [ ] rerun touched checks on the pushed head; PR comment preview /map; report.
+- [x] gate on cd8704646: check 0, test:procgen 0. Touched checks on 79024bf4e all 0
+  (typecheck, typecheck:test, hud-during-rides, served-menu-reach, served-keeb-kerb,
+  served-map-indoors rooms + rest).
+- [x] merged origin/main (#926 Cute-o-dex shelf): menu = dex, Look, Next day, Map;
+  check:menu-reach MUST_SHOW = dex, next-day, map. Menu checks 0 on the merge.
+- [ ] load the new PR preview /map (landscape + portrait) and report (5 lines).
 
 QA scripts (not committed) live in the session scratchpad `qa/`; they use
 `chromium.launch({ channel: 'chromium', headless: true })` — the default
