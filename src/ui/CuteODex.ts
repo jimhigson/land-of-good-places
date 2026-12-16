@@ -545,7 +545,10 @@ export class CuteODex {
       this.pages.append(this.renderShelf(KEEPSAKES.title, KEEPSAKES.glyph, keepsakes, ART.stagePlinthD, false, state));
     }
     this.pages.scrollTop = scrolled;
-    this.shelf.setSlots(this.cubbies.map((cubby) => cubby.slot));
+    this.shelf.setSlots(
+      this.cubbies.map((cubby) => cubby.slot),
+      [...this.pages.querySelectorAll<HTMLElement>('.dex-shelf')],
+    );
 
     if (this.selectedId !== null && !this.cubbies.some((cubby) => cubby.entry.id === this.selectedId)) {
       this.selectedId = null;

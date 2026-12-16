@@ -4,6 +4,7 @@ import {
   DirectionalLight,
   Group,
   HemisphereLight,
+  type InstancedMesh,
   Mesh,
   MeshBasicMaterial,
   NeutralToneMapping,
@@ -67,8 +68,13 @@ const DEPTH = 0.85;
 const FOV = 30;
 const CAMERA_DISTANCE = 0.5 / Math.tan(((FOV / 2) * Math.PI) / 180);
 /** How big a thing may be in its space, as a fraction of the opening. */
-const FIT_HEIGHT = 0.74;
-const FIT_WIDTH = 0.74;
+const FIT_HEIGHT = 0.8;
+const FIT_WIDTH = 0.8;
+/** A balloon's width in its space, and how high its top floats. */
+const BALLOON_WIDTH = 0.5;
+const BALLOON_TOP = 0.9;
+/** The bookcase's own wood, behind and between the cubbies — `.dex-shelf`'s border colour. */
+const SHELF_WOOD = 0xb37f4f;
 /** Where it stands, back from the opening. */
 const STAND_Z = -DEPTH * 0.48;
 /** Its resting turn: three-quarters to the viewer, which reads better than flat-on. */
@@ -110,6 +116,8 @@ export class DexShelfView {
   private readonly shadow = markShared(new MeshBasicMaterial({ color: 0x8f7a86 }));
 
   private slots: readonly ShelfSlot[] = [];
+  /** Each section's bookcase, painted wood behind its cubbies — see {@link setSlots}. */
+  private bodies: readonly HTMLElement[] = [];
   /** Built models, keyed by {@link slotKey}. Kept while the book is shut, so it reopens instantly. */
   private readonly placed = new Map<string, Placed | null>();
   private selectedKey: string | null = null;
@@ -130,7 +138,6 @@ export class DexShelfView {
     this.renderer.outputColorSpace = SRGBColorSpace;
     // The park's own choice (`Engine`): keeps the toy colours saturated.
     this.renderer.toneMapping = NeutralToneMapping;
-    this.renderer.setClearColor(0x000000, 0);
     this.renderer.autoClear = false;
 
     this.camera.position.set(0, 0.5, CAMERA_DISTANCE);
@@ -166,9 +173,17 @@ export class DexShelfView {
     this.scene.add(fill);
   }
 
-  /** The cubbies to draw, in shelf order. Models no longer wanted are thrown away. */
-  setSlots(slots: readonly ShelfSlot[]): void {
+  /**
+   * The cubbies to draw, in shelf order, and the bookcases they stand in.
+   * Models no longer wanted are thrown away.
+   *
+   * A bookcase is painted plain wood behind its cubbies, because the page
+   * cannot: anything the DOM paints there would cover this canvas. It is what
+   * fills the end of a row that has fewer things than spaces.
+   */
+  setSlots(slots: readonly ShelfSlot[], bodies: readonly HTMLElement[]): void {
     this.slots = slots;
+    this.bodies = bodies;
     const wanted = new Set(slots.map(slotKey));
     for (const [key, placed] of this.placed) {
       if (wanted.has(key)) continue;
@@ -232,8 +247,17 @@ export class DexShelfView {
     }
 
     this.renderer.setScissorTest(false);
+    this.renderer.setClearColor(0x000000, 0);
     this.renderer.clear();
     this.renderer.setScissorTest(true);
+
+    this.renderer.setClearColor(SHELF_WOOD, 1);
+    for (const body of this.bodies) {
+      const rect = body.getBoundingClientRect();
+      if (!this.clip(rect, bounds, width, height)) continue;
+      this.renderer.clear();
+    }
+    this.renderer.setClearColor(0x000000, 0);
 
     let builds = 0;
     for (const slot of this.slots) {
@@ -255,15 +279,7 @@ export class DexShelfView {
         }
       }
 
-      // Window rectangle in the canvas, with WebGL's origin at the bottom.
-      const x = rect.left - bounds.left;
-      const y = bounds.bottom - rect.bottom;
-      this.renderer.setViewport(x, y, rect.width, rect.height);
-      const left = Math.max(0, x);
-      const bottom = Math.max(0, y);
-      const right = Math.min(width, x + rect.width);
-      const top = Math.min(height, y + rect.height);
-      this.renderer.setScissor(left, bottom, right - left, top - bottom);
+      this.clip(rect, bounds, width, height);
       this.camera.aspect = rect.width / rect.height;
       this.camera.updateProjectionMatrix();
 
@@ -275,6 +291,24 @@ export class DexShelfView {
       this.renderer.render(this.scene, this.camera);
       if (placed) this.holder.remove(placed.pivot);
     }
+  }
+
+  /**
+   * Points the viewport at an element's rectangle and the scissor at the part
+   * of it inside the canvas. False when none of it is.
+   */
+  private clip(rect: DOMRect, bounds: DOMRect, width: number, height: number): boolean {
+    // WebGL's origin is the bottom left.
+    const x = rect.left - bounds.left;
+    const y = bounds.bottom - rect.bottom;
+    const left = Math.max(0, x);
+    const bottom = Math.max(0, y);
+    const right = Math.min(width, x + rect.width);
+    const top = Math.min(height, y + rect.height);
+    if (right <= left || top <= bottom) return false;
+    this.renderer.setViewport(x, y, rect.width, rect.height);
+    this.renderer.setScissor(left, bottom, right - left, top - bottom);
+    return true;
   }
 
   /** Turns and hops one thing for this frame. */
@@ -304,12 +338,21 @@ export class DexShelfView {
     const box = new Box3().setFromObject(handle.root);
     const size = box.getSize(new Vector3());
     const across = Math.max(size.x, size.z);
-    const scale = Math.min(FIT_HEIGHT / Math.max(size.y, 0.01), FIT_WIDTH / Math.max(across, 0.01));
     const centre = box.getCenter(new Vector3());
 
     const fit = new Group();
-    fit.scale.setScalar(scale);
-    fit.position.set(-centre.x * scale, -box.min.y * scale, -centre.z * scale);
+    if (slot.thing.kind === 'item' && slot.thing.item.kind === 'balloon') {
+      // A balloon is mostly string: fitted whole, the balloon itself was a
+      // dot. So the balloon fills the space, floating near the top, and its
+      // string runs down through the floor as if tied to the shelf.
+      const scale = BALLOON_WIDTH / Math.max(across, 0.01);
+      fit.scale.setScalar(scale);
+      fit.position.set(-centre.x * scale, BALLOON_TOP - box.max.y * scale, -centre.z * scale);
+    } else {
+      const scale = Math.min(FIT_HEIGHT / Math.max(size.y, 0.01), FIT_WIDTH / Math.max(across, 0.01));
+      fit.scale.setScalar(scale);
+      fit.position.set(-centre.x * scale, -box.min.y * scale, -centre.z * scale);
+    }
     fit.add(handle.root);
 
     const pivot = new Group();
@@ -340,11 +383,19 @@ function thingId(thing: ShelfThing): string {
   }
 }
 
-/** Every surface the shadow colour; outlines included, which only thickens the shape. */
+/**
+ * Every surface the shadow colour; outlines included, which only thickens the
+ * shape. Per-instance colours are dropped too, or they would tint the shadow
+ * back towards the thing's own colours. (Vertex colours need nothing: the
+ * shadow material does not read them.)
+ */
 function silhouette(root: Object3D, shadow: Material): void {
   root.traverse((object) => {
-    const mesh = object as Partial<Mesh>;
-    if (mesh.material) mesh.material = shadow;
+    const mesh = object as Partial<InstancedMesh>;
+    if (!mesh.material) return;
+    mesh.material = shadow;
+    // Only the mesh's own reference: the attribute itself may be shared.
+    if (mesh.instanceColor) mesh.instanceColor = null;
   });
 }
 

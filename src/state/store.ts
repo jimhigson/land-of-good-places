@@ -449,6 +449,11 @@ class GameStore {
       stowed: !PARADE_KINDS.has(spec.kind),
     };
     this.state.inventory.push(item);
+    // Whatever was in her hands is let go of, and its book entry has to say so
+    // — it used to keep reading "In my hands" while the new thing was there.
+    const letGo = item.carryable
+      ? this.state.inventory.find((owned) => owned.uid === this.state.carriedUid)
+      : undefined;
     if (item.carryable) this.state.carriedUid = item.uid;
     // A jet pack goes straight on. Every other wearable lands in the hands and
     // is put on from the backpack drawer, which is right for a hat — there are
@@ -471,6 +476,7 @@ class GameStore {
             ? 'parade'
             : 'backpack',
     );
+    if (letGo && letGo.id !== item.id) this.refreshPlacement(letGo.id);
     this.notify();
     return { outcome: 'kept', item };
   }
