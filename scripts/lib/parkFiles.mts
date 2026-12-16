@@ -64,7 +64,16 @@ import { brotliCompressSync, constants, gzipSync } from 'node:zlib';
 import type { ParkFile } from '../../src/world/prebuilt/parkFile.ts';
 import { PARK_FILE_FORMAT, PREBUILT_PARKS_MANIFEST, PREBUILT_PARKS_OUT, type CheckedInPark } from '../../src/world/prebuilt/parkFileName.ts';
 import type { AttemptFailure, AttemptVerdict } from '../park-attempt.mts';
-import { acceptanceMetadata, acceptPark, attemptInFreshProcess, giveUpReasons, type AcceptanceMetadata, type RestartRecord } from './acceptedPark.mts';
+import {
+  acceptanceMetadata,
+  acceptPark,
+  acceptParkInRange,
+  attemptInFreshProcess,
+  giveUpReasons,
+  type AcceptanceMetadata,
+  type AcceptedPark,
+  type RestartRecord,
+} from './acceptedPark.mts';
 import { checkedInParkText, parkFilePath, parkFileSha, readParksManifest, writeParksManifest, writeWhole } from './checked-in-parks.mjs';
 import { parkSourceHash } from './park-source-hash.mjs';
 
@@ -345,6 +354,13 @@ export function stampManifestLine(root: string, seed: number, line: CheckedInPar
  * `problems` per seed and `controlProblem` say what failed; a thrown error is
  * a broken instrument or a seed that exhausted `MAX_RESTARTS`.
  *
+ * `startAt` (`build:parks -- --from-recorded`) names a restart per seed to try
+ * **first** — the one the manifest records — so a change that moves one thing
+ * in every park (a kiosk, a footprint) keeps each seed's park and changes only
+ * that thing, rather than handing over sixteen different parks. A seed
+ * rejected at its recorded restart gets the ordinary search from restart 0,
+ * and says so.
+ *
  * **This is the only thing that solves a park**, and only `build:parks` (for
  * the seeds validation rejected) calls it.
  */
@@ -354,6 +370,7 @@ export async function buildAcceptedParks(
   lanes: number,
   log: (line: string) => void,
   restartLanes = 1,
+  startAt: ReadonlyMap<number, number> = new Map(),
 ): Promise<{ outcomes: SeedOutcome[]; controlProblem: string | null }> {
   const scratch = scratchDir(root);
   rmSync(scratch, { recursive: true, force: true });
@@ -383,7 +400,13 @@ export async function buildAcceptedParks(
                     giveUpReasons(record, '      ')),
             ),
         };
-        const accepted = await acceptPark(seed, options);
+        const recorded = startAt.get(seed);
+        let accepted: AcceptedPark | null = null;
+        if (recorded !== undefined) {
+          accepted = (await acceptParkInRange(seed, recorded, recorded + 1, options)).accepted;
+          if (accepted === null) log(`  seed ${String(seed).padStart(2)}: rejected at its recorded restart ${recorded} — searching again from restart 0`);
+        }
+        accepted ??= await acceptPark(seed, options);
         const acceptance = acceptanceMetadata(accepted);
         const winner = join(scratch, `${seed}-r${accepted.restart}.json`);
         const solved = solves.get(winner) as ProbeResult;
