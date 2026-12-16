@@ -205,6 +205,22 @@ export const BEDSIDE_KIND = 'hotel bedside table';
 export const WARDROBE_KIND = 'hotel wardrobe';
 
 /**
+ * **Did she just walk into her wardrobe?** The same question every doorway
+ * here asks — the line she walked this frame, against the band
+ * (`bandWalkedThrough`, so a long stride cannot step over it) — and one more:
+ * that she was **outside** it a frame ago. Walking in is what opens her
+ * clothes; standing in it is not, so a save restored inside it, or a body
+ * stood there by hand, does not open it until she walks out and in again.
+ * The one owner: `HotelInterior.checkWardrobe` asks it every frame, and
+ * `check:hotel`'s probe 35 asks it of a body it walks in.
+ */
+export function walkedIntoWardrobe(walker: Parameters<typeof bandWalkedThrough>[1]): boolean {
+  const band = suiteWardrobeBand();
+  const from = walker.previousPosition;
+  return !bandContains(band, from.x, from.z) && bandWalkedThrough(band, walker);
+}
+
+/**
  * How long the room's light and the sleep glyphs take to fade in or out at
  * the edges of a nap, in seconds — the follow-up half of issue #279 (Jim,
  * 18 Aug 2026: *"the lighting should dim when sleeping and the background
@@ -2330,20 +2346,10 @@ export class HotelInterior {
     }
   }
 
-  /**
-   * **Did she just walk into her wardrobe?** The same question every doorway
-   * here asks — the line she walked this frame, against the band
-   * (`bandWalkedThrough`, so a long stride cannot step over it) — and one more:
-   * that she was **outside** it a frame ago. Walking in is what opens her
-   * clothes; standing in it is not, so a save restored inside it, or a deep
-   * link that stands her there, does not open it until she walks out and in.
-   */
+  /** In her own room, walking into her wardrobe opens her clothes — see {@link walkedIntoWardrobe}. */
   private checkWardrobe(player: Player): void {
     if (!this.inside || this.currentRoom() !== SUITE || !this.onWardrobe) return;
-    const band = suiteWardrobeBand();
-    const from = player.previousPosition;
-    if (bandContains(band, from.x, from.z)) return;
-    if (bandWalkedThrough(band, player)) this.onWardrobe();
+    if (walkedIntoWardrobe(player)) this.onWardrobe();
   }
 
   /**
