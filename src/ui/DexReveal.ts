@@ -361,6 +361,7 @@ function centreOf(rect: Rect): { x: number; y: number } {
 function lerpRect(from: Rect, to: Rect, t: number): Rect {
   return {
     x: from.x + (to.x - from.x) * t,
+    // flat-ok: pixels down the page, not a height in the park.
     y: from.y + (to.y - from.y) * t,
     w: from.w + (to.w - from.w) * t,
     h: from.h + (to.h - from.h) * t,
