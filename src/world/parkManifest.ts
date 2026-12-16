@@ -10,6 +10,14 @@ import {
 import { LIBRARY_BOUNDING_RADIUS, LIBRARY_FOOTPRINT_RADIUS, LIBRARY_STEPS_FRONT_Z } from './library/layout';
 import { ARCADE_BOUNDING_RADIUS, ARCADE_FOOTPRINT_RADIUS } from './arcade/dimensions';
 import { ARCADE_DOOR_LEAVES_Z, ARCADE_FRAME_FRONT_Z } from './arcade/layout';
+import {
+  BOOTH_NEAR_EDGE_MIN,
+  BOOTH_NEAR_STATION,
+  RAIL_RACE_STATION_PLOT_ID,
+  STATION_BOUNDING_RADIUS,
+  STATION_FOOTPRINT_RADIUS,
+  STATION_NEAR_EDGE,
+} from './railRace/stationPlot';
 import { parkSeedAsked } from './parkSeedPool';
 import {
   BALL_PIT_DEPTH,
@@ -106,8 +114,10 @@ export const PARK_SEED = generationSeed(PARK_SEED_ASKED, PARK_RESTART);
  *
  * 6: the ball pit grew from 6 m to 8 (#906): a bigger plot further from the
  * castle, on level enough lawn (`ManifestEntry.level`).
+ *
+ * 7: the Rail Race station's plot, and its booth at the foot of the stairs.
  */
-export const LAYOUT_VERSION = 6;
+export const LAYOUT_VERSION = 7;
 
 export interface ManifestEntry {
   readonly id: string;
@@ -419,17 +429,30 @@ const AUTHORED_MANIFEST: readonly ManifestEntry[] = [
   },
   // Fun-fair stalls: doorways into mini-games, small plots near the paths.
   //
-  // stall.railRacer boards a ride that is a ring OUTSIDE the boundary wall
-  // (`railRace/route.ts`), and the arch that carries a rider out to the ring
-  // tracks whatever bearing the booth stands at — so the booth's one real
-  // requirement is to hug the rim, which `nearEdge` states directly.
+  // The Rail Race station (Jim, 16 Dec 2026: "the rail race needs a platform
+  // and stairs leading up to it (over the park wall) ... with the entrance
+  // stall at the bottom of the stairs"): a tower of back-and-forth flights a
+  // fixed distance in from the edge, its bridge landing a platform on the edge
+  // line over the wall (`railRace/stationPlot.ts`, `railRace/station.ts`).
+  // The ride is a ring OUTSIDE the boundary wall, and its finish arch starts
+  // from this plot's bearing (`procgen/world/railRace/plan.ts`).
+  {
+    id: RAIL_RACE_STATION_PLOT_ID,
+    footprint: { kind: 'circle', radius: STATION_FOOTPRINT_RADIUS },
+    boundingRadius: STATION_BOUNDING_RADIUS,
+    band: { min: 13, max: 110 },
+    nearEdge: STATION_NEAR_EDGE,
+  },
+  // stall.railRacer boards the ride, at the foot of the station's stairs: near
+  // the station, on its park side.
   {
     id: 'stall.railRacer',
     cameraFacing: true,
     footprint: { kind: 'circle', radius: 2.6 },
     boundingRadius: 3.4,
     band: { min: 13, max: 110 },
-    nearEdge: { min: 2, max: 10 },
+    near: { id: RAIL_RACE_STATION_PLOT_ID, ...BOOTH_NEAR_STATION },
+    nearEdge: { min: BOOTH_NEAR_EDGE_MIN, max: 40 },
   },
   {
     id: 'stall.spookyHouse',

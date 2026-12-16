@@ -35,6 +35,7 @@ import { LANE_COUNT, PLAYER_LANE, RIDE_SCALE, type RailRaceRoute } from './route
 import { createCart, petPerchTop, SEAT_HEIGHT, type CartHandle } from './cart';
 import { placeRaceCart, seatRaceRider } from './seat';
 import { createSparks, type Sparks } from './sparks';
+import { buildRailRaceStation } from './station';
 import type { RaceLevel } from './hazards';
 import {
   HAZARD_LAYOUT,
@@ -541,6 +542,11 @@ export class RailRace implements GameSystem {
 
     this.exitCrowd = createRailRaceExitCrowd(physics);
     this.group.add(this.exitCrowd.root);
+
+    // The station: back-and-forth stairs up to a platform over the park wall,
+    // the booth at their foot (Jim, 16 Dec 2026). Last, so a ring refused
+    // above has registered nothing of it.
+    this.group.add(buildRailRaceStation(physics));
 
     this.setActiveRing(this.walkPastRing);
   }

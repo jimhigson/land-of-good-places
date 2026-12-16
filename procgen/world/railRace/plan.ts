@@ -13,6 +13,7 @@ import { RAIL_CORRIDOR_CLEARANCE, clearOfPlots, distanceToRailCorridor } from '.
 import { COASTER_PLANS } from '../../../src/world/coaster/plan';
 import { RING_PATH } from '../../../src/world/railRace/route';
 import { RAIL_RACE_STATION_STALL_ID, railRacePlanFrom, type PlannedRailRace } from '../../../src/world/railRace/plan';
+import { RAIL_RACE_STATION_PLOT_ID } from '../../../src/world/railRace/stationPlot';
 
 /** Something the arch's feet must not come down on. */
 export interface KeepOff {
@@ -153,7 +154,12 @@ export function archStation(
   choice: number,
 ): { readonly at: number | null; readonly decidedBy: readonly string[] } {
   const stall = placedEntry(stationStallId);
-  const bearing = Math.atan2(stall.z, stall.x);
+  // From the station's bearing, not the booth's: the platform at the top of
+  // its stairs is where the ride starts and ends (Jim, 16 Dec 2026), and the
+  // booth stands at the stairs' foot beside it. The search below still keeps
+  // the feet off the booth's doormat, and off the station's plot like any plot.
+  const station = placedEntry(RAIL_RACE_STATION_PLOT_ID);
+  const bearing = Math.atan2(station.z, station.x);
   // A search, not a division: `s = -R * bearing` only held while the ring was
   // a circle. Valid because the boundary is star-shaped, so bearing is
   // monotone in arc length.
