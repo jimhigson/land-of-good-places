@@ -117,6 +117,8 @@
     "blend:hotel": "blender --background --factory-startup --python-exit-code 1 --python art/blend/hotel_build.py && blender --background --factory-startup --python-exit-code 1 --python art/blend/hotel_export.py && pnpm run pack:hotel",
     "pack:gate-arch": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/pack-gate-arch-asset.mts",
     "blend:gate-arch": "blender --background --factory-startup --python-exit-code 1 --python art/blend/gate_arch_build.py && blender --background --factory-startup --python-exit-code 1 --python art/blend/gate_arch_export.py && pnpm run pack:gate-arch",
+    "pack:rail-race-station": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/pack-rail-race-station-asset.mts",
+    "blend:rail-race-station": "blender --background --factory-startup --python-exit-code 1 --python art/blend/rail_race_station_build.py && blender --background --factory-startup --python-exit-code 1 --python art/blend/rail_race_station_export.py && pnpm run pack:rail-race-station",
     "render:gate-arch": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/render-gate-arch.mts",
     "pack:reptile-noodle": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/pack-reptile-noodle-asset.mts",
     "blend:reptile-noodle": "blender --background --factory-startup --python-exit-code 1 --python art/blend/reptile_noodle_build.py && blender --background --factory-startup --python-exit-code 1 --python art/blend/reptile_noodle_export.py && pnpm run pack:reptile-noodle",
