@@ -12,8 +12,6 @@ import {
   type ShopItem,
 } from './world/building/shops/catalogue';
 import { gameStore, type PurchaseSpec } from './state';
-import type { Hud } from './ui/Hud';
-import { InventoryDrawer } from './ui/InventoryDrawer';
 import { ShopPanel, type ShopPanelItem } from './ui/ShopPanel';
 import { playEatingSound, playOpenChime, playPurchaseChime, playSurpriseChime } from './ui/chime';
 
@@ -21,8 +19,8 @@ import { playEatingSound, playOpenChime, playPurchaseChime, playSurpriseChime } 
  * Buying things.
  *
  * This is the join between three layers that otherwise do not know about each
- * other: the shop geometry in `world/building/shops`, the purchase panel and
- * backpack drawer in `ui/`, and the store that remembers what you own. It lives
+ * other: the shop geometry in `world/building/shops`, the purchase panel in
+ * `ui/`, and the store that remembers what you own. It lives
  * at the top level next to {@link Game} for the same reason `Game` does —
  * everything below it stays one-directional.
  *
@@ -38,7 +36,7 @@ import { playEatingSound, playOpenChime, playPurchaseChime, playSurpriseChime } 
  * Once it is open, **one press buys**: every item in the list has its own Buy
  * button beside its description, and there is no chosen item to get wrong (see
  * `ui/ShopPanel.ts`). Whatever is bought goes wherever that kind of thing goes
- * — the hands, the parade behind you, or the backpack — and that routing is
+ * — the hands, the parade behind you, or her shelf — and that routing is
  * `gameStore.buy`'s job, not this panel's; nothing about the one-click change
  * touched it.
  *
@@ -49,9 +47,9 @@ import { playEatingSound, playOpenChime, playPurchaseChime, playSurpriseChime } 
  *
  * Pausing is re-derived from {@link uiOpen} every frame ({@link syncPaused}),
  * rather than toggled at each individual open/close call site. A close
- * affordance that forgets to tell `Shopping` about it — the backpack's own
- * ✕ button used to close the drawer directly and leave the park paused
- * forever — can no longer desync the pause state: whatever the panel/drawer's
+ * affordance that forgets to tell `Shopping` about it — the old backpack
+ * drawer's ✕ button used to close it directly and leave the park paused
+ * forever — can no longer desync the pause state: whatever the panel's
  * `isOpen` says, the next frame's `update()` puts the park back in step.
  */
 export class Shopping implements GameSystem {
@@ -60,24 +58,18 @@ export class Shopping implements GameSystem {
   private readonly player: Player;
   private readonly world: World;
   private readonly panel: ShopPanel;
-  private readonly drawer: InventoryDrawer;
   private readonly carried: CarriedItem;
   private readonly eating: EatenTreat;
 
   private wasPausedByUs = false;
 
-  constructor(uiRoot: HTMLElement, player: Player, world: World, hud: Hud) {
+  constructor(uiRoot: HTMLElement, player: Player, world: World) {
     this.player = player;
     this.world = world;
 
     this.panel = new ShopPanel(uiRoot, {
       onBuy: (itemId) => this.buy(itemId),
       onClose: () => this.closeUi(),
-    });
-    this.drawer = new InventoryDrawer(uiRoot, {
-      // Wearing goes straight to the store from the drawer — see the note on
-      // `InventoryDrawer.useSelected`. Only the hands come through here.
-      onCarry: (uid) => gameStore.setCarried(uid),
     });
     // The anchor is a closure, not a captured `Group` — see `WornHat.ts`'s
     // doc comment on the same pattern. It reads `player.model.holdAnchor`
@@ -89,13 +81,12 @@ export class Shopping implements GameSystem {
     // holding steps aside for a couple of seconds — see `CarriedItem.setVisible`.
     this.eating = new EatenTreat(() => player.model.holdAnchor);
 
-    hud.setBackpackHandler(() => this.toggleDrawer());
     window.addEventListener('keydown', this.onKeyDown);
   }
 
-  /** True while a shop panel or the backpack owns the screen. */
+  /** True while a shop panel owns the screen. */
   get uiOpen(): boolean {
-    return this.panel.isOpen || this.drawer.isOpen;
+    return this.panel.isOpen;
   }
 
   /**
@@ -126,12 +117,6 @@ export class Shopping implements GameSystem {
     if (this.uiOpen) {
       // Esc / B on a pad closes whatever is open; nothing else gets through.
       if (input.justPressed('menu') || input.justPressed('cancel')) this.closeUi();
-      else if (input.justPressed('inventory')) this.toggleDrawer();
-      return;
-    }
-
-    if (input.justPressed('inventory')) {
-      this.toggleDrawer();
       return;
     }
 
@@ -162,7 +147,6 @@ export class Shopping implements GameSystem {
   dispose(): void {
     window.removeEventListener('keydown', this.onKeyDown);
     this.panel.dispose();
-    this.drawer.dispose();
     this.carried.dispose();
     this.eating.dispose();
   }
@@ -179,7 +163,7 @@ export class Shopping implements GameSystem {
   private readonly onKeyDown = (event: KeyboardEvent): void => {
     if (event.repeat) return;
     if (!this.uiOpen) return;
-    const used = this.panel.handleKey(event.code) || this.drawer.handleKey(event.code);
+    const used = this.panel.handleKey(event.code);
     if (used) event.preventDefault();
   };
 
@@ -205,18 +189,11 @@ export class Shopping implements GameSystem {
     playOpenChime();
   }
 
-  private toggleDrawer(): void {
-    if (this.panel.isOpen) this.panel.close();
-    this.drawer.toggle();
-    if (this.drawer.isOpen) playOpenChime();
-  }
-
   private closeUi(): void {
     this.panel.close();
-    this.drawer.close();
   }
 
-  /** Every shop panel and the backpack put away — the "Next day" button's tidy-up. */
+  /** Every shop panel put away — the "Next day" button's tidy-up. */
   closeAll(): void {
     this.closeUi();
   }
@@ -231,7 +208,7 @@ export class Shopping implements GameSystem {
    * the purchase chime, and the model is in her hand for a couple of seconds.
    *
    * The egg is bought first and *then* opened, so both the egg and what was
-   * inside it are in the backpack — a six-year-old who buys three eggs should be
+   * inside it are on her shelf — a six-year-old who buys three eggs should be
    * able to see that they bought three eggs.
    */
   private buy(itemId: string): void {
@@ -267,9 +244,9 @@ export class Shopping implements GameSystem {
    * Keeps the park's pause state a mirror of {@link uiOpen}, checked fresh
    * every frame rather than threaded through every place that opens or closes
    * a panel. That is what makes it impossible for a close path to forget to
-   * unpause: however `panel.isOpen` / `drawer.isOpen` got to their current
-   * values — the ✕ button, tap-outside, Esc, the I key, a toggle — this is the
-   * one and only place that reconciles them against `gameStore.paused`.
+   * unpause: however `panel.isOpen` got to its current value — the ✕ button,
+   * tap-outside, Esc, a toggle — this is the one and only place that
+   * reconciles it against `gameStore.paused`.
    *
    * Pausing is shared with the game's own pause, so this only ever *un*-pauses
    * something it paused itself — otherwise closing a shop would resume a park a

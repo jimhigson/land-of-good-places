@@ -152,7 +152,7 @@ describe('wild pets in the roof garden', () => {
     // parade can build it rather than skipping it.
     expect(shopItem(caught.id), `${caught.id} must be a real catalogue entry`).not.toBeNull();
     expect(caught.paradeable).toBe(true);
-    expect(caught.stowed, 'it should fall in behind her, not vanish into the backpack').toBe(false);
+    expect(caught.following, 'it should fall in behind her, not wait on her shelf').toBe(true);
   });
 
   it('the caught creature leaves the roof, and another comes to replace it', () => {

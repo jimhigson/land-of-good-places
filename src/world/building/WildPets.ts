@@ -825,7 +825,7 @@ export class WildPets {
    *
    * `grantFree` rather than `buy`: this cost nothing and came out of the grass,
    * which is exactly what `collectFlower` already does for a picked flower.
-   * It arrives **unstowed**, so it falls straight in behind her and she can see
+   * It arrives **following her**, so it falls straight in behind her and she can see
    * what she just did — the whole reward is the animal now following her.
    *
    * **Only one that is still out.** A "Catch it!" pressed in the frame after a

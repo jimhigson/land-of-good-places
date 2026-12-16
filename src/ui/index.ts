@@ -7,7 +7,6 @@ export {
 export { ContinueOrRestart, type ContinueOrRestartHandlers } from './ContinueOrRestart';
 export { DevBadge } from './DevBadge';
 export { ShopPanel, type ShopPanelContent, type ShopPanelItem } from './ShopPanel';
-export { InventoryDrawer } from './InventoryDrawer';
 export { CuteODex } from './CuteODex';
 export { playLiftDing, playOpenChime, playPurchaseChime, playSurpriseChime } from './chime';
 export { NameLabel } from './NameLabel';

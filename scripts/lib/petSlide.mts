@@ -1735,7 +1735,7 @@ export async function petSlide(
       log('  and again with the ride never told about the parade — the control:');
       control = await ride(false);
     }
-    gameStore.setStowed(caught.uid, true);
+    gameStore.setFollowing(caught.uid, false);
   }
   const first = descents[0];
   if (!first) throw new Error('check:pet-slide — no body in the catalogue can ride the slide at all');

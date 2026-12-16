@@ -953,7 +953,22 @@ called Scales & Tails, and "Sunny", the snake who is the building.
 Reached by `/reptile-house` (and `/reptile-house-door` for the outside)
 until the park gives the building a plot.
 
-## You cannot wear things from the backpack (27 July 2026 — BUG, queued)
+## The Cute-o-dex is where her things are (16 December 2026)
+
+Jim: *"enhance the cute-o-dex - it should be a 3d display of every item you've
+collected on a shelf with square spaces, and replacing the backpack icon in the
+menu, this should allow use such as wearing the item, ie there is no separate
+concept of having an item in backpack vs being in the c-o-d."*
+
+So: the Cute-o-dex is a shelf of square spaces, each thing standing in its own
+as its real 3D model (not found yet: its shadow). It takes the backpack's place
+in the menu, and `I` opens it. Choose a space and its uses come up — *Wear it!*,
+*Come along!*, *Hold it*, *Read it again!*. A thing is either out with her
+(worn, held, following) or on her shelf; there is no "in the backpack".
+The bag she wears in the park, the things peeking out of it, and her pets
+hopping into it on rides (19 Oct ruling) stay. Supersedes the section below.
+
+## You cannot wear things from the backpack (27 July 2026 — BUG, queued; superseded 16 Dec 2026, above)
 
 There is currently **no way to put on a hat, or wear anything, from the
 backpack**. Items go in and stay there. Whatever you happen to be wearing

@@ -6,36 +6,45 @@ import {
   type CuteCategory,
   type FlowerColour,
   type GameState,
-  type Secret,
 } from '../state';
 import { EGG_PRIZES, SHOP_ITEMS, type ShopItem } from '../world/building/shops/catalogue';
 import { isTouchDevice } from '../core/device';
-import { hexToCss, PALETTE } from '../core/palette';
+import { ART } from '../art/style/artPalette';
 import { saveFlags } from '../state/flags';
-import { BOOKS, PICTURE_BOOKS, bookCollectionId, type LibraryBook } from '../world/library/books';
-import { booksRead, everyPictureBookRead, isBookRead } from '../world/library/readBooks';
+import { BOOKS, PICTURE_BOOKS, bookCollectionId } from '../world/library/books';
+import { everyPictureBookRead, isBookRead } from '../world/library/readBooks';
+import { DexShelfView, type ShelfSlot } from './DexShelfView';
+import type { ShelfThing } from './dexShelfModels';
+import { dexInUse, dexUses, dexWhere, type DexUse } from './dexUse';
 import { DEX_PRIZE_COPY, DexPrize, hasSeenDexPrize, markDexPrizeSeen, type PrizeCopy, type PrizeParadeItem } from './DexPrize';
 
 /**
- * The Cute-o-dex — the collection book.
+ * The Cute-o-dex — the collection book, and the shelf her things live on.
  *
  * "Is recorded in the Cute-o-dex, a collection book showing what you've found
  * and what's still missing." Collecting only means something if you can see the
  * gaps, so this shows **every cute thing in the game**, not just the ones you
- * own: the found ones in full colour with their names, and the rest as adorable
- * dark silhouettes labelled `???`. The silhouette is the item's own emoji with
- * the colour crushed out of it, so the shape still tells you *something* — which
- * is the difference between a locked box and a promise.
+ * own: the found ones in full colour with their names, and the rest as dark
+ * silhouettes labelled `???`.
  *
- * It is also where the parade is commanded from. Pressing a cute thing you own
- * sends it to the backpack, or brings it back out — the same toggle as tapping
- * the thing itself out in the park, because a child who cannot reach the toy
- * (it is behind a wall, it is one of the ones waiting its turn) still wants to
- * say who comes along.
+ * **It is a shelf** (Jim, 16 Dec 2026: *"a 3d display of every item you've
+ * collected on a shelf with square spaces"*): one square cubby per thing, each
+ * holding its real 3D model, drawn by `DexShelfView` — the teddy in the cubby
+ * is the teddy that walks behind her. A silhouette is the same model in one
+ * flat shadow colour, so the shape is still a clue.
+ *
+ * **And it is where her things are used**, replacing the backpack in the menu:
+ * *"this should allow use such as wearing the item, ie there is no separate
+ * concept of having an item in backpack vs being in the c-o-d."* Choosing a
+ * cubby rings it and fills the tray at the bottom with what it is, where it is,
+ * and what she can do with it — "Wear it!", "Hold it", "Come along!" — asked of
+ * `dexUse.ts`, the one owner of that question. Two steps, the house SELECTION
+ * RULE: choose, then act, so nothing happens by mistake and a thing can simply
+ * be looked at.
  *
  * A *subscriber*, like the rest of the HUD: it reads `gameStore` and never
- * reaches into a game system. It also mounts its own button into the HUD's top
- * row, so `Hud.ts` needs no change.
+ * reaches into a game system. Its menu pill is {@link CuteODex.pill}, which
+ * `Hud.mountDexPill` puts where the backpack used to be.
  *
  * It also owns the moment the book fills up completely: `render` is where the
  * count is already being worked out, so it is also where "is that 100%?" is
@@ -86,17 +95,17 @@ const SECTIONS: readonly { category: CuteCategory; title: string; glyph: string 
   { category: 'egg', title: 'Surprise eggs', glyph: '🥚' },
   // Collected at the garden keychain stall, never bought — see
   // `world/building/shops/catalogue.ts`'s `keychainStall` entries. Rendered
-  // from `CATALOGUE` exactly like every shop section above; only `secret` and
-  // `flower` below need their own reader.
+  // from `CATALOGUE` exactly like every shop section above; only the flowers,
+  // books and secrets below need their own reader (`sectionEntries`).
   { category: 'keychain', title: 'Keychains', glyph: '🔑' },
-  // Free finds from the meadow, not sold in any shop — rendered from
-  // `FLOWER_COLOURS` rather than the shop catalogue, see `renderFlowerSection`.
+  // Free finds from the meadow, not sold in any shop — read from
+  // `FLOWER_COLOURS` rather than the shop catalogue, see `sectionEntries`.
   { category: 'flower', title: 'Flowers', glyph: '🌷' },
-  // A bookmark for every library book read to the end (#717) — rendered from
-  // `world/library/books.ts`'s `BOOKS`, see `renderBookSection`.
+  // Every library book read to the end (#717), stood on the shelf in its own
+  // cover colour — read from `world/library/books.ts`'s `BOOKS`.
   { category: 'book', title: 'Books', glyph: '📚' },
   // Things you *do* rather than things you own, so they come from `SECRETS`
-  // rather than the shop catalogue — see `renderSecretSection`.
+  // rather than the shop catalogue, and their cubbies hold their emoji.
   { category: 'secret', title: 'Secrets', glyph: '🌟' },
 ];
 
@@ -137,16 +146,50 @@ export function dexEntries(): readonly DexEntry[] {
   ];
 }
 
-/** Kinds that can walk or float behind you. Mirrors the store's rule. */
-const PARADEABLE = new Set(['toy', 'pet', 'balloon']);
+/**
+ * The back wall of each shelf, by section: the stage's pastels in turn, so the
+ * shelves read as separate units the way a toy shop's do.
+ */
+const SHELF_WALLS: readonly number[] = [ART.stagePlinthA, ART.stagePlinthB, ART.stagePlinthC, ART.stagePlinthD];
+
+/**
+ * The keepsakes shelf (#718's library card). Not one of `SECTIONS`: there is
+ * nothing to find on it and it does not count towards the 100% — it is only
+ * shown once she has something to put on it, so nothing she owns is anywhere
+ * but here.
+ */
+const KEEPSAKES = { title: 'Keepsakes', glyph: '🎁' } as const;
+
+/** Stick travel that counts as a push, and the travel back that re-arms it — `BookReader.steer`'s numbers. */
+const STEER_FIRE = 0.6;
+const STEER_REARM = 0.3;
+
+/** One thing the shelf has a space for. */
+interface ShelfEntry {
+  /** The collection key — catalogue id, `flower.<colour>`, a book's `bookCollectionId`, a secret's id. */
+  readonly id: string;
+  readonly name: string;
+  readonly thing: ShelfThing;
+  readonly found: boolean;
+}
+
+/** One cubby as drawn: its entry, its button, and what the 3D shelf draws in its window. */
+interface Cubby {
+  readonly entry: ShelfEntry;
+  readonly button: HTMLButtonElement;
+  readonly slot: ShelfSlot;
+}
 
 export class CuteODex {
+  /** The menu's Cute-o-dex pill. `Hud.mountDexPill` puts it where the backpack used to be. */
+  readonly pill: HTMLButtonElement;
   private readonly root: HTMLElement;
-  private readonly button: HTMLButtonElement;
   private readonly starButton: HTMLButtonElement;
   private readonly pages: HTMLElement;
   private readonly countEl: HTMLElement;
   private readonly barFill: HTMLElement;
+  private readonly tray: HTMLElement;
+  private readonly shelf: DexShelfView;
   private readonly prize: DexPrize;
   /** The every-book-read celebration (#717) — the same prize, its own words. */
   private readonly bookPrize: DexPrize;
@@ -171,22 +214,24 @@ export class CuteODex {
   /** The same guard for the book prize. */
   private bookPrizeAutoShown = saveFlags.bookPrizeSeen;
 
+  /** The cubbies as last drawn, in shelf order. */
+  private cubbies: Cubby[] = [];
+  /** The chosen cubby's id, kept across redraws. */
+  private selectedId: string | null = null;
+  /** False after a steer has moved the choice, until the stick comes back towards the middle. */
+  private steerArmed = true;
+
   constructor(container: HTMLElement) {
-    // --- the HUD button ---------------------------------------------------
-    this.button = document.createElement('button');
-    this.button.type = 'button';
-    this.button.className = 'pill pill--dex';
-    this.button.setAttribute('aria-label', 'Open my Cute-o-dex');
-    this.button.innerHTML = '<span class="emoji">📖</span><span>Cute-o-dex</span>';
-    this.button.addEventListener('click', () => {
-      this.button.blur();
+    // --- the menu pill ----------------------------------------------------
+    this.pill = document.createElement('button');
+    this.pill.type = 'button';
+    this.pill.className = 'pill pill--dex';
+    this.pill.setAttribute('aria-label', 'Open my Cute-o-dex');
+    this.pill.innerHTML = '<span class="emoji">📖</span><span>Cute-o-dex</span>';
+    this.pill.addEventListener('click', () => {
+      this.pill.blur();
       this.toggle();
     });
-    // Slot into the HUD's menu drawer so it sits with the other pills behind
-    // the one menu button (GAME_DESIGN.md, "The top bar takes too much
-    // space"). Falling back to the container keeps this working if the HUD is
-    // ever restructured again.
-    (container.querySelector('.hud-menu-items') ?? container).append(this.button);
 
     // --- the book ---------------------------------------------------------
     this.root = document.createElement('div');
@@ -249,16 +294,20 @@ export class CuteODex {
     bar.append(this.barFill);
     progress.append(this.countEl, bar);
 
+    // The shelf: the 3D canvas behind, the scrolling cubbies in front — see
+    // `DexShelfView` for why the two are layered this way round.
+    const viewport = document.createElement('div');
+    viewport.className = 'dex-shelf-viewport';
+    this.shelf = new DexShelfView();
     this.pages = document.createElement('div');
     this.pages.className = 'dex-pages';
+    viewport.append(this.shelf.canvas, this.pages);
 
-    const hint = document.createElement('p');
-    hint.className = 'shop-hint';
-    hint.innerHTML = isTouchDevice()
-      ? '<span>Tap a cute thing to bring it out or put it away · tap one in the parade to send it to your backpack</span>'
-      : '<kbd>C</kbd> open &amp; close · click a cute thing to bring it out or put it away';
+    // What the chosen thing is, where it is, and what she can do with it.
+    this.tray = document.createElement('div');
+    this.tray.className = 'dex-tray';
 
-    card.append(head, progress, this.pages, hint);
+    card.append(head, progress, viewport, this.tray);
     this.root.append(card);
     container.append(this.root);
 
@@ -296,7 +345,7 @@ export class CuteODex {
   }
 
   /**
-   * Hands over the library's reader, so a read bookmark can open its book — and
+   * Hands over the library's reader, so a read book can be opened again — and
    * so the book prize waits for the book to be closed rather than bursting out
    * over its last page.
    */
@@ -323,17 +372,18 @@ export class CuteODex {
     // Never over a library book: the book owns the screen (and its page
     // buttons would swallow every tap meant for this).
     if (this.reader?.isOpen()) return;
-    // Never open on top of a shop, a surprise egg or the backpack drawer: those
-    // paused the park, and closing this would un-pause it out from under them.
+    // Never open on top of a shop or a surprise egg: those paused the park,
+    // and closing this would un-pause it out from under them.
     if (gameStore.get().paused && !this.pausedByUs) return;
     this.open = true;
     this.root.dataset.open = 'true';
-    this.button.dataset.active = 'true';
+    this.pill.dataset.active = 'true';
     if (!gameStore.get().paused) {
       this.pausedByUs = true;
       gameStore.setPaused(true);
     }
     this.render(gameStore.get());
+    this.shelf.setRunning(true);
   }
 
   close(): void {
@@ -358,31 +408,73 @@ export class CuteODex {
     if (!this.open) return;
     this.open = false;
     this.root.dataset.open = 'false';
-    this.button.dataset.active = 'false';
+    this.pill.dataset.active = 'false';
+    this.shelf.setRunning(false);
     if (this.pausedByUs) {
       this.pausedByUs = false;
       gameStore.setPaused(false);
     }
   }
 
+  /**
+   * The stick, the d-pad, the arrow keys and WASD — `Game.tick` hands the
+   * movement input over every frame while the book is open. One push moves the
+   * choice one cubby that way; holding does not race along the shelf.
+   */
+  steer(moveX: number, moveY: number): void {
+    if (!this.open || this.prizeShowing()) return;
+    const push = Math.max(Math.abs(moveX), Math.abs(moveY));
+    if (push < STEER_REARM) {
+      this.steerArmed = true;
+      return;
+    }
+    if (!this.steerArmed || push < STEER_FIRE) return;
+    this.steerArmed = false;
+    if (Math.abs(moveX) >= Math.abs(moveY)) this.moveChoice(Math.sign(moveX), 0);
+    // The movement input's +Y is "up the screen", which is up the shelf.
+    else this.moveChoice(0, -Math.sign(moveY));
+  }
+
+  /**
+   * E, Enter, Space or A: does the chosen thing's first use — wears the crown,
+   * brings the bunny along — or, with nothing chosen yet, chooses the first
+   * cubby. A real click on the tray's button, so the tap flash comes with it.
+   */
+  pressChosen(): void {
+    if (!this.open || this.prizeShowing()) return;
+    if (this.selectedId === null) {
+      const first = this.cubbies[0];
+      if (first) this.choose(first.entry.id);
+      return;
+    }
+    this.tray.querySelector<HTMLButtonElement>('.dex-use')?.click();
+  }
+
   dispose(): void {
     window.removeEventListener('keydown', this.onKeyDown);
     this.unsubscribe();
+    this.shelf.dispose();
     this.prize.dispose();
     this.bookPrize.dispose();
     for (const moment of this.moments.values()) moment.dispose();
     this.root.remove();
-    this.button.remove();
+    this.pill.remove();
   }
 
   // -------------------------------------------------------------- internals
+
+  private prizeShowing(): boolean {
+    return this.prize.isOpen || this.bookPrize.isOpen || [...this.moments.values()].some((moment) => moment.isOpen);
+  }
 
   /**
    * `C` opens and closes the book.
    *
    * A DOM listener rather than a new entry in `input/actions.ts`, for the same
    * reason `Shopping` uses one: this is a screen that wants a key, not a game
-   * action that wants a binding, and adding it here touches nothing else.
+   * action that wants a binding, and adding it here touches nothing else. (`I`,
+   * which opened the backpack before the book replaced it, is the `inventory`
+   * action and arrives through `Game.tick`.)
    */
   private readonly onKeyDown = (event: KeyboardEvent): void => {
     if (event.repeat || event.metaKey || event.ctrlKey || event.altKey) return;
@@ -399,8 +491,8 @@ export class CuteODex {
     const total = entries.length;
     const pictureBooksAllRead = everyPictureBookRead(state);
     const complete = found === total;
-    this.button.innerHTML = `<span class="emoji">📖</span><span>${found}/${total}</span>`;
-    this.button.dataset.active = this.open ? 'true' : 'false';
+    this.pill.innerHTML = `<span class="emoji">📖</span><span>${found}/${total}</span>`;
+    this.pill.dataset.active = this.open ? 'true' : 'false';
 
     // Neither celebration ever bursts out over an open library book — its last
     // page is still being looked at, and the book's full-screen layer would
@@ -436,102 +528,235 @@ export class CuteODex {
         : `${found} of ${total} found!`;
     this.barFill.style.width = `${Math.round((found / total) * 100)}%`;
 
+    // Rebuilt whole on every change (the park is paused, so a change is a
+    // press), keeping her place on the shelf: emptying the scroller would
+    // otherwise clamp it back to the top under her finger.
+    const scrolled = this.pages.scrollTop;
     this.pages.innerHTML = '';
-    for (const section of SECTIONS) {
-      if (section.category === 'flower') {
-        this.pages.append(this.renderFlowerSection(section.title, section.glyph, state));
-        continue;
-      }
-      if (section.category === 'secret') {
-        this.pages.append(this.renderSecretSection(section.title, section.glyph, state));
-        continue;
-      }
-      if (section.category === 'book') {
-        this.pages.append(this.renderBookSection(section.title, section.glyph, state));
-        continue;
-      }
-      const items = CATALOGUE.filter((item) => item.category === section.category);
-      if (items.length === 0) continue;
-      this.pages.append(this.renderSection(section.title, section.glyph, items, state));
+    this.cubbies = [];
+    SECTIONS.forEach((section, index) => {
+      const entries = sectionEntries(section.category, state);
+      if (entries.length === 0) return;
+      const wall = SHELF_WALLS[index % SHELF_WALLS.length] ?? ART.stagePlinthA;
+      this.pages.append(this.renderShelf(section.title, section.glyph, entries, wall, true, state));
+    });
+    const keepsakes = keepsakeEntries(state);
+    if (keepsakes.length > 0) {
+      this.pages.append(this.renderShelf(KEEPSAKES.title, KEEPSAKES.glyph, keepsakes, ART.stagePlinthD, false, state));
     }
+    this.pages.scrollTop = scrolled;
+    this.shelf.setSlots(
+      this.cubbies.map((cubby) => cubby.slot),
+      [...this.pages.querySelectorAll<HTMLElement>('.dex-shelf')],
+    );
+
+    if (this.selectedId !== null && !this.cubbies.some((cubby) => cubby.entry.id === this.selectedId)) {
+      this.selectedId = null;
+    }
+    this.applyChoice(state);
   }
 
-  /**
-   * Flowers are picked, not bought, so they have no `ShopItem` and do not
-   * live in `CATALOGUE` — this reads `FLOWER_COLOURS` and the collection
-   * directly instead. Everything else about the book (sections, silhouettes,
-   * progress bar) is untouched.
-   */
-  private renderFlowerSection(title: string, glyph: string, state: GameState): HTMLElement {
+  /** One section's shelf: a heading with its tally, and a cubby for every thing in it. */
+  private renderShelf(
+    title: string,
+    glyph: string,
+    entries: readonly ShelfEntry[],
+    wall: number,
+    tally: boolean,
+    state: GameState,
+  ): HTMLElement {
     const section = document.createElement('section');
     section.className = 'dex-section';
 
     const heading = document.createElement('h3');
     heading.className = 'dex-heading';
-    const owned = FLOWER_COLOURS.filter(
-      (colour) => state.collection[`flower.${colour}`]?.discovered,
-    ).length;
+    const owned = entries.filter((entry) => entry.found).length;
     heading.innerHTML =
       `<span class="emoji">${glyph}</span><span>${escapeHtml(title)}</span>` +
-      `<span class="dex-tally">${owned}/${FLOWER_COLOURS.length}</span>`;
+      (tally ? `<span class="dex-tally">${owned}/${entries.length}</span>` : '');
+    // Every picture book read: the books' heading grows a ⭐ that replays the
+    // library's celebration, the way the book's own ⭐ replays the dex's.
+    if (entries[0]?.thing.kind === 'book' && everyPictureBookRead(state)) {
+      const again = document.createElement('button');
+      again.type = 'button';
+      again.className = 'dex-star';
+      again.setAttribute('aria-label', 'Show the every-picture-book celebration again');
+      again.textContent = '⭐';
+      again.addEventListener('click', () => {
+        again.blur();
+        this.bookPrize.show(bookParade(), gameStore.get().player.name);
+      });
+      heading.append(again);
+    }
 
-    const grid = document.createElement('div');
-    grid.className = 'dex-grid';
-    for (const colour of FLOWER_COLOURS) grid.append(this.renderFlowerCard(colour, state));
+    const shelf = document.createElement('div');
+    shelf.className = 'dex-shelf';
+    for (const entry of entries) shelf.append(this.renderCubby(entry, wall, state));
 
-    section.append(heading, grid);
+    section.append(heading, shelf);
     return section;
   }
 
   /**
-   * A picked flower's card toggles whether it is worn in the hair — the same
-   * "tap it to bring it out / put it away" idea the rest of the book uses,
-   * just wired to `gameStore.setWornFlower` instead of stow/parade. Picking a
-   * flower already wears it by default; this is the undo/switch path.
+   * One square space on the shelf. A real `<button>` whatever is in it — a
+   * silhouette can be chosen and looked at too — so the HIGHLIGHT RULE's
+   * rainbow and tap flash come from the global rule with nothing drawn here.
+   * The window is left see-through: the thing in it is drawn by `DexShelfView`
+   * on the canvas behind.
    */
-  private renderFlowerCard(colour: FlowerColour, state: GameState): HTMLElement {
-    const id = `flower.${colour}`;
-    const entry = state.collection[id];
-    const discovered = entry?.discovered === true;
+  private renderCubby(entry: ShelfEntry, wall: number, state: GameState): HTMLButtonElement {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'dex-cubby';
+    button.dataset.id = entry.id;
+    button.dataset.found = entry.found ? 'true' : 'false';
+    button.dataset.inUse = entry.found && dexInUse(entry.id, state) ? 'true' : 'false';
+    if (entry.thing.kind === 'book') button.dataset.book = entry.thing.book.id;
+    button.setAttribute('aria-label', entry.found ? entry.name : 'Not found yet');
 
-    if (!discovered) {
-      const unknown = document.createElement('div');
-      unknown.className = 'dex-card';
-      unknown.dataset.owned = 'false';
-      unknown.setAttribute('aria-label', 'Not found yet');
-      unknown.innerHTML =
-        `<span class="dex-icon dex-icon--hidden">${escapeHtml(FLOWER_ICON[colour])}</span>` +
-        '<span class="dex-name">???</span>';
-      return unknown;
+    const view = document.createElement('span');
+    view.className = 'dex-cubby-window';
+    // A deed has no model; its emoji stands in the space instead, crushed to a
+    // silhouette until it is done, exactly as the old book drew every card.
+    if (entry.thing.kind === 'secret') {
+      view.innerHTML =
+        `<span class="dex-cubby-emoji${entry.found ? '' : ' dex-icon--hidden'}">${escapeHtml(entry.thing.secret.icon)}</span>`;
     }
 
-    const owned = state.inventory.find((item) => item.flowerColour === colour);
-    const worn = owned !== undefined && owned.uid === state.wornFlowerUid;
-    const displayName = `${colour.charAt(0).toUpperCase()}${colour.slice(1)} flower`;
-    const count = entry?.count ?? 1;
+    const label = document.createElement('span');
+    label.className = 'dex-cubby-label';
+    label.textContent = entry.found ? entry.name : '???';
 
-    const card = document.createElement('button');
-    card.type = 'button';
-    card.className = 'dex-card';
-    card.dataset.owned = 'true';
-    card.dataset.out = worn ? 'true' : 'false';
-    card.disabled = !owned;
+    button.append(view, label);
+    const count = state.collection[entry.id]?.count ?? 1;
+    if (entry.found && count > 1) {
+      const badge = document.createElement('span');
+      badge.className = 'dex-badge';
+      badge.textContent = `×${count}`;
+      button.append(badge);
+    }
 
-    card.innerHTML =
-      `<span class="dex-icon">${escapeHtml(FLOWER_ICON[colour])}</span>` +
-      `<span class="dex-name">${escapeHtml(displayName)}</span>` +
-      `<span class="dex-state">${escapeHtml(worn ? 'Worn in my hair' : 'In my backpack')}</span>` +
-      (count > 1 ? `<span class="dex-badge">×${count}</span>` : '');
+    button.addEventListener('click', () => {
+      button.blur();
+      this.choose(entry.id);
+    });
 
-    if (owned) {
-      card.setAttribute('aria-label', `${displayName} — ${worn ? 'take off' : 'wear in my hair'}`);
-      card.addEventListener('click', () => {
-        card.blur();
-        gameStore.setWornFlower(worn ? null : owned.uid);
+    const slot: ShelfSlot = { window: view, thing: entry.thing, hidden: !entry.found, wall };
+    this.cubbies.push({ entry, button, slot });
+    return button;
+  }
+
+  /** Chooses a cubby: it is ringed, its thing hops round, and the tray says what it can do. */
+  private choose(id: string): void {
+    this.selectedId = id;
+    this.applyChoice(gameStore.get());
+    const cubby = this.cubbies.find((candidate) => candidate.entry.id === id);
+    if (!cubby) return;
+    this.shelf.celebrate(cubby.slot);
+    cubby.button.scrollIntoView({ block: 'nearest' });
+  }
+
+  /**
+   * Rings the chosen cubby and fills the tray. The ring is the HIGHLIGHT
+   * RULE's `data-pad-focus`, the same promise the book reader makes a
+   * controller: this is the one `E` will use.
+   */
+  private applyChoice(state: GameState): void {
+    for (const cubby of this.cubbies) {
+      cubby.button.dataset.padFocus = cubby.entry.id === this.selectedId ? 'true' : 'false';
+    }
+    const cubby = this.cubbies.find((candidate) => candidate.entry.id === this.selectedId);
+    this.tray.innerHTML = '';
+    if (!cubby) {
+      const hint = document.createElement('p');
+      hint.className = 'shop-hint dex-tray-hint';
+      hint.innerHTML = isTouchDevice()
+        ? '<span>Tap a cute thing to use it!</span>'
+        : '<kbd>C</kbd> open &amp; close · arrows choose · <kbd>E</kbd> use it';
+      this.tray.append(hint);
+      return;
+    }
+
+    const { entry } = cubby;
+    const words = document.createElement('div');
+    words.className = 'dex-tray-words';
+    const name = document.createElement('span');
+    name.className = 'dex-tray-name';
+    name.textContent = entry.found ? entry.name : '???';
+    const where = document.createElement('span');
+    where.className = 'dex-tray-where';
+    words.append(name, where);
+
+    const uses: DexUse[] = [];
+    if (!entry.found) where.textContent = 'Not found yet';
+    else if (entry.thing.kind === 'secret') where.textContent = entry.thing.secret.done;
+    else if (entry.thing.kind === 'book') {
+      where.textContent = 'Read it!';
+      const bookId = entry.thing.book.id;
+      uses.push({
+        label: 'Read it again!',
+        run: () => {
+          // Close first: the book pauses the park itself, and must not open on
+          // top of the Cute-o-dex's own pause.
+          this.close();
+          this.reader?.open(bookId);
+        },
       });
+    } else {
+      where.textContent = dexWhere(entry.id, state);
+      uses.push(...dexUses(entry.id, state));
     }
 
-    return card;
+    const actions = document.createElement('div');
+    actions.className = 'dex-tray-uses';
+    for (const use of uses) {
+      const press = document.createElement('button');
+      press.type = 'button';
+      press.className = 'dex-use';
+      press.textContent = use.label;
+      press.addEventListener('click', () => {
+        press.blur();
+        use.run();
+      });
+      actions.append(press);
+    }
+    this.tray.append(words, actions);
+  }
+
+  /**
+   * Moves the choice one cubby along (`dx`) or one shelf up or down (`dy`),
+   * by where the cubbies actually are on screen — the shelf reflows with the
+   * window, so "the one above" is a question for the layout, not for a count.
+   */
+  private moveChoice(dx: number, dy: number): void {
+    const index = this.cubbies.findIndex((cubby) => cubby.entry.id === this.selectedId);
+    const current = this.cubbies[index];
+    if (!current) {
+      const first = this.cubbies[0];
+      if (first) this.choose(first.entry.id);
+      return;
+    }
+    if (dx !== 0) {
+      const next = this.cubbies[index + dx];
+      if (next) this.choose(next.entry.id);
+      return;
+    }
+    const from = current.button.getBoundingClientRect();
+    const fromX = from.left + from.width / 2;
+    const fromY = from.top + from.height / 2;
+    let best: Cubby | null = null;
+    let bestScore = Infinity;
+    for (const cubby of this.cubbies) {
+      const rect = cubby.button.getBoundingClientRect();
+      const along = (rect.top + rect.height / 2 - fromY) * dy;
+      if (along < from.height / 2) continue;
+      const score = along * 4 + Math.abs(rect.left + rect.width / 2 - fromX);
+      if (score < bestScore) {
+        bestScore = score;
+        best = cubby;
+      }
+    }
+    if (best) this.choose(best.entry.id);
   }
 
   /**
@@ -547,246 +772,72 @@ export class CuteODex {
       (colour) => state.collection[`flower.${colour}`]?.discovered,
     ).map((colour) => ({
       icon: FLOWER_ICON[colour],
-      displayName: `${colour.charAt(0).toUpperCase()}${colour.slice(1)} flower`,
+      displayName: flowerName(colour),
     }));
     return [...catalogueFound, ...flowersFound];
   }
+}
 
-  /**
-   * Secrets are things you have *done*, so no shop sells them and they are not
-   * in `CATALOGUE` — this reads `SECRETS` and the collection directly, exactly
-   * as `renderFlowerSection` does.
-   *
-   * The cards are plain `<div>`s, not buttons: there is nothing to toggle. A
-   * deed cannot be sent to the backpack or brought out for the parade, and a
-   * disabled button that never does anything is a worse promise than a card
-   * that never looked pressable.
-   */
-  private renderSecretSection(title: string, glyph: string, state: GameState): HTMLElement {
-    const section = document.createElement('section');
-    section.className = 'dex-section';
-
-    const heading = document.createElement('h3');
-    heading.className = 'dex-heading';
-    const done = SECRETS.filter((secret) => state.collection[secret.id]?.discovered).length;
-    heading.innerHTML =
-      `<span class="emoji">${glyph}</span><span>${escapeHtml(title)}</span>` +
-      `<span class="dex-tally">${done}/${SECRETS.length}</span>`;
-
-    const grid = document.createElement('div');
-    grid.className = 'dex-grid';
-    for (const secret of SECRETS) grid.append(this.renderSecretCard(secret, state));
-
-    section.append(heading, grid);
-    return section;
-  }
-
-  /**
-   * The library's bookmarks (#717): one per book, picture books and chapter
-   * books alike, in shelf order — read ones in the book's own cover colour with
-   * its title, unread ones as a crushed-out silhouette over `???`, the same
-   * promise every other section makes. A read bookmark is a button that opens
-   * its book again; the book is closed over to the reader. When every picture
-   * book is read the heading grows a ⭐ that replays the library's
-   * celebration, the way the book's own ⭐ replays the dex's.
-   */
-  private renderBookSection(title: string, glyph: string, state: GameState): HTMLElement {
-    const section = document.createElement('section');
-    section.className = 'dex-section';
-
-    const heading = document.createElement('h3');
-    heading.className = 'dex-heading';
-    const read = booksRead(state);
-    heading.innerHTML =
-      `<span class="emoji">${glyph}</span><span>${escapeHtml(title)}</span>` +
-      `<span class="dex-tally">${read}/${BOOKS.length}</span>`;
-    if (everyPictureBookRead(state)) {
-      const again = document.createElement('button');
-      again.type = 'button';
-      again.className = 'dex-star';
-      again.setAttribute('aria-label', 'Show the every-picture-book celebration again');
-      again.textContent = '⭐';
-      again.addEventListener('click', () => {
-        again.blur();
-        this.bookPrize.show(bookParade(), gameStore.get().player.name);
-      });
-      heading.append(again);
-    }
-
-    const grid = document.createElement('div');
-    grid.className = 'dex-grid';
-    for (const book of BOOKS) grid.append(this.renderBookmark(book, state));
-
-    section.append(heading, grid);
-    return section;
-  }
-
-  private renderBookmark(book: LibraryBook, state: GameState): HTMLElement {
-    const colour = hexToCss(PALETTE[book.cover]);
-    if (!isBookRead(state, book.id)) {
-      const unknown = document.createElement('div');
-      unknown.className = 'dex-card';
-      unknown.dataset.owned = 'false';
-      unknown.setAttribute('aria-label', 'Not read yet');
-      unknown.innerHTML =
-        `<span class="dex-bookmark dex-icon--hidden" style="--book-colour: ${colour}"></span>` +
-        '<span class="dex-name">???</span>';
-      return unknown;
-    }
-    const card = document.createElement('button');
-    card.type = 'button';
-    card.className = 'dex-card';
-    card.dataset.owned = 'true';
-    card.dataset.book = book.id;
-    card.setAttribute('aria-label', `${book.title} — read it again`);
-    card.innerHTML =
-      `<span class="dex-bookmark" style="--book-colour: ${colour}"></span>` +
-      `<span class="dex-name">${escapeHtml(book.title)}</span>` +
-      '<span class="dex-state">Read it again!</span>';
-    card.addEventListener('click', () => {
-      card.blur();
-      // Close first: the book pauses the park itself, and must not open on
-      // top of the Cute-o-dex's own pause.
-      this.close();
-      this.reader?.open(book.id);
-    });
-    return card;
-  }
-
-  private renderSecretCard(secret: Secret, state: GameState): HTMLElement {
-    const discovered = state.collection[secret.id]?.discovered === true;
-
-    const card = document.createElement('div');
-    card.className = 'dex-card';
-    card.dataset.owned = discovered ? 'true' : 'false';
-
-    if (!discovered) {
-      // No hint at all beyond the shape. Being told what to do would spoil the
-      // only thing a secret has.
-      card.setAttribute('aria-label', 'Not found yet');
-      card.innerHTML =
-        `<span class="dex-icon dex-icon--hidden">${escapeHtml(secret.icon)}</span>` +
-        '<span class="dex-name">???</span>';
-      return card;
-    }
-
-    card.setAttribute('aria-label', `${secret.name} — ${secret.done}`);
-    card.innerHTML =
-      `<span class="dex-icon">${escapeHtml(secret.icon)}</span>` +
-      `<span class="dex-name">${escapeHtml(secret.name)}</span>` +
-      `<span class="dex-state">${escapeHtml(secret.done)}</span>`;
-    return card;
-  }
-
-  private renderSection(
-    title: string,
-    glyph: string,
-    items: readonly ShopItem[],
-    state: GameState,
-  ): HTMLElement {
-    const section = document.createElement('section');
-    section.className = 'dex-section';
-
-    const heading = document.createElement('h3');
-    heading.className = 'dex-heading';
-    const owned = items.filter((item) => state.collection[item.id]?.discovered).length;
-    heading.innerHTML =
-      `<span class="emoji">${glyph}</span><span>${escapeHtml(title)}</span>` +
-      `<span class="dex-tally">${owned}/${items.length}</span>`;
-
-    const grid = document.createElement('div');
-    grid.className = 'dex-grid';
-    for (const item of items) grid.append(this.renderCard(item, state));
-
-    section.append(heading, grid);
-    return section;
-  }
-
-  private renderCard(item: ShopItem, state: GameState): HTMLElement {
-    const entry = state.collection[item.id];
-    const discovered = entry?.discovered === true;
-
-    if (!discovered) {
-      // A silhouette of the real thing: the emoji with its colour crushed out.
-      // Still a shape, still a clue, and much more inviting than an empty box.
-      const unknown = document.createElement('div');
-      unknown.className = 'dex-card';
-      unknown.dataset.owned = 'false';
-      unknown.setAttribute('aria-label', 'Not found yet');
-      unknown.innerHTML =
-        `<span class="dex-icon dex-icon--hidden">${escapeHtml(item.icon)}</span>` +
-        '<span class="dex-name">???</span>';
-      return unknown;
-    }
-
-    const count = entry?.count ?? 1;
-
-    // Something eaten is a thing she *did*, not a thing she has, so its card is
-    // shaped like a secret's: a plain `<div>` with nothing to press, because a
-    // finished ice cream cannot be brought out for the parade or put away. Read
-    // off the placement rather than off `item.kind`, so a save from before food
-    // stopped being kept still tells the truth about the candy floss that is
-    // genuinely still in its backpack.
-    if (entry?.placement === 'eaten') {
-      const eaten = document.createElement('div');
-      eaten.className = 'dex-card';
-      eaten.dataset.owned = 'true';
-      const eatenState = count > 1 ? `Eaten ${count} of them! Yum!` : 'Eaten! Yum!';
-      eaten.setAttribute('aria-label', `${item.displayName} — ${eatenState}`);
-      eaten.innerHTML =
-        `<span class="dex-icon">${escapeHtml(item.icon)}</span>` +
-        `<span class="dex-name">${escapeHtml(item.displayName)}</span>` +
-        `<span class="dex-state">${escapeHtml(eatenState)}</span>` +
-        (count > 1 ? `<span class="dex-badge">×${count}</span>` : '');
-      return eaten;
-    }
-
-    const paradeable = PARADEABLE.has(item.kind);
-    const out = paradeable && gameStore.isOut(item.id);
-    const carried = state.inventory.some(
-      (owned) => owned.id === item.id && owned.uid === state.carriedUid,
-    );
-
-    const card = document.createElement('button');
-    card.type = 'button';
-    card.className = 'dex-card';
-    card.dataset.owned = 'true';
-    card.dataset.out = out ? 'true' : 'false';
-    card.disabled = !paradeable;
-
-    // "Wearing it!" comes off the book's own `placement`, which the store
-    // already derives from every worn slot there is (`refreshPlacement`), so it
-    // is right for a hat and a jet pack alike and will be right for whatever
-    // gets worn next. Without it a jet pack — which goes straight onto her back
-    // when she buys one — reads as "In my backpack" while it is plainly on her.
-    const where = carried
-      ? 'In my hands'
-      : entry?.placement === 'worn'
-        ? 'Wearing it!'
-        : out
-          ? 'Walking with me'
-          : 'In my backpack';
-
-    card.innerHTML =
-      `<span class="dex-icon">${escapeHtml(item.icon)}</span>` +
-      `<span class="dex-name">${escapeHtml(item.displayName)}</span>` +
-      `<span class="dex-state">${escapeHtml(where)}</span>` +
-      (count > 1 ? `<span class="dex-badge">×${count}</span>` : '');
-
-    if (paradeable) {
-      card.setAttribute(
-        'aria-label',
-        `${item.displayName} — ${out ? 'put away' : 'bring out with me'}`,
-      );
-      card.addEventListener('click', () => {
-        card.blur();
-        gameStore.setStowedById(item.id, out);
-      });
-    }
-
-    return card;
+/**
+ * Everything on one section's shelf, in order — found or not, because the gaps
+ * are the point of a collection book: the silhouettes say what is still out
+ * there. Flowers, books and secrets are not sold, so they are read off their
+ * own lists rather than `CATALOGUE`.
+ */
+function sectionEntries(category: CuteCategory, state: GameState): ShelfEntry[] {
+  const found = (id: string): boolean => state.collection[id]?.discovered === true;
+  switch (category) {
+    case 'flower':
+      return FLOWER_COLOURS.map((colour) => ({
+        id: `flower.${colour}`,
+        name: flowerName(colour),
+        thing: { kind: 'flower', colour },
+        found: found(`flower.${colour}`),
+      }));
+    case 'book':
+      return BOOKS.map((book) => ({
+        id: bookCollectionId(book.id),
+        name: book.title,
+        thing: { kind: 'book', book },
+        found: isBookRead(state, book.id),
+      }));
+    case 'secret':
+      return SECRETS.map((secret) => ({
+        id: secret.id,
+        name: secret.name,
+        thing: { kind: 'secret', secret },
+        found: found(secret.id),
+      }));
+    default:
+      return CATALOGUE.filter((item) => item.category === category).map((item) => ({
+        id: item.id,
+        name: item.displayName,
+        thing: { kind: 'item', item },
+        found: found(item.id),
+      }));
   }
 }
+
+/**
+ * The keepsakes she owns — things given rather than found, the library card
+ * today. Read off the inventory, which owns "has she got the card"
+ * (`libraryCard.ts`), one cubby per kind.
+ */
+function keepsakeEntries(state: GameState): ShelfEntry[] {
+  const seen = new Set<string>();
+  const entries: ShelfEntry[] = [];
+  for (const item of state.inventory) {
+    if (item.kind !== 'card' || seen.has(item.id)) continue;
+    seen.add(item.id);
+    entries.push({ id: item.id, name: item.displayName, thing: { kind: 'card', id: item.id }, found: true });
+  }
+  return entries;
+}
+
+function flowerName(colour: FlowerColour): string {
+  return `${colour.charAt(0).toUpperCase()}${colour.slice(1)} flower`;
+}
+
 
 /** Every picture book as a parade item, in shelf order — the books the library's prize is for. */
 function bookParade(): { icon: string; displayName: string }[] {

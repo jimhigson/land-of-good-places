@@ -117,8 +117,8 @@ const REFUSED: Acquisition = { outcome: 'refused' };
 /**
  * The kinds of thing that walk or float behind you.
  *
- * Everything else — treats, hats, stickers, eggs — rides in the backpack, which
- * is where the peeking heads come from. Kept here rather than in the parade
+ * Everything else — hats, stickers, eggs — waits on her Cute-o-dex shelf (and
+ * is where the heads peeking out of her bag come from). Kept here rather than in the parade
  * system so that an inventory entry knows what it is the moment it is bought,
  * and the Cute-o-dex can say "this one can come out with you" without asking
  * anything in `entities/`.
@@ -161,14 +161,14 @@ export function walksInParade(kind: InventoryKind): boolean {
  * and `entities/WornKeychain.ts` on the backpack. Deriving the slot from
  * {@link InventoryKind} here — rather than in the drawer that happens to be the
  * first caller — is what stops "can I wear this?" from being answered
- * differently by the backpack, the Cute-o-dex and whatever asks next.
+ * differently by the Cute-o-dex and whatever asks next.
  *
  * A hat is also `carryable`, so both a wear and a carry are defensible answers
- * to tapping one. The backpack picks wearing: a child who bought a crown wants
+ * to choosing one. The Cute-o-dex picks wearing: a child who bought a crown wants
  * it on their head, and a hat still lands in the hands on purchase
  * ({@link GameStore.buy}) so nothing became unreachable. A keychain is neither
  * carryable nor paradeable (see `HANDOFF-keychain-shop.md`), so wearing is the
- * only thing tapping one in the backpack can mean.
+ * only thing choosing one on the shelf can mean (`ui/dexUse.ts`).
  */
 export function wearableSlot(
   kind: InventoryKind,
@@ -191,7 +191,7 @@ export function wearableSlot(
  * `wearableSlot`'s twin, and here for the same reason: "what sort of thing is
  * this, and where does it go?" is one question with one answer, asked of the
  * {@link InventoryKind} and nowhere else. Before this existed the shop, the
- * spooky house and the backpack would each have had to know that an ice cream
+ * spooky house and the inventory would each have had to know that an ice cream
  * is different, and the day a fourth caller forgot, a candy floss would have
  * followed a child around the park forever.
  *
@@ -215,7 +215,7 @@ export function isEdible(kind: InventoryKind): boolean {
 export type Acquisition =
   /** The purse said no. Only possible in mayhem mode; nothing happened. */
   | { readonly outcome: 'refused' }
-  /** Kept. It is in the inventory now, in the hands / parade / backpack. */
+  /** Kept. It is in the inventory now, in the hands / parade / on her shelf. */
   | { readonly outcome: 'kept'; readonly item: InventoryItem }
   /** Eaten on the spot: recorded in the book, never owned. `id` is the catalogue id. */
   | { readonly outcome: 'eaten'; readonly id: string };
@@ -360,12 +360,10 @@ class GameStore {
   private grantFreeOnce(spec: PurchaseSpec, worn: boolean): InventoryItem {
     const existing = this.state.inventory.find((item) => item.id === spec.id);
     if (!existing) return this.grantFree(spec, worn);
-    // A hat has to read as "in use" rather than "in the backpack", exactly as
-    // `grantFree` would have filed it. A pet is deliberately left alone: it
-    // may be stowed because she chose to put it away, and reopening the
-    // creator is not a reason to overrule that (same courtesy
-    // `ensureSomethingToParade` pays it).
-    if (worn) existing.stowed = false;
+    // Nothing about the one she has changes. A pet is deliberately left
+    // alone: it may be on her shelf because she chose to put it away, and
+    // reopening the creator is not a reason to overrule that (same courtesy
+    // `ensureSomethingToParade` pays it). A hat is put on by the caller.
     return existing;
   }
 
@@ -408,7 +406,7 @@ class GameStore {
    * why the answer is a small union rather than `InventoryItem | null`.
    *
    * Food never reaches the inventory at all — it is eaten where it is bought,
-   * so there is no entry to stow, nothing to peek out of the backpack and
+   * so there is no entry to put away, nothing to peek out of her bag and
    * nothing to follow her in the parade. All that is left of it is the
    * Cute-o-dex line saying she had one, which is filed the same way a secret
    * is (see `state/secrets.ts`): a deed rather than a possession.
@@ -445,20 +443,25 @@ class GameStore {
       carryable: spec.carryable,
       paradeable: PARADE_KINDS.has(spec.kind),
       // Everything comes out of the shop keen to join in. A thing that cannot
-      // parade is stowed for good — nothing ever un-stows it.
-      stowed: !PARADE_KINDS.has(spec.kind),
+      // parade is never following — it waits on her shelf until she uses it.
+      following: PARADE_KINDS.has(spec.kind),
     };
     this.state.inventory.push(item);
+    // Whatever was in her hands is let go of, and its book entry has to say so
+    // — it used to keep reading "In my hands" while the new thing was there.
+    const letGo = item.carryable
+      ? this.state.inventory.find((owned) => owned.uid === this.state.carriedUid)
+      : undefined;
     if (item.carryable) this.state.carriedUid = item.uid;
     // A jet pack goes straight on. Every other wearable lands in the hands and
-    // is put on from the backpack drawer, which is right for a hat — there are
+    // is put on from her Cute-o-dex, which is right for a hat — there are
     // eight of them and choosing is half the fun. There is one jet pack, it is
     // the most exciting thing in the shop, and a six-year-old who has just
     // bought it wants to fly, not to open a menu. Same reasoning as the
     // character creator's starting hat going straight onto the head.
     if (wearableSlot(item.kind) === 'jetpack') this.state.wornJetpackUid = item.uid;
     // Placement is what the parade reads; the newest carryable thing goes into
-    // the hands, a toy or a pet falls in behind you, and the rest wait in the bag.
+    // the hands, a toy or a pet falls in behind you, and the rest wait on her shelf.
     this.collect(
       item.id,
       item.displayName,
@@ -469,8 +472,9 @@ class GameStore {
           ? 'carried'
           : item.paradeable
             ? 'parade'
-            : 'backpack',
+            : 'shelf',
     );
+    if (letGo && letGo.id !== item.id) this.refreshPlacement(letGo.id);
     this.notify();
     return { outcome: 'kept', item };
   }
@@ -483,9 +487,9 @@ class GameStore {
    * `worn` picks the placement directly rather than deriving it the way
    * `buy()` does, because the two callers want opposite answers for an
    * otherwise-identical `PurchaseSpec` shape: the hat (not paradeable at all)
-   * still needs to read as "in use" rather than "in the backpack", and the pet
-   * (paradeable) needs to start unstowed so it falls in behind the player on
-   * the very first frame instead of waiting in the bag until nudged out.
+   * still needs to read as "in use" rather than "on her shelf", and the pet
+   * (paradeable) needs to start following so it falls in behind the player on
+   * the very first frame instead of waiting on the shelf until brought out.
    */
   private grantFree(spec: PurchaseSpec, worn: boolean): InventoryItem {
     this.purchaseCount += 1;
@@ -501,10 +505,10 @@ class GameStore {
       acquiredAt: this.gameTime(),
       carryable: spec.carryable,
       paradeable,
-      stowed: worn ? false : !paradeable,
+      following: paradeable && !worn,
     };
     this.state.inventory.push(item);
-    this.collect(item.id, item.displayName, item.category, worn ? 'worn' : paradeable ? 'parade' : 'backpack');
+    this.collect(item.id, item.displayName, item.category, worn ? 'worn' : paradeable ? 'parade' : 'shelf');
     return item;
   }
 
@@ -513,18 +517,18 @@ class GameStore {
    *
    * Exists for the **ride deep links** and nothing else. `/ferris` boards the
    * ferris wheel on the very first frame, and the gondola seats whatever is
-   * paradeable and not stowed at the moment it is built — so a profile that
-   * has never met the shop, or one whose owner put the pet away in the
-   * backpack, arrives in an empty car. That is a poor way to look at a ride
+   * following her at the moment it is built — so a profile that has never
+   * met the shop, or one whose owner put the pet back on her shelf, arrives
+   * in an empty car. That is a poor way to look at a ride
    * whose whole second half is "your parade rides with you", and it is
    * precisely the case a developer typing the URL is trying to look at.
    *
    * Deliberately a no-op when anything is already out: it must never override
-   * a child who chose to stow her pets, which is why it is not simply "grant a
+   * a child who chose to put her pets away, which is why it is not simply "grant a
    * pet". Returns true only if it actually added one.
    */
   ensureSomethingToParade(spec: PurchaseSpec): boolean {
-    if (this.state.inventory.some((item) => item.paradeable && !item.stowed)) return false;
+    if (this.state.inventory.some((item) => item.following)) return false;
     this.grantFree(spec, false);
     this.notify();
     return true;
@@ -540,9 +544,9 @@ class GameStore {
    * into it would be the second way to acquire something, which is how the
    * two would drift.
    *
-   * Unlike a picked flower it arrives **unstowed and paradeable**: the whole
-   * reward for a chase across the roof is the animal now walking behind her,
-   * and a pet filed silently into the backpack would look like nothing had
+   * Unlike a picked flower it arrives **following her**: the whole reward for
+   * a chase across the roof is the animal now walking behind her, and a pet
+   * filed silently onto her shelf would look like nothing had
    * happened. That is what the `false` means — not worn, so `grantFree` files
    * it into the parade rather than onto her head.
    *
@@ -568,8 +572,8 @@ class GameStore {
    * Written here rather than as an ownership test at the call site: an
    * `inventory.find` beside the caller would be a second description of
    * "already got one", and this file already owns that question — down to
-   * keeping her Cute-o-dex `acquiredAt` honest and leaving a deliberately
-   * stowed pet stowed.
+   * keeping her Cute-o-dex `acquiredAt` honest and leaving a pet she put
+   * away on her shelf.
    */
   catchWildPetOnce(spec: PurchaseSpec): InventoryItem {
     const item = this.grantFreeOnce(spec, false);
@@ -590,8 +594,8 @@ class GameStore {
    * day she first got it.
    *
    * Filed exactly as `grantFree` files anything that is neither worn nor
-   * paradeable: stowed, in the backpack, with its `collection` entry beside
-   * it. The `card` kind is never worn, eaten or paraded (`INVENTORY_KINDS`).
+   * paradeable: on her shelf, with its `collection` entry beside it (the
+   * Cute-o-dex's Keepsakes shelf). The `card` kind is never worn, eaten or paraded (`INVENTORY_KINDS`).
    */
   grantKeepsakeOnce(spec: PurchaseSpec): InventoryItem {
     const item = this.grantFreeOnce(spec, false);
@@ -622,7 +626,7 @@ class GameStore {
       acquiredAt: this.gameTime(),
       carryable: false,
       paradeable: false,
-      stowed: true,
+      following: false,
       flowerColour: colour,
     };
     this.state.inventory.push(item);
@@ -635,7 +639,7 @@ class GameStore {
   /**
    * Wears a picked flower in the hair, or takes it off with `null`.
    *
-   * Called by the Cute-o-dex's flower cards and by the backpack drawer; picking
+   * Called from the flower's space on the Cute-o-dex shelf; picking
    * a flower already wears it, via `collectFlower`.
    */
   setWornFlower(uid: string | null): void {
@@ -742,41 +746,41 @@ class GameStore {
   }
 
   /**
-   * Sends one owned thing to the backpack, or brings it back out.
+   * Brings one owned thing out to follow her, or puts it back on her shelf.
    *
    * This is what tapping a member of the parade does. Only paradeable things
-   * can come *out* — asking for a candy floss to walk behind you is quietly
-   * ignored rather than treated as an error, because the only caller that could
-   * ask is a mis-click.
+   * can follow — asking for a candy floss to walk behind you is quietly ignored
+   * rather than treated as an error, because the only caller that could ask is
+   * a mis-click.
    */
-  setStowed(uid: string, stowed: boolean): void {
+  setFollowing(uid: string, following: boolean): void {
     const item = this.state.inventory.find((entry) => entry.uid === uid);
     if (!item) return;
-    if (!stowed && !item.paradeable) return;
-    if (item.stowed === stowed) return;
-    item.stowed = stowed;
-    // Coming out of the bag also means letting go of it — a thing cannot be in
-    // your hands and walking behind you at the same time.
-    if (!stowed && this.state.carriedUid === uid) this.state.carriedUid = null;
+    if (following && !item.paradeable) return;
+    if (item.following === following) return;
+    item.following = following;
+    // Coming out to follow her also means letting go of it — a thing cannot be
+    // in your hands and walking behind you at the same time.
+    if (following && this.state.carriedUid === uid) this.state.carriedUid = null;
     this.refreshPlacement(item.id);
     this.notify();
   }
 
   /**
-   * Stows or un-stows *every* copy of a catalogue id.
+   * {@link setFollowing} for *every* copy of a catalogue id.
    *
    * The Cute-o-dex is a book of kinds, not of individual purchases: a child who
-   * bought three bunnies pressed one bunny picture, and expects all three to do
+   * has three bunnies chose one bunny on the shelf, and expects all three to do
    * the same thing.
    */
-  setStowedById(id: string, stowed: boolean): void {
+  setFollowingById(id: string, following: boolean): void {
     let changed = false;
     for (const item of this.state.inventory) {
       if (item.id !== id) continue;
-      if (!stowed && !item.paradeable) continue;
-      if (item.stowed === stowed) continue;
-      item.stowed = stowed;
-      if (!stowed && this.state.carriedUid === item.uid) this.state.carriedUid = null;
+      if (following && !item.paradeable) continue;
+      if (item.following === following) continue;
+      item.following = following;
+      if (following && this.state.carriedUid === item.uid) this.state.carriedUid = null;
       changed = true;
     }
     if (!changed) return;
@@ -784,9 +788,9 @@ class GameStore {
     this.notify();
   }
 
-  /** True when at least one copy of this catalogue id is out of the bag. */
+  /** True when at least one copy of this catalogue id is out with her. */
   isOut(id: string): boolean {
-    return this.state.inventory.some((item) => item.id === id && item.paradeable && !item.stowed);
+    return this.state.inventory.some((item) => item.id === id && item.following);
   }
 
   /** The park clock, as a value an inventory entry can keep. */
@@ -975,7 +979,7 @@ class GameStore {
     this.purchaseCount = Math.max(0, Math.floor(file.purchases));
 
     // Food used to be kept. A save written before that changed still has ice
-    // creams and candy flosses sitting in the backpack, and leaving them there
+    // creams and candy flosses sitting in the inventory, and leaving them there
     // would mean the rule only applied to children who started today — the one
     // player who matters most has a save going back weeks. They are eaten now:
     // the book keeps every one of them, the bag lets them go. Runs before the
@@ -1000,8 +1004,30 @@ class GameStore {
     if (!owns(next.wornJetpackUid, 'jetpack')) next.wornJetpackUid = null;
     if (!owns(next.wornKeychainUid, 'keychain')) next.wornKeychainUid = null;
 
+    // **Everything she owns is in her Cute-o-dex**, because that is where her
+    // things are used now (Jim, 16 Dec 2026: no separate "in the backpack").
+    // An owned thing with no book entry — one the save's tolerance dropped
+    // (`readCollection` drops a category it does not know), or one an older
+    // build never filed — would be hers and nowhere to be seen. So it is filed
+    // here, on the way in, and nothing she owns is lost with the backpack.
+    for (const item of next.inventory) {
+      const entry = next.collection[item.id];
+      if (entry) {
+        entry.discovered = true;
+        continue;
+      }
+      next.collection[item.id] = {
+        id: item.id,
+        name: item.displayName,
+        category: item.category,
+        count: next.inventory.filter((owned) => owned.id === item.id).length,
+        placement: 'shelf',
+        discovered: true,
+      };
+    }
+
     // The Cute-o-dex's `placement` is derived from what is owned, so a save
-    // written mid-change can never leave the book disagreeing with the bag.
+    // written mid-change can never leave the book disagreeing with what she has.
     for (const id of Object.keys(next.collection)) this.refreshPlacement(id);
 
     this.notify();
@@ -1014,7 +1040,7 @@ class GameStore {
    *
    * `CuteThing.placement` is one word about a whole kind, so it takes the most
    * interesting answer: in your hands beats being worn, which beats walking
-   * behind you, which beats sitting in the bag.
+   * behind you, which beats waiting on the shelf.
    */
   private refreshPlacement(id: string): void {
     const entry = this.state.collection[id];
@@ -1022,7 +1048,7 @@ class GameStore {
     const copies = this.state.inventory.filter((item) => item.id === id);
     // An eaten thing owns no copies to derive anything from, and "she has none
     // of these" is not the same fact as "she never had one" — deriving here
-    // would file every ice cream she has ever finished under `backpack`.
+    // would file every ice cream she has ever finished under `shelf`.
     if (copies.length === 0 && entry.placement === 'eaten') return;
     const isWorn = (item: InventoryItem): boolean =>
       item.uid === this.state.wornHatUid ||
@@ -1031,8 +1057,8 @@ class GameStore {
       item.uid === this.state.wornKeychainUid;
     if (copies.some((item) => item.uid === this.state.carriedUid)) entry.placement = 'carried';
     else if (copies.some(isWorn)) entry.placement = 'worn';
-    else if (copies.some((item) => item.paradeable && !item.stowed)) entry.placement = 'parade';
-    else entry.placement = 'backpack';
+    else if (copies.some((item) => item.following)) entry.placement = 'parade';
+    else entry.placement = 'shelf';
   }
 
   private notify(): void {

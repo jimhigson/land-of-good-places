@@ -31,7 +31,9 @@ import { JourneySkip } from './ui/JourneySkip';
 import { JourneyTitle } from './ui/JourneyTitle';
 import { JourneyWait } from './ui/JourneyWait';
 import { CharacterCreation, ContinueOrRestart, DevBadge, defaultCharacterChoice } from './ui';
-import { gameStore, walksInParade } from './state';
+import { FLOWER_COLOURS, SECRETS, discoverSecret, gameStore, walksInParade } from './state';
+import { markBookRead } from './world/library/readBooks';
+import { giveLibraryCard } from './world/library/libraryCard';
 import { ALL_CATALOGUE_ITEMS, ownedLazyBodies } from './world/building/shops/catalogue';
 // The number only — `Parade` itself reaches `three` and the whole scene graph,
 // and this is the boot entry that lazy-loads `Game` on purpose.
@@ -439,7 +441,20 @@ type DeepLink =
    * creator, bus and saved place all skipped — so the split always opens on
    * her in the park.
    */
-  | { readonly kind: 'map'; readonly spawn: DebugSpawnParams | null };
+  | { readonly kind: 'map'; readonly spawn: DebugSpawnParams | null }
+  /**
+   * `/cute-o-dex` — the park, with the Cute-o-dex shelf open on the first
+   * frame and a showcase of things on it (Jim, 16 Dec 2026: the shelf of square
+   * spaces that replaced the backpack). Granted before the park is built, the
+   * `?pets=` funnel: pets, toys, a balloon, hats (the crown worn), a sticker
+   * sheet, an egg, a keychain, two eaten treats, two flowers, a book read, a
+   * secret and the library card. `/cute-o-dex?all` grants **everything** in
+   * the book instead, to look at every model on the shelf.
+   *
+   * **It leaves no durable mark** (`makeSessionUnsavable`): a debug link typed
+   * on the machine holding Eleri's save must not fill her collection for her.
+   */
+  | { readonly kind: 'cuteODex'; readonly all: boolean };
 
 /**
  * Matches this load's URL against every developer deep link, in the order they
@@ -465,6 +480,7 @@ function parseDeepLink(pathname: string, search: string): DeepLink | null {
     // No `pos` is the ordinary `/map`, not a mistake to warn about.
     return { kind: 'map', spawn: new URLSearchParams(search).has('pos') ? parseDebugSpawn(search) : null };
   }
+  if (pathname === '/cute-o-dex') return { kind: 'cuteODex', all: new URLSearchParams(search).has('all') };
   return null;
 }
 
@@ -766,8 +782,8 @@ function parseDegrees(text: string | null): number | undefined {
  * Makes sure a ride deep link has somebody to ride with.
  *
  * `/ferris` boards on the first frame, and the gondola seats whatever is
- * paradeable and not stowed at the instant it is built — so a continued
- * profile whose pets are all in the backpack arrives in an empty car, and
+ * following her at the instant it is built — so a continued
+ * profile whose pets are all on her shelf arrives in an empty car, and
  * "your parade rides with you" is the half of that ride a developer typing the
  * URL most often wants to see. Does nothing at all if anything is already out,
  * so it can never overrule a child who put her pets away on purpose.
@@ -890,7 +906,7 @@ function startFresh(
   }
   if (deepLink) {
     // `defaultCharacterChoice` includes the default pet and
-    // `completeCharacterCreation` grants it unstowed, so a brand-new profile
+    // `completeCharacterCreation` grants it following her, so a brand-new profile
     // already has something to ride with. The belt-and-braces call is for the
     // *continued* profile above, which may have none.
     gameStore.completeCharacterCreation(defaultCharacterChoice());
@@ -1051,6 +1067,55 @@ function grantDebugPet(search: string): void {
   gameStore.setCarried(null);
 }
 
+/** What `/cute-o-dex` puts on the shelf — one or two of each kind of thing, so every kind of cubby shows. */
+const DEX_SHOWCASE: readonly string[] = [
+  'pet.ripika',
+  'pet.bunny',
+  'pet.puff',
+  'toy.biscuit',
+  'toy.star',
+  'balloon.corgi',
+  'hat.crown',
+  'hat.party',
+  'sticker.hearts',
+  'egg.surprise',
+  'keychain.star',
+  'ice.rainbowTriple',
+  'floss.pink',
+];
+
+/**
+ * Stocks the Cute-o-dex for `/cute-o-dex` — see its `DeepLink` kind. Through
+ * the store's own doors (`buy`, which is free in normal mode, `collectFlower`,
+ * `markBookRead`, `discoverSecret`, `giveLibraryCard`), so what is on the shelf
+ * is exactly what a child would have put there.
+ */
+function grantDexShowcase(all: boolean): void {
+  makeSessionUnsavable();
+  const items = all ? ALL_CATALOGUE_ITEMS : ALL_CATALOGUE_ITEMS.filter((item) => DEX_SHOWCASE.includes(item.id));
+  for (const item of items) {
+    gameStore.buy({
+      id: item.id,
+      kind: item.kind,
+      displayName: item.displayName,
+      icon: item.icon,
+      category: item.category,
+      shopId: item.shopId,
+      price: 0,
+      carryable: item.carryable,
+    });
+  }
+  const crown = gameStore.get().inventory.find((owned) => owned.id === 'hat.crown');
+  if (crown) gameStore.setWornHat(crown.uid);
+  // A jet pack goes straight on when bought; a shelf to look at wants her on her feet.
+  gameStore.setWornJetpack(null);
+  gameStore.setCarried(null);
+  for (const colour of all ? FLOWER_COLOURS : (['pink', 'yellow'] as const)) gameStore.collectFlower(colour);
+  for (const book of all ? BOOKS : BOOKS.slice(0, 1)) markBookRead(book);
+  for (const secret of all ? SECRETS : SECRETS.slice(0, 1)) discoverSecret(secret.id);
+  giveLibraryCard();
+}
+
 function launchGame(
   canvas: HTMLCanvasElement,
   uiRoot: HTMLElement,
@@ -1100,6 +1165,10 @@ function launchGame(
   // `/book` files a bookmark when a book is read to the end — see its
   // `DeepLink` kind for why that must never reach a real save.
   if (deepLink?.kind === 'book') makeSessionUnsavable();
+  // `/cute-o-dex` stocks the shelf here, before the park is built, for the
+  // reason `?pets=` does: the hotel reads the inventory once, in its own
+  // constructor.
+  if (deepLink?.kind === 'cuteODex') grantDexShowcase(deepLink.all);
 
   const engine = new Engine(canvas);
 
@@ -1678,6 +1747,9 @@ async function finishLaunch(
         if (!queued) console.error('Land of Good Places: /keeb-kerb did not enter the arcade — see Arcade.requestEnter (she may be riding, or a change of space is already running).');
         break;
       }
+      case 'cuteODex':
+        game.cuteODex.openBook();
+        break;
       case 'book':
         // Loud, like `/castle`: a reader that will not open is the thing this
         // link exists to check.

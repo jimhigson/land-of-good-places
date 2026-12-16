@@ -776,9 +776,9 @@ export const SHOP_ITEMS: readonly ShopItem[] = [
   // check and the asset check with no second list to keep in step.
   //
   // Not `carryable` and not paradeable. A keychain is worn on the bag or it is
-  // in the bag; there is no third thing it can be doing, which is what makes
-  // `wearableSlot('keychain')` the only sensible answer to tapping one in the
-  // backpack drawer.
+  // on her shelf; there is no third thing it can be doing, which is what makes
+  // `wearableSlot('keychain')` the only sensible answer to choosing one in the
+  // Cute-o-dex.
   ...KEYCHAIN_KINDS.map((kind) => ({
     id: `keychain.${kind}`,
     shopId: 'keychainStall' as const,

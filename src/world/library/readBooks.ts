@@ -43,7 +43,7 @@ export const BIG_READER_SECRET_ID = 'secret.bigReader';
 export function markBookRead(book: LibraryBook): void {
   if (bookById(book.id) !== book) return;
   const id = bookCollectionId(book.id);
-  if (gameStore.get().collection[id]?.discovered !== true) gameStore.collect(id, book.title, 'book', 'backpack');
+  if (gameStore.get().collection[id]?.discovered !== true) gameStore.collect(id, book.title, 'book', 'shelf');
   // Asked on every chapter book's finish, a re-read included, rather than only
   // on a first one: a card that was ever missed is handed over the next time
   // she finishes one, and `discoverSecret` is idempotent.

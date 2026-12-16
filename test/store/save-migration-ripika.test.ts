@@ -153,7 +153,7 @@ describe('a v1 save, written before RiPika became a pet', () => {
     const ripika = save?.game.inventory?.find((item) => item.id === 'pet.ripika');
 
     expect(ripika?.paradeable).toBe(true);
-    expect(ripika?.stowed).toBe(false);
+    expect(ripika?.following).toBe(true);
     expect(ripika?.carryable).toBe(true);
     // The uid is deliberately not rewritten — `carriedUid` points at it, and
     // tidying an invisible string is not worth dropping what is in her hands.

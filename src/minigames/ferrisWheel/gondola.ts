@@ -599,7 +599,7 @@ export function createGondola(companionUid: string | null = null): Gondola {
 
   const owned = gameStore
     .get()
-    .inventory.filter((item) => item.uid === companionUid && item.paradeable && !item.stowed)
+    .inventory.filter((item) => item.uid === companionUid && item.following)
     .slice(0, SEATS);
 
   // Tallest to the outside, shortest into the middle of the window. Read off

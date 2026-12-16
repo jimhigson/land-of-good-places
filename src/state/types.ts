@@ -30,16 +30,21 @@ export const CHARACTER_KINDS = ['kid', 'bunny', 'kitten', 'mouse'] as const;
 export type CharacterKind = (typeof CHARACTER_KINDS)[number];
 
 /**
- * Where a collected cute thing currently lives.
+ * Where a collected cute thing currently is.
+ *
+ * `shelf` is the resting place: in her Cute-o-dex, on its shelf, ready to be
+ * used. There is no "in the backpack" any more (Jim, 16 Dec 2026: *"there is no
+ * separate concept of having an item in backpack vs being in the c-o-d"*) — a
+ * save that says `backpack` is read as `shelf` (`state/save.ts`).
  *
  * `eaten` is the odd one out: it is not a place at all, it is the absence of
  * one. The family's rule — *"keeping ice cream in a backpack doesn't really
  * make sense"* — means an edible thing is enjoyed and then gone, so the book
- * remembers that it happened and the bag stays empty. See `isEdible` in
+ * remembers that it happened and nothing is kept. See `isEdible` in
  * `state/store.ts` for who decides, and `GameStore.refreshPlacement` for why a
  * placement with nothing left to derive it from is left alone.
  */
-export const CUTE_PLACEMENTS = ['parade', 'backpack', 'bedroom', 'carried', 'worn', 'eaten'] as const;
+export const CUTE_PLACEMENTS = ['parade', 'shelf', 'bedroom', 'carried', 'worn', 'eaten'] as const;
 export type CutePlacement = (typeof CUTE_PLACEMENTS)[number];
 
 /**
@@ -208,8 +213,8 @@ export const INVENTORY_KINDS = [
    * hands her (#718, `world/library/libraryCard.ts`, granted through
    * `gameStore.grantKeepsakeOnce`). It is never worn, carried, eaten or
    * paraded: `wearableSlot` answers `null`, `isEdible` answers false, and it is
-   * not one of `PARADE_KINDS`, so it is filed stowed in the backpack, where
-   * she can see it in the inventory and nothing else happens to it.
+   * not one of `PARADE_KINDS`, so it stays on her Cute-o-dex's Keepsakes
+   * shelf, where she can see it and nothing else happens to it.
    */
   'card',
 ] as const;
@@ -248,19 +253,24 @@ export interface InventoryItem {
   /**
    * Can walk (or float) behind you in the parade.
    *
-   * Toys, pets and balloons can; candy floss, ice creams, hats, stickers and
-   * eggs cannot — those live in the backpack and peek out of the top instead.
+   * Toys, pets and balloons can; hats, stickers, eggs and the rest cannot —
+   * those wait on her shelf (and peek out of her bag now and then).
    * Decided once, at purchase, from {@link InventoryKind}.
    */
   readonly paradeable: boolean;
   /**
-   * True when the player has tucked this one away in the backpack.
+   * True while this one is out with her — walking behind her in the parade, or
+   * a balloon floating on its string. False and it is on her shelf in the
+   * Cute-o-dex. Only a {@link paradeable} thing is ever following.
    *
    * The one mutable field on an inventory entry, because "is my bunny out?" is
    * a thing a child changes over and over — by tapping the bunny itself, or from
-   * the Cute-o-dex. Non-paradeable things are always stowed.
+   * the Cute-o-dex. It used to be `stowed`, "tucked away in the backpack", its
+   * inverse: there is no backpack to be in any more (Jim, 16 Dec 2026), only
+   * with her or on the shelf. A save that still says `stowed` is read through
+   * it (`state/save.ts`).
    */
-  stowed: boolean;
+  following: boolean;
   /** Set only on `kind: 'flower'` entries — which colour it was picked as. */
   readonly flowerColour?: FlowerColour;
 }
@@ -357,7 +367,7 @@ export interface GameState {
   /**
    * `uid` of the hat worn on the head, or null for bare-headed — see
    * `entities/WornHat.ts`. Set by the character creator at the start, and
-   * thereafter by tapping a hat in the backpack drawer
+   * thereafter from the hat's space on her Cute-o-dex shelf
    * (`gameStore.setWornHat`), which is how a hat bought mid-game gets onto the
    * player.
    */
@@ -376,8 +386,8 @@ export interface GameState {
   /**
    * `uid` of the keychain worn on the backpack, or null for none — see
    * `entities/WornKeychain.ts`. Set by the keychain stall's picker
-   * (`gameStore.setWornKeychain`), and thereafter by tapping a keychain in
-   * the backpack drawer, exactly like `wornHatUid`.
+   * (`gameStore.setWornKeychain`), and thereafter from its space on her
+   * Cute-o-dex shelf, exactly like `wornHatUid`.
    */
   wornKeychainUid: string | null;
   /** Set while a menu, shop or cutscene owns the input. */
