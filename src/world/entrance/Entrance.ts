@@ -11,12 +11,7 @@ import {
   Vector3,
 } from 'three';
 import { PALETTE } from '../../core/palette';
-import {
-  WELCOME_SIGN_CANVAS_HEIGHT,
-  WELCOME_SIGN_CANVAS_WIDTH,
-  welcomeSignTexture,
-  woodTexture,
-} from '../../core/textures';
+import { welcomeSignTexture, woodTexture } from '../../core/textures';
 import { addOutline, decal, solid, toonMaterial } from '../../art/style/materials';
 import { standOnSphere, terrainHeight } from '../terrain';
 import type { FrameContext, GameSystem } from '../../core/types';
@@ -111,8 +106,9 @@ const SHELTER_CANOPY_TILT = 0.1;
 const SHELTER_BENCH_LENGTH = 1.4;
 const SHELTER_BENCH_HEIGHT = 0.42;
 const SHELTER_BENCH_DEPTH = 0.5;
-/** Half the board's own width (it is 4.4 m across), for sampling its far corners. */
-const WELCOME_SIGN_BOARD_HALF_WIDTH = 2.2;
+/** The board's own width, and half of it for sampling its far corners. */
+const WELCOME_SIGN_BOARD_WIDTH = 4.4;
+const WELCOME_SIGN_BOARD_HALF_WIDTH = WELCOME_SIGN_BOARD_WIDTH / 2;
 
 /**
  * What the board says — the one owner of this string. Both the painted
@@ -517,10 +513,9 @@ export class Entrance implements GameSystem {
    *
    * The prop itself — two posts, a board, a lintel of candy-coloured bulbs and
    * a little pennant — is the one that used to stand at the dodgems' own
-   * doorway, unread and unreachable (issue #298). It carries no painted text
-   * (the TEXT RULE took every canvas face off a board on 28 July 2026): the
-   * words live on the interact chip instead, exactly where every other sign in
-   * the park keeps its words now.
+   * doorway, unread and unreachable (issue #298). It is the one board in the
+   * park with painted words (Jim, 23 August 2026 — see `welcomeSignTexture`),
+   * and its interact chip says the same thing.
    *
    * **The action has to be real**, not a bare label with nothing behind it —
    * `Selection` drops any zone whose `actions()` comes back empty, so a sign
@@ -549,7 +544,7 @@ export class Entrance implements GameSystem {
     signGroup.name = 'welcome-sign';
     signGroup.position.set(signX, ground, signZ);
     signGroup.rotation.y = WELCOME_SIGN_YAW;
-    // Posts, board, both plaques, the lintel bulbs and the topper are all
+    // Posts, board, the lintel bulbs and the topper are all
     // children, so the sign leans as one board on two posts rather than a
     // board that has slid off them. The colliders below stay on the flat plan.
     standOnSphere(signGroup);
@@ -571,66 +566,46 @@ export class Entrance implements GameSystem {
       physics.solid(post, 'hull', 'welcome sign post');
     }
 
-    const board = solid(new Mesh(new BoxGeometry(4.4, WELCOME_SIGN_BOARD_HEIGHT, 0.16), toonMaterial(PALETTE.woodLight)));
-    board.position.y = WELCOME_SIGN_BOARD_Y;
-    signGroup.add(board);
-    addOutline(board, 0.02);
-
-    // The plaque: a cream mount recessed into the board's own face, with the
-    // greeting painted onto a flush plane in front of that — the same
-    // frame/mount/canvas layering `world/hotel/dressing.ts`'s
-    // `paintedPicture` uses for the hotel's paintings. Each layer pokes a
-    // few centimetres past the one behind it (board → mount → text plane) so
-    // nothing z-fights and the text sits flush against real wood rather than
-    // floating off it on a formula of its own — the exact trap CLAUDE.md's
-    // note on painted faces warns against.
+    // The painted face is one texture worn by the board itself — wood frame,
+    // cream panel and words together — on its front and back faces. It used
+    // to be a cream mount box and a text plane stacked a few centimetres in
+    // front of the board, which z-fought; Jim, 16 December 2026: *"maybe just
+    // one texture instead of trying to layer surfaces on top of each other."*
     //
-    // Built on **both** faces of the board, not just the one a box's
-    // default winding calls "front": the sign stands astride the path a
-    // player walks in both directions (arriving through the gate, and later
-    // heading back out to it), and a plaque only one soul could ever read is
-    // exactly the kind of bug this file's own doc comment on debug cameras
-    // warns is invisible until someone stands on the wrong side of it. The
-    // second copy is the mirror image of the first — z negated, yawed 180°
-    // — so the text reads correctly rather than backwards from that side.
+    // Both faces, not just the one a box's default winding calls "front": the
+    // sign stands astride the path a player walks in both directions
+    // (arriving through the gate, and later heading back out to it).
+    // `BoxGeometry` lays each face's UVs out to read left-to-right from
+    // outside, so the back face reads correctly rather than mirrored.
     //
     // This is the one board in the park allowed a painted face: see the
     // "deliberate, one-off exception" note on `welcomeSignTexture` itself.
-    const plaqueWidth = 3.9;
-    const plaqueHeight = plaqueWidth * (WELCOME_SIGN_CANVAS_HEIGHT / WELCOME_SIGN_CANVAS_WIDTH);
-    const plaqueTexture = welcomeSignTexture(WELCOME_SIGN_TEXT);
-
-    for (const faceSide of [1, -1] as const) {
-      const mount = decal(
-        new Mesh(
-          new BoxGeometry(plaqueWidth + 0.2, plaqueHeight + 0.2, 0.08),
-          toonMaterial(PALETTE.signBoard),
-        ),
-      );
-      mount.position.set(0, 2.6, faceSide * 0.06);
-      signGroup.add(mount);
-
-      const textPlane = decal(
-        new Mesh(
-          new PlaneGeometry(plaqueWidth, plaqueHeight),
-          toonMaterial(0xffffff, {
-            map: plaqueTexture,
-            // Same self-lift `paintedPicture` gives the hotel's paintings — legible
-            // walking past at dusk, not just at noon.
-            emissive: 0xffffff,
-            emissiveIntensity: 0.18,
-          }),
-        ),
-      );
-      textPlane.position.set(0, 2.6, faceSide * 0.105);
-      // The back copy is spun 180° about Y rather than mirrored in X: that
-      // flips the plane's normal (so it still faces outward, away from the
-      // board) *and* its local x-axis together, which is what keeps the
-      // painted words reading left-to-right instead of mirrored for someone
-      // standing on that side.
-      if (faceSide < 0) textPlane.rotation.y = Math.PI;
-      signGroup.add(textPlane);
-    }
+    const faceTexture = welcomeSignTexture(WELCOME_SIGN_TEXT, WELCOME_SIGN_BOARD_WIDTH, WELCOME_SIGN_BOARD_HEIGHT);
+    const face = toonMaterial(0xffffff, {
+      map: faceTexture,
+      // A gentle self-lift, as the hotel's paintings get — legible walking
+      // past at dusk, not just at noon. Through the texture itself, so the
+      // wood frame keeps its colour rather than washing towards white.
+      emissive: 0xffffff,
+      emissiveIntensity: 0.18,
+    });
+    face.emissiveMap = faceTexture;
+    const edge = toonMaterial(PALETTE.woodLight);
+    // `BoxGeometry`'s groups run +x, -x, +y, -y, +z, -z: four plain edges,
+    // then the front and back faces.
+    const board = solid(
+      new Mesh(new BoxGeometry(WELCOME_SIGN_BOARD_WIDTH, WELCOME_SIGN_BOARD_HEIGHT, 0.16), [
+        edge,
+        edge,
+        edge,
+        edge,
+        face,
+        face,
+      ]),
+    );
+    board.position.y = WELCOME_SIGN_BOARD_Y;
+    signGroup.add(board);
+    addOutline(board, 0.02);
 
     // Bulbs along the lintel, like a real fairground arch.
     for (let i = 0; i < 10; i += 1) {
