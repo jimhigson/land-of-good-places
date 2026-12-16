@@ -330,7 +330,7 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
 
     // The anchor is a closure, not a captured `Group` — see `WornHat.ts`'s
     // doc comment on the same pattern. It reads `player.model.backpackAnchor`
-    // fresh every time a peek actually begins, so the HUD's "Look" pill
+    // fresh every time a peek actually begins, so her wardrobe
     // rebuilding `player.model` in place (`rebindPlayerModel`, below) never
     // leaves it reaching into a disposed bag.
     this.peek = new BackpackPeek(() => player.model.backpackAnchor);
@@ -761,7 +761,7 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
   }
 
   /**
-   * The HUD's "Look" pill, by way of `Game.applyLiveLook`: `player.model` has
+   * Her wardrobe, by way of `Game.applyClothes`: `player.model` has
    * just been rebuilt, so whoever `peek` had reached into the old
    * `backpackAnchor` for is gone with it. `peek` already reads the anchor
    * live (see the constructor's own doc comment) and already tolerates a

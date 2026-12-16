@@ -316,13 +316,9 @@ class GameStore {
    * whatever was worn is taken off through {@link setWornHat} rather than a
    * bare field write, so the Cute-o-dex's `placement` bookkeeping for it
    * (`refreshPlacement`) stays correct too. Taking it off unconditionally,
-   * not "only if it was worn", matters for one specific path: `ui/Hud.ts`'s
-   * "Look" pill reopens this screen over an *existing* save (`Game`'s
-   * `reopenCharacterCreator`), whose `wornHatUid` is already in this store
-   * before this method ever runs — so a hat worn before she reopened the
-   * creator needs exactly the same "take it off" call a brand-new character
-   * (who never had one on) gets, which turns out to be free: `setWornHat`
-   * already no-ops when nothing is worn.
+   * not "only if it was worn", is free: `setWornHat` already no-ops when
+   * nothing is worn. {@link changeClothes} does the same for her wardrobe,
+   * where a hat usually is.
    */
   completeCharacterCreation(choice: CharacterCreationChoice): void {
     const trimmedName = choice.name.trim();
@@ -380,12 +376,11 @@ class GameStore {
   /**
    * {@link grantFree}, but never twice for the same catalogue id.
    *
-   * The "Look" pill reopens the character creator over an existing save and
-   * runs {@link completeCharacterCreation} again, so a plain `grantFree` filed
-   * a *fresh* hat and a *fresh* pet on every single visit — five taps of the
-   * pill, five identical pets trailing her round the park. Harmless-looking
-   * while changing your look meant a full page reload; not harmless now that
-   * it is one tap of a pill a six-year-old will press for fun.
+   * Her wardrobe ({@link changeClothes}) hands her the hat she chose every
+   * time she leaves it, so a plain `grantFree` would file a *fresh* hat on
+   * every visit — five walks in, five identical hats in her Cute-o-dex. (It
+   * was found on the menu's old "Look" pill, which re-ran
+   * {@link completeCharacterCreation} and filed a fresh pet each time too.)
    *
    * Matching on `id` rather than `uid` is the point: `uid` is per-*item* and a
    * re-grant mints a new one every time, so it can never match. Reusing the

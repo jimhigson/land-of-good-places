@@ -396,11 +396,11 @@ const HAT_EXCLUSIVE_HAIR_STYLES: ReadonlySet<HairStyle> = new Set<HairStyle>(['m
  * this file's own hardcoded ones, so the constructor's fallback to the
  * literal default is exactly the same answer either way.
  *
- * Not `null` whenever a character already exists — most obviously the HUD's
- * "Look" pill reopening this screen over a live save (`Game`'s
- * `reopenCharacterCreator`, which mounts this straight over the running park,
- * store already populated), which is the exact path that used to reset
- * every field to a hardcoded default the moment she reopened it. `hatId`
+ * Not `null` whenever a character already exists — most obviously her
+ * wardrobe opening this screen over a live save (`Game.openWardrobe`, which
+ * mounts this straight over the running park, store already populated), the
+ * path (then the menu's "Look" pill) that used to reset every field to a
+ * hardcoded default the moment she reopened it. `hatId`
  * resolves `wornHatUid` back to the catalogue id this screen actually wants
  * (or `null`, bare-headed, if nothing is worn — a real answer since the Hat
  * tab's own "No hat" card, not a lookup miss); a save that predates hats
@@ -618,7 +618,7 @@ export class CharacterCreation {
     // Seeded from her current name when she has one already, same reasoning
     // as every appearance field above (`currentAppearance`'s doc comment) —
     // this one field used to be the exception, hardcoded to the literal
-    // default even when the Look pill reopened this screen over a save that
+    // default even when the old Look pill reopened this screen over a save that
     // already had a name, which is exactly what reset it.
     nameInput.value = current?.player.name ?? PLAYER_DEFAULT_NAME;
     nameInput.setAttribute('aria-label', 'Your name');
@@ -1249,7 +1249,7 @@ export class CharacterCreation {
    * in-session UI state, no different from every other tab already
    * remembering whatever she last tapped in it. It does **not** persist
    * across a whole browser session the way the save does — but reopening the
-   * creator on an *existing* character (`ui/Hud.ts`'s "Look" pill) now starts
+   * creator on an *existing* character (her wardrobe, `Game.openWardrobe`) starts
    * every field, hat included, from her current look rather than a hardcoded
    * default (see `currentAppearance`), and this method's own constructor-time
    * counterpart (see the constructor's seeding block) applies exactly this

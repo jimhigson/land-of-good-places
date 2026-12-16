@@ -99,7 +99,7 @@ export class BackpackPeek {
   }
 
   /**
-   * The player's model was just rebuilt (`Game.applyLiveLook`). Whoever was
+   * The player's model was just rebuilt (`Game.applyClothes`). Whoever was
    * out having a look — if anyone — was a child of the *old* `backpackAnchor`
    * and was disposed along with it; `clear` already tolerates a handle that
    * is gone (see its own call sites), so this just ends the peek cleanly and
