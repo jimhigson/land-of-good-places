@@ -5059,6 +5059,64 @@ const railRaceBoothStandsAtTheFootOfItsStairs: Invariant = (facts) => {
     complaints.push(`the Rail Race station reaches ${(-outermost).toFixed(2)} m past the park's edge at ${outermostAt}, out over the race ring's lanes`);
   }
 
+  // Nothing else stands in it. The station is built last of the ride, after
+  // every tree, lamp and pole has found its ground, and its bridge and
+  // platform reach out of its plot over the lane inside the wall — so probe
+  // its own volume (the drawing's box, the tower and the deck over the wall
+  // separately, pulled in a quarter metre) for any solid that is not the
+  // station itself, the ground under it or the park's edge.
+  {
+    const physics = facts.world.physics;
+    physics.flush();
+    const R = physics.R;
+    const ball = new R.Ball(0.2);
+    const still = { x: 0, y: 0, z: 0, w: 1 };
+    const flags = R.QueryFilterFlags.EXCLUDE_DYNAMIC | R.QueryFilterFlags.EXCLUDE_KINEMATIC | R.QueryFilterFlags.EXCLUDE_SENSORS;
+    const ours = new Set(['rail race station', 'ground', facts.parkEdgeSolid]);
+    const foreign = (c: Collider): boolean => {
+      const info = physics.infoOf(c);
+      return !ours.has(info?.what ?? '');
+    };
+    const stepsPosition = steps.geometry.getAttribute('position');
+    let back = Infinity;
+    for (let i = 0; i < stepsPosition.count; i += 1) if (stepsPosition.getY(i) < 0) back = Math.min(back, stepsPosition.getZ(i));
+    const tower = { min: new Vector3(Infinity, 0.4, Infinity), max: new Vector3(-Infinity, -Infinity, -Infinity) };
+    const deck = { min: new Vector3(Infinity, Infinity, Infinity), max: new Vector3(-Infinity, -Infinity, -Infinity) };
+    const local = new Vector3();
+    station.traverse((object) => {
+      if (!(object instanceof Mesh) || isOutlineMesh(object)) return;
+      const position = object.geometry.getAttribute('position');
+      for (let i = 0; i < position.count; i += 1) {
+        local.fromBufferAttribute(position, i);
+        if (local.z >= back) {
+          tower.min.set(Math.min(tower.min.x, local.x), tower.min.y, Math.min(tower.min.z, local.z));
+          tower.max.max(local);
+        } else if (local.y > 1.5) {
+          deck.min.min(local);
+          deck.max.max(local);
+        }
+      }
+    });
+    deck.min.y = deck.max.y - 1.8;
+    const intruders = new Map<string, string>();
+    for (const box of [tower, deck]) {
+      const min = box.min.clone().addScalar(0.25);
+      const max = box.max.clone().addScalar(-0.25);
+      for (let x = min.x; x <= max.x; x += 0.5) {
+        for (let y = min.y; y <= max.y; y += 0.5) {
+          for (let z = min.z; z <= max.z; z += 0.5) {
+            const at = new Vector3(x, y, z).applyMatrix4(station.matrixWorld);
+            const hit = physics.world.intersectionWithShape(at, still, ball, flags, undefined, undefined, undefined, foreign);
+            if (!hit) continue;
+            const what = physics.infoOf(hit)?.what ?? '?';
+            if (!intruders.has(what)) intruders.set(what, `(${at.x.toFixed(1)}, ${at.y.toFixed(1)}, ${at.z.toFixed(1)})`);
+          }
+        }
+      }
+    }
+    for (const [what, at] of intruders) complaints.push(`a ${what} stands inside the Rail Race station at ${at}`);
+  }
+
   // The first tread: the steps' vertices one riser up (the drawing's own
   // frame, warped by millimetres this near the tower's middle).
   const position = steps.geometry.getAttribute('position');
