@@ -186,6 +186,7 @@ question asked is whether the bytes still match.
 | `libraryDen.glb` | `pnpm run blend:library-den` | 80 KB | the Library's secret den kit (#719, Library v2): the den's room, a wall lantern, the pull book — 14 nodes, 2 748 triangles |
 | `arcade.glb` | `pnpm run blend:arcade` | 167 KB | the video game arcade's exterior (#791), a giant walk-in arcade cabinet — 28 nodes, 6 026 triangles |
 | `arcadeRoom.glb` | `pnpm run blend:arcade` | 256 KB | the arcade's room and its four cabinet models, Keeb-Kerb's included (#791) — 55 nodes, 7 488 triangles |
+| `spookyHouse.glb` | `pnpm run blend:spooky-house` | 165 KB | the Spooky House's outside, a purple haunted house after its map icon — 12 nodes, 4 592 triangles |
 
 **Two shapes of kit, and the difference matters.** Some are *models* a placer
 puts down whole (the castle's furniture, the hotel's fittings); some are **kits
@@ -1048,3 +1049,32 @@ build script. Open art question, Jim's call: under the game's hard four-band
 toon ramp a normal map can draw hard-edged patches where N·L sits near a band
 edge; this one is tuned to a few broad, gentle swells per stone.
 
+### 49 — The Spooky House (`src/art/models/spookyHouse.ts`)
+
+Jim, 16 December 2026: *"the spooky house should look like it looks on the
+map, currently it looks again like a stall, nothing like what it is - model in
+blender please"*. The reference is the map's own drawing (`drawSpookyHouse`,
+`src/ui/parkMapArt.ts`): a purple two-storey house, 7 × 6 m, its steep roof
+gabled to the front (ridge 10 m), warm yellow windows on every side and a
+round one in each gable, crooked shutters, a boarded brown door under a little
+pointed hood, scalloped bargeboards, a leaning chimney, and the map's white
+ghost floating by the door.
+
+`art/blend/spooky_house_build.py` → `spooky_house.blend` →
+`spooky_house_export.py` → `src/art/assets/spookyHouse.glb` →
+`scripts/pack-spooky-house-asset.mts` → `spookyHouseGlb.ts`.
+`pnpm run blend:spooky-house` runs all three. Budget 200 KB.
+
+- **One owner for the shared numbers**: `src/world/spookyHouse/dimensions.ts`,
+  a leaf of literals the build reads with `ts_const` and asserts against the
+  emitted vertices (plan reach 5.18 of 5.2 m; at child height inside the walls
+  plus 0.3 m; ridge; the ghost floats from 2.64 m, over her head). The game
+  derives the house's ground claim (`boothFootprint.ts`), its plot, its doormat
+  and its stand point (`spookyHouse/layout.ts`, `parkManifest.ts`,
+  `stallPlacement.ts`) from the same numbers; the doormat and the stand are one.
+- **Colours**: `art/models/spookyHouse.ts`, one row per node; shape-only
+  `.glb`, no UVs. New `PALETTE.spookyPurple*` and `spookyWindow`.
+- **Solid as drawn**: walls, window trim and door are boxes; roof, roof trim,
+  hood, chimney and ghost hulls, all owned by `'booth'` (`minigames/stalls.ts`).
+- Only the outside changed: it is still the `spookyHouse` stall, and pressing
+  at its door drops the curtain on the same mini-game.
