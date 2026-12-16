@@ -278,6 +278,7 @@ export class ParkMap {
   private readonly canvasWrap: HTMLElement;
   private readonly canvas: HTMLCanvasElement;
   private readonly ctx: CanvasRenderingContext2D;
+  private readonly closeButton: HTMLButtonElement;
   /**
    * **The map as last drawn, without her.** The park plays on while the map is
    * open, so her marker moves every frame she walks; repainting the whole map
@@ -435,6 +436,7 @@ export class ParkMap {
       close.blur();
       this.close();
     });
+    this.closeButton = close;
 
     this.root.append(this.canvasWrap, close);
     // **Beside the game, not over it** — a sibling of `#app` (the game's canvas
@@ -916,6 +918,17 @@ export class ParkMap {
     this.iconBoxes.length = 0;
     this.pictures.length = 0;
     this.syncCanvasSize();
+    // The ✕ floats over the map's corner, so no name is written under it.
+    // Reserved as a picture is (`iconBoxes`), measured off the button as laid
+    // out, so it follows the button wherever `style.css` puts it.
+    const wrap = this.canvasWrap.getBoundingClientRect();
+    const cross = this.closeButton.getBoundingClientRect();
+    this.iconBoxes.push({
+      left: cross.left - wrap.left,
+      right: cross.right - wrap.left,
+      top: cross.top - wrap.top,
+      bottom: cross.bottom - wrap.top,
+    });
 
     // The viewport, from `parkMapProjection.ts` — the one owner of the
     // world-to-canvas transform, and the thing #234 was a bug in. Outdoors it
