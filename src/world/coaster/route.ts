@@ -55,8 +55,12 @@ import { type RouteBrief, type SolvedRailRoute } from '../rail/generate';
 /** Cruise floor: above trees (~4 m), garlands (≤5.2 m) and the train (2.6 m). */
 export const CRUISE_FLOOR = 6.2;
 
-/** Boarding height at the station, and the flat length either side. */
-export const STATION_HEIGHT = 1.1;
+/**
+ * Boarding height at the station — owned by the station's own numbers
+ * (`cruiserStationDimensions.ts`), because the deck she steps off is that
+ * height — and the flat length either side.
+ */
+export { STATION_HEIGHT } from './cruiserStationDimensions';
 export const STATION_FLAT = 9;
 export const STATION_RAMP = 26;
 

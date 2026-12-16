@@ -97,11 +97,12 @@ export const BUILT_DECISIONS = ['bridges', 'pylons', 'slideLegs', 'ferrisExit', 
 
 /**
  * Built decisions a file may lack because it was solved before they existed:
- * the desire streets (`procgen/world/desirePaths.ts`, 10 Dec 2026). A file
+ * the desire streets (`procgen/world/desirePaths.ts`, 10 Dec 2026) and the
+ * Sky Cruiser's station (`procgen/world/coaster/station.ts`, 16 Dec 2026). A file
  * without one was accepted without one, so it means "none" — see
  * `decideBuilt`'s `absent`. Every park solved since records it.
  */
-export const LATER_BUILT_DECISIONS = ['desirePaths'] as const;
+export const LATER_BUILT_DECISIONS = ['desirePaths', 'cruiserStation'] as const;
 export type BuiltDecision = (typeof BUILT_DECISIONS)[number] | (typeof LATER_BUILT_DECISIONS)[number];
 
 /** The features a park file carries, in the driver's build order. */

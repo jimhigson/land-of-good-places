@@ -8,6 +8,7 @@ import type { FerrisExit } from '../../minigames/ferrisWheel/exit';
 import type { Vector3 } from 'three';
 import type { SlideLeg } from '../slide/supports';
 import type { CruiserPylon } from '../coaster/pylons';
+import type { CruiserStationPose, StationRoute, StationWorld } from '../coaster/cruiserStation';
 import type { RailSampler } from '../rail/sweptRail';
 import type { LevelCrossing } from '../train/crossings';
 import type { PlannedFootprint, RealWorldQuery } from '../train/bridgeFootprint';
@@ -74,6 +75,13 @@ export interface ParkSolver {
   ferrisExit(): FerrisExit;
   /** Where the slide's legs stand. */
   slideLegs(points: readonly Vector3[], isClear: (x: number, z: number, radius: number) => boolean): SlideLeg[];
+  /** Where the Sky Cruiser's station stands, searched against the world as it stands. */
+  cruiserStation(
+    route: StationRoute,
+    stall: { readonly x: number; readonly z: number; readonly standX: number; readonly standZ: number },
+    cartHalfWidth: number,
+    world: StationWorld,
+  ): CruiserStationPose;
   /** Where the Sky Cruiser's pylons stand. */
   cruiserPylons(
     route: RailSampler,
