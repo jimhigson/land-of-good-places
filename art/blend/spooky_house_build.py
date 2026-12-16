@@ -117,6 +117,20 @@ GHOST_SCALE = 1.6
 #: head of a child (`KID_HEIGHT`, 2.12 m).
 WALK_UNDER = 2.5
 
+#: **How far each layer of a window or the door stands out of its wall**, in
+#: metres along the wall's outward normal (negative is into the wall). Every
+#: face parallel to the wall in one stack — and every ink outline round it,
+#: which the game offsets by the outline's thickness — keeps at least 1.5 cm
+#: from every other, so `check:coplanar` (1 cm) finds no two sharing a plane.
+FRAME_OUT, FRAME_IN = 0.05, -0.06
+PANE_OUT, PANE_IN = 0.12, -0.03
+MULLION_OUT, MULLION_IN = 0.16, 0.095
+SILL_OUT, SILL_IN = 0.2, -0.09
+SHUTTER_OUT, SHUTTER_IN = 0.06, -0.03
+DOOR_FRAME_OUT, DOOR_FRAME_IN = 0.17, -0.06
+DOOR_OUT, DOOR_IN = 0.21, -0.02
+BOARDS_OUT, BOARDS_IN = 0.28, 0.13
+
 #: The total triangle budget — the arcade's exterior is 6 026.
 TRIANGLE_BUDGET = 7000
 
@@ -181,11 +195,27 @@ def circle_outline(radius: float, segments: int = 16):
     return [(radius * math.cos(TAU * i / segments), radius * math.sin(TAU * i / segments)) for i in range(segments)], (0.0, 0.0)
 
 
-def slab(outline_and_centre, front: float, back: float, matrix: Matrix):
-    """An outline extruded from ``back`` (into the wall) to ``front`` (out of it), local −Y outward."""
+def slab(outline_and_centre, out: float, into: float, matrix: Matrix):
+    """An outline standing ``out`` metres proud of its wall, from ``into`` (negative: inside it)."""
     outline, centre = outline_and_centre
-    verts, faces = extrude_outline(outline, back - front, centre)
-    return verts, faces, matrix @ translate(0.0, (front + back) / 2, 0.0)
+    verts, faces = extrude_outline(outline, out - into, centre)
+    return verts, faces, matrix @ translate(0.0, -(out + into) / 2, 0.0)
+
+
+def layer_box(sx: float, sz: float, out: float, into: float, matrix: Matrix):
+    """A box ``sx`` along the wall and ``sz`` tall, standing ``out`` proud of it from ``into``."""
+    return (*box(sx, out - into, sz), matrix @ translate(0.0, -(out + into) / 2, 0.0))
+
+
+def cross_outline(half_x: float, bottom: float, top: float, bar_z: float, half_bar: float = 0.04):
+    """A window's mullions as one plus-shaped outline (star-shaped about its middle), so
+    the two bars are one prism and never two faces in one plane where they cross."""
+    b = half_bar
+    points = [
+        (-b, bottom), (b, bottom), (b, bar_z - b), (half_x, bar_z - b), (half_x, bar_z + b), (b, bar_z + b),
+        (b, top), (-b, top), (-b, bar_z + b), (-half_x, bar_z + b), (-half_x, bar_z - b), (-b, bar_z - b),
+    ]
+    return points, (0.0, bar_z)
 
 
 # A face of the house: (rotation about Z, distance of its wall plane from the
@@ -217,13 +247,13 @@ def build_body(walls: Part, plinth: Part) -> None:
     _, top = walls.bounds()
     assert abs(top.z - WALL_TOP) < 1e-4, f"the walls stop at {top.z:.4f} m, not SPOOKY_HOUSE_WALL_TOP {WALL_TOP}"
     # The attic: a triangular block, its slopes buried in the roof slab's
-    # thickness (half way through it), its gable faces 2 cm behind the walls'
-    # so the two never share a plane.
+    # thickness (half way through it), its gable faces 5 cm behind the walls'
+    # so neither they nor their outlines share a plane.
     attic_foot = WALL_TOP - 0.1
     apex = attic_foot + ROOF_SLOPE * HALF_WIDTH
     verts, faces = extrude_outline(
         [(-HALF_WIDTH, attic_foot), (HALF_WIDTH, attic_foot), (0.0, apex)],
-        2 * HALF_DEPTH - 0.04,
+        2 * HALF_DEPTH - 0.1,
         (0.0, attic_foot + (apex - attic_foot) / 3),
     )
     walls.add(verts, faces)
@@ -241,78 +271,84 @@ def build_roof(roof: Part, roof_trim: Part) -> None:
     # Scalloped bargeboards on both gable ends, proud of the roof's end faces
     # and a touch above its top so the board reads as a lip, not a stripe.
     samples = 24
-    xs = [reach * (2 * i / (2 * samples) - 1) for i in range(2 * samples + 1)]
+    # Stopping 4 cm short of the eaves, so their ends are not in the plane of the roof's.
+    board_reach = reach - 0.04
+    xs = [board_reach * (2 * i / (2 * samples) - 1) for i in range(2 * samples + 1)]
     scallop = reach / 8
 
     def board_bottom(x: float) -> float:
-        return roof_top(x) - 0.36 - 0.12 * abs(math.sin(math.pi * abs(x) / scallop))
+        return roof_top(x) - 0.46 - 0.12 * abs(math.sin(math.pi * abs(x) / scallop))
 
     for sign in (-1, 1):
         y_in = sign * (end - 0.02)
         y_out = sign * (end + 0.06)
-        roof_trim.add(*ribbon_prism(xs, lambda x: roof_top(x) + 0.04, board_bottom, min(y_in, y_out), max(y_in, y_out)))
+        roof_trim.add(*ribbon_prism(xs, lambda x: roof_top(x) + 0.1, board_bottom, min(y_in, y_out), max(y_in, y_out)))
         # A finial at each end of the ridge: a ball and a spike.
         roof_trim.at(*icosphere(0.15, 2), x=0.0, y=sign * (end + 0.03), z=RIDGE + 0.12)
         roof_trim.at(*cone(0.08, 0.55, 10), x=0.0, y=sign * (end + 0.03), z=RIDGE + 0.2)
 
-    # The ridge cap: a round rod along the top.
-    verts, faces = tube(0.13, 2 * end, 12, z0=-end)
+    # The ridge cap: a round rod along the top, past the bargeboards so its
+    # ends are not in the plane of the roof's.
+    verts, faces = tube(0.13, 2 * (end + 0.12), 12, z0=-(end + 0.12))
     roof_trim.add(verts, faces, translate(0.0, 0.0, RIDGE - 0.02) @ rot_x(math.pi / 2))
 
 
 def build_door(door: Part, boards: Part, trim: Part) -> None:
     face = on_face(FRONT, 0.0, 0.0)
-    v, f, m = slab(arched_outline(DOOR_WIDTH + 0.4, DOOR_HEIGHT + 0.25), -0.16, 0.05, face @ translate(0, 0, -0.05))
+    v, f, m = slab(arched_outline(DOOR_WIDTH + 0.4, DOOR_HEIGHT + 0.25), DOOR_FRAME_OUT, DOOR_FRAME_IN, face @ translate(0, 0, -0.05))
     trim.add(v, f, m)
-    v, f, m = slab(arched_outline(DOOR_WIDTH, DOOR_HEIGHT), -0.2, 0.05, face)
+    v, f, m = slab(arched_outline(DOOR_WIDTH, DOOR_HEIGHT), DOOR_OUT, DOOR_IN, face)
     door.add(v, f, m)
-    # Two planks nailed across it, crossed, and a knob.
+    # Two planks nailed across it, crossed, short enough to stay on the door,
+    # and a knob.
     for angle in (0.5, -0.5):
-        boards.add(*box(DOOR_WIDTH + 0.15, 0.1, 0.22), face @ translate(0.0, -0.23, 1.3) @ rot_y(angle))
-    boards.add(*icosphere(0.07, 1), face @ translate(0.58, -0.22, 1.3))
+        boards.add(*layer_box(DOOR_WIDTH - 0.1, 0.22, BOARDS_OUT, BOARDS_IN, face @ translate(0.0, 0.0, 1.3) @ rot_y(angle)))
+    boards.add(*icosphere(0.06, 1), face @ translate(0.58, -0.23, 1.3))
 
 
 def build_window(trim: Part, panes: Part, face, u: float, z: float, width: float, height: float, *, round_window=False, shutters=False) -> None:
     """One window: a frame, a glowing pane, a cross of mullions and a sill."""
     base = on_face(face, u, z)
     if round_window:
-        v, f, m = slab(circle_outline(width / 2 + 0.12), -0.08, 0.05, base)
+        radius = width / 2
+        v, f, m = slab(circle_outline(radius + 0.12), FRAME_OUT, FRAME_IN, base)
         trim.add(v, f, m)
-        v, f, m = slab(circle_outline(width / 2), -0.1, 0.05, base)
+        v, f, m = slab(circle_outline(radius), PANE_OUT, PANE_IN, base)
         panes.add(v, f, m)
-        trim.add(*box(width, 0.06, 0.08), base @ translate(0.0, -0.12, 0.0))
-        trim.add(*box(0.08, 0.06, width), base @ translate(0.0, -0.12, 0.0))
+        v, f, m = slab(cross_outline(radius - 0.05, -(radius - 0.05), radius - 0.05, 0.0), MULLION_OUT, MULLION_IN, base)
+        trim.add(v, f, m)
         return
     bottom = base @ translate(0.0, 0.0, -height / 2)
-    v, f, m = slab(arched_outline(width + 0.24, height + 0.24), -0.08, 0.05, bottom @ translate(0, 0, -0.12))
+    v, f, m = slab(arched_outline(width + 0.24, height + 0.24), FRAME_OUT, FRAME_IN, bottom @ translate(0, 0, -0.12))
     trim.add(v, f, m)
-    v, f, m = slab(arched_outline(width, height), -0.1, 0.05, bottom)
+    v, f, m = slab(arched_outline(width, height), PANE_OUT, PANE_IN, bottom)
     panes.add(v, f, m)
-    trim.add(*box(0.08, 0.06, height - 0.04), base @ translate(0.0, -0.12, -0.02))
-    trim.add(*box(width - 0.04, 0.06, 0.08), base @ translate(0.0, -0.12, -height * 0.05))
-    trim.add(*box(width + 0.42, 0.2, 0.1), base @ translate(0.0, -0.1, -height / 2 - 0.15))
+    # The mullions stop short of the pane's edges, so no end of a bar shares
+    # a plane with a side of the pane.
+    v, f, m = slab(cross_outline(width / 2 - 0.05, 0.02, height - 0.08, height * 0.45), MULLION_OUT, MULLION_IN, bottom)
+    trim.add(v, f, m)
+    trim.add(*layer_box(width + 0.42, 0.1, SILL_OUT, SILL_IN, base @ translate(0.0, 0.0, -height / 2 - 0.15)))
     if shutters:
-        for side, lean in ((-1, 0.08), (1, -0.06)):
-            trim.add(
-                *box(0.3, 0.06, height + 0.1),
-                base @ translate(side * (width / 2 + 0.28), -0.04, 0.0) @ rot_y(lean),
-            )
+        # Clear of the frame and its outline, so their faces never overlap.
+        for side, lean in ((-1, 0.05), (1, -0.04)):
+            trim.add(*layer_box(0.3, height + 0.1, SHUTTER_OUT, SHUTTER_IN, base @ translate(side * (width / 2 + 0.38), 0.0, 0.0) @ rot_y(lean)))
 
 
 def build_walls_trim(trim: Part, panes: Part) -> None:
     # Corner boards and the band between the floors.
     for sx in (-1, 1):
         for sy in (-1, 1):
-            trim.at(*box(0.32, 0.32, WALL_TOP - 0.05 - WALL_FOOT), x=sx * HALF_WIDTH, y=sy * HALF_DEPTH, z=(WALL_TOP - 0.05 + WALL_FOOT) / 2)
-    trim.at(*box(2 * HALF_WIDTH + 0.08, 2 * HALF_DEPTH + 0.08, 0.18), z=BAND_Z)
+            # Stopped short of the walls' own top and foot, so no end shares their plane.
+            trim.at(*box(0.32, 0.32, WALL_TOP - 0.1 - WALL_FOOT), x=sx * HALF_WIDTH, y=sy * HALF_DEPTH, z=(WALL_TOP + WALL_FOOT) / 2)
+    trim.at(*box(2 * HALF_WIDTH + 0.12, 2 * HALF_DEPTH + 0.12, 0.18), z=BAND_Z)
 
     # The front: a window each side of the door (crooked shutters), two
     # upstairs, and a round one in the gable — the map's warm windows.
     for side in (-1, 1):
         build_window(trim, panes, FRONT, side * 2.15, 1.85, 1.0, 1.4, shutters=True)
         build_window(trim, panes, FRONT, side * 2.0, 4.15, 0.9, 1.2)
-    build_window(trim, panes, (0.0, HALF_DEPTH - 0.02), 0.0, 6.9, 1.1, 1.1, round_window=True)
-    build_window(trim, panes, (math.pi, HALF_DEPTH - 0.02), 0.0, 6.9, 1.1, 1.1, round_window=True)
+    build_window(trim, panes, (0.0, HALF_DEPTH - 0.05), 0.0, 6.9, 1.1, 1.1, round_window=True)
+    build_window(trim, panes, (math.pi, HALF_DEPTH - 0.05), 0.0, 6.9, 1.1, 1.1, round_window=True)
     # Two down, two up, on every other side.
     for face, spread in ((RIGHT, 1.4), (LEFT, 1.4), (BACK, 1.9)):
         for side in (-1, 1):
@@ -346,8 +382,8 @@ def build_chimney(chimney: Part) -> None:
     x, y = 2.2, 1.2
     chimney.at(*box(0.8, 0.8, 1.9), x=x, y=y, z=7.35)
     chimney.add(*box(0.72, 0.72, 1.1), translate(x - 0.06, y, 8.75) @ rot_y(0.09))
-    chimney.add(*box(0.68, 0.68, 0.9), translate(x + 0.02, y, 9.7) @ rot_y(-0.07))
-    chimney.add(*box(0.98, 0.98, 0.16), translate(x + 0.06, y, 10.22) @ rot_y(-0.07))
+    chimney.add(*box(0.6, 0.6, 0.9), translate(x + 0.02, y, 9.7) @ rot_y(-0.07))
+    chimney.add(*box(0.98, 0.98, 0.16), translate(x + 0.06, y, 10.18) @ rot_y(-0.07))
 
 
 def revolve_hem(profile, segments: int, hem_index: int, wobble: float, lobes: int):
