@@ -2906,6 +2906,13 @@ kbd {
    `Engine` already listens to, and `Game` redraws the park inside that
    resize, before the frame is painted (see its `engine.onResize`).
 
+   **`left` and `top`, not `transform`.** A transform slides on the
+   compositor, which keeps going while the page's own thread is busy — and it
+   is busy exactly when a door is being walked through and a room put up — but
+   `#app`'s edge only moves when that thread lays out a frame. Measured on the
+   hotel's door: the two came apart and a strip of sky showed between them.
+   `left`/`top` move on the same frames as `#app`'s edge, so they cannot.
+
    Shut, the map waits just off its edge, hidden and pressing nothing — hidden
    only once it has slid out (`visibility` holds for the slide), unpressable
    the moment it starts to go. */
@@ -2916,24 +2923,28 @@ kbd {
 
 .parkmap {
   position: fixed;
-  inset: 0 0 0 50%;
+  top: 0;
+  left: 100%;
+  width: 50%;
+  height: 100%;
   /* Over `#app`'s stacking context, which `position: fixed` makes. */
   z-index: 1;
   background: var(--lgp-sky);
-  transform: translateX(100%);
   visibility: hidden;
   pointer-events: none;
   transition:
-    transform var(--lgp-map-slide) var(--lgp-map-slide-curve),
+    left var(--lgp-map-slide) var(--lgp-map-slide-curve),
+    top var(--lgp-map-slide) var(--lgp-map-slide-curve),
     visibility 0s linear var(--lgp-map-slide);
 }
 
 .parkmap[data-open='true'] {
-  transform: none;
+  left: 50%;
   visibility: visible;
   pointer-events: auto;
   transition:
-    transform var(--lgp-map-slide) var(--lgp-map-slide-curve),
+    left var(--lgp-map-slide) var(--lgp-map-slide-curve),
+    top var(--lgp-map-slide) var(--lgp-map-slide-curve),
     visibility 0s;
 }
 
@@ -2949,8 +2960,15 @@ body:has(.parkmap[data-open='true']) #app {
 
 @media (orientation: portrait) {
   .parkmap {
-    inset: 50% 0 0 0;
-    transform: translateY(100%);
+    top: 100%;
+    left: 0;
+    width: 100%;
+    height: 50%;
+  }
+
+  .parkmap[data-open='true'] {
+    top: 50%;
+    left: 0;
   }
 
   body:has(.parkmap[data-open='true']) #app {
