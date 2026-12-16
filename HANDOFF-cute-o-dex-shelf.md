@@ -28,7 +28,10 @@ using an item (wear, hold, bring along) happens from the dex; no separate
 
 ## State
 
-- [ ] shelf renders (first slice) + deep link + draft PR
-- [ ] tray / uses, drawer deleted, menu entry
+- [x] shelf renders (first slice) + deep link + draft PR #926
+- [x] tray / uses, drawer deleted, menu entry
+- Scratch screenshot script: `.claude/dexshot.mts <base> <path> <out.png> <w> <h> "click=sel;wait=ms;scroll=y"`
+- style.css line ~458 still says "the backpack" in the menu-pulse comment: left
+  alone because the map-split engineer edits that comment; fix after their merge.
 - [ ] model rename + save migration + tests
 - [ ] checks updated (menu-reach, book-reader), check + test:procgen green
