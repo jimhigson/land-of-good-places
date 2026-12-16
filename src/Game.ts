@@ -700,9 +700,10 @@ export class Game {
     // panel and a proximity hint, and `World` was built ~80 lines ago, so it
     // could not have mounted them itself without the line above deleting them.
     this.world.mountUi(uiRoot);
-    // The collection book. Mounts its own pill into the HUD's top row and owns
-    // the C key, so neither `Hud` nor the input bindings need to know about it.
+    // The collection book, and the shelf her things are used from. It owns the
+    // C key; its pill goes where the backpack's used to be in the menu.
     this.cuteODex = new CuteODex(uiRoot);
+    this.hud.mountDexPill(this.cuteODex.pill);
     // The library's book reader (#717): a 3D book drawn over the paused park,
     // its page and close buttons mounted with the rest of the HUD. A book read
     // to its last page is filed in the Cute-o-dex as a bookmark, and a read
@@ -810,7 +811,7 @@ export class Game {
     // Shops: the join between the shop geometry, the purchase panel and the
     // store. Registered as a system so it updates after the world, which is
     // where the player's position for this frame has just been settled.
-    this.shopping = new Shopping(uiRoot, this.player, this.world, this.hud);
+    this.shopping = new Shopping(uiRoot, this.player, this.world);
     this.addSystem(this.shopping);
 
     // Tree climbing (family design feedback: NPCs — and the player — climb
@@ -939,6 +940,13 @@ export class Game {
             name: 'whatsNew',
             active: () => this.whatsNew.isOpen,
             run: () => this.whatsNew.close(),
+          },
+          {
+            // The Cute-o-dex has the screen: E or Enter uses the chosen
+            // thing on the shelf, as A and Space do in `tick`.
+            name: 'cuteODex',
+            active: () => this.cuteODex.isOpen,
+            run: () => this.cuteODex.pressChosen(),
           },
           {
             // An open library book has the screen: E, Enter or X presses the
@@ -2271,9 +2279,19 @@ export class Game {
         this.whatsNew.close();
       }
     } else if (this.cuteODex.isOpen) {
-      // The book has the screen: Escape and B close it, and nothing else.
-      if (this.input.justPressed('menu') || this.input.justPressed('cancel')) {
+      // The book has the screen: Escape, B and I close it; the movement input
+      // walks the choice along the shelf, and A or Space uses the chosen thing
+      // (E/Enter arrive through `InteractRouter`'s claim) — the book reader's
+      // own arrangement, below.
+      if (
+        this.input.justPressed('menu') ||
+        this.input.justPressed('cancel') ||
+        this.input.justPressed('inventory')
+      ) {
         this.cuteODex.close();
+      } else {
+        this.cuteODex.steer(this.input.moveX, this.input.moveY);
+        if (this.input.justPressed('jump')) this.cuteODex.pressChosen();
       }
     } else if (this.bookReader.isOpen) {
       // A library book has the screen, the same way: Escape and B close it,
@@ -2294,6 +2312,10 @@ export class Game {
       if (this.input.justPressed('menu') || this.input.justPressed('cancel')) {
         this.parkMap.close();
       }
+    } else if (this.input.justPressed('inventory')) {
+      // `I` and the pad's back button opened the backpack; the Cute-o-dex has
+      // taken its place, so they open the book (which refuses over a shop).
+      this.cuteODex.openBook();
     } else if (
       this.input.justPressed('menu') &&
       !this.shopping.uiOpen &&
