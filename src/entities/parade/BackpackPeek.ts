@@ -119,8 +119,8 @@ export class BackpackPeek {
    */
   setCandidates(ids: readonly string[]): void {
     this.candidates = ids;
-    // The last one bought is stowed and we are showing it? Fine. But if what is
-    // on show has just been taken out of the bag, put it away at once.
+    // The one on show is still at rest? Fine. But if it has just been brought
+    // out to follow her, or worn, or picked up, duck it away at once.
     if (this.lastId && !ids.includes(this.lastId) && this.phase !== 'waiting') {
       this.phase = 'ducking';
       this.timer = 0;

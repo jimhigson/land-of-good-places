@@ -37,7 +37,7 @@ const pet = (uid, id, displayName, icon) => ({
   acquiredAt: now,
   carryable: true,
   paradeable: true,
-  stowed: false,
+  following: true,
 });
 
 const save = {

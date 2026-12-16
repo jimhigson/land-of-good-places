@@ -898,7 +898,7 @@ function zoomNow(page: Page): Promise<{ zoom: number; target: number; cap: numbe
   }, CAMERA_ZOOM_MAX);
 }
 
-/** Puts a hat on her (or takes it off, with `null`) through the game's store — what the backpack's "wear this" does. */
+/** Puts a hat on her (or takes it off, with `null`) through the game's store — what the Cute-o-dex's "Wear it!" does. */
 async function wearHat(page: Page, uid: string | null): Promise<number> {
   await page.evaluate(async (hat) => {
     const { gameStore } = await import('/src/state/store.ts' as string);

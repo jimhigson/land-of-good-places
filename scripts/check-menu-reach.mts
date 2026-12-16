@@ -41,7 +41,7 @@
  * row, and the first try at that lifted the shut button over every panel too.
  *
  * And so it cannot pass by measuring nothing, the pills every park has —
- * backpack, Next day, help, Cute-o-dex and map — must each be among them.
+ * Cute-o-dex (where the backpack was), Next day, help and map — must each be among them.
  * Screenshots of every open drawer go to `CHECK_MENU_REACH_SHOTS`
  * (`/tmp/check-menu-reach` by default).
  */
@@ -71,7 +71,7 @@ const VIEWPORTS: readonly Viewport[] = [
   { name: 'desktop 1280x800', width: 1280, height: 800, touch: false, scale: 1 },
 ];
 /** Pills every park's menu carries — the check is vacuous without them. */
-const MUST_SHOW = ['pill--backpack', 'pill--next-day', 'pill--help', 'pill--dex', 'pill--map'] as const;
+const MUST_SHOW = ['pill--dex', 'pill--next-day', 'pill--help', 'pill--map'] as const;
 
 interface Item {
   readonly name: string;
