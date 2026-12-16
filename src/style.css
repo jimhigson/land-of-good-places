@@ -421,7 +421,7 @@ body {
    the action chips that float over whatever she is next to — the chips sit
    at 5, so the open drawer is lifted to 6, over them and under every panel.
    Only while open: shut, the button stays under the panels that open over the
-   park (the Cute-o-dex, the map, the backpack), exactly as before. */
+   park (the Cute-o-dex, the backpack), exactly as before. */
 .hud-menu[data-open='true'] {
   z-index: 6;
 }
