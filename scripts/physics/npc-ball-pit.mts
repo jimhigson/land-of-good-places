@@ -38,7 +38,8 @@ try {
     const e = group.matrixWorld.elements;
     // The wall's foot from its owner, through the dev server.
     const size = await import(/* @vite-ignore */ '/src/world/building/ballPitSize.ts' as string);
-    return { x: e[12] as number, z: e[14] as number, wall: size.BALL_PIT_WALL_FOOT_RADIUS as number };
+    const play = await import(/* @vite-ignore */ '/src/entities/npc/activities/ballPitPlay.ts' as string);
+    return { x: e[12] as number, z: e[14] as number, wall: size.BALL_PIT_WALL_FOOT_RADIUS as number, near: play.BALL_PIT_PLAY_NEAR as number };
   });
   // She stands on the side of the pit towards the park's middle, facing it.
   const out = Math.hypot(pit.x, pit.z) || 1;
@@ -57,7 +58,8 @@ try {
       const log: string[] = [];
       const inside = new Map<number, number>();
       const idleInside = new Map<number, number>();
-      const state = { log, firstIn: -1, turns: 0, kicks: 0, ballsKicked: 0, longestInside: 0, longestIdleInside: 0, strandedAt: [] as string[], lastPhase: [] as string[], stoppedAtKick: false };
+      const nearNow = new Set<number>();
+      const state = { log, firstIn: -1, turns: 0, kicks: 0, ballsKicked: 0, longestInside: 0, longestIdleInside: 0, nearVisits: 0, nearSeconds: 0, strandedAt: [] as string[], lastPhase: [] as string[], stoppedAtKick: false };
       w.__pitProbe = state;
       // Count the balls each kick sends: wrap the pit's own kick.
       const ballPit = w.game.world.building.ballPit;
@@ -95,6 +97,15 @@ try {
           if (play.kickAt < 0) play.__counted = false;
           const p = characters[i].position;
           const r = Math.hypot(p.x - pit.x, p.z - pit.z);
+          // On the lawn round it, with no turn under way: where a child may decide to go in.
+          const onLawn = phase === 'none' && r >= wall && r <= pit.near;
+          if (onLawn) {
+            state.nearSeconds += 1 / 60;
+            if (!nearNow.has(i)) state.nearVisits += 1;
+            nearNow.add(i);
+          } else {
+            nearNow.delete(i);
+          }
           if (r < wall) {
             const since = inside.get(i) ?? t;
             inside.set(i, since);
@@ -133,6 +144,7 @@ try {
   console.log(
     `park ${SEED}: ${result.at.toFixed(1)} s of the world; first child in at ${result.firstIn < 0 ? 'never' : `${result.firstIn.toFixed(1)} s`}; ` +
       `${result.turns} turns, ${result.kicks} kicks, ${result.ballsKicked} balls kicked; ` +
+      `children came onto the lawn round it ${result.nearVisits} times, ${result.nearSeconds.toFixed(0)} child-seconds there; ` +
       `longest anybody stood inside the wall ${result.longestInside.toFixed(1)} s, ` +
       `with no turn under way ${result.longestIdleInside.toFixed(1)} s; ` +
       `inside with no turn under way for over 20 s: ${result.strandedAt.length === 0 ? 'nobody' : result.strandedAt.join(', ')}`,

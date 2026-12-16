@@ -107,7 +107,7 @@ export class BallPitPlay implements Activity {
       const dx = context.position.x - pit.x;
       const dz = context.position.z - pit.z;
       const out = Math.hypot(dx, dz);
-      if (out < OUTSIDE || out > NEAR) return false;
+      if (out < OUTSIDE || out > BALL_PIT_PLAY_NEAR) return false;
       // Only with her about to see it: a kick wakes the whole heap in the
       // physics step, which is not worth paying for a game nobody watches.
       if (Math.hypot(context.playerPosition.x - pit.x, context.playerPosition.z - pit.z) > WATCHED_WITHIN) return false;
@@ -301,7 +301,7 @@ const LOOK_AGAIN = 1;
 /** Out of the pit: past its wall's foot by a little more than a child is wide. */
 const OUTSIDE = BALL_PIT_WALL_FOOT_RADIUS + 0.6;
 /** Near it: within this of its middle, metres — the lawn round it. */
-const NEAR = BALL_PIT_WALL_FOOT_RADIUS + 7;
+export const BALL_PIT_PLAY_NEAR = BALL_PIT_WALL_FOOT_RADIUS + 7;
 /**
  * How near the pit the player must be for anybody to go in, metres: about as
  * far as the game's camera shows, and past where the laugh fades out
