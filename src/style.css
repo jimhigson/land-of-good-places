@@ -546,10 +546,6 @@ body {
   line-height: 1;
 }
 
-.pill--park {
-  background: linear-gradient(180deg, #fff 0%, var(--lgp-pink) 140%);
-}
-
 .pill--money {
   background: linear-gradient(180deg, #fff 0%, #ffe9a8 150%);
 }
@@ -581,49 +577,6 @@ body {
 .pill--pad[data-connected='false'] {
   opacity: 0;
   transform: translateY(0.375rem);
-}
-
-/* The controls help lives under the Menu button now — one more pill in the
-   dropdown, styled like the rest of them. It used to be a small circular "?"
-   floating over the bottom-left of the park, and it was pressed by mistake
-   often enough that the family asked for it to be tucked away with everything
-   else (GAME_DESIGN.md, SELECTION RULE, 28 July 2026). */
-.pill--help {
-  pointer-events: auto;
-  cursor: pointer;
-  appearance: none;
-  font-family: inherit;
-  color: var(--lgp-ink);
-  background: linear-gradient(180deg, #fff 0%, var(--lgp-cream) 150%);
-  transition: transform 90ms ease, box-shadow 90ms ease;
-}
-
-.pill--help:active {
-  transform: translateY(0.1875rem);
-  box-shadow: 0 0.125rem 0 rgba(74, 58, 82, 0.18);
-}
-
-/* The hint panel itself: an overlay anchored to the bottom-left corner, so
-   opening it never reflows the pills stacked there. */
-.hint-panel {
-  position: absolute;
-  left: calc(1rem + env(safe-area-inset-left));
-  bottom: calc(3.75rem + env(safe-area-inset-bottom));
-  max-width: min(80vw, 28.75rem);
-  transform-origin: left bottom;
-  transition: opacity 180ms ease, transform 180ms ease;
-}
-
-.hint-panel[data-open='false'] {
-  opacity: 0;
-  transform: translateY(0.5rem) scale(0.94);
-  pointer-events: none;
-}
-
-.hint-panel[data-open='true'] {
-  opacity: 1;
-  transform: translateY(0) scale(1);
-  pointer-events: auto;
 }
 
 kbd {

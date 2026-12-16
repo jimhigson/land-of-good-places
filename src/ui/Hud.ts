@@ -1,12 +1,11 @@
 import { gameStore, type GameState } from '../state';
-import { isTouchDevice } from '../core/device';
 
 /** How long "Controller connected" stays up after a gamepad is plugged in, before it fades (260 ms, `style.css`). */
 export const PAD_PILL_SHOWN_MS = 1800;
 
 /**
  * The on-screen overlay: one menu button, the things behind it, and the
- * control hints.
+ * prompts along the bottom.
  *
  * Plain DOM on top of the canvas rather than in-world geometry — it is crisp at
  * every resolution, costs nothing to render, and a six-year-old's tablet can
@@ -22,13 +21,19 @@ export const PAD_PILL_SHOWN_MS = 1800;
  * behind a single menu button that expands to show them. The clock icon isn't
  * even useful so remove it entirely."*
  *
- * So the top-left is now **one** button. Pressing it drops the park name, the
- * purse, the backpack, the Cute-o-dex and the map out underneath it; pressing
+ * So the top-left is now **one** button. Pressing it drops the purse, the
+ * backpack, the Cute-o-dex and the map out underneath it; pressing
  * it again, pressing any of them, or touching anything else puts them away.
  * The clock is **gone** — not moved in here, deleted, along with
  * `Hud.setClock` and its call site. The day/night cycle itself is untouched;
  * `DayNight.formatClock()` survives for the debug line and for whatever wants
  * it later.
+ *
+ * The park's name and the controls help are gone too (Jim, 16 December 2026:
+ * *"there's also a menu item that says 'Land of Good Places' that does nothing
+ * and can be removed. Help can also be removed from the menu."*). The name was
+ * a label in a drawer of buttons, so a child pressed it and nothing happened;
+ * the help was the only way to its panel, so the panel went with it.
  *
  * **The menu owns no game state at all** — no pause, no input capture, no
  * `uiOpen`. That is deliberate, and it is the lesson of the backpack bug that
@@ -49,7 +54,6 @@ export class Hud {
   private readonly menu: HTMLElement;
   private readonly menuButton: HTMLButtonElement;
   private readonly menuItems: HTMLElement;
-  private readonly parkPill: HTMLElement;
   private readonly moneyPill: HTMLElement;
   private readonly padPill: HTMLElement;
   /** Whether a gamepad was connected last frame, and the timer that fades its pill. */
@@ -60,8 +64,6 @@ export class Hud {
   private readonly lookButton: HTMLButtonElement;
   private readonly nextDayButton: HTMLButtonElement;
   private readonly promptPill: HTMLElement;
-  private readonly hintToggle: HTMLButtonElement;
-  private readonly keyHint: HTMLElement;
 
   private readonly unsubscribe: () => void;
   private fps = 60;
@@ -74,7 +76,6 @@ export class Hud {
   /** See {@link setMenuAvailable}. Starts true: she spawns on her own feet. */
   private menuAvailable = true;
   private promptText: string | null = null;
-  private hintOpen = false;
 
   constructor(container: HTMLElement) {
     this.root = container;
@@ -121,7 +122,6 @@ export class Hud {
     // pills mounted later by other panels are covered without them knowing.
     this.menuItems.addEventListener('click', () => this.setMenuOpen(false));
 
-    this.parkPill = pill('pill pill--park');
     this.moneyPill = pill('pill pill--money');
 
     // The backpack is the one HUD element you can press. It is a real button so
@@ -168,34 +168,11 @@ export class Hud {
       this.nextDayHandler?.();
     });
 
-    // The controls help. It used to be a small "?" disc floating over the
-    // bottom-left of the park, which the family had pressed by accident once
-    // too often (GAME_DESIGN.md's SELECTION RULE entry, 28 July 2026: *"move
-    // the '?' help into under the menu button too since it is easy to press by
-    // mistake"*). So it is an ordinary menu pill now, in the one place a child
-    // already goes looking for the things that are not the park.
-    this.hintToggle = document.createElement('button');
-    this.hintToggle.type = 'button';
-    this.hintToggle.className = 'pill pill--help';
-    this.hintToggle.setAttribute('aria-label', 'Show controls help');
-    this.hintToggle.setAttribute('aria-expanded', 'false');
-    this.hintToggle.innerHTML = '<span class="emoji">❓</span><span>Help</span>';
-    this.hintToggle.addEventListener('click', (event) => {
-      // Stopped so the menu's own "you chose something, I'll get out of the
-      // way" listener does not fire before this one — the menu is put away
-      // explicitly below, which keeps the order honest.
-      event.stopPropagation();
-      this.setMenuOpen(false);
-      this.setHintOpen(!this.hintOpen);
-    });
-
     this.menuItems.append(
-      this.parkPill,
       this.moneyPill,
       this.backpackButton,
       this.lookButton,
       this.nextDayButton,
-      this.hintToggle,
     );
     this.menu.append(this.menuButton, this.menuItems);
     top.append(this.menu);
@@ -206,20 +183,6 @@ export class Hud {
 
     const hints = document.createElement('div');
     hints.className = 'hint-stack';
-
-    // Two versions of the same hint. A phone player has no keys to press, and
-    // being told about WASD is how a six-year-old decides the game is broken.
-    this.keyHint = pill('pill pill--soft hint-panel');
-    this.keyHint.dataset.open = 'false';
-    this.keyHint.innerHTML = isTouchDevice()
-      ? '<span class="emoji">👆</span>' +
-        '<span><b>Tap</b> where to walk · tap a thing, then tap what it says · ' +
-        '<b>hop</b> button · <b>pinch</b> to zoom</span>'
-      : '<span class="emoji">🕹️</span>' +
-        '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or arrows to walk · ' +
-        '<kbd>Shift</kbd> run · <kbd>Space</kbd> hop, hold to fly with a jet pack · ' +
-        '<kbd>+</kbd>/<kbd>−</kbd> zoom · <kbd>E</kbd> to use what is outlined · ' +
-        'or just <b>click</b> where to go</span>';
 
     this.padPill = pill('pill pill--pad');
     this.padPill.dataset.connected = 'false';
@@ -236,12 +199,12 @@ export class Hud {
     this.debugPill.style.display = 'none';
 
     bottom.append(hints, this.debugPill);
-    this.root.append(top, bottom, this.keyHint);
+    this.root.append(top, bottom);
 
-    // Tapping/clicking anywhere that isn't the toggle or the open panel closes
-    // it — "tap elsewhere", and just as much "start playing": the very next
-    // tap-to-walk on the canvas reaches this listener too, since it is not
-    // stopped or prevented here.
+    // Tapping/clicking anywhere that isn't the menu closes it — "tap
+    // elsewhere", and just as much "start playing": the very next tap-to-walk
+    // on the canvas reaches this listener too, since it is not stopped or
+    // prevented here.
     document.addEventListener('pointerdown', this.onOutsidePointerDown, true);
 
     this.unsubscribe = gameStore.subscribe((state) => this.render(state));
@@ -407,33 +370,18 @@ export class Hud {
     if (this.menuOpen) this.menuButton.classList.remove('is-new');
   }
 
-  /** Shows or hides the controls hint panel, keeping the toggle's a11y state in step. */
-  private setHintOpen(open: boolean): void {
-    if (this.hintOpen === open) return;
-    this.hintOpen = open;
-    this.keyHint.dataset.open = open ? 'true' : 'false';
-    this.hintToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
-    this.hintToggle.setAttribute('aria-label', open ? 'Hide controls help' : 'Show controls help');
-  }
-
   private readonly onOutsidePointerDown = (event: PointerEvent): void => {
     const target = event.target as Node | null;
 
-    if (this.hintOpen && !(target && (this.hintToggle.contains(target) || this.keyHint.contains(target)))) {
-      this.setHintOpen(false);
-    }
-
-    // Same rule for the menu, and the same reason this listener does not stop
-    // or prevent the event: the tap that puts the menu away is also the tap
-    // that walks the character, which is what "get out of the way" means.
+    // This listener does not stop or prevent the event: the tap that puts the
+    // menu away is also the tap that walks the character, which is what "get
+    // out of the way" means.
     if (this.menuOpen && !(target && (this.menuButton.contains(target) || this.menuItems.contains(target)))) {
       this.setMenuOpen(false);
     }
   };
 
   private render(state: GameState): void {
-    this.parkPill.innerHTML = `<span class="emoji">🎠</span><span>${escapeHtml(state.parkName)}</span>`;
-
     // Money only means anything once it can run out (mayhem mode) — in normal
     // mode there is no number worth showing, so the pill is hidden entirely
     // rather than saying "Lots!".
