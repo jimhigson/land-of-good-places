@@ -12,6 +12,7 @@ import type { Expression } from '../../art/style/faces';
 import { createIntent, clearIntent, RUN_INTENT, type CharacterDriver, type CharacterIntent, type GroundHolder } from './driver';
 import type { NpcAvatar } from './npcAvatar';
 import { applyRidePose, type RidePosture } from '../ridePose';
+import { layKick } from '../kickPose';
 import { CrowdBody } from './crowdBody';
 
 /**
@@ -861,14 +862,8 @@ export class NpcCharacter {
     rig.rightLeg.rotation.x = legSwing;
 
     // A kick at the ball pit's balls, laid over the walk: the player's own
-    // swing (`Player.applyKick`) — the right leg out in front (negative x is
-    // forwards on this rig), the left braced, leaning back to balance it.
-    const kick = this.intent.kick;
-    if (kick > 0) {
-      rig.rightLeg.rotation.x -= kick * 1.15;
-      rig.leftLeg.rotation.x += kick * 0.15;
-      rig.body.rotation.x += kick * 0.2;
-    }
+    // swing (`kickPose.ts`).
+    if (this.intent.kick > 0) layKick(rig, this.intent.kick);
 
     // A texture swap, so only ever on a transition.
     if (this.intent.expression !== this.expression) {
