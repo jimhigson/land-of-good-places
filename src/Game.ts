@@ -1024,6 +1024,13 @@ export class Game {
       this.world.building.resizeRideCameras(width, height);
       this.world.hotel.resizeCinematic(width, height);
       this.sky.setAspect(width / Math.max(1, height));
+      // **Drawn again at once, at the new size.** Resizing the drawing buffer
+      // clears it, and this runs after the frame's own draw and before it is
+      // painted, so her half of the screen would show black for a frame each
+      // time the map opens or shuts beside her (16 Dec 2026) or the phone
+      // turns. Not while a cover is held over a view still warming: none of
+      // the canvas shows then, and the hold owns which frames draw.
+      if (this.started && !this.revealHold.holding && !this.miniGames.hidesPark) this.draw(this.noteView());
     });
     this.world.train.rideView?.resize(window.innerWidth, window.innerHeight);
     // The slide's two cameras, fitted once at boot as well as on every resize.
