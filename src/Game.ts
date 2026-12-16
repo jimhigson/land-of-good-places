@@ -498,7 +498,7 @@ export class Game {
 
     // The parade of cute things. Built here, before the tap handler, because a
     // tap has to be offered to the parade first — pressing your bunny means
-    // "into the backpack, please", not "walk to where the bunny is standing".
+    // "back on the shelf, please", not "walk to where the bunny is standing".
     // It follows the player's breadcrumb trail, so it must also be constructed
     // after `attachPlayer` installed the building's ground sampler.
     this.parade = new Parade(this.player, this.world, this.camera);
@@ -510,7 +510,7 @@ export class Game {
     // every one of them: the parade owns its animals' bodies the whole way.
     this.world.attachParade(this.parade);
 
-    // Every balloon the player owns and has not stowed, held above them on a
+    // Every balloon the player owns and has out with her, held above them on a
     // bending string — see `entities/HeldBalloon.ts`'s doc comment for why
     // this is not simply parented to the hand, and `entities/parade/Parade.ts`
     // for the other half of the fix (balloons no longer join the walking
@@ -700,9 +700,10 @@ export class Game {
     // panel and a proximity hint, and `World` was built ~80 lines ago, so it
     // could not have mounted them itself without the line above deleting them.
     this.world.mountUi(uiRoot);
-    // The collection book. Mounts its own pill into the HUD's top row and owns
-    // the C key, so neither `Hud` nor the input bindings need to know about it.
+    // The collection book, and the shelf her things are used from. It owns the
+    // C key; its pill goes where the backpack's used to be in the menu.
     this.cuteODex = new CuteODex(uiRoot);
+    this.hud.mountDexPill(this.cuteODex.pill);
     // The library's book reader (#717): a 3D book drawn over the paused park,
     // its page and close buttons mounted with the rest of the HUD. A book read
     // to its last page is filed in the Cute-o-dex as a bookmark, and a read
@@ -810,7 +811,7 @@ export class Game {
     // Shops: the join between the shop geometry, the purchase panel and the
     // store. Registered as a system so it updates after the world, which is
     // where the player's position for this frame has just been settled.
-    this.shopping = new Shopping(uiRoot, this.player, this.world, this.hud);
+    this.shopping = new Shopping(uiRoot, this.player, this.world);
     this.addSystem(this.shopping);
 
     // Tree climbing (family design feedback: NPCs — and the player — climb
@@ -939,6 +940,13 @@ export class Game {
             name: 'whatsNew',
             active: () => this.whatsNew.isOpen,
             run: () => this.whatsNew.close(),
+          },
+          {
+            // The Cute-o-dex has the screen: E or Enter uses the chosen
+            // thing on the shelf, as A and Space do in `tick`.
+            name: 'cuteODex',
+            active: () => this.cuteODex.isOpen,
+            run: () => this.cuteODex.pressChosen(),
           },
           {
             // An open library book has the screen: E, Enter or X presses the
@@ -1191,7 +1199,7 @@ export class Game {
       // parade rather than a stand-in.
       //
       // **Three are granted here and four ride**, because the character creator
-      // already gave her a starting pet, unstowed and paradeable from the first
+      // already gave her a starting pet, following her from the first
       // frame (`grantFree`'s other caller). That is the better test rather than
       // an accident: an extra body means the chain is solved one link deeper
       // than `check:pet-slide`'s own three. If a starting pet ever *is* one of
@@ -2271,9 +2279,19 @@ export class Game {
         this.whatsNew.close();
       }
     } else if (this.cuteODex.isOpen) {
-      // The book has the screen: Escape and B close it, and nothing else.
-      if (this.input.justPressed('menu') || this.input.justPressed('cancel')) {
+      // The book has the screen: Escape, B and I close it; the movement input
+      // walks the choice along the shelf, and A or Space uses the chosen thing
+      // (E/Enter arrive through `InteractRouter`'s claim) — the book reader's
+      // own arrangement, below.
+      if (
+        this.input.justPressed('menu') ||
+        this.input.justPressed('cancel') ||
+        this.input.justPressed('inventory')
+      ) {
         this.cuteODex.close();
+      } else {
+        this.cuteODex.steer(this.input.moveX, this.input.moveY);
+        if (this.input.justPressed('jump')) this.cuteODex.pressChosen();
       }
     } else if (this.bookReader.isOpen) {
       // A library book has the screen, the same way: Escape and B close it,
@@ -2294,6 +2312,10 @@ export class Game {
       if (this.input.justPressed('menu') || this.input.justPressed('cancel')) {
         this.parkMap.close();
       }
+    } else if (this.input.justPressed('inventory')) {
+      // `I` and the pad's back button opened the backpack; the Cute-o-dex has
+      // taken its place, so they open the book (which refuses over a shop).
+      this.cuteODex.openBook();
     } else if (
       this.input.justPressed('menu') &&
       !this.shopping.uiOpen &&

@@ -95,7 +95,7 @@ describe('the library card', () => {
     // of what keeps the card from being dropped on the next load (case 2).
     expect(INVENTORY_KINDS as readonly string[], "'card' is not an inventory kind the save knows").toContain(card.kind);
     expect(CUTE_CATEGORIES as readonly string[], "'card' is not a category the save knows").toContain(card.category);
-    expect(card.stowed, 'a keepsake lives in the backpack').toBe(true);
+    expect(card.following, 'a keepsake waits on her shelf').toBe(false);
     expect(card.paradeable, 'a card does not walk behind her').toBe(false);
     expect(hasLibraryCard(gameStore.get())).toBe(true);
   });

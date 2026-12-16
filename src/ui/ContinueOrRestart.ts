@@ -145,7 +145,7 @@ export class ContinueOrRestart {
       '</div>' +
       '<div class="welcome-warning">' +
       `<p>A new game makes a brand new character. ${name}, ` +
-      'everything in the backpack and the whole Cute-o-dex will be gone, and ' +
+      'all your cute things and the whole Cute-o-dex will be gone, and ' +
       'you cannot get them back.</p>' +
       '</div>' +
       '<div class="shop-foot welcome-foot">' +

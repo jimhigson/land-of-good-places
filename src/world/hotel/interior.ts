@@ -973,7 +973,7 @@ export interface PetBedSpot {
 export interface PetParadeLink {
   /**
    * Sends the pet with this uid to `bed`. Returns `false`, and starts
-   * nothing, when that uid is not a live pet in the line right now — stowed,
+   * nothing, when that uid is not a live pet in the line right now — on her shelf,
    * carried in her hands, or a bed built before she owned a matching pet at
    * all — in which case the bed simply stays the empty furniture it already
    * was. `asleep`: already lying in it, the walk and the climb done — the
@@ -5286,7 +5286,7 @@ export class HotelInterior {
    */
   private feastPet(): CreatureHandle {
     for (const item of gameStore.get().inventory) {
-      if (item.kind !== 'pet' || !item.paradeable || item.stowed) continue;
+      if (item.kind !== 'pet' || !item.following) continue;
       const handle = shopItem(item.id)?.model();
       if (handle && hasWalk(handle)) return handle;
     }
@@ -5295,7 +5295,7 @@ export class HotelInterior {
 
   private paradePetKind(): PetKind {
     for (const item of gameStore.get().inventory) {
-      if (item.kind !== 'pet' || !item.paradeable || item.stowed) continue;
+      if (item.kind !== 'pet' || !item.following) continue;
       const species = item.id.slice(item.id.lastIndexOf('.') + 1);
       const kind = PET_KINDS.find((known) => known === species);
       if (kind) return kind;

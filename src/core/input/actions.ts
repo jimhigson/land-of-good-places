@@ -14,7 +14,7 @@ export type GameAction =
   | 'jump'
   | 'cancel' // back out of a menu
   | 'menu' // open the pause / park menu
-  | 'inventory' // open the backpack drawer
+  | 'inventory' // open the Cute-o-dex, where her things are
   | 'photo' // photo mode shutter
   | 'sprint' // run faster
   | 'zoomIn'

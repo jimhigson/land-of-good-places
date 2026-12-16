@@ -13,7 +13,7 @@ import { gameStore, type GameState, type InventoryItem } from '../state';
 import type { Player } from './Player';
 
 /**
- * Every balloon the player owns and has not stowed, held above them on a
+ * Every balloon the player owns and has out with her, held above them on a
  * bending string.
  *
  * A bought balloon used to end up in the parade once something newer took
@@ -21,7 +21,7 @@ import type { Player } from './Player';
  * now excludes `kind: 'balloon'` outright) — walking along the ground on a
  * fixed-height float, exactly like Biscuit or RiPika. A family complaint: a
  * balloon is *held*, not a pet that follows. This system is the fix, and it
- * owns every non-stowed balloon regardless of `carriedUid` — buy three and
+ * owns every balloon out with her regardless of `carriedUid` — buy three and
  * all three stay up, splayed apart, not just whichever one is "in your
  * hands" this moment (see `CarriedItem.ts`'s balloon carve-out).
  *
@@ -213,7 +213,7 @@ export class HeldBalloons implements GameSystem {
 
 /** Owned, not tucked away, and actually a balloon. */
 function isHeldBalloon(item: InventoryItem): boolean {
-  return item.kind === 'balloon' && !item.stowed;
+  return item.kind === 'balloon' && item.following;
 }
 
 /** A small, stable per-balloon phase, so a bouquet does not drift in lockstep. */

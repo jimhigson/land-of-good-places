@@ -401,7 +401,8 @@ export interface RideHolder {
  * The rule has one owner: the boarding choke point. {@link Player.beginRide}
  * tells whoever watches her rides ({@link Player.watchRides}) — the parade —
  * and the parade does the rest: the one at the front of her line is her
- * companion, everyone else goes into her backpack the way a stowed toy does,
+ * companion, everyone else hops into her backpack, out of the line just as a
+ * toy on her shelf is,
  * and when {@link Player.endRide} puts her down they all come back out behind
  * her. A ride says only where its seat beside her is:
  *

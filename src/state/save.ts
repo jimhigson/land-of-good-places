@@ -163,9 +163,9 @@ export interface SavedGame {
   /**
    * Everything owned, oldest first.
    *
-   * This is also the parade and the backpack: membership is derived from
-   * `paradeable && !stowed` rather than being a second list, so saving the
-   * inventory saves all three (see `entities/parade/Parade.ts`).
+   * This is also the parade and her shelf: membership is derived from
+   * `following` rather than being a second list, so saving the inventory
+   * saves all three (see `entities/parade/Parade.ts`).
    */
   readonly inventory?: InventoryItem[];
   readonly carriedUid?: string | null;
@@ -552,7 +552,10 @@ function readCuteThing(value: unknown, key: string): CuteThing | null {
     name: readString(value['name']) ?? key,
     category,
     count: Math.max(0, Math.floor(count)),
-    placement: readMember(value['placement'], CUTE_PLACEMENTS) ?? 'backpack',
+    // `backpack` is how every save before 16 Dec 2026 said "on her shelf";
+    // the store re-derives a placement on load anyway (`refreshPlacement`),
+    // so this only has to be a legal word.
+    placement: readMember(value['placement'], CUTE_PLACEMENTS) ?? 'shelf',
     discovered: readBoolean(value['discovered']) ?? true,
   };
 }
@@ -591,13 +594,30 @@ function readInventoryItem(value: unknown): InventoryItem | null {
     acquiredAt: readGameTime(value['acquiredAt']),
     carryable: readBoolean(value['carryable']) ?? false,
     paradeable: readBoolean(value['paradeable']) ?? false,
-    stowed: readBoolean(value['stowed']) ?? true,
+    following: readFollowing(value),
   };
   // Omitted rather than set to undefined — `exactOptionalPropertyTypes`, and
   // only a picked flower has one at all.
   const flowerColour = readMember(value['flowerColour'], FLOWER_COLOURS);
   if (flowerColour !== undefined) item.flowerColour = flowerColour;
   return item;
+}
+
+/**
+ * Whether a saved thing is out with her — `following`, or, in every save
+ * written before the backpack went (Jim, 16 Dec 2026), the inverse of
+ * `stowed`, "tucked away in the backpack". Read through rather than migrated
+ * by a version bump, because tolerance absorbs it in both directions: this
+ * build reads the old word, and an older build reading a new save finds no
+ * `stowed`, defaults it to "put away", and loses nothing — her pets just wait
+ * on the shelf until she brings them out. Only a paradeable thing can follow.
+ */
+function readFollowing(value: Record<string, unknown>): boolean {
+  if (readBoolean(value['paradeable']) !== true) return false;
+  const following = readBoolean(value['following']);
+  if (following !== undefined) return following;
+  const stowed = readBoolean(value['stowed']);
+  return stowed === undefined ? false : !stowed;
 }
 
 function readGameTime(value: unknown): GameTime {

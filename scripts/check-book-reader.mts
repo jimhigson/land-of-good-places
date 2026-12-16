@@ -101,14 +101,14 @@
  *    primary action — what the chip and E run — must open that very book as
  *    a mode: the reader on its id, the park paused under it, the menu off the
  *    screen.
- * 11. **Her library card in her backpack, at full strength** (#718; browser QA
- *    round 1). In the same fresh profile, the card handed over by the owl's
- *    own press (`LibraryOwl.talk`, what her chip runs) and the backpack opened with its key
- *    (`I`): the card's row is there, named, and drawn at full opacity — a
- *    keepsake, never the shop's half-faded "not available" — while still
- *    promising no press (`aria-disabled`). CONTROL: the same row given the
- *    shop's `data-available='false'` by hand reads as faded, so the
- *    instrument can see the fault it is looking for.
+ * 11. **Her library card on her Cute-o-dex shelf, at full strength** (#718;
+ *    browser QA round 1). In the same fresh profile, the card handed over by
+ *    the owl's own press (`LibraryOwl.talk`, what her chip runs) and her
+ *    things opened with their key (`I`, the backpack's key before the
+ *    Cute-o-dex replaced it): the card's space is there, found, named, and
+ *    its name drawn at full opacity — never the shelf's half-faded "not found
+ *    yet". CONTROL: the same space given `data-found='false'` by hand reads
+ *    as faded, so the instrument can see the fault it is looking for.
  *
  * It does **not** judge whether the pictures look right — a model can cover
  * the picture and still be the wrong model, badly framed. That is visual QA,
@@ -1533,12 +1533,15 @@ try {
   await page.click('.book-close');
   await page.waitForFunction(() => !(window as unknown as { game: any }).game.bookReader.isOpen, undefined, { timeout: 10_000 });
   await page.evaluate(() => (window as unknown as { game: any }).game.cuteODex.openBook());
-  const bookmark = `.dex-card[data-book="${READ_THROUGH}"]`;
+  const bookmark = `.dex-cubby[data-book="${READ_THROUGH}"]`;
   const found = await page.waitForSelector(bookmark, { timeout: 10_000 }).then(() => true).catch(() => false);
   assert(found, 'its bookmark is in the Cute-o-dex', found ? `${bookmark} is there` : `${bookmark} is missing`);
   await page.screenshot({ path: `${SHOTS}/cute-o-dex-books.png` });
   if (found) {
+    // Two presses, the SELECTION rule: the first chooses the book's space on
+    // the shelf, the second is the tray's "Read it again!".
     await page.click(bookmark);
+    await page.click('.dex-tray .dex-use').catch(() => {});
     const again = await page
       .waitForFunction(
         (id) => (window as unknown as { game: any }).game.bookReader.bookId === id,
@@ -1606,7 +1609,7 @@ try {
     const { dexEntries } = await import('/src/ui/CuteODex.ts');
     const entries = dexEntries() as { id: string; name: string; category: string }[];
     for (const entry of entries) {
-      if (entry.id !== lastId) gameStore.collect(entry.id, entry.name, entry.category, 'backpack');
+      if (entry.id !== lastId) gameStore.collect(entry.id, entry.name, entry.category, 'shelf');
     }
     await new Promise((resolve) => setTimeout(resolve, 50));
     const pill = (document.querySelector('.pill--dex') as HTMLElement | null)?.textContent ?? '';
@@ -1724,8 +1727,10 @@ try {
     assert(shelfMode.menu === 'none', 'off the shelf: the HUD menu is off the screen', `.hud-menu display is "${shelfMode.menu}"`);
     await shelfPage.screenshot({ path: `${SHOTS}/shelf-${shelf.book.id}-open.png` });
 
-    // 11. Her library card in her backpack, at full strength (#718; browser QA round 1).
-    said.push('\nher library card in her backpack:');
+    // 11. Her library card on her Cute-o-dex shelf, at full strength (#718;
+    // browser QA round 1). It used to be a row in the backpack drawer; the
+    // backpack is gone (16 Dec 2026) and the card has its own Keepsakes shelf.
+    said.push('\nher library card on her Cute-o-dex shelf:');
     await shelfPage.keyboard.press('Escape');
     await shelfPage
       .waitForFunction(() => (window as unknown as { game: any }).game.bookReader.isOpen === false, undefined, { timeout: 10_000 })
@@ -1736,37 +1741,40 @@ try {
       g.world.library.owl.talk(g.player);
       return (g.world.library.owl.lastSaid as string | null) ?? null;
     });
+    // `I` is the key the backpack used to answer; it opens her things, which are here now.
     await shelfPage.keyboard.press('KeyI');
     const opened = await shelfPage
-      .waitForFunction(() => document.querySelector(".backpack[data-open='true']") !== null, undefined, { timeout: 10_000 })
+      .waitForFunction(() => document.querySelector(".cutodex[data-open='true']") !== null, undefined, { timeout: 10_000 })
       .then(() => true)
       .catch(() => false);
-    // Past any opening transition: what is read is the drawn row, settled.
+    // Past any opening transition: what is read is the drawn space, settled.
     await shelfPage.waitForTimeout(600);
     await nextFrames(shelfPage);
-    const cardRow = await shelfPage.evaluate(() => {
-      const rows = [...document.querySelectorAll('.backpack .shop-row')] as HTMLElement[];
-      const row = rows.find((candidate) => candidate.querySelector('.row-name')?.textContent === 'Library card');
-      if (!row) return null;
-      const drawn = Number(getComputedStyle(row).opacity);
-      // CONTROL: the shop's "not available" mark, by hand, must read as faded to this same instrument.
-      const had = row.dataset.available;
-      row.dataset.available = 'false';
-      const faded = Number(getComputedStyle(row).opacity);
-      if (had === undefined) delete row.dataset.available;
-      else row.dataset.available = had;
-      return { drawn, faded, ariaDisabled: row.getAttribute('aria-disabled'), keepsake: row.dataset.keepsake ?? null, rows: rows.length };
+    const cardSpace = await shelfPage.evaluate(() => {
+      const cubby = document.querySelector<HTMLElement>(".dex-cubby[data-id='card.library']");
+      const label = cubby?.querySelector<HTMLElement>('.dex-cubby-label');
+      if (!cubby || !label) return null;
+      cubby.scrollIntoView({ block: 'nearest' });
+      const drawn = Number(getComputedStyle(label).opacity);
+      // CONTROL: the shelf's own "not found yet" mark, by hand, must read as faded to this same instrument.
+      const had = cubby.dataset.found;
+      cubby.dataset.found = 'false';
+      const faded = Number(getComputedStyle(label).opacity);
+      if (had === undefined) delete cubby.dataset.found;
+      else cubby.dataset.found = had;
+      const shelf = cubby.closest('.dex-section')?.querySelector('.dex-heading')?.textContent ?? '';
+      return { drawn, faded, found: had ?? null, name: label.textContent ?? '', shelf };
     });
-    await shelfPage.screenshot({ path: `${SHOTS}/backpack-library-card.png` });
+    await shelfPage.screenshot({ path: `${SHOTS}/cute-o-dex-library-card.png` });
     assert(
-      opened && !!cardRow && cardRow.drawn === 1 && cardRow.ariaDisabled === 'true',
-      'her library card in her backpack: there, drawn at full strength, and promising no press',
-      `the owl's press said "${carded ?? ''}"; backpack open: ${opened}; the card's row ${cardRow ? `drawn at opacity ${cardRow.drawn}, aria-disabled ${cardRow.ariaDisabled}, keepsake ${cardRow.keepsake} (${cardRow.rows} rows)` : 'NOT FOUND'}`,
+      opened && !!cardSpace && cardSpace.found === 'true' && cardSpace.drawn === 1 && cardSpace.name === 'Library card',
+      'her library card on her Cute-o-dex shelf: there, found, and drawn at full strength',
+      `the owl's press said "${carded ?? ''}"; Cute-o-dex open: ${opened}; the card's space ${cardSpace ? `on the "${cardSpace.shelf}" shelf, named "${cardSpace.name}", data-found ${cardSpace.found}, label at opacity ${cardSpace.drawn}` : 'NOT FOUND'}`,
     );
     assert(
-      !!cardRow && cardRow.faded < 1,
-      "CONTROL: the same row marked with the shop's 'not available' reads as faded to the same instrument",
-      `opacity ${cardRow?.faded ?? '?'} with data-available='false' by hand`,
+      !!cardSpace && cardSpace.faded < 1,
+      "CONTROL: the same space marked 'not found yet' by hand reads as faded to the same instrument",
+      `opacity ${cardSpace?.faded ?? '?'} with data-found='false' by hand`,
     );
   } finally {
     await shelfContext.close();

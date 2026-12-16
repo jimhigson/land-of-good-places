@@ -28,7 +28,7 @@ import type { RouteScheduler } from '../../world/routeScheduler';
  *
  * The family's favourite feature, and the point of the whole shopping trip:
  * everything you own that can walk falls in behind you in a single file line,
- * and everything else waits in the backpack and pops its head out now and
+ * and everything else waits on her Cute-o-dex shelf and pops its head out of her bag now and
  * then. Balloons are the one exception: they are *held*, on a bending string
  * above the player, not walked — see `entities/HeldBalloon.ts` and this
  * file's own `isOut`, which excludes them outright.
@@ -351,7 +351,7 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
    * then one rides on the seat alongside the player"*. See `CompanionRide`,
    * whose four answers this acts on. The one who rides with her is the front
    * of her line ({@link frontOfLine}); the rest go into her backpack exactly
-   * as a stowed toy does — {@link sync} leaves them out of the line, so they
+   * as a toy on her shelf does — {@link sync} leaves them out of the line, so they
    * poof away and peek out of her bag ({@link BackpackPeek}) — and nothing is
    * written to her save: a ride is not a choice to put a pet away.
    */
@@ -498,7 +498,7 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
    * last phase, for the "Next day" morning.
    *
    * Returns `false`, and starts nothing, when this uid is not a live member of
-   * the line right now — stowed, carried in her hands, or a bed built before
+   * the line right now — on her shelf, carried in her hands, or a bed built before
    * she owned a matching companion at all. That bed simply stays empty
    * furniture, which is what it already is between naps.
    *
@@ -912,7 +912,7 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
 
   /**
    * A tap landed on the park. If it hit a member of the parade, that one goes
-   * back in the backpack — and reports true so the tap does not *also* become a
+   * back to her shelf — and reports true so the tap does not *also* become a
    * walk order to the same spot.
    */
   handleTap(point: TapPoint): boolean {
@@ -926,7 +926,8 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
     const member = this.memberOf(hits[0]!.object);
     if (!member) return false;
 
-    gameStore.setStowed(member.uid, true);
+    // Back to her shelf in the Cute-o-dex — the one place her things wait.
+    gameStore.setFollowing(member.uid, false);
     return true;
   }
 
@@ -1315,7 +1316,7 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
     if (aboard && !aboard.stays) visible = visible.filter((item) => item.uid === aboard.companion);
     const signature = visible.map((item) => item.uid).join(',');
     if (signature === this.signature) {
-      this.peek.setCandidates(stowedIds(state, visible));
+      this.peek.setCandidates(restingIds(state, visible));
       return;
     }
     this.signature = signature;
@@ -1378,7 +1379,7 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
     this.members.length = 0;
     this.members.push(...ordered);
     this.spaceOut();
-    this.peek.setCandidates(stowedIds(state, visible));
+    this.peek.setCandidates(restingIds(state, visible));
   }
 
   /**
@@ -1469,7 +1470,7 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
  * are not the same question.
  */
 function isOut(item: InventoryItem, carriedUid: string | null): boolean {
-  return walksInParade(item.kind) && !item.stowed && item.uid !== carriedUid;
+  return walksInParade(item.kind) && item.following && item.uid !== carriedUid;
 }
 
 /**
@@ -1489,17 +1490,20 @@ function window_(ordered: readonly InventoryItem[], rotation: number): Inventory
   return picked;
 }
 
-/** Catalogue ids of everything that is in the bag rather than out in the park. */
-function stowedIds(state: GameState, visible: readonly InventoryItem[]): string[] {
+/**
+ * Catalogue ids of everything at rest — not out in the park, not in her hands,
+ * not worn — which is what may peek out of her bag now and then.
+ */
+function restingIds(state: GameState, visible: readonly InventoryItem[]): string[] {
   const outside = new Set(visible.map((item) => item.uid));
   const ids = new Set<string>();
   for (const item of state.inventory) {
     if (outside.has(item.uid)) continue;
     if (item.uid === state.carriedUid) continue;
     // A hat on your head, a flower in your hair and a keychain on your bag are
-    // not in the bag. Without this the same thing is drawn twice — once where
-    // it is worn, once peeking out of the backpack behind it — which is easy to
-    // hit now that the drawer can put any hat on (`ui/InventoryDrawer.ts`).
+    // at rest. Without this the same thing is drawn twice — once where it is
+    // worn, once peeking out of the backpack behind it — which is easy to hit
+    // now that the Cute-o-dex can put any hat on (`ui/dexUse.ts`).
     //
     // The keychain is the worst of the three to get wrong, because it hangs off
     // the bag itself: the keyring and its own copy climbing out of the mouth

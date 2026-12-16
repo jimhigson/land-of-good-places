@@ -38,7 +38,7 @@
  *    park, a press meant for *"Catch it!"* reaches only that chip, and if she
  *    is ever in a game anyway the check says so at once rather than timing out.
  * 5. **It is hers and in her line**: a parade member is `pet.keebKerb`, the
- *    autosave writes it to her inventory unstowed, and it is gone from the room.
+ *    autosave writes it to her inventory following her, and it is gone from the room.
  * 6. **It never comes back**: not in the room over the next
  *    {@link STAYS_GONE_MS}, and not after a reload of the saved game, straight
  *    back into the room.
@@ -138,11 +138,11 @@ async function room(page: Page): Promise<Room> {
   });
 }
 
-async function savedInventory(page: Page): Promise<{ id: string; stowed?: boolean }[] | null> {
+async function savedInventory(page: Page): Promise<{ id: string; following?: boolean }[] | null> {
   return page.evaluate(() => {
     const raw = localStorage.getItem('lgp:save');
     if (!raw) return null;
-    return (JSON.parse(raw)?.game?.inventory ?? []) as { id: string; stowed?: boolean }[];
+    return (JSON.parse(raw)?.game?.inventory ?? []) as { id: string; following?: boolean }[];
   });
 }
 
@@ -495,7 +495,7 @@ try {
         }
         const mine = saved?.filter((item) => item.id === PET_ID) ?? [];
         if (mine.length !== 1) fail(`the save holds ${mine.length} ${PET_ID} (saved: ${saved === null ? 'nothing' : saved.map((item) => item.id).join(', ')})`);
-        else if (mine[0]!.stowed === true) fail('saved, but stowed in her backpack rather than walking with her');
+        else if (mine[0]!.following !== true) fail('saved, but on her shelf rather than walking with her');
         else ok('the autosave has it in her inventory, walking with her');
 
         // 6. It never comes back: not now, and not after a reload.

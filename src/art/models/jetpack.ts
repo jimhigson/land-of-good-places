@@ -18,7 +18,7 @@ import { blob, stub, type AssetHandle } from '../style/asset';
  * the creator, never bought and never taken off.*
  *
  * The jet pack is sold in the toy shop, stands on the toy shop's counter, and
- * is taken on and off from the backpack drawer. Three out of three in the hat
+ * is taken on and off from its space in the Cute-o-dex. Three out of three in the hat
  * column — so it is a factory returning an `AssetHandle`, mounted on an anchor,
  * exactly like `hats.ts`, and **not** a tagged-part rig sewn into the kid.
  *

@@ -3016,12 +3016,12 @@ if (inPart('line')) {
     play(0.5);
   };
   /**
-   * **Her line into her backpack, or back out** — so that in the cases that
+   * **Her line onto her shelf, or back out** — so that in the cases that
    * ask what *she* holds, she is alone with the train (PR #742's review: with
    * her pets out, "jumping on it" stayed green with her own fix reverted).
    */
   const herLineOut = (out: boolean): void => {
-    for (const item of gameStore.get().inventory) if (item.paradeable) gameStore.setStowed(item.uid, !out);
+    for (const item of gameStore.get().inventory) if (item.paradeable) gameStore.setFollowing(item.uid, out);
     // The store tells its subscribers in a microtask, and this loop never
     // yields to one: the parade is told now, as Game's frame would have.
     (parade as unknown as { sync(state: unknown): void }).sync(gameStore.get());

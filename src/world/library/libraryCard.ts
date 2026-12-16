@@ -6,7 +6,7 @@ import { gameStore, type GameState, type InventoryItem, type PurchaseSpec } from
  * The owl at the library desk hands every child a library card on her first
  * "Get a library card!" (#718). The brief asks for it to be "shown in the
  * inventory", so it is an inventory item: kind and category `card`, granted
- * through `gameStore.grantKeepsakeOnce`, stowed in the backpack where she can
+ * through `gameStore.grantKeepsakeOnce`, on her Cute-o-dex's Keepsakes shelf where she can
  * see it.
  *
  * **The inventory is the one owner of "has she got the card".** There is no

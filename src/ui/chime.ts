@@ -49,7 +49,7 @@ export function playSurpriseChime(): void {
   note(1760, 0.22, 0.4, 0.045); // A6
 }
 
-/** A soft blip for opening a shop or the backpack. */
+/** A soft blip for opening a shop or a panel. */
 export function playOpenChime(): void {
   note(523.25, 0, 0.12, 0.04); // C5
   note(698.46, 0.06, 0.16, 0.035); // F5

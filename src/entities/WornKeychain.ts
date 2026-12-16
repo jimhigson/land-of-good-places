@@ -21,8 +21,8 @@ import { gameStore, type GameState } from '../state';
  * `WornJetpack.ts`'s twin — a store subscriber rather than something told
  * directly, so "which keyring am I wearing?" is a fact about the save rather than
  * a side effect of a button press. Everything that changes it
- * (`gameStore.setWornKeychain`, from the stall's picker or from tapping one in
- * the backpack drawer) needed no line of this file.
+ * (`gameStore.setWornKeychain`, from the stall's picker or from its space in
+ * the Cute-o-dex) needed no line of this file.
  *
  * ## Where it hangs, and why there is a pivot in the middle
  *

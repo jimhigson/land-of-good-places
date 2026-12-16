@@ -121,5 +121,5 @@ export function discoverSecret(id: string): void {
   if (gameStore.get().collection[id]?.discovered === true) return;
   const secret = BY_ID.get(id);
   if (!secret) return;
-  gameStore.collect(secret.id, secret.name, 'secret', 'backpack');
+  gameStore.collect(secret.id, secret.name, 'secret', 'shelf');
 }

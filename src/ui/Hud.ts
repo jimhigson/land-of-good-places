@@ -23,7 +23,7 @@ export const PAD_PILL_SHOWN_MS = 1800;
  * even useful so remove it entirely."*
  *
  * So the top-left is now **one** button. Pressing it drops the park name, the
- * purse, the backpack, the Cute-o-dex and the map out underneath it; pressing
+ * purse, the Cute-o-dex and the map out underneath it; pressing
  * it again, pressing any of them, or touching anything else puts them away.
  * The clock is **gone** — not moved in here, deleted, along with
  * `Hud.setClock` and its call site. The day/night cycle itself is untouched;
@@ -56,7 +56,6 @@ export class Hud {
   private padConnected = false;
   private padPillTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly debugPill: HTMLElement;
-  private readonly backpackButton: HTMLButtonElement;
   private readonly lookButton: HTMLButtonElement;
   private readonly nextDayButton: HTMLButtonElement;
   private readonly promptPill: HTMLElement;
@@ -66,7 +65,6 @@ export class Hud {
   private readonly unsubscribe: () => void;
   private fps = 60;
   private menuOpen = false;
-  private backpackHandler: (() => void) | null = null;
   private lookHandler: (() => void) | null = null;
   private nextDayHandler: (() => void) | null = null;
   /** See {@link setLookAvailable}. Starts true: she spawns on her own feet. */
@@ -111,9 +109,10 @@ export class Hud {
     );
 
     // Carries `hud-row` as well as its own class so it keeps the pill spacing
-    // the top row always had — and `hud-menu-items` is what `CuteODex` and
-    // `ParkMap` look for when they mount their own pills, so a panel that
-    // wants a pill in the menu says so by name rather than by position.
+    // the top row always had — and `hud-menu-items` is what `ParkMap` looks
+    // for when it mounts its own pill, so a panel that wants a pill in the
+    // menu says so by name rather than by position. (The Cute-o-dex's has a
+    // position, the backpack's old one, so the HUD places it: `mountDexPill`.)
     this.menuItems = document.createElement('div');
     this.menuItems.className = 'hud-row hud-menu-items';
     this.menuItems.id = 'hud-menu-items';
@@ -124,23 +123,11 @@ export class Hud {
     this.parkPill = pill('pill pill--park');
     this.moneyPill = pill('pill pill--money');
 
-    // The backpack is the one HUD element you can press. It is a real button so
-    // that a finger, a mouse and a screen reader all get the same thing; the
-    // handler is injected, because the HUD still knows nothing about the game.
-    this.backpackButton = document.createElement('button');
-    this.backpackButton.type = 'button';
-    this.backpackButton.className = 'pill pill--backpack';
-    this.backpackButton.setAttribute('aria-label', 'Open my backpack');
-    this.backpackButton.addEventListener('click', () => {
-      this.backpackButton.blur();
-      this.backpackHandler?.();
-    });
-
     // "Change how I look" — reopens the character creator over the running
     // park. Requested directly, mid-session, on 31 July 2026: a child picks a
     // hairdo once at the very start and has no way back to that screen ever
-    // again otherwise. The handler is injected exactly like the backpack's,
-    // for the same reason — the HUD still knows nothing about the game, only
+    // again otherwise. The handler is injected, because the HUD still knows
+    // nothing about the game — the HUD still knows nothing about the game, only
     // that something wants to hear about a tap.
     this.lookButton = document.createElement('button');
     this.lookButton.type = 'button';
@@ -156,7 +143,7 @@ export class Hud {
     // rescue' feature like in the menu an option that says 'next day' and then
     // you wake up in the hotel bed"*). Wherever she is and whatever she is
     // stuck in, it is tomorrow morning and she wakes up in her own bed. The
-    // handler is injected like the backpack's: the HUD knows nothing about
+    // handler is injected like the "Look" pill's: the HUD knows nothing about
     // beds.
     this.nextDayButton = document.createElement('button');
     this.nextDayButton.type = 'button';
@@ -192,7 +179,6 @@ export class Hud {
     this.menuItems.append(
       this.parkPill,
       this.moneyPill,
-      this.backpackButton,
       this.lookButton,
       this.nextDayButton,
       this.hintToggle,
@@ -251,9 +237,14 @@ export class Hud {
     this.fps = fps;
   }
 
-  /** Who to tell when the backpack pill is pressed. */
-  setBackpackHandler(handler: () => void): void {
-    this.backpackHandler = handler;
+  /**
+   * Puts the Cute-o-dex's pill where the backpack's used to be, straight after
+   * the purse (Jim, 16 Dec 2026: the Cute-o-dex *"replacing the backpack icon
+   * in the menu"*). The pill is the book's own (`CuteODex.pill`); the HUD only
+   * owns where it stands, so the menu's order is written in one place.
+   */
+  mountDexPill(pill: HTMLElement): void {
+    this.moneyPill.after(pill);
   }
 
   /** Who to tell when the "Look" pill is pressed. */
@@ -441,10 +432,6 @@ export class Hud {
     if (state.moneyIsFinite) {
       this.moneyPill.innerHTML = `<span class="emoji">💰</span><span>${state.money}</span>`;
     }
-
-    const count = state.inventory.length;
-    this.backpackButton.innerHTML =
-      `<span class="emoji">🎒</span><span>${count === 0 ? 'Backpack' : count}</span>`;
   }
 }
 
