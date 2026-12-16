@@ -30,5 +30,13 @@ her own room opens the character creator cut down to clothes only.
 - [x] trigger + step-out + deep link — verified headless on :5947: walk in
   opens 5 tabs (Outfit/Shoes/Hat/Glasses/Backpack), no name box; All done
   puts her at the stand spot facing the room in the new colour, save written
-- [ ] check:hotel probe 35 (solid / enter+leave / reachability with control)
+- [x] check:hotel probe 35 (solid / enter+leave / reachability with control).
+  Green: 64 marches, worst -1.0 cm; walked in said 1x, out 0x; inside walks
+  out (mouth-board control: no); 969 -> 938 cells, 0 lost away from it
+  (doorway-board control: 141 lost). Red, against this geometry (wardrobe
+  x 5.3, backZ -7.5, 2.2 x 2.0 x 2.2 m, doors reach 1.0 m):
+  `CHECK_HOTEL_REMOVE='hotel wardrobe'` 64/64 marches inside;
+  `CHECK_HOTEL_PROVE=wardrobe-shut` said 0x, inside does not walk out;
+  `CHECK_HOTEL_PROVE=wardrobe-spill` 12 cells lost, stand spot cut off.
+- [x] check:coplanar: back rainbow inset 4 cm (flush/1 cm both flagged)
 - [ ] draft PR, preview link, screenshots
