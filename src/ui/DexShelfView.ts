@@ -347,10 +347,12 @@ export class DexShelfView {
       // string runs down through the floor as if tied to the shelf.
       const scale = BALLOON_WIDTH / Math.max(across, 0.01);
       fit.scale.setScalar(scale);
+      // flat-ok: the shelf's own little scene, not the park; the model is upright in its own frame.
       fit.position.set(-centre.x * scale, BALLOON_TOP - box.max.y * scale, -centre.z * scale);
     } else {
       const scale = Math.min(FIT_HEIGHT / Math.max(size.y, 0.01), FIT_WIDTH / Math.max(across, 0.01));
       fit.scale.setScalar(scale);
+      // flat-ok: the shelf's own little scene, not the park; the model is upright in its own frame.
       fit.position.set(-centre.x * scale, -box.min.y * scale, -centre.z * scale);
     }
     fit.add(handle.root);
