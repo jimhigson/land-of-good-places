@@ -31,8 +31,14 @@ glowing windows, brown boarded door, white ghost with ink eyes.
   `src/world/spookyHouse/dimensions.ts`; derived plot/doormat in `layout.ts`).
   Footprint 5.03, bounding 5.3, door reach 5.375 (= stand distance), paving to
   the door (`door: { reach, pavedTo: 3.3, apronWalked }`).
-- Invariant `boothsFitTheirPlots` added (test/procgen/invariants.ts). Control:
-  run on an OLD checked-in park it must go red (house 5.18 m vs plot 3.4).
+- Invariant `boothsFitTheirPlots` added (test/procgen/invariants.ts). Control
+  DONE: on the old checked-in seed 1 park it goes red — "drawn reaching
+  5.181 m ... the layout made room for 3.400 m (plot 'stall.spookyHouse')".
+- check:coplanar is an acceptance measure: the first seed-0 solve was
+  rejected by it. Fixed (layer depths, see FRAME_OUT etc. in the build script);
+  seed 1 garden sweep child now reports 0 findings on the house.
+- Parks: re-solve of all 16 RUNNING (`LGP_SOLVE_ALL=1 LGP_LANES=4
+  LGP_RESTART_LANES=2 pnpm run build:parks -- --force`); then commit `parks/`.
 - Parks: the file stores the footprint, so all 16 need re-solving
   (`LGP_SEEDS=0 pnpm run build:parks -- --force` first, then the rest with
   `LGP_SOLVE_ALL=1 ... -- --force`). Machine load ~35 on 14 cores: slow.
