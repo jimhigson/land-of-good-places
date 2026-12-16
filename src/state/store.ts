@@ -855,8 +855,10 @@ class GameStore {
         discovered: true,
       };
     }
-    this.notify();
+    // Told before the notify, so a subscriber redrawing on it already knows
+    // a reveal is on its way (the Cute-o-dex holds its 100% burst for it).
     if (this.quietDepth === 0) for (const listener of this.collectListeners) listener(id);
+    this.notify();
   }
 
   setTimeOfDay(timeOfDay: number, dayCount: number, lightsOn: boolean): void {

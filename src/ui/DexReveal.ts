@@ -1,0 +1,379 @@
+import { Group, NeutralToneMapping, PerspectiveCamera, Scene, SRGBColorSpace, WebGLRenderer } from 'three';
+import { isTouchDevice, pixelRatioCap } from '../core/device';
+import {
+  CUBBY_FOV,
+  REST_YAW,
+  SWAY,
+  SWAY_RATE,
+  addCubbyLights,
+  aimCubbyCamera,
+  buildCubbyThing,
+  disposeCubbyThing,
+  type CubbyThing,
+} from './DexShelfView';
+import type { ShelfThing } from './dexShelfModels';
+
+/**
+ * **The moment she collects something** (Jim, 16 Dec 2026: *"every time you
+ * collect something for the cute-o-dex it should switch to the c-o-d screen
+ * with that item shown over the whole page, and then moving/shrinking down into
+ * its compartment space when the user clicks/presses button etc (or on
+ * gamepad)"*).
+ *
+ * A layer over the whole Cute-o-dex. The new thing stands in the middle of the
+ * page, big, turning to show itself off over a glow, with its name under it —
+ * until she presses something. Then the glow and the words fade and the thing
+ * flies, shrinking, into its own space on the shelf, where the shelf takes it
+ * back and it hops.
+ *
+ * It is drawn with **the cubby's own camera, lights and fit**
+ * (`DexShelfView.buildCubbyThing`), only with the viewport moved and sized: so
+ * at the end of the flight it is already exactly where, and exactly the size,
+ * the cubby draws it, and the hand-over cannot jump. The cubby is drawn empty
+ * while the thing is out of it (`DexShelfView.hold`).
+ *
+ * Its own renderer, on its own canvas over the card, because the shelf's canvas
+ * sits *behind* the cubbies and is only the size of the shelf. Built on the
+ * first reveal and kept, like the shelf's — never one per reveal. A secret has
+ * no model, so its emoji flies instead, along the same path.
+ *
+ * This only draws and times. *What* is shown, and when, is `CuteODex`'s.
+ */
+
+/** One thing to show off. */
+export interface RevealItem {
+  readonly thing: ShelfThing;
+  readonly name: string;
+  /** True when she already had one: the words say "Another one!" instead of "New!". */
+  readonly again: boolean;
+  /** Its cubby's window, as it is now — asked every frame, because the shelf is rebuilt on any change. */
+  readonly home: () => HTMLElement | null;
+}
+
+/** The thing pops up to full size over this long. */
+const POP_SECONDS = 0.35;
+/**
+ * A press sooner than this after the thing appears does nothing — the press
+ * that collected it (a Buy, an E on a flower) must not also send it away, and
+ * one press reaches here by more than one road (a key is both a DOM key and a
+ * game action).
+ */
+const ARM_SECONDS = 0.6;
+/** How long the flight home takes. */
+const FLY_SECONDS = 0.9;
+/** The big square's side, as a fraction of the page's shorter side. */
+const BIG = 0.62;
+/** Where the big square's middle sits, down the page — above the words. */
+const BIG_CENTRE_Y = 0.42;
+/** How high the flight arcs on its way down, as a fraction of the page's height. */
+const ARC = 0.06;
+/**
+ * The viewport is drawn this much bigger than the thing's square, with the
+ * field of view widened to match, so that a thing turning in the middle of
+ * the page is never cut off by its own square's edge. Same eye, same picture.
+ */
+const MARGIN = 1.8;
+const WIDE_FOV = (2 * Math.atan(MARGIN * Math.tan(((CUBBY_FOV / 2) * Math.PI) / 180)) * 180) / Math.PI;
+/** A secret's emoji, as a fraction of its square — `.dex-cubby-emoji` in its window. */
+const EMOJI_SIZE = 0.4;
+
+/** A rectangle on the page, in CSS pixels from the page's top left. */
+interface Rect {
+  readonly x: number;
+  readonly y: number;
+  readonly w: number;
+  readonly h: number;
+}
+
+type Phase = 'off' | 'big' | 'fly';
+
+export class DexReveal {
+  /** The layer. `CuteODex` puts it over the card. */
+  readonly root: HTMLElement;
+  private readonly canvas: HTMLCanvasElement;
+  private readonly emoji: HTMLElement;
+  private readonly tag: HTMLElement;
+  private readonly nameEl: HTMLElement;
+  private renderer: WebGLRenderer | null = null;
+  private readonly scene = new Scene();
+  private readonly camera = new PerspectiveCamera(WIDE_FOV, 1, 0.05, 10);
+  private readonly holder = new Group();
+
+  private phase: Phase = 'off';
+  private item: RevealItem | null = null;
+  /** Its model: built on the first frame it can be (a glb body may still be loading). */
+  private model: CubbyThing | null | 'wait' = 'wait';
+  private landed: (() => void) | null = null;
+  private shownAt = 0;
+  private flyAt = 0;
+  /** Where the flight starts — the big square as it was at the press — and the turn it had then. */
+  private flyFrom: Rect | null = null;
+  private flyYaw = REST_YAW;
+  private yaw = REST_YAW;
+  private rafHandle: number | null = null;
+  private lastTime: number | null = null;
+  private width = 0;
+  private height = 0;
+
+  /** `pressed` is told about a click or tap anywhere on the layer. */
+  constructor(pressed: () => void) {
+    this.root = document.createElement('div');
+    this.root.className = 'dex-reveal';
+    this.root.dataset.phase = 'off';
+
+    const glow = document.createElement('div');
+    glow.className = 'dex-reveal-glow';
+    const rays = document.createElement('div');
+    rays.className = 'dex-reveal-rays';
+
+    this.canvas = document.createElement('canvas');
+    this.canvas.className = 'dex-reveal-canvas';
+    this.canvas.setAttribute('aria-hidden', 'true');
+
+    this.emoji = document.createElement('span');
+    this.emoji.className = 'dex-reveal-emoji';
+
+    const words = document.createElement('div');
+    words.className = 'dex-reveal-words';
+    this.tag = document.createElement('span');
+    this.tag.className = 'dex-reveal-tag';
+    this.nameEl = document.createElement('h2');
+    this.nameEl.className = 'dex-reveal-name';
+    const hint = document.createElement('p');
+    hint.className = 'dex-reveal-hint';
+    hint.textContent = isTouchDevice() ? 'Tap to put it on your shelf!' : 'Press any button to put it on your shelf!';
+    words.append(this.tag, this.nameEl, hint);
+
+    this.root.append(glow, rays, this.canvas, this.emoji, words);
+    this.root.addEventListener('click', (event) => {
+      event.preventDefault();
+      pressed();
+    });
+
+    aimCubbyCamera(this.camera);
+    this.scene.add(this.holder);
+    addCubbyLights(this.scene);
+  }
+
+  /** True from the moment a thing is shown until it has landed in its space. */
+  get active(): boolean {
+    return this.phase !== 'off';
+  }
+
+  /** True while the thing is big in the middle, waiting for her press. */
+  get waiting(): boolean {
+    return this.phase === 'big';
+  }
+
+  /** Shows `item` big. `landed` runs when it reaches its space. */
+  show(item: RevealItem, landed: () => void): void {
+    this.clearModel();
+    this.item = item;
+    this.landed = landed;
+    this.model = 'wait';
+    this.phase = 'big';
+    this.shownAt = performance.now() / 1000;
+    this.yaw = REST_YAW;
+    this.root.dataset.phase = 'big';
+    this.tag.textContent = item.again ? 'Another one!' : 'New!';
+    this.nameEl.textContent = item.name;
+    const secret = item.thing.kind === 'secret' ? item.thing.secret.icon : null;
+    this.emoji.textContent = secret ?? '';
+    this.emoji.hidden = secret === null;
+    this.renderer ??= this.createRenderer();
+    this.start();
+  }
+
+  /**
+   * Her press: the thing sets off home. False, and nothing happens, while it
+   * is still popping up or already on its way.
+   */
+  press(): boolean {
+    if (this.phase !== 'big') return false;
+    const now = performance.now() / 1000;
+    if (now - this.shownAt < ARM_SECONDS) return false;
+    this.flyFrom = this.bigRect(this.root.getBoundingClientRect(), 1);
+    this.flyYaw = this.yaw;
+    this.flyAt = now;
+    this.phase = 'fly';
+    this.root.dataset.phase = 'fly';
+    return true;
+  }
+
+  /** Puts it all away at once, landed or not — the book was closed under it. */
+  cancel(): void {
+    this.stop();
+  }
+
+  dispose(): void {
+    this.stop();
+    this.renderer?.dispose();
+    this.root.remove();
+  }
+
+  // -------------------------------------------------------------- internals
+
+  private createRenderer(): WebGLRenderer {
+    const renderer = new WebGLRenderer({ canvas: this.canvas, antialias: true, alpha: true });
+    renderer.setPixelRatio(pixelRatioCap());
+    // The shelf's settings, so the thing does not change colour as it lands.
+    renderer.outputColorSpace = SRGBColorSpace;
+    renderer.toneMapping = NeutralToneMapping;
+    renderer.autoClear = false;
+    return renderer;
+  }
+
+  private start(): void {
+    if (this.rafHandle !== null) return;
+    this.lastTime = null;
+    this.rafHandle = requestAnimationFrame(this.frame);
+  }
+
+  private stop(): void {
+    if (this.rafHandle !== null) cancelAnimationFrame(this.rafHandle);
+    this.rafHandle = null;
+    this.phase = 'off';
+    this.root.dataset.phase = 'off';
+    this.item = null;
+    this.landed = null;
+    this.clearModel();
+    // Wiped now, so the next reveal never opens on this one's last frame.
+    if (this.renderer) {
+      this.renderer.setScissorTest(false);
+      this.renderer.setClearColor(0x000000, 0);
+      this.renderer.clear();
+    }
+  }
+
+  private clearModel(): void {
+    if (this.model !== null && this.model !== 'wait') {
+      this.holder.remove(this.model.pivot);
+      disposeCubbyThing(this.model.handle);
+    }
+    this.model = 'wait';
+  }
+
+  private readonly frame = (now: number): void => {
+    this.rafHandle = requestAnimationFrame(this.frame);
+    const time = now / 1000;
+    const dt = this.lastTime === null ? 0 : Math.min(0.1, time - this.lastTime);
+    this.lastTime = time;
+    this.draw(time, dt);
+  };
+
+  private draw(time: number, dt: number): void {
+    const item = this.item;
+    const renderer = this.renderer;
+    if (!item || !renderer) return;
+    const bounds = this.root.getBoundingClientRect();
+    const width = Math.round(bounds.width);
+    const height = Math.round(bounds.height);
+    if (width <= 0 || height <= 0) return;
+    if (width !== this.width || height !== this.height) {
+      this.width = width;
+      this.height = height;
+      renderer.setSize(width, height, false);
+    }
+
+    let rect: Rect;
+    if (this.phase === 'big') {
+      const t = time - this.shownAt;
+      rect = this.bigRect(bounds, easeOutBack(Math.min(1, t / POP_SECONDS)));
+      // Turning further than it sways in its space: it is showing itself off.
+      this.yaw = REST_YAW + Math.sin(t * SWAY_RATE * 1.6) * SWAY * 1.6;
+    } else {
+      const from = this.flyFrom ?? this.bigRect(bounds, 1);
+      const through = Math.min(1, (time - this.flyAt) / FLY_SECONDS);
+      const eased = easeInOutCubic(through);
+      const home = item.home();
+      // No space on screen for it (it should always have one): it shrinks
+      // away where it is rather than flying at nothing.
+      const to = home ? rectOf(home.getBoundingClientRect()) : { ...centreOf(from), w: 0, h: 0 };
+      const at = lerpRect(from, to, eased);
+      rect = { ...at, y: at.y - Math.sin(Math.PI * eased) * ARC * height };
+      // One whole turn on the way, ending at the turn it rests at in its space.
+      this.yaw = this.flyYaw + (REST_YAW + Math.PI * 2 - this.flyYaw) * eased;
+      if (through >= 1) {
+        const landed = this.landed;
+        this.stop();
+        landed?.();
+        return;
+      }
+    }
+
+    // The model, once it can be built.
+    if (this.model === 'wait') {
+      this.model = buildCubbyThing(item.thing, null);
+      if (this.model !== null && this.model !== 'wait') this.holder.add(this.model.pivot);
+    }
+
+    renderer.setScissorTest(false);
+    renderer.setClearColor(0x000000, 0);
+    renderer.clear();
+    if (this.model !== null && this.model !== 'wait' && rect.w > 0 && rect.h > 0) {
+      this.model.handle.update?.(dt, time);
+      this.model.pivot.rotation.y = this.yaw;
+      // The cubby's camera, with the viewport centred on the square and
+      // MARGIN times its size — WIDE_FOV makes that the same picture.
+      const centreX = rect.x + rect.w / 2 - bounds.left;
+      const centreY = bounds.bottom - (rect.y + rect.h / 2);
+      renderer.setViewport(
+        centreX - (rect.w * MARGIN) / 2,
+        centreY - (rect.h * MARGIN) / 2,
+        rect.w * MARGIN,
+        rect.h * MARGIN,
+      );
+      this.camera.aspect = rect.w / rect.h;
+      this.camera.updateProjectionMatrix();
+      renderer.render(this.scene, this.camera);
+    }
+
+    if (!this.emoji.hidden) {
+      const style = this.emoji.style;
+      style.left = `${rect.x - bounds.left}px`;
+      style.top = `${rect.y - bounds.top}px`;
+      style.width = `${rect.w}px`;
+      style.height = `${rect.h}px`;
+      style.fontSize = `${rect.h * EMOJI_SIZE}px`;
+    }
+  }
+
+  /** The big square in the middle of the page, scaled about its own middle by `scale`. */
+  private bigRect(bounds: DOMRect, scale: number): Rect {
+    const side = Math.min(bounds.width, bounds.height) * BIG * scale;
+    return {
+      x: bounds.left + bounds.width / 2 - side / 2,
+      y: bounds.top + bounds.height * BIG_CENTRE_Y - side / 2,
+      w: side,
+      h: side,
+    };
+  }
+}
+
+function rectOf(rect: DOMRect): Rect {
+  return { x: rect.left, y: rect.top, w: rect.width, h: rect.height };
+}
+
+function centreOf(rect: Rect): { x: number; y: number } {
+  return { x: rect.x + rect.w / 2, y: rect.y + rect.h / 2 };
+}
+
+function lerpRect(from: Rect, to: Rect, t: number): Rect {
+  return {
+    x: from.x + (to.x - from.x) * t,
+    y: from.y + (to.y - from.y) * t,
+    w: from.w + (to.w - from.w) * t,
+    h: from.h + (to.h - from.h) * t,
+  };
+}
+
+function easeInOutCubic(t: number): number {
+  return t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
+}
+
+/** Overshoots a little and settles — the pop of a thing arriving. */
+function easeOutBack(t: number): number {
+  const c1 = 1.70158;
+  const c3 = c1 + 1;
+  return 1 + c3 * (t - 1) ** 3 + c1 * (t - 1) ** 2;
+}
