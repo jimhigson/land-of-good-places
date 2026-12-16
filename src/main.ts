@@ -44,7 +44,7 @@ import { PARK_RESTART, PARK_SEED_ASKED } from './world/parkManifest';
 import { forgetParkSeed, parkChangedUnderSave, parkSeedSource } from './world/parkSeedPool';
 import { parkStamp } from './world/prebuilt/parkFileStore';
 import { askForOrientationOnFirstGesture } from './core/deviceOrientationLook';
-import { BOOKS, bookById } from './world/library/books';
+import { BOOKS, bookById, bookCollectionId } from './world/library/books';
 import { interiorsToPreload } from './world/interiors';
 import { ARCADE_CLAW_STAND } from './world/arcade/layout';
 import { installChunkImporter } from './world/lazyChunks';
@@ -444,8 +444,14 @@ type DeepLink =
    *
    * **It leaves no durable mark** (`makeSessionUnsavable`): a debug link typed
    * on the machine holding Eleri's save must not fill her collection for her.
+   *
+   * `?collect=toy.teddy` collects that thing (or several, comma-separated)
+   * once the park is up, the ordinary way, instead of opening the shelf — so
+   * the collect reveal, the thing big and then flying into its space, can be
+   * seen without hunting for one. Ids are the book's: a catalogue id,
+   * `flower.<colour>`, a secret's id or `book.<id>`.
    */
-  | { readonly kind: 'cuteODex'; readonly all: boolean };
+  | { readonly kind: 'cuteODex'; readonly all: boolean; readonly collect: readonly string[] };
 
 /**
  * Matches this load's URL against every developer deep link, in the order they
@@ -467,7 +473,11 @@ function parseDeepLink(pathname: string, search: string): DeepLink | null {
   if (pathname === '/arcade') return parseArcadeLink(search);
   if (pathname === '/claw-machine') return { kind: 'arcade', at: ARCADE_CLAW_STAND };
   if (pathname === '/keeb-kerb') return parseKeebKerbLink(search);
-  if (pathname === '/cute-o-dex') return { kind: 'cuteODex', all: new URLSearchParams(search).has('all') };
+  if (pathname === '/cute-o-dex') {
+    const params = new URLSearchParams(search);
+    const collect = (params.get('collect') ?? '').split(',').filter((id) => id.length > 0);
+    return { kind: 'cuteODex', all: params.has('all'), collect };
+  }
   return null;
 }
 
@@ -1074,6 +1084,11 @@ const DEX_SHOWCASE: readonly string[] = [
  */
 function grantDexShowcase(all: boolean): void {
   makeSessionUnsavable();
+  // Stocking the shelf is not finding anything: no reveal for any of it.
+  gameStore.quietly(() => stockDexShowcase(all));
+}
+
+function stockDexShowcase(all: boolean): void {
   const items = all ? ALL_CATALOGUE_ITEMS : ALL_CATALOGUE_ITEMS.filter((item) => DEX_SHOWCASE.includes(item.id));
   for (const item of items) {
     gameStore.buy({
@@ -1096,6 +1111,34 @@ function grantDexShowcase(all: boolean): void {
   for (const book of all ? BOOKS : BOOKS.slice(0, 1)) markBookRead(book);
   for (const secret of all ? SECRETS : SECRETS.slice(0, 1)) discoverSecret(secret.id);
   giveLibraryCard();
+}
+
+/**
+ * `/cute-o-dex?collect=` — collects each id through the door a child would
+ * have used, so the Cute-o-dex shows it off exactly as it would in play.
+ * Loud about an id it does not know, like the other deep links.
+ */
+function collectForDeepLink(ids: readonly string[]): void {
+  for (const id of ids) {
+    const item = ALL_CATALOGUE_ITEMS.find((candidate) => candidate.id === id);
+    const colour = FLOWER_COLOURS.find((candidate) => `flower.${candidate}` === id);
+    const book = BOOKS.find((candidate) => bookCollectionId(candidate.id) === id);
+    if (item) {
+      gameStore.buy({
+        id: item.id,
+        kind: item.kind,
+        displayName: item.displayName,
+        icon: item.icon,
+        category: item.category,
+        shopId: item.shopId,
+        price: 0,
+        carryable: item.carryable,
+      });
+    } else if (colour) gameStore.collectFlower(colour);
+    else if (book) markBookRead(book);
+    else if (SECRETS.some((secret) => secret.id === id)) discoverSecret(id);
+    else console.warn(`/cute-o-dex?collect=${id}: nothing in the Cute-o-dex has that id, so nothing was collected.`);
+  }
 }
 
 function launchGame(
@@ -1716,7 +1759,8 @@ async function finishLaunch(
         break;
       }
       case 'cuteODex':
-        game.cuteODex.openBook();
+        if (deepLink.collect.length > 0) collectForDeepLink(deepLink.collect);
+        else game.cuteODex.openBook();
         break;
       case 'book':
         // Loud, like `/castle`: a reader that will not open is the thing this

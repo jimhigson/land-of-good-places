@@ -1227,10 +1227,13 @@ export class Game {
         // `catchWildPetOnce`, because somebody will paste this link twice and
         // six animals would trail her. The store owns "already got one" — an
         // ownership test written here would be a second description of it.
-        for (const id of ['pet.kitten', 'pet.bunny', 'pet.mouse']) {
-          const spec = shopItem(id);
-          if (spec) gameStore.catchWildPetOnce(spec);
-        }
+        // Quietly: a deep link's stand-ins, not finds, so no Cute-o-dex reveal.
+        gameStore.quietly(() => {
+          for (const id of ['pet.kitten', 'pet.bunny', 'pet.mouse']) {
+            const spec = shopItem(id);
+            if (spec) gameStore.catchWildPetOnce(spec);
+          }
+        });
         return this.world.building.requestBoardSlide(false);
       }
       // Not a ride: the hotel's front door, for its deep link.
