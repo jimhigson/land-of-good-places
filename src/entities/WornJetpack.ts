@@ -12,7 +12,7 @@ import { gameStore, type GameState } from '../state';
  * told directly, so "am I wearing a jet pack?" is a fact about the save rather
  * than a side effect of a button press. Two things set `wornJetpackUid` —
  * buying one (`gameStore.buy` puts it straight on; see the note there) and
- * tapping it in the backpack drawer (`gameStore.setWornJetpack`) — and neither
+ * "Wear it!" on its space in the Cute-o-dex (`gameStore.setWornJetpack`) — and neither
  * needed a line of this file.
  *
  * Parented to `jetpackAnchor` — the middle of her back, see `art/models/kid.ts`

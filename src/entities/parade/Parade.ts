@@ -28,7 +28,7 @@ import type { RouteScheduler } from '../../world/routeScheduler';
  *
  * The family's favourite feature, and the point of the whole shopping trip:
  * everything you own that can walk falls in behind you in a single file line,
- * and everything else waits in the backpack and pops its head out now and
+ * and everything else waits on her Cute-o-dex shelf and pops its head out of her bag now and
  * then. Balloons are the one exception: they are *held*, on a bending string
  * above the player, not walked — see `entities/HeldBalloon.ts` and this
  * file's own `isOut`, which excludes them outright.
@@ -912,7 +912,7 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
 
   /**
    * A tap landed on the park. If it hit a member of the parade, that one goes
-   * back in the backpack — and reports true so the tap does not *also* become a
+   * back to her shelf — and reports true so the tap does not *also* become a
    * walk order to the same spot.
    */
   handleTap(point: TapPoint): boolean {

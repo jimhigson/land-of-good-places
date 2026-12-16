@@ -498,7 +498,7 @@ export class Game {
 
     // The parade of cute things. Built here, before the tap handler, because a
     // tap has to be offered to the parade first — pressing your bunny means
-    // "into the backpack, please", not "walk to where the bunny is standing".
+    // "back on the shelf, please", not "walk to where the bunny is standing".
     // It follows the player's breadcrumb trail, so it must also be constructed
     // after `attachPlayer` installed the building's ground sampler.
     this.parade = new Parade(this.player, this.world, this.camera);

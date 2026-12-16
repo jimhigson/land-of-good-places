@@ -9,7 +9,7 @@ import { gameStore, type GameState } from '../state';
  * Whatever the player is holding.
  *
  * The rule the game plays by: **the most recent carryable purchase is in your
- * hands**, one at a time, and the backpack drawer can swap it for any other
+ * hands**, one at a time, and the Cute-o-dex can swap it for any other
  * thing you own. It is the whole of "purchases are visible immediately" until
  * the parade arrives in build step 5.
  *

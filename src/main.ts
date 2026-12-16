@@ -770,7 +770,7 @@ function parseDegrees(text: string | null): number | undefined {
  *
  * `/ferris` boards on the first frame, and the gondola seats whatever is
  * following her at the instant it is built — so a continued
- * profile whose pets are all in the backpack arrives in an empty car, and
+ * profile whose pets are all on her shelf arrives in an empty car, and
  * "your parade rides with you" is the half of that ride a developer typing the
  * URL most often wants to see. Does nothing at all if anything is already out,
  * so it can never overrule a child who put her pets away on purpose.

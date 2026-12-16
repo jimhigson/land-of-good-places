@@ -11,8 +11,8 @@ import { shopItem } from '../world/building/shops/catalogue';
  * Mirrors `WornFlower.ts` on purpose: a store subscriber, not something told
  * directly, so "which hat is worn" is a fact about the save rather than a side
  * effect of a button press. Two things set `wornHatUid`: the character creator
- * (`gameStore.completeCharacterCreation`) picks the starting hat, and tapping a
- * hat in the backpack drawer (`gameStore.setWornHat`) swaps it thereafter.
+ * (`gameStore.completeCharacterCreation`) picks the starting hat, and "Wear it!"
+ * on a hat's space in the Cute-o-dex (`gameStore.setWornHat`) swaps it thereafter.
  * Neither needed a line of this file — it already draws whatever `wornHatUid`
  * names, which is the point of the arrangement.
  *
