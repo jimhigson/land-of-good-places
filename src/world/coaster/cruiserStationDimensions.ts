@@ -23,8 +23,8 @@
  *        track (x = 0)
  *   z=-3 |  platform  x 1.0..3.6, top at STATION_HEIGHT
  *        |
- *   z=+3 |      upper flight x 2.0..3.6 | lower flight x 3.6..5.2  (z 3.0..5.1)
- *        |      landing x 2.0..5.2, z 5.1..6.7, at half height
+ *   z=+3 |      upper flight x 1.9..3.6 | lower flight x 3.6..5.3  (z 3.0..5.1)
+ *        |      landing x 1.9..5.3, z 5.1..6.7, at half height
  * ```
  *
  * She climbs the lower flight towards +Z from its foot at z = 3, turns on the
@@ -56,8 +56,8 @@ export const STATION_PLATFORM_HALF_LENGTH = 3;
 export const STATION_STAIR_RISERS = 12;
 /** How deep each step is. */
 export const STATION_STAIR_TREAD = 0.42;
-/** How wide each flight is — she is 1.24 m across. */
-export const STATION_FLIGHT_WIDTH = 1.6;
+/** How wide each flight is — she is 1.24 m across, and a railing stands inside each side. */
+export const STATION_FLIGHT_WIDTH = 1.7;
 /** How deep the half-way landing is, along the track. */
 export const STATION_LANDING_DEPTH = 1.6;
 
@@ -82,3 +82,16 @@ export const STATION_CART_GAP = 0.2;
 export const STATION_POST_INSET = 0.25;
 /** The roof posts' radius. */
 export const STATION_POST_RADIUS = 0.16;
+
+/**
+ * Half the opening in the deck's track-side railing where she steps into the
+ * cart: the cart is 2.2 m long (`CART_BODY_LENGTH`), so 1.4 m either side.
+ */
+export const STATION_BOARDING_GAP_HALF = 1.4;
+
+/**
+ * Where the deck's fourth post stands along the track: not at the outer
+ * corner by the stairs, which is where she steps off the upper flight, but
+ * pulled back along the outer edge out of her way.
+ */
+export const STATION_ARRIVAL_POST_Z = 1.6;

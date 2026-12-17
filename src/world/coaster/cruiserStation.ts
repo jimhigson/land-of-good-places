@@ -1,4 +1,5 @@
 import {
+  STATION_ARRIVAL_POST_Z,
   STATION_CART_GAP,
   STATION_FLIGHT_WIDTH,
   STATION_FOOT_APPROACH,
@@ -154,13 +155,18 @@ export const STATION_AREAS: readonly StationArea[] = [
   },
 ];
 
-/** The deck's posts, station frame: each corner, inset. They stand on the ground under the deck. */
-export const STATION_POSTS: readonly StationWaypoint[] = [-1, 1].flatMap((end) =>
-  [STATION_PLATFORM_INNER_X + STATION_POST_INSET, STATION_PLATFORM_OUTER_X - STATION_POST_INSET].map((x) => ({
-    x,
-    z: end * (STATION_PLATFORM_HALF_LENGTH - STATION_POST_INSET),
-  })),
-);
+/**
+ * The deck's posts, station frame: its corners, inset, the outer one at the
+ * staircase's end pulled back along the edge ({@link STATION_ARRIVAL_POST_Z})
+ * out of the way of her stepping off the upper flight. They stand on the
+ * ground under the deck. `cruiser_station_build.py` builds the same four.
+ */
+export const STATION_POSTS: readonly StationWaypoint[] = [
+  { x: STATION_PLATFORM_INNER_X + STATION_POST_INSET, z: -(STATION_PLATFORM_HALF_LENGTH - STATION_POST_INSET) },
+  { x: STATION_PLATFORM_OUTER_X - STATION_POST_INSET, z: -(STATION_PLATFORM_HALF_LENGTH - STATION_POST_INSET) },
+  { x: STATION_PLATFORM_INNER_X + STATION_POST_INSET, z: STATION_PLATFORM_HALF_LENGTH - STATION_POST_INSET },
+  { x: STATION_PLATFORM_OUTER_X - STATION_POST_INSET, z: STATION_ARRIVAL_POST_Z },
+];
 
 /** A station-frame point in the flat world, `x`/`z` written into `into`. */
 export function stationToWorld(
