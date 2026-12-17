@@ -1568,6 +1568,18 @@ export class Player implements GameSystem {
 
     if (inputLength > 1e-4) {
       this.desiredVelocity.copy(this.moveDirection).multiplyScalar(speedLimit);
+      // **Into the way she is heading roughly at**: a thumb aimed within 30°
+      // of a narrow way in — the slide's mouth, a doorway, a gap — is turned
+      // into it (`CharacterBody.wayIn`). Her own thumb only, on her feet: a
+      // tapped route is already planned through the way it takes.
+      if (input.manualMoveActive && !this.airborne && !this.flying) {
+        const turn = this.body.wayIn(this.desiredVelocity.x, this.desiredVelocity.z);
+        if (turn !== 0) {
+          const { x, z } = this.desiredVelocity;
+          this.desiredVelocity.x = x * Math.cos(turn) + z * Math.sin(turn);
+          this.desiredVelocity.z = -x * Math.sin(turn) + z * Math.cos(turn);
+        }
+      }
     } else {
       this.desiredVelocity.set(0, 0, 0);
     }

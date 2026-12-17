@@ -44,7 +44,7 @@ import type RAPIER_NS from '@dimforge/rapier3d-compat';
 import { Matrix4, Quaternion, Vector3 } from 'three';
 import { BUILDING_STEP_UP, GRAVITY } from '../core/constants';
 import { upFor } from '../world/up';
-import { ASK, PEOPLE_GROUPS, SKIN, type Collider, type Mover, type Physics } from './Physics';
+import { ASK, ASK_PAST_PEOPLE, PEOPLE_GROUPS, SKIN, type Collider, type Mover, type Physics } from './Physics';
 
 /** Her size: a capsule `radius` round and `height` tall, feet to crown. */
 export interface CharacterShape {
@@ -186,6 +186,24 @@ const SLIDE_SAME_WALL = Math.cos((10 * Math.PI) / 180);
 const SLIDE_MAX_WALLS = 4;
 /** Walking into a wall by at least this (cosine), or a way along going into another one by it. */
 const SLIDE_INTO = 0.02;
+/**
+ * **How far ahead a way in is looked for**, metres ({@link CharacterBody.wayIn}):
+ * a third of a second at her walk, far enough that the turn into the
+ * ginormous slide's mouth begins before she reaches its rim.
+ */
+const WAY_LOOK = 2.4;
+/** The headings tried either side of her walk, degrees apart ({@link CharacterBody.wayIn}). */
+const WAY_STEP_DEG = 10;
+/**
+ * **The most her walk is ever turned into a way in**, degrees: 30. A thumb
+ * aimed within 30° of a doorway is aimed at it; one further off is aimed
+ * somewhere else, and is left to go there.
+ */
+const WAY_MAX_TURN_DEG = 30;
+/** A way runs between solids when her body meets one this near, metres, on each side ({@link CharacterBody.flanked}). */
+const WAY_FLANK = 0.75;
+/** How many points along the way its sides are looked for at. */
+const WAY_FLANK_SAMPLES = 3;
 /** Her floor, her walk on it, and her way along a wall ({@link CharacterBody.slideAlong}). */
 const _slideGround = /* @__PURE__ */ new Vector3();
 const _slideWalk = /* @__PURE__ */ new Vector3();
@@ -1313,6 +1331,17 @@ export class CharacterBody {
   clearAhead(dirX: number, dirZ: number, distance: number): boolean {
     if (!this.enabled) return false;
     this.pose();
+    return distance > 0 && this.wayAlong(this.feet.x, this.feet.z, dirX, dirZ, distance, ASK) >= distance;
+  }
+
+  /**
+   * **How far her body above a step goes** from feet at `(fromX, fromZ)` (at
+   * her own height and up) along `(dirX, dirZ)` laid across her up, no
+   * further than `distance`: {@link clearAhead}'s body, asked of the world
+   * filtered by `groups`. `distance` when nothing is in the way; 0 for a
+   * direction with no length.
+   */
+  private wayAlong(fromX: number, fromZ: number, dirX: number, dirZ: number, distance: number, groups: number): number {
     const up = this.up;
     // The direction laid across up: on the planet, the ground's own level.
     const along = dirX * up.x + dirZ * up.z;
@@ -1320,14 +1349,14 @@ export class CharacterBody {
     const wy = -up.y * along;
     const wz = dirZ - up.z * along;
     const length = Math.hypot(wx, wy, wz);
-    if (!(length > 1e-6) || !(distance > 0)) return false;
+    if (!(length > 1e-6) || !(distance > 0)) return 0;
     const step = this.rules.stepHeight;
     const tall = Math.max(this.shape.radius, this.shape.height - step);
     this.aheadShape ??= new this.R.Cylinder(tall / 2, this.shape.radius);
     // `centre` is her middle; the cylinder's is half of `tall` over the step.
     const lift = step + tall / 2 - this.shape.height / 2;
     const hit = this.physics.world.castShape(
-      { x: this.centre.x + up.x * lift, y: this.centre.y + up.y * lift, z: this.centre.z + up.z * lift },
+      { x: this.centre.x + fromX - this.feet.x + up.x * lift, y: this.centre.y + up.y * lift, z: this.centre.z + fromZ - this.feet.z + up.z * lift },
       this.rotation,
       { x: wx / length, y: wy / length, z: wz / length },
       this.aheadShape,
@@ -1335,10 +1364,76 @@ export class CharacterBody {
       distance,
       true,
       this.R.QueryFilterFlags.EXCLUDE_SENSORS,
-      ASK,
+      groups,
       this.collider,
     );
-    return hit === null;
+    return hit ? hit.time_of_impact : distance;
+  }
+
+  /**
+   * **The turn that walks her into the narrow way she is heading roughly
+   * at**, radians about her up (positive turns `(dirX, dirZ)` towards +x from
+   * +z), or 0 for none: the entry half of the forgiving walk (Jim, 17 Dec
+   * 2026: *"walking up the slide shouldn't need such a precise direction
+   * inputting"*). Asked by the player each frame her thumb is on the stick.
+   *
+   * One rule, from the solids round her and nothing placed by hand: when the
+   * way straight ahead is blocked within {@link WAY_LOOK}, the headings
+   * {@link WAY_STEP_DEG} apart either side of it, out to
+   * {@link WAY_MAX_TURN_DEG}, are tried nearest first, and the first that is
+   * clear all that way **and runs between solids on both sides** (within
+   * {@link WAY_FLANK} of her, somewhere along it) is taken. The second half
+   * is what makes it an *entry*: open ground round the side of a stall is
+   * clear too, but has nothing on its far side, so a child walking up to
+   * the stall is never steered past it. A way clear both sides of the
+   * obstacle at the same turn is no choice she made, and is not taken.
+   *
+   * Only a direction: she is still moved by her own sweep, so it can never
+   * put her anywhere she could not walk. People do not count (they move);
+   * the world's solids do.
+   */
+  wayIn(dirX: number, dirZ: number): number {
+    if (!this.enabled) return 0;
+    this.pose();
+    const length = Math.hypot(dirX, dirZ);
+    if (length < 1e-9) return 0;
+    const dx = dirX / length;
+    const dz = dirZ / length;
+    const x = this.feet.x;
+    const z = this.feet.z;
+    if (this.wayAlong(x, z, dx, dz, WAY_LOOK, ASK_PAST_PEOPLE) >= WAY_LOOK) return 0;
+    for (let turn = WAY_STEP_DEG; turn <= WAY_MAX_TURN_DEG + 1e-9; turn += WAY_STEP_DEG) {
+      let found = 0;
+      let both = false;
+      for (const side of [1, -1]) {
+        const a = (side * turn * Math.PI) / 180;
+        const hx = dx * Math.cos(a) + dz * Math.sin(a);
+        const hz = -dx * Math.sin(a) + dz * Math.cos(a);
+        if (this.wayAlong(x, z, hx, hz, WAY_LOOK, ASK_PAST_PEOPLE) < WAY_LOOK) continue;
+        if (!this.flanked(x, z, hx, hz)) continue;
+        if (found !== 0) both = true;
+        else found = a;
+      }
+      if (both) return 0;
+      if (found !== 0) return found;
+    }
+    return 0;
+  }
+
+  /**
+   * Does the way from feet at `(x, z)` along the unit `(hx, hz)` run between
+   * solids on both sides — her body, stood at one of {@link WAY_FLANK_SAMPLES}
+   * points along {@link WAY_LOOK}, meeting something within {@link WAY_FLANK}
+   * to its left and to its right?
+   */
+  private flanked(x: number, z: number, hx: number, hz: number): boolean {
+    for (let i = 1; i <= WAY_FLANK_SAMPLES; i += 1) {
+      const at = (WAY_LOOK * i) / WAY_FLANK_SAMPLES;
+      const px = x + hx * at;
+      const pz = z + hz * at;
+      if (this.wayAlong(px, pz, hz, -hx, WAY_FLANK, ASK_PAST_PEOPLE) < WAY_FLANK && this.wayAlong(px, pz, -hz, hx, WAY_FLANK, ASK_PAST_PEOPLE) < WAY_FLANK) return true;
+    }
+    return false;
   }
 
   /**
