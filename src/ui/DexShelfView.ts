@@ -64,8 +64,14 @@ export interface ShelfSlot {
 
 /** The cubby's opening is 1 × 1; this is how deep it goes. */
 const DEPTH = 0.85;
-/** Vertical field of view. The camera stands back exactly far enough for the opening to fill the window. */
-const FOV = 30;
+/**
+ * Vertical field of view. The camera stands back exactly far enough for the
+ * opening to fill the window. Shared with the collect reveal (`DexReveal`),
+ * which draws a thing flying home with this same camera so that it lands
+ * exactly where its cubby then draws it.
+ */
+export const CUBBY_FOV = 30;
+const FOV = CUBBY_FOV;
 const CAMERA_DISTANCE = 0.5 / Math.tan(((FOV / 2) * Math.PI) / 180);
 /** How big a thing may be in its space, as a fraction of the opening. */
 const FIT_HEIGHT = 0.8;
@@ -78,10 +84,10 @@ const SHELF_WOOD = 0xb37f4f;
 /** Where it stands, back from the opening. */
 const STAND_Z = -DEPTH * 0.48;
 /** Its resting turn: three-quarters to the viewer, which reads better than flat-on. */
-const REST_YAW = -0.42;
+export const REST_YAW = -0.42;
 /** The gentle idle sway either side of that, and how fast. */
-const SWAY = 0.32;
-const SWAY_RATE = 0.7;
+export const SWAY = 0.32;
+export const SWAY_RATE = 0.7;
 /** A freshly chosen thing hops and spins round once, this long. */
 const HOP_SECONDS = 0.8;
 const HOP_HEIGHT = 0.12;
@@ -92,11 +98,15 @@ const HOP_HEIGHT = 0.12;
  */
 const BUILDS_PER_FRAME = 6;
 
-/** A model built for one cubby, scaled and centred to stand in it. */
-interface Placed {
+/** A model built for one cubby, scaled and centred to stand in it — {@link buildCubbyThing}. */
+export interface CubbyThing {
   readonly handle: AssetHandle;
   /** Turns the thing about its own middle. */
   readonly pivot: Group;
+}
+
+/** A model built for one cubby, scaled and centred to stand in it. */
+interface Placed extends CubbyThing {
   /** Hop phase, 0 at rest. */
   hop: number;
   /** Per-thing offset into the sway, so a row does not rock in unison. */
@@ -121,6 +131,8 @@ export class DexShelfView {
   /** Built models, keyed by {@link slotKey}. Kept while the book is shut, so it reopens instantly. */
   private readonly placed = new Map<string, Placed | null>();
   private selectedKey: string | null = null;
+  /** The cubby whose thing is out of it — flying home in the collect reveal — drawn empty. */
+  private heldKey: string | null = null;
   private rafHandle: number | null = null;
   private lastTime: number | null = null;
   private elapsed = 0;
@@ -140,8 +152,7 @@ export class DexShelfView {
     this.renderer.toneMapping = NeutralToneMapping;
     this.renderer.autoClear = false;
 
-    this.camera.position.set(0, 0.5, CAMERA_DISTANCE);
-    this.camera.lookAt(0, 0.5, 0);
+    aimCubbyCamera(this.camera);
 
     // The cubby: floor, ceiling, two sides and a back, open at the front. The
     // DOM frame around the window is the shelf's front edge, so the opening
@@ -160,17 +171,7 @@ export class DexShelfView {
     panel(t, 1.2, DEPTH, 0.5 + t / 2, 0.5, -DEPTH / 2, this.wallMaterial);
     panel(1.2, 1.2, t, 0, 0.5, -DEPTH - t / 2, this.backMaterial);
     this.scene.add(box, this.holder);
-
-    // The park's three-light rig, as the character preview has it: a sky fill,
-    // a warm key from above the viewer's shoulder, and a cool fill opposite —
-    // the toon ramp needs a real directional light to band against.
-    this.scene.add(new HemisphereLight(PALETTE.ambientDay, PALETTE.woodLight, 1.2));
-    const key = new DirectionalLight(PALETTE.sunDay, 2.1);
-    key.position.set(1.2, 2.6, 2.4);
-    this.scene.add(key);
-    const fill = new DirectionalLight(PALETTE.skyDayBottom, 0.45);
-    fill.position.set(-2, 0.8, 1.5);
-    this.scene.add(fill);
+    addCubbyLights(this.scene);
   }
 
   /**
@@ -187,7 +188,7 @@ export class DexShelfView {
     const wanted = new Set(slots.map(slotKey));
     for (const [key, placed] of this.placed) {
       if (wanted.has(key)) continue;
-      if (placed) disposeHandle(placed.handle);
+      if (placed) disposeCubbyThing(placed.handle);
       this.placed.delete(key);
     }
   }
@@ -198,6 +199,14 @@ export class DexShelfView {
     if (!slot) return;
     const placed = this.placed.get(slotKey(slot));
     if (placed) placed.hop = 1;
+  }
+
+  /**
+   * Draws this cubby empty while its thing is out of it — flying home in the
+   * collect reveal, which draws it instead — or every cubby full with `null`.
+   */
+  hold(slot: ShelfSlot | null): void {
+    this.heldKey = slot ? slotKey(slot) : null;
   }
 
   /** Starts or stops drawing — only ever on while the book is open. */
@@ -216,7 +225,7 @@ export class DexShelfView {
   dispose(): void {
     this.setRunning(false);
     this.disposed = true;
-    for (const placed of this.placed.values()) if (placed) disposeHandle(placed.handle);
+    for (const placed of this.placed.values()) if (placed) disposeCubbyThing(placed.handle);
     this.placed.clear();
     disposeTree(this.scene);
     this.shadow.dispose();
@@ -284,6 +293,7 @@ export class DexShelfView {
       this.camera.updateProjectionMatrix();
 
       this.backMaterial.color.setHex(slot.wall);
+      if (key === this.heldKey) placed = null;
       if (placed) {
         this.pose(placed, dt);
         this.holder.add(placed.pivot);
@@ -328,42 +338,74 @@ export class DexShelfView {
 
   /** Builds the model for a cubby, sized and centred to stand in it. */
   private build(slot: ShelfSlot): Placed | null | 'wait' {
-    const handle = shelfModel(slot.thing);
-    if (handle === null || handle === 'wait') return handle;
-    if (slot.hidden) silhouette(handle.root, this.shadow);
-
-    // Measured at rest and unturned, then scaled so the biggest way it goes
-    // fits the space: a sticker sheet and a puff stand the same size here, the
-    // way things do in a collector's cabinet.
-    const box = new Box3().setFromObject(handle.root);
-    const size = box.getSize(new Vector3());
-    const across = Math.max(size.x, size.z);
-    const centre = box.getCenter(new Vector3());
-
-    const fit = new Group();
-    if (slot.thing.kind === 'item' && slot.thing.item.kind === 'balloon') {
-      // A balloon is mostly string: fitted whole, the balloon itself was a
-      // dot. So the balloon fills the space, floating near the top, and its
-      // string runs down through the floor as if tied to the shelf.
-      const scale = BALLOON_WIDTH / Math.max(across, 0.01);
-      fit.scale.setScalar(scale);
-      // flat-ok: the shelf's own little scene, not the park; the model is upright in its own frame.
-      fit.position.set(-centre.x * scale, BALLOON_TOP - box.max.y * scale, -centre.z * scale);
-    } else {
-      const scale = Math.min(FIT_HEIGHT / Math.max(size.y, 0.01), FIT_WIDTH / Math.max(across, 0.01));
-      fit.scale.setScalar(scale);
-      // flat-ok: the shelf's own little scene, not the park; the model is upright in its own frame.
-      fit.position.set(-centre.x * scale, -box.min.y * scale, -centre.z * scale);
-    }
-    fit.add(handle.root);
-
-    const pivot = new Group();
-    pivot.position.z = STAND_Z;
-    const base = new Group();
-    base.add(fit);
-    pivot.add(base);
-    return { handle, pivot, hop: 0, phase: hashPhase(slotKey(slot)) };
+    const built = buildCubbyThing(slot.thing, slot.hidden ? this.shadow : null);
+    if (built === null || built === 'wait') return built;
+    return { ...built, hop: 0, phase: hashPhase(slotKey(slot)) };
   }
+}
+
+/** Puts a camera where a cubby's stands: square on to the opening, which fills its view. */
+export function aimCubbyCamera(camera: PerspectiveCamera): void {
+  camera.position.set(0, 0.5, CAMERA_DISTANCE);
+  camera.lookAt(0, 0.5, 0);
+}
+
+/**
+ * The park's three-light rig, as the character preview has it: a sky fill, a
+ * warm key from above the viewer's shoulder, and a cool fill opposite — the
+ * toon ramp needs a real directional light to band against.
+ */
+export function addCubbyLights(scene: Scene): void {
+  scene.add(new HemisphereLight(PALETTE.ambientDay, PALETTE.woodLight, 1.2));
+  const key = new DirectionalLight(PALETTE.sunDay, 2.1);
+  key.position.set(1.2, 2.6, 2.4);
+  scene.add(key);
+  const fill = new DirectionalLight(PALETTE.skyDayBottom, 0.45);
+  fill.position.set(-2, 0.8, 1.5);
+  scene.add(fill);
+}
+
+/**
+ * The model for a cubby, sized and centred to stand in it — `null` for a
+ * thing with no model (a secret), `'wait'` while its body loads. Given a
+ * `shadow`, it is a silhouette: every surface that one flat colour.
+ */
+export function buildCubbyThing(thing: ShelfThing, shadow: Material | null): CubbyThing | null | 'wait' {
+  const handle = shelfModel(thing);
+  if (handle === null || handle === 'wait') return handle;
+  if (shadow) silhouette(handle.root, shadow);
+
+  // Measured at rest and unturned, then scaled so the biggest way it goes
+  // fits the space: a sticker sheet and a puff stand the same size here, the
+  // way things do in a collector's cabinet.
+  const box = new Box3().setFromObject(handle.root);
+  const size = box.getSize(new Vector3());
+  const across = Math.max(size.x, size.z);
+  const centre = box.getCenter(new Vector3());
+
+  const fit = new Group();
+  if (thing.kind === 'item' && thing.item.kind === 'balloon') {
+    // A balloon is mostly string: fitted whole, the balloon itself was a
+    // dot. So the balloon fills the space, floating near the top, and its
+    // string runs down through the floor as if tied to the shelf.
+    const scale = BALLOON_WIDTH / Math.max(across, 0.01);
+    fit.scale.setScalar(scale);
+    // flat-ok: the shelf's own little scene, not the park; the model is upright in its own frame.
+    fit.position.set(-centre.x * scale, BALLOON_TOP - box.max.y * scale, -centre.z * scale);
+  } else {
+    const scale = Math.min(FIT_HEIGHT / Math.max(size.y, 0.01), FIT_WIDTH / Math.max(across, 0.01));
+    fit.scale.setScalar(scale);
+    // flat-ok: the shelf's own little scene, not the park; the model is upright in its own frame.
+    fit.position.set(-centre.x * scale, -box.min.y * scale, -centre.z * scale);
+  }
+  fit.add(handle.root);
+
+  const pivot = new Group();
+  pivot.position.z = STAND_Z;
+  const base = new Group();
+  base.add(fit);
+  pivot.add(base);
+  return { handle, pivot };
 }
 
 function slotKey(slot: ShelfSlot): string {
@@ -401,7 +443,8 @@ function silhouette(root: Object3D, shadow: Material): void {
   });
 }
 
-function disposeHandle(handle: AssetHandle): void {
+/** Throws away a model {@link buildCubbyThing} built. */
+export function disposeCubbyThing(handle: AssetHandle): void {
   if (handle.dispose) handle.dispose();
   else disposeTree(handle.root);
 }

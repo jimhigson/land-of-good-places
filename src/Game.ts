@@ -6,6 +6,7 @@ import { Engine } from './core/Engine';
 import { Loop, type LoopTick } from './core/Loop';
 import { IsoCamera } from './core/IsoCamera';
 import { InputSystem, PointerControls } from './core/input';
+import { GAMEPAD_ACTION_BINDINGS, type InteractFreeAction } from './core/input/actions';
 import { isTouchDevice } from './core/device';
 import {
   CAMERA_ZOOM_STEP,
@@ -134,6 +135,14 @@ const _herFromLens = new Vector3();
  * Small, because these are frames she is playing in.
  */
 const LEFTOVER_WARMUP_BUDGET_MS = 2;
+
+/**
+ * Every pad button's action but `interact` (that one reaches the Cute-o-dex
+ * through `InteractRouter`): any of them sends a just-collected thing home.
+ */
+const REVEAL_PRESSES: readonly InteractFreeAction[] = Object.values(GAMEPAD_ACTION_BINDINGS).filter(
+  (action): action is InteractFreeAction => action !== 'interact',
+);
 
 /**
  * Metres round her that a cover's warm-up compiles whether or not this
@@ -323,6 +332,13 @@ export class Game {
    * opened back onto the arcade ({@link tick}).
    */
   private keebKerbPrizeWaiting: { readonly icon: string; readonly displayName: string } | null = null;
+  /**
+   * The Cute-o-dex had the screen when this frame's input arrived — read by
+   * `Shopping`, which a collect's reveal can open the book over, so that the
+   * Escape that closes the book is not also read, later in the same frame, as
+   * closing the shop under it.
+   */
+  private dexHadTheScreen = false;
   /** A game to open at the Keeb-Kerb cabinet once she is standing there (`/keeb-kerb`, {@link enterKeebKerbSpawn}). */
   private openAtCabinet: (() => boolean) | null = null;
 
@@ -823,7 +839,9 @@ export class Game {
     // Shops: the join between the shop geometry, the purchase panel and the
     // store. Registered as a system so it updates after the world, which is
     // where the player's position for this frame has just been settled.
-    this.shopping = new Shopping(uiRoot, this.player, this.world);
+    // A collect's reveal opens the Cute-o-dex over an open shop; while it is
+    // up the shop leaves the keys alone, and is there again when it closes.
+    this.shopping = new Shopping(uiRoot, this.player, this.world, () => this.dexHadTheScreen || this.cuteODex.isOpen);
     this.addSystem(this.shopping);
 
     // Tree climbing (family design feedback: NPCs — and the player — climb
@@ -1235,10 +1253,13 @@ export class Game {
         // `catchWildPetOnce`, because somebody will paste this link twice and
         // six animals would trail her. The store owns "already got one" — an
         // ownership test written here would be a second description of it.
-        for (const id of ['pet.kitten', 'pet.bunny', 'pet.mouse']) {
-          const spec = shopItem(id);
-          if (spec) gameStore.catchWildPetOnce(spec);
-        }
+        // Quietly: a deep link's stand-ins, not finds, so no Cute-o-dex reveal.
+        gameStore.quietly(() => {
+          for (const id of ['pet.kitten', 'pet.bunny', 'pet.mouse']) {
+            const spec = shopItem(id);
+            if (spec) gameStore.catchWildPetOnce(spec);
+          }
+        });
         return this.world.building.requestBoardSlide(false);
       }
       // Not a ride: the hotel's front door, for its deep link.
@@ -1652,6 +1673,31 @@ export class Game {
       this.whatsNew.isOpen ||
       this.miniGames.frozen ||
       this.player.riding
+    );
+  }
+
+  /**
+   * May the Cute-o-dex open now to show off something just collected? Not over
+   * anything that has the screen or has her — a book, the map, a curtain game,
+   * an iris, a ride, the owl's glance, an egg still hatching or a treat being
+   * eaten, a celebration, a grown-up's pause. **A shop panel does not stop
+   * it**: the book opens over the shop, so the thing is shown the moment it
+   * is bought, and closing the book puts her back at the counter.
+   */
+  private revealMayShow(): boolean {
+    return !(
+      this.whatsNew.isOpen ||
+      this.bookReader.isOpen ||
+      this.parkMap.isOpen ||
+      this.bookGlance.active ||
+      this.miniGames.active ||
+      this.transitions.wiping ||
+      this.player.riding ||
+      this.shopping.busy ||
+      this.cuteODex.prizeShowing() ||
+      // Paused by something else — the pause menu, a stall's own panel. The
+      // shop's pause and the book's own are the two it may open over.
+      (gameStore.get().paused && !this.shopping.uiOpen && !this.cuteODex.isOpen)
     );
   }
 
@@ -2286,6 +2332,7 @@ export class Game {
     this.syncWardrobePaused();
 
     if (this.input.justPressed('debug')) gameStore.toggleDebugOverlay();
+    this.dexHadTheScreen = this.cuteODex.isOpen;
     // The what's-new welcome takes priority over everything else. It can only
     // ever be open in the first moment of a session — before a shop or the
     // Cute-o-dex could plausibly be open too — but checking it first keeps
@@ -2306,6 +2353,12 @@ export class Game {
       if (this.input.justPressed('menu') || this.input.justPressed('cancel')) {
         this.whatsNew.close();
       }
+    } else if (this.cuteODex.revealing) {
+      // Something just collected is on screen, big: **any** button sends it
+      // into its space — never closes the book under it. Keys and clicks reach
+      // `CuteODex` itself; E/Enter and the pad's X through `InteractRouter`'s
+      // claim; this is every other pad button.
+      if (REVEAL_PRESSES.some((action) => this.input.justPressed(action))) this.cuteODex.revealPress();
     } else if (this.cuteODex.isOpen) {
       // The book has the screen: Escape, B and I close it; the movement input
       // walks the choice along the shelf, and A or Space uses the chosen thing
@@ -2396,6 +2449,10 @@ export class Game {
       this.cuteODex.celebrate(KEEB_KERB_PRIZE_COPY, [prize]);
       playSurpriseChime();
     }
+    // Something she just collected, shown off big in the Cute-o-dex (Jim, 16
+    // Dec 2026) — at once if she is on her own two feet or at a shop counter,
+    // otherwise the moment whatever has her lets go. The queue keeps them all.
+    if (this.cuteODex.revealWaiting && this.revealMayShow()) this.cuteODex.showNextReveal();
     // So does the book reader: the park is paused under it, its pages are not.
     this.bookReader.update(tick.dt);
 

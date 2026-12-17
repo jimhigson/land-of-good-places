@@ -62,10 +62,17 @@ export class Shopping implements GameSystem {
   private readonly eating: EatenTreat;
 
   private wasPausedByUs = false;
+  /**
+   * True while something is open over the panel — the Cute-o-dex, showing off
+   * what was just bought. The panel stays open under it and leaves the keys
+   * alone, so she is back at the counter when the book closes.
+   */
+  private readonly covered: () => boolean;
 
-  constructor(uiRoot: HTMLElement, player: Player, world: World) {
+  constructor(uiRoot: HTMLElement, player: Player, world: World, covered: () => boolean = () => false) {
     this.player = player;
     this.world = world;
+    this.covered = covered;
 
     this.panel = new ShopPanel(uiRoot, {
       onBuy: (itemId) => this.buy(itemId),
@@ -87,6 +94,15 @@ export class Shopping implements GameSystem {
   /** True while a shop panel owns the screen. */
   get uiOpen(): boolean {
     return this.panel.isOpen;
+  }
+
+  /**
+   * True while an egg is hatching in the panel or a treat is being eaten —
+   * moments of their own that the Cute-o-dex's reveal waits for rather than
+   * covering (the munch would freeze under its pause).
+   */
+  get busy(): boolean {
+    return (this.uiOpen && this.panel.isRevealing) || this.eating.active;
   }
 
   /**
@@ -116,7 +132,8 @@ export class Shopping implements GameSystem {
 
     if (this.uiOpen) {
       // Esc / B on a pad closes whatever is open; nothing else gets through.
-      if (input.justPressed('menu') || input.justPressed('cancel')) this.closeUi();
+      // Unless something is over the panel: then the key was for that.
+      if (!this.covered() && (input.justPressed('menu') || input.justPressed('cancel'))) this.closeUi();
       return;
     }
 
@@ -162,7 +179,7 @@ export class Shopping implements GameSystem {
    */
   private readonly onKeyDown = (event: KeyboardEvent): void => {
     if (event.repeat) return;
-    if (!this.uiOpen) return;
+    if (!this.uiOpen || this.covered()) return;
     const used = this.panel.handleKey(event.code);
     if (used) event.preventDefault();
   };
