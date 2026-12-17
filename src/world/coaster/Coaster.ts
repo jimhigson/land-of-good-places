@@ -10,7 +10,7 @@ import {
 } from 'three';
 import { CoasterRoute, checkCoasterClearances } from './route';
 import { buildCruiserStation } from './stationBuild';
-import { CRUISER_STATION_PLOT_ID, STATION_PLOT_RADIUS } from './stationPlot';
+import { CRUISER_STATION_PLOT_ID, STATION_EXTENT_RADIUS, STATION_PLOT_CENTRE, STATION_PLOT_RADIUS } from './stationPlot';
 import type { Claim } from '../../boot/groundClaims';
 import { PLAYER_RADIUS } from '../../core/constants';
 import { PARK_LAYOUT } from '../parkLayout';
@@ -113,6 +113,12 @@ const STATION_SPEED = 2.6;
  */
 const NPC_DWELL = 7;
 /**
+ * How far past everything the station stands on she counts as at it, metres —
+ * walking up to the stairs' foot, on them, on the deck. While she is, the cart
+ * stays home for her, or hurries home from a lap with other children.
+ */
+const AT_THE_STATION_REACH = 3;
+/**
  * How far below the deck's top her feet may be and still count as on it,
  * metres — she is on the deck or a riser below it, never on the ground under
  * it (2.7 m down), where a press must not lift her into the cart.
@@ -213,8 +219,6 @@ export class Coaster implements GameSystem {
   readonly stationPose: CruiserStationPose | null;
   /** The station as drawn — where a point of its flat placement stands — or null with no station. */
   private stationFrame: StationFrame | null = null;
-  /** She pressed "Ride!" on the deck while the cart was out: seat her when it is home, if she is still there. */
-  private queued = false;
   /** Scratch for her own flat-frame point, and for the deck's drawn spots. */
   private readonly flatAt = new Vector3();
   private readonly doorAt = new Vector3();
@@ -223,7 +227,7 @@ export class Coaster implements GameSystem {
   private npcLap = false;
   /** Seconds the cart has stood empty at the station. */
   private idleFor = 0;
-  /** She has asked to ride while the cart was out: bring it home. */
+  /** She has come to the station while the cart was out with other children: bring it home. */
   private hurry = false;
 
   private readonly options: CoasterOptions;
@@ -530,10 +534,13 @@ export class Coaster implements GameSystem {
    * (`World.boardStallRide`).
    *
    * Jim, 17 Dec 2026: *"just walking up the steps and onto the platform should
-   * provide a 'ride it' option."* With the cart in, she is seated and away; out
-   * on a lap with other children, it hurries home and she is seated when it
-   * arrives, if she is still on the deck. Asked from off the deck (the deep
-   * link), she is stood at the cart's door first.
+   * provide a 'ride it' option."* — and, of it waiting for the cart to come
+   * round: *"before it was instant and there's no indication of the waiting"*.
+   * So she is seated **at once, every time**. The cart stays home while she is
+   * at the station and hurries home from a lap if she comes (`update`); still
+   * out when she presses, it is home that same frame — she is in it and the
+   * ride's own first-person view has taken over, so she never sees it jump.
+   * Asked from off the deck (the deep link), she is stood at the door first.
    */
   requestBoard(): boolean {
     if (this.riding || !this.player) return false;
@@ -542,12 +549,11 @@ export class Coaster implements GameSystem {
         const door = this.door(this.doorAt);
         if (door) this.player.teleportTo(door.at.x, door.at.y, door.at.z, door.facing);
       }
-      if (this.phase === 'waiting' && !this.npcLap) {
-        this.seatHer();
-        return true;
+      if (this.phase !== 'waiting' || this.npcLap) {
+        this.home();
+        this.placeCart();
       }
-      this.hurry = true;
-      this.queued = true;
+      this.seatHer();
       return true;
     }
     if (this.phase !== 'waiting') return false;
@@ -558,7 +564,6 @@ export class Coaster implements GameSystem {
   /** Into the cart, and away. */
   private seatHer(): void {
     if (!this.player) return;
-    this.queued = false;
     this.riding = true;
     this.player.beginRide(this.holder);
     this.onRideChange?.(true);
@@ -572,10 +577,10 @@ export class Coaster implements GameSystem {
 
   /**
    * Off the station with a cart full of other children — but not while she is
-   * on the deck: the cart waits there for her to press "Ride!".
+   * at the station: the cart waits there for her to press "Ride!".
    */
   private sendRoundEmpty(dt: number): void {
-    if (!this.stationPose || this.phase !== 'waiting' || this.riding || this.queued || this.herOnTheDeck()) {
+    if (!this.stationPose || this.phase !== 'waiting' || this.riding || this.herAtTheStation()) {
       this.idleFor = 0;
       return;
     }
@@ -638,12 +643,8 @@ export class Coaster implements GameSystem {
     }
 
     this.placeCart();
-    // Home with her waiting on the deck: in she gets. (Gone down the stairs, she
-    // has changed her mind.)
-    if (this.queued && this.phase === 'waiting' && !this.npcLap) {
-      if (this.herOnTheDeck()) this.seatHer();
-      else this.queued = false;
-    }
+    // Out with other children as she comes to the station: home, quickly.
+    if (this.npcLap && !this.hurry && this.herAtTheStation()) this.hurry = true;
 
     if (this.riding && this.player) {
       this.rideView?.update(dt, context.elapsed);
@@ -675,12 +676,8 @@ export class Coaster implements GameSystem {
     }
   }
 
-  /**
-   * Back at the station. With other children aboard, they are done; with her,
-   * she climbs out onto the deck by the cart's door — at the end of a lap, or
-   * asked to let her go (`letGo`) — and walks down the stairs herself.
-   */
-  private arrive(): void {
+  /** Stopped at the station, empty: any other children riding are done. */
+  private home(): void {
     this.phase = 'waiting';
     this.distance = this.stopDistance;
     this.speed = 0;
@@ -689,6 +686,26 @@ export class Coaster implements GameSystem {
       this.npcLap = false;
       for (const kid of this.npcRiders) kid.root.visible = false;
     }
+  }
+
+  /** **Is she at the station?** Within {@link AT_THE_STATION_REACH} of everything it stands on: coming to the stairs, on them, on the deck. */
+  private herAtTheStation(): boolean {
+    const pose = this.stationPose;
+    const frame = this.stationFrame;
+    const player = this.player;
+    if (!pose || !frame || !player || this.riding) return false;
+    const flat = frame.flat(player.position, this.flatAt);
+    const local = stationFromWorld(pose, flat.x, flat.z, { x: 0, z: 0 });
+    return Math.hypot(local.x - STATION_PLOT_CENTRE.x, local.z - STATION_PLOT_CENTRE.z) <= STATION_EXTENT_RADIUS + AT_THE_STATION_REACH;
+  }
+
+  /**
+   * Back at the station. With other children aboard, they are done; with her,
+   * she climbs out onto the deck by the cart's door — at the end of a lap, or
+   * asked to let her go (`letGo`) — and walks down the stairs herself.
+   */
+  private arrive(): void {
+    this.home();
     if (this.riding && this.player && this.stationPose) {
       this.riding = false;
       this.placeCart();
