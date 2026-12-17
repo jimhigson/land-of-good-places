@@ -30,10 +30,24 @@ try {
   const page = await browser.newPage({ viewport: { width: 1100, height: 760 } });
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
+  page.on('console', (message) => {
+    if (message.type() === 'error') console.log(`page console error: ${message.text().slice(0, 200)}`);
+  });
+  /** Waits for the check clock to stop, saying where it is every half minute. */
+  const stopped = async (): Promise<void> => {
+    const until = Date.now() + WAIT;
+    while (Date.now() < until) {
+      const state = await page.evaluate(() => (window as any).__checkClock?.state() ?? null).catch(() => null);
+      if (state?.stopped) return;
+      console.log(`  waiting: clock ${state ? `${state.seconds.toFixed(1)} of ${state.stopAt.toFixed(1)} s, held ${JSON.stringify(state.heldBy)}` : 'not there yet'}`);
+      await page.waitForTimeout(30_000);
+    }
+    throw new Error('the check clock never stopped');
+  };
 
   // Where the pit is on this park.
   await page.goto(`${BASE}/spawn?seed=${SEED}&clock=0.2`, { timeout: WAIT });
-  await page.waitForFunction(() => (window as any).__checkClock?.stopped === true, undefined, { timeout: WAIT, polling: 250 });
+  await stopped();
   const pit = await page.evaluate(async () => {
     const group = (window as any).game.world.building.ballPit.group;
     group.updateWorldMatrix(true, false);
@@ -51,7 +65,7 @@ try {
   console.log(`park ${SEED}: pit at (${pit.x.toFixed(1)}, ${pit.z.toFixed(1)}); she stands at ${url}`);
 
   await page.goto(`${BASE}${url}&clock=0.2`, { timeout: WAIT });
-  await page.waitForFunction(() => (window as any).__checkClock?.stopped === true, undefined, { timeout: WAIT, polling: 250 });
+  await stopped();
   await page.evaluate(
     ({ pit, wall, stopAtKick }) => {
       const w = window as any;
@@ -131,7 +145,7 @@ try {
     { pit, wall: pit.wall, stopAtKick: SHOT !== '' },
   );
   await page.evaluate((s) => (window as any).__checkClock.extend(s), SECONDS);
-  await page.waitForFunction(() => (window as any).__checkClock.stopped === true, undefined, { timeout: 1_800_000, polling: 500 });
+  await stopped();
   const result = await page.evaluate(() => {
     const s = (window as any).__pitProbe;
     return { ...s, at: (window as any).__checkClock.state().seconds };

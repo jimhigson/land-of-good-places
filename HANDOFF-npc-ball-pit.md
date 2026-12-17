@@ -35,5 +35,13 @@ Errand has timeout + unstick.
   seen (1.7 s idle inside — the wander core walks them out on its own).
 - check:ball-pit on the default seed: ok, and no child plays during it
   (measured with a temporary stderr line, reverted).
+- Probe, 240 s each: seed 5 first child in at 21 s (2 turns), seed 0 at
+  49 s (4 turns, three at once), seed 9 at 60 s (4 turns; 14 visits to the
+  lawn round it). Nobody inside with no turn under way, on any seed.
+- Children only play while she is within 40 m (a kick wakes the heap).
+- test:procgen exit 0 (72 files, 2551 passed, 1 expected fail).
+- CI green on c4b4515, preview posted.
 - Dev server: mine on port 6183 (vite node PID 15103, pnpm wrapper 15090).
   5947 belongs to someone else — leave it.
+- The scratchpad dir is SHARED with other agents (welcome-sign wrote
+  check.log, vite.pid there). Mine are under scratchpad/npc-ball-pit/.
