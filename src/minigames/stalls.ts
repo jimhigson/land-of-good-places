@@ -349,28 +349,30 @@ export class MiniGameStalls implements GameSystem {
    * no manufactured verb to keep in step (family, 11 August 2026).
    */
   interactZones(): InteractZone[] {
-    return this.stalls.map((stall) =>
-      pressZone(
-        {
-          id: `stall:${stall.definition.id}`,
-          label: stall.definition.title,
-          x: stall.x,
-          y: terrainHeight(stall.x, stall.z),
-          z: stall.z,
-          pickRadius: STALL_PICK_RADIUS,
-          standX: stall.standX,
-          standZ: stall.standZ,
-          // The whole booth lights up in rainbow when it is selected — see
-          // GAME_DESIGN.md's HIGHLIGHT RULE and `world/highlight.ts`. `props` is
-          // filled in step with `stalls` in the constructor above, one prop per
-          // instance, in order.
-          highlight: highlightObject(stall.booth),
-        },
-        () => this.onEnter?.(stall.definition.id),
-        stall.definition.glyph,
-        stall.definition.title,
-      ),
-    );
+    return this.stalls.map((stall, index) => {
+      const zone: Omit<InteractZone, 'actions'> = {
+        id: `stall:${stall.definition.id}`,
+        label: stall.definition.title,
+        x: stall.x,
+        y: terrainHeight(stall.x, stall.z),
+        z: stall.z,
+        pickRadius: STALL_PICK_RADIUS,
+        standX: stall.standX,
+        standZ: stall.standZ,
+        // The whole booth lights up in rainbow when it is selected — see
+        // GAME_DESIGN.md's HIGHLIGHT RULE and `world/highlight.ts`. `props` is
+        // filled in step with `stalls` in the constructor above, one prop per
+        // instance, in order.
+        highlight: highlightObject(stall.booth),
+      };
+      // **A booth with a door has no chip**: walking into the door is the only
+      // way in (Jim, 17 Dec 2026: *"should be only the door to use this
+      // ride"*). Its zone stays, with no actions — never selected, so no chip,
+      // no E and no rainbow — so a tap on it, in the park or on the map, still
+      // walks her up to its doormat, as the front door's does.
+      if (this.props[index]?.doorBand) return zone;
+      return pressZone(zone, () => this.onEnter?.(stall.definition.id), stall.definition.glyph, stall.definition.title);
+    });
   }
 
   attachPlayer(player: Player): void {
