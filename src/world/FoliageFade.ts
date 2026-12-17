@@ -266,9 +266,10 @@ export class FoliageFade implements GameSystem {
       const reach = NEAR_PLAYER_RADIUS + occluder.radius + 2 * occluder.halfHeight;
       const nearPlayer = dx * dx + dz * dz < reach * reach;
 
+      const carried = nearPlayer && (occluder.carries?.(playerPosition.x, playerPosition.y, playerPosition.z) ?? false);
       const wantsFade =
         nearPlayer &&
-        !(occluder.carries?.(playerPosition.x, playerPosition.y, playerPosition.z) ?? false) &&
+        !carried &&
         (occluder.hides
           ? occluder.hides(cameraPosition, playerPosition)
           : this.capsuleOnSightline(cameraPosition, playerPosition, occluder));
@@ -278,7 +279,12 @@ export class FoliageFade implements GameSystem {
       // without the snap below this would keep writing materials every frame
       // for the whole life of the park. Snap, then skip once settled.
       if (entry.alpha === target) continue;
-      entry.alpha = damp(entry.alpha, target, FADE_HALF_LIFE, dt);
+      // **What she is standing on is solid at once, not eased back.** Climbing
+      // the Rail Race station, the next level up is faded while she is under
+      // it, and carries her from the landing where its flight starts: eased
+      // back, its first steps were see-through under her feet for 0.4 s
+      // (measured from 0.48, 17 Dec 2026).
+      entry.alpha = carried ? target : damp(entry.alpha, target, FADE_HALF_LIFE, dt);
       if (Math.abs(entry.alpha - target) < 0.002) entry.alpha = target;
       occluder.setFade(entry.alpha);
     }
