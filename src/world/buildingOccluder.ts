@@ -1,11 +1,12 @@
-import { InstancedMesh, Matrix4, Vector3, type BufferAttribute, type Mesh, type Object3D } from 'three';
+import { Box3, InstancedMesh, Matrix4, Ray, Vector3, type BufferAttribute, type Mesh, type Object3D } from 'three';
 import { GlassFade } from '../art/style/glassFade';
+import { KID_HEAD_HEIGHT } from '../art/models/kid';
 import { CAMERA_PITCH_DEGREES, CAMERA_YAW_DEGREES } from '../core/constants';
 import type { SightlineOccluder } from './FoliageFade';
 import { SIGHTLINE_MARGIN } from './foliageFadeTuning';
 import { altitude, scratchGeo } from './geo';
 import { terrainHeight } from './terrain';
-import { screenBasis3DAt } from './up';
+import { screenBasis3DAt, upFor } from './up';
 
 const DEG = Math.PI / 180;
 
@@ -50,6 +51,14 @@ const FRONT_WALL_HEIGHT = 2;
  * counts as in the way (the reach of its test, solved below). Further back
  * costs nothing that matters: a building hides her from behind because it is
  * tall, and the capsule's height still carries that.
+ *
+ * **Then it fades only if one of its drawn parts really is in the way.** The
+ * capsule is as wide as the building at every height, so on its own it also
+ * covers the air beside a tower, above a low wing, and over the roof from far
+ * behind. So `hides` asks the line from her head to the camera against each
+ * drawn part's own box (its geometry's bounds, in its own frame). A batch is a
+ * box round all of its material's parts, which is why the set-back above still
+ * matters: her head is inside a batched building's box on its own doormat.
  *
  * Call it once the park is placed and batched (`Game`), on the building's
  * anchor-plot group. Returns null if nothing under it is drawn.
@@ -155,6 +164,32 @@ export function buildingOccluder(root: Object3D): SightlineOccluder | null {
   const z = middleZ + rightZ * acrossMiddle - towardsZ * setBack;
   // flat-ok: `FoliageFade`'s capsule is upright in world y — it samples straight up world y from `centreY` — so its extent is a world-y span, not a height over the ground
   const halfHeight = Math.max(0, (top - ground) / 2);
+  // Each drawn part's box, and what takes the line into that box's own frame.
+  const parts: { readonly box: Box3; readonly toLocal: Matrix4 }[] = [];
+  for (const { mesh } of drawn) {
+    if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+    const box = mesh.geometry.boundingBox;
+    if (!box || box.isEmpty()) continue;
+    const count = mesh instanceof InstancedMesh ? mesh.count : 1;
+    for (let k = 0; k < count; k += 1) {
+      const frame = mesh.matrixWorld.clone();
+      if (mesh instanceof InstancedMesh) frame.multiply(mesh.getMatrixAt(k, instance));
+      parts.push({ box, toLocal: frame.invert() });
+    }
+  }
+  const sightline = new Ray();
+  const local = new Ray();
+  const head = new Vector3();
+  const hides = (camera: Vector3, player: Vector3): boolean => {
+    upFor(player.x, player.y, player.z, head);
+    sightline.origin.copy(player).addScaledVector(head, KID_HEAD_HEIGHT);
+    sightline.direction.subVectors(camera, sightline.origin).normalize();
+    for (const part of parts) {
+      if (local.copy(sightline).applyMatrix4(part.toLocal).intersectsBox(part.box)) return true;
+    }
+    return false;
+  };
+
   const glass = new GlassFade(root);
   return {
     x,
@@ -163,6 +198,7 @@ export function buildingOccluder(root: Object3D): SightlineOccluder | null {
     halfHeight,
     radius,
     setFade: (alpha: number) => glass.set(alpha),
+    hides,
     // Its faded programs are warmed with the statue's (`FoliageFade.fadedVariant`).
     root,
   };
