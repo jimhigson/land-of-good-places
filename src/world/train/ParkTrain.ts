@@ -37,6 +37,7 @@ import { CARRIAGE_BODY_HALF_WIDTH } from './trainDimensions';
 import { carPieces, highestTop, widestHalf } from './trainBodies';
 import { playChuff, playStationBell, playTrainWhistle, setTrainAudioCarry } from './trainSounds';
 import { setTrainService, type TrainPassenger, type TrainService, type TrainStop } from './service';
+import type { PlatformWait, PlatformWaitRide } from '../platformWait';
 
 /**
  * The park train.
@@ -290,8 +291,18 @@ export class ParkTrain implements GameSystem, TrainService {
   /** This frame's game clock, kept so {@link requestBoard} can stamp a boarding from outside the frame. */
   private boardedAtElapsed = 0;
   /** Allocated once each: an action list is immutable and is rebuilt every frame otherwise. */
-  private getOnAction: readonly ZoneAction[] | null = null;
   private getOffAction: readonly ZoneAction[] | null = null;
+  /**
+   * Boarding by standing on a platform (Jim, 17 Dec 2026: *"just entering the
+   * platform should be enough"*, *"no explicit ride button"*). Given by
+   * `World`, which owns the camera and the labels; `null` until then.
+   */
+  platformWait: PlatformWait | null = null;
+  /** What this train answers {@link platformWait} each frame. */
+  private readonly platformRide: PlatformWaitRide = {
+    onPlatform: (player) => this.stations.some((station) => standsOn(station, player)),
+    tryBoard: () => this.requestBoard(),
+  };
   /** Set on alighting; cleared when the train pulls out, so you get a moment. */
   private boardingLocked = false;
 
@@ -675,8 +686,8 @@ export class ParkTrain implements GameSystem, TrainService {
   /**
    * One zone per platform, each offering whatever the train can do for you
    * *right now* — which is the whole reason {@link InteractZone.actions} is a
-   * function. Standing at Bluebell Halt with the train at Sunny Side offers
-   * nothing; the moment it pulls in, "Get on" appears over it.
+   * function. Only ever "Get off", while she rides and it stands at a
+   * platform: getting on is standing on the platform ({@link platformWait}).
    */
   interactZones(): InteractZone[] {
     return this.stations.map((station, index) => ({
@@ -697,54 +708,45 @@ export class ParkTrain implements GameSystem, TrainService {
     });
   }
 
-  /** "Get on" / "Get off" / nothing, for the platform at `index`. */
+  /** "Get off" or nothing, for the platform at `index`. Nothing to press to get on (Jim, 17 Dec 2026). */
   private stationActions(index: number): readonly ZoneAction[] {
     // Only ever the platform she is actually standing at: the train cannot be
     // in two places, and neither can she.
     if (this.stoppedStop !== index) return NO_ACTIONS;
 
-    if (this.playerRiding) {
-      return this.getOffAction ?? (this.getOffAction = [
-        { id: PRIMARY_ACTION, label: 'Get off', glyph: '👋', run: () => this.requestAlight() },
-      ]);
-    }
-
-    const seat = this.seats[PLAYER_SEAT];
-    if (this.boardingLocked || !seat || seat.taken !== null) return NO_ACTIONS;
-    return this.getOnAction ?? (this.getOnAction = [
-      { id: PRIMARY_ACTION, label: 'Get on', glyph: '🚂', run: () => this.requestBoard() },
+    if (!this.playerRiding) return NO_ACTIONS;
+    return this.getOffAction ?? (this.getOffAction = [
+      { id: PRIMARY_ACTION, label: 'Get off', glyph: '👋', run: () => this.requestAlight() },
     ]);
   }
 
   /**
-   * "Get on, please."
-   *
-   * The chip's own commit walks her onto the platform first when she pressed it
-   * from across the park, so by the time this runs she is standing on it — but
-   * the train may have pulled out while she walked, which is why every gate is
-   * re-checked here rather than trusted from when the chip was drawn.
+   * "Get on, please" — asked every frame she waits on a platform
+   * ({@link platformWait}), and true once she is aboard. Every gate is checked
+   * here: the train is standing at the platform she is on, her seat is free,
+   * and she has not just got off it (`boardingLocked`, until it pulls out).
    */
-  requestBoard(): void {
+  requestBoard(): boolean {
     const player = this.player;
     const seat = this.seats[PLAYER_SEAT];
-    if (!player || !seat) return;
-    if (this.stoppedStop === null || this.boardingLocked || seat.taken !== null) return;
-    if (player.riding) return; // already on a slide, or in the lift
+    if (!player || !seat) return false;
+    if (this.stoppedStop === null || this.boardingLocked || seat.taken !== null) return false;
+    if (player.riding) return false; // already on a slide, or in the lift
 
     const station = this.stations[this.stoppedStop];
-    if (!station || !station.covers(player.position.x, player.position.z)) return;
+    if (!station || !standsOn(station, player)) return false;
 
     seat.taken = 'player';
     this.playerRiding = true;
     this.playerBoardedAt = this.boardedAtElapsed;
     player.beginRide(this.holder);
     playStationBell();
-    // Still inside the "Get on" press, which is the point: this is where the
-    // phone-tilt look takes "straight ahead" from where she is actually facing,
-    // and where iOS is asked for the sensors — a prompt it will only show from
-    // inside a gesture. Does nothing on desktop.
+    // Where the phone-tilt look takes "straight ahead" from where she is
+    // actually facing. The sensor permission is asked on the session's first
+    // gesture, not here (`RideCamera.board`). Does nothing on desktop.
     this.rideView?.board();
     this.onRideChange?.(true);
+    return true;
   }
 
   /**
@@ -803,6 +805,7 @@ export class ParkTrain implements GameSystem, TrainService {
 
     this.drive(dt);
     this.placeCars();
+    this.platformWait?.update(this.platformRide);
     this.updateRider(context);
     this.updateEffects(context);
   }
@@ -868,6 +871,7 @@ export class ParkTrain implements GameSystem, TrainService {
 
   dispose(): void {
     setTrainService(null);
+    this.platformWait?.dispose();
     this.forgetBridgeLevels();
     this.track.dispose();
     this.puffs.dispose();
@@ -1267,3 +1271,11 @@ export class ParkTrain implements GameSystem, TrainService {
   }
 }
 
+/** How far her feet may be off a platform's deck and still be standing on it, metres. */
+const ON_DECK = 0.5;
+
+/** Is she standing on this platform's deck? */
+function standsOn(station: Station, player: Player): boolean {
+  const { x, y, z } = player.position;
+  return station.covers(x, z) && Math.abs(y - station.surfaceYAt(x, z)) <= ON_DECK;
+}
