@@ -992,6 +992,7 @@ export class Game {
       this.selection,
       () => this.cameraOverride ?? this.camera.camera,
       () => this.player.riding,
+      this.player,
     );
     this.addSystem(this.actionChips);
     // The chips are the call to action, one label among the park's labels —

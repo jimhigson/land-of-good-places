@@ -223,7 +223,7 @@ const selection = new Selection(player, camera, canvas, {
   flash: () => {},
 });
 const uiRoot = document.createElement('div') as unknown as HTMLElement;
-const chips = new ActionChips(uiRoot, selection, () => camera.camera, () => player.riding);
+const chips = new ActionChips(uiRoot, selection, () => camera.camera, () => player.riding, player);
 world.labels.add(chips);
 const chipRoot = (uiRoot as unknown as { children: { dataset: Record<string, string>; style: Record<string, string> }[] })
   .children[0];
