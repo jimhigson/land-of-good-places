@@ -62,6 +62,9 @@ glowing windows, brown boarded door, white ghost with ink eyes.
   Link: `http://127.0.0.1:7517/spawn?pos=-34.22,8.22&facing=225&seed=4`
   (my vite on 7517, left running for Jim). Screenshots in the agent scratchpad
   `spooky-shots/` (s4-game, s4-map, s4-view, s4-top, house-vs-map-icon).
+- Gate (coordinator, 17 Dec): targeted local checks only, CI is the full gate.
+  All exit 0: tsc --noEmit, typecheck:test, check:assets, check:stall-shape,
+  check:boot-chunk, check:park-map, vitest seed-4 (133 tests). Reported.
 - Observation, not acted on: the paving spur ends at the doormat, ~2 m of
   lawn short of the drawn door (top-down shot s4-top.png).
 - Scratch render of the model: workbench render script in the agent scratchpad
