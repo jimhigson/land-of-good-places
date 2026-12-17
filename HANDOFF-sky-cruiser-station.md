@@ -348,7 +348,10 @@ Design:
 - Known look issue: approach paving is 3.4 m wide its whole length (one edge = one width) and
   the planner checks the walk at her radius only — booths/buildings under the wider paving are
   caught only by acceptance (noDrawnPavingUnderASolid), at the cost of a restart.
-- NOW: scratch/rework-shots.mjs on 7843 -> shots/rework/ (log scratchpad/rework-shots.log);
+- Shots DONE and sent to main (shots/rework/: 2, 3, 5, 5b, 6, 7, 7b, 8; 3b blank, camera inside
+  something). scratch/rework-shots.mjs + scratch/gate-shots.mjs. Link sent:
+  http://127.0.0.1:7843/spawn?pos=-2.07,-51.44&facing=70&seed=5 (end of the ride's path).
+- NOW: checks; was scratch/rework-shots.mjs on 7843 -> shots/rework/ (log scratchpad/rework-shots.log);
   scratch/cars.mts updated for two platforms + gate; check chain
   scratchpad/cruiser-checks.sh (cars, exits, cruiser-clearance, solids, coplanar, collider-fit,
   ride-camera, crowd, vitest seed-5) queued under check.lock -> scratchpad/cruiser-checks/summary.txt.
