@@ -57,6 +57,9 @@ everything solid.
    preview `/spawn?pos=..&facing=..&seed=8`, screenshot -> main.
    - 17 Dec 01:40: queued as `scratchpad/cruiser-seed8.sh` under the lock (lockf PID 77607,
      log `scratchpad/solve8.log`). Kill by PID if restarts keep refusing for a cruiser reason.
+   - SWITCHED TO SEED 5 before it started (same script, same log name): 5 is
+     `CANONICAL_PARK_SEED`, so `pnpm run check` (which runs on the canonical park) and a
+     localhost root with no `?seed=` both exercise the station. Pin links `&seed=5`.
    - The booth is now the modelled ticket kiosk (`cruiserTicketBoothProp` in
      `minigames/stalls.ts`), and her pets ride up the stairs in her backpack.
 7b. [ ] PREVIEW IS GATED: ci.yml's PR preview `needs: [parks]` (every park accepted), so
