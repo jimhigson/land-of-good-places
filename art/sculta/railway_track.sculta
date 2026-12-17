@@ -1,0 +1,71 @@
+# The park railway's track pieces, in Sculta-Pipe (sculta-3d 0.4.7).
+#
+# Jim, 17 Dec 2026: "the train tracks don't actually look much like train
+# tracks - they need two metal rails, with wooden sleepers, sitting on a raised
+# bed made from grey stones", and "use our new modelling software pls to make
+# assets here".
+#
+# Not run on its own. `scripts/build-railway-track.mts` writes
+# `railway_track_constants.sculta` from the game's own numbers
+# (`src/world/train/trackDimensions.ts`), puts it in front of this file and runs:
+#
+#   pnpm dlx sculta-3d@0.4.7 eval --strict --scene --out src/art/assets/railwayTrack.glb
+#
+# These are kit pieces, not a track: `src/world/train/track.ts` lays them along
+# the loop, the sleepers and stones as instances and the rail and the bed bent
+# along the curve, one bay after another. So every piece has the frame the game
+# lays it in:
+#
+# - x across the track, from its centre line (a rail: from the rail's own middle);
+# - up from the ground under the centre line (a rail: down from its head);
+# - along the track, the game's +Z. A bent piece (rail, bed) runs one unit along
+#   it, and the game stretches each to its bay. Sculta is Z-up and the .glb is
+#   Y-up ([x, z, -y]), so "along" is written here as -Y: an extrusion 0..1 turned
+#   a quarter turn about x lands on 0..1 along the game's +Z.
+#
+# Every number the train, the sleepers' spacing or the bed's footprint cares
+# about comes from the constants file; the numbers here are only the pieces'
+# own looks.
+
+# ---- a bent piece: a 2D section (x across, y up) run one unit along ---------
+def along(section) = extrude2d(section, 0, 1) | rot(90, 0, 0)
+
+# ---- the rail: a chunky toy rail, head on a web on a foot -------------------
+# Its head's top is at 0 and its foot's underside at -RAIL_DEPTH. Two parts, so
+# the running head can be polished steel and the rest iron.
+HEAD_W = 0.066      # the head, across
+HEAD_T = 0.03       # and deep
+HEAD_R = 0.014      # its top corners, rounded
+WEB_W = 0.03        # the web, across
+FOOT_W = 0.11       # the foot, across
+FOOT_T = 0.02       # and deep
+def corner(cx, a0) = [(cx + HEAD_R * cos((a0 + 30 * i) * pi / 180), -HEAD_R + HEAD_R * sin((a0 + 30 * i) * pi / 180)) for i in range(4)]
+_head = [(HEAD_W / 2, -HEAD_T)] + corner(HEAD_W / 2 - HEAD_R, 0) + corner(HEAD_R - HEAD_W / 2, 90) + [(-HEAD_W / 2, -HEAD_T)]
+# The web reaches 4 mm up into the head, so the two never share a face.
+_web_top = -HEAD_T + 0.004
+_foot = [(-FOOT_W / 2, -RAIL_DEPTH), (FOOT_W / 2, -RAIL_DEPTH), (FOOT_W / 2, -RAIL_DEPTH + FOOT_T), (WEB_W / 2, -RAIL_DEPTH + FOOT_T + 0.008), (WEB_W / 2, _web_top), (-WEB_W / 2, _web_top), (-WEB_W / 2, -RAIL_DEPTH + FOOT_T + 0.008), (-FOOT_W / 2, -RAIL_DEPTH + FOOT_T)]
+
+# ---- the bed: stones heaped under the sleepers, sloping down to the ground ---
+# Its flat top at BALLAST_TOP out to the shoulders, then down to the ground at
+# BALLAST_HALF_WIDTH, BALLAST_TOE_SINK under it. The game lays the toe on the
+# ground under it (everything at or below 0 here), and the rest in the track's
+# frame.
+_bed = [(-BALLAST_HALF_WIDTH, -BALLAST_TOE_SINK), (BALLAST_HALF_WIDTH, -BALLAST_TOE_SINK), (BALLAST_SHOULDER, BALLAST_TOP), (-BALLAST_SHOULDER, BALLAST_TOP)]
+
+# ---- a sleeper: a chunky timber, its top at 0, its edges softened ------------
+_sleeper = box(SLEEPER_LENGTH, SLEEPER_WIDTH, SLEEPER_THICKNESS, at=(0, 0, -SLEEPER_THICKNESS / 2)) | bevel(vertical, 0.02, segs=1) | bevel(top_rim, 0.014, segs=1)
+
+# ---- two stones, to scatter over the bed -------------------------------------
+# Chunky faceted pebbles, about a hand across. The game turns, sizes and tints
+# each one, so two shapes are plenty.
+STONE = 0.05        # a stone's half-size
+_stone_a = icosphere(STONE, subdiv=0) | scale(1.15, 1, 0.72)
+_stone_b = cyl(STONE, STONE * 1.2, segs=5) | bevel(top_rim, STONE * 0.4, segs=1) | bevel(bottom_rim, STONE * 0.3, segs=1) | align(z, center, 0)
+
+# ---- the parts the game loads, by name -------------------------------------
+rail_head = along(_head) | mat("rail_head", color=STEEL) | smooth(35)
+rail_foot = along(_foot) | mat("rail_foot", color=IRON) | flat()
+ballast = along(_bed) | mat("ballast", color=GREY_DEEP) | flat()
+sleeper = _sleeper | mat("sleeper", color=WOOD) | flat()
+stone_a = _stone_a | mat("stone_a", color=GREY) | flat()
+stone_b = _stone_b | mat("stone_b", color=GREY) | flat()
