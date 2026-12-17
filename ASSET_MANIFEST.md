@@ -187,6 +187,7 @@ question asked is whether the bytes still match.
 | `arcade.glb` | `pnpm run blend:arcade` | 167 KB | the video game arcade's exterior (#791), a giant walk-in arcade cabinet — 28 nodes, 6 026 triangles |
 | `arcadeRoom.glb` | `pnpm run blend:arcade` | 256 KB | the arcade's room and its four cabinet models, Keeb-Kerb's included (#791) — 55 nodes, 7 488 triangles |
 | `cruiserCar.glb` | `node … scripts/build-cruiser-car.mts` (Sculta, not Blender) | 78 KB | the Sky Cruiser's car (#49) — 4 nodes, 3 274 triangles |
+| `railwayTrack.glb` | `node … scripts/build-railway-track.mts` (Sculta) | 15 KB | the park railway's track pieces (#51): rail head and foot, a length of the stone bed, a sleeper, two stones — 6 nodes, 192 triangles |
 
 **Two shapes of kit, and the difference matters.** Some are *models* a placer
 puts down whole (the castle's furniture, the hotel's fittings); some are **kits
@@ -1136,3 +1137,48 @@ Measured on the `.glb`: board 4.40 × 1.90 m, from 1.60 m to 3.50 m. The sign
 reaches 2.80 m either side of its middle and 0.30 m in front of and behind
 it. The bar is at 3.76 m, the knobs top out at 4.58 m, and the rainbow and
 its bulbs at 5.28 m.
+
+### 51 — The park railway's track, its pieces modelled in Sculta (`src/world/train/track.ts`)
+
+Jim, 17 Dec 2026: *"the train tracks don't actually look much like train
+tracks - they need two metal rails, with wooden sleepers, sitting on a raised
+bed made from grey stones"*, and *"use our new modelling software pls to make
+assets here"*. Sculta as for #49: `sculta-3d@0.4.7` through `pnpm dlx`, never
+a dependency.
+
+- `art/sculta/railway_track.sculta` is the source. **A kit, not a track**:
+  six pieces in the frame `track.ts` lays them in (x across the centre line,
+  up from the ground under it, +Z along), which it bends along the loop or
+  instances per bay.
+- `art/sculta/railway_track_constants.sculta` is **generated** from
+  `src/world/train/trackDimensions.ts`, the one owner of the track's sizes (the
+  rail head at `RAIL_HEIGHT`, where the train's wheels are drawn; the sleeper;
+  the bed's top, shoulders and toes) and from `PALETTE`/`ART` for the studio
+  colours.
+- `node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs
+  scripts/build-railway-track.mts` writes the constants, runs Sculta
+  `--strict`, **measures the `.glb`** (the rail's head at 0 and foot at
+  `-RAIL_DEPTH`; the sleeper's top at 0 and its size; the bed's shoulders,
+  the stones between the sleepers at `BALLAST_TOP`, and nothing but its toes
+  at or under the ground; the bent pieces one unit long; the stones centred)
+  and only then packs `src/art/assets/railwayTrackGlb.ts`.
+- Pieces: `rail_head` (polished, `ART.castleSteel`) and `rail_foot` (web and
+  foot, `ART.castleIron`), bent along the loop bay by bay, both rails one mesh
+  with vertex colours; `ballast`, the bed's section, bent the same way, its
+  toes (every vertex at or under 0) laid on the ground in their own column so
+  the sides meet it on a hillside; `sleeper`, one `InstancedMesh`, its wood
+  UVs projected in code (Sculta writes none); `stone_a`/`stone_b`, scattered
+  over the bed's sides, shoulders and between the sleepers, two
+  `InstancedMesh`es. The bed's small gravel is a canvas texture,
+  `ballastTexture`. Five draw calls for the whole loop.
+- **Everything is laid in the carriage's frame** (`rideFrame`: the centre-line
+  ground, the planet's up, the heading), so the rail heads are where the
+  wheels are. The train is not raised.
+- **The bed is solid as drawn** (`physics.solid(bed, 'mesh', 'railway
+  ballast')`): she stands on the stones between the rails 0.075 m up and on
+  the shoulders 0.095 m up. Rails and sleepers are not solids.
+
+Measured on the `.glb`: rail 0.11 m across the foot, 0.075 m deep; sleeper
+1.50 × 0.22 × 0.08 m; bed 2.10 m across at its toes, its shoulders 0.095 m up
+out to ±0.86 m, the stones between the sleepers at 0.075 m; stones about
+0.10 × 0.06 m before each is sized ×0.9–1.7.
