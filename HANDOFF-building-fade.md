@@ -37,6 +37,14 @@ Branch `fix/building-occlusion-fade`, worktree `.claude/worktrees/building-fade`
 - check:flat-primitives flagged `top - ground`: marked flat-ok (the capsule is
   world-y upright by FoliageFade's contract); wall filter now uses altitude().
 
+- Rail Race agent's finding: the capsule faded their station tower with her
+  10 m away in plain view. Fixed with an optional `SightlineOccluder.hides()`
+  (FoliageFade asks it after the capsule); buildingOccluder tests her head ->
+  camera line against the drawn triangles (tallest first; cached until she or
+  the camera moves 0.1 m). Part boxes were tried and fail: a batch's box is the
+  whole building. Seed 5: six capsule-only fades now solid, all confirmed in
+  plain view by screenshot (spot-*.png in scratchpad/building-fade).
+
 ## State
 
 - Done: glassFade.ts (statue uses it), buildingOccluder.ts, Game.ts wiring,
@@ -50,6 +58,7 @@ Branch `fix/building-occlusion-fade`, worktree `.claude/worktrees/building-fade`
   `lockf scratchpad/check.lock` (coordinator's order).
 - Headless swiftshader here shows only blue sky for the preview AND for the
   live site (control), so a blank shot is the machine, not the PR.
+- Check + procgen on b6aa0f1a6 queued under the shared lock.
 - Left: confirm check exit 0, load the preview at
   `/spawn?seed=5&pos=14.1,-35.2&facing=45` (behind the hotel), screenshot,
   report.
