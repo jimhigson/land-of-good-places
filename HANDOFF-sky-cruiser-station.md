@@ -124,6 +124,16 @@ everything solid.
    - Red proof of the walk clause (`MUTATE=walk-through-booth ONLY=boards` accept-on-file.mts
      on seed5-r6.json: booth (-15.7,-39.4), station middle (-17.1,-28.0)): BLOCKED at
      (-14.4,-38.1) (stall booth), 137 samples; unmutated: clear, 86 samples, first step 0.25 m.
+   - 10:59 **seed 5 accepted at restart 2** (143 measures), committed 4a0e24b59. On it: station
+     (-1.96,-30.96) mirrored, booth (7.6,-22.6), stand (9.8,-20.4), foot (2.84,-32.04).
+     ride-harness: walk legs 0/65 blocked at 0.37 and 0.62, NPC lap after idle, she climbs
+     to 3.01, rides, walks down to the foot. climb.mts: ON THE DECK 3.01 m; control 0.01.
+   - Dev server: vite on 127.0.0.1:7843 (--strictPort), listener PID 68137 — LEFT RUNNING
+     for Jim per the coordinator. Shots in scratchpad/shots/: foot-0 (station), board-2 /
+     climb-0 / climb-1 / climb-2 (round the booth, up the stairs, first-person ride),
+     follow-1 (NPC cart with riders leaving the deck).
+   - Gate (check, then test:procgen) queued on check.lock: lockf PID 62654 → scratchpad
+     cruiser-check.log / cruiser-procgen.log, exits in cruiser-gate.log.
 8. [ ] NO full re-solve on this branch (main, 17 Dec): all 16 get re-solved once on a
    combined branch after Jim approves the layout changes. CI red on other seeds is expected.
 9. [ ] final report
