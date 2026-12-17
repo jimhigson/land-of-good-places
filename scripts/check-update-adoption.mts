@@ -134,11 +134,14 @@ const HELD_FOR_MS = 2_000;
  * 111-entry manifest, behind some thirty files that change on every deploy —
  * about 3 MB, the parks and the big lazy chunks, all carrying `APP_VERSION`.
  * So the held request arrives only once all of those have been fetched and
- * written, one after another. On an idle Mac that is under a second; on a
- * loaded runner it is not, and on PR #936's efdf3cc the check asked "did it
- * arrive?" a fixed `HELD_FOR_MS` after the gate went up, found the install
- * still on its way there (`installing=true`, no request yet), and failed —
- * flakily, about one run in seven hundred.
+ * written, one after another: measured 17 Dec 2026 on an idle Mac, 100–170 ms
+ * after the reload, behind 32 other requests. On a loaded runner it can be
+ * seconds, and on PR #936's efdf3cc the check asked "did it arrive?" a fixed
+ * `HELD_FOR_MS` after the gate went up, found the install still on its way
+ * there (`installing=true`, no request yet), and failed — once in some seven
+ * hundred Chromium runs. Delaying every other `/assets/` answer by 150 ms
+ * (held request at ~4.3 s) reproduces that failure every time; with this wait
+ * it passes, and holding a path nothing requests still fails here.
  *
  * Waiting for the request itself is also the honest order: the key press
  * below is meant to land *during a held download*, and before this it could
