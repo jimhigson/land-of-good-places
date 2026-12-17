@@ -2779,16 +2779,13 @@ if (inPart('line')) {
   // never left the platform with her aboard, and she could not get off.
   {
     const before = parade.lineNow().out;
+    // She steps onto a platform and the train takes her when it comes in
+    // (`PlatformWait`): there is no chip to press any more.
+    const platform = train.interactZones()[0];
+    if (platform) teleportToStand(platform);
     let boarded = false;
-    play(200, STILL_INPUT, 1 / 30, () => {
-      const zone = train.interactZones().find((z) => z.actions?.().some((action) => action.label === 'Get on'));
-      if (!zone) return false;
-      teleportToStand(zone);
-      play(0.5, STILL_INPUT, 1 / 30);
-      zone.actions?.().find((action) => action.label === 'Get on')?.run();
-      return (boarded = player.riding);
-    });
-    if (!boarded) say(false, 'the ride: the train never stood at a platform she could board in 200 s');
+    if (platform) play(240, STILL_INPUT, 1 / 30, () => (boarded = player.riding));
+    if (!boarded) say(false, 'the ride: the train never took her from the platform she stood on in 240 s');
     else {
       play(0.5, STILL_INPUT, 1 / 30);
       const aboard = parade.lineNow();
