@@ -86,6 +86,16 @@ everything solid.
      loop (restart 1, 2, ...); watch whether it repeats.
    - 09:36: build:parks seed 5 queued again (lockf 14216, log solve8.log), gate chain
      re-armed (PID 14256, cruiser-gate.log).
+   - 09:50-10:10: plot slack 1.5 m + 9 offsets (7e29b4b18); posts sunk 10 cm (coplanar pair
+     only visible once the station is turned/leant — `scratch/coplanar-posed.mts`,
+     `coplanar-poses.mts`: 0 pairs over 40 poses); her walk legs committed as `walkable`
+     claims before the world phase (e72d368da) — a fairy-light pole stood on the detour.
+   - Verified on a hydrated seed 5 r0 file (`scratchpad/seed5-r0.json`, via
+     `--import ./scratch/offer-park.mts` + `LGP_OFFER_FILE`): `scratch/ride-harness.mts` —
+     NPC lap after 7 s idle, she walks round the booth and up (3.09 m), waits for the cart,
+     rides, walks down to the foot (0.01 above ground). Control (booth middle) blocked.
+   - The cruiser solve is the bottleneck: loops from the plot often miss the castle
+     (decision-zero redraws). 10:12: build:parks seed 5 queued (lockf 33445), gate chain 33472.
 8. [ ] NO full re-solve on this branch (main, 17 Dec): all 16 get re-solved once on a
    combined branch after Jim approves the layout changes. CI red on other seeds is expected.
 9. [ ] final report
