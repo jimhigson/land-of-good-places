@@ -11,8 +11,6 @@ import { LIBRARY_BOUNDING_RADIUS, LIBRARY_FOOTPRINT_RADIUS, LIBRARY_STEPS_FRONT_
 import { ARCADE_BOUNDING_RADIUS, ARCADE_FOOTPRINT_RADIUS } from './arcade/dimensions';
 import { ARCADE_DOOR_LEAVES_Z, ARCADE_FRAME_FRONT_Z } from './arcade/layout';
 import {
-  BOOTH_NEAR_STATION,
-  RAIL_RACE_BOOTH_FOOTPRINT_RADIUS,
   RAIL_RACE_STATION_PLOT_ID,
   STATION_BAND_MAX,
   STATION_BOUNDING_RADIUS,
@@ -116,8 +114,8 @@ export const PARK_SEED = generationSeed(PARK_SEED_ASKED, PARK_RESTART);
  * 6: the ball pit grew from 6 m to 8 (#906): a bigger plot further from the
  * castle, on level enough lawn (`ManifestEntry.level`).
  *
- * 7: the Rail Race station's plot, and its booth squarely in front of the
- * stairs (`near.inwardWithin`).
+ * 7: the Rail Race station's plot, and no Rail Race booth — the ride prompt
+ * is on the station's platform.
  */
 export const LAYOUT_VERSION = 7;
 
@@ -141,19 +139,8 @@ export interface ManifestEntry {
    * relations exist precisely to put things deliberately close (the slide
    * flies over the ground between building and pit), so the manifest's own
    * min is the whole rule for that one pair.
-   *
-   * `inwardWithin`, in degrees, also fixes *which side* of the target: this
-   * entry stands within that many degrees of the target's inward normal
-   * (`boundary.ts`'s `edgeInwardAt` — away from the nearest edge, into the
-   * park). The Rail Race booth is the user (Jim, 16 Dec 2026: *"with the
-   * entrance stall at the bottom of the stairs"*): its station's stairs open
-   * along that normal, so this is what puts the booth in front of the first
-   * step rather than beside the tower. No edge-distance band can say it — the
-   * station's own distance from the edge and the ring's width both vary, so a
-   * band loose enough to always be satisfiable lets the booth round the side.
-   * Candidates are drawn inside the arc, and every candidate is held to it.
    */
-  readonly near?: { readonly id: string; readonly min: number; readonly max: number; readonly inwardWithin?: number };
+  readonly near?: { readonly id: string; readonly min: number; readonly max: number };
   /**
    * **A plot sunk into the lawn, square to the planet** — the ball pit (#906):
    * its floor `under` metres below the grass at its middle and its kerb `over`
@@ -456,16 +443,9 @@ const AUTHORED_MANIFEST: readonly ManifestEntry[] = [
     band: { min: 13, max: STATION_BAND_MAX },
     nearEdge: STATION_NEAR_EDGE,
   },
-  // stall.railRacer boards the ride, squarely in front of the station's first
-  // step: near the station, on its inward normal (`near.inwardWithin`).
-  {
-    id: 'stall.railRacer',
-    cameraFacing: true,
-    footprint: { kind: 'circle', radius: RAIL_RACE_BOOTH_FOOTPRINT_RADIUS },
-    boundingRadius: 3.4,
-    band: { min: 13, max: 110 },
-    near: { id: RAIL_RACE_STATION_PLOT_ID, ...BOOTH_NEAR_STATION },
-  },
+  // No booth (Jim, 17 Dec 2026: "just walking up the steps and onto the
+  // platform should provide a 'ride it' option"): she climbs the station and
+  // the ride prompt is on its platform (`RailRace.interactZones`).
   {
     id: 'stall.spookyHouse',
     cameraFacing: true,

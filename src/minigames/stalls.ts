@@ -60,36 +60,13 @@ function stallsNow(): readonly StallDefinition[] {
     ...STALL_PLACEMENTS.skyCruiser,
   },
   {
-    id: 'railRacer',
-    // The id stays `railRacer` — it is a save key — but the booth advertises
-    // the ride it actually boards: "The Rail Race!", which says there is
-    // somebody to beat, the whole point of it.
-    title: 'The Rail Race!',
-    glyph: '🎢',
-    accent: PALETTE.markerPink,
-    stripe: PALETTE.buildingWall,
-    // On the lawn just off the north-east kerb of the fountain plaza: a few
-    // seconds' walk from where the game starts you, clear of every anchor plot,
-    // clear of the hand-authored wall runs, and — checked in the running game —
-    // with no scattered tree or bush within four metres.
-    ...STALL_PLACEMENTS.railRacer,
-    // A shade east of +Z: the counter, the awning stripes and the sign all face
-    // the default camera, and the stand point in front of it sits between the
-    // booth and the plaza, so walking up is a straight line from the fountain.
-    //
-    // No `create`: this booth boards a real ride in the real park rather than
-    // opening a mini-game world. `Game.boardRide` routes it to
-    // `world.railRace.requestBoard()` — see `MiniGameHost.checkStalls`, which
-    // offers every stall to `boardRide` before it opens anything.
-  },
-  {
     id: 'spookyHouse',
     title: 'The Spooky House',
     glyph: '👻',
     accent: PALETTE.markerLilac,
     stripe: PALETTE.markerMint,
     // A short walk north-east of the fountain plaza, clear of every anchor
-    // plot, the Rail Racer stall and every hand-authored wall run in
+    // plot and every hand-authored wall run in
     // `Scenery.ts` by several metres. The scenery scatter is seeded (see
     // `Scenery.ts`), not something a builder can predict by eye from the
     // coordinate tables alone — an earlier choice out on the open lawn at

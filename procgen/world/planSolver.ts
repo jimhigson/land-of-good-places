@@ -87,6 +87,7 @@ import type { PlanSolverRun } from '../../src/world/prebuilt/solverPort';
 import { type ParkFile } from '../../src/world/prebuilt/parkFile';
 import { encodeParkFile } from './parkFileWriter';
 import type { WorldDecisions } from '../../src/world/worldPhase';
+import { RAIL_RACE_STATION_PLOT_ID } from '../../src/world/railRace/stationPlot';
 
 
 /**
@@ -578,7 +579,7 @@ function builders(): readonly FeatureBuilder[] {
         return refusal(
           `rail race: no lane rotation leaves every duck bar a legal slot on the ${ring.length.toFixed(1)} m ` +
             `ring with the arch at ${ring.startDistance.toFixed(2)} m (station ${attempt})`,
-          { consumed: ring.archDecidedBy, ...plotAt('stall.railRacer') },
+          { consumed: ring.archDecidedBy, ...plotAt(RAIL_RACE_STATION_PLOT_ID) },
         );
       }
     },
