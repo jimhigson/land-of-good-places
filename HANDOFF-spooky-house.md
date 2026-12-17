@@ -71,7 +71,9 @@ glowing windows, brown boarded door, white ghost with ink eyes.
   ghost outside the door allowance. Fix: `SPOOKY_HOUSE_PORCH_FRONT` (4.1) is
   `pavedTo`; hood placed from it; ghost scale 1.2, moved to x 2.75 (build
   asserts it stays SPUR_PAVED_REACH + 0.15 off the door's axis; proved red).
-  Seed 4 re-validating / re-solving under park-solve.lock (log
-  scratchpad/park4-porch.log). Top-down: spooky-shots/s4-top-apron.png.
+  Seed 4 re-validated under park-solve.lock: ACCEPTED as checked in (restart
+  16, 143 measures), nothing to commit. Targeted checks all exit 0, seed-4
+  vitest 133 passed (door-stall.spookyHouse allowance 3.35 m2 counted).
+  Top-down: spooky-shots/s4-top-apron.png; spawn: spooky-shots/s4b-game.png.
 - Scratch render of the model: workbench render script in the agent scratchpad
   (not committed).
