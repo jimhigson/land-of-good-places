@@ -2360,7 +2360,8 @@ export class NavGrid {
    * A step joins two levels whose heights along up are within the character
    * controller's step ({@link MAX_STEP}); a diagonal also needs somewhere to
    * stand, within a step, in both cells whose corner it cuts — or in neither,
-   * when her body fits at its middle ({@link diagonalClear}).
+   * when her body fits all along it ({@link stepClear}). A step to or from a
+   * node standing off its centre is asked the same.
    */
   private forEachStep(
     node: number,
@@ -2383,7 +2384,7 @@ export class NavGrid {
       // A diagonal with nowhere to stand in either cell whose corner it cuts
       // is a squeeze between two solids that meet at the corner — or a band
       // narrower than a cell running across it at a slant (the turn on a
-      // stair landing). Which, the world is asked ({@link diagonalClear}).
+      // stair landing). Which, the world is asked ({@link stepClear}).
       let squeeze = false;
       if (i >= 4) {
         const across = this.hasLevelNear(cz * this.cells + nx, up);
@@ -2398,8 +2399,9 @@ export class NavGrid {
       const to = this.levelStart[neighbourCell + 1] ?? 0;
       for (let neighbour = from; neighbour < to; neighbour += 1) {
         if (Math.abs((this.nodeUp[neighbour] ?? 0) - up) > MAX_STEP) continue;
-        if (squeeze && !this.diagonalClear(node, neighbour)) continue;
-        visit(neighbour, this.nodeSample[neighbour] === 0 && !squeeze ? step : step * PARTIAL_COST, 0);
+        const partial = this.nodeSample[node] !== 0 || this.nodeSample[neighbour] !== 0;
+        if ((squeeze || partial) && !this.stepClear(node, neighbour)) continue;
+        visit(neighbour, partial || squeeze ? step * PARTIAL_COST : step, 0);
       }
     }
 
@@ -2409,20 +2411,25 @@ export class NavGrid {
     }
   }
 
-  /** {@link diagonalClear}'s answers for this lattice, by the pair of nodes. */
+  /** {@link stepClear}'s answers for this lattice, by the pair of nodes. */
   private squeezes = new Map<number, boolean>();
   private squeezesFor = -1;
 
   /**
-   * **Does her body fit half way between two diagonal neighbours** whose
-   * corner cells have nowhere to stand? Asked of the world itself, at the
-   * middle of the two nodes' stand points, on their level: every piece round
-   * it measured as the lattice measures a cell ({@link pieceDistance}), from
-   * a step over her feet with no lift. Rare (two cells' corners shut, the
-   * diagonal across them open at both ends) and kept for the lattice's life,
-   * so the search asks the world once per such corner, ever.
+   * **Does her body fit all the way between two nodes' stand points?** Asked
+   * of a step only where the lattice's own geometry cannot answer it: either
+   * end stands off its cell's centre (a partial node), or the step is a
+   * diagonal whose two corner cells have nowhere to stand. Two centres half a
+   * metre apart, each clear, leave no room for a solid between them; two
+   * stand points a cell's width plus two offsets apart can sit either side of
+   * a thin wall — measured: the castle lobby's back wall (not drawn), a few
+   * centimetres thick, had partial nodes in front of it and behind it, and a
+   * route stepped through. So the world is asked along the segment, at
+   * points no more than half her radius apart, each measured as the lattice
+   * measures a cell ({@link pieceDistance}) on a floor between the two ends'
+   * heights. Kept for the lattice's life, so each such step is asked once.
    */
-  private diagonalClear(a: number, b: number): boolean {
+  private stepClear(a: number, b: number): boolean {
     if (this.squeezesFor !== this.generation) {
       this.squeezes.clear();
       this.squeezesFor = this.generation;
@@ -2430,15 +2437,34 @@ export class NavGrid {
     const key = a < b ? a * this.nodeCount + b : b * this.nodeCount + a;
     const known = this.squeezes.get(key);
     if (known !== undefined) return known;
-    const x = (this.nodeX(a) + this.nodeX(b)) / 2;
-    const z = (this.nodeZ(a) + this.nodeZ(b)) / 2;
-    const y = ((this.nodeHeight[a] ?? 0) + (this.nodeHeight[b] ?? 0)) / 2;
-    const shapes = RouteShapes.of(this.physics);
+    const ax = this.nodeX(a);
+    const az = this.nodeZ(a);
+    const ay = this.nodeHeight[a] ?? 0;
+    const bx = this.nodeX(b);
+    const bz = this.nodeZ(b);
+    const by = this.nodeHeight[b] ?? 0;
     const radius = this.body.radius;
+    const pieces = Math.max(2, Math.ceil(Math.hypot(bx - ax, bz - az) / (radius / 2)));
+    const shapes = RouteShapes.of(this.physics);
+    const reach = radius + Math.hypot(bx - ax, bz - az) / 2;
+    const near = _near;
+    near.length = 0;
+    const mx = (ax + bx) / 2;
+    const mz = (az + bz) / 2;
+    shapes.forEachPiece(mx - reach, mz - reach, mx + reach, mz + reach, (p) => near.push(p));
     let clear = true;
-    shapes.forEachPiece(x - radius, z - radius, x + radius, z + radius, (p) => {
-      if (clear && pieceDistance(shapes, p, x, z, y, 0, this.body) <= radius) clear = false;
-    });
+    for (let i = 1; i < pieces && clear; i += 1) {
+      const t = i / pieces;
+      const x = ax + (bx - ax) * t;
+      const z = az + (bz - az) * t;
+      const y = ay + (by - ay) * t;
+      for (const p of near) {
+        if (pieceDistance(shapes, p, x, z, y, 0, this.body) <= radius) {
+          clear = false;
+          break;
+        }
+      }
+    }
     this.squeezes.set(key, clear);
     return clear;
   }
@@ -2816,7 +2842,13 @@ export class NavGrid {
     if (startCell < 0 || this.blocked[startCell] === 1) {
       return -1;
     }
-    const endCell = this.cellAt(bx, bz);
+    // A cell her body fits only part of is never part of a chord, at either
+    // end or between: its stand point is reached by the lattice step that
+    // {@link stepClear} measured, and a chord from it could leave through the
+    // solid that shuts the rest of the cell (the rail's end on a stair
+    // landing, a thin wall the cell straddles).
+    const startNode = this.nodeNearest(startCell, aHeight);
+    if (startNode >= 0 && this.nodeSample[startNode] !== 0) return -1;
 
     // Sampled every half cell: a chord can clip the corner of a blocked
     // cell between two lattice centres, and half a cell catches it.
@@ -2833,10 +2865,7 @@ export class NavGrid {
       if (cell < 0 || this.blocked[cell] === 1) return -1;
       const node = this.nodeNearest(cell, previousHeight);
       if (node < 0) return -1;
-      // A cell her body fits only part of is stood in at its own stand
-      // point, never crossed: a chord through it can be through the solid
-      // its centre is shut by (the rail's end on a stair landing).
-      if (this.nodeSample[node] !== 0 && cell !== startCell && cell !== endCell) return -1;
+      if (this.nodeSample[node] !== 0) return -1;
       const up = this.nodeUp[node] ?? 0;
       if (Math.abs(up - previousUp) > MAX_STEP) return -1;
       previousHeight = this.nodeHeight[node] ?? 0;

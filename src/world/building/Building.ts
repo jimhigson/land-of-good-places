@@ -2997,26 +2997,50 @@ function addRideEntrances(floorGroups: readonly Group[]): void {
  * the slide, while the door holds off (`SpaceManager.holdOff`) — and then
  * nothing drawn stops her walking on into a courtyard roofed over from the
  * camera, where she cannot be seen. This wall stops her where the old engine's
- * lobby wall always did, 1.8 m in, across the doorway's width, from the
+ * lobby wall always did, {@link LOBBY_DEPTH} in, across the doorway's width, from the
  * courtyard floor to the underside of the roof deck — in the castle's own
  * leaning frame, so it stands as the facade does. Named `(not drawn)` so the
  * physics census can tell it from a drawing.
  */
 function addLobbyBackWall(physics: Physics): void {
-  const halfX = (ENTRANCE_MAX_X - ENTRANCE_MIN_X) / 2 + LOBBY_WALL_HALF;
   const halfY = (CASTLE_WALL_HEIGHT - BUILDING_SLAB) / 2;
-  const local = new Vector3((ENTRANCE_MIN_X + ENTRANCE_MAX_X) / 2, halfY, BUILDING_HALF_Z - 1.8);
-  const centre = castleToWorld(local, new Vector3());
-  // On the local up where it stands: the castle is bent onto the planet.
-  const q = castleQuaternionAt(local, new Quaternion());
-  physics.addStatic(
-    physics.R.ColliderDesc.cuboid(halfX, halfY, LOBBY_WALL_HALF)
-      .setTranslation(centre.x, centre.y, centre.z)
-      .setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }),
+  const add = (x: number, z: number, halfX: number, halfZ: number, what: string): void => {
+    const local = new Vector3(x, halfY, z);
+    const centre = castleToWorld(local, new Vector3());
+    // On the local up where it stands: the castle is bent onto the planet.
+    const q = castleQuaternionAt(local, new Quaternion());
+    physics.addStatic(
+      physics.R.ColliderDesc.cuboid(halfX, halfY, halfZ)
+        .setTranslation(centre.x, centre.y, centre.z)
+        .setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }),
+      what,
+      { warped: true },
+    );
+  };
+  add(
+    (ENTRANCE_MIN_X + ENTRANCE_MAX_X) / 2,
+    BUILDING_HALF_Z - LOBBY_DEPTH,
+    (ENTRANCE_MAX_X - ENTRANCE_MIN_X) / 2 + LOBBY_WALL_HALF,
+    LOBBY_WALL_HALF,
     'castle lobby back wall (not drawn)',
-    { warped: true },
   );
+  // **And its two sides, from the facade back to that wall.** The facade is a
+  // drawn mesh with no thickness, so the lobby behind the door was open along
+  // the whole facade: a child who came in at the door's edge turned along the
+  // back of the facade and walked round the back wall's end into the
+  // courtyard — her own body, walked by `scripts/realPlayer.mts`, did it from
+  // the west edge (17 Dec 2026, seed 5), and the walk lattice, once it could
+  // see a band narrower than a cell, routed taps that way. Each side stands
+  // just outside the doorway's own width, behind the drawn stone beside it,
+  // so the doorway is exactly as wide as before.
+  const sideHalfZ = (LOBBY_DEPTH + LOBBY_WALL_HALF) / 2;
+  const sideZ = BUILDING_HALF_Z - sideHalfZ;
+  add(ENTRANCE_MIN_X - LOBBY_WALL_HALF, sideZ, LOBBY_WALL_HALF, sideHalfZ, 'castle lobby side wall (not drawn)');
+  add(ENTRANCE_MAX_X + LOBBY_WALL_HALF, sideZ, LOBBY_WALL_HALF, sideHalfZ, 'castle lobby side wall (not drawn)');
 }
+
+/** How far in from the facade the lobby's back wall stands, metres: where the old engine's lobby wall did. */
+const LOBBY_DEPTH = 1.8;
 
 /** Half the lobby wall's thickness, metres: the old engine's facade walls' 0.3 m. */
 const LOBBY_WALL_HALF = 0.3;
