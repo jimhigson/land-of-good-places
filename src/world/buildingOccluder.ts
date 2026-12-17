@@ -3,6 +3,7 @@ import { GlassFade } from '../art/style/glassFade';
 import { CAMERA_PITCH_DEGREES, CAMERA_YAW_DEGREES } from '../core/constants';
 import type { SightlineOccluder } from './FoliageFade';
 import { SIGHTLINE_MARGIN } from './foliageFadeTuning';
+import { altitude, scratchGeo } from './geo';
 import { terrainHeight } from './terrain';
 import { screenBasis3DAt } from './up';
 
@@ -128,7 +129,7 @@ export function buildingOccluder(root: Object3D): SightlineOccluder | null {
   const front = new Float64Array(FRONT_STRIPS).fill(-Infinity);
   const stripWidth = (2 * radius) / FRONT_STRIPS;
   eachVertex((point) => {
-    if (point.y < terrainHeight(point.x, point.z) + FRONT_WALL_HEIGHT) return;
+    if (altitude(scratchGeo().setFromWorldVector(point)) < FRONT_WALL_HEIGHT) return;
     const strip = Math.min(FRONT_STRIPS - 1, Math.max(0, Math.floor((acrossOf(point) - left) / stripWidth)));
     front[strip] = Math.max(front[strip] ?? -Infinity, forwardOf(point));
   });
@@ -152,6 +153,7 @@ export function buildingOccluder(root: Object3D): SightlineOccluder | null {
 
   const x = middleX + rightX * acrossMiddle - towardsX * setBack;
   const z = middleZ + rightZ * acrossMiddle - towardsZ * setBack;
+  // flat-ok: `FoliageFade`'s capsule is upright in world y — it samples straight up world y from `centreY` — so its extent is a world-y span, not a height over the ground
   const halfHeight = Math.max(0, (top - ground) / 2);
   const glass = new GlassFade(root);
   return {
