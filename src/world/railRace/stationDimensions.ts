@@ -59,8 +59,14 @@ export const STATION_TREAD = 0.32;
  */
 export const STATION_LANE_WIDTH = 3.6;
 
-/** Depth of a landing at either end of the flights, metres. */
-export const STATION_LANDING_DEPTH = 1.9;
+/**
+ * Depth of a landing at either end of the flights, metres — the turnarounds
+ * between flights, and the top one the bridge leaves from (they stand in one
+ * stack, so they are one depth). Doubled from 1.9 (Jim, 17 Dec 2026: *"the
+ * small landings between flights need to be about twice as deep too"*), once
+ * the lanes were doubled and she had room to climb but not to turn.
+ */
+export const STATION_LANDING_DEPTH = 3.8;
 
 /** Thickness of a landing, the bridge and the platform, metres. */
 export const STATION_SLAB = 0.25;
@@ -81,16 +87,18 @@ export const STATION_PLATFORM_WIDTH = 3.8;
  * the tower so this line comes down on the park's edge line, over the wall
  * (`railRace/station.ts`). The platform's legs stand in the wall here.
  *
- * 10.5 m: the tower's plot is the circle round its corners
+ * 12.3 m: the tower's plot is the circle round its corners
  * (`railRace/stationPlot.ts`), and that circle has to keep
  * `BOUNDARY_CLEARANCE` (2.5 m) from the edge with the tower slid up to a
  * metre nearer the wall than this (a plan metre at the park's rim is a little
- * less than a metre of the planet). With the stairs doubled in width (17 Dec
- * 2026) the circle is 6.7 m round, so the band it may stand in is 2.74-3.24 m
- * from the edge; at the 9 m this was before, it was 1.48-1.98 m, and no
- * layout could place the station at all.
+ * less than a metre of the planet). With the stairs doubled in width and the
+ * landings in depth (17 Dec 2026) the circle is 8.2 m round, so the band it
+ * may stand in is 2.81-3.31 m from the edge. It grew with the tower each time
+ * (9 m, then 10.5 m): too short, and the band falls under the clearance and no
+ * layout can place the station at all — at 10.5 m with these landings it was
+ * 1.30-1.80 m.
  */
-export const STATION_EDGE_REACH = 10.5;
+export const STATION_EDGE_REACH = 12.3;
 
 /**
  * **How far the platform runs past the edge line, out to the ride**, metres,
