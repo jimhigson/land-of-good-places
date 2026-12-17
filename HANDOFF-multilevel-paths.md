@@ -57,6 +57,18 @@ and NavGrid already works in that frame.
   reached; SC seed 5 foot<->entry deck and foot<->exit door both reached.
 - Build: whole garden lattice ~100 ms in Node on Jim's Mac (was 45 ms),
   laid in 2 ms slices at park load. Route mean ~5.5 ms.
+- Main, seed 5, before/after per space (`scratch/ml-spaces.mts`, untracked;
+  old planner = merge-base NavGrid copied to src/world/NavGridOld.ts,
+  untracked): nothing reachable before is lost in any space (garden, 3
+  castle floors, 6 hotel rooms). Garden gains 360 raised nodes: railway
+  bridge decks (3 clusters) and the ginormous slide's chute up to 9.5 m
+  (physically walkable by her rule — finding to report, not to fix). Hotel
+  lobby gains 130: gallery deck, landing and stair cells.
+- RR before (old planner, headless tap): tap on the stair landing walks her
+  under it on the lawn (3.2 m low). Tapping the platform ring selects the
+  ride; RR's zone comment says its stand is the foot because "the walk
+  lattice cannot climb a stair that doubles back" — the RR branch can move
+  it once this lands.
 - Next: targeted checks under lockf (runner:
   scratchpad/ml-checks/run.sh), main multi-height probes, Playwright taps,
   PR, preview screenshots.

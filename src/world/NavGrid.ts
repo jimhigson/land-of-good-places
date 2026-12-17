@@ -2359,7 +2359,8 @@ export class NavGrid {
    *
    * A step joins two levels whose heights along up are within the character
    * controller's step ({@link MAX_STEP}); a diagonal also needs somewhere to
-   * stand, within a step, in both cells whose corner it cuts.
+   * stand, within a step, in both cells whose corner it cuts — or in neither,
+   * when her body fits at its middle ({@link diagonalClear}).
    */
   private forEachStep(
     node: number,
