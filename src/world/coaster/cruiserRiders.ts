@@ -58,6 +58,10 @@ interface Rider {
   leg: number;
   /** Seconds she has been held up by her (on the stairs) or another child (on the deck), this walk. */
   held: number;
+  /** Who held her up this frame: her, another child, or nobody. */
+  heldBy: 'her' | Rider | null;
+  /** On the deck, kept waiting by her past {@link DECK_PATIENCE}: she walks on past her for the rest of this walk. */
+  pastHer: boolean;
   spot: number | null;
   car: Car | null;
   seat: number;
@@ -93,7 +97,7 @@ const HOP_LIFT = 1.2;
 const ALONG_THE_DECK = 1.2;
 /** Held up this long on the stairs by her, a child goes back to where she started and lets her by. */
 const GIVE_WAY = 1;
-/** Held up this long on the deck, by another child or by her, she walks on past (see `inTheWay`). */
+/** Held up this long on the deck by her, or by a child she is holding up in turn, she walks on past (see `inTheWay`). */
 const DECK_PATIENCE = 2;
 const ME_AND_HER = PLAYER_RADIUS + NPC_RADIUS + 0.05;
 const ME_AND_YOU = 2 * NPC_RADIUS;
@@ -205,6 +209,8 @@ export class CruiserRiders implements CruiserService {
       path: [],
       leg: 0,
       held: 0,
+      heldBy: null,
+      pastHer: false,
       spot: null,
       car: null,
       seat: 0,
@@ -234,6 +240,8 @@ export class CruiserRiders implements CruiserService {
     rider.path = [...path];
     rider.leg = 0;
     rider.held = 0;
+    rider.heldBy = null;
+    rider.pastHer = false;
   }
 
   private freeSpot(): number | null {
@@ -451,13 +459,21 @@ export class CruiserRiders implements CruiserService {
     const length = Math.hypot(dx, dz);
     const stride = Math.min(length, WALK_SPEED * dt);
     const next = { x: rider.at.x + (dx / length) * stride, z: rider.at.z + (dz / length) * stride };
-    if (this.inTheWay(rider, next, deckToo)) {
+    const heldBy = this.inTheWay(rider, next, deckToo);
+    if (heldBy) {
       rider.held += dt;
+      rider.heldBy = heldBy;
+      // Kept waiting by her on the deck: she walks on past her, and keeps
+      // going for the rest of this walk. Let go after one stride instead (the
+      // hold clock restarts on every step), a child stuck behind her crept
+      // 2 cm every 2 s, parked in the lane for the next child to walk into.
+      if (heldBy === 'her' && deckToo && rider.held > DECK_PATIENCE) rider.pastHer = true;
       const here = this.ground(rider, dt);
       rider.character.setScriptedPose(here.x, rider.y, here.z, rider.facing, 0);
       return 'held';
     }
     rider.held = 0;
+    rider.heldBy = null;
     const from = this.deck.floorAt(rider.at.x, rider.at.z, this.there);
     const fromX = from.x;
     const fromZ = from.z;
@@ -469,22 +485,29 @@ export class CruiserRiders implements CruiserService {
     return rider.leg >= rider.path.length ? 'arrived' : 'walking';
   }
 
-  private inTheWay(rider: Rider, next: Local, deckToo: boolean): boolean {
+  private inTheWay(rider: Rider, next: Local, deckToo: boolean): 'her' | Rider | null {
     const nearer = (other: Local, reach: number): boolean => {
       const after = Math.hypot(next.x - other.x, next.z - other.z);
       return after < reach && after < Math.hypot(rider.at.x - other.x, rider.at.z - other.z);
     };
-    // On the deck, a child kept waiting a moment walks on, brushing past whoever
-    // is in the way: two of the crowd each waiting for the other would wait for
-    // ever, and the deck is 2.6 m across — she, stood at the door in its middle
-    // (where the lane passes 0.3 m from her), leaves nobody room to go round.
-    // Her body is pushed aside by the child's, as in any crowd. On the stairs a
-    // child never does: it goes back down to let her by (`GIVE_WAY`).
-    if (deckToo && rider.held > DECK_PATIENCE) return false;
+    // On the deck, a child kept waiting by her walks on, brushing past her
+    // (`pastHer`): the deck is 2.6 m across and she, stood at the door in its
+    // middle (where the lane passes 0.3 m from her), leaves nobody room to go
+    // round. Her body is pushed aside by the child's, as in any crowd. On the
+    // stairs a child never does: it goes back down to let her by (`GIVE_WAY`).
     const her = this.deck.herFeet();
-    if (her && Math.abs(her.y - rider.y) < 1.3 && nearer(this.deck.toStation(her), ME_AND_HER)) return true;
-    if (!deckToo) return false;
-    return this.riders.some((other) => other !== rider && ON_FOOT.has(other.phase) && nearer(other.at, ME_AND_YOU));
+    if (!rider.pastHer && her && Math.abs(her.y - rider.y) < 1.3 && nearer(this.deck.toStation(her), ME_AND_HER)) return 'her';
+    if (!deckToo) return null;
+    // Another child she waits for — unless the two are each waiting for the
+    // other, which would be for ever: then, after a moment, she walks on. Only
+    // then: brushing past a child who was merely stood in the way put two of
+    // the crowd 0.39 m apart (seed 5, 17 Dec).
+    for (const other of this.riders) {
+      if (other === rider || !ON_FOOT.has(other.phase) || !nearer(other.at, ME_AND_YOU)) continue;
+      if (rider.held > DECK_PATIENCE && other.heldBy === rider) continue;
+      return other;
+    }
+    return null;
   }
 
   /** One frame of a hop from `from` to `to`, over the rail: true once she has landed. */
