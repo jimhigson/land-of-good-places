@@ -62,6 +62,41 @@ export const FERRIS_BASE_RECT: WheelRect = {
   z1: FERRIS_FOOT_SPREAD_Z + FERRIS_FOOT_PAD_RADIUS,
 };
 
+/**
+ * **The ticket kiosk, built onto the boarding deck.** Jim, 17 Dec 2026: *"build
+ * the booth into the model of the ferris wheel, looks like an afterthought now,
+ * plus has nobody manning it and looks like a games stall"*.
+ *
+ * It stands flush against the deck's side at its mouth, its window turned to
+ * the entrance (local `-X`), standing {@link FERRIS_KIOSK_PROUD} proud of the
+ * mouth so a child walking up sees the window and the keeper in it before she
+ * reaches the deck. Its back stops short of the knee brace (`x = -3.2`) and its
+ * outer side short of the foot pads, so it meets the wheel at the deck and
+ * nowhere else. On the `+Z` side here; the placement mirrors `Z` for the other.
+ *
+ * The one owner of the kiosk's sizes: `scripts/sculpt-ferris-kiosk.mts` hands
+ * these to the Sculta model, `boothFootprint.ts` claims its ground from them,
+ * and `art/models/ferrisKiosk.ts` re-measures the shipped mesh against them.
+ */
+/** Across the window. */
+export const FERRIS_KIOSK_WIDTH = 1.4;
+/** Front (window) to back. */
+export const FERRIS_KIOSK_DEPTH = 1.6;
+/** How far the window stands out past the deck's mouth, towards the entrance. */
+export const FERRIS_KIOSK_PROUD = 1;
+/** The kiosk's middle in the wheel's own frame, on the `+Z` side. */
+export const FERRIS_KIOSK_LOCAL_X = FERRIS_DECK_MOUTH_X - FERRIS_KIOSK_PROUD + FERRIS_KIOSK_DEPTH / 2;
+export const FERRIS_KIOSK_LOCAL_Z = FERRIS_DECK_RECT.z1 + FERRIS_KIOSK_WIDTH / 2;
+/** Its plinth's top (the floor the keeper stands on) and its walls' top, over the ground. */
+export const FERRIS_KIOSK_PLINTH = 0.25;
+export const FERRIS_KIOSK_WALL_TOP = 2.25;
+/** The ticket window: its sill, its head and its width. */
+export const FERRIS_KIOSK_SILL = 1.05;
+export const FERRIS_KIOSK_WINDOW_TOP = 1.9;
+export const FERRIS_KIOSK_WINDOW_WIDTH = 0.95;
+/** Where a child stands to be served, from the kiosk's middle: just in front of the window. */
+export const FERRIS_KIOSK_STAND = FERRIS_KIOSK_DEPTH / 2 + 1.1;
+
 /** The wheel's yaw: local -X aimed at the plot's entrance. */
 export function ferrisWheelYaw(centre: readonly [number, number], entrance: readonly [number, number]): number {
   const dx = entrance[0] - centre[0];

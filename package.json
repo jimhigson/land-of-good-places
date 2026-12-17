@@ -118,6 +118,7 @@
     "pack:gate-arch": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/pack-gate-arch-asset.mts",
     "blend:gate-arch": "blender --background --factory-startup --python-exit-code 1 --python art/blend/gate_arch_build.py && blender --background --factory-startup --python-exit-code 1 --python art/blend/gate_arch_export.py && pnpm run pack:gate-arch",
     "render:gate-arch": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/render-gate-arch.mts",
+    "sculpt:ferris-kiosk": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/sculpt-ferris-kiosk.mts",
     "pack:reptile-noodle": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/pack-reptile-noodle-asset.mts",
     "blend:reptile-noodle": "blender --background --factory-startup --python-exit-code 1 --python art/blend/reptile_noodle_build.py && blender --background --factory-startup --python-exit-code 1 --python art/blend/reptile_noodle_export.py && pnpm run pack:reptile-noodle",
     "render:reptile-noodle": "blender --background --factory-startup --python-exit-code 1 --python art/blend/reptile_noodle_render.py",
