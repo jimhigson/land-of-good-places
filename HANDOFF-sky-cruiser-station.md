@@ -273,3 +273,13 @@ Design:
   frames vs 7.35 walk, rise 3.3/5.6/6.1 jitter). Ramp: constant 7.37 m/s, rise 4.38 m/s.
 - `scratch/under-flight.mts`: marches from every side + under the deck; CONTROL removes the
   ramp/landing colliders and must get under.
+- Lock: checks and probes go under scratchpad `check.lock`; `park-solve.lock` is only for
+  build:parks solves (main, 17 Dec). zsh does not word-split `$R`: write node out in full.
+- Results on 107015e7b (seed 5): after 1.33 s (unchanged by the nose fix), probe shows the
+  ramp rising into the deck top with no lip; under-flight RAMPS 0/13 under, CONTROL 4/13
+  under (2.5-2.7 m below the treads); cars.mts ALL OK, numbers identical to pre-ramp;
+  check:exits, check:solids, check:crowd OK; seed-5 vitest 133/133.
+- Side find, filed #941 (not worked): her tap-to-walk lattice never routes onto these
+  stairs, identical before and after the ramps (`scratch/nav-route.mts`, with a ground control).
+- Mid-climb shot (7843): `shots/stairs/climb-1-mid-lower-flight.png` (`scratch/climb-shot.mjs`
+  steers by stick in the tap-navigator's input slot; on the upper flight the roof hides her).
