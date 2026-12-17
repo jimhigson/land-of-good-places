@@ -211,8 +211,9 @@ function assertCornersTrimOnlyWood(): void {
   const radius = nearest / (Math.SQRT2 - 1);
   if (radius >= WELCOME_SIGN_WOOD_MARGIN) {
     throw new Error(
-      `welcomeSign.glb's board corners are rounded at ${radius.toFixed(3)} m, into the ` +
-        `${WELCOME_SIGN_WOOD_MARGIN} m painted wood margin's panel. Round them less in welcome_sign.sculta.`,
+      `welcomeSign.glb's board corners are rounded at ${radius.toFixed(3)} m, deeper than the ` +
+        `${WELCOME_SIGN_WOOD_MARGIN} m painted wood margin, so they cut into the cream panel. ` +
+        'Round them less in art/sculta/welcome_sign.sculta.',
     );
   }
 }
