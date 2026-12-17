@@ -55,6 +55,14 @@ everything solid.
    `walkToTheStairsRefusal` in the start-pose filter (9416f4efa). Then test
    boarding/NPC (`scratch/ride-harness.mts`, `scratch/climb.mts` with control), push,
    preview `/spawn?pos=..&facing=..&seed=8`, screenshot -> main.
+   - 17 Dec 01:40: queued as `scratchpad/cruiser-seed8.sh` under the lock (lockf PID 77607,
+     log `scratchpad/solve8.log`). Kill by PID if restarts keep refusing for a cruiser reason.
+   - The booth is now the modelled ticket kiosk (`cruiserTicketBoothProp` in
+     `minigames/stalls.ts`), and her pets ride up the stairs in her backpack.
+7b. [ ] PREVIEW IS GATED: ci.yml's PR preview `needs: [parks]` (every park accepted), so
+   no Cloudflare preview until the combined re-solve. Main (17 Dec): send a LOCALHOST link
+   on my own port pinned `&seed=8` with screenshots of station, walk up and NPC laps;
+   leave that server running and report its PID. Do NOT touch the CI preview gating.
 8. [ ] NO full re-solve on this branch (main, 17 Dec): all 16 get re-solved once on a
    combined branch after Jim approves the layout changes. CI red on other seeds is expected.
 9. [ ] final report
