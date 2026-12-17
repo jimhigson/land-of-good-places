@@ -30,6 +30,11 @@ EXPECTED = {
     "rail-race-station-posts",
     "rail-race-station-railings",
     "rail-race-station-finials",
+    "rail-race-station-bridge",
+    "rail-race-station-bridge-railings",
+    "rail-race-station-platform",
+    "rail-race-station-platform-railings",
+    "rail-race-station-platform-legs",
 }
 
 

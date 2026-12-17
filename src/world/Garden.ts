@@ -32,7 +32,7 @@ import { BALL_PIT_WALL_FOOT_RADIUS, BALL_PIT_WALL_SIDES, BALL_PIT_X, BALL_PIT_Z 
 import { buildPaths } from './pathGraph';
 import type { Physics } from '../physics/Physics';
 import { BOUNDARY_MASONRY_SOLIDS, BOUNDARY_WALL_COLLISION_HALF, BOUNDARY_WALL_OWNER } from './boundary';
-import { upFor } from './up';
+import { parkEdgeLeash } from './parkEdgeLeash';
 import { NOT_GROUND } from './measuredTop';
 import { ENTRANCE_GATE_HALF_WIDTH, entranceGateFrame } from './entrance/layout';
 import { parkGateFeet } from './entrance/gateArch';
@@ -201,67 +201,8 @@ function buildTerrain(): Mesh {
   return mesh;
 }
 
-/**
- * **What the park's edge is called in the physics world** — the solid that
- * holds her in, all the way round and across the gate (`parkEdgeLeash`). The
- * one thing a walk *into* the park is meant to cross: the cat bus's children
- * come in through it, scripted (`ArrivalSequence`).
- */
-export const PARK_EDGE_SOLID = 'park edge (not drawn)';
-/** How far the park's edge holds her in above the ground there, metres: over the 12 m she flies to. */
-const LEASH_HEIGHT = 30;
-/** …and below it, so nothing slips under where the ground dips between two posts. */
-const LEASH_BELOW = 3;
-const LEASH_THICKNESS = 0.5;
-const _leashUp = new Vector3();
-const _leashAlong = new Vector3();
-const _leashOut = new Vector3();
-const _leashBasis = new Matrix4();
-const _leashTurn = new Quaternion();
-
-/**
- * **The park's edge holds her in, however high she is**: a sheer, undrawn
- * face standing on the edge line all the way round, from under the ground to
- * well over the height she flies to, its inner face on the line.
- *
- * Not a new rule — the park has always had it: she can never be outside the
- * edge (`GARDEN_PLAY_BOUNDARY`, the leash `Collision.resolve` pulled her back
- * by, whatever her height). Made physical, because what the drawn wall alone
- * left open was measured (`scripts/physics/edge-walks.mts`, seed 5): the
- * entrance arch, 7 of 360 bearings, and 13 more where the railway fence beside
- * the wall is a stair onto its top (291-312°).
- */
-function parkEdgeLeash(physics: Physics): void {
-  const R = physics.R;
-  const outline = PARK_BOUNDARY.outline();
-  for (let i = 0; i < outline.length; i += 1) {
-    const [ax, az] = outline[i]!;
-    const [bx, bz] = outline[(i + 1) % outline.length]!;
-    const a = new Vector3(ax, terrainHeight(ax, az), az);
-    const b = new Vector3(bx, terrainHeight(bx, bz), bz);
-    const mid = a.clone().add(b).multiplyScalar(0.5);
-    upFor(mid.x, mid.y, mid.z, _leashUp);
-    _leashAlong.subVectors(b, a).addScaledVector(_leashUp, -b.clone().sub(a).dot(_leashUp));
-    const length = _leashAlong.length();
-    if (length < 1e-6) continue;
-    _leashAlong.multiplyScalar(1 / length);
-    // Out of the park: away from its middle, which is the origin it is drawn about.
-    _leashOut.crossVectors(_leashAlong, _leashUp);
-    if (_leashOut.x * mid.x + _leashOut.z * mid.z < 0) {
-      _leashAlong.negate();
-      _leashOut.negate();
-    }
-    _leashBasis.makeBasis(_leashAlong, _leashUp, _leashOut);
-    _leashTurn.setFromRotationMatrix(_leashBasis);
-    const centre = mid.addScaledVector(_leashUp, (LEASH_HEIGHT - LEASH_BELOW) / 2).addScaledVector(_leashOut, LEASH_THICKNESS / 2);
-    physics.addStatic(
-      R.ColliderDesc.cuboid(length / 2 + LEASH_THICKNESS / 2, (LEASH_HEIGHT + LEASH_BELOW) / 2, LEASH_THICKNESS / 2)
-        .setTranslation(centre.x, centre.y, centre.z)
-        .setRotation(_leashTurn),
-      PARK_EDGE_SOLID,
-    );
-  }
-}
+/** The park's edge leash lives in `parkEdgeLeash.ts`; its name is asked for here by older readers. */
+export { PARK_EDGE_SOLID } from './parkEdgeLeash';
 
 /**
  * The cute pink stone boundary wall: two courses of cobbles round the park's

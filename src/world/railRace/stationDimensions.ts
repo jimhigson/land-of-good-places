@@ -8,8 +8,11 @@
  * bottom of the stairs."*
  *
  * The station is a tower of back-and-forth flights standing inside the park
- * near its edge, and a bridge from its top landing out over the boundary wall
- * to a platform at the edge line, beside the ride. It is modelled in Blender
+ * near its edge, a bridge from its top landing to the edge line, and from there
+ * a platform out over the boundary wall that runs right up to the ride's
+ * innermost track (Jim, 17 Dec 2026: *"the stairs need to lead to a platform
+ * that actually joins onto the track with no gap, like the sky ride"*). It is
+ * modelled in Blender
  * (`art/blend/rail_race_station_build.py`), which reads every number here with
  * `ts_const` and asserts the mesh it emits against them; the game measures the
  * mesh's plan off the shipped `.glb` (`art/models/railRaceStation.ts`) for the
@@ -22,9 +25,9 @@
  *
  * Origin on the ground at the middle of the tower; `+Y` up; `+Z` into the
  * park (the stairs' open face, where she walks in); `-Z` out towards the wall,
- * where the bridge goes. The first flight is on `+X`; the placer mirrors the
- * whole station when the booth stands on the other side, so the first step is
- * always on the booth's side.
+ * where the bridge and the platform go. The first flight is on `+X`; the
+ * placer mirrors the whole station so the first flight is on the side the
+ * camera looks from.
  */
 
 /**
@@ -63,15 +66,15 @@ export const STATION_RAIL_HEIGHT = 1.0;
 /** Width of the bridge from the top landing to the platform, metres. */
 export const STATION_BRIDGE_WIDTH = 2.4;
 
-/** The platform at the bridge's end: along the wall, and out from the edge line. */
+/** The platform's width, along the wall and the track. */
 export const STATION_PLATFORM_WIDTH = 3.8;
-export const STATION_PLATFORM_DEPTH = 2.2;
 
 /**
- * **How far the platform's end is from the tower's middle**, metres along the
+ * **How far the edge line is from the tower's middle**, metres along the
  * station's `-Z` (and so along the planet, once it is stood on it): the bridge
- * reaches exactly this far, and the placer stands the tower so the platform's
- * end comes down on the edge line, over the wall (`railRace/station.ts`).
+ * reaches exactly this far, the platform starts here, and the placer stands
+ * the tower so this line comes down on the park's edge line, over the wall
+ * (`railRace/station.ts`). The platform's legs stand in the wall here.
  *
  * 9 m rather than the 8.2 the tower and the wall's lane need: a plan metre at
  * the park's rim is a little less than a metre of the planet, so the tower
@@ -79,3 +82,37 @@ export const STATION_PLATFORM_DEPTH = 2.2;
  * for that and still keep `BOUNDARY_CLEARANCE` (`railRace/stationPlot.ts`).
  */
 export const STATION_EDGE_REACH = 9.0;
+
+/**
+ * **How far the platform runs past the edge line, out to the ride**, metres,
+ * as drawn (`railRaceStation.glb`): from the edge line over the wall to the
+ * walk-past ring's innermost track, which stands 4-5 m outside the edge.
+ *
+ * The ring's distance from the edge line, seen from the tower, varies a little
+ * with how far from the park's middle the station stands (the ride leans out
+ * with the planet more than the tower does), and the track's height varies
+ * with its hills. So the game fits the drawn platform to the track it stands
+ * beside on each park — stretched out to it, lifted level with its rails, the
+ * bridge ramping up or down to meet it (`railRace/station.ts`'s
+ * `railRaceStationPier`) — within the limits below, which the park's plan
+ * holds the station to.
+ */
+export const STATION_TRACK_REACH = 4.5;
+
+/** The least and most the platform may be stretched to on a park, metres. */
+export const STATION_TRACK_REACH_MIN = 3.6;
+export const STATION_TRACK_REACH_MAX = 5.8;
+
+/**
+ * Air between the platform's far end and the side of a cart going by on the
+ * innermost track, metres: the platform's edge is right against the track, as
+ * the Sky Cruiser's deck is against its cart.
+ */
+export const STATION_CART_GAP = 0.2;
+
+/**
+ * The most the bridge may climb or fall from the top landing to bring the
+ * platform level with the innermost rail, metres: about one in six over the
+ * bridge.
+ */
+export const STATION_TRACK_RISE_MAX = 1.0;

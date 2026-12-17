@@ -49,7 +49,7 @@
  * pool, went red).
  */
 import { describe, it, beforeAll, expect } from 'vitest';
-import { InstancedMesh, Matrix4, Mesh, Quaternion, Raycaster, Vector3, type Object3D } from 'three';
+import { Box3, InstancedMesh, Matrix4, Mesh, Quaternion, Raycaster, Vector3, type Object3D } from 'three';
 import { WIDEST_FLOWER } from '../../src/world/flowerDimensions.ts';
 import { describeDetour, disproportionateDetours, sideOfRailway, straightLinePassesRide } from '../../src/world/pathDetour.ts';
 import { describeStrayJoin, spursOffTheDrawnCentreLine } from '../../src/world/spurJoins.ts';
@@ -75,7 +75,8 @@ import {
 // centre", and a hand-written `Math.hypot(x, y + R, z)` beside it would be the
 // second definition CLAUDE.md's "two definitions of one thing" names.
 import { Geo } from '../../src/world/geo/Geo.ts';
-import { STATION_RISER } from '../../src/world/railRace/stationDimensions.ts';
+import { STATION_PLATFORM_WIDTH, STATION_RISER } from '../../src/world/railRace/stationDimensions.ts';
+import { CART_WIDTH_AT_PARK_SCALE } from '../../src/world/railRace/dimensions.ts';
 // A leaf module too (`three` and `core/constants`): the warp's own tolerance.
 import {
   SPHERE_WARP_CHORD_TOLERANCE,
@@ -144,6 +145,7 @@ import {
   parkRadiusForGradient,
   TERRAIN_HEIGHT_SCALE,
   BALL_PIT_COUNT,
+  JUMP_SPEED,
 } from '../../src/core/constants.ts';
 import {
   ENTRANCE_GATE_HALF_WIDTH,
@@ -5017,22 +5019,36 @@ const railRacePromptIsOnThePlatform: Invariant = (facts) => {
 
 /**
  * **The path arrives at the foot of the Rail Race station's stairs, the stairs
- * can be walked to, the platform at their top reaches the wall without
- * crossing it, and nothing else stands in the station.** Jim, 16 Dec 2026:
- * *"the rail race needs a platform and stairs leading up to it (over the park
- * wall)"*; and 17 Dec, no booth: the ride prompt is on the platform
- * (`railRacePromptIsOnThePlatform`).
+ * can be walked to, the bridge at their top reaches the wall, the platform
+ * from there runs right up to the ride's track and holds her on it, and nothing
+ * else stands in the station.** Jim, 16 Dec 2026: *"the rail race needs a
+ * platform and stairs leading up to it (over the park wall)"*; 17 Dec, no
+ * booth: the ride prompt is on the platform (`railRacePromptIsOnThePlatform`);
+ * and 17 Dec again: *"the stairs need to lead to a platform that actually
+ * joins onto the track with no gap, like the sky ride"*.
  *
  * Measured off the built, warped station (`railRace:station`):
  *
- * - **The platform's reach** is the outermost foot of anything drawn in it:
- *   each vertex taken down its own up to the lawn (a plumb ray at the ground's
- *   solid), because that is what the park's edge decides on — the leash stands
- *   on the edge line along the local up, so a point 9 m up leans a couple of
- *   metres further out in plan than its foot. A platform whose end comes down
- *   over {@link PLATFORM_EDGE_GAP} short of the edge line does not reach the
- *   wall; one over {@link PLATFORM_EDGE_OVERHANG} past it hangs over the race
- *   ring's lanes.
+ * - **The bridge's reach** is the outermost foot of anything drawn in the
+ *   tower and the bridge: each vertex taken down its own up to the lawn (a
+ *   plumb ray at the ground's solid), because that is what the park's edge
+ *   decides on — the leash stands on the edge line along the local up, so a
+ *   point 9 m up leans a couple of metres further out in plan than its foot. A
+ *   bridge whose end comes down over {@link PLATFORM_EDGE_GAP} short of the
+ *   edge line does not reach the wall; one over {@link PLATFORM_EDGE_OVERHANG}
+ *   past it has left the platform's work to the bridge.
+ * - **The platform meets the track**: in the station's own frame, unwarped,
+ *   where the drawing is authored, the drawn deck's far end against the
+ *   walk-past ring's innermost rail where it crosses the station's middle line
+ *   — the air between the deck's end and the side of a cart going by on that
+ *   rail no more than {@link PLATFORM_TRACK_GAP} (and not negative: the deck
+ *   would be in the cart's way), and the deck's top within
+ *   {@link PLATFORM_TRACK_LEVEL} of the rail's.
+ * - **The platform holds her**: her body (the game's controller) stood on the
+ *   platform's middle and driven {@link PLATFORM_PUSHES} ways for two seconds,
+ *   walking and jumping, never ends outside the park's edge unless she is still
+ *   on the platform's deck: never over its railings, off its end onto the
+ *   track, or down to the ground outside the wall.
  * - **Nothing else in it**: its own box (tower, and the deck over the wall),
  *   warped exactly as the drawing is, probed for any solid that is not the
  *   station, the ground or the park's edge. The station is built last of the
@@ -5051,6 +5067,11 @@ const railRacePromptIsOnThePlatform: Invariant = (facts) => {
 const PATH_TO_STAIR_FOOT = 2.5;
 const PLATFORM_EDGE_GAP = 0.5;
 const PLATFORM_EDGE_OVERHANG = 0.15;
+const PLATFORM_TRACK_GAP = 0.35;
+const PLATFORM_TRACK_LEVEL = 0.05;
+const PLATFORM_PUSHES = 16;
+/** The station's platform nodes: out over the wall by design, so not held to the edge line. */
+const PLATFORM_NODE = /^rail-race-station-platform/;
 const railRaceStationStairsMeetThePath: Invariant = (facts) => {
   const complaints: string[] = [];
   const station = facts.world.railRace.group.getObjectByName('railRace:station');
@@ -5090,6 +5111,7 @@ const railRaceStationStairsMeetThePath: Invariant = (facts) => {
   let outermostAt = '';
   let footless = 0;
   for (const mesh of drawn) {
+    if (PLATFORM_NODE.test(mesh.name)) continue;
     const position = mesh.geometry.getAttribute('position');
     for (let i = 0; i < position.count; i += 1) {
       world.fromBufferAttribute(position, i).applyMatrix4(mesh.matrixWorld);
@@ -5107,10 +5129,93 @@ const railRaceStationStairsMeetThePath: Invariant = (facts) => {
   }
   if (footless > 0) complaints.push(`${footless} vertices of the Rail Race station have no lawn under them to measure their foot on`);
   if (outermost > PLATFORM_EDGE_GAP) {
-    complaints.push(`the Rail Race platform comes down ${outermost.toFixed(2)} m short of the park's edge at the ${outermostAt} — it does not reach over the wall`);
+    complaints.push(`the Rail Race bridge comes down ${outermost.toFixed(2)} m short of the park's edge at the ${outermostAt} — it does not reach the wall`);
   }
   if (outermost < -PLATFORM_EDGE_OVERHANG) {
-    complaints.push(`the Rail Race station reaches ${(-outermost).toFixed(2)} m past the park's edge at the ${outermostAt}, out over the race ring's lanes`);
+    complaints.push(`the Rail Race tower or bridge reaches ${(-outermost).toFixed(2)} m past the park's edge at the ${outermostAt}`);
+  }
+
+  // 1b. The platform meets the track, in the station's own unwarped frame.
+  const platformDeck = station.getObjectByName('rail-race-station-platform');
+  if (!(platformDeck instanceof Mesh)) return [...complaints, "the Rail Race station has no 'rail-race-station-platform' to measure against the track"];
+  const authored = (p: Vector3): Vector3 => unwarpFromSphere(station.worldToLocal(p.clone()), new Vector3());
+  const deckBox = new Box3();
+  {
+    const position = platformDeck.geometry.getAttribute('position');
+    for (let i = 0; i < position.count; i += 1) deckBox.expandByPoint(authored(world.fromBufferAttribute(position, i).applyMatrix4(platformDeck.matrixWorld)));
+  }
+  const ring = facts.world.railRace.walkPastRoute;
+  const farEnd = warpToSphere({ x: 0, y: deckBox.max.y, z: deckBox.min.z }, new Vector3()).applyMatrix4(station.matrixWorld);
+  // Along the ring to where its innermost lane crosses the station's middle line (x = 0 in its frame).
+  let laneAt = ring.stationOf(farEnd);
+  const laneX = (at: number): number => authored(ring.pointAt(0, at, new Vector3())).x;
+  {
+    let lo = laneAt - 4;
+    let hi = laneAt + 4;
+    if (Math.sign(laneX(lo)) === Math.sign(laneX(hi))) {
+      complaints.push(`the Rail Race's innermost track does not cross the station's middle line within 4 m of arc of the platform's end`);
+    } else {
+      for (let step = 0; step < 40; step += 1) {
+        const mid = (lo + hi) / 2;
+        if (Math.sign(laneX(mid)) === Math.sign(laneX(lo))) lo = mid;
+        else hi = mid;
+      }
+      laneAt = (lo + hi) / 2;
+    }
+  }
+  const lane = authored(ring.pointAt(0, laneAt, new Vector3()));
+  const cartSide = lane.z + (CART_WIDTH_AT_PARK_SCALE * ring.scale) / 2;
+  const trackGap = deckBox.min.z - cartSide;
+  const railOverDeck = lane.y - deckBox.max.y;
+  if (trackGap < 0 || trackGap > PLATFORM_TRACK_GAP) {
+    complaints.push(
+      `the Rail Race platform's end is ${trackGap.toFixed(2)} m from the side of a cart on the innermost track ` +
+        `(wanted 0 to ${PLATFORM_TRACK_GAP} m: right against the track, and out of the carts' way)`,
+    );
+  }
+  if (Math.abs(railOverDeck) > PLATFORM_TRACK_LEVEL) {
+    complaints.push(`the Rail Race's innermost rail stands ${railOverDeck.toFixed(2)} m over the platform's deck where they meet — not level with it`);
+  }
+
+  // 1c. The platform holds her: driven every way from its middle, walking and jumping.
+  const deckTop = deckBox.max.y;
+  const escapes: string[] = [];
+  let pushed = 0;
+  withWalker(facts, 'invariants: her body on the Rail Race platform', ({ body }) => {
+    const middle = warpToSphere({ x: 0, y: deckTop + 0.05, z: (deckBox.min.z + deckBox.max.z) / 2 }, new Vector3()).applyMatrix4(station.matrixWorld);
+    const outward = authored(middle.clone());
+    const turnBack = new Vector3();
+    for (const jumping of [false, true]) {
+      for (let k = 0; k < PLATFORM_PUSHES; k += 1) {
+        const floor = body.floorBelow(middle.x, middle.y + 1, middle.z, 3);
+        if (!floor) continue;
+        body.place(floor.x, floor.y, floor.z);
+        pushed += 1;
+        // A direction in the station's own frame, turned into the world's.
+        const a = (k / PLATFORM_PUSHES) * Math.PI * 2;
+        const aim = warpToSphere({ x: outward.x + Math.sin(a), y: outward.y, z: outward.z + Math.cos(a) }, turnBack)
+          .applyMatrix4(station.matrixWorld)
+          .sub(middle);
+        aim.normalize();
+        for (let frame = 0; frame < 120; frame += 1) {
+          body.velocity.set(aim.x * PLAYER_MAX_SPEED, 0, aim.z * PLAYER_MAX_SPEED);
+          if (jumping && body.grounded) body.vUp = JUMP_SPEED;
+          body.move(1 / 60);
+        }
+        const feet = body.feet;
+        const at = authored(new Vector3(feet.x, feet.y, feet.z));
+        const onDeck = Math.abs(at.x) <= STATION_PLATFORM_WIDTH / 2 + 0.05 && at.z >= deckBox.min.z - 0.05 && at.y >= deckTop - 0.3;
+        const foot = footOf(new Vector3(feet.x, feet.y, feet.z));
+        const inside = foot ? facts.boundary.distanceToEdge(foot.x, foot.z) >= -PLAYER_RADIUS : false;
+        if (!onDeck && !inside) {
+          escapes.push(`${jumping ? 'jumping' : 'walking'} ${((a * 180) / Math.PI).toFixed(0)}°: (${at.x.toFixed(2)}, ${at.y.toFixed(2)}, ${at.z.toFixed(2)}) in its frame`);
+        }
+      }
+    }
+  });
+  if (pushed === 0) complaints.push(`her body found no floor on the Rail Race platform's middle to be pushed from`);
+  if (escapes.length > 0) {
+    complaints.push(`her body left the park off the Rail Race platform ${escapes.length} of ${pushed} ways: ${escapes.slice(0, 4).join('; ')}`);
   }
 
   // 2. Nothing else stands in it.
@@ -5203,7 +5308,8 @@ const railRaceStationStairsMeetThePath: Invariant = (facts) => {
   }
   process.stderr.write(
     `[rail race station] seed ${facts.seed}: foot of stairs ${footAt}, the path arrives ${along.toFixed(2)} m in front of it and ${across.toFixed(2)} m across; ` +
-      `platform's outermost foot ${outermost.toFixed(2)} m inside the edge\n`,
+      `bridge's outermost foot ${outermost.toFixed(2)} m inside the edge; platform's end ${trackGap.toFixed(2)} m from a cart on the innermost track, ` +
+      `its rail ${railOverDeck.toFixed(2)} m over the deck; her body held on it ${pushed - escapes.length} of ${pushed} ways\n`,
   );
   return complaints;
 };
@@ -15312,7 +15418,7 @@ const INVARIANTS: readonly (readonly [string, Invariant])[] = [
     everyPostIsSolidAllTheWayUpAChild,
   ],
   ["the Rail Race prompt is on its platform, out of reach of the lawn, and a race sets her back down there", railRacePromptIsOnThePlatform],
-  ["the path arrives at the foot of the Rail Race station's stairs, and its platform reaches the wall", railRaceStationStairsMeetThePath],
+  ["the path arrives at the foot of the Rail Race station's stairs, and its platform runs from the wall to the track and holds her", railRaceStationStairsMeetThePath],
   ['every doormat in the park can be walked to from the gate', everyDoormatIsReachableFromTheGate],
   ['the drawn paving runs from the gate all the way to every door', drawnPavingReachesEveryDoor],
   ['no drawn paving lies under a building, a booth or the boundary wall', noDrawnPavingUnderASolid],

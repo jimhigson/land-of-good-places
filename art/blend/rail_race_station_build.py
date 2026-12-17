@@ -9,8 +9,16 @@ stairs leading up to it (over the park wall) modelled in blender, probably with
 the stairs."*
 
 A tower of back-and-forth flights — five of them, ten risers each, fifty steps —
-and from its top landing a bridge out over the park's boundary wall to a
-platform at the park's edge, beside the ride.
+a bridge from its top landing to the park's edge line, and from there a platform
+out over the boundary wall right up to the ride's innermost track (Jim, 17 Dec
+2026: *"the stairs need to lead to a platform that actually joins onto the track
+with no gap, like the sky ride"*).
+
+The bridge and the platform are nodes of their own, because the game fits them
+to the track on each park: the platform stretched out to the track and lifted
+level with its rails, the bridge ramping from the top landing to meet it
+(``src/world/railRace/station.ts``'s ``railRaceStationPier``). Here they are
+drawn level, at the nominal reach.
 
 ## What this file owns, and what it asks for
 
@@ -74,8 +82,8 @@ SLAB = ts_const(DIMS, "STATION_SLAB")
 RAIL_H = ts_const(DIMS, "STATION_RAIL_HEIGHT")
 BRIDGE_W = ts_const(DIMS, "STATION_BRIDGE_WIDTH")
 PLATFORM_W = ts_const(DIMS, "STATION_PLATFORM_WIDTH")
-PLATFORM_D = ts_const(DIMS, "STATION_PLATFORM_DEPTH")
 EDGE_REACH = ts_const(DIMS, "STATION_EDGE_REACH")
+TRACK_REACH = ts_const(DIMS, "STATION_TRACK_REACH")
 TALLEST_CHILD = ts_const("src/art/models/kid.ts", "TALLEST_CHILD_HEIGHT")
 
 assert FLIGHTS % 2 == 1, "an odd number of flights ends on the back landing, where the bridge leaves"
@@ -114,6 +122,13 @@ FINIAL_R = 0.2
 #: The platform's legs stand in the boundary wall, down past its footing.
 LEG = 0.3
 LEG_FOOT = -1.5
+#: The braces from the legs out under the platform: square stock, leaving the
+#: leg this far under the deck, and meeting the deck this far short of its end.
+BRACE = 0.18
+BRACE_DROP = 2.6
+BRACE_END = 0.35
+#: The platform's far end, where it meets the track.
+PLATFORM_END = -(EDGE_REACH + TRACK_REACH)
 
 
 def G(x, y, z):
@@ -174,7 +189,7 @@ def floor_at(flight, z):
 
 
 def build_steps(coll):
-    """Every surface she walks on: the treads, the landings, the bridge and the platform."""
+    """Every surface she walks on in the tower: the treads and the landings."""
     part = Part("rail-race-station-steps")
     for flight in range(1, FLIGHTS + 1):
         x0, x1, _ = lane_of(flight)
@@ -193,18 +208,42 @@ def build_steps(coll):
         # first flights: under it there is no room to stand, so there is no room.
         bottom = FOOTING if level == 1 else y - SLAB
         cuboid(part, -LANE_OUT, LANE_OUT, bottom, y, z0, z1)
-    # The bridge, from inside the top landing out to the platform…
-    platform_in = -EDGE_REACH + PLATFORM_D
-    # Abutting rather than overlapping both: a deck laid over a deck is two top
-    # faces in one plane, which flicker.
-    cuboid(part, -BRIDGE_W / 2, BRIDGE_W / 2, TOP - SLAB, TOP, platform_in, -HALF_D)
-    # …and the platform, its outer end on the park's edge line.
-    cuboid(part, -PLATFORM_W / 2, PLATFORM_W / 2, TOP - SLAB, TOP, -EDGE_REACH, platform_in)
+    return part.emit(coll, smooth=False)
+
+
+def build_bridge(coll):
+    """The bridge's deck, from the top landing's back edge to the edge line."""
+    part = Part("rail-race-station-bridge")
+    # Abutting the landing and the platform rather than overlapping either: a
+    # deck laid over a deck is two top faces in one plane, which flicker.
+    cuboid(part, -BRIDGE_W / 2, BRIDGE_W / 2, TOP - SLAB, TOP, -EDGE_REACH, -HALF_D)
+    return part.emit(coll, smooth=False)
+
+
+def build_platform(coll):
+    """The platform's deck, from the edge line out over the wall to the track."""
+    part = Part("rail-race-station-platform")
+    cuboid(part, -PLATFORM_W / 2, PLATFORM_W / 2, TOP - SLAB, TOP, PLATFORM_END, -EDGE_REACH)
+    return part.emit(coll, smooth=False)
+
+
+def build_platform_legs(coll):
+    """The platform's two legs, standing in the boundary wall, and a brace from each out under it."""
+    part = Part("rail-race-station-platform-legs")
+    x = BRIDGE_W / 2 - LEG / 2
+    for side in (-1, 1):
+        cuboid(part, side * x - LEG / 2, side * x + LEG / 2, LEG_FOOT, TOP - SLAB + 0.05, -EDGE_REACH - LEG / 2, -EDGE_REACH + LEG / 2)
+        bar(
+            part,
+            (side * x, TOP - SLAB - BRACE_DROP, -EDGE_REACH - LEG / 2 + 0.02),
+            (side * x, TOP - SLAB + 0.02, PLATFORM_END + BRACE_END),
+            BRACE / 2,
+        )
     return part.emit(coll, smooth=False)
 
 
 def build_posts(coll):
-    """The tower's posts, and the platform's two legs standing in the boundary wall."""
+    """The tower's posts."""
     part = Part("rail-race-station-posts")
     post_top = TOP + RAIL_H
     for z in (HALF_D - POST / 2, Z_FRONT_RUN, Z_BACK_RUN, -HALF_D + POST / 2):
@@ -213,8 +252,6 @@ def build_posts(coll):
     # Down the middle, where the flights meet the landings.
     for z in (Z_FRONT_RUN, Z_BACK_RUN):
         cuboid(part, -POST / 2, POST / 2, FOOTING, post_top, z - POST / 2, z + POST / 2)
-    for x in (-(PLATFORM_W / 2 - LEG / 2), PLATFORM_W / 2 - LEG / 2):
-        cuboid(part, x - LEG / 2, x + LEG / 2, LEG_FOOT, TOP - SLAB + 0.05, -EDGE_REACH, -EDGE_REACH + LEG)
     return part.emit(coll, smooth=False)
 
 
@@ -239,7 +276,7 @@ def rail_across(part, z, xa, xb, y, posts):
 
 
 def build_railings(coll):
-    """Rails both sides of every flight, round every landing's open edges, the bridge and the platform."""
+    """Rails both sides of every flight, and round every landing's open edges."""
     part = Part("rail-race-station-railings")
     for flight in range(1, FLIGHTS + 1):
         x0, x1, going = lane_of(flight)
@@ -264,17 +301,26 @@ def build_railings(coll):
             rail_across(part, inner - RAIL_IN, -edge, -LANE_IN, y, 3)
         else:
             rail_across(part, outer, -edge, edge, y, 5)
-    # The bridge's sides, and round the platform.
-    platform_in = -EDGE_REACH + PLATFORM_D
+    return part.emit(coll, smooth=False)
+
+
+def build_bridge_railings(coll):
+    """The bridge's two sides."""
+    part = Part("rail-race-station-bridge-railings")
     bx = BRIDGE_W / 2 - RAIL_IN
-    rail_run(part, -bx, -HALF_D, TOP, platform_in, TOP, 4)
-    rail_run(part, bx, -HALF_D, TOP, platform_in, TOP, 4)
+    for x in (-bx, bx):
+        rail_run(part, x, -HALF_D, TOP, -EDGE_REACH, TOP, 4)
+    return part.emit(coll, smooth=False)
+
+
+def build_platform_railings(coll):
+    """The platform's two long sides, and the short returns to the bridge's; open at the track."""
+    part = Part("rail-race-station-platform-railings")
+    bx = BRIDGE_W / 2 - RAIL_IN
     px = PLATFORM_W / 2 - RAIL_IN
-    rail_across(part, -EDGE_REACH + RAIL_IN, -px, px, TOP, 5)
-    rail_run(part, -px, -EDGE_REACH + RAIL_IN, TOP, platform_in - RAIL_IN, TOP, 3)
-    rail_run(part, px, -EDGE_REACH + RAIL_IN, TOP, platform_in - RAIL_IN, TOP, 3)
-    rail_across(part, platform_in - RAIL_IN, -px, -bx, TOP, 2)
-    rail_across(part, platform_in - RAIL_IN, bx, px, TOP, 2)
+    for side in (-1, 1):
+        rail_across(part, -EDGE_REACH - RAIL_IN, side * bx, side * px, TOP, 2)
+        rail_run(part, side * px, -EDGE_REACH - RAIL_IN, TOP, PLATFORM_END + RAIL_IN, TOP, 4)
     return part.emit(coll, smooth=False)
 
 
@@ -325,15 +371,23 @@ def check_headroom():
 
 
 def check_plan(bounds):
-    """The bridge ends on the edge line; the tower's plan is what the game will measure."""
-    lo, hi = bounds["rail-race-station-steps"]
-    # Blender +Y is the game's −Z: the bridge's far end.
-    assert abs(hi.y - EDGE_REACH) < 1e-4, f"the platform ends {hi.y:.4f} m out, not on the edge line at {EDGE_REACH}"
-    assert abs(hi.z - TOP) < 1e-4, f"the top deck is at {hi.z:.4f} m, not {TOP}"
-    plo, phi = bounds["rail-race-station-posts"]
+    """The bridge ends on the edge line, the platform runs from there to the track; the tower's plan is what the game will measure."""
+    # Blender +Y is the game's −Z.
+    blo, bhi = bounds["rail-race-station-bridge"]
+    assert abs(bhi.y - EDGE_REACH) < 1e-4, f"the bridge ends {bhi.y:.4f} m out, not on the edge line at {EDGE_REACH}"
+    assert abs(bhi.z - TOP) < 1e-4, f"the bridge's deck is at {bhi.z:.4f} m, not {TOP}"
+    plo, phi = bounds["rail-race-station-platform"]
+    assert abs(plo.y - EDGE_REACH) < 1e-4, f"the platform starts {plo.y:.4f} m out, not on the edge line at {EDGE_REACH}"
+    assert abs(phi.y + PLATFORM_END) < 1e-4, f"the platform ends {phi.y:.4f} m out, not at {-PLATFORM_END}"
+    assert abs(phi.z - TOP) < 1e-4, f"the platform's deck is at {phi.z:.4f} m, not {TOP}"
+    for name in ("rail-race-station-platform-legs", "rail-race-station-platform-railings"):
+        lo, hi = bounds[name]
+        assert lo.y >= EDGE_REACH - 1e-4 - LEG / 2, f"{name} reaches back to {lo.y:.3f} m, inside the edge line"
+        assert hi.y <= -PLATFORM_END + 1e-4, f"{name} reaches {hi.y:.3f} m out, past the platform's end"
+    slo, shi = bounds["rail-race-station-steps"]
     return (
         f"  tower {2 * POST_X + POST:.2f} m wide × {DEPTH:.2f} m deep, top deck {TOP:.2f} m;"
-        f" platform end {hi.y:.2f} m out (edge reach {EDGE_REACH}); posts x {plo.x:+.2f}..{phi.x:+.2f}"
+        f" bridge to the edge line {bhi.y:.2f} m out; platform {plo.y:.2f}..{phi.y:.2f} m out"
     )
 
 
@@ -343,6 +397,13 @@ def main() -> None:
     build_posts(collection("posts"))
     build_railings(collection("railings"))
     build_finials(collection("finials"))
+    bridge = collection("bridge")
+    build_bridge(bridge)
+    build_bridge_railings(bridge)
+    platform = collection("platform")
+    build_platform(platform)
+    build_platform_railings(platform)
+    build_platform_legs(platform)
     bpy.context.view_layer.update()
 
     bounds = measured()

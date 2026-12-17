@@ -1,4 +1,4 @@
-import { Group, Vector3 } from 'three';
+import { Group, Vector3, type Object3D } from 'three';
 import { PALETTE } from '../../core/palette';
 import { Rng, damp } from '../../core/mathUtils';
 import type { InputSystem } from '../../core/input';
@@ -35,7 +35,8 @@ import { LANE_COUNT, PLAYER_LANE, RIDE_SCALE, type RailRaceRoute } from './route
 import { createCart, petPerchTop, SEAT_HEIGHT, type CartHandle } from './cart';
 import { placeRaceCart, seatRaceRider } from './seat';
 import { createSparks, type Sparks } from './sparks';
-import { buildRailRaceStation, railRaceStationPlatform } from './station';
+import { buildRailRaceStation, railRaceStationPier, railRaceStationPlatform } from './station';
+import { RAIL_RACE_STATION_PLATFORM_NODES } from '../../art/models/railRaceStation';
 import { pressZone, type InteractZone } from '../interact';
 import type { RaceLevel } from './hazards';
 import {
@@ -334,10 +335,11 @@ const RAIL_RACE_TITLE = 'The Rail Race!';
 
 /**
  * How near the platform's middle she is offered the ride, in plan: the
- * platform is 2.2 m deep and 3.8 m wide, so this is the platform and the
- * bridge's last stride, never the top landing 5 m back along it.
+ * platform runs some 4.5 m from the wall to the track and is 3.8 m wide, so
+ * this is the platform and the bridge's last stride, never the top landing
+ * 8 m back along it.
  */
-const PLATFORM_STAND_RADIUS = 2;
+const PLATFORM_STAND_RADIUS = 2.6;
 
 /**
  * The rainbow ring the prompt is outlined by, on the platform's deck where she
@@ -440,6 +442,8 @@ export class RailRace implements GameSystem {
 
   /** The ring the rivals live on between races. Always visible; always solid. */
   private readonly walkPastRing: Ring;
+  /** The station's platform, out over the race ring's lanes: shown only with {@link walkPastRing}. */
+  private readonly platformParts: Object3D[] = [];
   /** The ring a race is run on. Visible only between `requestBoard` and `arrive`. */
   private readonly raceRing: Ring;
   /**
@@ -578,11 +582,23 @@ export class RailRace implements GameSystem {
     this.group.add(this.exitCrowd.root);
 
     // The station: back-and-forth stairs up to a platform over the park wall
-    // (Jim, 16 Dec 2026), the ride prompt on the platform (17 Dec). Last, so a
-    // ring refused above has registered nothing of it.
-    this.station = buildRailRaceStation(physics);
+    // (Jim, 16 Dec 2026), the ride prompt on the platform (17 Dec), and the
+    // platform running right up to the track it boards from (17 Dec). Last, so
+    // a ring refused above has registered nothing of it.
+    const pier = railRaceStationPier(RAIL_RACE_PLAN.walkPastRing);
+    this.station = buildRailRaceStation(physics, pier);
     this.group.add(this.station);
-    this.platform = railRaceStationPlatform();
+    this.platform = railRaceStationPlatform(pier);
+    // The platform hangs over the race ring's lanes, so it is shown with the
+    // walk-past ring and hidden with it ({@link setActiveRing}) — a race's
+    // carts would drive through it. Declared on the parts, as the rings are,
+    // so the coplanar sweep knows the two are never on screen together.
+    for (const name of RAIL_RACE_STATION_PLATFORM_NODES) {
+      const part = this.station.getObjectByName(name);
+      if (!part) throw new Error(`railRace: the station has no '${name}' to show with the walk-past ring`);
+      part.userData['shownAlone'] = { set: 'railRace:ring', member: this.walkPastRing.track.group.name };
+      this.platformParts.push(part);
+    }
 
     this.setActiveRing(this.walkPastRing);
   }
@@ -609,6 +625,7 @@ export class RailRace implements GameSystem {
     this.activeRing = ring;
     this.walkPastRing.track.group.visible = ring === this.walkPastRing;
     this.raceRing.track.group.visible = ring === this.raceRing;
+    for (const part of this.platformParts) part.visible = ring === this.walkPastRing;
     for (const cart of this.carts) cart.group.scale.setScalar(ring.route.scale);
     this.placeCarts();
   }
