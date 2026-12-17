@@ -377,6 +377,11 @@ export class World implements GameSystem {
       camera: 'firstPerson',
       clearTreesNear: () => 0,
     });
+    // Onto the deck is the whole of asking for the next car (Jim, 17 Dec 2026).
+    if (this.coaster.stationPose) {
+      this.coaster.platformWait = new PlatformWait('skyCruiser', 'Waiting for the next car\u2026', camera);
+      this.labels.add(this.coaster.platformWait.label);
+    }
     // Her walk from the end of the Sky Cruiser's path to its station's stairs
     // is ground she must be able to walk: claimed before the world phase plants the
     // scenery, which keeps off it as off any walkable claim.
@@ -1220,6 +1225,7 @@ export class World implements GameSystem {
     this.train.attachPlayer(player);
     this.train.platformWait?.attachPlayer(player);
     this.coaster.attachPlayer(player);
+    this.coaster.platformWait?.attachPlayer(player);
     this.railRace.attachPlayer(player);
     this.ferrisWheel.attachPlayer(player);
     // Lets the crowd push gently apart from the player instead of walking

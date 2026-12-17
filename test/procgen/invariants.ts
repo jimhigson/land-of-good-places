@@ -5198,13 +5198,14 @@ const skyCruiserGoesRoundTheBigWheel: Invariant = (facts) => {
  * actual roller coaster start/end ... a raised platform with a staircase that
  * goes back-and-forth to get up to it"*; and 17 Dec, with no booth: *"just
  * walking up the steps and onto the platform should provide a 'ride it'
- * option."*
+ * option."* — then, with four cars: *"npcs or the player get the next car"*,
+ * stepping onto the deck being the whole of asking.
  *
  * Measured on what was built: the station the ride stood up (`Coaster.stationPose`),
  * the plot the solved layout holds (`facts.plots`), the built track's height
  * over the ground along the whole deck, and — through the physics world — the
  * first tread she steps onto against the ground she steps up from, her walk to
- * it from the end of the path, and the deck under the "Ride!" spot. The step's
+ * it from the end of the path, and the deck under the cars' door. The step's
  * limit is the game's own (`BUILDING_STEP_UP`), and "level" is half a riser:
  * any more and the cart's floor and the deck she steps off are a step apart.
  */
@@ -5296,21 +5297,20 @@ const skyCruiserBoardsFromItsStation: Invariant = (facts) => {
   if (walkBlocked.length > 0) {
     complaints.push(`her walk from the end of the Sky Cruiser's path to its stairs is blocked at ${walkBlocked.join('; ')}`);
   }
-  // The "Ride!" spot: a zone on the deck by the cart's door (`Coaster.interactZones`),
-  // with the deck under it as the physics world has it — the spot she is
-  // offered the ride from, and put down on after it.
-  const zones = coaster.interactZones();
-  const zone = zones[0];
-  let deckUnderZone: number | null = null;
-  if (zones.length !== 1 || !zone) {
-    complaints.push(`the Sky Cruiser offers ${zones.length} "Ride!" zones on its station, not one`);
+  // The cars' door (`Coaster.doorSpot`), with the deck under it as the physics
+  // world has it — where she is put down off every ride, and where the
+  // `/sky-cruiser` link stands her to wait for the next car.
+  const door = coaster.doorSpot();
+  let deckUnderDoor: number | null = null;
+  if (!door) {
+    complaints.push('the Sky Cruiser has a station but no door on its deck');
   } else {
-    const deck = facts.world.physics.groundBelow(zone.x, zone.y + 0.5, zone.z, 1)?.y ?? null;
-    deckUnderZone = deck === null ? null : deck - zone.y;
-    if (deckUnderZone === null || Math.abs(deckUnderZone) > 0.05) {
+    const deck = facts.world.physics.groundBelow(door.x, door.y + 0.5, door.z, 1)?.y ?? null;
+    deckUnderDoor = deck === null ? null : deck - door.y;
+    if (deckUnderDoor === null || Math.abs(deckUnderDoor) > 0.05) {
       complaints.push(
-        `the Sky Cruiser's "Ride!" spot at ${fmt([zone.x, zone.z])} is not on its deck: ` +
-          `${deckUnderZone === null ? 'nothing under it' : `the floor under it is ${deckUnderZone.toFixed(2)} m from the deck's top`}`,
+        `the Sky Cruiser's door at ${fmt([door.x, door.z])} is not on its deck: ` +
+          `${deckUnderDoor === null ? 'nothing under it' : `the floor under it is ${deckUnderDoor.toFixed(2)} m from the deck's top`}`,
       );
     }
   }
@@ -5318,7 +5318,7 @@ const skyCruiserBoardsFromItsStation: Invariant = (facts) => {
     `  skyCruiserBoardsFromItsStation: seed ${facts.seed}, station ${fmt([middle.x, middle.z])}, ` +
       `deck level within ${worstLevel.toFixed(3)} m, first step ${treadTop === null ? 'none' : (treadTop - ground).toFixed(2)} m, ` +
       `walk from the path ${walk.length - 1} leg(s), ${walkSamples} samples, ${walkBlocked.length === 0 ? 'clear' : 'BLOCKED'}, ` +
-      `"Ride!" spot ${deckUnderZone === null ? 'not on the deck' : `${deckUnderZone.toFixed(3)} m off the deck`}\n`,
+      `door ${deckUnderDoor === null ? 'not on the deck' : `${deckUnderDoor.toFixed(3)} m off the deck`}\n`,
   );
   return complaints;
 };

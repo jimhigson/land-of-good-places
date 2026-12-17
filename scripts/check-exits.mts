@@ -2260,8 +2260,23 @@ for (const visit of SPACES) {
   }
 }
 
+/**
+ * **The Sky Cruiser takes her in the next car in** (Jim, 17 Dec 2026: *"npcs
+ * or the player get the next car"*): `World.boardStallRide` stands her on its
+ * deck, where the platform wait seats her when a car is in with room. So she
+ * is not riding the instant it is asked, as she is on the booth rides: wait on
+ * the deck for the seat, as she would, for at most a ride's own length, and
+ * say how long it took on every run. The booth rides are given no wait.
+ */
+function waitForTheSeat(stallId: string, what: string): void {
+  if (stallId !== 'skyCruiser') return;
+  let t = 0;
+  for (; t < RIDE_TO_END_SECONDS && !player.riding; t += 0.5) tick(0.5);
+  notes.push(`${what} skyCruiser: ${player.riding ? `seated ${t.toFixed(1)} s after asking` : `still not seated ${t.toFixed(0)} s after asking`}`);
+}
+
 // The world rides, boarded as their chips board them (`World.boardStallRide`:
-// the booths' two, and the Sky Cruiser's "Ride!" on its station's deck), and left.
+// the booths' two, and the Sky Cruiser's next car from its station's deck), and left.
 for (const stallId of ['railRacer', 'skyCruiser', 'spaceFerrisWheel']) {
   settle();
   SPACES[0]!.enter();
@@ -2272,12 +2287,13 @@ for (const stallId of ['railRacer', 'skyCruiser', 'spaceFerrisWheel']) {
   const boarded = world.boardStallRide(stallId);
   if (waiting > 0 && player.rideHolder) boardedWaiting.set(player.rideHolder.holding, waiting);
   tick(0.5);
+  if (boarded) waitForTheSeat(stallId, 'boarded and let go:');
   if (!boarded || !player.riding) {
     notes.push(`booth ride ${stallId}: would not board now (${boarded})`);
     continue;
   }
-  // Counted from her seat, not from the press: "Ride!" from off the Sky
-  // Cruiser's deck stands her at its door first, and that is a put-down too.
+  // Counted from her seat, not from the asking: the Sky Cruiser stands her on
+  // its deck by the door first, and that is a put-down too.
   const startedAt = player.putDowns;
   if (stallId === 'railRacer' && !boardedWaiting.has(player.rideHolder?.holding ?? '')) {
     fail(`booth ride railRacer: boarded with ${waiting} of her line waiting in her backpack — wanted all of it, so that her companion seated from her backpack is asked`);
@@ -2541,7 +2557,7 @@ for (const stallId of ['railRacer', 'skyCruiser', 'spaceFerrisWheel']) {
   settle();
   SPACES[0]!.enter();
   tick(0.5);
-  if (!world.boardStallRide(stallId) || (tick(0.5), !player.riding)) {
+  if (!world.boardStallRide(stallId) || (tick(0.5), waitForTheSeat(stallId, 'ridden to its end:'), !player.riding)) {
     fail(`booth ride ${stallId}: would not board, so its ride to the end asserts nothing`);
     continue;
   }

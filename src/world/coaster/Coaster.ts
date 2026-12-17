@@ -18,6 +18,7 @@ import { StationFrame } from './stationFrame';
 import { STATION_HEIGHT } from './cruiserStationDimensions';
 import { STATION_DOOR, STATION_FOOT, STATION_STAIRS_TOP, overTheDeck, stationFromWorld, stationToWorld, type CruiserStationPose } from './cruiserStation';
 import { stationRoute, stationWorld } from './stationWorld';
+import type { PlatformWait, PlatformWaitRide } from '../platformWait';
 import { CASTLE_WINDOWS, checkCastleWindows } from './castleWindows';
 import {
   CART_BODY_HEIGHT,
@@ -220,6 +221,17 @@ export class Coaster implements GameSystem {
   private readonly cars: Car[] = [];
   /** The car she is in, or null. */
   private herCar: Car | null = null;
+  /**
+   * Boarding by standing on the deck (Jim, 17 Dec 2026: *"just entering the
+   * platform should be enough"*, *"no explicit ride button"*). Given by
+   * `World`, which owns the camera and the labels; `null` with no station.
+   */
+  platformWait: PlatformWait | null = null;
+  /** What the Sky Cruiser answers {@link platformWait} each frame: on foot on the deck, and seated if a car can take her. */
+  private readonly platformRide: PlatformWaitRide = {
+    onPlatform: () => this.herOnTheDeck(),
+    tryBoard: () => this.tryBoard(),
+  };
   /** Where the ride's eye sits in a seat, for moving it to whichever car she boards. */
   private eyeOffset: { readonly x: number; readonly y: number; readonly z: number } = EYE;
   /** Kept so `buildTrack`'s pylon search can ask each real, already-built
@@ -536,6 +548,11 @@ export class Coaster implements GameSystem {
     return overTheDeck(local.x, local.z) && flat.y >= this.stationBase() + STATION_HEIGHT - ON_THE_DECK_BELOW;
   }
 
+  /** **The cars' door on the deck, as drawn** — where she is put down off a ride, and where the deep link stands her to wait — or null with no station. */
+  doorSpot(): { readonly x: number; readonly y: number; readonly z: number } | null {
+    return this.door(new Vector3())?.at ?? null;
+  }
+
   /** Where the cart stops at the station — the station model's own origin — or null with no station: the park map draws the ride here. */
   stationAt(): { readonly x: number; readonly z: number } | null {
     return this.stationPose ? { x: this.stationPose.x, z: this.stationPose.z } : null;
@@ -566,11 +583,6 @@ export class Coaster implements GameSystem {
       if (door) this.player.teleportTo(door.at.x, door.at.y, door.at.z, door.facing);
     }
     return true;
-  }
-
-  /** **On the deck, on foot** — the platform `PlatformWait` asks about. */
-  onThePlatform(): boolean {
-    return this.herOnTheDeck();
   }
 
   /**
@@ -645,6 +657,7 @@ export class Coaster implements GameSystem {
       if (this.mayLeave(station)) this.dispatch(station);
     }
     for (const car of this.cars) this.placeCar(car);
+    this.platformWait?.update(this.platformRide);
 
     const car = this.herCar;
     if (this.riding && this.player && car) {
@@ -998,6 +1011,7 @@ export class Coaster implements GameSystem {
 
   dispose(): void {
     this.rideView?.dispose();
+    this.platformWait?.dispose();
   }
 }
 
