@@ -49,3 +49,23 @@ up next to it, not a few meters away".
      Acceptance (143 measures) does not include collider-fit. NOT fixed: a
      railway-bridge collider bug or a different seed-4 restart; coordinator's call.
 
+
+## NEW DIRECTION (Jim via coordinator, 17 Dec)
+"build the booth into the model of the ferris wheel, looks like an afterthought
+now, plus has nobody manning it and looks like a games stall - needs a new model".
+Plan (in progress):
+- Kiosk = Sculta model (`pnpm dlx sculta-3d@0.4.7` only; wheel is procedural).
+  Source `art/sculta/ferris_kiosk.sculta`; `scripts/sculpt-ferris-kiosk.mts`
+  injects sizes from `wheelPlan.ts` + colours (render pass only) from
+  `src/art/models/ferrisKioskStyles.ts`, exports `src/art/assets/ferrisKiosk.glb`,
+  renders `art/renders/ferris-kiosk.png`, packs `ferrisKioskGlb.ts`.
+  Sculta is Z-up; glTF = (x, z, -y), so the window faces Sculta -y.
+- Flush against the deck's side at its mouth: wheel-local x in [-5.2, -3.6],
+  z in [2.1, 3.5] (side as before), window facing the entrance (local -x).
+  Clears feet pads (z>=3.78), legs and the knee brace (x>=-3.2).
+- Still the `spaceFerrisWheel` stall (interact, stand, spur, /ferris), but with
+  a custom prop: `StallDefinition.prop`; `StallProp.addSolids(physics)` replaces
+  `solids`. Keeper (`createKeeper`) inside the window. Box = FERRIS_KIOSK_BOOTH_BOX.
+- Ring search in stallPlacement.ts goes; fixed relation in the wheel frame.
+- Invariant: kiosk touches the deck, not built through anything; walk clear.
+- Then seed 4 under park-solve.lock (`--recorded-only`), screenshot, link.
