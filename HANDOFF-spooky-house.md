@@ -50,5 +50,11 @@ glowing windows, brown boarded door, white ghost with ink eyes.
   restarts 0-2 are known rejected). Preview link pinned with `&seed=4`. CI red
   on the other 15 seeds is EXPECTED: all 16 get re-solved once on a combined
   branch after Jim approves the layout changes. Do not re-solve them here.
+- No Cloudflare preview while parks are stale (the preview job needs all 16).
+  Report a localhost link instead: own vite port, `/spawn?pos=..&facing=..&seed=4`,
+  screenshots; LEAVE that server running and report its PID.
+- Full `pnpm run check` and `test:procgen` run only under
+  `lockf /private/tmp/claude-501/s/721454580087/scratchpad/check.lock ...`.
+  An unlocked check (killed 08:36, 17 Dec) passed its first 36 steps, no failures.
 - Scratch render of the model: workbench render script in the agent scratchpad
   (not committed).
