@@ -1,4 +1,5 @@
 import {
+  Box3,
   BoxGeometry,
   CylinderGeometry,
   Group,
@@ -9,14 +10,31 @@ import {
   Vector3,
 } from 'three';
 import { CoasterRoute, checkCoasterClearances } from './route';
-import { buildCruiserStation } from './stationBuild';
+import { buildCruiserStation, type BuiltCruiserStation } from './stationBuild';
 import { CRUISER_STATION_PLOT_ID, STATION_PLOT_RADIUS } from './stationPlot';
 import type { Claim } from '../../boot/groundClaims';
 import { PLAYER_RADIUS } from '../../core/constants';
 import { PARK_LAYOUT } from '../parkLayout';
 import { StationFrame } from './stationFrame';
-import { STATION_HEIGHT } from './cruiserStationDimensions';
-import { STATION_DOOR, STATION_FOOT, STATION_STAIRS_TOP, overTheDeck, stationFloorAt, stationFromWorld, stationToWorld, type CruiserStationPose } from './cruiserStation';
+import { STATION_FLIGHT_WIDTH, STATION_HEIGHT, STATION_ROOF_CLEARANCE } from './cruiserStationDimensions';
+import type { PathEdge, PathNode, RouteDefinition } from '../paths';
+import {
+  STATION_DOOR,
+  STATION_ENTRY_SPOT,
+  STATION_FOOT,
+  STATION_SIDES,
+  STATION_STAIRS_TOP,
+  nearTheGate,
+  overThePlatform,
+  stationFloorAt,
+  stationFromWorld,
+  stationToWorld,
+  type CruiserStationPose,
+  type StationSide,
+} from './cruiserStation';
+import { walkLegs, type WalkPoint } from './stationWalks';
+import { GlassFade } from '../../art/style/glassFade';
+import type { SightlineOccluder } from '../FoliageFade';
 import { CruiserRiders } from './cruiserRiders';
 import { setCruiserService } from './cruiserService';
 import type { NpcCharacter } from '../../entities/npc/NpcCharacter';
@@ -245,7 +263,7 @@ export class Coaster implements GameSystem {
   platformWait: PlatformWait | null = null;
   /** What the Sky Cruiser answers {@link platformWait} each frame: on foot on the deck, and seated if a car can take her. */
   private readonly platformRide: PlatformWaitRide = {
-    onPlatform: () => this.herOnTheDeck(),
+    onPlatform: () => this.herOnPlatform('entry'),
     tryBoard: () => this.tryBoard(),
   };
   /** The crowd's children on the ride, from the foot of its stairs back to it — null with no station. */
@@ -278,6 +296,14 @@ export class Coaster implements GameSystem {
   readonly stationPose: CruiserStationPose | null;
   /** The station as drawn — where a point of its flat placement stands — or null with no station. */
   private stationFrame: StationFrame | null = null;
+  /** The station as built — its roofs and gate — or null with no station. */
+  private station: BuiltCruiserStation | null = null;
+  /**
+   * She is leaving the ride: on the exit platform, or just through its gate.
+   * The one-way gate opens for her only then (Jim, 17 Dec 2026: *"the exit
+   * should have a one-way gate that only opens when leaving the ride"*).
+   */
+  private herLeaving = false;
   /** Scratch for her own flat-frame point, and for the deck's drawn spots. */
   private readonly flatAt = new Vector3();
   private readonly doorAt = new Vector3();
@@ -331,7 +357,8 @@ export class Coaster implements GameSystem {
     if (this.stationPose) {
       this.stopDistance = this.stationPose.at;
       this.stationFrame = new StationFrame(this.stationPose.x, this.stationBase(), this.stationPose.z);
-      this.group.add(buildCruiserStation(physics, this.route, this.stationPose));
+      this.station = buildCruiserStation(physics, this.route, this.stationPose);
+      this.group.add(this.station.root);
       // The crowd's riders, up its stairs and back down them (Jim, 17 Dec 2026).
       this.riders = new CruiserRiders({
         floorAt: (x, z, into) => this.stationFloor(x, z, into),
@@ -485,29 +512,72 @@ export class Coaster implements GameSystem {
   }
 
   /**
-   * **Her walk on the ground from the end of the path to the foot of the
-   * stairs** — the path's end (the ride's `exit` node, `procgen/world/coaster/stationExit.ts`)
-   * and the foot. She walks it herself, and climbs the stairs herself: there is
-   * no booth (Jim, 17 Dec 2026). Null with no station.
+   * **Her walks on the ground between the end of the path and the stairs** —
+   * to the foot of the entry stairs, and back from the foot of the exit stairs
+   * — as legs, flat (x, z). Decided with the station (`stationWalks.ts`) and
+   * paved (`pathGraph.ts`'s `layStationApproaches`). On a park decided before
+   * the station had two staircases, the straight walk to its foot. Empty with
+   * no station.
    */
-  walkFromThePath(): { x: number; z: number }[] | null {
+  walkLegs(): readonly (readonly [WalkPoint, WalkPoint])[] {
     const pose = this.stationPose;
-    if (!pose) return null;
+    if (!pose) return [];
+    if (pose.walks) return walkLegs(pose.walks);
     const foot = stationToWorld(pose, STATION_FOOT.x, STATION_FOOT.z, { x: 0, z: 0 });
-    return [{ x: this.options.plan.exitX, z: this.options.plan.exitZ }, foot];
+    return [[[this.options.plan.exitX, this.options.plan.exitZ], [foot.x, foot.z]]];
   }
 
-  /** Would a solid `radius` round (x, z) stand on {@link walkFromThePath} — within her radius of it? */
+  /**
+   * **Her walks, as paving** — Jim, 17 Dec 2026: *"the sky ride also needs a
+   * path right up to its entrance and exit"*. Each staircase's foot becomes a
+   * place the network goes to (an `exit` node: she arrives there, and leaves
+   * from there), joined to the end of the ride's own spur by its walk, paved
+   * the flight's width so it meets the whole bottom step. The last stretch,
+   * from the foot onto the step, is where the station draws it — it leans with
+   * the planet (`StationFrame`) — so the paving meets the drawn riser. Laid by
+   * `World` (`pathGraph.ts`'s `layStationApproaches`); empty with no station,
+   * or on a park decided before the station had two staircases.
+   */
+  stationApproaches(): { readonly nodes: PathNode[]; readonly edges: PathEdge[] } {
+    const pose = this.stationPose;
+    const frame = this.stationFrame;
+    if (!pose || !frame || !pose.walks) return { nodes: [], edges: [] };
+    const name = this.options.plan.name;
+    const base = this.stationBase();
+    const drawn = (point: WalkPoint): [number, number] => {
+      const at = frame.drawn({ x: point[0], y: base, z: point[1] }, new Vector3());
+      return [at.x, at.z];
+    };
+    // Foot and riser are the station's; the rest is the park's flat ground.
+    const entry = pose.walks.entry.map((point, i, all) => (i >= all.length - 2 ? drawn(point) : ([point[0], point[1]] as [number, number])));
+    const exit = pose.walks.exit.map((point, i) => (i < 2 ? drawn(point) : ([point[0], point[1]] as [number, number])));
+    const entryFoot = entry[entry.length - 2]!;
+    const exitFoot = exit[1]!;
+    const spur = `exit-${name}`;
+    const nodes: PathNode[] = [
+      { id: `stairs-${name}-entry`, kind: 'exit', x: entryFoot[0], z: entryFoot[1] },
+      { id: `stairs-${name}-exit`, kind: 'exit', x: exitFoot[0], z: exitFoot[1] },
+    ];
+    const route = (which: StationSide, points: [number, number][]): RouteDefinition => ({
+      name: `approach-${name}-${which}`,
+      width: STATION_FLIGHT_WIDTH,
+      closed: false,
+      points,
+    });
+    const edges: PathEdge[] = [
+      { from: spur, to: nodes[0]!.id, paved: true, route: route('entry', entry) },
+      { from: nodes[1]!.id, to: spur, paved: true, route: route('exit', exit) },
+    ];
+    return { nodes, edges };
+  }
+
+  /** Would a solid `radius` round (x, z) stand on {@link walkLegs} — within her radius of them? */
   private onHerWalk(x: number, z: number, radius: number): boolean {
-    const walk = this.walkFromThePath();
-    if (!walk) return false;
-    for (let i = 1; i < walk.length; i += 1) {
-      const a = walk[i - 1]!;
-      const b = walk[i]!;
-      const dx = b.x - a.x;
-      const dz = b.z - a.z;
-      const t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz || 1)));
-      if (Math.hypot(x - (a.x + dx * t), z - (a.z + dz * t)) < radius + PLAYER_RADIUS) return true;
+    for (const [a, b] of this.walkLegs()) {
+      const dx = b[0] - a[0];
+      const dz = b[1] - a[1];
+      const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz || 1)));
+      if (Math.hypot(x - (a[0] + dx * t), z - (a[1] + dz * t)) < radius + PLAYER_RADIUS) return true;
     }
     return false;
   }
@@ -520,15 +590,13 @@ export class Coaster implements GameSystem {
    * the station's own plot, whose ground is the station's already.
    */
   walkClaims(): Claim[] {
-    const legs = this.walkFromThePath();
     const plot = PARK_LAYOUT.entries.get(CRUISER_STATION_PLOT_ID);
-    if (!legs) return [];
     const outside = (x: number, z: number): boolean =>
       !plot || Math.hypot(x - plot.x, z - plot.z) > STATION_PLOT_RADIUS + PLAYER_RADIUS;
     const claims: Claim[] = [];
-    for (let i = 1; i < legs.length; i += 1) {
-      const a = legs[i - 1]!;
-      const b = legs[i]!;
+    for (const [[ax, az], [bx, bz]] of this.walkLegs()) {
+      const a = { x: ax, z: az };
+      const b = { x: bx, z: bz };
       const samples = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 0.1));
       let from: { x: number; z: number } | null = null;
       let to: { x: number; z: number } | null = null;
@@ -567,22 +635,98 @@ export class Coaster implements GameSystem {
   }
 
   /**
-   * **Is she standing on the station's deck?** Over it, in its own frame, and
-   * up at its height — not on the ground under it, nor on the stairs below.
+   * **Where she stands in the station's own frame, on foot** — and whether up
+   * at its platforms' height, not on the ground under them nor on the stairs
+   * below. Null while she rides, or with no station.
    */
-  private herOnTheDeck(): boolean {
+  private herInTheStation(): { readonly x: number; readonly z: number; readonly up: boolean } | null {
     const pose = this.stationPose;
     const frame = this.stationFrame;
     const player = this.player;
-    if (!pose || !frame || !player || this.riding) return false;
+    if (!pose || !frame || !player || this.riding) return null;
     const flat = frame.flat(player.position, this.flatAt);
     const local = stationFromWorld(pose, flat.x, flat.z, { x: 0, z: 0 });
-    return overTheDeck(local.x, local.z) && flat.y >= this.stationBase() + STATION_HEIGHT - ON_THE_DECK_BELOW;
+    return { x: local.x, z: local.z, up: flat.y >= this.stationBase() + STATION_HEIGHT - ON_THE_DECK_BELOW };
   }
 
-  /** **The cars' door on the deck, as drawn** — where she is put down off a ride, and where the deep link stands her to wait — or null with no station. */
+  /** **Is she standing on a platform** — the entry, where she waits and boards, or the exit? */
+  private herOnPlatform(side: StationSide): boolean {
+    const her = this.herInTheStation();
+    return her !== null && her.up && overThePlatform(side, her.x, her.z);
+  }
+
+  /**
+   * **The exit's one-way gate, one frame**: open while someone leaving the
+   * ride is at it — her, once she is on the exit platform (where every ride
+   * puts her down), until she is past it; or one of the crowd going down —
+   * and shut otherwise, so nobody walks in by the exit. Jim, 17 Dec 2026:
+   * *"the exit should have a one-way gate that only opens when leaving the
+   * ride"*.
+   */
+  private swingGate(dt: number): void {
+    const gate = this.station?.gate;
+    if (!gate) return;
+    const her = this.herInTheStation();
+    let herAtIt = false;
+    if (her) {
+      if (her.up && overThePlatform('exit', her.x, her.z)) this.herLeaving = true;
+      const near = nearTheGate(her.x, her.z, PLAYER_RADIUS);
+      if (!near && !overThePlatform('exit', her.x, her.z)) this.herLeaving = false;
+      herAtIt = this.herLeaving && near;
+    }
+    gate.swing(herAtIt || (this.riders?.leavingAtTheGate() ?? false), dt);
+  }
+
+  /**
+   * **Each platform's roof, as something that fades out of her way** — the
+   * park's own fade (`FoliageFade`, `GlassFade`), for the roof alone, while
+   * she is on the platform under it. Jim, 17 Dec 2026: *"when in the dispatch
+   * area for the sky ride, make the roof (only) transparent"*. Registered by
+   * `Game` with the buildings that fade; empty with no station.
+   *
+   * The capsule is the roof and the platform under it, wide enough to hold
+   * her anywhere on it, so `FoliageFade`'s sightline test always passes there;
+   * whether to fade is hers to answer — is she on that platform.
+   */
+  roofOccluders(): SightlineOccluder[] {
+    const station = this.station;
+    if (!station) return [];
+    return STATION_SIDES.map((side) => {
+      const roof = station.roofs[side];
+      const box = new Box3().setFromObject(roof);
+      const bottom = box.min.y - STATION_ROOF_CLEARANCE;
+      const glass = new GlassFade(roof);
+      return {
+        x: (box.min.x + box.max.x) / 2,
+        z: (box.min.z + box.max.z) / 2,
+        centreY: (bottom + box.max.y) / 2,
+        halfHeight: (box.max.y - bottom) / 2,
+        radius: Math.hypot(box.max.x - box.min.x, box.max.z - box.min.z) / 2,
+        setFade: (alpha: number) => glass.set(alpha),
+        hides: () => this.herOnPlatform(side),
+        root: roof,
+      };
+    });
+  }
+
+  /** **The cars' door on the exit platform, as drawn** — where she is put down off a ride — or null with no station. */
   doorSpot(): { readonly x: number; readonly y: number; readonly z: number } | null {
     return this.door(new Vector3())?.at ?? null;
+  }
+
+  /**
+   * **Where she is stood to wait on the entry platform** ({@link STATION_ENTRY_SPOT}),
+   * as drawn, facing the track — the `/sky-cruiser` deep link's — or null with
+   * no station.
+   */
+  private entrySpot(into: Vector3): { readonly at: Vector3; readonly facing: number } | null {
+    const pose = this.stationPose;
+    const frame = this.stationFrame;
+    if (!pose || !frame) return null;
+    const spot = stationToWorld(pose, STATION_ENTRY_SPOT.x, STATION_ENTRY_SPOT.z, { x: 0, z: 0 });
+    const track = stationToWorld(pose, 0, STATION_ENTRY_SPOT.z, { x: 0, z: 0 });
+    frame.drawn({ x: spot.x, y: this.stationBase() + STATION_HEIGHT, z: spot.z }, into);
+    return { at: into, facing: Math.atan2(track.x - spot.x, track.z - spot.z) };
   }
 
   /** Where the cart stops at the station — the station model's own origin — or null with no station: the park map draws the ride here. */
@@ -601,18 +745,18 @@ export class Coaster implements GameSystem {
   /**
    * **The `/sky-cruiser` deep link, and `check:exits`** (`World.boardStallRide`):
    * seated now if a car standing in the station has room, else stood on the
-   * deck by the door — where the park's platform wait (`world/platformWait.ts`)
+   * entry platform — where the park's platform wait (`world/platformWait.ts`)
    * has her waiting, and seats her in the next car in. There is no button on
-   * the deck (Jim, 17 Dec 2026: *"ie, no explicit ride button to press now"*):
-   * stepping onto it is the whole of asking.
+   * the platform (Jim, 17 Dec 2026: *"ie, no explicit ride button to press
+   * now"*): stepping onto it is the whole of asking.
    */
   requestBoard(): boolean {
     if (this.riding || !this.player) return false;
     if (this.tryBoard()) return true;
     if (!this.stationPose) return false;
-    if (!this.herOnTheDeck()) {
-      const door = this.door(this.doorAt);
-      if (door) this.player.teleportTo(door.at.x, door.at.y, door.at.z, door.facing);
+    if (!this.herOnPlatform('entry')) {
+      const spot = this.entrySpot(this.doorAt);
+      if (spot) this.player.teleportTo(spot.at.x, spot.at.y, spot.at.z, spot.facing);
     }
     return true;
   }
@@ -722,6 +866,7 @@ export class Coaster implements GameSystem {
     if (!this.riding || !this.player) return;
     this.riding = false;
     if (this.stationPose) {
+      this.herLeaving = true;
       this.offOnTheDeck();
     } else {
       // No station (a park decided before it existed): the planned exit, beside
@@ -760,6 +905,7 @@ export class Coaster implements GameSystem {
     }
     for (const car of this.cars) this.placeCar(car);
     this.platformWait?.update(this.platformRide);
+    this.swingGate(dt);
 
     const car = this.herCar;
     if (this.riding && this.player && car) {

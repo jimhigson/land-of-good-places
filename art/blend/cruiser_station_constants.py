@@ -35,6 +35,9 @@ STATION_ROOF_CLEARANCE = _dim("STATION_ROOF_CLEARANCE")
 STATION_POST_INSET = _dim("STATION_POST_INSET")
 STATION_POST_RADIUS = _dim("STATION_POST_RADIUS")
 STATION_ARRIVAL_POST_Z = _dim("STATION_ARRIVAL_POST_Z")
+STATION_GATE_HINGE_IN = _dim("STATION_GATE_HINGE_IN")
+STATION_GATE_GAP = _dim("STATION_GATE_GAP")
+STATION_GATE_HEIGHT = _dim("STATION_GATE_HEIGHT")
 
 # --- derived, as cruiserStation.ts derives them -------------------------------
 RISER = STATION_HEIGHT / STATION_STAIR_RISERS
@@ -47,6 +50,8 @@ FLIGHTS_Z1 = FLIGHTS_Z0 + FLIGHT_RUN
 LANDING_Z1 = FLIGHTS_Z1 + STATION_LANDING_DEPTH
 LANDING_Y = FLIGHT_RISERS * RISER
 ROOF_Y = STATION_HEIGHT + STATION_ROOF_CLEARANCE
+# A gate leaf, hinge to tip: two across the upper flight, inside its railings.
+STATION_GATE_LEAF = (STATION_FLIGHT_WIDTH - 2 * STATION_GATE_HINGE_IN - STATION_GATE_GAP) / 2
 
 assert RISER <= 0.3, f"a riser of {RISER:.3f} m is too tall for a six-year-old's stair"
 assert STATION_FLIGHT_WIDTH >= 1.24, "a flight narrower than a child (1.24 m across)"

@@ -3,7 +3,19 @@ import { NPC_RADIUS, PLAYER_RADIUS } from '../../core/constants';
 import { smoothstep } from '../../core/mathUtils';
 import type { NpcCharacter } from '../../entities/npc/NpcCharacter';
 import type { Car } from './Coaster';
-import { FLIGHTS_Z0, LANDING_Z1, LOWER_FLIGHT_X1, STATION_FOOT, STATION_WAY_UP, UPPER_FLIGHT_X0 } from './cruiserStation';
+import {
+  FLIGHTS_Z0,
+  LANDING_Z1,
+  LOWER_FLIGHT_X1,
+  SIDE_SIGN,
+  STATION_FOOT,
+  STATION_STAIRS_TOP,
+  STATION_WAY_OUT,
+  STATION_WAY_UP,
+  UPPER_FLIGHT_X0,
+  nearTheGate,
+  type StationSide,
+} from './cruiserStation';
 import { STATION_PLATFORM_HALF_LENGTH, STATION_PLATFORM_INNER_X, STATION_PLATFORM_OUTER_X } from './cruiserStationDimensions';
 import type { CruiserPassenger, CruiserService } from './cruiserService';
 
@@ -30,18 +42,18 @@ export interface CruiserDeck {
 }
 
 type Phase =
-  | 'atFoot' // handed over at the foot, waiting for the stairs
-  | 'climb' // up them, onto the deck
-  | 'toSpot' // across the deck to her place to wait
+  | 'atFoot' // handed over at the foot of the entry stairs, waiting for them
+  | 'climb' // up them, onto the entry platform
+  | 'toSpot' // across it to her place to wait
   | 'waiting' // there, for a car with a seat
-  | 'toCar' // to the deck's edge beside her seat
+  | 'toCar' // to the platform's edge beside her seat
   | 'hopIn'
   | 'riding'
-  | 'hopOut'
-  | 'toTop' // across the deck to the head of the stairs
-  | 'atTop' // there, waiting for the stairs
-  | 'descend' // down them, and off at the foot
-  | 'back'; // back the way she came on the stairs, to let her by
+  | 'hopOut' // out of the car, onto the exit platform
+  | 'toTop' // across it to just inside the gate
+  | 'atTop' // there, waiting for the exit stairs
+  | 'descend' // through the gate, down the exit stairs, and off at their foot
+  | 'back'; // back the way she came on a staircase, to let her by
 
 interface Rider {
   readonly character: NpcCharacter;
@@ -70,25 +82,27 @@ interface Rider {
   readonly to: Vector3;
 }
 
-// The deck, in the station's frame: the edge beside the cars, a lane along it,
-// and the places to wait. The cars' door (`STATION_DOOR`, where she is put
-// down off every ride) is at the deck's middle, x 2.3, z 0: both places to wait
-// stand more than her body and one of theirs from it, and a body from the lane.
+// The entry platform, in the station's frame: the edge beside the cars, a lane
+// along it, and the places to wait — far from the head of the stairs and from
+// where she is stood to wait (`STATION_ENTRY_SPOT`, x 3.8 z 1.4), each more
+// than her body and one of theirs from it, and a body from the lane. The exit
+// platform is its mirror (x < 0): out of the car at its edge, and across it to
+// the gate.
 const BOARD_X = STATION_PLATFORM_INNER_X + 0.6;
-const LANE_X = 2.0;
-const WAIT_X = STATION_PLATFORM_OUTER_X - 0.55;
+const LANE_X = 2.6;
+const WAIT_X = STATION_PLATFORM_OUTER_X - 0.6;
 const WAIT_SPOTS: readonly Local[] = [
   { x: WAIT_X, z: -2.3 },
-  { x: WAIT_X, z: -1.05 },
+  { x: WAIT_X, z: -0.9 },
 ];
-/** Beside the head of the stairs and out of the climbers' way: where the ones going down wait their turn. */
-const TOP_WAIT: Local = { x: STATION_PLATFORM_INNER_X + 0.65, z: 2.2 };
-/** Where a climber's way onto the deck leaves the head of the stairs, wide of {@link TOP_WAIT}. */
-const OFF_THE_TOP: Local = { x: 2.9, z: 1.6 };
-/** Foot of the lower flight to the head of the upper: `STATION_WAY_UP` without its first point (on the ground) or last (the door). */
+/** Where a climber's way onto the platform leaves the head of the stairs. */
+const OFF_THE_TOP: Local = { x: 4.2, z: 1.6 };
+/** Just inside the exit's gate, to one side of it: where the ones going down wait their turn for the exit stairs. */
+const TOP_WAIT: Local = { x: STATION_STAIRS_TOP.x, z: STATION_STAIRS_TOP.z - 0.4 };
+/** Foot of the entry's lower flight to the head of its upper: `STATION_WAY_UP` without its first point (on the ground) or last (where she is stood to wait). */
 const UP_THE_STAIRS: readonly Local[] = STATION_WAY_UP.slice(1, -1).map(({ x, z }) => ({ x, z }));
-/** Down them, and a step off the bottom tread: where the ride hands her back. */
-const DOWN_THE_STAIRS: readonly Local[] = [...[...UP_THE_STAIRS].reverse(), { x: STATION_FOOT.x, z: FLIGHTS_Z0 - 0.4 }];
+/** Through the gate and down the exit stairs, and a step off their bottom tread: where the ride hands her back. */
+const DOWN_THE_STAIRS: readonly Local[] = STATION_WAY_OUT.map(({ x, z }) => ({ x, z }));
 const WALK_SPEED = 1.5;
 const HOP_SECONDS = 0.7;
 /** A hop over the deck's rail into the car, and out — a cartoon one: the rail is closed on the track side. */
@@ -103,27 +117,32 @@ const ME_AND_HER = PLAYER_RADIUS + NPC_RADIUS + 0.05;
 const ME_AND_YOU = 2 * NPC_RADIUS;
 /** The phases spent standing or walking on the deck, or about to land on it: the places the next child in or out keeps clear of. */
 const ON_THE_DECK: ReadonlySet<Phase> = new Set<Phase>(['toSpot', 'waiting', 'toCar', 'toTop', 'atTop', 'hopOut']);
+/** Going through the exit's one-way gate: the ones it opens for. Not the ones waiting inside it for the stairs. */
+const LEAVING: ReadonlySet<Phase> = new Set<Phase>(['descend']);
 /** On her feet — anywhere, the stairs too: the ones a child walking the deck keeps a body apart from. */
 const ON_FOOT: ReadonlySet<Phase> = new Set<Phase>(['atFoot', 'climb', 'toSpot', 'waiting', 'toCar', 'toTop', 'atTop', 'descend', 'back']);
 /** The phases that hold, or are coming for, one of the deck's places to wait. */
 const QUEUING: ReadonlySet<Phase> = new Set<Phase>(['atFoot', 'climb', 'toSpot', 'waiting', 'toCar', 'hopIn']);
 
 /**
- * **The Sky Cruiser's own riders, from the foot of the stairs back to it** —
- * the ride's half of `CruiserTrip`. Jim, 17 Dec 2026: *"NPCs should climb the
- * stairs to get on the ride"*, and *"npcs or the player get the next car"*.
+ * **The Sky Cruiser's own riders, from the foot of the entry stairs to the foot
+ * of the exit stairs** — the ride's half of `CruiserTrip`. Jim, 17 Dec 2026:
+ * *"NPCs should climb the stairs to get on the ride"*, *"npcs or the player get
+ * the next car"*, and *"there should be two platforms - one on each side of
+ * the track for entry and exit"*.
  *
- * A child at the foot holding a ticket is the ride's until she is back there:
- * walked up the stairs a tread at a time, stood on the deck to wait, walked to
- * the edge beside her seat and hopped in; carried round; hopped out at the
- * station and walked back down. Scripted throughout (`NpcCharacter.beginScripted`),
- * the arrival bus's way, so a walk the ride writes never jams on a flight.
+ * A child at the foot of the entry stairs holding a ticket is the ride's until
+ * she is down the exit stairs: walked up a tread at a time, stood on the entry
+ * platform to wait, walked to its edge beside her seat and hopped in; carried
+ * round; hopped out onto the exit platform, across it, through the one-way
+ * gate and down. Scripted throughout (`NpcCharacter.beginScripted`), the
+ * arrival bus's way, so a walk the ride writes never jams on a flight.
  *
- * The stairs are one child wide (a 1.7 m flight; she is 1.24 m across and they
- * are 1 m). So one of the crowd is on them at a time, none sets off up or down
- * while she is on them or at their foot, and one she meets on them goes back
- * to where it started to let her by. On the deck a child steps no nearer her,
- * or another child there, than their two bodies; she can always walk round.
+ * Each staircase takes one of the crowd at a time going its way, none sets off
+ * on one while she is on it or at its foot, and one she meets on it goes back
+ * to where it started to let her by. On a platform a child steps no nearer
+ * her, or another child there, than their two bodies; she can always walk
+ * round.
  */
 export class CruiserRiders implements CruiserService {
   readonly foot: { readonly x: number; readonly z: number };
@@ -251,22 +270,30 @@ export class CruiserRiders implements CruiserService {
     return null;
   }
 
-  /** Is anybody on the stairs — one of the crowd, or her on the flights or at their foot? */
-  private stairsBusy(): boolean {
-    if (this.riders.some((r) => r.phase === 'climb' || r.phase === 'descend' || r.phase === 'back')) return true;
+  /** Is anybody on a side's stairs — one of the crowd on them, or her on its flights or at its foot? */
+  private stairsBusy(side: StationSide): boolean {
+    const onThem = (r: Rider): boolean => r.phase === (side === 'entry' ? 'climb' : 'descend') || (r.phase === 'back' && r.resume === (side === 'entry' ? 'atFoot' : 'atTop'));
+    if (this.riders.some(onThem)) return true;
     const her = this.deck.herFeet();
     if (!her) return false;
-    const { x, z } = this.deck.toStation(her);
+    const at = this.deck.toStation(her);
+    const x = at.x * SIDE_SIGN[side];
+    const z = at.z;
     const onTheFlights = z > FLIGHTS_Z0 && z <= LANDING_Z1 + 0.5 && x >= UPPER_FLIGHT_X0 - 0.3 && x <= LOWER_FLIGHT_X1 + 0.3;
     const atTheFoot = x > STATION_PLATFORM_OUTER_X && x <= LOWER_FLIGHT_X1 + 0.5 && z > STATION_FOOT.z - 1 && z <= FLIGHTS_Z0;
     return onTheFlights || atTheFoot;
+  }
+
+  /** Is one of the crowd leaving the ride at the exit's gate — so it opens (`Coaster`)? */
+  leavingAtTheGate(): boolean {
+    return this.riders.some((r) => (LEAVING.has(r.phase) || (r.phase === 'back' && r.resume === 'atTop')) && nearTheGate(r.at.x, r.at.z, NPC_RADIUS));
   }
 
   private step(rider: Rider, dt: number): void {
     switch (rider.phase) {
       case 'atFoot': {
         this.stand(rider, dt, UP_THE_STAIRS[0]!);
-        if (this.stairsBusy()) return;
+        if (this.stairsBusy('entry')) return;
         const spot = this.freeSpot();
         if (spot === null) return;
         rider.spot = spot;
@@ -312,7 +339,7 @@ export class CruiserRiders implements CruiserService {
         for (let seat = 0; seat < car.seats.length; seat += 1) {
           if (!this.deck.mayClaim(car, seat)) continue;
           rider.seat = seat;
-          const board = this.besideTheSeat(rider, car);
+          const board = this.besideTheSeat(rider, car, 'entry');
           if (!board) return;
           car.seats[seat] = 'claimed';
           car.claimedAt[seat] = car.dwell;
@@ -355,7 +382,7 @@ export class CruiserRiders implements CruiserService {
       case 'riding': {
         const car = rider.car;
         if (!car) return this.letGo(rider);
-        const landing = car.phase === 'station' && car.seats[rider.seat] === 'off' ? this.besideTheSeat(rider, car) : null;
+        const landing = car.phase === 'station' && car.seats[rider.seat] === 'off' ? this.besideTheSeat(rider, car, 'exit') : null;
         if (landing) {
           rider.phase = 'hopOut';
           rider.hop = 0;
@@ -377,7 +404,8 @@ export class CruiserRiders implements CruiserService {
         const car = rider.car;
         if (car && car.seats[rider.seat] === 'off') car.seats[rider.seat] = 'empty';
         rider.car = null;
-        this.walkOn(rider, 'toTop', [TOP_WAIT]);
+        // Across the exit platform by its lane, clear of the car's edge where the next one lands.
+        this.walkOn(rider, 'toTop', [{ x: -LANE_X, z: rider.at.z }, { x: -LANE_X, z: TOP_WAIT.z }, TOP_WAIT]);
         return;
       }
 
@@ -386,28 +414,29 @@ export class CruiserRiders implements CruiserService {
         return;
 
       case 'atTop':
-        this.stand(rider, dt, DOWN_THE_STAIRS[0]!);
-        if (!this.stairsBusy()) this.walkOn(rider, 'descend', DOWN_THE_STAIRS);
+        this.stand(rider, dt, DOWN_THE_STAIRS[1]!);
+        if (!this.stairsBusy('exit')) this.walkOn(rider, 'descend', DOWN_THE_STAIRS);
         return;
     }
   }
 
   /**
-   * **Where she hops in from, or out to**: on the deck's edge beside her seat,
-   * else a step further onto the deck, else a step along it either way — the
-   * door is at the deck's middle, beside the seats, and she is put down there
-   * off every ride. Clear of her, and of every other child on the deck or
-   * landing on it. Null while there is nowhere: a child getting out stays in
-   * her seat, still `'off'`, so the car waits; one getting in waits her turn.
+   * **Where she hops in from (the entry platform), or out to (the exit)**: on
+   * that platform's edge beside her seat, else a step further onto it, else a
+   * step along it either way. Clear of her — put down at the exit's door,
+   * beside the seats, off every ride — and of every other child on a platform
+   * or landing on one. Null while there is nowhere: a child getting out stays
+   * in her seat, still `'off'`, so the car waits; one getting in waits her turn.
    */
-  private besideTheSeat(rider: Rider, car: Car): Local | null {
+  private besideTheSeat(rider: Rider, car: Car, side: StationSide): Local | null {
     const beside = this.boardSpot(car, rider.seat);
+    const sign = SIDE_SIGN[side];
     const her = this.deck.herFeet();
     const herAt = her ? this.deck.toStation(her) : null;
     for (const along of [0, -ALONG_THE_DECK, ALONG_THE_DECK]) {
       const z = beside.z + along;
       if (Math.abs(z) > STATION_PLATFORM_HALF_LENGTH - NPC_RADIUS - 0.1) continue;
-      for (const x of [BOARD_X, BOARD_X + 0.85]) {
+      for (const x of [sign * BOARD_X, sign * (BOARD_X + 0.85)]) {
         if (herAt && Math.hypot(herAt.x - x, herAt.z - z) < ME_AND_HER) continue;
         const crowded = this.riders.some(
           (other) =>

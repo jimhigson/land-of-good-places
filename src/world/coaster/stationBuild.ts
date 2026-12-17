@@ -1,8 +1,8 @@
-import { Vector3, type Group, type Mesh } from 'three';
-import { createCruiserStation } from '../../art/models/cruiserStation';
+import { Group, Vector3, type Mesh } from 'three';
+import { createCruiserGateLeaf, createCruiserStation } from '../../art/models/cruiserStation';
 import type { Physics } from '../../physics/Physics';
 import { stairRampCollider, type StairPoint } from '../../physics/stairRamp';
-import { isBentOntoSphere, unwarpFromSphere, warpToSphere } from '../geo/warp';
+import { isBentOntoSphere, keepRigidOnSphere, unwarpFromSphere, warpToSphere } from '../geo/warp';
 import { standOnSphere } from '../terrain';
 import {
   FLIGHT_RISERS,
@@ -11,55 +11,129 @@ import {
   LANDING_Y,
   LANDING_Z1,
   LOWER_FLIGHT_X1,
+  SIDE_SIGN,
+  STATION_GATE_HINGES,
+  STATION_SIDES,
   UPPER_FLIGHT_X0,
   stationFloorAt,
   type CruiserStationPose,
+  type StationSide,
 } from './cruiserStation';
-import { STATION_HEIGHT, STATION_PLATFORM_OUTER_X, STATION_STAIR_TREAD } from './cruiserStationDimensions';
+import {
+  STATION_GATE_OPEN_DEGREES,
+  STATION_HEIGHT,
+  STATION_PLATFORM_OUTER_X,
+  STATION_STAIR_TREAD,
+} from './cruiserStationDimensions';
 import type { CoasterRoute } from './route';
 
-/** The staircase's node in the model: drawn only — her body climbs ramps ({@link stairRamps}). */
-const STAIRS = 'cs-stairs';
-/** The deck's node: the upper flight's ramp arrives at its drawn nose. */
-const DECK = 'cs-deck';
+/** The station as it stands: what `Coaster` moves and fades after it is built. */
+export interface BuiltCruiserStation {
+  readonly root: Group;
+  /** Each platform's roof alone — faded while she is on that platform (`Coaster`). */
+  readonly roofs: Readonly<Record<StationSide, Mesh>>;
+  /** The exit's one-way gate. */
+  readonly gate: CruiserGate;
+}
+
+/**
+ * **The exit's one-way gate**: two leaves across the head of the exit's
+ * stairs, each a solid that turns with its drawing (`Physics.movingSolid`,
+ * as the hotel's lift doors), swung by {@link CruiserGate.swing}. What opens
+ * it is `Coaster`'s to decide: only someone leaving the ride.
+ */
+export class CruiserGate {
+  /** 0 shut, 1 wide open. */
+  private open = 0;
+  private readonly leaves: readonly { readonly pivot: Group; readonly shut: number; readonly turn: number }[];
+
+  constructor(leaves: readonly { readonly pivot: Group; readonly shut: number; readonly turn: number }[]) {
+    this.leaves = leaves;
+  }
+
+  /** How far open it is, 0 to 1. */
+  get openness(): number {
+    return this.open;
+  }
+
+  /**
+   * One frame of the swing, towards open if `wanted`, shut if not: a third of
+   * a second either way, eased at both ends so it reads as a gate pushed and
+   * a gate swinging back on its spring.
+   */
+  swing(wanted: boolean, dt: number): void {
+    const target = wanted ? 1 : 0;
+    if (this.open === target) return;
+    const step = dt / GATE_SWING_SECONDS;
+    this.open = wanted ? Math.min(1, this.open + step) : Math.max(0, this.open - step);
+    const eased = this.open * this.open * (3 - 2 * this.open);
+    for (const leaf of this.leaves) leaf.pivot.rotation.y = leaf.shut + leaf.turn * eased;
+  }
+}
+
+/** Seconds from shut to open, or back. */
+const GATE_SWING_SECONDS = 0.35;
 
 /**
  * **The Sky Cruiser's station, standing where its pose says** — the Blender
  * model (`art/models/cruiserStation.ts`) turned and, for a station on the
  * other hand, mirrored; stood on the planet; and solid as drawn.
  *
- * Its deck is the track's own height at the stop: the model's origin goes
- * {@link STATION_HEIGHT} under the rail where the cart stops, so the deck she
- * steps off and the cart's floor are one number (`cruiserStationDimensions.ts`)
- * whatever the ground does between the track and the station.
+ * Its platforms are the track's own height at the stop: the model's origin
+ * goes {@link STATION_HEIGHT} under the rail where the cart stops, so the
+ * platform she steps off and the cart's floor are one number
+ * (`cruiserStationDimensions.ts`) whatever the ground does between the track
+ * and the station.
  *
  * Everything she can touch but the stairs is solid from its own drawn
- * triangles — deck, posts, every rail and newel, the roof she would bump her
- * head on jumping, the sign's board (CLAUDE.md, "anything that looks solid
- * must be solid"). The sign's letters are drawn only: they stand on the roof.
- * The stairs are drawn as treads and climbed as ramps (Jim, 17 Dec 2026:
+ * triangles — both platforms, posts, every rail and newel, the roofs she would
+ * bump her head on jumping, the sign's board (CLAUDE.md, "anything that looks
+ * solid must be solid"). The sign's letters are drawn only: they stand on the
+ * roof. The stairs are drawn as treads and climbed as ramps (Jim, 17 Dec 2026:
  * *"walking up stairs is slow and awkward, maybe we need to model them for
- * physics as slopes instead, and just render stairs"*).
+ * physics as slopes instead, and just render stairs"*). The gate's leaves are
+ * solids that swing.
  */
-export function buildCruiserStation(physics: Physics, route: CoasterRoute, pose: CruiserStationPose): Group {
+export function buildCruiserStation(physics: Physics, route: CoasterRoute, pose: CruiserStationPose): BuiltCruiserStation {
   const model = createCruiserStation(pose.mirrored);
   const rail = route.pointAt(pose.at, new Vector3());
   model.root.position.set(pose.x, rail.y - STATION_HEIGHT, pose.z);
   model.root.rotation.y = pose.yaw;
+  const flip = pose.mirrored ? -1 : 1;
+  const hung = STATION_GATE_HINGES.map((hinge) => {
+    // The leaf runs along +X from its pivot; shut, it reaches along the
+    // hinge's `reach` (mirrored with the station); open, it has turned to lie
+    // along +Z, out over the stairs. A turn by θ about +Y takes +X to
+    // (cos θ, 0, −sin θ), so +X → +Z is −90° and −X → +Z is +90°.
+    const reach = hinge.reach * flip;
+    const shut = reach > 0 ? 0 : Math.PI;
+    const turn = -reach * ((STATION_GATE_OPEN_DEGREES * Math.PI) / 180);
+    const pivot = keepRigidOnSphere(new Group());
+    pivot.name = 'skyCruiser:gate-leaf';
+    pivot.position.set(hinge.x * flip, STATION_HEIGHT, hinge.z);
+    pivot.rotation.y = shut;
+    const leaf = createCruiserGateLeaf();
+    pivot.add(leaf);
+    model.root.add(pivot);
+    return { pivot, leaf, shut, turn };
+  });
   standOnSphere(model.root);
-  const stairs = model.solidParts.find((part) => part.name === STAIRS);
-  const deck = model.solidParts.find((part) => part.name === DECK);
-  if (!stairs) throw new Error(`cruiserStation: no '${STAIRS}' to climb`);
-  if (!deck) throw new Error(`cruiserStation: no '${DECK}' to climb to`);
+  const stairs = new Set<Mesh>(STATION_SIDES.map((side) => model.stairs[side]));
   physics.ownedBy('sky cruiser', () => {
     physics.solid(
-      model.solidParts.filter((part) => part !== stairs),
+      model.solidParts.filter((part) => !stairs.has(part)),
       'mesh',
       'sky cruiser station',
     );
-    stairRamps(physics, model.root, stairs, deckNose(deck), pose.mirrored);
+    const nose = deckNose(model.decks.entry);
+    for (const side of STATION_SIDES) stairRamps(physics, model.root, model.stairs[side], nose, flip * SIDE_SIGN[side]);
+    for (const { pivot, leaf } of hung) physics.movingSolid(pivot, 'box', 'sky cruiser gate', leaf);
   });
-  return model.root;
+  return {
+    root: model.root,
+    roofs: model.roofs,
+    gate: new CruiserGate(hung.map(({ pivot, shut, turn }) => ({ pivot, shut, turn }))),
+  };
 }
 
 /**
@@ -96,13 +170,14 @@ function deckNose(deck: Mesh): number {
   return nose;
 }
 
-function stairRamps(physics: Physics, root: Group, stairs: Mesh, deckNoseZ: number, mirrored: boolean): void {
+/** `sign` is +1 for a staircase drawn as authored, −1 for one drawn mirrored across the track. */
+function stairRamps(physics: Physics, root: Group, stairs: Mesh, deckNoseZ: number, sign: number): void {
   root.updateMatrixWorld(true);
   const bent = isBentOntoSphere(stairs.geometry);
   stairs.geometry.computeBoundingBox();
   const bottom = stairs.geometry.boundingBox!.min.y;
   const at = (x: number, y: number, z: number): StairPoint => {
-    const local = new Vector3(mirrored ? -x : x, y, z);
+    const local = new Vector3(sign * x, y, z);
     if (bent) warpToSphere(local, local);
     return root.localToWorld(local);
   };

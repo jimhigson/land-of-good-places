@@ -2,14 +2,13 @@ import {
   STATION_AREAS,
   STATION_FOOT,
   STATION_POSTS,
-  stationFromWorld,
   stationPoseAt,
   stationToWorld,
-  walkToTheStairsRefusal,
   type CruiserStationPose,
   type StationRoute,
   type StationWorld,
 } from '../../../src/world/coaster/cruiserStation';
+import { stationWalks, type StationWalks } from '../../../src/world/coaster/stationWalks';
 import { STATION_HEIGHT, STATION_PLATFORM_HALF_LENGTH, STATION_POST_RADIUS } from '../../../src/world/coaster/cruiserStationDimensions';
 import { STATION_FLAT } from '../../../src/world/coaster/route';
 import { STATION_PLOT_CENTRE } from '../../../src/world/coaster/stationPlot';
@@ -99,8 +98,8 @@ export function planCruiserStation(
           refusals.push(`side ${side} shift ${shift} end ${end}: the track bends too much between the two platforms there`);
           continue;
         }
-        const why = refusal(pose, arrive, world, route.pointAt(pose.at).y - STATION_HEIGHT);
-        if (why) {
+        const why = refusal(pose, arrive, world, route.pointAt(pose.at).y - STATION_HEIGHT, route, cartHalfWidth);
+        if (typeof why === 'string') {
           refusals.push(`side ${side} shift ${shift} end ${end}: ${why}`);
           continue;
         }
@@ -109,7 +108,7 @@ export function planCruiserStation(
         const walk = plot
           ? Math.hypot(middle.x - plot.x, middle.z - plot.z)
           : Math.hypot(foot.x - arrive.x, foot.z - arrive.z);
-        if (!pick.best || walk < pick.best.walk) pick.best = { pose, walk };
+        if (!pick.best || walk < pick.best.walk) pick.best = { pose: { ...pose, walks: why }, walk };
       }
     }
     if (pick.best && !plot) return pick.best.pose;
@@ -120,12 +119,22 @@ export function planCruiserStation(
   );
 }
 
+/**
+ * **How high the track must be over her walk where it passes under it**, metres
+ * over the ground: a child's height and a car's underside with room between.
+ */
+const HEADROOM = 2.4;
+/** How far either way along the loop from the stop the track is asked about, for {@link HEADROOM}. */
+const TRACK_NEAR = 60;
+
 function refusal(
   pose: CruiserStationPose,
   arrive: { readonly x: number; readonly z: number },
   world: StationWorld,
   base: number,
-): string | null {
+  route: StationRoute,
+  cartHalfWidth: number,
+): string | StationWalks {
   const spot = { x: 0, z: 0 };
   const footRefused = stairFootRefusal(pose, base, world.groundAt);
   if (footRefused) return footRefused;
@@ -145,28 +154,40 @@ function refusal(
     stationToWorld(pose, post.x, post.z, spot);
     if (world.onPath(spot.x, spot.z, STATION_POST_RADIUS)) return 'a post on a path';
   }
-  // The path's end must be clear of the station, and her walk from it to the
-  // foot of the stairs keep off the station (one owner, shared with the
-  // start-pose search) — and be clear of everything else.
-  const foot = stationToWorld(pose, STATION_FOOT.x, STATION_FOOT.z, { x: 0, z: 0 });
-  const walkRefused = walkToTheStairsRefusal(stationFromWorld(pose, arrive.x, arrive.z, { x: 0, z: 0 }), world.kidRadius);
-  if (walkRefused) return walkRefused;
-  const legs = [arrive, foot];
-  for (let leg = 1; leg < legs.length; leg += 1) {
-    const a = legs[leg - 1]!;
-    const b = legs[leg]!;
-    const samples = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / SAMPLE_STEP));
-    for (let i = 0; i <= samples; i += 1) {
-      const x = a.x + ((b.x - a.x) * i) / samples;
-      const z = a.z + ((b.z - a.z) * i) / samples;
-      if (!world.inPark(x, z)) return `her walk to the stairs leaves the park at (${x.toFixed(1)}, ${z.toFixed(1)})`;
-      // Her whole width: the station is not built yet, so nothing here is its
-      // own stairs, and what `skyCruiserBoardsFromItsStation` measures on the
-      // built park is a child her full radius round.
-      if (!world.isClear(x, z, world.kidRadius, world.kidHeight)) {
-        return `her walk to the stairs is blocked at (${x.toFixed(1)}, ${z.toFixed(1)}) by ${world.blockerAt(x, z, world.kidRadius, world.kidHeight)}`;
+  // The track near the station, once: where a walk passes under it, it must be high enough.
+  const track: { readonly x: number; readonly z: number; readonly y: number }[] = [];
+  for (let along = -TRACK_NEAR; along <= TRACK_NEAR; along += 0.5) {
+    const p = route.pointAt(pose.at + along);
+    track.push({ x: p.x, z: p.z, y: p.y });
+  }
+  const under = cartHalfWidth + world.kidRadius;
+  // Her walks from the path's end to each staircase's foot, on the park's grid
+  // and off the station (one owner, shared with the start-pose search) — and
+  // clear of everything else: the park's edge, every solid, and the track
+  // overhead. The first way that passes is the one paved.
+  const walks = stationWalks(pose, [arrive.x, arrive.z], world.kidRadius, (way) => {
+    for (let leg = 1; leg < way.length; leg += 1) {
+      const [ax, az] = way[leg - 1]!;
+      const [bx, bz] = way[leg]!;
+      const samples = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / SAMPLE_STEP));
+      for (let i = 0; i <= samples; i += 1) {
+        const x = ax + ((bx - ax) * i) / samples;
+        const z = az + ((bz - az) * i) / samples;
+        if (!world.inPark(x, z)) return `leaves the park at (${x.toFixed(1)}, ${z.toFixed(1)})`;
+        // Her whole width: the station is not built yet, so nothing here is its
+        // own stairs, and what `skyCruiserBoardsFromItsStation` measures on the
+        // built park is a child her full radius round.
+        if (!world.isClear(x, z, world.kidRadius, world.kidHeight)) {
+          return `is blocked at (${x.toFixed(1)}, ${z.toFixed(1)}) by ${world.blockerAt(x, z, world.kidRadius, world.kidHeight)}`;
+        }
+        for (const p of track) {
+          if (Math.hypot(p.x - x, p.z - z) < under && p.y - world.groundAt(x, z) < HEADROOM) {
+            return `passes under the track at (${x.toFixed(1)}, ${z.toFixed(1)}), only ${(p.y - world.groundAt(x, z)).toFixed(1)} m up`;
+          }
+        }
       }
     }
-  }
-  return null;
+    return null;
+  });
+  return walks;
 }

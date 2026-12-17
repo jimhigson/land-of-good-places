@@ -3,6 +3,7 @@ import { CRUISER_STATION_GLB_BASE64 } from '../assets/cruiserStationGlb';
 import { base64ToArrayBuffer, readGlbParts, type GlbPart } from '../style/glb';
 import { addOutline, markShared, solid, toonMaterial } from '../style/materials';
 import { PALETTE } from '../../core/palette';
+import { STATION_SIDES, type StationSide } from '../../world/coaster/cruiserStation';
 
 /**
  * **The Sky Cruiser's station, as authored geometry** (`cruiserStation.glb`,
@@ -52,6 +53,7 @@ const STYLES: Readonly<Record<string, PartStyle>> = {
   'cs-letters': { colour: PALETTE.markerPink },
   'cs-railings': { colour: PALETTE.buildingWall, outline: 0.01 },
   'cs-finials': { colour: PALETTE.markerLemon, outline: 0.012 },
+  'cs-gate': { colour: PALETTE.markerPink, outline: 0.012 },
 };
 
 for (const name of parts.keys()) {
@@ -106,41 +108,88 @@ function transformed(geometry: BufferGeometry, how: 'mirror' | 'turn'): BufferGe
   return copy;
 }
 
-function placed(name: string, geometry: BufferGeometry): Mesh {
+/**
+ * A node drawn. `own`: in a material of its own rather than its colour's
+ * shared one — a roof, which fades alone (`GlassFade` fades materials, so a
+ * shared one would take the other roof with it).
+ */
+function placed(name: string, geometry: BufferGeometry, own = false): Mesh {
   const style = STYLES[name]!;
-  const mesh = new Mesh(geometry, paint(style.colour));
+  const mesh = new Mesh(geometry, own ? toonMaterial(style.colour) : paint(style.colour));
   mesh.name = name;
   solid(mesh);
   if (style.outline !== undefined) addOutline(mesh, style.outline);
   return mesh;
 }
 
-/** The station's nodes, in its own frame. */
-const STATION_NODES = [...parts.keys()];
+/** One platform with its stairs, posts, roof and railings: drawn once per side. */
+const SIDE_NODES = ['cs-deck', 'cs-stairs', 'cs-posts', 'cs-roof', 'cs-railings', 'cs-finials'] as const;
+/** The SKY CRUISER sign, on the entry side's roof only. */
+const SIGN_NODES = ['cs-sign', 'cs-letters'] as const;
+/** The exit gate's leaf, about its own hinge — placed and swung by `stationBuild.ts`. */
+export const GATE_NODE = 'cs-gate';
 
-/** The station, built. `letters` is apart from the rest: drawn, never solid (up on the roof's sign). */
+for (const name of parts.keys()) {
+  if (![...SIDE_NODES, ...SIGN_NODES, GATE_NODE].includes(name)) {
+    throw new Error(`cruiserStation: '${name}' is in cruiserStation.glb but drawn nowhere`);
+  }
+}
+
+/** The station, built. */
 export interface CruiserStationModel {
   readonly root: Group;
-  /** Every node she can touch — deck, stairs, posts, roof, railings, the sign's board. */
+  /** Every node she can touch — both platforms, stairs, posts, roofs, railings, the sign's board. */
   readonly solidParts: readonly Mesh[];
+  /** Each side's roof, alone, so the one over her can fade (`Coaster`). */
+  readonly roofs: Readonly<Record<StationSide, Mesh>>;
+  /** Each side's staircase. */
+  readonly stairs: Readonly<Record<StationSide, Mesh>>;
+  /** Each side's platform. */
+  readonly decks: Readonly<Record<StationSide, Mesh>>;
 }
 
 /**
- * The whole station at its own origin. With `mirror`, drawn mirrored across
- * its own `x = 0` (`CruiserStationPose.mirrored`) — except the sign's
- * letters, which are turned half round instead, so SKY CRUISER still reads
- * forwards from outside.
+ * The whole station at its own origin: the authored side once as the entry
+ * (+X) and once mirrored across the track as the exit (−X). With `mirror`
+ * (`CruiserStationPose.mirrored`) the whole of it is drawn mirrored across
+ * its own `x = 0` — so the sides swap, which is the same as mirroring each
+ * side the other way — except the sign's letters, which are turned half
+ * round instead, so SKY CRUISER still reads forwards from outside.
  */
 export function createCruiserStation(mirror: boolean): CruiserStationModel {
   const root = new Group();
   root.name = 'skyCruiser:station';
   const solidParts: Mesh[] = [];
-  for (const name of STATION_NODES) {
+  const bySide = (name: (typeof SIDE_NODES)[number]): Record<StationSide, Mesh> => {
+    const found = solidParts.filter((mesh) => mesh.name === name);
+    return { entry: found[0]!, exit: found[1]! };
+  };
+  for (const side of STATION_SIDES) {
+    // The exit is the entry mirrored, and a mirrored pose mirrors both.
+    const mirrored = (side === 'exit') !== mirror;
+    for (const name of SIDE_NODES) {
+      const geometry = part(name).geometry;
+      const mesh = placed(name, mirrored ? transformed(geometry, 'mirror') : geometry, name === 'cs-roof');
+      mesh.userData['side'] = side;
+      root.add(mesh);
+      solidParts.push(mesh);
+    }
+  }
+  for (const name of SIGN_NODES) {
     const geometry = part(name).geometry;
     const letters = name === 'cs-letters';
     const mesh = placed(name, mirror ? transformed(geometry, letters ? 'turn' : 'mirror') : geometry);
     root.add(mesh);
     if (!letters) solidParts.push(mesh);
   }
-  return { root, solidParts };
+  return { root, solidParts, roofs: bySide('cs-roof'), stairs: bySide('cs-stairs'), decks: bySide('cs-deck') };
+}
+
+/**
+ * One leaf of the exit's one-way gate, about its hinge: it runs along +X from
+ * the hinge to its tip. `stationBuild.ts` hangs one at each of
+ * `STATION_GATE_HINGES`, turned to face across the flight.
+ */
+export function createCruiserGateLeaf(): Mesh {
+  return placed(GATE_NODE, part(GATE_NODE).geometry);
 }

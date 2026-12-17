@@ -13,11 +13,16 @@ writes the ``.glb`` from it.
 
 One collection, ``station``, in the station's own frame (``cruiserStationDimensions.ts``):
   origin on the ground under the track's centre line where the cart stops,
-  **+Z along the track towards the staircase**, **+X away from the track**,
-  +Y up. A raised deck beside the track, a roof on four posts with a SKY
-  CRUISER sign, and a switchback staircase off the deck's end: a lower
-  flight climbing +Z, a landing half way up, an upper flight climbing back
-  −Z onto the deck. Railings round everything she could fall from.
+  **+Z along the track towards the staircases**, **+X away from the track**,
+  +Y up. Two raised platforms stand one each side of the track (Jim, 17 Dec
+  2026: *"there should be two platforms - one on each side of the track for
+  entry and exit"*), mirror images, so this builds one — the entry's — and
+  the game draws it twice. A platform with a roof on four posts and a
+  switchback staircase off its end: a lower flight climbing +Z, a landing
+  half way up, an upper flight climbing back −Z onto the platform. Railings
+  round everything she could fall from. Then the SKY CRUISER sign, on the
+  entry only, and one leaf of the exit's one-way gate (``cs-gate``), which
+  the game places twice across the head of the exit's stairs and swings.
 
 No ticket booth: Jim, 17 December 2026 — *"I don't think the sky cruiser
 needs a separate tickets booth actually - just walking up the steps and onto
@@ -65,6 +70,8 @@ from cruiser_station_constants import (  # noqa: E402
     STATION_POST_RADIUS,
     STATION_RAIL_HEIGHT,
     STATION_STAIR_TREAD,
+    STATION_GATE_HEIGHT,
+    STATION_GATE_LEAF,
     UPPER_FLIGHT_X0,
 )
 
@@ -302,32 +309,51 @@ def text_mesh(body: str, size: float, depth: float):
 
 
 def build_station(coll) -> None:
+    """**One side of the station** — the entry's, on +X — and the sign and the
+    gate leaf. The two platforms are mirror images across the track (Jim, 17
+    Dec 2026: *"there should be two platforms - one on each side of the track
+    for entry and exit"*), so the game draws this side twice, the exit
+    mirrored (``src/art/models/cruiserStation.ts``): one authored shape, half
+    the bytes, and no way for the sides to drift apart."""
+    deck = Part("cs-deck")
+    stairs = Part("cs-stairs")
+    posts = Part("cs-posts")
+    roof = Part("cs-roof")
+    railings = Part("cs-railings")
+    balls = Part("cs-finials")
+    build_side(deck, stairs, posts, roof, railings, balls)
+    deck.emit(coll)
+    stairs.emit(coll, smooth=False)
+    posts.emit(coll, smooth=False)
+    roof.emit(coll, smooth=False)
+    railings.emit(coll, smooth=False)
+    balls.emit(coll)
+    build_sign(coll)
+    build_gate(coll)
+
+
+def build_side(deck, stairs, posts, roof, railings, balls) -> None:
+    """One platform, its staircase, posts, roof and railings, on +X."""
     inner, outer, half = STATION_PLATFORM_INNER_X, STATION_PLATFORM_OUTER_X, STATION_PLATFORM_HALF_LENGTH
     top = STATION_HEIGHT
 
-    # --- the deck: its top exactly the boarding height; it runs a few
+    # --- the platform: its top exactly the boarding height; it runs a few
     # centimetres over the top step, which is that step's riser up to it, and
     # stops a hair short of the flights' dividing line so no face of the deck
     # and the staircase share a plane.
-    deck = Part("cs-deck")
     deck.at(*flat_top_box(outer - 0.02 - inner, 2 * half + 0.08, STATION_DECK_THICKNESS, 0.04),
             x=(inner + outer - 0.02) / 2, y=-(0.04), z=top - STATION_DECK_THICKNESS / 2)
-    deck.emit(coll)
 
     # --- the staircase, one solid
-    stairs = Part("cs-stairs")
     stairs.add(*skyline(stair_cells(), -BURY))
-    stairs.emit(coll, smooth=False)
 
-    # --- posts: the deck's four, up through it to the roof
-    posts = Part("cs-posts")
+    # --- posts: the platform's four, up through it to the roof
     for px, pz in station_posts():
         posts.add(*tube(STATION_POST_RADIUS, ROOF_Y + 0.1 + BURY, sides=8, z0=-BURY), Matrix.Translation(g(px, 0.0, pz)))
-    posts.emit(coll, smooth=False)
 
-    # --- roof: a gentle gable along the track, overhanging the deck
-    roof = Part("cs-roof")
-    rx0, rx1, rz = inner - 0.35, outer + 0.35, half + 0.35
+    # --- roof: a gentle gable along the track, overhanging the platform —
+    # its own node, so the one over her can fade on its own (`Coaster`).
+    rx0, rx1, rz = roof_extent()
     ridge_x, ridge_y = (rx0 + rx1) / 2, ROOF_Y + 0.75
     outline = [(rx0, ROOF_Y), (rx1, ROOF_Y), (rx1, ROOF_Y + 0.16), (ridge_x, ridge_y), (rx0, ROOF_Y + 0.16)]
     roof_verts = [g(x, y, -rz) for x, y in outline] + [g(x, y, rz) for x, y in outline]
@@ -335,37 +361,18 @@ def build_station(coll) -> None:
     roof_faces = [tuple(range(n - 1, -1, -1)), tuple(range(n, 2 * n))]
     roof_faces += [(i, (i + 1) % n, n + (i + 1) % n, n + i) for i in range(n)]
     roof.add(roof_verts, roof_faces)
-    roof.emit(coll, smooth=False)
-
-    # --- the sign: a board standing on the roof's outer eave, facing out
-    sign_x = rx1 - 0.25
-    sign_y0, sign_y1 = ROOF_Y + 0.2, ROOF_Y + 1.25
-    sign_half_z = half - 0.3
-    sign = Part("cs-sign")
-    sign.add(*gbox(sign_x - 0.06, sign_x + 0.06, sign_y0, sign_y1, -sign_half_z, sign_half_z))
-    sign.emit(coll, smooth=False)
-    letters = Part("cs-letters")
-    verts, faces, (width, height) = text_mesh("SKY CRUISER", 0.85, 0.06)
-    scale = min(1.0, (2 * sign_half_z - 0.4) / width)
-    # Facing −Y (the game's +Z) out of text_mesh; a quarter turn about Blender's
-    # Z faces it along +X — out from the track — reading towards the game's −Z,
-    # which is left to right for someone looking at it from outside.
-    turn = Matrix.Translation((sign_x + 0.085, 0.0, (sign_y0 + sign_y1) / 2)) @ Matrix.Rotation(math.radians(90), 4, "Z") @ Matrix.Scale(scale, 4)
-    letters.add(verts, faces, turn)
-    letters.emit(coll, smooth=False)
 
     # --- railings, and a ball on every newel
-    part = Part("cs-railings")
-    rails = Railings(part)
+    rails = Railings(railings)
     y = top
     i_x, o_x = inner + RAIL_IN, outer - RAIL_IN - 0.02
     near, far = half - RAIL_IN, -half + RAIL_IN
     u_x = UPPER_FLIGHT_X0 + RAIL_IN
-    # Deck: the far end, the outer edge, the whole track side, and the near
-    # end beside the stairs' arrival. The track side is closed: she walks the
-    # deck freely now (no booth, Jim 17 Dec 2026 — she climbs and presses
-    # "Ride!" herself, which seats her), and an opening there was a 3 m drop
-    # onto the track whenever the cart was out.
+    # Platform: the far end, the outer edge, the whole track side, and the
+    # near end beside the stairs' head. The track side is closed: riders hop
+    # over it into a car (a cartoon hop), and an opening there was a 3 m drop
+    # onto the track whenever the car was out. On the exit, the gate stands
+    # across the head of the stairs (`build_gate`).
     rails.run((i_x, far), (o_x, far), y, y)
     rails.run((o_x, far), (o_x, near), y, y)
     rails.run((i_x, far), (i_x, near), y, y)
@@ -384,29 +391,90 @@ def build_station(coll) -> None:
     lower_pitch = sloped(FLIGHTS_Z0, FLIGHTS_Z1, RISER, LANDING_Y)
     rails.run((l_x1, FLIGHTS_Z0), (l_x1, FLIGHTS_Z1), lower_pitch(FLIGHTS_Z0), lower_pitch(FLIGHTS_Z1), floor=floor_at)
     finials = rails.finish()
-    part.emit(coll, smooth=False)
 
-    balls = Part("cs-finials")
     seen = set()
-    for x, y, z in finials:
-        key = (round(x, 2), round(y, 2), round(z, 2))
+    for x, fy, z in finials:
+        key = (round(x, 2), round(fy, 2), round(z, 2))
         if key in seen:
             continue
         seen.add(key)
-        balls.add(*rounded_box(0.17, 0.17, 0.17, 0.06, 1), Matrix.Translation(g(x, y + 0.06, z)))
-    balls.emit(coll)
+        balls.add(*rounded_box(0.17, 0.17, 0.17, 0.06, 1), Matrix.Translation(g(x, fy + 0.06, z)))
+
+
+def roof_extent():
+    """The roof's eaves, unsigned: overhanging the platform 0.35 m all round."""
+    return STATION_PLATFORM_INNER_X - 0.35, STATION_PLATFORM_OUTER_X + 0.35, STATION_PLATFORM_HALF_LENGTH + 0.35
+
+
+def build_sign(coll) -> None:
+    """SKY CRUISER on a board standing on the entry roof's outer eave, facing out."""
+    _, rx1, _ = roof_extent()
+    half = STATION_PLATFORM_HALF_LENGTH
+    sign_x = rx1 - 0.25
+    sign_y0, sign_y1 = ROOF_Y + 0.2, ROOF_Y + 1.25
+    sign_half_z = half - 0.3
+    sign = Part("cs-sign")
+    sign.add(*gbox(sign_x - 0.06, sign_x + 0.06, sign_y0, sign_y1, -sign_half_z, sign_half_z))
+    sign.emit(coll, smooth=False)
+    letters = Part("cs-letters")
+    verts, faces, (width, height) = text_mesh("SKY CRUISER", 0.85, 0.06)
+    scale = min(1.0, (2 * sign_half_z - 0.4) / width)
+    # Facing −Y (the game's +Z) out of text_mesh; a quarter turn about Blender's
+    # Z faces it along +X — out from the track — reading towards the game's −Z,
+    # which is left to right for someone looking at it from outside.
+    turn = Matrix.Translation((sign_x + 0.085, 0.0, (sign_y0 + sign_y1) / 2)) @ Matrix.Rotation(math.radians(90), 4, "Z") @ Matrix.Scale(scale, 4)
+    letters.add(verts, faces, turn)
+    letters.emit(coll, smooth=False)
+
+
+#: The gate leaf's frame: stiles and rails, and bars between them.
+GATE_STILE = 0.08
+GATE_RAIL = 0.07
+GATE_DEPTH = 0.06
+GATE_FOOT = 0.06
+GATE_BARS = 4
+
+
+def build_gate(coll) -> None:
+    """**One leaf of the exit's one-way gate**, about its hinge: the leaf runs
+    along +X from the hinge (x 0) to its tip (``STATION_GATE_LEAF``), stands
+    from just over the deck to ``STATION_GATE_HEIGHT``, and is
+    ``GATE_DEPTH`` thick. The game places one at each hinge
+    (``cruiserStation.ts``'s ``STATION_GATE_HINGES``) and swings it — so this
+    node alone leaves Blender about its own origin, the hinge, and the
+    export allows it nothing but that."""
+    length, height, d = STATION_GATE_LEAF, STATION_GATE_HEIGHT, GATE_DEPTH / 2
+    leaf = Part("cs-gate")
+    # Stiles at the hinge and the tip, rails top and bottom, bars between —
+    # a stile's faces stand clear of a rail's by being thicker (ART_DIRECTION §7).
+    leaf.add(*gbox(0.0, GATE_STILE, GATE_FOOT, height, -d, d))
+    leaf.add(*gbox(length - GATE_STILE, length, GATE_FOOT, height, -d, d))
+    for y0, y1 in ((GATE_FOOT + 0.08, GATE_FOOT + 0.08 + GATE_RAIL), (height - 0.1 - GATE_RAIL, height - 0.1)):
+        leaf.add(*gbox(GATE_STILE - 0.01, length - GATE_STILE + 0.01, y0, y1, -d * 0.7, d * 0.7))
+    inner = length - 2 * GATE_STILE
+    for i in range(1, GATE_BARS + 1):
+        x = GATE_STILE + inner * i / (GATE_BARS + 1)
+        leaf.add(*gbox(x - 0.02, x + 0.02, GATE_FOOT + 0.08 + GATE_RAIL - 0.01, height - 0.1 - GATE_RAIL + 0.01, -d * 0.5, d * 0.5))
+    leaf.emit(coll, smooth=False)
 
 
 def station_posts():
-    """``cruiserStation.ts``'s ``STATION_POSTS``: the deck's corners, inset,
-    the outer one at the staircase's end pulled back clear of where she
-    steps off the upper flight."""
-    inner, outer, half = STATION_PLATFORM_INNER_X, STATION_PLATFORM_OUTER_X, STATION_PLATFORM_HALF_LENGTH
+    """``cruiserStation.ts``'s ``STATION_POSTS``, one side's, unsigned: the
+    platform's corners, inset, and at the stairs' end any that would stand
+    where the upper flight meets it pulled back along the edge — the same
+    rule, from the same numbers."""
+    inner = STATION_PLATFORM_INNER_X + STATION_POST_INSET
+    outer = STATION_PLATFORM_OUTER_X - STATION_POST_INSET
+    corner = STATION_PLATFORM_HALF_LENGTH - STATION_POST_INSET
+
+    def in_the_way(a: float) -> bool:
+        return a > UPPER_FLIGHT_X0 - STATION_POST_RADIUS
+
     return [
-        (inner + STATION_POST_INSET, -(half - STATION_POST_INSET)),
-        (outer - STATION_POST_INSET, -(half - STATION_POST_INSET)),
-        (inner + STATION_POST_INSET, half - STATION_POST_INSET),
-        (outer - STATION_POST_INSET, STATION_ARRIVAL_POST_Z),
+        (inner, -corner),
+        (outer, -corner),
+        (inner, STATION_ARRIVAL_POST_Z if in_the_way(inner) else corner),
+        (outer, STATION_ARRIVAL_POST_Z if in_the_way(outer) else corner),
     ]
 
 

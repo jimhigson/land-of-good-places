@@ -74,7 +74,7 @@ import { Entrance, type EntranceOptions } from './entrance/Entrance';
 import { ARRIVAL_KID_COUNT } from './entrance/ArrivalSequence';
 import { terrainHeight } from './terrain';
 import { bridgePavingHeightAt } from './train/bridges';
-import { drapePathsOverBridges } from './pathGraph';
+import { drapePathsOverBridges, layStationApproaches } from './pathGraph';
 import type { GroundClaims } from '../boot/groundClaims';
 import { worldPlanClaims } from './parkPlan';
 import { decideDesirePaths, decideWorldPhase } from './worldPhase';
@@ -386,6 +386,16 @@ export class World implements GameSystem {
     // is ground she must be able to walk: claimed before the world phase plants the
     // scenery, which keeps off it as off any walkable claim.
     this.groundClaims.commit(CRUISER_WALK_FEATURE, { claims: this.coaster.walkClaims() });
+    // …and paved, right up to the foot of each staircase (Jim, 17 Dec 2026:
+    // "the sky ride also needs a path right up to its entrance and exit"):
+    // decided with the station, so laid now that it stands, before anything
+    // that keeps off paving is planted.
+    const approaches = this.coaster.stationApproaches();
+    if (approaches.edges.length > 0) {
+      layStationApproaches(approaches.nodes, approaches.edges);
+      this.garden.redrawPaths();
+      drapePathsOverBridges((x, z) => bridgePavingHeightAt(this.train.bridges, x, z));
+    }
 
     // Garlands of lights strung tree to tree. Nothing about them is authored:
     // they are generated from where `Scenery` actually planted the trees and

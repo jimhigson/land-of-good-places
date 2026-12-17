@@ -31,6 +31,7 @@ import {
   type LatticeStateSnapshot,
   type PathEdge,
   type PathGraph,
+  type PathNode,
   type RouteDefinition,
 } from './paths';
 import { PARK_LAYOUT, doorApronOf } from './parkLayout';
@@ -78,6 +79,15 @@ export interface DesireStreets {
 
 /** The desire streets, and the plan graph they were laid on — a re-decided graph has none. */
 let desire: { readonly on: PathGraph; readonly edges: readonly PathEdge[] } | null = null;
+/**
+ * **The Sky Cruiser's paved approaches** (`coaster/stationWalks.ts`): the
+ * path on from the end of the ride's spur to the foot of each of its
+ * staircases, and the two feet as the places they go to. Laid once the
+ * station stands (`World`), from the walks decided with it — after the plan,
+ * like the desire streets, and from a built decision, so a hydrated park lays
+ * the same paving at the same moment of its build.
+ */
+let approaches: { readonly on: PathGraph; readonly nodes: readonly PathNode[]; readonly edges: readonly PathEdge[] } | null = null;
 /** The network as {@link graphNow} last made it, and the plan graph it was made from. */
 let graphMemo: { readonly from: PathGraph; readonly graph: PathGraph } | null = null;
 
@@ -85,7 +95,14 @@ function graphNow(): PathGraph {
   const plan = planPart('pathGraph');
   if (graphMemo?.from !== plan) {
     const streets = desire?.on === plan ? desire.edges : [];
-    graphMemo = { from: plan, graph: streets.length > 0 ? { ...plan, edges: [...plan.edges, ...streets] } : plan };
+    const approach = approaches?.on === plan ? approaches : null;
+    graphMemo = {
+      from: plan,
+      graph:
+        streets.length > 0 || approach
+          ? { ...plan, nodes: [...plan.nodes, ...(approach?.nodes ?? [])], edges: [...plan.edges, ...(approach?.edges ?? []), ...streets] }
+          : plan,
+    };
   }
   return graphMemo.graph;
 }
@@ -93,6 +110,14 @@ function graphNow(): PathGraph {
 /** The solved graph — nodes, edges, backbone, and the desire streets once laid. One per build, like the park. */
 /** A view: the park's driver decides the graph, and may re-decide it. */
 export const PATH_GRAPH: PathGraph = lazyView(graphNow);
+
+/** **Add the Sky Cruiser's approaches to the network** ({@link approaches}); drawing it is the caller's (`Garden.redrawPaths`). */
+export function layStationApproaches(nodes: readonly PathNode[], edges: readonly PathEdge[]): void {
+  approaches = { on: planPart('pathGraph'), nodes: [...nodes], edges: [...edges] };
+  graphMemo = null;
+  routesMemo = null;
+  cachedBorderSegments = null;
+}
 
 /**
  * **Add the desire streets to the network** — every street laid so far (the

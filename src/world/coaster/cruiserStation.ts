@@ -19,6 +19,7 @@ import {
   STATION_STAIR_TREAD,
 } from './cruiserStationDimensions';
 import { BUILDING_STEP_UP } from '../../core/constants';
+import type { StationWalks } from './stationWalks';
 
 /**
  * **Where the Sky Cruiser's station stands, and the shapes everything about it
@@ -50,6 +51,12 @@ export interface CruiserStationPose {
    * poses mirror the model rather than the station having two designs.
    */
   readonly mirrored: boolean;
+  /**
+   * Her paved walks between the end of the path and each staircase's foot
+   * (`stationWalks.ts`), decided with the pose. Absent on a park decided
+   * before the station had two staircases: no approach is paved there.
+   */
+  readonly walks?: StationWalks;
 }
 
 /** The two platforms: where she gets on, and where she gets off. */
@@ -247,6 +254,16 @@ export const STATION_GATE_HINGES: readonly GateHinge[] = (() => {
     { x: sign * (between - STATION_GATE_HINGE_IN), z: GATE_Z, reach: (-sign) as 1 | -1 },
   ];
 })();
+
+/**
+ * **Is a body `radius` round, at (x, z) of the station's frame, where a leaf of
+ * the exit's gate could swing into it?** Within a leaf's length of a hinge, and
+ * the body's radius and a little: the gate opens for a leaver here and stays
+ * open until she is past this, so it never closes on her.
+ */
+export function nearTheGate(x: number, z: number, radius: number): boolean {
+  return STATION_GATE_HINGES.some((hinge) => Math.hypot(x - hinge.x, z - hinge.z) < STATION_GATE_LEAF + radius + 0.15);
+}
 
 /** The middle of the gate's opening, shut: where a rider walking out passes through it. */
 export const STATION_GATE_MIDDLE: StationWaypoint = { x: SIDE_SIGN.exit * FLIGHTS.upperMid, z: GATE_Z };
@@ -456,61 +473,3 @@ export interface StationWorld {
 }
 
 
-/**
- * **Is the end of the path that brings her here clear of the station, and her
- * straight walk from it to the foot of the stairs off the station itself?**
- * `stand` (the ride's `exit` node, `coaster/stationExit.ts`) in the station's
- * own frame; null when it is, else why not.
- *
- * The one owner of the question, asked of the plan by the cruiser's start-pose
- * search (`procgen/world/coaster/route.ts`'s `stationSpots`, before any loop is
- * grown from a stop whose stairs face away from the path) and of the built
- * world by the station's planner (`procgen/world/coaster/station.ts`, which
- * also asks the physics world about everything else on the way).
- *
- * **Her whole width, every 10 cm** — what `skyCruiserBoardsFromItsStation`
- * measures on the built park, so the two cannot disagree: her body may not
- * come within her radius of the staircase (its flights and landing, newels and
- * all), of the platforms' footprint, or of a post, except over the last radius of
- * the walk, where she is stepping onto the bottom tread. It was 0.6 of her
- * radius, with nothing kept off the flights' near end: seed 5 (17 Dec, no
- * booth) walked her in on a slant past the lower flight's outer newel, 0.5 m
- * from it — passed here, refused by the invariant on the finished park.
- * With two platforms, under either of them, or through either staircase.
- */
-export function walkToTheStairsRefusal(stand: { readonly x: number; readonly z: number }, kidRadius: number): string | null {
-  const margin = kidRadius + 0.3;
-  for (const area of STATION_AREAS) {
-    if (stand.x > area.x0 - margin && stand.x < area.x1 + margin && stand.z > area.z0 - margin && stand.z < area.z1 + margin) {
-      return 'covers the end of the path that brings her here';
-    }
-  }
-  const pad = kidRadius;
-  const legs = [stand, STATION_FOOT];
-  for (let leg = 1; leg < legs.length; leg += 1) {
-    const a = legs[leg - 1]!;
-    const b = legs[leg]!;
-    const samples = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 0.1));
-    for (let i = 0; i <= samples; i += 1) {
-      const x = a.x + ((b.x - a.x) * i) / samples;
-      const z = a.z + ((b.z - a.z) * i) / samples;
-      // Stepping onto the bottom tread: the stairs' own.
-      if (Math.hypot(x - STATION_FOOT.x, z - STATION_FOOT.z) < kidRadius) continue;
-      for (const side of STATION_SIDES) {
-        const { upperX0, lowerX1 } = FLIGHTS;
-        const across = x * SIDE_SIGN[side];
-        if (across > upperX0 - pad && across < lowerX1 + pad && z > FLIGHTS_Z0 - pad && z < LANDING_Z1 + pad) {
-          return side === 'entry' ? 'her walk to the stairs goes through the staircase' : "her walk to the stairs goes through the exit's staircase";
-        }
-      }
-      // Under the platforms is no way to the stairs either: their posts, and the track between them.
-      if (x > -STATION_PLATFORM_OUTER_X - pad && x < STATION_PLATFORM_OUTER_X + pad && z > -STATION_PLATFORM_HALF_LENGTH - pad && z < FLIGHTS_Z0) {
-        return 'her walk to the stairs goes under the platforms';
-      }
-      for (const post of STATION_POSTS) {
-        if (Math.hypot(x - post.x, z - post.z) < STATION_POST_RADIUS + pad) return 'her walk to the stairs goes through a post';
-      }
-    }
-  }
-  return null;
-}
