@@ -83,6 +83,20 @@ and NavGrid already works in that frame.
   railway corridor's edge. Fixed: off her own cell, dead-end nodes rank last.
 - Base comparisons: worktree `.claude/worktrees/ml-base` (merge-base,
   detached) — remove at the end.
-- Next: targeted checks under lockf (runner:
-  scratchpad/ml-checks/run.sh), main multi-height probes, Playwright taps,
-  PR, preview screenshots.
+- RR after re-run with the FINAL planner (stepClear + dead-end start): same
+  result — landing, platform, back to foot all arrive; control stops in 2 s.
+- Hotel lobby, main, headless taps via `/hotel` (dev servers: base 5919,
+  branch 5918): tap on the stair landing — base leaves her on the lobby
+  floor under it (-3.83 m), branch climbs the stair (+0.22 m). Gallery
+  west end reached on both (base goes round by some other way after the
+  failed landing tap). Shots: scratchpad/ml-shots/hotel-{before,after}-*.
+- CI red on PR #944: check:walk-reach's nav clause counted 803 straight
+  pairs as disagreements — off-centre steps that `stepClear` refuses. Fixed
+  in the check (348652bc8): expected verdict for an off-centre pair is step
+  rule AND stepClear; step-rule half still asserted both ways. An attempt
+  to measure off-centre pairs at their stand points was wrong (centre height
+  at an off-centre point; 5 bogus 1 mm overshoots) and dropped.
+- PR #944 open (draft). Preview: take from the PR comment; link for Jim is
+  `<preview>/hotel` (tap the stair landing).
+- Next: walk-reach local run (lockf), batch bz288sya3 (lockf queued),
+  CI green, preview screenshots, final report.
