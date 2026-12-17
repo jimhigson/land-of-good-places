@@ -2249,7 +2249,8 @@ for (const visit of SPACES) {
   }
 }
 
-// The booths' world rides, boarded as the booths board them, and left.
+// The world rides, boarded by id as their chips board them (the Rail Race's
+// is on its station's platform, the others' on their booths), and left.
 for (const stallId of ['railRacer', 'skyCruiser', 'spaceFerrisWheel']) {
   settle();
   SPACES[0]!.enter();
@@ -2546,8 +2547,9 @@ for (const [label, go] of [
 
 // ------------------------------------------------------------------ 4d. every ride, ridden to its end
 
-// The booths' world rides, boarded as the booths board them, and ridden to
-// their own finish with her pets out.
+// The world rides, boarded by id as their chips board them, and ridden to
+// their own finish with her pets out. The Rail Race's own end sets her back
+// on its station's platform, which is what is judged here.
 for (const stallId of ['railRacer', 'skyCruiser', 'spaceFerrisWheel']) {
   settle();
   SPACES[0]!.enter();
