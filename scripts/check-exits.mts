@@ -2249,23 +2249,41 @@ for (const visit of SPACES) {
   }
 }
 
+/**
+ * The Sky Cruiser's "Ride!" stands her on its deck by the cart's door, and with
+ * the cart out on a lap with other children it hurries home and seats her when
+ * it arrives (`Coaster.requestBoard`) — so she is not riding the instant it is
+ * pressed, as she is on the booth rides. Wait on the deck for the seat, as she
+ * would, for at most a ride's own length; say how long it took on every run.
+ * The booth rides seat her at once and are given no wait.
+ */
+function waitForTheSeat(stallId: string, what: string): void {
+  if (stallId !== 'skyCruiser') return;
+  let t = 0;
+  for (; t < RIDE_TO_END_SECONDS && !player.riding; t += 0.5) tick(0.5);
+  notes.push(`${what} skyCruiser: ${player.riding ? `seated ${t.toFixed(1)} s after "Ride!"` : `still not seated ${t.toFixed(0)} s after "Ride!"`} (on its deck at (${player.position.x.toFixed(2)}, ${player.position.y.toFixed(2)}, ${player.position.z.toFixed(2)}))`);
+}
+
 // The world rides, boarded as their chips board them (`World.boardStallRide`:
 // the booths' two, and the Sky Cruiser's "Ride!" on its station's deck), and left.
 for (const stallId of ['railRacer', 'skyCruiser', 'spaceFerrisWheel']) {
   settle();
   SPACES[0]!.enter();
   tick(0.2);
-  const startedAt = player.putDowns;
   // The Rail Race boarded with her line waiting in her backpack: her companion
   // must still be drawn in the seat beside her (see `boardedWaiting`).
   const waiting = stallId === 'railRacer' ? lineWaits() : 0;
   const boarded = world.boardStallRide(stallId);
   if (waiting > 0 && player.rideHolder) boardedWaiting.set(player.rideHolder.holding, waiting);
   tick(0.5);
+  if (boarded) waitForTheSeat(stallId, 'boarded and let go:');
   if (!boarded || !player.riding) {
     notes.push(`booth ride ${stallId}: would not board now (${boarded})`);
     continue;
   }
+  // Counted from her seat, not from the press: "Ride!" from off the Sky
+  // Cruiser's deck stands her at its door first, and that is a put-down too.
+  const startedAt = player.putDowns;
   if (stallId === 'railRacer' && !boardedWaiting.has(player.rideHolder?.holding ?? '')) {
     fail(`booth ride railRacer: boarded with ${waiting} of her line waiting in her backpack — wanted all of it, so that her companion seated from her backpack is asked`);
   }
@@ -2536,11 +2554,12 @@ for (const stallId of ['railRacer', 'skyCruiser', 'spaceFerrisWheel']) {
   settle();
   SPACES[0]!.enter();
   tick(0.5);
-  const startedAt = player.putDowns;
-  if (!world.boardStallRide(stallId) || (tick(0.5), !player.riding)) {
+  if (!world.boardStallRide(stallId) || (tick(0.5), waitForTheSeat(stallId, 'ridden to its end:'), !player.riding)) {
     fail(`booth ride ${stallId}: would not board, so its ride to the end asserts nothing`);
     continue;
   }
+  // From her seat: see the loop above.
+  const startedAt = player.putDowns;
   // The Rail Race waits on its level-select card, as `Game`'s race HUD
   // answers it (`RaceHud.onChooseLevel`): the first level, pressed at once.
   if (stallId === 'railRacer') world.railRace.chooseLevel(1);
@@ -2696,6 +2715,8 @@ const NOT_DRIVEN: Readonly<Record<string, string>> = {
     'restoring a save in the park: Game is not constructible headless — the same Player.teleportTo',
   'src/Game.ts: if (y === undefined) this.player.teleport(x, z, yaw);': '/spawn?pos=x,z: Game.enterDebugSpawn — the same Player.teleport',
   'src/Game.ts: else this.player.teleportTo(x, y, z, yaw);': '/spawn?pos=x,y,z: Game.enterDebugSpawn — the same Player.teleportTo',
+  'src/world/coaster/Coaster.ts: this.player.endRide({ x, y: terrainHeight(x, z), z, facing: 0 });':
+    "the Sky Cruiser on a park with no station (one decided before the station existed): its rider put down at the plan's exit; this park has a station, and its deck's put-down is driven",
 };
 const undriven: string[] = [];
 const covered: string[] = [];
