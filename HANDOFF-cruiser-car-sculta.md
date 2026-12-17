@@ -14,5 +14,6 @@ much better" (keep the look).
 - `RAIL_GAUGE` moved into `cruiserDimensions.ts`, re-exported from `Coaster.ts`.
 - #933 (station) NPC riders sit at z 0.35 / -0.45; should read `CART_ROWS` (0 / -0.7) when it rebases.
 
-Status: PR #938 open. tsc + check:cycle-tdz pass locally. Jim's render quote + screenshots posted on the PR
+Status: PR #938 open. CI shard 1 failed on check:flat-primitives (build script's Box3/ray in the
+GLB's own frame); fixed with `// flat-ok:` in 28c0afd83. tsc + check:cycle-tdz pass locally. Jim's render quote + screenshots posted on the PR
 (images on qa-screenshots/938-cruiser-car-sculta/). Next: CI result, preview /sky-cruiser screenshot, report to main.
