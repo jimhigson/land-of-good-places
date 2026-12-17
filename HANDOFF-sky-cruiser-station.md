@@ -311,11 +311,34 @@ Design:
    Screenshots wanted: both platforms with cars between; her coming out through the gate; 7843 link.
 4. Stairs twice as wide (flight 1.7 -> 3.4) for entry AND exit, landings to match.
 
-### Rework design (decided)
-- Station frame unchanged (+X entry side, track x=0, stairs at +Z end). Exit side is x<0.
-- Entry deck x 1.0..6.2 (5.2 wide, was 2.6), z -3..3 (length kept: STATION_FLAT limits it).
-- Flights 3.4 wide, switchback as before on each side; exit deck x -1.0..-4.4 (just holds its upper flight).
-- Gate: two leaves at the FOOT of the exit stairs, hinged on the flight's sides, swing outward (-Z);
-  movingSolid leaves (hotel lift door precedent). Opens only for someone inside near it.
-- Exit walk back to the path: gate-outside -> under both decks at z~0 (posts clear) -> entry foot -> arrive.
-- Two roofs (one per platform), each faded while she is on its platform.
+5. Paths right up to both stair feet (ferris precedent) — DONE in code (cb80f6144), see below.
+6. Smooth soffit under every flight (Jim: "bottom of stairs being step-shaped is wasteful") — DONE 5d070f5a1.
+   (Tap-to-walk on the stairs: NOT mine, a separate multi-level planner fixes #941.)
+
+### Rework as built (17 Dec evening)
+- f1fe8ccd9 geometry: symmetric platforms x 1.2..6.4 each side (inner 1.2 because seed 5's
+  track sways 0.35 m across them), flights 3.4 wide; pose CENTRED across the track
+  (least/most window, push = midpoint), null pose = refusal in the planner.
+- cb80f6144: Blender builds ONE side + sign + gate leaf (`cs-gate`, about its hinge); the loader
+  draws the side twice (exit mirrored), roofs in their own material (GlassFade fades materials).
+  stationBuild: ramps for both staircases, gate = 2 keepRigidOnSphere pivots + movingSolid
+  leaves, `CruiserGate.swing`. Coaster: herOnPlatform(side), entry spot for requestBoard,
+  door (put-down) on the exit platform, `swingGate` (her: herLeaving set on the exit platform
+  / letHerOff, cleared once off the platform and out of `nearTheGate`; riders: `leavingAtTheGate`
+  = 'descend' near it), `roofOccluders()` registered in Game.ts. Riders: board from entry,
+  hop out to exit (`besideTheSeat(…, side)`), toTop by the exit lane, atTop inside the gate,
+  descend = STATION_WAY_OUT; stairsBusy per side.
+- Walks: `src/world/coaster/stationWalks.ts` = one owner. Grid-axis ways (straight / L / Z swung
+  up to 14 m) arrive->each foot, off the station (`walkOffTheStation`), planner adds world
+  checks (inPark, isClear, HEADROOM 2.4 under the track). Stored in the pose (`pose.walks`,
+  built decision). route.ts stationSpots asks the geometry-only version.
+- Paving: `Coaster.stationApproaches()` -> nodes `stairs-<name>-entry|exit` (kind 'exit', at
+  the feet) + edges `approach-<name>-entry|exit` (flight width 3.4, last 2 points via
+  StationFrame.drawn) -> `pathGraph.layStationApproaches` in World after the coaster, redraw.
+  Invariant skyCruiserBoardsFromItsStation: both first steps, both walks, paving ends <=0.1 m
+  from each drawn riser and >= flight width; complains if pose.walks absent (old park files).
+- 5d070f5a1 soffit: `staircase()` in the build (closed surface asserted, 108 tris vs 110),
+  `stationSoffitAt` in TS, ramps hull down to the soffit (open under the flights).
+- NEXT: seed 5 re-solve (queued on park-solve.lock, log scratchpad/solve-two-platforms.log),
+  then cars.mts (two platforms + gate), targeted checks under check.lock, screenshots
+  (four cars, roof fade, both platforms + cars, her through the gate, paths at both feet), 7843.
