@@ -20,13 +20,15 @@
  *   one): from 3 m out in the ball pit, square to the chute's mouth, the stick
  *   held at -40°..+40° off the chute in 10° steps. Up is the chute's own
  *   parameter reaching {@link UP_T} (5.5 m of chute climbed). And the control:
- *   ±70°, which walks past the mouth and must still miss.
+ *   ±70°, which walks past the mouth and must still miss. Then, inside the
+ *   chute, the stick held 20° and 40° off its line where she is: how far up
+ *   it she gets in 8 s.
  * - **Sliding along**: a long wall and a railing of 1.5 m pieces, met at 30°
  *   and 60°: her speed along it over the last second, as a share of her walk.
  *   And the control: head-on (90°) must still stop her.
  * - **Round a post**: a lamp post (r 0.1) and a tree trunk (r 0.3), her path
- *   0.3 m and 0.6 m off its middle: how far she gets in 2 s as a share of the
- *   open ground's. Head-on must still stop her.
+ *   0 m, 0.3 m and 0.6 m off its middle: how far she gets in 2 s as a share of
+ *   the open ground's. And round a box's corner, clipped by 0.2 m and 0.4 m.
  *
  * A measurement, not a check: it prints what it sees and exits 0.
  */
@@ -123,6 +125,22 @@ function roundPost(radius: number, offset: number): { share: number; past: boole
   return { share, past, inside };
 }
 
+/** A 2 m box with a corner at the origin (it fills +x, +z), her path along +z clipping it by `clip` metres: her distance in 2 s as a share of the open ground's. */
+function boxCorner(clip: number): { share: number; past: boolean } {
+  const run = (withBox: boolean): Vector3[] => {
+    const physics = new Physics();
+    layTerrainGround(physics, -8, 8, -12, 16, 0.5);
+    if (withBox) plantBox(physics, 1, 1, { halfX: 1, halfZ: 1, height: 2 }, 'box');
+    const x = -PLAYER_RADIUS + clip;
+    const her = new RealPlayer(physics, x, -6);
+    return walk(her, x, -6, 0, 1, 2);
+  };
+  const open = run(false);
+  const boxed = run(true);
+  const end = boxed[boxed.length - 1]!;
+  return { share: (end.z + 6) / (open[open.length - 1]!.z + 6), past: end.z > 2 };
+}
+
 function solids(): void {
   say('\nSLIDING ALONG (speed kept along it over the last second, share of her walk; pure projection would keep cos of the angle)');
   for (const kind of ['wall', 'railing'] as const) {
@@ -138,8 +156,13 @@ function solids(): void {
   ] as const) {
     for (const offset of [0, 0.3, 0.6]) {
       const r = roundPost(radius, offset);
-      say(`  ${what}, path ${offset.toFixed(1)} m off${offset === 0 ? ' (control: head-on)' : ''}: ${pct(r.share)}${r.past ? ', past it' : ', held'}${r.inside ? '  INSIDE IT' : ''}`);
+      say(`  ${what}, path ${offset.toFixed(1)} m off${offset === 0 ? ' (head-on)' : ''}: ${pct(r.share)}${r.past ? ', past it' : ', held'}${r.inside ? '  INSIDE IT' : ''}`);
     }
+  }
+  say('\nROUND A BOX CORNER (distance in 2 s, share of open ground)');
+  for (const clip of [0.2, 0.4]) {
+    const r = boxCorner(clip);
+    say(`  clipping it by ${clip.toFixed(1)} m: ${pct(r.share)}${r.past ? ', past it' : ', held'}`);
   }
 }
 
@@ -213,7 +236,35 @@ async function slide(): Promise<void> {
   }
   say(`  ${line.join('  ')}`);
   say(`  up the slide from -40°..+40°: ${up} of ${tried}; ±70° are the control (must miss)`);
+
+  // Inside the chute: from 4 m up it, the stick held off the chute's own line
+  // where she is (a thumb that roughly follows it), for 8 s.
+  say(`\nUP THE CHUTE, PUSHING OFF ITS LINE (metres of chute climbed in ${CLIMB_SECONDS} s from t = ${CLIMB_FROM}; dead on its line climbs ${(PLAYER_MAX_SPEED * CLIMB_SECONDS).toFixed(0)})`);
+  const p0 = chute.pointAt(CLIMB_FROM, new Vector3());
+  const climbs: string[] = [];
+  for (const off of [0, -20, 20, -40, 40]) {
+    const a = (off * Math.PI) / 180;
+    her.teleportTo(p0.x, p0.y + 0.1, p0.z, 0);
+    for (let f = 0; f < 30; f += 1) her.step(DT, 0, 0, false);
+    let best = CLIMB_FROM;
+    let stalled = 0;
+    for (let t = 0; t < CLIMB_SECONDS; t += DT) {
+      const c = onChute(her.position);
+      const tan = chute.tangentAt(c.t, new Vector3());
+      const f = Math.hypot(tan.x, tan.z);
+      const vx = -tan.x / f;
+      const vz = -tan.z / f;
+      her.step(DT, vx * Math.cos(a) + vz * Math.sin(a), -vx * Math.sin(a) + vz * Math.cos(a), false);
+      if (c.off < 1.5) best = Math.min(best, c.t);
+      if (Math.hypot(her.insides.velocity.x, her.insides.velocity.z) < 1) stalled += DT;
+    }
+    climbs.push(`${off > 0 ? '+' : ''}${off}°: ${((CLIMB_FROM - best) * chute.length).toFixed(1)} m${stalled > 0.2 ? ` (under 1 m/s for ${stalled.toFixed(1)} s)` : ''}`);
+  }
+  say(`  ${climbs.join('  ')}`);
 }
+
+const CLIMB_FROM = 0.95;
+const CLIMB_SECONDS = 8;
 
 if (PART === 'all' || PART === 'solids') solids();
 if (PART === 'all' || PART === 'slide') await slide();
