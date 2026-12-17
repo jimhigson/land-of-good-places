@@ -77,3 +77,18 @@ glowing windows, brown boarded door, white ghost with ink eyes.
   Top-down: spooky-shots/s4-top-apron.png; spawn: spooky-shots/s4b-game.png.
 - Scratch render of the model: workbench render script in the agent scratchpad
   (not committed).
+- Walk-in door (Jim via coordinator, 17 Dec: "need to be able to enter it by
+  waking into the door"): DONE. `spookyHouseDoorBand` in
+  src/world/spookyHouse/layout.ts (inner = HALF_DEPTH, outer = FRONT_Z +
+  PLAYER_RADIUS + 0.4, halfAcross = SPOOKY_HOUSE_DOOR_HALF_WIDTH 0.8, now the
+  one owner the Blender build reads). `MiniGameStalls.attachPlayer`/`doorBands`/
+  `checkDoors` (src/minigames/stalls.ts), wired in `World.attachPlayer`; fires
+  `onEnter(id)` via `bandWalkedThrough`; disarmed until she is >1 m clear of
+  the band (starts disarmed). check:tap-spacing includes the band (seed 4: OK).
+  Headless (.claude/walk-door.mjs, .claude/walk-door-return.mjs, on 7517):
+  walk-in enters; walk-past along 4.4-4.6 m does not; after quitting
+  (Backspace = cancel; Escape is the park menu), standing/pushing at the door
+  does not re-enter; stepping back to 6.1 m and walking in again enters.
+  Shots: spooky-shots/walk-in-at-door.png, walk-in-game.png.
+  Targeted: tsc, typecheck:test, check:tap-spacing, check:boot-chunk,
+  check:stall-shape all exit 0. Seed 4 not re-solved (no layout change).
