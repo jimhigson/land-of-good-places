@@ -15,6 +15,7 @@ import {
   STATION_POST_RADIUS,
   STATION_RAIL_HEIGHT,
   STATION_ROOF_CLEARANCE,
+  STATION_SOFFIT_RISERS,
   STATION_STAIR_RISERS,
   STATION_STAIR_TREAD,
 } from './cruiserStationDimensions';
@@ -142,6 +143,25 @@ export function stationFloorAt(x: number, z: number): number {
 export interface StationWaypoint {
   readonly x: number;
   readonly z: number;
+}
+
+/**
+ * **The underside of a staircase's flight**, station frame: one smooth slope
+ * {@link STATION_SOFFIT_RISERS} risers under the line of its treads' noses —
+ * the lower flight's rising from under its foot to under the landing, the
+ * upper's from under the platform down to the landing. Null where (x, z) is
+ * not over a flight. `cruiser_station_build.py` draws the same slope from the
+ * same numbers; the stairs' ramps (`stationBuild.ts`) are solid down to it,
+ * and open under it, as drawn.
+ */
+export function stationSoffitAt(x: number, z: number): number | null {
+  if (z < FLIGHTS_Z0 || z > FLIGHTS_Z1) return null;
+  const a = Math.abs(x);
+  const along = ((z - FLIGHTS_Z0) * STATION_RISER) / STATION_STAIR_TREAD;
+  const drop = STATION_SOFFIT_RISERS * STATION_RISER;
+  if (a >= STATION_PLATFORM_OUTER_X && a <= FLIGHTS.lowerX1) return STATION_RISER + along - drop;
+  if (a >= FLIGHTS.upperX0 && a < STATION_PLATFORM_OUTER_X) return STATION_HEIGHT - along - drop;
+  return null;
 }
 
 /** Mirrors a side's own (unsigned) points onto it. */

@@ -97,6 +97,16 @@ export const STATION_RAIL_HEIGHT = 1;
  */
 export const STATION_ROOF_CLEARANCE = 3.1;
 
+/**
+ * **How far under the line of its treads' noses each flight's underside runs,
+ * in risers.** A flight is a slab with treads on top and one smooth, sloped
+ * underside (Jim, 17 Dec 2026: *"the bottom of stairs being step-shaped is
+ * wasteful - they can be smooth"*), not a stack of columns to the ground. Two
+ * risers is as deep as the upper flight can be and still clear the lower
+ * flight's top tread beside it at the landing: there its underside comes down
+ * exactly onto that tread's height.
+ */
+export const STATION_SOFFIT_RISERS = 2;
 /** How far before the lower flight's first riser she stands to begin the climb. */
 export const STATION_FOOT_APPROACH = 0.9;
 

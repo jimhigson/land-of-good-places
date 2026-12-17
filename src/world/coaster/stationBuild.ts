@@ -16,6 +16,7 @@ import {
   STATION_SIDES,
   UPPER_FLIGHT_X0,
   stationFloorAt,
+  stationSoffitAt,
   type CruiserStationPose,
   type StationSide,
 } from './cruiserStation';
@@ -143,9 +144,10 @@ export function buildCruiserStation(physics: Physics, route: CoasterRoute, pose:
  * what it climbs to, so its top face is one slope over every tread's nose.
  *
  * The treads are the station frame's own (`stationFloorAt`, the one owner of
- * the staircase's shape; the Blender build lays the same cells), taken down to
- * the bottom of the drawn stairs, which stand on the ground: so a ramp is solid
- * underneath, as the drawn stairs are, and nothing gets under a flight. Each
+ * the staircase's shape; the Blender build lays the same treads), taken down
+ * to the flight's smooth underside (`stationSoffitAt`): a ramp is the flight's
+ * slab, solid from its treads to its soffit and open beneath, as the drawn
+ * flight is. The landing stands on the ground, a block to it. Each
  * point goes where the drawing's own vertices went — mirrored with the model,
  * bent onto the planet with it (`warpToSphere`, as `bendOntoSphere` bends the
  * mesh), and stood with its root.
@@ -197,7 +199,13 @@ function stairRamps(physics: Physics, root: Group, stairs: Mesh, deckNoseZ: numb
       const z0 = treads[i]!;
       const z1 = treads[i + 1]!;
       const top = stationFloorAt((x0 + x1) / 2, (z0 + z1) / 2);
-      for (const x of [x0, x1]) for (const z of [z0, z1]) for (const y of [bottom, top]) drawn.push(at(x, y, z));
+      for (const x of [x0, x1]) {
+        for (const z of [z0, z1]) {
+          // Down to the flight's smooth underside, as drawn — open under it.
+          const under = stationSoffitAt((x0 + x1) / 2, z) ?? bottom;
+          for (const y of [under, top]) drawn.push(at(x, y, z));
+        }
+      }
     }
     physics.addStatic(
       stairRampCollider(physics.R, {

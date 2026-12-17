@@ -59,6 +59,7 @@ from cruiser_station_constants import (  # noqa: E402
     LANDING_Z1,
     LOWER_FLIGHT_X1,
     RISER,
+    SOFFIT_DROP,
     ROOF_Y,
     STATION_ARRIVAL_POST_Z,
     STATION_DECK_THICKNESS,
@@ -149,55 +150,88 @@ def floor_at(x: float, z: float) -> float:
     return 0.0
 
 
-def stair_cells():
-    """The staircase as columns on a grid, each (x0, x1, z0, z1, top)."""
-    cells = []
-    columns = ((STATION_PLATFORM_OUTER_X, LOWER_FLIGHT_X1), (UPPER_FLIGHT_X0, STATION_PLATFORM_OUTER_X))
-    zs = [FLIGHTS_Z0 + i * STATION_STAIR_TREAD for i in range(FLIGHT_RISERS)]
-    for x0, x1 in columns:
-        for z0, z1 in zip(zs, zs[1:]):
-            top = floor_at((x0 + x1) / 2, (z0 + z1) / 2)
-            cells.append((x0, x1, z0, z1, top))
-        cells.append((x0, x1, FLIGHTS_Z1, LANDING_Z1, LANDING_Y))
-    return cells
+def staircase():
+    """**The staircase: two flights and the landing between them, one closed
+    solid** (Jim, 17 Dec 2026: *"the bottom of stairs being step-shaped is
+    wasteful - they can be smooth"*). Each flight is a slab: treads and risers
+    on top, and under them one flat, sloped soffit ``SOFFIT_DROP`` under the
+    line of the treads' noses — the lower flight's rising from under its foot
+    (in the ground) to under the landing, the upper's from under the platform
+    down to the landing. The landing is a block on the ground.
 
+    Built face by face so that no face is pressed against another and no edge
+    ends part-way along a neighbour's: each flight's outer side is one polygon
+    with the landing's side, the landing's front shows only where no flight
+    covers it, and every corner the faces share is a vertex of each. The upper
+    flight's soffit comes down exactly onto the lower flight's top tread
+    height at the landing (``STATION_SOFFIT_RISERS``), so the two flights meet
+    along an edge, never across a face. ``cruiserStation.ts``'s
+    ``stationSoffitAt`` is the same slope, from the same numbers."""
+    R, t, drop = FLIGHT_RISERS, STATION_STAIR_TREAD, SOFFIT_DROP
+    z0, z1, lz1 = FLIGHTS_Z0, FLIGHTS_Z1, LANDING_Z1
+    ux0, mid, lx1 = UPPER_FLIGHT_X0, STATION_PLATFORM_OUTER_X, LOWER_FLIGHT_X1
+    bottom = -BURY
+    landing = R * RISER
+    assert abs(z1 - (z0 + (R - 1) * t)) < 1e-9, "a flight is FLIGHT_RISERS - 1 treads"
+    verts, faces = [], []
 
-def skyline(cells, bottom: float):
-    """A closed solid from grid columns: each column's top, and walls only
-    where a column stands above its neighbour (or above nothing) — so two
-    steps never leave a hidden face pressed against each other."""
-    verts = []
-    faces = []
-
-    def quad(a, b, c, d):
+    def face(points):
         base = len(verts)
-        verts.extend([a, b, c, d])
-        faces.append((base, base + 1, base + 2, base + 3))
+        verts.extend(g(x, y, z) for x, y, z in points)
+        faces.append(tuple(range(base, base + len(points))))
 
-    def neighbour_top(x, z):
-        for x0, x1, z0, z1, top in cells:
-            if x0 < x < x1 and z0 < z < z1:
-                return top
-        return bottom
+    def across(xa, xb, a, b):
+        """A face spanning x from ``xa`` to ``xb`` between two (z, y) points."""
+        (za, ya), (zb, yb) = a, b
+        face([(xa, ya, za), (xa, yb, zb), (xb, yb, zb), (xb, ya, za)])
 
-    eps = 1e-3
-    for x0, x1, z0, z1, top in cells:
-        quad(g(x0, top, z0), g(x0, top, z1), g(x1, top, z1), g(x1, top, z0))
-        quad(g(x0, bottom, z0), g(x1, bottom, z0), g(x1, bottom, z1), g(x0, bottom, z1))
-        # Four sides: (outward normal, edge endpoints along it, where to sample the neighbour).
-        sides = (
-            ((x0, z0), (x1, z0), (0.0, -1.0)),
-            ((x1, z0), (x1, z1), (1.0, 0.0)),
-            ((x1, z1), (x0, z1), (0.0, 1.0)),
-            ((x0, z1), (x0, z0), (-1.0, 0.0)),
-        )
-        for (ax, az), (bx, bz), (nx, nz) in sides:
-            mx, mz = (ax + bx) / 2 + nx * eps, (az + bz) / 2 + nz * eps
-            below = neighbour_top(mx, mz)
-            if below >= top:
-                continue
-            quad(g(ax, below, az), g(bx, below, bz), g(bx, top, bz), g(ax, top, az))
-    return verts, faces
+    def side(x, profile):
+        face([(x, y, z) for z, y in profile])
+
+    # The lower flight: up +Z from its foot, treads at 1..R-1 risers.
+    lower = [(z0, RISER)]
+    for k in range(1, R - 1):
+        lower += [(z0 + k * t, k * RISER), (z0 + k * t, (k + 1) * RISER)]
+    lower.append((z1, (R - 1) * RISER))
+    lower_soffit = ((z0, RISER - drop), (z1, landing - drop))
+    across(mid, lx1, lower_soffit[0], lower[0])
+    for a, b in zip(lower, lower[1:]):
+        across(mid, lx1, a, b)
+    across(mid, lx1, lower_soffit[1], lower_soffit[0])
+
+    # The upper flight: down +Z from the platform, treads at R+1..2R-1 risers.
+    upper = [(z0, (2 * R - 1) * RISER)]
+    for k in range(1, R - 1):
+        upper += [(z0 + k * t, (2 * R - k) * RISER), (z0 + k * t, (2 * R - k - 1) * RISER)]
+    upper.append((z1, (R + 1) * RISER))
+    upper_soffit = ((z0, 2 * R * RISER - drop), (z1, (R + 1) * RISER - drop))
+    assert abs(upper_soffit[1][1] - lower[-1][1]) < 1e-9, "the upper flight's soffit meets the lower flight's top tread at the landing"
+    across(ux0, mid, upper_soffit[0], upper[0])
+    for a, b in zip(upper, upper[1:]):
+        across(ux0, mid, a, b)
+    across(ux0, mid, upper[-1], (z1, landing))
+    across(ux0, mid, upper_soffit[1], upper_soffit[0])
+
+    # Sides: where the two flights face each other (x = mid) each its own; the
+    # outer sides one polygon each with the landing's side beyond.
+    landing_side = [(z1, landing), (lz1, landing), (lz1, bottom), (z1, bottom)]
+    side(mid, [lower_soffit[0], *lower, lower_soffit[1]])
+    side(lx1, [lower_soffit[0], *lower, *landing_side, lower_soffit[1]])
+    side(mid, [upper_soffit[0], *upper, (z1, landing), upper_soffit[1]])
+    side(ux0, [upper_soffit[0], *upper, *landing_side, upper_soffit[1]])
+
+    # The landing: its top (with a corner where the upper flight's last riser
+    # ends), bottom and far end; and its front, only where no flight covers it —
+    # under both soffits, and the riser up from the lower flight's top tread.
+    face([(ux0, landing, z1), (ux0, landing, lz1), (lx1, landing, lz1), (lx1, landing, z1), (mid, landing, z1)])
+    face([(ux0, bottom, z1), (lx1, bottom, z1), (lx1, bottom, lz1), (ux0, bottom, lz1)])
+    face([(ux0, bottom, lz1), (lx1, bottom, lz1), (lx1, landing, lz1), (ux0, landing, lz1)])
+    face([(x, y, z1) for x, y in (
+        (ux0, bottom), (lx1, bottom), (lx1, lower_soffit[1][1]), (mid, lower_soffit[1][1]),
+        (mid, upper_soffit[1][1]), (ux0, upper_soffit[1][1]),
+    )])
+    face([(x, y, z1) for x, y in ((mid, lower[-1][1]), (lx1, lower[-1][1]), (lx1, landing), (mid, landing))])
+    return verts, faces, lower, upper
 
 
 # =============================================================================
@@ -255,7 +289,7 @@ class Railings:
 
 
 def tread_middle(z: float) -> float:
-    """The middle of the flight's tread under ``z`` (``stair_cells``' risers);
+    """The middle of the flight's tread under ``z`` (``staircase``' risers);
     ``z`` itself off the flights."""
     if not FLIGHTS_Z0 < z < FLIGHTS_Z1:
         return z
@@ -345,7 +379,7 @@ def build_side(deck, stairs, posts, roof, railings, balls) -> None:
             x=(inner + outer - 0.02) / 2, y=-(0.04), z=top - STATION_DECK_THICKNESS / 2)
 
     # --- the staircase, one solid
-    stairs.add(*skyline(stair_cells(), -BURY))
+    stairs.add(*staircase()[:2])
 
     # --- posts: the platform's four, up through it to the roof
     for px, pz in station_posts():
@@ -484,11 +518,16 @@ def station_posts():
 
 
 def check_staircase() -> None:
-    """Every column's top is ``floor_at`` there, and every riser the child
+    """Every tread drawn is ``floor_at`` there, and every riser the child
     climbs is one ``RISER`` — the staircase the game walks is the one drawn."""
-    for x0, x1, z0, z1, top in stair_cells():
-        mid = floor_at((x0 + x1) / 2, (z0 + z1) / 2)
-        assert abs(mid - top) < 1e-9, f"column {(x0, z0)} drawn at {top}, floor_at says {mid}"
+    _, _, lower, upper = staircase()
+    for x, profile in (((STATION_PLATFORM_OUTER_X + LOWER_FLIGHT_X1) / 2, lower), ((UPPER_FLIGHT_X0 + STATION_PLATFORM_OUTER_X) / 2, upper)):
+        for (za, ya), (zb, yb) in zip(profile, profile[1:]):
+            if abs(ya - yb) < 1e-12:
+                here = floor_at(x, (za + zb) / 2)
+                assert abs(here - ya) < 1e-9, f"tread at x {x}, z {za:.2f}..{zb:.2f} drawn at {ya}, floor_at says {here}"
+            else:
+                assert abs(za - zb) < 1e-12 and abs(abs(yb - ya) - RISER) < 1e-9, f"a riser of {yb - ya:.3f} m at x {x}, z {za:.2f}"
     # Walk each flight's middle line: every change of height is one riser.
     for x in ((STATION_PLATFORM_OUTER_X + LOWER_FLIGHT_X1) / 2, (UPPER_FLIGHT_X0 + STATION_PLATFORM_OUTER_X) / 2):
         previous = 0.0 if x > STATION_PLATFORM_OUTER_X else STATION_HEIGHT
@@ -501,11 +540,25 @@ def check_staircase() -> None:
             previous = here
 
 
+def check_closed(name: str) -> None:
+    """The node is one closed surface: every edge between exactly two faces —
+    no hole, no face pressed on another, no edge ending part-way along one."""
+    import bmesh
+
+    obj = bpy.data.objects[name]
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    open_edges = [edge for edge in bm.edges if len(edge.link_faces) != 2]
+    bm.free()
+    assert not open_edges, f"{name}: {len(open_edges)} edge(s) not between exactly two faces"
+
+
 def main() -> None:
     reset_scene()
     check_staircase()
     station = collection("station")
     build_station(station)
+    check_closed("cs-stairs")
     print("\ncruiser_station_build:")
     print(summarise())
     tris = total_triangles()
