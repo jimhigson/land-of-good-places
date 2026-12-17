@@ -26,7 +26,12 @@
  *    the sleeper, the sleeper's top where the rails stand, the bed's top and
  *    toes, the bent pieces one unit long — and the bed's ground-laid vertices
  *    only at its toes. Any of these wrong and nothing is packed.
- * 4. **Pack** it into `src/art/assets/railwayTrackGlb.ts`.
+ * 4. **Pack** what the game reads of it into `src/art/assets/railwayTrackGlb.ts`:
+ *    each piece's positions and triangles. The normals, the materials and
+ *    Sculta's notes stay in the `.glb` — `track.ts` shades every piece itself
+ *    and colours it from the palette — because this kit loads before the park
+ *    does and the boot set is held to a budget (`check:boot-chunk`): the
+ *    10.9 KB `.glb` packs as 5.6 KB (7.5 KB of module).
  */
 import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -175,8 +180,8 @@ for (const [name, box] of [['rail', rail], ['ballast', ballast]] as const) {
   if (!near(box.min.z, 0) || !near(box.max.z, 1)) failures.push(`the ${name} runs z ${box.min.z.toFixed(4)}..${box.max.z.toFixed(4)}, not 0..1`);
 }
 
-// The stones, centred, a hand across at most.
-for (const name of ['stone_a', 'stone_b']) {
+// The stone, centred, a hand across at most.
+for (const name of ['stone']) {
   const stone = boxOf(name);
   console.log(`  ${name}: ${report(stone)}`);
   const centre = stone.getCenter(new Vector3());
@@ -191,15 +196,99 @@ if (failures.length > 0) {
 
 // --- 4. pack --------------------------------------------------------------
 
+/**
+ * The `.glb` cut down to what `track.ts` reads: every node's name, mesh and
+ * transform, and each mesh's positions and triangles, their bytes copied as
+ * they are. No normals (the game works them out from the shared corners Sculta
+ * wrote), no materials (the game colours each piece from the palette), no
+ * `extras`.
+ */
+function whatTheGameReads(bytes: Uint8Array): Uint8Array {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const jsonLength = view.getUint32(12, true);
+  const json = JSON.parse(new TextDecoder().decode(bytes.subarray(20, 20 + jsonLength))) as {
+    nodes: { name: string; mesh?: number; translation?: number[]; rotation?: number[]; scale?: number[] }[];
+    meshes: { primitives: { attributes: Record<string, number>; indices?: number }[] }[];
+    accessors: { bufferView: number; byteOffset?: number; [key: string]: unknown }[];
+    bufferViews: { byteOffset?: number; byteLength: number; [key: string]: unknown }[];
+  };
+  const binStart = 20 + jsonLength + 8;
+  const chunks: Uint8Array[] = [];
+  let length = 0;
+  const accessors: unknown[] = [];
+  const bufferViews: unknown[] = [];
+  const copy = (index: number): number => {
+    const { bufferView, byteOffset, ...rest } = json.accessors[index] as (typeof json.accessors)[number];
+    const source = json.bufferViews[bufferView] as (typeof json.bufferViews)[number];
+    const { byteOffset: sourceOffset, ...viewRest } = source;
+    chunks.push(bytes.subarray(binStart + (sourceOffset ?? 0), binStart + (sourceOffset ?? 0) + source.byteLength));
+    bufferViews.push({ ...viewRest, byteOffset: length });
+    length += source.byteLength;
+    const pad = (4 - (length % 4)) % 4;
+    if (pad > 0) {
+      chunks.push(new Uint8Array(pad));
+      length += pad;
+    }
+    accessors.push({ ...rest, bufferView: bufferViews.length - 1, ...(byteOffset ? { byteOffset } : {}) });
+    return accessors.length - 1;
+  };
+  const meshes: unknown[] = [];
+  const nodes = json.nodes.flatMap((node) => {
+    if (node.mesh === undefined) return [];
+    const primitive = json.meshes[node.mesh]?.primitives[0];
+    if (!primitive || primitive.attributes['POSITION'] === undefined) throw new Error(`build-railway-track: ${node.name} has no positions`);
+    const position = copy(primitive.attributes['POSITION']);
+    const indices = primitive.indices === undefined ? undefined : copy(primitive.indices);
+    meshes.push({ primitives: [{ attributes: { POSITION: position }, ...(indices === undefined ? {} : { indices }) }] });
+    const { name, translation, rotation, scale } = node;
+    return [{ name, mesh: meshes.length - 1, ...(translation ? { translation } : {}), ...(rotation ? { rotation } : {}), ...(scale ? { scale } : {}) }];
+  });
+  const out = { asset: { version: '2.0' }, scene: 0, scenes: [{ nodes: nodes.map((_, i) => i) }], nodes, meshes, accessors, bufferViews, buffers: [{ byteLength: length }] };
+  let text = JSON.stringify(out);
+  while (text.length % 4 !== 0) text += ' ';
+  const jsonBytes = new TextEncoder().encode(text);
+  const total = 12 + 8 + jsonBytes.length + 8 + length;
+  const glb = new Uint8Array(total);
+  const outView = new DataView(glb.buffer);
+  outView.setUint32(0, 0x46546c67, true);
+  outView.setUint32(4, 2, true);
+  outView.setUint32(8, total, true);
+  outView.setUint32(12, jsonBytes.length, true);
+  outView.setUint32(16, 0x4e4f534a, true);
+  glb.set(jsonBytes, 20);
+  outView.setUint32(20 + jsonBytes.length, length, true);
+  outView.setUint32(24 + jsonBytes.length, 0x004e4942, true);
+  let at = 28 + jsonBytes.length;
+  for (const chunk of chunks) {
+    glb.set(chunk, at);
+    at += chunk.length;
+  }
+  return glb;
+}
+
+const packed = whatTheGameReads(readFileSync(glbPath));
+// The cut must read back as the same pieces, corner for corner.
+const reread = readGlbParts(packed.slice().buffer);
+for (const name of RAILWAY_TRACK_PARTS) {
+  const was = parts.get(name)?.geometry.getAttribute('position');
+  const now = reread.get(name)?.geometry.getAttribute('position');
+  if (!was || !now || was.count !== now.count || was.array.some((v, i) => v !== now.array[i])) {
+    console.error(`\n✗ build-railway-track: ${name} did not survive being cut down to what the game reads.`);
+    process.exit(1);
+  }
+}
+
 packGlbAsset({
   glbPath,
+  bytes: packed,
   modulePath,
   constantName: 'RAILWAY_TRACK_GLB_BASE64',
   label: 'build-railway-track',
   budgetBytes: 40 * 1024,
   docLines: [
     "The park railway's track pieces, as authored geometry: the rail's head and",
-    'foot, a sleeper, a length of the stone bed, and two stones.',
+    'foot, a sleeper, a length of the stone bed, and a stone — positions and',
+    'triangles only, cut from the .glb (normals, materials and notes stay there).',
     '',
     '**Generated — do not edit.** `scripts/build-railway-track.mts` rebuilds it',
     'from `railwayTrack.glb`, which it writes with Sculta from',

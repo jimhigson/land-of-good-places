@@ -94,7 +94,7 @@ export const BALLAST_TOE_SINK = 0.03;
 /**
  * The pieces `art/sculta/railway_track.sculta` models, by the names the `.glb`
  * carries them under: the rail's polished head and its iron web and foot, a
- * length of the stone bed, a sleeper, and two stones to scatter over the bed.
+ * length of the stone bed, a sleeper, and a stone to scatter over the bed.
  */
-export const RAILWAY_TRACK_PARTS = ['rail_head', 'rail_foot', 'ballast', 'sleeper', 'stone_a', 'stone_b'] as const;
+export const RAILWAY_TRACK_PARTS = ['rail_head', 'rail_foot', 'ballast', 'sleeper', 'stone'] as const;
 export type RailwayTrackPart = (typeof RAILWAY_TRACK_PARTS)[number];
