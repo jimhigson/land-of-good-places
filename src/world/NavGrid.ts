@@ -364,6 +364,8 @@ const CONNECTOR_END_REACH = 1;
 
 /** Rings of cells searched for somewhere to stand when the walker is inside something. */
 const START_SEARCH_RINGS = 8;
+/** What a start node with no step out of it adds to its rank in {@link NavGrid}'s `startNodeNear`: more than any height gap that counts. */
+const DEAD_END_RANK = 1000;
 
 /**
  * Ceiling on A* expansions, as insurance rather than as tuning.
@@ -803,6 +805,12 @@ export class NavGrid {
    * within {@link MAX_LEVEL_GAP} of her, or failing that the nearest cell
    * that has one; failing that (she is somewhere the map has no floor at her
    * height), the nearest level of the nearest cell anyone can stand in.
+   *
+   * Off her own cell, a node with no step out of it is passed over while any
+   * other in its ring has one: a sliver her body fits at the very edge of
+   * the railway's corridor, walled in by it, is somewhere to stand and
+   * nowhere to start a walk from (`check:tap-dash`'s park 5 pin, which
+   * starts on the track side of the fence, began on one and went nowhere).
    */
   private startNodeNear(cell: number, y: number): number {
     const cx = cell % this.cells;
@@ -821,8 +829,9 @@ export class NavGrid {
           if (this.blocked[candidate] === 1) continue;
           const node = this.nodeNearest(candidate, y);
           if (node < 0) continue;
-          const gap = Math.abs((this.nodeHeight[node] ?? 0) - y);
-          if (gap <= MAX_LEVEL_GAP && gap < bestGap) {
+          // A dead end ranks behind every node with a way out of it.
+          const gap = Math.abs((this.nodeHeight[node] ?? 0) - y) + (ring > 0 && !this.hasStep(node) ? DEAD_END_RANK : 0);
+          if (gap - (gap >= DEAD_END_RANK ? DEAD_END_RANK : 0) <= MAX_LEVEL_GAP && gap < bestGap) {
             bestGap = gap;
             best = node;
           }
@@ -2467,6 +2476,15 @@ export class NavGrid {
     }
     this.squeezes.set(key, clear);
     return clear;
+  }
+
+  /** Is there any step out of `node` at all? */
+  private hasStep(node: number): boolean {
+    let any = false;
+    this.forEachStep(node, () => {
+      any = true;
+    });
+    return any;
   }
 
   /** Has `cell` a level within a step of height-along-up `up`? */
