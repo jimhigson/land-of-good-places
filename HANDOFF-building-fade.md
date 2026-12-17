@@ -29,9 +29,20 @@ Branch `fix/building-occlusion-fade`, worktree `.claude/worktrees/building-fade`
 - The shared scratchpad is shared with other agents: keep probe files and the
   vite pid in `scratchpad/building-fade/`. My vite: port 7533.
 
-## Plan
+- Radius across the picture alone still faded the castle on its doormat (18.7 m
+  wide seen at ~45 deg); the axis is now set back strip by strip until a front
+  wall is outside FoliageFade's test (a^2 + (d/sin pitch)^2 < reach^2). After
+  that, on seed 5: every building solid at its door and beside, fades behind.
+- During the Rail Race her position stays at the boarding spot: no fades.
+- check:flat-primitives flagged `top - ground`: marked flat-ok (the capsule is
+  world-y upright by FoliageFade's contract); wall filter now uses altitude().
 
-- `art/style/glassFade.ts`: one owner of "turn these materials see-through".
-  The statue uses it too (was its own loop).
-- `world/buildingOccluder.ts`: capsule measured from the drawn geometry.
-- `Game.ts`: register the five buildings after the statue.
+## State
+
+- Done: glassFade.ts (statue uses it), buildingOccluder.ts, Game.ts wiring,
+  docs in FoliageFade.ts / parkStatics.ts. PR #934 open.
+- procgen passed (exit 0) on c5c991ba6; procgen never imports Game or
+  buildingOccluder. Full `pnpm run check` rerun on 885e6eabc in progress.
+- Left: confirm check exit 0, load the preview at
+  `/spawn?seed=5&pos=14.1,-35.2&facing=45` (behind the hotel), screenshot,
+  report.
