@@ -72,9 +72,9 @@ export const FERRIS_DECK_RAIL_Z = 2;
  * plus has nobody manning it and looks like a games stall"*.
  *
  * It stands on the boarding deck's own footprint, at its mouth, on one side:
- * its window flush with the mouth and turned to the entrance (local `-X`), its
- * floor a wooden plinth at the deck's height, its inner wall just inside the
- * railing's line so that the railing on that side runs into its back wall —
+ * its ticket ledge flush with the mouth and its window turned to the entrance
+ * (local `-X`), its floor a wooden plinth at the deck's height, its inner wall
+ * just inside the railing's line so that the railing on that side runs into its back wall —
  * and that side's knee brace ends against it too (`wheelProp.ts`). The deck is
  * the kiosk's floor and the kiosk is the deck's corner: one ride, not a hut
  * stood beside one.
@@ -94,8 +94,14 @@ export const FERRIS_KIOSK_WIDTH = 1.4;
 export const FERRIS_KIOSK_DEPTH = 1.2;
 /** Its inner wall's line: 2 cm inside the railing's, so the railing ends in the wall. */
 export const FERRIS_KIOSK_INNER_Z = FERRIS_DECK_RAIL_Z - 0.02;
+/**
+ * How far the ticket ledge stands proud of the kiosk's front wall. The ledge's
+ * front is flush with the deck's mouth, so the paving that runs up to the one
+ * runs up to the other ({@link ferrisApproachTail}).
+ */
+export const FERRIS_KIOSK_LEDGE = 0.12;
 /** The kiosk's middle in the wheel's own frame, on the `+Z` side ({@link ferrisKioskSide} mirrors it). */
-export const FERRIS_KIOSK_LOCAL_X = FERRIS_DECK_MOUTH_X + FERRIS_KIOSK_DEPTH / 2;
+export const FERRIS_KIOSK_LOCAL_X = FERRIS_DECK_MOUTH_X + FERRIS_KIOSK_LEDGE + FERRIS_KIOSK_DEPTH / 2;
 export const FERRIS_KIOSK_LOCAL_Z = FERRIS_KIOSK_INNER_Z + FERRIS_KIOSK_WIDTH / 2;
 /** Its back wall's line. */
 export const FERRIS_KIOSK_BACK_X = FERRIS_KIOSK_LOCAL_X + FERRIS_KIOSK_DEPTH / 2;
@@ -120,6 +126,39 @@ export const FERRIS_KIOSK_WINDOW_TOP = 1.98;
 export const FERRIS_KIOSK_WINDOW_WIDTH = 1;
 /** Where a child stands to be served, from the kiosk's middle: on the grass, just in front of the window. */
 export const FERRIS_KIOSK_STAND = FERRIS_KIOSK_DEPTH / 2 + 1.1;
+
+/**
+ * **The paving runs right up to the ride.** Jim, 17 Dec 2026: *"the path needs
+ * to go right up to it, not stop a few meters before"*. The wheel's plot
+ * doormat stands outside its 11 m footprint, eight metres short of the deck,
+ * so the path spur to the wheel (`procgen/world/paths.ts`) carries its paving
+ * on past the doormat along this tail, in place of the short step every other
+ * plot's spur takes into its mouth:
+ *
+ * - its last {@link FERRIS_APPROACH_STRAIGHT} metres run straight along the
+ *   wheel's own axis, so the square end of the ribbon lies along the deck's
+ *   mouth and the kiosk's ledge, which are one line;
+ * - it ends {@link FERRIS_APPROACH_END_GAP} short of that line, so the paving
+ *   meets the deck and the ledge without running in under either;
+ * - and it runs {@link FERRIS_APPROACH_Z} towards the kiosk's side of the
+ *   axis, so one ribbon (2.6 m, plus its kerbs) covers the kiosk's serving
+ *   spot and the near half of the deck's mouth together — the kiosk's own spur
+ *   then finds its counter already on the paving and lays nothing beside it.
+ */
+export const FERRIS_APPROACH_STRAIGHT = 2.5;
+export const FERRIS_APPROACH_END_GAP = 0.03;
+export const FERRIS_APPROACH_Z = 1.45;
+
+/** The approach's tail past the doormat, in world (x, z): where its straight starts, then its end. */
+export function ferrisApproachTail(
+  centre: readonly [number, number],
+  entrance: readonly [number, number],
+): readonly (readonly [number, number])[] {
+  const yaw = ferrisWheelYaw(centre, entrance);
+  const z = ferrisKioskSide(centre, entrance) * FERRIS_APPROACH_Z;
+  const endX = FERRIS_DECK_MOUTH_X - FERRIS_APPROACH_END_GAP;
+  return [wheelToWorld(centre, yaw, endX - FERRIS_APPROACH_STRAIGHT, z), wheelToWorld(centre, yaw, endX, z)];
+}
 
 /**
  * **Which side of the deck the kiosk is on**, `+1` or `-1` in the wheel's `Z`:

@@ -19,7 +19,7 @@
  */
 
 import type { Claim } from '../boot/groundClaims';
-import { FERRIS_KIOSK_DEPTH, FERRIS_KIOSK_WIDTH } from './ferrisWheel/wheelPlan';
+import { FERRIS_KIOSK_DEPTH, FERRIS_KIOSK_LEDGE, FERRIS_KIOSK_WIDTH } from './ferrisWheel/wheelPlan';
 
 /**
  * A booth's body in its own local frame, before rotation: `±halfWidth` across
@@ -126,7 +126,7 @@ export const KEYCHAIN_BOOTH_BOX: BoothBox = {
  */
 export const FERRIS_KIOSK_BOOTH_BOX: BoothBox = {
   halfWidth: FERRIS_KIOSK_WIDTH / 2 + 0.05,
-  front: FERRIS_KIOSK_DEPTH / 2 + 0.22,
+  front: FERRIS_KIOSK_DEPTH / 2 + FERRIS_KIOSK_LEDGE,
   back: -FERRIS_KIOSK_DEPTH / 2,
   wallHalfThickness: 0.25,
 };

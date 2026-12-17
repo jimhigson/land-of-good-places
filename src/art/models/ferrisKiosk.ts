@@ -67,7 +67,7 @@ assertWallsMatchThePlan();
 
 export interface FerrisKiosk {
   readonly root: Group;
-  /** The kiosk's body as drawn — plinth, walls and corner posts — for its solid. */
+  /** The kiosk's body as drawn — plinth, walls, corner posts and the ledge — for its solid. */
   readonly body: readonly Mesh[];
   readonly height: number;
   dispose(): void;
@@ -89,7 +89,7 @@ export function createFerrisKiosk(): FerrisKiosk {
     root.add(mesh);
     meshes.set(name, mesh);
   }
-  const body = ['ferris_kiosk_plinth', 'ferris_kiosk_walls', 'ferris_kiosk_posts'].map((name) => meshes.get(name) as Mesh);
+  const body = ['ferris_kiosk_plinth', 'ferris_kiosk_walls', 'ferris_kiosk_posts', 'ferris_kiosk_ledge'].map((name) => meshes.get(name) as Mesh);
   return {
     root,
     body,

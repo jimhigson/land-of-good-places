@@ -28,6 +28,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   FERRIS_KIOSK_DEPTH,
+  FERRIS_KIOSK_LEDGE,
   FERRIS_KIOSK_PLINTH,
   FERRIS_KIOSK_SILL,
   FERRIS_KIOSK_WALL_TOP,
@@ -50,6 +51,7 @@ const sizes: Record<string, number> = {
   SILL: FERRIS_KIOSK_SILL,
   WIN_TOP: FERRIS_KIOSK_WINDOW_TOP,
   WIN_W: FERRIS_KIOSK_WINDOW_WIDTH,
+  LEDGE: FERRIS_KIOSK_LEDGE,
 };
 const header = Object.entries(sizes)
   .map(([name, value]) => `${name} = ${value}`)

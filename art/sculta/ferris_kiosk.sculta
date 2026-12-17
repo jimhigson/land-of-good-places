@@ -37,8 +37,9 @@ _lw = W - 2 * T - 2 * _li
 _ld = D - 2 * T - 2 * _li
 ferris_kiosk_lining = box(_lw, _ld, WALL_TOP - PLINTH - 0.04, z0=PLINTH) | shell(0.02, open_top=true) | cut(box(_lw + 0.1, 0.1, WALL_TOP, at=(0, -_ld / 2, 0), z0=PLINTH + 0.03))
 
-# The ticket ledge under the window, in the deck's wood.
-ferris_kiosk_ledge = box(WIN_W + 0.24, 0.3, 0.06, at=(0, -D / 2 - 0.07, 0), z0=SILL - 0.06) | bevel(top_rim, 0.015)
+# The ticket ledge under the window, in the deck's wood: LEDGE proud of the
+# wall, and 18 cm back into the window.
+ferris_kiosk_ledge = box(WIN_W + 0.24, LEDGE + 0.18, 0.06, at=(0, -D / 2 - (LEDGE - 0.18) / 2, 0), z0=SILL - 0.06) | bevel(top_rim, 0.015)
 
 # Four stone-pink corner posts, the wheel's legs in miniature.
 ferris_kiosk_posts = union([cyl(POST_R, WALL_TOP - PLINTH + 0.04, segs=14, at=(sx * W / 2, sy * D / 2, 0), z0=PLINTH - 0.02) for (sx, sy) in [(-1, -1), (1, -1), (-1, 1), (1, 1)]])

@@ -51,7 +51,7 @@
 import { describe, it, beforeAll, expect } from 'vitest';
 import { InstancedMesh, Matrix4, Mesh, Quaternion, Raycaster, Vector3, type Object3D } from 'three';
 // Data only, no imports: safe to import statically.
-import { FERRIS_DECK_MOUTH_X } from '../../src/minigames/ferrisWheel/wheelPlan.ts';
+import { FERRIS_DECK_MOUTH_X, FERRIS_DECK_RAIL_Z, FERRIS_KIOSK_WINDOW_WIDTH } from '../../src/minigames/ferrisWheel/wheelPlan.ts';
 import { WIDEST_FLOWER } from '../../src/world/flowerDimensions.ts';
 import { describeDetour, disproportionateDetours, sideOfRailway, straightLinePassesRide } from '../../src/world/pathDetour.ts';
 import { describeStrayJoin, spursOffTheDrawnCentreLine } from '../../src/world/spurJoins.ts';
@@ -14158,10 +14158,20 @@ const KIOSK_FACE_STEP = 0.05;
  * 3. **The way up to the deck stays open.** The straight walk from the plot's
  *    doormat to the deck's mouth keeps a {@link PLAYER_RADIUS} body clear of
  *    the kiosk's body all the way.
+ * 4. **The path runs right up to it.** Jim, 17 Dec 2026: *"the path needs to
+ *    go right up to it, not stop a few meters before"*. On the drawn paving,
+ *    a line {@link FERRIS_PAVING_LINE} in front of the deck's mouth (which the
+ *    kiosk's ledge is flush with) is paved the whole width of the kiosk's
+ *    window and at least {@link FERRIS_MOUTH_PAVED} of the mouth between its
+ *    railings, and the kiosk's serving spot stands on paving.
  *
- * The deck gap, the lines cast and the walk's clearance go to stderr on every
- * seed.
+ * The deck gap, the lines cast, the walk's clearance and the paved widths go
+ * to stderr on every seed.
  */
+/** How far in front of the deck's mouth the paving is looked for: one raster cell. */
+const FERRIS_PAVING_LINE = PAVING_CELL;
+/** How much of the deck's mouth, between its railings, the paving must meet. */
+const FERRIS_MOUTH_PAVED = 2;
 const theFerrisKioskIsBuiltIntoTheWheel: Invariant = (facts) => {
   const wrong: string[] = [];
   const kiosk = facts.stalls.find((stall) => stall.id === 'spaceFerrisWheel');
@@ -14311,11 +14321,54 @@ const theFerrisKioskIsBuiltIntoTheWheel: Invariant = (facts) => {
     );
   }
 
+  // --- 4. the paving, right up to the deck and the kiosk --------------------
+  let pavedNote = 'paving not measured';
+  const layers = drawnPathLayers(facts);
+  if (typeof layers === 'string') {
+    wrong.push(`seed ${facts.seed}: ${layers}`);
+  } else {
+    const raster = rasterisePaving(layers, PAVING_CELL);
+    const pavedAt = (lx: number, lz: number): boolean => {
+      const at = unplaceFromSphere(wheel.localToWorld(new Vector3(lx, 0, lz)));
+      return isPaved(raster, cellOf(raster, at.x, at.z));
+    };
+    const kioskInWheel = wheel.worldToLocal(drawn.getWorldPosition(new Vector3()));
+    const lineX = FERRIS_DECK_MOUTH_X - FERRIS_PAVING_LINE;
+    const step = 0.05;
+    let windowPaved = 0;
+    let windowSampled = 0;
+    for (let lz = kioskInWheel.z - FERRIS_KIOSK_WINDOW_WIDTH / 2; lz <= kioskInWheel.z + FERRIS_KIOSK_WINDOW_WIDTH / 2 + 1e-9; lz += step) {
+      windowSampled += 1;
+      if (pavedAt(lineX, lz)) windowPaved += 1;
+    }
+    let mouthPaved = 0;
+    for (let lz = -FERRIS_DECK_RAIL_Z; lz < FERRIS_DECK_RAIL_Z - 1e-9; lz += step) if (pavedAt(lineX, lz + step / 2)) mouthPaved += step;
+    const servedOnPaving = isPaved(raster, cellOf(raster, kiosk.standX, kiosk.standZ));
+    if (windowPaved < windowSampled) {
+      wrong.push(
+        `seed ${facts.seed}: only ${windowPaved} of ${windowSampled} points across the ferris kiosk's window, ` +
+          `${FERRIS_PAVING_LINE} m out from it, are paved — the path stops short of the kiosk`,
+      );
+    }
+    if (mouthPaved < FERRIS_MOUTH_PAVED) {
+      wrong.push(
+        `seed ${facts.seed}: the paving meets ${mouthPaved.toFixed(2)} m of the ferris deck's ${(2 * FERRIS_DECK_RAIL_Z).toFixed(1)} m mouth, ` +
+          `${FERRIS_PAVING_LINE} m out from it — less than ${FERRIS_MOUTH_PAVED} m, so the path stops short of the ride`,
+      );
+    }
+    if (!servedOnPaving) {
+      wrong.push(`seed ${facts.seed}: the ferris kiosk's serving spot (${kiosk.standX.toFixed(2)}, ${kiosk.standZ.toFixed(2)}) is not on the paving`);
+    }
+    pavedNote =
+      `paving ${FERRIS_PAVING_LINE} m out meets ${windowPaved}/${windowSampled} of the window, ` +
+      `${mouthPaved.toFixed(2)} m of the ${(2 * FERRIS_DECK_RAIL_Z).toFixed(1)} m mouth; serving spot ${servedOnPaving ? 'on' : 'OFF'} the paving`;
+  }
+
   process.stderr.write(
     `theFerrisKioskIsBuiltIntoTheWheel: seed ${facts.seed} kiosk at (${kiosk.drawnX.toFixed(2)}, ${kiosk.drawnZ.toFixed(2)}), ` +
       `served at (${kiosk.standX.toFixed(2)}, ${kiosk.standZ.toFixed(2)}); floor ${deckGap.toFixed(2)} m from the deck; ` +
       `${lines} lines across ${parts.size} parts against ${targets.length} wheel meshes, ${pierced.length} pierced; ` +
-      `doormat-to-deck walk ${tightest.toFixed(2)} m clear of it\n`,
+      `doormat-to-deck walk ${tightest.toFixed(2)} m clear of it; ${pavedNote}\n`,
   );
   return wrong;
 };
@@ -15257,7 +15310,7 @@ const INVARIANTS: readonly (readonly [string, Invariant])[] = [
     'every stall is drawn, claimed and solid in the same place, and its counter still works',
     stallsAreDrawnClaimedAndSolidTogether,
   ],
-  ['the ferris kiosk is built onto the wheel\'s deck, through nothing else of it, out of the way up to it', theFerrisKioskIsBuiltIntoTheWheel],
+  ['the ferris kiosk is built onto the wheel\'s deck, through nothing else of it, with the path right up to both', theFerrisKioskIsBuiltIntoTheWheel],
   ['every castle corner turret is solid', castleTurretsAreSolid],
   ['every castle tower stands on its own up and meets the ground', castleTowersMeetTheGround],
   ["every thing big enough for Jim's 13 cm rule is warped, with edges short enough to bend", bigThingsAreWarpedOntoThePlanet],

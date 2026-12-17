@@ -13,7 +13,8 @@ import { FERRIS_KIOSK_PLINTH } from './wheelPlan';
  * kiosk (`art/models/ferrisKiosk.ts`), and a shopkeeper in its window, facing
  * out at whoever walks up.
  *
- * Solid as drawn, as one box round its plinth, walls and corner posts: the
+ * Solid as drawn, as one box round its plinth, walls, corner posts and ticket
+ * ledge (she could otherwise lean her head through the ledge): the
  * inside is for the keeper, and a child who could get in through the window
  * could not be sure of getting out.
  */
