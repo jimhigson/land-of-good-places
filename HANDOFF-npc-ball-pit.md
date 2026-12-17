@@ -41,7 +41,13 @@ Errand has timeout + unstick.
 - Children only play while she is within 40 m (a kick wakes the heap).
 - test:procgen exit 0 (72 files, 2551 passed, 1 expected fail).
 - CI green on c4b4515, preview posted.
-- Dev server: mine on port 6183 (vite node PID 15103, pnpm wrapper 15090).
-  5947 belongs to someone else — leave it.
+- Dev server on 6183 stopped (by PID) once the probes were done.
+- Preview 8e69ce5 checked: /spawn?seed=5&pos=-16.4,-31.4&facing=-152 lands
+  her beside the pit facing it; on the check clock at 24.4 s a child (Kiko)
+  is in the pit kicking. Screenshot (and the dev one) in
+  scratchpad/npc-ball-pit/. In dev, first child in at 21.1 s.
+- Local full check: the first run sat 7 h in check:slide-rider (machine
+  asleep, load 100+); killed by PID on the coordinator's word and rerun
+  under `lockf scratchpad/check.lock`, procgen after it under the same lock.
 - The scratchpad dir is SHARED with other agents (welcome-sign wrote
   check.log, vite.pid there). Mine are under scratchpad/npc-ball-pit/.
