@@ -1,4 +1,4 @@
-"""Builds the Sky Cruiser's station and its ticket booth.
+"""Builds the Sky Cruiser's station.
 
     blender --background --factory-startup --python-exit-code 1 \\
         --python art/blend/cruiser_station_build.py
@@ -11,17 +11,18 @@ up to it … and a booth at the bottom."*
 Writes ``art/blend/cruiser_station.blend``; ``cruiser_station_export.py``
 writes the ``.glb`` from it.
 
-Two collections, each in its own frame:
-
-* ``station`` — the station's own frame (``cruiserStationDimensions.ts``):
+One collection, ``station``, in the station's own frame (``cruiserStationDimensions.ts``):
   origin on the ground under the track's centre line where the cart stops,
   **+Z along the track towards the staircase**, **+X away from the track**,
   +Y up. A raised deck beside the track, a roof on four posts with a SKY
   CRUISER sign, and a switchback staircase off the deck's end: a lower
   flight climbing +Z, a landing half way up, an upper flight climbing back
   −Z onto the deck. Railings round everything she could fall from.
-* ``booth`` — the mini-game booth's frame (``stallProp.ts``): origin at the
-  base, counter on **+Z**, inside ``MINI_GAME_BOOTH_BOX``. A ticket kiosk.
+
+No ticket booth: Jim, 17 December 2026 — *"I don't think the sky cruiser
+needs a separate tickets booth actually - just walking up the steps and onto
+the platform should provide a 'ride it' option."* The ride is offered on the
+deck itself (``Coaster.interactZones``).
 
 Every dimension is read from the game (``cruiser_station_constants.py``);
 the staircase is asserted against ``stationFloorAt``'s shape (the same
@@ -66,7 +67,6 @@ from cruiser_station_constants import (  # noqa: E402
     STATION_RAIL_HEIGHT,
     STATION_STAIR_TREAD,
     UPPER_FLIGHT_X0,
-    BOOTH_COUNTER_BOARD_Y,
 )
 
 BLEND = os.path.join(REPO, "art", "blend", "cruiser_station.blend")
@@ -411,58 +411,6 @@ def station_posts():
 
 
 # =============================================================================
-# The ticket booth
-# =============================================================================
-
-
-def build_booth(coll) -> None:
-    """A ticket kiosk in the mini-game booth's box: a cream body, a counter
-    board at the booth's counter height, a window, a sky-blue roof and a
-    TICKETS sign on its ridge. Frame: origin at the base, counter on +Z."""
-    x_half, back, front = 1.9, -1.1, 1.0
-    board_y = BOOTH_COUNTER_BOARD_Y
-
-    body = Part("cb-body")
-    wall_y0, wall_y1 = board_y + 0.02, 2.2
-    body.add(*gbox(-x_half, x_half, 0.0, wall_y0, back, front))
-    # The walls round the window, one plan outline so no two walls meet face to
-    # face; no caps — they stand on the base's top and carry the lid's
-    # underside, so a cap would only lie hidden against one of those.
-    plan = [
-        (-x_half, back), (x_half, back), (x_half, front), (1.4, front), (1.4, front - 0.2), (1.7, front - 0.2),
-        (1.7, back + 0.2), (-1.7, back + 0.2), (-1.7, front - 0.2), (-1.4, front - 0.2), (-1.4, front), (-x_half, front),
-    ]
-    n = len(plan)
-    verts = [g(x, wall_y0, z) for x, z in plan] + [g(x, wall_y1, z) for x, z in plan]
-    faces = [(i, n + i, n + (i + 1) % n, (i + 1) % n) for i in range(n)]
-    body.add(verts, faces)
-    body.add(*gbox(-x_half, x_half, wall_y1, 2.5, back, front))
-    body.emit(coll, smooth=False)
-
-    counter = Part("cb-counter")
-    counter.at(*flat_top_box(2 * x_half + 0.2, 2.45, 0.14, 0.03), x=0.0, y=-0.075, z=board_y)
-    counter.emit(coll)
-
-    roof = Part("cb-roof")
-    outline = [(-1.3, 2.45), (1.35, 2.45), (1.35, 2.6), (0.0, 3.25), (-1.3, 2.6)]
-    m = len(outline)
-    verts = [g(-2.1, y, z) for z, y in outline] + [g(2.1, y, z) for z, y in outline]
-    faces = [tuple(range(m)), tuple(range(2 * m - 1, m - 1, -1))]
-    faces += [(i, (i + 1) % m, m + (i + 1) % m, m + i) for i in range(m)]
-    roof.add(verts, faces)
-    roof.emit(coll, smooth=False)
-
-    sign = Part("cb-sign")
-    sign.add(*gbox(-1.25, 1.25, 3.0, 3.75, -0.05, 0.05))
-    sign.emit(coll, smooth=False)
-    letters = Part("cb-letters")
-    verts, faces, (width, _height) = text_mesh("TICKETS", 0.5, 0.05)
-    scale = min(1.0, 2.2 / width)
-    letters.add(verts, faces, Matrix.Translation((0.0, -0.07, 3.375)) @ Matrix.Scale(scale, 4))
-    letters.emit(coll, smooth=False)
-
-
-# =============================================================================
 # Assertions
 # =============================================================================
 
@@ -489,9 +437,7 @@ def main() -> None:
     reset_scene()
     check_staircase()
     station = collection("station")
-    booth = collection("booth")
     build_station(station)
-    build_booth(booth)
     print("\ncruiser_station_build:")
     print(summarise())
     tris = total_triangles()

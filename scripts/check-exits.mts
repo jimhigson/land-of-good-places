@@ -2249,7 +2249,8 @@ for (const visit of SPACES) {
   }
 }
 
-// The booths' world rides, boarded as the booths board them, and left.
+// The world rides, boarded as their chips board them (`World.boardStallRide`:
+// the booths' two, and the Sky Cruiser's "Ride!" on its station's deck), and left.
 for (const stallId of ['railRacer', 'skyCruiser', 'spaceFerrisWheel']) {
   settle();
   SPACES[0]!.enter();
@@ -2529,8 +2530,8 @@ for (const [label, go] of [
 
 // ------------------------------------------------------------------ 4d. every ride, ridden to its end
 
-// The booths' world rides, boarded as the booths board them, and ridden to
-// their own finish with her pets out.
+// The world rides, boarded as their chips board them, and ridden to their own
+// finish with her pets out.
 for (const stallId of ['railRacer', 'skyCruiser', 'spaceFerrisWheel']) {
   settle();
   SPACES[0]!.enter();

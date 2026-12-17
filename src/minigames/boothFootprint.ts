@@ -126,7 +126,6 @@ export const KEYCHAIN_BOOTH_BOX: BoothBox = {
  */
 const BOX_BY_ID: Readonly<Record<string, BoothBox>> = {
   railRacer: MINI_GAME_BOOTH_BOX,
-  skyCruiser: MINI_GAME_BOOTH_BOX,
   spookyHouse: MINI_GAME_BOOTH_BOX,
   waterFight: MINI_GAME_BOOTH_BOX,
   spaceFerrisWheel: MINI_GAME_BOOTH_BOX,

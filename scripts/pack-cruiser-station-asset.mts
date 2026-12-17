@@ -22,16 +22,16 @@ packGlbAsset({
   label: 'pack:cruiser-station',
   /**
    * 200 KB, the Rail Race station's 152 KB being the neighbour. Measured:
-   * 3 798 triangles in 161.5 KB, half of them the 3D letters of its two signs
-   * (SKY CRUISER, TICKETS). `cruiser_station_build.py` caps the kit at 14 000.
+   * 2 942 triangles in 123 KB, much of it the 3D letters of its SKY CRUISER
+   * sign. `cruiser_station_build.py` caps the kit at 14 000.
    */
   budgetBytes: 200 * 1024,
   docLines: [
-    '**The Sky Cruiser’s station and ticket booth, as authored geometry.** Do not edit — generated.',
+    '**The Sky Cruiser’s station, as authored geometry.** Do not edit — generated.',
     '',
     'A raised deck beside the track where the cart stops, a roof on four posts',
     'with a SKY CRUISER sign, a switchback staircase (two flights and a landing)',
-    'with railings, and a ticket kiosk for the stairs’ foot.',
+    'with railings.',
     '',
     'Written by `pnpm run blend:cruiser-station`, which runs',
     '`art/blend/cruiser_station_build.py` (the authoring source), then',

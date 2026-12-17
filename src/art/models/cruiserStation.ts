@@ -5,12 +5,15 @@ import { addOutline, markShared, solid, toonMaterial } from '../style/materials'
 import { PALETTE } from '../../core/palette';
 
 /**
- * **The Sky Cruiser's station and its ticket booth, as authored geometry**
- * (`cruiserStation.glb`, built by `art/blend/cruiser_station_build.py`).
+ * **The Sky Cruiser's station, as authored geometry** (`cruiserStation.glb`,
+ * built by `art/blend/cruiser_station_build.py`).
  *
  * Jim, 16 December 2026: *"the sky cruiser should look like an actual roller
  * coaster start/end, modelled in blender … a raised platform with a staircase
- * that goes back-and-forth to get up to it … and a booth at the bottom."*
+ * that goes back-and-forth to get up to it"*. The booth he also asked for went
+ * the next day — *"I don't think the sky cruiser needs a separate tickets booth
+ * actually - just walking up the steps and onto the platform should provide a
+ * 'ride it' option"* — so the ride is offered on the deck itself.
  *
  * Three owners, no copies, as for the Rail Race's station:
  *
@@ -20,10 +23,9 @@ import { PALETTE } from '../../core/palette';
  *   (the floor she walks, the way up, the posts) and where a station stands.
  * - **This file** owns colour. The `.glb` carries none.
  *
- * Two frames in one file: the `cs-*` nodes are the station's own frame (origin
- * on the ground under the track where the cart stops, +Z along the track to the
- * stairs, +X away from it); the `cb-*` nodes are the mini-game booth's (origin
- * at the base, counter on +Z).
+ * Every `cs-*` node is in the station's own frame: origin on the ground under
+ * the track where the cart stops, +Z along the track to the stairs, +X away
+ * from it.
  */
 
 const parts: Map<string, GlbPart> = readGlbParts(base64ToArrayBuffer(CRUISER_STATION_GLB_BASE64));
@@ -50,11 +52,6 @@ const STYLES: Readonly<Record<string, PartStyle>> = {
   'cs-letters': { colour: PALETTE.markerPink },
   'cs-railings': { colour: PALETTE.buildingWall, outline: 0.01 },
   'cs-finials': { colour: PALETTE.markerLemon, outline: 0.012 },
-  'cb-body': { colour: PALETTE.buildingWall, outline: 0.02 },
-  'cb-counter': { colour: PALETTE.woodLight, outline: 0.015 },
-  'cb-roof': { colour: PALETTE.markerSky, outline: 0.02 },
-  'cb-sign': { colour: PALETTE.signBoard, outline: 0.015 },
-  'cb-letters': { colour: PALETTE.markerPink },
 };
 
 for (const name of parts.keys()) {
@@ -119,9 +116,7 @@ function placed(name: string, geometry: BufferGeometry): Mesh {
 }
 
 /** The station's nodes, in its own frame. */
-const STATION_NODES = [...parts.keys()].filter((name) => name.startsWith('cs-'));
-/** The booth's nodes, in the booth's frame. */
-const BOOTH_NODES = [...parts.keys()].filter((name) => name.startsWith('cb-'));
+const STATION_NODES = [...parts.keys()];
 
 /** The station, built. `letters` is apart from the rest: drawn, never solid (up on the roof's sign). */
 export interface CruiserStationModel {
@@ -148,31 +143,4 @@ export function createCruiserStation(mirror: boolean): CruiserStationModel {
     if (!letters) solidParts.push(mesh);
   }
   return { root, solidParts };
-}
-
-/** The ticket booth's nodes, by role, for the stall's solids. */
-export interface CruiserTicketBooth {
-  readonly root: Group;
-  readonly body: Mesh;
-  readonly counter: Mesh;
-  readonly roof: Mesh;
-  readonly sign: Mesh;
-}
-
-/** The ticket kiosk at the stairs' foot, in the mini-game booth's frame. */
-export function createCruiserTicketBooth(): CruiserTicketBooth {
-  const root = new Group();
-  root.name = 'skyCruiser:ticketBooth';
-  const meshes = new Map<string, Mesh>();
-  for (const name of BOOTH_NODES) {
-    const mesh = placed(name, part(name).geometry);
-    meshes.set(name, mesh);
-    root.add(mesh);
-  }
-  const get = (name: string): Mesh => {
-    const mesh = meshes.get(name);
-    if (!mesh) throw new Error(`cruiserStation: the booth has no '${name}'`);
-    return mesh;
-  };
-  return { root, body: get('cb-body'), counter: get('cb-counter'), roof: get('cb-roof'), sign: get('cb-sign') };
 }

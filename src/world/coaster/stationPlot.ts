@@ -19,7 +19,7 @@ import { STATION_AREAS } from './cruiserStation';
  */
 export const CRUISER_STATION_PLOT_ID = 'cruiserStation';
 
-/** The ground-claims feature her walk from the booth to the stairs is committed under (`World`). */
+/** The ground-claims feature her walk from the end of the path to the stairs is committed under (`World`). */
 export const CRUISER_WALK_FEATURE = 'cruiserStationWalk';
 
 const X0 = Math.min(...STATION_AREAS.map((area) => area.x0));
@@ -53,15 +53,3 @@ export const STATION_PLOT_OFFSETS: readonly { readonly x: number; readonly z: nu
 /** The plot: the station's extent, wherever in its slack it stands. */
 export const STATION_PLOT_RADIUS = STATION_EXTENT_RADIUS + STATION_PLOT_SLACK;
 export const STATION_PLOT_BOUNDING_RADIUS = STATION_PLOT_RADIUS + 0.6;
-
-/**
- * **Where the booth stands: a short walk from the foot of the stairs** — its
- * middle this far from the plot's: just clear of the plot's footprint with its
- * own (2.6 m) and a little, so the walk from its counter to the first step is a
- * few strides, not a trek. A near-pair is exempt from the corridor gap, so the
- * two bounding circles may overlap, as the Rail Race's booth and tower do.
- */
-export const BOOTH_NEAR_STATION = {
-  min: STATION_PLOT_RADIUS + 2.9,
-  max: STATION_PLOT_RADIUS + 5.4,
-} as const;

@@ -372,8 +372,8 @@ export class World implements GameSystem {
       camera: 'firstPerson',
       clearTreesNear: () => 0,
     });
-    // Her walk from the Sky Cruiser's booth to its station's stairs is ground
-    // she must be able to walk: claimed before the world phase plants the
+    // Her walk from the end of the Sky Cruiser's path to its station's stairs
+    // is ground she must be able to walk: claimed before the world phase plants the
     // scenery, which keeps off it as off any walkable claim.
     this.groundClaims.commit(CRUISER_WALK_FEATURE, { claims: this.coaster.walkClaims() });
 
@@ -1114,11 +1114,13 @@ export class World implements GameSystem {
   }
 
   /**
-   * **Board the world ride a booth sells** — the Rail Race, the Sky Cruiser,
-   * the space ferris wheel. The one owner of which stall is which ride: `Game`
-   * wires the booths' chips (`MiniGameHost.boardRide`) through it, and
-   * `check:exits` boards every one the same way. `null` when the stall is not
-   * a world ride (a curtain game is `MiniGameHost`'s).
+   * **Board a world ride by its ride id** — the Rail Race and the space ferris
+   * wheel, whose booths sell them, and the Sky Cruiser, which has no booth (Jim,
+   * 17 Dec 2026: its "Ride!" is on its station's deck, `Coaster.interactZones`)
+   * but keeps its id for the `/sky-cruiser` deep link. The one owner of which id
+   * is which ride: `Game` wires the booths' chips (`MiniGameHost.boardRide`)
+   * through it, and `check:exits` boards every one the same way. `null` when the
+   * id is not a world ride (a curtain game is `MiniGameHost`'s).
    */
   boardStallRide(stallId: string): boolean | null {
     if (stallId === 'railRacer') return this.railRace.requestBoard();
@@ -1166,6 +1168,8 @@ export class World implements GameSystem {
       ...this.facePaintStall.interactZones(),
       ...this.keychainShop.interactZones(),
       ...this.train.interactZones(),
+      // The Sky Cruiser's "Ride!", on its station's deck beside the cart.
+      ...this.coaster.interactZones(),
       ...this.flowers.interactZones(),
       ...this.entrance.interactZones(),
     ];

@@ -28,8 +28,11 @@ import { type SolvedRailRoute } from '../rail/generate';
 export interface PlannedCoaster {
   readonly name: string;
   readonly route: CoasterRoute;
-  readonly stationStallId: string;
-  /** Where a rider is put down after the ride (GAME_DESIGN.md's EXIT rule). */
+  /**
+   * Where the path that brings her to the ride ends — the ride's `exit` node
+   * in the walk network, beside its station (`procgen/world/coaster/stationExit.ts`).
+   * She is put down on the station's deck after a ride, and walks down to here.
+   */
   readonly exitX: number;
   readonly exitZ: number;
 }
@@ -51,7 +54,6 @@ export function cruiserPlanFromDecisions(
   return {
     name: CRUISER_SEED.name,
     route,
-    stationStallId: CRUISER_SEED.stationStallId,
     exitX: exit.exitX,
     exitZ: exit.exitZ,
   };
@@ -60,9 +62,8 @@ export function cruiserPlanFromDecisions(
 export interface CoasterSeed {
   readonly name: string;
   readonly routeSalt: number;
-  readonly stationStallId: string;
   /** The plot its raised station stands on — see `CoasterRouteOptions.stationPlotId`. */
-  readonly stationPlotId?: string;
+  readonly stationPlotId: string;
   /** How far out this loop may reach. Defaults to the route's own limit. */
   readonly outerRadius?: number;
   /** Metres of track wanted. Defaults to the route's own target. */
@@ -73,6 +74,5 @@ export interface CoasterSeed {
 export const CRUISER_SEED: CoasterSeed = {
   name: 'skyCruiser',
   routeSalt: 0xc0a57e,
-  stationStallId: 'stall.skyCruiser',
   stationPlotId: CRUISER_STATION_PLOT_ID,
 };

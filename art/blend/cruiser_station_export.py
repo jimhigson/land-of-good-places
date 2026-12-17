@@ -1,12 +1,11 @@
-"""Exports the Sky Cruiser's station and ticket booth to ``src/art/assets/cruiserStation.glb``.
+"""Exports the Sky Cruiser's station to ``src/art/assets/cruiserStation.glb``.
 
     blender --background --factory-startup --python-exit-code 1 \\
         --python art/blend/cruiser_station_export.py
 
 ``cruiser_station_build.py`` writes ``art/blend/cruiser_station.blend``; this
-reads it back and writes both collections into one ``.glb``: the ``cs-*``
-nodes (the station, in its own frame) and the ``cb-*`` nodes (the booth, in
-the mini-game booth's frame). The build is the assertive half, the export
+reads it back and writes the ``cs-*`` nodes (the station, in its own frame)
+into one ``.glb``. The build is the assertive half, the export
 fast and dumb, as for every kit here.
 
 **The node set is asserted against ``src/art/models/cruiserStation.ts``'s
@@ -35,14 +34,14 @@ GLB = os.path.join(REPO, "src", "art", "assets", "cruiserStation.glb")
 
 def style_rows():
     source = open(STYLES, encoding="utf-8").read()
-    rows = set(re.findall(r"^\s*'(c[sb]-[\w-]+)':\s*\{", source, re.MULTILINE))
+    rows = set(re.findall(r"^\s*'(cs-[\w-]+)':\s*\{", source, re.MULTILINE))
     assert rows, f"{STYLES} has no style rows"
     return rows
 
 
 def main() -> None:
     bpy.ops.wm.open_mainfile(filepath=BLEND)
-    objects = [o for c in bpy.data.collections if c.name in ("station", "booth") for o in c.objects if o.type == "MESH"]
+    objects = [o for c in bpy.data.collections if c.name == "station" for o in c.objects if o.type == "MESH"]
     assert objects, f"{BLEND} has no station — run cruiser_station_build.py first"
     names = {o.name for o in objects}
     rows = style_rows()

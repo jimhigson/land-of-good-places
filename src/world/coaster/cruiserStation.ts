@@ -115,6 +115,20 @@ export const STATION_WAY_UP: readonly StationWaypoint[] = [
 export const STATION_FOOT = STATION_WAY_UP[0]!;
 
 /**
+ * **The cart's door, on the deck** — the last of {@link STATION_WAY_UP}: where
+ * she is offered the ride (`Coaster.interactZones`) and put down after it.
+ */
+export const STATION_DOOR = STATION_WAY_UP[STATION_WAY_UP.length - 1]!;
+
+/** The top of the upper flight, on the deck: the way she faces when she gets off, so the stairs are ahead of her. */
+export const STATION_STAIRS_TOP = STATION_WAY_UP[STATION_WAY_UP.length - 2]!;
+
+/** Is `(x, z)`, in the station's own frame, over the deck? */
+export function overTheDeck(x: number, z: number): boolean {
+  return x >= STATION_PLATFORM_INNER_X && x <= STATION_PLATFORM_OUTER_X && Math.abs(z) <= STATION_PLATFORM_HALF_LENGTH;
+}
+
+/**
  * **How far the ground at the stairs' foot may stand below the station's
  * base** (the rail's height less the deck's, as the station draws it there —
  * `stationFrame.ts`'s `stairFootRefusal`): her first step is one riser plus
@@ -288,30 +302,26 @@ export interface StationWorld {
 
 
 /**
- * **Does the booth's counter keep somewhere to stand, and her walk from it to
- * the foot of the stairs keep off the station itself?** `stand` in the
- * station's own frame, and `via` the corners she rounds the booth by on the
- * way (`boothDetour.ts`, same frame); null when it does, else why not.
+ * **Is the end of the path that brings her here clear of the station, and her
+ * straight walk from it to the foot of the stairs off the station itself?**
+ * `stand` (the ride's `exit` node, `coaster/stationExit.ts`) in the station's
+ * own frame; null when it is, else why not.
  *
  * The one owner of the question, asked of the plan by the cruiser's start-pose
  * search (`procgen/world/coaster/route.ts`'s `stationSpots`, before any loop is
- * grown from a stop whose stairs face away from the booth) and of the built
+ * grown from a stop whose stairs face away from the path) and of the built
  * world by the station's planner (`procgen/world/coaster/station.ts`, which
  * also asks the physics world about everything else on the way).
  */
-export function walkToTheStairsRefusal(
-  stand: { readonly x: number; readonly z: number },
-  via: readonly { readonly x: number; readonly z: number }[],
-  kidRadius: number,
-): string | null {
+export function walkToTheStairsRefusal(stand: { readonly x: number; readonly z: number }, kidRadius: number): string | null {
   const margin = kidRadius + 0.3;
   for (const area of STATION_AREAS) {
     if (stand.x > area.x0 - margin && stand.x < area.x1 + margin && stand.z > area.z0 - margin && stand.z < area.z1 + margin) {
-      return "covers the booth's stand spot";
+      return 'covers the end of the path that brings her here';
     }
   }
   const pad = kidRadius * 0.6;
-  const legs = [stand, ...via, STATION_FOOT];
+  const legs = [stand, STATION_FOOT];
   for (let leg = 1; leg < legs.length; leg += 1) {
     const a = legs[leg - 1]!;
     const b = legs[leg]!;

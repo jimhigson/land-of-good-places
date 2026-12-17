@@ -1,8 +1,7 @@
 """The Sky Cruiser station's game-owned numbers, read for every ``cruiser_station_*`` script.
 
 **This module declares no number.** Every value is read out of
-``src/world/coaster/cruiserStationDimensions.ts`` (the one owner) or the
-booth's footprint (``src/minigames/boothFootprint.ts``) with
+``src/world/coaster/cruiserStationDimensions.ts`` (the one owner) with
 :func:`blendkit.ts_const`. Derived figures (one riser, a flight's run) are
 computed here from those, exactly as ``src/world/coaster/cruiserStation.ts``
 computes them, and the build asserts its steps against them.
@@ -16,7 +15,6 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from blendkit import ts_const  # noqa: E402
 
 DIMENSIONS = "src/world/coaster/cruiserStationDimensions.ts"
-BOOTH = "src/minigames/boothFootprint.ts"
 
 
 def _dim(name: str) -> float:
@@ -50,11 +48,6 @@ FLIGHTS_Z1 = FLIGHTS_Z0 + FLIGHT_RUN
 LANDING_Z1 = FLIGHTS_Z1 + STATION_LANDING_DEPTH
 LANDING_Y = FLIGHT_RISERS * RISER
 ROOF_Y = STATION_HEIGHT + STATION_ROOF_CLEARANCE
-
-# --- the ticket booth at the stairs' foot: the mini-game booth's box ---------
-BOOTH_COUNTER_BOARD_Y = ts_const(BOOTH, "MINI_GAME_COUNTER_BOARD_Y")
-BOOTH_BACK_WALL_HEIGHT = ts_const(BOOTH, "MINI_GAME_BACK_WALL_HEIGHT")
-BOOTH_SIDE_PANEL_HEIGHT = ts_const(BOOTH, "MINI_GAME_SIDE_PANEL_HEIGHT")
 
 assert RISER <= 0.3, f"a riser of {RISER:.3f} m is too tall for a six-year-old's stair"
 assert STATION_FLIGHT_WIDTH >= 1.24, "a flight narrower than a child (1.24 m across)"

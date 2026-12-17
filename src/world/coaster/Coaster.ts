@@ -14,14 +14,13 @@ import { CRUISER_STATION_PLOT_ID, STATION_PLOT_RADIUS } from './stationPlot';
 import type { Claim } from '../../boot/groundClaims';
 import { PLAYER_RADIUS } from '../../core/constants';
 import { PARK_LAYOUT } from '../parkLayout';
-import { StationWalk, STATION_WALK_SPEED, stairFoot, wayDown, wayUp } from './stationWalk';
+import { StationFrame } from './stationFrame';
 import { STATION_HEIGHT } from './cruiserStationDimensions';
 import { createKid, type KidHandle } from '../../art/models/kid';
-import type { CruiserStationPose } from './cruiserStation';
+import { STATION_DOOR, STATION_FOOT, STATION_STAIRS_TOP, overTheDeck, stationFromWorld, stationToWorld, type CruiserStationPose } from './cruiserStation';
 import { stationRoute, stationWorld } from './stationWorld';
-import { STALL_PLACEMENTS, STALL_STANDS_BY_ID } from '../../minigames/stallPlacement';
-import { boothBoxFor } from '../../minigames/boothFootprint';
-import { roundTheBooth, type BoothAt } from './boothDetour';
+import { pressAction, type InteractZone } from '../interact';
+import { highlightObject } from '../highlight';
 import { CASTLE_WINDOWS, checkCastleWindows } from './castleWindows';
 import {
   CART_BODY_HEIGHT,
@@ -113,13 +112,16 @@ const STATION_SPEED = 2.6;
  * running with NPCs when the player isn't on it."*
  */
 const NPC_DWELL = 7;
-/** Further than this from the booth's stand spot, her walk to the stairs starts at it instead. */
-const NEAR_THE_BOOTH = 4;
+/**
+ * How far below the deck's top her feet may be and still count as on it,
+ * metres — she is on the deck or a riser below it, never on the ground under
+ * it (2.7 m down), where a press must not lift her into the cart.
+ */
+const ON_THE_DECK_BELOW = 0.4;
 /**
  * How fast a cart out on a lap with other children comes home when she asks
  * to ride — a lap is 50-110 s, and she should not climb the stairs and then
- * wait for one. Fast enough to be back before she reaches the deck from most
- * of the loop; it slows into the station as any cart does.
+ * wait long for one. It slows into the station as any cart does.
  */
 const HURRY_SPEED = 20;
 /** The other children's outfits and hair, the Rail Race's rivals' palette. */
@@ -209,12 +211,13 @@ export class Coaster implements GameSystem {
   private stopDistance: number;
   /** Where the station stands, or null on a park decided before it existed. */
   readonly stationPose: CruiserStationPose | null;
-  /** Her walk up to the cart or back down from it, while she is on it. */
-  private walk: StationWalk | null = null;
-  /** Where the walk leads: into the cart, or off the stairs. */
-  private walkTo: 'cart' | 'ground' = 'cart';
-  /** Scratch for where the walk draws her. */
-  private readonly walkAt = new Vector3();
+  /** The station as drawn — where a point of its flat placement stands — or null with no station. */
+  private stationFrame: StationFrame | null = null;
+  /** She pressed "Ride!" on the deck while the cart was out: seat her when it is home, if she is still there. */
+  private queued = false;
+  /** Scratch for her own flat-frame point, and for the deck's drawn spots. */
+  private readonly flatAt = new Vector3();
+  private readonly doorAt = new Vector3();
   /** The other children riding round when she is not, and whether they are out now. */
   private readonly npcRiders: KidHandle[] = [];
   private npcLap = false;
@@ -257,16 +260,12 @@ export class Coaster implements GameSystem {
     this.stationPose = decideBuilt(
       'cruiserStation',
       (solver) => {
-        // Where the booth stands now — it may have stepped aside for a ride
-        // (`stallPlacement.ts`) — and the spot in front of its counter.
-        const booth = this.booth();
-        const stand = STALL_STANDS_BY_ID.get(this.boothId());
-        if (!stand) throw new Error(`${options.plan.name}: no stand point for ${options.plan.stationStallId}`);
         // The ground the layout kept for it, on a park laid out since it had one.
         const plot = PARK_LAYOUT.entries.get(CRUISER_STATION_PLOT_ID);
         return solver.cruiserStation(
           stationRoute(this.route),
-          { x: booth.x, z: booth.z, standX: stand.x, standZ: stand.z, booth },
+          // Where the path that brings her here ends: she walks from there to the stairs.
+          { x: options.plan.exitX, z: options.plan.exitZ },
           CART_ENVELOPE.halfWidth,
           stationWorld(physics, train.bridges),
           plot ? { x: plot.x, z: plot.z } : undefined,
@@ -277,6 +276,7 @@ export class Coaster implements GameSystem {
     if (this.stationPose) {
       this.stopDistance = this.stationPose.at;
       this.distance = this.stopDistance;
+      this.stationFrame = new StationFrame(this.stationPose.x, this.stationBase(), this.stationPose.z);
       this.group.add(buildCruiserStation(physics, this.route, this.stationPose));
     }
 
@@ -394,7 +394,7 @@ export class Coaster implements GameSystem {
   /** Whoever rides the coaster is held by this — and let go by arriving back now. */
   private readonly holder: RideHolder = {
     holding: 'the coaster',
-    letGo: () => this.arrive(true),
+    letGo: () => this.arrive(),
     // Her companion rides in the back of the tub behind her
     // ({@link COMPANION_BACK}) — inside the cart, so inside the swept envelope
     // the track's clearances are proved against (`CART_ENVELOPE`): she fills
@@ -416,41 +416,27 @@ export class Coaster implements GameSystem {
   }
 
   /**
-   * **Whoever is walking her up or down the station's stairs** — she is held,
-   * so a press cannot wander her off the flight, and given back at the foot of
-   * the stairs if anything asks.
+   * **Her walk on the ground from the end of the path to the foot of the
+   * stairs** — the path's end (the ride's `exit` node, `procgen/world/coaster/stationExit.ts`)
+   * and the foot. She walks it herself, and climbs the stairs herself: there is
+   * no booth (Jim, 17 Dec 2026). Null with no station.
    */
-  private readonly walker: RideHolder = {
-    holding: "the sky cruiser's stairs",
-    letGo: () => this.offAtTheFoot(),
-    // Her line hops into her backpack at the foot of the stairs rather than
-    // following her up a flight a pet cannot path up: the same backpack they
-    // ride the cart in, so getting in changes nothing for them.
-    companion: 'in her backpack',
-  };
-
-  /** The booth that sells this ride's tickets, by its stall id. */
-  private boothId(): keyof typeof STALL_PLACEMENTS {
-    return this.options.plan.stationStallId.replace(/^stall\./, '') as keyof typeof STALL_PLACEMENTS;
-  }
-
-  /** Where that booth stands now — it may have stepped aside for a ride (`stallPlacement.ts`) — and its box. */
-  private booth(): BoothAt {
-    const id = this.boothId();
-    const placement = STALL_PLACEMENTS[id];
-    return { x: placement.position[0], z: placement.position[1], facing: placement.facing, box: boothBoxFor(id) };
+  walkFromThePath(): { x: number; z: number }[] | null {
+    const pose = this.stationPose;
+    if (!pose) return null;
+    const foot = stationToWorld(pose, STATION_FOOT.x, STATION_FOOT.z, { x: 0, z: 0 });
+    return [{ x: this.options.plan.exitX, z: this.options.plan.exitZ }, foot];
   }
 
   /**
-   * **Her walk from the booth's counter to the stairs, as ground a child must
-   * be able to walk** (`boot/groundClaims.ts`'s `walkable`): each leg round the
-   * booth (`boothDetour.ts`) as a capsule her width, so the scenery planted
-   * after the ride — trees, lamps, fairy-light poles — keeps off the way she is
-   * walked, and the registry's overlap law holds anything solid to it. Only
-   * outside the station's own plot, whose ground is the station's already.
+   * **That walk, as ground a child must be able to walk**
+   * (`boot/groundClaims.ts`'s `walkable`): a capsule her width, so the scenery
+   * planted after the ride — trees, lamps, fairy-light poles — keeps off it,
+   * and the registry's overlap law holds anything solid to it. Only outside
+   * the station's own plot, whose ground is the station's already.
    */
   walkClaims(): Claim[] {
-    const legs = this.walkFromTheBooth();
+    const legs = this.walkFromThePath();
     const plot = PARK_LAYOUT.entries.get(CRUISER_STATION_PLOT_ID);
     if (!legs) return [];
     const outside = (x: number, z: number): boolean =>
@@ -476,61 +462,77 @@ export class Coaster implements GameSystem {
     return claims;
   }
 
-  /**
-   * **Her walk on the ground from the booth's stand spot to the foot of the
-   * stairs** — the stand, the corners she rounds the booth by, the foot: the
-   * walk {@link requestBoard} makes from wherever she pressed (`roundTheBooth`),
-   * asked from where she is invited to stand. Null with no station.
-   */
-  walkFromTheBooth(): { x: number; z: number }[] | null {
-    const pose = this.stationPose;
-    const stand = STALL_STANDS_BY_ID.get(this.boothId());
-    if (!pose || !stand) return null;
-    const foot = stairFoot(pose);
-    return [{ x: stand.x, z: stand.z }, ...roundTheBooth(stand, foot, this.booth()), { x: foot.x, z: foot.z }];
-  }
-
   /** The station's base: the rail's flat height at the stop, less the deck's. */
   private stationBase(): number {
     return this.route.pointAt(this.stopDistance, this.point).y - STATION_HEIGHT;
   }
 
-  /** Put her down at the stairs' foot now, facing away from them — the walk's own way off. */
-  private offAtTheFoot(): void {
-    this.walk = null;
-    if (!this.player || !this.stationPose) return;
-    const foot = stairFoot(this.stationPose);
-    this.player.endRide({ x: foot.x, y: terrainHeight(foot.x, foot.z), z: foot.z, facing: foot.facing });
+  /**
+   * **The cart's door on the deck, as drawn** ({@link STATION_DOOR}), and the
+   * way she faces standing there to walk off: towards the top of the stairs.
+   * Null with no station.
+   */
+  private door(into: Vector3): { readonly at: Vector3; readonly facing: number } | null {
+    const pose = this.stationPose;
+    const frame = this.stationFrame;
+    if (!pose || !frame) return null;
+    const door = stationToWorld(pose, STATION_DOOR.x, STATION_DOOR.z, { x: 0, z: 0 });
+    const top = stationToWorld(pose, STATION_STAIRS_TOP.x, STATION_STAIRS_TOP.z, { x: 0, z: 0 });
+    frame.drawn({ x: door.x, y: this.stationBase() + STATION_HEIGHT, z: door.z }, into);
+    return { at: into, facing: Math.atan2(top.x - door.x, top.z - door.z) };
   }
 
   /**
-   * The stall's interact press lands here instead of opening the 2D game.
+   * **Is she standing on the station's deck?** Over it, in its own frame, and
+   * up at its height — not on the ground under it, nor on the stairs below.
+   */
+  private herOnTheDeck(): boolean {
+    const pose = this.stationPose;
+    const frame = this.stationFrame;
+    const player = this.player;
+    if (!pose || !frame || !player || this.riding) return false;
+    const flat = frame.flat(player.position, this.flatAt);
+    const local = stationFromWorld(pose, flat.x, flat.z, { x: 0, z: 0 });
+    return overTheDeck(local.x, local.z) && flat.y >= this.stationBase() + STATION_HEIGHT - ON_THE_DECK_BELOW;
+  }
+
+  /** Where the cart stops at the station — the station model's own origin — or null with no station: the park map draws the ride here. */
+  stationAt(): { readonly x: number; readonly z: number } | null {
+    return this.stationPose ? { x: this.stationPose.x, z: this.stationPose.z } : null;
+  }
+
+  /** Put her down on the deck by the cart's door, facing the stairs — she walks down them herself. */
+  private offOnTheDeck(): void {
+    if (!this.player) return;
+    const door = this.door(this.doorAt);
+    if (!door) return;
+    this.player.endRide({ x: door.at.x, y: door.at.y, z: door.at.z, facing: door.facing });
+  }
+
+  /**
+   * **"Ride!"** — pressed on the deck beside the cart (`interactZones`), or
+   * asked from anywhere by the `/sky-cruiser` deep link and `check:exits`
+   * (`World.boardStallRide`).
    *
-   * With a station, she walks there first: across to the stairs, up both
-   * flights and along the deck to the cart's door ({@link StationWalk}), and the
-   * ride starts once she is in her seat. A cart out with other children in it
-   * hurries home while she climbs.
+   * Jim, 17 Dec 2026: *"just walking up the steps and onto the platform should
+   * provide a 'ride it' option."* With the cart in, she is seated and away; out
+   * on a lap with other children, it hurries home and she is seated when it
+   * arrives, if she is still on the deck. Asked from off the deck (the deep
+   * link), she is stood at the cart's door first.
    */
   requestBoard(): boolean {
-    if (this.riding || !this.player || this.walk) return false;
+    if (this.riding || !this.player) return false;
     if (this.stationPose) {
-      if (this.phase !== 'waiting') this.hurry = true;
-      this.player.beginRide(this.walker);
-      this.player.ridePosture = 'walking';
-      // From where she pressed the booth; or, pressed from afar (the
-      // `/sky-cruiser` deep link boards her wherever the park opens), from the
-      // spot in front of the booth's counter, whose walk to the stairs the
-      // planner checked is clear.
-      const at = this.player.position;
-      const stand = STALL_STANDS_BY_ID.get(this.boothId());
-      const far = stand !== undefined && Math.hypot(at.x - stand.x, at.z - stand.z) > NEAR_THE_BOOTH;
-      const from = far ? { x: stand.x, y: terrainHeight(stand.x, stand.z), z: stand.z } : at;
-      // Round the booth, if it stands between her and the stairs — the way the
-      // station's planner checked (`boothDetour.ts`).
-      const foot = stairFoot(this.stationPose);
-      const via = roundTheBooth(from, foot, this.booth());
-      this.walk = new StationWalk(this.stationPose, this.stationBase(), wayUp(this.stationPose, from.x, from.z, via), from.y);
-      this.walkTo = 'cart';
+      if (!this.herOnTheDeck()) {
+        const door = this.door(this.doorAt);
+        if (door) this.player.teleportTo(door.at.x, door.at.y, door.at.z, door.facing);
+      }
+      if (this.phase === 'waiting' && !this.npcLap) {
+        this.seatHer();
+        return true;
+      }
+      this.hurry = true;
+      this.queued = true;
       return true;
     }
     if (this.phase !== 'waiting') return false;
@@ -541,7 +543,7 @@ export class Coaster implements GameSystem {
   /** Into the cart, and away. */
   private seatHer(): void {
     if (!this.player) return;
-    this.walk = null;
+    this.queued = false;
     this.riding = true;
     this.player.beginRide(this.holder);
     this.onRideChange?.(true);
@@ -553,27 +555,12 @@ export class Coaster implements GameSystem {
     this.rideView?.board();
   }
 
-  /** Her walk, a frame on; into the cart or off the stairs at its end. */
-  private walkOn(dt: number): void {
-    const walk = this.walk;
-    const player = this.player;
-    if (!walk || !player) return;
-    const facing = walk.step(dt, this.walkAt);
-    player.setRidePose(this.walkAt.x, this.walkAt.y, this.walkAt.z, facing);
-    player.setScriptedWalk(walk.done ? 0 : STATION_WALK_SPEED);
-    if (!walk.done) return;
-    if (this.walkTo === 'ground') {
-      this.offAtTheFoot();
-    } else if (this.phase === 'waiting' && !this.npcLap) {
-      // At the cart's door with the cart in: in she gets. (A cart still out
-      // with other children in it is on its way; she waits at the door.)
-      this.seatHer();
-    }
-  }
-
-  /** Off the station with a cart full of other children, when nobody is climbing to it. */
+  /**
+   * Off the station with a cart full of other children — but not while she is
+   * on the deck: the cart waits there for her to press "Ride!".
+   */
   private sendRoundEmpty(dt: number): void {
-    if (!this.stationPose || this.phase !== 'waiting' || this.riding || this.walk) {
+    if (!this.stationPose || this.phase !== 'waiting' || this.riding || this.queued || this.herOnTheDeck()) {
       this.idleFor = 0;
       return;
     }
@@ -636,7 +623,12 @@ export class Coaster implements GameSystem {
     }
 
     this.placeCart();
-    this.walkOn(dt);
+    // Home with her waiting on the deck: in she gets. (Gone down the stairs, she
+    // has changed her mind.)
+    if (this.queued && this.phase === 'waiting' && !this.npcLap) {
+      if (this.herOnTheDeck()) this.seatHer();
+      else this.queued = false;
+    }
 
     if (this.riding && this.player) {
       this.rideView?.update(dt, context.elapsed);
@@ -670,10 +662,10 @@ export class Coaster implements GameSystem {
 
   /**
    * Back at the station. With other children aboard, they are done; with her,
-   * she climbs out onto the deck and walks down the stairs — or, `now` (asked
-   * to let her go), is put straight down at their foot.
+   * she climbs out onto the deck by the cart's door — at the end of a lap, or
+   * asked to let her go (`letGo`) — and walks down the stairs herself.
    */
-  private arrive(now = false): void {
+  private arrive(): void {
     this.phase = 'waiting';
     this.distance = this.stopDistance;
     this.speed = 0;
@@ -685,15 +677,8 @@ export class Coaster implements GameSystem {
     if (this.riding && this.player && this.stationPose) {
       this.riding = false;
       this.placeCart();
+      this.offOnTheDeck();
       this.onRideChange?.(false);
-      if (now) {
-        this.offAtTheFoot();
-        return;
-      }
-      this.player.beginRide(this.walker);
-      this.player.ridePosture = 'walking';
-      this.walk = new StationWalk(this.stationPose, this.stationBase(), wayDown(this.stationPose), this.stationBase() + STATION_HEIGHT);
-      this.walkTo = 'ground';
       return;
     }
     if (this.riding && this.player) {
@@ -950,8 +935,35 @@ export class Coaster implements GameSystem {
 
   }
 
-  interactZones(): [] {
-    return [];
+  /**
+   * **The ride, offered on the deck beside the cart** — Jim, 17 Dec 2026: *"just
+   * walking up the steps and onto the platform should provide a 'ride it'
+   * option."* Offered only while she is standing on the deck, so it is never
+   * selected from the ground under it or from the stairs; the whole 6 m deck is
+   * "at" it. Nothing with no station.
+   */
+  interactZones(): InteractZone[] {
+    const door = this.door(this.doorAt);
+    if (!door) return [];
+    return [
+      {
+        id: `${this.name}-deck`,
+        label: 'Sky Cruiser',
+        x: door.at.x,
+        y: door.at.y,
+        z: door.at.z,
+        pickRadius: 2.4,
+        standX: door.at.x,
+        standZ: door.at.z,
+        // From the door at the deck's middle to either end of it, and a little.
+        standRadius: 3.6,
+        // Up here there is nothing else to want; a flower below the deck must not win.
+        selectRank: 1,
+        verb: 'Ride',
+        highlight: highlightObject(this.cart),
+        actions: () => (this.herOnTheDeck() ? pressAction('Ride!', () => void this.requestBoard(), '\u{1F6A0}') : []),
+      },
+    ];
   }
 
   dispose(): void {

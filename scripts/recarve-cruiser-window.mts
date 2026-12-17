@@ -126,10 +126,8 @@ const { readCruiser } = await import('../src/world/prebuilt/parkFile.ts');
 // Hydrate the park's plan from the file (nothing is searched): the castle's
 // footprint and the station's stall are read off the hydrated layout.
 (await import('../src/world/parkPlan.ts')).solveParkPlanNow();
-const { placedEntry } = await import('../src/world/parkLayout.ts');
-const { CRUISER_SEED } = await import('../src/world/coaster/planned.ts');
 const { coasterCurve } = await import('../src/world/coaster/route.ts');
-const { castleCarveEase, castleSpanOnCurve, crestOf, spanInsideCastle, stationOnCurve } = await import('../procgen/world/coaster/route.ts');
+const { castleCarveEase, castleSpanOnCurve, crestOf, spanInsideCastle, stationOnCurve, stationStopOf } = await import('../procgen/world/coaster/route.ts');
 const { WINDOW_TRACK_Y, castleDeckClearanceAt, insideCastleFootprint } = await import('../src/world/building/cruiserWindow.ts');
 const { BUILDING_BASE_Y, CASTLE_FRAME } = await import('../src/world/building/layout.ts');
 const { CASTLE_OUTER_X, CASTLE_OUTER_Z } = await import('../src/world/building/cruiserWindow.ts');
@@ -176,7 +174,7 @@ function tailOf(
   const length = curve.getLength();
   return {
     length,
-    stationDistance: stationOnCurve(curve, length, placedEntry(CRUISER_SEED.stationStallId)),
+    stationDistance: stationOnCurve(curve, length, stationStopOf(plan)),
     castleSpan: castleSpanOnCurve(curve, length, inside),
     crestY: crestOf(curve, length),
   };

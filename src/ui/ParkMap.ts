@@ -147,6 +147,7 @@ const FEATURE_ICON_SIZE: Readonly<Record<MapFeature['kind'], number>> = {
   castle: 4.4,
   anchor: 3.4,
   stall: 2.9,
+  ride: 3.4,
   fountain: 2.4,
   station: 2.2,
   // The gate and the bus are the way in, so they are drawn at ride size rather
@@ -176,6 +177,8 @@ const FEATURE_ICON_MAX_METRES: Readonly<Record<MapFeature['kind'], number>> = {
   castle: 27,
   anchor: 20,
   stall: 15,
+  // The Sky Cruiser's station: deck, stairs and landing, about 11 m end to end.
+  ride: 15,
   fountain: 13,
   station: 11,
   // These two are the only entries taken from the thing itself rather than
@@ -1300,6 +1303,7 @@ export class ParkMap {
         z: station.standZ,
       })),
       fountain: { x: fountain.centre.x, z: fountain.centre.z },
+      cruiserStation: this.deps.world.coaster.stationAt(),
     });
   }
 
@@ -1346,6 +1350,9 @@ export class ParkMap {
       const title = MAP_ONLY_TITLES[feature.id];
       if (title) return { label: title, accent: MAP_PALETTE.mustard };
     }
+    // The Sky Cruiser, drawn on its station: it has no booth to borrow a title
+    // from (Jim, 17 Dec 2026), and its station's sign says SKY CRUISER.
+    if (feature.kind === 'ride') return { label: 'Sky Cruiser', accent: hexToCss(PALETTE.markerSky) };
     if (feature.kind === 'station') {
       // `parkMapContent` carries the id it was handed; the name is after the
       // one colon it was built with.

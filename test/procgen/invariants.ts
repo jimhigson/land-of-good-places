@@ -5196,12 +5196,15 @@ const skyCruiserGoesRoundTheBigWheel: Invariant = (facts) => {
  * **The Sky Cruiser boards from its raised station, on the plot the layout
  * kept for it** — Jim, 16 Dec 2026: *"the sky cruiser should look like an
  * actual roller coaster start/end ... a raised platform with a staircase that
- * goes back-and-forth to get up to it ... and a booth at the bottom."*
+ * goes back-and-forth to get up to it"*; and 17 Dec, with no booth: *"just
+ * walking up the steps and onto the platform should provide a 'ride it'
+ * option."*
  *
  * Measured on what was built: the station the ride stood up (`Coaster.stationPose`),
  * the plot the solved layout holds (`facts.plots`), the built track's height
  * over the ground along the whole deck, and — through the physics world — the
- * first tread she steps onto against the ground she steps up from. The step's
+ * first tread she steps onto against the ground she steps up from, her walk to
+ * it from the end of the path, and the deck under the "Ride!" spot. The step's
  * limit is the game's own (`BUILDING_STEP_UP`), and "level" is half a riser:
  * any more and the cart's floor and the deck she steps off are a step apart.
  */
@@ -5263,13 +5266,13 @@ const skyCruiserBoardsFromItsStation: Invariant = (facts) => {
       complaints.push(`her first step onto the station's stairs at ${fmt([tread.x, tread.z])} is ${step.toFixed(2)} m, over her ${BUILDING_STEP_UP} m step`);
     }
   }
-  // Her walk from the booth's counter to the foot of the stairs, on the
-  // ground, through the park as built: no solid on it, a child wide. The walk
-  // the ride itself makes (`Coaster.walkFromTheBooth`, round the booth); the
-  // solids are the finished park's, scenery planted after the ride included —
-  // what a station's planner cannot see and the walk's walkable claim
-  // (`Coaster.walkClaims`) exists to keep off.
-  const walk = coaster.walkFromTheBooth() ?? [];
+  // Her walk from the end of the path (the ride's `exit` node) to the foot of
+  // the stairs, on the ground, through the park as built: no solid on it, a
+  // child wide. The walk the station's planner checked
+  // (`Coaster.walkFromThePath`); the solids are the finished park's, scenery
+  // planted after the ride included — what a station's planner cannot see and
+  // the walk's walkable claim (`Coaster.walkClaims`) exists to keep off.
+  const walk = coaster.walkFromThePath() ?? [];
   let walkSamples = 0;
   const walkBlocked: string[] = [];
   for (let i = 1; i < walk.length; i += 1) {
@@ -5289,14 +5292,33 @@ const skyCruiserBoardsFromItsStation: Invariant = (facts) => {
       }
     }
   }
-  if (walk.length < 2) complaints.push('the Sky Cruiser has no walk from its booth to its stairs');
+  if (walk.length < 2) complaints.push('the Sky Cruiser has no walk from the end of its path to its stairs');
   if (walkBlocked.length > 0) {
-    complaints.push(`her walk from the Sky Cruiser's booth to its stairs is blocked at ${walkBlocked.join('; ')}`);
+    complaints.push(`her walk from the end of the Sky Cruiser's path to its stairs is blocked at ${walkBlocked.join('; ')}`);
+  }
+  // The "Ride!" spot: a zone on the deck by the cart's door (`Coaster.interactZones`),
+  // with the deck under it as the physics world has it — the spot she is
+  // offered the ride from, and put down on after it.
+  const zones = coaster.interactZones();
+  const zone = zones[0];
+  let deckUnderZone: number | null = null;
+  if (zones.length !== 1 || !zone) {
+    complaints.push(`the Sky Cruiser offers ${zones.length} "Ride!" zones on its station, not one`);
+  } else {
+    const deck = facts.world.physics.groundBelow(zone.x, zone.y + 0.5, zone.z, 1)?.y ?? null;
+    deckUnderZone = deck === null ? null : deck - zone.y;
+    if (deckUnderZone === null || Math.abs(deckUnderZone) > 0.05) {
+      complaints.push(
+        `the Sky Cruiser's "Ride!" spot at ${fmt([zone.x, zone.z])} is not on its deck: ` +
+          `${deckUnderZone === null ? 'nothing under it' : `the floor under it is ${deckUnderZone.toFixed(2)} m from the deck's top`}`,
+      );
+    }
   }
   process.stderr.write(
     `  skyCruiserBoardsFromItsStation: seed ${facts.seed}, station ${fmt([middle.x, middle.z])}, ` +
       `deck level within ${worstLevel.toFixed(3)} m, first step ${treadTop === null ? 'none' : (treadTop - ground).toFixed(2)} m, ` +
-      `walk from the booth ${walk.length - 1} leg(s), ${walkSamples} samples, ${walkBlocked.length === 0 ? 'clear' : 'BLOCKED'}\n`,
+      `walk from the path ${walk.length - 1} leg(s), ${walkSamples} samples, ${walkBlocked.length === 0 ? 'clear' : 'BLOCKED'}, ` +
+      `"Ride!" spot ${deckUnderZone === null ? 'not on the deck' : `${deckUnderZone.toFixed(3)} m off the deck`}\n`,
   );
   return complaints;
 };

@@ -13,7 +13,6 @@ import {
 import { STATION_HEIGHT, STATION_PLATFORM_HALF_LENGTH, STATION_POST_RADIUS } from '../../../src/world/coaster/cruiserStationDimensions';
 import { STATION_FLAT } from '../../../src/world/coaster/route';
 import { STATION_PLOT_CENTRE } from '../../../src/world/coaster/stationPlot';
-import { roundTheBooth, type BoothAt } from '../../../src/world/coaster/boothDetour';
 import { stairFootRefusal } from '../../../src/world/coaster/stationFrame';
 
 /**
@@ -37,14 +36,15 @@ const LEVEL_TOLERANCE = 0.05;
  * ### The decisions, and backtracking
  *
  * Which side of the track; which end the staircase goes; and how far along the
- * station's flat the deck sits (the cart stops under its middle). Tried in
- * order: the booth's side first, then by how near the staircase's foot comes to
- * the booth's counter — she walks from one to the other to board. A candidate
- * is refused if any of it would stand in a solid, if the staircase or its foot
+ * station's flat the deck sits (the cart stops under its middle). The pose whose
+ * middle comes nearest the plot the layout kept for it is taken. A candidate is
+ * refused if any of it would stand in a solid, if the staircase or its foot
  * would stand on a path (a deck may span a path: there is 2.7 m under it), if a
- * deck post would stand in a path, if it covers the booth's stand spot, if it
- * leaves the park, or if her walk from the counter to the foot would go through
- * something. No candidate is a refusal the park's driver backtracks from — never
+ * deck post would stand in a path, if it covers the end of the path that brings
+ * her to it (the ride's `exit` node, `paths.ts`), if it leaves the park, or if
+ * her walk from that path's end to the foot would go through something. There is
+ * no booth (Jim, 17 Dec 2026): she climbs the stairs herself and is offered the
+ * ride on the deck. No candidate is a refusal the park's driver backtracks from — never
  * a station squeezed in anyway.
  */
 
@@ -58,7 +58,8 @@ const SAMPLE_RADIUS = 0.3;
 
 export function planCruiserStation(
   route: StationRoute,
-  stall: { readonly x: number; readonly z: number; readonly standX: number; readonly standZ: number; readonly booth: BoothAt },
+  /** Where the path that brings her here ends — the ride's `exit` node (`coaster/stationExit.ts`). */
+  arrive: { readonly x: number; readonly z: number },
   cartHalfWidth: number,
   world: StationWorld,
   /**
@@ -71,12 +72,12 @@ export function planCruiserStation(
   const at0 = route.stationDistance;
   const p0 = route.pointAt(at0);
   const t0 = route.tangentAt(at0);
-  // The station's +X on side +1 is the track's (tz, −tx): which side is the booth on?
-  const stallSide: 1 | -1 = (stall.x - p0.x) * t0.z + (stall.z - p0.z) * -t0.x >= 0 ? 1 : -1;
+  // The station's +X on side +1 is the track's (tz, −tx): which side does the path arrive on?
+  const arriveSide: 1 | -1 = (arrive.x - p0.x) * t0.z + (arrive.z - p0.z) * -t0.x >= 0 ? 1 : -1;
   const refusals: string[] = [];
-  // One choice across both sides when the plot decides; the booth's side first otherwise.
+  // One choice across both sides when the plot decides; the path's side first otherwise.
   const pick: { best: { pose: CruiserStationPose; walk: number } | null } = { best: null };
-  for (const side of [stallSide, -stallSide as 1 | -1]) {
+  for (const side of [arriveSide, -arriveSide as 1 | -1]) {
     if (!plot) pick.best = null;
     for (const shift of SHIFTS) {
       // The deck must ride the flat; the staircase may reach past it (it is beside the track, below it).
@@ -94,7 +95,7 @@ export function planCruiserStation(
       }
       for (const end of [1, -1] as const) {
         const pose = stationPoseAt(at0 + shift, side, end, cartHalfWidth, route.pointAt.bind(route), route.tangentAt.bind(route));
-        const why = refusal(pose, stall, world, route.pointAt(pose.at).y - STATION_HEIGHT);
+        const why = refusal(pose, arrive, world, route.pointAt(pose.at).y - STATION_HEIGHT);
         if (why) {
           refusals.push(`side ${side} shift ${shift} end ${end}: ${why}`);
           continue;
@@ -103,7 +104,7 @@ export function planCruiserStation(
         const middle = stationToWorld(pose, STATION_PLOT_CENTRE.x, STATION_PLOT_CENTRE.z, { x: 0, z: 0 });
         const walk = plot
           ? Math.hypot(middle.x - plot.x, middle.z - plot.z)
-          : Math.hypot(foot.x - stall.standX, foot.z - stall.standZ);
+          : Math.hypot(foot.x - arrive.x, foot.z - arrive.z);
         if (!pick.best || walk < pick.best.walk) pick.best = { pose, walk };
       }
     }
@@ -117,7 +118,7 @@ export function planCruiserStation(
 
 function refusal(
   pose: CruiserStationPose,
-  stall: { readonly standX: number; readonly standZ: number; readonly booth: BoothAt },
+  arrive: { readonly x: number; readonly z: number },
   world: StationWorld,
   base: number,
 ): string | null {
@@ -140,20 +141,13 @@ function refusal(
     stationToWorld(pose, post.x, post.z, spot);
     if (world.onPath(spot.x, spot.z, STATION_POST_RADIUS)) return 'a post on a path';
   }
-  // The booth's counter must still have somewhere to stand, and her walk from
-  // it round the booth (`boothDetour.ts`) to the foot of the stairs keep off the
-  // station (one owner, shared with the start-pose search) — and be clear of
-  // everything else.
-  const stand = { x: stall.standX, z: stall.standZ };
+  // The path's end must be clear of the station, and her walk from it to the
+  // foot of the stairs keep off the station (one owner, shared with the
+  // start-pose search) — and be clear of everything else.
   const foot = stationToWorld(pose, STATION_FOOT.x, STATION_FOOT.z, { x: 0, z: 0 });
-  const via = roundTheBooth(stand, foot, stall.booth);
-  const walkRefused = walkToTheStairsRefusal(
-    stationFromWorld(pose, stand.x, stand.z, { x: 0, z: 0 }),
-    via.map((point) => stationFromWorld(pose, point.x, point.z, { x: 0, z: 0 })),
-    world.kidRadius,
-  );
+  const walkRefused = walkToTheStairsRefusal(stationFromWorld(pose, arrive.x, arrive.z, { x: 0, z: 0 }), world.kidRadius);
   if (walkRefused) return walkRefused;
-  const legs = [stand, ...via, foot];
+  const legs = [arrive, foot];
   for (let leg = 1; leg < legs.length; leg += 1) {
     const a = legs[leg - 1]!;
     const b = legs[leg]!;

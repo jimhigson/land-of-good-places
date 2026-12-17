@@ -542,6 +542,7 @@ const features = (() => {
   const list = parkMapFeatures({
     stations,
     fountain: { x: fountain.centre.x, z: fountain.centre.z },
+    cruiserStation: park.world.coaster.stationAt(),
   });
   if (mutation !== 'position') return list;
   // Nudge exactly one attraction 3 m east — a plausible-looking map with one
@@ -632,6 +633,11 @@ function truePosition(feature: MapFeature): readonly [number, number] | null {
   if (feature.kind === 'stall') {
     const placement = STALL_PLACEMENTS[feature.id as keyof typeof STALL_PLACEMENTS];
     return placement ? placement.position : null;
+  }
+  if (feature.kind === 'ride') {
+    // The station model as it stands in the finished scene graph
+    // (`coaster/stationBuild.ts` names it), not the pose the map was handed.
+    return scenePosition('skyCruiser:station');
   }
   if (feature.kind === 'fountain') return [fountain.centre.x, fountain.centre.z];
   if (feature.kind === 'station') {

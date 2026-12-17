@@ -12,7 +12,6 @@ import { ARCADE_BOUNDING_RADIUS, ARCADE_FOOTPRINT_RADIUS } from './arcade/dimens
 import { ARCADE_DOOR_LEAVES_Z, ARCADE_FRAME_FRONT_Z } from './arcade/layout';
 import { parkSeedAsked } from './parkSeedPool';
 import {
-  BOOTH_NEAR_STATION as CRUISER_BOOTH_NEAR_STATION,
   CRUISER_STATION_PLOT_ID,
   STATION_PLOT_BOUNDING_RADIUS as CRUISER_STATION_BOUNDING_RADIUS,
   STATION_PLOT_RADIUS as CRUISER_STATION_RADIUS,
@@ -464,8 +463,9 @@ const AUTHORED_MANIFEST: readonly ManifestEntry[] = [
     near: { id: 'dodgems', min: 17, max: 22 },
   },
   // The Sky Cruiser's raised station (Jim, 16 Dec 2026: "a raised platform
-  // with a staircase that goes back-and-forth to get up to it ... and a booth
-  // at the bottom"): its own plot, so the layout keeps its ground and paths
+  // with a staircase that goes back-and-forth to get up to it"; no booth, 17
+  // Dec: "just walking up the steps and onto the platform should provide a
+  // 'ride it' option"): its own plot, so the layout keeps its ground and paths
   // and scenery keep off it like any plot's, and the track's stop is derived
   // from it (`coaster/stationPlot.ts`, `procgen/world/coaster/route.ts`'s
   // `stationSpots`). Near the castle, which the loop is woven round
@@ -480,15 +480,6 @@ const AUTHORED_MANIFEST: readonly ManifestEntry[] = [
     boundingRadius: CRUISER_STATION_BOUNDING_RADIUS,
     band: { min: 13, max: 90 },
     near: { id: 'building', min: 32, max: 48 },
-  },
-  // The booth that sells the ride stands at the foot of its station's stairs.
-  {
-    id: 'stall.skyCruiser',
-    cameraFacing: true,
-    footprint: { kind: 'circle', radius: 2.6 },
-    boundingRadius: 3.4,
-    band: { min: 13, max: 90 },
-    near: { id: CRUISER_STATION_PLOT_ID, ...CRUISER_BOOTH_NEAR_STATION },
   },
   {
     id: 'stall.facePaint',
