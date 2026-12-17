@@ -56,7 +56,6 @@ from cruiser_station_constants import (  # noqa: E402
     RISER,
     ROOF_Y,
     STATION_ARRIVAL_POST_Z,
-    STATION_BOARDING_GAP_HALF,
     STATION_DECK_THICKNESS,
     STATION_HEIGHT,
     STATION_PLATFORM_HALF_LENGTH,
@@ -359,16 +358,17 @@ def build_station(coll) -> None:
     part = Part("cs-railings")
     rails = Railings(part)
     y = top
-    gap = STATION_BOARDING_GAP_HALF
     i_x, o_x = inner + RAIL_IN, outer - RAIL_IN - 0.02
     near, far = half - RAIL_IN, -half + RAIL_IN
     u_x = UPPER_FLIGHT_X0 + RAIL_IN
-    # Deck: the far end, the outer edge, the track side either side of the
-    # cart's door, and the near end beside the stairs' arrival.
+    # Deck: the far end, the outer edge, the whole track side, and the near
+    # end beside the stairs' arrival. The track side is closed: she walks the
+    # deck freely now (no booth, Jim 17 Dec 2026 — she climbs and presses
+    # "Ride!" herself, which seats her), and an opening there was a 3 m drop
+    # onto the track whenever the cart was out.
     rails.run((i_x, far), (o_x, far), y, y)
     rails.run((o_x, far), (o_x, near), y, y)
-    rails.run((i_x, far), (i_x, -gap), y, y)
-    rails.run((i_x, gap), (i_x, near), y, y)
+    rails.run((i_x, far), (i_x, near), y, y)
     rails.run((i_x, near), (u_x, near), y, y)
     # The upper flight: both its sides follow its pitch, from the deck down
     # to the landing; its outer side is also the drop to the lower flight.

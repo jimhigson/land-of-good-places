@@ -84,12 +84,6 @@ export const STATION_POST_INSET = 0.25;
 export const STATION_POST_RADIUS = 0.16;
 
 /**
- * Half the opening in the deck's track-side railing where she steps into the
- * cart: the cart is 2.2 m long (`CART_BODY_LENGTH`), so 1.4 m either side.
- */
-export const STATION_BOARDING_GAP_HALF = 1.4;
-
-/**
  * Where the deck's fourth post stands along the track: not at the outer
  * corner by the stairs, which is where she steps off the upper flight, but
  * pulled back along the outer edge out of her way.

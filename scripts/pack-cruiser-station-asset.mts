@@ -22,7 +22,7 @@ packGlbAsset({
   label: 'pack:cruiser-station',
   /**
    * 200 KB, the Rail Race station's 152 KB being the neighbour. Measured:
-   * 2 942 triangles in 123 KB, much of it the 3D letters of its SKY CRUISER
+   * 2 866 triangles in 122 KB, much of it the 3D letters of its SKY CRUISER
    * sign. `cruiser_station_build.py` caps the kit at 14 000.
    */
   budgetBytes: 200 * 1024,
