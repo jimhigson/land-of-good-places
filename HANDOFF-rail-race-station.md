@@ -201,3 +201,35 @@ when at the top of the stairs, without the whole thing getting outlined."*
   seed-0 133/133. Rebased onto main b64475b7c (script set unchanged + 2 ours).
 - Links: foot http://127.0.0.1:7493/spawn?pos=21.24,47.37&facing=343&seed=0
   platform http://127.0.0.1:7493/spawn?pos=19.57,-1.47,65.43&facing=355&seed=0
+
+## Jim's feedback, 17 Dec late: no fade underfoot, stairs ×2 wide, ramps
+
+*"the stairs go transparent even when the player is climbing them ... too
+narrow ... make wider by double ... model them for physics as slopes instead,
+and just render stairs"*. Worktree `rail-race-station-wide`.
+
+- **Fade**: the station fades per part — a level each (flight + landing +
+  railings), bridge, platform, frame — and `railRaceStationCarries`
+  (station.ts) keeps the part she stands on from fading
+  (`SightlineOccluder.carries`, FoliageFade.ts; Game.ts registers
+  `railRace.stationFadeParts()`).
+- **Width**: `STATION_LANE_WIDTH` 1.8 → 3.6. The doubled tower's plot could
+  not be placed at a 9 m bridge (nearEdge band 1.48–1.98 m < the 2.5 m
+  clearance), so `STATION_EDGE_REACH` 9.0 → 10.5 (band 2.74–3.24).
+- **Ramps**: `src/physics/stairRamp.ts`, `stairRampCollider(R, {drawn, foot,
+  top})` → a convex hull over the drawn flight plus its foot line (one tread
+  out, floor height) and top nose line; `worldVerticesOf(object)`. The flights
+  are `RAIL_RACE_STATION_FLIGHTS` (measured off the meshes). Railings, landings
+  etc. stay solid as drawn.
+- **Coplanar** (56a399b1d): the node split let `check:coplanar` compare faces
+  that used to share a mesh: 24 NEW station keys rejected every restart.
+  Remember the ink outlines are back-faced shells 1.2–2 cm out, so two faces
+  facing each other across a ~0.2–3 cm gap also read as coplanar. Fixed in
+  the build script (no doubled uprights, rails stop against uprights, posts
+  4 cm proud and a bar above the top rail, legs wholly under the platform 10 cm
+  back from the edge line). Seed 0 sweep: 0 station seams. Instrument:
+  scratchpad `rrs_seams.py` (Blender, authored frame).
+- Before-walk: 7.12 s game time foot → top landing; station faded in 33 of 88
+  climbing samples.
+- Next: seed-0 re-solve (`LGP_SEEDS=0 build:parks` under park-solve.lock),
+  commit parks/0.json + manifest, targeted checks, ff the 7493 worktree, walk.
