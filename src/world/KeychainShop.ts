@@ -1129,7 +1129,7 @@ export class KeychainShop implements GameSystem {
   /**
    * "Wear the Star!" / "Collect the Heart!" / "Take off the RiPika!" — one
    * chip, evaluated live off the real inventory, exactly the way the train's
-   * platform swaps "Get on" for "Get off" (`ParkTrain.stationActions`).
+   * platform offers "Get off" only while it stands there (`ParkTrain.stationActions`).
    */
   private keyringActions(keyring: RackKeyring): readonly ZoneAction[] {
     const item = keychainItems().find((entry) => entry.id === keyring.id);

@@ -21,8 +21,8 @@ import type { HighlightTarget } from './highlight';
  *
  * Zones are rebuilt on demand rather than cached, because several of them move
  * (the lift doors follow the car, the trampoline pad rides its own bounce) and
- * because `actions` is evaluated live: "Get on" and "Get off" are the same
- * train, one second apart.
+ * because `actions` is evaluated live: "Get off" is on offer while the train
+ * stands at a platform and gone the moment it rolls.
  */
 export interface InteractZone {
   readonly id: string;
@@ -45,8 +45,8 @@ export interface InteractZone {
    * item itself.
    *
    * A function, and called every frame, because the interesting answers are
-   * stateful: the train offers "Get on" while it is standing at your platform
-   * and "Get off" while you are on it, and nothing at all while it is rolling.
+   * stateful: the train offers "Get off" while you are on it and it stands at
+   * a platform, and nothing at all while it is rolling.
    * Returning an empty list is how a zone says "not now", and a zone with no
    * actions is never selected — which is what makes the rainbow outline mean
    * exactly one thing (see `world/Selection.ts`).
