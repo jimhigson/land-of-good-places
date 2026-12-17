@@ -39,6 +39,7 @@ cannot float over anything.
 | Dodgems: "TWEET!?" | `minigames/dodgems/tree.ts` → `SpriteLabel` | `actionFeedback` | `dodgems:tree` |
 | Dodgems: giggles ("hee hee!", "bonk!") | `minigames/dodgems/giggles.ts` → `SpriteLabel` | `actionFeedback` | `dodgems:giggle:<n>` |
 | Water fight: "YOU" | `minigames/waterFight/child.ts` → `NameLabel` | `playerName` | `player` |
+| "Waiting for the train…" while she stands on a platform | `world/platformWait.ts` → `SpeechBubble` | `speech` (a wait can last a lap, so not `actionFeedback`: rule 5) | `player` (stands in for her name pill) |
 
 Looked at and left out, with the reason: the Spooky House's hotspots (invisible
 tap targets, no words); `art/effects/puffSong.ts` (music-note glyphs, no

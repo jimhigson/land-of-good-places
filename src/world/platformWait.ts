@@ -34,10 +34,12 @@ export interface PlatformWaitRide {
  *
  * While she waits, a bubble over her says so ("Waiting for the train…").
  * It is a status, never a button. It is a {@link SpeechBubble} — the TEXT
- * RULE's size, scaled with the screen like every label — registered as her
- * own `actionFeedback`, so it stands in for her name pill (one label per
- * item, `ui/LabelManager.ts`) rather than stacking over it. The owner of the
- * park's `LabelManager` registers {@link label}.
+ * RULE's size, scaled with the screen like every label — registered as
+ * `speech` on her own item, so it stands in for her name pill (one label per
+ * item, `ui/LabelManager.ts`) rather than stacking over it. Not
+ * `actionFeedback`: a wait can last a lap, and only a label gone within
+ * seconds may cover a chip (`docs/design/LABELS.md`, rule 5). The owner of
+ * the park's `LabelManager` registers {@link label}.
  */
 export class PlatformWait {
   /** Her "Waiting for …" bubble — register it with the park's `LabelManager`. */
@@ -56,7 +58,7 @@ export class PlatformWait {
   constructor(id: string, text: string, camera: IsoCamera) {
     this.text = text;
     this.camera = camera;
-    this.label = new SpeechBubble({ id: `platform-wait:${id}`, item: 'player', kind: 'actionFeedback' });
+    this.label = new SpeechBubble({ id: `platform-wait:${id}`, item: 'player', kind: 'speech' });
   }
 
   /** True while she is waiting on a platform for the ride. */
