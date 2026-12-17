@@ -41,7 +41,6 @@ export interface BaselineEntry {
 export const COPLANAR_BASELINE: Readonly<Record<string, BaselineEntry>> = {
   "castle.hall|the-big-building-inside/building-shell/building-shell-floor-1/castle-decor-1/castle-furniture-1/castle.feastTable/table-legs|the-big-building-inside/building-shell/building-shell-floor-1/castle-decor-1/castle-furniture-1/castle.feastTable/table-top/<Mesh:BufferGeometry>": { area: 8.3160, seams: 1, fighting: false },
   "hotel.suite|the-land-hotel-inside/hotel:hotel.suite/hotel.bed/bed-mattress|the-land-hotel-inside/hotel:hotel.suite/hotel.napBlanket/<Mesh:BoxGeometry>/<Mesh:BoxGeometry>": { area: 5.9577, seams: 1, fighting: false },
-  "garden|entrance/welcome-sign/<Mesh:BoxGeometry>|entrance/welcome-sign/<Mesh:PlaneGeometry>": { area: 5.6443, seams: 1, fighting: false },
   "hotel.lobby|the-land-hotel-inside/hotel:hotel.lobby/hotel.wall|the-land-hotel-inside/hotel:hotel.lobby/hotel.wall": { area: 4.4500, seams: 3, fighting: true },
   "hotel.lobby|the-land-hotel-inside/hotel:hotel.lobby/hotel.artwork/<Mesh:BoxGeometry>/<Mesh:BoxGeometry>|the-land-hotel-inside/hotel:hotel.lobby/hotel.wall": { area: 3.7500, seams: 1, fighting: false },
   "hotel.lobby|the-land-hotel-inside/hotel:hotel.lobby/hotel.column/<Mesh:CylinderGeometry>/<Mesh:CylinderGeometry>|the-land-hotel-inside/hotel:hotel.lobby/hotel.column/<Mesh:CylinderGeometry>/<Mesh:CylinderGeometry>": { area: 3.0179, seams: 1, fighting: false },

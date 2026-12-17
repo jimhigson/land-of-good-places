@@ -58,14 +58,14 @@ const TEXT_ENTRY_TAGS = new Set(['INPUT', 'TEXTAREA', 'SELECT']);
  * rendered over the running game shares its keyboard. Without this guard the
  * `preventDefault` below swallows the keystroke entirely: `w a s d e f i p`,
  * `Space` and `Backspace` are all bound, so a child called Wren could not type
- * her own name into the "Look" pill's character creator, and could not delete
+ * her own name into the character creator over a live game, and could not delete
  * a character either. See issue #189 — the character creator was simply the
  * first field to be shown over a live game, not the only one that will be
  * (the keychain shop dialog is next).
  *
  * Fixed here rather than at the call site on purpose: one guard covers every
- * dialog anyone mounts in future, whereas a fix in the "Look" pill would have
- * protected only the "Look" pill.
+ * dialog anyone mounts in future, whereas a fix in that one creator would have
+ * protected only that creator.
  *
  * Duck-typed on `tagName`/`isContentEditable` rather than
  * `instanceof HTMLInputElement`: `instanceof` is bound to one realm, so it

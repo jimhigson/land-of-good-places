@@ -109,6 +109,20 @@ export interface CharacterCreationChoice {
   readonly pet: PurchaseSpec;
 }
 
+/**
+ * **What the wardrobe changes: her clothes, and nothing that is her.** Jim,
+ * 16 Dec 2026: *"a walk-in-wardrobe in the player's room where they can change
+ * their clothes (but not skin colour, pet, etc)"*. The fields of
+ * {@link CharacterCreationChoice} that she wears — picked out of it by name, so
+ * a field added to the creator is not a clothing field until somebody says so
+ * here. Her name, skin, hair, eyes and pet are not in it, so
+ * {@link GameStore.changeClothes} cannot touch them.
+ */
+export type ClothesChoice = Pick<
+  CharacterCreationChoice,
+  'outfitColour' | 'outfitArmsColour' | 'shoeKind' | 'shoeColour' | 'glassesKind' | 'backpackKind' | 'backpackColour' | 'hat'
+>;
+
 type Listener = (state: GameState) => void;
 
 /** The one refusal, shared — it carries no data, so it never needs allocating. */
@@ -246,6 +260,10 @@ class GameStore {
   private notifyQueued = false;
   /** Monotonic change counter — see the {@link revision} getter. */
   private changes = 0;
+  /** Told the id of every cute thing {@link collect} files — see {@link onCollect}. */
+  private readonly collectListeners = new Set<(id: string) => void>();
+  /** Above zero while {@link quietly} is filing things that are not a find. */
+  private quietDepth = 0;
 
   /** Current state. Treat as read-only; use the actions below to change it. */
   get(): Readonly<GameState> {
@@ -256,6 +274,33 @@ class GameStore {
     this.listeners.add(listener);
     listener(this.state);
     return () => this.listeners.delete(listener);
+  }
+
+  /**
+   * **She has just collected something.** Called with its Cute-o-dex id every
+   * time {@link collect} files one — a purchase, an egg's prize, a flower, a
+   * book read, a secret, a keepsake — and the second time as well as the
+   * first. The Cute-o-dex listens, to show the thing big and fly it into its
+   * space (Jim, 16 Dec 2026). Not a state change, so not a {@link subscribe}:
+   * the state says *what* she has, never *that she just got it*.
+   */
+  onCollect(listener: (id: string) => void): () => void {
+    this.collectListeners.add(listener);
+    return () => this.collectListeners.delete(listener);
+  }
+
+  /**
+   * Runs `fill` without telling {@link onCollect} — for things filed that she
+   * did not find: the character creator's starting hat and pet, and a
+   * developer deep link stocking the shelf.
+   */
+  quietly(fill: () => void): void {
+    this.quietDepth += 1;
+    try {
+      fill();
+    } finally {
+      this.quietDepth -= 1;
+    }
   }
 
   // ------------------------------------------------------------- actions
@@ -302,13 +347,9 @@ class GameStore {
    * whatever was worn is taken off through {@link setWornHat} rather than a
    * bare field write, so the Cute-o-dex's `placement` bookkeeping for it
    * (`refreshPlacement`) stays correct too. Taking it off unconditionally,
-   * not "only if it was worn", matters for one specific path: `ui/Hud.ts`'s
-   * "Look" pill reopens this screen over an *existing* save (`Game`'s
-   * `reopenCharacterCreator`), whose `wornHatUid` is already in this store
-   * before this method ever runs — so a hat worn before she reopened the
-   * creator needs exactly the same "take it off" call a brand-new character
-   * (who never had one on) gets, which turns out to be free: `setWornHat`
-   * already no-ops when nothing is worn.
+   * not "only if it was worn", is free: `setWornHat` already no-ops when
+   * nothing is worn. {@link changeClothes} does the same for her wardrobe,
+   * where a hat usually is.
    */
   completeCharacterCreation(choice: CharacterCreationChoice): void {
     const trimmedName = choice.name.trim();
@@ -325,6 +366,9 @@ class GameStore {
     this.state.player.shoeColour = choice.shoeColour;
     this.state.player.glassesKind = choice.glassesKind;
 
+    // Quietly (`quietly`): she chose these, she did not find them, so the
+    // Cute-o-dex does not stop the game to show them off.
+    this.quietDepth += 1;
     if (choice.hat) {
       const hatItem = this.grantFreeOnce(choice.hat, true);
       // Through `setWornHat`, not a bare `wornHatUid = ...` write: that is what
@@ -338,19 +382,40 @@ class GameStore {
       this.setWornHat(null);
     }
     this.grantFreeOnce(choice.pet, false);
+    this.quietDepth -= 1;
 
+    this.notify();
+  }
+
+  /**
+   * **The wardrobe's "All done!"** — {@link ClothesChoice} and nothing else:
+   * what {@link completeCharacterCreation} does to her clothes and her hat,
+   * without the name, the body or the pet. The hat is granted once and worn
+   * exactly as the creator grants it ({@link grantFreeOnce}, {@link setWornHat}),
+   * so a hat tried on in the wardrobe is the same hat in the Cute-o-dex.
+   */
+  changeClothes(choice: ClothesChoice): void {
+    const player = this.state.player;
+    player.outfitColour = choice.outfitColour;
+    player.outfitArmsColour = choice.outfitArmsColour;
+    player.shoeKind = choice.shoeKind;
+    player.shoeColour = choice.shoeColour;
+    player.glassesKind = choice.glassesKind;
+    player.backpackKind = choice.backpackKind;
+    player.backpackColour = choice.backpackColour;
+    if (choice.hat) this.setWornHat(this.grantFreeOnce(choice.hat, true).uid);
+    else this.setWornHat(null);
     this.notify();
   }
 
   /**
    * {@link grantFree}, but never twice for the same catalogue id.
    *
-   * The "Look" pill reopens the character creator over an existing save and
-   * runs {@link completeCharacterCreation} again, so a plain `grantFree` filed
-   * a *fresh* hat and a *fresh* pet on every single visit — five taps of the
-   * pill, five identical pets trailing her round the park. Harmless-looking
-   * while changing your look meant a full page reload; not harmless now that
-   * it is one tap of a pill a six-year-old will press for fun.
+   * Her wardrobe ({@link changeClothes}) hands her the hat she chose every
+   * time she leaves it, so a plain `grantFree` would file a *fresh* hat on
+   * every visit — five walks in, five identical hats in her Cute-o-dex. (It
+   * was found on the menu's old "Look" pill, which re-ran
+   * {@link completeCharacterCreation} and filed a fresh pet each time too.)
    *
    * Matching on `id` rather than `uid` is the point: `uid` is per-*item* and a
    * re-grant mints a new one every time, so it can never match. Reusing the
@@ -529,7 +594,8 @@ class GameStore {
    */
   ensureSomethingToParade(spec: PurchaseSpec): boolean {
     if (this.state.inventory.some((item) => item.following)) return false;
-    this.grantFree(spec, false);
+    // A ride deep link's stand-in, not a find: no Cute-o-dex reveal.
+    this.quietly(() => this.grantFree(spec, false));
     this.notify();
     return true;
   }
@@ -819,6 +885,9 @@ class GameStore {
         discovered: true,
       };
     }
+    // Told before the notify, so a subscriber redrawing on it already knows
+    // a reveal is on its way (the Cute-o-dex holds its 100% burst for it).
+    if (this.quietDepth === 0) for (const listener of this.collectListeners) listener(id);
     this.notify();
   }
 

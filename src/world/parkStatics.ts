@@ -93,7 +93,10 @@ const ONE_TILE = Number.POSITIVE_INFINITY;
  *   barriers, posts, the fake tree, the parked car, pools and hedges.
  * - **The hotel, library and reptile-house fronts**, each as one area (its
  *   anchor plot; the plot's `userData.anchor` is the plot's definition, not a
- *   handle, and a root's own `userData` never makes it live).
+ *   handle, and a root's own `userData` never makes it live). They fade to
+ *   glass when she is behind them (`buildingOccluder.ts`), which thins the
+ *   materials the batches themselves draw with — gathered after this runs, so
+ *   no merged original's material ever changes under its batch.
  * - **The ferris wheel's legs, axle and rails** — under the prop's own root,
  *   which the ride hides while it flies its own wheel, so its batches hide
  *   with it. The wheel turns, and stays.

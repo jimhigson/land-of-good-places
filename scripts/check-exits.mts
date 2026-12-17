@@ -2479,6 +2479,7 @@ for (const [label, go] of [
   ['the /hotel-bathroom-garden link', () => world.hotel.requestEnterBathroom(GARDEN_FLOOR)],
   ['the /hotel-bathroom-ocean link', () => world.hotel.requestEnterBathroom(OCEAN_FLOOR)],
   ['the /hotel-suite link', () => world.hotel.requestEnterSuite()],
+  ['the /hotel-wardrobe link', () => world.hotel.requestEnterWardrobe()],
   ['the /reptile-house-door link', () => world.reptileHouse.requestEnterDoor()],
   ['the /library-door link', () => world.library.requestEnterDoor()],
   ['the /arcade-door link', () => world.arcade.requestEnterDoor()],
@@ -2523,6 +2524,30 @@ for (const [label, go] of [
       const left = leave(seatZone, PRIMARY_ACTION);
       judge(`the /hotel-cafe link — ${seatZone} "Leave breakfast"`, startedAt, 'a breakfast chair', left, 0);
       arrivals.push(`the /hotel-cafe link: sat at ${seatZone}, left by ${left}`);
+    }
+  }
+}
+
+// Her wardrobe's "All done!": stood outside it, facing the room
+// (`Hotel.stepOutOfWardrobe`), from where the /hotel-wardrobe link puts her —
+// a step in front of it — and from there she walks out of the suite.
+{
+  const label = 'her wardrobe\'s "All done!"';
+  settle();
+  SPACES[0]!.enter();
+  tick(0.2);
+  if (!world.hotel.requestEnterWardrobe()) fail(`${label}: the /hotel-wardrobe link was refused from the park`);
+  else {
+    tick(0.3);
+    const startedAt = player.putDowns;
+    world.hotel.stepOutOfWardrobe();
+    tick(0.3);
+    if (player.putDowns === startedAt) fail(`${label}: stood her outside it without a put-down`);
+    else {
+      const out = walksOut();
+      arrivals.push(`${label}: now in ${spaceAt(player.position.x, player.position.z)}, out=${out.out}`);
+      if (!out.out) fail(`${label}: put her where she cannot walk out — ${out.why}`);
+      judgeWalkAway(label);
     }
   }
 }
@@ -2695,6 +2720,8 @@ const NOT_DRIVEN: Readonly<Record<string, string>> = {
     'restoring a save in the park: Game is not constructible headless — the same Player.teleportTo',
   'src/Game.ts: if (y === undefined) this.player.teleport(x, z, yaw);': '/spawn?pos=x,z: Game.enterDebugSpawn — the same Player.teleport',
   'src/Game.ts: else this.player.teleportTo(x, y, z, yaw);': '/spawn?pos=x,y,z: Game.enterDebugSpawn — the same Player.teleportTo',
+  'src/Game.ts: this.world.coaster.endRide();':
+    "Escape, Start, B or the touch End ride button on the Sky Cruiser: Game is not constructible headless — Coaster.endRide is its arrive(), the coaster's driven exit",
 };
 const undriven: string[] = [];
 const covered: string[] = [];

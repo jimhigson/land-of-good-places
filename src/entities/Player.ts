@@ -17,6 +17,7 @@ import { clamp01, damp, DEG, lerp, smoothstep, TAU, turnTowards } from '../core/
 // The pose itself, for `animate` to apply. A `export … from` re-export does not
 // create a local binding, so this file imports what it uses like anybody else.
 import { applyRidePose, type RidePosture } from './ridePose';
+import { KICK_SECONDS, kickSwing, layKick } from './kickPose';
 import { DASH_CADENCE_SPEED } from './tapDash';
 import { createFramePath, type FramePath } from './framePath';
 import type { FrameContext, GameSystem } from '../core/types';
@@ -302,11 +303,6 @@ function floorOfSpaceAt(x: number, z: number): number {
  * simply gives way (see {@link Player.applyFlowerPick}) — so this is how long
  * the flourish lasts when she chooses to stand and watch it.
  */
-/**
- * **How long her kick at the ball pit's balls lasts**, seconds: one swing of
- * her leg, out and back — see {@link Player.kickBalls}.
- */
-const KICK_SECONDS = 0.42;
 
 const PICK_BEND_IN = 0.24;
 const PICK_PLUCK = 0.28;
@@ -480,8 +476,8 @@ export class Player implements GameSystem {
   readonly name = 'player';
   readonly group = new Group();
   /**
-   * Not `readonly` — see {@link replaceModel}, the HUD's "Look" pill's whole
-   * reason for existing: changing your look used to mean reloading the page
+   * Not `readonly` — see {@link replaceModel}, her wardrobe's whole
+   * reason for being able to exist: changing your look used to mean reloading the page
    * and rebuilding the entire park from scratch, because there was no way to
    * hand this a new one in place.
    */
@@ -877,8 +873,8 @@ export class Player implements GameSystem {
    * Glasses are attached here directly rather than through a live setter:
    * `CharacterModel` has none for them (see its own `glassesAnchor` doc
    * comment — "glasses are never sold, so nothing ever changes this
-   * mid-game" was true right up until the Look pill stopped reloading the
-   * page to get a new one).
+   * mid-game" was true right up until the old Look pill stopped reloading the
+   * page to get a new one; her wardrobe changes them now).
    */
   private buildModel(playerState: PlayerState): CharacterModel {
     const model = new CharacterModel(
@@ -904,9 +900,9 @@ export class Player implements GameSystem {
   }
 
   /**
-   * Rebuilds this character's own model in place from `playerState` — the
-   * HUD's "Look" pill, by way of `Game.applyLiveLook`, so a new hairstyle,
-   * colour or hat no longer means reloading the page and rebuilding the
+   * Rebuilds this character's own model in place from `playerState` — her
+   * wardrobe, by way of `Game.applyClothes`, so new clothes, shoes or a hat
+   * no longer mean reloading the page and rebuilding the
    * whole park (`main.ts`'s old `reopenCharacterCreation` path). The old
    * model is fully torn down first; `model.root`, `hatAnchor`,
    * `glassesAnchor` and every other anchor on it are gone the moment this
@@ -914,11 +910,9 @@ export class Player implements GameSystem {
    * construction time (`WornFlower`, `WornHat`, `WornJetpack`, the shop's
    * `CarriedItem`/`EatenTreat`, the parade's `BackpackPeek`, the face-paint
    * stall) has to be told to do it again afterwards — see
-   * `Game.applyLiveLook`, which is the only caller and owns that list.
+   * `Game.applyClothes`, which is the only caller and owns that list.
    *
-   * The name label is untouched here: `label.setName` already updates it
-   * live, so `Game.applyLiveLook` calls that separately rather than this
-   * method reaching past its own job.
+   * The name label is untouched here: the wardrobe never changes her name.
    */
   replaceModel(playerState: PlayerState): void {
     const old = this.model;
@@ -1951,14 +1945,8 @@ export class Player implements GameSystem {
     const t = this.kickTime;
     this.kickTime += dt;
     if (this.kickTime >= KICK_SECONDS) this.kickTime = -1;
-    // Out and back, quickest at the middle.
-    const swing = Math.sin((Math.min(t, KICK_SECONDS) / KICK_SECONDS) * Math.PI);
-    const model = this.model;
-    // The rig's convention: a negative `rotation.x` swings a leg forwards.
-    model.rightLeg.rotation.x -= swing * 1.15;
-    model.leftLeg.rotation.x += swing * 0.15;
-    // Leaning back a little to balance it.
-    model.body.rotation.x += swing * 0.2;
+    // The one kick, shared with the crowd's (`kickPose.ts`).
+    layKick(this.model, kickSwing(t));
   }
 
   /**

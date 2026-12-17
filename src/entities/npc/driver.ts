@@ -50,6 +50,12 @@ export interface CharacterIntent {
   expression: Expression;
   /** 0 = arms down, 1 = arm up and waving. Blended, so it can be eased. */
   wave: number;
+  /**
+   * 0 = legs as the walk has them, 1 = her right leg swung right out in front:
+   * a kick at the ball pit's balls (`activities/ballPitPlay.ts`). The driver
+   * writes the swing frame by frame; the body lays it over the walk.
+   */
+  kick: number;
 }
 
 /** Intent length that counts as a full run. Below 1 is a walk. */
@@ -112,6 +118,7 @@ export function createIntent(): CharacterIntent {
     lookAt: null,
     expression: 'neutral',
     wave: 0,
+    kick: 0,
   };
 }
 
@@ -124,4 +131,5 @@ export function clearIntent(intent: CharacterIntent): void {
   intent.lookAt = null;
   intent.expression = 'neutral';
   intent.wave = 0;
+  intent.kick = 0;
 }
