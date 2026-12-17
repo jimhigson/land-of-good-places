@@ -1,0 +1,50 @@
+# HANDOFF — multilevel paths (tap-to-walk up and down stairs)
+
+Branch `feat/multilevel-paths`, worktree `.claude/worktrees/multilevel-paths`.
+Scratch merges (local only, never pushed): `scratch/multilevel-rr`
+(main + feat/rail-race-station, worktree `multilevel-scratch-rr`) and
+`scratch/multilevel-sc` (main + feat/sky-cruiser-station, worktree
+`multilevel-scratch-sc`).
+
+## Choice (one paragraph)
+
+Extend the existing layered lattice (`src/world/NavGrid.ts`) rather than adopt
+recast-navigation. NavGrid is already a multi-level walk graph — nodes are
+(cell, level), read from the Rapier world's own shapes, joined by the
+controller's step (`DEFAULT_RULES.stepHeight`), slope (`maxClimbDeg`) and her
+`BodyShape` — and every caller (tap-to-walk, map taps, parade, crowd, PoiGraph,
+doormat probe, check:park) already plans on it. Recast would mean WASM, a
+second definition of "where she fits" beside the physics world, and replacing
+a 2,900-line planner and the ~20 checks pinned to its contracts, to get the
+same graph. The colliders live in world space on the sphere (outdoor solids
+are stood on the planet; `heightAlongUp` measures steps along the local up),
+and NavGrid already works in that frame.
+
+## Findings (measured)
+
+- RR station (scratch merge, LGP_SEED=0): lattice reaches flight 1's top and
+  stops. Landing 1 turn: her centre's free band round the divider end is
+  0.3-0.4 m (landing 1.9 m deep, she is 1.24 m across) — a 0.5 m lattice
+  classified at cell centres cannot see it. Shut by the back rail's sheet
+  triangles (instrument: `scripts/probe-station-shut.mts` on the RR scratch).
+- RR platform is 4.74 m outside PARK_BOUNDARY: `stampBoundary` blocks every
+  level of every cell outside the edge, and the frame only reaches 2 m past
+  it. platform->foot: 0 waypoints; foot->platform ends on the lawn under the
+  bridge.
+- SC station (scratch, LGP_SEED=5, issue #941): same landing-turn class; the
+  landing level is shut in most cells.
+
+## Fix
+
+1. Sub-cell stand test: each (cell, level) tested at a 3x3 sub-grid
+   (CELL/3); a level is a node if her body fits at any sample; the node keeps
+   its stand point. Partial nodes cost more to step through, are never
+   smoothed across, and emit their own stand point as a waypoint.
+2. Boundary: outside the edge (and within her radius inside it) only the
+   ground — each cell's lowest level — is off the map. Raised floors there are
+   left to the physics world's walls (the park's leash). Frame margin widened
+   to reach a deck built out over the edge.
+
+## State
+
+- (update at checkpoints)
