@@ -37,8 +37,16 @@ glowing windows, brown boarded door, white ghost with ink eyes.
 - check:coplanar is an acceptance measure: the first seed-0 solve was
   rejected by it. Fixed (layer depths, see FRAME_OUT etc. in the build script);
   seed 1 garden sweep child now reports 0 findings on the house.
+- Solidity/reachability instrument (scratch, `.claude/spooky-probe.mts`, not
+  committed; copy in the agent scratchpad): control first (house middle and
+  just behind the door read NOT standable), then a 0.25 m grid over the walls'
+  rectangle, 48 bearings marched in, and the stand point. Old seed-4 park:
+  control ok, 0/725 inside standable, first block >= 0.77 m outside the walls
+  on every bearing, stand standable + reachable from the gate. PASS.
 - Parks: re-solve of all 16 RUNNING (`LGP_SOLVE_ALL=1 LGP_LANES=4
-  LGP_RESTART_LANES=2 pnpm run build:parks -- --force`); then commit `parks/`.
+  LGP_RESTART_LANES=2 LGP_PARK_TIMEOUT_MS=5400000 pnpm run build:parks --
+  --force`); first run died on the default 30 min probe timeout (machine load
+  ~45-60, two other agents solving parks too). Then commit `parks/`.
 - Parks: the file stores the footprint, so all 16 need re-solving
   (`LGP_SEEDS=0 pnpm run build:parks -- --force` first, then the rest with
   `LGP_SOLVE_ALL=1 ... -- --force`). Machine load ~35 on 14 cores: slow.
