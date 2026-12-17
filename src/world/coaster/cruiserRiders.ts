@@ -1,0 +1,465 @@
+import { Vector3 } from 'three';
+import { NPC_RADIUS, PLAYER_RADIUS } from '../../core/constants';
+import { smoothstep } from '../../core/mathUtils';
+import type { NpcCharacter } from '../../entities/npc/NpcCharacter';
+import type { Car } from './Coaster';
+import { FLIGHTS_Z0, LANDING_Z1, LOWER_FLIGHT_X1, STATION_FOOT, STATION_WAY_UP, UPPER_FLIGHT_X0 } from './cruiserStation';
+import { STATION_PLATFORM_INNER_X, STATION_PLATFORM_OUTER_X } from './cruiserStationDimensions';
+import type { CruiserPassenger, CruiserService } from './cruiserService';
+
+/** A point of the station's own frame (`cruiserStation.ts`): x across the deck from the track, z along it. */
+interface Local {
+  readonly x: number;
+  readonly z: number;
+}
+
+/** What the riders need of the ride, answered by `Coaster`. */
+export interface CruiserDeck {
+  /** The world point on the station's floor — ground, step, landing or deck — at a point of its frame. */
+  floorAt(x: number, z: number, into: Vector3): Vector3;
+  /** A world point, in the station's frame. */
+  toStation(world: Vector3): Local;
+  /** The car standing in the station, if one is. */
+  stationCar(): Car | null;
+  /** Where a rider's feet go in a seat of a car, world metres. */
+  seatAt(car: Car, seat: number, into: Vector3): Vector3;
+  /** May a child of the crowd take this seat now? She comes first (`Coaster.mayClaim`). */
+  mayClaim(car: Car, seat: number): boolean;
+  /** Her feet while she is on foot, or null. */
+  herFeet(): Vector3 | null;
+}
+
+type Phase =
+  | 'atFoot' // handed over at the foot, waiting for the stairs
+  | 'climb' // up them, onto the deck
+  | 'toSpot' // across the deck to her place to wait
+  | 'waiting' // there, for a car with a seat
+  | 'toCar' // to the deck's edge beside her seat
+  | 'hopIn'
+  | 'riding'
+  | 'hopOut'
+  | 'toTop' // across the deck to the head of the stairs
+  | 'atTop' // there, waiting for the stairs
+  | 'descend' // down them, and off at the foot
+  | 'back'; // back the way she came on the stairs, to let her by
+
+interface Rider {
+  readonly character: NpcCharacter;
+  readonly ticket: number;
+  phase: Phase;
+  /** Where to wait once `back` is done. */
+  resume: 'atFoot' | 'atTop';
+  /** Where she is, in the station's frame. Her height is kept apart, eased onto each step. */
+  at: Local;
+  y: number;
+  /** The way she faces, as the pose was last written. */
+  facing: number;
+  path: Local[];
+  leg: number;
+  /** Seconds she has been held up by her (on the stairs) or another child (on the deck), this walk. */
+  held: number;
+  spot: number | null;
+  car: Car | null;
+  seat: number;
+  hop: number;
+  readonly from: Vector3;
+  readonly to: Vector3;
+  /** Metres walked since she got out: her seat is somebody else's after {@link CLEAR_OF_SEAT}. */
+  walked: number;
+}
+
+// The deck, in the station's frame: the edge beside the cars, a lane along it,
+// and the places to wait. The cars' door (`STATION_DOOR`, where she is put
+// down off every ride) is at the deck's middle, x 2.3, z 0: both places to wait
+// stand more than her body and one of theirs from it, and a body from the lane.
+const BOARD_X = STATION_PLATFORM_INNER_X + 0.6;
+const LANE_X = 2.0;
+const WAIT_X = STATION_PLATFORM_OUTER_X - 0.55;
+const WAIT_SPOTS: readonly Local[] = [
+  { x: WAIT_X, z: -2.3 },
+  { x: WAIT_X, z: -1.05 },
+];
+/** Beside the head of the stairs and out of the climbers' way: where the ones going down wait their turn. */
+const TOP_WAIT: Local = { x: STATION_PLATFORM_INNER_X + 0.65, z: 2.2 };
+/** Where a climber's way onto the deck leaves the head of the stairs, wide of {@link TOP_WAIT}. */
+const OFF_THE_TOP: Local = { x: 2.9, z: 1.6 };
+/** Foot of the lower flight to the head of the upper: `STATION_WAY_UP` without its first point (on the ground) or last (the door). */
+const UP_THE_STAIRS: readonly Local[] = STATION_WAY_UP.slice(1, -1).map(({ x, z }) => ({ x, z }));
+/** Down them, and a step off the bottom tread: where the ride hands her back. */
+const DOWN_THE_STAIRS: readonly Local[] = [...[...UP_THE_STAIRS].reverse(), { x: STATION_FOOT.x, z: FLIGHTS_Z0 - 0.4 }];
+const WALK_SPEED = 1.5;
+const HOP_SECONDS = 0.7;
+/** A hop over the deck's rail into the car, and out — a cartoon one: the rail is closed on the track side. */
+const HOP_LIFT = 1.2;
+const CLEAR_OF_SEAT = 1.2;
+/** Held up this long on the stairs by her, a child goes back to where she started and lets her by. */
+const GIVE_WAY = 1;
+const ME_AND_HER = PLAYER_RADIUS + NPC_RADIUS + 0.05;
+const ME_AND_YOU = 2 * NPC_RADIUS;
+/** The phases spent standing or walking on the deck: the ones that keep a body apart from each other. */
+const ON_THE_DECK: ReadonlySet<Phase> = new Set<Phase>(['toSpot', 'waiting', 'toCar', 'toTop', 'atTop']);
+/** The phases that hold, or are coming for, one of the deck's places to wait. */
+const QUEUING: ReadonlySet<Phase> = new Set<Phase>(['atFoot', 'climb', 'toSpot', 'waiting', 'toCar', 'hopIn']);
+
+/**
+ * **The Sky Cruiser's own riders, from the foot of the stairs back to it** —
+ * the ride's half of `CruiserTrip`. Jim, 17 Dec 2026: *"NPCs should climb the
+ * stairs to get on the ride"*, and *"npcs or the player get the next car"*.
+ *
+ * A child at the foot holding a ticket is the ride's until she is back there:
+ * walked up the stairs a tread at a time, stood on the deck to wait, walked to
+ * the edge beside her seat and hopped in; carried round; hopped out at the
+ * station and walked back down. Scripted throughout (`NpcCharacter.beginScripted`),
+ * the arrival bus's way, so a walk the ride writes never jams on a flight.
+ *
+ * The stairs are one child wide (a 1.7 m flight; she is 1.24 m across and they
+ * are 1 m). So one of the crowd is on them at a time, none sets off up or down
+ * while she is on them or at their foot, and one she meets on them goes back
+ * to where it started to let her by. On the deck a child steps no nearer her,
+ * or another child there, than their two bodies; she can always walk round.
+ */
+export class CruiserRiders implements CruiserService {
+  readonly foot: { readonly x: number; readonly z: number };
+  private readonly deck: CruiserDeck;
+  private readonly riders: Rider[] = [];
+  /** Tickets given and not yet given back: true once the ride has had her. */
+  private readonly tickets = new Map<number, boolean>();
+  private readonly done = new Set<number>();
+  private nextTicket = 1;
+  private readonly here = new Vector3();
+  private readonly there = new Vector3();
+
+  constructor(deck: CruiserDeck) {
+    this.deck = deck;
+    const foot = deck.floorAt(STATION_FOOT.x, STATION_FOOT.z, new Vector3());
+    this.foot = { x: foot.x, z: foot.z };
+  }
+
+  join(): number | null {
+    let queuing = 0;
+    for (const taken of this.tickets.values()) if (!taken) queuing += 1;
+    for (const rider of this.riders) if (QUEUING.has(rider.phase) || (rider.phase === 'back' && rider.resume === 'atFoot')) queuing += 1;
+    if (queuing >= WAIT_SPOTS.length) return null;
+    const ticket = this.nextTicket;
+    this.nextTicket += 1;
+    this.tickets.set(ticket, false);
+    return ticket;
+  }
+
+  finished(ticket: number): boolean {
+    if (this.done.delete(ticket)) return true;
+    return !this.tickets.has(ticket);
+  }
+
+  leave(ticket: number): void {
+    this.tickets.delete(ticket);
+    this.done.delete(ticket);
+    const rider = this.riders.find((r) => r.ticket === ticket);
+    if (rider) this.letGo(rider);
+  }
+
+  /** Each child the ride has, by what she is doing — for instruments. */
+  phases(): readonly string[] {
+    return this.riders.map((r) => r.phase);
+  }
+
+  /**
+   * Once a frame, after the cars have moved and before the crowd's own update
+   * (which commits each child's pose to its instance buffer): take up the
+   * children waiting at the foot, and walk, seat and carry the rest.
+   */
+  carry(characters: readonly NpcCharacter[], dt: number): void {
+    for (const character of characters) {
+      const ticket = (character.driver as Partial<CruiserPassenger>).cruiserTicket;
+      if (ticket === null || ticket === undefined || this.tickets.get(ticket) !== false) continue;
+      this.take(character, ticket);
+    }
+    for (const rider of [...this.riders]) {
+      const ticket = (rider.character.driver as Partial<CruiserPassenger>).cruiserTicket;
+      if (ticket !== rider.ticket) this.leave(rider.ticket);
+      else this.step(rider, dt);
+    }
+  }
+
+  /** Everyone back to the park where they stand: the ride is going. */
+  dispose(): void {
+    for (const rider of [...this.riders]) this.letGo(rider);
+    this.tickets.clear();
+    this.done.clear();
+  }
+
+  private take(character: NpcCharacter, ticket: number): void {
+    this.tickets.set(ticket, true);
+    character.beginScripted();
+    this.riders.push({
+      character,
+      ticket,
+      phase: 'atFoot',
+      resume: 'atFoot',
+      at: this.deck.toStation(character.position),
+      y: character.position.y,
+      facing: 0,
+      path: [],
+      leg: 0,
+      held: 0,
+      spot: null,
+      car: null,
+      seat: 0,
+      hop: 0,
+      from: new Vector3(),
+      to: new Vector3(),
+      walked: 0,
+    });
+  }
+
+  /** Back to the park where she stands — the ride is done with her, or she with it. */
+  private letGo(rider: Rider): void {
+    const index = this.riders.indexOf(rider);
+    if (index >= 0) this.riders.splice(index, 1);
+    // Her seat, as she left it — and only while it is still hers to give back.
+    const car = rider.car;
+    const seat = car?.seats[rider.seat];
+    const hers =
+      ((rider.phase === 'toCar' || rider.phase === 'hopIn') && seat === 'claimed') ||
+      (rider.phase === 'riding' && (seat === 'aboard' || seat === 'off')) ||
+      ((rider.phase === 'hopOut' || rider.phase === 'toTop') && seat === 'off');
+    if (car && hers) car.seats[rider.seat] = 'empty';
+    rider.character.endScripted();
+  }
+
+  private walkOn(rider: Rider, phase: Phase, path: readonly Local[]): void {
+    rider.phase = phase;
+    rider.path = [...path];
+    rider.leg = 0;
+    rider.held = 0;
+  }
+
+  private freeSpot(): number | null {
+    for (let spot = 0; spot < WAIT_SPOTS.length; spot += 1) {
+      if (!this.riders.some((r) => r.spot === spot)) return spot;
+    }
+    return null;
+  }
+
+  /** Is anybody on the stairs — one of the crowd, or her on the flights or at their foot? */
+  private stairsBusy(): boolean {
+    if (this.riders.some((r) => r.phase === 'climb' || r.phase === 'descend' || r.phase === 'back')) return true;
+    const her = this.deck.herFeet();
+    if (!her) return false;
+    const { x, z } = this.deck.toStation(her);
+    const onTheFlights = z > FLIGHTS_Z0 && z <= LANDING_Z1 + 0.5 && x >= UPPER_FLIGHT_X0 - 0.3 && x <= LOWER_FLIGHT_X1 + 0.3;
+    const atTheFoot = x > STATION_PLATFORM_OUTER_X && x <= LOWER_FLIGHT_X1 + 0.5 && z > STATION_FOOT.z - 1 && z <= FLIGHTS_Z0;
+    return onTheFlights || atTheFoot;
+  }
+
+  private step(rider: Rider, dt: number): void {
+    switch (rider.phase) {
+      case 'atFoot': {
+        this.stand(rider, dt, UP_THE_STAIRS[0]!);
+        if (this.stairsBusy()) return;
+        const spot = this.freeSpot();
+        if (spot === null) return;
+        rider.spot = spot;
+        this.walkOn(rider, 'climb', [...UP_THE_STAIRS, OFF_THE_TOP]);
+        return;
+      }
+
+      case 'climb':
+      case 'descend': {
+        const going = this.walk(rider, dt, false);
+        if (going === 'arrived' && rider.phase === 'climb') {
+          const spot = WAIT_SPOTS[rider.spot ?? 0]!;
+          // The far place by the lane, so the walk never passes through whoever waits at the near one.
+          this.walkOn(rider, 'toSpot', spot === WAIT_SPOTS[0] ? [{ x: LANE_X, z: OFF_THE_TOP.z - 0.7 }, { x: LANE_X, z: spot.z }, spot] : [spot]);
+        } else if (going === 'arrived') {
+          this.tickets.delete(rider.ticket);
+          this.done.add(rider.ticket);
+          this.letGo(rider);
+        } else if (going === 'held' && rider.held > GIVE_WAY) {
+          const climbing = rider.phase === 'climb';
+          if (climbing) rider.spot = null;
+          rider.resume = climbing ? 'atFoot' : 'atTop';
+          const start = climbing ? { x: STATION_FOOT.x, z: STATION_FOOT.z } : TOP_WAIT;
+          this.walkOn(rider, 'back', [...rider.path.slice(0, rider.leg).reverse(), start]);
+        }
+        return;
+      }
+
+      case 'back':
+        if (this.walk(rider, dt, false) === 'arrived') rider.phase = rider.resume;
+        return;
+
+      case 'toSpot':
+        if (this.walk(rider, dt, true) === 'arrived') rider.phase = 'waiting';
+        return;
+
+      case 'waiting': {
+        const spot = WAIT_SPOTS[rider.spot ?? 0]!;
+        this.stand(rider, dt, { x: 0, z: spot.z });
+        const car = this.deck.stationCar();
+        if (!car) return;
+        for (let seat = 0; seat < car.seats.length; seat += 1) {
+          if (!this.deck.mayClaim(car, seat)) continue;
+          car.seats[seat] = 'claimed';
+          car.claimedAt[seat] = car.dwell;
+          rider.car = car;
+          rider.seat = seat;
+          const board = this.boardSpot(car, seat);
+          this.walkOn(rider, 'toCar', [{ x: LANE_X, z: spot.z }, { x: LANE_X, z: board.z }, board]);
+          return;
+        }
+        return;
+      }
+
+      case 'toCar': {
+        const car = rider.car;
+        if (!car || car.phase !== 'station' || car.seats[rider.seat] !== 'claimed') {
+          // Gone without her (she was held up past `BOARD_TIMEOUT`): back to her place, for the next.
+          rider.car = null;
+          const spot = WAIT_SPOTS[rider.spot ?? 0]!;
+          this.walkOn(rider, 'toSpot', [{ x: LANE_X, z: rider.at.z }, { x: LANE_X, z: spot.z }, spot]);
+          return;
+        }
+        if (this.walk(rider, dt, true) !== 'arrived') return;
+        rider.phase = 'hopIn';
+        rider.hop = 0;
+        rider.from.set(rider.character.position.x, rider.y, rider.character.position.z);
+        // A hop takes a moment: the claim's clock starts again, so the car never leaves with her in the air.
+        car.claimedAt[rider.seat] = car.dwell;
+        return;
+      }
+
+      case 'hopIn': {
+        const car = rider.car;
+        if (!car) return this.letGo(rider);
+        this.deck.seatAt(car, rider.seat, rider.to);
+        if (!this.hop(rider, dt)) return;
+        car.seats[rider.seat] = 'aboard';
+        rider.spot = null;
+        rider.phase = 'riding';
+        return;
+      }
+
+      case 'riding': {
+        const car = rider.car;
+        if (!car) return this.letGo(rider);
+        if (car.phase === 'station' && car.seats[rider.seat] === 'off') {
+          rider.phase = 'hopOut';
+          rider.hop = 0;
+          this.deck.seatAt(car, rider.seat, rider.from);
+          const board = this.boardSpot(car, rider.seat);
+          this.deck.floorAt(board.x, board.z, rider.to);
+          rider.at = board;
+          return;
+        }
+        const seat = this.deck.seatAt(car, rider.seat, this.here);
+        rider.character.setScriptedSeat(seat.x, seat.y, seat.z, car.yaw, car.body.quaternion);
+        return;
+      }
+
+      case 'hopOut':
+        if (!this.hop(rider, dt)) return;
+        rider.y = rider.to.y;
+        rider.walked = 0;
+        this.walkOn(rider, 'toTop', [TOP_WAIT]);
+        return;
+
+      case 'toTop': {
+        const going = this.walk(rider, dt, true);
+        const car = rider.car;
+        if (car && rider.walked >= CLEAR_OF_SEAT) {
+          if (car.seats[rider.seat] === 'off') car.seats[rider.seat] = 'empty';
+          rider.car = null;
+        }
+        if (going === 'arrived') rider.phase = 'atTop';
+        return;
+      }
+
+      case 'atTop':
+        this.stand(rider, dt, DOWN_THE_STAIRS[0]!);
+        if (!this.stairsBusy()) this.walkOn(rider, 'descend', DOWN_THE_STAIRS);
+        return;
+    }
+  }
+
+  /** On the deck's edge beside a seat of the car standing in the station, in the station's frame. */
+  private boardSpot(car: Car, seat: number): Local {
+    const at = this.deck.toStation(this.deck.seatAt(car, seat, this.there));
+    return { x: BOARD_X, z: at.z };
+  }
+
+  /** Stood where she is, turned to look at a point of the station's frame. */
+  private stand(rider: Rider, dt: number, toward: Local): void {
+    const here = this.ground(rider, dt);
+    const there = this.deck.floorAt(toward.x, toward.z, this.there);
+    rider.facing = Math.atan2(there.x - here.x, there.z - here.z);
+    rider.character.setScriptedPose(here.x, rider.y, here.z, rider.facing, 0);
+  }
+
+  /** Her feet where she stands, and her height eased onto the floor there — a tread's rise taken as a step, not a snap. */
+  private ground(rider: Rider, dt: number): Vector3 {
+    const here = this.deck.floorAt(rider.at.x, rider.at.z, this.here);
+    rider.y += (here.y - rider.y) * Math.min(1, dt * 14);
+    return here;
+  }
+
+  /**
+   * One frame along her path, at a walk: `'held'` if the step would take her
+   * nearer her than their two bodies (anywhere), or nearer another child on
+   * the deck than theirs (`deckToo`).
+   */
+  private walk(rider: Rider, dt: number, deckToo: boolean): 'walking' | 'held' | 'arrived' {
+    let target = rider.path[rider.leg];
+    while (target && Math.hypot(target.x - rider.at.x, target.z - rider.at.z) < 1e-3) {
+      rider.leg += 1;
+      target = rider.path[rider.leg];
+    }
+    if (!target) return 'arrived';
+    const dx = target.x - rider.at.x;
+    const dz = target.z - rider.at.z;
+    const length = Math.hypot(dx, dz);
+    const stride = Math.min(length, WALK_SPEED * dt);
+    const next = { x: rider.at.x + (dx / length) * stride, z: rider.at.z + (dz / length) * stride };
+    if (this.inTheWay(rider, next, deckToo)) {
+      rider.held += dt;
+      const here = this.ground(rider, dt);
+      rider.character.setScriptedPose(here.x, rider.y, here.z, rider.facing, 0);
+      return 'held';
+    }
+    rider.held = 0;
+    const from = this.deck.floorAt(rider.at.x, rider.at.z, this.there);
+    const fromX = from.x;
+    const fromZ = from.z;
+    rider.at = next;
+    rider.walked += stride;
+    if (stride >= length - 1e-3) rider.leg += 1;
+    const here = this.ground(rider, dt);
+    if (stride > 1e-6) rider.facing = Math.atan2(here.x - fromX, here.z - fromZ);
+    rider.character.setScriptedPose(here.x, rider.y, here.z, rider.facing, dt > 0 ? stride / dt : 0);
+    return rider.leg >= rider.path.length ? 'arrived' : 'walking';
+  }
+
+  private inTheWay(rider: Rider, next: Local, deckToo: boolean): boolean {
+    const nearer = (other: Local, reach: number): boolean => {
+      const after = Math.hypot(next.x - other.x, next.z - other.z);
+      return after < reach && after < Math.hypot(rider.at.x - other.x, rider.at.z - other.z);
+    };
+    const her = this.deck.herFeet();
+    if (her && Math.abs(her.y - rider.y) < 1.3 && nearer(this.deck.toStation(her), ME_AND_HER)) return true;
+    if (!deckToo) return false;
+    return this.riders.some((other) => other !== rider && ON_THE_DECK.has(other.phase) && nearer(other.at, ME_AND_YOU));
+  }
+
+  /** One frame of a hop from `from` to `to`, over the rail: true once she has landed. */
+  private hop(rider: Rider, dt: number): boolean {
+    rider.hop += dt;
+    const u = Math.min(1, rider.hop / HOP_SECONDS);
+    const s = smoothstep(0, 1, u);
+    const x = rider.from.x + (rider.to.x - rider.from.x) * s;
+    const z = rider.from.z + (rider.to.z - rider.from.z) * s;
+    const y = rider.from.y + (rider.to.y - rider.from.y) * s + Math.sin(Math.PI * u) * HOP_LIFT;
+    rider.facing = Math.atan2(rider.to.x - rider.from.x, rider.to.z - rider.from.z);
+    rider.character.setScriptedPose(x, y, z, rider.facing, 0);
+    return u >= 1;
+  }
+}

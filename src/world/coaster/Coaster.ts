@@ -16,7 +16,10 @@ import { PLAYER_RADIUS } from '../../core/constants';
 import { PARK_LAYOUT } from '../parkLayout';
 import { StationFrame } from './stationFrame';
 import { STATION_HEIGHT } from './cruiserStationDimensions';
-import { STATION_DOOR, STATION_FOOT, STATION_STAIRS_TOP, overTheDeck, stationFromWorld, stationToWorld, type CruiserStationPose } from './cruiserStation';
+import { STATION_DOOR, STATION_FOOT, STATION_STAIRS_TOP, overTheDeck, stationFloorAt, stationFromWorld, stationToWorld, type CruiserStationPose } from './cruiserStation';
+import { CruiserRiders } from './cruiserRiders';
+import { setCruiserService } from './cruiserService';
+import type { NpcCharacter } from '../../entities/npc/NpcCharacter';
 import { stationRoute, stationWorld } from './stationWorld';
 import type { PlatformWait, PlatformWaitRide } from '../platformWait';
 import { CASTLE_WINDOWS, checkCastleWindows } from './castleWindows';
@@ -150,9 +153,9 @@ const ON_THE_DECK_BELOW = 0.4;
  * she is climbing out. `'her'` and `'companion'` are the player and the
  * companion who rides behind her.
  */
-type Seat = 'empty' | 'her' | 'companion' | 'claimed' | 'aboard' | 'off';
+export type Seat = 'empty' | 'her' | 'companion' | 'claimed' | 'aboard' | 'off';
 /** One car on the loop: its model (`buildCar`), where it is, and who is in it. */
-interface Car {
+export interface Car {
   readonly index: number;
   readonly body: Group;
   /** The seat: +Z along the direction of travel, like every model in the park. */
@@ -232,6 +235,8 @@ export class Coaster implements GameSystem {
     onPlatform: () => this.herOnTheDeck(),
     tryBoard: () => this.tryBoard(),
   };
+  /** The crowd's children on the ride, from the foot of its stairs back to it — null with no station. */
+  private riders: CruiserRiders | null = null;
   /** Where the ride's eye sits in a seat, for moving it to whichever car she boards. */
   private eyeOffset: { readonly x: number; readonly y: number; readonly z: number } = EYE;
   /** Kept so `buildTrack`'s pylon search can ask each real, already-built
@@ -314,6 +319,16 @@ export class Coaster implements GameSystem {
       this.stopDistance = this.stationPose.at;
       this.stationFrame = new StationFrame(this.stationPose.x, this.stationBase(), this.stationPose.z);
       this.group.add(buildCruiserStation(physics, this.route, this.stationPose));
+      // The crowd's riders, up its stairs and back down them (Jim, 17 Dec 2026).
+      this.riders = new CruiserRiders({
+        floorAt: (x, z, into) => this.stationFloor(x, z, into),
+        toStation: (world) => this.toStation(world),
+        stationCar: () => this.stationCar(),
+        seatAt: (car, seat, into) => this.seatAt(car, seat, into),
+        mayClaim: (car, seat) => this.mayClaim(car, seat),
+        herFeet: () => (this.player && !this.player.riding ? this.player.position : null),
+      });
+      setCruiserService(this.riders);
     }
 
     this.buildTrack(physics);
@@ -611,6 +626,56 @@ export class Coaster implements GameSystem {
     return true;
   }
 
+  /**
+   * **Carries the crowd's riders** — up the stairs, into a seat, round and back
+   * down (`cruiserRiders.ts`). Once a frame after {@link update} (so she has
+   * had first go at a car that came in) and before the crowd's own update,
+   * which commits each child's pose: the train's order, for the same reason.
+   */
+  carryRiders(characters: readonly NpcCharacter[], dt: number): void {
+    this.riders?.carry(characters, dt);
+  }
+
+  /** The children the ride has, by what each is doing — for instruments. */
+  riderPhases(): readonly string[] {
+    return this.riders?.phases() ?? [];
+  }
+
+  /**
+   * **May a child of the crowd take this seat?** An empty one in the car
+   * standing in the station — but never while she is waiting on the deck:
+   * *"npcs or the player get the next car"*, and the one that comes in while
+   * she is there is hers. A car she is in is hers and her companion's.
+   */
+  private mayClaim(car: Car, seat: number): boolean {
+    if (car.phase !== 'station' || car === this.herCar || car.seats[seat] !== 'empty') return false;
+    return !(this.platformWait?.waiting ?? false);
+  }
+
+  /** Where a rider's feet go in a seat of a car: down into it along the car's own up, as hers do. */
+  private seatAt(car: Car, seat: number, into: Vector3): Vector3 {
+    car.body.updateMatrixWorld();
+    return car.body.localToWorld(into.set(0, CART_SEAT_HEIGHT - RIDER_DROP, SEAT_Z[seat] ?? 0));
+  }
+
+  /** The station's floor at a point of its own frame, as drawn: ground, tread, landing or deck. */
+  private stationFloor(x: number, z: number, into: Vector3): Vector3 {
+    const pose = this.stationPose;
+    const frame = this.stationFrame;
+    if (!pose || !frame) return into.set(x, 0, z);
+    const flat = stationToWorld(pose, x, z, { x: 0, z: 0 });
+    return frame.drawn({ x: flat.x, y: this.stationBase() + stationFloorAt(x, z), z: flat.z }, into);
+  }
+
+  /** A world point in the station's own frame. */
+  private toStation(world: Vector3): { readonly x: number; readonly z: number } {
+    const pose = this.stationPose;
+    const frame = this.stationFrame;
+    if (!pose || !frame) return { x: world.x, z: world.z };
+    const flat = frame.flat(world, this.flatAt);
+    return stationFromWorld(pose, flat.x, flat.z, { x: 0, z: 0 });
+  }
+
   /** The car standing in the station, if one is. */
   private stationCar(): Car | null {
     return this.cars.find((car) => car.phase === 'station') ?? null;
@@ -750,9 +815,9 @@ export class Coaster implements GameSystem {
       if (seat === 'claimed' && car.dwell - car.claimedAt[i]! >= BOARD_TIMEOUT) car.seats[i] = 'empty';
     }
     if (this.gapAhead(car) < DISPATCH_GAP) return false;
-    if (car.seats.includes('off')) return false;
+    if (car.seats.includes('off') || car.seats.includes('claimed')) return false;
     if (car === this.herCar) return true;
-    return car.dwell >= STATION_DWELL && this.sinceDispatch >= this.headway && !car.seats.includes('claimed');
+    return car.dwell >= STATION_DWELL && this.sinceDispatch >= this.headway;
   }
 
   /** Off it goes, up the chain. A seat given to a child who never reached it is nobody's. */
@@ -1047,6 +1112,10 @@ export class Coaster implements GameSystem {
   dispose(): void {
     this.rideView?.dispose();
     this.platformWait?.dispose();
+    if (this.riders) {
+      this.riders.dispose();
+      setCruiserService(null);
+    }
   }
 }
 

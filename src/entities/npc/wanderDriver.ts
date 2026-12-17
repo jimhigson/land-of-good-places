@@ -13,6 +13,7 @@ import type { Activity, ActivityBudget, ActivityHold, ActivityHost, Rejoin } fro
 import { TreeClimb, type ClimbPhase, type ClimberBudget } from './activities/treeClimb';
 import { BusArrival } from './activities/busArrival';
 import { TrainTrip } from './activities/trainTrip';
+import { CruiserTrip } from './activities/cruiserTrip';
 import { ChatToPlayer } from './activities/chatToPlayer';
 import { FacePaintVisit } from './activities/facePaintVisit';
 // Chatting: the budget is handed to every driver by `NpcSystem`; the state
@@ -125,6 +126,8 @@ export interface WanderOptions {
    * than most of the park at once — issue #350. See `TrainTrip`'s own note.
    */
   readonly riderBudget?: ActivityBudget;
+  /** Shared across every child, so the Sky Cruiser has a few riders at a time, not the park (`CruiserTrip`). */
+  readonly cruiserBudget?: ActivityBudget;
   /** Shared across every child, so standing still draws one or two chatters, not a mob. */
   readonly chatBudget?: ChatBudget;
   /**
@@ -151,6 +154,7 @@ export class WanderDriver implements CharacterDriver, ActivityHost {
   private readonly activities: readonly Activity[];
   private readonly climb: TreeClimb;
   private readonly train: TrainTrip;
+  private readonly cruiser: CruiserTrip;
   private readonly bus: BusArrival;
   private readonly chat: ChatToPlayer;
   private readonly paint: FacePaintVisit;
@@ -195,6 +199,8 @@ export class WanderDriver implements CharacterDriver, ActivityHost {
     // The trip draws nothing from the stream until the first time it wonders
     // about the train, so it can be built anywhere in here.
     this.train = new TrainTrip(options.riderBudget);
+    // Draws nothing until she is near the Sky Cruiser's stairs, so it too can be built anywhere in here.
+    this.cruiser = new CruiserTrip(options.cruiserBudget);
     // Stagger the first decision so the whole park does not set off in step.
     // The first destination is chosen on the first frame the child is actually
     // steered, rather than here: choosing needs a position, to know which space
@@ -216,7 +222,7 @@ export class WanderDriver implements CharacterDriver, ActivityHost {
     // park yet, and every other activity here assumes a child who is standing
     // in it. Being ahead of the climb is not a priority judgement so much as
     // the observation that you cannot climb a tree from a moving vehicle.
-    this.activities = [this.bus, this.climb, this.chat, this.train, this.paint];
+    this.activities = [this.bus, this.climb, this.chat, this.train, this.cruiser, this.paint];
   }
 
   /** What this child is walking to, by name — for debugging and for checks. */
@@ -344,6 +350,11 @@ export class WanderDriver implements CharacterDriver, ActivityHost {
    *  see the structural `TrainPassenger` type in `world/train/service.ts`. */
   get trainSeat(): number | null {
     return this.train.trainSeat;
+  }
+
+  /** Her Sky Cruiser ticket while the ride has her. `Coaster` reads this every frame — see `CruiserPassenger` in `world/coaster/cruiserService.ts`. */
+  get cruiserTicket(): number | null {
+    return this.cruiser.cruiserTicket;
   }
 
   /** Standing at a place to wait for the train — see the structural `GroundHolder` in `driver.ts`. */

@@ -957,6 +957,8 @@ export class World implements GameSystem {
       this.ferrisWheel.update(context);
     }
     if (crowdLive) this.train.carryPassengers(this.npcs.riders);
+    // The Sky Cruiser's riders likewise, after its cars have moved and she has had first go at one.
+    if (parkDrawn) this.coaster.carryRiders(this.npcs.riders, context.dt);
 
     // The arrival runs **before** the children, for exactly the reason the
     // train does: it writes the position of eleven of them, and their own

@@ -76,6 +76,13 @@ export const MAX_CONCURRENT_CLIMBERS = 3;
 export const MAX_CONCURRENT_RIDERS = 4;
 
 /**
+ * **Children on the Sky Cruiser at once** — on its stairs, waiting on its deck
+ * or riding. Six keeps two or three of its four cars carrying somebody while
+ * its deck (room for four to wait) never fills up with the crowd.
+ */
+export const MAX_CONCURRENT_CRUISER_RIDERS = 6;
+
+/**
  * How long a child stays in the castle when the player is not in there with
  * them — issue #362.
  *
@@ -751,6 +758,7 @@ export class NpcSystem implements GameSystem {
     const spawnNodes = this.graph.spawnNodes();
     const climberBudget: ClimberBudget = { active: 0, max: MAX_CONCURRENT_CLIMBERS };
     const riderBudget: ActivityBudget = { active: 0, max: MAX_CONCURRENT_RIDERS };
+    const cruiserBudget: ActivityBudget = { active: 0, max: MAX_CONCURRENT_CRUISER_RIDERS };
 
     for (let i = 0; i < NPC_COUNT; i += 1) {
       const node = spawnNodes[Math.floor((i / NPC_COUNT) * spawnNodes.length)];
@@ -816,6 +824,7 @@ export class NpcSystem implements GameSystem {
         climbableTrees,
         climberBudget,
         riderBudget,
+        cruiserBudget,
         chatBudget: this.chatBudget,
         arrivesByBus: i < this.arrivingByBus,
       });
