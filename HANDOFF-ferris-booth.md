@@ -142,9 +142,25 @@ end, 'posts +x-z'), green after (0/2156) on probe14-b.json.
 Scripts: scratchpad run-inv.zsh <seed> <park.json> <pattern> <log> (under
 check.lock, installs the park only for the run).
 
-Running: solve14.zsh again (PID 61435, logs solve3-14.log, inv-14-b.log).
+SEED 14 ACCEPTED at restart 0 (495f59718, 143 measures). Kiosk (-49.48,-5.13),
+served (-47.81,-4.87); floor 0.00; 0/2156 pierced; walk 1.68 m; paving 21/21 of
+the window, 2.15 m of the mouth; serving spot on paving. Screenshots + link
+`http://127.0.0.1:5977/spawn?pos=-43.4,-5.5&facing=261&seed=14` sent to the
+coordinator; vite :5977 left running (pnpm 93341, node 93354). PR body updated.
+568be5763: flat-primitives fix (upAt / INDOOR_UP in kioskProp).
 
-NEXT: commit the accepted seed's parks/<n>.json + manifest; run that seed's
-invariants (ferris kiosk clause 4 + stall invariant); screenshot + 5977 link
-pinned to that seed to coordinator; check + test:procgen; PR body (draft in
-scratch pr-body.md, needs Path section + SOLVE_NOTE).
+check (on 568be5763) stopped at check:collider-fit, two findings:
+- NEW top|ferris kiosk 0.127 m (seed 15; 0.124 on 4 and 14): the box round the
+  walls topped out under the eave. FIX aafcf19dc: one HULL round plinth, walls,
+  posts, ledge, eave and roof. Re-measured: top -0.007 m (seeds 14, 15),
+  sides <= 0.025 m.
+- WORSE top|railway bridge 1.430 m (seed 4, footbridge at (-38, 18)): only on
+  this branch's own seed-4 park (da273fe5a, stale now). Same code with main's
+  park-4 recording: 0.000 m. FIX fe3366e25: parks/4.json + its manifest line
+  back to main's. Only seed 14 is re-solved on this branch.
+
+test:procgen on 568be5763: rc=1, 58 failures, all on the 15 stale seeds; seed
+14 clean.
+
+Running: validate:parks seed 14 (--fresh, solve lock) and full check (check
+lock), logs validate14.log, check3.log in the scratchpad.
