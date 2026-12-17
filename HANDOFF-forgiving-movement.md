@@ -25,7 +25,8 @@ cylinder with low friction".
 ## Before/after (seed 5)
 see PR body. Before measured on an origin/main worktree with the same probe.
 
-## Next
-- targeted checks (tsc, typecheck:test, solids*, exits, park, wall-tunnelling, hotel,
-  doorframes, walk-*, hop-clearance, radial-hop, deck-fallthrough, tap-dash...)
-- PR, preview, headless screenshot at /spawn?pos=-21.67,-40.17&facing=1&seed=5
+## State
+- PR #942 open. tsc, typecheck:test, light static checks green; vitest lazy+collision green.
+- Heavy checks queued under the shared lockf (runner script in scratchpad fm/run-checks.sh).
+- Local /spawn?pos=-21.67,-40.17&facing=1&seed=5 lands in the ball pit facing the mouth.
+- Left: heavy check results; preview screenshot; report to Overseer.
