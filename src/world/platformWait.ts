@@ -58,7 +58,9 @@ export class PlatformWait {
   constructor(id: string, text: string, camera: IsoCamera) {
     this.text = text;
     this.camera = camera;
-    this.label = new SpeechBubble({ id: `platform-wait:${id}`, item: 'player', kind: 'speech' });
+    // Over the scenery: she waits under the platform's canopy, which stands
+    // nearer the camera than the bubble and cut it to "Waitin… tr…" (LABELS.md).
+    this.label = new SpeechBubble({ id: `platform-wait:${id}`, item: 'player', kind: 'speech' }, undefined, { overScenery: true });
   }
 
   /** True while she is waiting on a platform for the ride. */
