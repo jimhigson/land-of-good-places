@@ -110,3 +110,27 @@ a 'ride it' option. Same for rail race if it has one."* (posted on #932)
 - Left alone: `src/ui/parkMapArt.ts` `railRacer: drawCoaster` (map is off
   limits — the icon simply has no stall to draw now); `parkWarp.ts` 225.
 
+### Seed 0 re-solve, 17 Dec afternoon
+
+- Restart 4 (67460e544, still in parks/0.json) fails ONE invariant: "the Rail
+  Race camera frames the ride as its rig promises" (17.8 m ahead vs 20.25;
+  portrait 23.3 vs 26.9). The arch is at the station's bearing and landed on
+  a hairpin. Park acceptance does not ask this (#895); main's precedent (#909)
+  is to re-solve the park. Worth a planner refusal later (station plot on a
+  hairpin) — not done.
+- Restart 5 failed the station's no-intruders clause: a fairy pole inside the
+  tower. Cause: the path now runs into the station plot (to the stair foot),
+  and poles had no plot rule. Fixed in 1c87682da (poles keep out of the
+  station plot). Chain restarted at that sha: `seed0e-chain.sh`, log
+  `chain0e.log`, gate = all 18 Rail Race invariants via `rrs-probe.mts`.
+- check:exits on restart 4: exit 0; Rail Race ridden to its end (189 s game)
+  and set down on the platform cleanly.
+- Browser (restart 4, 127.0.0.1:7493): foot shows no chip and E does nothing;
+  real-physics climb reaches the platform (8.39 m); chip "The Rail Race!" in
+  reach; E → riding, level select. Race-to-end not seen in the browser:
+  swiftshader frames are capped (MAX_FRAME_DELTA), game time runs slow.
+- **Parks 1–15 are all rejected by CI** ("no entry 'railRaceStation' in the
+  manifest"): every park must re-solve for this branch's new plot. Not done —
+  the Sky Cruiser booth removal will change the layout again, so one re-solve
+  of all 16 after both is cheaper. Needs the coordinator's call.
+
