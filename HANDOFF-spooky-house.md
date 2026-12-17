@@ -65,7 +65,13 @@ glowing windows, brown boarded door, white ghost with ink eyes.
 - Gate (coordinator, 17 Dec): targeted local checks only, CI is the full gate.
   All exit 0: tsc --noEmit, typecheck:test, check:assets, check:stall-shape,
   check:boot-chunk, check:park-map, vitest seed-4 (133 tests). Reported.
-- Observation, not acted on: the paving spur ends at the doormat, ~2 m of
-  lawn short of the drawn door (top-down shot s4-top.png).
+- Path to the door (coordinator follow-up, 17 Dec): `doorAprons()` in
+  `src/world/pathGraph.ts` now draws aprons for stalls with a manifest `door`
+  (only this house). First validation REJECTED it: apron under the hood and
+  ghost outside the door allowance. Fix: `SPOOKY_HOUSE_PORCH_FRONT` (4.1) is
+  `pavedTo`; hood placed from it; ghost scale 1.2, moved to x 2.75 (build
+  asserts it stays SPUR_PAVED_REACH + 0.15 off the door's axis; proved red).
+  Seed 4 re-validating / re-solving under park-solve.lock (log
+  scratchpad/park4-porch.log). Top-down: spooky-shots/s4-top-apron.png.
 - Scratch render of the model: workbench render script in the agent scratchpad
   (not committed).

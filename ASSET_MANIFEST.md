@@ -1067,14 +1067,16 @@ ghost floating by the door.
 
 - **One owner for the shared numbers**: `src/world/spookyHouse/dimensions.ts`,
   a leaf of literals the build reads with `ts_const` and asserts against the
-  emitted vertices (plan reach 5.18 of 5.2 m; at child height inside the walls
-  plus 0.3 m; ridge; the ghost floats from 2.64 m, over her head). The game
+  emitted vertices (plan reach 5.15 of 5.2 m; at child height inside the walls
+  plus 0.3 m; ridge; the ghost floats from 2.64 m, over her head, and 2.09 m
+  beside the door's axis, clear of its paving; nothing else reaches past the
+  porch, `SPOOKY_HOUSE_PORCH_FRONT`, which the door is paved to). The game
   derives the house's ground claim (`boothFootprint.ts`), its plot, its doormat
   and its stand point (`spookyHouse/layout.ts`, `parkManifest.ts`,
   `stallPlacement.ts`) from the same numbers; the doormat and the stand are one.
 - **Colours**: `art/models/spookyHouse.ts`, one row per node; shape-only
   `.glb`, no UVs. New `PALETTE.spookyPurple*` and `spookyWindow`.
-- **Solid as drawn**: walls, window trim and door are boxes; roof, roof trim,
-  hood, chimney and ghost hulls, all owned by `'booth'` (`minigames/stalls.ts`).
+- **Solid as drawn**: the door is a box; walls, window trim, roof, roof trim,
+  hood, chimney and ghost are hulls, all owned by `'booth'` (`minigames/stalls.ts`).
 - Only the outside changed: it is still the `spookyHouse` stall, and pressing
   at its door drops the curtain on the same mini-game.
