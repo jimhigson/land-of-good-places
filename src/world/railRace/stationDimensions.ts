@@ -81,12 +81,16 @@ export const STATION_PLATFORM_WIDTH = 3.8;
  * the tower so this line comes down on the park's edge line, over the wall
  * (`railRace/station.ts`). The platform's legs stand in the wall here.
  *
- * 9 m rather than the 8.2 the tower and the wall's lane need: a plan metre at
- * the park's rim is a little less than a metre of the planet, so the tower
- * stands up to a metre nearer the wall than this, and its plot has to allow
- * for that and still keep `BOUNDARY_CLEARANCE` (`railRace/stationPlot.ts`).
+ * 10.5 m: the tower's plot is the circle round its corners
+ * (`railRace/stationPlot.ts`), and that circle has to keep
+ * `BOUNDARY_CLEARANCE` (2.5 m) from the edge with the tower slid up to a
+ * metre nearer the wall than this (a plan metre at the park's rim is a little
+ * less than a metre of the planet). With the stairs doubled in width (17 Dec
+ * 2026) the circle is 6.7 m round, so the band it may stand in is 2.74-3.24 m
+ * from the edge; at the 9 m this was before, it was 1.48-1.98 m, and no
+ * layout could place the station at all.
  */
-export const STATION_EDGE_REACH = 9.0;
+export const STATION_EDGE_REACH = 10.5;
 
 /**
  * **How far the platform runs past the edge line, out to the ride**, metres,
