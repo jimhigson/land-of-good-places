@@ -254,3 +254,22 @@ Design:
 - Open: PlatformWait's bubble is cut by the station roof (needs
   `{ overScenery: true }` in platformWait.ts — routed via main to its owner).
   #938 car swap when it lands (buildCar + CART_ROWS for SEAT_Z).
+
+## Stairs as ramps (Jim, 17 Dec: "walking up stairs is slow and awkward")
+- `src/physics/stairRamp.ts` brought in UNCHANGED from feat/rail-race-station (owner: Rail
+  Race agent; route changes via main). `stationBuild.ts`: `cs-stairs` left out of the mesh
+  solid; one `stairRampCollider` hull per flight (treads from `stationFloorAt`, down to the
+  drawn stairs' buried bottom, -1 m), the landing a flat hull; `{ warped: true }` when bent.
+  Upper ramp's top is the deck's DRAWN nose (`deckNose`, unwarped cs-deck vertices, +8 cm
+  over the top step) — ending at FLIGHTS_Z0 left a 3 cm lip (probed).
+- Instrument `scratch/climb-time.mts` (LGP_SEED=5; PROBE=1 surface under the walk lines,
+  TRACE=1 per frame). MUST work in the station's own frame (`c.stationFrame.flat` +
+  `stationFromWorld`): raw world y is skewed by the station's lean (~7°), it read the foot
+  0.37 m under the base when it is +0.03. MUST stub `c.tryBoard = () => false`: a car in
+  the station seats her at z~3.4 mid-stairs and the clock stops on the teleport.
+- First "before" run was invalid: it queued on the lock and loaded the ramp code.
+  Honest numbers (pre-ramp worktree at ec1cd9718 vs ramps): before 1.28 s, after 1.33 s.
+  Treads were bumpy not slow: the step-up pops her ~5 cm forward every tread (10.5 m/s
+  frames vs 7.35 walk, rise 3.3/5.6/6.1 jitter). Ramp: constant 7.37 m/s, rise 4.38 m/s.
+- `scratch/under-flight.mts`: marches from every side + under the deck; CONTROL removes the
+  ramp/landing colliders and must get under.
