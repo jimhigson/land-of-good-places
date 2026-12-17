@@ -15,11 +15,20 @@ up next to it, not a few meters away".
   counter looks INTO the wheel, so the head-on path lead would run under it;
   the search backs off to ~5 m from the feet (only ~1.4 m closer than before).
 
+## Done since
+- Invariant `theFerrisKioskStandsBesideTheWheel` in test/procgen/invariants.ts
+  (b3ad96202). Seed 5: 1.61 m from the wheel, walk 2.22 m clear. Control
+  (kiosk forced onto the deck mouth): red, -0.66 m / -1.57 m.
+- `build:parks -- --from-recorded` (a4b5eb6e1): try each seed's manifest
+  restart first; only a seed rejected there is searched from restart 0.
+  Coordinator's order: keep the recorded restarts, don't hand Jim 16 new parks.
+- Stale comments fixed (60f4f6c4d).
+
 ## In progress
-- `LGP_SOLVE_ALL=1 LGP_LANES=4 LGP_RESTART_LANES=3 pnpm run build:parks -- --force`
-  (every park's recorded stall claims + path graph depend on the kiosk spot).
-  DO NOT edit source in this worktree while it runs: attempts are fresh
-  processes that read the tree.
-- Then: add invariant (kiosk clear of the wheel's low drawn parts by
-  WALKABLE_GAP; announce kiosk->mouth distance per seed), `pnpm run check`,
-  `pnpm run test:procgen`, commit parks/, PR, preview + screenshot.
+- `LGP_SOLVE_ALL=1 LGP_LANES=4 LGP_RESTART_LANES=2 pnpm run build:parks -- --force --from-recorded`
+  (node PID 37685, log scratchpad/ferris-booth/build-parks-recorded.log).
+  DO NOT edit src/, procgen/, scripts/ or test/procgen/ while it runs.
+  Recorded restarts: 0:4 1:5 2:16 3:2 4:0 5:7 6:4 7:4 8:1 9:1 10:4 11:2 12:8 13:3 14:0 15:32.
+  The earlier from-0 run rejected seed 3 at restart 2 (poi.stranded).
+- Then: commit parks/, `pnpm run check`, `pnpm run test:procgen`, PR,
+  preview + `/spawn` screenshot. Report which seeds needed a fresh search.
