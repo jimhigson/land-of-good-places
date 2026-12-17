@@ -4943,6 +4943,9 @@ const duckBarsSlowYouWhereTheyStand: Invariant = (facts) => {
  *   platform exactly as `RailRace.arrive()` hands it, leaves her feet on the
  *   deck (within {@link PROMPT_ON_DECK} of its height) and within the prompt's
  *   own stand radius in plan, so the prompt is offered again where she lands.
+ * - **A tap walks her to the foot of the stairs**: the zone's stand is the
+ *   ride's exit node on the lawn (the walk lattice cannot climb the station),
+ *   and `check:park` routes to it from the gate.
  *
  * (It replaces "the rail-race stall's doormat is standable and reachable":
  * the stall is gone. Walking to the foot of the stairs is the station
@@ -4989,9 +4992,16 @@ const railRacePromptIsOnThePlatform: Invariant = (facts) => {
         `within ${ZONE_HEIGHT_TOLERANCE} m she would be offered it without climbing`,
     );
   }
+  const exit = facts.exits.find((node) => node.id === 'exit-railRace');
+  if (!exit || Math.hypot(zone.standX - exit.x, zone.standZ - exit.z) > 0.01) {
+    complaints.push(
+      `a tap on the Rail Race prompt walks her to (${zone.standX.toFixed(1)}, ${zone.standZ.toFixed(1)}), ` +
+        `not the foot of the stairs ${exit ? `at (${exit.x.toFixed(1)}, ${exit.z.toFixed(1)})` : "(the park has no 'exit-railRace' node)"}`,
+    );
+  }
   const { platform } = facts.world.railRace;
   const put = facts.putDownPlayer({ x: platform.x, y: platform.y, z: platform.z, facing: platform.facing });
-  const off = Math.hypot(put.x - zone.standX, put.z - zone.standZ);
+  const off = Math.hypot(put.x - (zone.reachX ?? zone.standX), put.z - (zone.reachZ ?? zone.standZ));
   if (Math.abs(put.floor - zone.y) > PROMPT_ON_DECK || off > (zone.standRadius ?? Infinity)) {
     complaints.push(
       `after a race she is set down at (${put.x.toFixed(1)}, ${put.floor.toFixed(2)}, ${put.z.toFixed(1)}), ` +

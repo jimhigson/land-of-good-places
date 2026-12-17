@@ -7,6 +7,7 @@ import type { CompanionSeat, Player, RideHolder } from '../../entities/Player';
 import { createKid, type KidHandle } from '../../art/models/kid';
 import { createConfetti, type Confetti } from '../../minigames/railRacer/confetti';
 import { gameStore } from '../../state';
+import { terrainHeight } from '../terrain';
 import { discoverSecret } from '../../state/secrets';
 import type { Physics } from '../../physics/Physics';
 import { createRailRaceExitCrowd, type RailRaceExitCrowd } from './exitCrowd';
@@ -686,12 +687,19 @@ export class RailRace implements GameSystem {
    * option."* One zone, at the platform's deck: she has to have climbed to be
    * offered it, because `Selection` counts a zone as stood at only within
    * `ZONE_HEIGHT_TOLERANCE` of its height, and {@link PLATFORM_STAND_RADIUS}
-   * keeps it to the platform and the bridge's last stride. Offered only while
-   * the ride is waiting for her.
+   * round the platform (`reachX/reachZ`) keeps it to the platform and the
+   * bridge's last stride. Offered only while the ride is waiting for her.
+   *
+   * Its stand — where a tap on the station, or on the map, walks her — is
+   * the foot of the stairs (the ride's exit node), on the lawn: the walk
+   * lattice cannot climb a stair that doubles back over itself, and she
+   * climbs it herself.
    */
   interactZones(): InteractZone[] {
     if (this.riding || this.phase !== 'waiting') return [];
     const { x, y, z } = this.platform;
+    const footX = RAIL_RACE_PLAN.exitX;
+    const footZ = RAIL_RACE_PLAN.exitZ;
     return [
       pressZone(
         {
@@ -701,8 +709,11 @@ export class RailRace implements GameSystem {
           y,
           z,
           pickRadius: PLATFORM_STAND_RADIUS,
-          standX: x,
-          standZ: z,
+          standX: footX,
+          standY: terrainHeight(footX, footZ),
+          standZ: footZ,
+          reachX: x,
+          reachZ: z,
           standRadius: PLATFORM_STAND_RADIUS,
           // The whole station lights up in rainbow (GAME_DESIGN.md's HIGHLIGHT RULE).
           highlight: highlightObject(this.station),

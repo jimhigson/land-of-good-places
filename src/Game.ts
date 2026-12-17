@@ -25,7 +25,7 @@ import { arrivalOwnsTheSpawn } from './world/entrance/arrivalSpawn';
 import { ARRIVAL_BEATS, arrivalShot, isArrivalBeat } from './world/entrance/ArrivalSequence';
 import { Highlights } from './world/Highlights';
 import { Selection } from './world/Selection';
-import { pickInteractZone, PRIMARY_ACTION, type InteractZone } from './world/interact';
+import { pickInteractZone, PRIMARY_ACTION, standYOf, type InteractZone } from './world/interact';
 import { InteractRouter, type InteractClaim } from './world/InteractRouter';
 import type { InteriorControls } from './world/building';
 import { GARDEN_FLOOR, LOBBY, OCEAN_FLOOR } from './world/hotel/layout';
@@ -1603,7 +1603,7 @@ export class Game {
       const actions = zone.actions?.() ?? [];
       const primary = actions.find((action) => action.id === PRIMARY_ACTION) ?? actions[0];
       if (primary) this.selection.commitZone(zone, primary);
-      else this.tapNavigator.navigateTo(zone.standX, zone.y, zone.standZ);
+      else this.tapNavigator.navigateTo(zone.standX, standYOf(zone), zone.standZ);
     };
   }
 

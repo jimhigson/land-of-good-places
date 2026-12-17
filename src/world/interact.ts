@@ -39,6 +39,14 @@ export interface InteractZone {
   /** Where the character should end up. Often, but not always, the thing itself. */
   readonly standX: number;
   readonly standZ: number;
+  /**
+   * The height of the stand, when it is not the zone's own {@link y}. The
+   * Rail Race's prompt is on its station's platform, 8.6 m up, and a tap walks
+   * her to the foot of its stairs on the lawn — the walk lattice keeps one
+   * floor a cell, so it cannot climb a stair that doubles back over itself,
+   * and she climbs it herself. See {@link standYOf}.
+   */
+  readonly standY?: number;
 
   /**
    * What a child can do to this thing **right now** — one chip each, over the
@@ -147,6 +155,11 @@ export function standRadiusOf(zone: InteractZone): number {
  * `reachX/reachZ` if it has them, else its stand: the one owner of "is she
  * standing at it", against {@link standRadiusOf}.
  */
+/** The height a tap walks her to: {@link InteractZone.standY}, else the zone's own. */
+export function standYOf(zone: InteractZone): number {
+  return zone.standY ?? zone.y;
+}
+
 export function reachDistance(zone: InteractZone, x: number, z: number): number {
   return Math.hypot(x - (zone.reachX ?? zone.standX), z - (zone.reachZ ?? zone.standZ));
 }

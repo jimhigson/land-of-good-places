@@ -7,6 +7,7 @@ import {
   PRIMARY_ACTION,
   reachDistance,
   standRadiusOf,
+  standYOf,
   ZONE_HEIGHT_TOLERANCE,
   type InteractZone,
   type ZoneAction,
@@ -289,7 +290,7 @@ export class Selection implements GameSystem {
     }
 
     this.pending = { zoneId: zone.id, actionId: action.id, age: 0 };
-    this.deps.walkTo(zone.standX, zone.y, zone.standZ);
+    this.deps.walkTo(zone.standX, standYOf(zone), zone.standZ);
   }
 
   update(context: FrameContext): void {
