@@ -6,6 +6,7 @@ import {
   STATION_FOOT,
   STATION_POSTS,
   UPPER_FLIGHT_X0,
+  stationFromWorld,
   stationPoseAt,
   stationToWorld,
   type CruiserStationPose,
@@ -137,7 +138,7 @@ function refusal(
     if (world.onPath(spot.x, spot.z, STATION_POST_RADIUS)) return 'a post on a path';
   }
   // The booth's counter must still have somewhere to stand.
-  const stand = toLocal(pose, stall.standX, stall.standZ);
+  const stand = stationFromWorld(pose, stall.standX, stall.standZ, { x: 0, z: 0 });
   for (const area of STATION_AREAS) {
     const margin = world.kidRadius + 0.3;
     if (stand.x > area.x0 - margin && stand.x < area.x1 + margin && stand.z > area.z0 - margin && stand.z < area.z1 + margin) {
@@ -153,7 +154,7 @@ function refusal(
     const x = stall.standX + ((foot.x - stall.standX) * i) / samples;
     const z = stall.standZ + ((foot.z - stall.standZ) * i) / samples;
     if (!world.isClear(x, z, world.kidRadius * 0.6, world.kidHeight)) return `her walk to the stairs is blocked at (${x.toFixed(1)}, ${z.toFixed(1)})`;
-    const local = toLocal(pose, x, z);
+    const local = stationFromWorld(pose, x, z, { x: 0, z: 0 });
     const pad = world.kidRadius * 0.6;
     if (local.x > UPPER_FLIGHT_X0 - pad && local.x < LOWER_FLIGHT_X1 + pad && local.z > FLIGHTS_Z0 && local.z < LANDING_Z1 + pad) {
       return 'her walk to the stairs goes through the staircase';
@@ -163,15 +164,4 @@ function refusal(
     }
   }
   return null;
-}
-
-/** A flat-world point in the station's own frame. */
-function toLocal(pose: CruiserStationPose, x: number, z: number): { x: number; z: number } {
-  const dx = x - pose.x;
-  const dz = z - pose.z;
-  const c = Math.cos(pose.yaw);
-  const s = Math.sin(pose.yaw);
-  const lx = dx * c - dz * s;
-  const lz = dx * s + dz * c;
-  return { x: pose.mirrored ? -lx : lx, z: lz };
 }

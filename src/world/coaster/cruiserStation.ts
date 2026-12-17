@@ -183,6 +183,23 @@ export function stationToWorld(
   return into;
 }
 
+/** A flat-world point in the station's own frame — {@link stationToWorld}'s inverse. */
+export function stationFromWorld(
+  pose: CruiserStationPose,
+  x: number,
+  z: number,
+  into: { x: number; z: number },
+): { x: number; z: number } {
+  const dx = x - pose.x;
+  const dz = z - pose.z;
+  const c = Math.cos(pose.yaw);
+  const s = Math.sin(pose.yaw);
+  const lx = dx * c - dz * s;
+  into.x = pose.mirrored ? -lx : lx;
+  into.z = dx * s + dz * c;
+  return into;
+}
+
 /**
  * **A pose for the station beside the track at `at`**, its staircase towards
  * `end` (+1 the way the cart travels, −1 back) on `side` (+1 the track's left
