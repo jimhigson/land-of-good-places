@@ -3,6 +3,9 @@ import {
   STATION_CART_GAP,
   STATION_FLIGHT_WIDTH,
   STATION_FOOT_APPROACH,
+  STATION_GATE_GAP,
+  STATION_GATE_HINGE_IN,
+  STATION_GATE_SET_BACK,
   STATION_HEIGHT,
   STATION_LANDING_DEPTH,
   STATION_PLATFORM_HALF_LENGTH,
@@ -23,6 +26,13 @@ import { BUILDING_STEP_UP } from '../../core/constants';
  * the drawn station (`CruiserStation.ts`) and the boarding walk read one
  * geometry. The numbers are `cruiserStationDimensions.ts`'s; the station's own
  * frame is described there.
+ *
+ * Two platforms, one each side of the track (Jim, 17 Dec 2026): the **entry**
+ * on +X, where she and the crowd climb up and board, and the **exit** on −X,
+ * where every ride ends and a one-way gate lets riders out to its own stairs.
+ * Both staircases are the same switchback, off the +Z end of their platform;
+ * a platform's shape is its side and its far edge ({@link PLATFORM_OUTER_X}),
+ * and everything here is written once for a side and mirrored for the other.
  */
 
 /** A decided station: a built decision (`built.cruiserStation`) in a park file. */
@@ -42,17 +52,19 @@ export interface CruiserStationPose {
   readonly mirrored: boolean;
 }
 
+/** The two platforms: where she gets on, and where she gets off. */
+export type StationSide = 'entry' | 'exit';
+export const STATION_SIDES: readonly StationSide[] = ['entry', 'exit'];
+/** Which way across the track a side is: the entry on +X, the exit on −X. */
+export const SIDE_SIGN: Readonly<Record<StationSide, 1 | -1>> = { entry: 1, exit: -1 };
+
 /** One riser: the deck's height shared evenly by every step. */
 export const STATION_RISER = STATION_HEIGHT / STATION_STAIR_RISERS;
 /** Risers in each of the two flights. */
 export const FLIGHT_RISERS = STATION_STAIR_RISERS / 2;
 /** How far one flight runs along the track: its treads, the last riser landing on what it climbs to. */
 export const FLIGHT_RUN = (FLIGHT_RISERS - 1) * STATION_STAIR_TREAD;
-/** The upper flight's inner edge (it runs beside the lower flight, under the deck's far half). */
-export const UPPER_FLIGHT_X0 = STATION_PLATFORM_OUTER_X - STATION_FLIGHT_WIDTH;
-/** The lower flight's outer edge. */
-export const LOWER_FLIGHT_X1 = STATION_PLATFORM_OUTER_X + STATION_FLIGHT_WIDTH;
-/** Where both flights start along the track: the deck's end. */
+/** Where both flights start along the track: the platform's end. */
 export const FLIGHTS_Z0 = STATION_PLATFORM_HALF_LENGTH;
 /** Where both flights meet the landing. */
 export const FLIGHTS_Z1 = FLIGHTS_Z0 + FLIGHT_RUN;
@@ -61,27 +73,56 @@ export const LANDING_Z1 = FLIGHTS_Z1 + STATION_LANDING_DEPTH;
 /** The landing's height: half way up. */
 export const LANDING_Y = FLIGHT_RISERS * STATION_RISER;
 
-/** The middle of each flight across. */
-const LOWER_MID_X = STATION_PLATFORM_OUTER_X + STATION_FLIGHT_WIDTH / 2;
-const UPPER_MID_X = STATION_PLATFORM_OUTER_X - STATION_FLIGHT_WIDTH / 2;
+/** A staircase across the track, unsigned — the same on both sides: its upper flight under the platform's outer half, its lower beside it. */
+export interface Flights {
+  /** The upper flight's inner edge (the landing's too). */
+  readonly upperX0: number;
+  /** Between the two flights: the platform's outer edge. */
+  readonly between: number;
+  /** The lower flight's outer edge (the landing's too). */
+  readonly lowerX1: number;
+  /** The middle of each flight across: where a walk up or down it runs. */
+  readonly upperMid: number;
+  readonly lowerMid: number;
+}
+
+/** Each side's staircase, unsigned. */
+export const FLIGHTS: Flights = {
+  upperX0: STATION_PLATFORM_OUTER_X - STATION_FLIGHT_WIDTH,
+  between: STATION_PLATFORM_OUTER_X,
+  lowerX1: STATION_PLATFORM_OUTER_X + STATION_FLIGHT_WIDTH,
+  upperMid: STATION_PLATFORM_OUTER_X - STATION_FLIGHT_WIDTH / 2,
+  lowerMid: STATION_PLATFORM_OUTER_X + STATION_FLIGHT_WIDTH / 2,
+};
+/** The upper flight's inner edge (it runs beside the lower flight, under the platform's far half). */
+export const UPPER_FLIGHT_X0 = FLIGHTS.upperX0;
+/** The lower flight's outer edge. */
+export const LOWER_FLIGHT_X1 = FLIGHTS.lowerX1;
+
+/** Which side's ground a point of the station's frame is on, by which side of the track it is. */
+export function sideOf(x: number): StationSide {
+  return x >= 0 ? 'entry' : 'exit';
+}
 
 /**
- * **What she stands on at a point of the station's own frame**: the deck, a
- * step, the landing, or the ground (0). The one owner of the staircase's shape
- * for anything walking it; the drawn steps are built from the same numbers.
+ * **What she stands on at a point of the station's own frame**: a platform, a
+ * step, a landing, or the ground (0). The one owner of the staircases' shape
+ * for anything walking them; the drawn steps are built from the same numbers.
  */
 export function stationFloorAt(x: number, z: number): number {
-  if (x >= STATION_PLATFORM_INNER_X && x <= STATION_PLATFORM_OUTER_X && Math.abs(z) <= STATION_PLATFORM_HALF_LENGTH) {
+  const a = Math.abs(x);
+  const flights = FLIGHTS;
+  if (a >= STATION_PLATFORM_INNER_X && a <= flights.between && Math.abs(z) <= STATION_PLATFORM_HALF_LENGTH) {
     return STATION_HEIGHT;
   }
-  if (z >= FLIGHTS_Z1 && z <= LANDING_Z1 && x >= UPPER_FLIGHT_X0 && x <= LOWER_FLIGHT_X1) return LANDING_Y;
+  if (z >= FLIGHTS_Z1 && z <= LANDING_Z1 && a >= flights.upperX0 && a <= flights.lowerX1) return LANDING_Y;
   if (z >= FLIGHTS_Z0 && z < FLIGHTS_Z1) {
-    if (x >= STATION_PLATFORM_OUTER_X && x <= LOWER_FLIGHT_X1) {
+    if (a >= flights.between && a <= flights.lowerX1) {
       // Lower flight, climbing +Z: step k covers ((k−1)·tread, k·tread] past its foot.
       const k = Math.min(FLIGHT_RISERS - 1, Math.ceil((z - FLIGHTS_Z0) / STATION_STAIR_TREAD - 1e-9));
       return Math.max(1, k) * STATION_RISER;
     }
-    if (x >= UPPER_FLIGHT_X0 && x < STATION_PLATFORM_OUTER_X) {
+    if (a >= flights.upperX0 && a < flights.between) {
       // Upper flight, climbing −Z from the landing.
       const k = Math.min(FLIGHT_RISERS - 1, Math.ceil((FLIGHTS_Z1 - z) / STATION_STAIR_TREAD - 1e-9));
       return LANDING_Y + Math.max(1, k) * STATION_RISER;
@@ -96,42 +137,119 @@ export interface StationWaypoint {
   readonly z: number;
 }
 
+/** Mirrors a side's own (unsigned) points onto it. */
+function onSide(side: StationSide, points: readonly StationWaypoint[]): readonly StationWaypoint[] {
+  return points.map(({ x, z }) => ({ x: x * SIDE_SIGN[side], z }));
+}
+
 /**
- * **The way up**, in the station's own frame: from the foot of the lower
- * flight, up it, across the landing, up the upper flight and along the deck to
- * the cart's door. Heights come from {@link stationFloorAt} as she goes, so she
- * rises step by step rather than up a slope.
+ * **A staircase, from its foot to its head**, in the station's own frame: from
+ * the patch before the lower flight, up it, across the landing, and up the
+ * upper flight to the head of the stairs on the platform. Heights come from
+ * {@link stationFloorAt} as she goes, so she rises step by step rather than up
+ * a slope. Walked down, it is the same points the other way.
  */
-export const STATION_WAY_UP: readonly StationWaypoint[] = [
-  { x: LOWER_MID_X, z: FLIGHTS_Z0 - STATION_FOOT_APPROACH },
-  { x: LOWER_MID_X, z: FLIGHTS_Z0 },
-  { x: LOWER_MID_X, z: FLIGHTS_Z1 + STATION_LANDING_DEPTH / 2 },
-  { x: UPPER_MID_X, z: FLIGHTS_Z1 + STATION_LANDING_DEPTH / 2 },
-  { x: UPPER_MID_X, z: FLIGHTS_Z0 - 0.5 },
-  // The cart's door: the middle of the deck, across it. She is put down here
-  // off every ride, so her put-down body (`PLAYER_RADIUS`, 0.62 m) must stand
-  // clear of the railing on both sides — 0.75 m in from the track-side edge it
-  // stood 0.56 m from that closed rail, and the put-down rule shoved her 1.49 m
-  // along the deck at the end of every ride (seed 5, 17 Dec).
-  { x: (STATION_PLATFORM_INNER_X + STATION_PLATFORM_OUTER_X) / 2, z: 0 },
-];
+function stairsOf(side: StationSide): readonly StationWaypoint[] {
+  const { upperMid, lowerMid } = FLIGHTS;
+  return onSide(side, [
+    { x: lowerMid, z: FLIGHTS_Z0 - STATION_FOOT_APPROACH },
+    { x: lowerMid, z: FLIGHTS_Z0 },
+    { x: lowerMid, z: FLIGHTS_Z1 + STATION_LANDING_DEPTH / 2 },
+    { x: upperMid, z: FLIGHTS_Z1 + STATION_LANDING_DEPTH / 2 },
+    { x: upperMid, z: FLIGHTS_Z0 - 0.5 },
+  ]);
+}
+
+/**
+ * **Where she is stood to wait on the entry platform** (`Coaster.requestBoard`,
+ * the `/sky-cruiser` link) — a step off the head of its stairs, towards the
+ * track, clear of the crowd's lane and its two places to wait
+ * (`cruiserRiders.ts`).
+ */
+export const STATION_ENTRY_SPOT: StationWaypoint = { x: 3.8, z: 1.4 };
+
+/**
+ * **The way up**, in the station's own frame: the entry staircase from its
+ * foot to its head, and on to {@link STATION_ENTRY_SPOT}.
+ */
+export const STATION_WAY_UP: readonly StationWaypoint[] = [...stairsOf('entry'), STATION_ENTRY_SPOT];
 
 /** Where she stands to begin the climb, in the station's own frame: the first of {@link STATION_WAY_UP}. */
 export const STATION_FOOT = STATION_WAY_UP[0]!;
 
 /**
- * **The cart's door, on the deck** — the last of {@link STATION_WAY_UP}: where
- * she is offered the ride (`Coaster.interactZones`) and put down after it.
+ * **The cars' door on the exit platform** — where she is put down off every
+ * ride, and lands when she hops out: the middle of the platform across, beside
+ * the car. Her put-down body (`PLAYER_RADIUS`, 0.62 m) stands clear of the
+ * railing either side (it stood 0.56 m from the track-side rail once, and the
+ * put-down rule shoved her 1.49 m along the deck at the end of every ride —
+ * seed 5, 17 Dec).
  */
-export const STATION_DOOR = STATION_WAY_UP[STATION_WAY_UP.length - 1]!;
+export const STATION_DOOR: StationWaypoint = { x: -(STATION_PLATFORM_INNER_X + STATION_PLATFORM_OUTER_X) / 2, z: 0 };
 
-/** The top of the upper flight, on the deck: the way she faces when she gets off, so the stairs are ahead of her. */
-export const STATION_STAIRS_TOP = STATION_WAY_UP[STATION_WAY_UP.length - 2]!;
+/** The exit staircase, foot to head. */
+const EXIT_STAIRS = stairsOf('exit');
 
-/** Is `(x, z)`, in the station's own frame, over the deck? */
-export function overTheDeck(x: number, z: number): boolean {
-  return x >= STATION_PLATFORM_INNER_X && x <= STATION_PLATFORM_OUTER_X && Math.abs(z) <= STATION_PLATFORM_HALF_LENGTH;
+/** The head of the exit's stairs, just inside its gate: the way she faces when she gets off, so the gate is ahead of her. */
+export const STATION_STAIRS_TOP: StationWaypoint = { x: EXIT_STAIRS[4]!.x, z: FLIGHTS_Z0 - 0.6 };
+
+/**
+ * **The way out**, from just inside the exit's gate: through it, down the exit
+ * stairs, and a step off their bottom tread onto the ground — where the
+ * stairs leave her.
+ */
+export const STATION_WAY_OUT: readonly StationWaypoint[] = [
+  STATION_STAIRS_TOP,
+  { x: EXIT_STAIRS[4]!.x, z: FLIGHTS_Z0 + 0.4 },
+  ...[...EXIT_STAIRS.slice(1, 4)].reverse(),
+  { x: EXIT_STAIRS[0]!.x, z: FLIGHTS_Z0 - 0.4 },
+];
+
+/** Where the exit stairs leave her, on the ground: the last of {@link STATION_WAY_OUT}. */
+export const STATION_EXIT_FOOT = STATION_WAY_OUT[STATION_WAY_OUT.length - 1]!;
+
+/** Is `(x, z)`, in the station's own frame, over a side's platform? */
+export function overThePlatform(side: StationSide, x: number, z: number): boolean {
+  if (sideOf(x) !== side) return false;
+  const a = Math.abs(x);
+  return a >= STATION_PLATFORM_INNER_X && a <= STATION_PLATFORM_OUTER_X && Math.abs(z) <= STATION_PLATFORM_HALF_LENGTH;
 }
+
+/** Over the entry platform — where she waits and boards. */
+export function overTheDeck(x: number, z: number): boolean {
+  return overThePlatform('entry', x, z);
+}
+
+/**
+ * **The exit's one-way gate**: its two leaves' hinges across the exit
+ * platform's stairs end, in the station's own frame, each with the way along
+ * x its leaf reaches from the hinge when shut. A leaf swings out over the
+ * stairs — towards +Z, the way she leaves — and never in.
+ */
+export interface GateHinge {
+  readonly x: number;
+  readonly z: number;
+  /** Along x from the hinge to the leaf's tip, shut: +1 or −1. */
+  readonly reach: 1 | -1;
+}
+
+/** A leaf's length, hinge to tip. */
+export const STATION_GATE_LEAF = (STATION_FLIGHT_WIDTH - 2 * STATION_GATE_HINGE_IN - STATION_GATE_GAP) / 2;
+
+/** The hinge line along the track: on the deck, just short of its end. */
+const GATE_Z = FLIGHTS_Z0 - STATION_GATE_SET_BACK;
+
+export const STATION_GATE_HINGES: readonly GateHinge[] = (() => {
+  const { upperX0, between } = FLIGHTS;
+  const sign = SIDE_SIGN.exit;
+  return [
+    { x: sign * (upperX0 + STATION_GATE_HINGE_IN), z: GATE_Z, reach: sign },
+    { x: sign * (between - STATION_GATE_HINGE_IN), z: GATE_Z, reach: (-sign) as 1 | -1 },
+  ];
+})();
+
+/** The middle of the gate's opening, shut: where a rider walking out passes through it. */
+export const STATION_GATE_MIDDLE: StationWaypoint = { x: SIDE_SIGN.exit * FLIGHTS.upperMid, z: GATE_Z };
 
 /**
  * **How far the ground at the stairs' foot may stand below the station's
@@ -155,54 +273,71 @@ export interface StationArea {
   readonly z0: number;
   readonly z1: number;
   readonly height: number;
-  /** Whether a path may run under it (the deck, high overhead) or not (steps standing on the ground). */
+  /** Whether a path may run under it (a platform, high overhead) or not (steps standing on the ground). */
   readonly overPaths: boolean;
 }
 
-/**
- * **The ground the station needs**: the deck and its roof (which a path may
- * run under — 2.7 m of headroom), the staircase and landing (which stand on
- * the ground), and the patch at the foot where she stands to start the climb.
- */
-export const STATION_AREAS: readonly StationArea[] = [
-  {
-    x0: STATION_PLATFORM_INNER_X,
-    x1: STATION_PLATFORM_OUTER_X,
-    z0: -STATION_PLATFORM_HALF_LENGTH,
-    z1: STATION_PLATFORM_HALF_LENGTH,
-    height: STATION_HEIGHT + STATION_ROOF_CLEARANCE + 0.6,
-    overPaths: true,
-  },
-  {
-    x0: UPPER_FLIGHT_X0,
-    x1: LOWER_FLIGHT_X1,
-    z0: FLIGHTS_Z0,
-    z1: LANDING_Z1,
-    height: STATION_HEIGHT + STATION_RAIL_HEIGHT,
-    overPaths: false,
-  },
-  {
-    x0: STATION_PLATFORM_OUTER_X,
-    x1: LOWER_FLIGHT_X1,
-    z0: FLIGHTS_Z0 - STATION_FOOT_APPROACH - 0.5,
-    z1: FLIGHTS_Z0,
-    height: STATION_HEIGHT,
-    overPaths: false,
-  },
-];
+/** A side's own (unsigned) box, put on its side. */
+function areaOn(side: StationSide, area: StationArea): StationArea {
+  if (side === 'entry') return area;
+  return { ...area, x0: -area.x1, x1: -area.x0 };
+}
 
 /**
- * The deck's posts, station frame: its corners, inset, the outer one at the
- * staircase's end pulled back along the edge ({@link STATION_ARRIVAL_POST_Z})
- * out of the way of her stepping off the upper flight. They stand on the
- * ground under the deck. `cruiser_station_build.py` builds the same four.
+ * **The ground the station needs**, each side: the platform and its roof
+ * (which a path may run under — 2.7 m of headroom), the staircase and landing
+ * (which stand on the ground), and the patch at the foot where she starts to
+ * climb, or steps off.
  */
-export const STATION_POSTS: readonly StationWaypoint[] = [
-  { x: STATION_PLATFORM_INNER_X + STATION_POST_INSET, z: -(STATION_PLATFORM_HALF_LENGTH - STATION_POST_INSET) },
-  { x: STATION_PLATFORM_OUTER_X - STATION_POST_INSET, z: -(STATION_PLATFORM_HALF_LENGTH - STATION_POST_INSET) },
-  { x: STATION_PLATFORM_INNER_X + STATION_POST_INSET, z: STATION_PLATFORM_HALF_LENGTH - STATION_POST_INSET },
-  { x: STATION_PLATFORM_OUTER_X - STATION_POST_INSET, z: STATION_ARRIVAL_POST_Z },
-];
+export const STATION_AREAS: readonly StationArea[] = STATION_SIDES.flatMap((side) => {
+  const flights = FLIGHTS;
+  return [
+    {
+      x0: STATION_PLATFORM_INNER_X,
+      x1: STATION_PLATFORM_OUTER_X,
+      z0: -STATION_PLATFORM_HALF_LENGTH,
+      z1: STATION_PLATFORM_HALF_LENGTH,
+      height: STATION_HEIGHT + STATION_ROOF_CLEARANCE + 0.6,
+      overPaths: true,
+    },
+    {
+      x0: flights.upperX0,
+      x1: flights.lowerX1,
+      z0: FLIGHTS_Z0,
+      z1: LANDING_Z1,
+      height: STATION_HEIGHT + STATION_RAIL_HEIGHT,
+      overPaths: false,
+    },
+    {
+      x0: flights.between,
+      x1: flights.lowerX1,
+      z0: FLIGHTS_Z0 - STATION_FOOT_APPROACH - 0.5,
+      z1: FLIGHTS_Z0,
+      height: STATION_HEIGHT,
+      overPaths: false,
+    },
+  ].map((area) => areaOn(side, area));
+});
+
+/**
+ * Each platform's posts, station frame: its corners, inset, and at the stairs'
+ * end any that would stand where the upper flight meets it pulled back along
+ * the edge ({@link STATION_ARRIVAL_POST_Z}) out of the way of her stepping on
+ * or off it — on the exit platform, both, out of the gate's way. They stand on
+ * the ground under the platform. `cruiser_station_build.py` builds the same.
+ */
+export const STATION_POSTS: readonly StationWaypoint[] = STATION_SIDES.flatMap((side) => {
+  const inner = STATION_PLATFORM_INNER_X + STATION_POST_INSET;
+  const outer = STATION_PLATFORM_OUTER_X - STATION_POST_INSET;
+  const corner = STATION_PLATFORM_HALF_LENGTH - STATION_POST_INSET;
+  const inTheWay = (a: number): boolean => a > FLIGHTS.upperX0 - STATION_POST_RADIUS;
+  return onSide(side, [
+    { x: inner, z: -corner },
+    { x: outer, z: -corner },
+    { x: inner, z: inTheWay(inner) ? STATION_ARRIVAL_POST_Z : corner },
+    { x: outer, z: inTheWay(outer) ? STATION_ARRIVAL_POST_Z : corner },
+  ]);
+});
 
 /** A station-frame point in the flat world, `x`/`z` written into `into`. */
 export function stationToWorld(
@@ -236,12 +371,18 @@ export function stationFromWorld(
   return into;
 }
 
+
 /**
- * **A pose for the station beside the track at `at`**, its staircase towards
- * `end` (+1 the way the cart travels, −1 back) on `side` (+1 the track's left
- * as it travels, −1 its right), pushed out from the centre line until no part
- * of the deck or the flights comes within {@link STATION_CART_GAP} of the cart
- * however the track bends under it.
+ * **A pose for the station beside the track at `at`**, its staircases towards
+ * `end` (+1 the way the cart travels, −1 back) and its entry platform on
+ * `side` (+1 the track's left as it travels, −1 its right) — or null where the
+ * track bends too much under it for both platforms to stand clear of the cart.
+ *
+ * The track runs between the two platforms, so the station is centred across
+ * it: no part of either platform or either upper flight comes within
+ * {@link STATION_CART_GAP} of the cart however the track bends under it, and
+ * whatever room is left over is shared out between the two sides. A bend too
+ * sharp for both is a refusal the planner backtracks from.
  *
  * `pointAt` and `tangentAt` are the route's own (flat frame).
  */
@@ -252,7 +393,7 @@ export function stationPoseAt(
   cartHalfWidth: number,
   pointAt: (distance: number) => { readonly x: number; readonly z: number },
   tangentAt: (distance: number) => { readonly x: number; readonly z: number },
-): CruiserStationPose {
+): CruiserStationPose | null {
   const p = pointAt(at);
   const px = p.x;
   const pz = p.z;
@@ -265,14 +406,23 @@ export function stationPoseAt(
   // (tx, tz) is (tz, −tx) in three.js's x-right, z-towards-viewer frame.
   const xx = (t.z / flat) * side;
   const xz = (-t.x / flat) * side;
-  // How far the track strays towards the station anywhere under it.
-  let push = 0;
+  // The track's sideways stray anywhere along the station, and how far across
+  // the station must go for each side: the entry's inner edge at least the
+  // cart's half and the gap beyond the track, the exit's at most.
+  const clear = cartHalfWidth + STATION_CART_GAP;
+  let least = -Infinity;
+  let most = Infinity;
   for (let along = -STATION_PLATFORM_HALF_LENGTH; along <= LANDING_Z1; along += 0.25) {
     const q = pointAt(at + along * end);
     const lateral = (q.x - px) * xx + (q.z - pz) * xz;
-    const edge = along <= STATION_PLATFORM_HALF_LENGTH ? STATION_PLATFORM_INNER_X : UPPER_FLIGHT_X0;
-    push = Math.max(push, lateral + cartHalfWidth + STATION_CART_GAP - edge);
+    const onPlatforms = along <= STATION_PLATFORM_HALF_LENGTH;
+    const edge = onPlatforms ? STATION_PLATFORM_INNER_X : FLIGHTS.upperX0;
+    least = Math.max(least, lateral + clear - edge);
+    most = Math.min(most, lateral - clear + edge);
   }
+  if (least > most + 1e-9) return null;
+  // Midway: the bend's slack shared out between the two sides.
+  const push = (least + most) / 2;
   // A turn takes local +Z to (sin yaw, cos yaw) and local +X to (cos yaw, −sin yaw).
   const yaw = Math.atan2(zx, zz);
   const mirrored = Math.cos(yaw) * xx - Math.sin(yaw) * xz < 0;
@@ -321,11 +471,12 @@ export interface StationWorld {
  * **Her whole width, every 10 cm** — what `skyCruiserBoardsFromItsStation`
  * measures on the built park, so the two cannot disagree: her body may not
  * come within her radius of the staircase (its flights and landing, newels and
- * all), of the deck's footprint, or of a post, except over the last radius of
+ * all), of the platforms' footprint, or of a post, except over the last radius of
  * the walk, where she is stepping onto the bottom tread. It was 0.6 of her
  * radius, with nothing kept off the flights' near end: seed 5 (17 Dec, no
  * booth) walked her in on a slant past the lower flight's outer newel, 0.5 m
  * from it — passed here, refused by the invariant on the finished park.
+ * With two platforms, under either of them, or through either staircase.
  */
 export function walkToTheStairsRefusal(stand: { readonly x: number; readonly z: number }, kidRadius: number): string | null {
   const margin = kidRadius + 0.3;
@@ -345,12 +496,16 @@ export function walkToTheStairsRefusal(stand: { readonly x: number; readonly z: 
       const z = a.z + ((b.z - a.z) * i) / samples;
       // Stepping onto the bottom tread: the stairs' own.
       if (Math.hypot(x - STATION_FOOT.x, z - STATION_FOOT.z) < kidRadius) continue;
-      if (x > UPPER_FLIGHT_X0 - pad && x < LOWER_FLIGHT_X1 + pad && z > FLIGHTS_Z0 - pad && z < LANDING_Z1 + pad) {
-        return 'her walk to the stairs goes through the staircase';
+      for (const side of STATION_SIDES) {
+        const { upperX0, lowerX1 } = FLIGHTS;
+        const across = x * SIDE_SIGN[side];
+        if (across > upperX0 - pad && across < lowerX1 + pad && z > FLIGHTS_Z0 - pad && z < LANDING_Z1 + pad) {
+          return side === 'entry' ? 'her walk to the stairs goes through the staircase' : "her walk to the stairs goes through the exit's staircase";
+        }
       }
-      // Under the deck is no way to the stairs either: its posts, and the track beside it.
-      if (x > -kidRadius && x < STATION_PLATFORM_OUTER_X + pad && z > -STATION_PLATFORM_HALF_LENGTH - pad && z < FLIGHTS_Z0) {
-        return 'her walk to the stairs goes under the deck';
+      // Under the platforms is no way to the stairs either: their posts, and the track between them.
+      if (x > -STATION_PLATFORM_OUTER_X - pad && x < STATION_PLATFORM_OUTER_X + pad && z > -STATION_PLATFORM_HALF_LENGTH - pad && z < FLIGHTS_Z0) {
+        return 'her walk to the stairs goes under the platforms';
       }
       for (const post of STATION_POSTS) {
         if (Math.hypot(x - post.x, z - post.z) < STATION_POST_RADIUS + pad) return 'her walk to the stairs goes through a post';

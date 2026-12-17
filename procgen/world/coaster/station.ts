@@ -95,6 +95,10 @@ export function planCruiserStation(
       }
       for (const end of [1, -1] as const) {
         const pose = stationPoseAt(at0 + shift, side, end, cartHalfWidth, route.pointAt.bind(route), route.tangentAt.bind(route));
+        if (!pose) {
+          refusals.push(`side ${side} shift ${shift} end ${end}: the track bends too much between the two platforms there`);
+          continue;
+        }
         const why = refusal(pose, arrive, world, route.pointAt(pose.at).y - STATION_HEIGHT);
         if (why) {
           refusals.push(`side ${side} shift ${shift} end ${end}: ${why}`);

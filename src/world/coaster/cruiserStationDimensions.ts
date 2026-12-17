@@ -19,16 +19,29 @@
  * frame and placed by a {@link CruiserStationPose} (`cruiserStation.ts`), which
  * may also mirror it so the staircase can sit at either end on either side.
  *
+ * **Two platforms, one each side of the track** — Jim, 17 Dec 2026: *"there
+ * should be two platforms - one on each side of the track for entry and exit.
+ * the exit should have a one-way gate that only opens when leaving the ride."*
+ * The entry platform is on +X, the exit platform on −X, and each has its own
+ * switchback staircase off its +Z end:
+ *
  * ```
- *        track (x = 0)
- *   z=-3 |  platform  x 1.0..3.6, top at STATION_HEIGHT
- *        |
- *   z=+3 |      upper flight x 1.9..3.6 | lower flight x 3.6..5.3  (z 3.0..5.1)
- *        |      landing x 1.9..5.3, z 5.1..6.7, at half height
+ *              exit (−X)               track (x = 0)              entry (+X)
+ *   z=-3..3    platform x −6.4..−1.2          |          platform x 1.2..6.4, top at STATION_HEIGHT
+ *   z=+3       one-way gate across the head of the exit's upper flight
+ *   z=3..5.1   lower x −9.8..−6.4 | upper x −6.4..−3.0  |  upper x 3.0..6.4 | lower x 6.4..9.8
+ *   z=5.1..6.7 landing x −9.8..−3.0                     |  landing x 3.0..9.8, at half height
  * ```
  *
- * She climbs the lower flight towards +Z from its foot at z = 3, turns on the
- * landing, and climbs the upper flight back towards −Z onto the platform.
+ * The two are mirror images. The exit is as big as the entry for the track's
+ * sake, not the riders': the loop may bend under the station (seed 5's swings
+ * 0.35 m across the platforms and 1 m by the landings), and an upper flight
+ * nearer the track than 3 m would have the cars brushing its railing.
+ *
+ * She climbs the entry's lower flight towards +Z from its foot at z = 3, turns
+ * on the landing, and climbs the upper flight back towards −Z onto the entry
+ * platform. Off the ride she is put down on the exit platform, goes out through
+ * its gate and down its stairs the same way round.
  */
 
 /**
@@ -45,10 +58,20 @@ export const STATION_HEIGHT = 3;
 /** How thick the deck is drawn: the headroom under it is {@link STATION_HEIGHT} less this. */
 export const STATION_DECK_THICKNESS = 0.3;
 
-/** The deck's edge nearest the track, before a pose pushes it clear of a bend. */
-export const STATION_PLATFORM_INNER_X = 1;
-/** The deck's far edge. */
-export const STATION_PLATFORM_OUTER_X = 3.6;
+/**
+ * Each platform's edge nearest the track, before a pose centres the station
+ * over a bend: the cars' half-width (0.75 m) and {@link STATION_CART_GAP} on
+ * a straight, with 0.5 m between them to share out over a bend — the most a
+ * loop's tightest turn (12 m) strays across the 6 m of platform is 0.375 m.
+ */
+export const STATION_PLATFORM_INNER_X = 1.2;
+/**
+ * **Each platform's far edge** — 5.2 m across, twice the 2.6 m the one deck
+ * was, so twice the floor: Jim, 17 Dec 2026, *"make the waiting area about
+ * twice its current size, it is too easy now to get stuck behind NPCs due to
+ * it being too small of a space"*.
+ */
+export const STATION_PLATFORM_OUTER_X = 6.4;
 /** Half the deck's length along the track: it runs z −3..3, the cart (2.2 m) stopping in its middle. */
 export const STATION_PLATFORM_HALF_LENGTH = 3;
 
@@ -56,8 +79,13 @@ export const STATION_PLATFORM_HALF_LENGTH = 3;
 export const STATION_STAIR_RISERS = 12;
 /** How deep each step is. */
 export const STATION_STAIR_TREAD = 0.42;
-/** How wide each flight is — she is 1.24 m across, and a railing stands inside each side. */
-export const STATION_FLIGHT_WIDTH = 1.7;
+/**
+ * **How wide each flight is**, on both staircases — 3.4 m, twice the 1.7 m it
+ * was: Jim, 17 Dec 2026, *"the stairs should also be twice as wide as they are
+ * now to give more space to walk up on"*. She is 1.24 m across, and a railing
+ * stands inside each side; the landings span both flights.
+ */
+export const STATION_FLIGHT_WIDTH = 3.4;
 /** How deep the half-way landing is, along the track. */
 export const STATION_LANDING_DEPTH = 1.6;
 
@@ -84,8 +112,24 @@ export const STATION_POST_INSET = 0.25;
 export const STATION_POST_RADIUS = 0.16;
 
 /**
- * Where the deck's fourth post stands along the track: not at the outer
- * corner by the stairs, which is where she steps off the upper flight, but
- * pulled back along the outer edge out of her way.
+ * Where a platform's posts stand along the track at its stairs' end, where one
+ * stands in the way of the upper flight: not at the corner, where she steps
+ * on or off the flight (or, on the exit platform, where the gate swings), but
+ * pulled back along the edge out of her way.
  */
 export const STATION_ARRIVAL_POST_Z = 1.6;
+
+/**
+ * **The exit's one-way gate**: two leaves across the exit platform's stairs
+ * end, hinged this far in from each side of its upper flight (inside the
+ * flight's railings, so a leaf swung open lies along one clear of its posts).
+ */
+export const STATION_GATE_HINGE_IN = 0.24;
+/** Between the two leaves' tips, closed. */
+export const STATION_GATE_GAP = 0.04;
+/** The hinge line, this far back onto the platform from its stairs' end: a closed leaf stands on the deck. */
+export const STATION_GATE_SET_BACK = 0.06;
+/** A leaf's height, from its foot just over the deck. */
+export const STATION_GATE_HEIGHT = 1;
+/** How far a leaf swings open, degrees — out, over the stairs, the way she leaves. */
+export const STATION_GATE_OPEN_DEGREES = 90;
