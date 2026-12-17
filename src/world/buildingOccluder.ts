@@ -2,10 +2,20 @@ import { InstancedMesh, Matrix4, Vector3, type BufferAttribute, type Mesh, type 
 import { GlassFade } from '../art/style/glassFade';
 import { CAMERA_PITCH_DEGREES, CAMERA_YAW_DEGREES } from '../core/constants';
 import type { SightlineOccluder } from './FoliageFade';
+import { SIGHTLINE_MARGIN } from './foliageFadeTuning';
 import { terrainHeight } from './terrain';
 import { screenBasis3DAt } from './up';
 
 const DEG = Math.PI / 180;
+
+/** Strips across the picture that a building's front wall is found in, for {@link buildingOccluder}. */
+const FRONT_STRIPS = 32;
+
+/**
+ * Below this height over the ground a part of a building is not a front wall
+ * she can be hidden behind — a step, a doormat, a kerb: she stands on it.
+ */
+const FRONT_WALL_HEIGHT = 2;
 
 /**
  * **A big building as something that gets out of her way** — the Land Hotel,
@@ -22,20 +32,23 @@ const DEG = Math.PI / 180;
  * **The capsule is measured from what is drawn, not from the builder's
  * numbers**: every vertex drawn under `root` (visible, on layer 0 — after
  * static batching that is the batches and whatever was left live), in world
- * space. It runs from the ground under the middle to the highest roof.
+ * space. It runs from the ground under the middle to the highest roof, and is
+ * as wide as the building is **across the picture** — the camera's yaw and
+ * pitch never change, so the picture's axes at the building are fixed for the
+ * life of the park (`screenBasis3DAt`, the axes `IsoCamera` renders with there).
+ * That width is what decides whether she is hidden at the sides.
  *
- * **Its radius is the building's half-width as the camera sees it**, not the
- * furthest corner from the middle. The capsule is round, so whatever radius it
- * has also reaches *towards* the camera, past a flat front wall — and a front
- * door is exactly where a wall's middle is. Measured on seed 5 with the
- * furthest-corner radius (19.05 m round a 24 x 18 m castle with towers): the
- * whole castle went to glass while she stood on its doormat in plain view. The
- * width across the picture is what decides whether she is hidden at the sides,
- * and how deep the capsule reaches behind her decides nothing a height does not
- * (a building hides her from behind because it is tall, which the capsule's
- * height carries). The camera's yaw and pitch never change, so the picture's
- * right-hand axis at the building is fixed for the life of the park
- * (`screenBasis3DAt`, the axis `IsoCamera` itself renders with there).
+ * **And its axis stands far enough back that it never reaches out in front of
+ * a wall.** A capsule is round: the radius that covers the building's width
+ * also reaches towards the camera, and in front of a flat front wall that is
+ * air she can stand in. Measured on seed 5 with the axis at the castle's middle
+ * (a 24 x 18 m castle with towers, 18.7 m across the picture): the whole castle
+ * went to glass while she stood on its doormat in plain view. So for every
+ * strip across the picture the front wall's depth is measured, and the axis is
+ * set back until standing in front of that wall is outside what `FoliageFade`
+ * counts as in the way (the reach of its test, solved below). Further back
+ * costs nothing that matters: a building hides her from behind because it is
+ * tall, and the capsule's height still carries that.
  *
  * Call it once the park is placed and batched (`Game`), on the building's
  * anchor-plot group. Returns null if nothing under it is drawn.
@@ -79,27 +92,66 @@ export function buildingOccluder(root: Object3D): SightlineOccluder | null {
   });
   if (!Number.isFinite(top)) return null;
 
-  // The picture's right-hand axis at the building, flattened onto the ground:
-  // the axis is upright, so only a vertex's ground offset from it can move it
-  // across the picture.
+  // The picture's axes at the building. Across: its right-hand axis laid flat —
+  // the capsule's axis is upright, so only a vertex's ground offset can move it
+  // across the picture. Towards the camera: the way the camera looks, reversed;
+  // its height is the sine of the pitch the camera looks down at here.
   const middleX = (minX + maxX) / 2;
   const middleZ = (minZ + maxZ) / 2;
   const ground = terrainHeight(middleX, middleZ);
   const basis = screenBasis3DAt({ x: middleX, y: ground, z: middleZ }, CAMERA_YAW_DEGREES * DEG, CAMERA_PITCH_DEGREES * DEG);
-  const across = Math.hypot(basis.rightX, basis.rightZ);
-  const rightX = basis.rightX / across;
-  const rightZ = basis.rightZ / across;
+  const right = new Vector3(basis.rightX, basis.rightY, basis.rightZ);
+  const towards = new Vector3().crossVectors(right, new Vector3(basis.upX, basis.upY, basis.upZ)).normalize();
+  if (towards.y < 0) towards.negate();
+  const pitchSine = towards.y;
+  const flatRight = Math.hypot(right.x, right.z);
+  const rightX = right.x / flatRight;
+  const rightZ = right.z / flatRight;
+  const flatTowards = Math.hypot(towards.x, towards.z);
+  const towardsX = towards.x / flatTowards;
+  const towardsZ = towards.z / flatTowards;
+  const acrossOf = (point: Vector3): number => (point.x - middleX) * rightX + (point.z - middleZ) * rightZ;
+  const forwardOf = (point: Vector3): number => (point.x - middleX) * towardsX + (point.z - middleZ) * towardsZ;
+
   let left = Infinity;
-  let right = -Infinity;
+  let rightmost = -Infinity;
   eachVertex((point) => {
-    const along = (point.x - middleX) * rightX + (point.z - middleZ) * rightZ;
-    left = Math.min(left, along);
-    right = Math.max(right, along);
+    const across = acrossOf(point);
+    left = Math.min(left, across);
+    rightmost = Math.max(rightmost, across);
   });
-  // Centred across the picture, so the width is spent evenly either side.
-  const shift = (left + right) / 2;
-  const x = middleX + rightX * shift;
-  const z = middleZ + rightZ * shift;
+  const radius = (rightmost - left) / 2;
+  const acrossMiddle = (left + rightmost) / 2;
+
+  // The front wall, strip by strip: the furthest towards the camera anything
+  // stands that is tall enough to hide her.
+  const front = new Float64Array(FRONT_STRIPS).fill(-Infinity);
+  const stripWidth = (2 * radius) / FRONT_STRIPS;
+  eachVertex((point) => {
+    if (point.y < terrainHeight(point.x, point.z) + FRONT_WALL_HEIGHT) return;
+    const strip = Math.min(FRONT_STRIPS - 1, Math.max(0, Math.floor((acrossOf(point) - left) / stripWidth)));
+    front[strip] = Math.max(front[strip] ?? -Infinity, forwardOf(point));
+  });
+
+  // `FoliageFade` counts a point she stands at, `a` across from the axis and
+  // `d` in front of it, as in the way while a² + (d / sin pitch)² < reach² —
+  // the closest the camera's line to her comes to the upright axis, above her.
+  // (Its `MAX_LINE_T` cut-off only shrinks that, so leaving it out errs safe.)
+  // So the axis goes back until every strip's front wall is outside that.
+  const reach = radius + SIGHTLINE_MARGIN;
+  let setBack = 0;
+  for (let strip = 0; strip < FRONT_STRIPS; strip += 1) {
+    const wall = front[strip] ?? -Infinity;
+    if (wall === -Infinity) continue;
+    // The strip's nearest point to the axis, across the picture.
+    const near = left + strip * stripWidth - acrossMiddle;
+    const nearest = near < 0 && near + stripWidth > 0 ? 0 : Math.min(Math.abs(near), Math.abs(near + stripWidth));
+    const clear = pitchSine * Math.sqrt(Math.max(0, reach * reach - nearest * nearest));
+    setBack = Math.max(setBack, clear - wall);
+  }
+
+  const x = middleX + rightX * acrossMiddle - towardsX * setBack;
+  const z = middleZ + rightZ * acrossMiddle - towardsZ * setBack;
   const halfHeight = Math.max(0, (top - ground) / 2);
   const glass = new GlassFade(root);
   return {
@@ -107,7 +159,7 @@ export function buildingOccluder(root: Object3D): SightlineOccluder | null {
     z,
     centreY: ground + halfHeight,
     halfHeight,
-    radius: (right - left) / 2,
+    radius,
     setFade: (alpha: number) => glass.set(alpha),
     // Its faded programs are warmed with the statue's (`FoliageFade.fadedVariant`).
     root,
