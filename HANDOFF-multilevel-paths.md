@@ -69,6 +69,20 @@ and NavGrid already works in that frame.
   ride; RR's zone comment says its stand is the foot because "the walk
   lattice cannot climb a stair that doubles back" — the RR branch can move
   it once this lands.
+- RR after (new planner, headless tap, seed 0 scratch): landing, platform and
+  back to the foot all arrive; control tap past the park wall stops her at
+  the platform's end in 2 s. Shots in scratchpad/ml-shots/.
+- Found by check:nav-frame: partial nodes either side of a thin wall let a
+  route step through it (castle lobby back wall). Fixed generically:
+  `stepClear` walks every step touching a partial node; chords never use
+  partial cells. AND the way round was physically real: the real body walked
+  round the lobby back wall's end into the courtyard (134/147 steered walks).
+  Fixed with two not-drawn lobby side walls in Building.ts (0/147 after;
+  walking in at the door unchanged).
+- Found by check:tap-dash: start search picked an isolated sliver node at the
+  railway corridor's edge. Fixed: off her own cell, dead-end nodes rank last.
+- Base comparisons: worktree `.claude/worktrees/ml-base` (merge-base,
+  detached) — remove at the end.
 - Next: targeted checks under lockf (runner:
   scratchpad/ml-checks/run.sh), main multi-height probes, Playwright taps,
   PR, preview screenshots.
