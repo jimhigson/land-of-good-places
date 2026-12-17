@@ -169,3 +169,15 @@ The old gate (62654) was cancelled before it ran.
   checks (check:exits, check:park-map, check:stall-accommodate), screenshot of "Ride!" on the
   deck via `scratch/station-shots.mjs` on :7843 (vite PID 68137), SendMessage main.
 - Coordinator 17 Dec: NO local full check/test:procgen (queue ~8 h); targeted checks only.
+- 12:15 solve9: restart 2 built but was rejected by skyCruiserBoardsFromItsStation: her walk
+  (path's end, local (12.2, 6.9)) slanted 0.5 m past the lower flight's outer newel. The
+  filter was 0.6 r every 0.5 m with no pad on the flights' near end. Fixed (dace01a3c): full r
+  every 0.1 m, skip her last r onto the tread. Pylons now keep off her walk (181f93905).
+  Restart files survive in `.cache/lgp-parks/attempts/<pid>/` (copied to scratchpad
+  `seed5-nb-r{2,8,9}.json`); `ONLY=boards accept-on-file.mts` reads why one failed.
+- `scratch/deck-prompt.mts` on seed5-nb-r2.json: ALL OK, controls included (prompt
+  only on the deck, not at the foot or on the ground under the door; press seats her; letGo
+  puts her on the deck, 2.99 m; cart waits while she is on the deck; NPC lap after she
+  leaves; deep link with the cart out → on the deck, seated after 18 s; with it in → at
+  once; climb control from the open side peak 0.01 m).
+- 12:3x solve10 queued (`cruiser-seed10.sh`, `solve10.log`). PR body/title updated.
