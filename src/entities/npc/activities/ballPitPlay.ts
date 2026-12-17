@@ -17,18 +17,23 @@ import { Errand, NO_LIMIT } from './errand';
  *
  * A child walking near the pit sometimes stops what she was doing and runs
  * in — a hop as she reaches the rim, so she jumps into the balls — laughing;
- * kicks the heap once or a few times with the player's own kick
- * (`BallPit.kick`, the very balls and the very spray the "Kick balls" chip
- * sends flying), laughing each time some fly; then walks back out to where
- * she was when she decided, and goes on her way. Only while the player is
- * near enough to see it ({@link WATCHED_WITHIN}).
+ * runs about in the balls from spot to spot, kicking as she goes with the
+ * player's own kick (`BallPit.kick`, the very balls and the very spray the
+ * "Kick balls" chip sends flying), the way she is running, laughing when
+ * some fly; then walks back out to where she was when she decided, and goes
+ * on her way. Only while the player is near enough to see it
+ * ({@link WATCHED_WITHIN}).
+ *
+ * Jim, 17 December 2026, on the first of this: *"the NPCs should run around
+ * while kicking the balls, not stand still"*.
  *
  * **Nobody stays in the pit.** Nothing in it can hold a walker: the balls are
  * never in anybody's way (`Physics.ts`, a loose thing is not asked about),
  * the bowl's inside slopes at 41° where a child climbs 50°
  * (`CharacterBody`'s `maxClimbDeg`), and the rim is lower than her step. The
- * way out is the line she ran in on, from a spot she was standing on. Both
- * walks are `Errand`s, with its timeout and its sidestep; and a walk out that
+ * way out is to a spot she was standing on. Every walk is an `Errand`, with
+ * its timeout and its sidestep — a dash that cannot reach its spot gives up
+ * and she runs to the next, and there are only so many; and a walk out that
  * gives up with her still inside tries once more straight out from the
  * middle before handing her back to the wander core, which plans a route
  * from wherever she stands.
@@ -56,19 +61,23 @@ export class BallPitPlay implements Activity {
   private cooldown = LOOK_AGAIN;
   /** Where she stood when she decided: the way out. */
   private readonly exit = { x: 0, z: 0 };
-  /** Where she runs to in the pit, facing the heap. */
+  /** Where she is running to: in, and then from spot to spot in the pit. */
   private readonly spot = { x: 0, z: 0 };
   /** Whether she has jumped in yet, this time. */
   private hopped = false;
   /** Whether the walk out has already been turned straight out from the middle. */
   private straightOut = false;
-  /** Kicks still to come. */
-  private kicksLeft = 0;
+  /** Dashes still to run in the pit, this one included. */
+  private dashesLeft = 0;
+  /** The way she is running (or last ran), as `CharacterIntent.lookAt` takes it: her kicks go this way. */
+  private heading = 0;
+  /** Seconds since she last laughed: not every kick, or it is one long giggle. */
+  private sinceLaugh = 0;
   /** Seconds into the kick she is swinging, or -1 between kicks. */
   private kickAt = -1;
   /** Whether this kick has met the balls yet. */
   private kickLanded = false;
-  /** Seconds until the next kick. */
+  /** Seconds until the next kick, counted while she runs. */
   private wait = 0;
   /** Her voice, drawn when she goes in. */
   private voice = 1;
@@ -76,6 +85,13 @@ export class BallPitPlay implements Activity {
   private readonly runIn = new Errand({
     arriveRadius: ARRIVE_RADIUS,
     timeout: RUN_IN_TIMEOUT,
+    abandonRadius: NO_LIMIT,
+    unstick: true,
+  });
+
+  private readonly dash = new Errand({
+    arriveRadius: DASH_ARRIVE,
+    timeout: DASH_TIMEOUT,
     abandonRadius: NO_LIMIT,
     unstick: true,
   });
@@ -144,10 +160,11 @@ export class BallPitPlay implements Activity {
     const into = host.rng.range(SPOT_MIN, SPOT_MAX);
     this.spot.x = pit.x + ux * into;
     this.spot.z = pit.z + uz * into;
-    this.kicksLeft = host.rng.int(1, MAX_KICKS);
+    this.dashesLeft = host.rng.int(MIN_DASHES, MAX_DASHES);
     this.voice = host.rng.range(0.9, 1.15);
     this.hopped = false;
     this.straightOut = false;
+    this.sinceLaugh = LAUGH_GAP;
     this.kickAt = -1;
     this.runIn.begin(context);
     this.runIn.clearSidestep();
@@ -174,41 +191,70 @@ export class BallPitPlay implements Activity {
     }
     this.phase = 'play';
     this.wait = host.rng.range(FIRST_KICK_MIN, FIRST_KICK_MAX);
-    intent.lookAt = towardsMiddle(context, pit);
-    return true;
+    this.heading = towardsMiddle(context, pit);
+    this.nextSpot(host, context, pit);
+    return this.play(host, context, intent, pit);
   }
 
-  /** Standing in the balls, facing the heap, kicking it. */
+  /** Running about in the balls, spot to spot, kicking as she goes. */
   private play(host: ActivityHost, context: DriverContext, intent: CharacterIntent, pit: CrowdBallPit): boolean {
-    const yaw = towardsMiddle(context, pit);
-    intent.lookAt = yaw;
-    if (this.kickAt >= 0) {
-      const t = this.kickAt;
-      this.kickAt += context.dt;
-      // The player's swing (`kickPose.ts`).
-      intent.kick = kickSwing(t);
-      if (!this.kickLanded && this.kickAt >= KICK_SECONDS / 2) {
-        this.kickLanded = true;
-        _feet.copy(context.position);
-        _forward.set(Math.sin(yaw), 0, Math.cos(yaw));
-        if (pit.kick(_feet, _forward) > 0) this.laugh(context);
+    if (this.dashesLeft > 0) {
+      const step = this.dash.step(host, context, intent, this.spot.x, this.spot.z);
+      if (step === 'walking') {
+        intent.moveX *= RUN_INTENT;
+        intent.moveZ *= RUN_INTENT;
+        this.heading = Math.atan2(this.dash.dx, this.dash.dz);
+      } else {
+        // There, or as near as she could get in the time: on to the next.
+        this.dashesLeft -= 1;
+        if (this.dashesLeft > 0) this.nextSpot(host, context, pit);
+        intent.lookAt = this.heading;
       }
-      if (this.kickAt >= KICK_SECONDS) {
-        this.kickAt = -1;
-        this.kicksLeft -= 1;
-        this.wait = host.rng.range(BETWEEN_KICKS_MIN, BETWEEN_KICKS_MAX);
-      }
-      return true;
+    } else {
+      intent.lookAt = this.heading;
     }
-    this.wait -= context.dt;
-    if (this.wait > 0) return true;
-    if (this.kicksLeft > 0) {
-      this.kickAt = 0;
-      this.kickLanded = false;
-      return true;
-    }
+    this.sinceLaugh += context.dt;
+    this.swing(host, context, intent, pit);
+    // Out once the last dash is run and the last kick has landed.
+    if (this.dashesLeft > 0 || this.kickAt >= 0) return true;
     this.startOut(context);
     return this.goOut(host, context, intent, pit);
+  }
+
+  /** Somewhere else in the pit to run to: round from where she is, nearer the middle or nearer the wall. */
+  private nextSpot(host: ActivityHost, context: DriverContext, pit: CrowdBallPit): void {
+    const round = Math.atan2(context.position.x - pit.x, context.position.z - pit.z);
+    const turn = host.rng.range(DASH_TURN_MIN, DASH_TURN_MAX) * (host.rng.chance(0.5) ? 1 : -1);
+    const out = host.rng.range(DASH_RING_MIN, DASH_RING_MAX);
+    this.spot.x = pit.x + Math.sin(round + turn) * out;
+    this.spot.z = pit.z + Math.cos(round + turn) * out;
+    this.dash.begin(context);
+    this.dash.clearSidestep();
+  }
+
+  /** Her kicks, one every so often while she runs, the way she is running. */
+  private swing(host: ActivityHost, context: DriverContext, intent: CharacterIntent, pit: CrowdBallPit): void {
+    if (this.kickAt < 0) {
+      if (this.dashesLeft <= 0) return;
+      this.wait -= context.dt;
+      if (this.wait > 0) return;
+      this.kickAt = 0;
+      this.kickLanded = false;
+    }
+    const t = this.kickAt;
+    this.kickAt += context.dt;
+    // The player's swing (`kickPose.ts`).
+    intent.kick = kickSwing(t);
+    if (!this.kickLanded && this.kickAt >= KICK_SECONDS / 2) {
+      this.kickLanded = true;
+      _feet.copy(context.position);
+      _forward.set(Math.sin(this.heading), 0, Math.cos(this.heading));
+      if (pit.kick(_feet, _forward) > 0 && this.sinceLaugh >= LAUGH_GAP) this.laugh(context);
+    }
+    if (this.kickAt >= KICK_SECONDS) {
+      this.kickAt = -1;
+      this.wait = host.rng.range(BETWEEN_KICKS_MIN, BETWEEN_KICKS_MAX);
+    }
   }
 
   private startOut(context: DriverContext): void {
@@ -256,6 +302,7 @@ export class BallPitPlay implements Activity {
     );
     playLaugh(this.voice, laughVolumeAt(heard));
     ballPitLaughs.count += 1;
+    this.sinceLaugh = 0;
   }
 }
 
@@ -331,11 +378,24 @@ const WALK_OUT_TIMEOUT = 20;
 /** Where the straight-out walk ends, metres from the middle: well clear of the wall. */
 const STRAIGHT_OUT_TO = BALL_PIT_WALL_FOOT_RADIUS + 2.5;
 
-/** At most this many kicks a turn. */
-const MAX_KICKS = 3;
-/** Seconds standing in the balls before the first kick, turning to the heap. */
-const FIRST_KICK_MIN = 0.5;
-const FIRST_KICK_MAX = 1.1;
-/** Seconds between kicks. */
-const BETWEEN_KICKS_MIN = 0.9;
-const BETWEEN_KICKS_MAX = 1.8;
+/** How many dashes about the pit a turn, at least and at most. */
+const MIN_DASHES = 3;
+const MAX_DASHES = 5;
+/** Where a dash ends, metres from the middle: anywhere across the floor, short of the bowl's slope. */
+const DASH_RING_MIN = 1.5;
+const DASH_RING_MAX = 5.5;
+/** How far round the pit a dash goes from where she is, radians, one way or the other: a few metres' run. */
+const DASH_TURN_MIN = 0.7;
+const DASH_TURN_MAX = 2;
+/** How close counts as there, for a dash: she turns for the next spot as she reaches this one. */
+const DASH_ARRIVE = 0.7;
+/** Seconds a dash may take before she gives it up and runs to the next spot. */
+const DASH_TIMEOUT = 4;
+/** Seconds of running in the balls before the first kick. */
+const FIRST_KICK_MIN = 0.2;
+const FIRST_KICK_MAX = 0.6;
+/** Seconds between kicks, running. */
+const BETWEEN_KICKS_MIN = 0.6;
+const BETWEEN_KICKS_MAX = 1.1;
+/** Seconds after a laugh before a kick sets her laughing again. */
+const LAUGH_GAP = 2.5;
