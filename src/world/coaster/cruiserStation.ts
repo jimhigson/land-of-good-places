@@ -242,6 +242,8 @@ export interface StationWorld {
   onPath(x: number, z: number, margin: number): boolean;
   /** Inside the walkable park with room to stand. */
   inPark(x: number, z: number): boolean;
+  /** The ground's height (flat frame). */
+  groundAt(x: number, z: number): number;
   /** Her height, for the column her walk needs. */
   readonly kidHeight: number;
   /** Her radius. */

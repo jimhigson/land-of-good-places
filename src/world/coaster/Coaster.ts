@@ -8,12 +8,17 @@ import {
   Quaternion,
   Vector3,
 } from 'three';
-import { CoasterRoute, checkCoasterClearances, STATION_HEIGHT } from './route';
+import { CoasterRoute, checkCoasterClearances } from './route';
+import { buildCruiserStation } from './stationBuild';
+import type { CruiserStationPose } from './cruiserStation';
+import { stationRoute, stationWorld } from './stationWorld';
+import { STALL_PLACEMENTS, STALL_STANDS_BY_ID } from '../../minigames/stallPlacement';
 import { CASTLE_WINDOWS, checkCastleWindows } from './castleWindows';
 import {
   CART_BODY_HEIGHT,
   CART_BODY_LENGTH,
   CART_BODY_WIDTH,
+  CART_ENVELOPE,
   CART_EYE_HEIGHT,
   CART_SEAT_HEIGHT,
 } from './cart';
@@ -167,6 +172,14 @@ export class Coaster implements GameSystem {
    */
   private cartYaw = 0;
   private crestDistance = 0;
+  /**
+   * Where the cart stops: under the middle of the station's deck
+   * ({@link CruiserStationPose.at}) — the loop's own station metre where a park
+   * has no station.
+   */
+  private stopDistance: number;
+  /** Where the station stands, or null on a park decided before it existed. */
+  readonly stationPose: CruiserStationPose | null;
 
   private readonly options: CoasterOptions;
 
@@ -181,6 +194,7 @@ export class Coaster implements GameSystem {
     this.route = options.plan.route;
     this.drawn = drawnOnSphere(this.route);
     this.distance = this.route.stationDistance;
+    this.stopDistance = this.route.stationDistance;
 
     // Boot assert, in the claim-versus-fact tradition: report loudly and
     // refuse to pretend, never quietly adjust.
@@ -192,6 +206,34 @@ export class Coaster implements GameSystem {
     for (const complaint of complaints) console.warn(`${options.plan.name}: ${complaint}`);
     for (const complaint of checkCastleWindows(this.route, CASTLE_WINDOWS)) {
       console.warn(`${options.plan.name}: ${complaint}`);
+    }
+
+    // The station first, so a pylon searched after it keeps off its steps.
+    // Read from the park file; searched only in build tooling
+    // (`procgen/world/coaster/station.ts`). A park decided before the station
+    // existed has none, and the cart stops where its loop always did.
+    this.stationPose = decideBuilt(
+      'cruiserStation',
+      (solver) => {
+        // Where the booth stands now — it may have stepped aside for a ride
+        // (`stallPlacement.ts`) — and the spot in front of its counter.
+        const id = options.plan.stationStallId.replace(/^stall\./, '') as keyof typeof STALL_PLACEMENTS;
+        const [boothX, boothZ] = STALL_PLACEMENTS[id].position;
+        const stand = STALL_STANDS_BY_ID.get(id);
+        if (!stand) throw new Error(`${options.plan.name}: no stand point for ${options.plan.stationStallId}`);
+        return solver.cruiserStation(
+          stationRoute(this.route),
+          { x: boothX, z: boothZ, standX: stand.x, standZ: stand.z },
+          CART_ENVELOPE.halfWidth,
+          stationWorld(physics, train.bridges),
+        );
+      },
+      { value: null },
+    );
+    if (this.stationPose) {
+      this.stopDistance = this.stationPose.at;
+      this.distance = this.stopDistance;
+      this.group.add(buildCruiserStation(physics, this.route, this.stationPose));
     }
 
     this.buildTrack(physics);
@@ -356,16 +398,16 @@ export class Coaster implements GameSystem {
       if (this.phase === 'chain') {
         this.speed = CHAIN_SPEED;
         const pastCrest =
-          this.route.wrap(this.distance - this.route.stationDistance) >
-          this.route.wrap(this.crestDistance - this.route.stationDistance);
+          this.route.wrap(this.distance - this.stopDistance) >
+          this.route.wrap(this.crestDistance - this.stopDistance);
         if (pastCrest) this.phase = 'coasting';
       } else if (this.phase === 'coasting') {
         const drop = Math.max(0, crestHeight - height);
         this.speed = Math.min(MAX_SPEED, Math.max(MIN_SPEED, Math.sqrt(2 * GRAVITY * drop + CHAIN_SPEED ** 2)));
-        const toStation = this.route.wrap(this.route.stationDistance - this.distance);
+        const toStation = this.route.wrap(this.stopDistance - this.distance);
         if (toStation < 24) this.phase = 'braking';
       } else {
-        const toStation = this.route.wrap(this.route.stationDistance - this.distance);
+        const toStation = this.route.wrap(this.stopDistance - this.distance);
         this.speed = Math.max(STATION_SPEED, this.speed - 9 * dt);
         if (toStation < 0.6 || toStation > this.route.length - 5) {
           this.arrive();
@@ -408,7 +450,7 @@ export class Coaster implements GameSystem {
 
   private arrive(): void {
     this.phase = 'waiting';
-    this.distance = this.route.stationDistance;
+    this.distance = this.stopDistance;
     this.speed = 0;
     if (this.riding && this.player) {
       this.riding = false;
@@ -662,15 +704,6 @@ export class Coaster implements GameSystem {
     pylons.castShadow = true;
     this.group.add(ties, pylons);
 
-    // The station platform: a low deck beside the boarding dip.
-    const stationPoint = this.route.pointAt(this.route.stationDistance, new Vector3());
-    const deck = toonBox(3.2, 0.25, 6, PALETTE.woodLight);
-    deck.position.set(
-      stationPoint.x,
-      terrainHeight(stationPoint.x, stationPoint.z) + STATION_HEIGHT - 0.5,
-      stationPoint.z,
-    );
-    this.group.add(deck);
   }
 
   interactZones(): [] {

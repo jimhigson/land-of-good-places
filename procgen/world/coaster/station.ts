@@ -85,7 +85,7 @@ export function planCruiserStation(
       }
       for (const end of [1, -1] as const) {
         const pose = stationPoseAt(at0 + shift, side, end, cartHalfWidth, route.pointAt.bind(route), route.tangentAt.bind(route));
-        const why = refusal(pose, stall, world);
+        const why = refusal(pose, stall, world, route.pointAt(pose.at).y - STATION_HEIGHT);
         if (why) {
           refusals.push(`side ${side} shift ${shift} end ${end}: ${why}`);
           continue;
@@ -102,12 +102,26 @@ export function planCruiserStation(
   );
 }
 
+/**
+ * How far the ground at the stairs' foot may stand below or above the
+ * station's base (the rail less the deck's height): her first step is one
+ * riser plus however far the ground falls away, and must stay inside her
+ * step-up (`BUILDING_STEP_UP`, 0.62 m); ground higher than the base buries the
+ * first steps, which the model's steps reach a metre under the base to allow.
+ */
+const FOOT_BELOW = 0.3;
+const FOOT_ABOVE = 0.5;
+
 function refusal(
   pose: CruiserStationPose,
   stall: { readonly standX: number; readonly standZ: number },
   world: StationWorld,
+  base: number,
 ): string | null {
   const spot = { x: 0, z: 0 };
+  stationToWorld(pose, STATION_FOOT.x, STATION_FOOT.z, spot);
+  const footGround = world.groundAt(spot.x, spot.z) - base;
+  if (footGround < -FOOT_BELOW || footGround > FOOT_ABOVE) return `the ground at the stairs' foot is ${footGround.toFixed(2)} m from the station's base`;
   for (const area of STATION_AREAS) {
     for (let x = area.x0 + SAMPLE_RADIUS; x <= area.x1 - SAMPLE_RADIUS + 1e-6; x += SAMPLE_STEP) {
       for (let z = area.z0 + SAMPLE_RADIUS; z <= area.z1 - SAMPLE_RADIUS + 1e-6; z += SAMPLE_STEP) {

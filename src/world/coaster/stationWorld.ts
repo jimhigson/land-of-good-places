@@ -4,6 +4,7 @@ import { PLAYER_RADIUS } from '../../core/constants';
 import type { Physics } from '../../physics/Physics';
 import { EXIT_INSIDE_EDGE, PARK_BOUNDARY } from '../boundary';
 import { isOnPath } from '../pathGraph';
+import { terrainHeight } from '../terrain';
 import type { Bridge } from '../train/bridges';
 import type { CoasterRoute } from './route';
 import type { StationRoute, StationWorld } from './cruiserStation';
@@ -23,6 +24,7 @@ export function stationWorld(physics: Physics, bridges: readonly Bridge[]): Stat
       physics.groundClear(x, z, radius, height) && !bridges.some((bridge) => bridge.footprintNear(x, z, radius)),
     onPath: (x, z, margin) => isOnPath(x, z, margin),
     inPark: (x, z) => PARK_BOUNDARY.distanceToEdge(x, z) >= EXIT_INSIDE_EDGE,
+    groundAt: (x, z) => terrainHeight(x, z),
     kidHeight: KID_HEIGHT,
     kidRadius: PLAYER_RADIUS,
   };
