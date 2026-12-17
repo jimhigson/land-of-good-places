@@ -1279,11 +1279,20 @@ function noteWalk(what: string, walked: WalkOut): void {
  * follow her — frozen where they stood, a pet at her heels would be a wall
  * she never meets in the game. Everyone else stands where they were: a
  * walk-out does not run the world (doors, rides, zones), only her and hers.
+ *
+ * **One solid that yields to her is stepped too: the Sky Cruiser's exit
+ * gate** (`Coaster.swingGate`), which swings open as she walks up to it off
+ * the exit platform, where every ride puts her down. Frozen shut, it walled
+ * her in on a platform the game lets her walk off: both of the ride's
+ * put-downs read "trapped" (her body no nearer than 93.6 m to the way out,
+ * seed 5, 17 Dec 2026). Only the gate — the ride's own update would also seat
+ * her on the entry platform mid-walk.
  */
 function alongside(context: never): void {
   // Not while {@link withoutCompanions} has them out: the parade's own update
   // switches each member's body back on every frame.
   if (!companionsAside) parade.update(context);
+  world.coaster.swingGate((context as { dt: number }).dt);
 }
 let companionsAside = false;
 /** Her line formed up behind her where a walk-out puts her (not while {@link withoutCompanions} has them out). */

@@ -662,8 +662,14 @@ export class Coaster implements GameSystem {
    * and shut otherwise, so nobody walks in by the exit. Jim, 17 Dec 2026:
    * *"the exit should have a one-way gate that only opens when leaving the
    * ride"*.
+   *
+   * Public for one other caller: `check:exits`' walk-outs, which step her
+   * body and her companions but not the world, and must still step this —
+   * frozen shut, the gate makes the exit platform a cage that the game never
+   * has (measured: both of the ride's put-downs "trapped", 93.6 m from the way
+   * out, on seed 5).
    */
-  private swingGate(dt: number): void {
+  swingGate(dt: number): void {
     const gate = this.station?.gate;
     if (!gate) return;
     const her = this.herInTheStation();
