@@ -1,6 +1,6 @@
 import { Group, Quaternion, Vector3 } from 'three';
 import { ANCHORS_BY_ID } from '../../world/anchors';
-import { terrainHeight, tiltToSphere } from '../../world/terrain';
+import { INDOOR_UP, terrainHeight, tiltToSphere, upAt } from '../../world/terrain';
 import { createFerrisKiosk } from '../../art/models/ferrisKiosk';
 import { createKeeper } from '../../art/models/keeper';
 import { PALETTE } from '../../core/palette';
@@ -52,11 +52,12 @@ export function createFerrisKioskProp(): StallProp {
       const [cx, cz] = wheel.position;
       const cy = terrainHeight(cx, cz);
       const tilt = tiltToSphere(cx, cy, cz, new Quaternion());
-      const up = new Vector3(0, 1, 0).applyQuaternion(tilt);
+      const up = upAt(cx, cy, cz, new Vector3());
       root.position
         .set(x, cy - (up.x * (x - cx) + up.z * (z - cz)) / up.y, z)
         .addScaledVector(up, ferrisDeckBase(wheel));
-      root.quaternion.setFromAxisAngle(new Vector3(0, 1, 0), facing).premultiply(tilt);
+      // Yawed about its own up, then leant with the plot, as the wheel is.
+      root.quaternion.setFromAxisAngle(INDOOR_UP, facing).premultiply(tilt);
     },
     update(elapsed: number): void {
       keeper.update?.(Math.max(0, elapsed - previous), elapsed);
