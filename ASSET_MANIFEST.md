@@ -1059,7 +1059,7 @@ landing between them), with **a ticket booth at the bottom**.
 
 - `art/blend/cruiser_station_build.py` builds it headless; `cruiser_station_export.py`
   writes `src/art/assets/cruiserStation.glb`; `pnpm run pack:cruiser-station`
-  embeds it (`cruiserStationGlb.ts`, 161.5 KB under a 200 KB budget).
+  embeds it (`cruiserStationGlb.ts`, 160.4 KB under a 200 KB budget).
   `pnpm run blend:cruiser-station` runs all three.
 - **Every number she stands on comes from the game**: `cruiser_station_constants.py`
   reads `src/world/coaster/cruiserStationDimensions.ts` (deck height, flight
@@ -1069,7 +1069,7 @@ landing between them), with **a ticket booth at the bottom**.
 - Nodes `cs-*` (deck, stairs, posts, roof, sign, letters, railings, finials)
   and `cb-*` (the booth: body, counter, roof, sign, letters). Colours are not in
   the file: the export writes no materials, and the style rows live in
-  `cruiserStation.ts`, which the export checks node for node. 3798 triangles
+  `cruiserStation.ts`, which the export checks node for node. 3778 triangles
   against a 14 000 budget. The stairs are one skyline solid built from grid
   cells, so no two treads share a face.
 - **Mirrored in the game, not in Blender**: a station on the track's other

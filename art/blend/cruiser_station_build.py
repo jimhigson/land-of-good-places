@@ -80,8 +80,10 @@ BURY = 1.0
 RAIL_POST = 0.09
 RAIL_BAR = 0.07
 RAIL_SPACING = 0.6
-#: Inset of a railing's centre line from the edge it guards.
-RAIL_IN = 0.06
+#: Inset of a railing's centre line from the edge it guards: a newel's face
+#: (``RAIL_POST * 0.75`` from that line) stands 2 cm in from the edge, clear of
+#: the 1 cm band ``check:coplanar`` holds a pair of faces apart by.
+RAIL_IN = 0.09
 
 TRIANGLE_BUDGET = 14000
 
@@ -207,7 +209,9 @@ class Railings:
         """Posts every ~``RAIL_SPACING`` from plan point ``a`` to ``b``, a
         handrail ``STATION_RAIL_HEIGHT`` over the line from ``base_a`` to
         ``base_b`` and a middle rail. A post stands on ``floor(x, z)`` where
-        given (a tread), else on the line; the two ends are newels."""
+        given (a tread) — in the middle of its tread, never astride a riser,
+        whose face its own would otherwise all but share — else on the line;
+        the two ends are newels."""
         ax, az = a
         bx, bz = b
         length = math.hypot(bx - ax, bz - az)
@@ -215,9 +219,12 @@ class Railings:
         for i in range(count + 1):
             t = i / count
             x, z = ax + (bx - ax) * t, az + (bz - az) * t
+            newel = i in (0, count)
+            if floor and not newel and ax == bx:
+                z = tread_middle(z)
+                t = (z - az) / (bz - az)
             line = base_a + (base_b - base_a) * t
             foot = floor(x, z) if floor else line
-            newel = i in (0, count)
             top = line + STATION_RAIL_HEIGHT + (0.12 if newel else 0.0)
             key = (round(x, 3), round(z, 3))
             was = self.posts.get(key)
@@ -237,6 +244,15 @@ class Railings:
             if newel:
                 finials.append((x, top, z))
         return finials
+
+
+def tread_middle(z: float) -> float:
+    """The middle of the flight's tread under ``z`` (``stair_cells``' risers);
+    ``z`` itself off the flights."""
+    if not FLIGHTS_Z0 < z < FLIGHTS_Z1:
+        return z
+    i = min(FLIGHT_RISERS - 2, max(0, int((z - FLIGHTS_Z0) // STATION_STAIR_TREAD)))
+    return FLIGHTS_Z0 + (i + 0.5) * STATION_STAIR_TREAD
 
 
 def sloped(z_from: float, z_to: float, y_from: float, y_to: float):
@@ -405,19 +421,20 @@ def build_booth(coll) -> None:
     board_y = BOOTH_COUNTER_BOARD_Y
 
     body = Part("cb-body")
-    body.add(*gbox(-x_half, x_half, 0.0, board_y + 0.02, back, front))
-    # The walls round the window, one plan outline so no two walls meet face to face.
-    wall_y0, wall_y1 = board_y + 0.03, 2.25
+    wall_y0, wall_y1 = board_y + 0.02, 2.2
+    body.add(*gbox(-x_half, x_half, 0.0, wall_y0, back, front))
+    # The walls round the window, one plan outline so no two walls meet face to
+    # face; no caps — they stand on the base's top and carry the lid's
+    # underside, so a cap would only lie hidden against one of those.
     plan = [
         (-x_half, back), (x_half, back), (x_half, front), (1.4, front), (1.4, front - 0.2), (1.7, front - 0.2),
         (1.7, back + 0.2), (-1.7, back + 0.2), (-1.7, front - 0.2), (-1.4, front - 0.2), (-1.4, front), (-x_half, front),
     ]
     n = len(plan)
     verts = [g(x, wall_y0, z) for x, z in plan] + [g(x, wall_y1, z) for x, z in plan]
-    faces = [tuple(range(n)), tuple(range(2 * n - 1, n - 1, -1))]
-    faces += [(i, n + i, n + (i + 1) % n, (i + 1) % n) for i in range(n)]
+    faces = [(i, n + i, n + (i + 1) % n, (i + 1) % n) for i in range(n)]
     body.add(verts, faces)
-    body.add(*gbox(-x_half, x_half, 2.2, 2.5, back, front))
+    body.add(*gbox(-x_half, x_half, wall_y1, 2.5, back, front))
     body.emit(coll, smooth=False)
 
     counter = Part("cb-counter")
