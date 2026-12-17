@@ -420,8 +420,10 @@ export class Coaster implements GameSystem {
   private readonly walker: RideHolder = {
     holding: "the sky cruiser's stairs",
     letGo: () => this.offAtTheFoot(),
-    // Her line follows her on foot, as on any walk.
-    companion: 'not a ride',
+    // Her line hops into her backpack at the foot of the stairs rather than
+    // following her up a flight a pet cannot path up: the same backpack they
+    // ride the cart in, so getting in changes nothing for them.
+    companion: 'in her backpack',
   };
 
   /** The station's base: the rail's flat height at the stop, less the deck's. */
