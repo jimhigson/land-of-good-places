@@ -247,6 +247,28 @@ export function railRaceStationPlatform(
   return { x: at.x, y: at.y, z: at.z, facing: placement.yaw };
 }
 
+/**
+ * **Is this point on the platform, inside the walls that hold her there?** —
+ * the one place past the park's edge she may be ({@link holdHerOnThePlatform}).
+ * In the station's own frame: over the deck in plan, from the edge line to the
+ * far end, and no lower than the deck's slab. Asked by `check:solids`, whose
+ * pushes at the edge reach the platform, and by the station's invariant.
+ */
+export function onRailRaceStationPlatform(
+  point: { readonly x: number; readonly y: number; readonly z: number },
+  pier: StationFit,
+  placement: StationPlacement = railRaceStationPlacement(),
+): boolean {
+  const { top, edge } = RAIL_RACE_STATION_DECK;
+  const at = unplaced(placement, point, new Vector3());
+  return (
+    Math.abs(at.x) <= STATION_PLATFORM_WIDTH / 2 + PLATFORM_WALL &&
+    at.z <= edge + PLATFORM_WALL_INSIDE &&
+    at.z >= edge - pier.reach - PLATFORM_WALL &&
+    at.y >= top + pier.lift - STATION_SLAB
+  );
+}
+
 /** How thick the walls that hold her on the platform are, metres. */
 const PLATFORM_WALL = 0.3;
 /** How far into the park the platform's side walls start, overlapping the leash's line, metres. */

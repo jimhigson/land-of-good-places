@@ -35,7 +35,7 @@ import { LANE_COUNT, PLAYER_LANE, RIDE_SCALE, type RailRaceRoute } from './route
 import { createCart, petPerchTop, SEAT_HEIGHT, type CartHandle } from './cart';
 import { placeRaceCart, seatRaceRider } from './seat';
 import { createSparks, type Sparks } from './sparks';
-import { buildRailRaceStation, railRaceStationPier, railRaceStationPlatform } from './station';
+import { buildRailRaceStation, railRaceStationPier, railRaceStationPlatform, type StationPier } from './station';
 import { RAIL_RACE_STATION_PLATFORM_NODES } from '../../art/models/railRaceStation';
 import { pressZone, type InteractZone } from '../interact';
 import type { RaceLevel } from './hazards';
@@ -361,6 +361,8 @@ export class RailRace implements GameSystem {
    * prompt is here, and a race sets her back down here (`station.ts`).
    */
   readonly platform: { readonly x: number; readonly y: number; readonly z: number; readonly facing: number };
+  /** How the platform was fitted to the track on this park (`station.ts`'s `railRaceStationPier`). */
+  readonly pier: StationPier;
   /**
    * The platform prompt's press: `Game` wires it to `MiniGameHost.enter`, the
    * same gate every ride's chip goes through, which boards this ride by its id
@@ -586,6 +588,7 @@ export class RailRace implements GameSystem {
     // platform running right up to the track it boards from (17 Dec). Last, so
     // a ring refused above has registered nothing of it.
     const pier = railRaceStationPier(RAIL_RACE_PLAN.walkPastRing);
+    this.pier = pier;
     this.station = buildRailRaceStation(physics, pier);
     this.group.add(this.station);
     this.platform = railRaceStationPlatform(pier);

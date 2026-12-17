@@ -141,6 +141,7 @@ import { FENCE_OFFSET, PLATFORM_LENGTH } from '../src/world/train/clearance.ts';
 import { altitudeAt as outdoorsAltitudeAt, planetRadiusAt, terrainHeight, yAtRadius } from '../src/world/terrain.ts';
 import { FOOT_HALF_WIDTH } from '../src/world/measuredTop.ts';
 import { CharacterBody, DEFAULT_RULES } from '../src/physics/CharacterBody.ts';
+import { onRailRaceStationPlatform } from '../src/world/railRace/station.ts';
 
 /**
  * **The red proofs.** Each breaks one thing and must turn its clause red, in
@@ -1443,6 +1444,7 @@ if (inPart('core')) {
   let unplaced = 0;
   let nearest = Infinity;
   const out: string[] = [];
+  const onPlatform: string[] = [];
   for (let i = 0; i < 64; i += 1) {
     const a = (i / 64) * Math.PI * 2;
     let r = 20;
@@ -1476,12 +1478,21 @@ if (inPart('core')) {
       // read 4 m past the edge: 192 of 256 "got past" it, with the leash
       // there and every ray hitting it at every lift.
       const gap = IN_PLAN ? GARDEN_PLAY_BOUNDARY.distanceToEdge(groundUnder(body.feet).x, groundUnder(body.feet).z) : insideTheEdge(body.feet);
+      // The one place past the edge she may be: out on the Rail Race station's
+      // platform, walled round (`station.ts`). Counted, and said, below.
+      if (gap < PLAYER_RADIUS - 0.05 && onRailRaceStationPlatform(body.feet, world.railRace.pier)) {
+        onPlatform.push(`${((a * 180) / Math.PI).toFixed(0)}° at ${lift} m up`);
+        continue;
+      }
       nearest = Math.min(nearest, gap);
       if (gap < PLAYER_RADIUS - 0.05) out.push(`${((a * 180) / Math.PI).toFixed(0)}° at ${lift} m up: her middle ${gap.toFixed(2)} m from the edge, at ${at3(body.feet)}`);
     }
   }
   body.dispose();
   say(pushes > 0 && out.length === 0, `${pushes} bodies pushed 12 m outward at 64 bearings, from the grass to 10 m up: ${out.length} got past the edge${out.length ? ` — ${out.slice(0, 6).join('; ')}` : ''}`);
+  process.stderr.write(
+    `check:solids clause 7: ${onPlatform.length} push(es) ended past the edge on the Rail Race station's platform, held by its walls — not counted as getting past${onPlatform.length ? ` (${onPlatform.join('; ')})` : ''}\n`,
+  );
   note(`clause 7: the nearest her middle came to the edge was ${nearest.toFixed(2)} m inside it (her radius ${PLAYER_RADIUS}); ${unplaced} of ${64 * 4} bearing-heights had no room for her within 12 m of the edge and pushed nothing`);
 }
 
