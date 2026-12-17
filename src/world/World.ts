@@ -1169,7 +1169,6 @@ export class World implements GameSystem {
       ...this.keychainShop.interactZones(),
       ...this.train.interactZones(),
       // The Sky Cruiser's "Ride!", on its station's deck beside the cart.
-      ...this.coaster.interactZones(),
       ...this.flowers.interactZones(),
       ...this.entrance.interactZones(),
     ];
