@@ -108,7 +108,12 @@ export const STATION_WAY_UP: readonly StationWaypoint[] = [
   { x: LOWER_MID_X, z: FLIGHTS_Z1 + STATION_LANDING_DEPTH / 2 },
   { x: UPPER_MID_X, z: FLIGHTS_Z1 + STATION_LANDING_DEPTH / 2 },
   { x: UPPER_MID_X, z: FLIGHTS_Z0 - 0.5 },
-  { x: STATION_PLATFORM_INNER_X + 0.75, z: 0 },
+  // The cart's door: the middle of the deck, across it. She is put down here
+  // off every ride, so her put-down body (`PLAYER_RADIUS`, 0.62 m) must stand
+  // clear of the railing on both sides — 0.75 m in from the track-side edge it
+  // stood 0.56 m from that closed rail, and the put-down rule shoved her 1.49 m
+  // along the deck at the end of every ride (seed 5, 17 Dec).
+  { x: (STATION_PLATFORM_INNER_X + STATION_PLATFORM_OUTER_X) / 2, z: 0 },
 ];
 
 /** Where she stands to begin the climb, in the station's own frame: the first of {@link STATION_WAY_UP}. */
