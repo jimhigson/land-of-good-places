@@ -4,7 +4,7 @@ import { warpToSphere } from '../geo/warp';
 import { createRailRaceStation } from '../../art/models/railRaceStation';
 import { STALL_PLACEMENTS } from '../../minigames/stallPlacement';
 import type { Physics } from '../../physics/Physics';
-import { PARK_BOUNDARY } from '../boundary';
+import { PARK_BOUNDARY, edgeInwardAt } from '../boundary';
 import { placedEntry } from '../parkLayout';
 import { standOnSphere, terrainHeight, tiltToSphere } from '../terrain';
 import { STATION_EDGE_REACH } from './stationDimensions';
@@ -34,14 +34,8 @@ export interface StationPlacement {
   readonly inward: readonly [number, number];
 }
 
-/** The edge's inward normal at (x, z): the gradient of the distance to it. */
-function inwardAt(x: number, z: number): [number, number] {
-  const h = 0.25;
-  const gx = PARK_BOUNDARY.distanceToEdge(x + h, z) - PARK_BOUNDARY.distanceToEdge(x - h, z);
-  const gz = PARK_BOUNDARY.distanceToEdge(x, z + h) - PARK_BOUNDARY.distanceToEdge(x, z - h);
-  const length = Math.hypot(gx, gz) || 1;
-  return [gx / length, gz / length];
-}
+/** The edge's inward normal at (x, z) — `boundary.ts` owns the question. */
+const inwardAt = (x: number, z: number): [number, number] => edgeInwardAt(PARK_BOUNDARY, x, z);
 
 const _turn = new Quaternion();
 const _end = new Vector3();

@@ -53,6 +53,23 @@ export interface ParkBoundary {
 }
 
 /**
+ * **The edge's inward normal at (x, z)**: the way that leads most directly
+ * away from the nearest edge, as a unit vector in plan — the gradient of
+ * {@link ParkBoundary.distanceToEdge}, by central differences a quarter-metre
+ * wide. The one owner: the layout solver draws the Rail Race booth along it
+ * (`ManifestEntry.near.inwardWithin`) and the station turns its stairs to face
+ * along it (`railRace/station.ts`), so the two cannot disagree about which way
+ * is "in front of the stairs".
+ */
+export function edgeInwardAt(boundary: ParkBoundary, x: number, z: number): [number, number] {
+  const h = 0.25;
+  const gx = boundary.distanceToEdge(x + h, z) - boundary.distanceToEdge(x - h, z);
+  const gz = boundary.distanceToEdge(x, z + h) - boundary.distanceToEdge(x, z - h);
+  const length = Math.hypot(gx, gz) || 1;
+  return [gx / length, gz / length];
+}
+
+/**
  * A circle about the origin.
  *
  * Still here, and still the right answer for a *ride's* territory: the Sky

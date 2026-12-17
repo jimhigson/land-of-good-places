@@ -5042,6 +5042,12 @@ const railRaceStallDoormatIsUsable: Invariant = (facts) => {
  *   (the one tread a single riser up): it must be walkable to from the gate,
  *   and the booth's nearest corner within {@link BOOTH_TO_STAIR_FOOT} of it —
  *   further than a few strides is not "at the bottom of the stairs".
+ * - **Squarely in front of the first step**: walking straight off the first
+ *   step into the park, she walks into the booth — the line out from the first
+ *   tread's middle, along the stairs' own facing, passes through the booth's
+ *   drawn footprint, and the whole booth is in front of the foot. A booth
+ *   beside the tower, or round its side, is near the stairs but not at the
+ *   bottom of them, and that is what the first slice built on seed 0.
  */
 const BOOTH_TO_STAIR_FOOT = 8;
 const PLATFORM_EDGE_GAP = 0.5;
@@ -5187,8 +5193,31 @@ const railRaceBoothStandsAtTheFootOfItsStairs: Invariant = (facts) => {
       `the Rail Race booth at (${booth.drawnX.toFixed(1)}, ${booth.drawnZ.toFixed(1)}) is ${apart.toFixed(1)} m from the foot of the stairs at ${footAt} — not at the bottom of them`,
     );
   }
+
+  // 4. Squarely in front: the line straight out from the first step meets the booth.
+  const ahead = warpToSphere({ x: sumX / count, y: 0, z: front + 1.8 }, new Vector3()).applyMatrix4(steps.matrixWorld);
+  const outLength = Math.hypot(ahead.x - foot.x, ahead.z - foot.z);
+  const outX = (ahead.x - foot.x) / outLength;
+  const outZ = (ahead.z - foot.z) / outLength;
+  const across = booth.footprint.map(([x, z]) => (x - foot.x) * outZ - (z - foot.z) * outX);
+  const along = booth.footprint.map(([x, z]) => (x - foot.x) * outX + (z - foot.z) * outZ);
+  const acrossMin = Math.min(...across);
+  const acrossMax = Math.max(...across);
+  const alongMin = Math.min(...along);
+  if (acrossMin > 0 || acrossMax < 0) {
+    const by = acrossMin > 0 ? acrossMin : -acrossMax;
+    complaints.push(
+      `the Rail Race booth at (${booth.drawnX.toFixed(1)}, ${booth.drawnZ.toFixed(1)}) stands ${by.toFixed(1)} m to one side of the line straight out from the first step at ${footAt} — beside the stairs, not in front of them`,
+    );
+  }
+  if (alongMin <= 0) {
+    complaints.push(
+      `the Rail Race booth at (${booth.drawnX.toFixed(1)}, ${booth.drawnZ.toFixed(1)}) reaches ${(-alongMin).toFixed(1)} m back past the foot of the stairs at ${footAt} — level with the tower, not in front of it`,
+    );
+  }
   process.stderr.write(
     `[rail race station] seed ${facts.seed}: foot of stairs ${footAt}, booth's nearest corner ${apart.toFixed(1)} m from it, ` +
+      `${alongMin.toFixed(1)} m in front of it and across [${acrossMin.toFixed(1)}, ${acrossMax.toFixed(1)}] m of the line out from the first step; ` +
       `platform's outermost foot ${outermost.toFixed(2)} m inside the edge\n`,
   );
   return complaints;

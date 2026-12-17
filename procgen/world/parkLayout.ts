@@ -13,7 +13,7 @@ import { Quaternion, Vector3 } from 'three';
 import { Physics, type BodyShape } from '../../src/physics/Physics';
 import { capHeight, capMesh, lawnOffLevel, tiltToSphere, upAt } from '../../src/world/terrain';
 import { KID_HEIGHT } from '../../src/art/models/kidHeight';
-import { PARK_BOUNDARY } from '../../src/world/boundary';
+import { PARK_BOUNDARY, edgeInwardAt } from '../../src/world/boundary';
 import { Rng, TAU, candidateRng, hashString } from '../../src/core/mathUtils';
 import { RING_PLOT_CLEARANCE, RING_RADIUS, columnsOf, counterFacing, exceptIndices, ignoredRefusals, plots, shortlistFor, traceLine, type LayoutRefusal, type LayoutRestartOutcome, type ParkLayout, type PlacedEntry, type PlotColumns } from '../../src/world/parkLayout';
 /**
@@ -954,6 +954,12 @@ function* buildOnce(
 }
 
 
+/** The bearing, as `atan2(z, x)`, of the edge's inward normal at a placed plot. */
+function inwardBearing(plot: PlacedEntry): number {
+  const [nx, nz] = edgeInwardAt(PARK_BOUNDARY, plot.x, plot.z);
+  return Math.atan2(nz, nx);
+}
+
 /** One seeded draw for an entry: its pin, its relation ring, or its band. */
 function drawCandidate(
   entry: ManifestEntry,
@@ -963,7 +969,13 @@ function drawCandidate(
   if (entry.pin) return { x: entry.pin[0], z: entry.pin[1] };
   if (near && entry.near) {
     // Draw around the relation target; the band still applies afterwards.
-    const angle = rng.range(0, TAU);
+    // With `inwardWithin`, only inside the arc about the target's inward
+    // normal that {@link validate} holds it to.
+    const within = entry.near.inwardWithin;
+    const angle =
+      within === undefined
+        ? rng.range(0, TAU)
+        : inwardBearing(near) + rng.range(-within, within) * (Math.PI / 180);
     const distance = rng.range(entry.near.min, entry.near.max);
     return { x: near.x + Math.cos(angle) * distance, z: near.z + Math.sin(angle) * distance };
   }
@@ -1005,6 +1017,15 @@ function validate(
   const centreDistance = Math.hypot(x, z);
   if (centreDistance < entry.band.min - 1e-6 || centreDistance > entry.band.max + 1e-6) {
     return fail('leaves its band');
+  }
+
+  // On the target's inward side, within the arc (`ManifestEntry.near.inwardWithin`).
+  if (near && entry.near?.inwardWithin !== undefined) {
+    const off = Math.atan2(z - near.z, x - near.x) - inwardBearing(near);
+    const degrees = (Math.abs(Math.atan2(Math.sin(off), Math.cos(off))) * 180) / Math.PI;
+    if (degrees > entry.near.inwardWithin + 1e-6) {
+      return fail(`stands ${degrees.toFixed(1)} degrees round '${near.id}' from its inward side`);
+    }
   }
 
   // The park's real edge, per bearing — the constraint that replaced the

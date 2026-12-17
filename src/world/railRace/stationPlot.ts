@@ -59,16 +59,24 @@ export const STATION_NEAR_EDGE = {
 export const RAIL_RACE_BOOTH_FOOTPRINT_RADIUS = 2.6;
 
 /**
- * **Where the booth stands: at the foot of the stairs.** Its plot's middle
- * this far from the station plot's — the two plots touching, give or take a
- * metre — and no nearer the wall than the tower is
- * ({@link BOOTH_NEAR_EDGE_MIN}), so it stands on the stairs' open side, and the
- * placer turns the station so the first flight starts on the booth's side.
+ * **How far round from straight in front of the stairs the booth may stand**,
+ * in degrees about the station plot's middle. Jim, 16 Dec 2026: *"with the
+ * entrance stall at the bottom of the stairs"* — the stairs open along the
+ * edge's inward normal, so the booth stands on that normal: at the ring's far
+ * side (8.8 m out) 10 degrees is 1.5 m to one side, inside the booth's own
+ * half-width, so the first step is always behind the booth rather than off to
+ * one side of it. The placer turns the station so the first flight starts on
+ * whichever side the booth leans to.
+ */
+export const BOOTH_INWARD_WITHIN_DEGREES = 10;
+
+/**
+ * **Where the booth stands: squarely in front of the first step.** Its plot's
+ * middle this far from the station plot's — the two plots touching, give or
+ * take a metre — on the station's inward normal ({@link BOOTH_INWARD_WITHIN_DEGREES}).
  */
 export const BOOTH_NEAR_STATION = {
   min: STATION_FOOTPRINT_RADIUS + RAIL_RACE_BOOTH_FOOTPRINT_RADIUS + 0.2,
   max: STATION_FOOTPRINT_RADIUS + RAIL_RACE_BOOTH_FOOTPRINT_RADIUS + 1.2,
+  inwardWithin: BOOTH_INWARD_WITHIN_DEGREES,
 } as const;
-
-/** The booth's bounding circle (3.4 m) no nearer the edge than the tower's middle is. */
-export const BOOTH_NEAR_EDGE_MIN = STATION_EDGE_REACH - 3.4;
