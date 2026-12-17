@@ -137,3 +137,20 @@ everything solid.
 8. [ ] NO full re-solve on this branch (main, 17 Dec): all 16 get re-solved once on a
    combined branch after Jim approves the layout changes. CI red on other seeds is expected.
 9. [ ] final report
+
+## 17 Dec, new ask: NO ticket booth (Jim, quoted on PR #933)
+
+"I don't think the sky cruiser needs a separate tickets booth actually - just walking up the
+steps and onto the platform should provide a 'ride it' option."
+
+Plan (coordinator): remove booth model + stall + `stall.skyCruiser` plot; she climbs the stairs
+herself; a "Ride!" zone on the deck beside the cart seats her and starts; `/sky-cruiser` puts her
+on the platform (seated if the cart is in, else seated when it comes back); getting off leaves her
+on the platform. Re-solve seed 5 under park-solve.lock. Then SendMessage main: localhost links,
+screenshot of the prompt on the platform, check + test:procgen exit codes.
+
+Design: the cruiser's exit (`exit-skyCruiser`, the path spur) becomes the station's doormat,
+decided from the station plot alone (`procgen/world/coaster/stationExit.ts`) so the start-pose
+filter, the planner and the paths share it; her walk from it to the stairs' foot replaces the
+booth walk (claimed walkable, planner-checked, invariant-measured). StationWalk/boothDetour go.
+The old gate (62654) was cancelled before it ran.
