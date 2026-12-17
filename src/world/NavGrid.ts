@@ -244,8 +244,72 @@ const SEARCH_CHUNK = 256;
 const CELL = NAV_CELL;
 const INVERSE_CELL = 1 / CELL;
 
-/** Metres of lattice built beyond the soft play boundary, for elbow room. */
-const MARGIN = 2;
+/**
+ * Metres of lattice built beyond a space's edge. Past the edge only the ground
+ * is off the map ({@link NavGrid}'s `stampBoundary`): a deck built out over it
+ * is a floor like any other, and the frame has to reach it to lay it. The
+ * furthest is the Rail Race station's platform, out over the park wall to the
+ * ride's track: up to 6.1 m past the edge with its end wall.
+ */
+const MARGIN = 7;
+
+/**
+ * **Where in a cell her body is tried, as offsets from its centre** — a 3 by 3
+ * grid a third of a cell apart, centre first, then the four sides, then the
+ * four corners (the order a node's stand point is chosen in: nearest the
+ * centre that fits).
+ *
+ * A level is somewhere to stand when her body fits at **any** of them, not
+ * only at the centre. A cell is half a metre and she is 1.24 m across, so the
+ * free band her middle can move along between two solids — a stair landing's
+ * turn round the end of the rail between two flights, 0.3-0.4 m — is narrower
+ * than a cell, and centres alone step straight over it: the band is a way up
+ * she walks in play and the map had no road along. Samples a sixth of a metre
+ * apart see any band wider than that, wherever it lies against the grid.
+ */
+const COARSE_X = [0, 1, -1, 0, 0, 1, 1, -1, -1].map((k) => (k * CELL) / 3);
+const COARSE_Z = [0, 0, 0, 1, -1, 1, -1, 1, -1].map((k) => (k * CELL) / 3);
+const SAMPLES = COARSE_X.length;
+/** Every sample shut: the level is not somewhere to stand. */
+const SHUT = (1 << SAMPLES) - 1;
+/** Marks a level shut outright — so deep in a solid, or off the map, that no point of its cell can be clear: never refined. */
+const DEEP = 1 << SAMPLES;
+/** The furthest a sample is from its cell's centre, metres. */
+const SAMPLE_REACH = (Math.SQRT2 * CELL) / 3;
+
+/**
+ * **A finer grid, for a level every one of whose samples is shut by more than
+ * one thing** — the 6 by 6 points between the samples, a twelfth of a cell
+ * apart from them, nearest the centre first. A band can be narrower than a
+ * sample spacing and still wider than nothing: on the Sky Cruiser's landing
+ * the gap her middle can move along between the rail's end and the back rail
+ * was a tenth of a metre, and she walks it in play. Asked only of a level
+ * shut at all nine samples without being deep in anything — between two
+ * solids, which is where a band can be — so the whole park pays for it only
+ * where it is needed.
+ */
+const FINE = [-5, -3, -1, 1, 3, 5]
+  .flatMap((i) => [-5, -3, -1, 1, 3, 5].map((k) => [(i * CELL) / 12, (k * CELL) / 12] as const))
+  .sort((a, b) => Math.hypot(a[0], a[1]) - Math.hypot(b[0], b[1]) || a[0] - b[0] || a[1] - b[1]);
+/** The furthest a fine point is from its cell's centre, metres. */
+const FINE_REACH = (Math.SQRT2 * 5 * CELL) / 12;
+/** Every stand point a node can have, by number: the nine samples, then the fine grid. */
+const SAMPLE_X = [...COARSE_X, ...FINE.map((p) => p[0])];
+const SAMPLE_Z = [...COARSE_Z, ...FINE.map((p) => p[1])];
+/** Per mask of shut samples, the first sample left open (the node's stand point), or -1 when all are shut. */
+const FIRST_OPEN = Int8Array.from({ length: SHUT + 1 }, (_, mask) => {
+  for (let k = 0; k < SAMPLES; k += 1) if ((mask & (1 << k)) === 0) return k;
+  return -1;
+});
+
+/**
+ * What a step onto a node costs over a step onto a whole cell, when her body
+ * fits in only part of its cell (its centre is shut, a side or a corner is
+ * not). Enough that a route takes such a cell only where it has to — a narrow
+ * band with nothing wider beside it — and does not trade the open ground it
+ * always walked for one hugging every tree and bench by a sixth of a metre.
+ */
+const PARTIAL_COST = 2;
 
 /**
  * The biggest rise between neighbouring nodes a route may take, along up: the
@@ -409,6 +473,7 @@ interface ShelvedLattice {
   readonly nodeHeight: Float32Array<ArrayBuffer>;
   readonly nodeUp: Float32Array<ArrayBuffer>;
   readonly nodeCell: Int32Array<ArrayBuffer>;
+  readonly nodeSample: Uint8Array<ArrayBuffer>;
   readonly nodeCount: number;
   readonly connectorEdges: Map<number, ConnectorEdge[]>;
   readonly builtConnectors: readonly RouteConnector[];
@@ -493,7 +558,12 @@ interface Lay {
   up: Float32Array;
   /** Per level: how far a step lifts her off it ({@link NavGrid.liftLevels}), along up. */
   lift: Float32Array;
-  shut: Uint8Array;
+  /** Per level: which of the cell's samples a piece of the world shuts, a bit each ({@link SAMPLE_X}); {@link SHUT} when all are. */
+  shut: Uint16Array;
+  /** Per level shut at every sample: the fine point ({@link FINE}) her body fits at, as a stand-point number; 0 for none. */
+  stand: Uint8Array;
+  /** Per cell of the whole grid: 1 where the space's edge takes the ground off the map (`stampBoundary`). */
+  readonly edged: Uint8Array;
   count: number;
   readonly floors: number[];
   readonly pieces: number[];
@@ -513,6 +583,8 @@ export class NavGrid {
 
   /** Per cell: 1 where nothing can stand (off the map, or every level shut). */
   private blocked = new Uint8Array(0);
+  /** Per cell, while a whole lattice is laid: 1 where the space's edge takes the ground off the map (`stampBoundary`). */
+  private edged = new Uint8Array(0);
   private paved = new Uint8Array(0);
   private flatCost: number = OFF_PATH_COST_MULTIPLIER;
   private levelStart = new Int32Array(0);
@@ -520,6 +592,8 @@ export class NavGrid {
   /** Each node's height along up ({@link heightAlongUp}) at its cell's centre: what a step is measured in. */
   private nodeUp = new Float32Array(0);
   private nodeCell = new Int32Array(0);
+  /** Each node's stand point in its cell: which sample ({@link SAMPLE_X}) her body fits at, nearest the centre. 0 is the centre. */
+  private nodeSample = new Uint8Array(0);
   private nodeCount = 0;
 
   private readonly syncSearch = new SearchContext();
@@ -965,6 +1039,8 @@ export class NavGrid {
       this.blocked.fill(0);
       this.paved.fill(0);
     }
+    if (this.edged.length !== total) this.edged = new Uint8Array(total);
+    else this.edged.fill(0);
     return true;
   }
 
@@ -1041,7 +1117,7 @@ export class NavGrid {
     for (;;) {
       if (pending.phase === 0) {
         const to = Math.min(last, pending.row + BUILD_BOUNDARY_ROWS - 1);
-        this.stampBoundary(boundary, 0, last, pending.row, to, this.blocked);
+        this.stampBoundary(boundary, 0, last, pending.row, to, this.edged);
         pending.row = to + 1;
         if (pending.row > last) pending.phase = 1;
       } else if (pending.phase === 1) {
@@ -1051,7 +1127,7 @@ export class NavGrid {
         // every piece): lay again from the start.
         if (lay && lay.epoch !== shapes.epoch) lay = null;
         if (!lay) {
-          lay = this.beginLay(shapes, 0, last, 0, last, this.blocked);
+          lay = this.beginLay(shapes, 0, last, 0, last, this.edged);
           pending.lay = lay;
         }
         if (this.layStep(lay, shapes, deadline)) pending.phase = 2;
@@ -1099,25 +1175,21 @@ export class NavGrid {
   /**
    * A lay over cells `fromX..toX`, `fromZ..toZ` — every floor and piece of
    * the physics world that can reach them, listed now so a sliced build
-   * reads the same set throughout. `skip` marks cells off the map, which get
-   * no levels.
+   * reads the same set throughout. `edged` marks cells (of the whole grid)
+   * whose ground the space's edge takes off the map: their lowest level is
+   * shut before any piece is cut ({@link mergeLevels}).
    */
-  private beginLay(shapes: RouteShapes, fromX: number, toX: number, fromZ: number, toZ: number, skip: Uint8Array): Lay {
+  private beginLay(shapes: RouteShapes, fromX: number, toX: number, fromZ: number, toZ: number, edged: Uint8Array): Lay {
     const width = toX - fromX + 1;
     const depth = toZ - fromZ + 1;
     const head = new Int32Array(width * depth).fill(-1);
-    for (let cz = 0; cz < depth; cz += 1) {
-      for (let cx = 0; cx < width; cx += 1) {
-        if (skip[(fromZ + cz) * this.cells + fromX + cx] === 1) head[cz * width + cx] = -2;
-      }
-    }
     const minX = this.originX + fromX * CELL;
     const minZ = this.originZ + fromZ * CELL;
     const maxX = this.originX + toX * CELL;
     const maxZ = this.originZ + toZ * CELL;
     const floors: number[] = [];
     shapes.forEachFloor(minX, minZ, maxX, maxZ, (f) => floors.push(f));
-    const reach = this.body.radius;
+    const reach = this.body.radius + SAMPLE_REACH;
     const pieces: number[] = [];
     shapes.forEachPiece(minX - reach, minZ - reach, maxX + reach, maxZ + reach, (p) => pieces.push(p));
     // Solids and closures before sheets: a level a solid shuts is never cut
@@ -1140,7 +1212,9 @@ export class NavGrid {
       y: new Float32Array(Math.max(64, width * depth + 64)),
       up: new Float32Array(Math.max(64, width * depth + 64)),
       lift: new Float32Array(0),
-      shut: new Uint8Array(Math.max(64, width * depth + 64)),
+      shut: new Uint16Array(Math.max(64, width * depth + 64)),
+      stand: new Uint8Array(Math.max(64, width * depth + 64)),
+      edged,
       count: 0,
       floors,
       pieces,
@@ -1148,7 +1222,7 @@ export class NavGrid {
   }
 
   /**
-   * Moves a lay on until `deadline`; true when it is done. Four passes:
+   * Moves a lay on until `deadline`; true when it is done. Five passes:
    *
    * 1. **Floors.** Every floor face is dropped onto the cell centres under it:
    *    each meets the plumb line through a centre at one height.
@@ -1160,7 +1234,15 @@ export class NavGrid {
    * 4. **Pieces.** Every piece of the world is cut, in its own frame, between
    *    a step over each level (lifted) and the walker's crown (from just over
    *    the level, for a closure), and a level whose centre comes within the
-   *    walker's radius of the cut is shut.
+   *    walker's radius of the cut is shut at its centre.
+   * 5. **The rest of the cell.** Only for a level shut at its centre, and
+   *    not so deep in something that no sample could be clear: every piece
+   *    again, at each of the cell's other samples ({@link COARSE_X}). Asked
+   *    only where the centre is shut because a node stands at its centre
+   *    whenever it can, so nowhere else can an answer change.
+   * 6. **Between the samples.** A level shut at every sample, and deep in
+   *    nothing: the finer grid ({@link FINE}), against the pieces round it
+   *    ({@link refineLevel}).
    */
   private layStep(lay: Lay, shapes: RouteShapes, deadline: number): boolean {
     for (;;) {
@@ -1194,10 +1276,31 @@ export class NavGrid {
         }
       } else if (lay.phase === 3) {
         const stop = Math.min(lay.pieces.length, lay.cursor + BUILD_LAY_ITEMS);
-        for (let i = lay.cursor; i < stop; i += 1) this.layPiece(lay, shapes, lay.pieces[i] ?? 0);
+        for (let i = lay.cursor; i < stop; i += 1) this.layPiece(lay, shapes, lay.pieces[i] ?? 0, false);
         lay.cursor = stop;
         if (stop >= lay.pieces.length) {
           lay.phase = 4;
+          lay.cursor = 0;
+        }
+      } else if (lay.phase === 4) {
+        const stop = Math.min(lay.pieces.length, lay.cursor + BUILD_LAY_ITEMS);
+        for (let i = lay.cursor; i < stop; i += 1) this.layPiece(lay, shapes, lay.pieces[i] ?? 0, true);
+        lay.cursor = stop;
+        if (stop >= lay.pieces.length) {
+          lay.phase = 5;
+          lay.cursor = 0;
+        }
+      } else if (lay.phase === 5) {
+        const total = lay.width * lay.depth;
+        const stop = Math.min(total, lay.cursor + BUILD_NODE_CELLS);
+        for (let at = lay.cursor; at < stop; at += 1) {
+          for (let level = lay.start[at] ?? 0; level < (lay.start[at + 1] ?? 0); level += 1) {
+            if (((lay.shut[level] ?? 0) & (SHUT | DEEP)) === SHUT) this.refineLevel(lay, shapes, at, level);
+          }
+        }
+        lay.cursor = stop;
+        if (stop >= total) {
+          lay.phase = 6;
           return true;
         }
       } else {
@@ -1231,13 +1334,11 @@ export class NavGrid {
     const den = e1x * e2z - e2x * e1z;
     if (Math.abs(den) < 1e-12) return;
     const inv = 1 / den;
-    const head = lay.head;
     for (let cz = fromZ; cz <= toZ; cz += 1) {
       const pz = this.originZ + cz * CELL - az;
       const row = (cz - lay.fromZ) * lay.width - lay.fromX;
       for (let cx = fromX; cx <= toX; cx += 1) {
         const at = row + cx;
-        if (head[at] === -2) continue;
         const px = this.originX + cx * CELL - ax;
         const fs = (px * e2z - e2x * pz) * inv;
         const ft = (e1x * pz - px * e1z) * inv;
@@ -1293,7 +1394,10 @@ export class NavGrid {
       const up = new Float32Array(size);
       up.set(lay.up);
       lay.up = up;
-      lay.shut = new Uint8Array(size);
+      const shut = new Uint16Array(size);
+      shut.set(lay.shut);
+      lay.shut = shut;
+      lay.stand = new Uint8Array(size);
     }
     let kept = 0;
     let keptUp = 0;
@@ -1308,6 +1412,10 @@ export class NavGrid {
       keptUp = up;
       if (kept >= MAX_LEVELS_PER_CELL) break;
     }
+    // Past the space's edge the ground is off the map: the cell's lowest
+    // level. Anything raised over it is a floor like any other.
+    const cell = (Math.floor(at / lay.width) + lay.fromZ) * this.cells + (at % lay.width) + lay.fromX;
+    if (kept > 0 && lay.edged[cell] === 1) lay.shut[lay.count - 1] = SHUT | DEEP;
   }
 
   /**
@@ -1359,15 +1467,23 @@ export class NavGrid {
     }
   }
 
-  private layPiece(lay: Lay, shapes: RouteShapes, p: number): void {
+  /**
+   * Cuts piece `p` against the levels round it: at their centres, or with
+   * `samples`, at the rest of each cell whose centre a piece shut ({@link layStep}).
+   */
+  private layPiece(lay: Lay, shapes: RouteShapes, p: number, samples: boolean): void {
     if (shapes.live.data[p] !== 1) return;
     const kind = shapes.kind.data[p] ?? 0;
     const radius = this.body.radius;
+    // A piece can shut a sample up to {@link SAMPLE_REACH} from its cell's
+    // centre: for the samples, the cells it can touch, and the reach of its
+    // extent, grow by that.
+    const reach = samples ? radius + SAMPLE_REACH : radius;
     const plan = shapes.plan.data;
-    const fromX = Math.max(lay.fromX, Math.ceil(((plan[p * 4] ?? 0) - radius - this.originX) * INVERSE_CELL));
-    const fromZ = Math.max(lay.fromZ, Math.ceil(((plan[p * 4 + 1] ?? 0) - radius - this.originZ) * INVERSE_CELL));
-    const toX = Math.min(lay.fromX + lay.width - 1, Math.floor(((plan[p * 4 + 2] ?? 0) + radius - this.originX) * INVERSE_CELL));
-    const toZ = Math.min(lay.fromZ + lay.depth - 1, Math.floor(((plan[p * 4 + 3] ?? 0) + radius - this.originZ) * INVERSE_CELL));
+    const fromX = Math.max(lay.fromX, Math.ceil(((plan[p * 4] ?? 0) - reach - this.originX) * INVERSE_CELL));
+    const fromZ = Math.max(lay.fromZ, Math.ceil(((plan[p * 4 + 1] ?? 0) - reach - this.originZ) * INVERSE_CELL));
+    const toX = Math.min(lay.fromX + lay.width - 1, Math.floor(((plan[p * 4 + 2] ?? 0) + reach - this.originX) * INVERSE_CELL));
+    const toZ = Math.min(lay.fromZ + lay.depth - 1, Math.floor(((plan[p * 4 + 3] ?? 0) + reach - this.originZ) * INVERSE_CELL));
     if (toX < fromX || toZ < fromZ) return;
     const f = shapes.frame.data;
     const o = p * 12;
@@ -1384,12 +1500,14 @@ export class NavGrid {
     const by = f[o + 10] ?? 0;
     const bz = f[o + 11] ?? 0;
     const e = shapes.extent.data;
-    const aMin = (e[p * 6] ?? 0) - radius;
-    const aMax = (e[p * 6 + 1] ?? 0) + radius;
-    const bMin = (e[p * 6 + 2] ?? 0) - radius;
-    const bMax = (e[p * 6 + 3] ?? 0) + radius;
-    const hMin = e[p * 6 + 4] ?? 0;
-    const hMax = e[p * 6 + 5] ?? 0;
+    const aMin = (e[p * 6] ?? 0) - reach;
+    const aMax = (e[p * 6 + 1] ?? 0) + reach;
+    const bMin = (e[p * 6 + 2] ?? 0) - reach;
+    const bMax = (e[p * 6 + 3] ?? 0) + reach;
+    // The band's foot moves with a sample by the piece's lean, at most this much.
+    const heightReach = samples ? SAMPLE_REACH * Math.hypot(ux, uz) : 0;
+    const hMin = (e[p * 6 + 4] ?? 0) - heightReach;
+    const hMax = (e[p * 6 + 5] ?? 0) + heightReach;
     // A closure, and a solid with nothing on it to stand on (a crystal's
     // point: `RouteShapes.floored`), are cut from just over the level: within
     // a step or not, neither is something she steps up onto. Without it a
@@ -1405,8 +1523,34 @@ export class NavGrid {
     const hullFrom = shapes.hullFrom.data[p] ?? 0;
     const hullCount = shapes.hullCount.data[p] ?? 0;
     const upright = shapes.upright.data[p] === 1;
+    const hLow = e[p * 6 + 4] ?? 0;
+    const hHigh = e[p * 6 + 5] ?? 0;
     let lastBucket = NaN;
     let lastCut: Float64Array = _noCut;
+    /** How far from `(pa, pb)` this piece's cut between `bottom` and her crown is, in its own frame. */
+    const distanceAt = (pa: number, pb: number, bottom: number): number => {
+      if (bottom > hHigh || bottom + span < hLow) return Infinity;
+      if (sheet) {
+        const n = sheetCut(shapes, p, bottom, bottom + span);
+        return n === 0 ? Infinity : distanceToPolygon(pa, pb, _sheet, n);
+      }
+      // Every cut lies inside the whole outline: far from that, far from
+      // any cut. And an upright prism's every cut *is* its whole outline.
+      const whole = distanceToOutline(pa, pb, hulls, hullCount, hullFrom);
+      if (whole > radius || upright || !(bottom > hLow || bottom + span < hHigh)) return whole;
+      // The cells round a solid mostly stand at about one height: its
+      // cut is made once per {@link CUT_BUCKET} of height and reused,
+      // at the bucket's own height so the answer cannot depend on the
+      // order the cells are visited in.
+      // Kept across lays by the shapes themselves (`RouteShapes.cutOf`).
+      const bucket = Math.round(bottom / CUT_BUCKET);
+      if (bucket !== lastBucket) {
+        lastBucket = bucket;
+        lastCut = shapes.cutOf(p, bucket, CUT_BUCKET, span);
+      }
+      const n = lastCut.length / 2;
+      return n === 0 ? Infinity : distanceToOutline(pa, pb, lastCut, n, 0);
+    };
     const start = lay.start;
     const shut = lay.shut;
     const levelY = lay.y;
@@ -1427,7 +1571,10 @@ export class NavGrid {
         const ax0 = dx * ax + az0;
         const bx0 = dx * bx + bz0;
         for (let level = first; level < end; level += 1) {
-          if (shut[level] === 1) continue;
+          let mask = shut[level] ?? 0;
+          if ((mask & SHUT) === SHUT) continue;
+          // The samples are asked only of a level shut at its centre.
+          if (samples && (mask & 1) === 0) continue;
           const dy = (levelY[level] ?? 0) - oy;
           // A closure is cut from just over the level whatever lifts her: it
           // is a wall she may not step over.
@@ -1437,31 +1584,61 @@ export class NavGrid {
           if (pa < aMin || pa > aMax) continue;
           const pb = dy * by + bx0;
           if (pb < bMin || pb > bMax) continue;
-          let distance: number;
-          if (sheet) {
-            const n = sheetCut(shapes, p, bottom, bottom + span);
-            distance = n === 0 ? Infinity : distanceToPolygon(pa, pb, _sheet, n);
-          } else {
-            // Every cut lies inside the whole outline: far from that, far from
-            // any cut. And an upright prism's every cut *is* its whole outline.
-            distance = distanceToOutline(pa, pb, hulls, hullCount, hullFrom);
-            if (distance <= radius && !upright && (bottom > hMin || bottom + span < hMax)) {
-              // The cells round a solid mostly stand at about one height: its
-              // cut is made once per {@link CUT_BUCKET} of height and reused,
-              // at the bucket's own height so the answer cannot depend on the
-              // order the cells are visited in.
-              // Kept across lays by the shapes themselves (`RouteShapes.cutOf`).
-              const bucket = Math.round(bottom / CUT_BUCKET);
-              if (bucket !== lastBucket) {
-                lastBucket = bucket;
-                lastCut = shapes.cutOf(p, bucket, CUT_BUCKET, span);
-              }
-              const n = lastCut.length / 2;
-              distance = n === 0 ? Infinity : distanceToOutline(pa, pb, lastCut, n, 0);
-            }
+          const centre = distanceAt(pa, pb, bottom);
+          if (!samples) {
+            // So deep in it that no sample of the cell could be clear: shut
+            // outright, and never asked again.
+            if (centre <= radius - SAMPLE_REACH) shut[level] = SHUT | DEEP;
+            else if (centre <= radius) shut[level] = mask | 1;
+            continue;
           }
-          if (distance <= radius) shut[level] = 1;
+          // Far enough out, none of the cell's samples can be in its way.
+          if (centre > radius + SAMPLE_REACH) continue;
+          for (let k = 1; k < SAMPLES; k += 1) {
+            if ((mask & (1 << k)) !== 0) continue;
+            const sx = SAMPLE_X[k] ?? 0;
+            const sz = SAMPLE_Z[k] ?? 0;
+            if (distanceAt(pa + sx * ax + sz * az, pb + sx * bx + sz * bz, bottom + sx * ux + sz * uz) <= radius) mask |= 1 << k;
+          }
+          shut[level] = mask;
         }
+      }
+    }
+  }
+
+  /**
+   * **Is there anywhere in this cell her body fits, between its samples?**
+   * For a level shut at all nine ({@link FINE}): the pieces that can reach
+   * the cell, then the fine grid nearest the centre first, until one point
+   * is clear of every one of them. Rare — two solids close enough to shut a
+   * whole cell between them without either being deep in it — so it asks the
+   * world per cell rather than sweeping every piece again.
+   */
+  private refineLevel(lay: Lay, shapes: RouteShapes, at: number, level: number): void {
+    const x = this.originX + ((at % lay.width) + lay.fromX) * CELL;
+    const z = this.originZ + (Math.floor(at / lay.width) + lay.fromZ) * CELL;
+    const y = lay.y[level] ?? 0;
+    const lift = lay.lift[level] ?? 0;
+    const radius = this.body.radius;
+    const reach = radius + FINE_REACH;
+    const near = _near;
+    near.length = 0;
+    shapes.forEachPiece(x - reach, z - reach, x + reach, z + reach, (p) => {
+      if (pieceDistance(shapes, p, x, z, y, lift, this.body) <= reach) near.push(p);
+    });
+    for (let k = SAMPLES; k < SAMPLE_X.length; k += 1) {
+      const px = x + (SAMPLE_X[k] ?? 0);
+      const pz = z + (SAMPLE_Z[k] ?? 0);
+      let clear = true;
+      for (const p of near) {
+        if (pieceDistance(shapes, p, px, pz, y, lift, this.body) <= radius) {
+          clear = false;
+          break;
+        }
+      }
+      if (clear) {
+        lay.stand[level] = k;
+        return;
       }
     }
   }
@@ -1477,10 +1654,12 @@ export class NavGrid {
       const first = lay.start[index] ?? 0;
       const end = lay.start[index + 1] ?? 0;
       for (let level = first; level < end; level += 1) {
-        if (lay.shut[level] === 1) continue;
+        const open = standOf(lay, level);
+        if (open < 0) continue;
         this.nodeHeight[nodes] = lay.y[level] ?? 0;
         this.nodeUp[nodes] = lay.up[level] ?? 0;
         this.nodeCell[nodes] = index;
+        this.nodeSample[nodes] = open;
         nodes += 1;
       }
       if (nodes === this.levelStart[index]) this.blocked[index] = 1;
@@ -1505,6 +1684,7 @@ export class NavGrid {
       nodeHeight: this.nodeHeight,
       nodeUp: this.nodeUp,
       nodeCell: this.nodeCell,
+      nodeSample: this.nodeSample,
       nodeCount: this.nodeCount,
       connectorEdges: this.connectorEdges,
       builtConnectors: this.builtConnectors,
@@ -1526,6 +1706,7 @@ export class NavGrid {
     this.nodeHeight = new Float32Array(0);
     this.nodeUp = new Float32Array(0);
     this.nodeCell = new Int32Array(0);
+    this.nodeSample = new Uint8Array(0);
     this.nodeCount = 0;
     this.connectorEdges = new Map();
     this.builtConnectors = [];
@@ -1550,6 +1731,7 @@ export class NavGrid {
     this.nodeHeight = shelf.nodeHeight;
     this.nodeUp = shelf.nodeUp;
     this.nodeCell = shelf.nodeCell;
+    this.nodeSample = shelf.nodeSample;
     this.nodeCount = shelf.nodeCount;
     this.connectorEdges = shelf.connectorEdges;
     this.builtConnectors = shelf.builtConnectors;
@@ -1606,19 +1788,22 @@ export class NavGrid {
   // ------------------------------------------------------------ the patch
 
   private patchRects: number[] = [];
-  private patchBlocked = new Uint8Array(0);
+  /** Per cell, during a patch: 1 where the space's edge takes the ground off the map. */
+  private patchEdged = new Uint8Array(0);
   /** Per cell, during a patch: which lay (1-based) redid it, 0 for none. */
   private patchDirty = new Int32Array(0);
   private spareLevelStart = new Int32Array(0);
   private spareHeight = new Float32Array(0);
   private spareUp = new Float32Array(0);
   private spareCell = new Int32Array(0);
+  private spareSample = new Uint8Array(0);
 
   private readonly collectChange = (minX: number, minZ: number, maxX: number, maxZ: number): void => {
     // Everything a solid can alter is within its footprint fattened by the
-    // walker (the levels its pieces shut), plus a cell for the centres'
-    // sampling — and the levels its floors make lie inside the footprint.
-    const reach = (this.body.radius + 2 * CELL) * NAV_GRID_BUILDS.reachScale;
+    // walker and a cell's samples (the levels its pieces shut), plus a cell for
+    // the centres' sampling — and the levels its floors make lie inside the
+    // footprint.
+    const reach = (this.body.radius + SAMPLE_REACH + 2 * CELL) * NAV_GRID_BUILDS.reachScale;
     const last = this.cells - 1;
     if (!Number.isFinite(minX) || !Number.isFinite(maxX) || !Number.isFinite(minZ) || !Number.isFinite(maxZ)) {
       this.patchRects.push(0, last, 0, last);
@@ -1685,11 +1870,11 @@ export class NavGrid {
       return true;
     }
 
-    if (this.patchBlocked.length !== total) {
-      this.patchBlocked = new Uint8Array(total);
+    if (this.patchEdged.length !== total) {
+      this.patchEdged = new Uint8Array(total);
       this.patchDirty = new Int32Array(total);
     }
-    const scratch = this.patchBlocked;
+    const scratch = this.patchEdged;
     const dirty = this.patchDirty;
     const shapes = RouteShapes.of(this.physics);
     const lays: Lay[] = [];
@@ -1727,16 +1912,19 @@ export class NavGrid {
     const oldHeight = this.nodeHeight;
     const oldUp = this.nodeUp;
     const oldCell = this.nodeCell;
+    const oldSample = this.nodeSample;
     if (this.spareLevelStart.length !== total + 1) this.spareLevelStart = new Int32Array(total + 1);
     if (this.spareHeight.length < oldHeight.length) {
       this.spareHeight = new Float32Array(oldHeight.length);
       this.spareUp = new Float32Array(oldHeight.length);
       this.spareCell = new Int32Array(oldHeight.length);
+      this.spareSample = new Uint8Array(oldHeight.length);
     }
     let start = this.spareLevelStart;
     let heights = this.spareHeight;
     let ups = this.spareUp;
     let cellOf = this.spareCell;
+    let sampleOf = this.spareSample;
     let nodes = 0;
     for (let index = 0; index < total; index += 1) {
       start[index] = nodes;
@@ -1751,6 +1939,9 @@ export class NavGrid {
         const grownCells = new Int32Array(size);
         grownCells.set(cellOf);
         cellOf = grownCells;
+        const grownSamples = new Uint8Array(size);
+        grownSamples.set(sampleOf);
+        sampleOf = grownSamples;
       }
       const which = dirty[index] ?? 0;
       if (which > 0) {
@@ -1758,17 +1949,16 @@ export class NavGrid {
         const cx = index % side;
         const cz = (index - cx) / side;
         const at = (cz - lay.fromZ) * lay.width + (cx - lay.fromX);
-        this.blocked[index] = scratch[index] ?? 0;
-        if (this.blocked[index] === 0) {
-          for (let level = lay.start[at] ?? 0; level < (lay.start[at + 1] ?? 0); level += 1) {
-            if (lay.shut[level] === 1) continue;
-            heights[nodes] = lay.y[level] ?? 0;
-            ups[nodes] = lay.up[level] ?? 0;
-            cellOf[nodes] = index;
-            nodes += 1;
-          }
-          if (nodes === start[index]) this.blocked[index] = 1;
+        for (let level = lay.start[at] ?? 0; level < (lay.start[at + 1] ?? 0); level += 1) {
+          const open = standOf(lay, level);
+          if (open < 0) continue;
+          heights[nodes] = lay.y[level] ?? 0;
+          ups[nodes] = lay.up[level] ?? 0;
+          cellOf[nodes] = index;
+          sampleOf[nodes] = open;
+          nodes += 1;
         }
+        this.blocked[index] = nodes === start[index] ? 1 : 0;
         continue;
       }
       if (this.blocked[index] === 1) continue;
@@ -1778,6 +1968,7 @@ export class NavGrid {
         heights[nodes] = oldHeight[node] ?? 0;
         ups[nodes] = oldUp[node] ?? 0;
         cellOf[nodes] = index;
+        sampleOf[nodes] = oldSample[node] ?? 0;
         nodes += 1;
       }
     }
@@ -1792,10 +1983,12 @@ export class NavGrid {
     this.spareHeight = oldHeight;
     this.spareUp = oldUp;
     this.spareCell = oldCell;
+    this.spareSample = oldSample;
     this.levelStart = start;
     this.nodeHeight = heights;
     this.nodeUp = ups;
     this.nodeCell = cellOf;
+    this.nodeSample = sampleOf;
     this.nodeCount = nodes;
     this.finishBuild(boundary);
     this.builtRevision = revision;
@@ -1829,6 +2022,7 @@ export class NavGrid {
       if (wTo - wFrom !== pTo - pFrom) return say(`cell ${index % this.cells},${Math.floor(index / this.cells)}: ${wTo - wFrom} levels whole, ${pTo - pFrom} patched`);
       for (let k = 0; k < wTo - wFrom; k += 1) {
         if (whole.nodeHeight[wFrom + k] !== this.nodeHeight[pFrom + k]) return say(`cell ${index % this.cells},${Math.floor(index / this.cells)} level ${k}: ${whole.nodeHeight[wFrom + k]} whole, ${this.nodeHeight[pFrom + k]} patched`);
+        if (whole.nodeSample[wFrom + k] !== this.nodeSample[pFrom + k]) return say(`cell ${index % this.cells},${Math.floor(index / this.cells)} level ${k}: stands at sample ${whole.nodeSample[wFrom + k]} whole, ${this.nodeSample[pFrom + k]} patched`);
       }
     }
     if (whole.connectorEdges.size !== this.connectorEdges.size) say(`connector edges: whole ${whole.connectorEdges.size}, patched ${this.connectorEdges.size}`);
@@ -1845,6 +2039,9 @@ export class NavGrid {
     const cellsOf = new Int32Array(capacity);
     cellsOf.set(this.nodeCell.subarray(0, Math.min(this.nodeCell.length, capacity)));
     this.nodeCell = cellsOf;
+    const samples = new Uint8Array(capacity);
+    samples.set(this.nodeSample.subarray(0, Math.min(this.nodeSample.length, capacity)));
+    this.nodeSample = samples;
   }
 
   /**
@@ -1912,15 +2109,27 @@ export class NavGrid {
         if (column < 0 || column >= this.cells) continue;
         const candidate = row * this.cells + column;
         if (this.blocked[candidate] === 1) continue;
-        const distance = Math.hypot(this.originX + column * CELL - x, this.originZ + row * CELL - z);
-        if (distance > CONNECTOR_END_REACH || distance >= bestDistance) continue;
         const node = this.nodeNearest(candidate, y);
         if (node < 0 || Math.abs((this.nodeUp[node] ?? 0) - up) > MAX_LEVEL_GAP) continue;
+        const distance = Math.hypot(this.nodeX(node) - x, this.nodeZ(node) - z);
+        if (distance > CONNECTOR_END_REACH || distance >= bestDistance) continue;
         best = node;
         bestDistance = distance;
       }
     }
     return best;
+  }
+
+  /** Where a node stands, in world x: its cell's centre, or the sample her body fits at ({@link SAMPLE_X}). */
+  private nodeX(node: number): number {
+    const cell = this.nodeCell[node] ?? 0;
+    return this.originX + (cell % this.cells) * CELL + (SAMPLE_X[this.nodeSample[node] ?? 0] ?? 0);
+  }
+
+  /** Where a node stands, in world z. */
+  private nodeZ(node: number): number {
+    const cell = this.nodeCell[node] ?? 0;
+    return this.originZ + Math.floor(cell / this.cells) * CELL + (SAMPLE_Z[this.nodeSample[node] ?? 0] ?? 0);
   }
 
   private nodeNearest(cell: number, y: number): number {
@@ -2160,9 +2369,16 @@ export class NavGrid {
       if (this.blocked[neighbourCell] === 1) continue;
 
       let step = 1;
+      // A diagonal with nowhere to stand in either cell whose corner it cuts
+      // is a squeeze between two solids that meet at the corner — or a band
+      // narrower than a cell running across it at a slant (the turn on a
+      // stair landing). Which, the world is asked ({@link diagonalClear}).
+      let squeeze = false;
       if (i >= 4) {
-        if (!this.hasLevelNear(cz * this.cells + nx, up)) continue;
-        if (!this.hasLevelNear(nz * this.cells + cx, up)) continue;
+        const across = this.hasLevelNear(cz * this.cells + nx, up);
+        const along = this.hasLevelNear(nz * this.cells + cx, up);
+        if (across !== along) continue;
+        squeeze = !across;
         step = Math.SQRT2;
       }
       step *= this.costOf(neighbourCell);
@@ -2171,7 +2387,8 @@ export class NavGrid {
       const to = this.levelStart[neighbourCell + 1] ?? 0;
       for (let neighbour = from; neighbour < to; neighbour += 1) {
         if (Math.abs((this.nodeUp[neighbour] ?? 0) - up) > MAX_STEP) continue;
-        visit(neighbour, step, 0);
+        if (squeeze && !this.diagonalClear(node, neighbour)) continue;
+        visit(neighbour, this.nodeSample[neighbour] === 0 && !squeeze ? step : step * PARTIAL_COST, 0);
       }
     }
 
@@ -2179,6 +2396,40 @@ export class NavGrid {
     if (edges) {
       for (const edge of edges) visit(edge.to, edge.cost, edge.via);
     }
+  }
+
+  /** {@link diagonalClear}'s answers for this lattice, by the pair of nodes. */
+  private squeezes = new Map<number, boolean>();
+  private squeezesFor = -1;
+
+  /**
+   * **Does her body fit half way between two diagonal neighbours** whose
+   * corner cells have nowhere to stand? Asked of the world itself, at the
+   * middle of the two nodes' stand points, on their level: every piece round
+   * it measured as the lattice measures a cell ({@link pieceDistance}), from
+   * a step over her feet with no lift. Rare (two cells' corners shut, the
+   * diagonal across them open at both ends) and kept for the lattice's life,
+   * so the search asks the world once per such corner, ever.
+   */
+  private diagonalClear(a: number, b: number): boolean {
+    if (this.squeezesFor !== this.generation) {
+      this.squeezes.clear();
+      this.squeezesFor = this.generation;
+    }
+    const key = a < b ? a * this.nodeCount + b : b * this.nodeCount + a;
+    const known = this.squeezes.get(key);
+    if (known !== undefined) return known;
+    const x = (this.nodeX(a) + this.nodeX(b)) / 2;
+    const z = (this.nodeZ(a) + this.nodeZ(b)) / 2;
+    const y = ((this.nodeHeight[a] ?? 0) + (this.nodeHeight[b] ?? 0)) / 2;
+    const shapes = RouteShapes.of(this.physics);
+    const radius = this.body.radius;
+    let clear = true;
+    shapes.forEachPiece(x - radius, z - radius, x + radius, z + radius, (p) => {
+      if (clear && pieceDistance(shapes, p, x, z, y, 0, this.body) <= radius) clear = false;
+    });
+    this.squeezes.set(key, clear);
+    return clear;
   }
 
   /** Has `cell` a level within a step of height-along-up `up`? */
@@ -2436,11 +2687,8 @@ export class NavGrid {
         }
       }
       const node = this.path[i] ?? 0;
-      const cell = this.nodeCell[node] ?? 0;
-      const cx = cell % this.cells;
-      const cz = (cell - cx) / this.cells;
-      this.pointX[points] = this.originX + cx * CELL;
-      this.pointZ[points] = this.originZ + cz * CELL;
+      this.pointX[points] = this.nodeX(node);
+      this.pointZ[points] = this.nodeZ(node);
       this.pointY[points] = this.nodeHeight[node] ?? 0;
       this.pointRigid[points] = 0;
       points += 1;
@@ -2557,6 +2805,7 @@ export class NavGrid {
     if (startCell < 0 || this.blocked[startCell] === 1) {
       return -1;
     }
+    const endCell = this.cellAt(bx, bz);
 
     // Sampled every half cell: a chord can clip the corner of a blocked
     // cell between two lattice centres, and half a cell catches it.
@@ -2573,6 +2822,10 @@ export class NavGrid {
       if (cell < 0 || this.blocked[cell] === 1) return -1;
       const node = this.nodeNearest(cell, previousHeight);
       if (node < 0) return -1;
+      // A cell her body fits only part of is stood in at its own stand
+      // point, never crossed: a chord through it can be through the solid
+      // its centre is shut by (the rail's end on a stair landing).
+      if (this.nodeSample[node] !== 0 && cell !== startCell && cell !== endCell) return -1;
       const up = this.nodeUp[node] ?? 0;
       if (Math.abs(up - previousUp) > MAX_STEP) return -1;
       previousHeight = this.nodeHeight[node] ?? 0;
@@ -2672,8 +2925,8 @@ export class NavGrid {
         // Somewhere to stand at the height asked about, not the top of a box
         // or a deck over it: the same gap a walker's own level is found by.
         const py = this.nodeHeight[node] ?? y;
-        const px = this.originX + column * CELL;
-        const pz = this.originZ + row * CELL;
+        const px = this.nodeX(node);
+        const pz = this.nodeZ(node);
         if (Math.abs(heightAlongUp(px, py, pz) - askedUp) > MAX_LEVEL_GAP) continue;
         const distance = Math.hypot(px - x, pz - z);
         if (distance > within) continue;
@@ -2767,6 +3020,53 @@ interface PendingBuild {
   phase: number;
   row: number;
   lay: Lay | null;
+}
+
+/** Scratch: the pieces round a cell being refined ({@link NavGrid.refineLevel}). */
+const _near: number[] = [];
+
+/** Where in its cell a level's node stands: a sample's number, a fine point's, or -1 when her body fits nowhere in it. */
+function standOf(lay: Lay, level: number): number {
+  const open = FIRST_OPEN[(lay.shut[level] ?? SHUT) & SHUT] ?? -1;
+  if (open >= 0) return open;
+  const fine = lay.stand[level] ?? 0;
+  return fine > 0 ? fine : -1;
+}
+
+/**
+ * **How far piece `p`'s cut is from a walker of `body` standing at `(x, z)` on
+ * a level at height `y`, lifted `lift` by a step** — in the piece's own frame,
+ * as {@link NavGrid}'s `layPiece` measures it for every cell at once, for one
+ * point. `Infinity` when nothing of the piece is between her step and her
+ * crown.
+ */
+function pieceDistance(shapes: RouteShapes, p: number, x: number, z: number, y: number, lift: number, body: BodyShape): number {
+  if (shapes.live.data[p] !== 1) return Infinity;
+  const kind = shapes.kind.data[p] ?? 0;
+  const closure = kind === PIECE_CLOSURE || (kind !== PIECE_SHEET && shapes.floored.data[p] === 0);
+  const low = closure ? CLOSURE_CLEARANCE : MAX_STEP;
+  const span = body.height - low;
+  const f = shapes.frame.data;
+  const o = p * 12;
+  const dx = x - (f[o] ?? 0);
+  const dy = y - (f[o + 1] ?? 0);
+  const dz = z - (f[o + 2] ?? 0);
+  const bottom = dx * (f[o + 3] ?? 0) + dy * (f[o + 4] ?? 0) + dz * (f[o + 5] ?? 0) + low + (closure ? 0 : lift);
+  const e = shapes.extent.data;
+  const hLow = e[p * 6 + 4] ?? 0;
+  const hHigh = e[p * 6 + 5] ?? 0;
+  if (bottom > hHigh || bottom + span < hLow) return Infinity;
+  const pa = dx * (f[o + 6] ?? 0) + dy * (f[o + 7] ?? 0) + dz * (f[o + 8] ?? 0);
+  const pb = dx * (f[o + 9] ?? 0) + dy * (f[o + 10] ?? 0) + dz * (f[o + 11] ?? 0);
+  if (kind === PIECE_SHEET) {
+    const n = sheetCut(shapes, p, bottom, bottom + span);
+    return n === 0 ? Infinity : distanceToPolygon(pa, pb, _sheet, n);
+  }
+  const whole = distanceToOutline(pa, pb, shapes.hulls.data, shapes.hullCount.data[p] ?? 0, shapes.hullFrom.data[p] ?? 0);
+  if (whole > body.radius || shapes.upright.data[p] === 1 || !(bottom > hLow || bottom + span < hHigh)) return whole;
+  const cut = shapes.cutOf(p, Math.round(bottom / CUT_BUCKET), CUT_BUCKET, span);
+  const n = cut.length / 2;
+  return n === 0 ? Infinity : distanceToOutline(pa, pb, cut, n, 0);
 }
 
 /**
