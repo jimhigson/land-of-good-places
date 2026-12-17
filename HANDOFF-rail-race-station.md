@@ -132,5 +132,11 @@ a 'ride it' option. Same for rail race if it has one."* (posted on #932)
 - **Parks 1–15 are all rejected by CI** ("no entry 'railRaceStation' in the
   manifest"): every park must re-solve for this branch's new plot. Not done —
   the Sky Cruiser booth removal will change the layout again, so one re-solve
-  of all 16 after both is cheaper. Needs the coordinator's call.
+  of all 16 after both is cheaper. **Coordinator, 17 Dec: do NOT re-solve
+  1–15 here; all 16 re-solve once on a combined branch after Jim approves
+  the layout PRs (ferris booth, spooky house, both stations). Red parks on
+  #932 are expected until then.**
+- **parks/0.json = seed 0 restart 5 at 1c87682da** (87ec75b79): all 18 Rail
+  Race invariants pass. Station tower (19.86, 52.01), stair-foot exit
+  (21.24, 47.37), platform (19.85, -1.20, 61.94), facing 3.06 rad.
 
