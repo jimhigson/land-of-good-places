@@ -297,3 +297,25 @@ Design:
   cruiserRiders.ts: patience for HER only and sticky per walk (`pastHer`); children wait for
   children unless mutually held. After: closest 1.01 m, ALL OK.
 - Shots: shots/merge/sculta-cars-four.png (four cars queued, /view frozen), sculta-car-riders.png.
+
+## 17 Dec, later asks (in order received) — STATUS
+1. Car colours pink/yellow/green/red — DONE 8e20b8728 (CAR_PAINT list beside CAR_COUNT = its length;
+   createCruiserCar(paint); yellow car sky trim, green car = PALETTE.leafDeep with pink seats, red = ART.jumperRed).
+2. Roof-only fade when she is on the deck — use FoliageFade.addOccluder + GlassFade (main #934);
+   register only the roof mesh; `hides` = her on that platform. NOT DONE YET (do with the rework).
+3. BIG REWORK (Jim): entry platform ~2x area (PlatformWait only there, existing stairs up to it);
+   exit platform other side of track with its own stairs (shared stairRampCollider); every ride
+   ends on the exit side; one-way gate at the exit's way out that swings visibly; Blender build
+   headless with sizes in cruiserStationDimensions.ts; NPC flow up entry, off on exit, through gate.
+   Re-solve seed 5 only under park-solve.lock; checks under check.lock.
+   Screenshots wanted: both platforms with cars between; her coming out through the gate; 7843 link.
+4. Stairs twice as wide (flight 1.7 -> 3.4) for entry AND exit, landings to match.
+
+### Rework design (decided)
+- Station frame unchanged (+X entry side, track x=0, stairs at +Z end). Exit side is x<0.
+- Entry deck x 1.0..6.2 (5.2 wide, was 2.6), z -3..3 (length kept: STATION_FLAT limits it).
+- Flights 3.4 wide, switchback as before on each side; exit deck x -1.0..-4.4 (just holds its upper flight).
+- Gate: two leaves at the FOOT of the exit stairs, hinged on the flight's sides, swing outward (-Z);
+  movingSolid leaves (hotel lift door precedent). Opens only for someone inside near it.
+- Exit walk back to the path: gate-outside -> under both decks at z~0 (posts clear) -> entry foot -> arrive.
+- Two roofs (one per platform), each faded while she is on its platform.
