@@ -11,6 +11,8 @@
  *                                           #   the answer is the same — acceptPark consumes them in order)
  * … -- --from-recorded                      # try each seed's recorded restart (the manifest's) first;
  *                                           #   only a seed rejected there is searched from restart 0
+ * … -- --recorded-only                      # the recorded restart or nothing: a seed rejected there
+ *                                           #   fails the run rather than being searched again
  * ```
  *
  * `--from-recorded` is for a change that moves one thing in every park: the
@@ -74,7 +76,8 @@ const lanes = Math.max(1, Math.min(Number(process.env['LGP_LANES'] ?? 4), cpus()
 const force = process.argv.includes('--force');
 const fresh = process.argv.includes('--fresh');
 const solveAll = process.env['LGP_SOLVE_ALL'] === '1';
-const fromRecorded = process.argv.includes('--from-recorded');
+const recordedOnly = process.argv.includes('--recorded-only');
+const fromRecorded = recordedOnly || process.argv.includes('--from-recorded');
 // Read once, before any solve rewrites the manifest.
 const recordedRestarts = new Map<number, number>();
 if (fromRecorded) {
@@ -162,7 +165,7 @@ if (toSolve.length > 0 && broken.length === 0) {
         `build:parks: --from-recorded — trying ${toSolve.map((seed) => `${seed}:${recordedRestarts.get(seed) ?? 'none'}`).join(', ')} first`,
       );
     }
-    solved = await buildAcceptedParks(toSolve, root, lanes, (line) => console.log(line), restartLanes, recordedRestarts);
+    solved = await buildAcceptedParks(toSolve, root, lanes, (line) => console.log(line), restartLanes, recordedRestarts, !recordedOnly);
   }
 }
 

@@ -359,7 +359,9 @@ export function stampManifestLine(root: string, seed: number, line: CheckedInPar
  * in every park (a kiosk, a footprint) keeps each seed's park and changes only
  * that thing, rather than handing over sixteen different parks. A seed
  * rejected at its recorded restart gets the ordinary search from restart 0,
- * and says so.
+ * and says so — unless `freshSearch` is false (`--recorded-only`), when it
+ * stops there instead: a seed's park is either its recorded restart or
+ * nothing, so a run on a loaded machine cannot wander off into hours of search.
  *
  * **This is the only thing that solves a park**, and only `build:parks` (for
  * the seeds validation rejected) calls it.
@@ -371,6 +373,7 @@ export async function buildAcceptedParks(
   log: (line: string) => void,
   restartLanes = 1,
   startAt: ReadonlyMap<number, number> = new Map(),
+  freshSearch = true,
 ): Promise<{ outcomes: SeedOutcome[]; controlProblem: string | null }> {
   const scratch = scratchDir(root);
   rmSync(scratch, { recursive: true, force: true });
@@ -404,6 +407,9 @@ export async function buildAcceptedParks(
         let accepted: AcceptedPark | null = null;
         if (recorded !== undefined) {
           accepted = (await acceptParkInRange(seed, recorded, recorded + 1, options)).accepted;
+          if (accepted === null && !freshSearch) {
+            throw new Error(`build:parks: seed ${seed} rejected at its recorded restart ${recorded}, and --recorded-only forbids a fresh search`);
+          }
           if (accepted === null) log(`  seed ${String(seed).padStart(2)}: rejected at its recorded restart ${recorded} — searching again from restart 0`);
         }
         accepted ??= await acceptPark(seed, options);
