@@ -6,6 +6,7 @@ import { addOutline, disposeTree, markShared, solid, toonMaterial } from '../sty
 import { visibleBounds } from '../style/measure';
 import type { AssetHandle } from '../style/asset';
 import { hexToCss, PALETTE } from '../../core/palette';
+import { paintedSignFont } from '../../core/textures';
 import { TAU } from '../../core/mathUtils';
 import {
   ENTRANCE_GATE_HALF_WIDTH,
@@ -304,8 +305,7 @@ function star(
  *
  * A cream board with a pink band round it and the words in plum ink — the
  * park's own signage voice (`welcomeSignTexture`, the hotel's picture mounts),
- * in the rounded playground face rather than the welcome sign's serif, because
- * this is a fairground gate and not a plaque.
+ * lettered in `paintedSignFont`, the face the welcome sign shares.
  *
  * The type is **fitted to the board's width** rather than set at a fixed pixel
  * size. That is not the TEXT RULE's forbidden shrink-to-fit — that rule is
@@ -355,11 +355,12 @@ function gateArchSignTexture(): CanvasTexture {
 
   const maxTextWidth = width * 0.82;
   let fontPx = Math.round(height * 0.5);
-  const face = '900 %PX%px "Trebuchet MS", "Segoe UI Semibold", "Segoe UI", sans-serif';
-  ctx.font = face.replace('%PX%', String(fontPx));
+  // The face is shared with the welcome sign just inside the gate: one owner,
+  // `paintedSignFont`, so the two boards cannot drift apart.
+  ctx.font = paintedSignFont(fontPx);
   while (ctx.measureText(GATE_ARCH_WORDS).width > maxTextWidth && fontPx > 8) {
     fontPx -= 1;
-    ctx.font = face.replace('%PX%', String(fontPx));
+    ctx.font = paintedSignFont(fontPx);
   }
 
   ctx.textAlign = 'center';
