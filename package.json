@@ -271,6 +271,7 @@
     "check:claw-machine-browser": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-claw-machine-browser.mts",
     "check:served-claw-machine": "pnpm run with-dev-server pnpm run check:claw-machine-browser",
     "pack:claw-machine": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/pack-claw-machine-asset.mts",
+    "pack:welcome-sign": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/pack-welcome-sign-asset.mts",
     "blend:claw-machine": "blender --background --factory-startup --python-exit-code 1 --python art/blend/claw_machine_build.py && blender --background --factory-startup --python-exit-code 1 --python art/blend/claw_machine_export.py && pnpm run pack:claw-machine",
     "render:claw-machine": "blender --background --factory-startup --python-exit-code 1 --python art/blend/claw_machine_render.py"
   },
