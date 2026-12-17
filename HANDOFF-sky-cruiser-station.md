@@ -244,5 +244,13 @@ Design:
   children >= 1.01 m apart, no rider in a seat not marked hers.
 - check:exits waits on the deck for her seat (`waitForTheSeat`); invariant's
   "Ride!" clause is now the door-on-the-deck clause (`Coaster.doorSpot`).
-- Still to do: targeted checks run (in flight), screenshots to main, #938 car
-  swap when it lands (buildCar + CART_ROWS for SEAT_Z).
+- Verified at ae3694c4c: check:exits, check:crowd, check:npc-sim-lod,
+  check:hud-during-rides, check:solids, check:ground-claims,
+  check:cruiser-clearance all exit 0; seed-5 vitest 133/133; instrument ALL OK
+  (deck hold max 2.0 s). Door clause: control green (door 0.014 m off the
+  deck), MUTATE=ride-off-deck red ("door ... is not on its deck: nothing under it").
+- Screenshots (headless, dev server 7843) in
+  /private/tmp/claude-501/s/721454580087/scratchpad/shots/cars/ — sent to main.
+- Open: PlatformWait's bubble is cut by the station roof (needs
+  `{ overScenery: true }` in platformWait.ts — routed via main to its owner).
+  #938 car swap when it lands (buildCar + CART_ROWS for SEAT_Z).
