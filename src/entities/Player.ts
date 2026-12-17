@@ -17,6 +17,7 @@ import { clamp01, damp, DEG, lerp, smoothstep, TAU, turnTowards } from '../core/
 // The pose itself, for `animate` to apply. A `export … from` re-export does not
 // create a local binding, so this file imports what it uses like anybody else.
 import { applyRidePose, type RidePosture } from './ridePose';
+import { KICK_SECONDS, kickSwing, layKick } from './kickPose';
 import { DASH_CADENCE_SPEED } from './tapDash';
 import { createFramePath, type FramePath } from './framePath';
 import type { FrameContext, GameSystem } from '../core/types';
@@ -302,11 +303,6 @@ function floorOfSpaceAt(x: number, z: number): number {
  * simply gives way (see {@link Player.applyFlowerPick}) — so this is how long
  * the flourish lasts when she chooses to stand and watch it.
  */
-/**
- * **How long her kick at the ball pit's balls lasts**, seconds: one swing of
- * her leg, out and back — see {@link Player.kickBalls}.
- */
-const KICK_SECONDS = 0.42;
 
 const PICK_BEND_IN = 0.24;
 const PICK_PLUCK = 0.28;
@@ -1949,14 +1945,8 @@ export class Player implements GameSystem {
     const t = this.kickTime;
     this.kickTime += dt;
     if (this.kickTime >= KICK_SECONDS) this.kickTime = -1;
-    // Out and back, quickest at the middle.
-    const swing = Math.sin((Math.min(t, KICK_SECONDS) / KICK_SECONDS) * Math.PI);
-    const model = this.model;
-    // The rig's convention: a negative `rotation.x` swings a leg forwards.
-    model.rightLeg.rotation.x -= swing * 1.15;
-    model.leftLeg.rotation.x += swing * 0.15;
-    // Leaning back a little to balance it.
-    model.body.rotation.x += swing * 0.2;
+    // The one kick, shared with the crowd's (`kickPose.ts`).
+    layKick(this.model, kickSwing(t));
   }
 
   /**

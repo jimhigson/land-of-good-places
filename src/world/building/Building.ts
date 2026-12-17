@@ -37,6 +37,7 @@ import { INDOOR_FLY_CEILING, PARK_FLY_CEILING, type Player, type RestPoint, type
 import type { OpenAreaPoint } from '../dismount';
 
 import { BallPit } from './BallPit';
+import { registerBallPitForCrowd } from '../../entities/npc/activities/ballPitPlay';
 import { solveChaseEye, resetChaseCeilingCounters } from '../slide/chaseEye';
 import { LiftRide, type LiftPanelSource } from './liftRide';
 import { GrownUp } from './GrownUp';
@@ -1228,6 +1229,14 @@ export class Building implements GameSystem {
     registerMarkedSolids(physics, this.gardenRoot);
     // The ball pit: its floor, its wall, and every ball a body (`BallPit`).
     this.ballPit.addToWorld(physics);
+    // …and the crowd told where it is, to come and play in it
+    // (`ballPitPlay.ts`): its middle, and her own kick.
+    const pitMiddle = this.ballPit.group.getWorldPosition(new Vector3());
+    registerBallPitForCrowd({
+      x: pitMiddle.x,
+      z: pitMiddle.z,
+      kick: (feet, forward) => this.ballPit.kick(feet, forward),
+    });
     addLobbyBackWall(physics);
     // The roof garden's one other undrawn solid: the wall over its battlement.
     const guardedRoof = this.shell.floorGroups[CASTLE_ROOF.index];
