@@ -50,8 +50,8 @@ function assertWallsMatchThePlan(): void {
     width: box.max.x - box.min.x,
     depth: box.max.z - box.min.z,
     // The floor is the plinth's top; the walls start 2 cm down inside it.
-    floor: plinth.boundingBox.max.y,
-    top: box.max.y,
+    floor: plinth.boundingBox.max.y, // flat-ok: the .glb part's own object-local geometry box, before it is placed
+    top: box.max.y, // flat-ok: the .glb part's own object-local geometry box, before it is placed
   };
   const planned = { width: FERRIS_KIOSK_WIDTH, depth: FERRIS_KIOSK_DEPTH, floor: FERRIS_KIOSK_PLINTH, top: FERRIS_KIOSK_WALL_TOP };
   for (const key of Object.keys(planned) as (keyof typeof planned)[]) {
