@@ -128,9 +128,21 @@ the wall; post feet 4 cm under wall feet. Instrument: scratch/kiosk-coplanar.mts
 (untracked; kiosk+wheel placed as the park does, sweepCoplanar) — 3 pairs
 before (control), 0 after on seeds 14 and 4.
 
-Running: scratchpad solve14.zsh (build:parks seed 14 recorded-only under the
-lock; on rejection probe + full seed-14 vitest, logs solve3-14.log,
-inv-14-b.log).
+Seed 14 re-solve after 6cf82ff55: rejected by the kiosk invariant only (132
+others green; paving clause green 21/21, 2.15 m). Rail pierced the back
+corner post (rail ran 4 cm into the back wall along INNER_Z, through the post).
+
+FIX (aa7047ab2): kiosk stands in the wheel's frame (StallProp.stand in
+stalls.ts both sites; kioskProp.stand = frame tilt + ferrisDeckBase from
+wheelProp). FERRIS_KIOSK_RAIL_END_X = 2 cm into the post; BRACE_END_X = 4 cm
+into the wall; POST_R and PLINTH_PROUD in wheelPlan, injected into sculta.
+Plinth top DECK-0.02, front PROUD 0.02 past the mouth, sunk 15 cm; booth box
+front + PROUD. Invariant: posts measured as 4 boxes. Control red (old rail
+end, 'posts +x-z'), green after (0/2156) on probe14-b.json.
+Scripts: scratchpad run-inv.zsh <seed> <park.json> <pattern> <log> (under
+check.lock, installs the park only for the run).
+
+Running: solve14.zsh again (PID 61435, logs solve3-14.log, inv-14-b.log).
 
 NEXT: commit the accepted seed's parks/<n>.json + manifest; run that seed's
 invariants (ferris kiosk clause 4 + stall invariant); screenshot + 5977 link
