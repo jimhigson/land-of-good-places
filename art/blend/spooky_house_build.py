@@ -88,6 +88,13 @@ WALL_TOP = ts_const(DIMENSIONS, "SPOOKY_HOUSE_WALL_TOP")
 RIDGE = ts_const(DIMENSIONS, "SPOOKY_HOUSE_RIDGE")
 GROUND_REACH = ts_const(DIMENSIONS, "SPOOKY_HOUSE_GROUND_REACH")
 PLAN_REACH = ts_const(DIMENSIONS, "SPOOKY_HOUSE_PLAN_REACH")
+PORCH_FRONT = ts_const(DIMENSIONS, "SPOOKY_HOUSE_PORCH_FRONT")
+#: How far either side of the door's axis its paving reaches: the widest
+#: spur's half-width plus its kerb (`SPUR_PAVED_REACH` in `core/constants.ts`,
+#: computed there from these two).
+DOOR_PATH_HALF_REACH = ts_const("src/core/constants.ts", "WIDEST_SPUR_WIDTH") / 2 + ts_const(
+    "src/core/constants.ts", "PATH_KERB_OVERHANG"
+)
 
 # --- This file's own shape numbers --------------------------------------------
 #: How far the walls sink into the plinth, and the plinth into the ground — a
@@ -107,11 +114,19 @@ BAND_Z = 3.0
 #: The door.
 DOOR_WIDTH = 1.6
 DOOR_HEIGHT = 2.9
-#: Where the ghost floats: in front of the upstairs window right of the door,
-#: high enough that she walks under it (it is solid, so a jump bumps it).
-GHOST_MIDDLE = (2.1, -3.7, 3.55)
-#: The ghost is drawn a metre across, about the map's share of the door.
-GHOST_SCALE = 1.6
+#: Where the ghost floats: right of the door, in front of the windows, high
+#: enough that she walks under it (it is solid, so a jump bumps it), and clear
+#: to the side of the door's paving — a solid over the path outside the porch
+#: is paving under a building (`noDrawnPavingUnderASolid`).
+GHOST_MIDDLE = (2.75, -3.45, 3.32)
+#: The ghost is drawn about 1.3 m across.
+GHOST_SCALE = 1.2
+#: How much further than the paving the ghost keeps to the side: the up-ray a
+#: measure casts tilts with the planet a few centimetres over a few metres,
+#: and the paving is rasterised in 0.1 m cells.
+GHOST_PATH_CLEARANCE = 0.15
+#: How far inside the porch's front the door hood stops.
+HOOD_INSET = 0.2
 #: Below this, anything drawn must stand inside the walls plus the ground
 #: reach — the hood's brackets start at 2.8 m and the ghost at 3 m, over the
 #: head of a child (`KID_HEIGHT`, 2.12 m).
@@ -362,7 +377,7 @@ def build_hood(hood: Part) -> None:
     eave = 3.2
     peak = 3.9
     slope = (peak - eave) / half
-    front = -(HALF_DEPTH + 0.9)
+    front = -(PORCH_FRONT - HOOD_INSET)
     hood.add(
         *ribbon_prism(
             [-half, 0.0, half],
@@ -454,10 +469,21 @@ def check(objects) -> None:
     ghost_low = min(v.z for obj in objects if obj.name == "spooky-ghost" for v in world_verts(obj))
     assert ghost_low > WALK_UNDER, f"the ghost dips to {ghost_low:.3f} m — she must be able to walk under it"
 
+    # The door's paving runs out from under the porch; nothing drawn may hang
+    # over it past the porch. All but the ghost stays inside the porch's front,
+    # and the ghost (one hull, so judged whole) stays clear to the side.
+    porch = PORCH_FRONT - GHOST_PATH_CLEARANCE
+    out = max(-v.y for obj in objects if not obj.name.startswith("spooky-ghost") for v in world_verts(obj))
+    assert out <= porch, f"the house reaches {out:.3f} m out of its middle, past the porch ({porch:.3f})"
+    beside = min(abs(v.x) for obj in objects if obj.name.startswith("spooky-ghost") for v in world_verts(obj))
+    clear = DOOR_PATH_HALF_REACH + GHOST_PATH_CLEARANCE
+    assert beside >= clear, f"the ghost reaches {beside:.3f} m from the door's axis, over its paving (clear of it from {clear:.3f})"
+
     triangles = total_triangles()
     assert triangles <= TRIANGLE_BUDGET, f"{triangles} triangles, over the {TRIANGLE_BUDGET} budget"
     print(f"  checks: plan reach {reach:.3f} of {PLAN_REACH}; at child height ±{wide:.3f} × ±{deep:.3f}; "
-          f"ridge {ridge:.3f}; ghost floats from {ghost_low:.3f} m; {triangles} triangles")
+          f"ridge {ridge:.3f}; ghost floats from {ghost_low:.3f} m, {beside:.3f} m beside the door's axis; "
+          f"porch {out:.3f} of {porch:.3f}; {triangles} triangles")
 
 
 def main() -> None:

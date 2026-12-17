@@ -13,8 +13,8 @@ import {
   SPOOKY_HOUSE_BOUNDING_RADIUS,
   SPOOKY_HOUSE_DOOR_REACH,
   SPOOKY_HOUSE_FOOTPRINT_RADIUS,
-  SPOOKY_HOUSE_FRONT_Z,
 } from './spookyHouse/layout';
+import { SPOOKY_HOUSE_PORCH_FRONT } from './spookyHouse/dimensions';
 import { ARCADE_DOOR_LEAVES_Z, ARCADE_FRAME_FRONT_Z } from './arcade/layout';
 import { parkSeedAsked } from './parkSeedPool';
 import {
@@ -442,14 +442,17 @@ const AUTHORED_MANIFEST: readonly ManifestEntry[] = [
   // house modelled in Blender, its sizes its own (`spookyHouse/layout.ts`). The
   // plot is the circle holding it at child height at any camera-facing turn;
   // the doormat is where she stands to go in, and the paving runs on across
-  // the lawn to the door — lawn she walks, so `apronWalked`.
+  // the lawn, in under the porch's hood and on under the door — lawn she
+  // walks, so `apronWalked`. Paved to the porch's front, not the walls', so
+  // the hood and the front eaves she walks under lie over the door's own
+  // allowance (`pathGraph.ts`'s `doorAprons`).
   {
     id: 'stall.spookyHouse',
     cameraFacing: true,
     footprint: { kind: 'circle', radius: SPOOKY_HOUSE_FOOTPRINT_RADIUS },
     boundingRadius: SPOOKY_HOUSE_BOUNDING_RADIUS,
     band: { min: 13, max: 60 },
-    door: { reach: SPOOKY_HOUSE_DOOR_REACH, pavedTo: SPOOKY_HOUSE_FRONT_Z, apronWalked: true },
+    door: { reach: SPOOKY_HOUSE_DOOR_REACH, pavedTo: SPOOKY_HOUSE_PORCH_FRONT, apronWalked: true },
   },
   {
     id: 'stall.waterFight',

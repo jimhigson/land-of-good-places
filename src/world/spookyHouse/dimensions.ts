@@ -37,3 +37,12 @@ export const SPOOKY_HOUSE_GROUND_REACH = 0.3;
  * (`layout.ts` adds their allowance).
  */
 export const SPOOKY_HOUSE_PLAN_REACH = 5.2;
+/**
+ * **How far out the porch reaches**, metres along +Z: the door's hood stands
+ * just inside it. The door's paving runs in to here and on under the door
+ * (`parkManifest.ts`'s `pavedTo`), so the stretch a child walks under the hood
+ * and the front eaves is the door's own allowance (`pathGraph.ts`'s
+ * `doorAllowances`), not paving under a building. Anything else drawn over the
+ * door's path must stand out of it: the ghost floats beside it, not over it.
+ */
+export const SPOOKY_HOUSE_PORCH_FRONT = 4.1;
