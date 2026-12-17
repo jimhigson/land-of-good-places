@@ -2717,6 +2717,8 @@ const NOT_DRIVEN: Readonly<Record<string, string>> = {
   'src/Game.ts: else this.player.teleportTo(x, y, z, yaw);': '/spawn?pos=x,y,z: Game.enterDebugSpawn — the same Player.teleportTo',
   'src/world/coaster/Coaster.ts: this.player.endRide({ x, y: terrainHeight(x, z), z, facing: 0 });':
     "the Sky Cruiser on a park with no station (one decided before the station existed): its rider put down at the plan's exit; this park has a station, and its deck's put-down is driven",
+  'src/Game.ts: this.endableRide()?.endRide();':
+    "Escape, Start, B or the touch End ride button on the Sky Cruiser or the train: Game is not constructible headless — Coaster.endRide is its letHerOff(), the deck put-down Player.letGo drives here; ParkTrain.endRide is its alight(), the train's driven exit",
 };
 const undriven: string[] = [];
 const covered: string[] = [];

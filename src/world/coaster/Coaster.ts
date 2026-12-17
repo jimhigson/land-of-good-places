@@ -724,6 +724,23 @@ export class Coaster implements GameSystem {
     this.onRideChange?.(false);
   }
 
+  /** True while she is in a car. */
+  get isRiding(): boolean {
+    return this.riding;
+  }
+
+  /**
+   * "Let me off", mid-ride: Escape, Start or B, or the touch screen's end-ride
+   * button, all read as one press by `Game.tick`. She is put down on the deck
+   * by the door, exactly as at the end of a lap, and walks down herself
+   * ({@link letHerOff}, the one way her ride ends). Her car runs on round
+   * empty rather than jumping home: with four on the loop, home may have a car
+   * standing in it.
+   */
+  endRide(): void {
+    if (this.riding) this.letHerOff();
+  }
+
   update(context: FrameContext): void {
     const { dt } = context;
     this.sinceDispatch += dt;

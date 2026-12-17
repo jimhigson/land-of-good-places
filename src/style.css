@@ -706,6 +706,31 @@ kbd {
   background: linear-gradient(180deg, #fff 0%, var(--lgp-sky) 150%);
 }
 
+/* Top right, touch only, while she rides the Sky Cruiser: the way off for a
+   thumb, the same press as Escape and B. The menu pill is top left and hidden
+   on a ride anyway, so nothing else is in this corner. See
+   `ui/ScreenControls.ts`. */
+.ride-end {
+  position: absolute;
+  top: calc(0.875rem + env(safe-area-inset-top));
+  right: calc(0.875rem + env(safe-area-inset-right));
+  flex-direction: row;
+  gap: 0.375rem;
+  min-height: 4rem;
+  padding: 0 1.25rem;
+  font-weight: 800;
+  background: linear-gradient(180deg, #fff 0%, var(--lgp-pink) 150%);
+}
+
+.ride-end .screen-glyph {
+  font-size: 1.5rem;
+  line-height: 1;
+}
+
+.ride-end .screen-label {
+  opacity: 1;
+}
+
 .screen-btn--hop .screen-glyph {
   font-size: 1.875rem;
   line-height: 1;

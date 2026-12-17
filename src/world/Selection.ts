@@ -387,8 +387,8 @@ export class Selection implements GameSystem {
     const zone = this.deps.zones().find((candidate) => candidate.id === pending.zoneId);
     if (!zone || !this.withinReach(zone)) return;
 
-    // Re-read rather than remembered: by the time she gets there the train may
-    // have pulled out, and "Get on" is then simply not on offer any more.
+    // Re-read rather than remembered: by the time it is her turn the thing may
+    // have changed (the train pulled out), and the action is not on offer any more.
     const action = zone.actions?.().find((candidate) => candidate.id === pending.actionId);
     if (!action) return;
     action.run();

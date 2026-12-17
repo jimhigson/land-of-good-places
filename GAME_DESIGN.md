@@ -87,6 +87,14 @@ Unless the grown-ups turn on **Mayhem mode**…
   platform with the train stopped; "Get off" when riding and it is stopped.**
   No more boarding by accidentally standing in the wrong place, no more
   alighting by accidentally walking.
+  **Superseded for getting on (17 December 2026), for the train and the sky
+  ride:** *"just entering the platform should be enough to enter a waiting
+  mode, and when the vehicle arrives, riding it should be automatic, but
+  walking away cancels this mode"*, and *"no explicit ride button to press
+  now"*. Walking onto the platform is the whole interaction; a bubble over
+  her says "Waiting for the train…" (a status, not a button). "Get off" is
+  still a chip. One owner: `src/world/platformWait.ts`. The Rail Race opens a
+  level select, has no arriving vehicle, and keeps its chip.
   Also: **move the "?" help button under the Menu button** — where it floats
   now it is too easy to press by mistake.
   **As built (28 July 2026):** `src/world/Selection.ts` is the coordinator —

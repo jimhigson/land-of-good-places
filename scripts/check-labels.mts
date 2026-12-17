@@ -270,6 +270,7 @@ const view = { camera: camera.camera, width: WIDTH, height: HEIGHT };
     ['the library owl', [world.library.owl.bubble]],
     ['the castle', world.building.screenLabels],
     ['the player', [player.label]],
+    ['the train platform wait', world.train.platformWait ? [world.train.platformWait.label] : []],
     ['the chips', [chips]],
   ];
   for (const [who, labels] of expected) {
