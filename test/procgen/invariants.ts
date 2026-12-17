@@ -14124,9 +14124,10 @@ function eachDrawnVertex(root: Object3D, skip: Object3D | null, visit: (vertex: 
 const KIOSK_MEETS_DECK = 0.15;
 /**
  * How far the wheel may reach into the kiosk and still be "running into it":
- * the railing and knee brace on its side are drawn 4 cm into its back wall, a
- * 2 cm outline round them, and the kiosk leans to its own patch of the planet
- * while the wheel leans to its plot's middle — a few centimetres at wall height.
+ * the knee brace on its side is drawn 4 cm into its back wall and the railing
+ * 2 cm into its back corner post (`wheelPlan.ts`), each with a 2 cm outline
+ * round it. A thin part (a post is 17 cm across) is shrunk by a quarter of its
+ * thickness instead.
  */
 const KIOSK_BUILT_THROUGH = 0.07;
 /** Spacing of the lines laid across each face of the kiosk to find anything piercing it. */
@@ -14198,13 +14199,19 @@ const theFerrisKioskIsBuiltIntoTheWheel: Invariant = (facts) => {
       wrong.push(`seed ${facts.seed}: the ferris kiosk has no '${name}', so it was not measured`);
       continue;
     }
-    const box = { min: new Vector3(Infinity, Infinity, Infinity), max: new Vector3(-Infinity, -Infinity, -Infinity) };
+    // The four corner posts are one mesh. As one box, the air between them
+    // would count as kiosk too, and the knee brace running 4 cm into the back
+    // wall crosses that box's back face 1.5 cm out from the wall. So each post
+    // is a box of its own, by the corner it stands at.
+    const split = name === 'ferris_kiosk_posts';
     eachDrawnVertex(mesh, null, (vertex) => {
       drawn.worldToLocal(local.copy(vertex));
+      const key = split ? `${name} ${local.x < 0 ? '-x' : '+x'}${local.z < 0 ? '-z' : '+z'}` : name;
+      let box = parts.get(key);
+      if (!box) parts.set(key, (box = { min: new Vector3(Infinity, Infinity, Infinity), max: new Vector3(-Infinity, -Infinity, -Infinity) }));
       box.min.min(local);
       box.max.max(local);
     });
-    parts.set(name, box);
   }
   const floor = parts.get('ferris_kiosk_plinth');
   if (!floor) return wrong;

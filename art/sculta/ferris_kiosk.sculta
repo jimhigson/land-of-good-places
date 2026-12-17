@@ -7,7 +7,8 @@
 #   W         width, across the window          D         depth, window to back
 #   PLINTH    plinth top (the kiosk's floor)    WALL_TOP  top of the walls
 #   SILL      window sill                       WIN_TOP   window head
-#   WIN_W     window width
+#   WIN_W     window width                      LEDGE     ledge, proud of the wall
+#   PROUD     plinth, proud of the deck's mouth  POST_R    corner post radius
 #
 # Sculta is Z-up and exports glTF as (x, z, -y): the window faces -y here, so
 # it faces +Z in the game, the asset contract's "forward". Origin at the middle
@@ -16,12 +17,13 @@
 
 T = 0.08                 # wall thickness
 EAVE = 0.15              # how far the roof overhangs the walls
-POST_R = 0.085           # corner posts, like the wheel's legs in miniature
 
 # The floor: a wooden plinth at the boarding deck's height, so the deck runs
-# into the kiosk. 2 cm proud of the deck's mouth and sunk 5 cm into the grass,
-# so none of its faces shares a plane with the deck's.
-ferris_kiosk_plinth = box(W + 0.1, D + 0.04, PLINTH + 0.05, at=(0, -0.02, 0), z0=-0.05) | bevel(top_rim, 0.03)
+# into the kiosk. Its front is PROUD of the deck's mouth (the ledge's front is
+# flush with the mouth, LEDGE out from the wall), so the paving meets it with no
+# lawn between and none of its faces shares a plane with the deck's; sunk 15 cm,
+# so the grass never shows under it.
+ferris_kiosk_plinth = box(W + 0.1, D + LEDGE + PROUD, PLINTH + 0.15, at=(0, -(LEDGE + PROUD) / 2, 0), z0=-0.15) | bevel(top_rim, 0.03)
 
 # Cream walls, hollow, with an arched ticket window cut right through the front.
 _body = box(W, D, WALL_TOP - PLINTH + 0.02, z0=PLINTH - 0.02) | shell(T, open_top=true)
@@ -44,7 +46,8 @@ ferris_kiosk_lining = box(_lw, _ld, WALL_TOP - PLINTH - 0.04, z0=PLINTH) | shell
 # a plane with the walls' or the lining's (`check:coplanar`).
 ferris_kiosk_ledge = box(WIN_W + 0.1, LEDGE + T + 0.02, 0.06, at=(0, -D / 2 - (LEDGE - T - 0.02) / 2, 0), z0=SILL - 0.04) | bevel(top_rim, 0.015)
 
-# Four stone-pink corner posts, the wheel's legs in miniature.
+# Four stone-pink corner posts, the wheel's legs in miniature; the deck's
+# railing ends in the back one on its side.
 # Their feet go 4 cm deeper into the plinth than the walls', so the two
 # buried bottoms do not share a plane.
 ferris_kiosk_posts = union([cyl(POST_R, WALL_TOP - PLINTH + 0.08, segs=14, at=(sx * W / 2, sy * D / 2, 0), z0=PLINTH - 0.06) for (sx, sy) in [(-1, -1), (1, -1), (-1, 1), (1, 1)]])

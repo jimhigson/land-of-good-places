@@ -30,6 +30,8 @@ import {
   FERRIS_KIOSK_DEPTH,
   FERRIS_KIOSK_LEDGE,
   FERRIS_KIOSK_PLINTH,
+  FERRIS_KIOSK_PLINTH_PROUD,
+  FERRIS_KIOSK_POST_R,
   FERRIS_KIOSK_SILL,
   FERRIS_KIOSK_WALL_TOP,
   FERRIS_KIOSK_WIDTH,
@@ -52,6 +54,8 @@ const sizes: Record<string, number> = {
   WIN_TOP: FERRIS_KIOSK_WINDOW_TOP,
   WIN_W: FERRIS_KIOSK_WINDOW_WIDTH,
   LEDGE: FERRIS_KIOSK_LEDGE,
+  PROUD: FERRIS_KIOSK_PLINTH_PROUD,
+  POST_R: FERRIS_KIOSK_POST_R,
 };
 const header = Object.entries(sizes)
   .map(([name, value]) => `${name} = ${value}`)

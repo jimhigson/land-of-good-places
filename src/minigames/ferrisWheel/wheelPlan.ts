@@ -74,8 +74,8 @@ export const FERRIS_DECK_RAIL_Z = 2;
  * It stands on the boarding deck's own footprint, at its mouth, on one side:
  * its ticket ledge flush with the mouth and its window turned to the entrance
  * (local `-X`), its floor a wooden plinth at the deck's height, its inner wall
- * just inside the railing's line so that the railing on that side runs into its back wall —
- * and that side's knee brace ends against it too (`wheelProp.ts`). The deck is
+ * on the railing's line so that the railing on that side ends in its back corner
+ * post, and that side's knee brace in its back wall (`wheelProp.ts`). The deck is
  * the kiosk's floor and the kiosk is the deck's corner: one ride, not a hut
  * stood beside one.
  *
@@ -92,7 +92,7 @@ export const FERRIS_KIOSK_WIDTH = 1.4;
  * in past the kiosk's back corner, and at 1.4 the eave met it at wall height.
  */
 export const FERRIS_KIOSK_DEPTH = 1.2;
-/** Its inner wall's line: 2 cm inside the railing's, so the railing ends in the wall. */
+/** Its inner wall's line: 2 cm inside the railing's, so the railing ends in the corner post standing on it. */
 export const FERRIS_KIOSK_INNER_Z = FERRIS_DECK_RAIL_Z - 0.02;
 /**
  * How far the ticket ledge stands proud of the kiosk's front wall. The ledge's
@@ -105,15 +105,30 @@ export const FERRIS_KIOSK_LOCAL_X = FERRIS_DECK_MOUTH_X + FERRIS_KIOSK_LEDGE + F
 export const FERRIS_KIOSK_LOCAL_Z = FERRIS_KIOSK_INNER_Z + FERRIS_KIOSK_WIDTH / 2;
 /** Its back wall's line. */
 export const FERRIS_KIOSK_BACK_X = FERRIS_KIOSK_LOCAL_X + FERRIS_KIOSK_DEPTH / 2;
+/** The radius of its four stone-pink corner posts. */
+export const FERRIS_KIOSK_POST_R = 0.085;
 /**
- * Where that side's railing and knee brace stop: 4 cm into the back wall, so
- * they run into it rather than up to it — the kiosk leans to its own patch of
- * the planet and the wheel to its plot's middle, which at wall height opens a
- * few centimetres between them.
+ * Where that side's knee brace stops: 4 cm into the back wall, so it runs into
+ * the wall rather than up to it. The kiosk stands in the wheel's own frame
+ * (`kioskProp.ts`), so the 4 cm is exact.
  */
-export const FERRIS_KIOSK_RAILS_END_X = FERRIS_KIOSK_BACK_X - 0.04;
-/** Its floor: a centimetre under the deck's top, so the two tops never share a plane. */
-export const FERRIS_KIOSK_PLINTH = FERRIS_DECK_HEIGHT - 0.01;
+export const FERRIS_KIOSK_BRACE_END_X = FERRIS_KIOSK_BACK_X - 0.04;
+/**
+ * Where that side's railing stops: 2 cm into the kiosk's back corner post,
+ * which stands on the railing's line ({@link FERRIS_KIOSK_INNER_Z}) — the
+ * railing ends in the post the way a banister ends in its newel, rather than
+ * running on through it into the wall behind.
+ */
+export const FERRIS_KIOSK_RAIL_END_X =
+  FERRIS_KIOSK_BACK_X + Math.sqrt(FERRIS_KIOSK_POST_R ** 2 - (FERRIS_DECK_RAIL_Z - FERRIS_KIOSK_INNER_Z) ** 2) - 0.02;
+/** Its floor: 2 cm under the deck's top, so the two tops never share a plane (`check:coplanar`'s band is 1 cm). */
+export const FERRIS_KIOSK_PLINTH = FERRIS_DECK_HEIGHT - 0.02;
+/**
+ * How far its plinth stands proud of the deck's mouth: the paving runs up to
+ * the plinth's foot with no lawn between, and the two front faces stay 2 cm
+ * apart rather than sharing a plane.
+ */
+export const FERRIS_KIOSK_PLINTH_PROUD = 0.02;
 /**
  * The walls' top, under the eave: 2.25 m of wall so that the knee brace
  * (2.4 m up, `wheelProp.ts`) meets the back wall below the eave rather than

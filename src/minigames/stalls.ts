@@ -239,13 +239,16 @@ export class MiniGameStalls implements GameSystem {
       const ground = terrainHeight(x, z);
 
       const prop = definition.prop ? definition.prop() : createStallProp(definition);
-      prop.root.position.set(x, ground, z);
-      prop.root.rotation.y = definition.facing;
-      // Counter, canopy, posts and sign are all children of this one root, so
-      // leaning the root is what keeps the booth a rigid object. The booth's
-      // collision (below) and its stand point stay in plain world (x, z) — the
-      // lean is what the child *sees*, not where she may walk.
-      standOnSphere(prop.root);
+      if (prop.stand) prop.stand(x, z, definition.facing);
+      else {
+        prop.root.position.set(x, ground, z);
+        prop.root.rotation.y = definition.facing;
+        // Counter, canopy, posts and sign are all children of this one root, so
+        // leaning the root is what keeps the booth a rigid object. The booth's
+        // collision (below) and its stand point stay in plain world (x, z) — the
+        // lean is what the child *sees*, not where she may walk.
+        standOnSphere(prop.root);
+      }
       this.group.add(prop.root);
       this.props.push(prop);
 
@@ -302,17 +305,20 @@ export class MiniGameStalls implements GameSystem {
         if (!stand) throw new Error(`MiniGameStalls: no stand point for '${id}' after it moved`);
         stall.standX = stand.x;
         stall.standZ = stand.z;
-        prop.root.position.set(x, terrainHeight(x, z), z);
-        // The whole turn set afresh, never `rotation.y` alone: the root still
-        // leans the way `standOnSphere` leant it at its old spot, and setting
-        // only the yaw keeps that lean, so the call below leant it a second
-        // time on top (`terrain.ts`'s own warning). A booth that stepped aside
-        // stood at twice the planet's tilt — 46° where it should be 23° for
-        // the water fight's on park 5, 85 m out — and its solids, made from
-        // that drawing, leant with it: one side panel's foot 1.5 m from the
-        // wall it should be (`check:stall-accommodate`, 14 Dec 2026).
-        prop.root.rotation.set(0, stall.definition.facing, 0);
-        standOnSphere(prop.root);
+        if (prop.stand) prop.stand(x, z, stall.definition.facing);
+        else {
+          prop.root.position.set(x, terrainHeight(x, z), z);
+          // The whole turn set afresh, never `rotation.y` alone: the root still
+          // leans the way `standOnSphere` leant it at its old spot, and setting
+          // only the yaw keeps that lean, so the call below leant it a second
+          // time on top (`terrain.ts`'s own warning). A booth that stepped aside
+          // stood at twice the planet's tilt — 46° where it should be 23° for
+          // the water fight's on park 5, 85 m out — and its solids, made from
+          // that drawing, leant with it: one side panel's foot 1.5 m from the
+          // wall it should be (`check:stall-accommodate`, 14 Dec 2026).
+          prop.root.rotation.set(0, stall.definition.facing, 0);
+          standOnSphere(prop.root);
+        }
         // Made after the move: a solid is built from where its drawing stands.
         this.solids.set(id, prop.addSolids(this.physics));
       },

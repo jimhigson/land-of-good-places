@@ -28,7 +28,8 @@ import {
   FERRIS_DECK_RAIL_Z as DECK_RAIL_Z,
   FERRIS_DECK_WIDTH as DECK_WIDTH,
   FERRIS_DECK_X,
-  FERRIS_KIOSK_RAILS_END_X,
+  FERRIS_KIOSK_BRACE_END_X,
+  FERRIS_KIOSK_RAIL_END_X,
   ferrisKioskSide,
   FERRIS_FOOT_PAD_RADIUS,
   FERRIS_FOOT_SPREAD_X,
@@ -158,6 +159,18 @@ export interface FerrisWheelProp {
  * `terrainHeight`, because the park is a gentle hill and four legs on one
  * average height leaves one of them in the air.
  */
+/**
+ * **The deck's foot, in the plot's own frame**: the ground under the deck's
+ * middle (`groundInPlot`). The deck stands on it, and so does the ticket kiosk
+ * built onto the deck's corner (`kioskProp.ts`), so its plinth meets the deck
+ * at the height `wheelPlan.ts` says.
+ */
+export function ferrisDeckBase(anchor: Pick<AnchorDefinition, 'position' | 'entrance'>): number {
+  const [centreX, centreZ] = anchor.position;
+  const [x, z] = wheelToWorld(anchor.position, ferrisWheelYaw(anchor.position, anchor.entrance), FERRIS_DECK_X, 0);
+  return groundInPlot(centreX, centreZ, x - centreX, z - centreZ);
+}
+
 export function createFerrisWheelProp(
   anchor: AnchorDefinition,
   physics: Physics,
@@ -225,7 +238,7 @@ export function createFerrisWheelProp(
   // A cross-brace between each A-frame's feet, at knee height — on the
   // kiosk's side, from the kiosk's back wall, which it runs into.
   for (const sz of [-1, 1] as const) {
-    const braceStart = sz === kioskSide ? FERRIS_KIOSK_RAILS_END_X : -footSpreadX;
+    const braceStart = sz === kioskSide ? FERRIS_KIOSK_BRACE_END_X : -footSpreadX;
     const brace = solid(new Mesh(new CylinderGeometry(0.13, 0.13, footSpreadX - braceStart, 8), frameDeep));
     brace.rotation.z = Math.PI / 2;
     brace.position.set((braceStart + footSpreadX) / 2, 2.4, sz * (footSpreadZ * 0.62));
@@ -376,8 +389,7 @@ export function createFerrisWheelProp(
   deck.position.set(deckX, 0, 0);
   root.add(deck);
 
-  const [deckWorldX, deckWorldZ] = toWorld(deckX, 0);
-  deck.position.y = groundInPlot(centreX, centreZ, deckWorldX - centreX, deckWorldZ - centreZ);
+  deck.position.y = ferrisDeckBase(anchor);
 
   const platform = solid(
     new Mesh(new RoundedBoxGeometry(DECK_WIDTH, DECK_HEIGHT, DECK_LENGTH, 3, DECK_ROUNDING), woodMaterial),
@@ -391,8 +403,8 @@ export function createFerrisWheelProp(
 
   for (const sz of [-1, 1] as const) {
     // On the kiosk's side the railing runs from the far end into the kiosk's
-    // back wall, and loses the post the kiosk now stands over.
-    const railStart = sz === kioskSide ? FERRIS_KIOSK_RAILS_END_X - deckX : -DECK_RAIL_LENGTH / 2;
+    // back corner post, and loses the post the kiosk now stands over.
+    const railStart = sz === kioskSide ? FERRIS_KIOSK_RAIL_END_X - deckX : -DECK_RAIL_LENGTH / 2;
     const railLength = DECK_RAIL_LENGTH / 2 - railStart;
     const rail = solid(new Mesh(new CylinderGeometry(DECK_RAIL_TUBE, DECK_RAIL_TUBE, railLength, 8), trim));
     rail.rotation.z = Math.PI / 2;

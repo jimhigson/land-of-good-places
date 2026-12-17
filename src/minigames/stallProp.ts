@@ -66,6 +66,13 @@ export interface StallProp {
    * its parent, and a group walked afterwards would come back empty.
    */
   addSolids(physics: Physics): Solid[];
+  /**
+   * Stands the booth at `(x, z)`, turned to `facing`, when it is not simply
+   * leant onto its own patch of the planet (`standOnSphere`, the default in
+   * `minigames/stalls.ts`): the ferris kiosk stands in the wheel's own frame,
+   * because it is built into the wheel (`ferrisWheel/kioskProp.ts`).
+   */
+  stand?(x: number, z: number, facing: number): void;
   update(elapsed: number): void;
   dispose(): void;
 }

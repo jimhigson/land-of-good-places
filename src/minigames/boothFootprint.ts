@@ -19,7 +19,7 @@
  */
 
 import type { Claim } from '../boot/groundClaims';
-import { FERRIS_KIOSK_DEPTH, FERRIS_KIOSK_LEDGE, FERRIS_KIOSK_WIDTH } from './ferrisWheel/wheelPlan';
+import { FERRIS_KIOSK_DEPTH, FERRIS_KIOSK_LEDGE, FERRIS_KIOSK_PLINTH_PROUD, FERRIS_KIOSK_WIDTH } from './ferrisWheel/wheelPlan';
 
 /**
  * A booth's body in its own local frame, before rotation: `±halfWidth` across
@@ -122,11 +122,12 @@ export const KEYCHAIN_BOOTH_BOX: BoothBox = {
 
 /**
  * The ferris wheel's ticket kiosk (`ferrisWheel/kioskProp.ts`), built into the
- * corner of its deck: its plinth, and in front its ticket ledge.
+ * corner of its deck: its plinth, and in front its ticket ledge and the plinth's
+ * foot under it, just proud of the deck's mouth.
  */
 export const FERRIS_KIOSK_BOOTH_BOX: BoothBox = {
   halfWidth: FERRIS_KIOSK_WIDTH / 2 + 0.05,
-  front: FERRIS_KIOSK_DEPTH / 2 + FERRIS_KIOSK_LEDGE,
+  front: FERRIS_KIOSK_DEPTH / 2 + FERRIS_KIOSK_LEDGE + FERRIS_KIOSK_PLINTH_PROUD,
   back: -FERRIS_KIOSK_DEPTH / 2,
   wallHalfThickness: 0.25,
 };

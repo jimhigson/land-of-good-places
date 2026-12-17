@@ -1,9 +1,12 @@
-import { Group } from 'three';
+import { Group, Quaternion, Vector3 } from 'three';
+import { ANCHORS_BY_ID } from '../../world/anchors';
+import { terrainHeight, tiltToSphere } from '../../world/terrain';
 import { createFerrisKiosk } from '../../art/models/ferrisKiosk';
 import { createKeeper } from '../../art/models/keeper';
 import { PALETTE } from '../../core/palette';
 import type { StallProp } from '../stallProp';
 import { FERRIS_KIOSK_PLINTH } from './wheelPlan';
+import { ferrisDeckBase } from './wheelProp';
 
 /**
  * **The Space Ferris Wheel's ticket kiosk, as its stall's booth** — built into
@@ -35,6 +38,26 @@ export function createFerrisKioskProp(): StallProp {
     root,
     height: kiosk.height,
     addSolids: (physics) => physics.ownedBy('booth', () => [physics.solid(kiosk.body, 'box', 'ferris kiosk')]),
+    // **In the wheel's own frame, not leant onto its own patch.** The wheel's
+    // plot leans once, at its middle (`AnchorPlots`), and the wheel with it;
+    // a booth leant at its own spot 4 m away leans a degree further, which is
+    // 2 cm at railing height — enough to open a gap where the railing should
+    // meet its post, or close one it should not. So the kiosk takes the
+    // plot's lean, and stands on the frame's own ground plane in the column
+    // `stallPlacement.ts` gave it (`approach.ts`'s `ferrisGroundPoint`),
+    // raised along the frame's up to the deck's own foot (`ferrisDeckBase`),
+    // so its plinth meets the deck as drawn. One rigid piece.
+    stand(x: number, z: number, facing: number): void {
+      const wheel = ANCHORS_BY_ID.ferrisWheel;
+      const [cx, cz] = wheel.position;
+      const cy = terrainHeight(cx, cz);
+      const tilt = tiltToSphere(cx, cy, cz, new Quaternion());
+      const up = new Vector3(0, 1, 0).applyQuaternion(tilt);
+      root.position
+        .set(x, cy - (up.x * (x - cx) + up.z * (z - cz)) / up.y, z)
+        .addScaledVector(up, ferrisDeckBase(wheel));
+      root.quaternion.setFromAxisAngle(new Vector3(0, 1, 0), facing).premultiply(tilt);
+    },
     update(elapsed: number): void {
       keeper.update?.(Math.max(0, elapsed - previous), elapsed);
       previous = elapsed;
