@@ -21,17 +21,27 @@ everything solid.
   made against the finished hydrated world by a one-off script.
 - Lap is 52-110 s, so idle NPC laps must not make her wait a whole lap.
 
+## Decisions from main (17 Dec)
+- Place the station as an ordinary manifest PLOT pinned near the stall (Rail Race
+  precedent: `railRaceStation` plot, booth `near` it, on feat/rail-race-station).
+  Layout solver backtracks on plots; paths/scenery keep off plots. Castle-carve
+  refusal only if the plot cannot express it.
+- Full re-solve LAST: after model + boarding + NPCs; fetch+merge origin/main first.
+- Send the first-slice preview as soon as the station stands on seed 5 or 8.
+
 ## Plan / state
 1. [x] dimensions leaf `src/world/coaster/cruiserStationDimensions.ts` (owns STATION_HEIGHT)
-2. [x] raise script + run on 16 parks (`scripts/raise-cruiser-station.mts`, committed)
-3. [~] station planner (`procgen/world/coaster/station.ts`, geometry `cruiserStation.ts`,
-   world adapter `stationWorld.ts`) + decision plumbing done. Recording poses into the
-   checked-in parks (`scripts/place-cruiser-station.mts`) FITS ONLY 2/16 (seeds 5, 8):
-   - 6-8 seeds: the cart's stop is on the castle window carve, not a level 3 m flat
-     (`checkCoasterClearances` already warns this; it is only a console.warn). Seeds
-     0,4,6,11,12,13 fully; 9,10 partly. Pre-existing: the old deck floated there too.
-   - the rest: paths (dominant), bushes, lamp posts, fairy poles, slide legs beside the booth.
-   Options being weighed: fell scenery in place (pylon precedent) vs re-solve rejected seeds.
-4. [ ] Blender build/export/pack (`art/blend/cruiser_station_*.py`)
-5. [ ] `CruiserStation` in game, cart stops at the platform, old deck gone
-6. [ ] boarding walk, NPC idle laps, exit at the stair foot, invariant
+2. [x] raise script + run on 16 parks (`scripts/raise-cruiser-station.mts`)
+3. [x] planner `procgen/world/coaster/station.ts` (+ stairs-foot ground check), geometry
+   `cruiserStation.ts`, adapter `stationWorld.ts`, built decision `cruiserStation`.
+   Fits only seeds 5, 8 on today's parks (`scripts/place-cruiser-station.mts`).
+4. [x] Blender build/export/pack (`art/blend/cruiser_station_*.py`, GLB 161.5 KB)
+5. [x] in game: `stationBuild.ts` builds + solids it; cart stops at the deck. NB the
+   file is NOT `CruiserStation.ts` — macOS is case-insensitive and that name
+   clobbers `cruiserStation.ts`.
+6. [x] boarding walk `stationWalk.ts` (up from booth, down to foot), NPC idle laps
+   (2 kids, 7 s dwell, cart hurries home at 20 m/s when she asks).
+7. [ ] record poses on seeds 5/8, first-slice preview + screenshot to main
+8. [ ] plot approach (manifest plot + LAYOUT_VERSION bump + pose from plot + invariant),
+   reachability instrument with a control, merge main, `LGP_SOLVE_ALL=1 pnpm run build:parks`
+9. [ ] ASSET_MANIFEST.md entry, final report
