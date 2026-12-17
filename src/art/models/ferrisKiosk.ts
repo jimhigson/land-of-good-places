@@ -40,14 +40,17 @@ for (const name of parts.keys()) {
  * told, not the moment a child finds the claim and the drawing a hand apart.
  */
 function assertWallsMatchThePlan(): void {
-  const geometry = part('ferris_kiosk_walls').geometry;
-  geometry.computeBoundingBox();
-  const box = geometry.boundingBox;
-  if (!box) throw new Error('ferrisKiosk: the walls have no vertices');
+  const walls = part('ferris_kiosk_walls').geometry;
+  const plinth = part('ferris_kiosk_plinth').geometry;
+  walls.computeBoundingBox();
+  plinth.computeBoundingBox();
+  const box = walls.boundingBox;
+  if (!box || !plinth.boundingBox) throw new Error('ferrisKiosk: the walls or the plinth have no vertices');
   const measured = {
     width: box.max.x - box.min.x,
     depth: box.max.z - box.min.z,
-    floor: box.min.y,
+    // The floor is the plinth's top; the walls start 2 cm down inside it.
+    floor: plinth.boundingBox.max.y,
     top: box.max.y,
   };
   const planned = { width: FERRIS_KIOSK_WIDTH, depth: FERRIS_KIOSK_DEPTH, floor: FERRIS_KIOSK_PLINTH, top: FERRIS_KIOSK_WALL_TOP };

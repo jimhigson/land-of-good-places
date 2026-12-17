@@ -108,7 +108,12 @@ export const FERRIS_KIOSK_BACK_X = FERRIS_KIOSK_LOCAL_X + FERRIS_KIOSK_DEPTH / 2
 export const FERRIS_KIOSK_RAILS_END_X = FERRIS_KIOSK_BACK_X - 0.04;
 /** Its floor: a centimetre under the deck's top, so the two tops never share a plane. */
 export const FERRIS_KIOSK_PLINTH = FERRIS_DECK_HEIGHT - 0.01;
-export const FERRIS_KIOSK_WALL_TOP = FERRIS_KIOSK_PLINTH + 2;
+/**
+ * The walls' top, under the eave: 2.25 m of wall so that the knee brace
+ * (2.4 m up, `wheelProp.ts`) meets the back wall below the eave rather than
+ * running through it.
+ */
+export const FERRIS_KIOSK_WALL_TOP = FERRIS_KIOSK_PLINTH + 2.25;
 /** The ticket window: sill and head over the ground, and width. Low enough for a six-year-old on the grass to see in. */
 export const FERRIS_KIOSK_SILL = 0.98;
 export const FERRIS_KIOSK_WINDOW_TOP = 1.98;

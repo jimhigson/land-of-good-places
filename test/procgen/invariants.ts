@@ -14149,7 +14149,8 @@ const KIOSK_FACE_STEP = 0.05;
  * 2. **Nothing else of the standing wheel is built through it.** Lines are
  *    laid {@link KIOSK_FACE_STEP} apart across every face of every part of the
  *    kiosk (plinth, walls, posts, ledge, eave, roof — each as its own box, shrunk
- *    by {@link KIOSK_BUILT_THROUGH}), and none may meet the wheel: its legs,
+ *    by {@link KIOSK_BUILT_THROUGH}, or a quarter of a thin part's thickness),
+ *    and none may meet the wheel: its legs,
  *    braces, railings, feet, axle. Lines, not vertices — a leg is a cylinder
  *    with vertices only at its two ends, and would pass straight through a
  *    vertex test. Not the deck, which is its floor; not the turning wheel,
@@ -14227,9 +14228,16 @@ const theFerrisKioskIsBuiltIntoTheWheel: Invariant = (facts) => {
   let lines = 0;
   const pierced: string[] = [];
   for (const [name, box] of parts) {
-    const lo = box.min.clone().addScalar(KIOSK_BUILT_THROUGH);
-    const hi = box.max.clone().subScalar(KIOSK_BUILT_THROUGH);
-    if (lo.x >= hi.x || lo.y >= hi.y || lo.z >= hi.z) continue;
+    // Shrunk by the allowance, but never by more than a quarter of a thin
+    // part's own thickness — the eave is 14 cm deep, and a shrink that
+    // collapsed it would leave it unmeasured.
+    const lo = box.min.clone();
+    const hi = box.max.clone();
+    for (const axis of ['x', 'y', 'z'] as const) {
+      const inset = Math.min(KIOSK_BUILT_THROUGH, (box.max[axis] - box.min[axis]) / 4);
+      lo[axis] += inset;
+      hi[axis] -= inset;
+    }
     // Lines along each axis, across both faces that run along it.
     for (const along of ['x', 'y', 'z'] as const) {
       const [a, b] = (['x', 'y', 'z'] as const).filter((axis) => axis !== along) as ['x' | 'y' | 'z', 'x' | 'y' | 'z'];
@@ -14252,7 +14260,11 @@ const theFerrisKioskIsBuiltIntoTheWheel: Invariant = (facts) => {
             lines += 1;
             const hit = ray.intersectObjects(targets, false)[0];
             if (hit && pierced.length < 4) {
-              pierced.push(`'${hit.object.name || hit.object.type}' through its ${name.replace('ferris_kiosk_', '')} at (${hit.point.x.toFixed(2)}, ${hit.point.y.toFixed(2)}, ${hit.point.z.toFixed(2)})`);
+              const what = hit.object.name || (hit.object as Mesh).geometry.type;
+              const inKiosk = drawn.worldToLocal(hit.point.clone());
+              pierced.push(
+                `'${what}' through its ${name.replace('ferris_kiosk_', '')}, at (${inKiosk.x.toFixed(2)}, ${inKiosk.y.toFixed(2)}, ${inKiosk.z.toFixed(2)}) in the kiosk's own frame`,
+              );
             }
           }
         }
