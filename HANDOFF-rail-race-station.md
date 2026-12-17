@@ -23,6 +23,18 @@ the bottom of the stairs."*
   re-solve: whichever merges second re-solves/re-runs. Boarding here stays
   the booth's own (no walk up the stairs to board).
 
+- **Lean**: a point h up at plan radius r leans ~h·r/R out in plan (R 220),
+  so a 9 m-high platform at r 50 reads ~2 m past the edge in world (x, z).
+  Measure "inside the park" at a point's foot down its own up (ground ray).
+  The first seed-0 accept rejected restart 2 on this (instrument bug, fixed).
+- **Plan shortfall**: the drawing's metres run along the planet; 9 m of
+  station covers up to 1.3 m less plan at r 110. The placer now solves the
+  tower so the platform end's foot is on the edge line; the plot allows the
+  slide (`STATION_PLAN_SHORTFALL`, `STATION_SLIDE`); bridge reach now 9.0 m.
+- Machine load ~55 on 14 cores: a seed-0 accept attempt took 52 min and one
+  speculative restart hit the 1800 s probe timeout and killed build:parks.
+  Use LGP_RESTART_LANES=1 (default) and/or LGP_PARK_TIMEOUT_MS.
+
 ## Plan
 
 1. `src/world/railRace/stationDimensions.ts` — one owner of the station's
