@@ -24,7 +24,8 @@ import { stationRoute, stationWorld } from './stationWorld';
 import type { PlatformWait, PlatformWaitRide } from '../platformWait';
 import { CASTLE_WINDOWS, checkCastleWindows } from './castleWindows';
 import { CART_BODY_LENGTH, CART_ENVELOPE, CART_EYE_HEIGHT, CART_RIDER_DROP, CART_ROWS, CART_SEAT_HEIGHT, cartSeatTop } from './cart';
-import { createCruiserCar } from '../../art/models/cruiserCar';
+import { createCruiserCar, type CruiserCarPaint } from '../../art/models/cruiserCar';
+import { ART } from '../../art/style/artPalette';
 import { KID_HIP_HEIGHT } from '../../art/models/kid';
 import {
   drawnOnSphere,
@@ -101,13 +102,32 @@ const MIN_SPEED = 4.2;
 const MAX_SPEED = 15;
 const STATION_SPEED = 2.6;
 /**
- * **How many cars run on the loop at once** — Jim, 17 Dec 2026: *"seems like we
- * could have 3 or 4 cars on the sky ride at once, let's try 4 first"*. One
- * constant, so trying 3 is one edit. They run in block sections, as a real
- * coaster's do: one stands in the station, the others go round spaced apart,
- * and a car coming home queues just short of the station until it is clear.
+ * **Each car's colours, and so how many cars run on the loop at once** — one
+ * list, so a car more or fewer, or a different colour, is one edit.
+ *
+ * Jim, 17 Dec 2026: *"seems like we could have 3 or 4 cars on the sky ride at
+ * once, let's try 4 first"*, and *"change the colours of the cars to be
+ * different - pink, yellow, green, and red"*. Each paints over the drawn car
+ * (`createCruiserCar`: pink tub, lemon trim, mint seats) only what it must.
+ * The yellow car's trim is sky, as lemon on lemon is no trim at all; the green
+ * car's seats are pink, as mint on green barely shows (CIELAB ΔE 32, against
+ * the pink car's 87). The green is the park's deep leaf green, not grass
+ * green, so the car does not sink into the lawn it flies over (ΔE 24 to the
+ * grass, where `leafMid` is 11).
  */
-export const CAR_COUNT = 4;
+const CAR_PAINT: readonly CruiserCarPaint[] = [
+  { tub: PALETTE.markerPink },
+  { tub: PALETTE.markerLemon, trim: PALETTE.markerSky },
+  { tub: PALETTE.leafDeep, seats: PALETTE.markerPink },
+  { tub: ART.jumperRed },
+];
+/**
+ * **How many cars run on the loop at once**: one per colour in
+ * {@link CAR_PAINT}. They run in block sections, as a real coaster's do: one
+ * stands in the station, the others go round spaced apart, and a car coming
+ * home queues just short of the station until it is clear.
+ */
+export const CAR_COUNT = CAR_PAINT.length;
 /**
  * A car's seats, along it: the rows the Sculta car's cushions are built under
  * ({@link CART_ROWS}) — hers at the front, and behind it her companion's, or,
@@ -370,7 +390,7 @@ export class Coaster implements GameSystem {
     // The car itself is modelled in Sculta (`art/models/cruiserCar.ts`): its
     // seats are built under `CART_ROWS`, so the riders hung off `mount` (hers)
     // and `seatAt` (a second child's) sit on them.
-    body.add(createCruiserCar());
+    body.add(createCruiserCar(CAR_PAINT[index % CAR_PAINT.length]));
     const mount = new Group();
     mount.position.set(0, CART_SEAT_HEIGHT, CART_ROWS.front);
     body.add(mount);
