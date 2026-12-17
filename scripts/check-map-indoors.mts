@@ -382,6 +382,14 @@ async function openPark(first: boolean): Promise<Park> {
     undefined,
     { timeout: BOOT_TIMEOUT_MS },
   );
+  // Her first sprint finds the dust secret, and finding anything opens the
+  // Cute-o-dex over the park until a press (the collect reveal). This is about
+  // the map, not that, so the secret is found quietly before she moves.
+  await page.evaluate(async () => {
+    const { gameStore } = await import(/* @vite-ignore */ '/src/state/store.ts');
+    const { discoverSecret } = await import(/* @vite-ignore */ '/src/state/secrets.ts');
+    gameStore.quietly(() => discoverSecret('secret.dust'));
+  });
   // `spaceAt` — the one owner of which space a point is in — from the module
   // the game itself runs (the dev server serves it at this path).
   await page.evaluate(async () => {

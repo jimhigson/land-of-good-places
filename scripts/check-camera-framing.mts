@@ -859,6 +859,14 @@ async function boot(browser: Browser, screen: Screen, path: string): Promise<Pag
   await page.goto(`${BASE}${path}${path.includes('?') ? '&' : '?'}seed=${SEED}`, { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => !!(window as any).game?.player, undefined, { timeout: 300_000 });
   await waitGame(page, 2);
+  // Her first sprint finds the dust secret, and finding anything opens the
+  // Cute-o-dex over the park until a press (the collect reveal). This measures
+  // the camera, not that, so the secret is found quietly before she moves.
+  await page.evaluate(async () => {
+    const { gameStore } = await import('/src/state/store.ts' as string);
+    const { discoverSecret } = await import('/src/state/secrets.ts' as string);
+    gameStore.quietly(() => discoverSecret('secret.dust'));
+  });
   await install(page);
   return page;
 }
