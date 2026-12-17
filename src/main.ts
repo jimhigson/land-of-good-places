@@ -981,11 +981,15 @@ function grantDebugPets(search: string): void {
   // `catchWildPetOnce` is what `/slide-with-pets` grants through — the store's
   // own "already got one" test, so pasting the link twice does not double the
   // line. Past the catalogue's length that stops adding, which is the honest
-  // answer: there are only so many different companions to own.
-  for (let i = 0; i < wanted; i += 1) {
-    const spec = companions[i % companions.length];
-    if (spec !== undefined) gameStore.catchWildPetOnce(spec);
-  }
+  // answer: there are only so many different companions to own. Quietly, as
+  // the showcase stocks: a link that hands her pets is setting a scene, not
+  // her catching them, so no Cute-o-dex reveal is queued for each.
+  gameStore.quietly(() => {
+    for (let i = 0; i < wanted; i += 1) {
+      const spec = companions[i % companions.length];
+      if (spec !== undefined) gameStore.catchWildPetOnce(spec);
+    }
+  });
   gameStore.setCarried(null);
 
   // **Say when the number asked for cannot all be shown**, because the
@@ -1055,7 +1059,10 @@ function grantDebugPet(search: string): void {
   const found = specs.flatMap(({ spec }) => (spec === null ? [] : [spec]));
   if (found.length === 0) return;
   makeSessionUnsavable();
-  for (const spec of found) gameStore.catchWildPetOnce(spec);
+  // Quietly, like `?pets=`: setting a scene, not a catch to reveal.
+  gameStore.quietly(() => {
+    for (const spec of found) gameStore.catchWildPetOnce(spec);
+  });
   gameStore.setCarried(null);
 }
 
