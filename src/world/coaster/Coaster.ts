@@ -140,7 +140,6 @@ const STATION_DWELL = 5;
 /** …and how long a child walking from the deck to a seat she was given may keep it waiting, seconds. */
 const BOARD_TIMEOUT = 9;
 /** How long children climbing out of a car that has come home may hold it, seconds, before it counts them out. */
-const OFF_TIMEOUT = 3;
 /**
  * How far below the deck's top her feet may be and still count as on it,
  * metres — she is on the deck or a riser below it, never on the ground under
@@ -613,15 +612,17 @@ export class Coaster implements GameSystem {
   /**
    * **In she gets, if she can** — asked each frame by the platform wait while
    * she waits on the deck. Jim, 17 Dec 2026: *"npcs or the player get the next
-   * car"*. A car standing in the station with nobody else in it or on the way
-   * to it is hers, and her companion's behind her: true once she is aboard.
+   * car"*. A car standing in the station with every seat empty — nobody
+   * still climbing out, nobody of the crowd on the way to it — is hers, and her
+   * companion's behind her: true once she is aboard.
    */
   tryBoard(): boolean {
     if (this.riding) return true;
     if (!this.player) return false;
     const car = this.stationCar();
     if (!car) return false;
-    if (car.seats.some((seat) => seat === 'claimed' || seat === 'aboard')) return false;
+    // Every seat empty: not one still being climbed out of, nor promised to a child of the crowd.
+    if (!car.seats.every((seat) => seat === 'empty')) return false;
     this.seatHer(car);
     return true;
   }
@@ -811,7 +812,6 @@ export class Coaster implements GameSystem {
   private mayLeave(car: Car): boolean {
     for (let i = 0; i < car.seats.length; i += 1) {
       const seat = car.seats[i];
-      if (seat === 'off' && car.dwell >= OFF_TIMEOUT) car.seats[i] = 'empty';
       if (seat === 'claimed' && car.dwell - car.claimedAt[i]! >= BOARD_TIMEOUT) car.seats[i] = 'empty';
     }
     if (this.gapAhead(car) < DISPATCH_GAP) return false;

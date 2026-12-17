@@ -4,7 +4,7 @@ import { smoothstep } from '../../core/mathUtils';
 import type { NpcCharacter } from '../../entities/npc/NpcCharacter';
 import type { Car } from './Coaster';
 import { FLIGHTS_Z0, LANDING_Z1, LOWER_FLIGHT_X1, STATION_FOOT, STATION_WAY_UP, UPPER_FLIGHT_X0 } from './cruiserStation';
-import { STATION_PLATFORM_INNER_X, STATION_PLATFORM_OUTER_X } from './cruiserStationDimensions';
+import { STATION_PLATFORM_HALF_LENGTH, STATION_PLATFORM_INNER_X, STATION_PLATFORM_OUTER_X } from './cruiserStationDimensions';
 import type { CruiserPassenger, CruiserService } from './cruiserService';
 
 /** A point of the station's own frame (`cruiserStation.ts`): x across the deck from the track, z along it. */
@@ -64,8 +64,6 @@ interface Rider {
   hop: number;
   readonly from: Vector3;
   readonly to: Vector3;
-  /** Metres walked since she got out: her seat is somebody else's after {@link CLEAR_OF_SEAT}. */
-  walked: number;
 }
 
 // The deck, in the station's frame: the edge beside the cars, a lane along it,
@@ -91,13 +89,18 @@ const WALK_SPEED = 1.5;
 const HOP_SECONDS = 0.7;
 /** A hop over the deck's rail into the car, and out — a cartoon one: the rail is closed on the track side. */
 const HOP_LIFT = 1.2;
-const CLEAR_OF_SEAT = 1.2;
+/** How far along the deck from beside her seat she will hop in or out from, when beside it is taken. */
+const ALONG_THE_DECK = 1.2;
 /** Held up this long on the stairs by her, a child goes back to where she started and lets her by. */
 const GIVE_WAY = 1;
+/** Held up this long on the deck by another child, she walks on past. */
+const DECK_PATIENCE = 2;
 const ME_AND_HER = PLAYER_RADIUS + NPC_RADIUS + 0.05;
 const ME_AND_YOU = 2 * NPC_RADIUS;
-/** The phases spent standing or walking on the deck: the ones that keep a body apart from each other. */
-const ON_THE_DECK: ReadonlySet<Phase> = new Set<Phase>(['toSpot', 'waiting', 'toCar', 'toTop', 'atTop']);
+/** The phases spent standing or walking on the deck, or about to land on it: the places the next child in or out keeps clear of. */
+const ON_THE_DECK: ReadonlySet<Phase> = new Set<Phase>(['toSpot', 'waiting', 'toCar', 'toTop', 'atTop', 'hopOut']);
+/** On her feet — anywhere, the stairs too: the ones a child walking the deck keeps a body apart from. */
+const ON_FOOT: ReadonlySet<Phase> = new Set<Phase>(['atFoot', 'climb', 'toSpot', 'waiting', 'toCar', 'toTop', 'atTop', 'descend', 'back']);
 /** The phases that hold, or are coming for, one of the deck's places to wait. */
 const QUEUING: ReadonlySet<Phase> = new Set<Phase>(['atFoot', 'climb', 'toSpot', 'waiting', 'toCar', 'hopIn']);
 
@@ -208,7 +211,6 @@ export class CruiserRiders implements CruiserService {
       hop: 0,
       from: new Vector3(),
       to: new Vector3(),
-      walked: 0,
     });
   }
 
@@ -222,7 +224,7 @@ export class CruiserRiders implements CruiserService {
     const hers =
       ((rider.phase === 'toCar' || rider.phase === 'hopIn') && seat === 'claimed') ||
       (rider.phase === 'riding' && (seat === 'aboard' || seat === 'off')) ||
-      ((rider.phase === 'hopOut' || rider.phase === 'toTop') && seat === 'off');
+      (rider.phase === 'hopOut' && seat === 'off');
     if (car && hers) car.seats[rider.seat] = 'empty';
     rider.character.endScripted();
   }
@@ -297,14 +299,16 @@ export class CruiserRiders implements CruiserService {
         const spot = WAIT_SPOTS[rider.spot ?? 0]!;
         this.stand(rider, dt, { x: 0, z: spot.z });
         const car = this.deck.stationCar();
-        if (!car) return;
+        // One at a time to the car: its two seats are 0.7 m apart, and they are 1 m across.
+        if (!car || this.riders.some((r) => r.phase === 'toCar' || r.phase === 'hopIn')) return;
         for (let seat = 0; seat < car.seats.length; seat += 1) {
           if (!this.deck.mayClaim(car, seat)) continue;
+          rider.seat = seat;
+          const board = this.besideTheSeat(rider, car);
+          if (!board) return;
           car.seats[seat] = 'claimed';
           car.claimedAt[seat] = car.dwell;
           rider.car = car;
-          rider.seat = seat;
-          const board = this.boardSpot(car, seat);
           this.walkOn(rider, 'toCar', [{ x: LANE_X, z: spot.z }, { x: LANE_X, z: board.z }, board]);
           return;
         }
@@ -343,13 +347,13 @@ export class CruiserRiders implements CruiserService {
       case 'riding': {
         const car = rider.car;
         if (!car) return this.letGo(rider);
-        if (car.phase === 'station' && car.seats[rider.seat] === 'off') {
+        const landing = car.phase === 'station' && car.seats[rider.seat] === 'off' ? this.besideTheSeat(rider, car) : null;
+        if (landing) {
           rider.phase = 'hopOut';
           rider.hop = 0;
           this.deck.seatAt(car, rider.seat, rider.from);
-          const board = this.boardSpot(car, rider.seat);
-          this.deck.floorAt(board.x, board.z, rider.to);
-          rider.at = board;
+          this.deck.floorAt(landing.x, landing.z, rider.to);
+          rider.at = landing;
           return;
         }
         const seat = this.deck.seatAt(car, rider.seat, this.here);
@@ -357,29 +361,56 @@ export class CruiserRiders implements CruiserService {
         return;
       }
 
-      case 'hopOut':
+      case 'hopOut': {
         if (!this.hop(rider, dt)) return;
         rider.y = rider.to.y;
-        rider.walked = 0;
+        // Out, and her seat is free: where the next child hops in from is
+        // chosen clear of where she landed (`besideTheSeat`).
+        const car = rider.car;
+        if (car && car.seats[rider.seat] === 'off') car.seats[rider.seat] = 'empty';
+        rider.car = null;
         this.walkOn(rider, 'toTop', [TOP_WAIT]);
         return;
-
-      case 'toTop': {
-        const going = this.walk(rider, dt, true);
-        const car = rider.car;
-        if (car && rider.walked >= CLEAR_OF_SEAT) {
-          if (car.seats[rider.seat] === 'off') car.seats[rider.seat] = 'empty';
-          rider.car = null;
-        }
-        if (going === 'arrived') rider.phase = 'atTop';
-        return;
       }
+
+      case 'toTop':
+        if (this.walk(rider, dt, true) === 'arrived') rider.phase = 'atTop';
+        return;
 
       case 'atTop':
         this.stand(rider, dt, DOWN_THE_STAIRS[0]!);
         if (!this.stairsBusy()) this.walkOn(rider, 'descend', DOWN_THE_STAIRS);
         return;
     }
+  }
+
+  /**
+   * **Where she hops in from, or out to**: on the deck's edge beside her seat,
+   * else a step further onto the deck, else a step along it either way — the
+   * door is at the deck's middle, beside the seats, and she is put down there
+   * off every ride. Clear of her, and of every other child on the deck or
+   * landing on it. Null while there is nowhere: a child getting out stays in
+   * her seat, still `'off'`, so the car waits; one getting in waits her turn.
+   */
+  private besideTheSeat(rider: Rider, car: Car): Local | null {
+    const beside = this.boardSpot(car, rider.seat);
+    const her = this.deck.herFeet();
+    const herAt = her ? this.deck.toStation(her) : null;
+    for (const along of [0, -ALONG_THE_DECK, ALONG_THE_DECK]) {
+      const z = beside.z + along;
+      if (Math.abs(z) > STATION_PLATFORM_HALF_LENGTH - NPC_RADIUS - 0.1) continue;
+      for (const x of [BOARD_X, BOARD_X + 0.85]) {
+        if (herAt && Math.hypot(herAt.x - x, herAt.z - z) < ME_AND_HER) continue;
+        const crowded = this.riders.some(
+          (other) =>
+            other !== rider &&
+            ON_THE_DECK.has(other.phase) &&
+            Math.hypot(other.at.x - x, other.at.z - z) < ME_AND_YOU,
+        );
+        if (!crowded) return { x, z };
+      }
+    }
+    return null;
   }
 
   /** On the deck's edge beside a seat of the car standing in the station, in the station's frame. */
@@ -431,7 +462,6 @@ export class CruiserRiders implements CruiserService {
     const fromX = from.x;
     const fromZ = from.z;
     rider.at = next;
-    rider.walked += stride;
     if (stride >= length - 1e-3) rider.leg += 1;
     const here = this.ground(rider, dt);
     if (stride > 1e-6) rider.facing = Math.atan2(here.x - fromX, here.z - fromZ);
@@ -446,8 +476,9 @@ export class CruiserRiders implements CruiserService {
     };
     const her = this.deck.herFeet();
     if (her && Math.abs(her.y - rider.y) < 1.3 && nearer(this.deck.toStation(her), ME_AND_HER)) return true;
-    if (!deckToo) return false;
-    return this.riders.some((other) => other !== rider && ON_THE_DECK.has(other.phase) && nearer(other.at, ME_AND_YOU));
+    // Two of the crowd each waiting for the other to step aside would wait for ever: after a moment, one goes on.
+    if (!deckToo || rider.held > DECK_PATIENCE) return false;
+    return this.riders.some((other) => other !== rider && ON_FOOT.has(other.phase) && nearer(other.at, ME_AND_YOU));
   }
 
   /** One frame of a hop from `from` to `to`, over the rail: true once she has landed. */
