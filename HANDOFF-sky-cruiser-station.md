@@ -154,3 +154,18 @@ decided from the station plot alone (`procgen/world/coaster/stationExit.ts`) so 
 filter, the planner and the paths share it; her walk from it to the stairs' foot replaces the
 booth walk (claimed walkable, planner-checked, invariant-measured). StationWalk/boothDetour go.
 The old gate (62654) was cancelled before it ran.
+
+### 17 Dec progress (no-booth)
+- cd5692122: booth gone (Blender nodes rebuilt headless, stall/placement/box/plot removed);
+  `procgen/world/coaster/stationExit.ts` = path's end, from the plot alone (towards the
+  castle, fanned); stationSpots/planner/invariant use it; `Coaster.interactZones` = "Ride!"
+  on the deck (actions only while `herOnTheDeck`); press seats her (cart out: hurry+queued);
+  arrive/letGo put her on the deck at STATION_DOOR facing STATION_STAIRS_TOP; NPC laps wait
+  while she is on the deck; `/sky-cruiser` teleports her to the door and seats her.
+  StationWalk/boothDetour deleted. Map: new `ride` kind at `coaster.stationAt()`.
+- 44b58cf6a: deck's track-side railing closed (the boarding gap was a 3 m drop with no cart).
+- 11:44 seed 5 solve queued under park-solve.lock (`scratchpad/cruiser-seed9.sh`, log
+  `solve9.log`). Then: `scratch/deck-prompt.mts` on the new park (has controls), targeted
+  checks (check:exits, check:park-map, check:stall-accommodate), screenshot of "Ride!" on the
+  deck via `scratch/station-shots.mjs` on :7843 (vite PID 68137), SendMessage main.
+- Coordinator 17 Dec: NO local full check/test:procgen (queue ~8 h); targeted checks only.
