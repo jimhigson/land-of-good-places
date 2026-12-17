@@ -53,19 +53,34 @@ up next to it, not a few meters away".
 ## NEW DIRECTION (Jim via coordinator, 17 Dec)
 "build the booth into the model of the ferris wheel, looks like an afterthought
 now, plus has nobody manning it and looks like a games stall - needs a new model".
-Plan (in progress):
-- Kiosk = Sculta model (`pnpm dlx sculta-3d@0.4.7` only; wheel is procedural).
-  Source `art/sculta/ferris_kiosk.sculta`; `scripts/sculpt-ferris-kiosk.mts`
-  injects sizes from `wheelPlan.ts` + colours (render pass only) from
-  `src/art/models/ferrisKioskStyles.ts`, exports `src/art/assets/ferrisKiosk.glb`,
-  renders `art/renders/ferris-kiosk.png`, packs `ferrisKioskGlb.ts`.
+Coordinator's corrections: window must be a real opening (keeper visible);
+kiosk must be structurally part of the wheel (shares deck/base, railing runs
+into it, roof line/trim match).
+
+DONE (pushed, 24f0d2fb4):
+- Kiosk = Sculta model (`pnpm run sculpt:ferris-kiosk`, sculta-3d@0.4.7 only;
+  the wheel is procedural). Source `art/sculta/ferris_kiosk.sculta`; sizes
+  injected from `wheelPlan.ts`, colours (render only) from
+  `src/art/models/ferrisKioskStyles.ts`; window cut right through, dark wood
+  lining inside; wooden plinth at deck height; deep-pink eave; lilac hip roof.
   Sculta is Z-up; glTF = (x, z, -y), so the window faces Sculta -y.
-- Flush against the deck's side at its mouth: wheel-local x in [-5.2, -3.6],
-  z in [2.1, 3.5] (side as before), window facing the entrance (local -x).
-  Clears feet pads (z>=3.78), legs and the knee brace (x>=-3.2).
-- Still the `spaceFerrisWheel` stall (interact, stand, spur, /ferris), but with
-  a custom prop: `StallDefinition.prop`; `StallProp.addSolids(physics)` replaces
-  `solids`. Keeper (`createKeeper`) inside the window. Box = FERRIS_KIOSK_BOOTH_BOX.
-- Ring search in stallPlacement.ts goes; fixed relation in the wheel frame.
-- Invariant: kiosk touches the deck, not built through anything; walk clear.
-- Then seed 4 under park-solve.lock (`--recorded-only`), screenshot, link.
+- Sits ON the deck's corner at its mouth: wheel-local x [-4.2, -3.0],
+  z [1.98, 3.18] on `ferrisKioskSide` (same side as before, so the exit
+  stays opposite). W 1.4, D 1.2 (1.4 clipped the leg with the eave), walls to
+  PLINTH+2.25 (2.0 put the knee brace through the eave). The kiosk-side
+  railing and knee brace end 4 cm into its back wall (FERRIS_KIOSK_RAILS_END_X).
+- `StallDefinition.prop` (kiosk = `ferrisWheel/kioskProp.ts`, keeper inside);
+  `StallProp.addSolids(physics)` replaced `solids`; kiosk solid = one box round
+  plinth+walls+posts. `FERRIS_KIOSK_BOOTH_BOX` in boothFootprint.ts.
+- Ring search gone; `ferrisKiosk()` is a fixed relation.
+- Invariant `theFerrisKioskIsBuiltIntoTheWheel`: floor within 0.15 m of
+  `ferris-deck`; lines across every kiosk part's faces meet no wheel mesh
+  (deck + turning wheel excluded); doormat->mouth walk clear. Controls red:
+  brace through walls (pierced at (-0.09, 2.38, -0.55) kiosk frame), and
+  kiosk +0.5 m off the deck's side (0.29 m > 0.15). Seed 4 green: floor 0.00,
+  0 pierced, walk 1.68 m. Kiosk (-22.95,-44.26), served at (-22.25,-42.71).
+- Dev look: `/spawn?pos=-20.9,-39.7&facing=204&seed=4` on :5977.
+
+NEXT: seed 4 re-solve under the lock (scratch solve4.zsh), commit parks/4.json
++ manifest, re-run seed 4 invariants (stall invariant needs the new claims),
+screenshot + link to coordinator, check + test:procgen, PR body.
