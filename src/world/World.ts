@@ -1114,10 +1114,12 @@ export class World implements GameSystem {
   }
 
   /**
-   * **Board the world ride a booth sells** — the Rail Race, the Sky Cruiser,
-   * the space ferris wheel. The one owner of which stall is which ride: `Game`
-   * wires the booths' chips (`MiniGameHost.boardRide`) through it, and
-   * `check:exits` boards every one the same way. `null` when the stall is not
+   * **Board a world ride by its id** — the Rail Race (`railRacer`, boarded
+   * from its station's platform prompt, `RailRace.interactZones`), and the
+   * rides a booth sells, the Sky Cruiser and the space ferris wheel. The one
+   * owner of which id is which ride: `Game` wires the chips
+   * (`MiniGameHost.boardRide`) through it, the deep links board through it,
+   * and `check:exits` boards every one the same way. `null` when the id is not
    * a world ride (a curtain game is `MiniGameHost`'s).
    */
   boardStallRide(stallId: string): boolean | null {
@@ -1163,6 +1165,7 @@ export class World implements GameSystem {
       ...this.arcade.interactZones(),
       ...(this.arcade.playerIsInside ? this.arcadeWildlife.interactZones() : []),
       ...this.stalls.interactZones(),
+      ...this.railRace.interactZones(),
       ...this.facePaintStall.interactZones(),
       ...this.keychainShop.interactZones(),
       ...this.train.interactZones(),

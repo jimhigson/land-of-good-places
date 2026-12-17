@@ -8,7 +8,6 @@ import { createKid, type KidHandle } from '../../art/models/kid';
 import { createConfetti, type Confetti } from '../../minigames/railRacer/confetti';
 import { gameStore } from '../../state';
 import { discoverSecret } from '../../state/secrets';
-import { terrainHeight } from '../terrain';
 import type { Physics } from '../../physics/Physics';
 import { createRailRaceExitCrowd, type RailRaceExitCrowd } from './exitCrowd';
 import { RaceCamera, faceTurnTowardsCamera, type FaceTurn } from './camera';
@@ -35,7 +34,9 @@ import { LANE_COUNT, PLAYER_LANE, RIDE_SCALE, type RailRaceRoute } from './route
 import { createCart, petPerchTop, SEAT_HEIGHT, type CartHandle } from './cart';
 import { placeRaceCart, seatRaceRider } from './seat';
 import { createSparks, type Sparks } from './sparks';
-import { buildRailRaceStation } from './station';
+import { buildRailRaceStation, railRaceStationPlatform } from './station';
+import { pressZone, type InteractZone } from '../interact';
+import { highlightObject } from '../highlight';
 import type { RaceLevel } from './hazards';
 import {
   HAZARD_LAYOUT,
@@ -328,6 +329,16 @@ interface Ring {
   readonly track: RailRaceTrack;
 }
 
+/** What the platform prompt calls the ride: the name, which says there is somebody to beat. */
+const RAIL_RACE_TITLE = 'The Rail Race!';
+
+/**
+ * How near the platform's middle she is offered the ride, in plan: the
+ * platform is 2.2 m deep and 3.8 m wide, so this is the platform and the
+ * bridge's last stride, never the top landing 5 m back along it.
+ */
+const PLATFORM_STAND_RADIUS = 2;
+
 export class RailRace implements GameSystem {
   readonly name = 'railRace';
   readonly group = new Group();
@@ -337,6 +348,17 @@ export class RailRace implements GameSystem {
    * hides her, like the big buildings (`Game` registers it with `FoliageFade`).
    */
   readonly station: Group;
+  /**
+   * Where she stands on the station's platform, and faces there: the ride
+   * prompt is here, and a race sets her back down here (`station.ts`).
+   */
+  readonly platform: { readonly x: number; readonly y: number; readonly z: number; readonly facing: number };
+  /**
+   * The platform prompt's press: `Game` wires it to `MiniGameHost.enter`, the
+   * same gate every ride's chip goes through, which boards this ride by its id
+   * (`World.boardStallRide`).
+   */
+  onPlatformPress: (() => void) | null = null;
   /**
    * The ring this race is run on, and how many lanes it has.
    *
@@ -549,11 +571,12 @@ export class RailRace implements GameSystem {
     this.exitCrowd = createRailRaceExitCrowd(physics);
     this.group.add(this.exitCrowd.root);
 
-    // The station: back-and-forth stairs up to a platform over the park wall,
-    // the booth at their foot (Jim, 16 Dec 2026). Last, so a ring refused
-    // above has registered nothing of it.
+    // The station: back-and-forth stairs up to a platform over the park wall
+    // (Jim, 16 Dec 2026), the ride prompt on the platform (17 Dec). Last, so a
+    // ring refused above has registered nothing of it.
     this.station = buildRailRaceStation(physics);
     this.group.add(this.station);
+    this.platform = railRaceStationPlatform();
 
     this.setActiveRing(this.walkPastRing);
   }
@@ -657,7 +680,41 @@ export class RailRace implements GameSystem {
     return true;
   }
 
-  /** The stall's interact press lands here. */
+  /**
+   * **The ride prompt, on the station's platform.** Jim, 17 Dec 2026: *"just
+   * walking up the steps and onto the platform should provide a 'ride it'
+   * option."* One zone, at the platform's deck: she has to have climbed to be
+   * offered it, because `Selection` counts a zone as stood at only within
+   * `ZONE_HEIGHT_TOLERANCE` of its height, and {@link PLATFORM_STAND_RADIUS}
+   * keeps it to the platform and the bridge's last stride. Offered only while
+   * the ride is waiting for her.
+   */
+  interactZones(): InteractZone[] {
+    if (this.riding || this.phase !== 'waiting') return [];
+    const { x, y, z } = this.platform;
+    return [
+      pressZone(
+        {
+          id: 'railRace:platform',
+          label: RAIL_RACE_TITLE,
+          x,
+          y,
+          z,
+          pickRadius: PLATFORM_STAND_RADIUS,
+          standX: x,
+          standZ: z,
+          standRadius: PLATFORM_STAND_RADIUS,
+          // The whole station lights up in rainbow (GAME_DESIGN.md's HIGHLIGHT RULE).
+          highlight: highlightObject(this.station),
+        },
+        () => this.onPlatformPress?.(),
+        '🎢',
+        RAIL_RACE_TITLE,
+      ),
+    ];
+  }
+
+  /** The platform prompt's press lands here, through `MiniGameHost.enter`; so does `/rail-race`. */
   requestBoard(): boolean {
     if (this.riding || !this.player || this.phase !== 'waiting') return false;
     this.riding = true;
@@ -1305,27 +1362,28 @@ export class RailRace implements GameSystem {
       // Unconditional, whatever happened during the race — see
       // `setRiderLegsVisible` for the bug this shape exists to avoid.
       setRiderLegsVisible(this.player.model, true);
-      // The planned exit (`railRace/plan.ts`) — a clear patch beside the booth
-      // — checked by `endRide`'s put-down rule (see `world/dismount.ts`).
-      const exitX = RAIL_RACE_PLAN.exitX;
-      const exitZ = RAIL_RACE_PLAN.exitZ;
+      // Back on the platform she boarded from, facing the bridge and the
+      // stairs, to walk down herself (Jim, 17 Dec 2026) — checked by
+      // `endRide`'s put-down rule (see `world/dismount.ts`).
+      const { x: platformX, y: platformY, z: platformZ, facing } = this.platform;
       // Undo the RIDE_SCALE boarding scale-up now she's back on foot.
       this.player.model.root.scale.setScalar(1);
-      this.player.endRide({ x: exitX, y: terrainHeight(exitX, exitZ), z: exitZ, facing: 0 });
+      this.player.endRide({ x: platformX, y: platformY, z: platformZ, facing });
       // Where the rule actually put her, for the party gathered round her.
       const { x, z } = this.player.position;
       this.onRideChange?.(false);
       this.input?.setMouseCaptureActive(false);
 
-      // Pip, Nell and Otto turn up beside her, as though the four of them had
-      // just climbed out together — read off the race that has this second
+      // Pip, Nell and Otto turn up at the foot of the stairs (the ride's exit,
+      // `RAIL_RACE_PLAN`), as though they had come down ahead of her, and
+      // wander off into the park — read off the race that has this second
       // finished, so whoever actually won is the one cheering hardest. This
       // must happen *before* the reset below, which wipes `place`. They are
       // look-alikes rather than the racers themselves, and they are not solid;
       // `exitCrowd.ts` explains both at length.
       this.exitCrowd.show(
-        x,
-        z,
+        RAIL_RACE_PLAN.exitX,
+        RAIL_RACE_PLAN.exitZ,
         x,
         z,
         this.carts
@@ -1353,10 +1411,6 @@ export class RailRace implements GameSystem {
     // coaster round the outside of the park. This is the line that fixes the
     // bug in Jim's screenshot.
     this.setActiveRing(this.walkPastRing);
-  }
-
-  interactZones(): [] {
-    return [];
   }
 
   dispose(): void {

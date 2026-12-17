@@ -1228,6 +1228,9 @@ export class Game {
     this.miniGames.riding = () => this.player.riding;
     // Every booth's chip, wired to the framework that runs what is behind it.
     this.world.stalls.onEnter = (stallId) => this.miniGames.enter(stallId);
+    // The Rail Race has no booth: its prompt is on its station's platform, and
+    // goes through the same gate by the ride's id (`World.boardStallRide`).
+    this.world.railRace.onPlatformPress = () => this.miniGames.enter('railRacer');
     this.miniGames.boardRide = (stallId) => {
       // The rides a booth sells — `World.boardStallRide` is the one owner.
       const ride = this.world.boardStallRide(stallId);
