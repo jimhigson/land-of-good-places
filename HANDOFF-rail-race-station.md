@@ -46,6 +46,10 @@ the bottom of the stairs."*
   (placement + build, `physics.solid(group,'mesh')`), built last in
   `RailRace`'s constructor; 5 invariant
   `railRaceBoothStandsAtTheFootOfItsStairs`; ASSET_MANIFEST row.
-- Next: trial-solve seed 0 (scratchpad), then `LGP_SOLVE_ALL=1 pnpm run
-  build:parks`, commit `parks/`, run check + test:procgen, PR preview,
-  screenshot via headless playwright.
+- Main (17 Dec): keep the plain manifest plot (Sky Cruiser is pointed at
+  this approach). **No full re-solve until #933 merges**; seed 0 only for
+  the first-slice preview — the other 15 seeds stay red on the draft.
+- Next: `LGP_SEEDS=0 LGP_RESTART_LANES=3 pnpm run build:parks`, commit
+  `parks/0.json` + `parks/manifest.json`, preview with `seed=0` pinned,
+  screenshot via headless playwright, report to main. Later (after #933):
+  `LGP_SOLVE_ALL=1 pnpm run build:parks`, full check + test:procgen.
