@@ -339,6 +339,16 @@ Design:
   from each drawn riser and >= flight width; complains if pose.walks absent (old park files).
 - 5d070f5a1 soffit: `staircase()` in the build (closed surface asserted, 108 tris vs 110),
   `stationSoffitAt` in TS, ramps hull down to the soffit (open under the flights).
-- NEXT: seed 5 re-solve (queued on park-solve.lock, log scratchpad/solve-two-platforms.log),
-  then cars.mts (two platforms + gate), targeted checks under check.lock, screenshots
-  (four cars, roof fade, both platforms + cars, her through the gate, paths at both feet), 7843.
+- dc429e3ed stairFootRefusal asks both staircases' feet (exit foot was unchecked).
+- ddacdfc31 **seed 5 re-solved**, accepted restart 3 (143 measures): station (11.24,-46.53) yaw 1.855
+  not mirrored; entry walk 17.4 m, exit walk 32.4 m (round the platforms' -Z end, under the track).
+  Restart 0/2 died in train/slide/cruiser search budgets; restart 1 REJECTED by
+  skyCruiserBoardsFromItsStation — its file kept at scratchpad/seed5-two-r1.json; probe of why
+  (`ONLY=boards accept-on-file.mts`) queued under check.lock, log scratchpad/boards-r1.log.
+- Known look issue: approach paving is 3.4 m wide its whole length (one edge = one width) and
+  the planner checks the walk at her radius only — booths/buildings under the wider paving are
+  caught only by acceptance (noDrawnPavingUnderASolid), at the cost of a restart.
+- NOW: scratch/rework-shots.mjs on 7843 -> shots/rework/ (log scratchpad/rework-shots.log);
+  scratch/cars.mts updated for two platforms + gate; check chain
+  scratchpad/cruiser-checks.sh (cars, exits, cruiser-clearance, solids, coplanar, collider-fit,
+  ride-camera, crowd, vitest seed-5) queued under check.lock -> scratchpad/cruiser-checks/summary.txt.
