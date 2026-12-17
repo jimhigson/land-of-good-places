@@ -1,5 +1,6 @@
-import { Quaternion, type Vector3 } from 'three';
-import { placeOnSphere, terrainHeight } from '../terrain';
+import { Vector3 } from 'three';
+import { terrainHeight } from '../terrain';
+import { StationFrame } from './stationFrame';
 import {
   STATION_WAY_UP,
   stationFloorAt,
@@ -20,8 +21,11 @@ import {
  * from what she stands on there (`stationFloorAt`, the one owner of the
  * staircase's shape, the model's steps built from the same numbers), eased so
  * she rises riser by riser rather than gliding up a ramp; and it is drawn
- * through `placeOnSphere`, the map the cart and the bent model are drawn
- * through, so on the deck 3 m up she stands where the deck is drawn.
+ * through the station's own frame (`stationFrame.ts`), the lean and bend the
+ * model is stood on the planet with, so on every tread and on the deck 3 m up
+ * she stands where the step is drawn — and solid. (Drawn through
+ * `placeOnSphere` instead, as it first was, she sank 0.42 m into the bottom
+ * treads of a station 35 m out and walked above the deck: seed 5 restart 6.)
  */
 
 /** How fast she walks it, metres a second — a happy trot, and the stride her legs are drawn at. */
@@ -30,8 +34,8 @@ export const STATION_WALK_SPEED = 2.6;
 /** How quickly her height follows the step under her, per second. */
 const RISE_RATE = 14;
 
-const SPIN = /* @__PURE__ */ new Quaternion();
 const LOCAL = { x: 0, z: 0 };
+const GROUND = /* @__PURE__ */ new Vector3();
 
 interface WalkPoint {
   readonly x: number;
@@ -51,6 +55,8 @@ export class StationWalk {
   private readonly pose: CruiserStationPose;
   /** The station's base: the flat height its floor is measured from. */
   private readonly base: number;
+  /** The station as drawn: her height is kept in its flat placement, and drawn through it. */
+  private readonly frame: StationFrame;
 
   constructor(pose: CruiserStationPose, base: number, points: readonly WalkPoint[], startY: number) {
     this.pose = pose;
@@ -64,7 +70,9 @@ export class StationWalk {
     }
     this.at = at;
     this.length = at[at.length - 1]!;
-    this.y = startY;
+    this.frame = new StationFrame(pose.x, base, pose.z);
+    const first = points[0]!;
+    this.y = this.frame.flat({ x: first.x, y: startY, z: first.z }, GROUND).y;
   }
 
   get done(): boolean {
@@ -86,9 +94,12 @@ export class StationWalk {
     const a = this.points[segment]!;
     const b = this.points[Math.min(segment + 1, this.points.length - 1)]!;
     if (Math.hypot(b.x - a.x, b.z - a.z) > 1e-6) this.facing = Math.atan2(b.x - a.x, b.z - a.z);
-    const target = b.onStation ? this.base + stationFloorAt(...this.local(point.x, point.z)) : terrainHeight(point.x, point.z);
+    // Off the station, the ground: where it is drawn, in the station's flat placement.
+    const target = b.onStation
+      ? this.base + stationFloorAt(...this.local(point.x, point.z))
+      : this.frame.flat({ x: point.x, y: terrainHeight(point.x, point.z), z: point.z }, GROUND).y;
     this.y += (target - this.y) * Math.min(1, dt * RISE_RATE);
-    placeOnSphere({ x: point.x, y: this.y, z: point.z }, this.facing, into, SPIN);
+    this.frame.drawn({ x: point.x, y: this.y, z: point.z }, into);
     return this.facing;
   }
 

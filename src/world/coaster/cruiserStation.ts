@@ -116,7 +116,8 @@ export const STATION_FOOT = STATION_WAY_UP[0]!;
 
 /**
  * **How far the ground at the stairs' foot may stand below the station's
- * base** (the rail's height less the deck's): her first step is one riser plus
+ * base** (the rail's height less the deck's, as the station draws it there —
+ * `stationFrame.ts`'s `stairFootRefusal`): her first step is one riser plus
  * that drop, and must stay inside her step (`BUILDING_STEP_UP`), with a few
  * centimetres to spare.
  */

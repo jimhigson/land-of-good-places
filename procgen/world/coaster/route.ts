@@ -14,7 +14,8 @@ import { PARK_SEED } from '../../../src/world/parkManifest';
 import { RailRouteUnsolvable, railRouteSearch } from '../rail/generate';
 import { CatmullRomCurve3, Vector3 } from 'three';
 import { terrainHeight } from '../../../src/world/terrain';
-import { STATION_FOOT, STATION_FOOT_ABOVE, STATION_FOOT_BELOW, stationFromWorld, stationToWorld, walkToTheStairsRefusal } from '../../../src/world/coaster/cruiserStation';
+import { STATION_FOOT, stationFromWorld, stationToWorld, walkToTheStairsRefusal } from '../../../src/world/coaster/cruiserStation';
+import { stairFootRefusal } from '../../../src/world/coaster/stationFrame';
 import { STALL_PLACEMENTS, STALL_STANDS_BY_ID, type StallPlacement } from '../../../src/minigames/stallPlacement';
 import { boothBoxFor } from '../../../src/minigames/boothFootprint';
 import { roundTheBooth, type BoothAt } from '../../../src/world/coaster/boothDetour';
@@ -261,8 +262,7 @@ function stationSpots(stallId: string, plotId: string | undefined): { x: number;
           // must stand within her step of it — asked of the terrain here, where
           // it is already known, rather than of a whole park built on a stop
           // whose stairs she cannot climb.
-          const footGround = terrainHeight(x + foot.x, z + foot.z) - terrainHeight(x, z);
-          if (footGround < -STATION_FOOT_BELOW || footGround > STATION_FOOT_ABOVE) continue;
+          if (stairFootRefusal({ ...frame, x, z }, terrainHeight(x, z), terrainHeight)) continue;
           // …and its stairs must face the booth: her walk from the counter to
           // their foot may not go round the station, or under it.
           // (She walks round the booth on the way, `boothDetour.ts`: its counter

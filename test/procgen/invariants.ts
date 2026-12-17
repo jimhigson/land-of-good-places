@@ -220,6 +220,7 @@ import { BALL_PIT_DEPTH, BALL_PIT_WALL_FOOT_RADIUS, ballPitInsideAt } from '../.
 import { SUPPORT_REACH_TOLERANCE as CRUISER_SUPPORT_REACH_TOLERANCE } from '../../src/world/coaster/cruiserDimensions.ts';
 import { CRUISER_MAX_UNSUPPORTED_SPAN } from '../../src/world/coaster/pylons.ts';
 import { FLIGHTS_Z0, STATION_FOOT, STATION_RISER, STATION_WAY_UP, stationToWorld } from '../../src/world/coaster/cruiserStation.ts';
+import { FIRST_STEP_FROM, StationFrame } from '../../src/world/coaster/stationFrame.ts';
 import { STATION_HEIGHT as CRUISER_STATION_HEIGHT, STATION_PLATFORM_HALF_LENGTH, STATION_STAIR_TREAD } from '../../src/world/coaster/cruiserStationDimensions.ts';
 import { CRUISER_STATION_PLOT_ID, STATION_EXTENT_RADIUS, STATION_PLOT_CENTRE } from '../../src/world/coaster/stationPlot.ts';
 import {
@@ -5231,14 +5232,31 @@ const skyCruiserBoardsFromItsStation: Invariant = (facts) => {
   if (worstLevel > STATION_RISER / 2) {
     complaints.push(`the track beside the station's deck is ${worstLevel.toFixed(2)} m off the deck's ${CRUISER_STATION_HEIGHT} m somewhere along it (more than half a riser)`);
   }
-  // Her first step, off the ground at the foot of the stairs onto the first
-  // tread, both as the physics world has them.
-  const foot = stationToWorld(pose, STATION_FOOT.x, STATION_FOOT.z, { x: 0, z: 0 });
-  const tread = stationToWorld(pose, STATION_WAY_UP[1]!.x, FLIGHTS_Z0 + STATION_STAIR_TREAD / 2, { x: 0, z: 0 });
-  const ground = terrainHeight(foot.x, foot.z);
-  const treadTop = facts.world.physics.groundBelow(tread.x, ground + 2, tread.z, 4)?.y ?? null;
+  // Her first step, off the ground just in front of the first tread onto the
+  // first tread she can stand on, both as the physics world has them — found
+  // where the station **draws** them (`StationFrame`): it leans with the
+  // planet, so the flat (x, z) of a tread is over the next one up on a station
+  // far enough out (seed 5 restart 6: 0.64 m read there, 0.35 m the real
+  // step). The tread is the first whose top stands clear of the ground: the
+  // lowest may be buried in a bank.
+  const base = route.pointAt(pose.at, new Vector3()).y - CRUISER_STATION_HEIGHT;
+  const frame = new StationFrame(pose.x, base, pose.z);
+  const flat = { x: 0, z: 0 };
+  const drawnAt = (x: number, y: number, z: number): Vector3 => {
+    stationToWorld(pose, x, z, flat);
+    return frame.drawn({ x: flat.x, y, z: flat.z }, new Vector3());
+  };
+  const toe = drawnAt(STATION_FOOT.x, base, FLIGHTS_Z0 - FIRST_STEP_FROM);
+  const ground = terrainHeight(toe.x, toe.z);
+  let treadTop: number | null = null;
+  let tread = toe;
+  for (let n = 1; n <= 4 && treadTop === null; n += 1) {
+    tread = drawnAt(STATION_WAY_UP[1]!.x, base + STATION_RISER * n, FLIGHTS_Z0 + STATION_STAIR_TREAD * (n - 0.5));
+    const top = facts.world.physics.groundBelow(tread.x, tread.y + 0.5, tread.z, 1)?.y ?? null;
+    if (top !== null && top > ground + 0.02) treadTop = top;
+  }
   if (treadTop === null) {
-    complaints.push(`nothing to stand on at the first tread ${fmt([tread.x, tread.z])}`);
+    complaints.push(`nothing to stand on at the first treads, from ${fmt([toe.x, toe.z])}`);
   } else {
     const step = treadTop - ground;
     if (step > BUILDING_STEP_UP) {

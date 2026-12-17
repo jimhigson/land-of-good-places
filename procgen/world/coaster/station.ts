@@ -1,8 +1,6 @@
 import {
   STATION_AREAS,
   STATION_FOOT,
-  STATION_FOOT_ABOVE,
-  STATION_FOOT_BELOW,
   STATION_POSTS,
   stationFromWorld,
   stationPoseAt,
@@ -16,6 +14,7 @@ import { STATION_HEIGHT, STATION_PLATFORM_HALF_LENGTH, STATION_POST_RADIUS } fro
 import { STATION_FLAT } from '../../../src/world/coaster/route';
 import { STATION_PLOT_CENTRE } from '../../../src/world/coaster/stationPlot';
 import { roundTheBooth, type BoothAt } from '../../../src/world/coaster/boothDetour';
+import { stairFootRefusal } from '../../../src/world/coaster/stationFrame';
 
 /**
  * How far the track may stray from the deck's height anywhere along the deck:
@@ -123,9 +122,8 @@ function refusal(
   base: number,
 ): string | null {
   const spot = { x: 0, z: 0 };
-  stationToWorld(pose, STATION_FOOT.x, STATION_FOOT.z, spot);
-  const footGround = world.groundAt(spot.x, spot.z) - base;
-  if (footGround < -STATION_FOOT_BELOW || footGround > STATION_FOOT_ABOVE) return `the ground at the stairs' foot is ${footGround.toFixed(2)} m from the station's base`;
+  const footRefused = stairFootRefusal(pose, base, world.groundAt);
+  if (footRefused) return footRefused;
   for (const area of STATION_AREAS) {
     for (let x = area.x0 + SAMPLE_RADIUS; x <= area.x1 - SAMPLE_RADIUS + 1e-6; x += SAMPLE_STEP) {
       for (let z = area.z0 + SAMPLE_RADIUS; z <= area.z1 - SAMPLE_RADIUS + 1e-6; z += SAMPLE_STEP) {
