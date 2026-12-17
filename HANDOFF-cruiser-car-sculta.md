@@ -17,3 +17,9 @@ much better" (keep the look).
 Status: PR #938 open. CI shard 1 failed on check:flat-primitives (build script's Box3/ray in the
 GLB's own frame); fixed with `// flat-ok:` in 28c0afd83. tsc + check:cycle-tdz pass locally. Jim's render quote + screenshots posted on the PR
 (images on qa-screenshots/938-cruiser-car-sculta/). Next: CI result, preview /sky-cruiser screenshot, report to main.
+
+Esc bug (Jim, 17 Dec, on the preview; live main has it too): Esc fell through `Game.tick` to the pause toggle,
+silently freezing the ride. Fixed in 99c66fb36: while `coaster.isRiding`, menu/cancel -> `Coaster.endRide()`
+(-> `arrive()`). Touch: `ScreenControls` "End ride" button top right (`.ride-end`), presses `cancel`, same branch.
+Verified on a local prod build: Esc, and the tap with touch emulation, both leave her at the station exit, walking.
+Next: load the new preview /sky-cruiser?seed=4, Esc + touch screenshots, SendMessage main.
