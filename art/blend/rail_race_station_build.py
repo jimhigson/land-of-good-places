@@ -111,17 +111,32 @@ LANE_OUT = GAP + LANE
 STEP_UNDER = 0.18
 #: Below the grass: footings, so uneven lawn never shows daylight under a step.
 FOOTING = -0.5
-#: The tower's posts, square, and their place just outside the lanes.
+#: The tower's posts, square. Each laps the deck it stands at by this much:
+#: 4 cm over the lanes' outer edges, and 4 cm proud of the landings' ends —
+#: never flush with either, because a post face in the plane of a deck face is
+#: two faces in one plane, which flicker (``check:coplanar``).
 POST = 0.22
-POST_X = LANE_OUT + POST / 2 - 0.04
+POST_LAP = 0.04
+POST_X = LANE_OUT + POST / 2 - POST_LAP
+CORNER_Z = HALF_D - POST / 2 + POST_LAP
 #: Railings: square stock, and the gap from a walking edge to a rail's middle.
 RAIL = 0.11
 RAIL_IN = 0.07
+#: The posts' tops: a bar's thickness above the top rail's middle, so a rail
+#: upright ending in that rail never ends in the plane of a post's top.
+POST_TOP = TOP + RAIL_H + RAIL
 #: Balls on the tall posts — the boundary wall's own fairground touch.
 FINIAL_R = 0.2
-#: The platform's legs stand in the boundary wall, down past its footing.
+#: The platform's legs stand in the boundary wall, down past its footing:
+#: wholly under the platform, up to its underside and no further, and set back
+#: from the edge line (``LEG_SET``) — so a leg's faces, and the ink outlines
+#: drawn a couple of centimetres outside them, share no plane with the decks'
+#: ends there, however the park ramps the bridge and stretches the platform
+#: out from that line to meet the ride.
 LEG = 0.3
 LEG_FOOT = -1.5
+LEG_SET = 0.1
+LEG_Z = -EDGE_REACH - LEG_SET - LEG / 2
 #: The braces from the legs out under the platform: square stock, leaving the
 #: leg this far under the deck, and meeting the deck this far short of its end.
 BRACE = 0.18
@@ -241,10 +256,10 @@ def build_platform_legs(coll):
     part = Part("rail-race-station-platform-legs")
     x = BRIDGE_W / 2 - LEG / 2
     for side in (-1, 1):
-        cuboid(part, side * x - LEG / 2, side * x + LEG / 2, LEG_FOOT, TOP - SLAB + 0.05, -EDGE_REACH - LEG / 2, -EDGE_REACH + LEG / 2)
+        cuboid(part, side * x - LEG / 2, side * x + LEG / 2, LEG_FOOT, TOP - SLAB, LEG_Z - LEG / 2, LEG_Z + LEG / 2)
         bar(
             part,
-            (side * x, TOP - SLAB - BRACE_DROP, -EDGE_REACH - LEG / 2 + 0.02),
+            (side * x, TOP - SLAB - BRACE_DROP, LEG_Z - LEG / 2 + 0.02),
             (side * x, TOP - SLAB + 0.02, PLATFORM_END + BRACE_END),
             BRACE / 2,
         )
@@ -254,34 +269,49 @@ def build_platform_legs(coll):
 def build_posts(coll):
     """The tower's posts."""
     part = Part("rail-race-station-posts")
-    post_top = TOP + RAIL_H
-    for z in (HALF_D - POST / 2, Z_FRONT_RUN, Z_BACK_RUN, -HALF_D + POST / 2):
+    for z in (CORNER_Z, Z_FRONT_RUN, Z_BACK_RUN, -CORNER_Z):
         for x in (-POST_X, POST_X):
-            cuboid(part, x - POST / 2, x + POST / 2, FOOTING, post_top, z - POST / 2, z + POST / 2)
+            cuboid(part, x - POST / 2, x + POST / 2, FOOTING, POST_TOP, z - POST / 2, z + POST / 2)
     # Down the middle, where the flights meet the landings.
     for z in (Z_FRONT_RUN, Z_BACK_RUN):
-        cuboid(part, -POST / 2, POST / 2, FOOTING, post_top, z - POST / 2, z + POST / 2)
+        cuboid(part, -POST / 2, POST / 2, FOOTING, POST_TOP, z - POST / 2, z + POST / 2)
     return part.emit(coll, smooth=False)
 
 
-def rail_run(part, x, za, ya, zb, yb, posts):
-    """A railing along x = const from (za, ya) to (zb, yb) — floor heights — with ``posts`` uprights."""
+#: How far an upright reaches down into the floor it stands on, so its foot
+#: never shows a seam. Zero where it stands at a deck's end against another
+#: deck: dipped, its face would lie in (or an outline's width from) the plane
+#: of that deck's end, which flickers (``check:coplanar``).
+DIP = 0.05
+
+
+def rail_run(part, x, za, ya, zb, yb, posts, ends=(True, True), dip=DIP):
+    """A railing along x = const from (za, ya) to (zb, yb) — floor heights — with ``posts`` uprights.
+
+    ``ends`` says whether the uprights at each end are drawn: not where another
+    railing's upright already stands, because two uprights in one place are
+    faces in one plane in two nodes, which flicker (``check:coplanar``).
+    """
     bar(part, (x, ya + RAIL_H, za), (x, yb + RAIL_H, zb))
     bar(part, (x, ya + RAIL_H / 2, za), (x, yb + RAIL_H / 2, zb))
     for k in range(posts):
+        if (k == 0 and not ends[0]) or (k == posts - 1 and not ends[1]):
+            continue
         t = k / (posts - 1)
         z = za + (zb - za) * t
         y = ya + (yb - ya) * t
-        bar(part, (x, y - 0.05, z), (x, y + RAIL_H, z))
+        bar(part, (x, y - dip, z), (x, y + RAIL_H, z))
 
 
-def rail_across(part, z, xa, xb, y, posts):
-    """A level railing along z = const from x = ``xa`` to ``xb``, at floor height ``y``."""
+def rail_across(part, z, xa, xb, y, posts, ends=(True, True), dip=DIP):
+    """A level railing along z = const from x = ``xa`` to ``xb``, at floor height ``y``; ``ends`` as for :func:`rail_run`."""
     bar(part, (xa, y + RAIL_H, z), (xb, y + RAIL_H, z))
     bar(part, (xa, y + RAIL_H / 2, z), (xb, y + RAIL_H / 2, z))
     for k in range(posts):
+        if (k == 0 and not ends[0]) or (k == posts - 1 and not ends[1]):
+            continue
         x = xa + (xb - xa) * k / (posts - 1)
-        bar(part, (x, y - 0.05, z), (x, y + RAIL_H, z))
+        bar(part, (x, y - dip, z), (x, y + RAIL_H, z))
 
 
 def build_railings(coll):
@@ -302,14 +332,19 @@ def build_railings(coll):
             outer, inner = -HALF_D + RAIL_IN, Z_BACK_RUN
         else:
             outer, inner = HALF_D - RAIL_IN, Z_FRONT_RUN
+        # The side rails stop against the upright the flights put where the
+        # run meets the landing (one arriving, the next leaving), rather than
+        # standing a second upright in the same place in another node.
+        stop = inner + (RAIL / 2 if outer > inner else -RAIL / 2)
         for x in (-edge, edge):
-            rail_run(part, x, outer, y, inner, y, 3)
+            rail_run(part, x, outer, y, stop, y, 3, ends=(True, False))
         if level == FLIGHTS:
             # The top landing: open only where the bridge leaves, and over the
-            # last flight down in the other lane, a drop she must not walk off.
-            rail_across(part, outer, -edge, -BRIDGE_W / 2 + RAIL_IN, y, 2)
-            rail_across(part, outer, BRIDGE_W / 2 - RAIL_IN, edge, y, 2)
-            rail_across(part, inner - RAIL_IN, -edge, -LANE_IN, y, 3)
+            # last flight down in the other lane, a drop she must not walk off —
+            # that rail runs into the middle post, which is its upright there.
+            rail_across(part, outer, -edge, -BRIDGE_W / 2 + RAIL_IN, y, 2, dip=0.0)
+            rail_across(part, outer, BRIDGE_W / 2 - RAIL_IN, edge, y, 2, dip=0.0)
+            rail_across(part, inner - RAIL_IN, -edge, -POST / 2, y, 3, ends=(True, False))
         else:
             rail_across(part, outer, -edge, edge, y, 5)
     for part in parts.values():
@@ -320,8 +355,13 @@ def build_bridge_railings(coll):
     """The bridge's two sides."""
     part = Part("rail-race-station-bridge-railings")
     bx = BRIDGE_W / 2 - RAIL_IN
+    # From the face of the top landing's end upright to the face of the
+    # platform's: both stand in this rail's line already, so it runs between
+    # them rather than doubling them with uprights of its own.
+    start = -HALF_D + RAIL_IN - RAIL / 2
+    end = -EDGE_REACH
     for x in (-bx, bx):
-        rail_run(part, x, -HALF_D, TOP, -EDGE_REACH, TOP, 4)
+        rail_run(part, x, start, TOP, end, TOP, 4, ends=(False, False))
     return part.emit(coll, smooth=False)
 
 
@@ -330,9 +370,14 @@ def build_platform_railings(coll):
     part = Part("rail-race-station-platform-railings")
     bx = BRIDGE_W / 2 - RAIL_IN
     px = PLATFORM_W / 2 - RAIL_IN
+    # The returns stand with their face on the edge line, where the bridge's
+    # rails stop against them: the one line the park's fit never moves, as it
+    # stretches the platform out from it and ramps the bridge up to it. They
+    # stand on the deck rather than dipping into it, beside its end face.
+    back = -EDGE_REACH - RAIL / 2
     for side in (-1, 1):
-        rail_across(part, -EDGE_REACH - RAIL_IN, side * bx, side * px, TOP, 2)
-        rail_run(part, side * px, -EDGE_REACH - RAIL_IN, TOP, PLATFORM_END + RAIL_IN, TOP, 4)
+        rail_across(part, back, side * bx, side * px, TOP, 2, dip=0.0)
+        rail_run(part, side * px, back, TOP, PLATFORM_END + RAIL_IN, TOP, 4, ends=(False, True))
     return part.emit(coll, smooth=False)
 
 
@@ -340,9 +385,9 @@ def build_finials(coll):
     """A ball on each of the tower's four corner posts."""
     part = Part("rail-race-station-finials")
     verts, faces = icosphere(FINIAL_R, 2)
-    for z in (HALF_D - POST / 2, -HALF_D + POST / 2):
+    for z in (CORNER_Z, -CORNER_Z):
         for x in (-POST_X, POST_X):
-            c = G(x, TOP + RAIL_H + FINIAL_R * 0.7, z)
+            c = G(x, POST_TOP + FINIAL_R * 0.7, z)
             part.at(verts, faces, c.x, c.y, c.z)
     return part.emit(coll, smooth=True)
 
@@ -397,7 +442,7 @@ def check_plan(bounds):
         assert lo.y >= EDGE_REACH - 1e-4 - LEG / 2, f"{name} reaches back to {lo.y:.3f} m, inside the edge line"
         assert hi.y <= -PLATFORM_END + 1e-4, f"{name} reaches {hi.y:.3f} m out, past the platform's end"
     return (
-        f"  tower {2 * POST_X + POST:.2f} m wide × {DEPTH:.2f} m deep, top deck {TOP:.2f} m;"
+        f"  tower {2 * POST_X + POST:.2f} m wide × {2 * CORNER_Z + POST:.2f} m deep, top deck {TOP:.2f} m;"
         f" bridge to the edge line {bhi.y:.2f} m out; platform {plo.y:.2f}..{phi.y:.2f} m out"
     )
 
