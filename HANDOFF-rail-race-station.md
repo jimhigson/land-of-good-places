@@ -49,21 +49,34 @@ the bottom of the stairs."*
 5. Invariant in `test/procgen/invariants.ts`.
 6. `LGP_SOLVE_ALL=1 pnpm run build:parks`, commit `parks/`.
 
-## State
+## State (17 Dec, after main's two follow-ups)
 
-- Pushed: model (9 m reach), plot + booth, placer (platform foot on the edge
-  line), invariant, ASSET_MANIFEST row, parks/0.json = seed 0 restart 4 +
-  hand-stamped manifest line (preview only — NOT accepted: fails the
-  race-camera framing clause; station invariant passes: platform foot 0.00 m
-  inside the edge, booth corner 5.9 m from the stair foot, nothing inside).
-- Main (17 Dec): keep the manifest plot; no full re-solve here — all 16 are
-  re-solved once on a combined branch after Jim approves. Wrap solves in
-  `lockf <scratchpad>/park-solve.lock`, full check/test:procgen in
-  `lockf <scratchpad>/check.lock`. Branch with stale parks gets no Cloudflare
-  preview: localhost link instead.
-- Local server: vite on 127.0.0.1:7493 (node PID in scratchpad `vite.pid`
-  notes; leave running when reported).
-  Link: http://127.0.0.1:7493/spawn?pos=-11.5,58&facing=276&seed=0
-- Open design point: the fixed camera looks from the NE, so a tower on that
-  side hides her at the stair foot, and stacked flights hide her while she
-  climbs (flight 3 is over flight 1). Nothing fades the tower.
+- **Booth squarely in front of the first step** (75f5da140). Not one constant:
+  an edge-distance band cannot say "in front" (the station's own edge distance
+  varies 0.5 m and the ring 1 m), so `ManifestEntry.near` gained
+  `inwardWithin` (degrees round the target's inward normal; drawn inside the
+  arc, validated). Booth uses 10 degrees (`BOOTH_INWARD_WITHIN_DEGREES`). The
+  inward normal's one owner is `edgeInwardAt` in `boundary.ts` (solver and
+  station placer both ask it). Invariant clause 4: the line straight out from
+  the first step crosses the booth's drawn footprint, and the whole booth is
+  in front of the foot. Control: on the old restart-4 park it went red
+  ("5.2 m to one side … reaches 4.2 m back past the foot").
+- **parks/0.json = seed 0 restart 0** (02527fa94), solved at 75f5da140 in the
+  snapshot worktree `.claude/worktrees/rail-race-station-solve` under
+  park-solve.lock. All 18 Rail Race invariants pass on it (camera framing too).
+  Station on the east edge, tower (68.84, -9.36), booth (63.3, -3.4).
+- **Tower fade**: #934 (fix/building-occlusion-fade) not merged, so its 5 code
+  commits are cherry-picked as ONE commit 7345ceb8b (src diff identical to
+  #934's; its handoff left out) — **drop that commit in the rebase once #934
+  lands**. ff268a2f9: `RailRace.station` + one registration in `Game.ts`
+  (`buildingOccluder(this.world.railRace.station)`). Works at the stair foot
+  (opacity 0.35). Finding for #934: the capsule is as wide as the station
+  across the picture (radius 5.02 m on the old seed 0, bridge + lean), so it
+  also fades with her 10 m from the tower in plain view (-30, 50) — a
+  property of `buildingOccluder`'s round capsule, not of the registration.
+- Gate (check + test:procgen) queued on check.lock; `gate.sh` now checks the
+  PUSHED branch head in `.claude/worktrees/rail-race-station-gate`.
+- Local server: vite 127.0.0.1:7493, node PID 93898, left running.
+  Foot: http://127.0.0.1:7493/spawn?pos=66.43,-5.8&facing=146&seed=0
+  Platform: http://127.0.0.1:7493/spawn?pos=76.45,-5.2,-14.36&facing=133&seed=0
+- Cleanup at the end: remove worktrees `-solve` and `-gate`; delete `_*.mts`.
