@@ -37,7 +37,6 @@ import { placeRaceCart, seatRaceRider } from './seat';
 import { createSparks, type Sparks } from './sparks';
 import { buildRailRaceStation, railRaceStationPlatform } from './station';
 import { pressZone, type InteractZone } from '../interact';
-import { highlightObject } from '../highlight';
 import type { RaceLevel } from './hazards';
 import {
   HAZARD_LAYOUT,
@@ -339,6 +338,12 @@ const RAIL_RACE_TITLE = 'The Rail Race!';
  * bridge's last stride, never the top landing 5 m back along it.
  */
 const PLATFORM_STAND_RADIUS = 2;
+
+/**
+ * The rainbow ring the prompt is outlined by, on the platform's deck where she
+ * stands to be offered the ride: inside the platform's 3.8 m width.
+ */
+const PLATFORM_RING_RADIUS = 1.2;
 
 export class RailRace implements GameSystem {
   readonly name = 'railRace';
@@ -708,15 +713,18 @@ export class RailRace implements GameSystem {
           x,
           y,
           z,
-          pickRadius: PLATFORM_STAND_RADIUS,
+          pickRadius: PLATFORM_RING_RADIUS,
           standX: footX,
           standY: terrainHeight(footX, footZ),
           standZ: footZ,
           reachX: x,
           reachZ: z,
           standRadius: PLATFORM_STAND_RADIUS,
-          // The whole station lights up in rainbow (GAME_DESIGN.md's HIGHLIGHT RULE).
-          highlight: highlightObject(this.station),
+          // No `highlight`, so GAME_DESIGN.md's HIGHLIGHT RULE is met by the
+          // zone's own rainbow ring on the platform's deck (`interact.ts`).
+          // The station is the way up, not the thing she presses: outlining
+          // the whole tower, stairs and platform was too much (Jim, 17 Dec
+          // 2026: "the whole thing getting outlines is too much").
         },
         () => this.onPlatformPress?.(),
         '🎢',
