@@ -32,8 +32,13 @@ interface Point {
 
 /** The column a leg is sampled with: the station planner's, 60% of her radius. */
 const LEG_PAD = PLAYER_RADIUS * 0.6;
-/** How far outside the booth's box she rounds its corners: clear of its walls by her radius. */
-const CORNER_CLEARANCE = PLAYER_RADIUS + 0.3;
+/**
+ * How far outside the booth's box she rounds its corners: her radius clear of
+ * the ground its walls claim (`boothClaims`, {@link BoothBox.wallHalfThickness}
+ * past the box), and a little — so her walk, claimed as walkable ground the
+ * width of her (`Coaster.walkClaims`), never overlaps the booth's own claim.
+ */
+const CORNER_CLEARANCE = PLAYER_RADIUS + 0.3 + 0.1;
 const LEG_STEP = 0.1;
 
 /**

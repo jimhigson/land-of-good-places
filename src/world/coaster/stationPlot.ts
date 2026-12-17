@@ -19,6 +19,9 @@ import { STATION_AREAS } from './cruiserStation';
  */
 export const CRUISER_STATION_PLOT_ID = 'cruiserStation';
 
+/** The ground-claims feature her walk from the booth to the stairs is committed under (`World`). */
+export const CRUISER_WALK_FEATURE = 'cruiserStationWalk';
+
 const X0 = Math.min(...STATION_AREAS.map((area) => area.x0));
 const X1 = Math.max(...STATION_AREAS.map((area) => area.x1));
 const Z0 = Math.min(...STATION_AREAS.map((area) => area.z0));

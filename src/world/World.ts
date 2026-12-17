@@ -78,6 +78,7 @@ import type { GroundClaims } from '../boot/groundClaims';
 import { worldPlanClaims } from './parkPlan';
 import { decideDesirePaths, decideWorldPhase } from './worldPhase';
 import { ROAD_FEATURE, entranceRoadClaims } from './entrance/roadCorridor';
+import { CRUISER_WALK_FEATURE } from './coaster/stationPlot';
 
 export interface WorldOptions {
   /** Passed straight to {@link Entrance} — see `EntranceOptions.arriveByBus`. */
@@ -371,6 +372,10 @@ export class World implements GameSystem {
       camera: 'firstPerson',
       clearTreesNear: () => 0,
     });
+    // Her walk from the Sky Cruiser's booth to its station's stairs is ground
+    // she must be able to walk: claimed before the world phase plants the
+    // scenery, which keeps off it as off any walkable claim.
+    this.groundClaims.commit(CRUISER_WALK_FEATURE, { claims: this.coaster.walkClaims() });
 
     // Garlands of lights strung tree to tree. Nothing about them is authored:
     // they are generated from where `Scenery` actually planted the trees and

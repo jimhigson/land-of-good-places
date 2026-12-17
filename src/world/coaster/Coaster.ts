@@ -10,7 +10,9 @@ import {
 } from 'three';
 import { CoasterRoute, checkCoasterClearances } from './route';
 import { buildCruiserStation } from './stationBuild';
-import { CRUISER_STATION_PLOT_ID } from './stationPlot';
+import { CRUISER_STATION_PLOT_ID, STATION_PLOT_RADIUS } from './stationPlot';
+import type { Claim } from '../../boot/groundClaims';
+import { PLAYER_RADIUS } from '../../core/constants';
 import { PARK_LAYOUT } from '../parkLayout';
 import { StationWalk, STATION_WALK_SPEED, stairFoot, wayDown, wayUp } from './stationWalk';
 import { STATION_HEIGHT } from './cruiserStationDimensions';
@@ -437,6 +439,44 @@ export class Coaster implements GameSystem {
     const id = this.boothId();
     const placement = STALL_PLACEMENTS[id];
     return { x: placement.position[0], z: placement.position[1], facing: placement.facing, box: boothBoxFor(id) };
+  }
+
+  /**
+   * **Her walk from the booth's counter to the stairs, as ground a child must
+   * be able to walk** (`boot/groundClaims.ts`'s `walkable`): each leg round the
+   * booth (`boothDetour.ts`) as a capsule her width, so the scenery planted
+   * after the ride — trees, lamps, fairy-light poles — keeps off the way she is
+   * walked, and the registry's overlap law holds anything solid to it. Only
+   * outside the station's own plot, whose ground is the station's already.
+   */
+  walkClaims(): Claim[] {
+    const pose = this.stationPose;
+    const stand = STALL_STANDS_BY_ID.get(this.boothId());
+    const plot = PARK_LAYOUT.entries.get(CRUISER_STATION_PLOT_ID);
+    if (!pose || !stand) return [];
+    const foot = stairFoot(pose);
+    const legs = [stand, ...roundTheBooth(stand, foot, this.booth()), foot];
+    const outside = (x: number, z: number): boolean =>
+      !plot || Math.hypot(x - plot.x, z - plot.z) > STATION_PLOT_RADIUS + PLAYER_RADIUS;
+    const claims: Claim[] = [];
+    for (let i = 1; i < legs.length; i += 1) {
+      const a = legs[i - 1]!;
+      const b = legs[i]!;
+      const samples = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 0.1));
+      let from: { x: number; z: number } | null = null;
+      let to: { x: number; z: number } | null = null;
+      for (let k = 0; k <= samples; k += 1) {
+        const point = { x: a.x + ((b.x - a.x) * k) / samples, z: a.z + ((b.z - a.z) * k) / samples };
+        if (outside(point.x, point.z)) {
+          from ??= point;
+          to = point;
+        }
+      }
+      if (from && to) {
+        claims.push({ kind: 'walkable', shape: { shape: 'capsule', x1: from.x, z1: from.z, x2: to.x, z2: to.z, halfWidth: PLAYER_RADIUS } });
+      }
+    }
+    return claims;
   }
 
   /** The station's base: the rail's flat height at the stop, less the deck's. */
