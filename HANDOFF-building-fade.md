@@ -43,6 +43,13 @@ Branch `fix/building-occlusion-fade`, worktree `.claude/worktrees/building-fade`
   docs in FoliageFade.ts / parkStatics.ts. PR #934 open.
 - procgen passed (exit 0) on c5c991ba6; procgen never imports Game or
   buildingOccluder. Full `pnpm run check` rerun on 885e6eabc in progress.
+- CI on 04ebc5f3a: all 54 checks pass. Preview:
+  https://pr-934-04ebc5f-land-of-good-places.blockstack.workers.dev
+- Local procgen under load 60-100: 16 fails, all the same bridge-parapet test
+  timing out at 240 s (not this change). Rerunning check + procgen under
+  `lockf scratchpad/check.lock` (coordinator's order).
+- Headless swiftshader here shows only blue sky for the preview AND for the
+  live site (control), so a blank shot is the machine, not the PR.
 - Left: confirm check exit 0, load the preview at
   `/spawn?seed=5&pos=14.1,-35.2&facing=45` (behind the hotel), screenshot,
   report.
