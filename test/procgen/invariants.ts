@@ -5156,6 +5156,7 @@ const railRaceStationStairsMeetThePath: Invariant = (facts) => {
     for (let i = 0; i < position.count; i += 1) deckBox.expandByPoint(authored(world.fromBufferAttribute(position, i).applyMatrix4(platformDeck.matrixWorld)));
   }
   const ring = facts.world.railRace.walkPastRoute;
+  // flat-ok: `deckBox` is in the station's authored frame (`authored` unwarps), where the deck is level; `warpToSphere` puts it back on the park
   const farEnd = warpToSphere({ x: 0, y: deckBox.max.y, z: deckBox.min.z }, new Vector3()).applyMatrix4(station.matrixWorld);
   // Along the ring to where its innermost lane crosses the station's middle line (x = 0 in its frame).
   let laneAt = ring.stationOf(farEnd);
@@ -5177,6 +5178,7 @@ const railRaceStationStairsMeetThePath: Invariant = (facts) => {
   const lane = authored(ring.pointAt(0, laneAt, new Vector3()));
   const cartSide = lane.z + (CART_WIDTH_AT_PARK_SCALE * ring.scale) / 2;
   const trackGap = deckBox.min.z - cartSide;
+  // flat-ok: both unwarped into the station's authored frame (`authored`), where up is +y over its whole 17 m
   const railOverDeck = lane.y - deckBox.max.y;
   if (trackGap < 0 || trackGap > PLATFORM_TRACK_GAP) {
     complaints.push(
@@ -5189,6 +5191,7 @@ const railRaceStationStairsMeetThePath: Invariant = (facts) => {
   }
 
   // 1c. The platform holds her: driven every way from its middle, walking and jumping.
+  // flat-ok: the station's authored frame (`authored` unwarps), where the deck is level
   const deckTop = deckBox.max.y;
   const escapes: string[] = [];
   let pushed = 0;

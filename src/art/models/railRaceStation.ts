@@ -252,6 +252,7 @@ export const RAIL_RACE_STATION_DECK: {
   platform.computeBoundingBox();
   const b = bridge.boundingBox!;
   const p = platform.boundingBox!;
+  // flat-ok: the GLB's own authored frame, before `warpToSphere` bends it onto the park — the deck is level there by construction
   return { top: p.max.y, bridgeFrom: b.max.z, edge: p.max.z, end: p.min.z, halfWidth: p.max.x };
 })();
 
