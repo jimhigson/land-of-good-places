@@ -69,8 +69,13 @@ export const STATION_PLATFORM_DEPTH = 2.2;
 
 /**
  * **How far the platform's end is from the tower's middle**, metres along the
- * station's `-Z`: the bridge reaches exactly this far, and the placer stands
- * the tower this far in from the park's edge, so the platform's outer rail
- * stands on the edge line, over the wall.
+ * station's `-Z` (and so along the planet, once it is stood on it): the bridge
+ * reaches exactly this far, and the placer stands the tower so the platform's
+ * end comes down on the edge line, over the wall (`railRace/station.ts`).
+ *
+ * 9 m rather than the 8.2 the tower and the wall's lane need: a plan metre at
+ * the park's rim is a little less than a metre of the planet, so the tower
+ * stands up to a metre nearer the wall than this, and its plot has to allow
+ * for that and still keep `BOUNDARY_CLEARANCE` (`railRace/stationPlot.ts`).
  */
-export const STATION_EDGE_REACH = 8.2;
+export const STATION_EDGE_REACH = 9.0;

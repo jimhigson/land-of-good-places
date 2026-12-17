@@ -1,10 +1,12 @@
-import type { Group } from 'three';
+import { Quaternion, Vector3, type Group } from 'three';
+import { GROUND_SPHERE_RADIUS } from '../../core/constants';
+import { warpToSphere } from '../geo/warp';
 import { createRailRaceStation } from '../../art/models/railRaceStation';
 import { STALL_PLACEMENTS } from '../../minigames/stallPlacement';
 import type { Physics } from '../../physics/Physics';
 import { PARK_BOUNDARY } from '../boundary';
 import { placedEntry } from '../parkLayout';
-import { standOnSphere, terrainHeight } from '../terrain';
+import { standOnSphere, terrainHeight, tiltToSphere } from '../terrain';
 import { STATION_EDGE_REACH } from './stationDimensions';
 import { RAIL_RACE_STATION_PLOT_ID } from './stationPlot';
 
@@ -41,17 +43,60 @@ function inwardAt(x: number, z: number): [number, number] {
   return [gx / length, gz / length];
 }
 
+const _turn = new Quaternion();
+const _end = new Vector3();
+
+/**
+ * **How far inside the edge the platform's far end comes down**, for a tower
+ * at (x, z) facing `yaw`: the end of the platform as the game draws it —
+ * {@link STATION_EDGE_REACH} along the planet from the tower, the station
+ * tilted to the tower's up — taken down its own up to the ground. That is the
+ * point the park's edge decides about: the leash there stands on the edge
+ * line along the local up, so a point is in the park when its foot is.
+ *
+ * Not simply `distanceToEdge(x, z) - STATION_EDGE_REACH`: the drawing's metres
+ * run along the planet, and the park's (x, z) are the ground's own plan, so
+ * 8.2 m of station covers less plan the further from the park's middle it
+ * stands — half a metre less at 75 m out.
+ */
+function platformEndInside(x: number, z: number, yaw: number): number {
+  const y = terrainHeight(x, z);
+  warpToSphere({ x: 0, y: 0, z: -STATION_EDGE_REACH }, _end)
+    .applyAxisAngle(_yAxis, yaw)
+    .applyQuaternion(tiltToSphere(x, y, z, _turn))
+    .add(_at.set(x, y, z));
+  // Down its own up (towards the planet's middle) to the lawn: two rounds of
+  // "scale to the ground's height there" settle it to well under a millimetre.
+  let footX = _end.x;
+  let footZ = _end.z;
+  for (let round = 0; round < 2; round += 1) {
+    const scale = (GROUND_SPHERE_RADIUS + terrainHeight(footX, footZ)) / (GROUND_SPHERE_RADIUS + _end.y);
+    footX = _end.x * scale;
+    footZ = _end.z * scale;
+  }
+  return PARK_BOUNDARY.distanceToEdge(footX, footZ);
+}
+const _yAxis = new Vector3(0, 1, 0);
+const _at = new Vector3();
+
 export function railRaceStationPlacement(): StationPlacement {
   const plot = placedEntry(RAIL_RACE_STATION_PLOT_ID);
   let x = plot.x;
   let z = plot.z;
-  // Two steps along the normal: the edge is a gentle spline, so the second
-  // lands within millimetres of the reach.
+  // Onto the normal at the plan's reach first (the edge is a gentle spline:
+  // two steps land within millimetres), then out or in along it until the
+  // platform's far end comes down on the edge line itself.
   for (let step = 0; step < 2; step += 1) {
     const [nx, nz] = inwardAt(x, z);
     const off = STATION_EDGE_REACH - PARK_BOUNDARY.distanceToEdge(x, z);
     x += nx * off;
     z += nz * off;
+  }
+  for (let step = 0; step < 4; step += 1) {
+    const [nx, nz] = inwardAt(x, z);
+    const short = platformEndInside(x, z, Math.atan2(nx, nz));
+    x -= nx * short;
+    z -= nz * short;
   }
   const [nx, nz] = inwardAt(x, z);
   const yaw = Math.atan2(nx, nz);

@@ -77,7 +77,14 @@ import {
 import { Geo } from '../../src/world/geo/Geo.ts';
 import { STATION_RISER } from '../../src/world/railRace/stationDimensions.ts';
 // A leaf module too (`three` and `core/constants`): the warp's own tolerance.
-import { SPHERE_WARP_CHORD_TOLERANCE, SPHERE_WARP_MAX_SEGMENT, SPHERE_WARP_MIN_REACH, SPHERE_WARP_MIN_SAG } from '../../src/world/geo/warp.ts';
+import {
+  SPHERE_WARP_CHORD_TOLERANCE,
+  SPHERE_WARP_MAX_SEGMENT,
+  SPHERE_WARP_MIN_REACH,
+  SPHERE_WARP_MIN_SAG,
+  unwarpFromSphere,
+  warpToSphere,
+} from '../../src/world/geo/warp.ts';
 // Leaf module, safe to import statically: `dismountGroup.ts`'s only import is a
 // type. The put-down rule itself (`world/dismount.ts`) reaches `NavGrid` and the
 // park manifest, so it is asked through `facts.putDownPlayer` instead.
@@ -5011,21 +5018,32 @@ const railRaceStallDoormatIsUsable: Invariant = (facts) => {
 
 /**
  * **The Rail Race booth stands at the foot of the station's stairs, the stairs
- * can be walked to, and the platform at their top reaches the wall without
- * crossing it.** Jim, 16 Dec 2026: *"the rail race needs a platform and stairs
- * leading up to it (over the park wall) ... with the entrance stall at the
- * bottom of the stairs."*
+ * can be walked to, the platform at their top reaches the wall without
+ * crossing it, and nothing else stands in the station.** Jim, 16 Dec 2026:
+ * *"the rail race needs a platform and stairs leading up to it (over the park
+ * wall) ... with the entrance stall at the bottom of the stairs."*
  *
- * Measured off the built, warped station (`railRace:station`): the foot of the
- * stairs is the grass just in front of the first tread (the one tread whose top
- * is a single riser up), and the platform's reach is the outermost vertex of
- * anything drawn in it. Thresholds are the game's: a booth whose doormat is
- * over {@link BOOTH_TO_STAIR_FOOT} from the foot is not "at the bottom of the
- * stairs"; a platform ending over {@link PLATFORM_EDGE_GAP} short of the edge
- * line does not reach the wall; one over {@link PLATFORM_EDGE_OVERHANG} past
- * it hangs over the race ring's lanes.
+ * Measured off the built, warped station (`railRace:station`):
+ *
+ * - **The platform's reach** is the outermost foot of anything drawn in it:
+ *   each vertex taken down its own up to the lawn (a plumb ray at the ground's
+ *   solid), because that is what the park's edge decides on — the leash stands
+ *   on the edge line along the local up, so a point 9 m up leans a couple of
+ *   metres further out in plan than its foot. A platform whose end comes down
+ *   over {@link PLATFORM_EDGE_GAP} short of the edge line does not reach the
+ *   wall; one over {@link PLATFORM_EDGE_OVERHANG} past it hangs over the race
+ *   ring's lanes.
+ * - **Nothing else in it**: its own box (tower, and the deck over the wall),
+ *   warped exactly as the drawing is, probed for any solid that is not the
+ *   station, the ground or the park's edge. The station is built last of the
+ *   ride, after every tree, lamp and pole found its ground, and its bridge
+ *   reaches out of its plot.
+ * - **The foot of the stairs** is the lawn just in front of the first tread
+ *   (the one tread a single riser up): it must be walkable to from the gate,
+ *   and the booth's nearest corner within {@link BOOTH_TO_STAIR_FOOT} of it —
+ *   further than a few strides is not "at the bottom of the stairs".
  */
-const BOOTH_TO_STAIR_FOOT = 10;
+const BOOTH_TO_STAIR_FOOT = 8;
 const PLATFORM_EDGE_GAP = 0.5;
 const PLATFORM_EDGE_OVERHANG = 0.15;
 const railRaceBoothStandsAtTheFootOfItsStairs: Invariant = (facts) => {
@@ -5035,59 +5053,82 @@ const railRaceBoothStandsAtTheFootOfItsStairs: Invariant = (facts) => {
   station.updateMatrixWorld(true);
   const steps = station.getObjectByName('rail-race-station-steps');
   if (!(steps instanceof Mesh)) return ["the Rail Race station has no 'rail-race-station-steps' mesh to measure"];
+  const physics = facts.world.physics;
+  physics.flush();
+  const R = physics.R;
+  const drawn: Mesh[] = [];
+  station.traverse((object) => {
+    if (object instanceof Mesh && !isOutlineMesh(object)) drawn.push(object);
+  });
 
-  // The platform's reach: every vertex of everything drawn in the station.
+  // 1. The platform's reach: every vertex's foot, down its own up to the lawn.
   const world = new Vector3();
+  const up = new Vector3();
+  const isGround = (c: Collider): boolean => physics.infoOf(c)?.what === 'ground';
+  const footOf = (p: Vector3): { x: number; z: number } | null => {
+    up.set(p.x, p.y + GROUND_SPHERE_RADIUS, p.z).normalize();
+    const from = p.clone().addScaledVector(up, 40);
+    const hit = physics.world.castRay(
+      new R.Ray(from, { x: -up.x, y: -up.y, z: -up.z }),
+      200,
+      true,
+      R.QueryFilterFlags.EXCLUDE_SENSORS,
+      undefined,
+      undefined,
+      undefined,
+      isGround,
+    );
+    if (!hit) return null;
+    return { x: from.x - up.x * hit.timeOfImpact, z: from.z - up.z * hit.timeOfImpact };
+  };
   let outermost = Infinity;
   let outermostAt = '';
-  station.traverse((object) => {
-    if (!(object instanceof Mesh) || isOutlineMesh(object)) return;
-    const position = object.geometry.getAttribute('position');
+  let footless = 0;
+  for (const mesh of drawn) {
+    const position = mesh.geometry.getAttribute('position');
     for (let i = 0; i < position.count; i += 1) {
-      world.fromBufferAttribute(position, i).applyMatrix4(object.matrixWorld);
-      const inside = facts.boundary.distanceToEdge(world.x, world.z);
+      world.fromBufferAttribute(position, i).applyMatrix4(mesh.matrixWorld);
+      const foot = footOf(world);
+      if (!foot) {
+        footless += 1;
+        continue;
+      }
+      const inside = facts.boundary.distanceToEdge(foot.x, foot.z);
       if (inside < outermost) {
         outermost = inside;
-        outermostAt = `(${world.x.toFixed(2)}, ${world.z.toFixed(2)}) in ${object.name}`;
+        outermostAt = `foot (${foot.x.toFixed(2)}, ${foot.z.toFixed(2)}) of ${mesh.name}`;
       }
     }
-  });
+  }
+  if (footless > 0) complaints.push(`${footless} vertices of the Rail Race station have no lawn under them to measure their foot on`);
   if (outermost > PLATFORM_EDGE_GAP) {
-    complaints.push(`the Rail Race platform stops ${outermost.toFixed(2)} m short of the park's edge at ${outermostAt} — it does not reach over the wall`);
+    complaints.push(`the Rail Race platform comes down ${outermost.toFixed(2)} m short of the park's edge at the ${outermostAt} — it does not reach over the wall`);
   }
   if (outermost < -PLATFORM_EDGE_OVERHANG) {
-    complaints.push(`the Rail Race station reaches ${(-outermost).toFixed(2)} m past the park's edge at ${outermostAt}, out over the race ring's lanes`);
+    complaints.push(`the Rail Race station reaches ${(-outermost).toFixed(2)} m past the park's edge at the ${outermostAt}, out over the race ring's lanes`);
   }
 
-  // Nothing else stands in it. The station is built last of the ride, after
-  // every tree, lamp and pole has found its ground, and its bridge and
-  // platform reach out of its plot over the lane inside the wall — so probe
-  // its own volume (the drawing's box, the tower and the deck over the wall
-  // separately, pulled in a quarter metre) for any solid that is not the
-  // station itself, the ground under it or the park's edge.
+  // 2. Nothing else stands in it.
   {
-    const physics = facts.world.physics;
-    physics.flush();
-    const R = physics.R;
     const ball = new R.Ball(0.2);
     const still = { x: 0, y: 0, z: 0, w: 1 };
     const flags = R.QueryFilterFlags.EXCLUDE_DYNAMIC | R.QueryFilterFlags.EXCLUDE_KINEMATIC | R.QueryFilterFlags.EXCLUDE_SENSORS;
     const ours = new Set(['rail race station', 'ground', facts.parkEdgeSolid]);
-    const foreign = (c: Collider): boolean => {
-      const info = physics.infoOf(c);
-      return !ours.has(info?.what ?? '');
-    };
+    const foreign = (c: Collider): boolean => !ours.has(physics.infoOf(c)?.what ?? '');
+    // The drawing's own frame, unwarped: its boxes are boxes there.
     const stepsPosition = steps.geometry.getAttribute('position');
+    const local = new Vector3();
     let back = Infinity;
-    for (let i = 0; i < stepsPosition.count; i += 1) if (stepsPosition.getY(i) < 0) back = Math.min(back, stepsPosition.getZ(i));
+    for (let i = 0; i < stepsPosition.count; i += 1) {
+      unwarpFromSphere(local.fromBufferAttribute(stepsPosition, i), local);
+      if (local.y < 0) back = Math.min(back, local.z);
+    }
     const tower = { min: new Vector3(Infinity, 0.4, Infinity), max: new Vector3(-Infinity, -Infinity, -Infinity) };
     const deck = { min: new Vector3(Infinity, Infinity, Infinity), max: new Vector3(-Infinity, -Infinity, -Infinity) };
-    const local = new Vector3();
-    station.traverse((object) => {
-      if (!(object instanceof Mesh) || isOutlineMesh(object)) return;
-      const position = object.geometry.getAttribute('position');
+    for (const mesh of drawn) {
+      const position = mesh.geometry.getAttribute('position');
       for (let i = 0; i < position.count; i += 1) {
-        local.fromBufferAttribute(position, i);
+        unwarpFromSphere(local.fromBufferAttribute(position, i), local);
         if (local.z >= back) {
           tower.min.set(Math.min(tower.min.x, local.x), tower.min.y, Math.min(tower.min.z, local.z));
           tower.max.max(local);
@@ -5096,16 +5137,17 @@ const railRaceBoothStandsAtTheFootOfItsStairs: Invariant = (facts) => {
           deck.max.max(local);
         }
       }
-    });
+    }
     deck.min.y = deck.max.y - 1.8;
     const intruders = new Map<string, string>();
+    const at = new Vector3();
     for (const box of [tower, deck]) {
       const min = box.min.clone().addScalar(0.25);
       const max = box.max.clone().addScalar(-0.25);
       for (let x = min.x; x <= max.x; x += 0.5) {
         for (let y = min.y; y <= max.y; y += 0.5) {
           for (let z = min.z; z <= max.z; z += 0.5) {
-            const at = new Vector3(x, y, z).applyMatrix4(station.matrixWorld);
+            warpToSphere({ x, y, z }, at).applyMatrix4(station.matrixWorld);
             const hit = physics.world.intersectionWithShape(at, still, ball, flags, undefined, undefined, undefined, foreign);
             if (!hit) continue;
             const what = physics.infoOf(hit)?.what ?? '?';
@@ -5114,38 +5156,40 @@ const railRaceBoothStandsAtTheFootOfItsStairs: Invariant = (facts) => {
         }
       }
     }
-    for (const [what, at] of intruders) complaints.push(`a ${what} stands inside the Rail Race station at ${at}`);
+    for (const [what, where] of intruders) complaints.push(`a ${what} stands inside the Rail Race station at ${where}`);
   }
 
-  // The first tread: the steps' vertices one riser up (the drawing's own
-  // frame, warped by millimetres this near the tower's middle).
+  // 3. The foot of the stairs: the lawn in front of the first tread.
   const position = steps.geometry.getAttribute('position');
+  const local = new Vector3();
   let front = -Infinity;
   let sumX = 0;
   let count = 0;
   for (let i = 0; i < position.count; i += 1) {
-    front = Math.max(front, position.getZ(i));
-    if (Math.abs(position.getY(i) - STATION_RISER) < 0.05 && Math.hypot(position.getX(i), position.getZ(i)) < 5) {
-      sumX += position.getX(i);
+    unwarpFromSphere(local.fromBufferAttribute(position, i), local);
+    front = Math.max(front, local.z);
+    if (Math.abs(local.y - STATION_RISER) < 0.01) {
+      sumX += local.x;
       count += 1;
     }
   }
   if (count === 0) return [...complaints, `the Rail Race stairs have no first tread ${STATION_RISER} m up to measure the foot from`];
-  const foot = new Vector3(sumX / count, 0, front + 0.8).applyMatrix4(steps.matrixWorld);
-  const at = `(${foot.x.toFixed(1)}, ${foot.z.toFixed(1)})`;
+  const foot = warpToSphere({ x: sumX / count, y: 0, z: front + 0.8 }, new Vector3()).applyMatrix4(steps.matrixWorld);
+  const footAt = `(${foot.x.toFixed(1)}, ${foot.z.toFixed(1)})`;
   if (!facts.reachableFromEntrance(foot.x, foot.z)) {
-    complaints.push(`the foot of the Rail Race stairs at ${at} cannot be walked to from the park entrance`);
+    complaints.push(`the foot of the Rail Race stairs at ${footAt} cannot be walked to from the park entrance`);
   }
-  const doormat = facts.entrances.find((entrance) => entrance.id === 'stall:railRacer');
-  if (!doormat) return [...complaints, "the built park has no 'stall:railRacer' doormat"];
-  const apart = Math.hypot(doormat.x - foot.x, doormat.z - foot.z);
+  const booth = facts.stalls.find((stall) => stall.id === 'railRacer');
+  if (!booth) return [...complaints, "the built park has no Rail Race booth ('railRacer') to measure"];
+  const apart = Math.min(...booth.footprint.map(([x, z]) => Math.hypot(x - foot.x, z - foot.z)));
   if (apart > BOOTH_TO_STAIR_FOOT) {
     complaints.push(
-      `the Rail Race booth's doormat at (${doormat.x.toFixed(1)}, ${doormat.z.toFixed(1)}) is ${apart.toFixed(1)} m from the foot of the stairs at ${at} — not at the bottom of them`,
+      `the Rail Race booth at (${booth.drawnX.toFixed(1)}, ${booth.drawnZ.toFixed(1)}) is ${apart.toFixed(1)} m from the foot of the stairs at ${footAt} — not at the bottom of them`,
     );
   }
   process.stderr.write(
-    `[rail race station] seed ${facts.seed}: foot of stairs ${at}, booth doormat ${apart.toFixed(1)} m away, platform's outermost point ${outermost.toFixed(2)} m inside the edge\n`,
+    `[rail race station] seed ${facts.seed}: foot of stairs ${footAt}, booth's nearest corner ${apart.toFixed(1)} m from it, ` +
+      `platform's outermost foot ${outermost.toFixed(2)} m inside the edge\n`,
   );
   return complaints;
 };

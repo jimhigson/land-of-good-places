@@ -13,7 +13,9 @@ import { ARCADE_DOOR_LEAVES_Z, ARCADE_FRAME_FRONT_Z } from './arcade/layout';
 import {
   BOOTH_NEAR_EDGE_MIN,
   BOOTH_NEAR_STATION,
+  RAIL_RACE_BOOTH_FOOTPRINT_RADIUS,
   RAIL_RACE_STATION_PLOT_ID,
+  STATION_BAND_MAX,
   STATION_BOUNDING_RADIUS,
   STATION_FOOTPRINT_RADIUS,
   STATION_NEAR_EDGE,
@@ -440,7 +442,7 @@ const AUTHORED_MANIFEST: readonly ManifestEntry[] = [
     id: RAIL_RACE_STATION_PLOT_ID,
     footprint: { kind: 'circle', radius: STATION_FOOTPRINT_RADIUS },
     boundingRadius: STATION_BOUNDING_RADIUS,
-    band: { min: 13, max: 110 },
+    band: { min: 13, max: STATION_BAND_MAX },
     nearEdge: STATION_NEAR_EDGE,
   },
   // stall.railRacer boards the ride, at the foot of the station's stairs: near
@@ -448,7 +450,7 @@ const AUTHORED_MANIFEST: readonly ManifestEntry[] = [
   {
     id: 'stall.railRacer',
     cameraFacing: true,
-    footprint: { kind: 'circle', radius: 2.6 },
+    footprint: { kind: 'circle', radius: RAIL_RACE_BOOTH_FOOTPRINT_RADIUS },
     boundingRadius: 3.4,
     band: { min: 13, max: 110 },
     near: { id: RAIL_RACE_STATION_PLOT_ID, ...BOOTH_NEAR_STATION },
