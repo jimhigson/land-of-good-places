@@ -25,8 +25,13 @@ up next to it, not a few meters away".
 - Stale comments fixed (60f4f6c4d).
 
 ## In progress
-- `LGP_SOLVE_ALL=1 LGP_LANES=4 LGP_RESTART_LANES=2 pnpm run build:parks -- --force --from-recorded`
-  (node PID 37685, log scratchpad/ferris-booth/build-parks-recorded.log).
+- Run 1 (node PID 37685) died: seed 0's probe at restart 4 passed the 1800 s
+  wall-clock limit with load average ~40 (three agents' park builds on 14
+  cores). Nothing written.
+- Run 2: `LGP_PARK_TIMEOUT_MS=7200000 LGP_SOLVE_ALL=1 LGP_LANES=4 LGP_RESTART_LANES=1 pnpm run build:parks -- --force --from-recorded`
+  (node PID 49807, log /private/tmp/claude-501/s/721454580087/scratchpad/ferris-booth/build-parks-recorded2.log).
+  Each finished seed is written to parks/ at once; if it dies, re-run the
+  unfinished seeds only with LGP_SEEDS=...
   DO NOT edit src/, procgen/, scripts/ or test/procgen/ while it runs.
   Recorded restarts: 0:4 1:5 2:16 3:2 4:0 5:7 6:4 7:4 8:1 9:1 10:4 11:2 12:8 13:3 14:0 15:32.
   The earlier from-0 run rejected seed 3 at restart 2 (poi.stranded).
