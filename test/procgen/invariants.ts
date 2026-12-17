@@ -49,7 +49,7 @@
  * pool, went red).
  */
 import { describe, it, beforeAll, expect } from 'vitest';
-import { Box3, InstancedMesh, Matrix4, Mesh, Quaternion, Raycaster, Vector3, type Object3D } from 'three';
+import { InstancedMesh, Matrix4, Mesh, Quaternion, Raycaster, Vector3, type Object3D } from 'three';
 // Data only, no imports: safe to import statically.
 import { FERRIS_DECK_MOUTH_X } from '../../src/minigames/ferrisWheel/wheelPlan.ts';
 import { WIDEST_FLOWER } from '../../src/world/flowerDimensions.ts';
@@ -14096,6 +14096,31 @@ const everyScatteredFeaturePlacesSomething: Invariant = (facts) => {
 };
 
 /**
+ * Every drawn vertex under `root`, in the world, instances included — an
+ * `InstancedMesh`'s copies each through their own instance matrix, the trap
+ * the castle clearance fell into when a vertex walk replaced `Box3`. Skips
+ * everything under `skip` (the ferris wheel's turning wheel, say).
+ */
+function eachDrawnVertex(root: Object3D, skip: Object3D | null, visit: (vertex: Vector3) => void): void {
+  const vertex = new Vector3();
+  const instance = new Matrix4();
+  root.traverse((object) => {
+    if (!(object instanceof Mesh)) return;
+    for (let up: Object3D | null = object; up; up = up.parent) if (up === skip) return;
+    const position = object.geometry.getAttribute('position');
+    const copies = object instanceof InstancedMesh ? object.count : 1;
+    for (let c = 0; c < copies; c += 1) {
+      if (object instanceof InstancedMesh) object.getMatrixAt(c, instance);
+      for (let v = 0; v < position.count; v += 1) {
+        vertex.fromBufferAttribute(position, v);
+        if (object instanceof InstancedMesh) vertex.applyMatrix4(instance);
+        visit(vertex.applyMatrix4(object.matrixWorld));
+      }
+    }
+  });
+}
+
+/**
  * **The Space Ferris Wheel's ticket kiosk stands beside the wheel, not built
  * into it and not in the way up to it.**
  *
@@ -14154,29 +14179,31 @@ const theFerrisKioskStandsBesideTheWheel: Invariant = (facts) => {
   };
 
   // --- 1. the standing wheel, as drawn, below the booth's top -------------
-  const boothTop = new Box3().setFromObject(kiosk.group).max.y;
+  // Heights are altitudes over the ground and plan spots are unleaned
+  // (`unplaceFromSphere`): the wheel stands leant on the planet, so a drawn
+  // vertex's own x, z sits `height · sin(tilt)` off the plan the booth's
+  // footprint is in — most of a metre for a knee brace out where the wheel is.
+  const plan = new Vector3();
+  let boothTop = -Infinity;
+  eachDrawnVertex(kiosk.group, null, (vertex) => {
+    boothTop = Math.max(boothTop, altitudeAt(vertex.x, vertex.y, vertex.z));
+  });
   const turning = wheel.getObjectByName('wheel');
-  const vertex = new Vector3();
   let measured = 0;
   let nearest = Infinity;
   let nearestAt: readonly [number, number] = [0, 0];
-  wheel.traverse((object) => {
-    if (!(object instanceof Mesh) || object instanceof InstancedMesh) return;
-    for (let up: Object3D | null = object; up; up = up.parent) if (up === turning) return;
-    const position = object.geometry.getAttribute('position');
-    for (let v = 0; v < position.count; v += 1) {
-      vertex.fromBufferAttribute(position, v).applyMatrix4(object.matrixWorld);
-      if (vertex.y > boothTop) continue;
-      measured += 1;
-      const gap = toBody(vertex.x, vertex.z);
-      if (gap < nearest) {
-        nearest = gap;
-        nearestAt = [vertex.x, vertex.z];
-      }
+  eachDrawnVertex(wheel, turning ?? null, (vertex) => {
+    if (altitudeAt(vertex.x, vertex.y, vertex.z) > boothTop) return;
+    measured += 1;
+    unplaceFromSphere(vertex, plan);
+    const gap = toBody(plan.x, plan.z);
+    if (gap < nearest) {
+      nearest = gap;
+      nearestAt = [plan.x, plan.z];
     }
   });
   if (measured === 0) {
-    wrong.push(`seed ${facts.seed}: no part of the standing wheel is lower than the kiosk's top (${boothTop.toFixed(2)}) — clause 1 measured nothing`);
+    wrong.push(`seed ${facts.seed}: no part of the standing wheel is lower than the kiosk's top (${boothTop.toFixed(2)} m up) — clause 1 measured nothing`);
   } else if (nearest < WALKABLE_GAP) {
     wrong.push(
       `seed ${facts.seed}: the ferris kiosk at (${kiosk.drawnX.toFixed(2)}, ${kiosk.drawnZ.toFixed(2)}) is ` +
@@ -14186,7 +14213,7 @@ const theFerrisKioskStandsBesideTheWheel: Invariant = (facts) => {
   }
 
   // --- 2. the doormat to the deck's mouth -----------------------------------
-  const mouth = wheel.localToWorld(new Vector3(FERRIS_DECK_MOUTH_X, 0, 0));
+  const mouth = unplaceFromSphere(wheel.localToWorld(new Vector3(FERRIS_DECK_MOUTH_X, 0, 0)));
   const [doorX, doorZ] = anchor.entrance;
   const span = Math.hypot(mouth.x - doorX, mouth.z - doorZ);
   const steps = Math.max(1, Math.ceil(span / (PLAYER_RADIUS / 2)));
@@ -14204,7 +14231,7 @@ const theFerrisKioskStandsBesideTheWheel: Invariant = (facts) => {
 
   process.stderr.write(
     `theFerrisKioskStandsBesideTheWheel: seed ${facts.seed} kiosk ${nearest.toFixed(2)} m from the standing wheel ` +
-      `(${measured} vertices below its ${boothTop.toFixed(2)} m top), its middle ` +
+      `(${measured} vertices lower than its ${boothTop.toFixed(2)} m top), its middle ` +
       `${Math.hypot(kiosk.drawnX - mouth.x, kiosk.drawnZ - mouth.z).toFixed(2)} m from the deck's mouth; ` +
       `doormat-to-deck walk ${tightest.toFixed(2)} m clear of it\n`,
   );
