@@ -14,7 +14,9 @@ import { PARK_SEED } from '../../../src/world/parkManifest';
 import { RailRouteUnsolvable, railRouteSearch } from '../rail/generate';
 import { CatmullRomCurve3, Vector3 } from 'three';
 import { terrainHeight } from '../../../src/world/terrain';
-import { STATION_FOOT, STATION_FOOT_ABOVE, STATION_FOOT_BELOW, stationToWorld } from '../../../src/world/coaster/cruiserStation';
+import { STATION_FOOT, STATION_FOOT_ABOVE, STATION_FOOT_BELOW, stationFromWorld, stationToWorld, walkToTheStairsRefusal } from '../../../src/world/coaster/cruiserStation';
+import { STALL_STANDS_BY_ID } from '../../../src/minigames/stallPlacement';
+import { PLAYER_RADIUS } from '../../../src/core/constants';
 import { STATION_PLATFORM_HALF_LENGTH } from '../../../src/world/coaster/cruiserStationDimensions';
 import { STATION_PLOT_CENTRE } from '../../../src/world/coaster/stationPlot';
 import { CRUISE_FLOOR, MIN_TURN_RADIUS, STATION_FLAT, STATION_HEIGHT, STATION_RAMP, WINDOW_FLAT, coasterCurve, outsideSpan, tallObstacles, type CoasterBriefPair, type CoasterBriefs, type CoasterProfile, type CoasterRouteOptions, type TallObstacle } from '../../../src/world/coaster/route';
@@ -231,6 +233,8 @@ function stationSpots(stallId: string, plotId: string | undefined): { x: number;
   const spots: { x: number; z: number; hxBase: number; hzBase: number }[] = [];
   if (plotId !== undefined) {
     const plot = placedEntry(plotId);
+    const stand = STALL_STANDS_BY_ID.get(stallId.replace(/^stall\./, ''));
+    const local = { x: 0, z: 0 };
     const middle = { x: 0, z: 0 };
     const ahead = { x: 0, z: 0 };
     const foot = { x: 0, z: 0 };
@@ -250,6 +254,9 @@ function stationSpots(stallId: string, plotId: string | undefined): { x: number;
         // whose stairs she cannot climb.
         const footGround = terrainHeight(x + foot.x, z + foot.z) - terrainHeight(x, z);
         if (footGround < -STATION_FOOT_BELOW || footGround > STATION_FOOT_ABOVE) continue;
+        // …and its stairs must face the booth: her walk from the counter to
+        // their foot may not go round the station, or under it.
+        if (stand && walkToTheStairsRefusal(stationFromWorld({ ...frame, x, z }, stand.x, stand.z, local), PLAYER_RADIUS)) continue;
         spots.push({ x, z, hxBase: ahead.x, hzBase: ahead.z });
       }
     }
