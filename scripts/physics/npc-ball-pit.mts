@@ -7,7 +7,7 @@
  *
  *   BASE=http://127.0.0.1:<port> SEED=5 SECONDS=300 [SHOT=/path.png] node scripts/physics/npc-ball-pit.mts
  *
- * With `SHOT`, the world stops at the first kick and the frame is saved.
+ * With `SHOT`, the world stops at kick `SHOT_KICK` (default the first) and the frame is saved.
  * A probe, not a check: it prints what it measured and exits 0, or 1 if a
  * child is found inside the pit with no turn there under way.
  */
@@ -18,12 +18,14 @@ const BASE = process.env.BASE ?? 'http://127.0.0.1:5173';
 const SEED = Number(process.env.SEED ?? 5);
 const SECONDS = Number(process.env.SECONDS ?? 300);
 const SHOT = process.env.SHOT ?? '';
+const SHOT_KICK = Number(process.env.SHOT_KICK ?? 1);
 /** How far from the pit's middle she stands, metres. */
 const STAND = Number(process.env.STAND ?? 13);
 /** How long a page may take to boot, ms: a loaded machine needs a good while. */
 const WAIT = Number(process.env.WAIT_MS ?? 900_000);
 
-const args = ['--mute-audio', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
+// Audio running without a tap (and muted), so the ball sounds are asked for as in play and can be counted.
+const args = ['--mute-audio', '--autoplay-policy=no-user-gesture-required', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
 const browser = await launchServedBrowser(chromium, { channel: 'chromium', headless: true, args });
 let failed = false;
 try {
@@ -87,7 +89,9 @@ try {
       const inside = new Map<number, number>();
       const idleInside = new Map<number, number>();
       const nearNow = new Set<number>();
-      const state = { log, firstIn: -1, turns: 0, kicks: 0, ballsKicked: 0, longestInside: 0, longestIdleInside: 0, nearVisits: 0, nearSeconds: 0, strandedAt: [] as string[], lastPhase: [] as string[], stoppedAtKick: false };
+      const ran: number[] = [];
+      const lastAt: ({ x: number; z: number } | undefined)[] = [];
+      const state = { log, runs: [] as number[], firstIn: -1, turns: 0, kicks: 0, ballsKicked: 0, longestInside: 0, longestIdleInside: 0, nearVisits: 0, nearSeconds: 0, strandedAt: [] as string[], lastPhase: [] as string[], stoppedAtKick: false };
       w.__pitProbe = state;
       // Count the balls each kick sends: wrap the pit's own kick.
       const ballPit = w.game.world.building.ballPit;
@@ -105,6 +109,15 @@ try {
           if (!play) continue;
           const phase: string = play.phase;
           const was = state.lastPhase[i] ?? 'none';
+          // How far she runs while playing in the pit: not standing still.
+          const at = characters[i].position;
+          if (phase === 'play' && lastAt[i]) ran[i] = (ran[i] ?? 0) + Math.hypot(at.x - lastAt[i]!.x, at.z - lastAt[i]!.z);
+          lastAt[i] = { x: at.x, z: at.z };
+          if (was === 'play' && phase !== 'play') {
+            log.push(`${t.toFixed(1)} s child ${i}: ran ${(ran[i] ?? 0).toFixed(1)} m in the pit`);
+            state.runs.push(ran[i] ?? 0);
+            ran[i] = 0;
+          }
           if (phase !== was) {
             log.push(`${t.toFixed(1)} s child ${i}: ${was} -> ${phase}`);
             if (was === 'none') {
@@ -117,7 +130,7 @@ try {
             play.__counted = true;
             state.kicks += 1;
             log.push(`${t.toFixed(1)} s child ${i}: kick`);
-            if (stopAtKick && !state.stoppedAtKick) {
+            if (stopAtKick > 0 && state.kicks >= stopAtKick && !state.stoppedAtKick) {
               state.stoppedAtKick = true;
               clock.stepsWanted = clock.stepsTaken;
             }
@@ -154,13 +167,26 @@ try {
         }
       };
     },
-    { pit, wall: pit.wall, stopAtKick: SHOT !== '' },
+    { pit, wall: pit.wall, stopAtKick: SHOT !== '' ? SHOT_KICK : 0 },
   );
   await page.evaluate((s) => (window as any).__checkClock.extend(s), SECONDS);
   await stopped();
-  const result = await page.evaluate(() => {
+  const result = await page.evaluate(async () => {
     const s = (window as any).__pitProbe;
-    return { ...s, at: (window as any).__checkClock.state().seconds };
+    // The same module the game plays its ball sounds through, from the dev server.
+    const sound = await import(/* @vite-ignore */ '/src/world/building/ballPitSound.ts' as string);
+    // How loud each is at its loudest, rendered offline: the laugh peaks at 0.070.
+    const peak = async (lay: (ctx: OfflineAudioContext) => void): Promise<number> => {
+      const ctx = new OfflineAudioContext(1, 48000, 48000);
+      lay(ctx);
+      const data = (await ctx.startRendering()).getChannelData(0);
+      let most = 0;
+      for (const x of data) most = Math.max(most, Math.abs(x));
+      return most;
+    };
+    const kickPeak = await peak((ctx) => sound.scheduleBallKick(ctx, ctx.destination, 0.01, 1));
+    const hitPeak = await peak((ctx) => sound.scheduleBallBop(ctx, ctx.destination, 0.01, 1, 1));
+    return { ...s, at: (window as any).__checkClock.state().seconds, sounds: { ...sound.ballPitSounds }, kickPeak, hitPeak };
   });
   if (SHOT) {
     // Two drawn frames of the moment it stopped at.
@@ -172,6 +198,8 @@ try {
   console.log(
     `park ${SEED}: ${result.at.toFixed(1)} s of the world; first child in at ${result.firstIn < 0 ? 'never' : `${result.firstIn.toFixed(1)} s`}; ` +
       `${result.turns} turns, ${result.kicks} kicks, ${result.ballsKicked} balls kicked; ` +
+      `metres run in the pit a turn: ${result.runs.map((m: number) => m.toFixed(1)).join(', ') || 'none'}; ` +
+      `sounds played: ${result.sounds.kicks} kicks, ${result.sounds.hits} hits (loudest at volume 1: kick ${result.kickPeak.toFixed(3)}, hit ${result.hitPeak.toFixed(3)}); ` +
       `children came onto the lawn round it ${result.nearVisits} times, ${result.nearSeconds.toFixed(0)} child-seconds there; ` +
       `longest anybody stood inside the wall ${result.longestInside.toFixed(1)} s, ` +
       `with no turn under way ${result.longestIdleInside.toFixed(1)} s; ` +

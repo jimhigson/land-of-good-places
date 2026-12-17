@@ -36,6 +36,9 @@ const KICK_GAIN = 0.09;
 /** A hit's gain at full strength and volume 1: one ball is small. */
 const BOP_GAIN = 0.06;
 
+/** How many kicks and hits have been played, for whoever measures. */
+export const ballPitSounds = { kicks: 0, hits: 0 };
+
 /** When a frame's hits last sounded, in the context's seconds. */
 let lastBopAt = Number.NEGATIVE_INFINITY;
 
@@ -63,6 +66,7 @@ export function playBallKick(volume: number): void {
   const ctx = audioContext();
   if (!ctx) return;
   scheduleBallKick(ctx, ctx.destination, ctx.currentTime + 0.01, volume);
+  ballPitSounds.kicks += 1;
 }
 
 /**
@@ -84,6 +88,7 @@ export function playBallBops(pitches: readonly number[], volumes: readonly numbe
     played += 1;
   }
   if (played > 0) lastBopAt = now;
+  ballPitSounds.hits += played;
 }
 
 /**
