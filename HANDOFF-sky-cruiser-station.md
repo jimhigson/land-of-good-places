@@ -207,3 +207,18 @@ The old gate (62654) was cancelled before it ran.
   4.16 m). Fixed in nextDayFrom (no 4c window for Next day; stderr note every run).
 - New prompt shot at the door: scratchpad shots/prompt-door-1.png,
   `/spawn?pos=-0.66,1.05,-30.59&facing=14&seed=5`.
+
+## 17 Dec, Jim's multi-car ruling (supersedes "Ride!" + one cart)
+Spec, from the coordinator: CAR_COUNT=4 (one constant) on the one loop, block sections; whoever
+waits on the deck (her or NPCs) gets the next car; no "Ride!" chip; NPCs (park crowd children)
+walk up the stairs, wait on the deck, hop in, ride, hop out, walk down. Waiting mode + "Waiting
+for the next car…" chip come from feat/platform-wait (another agent) — merge when told.
+Design:
+- Coaster: `cars[]` built by one `buildCar()`; per-car distance/speed/phase; motion a function of
+  distance (chain const, coast by height) so a dispatch headway is kept round the loop; every move
+  capped by the car ahead (`gap - CAR_SPACING`), which is the queue before the station; station
+  car: arrive → unload → load (her first, if she stepped onto the deck) → dispatch after dwell when
+  the car ahead is clear. letGo puts her on the deck; her car runs on empty (no snap).
+- Crowd: `CruiserTrip` activity (like `TrainTrip`) + `world/coaster/service.ts` singleton;
+  `Coaster.carryRiders(characters)` (like `ParkTrain.carryPassengers`) poses riders via
+  NpcCharacter scripted pose (+ posture 'seated' + cart turn).
