@@ -51,6 +51,7 @@ const pct = (share: number): string => `${Math.round(share * 100)}%`;
 /** How far either side of the middle the wall and the railing go, metres. */
 const REACH = 20;
 const PIECE = 1.5;
+// flat-ok: Rapier's cylinder stands along its own local +Y, turned onto the planet's up below.
 const LOCAL_UP = new Vector3(0, 1, 0);
 
 /** Walks her along `(dirX, dirZ)` from `(x, z)` for `seconds`; returns her feet each frame. */
