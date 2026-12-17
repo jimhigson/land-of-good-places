@@ -69,6 +69,11 @@ everything solid.
 7c. Main (17 Dec): every full `pnpm run check` and `pnpm run test:procgen` runs under
    `lockf /private/tmp/claude-501/s/721454580087/scratchpad/check.lock <cmd>` (one at a time
    on the machine); park solves stay on park-solve.lock.
+   - 08:50: chained `scratchpad/cruiser-after-solve.sh` (PID 96341): waits for solve lockf
+     77607, then if `seed 5 exit 0` runs `scratchpad/cruiser-checks.sh` under check.lock
+     (check -> `cruiser-check.log`, test:procgen -> `cruiser-procgen.log`, verdicts in
+     `cruiser-gate.log`). Queue at 08:47: seed-4 solve holds park-solve.lock (90-min cap),
+     five checks queued on check.lock.
 8. [ ] NO full re-solve on this branch (main, 17 Dec): all 16 get re-solved once on a
    combined branch after Jim approves the layout changes. CI red on other seeds is expected.
 9. [ ] final report
