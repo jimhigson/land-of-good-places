@@ -288,6 +288,11 @@ export class MiniGameStalls implements GameSystem {
    * only ever kept together on purpose.
    */
   boothPlacement(id: string): { withdrawCollision(): void; placeAt(x: number, z: number): void } | null {
+    // The Sky Cruiser's ticket booth stays where the layout put it: the ride's
+    // station was planned round it, and her walk from its counter to the stairs
+    // (`Coaster.walkFromTheBooth`) was checked and claimed from where it
+    // stands, before the world phase that would ask it to step aside.
+    if (id === 'skyCruiser') return null;
     const stall = this.stalls.find((candidate) => candidate.definition.id === id);
     const prop = stall ? this.props[this.stalls.indexOf(stall)] : undefined;
     if (!stall || !prop) return null;

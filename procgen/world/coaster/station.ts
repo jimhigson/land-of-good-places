@@ -164,8 +164,11 @@ function refusal(
       const x = a.x + ((b.x - a.x) * i) / samples;
       const z = a.z + ((b.z - a.z) * i) / samples;
       if (!world.inPark(x, z)) return `her walk to the stairs leaves the park at (${x.toFixed(1)}, ${z.toFixed(1)})`;
-      if (!world.isClear(x, z, world.kidRadius * 0.6, world.kidHeight)) {
-        return `her walk to the stairs is blocked at (${x.toFixed(1)}, ${z.toFixed(1)}) by ${world.blockerAt(x, z, world.kidRadius * 0.6, world.kidHeight)}`;
+      // Her whole width: the station is not built yet, so nothing here is its
+      // own stairs, and what `skyCruiserBoardsFromItsStation` measures on the
+      // built park is a child her full radius round.
+      if (!world.isClear(x, z, world.kidRadius, world.kidHeight)) {
+        return `her walk to the stairs is blocked at (${x.toFixed(1)}, ${z.toFixed(1)}) by ${world.blockerAt(x, z, world.kidRadius, world.kidHeight)}`;
       }
     }
   }

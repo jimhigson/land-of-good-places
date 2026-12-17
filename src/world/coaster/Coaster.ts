@@ -450,12 +450,9 @@ export class Coaster implements GameSystem {
    * outside the station's own plot, whose ground is the station's already.
    */
   walkClaims(): Claim[] {
-    const pose = this.stationPose;
-    const stand = STALL_STANDS_BY_ID.get(this.boothId());
+    const legs = this.walkFromTheBooth();
     const plot = PARK_LAYOUT.entries.get(CRUISER_STATION_PLOT_ID);
-    if (!pose || !stand) return [];
-    const foot = stairFoot(pose);
-    const legs = [stand, ...roundTheBooth(stand, foot, this.booth()), foot];
+    if (!legs) return [];
     const outside = (x: number, z: number): boolean =>
       !plot || Math.hypot(x - plot.x, z - plot.z) > STATION_PLOT_RADIUS + PLAYER_RADIUS;
     const claims: Claim[] = [];
@@ -477,6 +474,20 @@ export class Coaster implements GameSystem {
       }
     }
     return claims;
+  }
+
+  /**
+   * **Her walk on the ground from the booth's stand spot to the foot of the
+   * stairs** — the stand, the corners she rounds the booth by, the foot: the
+   * walk {@link requestBoard} makes from wherever she pressed (`roundTheBooth`),
+   * asked from where she is invited to stand. Null with no station.
+   */
+  walkFromTheBooth(): { x: number; z: number }[] | null {
+    const pose = this.stationPose;
+    const stand = STALL_STANDS_BY_ID.get(this.boothId());
+    if (!pose || !stand) return null;
+    const foot = stairFoot(pose);
+    return [{ x: stand.x, z: stand.z }, ...roundTheBooth(stand, foot, this.booth()), { x: foot.x, z: foot.z }];
   }
 
   /** The station's base: the rail's flat height at the stop, less the deck's. */

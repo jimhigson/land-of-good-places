@@ -30,15 +30,16 @@ interface Point {
   readonly z: number;
 }
 
-/** The column a leg is sampled with: the station planner's, 60% of her radius. */
-const LEG_PAD = PLAYER_RADIUS * 0.6;
 /**
- * How far outside the booth's box she rounds its corners: her radius clear of
- * the ground its walls claim (`boothClaims`, {@link BoothBox.wallHalfThickness}
- * past the box), and a little — so her walk, claimed as walkable ground the
- * width of her (`Coaster.walkClaims`), never overlaps the booth's own claim.
+ * How close to the booth's box a leg may pass: her whole radius clear of the
+ * ground its walls claim (`boothClaims`, {@link BoothBox.wallHalfThickness}
+ * past the box), and a little — so her walk, claimed as walkable ground her
+ * width (`Coaster.walkClaims`), never overlaps the booth's own claim, and the
+ * booth's walls never touch her.
  */
-const CORNER_CLEARANCE = PLAYER_RADIUS + 0.3 + 0.1;
+const legPad = (box: BoothBox): number => PLAYER_RADIUS + box.wallHalfThickness + 0.05;
+/** How far outside the booth's box she rounds its corners: a little wider than {@link legPad}. */
+const cornerClearance = (box: BoothBox): number => legPad(box) + 0.05;
 const LEG_STEP = 0.1;
 
 /**
@@ -57,6 +58,8 @@ export function roundTheBooth(from: Point, to: Point, booth: BoothAt): Point[] {
   };
   const world = (p: Point): Point => ({ x: booth.x + p.x * cos + p.z * sin, z: booth.z - p.x * sin + p.z * cos });
   const { halfWidth, front, back } = booth.box;
+  const LEG_PAD = legPad(booth.box);
+  const CORNER_CLEARANCE = cornerClearance(booth.box);
   const hits = (a: Point, b: Point): boolean => {
     const samples = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / LEG_STEP));
     for (let i = 0; i <= samples; i += 1) {

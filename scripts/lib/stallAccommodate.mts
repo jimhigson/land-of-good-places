@@ -237,18 +237,21 @@ export async function stallAccommodate(
       };
     }
 
-    // The six mini-game booths are the ones that move; `facePaint` and `keychain`
-    // are built from world coordinates in too many places and answer "no" by
-    // design, which clause 5 below covers.
+    // The mini-game booths are the ones that move; `facePaint` and `keychain`
+    // are built from world coordinates in too many places, and the Sky
+    // Cruiser's ticket booth has its station planned round it and her walk to
+    // the stairs claimed from it (`MiniGameStalls.boothPlacement`) — all three
+    // answer "no" by design, which clause 5 below covers.
     //
-    // **Every one of the six is asked, not just the first that says yes.** The
+    // **Every movable one is asked, not just the first that says yes.** The
     // first cut stopped at the first booth that moved, which meant the ferris
     // kiosk — the one booth placed by relation to the wheel rather than on a plot
     // of its own, and so the one whose spur end is found by a different route —
-    // was never exercised at all. Asking all six also reaches the branch where a
+    // was never exercised at all. Asking them all also reaches the branch where a
     // booth tries every ring and refuses, which is the one place a booth could be
     // left with its mesh and its colliders apart.
-    const movableIds = Object.keys(STALL_PLACEMENTS).filter((id) => id !== 'facePaint' && id !== 'keychain');
+    const FIXED = ['facePaint', 'keychain', 'skyCruiser'];
+    const movableIds = Object.keys(STALL_PLACEMENTS).filter((id) => !FIXED.includes(id));
 
     let proved = false;
     let movedCount = 0;
@@ -411,9 +414,9 @@ export async function stallAccommodate(
         '\n',
     );
 
-    // ------------------------------------------- clause 5: the two that say no
+    // ----------------------------------------- clause 5: the three that say no
 
-    for (const id of ['facePaint', 'keychain']) {
+    for (const id of FIXED) {
       const mine = wallClaimsOf(id);
       if (mine.length !== 4) {
         fail(`'${id}': the registry holds ${mine.length} wall claims where it is drawn, not 4`);

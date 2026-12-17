@@ -5245,9 +5245,40 @@ const skyCruiserBoardsFromItsStation: Invariant = (facts) => {
       complaints.push(`her first step onto the station's stairs at ${fmt([tread.x, tread.z])} is ${step.toFixed(2)} m, over her ${BUILDING_STEP_UP} m step`);
     }
   }
+  // Her walk from the booth's counter to the foot of the stairs, on the
+  // ground, through the park as built: no solid on it, a child wide. The walk
+  // the ride itself makes (`Coaster.walkFromTheBooth`, round the booth); the
+  // solids are the finished park's, scenery planted after the ride included —
+  // what a station's planner cannot see and the walk's walkable claim
+  // (`Coaster.walkClaims`) exists to keep off.
+  const walk = coaster.walkFromTheBooth() ?? [];
+  let walkSamples = 0;
+  const walkBlocked: string[] = [];
+  for (let i = 1; i < walk.length; i += 1) {
+    const a = walk[i - 1]!;
+    const b = walk[i]!;
+    const samples = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 0.1));
+    for (let k = 0; k <= samples; k += 1) {
+      const x = a.x + ((b.x - a.x) * k) / samples;
+      const z = a.z + ((b.z - a.z) * k) / samples;
+      // The last few samples are her stepping onto the stairs: the station's own.
+      if (i === walk.length - 1 && Math.hypot(walk[i]!.x - x, walk[i]!.z - z) < PLAYER_RADIUS) continue;
+      walkSamples += 1;
+      const blockers = facts.world.physics.groundBlockers(x, z, PLAYER_RADIUS, KID_HEIGHT);
+      if ((!blockers || blockers.length > 0) && walkBlocked.length < 3) {
+        const names = blockers ? blockers.map((c) => facts.world.physics.infoOf(c)?.what ?? 'an unnamed solid') : ['no ground'];
+        walkBlocked.push(`${fmt([x, z])} (${names.join(', ')})`);
+      }
+    }
+  }
+  if (walk.length < 2) complaints.push('the Sky Cruiser has no walk from its booth to its stairs');
+  if (walkBlocked.length > 0) {
+    complaints.push(`her walk from the Sky Cruiser's booth to its stairs is blocked at ${walkBlocked.join('; ')}`);
+  }
   process.stderr.write(
     `  skyCruiserBoardsFromItsStation: seed ${facts.seed}, station ${fmt([middle.x, middle.z])}, ` +
-      `deck level within ${worstLevel.toFixed(3)} m, first step ${treadTop === null ? 'none' : (treadTop - ground).toFixed(2)} m\n`,
+      `deck level within ${worstLevel.toFixed(3)} m, first step ${treadTop === null ? 'none' : (treadTop - ground).toFixed(2)} m, ` +
+      `walk from the booth ${walk.length - 1} leg(s), ${walkSamples} samples, ${walkBlocked.length === 0 ? 'clear' : 'BLOCKED'}\n`,
   );
   return complaints;
 };
