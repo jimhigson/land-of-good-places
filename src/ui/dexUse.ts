@@ -71,7 +71,7 @@ export function dexUses(id: string, state: GameState): DexUse[] {
     );
   }
 
-  if (held) uses.push({ label: 'Put it down', run: () => gameStore.setCarried(null) });
+  if (held) uses.push({ label: 'Put on shelf', run: () => gameStore.setCarried(null) });
   else if (newest.carryable && slot === null) {
     uses.push({ label: 'Hold it', run: () => gameStore.setCarried(newest.uid) });
   }

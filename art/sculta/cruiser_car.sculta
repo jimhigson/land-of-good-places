@@ -1,0 +1,81 @@
+# The Sky Cruiser's car, in Sculta-Pipe (sculta-3d 0.4.7).
+#
+# Jim, 17 Dec 2026: "remodel the roller coaster car for the sky cruiser -
+# this time, use sculta, not blender".
+#
+# Not run on its own. `scripts/build-cruiser-car.mts` writes
+# `cruiser_car_constants.sculta` from the game's own numbers, puts it in front
+# of this file and runs:
+#
+#   pnpm dlx sculta-3d@0.4.7 eval --strict --scene --out src/art/assets/cruiserCar.glb
+#
+# Every number a rider, the track or the clearance checks care about (the car's
+# size, the seat rows, the seat top, the rails, the colours) comes from that
+# file. The numbers here are only the car's own looks.
+#
+# Sculta is Z-up. This file is written with the car's front along +Y, then each
+# part is turned half a turn at the end so the front lands on -Y, which the
+# .glb export (Y-up, [x, z, -y]) turns into the game's +Z forward.
+
+# ---- the car's own proportions -------------------------------------------
+WALL = 0.1          # tub wall and floor thickness
+BOTTOM = 0.1        # underside of the tub, above the track centre line
+FLOOR_TOP = BOTTOM + WALL
+TW = CAR_W - 0.06   # the tub; its rim and bumper stand out to CAR_W
+TL = CAR_L - 0.06   # the tub; its bumper stands out to CAR_L
+FRONT_R = 0.62      # plan corner radius at the front: a rounded nose
+BACK_R = 0.3        # and at the back
+N = 8               # segments per plan corner
+RIM_R = 0.075       # the padded rim round the top
+
+# ---- the plan: a rounded front and a squarer back, inset by d -------------
+def corner(cx, cy, r, a0, d) = [(cx + (r - d) * cos((a0 + 90 * i / N) * pi / 180), cy + (r - d) * sin((a0 + 90 * i / N) * pi / 180)) for i in range(N + 1)]
+def plan(d) = corner(TW / 2 - FRONT_R, TL / 2 - FRONT_R, FRONT_R, 0, d) + corner(-TW / 2 + FRONT_R, TL / 2 - FRONT_R, FRONT_R, 90, d) + corner(-TW / 2 + BACK_R, -TL / 2 + BACK_R, BACK_R, 180, d) + corner(TW / 2 - BACK_R, -TL / 2 + BACK_R, BACK_R, 270, d)
+
+# ---- the tub, with a little deck over the nose ----------------------------
+_tub = extrude2d(plan(0), BOTTOM, CAR_H)
+  | bevel(bottom_rim, 0.06, segs=2)
+  | shell(WALL, open_top=true)
+DECK_FROM = 0.72
+_deck = extrude2d(plan(WALL / 2), CAR_H - 0.1, CAR_H) | intersect(box(2, 1, 1, at=(0, DECK_FROM + 0.5, 0.5)))
+
+# ---- lemon trim: the rim, a bumper round the nose, a star on each side -----
+_rim = sweep([(RIM_R * cos(2 * pi * i / 12), RIM_R * sin(2 * pi * i / 12)) for i in range(12)], [(x, y, CAR_H) for (x, y) in plan(WALL / 2)], closed=true)
+BUMP_R = 0.065      # across: inside the wall, so it never shows in the tub
+BUMP_TALL = 0.1     # up and down
+BUMP_OUT = (CAR_W - TW) / 2  # how far it stands proud of the tub: out to CAR_W and CAR_L
+BUMP_Z = 0.36
+_bd = BUMP_R - BUMP_OUT
+_bx = TW / 2 - _bd
+_by = TL / 2 - FRONT_R - 0.3
+_bpath = [(x, y, BUMP_Z) for (x, y) in corner(TW / 2 - FRONT_R, TL / 2 - FRONT_R, FRONT_R, 0, _bd) + corner(-TW / 2 + FRONT_R, TL / 2 - FRONT_R, FRONT_R, 90, _bd)]
+_bumper = sweep([(BUMP_R * cos(2 * pi * i / 16), BUMP_TALL * sin(2 * pi * i / 16)) for i in range(16)], [(_bx, _by, BUMP_Z)] + _bpath + [(-_bx, _by, BUMP_Z)])
+  | add(sphere(1, segs=16, rings=8) | scale(BUMP_R, BUMP_R, BUMP_TALL), at=[(_bx, _by, BUMP_Z), (-_bx, _by, BUMP_Z)])
+_star2d = [((0.1225 + 0.0475 * cos(i * pi)) * cos(i * pi / 5), (0.1225 + 0.0475 * cos(i * pi)) * sin(i * pi / 5)) for i in range(10)]
+_star = extrude2d(_star2d, -0.02, 0.02) | bevel(top_rim, 0.012, segs=1) | rot(0, -90, 0)
+_stars = [_star | move(TW / 2 + 0.005, -0.25, 0.42), _star | mirror(x) | move(-TW / 2 - 0.005, -0.25, 0.42)]
+
+# ---- two rows of padded seats, the cushion tops at SEAT_TOP ---------------
+SEAT_W = TW - 2 * WALL - 0.08
+BACK_TOP = 1.0
+# The back row's backrest stands in the rear wall, its back face well inside the
+# wall's outer face: flush, the two would fight for the same pixels, and the
+# seats' outline would draw a line on the back of the car.
+BACK_T = 0.14
+def cushion(row) = box(SEAT_W, 0.5, SEAT_TOP - FLOOR_TOP + 0.02, at=(0, row + 0.05, (SEAT_TOP + FLOOR_TOP - 0.02) / 2)) | bevel(vertical, 0.08, segs=2) | bevel(top_rim, 0.07, segs=3)
+def back(row) = box(SEAT_W - 0.2, BACK_T, BACK_TOP - FLOOR_TOP + 0.02, at=(0, row - 0.19 - BACK_T / 2, (BACK_TOP + FLOOR_TOP - 0.02) / 2)) | bevel(vertical, 0.05, segs=2) | bevel(top_rim, 0.046, segs=4)
+_seats = [cushion(ROW_FRONT), back(ROW_FRONT), cushion(ROW_BACK), back(ROW_BACK)]
+
+# ---- four toy wheels, outboard of the rails -------------------------------
+WHEEL_R = 0.13
+WHEEL_T = 0.1
+WHEEL_GAP = 0.02    # clear of the rail's outer side
+_wx = RAIL_GAUGE / 2 + RAIL_R + WHEEL_GAP + WHEEL_T / 2
+_wheel = cyl(WHEEL_R, WHEEL_T, segs=20, axis=x)
+_wheels = [_wheel | move(sx * _wx, sy * 0.72, BOTTOM) for (sx, sy) in [(1, 1), (-1, 1), (1, -1), (-1, -1)]]
+
+# ---- the parts the game loads, by name, front turned to -Y ----------------
+tub = _tub | add(_deck) | rot(0, 0, 180) | mat("tub", color=PINK)
+trim = union([_rim, _bumper] + _stars) | rot(0, 0, 180) | mat("trim", color=LEMON)
+seats = union(_seats) | rot(0, 0, 180) | mat("seats", color=MINT)
+wheels = union(_wheels) | rot(0, 0, 180) | mat("wheels", color=INK)

@@ -16,6 +16,7 @@ import { TrainTrip } from './activities/trainTrip';
 import { CruiserTrip } from './activities/cruiserTrip';
 import { ChatToPlayer } from './activities/chatToPlayer';
 import { FacePaintVisit } from './activities/facePaintVisit';
+import { BallPitPlay } from './activities/ballPitPlay';
 // Chatting: the budget is handed to every driver by `NpcSystem`; the state
 // machine itself lives in `activities/chatToPlayer.ts`.
 import type { ChatBudget } from './chatActivity';
@@ -130,6 +131,8 @@ export interface WanderOptions {
   readonly cruiserBudget?: ActivityBudget;
   /** Shared across every child, so standing still draws one or two chatters, not a mob. */
   readonly chatBudget?: ChatBudget;
+  /** Shared across every child, so the ball pit has a few children playing in it, not the park. */
+  readonly ballPitBudget?: ActivityBudget;
   /**
    * This child rides in on the cat bus and is not to be steered until they are
    * off it. Eleven of the park's own children start life aboard — see
@@ -158,6 +161,7 @@ export class WanderDriver implements CharacterDriver, ActivityHost {
   private readonly bus: BusArrival;
   private readonly chat: ChatToPlayer;
   private readonly paint: FacePaintVisit;
+  private readonly ballPit: BallPitPlay;
 
   /** Where this child is going, and the route there. The one owner. */
   private readonly journey: Journey;
@@ -214,6 +218,8 @@ export class WanderDriver implements CharacterDriver, ActivityHost {
     this.paint = new FacePaintVisit(this.rng, startNode?.x ?? 0, startNode?.z ?? 0);
     // Stagger the first chat roll too, so nobody is eligible in the opening seconds.
     this.chat = new ChatToPlayer(this.rng, options.chatBudget);
+    // Draws nothing from the stream until she is standing near the pit.
+    this.ballPit = new BallPitPlay(options.ballPitBudget);
 
     // The order the frame is offered in. Unchanged from the chain of `if`s
     // this replaced — the climb pre-empts everything (see `ActivityHold`), then
@@ -222,7 +228,12 @@ export class WanderDriver implements CharacterDriver, ActivityHost {
     // park yet, and every other activity here assumes a child who is standing
     // in it. Being ahead of the climb is not a priority judgement so much as
     // the observation that you cannot climb a tree from a moving vehicle.
-    this.activities = [this.bus, this.climb, this.chat, this.train, this.cruiser, this.paint];
+    //
+    // The ball pit goes ahead of the paint stall because the visit is the one
+    // activity that starts without asking `othersBusy`: behind it, a child
+    // mid-kick could be walked off to the stall with her place in the pit
+    // still held.
+    this.activities = [this.bus, this.climb, this.chat, this.train, this.ballPit, this.cruiser, this.paint];
   }
 
   /** What this child is walking to, by name — for debugging and for checks. */

@@ -727,54 +727,81 @@ export function nameLabelTexture(name: string, accent: number = PALETTE.markerPi
   return texture;
 }
 
-/** Canvas the welcome-sign plaque text is painted at (see {@link welcomeSignTexture}). */
-export const WELCOME_SIGN_CANVAS_WIDTH = 1024;
-export const WELCOME_SIGN_CANVAS_HEIGHT = 380;
+/**
+ * **The park's painted-sign lettering, at `px` pixels** — the one owner of
+ * the face. The gate arch paints LAND OF GOOD PLACES in it
+ * (`art/models/gateArch.ts`), and the welcome sign just inside the gate
+ * paints its greeting in it ({@link welcomeSignTexture}), so the two boards a
+ * child reads walking in are lettered by the same hand. Jim, 16 December
+ * 2026: *"The "welcome to the land of good places" sign should use the same
+ * font as the arch over the gates."* It used to be a serif of its own.
+ *
+ * System fonts only, no webfont to fetch (ART_DIRECTION's "no external
+ * assets").
+ */
+export function paintedSignFont(px: number): string {
+  return `900 ${px}px "Trebuchet MS", "Segoe UI Semibold", "Segoe UI", sans-serif`;
+}
+
+/**
+ * Canvas pixels per metre of the welcome sign's board — the density its old
+ * plaque was painted at (1024 px across 3.9 m), so the words are as crisp as
+ * they were.
+ */
+const WELCOME_SIGN_PX_PER_METRE = 1024 / 3.9;
+/** Bare wood left round the cream panel, in metres: the old mount's inset. */
+export const WELCOME_SIGN_WOOD_MARGIN = 0.15;
 /** Font size the welcome text is painted at inside that canvas. */
 export const WELCOME_SIGN_FONT_PX = 96;
 
 /**
- * The welcome sign's own painted plaque — see this file's own note above on
- * why this one board is allowed words when the rest of the park's signage is
- * DOM text.
+ * The welcome sign's painted face — see this file's own note above on why
+ * this one board is allowed words when the rest of the park's signage is DOM
+ * text.
  *
- * A serif face, deliberately: every other painted or DOM label in the game
- * uses `--lgp-font` (Baloo 2 / Nunito, the game's rounded playground voice),
- * and this is the one place asked to read like an actual carved or lettered
- * sign rather than another UI chip — Georgia/Times as a plain CSS `serif`
- * fallback stack, no webfont to fetch (ART_DIRECTION's "no external assets").
+ * **The whole face of the board, in one texture:** a frame of bare wood, the
+ * cream panel, its pink band and the words, painted together and worn by the
+ * board's own front and back faces. It used to be three surfaces stacked a
+ * few centimetres apart (board → cream mount → text plane), and they
+ * z-fought. Jim, 16 December 2026: *"maybe just one texture instead of trying
+ * to layer surfaces on top of each other."* So `boardWidth` and `boardHeight`
+ * are the board's, in metres, and the canvas takes their aspect.
  *
- * Cached by text alone: the greeting is a fixed string, so — like
- * {@link signTexture} before it — every caller shares one canvas and one GPU
- * upload rather than each rebuilding its own.
+ * Cached by text and size: the greeting is a fixed string, so every caller
+ * shares one canvas and one GPU upload rather than each rebuilding its own.
  */
-export function welcomeSignTexture(text: string): CanvasTexture {
-  return cached(`welcomeSign:${text}`, () => {
-    const width = WELCOME_SIGN_CANVAS_WIDTH;
-    const height = WELCOME_SIGN_CANVAS_HEIGHT;
+export function welcomeSignTexture(text: string, boardWidth: number, boardHeight: number): CanvasTexture {
+  return cached(`welcomeSign:${text}:${boardWidth}x${boardHeight}`, () => {
+    const width = Math.round(boardWidth * WELCOME_SIGN_PX_PER_METRE);
+    const height = Math.round(boardHeight * WELCOME_SIGN_PX_PER_METRE);
     const canvas = document.createElement('canvas');
     canvas.width = width;
     canvas.height = height;
     const ctx = canvas.getContext('2d');
     if (!ctx) throw new Error('2D canvas context unavailable');
 
-    // A cream plaque face, bordered like the hotel's picture mounts
+    // The board's own wood, showing round the panel.
+    ctx.fillStyle = hexToCss(PALETTE.woodLight);
+    ctx.fillRect(0, 0, width, height);
+
+    // The cream panel, bordered like the hotel's picture mounts
     // (`world/hotel/dressing.ts`) so it reads as one deliberate object rather
     // than a sticker.
+    const margin = Math.round(WELCOME_SIGN_WOOD_MARGIN * WELCOME_SIGN_PX_PER_METRE);
     ctx.fillStyle = hexToCss(PALETTE.signBoard);
-    roundedRect(ctx, 0, 0, width, height, 30);
-    ctx.fill();
+    ctx.fillRect(margin, margin, width - 2 * margin, height - 2 * margin);
 
+    const band = margin + 38;
     ctx.strokeStyle = hexToCss(PALETTE.markerPink);
     ctx.lineWidth = 14;
-    roundedRect(ctx, 12, 12, width - 24, height - 24, 24);
+    roundedRect(ctx, band, band, width - 2 * band, height - 2 * band, 24);
     ctx.stroke();
 
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = hexToCss(PALETTE.ink);
 
-    const maxTextWidth = width - 160;
+    const maxTextWidth = width - 2 * (band + 68);
     const lines = wrapCanvasText(ctx, text, maxTextWidth, WELCOME_SIGN_FONT_PX);
     const lineHeight = WELCOME_SIGN_FONT_PX * 1.16;
     const startY = height / 2 - ((lines.length - 1) * lineHeight) / 2;
@@ -790,8 +817,9 @@ export function welcomeSignTexture(text: string): CanvasTexture {
 }
 
 /**
- * Greedy word-wrap for a canvas string: sets `ctx.font` to the serif welcome
- * face at `fontPx`, then packs words onto lines no wider than `maxWidth`.
+ * Greedy word-wrap for a canvas string: sets `ctx.font` to
+ * {@link paintedSignFont} at `fontPx`, then packs words onto lines no wider
+ * than `maxWidth`.
  * Never shrinks the font to fit — the TEXT RULE forbids that — only breaks
  * the line, same as `fillText`'s own max-width argument does for a single
  * line in {@link signTexture}.
@@ -802,7 +830,7 @@ function wrapCanvasText(
   maxWidth: number,
   fontPx: number,
 ): string[] {
-  ctx.font = `700 ${fontPx}px Georgia, "Times New Roman", serif`;
+  ctx.font = paintedSignFont(fontPx);
   const words = text.split(' ');
   const lines: string[] = [];
   let current = '';

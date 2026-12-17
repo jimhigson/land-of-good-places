@@ -1,4 +1,5 @@
-import { Vector3, type Camera } from 'three';
+import { Vector3, type Camera, type Object3D } from 'three';
+import { PLAYER_RADIUS } from '../core/constants';
 import { isTouchDevice } from '../core/device';
 import type { FrameContext, GameSystem } from '../core/types';
 import type { Selection } from '../world/Selection';
@@ -44,6 +45,18 @@ import type { LabelIdentity, LabelView, ManagedLabel, ScreenRect } from './Label
  * `ui/LabelManager.ts`) instead of sitting on top of the answer. Their item is
  * the selected zone's id, so the reptile's "peep!" over the same exhibit is
  * the same item.
+ *
+ * ### Never over her (17 December 2026)
+ *
+ * Jim: *"we also need a new rule that the hints/buttons can't overlap the
+ * playable. "Kick balls" often does."* GAME_DESIGN.md's PLAYER RULE. The kick's
+ * chip floats over the balls at her feet, so from the park's camera it sat
+ * square on her. So {@link place}, the one thing that puts a chip anywhere,
+ * finishes every frame by measuring her on screen and, if the row would come
+ * within {@link PLAYER_CLEARANCE_PX} of her, moving it to whichever side of her
+ * is nearest — above, below, left or right — keeping to the side it is already
+ * on unless another is much nearer. Every chip goes through here, so it holds
+ * for every chip.
  */
 
 /** How high above the item the chips float, as a floor and a ceiling in metres. */
@@ -55,6 +68,30 @@ const EDGE_MARGIN = 14;
 
 /** Keys the chips name, in order. The first is the ordinary interact key. */
 const ACTION_KEYS = ['E', 'F', 'R'] as const;
+
+/** Clear air kept between the chips and her, in CSS pixels — the PLAYER RULE. */
+export const PLAYER_CLEARANCE_PX = 8;
+
+/**
+ * How much further, in CSS pixels, a chip will sit to stay on the side of her
+ * it is already on — so a chip just level with her middle does not hop from one
+ * side of her to the other as she walks.
+ */
+const SIDE_STICKINESS_PX = 40;
+
+/** The sides of her a chip can be moved to. */
+const SIDES = ['above', 'below', 'left', 'right'] as const;
+export type Side = (typeof SIDES)[number];
+
+/**
+ * The character the chips must never cover. `Player` is one: her root sits at
+ * her feet, its local +Y is her up, and its units are metres.
+ */
+export interface ChipAvoids {
+  readonly group: Object3D;
+  /** How tall she is right now, hat and all, in metres. */
+  readonly topHeight: number;
+}
 
 export class ActionChips implements GameSystem, ManagedLabel {
   readonly name = 'actionChips';
@@ -80,10 +117,17 @@ export class ActionChips implements GameSystem, ManagedLabel {
    */
   private rowWidth = 0;
   private rowHeight = 0;
+  /** Her on-screen rectangle this frame, CSS px — what the chips keep clear of. */
+  private readonly her: ScreenRect = { left: 0, top: 0, right: 0, bottom: 0 };
+  /** The side of her the row was moved to last frame, or null when it was not moved. */
+  private side: Side | null = null;
+  private readonly corner = new Vector3();
+  private readonly spot = { x: 0, y: 0 };
 
   private readonly selection: Selection;
   private readonly activeCamera: () => Camera;
   private readonly riding: () => boolean;
+  private readonly player: ChipAvoids;
 
   constructor(
     container: HTMLElement,
@@ -92,10 +136,13 @@ export class ActionChips implements GameSystem, ManagedLabel {
     activeCamera: () => Camera,
     /** True while a ride owns the character — see {@link place}. */
     riding: () => boolean,
+    /** Her, whom no chip may cover — see {@link keepClearOfHer}. */
+    player: ChipAvoids,
   ) {
     this.selection = selection;
     this.activeCamera = activeCamera;
     this.riding = riding;
+    this.player = player;
     this.root = document.createElement('div');
     this.root.className = 'action-chips';
     this.root.dataset.show = 'false';
@@ -266,6 +313,18 @@ export class ActionChips implements GameSystem, ManagedLabel {
     x = clamp(x, halfRow + EDGE_MARGIN, width - halfRow - EDGE_MARGIN);
     y = clamp(y, rowHeight + EDGE_MARGIN, height - EDGE_MARGIN);
 
+    // And never over her — the PLAYER RULE, last, so it holds wherever the
+    // lines above put the row: over the item, at home, or pushed off an edge.
+    if (this.measureHer(width, height)) {
+      this.spot.x = x;
+      this.spot.y = y;
+      this.side = keepClearOfHer(this.spot, this.her, halfRow, rowHeight, width, height, this.side);
+      x = this.spot.x;
+      y = this.spot.y;
+    } else {
+      this.side = null;
+    }
+
     this.root.style.transform = `translate(-50%, -100%) translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
     // The rectangle the row occupies — the `translate(-50%, -100%)` above,
     // spelled out — which is what the label manager judges overlap by.
@@ -275,6 +334,103 @@ export class ActionChips implements GameSystem, ManagedLabel {
     this.laidOut.bottom = y;
     return true;
   }
+
+  /**
+   * Her rectangle on screen, into {@link her}: a box round her from her feet
+   * to the top of her head (hat and all), {@link PLAYER_RADIUS} to each side,
+   * turned and placed as she is, its corners projected through the camera the
+   * frame is drawn with. `false` when there is nothing to keep clear of — she
+   * is not drawn (a first-person seat hides her), or part of her is behind the
+   * camera, where a projection means nothing.
+   */
+  private measureHer(width: number, height: number): boolean {
+    const group = this.player.group;
+    if (!group.visible) return false;
+    group.updateWorldMatrix(true, false);
+    const camera = this.activeCamera();
+    const radius = PLAYER_RADIUS;
+    const top = this.player.topHeight;
+    const her = this.her;
+    her.left = Infinity;
+    her.top = Infinity;
+    her.right = -Infinity;
+    her.bottom = -Infinity;
+    for (let i = 0; i < 8; i += 1) {
+      this.corner
+        .set(i & 1 ? radius : -radius, i & 2 ? top : 0, i & 4 ? radius : -radius)
+        .applyMatrix4(group.matrixWorld)
+        .project(camera);
+      if (!(this.corner.z >= -1 && this.corner.z <= 1)) return false;
+      const px = (this.corner.x * 0.5 + 0.5) * width;
+      const py = (1 - (this.corner.y * 0.5 + 0.5)) * height;
+      her.left = Math.min(her.left, px);
+      her.right = Math.max(her.right, px);
+      her.top = Math.min(her.top, py);
+      her.bottom = Math.max(her.bottom, py);
+    }
+    return true;
+  }
+}
+
+/**
+ * **The PLAYER RULE: a chip never covers her.** Given the row hung from `spot`
+ * by its bottom middle (as {@link ActionChips} hangs it), moves `spot` so the
+ * row is at least {@link PLAYER_CLEARANCE_PX} clear of `her` — to whichever
+ * side of her is the shortest move, preferring the side it was on last frame
+ * by {@link SIDE_STICKINESS_PX}, and kept {@link EDGE_MARGIN} inside the
+ * screen. Returns the side used, or `null` when the row was already clear.
+ *
+ * If she fills so much of the screen that no side of her has room, the row
+ * goes where it covers the least of her — the best that screen allows.
+ */
+export function keepClearOfHer(
+  spot: { x: number; y: number },
+  her: Readonly<ScreenRect>,
+  halfRow: number,
+  rowHeight: number,
+  width: number,
+  height: number,
+  previous: Side | null,
+): Side | null {
+  const margin = PLAYER_CLEARANCE_PX;
+  if (overlapArea(spot.x, spot.y, her, halfRow, rowHeight, margin) === 0) return null;
+
+  let best: Side | null = null;
+  let bestX = spot.x;
+  let bestY = spot.y;
+  let bestCost = Infinity;
+  for (const side of SIDES) {
+    let x = spot.x;
+    let y = spot.y;
+    // A pixel past the margin, so rounding cannot leave it just touching.
+    if (side === 'above') y = her.top - margin - 1;
+    else if (side === 'below') y = her.bottom + margin + 1 + rowHeight;
+    else if (side === 'left') x = her.left - margin - 1 - halfRow;
+    else x = her.right + margin + 1 + halfRow;
+    x = clamp(x, halfRow + EDGE_MARGIN, width - halfRow - EDGE_MARGIN);
+    y = clamp(y, rowHeight + EDGE_MARGIN, height - EDGE_MARGIN);
+    // Clear of her beats any distance; among the clear, the shortest move,
+    // with the side it is already on given its head start.
+    const covered = overlapArea(x, y, her, halfRow, rowHeight, margin);
+    const moved = Math.hypot(x - spot.x, y - spot.y); // flat-ok: screen pixels, not the world — y is down the screen
+    const cost = covered * 1e6 + moved - (side === previous ? SIDE_STICKINESS_PX : 0);
+    if (cost < bestCost) {
+      bestCost = cost;
+      best = side;
+      bestX = x;
+      bestY = y;
+    }
+  }
+  spot.x = bestX;
+  spot.y = bestY;
+  return best;
+}
+
+/** Square pixels of `her`, grown by `margin`, under the row hung from (x, y). */
+function overlapArea(x: number, y: number, her: Readonly<ScreenRect>, halfRow: number, rowHeight: number, margin: number): number {
+  const across = Math.min(x + halfRow, her.right + margin) - Math.max(x - halfRow, her.left - margin);
+  const down = Math.min(y, her.bottom + margin) - Math.max(y - rowHeight, her.top - margin);
+  return across > 0 && down > 0 ? across * down : 0;
 }
 
 function escapeHtml(text: string): string {

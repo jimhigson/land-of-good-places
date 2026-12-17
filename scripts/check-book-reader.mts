@@ -352,6 +352,44 @@ async function readerState(page: Page): Promise<{ open: boolean; bookId: string 
 }
 
 /** The celebrations showing now, by their accessible names. */
+/**
+ * **Whatever she just collected, sent home.** Every collect opens the
+ * Cute-o-dex with the new thing big over it, and it stays there until a press
+ * (Jim, 16 Dec 2026; `ui/DexReveal.ts`) — a book read to the end is one. Each
+ * is pressed away the way a child would, a click anywhere on it, and its
+ * name is kept, in order, so a section can say which one it expected. Done
+ * when nothing has been waiting for `settleMs`; gives up after `limitMs`.
+ */
+async function sendRevealsHome(page: Page, settleMs = 1500, limitMs = 60_000): Promise<string[]> {
+  const shown: string[] = [];
+  const deadline = Date.now() + limitMs;
+  let quietSince = Date.now();
+  while (Date.now() - quietSince < settleMs && Date.now() < deadline) {
+    const state = await page.evaluate(() => {
+      const dex = (window as unknown as { game: any }).game.cuteODex;
+      return {
+        phase: document.querySelector<HTMLElement>('.dex-reveal')?.dataset.phase ?? 'missing',
+        name: document.querySelector('.dex-reveal-name')?.textContent ?? '',
+        waiting: (dex.reveals?.length ?? 0) > 0,
+      };
+    });
+    if (state.phase === 'big') {
+      shown.push(state.name);
+      // `DexReveal`'s ARM_SECONDS: a press sooner than this is ignored.
+      await page.waitForTimeout(700);
+      await page.click('.dex-reveal');
+      await page.waitForFunction(() => document.querySelector<HTMLElement>('.dex-reveal')?.dataset.phase === 'off', undefined, {
+        timeout: 20_000,
+      });
+      quietSince = Date.now();
+      continue;
+    }
+    if (state.phase === 'fly' || state.waiting) quietSince = Date.now();
+    await page.waitForTimeout(100);
+  }
+  return shown;
+}
+
 async function openPrizes(page: Page): Promise<string[]> {
   return page.evaluate(() =>
     [...document.querySelectorAll('.dexprize[data-open="true"]')].map((prize) => prize.getAttribute('aria-label') ?? '?'),
@@ -1532,6 +1570,14 @@ try {
   await page.screenshot({ path: `${SHOTS}/${READ_THROUGH}-the-end.png` });
   await page.click('.book-close');
   await page.waitForFunction(() => !(window as unknown as { game: any }).game.bookReader.isOpen, undefined, { timeout: 10_000 });
+  // Its bookmark is a collect: the Cute-o-dex opens with it big, and waits for a press.
+  const readThroughTitle = BOOKS.find((book) => book.id === READ_THROUGH)?.title ?? READ_THROUGH;
+  const shownOff = await sendRevealsHome(page);
+  assert(
+    shownOff.includes(readThroughTitle),
+    'closing it shows its bookmark off in the Cute-o-dex, big, until a press',
+    `shown off: ${JSON.stringify(shownOff)}`,
+  );
   await page.evaluate(() => (window as unknown as { game: any }).game.cuteODex.openBook());
   const bookmark = `.dex-cubby[data-book="${READ_THROUGH}"]`;
   const found = await page.waitForSelector(bookmark, { timeout: 10_000 }).then(() => true).catch(() => false);
@@ -1608,9 +1654,13 @@ try {
     const { gameStore } = await import('/src/state/index.ts');
     const { dexEntries } = await import('/src/ui/CuteODex.ts');
     const entries = dexEntries() as { id: string; name: string; category: string }[];
-    for (const entry of entries) {
-      if (entry.id !== lastId) gameStore.collect(entry.id, entry.name, entry.category, 'shelf');
-    }
+    // Quietly: stocking the book for the check is not her finding 85 things,
+    // each of which would otherwise be shown off big in turn.
+    gameStore.quietly(() => {
+      for (const entry of entries) {
+        if (entry.id !== lastId) gameStore.collect(entry.id, entry.name, entry.category, 'shelf');
+      }
+    });
     await new Promise((resolve) => setTimeout(resolve, 50));
     const pill = (document.querySelector('.pill--dex') as HTMLElement | null)?.textContent ?? '';
     return { total: entries.length, pill, hasLast: entries.some((entry) => entry.id === lastId) };
@@ -1638,6 +1688,18 @@ try {
   );
   await page.screenshot({ path: `${SHOTS}/${LAST}-last-page-before-the-prize.png` });
   await page.click('.book-close');
+  await page.waitForTimeout(400);
+  await nextFrames(page);
+  // The last thing she needed is shown off first, and lands in its space;
+  // then the book bursts.
+  const lastTitle = BOOKS.find((book) => book.id === LAST)?.title ?? LAST;
+  const beforePrize = await openPrizes(page);
+  const lastShown = await sendRevealsHome(page);
+  assert(
+    beforePrize.length === 0 && lastShown.includes(lastTitle),
+    'closing the book shows the last bookmark off before any celebration',
+    `celebrations showing before it: ${JSON.stringify(beforePrize)}; shown off: ${JSON.stringify(lastShown)}`,
+  );
   await page.waitForTimeout(400);
   await nextFrames(page);
   const afterClose = await openPrizes(page);

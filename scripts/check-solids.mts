@@ -2852,6 +2852,15 @@ if (inPart('line')) {
    *   child's shove moves her no more than the shove.
    */
   console.log('\n13. THE TRAIN IS SOLID — she bumps it, stands on it, and is never inside it:');
+  // **Her waiting on a platform is off for this clause** (`world/platformWait.ts`, 17 Dec 2026). The clause
+  // asks the train's body; stood on a platform beside it standing, the wait takes her aboard before she
+  // reaches its side, and every case after is then asked of a child in her seat (CI on #939: 9 clauses
+  // red, the deepest "inside it" her own seat). In the game she meets the standing train on foot once she
+  // has got off it, when boarding is locked until it pulls out. The wait itself is clause 8's and
+  // check:exits' to ask.
+  const herWait = train.platformWait;
+  train.platformWait = null;
+  note("clause 13: her waiting on a platform is off for the clause — it asks the train's body, and the wait would seat her before she reached its side; clause 8 and check:exits ask the wait");
   // The proofs' breaks, each of one thing the clause is for.
   if (PROVE === 'ghost-train') {
     for (const c of trainColliders) c.setCollisionGroups(SLIDER_GROUPS);
@@ -4000,6 +4009,7 @@ if (inPart('line')) {
     awayWithHerLine();
   }
   note(`clause 13 walked her at the park's own train through Game's own wiring: ${trainColliders.length} moving solids, every one of them the train's own`);
+  train.platformWait = herWait;
 }
 
 console.log(failures ? `\n${failures} clause(s) FAILED.` : '\ncheck:solids OK');

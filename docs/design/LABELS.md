@@ -169,6 +169,24 @@ Every frame:
   owl's bubble was drawn on the wing, and, while she reads, the frames her
   bubble, the cushion's "Get up" chip, and both together were drawn — none of
   them may be zero.
+- **G** — no chip over her, the PLAYER RULE (Jim, 17 December 2026: *"the
+  hints/buttons can't overlap the playable. "Kick balls" often does."*): a
+  drawn chip row never covers her drawn meshes, which this check measures mesh
+  by mesh (each mesh's own box, projected) rather than by the one box
+  `ActionChips` keeps clear. Coverage is the frames a chip was moved off her,
+  with a floor of 30. `LABELS_MUTATE=player` stops `ActionChips` measuring her.
+  Measured 17 December 2026 on `fix/hints-clear-player` at `8bc57188` + this
+  check, seed 5, 390×844, 17 120 frames:
+
+  ```
+  (unmutated)            exit 0
+    PLAYER RULE: a drawn chip row checked against her drawn meshes on 5583
+    frames, moved off her on 2467 of them.
+  LABELS_MUTATE=player   exit 1
+    FAIL  G over her: 2244 occasion(s). First: the chip row at (70,409)–(338,457)
+          covers her drawn self at (169,390)–(243,477) by 73x48 px, frame 891 (plaza)
+    FAIL  E coverage: a chip was moved off her on only 0 frames
+  ```
 
 The chips are DOM and Node lays nothing out, so their row size in this check is
 a **layout model** (`chipRowModel`: words at the TEXT RULE minimum, padding,

@@ -1,5 +1,6 @@
-import { CylinderGeometry, Group, Mesh, type Material } from 'three';
+import { CylinderGeometry, Group, Mesh } from 'three';
 import { ART } from '../style/artPalette';
+import { GlassFade } from '../style/glassFade';
 import { addOutline, disposeTree, inkTint, solid, toonMaterial } from '../style/materials';
 import { TAU } from '../style/bridge';
 import type { AssetHandle } from '../style/asset';
@@ -417,21 +418,12 @@ export function createRipikaStatue(): RipikaStatueHandle {
   ripika.head.rotation.z = 0.07;
   ripika.head.rotation.y = -0.12;
 
-  // Collected once, at build time, rather than by traversing on every fade
-  // step. `setFade` is called every frame while the player is behind the
-  // statue, and walking 40 meshes each time to rediscover the same 40
-  // materials would be the one genuinely hot thing this file does.
-  //
-  // Every material here is this statue's own — `toonMaterial` returns a fresh
-  // one per call and the stone palette is not shared with the live mouse — so
-  // mutating them cannot reach anything else in the park.
-  const materials: Material[] = [];
-  root.traverse((node) => {
-    const mesh = node as Partial<Mesh>;
-    const material = mesh.material;
-    if (!material || Array.isArray(material)) return;
-    materials.push(material);
-  });
+  // Turned to glass by the same owner as the park's big buildings
+  // (`style/glassFade.ts`). Every material here is this statue's own —
+  // `toonMaterial` returns a fresh one per call and the stone palette is not
+  // shared with the live mouse — so thinning them cannot reach anything else
+  // in the park.
+  const glass = new GlassFade(root);
 
   return {
     root,
@@ -460,28 +452,13 @@ export function createRipikaStatue(): RipikaStatueHandle {
     update: (_dt: number, elapsed: number) => {
       turntable.rotation.y = (elapsed / STATUE_TURN_SECONDS) * TAU;
     },
-    setFade: (alpha: number) => {
-      const wantsTransparent = alpha < 1;
-      for (const material of materials) {
-        material.opacity = alpha;
-        if (material.transparent !== wantsTransparent) {
-          material.transparent = wantsTransparent;
-          // `depthWrite` goes with it. A translucent statue still writing depth
-          // occludes whatever is drawn after it — including the player it is
-          // getting out of the way for, which would defeat the entire point.
-          material.depthWrite = !wantsTransparent;
-          // Switching `transparent` changes the shader's defines, so three.js
-          // needs telling. Only on the edge, never per frame.
-          material.needsUpdate = true;
-        }
-      }
-      // `castShadow` is deliberately NOT touched. Two reasons, both learned by
-      // writing the wrong version first: the outline hulls are authored
-      // `castShadow = false` by `addOutline`, so a blanket restore would switch
-      // shadows ON for meshes that must never cast one; and a 19 m shadow
-      // blinking out as a child steps behind the statue is a worse artefact
-      // than the shadow. Shadow behaviour is a separate question from occlusion.
-    },
+    // `castShadow` is deliberately NOT touched by the fade. Two reasons, both
+    // learned by writing the wrong version first: the outline hulls are
+    // authored `castShadow = false` by `addOutline`, so a blanket restore would
+    // switch shadows ON for meshes that must never cast one; and a 19 m shadow
+    // blinking out as a child steps behind the statue is a worse artefact than
+    // the shadow. Shadow behaviour is a separate question from occlusion.
+    setFade: (alpha: number) => glass.set(alpha),
     dispose: () => disposeTree(root),
   };
 }

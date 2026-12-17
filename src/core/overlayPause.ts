@@ -9,7 +9,8 @@ import { gameStore } from '../state';
  * This shape exists because the obvious one is wrong, in a way that took a
  * full review round to find and is invisible on the page it is written on.
  *
- * The "Look" pill's character creator first took its pause with a
+ * The character creator over a live park (then the "Look" pill's; now her
+ * wardrobe's, `Game.openWardrobe`) first took its pause with a
  * `setPaused(true)` on open and a restore on completion. But the creator is
  * not in `Game.tick`'s "who owns Escape" chain and has no close button of its
  * own, so Escape fell straight through to the ordinary pause toggle and

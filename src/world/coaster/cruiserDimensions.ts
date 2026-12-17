@@ -14,6 +14,13 @@
  * copied from the geometry it is judging is not a measurement of it.
  */
 
+/**
+ * Rail centre-to-centre, metres. The track is swept to it (`Coaster.ts`,
+ * which re-exports it for `scripts/check-tie-frame.mts`), and the car's wheels
+ * are built clear of it (`scripts/build-cruiser-car.mts`).
+ */
+export const RAIL_GAUGE = 1.1;
+
 /** The radius of one of the Cruiser's two swept rail tubes. */
 export const RAIL_RADIUS = 0.075;
 

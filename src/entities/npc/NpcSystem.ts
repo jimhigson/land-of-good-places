@@ -45,6 +45,7 @@ import type { ShopStand } from '../../world/building/shops/Shops';
 import { createPetBlob, PET_BODY_NODE, PET_HEAD_NODE } from './petBlob';
 import { WanderDriver, type ClimberBudget } from './wanderDriver';
 import type { ActivityBudget } from './activities/activity';
+import { MAX_CONCURRENT_BALL_PIT } from './activities/ballPitPlay';
 import { SPACE_CASTLE_MALL, SPACE_GARDEN, spaceAt, type SpaceId } from '../../world/spaces';
 import { faceOnGround, upFor } from '../../world/up';
 import { CrowdBody } from './crowdBody';
@@ -759,6 +760,7 @@ export class NpcSystem implements GameSystem {
     const climberBudget: ClimberBudget = { active: 0, max: MAX_CONCURRENT_CLIMBERS };
     const riderBudget: ActivityBudget = { active: 0, max: MAX_CONCURRENT_RIDERS };
     const cruiserBudget: ActivityBudget = { active: 0, max: MAX_CONCURRENT_CRUISER_RIDERS };
+    const ballPitBudget: ActivityBudget = { active: 0, max: MAX_CONCURRENT_BALL_PIT };
 
     for (let i = 0; i < NPC_COUNT; i += 1) {
       const node = spawnNodes[Math.floor((i / NPC_COUNT) * spawnNodes.length)];
@@ -826,6 +828,7 @@ export class NpcSystem implements GameSystem {
         riderBudget,
         cruiserBudget,
         chatBudget: this.chatBudget,
+        ballPitBudget,
         arrivesByBus: i < this.arrivingByBus,
       });
       this.wanderDrivers.push(driver);

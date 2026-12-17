@@ -23,14 +23,9 @@ import type { NpcCharacter } from '../../entities/npc/NpcCharacter';
 import { stationRoute, stationWorld } from './stationWorld';
 import type { PlatformWait, PlatformWaitRide } from '../platformWait';
 import { CASTLE_WINDOWS, checkCastleWindows } from './castleWindows';
-import {
-  CART_BODY_HEIGHT,
-  CART_BODY_LENGTH,
-  CART_BODY_WIDTH,
-  CART_ENVELOPE,
-  CART_EYE_HEIGHT,
-  CART_SEAT_HEIGHT,
-} from './cart';
+import { CART_BODY_LENGTH, CART_ENVELOPE, CART_EYE_HEIGHT, CART_RIDER_DROP, CART_ROWS, CART_SEAT_HEIGHT, cartSeatTop } from './cart';
+import { createCruiserCar } from '../../art/models/cruiserCar';
+import { KID_HIP_HEIGHT } from '../../art/models/kid';
 import {
   drawnOnSphere,
   railFrameAt,
@@ -40,12 +35,12 @@ import {
   type RailSampler,
 } from '../rail/sweptRail';
 import { decideBuilt } from '../prebuilt/built';
+import { RAIL_GAUGE } from './cruiserDimensions';
 import type { CruiserPylon } from './pylons';
 import { POST_FOOT_RADIUS, POST_TOP_RADIUS } from '../railRace/trestleGeometry';
 import type { PlannedCoaster } from './plan';
 import { RideCamera } from '../../core/RideCamera';
 import { toonMaterial } from '../../art/style/materials';
-import { addOutline } from '../../art/style/materials';
 import { PALETTE } from '../../core/palette';
 import { placeOnSphere, terrainHeight } from '../terrain';
 import { KID_HEIGHT } from '../../art/models/kidHeight';
@@ -53,14 +48,13 @@ import type { Physics } from '../../physics/Physics';
 import type { FrameContext, GameSystem } from '../../core/types';
 import type { CompanionSeat, Player, RideHolder } from '../../entities/Player';
 
-/** How far down from the seat mount her feet are, along the cart's own up, metres. */
-const RIDER_DROP = 0.55;
 /**
- * **How far behind her in the tub her companion rides**, metres: the cart is
- * `CART_BODY_LENGTH` (2.2 m) long and she sits in its middle, so this puts its
- * feet in the back half, behind her, inside the cart.
+ * **Where her companion rides**, in the cart's frame: on the back row's
+ * cushion ({@link CART_ROWS}), behind her, its feet on the seat as the train's
+ * and the Rail Race's companions sit. Before the car had seats it stood on the
+ * floor of a solid box, 0.7 m behind her, buried to the ears.
  */
-const COMPANION_BACK = 0.7;
+const COMPANION_SEAT = { y: cartSeatTop(KID_HIP_HEIGHT), z: CART_ROWS.back } as const;
 const COMPANION_AT = /* @__PURE__ */ new Vector3();
 import type { ParkTrain } from '../train';
 
@@ -86,11 +80,10 @@ import type { ParkTrain } from '../train';
  */
 
 /**
- * Rail centre-to-centre and the distance between ties. Exported so
- * `scripts/check-tie-frame.mts` can sample the same points the track itself
- * is built from, rather than a second guess at them that could drift.
+ * Rail centre-to-centre, re-exported from its owner (`cruiserDimensions.ts`) so
+ * `scripts/check-tie-frame.mts` keeps finding it where it always did.
  */
-export const RAIL_GAUGE = 1.1;
+export { RAIL_GAUGE };
 /**
  * Metres between sleepers.
  *
@@ -116,10 +109,11 @@ const STATION_SPEED = 2.6;
  */
 export const CAR_COUNT = 4;
 /**
- * A car's seats, along it from its seat mount: hers at the front, and behind
- * it her companion's — or, in a car she is not in, a second child's.
+ * A car's seats, along it: the rows the Sculta car's cushions are built under
+ * ({@link CART_ROWS}) — hers at the front, and behind it her companion's, or,
+ * in a car she is not in, a second child's.
  */
-const SEAT_Z = [0, -COMPANION_BACK] as const;
+const SEAT_Z = [CART_ROWS.front, CART_ROWS.back] as const;
 /** Centre to centre, the nearest one car comes to the car ahead of it, metres: a car's length and a gap a child can see between them. */
 const CAR_SPACING = CART_BODY_LENGTH + 2.3;
 /** How hard a car slows for the one ahead of it — a queue at the station — m/s². */
@@ -373,18 +367,12 @@ export class Coaster implements GameSystem {
    */
   private buildCar(index: number): Car {
     const body = new Group();
-    const tub = toonBox(CART_BODY_WIDTH, CART_BODY_HEIGHT, CART_BODY_LENGTH, PALETTE.markerPink);
-    tub.position.y = 0.35;
-    // The tub casts — the shadow the eye actually follows round the loop. The
-    // nose does not: it is inside the tub's silhouette from every angle the
-    // fixed camera can see.
-    tub.castShadow = true;
-    body.add(tub);
-    const nose = toonBox(1.1, 0.4, 0.5, PALETTE.markerLemon);
-    nose.position.set(0, 0.35, 1.3);
-    body.add(nose);
+    // The car itself is modelled in Sculta (`art/models/cruiserCar.ts`): its
+    // seats are built under `CART_ROWS`, so the riders hung off `mount` (hers)
+    // and `seatAt` (a second child's) sit on them.
+    body.add(createCruiserCar());
     const mount = new Group();
-    mount.position.set(0, CART_SEAT_HEIGHT, 0);
+    mount.position.set(0, CART_SEAT_HEIGHT, CART_ROWS.front);
     body.add(mount);
     // The eye's own mount, turned half a turn — and the reason the ride used
     // to look backwards (family report, 28 July). Everything modelled in this
@@ -455,19 +443,19 @@ export class Coaster implements GameSystem {
   private readonly holder: RideHolder = {
     holding: 'the coaster',
     letGo: () => this.letHerOff(),
-    // Her companion rides in the back of the tub behind her
-    // ({@link COMPANION_BACK}) — inside the cart, so inside the swept envelope
+    // Her companion rides on the back seat behind her
+    // ({@link COMPANION_SEAT}) — inside the cart, so inside the swept envelope
     // the track's clearances are proved against (`CART_ENVELOPE`): she fills
     // its width, and nothing may ride outside it.
     companion: { beside: (seat) => this.companionSeat(seat) },
   };
 
-  /** Her companion's place in the back of the tub this frame: her floor, {@link COMPANION_BACK} behind her, turned as the cart is. */
+  /** Her companion's place on the back seat this frame ({@link COMPANION_SEAT}), turned as the cart is. */
   private companionSeat(seat: CompanionSeat): boolean {
     const car = this.herCar;
     if (!this.riding || !car) return false;
     car.body.updateMatrixWorld();
-    car.body.localToWorld(COMPANION_AT.set(0, CART_SEAT_HEIGHT - RIDER_DROP, -COMPANION_BACK));
+    car.body.localToWorld(COMPANION_AT.set(0, COMPANION_SEAT.y, COMPANION_SEAT.z));
     seat.x = COMPANION_AT.x;
     seat.y = COMPANION_AT.y;
     seat.z = COMPANION_AT.z;
@@ -656,7 +644,7 @@ export class Coaster implements GameSystem {
   /** Where a rider's feet go in a seat of a car: down into it along the car's own up, as hers do. */
   private seatAt(car: Car, seat: number, into: Vector3): Vector3 {
     car.body.updateMatrixWorld();
-    return car.body.localToWorld(into.set(0, CART_SEAT_HEIGHT - RIDER_DROP, SEAT_Z[seat] ?? 0));
+    return car.body.localToWorld(into.set(0, CART_SEAT_HEIGHT - CART_RIDER_DROP, SEAT_Z[seat] ?? 0));
   }
 
   /** The station's floor at a point of its own frame, as drawn: ground, tread, landing or deck. */
@@ -767,7 +755,7 @@ export class Coaster implements GameSystem {
       // tub rather than bolt upright in it.
       // flat-ok: local axis, leant by the car's own quaternion
       const down = SEAT_DROP.set(0, 1, 0).applyQuaternion(car.body.quaternion);
-      this.player.setRideFrame(seat.addScaledVector(down, -RIDER_DROP), car.body.quaternion, car.yaw);
+      this.player.setRideFrame(seat.addScaledVector(down, -CART_RIDER_DROP), car.body.quaternion, car.yaw);
     }
   }
 
@@ -1134,11 +1122,4 @@ export class Coaster implements GameSystem {
       setCruiserService(null);
     }
   }
-}
-
-/** A toon box with the house outline — tiny local helper. */
-function toonBox(w: number, h: number, d: number, colour: number): Mesh {
-  const mesh = new Mesh(new BoxGeometry(w, h, d), toonMaterial(colour));
-  addOutline(mesh, 0.02);
-  return mesh;
 }

@@ -1,23 +1,17 @@
 import {
   BoxGeometry,
   type BufferAttribute,
-  ConeGeometry,
   CylinderGeometry,
   Group,
   Mesh,
   type MeshStandardMaterial,
   PlaneGeometry,
-  SphereGeometry,
   Vector3,
 } from 'three';
 import { PALETTE } from '../../core/palette';
-import {
-  WELCOME_SIGN_CANVAS_HEIGHT,
-  WELCOME_SIGN_CANVAS_WIDTH,
-  welcomeSignTexture,
-  woodTexture,
-} from '../../core/textures';
-import { addOutline, decal, solid, toonMaterial } from '../../art/style/materials';
+import { woodTexture } from '../../core/textures';
+import { createWelcomeSign, WELCOME_SIGN_REACH_X, WELCOME_SIGN_REACH_Z } from '../../art/models/welcomeSign';
+import { toonMaterial } from '../../art/style/materials';
 import { standOnSphere, terrainHeight } from '../terrain';
 import type { FrameContext, GameSystem } from '../../core/types';
 import type { Physics } from '../../physics/Physics';
@@ -63,14 +57,6 @@ import { BALLAST_HALF_WIDTH } from '../train/track';
 import { TRAIN_PLAN } from '../train/plan';
 import { CARRIAGE_BODY_HALF_WIDTH } from '../train/trainDimensions';
 
-/** Candy colours for the welcome sign's bulbs — the fairground palette used everywhere else in the park. */
-const WELCOME_SIGN_BULB_COLOURS = [
-  PALETTE.fairyWarm,
-  PALETTE.fairyPink,
-  PALETTE.fairyMint,
-  PALETTE.fairyBlue,
-] as const;
-
 /**
  * Where the welcome sign **prefers** to stand: just inside the gate, off to
  * the east of the gate-approach path (`paths.ts`'s `gate-approach` is 3.2 m
@@ -90,13 +76,6 @@ const WELCOME_SIGN_PREFERRED_Z = 56;
 /** Near the +45° every sign and anchor in the park uses — the one angle the fixed isometric camera reads square-on (ARCHITECTURE.md). */
 const WELCOME_SIGN_YAW = Math.PI * 0.25;
 
-/** Local x-offsets of the sign's two posts from its own centre — see {@link buildWelcomeSign}. */
-const WELCOME_SIGN_POST_OFFSETS = [-1.9, 1.9] as const;
-/** Collision radius of each post, as actually built below. */
-const WELCOME_SIGN_POST_RADIUS = 0.35;
-/** The sign's board: the height of its middle, and how tall it is. */
-const WELCOME_SIGN_BOARD_Y = 2.6;
-const WELCOME_SIGN_BOARD_HEIGHT = 1.9;
 
 /**
  * The bus shelter: its posts (the canopy sits on top of them), its canopy —
@@ -111,8 +90,6 @@ const SHELTER_CANOPY_TILT = 0.1;
 const SHELTER_BENCH_LENGTH = 1.4;
 const SHELTER_BENCH_HEIGHT = 0.42;
 const SHELTER_BENCH_DEPTH = 0.5;
-/** Half the board's own width (it is 4.4 m across), for sampling its far corners. */
-const WELCOME_SIGN_BOARD_HALF_WIDTH = 2.2;
 
 /**
  * What the board says — the one owner of this string. Both the painted
@@ -139,30 +116,27 @@ export const WELCOME_SIGN_MIN_TRACK_CLEARANCE =
 
 /**
  * The closest distance any sampled point of the welcome sign's real footprint
- * — both posts (less their own collision radius) and the board's full width —
  * comes to the train's *solved* centre line, were the sign centred at (x, z).
  *
- * Sampled rather than measured from the centre alone because the board is
- * 4.4 m wide: a centre point can clear the line by metres while one end of
- * the board does not, which is exactly the shape of bug this function exists
- * to catch rather than repeat.
+ * The footprint is measured off the shipped model (`art/models/welcomeSign.ts`):
+ * its whole reach along its own x — posts, feet and knobs included — sampled
+ * no more than a metre apart, each sample less the sign's reach in front of and
+ * behind it. Sampled rather than measured from the centre alone because the
+ * sign is over five metres wide: a centre point can clear the line by metres
+ * while one end does not, which is exactly the shape of bug this function
+ * exists to catch rather than repeat.
  */
 function welcomeSignFootprintClearance(route: TrainRoute, x: number, z: number): number {
   let worst = Infinity;
   const point = new Vector3();
-  const sample = (localX: number, radius: number): void => {
+  const samples = Math.ceil((2 * WELCOME_SIGN_REACH_X) / 1.0);
+  for (let i = 0; i <= samples; i += 1) {
+    const localX = -WELCOME_SIGN_REACH_X + (2 * WELCOME_SIGN_REACH_X * i) / samples;
     const px = x + Math.cos(WELCOME_SIGN_YAW) * localX;
     const pz = z - Math.sin(WELCOME_SIGN_YAW) * localX;
     route.pointAt(route.distanceNear(px, pz), point);
-    const gap = Math.hypot(point.x - px, point.z - pz) - radius;
+    const gap = Math.hypot(point.x - px, point.z - pz) - WELCOME_SIGN_REACH_Z;
     if (gap < worst) worst = gap;
-  };
-  for (const offset of WELCOME_SIGN_POST_OFFSETS) sample(offset, WELCOME_SIGN_POST_RADIUS);
-  // Five samples across the board's own width — wider spacing than the posts
-  // themselves catch, and the part actually likely to clip the train if the
-  // two posts happened to straddle it.
-  for (let t = -WELCOME_SIGN_BOARD_HALF_WIDTH; t <= WELCOME_SIGN_BOARD_HALF_WIDTH; t += 1.1) {
-    sample(t, 0);
   }
   return worst;
 }
@@ -515,12 +489,11 @@ export class Entrance implements GameSystem {
   /**
    * Builds the welcome sign and its interact zone.
    *
-   * The prop itself — two posts, a board, a lintel of candy-coloured bulbs and
-   * a little pennant — is the one that used to stand at the dodgems' own
-   * doorway, unread and unreachable (issue #298). It carries no painted text
-   * (the TEXT RULE took every canvas face off a board on 28 July 2026): the
-   * words live on the interact chip instead, exactly where every other sign in
-   * the park keeps its words now.
+   * The prop — two posts, a board hung between them and a rainbow of bulbs on
+   * top (`art/models/welcomeSign.ts`) — replaced the one that used to stand at
+   * the dodgems' own doorway, unread and unreachable (issue #298). It is the one board in the
+   * park with painted words (Jim, 23 August 2026 — see `welcomeSignTexture`),
+   * and its interact chip says the same thing.
    *
    * **The action has to be real**, not a bare label with nothing behind it —
    * `Selection` drops any zone whose `actions()` comes back empty, so a sign
@@ -549,105 +522,28 @@ export class Entrance implements GameSystem {
     signGroup.name = 'welcome-sign';
     signGroup.position.set(signX, ground, signZ);
     signGroup.rotation.y = WELCOME_SIGN_YAW;
-    // Posts, board, both plaques, the lintel bulbs and the topper are all
-    // children, so the sign leans as one board on two posts rather than a
-    // board that has slid off them. The colliders below stay on the flat plan.
+    // Every part is a child, so the sign leans as one thing rather than a
+    // board that has slid off its posts.
     standOnSphere(signGroup);
     this.group.add(signGroup);
 
-    const bulbMaterials = WELCOME_SIGN_BULB_COLOURS.map((colour) =>
-      toonMaterial(colour, { emissive: colour, emissiveIntensity: 0.85 }),
-    );
-    const bulbGeometry = new SphereGeometry(0.16, 10, 8);
-
-    // 1.9 m out: the nav lattice fattens each post by the walker radius, and
-    // any tighter than this the gap between the two posts inflates shut (the
-    // dodgems arch this was moved from found that the hard way).
-    const postGeometry = new CylinderGeometry(0.14, 0.16, 2.6, 8);
-    for (const offset of WELCOME_SIGN_POST_OFFSETS) {
-      const post = solid(new Mesh(postGeometry, toonMaterial(PALETTE.wood)));
-      post.position.set(offset, 1.3, 0);
-      signGroup.add(post);
-      physics.solid(post, 'hull', 'welcome sign post');
-    }
-
-    const board = solid(new Mesh(new BoxGeometry(4.4, WELCOME_SIGN_BOARD_HEIGHT, 0.16), toonMaterial(PALETTE.woodLight)));
-    board.position.y = WELCOME_SIGN_BOARD_Y;
-    signGroup.add(board);
-    addOutline(board, 0.02);
-
-    // The plaque: a cream mount recessed into the board's own face, with the
-    // greeting painted onto a flush plane in front of that — the same
-    // frame/mount/canvas layering `world/hotel/dressing.ts`'s
-    // `paintedPicture` uses for the hotel's paintings. Each layer pokes a
-    // few centimetres past the one behind it (board → mount → text plane) so
-    // nothing z-fights and the text sits flush against real wood rather than
-    // floating off it on a formula of its own — the exact trap CLAUDE.md's
-    // note on painted faces warns against.
+    // The model (`art/models/welcomeSign.ts`, authored in Sculta): posts
+    // beside the board rather than through it, the board hung from a bar,
+    // and a rainbow on top. Jim, 17 December 2026, on #931: *"why do the
+    // posts go through its face? ... look less weird and also more fun"*.
     //
-    // Built on **both** faces of the board, not just the one a box's
-    // default winding calls "front": the sign stands astride the path a
-    // player walks in both directions (arriving through the gate, and later
-    // heading back out to it), and a plaque only one soul could ever read is
-    // exactly the kind of bug this file's own doc comment on debug cameras
-    // warns is invisible until someone stands on the wrong side of it. The
-    // second copy is the mirror image of the first — z negated, yawed 180°
-    // — so the text reads correctly rather than backwards from that side.
-    //
-    // This is the one board in the park allowed a painted face: see the
+    // The painted face is one texture worn by the board itself — wood frame,
+    // cream panel and words together — on its front and back, because the
+    // sign is read both arriving through the gate and heading back out to
+    // it. This is the one board in the park allowed a painted face: see the
     // "deliberate, one-off exception" note on `welcomeSignTexture` itself.
-    const plaqueWidth = 3.9;
-    const plaqueHeight = plaqueWidth * (WELCOME_SIGN_CANVAS_HEIGHT / WELCOME_SIGN_CANVAS_WIDTH);
-    const plaqueTexture = welcomeSignTexture(WELCOME_SIGN_TEXT);
-
-    for (const faceSide of [1, -1] as const) {
-      const mount = decal(
-        new Mesh(
-          new BoxGeometry(plaqueWidth + 0.2, plaqueHeight + 0.2, 0.08),
-          toonMaterial(PALETTE.signBoard),
-        ),
-      );
-      mount.position.set(0, 2.6, faceSide * 0.06);
-      signGroup.add(mount);
-
-      const textPlane = decal(
-        new Mesh(
-          new PlaneGeometry(plaqueWidth, plaqueHeight),
-          toonMaterial(0xffffff, {
-            map: plaqueTexture,
-            // Same self-lift `paintedPicture` gives the hotel's paintings — legible
-            // walking past at dusk, not just at noon.
-            emissive: 0xffffff,
-            emissiveIntensity: 0.18,
-          }),
-        ),
-      );
-      textPlane.position.set(0, 2.6, faceSide * 0.105);
-      // The back copy is spun 180° about Y rather than mirrored in X: that
-      // flips the plane's normal (so it still faces outward, away from the
-      // board) *and* its local x-axis together, which is what keeps the
-      // painted words reading left-to-right instead of mirrored for someone
-      // standing on that side.
-      if (faceSide < 0) textPlane.rotation.y = Math.PI;
-      signGroup.add(textPlane);
-    }
-
-    // Bulbs along the lintel, like a real fairground arch.
-    for (let i = 0; i < 10; i += 1) {
-      const t = i / 9;
-      const bulb = decal(new Mesh(bulbGeometry, bulbMaterials[i % 4] ?? bulbMaterials[0]));
-      bulb.position.set(-1.5 + t * 3, 3.62, 0.06);
-      // A handle on a driven node: the sign's update pulses its scale every
-      // frame, and a node carrying `userData` is left live by the browser's
-      // static passes (`world/staticFreeze.ts`, `world/staticBatch.ts`).
-      bulb.userData.twinkles = true;
-      signGroup.add(bulb);
-      this.welcomeSignBulbs.push(bulb);
-    }
-
-    const topper = decal(new Mesh(new ConeGeometry(0.3, 0.7, 5), toonMaterial(PALETTE.markerLemon)));
-    topper.position.set(0, 3.95, 0);
-    signGroup.add(topper);
+    const sign = createWelcomeSign(WELCOME_SIGN_TEXT);
+    signGroup.add(sign.root);
+    // Everything drawn is solid, each piece round its own drawing — a solid
+    // round the whole sign would wall in the air under the rainbow. Built
+    // from the drawn meshes after `standOnSphere`, so they lean with it.
+    for (const piece of sign.solids) physics.solid(piece.drawn, piece.shape, piece.what);
+    this.welcomeSignBulbs.push(...sign.bulbs);
 
     return {
       id: 'welcome-sign',
