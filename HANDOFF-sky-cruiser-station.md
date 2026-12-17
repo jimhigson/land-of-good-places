@@ -283,3 +283,17 @@ Design:
   stairs, identical before and after the ramps (`scratch/nav-route.mts`, with a ground control).
 - Mid-climb shot (7843): `shots/stairs/climb-1-mid-lower-flight.png` (`scratch/climb-shot.mjs`
   steers by stick in the tap-navigator's input slot; on the upper flight the roof hides her).
+
+## Merge of main with #938's Sculta car (17 Dec, 0d1b944ee) and the deck fix (437d35d97)
+- Merged origin/main (no rebase). Coaster.ts: `buildCar()` draws `createCruiserCar()` per car,
+  mount at `CART_ROWS.front`; SEAT_Z = CART_ROWS; feet `CART_RIDER_DROP` under the mount (hips
+  on the 0.41 cushion); her companion on her car's back cushion (`COMPANION_SEAT`); End ride
+  still `letHerOff()`. Dead `toonBox` removed. wanderDriver: ball pit then cruiser (cruiser asks
+  othersBusy). ASSET_MANIFEST: car 49, welcome sign 50, station 51. Check step sets compared.
+- Measured (cars.mts): drawn car 2.23 m (2.2 + outline); queue never under 4.54 m centre to
+  centre = 2.25 m bumper to bumper; drawn cushions 0.410 both rows; riders' hips 0.410.
+- The merge shifted crowd timing and exposed a deck bug: patience let a child walk through
+  ANY child, one stride at a time (hold clock resets per step) — 0.39 m overlap. Fixed in
+  cruiserRiders.ts: patience for HER only and sticky per walk (`pastHer`); children wait for
+  children unless mutually held. After: closest 1.01 m, ALL OK.
+- Shots: shots/merge/sculta-cars-four.png (four cars queued, /view frozen), sculta-car-riders.png.
