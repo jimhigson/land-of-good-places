@@ -2340,6 +2340,14 @@ export class Game {
       if (this.input.justPressed('menu') || this.input.justPressed('cancel')) {
         this.parkMap.close();
       }
+    } else if (this.world.coaster.isRiding && (this.input.justPressed('menu') || this.input.justPressed('cancel'))) {
+      // On the Sky Cruiser, Escape, Start and B mean "let me off", and so does
+      // the touch screen's end-ride button, which presses `cancel`
+      // (`ScreenControls`). They used to fall through to the pause toggle
+      // below, which froze the ride with nothing on screen to say why. Jim,
+      // 17 Dec 2026: "I hit Esc while on the cruiser and the game froze up -
+      // it should end the ride".
+      this.world.coaster.endRide();
     } else if (this.input.justPressed('inventory')) {
       // `I` and the pad's back button opened the backpack; the Cute-o-dex has
       // taken its place, so they open the book (which refuses over a shop).
@@ -2799,6 +2807,7 @@ export class Game {
     // the buttons sit right where the view of the ride — or the panel's own OK
     // button — is. See {@link screenIsBusy}.
     this.screenControls.setVisible(!this.screenIsBusy());
+    this.screenControls.setRideEndVisible(this.world.coaster.isRiding);
     // The hop button re-skins itself into the fly button on exactly the same
     // question the take-off itself asks — a pack on her back and room here to
     // use it — so a control that looks like it will fly and a take-off that is

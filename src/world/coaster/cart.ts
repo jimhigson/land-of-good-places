@@ -15,7 +15,10 @@ import { Vector3 } from 'three';
  * one that quietly stopped being true.
  */
 
-/** The body: `toonBox(width, height, length)` in `Coaster.ts`. */
+/**
+ * The body: its width, the height of its rim and its length, which the Sculta
+ * model (`art/sculta/cruiser_car.sculta`) is built to and stays inside.
+ */
 export const CART_BODY_WIDTH = 1.5;
 export const CART_BODY_HEIGHT = 0.7;
 export const CART_BODY_LENGTH = 2.2;
@@ -35,6 +38,36 @@ export const CART_EYE_HEIGHT = 1.55;
 
 /** The seat mount above the centre line; the eye sits `EYE.y` above this. */
 export const CART_SEAT_HEIGHT = 0.6;
+
+/** How far down from the seat mount a rider's feet are, along the cart's own up, metres. */
+export const CART_RIDER_DROP = 0.55;
+
+/**
+ * **The car's two rows of seats**, as where a rider's hips sit along the car,
+ * metres, +Z forward from the seat mount.
+ *
+ * The front row is hers: the seat mount, the camera above it, unmoved. The
+ * back row is where her companion rides, 0.7 m behind her — the distance it
+ * always rode at, on the floor of a solid box, before the car had seats.
+ *
+ * Read by `Coaster.ts`, which seats the riders, and by
+ * `scripts/build-cruiser-car.mts`, which writes them into the Sculta model's
+ * constants — so the seats are built under the riders rather than near them.
+ */
+export const CART_ROWS = { front: 0, back: -0.7 } as const;
+
+/**
+ * **The top of a seat cushion**, above the centre line, for a rider whose hips
+ * are `hipHeight` above her feet: her feet at the seat mount less
+ * {@link CART_RIDER_DROP}, her hips on the cushion.
+ *
+ * A function rather than a number so this module stays a leaf: the hip height
+ * belongs to the kid (`KID_HIP_HEIGHT`), and importing the kid model here would
+ * drag it into everything that asks for {@link CART_ENVELOPE}.
+ */
+export function cartSeatTop(hipHeight: number): number {
+  return CART_SEAT_HEIGHT - CART_RIDER_DROP + hipHeight;
+}
 
 /** The ties hang this far below the centre line (`mid.y - 0.12`, 0.08 thick). */
 export const CART_TIE_DROP = 0.16;
@@ -97,3 +130,12 @@ export function cartEnvelopePoint(
     .addScaledVector(frame.side, lateral)
     .addScaledVector(frame.up, rise);
 }
+
+/**
+ * **The car's parts, by name** — the node names in `src/art/assets/cruiserCar.glb`
+ * (`art/sculta/cruiser_car.sculta`), one material each. Here so the game and
+ * `scripts/build-cruiser-car.mts`, which refuses a model missing any of them,
+ * ask one list.
+ */
+export const CRUISER_CAR_PARTS = ['tub', 'trim', 'seats', 'wheels'] as const;
+export type CruiserCarPart = (typeof CRUISER_CAR_PARTS)[number];
