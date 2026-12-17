@@ -34,7 +34,7 @@ import { STALL_STANDS } from '../../src/minigames/stallPlacement';
 import { screenDrawnPathsForOffSiteCrossings } from './train/crossingScreen';
 import { COASTER_PLANS } from '../../src/world/coaster/plan';
 import { FERRIS_WHEEL_EXIT } from '../../src/minigames/ferrisWheel/exit';
-import { ferrisApproachTail } from '../../src/minigames/ferrisWheel/wheelPlan';
+import { ferrisApproach } from '../../src/minigames/ferrisWheel/approach';
 import { FENCE_OFFSET } from '../../src/world/train/clearance';
 import { STATION_GAP } from '../../src/world/train/fence';
 import { JUNCTION_SNAP, PLAZA, curvePoints, latticeStateSnapshot, pathDivisions, pavedLatticeEdges, pavedLatticeNodes, restoreLatticeState, routeCurve, tapRimsDrawn, type Blocker, type LatticeNeighbour, type LatticeStateSnapshot, type LatticeTap, type PathEdge, type PathGraph, type PathNode, type RouteDefinition, type StreetLattice, type StreetStub, usedTaps } from '../../src/world/paths';
@@ -4168,8 +4168,8 @@ export function* pathGraphSearch(): Generator<number, PathGraph, void> {
    * the destination already stands on the network the edge is kept but not
    * paved — connectivity is a graph fact either way. `past` carries the
    * ribbon a couple of metres beyond the doormat into the plot mouth, or along
-   * `tail` where the destination says where its paving ends (the ferris
-   * wheel's, which runs on to its deck: `wheelPlan.ts`'s `ferrisApproachTail`). */
+   * `tail` where the destination says where its paving goes (the ferris
+   * wheel's, which runs on towards its deck: `ferrisWheel/approach.ts`). */
   const spur = (
     id: string,
     kind: PathNode['kind'],
@@ -4359,15 +4359,18 @@ export function* pathGraphSearch(): Generator<number, PathGraph, void> {
         walked += segment;
       }
     }
+    // A destination already on the network still gets its own `tail` paved,
+    // from its doormat: that paving goes somewhere the network does not.
+    const tailOnly = already && tail !== undefined;
     edges.push({
       from: 'ring',
       to: id,
-      paved: !already,
+      paved: !already || tailOnly,
       route: {
         name: `spur-${id}`,
         width,
         closed: false,
-        points: commitRouteOffBridges(`spur-${id}`, [...routed, ...past], width),
+        points: commitRouteOffBridges(`spur-${id}`, tailOnly ? [[ex, ez], ...past] : [...routed, ...past], width),
       },
     });
     if (beforeUnpaved) restoreLatticeState(beforeUnpaved);
@@ -4386,7 +4389,7 @@ export function* pathGraphSearch(): Generator<number, PathGraph, void> {
       anchor.id === 'building' ? WIDEST_SPUR_WIDTH : 2.6,
       // Right up to the deck and the kiosk, not stopping at the doormat eight
       // metres short (Jim, 17 Dec 2026).
-      anchor.id === 'ferrisWheel' ? ferrisApproachTail(anchor.position, anchor.entrance) : undefined,
+      anchor.id === 'ferrisWheel' ? ferrisApproach(anchor.position, anchor.entrance).route : undefined,
     );
     yield (progress += 1);
   }
