@@ -32,17 +32,16 @@ clicks/presses button etc (or on gamepad)"*
       shrink the viewport. In-page time dilation (wrap RAF + performance.now)
       is how the mid-flight frame was caught.
 - [x] test:procgen green (exit 0, 72 files, 2551 passed + 1 expected fail) at 39246c1e7
-- [ ] check: first run red on check:flat-primitives (fixed, flat-ok on the page-pixel
-      lerp). Second run hung 7.5 h in check:pet-slide under machine load 100+ and was
-      killed on the coordinator's word (pet-slide builds no Game, so no reveal can
-      reach it). **Run full checks under the shared lock**:
-      `lockf /private/tmp/claude-501/s/721454580087/scratchpad/check.lock pnpm run check`
-      (same lock for test:procgen).
-- [ ] check:book-reader needs updating for the reveal: section 6 closes a finished
-      book and clicks its bookmark (the reveal is on top); section 8 stocks 85 entries
-      with gameStore.collect (would queue 85 reveals) and expects the 100% prize the
-      moment the book closes (it now waits for the last bookmark's reveal). Patched
-      copy drafted: `sendRevealsHome` helper, section 8 stocks via gameStore.quietly.
-      Prove red on the old script first (check:served-book-reader), then green.
-- Note: Enter on a focused shop Buy button never clicks it (InputSystem
-  preventDefaults Enter as `interact`) — pre-existing, not touched.
+- CI on 39246c1 was red in shards 9, 12, 15, 16 and 17. All five were this branch, all fixed:
+  - dom-churn: the rays and hint animations ran on the hidden layer. They are now gated
+    on data-phase.
+  - camera-framing desktop/iphone and map-indoors: her first sprint finds `secret.dust`,
+    so a reveal froze every walk after it ("walked 0.0 m"). Both checks now find
+    the dust secret quietly at boot. `?pets=` and `?pet=` deep links now grant quietly.
+  - book-reader: the reveal covered the bookmark it clicks. The patch is applied:
+    `sendRevealsHome` helper, assertions that the bookmark is shown off, quiet 85-entry stocking.
+- Local hang: check:pet-slide ran 7.5 h under load 100+. CI passed shard 2 in 14 min, so
+  this was load, not the branch. Run full gates under the shared lock:
+  `lockf /private/tmp/claude-501/s/721454580087/scratchpad/check.lock pnpm run check`
+  (use the same lock for test:procgen).
+- [ ] CI green on head; local check + procgen under the lock; preview screenshots.
