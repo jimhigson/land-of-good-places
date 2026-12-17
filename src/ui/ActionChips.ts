@@ -54,8 +54,9 @@ import type { LabelIdentity, LabelView, ManagedLabel, ScreenRect } from './Label
  * square on her. So {@link place}, the one thing that puts a chip anywhere,
  * finishes every frame by measuring her on screen and, if the row would come
  * within {@link PLAYER_CLEARANCE_PX} of her, moving it to whichever side of her
- * is nearest — above, below, left or right — and staying on that side while it
- * still fits. Every chip goes through here, so it holds for every chip.
+ * is nearest — above, below, left or right — keeping to the side it is already
+ * on unless another is much nearer. Every chip goes through here, so it holds
+ * for every chip.
  */
 
 /** How high above the item the chips float, as a floor and a ceiling in metres. */
