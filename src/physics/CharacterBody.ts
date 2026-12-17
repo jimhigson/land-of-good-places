@@ -673,7 +673,14 @@ export class CharacterBody {
     // are the floor, so a balustrade met beside her is still measured from
     // the floor she stands on (check:hotel, the gallery's east balustrade).
     const held = !underFeet && met !== null && met > feetAt;
-    const floor = underFeet ? met : held ? feetAt : this.floorUnderFeet(up, rules.stepHeight + GROUND_PROBE, cosClimb);
+    // **And never from higher than her feet.** Her rounded bottom meets a
+    // slope up her side, not under her: stepping off the railway's ballast,
+    // its 33-degree side met her 0.08 m over her feet, and her step measured
+    // from there took her 0.65 m up onto the fence rail, past her 0.62 m
+    // (check:walk-reach, seed 5, the station at (69.8, 3.8), 12 fps). A
+    // footing under her feet counts from where it meets her, or from her feet
+    // when that is higher, the same as one holding her up by her side.
+    const floor = underFeet ? Math.min(met, feetAt) : held ? feetAt : this.floorUnderFeet(up, rules.stepHeight + GROUND_PROBE, cosClimb);
     if (floor === null) return null;
     const highest = floor + rules.stepHeight + STEP_MARGIN;
     // Up: until her feet clear the highest top she may step onto, by a skin.
