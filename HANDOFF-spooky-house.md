@@ -92,3 +92,12 @@ glowing windows, brown boarded door, white ghost with ink eyes.
   Shots: spooky-shots/walk-in-at-door.png, walk-in-game.png.
   Targeted: tsc, typecheck:test, check:tap-spacing, check:boot-chunk,
   check:stall-shape all exit 0. Seed 4 not re-solved (no layout change).
+- Door only, no chip (Jim via coordinator, 17 Dec: "should be only the door to
+  use this ride"): DONE. `MiniGameStalls.interactZones` gives a booth with a
+  `doorBand` a zone with NO actions (the frontDoor pattern): no chip, no E, no
+  rainbow; map/3D tap still walks her to its stand (the doormat, unchanged, so
+  procgen's `entrances`/stall facts read the same point). The stand was NOT moved
+  into the band, because parkFacts reads stall doormats off the zone.
+  Headless (.claude/map-door.mjs): map tap -> walks to along 5.47, no chips,
+  E does nothing, walking on enters. Shot: spooky-shots/map-walk-arrived.png.
+  Targeted seed 4: tsc, typecheck:test, check:tap-spacing, check:park exit 0.
