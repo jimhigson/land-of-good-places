@@ -296,6 +296,30 @@ async function shot(page: Page, name: string): Promise<void> {
 }
 
 /**
+ * **Catching it is a collect**, so the Cute-o-dex opens with Keeb-Kerb big
+ * over the park and waits for a press (the collect reveal, `ui/DexReveal.ts`).
+ * Sent home with a key, which {@link guardAim} does not hold back, and the book
+ * then closed with Escape, so what follows is the park running again rather
+ * than paused behind the book. Returns the name it showed, or null if none came.
+ */
+async function putTheRevealAway(page: Page): Promise<string | null> {
+  const phase = (want: string) => (): boolean => document.querySelector<HTMLElement>('.dex-reveal')?.dataset.phase === want;
+  const shown = await page.waitForFunction(phase('big'), undefined, { timeout: 30_000 }).then(
+    () => true,
+    () => false,
+  );
+  if (!shown) return null;
+  const name = (await page.textContent('.dex-reveal-name')) ?? '';
+  // `DexReveal`'s ARM_SECONDS, in real time: a press sooner than this is ignored.
+  await page.waitForTimeout(700);
+  await page.keyboard.press('KeyX');
+  await page.waitForFunction(phase('off'), undefined, { timeout: 30_000 });
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => document.querySelector<HTMLElement>('.cutodex')?.dataset.open !== 'true', undefined, { timeout: 10_000 });
+  return name;
+}
+
+/**
  * Presses the *"Catch it!"* chip if one is offered within `timeoutMs`: by a
  * click where it is drawn, because it rides on the running creature and never
  * holds still for Playwright's `click()`. Never any other chip — standing at
@@ -357,6 +381,14 @@ try {
     { timeout: BOOT_TIMEOUT_MS, polling: 200 },
   );
   await page.waitForTimeout(2500);
+  // A long tap route dashes, her first dash finds the dust secret, and finding
+  // anything opens the Cute-o-dex over the park until a press. This check is
+  // about the catch, so that secret is found quietly before she moves.
+  await page.evaluate(async () => {
+    const { gameStore } = await import(/* @vite-ignore */ '/src/state/store.ts' as string);
+    const { discoverSecret } = await import(/* @vite-ignore */ '/src/state/secrets.ts' as string);
+    gameStore.quietly(() => discoverSecret('secret.dust'));
+  });
   let r = await room(page);
   /** Whether she caught it: the reload clauses only mean anything once she has. */
   let caught = false;
@@ -477,6 +509,9 @@ try {
         ok(`caught: Keeb-Kerb is in her line after ${taps} clicks on it, ${chips} "Catch it!" presses and ${walks} walks towards it, ${((Date.now() - chaseStarted) / 1000).toFixed(1)} s`);
         await page.waitForTimeout(1500);
         await shot(page, '2-caught');
+        const shownOff = await putTheRevealAway(page);
+        if (shownOff === null) fail('caught, but the Cute-o-dex never opened to show it off');
+        else ok(`the Cute-o-dex showed "${shownOff}" off, and was put away`);
       }
 
       // 5 and 6 are about the catch, so they are asked only once she has made
