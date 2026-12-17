@@ -107,6 +107,31 @@ spur-station-0 (-13.9,56.6). Not the ferris. Told coordinator; running
 scratch sweep2.zsh: seeds 14 8 9 13 1 11 6 7 10 12 2 15 0 5 3 at recorded
 restarts, stop at first accept (logs sweep2-<seed>.log).
 
+SWEEP RESULT: seeds 14 8 9 13 1 11 all rejected (then stopped). Common trio,
+all ours: (1) noPathEndsNowhere — spur-ferrisWheel ran 7.74 m past its doormat
+node; (2) kiosk clause 4 — approach laid at centre+local, but the plot frame
+leans (standOnSphere), drawn mouth 0.12 m nearer the centre in plan (seed 14),
+paving ended ON the measuring line; (3) check:coplanar — 3 pairs inside the
+kiosk model (ledge top = sill, ledge ends = walls' outline shell at x 0.6,
+post feet = wall feet). Others per seed: 8 paving-under + slide, 9 Sky Cruiser,
+11 bridge sides, 13 build.
+
+FIX (6cf82ff55): spur reverted to main. paths.ts adds edge
+`approach-ferrisWheel` (ferrisWheel -> stall.spaceFerrisWheel, paved, width
+FERRIS_APPROACH_WIDTH 2.6) after the anchor spurs: doormat, bend to z 1.55,
+stop abreast of the serving spot (FERRIS_APPROACH_STOP_X = LOCAL_X - STAND),
+end 1.13 m from the stall node (< ARRIVAL 1.24). pathGraph apron
+`apron-ferrisWheel` stop -> mouth-0.03. `ferrisGroundPoint` (approach.ts) maps
+wheel-local through `solidInFrame`; used by the approach AND the kiosk
+placement. Kiosk .sculta: ledge WIN_W+0.1 wide, top SILL+0.02, 2 cm in past
+the wall; post feet 4 cm under wall feet. Instrument: scratch/kiosk-coplanar.mts
+(untracked; kiosk+wheel placed as the park does, sweepCoplanar) — 3 pairs
+before (control), 0 after on seeds 14 and 4.
+
+Running: scratchpad solve14.zsh (build:parks seed 14 recorded-only under the
+lock; on rejection probe + full seed-14 vitest, logs solve3-14.log,
+inv-14-b.log).
+
 NEXT: commit the accepted seed's parks/<n>.json + manifest; run that seed's
 invariants (ferris kiosk clause 4 + stall invariant); screenshot + 5977 link
 pinned to that seed to coordinator; check + test:procgen; PR body (draft in
