@@ -14344,6 +14344,20 @@ const theFerrisKioskIsBuiltIntoTheWheel: Invariant = (facts) => {
     let mouthPaved = 0;
     for (let lz = -FERRIS_DECK_RAIL_Z; lz < FERRIS_DECK_RAIL_Z - 1e-9; lz += step) if (pavedAt(lineX, lz + step / 2)) mouthPaved += step;
     const servedOnPaving = isPaved(raster, cellOf(raster, kiosk.standX, kiosk.standZ));
+    /** The paved stretches across the line, in the wheel's own z — what the numbers above were read off. */
+    const pavedRuns = (x: number): string => {
+      const runs: string[] = [];
+      let from: number | null = null;
+      for (let lz = -4; lz <= 4 + 1e-9; lz += step) {
+        const paved = pavedAt(x, lz);
+        if (paved && from === null) from = lz;
+        if ((!paved || lz + step > 4 + 1e-9) && from !== null) {
+          runs.push(`${from.toFixed(2)}..${(paved ? lz : lz - step).toFixed(2)}`);
+          from = null;
+        }
+      }
+      return runs.join(', ') || 'none';
+    };
     if (windowPaved < windowSampled) {
       wrong.push(
         `seed ${facts.seed}: only ${windowPaved} of ${windowSampled} points across the ferris kiosk's window, ` +
@@ -14361,7 +14375,8 @@ const theFerrisKioskIsBuiltIntoTheWheel: Invariant = (facts) => {
     }
     pavedNote =
       `paving ${FERRIS_PAVING_LINE} m out meets ${windowPaved}/${windowSampled} of the window, ` +
-      `${mouthPaved.toFixed(2)} m of the ${(2 * FERRIS_DECK_RAIL_Z).toFixed(1)} m mouth; serving spot ${servedOnPaving ? 'on' : 'OFF'} the paving`;
+      `${mouthPaved.toFixed(2)} m of the ${(2 * FERRIS_DECK_RAIL_Z).toFixed(1)} m mouth (paved across z ${pavedRuns(lineX)}, ` +
+      `kiosk at z ${kioskInWheel.z.toFixed(2)}; 1 m further out ${pavedRuns(lineX - 1)}); serving spot ${servedOnPaving ? 'on' : 'OFF'} the paving`;
   }
 
   process.stderr.write(

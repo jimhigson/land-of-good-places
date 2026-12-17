@@ -34,7 +34,7 @@ import { STALL_STANDS } from '../../src/minigames/stallPlacement';
 import { screenDrawnPathsForOffSiteCrossings } from './train/crossingScreen';
 import { COASTER_PLANS } from '../../src/world/coaster/plan';
 import { FERRIS_WHEEL_EXIT } from '../../src/minigames/ferrisWheel/exit';
-import { ferrisApproach } from '../../src/minigames/ferrisWheel/approach';
+import { FERRIS_APPROACH_WIDTH, ferrisApproach } from '../../src/minigames/ferrisWheel/approach';
 import { FENCE_OFFSET } from '../../src/world/train/clearance';
 import { STATION_GAP } from '../../src/world/train/fence';
 import { JUNCTION_SNAP, PLAZA, curvePoints, latticeStateSnapshot, pathDivisions, pavedLatticeEdges, pavedLatticeNodes, restoreLatticeState, routeCurve, tapRimsDrawn, type Blocker, type LatticeNeighbour, type LatticeStateSnapshot, type LatticeTap, type PathEdge, type PathGraph, type PathNode, type RouteDefinition, type StreetLattice, type StreetStub, usedTaps } from '../../src/world/paths';
@@ -4167,9 +4167,7 @@ export function* pathGraphSearch(): Generator<number, PathGraph, void> {
   /** A spur edge from the network to (ex, ez), routed round the plots. When
    * the destination already stands on the network the edge is kept but not
    * paved — connectivity is a graph fact either way. `past` carries the
-   * ribbon a couple of metres beyond the doormat into the plot mouth, or along
-   * `tail` where the destination says where its paving goes (the ferris
-   * wheel's, which runs on towards its deck: `ferrisWheel/approach.ts`). */
+   * ribbon a couple of metres beyond the doormat into the plot mouth. */
   const spur = (
     id: string,
     kind: PathNode['kind'],
@@ -4178,7 +4176,6 @@ export function* pathGraphSearch(): Generator<number, PathGraph, void> {
     towardX: number,
     towardZ: number,
     width: number,
-    tail?: readonly (readonly [number, number])[],
   ): void => {
     nodes.push({ id, kind, x: ex, z: ez });
     // "Already on the network" means **standing on its paving**, with a foot
@@ -4221,9 +4218,8 @@ export function* pathGraphSearch(): Generator<number, PathGraph, void> {
       const edge = edgeDistanceAlong(placedTarget.footprint, (ex - towardX) / l, (ez - towardZ) / l);
       pastReach = Math.max(0, Math.min(pastReach, l - edge - PAST_CLEARANCE));
     }
-    const past: readonly (readonly [number, number])[] = tail
-      ? tail
-      : l > 1e-6 && pastReach > 1e-6
+    const past: readonly (readonly [number, number])[] =
+      l > 1e-6 && pastReach > 1e-6
         ? [[ex + ((towardX - ex) / l) * pastReach, ez + ((towardZ - ez) / l) * pastReach]]
         : []; // no "past the doormat" when the node is its own destination
     // Arrive HEAD-ON, not obliquely. The doormat faces the park middle (the
@@ -4359,18 +4355,15 @@ export function* pathGraphSearch(): Generator<number, PathGraph, void> {
         walked += segment;
       }
     }
-    // A destination already on the network still gets its own `tail` paved,
-    // from its doormat: that paving goes somewhere the network does not.
-    const tailOnly = already && tail !== undefined;
     edges.push({
       from: 'ring',
       to: id,
-      paved: !already || tailOnly,
+      paved: !already,
       route: {
         name: `spur-${id}`,
         width,
         closed: false,
-        points: commitRouteOffBridges(`spur-${id}`, tailOnly ? [[ex, ez], ...past] : [...routed, ...past], width),
+        points: commitRouteOffBridges(`spur-${id}`, [...routed, ...past], width),
       },
     });
     if (beforeUnpaved) restoreLatticeState(beforeUnpaved);
@@ -4387,11 +4380,33 @@ export function* pathGraphSearch(): Generator<number, PathGraph, void> {
       anchor.position[0],
       anchor.position[1],
       anchor.id === 'building' ? WIDEST_SPUR_WIDTH : 2.6,
-      // Right up to the deck and the kiosk, not stopping at the doormat eight
-      // metres short (Jim, 17 Dec 2026).
-      anchor.id === 'ferrisWheel' ? ferrisApproach(anchor.position, anchor.entrance).route : undefined,
     );
     yield (progress += 1);
+  }
+  // **The ferris wheel's approach: on from its doormat to its kiosk.** Jim, 17
+  // Dec 2026: *"the path needs to go right up to it, not stop a few meters
+  // before"*. The kiosk is built into the wheel's deck (`stallPlacement.ts`),
+  // eight metres inside the plot from the doormat the wheel's spur stops at,
+  // so the edge between the wheel and its kiosk is drawn here, the way
+  // `ferrisWheel/approach.ts` lays it: off the doormat, round to the kiosk's
+  // side of the axis and straight up to her serving spot. Laid before the
+  // stalls' spurs, so the kiosk's finds its counter already on the paving;
+  // `pathGraph.ts`'s apron carries it the last metre to the deck.
+  for (const anchor of ANCHORS) {
+    if (anchor.id !== 'ferrisWheel') continue;
+    const [ex, ez] = anchor.entrance;
+    const name = `approach-${anchor.id}`;
+    edges.push({
+      from: anchor.id,
+      to: 'stall.spaceFerrisWheel',
+      paved: true,
+      route: {
+        name,
+        width: FERRIS_APPROACH_WIDTH,
+        closed: false,
+        points: commitRouteOffBridges(name, [[ex, ez], ...ferrisApproach(anchor.position, anchor.entrance).route], FERRIS_APPROACH_WIDTH),
+      },
+    });
   }
   // Every stall counter is a node too — the sky cruiser's booth sits in the
   // castle's west pocket, a 30 m walk from the nearest path before its spur

@@ -38,11 +38,16 @@ _ld = D - 2 * T - 2 * _li
 ferris_kiosk_lining = box(_lw, _ld, WALL_TOP - PLINTH - 0.04, z0=PLINTH) | shell(0.02, open_top=true) | cut(box(_lw + 0.1, 0.1, WALL_TOP, at=(0, -_ld / 2, 0), z0=PLINTH + 0.03))
 
 # The ticket ledge under the window, in the deck's wood: LEDGE proud of the
-# wall, and 18 cm back into the window.
-ferris_kiosk_ledge = box(WIN_W + 0.24, LEDGE + 0.18, 0.06, at=(0, -D / 2 - (LEDGE - 0.18) / 2, 0), z0=SILL - 0.06) | bevel(top_rim, 0.015)
+# wall, and 2 cm in past its inside face. Its top stands 2 cm over the sill,
+# its ends 5 cm past the window's sides (clear of the side walls and their
+# outline shells), and it stops short of the panelling, so no face of it shares
+# a plane with the walls' or the lining's (`check:coplanar`).
+ferris_kiosk_ledge = box(WIN_W + 0.1, LEDGE + T + 0.02, 0.06, at=(0, -D / 2 - (LEDGE - T - 0.02) / 2, 0), z0=SILL - 0.04) | bevel(top_rim, 0.015)
 
 # Four stone-pink corner posts, the wheel's legs in miniature.
-ferris_kiosk_posts = union([cyl(POST_R, WALL_TOP - PLINTH + 0.04, segs=14, at=(sx * W / 2, sy * D / 2, 0), z0=PLINTH - 0.02) for (sx, sy) in [(-1, -1), (1, -1), (-1, 1), (1, 1)]])
+# Their feet go 4 cm deeper into the plinth than the walls', so the two
+# buried bottoms do not share a plane.
+ferris_kiosk_posts = union([cyl(POST_R, WALL_TOP - PLINTH + 0.08, segs=14, at=(sx * W / 2, sy * D / 2, 0), z0=PLINTH - 0.06) for (sx, sy) in [(-1, -1), (1, -1), (-1, 1), (1, 1)]])
 
 # A deep-pink eave band, the colour of the wheel's feet and braces, under a
 # lilac hip roof, the colour of its rails, hub and finial.

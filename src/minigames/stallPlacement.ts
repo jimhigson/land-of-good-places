@@ -10,8 +10,8 @@ import {
   FERRIS_KIOSK_STAND,
   ferrisKioskSide,
   ferrisWheelYaw,
-  wheelToWorld,
 } from './ferrisWheel/wheelPlan';
+import { ferrisGroundPoint } from './ferrisWheel/approach';
 
 /**
  * Where each stall stands, and where a child stands to be served.
@@ -91,7 +91,9 @@ function ferrisKiosk(): StallPlacement {
   const wheel = ANCHORS_BY_ID.ferrisWheel;
   const yaw = ferrisWheelYaw(wheel.position, wheel.entrance);
   const side = ferrisKioskSide(wheel.position, wheel.entrance);
-  const position = wheelToWorld(wheel.position, yaw, FERRIS_KIOSK_LOCAL_X, side * FERRIS_KIOSK_LOCAL_Z);
+  // Where the deck's corner is drawn, through the plot frame's lean — not
+  // `centre + local`, which is up to 0.1 m off it in plan.
+  const position = ferrisGroundPoint(wheel.position, wheel.entrance, FERRIS_KIOSK_LOCAL_X, side * FERRIS_KIOSK_LOCAL_Z);
   // The window looks along the wheel's local -X, out of the deck's mouth:
   // world (-cos yaw, sin yaw), which a booth's facing φ sends +Z to as (sin φ, cos φ).
   return { position, facing: Math.atan2(-Math.cos(yaw), Math.sin(yaw)), standDistance: FERRIS_KIOSK_STAND };
