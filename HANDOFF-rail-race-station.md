@@ -140,3 +140,23 @@ a 'ride it' option. Same for rail race if it has one."* (posted on #932)
   Race invariants pass. Station tower (19.86, 52.01), stair-foot exit
   (21.24, 47.37), platform (19.85, -1.20, 61.94), facing 3.06 rad.
 
+### Final state, 17 Dec evening
+
+- 122b5058c: `InteractZone.standY` (+ `standYOf`) — the prompt's stand is the
+  stair foot on the lawn (exit node), reach (`reachX/reachZ`, `y`) on the
+  platform. Found by check:park on seed 0: the walk lattice (one floor a cell)
+  cannot climb the switchback, so a tap/map walk to the platform stopped
+  2.3 m short. Now a tap on the prompt walks her to the foot; she climbs.
+- Seed 0 restart 5: vitest seed-0 133/133 (exit 0); check:park 0 (26/26);
+  check:tap-spacing (LGP_SEED=0) 0 — its default seed 5 is a rejected park
+  here, like 1–15; check:flat-primitives 0; check:cycle-tdz 0; tsc 0;
+  typecheck:test 0.
+- Browser (headless swiftshader, `_prompt.mts`, all on restart 5): foot no
+  chip / E nothing; tap from 8 m walks to the foot (0.41 m); climb to 8.39 m;
+  chip + E → level select; race ends at 189 s game, she is back on the
+  platform 0.00 m with the chip offered again; /rail-race boards.
+- Links (dev server 127.0.0.1:7493, node PID 93898):
+  platform http://127.0.0.1:7493/spawn?pos=19.85,-1.20,61.94&facing=175&seed=0
+  foot     http://127.0.0.1:7493/spawn?pos=21.24,47.37&facing=343&seed=0
+  race     http://127.0.0.1:7493/rail-race?seed=0
+
