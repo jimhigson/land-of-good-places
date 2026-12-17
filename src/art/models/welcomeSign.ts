@@ -3,7 +3,7 @@ import { WELCOME_SIGN_GLB_BASE64 } from '../assets/welcomeSignGlb';
 import { base64ToArrayBuffer, readGlbParts, type GlbPart } from '../style/glb';
 import { addSmoothOutline, decal, markShared, solid, toonMaterial } from '../style/materials';
 import { PALETTE } from '../../core/palette';
-import { welcomeSignTexture } from '../../core/textures';
+import { WELCOME_SIGN_WOOD_MARGIN, welcomeSignTexture } from '../../core/textures';
 import type { SolidShape } from '../../physics/solids';
 
 /**
@@ -190,6 +190,33 @@ function paintedBoardGeometry(): BufferGeometry {
   geometry.setAttribute('uv', new BufferAttribute(uv, 2));
   return markShared(geometry);
 }
+
+/**
+ * The board's corners are rounded, and the rounding has to fall inside the
+ * painted wood margin — any deeper and it would clip the cream panel's
+ * corners off. Measured: the vertex nearest a corner of the board's bounds sits
+ * `r(√2 − 1)` in from it for a corner of radius `r`.
+ */
+function assertCornersTrimOnlyWood(): void {
+  const position = part(BOARD).geometry.getAttribute('position');
+  const { min, max } = BOARD_BOUNDS;
+  let nearest = Infinity;
+  for (let i = 0; i < position.count; i += 1) {
+    const x = position.getX(i);
+    const y = position.getY(i);
+    const dx = Math.min(x - min.x, max.x - x);
+    const dy = Math.min(y - min.y, max.y - y);
+    nearest = Math.min(nearest, Math.hypot(dx, dy));
+  }
+  const radius = nearest / (Math.SQRT2 - 1);
+  if (radius >= WELCOME_SIGN_WOOD_MARGIN) {
+    throw new Error(
+      `welcomeSign.glb's board corners are rounded at ${radius.toFixed(3)} m, into the ` +
+        `${WELCOME_SIGN_WOOD_MARGIN} m painted wood margin's panel. Round them less in welcome_sign.sculta.`,
+    );
+  }
+}
+assertCornersTrimOnlyWood();
 
 const BOARD_GEOMETRY = paintedBoardGeometry();
 

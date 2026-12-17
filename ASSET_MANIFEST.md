@@ -1048,3 +1048,51 @@ build script. Open art question, Jim's call: under the game's hard four-band
 toon ramp a normal map can draw hard-edged patches where N·L sits near a band
 edge; this one is tuned to a few broad, gentle swells per stone.
 
+
+### 49 — The welcome sign, the first asset authored in Sculta (`src/art/models/welcomeSign.ts`)
+
+Jim, 17 Dec 2026, on PR #931: *"new sign looks ok, but why do the posts go
+through its face? Maybe model this in our new software ... to look less weird
+and also more fun"*, and on the first render: *"new sign also looking better"*.
+
+**Sculta, not Blender.** `art/sculta/welcome_sign.sculta` is the source. Its
+header gives the exact `pnpm dlx sculta-3d@0.4.7 eval --scene --strict …`
+line, which writes `src/art/assets/welcomeSign.glb`. After that,
+`pnpm run pack:welcome-sign` writes `welcomeSignGlb.ts`, with a 150 KB budget
+(it ships at 130 KB). Sculta is run only through `pnpm dlx` at that pinned
+version: it is not a dependency in `package.json` and not an MCP server in
+any config. Studio renders, by the same tool:
+`art/renders/welcome-sign-{front,iso}.png`.
+
+Nodes: `board`; `post_l`/`post_r` with `stripe_l`/`stripe_r` (a candy-cane
+spiral); `foot_l`/`foot_r`; `knob_l`/`knob_r` (a collar and a lollipop ball);
+`bar`; `ropes`; `rainbow_0`…`rainbow_4`, outermost first; `cloud_l`/`cloud_r`;
+`bulb_0`…`bulb_6`. Each left/right pair shares one mesh and differs only in
+its node translation, so the loader applies every node's transform. Origin:
+the middle of the sign, on the ground, facing +Z.
+
+- **Nothing passes through the lettered face.** The posts stand 0.1 m clear of
+  the board's edges, and the board hangs from the bar on two ropes that enter
+  only its top edge.
+- **The board keeps #931's painted face**: `welcomeSignTexture`, in the gate
+  arch's lettering, on the board's own front and back. Sculta writes no UVs, so
+  `welcomeSign.ts` maps them from position, triangle by triangle. The back is
+  mirrored so that it reads left to right from behind. The edges land on the
+  painted wood margin. The board is square-edged on purpose, because a bevel
+  would smooth the face's normals and shade a gradient across the words.
+- **Shape numbers belong to the `.sculta` file; colour and solidity belong to
+  `welcomeSign.ts`'s `STYLES`.** The board's size, the footprint the placer
+  keeps off the railway (`WELCOME_SIGN_REACH_X/Z`) and the bulb positions are
+  all measured off the shipped `.glb`. The `.glb`'s materials are only for the
+  studio preview and are never read.
+- **Colliders: one per node, each built from its own drawing.** The board is a
+  box. Each post is a hull of the post and its stripe. The feet, knobs, bar and
+  clouds are hulls. The rainbow bands and ropes are their own triangles, so the
+  air under the rainbow stays air. The bulbs twinkle by scale, so they are
+  decals, as before. Every node has to be listed in `STYLES`, or the game
+  throws at load.
+
+Measured on the `.glb`: board 4.40 × 1.90 m, from 1.60 m to 3.50 m. The sign
+reaches 2.80 m either side of its middle and 0.30 m in front of and behind
+it. The bar is at 3.76 m, the knobs top out at 4.58 m, and the rainbow and
+its bulbs at 5.28 m.

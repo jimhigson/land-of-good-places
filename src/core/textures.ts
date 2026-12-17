@@ -750,7 +750,7 @@ export function paintedSignFont(px: number): string {
  */
 const WELCOME_SIGN_PX_PER_METRE = 1024 / 3.9;
 /** Bare wood left round the cream panel, in metres: the old mount's inset. */
-const WELCOME_SIGN_WOOD_MARGIN = 0.15;
+export const WELCOME_SIGN_WOOD_MARGIN = 0.15;
 /** Font size the welcome text is painted at inside that canvas. */
 export const WELCOME_SIGN_FONT_PX = 96;
 
