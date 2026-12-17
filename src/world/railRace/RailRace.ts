@@ -332,6 +332,12 @@ export class RailRace implements GameSystem {
   readonly name = 'railRace';
   readonly group = new Group();
   /**
+   * The station — tower, stairs, bridge and platform over the wall — under
+   * {@link group}. Its own handle because it fades out of her way when it
+   * hides her, like the big buildings (`Game` registers it with `FoliageFade`).
+   */
+  readonly station: Group;
+  /**
    * The ring this race is run on, and how many lanes it has.
    *
    * Exposed rather than left implicit so that anything measuring the built park
@@ -546,7 +552,8 @@ export class RailRace implements GameSystem {
     // The station: back-and-forth stairs up to a platform over the park wall,
     // the booth at their foot (Jim, 16 Dec 2026). Last, so a ring refused
     // above has registered nothing of it.
-    this.group.add(buildRailRaceStation(physics));
+    this.station = buildRailRaceStation(physics);
+    this.group.add(this.station);
 
     this.setActiveRing(this.walkPastRing);
   }

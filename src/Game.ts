@@ -876,6 +876,11 @@ export class Game {
       const occluder = buildingOccluder(this.world.anchorPlots.getGroup(id));
       if (occluder) this.foliageFade.addOccluder(occluder);
     }
+    // And the Rail Race station: five flights of stairs 8.5 m high, which she
+    // stands behind at their foot whenever the camera sees the tower from
+    // outside the park, and climbs behind flight by flight.
+    const station = buildingOccluder(this.world.railRace.station);
+    if (station) this.foliageFade.addOccluder(station);
     this.engine.scene.add(this.foliageFade.group);
     this.addSystem(this.foliageFade);
 
