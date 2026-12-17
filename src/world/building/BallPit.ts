@@ -33,6 +33,7 @@ import { LOOSE_GROUPS, type Collider, type Physics, type RigidBody } from '../..
 import { colliderFor, drawnPieces } from '../../physics/solids';
 import { bendGeometryOntoSphere, bendOntoSphere, isBentOntoSphere, keepRigidOnSphere } from '../geo/warp';
 import type { Player } from '../../entities/Player';
+import { BOPS_PER_FRAME, ballVolumeAt, playBallBops, playBallKick } from './ballPitSound';
 
 /** The bowl takes light but does not cast: it sits in its own hole. */
 function receiveOnly(mesh: Mesh): Mesh {
@@ -150,6 +151,23 @@ const _kickFeet = /* @__PURE__ */ new Vector3();
 const _kickDir = /* @__PURE__ */ new Vector3();
 
 /**
+ * **A ball hits something** when its velocity changes by more than this in
+ * one update, metres a second: well over what the pull alone adds in the
+ * longest step (`MAX_STEP`, 0.49 m/s), and under a ball dropped from knee
+ * height. A heap jostling settles under it and is quiet.
+ */
+const HIT_FROM = 1.2;
+/** A change this big or bigger is as loud as a hit gets: a ball landing from the top of a kick. */
+const HIT_FULL = 6;
+/** The hardest of this update's hits, for {@link playBallBops}: how hard (0..1), and which ball. */
+const _hitHard = new Array<number>(BOPS_PER_FRAME).fill(0);
+const _hitBall = new Array<number>(BOPS_PER_FRAME).fill(0);
+/** The same hits as heard: their pitches and how loud, for her where she stands. */
+const _hitPitch = new Array<number>(BOPS_PER_FRAME).fill(1);
+const _hitVolume = new Array<number>(BOPS_PER_FRAME).fill(0);
+const _hitAt = /* @__PURE__ */ new Vector3();
+
+/**
  * **A kick** (Jim, 14 December 2026: *"while in the ball pit with balls in
  * front, the action label should be 'kick balls' and pressing this should
  * send them flying too"*): which balls it reaches, as a fan in front of her
@@ -230,6 +248,8 @@ export class BallPit {
   private readonly local = new Float32Array(BALL_PIT_COUNT * 3);
   /** Whether each ball has left the bowl (and is waiting to be put back). */
   private readonly away = new Uint8Array(BALL_PIT_COUNT);
+  /** Every ball's velocity in the world when {@link update} last read it (or a kick or going home set it): what tells a hit. */
+  private readonly lastVelocity = new Float32Array(BALL_PIT_COUNT * 3);
   private awayCount = 0;
   private physics: Physics | null = null;
   /** The bowl's own solids, its floor and its wall: what a ball is laid against, not kept out of ({@link fitToWorld}). */
@@ -475,6 +495,7 @@ export class BallPit {
       body.setLinvel(_zero, true);
       body.setAngvel(_zero, true);
     }
+    this.lastVelocity.fill(0);
     // Put down by hand, so the queries' tree is rebuilt now rather than at the
     // next step (`Physics.notePlaced`). Left stale, it was not only the balls
     // that went missing: every question asked of the park before its first
@@ -599,16 +620,19 @@ export class BallPit {
       const lift = (KICK_LIFT_LOW + (KICK_LIFT_HIGH - KICK_LIFT_LOW) * high) * jitter();
       const spread = KICK_FAN * (this.kickAside / this.kickHalf) * jitter();
       const v = body.linvel();
-      body.setLinvel(
-        {
-          x: v.x + ahead.x * speed + up.x * lift + right.x * spread,
-          y: v.y + ahead.y * speed + up.y * lift + right.y * spread,
-          z: v.z + ahead.z * speed + up.z * lift + right.z * spread,
-        },
-        true,
-      );
+      const kickedTo = {
+        x: v.x + ahead.x * speed + up.x * lift + right.x * spread,
+        y: v.y + ahead.y * speed + up.y * lift + right.y * spread,
+        z: v.z + ahead.z * speed + up.z * lift + right.z * spread,
+      };
+      body.setLinvel(kickedTo, true);
+      // Sent flying is not a hit: the next update hears only what it meets.
+      this.lastVelocity[i * 3] = kickedTo.x;
+      this.lastVelocity[i * 3 + 1] = kickedTo.y;
+      this.lastVelocity[i * 3 + 2] = kickedTo.z;
       kicked += 1;
     }
+    if (kicked > 0 && this.player) playBallKick(ballVolumeAt(this.player.position.distanceTo(feet)));
     return kicked;
   }
 
@@ -692,6 +716,7 @@ export class BallPit {
 
     /** Balls in the bowl the engine still has awake: the pile is still moving. */
     let stirring = 0;
+    _hitHard.fill(0);
     physics.world.forEachActiveRigidBody((body) => {
       const i = this.ballOf.get(body.handle);
       if (i === undefined) return;
@@ -699,10 +724,49 @@ export class BallPit {
       this.setLocal(i, _v.set(p.x, p.y, p.z).applyMatrix4(this.toLocal));
       this.moved[Math.floor(i / WEDGE_BALLS)] = 1;
       if (!this.away[i]) stirring += 1;
+      this.noteHit(i, body.linvel());
     });
+    this.soundHits();
 
     if (this.awayCount > 0 && !drawn && this.farFromHer()) this.bringHome(stirring === 0);
     if (this.moved.includes(1) && isDrawn(this.group)) this.redraw();
+  }
+
+  /**
+   * Ball `i` is moving at `v` now: if that is a sudden change from the last
+   * update, it hit something — and if it hit harder than one of this update's
+   * {@link BOPS_PER_FRAME} hardest so far, it takes that one's place.
+   */
+  private noteHit(i: number, v: { x: number; y: number; z: number }): void {
+    const last = this.lastVelocity;
+    const change = Math.hypot(v.x - last[i * 3]!, v.y - last[i * 3 + 1]!, v.z - last[i * 3 + 2]!);
+    last[i * 3] = v.x;
+    last[i * 3 + 1] = v.y;
+    last[i * 3 + 2] = v.z;
+    if (change < HIT_FROM) return;
+    const hard = Math.min(1, (change - HIT_FROM) / (HIT_FULL - HIT_FROM)) * 0.8 + 0.2;
+    let softest = 0;
+    for (let k = 1; k < BOPS_PER_FRAME; k += 1) if (_hitHard[k]! < _hitHard[softest]!) softest = k;
+    if (hard <= _hitHard[softest]!) return;
+    _hitHard[softest] = hard;
+    _hitBall[softest] = i;
+  }
+
+  /** This update's hardest hits, heard from where she stands: each ball its own pitch. */
+  private soundHits(): void {
+    const player = this.player;
+    if (!player) return;
+    let count = 0;
+    for (let k = 0; k < BOPS_PER_FRAME; k += 1) {
+      const hard = _hitHard[k]!;
+      if (hard <= 0) continue;
+      const i = _hitBall[k]!;
+      this.worldOf(i, _hitAt);
+      _hitPitch[count] = 0.8 + ((i * 0.618034) % 1) * 0.45;
+      _hitVolume[count] = hard * ballVolumeAt(player.position.distanceTo(_hitAt));
+      count += 1;
+    }
+    if (count > 0) playBallBops(_hitPitch, _hitVolume, count);
   }
 
   /** How many balls are out of the bowl now. */
@@ -776,6 +840,7 @@ export class BallPit {
       body.setTranslation(_v, true);
       body.setLinvel({ x: 0, y: 0, z: 0 }, false);
       body.setAngvel({ x: 0, y: 0, z: 0 }, false);
+      this.lastVelocity.fill(0, i * 3, i * 3 + 3);
     }
     // Awake, it wakes the pile it is put on, for a step: then all of it sleeps ({@link restAll}).
     if (settle) this.restAll();
