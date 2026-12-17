@@ -56,5 +56,13 @@ glowing windows, brown boarded door, white ghost with ink eyes.
 - Full `pnpm run check` and `test:procgen` run only under
   `lockf /private/tmp/claude-501/s/721454580087/scratchpad/check.lock ...`.
   An unlocked check (killed 08:36, 17 Dec) passed its first 36 steps, no failures.
+- DONE 17 Dec: seed 4 solved (restart 16, 143 measures), committed. House at
+  (-42.00, 0.45), signYaw 45 deg, doormat (-38.20, 4.25). Probe on the new
+  seed 4: PASS (control ok; 0/725; margin 0.77 m; stand standable+reachable).
+  Link: `http://127.0.0.1:7517/spawn?pos=-34.22,8.22&facing=225&seed=4`
+  (my vite on 7517, left running for Jim). Screenshots in the agent scratchpad
+  `spooky-shots/` (s4-game, s4-map, s4-view, s4-top, house-vs-map-icon).
+- Observation, not acted on: the paving spur ends at the doormat, ~2 m of
+  lawn short of the drawn door (top-down shot s4-top.png).
 - Scratch render of the model: workbench render script in the agent scratchpad
   (not committed).
