@@ -181,3 +181,14 @@ The old gate (62654) was cancelled before it ran.
   leaves; deep link with the cart out → on the deck, seated after 18 s; with it in → at
   once; climb control from the open side peak 0.01 m).
 - 12:3x solve10 queued (`cruiser-seed10.sh`, `solve10.log`). PR body/title updated.
+- 12:35 solve10: seed 5 accepted at restart 2 (143 measures) → 9e0e0b356. deck-prompt.mts on
+  it: ALL OK. Red proofs (accept-on-file `ONLY=boards`, on parks/5.json @ 9e0e0b356, station
+  pose (-2.53, -28.86) yaw -2.52 mirrored, path's end (9.11, -36.54)): MUTATE=walk-through-station
+  → BLOCKED by "sky cruiser pylon" at (-2.4, -29.0); MUTATE=ride-off-deck (zone +1 m) → "not on
+  its deck: nothing under it"; unmutated: clear, "Ride!" spot -0.015 m off the deck.
+- Screenshot of "Ride!" on the deck: scratchpad `shots/prompt-1.png`
+  (`/spawn?pos=-1.12,1.09,-30.27&facing=14&seed=5` on :7843).
+- **TODO when PR #938 (Sculta car) lands**: it adds `CART_ROWS` {front 0, back -0.7} and moves
+  `cartMount` to `CART_ROWS.front`; our `NPC_RIDERS` z 0.35/-0.45 (on `cartMount`) must then
+  read `CART_ROWS` (z = row − CART_ROWS.front) or they sit off the cushions. Not merged in now:
+  it conflicts in Coaster.ts and ASSET_MANIFEST.md and would change seed 5's solve closure.
