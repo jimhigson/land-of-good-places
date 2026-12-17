@@ -26,7 +26,7 @@ packGlbAsset({
   constantName: 'SPOOKY_HOUSE_GLB_BASE64',
   label: 'pack:spooky-house',
   /**
-   * 200 KB. The house is about 4 600 triangles in twelve nodes and costs some
+   * 200 KB. The house is about 5 000 triangles in twelve nodes and costs some
    * 36 bytes a triangle — nearly every edge is over `Part.emit`'s 46°
    * split-normal threshold, so a split normal is a duplicated vertex. The
    * trim (window frames, mullions, sills, shutters) is the biggest node.

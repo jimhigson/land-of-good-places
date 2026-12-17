@@ -186,7 +186,7 @@ question asked is whether the bytes still match.
 | `libraryDen.glb` | `pnpm run blend:library-den` | 80 KB | the Library's secret den kit (#719, Library v2): the den's room, a wall lantern, the pull book — 14 nodes, 2 748 triangles |
 | `arcade.glb` | `pnpm run blend:arcade` | 167 KB | the video game arcade's exterior (#791), a giant walk-in arcade cabinet — 28 nodes, 6 026 triangles |
 | `arcadeRoom.glb` | `pnpm run blend:arcade` | 256 KB | the arcade's room and its four cabinet models, Keeb-Kerb's included (#791) — 55 nodes, 7 488 triangles |
-| `spookyHouse.glb` | `pnpm run blend:spooky-house` | 165 KB | the Spooky House's outside, a purple haunted house after its map icon — 12 nodes, 4 592 triangles |
+| `spookyHouse.glb` | `pnpm run blend:spooky-house` | 175 KB | the Spooky House's outside, a purple haunted house after its map icon — 12 nodes, 5 024 triangles |
 
 **Two shapes of kit, and the difference matters.** Some are *models* a placer
 puts down whole (the castle's furniture, the hotel's fittings); some are **kits
