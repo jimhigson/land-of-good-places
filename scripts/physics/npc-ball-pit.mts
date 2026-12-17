@@ -20,6 +20,8 @@ const SECONDS = Number(process.env.SECONDS ?? 300);
 const SHOT = process.env.SHOT ?? '';
 /** How far from the pit's middle she stands, metres. */
 const STAND = Number(process.env.STAND ?? 13);
+/** How long a page may take to boot, ms: a loaded machine needs a good while. */
+const WAIT = Number(process.env.WAIT_MS ?? 900_000);
 
 const args = ['--mute-audio', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
 const browser = await launchServedBrowser(chromium, { channel: 'chromium', headless: true, args });
@@ -30,8 +32,8 @@ try {
   page.on('pageerror', (error) => errors.push(error.message));
 
   // Where the pit is on this park.
-  await page.goto(`${BASE}/spawn?seed=${SEED}&clock=0.2`, { timeout: 300_000 });
-  await page.waitForFunction(() => (window as any).__checkClock?.stopped === true, undefined, { timeout: 300_000, polling: 250 });
+  await page.goto(`${BASE}/spawn?seed=${SEED}&clock=0.2`, { timeout: WAIT });
+  await page.waitForFunction(() => (window as any).__checkClock?.stopped === true, undefined, { timeout: WAIT, polling: 250 });
   const pit = await page.evaluate(async () => {
     const group = (window as any).game.world.building.ballPit.group;
     group.updateWorldMatrix(true, false);
@@ -48,8 +50,8 @@ try {
   const url = `/spawn?seed=${SEED}&pos=${stand.x.toFixed(1)},${stand.z.toFixed(1)}&facing=${facing.toFixed(0)}`;
   console.log(`park ${SEED}: pit at (${pit.x.toFixed(1)}, ${pit.z.toFixed(1)}); she stands at ${url}`);
 
-  await page.goto(`${BASE}${url}&clock=0.2`, { timeout: 300_000 });
-  await page.waitForFunction(() => (window as any).__checkClock?.stopped === true, undefined, { timeout: 300_000, polling: 250 });
+  await page.goto(`${BASE}${url}&clock=0.2`, { timeout: WAIT });
+  await page.waitForFunction(() => (window as any).__checkClock?.stopped === true, undefined, { timeout: WAIT, polling: 250 });
   await page.evaluate(
     ({ pit, wall, stopAtKick }) => {
       const w = window as any;
