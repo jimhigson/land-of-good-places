@@ -191,3 +191,13 @@ when at the top of the stairs, without the whole thing getting outlined."*
   flights, bridge, platform, end — prompt first offered at the edge line
   (bridge's last stride), never on the stairs or below; no highlight shells.
   Shots: scratchpad `rrs-platform-end.png`, `rrs-side-a.png`, `rrs-side-b.png`.
+- ba1243a28 **check:solids clause 7**: a push at 73°, 10 m up ends on the
+  platform, past the edge; `onRailRaceStationPlatform` (station.ts) exempts
+  it and says so on stderr. Control (end wall removed, scratch worktree):
+  red, "73° at 10 m up: her middle -9.03 m from the edge".
+- Seed 0, after the change: tsc 0, typecheck:test 0, check:park 0,
+  check:exits 0, check:tap-spacing 0, check:solids 0, check:boundary-wall
+  `--one` 0 (the all-parks run dies on stale seed 2, expected), vitest
+  seed-0 133/133. Rebased onto main b64475b7c (script set unchanged + 2 ours).
+- Links: foot http://127.0.0.1:7493/spawn?pos=21.24,47.37&facing=343&seed=0
+  platform http://127.0.0.1:7493/spawn?pos=19.57,-1.47,65.43&facing=355&seed=0
