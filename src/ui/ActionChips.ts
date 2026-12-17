@@ -412,7 +412,8 @@ export function keepClearOfHer(
     // Clear of her beats any distance; among the clear, the shortest move,
     // with the side it is already on given its head start.
     const covered = overlapArea(x, y, her, halfRow, rowHeight, margin);
-    const cost = covered * 1e6 + Math.hypot(x - spot.x, y - spot.y) - (side === previous ? SIDE_STICKINESS_PX : 0);
+    const moved = Math.hypot(x - spot.x, y - spot.y); // flat-ok: screen pixels, not the world — y is down the screen
+    const cost = covered * 1e6 + moved - (side === previous ? SIDE_STICKINESS_PX : 0);
     if (cost < bestCost) {
       bestCost = cost;
       best = side;

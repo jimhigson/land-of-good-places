@@ -365,7 +365,7 @@ function herRect(out: ScreenRect): boolean {
     herBox.copy(mesh.geometry.boundingBox!);
     for (let i = 0; i < 8; i += 1) {
       herCorner
-        .set(i & 1 ? herBox.max.x : herBox.min.x, i & 2 ? herBox.max.y : herBox.min.y, i & 4 ? herBox.max.z : herBox.min.z)
+        .set(i & 1 ? herBox.max.x : herBox.min.x, i & 2 ? herBox.max.y : herBox.min.y, i & 4 ? herBox.max.z : herBox.min.z) // flat-ok: the mesh's own geometry box, in its own space, turned by its world matrix below
         .applyMatrix4(mesh.matrixWorld)
         .project(camera.camera);
       if (!(herCorner.z >= -1 && herCorner.z <= 1)) behind = true;
