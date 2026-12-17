@@ -24,16 +24,16 @@ up next to it, not a few meters away".
   Coordinator's order: keep the recorded restarts, don't hand Jim 16 new parks.
 - Stale comments fixed (60f4f6c4d).
 
-## In progress
-- Run 1 (node PID 37685) died: seed 0's probe at restart 4 passed the 1800 s
-  wall-clock limit with load average ~40 (three agents' park builds on 14
-  cores). Nothing written.
-- Run 2: `LGP_PARK_TIMEOUT_MS=7200000 LGP_SOLVE_ALL=1 LGP_LANES=4 LGP_RESTART_LANES=1 pnpm run build:parks -- --force --from-recorded`
-  (node PID 49807, log /private/tmp/claude-501/s/721454580087/scratchpad/ferris-booth/build-parks-recorded2.log).
-  Each finished seed is written to parks/ at once; if it dies, re-run the
-  unfinished seeds only with LGP_SEEDS=...
-  DO NOT edit src/, procgen/, scripts/ or test/procgen/ while it runs.
-  Recorded restarts: 0:4 1:5 2:16 3:2 4:0 5:7 6:4 7:4 8:1 9:1 10:4 11:2 12:8 13:3 14:0 15:32.
-  The earlier from-0 run rejected seed 3 at restart 2 (poi.stranded).
-- Then: commit parks/, `pnpm run check`, `pnpm run test:procgen`, PR,
-  preview + `/spawn` screenshot. Report which seeds needed a fresh search.
+## State (17 Dec)
+- Coordinator's rule: one solve on the machine at a time, under
+  `lockf /private/tmp/claude-501/s/721454580087/scratchpad/park-solve.lock`;
+  recorded restarts only (`build:parks -- --force --recorded-only`), 15 min cap;
+  stop at the first seed accepted. All 16 get re-solved once on a combined
+  branch after Jim approves the layout changes, so CI red on the other seeds is
+  expected here.
+- Seed 5 rejected at recorded restart 7 (bridge/tunnel + paving measures).
+  Seed 3 rejected at recorded restart 2 (poi.stranded) in an earlier run.
+- Seed 4 ACCEPTED at its recorded restart 0 (143 measures, 227 s), proven, control
+  saw the perturbation; parks/4.json + manifest line committed.
+- PR #935 (draft). No Cloudflare preview while any park is stale; local dev
+  server on port 5977 (pnpm PID 93341, node 93354) left running for review.
