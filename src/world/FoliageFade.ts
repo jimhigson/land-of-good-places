@@ -71,6 +71,11 @@ import { placeOnSphere } from './terrain';
  * next tall thing in the park is one `setFade` away from getting out of the
  * way, instead of being one more patch to this file.
  *
+ * The next tall things were the big buildings — the Land Hotel, the castle,
+ * the library, the reptile house and the arcade (Jim, 16 Dec 2026). Each joins
+ * as one more occluder, measured from what it draws (`buildingOccluder.ts`),
+ * and fades through the statue's own `art/style/glassFade.ts`.
+ *
  * Bushes still do not participate — they are short enough that they rarely
  * fully hide a standing child — and the building's interior is a separate
  * space entirely (design feedback #30c), so nothing about it can ever occlude
