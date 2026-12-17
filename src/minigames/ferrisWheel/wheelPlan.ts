@@ -87,15 +87,25 @@ export const FERRIS_DECK_RAIL_Z = 2;
  */
 /** Across the window. */
 export const FERRIS_KIOSK_WIDTH = 1.4;
-/** Front (window) to back. */
-export const FERRIS_KIOSK_DEPTH = 1.4;
+/**
+ * Front (window) to back. 1.2, not deeper: the wheel's leg on that side leans
+ * in past the kiosk's back corner, and at 1.4 the eave met it at wall height.
+ */
+export const FERRIS_KIOSK_DEPTH = 1.2;
 /** Its inner wall's line: 2 cm inside the railing's, so the railing ends in the wall. */
 export const FERRIS_KIOSK_INNER_Z = FERRIS_DECK_RAIL_Z - 0.02;
 /** The kiosk's middle in the wheel's own frame, on the `+Z` side ({@link ferrisKioskSide} mirrors it). */
 export const FERRIS_KIOSK_LOCAL_X = FERRIS_DECK_MOUTH_X + FERRIS_KIOSK_DEPTH / 2;
 export const FERRIS_KIOSK_LOCAL_Z = FERRIS_KIOSK_INNER_Z + FERRIS_KIOSK_WIDTH / 2;
-/** Its back wall's line — where that side's railing and knee brace stop. */
+/** Its back wall's line. */
 export const FERRIS_KIOSK_BACK_X = FERRIS_KIOSK_LOCAL_X + FERRIS_KIOSK_DEPTH / 2;
+/**
+ * Where that side's railing and knee brace stop: 4 cm into the back wall, so
+ * they run into it rather than up to it — the kiosk leans to its own patch of
+ * the planet and the wheel to its plot's middle, which at wall height opens a
+ * few centimetres between them.
+ */
+export const FERRIS_KIOSK_RAILS_END_X = FERRIS_KIOSK_BACK_X - 0.04;
 /** Its floor: a centimetre under the deck's top, so the two tops never share a plane. */
 export const FERRIS_KIOSK_PLINTH = FERRIS_DECK_HEIGHT - 0.01;
 export const FERRIS_KIOSK_WALL_TOP = FERRIS_KIOSK_PLINTH + 2;

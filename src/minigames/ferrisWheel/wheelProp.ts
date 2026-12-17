@@ -23,9 +23,13 @@ import { closeTheRoute } from '../../world/closures';
 import type { AnchorDefinition } from '../../world/anchors';
 import type { Physics } from '../../physics/Physics';
 import {
+  FERRIS_DECK_HEIGHT as DECK_HEIGHT,
   FERRIS_DECK_LENGTH as DECK_LENGTH,
+  FERRIS_DECK_RAIL_Z as DECK_RAIL_Z,
   FERRIS_DECK_WIDTH as DECK_WIDTH,
   FERRIS_DECK_X,
+  FERRIS_KIOSK_RAILS_END_X,
+  ferrisKioskSide,
   FERRIS_FOOT_PAD_RADIUS,
   FERRIS_FOOT_SPREAD_X,
   FERRIS_FOOT_SPREAD_Z,
@@ -88,16 +92,16 @@ const RIM_GAP = 1.05;
 const LEG_FOOT_RADIUS = 0.34;
 
 /**
- * The boarding deck's height, corner rounding and two railings. Where it stands
- * and how big it is on the ground is `wheelPlan.ts`'s, which the ticket kiosk
- * reads too.
+ * The boarding deck's corner rounding and two railings. Where it stands, how
+ * big it is and how high, and where its railings run, are `wheelPlan.ts`'s,
+ * which the ticket kiosk built onto its corner reads too.
  */
-const DECK_HEIGHT = 0.44;
 const DECK_ROUNDING = 0.12;
 const DECK_RAIL_TUBE = 0.09;
 const DECK_RAIL_LENGTH = 3.1;
 const DECK_RAIL_Y = 1.05;
-const DECK_RAIL_Z = 2;
+/** Where along the deck its railing posts stand, either side of its middle. */
+const DECK_RAIL_POST_X = 1.45;
 
 /** Gondolas, spokes and rim lamps all come in this many. */
 const CARS = 12;
@@ -167,6 +171,9 @@ export function createFerrisWheelProp(
   root.rotation.y = wheelYaw;
   /** Plot-local (x, z) to world (x, z), through the wheel's own yaw. */
   const toWorld = (lx: number, lz: number): [number, number] => wheelToWorld(anchor.position, wheelYaw, lx, lz);
+  // The ticket kiosk is built onto the deck's corner on this side
+  // (`wheelPlan.ts`): that side's railing and knee brace end at its back wall.
+  const kioskSide = ferrisKioskSide(anchor.position, anchor.entrance);
 
   const frame = toonMaterial(PALETTE.stonePink);
   const frameDeep = toonMaterial(PALETTE.stonePinkDark);
@@ -215,11 +222,13 @@ export function createFerrisWheelProp(
     }
   }
 
-  // A cross-brace between each A-frame's feet, at knee height.
+  // A cross-brace between each A-frame's feet, at knee height — on the
+  // kiosk's side, from the kiosk's back wall, which it runs into.
   for (const sz of [-1, 1] as const) {
-    const brace = solid(new Mesh(new CylinderGeometry(0.13, 0.13, footSpreadX * 2, 8), frameDeep));
+    const braceStart = sz === kioskSide ? FERRIS_KIOSK_RAILS_END_X : -footSpreadX;
+    const brace = solid(new Mesh(new CylinderGeometry(0.13, 0.13, footSpreadX - braceStart, 8), frameDeep));
     brace.rotation.z = Math.PI / 2;
-    brace.position.set(0, 2.4, sz * (footSpreadZ * 0.62));
+    brace.position.set((braceStart + footSpreadX) / 2, 2.4, sz * (footSpreadZ * 0.62));
     root.add(brace);
     // Over her head where the grass is level, but a bar she can see (#891).
     physics.solid(brace, 'hull', 'ferris wheel brace');
@@ -373,6 +382,7 @@ export function createFerrisWheelProp(
   const platform = solid(
     new Mesh(new RoundedBoxGeometry(DECK_WIDTH, DECK_HEIGHT, DECK_LENGTH, 3, DECK_ROUNDING), woodMaterial),
   );
+  platform.name = 'ferris-deck';
   platform.position.y = DECK_HEIGHT / 2;
   deck.add(platform);
   addOutline(platform, 0.02);
@@ -380,15 +390,20 @@ export function createFerrisWheelProp(
   physics.solid(platform, 'box', 'ferris deck');
 
   for (const sz of [-1, 1] as const) {
-    const rail = solid(new Mesh(new CylinderGeometry(DECK_RAIL_TUBE, DECK_RAIL_TUBE, DECK_RAIL_LENGTH, 8), trim));
+    // On the kiosk's side the railing runs from the far end into the kiosk's
+    // back wall, and loses the post the kiosk now stands over.
+    const railStart = sz === kioskSide ? FERRIS_KIOSK_RAILS_END_X - deckX : -DECK_RAIL_LENGTH / 2;
+    const railLength = DECK_RAIL_LENGTH / 2 - railStart;
+    const rail = solid(new Mesh(new CylinderGeometry(DECK_RAIL_TUBE, DECK_RAIL_TUBE, railLength, 8), trim));
     rail.rotation.z = Math.PI / 2;
-    rail.position.set(0, DECK_RAIL_Y, sz * DECK_RAIL_Z);
+    rail.position.set(railStart + railLength / 2, DECK_RAIL_Y, sz * DECK_RAIL_Z);
     deck.add(rail);
 
     const railing: Mesh[] = [rail];
     for (const sx of [-1, 1] as const) {
+      if (sx * DECK_RAIL_POST_X < railStart) continue;
       const postMesh = solid(new Mesh(new CylinderGeometry(0.1, 0.12, 1.05, 8), cream));
-      postMesh.position.set(sx * 1.45, 0.66, sz * DECK_RAIL_Z);
+      postMesh.position.set(sx * DECK_RAIL_POST_X, 0.66, sz * DECK_RAIL_Z);
       deck.add(postMesh);
       railing.push(postMesh);
     }

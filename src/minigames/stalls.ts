@@ -7,7 +7,8 @@ import type { Physics, Solid } from '../physics/Physics';
 import { pressZone, type InteractZone } from '../world/interact';
 import { standOnSphere, terrainHeight } from '../world/terrain';
 import { highlightObject } from '../world/highlight';
-import { createStallProp, type StallProp, type StallSolids } from './stallProp';
+import { createStallProp, type StallProp } from './stallProp';
+import { createFerrisKioskProp } from './ferrisWheel/kioskProp';
 import { chunkPart } from '../world/lazyChunks';
 import type * as DodgemsModule from './dodgems/Dodgems';
 import type * as SpookyHouseModule from './spookyHouse/SpookyHouse';
@@ -140,13 +141,11 @@ function stallsNow(): readonly StallDefinition[] {
     glyph: '🎡',
     accent: PALETTE.markerLilac,
     stripe: PALETTE.markerSky,
-    // The one stall that is not a stall: this is the ferris wheel's ticket
-    // kiosk, and it stands *exactly* where the plot's "coming soon" sign stood
-    // — same spot, same yaw — because that sign has now come true. Putting it
-    // on the anchor's own entrance also means the path spur already leads here,
-    // and the placeholder's collision post ends up inside the booth's own walls
-    // instead of being left behind as an invisible obstacle on the lawn.
+    // The one stall that is not a stall: the ferris wheel's own ticket kiosk,
+    // built into the corner of its boarding deck (`ferrisWheel/wheelPlan.ts`),
+    // with a keeper in the window — its own booth, not the striped one.
     ...STALL_PLACEMENTS.spaceFerrisWheel,
+    prop: createFerrisKioskProp,
     // No `create`: this booth boards a **world ride** now
     // (`world/ferrisWheel/FerrisWheelRide.ts`), so `MiniGameHost.boardRide`
     // takes it before a mini-game would ever be built — same as the Sky
@@ -239,7 +238,7 @@ export class MiniGameStalls implements GameSystem {
       const [x, z] = definition.position;
       const ground = terrainHeight(x, z);
 
-      const prop = createStallProp(definition);
+      const prop = definition.prop ? definition.prop() : createStallProp(definition);
       prop.root.position.set(x, ground, z);
       prop.root.rotation.y = definition.facing;
       // Counter, canopy, posts and sign are all children of this one root, so
@@ -252,7 +251,7 @@ export class MiniGameStalls implements GameSystem {
 
       // The booth is solid; the paved apron in front of it is not, so a child
       // can run right up to the counter.
-      this.solids.set(definition.id, addMiniGameBoothSolids(physics, prop.solids));
+      this.solids.set(definition.id, prop.addSolids(physics));
 
       // Taken from `STALL_STANDS`, not recomputed here. This used to derive its
       // own from `STALL_STAND_DISTANCE`, which was harmless only for as long as
@@ -315,7 +314,7 @@ export class MiniGameStalls implements GameSystem {
         prop.root.rotation.set(0, stall.definition.facing, 0);
         standOnSphere(prop.root);
         // Made after the move: a solid is built from where its drawing stands.
-        this.solids.set(id, addMiniGameBoothSolids(this.physics, prop.solids));
+        this.solids.set(id, prop.addSolids(this.physics));
       },
     };
   }
@@ -368,19 +367,3 @@ export class MiniGameStalls implements GameSystem {
   }
 }
 
-/**
- * **The booth as solid as it is drawn** (#891): its back wall, its two side
- * panels and its counter are boxes, its corner posts round, and its striped
- * awning one box leaning with the cloth — each made from the meshes the
- * booth is drawn with (`StallProp.solids`), so the booth she bumps into is
- * the booth she sees. Owned by `'booth'`.
- */
-function addMiniGameBoothSolids(physics: Physics, parts: StallSolids): Solid[] {
-  return physics.ownedBy('booth', () => [
-    physics.solid(parts.backWall, 'box', 'stall booth'),
-    ...parts.sidePanels.map((panel) => physics.solid(panel, 'box', 'stall booth')),
-    physics.solid(parts.counter, 'box', 'stall booth'),
-    ...parts.posts.map((post) => physics.solid(post, 'hull', 'stall booth')),
-    physics.solid(parts.awning, 'box', 'stall awning'),
-  ]);
-}

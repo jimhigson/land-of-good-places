@@ -1,5 +1,6 @@
 import type { Camera, Scene, WebGLRenderer } from 'three';
 import type { GamepadFrame } from '../core/input/InputSystem';
+import type { StallProp } from './stallProp';
 
 /**
  * The mini-game contract.
@@ -174,4 +175,10 @@ export interface StallDefinition {
    * for a game that has no use for them.
    */
   readonly firstPerson?: boolean;
+  /**
+   * Builds this stall's own booth, in place of the striped games booth —
+   * the ferris wheel's ticket kiosk, built into the wheel
+   * (`ferrisWheel/kioskProp.ts`). Absent for every games booth.
+   */
+  readonly prop?: () => StallProp;
 }

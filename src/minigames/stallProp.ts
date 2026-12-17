@@ -33,6 +33,7 @@ import {
   MINI_GAME_SIDE_PANEL_Z,
 } from './boothFootprint';
 import type { StallDefinition } from './types';
+import type { Physics, Solid } from '../physics/Physics';
 
 /**
  * A fun-fair stall: striped awning, counter, prizes on the shelf and a big
@@ -58,12 +59,13 @@ export interface StallProp {
   /** Total height in metres, sign bobble and all. */
   readonly height: number;
   /**
-   * **The drawn parts the booth is solid as** (#891): each entry is one solid,
-   * made from exactly these meshes by `minigames/stalls.ts`. Meshes, never a
-   * group: the park's static batching takes a merged mesh off its parent, and
-   * a group walked afterwards would come back empty.
+   * **Makes the booth solid as it is drawn** (#891), from its own meshes —
+   * called by `minigames/stalls.ts` when the booth is built and again after it
+   * steps aside, so its solids always follow its drawing. Owned `'booth'`.
+   * Meshes, never a group: the park's static batching takes a merged mesh off
+   * its parent, and a group walked afterwards would come back empty.
    */
-  readonly solids: StallSolids;
+  addSolids(physics: Physics): Solid[];
   update(elapsed: number): void;
   dispose(): void;
 }
@@ -282,7 +284,8 @@ export function createStallProp(definition: StallDefinition): StallProp {
   return {
     root,
     height: 4.4,
-    solids: { backWall: back, sidePanels, counter: counterParts, posts, awning: awningParts },
+    addSolids: (physics) =>
+      addMiniGameBoothSolids(physics, { backWall: back, sidePanels, counter: counterParts, posts, awning: awningParts }),
     update(elapsed: number): void {
       // The flags flutter out of step with each other — nothing in this park is
       // ever quite still. (The board that used to sway beside them is gone; see
@@ -437,4 +440,20 @@ function clip(
     }
   }
   return out;
+}
+
+/**
+ * **The games booth as solid as it is drawn** (#891): its back wall, its two
+ * side panels and its counter are boxes, its corner posts round, and its
+ * striped awning one box leaning with the cloth — each made from the meshes
+ * the booth is drawn with, so the booth she bumps into is the booth she sees.
+ */
+function addMiniGameBoothSolids(physics: Physics, parts: StallSolids): Solid[] {
+  return physics.ownedBy('booth', () => [
+    physics.solid(parts.backWall, 'box', 'stall booth'),
+    ...parts.sidePanels.map((panel) => physics.solid(panel, 'box', 'stall booth')),
+    physics.solid(parts.counter, 'box', 'stall booth'),
+    ...parts.posts.map((post) => physics.solid(post, 'hull', 'stall booth')),
+    physics.solid(parts.awning, 'box', 'stall awning'),
+  ]);
 }
