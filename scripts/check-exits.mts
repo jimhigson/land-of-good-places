@@ -2695,6 +2695,8 @@ const NOT_DRIVEN: Readonly<Record<string, string>> = {
     'restoring a save in the park: Game is not constructible headless — the same Player.teleportTo',
   'src/Game.ts: if (y === undefined) this.player.teleport(x, z, yaw);': '/spawn?pos=x,z: Game.enterDebugSpawn — the same Player.teleport',
   'src/Game.ts: else this.player.teleportTo(x, y, z, yaw);': '/spawn?pos=x,y,z: Game.enterDebugSpawn — the same Player.teleportTo',
+  'src/Game.ts: this.world.coaster.endRide();':
+    "Escape, Start, B or the touch End ride button on the Sky Cruiser: Game is not constructible headless — Coaster.endRide is its arrive(), the coaster's driven exit",
 };
 const undriven: string[] = [];
 const covered: string[] = [];
