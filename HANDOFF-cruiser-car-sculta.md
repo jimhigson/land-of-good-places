@@ -10,7 +10,7 @@ much better" (keep the look).
   the GLB and packs `src/art/assets/cruiserCarGlb.ts`. Reproducible (same sha twice).
 - Game: `src/art/models/cruiserCar.ts`; `Coaster.ts` adds it to `cart`. Seat rows owned by
   `CART_ROWS` in `coaster/cart.ts` (front 0 = her, back -0.7 = companion). Companion now sits on
-  the back cushion (`cartSeatTop(KID_HIP_HEIGHT)` = 0.41) instead of the floor (0.05). Jim/coordinator OK'd.
+  the back cushion (`cartSeatTop(KID_HIP_HEIGHT)` = 0.41) instead of the floor (0.05). The coordinator OK'd it.
 - `RAIL_GAUGE` moved into `cruiserDimensions.ts`, re-exported from `Coaster.ts`.
 - #933 (station) NPC riders sit at z 0.35 / -0.45; should read `CART_ROWS` (0 / -0.7) when it rebases.
 
