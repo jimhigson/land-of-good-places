@@ -97,8 +97,6 @@ const GIVE_WAY = 1;
 const DECK_PATIENCE = 2;
 const ME_AND_HER = PLAYER_RADIUS + NPC_RADIUS + 0.05;
 const ME_AND_YOU = 2 * NPC_RADIUS;
-/** How near her a child on the deck will pass once kept waiting: her body and a shoulder. */
-const SQUEEZE_PAST = PLAYER_RADIUS + 0.15;
 /** The phases spent standing or walking on the deck, or about to land on it: the places the next child in or out keeps clear of. */
 const ON_THE_DECK: ReadonlySet<Phase> = new Set<Phase>(['toSpot', 'waiting', 'toCar', 'toTop', 'atTop', 'hopOut']);
 /** On her feet — anywhere, the stairs too: the ones a child walking the deck keeps a body apart from. */
@@ -476,14 +474,16 @@ export class CruiserRiders implements CruiserService {
       const after = Math.hypot(next.x - other.x, next.z - other.z);
       return after < reach && after < Math.hypot(rider.at.x - other.x, rider.at.z - other.z);
     };
-    // On the deck, a child kept waiting by her squeezes past, brushing her: the
-    // deck is 2.6 m across and she, at the door in its middle, leaves nobody
-    // room to pass at arm's length. On the stairs she never does (`GIVE_WAY`).
-    const reach = deckToo && rider.held > DECK_PATIENCE ? SQUEEZE_PAST : ME_AND_HER;
+    // On the deck, a child kept waiting a moment walks on, brushing past whoever
+    // is in the way: two of the crowd each waiting for the other would wait for
+    // ever, and the deck is 2.6 m across — she, stood at the door in its middle
+    // (where the lane passes 0.3 m from her), leaves nobody room to go round.
+    // Her body is pushed aside by the child's, as in any crowd. On the stairs a
+    // child never does: it goes back down to let her by (`GIVE_WAY`).
+    if (deckToo && rider.held > DECK_PATIENCE) return false;
     const her = this.deck.herFeet();
-    if (her && Math.abs(her.y - rider.y) < 1.3 && nearer(this.deck.toStation(her), reach)) return true;
-    // Two of the crowd each waiting for the other to step aside would wait for ever: after a moment, one goes on.
-    if (!deckToo || rider.held > DECK_PATIENCE) return false;
+    if (her && Math.abs(her.y - rider.y) < 1.3 && nearer(this.deck.toStation(her), ME_AND_HER)) return true;
+    if (!deckToo) return false;
     return this.riders.some((other) => other !== rider && ON_FOOT.has(other.phase) && nearer(other.at, ME_AND_YOU));
   }
 
