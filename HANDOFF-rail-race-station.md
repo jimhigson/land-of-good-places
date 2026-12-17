@@ -80,3 +80,33 @@ the bottom of the stairs."*
   Foot: http://127.0.0.1:7493/spawn?pos=66.43,-5.8&facing=146&seed=0
   Platform: http://127.0.0.1:7493/spawn?pos=76.45,-5.2,-14.36&facing=133&seed=0
 - Cleanup at the end: remove worktrees `-solve` and `-gate`; delete `_*.mts`.
+
+## State (17 Dec, booth removed — supersedes the booth notes above)
+
+Jim, 17 Dec: *"just walking up the steps and onto the platform should provide
+a 'ride it' option. Same for rail race if it has one."* (posted on #932)
+
+- 9a0232be0: booth gone — `stall.railRacer` manifest entry, `inwardWithin`
+  (parkLayout.ts back to main's), booth constants in stationPlot.ts, stall
+  tables (stallPlacement, boothFootprint, stalls, interact DEFAULT_VERBS).
+  Exit node `exit-railRace` = lawn 1.5 m in front of the first flight
+  (`railRaceStationArrival`), planned by `planExit` in procgen plan.ts.
+- 827d39a7f: `RailRace.interactZones()` — one `pressZone` 'railRace:platform'
+  at `railRaceStationPlatform()` (deck height), standRadius 2, only while
+  phase 'waiting' and not riding. Game wires `onPlatformPress` →
+  `miniGames.enter('railRacer')`. `arrive()` → `endRide(platform)`; exit
+  crowd at RAIL_RACE_PLAN.exitX/Z. `/rail-race` unchanged (boardRide by id).
+- a031c4c06: invariants — `railRacePromptIsOnThePlatform` (new),
+  `railRaceExitFitsTheParty` (rivals only, at the stair foot),
+  `railRaceStationStairsMeetThePath` (booth clauses → exit node on the line
+  out from the first step, 0–2.5 m in front). Spur-stretch hook defaults to
+  `exit-railRace`.
+- Full gate cancelled (coordinator: check.lock queue 8 h; CI is the gate).
+  Targeted only: tsc 0, tsc:test 0, check:flat-primitives 0.
+- Seed 0 re-solve queued: `seed0c-chain.sh` under park-solve.lock, solve
+  worktree detached at a031c4c06, log `chain0c.log`, park `seed0c-r$r.json`.
+  Then: install parks/0.json + manifest line, run the rail-race invariants
+  on seed 0, check:exits, browser climb + prompt screenshot.
+- Left alone: `src/ui/parkMapArt.ts` `railRacer: drawCoaster` (map is off
+  limits — the icon simply has no stall to draw now); `parkWarp.ts` 225.
+
