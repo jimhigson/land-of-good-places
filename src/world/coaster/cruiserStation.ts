@@ -312,6 +312,15 @@ export interface StationWorld {
  * grown from a stop whose stairs face away from the path) and of the built
  * world by the station's planner (`procgen/world/coaster/station.ts`, which
  * also asks the physics world about everything else on the way).
+ *
+ * **Her whole width, every 10 cm** — what `skyCruiserBoardsFromItsStation`
+ * measures on the built park, so the two cannot disagree: her body may not
+ * come within her radius of the staircase (its flights and landing, newels and
+ * all), of the deck's footprint, or of a post, except over the last radius of
+ * the walk, where she is stepping onto the bottom tread. It was 0.6 of her
+ * radius, with nothing kept off the flights' near end: seed 5 (17 Dec, no
+ * booth) walked her in on a slant past the lower flight's outer newel, 0.5 m
+ * from it — passed here, refused by the invariant on the finished park.
  */
 export function walkToTheStairsRefusal(stand: { readonly x: number; readonly z: number }, kidRadius: number): string | null {
   const margin = kidRadius + 0.3;
@@ -320,16 +329,18 @@ export function walkToTheStairsRefusal(stand: { readonly x: number; readonly z: 
       return 'covers the end of the path that brings her here';
     }
   }
-  const pad = kidRadius * 0.6;
+  const pad = kidRadius;
   const legs = [stand, STATION_FOOT];
   for (let leg = 1; leg < legs.length; leg += 1) {
     const a = legs[leg - 1]!;
     const b = legs[leg]!;
-    const samples = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 0.5));
+    const samples = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 0.1));
     for (let i = 0; i <= samples; i += 1) {
       const x = a.x + ((b.x - a.x) * i) / samples;
       const z = a.z + ((b.z - a.z) * i) / samples;
-      if (x > UPPER_FLIGHT_X0 - pad && x < LOWER_FLIGHT_X1 + pad && z > FLIGHTS_Z0 && z < LANDING_Z1 + pad) {
+      // Stepping onto the bottom tread: the stairs' own.
+      if (Math.hypot(x - STATION_FOOT.x, z - STATION_FOOT.z) < kidRadius) continue;
+      if (x > UPPER_FLIGHT_X0 - pad && x < LOWER_FLIGHT_X1 + pad && z > FLIGHTS_Z0 - pad && z < LANDING_Z1 + pad) {
         return 'her walk to the stairs goes through the staircase';
       }
       // Under the deck is no way to the stairs either: its posts, and the track beside it.
