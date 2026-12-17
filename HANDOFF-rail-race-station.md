@@ -231,5 +231,23 @@ and just render stairs"*. Worktree `rail-race-station-wide`.
   scratchpad `rrs_seams.py` (Blender, authored frame).
 - Before-walk: 7.12 s game time foot → top landing; station faded in 33 of 88
   climbing samples.
-- Next: seed-0 re-solve (`LGP_SEEDS=0 build:parks` under park-solve.lock),
-  commit parks/0.json + manifest, targeted checks, ff the 7493 worktree, walk.
+- Seed 0 re-solved: accepted at restart 37 (546844743), all 18 Rail Race
+  invariants pass. Rebased onto main 4448be245 (d48e8115e): FoliageFade now
+  has main's `hides` (drawn-triangle test) AND our `carries`; #934's occluder
+  taken from main; check chain identical to main's, plus our two blend/pack
+  scripts. Seed 0 still accepted as checked in after the rebase.
+- 7493 worktree reset to the pushed branch; Jim's server (PID 93898) serves it
+  (the walk sees the doubled stairs and `carries`).
+- Walk (headless, 7493, seed 0, foot link
+  `/spawn?pos=22.71,52.62&facing=323&seed=0`), scratchpad `rrs-walk.mjs`:
+  same route as before (LANE_X 0.9) foot → top landing **7.29 s** vs **7.12 s**
+  before — within one sample (0.42 s game time; headless runs at the 1/12 s
+  frame clamp, so a 120 fps step stutter cannot show here). Fade: part under
+  her faded in **0 of 87** climbing samples; control: some part carried her in
+  87 of 87; parts above her still fade (level 5 in 15 samples).
+- Ramp probe (`rrs-ramp-probe.mjs`): mid-tread ground on flight 1 is
+  +0.098 m over each authored tread top (design +0.085), smooth over all 9.
+  Control: landing 1 middle reads 1.667 vs 1.70 — its flat top is a chord
+  under the 220 m sphere (predicted 0.032 m). So the ramp is within ~2 cm of
+  the drawn nose line.
+- Screenshot: scratchpad `after-mid-climb.png`.
