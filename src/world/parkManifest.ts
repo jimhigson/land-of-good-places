@@ -469,14 +469,17 @@ const AUTHORED_MANIFEST: readonly ManifestEntry[] = [
   // and scenery keep off it like any plot's, and the track's stop is derived
   // from it (`coaster/stationPlot.ts`, `procgen/world/coaster/route.ts`'s
   // `stationSpots`). Near the castle, which the loop is woven round
-  // (Decision 7's influence) — but not so near that the castle's level run
-  // reaches the deck (`STATION_CLEAR_OF_CASTLE`).
+  // (Decision 7's influence) — but a loop's length clear of it: the castle's
+  // level run and its ramps must end 25 m of track short of the deck either
+  // way round (`STATION_CLEAR_OF_CASTLE`), and from a plot 24-32 m off the
+  // castle's middle almost no loop could (seed 5: 16 layouts a restart, every
+  // loop refused).
   {
     id: CRUISER_STATION_PLOT_ID,
     footprint: { kind: 'circle', radius: CRUISER_STATION_RADIUS },
     boundingRadius: CRUISER_STATION_BOUNDING_RADIUS,
     band: { min: 13, max: 90 },
-    near: { id: 'building', min: 24, max: 32 },
+    near: { id: 'building', min: 32, max: 48 },
   },
   // The booth that sells the ride stands at the foot of its station's stairs.
   {
