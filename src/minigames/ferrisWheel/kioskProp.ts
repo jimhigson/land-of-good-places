@@ -16,10 +16,13 @@ import { ferrisDeckBase } from './wheelProp';
  * kiosk (`art/models/ferrisKiosk.ts`), and a shopkeeper in its window, facing
  * out at whoever walks up.
  *
- * Solid as drawn, as one box round its plinth, walls, corner posts and ticket
- * ledge (she could otherwise lean her head through the ledge): the
- * inside is for the keeper, and a child who could get in through the window
- * could not be sure of getting out.
+ * Solid as drawn, as one hull round its plinth, walls, corner posts, ticket
+ * ledge, eave and roof (she could otherwise lean her head through the ledge):
+ * the inside is for the keeper, and a child who could get in through the
+ * window could not be sure of getting out. A hull, not a box: a box round the
+ * walls alone topped out 0.12 m under the eave she would land on
+ * (`check:collider-fit`), and a box round the eave too would stand 0.15 m
+ * proud of the walls at her feet.
  */
 export function createFerrisKioskProp(): StallProp {
   const root = new Group();
@@ -37,7 +40,7 @@ export function createFerrisKioskProp(): StallProp {
   return {
     root,
     height: kiosk.height,
-    addSolids: (physics) => physics.ownedBy('booth', () => [physics.solid(kiosk.body, 'box', 'ferris kiosk')]),
+    addSolids: (physics) => physics.ownedBy('booth', () => [physics.solid(kiosk.body, 'hull', 'ferris kiosk')]),
     // **In the wheel's own frame, not leant onto its own patch.** The wheel's
     // plot leans once, at its middle (`AnchorPlots`), and the wheel with it;
     // a booth leant at its own spot 4 m away leans a degree further, which is
