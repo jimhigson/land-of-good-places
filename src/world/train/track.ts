@@ -35,10 +35,6 @@ import {
   type RailwayTrackPart,
 } from './trackDimensions';
 
-// The owners are `trackDimensions.ts`; re-exported so every importer of the
-// track keeps one obvious home for them.
-export { BALLAST_HALF_WIDTH, RAIL_HEIGHT, TRACK_GAUGE } from './trackDimensions';
-
 /**
  * The park railway's track: two rails on wooden sleepers, bedded in a raised
  * bed of grey stones.

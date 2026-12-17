@@ -15,7 +15,7 @@ import { ART } from '../../art/style/artPalette';
 import { PALETTE } from '../../core/palette';
 import { createFacePatch, type FacePatch } from '../../art/style/faces';
 import { toonMaterial } from '../../art/style/materials';
-import { RAIL_HEIGHT } from './track';
+import { RAIL_HEIGHT } from './trackDimensions';
 import { CAR_FLOOR_Y, CARRIAGE_BODY_HALF_WIDTH, LOCO_BODY_TOP_Y, SEAT_Y } from './trainDimensions';
 
 /**

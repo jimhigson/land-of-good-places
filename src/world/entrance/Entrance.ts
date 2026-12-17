@@ -53,7 +53,7 @@ import {
   ENTRANCE_GATE_Z,
 } from './layout';
 import { TRACK_CLEARANCE, type TrainRoute } from '../train/route';
-import { BALLAST_HALF_WIDTH } from '../train/track';
+import { BALLAST_HALF_WIDTH } from '../train/trackDimensions';
 import { TRAIN_PLAN } from '../train/plan';
 import { CARRIAGE_BODY_HALF_WIDTH } from '../train/trainDimensions';
 
