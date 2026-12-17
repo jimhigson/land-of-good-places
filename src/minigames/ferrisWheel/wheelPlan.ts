@@ -62,40 +62,63 @@ export const FERRIS_BASE_RECT: WheelRect = {
   z1: FERRIS_FOOT_SPREAD_Z + FERRIS_FOOT_PAD_RADIUS,
 };
 
+/** The boarding deck's height, and how far out its two railings run along its `±Z` edges. */
+export const FERRIS_DECK_HEIGHT = 0.44;
+export const FERRIS_DECK_RAIL_Z = 2;
+
 /**
- * **The ticket kiosk, built onto the boarding deck.** Jim, 17 Dec 2026: *"build
- * the booth into the model of the ferris wheel, looks like an afterthought now,
+ * **The ticket kiosk, built into the wheel.** Jim, 17 Dec 2026: *"build the
+ * booth into the model of the ferris wheel, looks like an afterthought now,
  * plus has nobody manning it and looks like a games stall"*.
  *
- * It stands flush against the deck's side at its mouth, its window turned to
- * the entrance (local `-X`), standing {@link FERRIS_KIOSK_PROUD} proud of the
- * mouth so a child walking up sees the window and the keeper in it before she
- * reaches the deck. Its back stops short of the knee brace (`x = -3.2`) and its
- * outer side short of the foot pads, so it meets the wheel at the deck and
- * nowhere else. On the `+Z` side here; the placement mirrors `Z` for the other.
+ * It stands on the boarding deck's own footprint, at its mouth, on one side:
+ * its window flush with the mouth and turned to the entrance (local `-X`), its
+ * floor a wooden plinth at the deck's height, its inner wall just inside the
+ * railing's line so that the railing on that side runs into its back wall —
+ * and that side's knee brace ends against it too (`wheelProp.ts`). The deck is
+ * the kiosk's floor and the kiosk is the deck's corner: one ride, not a hut
+ * stood beside one.
  *
  * The one owner of the kiosk's sizes: `scripts/sculpt-ferris-kiosk.mts` hands
- * these to the Sculta model, `boothFootprint.ts` claims its ground from them,
- * and `art/models/ferrisKiosk.ts` re-measures the shipped mesh against them.
+ * them to the Sculta model, `boothFootprint.ts` claims its ground from them,
+ * `wheelProp.ts` shortens its railing and brace to them, and
+ * `art/models/ferrisKiosk.ts` re-measures the shipped mesh against them.
+ * Heights are over the kiosk's foot, which is the ground.
  */
 /** Across the window. */
 export const FERRIS_KIOSK_WIDTH = 1.4;
 /** Front (window) to back. */
-export const FERRIS_KIOSK_DEPTH = 1.6;
-/** How far the window stands out past the deck's mouth, towards the entrance. */
-export const FERRIS_KIOSK_PROUD = 1;
-/** The kiosk's middle in the wheel's own frame, on the `+Z` side. */
-export const FERRIS_KIOSK_LOCAL_X = FERRIS_DECK_MOUTH_X - FERRIS_KIOSK_PROUD + FERRIS_KIOSK_DEPTH / 2;
-export const FERRIS_KIOSK_LOCAL_Z = FERRIS_DECK_RECT.z1 + FERRIS_KIOSK_WIDTH / 2;
-/** Its plinth's top (the floor the keeper stands on) and its walls' top, over the ground. */
-export const FERRIS_KIOSK_PLINTH = 0.25;
-export const FERRIS_KIOSK_WALL_TOP = 2.25;
-/** The ticket window: its sill, its head and its width. */
-export const FERRIS_KIOSK_SILL = 1.05;
-export const FERRIS_KIOSK_WINDOW_TOP = 1.9;
-export const FERRIS_KIOSK_WINDOW_WIDTH = 0.95;
-/** Where a child stands to be served, from the kiosk's middle: just in front of the window. */
+export const FERRIS_KIOSK_DEPTH = 1.4;
+/** Its inner wall's line: 2 cm inside the railing's, so the railing ends in the wall. */
+export const FERRIS_KIOSK_INNER_Z = FERRIS_DECK_RAIL_Z - 0.02;
+/** The kiosk's middle in the wheel's own frame, on the `+Z` side ({@link ferrisKioskSide} mirrors it). */
+export const FERRIS_KIOSK_LOCAL_X = FERRIS_DECK_MOUTH_X + FERRIS_KIOSK_DEPTH / 2;
+export const FERRIS_KIOSK_LOCAL_Z = FERRIS_KIOSK_INNER_Z + FERRIS_KIOSK_WIDTH / 2;
+/** Its back wall's line — where that side's railing and knee brace stop. */
+export const FERRIS_KIOSK_BACK_X = FERRIS_KIOSK_LOCAL_X + FERRIS_KIOSK_DEPTH / 2;
+/** Its floor: a centimetre under the deck's top, so the two tops never share a plane. */
+export const FERRIS_KIOSK_PLINTH = FERRIS_DECK_HEIGHT - 0.01;
+export const FERRIS_KIOSK_WALL_TOP = FERRIS_KIOSK_PLINTH + 2;
+/** The ticket window: sill and head over the ground, and width. Low enough for a six-year-old on the grass to see in. */
+export const FERRIS_KIOSK_SILL = 0.98;
+export const FERRIS_KIOSK_WINDOW_TOP = 1.98;
+export const FERRIS_KIOSK_WINDOW_WIDTH = 1;
+/** Where a child stands to be served, from the kiosk's middle: on the grass, just in front of the window. */
 export const FERRIS_KIOSK_STAND = FERRIS_KIOSK_DEPTH / 2 + 1.1;
+
+/**
+ * **Which side of the deck the kiosk is on**, `+1` or `-1` in the wheel's `Z`:
+ * the side of the old relation, five metres off the doormat perpendicular to
+ * the line to the park's middle. `procgen/world/ferrisExit.ts` searches for
+ * the ride's exit on the other side, so getting off never lands her in the
+ * queue; it makes the same perpendicular, and the two must agree.
+ */
+export function ferrisKioskSide(centre: readonly [number, number], entrance: readonly [number, number]): 1 | -1 {
+  const [ex, ez] = entrance;
+  const length = Math.hypot(ex, ez) || 1;
+  const [, lz] = worldToWheel(centre, ferrisWheelYaw(centre, entrance), ex + (ez / length) * 5, ez - (ex / length) * 5);
+  return lz > 0 ? 1 : -1;
+}
 
 /** The wheel's yaw: local -X aimed at the plot's entrance. */
 export function ferrisWheelYaw(centre: readonly [number, number], entrance: readonly [number, number]): number {

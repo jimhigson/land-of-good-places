@@ -82,8 +82,8 @@ packGlbAsset({
   modulePath: resolve(repo, 'src/art/assets/ferrisKioskGlb.ts'),
   constantName: 'FERRIS_KIOSK_GLB_BASE64',
   label: 'sculpt:ferris-kiosk',
-  /** Seven small parts, a few hundred triangles: 40 KB is several times what it costs. */
-  budgetBytes: 40 * 1024,
+  /** Nine small parts, about a thousand triangles: ~42 KB as a module, so 60 KB leaves room for a second thought. */
+  budgetBytes: 60 * 1024,
   docLines: [
     '**The Space Ferris Wheel’s ticket kiosk, as authored geometry.** Do not edit — generated.',
     '',

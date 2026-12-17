@@ -15,31 +15,41 @@
 # owns every colour).
 
 T = 0.08                 # wall thickness
-EAVE = 0.18              # how far the roof overhangs the walls
+EAVE = 0.15              # how far the roof overhangs the walls
 POST_R = 0.085           # corner posts, like the wheel's legs in miniature
 
-# A deep-pink base, the colour of the wheel's own foot pads.
-ferris_kiosk_plinth = box(W + 0.12, D + 0.12, PLINTH, z0=0) | bevel(top_rim, 0.035)
+# The floor: a wooden plinth at the boarding deck's height, so the deck runs
+# into the kiosk. 2 cm proud of the deck's mouth and sunk 5 cm into the grass,
+# so none of its faces shares a plane with the deck's.
+ferris_kiosk_plinth = box(W + 0.1, D + 0.04, PLINTH + 0.05, at=(0, -0.02, 0), z0=-0.05) | bevel(top_rim, 0.03)
 
-# Cream walls, hollow so the keeper can be seen inside, with an arched ticket
-# window cut through the front.
-_body = box(W, D, WALL_TOP - PLINTH, z0=PLINTH) | shell(T, open_top=true)
+# Cream walls, hollow, with an arched ticket window cut right through the front.
+_body = box(W, D, WALL_TOP - PLINTH + 0.02, z0=PLINTH - 0.02) | shell(T, open_top=true)
 _pane = box(WIN_W, 0.5, WIN_TOP - SILL - WIN_W / 2, at=(0, -D / 2, 0), z0=SILL)
 # The round head only: the circle's lower half would notch the wall under the sill.
 _arch = cyl(WIN_W / 2, 0.5, segs=24, axis=y, at=(0, -D / 2, WIN_TOP - WIN_W / 2)) | intersect(box(WIN_W, 0.6, WIN_W / 2, at=(0, -D / 2, 0), z0=WIN_TOP - WIN_W / 2))
 ferris_kiosk_walls = _body | cut(_pane) | cut(_arch)
 
-# The ticket ledge under the window, in the deck's own wood.
-ferris_kiosk_ledge = box(WIN_W + 0.24, 0.32, 0.06, at=(0, -D / 2 - 0.06, 0), z0=SILL - 0.06) | bevel(top_rim, 0.015)
+# Dark wooden panelling inside the back and side walls, so the window reads as
+# an opening with the keeper in it rather than as a line on a wall.
+_li = 0.004
+_lw = W - 2 * T - 2 * _li
+_ld = D - 2 * T - 2 * _li
+ferris_kiosk_lining = box(_lw, _ld, WALL_TOP - PLINTH - 0.04, z0=PLINTH) | shell(0.02, open_top=true) | cut(box(_lw + 0.1, 0.1, WALL_TOP, at=(0, -_ld / 2, 0), z0=PLINTH + 0.03))
 
-# Four stone-pink corner posts.
-ferris_kiosk_posts = union([cyl(POST_R, WALL_TOP - PLINTH + 0.06, segs=14, at=(sx * W / 2, sy * D / 2, 0), z0=PLINTH) for (sx, sy) in [(-1, -1), (1, -1), (-1, 1), (1, 1)]])
+# The ticket ledge under the window, in the deck's wood.
+ferris_kiosk_ledge = box(WIN_W + 0.24, 0.3, 0.06, at=(0, -D / 2 - 0.07, 0), z0=SILL - 0.06) | bevel(top_rim, 0.015)
 
-# A lilac hip roof with a deep eave band, like the wheel's lilac trim.
+# Four stone-pink corner posts, the wheel's legs in miniature.
+ferris_kiosk_posts = union([cyl(POST_R, WALL_TOP - PLINTH + 0.04, segs=14, at=(sx * W / 2, sy * D / 2, 0), z0=PLINTH - 0.02) for (sx, sy) in [(-1, -1), (1, -1), (-1, 1), (1, 1)]])
+
+# A deep-pink eave band, the colour of the wheel's feet and braces, under a
+# lilac hip roof, the colour of its rails, hub and finial.
 _rw = W / 2 + EAVE
 _rd = D / 2 + EAVE
-ferris_kiosk_roof = loft([(WALL_TOP, [(-_rw, -_rd), (_rw, -_rd), (_rw, _rd), (-_rw, _rd)]), (WALL_TOP + 0.14, [(-_rw, -_rd), (_rw, -_rd), (_rw, _rd), (-_rw, _rd)]), (WALL_TOP + 0.62, [(-0.12, -0.12), (0.12, -0.12), (0.12, 0.12), (-0.12, 0.12)])])
+ferris_kiosk_eave = box(2 * _rw, 2 * _rd, 0.14, z0=WALL_TOP) | bevel(top_rim, 0.02)
+ferris_kiosk_roof = loft([(WALL_TOP + 0.13, [(-_rw + 0.02, -_rd + 0.02), (_rw - 0.02, -_rd + 0.02), (_rw - 0.02, _rd - 0.02), (-_rw + 0.02, _rd - 0.02)]), (WALL_TOP + 0.58, [(-0.11, -0.11), (0.11, -0.11), (0.11, 0.11), (-0.11, 0.11)])])
 
 # A cream mast and a lilac ball on top: the wheel's own mast and finial, small.
-ferris_kiosk_mast = cyl(0.035, 0.42, segs=10, z0=WALL_TOP + 0.56)
-ferris_kiosk_finial = sphere(0.13, segs=18, rings=12, at=(0, 0, WALL_TOP + 1.05))
+ferris_kiosk_mast = cyl(0.035, 0.42, segs=10, z0=WALL_TOP + 0.52)
+ferris_kiosk_finial = sphere(0.13, segs=18, rings=12, at=(0, 0, WALL_TOP + 1.01))
