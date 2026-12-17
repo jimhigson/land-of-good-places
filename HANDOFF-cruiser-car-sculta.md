@@ -14,4 +14,5 @@ much better" (keep the look).
 - `RAIL_GAUGE` moved into `cruiserDimensions.ts`, re-exported from `Coaster.ts`.
 - #933 (station) NPC riders sit at z 0.35 / -0.45; should read `CART_ROWS` (0 / -0.7) when it rebases.
 
-Status: car built, committed, pushed. Next: tsc, targeted checks, PR, preview screenshot.
+Status: PR #938 open. tsc + check:cycle-tdz pass locally. Jim's render quote + screenshots posted on the PR
+(images on qa-screenshots/938-cruiser-car-sculta/). Next: CI result, preview /sky-cruiser screenshot, report to main.
