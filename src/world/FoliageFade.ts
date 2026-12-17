@@ -71,6 +71,11 @@ import { placeOnSphere } from './terrain';
  * next tall thing in the park is one `setFade` away from getting out of the
  * way, instead of being one more patch to this file.
  *
+ * The next tall things were the big buildings — the Land Hotel, the castle,
+ * the library, the reptile house and the arcade (Jim, 16 Dec 2026). Each joins
+ * as one more occluder, measured from what it draws (`buildingOccluder.ts`),
+ * and fades through the statue's own `art/style/glassFade.ts`.
+ *
  * Bushes still do not participate — they are short enough that they rarely
  * fully hide a standing child — and the building's interior is a separate
  * space entirely (design feedback #30c), so nothing about it can ever occlude
@@ -106,6 +111,15 @@ export interface SightlineOccluder {
    * faded as well as solid — see {@link FoliageFade.fadedVariant}.
    */
   readonly root?: Object3D;
+  /**
+   * Optional, and asked only once the capsule says yes: does it really stand
+   * between the camera and her? A capsule is as wide as the widest thing it
+   * covers, at every height, so round a building it also covers the air beside
+   * a tower and above a low wing — a station tower faded with her 10 m away in
+   * plain view. `buildingOccluder` answers from its drawn parts' own boxes.
+   * Omitted, the capsule's answer stands, as for the statue.
+   */
+  hides?(camera: Vector3, player: Vector3): boolean;
 }
 
 /** How many trees may be mid-fade at once. Generous for a fixed isometric view — normally 0 or 1. */
@@ -240,7 +254,10 @@ export class FoliageFade implements GameSystem {
       const reach = NEAR_PLAYER_RADIUS + occluder.radius + 2 * occluder.halfHeight;
       const nearPlayer = dx * dx + dz * dz < reach * reach;
 
-      const wantsFade = nearPlayer && this.capsuleOnSightline(cameraPosition, playerPosition, occluder);
+      const wantsFade =
+        nearPlayer &&
+        this.capsuleOnSightline(cameraPosition, playerPosition, occluder) &&
+        (occluder.hides?.(cameraPosition, playerPosition) ?? true);
       const target = wantsFade ? MIN_ALPHA : 1;
 
       // `damp` approaches its target asymptotically and never quite arrives, so

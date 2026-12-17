@@ -95,6 +95,8 @@ import { cullCrowdsFor } from './entities/npc/InstancedCrowd';
 import { chooseBridgeLevels } from './world/train/bridgeLod';
 import { playBoundsAt } from './world/spaceBounds';
 import { noteNpcViewCamera } from './entities/npc/simLod';
+import { buildingOccluder } from './world/buildingOccluder';
+import type { AnchorId } from './world/anchors';
 
 /**
  * Milliseconds a held frame — a cover up over the park — may give the park's
@@ -110,6 +112,14 @@ const HELD_WARMUP_BUDGET_MS = 30;
  * camera coming round to her, short enough that she is up by the time it has.
  */
 const GLIDE_HOME_SECONDS = 1.2;
+
+/**
+ * The park's buildings big enough to hide her, which fade out of her way like
+ * the trees and the fountain statue (`world/buildingOccluder.ts`). The ferris
+ * wheel, dodgems and water fight are open frames she is seen through already,
+ * and the ball pit is low.
+ */
+const BUILDINGS_THAT_FADE: readonly AnchorId[] = ['hotel', 'building', 'library', 'reptileHouse', 'arcade'];
 
 /** No turn: where {@link Game.advanceGlide}'s swing starts from. */
 const _still = new Quaternion();
@@ -838,6 +848,14 @@ export class Game {
     // instanced-foliage stand-in machinery. Anything else tall enough to hide
     // the player joins the same way — see `SightlineOccluder`.
     this.foliageFade.addOccluder(this.world.fountain.statueOccluder);
+    // And the big buildings (Jim, 16 Dec 2026: "when the player is obsured by
+    // the land hotel and other large buildings, they should go transparent,
+    // like others do"). Each is its anchor plot as drawn — measured and faded
+    // after batching above, so the batches are what fade (`buildingOccluder`).
+    for (const id of BUILDINGS_THAT_FADE) {
+      const occluder = buildingOccluder(this.world.anchorPlots.getGroup(id));
+      if (occluder) this.foliageFade.addOccluder(occluder);
+    }
     this.engine.scene.add(this.foliageFade.group);
     this.addSystem(this.foliageFade);
 
