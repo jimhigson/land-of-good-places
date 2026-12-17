@@ -428,6 +428,21 @@ export class Coaster implements GameSystem {
     return [{ x: this.options.plan.exitX, z: this.options.plan.exitZ }, foot];
   }
 
+  /** Would a solid `radius` round (x, z) stand on {@link walkFromThePath} — within her radius of it? */
+  private onHerWalk(x: number, z: number, radius: number): boolean {
+    const walk = this.walkFromThePath();
+    if (!walk) return false;
+    for (let i = 1; i < walk.length; i += 1) {
+      const a = walk[i - 1]!;
+      const b = walk[i]!;
+      const dx = b.x - a.x;
+      const dz = b.z - a.z;
+      const t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz || 1)));
+      if (Math.hypot(x - (a.x + dx * t), z - (a.z + dz * t)) < radius + PLAYER_RADIUS) return true;
+    }
+    return false;
+  }
+
   /**
    * **That walk, as ground a child must be able to walk**
    * (`boot/groundClaims.ts`'s `walkable`): a capsule her width, so the scenery
@@ -862,7 +877,10 @@ export class Coaster implements GameSystem {
         this.route,
         (x, z, radius, height) =>
           physics.groundClear(x, z, radius, height ?? KID_HEIGHT) &&
-          !this.train.bridges.some((bridge) => bridge.footprintNear(x, z, radius)),
+          !this.train.bridges.some((bridge) => bridge.footprintNear(x, z, radius)) &&
+          // Off her walk from the end of the path to the stairs: planted after
+          // the station, a post is the one solid its planner cannot see there.
+          !this.onHerWalk(x, z, radius),
         this.options.clearTreesNear,
       ),
     );
