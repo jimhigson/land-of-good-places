@@ -271,6 +271,8 @@ export interface StationRoute {
 export interface StationWorld {
   /** A column `radius` round and `height` tall, clear of every solid built so far. */
   isClear(x: number, z: number, radius: number, height: number): boolean;
+  /** What {@link isClear} found in that column, named, for a refusal that has to say what stopped it. */
+  blockerAt(x: number, z: number, radius: number, height: number): string;
   /** On the paved network within `margin`. */
   onPath(x: number, z: number, margin: number): boolean;
   /** Inside the walkable park with room to stand. */

@@ -22,6 +22,11 @@ export function stationWorld(physics: Physics, bridges: readonly Bridge[]): Stat
   return {
     isClear: (x, z, radius, height) =>
       physics.groundClear(x, z, radius, height) && !bridges.some((bridge) => bridge.footprintNear(x, z, radius)),
+    blockerAt: (x, z, radius, height) => {
+      const names = (physics.groundBlockers(x, z, radius, height) ?? []).map((c) => physics.infoOf(c)?.what ?? 'an unnamed solid');
+      if (bridges.some((bridge) => bridge.footprintNear(x, z, radius))) names.push('a bridge');
+      return names.length > 0 ? names.join(', ') : 'no ground';
+    },
     onPath: (x, z, margin) => isOnPath(x, z, margin),
     inPark: (x, z) => PARK_BOUNDARY.distanceToEdge(x, z) >= EXIT_INSIDE_EDGE,
     groundAt: (x, z) => terrainHeight(x, z),

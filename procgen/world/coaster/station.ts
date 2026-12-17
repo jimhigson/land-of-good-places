@@ -130,7 +130,9 @@ function refusal(
       for (let z = area.z0 + SAMPLE_RADIUS; z <= area.z1 - SAMPLE_RADIUS + 1e-6; z += SAMPLE_STEP) {
         stationToWorld(pose, x, z, spot);
         if (!world.inPark(spot.x, spot.z)) return 'leaves the park';
-        if (!world.isClear(spot.x, spot.z, SAMPLE_RADIUS, area.height)) return `a solid at (${spot.x.toFixed(1)}, ${spot.z.toFixed(1)})`;
+        if (!world.isClear(spot.x, spot.z, SAMPLE_RADIUS, area.height)) {
+          return `a solid at (${spot.x.toFixed(1)}, ${spot.z.toFixed(1)}): ${world.blockerAt(spot.x, spot.z, SAMPLE_RADIUS, area.height)}`;
+        }
         if (!area.overPaths && world.onPath(spot.x, spot.z, SAMPLE_RADIUS)) return 'steps on a path';
       }
     }
@@ -150,7 +152,9 @@ function refusal(
   for (let i = 0; i <= samples; i += 1) {
     const x = stall.standX + ((foot.x - stall.standX) * i) / samples;
     const z = stall.standZ + ((foot.z - stall.standZ) * i) / samples;
-    if (!world.isClear(x, z, world.kidRadius * 0.6, world.kidHeight)) return `her walk to the stairs is blocked at (${x.toFixed(1)}, ${z.toFixed(1)})`;
+    if (!world.isClear(x, z, world.kidRadius * 0.6, world.kidHeight)) {
+      return `her walk to the stairs is blocked at (${x.toFixed(1)}, ${z.toFixed(1)}) by ${world.blockerAt(x, z, world.kidRadius * 0.6, world.kidHeight)}`;
+    }
   }
   return null;
 }
