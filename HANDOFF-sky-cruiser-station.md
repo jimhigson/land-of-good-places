@@ -107,6 +107,20 @@ everything solid.
      attachPlayer. Fixed: on seed5-r1 she climbs to 3.05 m on her own stick; control from the
      deck's open side peaks 0.01 m (kept off).
    - 10:46 build:parks seed 5 (3 restart lanes) queued, lockf 50013; gate chain 50038.
+   - 11:15 (20cd422d7) **the station is drawn leaned + bent onto the planet** (standOnSphere
+     about its origin); `stationFrame.ts` `StationFrame.drawn/flat` is the one map (matches
+     the solid to 1 cm). The walk puppet now draws through it (was sinking 0.42 m into the
+     bottom treads 35 m out); route.ts filter + station.ts planner share `stairFootRefusal`
+     (they disagreed → restart 4 NoRoomForCruiserStation at build); the invariant finds the
+     first tread where it is drawn (flat xz read the next tread up: 0.64 m for a 0.25 m step).
+   - Known approximation, NOT fixed: the planner's STATION_AREAS clear-ground samples are at
+     flat xz; the drawn deck leans ≤ ~0.5 m at 3 m up. The plot keeps scenery off.
+   - Instruments (scratch/, hydrate with `--import ./scratch/offer-park.mts` +
+     `LGP_OFFER_FILE=<scratchpad>/seed5-rN.json`): ride-harness.mts (walk legs at 0.37/0.62,
+     feet vs the solid under them — worst -0.27 m = riser easing lag), climb.mts (needs
+     `player.letGo()` off the cat bus), accept-on-file.mts (`ONLY=<name>` PARK_ACCEPTANCE
+     on a file), foot-probe.mts.
+   - 11:17 build:parks seed 5 queued again (lockf 59092), gate 59173.
 8. [ ] NO full re-solve on this branch (main, 17 Dec): all 16 get re-solved once on a
    combined branch after Jim approves the layout changes. CI red on other seeds is expected.
 9. [ ] final report
