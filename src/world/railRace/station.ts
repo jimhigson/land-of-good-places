@@ -70,7 +70,7 @@ function platformEndInside(x: number, z: number, yaw: number): number {
   }
   return PARK_BOUNDARY.distanceToEdge(footX, footZ);
 }
-const _yAxis = new Vector3(0, 1, 0);
+const _yAxis = new Vector3(0, 1, 0); // flat-ok: the station's own local up, turned about before tiltToSphere stands it on the planet
 const _at = new Vector3();
 
 export function railRaceStationPlacement(): StationPlacement {

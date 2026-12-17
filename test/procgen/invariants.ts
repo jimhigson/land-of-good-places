@@ -5136,24 +5136,25 @@ const railRaceBoothStandsAtTheFootOfItsStairs: Invariant = (facts) => {
       for (let i = 0; i < position.count; i += 1) {
         unwarpFromSphere(local.fromBufferAttribute(position, i), local);
         if (local.z >= back) {
+          // flat-ok: the drawing's own unwarped frame, where its boxes are boxes
           tower.min.set(Math.min(tower.min.x, local.x), tower.min.y, Math.min(tower.min.z, local.z));
           tower.max.max(local);
-        } else if (local.y > 1.5) {
+        } else if (local.y > 1.5) { // flat-ok: height in the drawing's own unwarped frame, where the lawn is y = 0
           deck.min.min(local);
           deck.max.max(local);
         }
       }
     }
-    deck.min.y = deck.max.y - 1.8;
+    deck.min.y = deck.max.y - 1.8; // flat-ok: the drawing's own unwarped frame, the deck's top less a child's height
     const intruders = new Map<string, string>();
     const at = new Vector3();
     for (const box of [tower, deck]) {
       const min = box.min.clone().addScalar(0.25);
       const max = box.max.clone().addScalar(-0.25);
-      for (let x = min.x; x <= max.x; x += 0.5) {
-        for (let y = min.y; y <= max.y; y += 0.5) {
-          for (let z = min.z; z <= max.z; z += 0.5) {
-            warpToSphere({ x, y, z }, at).applyMatrix4(station.matrixWorld);
+      for (let localX = min.x; localX <= max.x; localX += 0.5) {
+        for (let localY = min.y; localY <= max.y; localY += 0.5) {
+          for (let localZ = min.z; localZ <= max.z; localZ += 0.5) {
+            warpToSphere({ x: localX, y: localY, z: localZ }, at).applyMatrix4(station.matrixWorld);
             const hit = physics.world.intersectionWithShape(at, still, ball, flags, undefined, undefined, undefined, foreign);
             if (!hit) continue;
             const what = physics.infoOf(hit)?.what ?? '?';
