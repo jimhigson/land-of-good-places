@@ -1048,3 +1048,34 @@ build script. Open art question, Jim's call: under the game's hard four-band
 toon ramp a normal map can draw hard-edged patches where N·L sits near a band
 edge; this one is tuned to a few broad, gentle swells per stone.
 
+
+### 49 — The Sky Cruiser's station and ticket booth (`src/art/models/cruiserStation.ts`)
+
+Jim, 16 Dec 2026: *"the sky cruiser should look like an actual roller coaster
+start/end, modelled in blender. Currently it looks like a stall at a faire."*
+So the cruiser boards from **a raised platform 3 m up**, level with the cart's
+stop, reached by **a switchback staircase** (two flights of six risers and a
+landing between them), with **a ticket booth at the bottom**.
+
+- `art/blend/cruiser_station_build.py` builds it headless; `cruiser_station_export.py`
+  writes `src/art/assets/cruiserStation.glb`; `pnpm run pack:cruiser-station`
+  embeds it (`cruiserStationGlb.ts`, 161.5 KB under a 200 KB budget).
+  `pnpm run blend:cruiser-station` runs all three.
+- **Every number she stands on comes from the game**: `cruiser_station_constants.py`
+  reads `src/world/coaster/cruiserStationDimensions.ts` (deck height, flight
+  width, risers, treads, landing, rails, posts, roof clearance) through
+  `blendkit.ts_const`; the build asserts each step's top against the game's own
+  `stationFloorAt` before it writes anything.
+- Nodes `cs-*` (deck, stairs, posts, roof, sign, letters, railings, finials)
+  and `cb-*` (the booth: body, counter, roof, sign, letters). Colours are not in
+  the file: the export writes no materials, and the style rows live in
+  `cruiserStation.ts`, which the export checks node for node. 3798 triangles
+  against a 14 000 budget. The stairs are one skyline solid built from grid
+  cells, so no two treads share a face.
+- **Mirrored in the game, not in Blender**: a station on the track's other
+  side is the same geometry cloned with x negated and its winding turned
+  (the Rail Race's precedent; never a negative node scale), and the lettering
+  is turned 180° rather than mirrored so it still reads forward.
+- **Solid as drawn**: `stationBuild.ts` makes the whole station (lettering
+  aside) one Rapier `mesh` solid from its own triangles, after it has been
+  stood on the planet (`standOnSphere`), so the collider is the drawn mesh.
