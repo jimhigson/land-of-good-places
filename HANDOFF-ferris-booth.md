@@ -92,7 +92,22 @@ flush with the mouth (kiosk set back), ledge in the kiosk's solid. Invariant
 clause 4 (drawn paving 0.15 m out: whole window, >= 2 m of mouth, serving spot
 on paving): red on the stale park (0/21, 0.00 m, OFF) as the control.
 
-NEXT: seed 4 re-solve under the lock (scratch solve4.zsh, queued as lockf
-98887 behind two other agents), commit parks/4.json + manifest, re-run seed 4
-invariants, screenshot + link to coordinator, check + test:procgen, PR body
-(draft in scratch pr-body.md, needs a Path section and SOLVE_NOTE filled).
+REWORK (263696ca1): seed 4 r0 rejected the tail-to-3cm version (paving within
+the router's booth reach: wall 0.25 + BUILT_SOLID_MARGIN 0.25). Now
+`ferrisWheel/approach.ts` owns it: route tail stops 0.6 m short of the mouth
+(serving spot still on it), and pathGraph's doorAprons() draws an
+`approach-ferrisWheel` apron on to 3 cm short of the mouth (walkable, exempt
+from the solver's route screen like door aprons). A doormat already on the
+network still gets its tail paved (`tailOnly` in procgen paths.ts spur()).
+
+Seed 4 r0 then rejected again by budget (train searching, 24M steps); the 7
+paving refusals (logged with a temporary stderr line, reverted) were all
+elsewhere: spur-reptileHouse (-36.7,-16.0), spur-stall.waterFight (64,62),
+spur-station-0 (-13.9,56.6). Not the ferris. Told coordinator; running
+scratch sweep2.zsh: seeds 14 8 9 13 1 11 6 7 10 12 2 15 0 5 3 at recorded
+restarts, stop at first accept (logs sweep2-<seed>.log).
+
+NEXT: commit the accepted seed's parks/<n>.json + manifest; run that seed's
+invariants (ferris kiosk clause 4 + stall invariant); screenshot + 5977 link
+pinned to that seed to coordinator; check + test:procgen; PR body (draft in
+scratch pr-body.md, needs Path section + SOLVE_NOTE).
