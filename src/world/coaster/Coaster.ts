@@ -10,6 +10,8 @@ import {
 } from 'three';
 import { CoasterRoute, checkCoasterClearances } from './route';
 import { buildCruiserStation } from './stationBuild';
+import { CRUISER_STATION_PLOT_ID } from './stationPlot';
+import { PARK_LAYOUT } from '../parkLayout';
 import { StationWalk, STATION_WALK_SPEED, stairFoot, wayDown, wayUp } from './stationWalk';
 import { STATION_HEIGHT } from './cruiserStationDimensions';
 import { createKid, type KidHandle } from '../../art/models/kid';
@@ -257,11 +259,14 @@ export class Coaster implements GameSystem {
         const [boothX, boothZ] = STALL_PLACEMENTS[id].position;
         const stand = STALL_STANDS_BY_ID.get(id);
         if (!stand) throw new Error(`${options.plan.name}: no stand point for ${options.plan.stationStallId}`);
+        // The ground the layout kept for it, on a park laid out since it had one.
+        const plot = PARK_LAYOUT.entries.get(CRUISER_STATION_PLOT_ID);
         return solver.cruiserStation(
           stationRoute(this.route),
           { x: boothX, z: boothZ, standX: stand.x, standZ: stand.z },
           CART_ENVELOPE.halfWidth,
           stationWorld(physics, train.bridges),
+          plot ? { x: plot.x, z: plot.z } : undefined,
         );
       },
       { value: null },

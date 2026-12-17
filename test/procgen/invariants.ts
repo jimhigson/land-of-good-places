@@ -219,6 +219,9 @@ import { BALL_PIT_DEPTH, BALL_PIT_WALL_FOOT_RADIUS, ballPitInsideAt } from '../.
 // `LGP_SEED`. The leaf module imports nothing at all.
 import { SUPPORT_REACH_TOLERANCE as CRUISER_SUPPORT_REACH_TOLERANCE } from '../../src/world/coaster/cruiserDimensions.ts';
 import { CRUISER_MAX_UNSUPPORTED_SPAN } from '../../src/world/coaster/pylons.ts';
+import { FLIGHTS_Z0, STATION_FOOT, STATION_RISER, STATION_WAY_UP, stationToWorld } from '../../src/world/coaster/cruiserStation.ts';
+import { STATION_HEIGHT as CRUISER_STATION_HEIGHT, STATION_PLATFORM_HALF_LENGTH, STATION_STAIR_TREAD } from '../../src/world/coaster/cruiserStationDimensions.ts';
+import { CRUISER_STATION_PLOT_ID, STATION_PLOT_CENTRE } from '../../src/world/coaster/stationPlot.ts';
 import {
   BAR_HALF_SPAN_AT_PARK_SCALE,
   BEAM_DROP,
@@ -5185,6 +5188,65 @@ const skyCruiserGoesRoundTheBigWheel: Invariant = (facts) => {
     );
   }
 
+  return complaints;
+};
+
+/**
+ * **The Sky Cruiser boards from its raised station, on the plot the layout
+ * kept for it** — Jim, 16 Dec 2026: *"the sky cruiser should look like an
+ * actual roller coaster start/end ... a raised platform with a staircase that
+ * goes back-and-forth to get up to it ... and a booth at the bottom."*
+ *
+ * Measured on what was built: the station the ride stood up (`Coaster.stationPose`),
+ * the plot the solved layout holds (`facts.plots`), the built track's height
+ * over the ground along the whole deck, and — through the physics world — the
+ * first tread she steps onto against the ground she steps up from. The step's
+ * limit is the game's own (`BUILDING_STEP_UP`), and "level" is half a riser:
+ * any more and the cart's floor and the deck she steps off are a step apart.
+ */
+const skyCruiserBoardsFromItsStation: Invariant = (facts) => {
+  const coaster = facts.world.coaster;
+  const pose = coaster.stationPose;
+  if (!pose) return ['the Sky Cruiser has no station: the cart stops at a ride with nowhere to board it from'];
+  const complaints: string[] = [];
+  const plot = facts.plots.find((candidate) => candidate.id === CRUISER_STATION_PLOT_ID);
+  const middle = stationToWorld(pose, STATION_PLOT_CENTRE.x, STATION_PLOT_CENTRE.z, { x: 0, z: 0 });
+  if (!plot) {
+    complaints.push(`the park has no ${CRUISER_STATION_PLOT_ID} plot, so nothing kept the station's ground`);
+  } else {
+    // A station off its plot stands on ground nothing kept for it: the push
+    // out for a bend (`stationPoseAt`) is the only licensed difference.
+    const off = Math.hypot(middle.x - plot.x, middle.z - plot.z);
+    if (off > plot.boundingRadius - plot.halfX) {
+      complaints.push(`the station stands ${off.toFixed(2)} m off its plot's middle at ${fmt([plot.x, plot.z])}`);
+    }
+  }
+  const route = coaster.route;
+  let worstLevel = 0;
+  for (let along = -STATION_PLATFORM_HALF_LENGTH; along <= STATION_PLATFORM_HALF_LENGTH + 1e-9; along += 0.25) {
+    worstLevel = Math.max(worstLevel, Math.abs(route.clearanceAt(route.wrap(pose.at + along)) - CRUISER_STATION_HEIGHT));
+  }
+  if (worstLevel > STATION_RISER / 2) {
+    complaints.push(`the track beside the station's deck is ${worstLevel.toFixed(2)} m off the deck's ${CRUISER_STATION_HEIGHT} m somewhere along it (more than half a riser)`);
+  }
+  // Her first step, off the ground at the foot of the stairs onto the first
+  // tread, both as the physics world has them.
+  const foot = stationToWorld(pose, STATION_FOOT.x, STATION_FOOT.z, { x: 0, z: 0 });
+  const tread = stationToWorld(pose, STATION_WAY_UP[1]!.x, FLIGHTS_Z0 + STATION_STAIR_TREAD / 2, { x: 0, z: 0 });
+  const ground = terrainHeight(foot.x, foot.z);
+  const treadTop = facts.world.physics.groundBelow(tread.x, ground + 2, tread.z, 4)?.y ?? null;
+  if (treadTop === null) {
+    complaints.push(`nothing to stand on at the first tread ${fmt([tread.x, tread.z])}`);
+  } else {
+    const step = treadTop - ground;
+    if (step > BUILDING_STEP_UP) {
+      complaints.push(`her first step onto the station's stairs at ${fmt([tread.x, tread.z])} is ${step.toFixed(2)} m, over her ${BUILDING_STEP_UP} m step`);
+    }
+  }
+  process.stderr.write(
+    `  skyCruiserBoardsFromItsStation: seed ${facts.seed}, station ${fmt([middle.x, middle.z])}, ` +
+      `deck level within ${worstLevel.toFixed(3)} m, first step ${treadTop === null ? 'none' : (treadTop - ground).toFixed(2)} m\n`,
+  );
   return complaints;
 };
 
@@ -15125,6 +15187,7 @@ const INVARIANTS: readonly (readonly [string, Invariant])[] = [
   ["every keychain keyring's stand point is standable and reachable", keychainStallStandIsUsable],
   ['the Sky Cruiser flies clear of the whole park', skyCruiserFliesClearOfThePark],
   ['the Sky Cruiser goes round the big wheel', skyCruiserGoesRoundTheBigWheel],
+  ['the Sky Cruiser boards from its station', skyCruiserBoardsFromItsStation],
   ['the Sky Cruiser built track turns as gently as it promises', skyCruiserTurnsGently],
   [
     'the ginormous slide goes downhill all the way, lands in the ball pit, ' +

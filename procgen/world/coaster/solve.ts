@@ -1,7 +1,7 @@
 import { CRUISER_SEED, type CoasterSeed, type PlannedCoaster } from '../../../src/world/coaster/planned';
 import { Vector3 } from 'three';
 import { type CoasterBriefs, CoasterRoute, type CoasterRouteOptions } from '../../../src/world/coaster/route';
-import { coasterProfile, coasterProfileSearch, coasterRouteBriefs, coasterRouteBriefSearch, solveCruiserRoute } from './route';
+import { coasterProfile, coasterProfileSearch, coasterRouteBriefs, coasterRouteBriefSearch, solveCruiserRoute, stationStopOf } from './route';
 
 // The retry ladder, re-exported so `boot/parkGeneration.ts` (which imports
 // this module lazily, by design) can drive the SAME policy generator the
@@ -97,6 +97,7 @@ function planCoaster(seed: CoasterSeed, avoid: CoasterRoute | null): PlannedCoas
   const options: CoasterRouteOptions = {
     salt: seed.routeSalt,
     stationStallId: seed.stationStallId,
+    ...(seed.stationPlotId !== undefined ? { stationPlotId: seed.stationPlotId } : {}),
     avoid,
     ...(seed.outerRadius !== undefined ? { outerRadius: seed.outerRadius } : {}),
     ...(seed.desiredLength !== undefined ? { desiredLength: seed.desiredLength } : {}),
@@ -106,7 +107,7 @@ function planCoaster(seed: CoasterSeed, avoid: CoasterRoute | null): PlannedCoas
   // never searches (`docs/design/PREBUILT-PARKS.md`).
   const rng = new Rng(PARK_SEED ^ options.salt);
   const plan = solveCruiserRoute(coasterRouteBriefs(options, rng));
-  const profile = coasterProfile(plan, rng, placedEntry(options.stationStallId));
+  const profile = coasterProfile(plan, rng, stationStopOf(plan, options));
   const route = new CoasterRoute({ plan, profile });
   const { exitX, exitZ } = planExit(route, seed.stationStallId);
   return { name: seed.name, route, stationStallId: seed.stationStallId, exitX, exitZ };
@@ -124,6 +125,7 @@ export function cruiserOptions(): CoasterRouteOptions {
   return {
     salt: CRUISER_SEED.routeSalt,
     stationStallId: CRUISER_SEED.stationStallId,
+    ...(CRUISER_SEED.stationPlotId !== undefined ? { stationPlotId: CRUISER_SEED.stationPlotId } : {}),
     avoid: null,
     ...(CRUISER_SEED.outerRadius !== undefined ? { outerRadius: CRUISER_SEED.outerRadius } : {}),
     ...(CRUISER_SEED.desiredLength !== undefined
@@ -211,8 +213,7 @@ export function* finishCruiserPlanSearch(
   solved: SolvedRailRoute,
   rng: Rng,
 ): Generator<number, PlannedCoaster, void> {
-  const stall = placedEntry(CRUISER_SEED.stationStallId);
-  const profile = yield* coasterProfileSearch(solved, rng, stall);
+  const profile = yield* coasterProfileSearch(solved, rng, stationStopOf(solved, cruiserOptions()));
   const route = new CoasterRoute({ plan: solved, profile });
   const { exitX, exitZ } = planExit(route, CRUISER_SEED.stationStallId);
   return {

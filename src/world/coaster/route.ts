@@ -231,6 +231,13 @@ export interface CoasterRouteOptions {
   readonly salt: number;
   /** The stall whose booth is this ride's station. */
   readonly stationStallId: string;
+  /**
+   * The manifest plot the ride's raised station stands on
+   * (`coaster/stationPlot.ts`), when it has one: the track's stop is then
+   * derived from the plot — the station's frame turned about the plot's middle
+   * — rather than searched for in rings round the booth.
+   */
+  readonly stationPlotId?: string;
   /** Circular territory override. Defaults to the park inset {@link RIM_INSET}. */
   readonly outerRadius?: number;
   /** Metres of track wanted. Defaults to {@link DESIRED_LENGTH}. */

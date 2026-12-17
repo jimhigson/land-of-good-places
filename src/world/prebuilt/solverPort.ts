@@ -81,6 +81,7 @@ export interface ParkSolver {
     stall: { readonly x: number; readonly z: number; readonly standX: number; readonly standZ: number },
     cartHalfWidth: number,
     world: StationWorld,
+    plot?: { readonly x: number; readonly z: number },
   ): CruiserStationPose;
   /** Where the Sky Cruiser's pylons stand. */
   cruiserPylons(

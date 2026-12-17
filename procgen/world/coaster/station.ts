@@ -4,6 +4,8 @@ import {
   LOWER_FLIGHT_X1,
   STATION_AREAS,
   STATION_FOOT,
+  STATION_FOOT_ABOVE,
+  STATION_FOOT_BELOW,
   STATION_POSTS,
   UPPER_FLIGHT_X0,
   stationFromWorld,
@@ -15,6 +17,7 @@ import {
 } from '../../../src/world/coaster/cruiserStation';
 import { STATION_HEIGHT, STATION_PLATFORM_HALF_LENGTH, STATION_POST_RADIUS } from '../../../src/world/coaster/cruiserStationDimensions';
 import { STATION_FLAT } from '../../../src/world/coaster/route';
+import { STATION_PLOT_CENTRE } from '../../../src/world/coaster/stationPlot';
 
 /**
  * How far the track may stray from the deck's height anywhere along the deck:
@@ -61,6 +64,12 @@ export function planCruiserStation(
   stall: { readonly x: number; readonly z: number; readonly standX: number; readonly standZ: number },
   cartHalfWidth: number,
   world: StationWorld,
+  /**
+   * The plot the layout kept for the station (`coaster/stationPlot.ts`): the
+   * pose whose middle comes nearest it is wanted, rather than the shortest walk —
+   * the loop's stop was derived from it, so one pose stands squarely on it.
+   */
+  plot?: { readonly x: number; readonly z: number },
 ): CruiserStationPose {
   const at0 = route.stationDistance;
   const p0 = route.pointAt(at0);
@@ -68,8 +77,10 @@ export function planCruiserStation(
   // The station's +X on side +1 is the track's (tz, −tx): which side is the booth on?
   const stallSide: 1 | -1 = (stall.x - p0.x) * t0.z + (stall.z - p0.z) * -t0.x >= 0 ? 1 : -1;
   const refusals: string[] = [];
+  // One choice across both sides when the plot decides; the booth's side first otherwise.
+  const pick: { best: { pose: CruiserStationPose; walk: number } | null } = { best: null };
   for (const side of [stallSide, -stallSide as 1 | -1]) {
-    let best: { pose: CruiserStationPose; walk: number } | null = null;
+    if (!plot) pick.best = null;
     for (const shift of SHIFTS) {
       // The deck must ride the flat; the staircase may reach past it (it is beside the track, below it).
       if (Math.abs(shift) + STATION_PLATFORM_HALF_LENGTH > STATION_FLAT - 0.2) continue;
@@ -92,26 +103,20 @@ export function planCruiserStation(
           continue;
         }
         const foot = stationToWorld(pose, STATION_FOOT.x, STATION_FOOT.z, { x: 0, z: 0 });
-        const walk = Math.hypot(foot.x - stall.standX, foot.z - stall.standZ);
-        if (!best || walk < best.walk) best = { pose, walk };
+        const middle = stationToWorld(pose, STATION_PLOT_CENTRE.x, STATION_PLOT_CENTRE.z, { x: 0, z: 0 });
+        const walk = plot
+          ? Math.hypot(middle.x - plot.x, middle.z - plot.z)
+          : Math.hypot(foot.x - stall.standX, foot.z - stall.standZ);
+        if (!pick.best || walk < pick.best.walk) pick.best = { pose, walk };
       }
     }
-    if (best) return best.pose;
+    if (pick.best && !plot) return pick.best.pose;
   }
+  if (pick.best) return pick.best.pose;
   throw new NoRoomForCruiserStation(
     `no room for the Sky Cruiser's station beside its track: ${refusals.length} poses refused (first: ${refusals.slice(0, 3).join('; ')})`,
   );
 }
-
-/**
- * How far the ground at the stairs' foot may stand below or above the
- * station's base (the rail less the deck's height): her first step is one
- * riser plus however far the ground falls away, and must stay inside her
- * step-up (`BUILDING_STEP_UP`, 0.62 m); ground higher than the base buries the
- * first steps, which the model's steps reach a metre under the base to allow.
- */
-const FOOT_BELOW = 0.3;
-const FOOT_ABOVE = 0.5;
 
 function refusal(
   pose: CruiserStationPose,
@@ -122,7 +127,7 @@ function refusal(
   const spot = { x: 0, z: 0 };
   stationToWorld(pose, STATION_FOOT.x, STATION_FOOT.z, spot);
   const footGround = world.groundAt(spot.x, spot.z) - base;
-  if (footGround < -FOOT_BELOW || footGround > FOOT_ABOVE) return `the ground at the stairs' foot is ${footGround.toFixed(2)} m from the station's base`;
+  if (footGround < -STATION_FOOT_BELOW || footGround > STATION_FOOT_ABOVE) return `the ground at the stairs' foot is ${footGround.toFixed(2)} m from the station's base`;
   for (const area of STATION_AREAS) {
     for (let x = area.x0 + SAMPLE_RADIUS; x <= area.x1 - SAMPLE_RADIUS + 1e-6; x += SAMPLE_STEP) {
       for (let z = area.z0 + SAMPLE_RADIUS; z <= area.z1 - SAMPLE_RADIUS + 1e-6; z += SAMPLE_STEP) {

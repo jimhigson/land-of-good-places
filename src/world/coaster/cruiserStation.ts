@@ -14,6 +14,7 @@ import {
   STATION_STAIR_RISERS,
   STATION_STAIR_TREAD,
 } from './cruiserStationDimensions';
+import { BUILDING_STEP_UP } from '../../core/constants';
 
 /**
  * **Where the Sky Cruiser's station stands, and the shapes everything about it
@@ -111,6 +112,20 @@ export const STATION_WAY_UP: readonly StationWaypoint[] = [
 
 /** Where she stands to begin the climb, in the station's own frame: the first of {@link STATION_WAY_UP}. */
 export const STATION_FOOT = STATION_WAY_UP[0]!;
+
+/**
+ * **How far the ground at the stairs' foot may stand below the station's
+ * base** (the rail's height less the deck's): her first step is one riser plus
+ * that drop, and must stay inside her step (`BUILDING_STEP_UP`), with a few
+ * centimetres to spare.
+ */
+export const STATION_FOOT_BELOW = BUILDING_STEP_UP - STATION_RISER - 0.05;
+/**
+ * …and above it: higher ground buries the first steps, which the model's
+ * steps reach a metre under the base to allow; half a metre keeps the bottom
+ * flight from reading as sunk into a bank.
+ */
+export const STATION_FOOT_ABOVE = 0.5;
 
 /** An axis-aligned box of the station's own frame: x, z extents and how tall a column it needs clear. */
 export interface StationArea {

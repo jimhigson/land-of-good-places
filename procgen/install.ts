@@ -25,6 +25,6 @@ installParkSolver({
   bridgeFootprints: searchBridgeFootprints,
   ferrisExit: () => recordBuilt('ferrisExit', planFerrisExit()),
   slideLegs: (points, isClear) => recordBuilt('slideLegs', planSlideLegs(points, isClear)),
-  cruiserStation: (route, stall, cartHalfWidth, world) => recordBuilt('cruiserStation', planCruiserStation(route, stall, cartHalfWidth, world)),
+  cruiserStation: (route, stall, cartHalfWidth, world, plot) => recordBuilt('cruiserStation', planCruiserStation(route, stall, cartHalfWidth, world, plot)),
   cruiserPylons: (route, isClear, clearTreesNear) => recordBuilt('pylons', planCruiserPylons(route, isClear, clearTreesNear)),
 });
