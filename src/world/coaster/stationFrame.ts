@@ -3,6 +3,7 @@ import { tiltToSphere } from '../terrain';
 import { unwarpFromSphere, warpToSphere } from '../geo/warp';
 import {
   FLIGHTS_Z0,
+  STATION_EXIT_FOOT,
   STATION_FOOT,
   STATION_FOOT_ABOVE,
   STATION_FOOT_BELOW,
@@ -56,9 +57,10 @@ export class StationFrame {
 }
 
 /**
- * **The ground at the foot of the stairs, against the base the station draws
- * there** — at the foot where she starts the climb, and just in front of the
- * first tread where she steps up — each `ground − drawn base`, as
+ * **The ground at the foot of both staircases, against the base the station
+ * draws there** — at each foot (where she starts the climb up the entry
+ * stairs, and comes off the exit stairs), and just in front of each first
+ * tread — each `ground − drawn base`, as
  * {@link STATION_FOOT_BELOW}/{@link STATION_FOOT_ABOVE} bound it. Asked of the
  * drawing ({@link StationFrame}), not of `base` over the foot's own (x, z):
  * the station leans with the planet and the ground falls away with it, so the
@@ -78,14 +80,16 @@ export function stairFootRefusal(
   const flat = { x: 0, z: 0 };
   const drawn = new Vector3();
   for (const [what, x, z] of [
-    ['the foot', STATION_FOOT.x, STATION_FOOT.z],
-    ['the first step', STATION_FOOT.x, FLIGHTS_Z0 - FIRST_STEP_FROM],
+    ['the foot of the entry stairs', STATION_FOOT.x, STATION_FOOT.z],
+    ['the first step of the entry stairs', STATION_FOOT.x, FLIGHTS_Z0 - FIRST_STEP_FROM],
+    ['the foot of the exit stairs', STATION_EXIT_FOOT.x, STATION_EXIT_FOOT.z],
+    ['the first step of the exit stairs', STATION_EXIT_FOOT.x, FLIGHTS_Z0 - FIRST_STEP_FROM],
   ] as const) {
     stationToWorld(pose, x, z, flat);
     frame.drawn({ x: flat.x, y: base, z: flat.z }, drawn);
     const ground = groundAt(drawn.x, drawn.z) - drawn.y;
     if (ground < -STATION_FOOT_BELOW || ground > STATION_FOOT_ABOVE) {
-      return `the ground at ${what} of the stairs is ${ground.toFixed(2)} m from the station's base there`;
+      return `the ground at ${what} is ${ground.toFixed(2)} m from the station's base there`;
     }
   }
   return null;
