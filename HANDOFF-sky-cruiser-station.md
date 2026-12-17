@@ -192,3 +192,9 @@ The old gate (62654) was cancelled before it ran.
   `cartMount` to `CART_ROWS.front`; our `NPC_RIDERS` z 0.35/-0.45 (on `cartMount`) must then
   read `CART_ROWS` (z = row − CART_ROWS.front) or they sit off the cushions. Not merged in now:
   it conflicts in Coaster.ts and ASSET_MANIFEST.md and would change seed 5's solve closure.
+- Targeted checks (coordinator: no local full gate, CI is the gate) — two reds, both fixed:
+  check:ground-claims did not declare `cruiserStationWalk` (added after ROAD_FEATURE, before
+  `stalls` — World commits it right after the coaster); check:exits boarded the cruiser with
+  0.5 s grace, but "Ride!" with the cart out queues her on the deck — it now waits for the seat
+  (≤ RIDE_TO_END_SECONDS, noted every run) and counts put-downs from the seat; the no-station
+  `endRide` at plan.exit is named in NOT_DRIVEN.
