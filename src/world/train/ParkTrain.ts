@@ -400,6 +400,12 @@ export class ParkTrain implements GameSystem, TrainService {
     // far level, which is only ever drawn instead of it.) The line runs on
     // under it, for her as for the train.
     for (const shell of built.shells) physics.solid(shell, 'mesh', 'railway bridge');
+    // **The track's stone bed is solid as drawn**: it stands a hand's height
+    // off the ground, so she steps up onto it if she hops the fence and walks
+    // the line. Its own triangles, after the bridges, so their footprints were
+    // never asked about it. The rails and sleepers are not solids: she stands
+    // on the stones between them, as a real child would.
+    physics.solid(this.track.bed, 'mesh', 'railway ballast');
 
     // --- the train itself ----------------------------------------------------
     this.locomotive = createLocomotive();

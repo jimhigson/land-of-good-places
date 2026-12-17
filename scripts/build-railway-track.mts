@@ -39,6 +39,7 @@ import { base64ToArrayBuffer, readGlbParts } from '../src/art/style/glb.ts';
 import {
   BALLAST_HALF_WIDTH,
   BALLAST_SHOULDER,
+  BALLAST_SHOULDER_TOP,
   BALLAST_TOE_SINK,
   BALLAST_TOP,
   RAIL_DEPTH,
@@ -76,6 +77,7 @@ const constants = [
   `SLEEPER_THICKNESS = ${SLEEPER_THICKNESS}  # SLEEPER_THICKNESS`,
   `BALLAST_TOP = ${BALLAST_TOP}  # BALLAST_TOP`,
   `BALLAST_SHOULDER = ${BALLAST_SHOULDER}  # BALLAST_SHOULDER`,
+  `BALLAST_SHOULDER_TOP = ${BALLAST_SHOULDER_TOP.toFixed(4)}  # BALLAST_SHOULDER_TOP`,
   `BALLAST_HALF_WIDTH = ${BALLAST_HALF_WIDTH}  # BALLAST_HALF_WIDTH`,
   `BALLAST_TOE_SINK = ${BALLAST_TOE_SINK}  # BALLAST_TOE_SINK`,
   `STEEL = ${srgb(ART.castleSteel)}  # ART.castleSteel`,
@@ -151,13 +153,16 @@ if (!near(sleeper.max.x - sleeper.min.x, SLEEPER_LENGTH) || !near(sleeper.max.z 
   failures.push(`the sleeper is ${(sleeper.max.x - sleeper.min.x).toFixed(4)} x ${(sleeper.max.z - sleeper.min.z).toFixed(4)}, not ${SLEEPER_LENGTH} x ${SLEEPER_WIDTH}`);
 }
 
-// The bed: its top at BALLAST_TOP, its toes at BALLAST_HALF_WIDTH, and nothing
-// but its toes at or under the ground (`track.ts` lays those on the ground).
+// The bed: its shoulders at BALLAST_SHOULDER_TOP, under the sleepers' tops; the
+// stones between the sleepers at BALLAST_TOP; its toes at BALLAST_HALF_WIDTH;
+// and nothing but its toes at or under the ground (`track.ts` lays those on it).
 const ballast = boxOf('ballast');
 console.log(`  ballast: ${report(ballast)}`);
-if (!near(ballast.max.y, BALLAST_TOP) || !near(ballast.min.y, -BALLAST_TOE_SINK)) { // flat-ok: a piece's own frame in the .glb
-  failures.push(`the bed runs y ${ballast.min.y.toFixed(4)}..${ballast.max.y.toFixed(4)}, not ${-BALLAST_TOE_SINK}..${BALLAST_TOP}`); // flat-ok: a piece's own frame in the .glb
+if (!near(ballast.max.y, BALLAST_SHOULDER_TOP) || !near(ballast.min.y, -BALLAST_TOE_SINK)) { // flat-ok: a piece's own frame in the .glb
+  failures.push(`the bed runs y ${ballast.min.y.toFixed(4)}..${ballast.max.y.toFixed(4)}, not ${-BALLAST_TOE_SINK}..${BALLAST_SHOULDER_TOP}`); // flat-ok: a piece's own frame in the .glb
 }
+const crib = vertices('ballast').filter((v) => Math.abs(v.x) <= SLEEPER_LENGTH / 2 + 0.02 && v.y > 0); // flat-ok: a piece's own frame in the .glb
+if (crib.length === 0 || crib.some((v) => !near(v.y, BALLAST_TOP))) failures.push(`the stones between the sleepers are not at BALLAST_TOP (${BALLAST_TOP})`); // flat-ok: a piece's own frame in the .glb
 for (const v of vertices('ballast')) {
   if (v.y <= 0 && !near(Math.abs(v.x), BALLAST_HALF_WIDTH)) { // flat-ok: a piece's own frame in the .glb
     failures.push(`the bed has a vertex at or under the ground at x ${v.x.toFixed(4)}, not at a toe (±${BALLAST_HALF_WIDTH})`);

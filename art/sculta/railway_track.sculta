@@ -46,11 +46,15 @@ _web_top = -HEAD_T + 0.004
 _foot = [(-FOOT_W / 2, -RAIL_DEPTH), (FOOT_W / 2, -RAIL_DEPTH), (FOOT_W / 2, -RAIL_DEPTH + FOOT_T), (WEB_W / 2, -RAIL_DEPTH + FOOT_T + 0.008), (WEB_W / 2, _web_top), (-WEB_W / 2, _web_top), (-WEB_W / 2, -RAIL_DEPTH + FOOT_T + 0.008), (-FOOT_W / 2, -RAIL_DEPTH + FOOT_T)]
 
 # ---- the bed: stones heaped under the sleepers, sloping down to the ground ---
-# Its flat top at BALLAST_TOP out to the shoulders, then down to the ground at
-# BALLAST_HALF_WIDTH, BALLAST_TOE_SINK under it. The game lays the toe on the
-# ground under it (everything at or below 0 here), and the rest in the track's
-# frame.
-_bed = [(-BALLAST_HALF_WIDTH, -BALLAST_TOE_SINK), (BALLAST_HALF_WIDTH, -BALLAST_TOE_SINK), (BALLAST_SHOULDER, BALLAST_TOP), (-BALLAST_SHOULDER, BALLAST_TOP)]
+# Between the sleepers the stones are at BALLAST_TOP, so each sleeper stands a
+# little proud of them. Past the sleepers' ends they are heaped up to
+# BALLAST_SHOULDER_TOP, out to BALLAST_SHOULDER, and from there the sides slope
+# down to the ground at BALLAST_HALF_WIDTH, BALLAST_TOE_SINK under it. The game
+# lays the toes on the ground under them (everything at or below 0 here) and
+# the rest in the track's frame.
+CRIB_EDGE = SLEEPER_LENGTH / 2 + 0.015     # the stones between the sleepers, to just past their ends
+HEAP_FROM = SLEEPER_LENGTH / 2 + 0.05      # where the shoulder's heap is at its height
+_bed = [(-BALLAST_HALF_WIDTH, -BALLAST_TOE_SINK), (BALLAST_HALF_WIDTH, -BALLAST_TOE_SINK), (BALLAST_SHOULDER, BALLAST_SHOULDER_TOP), (HEAP_FROM, BALLAST_SHOULDER_TOP), (CRIB_EDGE, BALLAST_TOP), (-CRIB_EDGE, BALLAST_TOP), (-HEAP_FROM, BALLAST_SHOULDER_TOP), (-BALLAST_SHOULDER, BALLAST_SHOULDER_TOP)]
 
 # ---- a sleeper: a chunky timber, its top at 0, its edges softened ------------
 _sleeper = box(SLEEPER_LENGTH, SLEEPER_WIDTH, SLEEPER_THICKNESS, at=(0, 0, -SLEEPER_THICKNESS / 2)) | bevel(vertical, 0.02, segs=1) | bevel(top_rim, 0.014, segs=1)

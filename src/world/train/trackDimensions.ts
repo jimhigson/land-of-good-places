@@ -60,7 +60,14 @@ export const SLEEPER_SPACING = 0.78;
  */
 export const BALLAST_TOP = 0.075;
 
-/** Half-width of the bed's flat top, a little past the sleepers' ends. */
+/**
+ * The stones heaped past the sleepers' ends, as high as the sleepers stand
+ * (5 mm under their tops, so the two never share a plane): the bed's shoulders,
+ * what makes it read as a raised bed from the side.
+ */
+export const BALLAST_SHOULDER_TOP = SLEEPER_TOP - 0.005;
+
+/** Half-width of the bed's top, to the outer edge of its shoulders, where its sloped sides begin. */
 export const BALLAST_SHOULDER = 0.86;
 
 /**
