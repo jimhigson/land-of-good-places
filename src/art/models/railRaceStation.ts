@@ -3,6 +3,7 @@ import { RAIL_RACE_STATION_GLB_BASE64 } from '../assets/railRaceStationGlb';
 import { base64ToArrayBuffer, readGlbParts, type GlbPart } from '../style/glb';
 import { addOutline, solid, toonMaterial } from '../style/materials';
 import { PALETTE } from '../../core/palette';
+import { STATION_PLATFORM_DEPTH, STATION_RISER } from '../../world/railRace/stationDimensions';
 
 /**
  * **The Rail Race station, as authored geometry** — a tower of five
@@ -75,6 +76,53 @@ export const RAIL_RACE_STATION_TOWER_REACH: number = (() => {
     }
   }
   return reach;
+})();
+
+/**
+ * **Where she walks in to the first flight**, in the station's own unmirrored
+ * frame, measured off the steps: `x` is the middle of the first tread (the one
+ * tread a single riser up, {@link STATION_RISER}), `z` the station's front —
+ * the furthest forward the steps stand, the front landings she walks in
+ * under. The path arrives in front of it (`world/railRace/station.ts`).
+ */
+export const RAIL_RACE_STATION_FOOT: { readonly x: number; readonly z: number } = (() => {
+  const steps = part('rail-race-station-steps').geometry.getAttribute('position');
+  let front = -Infinity;
+  let sumX = 0;
+  let count = 0;
+  for (let i = 0; i < steps.count; i += 1) {
+    front = Math.max(front, steps.getZ(i));
+    if (Math.abs(steps.getY(i) - STATION_RISER) < 0.01) {
+      sumX += steps.getX(i);
+      count += 1;
+    }
+  }
+  if (count === 0) throw new Error(`railRaceStation: no first tread ${STATION_RISER} m up in the steps`);
+  return { x: sumX / count, z: front };
+})();
+
+/**
+ * **Where she stands on the platform over the wall**, in the station's own
+ * unmirrored frame, measured off the steps: on the deck's top (`y`), across
+ * the middle of the platform at the bridge's far end, {@link STATION_PLATFORM_DEPTH}
+ * deep. The Rail Race's ride prompt is here, and she is set back down here
+ * after a race (Jim, 17 Dec 2026).
+ */
+export const RAIL_RACE_STATION_PLATFORM: { readonly x: number; readonly y: number; readonly z: number } = (() => {
+  const steps = part('rail-race-station-steps').geometry.getAttribute('position');
+  let top = -Infinity;
+  for (let i = 0; i < steps.count; i += 1) top = Math.max(top, steps.getY(i));
+  let end = Infinity;
+  for (let i = 0; i < steps.count; i += 1) if (steps.getY(i) > top - 0.01) end = Math.min(end, steps.getZ(i));
+  let minX = Infinity;
+  let maxX = -Infinity;
+  for (let i = 0; i < steps.count; i += 1) {
+    if (steps.getY(i) > top - 0.01 && steps.getZ(i) < end + 0.01) {
+      minX = Math.min(minX, steps.getX(i));
+      maxX = Math.max(maxX, steps.getX(i));
+    }
+  }
+  return { x: (minX + maxX) / 2, y: top, z: end + STATION_PLATFORM_DEPTH / 2 };
 })();
 
 /** The station's geometry mirrored across its own `x = 0`, winding kept outward. */

@@ -1,8 +1,7 @@
 import { Quaternion, Vector3, type Group } from 'three';
-import { GROUND_SPHERE_RADIUS } from '../../core/constants';
+import { CAMERA_FACING_YAW, GROUND_SPHERE_RADIUS } from '../../core/constants';
 import { warpToSphere } from '../geo/warp';
-import { createRailRaceStation } from '../../art/models/railRaceStation';
-import { STALL_PLACEMENTS } from '../../minigames/stallPlacement';
+import { RAIL_RACE_STATION_FOOT, RAIL_RACE_STATION_PLATFORM, createRailRaceStation } from '../../art/models/railRaceStation';
 import type { Physics } from '../../physics/Physics';
 import { PARK_BOUNDARY, edgeInwardAt } from '../boundary';
 import { placedEntry } from '../parkLayout';
@@ -18,8 +17,10 @@ import { RAIL_RACE_STATION_PLOT_ID } from './stationPlot';
  * on the edge's own inward normal through the plot the layout solved
  * (`railRace/stationPlot.ts` sizes the plot so this is always inside it), and
  * the station faces along that normal: stairs open to the park, bridge to the
- * wall, platform end on the edge line. It is mirrored when the booth stands on
- * the tower's `-X` side, so the first step is always on the booth's side.
+ * wall, platform end on the edge line. It is mirrored so the first flight
+ * climbs on the side the camera looks from: the camera never turns, and three
+ * of the five flights are on the first flight's side, so that is the side she
+ * is seen climbing.
  */
 export interface StationPlacement {
   /** The tower's middle, on the ground. */
@@ -97,10 +98,57 @@ export function railRaceStationPlacement(): StationPlacement {
   // A turn of `yaw` about +Y takes local +X to (cos yaw, -sin yaw) in plan.
   const sideX = Math.cos(yaw);
   const sideZ = -Math.sin(yaw);
-  const [bx, bz] = STALL_PLACEMENTS.railRacer.position;
-  const mirror = (bx - x) * sideX + (bz - z) * sideZ < 0;
+  // The camera stands off along CAMERA_FACING_YAW (`IsoCamera`), the way a
+  // counter turns to face it.
+  const mirror = sideX * Math.sin(CAMERA_FACING_YAW) + sideZ * Math.cos(CAMERA_FACING_YAW) < 0;
   const sign = mirror ? -1 : 1;
   return { x, z, yaw, mirror, firstFlightSide: [sideX * sign, sideZ * sign], inward: [nx, nz] };
+}
+
+/**
+ * A point given in the station's own unmirrored frame (as the art module
+ * measures it), placed exactly as the builder below places the drawing:
+ * mirrored, bent onto the planet, turned to the station's yaw, tilted to the
+ * tower's up and stood at the tower's middle.
+ */
+function placed(placement: StationPlacement, local: { readonly x: number; readonly y: number; readonly z: number }, out: Vector3): Vector3 {
+  const y = terrainHeight(placement.x, placement.z);
+  return warpToSphere({ x: placement.mirror ? -local.x : local.x, y: local.y, z: local.z }, out)
+    .applyAxisAngle(_yAxis, placement.yaw)
+    .applyQuaternion(tiltToSphere(placement.x, y, placement.z, _turn))
+    .add(_at.set(placement.x, y, placement.z));
+}
+
+/** How far in front of the station's front the path ends: a stride clear of the front landings' posts. */
+const ARRIVAL_AHEAD = 1.5;
+
+/**
+ * **Where the path arrives at the station** — on the lawn {@link ARRIVAL_AHEAD}
+ * in front of the station, straight out from the first flight. The Rail Race
+ * has no booth (Jim, 17 Dec 2026: *"just walking up the steps and onto the
+ * platform should provide a 'ride it' option"*), so this is the ride's one
+ * node in the walk network: where she walks to, to climb up, and where she
+ * comes back to the ground after a race (`procgen/world/railRace/plan.ts`'s
+ * exit).
+ */
+export function railRaceStationArrival(placement: StationPlacement = railRaceStationPlacement()): { x: number; z: number } {
+  const at = placed(placement, { x: RAIL_RACE_STATION_FOOT.x, y: 0, z: RAIL_RACE_STATION_FOOT.z + ARRIVAL_AHEAD }, new Vector3());
+  return { x: at.x, z: at.z };
+}
+
+/**
+ * **Where she stands on the platform over the wall**, on its deck, and the way
+ * back to the stairs she faces there (`Player.facing`'s convention: `0` looks
+ * along `+Z`). The ride prompt is here, and a race sets her back down here.
+ */
+export function railRaceStationPlatform(placement: StationPlacement = railRaceStationPlacement()): {
+  x: number;
+  y: number;
+  z: number;
+  facing: number;
+} {
+  const at = placed(placement, RAIL_RACE_STATION_PLATFORM, new Vector3());
+  return { x: at.x, y: at.y, z: at.z, facing: placement.yaw };
 }
 
 /**
