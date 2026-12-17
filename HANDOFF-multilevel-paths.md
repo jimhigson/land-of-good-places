@@ -47,4 +47,16 @@ and NavGrid already works in that frame.
 
 ## State
 
-- (update at checkpoints)
+- Fix committed on `feat/multilevel-paths` (NavGrid.ts only). Beyond the plan
+  above: a 6x6 fine grid for a level shut at all nine samples but deep in
+  nothing (`refineLevel`), a `DEEP` bit so outright-shut levels are never
+  refined, and `diagonalClear` — a diagonal whose two corner cells are both
+  shut is asked of the world at its middle (`pieceDistance`), cached per
+  lattice generation. The SC landing's band is ~0.1 m and runs diagonally.
+- Measured on scratch merges (local only): RR seed 0 foot<->platform both
+  reached; SC seed 5 foot<->entry deck and foot<->exit door both reached.
+- Build: whole garden lattice ~100 ms in Node on Jim's Mac (was 45 ms),
+  laid in 2 ms slices at park load. Route mean ~5.5 ms.
+- Next: targeted checks under lockf (runner:
+  scratchpad/ml-checks/run.sh), main multi-height probes, Playwright taps,
+  PR, preview screenshots.

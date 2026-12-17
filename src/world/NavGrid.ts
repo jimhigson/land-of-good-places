@@ -48,8 +48,12 @@ import type { RouteRequest } from './routeScheduler';
  *   stair's tread, a bench's seat, a box's top. Floors within a step of one
  *   another are one level, and the higher one speaks for it — she would be
  *   standing on it.
- * - **A level is somewhere to stand when her body fits there**: nothing solid
- *   comes within her radius between a step over her feet and her crown. Lower
+ * - **A level is somewhere to stand when her body fits anywhere in its
+ *   cell**: nothing solid comes within her radius between a step over her
+ *   feet and her crown — tried at the centre, then a 3 by 3 grid of samples,
+ *   then (between two solids) a finer one, and the node stands at the first
+ *   point that fits. A stair landing's turn can leave her middle a band
+ *   narrower than a cell; read at centres alone, it was a wall. Lower
  *   than a step is something she steps up onto, as the character controller
  *   does (`physics/CharacterBody.ts`) — when it has a top to step onto: a
  *   solid with no floor on it at all (a lamp's crystal point) is in her way
@@ -1754,11 +1758,17 @@ export class NavGrid {
 
   /**
    * The soft boundary: every cell outside the space, or within a walker of
-   * its edge, is off the map — block what `contains` says is outside, then
-   * stamp each segment of `outline()` at the walker's radius (asking
-   * `distanceToEdge` per cell scans the spline's 512 vertices per cell, which
-   * was 189 ms of a 195 ms build). `check:nav-routes`'s band clause compares
-   * every cell centre of a solids-free lattice against the per-cell rule.
+   * its edge, has its **ground** off the map — its lowest level, the one the
+   * space's edge is drawn on. A floor raised over that ground (a station
+   * platform built out over the park wall, a bridge's deck) is a floor like
+   * any other: what keeps her off the grass beyond is the solid the world
+   * puts there (the garden's leash, a room's walls), and a deck above it has
+   * its own rails. Marks what `contains` says is outside, then stamps each
+   * segment of `outline()` at the walker's radius (asking `distanceToEdge`
+   * per cell scans the spline's 512 vertices per cell, which was 189 ms of a
+   * 195 ms build); `mergeLevels` shuts the lowest level of every marked cell.
+   * `check:nav-routes`'s band clause compares every cell centre of a
+   * solids-free lattice against the per-cell rule.
    */
   private stampBoundary(boundary: ParkBoundary, fromX: number, toX: number, fromZ: number, toZ: number, blocked: Uint8Array): void {
     const side = this.cells;
