@@ -273,3 +273,21 @@ planner handle multi-height generically). Leave tap-to-walk alone and keep
   node appears in any rejected restart's log. Commit a43243266.
 - Work was on `wip/rail-race-station-deep-landings` (worktree
   `rail-race-station-deep`) and then fast-forwarded onto feat/rail-race-station.
+- Walk (7493, seed 0, foot `/spawn?pos=-25.16,50.55&facing=1&seed=0`): climb
+  8.78 s; faded under her 0 of 112. Screenshot: scratchpad `deep-mid-climb.png`.
+- **Fade fix** (0d5f1a1c1, c5284ce46). Coordinator: on landing 3 the level above
+  was drawn solid across her head. Cause: `buildingOccluder`'s capsule axis is
+  set back from the front wall (it was meant to keep the castle solid while she
+  is on its doormat) and FoliageFade asked the capsule *before* `hides`. With
+  her under level 5, the capsule said no (axis 4.5 m behind her) while `hides`
+  said yes. Now `hides`, when given, decides instead of the capsule; the
+  set-back is gone; `hides` rejects on a segment-vs-box test first (worst case
+  0.16 ms for 18 k triangles). That exposed the level she climbs onto easing
+  back from 0.48 under her feet, so a part that `carries` her now snaps solid.
+  Re-walk: level 5 at 0.27 at the spot; faded under her 0 of 146 (control 146
+  of 146). Screenshot: scratchpad `fade2-mid-climb.png`. Instruments: scratchpad
+  `rrs-hide-probe.mjs` and `rrs-capsule-probe.mjs`.
+- check:flat-primitives was red in CI (shard 1) on round 1's station code:
+  three authored-frame y reads, now marked flat-ok (552a8cfac).
+- PR CI is otherwise red because parks 1–15 have no `railRaceStation` manifest
+  entry. They are left for the combined re-solve, as instructed.
