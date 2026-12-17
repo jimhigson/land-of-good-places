@@ -31,17 +31,26 @@ everything solid.
 
 ## Plan / state
 1. [x] dimensions leaf `src/world/coaster/cruiserStationDimensions.ts` (owns STATION_HEIGHT)
-2. [x] raise script + run on 16 parks (`scripts/raise-cruiser-station.mts`)
-3. [x] planner `procgen/world/coaster/station.ts` (+ stairs-foot ground check), geometry
-   `cruiserStation.ts`, adapter `stationWorld.ts`, built decision `cruiserStation`.
-   Fits only seeds 5, 8 on today's parks (`scripts/place-cruiser-station.mts`).
-4. [x] Blender build/export/pack (`art/blend/cruiser_station_*.py`, GLB 161.5 KB)
-5. [x] in game: `stationBuild.ts` builds + solids it; cart stops at the deck. NB the
+2. [x] station planner `procgen/world/coaster/station.ts`, geometry `cruiserStation.ts`,
+   adapter `stationWorld.ts`, built decision `cruiserStation`.
+3. [x] Blender build/export/pack (`art/blend/cruiser_station_*.py`, GLB 161.5 KB)
+4. [x] in game: `stationBuild.ts` builds + solids it; cart stops at the deck. NB the
    file is NOT `CruiserStation.ts` — macOS is case-insensitive and that name
    clobbers `cruiserStation.ts`.
-6. [x] boarding walk `stationWalk.ts` (up from booth, down to foot), NPC idle laps
+5. [x] boarding walk `stationWalk.ts` (up from booth, down to foot), NPC idle laps
    (2 kids, 7 s dwell, cart hurries home at 20 m/s when she asks).
-7. [ ] record poses on seeds 5/8, first-slice preview + screenshot to main
-8. [ ] plot approach (manifest plot + LAYOUT_VERSION bump + pose from plot + invariant),
-   reachability instrument with a control, merge main, `LGP_SOLVE_ALL=1 pnpm run build:parks`
-9. [ ] ASSET_MANIFEST.md entry, final report
+6. [x] PLOT (commit 05dd82195): manifest plot `cruiserStation` near castle 24-32, booth
+   near plot, LAYOUT_VERSION 7; start poses = station frame turned about the plot
+   (`stationSpots`), filtered by the foot-ground rule; castle level run kept
+   `STATION_CLEAR_OF_CASTLE` from the stop (`satisfies`); invariant
+   `skyCruiserBoardsFromItsStation`. ALL CHECKED-IN PARKS ARE STALE until re-solve.
+   - Why not seeds 5/8 on the old parks: the stairs' foot is 0.38-0.6 m below the
+     base there (over her 0.62 step with a 0.25 riser), so no old park fits.
+   - The one-off raise/place scripts are deleted (superseded by the re-solve).
+7. [ ] fresh-solve seed 8 alone (`LGP_SEEDS=8 pnpm run build:parks -- --force`), test
+   boarding/NPC in it (`scratch/ride-harness.mts`, `scratch/climb.mts` with control),
+   push, preview `?seed=8` + `/spawn` at the stair foot, screenshot -> main
+8. [ ] fetch+merge origin/main (LAYOUT_VERSION may clash with the Rail Race's 7 -> 8),
+   `LGP_SOLVE_ALL=1 pnpm run build:parks` (hours on one Mac), check + test:procgen +
+   validate:parks, commit parks
+9. [ ] final report
