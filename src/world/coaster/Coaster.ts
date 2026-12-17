@@ -318,6 +318,21 @@ export class Coaster implements GameSystem {
     return true;
   }
 
+  /** True while she is in the cart. */
+  get isRiding(): boolean {
+    return this.riding;
+  }
+
+  /**
+   * "Let me off", mid-ride: Escape, Start or B, or the touch screen's end-ride
+   * button, all read as one press by `Game.tick`. The cart goes back to the
+   * station and she stands at the exit, exactly as when the ride comes round
+   * on its own — {@link arrive} is the one way a ride ends.
+   */
+  endRide(): void {
+    if (this.riding) this.arrive();
+  }
+
   update(context: FrameContext): void {
     const { dt } = context;
 

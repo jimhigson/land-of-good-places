@@ -35,6 +35,14 @@ export class ScreenControls {
   private readonly hop: HTMLButtonElement | null = null;
   private readonly hopGlyph: HTMLElement | null = null;
   private readonly hopLabel: HTMLElement | null = null;
+  /**
+   * Top right, touch only, while she is on the Sky Cruiser: "End ride". It
+   * presses `cancel`, so it is the same press as Escape and B, and `Game.tick`
+   * is the one reader that ends the ride (Jim, 17 Dec 2026: "on mobile there
+   * should be an end ride button in the top-right").
+   */
+  private readonly rideEnd: HTMLButtonElement | null = null;
+  private rideEndVisible = false;
 
   private jetpackAvailable = false;
 
@@ -55,9 +63,24 @@ export class ScreenControls {
       this.hop = hop;
       this.hopGlyph = hop.querySelector<HTMLElement>('.screen-glyph');
       this.hopLabel = hopLabel;
+
+      const rideEnd = this.button('screen-btn ride-end', '✕', 'End ride', 'tap');
+      rideEnd.append(label('End ride'));
+      rideEnd.hidden = true;
+      container.append(rideEnd);
+      this.rideEnd = rideEnd;
     }
 
     container.append(this.root);
+  }
+
+  /** Shows the end-ride button: true while she is riding the Sky Cruiser. */
+  setRideEndVisible(visible: boolean): void {
+    // Called every frame (`Game.updateHud`): written only when it changes.
+    if (visible === this.rideEndVisible || !this.rideEnd) return;
+    this.rideEndVisible = visible;
+    this.rideEnd.hidden = !visible;
+    if (!visible) delete this.rideEnd.dataset.pressed;
   }
 
   /**
@@ -84,11 +107,16 @@ export class ScreenControls {
 
   dispose(): void {
     this.input.clearVirtualHolds();
+    this.rideEnd?.remove();
     for (const button of this.buttons) button.replaceWith(button.cloneNode(true));
     this.root.remove();
   }
 
-  private button(className: string, glyph: string, ariaLabel: string): HTMLButtonElement {
+  /**
+   * `hold` latches `jump` for as long as the thumb is down (the hop button);
+   * `tap` sends one `cancel` press (the end-ride button).
+   */
+  private button(className: string, glyph: string, ariaLabel: string, kind: 'hold' | 'tap' = 'hold'): HTMLButtonElement {
     const element = document.createElement('button');
     element.type = 'button';
     element.className = className;
@@ -107,12 +135,13 @@ export class ScreenControls {
       event.preventDefault();
       // Stops the press also counting as a tap on the park behind the button.
       event.stopPropagation();
-      this.input.holdVirtual('jump', true);
+      if (kind === 'tap') this.input.pressVirtual('cancel');
+      else this.input.holdVirtual('jump', true);
       element.dataset.pressed = 'true';
     });
     const release = (): void => {
       delete element.dataset.pressed;
-      this.input.holdVirtual('jump', false);
+      if (kind === 'hold') this.input.holdVirtual('jump', false);
     };
     element.addEventListener('pointerup', release);
     element.addEventListener('pointercancel', release);
