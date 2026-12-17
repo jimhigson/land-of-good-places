@@ -761,9 +761,11 @@ export class BallPit {
       const hard = _hitHard[k]!;
       if (hard <= 0) continue;
       const i = _hitBall[k]!;
-      this.worldOf(i, _hitAt);
+      const volume = hard * ballVolumeAt(player.position.distanceTo(this.worldOf(i, _hitAt)));
+      // Too far off to hear: not even asked of the audio.
+      if (volume < 0.01) continue;
       _hitPitch[count] = 0.8 + ((i * 0.618034) % 1) * 0.45;
-      _hitVolume[count] = hard * ballVolumeAt(player.position.distanceTo(_hitAt));
+      _hitVolume[count] = volume;
       count += 1;
     }
     if (count > 0) playBallBops(_hitPitch, _hitVolume, count);

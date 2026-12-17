@@ -31,10 +31,14 @@ const BOP_GAP = 0.06;
 /** Quieter than this, a sound is not played at all. */
 const QUIETEST = 0.01;
 
-/** A kick's gain at volume 1: a little under the laugh's peak, so the laugh still carries over it. */
-const KICK_GAIN = 0.09;
-/** A hit's gain at full strength and volume 1: one ball is small. */
-const BOP_GAIN = 0.06;
+/**
+ * A kick's gain at volume 1: it peaks at about 0.060 (rendered offline,
+ * `scripts/physics/npc-ball-pit.mts`), under the laugh's and the shop chime's
+ * 0.070, so the laugh carries over it.
+ */
+const KICK_GAIN = 0.06;
+/** A hit's gain at full strength and volume 1: it peaks at about 0.040, one ball being small. */
+const BOP_GAIN = 0.04;
 
 /** How many kicks and hits have been played, for whoever measures. */
 export const ballPitSounds = { kicks: 0, hits: 0 };

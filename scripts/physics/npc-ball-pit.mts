@@ -186,7 +186,8 @@ try {
     };
     const kickPeak = await peak((ctx) => sound.scheduleBallKick(ctx, ctx.destination, 0.01, 1));
     const hitPeak = await peak((ctx) => sound.scheduleBallBop(ctx, ctx.destination, 0.01, 1, 1));
-    return { ...s, at: (window as any).__checkClock.state().seconds, sounds: { ...sound.ballPitSounds }, kickPeak, hitPeak };
+    const away = (window as any).game.world.building.ballPit.ballsAway as number;
+    return { ...s, at: (window as any).__checkClock.state().seconds, sounds: { ...sound.ballPitSounds }, kickPeak, hitPeak, away };
   });
   if (SHOT) {
     // Two drawn frames of the moment it stopped at.
@@ -197,7 +198,7 @@ try {
   for (const line of result.log) console.log(`  ${line}`);
   console.log(
     `park ${SEED}: ${result.at.toFixed(1)} s of the world; first child in at ${result.firstIn < 0 ? 'never' : `${result.firstIn.toFixed(1)} s`}; ` +
-      `${result.turns} turns, ${result.kicks} kicks, ${result.ballsKicked} balls kicked; ` +
+      `${result.turns} turns, ${result.kicks} kicks, ${result.ballsKicked} balls kicked, ${result.away} out of the pit at the end; ` +
       `metres run in the pit a turn: ${result.runs.map((m: number) => m.toFixed(1)).join(', ') || 'none'}; ` +
       `sounds played: ${result.sounds.kicks} kicks, ${result.sounds.hits} hits (loudest at volume 1: kick ${result.kickPeak.toFixed(3)}, hit ${result.hitPeak.toFixed(3)}); ` +
       `children came onto the lawn round it ${result.nearVisits} times, ${result.nearSeconds.toFixed(0)} child-seconds there; ` +

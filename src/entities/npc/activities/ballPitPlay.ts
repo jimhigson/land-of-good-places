@@ -237,7 +237,7 @@ export class BallPitPlay implements Activity {
     if (this.kickAt < 0) {
       if (this.dashesLeft <= 0) return;
       this.wait -= context.dt;
-      if (this.wait > 0) return;
+      if (this.wait > 0 || this.headingOut(context, pit)) return;
       this.kickAt = 0;
       this.kickLanded = false;
     }
@@ -255,6 +255,20 @@ export class BallPitPlay implements Activity {
       this.kickAt = -1;
       this.wait = host.rng.range(BETWEEN_KICKS_MIN, BETWEEN_KICKS_MAX);
     }
+  }
+
+  /**
+   * Whether she is running at the wall, away from the middle: a kick now
+   * sends the heap over it onto the grass, where it lies until the player is
+   * far off (`BallPit.update`) — 222 balls out after two turns on park 5,
+   * kicking whichever way she ran. So she saves it for the way back.
+   */
+  private headingOut(context: DriverContext, pit: CrowdBallPit): boolean {
+    const dx = context.position.x - pit.x;
+    const dz = context.position.z - pit.z;
+    const out = Math.hypot(dx, dz);
+    if (out < KICK_OUT_FROM) return false;
+    return (Math.sin(this.heading) * dx + Math.cos(this.heading) * dz) / out > KICK_OUT_ALIGN;
   }
 
   private startOut(context: DriverContext): void {
@@ -397,5 +411,9 @@ const FIRST_KICK_MAX = 0.6;
 /** Seconds between kicks, running. */
 const BETWEEN_KICKS_MIN = 0.6;
 const BETWEEN_KICKS_MAX = 1.1;
+/** Past this from the middle, metres, she does not kick running outwards ({@link BallPitPlay.headingOut}). */
+const KICK_OUT_FROM = 2.5;
+/** Running outwards: her heading's share along the way out from the middle, past which a kick waits. */
+const KICK_OUT_ALIGN = 0.3;
 /** Seconds after a laugh before a kick sets her laughing again. */
 const LAUGH_GAP = 2.5;
