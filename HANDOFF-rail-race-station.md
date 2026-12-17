@@ -51,17 +51,19 @@ the bottom of the stairs."*
 
 ## State
 
-- Done, pushed: 1 dimensions leaf; 2 Blender build/export/pack (4 nodes,
-  3 068 tris, 152 KB); 3 manifest plot `railRaceStation` + booth `near` it,
-  LAYOUT_VERSION 7, arch from the station's bearing
-  (`src/world/railRace/stationPlot.ts`); 4 `src/world/railRace/station.ts`
-  (placement + build, `physics.solid(group,'mesh')`), built last in
-  `RailRace`'s constructor; 5 invariant
-  `railRaceBoothStandsAtTheFootOfItsStairs`; ASSET_MANIFEST row.
-- Main (17 Dec): keep the plain manifest plot (Sky Cruiser is pointed at
-  this approach). **No full re-solve until #933 merges**; seed 0 only for
-  the first-slice preview — the other 15 seeds stay red on the draft.
-- Next: `LGP_SEEDS=0 LGP_RESTART_LANES=3 pnpm run build:parks`, commit
-  `parks/0.json` + `parks/manifest.json`, preview with `seed=0` pinned,
-  screenshot via headless playwright, report to main. Later (after #933):
-  `LGP_SOLVE_ALL=1 pnpm run build:parks`, full check + test:procgen.
+- Pushed: model (9 m reach), plot + booth, placer (platform foot on the edge
+  line), invariant, ASSET_MANIFEST row, parks/0.json = seed 0 restart 4 +
+  hand-stamped manifest line (preview only — NOT accepted: fails the
+  race-camera framing clause; station invariant passes: platform foot 0.00 m
+  inside the edge, booth corner 5.9 m from the stair foot, nothing inside).
+- Main (17 Dec): keep the manifest plot; no full re-solve here — all 16 are
+  re-solved once on a combined branch after Jim approves. Wrap solves in
+  `lockf <scratchpad>/park-solve.lock`, full check/test:procgen in
+  `lockf <scratchpad>/check.lock`. Branch with stale parks gets no Cloudflare
+  preview: localhost link instead.
+- Local server: vite on 127.0.0.1:7493 (node PID in scratchpad `vite.pid`
+  notes; leave running when reported).
+  Link: http://127.0.0.1:7493/spawn?pos=-11.5,58&facing=276&seed=0
+- Open design point: the fixed camera looks from the NE, so a tower on that
+  side hides her at the stair foot, and stacked flights hide her while she
+  climbs (flight 3 is over flight 1). Nothing fades the tower.
