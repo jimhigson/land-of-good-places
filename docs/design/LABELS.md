@@ -39,6 +39,7 @@ cannot float over anything.
 | Dodgems: "TWEET!?" | `minigames/dodgems/tree.ts` → `SpriteLabel` | `actionFeedback` | `dodgems:tree` |
 | Dodgems: giggles ("hee hee!", "bonk!") | `minigames/dodgems/giggles.ts` → `SpriteLabel` | `actionFeedback` | `dodgems:giggle:<n>` |
 | Water fight: "YOU" | `minigames/waterFight/child.ts` → `NameLabel` | `playerName` | `player` |
+| "Waiting for the train…" while she stands on a platform | `world/platformWait.ts` → `SpeechBubble` | `speech` (a wait can last a lap, so not `actionFeedback`: rule 5) | `player` (stands in for her name pill) |
 
 Looked at and left out, with the reason: the Spooky House's hotspots (invisible
 tap targets, no words); `art/effects/puffSong.ts` (music-note glyphs, no
@@ -125,6 +126,7 @@ that sprite's material.
 | The owl librarian's bubble | `SpeechBubble`'s `overScenery`, asked for by `world/library/LibraryOwl.ts` | She reads story time from the big armchair, which is backed onto the bookcase wall. Her bubble's quad, facing the camera from over the chair, reaches back into the wall cases, and depth-tested it lost its right side behind them ("A day in the pa…", headless Chrome, 23 Oct 2026). `check:library`'s STORY measures it from her cushion's camera: 6 of 45 points of the painted bubble stand behind `library.books.2`, so it fails if the bubble is depth-tested. |
 | The Library's creatures' bubble (the baby dragon's, the cat's) | `SpeechBubble`'s `overScenery`, asked for by `world/library/Library.ts` | The dragon speaks from the secret den's corner, behind the faded west wall and the lintel. Depth-tested, its bubble lost both rounded ends at 390x844 and half its text to the wall once she stepped back out of the den ("I lov…", headless Chrome on PR #739's preview, 11 Nov 2026). Seen fixed on the next preview; no check measures it yet. |
 | The Reptile House door's "still waking up" bubble | `SpeechBubble`'s `overScenery`, asked for by `world/reptileHouse/ReptileHouse.ts` (its own `doorBubble`; the hall's bubble stays depth-tested) | Said over the doormat when the hall's chunk could not be fetched. Its camera-facing quad stands just in front of Sunny's mouth, and the arch's pink rim, nearer the camera than the quad's top corners, cut them off: "he snakes are sti" (live `f3e0b6b8`, issue #757). No check measures it yet. |
+| "Waiting for the train…" | `SpeechBubble`'s `overScenery`, asked for by `world/platformWait.ts` | She waits under the station's canopy, whose roof stands nearer the camera than the bubble's quad. Depth-tested, the roof covered the middle of it: "Waiting … tr…" (headless Chrome, seed of a fresh profile, 17 Dec 2026). No check measures it yet. |
 | The dodgems' giggles ("hee hee!", "bonk!") | `minigames/dodgems/giggles.ts`, which builds the sprites its `SpriteLabel`s wrap | Built that way with the dodgems (48bf4bcc, 26 July 2026); no reason is recorded. |
 
 Turning it on for another speaker changes how that speaker's bubble looks: it

@@ -1677,6 +1677,18 @@ export class Game {
   }
 
   /**
+   * The ride she is on that Escape, Start, B, Backspace or the touch End ride
+   * button ends, or `null`: the Sky Cruiser (back to its station) and the park
+   * train (in at the next platform at once). One answer for both the press in
+   * {@link tick} and whether the button shows.
+   */
+  private endableRide(): { endRide(): void } | null {
+    if (this.world.coaster.isRiding) return this.world.coaster;
+    if (this.world.train.isRiding) return this.world.train;
+    return null;
+  }
+
+  /**
    * May the Cute-o-dex open now to show off something just collected? Not over
    * anything that has the screen or has her — a book, the map, a curtain game,
    * an iris, a ride, the owl's glance, an egg still hatching or a treat being
@@ -2393,14 +2405,15 @@ export class Game {
       if (this.input.justPressed('menu') || this.input.justPressed('cancel')) {
         this.parkMap.close();
       }
-    } else if (this.world.coaster.isRiding && (this.input.justPressed('menu') || this.input.justPressed('cancel'))) {
-      // On the Sky Cruiser, Escape, Start and B mean "let me off", and so does
-      // the touch screen's end-ride button, which presses `cancel`
-      // (`ScreenControls`). They used to fall through to the pause toggle
-      // below, which froze the ride with nothing on screen to say why. Jim,
-      // 17 Dec 2026: "I hit Esc while on the cruiser and the game froze up -
-      // it should end the ride".
-      this.world.coaster.endRide();
+    } else if (this.endableRide() && (this.input.justPressed('menu') || this.input.justPressed('cancel'))) {
+      // On the Sky Cruiser or the park train, Escape, Start, B and Backspace
+      // mean "let me off", and so does the touch screen's end-ride button,
+      // which presses `cancel` (`ScreenControls`). They used to fall through
+      // to the pause toggle below, which froze the ride with nothing on screen
+      // to say why. Jim, 17 Dec 2026: "I hit Esc while on the cruiser and the
+      // game froze up - it should end the ride", and for the train "the same
+      // ... (train goes instantly to the next station)".
+      this.endableRide()?.endRide();
     } else if (this.input.justPressed('inventory')) {
       // `I` and the pad's back button opened the backpack; the Cute-o-dex has
       // taken its place, so they open the book (which refuses over a shop).
@@ -2864,7 +2877,7 @@ export class Game {
     // the buttons sit right where the view of the ride — or the panel's own OK
     // button — is. See {@link screenIsBusy}.
     this.screenControls.setVisible(!this.screenIsBusy());
-    this.screenControls.setRideEndVisible(this.world.coaster.isRiding);
+    this.screenControls.setRideEndVisible(this.endableRide() !== null);
     // The hop button re-skins itself into the fly button on exactly the same
     // question the take-off itself asks — a pack on her back and room here to
     // use it — so a control that looks like it will fly and a take-off that is

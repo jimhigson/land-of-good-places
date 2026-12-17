@@ -278,8 +278,9 @@ export class Station {
   }
 
   /**
-   * The platform as a tap target. `ParkTrain` adds the actions — "Get on",
-   * "Get off" — because only the train knows whether it is standing here.
+   * The platform as a tap target. `ParkTrain` adds the action — "Get off" —
+   * because only the train knows whether it is standing here. Getting on is
+   * standing on the platform (`world/platformWait.ts`).
    */
   interactZone(): Omit<InteractZone, 'actions'> {
     return {

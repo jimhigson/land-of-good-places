@@ -24,6 +24,7 @@ import { DayNight } from './DayNight';
 import { DrawnSpaces } from './DrawnSpaces';
 import { Building, type InteriorControls } from './building';
 import { ParkTrain } from './train';
+import { PlatformWait } from './platformWait';
 import { Coaster } from './coaster/Coaster';
 import { FerrisWheelRide } from './ferrisWheel/FerrisWheelRide';
 import { COASTER_PLANS } from './coaster/plan';
@@ -337,6 +338,10 @@ export class World implements GameSystem {
       () => 0,
       () => false,
     );
+    // On board by standing on a platform when it comes in (Jim, 17 Dec 2026);
+    // the bubble saying she is waiting is a label like any other.
+    this.train.platformWait = new PlatformWait('train', 'Waiting for the train…', camera);
+    this.labels.add(this.train.platformWait.label);
     // The path goes up and over each bridge, rather than a bridge growing its
     // own separate floor (Jim, 2026-08-24) — and rather than the ground ribbon
     // draping on through the arch, which is what it did while nothing told it
@@ -1205,6 +1210,7 @@ export class World implements GameSystem {
     this.facePaintStall.attachPlayer(player);
     this.keychainShop.attachPlayer(player);
     this.train.attachPlayer(player);
+    this.train.platformWait?.attachPlayer(player);
     this.coaster.attachPlayer(player);
     this.railRace.attachPlayer(player);
     this.ferrisWheel.attachPlayer(player);

@@ -2385,26 +2385,18 @@ if (process.env['EXITS_STOP_AFTER'] === 'lifts') {
   for (const problem of problems) console.error(`  ✗ ${problem}`);
   process.exit(problems.length > 0 ? 1 : 0);
 }
-// The train: wait at the park for it to stand at a platform, get on, get off.
+// The train: she steps onto a platform, it takes her when it comes in
+// (`PlatformWait` — no chip to press), and she is let go between platforms.
 {
   settle();
   SPACES[0]!.enter();
   tick(0.2);
-  let boarded = false;
-  for (let t = 0; t < 180 && !boarded; t += 0.5) {
-    const station = world.train
-      .interactZones()
-      .find((zone) => zone.actions?.().some((action) => action.label === 'Get on'));
-    if (station) {
-      player.teleportTo(station.standX, sample(station.standX, station.standZ, player.position.y + 2), station.standZ);
-      tick(0.05);
-      station.actions?.().find((action) => action.label === 'Get on')?.run();
-      boarded = player.riding;
-    }
-    if (!boarded) tick(0.5);
-  }
+  const platform = world.train.interactZones()[0];
+  if (platform) player.teleportTo(platform.standX, sample(platform.standX, platform.standZ, platform.y + 1), platform.standZ);
+  for (let t = 0; platform && t < TRAIN_LAP_SECONDS && !player.riding; t += 0.5) tick(0.5);
+  const boarded = player.riding;
   if (!boarded) {
-    notes.push('the train: never stood at a platform she could board in 180 s');
+    notes.push(`the train: never took her from the platform she stood on in ${TRAIN_LAP_SECONDS} s`);
   } else {
     const startedAt = player.putDowns;
     tick(2); // under way
@@ -2589,18 +2581,15 @@ for (const stallId of ['railRacer', 'skyCruiser', 'spaceFerrisWheel']) {
   SPACES[0]!.enter();
   tick(0.5);
   let boardedIn = -1;
-  for (let t = 0; t < 200 && !player.riding; t += 0.5) {
-    const station = world.train.interactZones().find((zone) => zone.actions?.().some((action) => action.label === 'Get on'));
-    if (station) {
-      player.teleportTo(station.standX, sample(station.standX, station.standZ, player.position.y + 2), station.standZ);
-      tick(0.5);
-      station.actions?.().find((action) => action.label === 'Get on')?.run();
-      if (player.riding) boardedIn = t;
-    }
-    if (!player.riding) tick(0.5);
+  // On foot onto a platform, and the train takes her when it comes in (`PlatformWait`).
+  const platform = world.train.interactZones()[0];
+  if (platform) player.teleportTo(platform.standX, sample(platform.standX, platform.standZ, platform.y + 1), platform.standZ);
+  for (let t = 0; platform && t < TRAIN_LAP_SECONDS && boardedIn < 0; t += 0.5) {
+    tick(0.5);
+    if (player.riding) boardedIn = t;
   }
   if (boardedIn < 0) {
-    fail('the train: never stood at a platform she could board in 200 s, so its lap asserts nothing');
+    fail(`the train: never took her from the platform she stood on in ${TRAIN_LAP_SECONDS} s, so its lap asserts nothing`);
   } else {
     const route = world.train.route;
     let last = world.train.noseDistance();
@@ -2720,8 +2709,8 @@ const NOT_DRIVEN: Readonly<Record<string, string>> = {
     'restoring a save in the park: Game is not constructible headless — the same Player.teleportTo',
   'src/Game.ts: if (y === undefined) this.player.teleport(x, z, yaw);': '/spawn?pos=x,z: Game.enterDebugSpawn — the same Player.teleport',
   'src/Game.ts: else this.player.teleportTo(x, y, z, yaw);': '/spawn?pos=x,y,z: Game.enterDebugSpawn — the same Player.teleportTo',
-  'src/Game.ts: this.world.coaster.endRide();':
-    "Escape, Start, B or the touch End ride button on the Sky Cruiser: Game is not constructible headless — Coaster.endRide is its arrive(), the coaster's driven exit",
+  'src/Game.ts: this.endableRide()?.endRide();':
+    "Escape, Start, B or the touch End ride button on the Sky Cruiser or the train: Game is not constructible headless — Coaster.endRide is its arrive(), the coaster's driven exit; ParkTrain.endRide is its alight(), the train's driven exit",
 };
 const undriven: string[] = [];
 const covered: string[] = [];
