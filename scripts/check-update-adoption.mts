@@ -124,6 +124,35 @@ const ADOPT_TIMEOUT_MS = 25_000;
 const GATE_UP_WITHIN_MS = 10_000;
 /** How long a held download is kept held while the child presses things. */
 const HELD_FOR_MS = 2_000;
+/**
+ * How long, after the reload, the new build's install gets to reach the held
+ * file. **The hold starts when the request arrives, not when the gate goes up.**
+ *
+ * Workbox installs its precache **one entry at a time**, in manifest order
+ * (`PrecacheController.install`, "Cache entries one at a time"), and fetches
+ * only what is not already cached. The entry chunk sits about half way down a
+ * 111-entry manifest, behind some thirty files that change on every deploy —
+ * about 3 MB, the parks and the big lazy chunks, all carrying `APP_VERSION`.
+ * So the held request arrives only once all of those have been fetched and
+ * written, one after another: measured 17 Dec 2026 on an idle Mac, 100–170 ms
+ * after the reload, behind 32 other requests. On a loaded runner it can be
+ * seconds, and on PR #936's efdf3cc the check asked "did it arrive?" a fixed
+ * `HELD_FOR_MS` after the gate went up, found the install still on its way
+ * there (`installing=true`, no request yet), and failed — once in some seven
+ * hundred Chromium runs. Delaying every other `/assets/` answer by 150 ms
+ * (held request at ~4.3 s) reproduces that failure every time; with this wait
+ * it passes, and holding a path nothing requests still fails here.
+ *
+ * Waiting for the request itself is also the honest order: the key press
+ * below is meant to land *during a held download*, and before this it could
+ * land before the download had reached the hold at all.
+ *
+ * Half of `FETCH_NEW_BUILD_WITHIN_MS`, because the gate gives up on the
+ * download that long after it goes up: the hold and the rest of the install
+ * after the release have to fit in what is left, or the check would be
+ * measuring the gate standing down (phase 5) instead.
+ */
+const HELD_REQUEST_WITHIN_MS = FETCH_NEW_BUILD_WITHIN_MS / 2;
 
 const ENGINES: Readonly<Record<string, BrowserType>> = { chromium, webkit };
 
@@ -480,12 +509,29 @@ async function runEngine(
         'build was known to be on its way — the boot should wait for it, bounded',
     );
 
+    // The download has to be parked on the held file before anything below
+    // means "during a slow download" — see `HELD_REQUEST_WITHIN_MS`.
+    const heldDeadline = reloadedAt + HELD_REQUEST_WITHIN_MS;
+    while (server.heldRequests.length === 0 && Date.now() < heldDeadline) await page.waitForTimeout(50);
+    assert(
+      server.heldRequests.length > 0,
+      `${label}: the download was never actually held — no request for ${server.hold} arrived within ` +
+        `${HELD_REQUEST_WITHIN_MS / 1000}s of the reload, so this proved nothing`,
+    );
+    // Phase 4's download starts before its reload, so it may be held already.
+    const heldAfter = (server.heldRequests[0] ?? reloadedAt) - reloadedAt;
+    const heldSince = heldAfter < 0 ? 'held since before the reload' : `held from ${heldAfter} ms after the reload`;
+
     // She touches the screen while it downloads. On the old flow this is the
     // moment the adoption became a question she then had to answer.
     await page.keyboard.press('Shift');
     await page.waitForTimeout(HELD_FOR_MS);
     const touched = await read(page);
-    line(`${label}: touched, still held`, touched, `old park booted=${since(seen.boots, reloadedAt)}`);
+    line(
+      `${label}: touched, still held`,
+      touched,
+      `old park booted=${since(seen.boots, reloadedAt)}; ${heldSince}`,
+    );
     assert(
       touched.entry === from.entry && touched.gate === 'getting',
       `${label}: a key press during the download changed the page: ${JSON.stringify(touched)}`,
@@ -500,10 +546,6 @@ async function runEngine(
       since(seen.boots, reloadedAt) === 0,
       `${label}: the old park started under the gate (${since(seen.boots, reloadedAt)} boot line(s) during the ` +
         `held download) — the boot should wait for the new build, bounded, not race it`,
-    );
-    assert(
-      server.heldRequests.length > 0,
-      `${label}: the download was never actually held — no request for ${server.hold} arrived, so this proved nothing`,
     );
 
     server.release();
