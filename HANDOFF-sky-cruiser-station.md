@@ -222,3 +222,27 @@ Design:
 - Crowd: `CruiserTrip` activity (like `TrainTrip`) + `world/coaster/service.ts` singleton;
   `Coaster.carryRiders(characters)` (like `ParkTrain.carryPassengers`) poses riders via
   NpcCharacter scripted pose (+ posture 'seated' + cart turn).
+
+### Multi-car state (17 Dec, evening) — BUILT, pushed through 2365828f0
+- Cars: f13f4eb8a (block motion, buildCar), 27f547963 (headway = lap/CAR_COUNT,
+  16 s on seed 5 — they spread to 3/58/133/235 m of 271). Never two in the
+  station, never nearer than 4.54 m centre to centre.
+- Boarding: merged feat/platform-wait (1f9fcd571); `Coaster.platformWait` like
+  `ParkTrain`'s; tryBoard wants EVERY seat 'empty' (an 'off' seat once sat her
+  on a child climbing out). NPCs never claim while she waits (`mayClaim`).
+  She + companion fill a car (2 seats, CART_ROWS front/back), so no NPC rides
+  with her.
+- Crowd: `CruiserTrip` (entities/npc/activities, budget 6, only children within
+  45 m of the foot ever draw from the rng) walks to the foot; `cruiserRiders.ts`
+  scripts the rest (stairs a tread at a time, 2 deck waiting spots, one child
+  at a time to the car, hop over the closed rail, seated with the car's turn via
+  `NpcCharacter.setScriptedSeat`, hop out, back down). One child on the stairs
+  at a time; she on the flights/foot closes them; on the deck a child kept
+  waiting 2 s squeezes past her.
+- Instrument: scratch/cars.mts (headless, LGP_SEED=5): ALL OK — 3 whole goes,
+  she seated ~11 s after reaching the deck, never 2 on the stairs, standing
+  children >= 1.01 m apart, no rider in a seat not marked hers.
+- check:exits waits on the deck for her seat (`waitForTheSeat`); invariant's
+  "Ride!" clause is now the door-on-the-deck clause (`Coaster.doorSpot`).
+- Still to do: targeted checks run (in flight), screenshots to main, #938 car
+  swap when it lands (buildCar + CART_ROWS for SEAT_Z).
