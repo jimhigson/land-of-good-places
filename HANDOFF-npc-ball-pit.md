@@ -55,3 +55,21 @@ Errand has timeout + unstick.
   CI on 8e69ce5 fully green, incl. Procgen invariants.
 - The scratchpad dir is SHARED with other agents (welcome-sign wrote
   check.log, vite.pid there). Mine are under scratchpad/npc-ball-pit/.
+
+## Round 2 — Jim, 17 Dec: sound on kicks/hits; run around while kicking
+Quote posted on #928.
+- `world/building/ballPitSound.ts`: kick "boff" + hit "pok", synthesised.
+  Kick peak 0.060, hit 0.039 at volume 1 (laugh/chime 0.070), fade to 0 at
+  25 m. Played from `BallPit` itself, so hers and the crowd's alike.
+  A hit = a ball whose velocity jumps > 1.2 m/s in one update (gravity adds
+  at most 0.49 in a MAX_STEP). <= 2 per frame (the hardest), none within
+  60 ms of the last. Kick/home set `lastVelocity` so neither counts as a hit.
+- `ballPitPlay.ts`: play = 3-5 dashes spot to spot (1.5-5.5 m from middle,
+  0.7-2 rad round), RUN_INTENT, 4 s timeout each; kick every 0.6-1.1 s the
+  way she runs; laugh at most every 2.5 s. Then out as before.
+- Tried holding kicks while running at the wall: 222 -> 241 balls out after
+  two turns (park 5, 60 s), i.e. no help; reverted. A kick throws 4-18 m.
+  Reported to the coordinator, not reworked.
+- Probe gotcha: after an HMR edit the game imports `ballPitSound.ts?t=...`,
+  the probe a fresh copy, so counters read 0 — restart vite before measuring.
+- Dev server 6183 restarted: pnpm PID 62141, node 62154.
