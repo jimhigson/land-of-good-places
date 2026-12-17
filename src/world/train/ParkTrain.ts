@@ -789,6 +789,31 @@ export class ParkTrain implements GameSystem, TrainService {
     return true;
   }
 
+  /** True while she is aboard. */
+  get isRiding(): boolean {
+    return this.playerRiding;
+  }
+
+  /**
+   * "Let me off", any time: Escape, Start, B, Backspace or the touch screen's
+   * End ride button, read as one press by `Game.tick`. Jim, 17 Dec 2026: *"the
+   * same for the train (train goes instantly to the next station)"*. Between
+   * platforms the train is in at the next one at once ({@link
+   * arriveAtNextStop}); standing at one, it stays. She gets off there, onto
+   * the platform — and is not waiting for it again: she rode onto it, she did
+   * not walk on ({@link PlatformWait}), and boarding is locked until it pulls
+   * out besides.
+   */
+  endRide(): void {
+    const player = this.player;
+    if (!player || !this.playerRiding) return;
+    if (this.stoppedStop === null) {
+      this.arriveAtNextStop();
+      this.placeCars();
+    }
+    this.alight(player);
+  }
+
   /** "Get off, please." Ignored while the train is moving — there is nowhere to step. */
   requestAlight(): void {
     const player = this.player;
@@ -1033,8 +1058,8 @@ export class ParkTrain implements GameSystem, TrainService {
       playTrainWhistle();
     }
     this.speed = Math.min(forTheStation, forTheLine);
-    // Standing still — at a platform, still standing at it: "Get on" and
-    // "Get off" stay on offer however long it waits there.
+    // Standing still — at a platform, still standing at it: she may get on
+    // (by standing there) and "Get off" stays on offer however long it waits.
     if (this.speed <= 0) return;
 
     // Moving: if it was standing at a platform, it has left it now.
@@ -1046,18 +1071,29 @@ export class ParkTrain implements GameSystem, TrainService {
 
     const step = this.speed * dt;
     if (step >= remaining) {
-      this.distance = stopDistance;
-      this.speed = 0;
-      this.dwellRemaining = DWELL_SECONDS;
-      this.stoppedStop = this.nextStop;
-      this.nextStop = (this.nextStop + 1) % this.stations.length;
-      playStationBell();
+      this.arriveAtNextStop();
       return;
     }
 
     this.distance = this.route.wrap(this.distance + step);
     this.wheelSpin += step;
     this.chuffCarry += step;
+  }
+
+  /**
+   * In at the next platform: standing at it, doors open for the dwell, the
+   * bell. The one way the train arrives — rolling in ({@link drive}) or there
+   * at once because she ended the ride ({@link endRide}).
+   */
+  private arriveAtNextStop(): void {
+    const target = this.stations[this.nextStop];
+    if (!target) return;
+    this.distance = this.route.wrap(target.distance + this.stopOffset);
+    this.speed = 0;
+    this.dwellRemaining = DWELL_SECONDS;
+    this.stoppedStop = this.nextStop;
+    this.nextStop = (this.nextStop + 1) % this.stations.length;
+    playStationBell();
   }
 
   /** Seats every car on the rails, facing the way it is going. */
