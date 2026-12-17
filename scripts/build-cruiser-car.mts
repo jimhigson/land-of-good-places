@@ -138,7 +138,7 @@ function vertices(name: string): Vector3[] {
 const whole = new Box3();
 for (const name of parts.keys()) for (const v of vertices(name)) whole.expandByPoint(v);
 const report = (box: Box3): string =>
-  `x ${box.min.x.toFixed(3)}..${box.max.x.toFixed(3)}, y ${box.min.y.toFixed(3)}..${box.max.y.toFixed(3)}, ` +
+  `x ${box.min.x.toFixed(3)}..${box.max.x.toFixed(3)}, y ${box.min.y.toFixed(3)}..${box.max.y.toFixed(3)}, ` + // flat-ok: the car's own frame in the .glb, before anything places it on the sphere
   `z ${box.min.z.toFixed(3)}..${box.max.z.toFixed(3)}`;
 console.log(`\n  the car as built: ${report(whole)}`);
 
@@ -150,8 +150,8 @@ if (Math.max(-whole.min.x, whole.max.x) > CART_ENVELOPE.halfWidth + MM) {
 if (Math.max(-whole.min.z, whole.max.z) > CART_BODY_LENGTH / 2 + MM) {
   failures.push(`the car reaches ${Math.max(-whole.min.z, whole.max.z).toFixed(3)} m along; the body is ${CART_BODY_LENGTH / 2} m each way`);
 }
-if (whole.max.y > CART_ENVELOPE.above + MM || whole.min.y < -CART_ENVELOPE.below - MM) {
-  failures.push(`the car spans y ${whole.min.y.toFixed(3)}..${whole.max.y.toFixed(3)}; the envelope is ${-CART_ENVELOPE.below}..${CART_ENVELOPE.above}`);
+if (whole.max.y > CART_ENVELOPE.above + MM || whole.min.y < -CART_ENVELOPE.below - MM) { // flat-ok: the car's own frame in the .glb, before anything places it on the sphere
+  failures.push(`the car spans y ${whole.min.y.toFixed(3)}..${whole.max.y.toFixed(3)}; the envelope is ${-CART_ENVELOPE.below}..${CART_ENVELOPE.above}`); // flat-ok: the car's own frame in the .glb, before anything places it on the sphere
 }
 
 // Each cushion's top where a rider's hips sit: a ray dropped onto the seats
@@ -167,7 +167,7 @@ if (seatsPart) {
   const ray = new Raycaster();
   for (const [row, along] of Object.entries(CART_ROWS)) {
     for (const across of [-0.2, 0, 0.2]) {
-      ray.set(new Vector3(across, 3, along), new Vector3(0, -1, 0));
+      ray.set(new Vector3(across, 3, along), new Vector3(0, -1, 0)); // flat-ok: the car's own frame in the .glb, before anything places it on the sphere
       const top = ray.intersectObject(seatsMesh)[0]?.point.y ?? -Infinity;
       if (across === 0) console.log(`  ${row} row (z ${along}): cushion top ${top.toFixed(4)}, seat top ${seatTop.toFixed(4)}`);
       if (Math.abs(top - seatTop) > 0.005) {
@@ -181,9 +181,9 @@ if (seatsPart) {
 const wheels = new Box3().setFromPoints(vertices('wheels'));
 const innerWheel = Math.min(...vertices('wheels').map((v) => Math.abs(v.x)));
 const railOuter = RAIL_GAUGE / 2 + RAIL_RADIUS;
-console.log(`  wheels: inner face ${innerWheel.toFixed(3)} (rail's outer side ${railOuter}), bottom ${wheels.min.y.toFixed(3)} (tie top ${tieTop})`);
+console.log(`  wheels: inner face ${innerWheel.toFixed(3)} (rail's outer side ${railOuter}), bottom ${wheels.min.y.toFixed(3)} (tie top ${tieTop})`); // flat-ok: the car's own frame in the .glb, before anything places it on the sphere
 if (innerWheel <= railOuter) failures.push(`a wheel's inner face is at ${innerWheel.toFixed(3)}, inside the rail's outer side at ${railOuter}`);
-if (wheels.min.y <= tieTop) failures.push(`the wheels reach down to ${wheels.min.y.toFixed(3)}, into the ties at ${tieTop}`);
+if (wheels.min.y <= tieTop) failures.push(`the wheels reach down to ${wheels.min.y.toFixed(3)}, into the ties at ${tieTop}`); // flat-ok: the car's own frame in the .glb, before anything places it on the sphere
 
 if (failures.length > 0) {
   console.error(`\n✗ build-cruiser-car: the car Sculta built is wrong, so it was not packed:\n  - ${failures.join('\n  - ')}`);
