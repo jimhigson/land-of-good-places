@@ -109,6 +109,20 @@ export interface CharacterCreationChoice {
   readonly pet: PurchaseSpec;
 }
 
+/**
+ * **What the wardrobe changes: her clothes, and nothing that is her.** Jim,
+ * 16 Dec 2026: *"a walk-in-wardrobe in the player's room where they can change
+ * their clothes (but not skin colour, pet, etc)"*. The fields of
+ * {@link CharacterCreationChoice} that she wears — picked out of it by name, so
+ * a field added to the creator is not a clothing field until somebody says so
+ * here. Her name, skin, hair, eyes and pet are not in it, so
+ * {@link GameStore.changeClothes} cannot touch them.
+ */
+export type ClothesChoice = Pick<
+  CharacterCreationChoice,
+  'outfitColour' | 'outfitArmsColour' | 'shoeKind' | 'shoeColour' | 'glassesKind' | 'backpackKind' | 'backpackColour' | 'hat'
+>;
+
 type Listener = (state: GameState) => void;
 
 /** The one refusal, shared — it carries no data, so it never needs allocating. */
@@ -302,13 +316,9 @@ class GameStore {
    * whatever was worn is taken off through {@link setWornHat} rather than a
    * bare field write, so the Cute-o-dex's `placement` bookkeeping for it
    * (`refreshPlacement`) stays correct too. Taking it off unconditionally,
-   * not "only if it was worn", matters for one specific path: `ui/Hud.ts`'s
-   * "Look" pill reopens this screen over an *existing* save (`Game`'s
-   * `reopenCharacterCreator`), whose `wornHatUid` is already in this store
-   * before this method ever runs — so a hat worn before she reopened the
-   * creator needs exactly the same "take it off" call a brand-new character
-   * (who never had one on) gets, which turns out to be free: `setWornHat`
-   * already no-ops when nothing is worn.
+   * not "only if it was worn", is free: `setWornHat` already no-ops when
+   * nothing is worn. {@link changeClothes} does the same for her wardrobe,
+   * where a hat usually is.
    */
   completeCharacterCreation(choice: CharacterCreationChoice): void {
     const trimmedName = choice.name.trim();
@@ -343,14 +353,34 @@ class GameStore {
   }
 
   /**
+   * **The wardrobe's "All done!"** — {@link ClothesChoice} and nothing else:
+   * what {@link completeCharacterCreation} does to her clothes and her hat,
+   * without the name, the body or the pet. The hat is granted once and worn
+   * exactly as the creator grants it ({@link grantFreeOnce}, {@link setWornHat}),
+   * so a hat tried on in the wardrobe is the same hat in the Cute-o-dex.
+   */
+  changeClothes(choice: ClothesChoice): void {
+    const player = this.state.player;
+    player.outfitColour = choice.outfitColour;
+    player.outfitArmsColour = choice.outfitArmsColour;
+    player.shoeKind = choice.shoeKind;
+    player.shoeColour = choice.shoeColour;
+    player.glassesKind = choice.glassesKind;
+    player.backpackKind = choice.backpackKind;
+    player.backpackColour = choice.backpackColour;
+    if (choice.hat) this.setWornHat(this.grantFreeOnce(choice.hat, true).uid);
+    else this.setWornHat(null);
+    this.notify();
+  }
+
+  /**
    * {@link grantFree}, but never twice for the same catalogue id.
    *
-   * The "Look" pill reopens the character creator over an existing save and
-   * runs {@link completeCharacterCreation} again, so a plain `grantFree` filed
-   * a *fresh* hat and a *fresh* pet on every single visit — five taps of the
-   * pill, five identical pets trailing her round the park. Harmless-looking
-   * while changing your look meant a full page reload; not harmless now that
-   * it is one tap of a pill a six-year-old will press for fun.
+   * Her wardrobe ({@link changeClothes}) hands her the hat she chose every
+   * time she leaves it, so a plain `grantFree` would file a *fresh* hat on
+   * every visit — five walks in, five identical hats in her Cute-o-dex. (It
+   * was found on the menu's old "Look" pill, which re-ran
+   * {@link completeCharacterCreation} and filed a fresh pet each time too.)
    *
    * Matching on `id` rather than `uid` is the point: `uid` is per-*item* and a
    * re-grant mints a new one every time, so it can never match. Reusing the

@@ -480,8 +480,8 @@ export class Player implements GameSystem {
   readonly name = 'player';
   readonly group = new Group();
   /**
-   * Not `readonly` — see {@link replaceModel}, the HUD's "Look" pill's whole
-   * reason for existing: changing your look used to mean reloading the page
+   * Not `readonly` — see {@link replaceModel}, her wardrobe's whole
+   * reason for being able to exist: changing your look used to mean reloading the page
    * and rebuilding the entire park from scratch, because there was no way to
    * hand this a new one in place.
    */
@@ -877,8 +877,8 @@ export class Player implements GameSystem {
    * Glasses are attached here directly rather than through a live setter:
    * `CharacterModel` has none for them (see its own `glassesAnchor` doc
    * comment — "glasses are never sold, so nothing ever changes this
-   * mid-game" was true right up until the Look pill stopped reloading the
-   * page to get a new one).
+   * mid-game" was true right up until the old Look pill stopped reloading the
+   * page to get a new one; her wardrobe changes them now).
    */
   private buildModel(playerState: PlayerState): CharacterModel {
     const model = new CharacterModel(
@@ -904,9 +904,9 @@ export class Player implements GameSystem {
   }
 
   /**
-   * Rebuilds this character's own model in place from `playerState` — the
-   * HUD's "Look" pill, by way of `Game.applyLiveLook`, so a new hairstyle,
-   * colour or hat no longer means reloading the page and rebuilding the
+   * Rebuilds this character's own model in place from `playerState` — her
+   * wardrobe, by way of `Game.applyClothes`, so new clothes, shoes or a hat
+   * no longer mean reloading the page and rebuilding the
    * whole park (`main.ts`'s old `reopenCharacterCreation` path). The old
    * model is fully torn down first; `model.root`, `hatAnchor`,
    * `glassesAnchor` and every other anchor on it are gone the moment this
@@ -914,11 +914,9 @@ export class Player implements GameSystem {
    * construction time (`WornFlower`, `WornHat`, `WornJetpack`, the shop's
    * `CarriedItem`/`EatenTreat`, the parade's `BackpackPeek`, the face-paint
    * stall) has to be told to do it again afterwards — see
-   * `Game.applyLiveLook`, which is the only caller and owns that list.
+   * `Game.applyClothes`, which is the only caller and owns that list.
    *
-   * The name label is untouched here: `label.setName` already updates it
-   * live, so `Game.applyLiveLook` calls that separately rather than this
-   * method reaching past its own job.
+   * The name label is untouched here: the wardrobe never changes her name.
    */
   replaceModel(playerState: PlayerState): void {
     const old = this.model;

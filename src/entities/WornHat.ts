@@ -36,7 +36,7 @@ export class WornHat implements GameSystem {
   readonly name = 'wornHat';
 
   /**
-   * Read live, not captured once — see {@link rebind}. The HUD's "Look" pill
+   * Read live, not captured once — see {@link rebind}. Her wardrobe
    * rebuilds the player's own model in place (`Player.replaceModel`), so the
    * `hatAnchor` this should be drawing into can change under it; a plain
    * `Group` field would silently keep pointing at the disposed one.
@@ -58,8 +58,8 @@ export class WornHat implements GameSystem {
    *
    * `hairHidesHat` is read fresh every time `wornHatUid` changes (see
    * {@link sync}) — a live check rather than a value captured once. That is
-   * no longer the hypothetical it was written as: `ui/Hud.ts`'s "Look" pill
-   * changes hairstyle on a live model, by rebuilding it in place
+   * no longer the hypothetical it was written as: her wardrobe changes her
+   * hat on a live model, by rebuilding it in place
    * (`Player.replaceModel`), and {@link rebind} below is how this class is
    * told about it.
    *
@@ -78,7 +78,7 @@ export class WornHat implements GameSystem {
   }
 
   /**
-   * The player's own model was just rebuilt (`Game.applyLiveLook`) — whatever
+   * The player's own model was just rebuilt (`Game.applyClothes`) — whatever
    * this was drawing lived on the *old* one and is already gone with it.
    * `wornHatUid` itself has not necessarily changed, so an ordinary store
    * notification would see the same uid it already has and do nothing (see

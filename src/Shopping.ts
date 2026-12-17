@@ -73,8 +73,8 @@ export class Shopping implements GameSystem {
     });
     // The anchor is a closure, not a captured `Group` — see `WornHat.ts`'s
     // doc comment on the same pattern. It reads `player.model.holdAnchor`
-    // fresh every time either of these actually draws something, so the HUD's
-    // "Look" pill rebuilding `player.model` in place never leaves them
+    // fresh every time either of these actually draws something, so her wardrobe
+    // rebuilding `player.model` in place never leaves them
     // reaching into a disposed hand.
     this.carried = new CarriedItem(() => player.model.holdAnchor);
     // The same hand: a treat is eaten out of it, and whatever she was already
@@ -90,7 +90,7 @@ export class Shopping implements GameSystem {
   }
 
   /**
-   * The HUD's "Look" pill, by way of `Game.applyLiveLook`: `player.model` has
+   * Her wardrobe, by way of `Game.applyClothes`: `player.model` has
    * just been rebuilt, so whatever `carried`/`eating` had reached into the
    * old `holdAnchor` is gone with it. Neither needs reconstructing — each
    * already reads the anchor live (see the constructor's own doc comment) —

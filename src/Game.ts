@@ -50,7 +50,7 @@ import { MiniGameHost } from './minigames';
 import { createRideHud, type RideHud } from './minigames/ferrisWheel/hud';
 import { Shopping } from './Shopping';
 import { SaveSystem } from './SaveSystem';
-import { gameStore, type CharacterCreationChoice } from './state';
+import { gameStore, type ClothesChoice } from './state';
 import { shopItem } from './world/building/shops/catalogue';
 import { makeSessionUnsavable, type SavedPlace } from './state/save';
 import { libraryDenContains } from './world/library/layout';
@@ -285,18 +285,19 @@ export class Game {
   private ferrisHud: RideHud | null = null;
   private readonly ferrisHudHost: HTMLElement;
   /**
-   * True while the "Look" pill's `CharacterCreation` is mounted over the park.
+   * True while her wardrobe's clothes (`CharacterCreation` in its wardrobe
+   * mode) are mounted over the park — see {@link openWardrobe}.
    *
-   * The dialog has no close button — finishing the form is the only way out —
-   * so this is the whole of "is the creator up?", and both the pause
-   * ({@link syncLookPaused}) and Escape's ownership ({@link tick}) are derived
-   * from it rather than tracked separately.
+   * The dialog has no close button — "All done!" is the only way out — so
+   * this is the whole of "are her clothes up?", and both the pause
+   * ({@link syncWardrobePaused}) and Escape's ownership ({@link tick}) are
+   * derived from it rather than tracked separately.
    */
-  private lookOpen = false;
+  private wardrobeOpen = false;
   /** Whether a pad's Y was down last frame, so Y toggles the map once a press — see `tick`. */
   private padYHeld = false;
-  /** Freezes the park while {@link lookOpen} — see `core/overlayPause.ts`. */
-  private readonly lookPause = new OverlayPause();
+  /** Freezes the park while {@link wardrobeOpen} — see `core/overlayPause.ts`. */
+  private readonly wardrobePause = new OverlayPause();
 
   /**
    * {@link IsoCamera.zoom} from just before the keychain rack's zoomed view
@@ -363,9 +364,9 @@ export class Game {
      * One renderer, made once, handed to whoever is drawing.
      */
     engine: Engine,
-    // Kept as a field (not just a constructor-local) for `applyLiveLook`,
-    // which needs somewhere to mount the "Look" pill's `CharacterCreation`
-    // overlay long after the constructor has returned.
+    // Kept as a field (not just a constructor-local) for `openWardrobe`,
+    // which needs somewhere to mount her clothes (`CharacterCreation`) long
+    // after the constructor has returned.
     uiRoot: HTMLElement,
     options: GameOptions = {},
   ) {
@@ -467,7 +468,7 @@ export class Game {
     // The anchor is a closure, not the `Group` itself — `WornFlower` (and
     // every other system below built the same way) reads `player.model.X`
     // fresh every time it draws, rather than caching a copy of it, so the
-    // HUD's "Look" pill rebuilding `player.model` in place (`applyLiveLook`)
+    // wardrobe rebuilding `player.model` in place (`applyClothes`)
     // never leaves any of them pointing at an anchor that got disposed out
     // from under them. See `WornHat.ts`'s own doc comment on the same field.
     this.wornFlower = new WornFlower(() => this.player.model.hairAnchor);
@@ -697,7 +698,6 @@ export class Game {
     // The HUD clears the overlay when it is built, so everything else that puts
     // DOM in there has to come after it.
     this.hud = new Hud(uiRoot);
-    this.hud.setLookHandler(() => this.reopenCharacterCreator());
     this.hud.setNextDayHandler(() => this.nextDay());
     // The HIGHLIGHT RULE's activation flash, for the interface: press any
     // button anywhere and the same rainbow radiates off it. One delegated
@@ -1154,6 +1154,8 @@ export class Game {
     this.world.hotel.onCinematic = (camera) => {
       this.cameraOverride = camera;
     };
+    // Her walk-in wardrobe: walking into it opens her clothes.
+    this.world.hotel.onWardrobe = () => this.openWardrobe();
     this.world.ferrisWheel.touch = isTouchDevice();
     this.world.ferrisWheel.onRideChange = (riding, cut) => {
       if (riding) {
@@ -1262,6 +1264,8 @@ export class Game {
       // Not a ride either: the guest suite, for its own deep link — see
       // `Hotel.requestEnterSuite`.
       if (stallId === 'hotelSuite') return this.world.hotel.requestEnterSuite();
+      // …and her own bedroom in it, in front of her walk-in wardrobe.
+      if (stallId === 'hotelWardrobe') return this.world.hotel.requestEnterWardrobe();
       // Not a ride either: the Reptile House's front door from outside
       // (`/reptile-house-door`) — on the forecourt while the park has no plot
       // for the building. The hall itself (`/reptile-house`) is its own
@@ -1794,65 +1798,69 @@ export class Game {
   }
 
   /**
-   * "Look" pill in the HUD menu (`Hud.ts`). Mounts `CharacterCreation`
-   * straight over this running `Game` — the park, the save, the session all
-   * stay exactly as they are; only `onComplete` (below, {@link
-   * applyLiveLook}) does anything, and only to the player's own model and
-   * name. This used to flush the save, set a same-tab flag and reload the
-   * whole page back through `main.ts`'s `boot()`, because there was no way
-   * to rebuild a live player model — see `Player.replaceModel`, which is
-   * what closed that gap.
+   * **Her walk-in wardrobe** (Jim, 16 Dec 2026: *"I want the 'look' menu item
+   * removing from the menu, and instead should be a walk-in-wardrobe in the
+   * player's room where they can change their clothes (but not skin colour,
+   * pet, etc) so it takes to a reduced character creation screen"*). The
+   * hotel calls this when she walks into it (`HotelInterior.checkWardrobe`).
+   *
+   * Mounts `CharacterCreation` in its wardrobe mode straight over this running
+   * `Game`, the park frozen behind it ({@link syncWardrobePaused}). "All done!"
+   * is the only way out: it puts her new clothes on ({@link applyClothes}),
+   * stands her outside the wardrobe facing the room
+   * (`Hotel.stepOutOfWardrobe`), and writes the save there and then.
    */
-  private reopenCharacterCreator(): void {
-    // Belt and braces: `Hud.setLookAvailable` already hides the pill while she
-    // is riding or climbing, so this should be unreachable — but the model
-    // rebuild genuinely cannot be made safe in those states, and that is worth
-    // more than one line of defence.
+  private openWardrobe(): void {
+    // Belt and braces: she walked in, so she is on her feet — but the model
+    // rebuild genuinely cannot be made safe on a ride or up a tree.
     if (this.player.riding || this.treeClimbing.playerClimbing) return;
-    if (this.lookOpen) return;
+    if (this.wardrobeOpen) return;
+    // A tap that walked her in must not walk her back in after.
+    this.tapNavigator.cancel();
 
-    // The pause itself is not taken here. {@link syncLookPaused} re-derives it
-    // from `lookOpen` every frame instead — see its doc comment for why a
-    // one-shot toggle here was wrong.
-    this.lookOpen = true;
+    // The pause itself is not taken here. {@link syncWardrobePaused}
+    // re-derives it from `wardrobeOpen` every frame instead — see its doc
+    // comment for why a one-shot toggle here was wrong.
+    this.wardrobeOpen = true;
 
     new CharacterCreation(this.uiRoot, {
+      mode: 'wardrobe',
       onComplete: (choice) => {
         try {
-          this.applyLiveLook(choice);
+          this.applyClothes(choice);
+          this.world.hotel.stepOutOfWardrobe();
+          this.saveSystem.flush();
         } finally {
-          // Cleared last, so nothing in `applyLiveLook` runs against a park
-          // that has already started moving again — but cleared *unfailingly*,
-          // which is the point of the `finally`. `lookOpen` is the one
-          // un-derived value the whole derivation hangs off: if it stayed true
-          // because `applyLiveLook` threw, `syncLookPaused` would freeze the
-          // park for ever and `tick`'s Escape branch — guarded on
-          // `!this.lookOpen` — would leave no way to unfreeze it. The dialog
-          // disposes itself either way, so there would not even be anything on
-          // screen to explain why the park had stopped.
-          this.lookOpen = false;
+          // Cleared last, so nothing above runs against a park that has
+          // already started moving again — but cleared *unfailingly*, which is
+          // the point of the `finally`. `wardrobeOpen` is the one un-derived
+          // value the whole derivation hangs off: if it stayed true because
+          // `applyClothes` threw, `syncWardrobePaused` would freeze the park
+          // for ever and `tick`'s Escape branch — guarded on
+          // `!this.wardrobeOpen` — would leave no way to unfreeze it.
+          this.wardrobeOpen = false;
         }
       },
     });
   }
 
   /**
-   * Keeps the park's pause a mirror of {@link lookOpen}, re-derived every
+   * Keeps the park's pause a mirror of {@link wardrobeOpen}, re-derived every
    * frame — see `core/overlayPause.ts`, which owns the reasoning and the one
    * bug that made it necessary. Escape is *also* excluded in {@link tick}, but
    * that is the courtesy; this is the fix.
    */
-  private syncLookPaused(): void {
-    this.lookPause.sync(this.lookOpen);
+  private syncWardrobePaused(): void {
+    this.wardrobePause.sync(this.wardrobeOpen);
   }
 
   /**
-   * What the "Look" pill's `CharacterCreation` overlay actually changes: the
-   * store (name plus every cosmetic field, exactly as a fresh character
-   * creation would), then the player's own model, name label, and every
-   * system that reads the player's own anchors *live* rather than caching
-   * them — see `WornHat.ts`'s doc comment on why they are built that way.
-   * None of those need reconstructing, only telling that the ground moved:
+   * What the wardrobe actually changes: her clothes in the store
+   * (`changeClothes` — never her name, body or pet), then the player's own
+   * model and every system that reads the player's own anchors *live* rather
+   * than caching them — see `WornHat.ts`'s doc comment on why they are built
+   * that way. None of those need reconstructing, only telling that the
+   * ground moved:
    *
    * - `wornFlower`/`wornHat`/`wornJetpack`, `shopping`'s own
    *   `CarriedItem`/`EatenTreat` and `parade`'s own `BackpackPeek` all get
@@ -1867,26 +1875,17 @@ export class Game {
    * This list was found by grepping `src/` for everything that reads
    * `player.model.<anchor>` outside `Player` itself, and it is exhaustive.
    */
-  private applyLiveLook(choice: CharacterCreationChoice): void {
-    // Riding and climbing are checked *again* here, not only when the pill was
-    // pressed: the two are separated by however long she spends choosing, and
-    // "she was on her feet when this opened" is not the same claim as "she is
-    // on her feet now". The park is frozen throughout (`syncLookPaused`) and
-    // the pill is hidden in both states, so this should be unreachable — it is
-    // here because the cost of being wrong is a model that a ride has already
-    // written state onto, which is exactly the class of bug this whole change
-    // set exists to close.
-    //
-    // Checked before `completeCharacterCreation` rather than after, so the
-    // operation stays all-or-nothing: bailing later would leave the store
-    // carrying a new look that the model on screen does not have.
+  private applyClothes(choice: ClothesChoice): void {
+    // Riding and climbing are checked *again* here, not only when she walked
+    // in: the two are separated by however long she spends choosing. The park
+    // is frozen throughout (`syncWardrobePaused`), so this should be
+    // unreachable — it is here because the cost of being wrong is a model
+    // that a ride has already written state onto. Checked before the store is
+    // touched, so the operation stays all-or-nothing.
     if (this.player.riding || this.treeClimbing.playerClimbing) return;
 
-    gameStore.completeCharacterCreation(choice);
-    const playerState = gameStore.get().player;
-
-    this.player.replaceModel(playerState);
-    this.player.label.setName(playerState.name);
+    gameStore.changeClothes(choice);
+    this.player.replaceModel(gameStore.get().player);
 
     this.wornFlower.rebind();
     this.wornHat.rebind();
@@ -2260,11 +2259,6 @@ export class Game {
     this.input.update();
     this.warmNavigation();
 
-    // Changing her look rebuilds the player's model in place, which a ride or
-    // a climb is not prepared for — see `Hud.setLookAvailable`, which owns the
-    // reasoning. Cheap enough to re-assert every frame; the setter itself
-    // short-circuits when nothing changed.
-    this.hud.setLookAvailable(!this.player.riding && !this.treeClimbing.playerClimbing);
     // "The menu button should only show during normal gameplay. It should hide
     // during attractions" (#404). Re-derived every frame from the ride's own
     // grip on the character rather than announced by each ride, so a ride
@@ -2289,7 +2283,7 @@ export class Game {
     if (padY && !this.padYHeld) this.parkMap.toggle();
     this.padYHeld = padY;
     // Re-derived every frame, like the shop's and the face-paint stall's.
-    this.syncLookPaused();
+    this.syncWardrobePaused();
 
     if (this.input.justPressed('debug')) gameStore.toggleDebugOverlay();
     // The what's-new welcome takes priority over everything else. It can only
@@ -2363,13 +2357,13 @@ export class Game {
       // The arcade's claw machine reads it the same way to stop playing
       // (`ClawMachine`'s steer, run later this frame via `world.update`).
       !this.world.arcade.clawPlaying &&
-      // The look overlay owns the screen the same way those two do. Without
-      // this, Escape — the one key anyone presses to back out of a modal —
-      // toggled the pause of the park *behind* the open dialog. `lookOpen`
-      // has no close path of its own, so Escape here is simply ignored;
-      // `syncLookPaused` would put the pause back a frame later anyway, but
-      // ignoring it outright means the park never flickers between the two.
-      !this.lookOpen &&
+      // The wardrobe's clothes own the screen the same way those two do.
+      // Without this, Escape — the one key anyone presses to back out of a
+      // modal — toggled the pause of the park *behind* the open dialog.
+      // `wardrobeOpen` has no close path of its own, so Escape here is simply
+      // ignored; `syncWardrobePaused` would put the pause back a frame later
+      // anyway, but ignoring it outright means the park never flickers.
+      !this.wardrobeOpen &&
       // A mini-game that owns the pad's Start (Keeb-Kerb's pause menu) has it;
       // the park must not pause underneath. The keyboard's Escape is unchanged.
       !(this.miniGames.ownsPadStartAndBack && (this.input.gamepadFrame?.held.has('menu') ?? false))

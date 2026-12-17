@@ -54,7 +54,7 @@ export class EatenTreat {
   }
 
   /**
-   * The player's model was just rebuilt (`Game.applyLiveLook`) — unlike
+   * The player's model was just rebuilt (`Game.applyClothes`) — unlike
    * `WornHat`/`CarriedItem` this is not a store subscriber with a "redraw
    * from the current fact" path to re-run; it is mid-*moment*, or it is
    * nothing (see the class doc). If a bite was actually in progress its

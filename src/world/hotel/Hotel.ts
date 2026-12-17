@@ -144,6 +144,8 @@ export class Hotel implements GameSystem {
   // Late-wired seams, held here and handed to the interior when it is built.
   private parade: PetParadeLink | null = null;
   private cinematicSeam: ((camera: PerspectiveCamera | null) => void) | null = null;
+  /** {@link onWardrobe}, held for an interior not built yet. */
+  private wardrobeSeam: (() => void) | null = null;
   private screenSize: { readonly width: number; readonly height: number } | null = null;
   /**
    * Set by `World` once its crowd exists: hands it the guests of an interior
@@ -315,6 +317,7 @@ export class Hotel implements GameSystem {
     if (this.player) interior.attachPlayer(this.player);
     interior.petParade = this.parade;
     interior.onCinematic = this.cinematicSeam;
+    interior.onWardrobe = this.wardrobeSeam;
     if (this.screenSize) interior.resizeCinematic(this.screenSize.width, this.screenSize.height);
     if (late) late(interior.residents);
   }
@@ -486,6 +489,21 @@ export class Hotel implements GameSystem {
     if (this.interior) this.interior.onCinematic = seam;
   }
 
+  /** Set by `Game`: she has walked into her wardrobe — see `HotelInterior.onWardrobe`. */
+  get onWardrobe(): (() => void) | null {
+    return this.wardrobeSeam;
+  }
+
+  set onWardrobe(seam: (() => void) | null) {
+    this.wardrobeSeam = seam;
+    if (this.interior) this.interior.onWardrobe = seam;
+  }
+
+  /** "All done!": out of the wardrobe, between its doors, facing the room — `HotelInterior.stepOutOfWardrobe`. */
+  stepOutOfWardrobe(): void {
+    this.interior?.stepOutOfWardrobe();
+  }
+
   get playerIsInside(): boolean {
     return this.interior?.playerIsInside ?? false;
   }
@@ -601,6 +619,13 @@ export class Hotel implements GameSystem {
   requestEnterSuite(): boolean {
     if (!this.canEnter()) return false;
     this.changeIn((interior) => interior.enterSuite());
+    return true;
+  }
+
+  /** The `/hotel-wardrobe` deep link — see `HotelInterior.enterWardrobeFront`. */
+  requestEnterWardrobe(): boolean {
+    if (!this.canEnter()) return false;
+    this.changeIn((interior) => interior.enterWardrobeFront());
     return true;
   }
 

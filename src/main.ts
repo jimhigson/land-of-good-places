@@ -68,10 +68,10 @@ import { KEEB_KERB_ACCENT, KEEB_KERB_ID, KEEB_KERB_LEVEL_COUNT, loadKeebKerb } f
  * bus is built she is already the character the child just made, and she rides
  * in as herself. (This comment said "whenever that gets wired up" from July
  * until 7 August 2026, which is exactly how long the arrival sat in the tree
- * as dead code — see `world/entrance/ArrivalSequence.ts`.) The HUD's "Look"
- * pill, which changes a look mid-session, does
- * not run through here at all any more — see `Game.applyLiveLook`, which
- * rebuilds `Player`'s own model in place instead of coming back through boot.
+ * as dead code — see `world/entrance/ArrivalSequence.ts`.) Her walk-in
+ * wardrobe, which changes her clothes mid-session, does not run through here
+ * — see `Game.applyClothes`, which rebuilds `Player`'s own model in place
+ * instead of coming back through boot.
  *
  * The three ways a load can go:
  *
@@ -213,6 +213,10 @@ const RIDE_DEEP_LINKS: Readonly<Record<string, string>> = {
   // corridor door, key check skipped, facing down the hall so the bedroom
   // doors and the lounge doorway are both in view — see `Hotel.enterSuite`.
   '/hotel-suite': 'hotelSuite',
+  // Her walk-in wardrobe (Jim, 16 Dec 2026), in her own bedroom in the suite:
+  // stood a step in front of it, facing it, the room's bounds hers — one step
+  // forward and her clothes open. See `Hotel.requestEnterWardrobe`.
+  '/hotel-wardrobe': 'hotelWardrobe',
   // The Spooky House's jump-scare cycle (#293) — same QA problem as every
   // other deep link, and the stall QA had no way to reach without walking a
   // seed-different park first. `spookyHouse` is a curtain mini-game, not a
