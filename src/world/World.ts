@@ -1202,6 +1202,8 @@ export class World implements GameSystem {
     this.reptileHouse.attachPlayer(player);
     this.library.attachPlayer(player);
     this.arcade.attachPlayer(player);
+    // So she can walk into the Spooky House's door — see `MiniGameStalls.checkDoors`.
+    this.stalls.attachPlayer(player);
     this.facePaintStall.attachPlayer(player);
     this.keychainShop.attachPlayer(player);
     this.train.attachPlayer(player);

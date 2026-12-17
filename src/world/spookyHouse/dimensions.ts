@@ -46,3 +46,9 @@ export const SPOOKY_HOUSE_PLAN_REACH = 5.2;
  * door's path must stand out of it: the ghost floats beside it, not over it.
  */
 export const SPOOKY_HOUSE_PORCH_FRONT = 4.1;
+/**
+ * **Half the door's width.** The model draws the door this wide, and walking
+ * into the door is crossing a band this wide in front of it (`layout.ts`'s
+ * `spookyHouseDoorBand`).
+ */
+export const SPOOKY_HOUSE_DOOR_HALF_WIDTH = 0.8;

@@ -4,7 +4,10 @@ import { registerPlanCache } from '../boot/planCaches';
 import { PALETTE } from '../core/palette';
 import type { FrameContext, GameSystem } from '../core/types';
 import type { Physics, Solid } from '../physics/Physics';
+import type { Player } from '../entities/Player';
 import { pressZone, type InteractZone } from '../world/interact';
+import { bandWalkedThrough, distanceToBand, type PortalBand } from '../world/tapSpacing';
+import { spookyHouseDoorBand } from '../world/spookyHouse/layout';
 import { standOnSphere, terrainHeight } from '../world/terrain';
 import { highlightObject } from '../world/highlight';
 import { createStallProp, type StallSolids } from './stallProp';
@@ -231,6 +234,16 @@ export class MiniGameStalls implements GameSystem {
    */
   onEnter: ((stallId: string) => void) | null = null;
 
+  /** Who walks into a booth's door — `World.attachPlayer`. */
+  private player: Player | null = null;
+  /**
+   * The doors that may take her in. One that just has is not, until she has
+   * stepped {@link DOOR_STEP_AWAY} clear of it: she comes back out of the game
+   * standing at the door, and must not be taken straight back in. Empty at the
+   * start, so a door she is put down in does not fire before she has left it.
+   */
+  private readonly doorArmed = new Set<string>();
+
   constructor(physics: Physics) {
     this.group.name = 'stalls';
     this.physics = physics;
@@ -360,8 +373,54 @@ export class MiniGameStalls implements GameSystem {
     );
   }
 
+  attachPlayer(player: Player): void {
+    this.player = player;
+  }
+
+  /**
+   * **The booths she can walk into** — only the Spooky House, a house with a
+   * door (Jim, 17 Dec 2026: *"need to be able to enter it by waking into the
+   * door"*). For the checks, and for {@link checkDoors}.
+   */
+  doorBands(): PortalBand[] {
+    return this.stalls.flatMap((stall, index) => {
+      const band = this.doorBandOf(stall, index);
+      return band ? [band] : [];
+    });
+  }
+
   update({ elapsed }: FrameContext): void {
     for (const prop of this.props) prop.update(elapsed);
+    if (this.player) this.checkDoors(this.player);
+  }
+
+  /**
+   * Walking into a booth's door opens it, exactly as its chip does
+   * ({@link onEnter}): crossed, not landed in (`tapSpacing.ts`'s
+   * `bandWalkedThrough`, against her previous position), like every building's
+   * door. Walking past outside the band does nothing.
+   */
+  private checkDoors(player: Player): void {
+    if (player.riding) return;
+    this.stalls.forEach((stall, index) => {
+      const band = this.doorBandOf(stall, index);
+      if (!band) return;
+      const id = stall.definition.id;
+      if (!this.doorArmed.has(id)) {
+        if (distanceToBand(band, player.position.x, player.position.z) > DOOR_STEP_AWAY) this.doorArmed.add(id);
+        return;
+      }
+      if (!bandWalkedThrough(band, player)) return;
+      this.doorArmed.delete(id);
+      this.onEnter?.(id);
+    });
+  }
+
+  /** Where the booth stands now (it may have stepped aside), so the door moves with it. */
+  private doorBandOf(stall: StallInstance, index: number): PortalBand | null {
+    const prop = this.props[index];
+    if (!prop?.doorBand) return null;
+    return prop.doorBand(stall.x, stall.z, stall.definition.facing, terrainHeight(stall.x, stall.z));
   }
 
   dispose(): void {
@@ -381,7 +440,16 @@ interface BoothProp {
   dispose(): void;
   /** Makes this booth's solids from its drawn meshes (#891), owned by `'booth'`. */
   addSolids(physics: Physics): Solid[];
+  /** A booth with a door she walks into: its band, where the booth stands. */
+  readonly doorBand?: (x: number, z: number, facing: number, y: number) => PortalBand;
 }
+
+/**
+ * How far clear of a booth's door she must step before it may take her in
+ * again — {@link MiniGameStalls}'s `doorArmed`. A metre: from the door, about
+ * as far as the doormat she would stand on to press.
+ */
+const DOOR_STEP_AWAY = 1;
 
 function boothPropFor(definition: StallDefinition): BoothProp {
   if (definition.id === 'spookyHouse') {
@@ -392,6 +460,7 @@ function boothPropFor(definition: StallDefinition): BoothProp {
       dispose: () => house.dispose(),
       addSolids: (physics) =>
         physics.ownedBy('booth', () => house.solids.map((part) => physics.solid(part.meshes, part.shape, part.what))),
+      doorBand: spookyHouseDoorBand,
     };
   }
   const prop = createStallProp(definition);

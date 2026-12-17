@@ -112,7 +112,7 @@ ROOF_SLOPE = (RIDGE - ROOF_THICK / 2 - (WALL_TOP - 0.1)) / HALF_WIDTH
 #: Height of the band between the two floors, and its thickness.
 BAND_Z = 3.0
 #: The door.
-DOOR_WIDTH = 1.6
+DOOR_WIDTH = 2 * ts_const(DIMENSIONS, "SPOOKY_HOUSE_DOOR_HALF_WIDTH")
 DOOR_HEIGHT = 2.9
 #: Where the ghost floats: right of the door, in front of the windows, high
 #: enough that she walks under it (it is solid, so a jump bumps it), and clear
