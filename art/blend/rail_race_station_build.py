@@ -106,8 +106,10 @@ LANE_IN = GAP
 LANE_OUT = GAP + LANE
 
 # -------------------------------------------------------------- look numbers
-#: How far under its own tread a step's block reaches past the riser below,
-#: so the flight's underside is a closed run of chunky blocks.
+#: How thick a hanging flight is at its thinnest: from each throat (where a
+#: tread meets the riser above it) straight down to the soffit, the one flat
+#: sloped underside the flight has (Jim, 17 Dec 2026: "the bottom of stairs
+#: being step-shaped is wasteful - they can be smooth").
 STEP_UNDER = 0.18
 #: Below the grass: footings, so uneven lawn never shows daylight under a step.
 FOOTING = -0.5
@@ -192,6 +194,25 @@ def tread_span(flight, i):
     return z0, z0 + TREAD, top
 
 
+def soffit_at(flight, along):
+    """The underside of a hanging flight, ``along`` metres up its run from its first riser: STEP_UNDER under every throat."""
+    return (flight - 1) * FLIGHT_RISE + along * RISER / TREAD - STEP_UNDER
+
+
+def flight_profile(flight):
+    """A flight's side, as (along its run from the first riser, height): the treads stepped on top; under them the
+    ground for the two flights that stand on it, and for the rest one flat sloped soffit."""
+    base = (flight - 1) * FLIGHT_RISE
+    run = (RISERS - 1) * TREAD
+    top = []
+    for i in range(1, RISERS):
+        y = base + i * RISER
+        top += [((i - 1) * TREAD, y), (i * TREAD, y)]
+    if flight <= 2:
+        return top + [(run, FOOTING), (0.0, FOOTING)]
+    return top + [(run, soffit_at(flight, run)), (0.0, soffit_at(flight, 0.0))]
+
+
 def floor_at(flight, z):
     """The nosing line a flight's rail follows: its landing at one end, the next at the other."""
     _, _, going = lane_of(flight)
@@ -213,15 +234,19 @@ def build_steps(coll):
     (``src/world/railRace/station.ts``'s ``railRaceStationCarries``).
     """
     for flight in range(1, FLIGHTS + 1):
+        # One solid a flight: its side profile (``flight_profile``) carried
+        # across the lane. The first two stand on the ground — the lowest
+        # stretch of each lane is solid, so there is no low gap under a flight
+        # to crawl into; the rest hang, with a smooth soffit under them.
         part = Part(f"rail-race-station-flight-{flight}")
-        x0, x1, _ = lane_of(flight)
-        for i in range(1, RISERS):
-            z0, z1, top = tread_span(flight, i)
-            # The first two flights stand on the ground — the lowest stretch of
-            # each lane is a solid stepped block, so there is no low gap under a
-            # flight to crawl into. The rest hang, each step a chunky block.
-            bottom = FOOTING if flight <= 2 else top - RISER - STEP_UNDER
-            cuboid(part, x0, x1, bottom, top, z0, z1)
+        x0, x1, going = lane_of(flight)
+        start = Z_FRONT_RUN if going < 0 else Z_BACK_RUN
+        profile = flight_profile(flight)
+        n = len(profile)
+        verts = [tuple(G(x, y, start + going * along)) for x in (x0, x1) for along, y in profile]
+        faces = [tuple(range(n)), tuple(range(2 * n - 1, n - 1, -1))]
+        faces += [(k, (k + 1) % n, n + (k + 1) % n, n + k) for k in range(n)]
+        part.add(verts, faces)
         part.emit(coll, smooth=False)
     for level in range(1, FLIGHTS + 1):
         part = Part(f"rail-race-station-landing-{level}")
@@ -416,9 +441,9 @@ def check_headroom():
     for flight in range(1, FLIGHTS - 1):
         for i in range(1, RISERS):
             _, _, top = tread_span(flight, i)
-            _, _, above = tread_span(flight + 2, i)
-            underside = above - RISER - STEP_UNDER
-            worst = min(worst, underside - top)
+            # The flight two up runs over this one the same way; its soffit is
+            # lowest over a tread at the tread's foot.
+            worst = min(worst, soffit_at(flight + 2, (i - 1) * TREAD) - top)
     # Under a landing, from the one two levels down (or the ground).
     worst = min(worst, 2 * FLIGHT_RISE - SLAB)
     assert worst >= TALLEST_CHILD + 0.05, (
