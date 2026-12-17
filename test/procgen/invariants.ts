@@ -14312,7 +14312,8 @@ const theFerrisKioskIsBuiltIntoTheWheel: Invariant = (facts) => {
   }
 
   process.stderr.write(
-    `theFerrisKioskIsBuiltIntoTheWheel: seed ${facts.seed} kiosk floor ${deckGap.toFixed(2)} m from the deck; ` +
+    `theFerrisKioskIsBuiltIntoTheWheel: seed ${facts.seed} kiosk at (${kiosk.drawnX.toFixed(2)}, ${kiosk.drawnZ.toFixed(2)}), ` +
+      `served at (${kiosk.standX.toFixed(2)}, ${kiosk.standZ.toFixed(2)}); floor ${deckGap.toFixed(2)} m from the deck; ` +
       `${lines} lines across ${parts.size} parts against ${targets.length} wheel meshes, ${pierced.length} pierced; ` +
       `doormat-to-deck walk ${tightest.toFixed(2)} m clear of it\n`,
   );
