@@ -35,8 +35,15 @@ import { LANE_COUNT, PLAYER_LANE, RIDE_SCALE, type RailRaceRoute } from './route
 import { createCart, petPerchTop, SEAT_HEIGHT, type CartHandle } from './cart';
 import { placeRaceCart, seatRaceRider } from './seat';
 import { createSparks, type Sparks } from './sparks';
-import { buildRailRaceStation, railRaceStationPier, railRaceStationPlatform, type StationPier } from './station';
-import { RAIL_RACE_STATION_PLATFORM_NODES } from '../../art/models/railRaceStation';
+import {
+  buildRailRaceStation,
+  railRaceStationCarries,
+  railRaceStationPier,
+  railRaceStationPlacement,
+  railRaceStationPlatform,
+  type StationPier,
+} from './station';
+import { RAIL_RACE_STATION_FADE_GROUPS, RAIL_RACE_STATION_PLATFORM_NODES } from '../../art/models/railRaceStation';
 import { pressZone, type InteractZone } from '../interact';
 import type { RaceLevel } from './hazards';
 import {
@@ -363,6 +370,29 @@ export class RailRace implements GameSystem {
   readonly platform: { readonly x: number; readonly y: number; readonly z: number; readonly facing: number };
   /** How the platform was fitted to the track on this park (`station.ts`'s `railRaceStationPier`). */
   readonly pier: StationPier;
+
+  /**
+   * **The station's parts that fade out of the camera's way apart** (`Game`
+   * registers each with `FoliageFade`), each with whether she is standing on
+   * it — a part she is on never fades (`station.ts`'s `railRaceStationCarries`).
+   */
+  stationFadeParts(): { readonly root: Object3D; readonly carries: (x: number, y: number, z: number) => boolean }[] {
+    const placement = railRaceStationPlacement();
+    return [...RAIL_RACE_STATION_FADE_GROUPS.keys()].map((name) => {
+      const root = this.station.getObjectByName(name);
+      if (!root) throw new Error(`railRace: the station has no '${name}' to fade`);
+      const at = { x: 0, y: 0, z: 0 };
+      return {
+        root,
+        carries: (x: number, y: number, z: number) => {
+          at.x = x;
+          at.y = y;
+          at.z = z;
+          return railRaceStationCarries(name, at, this.pier, placement);
+        },
+      };
+    });
+  }
   /**
    * The platform prompt's press: `Game` wires it to `MiniGameHost.enter`, the
    * same gate every ride's chip goes through, which boards this ride by its id

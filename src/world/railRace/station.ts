@@ -1,13 +1,16 @@
-import { Quaternion, Vector3, type Group } from 'three';
+import { Mesh, Quaternion, Vector3, type Group, type Object3D } from 'three';
 import { CAMERA_FACING_YAW, GROUND_SPHERE_RADIUS } from '../../core/constants';
 import { unwarpFromSphere, warpToSphere } from '../geo/warp';
 import {
   RAIL_RACE_STATION_DECK,
+  RAIL_RACE_STATION_FLIGHTS,
   RAIL_RACE_STATION_FOOT,
+  RAIL_RACE_STATION_TOWER_PLAN,
   createRailRaceStation,
   type StationFit,
 } from '../../art/models/railRaceStation';
 import type { Physics } from '../../physics/Physics';
+import { stairRampCollider, worldVerticesOf } from '../../physics/stairRamp';
 import { PARK_BOUNDARY, edgeInwardAt } from '../boundary';
 import { LEASH_HEIGHT, PARK_EDGE_SOLID, openParkEdge } from '../parkEdgeLeash';
 import { placedEntry } from '../parkLayout';
@@ -15,6 +18,7 @@ import { standOnSphere, terrainHeight, tiltToSphere } from '../terrain';
 import { CART_WIDTH_AT_PARK_SCALE } from './dimensions';
 import type { RailRaceRoute } from './route';
 import {
+  STATION_BRIDGE_WIDTH,
   STATION_CART_GAP,
   STATION_EDGE_REACH,
   STATION_PLATFORM_WIDTH,
@@ -269,6 +273,54 @@ export function onRailRaceStationPlatform(
   );
 }
 
+/** How far round a part she may be and still be on it, for the fade, metres. */
+const CARRY_SLACK = 0.4;
+const _carry = new Vector3();
+
+/**
+ * **Is she standing on (or climbing) this part of the station?** — the part
+ * named by its fade group (`art/models/railRaceStation.ts`'s
+ * `RAIL_RACE_STATION_FADE_GROUPS`), she at her feet. The fade asks it: a part
+ * she is on never goes see-through, however much of the station is between
+ * the camera and her (Jim, 17 Dec 2026: *"the stairs go transparent even when
+ * the player is climbing them, which looks weird"*).
+ *
+ * A level is the heights from its flight's floor to the landing it climbs to,
+ * over the tower's plan; on a landing she is on both the level below and the
+ * one above, so the flight she is about to climb is solid before she steps on
+ * it. The bridge and the platform are their decks. The frame (the posts)
+ * carries nobody.
+ */
+export function railRaceStationCarries(
+  group: string,
+  point: { readonly x: number; readonly y: number; readonly z: number },
+  pier: StationFit,
+  placement: StationPlacement = railRaceStationPlacement(),
+): boolean {
+  if (group === 'railRace:station:platform') return onRailRaceStationPlatform(point, pier, placement);
+  const at = unplaced(placement, point, _carry);
+  if (group === 'railRace:station:bridge') {
+    const { top, bridgeFrom, edge } = RAIL_RACE_STATION_DECK;
+    return (
+      Math.abs(at.x) <= STATION_BRIDGE_WIDTH / 2 + CARRY_SLACK &&
+      at.z <= bridgeFrom + CARRY_SLACK &&
+      at.z >= edge - CARRY_SLACK &&
+      at.y >= top + Math.min(0, pier.lift) - CARRY_SLACK
+    );
+  }
+  const level = /^railRace:station:level-(\d+)$/.exec(group);
+  const flight = level ? RAIL_RACE_STATION_FLIGHTS[Number(level[1]) - 1] : undefined;
+  if (!flight) return false;
+  const plan = RAIL_RACE_STATION_TOWER_PLAN;
+  return (
+    Math.abs(at.x) <= plan.halfX + CARRY_SLACK &&
+    at.z >= plan.minZ - CARRY_SLACK &&
+    at.z <= plan.maxZ + CARRY_SLACK &&
+    at.y >= flight.foot[0].y - CARRY_SLACK &&
+    at.y <= flight.top[0].y + CARRY_SLACK
+  );
+}
+
 /** How thick the walls that hold her on the platform are, metres. */
 const PLATFORM_WALL = 0.3;
 /** How far into the park the platform's side walls start, overlapping the leash's line, metres. */
@@ -347,7 +399,29 @@ export function buildRailRaceStation(physics: Physics, pier: StationFit): Group 
   group.position.set(placement.x, terrainHeight(placement.x, placement.z), placement.z);
   group.rotation.y = placement.yaw;
   standOnSphere(group);
-  physics.solid(group, 'mesh', 'rail race station');
+  // Every flight is one smooth ramp to her body (Jim, 17 Dec 2026: "walking up
+  // stairs is slow and awkward ... model them for physics as slopes instead,
+  // and just render stairs"); everything else is solid exactly as drawn.
+  const flights = new Set(RAIL_RACE_STATION_FLIGHTS.map((flight) => flight.name));
+  const asDrawn: Object3D[] = [];
+  group.traverse((node) => {
+    if (node instanceof Mesh && !flights.has(node.name)) asDrawn.push(node);
+  });
+  physics.solid(asDrawn, 'mesh', 'rail race station');
+  for (const flight of RAIL_RACE_STATION_FLIGHTS) {
+    const drawn = group.getObjectByName(flight.name);
+    if (!drawn) throw new Error(`railRace: the station has no '${flight.name}' to make a ramp of`);
+    const there = (p: Vector3): Vector3 => placed(placement, p, new Vector3());
+    physics.addStatic(
+      stairRampCollider(physics.R, {
+        drawn: worldVerticesOf(drawn),
+        foot: [there(flight.foot[0]), there(flight.foot[1])],
+        top: [there(flight.top[0]), there(flight.top[1])],
+      }),
+      'rail race station',
+      { warped: true },
+    );
+  }
   holdHerOnThePlatform(physics, placement, pier);
   return group;
 }

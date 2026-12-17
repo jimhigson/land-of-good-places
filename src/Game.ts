@@ -878,9 +878,14 @@ export class Game {
     }
     // And the Rail Race station: five flights of stairs 8.5 m high, which she
     // stands behind at their foot whenever the camera sees the tower from
-    // outside the park, and climbs behind flight by flight.
-    const station = buildingOccluder(this.world.railRace.station);
-    if (station) this.foliageFade.addOccluder(station);
+    // outside the park, and climbs behind flight by flight. A part at a time,
+    // so only what is in her way fades — never the flight or landing she is
+    // on (Jim, 17 Dec 2026: "the stairs go transparent even when the player
+    // is climbing them, which looks weird").
+    for (const part of this.world.railRace.stationFadeParts()) {
+      const occluder = buildingOccluder(part.root);
+      if (occluder) this.foliageFade.addOccluder({ ...occluder, carries: part.carries });
+    }
     this.engine.scene.add(this.foliageFade.group);
     this.addSystem(this.foliageFade);
 

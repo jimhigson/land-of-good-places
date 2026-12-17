@@ -19,6 +19,14 @@ import traceback
 
 import bpy
 
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from blendkit import ts_const  # noqa: E402
+
+#: A node a flight, a landing and a level of railings — read, never restated.
+FLIGHTS = int(ts_const("src/world/railRace/stationDimensions.ts", "STATION_FLIGHT_COUNT"))
+
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 GLB = os.path.join(REPO, "src", "art", "assets", "railRaceStation.glb")
 BLEND = os.path.join(REPO, "art", "blend", "railRaceStation.blend")
@@ -26,9 +34,10 @@ BLEND = os.path.join(REPO, "art", "blend", "railRaceStation.blend")
 #: Every node the game expects. `railRaceStation.ts` throws on a node it has no
 #: colour for, and this throws on one that went missing.
 EXPECTED = {
-    "rail-race-station-steps",
+    *(f"rail-race-station-flight-{k}" for k in range(1, FLIGHTS + 1)),
+    *(f"rail-race-station-landing-{k}" for k in range(1, FLIGHTS + 1)),
     "rail-race-station-posts",
-    "rail-race-station-railings",
+    *(f"rail-race-station-railings-{k}" for k in range(1, FLIGHTS + 1)),
     "rail-race-station-finials",
     "rail-race-station-bridge",
     "rail-race-station-bridge-railings",

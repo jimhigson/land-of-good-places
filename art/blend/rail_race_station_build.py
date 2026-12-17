@@ -189,9 +189,16 @@ def floor_at(flight, z):
 
 
 def build_steps(coll):
-    """Every surface she walks on in the tower: the treads and the landings."""
-    part = Part("rail-race-station-steps")
+    """Every surface she walks on in the tower: each flight's treads, and each landing, a node apiece.
+
+    A node apiece because the game treats them apart: a flight is solid to her
+    as one smooth ramp over its noses, a landing as drawn
+    (``src/physics/stairRamp.ts``); and the level she stands on never fades
+    out of the camera's way while the ones above her do
+    (``src/world/railRace/station.ts``'s ``railRaceStationCarries``).
+    """
     for flight in range(1, FLIGHTS + 1):
+        part = Part(f"rail-race-station-flight-{flight}")
         x0, x1, _ = lane_of(flight)
         for i in range(1, RISERS):
             z0, z1, top = tread_span(flight, i)
@@ -200,7 +207,9 @@ def build_steps(coll):
             # flight to crawl into. The rest hang, each step a chunky block.
             bottom = FOOTING if flight <= 2 else top - RISER - STEP_UNDER
             cuboid(part, x0, x1, bottom, top, z0, z1)
+        part.emit(coll, smooth=False)
     for level in range(1, FLIGHTS + 1):
+        part = Part(f"rail-race-station-landing-{level}")
         y = level * FLIGHT_RISE
         back = level % 2 == 1
         z0, z1 = (-HALF_D, Z_BACK_RUN) if back else (Z_FRONT_RUN, HALF_D)
@@ -208,7 +217,7 @@ def build_steps(coll):
         # first flights: under it there is no room to stand, so there is no room.
         bottom = FOOTING if level == 1 else y - SLAB
         cuboid(part, -LANE_OUT, LANE_OUT, bottom, y, z0, z1)
-    return part.emit(coll, smooth=False)
+        part.emit(coll, smooth=False)
 
 
 def build_bridge(coll):
@@ -276,15 +285,17 @@ def rail_across(part, z, xa, xb, y, posts):
 
 
 def build_railings(coll):
-    """Rails both sides of every flight, and round every landing's open edges."""
-    part = Part("rail-race-station-railings")
+    """Rails both sides of every flight, and round every landing's open edges: a node a level (its flight and the landing it climbs to)."""
+    parts = {level: Part(f"rail-race-station-railings-{level}") for level in range(1, FLIGHTS + 1)}
     for flight in range(1, FLIGHTS + 1):
+        part = parts[flight]
         x0, x1, going = lane_of(flight)
         za, zb = (Z_FRONT_RUN, Z_BACK_RUN) if going < 0 else (Z_BACK_RUN, Z_FRONT_RUN)
         for x in (x0 + RAIL_IN, x1 - RAIL_IN):
             rail_run(part, x, za, floor_at(flight, za), zb, floor_at(flight, zb), 4)
     edge = LANE_OUT - RAIL_IN
     for level in range(1, FLIGHTS + 1):
+        part = parts[level]
         y = level * FLIGHT_RISE
         back = level % 2 == 1
         if back:
@@ -301,7 +312,8 @@ def build_railings(coll):
             rail_across(part, inner - RAIL_IN, -edge, -LANE_IN, y, 3)
         else:
             rail_across(part, outer, -edge, edge, y, 5)
-    return part.emit(coll, smooth=False)
+    for part in parts.values():
+        part.emit(coll, smooth=False)
 
 
 def build_bridge_railings(coll):
@@ -384,7 +396,6 @@ def check_plan(bounds):
         lo, hi = bounds[name]
         assert lo.y >= EDGE_REACH - 1e-4 - LEG / 2, f"{name} reaches back to {lo.y:.3f} m, inside the edge line"
         assert hi.y <= -PLATFORM_END + 1e-4, f"{name} reaches {hi.y:.3f} m out, past the platform's end"
-    slo, shi = bounds["rail-race-station-steps"]
     return (
         f"  tower {2 * POST_X + POST:.2f} m wide × {DEPTH:.2f} m deep, top deck {TOP:.2f} m;"
         f" bridge to the edge line {bhi.y:.2f} m out; platform {plo.y:.2f}..{phi.y:.2f} m out"

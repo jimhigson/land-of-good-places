@@ -1,9 +1,9 @@
-import { BufferAttribute, Group, Matrix4, Mesh, type BufferGeometry } from 'three';
+import { BufferAttribute, Group, Matrix4, Mesh, Vector3, type BufferGeometry } from 'three';
 import { RAIL_RACE_STATION_GLB_BASE64 } from '../assets/railRaceStationGlb';
 import { base64ToArrayBuffer, readGlbParts, type GlbPart } from '../style/glb';
 import { addOutline, solid, toonMaterial } from '../style/materials';
 import { PALETTE } from '../../core/palette';
-import { STATION_RISER } from '../../world/railRace/stationDimensions';
+import { STATION_FLIGHT_COUNT, STATION_RISER, STATION_TREAD } from '../../world/railRace/stationDimensions';
 
 /**
  * **The Rail Race station, as authored geometry** — a tower of five
@@ -37,10 +37,14 @@ interface PartStyle {
  * Timber treads like the ride's own sleepers, posts in the boundary wall's pink
  * stone (the platform's legs stand in that wall), sky-blue rails, lemon balls.
  */
+/** The levels, 1 to {@link STATION_FLIGHT_COUNT}: a flight, the landing it climbs to, and their railings. */
+const LEVELS: readonly number[] = Array.from({ length: STATION_FLIGHT_COUNT }, (_, i) => i + 1);
+
 const STYLES: Record<string, PartStyle> = {
-  'rail-race-station-steps': { colour: PALETTE.woodLight, outline: 0.02 },
+  ...Object.fromEntries(LEVELS.map((k) => [`rail-race-station-flight-${k}`, { colour: PALETTE.woodLight, outline: 0.02 }])),
+  ...Object.fromEntries(LEVELS.map((k) => [`rail-race-station-landing-${k}`, { colour: PALETTE.woodLight, outline: 0.02 }])),
+  ...Object.fromEntries(LEVELS.map((k) => [`rail-race-station-railings-${k}`, { colour: PALETTE.markerSky, outline: 0.012 }])),
   'rail-race-station-posts': { colour: PALETTE.stonePink, outline: 0.02 },
-  'rail-race-station-railings': { colour: PALETTE.markerSky, outline: 0.012 },
   'rail-race-station-finials': { colour: PALETTE.markerLemon, outline: 0.016 },
   'rail-race-station-bridge': { colour: PALETTE.woodLight, outline: 0.02 },
   'rail-race-station-bridge-railings': { colour: PALETTE.markerSky, outline: 0.012 },
@@ -48,6 +52,24 @@ const STYLES: Record<string, PartStyle> = {
   'rail-race-station-platform-railings': { colour: PALETTE.markerSky, outline: 0.012 },
   'rail-race-station-platform-legs': { colour: PALETTE.stonePink, outline: 0.02 },
 };
+
+/**
+ * **The station's parts that fade out of the camera's way apart**, by group
+ * name: each level (its flight, the landing it climbs to, their railings), the
+ * bridge, the platform, and the frame (the posts and their balls). The level
+ * she stands on never fades while the ones in her way do
+ * (`world/railRace/station.ts`'s `railRaceStationCarries`). Every node is in
+ * exactly one.
+ */
+export const RAIL_RACE_STATION_FADE_GROUPS: ReadonlyMap<string, readonly string[]> = new Map([
+  ...LEVELS.map((k): [string, readonly string[]] => [
+    `railRace:station:level-${k}`,
+    [`rail-race-station-flight-${k}`, `rail-race-station-landing-${k}`, `rail-race-station-railings-${k}`],
+  ]),
+  ['railRace:station:bridge', ['rail-race-station-bridge', 'rail-race-station-bridge-railings']],
+  ['railRace:station:platform', ['rail-race-station-platform', 'rail-race-station-platform-railings', 'rail-race-station-platform-legs']],
+  ['railRace:station:frame', ['rail-race-station-posts', 'rail-race-station-finials']],
+]);
 
 /** The bridge's nodes: ramped by {@link StationFit.lift} from the top landing to the edge line. */
 const BRIDGE_NODES: ReadonlySet<string> = new Set(['rail-race-station-bridge', 'rail-race-station-bridge-railings']);
@@ -66,6 +88,19 @@ export const RAIL_RACE_STATION_PLATFORM_NODES: readonly string[] = [
 
 for (const name of parts.keys()) {
   if (!STYLES[name]) throw new Error(`railRaceStation: '${name}' is in railRaceStation.glb but has no style here`);
+  if (![...RAIL_RACE_STATION_FADE_GROUPS.values()].some((names) => names.includes(name))) {
+    throw new Error(`railRaceStation: '${name}' is in no fade group`);
+  }
+}
+
+/** Every vertex of the tower's walking surfaces: the flights and the landings. */
+function eachStepVertex(visit: (x: number, y: number, z: number) => void): void {
+  for (const k of LEVELS) {
+    for (const name of [`rail-race-station-flight-${k}`, `rail-race-station-landing-${k}`]) {
+      const position = part(name).geometry.getAttribute('position');
+      for (let i = 0; i < position.count; i += 1) visit(position.getX(i), position.getY(i), position.getZ(i));
+    }
+  }
 }
 
 function part(name: string): GlbPart {
@@ -81,13 +116,14 @@ function part(name: string): GlbPart {
  * from the tower's back face forward, the bridge and the platform left out
  * (they are up in the air over the lane by the wall, and the platform's legs
  * stand in the wall). The tower's back face is where its ground-standing
- * blocks end, read off the steps node: the deepest vertex below the grass.
+ * blocks end, read off the flights and landings: the deepest vertex below the grass.
  * The bridge's fit only ever raises or lowers it, so its plan is the drawn one.
  */
 export const RAIL_RACE_STATION_TOWER_REACH: number = (() => {
-  const steps = part('rail-race-station-steps').geometry.getAttribute('position');
   let back = Infinity;
-  for (let i = 0; i < steps.count; i += 1) if (steps.getY(i) < 0) back = Math.min(back, steps.getZ(i));
+  eachStepVertex((_x, y, z) => {
+    if (y < 0) back = Math.min(back, z);
+  });
   let reach = 0;
   for (const name of parts.keys()) {
     const position = part(name).geometry.getAttribute('position');
@@ -109,20 +145,91 @@ export const RAIL_RACE_STATION_TOWER_REACH: number = (() => {
  * under. The path arrives in front of it (`world/railRace/station.ts`).
  */
 export const RAIL_RACE_STATION_FOOT: { readonly x: number; readonly z: number } = (() => {
-  const steps = part('rail-race-station-steps').geometry.getAttribute('position');
   let front = -Infinity;
+  eachStepVertex((_x, _y, z) => {
+    front = Math.max(front, z);
+  });
+  const first = part('rail-race-station-flight-1').geometry.getAttribute('position');
   let sumX = 0;
   let count = 0;
-  for (let i = 0; i < steps.count; i += 1) {
-    front = Math.max(front, steps.getZ(i));
-    if (Math.abs(steps.getY(i) - STATION_RISER) < 0.01) {
-      sumX += steps.getX(i);
+  for (let i = 0; i < first.count; i += 1) {
+    if (Math.abs(first.getY(i) - STATION_RISER) < 0.01) {
+      sumX += first.getX(i);
       count += 1;
     }
   }
-  if (count === 0) throw new Error(`railRaceStation: no first tread ${STATION_RISER} m up in the steps`);
+  if (count === 0) throw new Error(`railRaceStation: no first tread ${STATION_RISER} m up in the first flight`);
   return { x: sumX / count, z: front };
 })();
+
+/** The tower's walking surfaces in plan, in its own frame: how far its flights and landings reach either way. */
+export const RAIL_RACE_STATION_TOWER_PLAN: { readonly halfX: number; readonly minZ: number; readonly maxZ: number } = (() => {
+  let halfX = 0;
+  let minZ = Infinity;
+  let maxZ = -Infinity;
+  eachStepVertex((x, _y, z) => {
+    halfX = Math.max(halfX, Math.abs(x));
+    minZ = Math.min(minZ, z);
+    maxZ = Math.max(maxZ, z);
+  });
+  return { halfX, minZ, maxZ };
+})();
+
+/**
+ * **Each flight as the ramp her body walks up** (`physics/stairRamp.ts`), in
+ * the station's own unmirrored frame, measured off the drawn treads: `foot`,
+ * the floor line one tread out in front of the first riser, and `top`, the
+ * nose of the landing the flight climbs to — both across the lane's width, so
+ * the ramp runs over every tread's nose and meets the floor below and the
+ * landing above with no step at either end. `level`'s floor and top are the
+ * heights she walks between on it, for the fade (`station.ts`).
+ */
+export const RAIL_RACE_STATION_FLIGHTS: readonly {
+  readonly name: string;
+  readonly level: number;
+  readonly foot: readonly [Vector3, Vector3];
+  readonly top: readonly [Vector3, Vector3];
+}[] = LEVELS.map((level) => {
+  const name = `rail-race-station-flight-${level}`;
+  const position = part(name).geometry.getAttribute('position');
+  let x0 = Infinity;
+  let x1 = -Infinity;
+  let highest = -Infinity;
+  for (let i = 0; i < position.count; i += 1) {
+    x0 = Math.min(x0, position.getX(i));
+    x1 = Math.max(x1, position.getX(i));
+    highest = Math.max(highest, position.getY(i));
+  }
+  // The top tread's z-range, and the z-extent of the whole run: the flight
+  // climbs towards the end its top tread is at.
+  let topZ0 = Infinity;
+  let topZ1 = -Infinity;
+  let z0 = Infinity;
+  let z1 = -Infinity;
+  for (let i = 0; i < position.count; i += 1) {
+    const z = position.getZ(i);
+    z0 = Math.min(z0, z);
+    z1 = Math.max(z1, z);
+    if (Math.abs(position.getY(i) - highest) < 1e-4) {
+      topZ0 = Math.min(topZ0, z);
+      topZ1 = Math.max(topZ1, z);
+    }
+  }
+  const climbsTowardsMinusZ = topZ0 - z0 < z1 - topZ1;
+  const going = climbsTowardsMinusZ ? -1 : 1;
+  const startZ = climbsTowardsMinusZ ? z1 : z0; // the first riser's face
+  const endZ = climbsTowardsMinusZ ? z0 : z1; // the last tread's back, under the landing's nose
+  const risers = Math.round((endZ - startZ) / going / STATION_TREAD) + 1;
+  const floor = highest - (risers - 1) * STATION_RISER;
+  const top = highest + STATION_RISER;
+  const footZ = startZ - going * STATION_TREAD;
+  return {
+    name,
+    level,
+    foot: [new Vector3(x0, floor, footZ), new Vector3(x1, floor, footZ)],
+    top: [new Vector3(x0, top, endZ), new Vector3(x1, top, endZ)],
+  };
+});
 
 /**
  * **The bridge and the platform, as drawn**, in the station's own frame,
@@ -214,6 +321,14 @@ function mirrored(geometry: BufferGeometry): BufferGeometry {
 export function createRailRaceStation(mirror: boolean, fit: StationFit = AS_DRAWN): Group {
   const root = new Group();
   root.name = 'railRace:station';
+  // A group a fade group, at the identity: what fades apart is held apart.
+  const groupOf = new Map<string, Group>();
+  for (const [groupName, names] of RAIL_RACE_STATION_FADE_GROUPS) {
+    const group = new Group();
+    group.name = groupName;
+    root.add(group);
+    for (const name of names) groupOf.set(name, group);
+  }
   for (const [name, style] of Object.entries(STYLES)) {
     const matrix = stationFitMatrix(name, fit);
     const drawn = part(name).geometry;
@@ -222,7 +337,7 @@ export function createRailRaceStation(mirror: boolean, fit: StationFit = AS_DRAW
     mesh.name = name;
     solid(mesh);
     addOutline(mesh, style.outline);
-    root.add(mesh);
+    groupOf.get(name)!.add(mesh);
   }
   return root;
 }

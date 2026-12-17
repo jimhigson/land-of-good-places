@@ -5077,8 +5077,19 @@ const railRaceStationStairsMeetThePath: Invariant = (facts) => {
   const station = facts.world.railRace.group.getObjectByName('railRace:station');
   if (!station) return ["the built park has no 'railRace:station' — the Rail Race has no stairs up to its platform"];
   station.updateMatrixWorld(true);
-  const steps = station.getObjectByName('rail-race-station-steps');
-  if (!(steps instanceof Mesh)) return ["the Rail Race station has no 'rail-race-station-steps' mesh to measure"];
+  // The tower's walking surfaces: every flight's treads and every landing.
+  const steps: Mesh[] = [];
+  station.traverse((object) => {
+    if (object instanceof Mesh && /^rail-race-station-(flight|landing)-\d+$/.test(object.name)) steps.push(object);
+  });
+  if (steps.length === 0) return ["the Rail Race station has no flights or landings to measure"];
+  const eachStepVertex = (visit: (local: Vector3) => void): void => {
+    const local = new Vector3();
+    for (const mesh of steps) {
+      const position = mesh.geometry.getAttribute('position');
+      for (let i = 0; i < position.count; i += 1) visit(unwarpFromSphere(local.fromBufferAttribute(position, i), local));
+    }
+  };
   const physics = facts.world.physics;
   physics.flush();
   const R = physics.R;
@@ -5226,13 +5237,11 @@ const railRaceStationStairsMeetThePath: Invariant = (facts) => {
     const ours = new Set(['rail race station', 'ground', facts.parkEdgeSolid]);
     const foreign = (c: Collider): boolean => !ours.has(physics.infoOf(c)?.what ?? '');
     // The drawing's own frame, unwarped: its boxes are boxes there.
-    const stepsPosition = steps.geometry.getAttribute('position');
     const local = new Vector3();
     let back = Infinity;
-    for (let i = 0; i < stepsPosition.count; i += 1) {
-      unwarpFromSphere(local.fromBufferAttribute(stepsPosition, i), local);
-      if (local.y < 0) back = Math.min(back, local.z);
-    }
+    eachStepVertex((stepAt) => {
+      if (stepAt.y < 0) back = Math.min(back, stepAt.z);
+    });
     const tower = { min: new Vector3(Infinity, 0.4, Infinity), max: new Vector3(-Infinity, -Infinity, -Infinity) };
     const deck = { min: new Vector3(Infinity, Infinity, Infinity), max: new Vector3(-Infinity, -Infinity, -Infinity) };
     for (const mesh of drawn) {
@@ -5271,21 +5280,18 @@ const railRaceStationStairsMeetThePath: Invariant = (facts) => {
   }
 
   // 3. The foot of the stairs: the lawn in front of the first tread.
-  const position = steps.geometry.getAttribute('position');
-  const local = new Vector3();
   let front = -Infinity;
   let sumX = 0;
   let count = 0;
-  for (let i = 0; i < position.count; i += 1) {
-    unwarpFromSphere(local.fromBufferAttribute(position, i), local);
+  eachStepVertex((local) => {
     front = Math.max(front, local.z);
     if (Math.abs(local.y - STATION_RISER) < 0.01) {
       sumX += local.x;
       count += 1;
     }
-  }
+  });
   if (count === 0) return [...complaints, `the Rail Race stairs have no first tread ${STATION_RISER} m up to measure the foot from`];
-  const foot = warpToSphere({ x: sumX / count, y: 0, z: front + 0.8 }, new Vector3()).applyMatrix4(steps.matrixWorld);
+  const foot = warpToSphere({ x: sumX / count, y: 0, z: front + 0.8 }, new Vector3()).applyMatrix4(station.matrixWorld);
   const footAt = `(${foot.x.toFixed(1)}, ${foot.z.toFixed(1)})`;
   if (!facts.reachableFromEntrance(foot.x, foot.z)) {
     complaints.push(`the foot of the Rail Race stairs at ${footAt} cannot be walked to from the park entrance`);
@@ -5293,7 +5299,7 @@ const railRaceStationStairsMeetThePath: Invariant = (facts) => {
   // 4. The path arrives there: the ride's node, on the line out from the first step.
   const exit = facts.exits.find((node) => node.id === 'exit-railRace');
   if (!exit) return [...complaints, "the built path graph has no 'exit-railRace' node — no path arrives at the Rail Race's stairs"];
-  const ahead = warpToSphere({ x: sumX / count, y: 0, z: front + 1.8 }, new Vector3()).applyMatrix4(steps.matrixWorld);
+  const ahead = warpToSphere({ x: sumX / count, y: 0, z: front + 1.8 }, new Vector3()).applyMatrix4(station.matrixWorld);
   const outLength = Math.hypot(ahead.x - foot.x, ahead.z - foot.z);
   const outX = (ahead.x - foot.x) / outLength;
   const outZ = (ahead.z - foot.z) / outLength;

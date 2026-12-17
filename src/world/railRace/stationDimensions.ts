@@ -51,8 +51,13 @@ export const STATION_RISER = 0.17;
 /** One tread, front to back, metres. */
 export const STATION_TREAD = 0.32;
 
-/** Width of one lane of stairs, metres: room for her (1.24 m) and a rail each side. */
-export const STATION_LANE_WIDTH = 1.8;
+/**
+ * Width of one lane of stairs, metres — and so of the landings, which span both
+ * lanes. Doubled from 1.8 (Jim, 17 Dec 2026: *"the stairs are also too narrow
+ * for this player model which makes them difficult to walk up, make wider by
+ * double"*): she is 1.24 m across, so 1.8 left her 0.28 m a side to the rails.
+ */
+export const STATION_LANE_WIDTH = 3.6;
 
 /** Depth of a landing at either end of the flights, metres. */
 export const STATION_LANDING_DEPTH = 1.9;

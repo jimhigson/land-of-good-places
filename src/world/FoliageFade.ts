@@ -120,6 +120,13 @@ export interface SightlineOccluder {
    * Omitted, the capsule's answer stands, as for the statue.
    */
   hides?(camera: Vector3, player: Vector3): boolean;
+  /**
+   * True while she is standing on it, at her feet: then it never fades,
+   * whatever is in the way (the Rail Race station's flights, landings and
+   * decks — `world/railRace/station.ts`'s `railRaceStationCarries`). Something
+   * she stands on going see-through under her looks broken.
+   */
+  readonly carries?: (x: number, y: number, z: number) => boolean;
 }
 
 /** How many trees may be mid-fade at once. Generous for a fixed isometric view — normally 0 or 1. */
@@ -256,6 +263,7 @@ export class FoliageFade implements GameSystem {
 
       const wantsFade =
         nearPlayer &&
+        !(occluder.carries?.(playerPosition.x, playerPosition.y, playerPosition.z) ?? false) &&
         this.capsuleOnSightline(cameraPosition, playerPosition, occluder) &&
         (occluder.hides?.(cameraPosition, playerPosition) ?? true);
       const target = wantsFade ? MIN_ALPHA : 1;
