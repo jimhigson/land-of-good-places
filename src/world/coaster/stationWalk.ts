@@ -113,10 +113,16 @@ function onStation(pose: CruiserStationPose, x: number, z: number, station: bool
   return { x: world.x, z: world.z, onStation: station };
 }
 
-/** From (x, z) on the ground, to the stairs' foot and up to the cart's door. */
-export function wayUp(pose: CruiserStationPose, x: number, z: number): WalkPoint[] {
+/** From (x, z) on the ground, by `via` (the corners she rounds the booth by), to the stairs' foot and up to the cart's door. */
+export function wayUp(
+  pose: CruiserStationPose,
+  x: number,
+  z: number,
+  via: readonly { readonly x: number; readonly z: number }[] = [],
+): WalkPoint[] {
   return [
     { x, z, onStation: false },
+    ...via.map((point) => ({ x: point.x, z: point.z, onStation: false })),
     ...STATION_WAY_UP.map((point, i) => onStation(pose, point.x, point.z, i > 0)),
   ];
 }

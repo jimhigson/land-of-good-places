@@ -289,7 +289,8 @@ export interface StationWorld {
 /**
  * **Does the booth's counter keep somewhere to stand, and her walk from it to
  * the foot of the stairs keep off the station itself?** `stand` in the
- * station's own frame; null when it does, else why not.
+ * station's own frame, and `via` the corners she rounds the booth by on the
+ * way (`boothDetour.ts`, same frame); null when it does, else why not.
  *
  * The one owner of the question, asked of the plan by the cruiser's start-pose
  * search (`procgen/world/coaster/route.ts`'s `stationSpots`, before any loop is
@@ -297,7 +298,11 @@ export interface StationWorld {
  * world by the station's planner (`procgen/world/coaster/station.ts`, which
  * also asks the physics world about everything else on the way).
  */
-export function walkToTheStairsRefusal(stand: { readonly x: number; readonly z: number }, kidRadius: number): string | null {
+export function walkToTheStairsRefusal(
+  stand: { readonly x: number; readonly z: number },
+  via: readonly { readonly x: number; readonly z: number }[],
+  kidRadius: number,
+): string | null {
   const margin = kidRadius + 0.3;
   for (const area of STATION_AREAS) {
     if (stand.x > area.x0 - margin && stand.x < area.x1 + margin && stand.z > area.z0 - margin && stand.z < area.z1 + margin) {
@@ -305,20 +310,24 @@ export function walkToTheStairsRefusal(stand: { readonly x: number; readonly z: 
     }
   }
   const pad = kidRadius * 0.6;
-  const length = Math.hypot(STATION_FOOT.x - stand.x, STATION_FOOT.z - stand.z);
-  const samples = Math.max(1, Math.ceil(length / 0.5));
-  for (let i = 0; i <= samples; i += 1) {
-    const x = stand.x + ((STATION_FOOT.x - stand.x) * i) / samples;
-    const z = stand.z + ((STATION_FOOT.z - stand.z) * i) / samples;
-    if (x > UPPER_FLIGHT_X0 - pad && x < LOWER_FLIGHT_X1 + pad && z > FLIGHTS_Z0 && z < LANDING_Z1 + pad) {
-      return 'her walk to the stairs goes through the staircase';
-    }
-    // Under the deck is no way to the stairs either: its posts, and the track beside it.
-    if (x > -kidRadius && x < STATION_PLATFORM_OUTER_X + pad && z > -STATION_PLATFORM_HALF_LENGTH - pad && z < FLIGHTS_Z0) {
-      return 'her walk to the stairs goes under the deck';
-    }
-    for (const post of STATION_POSTS) {
-      if (Math.hypot(x - post.x, z - post.z) < STATION_POST_RADIUS + pad) return 'her walk to the stairs goes through a post';
+  const legs = [stand, ...via, STATION_FOOT];
+  for (let leg = 1; leg < legs.length; leg += 1) {
+    const a = legs[leg - 1]!;
+    const b = legs[leg]!;
+    const samples = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 0.5));
+    for (let i = 0; i <= samples; i += 1) {
+      const x = a.x + ((b.x - a.x) * i) / samples;
+      const z = a.z + ((b.z - a.z) * i) / samples;
+      if (x > UPPER_FLIGHT_X0 - pad && x < LOWER_FLIGHT_X1 + pad && z > FLIGHTS_Z0 && z < LANDING_Z1 + pad) {
+        return 'her walk to the stairs goes through the staircase';
+      }
+      // Under the deck is no way to the stairs either: its posts, and the track beside it.
+      if (x > -kidRadius && x < STATION_PLATFORM_OUTER_X + pad && z > -STATION_PLATFORM_HALF_LENGTH - pad && z < FLIGHTS_Z0) {
+        return 'her walk to the stairs goes under the deck';
+      }
+      for (const post of STATION_POSTS) {
+        if (Math.hypot(x - post.x, z - post.z) < STATION_POST_RADIUS + pad) return 'her walk to the stairs goes through a post';
+      }
     }
   }
   return null;

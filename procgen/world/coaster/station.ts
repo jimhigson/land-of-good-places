@@ -15,6 +15,7 @@ import {
 import { STATION_HEIGHT, STATION_PLATFORM_HALF_LENGTH, STATION_POST_RADIUS } from '../../../src/world/coaster/cruiserStationDimensions';
 import { STATION_FLAT } from '../../../src/world/coaster/route';
 import { STATION_PLOT_CENTRE } from '../../../src/world/coaster/stationPlot';
+import { roundTheBooth, type BoothAt } from '../../../src/world/coaster/boothDetour';
 
 /**
  * How far the track may stray from the deck's height anywhere along the deck:
@@ -58,7 +59,7 @@ const SAMPLE_RADIUS = 0.3;
 
 export function planCruiserStation(
   route: StationRoute,
-  stall: { readonly x: number; readonly z: number; readonly standX: number; readonly standZ: number },
+  stall: { readonly x: number; readonly z: number; readonly standX: number; readonly standZ: number; readonly booth: BoothAt },
   cartHalfWidth: number,
   world: StationWorld,
   /**
@@ -117,7 +118,7 @@ export function planCruiserStation(
 
 function refusal(
   pose: CruiserStationPose,
-  stall: { readonly standX: number; readonly standZ: number },
+  stall: { readonly standX: number; readonly standZ: number; readonly booth: BoothAt },
   world: StationWorld,
   base: number,
 ): string | null {
@@ -142,18 +143,30 @@ function refusal(
     if (world.onPath(spot.x, spot.z, STATION_POST_RADIUS)) return 'a post on a path';
   }
   // The booth's counter must still have somewhere to stand, and her walk from
-  // it to the foot of the stairs keep off the station (one owner, shared with
-  // the start-pose search) — and be clear of everything else.
-  const walkRefused = walkToTheStairsRefusal(stationFromWorld(pose, stall.standX, stall.standZ, { x: 0, z: 0 }), world.kidRadius);
-  if (walkRefused) return walkRefused;
+  // it round the booth (`boothDetour.ts`) to the foot of the stairs keep off the
+  // station (one owner, shared with the start-pose search) — and be clear of
+  // everything else.
+  const stand = { x: stall.standX, z: stall.standZ };
   const foot = stationToWorld(pose, STATION_FOOT.x, STATION_FOOT.z, { x: 0, z: 0 });
-  const length = Math.hypot(foot.x - stall.standX, foot.z - stall.standZ);
-  const samples = Math.max(1, Math.ceil(length / SAMPLE_STEP));
-  for (let i = 0; i <= samples; i += 1) {
-    const x = stall.standX + ((foot.x - stall.standX) * i) / samples;
-    const z = stall.standZ + ((foot.z - stall.standZ) * i) / samples;
-    if (!world.isClear(x, z, world.kidRadius * 0.6, world.kidHeight)) {
-      return `her walk to the stairs is blocked at (${x.toFixed(1)}, ${z.toFixed(1)}) by ${world.blockerAt(x, z, world.kidRadius * 0.6, world.kidHeight)}`;
+  const via = roundTheBooth(stand, foot, stall.booth);
+  const walkRefused = walkToTheStairsRefusal(
+    stationFromWorld(pose, stand.x, stand.z, { x: 0, z: 0 }),
+    via.map((point) => stationFromWorld(pose, point.x, point.z, { x: 0, z: 0 })),
+    world.kidRadius,
+  );
+  if (walkRefused) return walkRefused;
+  const legs = [stand, ...via, foot];
+  for (let leg = 1; leg < legs.length; leg += 1) {
+    const a = legs[leg - 1]!;
+    const b = legs[leg]!;
+    const samples = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / SAMPLE_STEP));
+    for (let i = 0; i <= samples; i += 1) {
+      const x = a.x + ((b.x - a.x) * i) / samples;
+      const z = a.z + ((b.z - a.z) * i) / samples;
+      if (!world.inPark(x, z)) return `her walk to the stairs leaves the park at (${x.toFixed(1)}, ${z.toFixed(1)})`;
+      if (!world.isClear(x, z, world.kidRadius * 0.6, world.kidHeight)) {
+        return `her walk to the stairs is blocked at (${x.toFixed(1)}, ${z.toFixed(1)}) by ${world.blockerAt(x, z, world.kidRadius * 0.6, world.kidHeight)}`;
+      }
     }
   }
   return null;

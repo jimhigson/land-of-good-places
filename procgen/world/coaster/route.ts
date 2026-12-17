@@ -17,6 +17,7 @@ import { terrainHeight } from '../../../src/world/terrain';
 import { STATION_FOOT, STATION_FOOT_ABOVE, STATION_FOOT_BELOW, stationFromWorld, stationToWorld, walkToTheStairsRefusal } from '../../../src/world/coaster/cruiserStation';
 import { STALL_PLACEMENTS, STALL_STANDS_BY_ID, type StallPlacement } from '../../../src/minigames/stallPlacement';
 import { boothBoxFor } from '../../../src/minigames/boothFootprint';
+import { roundTheBooth, type BoothAt } from '../../../src/world/coaster/boothDetour';
 import { PLAYER_RADIUS } from '../../../src/core/constants';
 import { STATION_PLATFORM_HALF_LENGTH } from '../../../src/world/coaster/cruiserStationDimensions';
 import { STATION_PLOT_CENTRE } from '../../../src/world/coaster/stationPlot';
@@ -230,40 +231,16 @@ function castleLeavesTheStationLevel(candidate: SolvedRailRoute): boolean {
  * either hand of the track — so whichever loop grows, the station it stops at
  * stands on the ground the layout kept for it.
  */
-/**
- * Does the straight walk from the booth's stand spot to the stairs' foot go
- * through the booth? Asked of its box ({@link boothBoxFor}, in the booths' own
- * frame — `boothCorners`' convention), grown by the column the station planner
- * samples her walk with (60% of her radius).
- */
-function walkCrossesTheBooth(
-  stand: { readonly x: number; readonly z: number },
-  foot: { readonly x: number; readonly z: number },
-  booth: { readonly position: readonly [number, number]; readonly facing: number },
-  box: { readonly halfWidth: number; readonly front: number; readonly back: number },
-): boolean {
-  const pad = PLAYER_RADIUS * 0.6;
-  const sin = Math.sin(booth.facing);
-  const cos = Math.cos(booth.facing);
-  const length = Math.hypot(foot.x - stand.x, foot.z - stand.z);
-  const samples = Math.max(1, Math.ceil(length / 0.25));
-  for (let i = 0; i <= samples; i += 1) {
-    const dx = stand.x + ((foot.x - stand.x) * i) / samples - booth.position[0];
-    const dz = stand.z + ((foot.z - stand.z) * i) / samples - booth.position[1];
-    const lx = dx * cos - dz * sin;
-    const lz = dx * sin + dz * cos;
-    if (Math.abs(lx) <= box.halfWidth + pad && lz >= box.back - pad && lz <= box.front + pad) return true;
-  }
-  return false;
-}
-
 function stationSpots(stallId: string, plotId: string | undefined): { x: number; z: number; hxBase: number; hzBase: number }[] {
   const spots: { x: number; z: number; hxBase: number; hzBase: number }[] = [];
   if (plotId !== undefined) {
     const plot = placedEntry(plotId);
     const boothId = stallId.replace(/^stall\./, '');
     const stand = STALL_STANDS_BY_ID.get(boothId);
-    const booth = (STALL_PLACEMENTS as Readonly<Record<string, StallPlacement | undefined>>)[boothId];
+    const placement = (STALL_PLACEMENTS as Readonly<Record<string, StallPlacement | undefined>>)[boothId];
+    const booth: BoothAt | null = placement
+      ? { x: placement.position[0], z: placement.position[1], facing: placement.facing, box: boothBoxFor(boothId) }
+      : null;
     const local = { x: 0, z: 0 };
     const middle = { x: 0, z: 0 };
     const ahead = { x: 0, z: 0 };
@@ -286,11 +263,14 @@ function stationSpots(stallId: string, plotId: string | undefined): { x: number;
         if (footGround < -STATION_FOOT_BELOW || footGround > STATION_FOOT_ABOVE) continue;
         // …and its stairs must face the booth: her walk from the counter to
         // their foot may not go round the station, or under it.
-        if (stand && walkToTheStairsRefusal(stationFromWorld({ ...frame, x, z }, stand.x, stand.z, local), PLAYER_RADIUS)) continue;
-        // …nor through the booth itself, whose counter faces the camera
-        // whichever side of it the station stands (the planner asks the real
-        // solids; this is that question asked early, of the booth's box).
-        if (stand && booth && walkCrossesTheBooth(stand, { x: x + foot.x, z: z + foot.z }, booth, boothBoxFor(boothId))) continue;
+        // (She walks round the booth on the way, `boothDetour.ts`: its counter
+        // faces the camera whichever side of it the station stands.)
+        if (stand) {
+          const pose = { ...frame, x, z };
+          const via = booth ? roundTheBooth(stand, { x: x + foot.x, z: z + foot.z }, booth) : [];
+          const viaLocal = via.map((point) => stationFromWorld(pose, point.x, point.z, { x: 0, z: 0 }));
+          if (walkToTheStairsRefusal(stationFromWorld(pose, stand.x, stand.z, local), viaLocal, PLAYER_RADIUS)) continue;
+        }
         spots.push({ x, z, hxBase: ahead.x, hzBase: ahead.z });
       }
     }

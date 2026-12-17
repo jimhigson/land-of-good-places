@@ -18,6 +18,8 @@ import { createKid, type KidHandle } from '../../art/models/kid';
 import type { CruiserStationPose } from './cruiserStation';
 import { stationRoute, stationWorld } from './stationWorld';
 import { STALL_PLACEMENTS, STALL_STANDS_BY_ID } from '../../minigames/stallPlacement';
+import { boothBoxFor } from '../../minigames/boothFootprint';
+import { roundTheBooth, type BoothAt } from './boothDetour';
 import { CASTLE_WINDOWS, checkCastleWindows } from './castleWindows';
 import {
   CART_BODY_HEIGHT,
@@ -255,15 +257,14 @@ export class Coaster implements GameSystem {
       (solver) => {
         // Where the booth stands now — it may have stepped aside for a ride
         // (`stallPlacement.ts`) — and the spot in front of its counter.
-        const id = options.plan.stationStallId.replace(/^stall\./, '') as keyof typeof STALL_PLACEMENTS;
-        const [boothX, boothZ] = STALL_PLACEMENTS[id].position;
-        const stand = STALL_STANDS_BY_ID.get(id);
+        const booth = this.booth();
+        const stand = STALL_STANDS_BY_ID.get(this.boothId());
         if (!stand) throw new Error(`${options.plan.name}: no stand point for ${options.plan.stationStallId}`);
         // The ground the layout kept for it, on a park laid out since it had one.
         const plot = PARK_LAYOUT.entries.get(CRUISER_STATION_PLOT_ID);
         return solver.cruiserStation(
           stationRoute(this.route),
-          { x: boothX, z: boothZ, standX: stand.x, standZ: stand.z },
+          { x: booth.x, z: booth.z, standX: stand.x, standZ: stand.z, booth },
           CART_ENVELOPE.halfWidth,
           stationWorld(physics, train.bridges),
           plot ? { x: plot.x, z: plot.z } : undefined,
@@ -426,6 +427,18 @@ export class Coaster implements GameSystem {
     companion: 'in her backpack',
   };
 
+  /** The booth that sells this ride's tickets, by its stall id. */
+  private boothId(): keyof typeof STALL_PLACEMENTS {
+    return this.options.plan.stationStallId.replace(/^stall\./, '') as keyof typeof STALL_PLACEMENTS;
+  }
+
+  /** Where that booth stands now — it may have stepped aside for a ride (`stallPlacement.ts`) — and its box. */
+  private booth(): BoothAt {
+    const id = this.boothId();
+    const placement = STALL_PLACEMENTS[id];
+    return { x: placement.position[0], z: placement.position[1], facing: placement.facing, box: boothBoxFor(id) };
+  }
+
   /** The station's base: the rail's flat height at the stop, less the deck's. */
   private stationBase(): number {
     return this.route.pointAt(this.stopDistance, this.point).y - STATION_HEIGHT;
@@ -458,10 +471,14 @@ export class Coaster implements GameSystem {
       // spot in front of the booth's counter, whose walk to the stairs the
       // planner checked is clear.
       const at = this.player.position;
-      const stand = STALL_STANDS_BY_ID.get(this.options.plan.stationStallId.replace(/^stall\./, ''));
+      const stand = STALL_STANDS_BY_ID.get(this.boothId());
       const far = stand !== undefined && Math.hypot(at.x - stand.x, at.z - stand.z) > NEAR_THE_BOOTH;
       const from = far ? { x: stand.x, y: terrainHeight(stand.x, stand.z), z: stand.z } : at;
-      this.walk = new StationWalk(this.stationPose, this.stationBase(), wayUp(this.stationPose, from.x, from.z), from.y);
+      // Round the booth, if it stands between her and the stairs — the way the
+      // station's planner checked (`boothDetour.ts`).
+      const foot = stairFoot(this.stationPose);
+      const via = roundTheBooth(from, foot, this.booth());
+      this.walk = new StationWalk(this.stationPose, this.stationBase(), wayUp(this.stationPose, from.x, from.z, via), from.y);
       this.walkTo = 'cart';
       return true;
     }

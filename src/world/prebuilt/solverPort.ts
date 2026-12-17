@@ -9,6 +9,7 @@ import type { Vector3 } from 'three';
 import type { SlideLeg } from '../slide/supports';
 import type { CruiserPylon } from '../coaster/pylons';
 import type { CruiserStationPose, StationRoute, StationWorld } from '../coaster/cruiserStation';
+import type { BoothAt } from '../coaster/boothDetour';
 import type { RailSampler } from '../rail/sweptRail';
 import type { LevelCrossing } from '../train/crossings';
 import type { PlannedFootprint, RealWorldQuery } from '../train/bridgeFootprint';
@@ -78,7 +79,7 @@ export interface ParkSolver {
   /** Where the Sky Cruiser's station stands, searched against the world as it stands. */
   cruiserStation(
     route: StationRoute,
-    stall: { readonly x: number; readonly z: number; readonly standX: number; readonly standZ: number },
+    stall: { readonly x: number; readonly z: number; readonly standX: number; readonly standZ: number; readonly booth: BoothAt },
     cartHalfWidth: number,
     world: StationWorld,
     plot?: { readonly x: number; readonly z: number },
