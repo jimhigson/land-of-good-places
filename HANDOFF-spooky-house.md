@@ -43,12 +43,12 @@ glowing windows, brown boarded door, white ghost with ink eyes.
   rectangle, 48 bearings marched in, and the stand point. Old seed-4 park:
   control ok, 0/725 inside standable, first block >= 0.77 m outside the walls
   on every bearing, stand standable + reachable from the gate. PASS.
-- Parks: re-solve of all 16 RUNNING (`LGP_SOLVE_ALL=1 LGP_LANES=4
-  LGP_RESTART_LANES=2 LGP_PARK_TIMEOUT_MS=5400000 pnpm run build:parks --
-  --force`); first run died on the default 30 min probe timeout (machine load
-  ~45-60, two other agents solving parks too). Then commit `parks/`.
-- Parks: the file stores the footprint, so all 16 need re-solving
-  (`LGP_SEEDS=0 pnpm run build:parks -- --force` first, then the rest with
-  `LGP_SOLVE_ALL=1 ... -- --force`). Machine load ~35 on 14 cores: slow.
+- Parks (coordinator ruling, 17 Dec): solve ONE seed only, for the preview,
+  under the shared lock: `lockf /private/tmp/claude-501/s/721454580087/scratchpad/park-solve.lock
+  env LGP_SEEDS=4 LGP_RESTART_LANES=2 LGP_PARK_TIMEOUT_MS=5400000 pnpm run
+  build:parks -- --force`. Seed 4 chosen (its old park took restart 0; seed 0
+  restarts 0-2 are known rejected). Preview link pinned with `&seed=4`. CI red
+  on the other 15 seeds is EXPECTED: all 16 get re-solved once on a combined
+  branch after Jim approves the layout changes. Do not re-solve them here.
 - Scratch render of the model: workbench render script in the agent scratchpad
   (not committed).
