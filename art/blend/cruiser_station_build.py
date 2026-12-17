@@ -80,6 +80,8 @@ BURY = 1.0
 RAIL_POST = 0.09
 RAIL_BAR = 0.07
 RAIL_SPACING = 0.6
+#: How far a railing post stands sunk into the deck or tread under it.
+POST_SUNK = 0.1
 #: Inset of a railing's centre line from the edge it guards: a newel's face
 #: (``RAIL_POST * 0.75`` from that line) stands 2 cm in from the edge, clear of
 #: the 1 cm band ``check:coplanar`` holds a pair of faces apart by.
@@ -240,7 +242,7 @@ class Railings:
         finials = []
         for (x, z), (foot, top, newel) in sorted(self.posts.items()):
             half = RAIL_POST * (0.75 if newel else 0.5)
-            self.part.add(*gbox(x - half, x + half, foot - 0.02, top, z - half, z + half))
+            self.part.add(*gbox(x - half, x + half, foot - POST_SUNK, top, z - half, z + half))
             if newel:
                 finials.append((x, top, z))
         return finials
