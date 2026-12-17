@@ -96,6 +96,17 @@ everything solid.
      rides, walks down to the foot (0.01 above ground). Control (booth middle) blocked.
    - The cruiser solve is the bottleneck: loops from the plot often miss the castle
      (decision-zero redraws). 10:12: build:parks seed 5 queued (lockf 33445), gate chain 33472.
+   - 10:15 plot band 24-32 → 32-48 m from the castle (7cba7269e): from 24-32 almost no loop
+     left the castle's level run 25 m of track short of the deck.
+   - 10:45 (61d6c953a): walk legs keep r + booth wall + 5 cm off the booth (the walk claim met
+     the booth's footprint claim → stalls refused skyCruiser, "decision zero exhausted");
+     planner samples the walk at full PLAYER_RADIUS; cruiser booth pinned (boothPlacement
+     null, check:stall-accommodate FIXED list); invariant measures the built walk at r.
+   - scratch/climb.mts was measuring the cat bus: the arrival holds her (ride 'the cat bus')
+     and re-poses her at the gate every frame — `if (player.riding) player.letGo()` after
+     attachPlayer. Fixed: on seed5-r1 she climbs to 3.05 m on her own stick; control from the
+     deck's open side peaks 0.01 m (kept off).
+   - 10:46 build:parks seed 5 (3 restart lanes) queued, lockf 50013; gate chain 50038.
 8. [ ] NO full re-solve on this branch (main, 17 Dec): all 16 get re-solved once on a
    combined branch after Jim approves the layout changes. CI red on other seeds is expected.
 9. [ ] final report
