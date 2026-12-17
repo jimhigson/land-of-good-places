@@ -49,5 +49,9 @@ Errand has timeout + unstick.
 - Local full check: the first run sat 7 h in check:slide-rider (machine
   asleep, load 100+); killed by PID on the coordinator's word and rerun
   under `lockf scratchpad/check.lock`, procgen after it under the same lock.
+  Locked `pnpm run check` on 8e69ce5: exit 0 (log
+  scratchpad/npc-ball-pit/check.log). Locked procgen queued behind five
+  other agents' jobs (lockf PID 42352, log scratchpad/npc-ball-pit/procgen.log).
+  CI on 8e69ce5 fully green, incl. Procgen invariants.
 - The scratchpad dir is SHARED with other agents (welcome-sign wrote
   check.log, vite.pid there). Mine are under scratchpad/npc-ball-pit/.
