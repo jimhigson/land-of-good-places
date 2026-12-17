@@ -2,7 +2,7 @@ import { Vector3, type Group, type Mesh } from 'three';
 import { createCruiserStation } from '../../art/models/cruiserStation';
 import type { Physics } from '../../physics/Physics';
 import { stairRampCollider, type StairPoint } from '../../physics/stairRamp';
-import { isBentOntoSphere, warpToSphere } from '../geo/warp';
+import { isBentOntoSphere, unwarpFromSphere, warpToSphere } from '../geo/warp';
 import { standOnSphere } from '../terrain';
 import {
   FLIGHT_RISERS,
@@ -20,6 +20,8 @@ import type { CoasterRoute } from './route';
 
 /** The staircase's node in the model: drawn only — her body climbs ramps ({@link stairRamps}). */
 const STAIRS = 'cs-stairs';
+/** The deck's node: the upper flight's ramp arrives at its drawn nose. */
+const DECK = 'cs-deck';
 
 /**
  * **The Sky Cruiser's station, standing where its pose says** — the Blender
@@ -46,14 +48,16 @@ export function buildCruiserStation(physics: Physics, route: CoasterRoute, pose:
   model.root.rotation.y = pose.yaw;
   standOnSphere(model.root);
   const stairs = model.solidParts.find((part) => part.name === STAIRS);
+  const deck = model.solidParts.find((part) => part.name === DECK);
   if (!stairs) throw new Error(`cruiserStation: no '${STAIRS}' to climb`);
+  if (!deck) throw new Error(`cruiserStation: no '${DECK}' to climb to`);
   physics.ownedBy('sky cruiser', () => {
     physics.solid(
       model.solidParts.filter((part) => part !== stairs),
       'mesh',
       'sky cruiser station',
     );
-    stairRamps(physics, model.root, stairs, pose.mirrored);
+    stairRamps(physics, model.root, stairs, deckNose(deck), pose.mirrored);
   });
   return model.root;
 }
@@ -72,7 +76,27 @@ export function buildCruiserStation(physics: Physics, route: CoasterRoute, pose:
  * bent onto the planet with it (`warpToSphere`, as `bendOntoSphere` bends the
  * mesh), and stood with its root.
  */
-function stairRamps(physics: Physics, root: Group, stairs: Mesh, mirrored: boolean): void {
+/**
+ * **How far along the track the deck's drawn edge reaches over the upper
+ * flight**, in the station's own frame: the deck runs a few centimetres over
+ * the top step (`art/blend/cruiser_station_build.py`), so the ramp's top is
+ * there and not at the flights' start — ended short of it, the deck's edge
+ * stood 3 cm proud of the ramp (seed 5, probed). Read off the drawing, unbent.
+ */
+function deckNose(deck: Mesh): number {
+  const position = deck.geometry.getAttribute('position');
+  const bent = isBentOntoSphere(deck.geometry);
+  const point = new Vector3();
+  let nose = -Infinity;
+  for (let i = 0; i < position.count; i += 1) {
+    point.fromBufferAttribute(position, i);
+    if (bent) unwarpFromSphere(point, point);
+    nose = Math.max(nose, point.z);
+  }
+  return nose;
+}
+
+function stairRamps(physics: Physics, root: Group, stairs: Mesh, deckNoseZ: number, mirrored: boolean): void {
   root.updateMatrixWorld(true);
   const bent = isBentOntoSphere(stairs.geometry);
   stairs.geometry.computeBoundingBox();
@@ -90,7 +114,7 @@ function stairRamps(physics: Physics, root: Group, stairs: Mesh, mirrored: boole
   for (let i = 0; i < FLIGHT_RISERS; i += 1) treads.push(FLIGHTS_Z0 + i * STATION_STAIR_TREAD);
   const flights = [
     { x0: STATION_PLATFORM_OUTER_X, x1: LOWER_FLIGHT_X1, footZ: FLIGHTS_Z0 - STATION_STAIR_TREAD, footY: 0, topZ: FLIGHTS_Z1, topY: LANDING_Y },
-    { x0: UPPER_FLIGHT_X0, x1: STATION_PLATFORM_OUTER_X, footZ: FLIGHTS_Z1 + STATION_STAIR_TREAD, footY: LANDING_Y, topZ: FLIGHTS_Z0, topY: STATION_HEIGHT },
+    { x0: UPPER_FLIGHT_X0, x1: STATION_PLATFORM_OUTER_X, footZ: FLIGHTS_Z1 + STATION_STAIR_TREAD, footY: LANDING_Y, topZ: deckNoseZ, topY: STATION_HEIGHT },
   ];
   for (const { x0, x1, footZ, footY, topZ, topY } of flights) {
     const drawn: StairPoint[] = [];
