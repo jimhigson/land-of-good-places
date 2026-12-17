@@ -72,6 +72,11 @@
  *     overlaps actually prevented, a call to action actually put away for its
  *     own action's answer, and many frames with several labels up at once —
  *     all printed on stderr on every run.
+ *  G. **No chip over her** — GAME_DESIGN.md's PLAYER RULE (Jim, 17 December
+ *     2026: *"the hints/buttons can't overlap the playable"*). A drawn chip
+ *     row never covers her drawn meshes, measured here mesh by mesh (each
+ *     mesh's own box, projected), not by the box `ActionChips` keeps clear.
+ *     Its coverage is the frames a chip was actually moved off her.
  *
  * ## The instrument, and its control
  *
@@ -99,13 +104,15 @@
  *  - `item` — every label is its own item: assertion B fails.
  *  - `precedence` — the table upside down: assertion C fails.
  *  - `ties` — ties broken at random each frame and no hold: assertion D fails.
+ *  - `player` — `ActionChips` never measures her, so never moves off her:
+ *    assertion G fails.
  *
  * Transcripts, with the inputs they were measured on, are in
  * `docs/design/LABELS.md`.
  */
 import './headless-dom.mjs';
 import { setViewport } from './headless-dom.mjs';
-import { Vector3 } from 'three';
+import { Box3, Vector3, type Mesh } from 'three';
 import { buildHeadlessPark, quietly } from './park-harness.mts';
 import { InputSystem } from '../src/core/input/InputSystem.ts';
 import { Player } from '../src/entities/Player.ts';
@@ -157,7 +164,7 @@ const HOLD_FRAMES = Math.ceil(LABEL_HOLD_SECONDS / DT);
 const OVERLAP_AREA_PX = 0.5;
 
 const MUTATE = process.env['LABELS_MUTATE'] ?? '';
-const MUTATIONS = ['', 'overlap', 'item', 'precedence', 'ties'];
+const MUTATIONS = ['', 'overlap', 'item', 'precedence', 'ties', 'player'];
 if (!MUTATIONS.includes(MUTATE)) {
   console.error(`LABELS_MUTATE must be one of ${MUTATIONS.filter(Boolean).join(', ')}; got ${MUTATE}`);
   process.exit(2);
@@ -177,6 +184,7 @@ if (!MUTATIONS.includes(MUTATE)) {
     proto['precedes'] = (a: { label: ManagedLabel }, b: { label: ManagedLabel }) =>
       rank(a) !== rank(b) ? rank(a) > rank(b) : Math.random() < 0.5;
   }
+  if (MUTATE === 'player') (ActionChips.prototype as unknown as Innards)['measureHer'] = () => false;
 }
 
 // --- the park, the player, the chips --------------------------------------------
@@ -223,7 +231,7 @@ const selection = new Selection(player, camera, canvas, {
   flash: () => {},
 });
 const uiRoot = document.createElement('div') as unknown as HTMLElement;
-const chips = new ActionChips(uiRoot, selection, () => camera.camera, () => player.riding);
+const chips = new ActionChips(uiRoot, selection, () => camera.camera, () => player.riding, player);
 world.labels.add(chips);
 const chipRoot = (uiRoot as unknown as { children: { dataset: Record<string, string>; style: Record<string, string> }[] })
   .children[0];
@@ -332,6 +340,48 @@ function chipRect(out: ScreenRect): void {
   out.bottom = y;
 }
 
+const herCorner = new Vector3();
+const herBox = new Box3();
+
+/**
+ * **Her drawn self on screen**, for assertion G: every visible mesh under her
+ * root (not her name pill, a sprite), each by its own geometry's box turned and
+ * placed as drawn, its eight corners projected. A different calculation from
+ * the one box `ActionChips` keeps clear of, so a check of one against the other
+ * is not the rule agreeing with itself. `false` if she is not drawn or a corner
+ * is behind the camera.
+ */
+function herRect(out: ScreenRect): boolean {
+  if (!player.group.visible) return false;
+  player.group.updateWorldMatrix(true, true);
+  out.left = Infinity;
+  out.top = Infinity;
+  out.right = -Infinity;
+  out.bottom = -Infinity;
+  let behind = false;
+  player.group.traverseVisible((node) => {
+    const mesh = node as Mesh;
+    if (!mesh.isMesh || !mesh.geometry) return;
+    if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+    herBox.copy(mesh.geometry.boundingBox!);
+    for (let i = 0; i < 8; i += 1) {
+      herCorner
+        .set(i & 1 ? herBox.max.x : herBox.min.x, i & 2 ? herBox.max.y : herBox.min.y, i & 4 ? herBox.max.z : herBox.min.z) // flat-ok: the mesh's own geometry box, in its own space, turned by its world matrix below
+        .applyMatrix4(mesh.matrixWorld)
+        .project(camera.camera);
+      if (!(herCorner.z >= -1 && herCorner.z <= 1)) behind = true;
+      const px = (herCorner.x * 0.5 + 0.5) * WIDTH;
+      const py = (1 - (herCorner.y * 0.5 + 0.5)) * HEIGHT;
+      out.left = Math.min(out.left, px);
+      out.right = Math.max(out.right, px);
+      out.top = Math.min(out.top, py);
+      out.bottom = Math.max(out.bottom, py);
+    }
+  });
+  return !behind && out.right > out.left && out.bottom > out.top;
+}
+const her: ScreenRect = { left: 0, top: 0, right: 0, bottom: 0 };
+
 function ancestorsVisible(sprite: { parent: { visible: boolean; parent: unknown } | null }): boolean {
   for (let node = sprite.parent; node; node = node.parent as typeof node) if (!node.visible) return false;
   return true;
@@ -380,6 +430,10 @@ const coverage = {
   ctaPutAwayForItsAction: 0,
   feedbackShownOverItsItem: 0,
   instrumentChecks: 0,
+  /** Frames a drawn chip row was moved off her by the PLAYER RULE — what makes G more than vacuous. */
+  chipMovedOffHer: 0,
+  /** Frames a drawn chip row was checked against her drawn meshes. */
+  chipCheckedAgainstHer: 0,
   scenes: new Map<string, number>(),
 };
 
@@ -437,6 +491,18 @@ function audit(): void {
             `${w.toFixed(0)}x${h.toFixed(0)} px, frame ${frame} (${scene_})`,
         );
       }
+    }
+  }
+
+  // G — no chip over her (the PLAYER RULE).
+  if (isDrawn(chips) && herRect(her)) {
+    coverage.chipCheckedAgainstHer += 1;
+    if ((chips as unknown as { side: string | null }).side !== null) coverage.chipMovedOffHer += 1;
+    const row = rects.get(chips)!;
+    const w = Math.min(row.right, her.right) - Math.max(row.left, her.left);
+    const h = Math.min(row.bottom, her.bottom) - Math.max(row.top, her.top);
+    if (w > 0 && h > 0 && w * h > OVERLAP_AREA_PX) {
+      fail('G over her', `the chip row at ${fmtRect(row)} covers her drawn self at ${fmtRect(her)} by ${w.toFixed(0)}x${h.toFixed(0)} px, frame ${frame} (${scene_})`);
     }
   }
 
@@ -824,6 +890,7 @@ process.stderr.write(
     `the line naming her book drawn on ${namingDrawnFrames} of the ${namingFrames} frames she said it; ` +
     `the cat's purr drawn on ${purrDrawnFrames} frames past the owl's invitation; the cat ${catPetted ? 'petted' : 'NOT petted'} and the baby dragon ${dragonGreeted ? 'said hi to' : 'NOT said hi to'}. ` +
     `${coverage.instrumentChecks} drawn rectangles measured twice.\n` +
+    `  PLAYER RULE: a drawn chip row checked against her drawn meshes on ${coverage.chipCheckedAgainstHer} frames, moved off her on ${coverage.chipMovedOffHer} of them.\n` +
     `  The chip row's size is a layout model (Node has no layout) — see chipRowModel.\n`,
 );
 
@@ -875,6 +942,9 @@ if (storyShotBothFrames < storyShotFrames) {
     `with story time's camera over her shoulder, the owl's bubble and the cushion's Get up chip were both drawn on only ${storyShotBothFrames} of the ${storyShotFrames} frames she read — ` +
       'every one wanted: her page is the story, and the chip is how she gets up',
   );
+}
+if (coverage.chipMovedOffHer < 30) {
+  coverageGaps.push(`a chip was moved off her on only ${coverage.chipMovedOffHer} frames, so G barely saw the case it is for`);
 }
 for (const gap of coverageGaps) fail('E coverage', `${gap} — the assertions above would be vacuous`);
 

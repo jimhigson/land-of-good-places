@@ -6,6 +6,7 @@ import { Engine } from './core/Engine';
 import { Loop, type LoopTick } from './core/Loop';
 import { IsoCamera } from './core/IsoCamera';
 import { InputSystem, PointerControls } from './core/input';
+import { GAMEPAD_ACTION_BINDINGS, type InteractFreeAction } from './core/input/actions';
 import { isTouchDevice } from './core/device';
 import {
   CAMERA_ZOOM_STEP,
@@ -50,7 +51,7 @@ import { MiniGameHost } from './minigames';
 import { createRideHud, type RideHud } from './minigames/ferrisWheel/hud';
 import { Shopping } from './Shopping';
 import { SaveSystem } from './SaveSystem';
-import { gameStore, type CharacterCreationChoice } from './state';
+import { gameStore, type ClothesChoice } from './state';
 import { shopItem } from './world/building/shops/catalogue';
 import { makeSessionUnsavable, type SavedPlace } from './state/save';
 import { libraryDenContains } from './world/library/layout';
@@ -95,6 +96,8 @@ import { cullCrowdsFor } from './entities/npc/InstancedCrowd';
 import { chooseBridgeLevels } from './world/train/bridgeLod';
 import { playBoundsAt } from './world/spaceBounds';
 import { noteNpcViewCamera } from './entities/npc/simLod';
+import { buildingOccluder } from './world/buildingOccluder';
+import type { AnchorId } from './world/anchors';
 
 /**
  * Milliseconds a held frame — a cover up over the park — may give the park's
@@ -111,6 +114,14 @@ const HELD_WARMUP_BUDGET_MS = 30;
  */
 const GLIDE_HOME_SECONDS = 1.2;
 
+/**
+ * The park's buildings big enough to hide her, which fade out of her way like
+ * the trees and the fountain statue (`world/buildingOccluder.ts`). The ferris
+ * wheel, dodgems and water fight are open frames she is seen through already,
+ * and the ball pit is low.
+ */
+const BUILDINGS_THAT_FADE: readonly AnchorId[] = ['hotel', 'building', 'library', 'reptileHouse', 'arcade'];
+
 /** No turn: where {@link Game.advanceGlide}'s swing starts from. */
 const _still = new Quaternion();
 /** Scratch: her feet from a lens. */
@@ -124,6 +135,14 @@ const _herFromLens = new Vector3();
  * Small, because these are frames she is playing in.
  */
 const LEFTOVER_WARMUP_BUDGET_MS = 2;
+
+/**
+ * Every pad button's action but `interact` (that one reaches the Cute-o-dex
+ * through `InteractRouter`): any of them sends a just-collected thing home.
+ */
+const REVEAL_PRESSES: readonly InteractFreeAction[] = Object.values(GAMEPAD_ACTION_BINDINGS).filter(
+  (action): action is InteractFreeAction => action !== 'interact',
+);
 
 /**
  * Metres round her that a cover's warm-up compiles whether or not this
@@ -275,16 +294,19 @@ export class Game {
   private ferrisHud: RideHud | null = null;
   private readonly ferrisHudHost: HTMLElement;
   /**
-   * True while the "Look" pill's `CharacterCreation` is mounted over the park.
+   * True while her wardrobe's clothes (`CharacterCreation` in its wardrobe
+   * mode) are mounted over the park — see {@link openWardrobe}.
    *
-   * The dialog has no close button — finishing the form is the only way out —
-   * so this is the whole of "is the creator up?", and both the pause
-   * ({@link syncLookPaused}) and Escape's ownership ({@link tick}) are derived
-   * from it rather than tracked separately.
+   * The dialog has no close button — "All done!" is the only way out — so
+   * this is the whole of "are her clothes up?", and both the pause
+   * ({@link syncWardrobePaused}) and Escape's ownership ({@link tick}) are
+   * derived from it rather than tracked separately.
    */
-  private lookOpen = false;
-  /** Freezes the park while {@link lookOpen} — see `core/overlayPause.ts`. */
-  private readonly lookPause = new OverlayPause();
+  private wardrobeOpen = false;
+  /** Whether a pad's Y was down last frame, so Y toggles the map once a press — see `tick`. */
+  private padYHeld = false;
+  /** Freezes the park while {@link wardrobeOpen} — see `core/overlayPause.ts`. */
+  private readonly wardrobePause = new OverlayPause();
 
   /**
    * {@link IsoCamera.zoom} from just before the keychain rack's zoomed view
@@ -310,6 +332,13 @@ export class Game {
    * opened back onto the arcade ({@link tick}).
    */
   private keebKerbPrizeWaiting: { readonly icon: string; readonly displayName: string } | null = null;
+  /**
+   * The Cute-o-dex had the screen when this frame's input arrived — read by
+   * `Shopping`, which a collect's reveal can open the book over, so that the
+   * Escape that closes the book is not also read, later in the same frame, as
+   * closing the shop under it.
+   */
+  private dexHadTheScreen = false;
   /** A game to open at the Keeb-Kerb cabinet once she is standing there (`/keeb-kerb`, {@link enterKeebKerbSpawn}). */
   private openAtCabinet: (() => boolean) | null = null;
 
@@ -351,9 +380,9 @@ export class Game {
      * One renderer, made once, handed to whoever is drawing.
      */
     engine: Engine,
-    // Kept as a field (not just a constructor-local) for `applyLiveLook`,
-    // which needs somewhere to mount the "Look" pill's `CharacterCreation`
-    // overlay long after the constructor has returned.
+    // Kept as a field (not just a constructor-local) for `openWardrobe`,
+    // which needs somewhere to mount her clothes (`CharacterCreation`) long
+    // after the constructor has returned.
     uiRoot: HTMLElement,
     options: GameOptions = {},
   ) {
@@ -455,7 +484,7 @@ export class Game {
     // The anchor is a closure, not the `Group` itself — `WornFlower` (and
     // every other system below built the same way) reads `player.model.X`
     // fresh every time it draws, rather than caching a copy of it, so the
-    // HUD's "Look" pill rebuilding `player.model` in place (`applyLiveLook`)
+    // wardrobe rebuilding `player.model` in place (`applyClothes`)
     // never leaves any of them pointing at an anchor that got disposed out
     // from under them. See `WornHat.ts`'s own doc comment on the same field.
     this.wornFlower = new WornFlower(() => this.player.model.hairAnchor);
@@ -625,18 +654,14 @@ export class Game {
       // curtain opening/closing, during which the transition renders to the
       // park's own canvas and a pinch there always worked, before and after
       // this guard.
-      // **`parkMap.isOpen` added for #359**, which gives the map its own
-      // pinch-to-zoom. `PointerControls` recognises pinch on a window-level
-      // capture listener (deliberately — see its own note, so a finger resting
-      // on a HUD button cannot break the gesture), which means two fingers on
-      // the *open map overlay* are still seen here. Without this guard a pinch
-      // meant for the map would zoom the map **and** silently drift the park
-      // camera's `zoomTarget` underneath it, to jump the moment the map
-      // closed. That is `onWheelZoom`'s `cameraOverride` failure exactly, and
-      // #359 would have introduced a fresh instance of it rather than
-      // inheriting one.
+      // **The park map is not guarded here: its fingers never arrive.** The
+      // map has a pinch of its own (#359), and since it sits beside the
+      // running park (16 Dec 2026) a pinch on the park's half must still zoom
+      // the park. So `ignores` below drops every pointer that comes down on the
+      // map before it is tracked, rather than this refusing every pinch while
+      // the map is open.
       onPinch: (delta) => {
-        if (this.cameraOverride || this.miniGames.hidesPark || this.parkMap.isOpen) return;
+        if (this.cameraOverride || this.miniGames.hidesPark) return;
         this.camera.nudgeZoom(delta * CAMERA_ZOOM_STEP * 6);
       },
       // The wheel is the mouse equivalent of pinch (issue #242): same call,
@@ -680,12 +705,15 @@ export class Game {
         if (point) this.selection.setCursor(point.ndcX, point.ndcY);
         else this.selection.clearCursor();
       },
+      // The map's own pan and pinch are the map's: see `onPinch` above.
+      // `parkMap` is built further down; the closure only runs once play has
+      // started.
+      ignores: (target) => this.parkMap.holds(target),
     });
 
     // The HUD clears the overlay when it is built, so everything else that puts
     // DOM in there has to come after it.
     this.hud = new Hud(uiRoot);
-    this.hud.setLookHandler(() => this.reopenCharacterCreator());
     this.hud.setNextDayHandler(() => this.nextDay());
     // The HIGHLIGHT RULE's activation flash, for the interface: press any
     // button anywhere and the same rainbow radiates off it. One delegated
@@ -811,7 +839,9 @@ export class Game {
     // Shops: the join between the shop geometry, the purchase panel and the
     // store. Registered as a system so it updates after the world, which is
     // where the player's position for this frame has just been settled.
-    this.shopping = new Shopping(uiRoot, this.player, this.world);
+    // A collect's reveal opens the Cute-o-dex over an open shop; while it is
+    // up the shop leaves the keys alone, and is there again when it closes.
+    this.shopping = new Shopping(uiRoot, this.player, this.world, () => this.dexHadTheScreen || this.cuteODex.isOpen);
     this.addSystem(this.shopping);
 
     // Tree climbing (family design feedback: NPCs — and the player — climb
@@ -838,6 +868,14 @@ export class Game {
     // instanced-foliage stand-in machinery. Anything else tall enough to hide
     // the player joins the same way — see `SightlineOccluder`.
     this.foliageFade.addOccluder(this.world.fountain.statueOccluder);
+    // And the big buildings (Jim, 16 Dec 2026: "when the player is obsured by
+    // the land hotel and other large buildings, they should go transparent,
+    // like others do"). Each is its anchor plot as drawn — measured and faded
+    // after batching above, so the batches are what fade (`buildingOccluder`).
+    for (const id of BUILDINGS_THAT_FADE) {
+      const occluder = buildingOccluder(this.world.anchorPlots.getGroup(id));
+      if (occluder) this.foliageFade.addOccluder(occluder);
+    }
     this.engine.scene.add(this.foliageFade.group);
     this.addSystem(this.foliageFade);
 
@@ -885,9 +923,7 @@ export class Game {
     this.liftPanel = new LiftPanel(
       uiRoot,
       this.world.building.liftPanel,
-      () =>
-        (this.uiOwnsTheScreen() && !this.player.riding) ||
-        this.parkMap.isOpen,
+      () => this.uiOwnsTheScreen() && !this.player.riding,
     );
     this.addSystem(this.liftPanel);
 
@@ -898,9 +934,7 @@ export class Game {
     this.hotelLiftPanel = new LiftPanel(
       uiRoot,
       this.world.hotel.liftPanel,
-      () =>
-        (this.uiOwnsTheScreen() && !this.player.riding) ||
-        this.parkMap.isOpen,
+      () => this.uiOwnsTheScreen() && !this.player.riding,
     );
     this.addSystem(this.hotelLiftPanel);
 
@@ -992,6 +1026,7 @@ export class Game {
       this.selection,
       () => this.cameraOverride ?? this.camera.camera,
       () => this.player.riding,
+      this.player,
     );
     this.addSystem(this.actionChips);
     // The chips are the call to action, one label among the park's labels —
@@ -1036,6 +1071,13 @@ export class Game {
       this.world.building.resizeRideCameras(width, height);
       this.world.hotel.resizeCinematic(width, height);
       this.sky.setAspect(width / Math.max(1, height));
+      // **Drawn again at once, at the new size.** Resizing the drawing buffer
+      // clears it, and this runs after the frame's own draw and before it is
+      // painted, so her half of the screen would show black for a frame each
+      // time the map opens or shuts beside her (16 Dec 2026) or the phone
+      // turns. Not while a cover is held over a view still warming: none of
+      // the canvas shows then, and the hold owns which frames draw.
+      if (this.started && !this.revealHold.holding && !this.miniGames.hidesPark) this.draw(this.noteView());
     });
     this.world.train.rideView?.resize(window.innerWidth, window.innerHeight);
     // The slide's two cameras, fitted once at boot as well as on every resize.
@@ -1130,6 +1172,8 @@ export class Game {
     this.world.hotel.onCinematic = (camera) => {
       this.cameraOverride = camera;
     };
+    // Her walk-in wardrobe: walking into it opens her clothes.
+    this.world.hotel.onWardrobe = () => this.openWardrobe();
     this.world.ferrisWheel.touch = isTouchDevice();
     this.world.ferrisWheel.onRideChange = (riding, cut) => {
       if (riding) {
@@ -1209,10 +1253,13 @@ export class Game {
         // `catchWildPetOnce`, because somebody will paste this link twice and
         // six animals would trail her. The store owns "already got one" — an
         // ownership test written here would be a second description of it.
-        for (const id of ['pet.kitten', 'pet.bunny', 'pet.mouse']) {
-          const spec = shopItem(id);
-          if (spec) gameStore.catchWildPetOnce(spec);
-        }
+        // Quietly: a deep link's stand-ins, not finds, so no Cute-o-dex reveal.
+        gameStore.quietly(() => {
+          for (const id of ['pet.kitten', 'pet.bunny', 'pet.mouse']) {
+            const spec = shopItem(id);
+            if (spec) gameStore.catchWildPetOnce(spec);
+          }
+        });
         return this.world.building.requestBoardSlide(false);
       }
       // Not a ride: the hotel's front door, for its deep link.
@@ -1238,6 +1285,8 @@ export class Game {
       // Not a ride either: the guest suite, for its own deep link — see
       // `Hotel.requestEnterSuite`.
       if (stallId === 'hotelSuite') return this.world.hotel.requestEnterSuite();
+      // …and her own bedroom in it, in front of her walk-in wardrobe.
+      if (stallId === 'hotelWardrobe') return this.world.hotel.requestEnterWardrobe();
       // Not a ride either: the Reptile House's front door from outside
       // (`/reptile-house-door`) — on the forecourt while the park has no plot
       // for the building. The hall itself (`/reptile-house`) is its own
@@ -1640,8 +1689,34 @@ export class Game {
   }
 
   /**
-   * True while ANYTHING is up over the park — a panel, the map, a stair menu,
-   * a sign being read, or a plain pause.
+   * May the Cute-o-dex open now to show off something just collected? Not over
+   * anything that has the screen or has her — a book, the map, a curtain game,
+   * an iris, a ride, the owl's glance, an egg still hatching or a treat being
+   * eaten, a celebration, a grown-up's pause. **A shop panel does not stop
+   * it**: the book opens over the shop, so the thing is shown the moment it
+   * is bought, and closing the book puts her back at the counter.
+   */
+  private revealMayShow(): boolean {
+    return !(
+      this.whatsNew.isOpen ||
+      this.bookReader.isOpen ||
+      this.parkMap.isOpen ||
+      this.bookGlance.active ||
+      this.miniGames.active ||
+      this.transitions.wiping ||
+      this.player.riding ||
+      this.shopping.busy ||
+      this.cuteODex.prizeShowing() ||
+      // Paused by something else — the pause menu, a stall's own panel. The
+      // shop's pause and the book's own are the two it may open over.
+      (gameStore.get().paused && !this.shopping.uiOpen && !this.cuteODex.isOpen)
+    );
+  }
+
+  /**
+   * True while ANYTHING is up over the park — a panel, a stair menu, a sign
+   * being read, or a plain pause. Not the map: it sits beside the park, which
+   * plays on in the other half of the screen (16 Dec 2026).
    *
    * {@link uiOwnsTheScreen} plus the overlays that are not panels. This is the
    * predicate the highlight system has always used to switch the rainbow
@@ -1653,11 +1728,7 @@ export class Game {
    * button you need. Overlap is always a bug (GAME_DESIGN.md).
    */
   private screenIsBusy(): boolean {
-    return (
-      this.uiOwnsTheScreen() ||
-      this.parkMap.isOpen ||
-      gameStore.get().paused
-    );
+    return this.uiOwnsTheScreen() || gameStore.get().paused;
   }
 
   /**
@@ -1677,11 +1748,11 @@ export class Game {
    *   hides the HUD on) and not every ride installs a `cameraOverride` — up a
    *   tree the park's own rig is still drawing, and dragging the view off her
    *   while she is stuck in a branch is not a thing to offer.
-   * - **`miniGames.hidesPark`** and **`parkMap.isOpen`** — the same two guards
-   *   `onPinch` above already carries, for the same reason it carries them: a
-   *   window-level capture listener still sees fingers dragging on an overlay,
-   *   and without this a swipe across the open map would silently drag the park
-   *   underneath it, to be discovered the moment the map closed.
+   * - **`miniGames.hidesPark`** — the guard `onPinch` above already carries,
+   *   for the same reason it carries it: a window-level capture listener still
+   *   sees fingers dragging on an overlay. The park map is not listed: it sits
+   *   beside the park now, and a drag on it never reaches `PointerControls`
+   *   (`ignores`), so a drag on the park's half may still look around.
    * - **`screenIsBusy()`** — a panel, a sign, a pause. The park is not being
    *   walked around.
    *
@@ -1696,7 +1767,6 @@ export class Game {
       this.player.riding ||
       this.treeClimbing.playerClimbing ||
       this.miniGames.hidesPark ||
-      this.parkMap.isOpen ||
       this.screenIsBusy()
     );
   }
@@ -1720,7 +1790,6 @@ export class Game {
       this.bookReader.isOpen ||
       this.whatsNew.isOpen ||
       this.miniGames.frozen ||
-      this.parkMap.isOpen ||
       gameStore.get().paused
     );
   }
@@ -1787,65 +1856,69 @@ export class Game {
   }
 
   /**
-   * "Look" pill in the HUD menu (`Hud.ts`). Mounts `CharacterCreation`
-   * straight over this running `Game` — the park, the save, the session all
-   * stay exactly as they are; only `onComplete` (below, {@link
-   * applyLiveLook}) does anything, and only to the player's own model and
-   * name. This used to flush the save, set a same-tab flag and reload the
-   * whole page back through `main.ts`'s `boot()`, because there was no way
-   * to rebuild a live player model — see `Player.replaceModel`, which is
-   * what closed that gap.
+   * **Her walk-in wardrobe** (Jim, 16 Dec 2026: *"I want the 'look' menu item
+   * removing from the menu, and instead should be a walk-in-wardrobe in the
+   * player's room where they can change their clothes (but not skin colour,
+   * pet, etc) so it takes to a reduced character creation screen"*). The
+   * hotel calls this when she walks into it (`HotelInterior.checkWardrobe`).
+   *
+   * Mounts `CharacterCreation` in its wardrobe mode straight over this running
+   * `Game`, the park frozen behind it ({@link syncWardrobePaused}). "All done!"
+   * is the only way out: it puts her new clothes on ({@link applyClothes}),
+   * stands her outside the wardrobe facing the room
+   * (`Hotel.stepOutOfWardrobe`), and writes the save there and then.
    */
-  private reopenCharacterCreator(): void {
-    // Belt and braces: `Hud.setLookAvailable` already hides the pill while she
-    // is riding or climbing, so this should be unreachable — but the model
-    // rebuild genuinely cannot be made safe in those states, and that is worth
-    // more than one line of defence.
+  private openWardrobe(): void {
+    // Belt and braces: she walked in, so she is on her feet — but the model
+    // rebuild genuinely cannot be made safe on a ride or up a tree.
     if (this.player.riding || this.treeClimbing.playerClimbing) return;
-    if (this.lookOpen) return;
+    if (this.wardrobeOpen) return;
+    // A tap that walked her in must not walk her back in after.
+    this.tapNavigator.cancel();
 
-    // The pause itself is not taken here. {@link syncLookPaused} re-derives it
-    // from `lookOpen` every frame instead — see its doc comment for why a
-    // one-shot toggle here was wrong.
-    this.lookOpen = true;
+    // The pause itself is not taken here. {@link syncWardrobePaused}
+    // re-derives it from `wardrobeOpen` every frame instead — see its doc
+    // comment for why a one-shot toggle here was wrong.
+    this.wardrobeOpen = true;
 
     new CharacterCreation(this.uiRoot, {
+      mode: 'wardrobe',
       onComplete: (choice) => {
         try {
-          this.applyLiveLook(choice);
+          this.applyClothes(choice);
+          this.world.hotel.stepOutOfWardrobe();
+          this.saveSystem.flush();
         } finally {
-          // Cleared last, so nothing in `applyLiveLook` runs against a park
-          // that has already started moving again — but cleared *unfailingly*,
-          // which is the point of the `finally`. `lookOpen` is the one
-          // un-derived value the whole derivation hangs off: if it stayed true
-          // because `applyLiveLook` threw, `syncLookPaused` would freeze the
-          // park for ever and `tick`'s Escape branch — guarded on
-          // `!this.lookOpen` — would leave no way to unfreeze it. The dialog
-          // disposes itself either way, so there would not even be anything on
-          // screen to explain why the park had stopped.
-          this.lookOpen = false;
+          // Cleared last, so nothing above runs against a park that has
+          // already started moving again — but cleared *unfailingly*, which is
+          // the point of the `finally`. `wardrobeOpen` is the one un-derived
+          // value the whole derivation hangs off: if it stayed true because
+          // `applyClothes` threw, `syncWardrobePaused` would freeze the park
+          // for ever and `tick`'s Escape branch — guarded on
+          // `!this.wardrobeOpen` — would leave no way to unfreeze it.
+          this.wardrobeOpen = false;
         }
       },
     });
   }
 
   /**
-   * Keeps the park's pause a mirror of {@link lookOpen}, re-derived every
+   * Keeps the park's pause a mirror of {@link wardrobeOpen}, re-derived every
    * frame — see `core/overlayPause.ts`, which owns the reasoning and the one
    * bug that made it necessary. Escape is *also* excluded in {@link tick}, but
    * that is the courtesy; this is the fix.
    */
-  private syncLookPaused(): void {
-    this.lookPause.sync(this.lookOpen);
+  private syncWardrobePaused(): void {
+    this.wardrobePause.sync(this.wardrobeOpen);
   }
 
   /**
-   * What the "Look" pill's `CharacterCreation` overlay actually changes: the
-   * store (name plus every cosmetic field, exactly as a fresh character
-   * creation would), then the player's own model, name label, and every
-   * system that reads the player's own anchors *live* rather than caching
-   * them — see `WornHat.ts`'s doc comment on why they are built that way.
-   * None of those need reconstructing, only telling that the ground moved:
+   * What the wardrobe actually changes: her clothes in the store
+   * (`changeClothes` — never her name, body or pet), then the player's own
+   * model and every system that reads the player's own anchors *live* rather
+   * than caching them — see `WornHat.ts`'s doc comment on why they are built
+   * that way. None of those need reconstructing, only telling that the
+   * ground moved:
    *
    * - `wornFlower`/`wornHat`/`wornJetpack`, `shopping`'s own
    *   `CarriedItem`/`EatenTreat` and `parade`'s own `BackpackPeek` all get
@@ -1860,26 +1933,17 @@ export class Game {
    * This list was found by grepping `src/` for everything that reads
    * `player.model.<anchor>` outside `Player` itself, and it is exhaustive.
    */
-  private applyLiveLook(choice: CharacterCreationChoice): void {
-    // Riding and climbing are checked *again* here, not only when the pill was
-    // pressed: the two are separated by however long she spends choosing, and
-    // "she was on her feet when this opened" is not the same claim as "she is
-    // on her feet now". The park is frozen throughout (`syncLookPaused`) and
-    // the pill is hidden in both states, so this should be unreachable — it is
-    // here because the cost of being wrong is a model that a ride has already
-    // written state onto, which is exactly the class of bug this whole change
-    // set exists to close.
-    //
-    // Checked before `completeCharacterCreation` rather than after, so the
-    // operation stays all-or-nothing: bailing later would leave the store
-    // carrying a new look that the model on screen does not have.
+  private applyClothes(choice: ClothesChoice): void {
+    // Riding and climbing are checked *again* here, not only when she walked
+    // in: the two are separated by however long she spends choosing. The park
+    // is frozen throughout (`syncWardrobePaused`), so this should be
+    // unreachable — it is here because the cost of being wrong is a model
+    // that a ride has already written state onto. Checked before the store is
+    // touched, so the operation stays all-or-nothing.
     if (this.player.riding || this.treeClimbing.playerClimbing) return;
 
-    gameStore.completeCharacterCreation(choice);
-    const playerState = gameStore.get().player;
-
-    this.player.replaceModel(playerState);
-    this.player.label.setName(playerState.name);
+    gameStore.changeClothes(choice);
+    this.player.replaceModel(gameStore.get().player);
 
     this.wornFlower.rebind();
     this.wornHat.rebind();
@@ -2253,11 +2317,6 @@ export class Game {
     this.input.update();
     this.warmNavigation();
 
-    // Changing her look rebuilds the player's model in place, which a ride or
-    // a climb is not prepared for — see `Hud.setLookAvailable`, which owns the
-    // reasoning. Cheap enough to re-assert every frame; the setter itself
-    // short-circuits when nothing changed.
-    this.hud.setLookAvailable(!this.player.riding && !this.treeClimbing.playerClimbing);
     // "The menu button should only show during normal gameplay. It should hide
     // during attractions" (#404). Re-derived every frame from the ride's own
     // grip on the character rather than announced by each ride, so a ride
@@ -2266,10 +2325,26 @@ export class Game {
     // The book reader is not an attraction, but it owns the screen the same
     // way: while a book is open, the menu (and the map pill in it) goes too.
     this.hud.setMenuAvailable(!this.attractionHasHer() && !this.bookReader.isOpen);
+    // The map beside the park shuts itself the frame anything else takes the
+    // park, and follows her about while nothing does — see `ParkMap.update`.
+    this.parkMap.update();
+    // **Y on a pad opens and shuts the map** (Jim, 16 Dec 2026), as `M` does on
+    // a keyboard and the ☰ menu's Map pill does by touch: the same `toggle`,
+    // so the same refusals and the same split. Y is button 3, which
+    // `GAMEPAD_ACTION_BINDINGS` names `photo`: the park has no photo mode, and
+    // the one thing that does read it, Keeb-Kerb's "drop a power", is a curtain
+    // game the map is refused over anyway — so Y keeps that meaning there.
+    // Read off the pad alone (`gamepadFrame`), not as `justPressed('photo')`,
+    // which the keyboard's P would also answer; an edge, so a Y still held as a
+    // curtain game ends does not open the map on the way out.
+    const padY = this.input.gamepadFrame?.held.has('photo') ?? false;
+    if (padY && !this.padYHeld) this.parkMap.toggle();
+    this.padYHeld = padY;
     // Re-derived every frame, like the shop's and the face-paint stall's.
-    this.syncLookPaused();
+    this.syncWardrobePaused();
 
     if (this.input.justPressed('debug')) gameStore.toggleDebugOverlay();
+    this.dexHadTheScreen = this.cuteODex.isOpen;
     // The what's-new welcome takes priority over everything else. It can only
     // ever be open in the first moment of a session — before a shop or the
     // Cute-o-dex could plausibly be open too — but checking it first keeps
@@ -2290,6 +2365,12 @@ export class Game {
       if (this.input.justPressed('menu') || this.input.justPressed('cancel')) {
         this.whatsNew.close();
       }
+    } else if (this.cuteODex.revealing) {
+      // Something just collected is on screen, big: **any** button sends it
+      // into its space — never closes the book under it. Keys and clicks reach
+      // `CuteODex` itself; E/Enter and the pad's X through `InteractRouter`'s
+      // claim; this is every other pad button.
+      if (REVEAL_PRESSES.some((action) => this.input.justPressed(action))) this.cuteODex.revealPress();
     } else if (this.cuteODex.isOpen) {
       // The book has the screen: Escape, B and I close it; the movement input
       // walks the choice along the shelf, and A or Space uses the chosen thing
@@ -2319,8 +2400,8 @@ export class Game {
         if (this.input.justPressed('jump')) this.bookReader.pressFocused();
       }
     } else if (this.parkMap.isOpen) {
-      // The map has the screen: Escape and B close it, same as every other
-      // full-screen overlay. `M` is handled inside `ParkMap` itself.
+      // Escape and B close the map, same as every overlay. `M` is handled
+      // inside `ParkMap` itself, and Y above. The park beside it plays on.
       if (this.input.justPressed('menu') || this.input.justPressed('cancel')) {
         this.parkMap.close();
       }
@@ -2350,13 +2431,13 @@ export class Game {
       // The arcade's claw machine reads it the same way to stop playing
       // (`ClawMachine`'s steer, run later this frame via `world.update`).
       !this.world.arcade.clawPlaying &&
-      // The look overlay owns the screen the same way those two do. Without
-      // this, Escape — the one key anyone presses to back out of a modal —
-      // toggled the pause of the park *behind* the open dialog. `lookOpen`
-      // has no close path of its own, so Escape here is simply ignored;
-      // `syncLookPaused` would put the pause back a frame later anyway, but
-      // ignoring it outright means the park never flickers between the two.
-      !this.lookOpen &&
+      // The wardrobe's clothes own the screen the same way those two do.
+      // Without this, Escape — the one key anyone presses to back out of a
+      // modal — toggled the pause of the park *behind* the open dialog.
+      // `wardrobeOpen` has no close path of its own, so Escape here is simply
+      // ignored; `syncWardrobePaused` would put the pause back a frame later
+      // anyway, but ignoring it outright means the park never flickers.
+      !this.wardrobeOpen &&
       // A mini-game that owns the pad's Start (Keeb-Kerb's pause menu) has it;
       // the park must not pause underneath. The keyboard's Escape is unchanged.
       !(this.miniGames.ownsPadStartAndBack && (this.input.gamepadFrame?.held.has('menu') ?? false))
@@ -2381,6 +2462,10 @@ export class Game {
       this.cuteODex.celebrate(KEEB_KERB_PRIZE_COPY, [prize]);
       playSurpriseChime();
     }
+    // Something she just collected, shown off big in the Cute-o-dex (Jim, 16
+    // Dec 2026) — at once if she is on her own two feet or at a shop counter,
+    // otherwise the moment whatever has her lets go. The queue keeps them all.
+    if (this.cuteODex.revealWaiting && this.revealMayShow()) this.cuteODex.showNextReveal();
     // So does the book reader: the park is paused under it, its pages are not.
     this.bookReader.update(tick.dt);
 

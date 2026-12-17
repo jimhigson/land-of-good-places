@@ -1,0 +1,125 @@
+# The welcome sign just inside the park gate — authored in Sculta.
+#
+# Jim, 17 December 2026, on PR #931: "new sign looks ok, but why do the posts go
+# through its face? Maybe model this in our new software ... to look less weird
+# and also more fun".
+#
+# So the posts now stand *beside* the board, and the board hangs from a bar
+# between them on two ropes. Nothing passes through the lettered face. On top
+# sits a rainbow with a cloud at each foot and a string of bulbs along it.
+#
+# Build (from the repo root), then pack it into the module the game imports:
+#
+#   pnpm dlx sculta-3d@0.4.7 eval --scene --strict \
+#     --out src/art/assets/welcomeSign.glb art/sculta/welcome_sign.sculta
+#   pnpm run pack:welcome-sign
+#
+# Studio previews, as committed in art/renders/:
+#
+#   pnpm dlx sculta-3d@0.4.7 render --scene --view front --size 768 \
+#     -o art/renders/welcome-sign-front.png art/sculta/welcome_sign.sculta
+#   pnpm dlx sculta-3d@0.4.7 render --scene --view iso --size 768 \
+#     -o art/renders/welcome-sign-iso.png art/sculta/welcome_sign.sculta
+#
+# Sculta is Z-up; the .glb it writes is Y-up, so this file's -Y is the game's
+# +Z (the sign's front). Origin: the middle of the sign, on the ground.
+#
+# **This file owns every shape number.** `src/art/models/welcomeSign.ts`
+# measures the board, the footprint and the bulb positions off the shipped
+# .glb rather than typing any of them again.
+#
+# **Colours here are for the studio preview only.** The game paints each node
+# from PALETTE (`welcomeSign.ts`'s STYLES table); the .glb's materials are not
+# read. The preview values are those PALETTE entries in sRGB, noted alongside.
+
+# --- the board -------------------------------------------------------------
+# 4.4 x 1.9 m, the size #931's painted face was drawn for. Its corners are
+# rounded inside the face's 0.15 m painted wood margin, so the rounding only
+# ever trims wood, never the cream panel or the words.
+board_w = 4.4
+board_h = 1.9
+board_t = 0.24
+board_z = 2.55
+corner_r = 0.13
+
+# --- the frame ---------------------------------------------------------------
+post_radius = 0.2
+# A clear 0.1 m between the board's edge and each post: beside it, not through it.
+post_x = board_w / 2 + 0.1 + post_radius
+bar_r = 0.1
+bar_z = board_z + board_h / 2 + 0.26
+post_top = bar_z + 0.3
+
+def corner(cx, cy, a0, n=6) = [(cx + corner_r * cos((a0 + 90 * i / n) * pi / 180), cy + corner_r * sin((a0 + 90 * i / n) * pi / 180)) for i in range(n + 1)]
+_hw = board_w / 2 - corner_r
+_hh = board_h / 2 - corner_r
+_outline = corner(_hw, -_hh, -90) + corner(_hw, _hh, 0) + corner(-_hw, _hh, 90) + corner(-_hw, -_hh, 180)
+
+# Square-edged on purpose: a bevel would smooth the face's normals into its
+# edges and shade a gradient across the lettering.
+board = extrude2d(_outline, -board_t / 2, board_t / 2)
+  | rot(90, 0, 0)
+  | move(0, 0, board_z)
+  | mat("board", color=(0.902, 0.741, 0.549))  # woodLight
+
+# Posts: plain round shafts, so a hull round each one fits it. The fun is in
+# what is wrapped round them and sat on top.
+_shaft = cyl(post_radius, post_top + 0.05, segs=20, z0=-0.05)
+post_l = _shaft | move(-post_x, 0, 0) | mat("post", color=(1.0, 0.878, 0.925))  # stonePinkLight
+post_r = _shaft | move(post_x, 0, 0) | mat("post", color=(1.0, 0.878, 0.925))
+
+# A candy-cane stripe spiralling up each post, sat half proud of the shaft.
+# Every left/right pair below is one shape built at the origin and moved, so
+# the .glb stores it once and points both nodes at it.
+stripe_turns = 4
+_spiral = [(post_radius * cos(2 * pi * stripe_turns * i / 48), post_radius * sin(2 * pi * stripe_turns * i / 48), 0.12 + (post_top - 0.3) * i / 48) for i in range(49)]
+_stripe = tube(_spiral, r=0.05, segs=8) | smooth(70)
+stripe_l = _stripe | move(-post_x, 0, 0) | mat("stripe", color=(1.0, 0.561, 0.753))  # markerPink
+stripe_r = _stripe | move(post_x, 0, 0) | mat("stripe", color=(1.0, 0.561, 0.753))
+
+# A squashed bun at each foot.
+_bun = sphere(0.3, segs=16, rings=8) | scale(1, 1, 0.6) | move(0, 0, 0.06)
+foot_l = _bun | move(-post_x, 0, 0) | mat("foot", color=(1.0, 0.761, 0.847))  # stonePink
+foot_r = _bun | move(post_x, 0, 0) | mat("foot", color=(1.0, 0.761, 0.847))
+
+# A collar and a big lollipop ball on top of each post.
+_knob = union([torus(post_radius, 0.07, segs=16, rings=6, at=(0, 0, post_top - 0.04)), sphere(0.3, segs=16, rings=10, at=(0, 0, post_top + 0.22))])
+knob_l = _knob | move(-post_x, 0, 0) | mat("knob", color=(1.0, 0.875, 0.478))  # markerLemon
+knob_r = _knob | move(post_x, 0, 0) | mat("knob", color=(1.0, 0.875, 0.478))
+
+# The bar the board hangs from, its ends buried in the posts.
+bar = cyl(bar_r, 2 * post_x, axis=x, segs=20) | move(0, 0, bar_z) | mat("bar", color=(0.824, 0.627, 0.416))  # wood
+
+# Two ropes, each tied round the bar and sunk into the board's top edge — the
+# top edge only: 0.05 m of rope inside a 0.24 m-thick board never reaches its face.
+rope_x = [-1.45, 1.45]
+_ropes = [tube([(x, 0, board_z + board_h / 2 - 0.06), (x, 0, bar_z)], r=0.05) for x in rope_x]
+_knots = [torus(bar_r + 0.03, 0.055, segs=12, rings=6, rot=(0, 90, 0), at=(x, 0, bar_z)) for x in rope_x]
+ropes = union(_ropes + _knots) | mat("rope", color=(1.0, 0.949, 0.863))  # signBoard
+
+# --- the rainbow ---------------------------------------------------------------
+# Five bands sprung off the bar, outermost first, in the marker colours.
+rainbow_z = bar_z + 0.02
+band_rx = 1.2
+band_rz = 0.62
+band_step = 0.17
+band_r = 0.09
+def band(k) = arc_tube(center=(0, 0, rainbow_z), rx=band_rx + (4 - k) * band_step, rz=band_rz + (4 - k) * band_step, start=0, end=180, r=band_r)
+rainbow_0 = band(0) | mat("rainbow_0", color=(1.0, 0.561, 0.753))  # markerPink
+rainbow_1 = band(1) | mat("rainbow_1", color=(1.0, 0.875, 0.478))  # markerLemon
+rainbow_2 = band(2) | mat("rainbow_2", color=(0.498, 0.89, 0.753))  # markerMint
+rainbow_3 = band(3) | mat("rainbow_3", color=(0.529, 0.788, 1.0))  # markerSky
+rainbow_4 = band(4) | mat("rainbow_4", color=(0.788, 0.663, 1.0))  # markerLilac
+
+# A puffy cloud where each end of the rainbow lands on the bar.
+cloud_x = band_rx + 2 * band_step
+_puff = union([sphere(0.26, segs=12, rings=8, at=(0, 0, 0.12)), sphere(0.2, segs=12, rings=8, at=(-0.3, 0, 0.06)), sphere(0.2, segs=12, rings=8, at=(0.3, 0, 0.06)), sphere(0.17, segs=12, rings=8, at=(0.12, -0.06, 0.3))])
+cloud_l = _puff | move(-cloud_x, 0, bar_z) | mat("cloud", color=(1.0, 0.953, 0.973))  # blossomWhite
+cloud_r = _puff | move(cloud_x, 0, bar_z) | mat("cloud", color=(1.0, 0.953, 0.973))
+
+# Seven bulbs along the outer band, each its own node (bulb_0 .. bulb_6) so the
+# game can twinkle them one by one.
+_out_rx = band_rx + 4 * band_step + band_r
+_out_rz = band_rz + 4 * band_step + band_r
+_bulb = sphere(0.11, segs=10, rings=6) | mat("bulb", color=(1.0, 0.812, 0.478), emissive=(1.0, 0.812, 0.478))  # fairyWarm
+inst(_bulb, at=[(_out_rx * cos(pi * (0.22 + 0.56 * i / 6)), 0, rainbow_z + _out_rz * sin(pi * (0.22 + 0.56 * i / 6))) for i in range(7)], name="bulb")

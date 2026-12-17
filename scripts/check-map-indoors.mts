@@ -73,6 +73,9 @@
  *      save would record the garden;
  *    - every one of her companions out of her backpack is beside her, in the
  *      park;
+ *    - the map is **still open** beside her (Jim, 16 Dec 2026: *"clicking on
+ *      the map shouldn't close it any more"*; only going into a building
+ *      shuts it, and she has just come out of one);
  * 5. one held frame later (`World.update` runs on a drawn frame), **the
  *    interior is undrawn** — no root of any building in the scene graph
  *    (`DrawnSpaces.census`) — and the park is;
@@ -363,7 +366,12 @@ interface ZoneSeen {
  * result behind the state it left.
  */
 async function openPark(first: boolean): Promise<Park> {
-  const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  // `reducedMotion`: the map slides in and out over 0.3 s (`style.css`'s
+  // `.parkmap`), and these cases open it and tap it inside one evaluate — on
+  // the opening frame it is still off the screen's edge. With reduced motion
+  // it is where it settles the moment it opens, which is the map this check is
+  // about: where a tap on it sends her, not how it arrives.
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' });
   const page = await context.newPage();
   page.on('pageerror', (error) => pageErrors.push(String(error)));
   page.on('console', (message) => {
@@ -382,6 +390,14 @@ async function openPark(first: boolean): Promise<Park> {
     undefined,
     { timeout: BOOT_TIMEOUT_MS },
   );
+  // Her first sprint finds the dust secret, and finding anything opens the
+  // Cute-o-dex over the park until a press (the collect reveal). This is about
+  // the map, not that, so the secret is found quietly before she moves.
+  await page.evaluate(async () => {
+    const { gameStore } = await import(/* @vite-ignore */ '/src/state/store.ts');
+    const { discoverSecret } = await import(/* @vite-ignore */ '/src/state/secrets.ts');
+    gameStore.quietly(() => discoverSecret('secret.dust'));
+  });
   // `spaceAt` — the one owner of which space a point is in — from the module
   // the game itself runs (the dev server serves it at this path).
   await page.evaluate(async () => {
@@ -842,8 +858,15 @@ async function eachBuildingTappedFromThePark(page: Page): Promise<void> {
         fail(`from the park: could not tap ${where}: ${after.problem}`);
         continue;
       }
-      if (after.map) {
-        fail(`from the park: a tap on ${where} was refused ("${after.refusal ?? ''}") — it should walk her to the door`);
+      // A refusal is its chip. The map stays open after a pick as well now
+      // (Jim, 16 Dec 2026: "clicking on the map shouldn't close it any more"),
+      // so whether it shut says nothing about whether the tap was taken.
+      if (after.refusal !== null) {
+        fail(`from the park: a tap on ${where} was refused ("${after.refusal}") — it should walk her to the door`);
+        continue;
+      }
+      if (!after.map) {
+        fail(`from the park: a tap on ${where} shut the map — a pick leaves it open`);
         continue;
       }
       const off = Math.hypot(after.tx - sweep.out.x, after.tz - sweep.out.z);
@@ -1105,7 +1128,7 @@ async function visitCase(park: Park, visit: Case): Promise<void> {
     if (!tapped.refusal) fail(`${visit.name}: no refusal was shown for a tap on the castle she is in`);
     if (refused.wiping || refused.changing) fail(`${visit.name}: the tap on her own castle started a change of space`);
     if (after.space !== visit.space) fail(`${visit.name}: the tap on her own castle moved her to ${after.space}`);
-    if (!after.map) fail(`${visit.name}: the map closed, as if the tap were taken`);
+    if (!after.map) fail(`${visit.name}: the map closed on a refused tap`);
     if (after.map) {
       await page.keyboard.press('KeyM');
       await page.waitForFunction(() => !(window as unknown as { game: Any }).game.parkMap.isOpen, undefined, { timeout: 10_000 });
@@ -1127,7 +1150,8 @@ async function visitCase(park: Park, visit: Case): Promise<void> {
     const second = await page.evaluate(() => (window as unknown as Any).__secondPick as { wiping: boolean; navigating: boolean; map: boolean });
     // The control: the second pick must land while the first is still held.
     if (!second.wiping) fail(`${visit.name}: the second pick landed after the iris had opened, so "the later pick wins" asserts nothing`);
-    if (!second.navigating || second.map) fail(`${visit.name}: the second pick, from the park, was not taken (walking ${second.navigating}, map open ${second.map})`);
+    if (!second.navigating) fail(`${visit.name}: the second pick, from the park, was not taken (walking ${second.navigating}, map open ${second.map})`);
+    if (!second.map) fail(`${visit.name}: the second pick shut the map — a pick leaves it open`);
   }
   const programsBefore = await page.evaluate(() => (window as unknown as { game: Any }).game.engine.renderer.info.programs?.length ?? 0);
   try {
@@ -1214,7 +1238,10 @@ async function visitCase(park: Park, visit: Case): Promise<void> {
   if (landed.space !== 'garden') fail(`${visit.name}: out of the door she is in ${landed.space}, not the park`);
   if (!landed.parkBounds) fail(`${visit.name}: the play bounds are not the park's own — the space switch did not happen`);
   if (landed.saved !== 'garden') fail(`${visit.name}: the save would record ${String(landed.saved)}, not the park`);
-  if (landed.mapOpen) fail(`${visit.name}: the map is still open`);
+  // Out of the door and in the park, the map she picked on is still beside
+  // her (Jim, 16 Dec 2026: a pick no longer shuts it; leaving a building does
+  // not either — only going into one does).
+  if (!landed.mapOpen) fail(`${visit.name}: the map shut on the pick or on the way out — it stays open`);
   const strays = landed.pets.filter((pet: { d: number; space: string }) => pet.d > PET_WITHIN || pet.space !== 'garden');
   // Against the count she started with, not just the ones still drawn: a pet
   // left behind and hidden would otherwise drop out of the count, not fail it.

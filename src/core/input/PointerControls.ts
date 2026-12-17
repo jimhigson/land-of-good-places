@@ -96,6 +96,18 @@ export interface PointerControlsOptions {
    * (spreading two fingers is also positive).
    */
   onWheelZoom(notches: number): void;
+  /**
+   * **A pointer that is somebody else's gesture, not the park's.** True for an
+   * event target means that pointer is never tracked here at all — no tap, no
+   * look-around, and no part of a pinch.
+   *
+   * For the park map, which since 16 December 2026 sits *beside* the running
+   * park rather than over a paused one, with a pan and a pinch of its own.
+   * Everything else a finger can come down on stays as it was: a HUD button
+   * still counts towards a pinch, because it sits over the park (see
+   * `startedOnCanvas`). The map does not; it is the other half of the screen.
+   */
+  ignores?(target: EventTarget | null): boolean;
 }
 
 /**
@@ -311,6 +323,7 @@ export class PointerControls {
   // ------------------------------------------------------------- handlers
 
   private readonly onPointerDown = (event: PointerEvent): void => {
+    if (this.options.ignores?.(event.target)) return;
     const startedOnCanvas = event.target === this.canvas;
     // A mouse can never pinch — the only thing a mouse pointer could ever
     // become here is a tap — so one that didn't land on the canvas (or used

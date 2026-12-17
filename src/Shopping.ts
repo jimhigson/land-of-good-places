@@ -62,10 +62,17 @@ export class Shopping implements GameSystem {
   private readonly eating: EatenTreat;
 
   private wasPausedByUs = false;
+  /**
+   * True while something is open over the panel — the Cute-o-dex, showing off
+   * what was just bought. The panel stays open under it and leaves the keys
+   * alone, so she is back at the counter when the book closes.
+   */
+  private readonly covered: () => boolean;
 
-  constructor(uiRoot: HTMLElement, player: Player, world: World) {
+  constructor(uiRoot: HTMLElement, player: Player, world: World, covered: () => boolean = () => false) {
     this.player = player;
     this.world = world;
+    this.covered = covered;
 
     this.panel = new ShopPanel(uiRoot, {
       onBuy: (itemId) => this.buy(itemId),
@@ -73,8 +80,8 @@ export class Shopping implements GameSystem {
     });
     // The anchor is a closure, not a captured `Group` — see `WornHat.ts`'s
     // doc comment on the same pattern. It reads `player.model.holdAnchor`
-    // fresh every time either of these actually draws something, so the HUD's
-    // "Look" pill rebuilding `player.model` in place never leaves them
+    // fresh every time either of these actually draws something, so her wardrobe
+    // rebuilding `player.model` in place never leaves them
     // reaching into a disposed hand.
     this.carried = new CarriedItem(() => player.model.holdAnchor);
     // The same hand: a treat is eaten out of it, and whatever she was already
@@ -90,7 +97,16 @@ export class Shopping implements GameSystem {
   }
 
   /**
-   * The HUD's "Look" pill, by way of `Game.applyLiveLook`: `player.model` has
+   * True while an egg is hatching in the panel or a treat is being eaten —
+   * moments of their own that the Cute-o-dex's reveal waits for rather than
+   * covering (the munch would freeze under its pause).
+   */
+  get busy(): boolean {
+    return (this.uiOpen && this.panel.isRevealing) || this.eating.active;
+  }
+
+  /**
+   * Her wardrobe, by way of `Game.applyClothes`: `player.model` has
    * just been rebuilt, so whatever `carried`/`eating` had reached into the
    * old `holdAnchor` is gone with it. Neither needs reconstructing — each
    * already reads the anchor live (see the constructor's own doc comment) —
@@ -116,7 +132,8 @@ export class Shopping implements GameSystem {
 
     if (this.uiOpen) {
       // Esc / B on a pad closes whatever is open; nothing else gets through.
-      if (input.justPressed('menu') || input.justPressed('cancel')) this.closeUi();
+      // Unless something is over the panel: then the key was for that.
+      if (!this.covered() && (input.justPressed('menu') || input.justPressed('cancel'))) this.closeUi();
       return;
     }
 
@@ -162,7 +179,7 @@ export class Shopping implements GameSystem {
    */
   private readonly onKeyDown = (event: KeyboardEvent): void => {
     if (event.repeat) return;
-    if (!this.uiOpen) return;
+    if (!this.uiOpen || this.covered()) return;
     const used = this.panel.handleKey(event.code);
     if (used) event.preventDefault();
   };

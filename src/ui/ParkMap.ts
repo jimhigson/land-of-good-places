@@ -4,7 +4,6 @@ import { KID_HEIGHT } from '../art/models/kidHeight';
 import { DEFAULT_RULES } from '../physics/CharacterBody';
 import { terrainHeight } from '../world/terrain';
 import { PALETTE, hexToCss } from '../core/palette';
-import { isTouchDevice } from '../core/device';
 import { minTextPx, uiUnitPx } from '../core/uiScale';
 import { gameStore } from '../state';
 import { ANCHORS_BY_ID } from '../world/anchors';
@@ -15,13 +14,7 @@ import { STALLS } from '../minigames';
 import { ENTRANCE_GATE_HALF_WIDTH } from '../world/entrance/layout';
 import { CAT_BUS_LENGTH, CAT_BUS_ROUTE_NUMBER } from '../world/entrance/catBus';
 import { capture, wheelNotches } from '../core/input/PointerControls';
-import {
-  TAP_MAX_DRIFT_PX,
-  completesTap,
-  tapCandidate,
-  tapDriftedTooFar,
-  type TapCandidate,
-} from '../core/input/tapGesture';
+import { completesTap, tapCandidate, tapDriftedTooFar, type TapCandidate } from '../core/input/tapGesture';
 import { MAP_PALETTE, drawIcon } from './parkMapArt';
 import type { Silhouette } from './canvasSilhouette';
 import { parkMapFeatures, type MapFeature } from './parkMapContent';
@@ -42,8 +35,21 @@ import type { LeavableBuilding, WayOut } from '../world/wayOut';
 /**
  * The park map — GAME_DESIGN.md #24, and the tap-to-travel half of it, #30d.
  *
- * A full-screen overlay, opened by a HUD pill or the `M` key, that draws the
- * park **from the same data everything else in the game is built from** —
+ * **Half the screen, beside the game** (Jim, 16 December 2026: *"Map should
+ * split the screen 50/50 about its longest axis, with the map taking half and
+ * the game in the other half, no borders, edge-to-edge, with an 'x' button to
+ * close the map."*). Opened by a HUD pill, the `M` key or Y on a pad, it takes
+ * the right half of a landscape screen or the bottom half of a portrait one,
+ * and the park keeps running in the other half — her camera and the whole HUD
+ * drawn for that half, not squashed into it. The split is CSS alone
+ * (`.parkmap` in `style.css`): `#app`, which holds the game's canvas and its
+ * HUD, shrinks to its half while the map is open, and `Engine` already resizes
+ * the renderer and every camera to `#app`. So a rotation re-splits by itself,
+ * and the slide in and out (*"the map coming out should animate, not just
+ * appear"*) is two CSS transitions on that one flag: the map's own, and
+ * `#app`'s, which `Game` redraws the park through at every size it passes.
+ *
+ * It draws the park **from the same data everything else in the game is built from** —
  * `world/anchors.ts`'s plots, `world/paths.ts`'s route control points, the
  * solved train loop, the fairground stalls — rather than a hand-drawn picture.
  * Move an anchor, re-route the train, and the map simply draws it in its new
@@ -61,7 +67,8 @@ import type { LeavableBuilding, WayOut } from '../world/wayOut';
  * view — the castle's floor plan, a floor at a time — and nothing in any other
  * building; a pick on the park from a hotel room walked nowhere.
  *
- * Tapping a reachable spot closes the map and sends the character there through
+ * Tapping a reachable spot sends the character there, the map staying open
+ * beside her (Jim, 16 December 2026), through
  * `TapNavigator.navigateTo` — the same walk everything else in the game uses,
  * not a second movement system. From inside a building she is first taken out
  * through its own front door (`ParkMapDeps.leaveBuilding`: the door's own
@@ -81,10 +88,12 @@ import type { LeavableBuilding, WayOut } from '../world/wayOut';
  * arrival — the ordinary walk-up-and-press-E flow, not a second one — and
  * only a tap that names nothing at all falls through to the old rule.
  *
- * Pause discipline follows `CuteODex` exactly: opening pauses the park only if
- * it was not already paused by something else, and closing only ever undoes
- * that — the same "every close path restores movement, hop and zoom" rule
- * QA-PLAYBOOK.md holds every overlay to.
+ * **It pauses nothing.** The park plays on beside it — she can walk, hop and
+ * tap in her half while her marker moves on the map (redrawn only when it has
+ * moved; see {@link update}). What it does instead is get out of the way: it
+ * will not open while something else has stopped the park (a shop, the
+ * Cute-o-dex…) or has her (a ride, a mini-game, a book), and it shuts itself
+ * the frame either starts — the same rule that takes the ☰ menu away (#404).
  */
 
 const PLAYER_MARKER_COLOUR = PALETTE.markerPink;
@@ -269,13 +278,28 @@ interface LabelPlacement {
 
 export class ParkMap {
   private readonly root: HTMLElement;
-  private readonly card: HTMLElement;
-  private readonly titleEl: HTMLElement;
   private readonly button: HTMLButtonElement;
   private readonly canvasWrap: HTMLElement;
   private readonly canvas: HTMLCanvasElement;
   private readonly ctx: CanvasRenderingContext2D;
-  private readonly hint: HTMLElement;
+  private readonly closeButton: HTMLButtonElement;
+  /**
+   * **The map as last drawn, without her.** The park plays on while the map is
+   * open, so her marker moves every frame she walks; repainting the whole map
+   * for that (the lawn, every path, every picture, every name placed) would
+   * spend a phone's frame on things that have not moved. So the drawing is kept
+   * here once, and a frame she moved is this copied back plus the marker.
+   */
+  private readonly base: HTMLCanvasElement;
+  private readonly baseCtx: CanvasRenderingContext2D;
+  /**
+   * The building she was in last frame (`null` in the park) — see
+   * {@link update}: going into one shuts the map.
+   */
+  private lastInside: LeavableBuilding | null = null;
+  /** Where the marker was last painted, in canvas pixels, or `null` for none. */
+  private markerDrawn: { readonly px: number; readonly py: number; readonly facing: number } | null = null;
+  private readonly resizeObserver: ResizeObserver;
 
   private open = false;
   /**
@@ -286,7 +310,6 @@ export class ParkMap {
    * the iris opens, must not then replace it.
    */
   private picks = 0;
-  private pausedByUs = false;
 
   private projection: MapProjection = frameHalfExtent(1, 1, 1, 1);
   private scale = 1;
@@ -302,13 +325,6 @@ export class ParkMap {
    * that reopens zoomed into a corner reads as broken.
    */
   private view: MapView | null = null;
-
-  /**
-   * The finger currently down on the dimmed backdrop, if it is still a
-   * candidate for a definite tap. `null` the moment it drifts far enough to be
-   * a drag, or a second finger joins it — see the listener wiring above.
-   */
-  private backdropTap: (TapCandidate & { readonly pointerId: number }) | null = null;
 
   /** Live pointers on the map canvas, for drag-to-pan and pinch-to-zoom. */
   private readonly mapPointers = new Map<number, { x: number; y: number }>();
@@ -387,50 +403,6 @@ export class ParkMap {
     this.root = document.createElement('div');
     this.root.className = 'parkmap';
     this.root.dataset.open = 'false';
-    // **A definite tap on the dimmed backdrop is a "no thanks" — a press is
-    // not.** This used to close on `pointerdown` alone, which is the bug Jim
-    // reported on 29 August 2026: on landscape, tablet and desktop the map
-    // vanished before his finger lifted, and a finger that landed in the
-    // margin and then moved — the start of a pinch, or a pan, or a
-    // six-year-old steadying her thumb — dismissed it instantly. Measured
-    // before the fix at 390x844/844x390/768x1024/1440x900: closed on
-    // `pointerdown` at every viewport that has a backdrop at all.
-    //
-    // Down *and* up on the backdrop itself, within `tapGesture.ts`'s drift and
-    // time window — the same definition tap-to-walk uses, not a second one.
-    this.root.addEventListener('pointerdown', this.onBackdropPointerDown);
-    this.root.addEventListener('pointermove', this.onBackdropPointerMove);
-    this.root.addEventListener('pointerup', this.onBackdropPointerUp);
-    this.root.addEventListener('pointercancel', this.onBackdropPointerLost);
-
-    this.card = document.createElement('div');
-    this.card.className = 'parkmap-card';
-
-    const head = document.createElement('div');
-    head.className = 'shop-head';
-    const glyph = document.createElement('span');
-    glyph.className = 'shop-glyph';
-    glyph.textContent = '🗺️';
-    const titles = document.createElement('div');
-    titles.className = 'shop-titles';
-    this.titleEl = document.createElement('h2');
-    this.titleEl.className = 'shop-title';
-    this.titleEl.textContent = 'The Park';
-    const greeting = document.createElement('p');
-    greeting.className = 'shop-greeting';
-    greeting.textContent = 'Tap a spot to walk there!';
-    titles.append(this.titleEl, greeting);
-
-    const close = document.createElement('button');
-    close.type = 'button';
-    close.className = 'shop-close';
-    close.setAttribute('aria-label', 'Close the map');
-    close.textContent = '✕';
-    close.addEventListener('click', () => {
-      close.blur();
-      this.close();
-    });
-    head.append(glyph, titles, close);
 
     this.canvasWrap = document.createElement('div');
     this.canvasWrap.className = 'parkmap-canvas-wrap';
@@ -454,17 +426,41 @@ export class ParkMap {
     this.canvas.addEventListener('wheel', (event) => this.onCanvasWheel(event), { passive: false });
     this.canvasWrap.append(this.canvas);
 
-    this.hint = document.createElement('p');
-    this.hint.className = 'shop-hint';
-    // Text set in `updateHint`, from the layout that actually rendered — see
-    // there for why it cannot be settled here.
+    this.base = document.createElement('canvas');
+    const baseCtx = this.base.getContext('2d');
+    if (!baseCtx) throw new Error('ParkMap: 2D canvas context unavailable');
+    this.baseCtx = baseCtx;
 
-    this.card.append(head, this.canvasWrap, this.hint);
-    this.root.append(this.card);
-    container.append(this.root);
+    // **The ✕, and the only way to close the map by pointer.** There is no
+    // margin round the map any more to tap "outside" of — it runs edge to edge
+    // — so the button is the whole of it, in the map's own corner, inside the
+    // notch and the rounded corners (`env(safe-area-inset-*)` in `style.css`).
+    // A real `<button>`, so the HIGHLIGHT RULE's rainbow and tap flash cover it.
+    const close = document.createElement('button');
+    close.type = 'button';
+    close.className = 'shop-close parkmap-close';
+    close.setAttribute('aria-label', 'Close the map');
+    close.textContent = '✕';
+    close.addEventListener('click', () => {
+      close.blur();
+      this.close();
+    });
+    this.closeButton = close;
+
+    this.root.append(this.canvasWrap, close);
+    // **Beside the game, not over it** — a sibling of `#app` (the game's canvas
+    // and its HUD), so `#app` can shrink to its half while this takes the other.
+    // Inside `#ui-root` it would shrink with the game.
+    const app = container.closest('#app');
+    (app?.parentElement ?? document.body).append(this.root);
+
+    // Redrawn for whatever size its half is: on opening, on a rotation, on a
+    // window resized. Observed on the canvas's own box rather than the window,
+    // because the split moves it without the window changing size at all.
+    this.resizeObserver = new ResizeObserver(() => this.onResize());
+    this.resizeObserver.observe(this.canvasWrap);
 
     window.addEventListener('keydown', this.onKeyDown);
-    window.addEventListener('resize', this.onResize);
   }
 
   get isOpen(): boolean {
@@ -476,20 +472,58 @@ export class ParkMap {
     else this.openMap();
   }
 
+  /**
+   * **Whether a pointer event is the map's.** `PointerControls` listens on the
+   * whole window, so the park's own pinch and drag-to-look would otherwise see
+   * fingers that came down on the map beside it.
+   */
+  holds(target: EventTarget | null): boolean {
+    return target instanceof Node && this.root.contains(target);
+  }
+
   openMap(): void {
-    // Never open on top of another paused overlay (a shop, the Cute-o-dex, the
-    // backpack…) or while a ride/mini-game already owns the screen.
-    if (gameStore.get().paused && !this.pausedByUs) return;
-    if (this.deps.blocked()) return;
+    if (this.open || this.mustShut()) return;
 
     this.open = true;
     this.root.dataset.open = 'true';
     this.button.dataset.active = 'true';
-    if (!gameStore.get().paused) {
-      this.pausedByUs = true;
-      gameStore.setPaused(true);
-    }
+    // Opened inside a building, it stays open there — see `update`.
+    this.lastInside = this.deps.whereInPark()?.inside ?? null;
+    // Drawn now, on the opening frame: the split is laid out the moment
+    // `data-open` changes, and measuring the canvas below forces that layout.
     this.render();
+  }
+
+  /**
+   * Every frame, from `Game.tick`. Shuts the map the frame something else
+   * takes the park ({@link mustShut}), or the frame she goes into a building;
+   * otherwise moves her marker if she has moved.
+   *
+   * **Into a building, the map slides away** (Jim, 16 December 2026: *"the map
+   * indoors should slide out of view too, ie auto-close when entering a
+   * building (but be able to open again)"*). Read off where she is, as
+   * everything else here is — the building she is in this frame against the
+   * one she was in last frame — so every door is covered without any door
+   * knowing. Opened again inside, it stays open there and works as it always
+   * has from indoors (#789); going from room to room of the same building is
+   * not going into one; coming out leaves it as it was.
+   */
+  update(): void {
+    if (!this.open) return;
+    if (this.mustShut()) {
+      this.close();
+      return;
+    }
+    const at = this.deps.whereInPark();
+    if (at) {
+      const wentIn = at.inside !== null && at.inside !== this.lastInside;
+      this.lastInside = at.inside;
+      if (wentIn) {
+        this.close();
+        return;
+      }
+    }
+    this.refreshMarker(at);
   }
 
   close(): void {
@@ -502,20 +536,15 @@ export class ParkMap {
     // in reads as the map being broken. Gesture state goes with it, so a
     // finger lifted outside the canvas cannot leave a pinch half-started.
     this.view = null;
-    this.backdropTap = null;
     this.mapPointers.clear();
     this.pinchStartDistance = 0;
     this.gestureMoved = false;
     this.gestureStart = null;
-    if (this.pausedByUs) {
-      this.pausedByUs = false;
-      gameStore.setPaused(false);
-    }
   }
 
   dispose(): void {
     window.removeEventListener('keydown', this.onKeyDown);
-    window.removeEventListener('resize', this.onResize);
+    this.resizeObserver.disconnect();
     this.root.remove();
     this.button.remove();
   }
@@ -533,110 +562,24 @@ export class ParkMap {
     }
   };
 
-  private readonly onResize = (): void => {
-    if (this.open) this.render();
-  };
-
-  // ------------------------------------------------------------- the hint
-
   /**
-   * **Is there any dimmed backdrop to tap?** Measured, not assumed.
-   *
-   * On a phone in portrait the card is full-bleed — `.parkmap-card` is
-   * `100%` of an unpadded container below 34rem — so there is no margin
-   * around it and nothing outside to tap. The hint nevertheless read "Tap
-   * where to go, or tap outside to close" on every screen, which told a
-   * six-year-old to do something impossible and is most likely why Jim's
-   * report reads as intermittent: in portrait he could not hit the backdrop at
-   * all, while landscape surrounds the card with a wide margin.
-   *
-   * Layout metrics rather than `getBoundingClientRect`, deliberately:
-   * `.parkmap-card` opens with a `shop-pop` scale animation, and a
-   * transform-aware rect measured on the opening frame reports a card smaller
-   * than the one that settles — which would claim a backdrop that is about to
-   * vanish. `offsetWidth`/`clientWidth` are untransformed layout, so this
-   * reads the same on the first frame as on the last.
-   *
-   * And a threshold rather than "greater than zero": a two-pixel seam is not
-   * something to tell a child to aim at. It is
-   * `TAP_MAX_DRIFT_PX` either side — a tap allowed to wander that far needs at
-   * least that much band to land in — so it is derived from the same one
-   * definition of a tap the backdrop listener uses, not a fresh guess.
+   * **Not now** — something else has stopped the park (a shop, the
+   * Cute-o-dex, the look overlay; the map itself never does), or has her (a
+   * ride, a mini-game, a book: `ParkMapDeps.blocked`, the menu's own #404
+   * question). The map is beside a game she is playing, and in either case
+   * she is not playing it.
    */
-  private hasTappableBackdrop(): boolean {
-    const slackX = this.root.clientWidth - this.card.offsetWidth;
-    const slackY = this.root.clientHeight - this.card.offsetHeight;
-    // The card is centred, so each side gets half the slack.
-    return Math.max(slackX, slackY) / 2 >= TAP_MAX_DRIFT_PX;
+  private mustShut(): boolean {
+    return gameStore.get().paused || this.deps.blocked();
   }
 
-  /** The truth about how to close this map, on the screen it is actually on. */
-  private updateHint(): void {
-    if (!isTouchDevice()) {
-      this.hint.textContent = 'Click where to go · Esc or M to close.';
-      return;
-    }
-    this.hint.textContent = this.hasTappableBackdrop()
-      ? 'Tap where to go, or tap outside to close.'
-      : 'Tap where to go, or tap ✕ to close.';
+  /** Redraws for a new size — but not for the observer's report of the size it was just drawn at. */
+  private onResize(): void {
+    if (!this.open) return;
+    const rect = this.canvasWrap.getBoundingClientRect();
+    if (rect.width === this.canvasCssWidth && rect.height === this.canvasCssHeight) return;
+    this.render();
   }
-
-  // ---------------------------------------------------------- the backdrop
-
-  /**
-   * A press on the dimmed margin around the card starts a *candidate* tap and
-   * nothing else. Only `pointerup` can close the map, and only if the finger
-   * never went anywhere.
-   *
-   * Scoped to `event.target === this.root`: a finger that came down on the
-   * card, the canvas, or a button is not on the backdrop at all, and must not
-   * arm this even though its event bubbles through here.
-   */
-  private readonly onBackdropPointerDown = (event: PointerEvent): void => {
-    if (event.target !== this.root) {
-      // Something inside the card has it. Any tap candidate we were holding is
-      // no longer the only finger down, so it is not a tap any more.
-      this.backdropTap = null;
-      return;
-    }
-    // A second finger on the backdrop is a pinch that happened to start wide,
-    // not two taps. Neither is a tap after this.
-    if (this.backdropTap) {
-      this.backdropTap = null;
-      return;
-    }
-    this.backdropTap = {
-      // `event.timeStamp`, not `performance.now()` — see `TapCandidate`.
-      ...tapCandidate(event.clientX, event.clientY, event.timeStamp),
-      pointerId: event.pointerId,
-    };
-  };
-
-  private readonly onBackdropPointerMove = (event: PointerEvent): void => {
-    const candidate = this.backdropTap;
-    if (!candidate || candidate.pointerId !== event.pointerId) return;
-    // Travelled: this is a drag, and a drag that began on the backdrop must
-    // leave the map alone. Measured from where it began, never summed per
-    // frame, so a slow drift still counts.
-    if (!completesTap(candidate, event.clientX, event.clientY, event.timeStamp)) {
-      this.backdropTap = null;
-    }
-  };
-
-  private readonly onBackdropPointerUp = (event: PointerEvent): void => {
-    const candidate = this.backdropTap;
-    this.backdropTap = null;
-    if (!candidate || candidate.pointerId !== event.pointerId) return;
-    // Up on the backdrop too, not merely down on it — lifting over the card
-    // after sliding off the margin is not a tap on the margin.
-    if (event.target !== this.root) return;
-    if (!completesTap(candidate, event.clientX, event.clientY, event.timeStamp)) return;
-    this.close();
-  };
-
-  private readonly onBackdropPointerLost = (event: PointerEvent): void => {
-    if (this.backdropTap?.pointerId === event.pointerId) this.backdropTap = null;
-  };
 
   // --------------------------------------------------------- pan and zoom
 
@@ -658,6 +601,10 @@ export class ParkMap {
   }
 
   private onCanvasPointerDown(event: PointerEvent): void {
+    // Sliding away, it is not the map any more: a finger on it must not pick.
+    // (`pointer-events: none` in `style.css` already says so; this is the map's
+    // own word on it, for a press that arrives by any other road.)
+    if (!this.open) return;
     // Via `PointerControls.capture`, which swallows the `NotFoundError` a
     // released or synthesised pointer throws. Called raw it threw for the
     // reviewer of #372, and because it was the first line the rest of this
@@ -834,9 +781,12 @@ export class ParkMap {
       this.showRefusal(clientX, clientY, "Can't walk there!");
       return;
     }
+    // **The map stays open** (Jim, 16 December 2026: *"clicking on the map
+    // shouldn't close it any more"*). It sits beside the park now, so she
+    // watches herself set off in one half and her marker move in the other.
+    // ✕, Y, M and Esc/B shut it, and so does going into a building (`update`).
     if (!from.inside) {
       this.picks += 1;
-      this.close();
       go();
       return;
     }
@@ -852,7 +802,6 @@ export class ParkMap {
       return;
     }
     this.picks = pick;
-    this.close();
   }
 
   /**
@@ -1003,11 +952,18 @@ export class ParkMap {
     this.labelBoxes.length = 0;
     this.iconBoxes.length = 0;
     this.pictures.length = 0;
-    // Before the canvas is measured: the hint is a card row, and what it says
-    // depends on the card's own layout, which `render` re-runs on every resize
-    // and rotation.
-    this.updateHint();
     this.syncCanvasSize();
+    // The ✕ floats over the map's corner, so no name is written under it.
+    // Reserved as a picture is (`iconBoxes`), measured off the button as laid
+    // out, so it follows the button wherever `style.css` puts it.
+    const wrap = this.canvasWrap.getBoundingClientRect();
+    const cross = this.closeButton.getBoundingClientRect();
+    this.iconBoxes.push({
+      left: cross.left - wrap.left,
+      right: cross.right - wrap.left,
+      top: cross.top - wrap.top,
+      bottom: cross.bottom - wrap.top,
+    });
 
     // The viewport, from `parkMapProjection.ts` — the one owner of the
     // world-to-canvas transform, and the thing #234 was a bug in. Outdoors it
@@ -1017,8 +973,12 @@ export class ParkMap {
     this.projection = projection;
     this.scale = projection.scale;
 
-    this.titleEl.textContent = 'Map of the Park';
     this.renderOutdoor();
+    // Kept without her, then she is put on top — see `base`.
+    this.base.width = this.canvas.width;
+    this.base.height = this.canvas.height;
+    this.baseCtx.drawImage(this.canvas, 0, 0);
+    this.paintMarker(this.deps.whereInPark());
     // How many names actually got placed, for QA to read off the DOM.
     // Counting painted text runs from outside over-counts, because a long name
     // is drawn as two lines — which is exactly how a "9 of 14" was reported to
@@ -1144,11 +1104,18 @@ export class ParkMap {
       if (anchor.footprint.kind === 'circle') {
         ctx.ellipse(ax, ay, anchor.footprint.radius * this.scale, anchor.footprint.radius * this.scale, 0, 0, Math.PI * 2);
       } else {
+        // Square to the world, so turned with the map (`MapProjection.turn`):
+        // the patch stays under the ground the ride stands on, and under the
+        // finger `onBuildingGround` measures in world metres.
         const halfW = anchor.footprint.halfX * this.scale;
         const halfH = anchor.footprint.halfZ * this.scale;
         const radius = Math.min(halfW, halfH) * 0.35;
-        if (ctx.roundRect) ctx.roundRect(ax - halfW, ay - halfH, halfW * 2, halfH * 2, radius);
-        else ctx.rect(ax - halfW, ay - halfH, halfW * 2, halfH * 2);
+        ctx.save();
+        ctx.translate(ax, ay);
+        ctx.rotate(this.projection.turn);
+        if (ctx.roundRect) ctx.roundRect(-halfW, -halfH, halfW * 2, halfH * 2, radius);
+        else ctx.rect(-halfW, -halfH, halfW * 2, halfH * 2);
+        ctx.restore();
       }
       ctx.fill();
     }
@@ -1219,13 +1186,44 @@ export class ParkMap {
       this.drawLabelLeader(placement, anchorX, anchorY);
     }
     for (const { placement } of placements) this.paintLabel(placement);
+  }
 
-    // --- the player ----------------------------------------------------------
-    // Her own feet, or — inside a building — its door, where she will be
-    // standing the moment she picks somewhere (#789). Nothing at all from a
-    // place with no way into the park: a marker there would be a guess.
-    const at = this.deps.whereInPark();
-    if (at) this.drawPlayerMarker(at.x, at.z, at.facing);
+  /**
+   * **Her marker, on the map as it stands.** Her own feet, or — inside a
+   * building — its door, where she will be standing the moment she picks
+   * somewhere (#789). Nothing at all from a place with no way into the park: a
+   * marker there would be a guess.
+   */
+  private paintMarker(at: ParkStand | null): void {
+    if (!at) {
+      this.markerDrawn = null;
+      return;
+    }
+    const [px, py] = this.planeToCanvas(at.x, at.z);
+    this.markerDrawn = { px, py, facing: at.facing };
+    this.drawPlayerMarker(at.x, at.z, at.facing);
+  }
+
+  /**
+   * **She has moved: the map without her, copied back, and her marker where she
+   * is now.** Nothing is done for a move smaller than half a canvas pixel or a
+   * turn too small to see — most frames, as most of the park is a long way
+   * across a map.
+   */
+  private refreshMarker(at: ParkStand | null): void {
+    const was = this.markerDrawn;
+    if (!at && !was) return;
+    if (at && was) {
+      const [px, py] = this.planeToCanvas(at.x, at.z);
+      const turned = Math.abs(Math.atan2(Math.sin(at.facing - was.facing), Math.cos(at.facing - was.facing)));
+      if (Math.abs(px - was.px) < 0.5 && Math.abs(py - was.py) < 0.5 && turned < 0.02) return;
+    }
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.drawImage(this.base, 0, 0);
+    ctx.restore();
+    this.paintMarker(at);
   }
 
   /**
@@ -1559,20 +1557,25 @@ export class ParkMap {
   private drawPlayerMarker(planeX: number, planeZ: number, facing: number): void {
     const [px, py] = this.planeToCanvas(planeX, planeZ);
     // Forward on the ground plane, matching the (sin, cos) convention every
-    // yaw in this game uses (see `anchors.ts`'s `signYaw` doc).
-    const dx = Math.sin(facing);
-    const dz = Math.cos(facing);
+    // yaw in this game uses (see `anchors.ts`'s `signYaw` doc) — and then onto
+    // the page through the projection, a metre ahead of her, so it turns with
+    // the map. `(dx, dz)` is that direction on the canvas, unit length.
+    const [aheadX, aheadY] = this.planeToCanvas(planeX + Math.sin(facing), planeZ + Math.cos(facing));
+    const ahead = Math.hypot(aheadX - px, aheadY - py) || 1;
+    const dx = (aheadX - px) / ahead;
+    const dz = (aheadY - py) / ahead;
 
     const ctx = this.ctx;
     ctx.save();
     ctx.translate(px, py);
 
-    // A little cone of facing, so which way she is looking reads at a glance.
-    const coneAngle = Math.atan2(dx, dz);
+    // A little cone of facing, so which way she is looking reads at a glance:
+    // centred on the beak's own direction.
+    const coneAngle = Math.atan2(dz, dx);
     ctx.fillStyle = 'rgba(255, 143, 192, 0.35)';
     ctx.beginPath();
     ctx.moveTo(0, 0);
-    ctx.arc(0, 0, 24, coneAngle - Math.PI / 2 - 0.5, coneAngle - Math.PI / 2 + 0.5);
+    ctx.arc(0, 0, 24, coneAngle - 0.5, coneAngle + 0.5);
     ctx.closePath();
     ctx.fill();
 

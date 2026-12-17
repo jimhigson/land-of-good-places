@@ -19,7 +19,7 @@
  * (`/hotel-cafe`, then "Leave breakfast"), so the "Have breakfast" chip floats
  * mid-screen where the second column opens — and for every pill the drawer
  * shows asks three things
- * (a label — the park's name, the purse — only the first: it is read, not
+ * (a label — the purse — only the first: it is read, not
  * pressed, and lets a tap through to the park):
  *
  * 1. **all of it is on the screen** — its whole box inside the viewport, not a
@@ -41,7 +41,7 @@
  * row, and the first try at that lifted the shut button over every panel too.
  *
  * And so it cannot pass by measuring nothing, the pills every park has —
- * Cute-o-dex (where the backpack was), Next day, help and map — must each be among them.
+ * Cute-o-dex (where the backpack was), Next day and map — must each be among them.
  * Screenshots of every open drawer go to `CHECK_MENU_REACH_SHOTS`
  * (`/tmp/check-menu-reach` by default).
  */
@@ -71,12 +71,12 @@ const VIEWPORTS: readonly Viewport[] = [
   { name: 'desktop 1280x800', width: 1280, height: 800, touch: false, scale: 1 },
 ];
 /** Pills every park's menu carries — the check is vacuous without them. */
-const MUST_SHOW = ['pill--dex', 'pill--next-day', 'pill--help', 'pill--map'] as const;
+const MUST_SHOW = ['pill--dex', 'pill--next-day', 'pill--map'] as const;
 
 interface Item {
   readonly name: string;
   readonly classes: string;
-  /** A button (the park's name and the purse are labels, not things to press). */
+  /** A button (the purse is a label, not a thing to press). */
   readonly pressable: boolean;
   readonly left: number;
   readonly top: number;
@@ -235,7 +235,7 @@ async function measure(browser: Browser, viewport: Viewport): Promise<void> {
         lines.push(`${item.name} OFF-SCREEN`);
         continue;
       }
-      // A label (the park's name, the purse) is read, not pressed: on the
+      // A label (the purse) is read, not pressed: on the
       // screen is all it owes. `pointer-events: none` lets a tap through it
       // to the park, which is the point of it.
       if (!item.pressable) {
