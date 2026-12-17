@@ -303,17 +303,23 @@ async function shot(page: Page, name: string): Promise<void> {
  * than paused behind the book. Returns the name it showed, or null if none came.
  */
 async function putTheRevealAway(page: Page): Promise<string | null> {
-  const phase = (want: string) => (): boolean => document.querySelector<HTMLElement>('.dex-reveal')?.dataset.phase === want;
-  const shown = await page.waitForFunction(phase('big'), undefined, { timeout: 30_000 }).then(
+  // The phase goes in as an argument: the function runs in the page, where
+  // nothing it closes over here exists.
+  const phase = (want: string) =>
+    page.waitForFunction((w) => document.querySelector<HTMLElement>('.dex-reveal')?.dataset.phase === w, want, { timeout: 30_000 });
+  const shown = await phase('big').then(
     () => true,
-    () => false,
+    (error: unknown) => {
+      if (!(error instanceof Error && error.name === 'TimeoutError')) throw error;
+      return false;
+    },
   );
   if (!shown) return null;
   const name = (await page.textContent('.dex-reveal-name')) ?? '';
   // `DexReveal`'s ARM_SECONDS, in real time: a press sooner than this is ignored.
   await page.waitForTimeout(700);
   await page.keyboard.press('KeyX');
-  await page.waitForFunction(phase('off'), undefined, { timeout: 30_000 });
+  await phase('off');
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => document.querySelector<HTMLElement>('.cutodex')?.dataset.open !== 'true', undefined, { timeout: 10_000 });
   return name;
