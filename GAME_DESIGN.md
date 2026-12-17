@@ -212,6 +212,18 @@ Unless the grown-ups turn on **Mayhem mode**…
   usable and a very large monitor does not end up with a comically enormous
   dialog. This is the same underlying fix as the character-creation screen
   scrolling when it has plenty of room, so whoever does one should do both.*
+- **PLAYER RULE — absolute, applies everywhere (17 December 2026):**
+  **No hint or action button may cover the character.** Jim: *"we also need
+  a new rule that the hints/buttons can't overlap the playable. "Kick balls"
+  often does."* A child has to see herself to play, and a button sitting on
+  her hides the very thing she is steering. When the place a chip would
+  float puts it over her, it moves to the nearest side of her that is clear
+  — above, below, left or right — every frame, wherever she walks.
+  *Where this lives in the code:* `ActionChips.place`
+  (`src/ui/ActionChips.ts`), the one place that puts any action chip on
+  screen, so every hint obeys it — not only "Kick balls". It measures her
+  on screen each frame through the camera the frame is drawn with, and
+  `keepClearOfHer` moves the row off her.
 - **CONTROL RULE — absolute, applies everywhere (27 July 2026):**
   **Never tank controls.** Pressing a direction means "go that way", not
   "rotate towards that way". A six-year-old presses left because they want
