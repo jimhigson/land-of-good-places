@@ -28,7 +28,27 @@ const Z1 = Math.max(...STATION_AREAS.map((area) => area.z1));
 export const STATION_PLOT_CENTRE = { x: (X0 + X1) / 2, z: (Z0 + Z1) / 2 } as const;
 
 /** Everything the station stands on, round {@link STATION_PLOT_CENTRE}, and a little. */
-export const STATION_PLOT_RADIUS = Math.hypot((X1 - X0) / 2, (Z1 - Z0) / 2) + 0.2;
+export const STATION_EXTENT_RADIUS = Math.hypot((X1 - X0) / 2, (Z1 - Z0) / 2) + 0.2;
+
+/**
+ * **How far the station may slide about its plot** — so the cruiser's
+ * start-pose search has more than one spot per heading to grow a loop from
+ * (seed 5: 12-32 start poses a restart with none, and every loop grown from
+ * them missed the castle). {@link STATION_PLOT_OFFSETS} are where it tries.
+ */
+export const STATION_PLOT_SLACK = 1.5;
+
+/** The station's middle, offset from its plot's: the plot's own, then a ring at {@link STATION_PLOT_SLACK}. */
+export const STATION_PLOT_OFFSETS: readonly { readonly x: number; readonly z: number }[] = [
+  { x: 0, z: 0 },
+  ...Array.from({ length: 8 }, (_, i) => ({
+    x: Math.cos((i / 8) * 2 * Math.PI) * STATION_PLOT_SLACK,
+    z: Math.sin((i / 8) * 2 * Math.PI) * STATION_PLOT_SLACK,
+  })),
+];
+
+/** The plot: the station's extent, wherever in its slack it stands. */
+export const STATION_PLOT_RADIUS = STATION_EXTENT_RADIUS + STATION_PLOT_SLACK;
 export const STATION_PLOT_BOUNDING_RADIUS = STATION_PLOT_RADIUS + 0.6;
 
 /**

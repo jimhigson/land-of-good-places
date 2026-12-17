@@ -20,7 +20,7 @@ import { boothBoxFor } from '../../../src/minigames/boothFootprint';
 import { roundTheBooth, type BoothAt } from '../../../src/world/coaster/boothDetour';
 import { PLAYER_RADIUS } from '../../../src/core/constants';
 import { STATION_PLATFORM_HALF_LENGTH } from '../../../src/world/coaster/cruiserStationDimensions';
-import { STATION_PLOT_CENTRE } from '../../../src/world/coaster/stationPlot';
+import { STATION_PLOT_CENTRE, STATION_PLOT_OFFSETS } from '../../../src/world/coaster/stationPlot';
 import { CRUISE_FLOOR, MIN_TURN_RADIUS, STATION_FLAT, STATION_HEIGHT, STATION_RAMP, WINDOW_FLAT, coasterCurve, outsideSpan, tallObstacles, type CoasterBriefPair, type CoasterBriefs, type CoasterProfile, type CoasterRouteOptions, type TallObstacle } from '../../../src/world/coaster/route';
 /**
  * **The Sky Cruiser's search** — station poses, route briefs, the retry
@@ -245,33 +245,36 @@ function stationSpots(stallId: string, plotId: string | undefined): { x: number;
     const middle = { x: 0, z: 0 };
     const ahead = { x: 0, z: 0 };
     const foot = { x: 0, z: 0 };
-    for (let i = 0; i < 64; i += 1) {
-      const yaw = (i / 64) * TAU;
-      for (const mirrored of [false, true]) {
-        const frame = { at: 0, x: 0, z: 0, yaw, mirrored };
-        stationToWorld(frame, STATION_PLOT_CENTRE.x, STATION_PLOT_CENTRE.z, middle);
-        stationToWorld(frame, 0, 1, ahead);
-        stationToWorld(frame, STATION_FOOT.x, STATION_FOOT.z, foot);
-        const x = plot.x - middle.x;
-        const z = plot.z - middle.z;
-        // The station's base is the ground under the track at the stop (the
-        // carve flies the rail its height above that), so the stairs' foot
-        // must stand within her step of it — asked of the terrain here, where
-        // it is already known, rather than of a whole park built on a stop
-        // whose stairs she cannot climb.
-        const footGround = terrainHeight(x + foot.x, z + foot.z) - terrainHeight(x, z);
-        if (footGround < -STATION_FOOT_BELOW || footGround > STATION_FOOT_ABOVE) continue;
-        // …and its stairs must face the booth: her walk from the counter to
-        // their foot may not go round the station, or under it.
-        // (She walks round the booth on the way, `boothDetour.ts`: its counter
-        // faces the camera whichever side of it the station stands.)
-        if (stand) {
-          const pose = { ...frame, x, z };
-          const via = booth ? roundTheBooth(stand, { x: x + foot.x, z: z + foot.z }, booth) : [];
-          const viaLocal = via.map((point) => stationFromWorld(pose, point.x, point.z, { x: 0, z: 0 }));
-          if (walkToTheStairsRefusal(stationFromWorld(pose, stand.x, stand.z, local), viaLocal, PLAYER_RADIUS)) continue;
+    // The plot's own middle first, at every heading; then the slack round it.
+    for (const offset of STATION_PLOT_OFFSETS) {
+      for (let i = 0; i < 64; i += 1) {
+        const yaw = (i / 64) * TAU;
+        for (const mirrored of [false, true]) {
+          const frame = { at: 0, x: 0, z: 0, yaw, mirrored };
+          stationToWorld(frame, STATION_PLOT_CENTRE.x, STATION_PLOT_CENTRE.z, middle);
+          stationToWorld(frame, 0, 1, ahead);
+          stationToWorld(frame, STATION_FOOT.x, STATION_FOOT.z, foot);
+          const x = plot.x + offset.x - middle.x;
+          const z = plot.z + offset.z - middle.z;
+          // The station's base is the ground under the track at the stop (the
+          // carve flies the rail its height above that), so the stairs' foot
+          // must stand within her step of it — asked of the terrain here, where
+          // it is already known, rather than of a whole park built on a stop
+          // whose stairs she cannot climb.
+          const footGround = terrainHeight(x + foot.x, z + foot.z) - terrainHeight(x, z);
+          if (footGround < -STATION_FOOT_BELOW || footGround > STATION_FOOT_ABOVE) continue;
+          // …and its stairs must face the booth: her walk from the counter to
+          // their foot may not go round the station, or under it.
+          // (She walks round the booth on the way, `boothDetour.ts`: its counter
+          // faces the camera whichever side of it the station stands.)
+          if (stand) {
+            const pose = { ...frame, x, z };
+            const via = booth ? roundTheBooth(stand, { x: x + foot.x, z: z + foot.z }, booth) : [];
+            const viaLocal = via.map((point) => stationFromWorld(pose, point.x, point.z, { x: 0, z: 0 }));
+            if (walkToTheStairsRefusal(stationFromWorld(pose, stand.x, stand.z, local), viaLocal, PLAYER_RADIUS)) continue;
+          }
+          spots.push({ x, z, hxBase: ahead.x, hzBase: ahead.z });
         }
-        spots.push({ x, z, hxBase: ahead.x, hzBase: ahead.z });
       }
     }
     return spots;

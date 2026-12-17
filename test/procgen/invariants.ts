@@ -221,7 +221,7 @@ import { SUPPORT_REACH_TOLERANCE as CRUISER_SUPPORT_REACH_TOLERANCE } from '../.
 import { CRUISER_MAX_UNSUPPORTED_SPAN } from '../../src/world/coaster/pylons.ts';
 import { FLIGHTS_Z0, STATION_FOOT, STATION_RISER, STATION_WAY_UP, stationToWorld } from '../../src/world/coaster/cruiserStation.ts';
 import { STATION_HEIGHT as CRUISER_STATION_HEIGHT, STATION_PLATFORM_HALF_LENGTH, STATION_STAIR_TREAD } from '../../src/world/coaster/cruiserStationDimensions.ts';
-import { CRUISER_STATION_PLOT_ID, STATION_PLOT_CENTRE } from '../../src/world/coaster/stationPlot.ts';
+import { CRUISER_STATION_PLOT_ID, STATION_EXTENT_RADIUS, STATION_PLOT_CENTRE } from '../../src/world/coaster/stationPlot.ts';
 import {
   BAR_HALF_SPAN_AT_PARK_SCALE,
   BEAM_DROP,
@@ -5214,10 +5214,12 @@ const skyCruiserBoardsFromItsStation: Invariant = (facts) => {
   if (!plot) {
     complaints.push(`the park has no ${CRUISER_STATION_PLOT_ID} plot, so nothing kept the station's ground`);
   } else {
-    // A station off its plot stands on ground nothing kept for it: the push
-    // out for a bend (`stationPoseAt`) is the only licensed difference.
+    // A station off its plot stands on ground nothing kept for it: everything
+    // it stands on (its extent round its middle) must be inside the plot's
+    // bounding circle — its slack, and the push out for a bend
+    // (`stationPoseAt`), are the only licensed differences.
     const off = Math.hypot(middle.x - plot.x, middle.z - plot.z);
-    if (off > plot.boundingRadius - plot.halfX) {
+    if (off > plot.boundingRadius - STATION_EXTENT_RADIUS) {
       complaints.push(`the station stands ${off.toFixed(2)} m off its plot's middle at ${fmt([plot.x, plot.z])}`);
     }
   }
