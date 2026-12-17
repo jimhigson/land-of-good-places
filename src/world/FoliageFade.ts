@@ -112,12 +112,17 @@ export interface SightlineOccluder {
    */
   readonly root?: Object3D;
   /**
-   * Optional, and asked only once the capsule says yes: does it really stand
-   * between the camera and her? A capsule is as wide as the widest thing it
-   * covers, at every height, so round a building it also covers the air beside
-   * a tower and above a low wing — a station tower faded with her 10 m away in
-   * plain view. `buildingOccluder` answers from its drawn parts' own boxes.
-   * Omitted, the capsule's answer stands, as for the statue.
+   * Optional: does what it draws really stand between the camera and her?
+   * **Given, this answers instead of the capsule**, not after it. A capsule is
+   * as wide as the widest thing it covers, at every height, so round a building
+   * it also covers the air beside a tower and above a low wing — a station
+   * tower faded with her 10 m away in plain view. And asked first, it also
+   * vetoed real hits: a building's capsule stands set back from its front wall
+   * and runs from the ground up, so with her standing *under* part of it — on
+   * the Rail Race station's third landing, the top landing 3.4 m over her head
+   * (17 Dec 2026) — it said "no" while the triangles said "yes", and the
+   * landing stayed solid across her. `buildingOccluder` answers from its drawn
+   * triangles. Omitted, the capsule's answer stands, as for the statue.
    */
   hides?(camera: Vector3, player: Vector3): boolean;
   /**
@@ -264,8 +269,9 @@ export class FoliageFade implements GameSystem {
       const wantsFade =
         nearPlayer &&
         !(occluder.carries?.(playerPosition.x, playerPosition.y, playerPosition.z) ?? false) &&
-        this.capsuleOnSightline(cameraPosition, playerPosition, occluder) &&
-        (occluder.hides?.(cameraPosition, playerPosition) ?? true);
+        (occluder.hides
+          ? occluder.hides(cameraPosition, playerPosition)
+          : this.capsuleOnSightline(cameraPosition, playerPosition, occluder));
       const target = wantsFade ? MIN_ALPHA : 1;
 
       // `damp` approaches its target asymptotically and never quite arrives, so
