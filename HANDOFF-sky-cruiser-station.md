@@ -66,6 +66,9 @@ everything solid.
    no Cloudflare preview until the combined re-solve. Main (17 Dec): send a LOCALHOST link
    on my own port pinned `&seed=8` with screenshots of station, walk up and NPC laps;
    leave that server running and report its PID. Do NOT touch the CI preview gating.
+7c. Main (17 Dec): every full `pnpm run check` and `pnpm run test:procgen` runs under
+   `lockf /private/tmp/claude-501/s/721454580087/scratchpad/check.lock <cmd>` (one at a time
+   on the machine); park solves stay on park-solve.lock.
 8. [ ] NO full re-solve on this branch (main, 17 Dec): all 16 get re-solved once on a
    combined branch after Jim approves the layout changes. CI red on other seeds is expected.
 9. [ ] final report
