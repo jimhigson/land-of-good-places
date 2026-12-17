@@ -47,10 +47,14 @@ everything solid.
    - Why not seeds 5/8 on the old parks: the stairs' foot is 0.38-0.6 m below the
      base there (over her 0.62 step with a 0.25 riser), so no old park fits.
    - The one-off raise/place scripts are deleted (superseded by the re-solve).
-7. [ ] fresh-solve seed 8 alone (`LGP_SEEDS=8 pnpm run build:parks -- --force`), test
-   boarding/NPC in it (`scratch/ride-harness.mts`, `scratch/climb.mts` with control),
-   push, preview `?seed=8` + `/spawn` at the stair foot, screenshot -> main
-8. [ ] fetch+merge origin/main (LAYOUT_VERSION may clash with the Rail Race's 7 -> 8),
-   `LGP_SOLVE_ALL=1 pnpm run build:parks` (hours on one Mac), check + test:procgen +
-   validate:parks, commit parks
+7. [ ] fresh-solve seed 8 ONLY, under the shared lock (main, 17 Dec: load 59, four agents
+   solving): `LGP_SEEDS=8 lockf /private/tmp/claude-501/s/721454580087/scratchpad/park-solve.lock pnpm run build:parks -- --force`.
+   Diagnose one attempt with `LGP_SEED=8 LGP_PARK_RESTART=0 lockf <lock> node ... scripts/park-attempt.mts`.
+   First unlocked try: restart 0 "rejected by build" (crash) in 339 s — suspected the
+   planner refusing a stop whose stairs faced away from the booth; fixed by
+   `walkToTheStairsRefusal` in the start-pose filter (9416f4efa). Then test
+   boarding/NPC (`scratch/ride-harness.mts`, `scratch/climb.mts` with control), push,
+   preview `/spawn?pos=..&facing=..&seed=8`, screenshot -> main.
+8. [ ] NO full re-solve on this branch (main, 17 Dec): all 16 get re-solved once on a
+   combined branch after Jim approves the layout changes. CI red on other seeds is expected.
 9. [ ] final report
