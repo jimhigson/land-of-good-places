@@ -2,6 +2,8 @@ import { FAIRY_POLE_SPACING } from '../../src/world/FairyLights';
 import { WALKABLE_GAP } from '../../src/core/constants';
 import { isInGateArchSpan } from '../../src/world/entrance/gateArch';
 import { nearADoormat, onRideExit } from './sceneryBuilders';
+import { PARK_LAYOUT } from '../../src/world/parkLayout';
+import { RAIL_RACE_STATION_PLOT_ID, STATION_FOOTPRINT_RADIUS } from '../../src/world/railRace/stationPlot';
 import { pointStandsOnABridgeRamp } from '../../src/world/paths';
 import { PLAYER_RADIUS } from '../../src/core/constants';
 import { CatmullRomCurve3, Vector3 } from 'three';
@@ -493,6 +495,15 @@ export function fairyPoleBuilder(
       // built bridge covers — seven more poles on seed 11 stood inside it but
       // outside the masonry, and those simply slide along their runs).
       if (pointStandsOnABridgeRamp(x, z, POLE_RADIUS)) continue;
+      // **Nor in the Rail Race station.** Every other plot's path stops at a
+      // doormat, which `nearADoormat` below keeps clear, so the runs never led
+      // a pole into a plot. The station's path runs on to the foot of its
+      // stairs, inside its plot (no booth since 17 Dec 2026), and a pole slid
+      // along that run stood 1.8 m from the tower's middle on seed 0 restart
+      // 5. The station is built after the poles, so nothing else could refuse
+      // it; the lamps keep out of every plot (`lampBuilder.ts`) and the
+      // scatter out of every anchor, and this is the poles' half of that.
+      if (inRailRaceStationPlot(x, z, POLE_RADIUS)) continue;
       // **Nor where a child is set down or served.** A pole that slides along
       // its run can slide onto a ride exit or a doormat — seed 428's
       // `fairy-pole-60` came to rest 1.30 m from `exit-railRace` and pushed a
@@ -681,6 +692,15 @@ export function fairyPoleBuilder(
   };
 }
 
+
+/**
+ * Is (x, z), with `margin` round it, inside the Rail Race station's plot — the
+ * disc its tower may stand anywhere in (`stationPlot.ts`)?
+ */
+function inRailRaceStationPlot(x: number, z: number, margin: number): boolean {
+  const plot = PARK_LAYOUT.entries.get(RAIL_RACE_STATION_PLOT_ID);
+  return plot !== undefined && Math.hypot(x - plot.x, z - plot.z) < STATION_FOOTPRINT_RADIUS + margin;
+}
 
 /** Do two disc footprints overlap? Used against the claims a refused asker could not commit. */
 function claimsOverlap(a: Claim, b: Claim): boolean {
