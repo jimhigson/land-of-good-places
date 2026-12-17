@@ -2423,6 +2423,11 @@ kbd {
   background: repeating-conic-gradient(rgba(255, 255, 255, 0.55) 0deg 9deg, transparent 9deg 22.5deg);
   -webkit-mask-image: radial-gradient(circle, #000 0%, transparent 34%);
   mask-image: radial-gradient(circle, #000 0%, transparent 34%);
+}
+
+/* Turning only while it is up: an animation on a hidden layer still runs, and
+   `check:dom-churn` counts it. */
+.dex-reveal:is([data-phase='big'], [data-phase='fly']) .dex-reveal-rays {
   animation: dex-reveal-spin 18s linear infinite;
 }
 
@@ -2490,6 +2495,9 @@ kbd {
   font-size: var(--lgp-text-md);
   font-weight: 700;
   text-shadow: 0 0.125rem 0 rgba(74, 58, 82, 0.45);
+}
+
+.dex-reveal[data-phase='big'] .dex-reveal-hint {
   animation: dex-reveal-nudge 1.6s ease-in-out infinite;
 }
 
@@ -2508,8 +2516,8 @@ kbd {
     transition: none;
   }
 
-  .dex-reveal-rays,
-  .dex-reveal-hint {
+  .dex-reveal:is([data-phase='big'], [data-phase='fly']) .dex-reveal-rays,
+  .dex-reveal[data-phase='big'] .dex-reveal-hint {
     animation: none;
   }
 }
