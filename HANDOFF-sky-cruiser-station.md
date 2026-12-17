@@ -198,3 +198,12 @@ The old gate (62654) was cancelled before it ran.
   0.5 s grace, but "Ride!" with the cart out queues her on the deck — it now waits for the seat
   (≤ RIDE_TO_END_SECONDS, noted every run) and counts put-downs from the seat; the no-station
   `endRide` at plan.exit is named in NOT_DRIVEN.
+- check:exits then showed the cruiser's put-down moved 1.49 m (and was the park's slowest, 35 ms):
+  the door (INNER_X+0.75) stood 0.56 m from the closed track-side rail, inside her 0.62 m
+  put-down body. Door → middle of the deck (`STATION_WAY_UP`'s last point); moved 0.00 m, deck
+  instrument ALL OK, seed 5 suite 133/133. (scratch/door-probe.mts replays the rule at the door.)
+- That shifted check:exits' later state and exposed a check bug: Next day from the Rail Race
+  (mid-ride) was judged by 4c as a companion step-off from "a hotel bed" (her line going to bed,
+  4.16 m). Fixed in nextDayFrom (no 4c window for Next day; stderr note every run).
+- New prompt shot at the door: scratchpad shots/prompt-door-1.png,
+  `/spawn?pos=-0.66,1.05,-30.59&facing=14&seed=5`.
