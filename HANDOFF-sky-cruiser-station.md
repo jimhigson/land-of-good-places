@@ -74,6 +74,18 @@ everything solid.
      (check -> `cruiser-check.log`, test:procgen -> `cruiser-procgen.log`, verdicts in
      `cruiser-gate.log`). Queue at 08:47: seed-4 solve holds park-solve.lock (90-min cap),
      five checks queued on check.lock.
+   - 09:20-09:35, seed 5 restart 0 diagnosed under the lock (`scratchpad/cruiser-attempt5.sh`):
+     (a) planner refused every pose — her walk from the booth's stand to the stairs went
+     THROUGH THE BOOTH (counters face the camera). Fix: `boothDetour.ts` `roundTheBooth` —
+     corners she rounds the booth by; one owner for stationSpots, the planner (samples every
+     leg vs real solids, names the blocker) and Coaster's walk (`wayUp(..., via)`).
+     (b) then built, rejected by check:coplanar (8 new pairs in my model) — fixed in the
+     build script (RAIL_IN 0.09, stair posts mid-tread, booth walls uncapped); instrument:
+     `scratch/coplanar-station.mts` (sweepCoplanar on the two models alone: 8 -> 0).
+     (c) and "the ball pit's floor stays under the lawn" on restart 0 — left to the accept
+     loop (restart 1, 2, ...); watch whether it repeats.
+   - 09:36: build:parks seed 5 queued again (lockf 14216, log solve8.log), gate chain
+     re-armed (PID 14256, cruiser-gate.log).
 8. [ ] NO full re-solve on this branch (main, 17 Dec): all 16 get re-solved once on a
    combined branch after Jim approves the layout changes. CI red on other seeds is expected.
 9. [ ] final report
