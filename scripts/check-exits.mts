@@ -1867,11 +1867,22 @@ function nextDayFrom(label: string, setUp: () => void): void {
   setUp();
   const dayBefore = gameStore.get().world.dayCount;
   const wasRiding = player.riding;
+  const holdingBefore = player.rideHolder?.holding ?? '?';
   // As `Game.nextDay` does it: let go of whatever has her, then the world's own.
   player.letGo();
   if (!world.nextDay()) {
     fail(`Next day from ${label}: refused (riding=${player.riding})`);
     return;
+  }
+  // **Next day ends 4c's window, and opens none.** From mid-ride it lets go of
+  // the ride and lays her in bed between two frames, so on her first frame in
+  // bed 4c saw her companion leave its ride seat, named it a step-off from "a
+  // hotel bed", and measured her line being put to bed in the suite as a fling
+  // — passing or failing on which pet happened to lead her line. Her companion
+  // off that ride is 4c's on the ride's own exits (4, 4d), not here.
+  if (wasSeated) {
+    wasSeated = false;
+    process.stderr.write(`check:exits — 4c: Next day from ${label} put her companion seated on ${holdingBefore} to bed with her; that is not a step-off, so 4c does not watch it here\n`);
   }
   const hadKey = saveFlags.hasHotelKey();
   let laidInBed = false;
