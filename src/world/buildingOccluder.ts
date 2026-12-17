@@ -1,4 +1,4 @@
-import { Box3, InstancedMesh, Matrix4, Ray, Vector3, type BufferAttribute, type Mesh, type Object3D } from 'three';
+import { InstancedMesh, Matrix4, Vector3, type BufferAttribute, type Mesh, type Object3D } from 'three';
 import { GlassFade } from '../art/style/glassFade';
 import { KID_HEAD_HEIGHT } from '../art/models/kid';
 import { CAMERA_PITCH_DEGREES, CAMERA_YAW_DEGREES } from '../core/constants';
@@ -18,6 +18,9 @@ const FRONT_STRIPS = 32;
  * she can be hidden behind — a step, a doormat, a kerb: she stands on it.
  */
 const FRONT_WALL_HEIGHT = 2;
+
+/** How far her head or the camera moves, squared, before {@link buildingOccluder}'s `hides` looks again. */
+const ASK_AGAIN_SQ = 0.1 * 0.1;
 
 /**
  * **A big building as something that gets out of her way** — the Land Hotel,
@@ -52,13 +55,16 @@ const FRONT_WALL_HEIGHT = 2;
  * costs nothing that matters: a building hides her from behind because it is
  * tall, and the capsule's height still carries that.
  *
- * **Then it fades only if one of its drawn parts really is in the way.** The
+ * **Then it fades only if something it draws really is in the way.** The
  * capsule is as wide as the building at every height, so on its own it also
  * covers the air beside a tower, above a low wing, and over the roof from far
- * behind. So `hides` asks the line from her head to the camera against each
- * drawn part's own box (its geometry's bounds, in its own frame). A batch is a
- * box round all of its material's parts, which is why the set-back above still
- * matters: her head is inside a batched building's box on its own doormat.
+ * behind — a station tower faded with her 10 m away in plain view. So `hides`
+ * asks the line from her head to the camera against the drawn triangles
+ * themselves. Not their parts' boxes: a batch's box is the whole building
+ * (measured on seed 5, the library's said "hidden" with her standing beside it).
+ * Tallest first, so a line that has risen past the rest stops looking; and
+ * asked again only once her head or the camera has moved, so a frame spends
+ * nothing on it while she stands still.
  *
  * Call it once the park is placed and batched (`Game`), on the building's
  * anchor-plot group. Returns null if nothing under it is drawn.
@@ -164,30 +170,50 @@ export function buildingOccluder(root: Object3D): SightlineOccluder | null {
   const z = middleZ + rightZ * acrossMiddle - towardsZ * setBack;
   // flat-ok: `FoliageFade`'s capsule is upright in world y — it samples straight up world y from `centreY` — so its extent is a world-y span, not a height over the ground
   const halfHeight = Math.max(0, (top - ground) / 2);
-  // Each drawn part's box, and what takes the line into that box's own frame.
-  const parts: { readonly box: Box3; readonly toLocal: Matrix4 }[] = [];
-  for (const { mesh } of drawn) {
-    if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
-    const box = mesh.geometry.boundingBox;
-    if (!box || box.isEmpty()) continue;
+  // Every drawn triangle in world space, nine numbers each, tallest first.
+  const found: { readonly corners: number[]; readonly top: number }[] = [];
+  const corner = new Vector3();
+  for (const { mesh, position } of drawn) {
+    const index = mesh.geometry.getIndex();
+    const corners = index ? index.count : position.count;
     const count = mesh instanceof InstancedMesh ? mesh.count : 1;
     for (let k = 0; k < count; k += 1) {
       const frame = mesh.matrixWorld.clone();
       if (mesh instanceof InstancedMesh) frame.multiply(mesh.getMatrixAt(k, instance));
-      parts.push({ box, toLocal: frame.invert() });
+      for (let i = 0; i + 2 < corners; i += 3) {
+        const triangle: number[] = [];
+        let highest = -Infinity;
+        for (let j = 0; j < 3; j += 1) {
+          corner.fromBufferAttribute(position, index ? index.getX(i + j) : i + j).applyMatrix4(frame);
+          triangle.push(corner.x, corner.y, corner.z);
+          highest = Math.max(highest, corner.y);
+        }
+        found.push({ corners: triangle, top: highest });
+      }
     }
   }
-  const sightline = new Ray();
-  const local = new Ray();
+  found.sort((a, b) => b.top - a.top);
+  const triangles = new Float32Array(found.length * 9);
+  const tops = new Float32Array(found.length);
+  found.forEach((triangle, i) => {
+    triangles.set(triangle.corners, i * 9);
+    tops[i] = triangle.top;
+  });
+
   const head = new Vector3();
+  const askedHead = new Vector3(Infinity, 0, 0);
+  const askedCamera = new Vector3(Infinity, 0, 0);
+  let answer = false;
   const hides = (camera: Vector3, player: Vector3): boolean => {
     upFor(player.x, player.y, player.z, head);
-    sightline.origin.copy(player).addScaledVector(head, KID_HEAD_HEIGHT);
-    sightline.direction.subVectors(camera, sightline.origin).normalize();
-    for (const part of parts) {
-      if (local.copy(sightline).applyMatrix4(part.toLocal).intersectsBox(part.box)) return true;
+    head.multiplyScalar(KID_HEAD_HEIGHT).add(player);
+    if (head.distanceToSquared(askedHead) < ASK_AGAIN_SQ && camera.distanceToSquared(askedCamera) < ASK_AGAIN_SQ) {
+      return answer;
     }
-    return false;
+    askedHead.copy(head);
+    askedCamera.copy(camera);
+    answer = lineMeetsTriangles(head, camera, triangles, tops);
+    return answer;
   };
 
   const glass = new GlassFade(root);
@@ -202,4 +228,52 @@ export function buildingOccluder(root: Object3D): SightlineOccluder | null {
     // Its faded programs are warmed with the statue's (`FoliageFade.fadedVariant`).
     root,
   };
+}
+
+/**
+ * Does the line from `from` to `to` pass through any of these triangles?
+ * Möller–Trumbore, either face, `from` excluded and `to` included. `triangles`
+ * holds nine numbers each and runs tallest first (`tops`), and the line only
+ * ever climbs — the camera looks down on her at 38 degrees, steeper than the
+ * ground ever leans in the park — so once a triangle's top is below `from`
+ * nothing after it can be met.
+ */
+function lineMeetsTriangles(from: Vector3, to: Vector3, triangles: Float32Array, tops: Float32Array): boolean {
+  const dx = to.x - from.x;
+  // flat-ok: one component of a 3-D direction, the line's own, in world space like the triangles it is tested against
+  const dy = to.y - from.y;
+  const dz = to.z - from.z;
+  for (let i = 0; i < tops.length; i += 1) {
+    // flat-ok: a world-space line against world-space triangles; the line climbs in world y all the way to the camera (see the doc above)
+    if ((tops[i] ?? -Infinity) < from.y) return false;
+    const o = i * 9;
+    const ax = triangles[o] ?? 0;
+    const ay = triangles[o + 1] ?? 0;
+    const az = triangles[o + 2] ?? 0;
+    const e1x = (triangles[o + 3] ?? 0) - ax;
+    const e1y = (triangles[o + 4] ?? 0) - ay;
+    const e1z = (triangles[o + 5] ?? 0) - az;
+    const e2x = (triangles[o + 6] ?? 0) - ax;
+    const e2y = (triangles[o + 7] ?? 0) - ay;
+    const e2z = (triangles[o + 8] ?? 0) - az;
+    const px = dy * e2z - dz * e2y;
+    const py = dz * e2x - dx * e2z;
+    const pz = dx * e2y - dy * e2x;
+    const det = e1x * px + e1y * py + e1z * pz;
+    if (Math.abs(det) < 1e-12) continue;
+    const inv = 1 / det;
+    const sx = from.x - ax;
+    const sy = from.y - ay;
+    const sz = from.z - az;
+    const u = (sx * px + sy * py + sz * pz) * inv;
+    if (u < 0 || u > 1) continue;
+    const qx = sy * e1z - sz * e1y;
+    const qy = sz * e1x - sx * e1z;
+    const qz = sx * e1y - sy * e1x;
+    const v = (dx * qx + dy * qy + dz * qz) * inv;
+    if (v < 0 || u + v > 1) continue;
+    const t = (e2x * qx + e2y * qy + e2z * qz) * inv;
+    if (t > 1e-6 && t <= 1) return true;
+  }
+  return false;
 }
