@@ -45,18 +45,29 @@ try {
     throw new Error('the check clock never stopped');
   };
 
-  // Where the pit is on this park.
-  await page.goto(`${BASE}/spawn?seed=${SEED}&clock=0.2`, { timeout: WAIT });
-  await stopped();
-  const pit = await page.evaluate(async () => {
-    const group = (window as any).game.world.building.ballPit.group;
-    group.updateWorldMatrix(true, false);
-    const e = group.matrixWorld.elements;
-    // The wall's foot from its owner, through the dev server.
-    const size = await import(/* @vite-ignore */ '/src/world/building/ballPitSize.ts' as string);
-    const play = await import(/* @vite-ignore */ '/src/entities/npc/activities/ballPitPlay.ts' as string);
-    return { x: e[12] as number, z: e[14] as number, wall: size.BALL_PIT_WALL_FOOT_RADIUS as number, near: play.BALL_PIT_PLAY_NEAR as number };
-  });
+  // Where the pit is on this park: `PIT=x,z` from an earlier run, or asked of the built park.
+  const given = (process.env.PIT ?? '').split(',').map(Number);
+  let pitAt: { x: number; z: number };
+  if (given.length === 2 && given.every(Number.isFinite)) {
+    pitAt = { x: given[0]!, z: given[1]! };
+  } else {
+    await page.goto(`${BASE}/spawn?seed=${SEED}&clock=0.2`, { timeout: WAIT });
+    await stopped();
+    pitAt = await page.evaluate(() => {
+      const group = (window as any).game.world.building.ballPit.group;
+      group.updateWorldMatrix(true, false);
+      const e = group.matrixWorld.elements;
+      return { x: e[12] as number, z: e[14] as number };
+    });
+  }
+  // The wall's foot and the lawn round it, from their owners through the dev server.
+  const sizes = async (): Promise<{ wall: number; near: number }> =>
+    page.evaluate(async () => {
+      const size = await import(/* @vite-ignore */ '/src/world/building/ballPitSize.ts' as string);
+      const play = await import(/* @vite-ignore */ '/src/entities/npc/activities/ballPitPlay.ts' as string);
+      return { wall: size.BALL_PIT_WALL_FOOT_RADIUS as number, near: play.BALL_PIT_PLAY_NEAR as number };
+    });
+  const pit = { ...pitAt, wall: 0, near: 0 };
   // She stands on the side of the pit towards the park's middle, facing it.
   const out = Math.hypot(pit.x, pit.z) || 1;
   const stand = { x: pit.x - (pit.x / out) * STAND, z: pit.z - (pit.z / out) * STAND };
@@ -66,6 +77,7 @@ try {
 
   await page.goto(`${BASE}${url}&clock=0.2`, { timeout: WAIT });
   await stopped();
+  Object.assign(pit, await sizes());
   await page.evaluate(
     ({ pit, wall, stopAtKick }) => {
       const w = window as any;
@@ -152,8 +164,8 @@ try {
   });
   if (SHOT) {
     // Two drawn frames of the moment it stopped at.
-    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
-    await page.screenshot({ path: SHOT });
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))), undefined);
+    await page.screenshot({ path: SHOT, timeout: WAIT });
     console.log(`screenshot: ${SHOT}`);
   }
   for (const line of result.log) console.log(`  ${line}`);
