@@ -81,6 +81,18 @@ DONE (pushed, 24f0d2fb4):
   0 pierced, walk 1.68 m. Kiosk (-22.95,-44.26), served at (-22.25,-42.71).
 - Dev look: `/spawn?pos=-20.9,-39.7&facing=204&seed=4` on :5977.
 
-NEXT: seed 4 re-solve under the lock (scratch solve4.zsh), commit parks/4.json
-+ manifest, re-run seed 4 invariants (stall invariant needs the new claims),
-screenshot + link to coordinator, check + test:procgen, PR body.
+PATH (Jim, 17 Dec: "the path needs to go right up to it, not stop a few
+meters before"), pushed bcf1de738: the wheel's doormat is 8 m short of the
+deck. `spur()` in procgen/world/paths.ts takes an optional `tail`; the
+ferrisWheel anchor passes `ferrisApproachTail` (wheelPlan.ts): straight for the
+last 2.5 m along the wheel axis, ending 3 cm before the mouth, offset 1.45 m to
+the kiosk side so one 2.6 m ribbon covers the serving spot + near half of the
+mouth (kiosk spur then "already" on paving, unpaved). Ledge now 0.12 proud and
+flush with the mouth (kiosk set back), ledge in the kiosk's solid. Invariant
+clause 4 (drawn paving 0.15 m out: whole window, >= 2 m of mouth, serving spot
+on paving): red on the stale park (0/21, 0.00 m, OFF) as the control.
+
+NEXT: seed 4 re-solve under the lock (scratch solve4.zsh, queued as lockf
+98887 behind two other agents), commit parks/4.json + manifest, re-run seed 4
+invariants, screenshot + link to coordinator, check + test:procgen, PR body
+(draft in scratch pr-body.md, needs a Path section and SOLVE_NOTE filled).
