@@ -1,4 +1,4 @@
-import { Group } from 'three';
+import { Box3, Group } from 'three';
 import { lazyArrayView } from '../boot/lazyView';
 import { registerPlanCache } from '../boot/planCaches';
 import { PALETTE } from '../core/palette';
@@ -8,6 +8,7 @@ import { pressZone, type InteractZone } from '../world/interact';
 import { standOnSphere, terrainHeight } from '../world/terrain';
 import { highlightObject } from '../world/highlight';
 import { createStallProp, type StallProp, type StallSolids } from './stallProp';
+import { createCruiserTicketBooth } from '../art/models/cruiserStation';
 import { chunkPart } from '../world/lazyChunks';
 import type * as DodgemsModule from './dodgems/Dodgems';
 import type * as SpookyHouseModule from './spookyHouse/SpookyHouse';
@@ -239,7 +240,7 @@ export class MiniGameStalls implements GameSystem {
       const [x, z] = definition.position;
       const ground = terrainHeight(x, z);
 
-      const prop = createStallProp(definition);
+      const prop = definition.id === 'skyCruiser' ? cruiserTicketBoothProp() : createStallProp(definition);
       prop.root.position.set(x, ground, z);
       prop.root.rotation.y = definition.facing;
       // Counter, canopy, posts and sign are all children of this one root, so
@@ -366,6 +367,26 @@ export class MiniGameStalls implements GameSystem {
   dispose(): void {
     for (const prop of this.props) prop.dispose();
   }
+}
+
+/**
+ * **The Sky Cruiser's booth is the ticket kiosk modelled with its station**
+ * (`art/models/cruiserStation.ts`; Jim, 16 Dec 2026: "a booth at the bottom"
+ * of the station's stairs, where it "looks like a stall at a faire" now). It is
+ * built in the mini-game booth's box, so it stands in for one part for part —
+ * its body for the back wall, its counter board for the counter, its roof for
+ * the awning — and is solid, steps aside and lights up exactly as the others do.
+ */
+function cruiserTicketBoothProp(): StallProp {
+  const booth = createCruiserTicketBooth();
+  booth.root.name = 'stall:skyCruiser';
+  return {
+    root: booth.root,
+    height: new Box3().setFromObject(booth.root).max.y,
+    solids: { backWall: booth.body, sidePanels: [], counter: [booth.counter], posts: [], awning: [booth.roof] },
+    update(): void {},
+    dispose(): void {},
+  };
 }
 
 /**
