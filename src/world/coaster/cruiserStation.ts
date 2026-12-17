@@ -291,11 +291,25 @@ export const STATION_GATE_MIDDLE: StationWaypoint = { x: SIDE_SIGN.exit * FLIGHT
 /**
  * **How far the ground at the stairs' foot may stand below the station's
  * base** (the rail's height less the deck's, as the station draws it there —
- * `stationFrame.ts`'s `stairFootRefusal`): her first step is one riser plus
- * that drop, and must stay inside her step (`BUILDING_STEP_UP`), with a few
- * centimetres to spare.
+ * `stationFrame.ts`'s `stairFootRefusal`). Two limits, the lower wins:
+ *
+ * - **Her first step.** What her feet stand on over the first tread is the
+ *   flight's ramp (`stationBuild.ts`), one slope over the treads' noses from a
+ *   foot one tread out — over the tread's middle, a riser and a half above the
+ *   base. From the ground in front that is a riser and a half plus the drop,
+ *   and it must stay inside her step (`BUILDING_STEP_UP`), a few centimetres
+ *   to spare: what `skyCruiserBoardsFromItsStation` measures on the built
+ *   park. Bounded at one riser, seed 5 restart 1 (17 Dec 2026) passed here
+ *   with a 0.245 m drop at the exit stairs and measured 0.62 m there.
+ * - **The flight's underside.** The lower flight's smooth soffit
+ *   ({@link stationSoffitAt}) reaches `STATION_SOFFIT_RISERS − 1` risers under
+ *   the base at its foot; ground lower than that would show a gap under the
+ *   first step.
  */
-export const STATION_FOOT_BELOW = BUILDING_STEP_UP - STATION_RISER - 0.05;
+export const STATION_FOOT_BELOW = Math.min(
+  BUILDING_STEP_UP - 1.5 * STATION_RISER - 0.05,
+  (STATION_SOFFIT_RISERS - 1) * STATION_RISER,
+);
 /**
  * …and above it: higher ground buries the first steps, which the model's
  * steps reach a metre under the base to allow; half a metre keeps the bottom
