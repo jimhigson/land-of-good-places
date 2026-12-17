@@ -37,3 +37,15 @@ up next to it, not a few meters away".
   saw the perturbation; parks/4.json + manifest line committed.
 - PR #935 (draft). No Cloudflare preview while any park is stale; local dev
   server on port 5977 (pnpm PID 93341, node 93354) left running for review.
+- CI on da273fe5a: Park 4 accepted; parks 0-3, 5-15 + procgen shards red (stale
+  parks: kiosk drawn at its new spot, claims/paths/paving from the old file).
+  Two real findings, both in `check`:
+  1. check:flat-primitives flagged the invariant's Box3.max.y. FIXED (48070660d):
+     altitudeAt + unplaceFromSphere + instance-aware vertex walk. Control red.
+  2. check:collider-fit: `WORSE top|railway bridge: 1.430 m, baseline 0.11 m —
+     seed 4 (-39.4, 15.7)`. The restart-0 re-solve is NOT the same park: layout
+     entry 13 moved 0.27 m, the train route was re-searched near x=-40 z=15..55,
+     cruiser + slide changed; the footbridge at (-38, 18) now spans different track.
+     Acceptance (143 measures) does not include collider-fit. NOT fixed: a
+     railway-bridge collider bug or a different seed-4 restart; coordinator's call.
+
