@@ -14,6 +14,7 @@
  * npm run check:park-map -- --mutate=clamp-letterbox # the blank-map bug itself
  * npm run check:park-map -- --mutate=focal        # zoom stops pinning
  * npm run check:park-map -- --mutate=pan-sign     # drag goes the wrong way
+ * npm run check:park-map -- --mutate=unturned     # map not turned with the game (assertion 3)
  * ```
  *
  * #234 is the reason this exists, and it is worth stating exactly, because it
@@ -91,11 +92,15 @@
  *      a save **there is no bus in the world at all**, so there is nothing to
  *      ask. That is also why the map draws the *stop* rather than the vehicle
  *      — see `parkMapContent.ts`'s note on the `catBus` feature.
- * 3. **The map is conformal.** Between every pair of features, the bearing on
- *    the map matches the bearing in the world, and the map-metres-per-world-
- *    metre ratio is the same for all pairs. That is what "relative position,
- *    scale and bearing are preserved" means as a measurement, and it catches a
- *    stretched or rotated projection, which assertions 1 and 2 both survive.
+ * 3. **The map is conformal, and turned the way the game looks.** Between
+ *    every pair of features, the bearing on the map matches the bearing the
+ *    park camera shows on the screen (its own ground axes, `screenBasis` at
+ *    `CAMERA_YAW_DEGREES` — since 16 Dec 2026 the map is turned so up on it is
+ *    up on the game's screen), and the map-metres-per-world-metre ratio is the
+ *    same for all pairs. That is what "relative position, scale and bearing are
+ *    preserved" means as a measurement, and it catches a stretched projection,
+ *    or one turned wrongly or not at all (`--mutate=unturned`), which
+ *    assertions 1 and 2 both survive.
  *
  *    **Assertion 3 only ever runs on the default framing**, which is why 5
  *    exists. Measured: `--mutate=zoom-axis` (zoom applied to one axis) raises
@@ -138,7 +143,9 @@
  * the way in. Each was run and each goes red; the messages are in the PR.
  */
 
-import { PLAYER_RADIUS } from '../src/core/constants.ts';
+import { CAMERA_YAW_DEGREES, PLAYER_RADIUS } from '../src/core/constants.ts';
+import { DEG } from '../src/core/mathUtils.ts';
+import { screenBasis } from '../src/core/screenBasis.ts';
 import { PARK_BOUNDARY } from '../src/world/boundary.ts';
 import { ANCHORS_BY_ID, anchorGroupName, type AnchorId } from '../src/world/anchors.ts';
 import { Vector3 } from 'three';
@@ -149,9 +156,11 @@ import {
   MAP_EDGE_MARGIN_M,
   MAP_MAX_ZOOM,
   MAP_MIN_ZOOM,
+  PARK_MAP_FRAME,
   clampMapView,
   defaultMapView,
   frameExtent,
+  mapFramedExtent,
   outdoorParkMapProjection,
   pannedBy,
   zoomedAboutPoint,
@@ -208,6 +217,7 @@ const MUTATIONS = [
   'clamp-letterbox',
   'focal',
   'pan-sign',
+  'unturned',
 ] as const;
 if (mutation && !MUTATIONS.includes(mutation as (typeof MUTATIONS)[number])) {
   console.error(`Unknown --mutate=${mutation}. Use one of: ${MUTATIONS.join(', ')}.`);
@@ -230,18 +240,55 @@ function projectionFor(width: number, height: number): MapProjection {
       0,
     );
   }
+  if (mutation === 'unturned') {
+    // The map as it was before 16 Dec 2026: square to the world, +X across and
+    // +Z down, whatever way the game's camera looks. Everything is still on it
+    // and in its place — only up on the map is no longer up on the screen.
+    return frameExtent(PARK_BOUNDARY.extent, width, height);
+  }
   const honest = outdoorParkMapProjection(width, height);
   if (mutation !== 'stretch') return honest;
-  // Squash one axis by 4%: bearings shear, distances stop agreeing, and yet
-  // every attraction is still comfortably on the map.
-  const squash = 0.96;
+  // Squash the page's down axis by 4%: bearings shear, distances stop
+  // agreeing, and yet every attraction is still comfortably on the map.
+  return squashedDown(honest, 0.96);
+}
+
+/** `projection` with its canvas `y` squashed by `squash` about its own origin — the shear the mutations below put in. */
+function squashedDown(projection: MapProjection, squash: number): MapProjection {
   return {
-    ...honest,
-    toCanvas: (x, z) => [honest.originPxX + x * honest.scale, honest.originPxY + z * honest.scale * squash],
-    toPlane: (px, py) => [
-      (px - honest.originPxX) / honest.scale,
-      (py - honest.originPxY) / (honest.scale * squash),
-    ],
+    ...projection,
+    toCanvas: (x, z) => {
+      const [px, py] = projection.toCanvas(x, z);
+      return [px, projection.originPxY + (py - projection.originPxY) * squash];
+    },
+    toPlane: (px, py) => projection.toPlane(px, projection.originPxY + (py - projection.originPxY) / squash),
+  };
+}
+
+/**
+ * The projection `outdoorParkMapProjection` builds for a centre, with no
+ * clamp — for the clamp mutations, which put in a clamp of their own. Through
+ * the map's own turn ({@link PARK_MAP_FRAME}), so they break the clamp and
+ * nothing else.
+ */
+function unclampedProjection(width: number, height: number, zoom: number, centreX: number, centreZ: number): MapProjection {
+  const base = outdoorParkMapProjection(width, height);
+  const scale = base.scale * zoom;
+  const [across, down] = PARK_MAP_FRAME.toFrame(centreX, centreZ);
+  const originPxX = base.canvasWidth / 2 - across * scale;
+  const originPxY = base.canvasHeight / 2 - down * scale;
+  return {
+    scale,
+    originPxX,
+    originPxY,
+    canvasWidth: base.canvasWidth,
+    canvasHeight: base.canvasHeight,
+    turn: base.turn,
+    toCanvas: (x, z) => {
+      const [u, v] = PARK_MAP_FRAME.toFrame(x, z);
+      return [originPxX + u * scale, originPxY + v * scale];
+    },
+    toPlane: (px, py) => PARK_MAP_FRAME.fromFrame((px - originPxX) / scale, (py - originPxY) / scale),
   };
 }
 
@@ -415,19 +462,7 @@ function viewSamples(width: number, height: number): { label: string; view: MapV
 function projectionForView(width: number, height: number, view: MapView): MapProjection {
   if (mutation === 'clamp-loose') {
     // No clamping at all: pan wherever asked, off the park into blank paper.
-    const base = outdoorParkMapProjection(width, height);
-    const scale = base.scale * view.zoom;
-    const originPxX = base.canvasWidth / 2 - view.centreX * scale;
-    const originPxY = base.canvasHeight / 2 - view.centreZ * scale;
-    return {
-      scale,
-      originPxX,
-      originPxY,
-      canvasWidth: base.canvasWidth,
-      canvasHeight: base.canvasHeight,
-      toCanvas: (x, z) => [originPxX + x * scale, originPxY + z * scale],
-      toPlane: (px, py) => [(px - originPxX) / scale, (py - originPxY) / scale],
-    };
+    return unclampedProjection(width, height, view.zoom, view.centreX, view.centreZ);
   }
   if (mutation === 'clamp-letterbox') {
     // **The exact bug PR #372's review found**, reinstated: clamp against the
@@ -440,28 +475,21 @@ function projectionForView(width: number, height: number, view: MapView): MapPro
     // shown to catch it. The *previous* version of assertion 6 measured escape
     // against this same rectangle, so it agreed with this code by construction
     // and reported `0.00 m` while the map went completely blank.
+    // Worked across and down the turned page, as the real clamp is.
     const base = outdoorParkMapProjection(width, height);
     const zoom = Math.min(MAP_MAX_ZOOM, Math.max(MAP_MIN_ZOOM, view.zoom));
-    const [lminX, lminZ] = base.toPlane(0, 0);
-    const [lmaxX, lmaxZ] = base.toPlane(base.canvasWidth, base.canvasHeight);
+    const [lminX, lminZ] = PARK_MAP_FRAME.toFrame(...base.toPlane(0, 0));
+    const [lmaxX, lmaxZ] = PARK_MAP_FRAME.toFrame(...base.toPlane(base.canvasWidth, base.canvasHeight));
     const halfX = base.canvasWidth / 2 / (base.scale * zoom);
     const halfZ = base.canvasHeight / 2 / (base.scale * zoom);
     const old = (v: number, lo: number, hi: number): number =>
       lo >= hi ? (lo + hi) / 2 : Math.min(hi, Math.max(lo, v));
-    const scale = base.scale * zoom;
-    const centreX = old(view.centreX, lminX + halfX, lmaxX - halfX);
-    const centreZ = old(view.centreZ, lminZ + halfZ, lmaxZ - halfZ);
-    const originPxX = base.canvasWidth / 2 - centreX * scale;
-    const originPxY = base.canvasHeight / 2 - centreZ * scale;
-    return {
-      scale,
-      originPxX,
-      originPxY,
-      canvasWidth: base.canvasWidth,
-      canvasHeight: base.canvasHeight,
-      toCanvas: (x, z) => [originPxX + x * scale, originPxY + z * scale],
-      toPlane: (px, py) => [(px - originPxX) / scale, (py - originPxY) / scale],
-    };
+    const [wantAcross, wantDown] = PARK_MAP_FRAME.toFrame(view.centreX, view.centreZ);
+    const [centreX, centreZ] = PARK_MAP_FRAME.fromFrame(
+      old(wantAcross, lminX + halfX, lmaxX - halfX),
+      old(wantDown, lminZ + halfZ, lmaxZ - halfZ),
+    );
+    return unclampedProjection(width, height, zoom, centreX, centreZ);
   }
   if (mutation === 'clamp-tight') {
     // Zoom, but never pan: the centre is pinned to the default framing, so
@@ -474,18 +502,7 @@ function projectionForView(width: number, height: number, view: MapView): MapPro
   // Zoom applied to one axis only. At zoom 1 this is a no-op, so the check
   // stays green on the default framing and goes red only once the child zooms
   // — which is precisely the bug a zoom-1-only check could not see.
-  const squash = 1 / view.zoom ** 0.5;
-  return {
-    ...honest,
-    toCanvas: (x, z) => [
-      honest.originPxX + x * honest.scale,
-      honest.originPxY + z * honest.scale * squash,
-    ],
-    toPlane: (px, py) => [
-      (px - honest.originPxX) / honest.scale,
-      (py - honest.originPxY) / (honest.scale * squash),
-    ],
-  };
+  return squashedDown(honest, 1 / view.zoom ** 0.5);
 }
 
 /**
@@ -764,7 +781,22 @@ notes.push(
     `, tolerance ${POSITION_TOLERANCE_M.toFixed(2)} m`,
 );
 
-// --- 3. the map is conformal -------------------------------------------------
+// --- 3. the map is conformal, and turned the way the game looks ------------
+//
+// **Up the game's screen is up the map** (Jim, 16 Dec 2026: *"the orientation
+// of the map doesn't match the game, it needs to be rotated to the closest
+// match to the isometric-ish perspecitve"*). So a bearing between two things
+// is compared not with its world bearing but with where the park camera puts
+// that direction on the screen — the camera's own ground axes, from
+// `screenBasis` at `CAMERA_YAW_DEGREES`, worked here rather than read back off
+// the map's frame, so a map turned the wrong way (or not at all:
+// `--mutate=unturned`) is measured against the game and not against itself.
+
+/** A world direction `(dx, dz)` as the park camera shows it: `(right, down)` on the screen. */
+const cameraAxes = screenBasis(CAMERA_YAW_DEGREES * DEG);
+function onTheGameScreen(dx: number, dz: number): readonly [number, number] {
+  return [dx * cameraAxes.rightX + dz * cameraAxes.rightZ, -(dx * cameraAxes.upX + dz * cameraAxes.upZ)];
+}
 
 {
   const projection = projectionFor(900, 620);
@@ -785,7 +817,8 @@ notes.push(
       if (ratio < minRatio) minRatio = ratio;
       if (ratio > maxRatio) maxRatio = ratio;
 
-      const worldBearing = Math.atan2(b.z - a.z, b.x - a.x);
+      const [screenAcross, screenDown] = onTheGameScreen(b.x - a.x, b.z - a.z);
+      const worldBearing = Math.atan2(screenDown, screenAcross);
       const mapBearing = Math.atan2(by - ay, bx - ax);
       let diff = Math.abs(worldBearing - mapBearing) % (Math.PI * 2);
       if (diff > Math.PI) diff = Math.PI * 2 - diff;
@@ -799,9 +832,9 @@ notes.push(
   const spread = maxRatio > 0 ? (maxRatio - minRatio) / maxRatio : 0;
   if (worstBearingDeg > BEARING_TOLERANCE_DEG) {
     failures.push(
-      `BEARING SHEARED: ${worstBearingPair} runs ${worstBearingDeg.toFixed(2)}° apart on the map ` +
-        `from its true bearing in the park (tolerance ${BEARING_TOLERANCE_DEG}°). ` +
-        `The map is not a faithful rotation-free projection, so relative directions mislead.`,
+      `BEARING WRONG: ${worstBearingPair} runs ${worstBearingDeg.toFixed(2)}° apart on the map ` +
+        `from the way the game's camera shows it (yaw ${CAMERA_YAW_DEGREES}°, tolerance ${BEARING_TOLERANCE_DEG}°). ` +
+        `The map is sheared, or not turned the way the game looks, so up on the map is not up on the screen.`,
     );
   }
   if (spread > SCALE_SPREAD_TOLERANCE) {
@@ -812,7 +845,7 @@ notes.push(
     );
   }
   notes.push(
-    `conformality: worst bearing error ${worstBearingDeg.toFixed(3)}°, ` +
+    `conformality and turn: worst bearing error against the game's screen ${worstBearingDeg.toFixed(3)}° (camera yaw ${CAMERA_YAW_DEGREES}°), ` +
       `scale spread ${(spread * 100).toFixed(3)}% over ${checkedFeatures.length} features`,
   );
 }
@@ -858,12 +891,16 @@ notes.push(
       const projection = projectionForView(width, height, view);
       viewsChecked += 1;
 
-      // --- 5. uniform scale. Measured per axis from the projection itself,
-      // which is what a per-axis zoom breaks and a round-trip cannot see.
-      const [x0, y0] = projection.toCanvas(0, 0);
-      const [x1, y1] = projection.toCanvas(100, 100);
-      const pxPerMetreX = Math.abs(x1 - x0) / 100;
-      const pxPerMetreZ = Math.abs(y1 - y0) / 100;
+      // --- 5. uniform scale. Measured per axis of the page from the
+      // projection itself, which is what a per-axis zoom breaks and a
+      // round-trip cannot see: how many metres 100 px across and 100 px down
+      // cover. (Per page axis, not per world axis: the map is turned, and a
+      // squash down the page shortens world X and Z alike.)
+      const [ox, oz] = projection.toPlane(0, 0);
+      const [ax, az] = projection.toPlane(100, 0);
+      const [dx, dz] = projection.toPlane(0, 100);
+      const pxPerMetreX = 100 / Math.hypot(ax - ox, az - oz);
+      const pxPerMetreZ = 100 / Math.hypot(dx - ox, dz - oz);
       const spread =
         Math.max(pxPerMetreX, pxPerMetreZ) > 0
           ? Math.abs(pxPerMetreX - pxPerMetreZ) / Math.max(pxPerMetreX, pxPerMetreZ)
@@ -988,10 +1025,10 @@ notes.push(
   let worstPanWhere = '';
   let usableViews = 0;
 
-  const contentSpanX =
-    PARK_BOUNDARY.extent.maxX - PARK_BOUNDARY.extent.minX + 2 * MAP_EDGE_MARGIN_M;
-  const contentSpanZ =
-    PARK_BOUNDARY.extent.maxZ - PARK_BOUNDARY.extent.minZ + 2 * MAP_EDGE_MARGIN_M;
+  // Across and down the turned page, where the visible span is measured.
+  const framed = mapFramedExtent();
+  const contentSpanX = framed.maxX - framed.minX + 2 * MAP_EDGE_MARGIN_M;
+  const contentSpanZ = framed.maxZ - framed.minZ + 2 * MAP_EDGE_MARGIN_M;
 
   for (const [width, height, name] of CANVAS_SIZES) {
     const start = defaultMapView(width, height);

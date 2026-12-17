@@ -434,6 +434,15 @@ type DeepLink =
    */
   | { readonly kind: 'keebKerb'; readonly level: number | null }
   /**
+   * `/map` — **the park with the map already open beside it**, the screen
+   * split in two (Jim, 16 December 2026). `/map?pos=x,z&facing=deg` stands her
+   * there first, read exactly as `/spawn` reads them; with no `pos` she starts
+   * where `/spawn` with none would. A `/spawn` in every other respect —
+   * creator, bus and saved place all skipped — so the split always opens on
+   * her in the park.
+   */
+  | { readonly kind: 'map'; readonly spawn: DebugSpawnParams | null }
+  /**
    * `/cute-o-dex` — the park, with the Cute-o-dex shelf open on the first
    * frame and a showcase of things on it (Jim, 16 Dec 2026: the shelf of square
    * spaces that replaced the backpack). Granted before the park is built, the
@@ -467,6 +476,10 @@ function parseDeepLink(pathname: string, search: string): DeepLink | null {
   if (pathname === '/arcade') return parseArcadeLink(search);
   if (pathname === '/claw-machine') return { kind: 'arcade', at: ARCADE_CLAW_STAND };
   if (pathname === '/keeb-kerb') return parseKeebKerbLink(search);
+  if (pathname === '/map') {
+    // No `pos` is the ordinary `/map`, not a mistake to warn about.
+    return { kind: 'map', spawn: new URLSearchParams(search).has('pos') ? parseDebugSpawn(search) : null };
+  }
   if (pathname === '/cute-o-dex') return { kind: 'cuteODex', all: new URLSearchParams(search).has('all') };
   return null;
 }
@@ -839,7 +852,12 @@ function continueGame(
   // (`parkStamp`: the park file's digest, stamped on the saved place).
   const samePark = save.place !== undefined && save.place.park !== undefined && save.place.park === parkStamp();
   const options: GameOptions =
-    save.place && samePark && !parkChangedUnderSave() && deepLink?.kind !== 'spawn' && deepLink?.kind !== 'arrive'
+    save.place &&
+    samePark &&
+    !parkChangedUnderSave() &&
+    deepLink?.kind !== 'spawn' &&
+    deepLink?.kind !== 'map' &&
+    deepLink?.kind !== 'arrive'
       ? { startPlace: save.place }
       : {};
   launchGame(canvas, uiRoot, splash, options, deepLink);
@@ -1617,6 +1635,20 @@ async function finishLaunch(
             deepLink.spawn.z,
             deepLink.spawn.y,
             deepLink.spawn.facing,
+          );
+        }
+        break;
+      case 'map':
+        if (deepLink.spawn) {
+          game.enterDebugSpawn(deepLink.spawn.x, deepLink.spawn.z, deepLink.spawn.y, deepLink.spawn.facing);
+        }
+        // Loud, like `/bridge`: a `/map` that opens no map is a link that
+        // silently shows an ordinary park.
+        game.parkMap.openMap();
+        if (!game.parkMap.isOpen) {
+          console.error(
+            'Land of Good Places: /map did not open the map — ParkMap.openMap refuses while the ' +
+              'park is paused or something has her (ParkMapDeps.blocked).',
           );
         }
         break;
