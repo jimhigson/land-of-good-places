@@ -243,6 +243,14 @@ export class Coaster implements GameSystem {
   private readonly tangent = new Vector3();
   private crestDistance = 0;
   /**
+   * Seconds between one car setting off and the next — a lap, stood in the
+   * station once, shared among the {@link CAR_COUNT} cars — so they go round
+   * evenly spaced rather than in a bunch with a long empty gap behind it.
+   */
+  private headway = 0;
+  /** Seconds since a car last left the station. */
+  private sinceDispatch = Infinity;
+  /**
    * Where the cart stops: under the middle of the station's deck
    * ({@link CruiserStationPose.at}) — the loop's own station metre where a park
    * has no station.
@@ -326,6 +334,8 @@ export class Coaster implements GameSystem {
         this.crestDistance = d;
       }
     }
+
+    this.headway = this.lapSeconds() / CAR_COUNT;
 
     // --- the cars --------------------------------------------------------
     // All queued at the station to begin with, the first in it: they set off
@@ -650,6 +660,7 @@ export class Coaster implements GameSystem {
 
   update(context: FrameContext): void {
     const { dt } = context;
+    this.sinceDispatch += dt;
     for (const car of this.cars) this.moveCar(car, dt);
     const station = this.stationCar();
     if (station) {
@@ -741,7 +752,7 @@ export class Coaster implements GameSystem {
     if (this.gapAhead(car) < DISPATCH_GAP) return false;
     if (car.seats.includes('off')) return false;
     if (car === this.herCar) return true;
-    return car.dwell >= STATION_DWELL && !car.seats.includes('claimed');
+    return car.dwell >= STATION_DWELL && this.sinceDispatch >= this.headway && !car.seats.includes('claimed');
   }
 
   /** Off it goes, up the chain. A seat given to a child who never reached it is nobody's. */
@@ -750,6 +761,30 @@ export class Coaster implements GameSystem {
     car.phase = 'chain';
     car.speed = CHAIN_SPEED;
     car.dwell = 0;
+    this.sinceDispatch = 0;
+  }
+
+  /**
+   * **How long a lap takes**, seconds, on the speed profile `moveCar` runs —
+   * up the chain at its pace, coasting on the height fallen from the crest,
+   * braking into the station — with nobody ahead, and its stand in the
+   * station. Integrated along the loop a quarter-metre at a time.
+   */
+  private lapSeconds(): number {
+    const step = 0.25;
+    const crest = this.route.wrap(this.crestDistance - this.stopDistance);
+    let seconds = STATION_DWELL;
+    let speed = CHAIN_SPEED;
+    for (let along = 0; along < this.route.length; along += step) {
+      const toStation = this.route.length - along;
+      if (along < crest) speed = CHAIN_SPEED;
+      else if (toStation >= 24) {
+        const drop = Math.max(0, this.route.clearanceAt(this.crestDistance) - this.route.clearanceAt(this.route.wrap(this.stopDistance + along)));
+        speed = Math.min(MAX_SPEED, Math.max(MIN_SPEED, Math.sqrt(2 * GRAVITY * drop + CHAIN_SPEED ** 2)));
+      } else speed = Math.max(STATION_SPEED, speed - (9 * step) / speed);
+      seconds += step / speed;
+    }
+    return seconds;
   }
 
   /** Home, into the station: everyone in it climbs out onto the deck. */
