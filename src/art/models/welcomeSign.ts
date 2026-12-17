@@ -136,9 +136,8 @@ const ALL_BOUNDS = [...parts.keys()].map(boundsOf);
 
 /** The lettered board's width and height — what its painted face is drawn to. */
 export const WELCOME_SIGN_BOARD_WIDTH = BOARD_BOUNDS.max.x - BOARD_BOUNDS.min.x;
+// flat-ok: the model's own frame, measured before it is stood on the sphere (as gateArch.ts's GATE_ARCH_TOP)
 export const WELCOME_SIGN_BOARD_HEIGHT = BOARD_BOUNDS.max.y - BOARD_BOUNDS.min.y;
-/** The height of the board's middle above the sign's foot. */
-export const WELCOME_SIGN_BOARD_MIDDLE_Y = (BOARD_BOUNDS.min.y + BOARD_BOUNDS.max.y) / 2;
 
 /**
  * **How far the sign reaches along its own x either side of its middle**, and
@@ -174,6 +173,7 @@ function paintedBoardGeometry(): BufferGeometry {
   const c = new Vector3();
   const { min, max } = BOARD_BOUNDS;
   const width = max.x - min.x;
+  // flat-ok: the board's own vertices in the model's frame, upright by construction — UVs, not a height in the park
   const height = max.y - min.y;
   for (let t = 0; t < position.count; t += 3) {
     a.fromBufferAttribute(position, t);
