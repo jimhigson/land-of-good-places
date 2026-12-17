@@ -5,9 +5,11 @@
  * `art/blend/rail_race_station_build.py` (the authoring source), then
  * `rail_race_station_export.py`, then this packer.
  *
- * Four nodes in the station’s own frame — origin on the ground at the middle
- * of the tower, +Z into the park: the steps (treads, landings, bridge and
- * platform), the posts, the railings, and the balls on the corner posts.
+ * Nine nodes in the station’s own frame — origin on the ground at the middle
+ * of the tower, +Z into the park: the steps (treads and landings), the posts,
+ * the railings, the balls on the corner posts; the bridge to the edge line and
+ * its railings; and the platform out over the wall to the track, its railings
+ * and its legs. The game fits the bridge and platform to the track per park.
  * Shape only: `src/art/models/railRaceStation.ts` owns the colours.
  *
  * 158028 bytes.

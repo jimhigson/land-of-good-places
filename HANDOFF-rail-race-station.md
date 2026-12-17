@@ -160,3 +160,34 @@ a 'ride it' option. Same for rail race if it has one."* (posted on #932)
   foot     http://127.0.0.1:7493/spawn?pos=21.24,47.37&facing=343&seed=0
   race     http://127.0.0.1:7493/rail-race?seed=0
 
+
+## Jim's feedback, 17 Dec night: outline, platform to the track, prompt at the top
+
+*"model is ok but the whole thing getting outlines is too much, when climbing
+the stairs need to lead to a platform that actually joins onto the track with
+no gap, like the sky ride, and this needs to be able to join the ride only
+when at the top of the stairs, without the whole thing getting outlined."*
+
+- 6f39bf5d3 **outline**: the zone has no `highlight`; the fallback rainbow ring
+  (`PLATFORM_RING_RADIUS` 1.2) on the deck is the HIGHLIGHT RULE's answer.
+- 92a26e91e **platform to the track**: Blender bridge ends on the edge line
+  (9.0 m), platform from there out over the wall (`STATION_TRACK_REACH`), open
+  at the track; 9 nodes. `railRaceStationPier` (station.ts, the one owner) fits
+  it per park — stretched to `STATION_CART_GAP` 0.2 m from a cart on walk-past
+  lane 0, lifted level with its rail, bridge ramped (`stationFitMatrix`).
+  Seed 0: reach 4.46, lift 0.64. Leash moved to `parkEdgeLeash.ts`;
+  `openParkEdge` cuts it to the deck's slab across the platform; undrawn
+  `PARK_EDGE_SOLID` pen walls (sides + far end). Platform nodes hidden while
+  the race ring is active (`shownAlone` declared). No footprint change: the
+  plot is sized off the tower only, so no re-solve.
+- 92e068ae7 **planner**: `railRaceBars` refuses a pier the platform cannot
+  stretch/ramp to (re-chooses the station plot) and a platform inside the duck
+  bars' window (`OPENING_RUN`/`CLOSING_RUN`, next arch station).
+- Invariant `railRaceStationStairsMeetThePath`: bridge foot within the edge;
+  platform end 0.20 m from a cart on lane 0, rail 0.00 m over the deck; her
+  body held 32 of 32 pushes (walk + jump). **Control**: end wall removed → 14
+  of 32 escape; side walls removed → 10 of 32 (jumping) — `rrs-control.mts`.
+- Browser (headless, 7493, seed 0): scripted straight walks up all five
+  flights, bridge, platform, end — prompt first offered at the edge line
+  (bridge's last stride), never on the stairs or below; no highlight shells.
+  Shots: scratchpad `rrs-platform-end.png`, `rrs-side-a.png`, `rrs-side-b.png`.

@@ -23,7 +23,7 @@ packGlbAsset({
   constantName: 'RAIL_RACE_STATION_GLB_BASE64',
   label: 'pack:rail-race-station',
   /**
-   * 170 KB on disk (measured 152 KB; 26 KB gzipped, which is what a player
+   * 170 KB on disk (measured 158 KB; 27 KB gzipped, which is what a player
    * downloads). About 3 000 triangles, nearly all of them hard-edged blocks
    * and bars, and a hard edge is a split normal, which is a whole duplicated
    * vertex: every bar ships 24 vertices for its 12 triangles. Two-thirds of the
@@ -38,9 +38,11 @@ packGlbAsset({
     '`art/blend/rail_race_station_build.py` (the authoring source), then',
     '`rail_race_station_export.py`, then this packer.',
     '',
-    'Four nodes in the station’s own frame — origin on the ground at the middle',
-    'of the tower, +Z into the park: the steps (treads, landings, bridge and',
-    'platform), the posts, the railings, and the balls on the corner posts.',
+    'Nine nodes in the station’s own frame — origin on the ground at the middle',
+    'of the tower, +Z into the park: the steps (treads and landings), the posts,',
+    'the railings, the balls on the corner posts; the bridge to the edge line and',
+    'its railings; and the platform out over the wall to the track, its railings',
+    'and its legs. The game fits the bridge and platform to the track per park.',
     'Shape only: `src/art/models/railRaceStation.ts` owns the colours.',
   ],
 });
