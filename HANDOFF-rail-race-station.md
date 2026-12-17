@@ -251,3 +251,25 @@ and just render stairs"*. Worktree `rail-race-station-wide`.
   under the 220 m sphere (predicted 0.032 m). So the ramp is within ~2 cm of
   the drawn nose line.
 - Screenshot: scratchpad `after-mid-climb.png`.
+
+## Round 3 — deeper landings, smooth soffit (17 Dec)
+
+Jim: *"the small landings between flights need to be about twice as deep
+too"* and *"the bottom of stairs being step-shaped is wasteful - they can be
+smooth"*. The nav-link idea was dropped (another engineer is making the walk
+planner handle multi-height generically). Leave tap-to-walk alone and keep
+`stairRampCollider`.
+
+- `STATION_LANDING_DEPTH` 1.9 → 3.8 (stationDimensions.ts, the one owner).
+  Tower 10.56 m deep. The plot then failed at a 10.5 m bridge (band 1.30–1.80),
+  so `STATION_EDGE_REACH` 10.5 → 12.3 (band 2.81–3.31; scratchpad
+  `rrs-plot.mts` prints it). Commit 8f21ba1e9.
+- Soffit (4ba86c582): each flight is one closed solid, `flight_profile()`.
+  Treads go on top. Flights 1–2 go down to FOOTING; flights 3–5 have one flat
+  sloped underside `soffit_at()` that runs parallel to the nose line,
+  STEP_UNDER below it. Headroom check: 3.050 m. 22 nodes, 2 844 triangles,
+  143 KB. Manifold, and no new coplanar seams (`rrs_seams.py`).
+- Seed 0 re-solved under park-solve.lock: accepted at restart 14. No station
+  node appears in any rejected restart's log. Commit a43243266.
+- Work was on `wip/rail-race-station-deep-landings` (worktree
+  `rail-race-station-deep`) and then fast-forwarded onto feat/rail-race-station.
