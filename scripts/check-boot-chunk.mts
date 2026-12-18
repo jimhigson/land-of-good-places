@@ -151,6 +151,10 @@ const LAZY_MODULES = [
   'src/art/models/clawMachineAssets.ts',
   'src/art/models/clawMachineStyles.ts',
   'src/art/assets/clawMachineGlb.ts',
+  // The ferris wheel's ticket kiosk model: fetched with the game, not in the boot
+  // set (`minigames/ferrisWheel/kioskModel.ts`).
+  'src/art/models/ferrisKiosk.ts',
+  'src/art/assets/ferrisKioskGlb.ts',
   // Mini-games behind a stall's curtain (`MiniGameHost`).
   'src/minigames/dodgems/Dodgems.ts',
   'src/minigames/waterFight/WaterFight.ts',

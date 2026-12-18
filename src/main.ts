@@ -48,6 +48,7 @@ import { BOOKS, bookById } from './world/library/books';
 import { interiorsToPreload } from './world/interiors';
 import { ARCADE_CLAW_STAND } from './world/arcade/layout';
 import { installChunkImporter } from './world/lazyChunks';
+import { FERRIS_KIOSK_MODEL } from './minigames/ferrisWheel/kioskModel';
 import { KEEB_KERB_ACCENT, KEEB_KERB_ID, KEEB_KERB_LEVEL_COUNT, loadKeebKerb } from './minigames/keebKerb/api';
 
 /**
@@ -918,8 +919,10 @@ function startFresh(
  */
 async function loadGame(): Promise<typeof import('./Game').Game> {
   // Rapier (`physics/rapier.ts`) is fetched alongside the game: the world's
-  // solids are built in `new Game(...)`, so both must be in hand first.
-  const [module] = await Promise.all([import('./Game'), loadPhysics()]);
+  // solids are built in `new Game(...)`, so both must be in hand first. So is
+  // the ferris wheel's ticket kiosk, a chunk of its own to keep its model out
+  // of the boot set, but in the park from the first frame (`kioskModel.ts`).
+  const [module] = await Promise.all([import('./Game'), loadPhysics(), FERRIS_KIOSK_MODEL.load()]);
   return module.Game;
 }
 

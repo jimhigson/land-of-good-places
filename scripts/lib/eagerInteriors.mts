@@ -26,6 +26,8 @@ import * as libraryRoom from '../../src/world/library/room.ts';
 import * as arcadeRoom from '../../src/world/arcade/room.ts';
 import * as hotelInterior from '../../src/world/hotel/interior.ts';
 import * as castleInterior from '../../src/world/building/castleInterior.ts';
+import * as ferrisKiosk from '../../src/art/models/ferrisKiosk.ts';
+import { FERRIS_KIOSK_MODEL } from '../../src/minigames/ferrisWheel/kioskModel.ts';
 
 REPTILE_HALL.provide(reptileHall);
 FERRIS_SHOW.provide(ferrisShow);
@@ -33,8 +35,10 @@ LIBRARY_ROOM.provide(libraryRoom);
 ARCADE_ROOM.provide(arcadeRoom);
 HOTEL_INTERIOR.provide(hotelInterior);
 CASTLE_INTERIOR.provide(castleInterior);
+// Not an interior, but lazy the same way: the park's own ticket kiosk, which `new World` builds.
+FERRIS_KIOSK_MODEL.provide(ferrisKiosk);
 
-const missing = [...LAZY_INTERIORS, ...LAZY_BODIES].filter((part) => part.loaded === null).map((part) => part.name);
+const missing = [...LAZY_INTERIORS, ...LAZY_BODIES, FERRIS_KIOSK_MODEL].filter((part) => part.loaded === null).map((part) => part.name);
 if (missing.length > 0) {
   throw new Error(`eagerInteriors: ${missing.join(', ')} not provided — add it to scripts/lib/eagerInteriors.mts`);
 }

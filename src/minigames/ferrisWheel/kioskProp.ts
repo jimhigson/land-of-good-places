@@ -1,12 +1,12 @@
 import { Group, Quaternion, Vector3 } from 'three';
 import { ANCHORS_BY_ID } from '../../world/anchors';
 import { INDOOR_UP, terrainHeight, tiltToSphere, upAt } from '../../world/terrain';
-import { createFerrisKiosk } from '../../art/models/ferrisKiosk';
 import { createKeeper } from '../../art/models/keeper';
 import { PALETTE } from '../../core/palette';
 import type { StallProp } from '../stallProp';
 import { FERRIS_KIOSK_PLINTH } from './wheelPlan';
 import { ferrisDeckBase } from './wheelProp';
+import { FERRIS_KIOSK_MODEL } from './kioskModel';
 
 /**
  * **The Space Ferris Wheel's ticket kiosk, as its stall's booth** — built into
@@ -28,7 +28,14 @@ export function createFerrisKioskProp(): StallProp {
   const root = new Group();
   root.name = 'stall:spaceFerrisWheel';
 
-  const kiosk = createFerrisKiosk();
+  const model = FERRIS_KIOSK_MODEL.loaded;
+  if (!model) {
+    throw new Error(
+      `createFerrisKioskProp: ${FERRIS_KIOSK_MODEL.name} has not loaded — main.ts's loadGame() fetches it with the game, ` +
+        'and a Node build provides it (scripts/lib/eagerInteriors.mts)',
+    );
+  }
+  const kiosk = model.createFerrisKiosk();
   root.add(kiosk.root);
 
   const keeper = createKeeper({ colour: PALETTE.markerSky, hair: PALETTE.markerLilac });
