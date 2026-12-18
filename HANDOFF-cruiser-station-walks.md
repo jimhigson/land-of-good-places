@@ -22,10 +22,27 @@ Note: the acceptance invariant (skyCruiserBoardsFromItsStation) measures each wa
 (STATION_FOOT, 0.9 m before the riser) and skips within PLAYER_RADIUS of it. walks.mts (combined agent's
 trace) measures up to the RISER instead, so it flags the ramp's own foot patch on any walk.
 
-## Fix (in progress)
-- cruiserStation.ts: FLIGHTS_FOOT_Z (one owner of where a flight's ramp meets the ground), used by
+## Fix (5ca3f131a + bc5212d28, pushed)
+- cruiserStation.ts: FLIGHTS_FOOT_Z (one owner of where a flight's ramp meets the ground), read by
   stationBuild.ts and the walk check.
-- stationWalks.ts: walk check maps samples through StationFrame (drawn station) with the ground height;
-  each walk = grid way to a run-in point straight out from the foot (her body a radius off the flight's
-  foot line), then foot, then riser. Several run-in lengths tried. Pose refused if none fits (station.ts
-  already moves to the next pose on a refusal; route.ts start-pose search filters the same way).
+- stationWalks.ts: `StationGround` {frame: StationFrame, base, groundAt}; the walk check maps each sample
+  through StationFrame at the ground's height (`whereInStation`), keeps off flights from FLIGHTS_FOOT_Z,
+  pad = kidRadius + DRAWN_AGREEMENT (2 cm; measured disagreement < 5 mm). Each walk = grid way to a run-in
+  point straight out from the foot (FLIGHTS_FOOT_Z - 2r - more, more in RUN_IN_MORE [0,.5,1,2,3]), drawn
+  at the base, then foot, then riser. No walk -> pose refused (station.ts tries the next; route.ts
+  start-pose search filters the same way). Callers pass `stationGround(pose, base, groundAt)`.
+- Stored walk layout unchanged ([..., foot, riser]; Coaster.stationApproaches draws the last two).
+
+## Proof (scratch/walks-proof.mts, LGP_PARK_FILE=attempts6/<f>.json; logs scratchpad walks-proof2-*.log)
+Invariant's own walk rule (legs to the stored foot, skip within PLAYER_RADIUS of it, column r x KID_HEIGHT):
+| file | CONTROL old walks blocked | NEW walks blocked | model sweep misses new / CONTROL old |
+| 5-r2 | 4 of 462 (8.7,-67.0 stairs = attempt's msg) | 0 of 452 | 0 / 217 |
+| 5-r3 | 12 of 461 (-30.4,-13.3 = msg) | 0 of 475 | 0 / 166 |
+| 5-r7 | 9 of 434 (25.7,-22.2 = msg) | 0 of 440 | 0 / 166 |
+| 2-r4 | 14 of 469 (53.2,-27.0 = msg) | 0 of 506 | 0 / 183 |
+Model sweep: 43,084 spots every 0.1 m round the station, feet excluded; "miss" = check says clear, built
+station (its own colliders) blocks. Before the 2 cm: 0/1/3/2 misses, all < 5 mm deep.
+New walks planned with `clear` = world minus the station's own solids (later scenery included: stricter).
+tsc + typecheck:test pass. test:procgen NOT run (generator change -> re-solve; forbidden by load rules).
+No new invariant: skyCruiserBoardsFromItsStation already measures this; a run-in-shape invariant would
+reject parks already accepted with walks that are clear.
