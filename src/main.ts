@@ -51,6 +51,8 @@ import { interiorsToPreload } from './world/interiors';
 import { ARCADE_CLAW_STAND } from './world/arcade/layout';
 import { installChunkImporter } from './world/lazyChunks';
 import { FERRIS_KIOSK_MODEL } from './minigames/ferrisWheel/kioskModel';
+import { SPOOKY_HOUSE_MODEL } from './world/spookyHouse/model';
+import { WELCOME_SIGN_MODEL } from './world/entrance/welcomeSignModel';
 import { KEEB_KERB_ACCENT, KEEB_KERB_ID, KEEB_KERB_LEVEL_COUNT, loadKeebKerb } from './minigames/keebKerb/api';
 
 /**
@@ -957,16 +959,20 @@ function startFresh(
 async function loadGame(): Promise<typeof import('./Game').Game> {
   // Rapier (`physics/rapier.ts`) is fetched alongside the game: the world's
   // solids are built in `new Game(...)`, so both must be in hand first. So is
-  // the Sky Cruiser's car and its station, and the ferris wheel's ticket kiosk:
-  // each a chunk of its own to keep its model out of the boot set, but in the
-  // park from the first frame (`world/coaster/cruiserCarModel.ts`,
-  // `cruiserStationModel.ts`, `minigames/ferrisWheel/kioskModel.ts`).
+  // the Sky Cruiser's car and its station, the ferris wheel's ticket kiosk, the
+  // spooky house's outside and the welcome sign: each a chunk of its own to
+  // keep its model out of the boot set, but in the park from the first frame
+  // (`world/coaster/cruiserCarModel.ts`, `cruiserStationModel.ts`,
+  // `minigames/ferrisWheel/kioskModel.ts`, `world/spookyHouse/model.ts`,
+  // `world/entrance/welcomeSignModel.ts`).
   const [module] = await Promise.all([
     import('./Game'),
     loadPhysics(),
     CRUISER_CAR_MODEL.load(),
     CRUISER_STATION_MODEL.load(),
     FERRIS_KIOSK_MODEL.load(),
+    SPOOKY_HOUSE_MODEL.load(),
+    WELCOME_SIGN_MODEL.load(),
   ]);
   return module.Game;
 }

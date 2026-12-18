@@ -10,7 +10,7 @@ import {
 } from 'three';
 import { PALETTE } from '../../core/palette';
 import { woodTexture } from '../../core/textures';
-import { createWelcomeSign, WELCOME_SIGN_REACH_X, WELCOME_SIGN_REACH_Z } from '../../art/models/welcomeSign';
+import { WELCOME_SIGN_MODEL } from './welcomeSignModel';
 import { toonMaterial } from '../../art/style/materials';
 import { standOnSphere, terrainHeight } from '../terrain';
 import type { FrameContext, GameSystem } from '../../core/types';
@@ -114,6 +114,18 @@ const WELCOME_SIGN_TRACK_MARGIN = 1.0;
 export const WELCOME_SIGN_MIN_TRACK_CLEARANCE =
   TRACK_CLEARANCE + CARRIAGE_BODY_HALF_WIDTH + WELCOME_SIGN_TRACK_MARGIN;
 
+/** The welcome sign's model, fetched with the game ({@link WELCOME_SIGN_MODEL}). */
+function welcomeSignModel(): NonNullable<typeof WELCOME_SIGN_MODEL.loaded> {
+  const model = WELCOME_SIGN_MODEL.loaded;
+  if (!model) {
+    throw new Error(
+      `Entrance: ${WELCOME_SIGN_MODEL.name} has not loaded — main.ts's loadGame() fetches it with the game, ` +
+        'and every headless builder provides it (scripts/lib/eagerInteriors.mts)',
+    );
+  }
+  return model;
+}
+
 /**
  * The closest distance any sampled point of the welcome sign's real footprint
  * comes to the train's *solved* centre line, were the sign centred at (x, z).
@@ -127,6 +139,7 @@ export const WELCOME_SIGN_MIN_TRACK_CLEARANCE =
  * exists to catch rather than repeat.
  */
 function welcomeSignFootprintClearance(route: TrainRoute, x: number, z: number): number {
+  const { WELCOME_SIGN_REACH_X, WELCOME_SIGN_REACH_Z } = welcomeSignModel();
   let worst = Infinity;
   const point = new Vector3();
   const samples = Math.ceil((2 * WELCOME_SIGN_REACH_X) / 1.0);
@@ -537,7 +550,7 @@ export class Entrance implements GameSystem {
     // sign is read both arriving through the gate and heading back out to
     // it. This is the one board in the park allowed a painted face: see the
     // "deliberate, one-off exception" note on `welcomeSignTexture` itself.
-    const sign = createWelcomeSign(WELCOME_SIGN_TEXT);
+    const sign = welcomeSignModel().createWelcomeSign(WELCOME_SIGN_TEXT);
     signGroup.add(sign.root);
     // Everything drawn is solid, each piece round its own drawing — a solid
     // round the whole sign would wall in the air under the rainbow. Built

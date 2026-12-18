@@ -162,6 +162,12 @@ const LAZY_MODULES = [
   // set (`minigames/ferrisWheel/kioskModel.ts`).
   'src/art/models/ferrisKiosk.ts',
   'src/art/assets/ferrisKioskGlb.ts',
+  // The spooky house's outside and the welcome sign, the same way
+  // (`world/spookyHouse/model.ts`, `world/entrance/welcomeSignModel.ts`).
+  'src/art/models/spookyHouse.ts',
+  'src/art/assets/spookyHouseGlb.ts',
+  'src/art/models/welcomeSign.ts',
+  'src/art/assets/welcomeSignGlb.ts',
   // Mini-games behind a stall's curtain (`MiniGameHost`).
   'src/minigames/dodgems/Dodgems.ts',
   'src/minigames/waterFight/WaterFight.ts',

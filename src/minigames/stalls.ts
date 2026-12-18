@@ -12,7 +12,7 @@ import { standOnSphere, terrainHeight } from '../world/terrain';
 import { highlightObject } from '../world/highlight';
 import { createStallProp } from './stallProp';
 import { createFerrisKioskProp } from './ferrisWheel/kioskProp';
-import { createSpookyHouseExterior } from '../art/models/spookyHouse';
+import { SPOOKY_HOUSE_MODEL } from '../world/spookyHouse/model';
 import { chunkPart } from '../world/lazyChunks';
 import type * as DodgemsModule from './dodgems/Dodgems';
 import type * as SpookyHouseModule from './spookyHouse/SpookyHouse';
@@ -432,7 +432,14 @@ const DOOR_STEP_AWAY = 1;
 
 function boothPropFor(definition: StallDefinition): BoothProp {
   if (definition.id === 'spookyHouse') {
-    const house = createSpookyHouseExterior();
+    const model = SPOOKY_HOUSE_MODEL.loaded;
+    if (!model) {
+      throw new Error(
+        `boothPropFor: ${SPOOKY_HOUSE_MODEL.name} has not loaded — main.ts's loadGame() fetches it with the game, ` +
+          'and every headless builder provides it (scripts/lib/eagerInteriors.mts)',
+      );
+    }
+    const house = model.createSpookyHouseExterior();
     return {
       root: house.root,
       update: () => {},
