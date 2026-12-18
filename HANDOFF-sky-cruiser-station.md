@@ -409,3 +409,14 @@ Seed 5 only, no re-solve unless a sign forces one; 7843 link at the entry stair 
   the targeted chain.
 - cars.mts on the boarding: ALL OK incl. bubble scenario (waiting true, chip 0 -> car 1.7 s later,
   offered, bubble off). sign-shots (pre-turn) verified E boards, Esc off, chip click boards.
+- Shots after the turn + roof fade (shots/signs/): ENTRANCE/EXIT read from the game camera at both
+  feet (ENTRANCE's E clipped by the entry roof eave from the foot); offer shot shows the rainbow on the
+  car with the exit roof faded. E boards, Esc off, chip click boards (sign-shots log).
+- Coordinator: merge feat/multilevel-paths (#944, 106c3cc) -> 4e5e1bf18 (clean). Tap test
+  scratch/tap-stairs.mjs (real touch taps, 7843, seed 5) -> shots/tap/:
+  A: tap a VISIBLE point of the entry deck from the foot -> up lower flight, landing, upper flight,
+  on the entry platform in 6 s. B: from the exit platform tap the paving -> gate opens (1.0), down,
+  ground in 5.75 s. FINDING: from the foot 154/238 on-screen deck points pick the ROOF (roof top is a
+  floor for pickWalkablePoint via navGrid.floorBelow); a roof tap walks her to the ground under it
+  (local 2.15,3.71), not up. Not fixed (tap-to-walk is #944's).
+- Chain re-running on the merged head: scratchpad/cruiser-checks/summary.txt.
