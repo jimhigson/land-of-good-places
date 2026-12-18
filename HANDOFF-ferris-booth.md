@@ -162,5 +162,22 @@ check (on 568be5763) stopped at check:collider-fit, two findings:
 test:procgen on 568be5763: rc=1, 58 failures, all on the 15 stale seeds; seed
 14 clean.
 
-Running: validate:parks seed 14 (--fresh, solve lock) and full check (check
-lock), logs validate14.log, check3.log in the scratchpad.
+validate:parks seed 14 at aafcf19dc+: accepted (143 measures). Coordinator
+killed the full local check (lock hog); ruling: targeted checks locally, CI is
+the full gate.
+
+CI on e58cd8092 found two more of ours:
+- check:boot-chunk: boot set 5153 KB > 5120 (#939: 5106). FIX 2142b502a: the
+  kiosk model is a chunkPart of its own (minigames/ferrisWheel/kioskModel.ts),
+  loaded in main.ts loadGame() with the Game chunk + Rapier (both boot paths),
+  provided in scripts/lib/eagerInteriors.mts for Node; model + glb in
+  LAZY_MODULES. Local boot-chunk rc 0, kiosk chunk 44 KB lazy. Browser shot on
+  :5977 seed 14: kiosk drawn, no page errors.
+- collider-fit BASELINE LOOSE top|stall booth 0.51 vs 0.75. FIX 96535b3db: that
+  one entry -> 0.52 (coordinator: tightening only; the rest of a
+  --print-baseline on stale parks NOT adopted).
+Targeted on 96535b3db: tsc, typecheck:test, check:park, seed-14 vitest
+133/133, test/lazy 13/13 all rc 0. Earlier: coplanar 0.
+
+NEXT: CI on 96535b3db — tell coordinator when the only reds are stale parks
+(Park N still accepted x15, Procgen invariants shards).
