@@ -291,3 +291,26 @@ planner handle multi-height generically). Leave tap-to-walk alone and keep
   three authored-frame y reads, now marked flat-ok (552a8cfac).
 - PR CI is otherwise red because parks 1–15 have no `railRaceStation` manifest
   entry. They are left for the combined re-solve, as instructed.
+
+## Round 4 — the Rail Race button walks her up (18 Dec)
+
+Jim: *"clicking the rail race button no longer works - the player runs down
+the stairs and doesn't enter the race. they should run up to the top of the
+stairs and enter the race."* The zone's stand was the stair foot, which is
+outside the prompt's reach, so the walked press never landed.
+
+- Merged `feat/multilevel-paths` (PR #944, 106c3cc; not on main yet) at
+  5e75b227a. Clean merge.
+- 8b552c4e4: the stand is now the platform (`standX/Y/Z` = `this.platform`).
+  Selection's `COMMIT_TIMEOUT` 12 → 60 s; it's only a backstop, since the
+  navigator owns stuck walks. check:park routes a zone with a `standY` to that
+  floor and needs the route to end there (it prints "N of them on a raised
+  floor"). The prompt invariant now asks for a platform stand within reach.
+- Harness traps (scratchpad `rrs-press.mjs`):
+  - Game time stalls about 14 s after load (warm-up), so wait for elapsed > 3.
+  - A Cute-o-dex reveal ("New! Dust cloud") pauses the park as she sets off;
+    click it away. Before I found this it looked like the walk stalled at the
+    flight-1 foot.
+  - From the stair foot the platform is off screen (at 640x400), so the
+    script presses through `selection.commitZone`, the same call the map's tap
+    makes.
