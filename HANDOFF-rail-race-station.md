@@ -391,3 +391,16 @@ outside the prompt's reach, so the walked press never landed.
   junction; ~1 s a site with the memo. check:cycle-tdz 0, tsc 0.
 - Measuring seeds 1-3, 2 lanes, 20 min caps, `park-solve-rr.lock`
   (scratchpad `rr-measure.sh`, logs `rr-before-*.log`, `rr-after-*.log`).
+- Result, seeds 1/2/3, 2 lanes, 20 min each, machine loaded (combined's
+  4-lane solve alongside):
+  - before (ae97e9ee9): 0/3 accepted; 6 restarts finished, all rejected;
+    the top refusal in 5 of 6 was the station's own ("no lane rotation"
+    18-92x, "platform among the duck bars" 29-32x, "railRaceStation drew no
+    legal candidate" 7x).
+  - after (ecd5908e2): 0/3 accepted; 2 restarts finished. Seed 1 r0 ran out
+    of steps on cruiser + train (14x each, no station refusal in the top);
+    seed 3 r0 solved through and was rejected only by checks (railway-fence
+    paving invariant + check:castle-towers); seed 2 none finished.
+  - Restarts were slower (991 s vs 189-792 s) but not from this code: the
+    whole-ring site sweep (240 bearings, cold memo) costs 38.6 s; every site
+    past the junction check serves (94/94).
