@@ -16,9 +16,11 @@ Jim, 17 Dec: two metal rails, wooden sleepers, raised bed of grey stones. Coordi
 - Second CI run (4760330): cull-audit slide 177,890/170,562 — parkStatics merged the sections' bed+rails into 48 m park-train batches (12,160 off-screen). Fix (9554f00): skip `train-track` in the park-train batch area, like the stone walls. Local full cull-audit: all 12 green, slide 165,730.
 - Third CI run (2707811), two reds:
   - shard 18 check:solids-park clause 9: six railway-fence faces walked up onto from the bed side (on it or held up ~8 cm by its side, the 0.67 m rail is inside her 0.625 step). Probe (scratchpad zz-fence-probe.mts): 8 faces, 1-3 clocks up each with bed, 0 with bed solid off (control). Fix ec436a8: CharacterBody.stepUp refuses a step landing on a box whose top is narrower than FOOT_HALF_WIDTH, unless that box already holds her (#895 slot). Probe after: 0 on all 8.
-  - shard 20 check:collider-fit: NEW top|railway ballast 0.105 m, seed 0 (-55.9,74.4). Not yet root-caused (suspect the top paired with the rail head 0.095 over the crib, newly measurable now each section has a middle). shard 20's later steps (boundary-wall, bridge-shell, solids-line, hall-solid, reptile-house) did not run.
+  - shard 20 check:collider-fit: NEW top|railway ballast 0.105 m, seed 0 (-55.9,74.4). Root cause (world-vertical column probe): the rail head, 0.095 m over the bed along her up, read 0.105 m straight down at 25 deg lean. Fix fc8d904: bed geometry marked bent onto the planet (warp.ts markBentOntoSphere) -> collider-fit leaves the kind out and names it every run (15 Dec ruling). Also 89923f4: stones bedded in (max 0.079 m over the collider, was 0.114).
 - Preview 2707811 /view shots OK: scratchpad shots/preview-straight.png, preview-curve.png (preview-shots.mjs; window.game is dev-only).
-- TODO: collider-fit; CI green; preview shots at final sha; SubagentHandback.
+- Fourth CI run (53ead3d): shard 1 check:flat-primitives flagged the box's local Y axis (flat-ok added); Walk reach: fence rail 0.37 m up counted as a step refused -> riseAhead now asks the exported narrowTopped (ebe103f). Local walk-reach 0/0; control MEASURE_WALK_REACH_MUTATE=no-step red (142).
+- Boot set 5119/5120 KB after these (main ~5109): flag to Overseer.
+- TODO: CI green on fc8d904+; preview shots at final sha; SubagentHandback.
 
 ## Decisions
 - Everything rigid in the car's frame (centre-line ground point, planet up, heading) so wheels sit on rail heads; only the bed's toes (authored y <= 0) follow the ground.
