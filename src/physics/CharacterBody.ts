@@ -43,8 +43,10 @@
 import type RAPIER_NS from '@dimforge/rapier3d-compat';
 import { Matrix4, Quaternion, Vector3 } from 'three';
 import { BUILDING_STEP_UP, GRAVITY } from '../core/constants';
+import { FOOT_HALF_WIDTH } from '../world/measuredTop';
 import { upFor } from '../world/up';
 import { ASK, PEOPLE_GROUPS, SKIN, type Collider, type Mover, type Physics } from './Physics';
+import { rapier } from './rapier';
 
 /** Her size: a capsule `radius` round and `height` tall, feet to crown. */
 export interface CharacterShape {
@@ -192,11 +194,33 @@ const _down = /* @__PURE__ */ new Vector3();
 const _stepDown = /* @__PURE__ */ new Vector3();
 const _away = /* @__PURE__ */ new Vector3();
 const _atEdge = /* @__PURE__ */ new Vector3();
+const _boxTurn = /* @__PURE__ */ new Quaternion();
+const _boxAxis = /* @__PURE__ */ new Vector3();
 const _snapFrom = /* @__PURE__ */ new Vector3();
 const _risen = /* @__PURE__ */ new Vector3();
 const _way = /* @__PURE__ */ new Vector3();
 const _inverse = /* @__PURE__ */ new Matrix4();
 const _delta = /* @__PURE__ */ new Matrix4();
+
+/**
+ * **Whether a box's top is narrower than her foot**: its two sides across
+ * her up, either less than {@link FOOT_HALF_WIDTH} from its middle. Boxes
+ * only — a box's top is its whole width, read off its shape; any other
+ * shape is never narrow here. Her step's one rule for it ({@link CharacterBody}),
+ * asked by the checks too, never restated.
+ */
+export function narrowTopped(collider: RAPIER_NS.Collider, up: Vector3): boolean {
+  const half = collider.shapeType() === rapier().ShapeType.Cuboid ? collider.halfExtents() : null;
+  if (!half) return false;
+  const turn = collider.rotation();
+  _boxTurn.set(turn.x, turn.y, turn.z, turn.w);
+  const ux = Math.abs(_boxAxis.set(1, 0, 0).applyQuaternion(_boxTurn).dot(up));
+  const uy = Math.abs(_boxAxis.set(0, 1, 0).applyQuaternion(_boxTurn).dot(up)); // flat-ok: the box's own local Y axis, turned into the world by its rotation and then measured against her up; not a world up
+  const uz = Math.abs(_boxAxis.set(0, 0, 1).applyQuaternion(_boxTurn).dot(up));
+  // Its height is the axis nearest her up; its top, the other two.
+  const top = uy >= ux && uy >= uz ? Math.min(half.x, half.z) : ux >= uz ? Math.min(half.y, half.z) : Math.min(half.x, half.y);
+  return top < FOOT_HALF_WIDTH;
+}
 
 export class CharacterBody {
   /** Her feet: the bottom of the capsule. */
@@ -673,7 +697,14 @@ export class CharacterBody {
     // are the floor, so a balustrade met beside her is still measured from
     // the floor she stands on (check:hotel, the gallery's east balustrade).
     const held = !underFeet && met !== null && met > feetAt;
-    const floor = underFeet ? met : held ? feetAt : this.floorUnderFeet(up, rules.stepHeight + GROUND_PROBE, cosClimb);
+    // **And never from higher than her feet.** Her rounded bottom meets a
+    // slope up her side, not under her: stepping off the railway's ballast,
+    // its 33-degree side met her 0.08 m over her feet, and her step measured
+    // from there took her 0.65 m up onto the fence rail, past her 0.62 m
+    // (check:walk-reach, seed 5, the station at (69.8, 3.8), 12 fps). A
+    // footing under her feet counts from where it meets her, or from her feet
+    // when that is higher, the same as one holding her up by her side.
+    const floor = underFeet ? Math.min(met, feetAt) : held ? feetAt : this.floorUnderFeet(up, rules.stepHeight + GROUND_PROBE, cosClimb);
     if (floor === null) return null;
     const highest = floor + rules.stepHeight + STEP_MARGIN;
     // Up: until her feet clear the highest top she may step onto, by a skin.
@@ -722,6 +753,16 @@ export class CharacterBody {
       // taken at 30 and 60 (check:solids clause 9, the woodpile).
       if (hit.normal1.x * up.x + hit.normal1.y * up.y + hit.normal1.z * up.z < Math.cos((rules.maxClimbDeg * Math.PI) / 180)) return null;
     }
+    // **An edge is not a ledge** (`measuredTop.ts`'s FOOT_HALF_WIDTH: a fence's
+    // rail — she hops it, she does not climb it, Jim 19 Oct). Her step never
+    // puts her on a top narrower than her foot. The railway fence stood 4-5 cm
+    // over her step from the ground, and that margin was all that held her:
+    // off the 0.1 m ballast bed beside it, on the bed or still held up by its
+    // side, the rail was in her step and she walked up onto it and over
+    // (check:solids clause 9, seed 5, six faces at 30 and 60 fps). Unless it is
+    // what already holds her: rested on a rail's inner edge in the slot
+    // between a carriage and the fence, she steps out over it (#895).
+    if (hit.collider !== under?.collider && narrowTopped(hit.collider, up)) return null;
     // Down onto it, a skin clear, where the controller would rest her.
     this.feet.addScaledVector(_stepDown, hit.time_of_impact);
     this.pose();
