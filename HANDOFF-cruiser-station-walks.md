@@ -46,3 +46,9 @@ New walks planned with `clear` = world minus the station's own solids (later sce
 tsc + typecheck:test pass. test:procgen NOT run (generator change -> re-solve; forbidden by load rules).
 No new invariant: skyCruiserBoardsFromItsStation already measures this; a run-in-shape invariant would
 reject parks already accepted with walks that are clear.
+
+## Cost (670b45228): start-pose search, seeds 0-3 x 3 layouts (scratchpad start-poses.mts / .sh)
+Walks are checked from the station end back (same verdict; a refused way stops at its last leg).
+Before (bcb73d3ea): 500-984 stops, 1.1-2.7 s. After: 650-1152 stops, 0.8-2.6 s (seed 0 L0 818 / 2.09 s ->
+1152 / 1.59 s). An intermediate version without the reversed order took 3.2-9.2 s. The proof above was
+re-run at 670b45228: identical. More stops offered = the run-in gives more of them a legal walk.
