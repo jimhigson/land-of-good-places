@@ -766,42 +766,6 @@ export function* railRouteSearch(brief: RouteBrief): Generator<number, SolvedRai
           // second pass could disagree and quietly drop a piece, leaving a
           // loop with a hole in it.
           for (const { seg, samples: produced } of closer) accept(seg, produced);
-          // **Asked when the loop closes, not after the attempt is spent**
-          // (`RouteBriefBase.satisfiesAtClosure`). A closed loop that fails
-          // `satisfies` takes its closer back off and keeps growing from this
-          // depth — the influences it has not reached still pulling — rather
-          // than abandoning the whole start pose for the next one. The first
-          // such loop is still kept as the fallback, exactly as the backstop
-          // below keeps it, and the backstop still asks every loop returned.
-          if (brief.satisfiesAtClosure && brief.satisfies) {
-            const kept = [...chosen];
-            const keptLength = accumulated;
-            const reportOf = (satisfied: boolean): SolveReport => ({
-              startPoseCount: attempts.length,
-              startPoseIndex: startIndex,
-              segmentCount: kept.length,
-              candidatesTried,
-              backtracks,
-              restarts,
-              closerAttempts,
-              length: keptLength,
-              minRadius: Math.min(...kept.map((seg) => minCurvatureRadius(seg))),
-              elapsedMs: Date.now() - started,
-              rejected: { ...rejected },
-              satisfyRejects,
-              satisfied,
-            });
-            if (!brief.satisfies(buildRoute(kept, brief.closed, reportOf(true)))) {
-              satisfyRejects += 1;
-              if (!makeFallback) {
-                const keptIndex = startIndex;
-                makeFallback = (): SolvedRailRoute =>
-                  buildRoute(kept, brief.closed, { ...reportOf(false), startPoseIndex: keptIndex, satisfyRejects, elapsedMs: Date.now() - started });
-              }
-              for (let k = 0; k < closer.length; k += 1) undo();
-              continue;
-            }
-          }
           solved = true;
           break;
         }
