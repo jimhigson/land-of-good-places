@@ -35,6 +35,7 @@ import {
   type RouteDefinition,
 } from './paths';
 import { PARK_LAYOUT, doorApronOf } from './parkLayout';
+import { ferrisApproach } from '../minigames/ferrisWheel/approach';
 
 /**
  * **The one Catmull-Rom every consumer of a route's drawn shape builds.**
@@ -1009,6 +1010,10 @@ export const DOOR_APRON_OWNER_BASE = -100_000;
  * plot its doormat is pushed clear of. Without it a child sees lawn between
  * the end of the path and the door (`drawnPavingReachesEveryDoor`).
  *
+ * And the ferris wheel's, on from where its approach edge stops to the deck's
+ * mouth and the kiosk's ledge (`minigames/ferrisWheel/approach.ts`): no door,
+ * but the same job — paving up to the ride with no lawn between.
+ *
  * A walkable apron (the castle's, open lawn) records its samples like any
  * route, so the router, the scatter and the waypoints all know it is paving.
  * The hotel's records none: it lies behind the trigger, on ground she is let
@@ -1020,6 +1025,17 @@ function doorAprons(): (RouteDefinition & { readonly walkable: boolean; readonly
     if (node.kind !== 'anchor') continue;
     const entry = PARK_LAYOUT.entries.get(node.id);
     if (!entry) continue;
+    if (node.id === 'ferrisWheel') {
+      // The wheel's approach, on from the kiosk's serving spot, where its
+      // edge stops, to the deck's mouth and the kiosk's ledge
+      // (`ferrisWheel/approach.ts`) — only where that edge is drawn, or it
+      // would be paving joined to nothing.
+      const approach = ROUTES.find((route) => route.name === `approach-${node.id}`);
+      if (!approach) continue;
+      const [from, to] = ferrisApproach([entry.x, entry.z], [entry.entranceX, entry.entranceZ]).apron;
+      aprons.push({ name: `apron-${node.id}`, points: [from, to], width: approach.width, closed: false, walkable: true, front: to });
+      continue;
+    }
     const apron = doorApronOf(entry);
     if (!apron) continue;
     const width = ROUTES.find((route) => route.name === `spur-${node.id}`)?.width ?? 2.6;

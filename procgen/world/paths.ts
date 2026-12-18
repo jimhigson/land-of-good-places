@@ -34,6 +34,7 @@ import { STALL_STANDS } from '../../src/minigames/stallPlacement';
 import { screenDrawnPathsForOffSiteCrossings } from './train/crossingScreen';
 import { COASTER_PLANS } from '../../src/world/coaster/plan';
 import { FERRIS_WHEEL_EXIT } from '../../src/minigames/ferrisWheel/exit';
+import { FERRIS_APPROACH_WIDTH, ferrisApproach } from '../../src/minigames/ferrisWheel/approach';
 import { FENCE_OFFSET } from '../../src/world/train/clearance';
 import { STATION_GAP } from '../../src/world/train/fence';
 import { JUNCTION_SNAP, PLAZA, curvePoints, latticeStateSnapshot, pathDivisions, pavedLatticeEdges, pavedLatticeNodes, restoreLatticeState, routeCurve, tapRimsDrawn, type Blocker, type LatticeNeighbour, type LatticeStateSnapshot, type LatticeTap, type PathEdge, type PathGraph, type PathNode, type RouteDefinition, type StreetLattice, type StreetStub, usedTaps } from '../../src/world/paths';
@@ -4382,6 +4383,31 @@ export function* pathGraphSearch(): Generator<number, PathGraph, void> {
       anchor.id === 'building' ? WIDEST_SPUR_WIDTH : 2.6,
     );
     yield (progress += 1);
+  }
+  // **The ferris wheel's approach: on from its doormat to its kiosk.** Jim, 17
+  // Dec 2026: *"the path needs to go right up to it, not stop a few meters
+  // before"*. The kiosk is built into the wheel's deck (`stallPlacement.ts`),
+  // eight metres inside the plot from the doormat the wheel's spur stops at,
+  // so the edge between the wheel and its kiosk is drawn here, the way
+  // `ferrisWheel/approach.ts` lays it: off the doormat, round to the kiosk's
+  // side of the axis and straight up to her serving spot. Laid before the
+  // stalls' spurs, so the kiosk's finds its counter already on the paving;
+  // `pathGraph.ts`'s apron carries it the last metre to the deck.
+  for (const anchor of ANCHORS) {
+    if (anchor.id !== 'ferrisWheel') continue;
+    const [ex, ez] = anchor.entrance;
+    const name = `approach-${anchor.id}`;
+    edges.push({
+      from: anchor.id,
+      to: 'stall.spaceFerrisWheel',
+      paved: true,
+      route: {
+        name,
+        width: FERRIS_APPROACH_WIDTH,
+        closed: false,
+        points: commitRouteOffBridges(name, [[ex, ez], ...ferrisApproach(anchor.position, anchor.entrance).route], FERRIS_APPROACH_WIDTH),
+      },
+    });
   }
   // Every stall counter is a node too — the sky cruiser's booth sits in the
   // castle's west pocket, a 30 m walk from the nearest path before its spur

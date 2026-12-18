@@ -1,0 +1,64 @@
+# The Space Ferris Wheel's ticket kiosk — the authoring source.
+#
+# Run `pnpm run sculpt:ferris-kiosk`, never sculta by hand: the script puts the
+# kiosk's sizes in front of this file, read from
+# src/minigames/ferrisWheel/wheelPlan.ts (the one owner), so nothing here keeps
+# its own copy:
+#   W         width, across the window          D         depth, window to back
+#   PLINTH    plinth top (the kiosk's floor)    WALL_TOP  top of the walls
+#   SILL      window sill                       WIN_TOP   window head
+#   WIN_W     window width                      LEDGE     ledge, proud of the wall
+#   PROUD     plinth, proud of the deck's mouth  POST_R    corner post radius
+#
+# Sculta is Z-up and exports glTF as (x, z, -y): the window faces -y here, so
+# it faces +Z in the game, the asset contract's "forward". Origin at the middle
+# of the kiosk's foot. Shape only: no colour (src/art/models/ferrisKioskStyles.ts
+# owns every colour).
+
+T = 0.08                 # wall thickness
+EAVE = 0.15              # how far the roof overhangs the walls
+
+# The floor: a wooden plinth at the boarding deck's height, so the deck runs
+# into the kiosk. Its front is PROUD of the deck's mouth (the ledge's front is
+# flush with the mouth, LEDGE out from the wall), so the paving meets it with no
+# lawn between and none of its faces shares a plane with the deck's; sunk 15 cm,
+# so the grass never shows under it.
+ferris_kiosk_plinth = box(W + 0.1, D + LEDGE + PROUD, PLINTH + 0.15, at=(0, -(LEDGE + PROUD) / 2, 0), z0=-0.15) | bevel(top_rim, 0.03)
+
+# Cream walls, hollow, with an arched ticket window cut right through the front.
+_body = box(W, D, WALL_TOP - PLINTH + 0.02, z0=PLINTH - 0.02) | shell(T, open_top=true)
+_pane = box(WIN_W, 0.5, WIN_TOP - SILL - WIN_W / 2, at=(0, -D / 2, 0), z0=SILL)
+# The round head only: the circle's lower half would notch the wall under the sill.
+_arch = cyl(WIN_W / 2, 0.5, segs=24, axis=y, at=(0, -D / 2, WIN_TOP - WIN_W / 2)) | intersect(box(WIN_W, 0.6, WIN_W / 2, at=(0, -D / 2, 0), z0=WIN_TOP - WIN_W / 2))
+ferris_kiosk_walls = _body | cut(_pane) | cut(_arch)
+
+# Dark wooden panelling inside the back and side walls, so the window reads as
+# an opening with the keeper in it rather than as a line on a wall.
+_li = 0.004
+_lw = W - 2 * T - 2 * _li
+_ld = D - 2 * T - 2 * _li
+ferris_kiosk_lining = box(_lw, _ld, WALL_TOP - PLINTH - 0.04, z0=PLINTH) | shell(0.02, open_top=true) | cut(box(_lw + 0.1, 0.1, WALL_TOP, at=(0, -_ld / 2, 0), z0=PLINTH + 0.03))
+
+# The ticket ledge under the window, in the deck's wood: LEDGE proud of the
+# wall, and 2 cm in past its inside face. Its top stands 2 cm over the sill,
+# its ends 5 cm past the window's sides (clear of the side walls and their
+# outline shells), and it stops short of the panelling, so no face of it shares
+# a plane with the walls' or the lining's (`check:coplanar`).
+ferris_kiosk_ledge = box(WIN_W + 0.1, LEDGE + T + 0.02, 0.06, at=(0, -D / 2 - (LEDGE - T - 0.02) / 2, 0), z0=SILL - 0.04) | bevel(top_rim, 0.015)
+
+# Four stone-pink corner posts, the wheel's legs in miniature; the deck's
+# railing ends in the back one on its side.
+# Their feet go 4 cm deeper into the plinth than the walls', so the two
+# buried bottoms do not share a plane.
+ferris_kiosk_posts = union([cyl(POST_R, WALL_TOP - PLINTH + 0.08, segs=14, at=(sx * W / 2, sy * D / 2, 0), z0=PLINTH - 0.06) for (sx, sy) in [(-1, -1), (1, -1), (-1, 1), (1, 1)]])
+
+# A deep-pink eave band, the colour of the wheel's feet and braces, under a
+# lilac hip roof, the colour of its rails, hub and finial.
+_rw = W / 2 + EAVE
+_rd = D / 2 + EAVE
+ferris_kiosk_eave = box(2 * _rw, 2 * _rd, 0.14, z0=WALL_TOP) | bevel(top_rim, 0.02)
+ferris_kiosk_roof = loft([(WALL_TOP + 0.13, [(-_rw + 0.02, -_rd + 0.02), (_rw - 0.02, -_rd + 0.02), (_rw - 0.02, _rd - 0.02), (-_rw + 0.02, _rd - 0.02)]), (WALL_TOP + 0.58, [(-0.11, -0.11), (0.11, -0.11), (0.11, 0.11), (-0.11, 0.11)])])
+
+# A cream mast and a lilac ball on top: the wheel's own mast and finial, small.
+ferris_kiosk_mast = cyl(0.035, 0.42, segs=10, z0=WALL_TOP + 0.52)
+ferris_kiosk_finial = sphere(0.13, segs=18, rings=12, at=(0, 0, WALL_TOP + 1.01))

@@ -87,8 +87,8 @@ function* bodyPoints(x: number, z: number, yaw: number, box: BoothBox): Generato
  *
  * Total on purpose. Seven booths have a plot of their own and it is that
  * plot's doormat. The ferris kiosk has no plot — `ferrisKiosk()` places it
- * *by relation*, five metres to the side of the wheel's own entrance — so its
- * spur end is that entrance, which is a plot doormat too
+ * *by relation*, beside the wheel's deck on the near side of its entrance —
+ * so its spur end is that entrance, which is a plot doormat too
  * (`anchors.ts` builds `entrance` from a `placedEntry`'s `entranceX/entranceZ`,
  * and `paths.ts` paves to it). Same question, same kind of answer, asked of
  * the same owner that decided where the kiosk stands.

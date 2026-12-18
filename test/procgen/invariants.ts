@@ -50,6 +50,8 @@
  */
 import { describe, it, beforeAll, expect } from 'vitest';
 import { Box3, InstancedMesh, Matrix4, Mesh, Quaternion, Raycaster, Vector3, type Object3D } from 'three';
+// Data only, no imports: safe to import statically.
+import { FERRIS_DECK_MOUTH_X, FERRIS_DECK_RAIL_Z, FERRIS_KIOSK_WINDOW_WIDTH } from '../../src/minigames/ferrisWheel/wheelPlan.ts';
 import { WIDEST_FLOWER } from '../../src/world/flowerDimensions.ts';
 import { describeDetour, disproportionateDetours, sideOfRailway, straightLinePassesRide } from '../../src/world/pathDetour.ts';
 import { describeStrayJoin, spursOffTheDrawnCentreLine } from '../../src/world/spurJoins.ts';
@@ -14585,6 +14587,306 @@ const everyScatteredFeaturePlacesSomething: Invariant = (facts) => {
 };
 
 /**
+ * Every drawn vertex under `root`, in the world, instances included — an
+ * `InstancedMesh`'s copies each through their own instance matrix, the trap
+ * the castle clearance fell into when a vertex walk replaced `Box3`. Skips
+ * everything under `skip` (the ferris wheel's turning wheel, say).
+ */
+function eachDrawnVertex(root: Object3D, skip: Object3D | null, visit: (vertex: Vector3) => void): void {
+  const vertex = new Vector3();
+  const instance = new Matrix4();
+  root.traverse((object) => {
+    if (!(object instanceof Mesh)) return;
+    for (let up: Object3D | null = object; up; up = up.parent) if (up === skip) return;
+    const position = object.geometry.getAttribute('position');
+    const copies = object instanceof InstancedMesh ? object.count : 1;
+    for (let c = 0; c < copies; c += 1) {
+      if (object instanceof InstancedMesh) object.getMatrixAt(c, instance);
+      for (let v = 0; v < position.count; v += 1) {
+        vertex.fromBufferAttribute(position, v);
+        if (object instanceof InstancedMesh) vertex.applyMatrix4(instance);
+        visit(vertex.applyMatrix4(object.matrixWorld));
+      }
+    }
+  });
+}
+
+/** How near the kiosk's floor must come to the wheel's deck to be built onto it, in plan. */
+const KIOSK_MEETS_DECK = 0.15;
+/**
+ * How far the wheel may reach into the kiosk and still be "running into it":
+ * the knee brace on its side is drawn 4 cm into its back wall and the railing
+ * 2 cm into its back corner post (`wheelPlan.ts`), each with a 2 cm outline
+ * round it. A thin part (a post is 17 cm across) is shrunk by a quarter of its
+ * thickness instead.
+ */
+const KIOSK_BUILT_THROUGH = 0.07;
+/** Spacing of the lines laid across each face of the kiosk to find anything piercing it. */
+const KIOSK_FACE_STEP = 0.05;
+
+/**
+ * **The Space Ferris Wheel's ticket kiosk is built into the wheel: onto its
+ * deck, through nothing else of it, and not in the way up to it.**
+ *
+ * Jim, 16 Dec 2026: *"the entrance booth for the space ferris wheel should be
+ * right up next to it, not a few meters away"*; 17 Dec: *"build the booth into
+ * the model of the ferris wheel, looks like an afterthought now"*.
+ * `wheelPlan.ts` puts the kiosk on the corner of the boarding deck, at its
+ * mouth. This measures the park that was built, off the drawn wheel and the
+ * drawn kiosk, in the kiosk's own frame:
+ *
+ * 1. **It stands on the deck.** The deck as drawn (`ferris-deck`) comes within
+ *    {@link KIOSK_MEETS_DECK} of the kiosk's floor in plan. Further is a hut
+ *    stood beside the ride — the afterthought.
+ * 2. **Nothing else of the standing wheel is built through it.** Lines are
+ *    laid {@link KIOSK_FACE_STEP} apart across every face of every part of the
+ *    kiosk (plinth, walls, posts, ledge, eave, roof — each as its own box, shrunk
+ *    by {@link KIOSK_BUILT_THROUGH}, or a quarter of a thin part's thickness),
+ *    and none may meet the wheel: its legs,
+ *    braces, railings, feet, axle. Lines, not vertices — a leg is a cylinder
+ *    with vertices only at its two ends, and would pass straight through a
+ *    vertex test. Not the deck, which is its floor; not the turning wheel,
+ *    whose cars come down between the railings, inside them.
+ * 3. **The way up to the deck stays open.** The straight walk from the plot's
+ *    doormat to the deck's mouth keeps a {@link PLAYER_RADIUS} body clear of
+ *    the kiosk's body all the way.
+ * 4. **The path runs right up to it.** Jim, 17 Dec 2026: *"the path needs to
+ *    go right up to it, not stop a few meters before"*. On the drawn paving,
+ *    a line {@link FERRIS_PAVING_LINE} in front of the deck's mouth (which the
+ *    kiosk's ledge is flush with) is paved the whole width of the kiosk's
+ *    window and at least {@link FERRIS_MOUTH_PAVED} of the mouth between its
+ *    railings, and the kiosk's serving spot stands on paving.
+ *
+ * The deck gap, the lines cast, the walk's clearance and the paved widths go
+ * to stderr on every seed.
+ */
+/** How far in front of the deck's mouth the paving is looked for: one raster cell. */
+const FERRIS_PAVING_LINE = PAVING_CELL;
+/** How much of the deck's mouth, between its railings, the paving must meet. */
+const FERRIS_MOUTH_PAVED = 2;
+const theFerrisKioskIsBuiltIntoTheWheel: Invariant = (facts) => {
+  const wrong: string[] = [];
+  const kiosk = facts.stalls.find((stall) => stall.id === 'spaceFerrisWheel');
+  let root: Object3D = facts.world.anchorPlots.group;
+  while (root.parent) root = root.parent;
+  const wheel = root.getObjectByName('prop.ferrisWheel');
+  const anchor = wheel?.parent?.userData.anchor as { readonly entrance: readonly [number, number] } | undefined;
+  const drawn = kiosk?.group.getObjectByName('prop.ferrisKiosk');
+  const deck = wheel?.getObjectByName('ferris-deck');
+  if (!kiosk || !wheel || !anchor || !drawn || !deck) {
+    return [
+      `seed ${facts.seed}: ${!kiosk ? 'no ferris kiosk' : !wheel ? "no 'prop.ferrisWheel'" : !anchor ? "no anchor on the wheel's plot" : !drawn ? "no 'prop.ferrisKiosk' in the kiosk" : "no 'ferris-deck' on the wheel"} ` +
+        'in the built park, so nothing here was measured',
+    ];
+  }
+  root.updateMatrixWorld(true);
+  const local = new Vector3();
+
+  /** Each part of the kiosk as a box in its own frame, measured off its vertices. */
+  const parts = new Map<string, { min: Vector3; max: Vector3 }>();
+  for (const name of ['ferris_kiosk_plinth', 'ferris_kiosk_walls', 'ferris_kiosk_posts', 'ferris_kiosk_ledge', 'ferris_kiosk_eave', 'ferris_kiosk_roof']) {
+    const mesh = drawn.getObjectByName(name);
+    if (!mesh) {
+      wrong.push(`seed ${facts.seed}: the ferris kiosk has no '${name}', so it was not measured`);
+      continue;
+    }
+    // The four corner posts are one mesh. As one box, the air between them
+    // would count as kiosk too, and the knee brace running 4 cm into the back
+    // wall crosses that box's back face 1.5 cm out from the wall. So each post
+    // is a box of its own, by the corner it stands at.
+    const split = name === 'ferris_kiosk_posts';
+    eachDrawnVertex(mesh, null, (vertex) => {
+      drawn.worldToLocal(local.copy(vertex));
+      const key = split ? `${name} ${local.x < 0 ? '-x' : '+x'}${local.z < 0 ? '-z' : '+z'}` : name;
+      let box = parts.get(key);
+      if (!box) parts.set(key, (box = { min: new Vector3(Infinity, Infinity, Infinity), max: new Vector3(-Infinity, -Infinity, -Infinity) }));
+      box.min.min(local);
+      box.max.max(local);
+    });
+  }
+  const floor = parts.get('ferris_kiosk_plinth');
+  if (!floor) return wrong;
+
+  // --- 1. the deck, in plan, against the kiosk's floor --------------------
+  let deckGap = Infinity;
+  eachDrawnVertex(deck, null, (vertex) => {
+    drawn.worldToLocal(local.copy(vertex));
+    const dx = Math.max(floor.min.x - local.x, 0, local.x - floor.max.x);
+    const dz = Math.max(floor.min.z - local.z, 0, local.z - floor.max.z);
+    deckGap = Math.min(deckGap, Math.hypot(dx, dz));
+  });
+  if (!(deckGap <= KIOSK_MEETS_DECK)) {
+    wrong.push(
+      `seed ${facts.seed}: the ferris kiosk at (${kiosk.drawnX.toFixed(2)}, ${kiosk.drawnZ.toFixed(2)}) stands ` +
+        `${deckGap.toFixed(2)} m from the wheel's deck — more than ${KIOSK_MEETS_DECK} m, so it is beside the ride, not built onto it`,
+    );
+  }
+
+  // --- 2. nothing of the standing wheel through any part of it --------------
+  const turning = wheel.getObjectByName('wheel');
+  const targets: Object3D[] = [];
+  wheel.traverse((object) => {
+    if (!(object instanceof Mesh)) return;
+    for (let up: Object3D | null = object; up; up = up.parent) if (up === deck || up === turning) return;
+    targets.push(object);
+  });
+  const ray = new Raycaster();
+  const from = new Vector3();
+  const to = new Vector3();
+  let lines = 0;
+  const pierced: string[] = [];
+  for (const [name, box] of parts) {
+    // Shrunk by the allowance, but never by more than a quarter of a thin
+    // part's own thickness — the eave is 14 cm deep, and a shrink that
+    // collapsed it would leave it unmeasured.
+    const lo = box.min.clone();
+    const hi = box.max.clone();
+    for (const axis of ['x', 'y', 'z'] as const) {
+      const inset = Math.min(KIOSK_BUILT_THROUGH, (box.max[axis] - box.min[axis]) / 4);
+      lo[axis] += inset;
+      hi[axis] -= inset;
+    }
+    // Lines along each axis, across both faces that run along it.
+    for (const along of ['x', 'y', 'z'] as const) {
+      const [a, b] = (['x', 'y', 'z'] as const).filter((axis) => axis !== along) as ['x' | 'y' | 'z', 'x' | 'y' | 'z'];
+      for (const [across, fixed] of [[a, b], [b, a]] as const) {
+        for (const side of [lo[fixed], hi[fixed]]) {
+          const count = Math.max(1, Math.ceil((hi[across] - lo[across]) / KIOSK_FACE_STEP));
+          for (let k = 0; k <= count; k += 1) {
+            const at = lo[across] + ((hi[across] - lo[across]) * k) / count;
+            from.set(0, 0, 0);
+            from[along] = lo[along];
+            from[across] = at;
+            from[fixed] = side;
+            to.copy(from);
+            to[along] = hi[along];
+            drawn.localToWorld(from);
+            drawn.localToWorld(to);
+            const length = from.distanceTo(to);
+            ray.set(from, to.sub(from).normalize());
+            ray.far = length;
+            lines += 1;
+            const hit = ray.intersectObjects(targets, false)[0];
+            if (hit && pierced.length < 4) {
+              const what = hit.object.name || (hit.object as Mesh).geometry.type;
+              const inKiosk = drawn.worldToLocal(hit.point.clone());
+              pierced.push(
+                `'${what}' through its ${name.replace('ferris_kiosk_', '')}, at (${inKiosk.x.toFixed(2)}, ${inKiosk.y.toFixed(2)}, ${inKiosk.z.toFixed(2)}) in the kiosk's own frame`,
+              );
+            }
+          }
+        }
+      }
+    }
+  }
+  if (lines === 0) wrong.push(`seed ${facts.seed}: no line was laid across the ferris kiosk — clause 2 measured nothing`);
+  if (pierced.length > 0) {
+    wrong.push(`seed ${facts.seed}: the ferris wheel is built through its kiosk — ${pierced.join('; ')}`);
+  }
+
+  // --- 3. the doormat to the deck's mouth -----------------------------------
+  const quad = kiosk.footprint;
+  const wall = kiosk.box.wallHalfThickness;
+  /** Plan distance from (x, z) to the kiosk's body, walls included — negative inside. */
+  const toBody = (x: number, z: number): number => {
+    let best = Infinity;
+    let inside = true;
+    for (let i = 0; i < quad.length; i += 1) {
+      const [ax, az] = quad[i]!;
+      const [bx, bz] = quad[(i + 1) % quad.length]!;
+      const dx = bx - ax;
+      const dz = bz - az;
+      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+      best = Math.min(best, Math.hypot(x - (ax + t * dx), z - (az + t * dz)));
+      const towardsCentre = Math.sign(dx * (kiosk.drawnZ - az) - dz * (kiosk.drawnX - ax)) || 1;
+      if ((dx * (z - az) - dz * (x - ax)) * towardsCentre <= 0) inside = false;
+    }
+    return (inside ? -best : best) - wall;
+  };
+  const mouth = unplaceFromSphere(wheel.localToWorld(new Vector3(FERRIS_DECK_MOUTH_X, 0, 0)));
+  const [doorX, doorZ] = anchor.entrance;
+  const span = Math.hypot(mouth.x - doorX, mouth.z - doorZ);
+  const steps = Math.max(1, Math.ceil(span / (PLAYER_RADIUS / 2)));
+  let tightest = Infinity;
+  for (let i = 0; i <= steps; i += 1) {
+    const t = i / steps;
+    tightest = Math.min(tightest, toBody(doorX + (mouth.x - doorX) * t, doorZ + (mouth.z - doorZ) * t));
+  }
+  if (tightest < PLAYER_RADIUS) {
+    wrong.push(
+      `seed ${facts.seed}: the walk from the wheel's doormat to its deck passes ${tightest.toFixed(2)} m from the ` +
+        `ferris kiosk — less than her ${PLAYER_RADIUS} m radius, so the kiosk stands in the way up to the ride`,
+    );
+  }
+
+  // --- 4. the paving, right up to the deck and the kiosk --------------------
+  let pavedNote = 'paving not measured';
+  const layers = drawnPathLayers(facts);
+  if (typeof layers === 'string') {
+    wrong.push(`seed ${facts.seed}: ${layers}`);
+  } else {
+    const raster = rasterisePaving(layers, PAVING_CELL);
+    const pavedAt = (lx: number, lz: number): boolean => {
+      const at = unplaceFromSphere(wheel.localToWorld(new Vector3(lx, 0, lz)));
+      return isPaved(raster, cellOf(raster, at.x, at.z));
+    };
+    const kioskInWheel = wheel.worldToLocal(drawn.getWorldPosition(new Vector3()));
+    const lineX = FERRIS_DECK_MOUTH_X - FERRIS_PAVING_LINE;
+    const step = 0.05;
+    let windowPaved = 0;
+    let windowSampled = 0;
+    for (let lz = kioskInWheel.z - FERRIS_KIOSK_WINDOW_WIDTH / 2; lz <= kioskInWheel.z + FERRIS_KIOSK_WINDOW_WIDTH / 2 + 1e-9; lz += step) {
+      windowSampled += 1;
+      if (pavedAt(lineX, lz)) windowPaved += 1;
+    }
+    let mouthPaved = 0;
+    for (let lz = -FERRIS_DECK_RAIL_Z; lz < FERRIS_DECK_RAIL_Z - 1e-9; lz += step) if (pavedAt(lineX, lz + step / 2)) mouthPaved += step;
+    const servedOnPaving = isPaved(raster, cellOf(raster, kiosk.standX, kiosk.standZ));
+    /** The paved stretches across the line, in the wheel's own z — what the numbers above were read off. */
+    const pavedRuns = (x: number): string => {
+      const runs: string[] = [];
+      let from: number | null = null;
+      for (let lz = -4; lz <= 4 + 1e-9; lz += step) {
+        const paved = pavedAt(x, lz);
+        if (paved && from === null) from = lz;
+        if ((!paved || lz + step > 4 + 1e-9) && from !== null) {
+          runs.push(`${from.toFixed(2)}..${(paved ? lz : lz - step).toFixed(2)}`);
+          from = null;
+        }
+      }
+      return runs.join(', ') || 'none';
+    };
+    if (windowPaved < windowSampled) {
+      wrong.push(
+        `seed ${facts.seed}: only ${windowPaved} of ${windowSampled} points across the ferris kiosk's window, ` +
+          `${FERRIS_PAVING_LINE} m out from it, are paved — the path stops short of the kiosk`,
+      );
+    }
+    if (mouthPaved < FERRIS_MOUTH_PAVED) {
+      wrong.push(
+        `seed ${facts.seed}: the paving meets ${mouthPaved.toFixed(2)} m of the ferris deck's ${(2 * FERRIS_DECK_RAIL_Z).toFixed(1)} m mouth, ` +
+          `${FERRIS_PAVING_LINE} m out from it — less than ${FERRIS_MOUTH_PAVED} m, so the path stops short of the ride`,
+      );
+    }
+    if (!servedOnPaving) {
+      wrong.push(`seed ${facts.seed}: the ferris kiosk's serving spot (${kiosk.standX.toFixed(2)}, ${kiosk.standZ.toFixed(2)}) is not on the paving`);
+    }
+    pavedNote =
+      `paving ${FERRIS_PAVING_LINE} m out meets ${windowPaved}/${windowSampled} of the window, ` +
+      `${mouthPaved.toFixed(2)} m of the ${(2 * FERRIS_DECK_RAIL_Z).toFixed(1)} m mouth (paved across z ${pavedRuns(lineX)}, ` +
+      `kiosk at z ${kioskInWheel.z.toFixed(2)}; 1 m further out ${pavedRuns(lineX - 1)}); serving spot ${servedOnPaving ? 'on' : 'OFF'} the paving`;
+  }
+
+  process.stderr.write(
+    `theFerrisKioskIsBuiltIntoTheWheel: seed ${facts.seed} kiosk at (${kiosk.drawnX.toFixed(2)}, ${kiosk.drawnZ.toFixed(2)}), ` +
+      `served at (${kiosk.standX.toFixed(2)}, ${kiosk.standZ.toFixed(2)}); floor ${deckGap.toFixed(2)} m from the deck; ` +
+      `${lines} lines across ${parts.size} parts against ${targets.length} wheel meshes, ${pierced.length} pierced; ` +
+      `doormat-to-deck walk ${tightest.toFixed(2)} m clear of it; ${pavedNote}\n`,
+  );
+  return wrong;
+};
+
+/**
  * **Every stall is drawn, claimed and solid in the same place, and its counter
  * is still usable there.**
  *
@@ -15521,6 +15823,7 @@ const INVARIANTS: readonly (readonly [string, Invariant])[] = [
     'every stall is drawn, claimed and solid in the same place, and its counter still works',
     stallsAreDrawnClaimedAndSolidTogether,
   ],
+  ['the ferris kiosk is built onto the wheel\'s deck, through nothing else of it, with the path right up to both', theFerrisKioskIsBuiltIntoTheWheel],
   ['every castle corner turret is solid', castleTurretsAreSolid],
   ['every castle tower stands on its own up and meets the ground', castleTowersMeetTheGround],
   ["every thing big enough for Jim's 13 cm rule is warped, with edges short enough to bend", bigThingsAreWarpedOntoThePlanet],
