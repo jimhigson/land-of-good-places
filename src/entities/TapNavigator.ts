@@ -1,4 +1,4 @@
-import { Raycaster, Vector2, Vector3, type Object3D } from 'three';
+import { Raycaster, Vector2, Vector3, type Object3D, type Ray } from 'three';
 import type { FrameContext, GameSystem } from '../core/types';
 import type { InputSystem } from '../core/input';
 import type { TapPoint } from '../core/input/PointerControls';
@@ -279,6 +279,20 @@ export class TapNavigator implements GameSystem {
    * floor the router knows.
    */
   private readonly floors = (x: number, z: number, y: number): number => this.navGrid.floorBelow(x, z, y);
+  private readonly reachable = (x: number, y: number, z: number): boolean => {
+    const at = this.player.position;
+    return this.navGrid.canReach(at.x, at.z, at.y, x, z, y);
+  };
+
+  /**
+   * **Where a tap along `ray` lands**, written into `out`; false for none.
+   * The one owner of the question, for a tap and for an instrument asking
+   * what a tap would do: the floors of her route map, the visible ceiling,
+   * and a surface she cannot walk to looked through (`pickWalkable.ts`).
+   */
+  pick(ray: Ray, out: Vector3): boolean {
+    return pickWalkablePoint(ray, this.floors, this.visibleCeiling(), out, this.reachable);
+  }
   /**
    * The height above which surfaces are hidden from the player — the castle
    * cutaway's fact, `Infinity` everywhere everything is on show. The pick
@@ -312,6 +326,7 @@ export class TapNavigator implements GameSystem {
     this.camera = camera;
     this.input = input;
     this.navGrid = navGrid;
+    navGrid.reachAnchor = player.position;
     this.visibleCeiling = visibleCeiling;
     this.routes = routes;
   }
@@ -348,13 +363,7 @@ export class TapNavigator implements GameSystem {
     this.ndc.set(point.ndcX, point.ndcY);
     this.raycaster.setFromCamera(this.ndc, this.camera.camera);
 
-    const found = pickWalkablePoint(
-      this.raycaster.ray,
-      this.floors,
-      this.visibleCeiling(),
-      this.hit,
-    );
-    if (!found) return false;
+    if (!this.pick(this.raycaster.ray, this.hit)) return false;
     if (this.hit.distanceTo(this.player.position) > MAX_TARGET_DISTANCE) return false;
 
     // A tap that landed on a *thing* never reaches here: GAME_DESIGN.md's

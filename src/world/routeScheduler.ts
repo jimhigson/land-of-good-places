@@ -261,6 +261,12 @@ export class RouteScheduler {
       const waited = next.answeredOnFrame - next.askedOnFrame;
       if (waited > this.stats.worstFramesWaited) this.stats.worstFramesWaited = waited;
     }
+    // What the questions left: her tap's flood (`NavGrid.warmReach`), laid
+    // ahead of her next tap.
+    for (const entry of this.warmed) {
+      if (performance.now() >= deadline) break;
+      if (entry.ready) entry.grid.warmReach(deadline);
+    }
     this.spentMs += performance.now() - began;
   }
 

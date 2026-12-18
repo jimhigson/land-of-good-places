@@ -9,6 +9,13 @@ import { BUILDING_STEP_UP } from '../core/constants';
 export type FloorSampler = (x: number, z: number, y: number) => number;
 
 /**
+ * **Whether she can get to a picked surface** — `TapNavigator` hands in its
+ * route map's own answer (`NavGrid.canReach`, from where she stands). A
+ * surface it says no to is passed through, as a wall or a pane of glass is.
+ */
+export type ReachTest = (x: number, y: number, z: number) => boolean;
+
+/**
  * "Where would the character stand if I tapped here?"
  *
  * Instead of firing a three.js `Raycaster` at the drawn triangles (which would
@@ -30,6 +37,16 @@ export type FloorSampler = (x: number, z: number, y: number) => number;
  *   they cannot see. Which level the tap chose travels onward in the hit's
  *   own `y`; the router treats the same `x, z` on different levels as
  *   different destinations (`NavGrid`, Decision 11).
+ *
+ * - **A surface she cannot get to is looked through** when `reachable` is
+ *   given. A roof, a canopy or an awning has a top that faces up — a floor to
+ *   the sampler, and often one her body fits on — and it stands over the very
+ *   floor she is being asked to walk to: from the foot of the Sky Cruiser's
+ *   entry stairs on seed 5, the station's roofs covered 154 of the 238 points
+ *   of its entry deck on screen, and a tap on one walked her to the ground
+ *   under it. So the march carries on along the same ray to the first floor
+ *   she can walk to, and lands on the first surface it met only when there is
+ *   none.
  *
  * It used to test against the surface within a step of the *walker's feet*
  * instead, which read as level-aware and was the opposite: a tap on the
@@ -70,6 +87,7 @@ export function pickWalkablePoint(
   sample: FloorSampler,
   visibleCeiling: number,
   out: Vector3,
+  reachable: ReachTest | null = null,
 ): boolean {
   // `sample(x, z, r)` answers with the highest surface no more than a step
   // above `r`, so this reference makes it answer with the highest surface at
@@ -82,15 +100,34 @@ export function pickWalkablePoint(
   if (surfaceGap(ray, sample, reference, 0, out) <= 0) return false;
 
   let previous = 0;
+  // Above the surface under the ray — so the next crossing is a meeting with
+  // a floor, not the ray still inside the one it just met.
+  let above = true;
+  let first = false;
+  let firstX = 0;
+  let firstY = 0;
+  let firstZ = 0;
   for (let distance = COARSE_STEP; distance <= MAX_RAY_DISTANCE; distance += COARSE_STEP) {
-    if (surfaceGap(ray, sample, reference, distance, out) <= 0) {
+    const gap = surfaceGap(ray, sample, reference, distance, out);
+    if (gap > 0) {
+      above = true;
+    } else if (above) {
       refine(ray, sample, reference, previous, distance, out);
-      return true;
+      if (!reachable || reachable(out.x, out.y, out.z)) return true;
+      if (!first) {
+        first = true;
+        firstX = out.x;
+        firstY = out.y;
+        firstZ = out.z;
+      }
+      above = false;
     }
     previous = distance;
   }
 
-  return false;
+  if (!first) return false;
+  out.set(firstX, firstY, firstZ);
+  return true;
 }
 
 /**
