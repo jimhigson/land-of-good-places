@@ -420,3 +420,11 @@ Seed 5 only, no re-solve unless a sign forces one; 7843 link at the entry stair 
   floor for pickWalkablePoint via navGrid.floorBelow); a roof tap walks her to the ground under it
   (local 2.15,3.71), not up. Not fixed (tap-to-walk is #944's).
 - Chain re-running on the merged head: scratchpad/cruiser-checks/summary.txt.
+- Chain on merged head 3375817d5: all green except collider-fit (the same 3 known non-cruiser
+  reds: stall awning seed 5 (-73.4,32.2), train engine top, railway-bridge baseline loose) and
+  boot-chunk (5308 KB > 5120: the station .glb base64 ~257 KB in the boot set, new on this branch).
+- 23c7c8f2d: station model is now a chunkPart (src/world/coaster/cruiserStationModel.ts), loaded
+  in main.ts loadGame() with the car; eagerInteriors provides it; check-boot-chunk LAZY_MODULES
+  lists it. boot-chunk ok: 5050 KB, 17 chunkParts matched. Re-run of cars/exits/clearance/
+  typecheck:test/vitest seed 5/tap test: scratchpad/cruiser-checks2/summary.txt.
+- Side-found: #945 (boot-chunk regex skips the car's double-quoted chunkPart name). Not worked on.
