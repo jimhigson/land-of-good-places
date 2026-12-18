@@ -44,6 +44,7 @@ export class StationFrame {
 
   /** Where a point authored in the flat placement is drawn. */
   drawn(flat: { readonly x: number; readonly y: number; readonly z: number }, into: Vector3): Vector3 {
+    // flat-ok: an offset in the station's own flat frame, which warpToSphere then bends onto the planet
     this.scratch.set(flat.x - this.origin.x, flat.y - this.origin.y, flat.z - this.origin.z);
     warpToSphere(this.scratch, into);
     return into.applyQuaternion(this.tilt).add(this.origin);
@@ -51,6 +52,7 @@ export class StationFrame {
 
   /** The flat placement's point that is drawn at `drawn` — the exact inverse of {@link drawn}. */
   flat(drawn: { readonly x: number; readonly y: number; readonly z: number }, into: Vector3): Vector3 {
+    // flat-ok: the drawn offset from the origin, untilted and unwarped on the next line
     this.scratch.set(drawn.x - this.origin.x, drawn.y - this.origin.y, drawn.z - this.origin.z).applyQuaternion(this.untilt);
     return unwarpFromSphere(this.scratch, into).add(this.origin);
   }

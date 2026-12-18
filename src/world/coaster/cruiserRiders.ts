@@ -467,6 +467,7 @@ export class CruiserRiders implements CruiserService {
   /** Her feet where she stands, and her height eased onto the floor there — a tread's rise taken as a step, not a snap. */
   private ground(rider: Rider, dt: number): Vector3 {
     const here = this.deck.floorAt(rider.at.x, rider.at.z, this.here);
+    // flat-ok: one column: her eased height against the floor under her own feet
     rider.y += (here.y - rider.y) * Math.min(1, dt * 14);
     return here;
   }
@@ -525,6 +526,7 @@ export class CruiserRiders implements CruiserService {
     // round. Her body is pushed aside by the child's, as in any crowd. On the
     // stairs a child never does: it goes back down to let her by (`GIVE_WAY`).
     const her = this.deck.herFeet();
+    // flat-ok: a same-deck test between two people a step apart; the planet leans that by a few cm, against 1.3 m of slack and a 1.5 m storey
     if (!rider.pastHer && her && Math.abs(her.y - rider.y) < 1.3 && nearer(this.deck.toStation(her), ME_AND_HER)) return 'her';
     if (!deckToo) return null;
     // Another child she waits for — unless the two are each waiting for the
@@ -546,6 +548,7 @@ export class CruiserRiders implements CruiserService {
     const s = smoothstep(0, 1, u);
     const x = rider.from.x + (rider.to.x - rider.from.x) * s;
     const z = rider.from.z + (rider.to.z - rider.from.z) * s;
+    // flat-ok: a straight lerp between two world points, not a height
     const y = rider.from.y + (rider.to.y - rider.from.y) * s + Math.sin(Math.PI * u) * HOP_LIFT;
     rider.facing = Math.atan2(rider.to.x - rider.from.x, rider.to.z - rider.from.z);
     rider.character.setScriptedPose(x, y, z, rider.facing, 0);

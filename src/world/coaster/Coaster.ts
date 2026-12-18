@@ -750,6 +750,7 @@ export class Coaster implements GameSystem {
     if (!station) return [];
     const boxes = STATION_SIDES.map((side) => new Box3().setFromObject(station.roofs[side]));
     const both = boxes[0]!.clone().union(boxes[1]!);
+    // flat-ok: a fade capsule that only has to enclose both roofs; the world box over a leaning roof errs larger, the safe side
     const bottom = both.min.y - STATION_ROOF_CLEARANCE;
     return STATION_SIDES.map((side, i) => {
       const roof = station.roofs[side];
@@ -758,8 +759,9 @@ export class Coaster implements GameSystem {
       return {
         x: (both.min.x + both.max.x) / 2,
         z: (both.min.z + both.max.z) / 2,
+        // flat-ok: the same enclosing capsule, its top over both roofs' world box
         centreY: (bottom + both.max.y) / 2,
-        halfHeight: (both.max.y - bottom) / 2,
+        halfHeight: (both.max.y - bottom) / 2, // flat-ok: the same capsule
         radius: Math.hypot(both.max.x - both.min.x, both.max.z - both.min.z) / 2,
         setFade: (alpha: number) => glass.set(alpha),
         hides: (camera: Vector3) => this.herOnPlatform(side) || this.overTheOffer(box, camera),

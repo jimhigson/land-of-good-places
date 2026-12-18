@@ -204,6 +204,7 @@ function stairRamps(physics: Physics, root: Group, stairs: Mesh, deckNoseZ: numb
   root.updateMatrixWorld(true);
   const bent = isBentOntoSphere(stairs.geometry);
   stairs.geometry.computeBoundingBox();
+  // flat-ok: the stairs' own object-local geometry box, only a fallback floor for the collider's open underside
   const bottom = stairs.geometry.boundingBox!.min.y;
   const at = (x: number, y: number, z: number): StairPoint => {
     const local = new Vector3(sign * x, y, z);
