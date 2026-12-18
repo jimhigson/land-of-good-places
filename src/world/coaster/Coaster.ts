@@ -7,6 +7,7 @@ import {
   Matrix4,
   Mesh,
   Quaternion,
+  Ray,
   Vector3,
 } from 'three';
 import { CoasterRoute, checkCoasterClearances } from './route';
@@ -194,6 +195,8 @@ const ON_THE_DECK_BELOW = 0.4;
 const OFFER_REACH = 4.2;
 /** How near the car a tap must land to pick it, metres — about its length. */
 const OFFER_PICK_RADIUS = 2.4;
+/** Where in the car offered to her a roof must not hide, over its rail: its tub. */
+const OFFER_SEEN_AT = 0.6;
 /**
  * Who is in a seat. `'claimed'`: a child on the deck was given it and is on
  * her way to it; `'aboard'`: she is in it; `'off'`: the car has come home and
@@ -298,6 +301,7 @@ export class Coaster implements GameSystem {
   private readonly offerAt = new Vector3();
   private readonly offerReach = new Vector3();
   private readonly offerStand = new Vector3();
+  private readonly offerRay = new Ray();
   /** The crowd's children on the ride, from the foot of its stairs back to it — null with no station. */
   private riders: CruiserRiders | null = null;
   /** Where the ride's eye sits in a seat, for moving it to whichever car she boards. */
@@ -722,29 +726,48 @@ export class Coaster implements GameSystem {
    * area for the sky ride, make the roof (only) transparent"*. Registered by
    * `Game` with the buildings that fade; empty with no station.
    *
-   * The capsule is the roof and the platform under it, wide enough to hold
-   * her anywhere on it, so `FoliageFade`'s sightline test always passes there;
-   * whether to fade is hers to answer — is she on that platform.
+   * And while a car is offered to her ({@link offeredCar}), the roof that
+   * stands between the camera and that car fades too — on half the parks the
+   * camera looks at the track over the other platform's roof, and the car she
+   * is choosing, with its rainbow, would be under it.
+   *
+   * Each capsule is both roofs and the platforms under them, wide enough to
+   * hold her anywhere on either, so `FoliageFade`'s sightline test always
+   * passes there; whether to fade is the roof's to answer — is she on its
+   * platform, or is it over the car offered to her.
    */
   roofOccluders(): SightlineOccluder[] {
     const station = this.station;
     if (!station) return [];
-    return STATION_SIDES.map((side) => {
+    const boxes = STATION_SIDES.map((side) => new Box3().setFromObject(station.roofs[side]));
+    const both = boxes[0]!.clone().union(boxes[1]!);
+    const bottom = both.min.y - STATION_ROOF_CLEARANCE;
+    return STATION_SIDES.map((side, i) => {
       const roof = station.roofs[side];
-      const box = new Box3().setFromObject(roof);
-      const bottom = box.min.y - STATION_ROOF_CLEARANCE;
+      const box = boxes[i]!;
       const glass = new GlassFade(roof);
       return {
-        x: (box.min.x + box.max.x) / 2,
-        z: (box.min.z + box.max.z) / 2,
-        centreY: (bottom + box.max.y) / 2,
-        halfHeight: (box.max.y - bottom) / 2,
-        radius: Math.hypot(box.max.x - box.min.x, box.max.z - box.min.z) / 2,
+        x: (both.min.x + both.max.x) / 2,
+        z: (both.min.z + both.max.z) / 2,
+        centreY: (bottom + both.max.y) / 2,
+        halfHeight: (both.max.y - bottom) / 2,
+        radius: Math.hypot(both.max.x - both.min.x, both.max.z - both.min.z) / 2,
         setFade: (alpha: number) => glass.set(alpha),
-        hides: () => this.herOnPlatform(side),
+        hides: (camera: Vector3) => this.herOnPlatform(side) || this.overTheOffer(box, camera),
         root: roof,
       };
     });
+  }
+
+  /** Does this box stand between the camera and the car offered to her? */
+  private overTheOffer(box: Box3, camera: Vector3): boolean {
+    const car = this.offeredCar();
+    if (!car) return false;
+    const at = car.body.getWorldPosition(this.offerAt);
+    at.y += OFFER_SEEN_AT;
+    const reach = at.distanceTo(camera);
+    const hit = this.offerRay.set(at, this.offerReach.subVectors(camera, at).normalize()).intersectBox(box, this.offerStand);
+    return hit !== null && hit.distanceTo(at) < reach;
   }
 
   /** **The cars' door on the exit platform, as drawn** — where she is put down off a ride — or null with no station. */
