@@ -118,6 +118,8 @@ spaces.push({
     ...world.building.doorBands(),
     ...(reptileEntryBand ? [reptileEntryBand] : []),
     ...(libraryEntryBand ? [libraryEntryBand] : []),
+    // The Spooky House's door: walking into it takes her in (MiniGameStalls).
+    ...world.stalls.doorBands(),
   ],
 });
 

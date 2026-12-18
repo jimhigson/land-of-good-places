@@ -1022,7 +1022,11 @@ export const DOOR_APRON_OWNER_BASE = -100_000;
 function doorAprons(): (RouteDefinition & { readonly walkable: boolean; readonly front: readonly [number, number] })[] {
   const aprons: (RouteDefinition & { readonly walkable: boolean; readonly front: readonly [number, number] })[] = [];
   for (const node of PATH_GRAPH.nodes) {
-    if (node.kind !== 'anchor') continue;
+    // A stall too, when it is a building with a door of its own: the Spooky
+    // House's doormat stands clear of its walls, and without this its path
+    // stopped ~2 m of lawn short of the drawn door. Any other stall has no
+    // `door` in the manifest, so `doorApronOf` answers null for it.
+    if (node.kind !== 'anchor' && node.kind !== 'stall') continue;
     const entry = PARK_LAYOUT.entries.get(node.id);
     if (!entry) continue;
     if (node.id === 'ferrisWheel') {

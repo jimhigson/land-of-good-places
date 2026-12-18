@@ -14887,6 +14887,68 @@ const theFerrisKioskIsBuiltIntoTheWheel: Invariant = (facts) => {
 };
 
 /**
+ * **Every booth fits the plot the layout made room for.** Measured on the
+ * built park: each booth's drawing (its solid meshes, outlines aside), in the
+ * booth's own frame so the planet's lean cannot stretch it, reaches no further
+ * from its middle than the `boundingRadius` of the plot the layout placed it
+ * on (`stall.<id>`).
+ *
+ * The rule the Spooky House's rebuild (Jim, 16 Dec 2026: *"model in blender
+ * please"*) has to answer to: it became a 7 × 6 m house reaching 5.2 m from
+ * its middle, where the booth it replaced had a 3.4 m plot. The park makes
+ * room by solving the layout with the house's own plot, and backtracking
+ * where that refuses — never by drawing a house over a stall's plot, which a
+ * park solved before the change, or a booth drawn larger than its manifest
+ * entry, would be. The ferris kiosk has no plot of its own (it is placed by
+ * relation to the wheel), so it is named as unmeasured on every run.
+ */
+const boothsFitTheirPlots: Invariant = (facts) => {
+  const wrong: string[] = [];
+  const unplotted: string[] = [];
+  let worst = { id: '', reach: 0, plot: 0 };
+  const toLocal = new Matrix4();
+  const point = new Vector3();
+  for (const stall of facts.stalls) {
+    const plot = facts.plots.find((candidate) => candidate.id === `stall.${stall.id}`);
+    if (!plot) {
+      unplotted.push(stall.id);
+      continue;
+    }
+    stall.group.updateMatrixWorld(true);
+    const groupInverse = new Matrix4().copy(stall.group.matrixWorld).invert();
+    let reach = 0;
+    stall.group.traverse((object) => {
+      if (!(object instanceof Mesh) || !object.castShadow || isOutlineMesh(object)) return;
+      const position = object.geometry.getAttribute('position');
+      if (!position) return;
+      toLocal.multiplyMatrices(groupInverse, object.matrixWorld);
+      for (let i = 0; i < position.count; i += 1) {
+        point.fromBufferAttribute(position, i).applyMatrix4(toLocal);
+        reach = Math.max(reach, Math.hypot(point.x, point.z));
+      }
+    });
+    if (reach === 0) {
+      wrong.push(`seed ${facts.seed}: the '${stall.id}' booth has no solid drawn mesh to measure — nothing was measured`);
+      continue;
+    }
+    if (reach / plot.boundingRadius > worst.reach / (worst.plot || 1)) worst = { id: stall.id, reach, plot: plot.boundingRadius };
+    if (reach > plot.boundingRadius + 1e-3) {
+      wrong.push(
+        `seed ${facts.seed}: the '${stall.id}' booth is drawn reaching ${reach.toFixed(3)} m from its middle, ` +
+          `and the layout made room for ${plot.boundingRadius.toFixed(3)} m (plot '${plot.id}') — it stands over ` +
+          'ground the park gave to something else',
+      );
+    }
+  }
+  process.stderr.write(
+    `  boothsFitTheirPlots seed ${facts.seed}: ${facts.stalls.length - unplotted.length} booths measured against ` +
+      `their plots; closest fit '${worst.id}' ${worst.reach.toFixed(3)} of ${worst.plot.toFixed(3)} m; ` +
+      `no plot of their own, so unmeasured: ${unplotted.join(', ') || 'none'}\n`,
+  );
+  return wrong;
+};
+
+/**
  * **Every stall is drawn, claimed and solid in the same place, and its counter
  * is still usable there.**
  *
@@ -15824,6 +15886,7 @@ const INVARIANTS: readonly (readonly [string, Invariant])[] = [
     stallsAreDrawnClaimedAndSolidTogether,
   ],
   ['the ferris kiosk is built onto the wheel\'s deck, through nothing else of it, with the path right up to both', theFerrisKioskIsBuiltIntoTheWheel],
+  ['every booth fits the plot the layout made room for', boothsFitTheirPlots],
   ['every castle corner turret is solid', castleTurretsAreSolid],
   ['every castle tower stands on its own up and meets the ground', castleTowersMeetTheGround],
   ["every thing big enough for Jim's 13 cm rule is warped, with edges short enough to bend", bigThingsAreWarpedOntoThePlanet],

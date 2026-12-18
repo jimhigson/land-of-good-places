@@ -189,6 +189,7 @@ question asked is whether the bytes still match.
 | `cruiserCar.glb` | `node … scripts/build-cruiser-car.mts` (Sculta, not Blender) | 78 KB | the Sky Cruiser's car (#49) — 4 nodes, 3 274 triangles |
 | `railwayTrack.glb` | `node … scripts/build-railway-track.mts` (Sculta) | 11 KB (packed 5.6 KB) | the park railway's track pieces (#51): rail head and foot, a length of the stone bed, a sleeper, a stone — 5 nodes, 116 triangles |
 | `railRaceStation.glb` | `pnpm run blend:rail-race-station` | 143 KB | the Rail Race station: five back-and-forth flights up a tower, a bridge over the boundary wall, the platform at the park's edge; a node per flight, landing and level of railings, so each can fade and be solid on its own; each flight one solid, treads on top and a smooth soffit under — 22 nodes, 2 844 triangles |
+| `spookyHouse.glb` | `pnpm run blend:spooky-house` | 175 KB | the Spooky House's outside, a purple haunted house after its map icon — 12 nodes, 5 024 triangles |
 
 **Two shapes of kit, and the difference matters.** Some are *models* a placer
 puts down whole (the castle's furniture, the hotel's fittings); some are **kits
@@ -1242,3 +1243,35 @@ closed: riders hop over them, a cartoon hop.
   stood on the planet (`standOnSphere`), so the collider is the drawn mesh;
   the stairs are climbed as ramps, the gate's leaves are moving solids.
 
+
+### 53 — The Spooky House (`src/art/models/spookyHouse.ts`)
+
+Jim, 16 December 2026: *"the spooky house should look like it looks on the
+map, currently it looks again like a stall, nothing like what it is - model in
+blender please"*. The reference is the map's own drawing (`drawSpookyHouse`,
+`src/ui/parkMapArt.ts`): a purple two-storey house, 7 × 6 m, its steep roof
+gabled to the front (ridge 10 m), warm yellow windows on every side and a
+round one in each gable, crooked shutters, a boarded brown door under a little
+pointed hood, scalloped bargeboards, a leaning chimney, and the map's white
+ghost floating by the door.
+
+`art/blend/spooky_house_build.py` → `spooky_house.blend` →
+`spooky_house_export.py` → `src/art/assets/spookyHouse.glb` →
+`scripts/pack-spooky-house-asset.mts` → `spookyHouseGlb.ts`.
+`pnpm run blend:spooky-house` runs all three. Budget 200 KB.
+
+- **One owner for the shared numbers**: `src/world/spookyHouse/dimensions.ts`,
+  a leaf of literals the build reads with `ts_const` and asserts against the
+  emitted vertices (plan reach 5.15 of 5.2 m; at child height inside the walls
+  plus 0.3 m; ridge; the ghost floats from 2.64 m, over her head, and 2.09 m
+  beside the door's axis, clear of its paving; nothing else reaches past the
+  porch, `SPOOKY_HOUSE_PORCH_FRONT`, which the door is paved to). The game
+  derives the house's ground claim (`boothFootprint.ts`), its plot, its doormat
+  and its stand point (`spookyHouse/layout.ts`, `parkManifest.ts`,
+  `stallPlacement.ts`) from the same numbers; the doormat and the stand are one.
+- **Colours**: `art/models/spookyHouse.ts`, one row per node; shape-only
+  `.glb`, no UVs. New `PALETTE.spookyPurple*` and `spookyWindow`.
+- **Solid as drawn**: the door is a box; walls, window trim, roof, roof trim,
+  hood, chimney and ghost are hulls, all owned by `'booth'` (`minigames/stalls.ts`).
+- Only the outside changed: it is still the `spookyHouse` stall, and pressing
+  at its door drops the curtain on the same mini-game.

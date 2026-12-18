@@ -9,6 +9,12 @@ import {
 } from './reptileHouse/layout';
 import { LIBRARY_BOUNDING_RADIUS, LIBRARY_FOOTPRINT_RADIUS, LIBRARY_STEPS_FRONT_Z } from './library/layout';
 import { ARCADE_BOUNDING_RADIUS, ARCADE_FOOTPRINT_RADIUS } from './arcade/dimensions';
+import {
+  SPOOKY_HOUSE_BOUNDING_RADIUS,
+  SPOOKY_HOUSE_DOOR_REACH,
+  SPOOKY_HOUSE_FOOTPRINT_RADIUS,
+} from './spookyHouse/layout';
+import { SPOOKY_HOUSE_PORCH_FRONT } from './spookyHouse/dimensions';
 import { ARCADE_DOOR_LEAVES_Z, ARCADE_FRAME_FRONT_Z } from './arcade/layout';
 import {
   RAIL_RACE_STATION_PLOT_ID,
@@ -124,6 +130,7 @@ export const PARK_SEED = generationSeed(PARK_SEED_ASKED, PARK_RESTART);
  *
  * 8: the Sky Cruiser's raised station has a plot of its own, the track's stop
  * derived from it, and no Sky Cruiser booth — its prompt is on the station's deck.
+ * The Spooky House's plot grew to the whole house, with a door of its own.
  */
 export const LAYOUT_VERSION = 8;
 
@@ -454,12 +461,23 @@ const AUTHORED_MANIFEST: readonly ManifestEntry[] = [
   // No booth (Jim, 17 Dec 2026: "just walking up the steps and onto the
   // platform should provide a 'ride it' option"): she climbs the station and
   // the ride prompt is on its platform (`RailRace.interactZones`).
+  //
+  // The Spooky House is a whole house, not a booth (Jim, 16 Dec 2026: *"the
+  // spooky house should look like it looks on the map"*): a two-storey haunted
+  // house modelled in Blender, its sizes its own (`spookyHouse/layout.ts`). The
+  // plot is the circle holding it at child height at any camera-facing turn;
+  // the doormat is where she stands to go in, and the paving runs on across
+  // the lawn, in under the porch's hood and on under the door — lawn she
+  // walks, so `apronWalked`. Paved to the porch's front, not the walls', so
+  // the hood and the front eaves she walks under lie over the door's own
+  // allowance (`pathGraph.ts`'s `doorAprons`).
   {
     id: 'stall.spookyHouse',
     cameraFacing: true,
-    footprint: { kind: 'circle', radius: 2.6 },
-    boundingRadius: 3.4,
+    footprint: { kind: 'circle', radius: SPOOKY_HOUSE_FOOTPRINT_RADIUS },
+    boundingRadius: SPOOKY_HOUSE_BOUNDING_RADIUS,
     band: { min: 13, max: 60 },
+    door: { reach: SPOOKY_HOUSE_DOOR_REACH, pavedTo: SPOOKY_HOUSE_PORCH_FRONT, apronWalked: true },
   },
   {
     id: 'stall.waterFight',
