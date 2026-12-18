@@ -947,6 +947,22 @@ export class ParadeMember {
     return this.placedYet;
   }
 
+  /**
+   * **Out of her backpack behind the line ahead of it, never in front**:
+   * written by `Parade` each frame it waits — her plan position, and how far
+   * from her the furthest of her line already out stands. A spot nearer her
+   * than that is in the way of a companion still catching up with her, and
+   * it stays in the backpack and asks again ({@link ROOM_ASK_SECONDS}).
+   *
+   * Its place is walked out by then, but with no room at the place itself
+   * `putDownIfRoom` gives the nearest spot that has room, and on a trail
+   * folded back on itself that was ahead of her companion: off a hotel bed,
+   * the second pet popped out 0.48 m from its place, square in the
+   * companion's way, and held it up 0.35 s while she walked away
+   * (check:exits, her companion 4.15 m from her against 4).
+   */
+  readonly popBehind = { x: 0, z: 0, distance: 0 };
+
   /** In her backpack for want of room in her line (see {@link waitingForRoom}): no body, not drawn. */
   get waiting(): boolean {
     return this.waitingForRoom;
@@ -1211,7 +1227,8 @@ export class ParadeMember {
       const body = this.body!;
       body.setEnabled(true);
       const spot = body.putDownIfRoom(this.target.x, this.target.y, this.target.z);
-      if (!spot || this.offLimitsAt(spot)) {
+      const behind = this.popBehind;
+      if (!spot || this.offLimitsAt(spot) || Math.hypot(spot.x - behind.x, spot.z - behind.z) < behind.distance) {
         body.setEnabled(false);
         return;
       }
