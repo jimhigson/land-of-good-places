@@ -354,3 +354,17 @@ outside the prompt's reach, so the walked press never landed.
   (the pier on an arch-less walk-past ring); the layout's `validate` asks it
   of every candidate station plot, so "track runs N m over the top landing"
   no longer costs a restart. Solve-rate seeds 0-3 before/after: see below.
+- Solve-rate, seeds 0-3, `build:parks --force`, 4 lanes, 20 min cap
+  (scratchpad `rrs-solve-capped.mjs`, logs `solve-before.log`, `solve-after.log`):
+  - before (5bf582146): seed 0 none in r0-7, seed 1 none in r0-5, seed 2 none
+    in r0-8, seed 3 accepted r0. The junction refusal led 16 of 20 build
+    rejections and was listed in 17.
+  - after (45adaeab9): seed 0 accepted r3, seed 1 none in r0-4, seed 2 none in
+    r0-5, seed 3 none in r0-5. The junction refusal: in 0 rejections. Now
+    leading: railRaceBars "no lane rotation leaves every duck bar a legal
+    slot" and "platform meets the track N m past the arch … among the duck
+    bars", the train route, and "entry railRaceStation drew no legal candidate"
+    (108 of 180 mid-band sites round seed 0's edge fail the junction).
+  - So 1 of 4 within the cap either way; the refusal is gone, the solve-rate
+    is not better on this sample. Seed 0's r3 park is `seed0-after-r3.json`
+    in the scratchpad, NOT installed (parks/0.json stays restart 14).
