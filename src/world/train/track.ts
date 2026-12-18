@@ -19,6 +19,7 @@ import { base64ToArrayBuffer, readGlbParts } from '../../art/style/glb';
 import { RAILWAY_TRACK_GLB_BASE64 } from '../../art/assets/railwayTrackGlb';
 import { DEFAULT_TILE_SIZE_M } from '../../core/tiledInstances';
 import { rideFrame } from '../rail/sweptRail';
+import { markBentOntoSphere } from '../geo/warp';
 import { liftFromGround } from '../terrain';
 import type { TrainRoute } from './route';
 import {
@@ -365,6 +366,13 @@ export function buildTrack(route: TrainRoute): Track {
     // Its sides are laid on the ground and its top in the track's frame, so its
     // faces are not the piece's own any more: each is shaded flat as it now lies.
     bedGeometry.computeVertexNormals();
+    // **Bent onto the planet**, as the castle is: its collider is this drawing,
+    // and check:collider-fit's world-vertical slices cannot read a strip that
+    // leans with the ground — out at 94 m (seed 0, (-55.9, 74.4)), 25 degrees
+    // over, it read the rail heads 0.095 m over the bed along her up as 0.105 m
+    // straight down, and called it the bed's top off its drawing. That check
+    // names it among the kinds it leaves out, on every run.
+    markBentOntoSphere(bedGeometry);
     const bed = new Mesh(bedGeometry, bedMaterial);
     bed.name = 'track-ballast';
     bed.receiveShadow = true;
