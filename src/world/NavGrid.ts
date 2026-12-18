@@ -53,7 +53,10 @@ import type { RouteRequest } from './routeScheduler';
  *   feet and her crown — tried at the centre, then a 3 by 3 grid of samples,
  *   then (between two solids) a finer one, and the node stands at the first
  *   point that fits. A stair landing's turn can leave her middle a band
- *   narrower than a cell; read at centres alone, it was a wall. Lower
+ *   narrower than a cell; read at centres alone, it was a wall. A step or a
+ *   straightened chord through such a cell is walked against the world, a
+ *   point at a time, since its centre says nothing about where the solid
+ *   that shuts the rest of it stands. Lower
  *   than a step is something she steps up onto, as the character controller
  *   does (`physics/CharacterBody.ts`) — when it has a top to step onto: a
  *   solid with no floor on it at all (a lamp's crystal point) is in her way
@@ -2464,18 +2467,29 @@ export class NavGrid {
     let clear = true;
     for (let i = 1; i < pieces && clear; i += 1) {
       const t = i / pieces;
-      const x = ax + (bx - ax) * t;
-      const z = az + (bz - az) * t;
-      const y = ay + (by - ay) * t;
-      for (const p of near) {
-        if (pieceDistance(shapes, p, x, z, y, 0, this.body) <= radius) {
-          clear = false;
-          break;
-        }
-      }
+      clear = this.fitsAmong(near, shapes, ax + (bx - ax) * t, az + (bz - az) * t, ay + (by - ay) * t);
     }
     this.squeezes.set(key, clear);
     return clear;
+  }
+
+  /** Does her body, standing at `(x, y, z)`, keep clear of every piece of `near`? The walk test {@link stepClear} and {@link lineCost} share. */
+  private fitsAmong(near: readonly number[], shapes: RouteShapes, x: number, z: number, y: number): boolean {
+    const radius = this.body.radius;
+    for (const p of near) {
+      if (pieceDistance(shapes, p, x, z, y, 0, this.body) <= radius) return false;
+    }
+    return true;
+  }
+
+  /** {@link fitsAmong} for one point, gathering the pieces round it. */
+  private fitsAt(x: number, z: number, y: number): boolean {
+    const shapes = RouteShapes.of(this.physics);
+    const reach = this.body.radius;
+    const near = _near;
+    near.length = 0;
+    shapes.forEachPiece(x - reach, z - reach, x + reach, z + reach, (p) => near.push(p));
+    return this.fitsAmong(near, shapes, x, z, y);
   }
 
   /** Is there any step out of `node` at all? */
@@ -2860,14 +2874,13 @@ export class NavGrid {
     if (startCell < 0 || this.blocked[startCell] === 1) {
       return -1;
     }
-    // A cell her body fits only part of is never part of a chord, at either
-    // end or between: its stand point is reached by the lattice step that
-    // {@link stepClear} measured, and a chord from it could leave through the
-    // solid that shuts the rest of the cell (the rail's end on a stair
-    // landing, a thin wall the cell straddles).
-    const startNode = this.nodeNearest(startCell, aHeight);
-    if (startNode >= 0 && this.nodeSample[startNode] !== 0) return -1;
-
+    // A cell her body fits only part of is crossed only where her body fits:
+    // every sample of the chord that falls in one is walked against the world
+    // ({@link fitsAt}), as {@link stepClear} walks a lattice step. Its centre
+    // says nothing — the solid that shuts the rest of the cell (the rail's end
+    // on a stair landing, a thin wall the cell straddles) may stand anywhere in
+    // it. Half a cell apart, two samples her body fits at cannot have a solid
+    // between them that she would not touch at one of them.
     // Sampled every half cell: a chord can clip the corner of a blocked
     // cell between two lattice centres, and half a cell catches it.
     const distance = Math.hypot(bx - ax, bz - az);
@@ -2879,11 +2892,13 @@ export class NavGrid {
 
     for (let i = 1; i <= steps; i += 1) {
       const t = i / steps;
-      const cell = this.cellAt(ax + (bx - ax) * t, az + (bz - az) * t);
+      const x = ax + (bx - ax) * t;
+      const z = az + (bz - az) * t;
+      const cell = this.cellAt(x, z);
       if (cell < 0 || this.blocked[cell] === 1) return -1;
       const node = this.nodeNearest(cell, previousHeight);
       if (node < 0) return -1;
-      if (this.nodeSample[node] !== 0) return -1;
+      if (this.nodeSample[node] !== 0 && !this.fitsAt(x, z, this.nodeHeight[node] ?? 0)) return -1;
       const up = this.nodeUp[node] ?? 0;
       if (Math.abs(up - previousUp) > MAX_STEP) return -1;
       previousHeight = this.nodeHeight[node] ?? 0;
