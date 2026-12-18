@@ -24,3 +24,18 @@ Env prototypes: CLC_DEDUPE=1, CLC_ORDER=castle.
 - TRIED AND REVERTED: satisfies at closure (keep growing after a castle-missing close): worse
   (seed 3 L0 14.0M -> 20.3M and no loop). Commits 7f2b02901 + revert 2921e89dd.
 - Single layouts are very noisy (the random stream moves with any change). Judge on pooled totals.
+- TRIED AND DROPPED: castle-first pose order (`awayFromTheCastle` key offset). The harness version
+  measured 15.4M -> 8.4M, but with the real code's random stream it did not hold (seed 3 L0 7.9M
+  and no loop; seed 1 L0 6.7M).
+- Distance from the castle does NOT predict cost (24 layouts, clc-dist2.log): 36.5 m cost 3.6M,
+  38.9 m 78k, 46.2 m 16k, 45.1 m 10.1M. So narrowing the plot's `near: building` band is not a fix.
+- Per-attempt pieces (24 layouts): satisfied attempts 10..1329 pieces except two at ~5.6k; missed
+  p90 ~5-7k; dead-ended p50 ~8.7-10.7k = they run the whole STEPS_PER_START. Dead-ends are the bill.
+
+## Fix in progress (uncommitted until measured)
+1. Dedupe start poses in `stationSpots` (exact duplicates; keeps whichever hand passes the filters).
+2. `budgets.stepsPerStart` (new optional field on RouteBriefBase, default STEPS_PER_START 1200);
+   cruiser sets CRUISER_STEPS_PER_START = 300. Abandon a grinding pose early; checks untouched.
+Before/after: same harness, seeds 0-3 x 6 layouts. Baseline from a detached worktree at 6bec95875
+(`.claude/worktrees/cruiser-loop-cost-base`, remove when done). Runner: scratchpad `clc-run.sh
+<worktree> <out> <layouts>`. Logs: scratchpad clc-base6.log (before), clc-after6.log (after).
