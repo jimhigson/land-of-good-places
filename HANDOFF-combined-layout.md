@@ -79,6 +79,14 @@ all 16 parks re-solved once, CI green. Do not merge it; the Overseer does.
   the accepted parks (build:parks without --force) and re-solve the rest.
   Proof script: scratchpad `combined/diag/fence-quad.mts` (WT=<worktree>).
 
+- Accepted and committed so far: seeds 4 (r0), 8 (r1), 9 (r2).
+- 18:2x: merged fix/combined-fence-corner (08c035e44) and fix/cruiser-loop-cost
+  207ea4668 (961aecc9c). Pass 6: validate 4/8/9, solve the other 13, 2 lanes,
+  nice, 45 min a seed, LGP_PARK_TIMEOUT_MS=2700000; logs `combined/solve6/`.
+  This pass is also the cruiser fix's procgen proof (it has not had test:procgen).
+- Seen in pass 5 on seed 7: check:coplanar three times (r3, r5, r6) — look at it
+  if it recurs (`LGP_COPLANAR_CHILD=1 LGP_COPLANAR_GARDEN_ONLY=1` on the attempt file).
+
 ## Next
 - When the Rail Race head lands: merge it, then re-solve all 16:
   `LGP_SOLVE_ALL=1 lockf -t 14400 <scratchpad>/park-solve.lock pnpm run build:parks -- --force`
