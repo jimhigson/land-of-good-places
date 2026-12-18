@@ -151,4 +151,23 @@ and NavGrid already works in that frame.
   canReach in its worst frames), so the browser number is the measure.
 - Sky Cruiser re-proved on the final files: same 68 -> 173 of 174.
 - Scratch worktrees ml-roof-rr / ml-roof-sc removed.
-- Next: second batch on 0b110bed7 (adds nav-warm), then PR body + report.
+- Second batch on 0b110bed7: 10/10 green (adds nav-warm).
+- CI RED on b87cf1a3c (and on 101d06f1a): check:exits, "her companion
+  stepping off a hotel bed: 4.15 m from her (4 allowed)". CI tests the PR
+  merged with main, and main gained #942 (forgiving movement) after
+  106c3cc32 went green. Reproduced locally: main alone 2.68 m (pass); my
+  branch merged with main (ea4f221b5) 4.15 m (fail). NOT the roof fix
+  (101d06f1a predates the flood and is red the same).
+  Trace (temporary TRACE_STEPOFF lines in watchSteppingOff, never
+  committed): on main the put-down nudged her 0.03 m off the bed spot;
+  with this branch's dismount.ts walk-away (IN_SQUARE) she stays exactly
+  where she lay. Her facing at disembark then differs (main -2.00,
+  branch -1.57), formUpBehind forms the line on the other side, and every
+  member waits in the backpack. The companion pops out on the bed at
+  2.13 s; pet 1 pops out at (-601.42, 0.60) at 2.27 s, right in its path,
+  and the companion's x stalls for ~0.35 s while she walks away at
+  ~7 m/s. Unfixed. Candidates: where a member pops out (not in front of
+  the member ahead of it in the line), or formUpBehind's choice of side
+  on a bed top.
+- Merged origin/main into the branch (ea4f221b5, clean; package.json
+  scripts unchanged, 266 both sides).
