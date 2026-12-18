@@ -86,6 +86,12 @@ all 16 parks re-solved once, CI green. Do not merge it; the Overseer does.
   This pass is also the cruiser fix's procgen proof (it has not had test:procgen).
 - Seen in pass 5 on seed 7: check:coplanar three times (r3, r5, r6) — look at it
   if it recurs (`LGP_COPLANAR_CHILD=1 LGP_COPLANAR_GARDEN_ONLY=1` on the attempt file).
+- Pass 6 coplanar refusals measured with the real ratchet (scratchpad
+  `combined/attempts6/regress.mts`, run under LGP_SEED=4): seed 0 r5 NEW
+  `path-kerb|path-surface` 0.32 m2 at 7 mm, at (72.4,-12.56,10.05) on a 29 deg slope;
+  seed 1 r0 NEW `waterfight:plot|terrain` 0.09 m2 at 6.5 mm on a 17 deg slope.
+  Both are park-dependent (the loop searches round them); KerbCover is unchanged
+  on this branch. Locate with `combined/attempts6/where.mts` (WANT=a,b).
 
 ## Next
 - When the Rail Race head lands: merge it, then re-solve all 16:
