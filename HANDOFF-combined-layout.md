@@ -53,6 +53,14 @@ all 16 parks re-solved once, CI green. Do not merge it; the Overseer does.
 - Asked the Overseer whether the cruiser agent owns #933's other reds (hotel facade
   door, pet-slide, cull-audit, map-indoors, nav-frame, collider-fit, tap-dash pin, put-down).
 
+- Merged multilevel 098c898e2 (exits fix) and rail-race ae97e9ee9 (seam gone,
+  junction decided at placement).
+- Third solve (13:4x): scratchpad `combined/solve3.mjs` — one build:parks per seed,
+  4 at a time, each capped at 45 min, under park-solve.lock. Seed 0 = the Rail Race
+  agent's restart-3 park adopted (parks/0.json copied, its manifest line dropped)
+  and validated, not solved. Logs + `summary.log` in scratchpad `combined/solve3/`.
+  When done: report to the Overseer one line (accepted seeds; top refusal per other).
+
 ## Next
 - When the Rail Race head lands: merge it, then re-solve all 16:
   `LGP_SOLVE_ALL=1 lockf -t 14400 <scratchpad>/park-solve.lock pnpm run build:parks -- --force`
