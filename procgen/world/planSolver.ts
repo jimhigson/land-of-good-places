@@ -56,7 +56,7 @@ import { distanceToRailCorridor, nearestRailDistanceAlong } from '../../src/worl
 import { PLAYER_RADIUS, WALKABLE_GAP } from '../../src/core/constants';
 import type { PathSample } from '../../src/world/pathGraph';
 import { NAV_CELL } from '../../src/world/NavGrid';
-import { ARCH_STATIONS, planRailRaceAt } from './railRace/plan';
+import { ARCH_STATIONS, PLATFORM_BAR_MARGIN, planRailRaceAt, platformAmongBars } from './railRace/plan';
 import { barSlotWithNoSupportRoom } from './railRace/trestleSearch';
 
 /**
@@ -82,7 +82,6 @@ import { inRailCorridor } from './paths';
 import type { RailRaceDecision } from '../../src/world/railRace/plan';
 import { CLOSING_RUN, DuckBarRefusal, OPENING_RUN } from '../../src/world/railRace/hazards';
 import { railRaceStationPier } from '../../src/world/railRace/station';
-import { STATION_PLATFORM_WIDTH } from '../../src/world/railRace/stationDimensions';
 import { planRaceBars } from '../../src/world/railRace/simulate';
 import { clearPlanDecision, parkPlanOrder, planPart, setLayout, setPathGraph, setPlanDecision, type TrainDecision } from '../../src/world/parkPlan';
 import type { PlanSolverRun } from '../../src/world/prebuilt/solverPort';
@@ -537,8 +536,6 @@ function builders(): readonly FeatureBuilder[] {
    * booth; the cruiser or the railway only when their keep-offs pushed the
    * arch), and the driver re-chooses the most recent of them.
    */
-  /** How far a duck bar's posts stay off the side of the station's platform, along the ring, metres. */
-  const PLATFORM_BAR_CLEARANCE = 1.5;
   let archStationsOnOffer = ARCH_STATIONS;
   const railRaceBarsBuilder = coarse<RailRaceDecision>({
     name: 'railRaceBars',
@@ -590,8 +587,8 @@ function builders(): readonly FeatureBuilder[] {
       {
         const ring = plan.walkPastRing;
         const after = ring.wrap(pier.ringDistance - ring.startDistance);
-        const margin = STATION_PLATFORM_WIDTH / 2 + PLATFORM_BAR_CLEARANCE;
-        if (after > OPENING_RUN - margin && after < ring.length - CLOSING_RUN + margin) {
+        const margin = PLATFORM_BAR_MARGIN;
+        if (platformAmongBars(after)) {
           return refusal(
             `rail race: the station's platform meets the track ${after.toFixed(1)} m past the arch at ` +
               `${ring.startDistance.toFixed(2)} m (station ${attempt}), among the duck bars ` +
