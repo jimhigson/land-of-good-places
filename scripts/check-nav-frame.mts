@@ -231,6 +231,7 @@ import { PARK_SEED_ASKED, PARK_RESTART } from '../src/world/parkManifest.ts';
 import type { FrameContext } from '../src/core/types.ts';
 import type { TapPoint } from '../src/core/input/PointerControls.ts';
 import { GARDEN_PLAY_BOUNDARY, type ParkBoundary } from '../src/world/boundary.ts';
+import { bandContains, type PortalBand } from '../src/world/tapSpacing.ts';
 
 const MUTATE = process.env['NAV_FRAME_MUTATE'] ?? '';
 if (MUTATE !== '' && MUTATE !== 'sync' && MUTATE !== 'deadline' && MUTATE !== 'window') {
@@ -666,9 +667,41 @@ function standAtLastRouteEnd(): { x: number; z: number } {
  * must be in the park.
  */
 const parkTapEnds: string[] = [];
+/**
+ * **A park tap aimed at a building is aimed somewhere else.** The taps are
+ * fixed offsets, and on a park whose layout puts a building where one lands
+ * the route ends at its door: on seed 0's restart 14 the "far, 80 m" tap
+ * lands about a metre inside the arcade's wall, its route ends in the arcade's
+ * coin-door band, and the next tap — stood on that end — is taken in on its
+ * first frame (18 Dec 2026). Walking in is right for a tap on a building;
+ * it is just not the question a park tap asks. So a tap whose route ends in a
+ * garden door band is made again from the same spot, its aim turned 45°, and
+ * the check says so.
+ */
+const gardenDoorBands: readonly PortalBand[] = [
+  world.hotel.towerDoorBand(),
+  ...world.building.doorBands(),
+  ...world.reptileHouse.doorBands(),
+  ...world.library.doorBands(),
+  ...world.arcade.doorBands(),
+].filter((band) => spaceAt(band.centreX, band.centreZ) === SPACE_GARDEN);
+const reaimed: string[] = [];
 const parkTapAt = (what: string, aim: (from: { x: number; z: number }) => { x: number; z: number }): TapTrace => {
-  const to = aim(standAtLastRouteEnd());
-  const trace = tapAndWalk(what, to.x, to.z);
+  const from = standAtLastRouteEnd();
+  const aimed = aim(from);
+  let trace: TapTrace;
+  for (let turn = 0; ; turn += 1) {
+    const angle = (turn * Math.PI) / 4;
+    const dx = aimed.x - from.x;
+    const dz = aimed.z - from.z;
+    const to = { x: from.x + dx * Math.cos(angle) - dz * Math.sin(angle), z: from.z + dx * Math.sin(angle) + dz * Math.cos(angle) };
+    trace = tapAndWalk(what, to.x, to.z);
+    const end = lastRoute.end;
+    const door = end ? gardenDoorBands.find((band) => bandContains(band, end.x, end.z)) : undefined;
+    if (!door || turn >= 7 || spaceAt(player.position.x, player.position.z) !== SPACE_GARDEN) break;
+    reaimed.push(`${what} (aimed at ${door.what}, turned ${(((turn + 1) * 180) / 4).toFixed(0)}°)`);
+    player.teleport(from.x, from.z);
+  }
   const p = player.position;
   parkTapEnds.push(`${what} → (${p.x.toFixed(1)}, ${p.z.toFixed(1)}) ${spaceAt(p.x, p.z)}`);
   return trace;
@@ -705,6 +738,9 @@ const wallZ = BUILDING_CENTRE_Z - BUILDING_HALF_Z + 1.5;
 parkTapAt('onto the castle wall', () => ({ x: wallX, z: wallZ }));
 parkTap('far, 82 m', 50, 65);
 note(`park taps, each aimed from the last one's route end: ${parkTapEnds.join('; ')}`);
+process.stderr.write(
+  `check:nav-frame: park taps re-aimed off a building's door: ${reaimed.length === 0 ? 'none' : reaimed.join('; ')} (of ${gardenDoorBands.length} garden door bands)\n`,
+);
 say(
   parkTapEnds.every((end) => end.endsWith(` ${SPACE_GARDEN}`)),
   'every park tap left her in the park — one that walks her through a door is aimed somewhere else',
