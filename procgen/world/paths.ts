@@ -5492,8 +5492,9 @@ export function layDesireStreet(
  * **A route whose drawn paving keeps off every built solid**
  * ({@link distanceToBuiltSolids}), is not cut by the slide's chute where it is
  * too low to walk under ({@link pavingCutByLowChute}) and stays out of the
- * railway's fences ({@link inRailCorridor}). Asked of the curve that will be drawn, one
- * cross-section per sample: the centre and four points out to half the width
+ * railway's fences ({@link inRailCorridor}, and between two cross-sections
+ * where an exemption ends, {@link drawnQuadCutsRailCorridor}). Asked of the
+ * curve that will be drawn, one cross-section per sample: the centre and four points out to half the width
  * plus the kerb either side, square to the curve. A route arriving square at a
  * stall's counter, ending 1.45 m from it, lays nothing under it; one arriving
  * along the counter's face lays its kerb 0.3 m under it — the cross-section
@@ -5507,6 +5508,10 @@ function routeClearsSolids(points: readonly (readonly [number, number])[], width
   const curve = routeCurve({ name: 'solid-screen', width, closed: false, points });
   if (curve.points.length < 2) return true;
   const drawn = curvePoints(curve, pathDivisions(curve));
+  // The last cross-section's outer edges and what the corridor said of its
+  // points, so the drawn quad back to it is asked too (`drawnQuadCutsRailCorridor`).
+  let lastEdges: (readonly [number, number])[] = [];
+  let lastAnswers: ('clear' | 'exempt' | 'in')[] = [];
   for (let i = 0; i < drawn.length; i += 1) {
     const here = drawn[i] as { x: number; z: number };
     const before = drawn[Math.max(0, i - 1)] as { x: number; z: number };
@@ -5516,11 +5521,21 @@ function routeClearsSolids(points: readonly (readonly [number, number])[], width
     const t = Math.hypot(tx, tz);
     const nx = t > 1e-9 ? -tz / t : 0;
     const nz = t > 1e-9 ? tx / t : 0;
+    const answers: ('clear' | 'exempt' | 'in')[] = [];
     for (const k of CROSS_SECTION) {
       const px = here.x + nx * reach * k;
       const pz = here.z + nz * reach * k;
-      if (distanceToBuiltSolids(px, pz) < BUILT_SOLID_MARGIN || inRailCorridor(px, pz)) return false;
+      const corridor = railCorridorAt(px, pz);
+      if (distanceToBuiltSolids(px, pz) < BUILT_SOLID_MARGIN || corridor === 'in') return false;
+      answers.push(corridor);
     }
+    const edges = [
+      [here.x - nx * reach, here.z - nz * reach],
+      [here.x + nx * reach, here.z + nz * reach],
+    ] as const;
+    if (lastEdges.length === 2 && drawnQuadCutsRailCorridor([...lastEdges, ...edges], [...lastAnswers, ...answers])) return false;
+    lastEdges = [...edges];
+    lastAnswers = answers;
   }
   return !pavingCutByLowChute(drawn, reach);
 }
@@ -6289,20 +6304,92 @@ function bestBranchPoint(
  * ~14 m² nobody can walk (`noDrawnPavingInTheRailCorridor`).
  */
 export function inRailCorridor(x: number, z: number): boolean {
-  const info = railInfoAt(x, z);
-  if (info.dist >= FENCE_OFFSET) return false;
+  return railCorridorAt(x, z) === 'in';
+}
+
+/**
+ * How far {@link railInfoAt}'s answer can be from the truth: it is memoised on
+ * a 0.5 m grid, so a point is answered with whatever was asked first in its
+ * cell — up to the cell's diagonal away. Within this of the fence line the
+ * corridor is asked exactly instead ({@link railCorridorAt}).
+ */
+const RAIL_INFO_CELL_REACH = 0.75;
+
+/**
+ * **What the railway's corridor says of (x, z)**: `'clear'` outside the fence
+ * line, `'exempt'` inside it where a bridge's site or a station platform's open
+ * side carries a path (see {@link inRailCorridor}), `'in'` where nothing does.
+ *
+ * Near the fence line the distance is measured exactly, never read off
+ * {@link railInfoAt}'s half-metre memo: a point 1.9 m from the rail shares a
+ * cell with points 2.4 m from it, and the screen must answer the point the
+ * drawing lays, as `noDrawnPavingInTheRailCorridor` does.
+ */
+export function railCorridorAt(x: number, z: number): 'clear' | 'exempt' | 'in' {
+  if (railInfoAt(x, z).dist >= FENCE_OFFSET + RAIL_INFO_CELL_REACH) return 'clear';
+  const route = TRAIN_PLAN.route;
+  const here = route.distanceNear(x, z);
+  const rail = route.flatPointAt(here, railInfoScratch);
+  const tangent = route.tangentAt(here, railInfoTangent);
+  if (Math.hypot(x - rail.x, z - rail.z) >= FENCE_OFFSET) return 'clear';
+  const side: 1 | -1 = Math.sign(tangent.z * (x - rail.x) - tangent.x * (z - rail.z)) >= 0 ? 1 : -1;
   for (const site of CROSSING_SITES) {
     const bounds = siteFootprint(site, RAMP_SCREEN_MARGIN);
     const { along, across } = siteFrame(site, x, z);
-    if (along >= bounds.alongMin && along <= bounds.alongMax && Math.abs(across) <= bounds.acrossHalf) return false;
+    if (along >= bounds.alongMin && along <= bounds.alongMax && Math.abs(across) <= bounds.acrossHalf) return 'exempt';
   }
-  const route = TRAIN_PLAN.route;
-  const here = route.distanceNear(x, z);
   for (const station of TRAIN_PLAN.stations) {
     const gap = Math.abs(((here - station.distance + route.length * 1.5) % route.length) - route.length / 2);
-    if (gap <= STATION_GAP && railInfoAt(station.standX, station.standZ).side === info.side) return false;
+    if (gap <= STATION_GAP && railInfoAt(station.standX, station.standZ).side === side) return 'exempt';
   }
-  return true;
+  return 'in';
+}
+
+/** How finely {@link drawnQuadCutsRailCorridor} searches: finer than the 0.15 m raster `noDrawnPavingInTheRailCorridor` judges. */
+const QUAD_SEARCH_STEP = 0.1;
+
+/**
+ * **Does the drawn paving between two cross-sections cut into the railway's
+ * fenced ground?** The four corners are the outer edges of two consecutive
+ * drawn samples (the ribbon is laid straight between them), each already
+ * screened. Corners that are all clear, or all exempt, leave nothing between
+ * them; but where an exemption **ends** partway along the quad, the paving can
+ * cut the corner of the fenced ground between a corner inside the exemption and
+ * a corner outside the fence line, with neither in. Seed 5 (18 Dec 2026):
+ * `connector-reptileHouse-station-0` arrived at a platform on the slant, its
+ * kerb 1.67 m from the rail inside the fence's gap and 2.18 m from it one
+ * sample on, past the gap's end — and 0.02 m² between them lay inside the
+ * fence, which the plan's screen never asked and the invariant rasterised.
+ * Such a quad is searched finely; any other is answered by its corners.
+ */
+export function drawnQuadCutsRailCorridor(
+  corners: readonly (readonly [number, number])[],
+  answers: readonly ('clear' | 'exempt' | 'in')[],
+): boolean {
+  if (answers.includes('in')) return true;
+  if (!answers.includes('exempt') || !answers.includes('clear')) return false;
+  const [aLeft, aRight, bLeft, bRight] = corners as [
+    readonly [number, number],
+    readonly [number, number],
+    readonly [number, number],
+    readonly [number, number],
+  ];
+  const length = Math.max(Math.hypot(bLeft[0] - aLeft[0], bLeft[1] - aLeft[1]), Math.hypot(bRight[0] - aRight[0], bRight[1] - aRight[1]));
+  const width = Math.max(Math.hypot(aRight[0] - aLeft[0], aRight[1] - aLeft[1]), Math.hypot(bRight[0] - bLeft[0], bRight[1] - bLeft[1]));
+  const alongSteps = Math.max(1, Math.ceil(length / QUAD_SEARCH_STEP));
+  const acrossSteps = Math.max(1, Math.ceil(width / QUAD_SEARCH_STEP));
+  for (let i = 0; i <= alongSteps; i += 1) {
+    const u = i / alongSteps;
+    const lx = aLeft[0] + (bLeft[0] - aLeft[0]) * u;
+    const lz = aLeft[1] + (bLeft[1] - aLeft[1]) * u;
+    const rx = aRight[0] + (bRight[0] - aRight[0]) * u;
+    const rz = aRight[1] + (bRight[1] - aRight[1]) * u;
+    for (let j = 0; j <= acrossSteps; j += 1) {
+      const v = j / acrossSteps;
+      if (railCorridorAt(lx + (rx - lx) * v, lz + (rz - lz) * v) === 'in') return true;
+    }
+  }
+  return false;
 }
 
 /**

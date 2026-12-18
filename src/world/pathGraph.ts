@@ -621,19 +621,33 @@ export function firstDrawnFootprint(
   blocked: (x: number, z: number) => boolean,
 ): PathSample | null {
   for (let i = 0; i < drawn.length; i += 1) {
-    const here = drawn[i] as PathSample;
-    const before = drawn[i - 1]?.run === here.run ? (drawn[i - 1] as PathSample) : here;
-    const after = drawn[i + 1]?.run === here.run ? (drawn[i + 1] as PathSample) : here;
-    const tx = after.x - before.x;
-    const tz = after.z - before.z;
-    const t = Math.hypot(tx, tz);
-    if (t < 1e-9) continue;
-    const reach = here.halfWidth + PATH_KERB_OVERHANG;
-    for (const k of [0, -1, -0.5, 0.5, 1]) {
-      if (blocked(here.x - (tz / t) * reach * k, here.z + (tx / t) * reach * k)) return here;
+    const section = drawnCrossSection(drawn, i);
+    if (!section) continue;
+    for (const [x, z] of section) {
+      if (blocked(x, z)) return drawn[i] as PathSample;
     }
   }
   return null;
+}
+
+/**
+ * **One drawn sample's cross-section, as {@link firstDrawnFootprint} asks it**:
+ * five points square to its run, out to half its width plus the kerb either
+ * side — centre, the two outer edges, then the quarter points
+ * (`[centre, left, -½, +½, right]`). The outer edges are the drawn ribbon's
+ * corners: the ribbon is laid straight from one sample's to the next's. Null
+ * where the run has no direction there.
+ */
+export function drawnCrossSection(drawn: readonly PathSample[], i: number): readonly (readonly [number, number])[] | null {
+  const here = drawn[i] as PathSample;
+  const before = drawn[i - 1]?.run === here.run ? (drawn[i - 1] as PathSample) : here;
+  const after = drawn[i + 1]?.run === here.run ? (drawn[i + 1] as PathSample) : here;
+  const tx = after.x - before.x;
+  const tz = after.z - before.z;
+  const t = Math.hypot(tx, tz);
+  if (t < 1e-9) return null;
+  const reach = here.halfWidth + PATH_KERB_OVERHANG;
+  return [0, -1, -0.5, 0.5, 1].map((k) => [here.x - (tz / t) * reach * k, here.z + (tx / t) * reach * k] as const);
 }
 
 /**
