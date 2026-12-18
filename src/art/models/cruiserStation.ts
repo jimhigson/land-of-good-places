@@ -4,13 +4,18 @@ import { base64ToArrayBuffer, readGlbParts, type GlbPart } from '../style/glb';
 import { addOutline, markShared, solid, toonMaterial } from '../style/materials';
 import { PALETTE } from '../../core/palette';
 import {
+  FLIGHTS,
   STATION_RISER,
   STATION_SIDES,
   STATION_SIGN_ARCH,
   stationFloorAt,
   type StationSide,
 } from '../../world/coaster/cruiserStation';
-import { STATION_SIGN_BOARD_Y } from '../../world/coaster/cruiserStationDimensions';
+import {
+  STATION_SIGN_BEAM_Y,
+  STATION_SIGN_BOARD_WIDTH,
+  STATION_SIGN_BOARD_Y,
+} from '../../world/coaster/cruiserStationDimensions';
 import { TALLEST_CHILD_HEIGHT } from './kid';
 
 /**
@@ -62,9 +67,10 @@ const STYLES: Readonly<Record<string, PartStyle>> = {
   'cs-railings': { colour: PALETTE.buildingWall, outline: 0.01 },
   'cs-finials': { colour: PALETTE.markerLemon, outline: 0.012 },
   'cs-gate': { colour: PALETTE.markerPink, outline: 0.012 },
-  // ENTRANCE and EXIT over the stairs' feet: the board the roof sign's cream,
-  // the words green for the way in and red for the way out.
-  'cs-arch': { colour: PALETTE.signBoard, outline: 0.02 },
+  // ENTRANCE and EXIT over the stairs' feet: the arch the posts' cream, the
+  // board the roof sign's, the words green for the way in and red for the way out.
+  'cs-arch': { colour: PALETTE.buildingWall, outline: 0.015 },
+  'cs-arch-board': { colour: PALETTE.signBoard, outline: 0.02 },
   'cs-entrance-letters': { colour: PALETTE.leafDeep },
   'cs-exit-letters': { colour: PALETTE.flowerRed },
 };
@@ -122,34 +128,28 @@ function transformed(geometry: BufferGeometry, how: 'mirror' | 'turn'): BufferGe
 }
 
 /**
- * A word built over the entry's flight, moved to the other side's: across the
- * track by twice the arch's middle. Facing along the track, it still faces
- * the same way and reads the same way round, which a mirror would not.
+ * She walks under each arch. Its beam, over the first tread, where the stairs'
+ * ramp stands at most a riser higher (`stationBuild.ts`'s `stairRamps`, through
+ * the nosings); and its board, over every tread it could be turned above — a
+ * disc of half its width (and a hand for its depth and words) about the
+ * arch's middle, which must stay over the lower flight. The tallest child
+ * with the tallest hat stands on the ramp under each.
  */
-function slid(geometry: BufferGeometry): BufferGeometry {
-  geometry.computeBoundingBox();
-  const box = geometry.boundingBox!;
-  const middle = (box.min.x + box.max.x) / 2;
-  // The words are centred on their board: one owner of where that is.
-  if (Math.abs(middle - STATION_SIGN_ARCH.middleX) > 0.01) {
-    throw new Error(`cruiserStation: an arch's word is centred at x ${middle.toFixed(3)}, not its arch's ${STATION_SIGN_ARCH.middleX}`);
-  }
-  const copy = geometry.clone();
-  copy.translate(-2 * STATION_SIGN_ARCH.middleX, 0, 0);
-  copy.computeBoundingSphere();
-  return copy;
+const ARCH_BOARD_REACH = STATION_SIGN_BOARD_WIDTH / 2 + 0.1;
+if (
+  STATION_SIGN_ARCH.middleX - ARCH_BOARD_REACH < FLIGHTS.between ||
+  STATION_SIGN_ARCH.middleX + ARCH_BOARD_REACH > FLIGHTS.lowerX1
+) {
+  throw new Error(`cruiserStation: the arch's board, turned, would reach past the lower flight`);
 }
-
-/**
- * She walks under an arch's board: over its tread, the stairs' ramp stands at
- * most a riser higher (`stationBuild.ts`'s `stairRamps`, through the nosings),
- * and the tallest child with the tallest hat stands on that.
- */
-const ARCH_RAMP_TOP = stationFloorAt(STATION_SIGN_ARCH.middleX, STATION_SIGN_ARCH.z) + STATION_RISER;
-if (STATION_SIGN_BOARD_Y < ARCH_RAMP_TOP + TALLEST_CHILD_HEIGHT + 0.05) {
-  throw new Error(
-    `cruiserStation: the arch's board at ${STATION_SIGN_BOARD_Y} m is not over the tallest child (${(ARCH_RAMP_TOP + TALLEST_CHILD_HEIGHT).toFixed(2)} m)`,
-  );
+for (const [what, underside, z] of [
+  ['beam', STATION_SIGN_BEAM_Y, STATION_SIGN_ARCH.z],
+  ['board', STATION_SIGN_BOARD_Y, STATION_SIGN_ARCH.z + ARCH_BOARD_REACH],
+] as const) {
+  const head = stationFloorAt(STATION_SIGN_ARCH.middleX, z) + STATION_RISER + TALLEST_CHILD_HEIGHT;
+  if (underside < head + 0.03) {
+    throw new Error(`cruiserStation: the arch's ${what} at ${underside} m is not over the tallest child (${head.toFixed(2)} m)`);
+  }
 }
 
 /**
@@ -168,11 +168,9 @@ function placed(name: string, geometry: BufferGeometry, own = false): Mesh {
 
 /** One platform with its stairs, posts, roof, railings and the arch over its stairs' foot: drawn once per side. */
 const SIDE_NODES = ['cs-deck', 'cs-stairs', 'cs-posts', 'cs-roof', 'cs-railings', 'cs-finials', 'cs-arch'] as const;
-/**
- * Each side's word on its arch — both built over the entry's flight. Never
- * mirrored, which would read it backwards: slid across the track instead
- * ({@link slid}), which a word facing along the track survives.
- */
+/** The board on each arch, about the arch's own upright — placed and turned to the camera by `stationBuild.ts`. */
+const ARCH_BOARD = 'cs-arch-board';
+/** Each side's word on its board, about the same upright. */
 const ARCH_WORDS: Readonly<Record<StationSide, string>> = { entry: 'cs-entrance-letters', exit: 'cs-exit-letters' };
 /** The SKY CRUISER sign, on the entry side's roof only. */
 const SIGN_NODES = ['cs-sign', 'cs-letters'] as const;
@@ -180,7 +178,7 @@ const SIGN_NODES = ['cs-sign', 'cs-letters'] as const;
 export const GATE_NODE = 'cs-gate';
 
 for (const name of parts.keys()) {
-  if (![...SIDE_NODES, ...SIGN_NODES, ...Object.values(ARCH_WORDS), GATE_NODE].includes(name)) {
+  if (![...SIDE_NODES, ...SIGN_NODES, ARCH_BOARD, ...Object.values(ARCH_WORDS), GATE_NODE].includes(name)) {
     throw new Error(`cruiserStation: '${name}' is in cruiserStation.glb but drawn nowhere`);
   }
 }
@@ -190,8 +188,8 @@ export interface CruiserStationModel {
   readonly root: Group;
   /**
    * Every node she can touch — both platforms, stairs, posts, roofs, railings,
-   * the arches over the stairs, the sign's board. Not the words, on the arches
-   * or the roof: they stand on their boards.
+   * the arches over the stairs, the sign's board. Not the roof sign's words:
+   * they stand on its board. (The arches' boards are `stationBuild.ts`'s.)
    */
   readonly solidParts: readonly Mesh[];
   /** Each side's roof, alone, so the one over her can fade (`Coaster`). */
@@ -228,10 +226,6 @@ export function createCruiserStation(mirror: boolean): CruiserStationModel {
       root.add(mesh);
       solidParts.push(mesh);
     }
-    const words = part(ARCH_WORDS[side]).geometry;
-    const word = placed(ARCH_WORDS[side], mirrored ? slid(words) : words);
-    word.userData['side'] = side;
-    root.add(word);
   }
   for (const name of SIGN_NODES) {
     const geometry = part(name).geometry;
@@ -241,6 +235,21 @@ export function createCruiserStation(mirror: boolean): CruiserStationModel {
     if (!letters) solidParts.push(mesh);
   }
   return { root, solidParts, roofs: bySide('cs-roof'), stairs: bySide('cs-stairs'), decks: bySide('cs-deck') };
+}
+
+/**
+ * **One side's ENTRANCE or EXIT board**, about its arch's upright: the board
+ * on its stub, facing +Z (solid, every part she could jump into), and its
+ * word on its face (drawn only, as the roof sign's). `stationBuild.ts` stands
+ * it on that side's beam and turns it to face the camera. Never mirrored, so
+ * the word reads the right way round on both sides.
+ */
+export function createCruiserArchSign(side: StationSide): { readonly board: Mesh; readonly word: Mesh } {
+  const board = placed(ARCH_BOARD, part(ARCH_BOARD).geometry);
+  const word = placed(ARCH_WORDS[side], part(ARCH_WORDS[side]).geometry);
+  board.userData['side'] = side;
+  word.userData['side'] = side;
+  return { board, word };
 }
 
 /**

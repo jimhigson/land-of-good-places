@@ -1,5 +1,6 @@
 import { Group, Vector3, type Mesh } from 'three';
-import { createCruiserGateLeaf, createCruiserStation } from '../../art/models/cruiserStation';
+import { createCruiserArchSign, createCruiserGateLeaf, createCruiserStation } from '../../art/models/cruiserStation';
+import { CAMERA_FACING_YAW } from '../../core/constants';
 import type { Physics } from '../../physics/Physics';
 import { stairRampCollider, type StairPoint } from '../../physics/stairRamp';
 import { isBentOntoSphere, keepRigidOnSphere, unwarpFromSphere, warpToSphere } from '../geo/warp';
@@ -14,6 +15,7 @@ import {
   SIDE_SIGN,
   STATION_GATE_HINGES,
   STATION_SIDES,
+  STATION_SIGN_ARCH,
   UPPER_FLIGHT_X0,
   stationFloorAt,
   stationSoffitAt,
@@ -90,8 +92,8 @@ const GATE_SWING_SECONDS = 0.35;
  * triangles — both platforms, posts, every rail and newel, the roofs she would
  * bump her head on jumping, the sign's board (CLAUDE.md, "anything that looks
  * solid must be solid"), and the ENTRANCE and EXIT arches over the stairs'
- * feet. The words, on the roof's sign and the arches, are drawn only: they
- * stand on their boards. The stairs are drawn as treads and climbed as ramps
+ * feet with the boards on them. The words, on the roof's sign and the arches'
+ * boards, are drawn only: they stand on their boards. The stairs are drawn as treads and climbed as ramps
  * (Jim, 17 Dec 2026: *"walking up stairs is slow and awkward, maybe we need to model them for
  * physics as slopes instead, and just render stairs"*). The gate's leaves are
  * solids that swing.
@@ -119,11 +121,27 @@ export function buildCruiserStation(physics: Physics, route: CoasterRoute, pose:
     model.root.add(pivot);
     return { pivot, leaf, shut, turn };
   });
+  // ENTRANCE and EXIT, each board on its arch's beam, turned — as every sign
+  // in the park is — to face the one camera, whichever way the station stands
+  // (`CAMERA_FACING_YAW`): fixed across the flight, it would be read edge-on,
+  // or from behind, on half the parks. It may turn any way over the flight
+  // (`art/models/cruiserStation.ts` asserts she walks under it however it does).
+  const turned = CAMERA_FACING_YAW - pose.yaw;
+  const boards = STATION_SIDES.map((side) => {
+    const sign = createCruiserArchSign(side);
+    const upright = keepRigidOnSphere(new Group());
+    upright.name = `skyCruiser:${side}-sign`;
+    upright.position.set(flip * SIDE_SIGN[side] * STATION_SIGN_ARCH.middleX, 0, STATION_SIGN_ARCH.z);
+    upright.rotation.y = turned;
+    upright.add(sign.board, sign.word);
+    model.root.add(upright);
+    return sign.board;
+  });
   standOnSphere(model.root);
   const stairs = new Set<Mesh>(STATION_SIDES.map((side) => model.stairs[side]));
   physics.ownedBy('sky cruiser', () => {
     physics.solid(
-      model.solidParts.filter((part) => !stairs.has(part)),
+      [...model.solidParts.filter((part) => !stairs.has(part)), ...boards],
       'mesh',
       'sky cruiser station',
     );

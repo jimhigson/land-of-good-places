@@ -294,9 +294,9 @@ export const STATION_GATE_MIDDLE: StationWaypoint = { x: SIDE_SIGN.exit * FLIGHT
  * **The ENTRANCE or EXIT arch over each staircase's foot**
  * (`cruiserStationDimensions.ts`), unsigned: its two posts' middles across
  * the lower flight, and where along the track it stands — over the first
- * tread. `cruiser_station_build.py` derives the same three from the same
- * numbers; the board's words are slid, not mirrored, from one side to the
- * other about {@link STATION_SIGN_ARCH}'s middle (`art/models/cruiserStation.ts`).
+ * tread. `cruiser_station_build.py` derives the same from the same numbers;
+ * each side's board stands on its beam at `middleX`, turned to the camera
+ * (`stationBuild.ts`).
  */
 export const STATION_SIGN_ARCH = {
   postX0: FLIGHTS.between + STATION_SIGN_POST_IN,

@@ -148,19 +148,28 @@ export const STATION_GATE_OPEN_DEGREES = 90;
  * **ENTRANCE and EXIT, over the foot of each staircase** (Jim, 18 Dec 2026:
  * *"needs to be more obvious one is an exit/entrance. Add signs there too"*).
  * Each is an arch: two posts standing on the lower flight's first tread, inside
- * its railings, and a board across between them, facing the paving that runs
- * up to the step. Inside the staircase's own footprint, so it keeps off the
- * paths and the gate as the stairs do, and leaves the flight
- * {@link STATION_FLIGHT_WIDTH} less its posts to climb.
+ * its railings, a beam across them, and on the beam's middle a board carrying
+ * the word — turned, as every sign in the park is, to face the one camera
+ * (`CAMERA_FACING_YAW`), whichever way the station stands. Inside the
+ * staircase's own footprint, so it keeps off the paths and the gate as the
+ * stairs do, and leaves the flight {@link STATION_FLIGHT_WIDTH} less its posts
+ * to climb.
  *
- * The board's underside: over the first tread, above the stairs' ramp (never
+ * The beam's underside: over the first tread, above the stairs' ramp (never
  * more than a riser over a tread) by the tallest child with the tallest hat
  * (`kid.ts`'s `TALLEST_CHILD_HEIGHT`) and a hand to spare, so she walks under
- * it — asserted where the model is loaded (`art/models/cruiserStation.ts`).
+ * it. The board's underside the same, over every tread it can turn above —
+ * both asserted where the model is loaded (`art/models/cruiserStation.ts`).
  */
-export const STATION_SIGN_BOARD_Y = 3.6;
+export const STATION_SIGN_BEAM_Y = 3.6;
+/** The beam's depth, top to bottom. */
+export const STATION_SIGN_BEAM_HEIGHT = 0.2;
+/** The board's underside. */
+export const STATION_SIGN_BOARD_Y = 4.3;
 /** The board's height. */
-export const STATION_SIGN_BOARD_HEIGHT = 0.6;
+export const STATION_SIGN_BOARD_HEIGHT = 0.7;
+/** The board's width: a little less than the flight, so turned any way it stays over it. */
+export const STATION_SIGN_BOARD_WIDTH = 2.8;
 /** Each post's middle, this far in from its flight's edge: clear of the newel at the flight's foot. */
 export const STATION_SIGN_POST_IN = 0.3;
 /** The arch's middle, this far up the flight from its first riser: over the first tread. */

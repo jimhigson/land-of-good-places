@@ -21,8 +21,9 @@ One collection, ``station``, in the station's own frame (``cruiserStationDimensi
   switchback staircase off its end: a lower flight climbing +Z, a landing
   half way up, an upper flight climbing back −Z onto the platform. Railings
   round everything she could fall from. An arch over each staircase's foot
-  (``cs-arch``) carrying ENTRANCE or EXIT (``cs-entrance-letters``,
-  ``cs-exit-letters``: words are never mirrored, so each has its own node).
+  (``cs-arch``), and the board on it (``cs-arch-board``) with ENTRANCE or
+  EXIT (``cs-entrance-letters``, ``cs-exit-letters``) — built about the arch's
+  own upright, which the game turns to face the camera.
   Then the SKY CRUISER sign, on the
   entry only, and one leaf of the exit's one-way gate (``cs-gate``), which
   the game places twice across the head of the exit's stairs and swings.
@@ -73,7 +74,10 @@ from cruiser_station_constants import (  # noqa: E402
     STATION_POST_INSET,
     STATION_POST_RADIUS,
     STATION_RAIL_HEIGHT,
+    STATION_SIGN_BEAM_HEIGHT,
+    STATION_SIGN_BEAM_Y,
     STATION_SIGN_BOARD_HEIGHT,
+    STATION_SIGN_BOARD_WIDTH,
     STATION_SIGN_BOARD_Y,
     STATION_SIGN_POST_IN,
     STATION_SIGN_Z_IN,
@@ -469,12 +473,18 @@ def build_sign(coll) -> None:
     letters.emit(coll, smooth=False)
 
 
-#: The ENTRANCE/EXIT arch: square posts a little thicker than the board they
-#: carry, so no face of one shares a plane with the other's (2 cm, past
-#: ``check:coplanar``'s 1 cm band), and how far the board runs past them.
-ARCH_POST = 0.14
+#: The ENTRANCE/EXIT arch: square posts thicker than the beam they carry, so
+#: no face of one shares a plane with the other's (2 cm, past
+#: ``check:coplanar``'s 1 cm band), and how far the beam runs past them.
+ARCH_POST = 0.16
+ARCH_BEAM_DEPTH = 0.12
+ARCH_BEAM_OVERHANG = 0.12
+#: The board's thickness, and the round stub it stands on (eight-sided, so no
+#: face of it is ever parallel to the beam's or the board's, however turned).
 ARCH_BOARD_DEPTH = 0.1
-ARCH_BOARD_OVERHANG = 0.12
+ARCH_STUB_RADIUS = 0.05
+#: How far a member stands sunk into the one it meets.
+ARCH_SUNK = 0.02
 #: The words: their depth, and how far they stand proud of the board's face
 #: (the rest is sunk into it). Drawn only, as the roof sign's are; 2.5 cm is
 #: all she could press into.
@@ -498,38 +508,47 @@ def arch_extent():
 def build_arch(coll) -> None:
     """**ENTRANCE and EXIT, over the foot of each staircase** (Jim, 18 Dec
     2026: *"needs to be more obvious one is an exit/entrance. Add signs there
-    too"*). Two posts on the lower flight's first tread and a board across
-    them, its face to the paving she comes along; the game draws the arch on
-    both sides (mirrored, which a plain arch survives) and each side's word
-    on its own, slid across rather than mirrored (it would read backwards).
-    Both words are built here over the entry's flight, facing −Z."""
+    too"*).
+
+    ``cs-arch``, in the station's frame over the entry's flight (the game
+    draws it on both sides, mirrored, which a plain arch survives): two posts
+    on the lower flight's first tread and a beam across them.
+
+    ``cs-arch-board`` and the two words, about the arch's own upright — x and
+    z about its middle, heights the station's: a board on a stub standing on
+    the beam, facing +Z with its word reading along +X. The game stands one on
+    each side's beam and turns it, as every sign in the park is turned, to face
+    the one camera: the station stands at any yaw, and a board fixed across the
+    flight would be read edge-on, or from behind, on half the parks."""
     x0, x1, mid, z = arch_extent()
-    h, d = ARCH_POST / 2, ARCH_BOARD_DEPTH / 2
-    y0, y1 = STATION_SIGN_BOARD_Y, STATION_SIGN_BOARD_Y + STATION_SIGN_BOARD_HEIGHT
+    h, d = ARCH_POST / 2, ARCH_BEAM_DEPTH / 2
+    beam0, beam1 = STATION_SIGN_BEAM_Y, STATION_SIGN_BEAM_Y + STATION_SIGN_BEAM_HEIGHT
     arch = Part("cs-arch")
     for x in (x0, x1):
         foot = floor_at(x, z)
         assert abs(foot - RISER) < 1e-6, f"the arch's post at x {x} stands on {foot}, not the first tread"
-        arch.add(*gbox(x - h, x + h, foot - 0.03, y1 + 0.04, z - h, z + h))
-    board_x0, board_x1 = x0 - h - ARCH_BOARD_OVERHANG, x1 + h + ARCH_BOARD_OVERHANG
-    arch.add(*gbox(board_x0, board_x1, y0, y1, z - d, z + d))
+        arch.add(*gbox(x - h, x + h, foot - 0.03, beam1 + 0.04, z - h, z + h))
+    arch.add(*gbox(x0 - h - ARCH_BEAM_OVERHANG, x1 + h + ARCH_BEAM_OVERHANG, beam0, beam1, z - d, z + d))
     arch.emit(coll, smooth=False)
 
+    w, b = STATION_SIGN_BOARD_WIDTH / 2, ARCH_BOARD_DEPTH / 2
+    y0, y1 = STATION_SIGN_BOARD_Y, STATION_SIGN_BOARD_Y + STATION_SIGN_BOARD_HEIGHT
+    assert y0 > beam1, "the board stands on its stub, over the beam"
+    board = Part("cs-arch-board")
+    board.add(*gbox(-w, w, y0, y1, -b, b))
+    stub_from = beam1 - ARCH_SUNK
+    board.add(*tube(ARCH_STUB_RADIUS, y0 + ARCH_SUNK - stub_from, sides=8, z0=stub_from), Matrix.Translation(g(0.0, 0.0, 0.0)))
+    board.emit(coll, smooth=False)
+
     # One size for both words, the larger that fits both on the board.
-    room_w = board_x1 - board_x0 - 2 * ARCH_LETTER_MARGIN
+    room_w = 2 * w - 2 * ARCH_LETTER_MARGIN
     room_h = (y1 - y0) - 2 * ARCH_LETTER_MARGIN
     meshes = [(name, *text_mesh(body, 1.0, ARCH_LETTER_DEPTH)) for name, body in ARCH_WORDS]
-    scale = min(min(room_w / w, room_h / hh) for _, _, _, (w, hh) in meshes)
-    # Facing −Y (the game's +Z) out of text_mesh, reading along +X; a half
-    # turn about Blender's Z faces it −Z, to her coming up the paving, and
-    # reads it along −X — left to right as she looks along +Z. Scaled across
-    # and up only, so the words keep their depth.
-    front = z - d - ARCH_LETTER_PROUD + ARCH_LETTER_DEPTH / 2
-    place = (
-        Matrix.Translation(g(mid, (y0 + y1) / 2, front))
-        @ Matrix.Rotation(math.radians(180), 4, "Z")
-        @ Matrix.Diagonal((scale, 1.0, scale, 1.0))
-    )
+    scale = min(min(room_w / tw, room_h / th) for _, _, _, (tw, th) in meshes)
+    # Facing −Y (the game's +Z) out of text_mesh, reading along +X: the board's
+    # own way round. Scaled across and up only, so the words keep their depth.
+    front = b + ARCH_LETTER_PROUD - ARCH_LETTER_DEPTH / 2
+    place = Matrix.Translation(g(0.0, (y0 + y1) / 2, front)) @ Matrix.Diagonal((scale, 1.0, scale, 1.0))
     for name, verts, faces, _ in meshes:
         letters = Part(name)
         letters.add(verts, faces, place)
