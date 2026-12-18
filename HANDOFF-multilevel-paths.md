@@ -98,5 +98,22 @@ and NavGrid already works in that frame.
   at an off-centre point; 5 bogus 1 mm overshoots) and dropped.
 - PR #944 open (draft). Preview: take from the PR comment; link for Jim is
   `<preview>/hotel` (tap the stair landing).
-- Next: walk-reach local run (lockf), batch bz288sya3 (lockf queued),
-  CI green, preview screenshots, final report.
+- Preview 4c778ad, `/hotel`: replayed taps (no window.game in prod, so
+  screen fractions from the dev run) — she climbs to the landing and comes
+  back down to the floor. Shots scratchpad/ml-shots/preview-hotel-*.
+- CI on 4c778ad red in two checks, both reproduced locally and root-caused:
+  - check:exits router agreement: a Reptile House strip (581.75, -616.75)
+    the lattice now reaches and the real body walks in/out of, but the
+    put-down's walk-away (0.25 m lattice, asked only at its points) got
+    0.56 m. Fixed in dismount.ts (fcb841ff7): each square tried on a 4x4
+    grid when its point does not fit.
+  - check:exits Next day from jet-pack (kitten 8.6 m vs 8.4) and
+    check:hotel #605 (a pet's backpack pop crossing a partition): routes
+    near partial cells zig-zagged (chords refused through them), slowing
+    pets (WAYPOINT_RADIUS 0.3). Fixed in NavGrid lineCost (e269bcb92):
+    chord samples in partial cells walked against the world (fitsAt).
+  - Finding, not fixed: #605's pet is popped by the 8 m leash on main too
+    (base frame 103); #605 passes on main only because the pop's segment
+    misses the partition. The check counts a backpack pop as a step.
+- Next: batch (lockf, check:exits + check:hotel first) on fcb841ff7, CI
+  green, preview replay on the final head, final report.
