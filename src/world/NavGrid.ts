@@ -943,6 +943,48 @@ export class NavGrid {
     return levels;
   }
 
+  /**
+   * **Can a walker standing at `(fromX, fromZ, fromY)` walk to a level of the
+   * cell holding `(x, z)` within {@link MAX_LEVEL_GAP} of `y`?** One flood from
+   * her over the lattice {@link findRoute} searches, kept for as long as the
+   * lattice is unchanged and she is somewhere it reached — so a run of taps
+   * floods once. What a tap asks of each surface its ray meets
+   * (`pickWalkable.ts`): a roof she could stand on is no place a tap sends her
+   * if there is no way up to it.
+   */
+  canReach(fromX: number, fromZ: number, fromY: number, x: number, z: number, y: number): boolean {
+    if (!this.ensureLattice()) return false;
+    const fromCell = this.cellAt(fromX, fromZ);
+    const cell = this.cellAt(x, z);
+    if (fromCell < 0 || cell < 0) return false;
+    const node = this.standableNodeIn(cell, y);
+    if (node < 0 || Math.abs((this.nodeHeight[node] ?? 0) - y) > MAX_LEVEL_GAP) return false;
+    const start = this.startNodeNear(fromCell, fromY);
+    if (start < 0) return false;
+    let reached = this.reached;
+    if (this.reachedFor !== this.generation || reached === null || reached[start] !== 1) {
+      reached = new Uint8Array(this.nodeCount);
+      const stack = new Int32Array(this.nodeCount);
+      let top = 0;
+      reached[start] = 1;
+      stack[top++] = start;
+      const into = reached;
+      const visit = (neighbour: number): void => {
+        if (into[neighbour] === 1) return;
+        into[neighbour] = 1;
+        stack[top++] = neighbour;
+      };
+      while (top > 0) this.forEachStep(stack[--top] ?? 0, visit);
+      this.reached = reached;
+      this.reachedFor = this.generation;
+    }
+    return reached[node] === 1;
+  }
+
+  /** {@link canReach}'s flood: every node reached, for lattice generation {@link reachedFor}. */
+  private reached: Uint8Array | null = null;
+  private reachedFor = -1;
+
   private standableNodeIn(cell: number, y: number): number {
     if (this.blocked[cell] === 1) return -1;
     return this.nodeNearest(cell, y);
