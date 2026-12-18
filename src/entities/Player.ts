@@ -839,6 +839,8 @@ export class Player implements GameSystem {
     this.physics = physics;
     this.camera = camera;
     this.body = new CharacterBody(physics, { radius: PLAYER_RADIUS, height: KID_HEIGHT }, 'player');
+    // A thumb steers her: what she walks into, she slides along.
+    this.body.slideAssist = true;
     this.body.onSettled = () => {
       this.settleOnBody();
       this.holdGettingUp();
@@ -1566,6 +1568,18 @@ export class Player implements GameSystem {
 
     if (inputLength > 1e-4) {
       this.desiredVelocity.copy(this.moveDirection).multiplyScalar(speedLimit);
+      // **Into the way she is heading roughly at**: a thumb aimed within 30°
+      // of a narrow way in — the slide's mouth, a doorway, a gap — is turned
+      // into it (`CharacterBody.wayIn`). Her own thumb only, on her feet: a
+      // tapped route is already planned through the way it takes.
+      if (input.manualMoveActive && !this.airborne && !this.flying) {
+        const turn = this.body.wayIn(this.desiredVelocity.x, this.desiredVelocity.z);
+        if (turn !== 0) {
+          const { x, z } = this.desiredVelocity;
+          this.desiredVelocity.x = x * Math.cos(turn) + z * Math.sin(turn);
+          this.desiredVelocity.z = -x * Math.sin(turn) + z * Math.cos(turn);
+        }
+      }
     } else {
       this.desiredVelocity.set(0, 0, 0);
     }
@@ -1685,6 +1699,10 @@ export class Player implements GameSystem {
 
     // --- the move -------------------------------------------------------------
     body.velocity.set(this.velocity.x, 0, this.velocity.z);
+    // What the stick asks for, so what she walks into she slides along at a
+    // share of it (`CharacterBody.slideAlong`) — nothing while she gets up.
+    if (this.gettingUpNow) body.walkIntent.set(0, 0, 0);
+    else body.walkIntent.copy(this.desiredVelocity);
     body.move(dt, thrusting ? 0 : GRAVITY);
     this.position.copy(body.feet);
     this.bodyAt.copy(this.position);

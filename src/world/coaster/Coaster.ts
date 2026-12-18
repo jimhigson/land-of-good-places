@@ -51,7 +51,9 @@ import { pressAction, type InteractZone } from '../interact';
 import { highlightObject } from '../highlight';
 import { CASTLE_WINDOWS, checkCastleWindows } from './castleWindows';
 import { CART_BODY_LENGTH, CART_ENVELOPE, CART_EYE_HEIGHT, CART_RIDER_DROP, CART_ROWS, CART_SEAT_HEIGHT, cartSeatTop } from './cart';
-import { createCruiserCar, type CruiserCarPaint } from '../../art/models/cruiserCar';
+// A type only: the model itself is a chunk of its own, fetched with the game (`cruiserCarModel.ts`).
+import type { CruiserCarPaint } from '../../art/models/cruiserCar';
+import { CRUISER_CAR_MODEL } from './cruiserCarModel';
 import { ART } from '../../art/style/artPalette';
 import { KID_HIP_HEIGHT } from '../../art/models/kid';
 import {
@@ -453,7 +455,14 @@ export class Coaster implements GameSystem {
     // The car itself is modelled in Sculta (`art/models/cruiserCar.ts`): its
     // seats are built under `CART_ROWS`, so the riders hung off `mount` (hers)
     // and `seatAt` (a second child's) sit on them.
-    body.add(createCruiserCar(CAR_PAINT[index % CAR_PAINT.length]));
+    const carModel = CRUISER_CAR_MODEL.loaded;
+    if (!carModel) {
+      throw new Error(
+        `Coaster: ${CRUISER_CAR_MODEL.name} has not loaded — main.ts's loadGame() fetches it with the game, ` +
+          'and a Node build provides it (scripts/lib/eagerInteriors.mts)',
+      );
+    }
+    body.add(carModel.createCruiserCar(CAR_PAINT[index % CAR_PAINT.length]));
     const mount = new Group();
     mount.position.set(0, CART_SEAT_HEIGHT, CART_ROWS.front);
     body.add(mount);

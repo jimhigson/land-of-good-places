@@ -102,6 +102,8 @@ export class RealPlayer {
       this.input.moveX = 0;
       this.input.moveY = 0;
     }
+    // A thumb on the stick, as `InputSystem` reports one.
+    this.input.manualMoveActive = length > 1e-9;
     this.input.sprint = sprint;
     this.input.jump = jump;
     this.input.jumpPressed = jump;

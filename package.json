@@ -149,6 +149,7 @@
     "blend:reptile-creatures": "blender --background --factory-startup --python-exit-code 1 --python art/blend/reptile_creatures_build.py && blender --background --factory-startup --python-exit-code 1 --python art/blend/reptile_creatures_export.py && pnpm run pack:reptile-creatures",
     "render:reptile-creatures": "blender --background --factory-startup --python-exit-code 1 --python art/blend/reptile_creatures_render.py",
     "check:wall-tunnelling": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/measure-wall-tunnelling.mts",
+    "measure:forgiving-movement": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/measure-forgiving-movement.mts",
     "check:deck-fallthrough": "node --import ./scripts/ts-extension-resolver-register.mjs scripts/measure-deck-fallthrough.mts",
     "check:walk-reach": "node --import ./scripts/ts-extension-resolver-register.mjs scripts/measure-walk-reach.mts",
     "check:all": "pnpm run validate:parks && pnpm run check && pnpm run build && pnpm run test:procgen && pnpm run check:coplanar && pnpm run check:walk-reach && pnpm run check:swept-bus",

@@ -136,6 +136,55 @@ export function pathTexture(repeat = 8): CanvasTexture {
 }
 
 /**
+ * **The railway's stone bed** — packed grey stones on the darker gaps between
+ * them, tiling both ways (`world/train/track.ts` maps it a metre to a tile).
+ *
+ * Jim, 17 Dec 2026: the track wants *"a raised bed made from grey stones"*. The
+ * bed's chunky stones are geometry (`art/sculta/railway_track.sculta`, scattered
+ * by `track.ts`); this is the small gravel between them, so the bed reads as
+ * stones all over rather than as a grey slab with a few pebbles on it. Flat
+ * fills from the park's one grey (`PALETTE.stoneGrey*`), no gradient anywhere,
+ * per ART_DIRECTION §7: every stone is a shape that could have been geometry.
+ */
+export function ballastTexture(): CanvasTexture {
+  return cached('ballast', () => {
+    const size = 256;
+    const { canvas, ctx } = createCanvas(size);
+    const rng = new Rng(0xba11a5);
+
+    ctx.fillStyle = hexToCss(PALETTE.stoneGreyDeep);
+    ctx.fillRect(0, 0, size, size);
+
+    const tones = [PALETTE.stoneGreyLight, PALETTE.stoneGrey, PALETTE.stoneGrey, PALETTE.stoneGreyMid];
+    for (let i = 0; i < 360; i += 1) {
+      const x = rng.range(0, size);
+      const y = rng.range(0, size);
+      const r = rng.range(5, 10);
+      const sides = rng.int(5, 7);
+      const turn = rng.range(0, Math.PI * 2);
+      const corners: [number, number][] = [];
+      for (let k = 0; k < sides; k += 1) {
+        const a = turn + (k / sides) * Math.PI * 2;
+        const reach = r * rng.range(0.75, 1.1);
+        corners.push([Math.cos(a) * reach, Math.sin(a) * reach * rng.range(0.7, 1)]);
+      }
+      ctx.fillStyle = hexToCss(rng.pick(tones));
+      // Drawn again a tile over wherever it crosses an edge, so the tile has no seam.
+      for (const dx of [-size, 0, size]) {
+        for (const dy of [-size, 0, size]) {
+          if (x + dx < -r * 1.2 || x + dx > size + r * 1.2 || y + dy < -r * 1.2 || y + dy > size + r * 1.2) continue;
+          ctx.beginPath();
+          corners.forEach(([cx, cy], k) => (k === 0 ? ctx.moveTo(x + dx + cx, y + dy + cy) : ctx.lineTo(x + dx + cx, y + dy + cy)));
+          ctx.closePath();
+          ctx.fill();
+        }
+      }
+    }
+    return finish(canvas, 1);
+  });
+}
+
+/**
  * **The road the cat bus drives in on** — a cross-section of a lane, tiling
  * along its length.
  *
