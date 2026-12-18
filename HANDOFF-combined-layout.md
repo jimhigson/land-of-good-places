@@ -92,7 +92,17 @@ all 16 parks re-solved once, CI green. Do not merge it; the Overseer does.
   seed 1 r0 NEW `waterfight:plot|terrain` 0.09 m2 at 6.5 mm on a 17 deg slope.
   Both are park-dependent (the loop searches round them); KerbCover is unchanged
   on this branch. Locate with `combined/attempts6/where.mts` (WANT=a,b).
-- Pass 6 accepted so far: 0 (r7), 1 (r8), 3 (r1), plus 4/8/9 kept.
+- Pass 6 accepted so far: 0 (r7), 1 (r8), 3 (r1), 6 (r10), 10 (r2), plus 4/8/9 kept.
+  Capped (45 min): 2 (top: build budget, railway loop dead-ends), 5 (top: Sky
+  Cruiser boards from its station, 4 of 11).
+- Sky Cruiser boarding refusal = station walks grazing their own stairs; fixed by
+  the cruiser agent on `fix/cruiser-station-walks` 101de9cf3 (code 670b45228).
+- check:coplanar refusals (8 by 20:20) are each a different object on a slope
+  6-10 mm off terrain/paving — no common code cause; the loop searches round.
+- AFTER PASS 6: merge fix/combined-castle-door (1718fe219) and
+  fix/cruiser-station-walks (101de9cf3); validate accepted parks (build:parks, no
+  --force); re-solve the rest (2, 5, others) 2 lanes nice park-solve.lock; then
+  draft PR, fix reds, report PR number/head/preview URL to the Overseer.
 - check:castle-towers refused seed 2 r5: the slide's low chute lies across the
   castle front door's line 7.5-10.3 m out ("front door is not reachable").
   Root fix on `fix/combined-castle-door` 1718fe219 (worktree
