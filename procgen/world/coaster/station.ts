@@ -8,7 +8,7 @@ import {
   type StationRoute,
   type StationWorld,
 } from '../../../src/world/coaster/cruiserStation';
-import { stationWalks, type StationWalks } from '../../../src/world/coaster/stationWalks';
+import { stationGround, stationWalks, type StationWalks } from '../../../src/world/coaster/stationWalks';
 import { STATION_HEIGHT, STATION_PLATFORM_HALF_LENGTH, STATION_POST_RADIUS } from '../../../src/world/coaster/cruiserStationDimensions';
 import { STATION_FLAT } from '../../../src/world/coaster/route';
 import { STATION_PLOT_CENTRE } from '../../../src/world/coaster/stationPlot';
@@ -165,7 +165,7 @@ function refusal(
   // and off the station (one owner, shared with the start-pose search) — and
   // clear of everything else: the park's edge, every solid, and the track
   // overhead. The first way that passes is the one paved.
-  const walks = stationWalks(pose, [arrive.x, arrive.z], world.kidRadius, (way) => {
+  const walks = stationWalks(pose, stationGround(pose, base, world.groundAt), [arrive.x, arrive.z], world.kidRadius, (way) => {
     for (let leg = 1; leg < way.length; leg += 1) {
       const [ax, az] = way[leg - 1]!;
       const [bx, bz] = way[leg]!;

@@ -1,5 +1,7 @@
+import { Vector3 } from 'three';
 import {
   FLIGHTS,
+  FLIGHTS_FOOT_Z,
   FLIGHTS_Z0,
   LANDING_Z1,
   SIDE_SIGN,
@@ -14,6 +16,7 @@ import {
   type StationSide,
 } from './cruiserStation';
 import { STATION_PLATFORM_HALF_LENGTH, STATION_PLATFORM_OUTER_X, STATION_POST_RADIUS } from './cruiserStationDimensions';
+import { StationFrame } from './stationFrame';
 
 /** A point on the flat world's ground, (x, z). */
 export type WalkPoint = readonly [number, number];
@@ -55,33 +58,102 @@ export function stairRiserOf(pose: CruiserStationPose, side: StationSide): WalkP
 }
 
 /**
- * **Does this walk keep off the station?** Her whole width, every 10 cm,
- * station frame: never within her radius of a staircase (flights, landing and
+ * **The station as it will stand, for her walks to it**: where the built
+ * station draws its flat placement (`StationFrame`: leant with the planet and
+ * bent about its middle), and the ground's height wherever she stands.
+ */
+export interface StationGround {
+  readonly frame: StationFrame;
+  /** The model origin's height: the deck's less the deck. */
+  readonly base: number;
+  readonly groundAt: (x: number, z: number) => number;
+}
+
+/** {@link StationGround} for a station whose model origin stands at `base` — the deck's height less the deck. */
+export function stationGround(pose: CruiserStationPose, base: number, groundAt: (x: number, z: number) => number): StationGround {
+  return { frame: new StationFrame(pose.x, base, pose.z), base, groundAt };
+}
+
+const _drawn = /* @__PURE__ */ new Vector3();
+const _onGround = /* @__PURE__ */ new Vector3();
+
+/**
+ * **Where a child standing at (x, z) is, in the station's own frame** — the
+ * station as it is drawn and solid, not its flat placement. The two differ by
+ * the planet's lean across the station: the ramp's foot is drawn 0.21 m nearer
+ * the middle than flat on seed 5 restart 2, 65 m out, and its far corners
+ * 0.42 m (`StationFrame`). A walk judged flat walked into the first flight there.
+ * Her body stands along the planet's up and so does every part of the bent
+ * station, so all her height meets the station over this one point.
+ */
+function whereInStation(pose: CruiserStationPose, ground: StationGround, x: number, z: number, into: { x: number; z: number }): { x: number; z: number } {
+  ground.frame.flat(_onGround.set(x, ground.groundAt(x, z), z), _drawn);
+  return stationFromWorld(pose, _drawn.x, _drawn.z, into);
+}
+
+/** A station-frame point at the station's base, where it is drawn: on the ground beside the station, as the paving meets it. */
+function drawnAtBase(pose: CruiserStationPose, ground: StationGround, x: number, z: number): WalkPoint {
+  const flat = stationToWorld(pose, x, z, { x: 0, z: 0 });
+  ground.frame.drawn(_onGround.set(flat.x, ground.base, flat.z), _drawn);
+  return [_drawn.x, _drawn.z];
+}
+
+/**
+ * **How closely {@link walkOffTheStation} agrees with the station's solids**,
+ * kept on top of her radius. Mapped through `StationFrame`, the check and the
+ * built station disagreed by under 5 mm wherever they disagreed, over 43,084
+ * spots round each of four stations 26-65 m out (seeds 5 and 2, 18 Dec 2026):
+ * she stands on the terrain's height, the solids on its drawn triangles. A
+ * walk that grazes the stairs is a walk that is blocked.
+ */
+const DRAWN_AGREEMENT = 0.02;
+
+/** The furthest anything {@link walkOffTheStation} keeps off is from the station's middle, its own frame. */
+const STATION_REACH = Math.max(
+  Math.hypot(FLIGHTS.lowerX1, LANDING_Z1),
+  Math.hypot(STATION_PLATFORM_OUTER_X, STATION_PLATFORM_HALF_LENGTH),
+  ...STATION_POSTS.map((post) => Math.hypot(post.x, post.z) + STATION_POST_RADIUS),
+);
+
+/**
+ * **Does this walk keep off the station?** Her whole width, every 10 cm, the
+ * station as drawn ({@link whereInStation}): never within her radius (and
+ * {@link DRAWN_AGREEMENT}) of a
+ * staircase (flights from their ramp's foot, {@link FLIGHTS_FOOT_Z}; landing;
  * the newels), under a platform (its posts, the track between them), or of a
  * post — except within her radius of `foot`, where she steps onto (or off)
  * that staircase's bottom tread. Null when it does, else why not.
  */
 export function walkOffTheStation(
   pose: CruiserStationPose,
+  ground: StationGround,
   walk: readonly WalkPoint[],
   foot: WalkPoint,
   kidRadius: number,
 ): string | null {
-  const pad = kidRadius;
+  const pad = kidRadius + DRAWN_AGREEMENT;
   const local = { x: 0, z: 0 };
-  for (let leg = 1; leg < walk.length; leg += 1) {
+  // From the station's end back: where a walk meets the station is near it, so
+  // a refused way is refused before its long legs out in the park are walked.
+  // The verdict is the same either way; the start-pose search asks this of
+  // every way to every stop it might offer.
+  for (let leg = walk.length - 1; leg >= 1; leg -= 1) {
     const [ax, az] = walk[leg - 1]!;
     const [bx, bz] = walk[leg]!;
     const samples = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 0.1));
-    for (let i = 0; i <= samples; i += 1) {
+    for (let i = samples; i >= 0; i -= 1) {
       const wx = ax + ((bx - ax) * i) / samples;
       const wz = az + ((bz - az) * i) / samples;
       // Stepping onto (or off) the bottom tread: the stairs' own.
       if (Math.hypot(wx - foot[0], wz - foot[1]) < kidRadius) continue;
-      const { x, z } = stationFromWorld(pose, wx, wz, local);
+      // Far off either way: drawn and flat differ by far less than the
+      // station's own size, so twice its reach is never near it.
+      stationFromWorld(pose, wx, wz, local);
+      if (Math.hypot(local.x, local.z) > 2 * STATION_REACH + pad) continue;
+      const { x, z } = whereInStation(pose, ground, wx, wz, local);
       for (const side of STATION_SIDES) {
         const across = x * SIDE_SIGN[side];
-        if (across > FLIGHTS.upperX0 - pad && across < FLIGHTS.lowerX1 + pad && z > FLIGHTS_Z0 - pad && z < LANDING_Z1 + pad) {
+        if (across > FLIGHTS.upperX0 - pad && across < FLIGHTS.lowerX1 + pad && z > FLIGHTS_FOOT_Z - pad && z < LANDING_Z1 + pad) {
           return `goes through the ${side} staircase`;
         }
       }
@@ -96,9 +168,9 @@ export function walkOffTheStation(
   return null;
 }
 
-/** Is the path's end itself clear of the station's ground? Null when it is. */
-export function arriveOffTheStation(pose: CruiserStationPose, arrive: WalkPoint, kidRadius: number): string | null {
-  const { x, z } = stationFromWorld(pose, arrive[0], arrive[1], { x: 0, z: 0 });
+/** Is the path's end itself clear of the station's ground, as drawn? Null when it is. */
+export function arriveOffTheStation(pose: CruiserStationPose, ground: StationGround, arrive: WalkPoint, kidRadius: number): string | null {
+  const { x, z } = whereInStation(pose, ground, arrive[0], arrive[1], { x: 0, z: 0 });
   const margin = kidRadius + 0.3;
   for (const area of STATION_AREAS) {
     if (x > area.x0 - margin && x < area.x1 + margin && z > area.z0 - margin && z < area.z1 + margin) {
@@ -107,6 +179,17 @@ export function arriveOffTheStation(pose: CruiserStationPose, arrive: WalkPoint,
   }
   return null;
 }
+
+/**
+ * **How much further out than the least her run-in to a staircase reaches**,
+ * tried in turn. The least stands her body a whole radius clear of the
+ * flight's foot ({@link FLIGHTS_FOOT_Z}) where she turns onto the grid, so the
+ * grid's last corner is never beside the flight: on seed 5 restart 2 the walk
+ * came along the grid at the station's 18° and ran across the front of the
+ * first flight into its ramp. Longer when no way on the grid reaches the
+ * shorter.
+ */
+const RUN_IN_MORE = [0, 0.5, 1, 2, 3] as const;
 
 /** How far a walk may swing wide of its two ends, metres, round the station. */
 const WIDE = 14;
@@ -150,35 +233,45 @@ function gridWays(from: WalkPoint, to: WalkPoint): WalkPoint[][] {
 }
 
 /**
- * **Her two walks, or why there are none**: for each staircase the shortest
- * way on the park's grid between the path's end and its foot that keeps off
- * the station ({@link walkOffTheStation}) and that `clear` passes — the
- * world's say (solids, the park's edge, headroom under the track), asked by
- * the planner; omitted, the station's own geometry alone decides, as the
- * loop's start-pose search asks before there is a world. Each then runs on
- * from the foot to the first riser, square to the step.
+ * **Her two walks, or why there are none**: for each staircase, a straight
+ * run-in square to the flight into its foot — from a point out in front of it
+ * (her body a radius off the flight, {@link RUN_IN_MORE}) — and the shortest
+ * way on the park's grid from the path's end to that point; the whole keeping
+ * off the station as it is drawn ({@link walkOffTheStation}) and passing
+ * `clear` — the world's say (solids, the park's edge, headroom under the
+ * track), asked by the planner; omitted, the station's own geometry alone
+ * decides, as the loop's start-pose search asks before there is a world. Each
+ * then runs on from the foot to the first riser, square to the step. None is
+ * the pose's refusal: the planner tries the next pose there and then.
  */
 export function stationWalks(
   pose: CruiserStationPose,
+  ground: StationGround,
   arrive: WalkPoint,
   kidRadius: number,
   clear: (walk: readonly WalkPoint[]) => string | null = () => null,
 ): StationWalks | string {
-  const arriveRefused = arriveOffTheStation(pose, arrive, kidRadius);
+  const arriveRefused = arriveOffTheStation(pose, ground, arrive, kidRadius);
   if (arriveRefused) return arriveRefused;
   const walks: Partial<Record<StationSide, WalkPoint[]>> = {};
   for (const side of STATION_SIDES) {
     const foot = stairFootOf(pose, side);
     const riser = stairRiserOf(pose, side);
+    const footX = FEET[side].foot.x;
     let why = '';
-    for (const way of gridWays(arrive, foot)) {
-      const refused = walkOffTheStation(pose, way, foot, kidRadius) ?? clear(way);
-      if (refused) {
-        why ||= refused;
-        continue;
+    for (const more of RUN_IN_MORE) {
+      const turn = drawnAtBase(pose, ground, footX, FLIGHTS_FOOT_Z - 2 * kidRadius - more);
+      for (const way of gridWays(arrive, turn)) {
+        const walk = [...way, foot];
+        const refused = walkOffTheStation(pose, ground, walk, foot, kidRadius) ?? clear(walk);
+        if (refused) {
+          why ||= refused;
+          continue;
+        }
+        walks[side] = [...walk, riser];
+        break;
       }
-      walks[side] = [...way, riser];
-      break;
+      if (walks[side]) break;
     }
     if (!walks[side]) return `no way to the ${side} stairs' foot from the end of the path (the shortest ${why})`;
   }

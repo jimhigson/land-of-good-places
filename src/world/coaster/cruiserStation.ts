@@ -76,6 +76,14 @@ export const FLIGHT_RISERS = STATION_STAIR_RISERS / 2;
 export const FLIGHT_RUN = (FLIGHT_RISERS - 1) * STATION_STAIR_TREAD;
 /** Where both flights start along the track: the platform's end. */
 export const FLIGHTS_Z0 = STATION_PLATFORM_HALF_LENGTH;
+/**
+ * **Where the lower flight is solid from**, along the track: one tread out in
+ * front of its first riser, on the ground, where its ramp starts
+ * (`physics/stairRamp.ts`: no step up onto it). Built there by
+ * `stationBuild.ts`; kept off by her walks to the stairs (`stationWalks.ts`),
+ * which once kept off only from the riser and walked into the ramp's foot.
+ */
+export const FLIGHTS_FOOT_Z = FLIGHTS_Z0 - STATION_STAIR_TREAD;
 /** Where both flights meet the landing. */
 export const FLIGHTS_Z1 = FLIGHTS_Z0 + FLIGHT_RUN;
 /** The landing's far edge. */
