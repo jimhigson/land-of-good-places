@@ -24,7 +24,8 @@ One collection, ``station``, in the station's own frame (``cruiserStationDimensi
   (``cs-arch``), and the board on it (``cs-arch-board``) with ENTRANCE or
   EXIT (``cs-entrance-letters``, ``cs-exit-letters``) — built about the arch's
   own upright, which the game turns to face the camera.
-  Then the SKY CRUISER sign, on the
+  Then the SKYRIDE sign (the ride's name to a child — Jim, 18 Dec 2026:
+  *"always call it Skyride"*), on the
   entry only, and one leaf of the exit's one-way gate (``cs-gate``), which
   the game places twice across the head of the exit's stairs and swings.
 
@@ -453,7 +454,7 @@ def roof_extent():
 
 
 def build_sign(coll) -> None:
-    """SKY CRUISER on a board standing on the entry roof's outer eave, facing out."""
+    """SKYRIDE on a board standing on the entry roof's outer eave, facing out."""
     _, rx1, _ = roof_extent()
     half = STATION_PLATFORM_HALF_LENGTH
     sign_x = rx1 - 0.25
@@ -463,7 +464,7 @@ def build_sign(coll) -> None:
     sign.add(*gbox(sign_x - 0.06, sign_x + 0.06, sign_y0, sign_y1, -sign_half_z, sign_half_z))
     sign.emit(coll, smooth=False)
     letters = Part("cs-letters")
-    verts, faces, (width, height) = text_mesh("SKY CRUISER", 0.85, 0.06)
+    verts, faces, (width, height) = text_mesh("SKYRIDE", 0.85, 0.06)
     scale = min(1.0, (2 * sign_half_z - 0.4) / width)
     # Facing −Y (the game's +Z) out of text_mesh; a quarter turn about Blender's
     # Z faces it along +X — out from the track — reading towards the game's −Z,

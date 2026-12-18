@@ -1214,7 +1214,7 @@ closed: riders hop over them, a cartoon hop.
 
 - `art/blend/cruiser_station_build.py` builds it headless; `cruiser_station_export.py`
   writes `src/art/assets/cruiserStation.glb`; `pnpm run pack:cruiser-station`
-  embeds it (`cruiserStationGlb.ts`, 192.2 KB under a 200 KB budget — most of
+  embeds it (`cruiserStationGlb.ts`, 173.1 KB under a 200 KB budget — most of
   it the three words). `pnpm run blend:cruiser-station` runs all three.
 - **Every number she stands on comes from the game**: `cruiser_station_constants.py`
   reads `src/world/coaster/cruiserStationDimensions.ts` (deck height, flight
@@ -1223,11 +1223,11 @@ closed: riders hop over them, a cartoon hop.
   top against the game's own `stationFloorAt`, and the staircase a closed
   surface, before it writes anything.
 - Nodes `cs-*`: one side's deck, stairs, posts, roof, railings, finials and
-  `cs-arch` (posts and a beam over the stairs' foot); the SKY CRUISER sign and
+  `cs-arch` (posts and a beam over the stairs' foot); the SKYRIDE sign and
   letters; one gate leaf about its hinge; and, about the arch's own upright,
   `cs-arch-board` with `cs-entrance-letters` / `cs-exit-letters`. Colours are
   not in the file: the export writes no materials, and the style rows live in
-  `cruiserStation.ts`, which the export checks node for node. 4380 triangles
+  `cruiserStation.ts`, which the export checks node for node. 3928 triangles
   against a 14 000 budget.
 - **Mirrored in the game, not in Blender**: the exit side is the same geometry
   cloned with x negated and its winding turned (the Rail Race's precedent;
