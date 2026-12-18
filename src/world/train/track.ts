@@ -341,7 +341,10 @@ export function buildTrack(route: TrainRoute): Track {
   disposables.push(bedMaterial, railMaterial, sleeperMaterial, stoneMaterial);
 
   const sleeperRng = new Rng(0x51ee7e);
-  const stones = scatterStones(frames, new Rng(0xba11a5));
+  // A stone's half-height, read off the piece itself.
+  const stonePiece = piece('stone');
+  stonePiece.computeBoundingBox();
+  const stones = scatterStones(frames, new Rng(0xba11a5), stonePiece.boundingBox!.max.y);
   const beds: Mesh[] = [];
   const matrix = new Matrix4();
   const position = new Vector3();
@@ -428,18 +431,28 @@ export function buildTrack(route: TrainRoute): Track {
   };
 }
 
+/** How big a stone is against its piece, smallest and largest. */
+const STONE_SCALE_MIN = 0.9;
+const STONE_SCALE_MAX = 1.5;
+/**
+ * How far a stone's middle is let into the bed, in its own half-heights. Let in
+ * this far and no bigger than {@link STONE_SCALE_MAX}, none stands more than
+ * 0.079 m over the bed's collider (seeds 0, 5 and 9, ~1,250 stones each;
+ * bedded less and up to 1.7, 0.114 m, which check:collider-fit read as the
+ * bed's top 0.105 m under its drawing): she walks on the bed, and its stones
+ * are in it rather than on it.
+ */
+const STONE_SINK = 0.5;
+
 /** The stones' tones: the park's one grey and its steps, the middle ones most. */
 const STONE_TONES = [PALETTE.stoneGreyLight, PALETTE.stoneGrey, PALETTE.stoneGreyMid, PALETTE.stoneGreyMid, PALETTE.stoneGreyDeep];
-
-/** A stone's half-height in its piece, for how far it is bedded in. */
-const STONE_HALF = 0.03;
 
 /**
  * Stones over the bed: some heaped on its sides, some on its top beyond the
  * sleepers' ends, a few between the sleepers — never under a sleeper or a rail,
  * where one would poke through.
  */
-function scatterStones(frames: LoopFrames, rng: Rng): { bay: number; matrix: Matrix4; colour: Color }[] {
+function scatterStones(frames: LoopFrames, rng: Rng, stoneHalf: number): { bay: number; matrix: Matrix4; colour: Color }[] {
   const out: { bay: number; matrix: Matrix4; colour: Color }[] = [];
   const at = new Vector3();
   const up = new Vector3();
@@ -474,10 +487,10 @@ function scatterStones(frames: LoopFrames, rng: Rng): { bay: number; matrix: Mat
       const frame = frames.at(i, along);
       up.set(0, 1, 0).applyQuaternion(frame.turn); // flat-ok: the frame's own up, turned onto the planet
       onBed(frame, across, at);
-      const scale = rng.range(0.9, 1.7);
+      const scale = rng.range(STONE_SCALE_MIN, STONE_SCALE_MAX);
       size.set(scale * rng.range(0.85, 1.15), scale * rng.range(0.8, 1.1), scale * rng.range(0.85, 1.15));
-      // Bedded about half in: the stones sit in the bed, not on it.
-      at.addScaledVector(up, STONE_HALF * size.y * 0.15);
+      // Bedded in, their middles under the bed's top: the stones sit in the bed, not on it.
+      at.addScaledVector(up, -stoneHalf * size.y * STONE_SINK);
       axis.set(rng.range(-1, 1), rng.range(-0.3, 0.3), rng.range(-1, 1)).normalize();
       spin.setFromAxisAngle(axis, rng.range(0, 0.6)).premultiply(frame.turn);
       spin.multiply(new Quaternion().setFromAxisAngle(_yAxis, rng.range(0, Math.PI * 2)));
