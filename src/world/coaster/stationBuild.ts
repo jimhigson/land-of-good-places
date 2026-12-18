@@ -89,9 +89,10 @@ const GATE_SWING_SECONDS = 0.35;
  * Everything she can touch but the stairs is solid from its own drawn
  * triangles — both platforms, posts, every rail and newel, the roofs she would
  * bump her head on jumping, the sign's board (CLAUDE.md, "anything that looks
- * solid must be solid"). The sign's letters are drawn only: they stand on the
- * roof. The stairs are drawn as treads and climbed as ramps (Jim, 17 Dec 2026:
- * *"walking up stairs is slow and awkward, maybe we need to model them for
+ * solid must be solid"), and the ENTRANCE and EXIT arches over the stairs'
+ * feet. The words, on the roof's sign and the arches, are drawn only: they
+ * stand on their boards. The stairs are drawn as treads and climbed as ramps
+ * (Jim, 17 Dec 2026: *"walking up stairs is slow and awkward, maybe we need to model them for
  * physics as slopes instead, and just render stairs"*). The gate's leaves are
  * solids that swing.
  */

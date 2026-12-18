@@ -16,7 +16,13 @@ import type { Claim } from '../../boot/groundClaims';
 import { PLAYER_RADIUS } from '../../core/constants';
 import { PARK_LAYOUT } from '../parkLayout';
 import { StationFrame } from './stationFrame';
-import { STATION_FLIGHT_WIDTH, STATION_HEIGHT, STATION_ROOF_CLEARANCE } from './cruiserStationDimensions';
+import {
+  STATION_FLIGHT_WIDTH,
+  STATION_HEIGHT,
+  STATION_PLATFORM_INNER_X,
+  STATION_PLATFORM_OUTER_X,
+  STATION_ROOF_CLEARANCE,
+} from './cruiserStationDimensions';
 import type { PathEdge, PathNode, RouteDefinition } from '../paths';
 import {
   STATION_DOOR,
@@ -40,6 +46,8 @@ import { setCruiserService } from './cruiserService';
 import type { NpcCharacter } from '../../entities/npc/NpcCharacter';
 import { stationRoute, stationWorld } from './stationWorld';
 import type { PlatformWait, PlatformWaitRide } from '../platformWait';
+import { pressAction, type InteractZone } from '../interact';
+import { highlightObject } from '../highlight';
 import { CASTLE_WINDOWS, checkCastleWindows } from './castleWindows';
 import { CART_BODY_LENGTH, CART_ENVELOPE, CART_EYE_HEIGHT, CART_RIDER_DROP, CART_ROWS, CART_SEAT_HEIGHT, cartSeatTop } from './cart';
 import { createCruiserCar, type CruiserCarPaint } from '../../art/models/cruiserCar';
@@ -179,6 +187,14 @@ const BOARD_TIMEOUT = 9;
  */
 const ON_THE_DECK_BELOW = 0.4;
 /**
+ * From the entry platform's middle to anywhere on it, and a little, metres:
+ * where the car offered to her is selected by being near it
+ * (`Coaster.interactZones`). Half the platform's diagonal is 3.97 m.
+ */
+const OFFER_REACH = 4.2;
+/** How near the car a tap must land to pick it, metres — about its length. */
+const OFFER_PICK_RADIUS = 2.4;
+/**
  * Who is in a seat. `'claimed'`: a child on the deck was given it and is on
  * her way to it; `'aboard'`: she is in it; `'off'`: the car has come home and
  * she is climbing out. `'her'` and `'companion'` are the player and the
@@ -256,16 +272,32 @@ export class Coaster implements GameSystem {
   /** The car she is in, or null. */
   private herCar: Car | null = null;
   /**
-   * Boarding by standing on the deck (Jim, 17 Dec 2026: *"just entering the
-   * platform should be enough"*, *"no explicit ride button"*). Given by
-   * `World`, which owns the camera and the labels; `null` with no station.
+   * Her "Waiting for the next car…" on the entry platform. Given by `World`,
+   * which owns the camera and the labels; `null` with no station.
    */
   platformWait: PlatformWait | null = null;
-  /** What the Sky Cruiser answers {@link platformWait} each frame: on foot on the deck, and seated if a car can take her. */
+  /**
+   * What the Sky Cruiser answers {@link platformWait} each frame: waiting, on
+   * the deck while no car stands there for her. It never boards her itself —
+   * Jim, 18 Dec 2026, of the ride taking her on its own: *"we actually want a
+   * voluntary action to use the car after all"* — so once a car is there to
+   * choose ({@link interactZones}) she is no longer waiting, and the bubble
+   * gives way to the chip.
+   */
   private readonly platformRide: PlatformWaitRide = {
-    onPlatform: () => this.herOnPlatform('entry'),
-    tryBoard: () => this.tryBoard(),
+    onPlatform: () => this.herOnPlatform('entry') && !this.offeredCar(),
+    tryBoard: () => false,
   };
+  /**
+   * She asked for the ride from off the deck — the `/sky-cruiser` deep link,
+   * `check:exits` ({@link requestBoard}) — and no car could take her then: the
+   * next car in is hers, for as long as she stays on the entry platform.
+   */
+  private boardWhenIn = false;
+  /** Scratch for {@link interactZones}. */
+  private readonly offerAt = new Vector3();
+  private readonly offerReach = new Vector3();
+  private readonly offerStand = new Vector3();
   /** The crowd's children on the ride, from the foot of its stairs back to it — null with no station. */
   private riders: CruiserRiders | null = null;
   /** Where the ride's eye sits in a seat, for moving it to whichever car she boards. */
@@ -750,11 +782,11 @@ export class Coaster implements GameSystem {
 
   /**
    * **The `/sky-cruiser` deep link, and `check:exits`** (`World.boardStallRide`):
-   * seated now if a car standing in the station has room, else stood on the
-   * entry platform — where the park's platform wait (`world/platformWait.ts`)
-   * has her waiting, and seats her in the next car in. There is no button on
-   * the platform (Jim, 17 Dec 2026: *"ie, no explicit ride button to press
-   * now"*): stepping onto it is the whole of asking.
+   * an ask to ride made from anywhere, as if she had pressed "Ride Skyride".
+   * Seated now if a car standing in the station has room; else stood on the
+   * entry platform, and the next car in is hers ({@link boardWhenIn}). Walking
+   * up onto the platform asks nothing (Jim, 18 Dec 2026): there she chooses
+   * the car herself ({@link interactZones}).
    */
   requestBoard(): boolean {
     if (this.riding || !this.player) return false;
@@ -764,15 +796,75 @@ export class Coaster implements GameSystem {
       const spot = this.entrySpot(this.doorAt);
       if (spot) this.player.teleportTo(spot.at.x, spot.at.y, spot.at.z, spot.facing);
     }
+    this.boardWhenIn = true;
     return true;
   }
 
   /**
-   * **In she gets, if she can** — asked each frame by the platform wait while
-   * she waits on the deck. Jim, 17 Dec 2026: *"npcs or the player get the next
-   * car"*. A car standing in the station with every seat empty — nobody
-   * still climbing out, nobody of the crowd on the way to it — is hers, and her
-   * companion's behind her: true once she is aboard.
+   * **"Ride Skyride"** — Jim, 18 Dec 2026: *"show a 'Ride Skyride' option when
+   * near an unloaded car, with the car getting the rainbow highlight like other
+   * selectable items"*. The car offered to her ({@link offeredCar}), outlined
+   * in the rainbow, its chip pressed by E or the touch button like every other.
+   * Nothing while no car is there for her: then the platform wait's bubble
+   * says she is waiting for one.
+   */
+  interactZones(): InteractZone[] {
+    const car = this.offeredCar();
+    const pose = this.stationPose;
+    const frame = this.stationFrame;
+    if (!car || !pose || !frame) return [];
+    const deck = this.stationBase() + STATION_HEIGHT;
+    const middle = stationToWorld(pose, (STATION_PLATFORM_INNER_X + STATION_PLATFORM_OUTER_X) / 2, 0, { x: 0, z: 0 });
+    const reach = frame.drawn({ x: middle.x, y: deck, z: middle.z }, this.offerReach);
+    const stand = this.entrySpot(this.offerStand)?.at ?? reach;
+    const at = car.body.getWorldPosition(this.offerAt);
+    return [
+      {
+        id: `${this.name}-car`,
+        label: 'Sky Cruiser',
+        x: at.x,
+        y: reach.y,
+        z: at.z,
+        pickRadius: OFFER_PICK_RADIUS,
+        standX: stand.x,
+        standZ: stand.z,
+        reachX: reach.x,
+        reachZ: reach.z,
+        standRadius: OFFER_REACH,
+        // Up here there is nothing else to want; a flower below the deck must not win.
+        selectRank: 1,
+        verb: 'Ride',
+        highlight: highlightObject(car.body),
+        actions: () => pressAction('Ride Skyride', () => this.boardOffered(), '\u{1F6A0}'),
+      },
+    ];
+  }
+
+  /**
+   * **The car offered to her**: the one standing in the station with every
+   * seat empty — nobody still climbing out, nobody of the crowd given a seat
+   * in it — while she is on foot on the entry platform. It stays for as long
+   * as she does: it does not leave ({@link mayLeave}) and the crowd may not
+   * take it ({@link mayClaim}), so it is still there whenever she chooses it.
+   */
+  private offeredCar(): Car | null {
+    if (!this.herOnPlatform('entry')) return null;
+    const car = this.stationCar();
+    return car && car.seats.every((seat) => seat === 'empty') ? car : null;
+  }
+
+  /** "Ride Skyride", pressed: into the car offered to her, if it still is. */
+  private boardOffered(): void {
+    const car = this.offeredCar();
+    if (car) this.seatHer(car);
+  }
+
+  /**
+   * **In she gets, if she can** — for an ask made from anywhere
+   * ({@link requestBoard}), never by itself. A car standing in the station
+   * with every seat empty — nobody still climbing out, nobody of the crowd on
+   * the way to it — is hers, and her companion's behind her: true once she is
+   * aboard.
    */
   tryBoard(): boolean {
     if (this.riding) return true;
@@ -802,13 +894,15 @@ export class Coaster implements GameSystem {
 
   /**
    * **May a child of the crowd take this seat?** An empty one in the car
-   * standing in the station — but never while she is waiting on the deck:
-   * *"npcs or the player get the next car"*, and the one that comes in while
-   * she is there is hers. A car she is in is hers and her companion's.
+   * standing in the station — but never while she is on the entry platform:
+   * *"npcs or the player get the next car"* (Jim, 17 Dec 2026), and the one
+   * standing there while she is, or coming in, is hers to choose (Jim, 18 Dec:
+   * it *"mustn't … be taken by an NPC while she is being offered it"*). A car
+   * she is in is hers and her companion's.
    */
   private mayClaim(car: Car, seat: number): boolean {
     if (car.phase !== 'station' || car === this.herCar || car.seats[seat] !== 'empty') return false;
-    return !(this.platformWait?.waiting ?? false);
+    return !this.herOnPlatform('entry');
   }
 
   /** Where a rider's feet go in a seat of a car: down into it along the car's own up, as hers do. */
@@ -851,8 +945,9 @@ export class Coaster implements GameSystem {
     this.player.beginRide(this.holder);
     this.onRideChange?.(true);
     // Arms the phone-tilt look, which takes "forward" from here. iOS grants
-    // the sensors only from a gesture, and stepping onto the deck is not one,
-    // so there it may be refused — harmless, and the drag-look still works.
+    // the sensors only from a gesture: "Ride Skyride" pressed is one; the next
+    // car taking her after a deep link is not, and there it may be refused —
+    // harmless, and the drag-look still works.
     this.rideView?.board();
   }
 
@@ -910,6 +1005,8 @@ export class Coaster implements GameSystem {
       if (this.mayLeave(station)) this.dispatch(station);
     }
     for (const car of this.cars) this.placeCar(car);
+    // An ask from off the deck takes the next car in, while she stays for it.
+    if (this.boardWhenIn && (this.riding || !this.herOnPlatform('entry') || this.tryBoard())) this.boardWhenIn = false;
     this.platformWait?.update(this.platformRide);
     this.swingGate(dt);
 
@@ -984,9 +1081,11 @@ export class Coaster implements GameSystem {
    * **May the station's car go?** When the block ahead is clear, everyone off
    * it is off, and — unless it is hers, which goes at once — it has stood its
    * {@link STATION_DWELL} and the children given its seats are in them (or
-   * have had their {@link BOARD_TIMEOUT}).
+   * have had their {@link BOARD_TIMEOUT}). Never while it is offered to her
+   * ({@link offeredCar}): she has as long as she likes to choose it.
    */
   private mayLeave(car: Car): boolean {
+    if (car === this.offeredCar()) return false;
     for (let i = 0; i < car.seats.length; i += 1) {
       const seat = car.seats[i];
       if (seat === 'claimed' && car.dwell - car.claimedAt[i]! >= BOARD_TIMEOUT) car.seats[i] = 'empty';

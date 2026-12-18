@@ -377,7 +377,7 @@ export class World implements GameSystem {
       camera: 'firstPerson',
       clearTreesNear: () => 0,
     });
-    // Onto the deck is the whole of asking for the next car (Jim, 17 Dec 2026).
+    // Her "Waiting for the next car…" on the deck, until there is one to choose (Jim, 17-18 Dec 2026).
     if (this.coaster.stationPose) {
       this.coaster.platformWait = new PlatformWait('skyCruiser', 'Waiting for the next car\u2026', camera);
       this.labels.add(this.coaster.platformWait.label);
@@ -1138,7 +1138,7 @@ export class World implements GameSystem {
   /**
    * **Board a world ride by its ride id** — the Rail Race and the space ferris
    * wheel, whose booths sell them, and the Sky Cruiser, which has no booth (Jim,
-   * 17 Dec 2026: its "Ride!" is on its station's deck, `Coaster.interactZones`)
+   * 17-18 Dec 2026: its "Ride Skyride" is on its station's deck, `Coaster.interactZones`)
    * but keeps its id for the `/sky-cruiser` deep link. The one owner of which id
    * is which ride: `Game` wires the booths' chips (`MiniGameHost.boardRide`)
    * through it, and `check:exits` boards every one the same way. `null` when the
@@ -1190,7 +1190,8 @@ export class World implements GameSystem {
       ...this.facePaintStall.interactZones(),
       ...this.keychainShop.interactZones(),
       ...this.train.interactZones(),
-      // The Sky Cruiser's "Ride!", on its station's deck beside the cart.
+      // The Sky Cruiser's "Ride Skyride", on its entry platform: the car there for her.
+      ...this.coaster.interactZones(),
       ...this.flowers.interactZones(),
       ...this.entrance.interactZones(),
     ];
