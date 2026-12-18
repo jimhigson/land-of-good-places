@@ -555,8 +555,16 @@ it is always far above the lid. NPCs queueing outside is still to do.*
 
 ### TWO coasters (28 July 2026 — the family's ruling, in progress)
 
-1. **The Sky Cruiser** — the existing solver-grown coaster stays a
-   **passive, serene ride, first person**. It gets its own entry stall.
+1. **The Skyride** (the Sky Cruiser, in code and in older notes) — the
+   existing solver-grown coaster stays a **passive, serene ride, first
+   person**. It gets its own entry stall.
+
+   **Its name is Skyride, everywhere a child can read it** (Jim, 18 Dec
+   2026: *"yes, always call it Skyride"*): the station's roof sign, the
+   "Ride Skyride" prompt, the map, the loading line, and anything added
+   later. Code identifiers and file names (`skyCruiser`, `cruiser*`) keep
+   the old name, and `/sky-cruiser` still works, with `/skyride` as a second
+   deep link to the same ride.
 2. **The Rail Race** — a **second, separate solver-grown coaster** carrying
    the old racer's soul: **hold to accelerate, release to DUCK under
    barriers** strung over the track. Played **third person, camera just

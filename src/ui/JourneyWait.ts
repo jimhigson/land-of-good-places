@@ -98,7 +98,7 @@ function stageCaption(stage: GenerationStage): string {
     case 'measuring out the park':
       return 'Measuring out the park…';
     case 'flying the sky cruiser':
-      return 'Flying the sky cruiser…';
+      return 'Flying the Skyride…';
     case 'laying the railway':
       return 'Laying the railway…';
     case 'shaping the ginormous slide':
