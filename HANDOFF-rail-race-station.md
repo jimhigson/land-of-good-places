@@ -327,3 +327,12 @@ outside the prompt's reach, so the walked press never landed.
   route ends in a garden door band (turned 45°) and says so on stderr.
 - Not fixed (finding): a Cute-o-dex reveal mid-walk drops the walked press
   (Selection clears `pending` while blocked), so she arrives and doesn't board.
+- Fixed (276f810c3): Selection no longer drops a walked press while something
+  has the screen (Cute-o-dex, shop, book, pause…); it resolves when the
+  screen is hers again. Fresh profile, stair foot, no warm-up (WARM=0 in
+  `rrs-press.mjs`), with the "Dust cloud" reveal mid-walk: old code arrived
+  and didn't ride (control); fixed code started the race 4.5 s after the
+  press. tsc, check:tap-spacing, check:labels, check:exits and check:library
+  all pass.
+- Pending: re-merge feat/multilevel-paths when the coordinator gives its new
+  head (taps on roofs reach the deck below).
