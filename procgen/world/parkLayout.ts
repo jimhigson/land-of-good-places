@@ -1121,14 +1121,15 @@ function exceptIndex(exceptId: string | undefined): number {
  * low-altitude window against the castle's 19 m circle rejects every pose
  * the near-relation just arranged. The footprint is what is really built.
  */
-export function clearOfFootprints(x: number, z: number, margin: number, exceptId?: string): boolean {
+export function clearOfFootprints(x: number, z: number, margin: number, exceptId?: string, alsoExceptId?: string): boolean {
   const plot = plots();
   const skip = exceptIndex(exceptId);
+  const alsoSkip = alsoExceptId === undefined ? -1 : exceptIndex(alsoExceptId);
   const shortlist = shortlistFor(x, z, margin);
   const count = shortlist ? shortlist.length : plot.count;
   for (let at = 0; at < count; at += 1) {
     const i = shortlist ? (shortlist[at] as number) : at;
-    if (i === skip) continue;
+    if (i === skip || i === alsoSkip) continue;
     if (footprintWithin(plot, i, x, z, margin)) return false;
   }
   return true;

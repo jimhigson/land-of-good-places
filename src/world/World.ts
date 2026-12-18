@@ -74,11 +74,12 @@ import { Entrance, type EntranceOptions } from './entrance/Entrance';
 import { ARRIVAL_KID_COUNT } from './entrance/ArrivalSequence';
 import { terrainHeight } from './terrain';
 import { bridgePavingHeightAt } from './train/bridges';
-import { drapePathsOverBridges } from './pathGraph';
+import { drapePathsOverBridges, layStationApproaches } from './pathGraph';
 import type { GroundClaims } from '../boot/groundClaims';
 import { worldPlanClaims } from './parkPlan';
 import { decideDesirePaths, decideWorldPhase } from './worldPhase';
 import { ROAD_FEATURE, entranceRoadClaims } from './entrance/roadCorridor';
+import { CRUISER_WALK_FEATURE } from './coaster/stationPlot';
 
 export interface WorldOptions {
   /** Passed straight to {@link Entrance} — see `EntranceOptions.arriveByBus`. */
@@ -376,6 +377,25 @@ export class World implements GameSystem {
       camera: 'firstPerson',
       clearTreesNear: () => 0,
     });
+    // Her "Waiting for the next car…" on the deck, until there is one to choose (Jim, 17-18 Dec 2026).
+    if (this.coaster.stationPose) {
+      this.coaster.platformWait = new PlatformWait('skyCruiser', 'Waiting for the next car\u2026', camera);
+      this.labels.add(this.coaster.platformWait.label);
+    }
+    // Her walk from the end of the Sky Cruiser's path to its station's stairs
+    // is ground she must be able to walk: claimed before the world phase plants the
+    // scenery, which keeps off it as off any walkable claim.
+    this.groundClaims.commit(CRUISER_WALK_FEATURE, { claims: this.coaster.walkClaims() });
+    // …and paved, right up to the foot of each staircase (Jim, 17 Dec 2026:
+    // "the sky ride also needs a path right up to its entrance and exit"):
+    // decided with the station, so laid now that it stands, before anything
+    // that keeps off paving is planted.
+    const approaches = this.coaster.stationApproaches();
+    if (approaches.edges.length > 0) {
+      layStationApproaches(approaches.nodes, approaches.edges);
+      this.garden.redrawPaths();
+      drapePathsOverBridges((x, z) => bridgePavingHeightAt(this.train.bridges, x, z));
+    }
 
     // Garlands of lights strung tree to tree. Nothing about them is authored:
     // they are generated from where `Scenery` actually planted the trees and
@@ -947,6 +967,8 @@ export class World implements GameSystem {
       this.ferrisWheel.update(context);
     }
     if (crowdLive) this.train.carryPassengers(this.npcs.riders);
+    // The Sky Cruiser's riders likewise, after its cars have moved and she has had first go at one.
+    if (parkDrawn) this.coaster.carryRiders(this.npcs.riders, context.dt);
 
     // The arrival runs **before** the children, for exactly the reason the
     // train does: it writes the position of eleven of them, and their own
@@ -1115,12 +1137,13 @@ export class World implements GameSystem {
 
   /**
    * **Board a world ride by its id** — the Rail Race (`railRacer`, boarded
-   * from its station's platform prompt, `RailRace.interactZones`), and the
-   * rides a booth sells, the Sky Cruiser and the space ferris wheel. The one
-   * owner of which id is which ride: `Game` wires the chips
-   * (`MiniGameHost.boardRide`) through it, the deep links board through it,
-   * and `check:exits` boards every one the same way. `null` when the id is not
-   * a world ride (a curtain game is `MiniGameHost`'s).
+   * from its station's platform prompt, `RailRace.interactZones`), the Sky
+   * Cruiser (no booth either, Jim, 17-18 Dec 2026: its "Ride Skyride" is on its
+   * station's deck, `Coaster.interactZones`), and the space ferris wheel, whose
+   * booth sells it. The one owner of which id is which ride: `Game` wires the
+   * chips (`MiniGameHost.boardRide`) through it, the deep links board through
+   * it, and `check:exits` boards every one the same way. `null` when the id is
+   * not a world ride (a curtain game is `MiniGameHost`'s).
    */
   boardStallRide(stallId: string): boolean | null {
     if (stallId === 'railRacer') return this.railRace.requestBoard();
@@ -1169,6 +1192,8 @@ export class World implements GameSystem {
       ...this.facePaintStall.interactZones(),
       ...this.keychainShop.interactZones(),
       ...this.train.interactZones(),
+      // The Sky Cruiser's "Ride Skyride", on its entry platform: the car there for her.
+      ...this.coaster.interactZones(),
       ...this.flowers.interactZones(),
       ...this.entrance.interactZones(),
     ];
@@ -1215,6 +1240,7 @@ export class World implements GameSystem {
     this.train.attachPlayer(player);
     this.train.platformWait?.attachPlayer(player);
     this.coaster.attachPlayer(player);
+    this.coaster.platformWait?.attachPlayer(player);
     this.railRace.attachPlayer(player);
     this.ferrisWheel.attachPlayer(player);
     // Lets the crowd push gently apart from the player instead of walking

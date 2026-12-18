@@ -1198,3 +1198,47 @@ out to ±0.86 m, the stones between the sleepers at 0.075 m; the stone about
 0.10 × 0.06 × 0.09 m before each is sized ×0.9–1.7. Sleepers square-edged and
 the rail head's corners three points each: neither a bevel nor a finer round
 shows at 1–3 cm from where the camera stands.
+
+### 52 — The Sky Cruiser's station (`src/art/models/cruiserStation.ts`)
+
+Jim, 16 Dec 2026: *"the sky cruiser should look like an actual roller coaster
+start/end, modelled in blender. Currently it looks like a stall at a faire."*
+So the cruiser boards from **raised platforms 3 m up**, level with the car's
+floor, one each side of the track (Jim, 17 Dec: *"two platforms - one on each
+side of the track for entry and exit"*), each reached by **a switchback
+staircase** (two flights of six risers and a landing between them, smooth
+underneath). The ticket booth first built at the stairs' foot went the next
+day. On the entry platform the car standing there is offered to her —
+"Ride Skyride", rainbow-outlined (Jim, 18 Dec) — and the exit's stairs have a
+one-way gate at their head (`cs-gate`). The decks' track-side railings are
+closed: riders hop over them, a cartoon hop.
+
+- `art/blend/cruiser_station_build.py` builds it headless; `cruiser_station_export.py`
+  writes `src/art/assets/cruiserStation.glb`; `pnpm run pack:cruiser-station`
+  embeds it (`cruiserStationGlb.ts`, 192.2 KB under a 200 KB budget — most of
+  it the three words). `pnpm run blend:cruiser-station` runs all three.
+- **Every number she stands on comes from the game**: `cruiser_station_constants.py`
+  reads `src/world/coaster/cruiserStationDimensions.ts` (deck height, flight
+  width, risers, treads, landing, soffit, rails, posts, roof clearance, the
+  gate, the arches) through `blendkit.ts_const`; the build asserts each step's
+  top against the game's own `stationFloorAt`, and the staircase a closed
+  surface, before it writes anything.
+- Nodes `cs-*`: one side's deck, stairs, posts, roof, railings, finials and
+  `cs-arch` (posts and a beam over the stairs' foot); the SKY CRUISER sign and
+  letters; one gate leaf about its hinge; and, about the arch's own upright,
+  `cs-arch-board` with `cs-entrance-letters` / `cs-exit-letters`. Colours are
+  not in the file: the export writes no materials, and the style rows live in
+  `cruiserStation.ts`, which the export checks node for node. 4380 triangles
+  against a 14 000 budget.
+- **Mirrored in the game, not in Blender**: the exit side is the same geometry
+  cloned with x negated and its winding turned (the Rail Race's precedent;
+  never a negative node scale). Words are never mirrored: the roof sign's
+  letters are turned 180°, and each arch's board stands whole on its beam,
+  **turned to face the camera** (`CAMERA_FACING_YAW`, as every sign in the
+  park) whichever way the station stands; its head clearance is asserted over
+  every way it could turn.
+- **Solid as drawn**: `stationBuild.ts` makes the station (the stairs and the
+  words aside) Rapier `mesh` solids from its own triangles, after it has been
+  stood on the planet (`standOnSphere`), so the collider is the drawn mesh;
+  the stairs are climbed as ramps, the gate's leaves are moving solids.
+

@@ -38,6 +38,7 @@ import {
   entranceRoadSegments,
 } from '../src/world/entrance/roadCorridor.ts';
 import { RAIL_RACE_FEATURE } from '../src/world/railRace/feature.ts';
+import { CRUISER_WALK_FEATURE } from '../src/world/coaster/stationPlot.ts';
 import { ROAD_HALF_WIDTH } from '../src/world/entrance/road.ts';
 import type { Capsule, Claim } from '../src/boot/groundClaims.ts';
 import { FLOAT32_SLACK, collectRoadRibbons, measureRoadRibbons } from './road-ribbon-measure.mts';
@@ -171,6 +172,10 @@ const EXPECTED_FEATURES = [
   'crossings',
   'pathGraph',
   ROAD_FEATURE,
+  // `World` claims her walk from the end of the Sky Cruiser's path to its
+  // station's stairs as soon as the coaster is built — before the world phase
+  // plants anything, so the scenery keeps off it as off any walkable claim.
+  CRUISER_WALK_FEATURE,
   // world/worldPhase.ts's builders, in order.
   //
   // **`stalls` is first, and it is new.** Until the stalls feature builder

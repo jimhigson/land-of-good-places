@@ -19,6 +19,11 @@ import {
 } from './railRace/stationPlot';
 import { parkSeedAsked } from './parkSeedPool';
 import {
+  CRUISER_STATION_PLOT_ID,
+  STATION_PLOT_BOUNDING_RADIUS as CRUISER_STATION_BOUNDING_RADIUS,
+  STATION_PLOT_RADIUS as CRUISER_STATION_RADIUS,
+} from './coaster/stationPlot';
+import {
   BALL_PIT_DEPTH,
   BALL_PIT_FLOOR_RADIUS,
   BALL_PIT_REACH,
@@ -116,8 +121,11 @@ export const PARK_SEED = generationSeed(PARK_SEED_ASKED, PARK_RESTART);
  *
  * 7: the Rail Race station's plot, and no Rail Race booth — the ride prompt
  * is on the station's platform.
+ *
+ * 8: the Sky Cruiser's raised station has a plot of its own, the track's stop
+ * derived from it, and no Sky Cruiser booth — its prompt is on the station's deck.
  */
-export const LAYOUT_VERSION = 7;
+export const LAYOUT_VERSION = 8;
 
 export interface ManifestEntry {
   readonly id: string;
@@ -469,15 +477,24 @@ const AUTHORED_MANIFEST: readonly ManifestEntry[] = [
     band: { min: 13, max: 90 },
     near: { id: 'dodgems', min: 17, max: 22 },
   },
+  // The Sky Cruiser's raised station (Jim, 16 Dec 2026: "a raised platform
+  // with a staircase that goes back-and-forth to get up to it"; no booth, 17
+  // Dec: "just walking up the steps and onto the platform should provide a
+  // 'ride it' option"): its own plot, so the layout keeps its ground and paths
+  // and scenery keep off it like any plot's, and the track's stop is derived
+  // from it (`coaster/stationPlot.ts`, `procgen/world/coaster/route.ts`'s
+  // `stationSpots`). Near the castle, which the loop is woven round
+  // (Decision 7's influence) — but a loop's length clear of it: the castle's
+  // level run and its ramps must end 25 m of track short of the deck either
+  // way round (`STATION_CLEAR_OF_CASTLE`), and from a plot 24-32 m off the
+  // castle's middle almost no loop could (seed 5: 16 layouts a restart, every
+  // loop refused).
   {
-    id: 'stall.skyCruiser',
-    cameraFacing: true,
-    footprint: { kind: 'circle', radius: 2.6 },
-    boundingRadius: 3.4,
+    id: CRUISER_STATION_PLOT_ID,
+    footprint: { kind: 'circle', radius: CRUISER_STATION_RADIUS },
+    boundingRadius: CRUISER_STATION_BOUNDING_RADIUS,
     band: { min: 13, max: 90 },
-    // The booth snuggles its ride the way the other booths do: the Sky
-    // Cruiser's loop is woven around the castle (Decision 7's influence).
-    near: { id: 'building', min: 21, max: 26 },
+    near: { id: 'building', min: 32, max: 48 },
   },
   {
     id: 'stall.facePaint',

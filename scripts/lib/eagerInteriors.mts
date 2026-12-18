@@ -28,6 +28,8 @@ import * as hotelInterior from '../../src/world/hotel/interior.ts';
 import * as castleInterior from '../../src/world/building/castleInterior.ts';
 import * as cruiserCar from '../../src/art/models/cruiserCar.ts';
 import { CRUISER_CAR_MODEL } from '../../src/world/coaster/cruiserCarModel.ts';
+import * as cruiserStation from '../../src/art/models/cruiserStation.ts';
+import { CRUISER_STATION_MODEL } from '../../src/world/coaster/cruiserStationModel.ts';
 
 REPTILE_HALL.provide(reptileHall);
 FERRIS_SHOW.provide(ferrisShow);
@@ -35,10 +37,11 @@ LIBRARY_ROOM.provide(libraryRoom);
 ARCADE_ROOM.provide(arcadeRoom);
 HOTEL_INTERIOR.provide(hotelInterior);
 CASTLE_INTERIOR.provide(castleInterior);
-// Not an interior, but lazy the same way: the Sky Cruiser's car, which `new World` builds.
+// Not interiors, but lazy the same way: the Sky Cruiser's car and station, which `new World` builds.
 CRUISER_CAR_MODEL.provide(cruiserCar);
+CRUISER_STATION_MODEL.provide(cruiserStation);
 
-const missing = [...LAZY_INTERIORS, ...LAZY_BODIES, CRUISER_CAR_MODEL].filter((part) => part.loaded === null).map((part) => part.name);
+const missing = [...LAZY_INTERIORS, ...LAZY_BODIES, CRUISER_CAR_MODEL, CRUISER_STATION_MODEL].filter((part) => part.loaded === null).map((part) => part.name);
 if (missing.length > 0) {
   throw new Error(`eagerInteriors: ${missing.join(', ')} not provided — add it to scripts/lib/eagerInteriors.mts`);
 }

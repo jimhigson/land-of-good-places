@@ -155,6 +155,9 @@ const LAZY_MODULES = [
   // (`world/coaster/cruiserCarModel.ts`).
   'src/art/models/cruiserCar.ts',
   'src/art/assets/cruiserCarGlb.ts',
+  // Its station's model, the same way (`world/coaster/cruiserStationModel.ts`).
+  'src/art/models/cruiserStation.ts',
+  'src/art/assets/cruiserStationGlb.ts',
   // Mini-games behind a stall's curtain (`MiniGameHost`).
   'src/minigames/dodgems/Dodgems.ts',
   'src/minigames/waterFight/WaterFight.ts',

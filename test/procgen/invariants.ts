@@ -231,6 +231,10 @@ import { BALL_PIT_DEPTH, BALL_PIT_WALL_FOOT_RADIUS, ballPitInsideAt } from '../.
 // `LGP_SEED`. The leaf module imports nothing at all.
 import { SUPPORT_REACH_TOLERANCE as CRUISER_SUPPORT_REACH_TOLERANCE } from '../../src/world/coaster/cruiserDimensions.ts';
 import { CRUISER_MAX_UNSUPPORTED_SPAN } from '../../src/world/coaster/pylons.ts';
+import { FLIGHTS_Z0, SIDE_SIGN, STATION_RISER, STATION_SIDES, STATION_WAY_UP, stationToWorld } from '../../src/world/coaster/cruiserStation.ts';
+import { FIRST_STEP_FROM, StationFrame } from '../../src/world/coaster/stationFrame.ts';
+import { STATION_HEIGHT as CRUISER_STATION_HEIGHT, STATION_FLIGHT_WIDTH, STATION_PLATFORM_HALF_LENGTH, STATION_STAIR_TREAD } from '../../src/world/coaster/cruiserStationDimensions.ts';
+import { CRUISER_STATION_PLOT_ID, STATION_EXTENT_RADIUS, STATION_PLOT_CENTRE } from '../../src/world/coaster/stationPlot.ts';
 import {
   BAR_HALF_SPAN_AT_PARK_SCALE,
   BEAM_DROP,
@@ -5505,6 +5509,173 @@ const skyCruiserGoesRoundTheBigWheel: Invariant = (facts) => {
     );
   }
 
+  return complaints;
+};
+
+/**
+ * **The Sky Cruiser boards from its raised station, on the plot the layout
+ * kept for it** — Jim, 16 Dec 2026: *"the sky cruiser should look like an
+ * actual roller coaster start/end ... a raised platform with a staircase that
+ * goes back-and-forth to get up to it"*; and 17 Dec, with no booth: *"just
+ * walking up the steps and onto the platform should provide a 'ride it'
+ * option."* — then, with four cars: *"npcs or the player get the next car"*,
+ * stepping onto the deck being the whole of asking.
+ *
+ * Measured on what was built: the station the ride stood up (`Coaster.stationPose`),
+ * the plot the solved layout holds (`facts.plots`), the built track's height
+ * over the ground along the whole deck, and — through the physics world — the
+ * first tread she steps onto against the ground she steps up from, her walk to
+ * it from the end of the path, and the deck under the cars' door. The step's
+ * limit is the game's own (`BUILDING_STEP_UP`), and "level" is half a riser:
+ * any more and the cart's floor and the deck she steps off are a step apart.
+ */
+const skyCruiserBoardsFromItsStation: Invariant = (facts) => {
+  const coaster = facts.world.coaster;
+  const pose = coaster.stationPose;
+  if (!pose) return ['the Sky Cruiser has no station: the cart stops at a ride with nowhere to board it from'];
+  const complaints: string[] = [];
+  const plot = facts.plots.find((candidate) => candidate.id === CRUISER_STATION_PLOT_ID);
+  const middle = stationToWorld(pose, STATION_PLOT_CENTRE.x, STATION_PLOT_CENTRE.z, { x: 0, z: 0 });
+  if (!plot) {
+    complaints.push(`the park has no ${CRUISER_STATION_PLOT_ID} plot, so nothing kept the station's ground`);
+  } else {
+    // A station off its plot stands on ground nothing kept for it: everything
+    // it stands on (its extent round its middle) must be inside the plot's
+    // bounding circle — its slack, and the push out for a bend
+    // (`stationPoseAt`), are the only licensed differences.
+    const off = Math.hypot(middle.x - plot.x, middle.z - plot.z);
+    if (off > plot.boundingRadius - STATION_EXTENT_RADIUS) {
+      complaints.push(`the station stands ${off.toFixed(2)} m off its plot's middle at ${fmt([plot.x, plot.z])}`);
+    }
+  }
+  const route = coaster.route;
+  let worstLevel = 0;
+  for (let along = -STATION_PLATFORM_HALF_LENGTH; along <= STATION_PLATFORM_HALF_LENGTH + 1e-9; along += 0.25) {
+    worstLevel = Math.max(worstLevel, Math.abs(route.clearanceAt(route.wrap(pose.at + along)) - CRUISER_STATION_HEIGHT));
+  }
+  if (worstLevel > STATION_RISER / 2) {
+    complaints.push(`the track beside the station's deck is ${worstLevel.toFixed(2)} m off the deck's ${CRUISER_STATION_HEIGHT} m somewhere along it (more than half a riser)`);
+  }
+  // Her first step, off the ground just in front of the first tread onto the
+  // first tread she can stand on, both as the physics world has them — found
+  // where the station **draws** them (`StationFrame`): it leans with the
+  // planet, so the flat (x, z) of a tread is over the next one up on a station
+  // far enough out (seed 5 restart 6: 0.64 m read there, 0.35 m the real
+  // step). The tread is the first whose top stands clear of the ground: the
+  // lowest may be buried in a bank.
+  const base = route.pointAt(pose.at, new Vector3()).y - CRUISER_STATION_HEIGHT;
+  const frame = new StationFrame(pose.x, base, pose.z);
+  const flat = { x: 0, z: 0 };
+  const drawnAt = (x: number, y: number, z: number): Vector3 => {
+    stationToWorld(pose, x, z, flat);
+    return frame.drawn({ x: flat.x, y, z: flat.z }, new Vector3());
+  };
+  // Both staircases: up the entry's, and down the exit's — whose last step is
+  // the same step, the other way.
+  const firstSteps: string[] = [];
+  for (const side of STATION_SIDES) {
+    const footX = STATION_WAY_UP[1]!.x * SIDE_SIGN[side];
+    const toe = drawnAt(footX, base, FLIGHTS_Z0 - FIRST_STEP_FROM);
+    const ground = terrainHeight(toe.x, toe.z);
+    let treadTop: number | null = null;
+    let tread = toe;
+    for (let n = 1; n <= 4 && treadTop === null; n += 1) {
+      tread = drawnAt(footX, base + STATION_RISER * n, FLIGHTS_Z0 + STATION_STAIR_TREAD * (n - 0.5));
+      const top = facts.world.physics.groundBelow(tread.x, tread.y + 0.5, tread.z, 1)?.y ?? null;
+      if (top !== null && top > ground + 0.02) treadTop = top;
+    }
+    if (treadTop === null) {
+      complaints.push(`nothing to stand on at the ${side} stairs' first treads, from ${fmt([toe.x, toe.z])}`);
+      firstSteps.push(`${side} none`);
+    } else {
+      const step = treadTop - ground;
+      firstSteps.push(`${side} ${step.toFixed(2)} m`);
+      if (step > BUILDING_STEP_UP) {
+        complaints.push(`her first step onto the station's ${side} stairs at ${fmt([tread.x, tread.z])} is ${step.toFixed(2)} m, over her ${BUILDING_STEP_UP} m step`);
+      }
+    }
+  }
+  // Her walks between the end of the path (the ride's `exit` node) and the
+  // foot of each staircase, on the ground, through the park as built: no solid
+  // on them, a child wide. The walks the station's planner chose
+  // (`stationWalks.ts`, kept with the pose); the solids are the finished
+  // park's, scenery planted after the ride included — what a station's planner
+  // cannot see and the walks' walkable claims (`Coaster.walkClaims`) and paving
+  // exist to keep off. Measured up to each foot: from there onto the riser is
+  // the stairs' own.
+  if (!pose.walks) complaints.push("the Sky Cruiser's station was decided before it had two staircases: no walk to them is decided or paved");
+  const walks = pose.walks ? [pose.walks.entry.slice(0, -1), pose.walks.exit.slice(1)] : [];
+  let walkSamples = 0;
+  const walkBlocked: string[] = [];
+  for (const walk of walks) for (let i = 1; i < walk.length; i += 1) {
+    const [ax, az] = walk[i - 1]!;
+    const [bx, bz] = walk[i]!;
+    const a = { x: ax, z: az };
+    const b = { x: bx, z: bz };
+    const samples = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 0.1));
+    const foot = walk === walks[0] ? walk[walk.length - 1]! : walk[0]!;
+    for (let k = 0; k <= samples; k += 1) {
+      const x = a.x + ((b.x - a.x) * k) / samples;
+      const z = a.z + ((b.z - a.z) * k) / samples;
+      // Within her radius of the foot she is stepping onto (or off) the stairs: the station's own.
+      if (Math.hypot(foot[0] - x, foot[1] - z) < PLAYER_RADIUS) continue;
+      walkSamples += 1;
+      const blockers = facts.world.physics.groundBlockers(x, z, PLAYER_RADIUS, KID_HEIGHT);
+      if ((!blockers || blockers.length > 0) && walkBlocked.length < 3) {
+        const names = blockers ? blockers.map((c) => facts.world.physics.infoOf(c)?.what ?? 'an unnamed solid') : ['no ground'];
+        walkBlocked.push(`${fmt([x, z])} (${names.join(', ')})`);
+      }
+    }
+  }
+  if (walkBlocked.length > 0) {
+    complaints.push(`a walk between the end of the Sky Cruiser's path and its stairs is blocked at ${walkBlocked.join('; ')}`);
+  }
+  // Paved right up to each staircase's first riser (Jim, 17 Dec 2026: "the sky
+  // ride also needs a path right up to its entrance and exit"): the drawn
+  // ribbon of its approach ends at the riser as the station draws it, square to
+  // it and as wide as the flight, so no lawn shows between path and step.
+  const pavedTo: string[] = [];
+  for (const side of STATION_SIDES) {
+    const name = `approach-${coaster.name}-${side}`;
+    const edge = facts.pathEdges.find((candidate) => candidate.name === name);
+    const riser = drawnAt(STATION_WAY_UP[1]!.x * SIDE_SIGN[side], base, FLIGHTS_Z0);
+    if (!edge) {
+      complaints.push(`no paved approach '${name}' to the station's ${side} stairs`);
+      pavedTo.push(`${side} none`);
+      continue;
+    }
+    const end = side === 'entry' ? edge.points[edge.points.length - 1] : edge.points[0];
+    const gap = end ? Math.hypot(end[0] - riser.x, end[1] - riser.z) : Infinity;
+    pavedTo.push(`${side} ${gap.toFixed(2)} m off the riser, ${(2 * edge.halfWidth).toFixed(1)} m wide`);
+    if (gap > 0.1) complaints.push(`the ${side} stairs' paving ends ${gap.toFixed(2)} m from their first riser at ${fmt([riser.x, riser.z])}`);
+    if (2 * edge.halfWidth < STATION_FLIGHT_WIDTH - 1e-6) {
+      complaints.push(`the ${side} stairs' paving is ${(2 * edge.halfWidth).toFixed(2)} m wide, narrower than their ${STATION_FLIGHT_WIDTH} m flight`);
+    }
+  }
+  // The cars' door (`Coaster.doorSpot`), with the deck under it as the physics
+  // world has it — where she is put down off every ride, and where the
+  // `/sky-cruiser` link stands her to wait for the next car.
+  const door = coaster.doorSpot();
+  let deckUnderDoor: number | null = null;
+  if (!door) {
+    complaints.push('the Sky Cruiser has a station but no door on its deck');
+  } else {
+    const deck = facts.world.physics.groundBelow(door.x, door.y + 0.5, door.z, 1)?.y ?? null;
+    deckUnderDoor = deck === null ? null : deck - door.y;
+    if (deckUnderDoor === null || Math.abs(deckUnderDoor) > 0.05) {
+      complaints.push(
+        `the Sky Cruiser's door at ${fmt([door.x, door.z])} is not on its deck: ` +
+          `${deckUnderDoor === null ? 'nothing under it' : `the floor under it is ${deckUnderDoor.toFixed(2)} m from the deck's top`}`,
+      );
+    }
+  }
+  process.stderr.write(
+    `  skyCruiserBoardsFromItsStation: seed ${facts.seed}, station ${fmt([middle.x, middle.z])}, ` +
+      `deck level within ${worstLevel.toFixed(3)} m, first steps ${firstSteps.join(', ')}, ` +
+      `walks ${walks.map((walk) => `${walk.length - 1} leg(s)`).join(' + ') || 'none'}, ${walkSamples} samples, ${walkBlocked.length === 0 ? 'clear' : 'BLOCKED'}, ` +
+      `paved ${pavedTo.join('; ')}, ` +
+      `door ${deckUnderDoor === null ? 'not on the deck' : `${deckUnderDoor.toFixed(3)} m off the deck`}\n`,
+  );
   return complaints;
 };
 
@@ -15446,6 +15617,7 @@ const INVARIANTS: readonly (readonly [string, Invariant])[] = [
   ["every keychain keyring's stand point is standable and reachable", keychainStallStandIsUsable],
   ['the Sky Cruiser flies clear of the whole park', skyCruiserFliesClearOfThePark],
   ['the Sky Cruiser goes round the big wheel', skyCruiserGoesRoundTheBigWheel],
+  ['the Sky Cruiser boards from its station', skyCruiserBoardsFromItsStation],
   ['the Sky Cruiser built track turns as gently as it promises', skyCruiserTurnsGently],
   [
     'the ginormous slide goes downhill all the way, lands in the ball pit, ' +

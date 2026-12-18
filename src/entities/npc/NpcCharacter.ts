@@ -1,4 +1,4 @@
-import { Vector3 } from 'three';
+import { Quaternion, Vector3 } from 'three';
 import {
   PLAYER_BOB_CYCLES_PER_METRE,
   PLAYER_BOB_HEIGHT,
@@ -145,6 +145,13 @@ export class NpcCharacter {
   private scriptedFlag = false;
   /** Gait the script asked for, 0..1 — what makes scripted legs actually walk. */
   private scriptedGait = 0;
+  /**
+   * Sitting in a seat a script carries ({@link setScriptedSeat}): held on, in
+   * the seat's own turn rather than stood upright on the ground's — a car
+   * leaning on a climb leans its riders with it.
+   */
+  private scriptedSeated = false;
+  private readonly scriptedTurn = new Quaternion();
 
   // --- sitting down (see world/library/storyTime.ts) -------------------------
   // The fourth owner of a child's pose, for a child **sitting on something** —
@@ -348,6 +355,7 @@ export class NpcCharacter {
    * somebody sitting still on a bus seat.
    */
   setScriptedPose(x: number, y: number, z: number, facing: number, speed = 0): void {
+    this.scriptedSeated = false;
     // Off distance actually covered, not off the clock and not off the speed
     // that was asked for — the same rule `move()` follows, and the reason a
     // child shoved sideways by the push-apart still plants her feet properly.
@@ -366,8 +374,26 @@ export class NpcCharacter {
    * Gives the character back to their own driver, standing where the script
    * left them, walking at whatever pace the script last asked for.
    */
+  /**
+   * **Sat in a seat the script moves** — a Sky Cruiser car (`world/coaster/
+   * cruiserRiders.ts`): her feet at (x, y, z), holding on (`'seated'`, the
+   * train's passengers' posture), turned whole by `turn` so she sits square
+   * in a car that is pitched on a climb. Until the next {@link setScriptedPose}.
+   */
+  setScriptedSeat(x: number, y: number, z: number, facing: number, turn: Quaternion): void {
+    this.scriptedSeated = true;
+    this.scriptedTurn.copy(turn);
+    this.position.set(x, y, z);
+    this.previousPosition.copy(this.position);
+    this.facing = facing;
+    this.scriptedGait = 0;
+    this.avatar.rig.root.position.copy(this.position);
+    this.avatar.rig.root.quaternion.copy(turn);
+  }
+
   endScripted(): void {
     this.scriptedFlag = false;
+    this.scriptedSeated = false;
 
     // **Put down on a floor she fits on, before she owns a velocity.** A
     // scripted child's body goes where the script says, whatever is there —
@@ -606,7 +632,11 @@ export class NpcCharacter {
     // Read before the reset below clears the carry — see `animate`'s own note
     // on why the posture has to be decided here rather than inside it. Sitting
     // listens; being carried holds on; anything else walks.
-    const posture: RidePosture | null = this.seatedFlag ? 'listening' : this.carriedFlag ? 'seated' : null;
+    const posture: RidePosture | null = this.seatedFlag
+      ? 'listening'
+      : this.carriedFlag || (this.scriptedFlag && this.scriptedSeated)
+        ? 'seated'
+        : null;
     // The carry is re-asserted every frame; one that is not is over.
     this.carriedFlag = false;
     // A posture (sitting, being carried) is always written: it is somebody
@@ -802,8 +832,10 @@ export class NpcCharacter {
       // at y −0.36, head at −1.36; and on a train rider carried facing 2.6, the
       // same. The one owner of an NPC's orientation is this body, so it says
       // again what it said before the pose. (No NPC is ever reclined, so there
-      // is no recline here for this to undo.)
-      faceOnGround(rig.root, this.facing);
+      // is no recline here for this to undo.) In a scripted seat, the seat's
+      // own turn instead, whole: the car may be pitched on a climb.
+      if (this.scriptedFlag && this.scriptedSeated) rig.root.quaternion.copy(this.scriptedTurn);
+      else faceOnGround(rig.root, this.facing);
       if (this.intent.expression !== this.expression) {
         this.expression = this.intent.expression;
         this.avatar.setExpression(this.expression);

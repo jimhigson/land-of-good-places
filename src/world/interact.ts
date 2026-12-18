@@ -233,12 +233,6 @@ const DEFAULT_VERBS: readonly (readonly [prefix: string, verb: string])[] = [
   ['shop-', 'Shop'],
   ['stall:dodgems', 'Ride'],
   ['stall:spaceFerrisWheel', 'Ride'],
-  // The Sky Cruiser's booth is one you *board* rather than a mini-game you
-  // play, so its chip says "Ride!" — see `world/coaster/`. `MiniGameHost.boardRide`
-  // takes the stall id and hands it to the world ride; the chip is the
-  // ordinary virtual E press that gets it there. (The Rail Race has no booth:
-  // its prompt is on its station's platform, `RailRace.interactZones`.)
-  ['stall:skyCruiser', 'Ride'],
   ['stall:spookyHouse', 'Enter'],
   ['stall:', 'Play'], // waterFight, facePaint and any future stall
   ['frontDoor', 'Enter'],

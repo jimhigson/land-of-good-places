@@ -52,14 +52,6 @@ import type { StallDefinition } from './types';
 function stallsNow(): readonly StallDefinition[] {
   return [
   {
-    id: 'skyCruiser',
-    title: 'Sky Cruiser',
-    glyph: '\u{1F6A0}',
-    accent: PALETTE.markerSky,
-    stripe: PALETTE.buildingWall,
-    ...STALL_PLACEMENTS.skyCruiser,
-  },
-  {
     id: 'spookyHouse',
     title: 'The Spooky House',
     glyph: '👻',

@@ -14,6 +14,13 @@ import { PARK_SEED } from '../../../src/world/parkManifest';
 import { RailRouteUnsolvable, railRouteSearch } from '../rail/generate';
 import { CatmullRomCurve3, Vector3 } from 'three';
 import { terrainHeight } from '../../../src/world/terrain';
+import { stationToWorld } from '../../../src/world/coaster/cruiserStation';
+import { stationWalks } from '../../../src/world/coaster/stationWalks';
+import { stairFootRefusal } from '../../../src/world/coaster/stationFrame';
+import { cruiserStationExit } from './stationExit';
+import { PLAYER_RADIUS } from '../../../src/core/constants';
+import { STATION_PLATFORM_HALF_LENGTH } from '../../../src/world/coaster/cruiserStationDimensions';
+import { STATION_PLOT_CENTRE, STATION_PLOT_OFFSETS } from '../../../src/world/coaster/stationPlot';
 import { CRUISE_FLOOR, MIN_TURN_RADIUS, STATION_FLAT, STATION_HEIGHT, STATION_RAMP, WINDOW_FLAT, coasterCurve, outsideSpan, tallObstacles, type CoasterBriefPair, type CoasterBriefs, type CoasterProfile, type CoasterRouteOptions, type TallObstacle } from '../../../src/world/coaster/route';
 /**
  * **The Sky Cruiser's search** — station poses, route briefs, the retry
@@ -195,6 +202,82 @@ const CASTLE_SPAN_PAD = 2;
 
 
 /**
+ * **Metres of track between a raised station's stop and the castle's level
+ * run** that leave the deck level: half the deck, the castle's flat and its
+ * ramp — inside that, the castle carve (applied last, and winning outright in
+ * `coasterProfileSearch`) tilts the track beside the deck she boards from —
+ * and a metre for the plan and the built curve's ~1.5% disagreement.
+ */
+const STATION_CLEAR_OF_CASTLE = STATION_PLATFORM_HALF_LENGTH + WINDOW_FLAT + WINDOW_RAMP + 1;
+
+
+/**
+ * Does this loop leave its raised station level? The castle's level run, and
+ * the ramps either side of it, kept {@link STATION_CLEAR_OF_CASTLE} along the
+ * track from the stop — the loop's start, where it was grown from.
+ */
+function castleLeavesTheStationLevel(candidate: SolvedRailRoute): boolean {
+  const span = spanInsideCastle((d, into) => candidate.pointAt(d, into), candidate.length);
+  return span === null || outsideSpan(span, 0, candidate.length) >= STATION_CLEAR_OF_CASTLE;
+}
+
+
+/**
+ * **Where a station's track may stop**, as spots and their track's heading:
+ * the station's frame turned about its plot's middle (`coaster/stationPlot.ts`)
+ * — 64 headings, the station on either hand of the track — so whichever loop
+ * grows, the station it stops at stands on the ground the layout kept for it.
+ */
+function stationSpots(plotId: string): { x: number; z: number; hxBase: number; hzBase: number }[] {
+  const spots: { x: number; z: number; hxBase: number; hzBase: number }[] = [];
+  const plot = placedEntry(plotId);
+  // Where the path that brings her here ends: no booth (Jim, 17 Dec 2026), so
+  // she walks from there to the stairs' foot and climbs them herself.
+  const { exitX, exitZ } = cruiserStationExit();
+  const middle = { x: 0, z: 0 };
+  const ahead = { x: 0, z: 0 };
+  // The plot's own middle first, at every heading; then the slack round it.
+  for (const offset of STATION_PLOT_OFFSETS) {
+    for (let i = 0; i < 64; i += 1) {
+      const yaw = (i / 64) * TAU;
+      for (const mirrored of [false, true]) {
+        const frame = { at: 0, x: 0, z: 0, yaw, mirrored };
+        stationToWorld(frame, STATION_PLOT_CENTRE.x, STATION_PLOT_CENTRE.z, middle);
+        stationToWorld(frame, 0, 1, ahead);
+        const x = plot.x + offset.x - middle.x;
+        const z = plot.z + offset.z - middle.z;
+        const pose = { ...frame, x, z };
+        // The station's base is the ground under the track at the stop (the
+        // carve flies the rail its height above that), so the stairs' foot
+        // must stand within her step of it — asked of the terrain here, where
+        // it is already known, rather than of a whole park built on a stop
+        // whose stairs she cannot climb.
+        if (stairFootRefusal(pose, terrainHeight(x, z), terrainHeight)) continue;
+        // …and there must be a way on the park's grid from the path's end to
+        // the foot of each staircase that keeps off the station (the world is
+        // asked when the station is placed: `station.ts`).
+        if (typeof stationWalks(pose, [exitX, exitZ], PLAYER_RADIUS) === 'string') continue;
+        spots.push({ x, z, hxBase: ahead.x, hzBase: ahead.z });
+      }
+    }
+  }
+  return spots;
+}
+
+
+/**
+ * Where the station is on a solved plan, for the height profile: the loop's
+ * start — the stop was derived from the station's plot, and the loop is grown
+ * from that very pose.
+ */
+export function stationStopOf(plan: SolvedRailRoute): { readonly x: number; readonly z: number } {
+  const at: Vec2 = { x: 0, z: 0 };
+  plan.pointAt(0, at);
+  return at;
+}
+
+
+/**
  * The stretch of the solved plan that runs inside the castle, in metres along.
  *
  * `to` may exceed the loop's length, meaning the stretch wraps through the
@@ -236,11 +319,9 @@ export function spanInsideCastle(
 
 
 /** Is the ground at (x, z) free of every plot? Layout only, no scene. */
-function groundClearOfPlots(x: number, z: number, radius: number, exceptId?: string): boolean {
+function groundClearOfPlots(x: number, z: number, radius: number, exceptId: string): boolean {
   for (const entry of PARK_LAYOUT.entries.values()) {
-    // A station's own booth is the thing it is parked next to, not something
-    // to keep away from; the ring the candidate sits on is what keeps the
-    // track out of the booth itself.
+    // Its station's own plot is the ground the track stops on.
     if (entry.id === exceptId) continue;
     if (Math.hypot(x - entry.x, z - entry.z) < entry.boundingRadius + radius) return false;
   }
@@ -311,11 +392,10 @@ const SPOTS_PER_SLICE = 8;
 
 
 function* stationPoseSearch(
-  stallId: string,
   rng: Rng,
   boundary: ReturnType<typeof circleBoundary>,
+  plotId: string,
 ): Generator<number, Pose2[], void> {
-  const stall = placedEntry(stallId);
   const poses: { pose: Pose2; key: number }[] = [];
   // Before the first spot is examined, so the caller's frame is not charged for
   // the boundary inset and the obstacle census its own caller built on the way
@@ -337,58 +417,50 @@ function* stationPoseSearch(
   // {@link SPOTS_PER_SLICE} spots makes the unit small enough that the overrun
   // is bounded by something much smaller than a frame.
   let sinceYield = 0;
-  for (let ring = 0; ring < 11; ring += 1) {
-    const distance = 5 + ring;
-    for (let i = 0; i < 64; i += 1) {
-      if (sinceYield >= SPOTS_PER_SLICE) {
-        sinceYield = 0;
-        // The count is only so a driver can say how far along it is; nothing
-        // reads it to make a decision.
-        yield poses.length;
-      }
-      sinceYield += 1;
-      const angle = (i / 64) * TAU;
-      const x = stall.x + Math.cos(angle) * distance;
-      const z = stall.z + Math.sin(angle) * distance;
-      // **Asked once per spot, not once per heading.** `stationWindowIsClear`
-      // walks `along` from -reach to +reach in even steps — a range symmetric
-      // about zero — so reversing the heading probes the *same set of points*
-      // and can only return the same answer. Testing both signs was doing the
-      // whole 7-sample plot scan twice for a boolean that cannot differ.
+  for (const { x, z, hxBase, hzBase } of stationSpots(plotId)) {
+    if (sinceYield >= SPOTS_PER_SLICE) {
+      sinceYield = 0;
+      // The count is only so a driver can say how far along it is; nothing
+      // reads it to make a decision.
+      yield poses.length;
+    }
+    sinceYield += 1;
+    // **Asked once per spot, not once per heading.** `stationWindowIsClear`
+    // walks `along` from -reach to +reach in even steps — a range symmetric
+    // about zero — so reversing the heading probes the *same set of points*
+    // and can only return the same answer. Testing both signs was doing the
+    // whole 7-sample plot scan twice for a boolean that cannot differ.
+    //
+    // This is a pure saving and it is load-bearing: the brief is built inside
+    // one `advance()` slice during the cat-bus ride, and at ~21 ms it was
+    // overrunning `check:park-boot`'s ceiling on its own. Halving it is what
+    // brings that frame back under budget without touching a threshold.
+    //
+    // The `rng` draws are untouched: both signs previously shared one verdict,
+    // so they were either both pushed or both skipped, and they still are — in
+    // the same order, the same number of times.
+    if (!stationWindowIsClear({ x, z, hx: hxBase, hz: hzBase }, boundary, plotId)) continue;
+    // Two headings per spot: the track may run past the booth either way.
+    for (const sign of [1, -1] as const) {
+      const hx = hxBase * sign;
+      const hz = hzBase * sign;
+      const pose: Pose2 = { x, z, hx, hz };
+      // Plain seeded shuffle, and it is worth recording what was tried
+      // instead, because both alternatives were worse.
       //
-      // This is a pure saving and it is load-bearing: the brief is built inside
-      // one `advance()` slice during the cat-bus ride, and at ~21 ms it was
-      // overrunning `check:park-boot`'s ceiling on its own. Halving it is what
-      // brings that frame back under budget without touching a threshold.
+      // Ordering the roomiest first — march along the heading, see how far
+      // you get, prefer the longest run — was *slower*: the roomiest stations
+      // all sit in the same open corner and fail the same way, so the search
+      // ground through dozens of near-identical hopeless starts before
+      // reaching a genuinely different one.
       //
-      // The `rng` draws are untouched: both signs previously shared one verdict,
-      // so they were either both pushed or both skipped, and they still are — in
-      // the same order, the same number of times.
-      const hxBase = -Math.sin(angle);
-      const hzBase = Math.cos(angle);
-      if (!stationWindowIsClear({ x, z, hx: hxBase, hz: hzBase }, boundary, stallId)) continue;
-      // Two headings per spot: the track may run past the booth either way.
-      for (const sign of [1, -1] as const) {
-        const hx = hxBase * sign;
-        const hz = hzBase * sign;
-        const pose: Pose2 = { x, z, hx, hz };
-        // Plain seeded shuffle, and it is worth recording what was tried
-        // instead, because both alternatives were worse.
-        //
-        // Ordering the roomiest first — march along the heading, see how far
-        // you get, prefer the longest run — was *slower*: the roomiest stations
-        // all sit in the same open corner and fail the same way, so the search
-        // ground through dozens of near-identical hopeless starts before
-        // reaching a genuinely different one.
-        //
-        // Using that same measurement as a filter was catastrophic: it cut
-        // every seed from solvable to unsolvable. A straight line along the
-        // heading is a bad predictor of whether a *curved* route can leave the
-        // station, and it threw away precisely the stations that work.
-        //
-        // Diversity beats cleverness here.
-        poses.push({ pose, key: rng.unit() });
-      }
+      // Using that same measurement as a filter was catastrophic: it cut
+      // every seed from solvable to unsolvable. A straight line along the
+      // heading is a bad predictor of whether a *curved* route can leave the
+      // station, and it threw away precisely the stations that work.
+      //
+      // Diversity beats cleverness here.
+      poses.push({ pose, key: rng.unit() });
     }
   }
   poses.sort((a, b) => a.key - b.key);
@@ -405,11 +477,11 @@ function* stationPoseSearch(
  * `solveRailRoute` has with `railRouteSearch`.
  */
 function stationPoses(
-  stallId: string,
   rng: Rng,
   boundary: ReturnType<typeof circleBoundary>,
+  plotId: string,
 ): Pose2[] {
-  const search = stationPoseSearch(stallId, rng, boundary);
+  const search = stationPoseSearch(rng, boundary, plotId);
   for (;;) {
     const step = search.next();
     if (step.done) return step.value;
@@ -479,32 +551,23 @@ function stationWindowHasLegalTrack(
  * can perturb a park that solves without it.
  */
 function rescueStationPoses(
-  stallId: string,
   rng: Rng,
   boundary: ReturnType<typeof circleBoundary>,
   clear: (x: number, z: number, radius: number, distanceAlong: number) => boolean,
+  plotId: string,
 ): Pose2[] {
-  const stall = placedEntry(stallId);
   const poses: { pose: Pose2; key: number }[] = [];
-  for (let ring = 0; ring < 11; ring += 1) {
-    const distance = 5 + ring;
-    for (let i = 0; i < 64; i += 1) {
-      const angle = (i / 64) * TAU;
-      const x = stall.x + Math.cos(angle) * distance;
-      const z = stall.z + Math.sin(angle) * distance;
-      const hxBase = -Math.sin(angle);
-      const hzBase = Math.cos(angle);
-      // One verdict per spot, two headings per qualifying spot, and a plain
-      // seeded shuffle — the same shape as the primary pipeline, for the same
-      // measured reasons its comments record (roomiest-first ordering was
-      // slower, straight-line reachability as a filter was catastrophic;
-      // diversity beats cleverness).
-      if (!stationWindowHasLegalTrack({ x, z, hx: hxBase, hz: hzBase }, boundary, clear)) {
-        continue;
-      }
-      for (const sign of [1, -1] as const) {
-        poses.push({ pose: { x, z, hx: hxBase * sign, hz: hzBase * sign }, key: rng.unit() });
-      }
+  for (const { x, z, hxBase, hzBase } of stationSpots(plotId)) {
+    // One verdict per spot, two headings per qualifying spot, and a plain
+    // seeded shuffle — the same shape as the primary pipeline, for the same
+    // measured reasons its comments record (roomiest-first ordering was
+    // slower, straight-line reachability as a filter was catastrophic;
+    // diversity beats cleverness).
+    if (!stationWindowHasLegalTrack({ x, z, hx: hxBase, hz: hzBase }, boundary, clear)) {
+      continue;
+    }
+    for (const sign of [1, -1] as const) {
+      poses.push({ pose: { x, z, hx: hxBase * sign, hz: hzBase * sign }, key: rng.unit() });
     }
   }
   poses.sort((a, b) => a.key - b.key);
@@ -523,7 +586,7 @@ function rescueStationPoses(
 function stationWindowIsClear(
   pose: Pose2,
   boundary: ReturnType<typeof circleBoundary>,
-  ownStallId: string,
+  ownPlotId: string,
 ): boolean {
   // The platform deck and a little either side — not the whole ramp.
   //
@@ -540,7 +603,7 @@ function stationWindowIsClear(
   for (let along = -reach; along <= reach; along += 2) {
     const x = pose.x + pose.hx * along;
     const z = pose.z + pose.hz * along;
-    if (!groundClearOfPlots(x, z, 1.2, ownStallId)) return false;
+    if (!groundClearOfPlots(x, z, 1.2, ownPlotId)) return false;
     if (boundary.distanceToEdge(x, z) < CORRIDOR_RADIUS) return false;
   }
   return true;
@@ -621,12 +684,12 @@ export function* coasterRouteBriefSearch(
     // the carved pass). Every OTHER plot keeps the rule — a boarding ramp
     // through the ball pit's balls is what it exists to stop (seed 18).
     const nearStation = distanceAlong < lowWindow || distanceAlong > wantedLength - lowWindow;
-    if (nearStation && !clearOfFootprints(x, z, radius + 0.6, 'building')) return false;
+    if (nearStation && !clearOfFootprints(x, z, radius + 0.6, 'building', options.stationPlotId)) return false;
     return true;
   };
   // Delegated rather than called, so the eleven ring-yields inside it surface
   // to whoever is driving this. The straight-through driver below swallows them.
-  const startPoses = yield* stationPoseSearch(options.stationStallId, rng, boundary);
+  const startPoses = yield* stationPoseSearch(rng, boundary, options.stationPlotId);
   const brief: RouteBrief = {
     // A stream of its own, so changing how many random draws the height
     // profile takes cannot silently reshape the loop.
@@ -657,7 +720,10 @@ export function* coasterRouteBriefSearch(
     // influence makes that likely at the decision point; the backstop makes
     // it required. See `CASTLE_INFLUENCE` and `crossesTheCastle`.
     influences: [CASTLE_INFLUENCE],
-    satisfies: crossesTheCastle,
+    // With a raised station, the castle's level run may not reach its deck:
+    // the castle carve wins outright (`coasterProfileSearch`), so a window
+    // whose ramp reached the stop would tilt the deck she boards from.
+    satisfies: options.stationPlotId === undefined ? crossesTheCastle : (candidate) => crossesTheCastle(candidate) && castleLeavesTheStationLevel(candidate),
   };
 
     // The escalation valve Decision 7 implies but never built: a weight
@@ -681,10 +747,10 @@ export function* coasterRouteBriefSearch(
   // for the whole argument, and `cruiserRouteSearch` for when this runs.
   const rescue = (): CoasterBriefPair => {
     const rescuePoses = rescueStationPoses(
-      options.stationStallId,
       new Rng(PARK_SEED ^ options.salt ^ 0x9e5c),
       boundary,
       clear,
+      options.stationPlotId,
     );
     const rescueFirst: RouteBrief = {
       ...brief,
