@@ -368,3 +368,39 @@ outside the prompt's reach, so the walked press never landed.
   - So 1 of 4 within the cap either way; the refusal is gone, the solve-rate
     is not better on this sample. Seed 0's r3 park is `seed0-after-r3.json`
     in the scratchpad, NOT installed (parks/0.json stays restart 14).
+
+## 18 Dec pm: site, arch and duck bars decided at placement (303284962, ecd5908e2)
+
+- Coordinator: combined has multilevel; do NOT re-merge it.
+- The "no lane rotation" / "platform among the duck bars" refusals came in
+  runs of 121 (every arch station), then an unwind into the layout that
+  replayed cruiser + train. Bar legality is a pure function of where the arch
+  stands on the ring (hills are phased by absolute arc length), ~0.7 s each.
+- `procgen/world/railRace/plan.ts`: arch stations on one 0.75 m grid
+  (`archAtIndex`); `archBarsAt` memoises bar legality per grid station;
+  `platformAmongBars` is the one owner of the platform's clear-run rule (the
+  plan's refusal asks it); `archFeetRefusedBy` the one owner of the feet
+  keep-offs; the arch search counts a station clear only if its feet are clear
+  AND it serves (platform out of the bars, bars legal); `railRaceSiteRefusal`
+  (pier + a serving, feet-clear station from that bearing, with the plots
+  placed so far and the candidate's own plot) is asked by the layout's
+  `validate`.
+- `drawCandidate`: a nearEdge plot (only the Rail Race station, here and on
+  combined) is drawn in its edge band by bisection on the bearing.
+- Smoke (seed 1, 60 mid-band sites): 23 serve, the rest refused by the
+  junction; ~1 s a site with the memo. check:cycle-tdz 0, tsc 0.
+- Measuring seeds 1-3, 2 lanes, 20 min caps, `park-solve-rr.lock`
+  (scratchpad `rr-measure.sh`, logs `rr-before-*.log`, `rr-after-*.log`).
+- Result, seeds 1/2/3, 2 lanes, 20 min each, machine loaded (combined's
+  4-lane solve alongside):
+  - before (ae97e9ee9): 0/3 accepted; 6 restarts finished, all rejected;
+    the top refusal in 5 of 6 was the station's own ("no lane rotation"
+    18-92x, "platform among the duck bars" 29-32x, "railRaceStation drew no
+    legal candidate" 7x).
+  - after (ecd5908e2): 0/3 accepted; 2 restarts finished. Seed 1 r0 ran out
+    of steps on cruiser + train (14x each, no station refusal in the top);
+    seed 3 r0 solved through and was rejected only by checks (railway-fence
+    paving invariant + check:castle-towers); seed 2 none finished.
+  - Restarts were slower (991 s vs 189-792 s) but not from this code: the
+    whole-ring site sweep (240 bearings, cold memo) costs 38.6 s; every site
+    past the junction check serves (94/94).

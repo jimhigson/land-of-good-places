@@ -13,7 +13,7 @@ import { Quaternion, Vector3 } from 'three';
 import { Physics, type BodyShape } from '../../src/physics/Physics';
 import { capHeight, capMesh, lawnOffLevel, tiltToSphere, upAt } from '../../src/world/terrain';
 import { KID_HEIGHT } from '../../src/art/models/kidHeight';
-import { railRaceStationSiteRefusal } from '../../src/world/railRace/station';
+import { railRaceSiteRefusal } from './railRace/plan';
 import { RAIL_RACE_STATION_PLOT_ID } from '../../src/world/railRace/stationPlot';
 import { PARK_BOUNDARY } from '../../src/world/boundary';
 import { Rng, TAU, candidateRng, hashString } from '../../src/core/mathUtils';
@@ -965,6 +965,27 @@ function drawCandidate(
     const distance = rng.range(entry.near.min, entry.near.max);
     return { x: near.x + Math.cos(angle) * distance, z: near.z + Math.sin(angle) * distance };
   }
+  // **A plot held to the edge is drawn in its edge band**: a bearing, then
+  // the gap to the edge within `nearEdge`, and the point on that bearing at
+  // that gap (the boundary is star-shaped, so the gap falls as the radius
+  // grows). The band is half a metre wide, so an area-uniform draw landed in
+  // it about one time in 140, and the Rail Race station — which refuses more
+  // sites than any other plot (where the track meets its platform, where an
+  // arch can serve it) — ran out of its 3000 draws and restarted the layout.
+  if (entry.nearEdge) {
+    const angle = rng.range(0, TAU);
+    const gap = rng.range(entry.nearEdge.min, entry.nearEdge.max) + entry.boundingRadius;
+    const dx = Math.cos(angle);
+    const dz = Math.sin(angle);
+    let inside = 0;
+    let outside = PARK_BOUNDARY.maxRadius;
+    for (let step = 0; step < 48; step += 1) {
+      const radius = (inside + outside) / 2;
+      if (PARK_BOUNDARY.distanceToEdge(dx * radius, dz * radius) > gap) inside = radius;
+      else outside = radius;
+    }
+    return { x: dx * inside, z: dz * inside };
+  }
   // Area-uniform draw inside the band annulus, capped at the furthest the
   // boundary ever reaches — beyond that a candidate cannot possibly fit, so
   // drawing there only spends tries.
@@ -1105,8 +1126,14 @@ function validate(
   // candidate, so the next candidate is tried there and then; refused by the
   // plan's `railRaceBars` once the layout was built, it cost a whole restart —
   // 13 of 45 attempts on seeds 0-3 of the combined solve. Last, being the dearest.
+  //
+  // **…and where an arch can serve it** (`procgen/world/railRace/plan.ts`'s
+  // `railRaceSiteRefusal`): some station the arch may be offered from this
+  // bearing keeps the platform out of the duck bars and leaves every bar a
+  // legal slot. Refused after the whole layout and the rides were built, a
+  // site no arch could serve spent all 121 arch stations and then a restart.
   if (entry.id === RAIL_RACE_STATION_PLOT_ID) {
-    const refusal = railRaceStationSiteRefusal(x, z);
+    const refusal = railRaceSiteRefusal(x, z, [...placed, { x, z, boundingRadius: entry.boundingRadius }]);
     if (refusal !== null) return fail(refusal);
   }
   return spread;

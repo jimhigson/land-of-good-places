@@ -238,8 +238,13 @@ let siteRing: RailRaceRoute | undefined;
  * collision, always"). The plan's own refusal stays behind it.
  */
 export function railRaceStationSiteRefusal(plotX: number, plotZ: number): string | null {
+  return railRaceStationSitePier(plotX, plotZ).refusal;
+}
+
+/** {@link railRaceStationPier} for a station on a plot at (plotX, plotZ) — where its platform meets the ring included, which the arch's search asks (`procgen/world/railRace/plan.ts`). */
+export function railRaceStationSitePier(plotX: number, plotZ: number): StationPier {
   siteRing ??= new RailRaceRoute(1, { at: 0, decidedBy: [] });
-  return railRaceStationPier(siteRing, railRaceStationPlacementAt(plotX, plotZ)).refusal;
+  return railRaceStationPier(siteRing, railRaceStationPlacementAt(plotX, plotZ));
 }
 
 /** How far in front of the station's front the path ends: a stride clear of the front landings' posts. */
