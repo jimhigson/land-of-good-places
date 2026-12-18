@@ -138,6 +138,17 @@ and NavGrid already works in that frame.
     arrived. The bridge and the way back to the foot both arrive. A tap
     on the platform itself is taken by the ride's selection, by design.
   - Hotel /hotel taps (branch dev server 5918): all five unchanged.
-- Next: targeted batch (typecheck, typecheck:test, nav-routes, nav-frame,
-  tap-dash, tap-spacing, walking, camera-framing, map-indoors,
-  tap-open-ground) under check.lock; report the head.
+- First batch on cadc0ecf2: all 10 targeted checks green.
+- Cost (0b110bed7): canReach flooded the whole garden on the tap, which
+  cost 78-100 ms the first time (cold stepClear). The route scheduler now
+  spends its leftover budget on NavGrid.warmReach from her live position
+  (reachAnchor, set by TapNavigator), reading the clock every node.
+  Browser, seed 5: the first pick costs 0.8 ms with the flood laid ahead,
+  and 17.9 ms with it cleared (the control). check:nav-frame now times
+  warmReach/canReach: worst frame of play 3.65 ms (4.20 before), 144
+  frames over budget (152 before). Its park taps are given by world
+  coordinates and never reach the pick (control: warmReach no-op'd, no
+  canReach in its worst frames), so the browser number is the measure.
+- Sky Cruiser re-proved on the final files: same 68 -> 173 of 174.
+- Scratch worktrees ml-roof-rr / ml-roof-sc removed.
+- Next: second batch on 0b110bed7 (adds nav-warm), then PR body + report.
