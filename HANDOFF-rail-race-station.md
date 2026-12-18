@@ -368,3 +368,26 @@ outside the prompt's reach, so the walked press never landed.
   - So 1 of 4 within the cap either way; the refusal is gone, the solve-rate
     is not better on this sample. Seed 0's r3 park is `seed0-after-r3.json`
     in the scratchpad, NOT installed (parks/0.json stays restart 14).
+
+## 18 Dec pm: site, arch and duck bars decided at placement (303284962, ecd5908e2)
+
+- Coordinator: combined has multilevel; do NOT re-merge it.
+- The "no lane rotation" / "platform among the duck bars" refusals came in
+  runs of 121 (every arch station), then an unwind into the layout that
+  replayed cruiser + train. Bar legality is a pure function of where the arch
+  stands on the ring (hills are phased by absolute arc length), ~0.7 s each.
+- `procgen/world/railRace/plan.ts`: arch stations on one 0.75 m grid
+  (`archAtIndex`); `archBarsAt` memoises bar legality per grid station;
+  `platformAmongBars` is the one owner of the platform's clear-run rule (the
+  plan's refusal asks it); `archFeetRefusedBy` the one owner of the feet
+  keep-offs; the arch search counts a station clear only if its feet are clear
+  AND it serves (platform out of the bars, bars legal); `railRaceSiteRefusal`
+  (pier + a serving, feet-clear station from that bearing, with the plots
+  placed so far and the candidate's own plot) is asked by the layout's
+  `validate`.
+- `drawCandidate`: a nearEdge plot (only the Rail Race station, here and on
+  combined) is drawn in its edge band by bisection on the bearing.
+- Smoke (seed 1, 60 mid-band sites): 23 serve, the rest refused by the
+  junction; ~1 s a site with the memo. check:cycle-tdz 0, tsc 0.
+- Measuring seeds 1-3, 2 lanes, 20 min caps, `park-solve-rr.lock`
+  (scratchpad `rr-measure.sh`, logs `rr-before-*.log`, `rr-after-*.log`).
