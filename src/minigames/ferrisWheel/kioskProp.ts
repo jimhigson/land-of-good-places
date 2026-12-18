@@ -36,12 +36,17 @@ export function createFerrisKioskProp(): StallProp {
     );
   }
   const kiosk = model.createFerrisKiosk();
-  root.add(kiosk.root);
+  // The kiosk and its keeper stand on the deck's foot, raised along the
+  // wheel's up inside `root` (see `stand`), so `root` itself stays at the
+  // foot of the kiosk's column — the point its ground claim is made at.
+  const raised = new Group();
+  root.add(raised);
+  raised.add(kiosk.root);
 
   const keeper = createKeeper({ colour: PALETTE.markerSky, hair: PALETTE.markerLilac });
   // On the kiosk's floor, a little back from the window, looking out of it.
   keeper.root.position.set(0, FERRIS_KIOSK_PLINTH, -0.08);
-  root.add(keeper.root);
+  raised.add(keeper.root);
 
   let previous = 0;
   return {
@@ -57,15 +62,21 @@ export function createFerrisKioskProp(): StallProp {
     // `stallPlacement.ts` gave it (`approach.ts`'s `ferrisGroundPoint`),
     // raised along the frame's up to the deck's own foot (`ferrisDeckBase`),
     // so its plinth meets the deck as drawn. One rigid piece.
+    //
+    // The raise is `raised`'s, in the root's own (leant) frame, never the
+    // root's: the root stays on the frame's ground plane at exactly (x, z),
+    // where the kiosk's ground claim is. Raised as the root, the lean carried
+    // its origin up to a centimetre sideways off its claim on a park whose
+    // wheel stands far out (`stallsAreDrawnClaimedAndSolidTogether`: 0.082 m
+    // against 0.071 m on seed 3). The drawing is the same either way.
     stand(x: number, z: number, facing: number): void {
       const wheel = ANCHORS_BY_ID.ferrisWheel;
       const [cx, cz] = wheel.position;
       const cy = terrainHeight(cx, cz);
       const tilt = tiltToSphere(cx, cy, cz, new Quaternion());
       const up = upAt(cx, cy, cz, new Vector3());
-      root.position
-        .set(x, cy - (up.x * (x - cx) + up.z * (z - cz)) / up.y, z)
-        .addScaledVector(up, ferrisDeckBase(wheel));
+      root.position.set(x, cy - (up.x * (x - cx) + up.z * (z - cz)) / up.y, z);
+      raised.position.set(0, ferrisDeckBase(wheel), 0);
       // Yawed about its own up, then leant with the plot, as the wheel is.
       root.quaternion.setFromAxisAngle(INDOOR_UP, facing).premultiply(tilt);
     },
