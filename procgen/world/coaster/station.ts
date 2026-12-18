@@ -8,7 +8,9 @@ import {
   type StationRoute,
   type StationWorld,
 } from '../../../src/world/coaster/cruiserStation';
-import { stationGround, stationWalks, type StationWalks } from '../../../src/world/coaster/stationWalks';
+import { STATION_APPROACH_WIDTH, stationGround, stationWalks, type StationWalks, type WalkPoint } from '../../../src/world/coaster/stationWalks';
+import { PATH_KERB_OVERHANG } from '../../../src/core/constants';
+import { drawnSamplesFor } from '../../../src/world/pathGraph';
 import { STATION_HEIGHT, STATION_PLATFORM_HALF_LENGTH, STATION_POST_RADIUS } from '../../../src/world/coaster/cruiserStationDimensions';
 import { STATION_FLAT } from '../../../src/world/coaster/route';
 import { STATION_PLOT_CENTRE } from '../../../src/world/coaster/stationPlot';
@@ -124,6 +126,42 @@ export function planCruiserStation(
  * over the ground: a child's height and a car's underside with room between.
  */
 const HEADROOM = 2.4;
+/**
+ * How finely an approach's drawn paving is asked between its drawn samples
+ * (`pathDivisions`: about 0.8 m apart). A column the ribbon's half-width and
+ * kerb round each point then misses at most 4 mm at the kerb's edge between
+ * two — inside half the finished park's 0.15 m paving cell, which is what
+ * `noDrawnPavingUnderASolid` lets through.
+ */
+const PAVING_ASK_STEP = 0.25;
+
+/**
+ * **Would this walk's paving lie under something already standing?** Her walks
+ * are paved the flight's width (`pavedWalk`), and laid after the station is
+ * chosen (`World.ts`), so nothing placed before then — the slide's legs, which
+ * keep 2.8 m off the paving there was when they stood — has kept off them: a
+ * leg stood 0.34 m inside one (seed 5 restart 5) and another's foot under the
+ * other's kerb (restart 3). Asked of the drawn ribbon and its kerb, as drawn
+ * (`drawnSamplesFor`), against the world as it stands — the question
+ * `noDrawnPavingUnderASolid` asks the finished park. Null when clear.
+ */
+function approachPavingRefusal(paving: readonly WalkPoint[], side: string, world: StationWorld): string | null {
+  const drawn = drawnSamplesFor([{ name: `approach-screen-${side}`, width: STATION_APPROACH_WIDTH, closed: false, points: paving }]);
+  for (let i = 0; i < drawn.length; i += 1) {
+    const here = drawn[i]!;
+    const next = drawn[i + 1]?.run === here.run ? drawn[i + 1]! : here;
+    const steps = Math.max(1, Math.ceil(Math.hypot(next.x - here.x, next.z - here.z) / PAVING_ASK_STEP));
+    const reach = Math.max(here.halfWidth, next.halfWidth) + PATH_KERB_OVERHANG;
+    for (let k = 0; k < steps; k += 1) {
+      const x = here.x + ((next.x - here.x) * k) / steps;
+      const z = here.z + ((next.z - here.z) * k) / steps;
+      const solid = world.solidUnder(x, z, reach, world.kidHeight);
+      if (solid) return `its ${side} approach's paving would lie under ${solid} at (${x.toFixed(1)}, ${z.toFixed(1)})`;
+    }
+  }
+  return null;
+}
+
 /** How far either way along the loop from the stop the track is asked about, for {@link HEADROOM}. */
 const TRACK_NEAR = 60;
 
@@ -188,6 +226,6 @@ function refusal(
       }
     }
     return null;
-  });
+  }, (paving, side) => approachPavingRefusal(paving, side, world));
   return walks;
 }

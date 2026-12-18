@@ -519,6 +519,12 @@ export interface StationWorld {
   isClear(x: number, z: number, radius: number, height: number): boolean;
   /** What {@link isClear} found in that column, named, for a refusal that has to say what stopped it. */
   blockerAt(x: number, z: number, radius: number, height: number): string;
+  /**
+   * The first solid standing in a column `radius` round and `height` tall,
+   * named, or null — what paving laid there would lie under. Only solids: a
+   * sensor is ground the routes keep off, not something stood on it.
+   */
+  solidUnder(x: number, z: number, radius: number, height: number): string | null;
   /** On the paved network within `margin`. */
   onPath(x: number, z: number, margin: number): boolean;
   /** Inside the walkable park with room to stand. */
