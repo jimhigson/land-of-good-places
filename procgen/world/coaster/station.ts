@@ -129,11 +129,13 @@ const HEADROOM = 2.4;
 /**
  * How finely an approach's drawn paving is asked between its drawn samples
  * (`pathDivisions`: about 0.8 m apart). A column the ribbon's half-width and
- * kerb round each point then misses at most 4 mm at the kerb's edge between
- * two — inside half the finished park's 0.15 m paving cell, which is what
- * `noDrawnPavingUnderASolid` lets through.
+ * kerb round (2.125 m) at each point then misses at most 15 mm at the kerb's
+ * outer edge between two — inside half the finished park's 0.15 m paving
+ * cell, which is what `noDrawnPavingUnderASolid` lets through. Asked along
+ * the centre, the columns cover the ribbon's straight edges too: each edge
+ * point lies within the half-width of its centre point, sample to sample.
  */
-const PAVING_ASK_STEP = 0.25;
+const PAVING_ASK_STEP = 0.5;
 
 /**
  * **Would this walk's paving lie under something already standing?** Her walks
