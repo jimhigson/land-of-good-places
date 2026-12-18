@@ -110,6 +110,22 @@ export const SEARCH_REACH = 4;
 const RING_STEP = 0.25;
 
 /**
+ * **Where in its square {@link walksAway} looks when the square's own point
+ * does not fit**: a 4 by 4 grid across the square, nearest its point first.
+ * A strip her middle can walk may be narrower than the walk's lattice and
+ * run across it — between a Reptile House enclosure and its kerb, her body
+ * walks in and out, and a walk asked only at the lattice's points got 0.56 m
+ * (check:exits' router agreement, once the route lattice found the strip).
+ * The squares a strip crosses are neighbours, so a walk that looks anywhere
+ * in each follows it; two spots her body fits at, in neighbouring squares,
+ * are too close together for a wall between them that she would not touch at
+ * one of them.
+ */
+const IN_SQUARE: readonly (readonly [number, number])[] = [-3, -1, 1, 3]
+  .flatMap((i) => [-3, -1, 1, 3].map((j) => [(i / 8) * RING_STEP, (j / 8) * RING_STEP] as const))
+  .sort((a, b) => Math.hypot(a[0], a[1]) - Math.hypot(b[0], b[1]));
+
+/**
  * How far above its floor a ride that hands her back **moving** may let her
  * go, metres: the slide's `LANDING_DROP` (0.85 m) over the balls, and the pit's
  * floor half a metre under them, is the tallest. An exit standing still names
@@ -182,11 +198,11 @@ function inAShell(physics: Physics, shape: BodyShape, feet: { readonly x: number
  * **Can she walk {@link WALK_AWAY} m from where her body stands at `from`?**
  * Her body stepped across the floor on a {@link RING_STEP} lattice, nearest
  * the edge of that reach first: each step onto a floor within a step above
- * hers or any drop below it, where her body fits. Walking, not jumping: a
+ * hers or any drop below it, where her body fits — at the lattice's point, or
+ * anywhere else in its square ({@link IN_SQUARE}). Walking, not jumping: a
  * spot she could leave only by a jump is not one to be put down on.
  */
 function walksAway(physics: Physics, shape: BodyShape, from: { readonly x: number; readonly y: number; readonly z: number }, asking: Asking): boolean {
-  const step = BUILDING_STEP_UP;
   const reached = new Set<string>(['0,0']);
   const open: { i: number; j: number; y: number }[] = [{ i: 0, j: 0, y: from.y }];
   while (open.length > 0) {
@@ -202,9 +218,10 @@ function walksAway(physics: Physics, shape: BodyShape, from: { readonly x: numbe
         if (reached.has(key)) continue;
         const x = from.x + i * RING_STEP;
         const z = from.z + j * RING_STEP;
-        upFor(x, cell.y, z, _up);
-        const floor = physics.floorBelow(shape, x + _up.x * step, cell.y + _up.y * step, z + _up.z * step, step + WALK_AWAY_DROP, asking);
-        const fits = floor && physics.standingSpot(shape, floor.x, floor.y, floor.z, 0, asking);
+        let fits = stepTo(physics, shape, x, cell.y, z, asking);
+        for (let k = 0; k < IN_SQUARE.length && !fits; k += 1) {
+          fits = stepTo(physics, shape, x + IN_SQUARE[k]![0], cell.y, z + IN_SQUARE[k]![1], asking);
+        }
         if (!fits) continue;
         if (Math.hypot(i, j) * RING_STEP >= WALK_AWAY) return true;
         reached.add(key);
@@ -213,6 +230,14 @@ function walksAway(physics: Physics, shape: BodyShape, from: { readonly x: numbe
     }
   }
   return false;
+}
+
+/** Where her body stands at `(x, z)`, stepped there from feet at height `y`: a floor within a step above or any drop below, where she fits. */
+function stepTo(physics: Physics, shape: BodyShape, x: number, y: number, z: number, asking: Asking): { x: number; y: number; z: number } | null {
+  const step = BUILDING_STEP_UP;
+  upFor(x, y, z, _up);
+  const floor = physics.floorBelow(shape, x + _up.x * step, y + _up.y * step, z + _up.z * step, step + WALK_AWAY_DROP, asking);
+  return floor && physics.standingSpot(shape, floor.x, floor.y, floor.z, 0, asking);
 }
 
 /** How far `to` is from `from` across the ground: dropping her onto the floor along a leaning up is no move at all. */
