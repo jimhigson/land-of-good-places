@@ -305,7 +305,13 @@ export class Selection implements GameSystem {
 
   update(context: FrameContext): void {
     if (this.deps.blocked()) {
-      this.pending = null;
+      // **A walked press outlives whatever has the screen.** Not dropped here:
+      // her walk is only held while it is up (the park is paused under every
+      // one of them), and {@link advancePending} resolves the press when the
+      // screen is hers again — on arrival, or at once if she is already there.
+      // It used to be dropped, so a Cute-o-dex pop-up on the way up the Rail
+      // Race's stairs (a first dash finds "Dust cloud") left her standing on
+      // the platform, not riding (18 Dec 2026).
       this.clear();
       // `lastSelected` deliberately survives: the press that used the thing is
       // the press that opened the panel over it, and `handleInteractPress` —
