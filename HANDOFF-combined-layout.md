@@ -61,6 +61,15 @@ all 16 parks re-solved once, CI green. Do not merge it; the Overseer does.
   and validated, not solved. Logs + `summary.log` in scratchpad `combined/solve3/`.
   When done: report to the Overseer one line (accepted seeds; top refusal per other).
 
+- Seed 4 accepted (r0, c26b52f58) and still accepted after rail-race e17f34184.
+- Merged rail-race e17f34184 (f5eb153e6). Load >100: Overseer asked for 2 lanes.
+  Solve now `combined/solve4.mjs ... 45 2 0,1,2,3,5,...,15` with
+  LGP_PARK_TIMEOUT_MS=2700000 (a probe was killed at the 30 min default under load),
+  nice 10, under park-solve.lock; logs `combined/solve5/`. Seed 0 is solved, not adopted
+  (the Rail Race park failed: spooky booth walls 2.65x4.20 vs body 6x7).
+- Watch for "no drawn paving inside the railway's fences" + check:castle-towers
+  (the Rail Race agent's seed 3 hit both): fix at root after the pass, then validate.
+
 ## Next
 - When the Rail Race head lands: merge it, then re-solve all 16:
   `LGP_SOLVE_ALL=1 lockf -t 14400 <scratchpad>/park-solve.lock pnpm run build:parks -- --force`
