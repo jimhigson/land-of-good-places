@@ -31,10 +31,23 @@ all 16 parks re-solved once, CI green. Do not merge it; the Overseer does.
   seed keeps failing on it, that is the generator to fix
   (`stationWalks.ts` `walkOffTheStation`).
 
+- Second solve STOPPED at 12:30 on the Overseer's word, 0 of 16 accepted
+  after 50 min (45 attempts on seeds 0-3): 36 ran out of the 24M-step budget,
+  13 of those mostly refused by the Rail Race station's "track runs N m over
+  the station's top landing"; 4 more rejected by a Rail Race station coplanar
+  seam (`rail-race-station-posts` | `rail-race-station-railings-5`, 7.0 mm in
+  the model alone, at (+-3.62, 9.03, -1.57), normal +z). The Rail Race agent
+  is fixing both on feat/rail-race-station; the Overseer sends its head.
+- Merged multilevel 67bf3d244 (only its handoff changed against ours).
+  Its check:exits red ("companion stepping off a hotel bed: 4.15 m") is the
+  multilevel agent's to fix; do not fix it here.
+
 ## Next
-- Re-solve all 16 running (second try): `LGP_SOLVE_ALL=1 ... build:parks -- --force`
+- When the Rail Race head lands: merge it, then re-solve all 16:
+  `LGP_SOLVE_ALL=1 lockf -t 14400 <scratchpad>/park-solve.lock pnpm run build:parks -- --force`
   (`LGP_SOLVE_ALL=1` is required with `--force` and no LGP_SEEDS).
-  Log: scratchpad `combined/solve2.log`.
 - Merge the newest heads of sky-cruiser-station (Skyride rename, /skyride link)
-  and multilevel-paths (roof taps) before reporting green.
-- Draft PR, CI, fix reds (boot-chunk budget likely: spooky house model is in the boot set).
+  and multilevel-paths (exits fix) before reporting green.
+- Non-park reds meanwhile: boot-chunk (spooky house model in the boot set?),
+  flat-primitives (cruiser files on #933's CI).
+- Draft PR once parks are in, CI, fix reds.
