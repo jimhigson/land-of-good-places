@@ -371,3 +371,25 @@ Design:
     (3) BASELINE LOOSE railway bridge 0.42 -> 0.14. Reported to main, not fixed (layout-dependent;
     the combined re-solve reshuffles every park). Probe: scratch/fit-probe.sh -> scratchpad/fit-seed5.json.
 
+
+## 18 Dec, Jim's feedback: signs + voluntary boarding
+Ask: ENTRANCE/EXIT signs seen from the paving at each stair foot (solid, clear of stairs/paths/gate);
+NO auto-boarding — on the entry platform next to an empty car in the station, a "Ride Skyride" chip
+(E + touch) and the car rainbow-highlighted; pressing boards; the offered car is held (no dispatch, no
+NPC claim); NPCs still board themselves; Esc/End ride unchanged; train's PlatformWait unchanged.
+Seed 5 only, no re-solve unless a sign forces one; 7843 link at the entry stair foot + screenshots.
+- 18cc85661 arches: `cs-arch` (SIDE node, both sides, mirrored) = 2 posts on the lower flight's
+  first tread (STATION_SIGN_POST_IN 0.3 in from each edge, STATION_SIGN_Z_IN 0.17 up the flight) +
+  board y 3.6..4.2 (asserted over ramp + TALLEST_CHILD_HEIGHT in art/models/cruiserStation.ts).
+  Words `cs-entrance-letters` (leafDeep) / `cs-exit-letters` (flowerRed), both built over the entry
+  flight facing -Z; the exit's is SLID by -2*STATION_SIGN_ARCH.middleX (never mirrored). Inside the
+  stairs' footprint => no re-solve. GLB 189.9 KB / 200.
+- 11b2e8511 boarding: Coaster.interactZones (offered car: zone `skyCruiser-car`, highlight car.body,
+  pressAction 'Ride Skyride'), offeredCar(), boardOffered(); mayLeave false for the offered car;
+  mayClaim false while she is on the entry platform; platformRide.onPlatform = on entry && no offer,
+  tryBoard = false (bubble only); requestBoard sets boardWhenIn (deep link / check:exits take the next
+  car). World.interactZones includes the coaster's.
+- scratch/cars.mts: offered-not-auto, rainbow+chip, held 15 s, press -> seated, bubble scenario. First
+  run ALL OK (car was already in, so bubble scenario added after).
+- scratch/sign-shots.mjs -> shots/signs/ (entry/exit foot via /spawn link, both arches, offer, E, Esc,
+  chip click). Checks: scratchpad/cruiser-checks.sh -> scratchpad/cruiser-checks/summary.txt.
