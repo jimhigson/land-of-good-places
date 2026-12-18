@@ -1,0 +1,75 @@
+# The park railway's track pieces, in Sculta-Pipe (sculta-3d 0.4.7).
+#
+# Jim, 17 Dec 2026: "the train tracks don't actually look much like train
+# tracks - they need two metal rails, with wooden sleepers, sitting on a raised
+# bed made from grey stones", and "use our new modelling software pls to make
+# assets here".
+#
+# Not run on its own. `scripts/build-railway-track.mts` writes
+# `railway_track_constants.sculta` from the game's own numbers
+# (`src/world/train/trackDimensions.ts`), puts it in front of this file and runs:
+#
+#   pnpm dlx sculta-3d@0.4.7 eval --strict --scene --out src/art/assets/railwayTrack.glb
+#
+# These are kit pieces, not a track: `src/world/train/track.ts` lays them along
+# the loop, the sleepers and stones as instances and the rail and the bed bent
+# along the curve, one bay after another. So every piece has the frame the game
+# lays it in:
+#
+# - x across the track, from its centre line (a rail: from the rail's own middle);
+# - up from the ground under the centre line (a rail: down from its head);
+# - along the track, the game's +Z. A bent piece (rail, bed) runs one unit along
+#   it, and the game stretches each to its bay. Sculta is Z-up and the .glb is
+#   Y-up ([x, z, -y]), so "along" is written here as -Y: an extrusion 0..1 turned
+#   a quarter turn about x lands on 0..1 along the game's +Z.
+#
+# Every number the train, the sleepers' spacing or the bed's footprint cares
+# about comes from the constants file; the numbers here are only the pieces'
+# own looks.
+
+# ---- a bent piece: a 2D section (x across, y up) run one unit along ---------
+def along(section) = extrude2d(section, 0, 1) | rot(90, 0, 0)
+
+# ---- the rail: a chunky toy rail, head on a web on a foot -------------------
+# Its head's top is at 0 and its foot's underside at -RAIL_DEPTH. Two parts, so
+# the running head can be polished steel and the rest iron.
+HEAD_W = 0.066      # the head, across
+HEAD_T = 0.03       # and deep
+HEAD_R = 0.014      # its top corners, rounded (three points each: at 3 cm across, more never shows)
+WEB_W = 0.03        # the web, across
+FOOT_W = 0.11       # the foot, across
+FOOT_T = 0.02       # and deep
+def corner(cx, a0) = [(cx + HEAD_R * cos((a0 + 45 * i) * pi / 180), -HEAD_R + HEAD_R * sin((a0 + 45 * i) * pi / 180)) for i in range(3)]
+_head = [(HEAD_W / 2, -HEAD_T)] + corner(HEAD_W / 2 - HEAD_R, 0) + corner(HEAD_R - HEAD_W / 2, 90) + [(-HEAD_W / 2, -HEAD_T)]
+# The web reaches 4 mm up into the head, so the two never share a face.
+_web_top = -HEAD_T + 0.004
+_foot = [(-FOOT_W / 2, -RAIL_DEPTH), (FOOT_W / 2, -RAIL_DEPTH), (FOOT_W / 2, -RAIL_DEPTH + FOOT_T), (WEB_W / 2, -RAIL_DEPTH + FOOT_T + 0.008), (WEB_W / 2, _web_top), (-WEB_W / 2, _web_top), (-WEB_W / 2, -RAIL_DEPTH + FOOT_T + 0.008), (-FOOT_W / 2, -RAIL_DEPTH + FOOT_T)]
+
+# ---- the bed: stones heaped under the sleepers, sloping down to the ground ---
+# Between the sleepers the stones are at BALLAST_TOP, so each sleeper stands a
+# little proud of them. Past the sleepers' ends they are heaped up to
+# BALLAST_SHOULDER_TOP, out to BALLAST_SHOULDER, and from there the sides slope
+# down to the ground at BALLAST_HALF_WIDTH, BALLAST_TOE_SINK under it. The game
+# lays the toes on the ground under them (everything at or below 0 here) and
+# the rest in the track's frame.
+CRIB_EDGE = SLEEPER_LENGTH / 2 + 0.015     # the stones between the sleepers, to just past their ends
+HEAP_FROM = SLEEPER_LENGTH / 2 + 0.05      # where the shoulder's heap is at its height
+_bed = [(-BALLAST_HALF_WIDTH, -BALLAST_TOE_SINK), (BALLAST_HALF_WIDTH, -BALLAST_TOE_SINK), (BALLAST_SHOULDER, BALLAST_SHOULDER_TOP), (HEAP_FROM, BALLAST_SHOULDER_TOP), (CRIB_EDGE, BALLAST_TOP), (-CRIB_EDGE, BALLAST_TOP), (-HEAP_FROM, BALLAST_SHOULDER_TOP), (-BALLAST_SHOULDER, BALLAST_SHOULDER_TOP)]
+
+# ---- a sleeper: a chunky timber, its top at 0 --------------------------------
+# Square-edged: a bevel a centimetre or two across never shows from where the
+# camera stands, and every byte of this kit loads before the park does.
+_sleeper = box(SLEEPER_LENGTH, SLEEPER_WIDTH, SLEEPER_THICKNESS, at=(0, 0, -SLEEPER_THICKNESS / 2))
+
+# ---- a stone, to scatter over the bed -----------------------------------------
+# A chunky faceted pebble, about a hand across. The game turns, squashes, sizes
+# and tints every one, so one shape is plenty.
+STONE = 0.05        # a stone's half-size
+_stone = icosphere(STONE, subdiv=0) | scale(1.15, 1, 0.72)
+
+# ---- the parts the game loads, by name -------------------------------------
+rail_head = along(_head) | mat("rail_head", color=STEEL) | smooth(50)
+rail_foot = along(_foot) | mat("rail_foot", color=IRON) | flat()
+ballast = along(_bed) | mat("ballast", color=GREY_DEEP) | flat()
+sleeper = _sleeper | mat("sleeper", color=WOOD) | flat()
+stone = _stone | mat("stone", color=GREY) | flat()

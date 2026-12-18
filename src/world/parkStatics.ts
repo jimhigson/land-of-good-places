@@ -148,7 +148,13 @@ export function batchParkStatics(world: World): BatchCount[] {
     area(world.keychainShop.group, 'keychain-cart', ONE_TILE),
     area(world.facePaintStall.group, 'face-paint', ONE_TILE),
     area(world.entrance.group, 'entrance', BATCH_TILE_M),
-    area(world.train.group, 'park-train', BATCH_TILE_M),
+    // The track is left whole: it is already drawn a ~24 m section at a time
+    // (`train/track.ts`), and merged into this area's 48 m tiles its bed and
+    // rails were drawn a tile at a time again — measured on the slide at
+    // ?clock=2, 12,160 triangles a frame off the screen, over its ceiling.
+    area(world.train.group, 'park-train', BATCH_TILE_M, {
+      skip: new Set(world.train.group.children.filter((child) => child.name === 'train-track')),
+    }),
   ];
   const ferris = world.anchorPlots.getGroup('ferrisWheel').getObjectByName('prop.ferrisWheel');
   if (ferris) counts.push(area(ferris, 'ferris-wheel-legs', ONE_TILE));

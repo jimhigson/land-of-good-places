@@ -215,6 +215,17 @@ export function isKeptRigidOnSphere(object: Object3D): boolean {
   return object.userData[RIGID] === true;
 }
 
+/**
+ * Marks a geometry its maker bent onto the planet itself, as {@link bendOntoSphere}
+ * marks its own: the railway's bed, laid bay by bay in the planet's frame along
+ * its loop (`train/track.ts`). A collider made from it is then known for one
+ * built from a bent drawing (`Physics`'s `SolidInfo.warped`). Returns it.
+ */
+export function markBentOntoSphere<T extends BufferGeometry>(geometry: T): T {
+  geometry.userData[BENT] = true;
+  return geometry;
+}
+
 /** Was this geometry warped by {@link bendOntoSphere}? A collider made from it asks (`physics/solids.ts`). */
 export function isBentOntoSphere(geometry: BufferGeometry): boolean {
   return geometry.userData[BENT] === true;
