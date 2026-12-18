@@ -43,7 +43,7 @@ import { type SolvedCrossingSites } from '../../src/world/train/crossingSite';
 import { resetPathsState, type PathGraph } from '../../src/world/paths';
 import { pathGraphSearch, resetPathSearchCaches } from './paths';
 import { screenDrawnPathsForOffSiteCrossings } from './train/crossingScreen';
-import { distanceToDrawnPaving, drawnSamplesFor, firstDrawnFootprint, routeCurve } from '../../src/world/pathGraph';
+import { distanceToDrawnPaving, drawnCrossSection, drawnSamplesFor, firstDrawnFootprint, routeCurve } from '../../src/world/pathGraph';
 import { longestRunWithoutASupportSpot } from './coaster/pylons';
 import { CRUISER_MAX_UNSUPPORTED_SPAN } from '../../src/world/coaster/pylons';
 import { describeDetour, disproportionateDetours, drawnPathPolyline, sideOfRailway, straightLinePassesRide } from '../../src/world/pathDetour';
@@ -78,7 +78,7 @@ export function setParkPlanSeams(seams: ParkPlanSeams | undefined): void {
 }
 import { RAIL_RACE_PLAN } from '../../src/world/railRace/plan';
 import { HAZARD_LAYOUT } from '../../src/world/railRace/simulate';
-import { inRailCorridor } from './paths';
+import { drawnQuadCutsRailCorridor, inRailCorridor, railCorridorAt } from './paths';
 import type { RailRaceDecision } from '../../src/world/railRace/plan';
 import { CLOSING_RUN, DuckBarRefusal, OPENING_RUN } from '../../src/world/railRace/hazards';
 import { railRaceStationPier } from '../../src/world/railRace/station';
@@ -796,6 +796,17 @@ function builders(): readonly FeatureBuilder[] {
         );
       }
       yield 0;
+      // The same question between the cross-sections, its own piece: a corner
+      // of fenced ground cut where an exemption ends (seed 5, 18 Dec 2026).
+      // The railway's to answer, as above.
+      const cut = drawnQuadInRailCorridor(drawn);
+      if (cut) {
+        const key = `paths: drawn run ${routes[cut.run]?.name ?? cut.run} runs inside the railway's fences`;
+        return refusal(`${key} at (${cut.x.toFixed(1)}, ${cut.z.toFixed(1)})`, {
+          consumed: unlessTrainInnocent(key, train, ['crossings', 'train']),
+        });
+      }
+      yield 0;
       const screen = screenDrawnPathsForOffSiteCrossings(train.route, drawn, { esplanadeOver: drawn });
       if (screen.fouls.length > 0) {
         const foul = screen.fouls[0] as (typeof screen.fouls)[number];
@@ -1151,4 +1162,24 @@ function drawnSampleUnderASolid(drawn: readonly PathSample[]): (PathSample & { r
     return false;
   });
   return here ? { ...here, inRail } : null;
+}
+
+/**
+ * **The first drawn quad that cuts into the railway's fenced ground between
+ * two cross-sections** each {@link drawnSampleUnderASolid} passed — where the
+ * corridor's exemption ends partway along the paving
+ * (`paths.ts`'s `drawnQuadCutsRailCorridor`). The ribbon is laid straight from
+ * one sample's outer edges to the next's, so those are the quad's corners.
+ */
+function drawnQuadInRailCorridor(drawn: readonly PathSample[]): PathSample | null {
+  for (let i = 0; i + 1 < drawn.length; i += 1) {
+    if ((drawn[i] as PathSample).run !== (drawn[i + 1] as PathSample).run) continue;
+    const a = drawnCrossSection(drawn, i);
+    const b = drawnCrossSection(drawn, i + 1);
+    if (!a || !b) continue;
+    const corners = [a[1], a[4], b[1], b[4]] as (readonly [number, number])[];
+    const answers = [...a, ...b].map(([x, z]) => railCorridorAt(x, z));
+    if (drawnQuadCutsRailCorridor(corners, answers)) return drawn[i + 1] as PathSample;
+  }
+  return null;
 }
