@@ -99,7 +99,11 @@ all 16 parks re-solved once, CI green. Do not merge it; the Overseer does.
   the cruiser agent on `fix/cruiser-station-walks` 101de9cf3 (code 670b45228).
 - check:coplanar refusals (8 by 20:20) are each a different object on a slope
   6-10 mm off terrain/paving — no common code cause; the loop searches round.
-- AFTER PASS 6: merge fix/combined-castle-door (1718fe219) and
+- Pass 6 done 22:32: accepted 0 1 3 4 6 8 9 10 14; capped 2 5 7 11 12 13 15.
+- 22:3x: merged castle-door (d5ee72f29) and station-walks (2b2094937); step set
+  = main's (121); tsc green. Pass 7 (`combined/solve7/`): validate the nine
+  accepted, then re-solve 5 2 7 11 12 13 15 — 2 lanes, nice, 45 min a seed.
+- (done) AFTER PASS 6: merge fix/combined-castle-door (1718fe219) and
   fix/cruiser-station-walks (101de9cf3); validate accepted parks (build:parks, no
   --force); re-solve the rest (2, 5, others) 2 lanes nice park-solve.lock; then
   draft PR, fix reds, report PR number/head/preview URL to the Overseer.
