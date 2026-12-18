@@ -171,3 +171,16 @@ and NavGrid already works in that frame.
   on a bed top.
 - Merged origin/main into the branch (ea4f221b5, clean; package.json
   scripts unchanged, 266 both sides).
+- FIXED (a6a5905b9): the second pet popped out of her backpack via
+  putDownIfRoom 0.48 m from its place (no room there: the companion was
+  still on it), at (-601.42, 1375.87), ahead of the companion on a trail
+  folded back over the bed. Rule: a waiting pet pops out no nearer her
+  (plan) than the furthest of her line already out; Parade writes
+  ParadeMember.popBehind each frame in slot order. check:exits on the
+  merge: companion 2.68 m, OK (main alone: 2.68 m). Proof on the failing
+  window itself: the rule was switched on only inside the hotel-bed
+  step-off window (temporary env switch, never committed). The run is
+  identical to the failing one up to 1.87 s; the rule refused 14 pops
+  there and the companion stayed within 2.68 m.
+- Next: batch (exits, solids, hotel, tap-dash, pet-slide, library,
+  map-indoors) on a6a5905b9, then report the head.
