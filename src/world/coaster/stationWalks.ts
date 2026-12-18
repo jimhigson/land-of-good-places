@@ -98,6 +98,16 @@ function drawnAtBase(pose: CruiserStationPose, ground: StationGround, x: number,
   return [_drawn.x, _drawn.z];
 }
 
+/**
+ * **How closely {@link walkOffTheStation} agrees with the station's solids**,
+ * kept on top of her radius. Mapped through `StationFrame`, the check and the
+ * built station disagreed by under 5 mm wherever they disagreed, over 43,084
+ * spots round each of four stations 26-65 m out (seeds 5 and 2, 18 Dec 2026):
+ * she stands on the terrain's height, the solids on its drawn triangles. A
+ * walk that grazes the stairs is a walk that is blocked.
+ */
+const DRAWN_AGREEMENT = 0.02;
+
 /** The furthest anything {@link walkOffTheStation} keeps off is from the station's middle, its own frame. */
 const STATION_REACH = Math.max(
   Math.hypot(FLIGHTS.lowerX1, LANDING_Z1),
@@ -107,7 +117,8 @@ const STATION_REACH = Math.max(
 
 /**
  * **Does this walk keep off the station?** Her whole width, every 10 cm, the
- * station as drawn ({@link whereInStation}): never within her radius of a
+ * station as drawn ({@link whereInStation}): never within her radius (and
+ * {@link DRAWN_AGREEMENT}) of a
  * staircase (flights from their ramp's foot, {@link FLIGHTS_FOOT_Z}; landing;
  * the newels), under a platform (its posts, the track between them), or of a
  * post — except within her radius of `foot`, where she steps onto (or off)
@@ -120,7 +131,7 @@ export function walkOffTheStation(
   foot: WalkPoint,
   kidRadius: number,
 ): string | null {
-  const pad = kidRadius;
+  const pad = kidRadius + DRAWN_AGREEMENT;
   const local = { x: 0, z: 0 };
   for (let leg = 1; leg < walk.length; leg += 1) {
     const [ax, az] = walk[leg - 1]!;
