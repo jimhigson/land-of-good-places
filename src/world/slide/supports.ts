@@ -4,7 +4,7 @@ import { toonMaterial } from '../../art/style/materials';
 import type { Physics } from '../../physics/Physics';
 
 /** Radius of the post at the top, and at its foot. */
-const TOP_RADIUS = 0.34;
+export const TOP_RADIUS = 0.34;
 export const FOOT_RADIUS = 0.52;
 
 /** How far a leg is sunk into the ground, so it never floats over a dip — its top comes down with it. */
