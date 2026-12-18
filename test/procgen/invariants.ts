@@ -77,7 +77,7 @@ import {
 // centre", and a hand-written `Math.hypot(x, y + R, z)` beside it would be the
 // second definition CLAUDE.md's "two definitions of one thing" names.
 import { Geo } from '../../src/world/geo/Geo.ts';
-import { STATION_PLATFORM_WIDTH, STATION_RISER } from '../../src/world/railRace/stationDimensions.ts';
+import { STATION_PLATFORM_WIDTH, STATION_RISER as RAIL_RACE_STATION_RISER } from '../../src/world/railRace/stationDimensions.ts';
 import { CART_WIDTH_AT_PARK_SCALE } from '../../src/world/railRace/dimensions.ts';
 // A leaf module too (`three` and `core/constants`): the warp's own tolerance.
 import {
@@ -5299,12 +5299,12 @@ const railRaceStationStairsMeetThePath: Invariant = (facts) => {
   let count = 0;
   eachStepVertex((local) => {
     front = Math.max(front, local.z);
-    if (Math.abs(local.y - STATION_RISER) < 0.01) {
+    if (Math.abs(local.y - RAIL_RACE_STATION_RISER) < 0.01) {
       sumX += local.x;
       count += 1;
     }
   });
-  if (count === 0) return [...complaints, `the Rail Race stairs have no first tread ${STATION_RISER} m up to measure the foot from`];
+  if (count === 0) return [...complaints, `the Rail Race stairs have no first tread ${RAIL_RACE_STATION_RISER} m up to measure the foot from`];
   const foot = warpToSphere({ x: sumX / count, y: 0, z: front + 0.8 }, new Vector3()).applyMatrix4(station.matrixWorld);
   const footAt = `(${foot.x.toFixed(1)}, ${foot.z.toFixed(1)})`;
   if (!facts.reachableFromEntrance(foot.x, foot.z)) {
