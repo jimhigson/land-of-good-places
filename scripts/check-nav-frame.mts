@@ -50,7 +50,8 @@
  * ## The instrument
  *
  * Every `NavGrid` method that finds a way — `findRoute`, `advanceRequest`,
- * `warm`, `canStandAt`, `reachableFrom`, `floodFrom`, `nearestStandable` —
+ * `warm`, `warmReach`, `canReach` (a tap's pick asks it of each surface its
+ * ray meets), `canStandAt`, `reachableFrom`, `floodFrom`, `nearestStandable` —
  * wrapped on the prototype, outermost call only, timed on **this thread's own
  * CPU clock** (`process.threadCpuUsage`, which a busy machine descheduling the
  * process cannot inflate) and on the wall clock (reported), and summed per
@@ -281,7 +282,7 @@ let gcInNavUs = 0;
 let worstGcInNavMs = 0;
 let windowCalls = 0;
 const isWindow = (grid: unknown): boolean => (grid as { windowAround: unknown }).windowAround != null;
-const methods = ['findRoute', 'advanceRequest', 'warm', 'canStandAt', 'reachableFrom', 'floodFrom', 'nearestStandable'] as const;
+const methods = ['findRoute', 'advanceRequest', 'warm', 'warmReach', 'canReach', 'canStandAt', 'reachableFrom', 'floodFrom', 'nearestStandable'] as const;
 const navProto = NavGrid.prototype as unknown as Record<string, (...args: unknown[]) => unknown>;
 const original: Record<string, (...args: unknown[]) => unknown> = {};
 for (const name of methods) {

@@ -326,6 +326,7 @@ export class TapNavigator implements GameSystem {
     this.camera = camera;
     this.input = input;
     this.navGrid = navGrid;
+    navGrid.reachAnchor = player.position;
     this.visibleCeiling = visibleCeiling;
     this.routes = routes;
   }

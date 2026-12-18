@@ -389,6 +389,15 @@ const MAX_EXPANSIONS = 160_000;
 const BEST_HEIGHT_WEIGHT = 0.25 / CELL;
 
 /** What {@link NavGrid.floodFrom} reached. See there. */
+/** {@link NavGrid.canReach}'s flood, laid a slice at a time: done when `top` is 0. */
+interface ReachFlood {
+  readonly generation: number;
+  readonly reached: Uint8Array;
+  readonly stack: Int32Array;
+  top: number;
+  readonly visit: (neighbour: number) => void;
+}
+
 export interface ReachSet {
   /** Can a walker at the flood's start get to `(x, z, y)`? */
   readonly has: (x: number, z: number, y: number) => boolean;
@@ -951,39 +960,84 @@ export class NavGrid {
    * floods once. What a tap asks of each surface its ray meets
    * (`pickWalkable.ts`): a roof she could stand on is no place a tap sends her
    * if there is no way up to it.
+   *
+   * The flood is laid ahead of the tap, from {@link reachAnchor}, with the
+   * route budget a frame has left ({@link warmReach}); asked before it is done,
+   * it is finished here.
    */
   canReach(fromX: number, fromZ: number, fromY: number, x: number, z: number, y: number): boolean {
     if (!this.ensureLattice()) return false;
-    const fromCell = this.cellAt(fromX, fromZ);
     const cell = this.cellAt(x, z);
-    if (fromCell < 0 || cell < 0) return false;
+    if (cell < 0) return false;
     const node = this.standableNodeIn(cell, y);
     if (node < 0 || Math.abs((this.nodeHeight[node] ?? 0) - y) > MAX_LEVEL_GAP) return false;
-    const start = this.startNodeNear(fromCell, fromY);
-    if (start < 0) return false;
-    let reached = this.reached;
-    if (this.reachedFor !== this.generation || reached === null || reached[start] !== 1) {
-      reached = new Uint8Array(this.nodeCount);
-      const stack = new Int32Array(this.nodeCount);
-      let top = 0;
-      reached[start] = 1;
-      stack[top++] = start;
-      const into = reached;
-      const visit = (neighbour: number): void => {
-        if (into[neighbour] === 1) return;
-        into[neighbour] = 1;
-        stack[top++] = neighbour;
-      };
-      while (top > 0) this.forEachStep(stack[--top] ?? 0, visit);
-      this.reached = reached;
-      this.reachedFor = this.generation;
-    }
-    return reached[node] === 1;
+    const flood = this.advanceReach(fromX, fromZ, fromY, Infinity);
+    return flood !== null && flood.reached[node] === 1;
   }
 
-  /** {@link canReach}'s flood: every node reached, for lattice generation {@link reachedFor}. */
-  private reached: Uint8Array | null = null;
-  private reachedFor = -1;
+  /**
+   * **Who {@link canReach} floods from before anyone asks**: her live position
+   * (`TapNavigator`). Unset, the flood waits for the first question.
+   */
+  reachAnchor: { readonly x: number; readonly y: number; readonly z: number } | null = null;
+
+  /**
+   * Floods on from {@link reachAnchor} until `deadline`, for the route
+   * scheduler once its queue is answered: a whole park's flood is ~100 ms the
+   * first time (every off-centre step walked against the world), far past a
+   * frame, so it is laid here in slices rather than in the frame she taps.
+   * Nothing to do once the flood of this lattice is finished.
+   */
+  warmReach(deadline: number): void {
+    const anchor = this.reachAnchor;
+    if (!anchor || !this.latticeReady()) return;
+    const flood = this.reach;
+    if (flood && flood.generation === this.generation && flood.top === 0) return;
+    this.advanceReach(anchor.x, anchor.z, anchor.y, deadline);
+  }
+
+  /**
+   * The flood {@link canReach} reads, moved on until `deadline`: begun afresh
+   * when the lattice has changed, or when a finished one does not hold her.
+   * Returns it once finished and holding her; null if unfinished, or if there
+   * is nowhere to start from.
+   */
+  private advanceReach(fromX: number, fromZ: number, fromY: number, deadline: number): ReachFlood | null {
+    const fromCell = this.cellAt(fromX, fromZ);
+    if (fromCell < 0) return null;
+    const start = this.startNodeNear(fromCell, fromY);
+    if (start < 0) return null;
+    let flood = this.reach;
+    if (!flood || flood.generation !== this.generation || (flood.top === 0 && flood.reached[start] !== 1)) {
+      const reached = new Uint8Array(this.nodeCount);
+      const stack = new Int32Array(this.nodeCount);
+      const fresh: ReachFlood = {
+        generation: this.generation,
+        reached,
+        stack,
+        top: 0,
+        visit: (neighbour) => {
+          if (reached[neighbour] === 1) return;
+          reached[neighbour] = 1;
+          stack[fresh.top++] = neighbour;
+        },
+      };
+      fresh.visit(start);
+      flood = fresh;
+      this.reach = flood;
+    }
+    // The clock is read after every node: one node's steps walked against the
+    // world for the first time can cost a tenth of a millisecond, so a slice
+    // of 32 overran the frame's budget by 4 ms (`check:nav-frame`).
+    while (flood.top > 0) {
+      this.forEachStep(flood.stack[--flood.top] ?? 0, flood.visit);
+      if (performance.now() >= deadline) return flood.top === 0 && flood.reached[start] === 1 ? flood : null;
+    }
+    return flood.reached[start] === 1 ? flood : null;
+  }
+
+  /** {@link canReach}'s flood of the lattice of {@link ReachFlood.generation}. */
+  private reach: ReachFlood | null = null;
 
   private standableNodeIn(cell: number, y: number): number {
     if (this.blocked[cell] === 1) return -1;
