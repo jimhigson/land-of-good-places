@@ -848,6 +848,12 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
     const followPace = pace > sprint ? (sprint / pace) ** 2 : 1;
 
 
+    // How far from her, in plan, the furthest of her line already out stands
+    // — of the members before this one in the loop, which is slot order
+    // (nearest her first). A member waiting in her backpack pops out no
+    // nearer her than that ({@link ParadeMember.popBehind}).
+    const her = this.player.position;
+    let lineOutTo = 0;
     for (const member of this.members) {
       member.setFlying(flying);
       member.followPace = followPace;
@@ -881,6 +887,9 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
         // Out again only where its place is: on the line she has walked, not
         // past its end (`catchUpAfterTeleport`).
         member.placeWalkedOut = !this.aimAtLine(member) || member.offset <= this.trail.length;
+        member.popBehind.x = her.x;
+        member.popBehind.z = her.z;
+        member.popBehind.distance = lineOutTo;
         // **And the walk it was on is forgotten.** It pops out at its place,
         // somewhere else entirely, and must plan from there: kept, the route
         // was replayed from its first unwalked waypoint — back where it was
@@ -897,6 +906,10 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
       // place in her line, wherever a route back to it has its target.
       member.stepAside(dt, this.offLimits, bed || place ? member.target : member.linePlace);
       member.update(dt, elapsed);
+      if (!bed && !place && !member.onSlide && !member.onSeat && !member.waiting && member.placed) {
+        const at = member.root.position;
+        lineOutTo = Math.max(lineOutTo, Math.hypot(at.x - her.x, at.z - her.z));
+      }
     }
 
     for (let index = this.leaving.length - 1; index >= 0; index -= 1) {
