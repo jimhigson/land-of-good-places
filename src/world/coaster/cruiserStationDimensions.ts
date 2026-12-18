@@ -143,3 +143,25 @@ export const STATION_GATE_SET_BACK = 0.06;
 export const STATION_GATE_HEIGHT = 1;
 /** How far a leaf swings open, degrees — out, over the stairs, the way she leaves. */
 export const STATION_GATE_OPEN_DEGREES = 90;
+
+/**
+ * **ENTRANCE and EXIT, over the foot of each staircase** (Jim, 18 Dec 2026:
+ * *"needs to be more obvious one is an exit/entrance. Add signs there too"*).
+ * Each is an arch: two posts standing on the lower flight's first tread, inside
+ * its railings, and a board across between them, facing the paving that runs
+ * up to the step. Inside the staircase's own footprint, so it keeps off the
+ * paths and the gate as the stairs do, and leaves the flight
+ * {@link STATION_FLIGHT_WIDTH} less its posts to climb.
+ *
+ * The board's underside: over the first tread, above the stairs' ramp (never
+ * more than a riser over a tread) by the tallest child with the tallest hat
+ * (`kid.ts`'s `TALLEST_CHILD_HEIGHT`) and a hand to spare, so she walks under
+ * it — asserted where the model is loaded (`art/models/cruiserStation.ts`).
+ */
+export const STATION_SIGN_BOARD_Y = 3.6;
+/** The board's height. */
+export const STATION_SIGN_BOARD_HEIGHT = 0.6;
+/** Each post's middle, this far in from its flight's edge: clear of the newel at the flight's foot. */
+export const STATION_SIGN_POST_IN = 0.3;
+/** The arch's middle, this far up the flight from its first riser: over the first tread. */
+export const STATION_SIGN_Z_IN = 0.17;

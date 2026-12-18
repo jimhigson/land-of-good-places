@@ -15,6 +15,8 @@ import {
   STATION_POST_RADIUS,
   STATION_RAIL_HEIGHT,
   STATION_ROOF_CLEARANCE,
+  STATION_SIGN_POST_IN,
+  STATION_SIGN_Z_IN,
   STATION_SOFFIT_RISERS,
   STATION_STAIR_RISERS,
   STATION_STAIR_TREAD,
@@ -287,6 +289,21 @@ export function nearTheGate(x: number, z: number, radius: number): boolean {
 
 /** The middle of the gate's opening, shut: where a rider walking out passes through it. */
 export const STATION_GATE_MIDDLE: StationWaypoint = { x: SIDE_SIGN.exit * FLIGHTS.upperMid, z: GATE_Z };
+
+/**
+ * **The ENTRANCE or EXIT arch over each staircase's foot**
+ * (`cruiserStationDimensions.ts`), unsigned: its two posts' middles across
+ * the lower flight, and where along the track it stands — over the first
+ * tread. `cruiser_station_build.py` derives the same three from the same
+ * numbers; the board's words are slid, not mirrored, from one side to the
+ * other about {@link STATION_SIGN_ARCH}'s middle (`art/models/cruiserStation.ts`).
+ */
+export const STATION_SIGN_ARCH = {
+  postX0: FLIGHTS.between + STATION_SIGN_POST_IN,
+  postX1: FLIGHTS.lowerX1 - STATION_SIGN_POST_IN,
+  middleX: FLIGHTS.lowerMid,
+  z: FLIGHTS_Z0 + STATION_SIGN_Z_IN,
+} as const;
 
 /**
  * **How far the ground at the stairs' foot may stand below the station's
