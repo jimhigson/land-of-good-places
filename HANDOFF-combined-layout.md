@@ -70,6 +70,15 @@ all 16 parks re-solved once, CI green. Do not merge it; the Overseer does.
 - Watch for "no drawn paving inside the railway's fences" + check:castle-towers
   (the Rail Race agent's seed 3 hit both): fix at root after the pass, then validate.
 
+- Fence-paving root cause found (seed 5 r4, 0.02 m2 at -41.1,32.4): the plan's
+  five-point screen misses the corner of fenced ground a drawn quad cuts where a
+  station gap's exemption ends; also railInfoAt's 0.5 m memo misjudges points near
+  the fence. Fixed on `fix/combined-fence-corner` (efa95bfa7, worktree
+  `.claude/worktrees/combined-fence`, branched from 6bec95875) — NOT yet merged here,
+  because the solve is running on this tree. Merge it after the pass, then validate
+  the accepted parks (build:parks without --force) and re-solve the rest.
+  Proof script: scratchpad `combined/diag/fence-quad.mts` (WT=<worktree>).
+
 ## Next
 - When the Rail Race head lands: merge it, then re-solve all 16:
   `LGP_SOLVE_ALL=1 lockf -t 14400 <scratchpad>/park-solve.lock pnpm run build:parks -- --force`
