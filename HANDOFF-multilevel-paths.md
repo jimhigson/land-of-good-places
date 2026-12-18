@@ -115,5 +115,29 @@ and NavGrid already works in that frame.
   - Finding, not fixed: #605's pet is popped by the 8 m leash on main too
     (base frame 103); #605 passes on main only because the pop's segment
     misses the partition. The check counts a backpack pop as a step.
-- Next: batch (lockf, check:exits + check:hotel first) on fcb841ff7, CI
-  green, preview replay on the final head, final report.
+- Done and reported: CI green on 106c3cc32 (54 checks), preview /hotel.
+- Roof taps (coordinator, 18 Dec): a tap whose ray first meets a roof or
+  canopy walked her to the ground under it. Fixed in cadc0ecf2:
+  `pickWalkablePoint` takes a reach test and marches on past any surface
+  she cannot walk to (`NavGrid.canReach`: one flood from her, cached per
+  lattice generation while she is inside it), falling back to the first
+  hit. `TapNavigator.pick` is the owner. A stand-only test (canStandAt)
+  was tried first and was not enough: her body fits on the roofs.
+  - Sky Cruiser, seed 5, from the entry stairs' foot (scratch worktree
+    `ml-roof-sc` = origin/feat/sky-cruiser-station + the three files):
+    238 deck points are on screen. Before, 154 of them picked something
+    other than the deck. After, 63 do, and every one of those 63 is deck
+    she cannot walk to from there. Of the 174 she can walk to, 68 landed
+    on the deck before and 173 now. A real touch tap on a roofed point
+    walked her up onto the entry platform. Control: on open paving 3 m
+    away, both picks give the same spot.
+    Shot: scratchpad/ml-shots/roof/roof-tap-on-the-platform.png
+  - Rail Race (scratch `ml-roof-rr` = RR branch + cadc0ecf2; the station
+    has moved: foot -25.16,50.55). The landing tap's first hit was the
+    tower roof (unreachable), it looked through to landing 3, and she
+    arrived. The bridge and the way back to the foot both arrive. A tap
+    on the platform itself is taken by the ride's selection, by design.
+  - Hotel /hotel taps (branch dev server 5918): all five unchanged.
+- Next: targeted batch (typecheck, typecheck:test, nav-routes, nav-frame,
+  tap-dash, tap-spacing, walking, camera-framing, map-indoors,
+  tap-open-ground) under check.lock; report the head.
