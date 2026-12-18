@@ -115,10 +115,24 @@ const grid = navGrid as unknown as {
   blocked: Uint8Array;
   levelStart: Int32Array;
   nodeHeight: Float32Array;
+  /** Per node: 0 when it stands at its cell's centre, else which off-centre point of the cell its body fits at. */
+  nodeSample: Uint8Array;
+  /** A step touching an off-centre node is also walked against the world: whether her body fits all along it. */
+  stepClear: (a: number, b: number) => boolean;
   /** The lattice's own neighbours of a node: every level it steps to, the connector edges too (`NavGrid.forEachStep`). */
   forEachStep: (node: number, visit: (neighbour: number, cost: number, via: number) => void) => void;
 };
 let navPairs = 0;
+/**
+ * Pairs with an end standing off its cell's centre. The lattice joins those
+ * only if the step rule admits them AND her body fits all along the step
+ * (`NavGrid`'s `stepClear`: two off-centre stand points can sit either side of
+ * a thin wall). So their expected verdict is the physics' rule and the walk;
+ * the step-rule half is asserted exactly as for every other pair. Counted, and
+ * the ones the walk alone refused said, on every run.
+ */
+let navPartialPairs = 0;
+let navPartialWalkRefused = 0;
 let navDisagree = 0;
 let navUpRefused = 0;
 let worldDisagree = 0;
@@ -152,15 +166,24 @@ for (let cz = 0; cz < grid.cells; cz += 1) {
           const physics = Math.abs(radial) <= BUILDING_STEP_UP;
           const worldRule = Math.abs(hb - ha) <= BUILDING_STEP_UP;
           const nav = admitted.has(b);
+          let expected = physics;
+          if (grid.nodeSample[a] !== 0 || grid.nodeSample[b] !== 0) {
+            navPartialPairs += 1;
+            if (physics && !grid.stepClear.call(navGrid, a, b)) {
+              navPartialWalkRefused += 1;
+              expected = false;
+            }
+          }
           navPairs += 1;
           if (worldRule !== physics) worldDisagree += 1;
-          if (nav !== physics) {
+          if (nav !== expected) {
             navDisagree += 1;
-            if (nav && !physics) navUpRefused += 1;
+            if (nav && !expected) navUpRefused += 1;
             firstNav ??=
               `(${pax.toFixed(1)}, ${paz.toFixed(1)}) y=${ha.toFixed(3)} -> (${pbx.toFixed(1)}, ` +
               `${pbz.toFixed(1)}) y=${hb.toFixed(3)}: world dy ${(hb - ha).toFixed(3)}, radial ` +
-              `${radial.toFixed(3)} — nav ${nav ? 'admits' : 'refuses'}, physics ${physics ? 'admits' : 'refuses'}`;
+              `${radial.toFixed(3)} — nav ${nav ? 'admits' : 'refuses'}, physics ${physics ? 'admits' : 'refuses'}` +
+              (expected !== physics ? ', but her body does not fit along the step' : '');
           }
         }
       }
@@ -501,6 +524,10 @@ console.log(
     `world-y rule would disagree on ${worldDisagree}`,
 );
 if (firstNav) console.log(`      first: ${firstNav}`);
+process.stderr.write(
+  `measure-walk-reach: nav lattice: ${navPartialPairs} pair(s) have an end standing off its cell's centre; ` +
+    `${navPartialWalkRefused} of them the step rule admits but her body does not fit along, so the lattice must refuse them\n`,
+);
 console.log(`  honest climbs (radial rise <= BUILDING_STEP_UP) refused — she ended the frame under it, or stopped with it in front of her: ${refusals}`);
 {
   const noses = report.reduce((n, r) => n + r.tally.onNoses, 0);
