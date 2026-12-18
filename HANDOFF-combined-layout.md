@@ -92,6 +92,16 @@ all 16 parks re-solved once, CI green. Do not merge it; the Overseer does.
   seed 1 r0 NEW `waterfight:plot|terrain` 0.09 m2 at 6.5 mm on a 17 deg slope.
   Both are park-dependent (the loop searches round them); KerbCover is unchanged
   on this branch. Locate with `combined/attempts6/where.mts` (WANT=a,b).
+- Pass 6 accepted so far: 0 (r7), 1 (r8), 3 (r1), plus 4/8/9 kept.
+- check:castle-towers refused seed 2 r5: the slide's low chute lies across the
+  castle front door's line 7.5-10.3 m out ("front door is not reachable").
+  Root fix on `fix/combined-castle-door` 1718fe219 (worktree
+  `.claude/worktrees/combined-castle-door`): the slide judge's new
+  `castleDoorComplaint`, the pit-door rule applied to the castle door's line.
+  Proof: `combined/attempts6/doorscreen.mts` (WT=, LGP_SEED, LGP_PARK_FILE): fires on
+  2-r5 (-0.94 m), clear on 0 1 3 4 8 9 (nearest 12.96 m). tsc, cycle-tdz,
+  flat-primitives green. NOT merged here yet (solve running): merge after the
+  pass, validate the accepted parks, re-solve what is left.
 
 ## Next
 - When the Rail Race head lands: merge it, then re-solve all 16:
