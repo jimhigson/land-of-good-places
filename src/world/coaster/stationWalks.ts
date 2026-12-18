@@ -133,11 +133,15 @@ export function walkOffTheStation(
 ): string | null {
   const pad = kidRadius + DRAWN_AGREEMENT;
   const local = { x: 0, z: 0 };
-  for (let leg = 1; leg < walk.length; leg += 1) {
+  // From the station's end back: where a walk meets the station is near it, so
+  // a refused way is refused before its long legs out in the park are walked.
+  // The verdict is the same either way; the start-pose search asks this of
+  // every way to every stop it might offer.
+  for (let leg = walk.length - 1; leg >= 1; leg -= 1) {
     const [ax, az] = walk[leg - 1]!;
     const [bx, bz] = walk[leg]!;
     const samples = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 0.1));
-    for (let i = 0; i <= samples; i += 1) {
+    for (let i = samples; i >= 0; i -= 1) {
       const wx = ax + ((bx - ax) * i) / samples;
       const wz = az + ((bz - az) * i) / samples;
       // Stepping onto (or off) the bottom tread: the stairs' own.
