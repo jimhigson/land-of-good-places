@@ -1,0 +1,119 @@
+# HANDOFF — multilevel paths (tap-to-walk up and down stairs)
+
+Branch `feat/multilevel-paths`, worktree `.claude/worktrees/multilevel-paths`.
+Scratch merges (local only, never pushed): `scratch/multilevel-rr`
+(main + feat/rail-race-station, worktree `multilevel-scratch-rr`) and
+`scratch/multilevel-sc` (main + feat/sky-cruiser-station, worktree
+`multilevel-scratch-sc`).
+
+## Choice (one paragraph)
+
+Extend the existing layered lattice (`src/world/NavGrid.ts`) rather than adopt
+recast-navigation. NavGrid is already a multi-level walk graph — nodes are
+(cell, level), read from the Rapier world's own shapes, joined by the
+controller's step (`DEFAULT_RULES.stepHeight`), slope (`maxClimbDeg`) and her
+`BodyShape` — and every caller (tap-to-walk, map taps, parade, crowd, PoiGraph,
+doormat probe, check:park) already plans on it. Recast would mean WASM, a
+second definition of "where she fits" beside the physics world, and replacing
+a 2,900-line planner and the ~20 checks pinned to its contracts, to get the
+same graph. The colliders live in world space on the sphere (outdoor solids
+are stood on the planet; `heightAlongUp` measures steps along the local up),
+and NavGrid already works in that frame.
+
+## Findings (measured)
+
+- RR station (scratch merge, LGP_SEED=0): lattice reaches flight 1's top and
+  stops. Landing 1 turn: her centre's free band round the divider end is
+  0.3-0.4 m (landing 1.9 m deep, she is 1.24 m across) — a 0.5 m lattice
+  classified at cell centres cannot see it. Shut by the back rail's sheet
+  triangles (instrument: `scripts/probe-station-shut.mts` on the RR scratch).
+- RR platform is 4.74 m outside PARK_BOUNDARY: `stampBoundary` blocks every
+  level of every cell outside the edge, and the frame only reaches 2 m past
+  it. platform->foot: 0 waypoints; foot->platform ends on the lawn under the
+  bridge.
+- SC station (scratch, LGP_SEED=5, issue #941): same landing-turn class; the
+  landing level is shut in most cells.
+
+## Fix
+
+1. Sub-cell stand test: each (cell, level) tested at a 3x3 sub-grid
+   (CELL/3); a level is a node if her body fits at any sample; the node keeps
+   its stand point. Partial nodes cost more to step through, are never
+   smoothed across, and emit their own stand point as a waypoint.
+2. Boundary: outside the edge (and within her radius inside it) only the
+   ground — each cell's lowest level — is off the map. Raised floors there are
+   left to the physics world's walls (the park's leash). Frame margin widened
+   to reach a deck built out over the edge.
+
+## State
+
+- Fix committed on `feat/multilevel-paths` (NavGrid.ts only). Beyond the plan
+  above: a 6x6 fine grid for a level shut at all nine samples but deep in
+  nothing (`refineLevel`), a `DEEP` bit so outright-shut levels are never
+  refined, and `diagonalClear` — a diagonal whose two corner cells are both
+  shut is asked of the world at its middle (`pieceDistance`), cached per
+  lattice generation. The SC landing's band is ~0.1 m and runs diagonally.
+- Measured on scratch merges (local only): RR seed 0 foot<->platform both
+  reached; SC seed 5 foot<->entry deck and foot<->exit door both reached.
+- Build: whole garden lattice ~100 ms in Node on Jim's Mac (was 45 ms),
+  laid in 2 ms slices at park load. Route mean ~5.5 ms.
+- Main, seed 5, before/after per space (`scratch/ml-spaces.mts`, untracked;
+  old planner = merge-base NavGrid copied to src/world/NavGridOld.ts,
+  untracked): nothing reachable before is lost in any space (garden, 3
+  castle floors, 6 hotel rooms). Garden gains 360 raised nodes: railway
+  bridge decks (3 clusters) and the ginormous slide's chute up to 9.5 m
+  (physically walkable by her rule — finding to report, not to fix). Hotel
+  lobby gains 130: gallery deck, landing and stair cells.
+- RR before (old planner, headless tap): tap on the stair landing walks her
+  under it on the lawn (3.2 m low). Tapping the platform ring selects the
+  ride; RR's zone comment says its stand is the foot because "the walk
+  lattice cannot climb a stair that doubles back" — the RR branch can move
+  it once this lands.
+- RR after (new planner, headless tap, seed 0 scratch): landing, platform and
+  back to the foot all arrive; control tap past the park wall stops her at
+  the platform's end in 2 s. Shots in scratchpad/ml-shots/.
+- Found by check:nav-frame: partial nodes either side of a thin wall let a
+  route step through it (castle lobby back wall). Fixed generically:
+  `stepClear` walks every step touching a partial node; chords never use
+  partial cells. AND the way round was physically real: the real body walked
+  round the lobby back wall's end into the courtyard (134/147 steered walks).
+  Fixed with two not-drawn lobby side walls in Building.ts (0/147 after;
+  walking in at the door unchanged).
+- Found by check:tap-dash: start search picked an isolated sliver node at the
+  railway corridor's edge. Fixed: off her own cell, dead-end nodes rank last.
+- Base comparisons: worktree `.claude/worktrees/ml-base` (merge-base,
+  detached) — remove at the end.
+- RR after re-run with the FINAL planner (stepClear + dead-end start): same
+  result — landing, platform, back to foot all arrive; control stops in 2 s.
+- Hotel lobby, main, headless taps via `/hotel` (dev servers: base 5919,
+  branch 5918): tap on the stair landing — base leaves her on the lobby
+  floor under it (-3.83 m), branch climbs the stair (+0.22 m). Gallery
+  west end reached on both (base goes round by some other way after the
+  failed landing tap). Shots: scratchpad/ml-shots/hotel-{before,after}-*.
+- CI red on PR #944: check:walk-reach's nav clause counted 803 straight
+  pairs as disagreements — off-centre steps that `stepClear` refuses. Fixed
+  in the check (348652bc8): expected verdict for an off-centre pair is step
+  rule AND stepClear; step-rule half still asserted both ways. An attempt
+  to measure off-centre pairs at their stand points was wrong (centre height
+  at an off-centre point; 5 bogus 1 mm overshoots) and dropped.
+- PR #944 open (draft). Preview: take from the PR comment; link for Jim is
+  `<preview>/hotel` (tap the stair landing).
+- Preview 4c778ad, `/hotel`: replayed taps (no window.game in prod, so
+  screen fractions from the dev run) — she climbs to the landing and comes
+  back down to the floor. Shots scratchpad/ml-shots/preview-hotel-*.
+- CI on 4c778ad red in two checks, both reproduced locally and root-caused:
+  - check:exits router agreement: a Reptile House strip (581.75, -616.75)
+    the lattice now reaches and the real body walks in/out of, but the
+    put-down's walk-away (0.25 m lattice, asked only at its points) got
+    0.56 m. Fixed in dismount.ts (fcb841ff7): each square tried on a 4x4
+    grid when its point does not fit.
+  - check:exits Next day from jet-pack (kitten 8.6 m vs 8.4) and
+    check:hotel #605 (a pet's backpack pop crossing a partition): routes
+    near partial cells zig-zagged (chords refused through them), slowing
+    pets (WAYPOINT_RADIUS 0.3). Fixed in NavGrid lineCost (e269bcb92):
+    chord samples in partial cells walked against the world (fitsAt).
+  - Finding, not fixed: #605's pet is popped by the 8 m leash on main too
+    (base frame 103); #605 passes on main only because the pop's segment
+    misses the partition. The check counts a backpack pop as a step.
+- Next: batch (lockf, check:exits + check:hotel first) on fcb841ff7, CI
+  green, preview replay on the final head, final report.
