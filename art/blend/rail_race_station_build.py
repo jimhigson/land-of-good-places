@@ -367,9 +367,13 @@ def build_railings(coll):
             # The top landing: open only where the bridge leaves, and over the
             # last flight down in the other lane, a drop she must not walk off —
             # that rail runs into the middle post, which is its upright there.
+            # It stands centred on the posts' back faces, not RAIL_IN back from
+            # the edge: there its corner upright stood 15 mm proud of the corner
+            # post's back face, and the two outlines 7 mm apart (``check:coplanar``).
+            # Centred, every face of it is half a rail clear of every post face.
             rail_across(part, outer, -edge, -BRIDGE_W / 2 + RAIL_IN, y, 2, dip=0.0)
             rail_across(part, outer, BRIDGE_W / 2 - RAIL_IN, edge, y, 2, dip=0.0)
-            rail_across(part, inner - RAIL_IN, -edge, -POST / 2, y, 3, ends=(True, False))
+            rail_across(part, inner - POST / 2, -edge, -POST / 2, y, 3, ends=(True, False))
         else:
             rail_across(part, outer, -edge, edge, y, 5)
     for part in parts.values():

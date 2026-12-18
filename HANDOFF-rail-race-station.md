@@ -336,3 +336,35 @@ outside the prompt's reach, so the walked press never landed.
   all pass.
 - Pending: re-merge feat/multilevel-paths when the coordinator gives its new
   head (taps on roofs reach the deck below).
+
+## 18 Dec: coplanar seam + junction check at placement
+
+- **Seam (5bf582146).** check:coplanar's NEW `posts | railings-5`, A 0.0273 m²
+  at 7.3 mm on combined seeds 0/2/3: the top drop rail
+  (`rail_across(part, inner - RAIL_IN, -edge, -POST/2, ...)`) had its corner
+  upright 15 mm proud of the corner post's back face (z -1.565 vs -1.55), so
+  the ink shells (0.02 / 0.012) were 7 mm apart. It only counts where that
+  face meets the eye, so it showed at some station yaws and not on this
+  branch's seed 0. Rail now centred on the posts' back faces (`inner - POST/2`).
+  Proof: scratchpad `zz-rrs-cop.mts` (seed 0, station turned 0/90/180/270
+  about its own up, `sweepCoplanar` at the default band): old model 7.31 mm
+  A 0.0273 at 180 and 270 (control); new model 0 pairs at every yaw.
+  Blender `rrs_seams.py` now takes SHELLS=1 (simulated ink shells).
+- **Junction (45adaeab9).** `railRaceStationSiteRefusal(x, z)` in station.ts
+  (the pier on an arch-less walk-past ring); the layout's `validate` asks it
+  of every candidate station plot, so "track runs N m over the top landing"
+  no longer costs a restart. Solve-rate seeds 0-3 before/after: see below.
+- Solve-rate, seeds 0-3, `build:parks --force`, 4 lanes, 20 min cap
+  (scratchpad `rrs-solve-capped.mjs`, logs `solve-before.log`, `solve-after.log`):
+  - before (5bf582146): seed 0 none in r0-7, seed 1 none in r0-5, seed 2 none
+    in r0-8, seed 3 accepted r0. The junction refusal led 16 of 20 build
+    rejections and was listed in 17.
+  - after (45adaeab9): seed 0 accepted r3, seed 1 none in r0-4, seed 2 none in
+    r0-5, seed 3 none in r0-5. The junction refusal: in 0 rejections. Now
+    leading: railRaceBars "no lane rotation leaves every duck bar a legal
+    slot" and "platform meets the track N m past the arch … among the duck
+    bars", the train route, and "entry railRaceStation drew no legal candidate"
+    (108 of 180 mid-band sites round seed 0's edge fail the junction).
+  - So 1 of 4 within the cap either way; the refusal is gone, the solve-rate
+    is not better on this sample. Seed 0's r3 park is `seed0-after-r3.json`
+    in the scratchpad, NOT installed (parks/0.json stays restart 14).

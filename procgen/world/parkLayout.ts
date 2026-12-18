@@ -13,6 +13,8 @@ import { Quaternion, Vector3 } from 'three';
 import { Physics, type BodyShape } from '../../src/physics/Physics';
 import { capHeight, capMesh, lawnOffLevel, tiltToSphere, upAt } from '../../src/world/terrain';
 import { KID_HEIGHT } from '../../src/art/models/kidHeight';
+import { railRaceStationSiteRefusal } from '../../src/world/railRace/station';
+import { RAIL_RACE_STATION_PLOT_ID } from '../../src/world/railRace/stationPlot';
 import { PARK_BOUNDARY } from '../../src/world/boundary';
 import { Rng, TAU, candidateRng, hashString } from '../../src/core/mathUtils';
 import { RING_PLOT_CLEARANCE, RING_RADIUS, columnsOf, counterFacing, exceptIndices, ignoredRefusals, plots, shortlistFor, traceLine, type LayoutRefusal, type LayoutRestartOutcome, type ParkLayout, type PlacedEntry, type PlotColumns } from '../../src/world/parkLayout';
@@ -1094,6 +1096,18 @@ function validate(
     const isNearTarget = near !== undefined && other.id === near.id;
     if (!isNearTarget && gap < CORRIDOR_GAP) return fail(`crowds '${other.id}'`);
     if (gap < spread) spread = gap;
+  }
+
+  // **The Rail Race station stands where its platform meets the track**
+  // (`station.ts`'s `railRaceStationSiteRefusal`, the pier's one owner): the
+  // ride's hills and the planet put the innermost rail too high or low for the
+  // bridge to ramp to on some stretches of the edge. Asked here, of each
+  // candidate, so the next candidate is tried there and then; refused by the
+  // plan's `railRaceBars` once the layout was built, it cost a whole restart —
+  // 13 of 45 attempts on seeds 0-3 of the combined solve. Last, being the dearest.
+  if (entry.id === RAIL_RACE_STATION_PLOT_ID) {
+    const refusal = railRaceStationSiteRefusal(x, z);
+    if (refusal !== null) return fail(refusal);
   }
   return spread;
 }
