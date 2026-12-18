@@ -32,10 +32,19 @@ Env prototypes: CLC_DEDUPE=1, CLC_ORDER=castle.
 - Per-attempt pieces (24 layouts): satisfied attempts 10..1329 pieces except two at ~5.6k; missed
   p90 ~5-7k; dead-ended p50 ~8.7-10.7k = they run the whole STEPS_PER_START. Dead-ends are the bill.
 
-## Fix in progress (uncommitted until measured)
+## Fix (abc73ccb2, pushed)
 1. Dedupe start poses in `stationSpots` (exact duplicates; keeps whichever hand passes the filters).
 2. `budgets.stepsPerStart` (new optional field on RouteBriefBase, default STEPS_PER_START 1200);
-   cruiser sets CRUISER_STEPS_PER_START = 300. Abandon a grinding pose early; checks untouched.
-Before/after: same harness, seeds 0-3 x 6 layouts. Baseline from a detached worktree at 6bec95875
-(`.claude/worktrees/cruiser-loop-cost-base`, remove when done). Runner: scratchpad `clc-run.sh
-<worktree> <out> <layouts>`. Logs: scratchpad clc-base6.log (before), clc-after6.log (after).
+   cruiser sets CRUISER_STEPS_PER_START = 300. Abandon a grinding pose early; no check changed.
+
+Cruiser alone, seeds 0-3 x 6 layouts (same harness; before = detached worktree at 6bec95875):
+| cap | pieces | loops | per loop | per attempt |
+| 1200 + duplicates (before) | 60.6M | 14 | 4.3M | 2.9k |
+| 600 | 20.8M | 12 | 1.7M | 1.7k |
+| 300 (chosen) | 12.8M | 12 | 1.07M | 0.9k |
+| 150 | 6.1M | 11 | 0.56M | 0.4k |
+300 chosen over 150: keeps more loops on the hard seed (3: 3 of 6 vs 2), worst layout 3.1M is far
+inside 24M. At 300 every satisfied attempt finished under 945 pieces; a dead-end costs ~2.6k.
+Logs (scratchpad): clc-base6.log, clc-after6-{300,600,150}.log. Runner `clc-run.sh <wt> <out> <N>`.
+tsc + typecheck:test pass. test:procgen NOT run: a generator change invalidates the cached accept
+verdict, so it would re-solve parks (forbidden by the load rules); the combined re-solve covers it.
