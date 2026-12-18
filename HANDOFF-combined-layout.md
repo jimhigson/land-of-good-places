@@ -103,6 +103,13 @@ all 16 parks re-solved once, CI green. Do not merge it; the Overseer does.
 - 22:3x: merged castle-door (d5ee72f29) and station-walks (2b2094937); step set
   = main's (121); tsc green. Pass 7 (`combined/solve7/`): validate the nine
   accepted, then re-solve 5 2 7 11 12 13 15 — 2 lanes, nice, 45 min a seed.
+- Pass 7 so far: all nine accepted VALIDATED unchanged; 7 (r1) and 12 (r0)
+  accepted and committed; 5 and 2 capped again.
+- Seed 5 pass 7 "paving under a building" refusals: (a) Sky Cruiser approach
+  paving laid after the slide legs (World.ts 258 vs 395) — cruiser agent fixing,
+  head to come from the Overseer; (b) plumb slide legs lean 10-13 deg off local
+  up, paving 3 m in sees the top — fixed on `fix/combined-leg-lean` f90e2b135
+  (worktree combined-leg-lean; legs.ts leansOverPaving). Merge both after pass 7.
 - (done) AFTER PASS 6: merge fix/combined-castle-door (1718fe219) and
   fix/cruiser-station-walks (101de9cf3); validate accepted parks (build:parks, no
   --force); re-solve the rest (2, 5, others) 2 lanes nice park-solve.lock; then
