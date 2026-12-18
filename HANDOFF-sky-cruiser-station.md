@@ -362,7 +362,8 @@ Design:
     risers over mid-first-tread) -> df0ae83ce STATION_FOOT_BELOW = min(0.62-1.5R-0.05, soffit) = 0.195.
   - check:exits RED: both cruiser put-downs "trapped" — walk-outs step only her parade, so the exit
     gate stayed shut (router never routes these stairs: #941). 77c535452: Coaster.swingGate public,
-    stepped in check-exits alongside(). Re-run queued (scratchpad/cruiser-checks/exits2.log).
+    stepped in check-exits alongside(). Re-run GREEN (exits2.log): from the exit-platform put-down
+    her body reaches the way out to 0.58 / 0.38 m (was 93.6 m with the gate frozen — the control).
   - check:collider-fit RED, exposed by seed 5's new layout, NOT the station (cruiser kinds are
     warped, unmeasured): (1) stall awning box = cloth + valance, hangs up to 0.35 m under the cloth
     across its depth; measured only on the water fight booth at the rim (tilt 21deg, -73.4,32.2):
