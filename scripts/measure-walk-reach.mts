@@ -89,7 +89,7 @@ import { NavGrid, NAV_CELL as navCellSize } from '../src/world/NavGrid.ts';
 import { PLAYER_PUT_DOWN } from '../src/entities/Player.ts';
 import { GARDEN_PLAY_BOUNDARY } from '../src/world/boundary.ts';
 import { terrainHeight } from '../src/world/terrain.ts';
-import { DEFAULT_RULES } from '../src/physics/CharacterBody.ts';
+import { DEFAULT_RULES, narrowTopped } from '../src/physics/CharacterBody.ts';
 
 const R = GROUND_SPHERE_RADIUS;
 const radiusOf = (x: number, y: number, z: number): number => Math.hypot(x, y + R, z);
@@ -315,7 +315,9 @@ const COS_STANDS = Math.cos((DEFAULT_RULES.maxClimbDeg * Math.PI) / 180);
  * she stands on (no steeper than her climb — a wall's face, met by a ray
  * down it, is not), and her body fits standing on it there. A rise too tall,
  * or steep, or with no room for her on it is what stopped her, and ends the
- * look. Bare ground is a hillside, never a step.
+ * look. Bare ground is a hillside, never a step. **Nor is an edge**: a top
+ * narrower than her foot (a fence's rail) she hops and never steps onto —
+ * her step's own rule, `narrowTopped`, asked here rather than restated.
  */
 function riseAhead(at: { x: number; y: number; z: number }, up: Vector3, dx: number, dz: number): { rise: number; what: string } | null {
   _march.set(dx, 0, dz).addScaledVector(up, -(dx * up.x + dz * up.z)).normalize();
@@ -334,7 +336,7 @@ function riseAhead(at: { x: number; y: number; z: number }, up: Vector3, dx: num
     const rise = radiusOf(sx, sy, sz) - radiusOf(at.x, at.y, at.z);
     if (rise <= ON_IT) continue;
     const flat = hit.normal.x * u.x + hit.normal.y * u.y + hit.normal.z * u.z >= COS_STANDS;
-    const fits = flat && rise <= BUILDING_STEP_UP && physics.standsClear(HER_SHAPE, sx + u.x * 0.02, sy + u.y * 0.02, sz + u.z * 0.02, { people: false, exclude: her.insides.body.collider });
+    const fits = flat && rise <= BUILDING_STEP_UP && !narrowTopped(hit.collider, u) && physics.standsClear(HER_SHAPE, sx + u.x * 0.02, sy + u.y * 0.02, sz + u.z * 0.02, { people: false, exclude: her.insides.body.collider });
     return fits ? { rise, what } : null;
   }
   return null;

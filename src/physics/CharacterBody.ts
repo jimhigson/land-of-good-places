@@ -43,8 +43,10 @@
 import type RAPIER_NS from '@dimforge/rapier3d-compat';
 import { Matrix4, Quaternion, Vector3 } from 'three';
 import { BUILDING_STEP_UP, GRAVITY } from '../core/constants';
+import { FOOT_HALF_WIDTH } from '../world/measuredTop';
 import { upFor } from '../world/up';
-import { ASK, PEOPLE_GROUPS, SKIN, type Collider, type Mover, type Physics } from './Physics';
+import { ASK, ASK_PAST_PEOPLE, PEOPLE_GROUPS, SKIN, type Collider, type Mover, type Physics } from './Physics';
+import { rapier } from './rapier';
 
 /** Her size: a capsule `radius` round and `height` tall, feet to crown. */
 export interface CharacterShape {
@@ -170,6 +172,44 @@ const PLACED_FAR = 0.25;
 const _placedFrom = new Vector3();
 /** A push slid off what she touches to less than this of itself is a push into a corner: she stays. */
 const BOXED_IN = 0.05;
+/**
+ * **How far off head-on a wall may be met and still be slid along at her full
+ * walk**, degrees ({@link CharacterBody.slideAlong}). Nearer head-on she goes
+ * along it at the projection's share of her walk scaled up by 1 / sin of this
+ * (√2 at 45°): a wall met at 60° to it, 30° off head-on, keeps 71% of her
+ * walk rather than 50%; one 10° off head-on, 25%; head-on, nothing.
+ */
+const FULL_SLIDE_DEG = 45;
+/** A face leaning down past this (cosine of its normal with her up) is a ceiling, not a wall she slides along. */
+const SLIDE_CEILING = -0.5;
+/** Two walls whose normals agree this closely (cosine, 10°) are one wall met twice. */
+const SLIDE_SAME_WALL = Math.cos((10 * Math.PI) / 180);
+/** The most walls {@link CharacterBody.slideAlong} weighs. */
+const SLIDE_MAX_WALLS = 4;
+/** Walking into a wall by at least this (cosine), or a way along going into another one by it. */
+const SLIDE_INTO = 0.02;
+/**
+ * **How far ahead a way in is looked for**, metres ({@link CharacterBody.wayIn}):
+ * a third of a second at her walk, far enough that the turn into the
+ * ginormous slide's mouth begins before she reaches its rim.
+ */
+const WAY_LOOK = 2.4;
+/** The headings tried either side of her walk, degrees apart ({@link CharacterBody.wayIn}). */
+const WAY_STEP_DEG = 10;
+/**
+ * **The most her walk is ever turned into a way in**, degrees: 30. A thumb
+ * aimed within 30° of a doorway is aimed at it; one further off is aimed
+ * somewhere else, and is left to go there.
+ */
+const WAY_MAX_TURN_DEG = 30;
+/** A way runs between solids when her body meets one this near, metres, on each side ({@link CharacterBody.flanked}). */
+const WAY_FLANK = 0.75;
+/** How many points along the way its sides are looked for at. */
+const WAY_FLANK_SAMPLES = 3;
+/** Her floor, her walk on it, and her way along a wall ({@link CharacterBody.slideAlong}). */
+const _slideGround = /* @__PURE__ */ new Vector3();
+const _slideWalk = /* @__PURE__ */ new Vector3();
+const _slideWay = /* @__PURE__ */ new Vector3();
 
 // flat-ok: a capsule's own axis in its own frame — Rapier's capsules stand along local +Y, and are turned onto her up.
 const Y = /* @__PURE__ */ new Vector3(0, 1, 0);
@@ -192,11 +232,33 @@ const _down = /* @__PURE__ */ new Vector3();
 const _stepDown = /* @__PURE__ */ new Vector3();
 const _away = /* @__PURE__ */ new Vector3();
 const _atEdge = /* @__PURE__ */ new Vector3();
+const _boxTurn = /* @__PURE__ */ new Quaternion();
+const _boxAxis = /* @__PURE__ */ new Vector3();
 const _snapFrom = /* @__PURE__ */ new Vector3();
 const _risen = /* @__PURE__ */ new Vector3();
 const _way = /* @__PURE__ */ new Vector3();
 const _inverse = /* @__PURE__ */ new Matrix4();
 const _delta = /* @__PURE__ */ new Matrix4();
+
+/**
+ * **Whether a box's top is narrower than her foot**: its two sides across
+ * her up, either less than {@link FOOT_HALF_WIDTH} from its middle. Boxes
+ * only — a box's top is its whole width, read off its shape; any other
+ * shape is never narrow here. Her step's one rule for it ({@link CharacterBody}),
+ * asked by the checks too, never restated.
+ */
+export function narrowTopped(collider: RAPIER_NS.Collider, up: Vector3): boolean {
+  const half = collider.shapeType() === rapier().ShapeType.Cuboid ? collider.halfExtents() : null;
+  if (!half) return false;
+  const turn = collider.rotation();
+  _boxTurn.set(turn.x, turn.y, turn.z, turn.w);
+  const ux = Math.abs(_boxAxis.set(1, 0, 0).applyQuaternion(_boxTurn).dot(up));
+  const uy = Math.abs(_boxAxis.set(0, 1, 0).applyQuaternion(_boxTurn).dot(up)); // flat-ok: the box's own local Y axis, turned into the world by its rotation and then measured against her up; not a world up
+  const uz = Math.abs(_boxAxis.set(0, 0, 1).applyQuaternion(_boxTurn).dot(up));
+  // Its height is the axis nearest her up; its top, the other two.
+  const top = uy >= ux && uy >= uz ? Math.min(half.x, half.z) : ux >= uz ? Math.min(half.y, half.z) : Math.min(half.x, half.y);
+  return top < FOOT_HALF_WIDTH;
+}
 
 export class CharacterBody {
   /** Her feet: the bottom of the capsule. */
@@ -220,6 +282,23 @@ export class CharacterBody {
   readonly pushed = new Vector3();
   /** Told after every step, once she has been carried and pushed: where she is now is final for the frame. */
   onSettled: (() => void) | null = null;
+  /**
+   * **Slides along what she walks into at close to her walk** ({@link slideAlong}):
+   * the player's body, whose walk a thumb steers. Off for everyone else, whose
+   * walks are steered by the game.
+   */
+  slideAssist = false;
+  /**
+   * **What her walk is asked to be**, world metres per second across up: the
+   * stick, before her walk eases towards it. {@link slideAlong} slides her at
+   * a share of this, in its direction; zero, it goes by her walk itself.
+   * Without it the slide eroded itself: the ease turned her kept walk back
+   * into the wall a little every frame, and against a wall met at 60° she
+   * settled at 63% of her walk, not the 71% asked for.
+   */
+  readonly walkIntent = new Vector3();
+  /** Scratch for {@link slideAlong}: the walls her sweep met. */
+  private readonly slideWalls: Vector3[] = [];
   readonly collider: Collider;
   readonly shape: CharacterShape;
   readonly rules: CharacterRules;
@@ -451,6 +530,13 @@ export class CharacterBody {
         }
       }
     }
+    // **Along what she walked into, not stopped by it** — for a body that
+    // asks for it ({@link slideAssist}): see {@link slideAlong}.
+    if (this.slideAssist && onFloor && !stepped && want > STEP_SHORT && this.slideAlong(up, want, dt, moved)) {
+      moved = _moved.subVectors(this.feet, _start);
+      along = moved.x * up.x + moved.y * up.y + moved.z * up.z;
+      ground = this.grounded ? this.groundHit() : null;
+    }
     // **Down onto the ground, not over it.** Off the floor she was on without
     // a step or a jump (a stair, a slope down), she goes down onto the ground
     // below within her snap. And the controller calls her grounded with the
@@ -577,6 +663,111 @@ export class CharacterBody {
     }
   }
 
+  /**
+   * **Along what she walked into, at close to her walk** — the forgiving
+   * slide (Jim, 17 Dec 2026: *"more sliding collision… walking up the slide
+   * shouldn't need such a precise direction inputting"*, and *"the player
+   * should basically be a cylinder with low friction collision-wise"*).
+   *
+   * The controller already takes away only the part of her walk that goes
+   * into a wall, on its own: against one flat wall it keeps exactly the rest
+   * (`scripts/measure-forgiving-movement.mts`: 86% of her walk at 30°, 50%
+   * at 60°). Two things it does not do, which this does:
+   *
+   * 1. **A crease is a way along, not a trap.** Where a wall meets the floor
+   *    at a slant — the ginormous slide's chute, whose outer wall leans in
+   *    over her on a banked bend — it clips her walk off the wall, then off
+   *    the floor, then off the wall again, and loses most of it zig-zagging
+   *    between the two: pushed 20° off the chute's line she crawled to
+   *    under 1 m/s, stuck in its corner, where the crease runs on up the
+   *    chute at 94% of her walk. Here she goes along the line where the two
+   *    meet, `ground × wall`, which touches neither.
+   * 2. **Along at nearly her walk, not at the projection's share of it.**
+   *    Met {@link FULL_SLIDE_DEG} or more off head-on she goes along at her
+   *    full walk; nearer head-on it falls off with the projection, scaled up
+   *    by 1 / sin({@link FULL_SLIDE_DEG}), to nothing head-on. Walking straight
+   *    at a wall still stops her.
+   *
+   * An inside corner (two walls, the way along one going into the other)
+   * is left as the controller left it: she stops there, as she should. Her
+   * way along is swept like any walk (`sweep`), so it is stopped by whatever
+   * is in it and never ends inside anything. Returns whether it moved her.
+   */
+  private slideAlong(up: Vector3, want: number, dt: number, moved: { x: number; y: number; z: number }): boolean {
+    const cosClimb = Math.cos((this.rules.maxClimbDeg * Math.PI) / 180);
+    // What she stands on, as the sweep met it — the most upward face she can
+    // stand on — or her up, met nothing of the kind.
+    let groundLean = -Infinity;
+    _slideGround.copy(up);
+    let walls = 0;
+    const count = this.controller.numComputedCollisions();
+    for (let i = 0; i < count; i += 1) {
+      const hit = this.controller.computedCollision(i);
+      if (!hit) continue;
+      // `normal1` points from what she met back at her.
+      const n = hit.normal1;
+      const lean = n.x * up.x + n.y * up.y + n.z * up.z;
+      if (lean >= cosClimb) {
+        if (lean > groundLean) {
+          groundLean = lean;
+          _slideGround.set(n.x, n.y, n.z);
+        }
+        continue;
+      }
+      if (lean < SLIDE_CEILING) continue;
+      let same = false;
+      for (let k = 0; k < walls && !same; k += 1) same = this.slideWalls[k]!.x * n.x + this.slideWalls[k]!.y * n.y + this.slideWalls[k]!.z * n.z > SLIDE_SAME_WALL;
+      if (same || walls >= SLIDE_MAX_WALLS) continue;
+      (this.slideWalls[walls] ??= new Vector3()).set(n.x, n.y, n.z);
+      walls += 1;
+    }
+    if (walls === 0) return false;
+    // Her walk as asked, on the floor she stands on.
+    const g = _slideGround;
+    const asked = this.walkIntent.lengthSq() > 1e-12;
+    _slideWalk.copy(asked ? this.walkIntent : this.tangent);
+    _slideWalk.addScaledVector(up, -_slideWalk.dot(up)).normalize();
+    _slideWalk.addScaledVector(g, -_slideWalk.dot(g));
+    if (_slideWalk.lengthSq() < 1e-9) return false;
+    _slideWalk.normalize();
+    // The wall she walked into most nearly head-on.
+    let wall: Vector3 | null = null;
+    let into = -SLIDE_INTO;
+    for (let k = 0; k < walls; k += 1) {
+      const w = this.slideWalls[k]!;
+      const facing = _slideWalk.dot(w);
+      if (facing < into) {
+        into = facing;
+        wall = w;
+      }
+    }
+    if (!wall) return false;
+    // Along the line where her floor and that wall meet, her way.
+    _slideWay.crossVectors(g, wall);
+    if (_slideWay.lengthSq() < 1e-9) return false;
+    _slideWay.normalize();
+    let share = _slideWay.dot(_slideWalk);
+    if (share < 0) {
+      _slideWay.negate();
+      share = -share;
+    }
+    if (share < 1e-3) return false;
+    // An inside corner: that way goes into another wall she met.
+    for (let k = 0; k < walls; k += 1) {
+      const w = this.slideWalls[k]!;
+      if (w !== wall && _slideWay.dot(w) < -SLIDE_INTO) return false;
+    }
+    const reach = asked ? this.walkIntent.length() * dt : want;
+    const target = reach * Math.min(1, share / Math.sin((FULL_SLIDE_DEG * Math.PI) / 180));
+    const already = moved.x * _slideWay.x + moved.y * _slideWay.y + moved.z * _slideWay.z;
+    const more = target - already;
+    if (more < STEP_SHORT) return false;
+    this.ask.copy(_slideWay).multiplyScalar(more);
+    _walked.copy(this.feet);
+    this.sweep(_walked);
+    return true;
+  }
+
   /** The person her last sweep met most nearly head-on along her walk, if any ({@link HELD_UP_FACING}). */
   private personAhead(): RAPIER_NS.Collider | null {
     const speed = this.tangent.length();
@@ -673,7 +864,14 @@ export class CharacterBody {
     // are the floor, so a balustrade met beside her is still measured from
     // the floor she stands on (check:hotel, the gallery's east balustrade).
     const held = !underFeet && met !== null && met > feetAt;
-    const floor = underFeet ? met : held ? feetAt : this.floorUnderFeet(up, rules.stepHeight + GROUND_PROBE, cosClimb);
+    // **And never from higher than her feet.** Her rounded bottom meets a
+    // slope up her side, not under her: stepping off the railway's ballast,
+    // its 33-degree side met her 0.08 m over her feet, and her step measured
+    // from there took her 0.65 m up onto the fence rail, past her 0.62 m
+    // (check:walk-reach, seed 5, the station at (69.8, 3.8), 12 fps). A
+    // footing under her feet counts from where it meets her, or from her feet
+    // when that is higher, the same as one holding her up by her side.
+    const floor = underFeet ? Math.min(met, feetAt) : held ? feetAt : this.floorUnderFeet(up, rules.stepHeight + GROUND_PROBE, cosClimb);
     if (floor === null) return null;
     const highest = floor + rules.stepHeight + STEP_MARGIN;
     // Up: until her feet clear the highest top she may step onto, by a skin.
@@ -722,6 +920,16 @@ export class CharacterBody {
       // taken at 30 and 60 (check:solids clause 9, the woodpile).
       if (hit.normal1.x * up.x + hit.normal1.y * up.y + hit.normal1.z * up.z < Math.cos((rules.maxClimbDeg * Math.PI) / 180)) return null;
     }
+    // **An edge is not a ledge** (`measuredTop.ts`'s FOOT_HALF_WIDTH: a fence's
+    // rail — she hops it, she does not climb it, Jim 19 Oct). Her step never
+    // puts her on a top narrower than her foot. The railway fence stood 4-5 cm
+    // over her step from the ground, and that margin was all that held her:
+    // off the 0.1 m ballast bed beside it, on the bed or still held up by its
+    // side, the rail was in her step and she walked up onto it and over
+    // (check:solids clause 9, seed 5, six faces at 30 and 60 fps). Unless it is
+    // what already holds her: rested on a rail's inner edge in the slot
+    // between a carriage and the fence, she steps out over it (#895).
+    if (hit.collider !== under?.collider && narrowTopped(hit.collider, up)) return null;
     // Down onto it, a skin clear, where the controller would rest her.
     this.feet.addScaledVector(_stepDown, hit.time_of_impact);
     this.pose();
@@ -1164,6 +1372,17 @@ export class CharacterBody {
   clearAhead(dirX: number, dirZ: number, distance: number): boolean {
     if (!this.enabled) return false;
     this.pose();
+    return distance > 0 && this.wayAlong(this.feet.x, this.feet.z, dirX, dirZ, distance, ASK) >= distance;
+  }
+
+  /**
+   * **How far her body above a step goes** from feet at `(fromX, fromZ)` (at
+   * her own height and up) along `(dirX, dirZ)` laid across her up, no
+   * further than `distance`: {@link clearAhead}'s body, asked of the world
+   * filtered by `groups`. `distance` when nothing is in the way; 0 for a
+   * direction with no length.
+   */
+  private wayAlong(fromX: number, fromZ: number, dirX: number, dirZ: number, distance: number, groups: number): number {
     const up = this.up;
     // The direction laid across up: on the planet, the ground's own level.
     const along = dirX * up.x + dirZ * up.z;
@@ -1171,14 +1390,14 @@ export class CharacterBody {
     const wy = -up.y * along;
     const wz = dirZ - up.z * along;
     const length = Math.hypot(wx, wy, wz);
-    if (!(length > 1e-6) || !(distance > 0)) return false;
+    if (!(length > 1e-6) || !(distance > 0)) return 0;
     const step = this.rules.stepHeight;
     const tall = Math.max(this.shape.radius, this.shape.height - step);
     this.aheadShape ??= new this.R.Cylinder(tall / 2, this.shape.radius);
     // `centre` is her middle; the cylinder's is half of `tall` over the step.
     const lift = step + tall / 2 - this.shape.height / 2;
     const hit = this.physics.world.castShape(
-      { x: this.centre.x + up.x * lift, y: this.centre.y + up.y * lift, z: this.centre.z + up.z * lift },
+      { x: this.centre.x + fromX - this.feet.x + up.x * lift, y: this.centre.y + up.y * lift, z: this.centre.z + fromZ - this.feet.z + up.z * lift },
       this.rotation,
       { x: wx / length, y: wy / length, z: wz / length },
       this.aheadShape,
@@ -1186,10 +1405,76 @@ export class CharacterBody {
       distance,
       true,
       this.R.QueryFilterFlags.EXCLUDE_SENSORS,
-      ASK,
+      groups,
       this.collider,
     );
-    return hit === null;
+    return hit ? hit.time_of_impact : distance;
+  }
+
+  /**
+   * **The turn that walks her into the narrow way she is heading roughly
+   * at**, radians about her up (positive turns `(dirX, dirZ)` towards +x from
+   * +z), or 0 for none: the entry half of the forgiving walk (Jim, 17 Dec
+   * 2026: *"walking up the slide shouldn't need such a precise direction
+   * inputting"*). Asked by the player each frame her thumb is on the stick.
+   *
+   * One rule, from the solids round her and nothing placed by hand: when the
+   * way straight ahead is blocked within {@link WAY_LOOK}, the headings
+   * {@link WAY_STEP_DEG} apart either side of it, out to
+   * {@link WAY_MAX_TURN_DEG}, are tried nearest first, and the first that is
+   * clear all that way **and runs between solids on both sides** (within
+   * {@link WAY_FLANK} of her, somewhere along it) is taken. The second half
+   * is what makes it an *entry*: open ground round the side of a stall is
+   * clear too, but has nothing on its far side, so a child walking up to
+   * the stall is never steered past it. A way clear both sides of the
+   * obstacle at the same turn is no choice she made, and is not taken.
+   *
+   * Only a direction: she is still moved by her own sweep, so it can never
+   * put her anywhere she could not walk. People do not count (they move);
+   * the world's solids do.
+   */
+  wayIn(dirX: number, dirZ: number): number {
+    if (!this.enabled) return 0;
+    this.pose();
+    const length = Math.hypot(dirX, dirZ);
+    if (length < 1e-9) return 0;
+    const dx = dirX / length;
+    const dz = dirZ / length;
+    const x = this.feet.x;
+    const z = this.feet.z;
+    if (this.wayAlong(x, z, dx, dz, WAY_LOOK, ASK_PAST_PEOPLE) >= WAY_LOOK) return 0;
+    for (let turn = WAY_STEP_DEG; turn <= WAY_MAX_TURN_DEG + 1e-9; turn += WAY_STEP_DEG) {
+      let found = 0;
+      let both = false;
+      for (const side of [1, -1]) {
+        const a = (side * turn * Math.PI) / 180;
+        const hx = dx * Math.cos(a) + dz * Math.sin(a);
+        const hz = -dx * Math.sin(a) + dz * Math.cos(a);
+        if (this.wayAlong(x, z, hx, hz, WAY_LOOK, ASK_PAST_PEOPLE) < WAY_LOOK) continue;
+        if (!this.flanked(x, z, hx, hz)) continue;
+        if (found !== 0) both = true;
+        else found = a;
+      }
+      if (both) return 0;
+      if (found !== 0) return found;
+    }
+    return 0;
+  }
+
+  /**
+   * Does the way from feet at `(x, z)` along the unit `(hx, hz)` run between
+   * solids on both sides — her body, stood at one of {@link WAY_FLANK_SAMPLES}
+   * points along {@link WAY_LOOK}, meeting something within {@link WAY_FLANK}
+   * to its left and to its right?
+   */
+  private flanked(x: number, z: number, hx: number, hz: number): boolean {
+    for (let i = 1; i <= WAY_FLANK_SAMPLES; i += 1) {
+      const at = (WAY_LOOK * i) / WAY_FLANK_SAMPLES;
+      const px = x + hx * at;
+      const pz = z + hz * at;
+      if (this.wayAlong(px, pz, hz, -hx, WAY_FLANK, ASK_PAST_PEOPLE) < WAY_FLANK && this.wayAlong(px, pz, -hz, hx, WAY_FLANK, ASK_PAST_PEOPLE) < WAY_FLANK) return true;
+    }
+    return false;
   }
 
   /**
