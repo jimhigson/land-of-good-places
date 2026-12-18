@@ -151,6 +151,10 @@ const LAZY_MODULES = [
   'src/art/models/clawMachineAssets.ts',
   'src/art/models/clawMachineStyles.ts',
   'src/art/assets/clawMachineGlb.ts',
+  // The Sky Cruiser's car model: fetched with the game, not in the boot set
+  // (`world/coaster/cruiserCarModel.ts`).
+  'src/art/models/cruiserCar.ts',
+  'src/art/assets/cruiserCarGlb.ts',
   // Mini-games behind a stall's curtain (`MiniGameHost`).
   'src/minigames/dodgems/Dodgems.ts',
   'src/minigames/waterFight/WaterFight.ts',

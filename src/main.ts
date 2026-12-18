@@ -1,5 +1,6 @@
 // First, before anything evaluates a Math function: see core/deterministicMath.ts.
 import { loadPhysics } from './physics/rapier';
+import { CRUISER_CAR_MODEL } from './world/coaster/cruiserCarModel';
 import './core/installDeterministicMath';
 import './style.css';
 import { Vector3 } from 'three';
@@ -950,8 +951,10 @@ function startFresh(
  */
 async function loadGame(): Promise<typeof import('./Game').Game> {
   // Rapier (`physics/rapier.ts`) is fetched alongside the game: the world's
-  // solids are built in `new Game(...)`, so both must be in hand first.
-  const [module] = await Promise.all([import('./Game'), loadPhysics()]);
+  // solids are built in `new Game(...)`, so both must be in hand first. So is
+  // the Sky Cruiser's car: out of the boot set, but in the park from the first
+  // frame (`world/coaster/cruiserCarModel.ts`).
+  const [module] = await Promise.all([import('./Game'), loadPhysics(), CRUISER_CAR_MODEL.load()]);
   return module.Game;
 }
 

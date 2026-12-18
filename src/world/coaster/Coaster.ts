@@ -11,7 +11,7 @@ import {
 import { CoasterRoute, checkCoasterClearances, STATION_HEIGHT } from './route';
 import { CASTLE_WINDOWS, checkCastleWindows } from './castleWindows';
 import { CART_EYE_HEIGHT, CART_RIDER_DROP, CART_ROWS, CART_SEAT_HEIGHT, cartSeatTop } from './cart';
-import { createCruiserCar } from '../../art/models/cruiserCar';
+import { CRUISER_CAR_MODEL } from './cruiserCarModel';
 import { KID_HIP_HEIGHT } from '../../art/models/kid';
 import {
   drawnOnSphere,
@@ -213,7 +213,14 @@ export class Coaster implements GameSystem {
     // seats are built under `CART_ROWS`, so the riders hung off `cartMount`
     // below sit on them.
     this.cart = new Group();
-    this.cart.add(createCruiserCar());
+    const carModel = CRUISER_CAR_MODEL.loaded;
+    if (!carModel) {
+      throw new Error(
+        `Coaster: ${CRUISER_CAR_MODEL.name} has not loaded — main.ts's loadGame() fetches it with the game, ` +
+          'and a Node build provides it (scripts/lib/eagerInteriors.mts)',
+      );
+    }
+    this.cart.add(carModel.createCruiserCar());
     this.cartMount = new Group();
     this.cartMount.position.set(0, CART_SEAT_HEIGHT, CART_ROWS.front);
     this.cart.add(this.cartMount);
