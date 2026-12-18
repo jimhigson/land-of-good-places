@@ -314,3 +314,16 @@ outside the prompt's reach, so the walked press never landed.
   - From the stair foot the platform is off screen (at 640x400), so the
     script presses through `selection.commitZone`, the same call the map's tap
     makes.
+- Proved on 7493 (seed 0, headless, until the race started): from the stair
+  foot (map-style `commitZone`) the race started 3.7 s after the press; from
+  the top landing (on-screen tap, then the chip) 3.8 s; from the platform
+  1.6 s. Shot: scratchpad `press-foot-arriving.png`.
+- Checks (LGP_SEED=0) all pass: tsc, typecheck:test, check:park, check:exits,
+  check:tap-spacing, check:walk-reach, check:nav-frame, seed-0 vitest 133/133.
+  check:park control: stand +3 m over the deck → "ends 3.0 m off the floor".
+- check:nav-frame was red before the merge too (restart 14's layout): the
+  "far, 80 m" tap landed inside the arcade's wall, its route ended in the
+  coin-door band, and the next tap was taken in. 47fe312de re-aims a tap whose
+  route ends in a garden door band (turned 45°) and says so on stderr.
+- Not fixed (finding): a Cute-o-dex reveal mid-walk drops the walked press
+  (Selection clears `pending` while blocked), so she arrives and doesn't board.
