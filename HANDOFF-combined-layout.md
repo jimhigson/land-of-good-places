@@ -42,12 +42,21 @@ all 16 parks re-solved once, CI green. Do not merge it; the Overseer does.
   Its check:exits red ("companion stepping off a hotel bed: 4.15 m") is the
   multilevel agent's to fix; do not fix it here.
 
+- Merged sky-cruiser 660b858d2 (Skyride rename, /skyride).
+- 1eef7484f: flat-ok reasons on the 8 cruiser flat-primitive sites.
+- 18e7a765b: boot set 5493 -> 5081 KB (budget 5120): spooky house outside
+  (`world/spookyHouse/model.ts`) and welcome sign (`world/entrance/welcomeSignModel.ts`)
+  are chunkParts loaded in loadGame, provided in eagerInteriors, in LAZY_MODULES.
+  Only 39 KB headroom left.
+- To run a check that needs parks before the re-solve: `git checkout origin/main -- parks/`,
+  run it, then `git checkout HEAD -- parks/` (that also stages, so never commit in between).
+- Asked the Overseer whether the cruiser agent owns #933's other reds (hotel facade
+  door, pet-slide, cull-audit, map-indoors, nav-frame, collider-fit, tap-dash pin, put-down).
+
 ## Next
 - When the Rail Race head lands: merge it, then re-solve all 16:
   `LGP_SOLVE_ALL=1 lockf -t 14400 <scratchpad>/park-solve.lock pnpm run build:parks -- --force`
   (`LGP_SOLVE_ALL=1` is required with `--force` and no LGP_SEEDS).
 - Merge the newest heads of sky-cruiser-station (Skyride rename, /skyride link)
   and multilevel-paths (exits fix) before reporting green.
-- Non-park reds meanwhile: boot-chunk (spooky house model in the boot set?),
-  flat-primitives (cruiser files on #933's CI).
 - Draft PR once parks are in, CI, fix reds.
