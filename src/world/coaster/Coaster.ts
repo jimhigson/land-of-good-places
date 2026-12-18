@@ -853,7 +853,7 @@ export class Coaster implements GameSystem {
     return [
       {
         id: `${this.name}-car`,
-        label: 'Sky Cruiser',
+        label: 'Skyride',
         x: at.x,
         y: reach.y,
         z: at.z,

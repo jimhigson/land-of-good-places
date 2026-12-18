@@ -172,7 +172,7 @@ const SIDE_NODES = ['cs-deck', 'cs-stairs', 'cs-posts', 'cs-roof', 'cs-railings'
 const ARCH_BOARD = 'cs-arch-board';
 /** Each side's word on its board, about the same upright. */
 const ARCH_WORDS: Readonly<Record<StationSide, string>> = { entry: 'cs-entrance-letters', exit: 'cs-exit-letters' };
-/** The SKY CRUISER sign, on the entry side's roof only. */
+/** The SKYRIDE sign, on the entry side's roof only. */
 const SIGN_NODES = ['cs-sign', 'cs-letters'] as const;
 /** The exit gate's leaf, about its own hinge — placed and swung by `stationBuild.ts`. */
 export const GATE_NODE = 'cs-gate';
@@ -206,7 +206,7 @@ export interface CruiserStationModel {
  * (`CruiserStationPose.mirrored`) the whole of it is drawn mirrored across
  * its own `x = 0` — so the sides swap, which is the same as mirroring each
  * side the other way — except the sign's letters, which are turned half
- * round instead, so SKY CRUISER still reads forwards from outside.
+ * round instead, so SKYRIDE still reads forwards from outside.
  */
 export function createCruiserStation(mirror: boolean): CruiserStationModel {
   const root = new Group();

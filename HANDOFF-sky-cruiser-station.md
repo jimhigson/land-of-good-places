@@ -428,3 +428,18 @@ Seed 5 only, no re-solve unless a sign forces one; 7843 link at the entry stair 
   lists it. boot-chunk ok: 5050 KB, 17 chunkParts matched. Re-run of cars/exits/clearance/
   typecheck:test/vitest seed 5/tap test: scratchpad/cruiser-checks2/summary.txt.
 - Side-found: #945 (boot-chunk regex skips the car's double-quoted chunkPart name). Not worked on.
+
+## 18 Dec, Jim: "yes, always call it Skyride"
+- de47c5cb8: map label, zone label, loading line -> Skyride; '/skyride' added beside '/sky-cruiser'
+  in RIDE_DEEP_LINKS; ruling in GAME_DESIGN.md (TWO coasters, item 1). docs/design/LABELS.md does
+  not name the ride (untouched). Code identifiers / file names / dev-only messages unchanged.
+- 9c91c9958: roof sign text SKYRIDE, rebuilt headless (blend:cruiser-station): 3928 tris,
+  173.1 KB (was 4380 / 192.2 KB). Manifest updated.
+- Eave vs ENTRANCE (seed 5, entry foot; scratch/eave-probe.mjs, shots/eave/): NOT a small change.
+  Raising the board hides more (+0.5 m hides "EN"); 0.2 m out along the beam (its span's limit)
+  barely moves it (camera looks nearly along the beam); lowering is blocked by the tallest child's
+  head clearance (4.3 m is the floor). Left as is.
+- Re-check: scratch/skyride-shots.mjs (/skyride boards; roof sign + prompt shots in shots/skyride/);
+  targeted checks in scratchpad/skyride-checks/summary.txt.
+- Stale (not in CI, not changed): scripts/check-first-entry.mts 'ride-sky-cruiser' spawns at the
+  old booth (35.69,-26.62) and presses E.

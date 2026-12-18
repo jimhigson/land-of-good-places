@@ -165,6 +165,9 @@ function boot(): void {
 const RIDE_DEEP_LINKS: Readonly<Record<string, string>> = {
   '/rail-race': 'railRacer',
   '/sky-cruiser': 'skyCruiser',
+  // The same ride by the name a child reads on it (Jim, 18 Dec 2026: "always
+  // call it Skyride"); `/sky-cruiser` stays, for every link already out there.
+  '/skyride': 'skyCruiser',
   '/ferris': 'spaceFerrisWheel',
   // The ginormous slide, whose entrance is on the castle roof — the one ride
   // you otherwise have to climb a building to reach. The second link brings the

@@ -1348,9 +1348,10 @@ export class ParkMap {
       const title = MAP_ONLY_TITLES[feature.id];
       if (title) return { label: title, accent: MAP_PALETTE.mustard };
     }
-    // The Sky Cruiser, drawn on its station: it has no booth to borrow a title
-    // from (Jim, 17 Dec 2026), and its station's sign says SKY CRUISER.
-    if (feature.kind === 'ride') return { label: 'Sky Cruiser', accent: hexToCss(PALETTE.markerSky) };
+    // The Skyride, drawn on its station: it has no booth to borrow a title from
+    // (Jim, 17 Dec 2026), and its station's sign says SKYRIDE — the one name a
+    // child reads for it everywhere (Jim, 18 Dec 2026: "always call it Skyride").
+    if (feature.kind === 'ride') return { label: 'Skyride', accent: hexToCss(PALETTE.markerSky) };
     if (feature.kind === 'station') {
       // `parkMapContent` carries the id it was handed; the name is after the
       // one colon it was built with.
