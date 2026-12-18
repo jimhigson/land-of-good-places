@@ -10,6 +10,7 @@ import {
   Quaternion,
   Vector3,
 } from 'three';
+import { COPLANAR_SEAM_BAND } from '../../core/constants';
 import { PALETTE } from '../../core/palette';
 import { Rng } from '../../core/mathUtils';
 import { ballastTexture, woodTexture } from '../../core/textures';
@@ -342,10 +343,11 @@ export function buildTrack(route: TrainRoute): Track {
   disposables.push(bedMaterial, railMaterial, sleeperMaterial, stoneMaterial);
 
   const sleeperRng = new Rng(0x51ee7e);
-  // A stone's half-height, read off the piece itself.
+  // The stone piece, measured in its own frame: its half-height and its faces.
   const stonePiece = piece('stone');
   stonePiece.computeBoundingBox();
-  const stones = scatterStones(frames, new Rng(0xba11a5), stonePiece.boundingBox!.max.y);
+  const stoneHalf = stonePiece.boundingBox!.max.y; // flat-ok: the piece's own box, in its own frame before any stone is placed
+  const stones = scatterStones(frames, new Rng(0xba11a5), stoneHalf, facesOf(stonePiece));
   const beds: Mesh[] = [];
   const matrix = new Matrix4();
   const position = new Vector3();
@@ -460,11 +462,15 @@ const STONE_TONES = [PALETTE.stoneGreyLight, PALETTE.stoneGrey, PALETTE.stoneGre
  * sleepers' ends, a few between the sleepers — never under a sleeper or a rail,
  * where one would poke through.
  */
-function scatterStones(frames: LoopFrames, rng: Rng, stoneHalf: number): { bay: number; matrix: Matrix4; colour: Color }[] {
+function scatterStones(frames: LoopFrames, rng: Rng, stoneHalf: number, faces: readonly StoneFace[]): { bay: number; matrix: Matrix4; colour: Color }[] {
   const out: { bay: number; matrix: Matrix4; colour: Color }[] = [];
   const at = new Vector3();
+  const surface = new Vector3();
   const up = new Vector3();
+  const turn = new Quaternion();
   const spin = new Quaternion();
+  const twist = new Quaternion();
+  const bedNormals = [new Vector3(), new Vector3()];
   const axis = new Vector3();
   const size = new Vector3();
   // The sleeper fills this much of the bay either side of its middle, a stone's
@@ -493,18 +499,30 @@ function scatterStones(frames: LoopFrames, rng: Rng, stoneHalf: number): { bay: 
       }
 
       const frame = frames.at(i, along);
-      up.set(0, 1, 0).applyQuaternion(frame.turn); // flat-ok: the frame's own up, turned onto the planet
-      onBed(frame, across, at);
-      const scale = rng.range(STONE_SCALE_MIN, STONE_SCALE_MAX);
-      size.set(scale * rng.range(0.85, 1.15), scale * rng.range(0.8, 1.1), scale * rng.range(0.85, 1.15));
-      // Bedded in, their middles under the bed's top: the stones sit in the bed, not on it.
-      at.addScaledVector(up, -stoneHalf * size.y * STONE_SINK);
-      axis.set(rng.range(-1, 1), rng.range(-0.3, 0.3), rng.range(-1, 1)).normalize();
-      spin.setFromAxisAngle(axis, rng.range(0, 0.6)).premultiply(frame.turn);
-      spin.multiply(new Quaternion().setFromAxisAngle(_yAxis, rng.range(0, Math.PI * 2)));
-      const shade = rng.range(0.94, 1.06);
-      const colour = new Color(rng.pick(STONE_TONES)).multiplyScalar(shade);
-      out.push({ bay: i, matrix: new Matrix4().compose(at, spin, size), colour });
+      turn.copy(frame.turn);
+      up.set(0, 1, 0).applyQuaternion(turn); // flat-ok: the frame's own up, turned onto the planet
+      onBed(frame, across, surface);
+      // The bed's own faces there, either way across, for the seam below.
+      bedNormalAt(frames, i, along, across, surface, up, -1, bedNormals[0]!);
+      bedNormalAt(frames, i, along, across, surface, up, 1, bedNormals[1]!);
+      // **Never a face along the bed's**: bedded in, a stone's face can come to
+      // lie a few millimetres off the bed's and shimmer (check:coplanar, seeds 8
+      // and 13: 5.8 mm). Such a stone is turned and sized again, and left out
+      // if no try clears — never kept.
+      for (let attempt = 0; attempt < STONE_TRIES; attempt += 1) {
+        const scale = rng.range(STONE_SCALE_MIN, STONE_SCALE_MAX);
+        size.set(scale * rng.range(0.85, 1.15), scale * rng.range(0.8, 1.1), scale * rng.range(0.85, 1.15));
+        // Bedded in, their middles under the bed's top: the stones sit in the bed, not on it.
+        at.copy(surface).addScaledVector(up, -stoneHalf * size.y * STONE_SINK);
+        axis.set(rng.range(-1, 1), rng.range(-0.3, 0.3), rng.range(-1, 1)).normalize();
+        spin.setFromAxisAngle(axis, rng.range(0, 0.6)).premultiply(turn);
+        spin.multiply(twist.setFromAxisAngle(_yAxis, rng.range(0, Math.PI * 2)));
+        if (bedNormals.some((normal) => seamsTheBed(faces, at, spin, size, surface, normal))) continue;
+        const shade = rng.range(0.94, 1.06);
+        const colour = new Color(rng.pick(STONE_TONES)).multiplyScalar(shade);
+        out.push({ bay: i, matrix: new Matrix4().compose(at, spin, size), colour });
+        break;
+      }
     }
   }
   return out;
@@ -512,3 +530,69 @@ function scatterStones(frames: LoopFrames, rng: Rng, stoneHalf: number): { bay: 
 
 // flat-ok: a stone's own spin axis, in its own frame, before the track's frame turns it
 const _yAxis = new Vector3(0, 1, 0);
+
+/** How many turns and sizes a stone is given to clear the bed's faces before it is left out. */
+const STONE_TRIES = 8;
+/**
+ * A stone face this nearly parallel to the bed's, and within twice the seam
+ * band of it, is a seam: four times the half-degree `check:coplanar` asks
+ * and twice its band (`COPLANAR_SEAM_BAND`), because the bed's face here is
+ * found from two steps over its surface, not read off its triangles.
+ */
+const SEAM_COS = Math.cos((2 * Math.PI) / 180);
+
+/** One face of the stone piece, in its own frame: its normal and a corner. */
+interface StoneFace {
+  readonly normal: Vector3;
+  readonly corner: Vector3;
+}
+
+/** The stone piece's faces. */
+function facesOf(geometry: BufferGeometry): StoneFace[] {
+  const position = geometry.getAttribute('position');
+  const index = geometry.getIndex();
+  const count = index ? index.count : position.count;
+  const a = new Vector3();
+  const b = new Vector3();
+  const c = new Vector3();
+  const faces: StoneFace[] = [];
+  for (let k = 0; k + 2 < count; k += 3) {
+    a.fromBufferAttribute(position, index ? index.getX(k) : k);
+    b.fromBufferAttribute(position, index ? index.getX(k + 1) : k + 1);
+    c.fromBufferAttribute(position, index ? index.getX(k + 2) : k + 2);
+    const normal = new Vector3().subVectors(b, a).cross(new Vector3().subVectors(c, a)).normalize();
+    faces.push({ normal, corner: a.clone() });
+  }
+  return faces;
+}
+
+const _bedAlong = new Vector3();
+const _bedAcross = new Vector3();
+
+/**
+ * The bed's face at `surface` (on it `across` the line, `along` bay `i`), as
+ * its normal: from a step along the bay and a short one across, toward
+ * `side` — at an edge between two of its faces, each side gives its own.
+ */
+function bedNormalAt(frames: LoopFrames, i: number, along: number, across: number, surface: Vector3, up: Vector3, side: number, out: Vector3): Vector3 {
+  const step = along < 0.5 ? 0.1 : -0.1;
+  onBed(frames.at(i, along + step), across, _bedAlong).sub(surface);
+  onBed(frames.at(i, along), across + side * 0.02, _bedAcross).sub(surface);
+  out.crossVectors(_bedAlong, _bedAcross).normalize();
+  return out.dot(up) < 0 ? out.negate() : out;
+}
+
+const _faceNormal = new Vector3();
+const _faceCorner = new Vector3();
+
+/** Whether any face of the stone, so placed, lies along the bed's face (`normal` through `surface`). */
+function seamsTheBed(faces: readonly StoneFace[], at: Vector3, spin: Quaternion, size: Vector3, surface: Vector3, normal: Vector3): boolean {
+  for (const face of faces) {
+    // A normal goes through a scale inverted.
+    _faceNormal.set(face.normal.x / size.x, face.normal.y / size.y, face.normal.z / size.z).applyQuaternion(spin).normalize();
+    if (Math.abs(_faceNormal.dot(normal)) < SEAM_COS) continue;
+    _faceCorner.copy(face.corner).multiply(size).applyQuaternion(spin).add(at).sub(surface);
+    if (Math.abs(_faceCorner.dot(normal)) < 2 * COPLANAR_SEAM_BAND) return true;
+  }
+  return false;
+}
