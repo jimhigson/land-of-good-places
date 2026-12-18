@@ -13,7 +13,7 @@
     "9": {"restart":2,"file":"4d48fbb98a01e1a7f7a1dc707aa32bc1e7d56952d458314ed4ed308078ee1b6a","layout":"35515da4b30a10bb","solvedUnder":"2fad7c79493ebcdcda2ae3fe14b4d74d5c43c0f1181d04bc24248bb5175af31a"},
     "10": {"restart":2,"file":"2e3cf16e41dfb54cafe0afe29841c96f3eaff359b7369f3221e9c7a76bff6e8b","layout":"4cc746d7f9898c9d","solvedUnder":"6149c1e7c315ffb5b23835d3e2525fd5abe1671c5285b07f0dccec6e9ac73694"},
     "11": {"restart":2,"file":"3d661fda2bf5eebad58e02381db1f282e339e50bcdd92e79cb5afd0ef22de817","layout":"c4e2e759cf16b73d","solvedUnder":"31d2b161a0199841c57c1633d32000f7d32a9f5a9e8555c67af5a813a3192ef9"},
-    "12": {"restart":8,"file":"f397ec0de25f3122a50e00d2479cefad8313d66765989f577ed096d9a0abded2","layout":"57f733cc9499e513","solvedUnder":"31d2b161a0199841c57c1633d32000f7d32a9f5a9e8555c67af5a813a3192ef9"},
+    "12": {"restart":0,"file":"a602254d8ea04b07a5a504e90ef6f86ce7f3572a275852cd26ed5e2ad645c7eb","layout":"e63860118e11fd1c","solvedUnder":"57dc3f9d88fb099958268805d6cb467aa2cefe6fd6341ec6148000f470f0d6d5"},
     "13": {"restart":3,"file":"839f36d57831ac28a9c453ad48aee143f963fee13dba6777d24ed7a8be511364","layout":"66a6628896578989","solvedUnder":"31d2b161a0199841c57c1633d32000f7d32a9f5a9e8555c67af5a813a3192ef9"},
     "14": {"restart":1,"file":"c18047c85cd8367d570b490f49c579ee4a7284c8e0036ae983334f64de82dbf1","layout":"d6b5333030ad9066","solvedUnder":"6149c1e7c315ffb5b23835d3e2525fd5abe1671c5285b07f0dccec6e9ac73694"},
     "15": {"restart":32,"file":"efadc1fafe0ab0cc9a10c6a38393fb2bde981ccc497fdaecc3753f937a5d4bc6","layout":"acb688b258cce386","solvedUnder":"0f4a48d244e8b9d2943b85a7506efe29d33818f24bfbfd2d7eb45853e6f07f2c"}
