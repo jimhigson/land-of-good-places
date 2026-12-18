@@ -336,3 +336,21 @@ outside the prompt's reach, so the walked press never landed.
   all pass.
 - Pending: re-merge feat/multilevel-paths when the coordinator gives its new
   head (taps on roofs reach the deck below).
+
+## 18 Dec: coplanar seam + junction check at placement
+
+- **Seam (5bf582146).** check:coplanar's NEW `posts | railings-5`, A 0.0273 m²
+  at 7.3 mm on combined seeds 0/2/3: the top drop rail
+  (`rail_across(part, inner - RAIL_IN, -edge, -POST/2, ...)`) had its corner
+  upright 15 mm proud of the corner post's back face (z -1.565 vs -1.55), so
+  the ink shells (0.02 / 0.012) were 7 mm apart. It only counts where that
+  face meets the eye, so it showed at some station yaws and not on this
+  branch's seed 0. Rail now centred on the posts' back faces (`inner - POST/2`).
+  Proof: scratchpad `zz-rrs-cop.mts` (seed 0, station turned 0/90/180/270
+  about its own up, `sweepCoplanar` at the default band): old model 7.31 mm
+  A 0.0273 at 180 and 270 (control); new model 0 pairs at every yaw.
+  Blender `rrs_seams.py` now takes SHELLS=1 (simulated ink shells).
+- **Junction (45adaeab9).** `railRaceStationSiteRefusal(x, z)` in station.ts
+  (the pier on an arch-less walk-past ring); the layout's `validate` asks it
+  of every candidate station plot, so "track runs N m over the top landing"
+  no longer costs a restart. Solve-rate seeds 0-3 before/after: see below.
