@@ -1,10 +1,10 @@
 import { Group, Vector3, type Mesh } from 'three';
-import { createCruiserArchSign, createCruiserGateLeaf, createCruiserStation } from '../../art/models/cruiserStation';
 import { CAMERA_FACING_YAW } from '../../core/constants';
 import type { Physics } from '../../physics/Physics';
 import { stairRampCollider, type StairPoint } from '../../physics/stairRamp';
 import { isBentOntoSphere, keepRigidOnSphere, unwarpFromSphere, warpToSphere } from '../geo/warp';
 import { standOnSphere } from '../terrain';
+import { CRUISER_STATION_MODEL } from './cruiserStationModel';
 import {
   FLIGHT_RISERS,
   FLIGHTS_Z0,
@@ -99,6 +99,14 @@ const GATE_SWING_SECONDS = 0.35;
  * solids that swing.
  */
 export function buildCruiserStation(physics: Physics, route: CoasterRoute, pose: CruiserStationPose): BuiltCruiserStation {
+  const art = CRUISER_STATION_MODEL.loaded;
+  if (!art) {
+    throw new Error(
+      `buildCruiserStation: ${CRUISER_STATION_MODEL.name} has not loaded — main.ts's loadGame() fetches it with the game, ` +
+        'and a headless build provides it (scripts/lib/eagerInteriors.mts)',
+    );
+  }
+  const { createCruiserArchSign, createCruiserGateLeaf, createCruiserStation } = art;
   const model = createCruiserStation(pose.mirrored);
   const rail = route.pointAt(pose.at, new Vector3());
   model.root.position.set(pose.x, rail.y - STATION_HEIGHT, pose.z);
