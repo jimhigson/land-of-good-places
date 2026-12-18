@@ -15,7 +15,7 @@ import {
   type CruiserStationPose,
   type StationSide,
 } from './cruiserStation';
-import { STATION_PLATFORM_HALF_LENGTH, STATION_PLATFORM_OUTER_X, STATION_POST_RADIUS } from './cruiserStationDimensions';
+import { STATION_FLIGHT_WIDTH, STATION_PLATFORM_HALF_LENGTH, STATION_PLATFORM_OUTER_X, STATION_POST_RADIUS } from './cruiserStationDimensions';
 import { StationFrame } from './stationFrame';
 
 /** A point on the flat world's ground, (x, z). */
@@ -107,6 +107,26 @@ function drawnAtBase(pose: CruiserStationPose, ground: StationGround, x: number,
  * walk that grazes the stairs is a walk that is blocked.
  */
 const DRAWN_AGREEMENT = 0.02;
+
+/** How wide her walks are paved: the flight's width, so the paving meets the whole bottom step. */
+export const STATION_APPROACH_WIDTH = STATION_FLIGHT_WIDTH;
+
+/**
+ * **Her walk, as it is paved** (`Coaster.stationApproaches`): its points on the
+ * park's flat ground as they are, and its last step — the foot and the first
+ * riser — where the station draws them (`StationFrame`: it leans with the
+ * planet), so the paving meets the drawn riser. `walk` runs the way she
+ * walks it: the entry's from the path's end to its riser, the exit's from its
+ * riser to the path's end.
+ */
+export function pavedWalk(walk: readonly WalkPoint[], side: StationSide, ground: StationGround): WalkPoint[] {
+  const stations = side === 'entry' ? (i: number): boolean => i >= walk.length - 2 : (i: number): boolean => i < 2;
+  return walk.map((point, i) => {
+    if (!stations(i)) return [point[0], point[1]] as const;
+    ground.frame.drawn(_onGround.set(point[0], ground.base, point[1]), _drawn);
+    return [_drawn.x, _drawn.z] as const;
+  });
+}
 
 /** The furthest anything {@link walkOffTheStation} keeps off is from the station's middle, its own frame. */
 const STATION_REACH = Math.max(
@@ -241,8 +261,10 @@ function gridWays(from: WalkPoint, to: WalkPoint): WalkPoint[][] {
  * `clear` — the world's say (solids, the park's edge, headroom under the
  * track), asked by the planner; omitted, the station's own geometry alone
  * decides, as the loop's start-pose search asks before there is a world. Each
- * then runs on from the foot to the first riser, square to the step. None is
- * the pose's refusal: the planner tries the next pose there and then.
+ * then runs on from the foot to the first riser, square to the step — and its
+ * paving ({@link pavedWalk}, the flight's width) must pass `paved`, the world's
+ * say about the ground it would be laid on, asked by the planner. None is the
+ * pose's refusal: the planner tries the next pose there and then.
  */
 export function stationWalks(
   pose: CruiserStationPose,
@@ -250,6 +272,7 @@ export function stationWalks(
   arrive: WalkPoint,
   kidRadius: number,
   clear: (walk: readonly WalkPoint[]) => string | null = () => null,
+  paved: (paving: readonly WalkPoint[], side: StationSide) => string | null = () => null,
 ): StationWalks | string {
   const arriveRefused = arriveOffTheStation(pose, ground, arrive, kidRadius);
   if (arriveRefused) return arriveRefused;
@@ -263,7 +286,10 @@ export function stationWalks(
       const turn = drawnAtBase(pose, ground, footX, FLIGHTS_FOOT_Z - 2 * kidRadius - more);
       for (const way of gridWays(arrive, turn)) {
         const walk = [...way, foot];
-        const refused = walkOffTheStation(pose, ground, walk, foot, kidRadius) ?? clear(walk);
+        const refused =
+          walkOffTheStation(pose, ground, walk, foot, kidRadius) ??
+          clear(walk) ??
+          paved(pavedWalk(side === 'entry' ? [...walk, riser] : [riser, ...[...walk].reverse()], side, ground), side);
         if (refused) {
           why ||= refused;
           continue;

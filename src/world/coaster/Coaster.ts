@@ -18,7 +18,6 @@ import { PLAYER_RADIUS } from '../../core/constants';
 import { PARK_LAYOUT } from '../parkLayout';
 import { StationFrame } from './stationFrame';
 import {
-  STATION_FLIGHT_WIDTH,
   STATION_HEIGHT,
   STATION_PLATFORM_INNER_X,
   STATION_PLATFORM_OUTER_X,
@@ -39,7 +38,7 @@ import {
   type CruiserStationPose,
   type StationSide,
 } from './cruiserStation';
-import { walkLegs, type WalkPoint } from './stationWalks';
+import { pavedWalk, STATION_APPROACH_WIDTH, walkLegs, type WalkPoint } from './stationWalks';
 import { GlassFade } from '../../art/style/glassFade';
 import type { SightlineOccluder } from '../FoliageFade';
 import { CruiserRiders } from './cruiserRiders';
@@ -588,14 +587,10 @@ export class Coaster implements GameSystem {
     const frame = this.stationFrame;
     if (!pose || !frame || !pose.walks) return { nodes: [], edges: [] };
     const name = this.options.plan.name;
-    const base = this.stationBase();
-    const drawn = (point: WalkPoint): [number, number] => {
-      const at = frame.drawn({ x: point[0], y: base, z: point[1] }, new Vector3());
-      return [at.x, at.z];
-    };
     // Foot and riser are the station's; the rest is the park's flat ground.
-    const entry = pose.walks.entry.map((point, i, all) => (i >= all.length - 2 ? drawn(point) : ([point[0], point[1]] as [number, number])));
-    const exit = pose.walks.exit.map((point, i) => (i < 2 ? drawn(point) : ([point[0], point[1]] as [number, number])));
+    const ground = { frame, base: this.stationBase(), groundAt: terrainHeight };
+    const entry = pavedWalk(pose.walks.entry, 'entry', ground).map((point) => [point[0], point[1]] as [number, number]);
+    const exit = pavedWalk(pose.walks.exit, 'exit', ground).map((point) => [point[0], point[1]] as [number, number]);
     const entryFoot = entry[entry.length - 2]!;
     const exitFoot = exit[1]!;
     const spur = `exit-${name}`;
@@ -605,7 +600,7 @@ export class Coaster implements GameSystem {
     ];
     const route = (which: StationSide, points: [number, number][]): RouteDefinition => ({
       name: `approach-${name}-${which}`,
-      width: STATION_FLIGHT_WIDTH,
+      width: STATION_APPROACH_WIDTH,
       closed: false,
       points,
     });
