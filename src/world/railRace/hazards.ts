@@ -286,11 +286,11 @@ export const ZONES_FROM_LEVEL: RaceLevel = 2;
 /** First level the duck bars are live on. */
 export const BARS_FROM_LEVEL: RaceLevel = 3;
 
-/** The first hazard is this far past the arch, so the race opens with speed. */
-const OPENING_RUN = 58;
+/** The first hazard is this far past the arch, so the race opens with speed. Asked by the station's platform, which stands where no bar can. */
+export const OPENING_RUN = 58;
 
 /** ...and the last one ends this far before it, so the finish is a clear dash. */
-const CLOSING_RUN = 34;
+export const CLOSING_RUN = 34;
 
 /** Gap between the end of one hazard and the start of the next. */
 const GAP_MIN = 27;

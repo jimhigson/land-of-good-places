@@ -130,7 +130,6 @@ function facePaintStall(): StallPlacement {
  * ({@link ferrisKiosk}) — so it is deliberately absent.
  */
 export const STALL_LAYOUT_IDS: Readonly<Record<string, string>> = {
-  railRacer: 'stall.railRacer',
   skyCruiser: 'stall.skyCruiser',
   spookyHouse: 'stall.spookyHouse',
   waterFight: 'stall.waterFight',
@@ -183,7 +182,6 @@ function shifted(id: string, placement: StallPlacement): StallPlacement {
 
 function stallPlacementsNow() {
   return {
-    railRacer: shifted('railRacer', placedStall('stall.railRacer')),
     skyCruiser: shifted('skyCruiser', placedStall('stall.skyCruiser')),
     spookyHouse: shifted('spookyHouse', placedStall('stall.spookyHouse')),
     waterFight: shifted('waterFight', placedStall('stall.waterFight')),

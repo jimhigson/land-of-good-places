@@ -188,6 +188,7 @@ question asked is whether the bytes still match.
 | `arcadeRoom.glb` | `pnpm run blend:arcade` | 256 KB | the arcade's room and its four cabinet models, Keeb-Kerb's included (#791) — 55 nodes, 7 488 triangles |
 | `cruiserCar.glb` | `node … scripts/build-cruiser-car.mts` (Sculta, not Blender) | 78 KB | the Sky Cruiser's car (#49) — 4 nodes, 3 274 triangles |
 | `railwayTrack.glb` | `node … scripts/build-railway-track.mts` (Sculta) | 11 KB (packed 5.6 KB) | the park railway's track pieces (#51): rail head and foot, a length of the stone bed, a sleeper, a stone — 5 nodes, 116 triangles |
+| `railRaceStation.glb` | `pnpm run blend:rail-race-station` | 143 KB | the Rail Race station: five back-and-forth flights up a tower, a bridge over the boundary wall, the platform at the park's edge; a node per flight, landing and level of railings, so each can fade and be solid on its own; each flight one solid, treads on top and a smooth soffit under — 22 nodes, 2 844 triangles |
 
 **Two shapes of kit, and the difference matters.** Some are *models* a placer
 puts down whole (the castle's furniture, the hotel's fittings); some are **kits

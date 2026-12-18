@@ -49,7 +49,7 @@
  * pool, went red).
  */
 import { describe, it, beforeAll, expect } from 'vitest';
-import { InstancedMesh, Matrix4, Mesh, Quaternion, Raycaster, Vector3, type Object3D } from 'three';
+import { Box3, InstancedMesh, Matrix4, Mesh, Quaternion, Raycaster, Vector3, type Object3D } from 'three';
 import { WIDEST_FLOWER } from '../../src/world/flowerDimensions.ts';
 import { describeDetour, disproportionateDetours, sideOfRailway, straightLinePassesRide } from '../../src/world/pathDetour.ts';
 import { describeStrayJoin, spursOffTheDrawnCentreLine } from '../../src/world/spurJoins.ts';
@@ -75,12 +75,23 @@ import {
 // centre", and a hand-written `Math.hypot(x, y + R, z)` beside it would be the
 // second definition CLAUDE.md's "two definitions of one thing" names.
 import { Geo } from '../../src/world/geo/Geo.ts';
+import { STATION_PLATFORM_WIDTH, STATION_RISER } from '../../src/world/railRace/stationDimensions.ts';
+import { CART_WIDTH_AT_PARK_SCALE } from '../../src/world/railRace/dimensions.ts';
 // A leaf module too (`three` and `core/constants`): the warp's own tolerance.
-import { SPHERE_WARP_CHORD_TOLERANCE, SPHERE_WARP_MAX_SEGMENT, SPHERE_WARP_MIN_REACH, SPHERE_WARP_MIN_SAG } from '../../src/world/geo/warp.ts';
+import {
+  SPHERE_WARP_CHORD_TOLERANCE,
+  SPHERE_WARP_MAX_SEGMENT,
+  SPHERE_WARP_MIN_REACH,
+  SPHERE_WARP_MIN_SAG,
+  unwarpFromSphere,
+  warpToSphere,
+} from '../../src/world/geo/warp.ts';
 // Leaf module, safe to import statically: `dismountGroup.ts`'s only import is a
 // type. The put-down rule itself (`world/dismount.ts`) reaches `NavGrid` and the
 // park manifest, so it is asked through `facts.putDownPlayer` instead.
 import { resolveDismountGroup } from '../../src/world/dismountGroup.ts';
+// Leaf module: `interact.ts`'s only import is a type.
+import { reachDistance, standRadiusOf, standYOf, ZONE_HEIGHT_TOLERANCE } from '../../src/world/interact.ts';
 // Leaf module, safe to import statically: `bridgeSpine.ts`'s ONLY import is
 // a type-only one (from `world/train/crossings`), which erases — no seeded
 // module loads, so this cannot pin the park's seed the way this file's own
@@ -134,6 +145,7 @@ import {
   parkRadiusForGradient,
   TERRAIN_HEIGHT_SCALE,
   BALL_PIT_COUNT,
+  JUMP_SPEED,
 } from '../../src/core/constants.ts';
 import {
   ENTRANCE_GATE_HALF_WIDTH,
@@ -3004,24 +3016,25 @@ const everyStandingCarIsWalkedAbout: Invariant = (facts) => {
 };
 
 /**
- * The Rail Race's exit has room for the whole **party** that arrives on it, not
- * just for one child.
+ * The Rail Race's exit has room for the **party** that comes down to it.
  *
- * A race ends with four riders, and since 1 August 2026 all four of them are
- * put down at the exit: the player by `RailRace.arrive()`, and Pip, Nell and
- * Otto — look-alikes, see `railRace/exitCrowd.ts` — gathered round her. Three
- * extra bodies is three more chances for somebody to be standing inside a
- * hedge, or inside the player, on a seed nobody looked at.
+ * A race ends with four riders. Since 17 Dec 2026 she is set back down on the
+ * station's platform and walks down herself (`railRacePromptIsOnThePlatform`
+ * holds that), and Pip, Nell and Otto — look-alikes, see
+ * `railRace/exitCrowd.ts` — appear at the ride's exit, the lawn in front of
+ * the first flight, and wander off. Three bodies is three chances for
+ * somebody to be standing inside a hedge, or inside each other, on a seed
+ * nobody looked at.
  *
- * This runs the **real** placement code (`Player.endRide`'s put-down rule then
- * `resolveDismountGroup`) against the **real** built collision world, in the
- * same order and with the same radii the ride uses, and then measures where
- * everybody actually ended up. It does not restate the rule that placed them:
- * an assertion that the placer's output satisfies the placer's own constraint
- * would prove nothing, so the check is against `facts.isStandable` — the same
- * "can a walker of the player's radius stand here" question every other
- * invariant in this file asks — and against {@link WALKABLE_GAP}, the width two
- * bodies genuinely need, rather than the seed spacing the placer aims for.
+ * This runs the **real** placement code (`resolveDismountGroup`) against the
+ * **real** built collision world, with the same arguments `RailRace.arrive()`
+ * hands `exitCrowd.show` — the exit, and her own spot on the platform kept
+ * off — and then measures where everybody actually ended up. It does not
+ * restate the rule that placed them: the check is against `facts.isStandable`
+ * — the same "can a walker of the player's radius stand here" question every
+ * other invariant in this file asks — and against {@link WALKABLE_GAP}, the
+ * width two bodies genuinely need, rather than the seed spacing the placer
+ * aims for.
  *
  * The rival count is read off the **built ride** (`laneCount` minus the
  * player's own lane) rather than imported, for the reason `railRaceFliesClear`
@@ -3033,13 +3046,10 @@ const railRaceExitFitsTheParty: Invariant = (facts) => {
   if (!exit) return [`the built path graph has no 'exit-railRace' node`];
 
   const physics = facts.world.physics;
-  // The player is set down first and keeps her spot — exactly `arrive()`'s
-  // order, which is what makes "nobody appears on top of her" true — by the
-  // game's own put-down rule, with the exit `RailRace.arrive()` hands it.
-  const player = facts.putDownPlayer({ x: exit.x, y: terrainHeight(exit.x, exit.z), z: exit.z, facing: 0 });
+  const { platform } = facts.world.railRace;
   const rivals = facts.world.railRace.laneCount - 1;
-  const spots = resolveDismountGroup(physics, player.x, player.z, PLAYER_RADIUS, rivals, [
-    { x: player.x, z: player.z, radius: PLAYER_RADIUS },
+  const spots = resolveDismountGroup(physics, exit.x, exit.z, PLAYER_RADIUS, rivals, [
+    { x: platform.x, z: platform.z, radius: PLAYER_RADIUS },
   ]);
 
   // Fail here rather than carrying on: the crowding checks below walk whatever
@@ -3049,10 +3059,7 @@ const railRaceExitFitsTheParty: Invariant = (facts) => {
     return [`only ${spots.length} of ${rivals} rivals were given a spot`];
   }
 
-  const party = [
-    { who: 'the player', x: player.x, z: player.z },
-    ...spots.map((spot, index) => ({ who: `rival ${index + 1}`, x: spot.x, z: spot.z })),
-  ];
+  const party = spots.map((spot, index) => ({ who: `rival ${index + 1}`, x: spot.x, z: spot.z }));
 
   const problems: string[] = [];
   for (let i = 0; i < party.length; i += 1) {
@@ -4920,91 +4927,404 @@ const duckBarsSlowYouWhereTheyStand: Invariant = (facts) => {
 };
 
 /**
- * **The rail-race stall's doormat is usable** — standable ground under it, and
- * walkable to from the park entrance on the real nav lattice.
+ * **The Rail Race's ride prompt is on its station's platform, and a race sets
+ * her back down there.** Jim, 17 Dec 2026: *"I don't think the sky cruiser
+ * needs a separate tickets booth actually - just walking up the steps and onto
+ * the platform should provide a 'ride it' option. Same for rail race if it has
+ * one."* So there is no booth; the prompt is the zone `railRace:platform`.
  *
- * ### What this stopped claiming, and where that claim went
+ * Measured off the built park:
  *
- * This was `railRaceStallStandsAtTheRim`, and its headline claim was
- * *relational*: the booth's gap to the built ring had to be the smallest of
- * every plot in the park. That was a sound way to say "at the rim" while the
- * ring was a circle of fixed radius, because closest-to-the-ring and
- * furthest-out were then the same statement. Once the ring follows the park's
- * edge they are not. The edge runs 59.7 m at the pinch and 101.4 m at the
- * bulge, so a plot's gap to the ring became a fact about which *way* it lies,
- * not about how far out it stands.
+ * - **It stands on the deck**: straight down its own up from a metre over it,
+ *   the first solid is the station's, within {@link PROMPT_ON_DECK} of the
+ *   prompt's height.
+ * - **It cannot be had from the lawn**: the ground under it is more than
+ *   `ZONE_HEIGHT_TOLERANCE` below it, which is how far above or below a zone
+ *   `Selection` lets her stand and still be offered it.
+ * - **A race puts her back on it**: the game's own put-down rule, handed the
+ *   platform exactly as `RailRace.arrive()` hands it, leaves her feet on the
+ *   deck (within {@link PROMPT_ON_DECK} of its height) and within the prompt's
+ *   own stand radius in plan, so the prompt is offered again where she lands.
+ * - **A tap walks her up onto the platform**: the zone's stand is within its
+ *   own reach and at the deck's height, so a walk that arrives there is where
+ *   the press lands. Jim, 18 Dec 2026: *"they should run up to the top of the
+ *   stairs and enter the race"*. `check:park` routes to it from the gate on
+ *   that floor (`InteractZone.standY`), and the walk lattice climbs the
+ *   stairs (`NavGrid`'s sub-cell stand test).
  *
- * The booth is pinned at bearing 20°, and measured across the five seeds this
- * suite runs it sits 43.1 m from the ring against `waterFight`'s 34.0 m
- * (canonical) and 50.2 m against `ferrisWheel`'s 33.3 m (seed 18). It failed on
- * five of five, so this is not one unlucky seed and CLAUDE.md's "swap the seed"
- * remedy has nothing to swap to.
- *
- * ### The reason is what it *costs* to satisfy it, not that it cannot be
- *
- * Be careful with two tempting explanations. **Both are false, and both were
- * written here before being checked:**
- *
- *  - *"The rivals move per seed."* They do not. **11 of the 12 plots are
- *    identical to three decimal places on all five seeds**, including every
- *    anchor — `ferrisWheel`, `dodgems`, `building`, `ballPit`. Only
- *    `stall.skyCruiser` moves at all (by up to 3.9 m) and it is never the
- *    binding rival. What re-rolls per seed is the **boundary and the ring**:
- *    the edge runs 58.4–110.4 m and the lap 591.9–604.5 m. The gaps move
- *    because the ring moves, not because the plots do.
- *  - *"A fixed pin cannot satisfy a relational claim."* It can. Enumerating the
- *    legal disc (r ≤ 48.6) at 0.1° × 0.25 m finds **49,384 positions that
- *    satisfy the rim claim**, best margin −19.2 m. (A coarser independent sweep
- *    at 0.5° × 0.5 m finds 9,867 — the same density.) There is no shortage of
- *    winning pins.
- *
- * **What is true is that every winning pin breaks the park.** Four positions
- * from the cleanest part of that region — bearings 265/270/275/280 at r = 48.5,
- * clear of every plot and 170–180° round from the gate — were built and checked.
- * **All four fail `check:park`:** `poi.stranded` 1–2 where this branch has 0,
- * `rail.exclusion` 36 m against a recorded 21, `rail.walkable` 44 against 30.
- * An earlier exhaustive sweep of the east cluster found the same thing from the
- * other side: 344 rim-passing positions, none of them clean.
- *
- * And one of the stranded waypoints is **(20.9, 20.2)** — the ferris wheel
- * kiosk's own stand, which #233 shows sits 2.39 m *inside* that ride's exclusion
- * disc and so strands the moment anything reshapes the path network. The booth
- * cannot be pinned to the rim without paying that, which is why the claim is
- * **handed to issue #117** ("Ride stalls must adjoin their rides in the
- * generated layout"): placing the stall *by relation to its ride* is what gets
- * it near the rails without a pin that wrecks the network. (#117 waits on #222's
- * scenery RNG decoupling in turn — moving the booth lengthens its path spur, and
- * the single shared scatter stream then drops a garden wall across an unrelated
- * waypoint, the cascade `parkManifest.ts` already documents.)
- *
- * ### What it still claims, and why that half stays here
- *
- * The two usability claims, unchanged and green on all five seeds: the doormat
- * has standable ground, and it can be walked to from the park entrance. They
- * are precisely the properties *this* change can break — it moves the ride exit
- * and rewrites where a path spur branches (`bestBranchPoint`) — so they earn
- * their place in this PR rather than travelling with #117. Standability is also
- * covered generically for every entrance by `entrancesAreUsable`, but
- * reachability is not covered for any entrance anywhere else in this file, and
- * it is the half `poiGraph`'s stranding bug actually broke. Dropping the whole
- * invariant would have thrown that away along with the part that had to go.
+ * (It replaces "the rail-race stall's doormat is standable and reachable":
+ * the stall is gone. Walking to the foot of the stairs is the station
+ * invariant's, and climbing them is measured by real physics in the PR.)
  */
-const railRaceStallDoormatIsUsable: Invariant = (facts) => {
+const PROMPT_ON_DECK = 0.15;
+const railRacePromptIsOnThePlatform: Invariant = (facts) => {
+  const zones = facts.world.interactZones().filter((zone) => zone.id === 'railRace:platform');
+  if (zones.length !== 1) return [`the built park has ${zones.length} 'railRace:platform' prompts — wanted exactly one`];
+  const zone = zones[0]!;
   const complaints: string[] = [];
-  const doormat = facts.entrances.find((entrance) => entrance.id === 'stall:railRacer');
-  if (!doormat) {
-    complaints.push("the built park has no 'stall:railRacer' doormat");
-    return complaints;
-  }
-  const at = `(${doormat.x.toFixed(1)}, ${doormat.z.toFixed(1)})`;
-  if (!standableNear(facts, doormat.x, doormat.z)) {
-    complaints.push(`the rail-race stall's doormat at ${at} has no standable ground nearby`);
-  }
-  if (!facts.reachableFromEntrance(doormat.x, doormat.z)) {
+  const at = `(${zone.x.toFixed(1)}, ${zone.y.toFixed(2)}, ${zone.z.toFixed(1)})`;
+  const physics = facts.world.physics;
+  physics.flush();
+  const R = physics.R;
+  const up = new Vector3(zone.x, zone.y + GROUND_SPHERE_RADIUS, zone.z).normalize();
+  /** The first solid `accept` takes straight down her own up from a metre over the prompt: how far below the prompt, and whose. */
+  const downTo = (accept: (c: Collider) => boolean): { readonly below: number; readonly what: string } | null => {
+    const from = new Vector3(zone.x, zone.y, zone.z).addScaledVector(up, 1);
+    const hit = physics.world.castRay(
+      new R.Ray(from, { x: -up.x, y: -up.y, z: -up.z }),
+      60,
+      true,
+      R.QueryFilterFlags.EXCLUDE_SENSORS,
+      undefined,
+      undefined,
+      undefined,
+      accept,
+    );
+    return hit ? { below: hit.timeOfImpact - 1, what: physics.infoOf(hit.collider)?.what ?? '?' } : null;
+  };
+  const deck = downTo((c) => physics.infoOf(c)?.what !== facts.parkEdgeSolid);
+  const deckWhat = deck?.what ?? 'nothing';
+  if (deck === null || deck.what !== 'rail race station' || Math.abs(deck.below) > PROMPT_ON_DECK) {
     complaints.push(
-      `the rail-race stall's doormat at ${at} cannot be walked to from the park entrance`,
+      `the Rail Race prompt at ${at} does not stand on the station's deck: the first solid under it is ${deckWhat}` +
+        (deck === null ? '' : `, ${deck.below.toFixed(2)} m below it`),
     );
   }
+  const ground = downTo((c) => physics.infoOf(c)?.what === 'ground');
+  if (ground === null || ground.below <= ZONE_HEIGHT_TOLERANCE) {
+    complaints.push(
+      `the Rail Race prompt at ${at} is ${ground === null ? 'over no ground' : `only ${ground.below.toFixed(2)} m over the lawn`} — ` +
+        `within ${ZONE_HEIGHT_TOLERANCE} m she would be offered it without climbing`,
+    );
+  }
+  const standOff = reachDistance(zone, zone.standX, zone.standZ);
+  // flat-ok: two heights at one stand, the walk's floor and the prompt's deck, which must agree
+  const standRise = standYOf(zone) - zone.y;
+  if (standOff > standRadiusOf(zone) || Math.abs(standRise) > PROMPT_ON_DECK) {
+    complaints.push(
+      `a tap on the Rail Race prompt walks her to (${zone.standX.toFixed(1)}, ${standYOf(zone).toFixed(2)}, ${zone.standZ.toFixed(1)}), ` +
+        `${standOff.toFixed(2)} m from the prompt (reach ${standRadiusOf(zone).toFixed(2)}) and ${standRise.toFixed(2)} m from its deck — not onto the platform, so the press never lands`,
+    );
+  }
+  const { platform } = facts.world.railRace;
+  const put = facts.putDownPlayer({ x: platform.x, y: platform.y, z: platform.z, facing: platform.facing });
+  const off = Math.hypot(put.x - (zone.reachX ?? zone.standX), put.z - (zone.reachZ ?? zone.standZ));
+  if (Math.abs(put.floor - zone.y) > PROMPT_ON_DECK || off > (zone.standRadius ?? Infinity)) {
+    complaints.push(
+      `after a race she is set down at (${put.x.toFixed(1)}, ${put.floor.toFixed(2)}, ${put.z.toFixed(1)}), ` +
+        `${(put.floor - zone.y).toFixed(2)} m from the deck's height and ${off.toFixed(2)} m from the prompt — not back on the platform`,
+    );
+  }
+  process.stderr.write(
+    `[rail race prompt] seed ${facts.seed}: prompt at ${at} on ${deckWhat}, ${ground === null ? '?' : ground.below.toFixed(2)} m over the lawn; ` +
+      `set down after a race ${off.toFixed(2)} m from it, feet ${(put.floor - zone.y).toFixed(2)} m from its height\n`,
+  );
+  return complaints;
+};
+
+/**
+ * **The path arrives at the foot of the Rail Race station's stairs, the stairs
+ * can be walked to, the bridge at their top reaches the wall, the platform
+ * from there runs right up to the ride's track and holds her on it, and nothing
+ * else stands in the station.** Jim, 16 Dec 2026: *"the rail race needs a
+ * platform and stairs leading up to it (over the park wall)"*; 17 Dec, no
+ * booth: the ride prompt is on the platform (`railRacePromptIsOnThePlatform`);
+ * and 17 Dec again: *"the stairs need to lead to a platform that actually
+ * joins onto the track with no gap, like the sky ride"*.
+ *
+ * Measured off the built, warped station (`railRace:station`):
+ *
+ * - **The bridge's reach** is the outermost foot of anything drawn in the
+ *   tower and the bridge: each vertex taken down its own up to the lawn (a
+ *   plumb ray at the ground's solid), because that is what the park's edge
+ *   decides on — the leash stands on the edge line along the local up, so a
+ *   point 9 m up leans a couple of metres further out in plan than its foot. A
+ *   bridge whose end comes down over {@link PLATFORM_EDGE_GAP} short of the
+ *   edge line does not reach the wall; one over {@link PLATFORM_EDGE_OVERHANG}
+ *   past it has left the platform's work to the bridge.
+ * - **The platform meets the track**: in the station's own frame, unwarped,
+ *   where the drawing is authored, the drawn deck's far end against the
+ *   walk-past ring's innermost rail where it crosses the station's middle line
+ *   — the air between the deck's end and the side of a cart going by on that
+ *   rail no more than {@link PLATFORM_TRACK_GAP} (and not negative: the deck
+ *   would be in the cart's way), and the deck's top within
+ *   {@link PLATFORM_TRACK_LEVEL} of the rail's.
+ * - **The platform holds her**: her body (the game's controller) stood on the
+ *   platform's middle and driven {@link PLATFORM_PUSHES} ways for two seconds,
+ *   walking and jumping, never ends outside the park's edge unless she is still
+ *   on the platform's deck: never over its railings, off its end onto the
+ *   track, or down to the ground outside the wall.
+ * - **Nothing else in it**: its own box (tower, and the deck over the wall),
+ *   warped exactly as the drawing is, probed for any solid that is not the
+ *   station, the ground or the park's edge. The station is built last of the
+ *   ride, after every tree, lamp and pole found its ground, and its bridge
+ *   reaches out of its plot.
+ * - **The foot of the stairs** is the lawn just in front of the first tread
+ *   (the one tread a single riser up): it must be walkable to from the gate.
+ * - **The path arrives there**: the ride's node in the walk network
+ *   (`exit-railRace`, the way in and out now there is no booth) stands on the
+ *   line straight out from the first step — within {@link PLAYER_RADIUS} of it
+ *   across — and in front of the foot by no more than
+ *   {@link PATH_TO_STAIR_FOOT}. The plan places that node from the art
+ *   module's measurements; this measures the warped mesh in the scene, so the
+ *   two computations are held to each other.
+ */
+const PATH_TO_STAIR_FOOT = 2.5;
+const PLATFORM_EDGE_GAP = 0.5;
+const PLATFORM_EDGE_OVERHANG = 0.15;
+const PLATFORM_TRACK_GAP = 0.35;
+const PLATFORM_TRACK_LEVEL = 0.05;
+const PLATFORM_PUSHES = 16;
+/** The station's platform nodes: out over the wall by design, so not held to the edge line. */
+const PLATFORM_NODE = /^rail-race-station-platform/;
+const railRaceStationStairsMeetThePath: Invariant = (facts) => {
+  const complaints: string[] = [];
+  const station = facts.world.railRace.group.getObjectByName('railRace:station');
+  if (!station) return ["the built park has no 'railRace:station' — the Rail Race has no stairs up to its platform"];
+  station.updateMatrixWorld(true);
+  // The tower's walking surfaces: every flight's treads and every landing.
+  const steps: Mesh[] = [];
+  station.traverse((object) => {
+    if (object instanceof Mesh && /^rail-race-station-(flight|landing)-\d+$/.test(object.name)) steps.push(object);
+  });
+  if (steps.length === 0) return ["the Rail Race station has no flights or landings to measure"];
+  const eachStepVertex = (visit: (local: Vector3) => void): void => {
+    const local = new Vector3();
+    for (const mesh of steps) {
+      const position = mesh.geometry.getAttribute('position');
+      for (let i = 0; i < position.count; i += 1) visit(unwarpFromSphere(local.fromBufferAttribute(position, i), local));
+    }
+  };
+  const physics = facts.world.physics;
+  physics.flush();
+  const R = physics.R;
+  const drawn: Mesh[] = [];
+  station.traverse((object) => {
+    if (object instanceof Mesh && !isOutlineMesh(object)) drawn.push(object);
+  });
+
+  // 1. The platform's reach: every vertex's foot, down its own up to the lawn.
+  const world = new Vector3();
+  const up = new Vector3();
+  const isGround = (c: Collider): boolean => physics.infoOf(c)?.what === 'ground';
+  const footOf = (p: Vector3): { x: number; z: number } | null => {
+    up.set(p.x, p.y + GROUND_SPHERE_RADIUS, p.z).normalize();
+    const from = p.clone().addScaledVector(up, 40);
+    const hit = physics.world.castRay(
+      new R.Ray(from, { x: -up.x, y: -up.y, z: -up.z }),
+      200,
+      true,
+      R.QueryFilterFlags.EXCLUDE_SENSORS,
+      undefined,
+      undefined,
+      undefined,
+      isGround,
+    );
+    if (!hit) return null;
+    return { x: from.x - up.x * hit.timeOfImpact, z: from.z - up.z * hit.timeOfImpact };
+  };
+  let outermost = Infinity;
+  let outermostAt = '';
+  let footless = 0;
+  for (const mesh of drawn) {
+    if (PLATFORM_NODE.test(mesh.name)) continue;
+    const position = mesh.geometry.getAttribute('position');
+    for (let i = 0; i < position.count; i += 1) {
+      world.fromBufferAttribute(position, i).applyMatrix4(mesh.matrixWorld);
+      const foot = footOf(world);
+      if (!foot) {
+        footless += 1;
+        continue;
+      }
+      const inside = facts.boundary.distanceToEdge(foot.x, foot.z);
+      if (inside < outermost) {
+        outermost = inside;
+        outermostAt = `foot (${foot.x.toFixed(2)}, ${foot.z.toFixed(2)}) of ${mesh.name}`;
+      }
+    }
+  }
+  if (footless > 0) complaints.push(`${footless} vertices of the Rail Race station have no lawn under them to measure their foot on`);
+  if (outermost > PLATFORM_EDGE_GAP) {
+    complaints.push(`the Rail Race bridge comes down ${outermost.toFixed(2)} m short of the park's edge at the ${outermostAt} — it does not reach the wall`);
+  }
+  if (outermost < -PLATFORM_EDGE_OVERHANG) {
+    complaints.push(`the Rail Race tower or bridge reaches ${(-outermost).toFixed(2)} m past the park's edge at the ${outermostAt}`);
+  }
+
+  // 1b. The platform meets the track, in the station's own unwarped frame.
+  const platformDeck = station.getObjectByName('rail-race-station-platform');
+  if (!(platformDeck instanceof Mesh)) return [...complaints, "the Rail Race station has no 'rail-race-station-platform' to measure against the track"];
+  const authored = (p: Vector3): Vector3 => unwarpFromSphere(station.worldToLocal(p.clone()), new Vector3());
+  const deckBox = new Box3();
+  {
+    const position = platformDeck.geometry.getAttribute('position');
+    for (let i = 0; i < position.count; i += 1) deckBox.expandByPoint(authored(world.fromBufferAttribute(position, i).applyMatrix4(platformDeck.matrixWorld)));
+  }
+  const ring = facts.world.railRace.walkPastRoute;
+  // flat-ok: `deckBox` is in the station's authored frame (`authored` unwarps), where the deck is level; `warpToSphere` puts it back on the park
+  const farEnd = warpToSphere({ x: 0, y: deckBox.max.y, z: deckBox.min.z }, new Vector3()).applyMatrix4(station.matrixWorld);
+  // Along the ring to where its innermost lane crosses the station's middle line (x = 0 in its frame).
+  let laneAt = ring.stationOf(farEnd);
+  const laneX = (at: number): number => authored(ring.pointAt(0, at, new Vector3())).x;
+  {
+    let lo = laneAt - 4;
+    let hi = laneAt + 4;
+    if (Math.sign(laneX(lo)) === Math.sign(laneX(hi))) {
+      complaints.push(`the Rail Race's innermost track does not cross the station's middle line within 4 m of arc of the platform's end`);
+    } else {
+      for (let step = 0; step < 40; step += 1) {
+        const mid = (lo + hi) / 2;
+        if (Math.sign(laneX(mid)) === Math.sign(laneX(lo))) lo = mid;
+        else hi = mid;
+      }
+      laneAt = (lo + hi) / 2;
+    }
+  }
+  const lane = authored(ring.pointAt(0, laneAt, new Vector3()));
+  const cartSide = lane.z + (CART_WIDTH_AT_PARK_SCALE * ring.scale) / 2;
+  const trackGap = deckBox.min.z - cartSide;
+  // flat-ok: both unwarped into the station's authored frame (`authored`), where up is +y over its whole 17 m
+  const railOverDeck = lane.y - deckBox.max.y;
+  if (trackGap < 0 || trackGap > PLATFORM_TRACK_GAP) {
+    complaints.push(
+      `the Rail Race platform's end is ${trackGap.toFixed(2)} m from the side of a cart on the innermost track ` +
+        `(wanted 0 to ${PLATFORM_TRACK_GAP} m: right against the track, and out of the carts' way)`,
+    );
+  }
+  if (Math.abs(railOverDeck) > PLATFORM_TRACK_LEVEL) {
+    complaints.push(`the Rail Race's innermost rail stands ${railOverDeck.toFixed(2)} m over the platform's deck where they meet — not level with it`);
+  }
+
+  // 1c. The platform holds her: driven every way from its middle, walking and jumping.
+  // flat-ok: the station's authored frame (`authored` unwarps), where the deck is level
+  const deckTop = deckBox.max.y;
+  const escapes: string[] = [];
+  let pushed = 0;
+  withWalker(facts, 'invariants: her body on the Rail Race platform', ({ body }) => {
+    const middle = warpToSphere({ x: 0, y: deckTop + 0.05, z: (deckBox.min.z + deckBox.max.z) / 2 }, new Vector3()).applyMatrix4(station.matrixWorld);
+    const outward = authored(middle.clone());
+    const turnBack = new Vector3();
+    for (const jumping of [false, true]) {
+      for (let k = 0; k < PLATFORM_PUSHES; k += 1) {
+        const floor = body.floorBelow(middle.x, middle.y + 1, middle.z, 3);
+        if (!floor) continue;
+        body.place(floor.x, floor.y, floor.z);
+        pushed += 1;
+        // A direction in the station's own frame, turned into the world's.
+        const a = (k / PLATFORM_PUSHES) * Math.PI * 2;
+        const aim = warpToSphere({ x: outward.x + Math.sin(a), y: outward.y, z: outward.z + Math.cos(a) }, turnBack)
+          .applyMatrix4(station.matrixWorld)
+          .sub(middle);
+        aim.normalize();
+        for (let frame = 0; frame < 120; frame += 1) {
+          body.velocity.set(aim.x * PLAYER_MAX_SPEED, 0, aim.z * PLAYER_MAX_SPEED);
+          if (jumping && body.grounded) body.vUp = JUMP_SPEED;
+          body.move(1 / 60);
+        }
+        const feet = body.feet;
+        const at = authored(new Vector3(feet.x, feet.y, feet.z));
+        const onDeck = Math.abs(at.x) <= STATION_PLATFORM_WIDTH / 2 + 0.05 && at.z >= deckBox.min.z - 0.05 && at.y >= deckTop - 0.3;
+        const foot = footOf(new Vector3(feet.x, feet.y, feet.z));
+        const inside = foot ? facts.boundary.distanceToEdge(foot.x, foot.z) >= -PLAYER_RADIUS : false;
+        if (!onDeck && !inside) {
+          escapes.push(`${jumping ? 'jumping' : 'walking'} ${((a * 180) / Math.PI).toFixed(0)}°: (${at.x.toFixed(2)}, ${at.y.toFixed(2)}, ${at.z.toFixed(2)}) in its frame`);
+        }
+      }
+    }
+  });
+  if (pushed === 0) complaints.push(`her body found no floor on the Rail Race platform's middle to be pushed from`);
+  if (escapes.length > 0) {
+    complaints.push(`her body left the park off the Rail Race platform ${escapes.length} of ${pushed} ways: ${escapes.slice(0, 4).join('; ')}`);
+  }
+
+  // 2. Nothing else stands in it.
+  {
+    const ball = new R.Ball(0.2);
+    const still = { x: 0, y: 0, z: 0, w: 1 };
+    const flags = R.QueryFilterFlags.EXCLUDE_DYNAMIC | R.QueryFilterFlags.EXCLUDE_KINEMATIC | R.QueryFilterFlags.EXCLUDE_SENSORS;
+    const ours = new Set(['rail race station', 'ground', facts.parkEdgeSolid]);
+    const foreign = (c: Collider): boolean => !ours.has(physics.infoOf(c)?.what ?? '');
+    // The drawing's own frame, unwarped: its boxes are boxes there.
+    const local = new Vector3();
+    let back = Infinity;
+    eachStepVertex((stepAt) => {
+      if (stepAt.y < 0) back = Math.min(back, stepAt.z);
+    });
+    const tower = { min: new Vector3(Infinity, 0.4, Infinity), max: new Vector3(-Infinity, -Infinity, -Infinity) };
+    const deck = { min: new Vector3(Infinity, Infinity, Infinity), max: new Vector3(-Infinity, -Infinity, -Infinity) };
+    for (const mesh of drawn) {
+      const position = mesh.geometry.getAttribute('position');
+      for (let i = 0; i < position.count; i += 1) {
+        unwarpFromSphere(local.fromBufferAttribute(position, i), local);
+        if (local.z >= back) {
+          // flat-ok: the drawing's own unwarped frame, where its boxes are boxes
+          tower.min.set(Math.min(tower.min.x, local.x), tower.min.y, Math.min(tower.min.z, local.z));
+          tower.max.max(local);
+        } else if (local.y > 1.5) { // flat-ok: height in the drawing's own unwarped frame, where the lawn is y = 0
+          deck.min.min(local);
+          deck.max.max(local);
+        }
+      }
+    }
+    deck.min.y = deck.max.y - 1.8; // flat-ok: the drawing's own unwarped frame, the deck's top less a child's height
+    const intruders = new Map<string, string>();
+    const at = new Vector3();
+    for (const box of [tower, deck]) {
+      const min = box.min.clone().addScalar(0.25);
+      const max = box.max.clone().addScalar(-0.25);
+      for (let localX = min.x; localX <= max.x; localX += 0.5) {
+        for (let localY = min.y; localY <= max.y; localY += 0.5) {
+          for (let localZ = min.z; localZ <= max.z; localZ += 0.5) {
+            warpToSphere({ x: localX, y: localY, z: localZ }, at).applyMatrix4(station.matrixWorld);
+            const hit = physics.world.intersectionWithShape(at, still, ball, flags, undefined, undefined, undefined, foreign);
+            if (!hit) continue;
+            const what = physics.infoOf(hit)?.what ?? '?';
+            if (!intruders.has(what)) intruders.set(what, `(${at.x.toFixed(1)}, ${at.y.toFixed(1)}, ${at.z.toFixed(1)})`);
+          }
+        }
+      }
+    }
+    for (const [what, where] of intruders) complaints.push(`a ${what} stands inside the Rail Race station at ${where}`);
+  }
+
+  // 3. The foot of the stairs: the lawn in front of the first tread.
+  let front = -Infinity;
+  let sumX = 0;
+  let count = 0;
+  eachStepVertex((local) => {
+    front = Math.max(front, local.z);
+    if (Math.abs(local.y - STATION_RISER) < 0.01) {
+      sumX += local.x;
+      count += 1;
+    }
+  });
+  if (count === 0) return [...complaints, `the Rail Race stairs have no first tread ${STATION_RISER} m up to measure the foot from`];
+  const foot = warpToSphere({ x: sumX / count, y: 0, z: front + 0.8 }, new Vector3()).applyMatrix4(station.matrixWorld);
+  const footAt = `(${foot.x.toFixed(1)}, ${foot.z.toFixed(1)})`;
+  if (!facts.reachableFromEntrance(foot.x, foot.z)) {
+    complaints.push(`the foot of the Rail Race stairs at ${footAt} cannot be walked to from the park entrance`);
+  }
+  // 4. The path arrives there: the ride's node, on the line out from the first step.
+  const exit = facts.exits.find((node) => node.id === 'exit-railRace');
+  if (!exit) return [...complaints, "the built path graph has no 'exit-railRace' node — no path arrives at the Rail Race's stairs"];
+  const ahead = warpToSphere({ x: sumX / count, y: 0, z: front + 1.8 }, new Vector3()).applyMatrix4(station.matrixWorld);
+  const outLength = Math.hypot(ahead.x - foot.x, ahead.z - foot.z);
+  const outX = (ahead.x - foot.x) / outLength;
+  const outZ = (ahead.z - foot.z) / outLength;
+  const across = (exit.x - foot.x) * outZ - (exit.z - foot.z) * outX;
+  const along = (exit.x - foot.x) * outX + (exit.z - foot.z) * outZ;
+  const exitAt = `(${exit.x.toFixed(1)}, ${exit.z.toFixed(1)})`;
+  if (Math.abs(across) > PLAYER_RADIUS) {
+    complaints.push(`the path arrives at the Rail Race station at ${exitAt}, ${Math.abs(across).toFixed(2)} m to one side of the line out from the first step at ${footAt}`);
+  }
+  if (along < 0 || along > PATH_TO_STAIR_FOOT) {
+    complaints.push(`the path arrives at the Rail Race station at ${exitAt}, ${along.toFixed(2)} m along the line out from the foot of the stairs at ${footAt} — wanted 0 to ${PATH_TO_STAIR_FOOT} m in front of it`);
+  }
+  process.stderr.write(
+    `[rail race station] seed ${facts.seed}: foot of stairs ${footAt}, the path arrives ${along.toFixed(2)} m in front of it and ${across.toFixed(2)} m across; ` +
+      `bridge's outermost foot ${outermost.toFixed(2)} m inside the edge; platform's end ${trackGap.toFixed(2)} m from a cart on the innermost track, ` +
+      `its rail ${railOverDeck.toFixed(2)} m over the deck; her body held on it ${pushed - escapes.length} of ${pushed} ways\n`,
+  );
   return complaints;
 };
 
@@ -5012,7 +5332,7 @@ const railRaceStallDoormatIsUsable: Invariant = (facts) => {
  * **Every keyring on the keychain rack has a usable stand point — issues
  * #119/#225, extended for the rack-as-picker rework.**
  *
- * `railRaceStallDoormatIsUsable`'s twin, added for the reason that one's own
+ * Once `railRaceStallDoormatIsUsable`'s twin (that stall is gone), added for the reason that one's own
  * doc comment gives: standability is already covered for every entrance by
  * the generic {@link entrancesAreUsable}, but reachability from the park
  * entrance is not covered anywhere else in this file for any stall, and
@@ -15111,7 +15431,8 @@ const INVARIANTS: readonly (readonly [string, Invariant])[] = [
     'every Rail Race post is solid all the way up a child',
     everyPostIsSolidAllTheWayUpAChild,
   ],
-  ["the rail-race stall's doormat is standable and reachable", railRaceStallDoormatIsUsable],
+  ["the Rail Race prompt is on its platform, out of reach of the lawn, and a race sets her back down there", railRacePromptIsOnThePlatform],
+  ["the path arrives at the foot of the Rail Race station's stairs, and its platform runs from the wall to the track and holds her", railRaceStationStairsMeetThePath],
   ['every doormat in the park can be walked to from the gate', everyDoormatIsReachableFromTheGate],
   ['the drawn paving runs from the gate all the way to every door', drawnPavingReachesEveryDoor],
   ['no drawn paving lies under a building, a booth or the boundary wall', noDrawnPavingUnderASolid],

@@ -80,13 +80,16 @@ import { RAIL_RACE_PLAN } from '../../src/world/railRace/plan';
 import { HAZARD_LAYOUT } from '../../src/world/railRace/simulate';
 import { inRailCorridor } from './paths';
 import type { RailRaceDecision } from '../../src/world/railRace/plan';
-import { DuckBarRefusal } from '../../src/world/railRace/hazards';
+import { CLOSING_RUN, DuckBarRefusal, OPENING_RUN } from '../../src/world/railRace/hazards';
+import { railRaceStationPier } from '../../src/world/railRace/station';
+import { STATION_PLATFORM_WIDTH } from '../../src/world/railRace/stationDimensions';
 import { planRaceBars } from '../../src/world/railRace/simulate';
 import { clearPlanDecision, parkPlanOrder, planPart, setLayout, setPathGraph, setPlanDecision, type TrainDecision } from '../../src/world/parkPlan';
 import type { PlanSolverRun } from '../../src/world/prebuilt/solverPort';
 import { type ParkFile } from '../../src/world/prebuilt/parkFile';
 import { encodeParkFile } from './parkFileWriter';
 import type { WorldDecisions } from '../../src/world/worldPhase';
+import { RAIL_RACE_STATION_PLOT_ID } from '../../src/world/railRace/stationPlot';
 
 
 /**
@@ -534,6 +537,8 @@ function builders(): readonly FeatureBuilder[] {
    * booth; the cruiser or the railway only when their keep-offs pushed the
    * arch), and the driver re-chooses the most recent of them.
    */
+  /** How far a duck bar's posts stay off the side of the station's platform, along the ring, metres. */
+  const PLATFORM_BAR_CLEARANCE = 1.5;
   let archStationsOnOffer = ARCH_STATIONS;
   const railRaceBarsBuilder = coarse<RailRaceDecision>({
     name: 'railRaceBars',
@@ -570,6 +575,31 @@ function builders(): readonly FeatureBuilder[] {
           }
         }
       }
+      // **The station's platform meets the track** (`station.ts`'s
+      // `railRaceStationPier`, the one owner): refused where the walk-past
+      // ring's innermost track is too near, too far, too high or too low for
+      // the drawn platform to be fitted to — the station's plot is what moves.
+      const pier = railRaceStationPier(plan.walkPastRing);
+      if (pier.refusal !== null) {
+        return refusal(`rail race: ${pier.refusal}`, { consumed: ['layout'], ...plotAt(RAIL_RACE_STATION_PLOT_ID) });
+      }
+      // …and it stands where no duck bar can: in the clear run either side of
+      // the arch (`hazards.ts`'s OPENING_RUN after it, CLOSING_RUN before), a
+      // bar's posts and the platform's end being otherwise free to meet over
+      // the innermost lane. The arch is what moves: the next clear station.
+      {
+        const ring = plan.walkPastRing;
+        const after = ring.wrap(pier.ringDistance - ring.startDistance);
+        const margin = STATION_PLATFORM_WIDTH / 2 + PLATFORM_BAR_CLEARANCE;
+        if (after > OPENING_RUN - margin && after < ring.length - CLOSING_RUN + margin) {
+          return refusal(
+            `rail race: the station's platform meets the track ${after.toFixed(1)} m past the arch at ` +
+              `${ring.startDistance.toFixed(2)} m (station ${attempt}), among the duck bars ` +
+              `(clear only within ${(OPENING_RUN - margin).toFixed(1)} m after it or ${(CLOSING_RUN - margin).toFixed(1)} m before it)`,
+            { consumed: ring.archDecidedBy, ...plotAt(RAIL_RACE_STATION_PLOT_ID) },
+          );
+        }
+      }
       try {
         return { archChoice: attempt, plan, bars: planRaceBars(plan) };
       } catch (error) {
@@ -578,7 +608,7 @@ function builders(): readonly FeatureBuilder[] {
         return refusal(
           `rail race: no lane rotation leaves every duck bar a legal slot on the ${ring.length.toFixed(1)} m ` +
             `ring with the arch at ${ring.startDistance.toFixed(2)} m (station ${attempt})`,
-          { consumed: ring.archDecidedBy, ...plotAt('stall.railRacer') },
+          { consumed: ring.archDecidedBy, ...plotAt(RAIL_RACE_STATION_PLOT_ID) },
         );
       }
     },

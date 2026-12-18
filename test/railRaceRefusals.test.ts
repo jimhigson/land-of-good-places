@@ -3,7 +3,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 /**
  * **The Rail Race's plan refuses where it used to accept a failure, and its
  * world-phase builder refuses where it used to throw.** Each was a generator
- * quietly keeping a result it had just found wrong — the arch on the booth's
+ * quietly keeping a result it had just found wrong — the arch on the station's
  * bearing with nowhere clear, the exit at its nearest unclear try — or a
  * refusal by the road turned into a crash. These hold each answer to the
  * refusal, on a real planned park (seed 12, restart 3: given explicitly, so no
@@ -57,23 +57,23 @@ beforeAll(() => {
 
 describe('the finish arch', () => {
   it('stands at a clear station on the planned park (the control)', () => {
-    expect(archStation('stall.railRacer', [], 0).at).not.toBeNull();
+    expect(archStation({ x: RAIL_RACE_PLAN.exitX, z: RAIL_RACE_PLAN.exitZ }, [], 0).at).not.toBeNull();
   });
 
   it('refuses — no station, naming who refused — when nothing on the ring is clear', () => {
     const everywhere = { x: 0, z: 0, radius: 1e5, owner: 'cruiser' };
-    const arch = archStation('stall.railRacer', [everywhere], 0);
+    const arch = archStation({ x: RAIL_RACE_PLAN.exitX, z: RAIL_RACE_PLAN.exitZ }, [everywhere], 0);
     expect(arch.at).toBeNull();
     expect(arch.decidedBy).toEqual(['layout', 'cruiser']);
   });
 });
 
 describe('the exit', () => {
-  it('finds a clear spot on the planned park (the control)', () => {
+  it('takes the foot of the station\'s stairs on the planned park (the control)', () => {
     expect('exitX' in planExit()).toBe(true);
   });
 
-  it('refuses when no spot round the booth is clear, instead of handing back an unclear one', () => {
+  it('refuses when the foot of the stairs is refused, instead of handing it back anyway', () => {
     const exit = planExit(() => true);
     expect('refused' in exit).toBe(true);
   });

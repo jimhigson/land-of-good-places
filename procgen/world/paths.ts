@@ -215,8 +215,9 @@ registerPlanCache(resetPathSearchCaches);
 /**
  * **Test hook: re-route one named spur, so its paving covers different lawn.**
  *
- * `LGP_SPUR_STRETCH=2 npm run test:procgen` builds a park in which the rail
- * race stall's spur alone takes a two-metre detour, and nothing else differs
+ * `LGP_SPUR_STRETCH=2 npm run test:procgen` builds a park in which the Rail
+ * Race's spur (to the foot of its station's stairs; it was the booth's until
+ * the booth went, 17 Dec 2026) alone takes a two-metre detour, and nothing else differs
  * at all. `LGP_SPUR_STRETCH_ID` picks a different spur. Both are zero/default —
  * and so the park is exactly the shipped one — unless the variables are set.
  * Node-only, read once at module load, exactly like `parkManifest.ts`'s
@@ -270,7 +271,7 @@ registerPlanCache(resetPathSearchCaches);
  */
 const SPUR_STRETCH = numberFromEnv('LGP_SPUR_STRETCH');
 
-const SPUR_STRETCH_ID = stringFromEnv('LGP_SPUR_STRETCH_ID') ?? 'stall.railRacer';
+const SPUR_STRETCH_ID = stringFromEnv('LGP_SPUR_STRETCH_ID') ?? 'exit-railRace';
 
 
 /** Test hook: skip {@link addInterconnects} entirely, so a test can measure

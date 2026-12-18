@@ -25,7 +25,7 @@ import { arrivalOwnsTheSpawn } from './world/entrance/arrivalSpawn';
 import { ARRIVAL_BEATS, arrivalShot, isArrivalBeat } from './world/entrance/ArrivalSequence';
 import { Highlights } from './world/Highlights';
 import { Selection } from './world/Selection';
-import { pickInteractZone, PRIMARY_ACTION, type InteractZone } from './world/interact';
+import { pickInteractZone, PRIMARY_ACTION, standYOf, type InteractZone } from './world/interact';
 import { InteractRouter, type InteractClaim } from './world/InteractRouter';
 import type { InteriorControls } from './world/building';
 import { GARDEN_FLOOR, LOBBY, OCEAN_FLOOR } from './world/hotel/layout';
@@ -876,6 +876,16 @@ export class Game {
       const occluder = buildingOccluder(this.world.anchorPlots.getGroup(id));
       if (occluder) this.foliageFade.addOccluder(occluder);
     }
+    // And the Rail Race station: five flights of stairs 8.5 m high, which she
+    // stands behind at their foot whenever the camera sees the tower from
+    // outside the park, and climbs behind flight by flight. A part at a time,
+    // so only what is in her way fades — never the flight or landing she is
+    // on (Jim, 17 Dec 2026: "the stairs go transparent even when the player
+    // is climbing them, which looks weird").
+    for (const part of this.world.railRace.stationFadeParts()) {
+      const occluder = buildingOccluder(part.root);
+      if (occluder) this.foliageFade.addOccluder({ ...occluder, carries: part.carries });
+    }
     this.engine.scene.add(this.foliageFade.group);
     this.addSystem(this.foliageFade);
 
@@ -1223,6 +1233,9 @@ export class Game {
     this.miniGames.riding = () => this.player.riding;
     // Every booth's chip, wired to the framework that runs what is behind it.
     this.world.stalls.onEnter = (stallId) => this.miniGames.enter(stallId);
+    // The Rail Race has no booth: its prompt is on its station's platform, and
+    // goes through the same gate by the ride's id (`World.boardStallRide`).
+    this.world.railRace.onPlatformPress = () => this.miniGames.enter('railRacer');
     this.miniGames.boardRide = (stallId) => {
       // The rides a booth sells — `World.boardStallRide` is the one owner.
       const ride = this.world.boardStallRide(stallId);
@@ -1595,7 +1608,7 @@ export class Game {
       const actions = zone.actions?.() ?? [];
       const primary = actions.find((action) => action.id === PRIMARY_ACTION) ?? actions[0];
       if (primary) this.selection.commitZone(zone, primary);
-      else this.tapNavigator.navigateTo(zone.standX, zone.y, zone.standZ);
+      else this.tapNavigator.navigateTo(zone.standX, standYOf(zone), zone.standZ);
     };
   }
 
