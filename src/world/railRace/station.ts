@@ -16,7 +16,7 @@ import { LEASH_HEIGHT, PARK_EDGE_SOLID, openParkEdge } from '../parkEdgeLeash';
 import { placedEntry } from '../parkLayout';
 import { standOnSphere, terrainHeight, tiltToSphere } from '../terrain';
 import { CART_WIDTH_AT_PARK_SCALE } from './dimensions';
-import type { RailRaceRoute } from './route';
+import { RailRaceRoute } from './route';
 import {
   STATION_BRIDGE_WIDTH,
   STATION_CART_GAP,
@@ -98,8 +98,13 @@ const _untilt = new Quaternion();
 
 export function railRaceStationPlacement(): StationPlacement {
   const plot = placedEntry(RAIL_RACE_STATION_PLOT_ID);
-  let x = plot.x;
-  let z = plot.z;
+  return railRaceStationPlacementAt(plot.x, plot.z);
+}
+
+/** {@link railRaceStationPlacement} for a plot whose middle is at (plotX, plotZ) — what the park's layout asks of a candidate. */
+export function railRaceStationPlacementAt(plotX: number, plotZ: number): StationPlacement {
+  let x = plotX;
+  let z = plotZ;
   // Onto the normal at the plan's reach first (the edge is a gentle spline:
   // two steps land within millimetres), then out or in along it until the
   // bridge's end comes down on the edge line itself.
@@ -212,6 +217,29 @@ export function railRaceStationPier(walkPast: RailRaceRoute, placement: StationP
     ringDistance: at,
     refusal,
   };
+}
+
+/**
+ * The walk-past ring, for {@link railRaceStationSiteRefusal}: built at the
+ * walk-past ring's scale (`railRace/plan.ts`'s `railRacePlanFrom`) with no arch,
+ * because nothing the pier asks of it — where a lane runs, at what height —
+ * reads where the arch stands. Its path is the boundary's and its height the
+ * terrain's, both fixed for the process, so one serves every candidate.
+ */
+let siteRing: RailRaceRoute | undefined;
+
+/**
+ * **Would the platform of a station on a plot at (plotX, plotZ) meet the
+ * track?** — {@link railRaceStationPier}'s refusal for that site, or null.
+ * The park's layout asks it of every candidate plot (`procgen/world/parkLayout.ts`'s
+ * `validate`), so a site where the track runs too high, too low, too near or
+ * too far is passed over there and then rather than refused once the whole
+ * layout is built, which costs a restart (CLAUDE.md, "Procgen backtracks on
+ * collision, always"). The plan's own refusal stays behind it.
+ */
+export function railRaceStationSiteRefusal(plotX: number, plotZ: number): string | null {
+  siteRing ??= new RailRaceRoute(1, { at: 0, decidedBy: [] });
+  return railRaceStationPier(siteRing, railRaceStationPlacementAt(plotX, plotZ)).refusal;
 }
 
 /** How far in front of the station's front the path ends: a stride clear of the front landings' posts. */
