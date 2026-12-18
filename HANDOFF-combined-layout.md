@@ -110,6 +110,10 @@ all 16 parks re-solved once, CI green. Do not merge it; the Overseer does.
   head to come from the Overseer; (b) plumb slide legs lean 10-13 deg off local
   up, paving 3 m in sees the top — fixed on `fix/combined-leg-lean` f90e2b135
   (worktree combined-leg-lean; legs.ts leansOverPaving). Merge both after pass 7.
+- 23:5x: stopped pass 7 (11 and 13 mid-solve), merged cruiser-approach-clear
+  549a39819 (79d2cfd19) and leg-lean f90e2b135 (a47283011); step set = main's,
+  tsc green. Pass 8 (`combined/solve8/`): validate 0 1 3 4 6 7 8 9 10 12 14,
+  re-solve 5 2 11 13 15.
 - (done) AFTER PASS 6: merge fix/combined-castle-door (1718fe219) and
   fix/cruiser-station-walks (101de9cf3); validate accepted parks (build:parks, no
   --force); re-solve the rest (2, 5, others) 2 lanes nice park-solve.lock; then
