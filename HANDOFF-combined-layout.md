@@ -109,7 +109,9 @@ all 16 parks re-solved once, CI green. Do not merge it; the Overseer does.
   `.claude/worktrees/combined-castle-door`): the slide judge's new
   `castleDoorComplaint`, the pit-door rule applied to the castle door's line.
   Proof: `combined/attempts6/doorscreen.mts` (WT=, LGP_SEED, LGP_PARK_FILE): fires on
-  2-r5 (-0.94 m), clear on 0 1 3 4 8 9 (nearest 12.96 m). tsc, cycle-tdz,
+  2-r5 (-0.94 m), clear on 0 1 3 4 8 9 (nearest 12.96 m). Second instance:
+  15-r2 (chute -0.95 m from the line at 5.45 m out; body stopped 3.96 m short) —
+  the screen fires on it too. tsc, cycle-tdz,
   flat-primitives green. NOT merged here yet (solve running): merge after the
   pass, validate the accepted parks, re-solve what is left.
 
