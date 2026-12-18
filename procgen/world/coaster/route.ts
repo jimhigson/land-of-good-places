@@ -223,6 +223,24 @@ function castleLeavesTheStationLevel(candidate: SolvedRailRoute): boolean {
 
 
 /**
+ * **Joints one start pose gets before the cruiser's search moves on** — the
+ * generator's own rule (*"a start pose that is going to work usually works
+ * quickly; one that grinds is telling you it is the wrong place to start"*),
+ * at the cruiser's own measure rather than the shared 1200.
+ *
+ * The cruiser's loops must also fly through the castle, and almost none that
+ * close do (1-2%), so a pose that has not closed early is very unlikely to
+ * close *through the castle* late: its 1200 joints were most of what the
+ * cruiser cost. Measured with the cruiser alone on seeds 0-3, six layouts
+ * each, against 1200: 60.6M pieces for 14 loops (4.3M a loop, 2.9k an
+ * attempt) became 12.8M for 12 (1.1M a loop, 0.9k an attempt), with the
+ * duplicate stops gone as well (`stationSpots`). Every check a loop must pass
+ * is untouched; this only decides sooner which start pose to give up on.
+ */
+const CRUISER_STEPS_PER_START = 300;
+
+
+/**
  * **Where a station's track may stop**, as spots and their track's heading:
  * the station's frame turned about its plot's middle (`coaster/stationPlot.ts`)
  * — 64 headings, the station on either hand of the track — so whichever loop
@@ -236,6 +254,13 @@ function stationSpots(plotId: string): { x: number; z: number; hxBase: number; h
   const { exitX, exitZ } = cruiserStationExit();
   const middle = { x: 0, z: 0 };
   const ahead = { x: 0, z: 0 };
+  // **One spot per stop.** The station is symmetric across its track, so a
+  // mirrored station at the same heading stops at the very same pose — and the
+  // search is handed only that pose (`station.ts` chooses the hand later, from
+  // the stop). Offered twice, every pose the search tried it tried twice: half
+  // of every list, measured on seeds 0-3. A stop is offered if either hand's
+  // stairs and walks pass.
+  const offered = new Set<string>();
   // The plot's own middle first, at every heading; then the slack round it.
   for (const offset of STATION_PLOT_OFFSETS) {
     for (let i = 0; i < 64; i += 1) {
@@ -246,6 +271,8 @@ function stationSpots(plotId: string): { x: number; z: number; hxBase: number; h
         stationToWorld(frame, 0, 1, ahead);
         const x = plot.x + offset.x - middle.x;
         const z = plot.z + offset.z - middle.z;
+        const stop = `${x.toFixed(6)},${z.toFixed(6)},${ahead.x.toFixed(6)},${ahead.z.toFixed(6)}`;
+        if (offered.has(stop)) continue;
         const pose = { ...frame, x, z };
         // The station's base is the ground under the track at the stop (the
         // carve flies the rail its height above that), so the stairs' foot
@@ -257,6 +284,7 @@ function stationSpots(plotId: string): { x: number; z: number; hxBase: number; h
         // the foot of each staircase that keeps off the station (the world is
         // asked when the station is placed: `station.ts`).
         if (typeof stationWalks(pose, [exitX, exitZ], PLAYER_RADIUS) === 'string') continue;
+        offered.add(stop);
         spots.push({ x, z, hxBase: ahead.x, hzBase: ahead.z });
       }
     }
@@ -715,7 +743,7 @@ export function* coasterRouteBriefSearch(
     // that works, so this costs nothing on a park that works; the whole cost
     // lands on one that does not, and a park that bails is far worse than a
     // park that took a fifth of a second longer to decide it could not.
-    budgets: { perJoint: 16, restarts: 2000 },
+    budgets: { perJoint: 16, restarts: 2000, stepsPerStart: CRUISER_STEPS_PER_START },
     // The family asked that the ride always flies through the castle. The
     // influence makes that likely at the decision point; the backstop makes
     // it required. See `CASTLE_INFLUENCE` and `crossesTheCastle`.
