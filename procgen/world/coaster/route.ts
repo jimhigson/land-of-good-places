@@ -724,6 +724,13 @@ export function* coasterRouteBriefSearch(
     // the castle carve wins outright (`coasterProfileSearch`), so a window
     // whose ramp reached the stop would tilt the deck she boards from.
     satisfies: options.stationPlotId === undefined ? crossesTheCastle : (candidate) => crossesTheCastle(candidate) && castleLeavesTheStationLevel(candidate),
+    // …and asked as each loop closes. Profiled alone on seeds 0-3, nearly
+    // every loop the search closed had closed before reaching the castle (on
+    // seed 3's first layout all 294 of the first tier's, then 236 of the
+    // escalated tier's: 14.0M pieces for one layout), each spending a whole
+    // start pose. A loop that closes short of the castle now keeps growing,
+    // still pulled towards it. The rule itself is unchanged.
+    satisfiesAtClosure: true,
   };
 
     // The escalation valve Decision 7 implies but never built: a weight

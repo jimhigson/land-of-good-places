@@ -269,6 +269,16 @@ export interface RouteBriefBase {
    * work and this is the belt beside the braces.
    */
   readonly satisfies?: (route: SolvedRailRoute) => boolean;
+  /**
+   * **Ask {@link satisfies} the moment a loop closes**, and on a refusal take
+   * the closer back off and keep growing that same attempt, instead of
+   * spending the attempt on a loop the backstop will throw away. Every loop
+   * returned is still asked afterwards; only where the search spends its
+   * steps changes. The Sky Cruiser's (`procgen/world/coaster/route.ts`): of
+   * the loops its search closed, nearly all closed before reaching the
+   * castle and were discarded whole.
+   */
+  readonly satisfiesAtClosure?: boolean;
 }
 
 /** A ride that comes back to where it started: the Sky Cruiser, the train. */
