@@ -355,3 +355,18 @@ Design:
   scratch/cars.mts updated for two platforms + gate; check chain
   scratchpad/cruiser-checks.sh (cars, exits, cruiser-clearance, solids, coplanar, collider-fit,
   ride-camera, crowd, vitest seed-5) queued under check.lock -> scratchpad/cruiser-checks/summary.txt.
+- 18 Dec, checks on seed 5 (chain scratchpad/cruiser-checks/): cars ALL OK (gate opens for her,
+  shuts, keeps her out going up; 5 children whole goes), cruiser-clearance, solids, coplanar,
+  ride-camera, crowd, vitest seed-5 133/133 all rc=0.
+  - Restart 1's rejection: exit first step 0.62 m (planner bound counted 1 riser; the ramp is 1.5
+    risers over mid-first-tread) -> df0ae83ce STATION_FOOT_BELOW = min(0.62-1.5R-0.05, soffit) = 0.195.
+  - check:exits RED: both cruiser put-downs "trapped" — walk-outs step only her parade, so the exit
+    gate stayed shut (router never routes these stairs: #941). 77c535452: Coaster.swingGate public,
+    stepped in check-exits alongside(). Re-run queued (scratchpad/cruiser-checks/exits2.log).
+  - check:collider-fit RED, exposed by seed 5's new layout, NOT the station (cruiser kinds are
+    warped, unmeasured): (1) stall awning box = cloth + valance, hangs up to 0.35 m under the cloth
+    across its depth; measured only on the water fight booth at the rim (tilt 21deg, -73.4,32.2):
+    shift 0.273. (2) train engine top -0.76 m (n=3, moving body mid-frame, side shift 0.08).
+    (3) BASELINE LOOSE railway bridge 0.42 -> 0.14. Reported to main, not fixed (layout-dependent;
+    the combined re-solve reshuffles every park). Probe: scratch/fit-probe.sh -> scratchpad/fit-seed5.json.
+
