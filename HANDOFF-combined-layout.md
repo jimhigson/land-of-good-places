@@ -21,7 +21,20 @@ all 16 parks re-solved once, CI green. Do not merge it; the Overseer does.
     `RAIL_RACE_STATION_RISER` (clashed with the cruiser's `STATION_RISER`).
 - tsc + typecheck:test green on 1d75140d6.
 
+- 6e13c7206: ferris kiosk raised to the deck inside an inner group, so its
+  root sits on its claim. Before: every far-out wheel failed "every stall is
+  drawn, claimed and solid" (seed 3: 0.082 m vs 0.071 m allowed). After: 0.0700 m.
+- Seen in the first solve, left to the restarts: the Sky Cruiser's walk to its
+  stairs is sometimes blocked by the stairs themselves (seed 2 r0). The walk
+  is planned against a box model in the station's flat frame; the built
+  station is stood on the sphere, ~0.2 m off that at the stairs' feet. If one
+  seed keeps failing on it, that is the generator to fix
+  (`stationWalks.ts` `walkOffTheStation`).
+
 ## Next
-- Re-solve all 16: `LGP_SOLVE_ALL=1` is required with `--force` and no LGP_SEEDS.
-  Log: scratchpad `combined/solve.log`.
+- Re-solve all 16 running (second try): `LGP_SOLVE_ALL=1 ... build:parks -- --force`
+  (`LGP_SOLVE_ALL=1` is required with `--force` and no LGP_SEEDS).
+  Log: scratchpad `combined/solve2.log`.
+- Merge the newest heads of sky-cruiser-station (Skyride rename, /skyride link)
+  and multilevel-paths (roof taps) before reporting green.
 - Draft PR, CI, fix reds (boot-chunk budget likely: spooky house model is in the boot set).
