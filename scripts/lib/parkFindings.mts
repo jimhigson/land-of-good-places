@@ -1063,7 +1063,8 @@ export function measureParkFindings(park: HeadlessPark, ratchetEnforced: boolean
   }
   const worstDetail = findings.find((finding) => finding.key === worst.key)?.detail ?? '';
   const summary =
-    `check:park: ${routed}/${targets.length} attractions route from the entrance, ` +
+    `check:park: ${routed}/${targets.length} attractions route from the entrance ` +
+    `(${targets.filter((target) => target.y !== undefined).length} to a raised floor, judged on it), ` +
     `${crossingsTotal} rail crossing(s), ` +
     `${graph.nodes.length - stranded.length}/${SEEDS.length} waypoints connected`;
   return { findings, table, regressions, loose, drift, measured, worst, worstDetail, summary, elapsedMs: elapsed };
