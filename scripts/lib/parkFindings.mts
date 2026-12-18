@@ -21,7 +21,7 @@ import { TRACK_CLEARANCE } from '../../src/world/train/route.ts';
 import { STATION_GAP } from '../../src/world/train/fence.ts';
 import { BRIDGE_RISE } from '../../src/world/train/clearance.ts';
 import { bridgeHeightAt } from '../../src/world/train/bridges.ts';
-import type { InteractZone } from '../../src/world/interact.ts';
+import { standYOf, type InteractZone } from '../../src/world/interact.ts';
 import { distanceToPath } from '../../src/world/pathGraph.ts';
 import { terrainHeight, unplaceFromSphere } from '../../src/world/terrain.ts';
 import { floorUnderfoot } from './floorUnderfoot.mts';
@@ -166,6 +166,12 @@ export function measureParkFindings(park: HeadlessPark, ratchetEnforced: boolean
     readonly label: string;
     readonly x: number;
     readonly z: number;
+    /**
+     * The floor the walk must arrive on, for a zone that names one
+     * (`InteractZone.standY` — the Rail Race's platform, 8.6 m over the lawn
+     * under it). Omitted, the ground-level sample stands, as before.
+     */
+    readonly y?: number;
   }
 
   /**
@@ -203,7 +209,7 @@ export function measureParkFindings(park: HeadlessPark, ratchetEnforced: boolean
         elsewhere += 1;
         continue;
       }
-      out.push({ label: zone.id, x: zone.standX, z: zone.standZ });
+      out.push({ label: zone.id, x: zone.standX, z: zone.standZ, ...(zone.standY === undefined ? {} : { y: standYOf(zone) }) });
     }
 
     for (const anchor of ANCHORS) {
@@ -212,7 +218,7 @@ export function measureParkFindings(park: HeadlessPark, ratchetEnforced: boolean
     }
 
     table.push(
-      `destinations: ${out.length} checked ` +
+      `destinations: ${out.length} checked, ${out.filter((target) => target.y !== undefined).length} of them on a raised floor and judged on it ` +
         `(${flowers} flowers and ${elsewhere} zones in other spaces are out of scope)`,
     );
     return out;
@@ -382,7 +388,7 @@ export function measureParkFindings(park: HeadlessPark, ratchetEnforced: boolean
       park.sample(ENTRANCE_X, ENTRANCE_Z, 0),
       target.x,
       target.z,
-      park.sample(target.x, target.z, 0),
+      target.y ?? park.sample(target.x, target.z, 0),
       route,
     );
 
@@ -395,13 +401,21 @@ export function measureParkFindings(park: HeadlessPark, ratchetEnforced: boolean
     const endX = points > 0 ? (route[(points - 1) * 2] ?? target.x) : ENTRANCE_X;
     const endZ = points > 0 ? (route[(points - 1) * 2 + 1] ?? target.z) : ENTRANCE_Z;
     const shortfall = Math.hypot(endX - target.x, endZ - target.z);
-    const arrived = points > 0 && (navGrid.lastRouteReachedGoal || shortfall <= SHORTFALL_TOLERANCE);
+    // A stand on a raised floor is reached on that floor, not under it: a
+    // route to the Rail Race's platform that ends on the lawn below has the
+    // right plan position 8.6 m short.
+    // flat-ok: both world y on one (x, z), the route's end and the floor it was asked for, a step apart at most when it arrived
+    const offLevel = target.y === undefined ? 0 : Math.abs(navGrid.lastRouteEndY - target.y);
+    const arrived =
+      points > 0 && (navGrid.lastRouteReachedGoal || shortfall <= SHORTFALL_TOLERANCE) && offLevel <= BUILDING_STEP_UP;
 
     if (arrived) routed += 1;
     if (!arrived) {
       const why =
         points === 0
           ? 'there is no lattice covering the entrance — the park boundary has moved'
+          : offLevel > BUILDING_STEP_UP
+            ? `the walk ends ${offLevel.toFixed(1)} m off the floor it stands on, at ${navGrid.lastRouteEndY.toFixed(2)} for ${target.y?.toFixed(2)}`
           : isStandable(target.x, target.z)
             ? `the walk stops ${shortfall.toFixed(1)} m short; the lattice has no way through`
             : `its stand point is inside something solid, and the nearest place a ` +

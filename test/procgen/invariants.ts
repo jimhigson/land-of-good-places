@@ -91,7 +91,7 @@ import {
 // park manifest, so it is asked through `facts.putDownPlayer` instead.
 import { resolveDismountGroup } from '../../src/world/dismountGroup.ts';
 // Leaf module: `interact.ts`'s only import is a type.
-import { ZONE_HEIGHT_TOLERANCE } from '../../src/world/interact.ts';
+import { reachDistance, standRadiusOf, standYOf, ZONE_HEIGHT_TOLERANCE } from '../../src/world/interact.ts';
 // Leaf module, safe to import statically: `bridgeSpine.ts`'s ONLY import is
 // a type-only one (from `world/train/crossings`), which erases — no seeded
 // module loads, so this cannot pin the park's seed the way this file's own
@@ -4945,9 +4945,12 @@ const duckBarsSlowYouWhereTheyStand: Invariant = (facts) => {
  *   platform exactly as `RailRace.arrive()` hands it, leaves her feet on the
  *   deck (within {@link PROMPT_ON_DECK} of its height) and within the prompt's
  *   own stand radius in plan, so the prompt is offered again where she lands.
- * - **A tap walks her to the foot of the stairs**: the zone's stand is the
- *   ride's exit node on the lawn (the walk lattice cannot climb the station),
- *   and `check:park` routes to it from the gate.
+ * - **A tap walks her up onto the platform**: the zone's stand is within its
+ *   own reach and at the deck's height, so a walk that arrives there is where
+ *   the press lands. Jim, 18 Dec 2026: *"they should run up to the top of the
+ *   stairs and enter the race"*. `check:park` routes to it from the gate on
+ *   that floor (`InteractZone.standY`), and the walk lattice climbs the
+ *   stairs (`NavGrid`'s sub-cell stand test).
  *
  * (It replaces "the rail-race stall's doormat is standable and reachable":
  * the stall is gone. Walking to the foot of the stairs is the station
@@ -4994,11 +4997,13 @@ const railRacePromptIsOnThePlatform: Invariant = (facts) => {
         `within ${ZONE_HEIGHT_TOLERANCE} m she would be offered it without climbing`,
     );
   }
-  const exit = facts.exits.find((node) => node.id === 'exit-railRace');
-  if (!exit || Math.hypot(zone.standX - exit.x, zone.standZ - exit.z) > 0.01) {
+  const standOff = reachDistance(zone, zone.standX, zone.standZ);
+  // flat-ok: two heights at one stand, the walk's floor and the prompt's deck, which must agree
+  const standRise = standYOf(zone) - zone.y;
+  if (standOff > standRadiusOf(zone) || Math.abs(standRise) > PROMPT_ON_DECK) {
     complaints.push(
-      `a tap on the Rail Race prompt walks her to (${zone.standX.toFixed(1)}, ${zone.standZ.toFixed(1)}), ` +
-        `not the foot of the stairs ${exit ? `at (${exit.x.toFixed(1)}, ${exit.z.toFixed(1)})` : "(the park has no 'exit-railRace' node)"}`,
+      `a tap on the Rail Race prompt walks her to (${zone.standX.toFixed(1)}, ${standYOf(zone).toFixed(2)}, ${zone.standZ.toFixed(1)}), ` +
+        `${standOff.toFixed(2)} m from the prompt (reach ${standRadiusOf(zone).toFixed(2)}) and ${standRise.toFixed(2)} m from its deck — not onto the platform, so the press never lands`,
     );
   }
   const { platform } = facts.world.railRace;

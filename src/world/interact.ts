@@ -40,11 +40,11 @@ export interface InteractZone {
   readonly standX: number;
   readonly standZ: number;
   /**
-   * The height of the stand, when it is not the zone's own {@link y}. The
-   * Rail Race's prompt is on its station's platform, 8.6 m up, and a tap walks
-   * her to the foot of its stairs on the lawn — the walk lattice keeps one
-   * floor a cell, so it cannot climb a stair that doubles back over itself,
-   * and she climbs it herself. See {@link standYOf}.
+   * The height of the stand, when it is not the zone's own {@link y}: which
+   * floor the walk goes to, where floors stand over each other. A tap on the
+   * Rail Race walks her up its station's stairs to the platform, 8.6 m over
+   * the lawn under it. `check:park` routes to it at this height. See
+   * {@link standYOf}.
    */
   readonly standY?: number;
 

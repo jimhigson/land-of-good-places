@@ -96,8 +96,18 @@ const HYSTERESIS_SHARE = 0.5;
  */
 export const MAX_PICK_DISTANCE = 90;
 
-/** A walk that has not arrived within this long has plainly gone wrong. */
-const COMMIT_TIMEOUT = 12;
+/**
+ * A walk that has not arrived within this long has plainly gone wrong.
+ *
+ * Only a backstop: a walk that is stuck is `TapNavigator`'s to notice — it
+ * re-plans, then lets go, and `walking()` going false drops the press on its
+ * own. This only ends a walk that keeps going and never arrives, so it must
+ * outlast every real one. It was 12 s, and that cut off the press on the
+ * Rail Race's platform: the climb alone, foot to top landing, is 8.7 s (seed
+ * 0, 18 Dec 2026), and a tap or a map pick from across the park walks for
+ * longer than 12 s before the stairs even start.
+ */
+const COMMIT_TIMEOUT = 60;
 
 export interface SelectionDeps {
   /** Every interactable in the park this frame. */

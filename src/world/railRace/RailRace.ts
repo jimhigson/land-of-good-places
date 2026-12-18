@@ -7,7 +7,6 @@ import type { CompanionSeat, Player, RideHolder } from '../../entities/Player';
 import { createKid, type KidHandle } from '../../art/models/kid';
 import { createConfetti, type Confetti } from '../../minigames/railRacer/confetti';
 import { gameStore } from '../../state';
-import { terrainHeight } from '../terrain';
 import { discoverSecret } from '../../state/secrets';
 import type { Physics } from '../../physics/Physics';
 import { createRailRaceExitCrowd, type RailRaceExitCrowd } from './exitCrowd';
@@ -745,16 +744,17 @@ export class RailRace implements GameSystem {
    * round the platform (`reachX/reachZ`) keeps it to the platform and the
    * bridge's last stride. Offered only while the ride is waiting for her.
    *
-   * Its stand — where a tap on the station, or on the map, walks her — is
-   * the foot of the stairs (the ride's exit node), on the lawn: the walk
-   * lattice cannot climb a stair that doubles back over itself, and she
-   * climbs it herself.
+   * Its stand — where a tap on the station, its chip, or the map walks her —
+   * is the platform itself, so the walk climbs the stairs and the press
+   * lands when she gets there. Jim, 18 Dec 2026: *"clicking the rail race
+   * button no longer works - the player runs down the stairs and doesn't
+   * enter the race. they should run up to the top of the stairs and enter the
+   * race."* It stood at the foot while the walk lattice could not climb a
+   * stair that doubles back; it can now (`NavGrid`'s sub-cell stand test).
    */
   interactZones(): InteractZone[] {
     if (this.riding || this.phase !== 'waiting') return [];
     const { x, y, z } = this.platform;
-    const footX = RAIL_RACE_PLAN.exitX;
-    const footZ = RAIL_RACE_PLAN.exitZ;
     return [
       pressZone(
         {
@@ -764,9 +764,9 @@ export class RailRace implements GameSystem {
           y,
           z,
           pickRadius: PLATFORM_RING_RADIUS,
-          standX: footX,
-          standY: terrainHeight(footX, footZ),
-          standZ: footZ,
+          standX: x,
+          standY: y,
+          standZ: z,
           reachX: x,
           reachZ: z,
           standRadius: PLATFORM_STAND_RADIUS,
