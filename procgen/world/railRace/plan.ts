@@ -12,7 +12,7 @@ import { RAIL_CORRIDOR_CLEARANCE, distanceToRailCorridor } from '../../../src/wo
 import { COASTER_PLANS } from '../../../src/world/coaster/plan';
 import { RING_PATH } from '../../../src/world/railRace/route';
 import { railRacePlanFrom, type PlannedRailRace } from '../../../src/world/railRace/plan';
-import { railRaceStationArrival, railRaceStationSitePier } from '../../../src/world/railRace/station';
+import { railRaceStationArrival, railRaceStationPlacementAt, railRaceStationSitePier } from '../../../src/world/railRace/station';
 import { RAIL_RACE_STATION_PLOT_ID } from '../../../src/world/railRace/stationPlot';
 import { RailRaceRoute, RIDE_SCALE } from '../../../src/world/railRace/route';
 import { CLOSING_RUN, DuckBarRefusal, OPENING_RUN } from '../../../src/world/railRace/hazards';
@@ -82,8 +82,6 @@ function slideArchClear(
   /** Where the station's platform meets the ring, metres of arc — `station.ts`'s pier. */
   pierAt: number,
 ): { readonly at: number | null; readonly pushedBy: ReadonlySet<string> } {
-  const probe = new Vector3();
-  const outward = new Vector3();
   /** The owners of whatever refused a station tried before the one taken. */
   const pushedBy = new Set<string>();
   let clearSeen = 0;
@@ -105,26 +103,9 @@ function slideArchClear(
    * those refuse is passed over like one a foot refuses, rather than taken and
    * then refused by the plan's `railRaceBars` one attempt at a time.
    */
-  const refusedBy = (index: number): string | null => {
-    const at = archAtIndex(index);
-    const sample = RING_PATH.sampleAt(at);
-    outward.set(sample.normalX, 0, sample.normalZ);
-    // The whole span the feet occupy, inner and outer, sampled every half
-    // metre: the feet are two lines of six, not a point, and it is the lines
-    // that have to miss.
-    for (let radius = -ARCH_FOOT_REACH; radius <= ARCH_FOOT_REACH; radius += 0.5) {
-      probe.set(sample.x + outward.x * radius, 0, sample.z + outward.z * radius);
-      const toDoor = Math.hypot(probe.x - door.x, probe.z - door.z);
-      if (toDoor < ARCH_DOORMAT_CLEARANCE) return 'layout';
-      for (const plot of PARK_LAYOUT.entries.values()) {
-        if (Math.hypot(probe.x - plot.x, probe.z - plot.z) < plot.boundingRadius + 1) return 'layout';
-      }
-      for (const item of keepOff) {
-        if (Math.hypot(probe.x - item.x, probe.z - item.z) < item.radius) return item.owner ?? 'layout';
-      }
-    }
-    return archStationServes(index, pierAt) ? null : 'layout';
-  };
+  const plots = [...PARK_LAYOUT.entries.values()];
+  const refusedBy = (index: number): string | null =>
+    archFeetRefusedBy(archAtIndex(index), door, plots, keepOff) ?? (archStationServes(index, pierAt) ? null : 'layout');
   for (const index of archSearchOrder(atBooth)) {
     if (clears(index)) return { at: archAtIndex(index), pushedBy };
   }
@@ -135,6 +116,47 @@ function slideArchClear(
   // answer the plan can act on: `parkPlan.ts`'s `railRaceBars` refuses, naming
   // everything that refused a station here.
   return { at: null, pushedBy };
+}
+
+/** A plot the arch's feet keep off: its middle and its bounding circle. */
+interface ArchPlot {
+  readonly x: number;
+  readonly z: number;
+  readonly boundingRadius: number;
+}
+
+const _probe = new Vector3();
+const _outward = new Vector3();
+
+/**
+ * **Who refuses the arch's feet at `at` metres round the ring**, or null when
+ * they are clear: the station's arrival, every plot, and `keepOff`. The one
+ * owner, asked by the arch's search and by the layout weighing a station site
+ * (which knows the arrival and the plots placed so far, and nothing else yet).
+ */
+function archFeetRefusedBy(
+  at: number,
+  door: { readonly x: number; readonly z: number },
+  plots: readonly ArchPlot[],
+  keepOff: readonly KeepOff[],
+): string | null {
+  const sample = RING_PATH.sampleAt(at);
+  _outward.set(sample.normalX, 0, sample.normalZ);
+  // The whole span the feet occupy, inner and outer, sampled every half
+  // metre: the feet are two lines of six, not a point, and it is the lines
+  // that have to miss.
+  for (let radius = -ARCH_FOOT_REACH; radius <= ARCH_FOOT_REACH; radius += 0.5) {
+    _probe.set(sample.x + _outward.x * radius, 0, sample.z + _outward.z * radius);
+    const toDoor = Math.hypot(_probe.x - door.x, _probe.z - door.z);
+    if (toDoor < ARCH_DOORMAT_CLEARANCE) return 'layout';
+    for (const plot of plots) {
+      if (Math.hypot(_probe.x - plot.x, _probe.z - plot.z) < plot.boundingRadius + 1) return 'layout';
+    }
+    for (const item of keepOff) {
+      if (Math.hypot(_probe.x - item.x, _probe.z - item.z) < item.radius) return item.owner ?? 'layout';
+    }
+  }
+  return null;
 }
 
 /** The arch slides in steps this long... */
@@ -225,14 +247,23 @@ function archStationServes(index: number, pierAt: number): boolean {
  * asks it of every candidate site (`procgen/world/parkLayout.ts`'s `validate`),
  * so a site no arch can serve is passed over there and then; asked only by the
  * plan's `railRaceBars`, after the whole layout and the rides were built, it
- * cost a restart. What the arch's feet keep off (the doormat, the plots, the
- * exit, the Sky Cruiser, the railway) is not known yet and is not asked: a
- * station those refuse is the arch search's next decision.
+ * cost a restart. The arch's feet are kept off what is known by then — the
+ * station's arrival and every plot placed so far, its own included, which is
+ * what pushes the arch off the station's bearing — and not off what is not:
+ * plots placed later, the Sky Cruiser, the railway. A station those refuse is
+ * the arch search's next decision.
  */
-export function railRaceSiteRefusal(x: number, z: number): string | null {
+export function railRaceSiteRefusal(
+  x: number,
+  z: number,
+  /** Every plot placed so far, this station's own included. */
+  plots: readonly ArchPlot[],
+): string | null {
   const pier = railRaceStationSitePier(x, z);
   if (pier.refusal !== null) return pier.refusal;
+  const door = railRaceStationArrival(railRaceStationPlacementAt(x, z));
   for (const index of archSearchOrder(archIndexAtBearingOf(x, z))) {
+    if (archFeetRefusedBy(archAtIndex(index), door, plots, []) !== null) continue;
     if (archStationServes(index, pier.ringDistance)) return null;
   }
   return (

@@ -1137,7 +1137,7 @@ function validate(
   // legal slot. Refused after the whole layout and the rides were built, a
   // site no arch could serve spent all 121 arch stations and then a restart.
   if (entry.id === RAIL_RACE_STATION_PLOT_ID) {
-    const refusal = railRaceSiteRefusal(x, z);
+    const refusal = railRaceSiteRefusal(x, z, [...placed, { x, z, boundingRadius: entry.boundingRadius }]);
     if (refusal !== null) return fail(refusal);
   }
   return spread;
