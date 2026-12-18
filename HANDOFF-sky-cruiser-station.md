@@ -393,3 +393,19 @@ Seed 5 only, no re-solve unless a sign forces one; 7843 link at the entry stair 
   run ALL OK (car was already in, so bubble scenario added after).
 - scratch/sign-shots.mjs -> shots/signs/ (entry/exit foot via /spawn link, both arches, offer, E, Esc,
   chip click). Checks: scratchpad/cruiser-checks.sh -> scratchpad/cruiser-checks/summary.txt.
+- FIRST SHOTS showed the fixed arch board edge-on/from behind on seed 5 (camera is one fixed yaw,
+  CAMERA_YAW_DEGREES 45, pitch 38; station yaw varies per park). 8b910c30b: arch = posts + beam
+  (cs-arch, 3.6 m); `cs-arch-board` (board 2.8 x 0.7 at 4.3 m on an 8-sided stub) + word, built about
+  the arch upright, stood per side in stationBuild on a keepRigidOnSphere group turned to
+  CAMERA_FACING_YAW - pose.yaw; board solid ('mesh'). Head clearance asserted over the whole turning
+  disc (art/models/cruiserStation.ts). Station solids are not BUILT_SOLIDS (paving invariant ignores
+  them) and walks are probed at KID_HEIGHT, so no re-solve.
+- Offer shot showed the car hidden under the EXIT roof (camera looks over it on seed 5). 3c commit:
+  roofOccluders capsule = both platforms; hides = on its platform || between camera and offered car
+  (Coaster.overTheOffer, Ray vs roof AABB).
+- Coordinator: merge origin/main (#942 lazy car chunk). b8c8e7cd0 merged; Coaster buildCar uses
+  CRUISER_CAR_MODEL.loaded (type-only import of cruiserCar); ASSET_MANIFEST: main's railway = 51,
+  station = 52 (refreshed). check step sets identical (167) before/after. check:boot-chunk added to
+  the targeted chain.
+- cars.mts on the boarding: ALL OK incl. bubble scenario (waiting true, chip 0 -> car 1.7 s later,
+  offered, bubble off). sign-shots (pre-turn) verified E boards, Esc off, chip click boards.
