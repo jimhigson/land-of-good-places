@@ -237,6 +237,11 @@ export interface RouteBriefBase {
     readonly perJoint: number;
     /** Attempts tried before giving up entirely. */
     readonly restarts: number;
+    /**
+     * Joints one attempt may take before it is abandoned for the next start
+     * pose. Omitted, the generator's own `STEPS_PER_START`.
+     */
+    readonly stepsPerStart?: number;
   };
   /**
    * Places this route would like to pass near. Absent means no bias at all —
