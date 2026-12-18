@@ -447,7 +447,7 @@ const STONE_SCALE_MAX = 1.5;
 /**
  * How far a stone's middle is let into the bed, in its own half-heights. Let in
  * this far and no bigger than {@link STONE_SCALE_MAX}, none stands more than
- * 0.079 m over the bed's collider (seeds 0, 5 and 9, ~1,250 stones each;
+ * 0.09 m over the bed's collider (seeds 0, 5, 8, 9 and 13, ~1,200-1,600 stones each;
  * bedded less and up to 1.7, 0.114 m, which check:collider-fit read as the
  * bed's top 0.105 m under its drawing): she walks on the bed, and its stones
  * are in it rather than on it.
