@@ -202,6 +202,26 @@ const _way = /* @__PURE__ */ new Vector3();
 const _inverse = /* @__PURE__ */ new Matrix4();
 const _delta = /* @__PURE__ */ new Matrix4();
 
+/**
+ * **Whether a box's top is narrower than her foot**: its two sides across
+ * her up, either less than {@link FOOT_HALF_WIDTH} from its middle. Boxes
+ * only — a box's top is its whole width, read off its shape; any other
+ * shape is never narrow here. Her step's one rule for it ({@link CharacterBody}),
+ * asked by the checks too, never restated.
+ */
+export function narrowTopped(collider: RAPIER_NS.Collider, up: Vector3): boolean {
+  const half = collider.shapeType() === rapier().ShapeType.Cuboid ? collider.halfExtents() : null;
+  if (!half) return false;
+  const turn = collider.rotation();
+  _boxTurn.set(turn.x, turn.y, turn.z, turn.w);
+  const ux = Math.abs(_boxAxis.set(1, 0, 0).applyQuaternion(_boxTurn).dot(up));
+  const uy = Math.abs(_boxAxis.set(0, 1, 0).applyQuaternion(_boxTurn).dot(up)); // flat-ok: the box's own local Y axis, turned into the world by its rotation and then measured against her up; not a world up
+  const uz = Math.abs(_boxAxis.set(0, 0, 1).applyQuaternion(_boxTurn).dot(up));
+  // Its height is the axis nearest her up; its top, the other two.
+  const top = uy >= ux && uy >= uz ? Math.min(half.x, half.z) : ux >= uz ? Math.min(half.y, half.z) : Math.min(half.x, half.y);
+  return top < FOOT_HALF_WIDTH;
+}
+
 export class CharacterBody {
   /** Her feet: the bottom of the capsule. */
   readonly feet = new Vector3();
@@ -742,30 +762,11 @@ export class CharacterBody {
     // (check:solids clause 9, seed 5, six faces at 30 and 60 fps). Unless it is
     // what already holds her: rested on a rail's inner edge in the slot
     // between a carriage and the fence, she steps out over it (#895).
-    if (hit.collider !== under?.collider && this.narrowTopped(hit.collider, up)) return null;
+    if (hit.collider !== under?.collider && narrowTopped(hit.collider, up)) return null;
     // Down onto it, a skin clear, where the controller would rest her.
     this.feet.addScaledVector(_stepDown, hit.time_of_impact);
     this.pose();
     return this.overlapping() ? null : hit;
-  }
-
-  /**
-   * **Whether a box's top is narrower than her foot**: its two sides across
-   * her up, either less than {@link FOOT_HALF_WIDTH} from its middle. Boxes
-   * only — a box's top is its whole width, read off its shape; any other
-   * shape is never narrow here.
-   */
-  private narrowTopped(collider: RAPIER_NS.Collider, up: Vector3): boolean {
-    const half = collider.shapeType() === rapier().ShapeType.Cuboid ? collider.halfExtents() : null;
-    if (!half) return false;
-    const turn = collider.rotation();
-    _boxTurn.set(turn.x, turn.y, turn.z, turn.w);
-    const ux = Math.abs(_boxAxis.set(1, 0, 0).applyQuaternion(_boxTurn).dot(up));
-    const uy = Math.abs(_boxAxis.set(0, 1, 0).applyQuaternion(_boxTurn).dot(up));
-    const uz = Math.abs(_boxAxis.set(0, 0, 1).applyQuaternion(_boxTurn).dot(up));
-    // Its height is the axis nearest her up; its top, the other two.
-    const top = uy >= ux && uy >= uz ? Math.min(half.x, half.z) : ux >= uz ? Math.min(half.y, half.z) : Math.min(half.x, half.y);
-    return top < FOOT_HALF_WIDTH;
   }
 
   /**
