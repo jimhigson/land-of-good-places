@@ -6,7 +6,7 @@ import { CylinderGeometry, Group, Mesh, Object3D, Quaternion, Vector3, type Pers
 import { BUILDING_FLOOR_COUNT, BUILDING_FLOOR_HEIGHT, BUILDING_HALF_Z, BUILDING_SLAB, BUILDING_STEP_UP, INTERIOR_HALF_Z, INTERIOR_ORIGIN_X, INTERIOR_ORIGIN_Z, SLIDE_SPEED } from '../../core/constants';
 import { BUILDING_CENTRE_X, BUILDING_CENTRE_Z } from './layout';
 import { bandContains, bandWalkedThrough, distanceToBand, type PortalBand } from '../tapSpacing';
-import { SpaceManager } from '../SpaceManager';
+import { SpaceManager, type SpaceChangeKind } from '../SpaceManager';
 import {
   CASTLE_FLOORS,
   CASTLE_HALL,
@@ -364,6 +364,14 @@ export interface InteriorControls {
    * down the path on the first frame anyone saw).
    */
   iris(midpoint: () => void, ready?: Promise<unknown> | (() => Promise<unknown>), opened?: () => void): void;
+  /**
+   * {@link iris}, for walking through a door (`SpaceManager.throughDoor`): the
+   * camera comes in close on her as she walks on into the doorway, the iris
+   * closes over that and `midpoint` runs behind it as ever, and it opens on
+   * her close up the far side, walking in, as the camera goes back out.
+   * Optional — without it a door is the plain iris (the headless harnesses).
+   */
+  throughDoor?(midpoint: () => void, ready?: Promise<unknown> | (() => Promise<unknown>), opened?: () => void): void;
   /** A soft blink. */
   flash(): void;
   /** Put the camera exactly on the player, with no travelling. */
@@ -1735,12 +1743,12 @@ export class Building implements GameSystem {
         if (!inBand) this.doorRefused = false;
         return;
       }
-      if (inBand) this.changeToInterior(() => this.enterInterior());
+      if (inBand) this.changeToInterior(() => this.enterInterior(), 'door');
       return;
     }
 
     if (bandContains(castleExitBand(), x, z)) {
-      this.spaces.changeTo(() => this.leaveInterior());
+      this.spaces.throughDoor(() => this.leaveInterior());
     }
   }
 
@@ -2030,7 +2038,7 @@ export class Building implements GameSystem {
    * here because the midpoint runs inside the iris: one escaping it would
    * stop the iris before it reopens, a dark screen for good.
    */
-  private changeToInterior(midpoint: () => void): void {
+  private changeToInterior(midpoint: () => void, kind: SpaceChangeKind = 'iris'): void {
     this.spaces.changeToFurnished(
       () => CASTLE_INTERIOR.loaded !== null,
       () => CASTLE_INTERIOR.load(),
@@ -2045,6 +2053,7 @@ export class Building implements GameSystem {
         midpoint();
       },
       () => this.refuseDoor(),
+      kind,
     );
   }
 

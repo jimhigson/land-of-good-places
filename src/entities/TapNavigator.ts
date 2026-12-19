@@ -243,6 +243,8 @@ export class TapNavigator implements GameSystem {
   private scripted: ScriptedWalk | null = null;
   /** A walk her hands may not fight ({@link walkFor}): who is told how it ended. */
   private handsOff: ((arrived: boolean) => void) | null = null;
+  /** That walk shows no marker ({@link walkFor}'s `quiet`). */
+  private quietWalk = false;
   /** The rest of that walk's waypoints, after the one she is walking to now. */
   private readonly handsOffWay: { x: number; y: number; z: number }[] = [];
   /** Each of its waypoints reached, on to the next; taken over or stuck, {@link cancel} hands her back. */
@@ -433,7 +435,8 @@ export class TapNavigator implements GameSystem {
 
     this.beginLeg();
     this.planDash(scripted !== undefined);
-    this.marker.show(this.target.x, this.target.y, this.target.z, true);
+    if (this.quietWalk) this.marker.hide();
+    else this.marker.show(this.target.x, this.target.y, this.target.z, true);
   }
 
   /**
@@ -448,12 +451,16 @@ export class TapNavigator implements GameSystem {
    * arriving, `false` however else it ends — stuck, or cancelled — and she
    * has the controls back either way, where she stands. False, and `done`
    * never told, if no walk started.
+   *
+   * `quiet`: no marker — a step she takes on through a doorway
+   * (`Game.throughDoor`) goes nowhere a ring on the floor would explain.
    */
-  walkFor(way: readonly Readonly<{ x: number; y: number; z: number }>[], done: (arrived: boolean) => void): boolean {
+  walkFor(way: readonly Readonly<{ x: number; y: number; z: number }>[], done: (arrived: boolean) => void, quiet = false): boolean {
     const first = way[0];
     if (!first || this.player.riding || this.handsOff) return false;
     this.handsOffWay.length = 0;
     for (const point of way.slice(1)) this.handsOffWay.push({ x: point.x, y: point.y, z: point.z });
+    this.quietWalk = quiet;
     this.walkOn(first.x, first.y, first.z, this.handsOffStep);
     this.handsOff = done;
     this.input.holdMovement(true);
@@ -465,6 +472,7 @@ export class TapNavigator implements GameSystem {
     const done = this.handsOff;
     if (!done) return;
     this.handsOff = null;
+    this.quietWalk = false;
     this.input.holdMovement(false);
     done(arrived);
   }
@@ -627,7 +635,7 @@ export class TapNavigator implements GameSystem {
     this.player.setTravelBoost(this.boost);
 
     this.marker.moveTo(this.target.x, this.target.y, this.target.z);
-    this.drawMarker(dt, elapsed, true);
+    this.drawMarker(dt, elapsed, !this.quietWalk);
   }
 
   dispose(): void {

@@ -277,6 +277,18 @@ const GLASSES_CHOICES: readonly Choice<GlassesChoiceValue>[] = [
   ),
 ].map((value) => ({ value, ...GLASSES_OPTIONS[value] }));
 
+/**
+ * **On her feet, or in a wheelchair** (Jim, 19 Dec 2026: *"in the character
+ * select screen, can choose a wheelchair"*). Two buttons, the way every other
+ * either-or here is a choice grid; `PlayerState.wheelchair` keeps the answer.
+ */
+type GetAroundValue = 'walk' | 'wheelchair';
+
+const GET_AROUND_CHOICES: readonly Choice<GetAroundValue>[] = [
+  { value: 'walk', label: 'Walking', glyph: '🚶' },
+  { value: 'wheelchair', label: 'Wheelchair', glyph: '🦽' },
+];
+
 /** Every hat the hat shop sells — one source of truth, no duplicated data. */
 const HAT_OPTIONS: readonly ShopItem[] = itemsForShop('hat');
 
@@ -293,7 +305,7 @@ const DEFAULT_HAT_ID = HAT_OPTIONS.find((item) => item.id === 'hat.party')?.id ?
 const DEFAULT_PET_ID = PET_OPTIONS[0]?.id ?? '';
 
 /** One tab in the strip below — a customisation category, its own place on the child. */
-type TabId = 'skin' | 'hair' | 'eyes' | 'glasses' | 'outfit' | 'shoes' | 'hat' | 'backpack' | 'pet';
+type TabId = 'skin' | 'hair' | 'eyes' | 'glasses' | 'outfit' | 'shoes' | 'wheelchair' | 'hat' | 'backpack' | 'pet';
 
 /**
  * The tab strip: order, what a child sees on the button, and — the actual
@@ -332,6 +344,9 @@ const TAB_META: readonly { readonly id: TabId; readonly label: string; readonly 
   { id: 'glasses', label: 'Glasses', glyph: '🕶️', focus: 'face' },
   { id: 'outfit', label: 'Outfit', glyph: '👕', focus: 'body' },
   { id: 'shoes', label: 'Shoes', glyph: '👟', focus: 'feet' },
+  // Her, not her clothes — so, like skin and hair, not in the wardrobe. The
+  // whole of her, because the chair is the whole of her height.
+  { id: 'wheelchair', label: 'Wheelchair', glyph: '🦽', focus: 'all' },
   { id: 'hat', label: 'Hat', glyph: '🎩', focus: 'head' },
   { id: 'backpack', label: 'Backpack', glyph: '🎒', focus: 'backpack' },
   { id: 'pet', label: 'Pet', glyph: '🐾', focus: 'pet' },
@@ -447,6 +462,8 @@ export class CharacterCreation {
   private shoeColour: number;
   /** `'none'` (the default) becomes `null` wherever this leaves the file — see {@link glasses}. */
   private glassesKind: GlassesChoiceValue;
+  /** Whether she uses a wheelchair. See `PlayerState.wheelchair`. */
+  private wheelchair: boolean;
 
   /**
    * {@link glassesKind}, resolved to what everything downstream of this
@@ -533,6 +550,7 @@ export class CharacterCreation {
     this.shoeKind = current?.player.shoeKind ?? 'plain';
     this.shoeColour = current?.player.shoeColour ?? PALETTE.shoe;
     this.glassesKind = current ? current.player.glassesKind ?? 'none' : 'none';
+    this.wheelchair = current?.player.wheelchair ?? false;
 
     // The hat is one step further removed: `currentAppearance` has already
     // resolved `wornHatUid` back to a catalogue id (or `null`, genuinely
@@ -720,6 +738,17 @@ export class CharacterCreation {
       },
     );
 
+    // Wheelchair --------------------------------------------------------------
+    const wheelchairSection = this.buildChoiceSection(
+      'Getting about',
+      GET_AROUND_CHOICES,
+      this.wheelchair ? 'wheelchair' : 'walk',
+      (value) => {
+        this.wheelchair = value === 'wheelchair';
+        this.refreshPreview('all');
+      },
+    );
+
     // Backpack ---------------------------------------------------------------
     // Both halves frame the bag, which means the preview turns her round to
     // show you her back — see `characterCreationPreview.ts`'s `BACK_TURN`.
@@ -773,6 +802,7 @@ export class CharacterCreation {
       glasses: this.buildTabPanel('glasses', [glassesSection]),
       outfit: this.buildTabPanel('outfit', [outfitSection]),
       shoes: this.buildTabPanel('shoes', [shoeKindSection, shoeColourSection]),
+      wheelchair: this.buildTabPanel('wheelchair', [wheelchairSection]),
       hat: this.buildTabPanel('hat', [hatSection]),
       backpack: this.buildTabPanel('backpack', [backpackSection, backpackColourSection]),
       pet: this.buildTabPanel('pet', [petSection]),
@@ -1330,6 +1360,7 @@ export class CharacterCreation {
       // stall, never chosen here — so this is always "none", same sentinel
       // `hatId`/`petId` use above.
       keychainId: '',
+      wheelchair: this.wheelchair,
     }, focus);
   }
 
@@ -1375,6 +1406,7 @@ export class CharacterCreation {
         shoeKind: this.shoeKind,
         shoeColour: this.shoeColour,
         glassesKind: this.glasses,
+        wheelchair: this.wheelchair,
         hat,
         pet,
       };
@@ -1425,6 +1457,7 @@ export function defaultCharacterChoice(): CharacterCreationChoice {
     shoeKind: 'plain',
     shoeColour: PALETTE.shoe,
     glassesKind: null,
+    wheelchair: false,
     hat,
     pet,
   };

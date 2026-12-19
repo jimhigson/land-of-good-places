@@ -1,4 +1,4 @@
-import { PerspectiveCamera, Quaternion, Vector3, type Camera } from 'three';
+import { PerspectiveCamera, Vector3, type Camera } from 'three';
 import { doorwayTapTarget } from './entities/doorwayTap';
 import { lerp, smoothstep } from './core/mathUtils';
 import { FrameStrides } from './entities/frameStrides';
@@ -10,7 +10,12 @@ import { InputSystem, PointerControls } from './core/input';
 import { GAMEPAD_ACTION_BINDINGS, type InteractFreeAction } from './core/input/actions';
 import { isTouchDevice } from './core/device';
 import {
+  CAMERA_DISTANCE,
+  CAMERA_PITCH_DEGREES,
+  CAMERA_YAW_DEGREES,
+  CAMERA_ZOOM_MAX,
   CAMERA_ZOOM_STEP,
+  IRIS_CLOSE_SECONDS,
   VIEWMODEL_LAYER,
 } from './core/constants';
 import type { FrameContext, GameSystem } from './core/types';
@@ -138,10 +143,31 @@ const CRUISER_OUT_OF_HER_EYES_SECONDS = 1.2;
 /** Her model is not drawn while the moving view is this near her eyes, metres: it would be inside her head. */
 const CRUISER_HIDE_HER_WITHIN = 0.9;
 
-/** No turn: where {@link Game.advanceGlide}'s swing starts from. */
-const _still = new Quaternion();
-/** Scratch: her feet from a lens. */
-const _herFromLens = new Vector3();
+/** Seconds a first-person ride's way in or out takes ({@link Game.sweepView}), as the Skyride's way out. */
+const RIDE_SWEEP_SECONDS = 1.2;
+
+/**
+ * **A door's close shot** ({@link Game.throughDoor}). Seconds from the door
+ * taking her to the cut, as the camera comes in close and she walks on into
+ * the doorway; the iris closes over the last `IRIS_CLOSE_SECONDS` of it.
+ */
+const DOOR_IN_SECONDS = 0.7;
+/** Seconds the camera takes back out to her own framing the far side, from the iris starting to open. */
+const DOOR_OUT_SECONDS = 0.75;
+/** How far she walks in from a doorway the far side, metres — into the room, or out onto the path. */
+const DOOR_WALK_IN_FROM = 1.8;
+/** About this much of the world round her in the close shot, half-width and half-height, metres: her (`KID_HEIGHT` 2.12 m) and the doorway. */
+const DOOR_CLOSE_HALF_WIDTH = 3.4;
+const DOOR_CLOSE_HALF_HEIGHT = 2.5;
+/**
+ * The close shot's tilt and stand-back: lower and nearer than the rig's 38°
+ * and 90 m, so the camera comes down to her rather than only zooming — on the
+ * rig's own bearing, so whatever a room cuts away for the rig stays cut away.
+ */
+const DOOR_CLOSE_PITCH_DEGREES = 30;
+const DOOR_CLOSE_DISTANCE = 28;
+/** The cut moved her further than this, metres: the door took her through. Less, and it refused her. */
+const DOOR_WENT_THROUGH = 3;
 
 /**
  * Milliseconds a frame of play may give the park's warm-up **only if a cover
@@ -1117,10 +1143,14 @@ export class Game {
     this.world.building.resizeRideCameras(window.innerWidth, window.innerHeight);
     this.world.hotel.resizeCinematic(window.innerWidth, window.innerHeight);
 
-    // First person on the train (Decision 4 C2): boarding wipes into the
-    // seat's RideCamera, alighting wipes back. The override is the third
-    // render state Decision 1 specified — render() swaps cameras, nothing
-    // else changes. Her own model hides while the eye is in her head.
+    // A ride's camera, wiped to (Decision 4 C2): the iris closes, the view is
+    // swapped, it opens. The override is the third render state Decision 1
+    // specified — render() swaps cameras, nothing else changes. Her own model
+    // hides while the eye is in her head. First person is no longer wiped into
+    // or out of (`rideSweep` below); this is for the chase rides — the Rail
+    // Race, the slide, whose boarding is itself a change of space — and for a
+    // let-go or a ferris ride left in the sky, which put her down far from
+    // where the view was.
     // `cut` is the ride's own part of the swap — whatever it must not change
     // until the iris is shut (a ride's new lights, its car and sky show), run
     // first thing at the midpoint so the view the iris holds for is complete.
@@ -1139,8 +1169,25 @@ export class Game {
         this.player.group.visible = view === null || playerStaysVisible;
       });
     };
+    // **Into and out of first person, moving** (Jim, 19 Dec 2026: *"everywhere
+    // else we go to first person should transition"*, as the Skyride does): the
+    // view glides from the park's camera into her eyes in the seat, and back
+    // out to the park's camera on her when she gets off (`sweepView`). `cut`
+    // runs first, at once — there is no shut iris to wait for.
+    const rideSweep = (camera: PerspectiveCamera | null, cut?: () => void): void => {
+      cut?.();
+      if (camera) {
+        this.sweepView(camera, 'to', RIDE_SWEEP_SECONDS);
+        return;
+      }
+      if (this.cameraOverride === null) {
+        this.player.group.visible = true;
+        return;
+      }
+      this.sweepView(null, 'from', RIDE_SWEEP_SECONDS);
+    };
     this.world.train.onRideChange = (riding) =>
-      rideCamera(riding ? (this.world.train.rideView?.camera ?? null) : null);
+      rideSweep(riding ? (this.world.train.rideView?.camera ?? null) : null);
     // The Skyride: seen getting in and out (Jim, 19 Dec 2026), not wiped —
     // `advanceCruiserShot`. Only a let-go mid-ride still wipes, as she is put
     // down far from where the car was.
@@ -1153,7 +1200,7 @@ export class Game {
           if (this.camera.focusPoint.distanceTo(this.player.position) > 6) this.camera.snapToPlayer(this.player.position);
           this.cruiserClose = Math.max(this.cruiserZoom, this.camera.zoomToFit(CRUISER_CLOSE_HALF_WIDTH, CRUISER_CLOSE_HALF_HEIGHT, 0));
         } else {
-          rideCamera(this.world.coaster.rideView?.camera ?? null);
+          rideSweep(this.world.coaster.rideView?.camera ?? null);
         }
         return;
       }
@@ -1229,8 +1276,23 @@ export class Game {
     this.world.hotel.onWardrobe = () => this.openWardrobe();
     this.world.ferrisWheel.touch = isTouchDevice();
     this.world.ferrisWheel.onRideChange = (riding, cut) => {
+      const wheel = this.world.ferrisWheel;
       if (riding) {
-        rideCamera(() => this.world.ferrisWheel.rideView?.camera ?? null, false, cut);
+        // Its car, its friends and its lights are built at once (`cut`), and
+        // the view held where it is while they are warmed
+        // (`core/viewWarmup.ts`) — the iris used to cover both — then it
+        // glides into her eyes in the car (the move waits out the hold).
+        // `cut` first: the car it builds is where her eyes are.
+        cut?.();
+        rideSweep(wheel.rideView?.camera ?? null);
+        void this.revealHold.request('ferris');
+        return;
+      }
+      // Off at the foot of the wheel: the view glides out of her eyes to her
+      // standing beside it, the ride's car and sky put away as it sets off.
+      if (wheel.carAtTheFoot && this.cameraOverride !== null) {
+        wheel.hideRide();
+        rideSweep(null);
         return;
       }
       // Getting *off* needs the teardown to happen at the wipe's midpoint,
@@ -1275,7 +1337,7 @@ export class Game {
     // No stall may open while a ride has her — see `MiniGameHost.riding`.
     this.miniGames.riding = () => this.player.riding;
     // Every booth's chip, wired to the framework that runs what is behind it.
-    this.world.stalls.onEnter = (stallId) => this.miniGames.enter(stallId);
+    this.world.stalls.onEnter = (stallId) => this.intoBooth(stallId);
     // The Rail Race has no booth: its prompt is on its station's platform, and
     // goes through the same gate by the ride's id (`World.boardStallRide`).
     this.world.railRace.onPlatformPress = () => this.miniGames.enter('railRacer');
@@ -1866,6 +1928,7 @@ export class Game {
     return {
       cancelWalk: () => this.tapNavigator.cancel(),
       iris: (midpoint, ready, opened) => this.transitions.irisWipe(midpoint, opened, ready),
+      throughDoor: (midpoint, ready, opened) => this.throughDoor(midpoint, ready, opened),
       flash: () => this.transitions.flash(),
       snapCamera: () => this.camera.snapToPlayer(this.player.position),
       // The building owns the shop geometry; `Shopping` owns the panel. This is
@@ -2777,6 +2840,9 @@ export class Game {
     // mid-drag cannot inherit an offset.
     if (this.lookAroundBlocked()) this.camera.cancelLook();
 
+    // A door's close shot (`throughDoor`) says where the camera is to be
+    // before it moves there.
+    this.advanceDoorShot(this.frameContext.dt);
     // Her height, hat and all: the framing band (#790) keeps the top of her hat
     // in shot as well as her feet, and the closest pinch is where she fits.
     this.camera.update(
@@ -2786,7 +2852,7 @@ export class Game {
       this.player.framePath,
       this.player.topHeight,
     );
-    this.advanceGlide(this.frameContext.dt);
+    this.advanceSweep(this.frameContext.dt);
     this.advanceCruiserShot(this.frameContext.dt);
     // Straight after the camera moves and before the sky is drawn: the stars,
     // the moon and the sun all slide with the park so the night sky reads as a
@@ -2959,113 +3025,251 @@ export class Game {
    */
   private cameraOverride: import('three').PerspectiveCamera | null = null;
 
-  /** The camera drawn through while {@link glideHome} carries the view from a ride's last shot to her own. */
-  private readonly glideCamera = new PerspectiveCamera();
-  /** How long the glide has been going, seconds; NaN when none is. */
-  private glideFor = Number.NaN;
   /**
-   * Where the glide set off from, as a swing round her: the point the ride's
-   * last shot looked at (on its line of sight, nearest her), the way back
-   * from there to its lens and how far, which way was up on screen, and its zoom.
+   * **The view moving from one camera to another, round her** — every way
+   * into and out of first person that is not the Skyride's own boarding shot
+   * (Jim, 19 Dec 2026: *"everywhere else we go to first person should
+   * transition"*), and the slide's way home from its last shot. One glide
+   * ({@link RideGlide}, the Skyride's), driven here on a clock: from whatever
+   * is drawing the view now to `to` — a ride's camera, or `null` for her own —
+   * over `seconds`, eased, and then `to` has the view. Anything else taking the
+   * view ends it where it is.
+   *
+   * `eye` is a first-person eye she must not be drawn round: `'to'`, getting
+   * in (its camera read each frame, as it may be moving); `'from'`, getting
+   * out (where it was as the move set off — the train it is mounted on may
+   * leave). Her model goes while the view is within
+   * {@link CRUISER_HIDE_HER_WITHIN} of it. `null`: she stays drawn.
+   *
+   * There used to be a second, hand-written copy of the same swing for the
+   * slide's way home (`glideHome`), which blended the lens on its own rather
+   * than the framing; it is this now.
    */
-  private readonly glideFromFocus = new Vector3();
-  private readonly glideFromWay = new Vector3();
-  private glideFromReach = 1;
-  private readonly glideFromUp = new Vector3();
-  private glideFromFov = 50;
-  /** Scratch for the same four of her own camera, each frame, and for the glide's. */
-  private readonly glideToFocus = new Vector3();
-  private readonly glideToWay = new Vector3();
-  private readonly glideToUp = new Vector3();
-  private readonly glideFocus = new Vector3();
-  private readonly glideWay = new Vector3();
-  private readonly glideTurn = new Quaternion();
-  /** The whole of the swing, from one end's way back to the other's; {@link glideTurn} is the share of it done. */
-  private readonly glideSwing = new Quaternion();
+  private sweepView(to: PerspectiveCamera | null, eye: 'to' | 'from' | null, seconds: number): void {
+    const from = this.cameraOverride ?? this.camera.camera;
+    // Her own camera settled on her where she is, so the move heads somewhere
+    // still: one still catching up from a ride's lag flew the slide's glide
+    // out past the pit and back (park 2: a frame of the park wall from 20 m up).
+    if (to === null) this.camera.snapToPlayer(this.player.position);
+    this.sweep.start(from, this.player.position);
+    this.sweepTo = to;
+    this.sweepEyeLive = eye === 'to' ? to : null;
+    this.sweepHides = eye !== null;
+    if (eye === 'from') from.getWorldPosition(this.sweepEyeAt);
+    this.sweepSeconds = seconds;
+    this.sweepFor = 0;
+    this.cameraOverride = this.sweep.camera;
+    this.advanceSweep(0);
+  }
+
+  /** The camera drawn through while {@link sweepView} moves the view. */
+  private readonly sweep = new RideGlide();
+  /** Seconds into {@link sweepView}'s move; NaN when none is going. */
+  private sweepFor = Number.NaN;
+  private sweepSeconds = 1;
+  /** Where the move is going: a ride's camera, or null for her own. */
+  private sweepTo: PerspectiveCamera | null = null;
+  /** Getting in: the eye she is hidden near, read each frame. */
+  private sweepEyeLive: PerspectiveCamera | null = null;
+  /** Where that eye is (getting out: where it was). */
+  private readonly sweepEyeAt = new Vector3();
+  /** She is hidden near {@link sweepEyeAt}. */
+  private sweepHides = false;
+
+  /** A frame of {@link sweepView}, after her own camera has moved. */
+  private advanceSweep(dt: number): void {
+    if (Number.isNaN(this.sweepFor)) return;
+    if (this.cameraOverride !== this.sweep.camera) {
+      this.sweepFor = Number.NaN;
+      return;
+    }
+    // Not on while the view is held (a ride's new car warming): it would
+    // open part-way through the move.
+    if (!this.revealHold.holding) this.sweepFor += dt;
+    const k = smoothstep(0, 1, this.sweepFor / this.sweepSeconds);
+    this.sweep.blend(this.sweepTo ?? this.camera.camera, this.player.position, k);
+    if (this.sweepHides) {
+      this.sweepEyeLive?.getWorldPosition(this.sweepEyeAt);
+      this.player.group.visible = this.sweep.camera.position.distanceTo(this.sweepEyeAt) > CRUISER_HIDE_HER_WITHIN;
+    }
+    if (k < 1) return;
+    this.sweepFor = Number.NaN;
+    this.cameraOverride = this.sweepTo;
+    // In her eyes at the end of a way in; drawn at the end of anything else.
+    this.player.group.visible = this.sweepEyeLive === null;
+  }
 
   /**
-   * **From the ride's last shot to her own camera, moving**: over
-   * {@link GLIDE_HOME_SECONDS} the view swings round her from where the ride
-   * left it to where her camera is, and then her camera has it. No wipe and no
-   * cut: what was on screen stays on screen while she gets up in it.
-   *
-   * **A swing round her, not a straight line between two lenses.** The first
-   * cut of this moved the lens straight across and turned it separately, and
-   * half-way the two disagreed: on park 5 the view left her lying in the balls
-   * and looked at the grass beside the slide's legs for a frame, then the
-   * castle. Each end is held as *what it looks at* plus *the way back to the
-   * lens*; the glide moves the first, swings the second, and always looks at
-   * the first, so she stays in the middle of the move from end to end.
+   * **From the ride's last shot to her own camera, moving** ({@link sweepView}):
+   * over {@link GLIDE_HOME_SECONDS} the view swings round her from where the
+   * ride left it to where her camera is, and then her camera has it. No wipe
+   * and no cut: what was on screen stays on screen while she gets up in it.
    */
   private glideHome(): void {
     this.player.group.visible = true;
-    const from = this.cameraOverride;
-    if (!from) return;
-    // Her camera settled on her where she lies, so the glide heads somewhere
-    // still: it followed her down the whole ride with its own lag, and
-    // gliding at a camera still catching up flew the view out past the pit
-    // and back (park 2: a frame of the park wall from 20 m up).
-    this.camera.snapToPlayer(this.player.position);
-    this.glideFromReach = this.lookedAt(from, this.glideFromFocus, this.glideFromWay, this.glideFromUp);
-    this.glideFromFov = from.fov;
-    this.glideFor = 0;
-    this.cameraOverride = this.glideCamera;
-    this.advanceGlide(0);
+    if (!this.cameraOverride) return;
+    this.sweepView(null, null, GLIDE_HOME_SECONDS);
   }
 
   /**
-   * What `camera` is looking at, for {@link glideHome}: the point on its line
-   * of sight nearest her into `focus`, the way back from there to the lens
-   * into `way`, and its up on screen into `up`; returns how far the lens is.
+   * **Through a door, seen** — Jim, 19 Dec 2026: *"going into any indoor
+   * space, the camera should sweep in to show the player going through the
+   * door from close up; same on exiting."* `InteriorControls.throughDoor`, for
+   * every building's doors at once (`SpaceManager.throughDoor`).
+   *
+   * As she comes up to the doorway the park's camera comes down and in close
+   * on her ({@link DOOR_CLOSE_PITCH_DEGREES}, {@link DOOR_CLOSE_HALF_HEIGHT}). The
+   * two sides of a door are different places hundreds of metres apart, so the
+   * step between them is still the iris — but a late, short one, closing over
+   * the close-up of her in the doorway rather than over the park, and opening
+   * on the same close-up the far side, where she is walking in from the door
+   * as the camera goes back out to her own framing. Everything the iris holds
+   * for — a room still being fetched, a view still warming — it still holds
+   * for. A door that refused her (its room could not be fetched) leaves her
+   * where she was, and she is not walked on into it again.
    */
-  private lookedAt(camera: PerspectiveCamera, focus: Vector3, way: Vector3, up: Vector3): number {
-    camera.updateMatrixWorld();
-    camera.getWorldPosition(way);
-    camera.getWorldDirection(focus);
-    const reach = Math.max(1, _herFromLens.copy(this.player.position).sub(way).dot(focus));
-    focus.multiplyScalar(reach).add(way);
-    way.sub(focus).normalize();
-    up.set(0, 1, 0).applyQuaternion(camera.getWorldQuaternion(this.glideTurn)); // flat-ok: the camera's own up, turned as it is
-    return reach;
+  private throughDoor(midpoint: () => void, ready?: Promise<unknown> | (() => Promise<unknown>), opened?: () => void): void {
+    const her = this.player;
+    this.closeInOnTheDoor();
+    window.clearTimeout(this.doorTimer);
+    this.doorTimer = window.setTimeout(
+      () =>
+        this.transitions.irisWipe(
+          () => {
+            // Any walk she was on ends here: left going, it walked her on
+            // towards a point back outside, and out of the door again.
+            this.tapNavigator.cancel();
+            // The far side opens on the close shot, already there — set before
+            // the door's own snap (`SpaceManager`'s `snapCamera`), so the snap
+            // aims at her for the zoom it will be drawn at, exactly where the
+            // follow aims on the next frame (`check:camera-framing`'s doors).
+            this.camera.snapShotOverride(CAMERA_YAW_DEGREES, DOOR_CLOSE_PITCH_DEGREES, DOOR_CLOSE_DISTANCE);
+            this.camera.snapShotZoom(this.doorClose);
+            midpoint();
+            this.doorWent = her.position.distanceTo(this.doorFrom) > DOOR_WENT_THROUGH;
+            this.doorShot = 'held';
+          },
+          opened,
+          ready,
+          () => {
+            if (this.doorShot !== 'held') return;
+            this.doorShot = 'out';
+            this.doorShotFor = 0;
+            if (this.doorWent) this.walkOnThroughDoor(DOOR_WALK_IN_FROM, false);
+          },
+        ),
+      Math.max(0, DOOR_IN_SECONDS - IRIS_CLOSE_SECONDS) * 1000,
+    );
   }
 
-  /** A frame of {@link glideHome}, after her own camera has moved; hands the view to it at the end, or stops if anything else took it. */
-  private advanceGlide(dt: number): void {
-    if (Number.isNaN(this.glideFor)) return;
-    if (this.cameraOverride !== this.glideCamera) {
-      this.glideFor = Number.NaN;
+  /**
+   * **Into a booth through its door, seen** — the Spooky House's door, and
+   * every striped booth's: the same close shot as {@link throughDoor}, her
+   * walking on into the door as the camera comes in, and then the booth's own
+   * curtain closes over the close-up. When it opens again on the park she is
+   * where she was, at the door, so she turns and walks out of it as the camera
+   * goes back out ({@link advanceDoorShot}). A ride a booth sells (the ferris
+   * wheel's kiosk) boards at once, with its own way in.
+   */
+  private intoBooth(stallId: string): void {
+    if (this.world.sellsARide(stallId) || this.player.riding || this.miniGames.frozen || this.doorShot !== null) {
+      this.miniGames.enter(stallId);
       return;
     }
-    this.glideFor += dt;
-    const k = smoothstep(0, 1, this.glideFor / GLIDE_HOME_SECONDS);
-    const own = this.camera.camera;
-    const toReach = this.lookedAt(own, this.glideToFocus, this.glideToWay, this.glideToUp);
-    const glide = this.glideCamera;
-    this.glideFocus.lerpVectors(this.glideFromFocus, this.glideToFocus, k);
-    // The way back to the lens, swung from one end's to the other's. **Two
-    // quaternions, not one:** `slerpQuaternions(a, b)` copies `a` into itself
-    // before it reads `b`, so handed itself as `b` it slerped from no turn to
-    // no turn. The swing never happened — the glide kept the ride's last
-    // bearing, and the normal camera then took over 21 m and 13 degrees away
-    // in one frame (park 2; Jim: "suddenly jumps").
-    this.glideSwing.setFromUnitVectors(this.glideFromWay, this.glideToWay);
-    this.glideTurn.slerpQuaternions(_still, this.glideSwing, k);
-    this.glideWay.copy(this.glideFromWay).applyQuaternion(this.glideTurn);
-    glide.position.copy(this.glideFocus).addScaledVector(this.glideWay, lerp(this.glideFromReach, toReach, k));
-    glide.up.lerpVectors(this.glideFromUp, this.glideToUp, k);
-    if (glide.up.lengthSq() < 1e-6) glide.up.copy(this.glideToUp);
-    glide.up.normalize();
-    glide.lookAt(this.glideFocus);
-    glide.fov = lerp(this.glideFromFov, own.fov, k);
-    glide.aspect = own.aspect;
-    glide.near = own.near;
-    glide.far = own.far;
-    glide.updateProjectionMatrix();
-    glide.updateMatrixWorld(true);
-    if (k >= 1) {
-      this.cameraOverride = null;
-      this.glideFor = Number.NaN;
+    this.tapNavigator.cancel();
+    this.closeInOnTheDoor();
+    window.clearTimeout(this.doorTimer);
+    this.doorTimer = window.setTimeout(() => {
+      if (this.doorShot !== 'in') return;
+      this.tapNavigator.cancel();
+      this.miniGames.enter(stallId);
+      // Its curtain is closing over her: held close until it opens again.
+      // Refused (something else had her first): back out at once.
+      this.doorShot = this.miniGames.frozen ? 'booth' : 'out';
+      this.doorShotFor = 0;
+    }, DOOR_IN_SECONDS * 1000);
+  }
+
+  /**
+   * {@link throughDoor}'s and {@link intoBooth}'s start: her zoom kept and the
+   * close shot's worked out. She is not walked on: a door's band fires 0.4 m
+   * short of its boards (`spookyHouse/layout.ts`), inside the walk's own
+   * arrival distance, and a longer step only pressed her into a shut door —
+   * she arrives at it as the camera comes in, and is seen walking in from it
+   * the far side.
+   */
+  private closeInOnTheDoor(): void {
+    if (this.doorShot === null) this.doorZoom = this.camera.targetZoom;
+    this.doorClose = Math.min(
+      CAMERA_ZOOM_MAX,
+      Math.max(this.doorZoom, this.camera.zoomToFit(DOOR_CLOSE_HALF_WIDTH, DOOR_CLOSE_HALF_HEIGHT, 0)),
+    );
+    this.doorShot = 'in';
+    this.doorShotFor = 0;
+    this.doorFrom.copy(this.player.position);
+    this.camera.cancelLook();
+  }
+
+  /**
+   * {@link throughDoor}'s camera: `'in'`, coming in close; `'held'`, close,
+   * behind the iris; `'booth'`, close, behind a booth's curtain; `'out'`,
+   * going back out.
+   */
+  private doorShot: 'in' | 'held' | 'booth' | 'out' | null = null;
+  private doorShotFor = 0;
+  /** Her own zoom before the door's close shot took it, given back as it ends. */
+  private doorZoom = 1;
+  /** The close shot's zoom. */
+  private doorClose = 1;
+  /** Where she stood as the door took her — to tell whether it did. */
+  private readonly doorFrom = new Vector3();
+  /** The door took her through (she is the far side of it now). */
+  private doorWent = false;
+  private doorTimer = 0;
+
+  /** She walks on `metres`, the way she is facing — into a doorway, or in from one; `turnRound`, back the way she came, out of a booth's. */
+  private walkOnThroughDoor(metres: number, turnRound: boolean): void {
+    const her = this.player;
+    const facing = her.facing + (turnRound ? Math.PI : 0);
+    const at = her.position;
+    const ahead = { x: at.x + Math.sin(facing) * metres, y: at.y, z: at.z + Math.cos(facing) * metres };
+    this.tapNavigator.walkFor([ahead], () => undefined, true);
+  }
+
+  /** A frame of {@link throughDoor}'s camera, before her own camera moves: where it is to be. */
+  private advanceDoorShot(dt: number): void {
+    if (this.doorShot === 'booth') {
+      if (this.miniGames.frozen) return;
+      // The booth's curtain is opening on the park: out of its door.
+      this.doorShot = 'out';
+      this.doorShotFor = 0;
+      this.tapNavigator.cancel();
+      this.walkOnThroughDoor(DOOR_WALK_IN_FROM, true);
     }
+    if (this.doorShot === null || this.doorShot === 'held') return;
+    this.doorShotFor += dt;
+    if (this.doorShot === 'in') {
+      this.doorPose(smoothstep(0, 1, this.doorShotFor / DOOR_IN_SECONDS));
+      return;
+    }
+    const k = this.doorShotFor / DOOR_OUT_SECONDS;
+    if (k < 1) {
+      this.doorPose(1 - smoothstep(0, 1, k));
+      return;
+    }
+    this.doorShot = null;
+    this.camera.clearPoseOverride();
+    this.camera.setZoomTarget(this.doorZoom);
+  }
+
+  /** The door's shot, `close` of the way from her own camera's pose and zoom to the close one. */
+  private doorPose(close: number): void {
+    this.camera.setShotOverride(
+      CAMERA_YAW_DEGREES,
+      lerp(CAMERA_PITCH_DEGREES, DOOR_CLOSE_PITCH_DEGREES, close),
+      CAMERA_DISTANCE * Math.pow(DOOR_CLOSE_DISTANCE / CAMERA_DISTANCE, close),
+    );
+    this.camera.setZoomTarget(this.doorZoom * Math.pow(this.doorClose / this.doorZoom, close));
   }
 
   /** The Skyride's camera move under way: `'in'`, her getting in; `'out'`, getting out ({@link advanceCruiserShot}). */

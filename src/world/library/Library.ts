@@ -3,7 +3,7 @@ import type { PlacedDoorFrame } from '../../art/models/doorFrames';
 import type { Physics, Solid } from '../../physics/Physics';
 import { groundUnder } from '../building/ground';
 import type { InteriorControls } from '../building/Building';
-import { SpaceManager } from '../SpaceManager';
+import { SpaceManager, type SpaceChangeKind } from '../SpaceManager';
 import { bandWalkedThrough, type PortalBand } from '../tapSpacing';
 import { SPACE_LIBRARY, spaceAt } from '../spaces';
 import { pressAction, type InteractZone } from '../interact';
@@ -542,12 +542,13 @@ export class Library implements GameSystem {
   }
 
   /** Into the reading room, fetching and furnishing it behind the iris first if it is not here yet. */
-  private changeToRoom(midpoint: (room: FurnishedRoom) => void): void {
+  private changeToRoom(midpoint: (room: FurnishedRoom) => void, kind: SpaceChangeKind = 'iris'): void {
     this.spaces.changeToFurnished(
       () => this.room !== null,
       () => this.furnish(),
       () => midpoint(this.furnishedRoom),
       () => this.refuseDoor(),
+      kind,
     );
   }
 
@@ -1296,12 +1297,12 @@ export class Library implements GameSystem {
         return;
       }
       if (bandWalkedThrough(band, player)) {
-        this.changeToRoom(() => this.enterRoom());
+        this.changeToRoom(() => this.enterRoom(), 'door');
       }
       return;
     }
     if (bandWalkedThrough(libraryExitBand(), player)) {
-      this.spaces.changeTo(() => this.standOutside());
+      this.spaces.throughDoor(() => this.standOutside());
     }
   }
 

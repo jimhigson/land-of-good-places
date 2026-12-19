@@ -1119,6 +1119,27 @@ function grantDebugPet(search: string): void {
   gameStore.setCarried(null);
 }
 
+/**
+ * `?wheelchair=1` (or `=0`) — her in a wheelchair, or out of one, on any boot
+ * path, before the park is built (her model is built from
+ * `PlayerState.wheelchair`). `/spawn?pos=x,z&wheelchair=1` rolls her about;
+ * `/rail-race?wheelchair=1` boards the flat-bed cart.
+ *
+ * The session is made unsavable, as `?pets=` makes it: a link typed on the
+ * machine holding Eleri's save must not change who she made, for ever.
+ */
+function seatDebugWheelchair(search: string): void {
+  const value = new URLSearchParams(search).get('wheelchair');
+  if (value === null) return;
+  const on = value === '1' || value === 'true' ? true : value === '0' || value === 'false' ? false : null;
+  if (on === null) {
+    console.warn(`Land of Good Places: ?wheelchair=${value} not understood — expected 1 or 0.`);
+    return;
+  }
+  makeSessionUnsavable();
+  gameStore.setWheelchair(on);
+}
+
 /** What `/cute-o-dex` puts on the shelf — one or two of each kind of thing, so every kind of cubby shows. */
 const DEX_SHOWCASE: readonly string[] = [
   'pet.ripika',
@@ -1247,6 +1268,12 @@ function launchGame(
   grantDebugPets(location.search);
   // `?pet=puff` — the same funnel, for one species in particular (#803).
   grantDebugPet(location.search);
+  // `?wheelchair=1` (or `=0`) — the same funnel, for the same reason: her
+  // model is built from `PlayerState.wheelchair` in `new GameClass(...)`, so it
+  // has to be set before that. Works on any deep link —
+  // `/spawn?pos=x,z&wheelchair=1` to roll her about, `/rail-race?wheelchair=1`
+  // for the flat-bed cart.
+  seatDebugWheelchair(location.search);
   // `/book` files a bookmark when a book is read to the end — see its
   // `DeepLink` kind for why that must never reach a real save.
   if (deepLink?.kind === 'book') makeSessionUnsavable();

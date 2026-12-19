@@ -1,5 +1,5 @@
 import type { Group } from 'three';
-import { createKid, KID_HEAD_HEIGHT, type KidHandle, type KidOptions } from '../art/models/kid';
+import { createKid, KID_HEAD_HEIGHT, type KidHandle, type KidOptions, type KidWheelchair } from '../art/models/kid';
 import type { FacePaintDesign } from '../art/style/faces';
 import type { Expression } from '../art/style/faces';
 
@@ -91,6 +91,12 @@ export class CharacterModel {
   /** Where a worn keychain hangs — see `art/models/kid.ts`'s `keychainAnchor`. */
   readonly keychainAnchor: Group;
 
+  /**
+   * Her wheelchair, if she uses one (`PlayerState.wheelchair`), or `null`.
+   * `Player` sits her in it or folds it away; see `KidHandle.wheelchair`.
+   */
+  readonly wheelchair: KidWheelchair | null;
+
   private readonly kid: KidHandle;
 
   constructor(colours: CharacterColours, options: KidOptions = {}) {
@@ -110,6 +116,7 @@ export class CharacterModel {
     this.jetpackAnchor = this.kid.jetpackAnchor;
     this.glassesAnchor = this.kid.glassesAnchor;
     this.keychainAnchor = this.kid.keychainAnchor;
+    this.wheelchair = this.kid.wheelchair;
   }
 
   /**

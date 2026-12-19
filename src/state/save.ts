@@ -192,6 +192,8 @@ export interface SavedPlayer {
   readonly shoeColour?: number;
   /** `null` ("no glasses") is a real answer here too — read like `facePaint`. */
   readonly glassesKind?: GlassesKind | null;
+  /** Absent on every save written before wheelchairs — read as `false`. */
+  readonly wheelchair?: boolean;
   readonly health?: number;
   readonly maxHealth?: number;
   readonly facePaint?: FacePaintId;
@@ -508,6 +510,7 @@ function readPlayer(value: unknown): SavedPlayer | undefined {
   put(player, 'shoeKind', readMember(value['shoeKind'], SHOE_KINDS));
   put(player, 'shoeColour', readColour(value['shoeColour']));
   put(player, 'glassesKind', readNullableMember(value['glassesKind'], GLASSES_KINDS));
+  put(player, 'wheelchair', readBoolean(value['wheelchair']));
   put(player, 'health', readNumber(value['health']));
   put(player, 'maxHealth', readNumber(value['maxHealth']));
   // `facePaint` is a design id or `null` for a clean face, and `null` is a
