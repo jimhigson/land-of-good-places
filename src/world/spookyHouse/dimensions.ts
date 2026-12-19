@@ -25,9 +25,10 @@ export const SPOOKY_HOUSE_RIDGE = 10;
  * **How far the house reaches out of its walls at child height** — the door
  * frame and the crossed boards on the door, the window sills and the plinth.
  * Everything that comes down to the ground stands inside the walls plus this.
- * The door's hood, its brackets, the ghost and the eaves reach further, but
- * all of them start higher than she stands (`KID_HEIGHT`, 2.12 m), so she
- * walks under them; they are solid, so a jump bumps them.
+ * The door's hood, its brackets and the eaves reach further, but all of them
+ * start higher than she stands (`KID_HEIGHT`, 2.12 m), so she walks under
+ * them; they are solid, so a jump bumps them. The ghosts fly round the house
+ * further out still, over her head and not solid (`art/models/spookyGhosts.ts`).
  */
 export const SPOOKY_HOUSE_GROUND_REACH = 0.3;
 /**
@@ -43,7 +44,8 @@ export const SPOOKY_HOUSE_PLAN_REACH = 5.2;
  * (`parkManifest.ts`'s `pavedTo`), so the stretch a child walks under the hood
  * and the front eaves is the door's own allowance (`pathGraph.ts`'s
  * `doorAllowances`), not paving under a building. Anything else drawn over the
- * door's path must stand out of it: the ghost floats beside it, not over it.
+ * door's path must stand out of it. (The flying ghosts pass over it, high and
+ * not solid: `art/models/spookyGhosts.ts`.)
  */
 export const SPOOKY_HOUSE_PORCH_FRONT = 4.1;
 /**
