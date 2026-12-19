@@ -37,7 +37,7 @@ import { FLOWER_COLOURS, SECRETS, discoverSecret, gameStore, walksInParade } fro
 import { markBookRead } from './world/library/readBooks';
 import { giveLibraryCard } from './world/library/libraryCard';
 import { ALL_CATALOGUE_ITEMS, ownedLazyBodies } from './world/building/shops/catalogue';
-import { useRendererForIcons } from './ui/thingIcon';
+import { iconWarmPending, useRendererForIcons, warmIcons } from './ui/thingIcon';
 // The number only — `Parade` itself reaches `three` and the whole scene graph,
 // and this is the boot entry that lazy-loads `Game` on purpose.
 import { MAX_PARADE_VISIBLE } from './entities/parade/paradeCap';
@@ -1580,6 +1580,9 @@ function rideInThenPlay(
         const started = performance.now();
         let more = true;
         while (more && performance.now() - started < budget) more = reader.warmStep();
+        // …then the action chips' pictures (`ui/thingIcon.ts`), in what is left
+        // of the share: their own lights, so none of the park's programs either.
+        if (!more) more = warmIcons(budget - (performance.now() - started));
         if (!more) director.noteWarmupReady();
       }
     }
@@ -1648,7 +1651,7 @@ async function finishLaunch(
   // buttons still arrive together, just without the stall.
   // After the bus too, now: the warm-up's last step is a draw of the whole
   // park, which needs a frame that paints the real picture over it.
-  const held = !(rodeIn && game.parkWarmup.ready);
+  const held = !(rodeIn && game.parkWarmup.ready && iconWarmPending() === 0);
   const firstFramesWarm = held ? game.holdFirstFrames() : Promise.resolve();
   // Whether or not a ride hid it (see `rideInThenPlay`), the park's HUD is the
   // park's, and the park is what is about to be on screen.

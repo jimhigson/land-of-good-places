@@ -132,9 +132,19 @@ export function thingIcon(thing: IconThing | null, fallback: string, size: IconS
   return element;
 }
 
-/** As {@link thingIcon}, as an HTML string, for a caller that builds its markup as text. */
-export function thingIconHtml(thing: IconThing | null, fallback: string, size: IconSize = 'small'): string {
-  const url = thing ? picture(thing, size) : null;
+/**
+ * As {@link thingIcon}, as an HTML string, for a caller that builds its markup
+ * as text. `cachedOnly`: a picture not already made is the emoji this time,
+ * rather than made now — for a chip in a frame she is walking in (see
+ * {@link warmIcons}).
+ */
+export function thingIconHtml(
+  thing: IconThing | null,
+  fallback: string,
+  size: IconSize = 'small',
+  cachedOnly = false,
+): string {
+  const url = thing ? (cachedOnly ? (pictures.get(cacheKey(thing, size)) ?? null) : picture(thing, size)) : null;
   if (url === 'wait') {
     // Text cannot fill itself in later: the emoji this time, and the body is
     // fetched so the next time this is drawn it is the picture.
@@ -206,6 +216,49 @@ function picture(thing: IconThing, size: IconSize): string | null | 'wait' {
   }
   pictures.set(key, url);
   return url;
+}
+
+/**
+ * **Pictures made behind a cover, so none is made while she walks.** A picture
+ * is drawn into a render target under its own lights, so not one of the
+ * park's shader programs serves it: the first ice cream drawn on a chip, made
+ * as she walked up to the counter, linked new programs mid-walk — the stutter
+ * `check:no-midwalk-links` exists to catch. So the chips only ever show a
+ * picture already made (`ActionChips`), and every thing a chip in the park can
+ * show is queued here when the park is built ({@link queueIconWarm}) and made a
+ * share at a time behind the bus, or behind the first cover over the park
+ * (`Game.parkWarmup`'s hold), alongside the park's own warm-up.
+ */
+const warmQueue: IconThing[] = [];
+const warmQueued = new Set<string>();
+
+/** Queues pictures to be made behind a cover — see {@link warmQueue}. */
+export function queueIconWarm(things: Iterable<IconThing>): void {
+  for (const thing of things) {
+    const key = cacheKey(thing, 'small');
+    if (pictures.has(key) || warmQueued.has(key)) continue;
+    warmQueued.add(key);
+    warmQueue.push(thing);
+  }
+}
+
+/** Pictures still queued to be made behind a cover. */
+export function iconWarmPending(): number {
+  return warmQueue.length;
+}
+
+/**
+ * Makes queued pictures, whole ones, until `budgetMs` is spent; true while any
+ * are left. A model whose body is still loading is dropped from the queue — its
+ * chip keeps its emoji — rather than waited on.
+ */
+export function warmIcons(budgetMs: number): boolean {
+  const started = performance.now();
+  while (warmQueue.length > 0 && performance.now() - started < budgetMs) {
+    const thing = warmQueue.shift();
+    if (thing) picture(thing, 'small');
+  }
+  return warmQueue.length > 0;
 }
 
 function cacheKey(thing: IconThing, size: IconSize): string {

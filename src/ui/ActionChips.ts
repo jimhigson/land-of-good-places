@@ -5,7 +5,7 @@ import type { FrameContext, GameSystem } from '../core/types';
 import type { Selection } from '../world/Selection';
 import { PRIMARY_ACTION, type InteractZone, type ZoneAction } from '../world/interact';
 import type { LabelIdentity, LabelView, ManagedLabel, ScreenRect } from './LabelManager';
-import { thingIconHtml, thingKey } from './thingIcon';
+import { thingIconHtml, thingKey, type IconThing } from './thingIcon';
 
 /**
  * The action chips — GAME_DESIGN.md's SELECTION RULE, step 2: *"once selected,
@@ -238,9 +238,12 @@ export class ActionChips implements GameSystem, ManagedLabel {
       const key = this.keyFor(action, index);
       button.setAttribute('aria-label', action.label);
       button.innerHTML =
-        // A thing with a model is drawn as itself (`thingIcon.ts`); otherwise the emoji.
+        // A thing with a model is drawn as itself (`thingIcon.ts`); otherwise the
+        // emoji. Never a picture made now while she walks: one made behind the
+        // boot's cover (`chipThings`), or the emoji. Riding — the keyring
+        // stall's locked view — she is not walking, so it may be made then.
         (action.thing
-          ? thingIconHtml(action.thing, action.glyph ?? '')
+          ? thingIconHtml(action.thing, action.glyph ?? '', 'small', !this.riding())
           : action.glyph
             ? `<span class="emoji">${escapeHtml(action.glyph)}</span>`
             : '') +
@@ -452,4 +455,23 @@ function clamp(value: number, low: number, high: number): number {
   // the only sane answer, and a phone in portrait with three chips can reach it.
   if (low > high) return (low + high) / 2;
   return Math.min(high, Math.max(low, value));
+}
+
+/**
+ * **Every thing a chip in the park can show a picture of** — read off the
+ * zones' own actions, the one owner of what each chip says, so the pictures
+ * can be made behind the boot's cover rather than mid-walk (`thingIcon.ts`'s
+ * `warmIcons`). A zone whose actions cannot be asked yet is skipped: its chip
+ * shows its emoji.
+ */
+export function chipThings(zones: readonly InteractZone[]): IconThing[] {
+  const things: IconThing[] = [];
+  for (const zone of zones) {
+    try {
+      for (const action of zone.actions()) if (action.thing) things.push(action.thing);
+    } catch {
+      // Not askable before play starts — the chip keeps its emoji.
+    }
+  }
+  return things;
 }

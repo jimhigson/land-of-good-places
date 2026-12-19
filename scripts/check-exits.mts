@@ -2861,6 +2861,8 @@ const NOT_DRIVEN: Readonly<Record<string, string>> = {
     'restoring a save in the park: Game is not constructible headless — the same Player.teleportTo',
   'src/Game.ts: if (y === undefined) this.player.teleport(x, z, yaw);': '/spawn?pos=x,z: Game.enterDebugSpawn — the same Player.teleport',
   'src/Game.ts: else this.player.teleportTo(x, y, z, yaw);': '/spawn?pos=x,y,z: Game.enterDebugSpawn — the same Player.teleportTo',
+  'src/world/FacePaintStall.ts: this.player.teleport(this.standX, this.standZ, Math.atan2(stallX() - this.standX, stallZ() - this.standZ));':
+    "/face-paint: FacePaintStall.requestOpen, reached only from Game's deep-link dispatch (Game is not constructible headless) — the same Player.teleport, onto the stall's own stand spot, the one its chip walks her to",
   'src/world/coaster/Coaster.ts: this.player.endRide({ x, y: terrainHeight(x, z), z, facing: 0 });':
     "the Sky Cruiser on a park with no station (one decided before the station existed): its rider put down at the plan's exit; this park has a station, and its deck's put-down is driven",
   'src/Game.ts: this.endableRide()?.endRide();':
