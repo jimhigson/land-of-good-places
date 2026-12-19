@@ -154,8 +154,14 @@ const RIDE_SWEEP_SECONDS = 1.2;
 const DOOR_IN_SECONDS = 0.7;
 /** Seconds the camera takes back out to her own framing the far side, from the iris starting to open. */
 const DOOR_OUT_SECONDS = 0.75;
-/** How far she walks on into a doorway, and in from one the far side, metres. */
-const DOOR_WALK = 1.8;
+/**
+ * How far she steps on into a doorway, metres: no further than the room a
+ * door's band leaves before its boards (`spookyHouse/layout.ts`'s 0.4 m), or
+ * she walks into the door and shuffles against it.
+ */
+const DOOR_WALK_INTO = 0.5;
+/** How far she walks in from a doorway the far side, metres — into the room, or out onto the path. */
+const DOOR_WALK_IN_FROM = 1.8;
 /** About this much of the world round her in the close shot, half-width and half-height, metres: her (`KID_HEIGHT` 2.12 m) and the doorway. */
 const DOOR_CLOSE_HALF_WIDTH = 3.4;
 const DOOR_CLOSE_HALF_HEIGHT = 2.5;
@@ -3134,6 +3140,9 @@ export class Game {
       () =>
         this.transitions.irisWipe(
           () => {
+            // Her step into the doorway ends here: left going, it walked her
+            // on towards a point back outside, and out of the door again.
+            this.tapNavigator.cancel();
             midpoint();
             this.doorWent = her.position.distanceTo(this.doorFrom) > DOOR_WENT_THROUGH;
             // The far side opens on the close shot, already there.
@@ -3147,7 +3156,7 @@ export class Game {
             if (this.doorShot !== 'held') return;
             this.doorShot = 'out';
             this.doorShotFor = 0;
-            if (this.doorWent) this.walkOnThroughDoor(false);
+            if (this.doorWent) this.walkOnThroughDoor(DOOR_WALK_IN_FROM, false);
           },
         ),
       Math.max(0, DOOR_IN_SECONDS - IRIS_CLOSE_SECONDS) * 1000,
@@ -3173,6 +3182,7 @@ export class Game {
     window.clearTimeout(this.doorTimer);
     this.doorTimer = window.setTimeout(() => {
       if (this.doorShot !== 'in') return;
+      this.tapNavigator.cancel();
       this.miniGames.enter(stallId);
       // Its curtain is closing over her: held close until it opens again.
       // Refused (something else had her first): back out at once.
@@ -3192,7 +3202,7 @@ export class Game {
     this.doorShotFor = 0;
     this.doorFrom.copy(this.player.position);
     this.camera.cancelLook();
-    this.walkOnThroughDoor(false);
+    this.walkOnThroughDoor(DOOR_WALK_INTO, false);
   }
 
   /**
@@ -3212,12 +3222,12 @@ export class Game {
   private doorWent = false;
   private doorTimer = 0;
 
-  /** She walks on, the way she is facing, {@link DOOR_WALK} — into a doorway, or in from one; `turnRound`, back the way she came, out of a booth's. */
-  private walkOnThroughDoor(turnRound: boolean): void {
+  /** She walks on `metres`, the way she is facing — into a doorway, or in from one; `turnRound`, back the way she came, out of a booth's. */
+  private walkOnThroughDoor(metres: number, turnRound: boolean): void {
     const her = this.player;
     const facing = her.facing + (turnRound ? Math.PI : 0);
     const at = her.position;
-    const ahead = { x: at.x + Math.sin(facing) * DOOR_WALK, y: at.y, z: at.z + Math.cos(facing) * DOOR_WALK };
+    const ahead = { x: at.x + Math.sin(facing) * metres, y: at.y, z: at.z + Math.cos(facing) * metres };
     this.tapNavigator.walkFor([ahead], () => undefined, true);
   }
 
@@ -3228,7 +3238,8 @@ export class Game {
       // The booth's curtain is opening on the park: out of its door.
       this.doorShot = 'out';
       this.doorShotFor = 0;
-      this.walkOnThroughDoor(true);
+      this.tapNavigator.cancel();
+      this.walkOnThroughDoor(DOOR_WALK_IN_FROM, true);
     }
     if (this.doorShot === null || this.doorShot === 'held') return;
     this.doorShotFor += dt;
