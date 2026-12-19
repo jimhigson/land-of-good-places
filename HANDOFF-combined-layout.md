@@ -114,6 +114,16 @@ all 16 parks re-solved once, CI green. Do not merge it; the Overseer does.
   549a39819 (79d2cfd19) and leg-lean f90e2b135 (a47283011); step set = main's,
   tsc green. Pass 8 (`combined/solve8/`): validate 0 1 3 4 6 7 8 9 10 12 14,
   re-solve 5 2 11 13 15.
+- 00:2x: stopped pass 8 (5, 2 mid-solve; 11 accepted all validated), merged
+  cruiser-first-step de0c3be57 (ee3af9a46); tsc + typecheck:test green. Pass 9
+  (`combined/solve9/`): seed 5 first, validate the 11 alongside, then 2 11 13 15.
+- Seed 5 arcade refusals (5-r1 0.12 m, pass-8 5-r3 0.38 m "inside arcade"): the
+  arcade's control-deck canopy (ARCADE_DECK_FRONT_Z 3.9 > keep-off front 3.0,
+  half-x 6.3, underside 4.6 m) is in the arcade trimesh; connectors fanning off
+  the arcade door run under its sides. Pre-existing on main (#791); exposed by
+  the new stall connectors. Not fixed — the keep-off cannot simply grow (the
+  doormat is only 1.17 m past the canopy front). Look again only if seed 5
+  keeps failing on it. Diag: `combined/attempts8/arcade.mts`, `arcadehit.mts`.
 - (done) AFTER PASS 6: merge fix/combined-castle-door (1718fe219) and
   fix/cruiser-station-walks (101de9cf3); validate accepted parks (build:parks, no
   --force); re-solve the rest (2, 5, others) 2 lanes nice park-solve.lock; then
