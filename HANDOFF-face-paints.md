@@ -47,6 +47,15 @@ all skin)". "others two" = "others too": main has **six** designs
 - Screenshot script: scratchpad `fp/shots.mjs` (opens the stall panel via
   `window.game.world.facePaintStall.openPanel()`, `panel.showDesign(d)`).
 - Preview server: port 5882 (kill by PID when done).
-- Todo: tsc (queued on lock), look at shots and tune art, `-- --render` previews
-  into art/renders, rebase, PR. `/face-paint` deep link comes with
-  `feat/face-paint-closeup` (not added here).
+- Todo (22:45): done by 23:05, see below.
+
+## State (19 Dec, ~23:05)
+
+- Tuned on her real face from front-on close-ups (preview with
+  `reducedMotion: 'reduce'` so the plinth does not rock; scratchpad
+  `fp/shots3.mjs`): butterfly wings wider with lower pair tucked under, unicorn
+  horn wholly between her eyes (was under the fringe, read as a beak), flowers
+  bigger, spider web thicker and spider 1.3x.
+- `art/renders/face-paint-*.png` committed (`-- --render`).
+- Rebased onto origin/main (f410892b0), clean; scripts set = main's + `sculpt:face-paints`.
+- Todo: tsc result (queued on the lock), PR, kill dev server 5882 by PID, remove worktree.
