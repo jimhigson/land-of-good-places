@@ -2372,7 +2372,8 @@ export class NavGrid {
 
   /** For the checks ({@link NAV_GRID_BUILDS}.verify): a fresh whole lattice beside a patched one, compared cell by cell. */
   private verifyAgainstWhole(boundary: ParkBoundary): void {
-    const whole = new NavGrid(this.physics, this.body, boundary, this.connectors);
+    // The same lattice, laid whole: her own (`roam`) keeps the closures' levels too.
+    const whole = new NavGrid(this.physics, this.body, boundary, this.connectors, { roam: this.roam });
     whole.windowAround = this.windowAround;
     const counted = NAV_GRID_BUILDS.full;
     whole.rebuild(boundary);
