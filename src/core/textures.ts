@@ -1011,12 +1011,13 @@ export function stationBadgeTexture(name: string, accent: number, badge: Station
       ctx.stroke();
     }
 
-    // A little engine over the bar and a heart under it, each in the middle of
-    // its crescent of cream.
-    const crescent = (badge.barHalfHeight + badge.innerRadius) / 2;
+    // A little engine over the bar, sat just above it, and a heart in the
+    // middle of the crescent under it — each as big as its crescent of cream
+    // holds: the engine's top corners stay inside the cream middle.
     const room = badge.innerRadius - badge.barHalfHeight;
-    paintLittleEngine(ctx, px(0), py(crescent), m(room * 1.05), m(room * 0.72), ink);
-    paintHeart(ctx, px(0), py(-crescent), m(room * 0.5), ink);
+    const engineHeight = room * 0.8;
+    paintLittleEngine(ctx, px(0), py(badge.barHalfHeight + room * 0.06 + engineHeight / 2), m(room * 1.3), m(engineHeight), ink);
+    paintHeart(ctx, px(0), py(-(badge.barHalfHeight + badge.innerRadius) / 2), m(room * 0.7), ink);
 
     // The bar: a plum pill, a cream line just inside it, the name in cream.
     const barLeft = px(-badge.barHalfLength);
