@@ -37,7 +37,7 @@ all skin)". "others two" = "others too": main has **six** designs
 - Pushed: nine designs in `art/sculta/face_paint_*.sculta`, `face_paint_lib.sculta`,
   generated constants, `scripts/build-face-paints.mts` (`pnpm run sculpt:face-paints`),
   packed `src/art/assets/facePaintArt.ts` (45 KB), `faces.ts` rewired, `KID_FACE`
-  carries mouthW/mouthDrop, stall overlay gets `eyes: KID_FACE`, ASSET_MANIFEST 54.
+  carries mouthW/mouthDrop, stall overlay gets `eyes: KID_FACE`, ASSET_MANIFEST 55 (54 went to the wheelchair, #974).
 - `check:baked-face` exit 0; its paint check now records points (13536) and was
   proved red (79.20 mm with the vertical offset dropped).
 - Sculta gotchas: 2048 `def` calls per run (helpers are one inlined comprehension
