@@ -54,7 +54,6 @@ import { CharacterCreation, CuteODex, Hud, LiftPanel, ScreenControls, TapBurst, 
 import { FastForwardOverlay } from './ui/FastForward';
 import type { PrizeParadeItem } from './ui/DexPrize';
 import { catalogueThing, iconWarmPending, queueIconWarm, warmIcons } from './ui/thingIcon';
-import { takesTheLift } from './world/lift/wheelchair';
 import { ActionChips, chipThings } from './ui/ActionChips';
 import { ParkMap, type ParkStand } from './ui/ParkMap';
 import { RaceHud } from './ui/RaceHud';
@@ -3454,7 +3453,7 @@ export class Game {
     this.cruiserWalking = true;
     // Not by the stairs, for her in her wheelchair: across the exit platform
     // to its lift, and down in that.
-    const lift = way && takesTheLift(this.player) ? this.world.coaster.lifts.exit : undefined;
+    const lift = way && this.player.usesWheelchair ? this.world.coaster.lifts.exit : undefined;
     if (lift && this.tapNavigator.walkFor([lift.standAt(1)], (arrived) => {
       if (!arrived || !lift.carry(0, done)) done();
     })) return;

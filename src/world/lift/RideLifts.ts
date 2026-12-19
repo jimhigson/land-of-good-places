@@ -4,7 +4,6 @@ import type { Physics } from '../../physics/Physics';
 import type { InteractZone } from '../interact';
 import type { LiftDeps } from './Lift';
 import { RideLift, type RideLiftSite } from './RideLift';
-import { takesTheLift } from './wheelchair';
 
 /** Who walks her, for {@link RideLifts.byLift}: `Game`'s tap navigator. */
 export interface LiftWalker {
@@ -76,7 +75,7 @@ export class RideLifts {
 
   /**
    * **Her way to `(x, y, z)` by a lift, if a lift is her way there** — for
-   * her in her wheelchair (`wheelchair.ts`), where the walk is between a
+   * her in her wheelchair (`Player.usesWheelchair`, the one owner), where the walk is between a
    * ride's deck and the ground under it: the door to walk to instead, and the
    * lift carries her on (and her walk resumes from its other door). Null for
    * anybody who takes the stairs, and for any walk that stays on one level.
@@ -85,7 +84,7 @@ export class RideLifts {
   byLift(x: number, y: number, z: number): Vector3 | null {
     this.trip = null;
     const player = this.player;
-    if (!player || !takesTheLift(player)) return null;
+    if (!player || !player.usesWheelchair) return null;
     const her = player.position;
     for (const lift of this.lifts) {
       const there = lift.site.isUp(x, y, z);

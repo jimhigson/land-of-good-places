@@ -41,7 +41,7 @@ import {
  * ## Who rides it
  *
  * Anyone may: walk up to either door and the panel offers to call it. Her in
- * her wheelchair (`lift/wheelchair.ts`) is walked to it and carried by it
+ * her wheelchair (`Player.usesWheelchair`) is walked to it and carried by it
  * ({@link carry}) wherever the stairs would have been her way up or down.
  */
 
