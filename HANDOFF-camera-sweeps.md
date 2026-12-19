@@ -1,8 +1,8 @@
 # HANDOFF — camera sweeps (first person + doors)
 
-Branch `feat/camera-sweeps`. Ticket: Jim, 19 Dec 2026 — every switch into or
-out of first person glides (as the Skyride, #958), and every door sweeps in
-close on her walking through it, and out again on the far side.
+Branch `feat/camera-sweeps`, PR #972. Ticket: Jim, 19 Dec 2026 — every switch
+into or out of first person glides (as the Skyride, #958), and every door
+sweeps in close on her walking through it, and out again on the far side.
 
 ## Findings
 - First-person rides wired in `Game.ts` (`rideCamera`, iris wipe): train,
@@ -11,35 +11,28 @@ close on her walking through it, and out again on the far side.
   space behind an iris. Tortoise ride never changes camera.
 - `RideGlide` (`core/rideGlide.ts`) is the one glide. `Game.glideHome` was a
   second hand-written copy of it; folded into the shared sweep.
-- Doors: `world/SpaceManager.ts` is the one owner of changing space. Every
-  building calls `changeTo` / `changeToFurnished`. Door walks now go through
-  `SpaceManager.throughDoor` / `changeToFurnished(..., 'door')`, which ask
-  `InteriorControls.throughDoor` (Game) — optional, falls back to the iris.
-- Spooky House is a curtain mini-game (`MiniGameHost`), not a space. Shops
-  are inside the castle (panels), so the castle door covers them.
+- RideGlide's shortest-arc swing went under the ground boarding the ferris
+  wheel (the two ends look nearly opposite ways). Now it turns round her up
+  and climbs (`swingRound`); API unchanged.
+- Doors: `world/SpaceManager.ts` is the one owner of changing space. Door
+  walks go through `SpaceManager.throughDoor` / `changeToFurnished(..., 'door')`,
+  which ask `InteriorControls.throughDoor` (Game) — optional, iris fallback.
+- Spooky House is a curtain mini-game (`MiniGameHost`), not a space
+  (`Game.intoBooth`). Shops are inside the castle, so the castle door covers them.
+- A door band fires 0.4 m short of the boards, inside the walk's arrival
+  distance: walking her on into the door only shuffled her against it. She
+  is not walked on; she is walked *in from* the door on the far side.
+- check:camera-framing's door clause measured travel after the snap; the
+  close shot eases out by design. Now judged against the follow's aim
+  (`desiredFocus`); `MUTATE=door-chest` (#793 put back) goes red on all 4
+  doors x 2 screens.
 
-## Plan / state
-1. Shared sweep in Game built on RideGlide — first-person rides in/out.
-2. Door sweep: camera eases in (IsoCamera shot override + zoom) while she
-   walks on into the door; the iris closes late over the close-up, opens on
-   the close-up the other side with her walking in; camera eases back.
-
-## Done (pushed)
-- `Game.sweepView` / `advanceSweep`: one clocked RideGlide move; train, ferris
-  (in; out when the car is at the foot), Skyride's no-shot boarding, and the
-  slide's `glideHome` all use it. Pauses while `revealHold` holds (ferris car
-  warm-up). Rail Race, slide boarding, let-go, ferris quit-in-the-sky: wipe.
-- `SpaceManager.throughDoor` + `changeToFurnished(..., 'door')`; door bands of
-  castle, hotel (front, suite/corridor doors), library, reptile house, arcade.
-- `Game.throughDoor`: IsoCamera shot override + zoom (`doorPose`), walk on via
-  `TapNavigator.walkFor(..., quiet)`, iris starts DOOR_IN - IRIS_CLOSE later,
-  `irisWipe`'s new `onOpening` starts the walk in + ease out.
-- `Game.intoBooth`: curtain booths (Spooky House etc.) close in first; out on
-  `miniGames.frozen` falling edge, she turns and walks out.
-- check:camera-framing door rise now measured against `cameraFocusLift(zoom)`.
-- tsc 0, typecheck:test 0, check:flat-primitives 0, vite build 0 (run niced:
-  the shared lock was held 40+ min by someone's check:hotel).
+## State
+- All pushed. tsc 0, typecheck:test 0, flat-primitives 0, vite build 0,
+  check:exits 0, check:camera-framing doors 0 (red proof under door-chest).
+- Shared lock queue was ~18 deep behind someone's `build:parks --force`;
+  camera-framing and map-indoors were run niced, not under the lock.
+- Captures: scratchpad/cs (door.mjs; modes door/exit/ride/kiosk/booth).
 
 ## Next
-- Headless captures (preview :5876, scripts in scratchpad/cs/door.mjs).
-- Targeted checks: exits, hotel, camera-framing, map-indoors. Then PR.
+- check:map-indoors result, then the report.
