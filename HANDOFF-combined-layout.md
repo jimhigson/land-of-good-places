@@ -376,3 +376,24 @@ f7904074a; merge into feat/combined-layout when green.
 - 19 Dec: #946 squash-merged to main (a8047411f) past the reds. This commit
   is cherry-picked onto fix/main-green-946 (off origin/main), with the Sky
   Cruiser agent's fix/combined-fit-cull and the shard-3 timeout fix.
+
+## fix/main-green-946 (PR #948): main green after #946's forced merge
+
+Worktree .claude/worktrees/main-green-946 off origin/main a8047411f (main's
+tree == 26196ac87). NB fix/main-green is an older, unrelated branch, and
+.claude/worktrees/main-green is another agent's (fix/main-green-rapier).
+- 2df013dc5: air-rest-slide cherry-picked (solids-line).
+- 0449f31e5: fix/combined-fit-cull 4e77e1ba0 merged in (Sky Cruiser agent's;
+  its reds on #948 — lamp glow not warped (procgen + all parks), flat
+  primitive parkFacts.ts:2691, treeline coplanar seed 15 — are its to fix;
+  re-merge its head when the Overseer sends it).
+- Shard 3 (watchdog, check:exits 12 -> 21 min): ROOT CAUSE = CruiserTrip's
+  straight Errand from the ball pit's sign to the Sky Cruiser's stair foot
+  crosses the pit; one brush wakes all 1100 balls (one Rapier island).
+  Rail Race 189 s, seed 5: 3 wakes, awake 1485/5670 frames, physics 29.4
+  ms/frame awake vs 2.4 asleep; old main 0 wakes. Probe:
+  scratchpad/combined/prof/rr-exits.mts (copy into <worktree>/tmpprof/).
+  7a6f922a7: Errand gains required `throughBallPit`; only ballPitPlay's
+  errands true; others steer along the tangent of a circle BALL_PIT_REACH +
+  NPC_RADIUS round the pit (errand.ts roundTheBallPit). Registry moved to
+  crowdBallPit.ts.
