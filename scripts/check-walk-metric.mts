@@ -52,7 +52,7 @@ import { Physics } from '../src/physics/Physics.ts';
 import { GARDEN_PLAY_BOUNDARY, edgeRadiusAt, type ParkBoundary } from '../src/world/boundary.ts';
 import { Geo } from '../src/world/geo/Geo.ts';
 import { dropToGround } from '../src/world/geo/ground.ts';
-import { PLAYER_MAX_SPEED } from '../src/core/constants.ts';
+import { GROUND_SPHERE_RADIUS, PLAYER_MAX_SPEED } from '../src/core/constants.ts';
 import { RealPlayer, layTerrainGround } from './realPlayer.mts';
 
 const DT = 1 / 60;
@@ -147,7 +147,7 @@ function row(label: string, startX: number, startZ: number, dirX: number, dirZ: 
   else worstRadial = Math.max(worstRadial, error);
   const bad = error > TOLERANCE;
   if (bad) failed = true;
-  const lean = ((Math.asin(Math.min(1, d / 220)) * 180) / Math.PI).toFixed(1);
+  const lean = ((Math.asin(Math.min(1, d / GROUND_SPHERE_RADIUS)) * 180) / Math.PI).toFixed(1);
   note(
     `  ${label} d=${d.toFixed(1).padStart(5)} m (lean ${lean.padStart(4)} deg): ` +
       `covered ${real.toFixed(3)} m for ${intended.toFixed(3)} m asked — ratio ${ratio.toFixed(4)}${bad ? '   <-- FAILED' : ''}`,

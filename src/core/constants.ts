@@ -83,7 +83,13 @@ export const RIM_DROP = 17;
  * See {@link gradientAtParkRadius} for what the ground actually does at a given
  * reach — and note it is `tan θ`, not the `d / R` the old paragraph asserted.
  */
-export const GROUND_SPHERE_RADIUS = 220;
+/*
+ * **198, from 220, on 19 December 2026** — Jim, growing the park by half again:
+ * *"while increasing the park area, I'd like to also decrease the radius of the
+ * earth by 10% so the curvature is more visible."* A look again, chosen by eye
+ * like the 220 before it; nothing should copy it (ask this constant).
+ */
+export const GROUND_SPHERE_RADIUS = 198;
 
 /**
  * **The park grows as the world shrinks — SUPERSEDED, kept as the record of a

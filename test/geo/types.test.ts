@@ -26,6 +26,7 @@ import {
   Geo,
   type Up,
 } from '../../src/world/geo';
+import { GROUND_SPHERE_RADIUS } from '../../src/core/constants';
 
 /** A height that is genuinely one, and a coordinate that is genuinely not. */
 const high = altitudeOfMetres(3);
@@ -96,25 +97,34 @@ describe('an up can only come from the planet', () => {
   });
 
   it('and it is the real up, leaning away from world +Y with distance', () => {
-    // Quoted off the screen, not from memory. The inventory's headline 45.5deg
-    // is the lean of the GROUND at 157 m, where the terrain is at y = -65.7;
-    // a point 4 m in the air over the same column is 35.0deg, because it is
-    // nearer the planet's axis. Both are measured here so neither number can
-    // be cited for the other situation later.
+    // The up is the way out from the planet's centre, (0, -R, 0), so its lean
+    // off world +Y at (x, y, 0) is atan2(x, y + R). The ground at 157 m is the
+    // cap's own height there; `somewhere`, at world y = 4 over the same column
+    // (well above that ground), leans less, because it is nearer the planet's
+    // axis. Both are measured, so
+    // neither number can be cited for the other situation later — and both are
+    // derived from the radius rather than quoted for one, so this test follows
+    // the planet when its size is changed (R = 220 read 45.5 and 35.0 deg).
+    const R = PLANET_RADIUS;
+    const groundY = -(R - Math.sqrt(R * R - 157 * 157));
+    const degrees = (x: number, y: number): number => (Math.atan2(x, y + R) * 180) / Math.PI;
     const inTheAir = somewhere.up(new Vector3());
     // flat-ok: world +Y is the datum the lean is being measured AGAINST here
     const overhead = new Vector3(0, 1, 0);
     const airDegrees = (Math.acos(inTheAir.dot(overhead)) * 180) / Math.PI;
 
-    const onTheGround = Geo.fromWorld(157, -65.68, 0).up(new Vector3());
+    const onTheGround = Geo.fromWorld(157, groundY, 0).up(new Vector3());
     const groundDegrees = (Math.acos(onTheGround.dot(overhead)) * 180) / Math.PI;
 
     process.stderr.write(
-      `[geo] up at 157 m: ${groundDegrees.toFixed(1)}deg off world +Y on the ground, ` +
-        `${airDegrees.toFixed(1)}deg at 4 m up\n`,
+      `[geo] up at 157 m on R = ${R}: ${groundDegrees.toFixed(1)}deg off world +Y on the ground, ` +
+        `${airDegrees.toFixed(1)}deg at world y = 4\n`,
     );
-    expect(groundDegrees).toBeCloseTo(45.5, 1);
-    expect(airDegrees).toBeCloseTo(35.0, 1);
-    expect(PLANET_RADIUS).toBe(220);
+    expect(groundDegrees).toBeCloseTo(degrees(157, groundY), 6);
+    expect(airDegrees).toBeCloseTo(degrees(157, 4), 6);
+    // And they differ, so the two situations really are told apart.
+    expect(groundDegrees - airDegrees).toBeGreaterThan(5);
+    // The planet Geo works on is the one the world owns, not a copy of it.
+    expect(PLANET_RADIUS).toBe(GROUND_SPHERE_RADIUS);
   });
 });
