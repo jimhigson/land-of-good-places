@@ -2796,6 +2796,15 @@ export class NavGrid {
   private hopClears = new Map<number, boolean>();
   private hopsFor = -1;
 
+  /**
+   * Jumps tested against the world so far ({@link hopClearOnce} asking
+   * {@link roomToJump} or {@link hopClear} afresh), for a sliced search to
+   * see it has just done one: a test is a few hundred times an expansion, so
+   * {@link SEARCH_CHUNK}'s count of expansions between looks at the clock is
+   * no measure of time once one is in the chunk.
+   */
+  private hopTests = 0;
+
   /** Everything kept about hops belongs to one lattice: a new one starts again. */
   private freshHops(): void {
     if (this.hopsFor === this.generation && this.hopState.length >= this.nodeCount) return;
@@ -2878,6 +2887,7 @@ export class NavGrid {
     if (room === 0) {
       room = this.roomToJump(from) ? 1 : 2;
       this.hopRoom[from] = room;
+      this.hopTests += 1;
     }
     if (room === 2) return false;
     const key = from * this.nodeCount + to;
@@ -2885,6 +2895,7 @@ export class NavGrid {
     if (known !== undefined) return known;
     const clear = this.hopClear(from, to);
     this.hopClears.set(key, clear);
+    this.hopTests += 1;
     return clear;
   }
 
@@ -3122,6 +3133,7 @@ export class NavGrid {
     const timed = deadline !== Infinity;
     if (timed && performance.now() >= deadline) return false;
     let sinceLook = 0;
+    let hopTests = this.hopTests;
 
     while (search.heapLength > 0) {
       if (timed && sinceLook >= SEARCH_CHUNK) {
@@ -3149,6 +3161,12 @@ export class NavGrid {
       this.expandGoalZ = goalZ;
       this.expandGoalY = goalY;
       this.forEachStep(node, this.relaxStep, search.free);
+      // A jump tested against the world just now: look at the clock before
+      // the next expansion, not {@link SEARCH_CHUNK} of them on.
+      if (hopTests !== this.hopTests) {
+        hopTests = this.hopTests;
+        sinceLook = SEARCH_CHUNK;
+      }
     }
 
     search.endNode = search.bestNode;
