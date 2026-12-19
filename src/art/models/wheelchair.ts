@@ -170,13 +170,8 @@ export function createWheelchair(): WheelchairHandle {
 
   for (const [name, { colour, outline }] of Object.entries(STILL_PARTS)) place(name, colour, outline);
 
-  const turning: Turning[] = [];
   for (const [name, { colour, outline }] of Object.entries(TURNING_PARTS)) {
-    const radius = radiusOf(name);
-    for (const side of SIDES) {
-      const mesh = place(`${name}_${side}`, colour, outline);
-      turning.push({ node: mesh, rest: mesh.quaternion.clone(), radius });
-    }
+    for (const side of SIDES) place(`${name}_${side}`, colour, outline);
   }
 
   const bagMount = new Group();
@@ -187,16 +182,38 @@ export function createWheelchair(): WheelchairHandle {
     root,
     bagMount,
     meshes,
-    roll(rolled: number): void {
-      // About the chair's own across axis, through each axle: forward is a
-      // positive turn about +X (the top of the wheel goes forward). Turned
-      // before the node's own placement turn, so the left wheel — placed half
-      // a turn round — rolls the same way as the right.
-      for (const wheel of turning) {
-        _spin.setFromAxisAngle(_xAxis, rolled / wheel.radius);
-        wheel.node.quaternion.copy(wheel.rest).premultiply(_spin);
-      }
-    },
+    roll: wheelchairRoller((name) => root.getObjectByName(name)),
+  };
+}
+
+/**
+ * **Turns a chair's wheels**, wherever its nodes are: the chair
+ * {@link createWheelchair} built, or a crowd child's skeleton copy of one
+ * (`entities/npc/kidCrowd.ts`), whose stand-ins carry the same names. `find`
+ * looks a node up by its mesh name (`wheelchair.tyre_0`, …); each node's turn
+ * *now* is taken as its rest, so call this before anything has rolled it.
+ *
+ * The returned function takes metres rolled along her facing, absolute.
+ */
+export function wheelchairRoller(find: (name: string) => Object3D | undefined): (rolled: number) => void {
+  const turning: Turning[] = [];
+  for (const name of Object.keys(TURNING_PARTS)) {
+    const radius = radiusOf(name);
+    for (const side of SIDES) {
+      const node = find(`wheelchair.${name}_${side}`);
+      if (!node) throw new Error(`wheelchair: no 'wheelchair.${name}_${side}' to turn.`);
+      turning.push({ node, rest: node.quaternion.clone(), radius });
+    }
+  }
+  return (rolled: number): void => {
+    // About the chair's own across axis, through each axle: forward is a
+    // positive turn about +X (the top of the wheel goes forward). Turned
+    // before the node's own placement turn, so the left wheel — placed half
+    // a turn round — rolls the same way as the right.
+    for (const wheel of turning) {
+      _spin.setFromAxisAngle(_xAxis, rolled / wheel.radius);
+      wheel.node.quaternion.copy(wheel.rest).premultiply(_spin);
+    }
   };
 }
 

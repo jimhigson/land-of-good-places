@@ -637,6 +637,13 @@ export interface KidWheelchair {
    */
   readonly out: boolean;
   setOut(out: boolean): void;
+  /**
+   * How far behind her the bag of `kind` hangs while she is sat in the chair:
+   * the chair's `bagMount` z that puts that bag's front against the backrest.
+   * Asked by the crowd, whose children each wear their own bag on one
+   * shared prototype (`entities/npc/kidCrowd.ts`).
+   */
+  bagOffset(kind: BackpackKind): number;
 }
 
 export interface KidHandle extends CreatureHandle {
@@ -1293,8 +1300,10 @@ function seatInWheelchair(
   root.add(chair.root);
   const bag: readonly Object3D[] = [...(backpackRig?.parts.map((part) => part.mesh) ?? []), ...carried];
   let out = false;
+  const bagOffset = (kind: BackpackKind): number =>
+    backpackRig ? WHEELCHAIR_BACKREST_REAR_Z - backpackRig.frontOf(kind) : 0;
   const refit = (): void => {
-    chair.bagMount.position.z = backpackRig ? WHEELCHAIR_BACKREST_REAR_Z - backpackRig.frontOf(backpackRig.kind) : 0;
+    chair.bagMount.position.z = backpackRig ? bagOffset(backpackRig.kind) : 0;
   };
   const apply = (): void => {
     chair.root.visible = out;
@@ -1312,6 +1321,7 @@ function seatInWheelchair(
       out = next;
       apply();
     },
+    bagOffset,
     refit,
   };
   handle.setOut(true);

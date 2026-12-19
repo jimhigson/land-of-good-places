@@ -168,6 +168,12 @@ const PET_COUNT = 2;
 const NPC_SEED = 20260726;
 
 /**
+ * One child in this many uses a wheelchair. Every tenth slot, so a park of any
+ * size has its share, rather than a coin flip that could hand a small park none.
+ */
+const WHEELCHAIR_EVERY = 10;
+
+/**
  * **A child's personal space**: closer than this and two children step aside
  * from each other ({@link NpcSystem}'s `stepAside`).
  *
@@ -712,6 +718,11 @@ export class NpcSystem implements GameSystem {
     // And another for the shoes, same reasoning, own salt so it cannot
     // collide with the bags' (90210) or the names' (424242).
     const shoeRng = new Rng(NPC_SEED + 24680);
+    // And which children use a wheelchair (Jim, 19 Dec 2026: *"some NPCs
+    // should be wheelchair users"*): one in every {@link WHEELCHAIR_EVERY},
+    // evenly through the slots, starting where this stream says. Its own
+    // stream for the same reason as the bags', so it reshuffles nobody else.
+    const chairOffset = new Rng(NPC_SEED + 13579).int(0, WHEELCHAIR_EVERY - 1);
 
     // If the player named themselves after one of the pinned cast, that one
     // is not in the park — a family request (Jim, 4 August): "if the player
@@ -753,7 +764,7 @@ export class NpcSystem implements GameSystem {
     if (!gardenGrid) throw new Error('NpcSystem: the garden has no NavGrid to stand waypoints on');
     this.graph = new PoiGraph({ grid: gardenGrid, sample: this.planner.groundSampler });
 
-    this.kids = new KidCrowd(NPC_COUNT);
+    this.kids = new KidCrowd(NPC_COUNT, { wheelchairs: true });
     this.group.add(this.kids.crowd.group);
 
     const spawnNodes = this.graph.spawnNodes();
@@ -805,10 +816,14 @@ export class NpcSystem implements GameSystem {
       const shoes = CROWD_SHOE_KINDS[shoeRng.int(0, CROWD_SHOE_KINDS.length - 1)] ?? 'plain';
       const scale = rng.range(0.86, 1.04);
 
+      // A pinned kid is somebody the family asked for, as they asked: never
+      // handed a chair nobody asked for.
+      const wheelchair = !pinned && (i + chairOffset) % WHEELCHAIR_EVERY === 0;
+
       const avatar: NpcAvatar =
         pinned && needsIndividualModel(pinned)
           ? this.buildIndividualAvatar(pinned, colours, hairStyle, scale, backpack, shoes)
-          : this.kids.spawn(colours, hairStyle, scale, eyeVariant, backpack, shoes);
+          : this.kids.spawn(colours, hairStyle, scale, eyeVariant, backpack, shoes, wheelchair);
       // Forces the face variant to match immediately — otherwise a
       // child whose expression never transitions away from the default
       // 'neutral' would never call `setExpression` and a pinned kid's eyes
