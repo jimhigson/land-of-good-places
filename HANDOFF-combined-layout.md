@@ -168,3 +168,17 @@ all 16 parks re-solved once, CI green. Do not merge it; the Overseer does.
   set each seed's manifest `restart` to its accepted N, then
   `LGP_SEEDS=... LGP_LANES=5 pnpm run build:parks -- --force --recorded-only`.
 - Seed 5 is the default seed most checks use: open the draft PR as soon as 5 is in.
+- blocks2 (old source): accepted 15 r0, 11 r6 (files in `combined/blocks2/files/`).
+  Judged and rejected: 5 r7-r12, 13 r1-r7, 2 r3-r7. Seed 2 r8 BROKEN: RangeError
+  'bridge-screen draws 1 point(s) from 3' — routeCurve throws (#706) before
+  drawnBridgeTrespass's own collapse guard could run; solid- and chute-screen had
+  the same dead guard. Fixed on `fix/combined-screen-collapse` 9e8c98ceb
+  (`drawnCurveOf` in src/world/paths.ts, one owner; routeCurve still throws for a
+  laid route), merged a431cc908; step set = main's; tsc green. Proof:
+  `combined/collapse/probe.mts` (WT=, LGP_SEED=4): before throws, after false.
+- 03:2x blocks3 on the fixed source: `2:8 13:8 5:13`, log `combined/blocks3/log`.
+  Seed 2 r8 giving a verdict (not broken) is the fix's proof in a real park.
+- Final install (all 16, official path), once 2/13/5 have restarts: set manifest
+  `restart` for 15->0, 11->6, and 2/13/5 -> theirs; then
+  `LGP_LANES=4 LGP_PARK_TIMEOUT_MS=2700000 pnpm run build:parks -- --recorded-only`
+  (validates the 11 under the new source, re-solves the 5 at their recorded restart).
