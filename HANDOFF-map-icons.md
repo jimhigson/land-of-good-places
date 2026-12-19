@@ -8,9 +8,8 @@ Branch `feat/map-real-icons`, worktree `.claude/worktrees/map-icons`.
 returns `{ canvas, alphaAt, dataUrl() }`, or null. `ModelIconCache` keeps the
 results. The views are `FRONT_VIEW`, `THREE_QUARTER_VIEW`, or any
 `{ yaw, pitch, frame }`. It takes any Object3D. For a live park model it draws
-the meshes `staticBatch` merged away (proxies; nothing live changes). Its first
-commit is the one titled "modelIcon: a picture of any model, rendered from the
-model" (run `git log --oneline -- src/ui/modelIcon.ts`).
+the meshes `staticBatch` merged away (proxies; nothing live changes). First commit:
+**7b527f4d3** on `feat/map-real-icons`. Branch from it.
 
 ## Decisions
 
@@ -24,7 +23,7 @@ model" (run `git log --oneline -- src/ui/modelIcon.ts`).
 
 ## State
 
-- [ ] modelIcon.ts committed and pushed
+- [x] modelIcon.ts committed and pushed (7b527f4d3)
 - [ ] ParkMap draws pictures from models (feature to root object, alpha hit test)
 - [ ] check:map-indoors asks the map's own picture painter, not the art kit
 - [ ] headless screenshots (landscape and portrait)

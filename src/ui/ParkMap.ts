@@ -1,4 +1,4 @@
-import { Vector3 } from 'three';
+import { Vector3, type Object3D, type WebGLRenderer } from 'three';
 import { BUILDING_STEP_UP, PLAYER_RADIUS } from '../core/constants';
 import { KID_HEIGHT } from '../art/models/kidHeight';
 import { DEFAULT_RULES } from '../physics/CharacterBody';
@@ -15,9 +15,11 @@ import { ENTRANCE_GATE_HALF_WIDTH } from '../world/entrance/layout';
 import { CAT_BUS_LENGTH, CAT_BUS_ROUTE_NUMBER } from '../world/entrance/catBus';
 import { capture, wheelNotches } from '../core/input/PointerControls';
 import { completesTap, tapCandidate, tapDriftedTooFar, type TapCandidate } from '../core/input/tapGesture';
-import { MAP_PALETTE, drawIcon } from './parkMapArt';
+import { MAP_PALETTE, drawIcon, drawPicture, drawShadowUnder } from './parkMapArt';
 import { iconLabel } from './Hud';
-import type { Silhouette } from './canvasSilhouette';
+import { pictureSilhouette, recordSilhouette, type Silhouette } from './canvasSilhouette';
+import { BatchedSources, ModelIconCache, renderModelIcon, type ModelIcon } from './modelIcon';
+import { mapModelOf } from './parkMapModels';
 import { parkMapFeatures, type MapFeature } from './parkMapContent';
 import {
   clampMapView,
@@ -214,7 +216,31 @@ export function featureIconPx(kind: MapFeature['kind'], scale: number): number {
  */
 const BUILDING_TAP_SLOP_PX = 2;
 
-/** Which drawing a feature gets. Stations and the fountain share one each. */
+/**
+ * Pixels along the longer side of each picture rendered from a real model
+ * (`modelIcon.ts`). The biggest picture the map draws is the castle's, about
+ * five `uiUnitPx` across, at up to two device pixels to the CSS pixel: this
+ * covers that with room to spare, and is drawn down from there.
+ */
+const MAP_PICTURE_PX = 256;
+
+/** Where a feature's picture goes on the canvas, and the picture. */
+interface PicturePlacement {
+  /** The feature's own spot. */
+  readonly fx: number;
+  readonly fy: number;
+  /** Its drawing size, {@link featureIconPx}. */
+  readonly size: number;
+  /** Its picture made from its real model, or `null` for the drawn fallback. */
+  readonly picture: ModelIcon | null;
+  /** The rectangle the picture fills, centred on the spot. */
+  readonly box: LabelBox;
+}
+
+/**
+ * Which vector drawing a feature gets when it has no model to picture — the
+ * trees, and a fallback. Stations and the fountain share one each.
+ */
 export function iconKey(feature: MapFeature): string {
   if (feature.kind === 'station') return 'station';
   if (feature.kind === 'fountain') return 'fountain';
@@ -224,6 +250,11 @@ export function iconKey(feature: MapFeature): string {
 export interface ParkMapDeps {
   readonly world: World;
   readonly player: Player;
+  /**
+   * The game's renderer, which draws each building's picture from its real
+   * model the first time the map needs it (`modelIcon.ts`).
+   */
+  readonly renderer: WebGLRenderer;
   /** Walk the character to a world point — wraps `TapNavigator.navigateTo`. */
   walkTo(x: number, y: number, z: number): void;
   /** True while something else already owns the screen (a ride, a mini-game). */
@@ -387,6 +418,16 @@ export class ParkMap {
    * taps on them walked her round behind the building (#794's third QA round).
    */
   private readonly pictures: { readonly building: LeavableBuilding | null; readonly silhouette: Silhouette }[] = [];
+  /**
+   * **Every building's picture, made from its real model** (Jim, 19 December
+   * 2026: *"a flat version of the real model is perfect"*), once each, the
+   * first time the map draws it — see {@link modelPicture}.
+   */
+  private readonly modelPictures = new ModelIconCache();
+  /** Where the static batches are, per graph a model hangs in, walked once each. */
+  private readonly batchedByTop = new Map<Object3D, BatchedSources>();
+  /** Milliseconds spent rendering pictures in the render under way, for QA (`dataset.pictureMs`). */
+  private pictureMs = 0;
 
   private readonly deps: ParkMapDeps;
 
@@ -977,7 +1018,12 @@ export class ParkMap {
     this.projection = projection;
     this.scale = projection.scale;
 
+    this.pictureMs = 0;
     this.renderOutdoor();
+    // What the pictures cost, on the render that made them (the first, as a
+    // rule), and how many are of real models — read off the DOM by QA.
+    if (this.pictureMs > 0) this.canvas.dataset.pictureMs = this.pictureMs.toFixed(1);
+    this.canvas.dataset.modelPictures = String(this.features().filter((each) => this.modelPicture(each)).length);
     // Kept without her, then she is put on top — see `base`.
     this.base.width = this.canvas.width;
     this.base.height = this.canvas.height;
@@ -1134,23 +1180,18 @@ export class ParkMap {
     // front of her. This is the number #359 is actually about.
     let visibleFeatures = 0;
     for (const feature of features) {
-      const [fx, fy] = this.planeToCanvas(feature.x, feature.z);
-      const { label, accent } = this.featureCopy(feature);
-      const size = featureIconPx(feature.kind, this.scale);
+      const at = this.pictureAt(feature);
+      const { fx, fy, size, box } = at;
+      const { label } = this.featureCopy(feature);
       // Off-screen once zoomed in. Skipped entirely rather than drawn into the
       // void: an icon box outside the canvas can still block a label that
       // wanted to sit near the edge, so leaving them in would cost names for
       // pictures nobody can see.
-      if (
-        fx + size < 0 ||
-        fx - size > this.canvasCssWidth ||
-        fy + size < 0 ||
-        fy - size > this.canvasCssHeight
-      ) {
+      if (box.right < 0 || box.left > this.canvasCssWidth || box.bottom < 0 || box.top > this.canvasCssHeight) {
         continue;
       }
       visibleFeatures += 1;
-      const silhouette = drawIcon(ctx, iconKey(feature), fx, fy, size, accent);
+      const silhouette = this.paintPictureAt(ctx, feature, at, true);
       this.pictures.push({ building: this.leavableOn(feature), silhouette });
       // Reserve the picture's own box, so a *later* name cannot be written
       // across it — labels used to test only against other labels, which is
@@ -1158,11 +1199,13 @@ export class ParkMap {
       // The picture's solid core only. A sprite's box is mostly air at the
       // corners, and reserving the whole of it starved the labels: measured at
       // 7 names of 14 on a desktop, worse than the bug being fixed.
+      const boxW = box.right - box.left;
+      const boxH = box.bottom - box.top;
       const core: LabelBox = {
-        left: fx - size * 0.3,
-        right: fx + size * 0.3,
-        top: fy - size * 0.42,
-        bottom: fy + size * 0.4,
+        left: box.left + boxW * 0.2,
+        right: box.right - boxW * 0.2,
+        top: box.top + boxH * 0.08,
+        bottom: box.bottom - boxH * 0.1,
       };
       this.iconBoxes.push(core);
       placed.push({ px: fx, py: fy, size, label });
@@ -1290,6 +1333,86 @@ export class ParkMap {
       );
     }
     return out;
+  }
+
+  /**
+   * **A feature's picture, made from the model the park draws it with** — once,
+   * the first time it is asked for, and kept (`modelIcon.ts`, `parkMapModels.ts`).
+   * `null` for a feature with no model to picture, which is drawn from the
+   * vector kit instead; a model that fails to render says so in the console
+   * and falls back the same way, rather than leaving a hole in the map.
+   */
+  private modelPicture(feature: MapFeature): ModelIcon | null {
+    return this.modelPictures.get(feature.id, () => {
+      const model = mapModelOf(this.deps.world, feature);
+      if (!model) return null;
+      const started = performance.now();
+      try {
+        const top = BatchedSources.topOf(model.root);
+        let batched = this.batchedByTop.get(top);
+        if (!batched) {
+          batched = new BatchedSources(top);
+          this.batchedByTop.set(top, batched);
+        }
+        return renderModelIcon(this.deps.renderer, model.root, { view: model.view, size: MAP_PICTURE_PX, batched });
+      } catch (error) {
+        console.error(`Land of Good Places: the map could not draw ${feature.id} from its model`, error);
+        return null;
+      } finally {
+        model.dispose();
+        this.pictureMs += performance.now() - started;
+      }
+    });
+  }
+
+  /**
+   * Where a feature's picture goes: centred on its spot, fitted inside its
+   * drawing size with its own proportions kept — a tall castle stays tall, a
+   * wide station stays wide.
+   */
+  private pictureAt(feature: MapFeature): PicturePlacement {
+    const [fx, fy] = this.planeToCanvas(feature.x, feature.z);
+    const size = featureIconPx(feature.kind, this.scale);
+    const picture = this.modelPicture(feature);
+    const fit = picture ? size / Math.max(picture.canvas.width, picture.canvas.height) : 1;
+    const halfW = picture ? (picture.canvas.width * fit) / 2 : size / 2;
+    const halfH = picture ? (picture.canvas.height * fit) / 2 : size / 2;
+    return { fx, fy, size, picture, box: { left: fx - halfW, right: fx + halfW, top: fy - halfH, bottom: fy + halfH } };
+  }
+
+  /**
+   * **Paints a feature's picture at its place on the map**, into any context
+   * drawn in the map's own CSS-pixel coordinates, and answers what it covers.
+   * With `withShadow` false it is the thing alone, without the lawn's shadow
+   * under it. The one painter of a picture: the map draws through it, and so
+   * does `check:map-indoors`, which finds the points on a building's picture
+   * by painting it alone.
+   */
+  paintFeature(ctx: CanvasRenderingContext2D, feature: MapFeature, withShadow = true): Silhouette {
+    return this.paintPictureAt(ctx, feature, this.pictureAt(feature), withShadow);
+  }
+
+  private paintPictureAt(
+    ctx: CanvasRenderingContext2D,
+    feature: MapFeature,
+    at: PicturePlacement,
+    withShadow: boolean,
+  ): Silhouette {
+    if (!at.picture) {
+      const { accent } = this.featureCopy(feature);
+      if (withShadow) return drawIcon(ctx, iconKey(feature), at.fx, at.fy, at.size, accent);
+      return recordSilhouette(ctx, (recording) => drawPicture(recording, iconKey(feature), at.fx, at.fy, at.size, accent));
+    }
+    const { left, right, top, bottom } = at.box;
+    if (withShadow) drawShadowUnder(ctx, at.fx, bottom, right - left);
+    ctx.save();
+    // Drawn several times smaller than it was rendered: the browser's better
+    // downscale, so a thin railing does not shimmer into dots.
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(at.picture.canvas, left, top, right - left, bottom - top);
+    ctx.restore();
+    return pictureSilhouette(at.picture, left, top, right - left, bottom - top);
   }
 
   /** The map's features for the park as it stands — see `parkMapContent.ts`. */

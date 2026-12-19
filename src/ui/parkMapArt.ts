@@ -178,10 +178,25 @@ export function drawGroundShadow(
   cy: number,
   size: number,
 ): void {
+  shadowEllipse(ctx, cx, cy + size * 0.44, size * 0.36, size * 0.1);
+}
+
+/**
+ * The same soft shadow, under a picture of known width whose foot is at
+ * `baseY` — a picture made from a real model (`modelIcon.ts`), which is as
+ * wide as the thing is rather than a fixed share of an icon box.
+ */
+export function drawShadowUnder(ctx: CanvasRenderingContext2D, cx: number, baseY: number, width: number): void {
+  const rx = width * 0.46;
+  const ry = Math.max(1, rx * 0.22);
+  shadowEllipse(ctx, cx, baseY - ry * 0.35, rx, ry);
+}
+
+function shadowEllipse(ctx: CanvasRenderingContext2D, cx: number, cy: number, rx: number, ry: number): void {
   ctx.save();
   ctx.fillStyle = 'rgba(80, 92, 40, 0.15)';
   ctx.beginPath();
-  ctx.ellipse(cx, cy + size * 0.44, size * 0.36, size * 0.1, 0, 0, Math.PI * 2);
+  ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
 }

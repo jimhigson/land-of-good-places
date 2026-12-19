@@ -787,6 +787,9 @@ export class Game {
     this.parkMap = new ParkMap(uiRoot, {
       world: this.world,
       player: this.player,
+      // Each building on the map is a picture of its real model, rendered on
+      // this renderer the first time the map draws it.
+      renderer: this.engine.renderer,
       walkTo: (x, y, z) => this.tapNavigator.navigateTo(x, y, z),
       // The same question the HUD's own menu asks every frame, through the same
       // one owner — see `core/attraction.ts`. It was written out longhand here
