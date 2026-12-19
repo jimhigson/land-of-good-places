@@ -21,7 +21,6 @@ import {
   stationFloorAt,
   stationSoffitAt,
   type CruiserStationPose,
-  type StationSide,
 } from './cruiserStation';
 import {
   STATION_GATE_OPEN_DEGREES,
