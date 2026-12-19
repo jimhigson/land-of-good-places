@@ -28,6 +28,19 @@ export interface NpcRig {
  * named pet, the floor-length simulated ponytail). See `NpcSystem.ts`'s
  * `buildIndividualAvatar`.
  */
+/**
+ * **A child's wheelchair**, on an avatar built with one. `NpcCharacter` sits
+ * her in it while she gets about on her own, and folds it away while she is
+ * somewhere else — on a seat, riding, up a tree — exactly the player's rule
+ * (`Player.animateWheelchair`).
+ */
+export interface NpcWheelchair {
+  /** True: the chair drawn and her bag on its back. False: folded away, the bag on her back. */
+  setOut(out: boolean): void;
+  /** Turns the wheels to `rolled` metres travelled, absolute. */
+  roll(rolled: number): void;
+}
+
 export interface NpcAvatar {
   readonly rig: NpcRig;
   /** Resting head height, read off the model so a retune carries through. */
@@ -56,6 +69,8 @@ export interface NpcAvatar {
    * instance buffer to flush, so it has none.
    */
   readonly member?: CrowdMember;
+  /** Her wheelchair, if she uses one. Absent for everybody else. */
+  readonly wheelchair?: NpcWheelchair;
 }
 
 /**

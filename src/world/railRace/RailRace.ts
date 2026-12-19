@@ -31,7 +31,7 @@ import {
 } from './track';
 import type { Claim, GroundClaims } from '../../boot/groundClaims';
 import { LANE_COUNT, PLAYER_LANE, RIDE_SCALE, type RailRaceRoute } from './route';
-import { createCart, petPerchTop, SEAT_HEIGHT, type CartHandle } from './cart';
+import { createCart, SEAT_HEIGHT, type CartHandle } from './cart';
 import { placeRaceCart, seatRaceRider } from './seat';
 import { createSparks, type Sparks } from './sparks';
 import {
@@ -699,7 +699,8 @@ export class RailRace implements GameSystem {
       this.carts.push({ rider: riderOnGrid(index, this.activeRing.route.scale), group, cart, isPlayer: false, kid, sad: 0, yaw: 0, pitch: 0 });
     });
 
-    const playerCart = createCart(LANE_COLOURS[PLAYER_LANE] ?? PALETTE.markerMint);
+    // Hers can be a flat-bed, for a child in a wheelchair (`requestBoard`).
+    const playerCart = createCart(LANE_COLOURS[PLAYER_LANE] ?? PALETTE.markerMint, { flatBed: true });
     const group = playerCart.root;
     this.group.add(group);
     this.carts.push({
@@ -725,7 +726,8 @@ export class RailRace implements GameSystem {
     holding: 'the Rail Race',
     letGo: () => this.arrive(),
     // Her companion rides on the cart's own pet perch, beside her seat — the
-    // place the cart was built with for one (`cart.ts`, `petPerchTop`).
+    // place the cart was built with for one (`cart.ts`, `CartHandle.perchTop`;
+    // in front of her on the flat-bed).
     companion: { beside: (seat) => this.companionSeat(seat) },
   };
 
@@ -737,7 +739,7 @@ export class RailRace implements GameSystem {
     if (!this.riding) return false;
     const cart = this.me.group;
     cart.updateMatrixWorld();
-    cart.localToWorld(petPerchTop(this.perch));
+    cart.localToWorld(this.me.cart.perchTop(this.perch));
     seat.x = this.perch.x;
     seat.y = this.perch.y;
     seat.z = this.perch.z;
@@ -799,6 +801,13 @@ export class RailRace implements GameSystem {
     if (this.riding || !this.player || this.phase !== 'waiting') return false;
     this.riding = true;
     this.player.beginRide(this.holder);
+    // **In her wheelchair, on the flat-bed.** Jim, 19 Dec 2026: *"on riding
+    // the rail race there shuld be a special flat-bed cart that the wheelchair
+    // can ride on"*. She stays in her chair, her bag on its back, and her cart
+    // is the flat-bed for this race instead of the tub.
+    const inChair = this.player.usesWheelchair;
+    this.player.ridesInChair = inChair;
+    this.me.cart.setFlatBed(inChair);
     // RIDE_SCALE scales her own live model too, not just the decorative
     // rivals — reset in arrive() so she is her normal size again once she is
     // walking around the park.
@@ -1393,7 +1402,9 @@ export class RailRace implements GameSystem {
     // her. Handed to `Player` as a number rather than posed here, because her
     // own animation rewrites the very transforms the fold needs — see
     // `Player.railRaceDuck` and `duckPose.ts`.
-    setRiderLegsVisible(this.player.model, this.legsShow);
+    // In her chair on the flat-bed her legs are in plain view on the deck,
+    // with no tub round them to hide them from, so they stay.
+    setRiderLegsVisible(this.player.model, this.legsShow || this.player.ridesInChair);
     // Everything her body is doing, stated at once. See `RiderPose` — four
     // things want `body.rotation.x` and handing them over one at a time is how
     // they end up fighting.
@@ -1414,7 +1425,7 @@ export class RailRace implements GameSystem {
     this.player.model.head.rotation.y = turn.head;
     // Along the cart's own axes, not the world's — see `seat.ts`, which the
     // check seats her through too.
-    seatRaceRider(this.player, cart, this.me, rideScale, wobble, turn.body);
+    seatRaceRider(this.player, cart, this.me, rideScale, wobble, turn.body, this.me.cart.riderHeight);
   }
 
   private arrive(): void {
@@ -1448,6 +1459,8 @@ export class RailRace implements GameSystem {
       const { x: platformX, y: platformY, z: platformZ, facing } = this.platform;
       // Undo the RIDE_SCALE boarding scale-up now she's back on foot.
       this.player.model.root.scale.setScalar(1);
+      // The tub again, for whoever boards next.
+      this.me.cart.setFlatBed(false);
       this.player.endRide({ x: platformX, y: platformY, z: platformZ, facing });
       // Where the rule actually put her, for the party gathered round her.
       const { x, z } = this.player.position;

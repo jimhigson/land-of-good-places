@@ -13,6 +13,7 @@ import { createIntent, clearIntent, RUN_INTENT, type CharacterDriver, type Chara
 import type { NpcAvatar } from './npcAvatar';
 import { applyRidePose, type RidePosture } from '../ridePose';
 import { layKick } from '../kickPose';
+import { poseInWheelchair } from '../../art/models/wheelchair';
 import { CrowdBody } from './crowdBody';
 
 /**
@@ -103,6 +104,8 @@ export class NpcCharacter {
 
   private facing: number;
   private walkPhase: number;
+  /** Metres she has covered, for a wheelchair's wheels — `walkPhase` wraps, this does not. */
+  private rolled = 0;
   private gait = 0;
   /** Her height when she last left the ground, for the knees' tuck in a hop. */
   private takeoffY = 0;
@@ -370,6 +373,7 @@ export class NpcCharacter {
     this.scriptedGait = clamp01(speed / NPC_WALK_SPEED);
     this.walkPhase += stepped * PLAYER_BOB_CYCLES_PER_METRE * TAU;
     if (this.walkPhase > TAU) this.walkPhase -= TAU;
+    this.rolled += stepped;
   }
 
   /**
@@ -776,6 +780,7 @@ export class NpcCharacter {
     this.gait = damp(this.gait, clamp01(planarSpeed / NPC_WALK_SPEED), 0.07, dt);
     this.walkPhase += planarSpeed * PLAYER_BOB_CYCLES_PER_METRE * TAU * dt;
     if (this.walkPhase > TAU) this.walkPhase -= TAU;
+    this.rolled += planarSpeed * dt;
   }
 
   /**
@@ -813,6 +818,16 @@ export class NpcCharacter {
    */
   private animate(elapsed: number, posture: RidePosture | null): void {
     const rig = this.avatar.rig;
+    // In her wheelchair while she gets about on her own; on a seat, a ride or
+    // up a tree she has moved out of it, and it folds away — the player's own
+    // rule (`Player.animateWheelchair`).
+    const chair = this.avatar.wheelchair;
+    const inChair = chair !== undefined && posture === null && !this.climbingFlag;
+    chair?.setOut(inChair);
+    if (chair && inChair) {
+      this.animateInWheelchair(elapsed, chair);
+      return;
+    }
     if (posture !== null) {
       // No bob, no squash, no walk-cycle lean — she is not walking, she is
       // riding or sitting. Reset to rest before folding the posture over it,
@@ -915,6 +930,32 @@ export class NpcCharacter {
       this.avatar.setExpression(this.expression);
     }
 
+  }
+  /**
+   * Her walk, in a wheelchair: the same phase and gait pushing the wheels
+   * instead of swinging the legs (`poseInWheelchair`, the player's own pose),
+   * the wheels turned by the ground she has covered. She still waves; there
+   * is no hop tuck and no kick, which are both a walker's legs.
+   */
+  private animateInWheelchair(elapsed: number, chair: NonNullable<NpcAvatar['wheelchair']>): void {
+    const rig = this.avatar.rig;
+    const gait = this.gait;
+    const breathe = Math.sin(elapsed * 1.9 + this.walkPhase) * 0.014 * (1 - gait);
+    poseInWheelchair(rig, { phase: this.walkPhase, gait, breathe, headHeight: this.avatar.headBaseY });
+    chair.roll(this.rolled);
+
+    // The right arm is still the waving arm, lifted off the rim.
+    const wave = this.intent.wave;
+    if (wave > 0) {
+      const waggle = Math.sin(elapsed * 11) * 0.42;
+      rig.rightArm.rotation.x = lerp(rig.rightArm.rotation.x, -2.45, wave);
+      rig.rightArm.rotation.z = lerp(rig.rightArm.rotation.z, -0.75 + waggle, wave);
+    }
+
+    if (this.intent.expression !== this.expression) {
+      this.expression = this.intent.expression;
+      this.avatar.setExpression(this.expression);
+    }
   }
 }
 

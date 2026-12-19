@@ -138,6 +138,9 @@
  * - `=sine` is the sway that hid from the third: ±3 cm sideways in a smooth
  *   8 Hz sine (`CHECK_CAMERA_FRAMING_SINE_HZ=n` for another), the same while
  *   she walks fast — the closest-zoom walks must go red on the shake clause.
+ * - `=door-chest` puts #793 back: a door's snap aims 1.25 m up her body in
+ *   world `y` rather than where the follow aims. All four doors must go red
+ *   on the opening clause — the two walked ones under their close shot too.
  * - The doors part is proved against the camera before PR #793's re-review
  *   (`git show 4a532e7e:src/core/IsoCamera.ts`): all four doors go red,
  *   the view rising 3.5 to 3.7 m up her after the snap.
@@ -171,7 +174,7 @@ import { launchServedBrowser } from './lib/devServerSocket.mts';
 const BASE = (process.env.CHECK_CAMERA_FRAMING_URL ?? process.env.CHECK_WALKING_URL ?? 'http://127.0.0.1:5173').replace(/\/$/, '');
 const SEED = Number(process.env.CHECK_CAMERA_FRAMING_SEED ?? CANONICAL_PARK_SEED);
 const MUTATE = process.env.CHECK_CAMERA_FRAMING_MUTATE ?? '';
-const MUTATIONS = ['no-band', 'snap', 'shake', 'wobble', 'sine', 'no-recap'];
+const MUTATIONS = ['no-band', 'snap', 'shake', 'wobble', 'sine', 'no-recap', 'door-chest'];
 if (MUTATE !== '' && !MUTATIONS.includes(MUTATE)) throw new Error(`CHECK_CAMERA_FRAMING_MUTATE=${MUTATE} is not one of this check's mutations: ${MUTATIONS.join(', ')}`);
 /** `MUTATE=sine`'s frequency, Hz: 8 unless `CHECK_CAMERA_FRAMING_SINE_HZ` says otherwise — to find where the shake clause stops seeing. */
 const SINE_HZ = Number(process.env.CHECK_CAMERA_FRAMING_SINE_HZ ?? 8);
@@ -313,6 +316,10 @@ interface Frame {
   vh: number;
   /** How far the focus sits above her feet, metres (her altitude indoors, `altitudeAt` out). */
   lift: number;
+  /** How far above her feet the follow is aiming this frame (`desiredFocus`), in the same measure as {@link lift}. */
+  aim: number;
+  /** A door's close shot (`Game.throughDoor`) is moving the camera, by design. */
+  doorShot: boolean;
   /** She is in a building, not the park. */
   indoors: boolean;
   /** How many times `snapToPlayer` had been called by this frame. */
@@ -384,9 +391,14 @@ async function install(page: Page): Promise<void> {
     const camera = g.camera;
     let snaps = 0;
     const snapToPlayer = camera.snapToPlayer;
-    camera.snapToPlayer = function (this: unknown, ...args: unknown[]) {
+    camera.snapToPlayer = function (this: any, ...args: unknown[]) {
       snaps += 1;
-      return snapToPlayer.apply(this, args);
+      const result = snapToPlayer.apply(this, args);
+      // #793 put back: a door's snap aims 1.25 m up her body in world `y`,
+      // not through the follow's own `altitudeAt`/`yAtAltitude`.
+      // flat-ok: the bug being reproduced is exactly a +y lift indoors
+      if (mutate === 'door-chest' && !isOutdoors(g.player.position.x, g.player.position.z)) this.focus.y = g.player.position.y + 1.25;
+      return result;
     };
     if (!draw) {
       const renderer = g.engine.renderer;
@@ -504,8 +516,16 @@ async function install(page: Page): Promise<void> {
           const p = g.player.position;
           const f = this.focusPoint;
           const indoors = !isOutdoors(p.x, p.z);
-          // flat-ok: indoors only, where up is +Y (`upFor` off the sphere) and y is the height QA measured the door rise in
-          return { lift: indoors ? f.y - p.y : altitudeAt(f.x, f.y, f.z) - altitudeAt(p.x, p.y, p.z), indoors, snaps };
+          const a = this.desiredFocus;
+          return {
+            // flat-ok: indoors only, where up is +Y (`upFor` off the sphere) and y is the height QA measured the door rise in
+            lift: indoors ? f.y - p.y : altitudeAt(f.x, f.y, f.z) - altitudeAt(p.x, p.y, p.z),
+            // flat-ok: the same measure as `lift`, of where the follow is aiming
+            aim: indoors ? a.y - p.y : altitudeAt(a.x, a.y, a.z) - altitudeAt(p.x, p.y, p.z),
+            indoors,
+            snaps,
+            doorShot: g.doorShot != null,
+          };
         })(),
       });
     };
@@ -1274,6 +1294,10 @@ async function walkTheScreen(browser: Browser, screen: Screen): Promise<void> {
  * doormats of those two are fixed only on one seed's park, and this check
  * runs on any. Each is a fresh page: a park left mid-building is not a park
  * the next one can start from.
+ *
+ * The two walked doors open on a close shot of her that eases back out
+ * (`Game.throughDoor`, Jim 19 Dec 2026); the deep-linked two take the plain
+ * iris and no camera move. So the four cover both roads in.
  */
 async function throughTheDoors(browser: Browser, screen: Screen): Promise<void> {
   const doors = [
@@ -1322,7 +1346,12 @@ async function throughTheDoors(browser: Browser, screen: Screen): Promise<void> 
           } finally {
             for (const key of [...keys].reverse()) await page.keyboard.up(key);
           }
-          if (entered) await waitGame(page, DOOR_SETTLE_S);
+          if (entered) {
+            // A walked door's close shot runs on after the iris; the settle
+            // is measured from when it has handed the camera back.
+            await until(() => page.evaluate(() => (window as any).game.doorShot == null), DOOR_WALK_S);
+            await waitGame(page, DOOR_SETTLE_S);
+          }
         });
       } else {
         entered = false;
@@ -1339,7 +1368,12 @@ async function throughTheDoors(browser: Browser, screen: Screen): Promise<void> 
   }
 }
 
-/** One door's frames: from the snap that brought her in, the focus must stay put up her. */
+/**
+ * One door's frames. The view must open where the follow aims, within
+ * {@link DOOR_RISE_M}. Then, on a door with no close shot, it must stay put up
+ * her; on a walked door, whose close shot eases out by design, it must have
+ * come to rest on the follow's aim by the end.
+ */
 function judgeDoor(screen: Screen, label: string, frames: Frame[], entered: boolean): void {
   const before = frames[0]?.snaps ?? 0;
   const first = frames.findIndex((f) => f.indoors && f.snaps > before && !f.excused);
@@ -1354,26 +1388,50 @@ function judgeDoor(screen: Screen, label: string, frames: Frame[], entered: bool
   const opened = after[0]!;
   const settled = after.at(-1)!;
   const seconds = settled.t - opened.t;
+  // **Against where the follow is aiming on each frame** (`desiredFocus`), in
+  // the same measure as the lift. A walked door's close shot (`Game.throughDoor`,
+  // Jim 19 Dec 2026) opens close on her and eases back out, and the height the
+  // follow aims at changes with the zoom by design (`cameraFocusLift`) — so a
+  // view travelling up her is no longer, by itself, a fault on such a door.
+  // What this clause exists for is #793: a snap that opened 3.6 m away from
+  // where the follow wanted it, and then travelled. That is a gap between the
+  // view and the aim on the frame the door opens, and it is asked directly.
+  const gap = (f: Frame): number => f.lift - f.aim;
+  const closeShot = after.some((f) => f.doorShot);
   let furthest = opened;
   for (const f of after) if (Math.abs(f.lift - opened.lift) > Math.abs(furthest.lift - opened.lift)) furthest = f;
   const moved = furthest.lift - opened.lift;
   note(
-    `check:camera-framing: ${screen.name}: ${label} at zoom ${opened.zoom.toFixed(2)}: the view opened ${opened.lift.toFixed(2)} m above her feet ` +
-      `and was ${settled.lift.toFixed(2)} m ${seconds.toFixed(2)} s later (${after.length} frames, furthest ${moved >= 0 ? '+' : ''}${moved.toFixed(2)} m); ` +
-      `her feet ${opened.feetY.toFixed(3)} -> ${settled.feetY.toFixed(3)} down the screen`,
+    `check:camera-framing: ${screen.name}: ${label} at zoom ${opened.zoom.toFixed(2)}${closeShot ? ' (a close shot, easing out)' : ''}: ` +
+      `the view opened ${opened.lift.toFixed(2)} m above her feet, ${gap(opened) >= 0 ? '+' : ''}${gap(opened).toFixed(2)} m off the follow's aim, ` +
+      `and was ${settled.lift.toFixed(2)} m ${seconds.toFixed(2)} s later, ${gap(settled) >= 0 ? '+' : ''}${gap(settled).toFixed(2)} m off it ` +
+      `(${after.length} frames, furthest ${moved >= 0 ? '+' : ''}${moved.toFixed(2)} m); her feet ${opened.feetY.toFixed(3)} -> ${settled.feetY.toFixed(3)} down the screen`,
   );
   say(
     `  [${screen.name}] ${label.padEnd(26)} lift ${opened.lift.toFixed(2)} -> ${settled.lift.toFixed(2)} m  ` +
-      `feet ${opened.feetY.toFixed(3)} -> ${settled.feetY.toFixed(3)}  (${after.length} frames)`,
+      `off aim ${gap(opened).toFixed(2)} -> ${gap(settled).toFixed(2)} m  feet ${opened.feetY.toFixed(3)} -> ${settled.feetY.toFixed(3)}  (${after.length} frames)`,
   );
-  if (seconds < DOOR_SETTLE_S * 0.9) {
-    fouls.push(`${screen.name}: ${label}: only ${seconds.toFixed(2)} s were seen after the door (under ${DOOR_SETTLE_S} s), so the settle was not measured`);
+  const calm = after.filter((f) => !f.doorShot);
+  if (calm.length === 0 || calm.at(-1)!.t - (calm[0]?.t ?? 0) < DOOR_SETTLE_S * 0.9) {
+    fouls.push(`${screen.name}: ${label}: only ${seconds.toFixed(2)} s were seen after the door, ${calm.length} frames of them its own, so the settle was not measured`);
   }
-  if (Math.abs(moved) > DOOR_RISE_M) {
+  if (Math.abs(gap(opened)) > DOOR_RISE_M) {
+    fouls.push(
+      `${screen.name}: ${label}: the view opened ${Math.abs(gap(opened)).toFixed(2)} m ${gap(opened) < 0 ? 'below' : 'above'} where the follow aims — ` +
+        `${opened.lift.toFixed(2)} m above her feet against ${opened.aim.toFixed(2)} m, at zoom ${opened.zoom.toFixed(2)}`,
+    );
+  }
+  if (!closeShot && Math.abs(moved) > DOOR_RISE_M) {
     fouls.push(
       `${screen.name}: ${label}: the view ${moved > 0 ? 'rose' : 'fell'} ${Math.abs(moved).toFixed(2)} m up her after the door — ` +
         `it opened ${opened.lift.toFixed(2)} m above her feet and reached ${furthest.lift.toFixed(2)} m ${(furthest.t - opened.t).toFixed(2)} s later, ` +
         `her feet going from ${opened.feetY.toFixed(3)} to ${furthest.feetY.toFixed(3)} down the screen`,
+    );
+  }
+  if (closeShot && Math.abs(gap(settled)) > DOOR_RISE_M) {
+    fouls.push(
+      `${screen.name}: ${label}: ${(settled.t - opened.t).toFixed(2)} s after the door, its close shot long handed back, the view was still ` +
+        `${Math.abs(gap(settled)).toFixed(2)} m off where the follow aims (${settled.lift.toFixed(2)} m above her feet against ${settled.aim.toFixed(2)} m)`,
     );
   }
 }

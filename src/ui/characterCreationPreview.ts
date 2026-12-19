@@ -94,6 +94,12 @@ export interface PreviewChoice {
    * `exactOptionalPropertyTypes`.
    */
   readonly facePaint?: FacePaintDesign | null;
+  /**
+   * Whether she uses a wheelchair — sat in it, her bag on its back. See
+   * `PlayerState.wheelchair`. Optional, and read as `false`, so a screen that
+   * has no say in it still draws her as she is when it passes her state.
+   */
+  readonly wheelchair?: boolean;
 }
 
 /**
@@ -467,6 +473,7 @@ export class CharacterPreview {
       backpackColour: choice.backpackColour,
       shoe: choice.shoesColour,
       shoeKind: choice.shoes,
+      wheelchair: choice.wheelchair ?? false,
     });
     // A fresh choice gets an immediate happy face — the same "it worked!"
     // beat a purchase or a pet pick gets everywhere else in the game — and

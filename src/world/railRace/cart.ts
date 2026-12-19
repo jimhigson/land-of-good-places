@@ -1,4 +1,4 @@
-import { Color, Group, Mesh, Object3D, Quaternion, SpotLight, Vector3 } from 'three';
+import { BoxGeometry, Color, Group, Mesh, Object3D, Quaternion, SpotLight, Vector3, type Material } from 'three';
 import { PALETTE } from '../../core/palette';
 import { cartAssetMesh, cartAssetPart } from '../../art/models/cartAsset';
 import { addOutline, decal, disposeTree, solid, toonMaterial } from '../../art/style/materials';
@@ -240,8 +240,59 @@ const HEADLAMP_DECAY = 1.4;
  */
 const HEADLAMP_INTENSITY = 90;
 
+/**
+ * **The flat-bed cart's deck**: the top a wheelchair rolls onto, in the cart's
+ * own frame (before the ring's scale). Jim, 19 Dec 2026: *"on riding the rail
+ * race there shuld be a special flat-bed cart that the wheelchair can ride
+ * on"*.
+ *
+ * As low as the cart's own wheels allow: a hair above their tops, so the deck
+ * clears them at every turn of a wheel. Low matters, because she rides in her
+ * chair *on* it, not dropped into a seat (`SIT_HIP_DROP`), so her hips stand
+ * this much above a seated rider's: `FLAT_BED_TOP − (SEAT_HEIGHT −
+ * SIT_HIP_DROP)` = 0.15 m at park scale — under the 0.29 m by which a ducked
+ * head clears a duck bar (`hazards.ts`), which `check:rail-race` measures on
+ * the real model in her chair.
+ */
+const FLAT_BED_DECK_THICKNESS = 0.03;
+const FLAT_BED_WHEEL_CLEARANCE = 0.008;
+export const FLAT_BED_TOP = 2 * WHEEL_RADIUS + FLAT_BED_WHEEL_CLEARANCE + FLAT_BED_DECK_THICKNESS;
+
+/** The deck's footprint: the hopper's own, so the flat-bed is the same size of cart in every lane check. */
+const FLAT_BED_HALF_WIDTH = 0.55;
+const FLAT_BED_BACK = -0.86;
+const FLAT_BED_FRONT = 1.0;
+
+/** Where a companion sits on the flat-bed: a little bench in front of her footrest, under the lamps. */
+const FLAT_BED_PERCH = { x: 0, z: 0.7, halfWidth: 0.13, halfDepth: 0.12, height: 0.1 } as const;
+
+export interface CartOptions {
+  /**
+   * Build the flat-bed too — the deck a wheelchair rides on — for
+   * {@link CartHandle.setFlatBed} to switch to. Only the cart she rides needs
+   * it; the rivals' carts are tubs, and are merged whole as before.
+   */
+  readonly flatBed?: boolean;
+}
+
 export interface CartHandle {
   readonly root: Group;
+  /**
+   * Shows the flat-bed (the hopper, seats and their frame put away) or the
+   * ordinary tub. A no-op on a cart built without {@link CartOptions.flatBed}.
+   */
+  setFlatBed(on: boolean): void;
+  /**
+   * How high her root goes above the cart's origin, in the cart's frame: the
+   * seat's surface ({@link SEAT_HEIGHT}) in the tub, the deck
+   * ({@link FLAT_BED_TOP}) on the flat-bed. What `seatRaceRider` lifts her by.
+   */
+  readonly riderHeight: number;
+  /**
+   * Where a companion's feet go, in the cart's frame: the pet perch beside her
+   * seat ({@link petPerchTop}), or the flat-bed's own perch in front of her.
+   */
+  perchTop(out: Vector3): Vector3;
   /**
    * Spins the wheels to match how far the cart has rolled.
    *
@@ -285,9 +336,19 @@ export interface CartHandle {
  *   `LANE_COLOURS[lane]` (`track.ts`) so a cart always matches the rail it
  *   is riding, never a second, independently chosen colour.
  */
-export function createCart(colour: number): CartHandle {
+export function createCart(colour: number, options: CartOptions = {}): CartHandle {
   const root = new Group();
   root.name = 'railRace:cart';
+  // On a cart that can be a flat-bed, the tub's own parts go in a group of
+  // their own, so they can be put away whole. Its `userData` handle is what
+  // tells the static merge to leave it live (`world/staticBatch.ts`); a cart
+  // with no flat-bed adds straight to `root` and is merged exactly as before.
+  const tub = options.flatBed ? new Group() : root;
+  if (options.flatBed) {
+    tub.name = 'railRace:cart.tub';
+    tub.userData.flatBedSwap = true;
+    root.add(tub);
+  }
 
   const bodyMaterial = toonMaterial(colour);
   const deepMaterial = toonMaterial(new Color(colour).multiplyScalar(0.8).getHex());
@@ -303,7 +364,7 @@ export function createCart(colour: number): CartHandle {
   // --- hopper -------------------------------------------------------------
   const hopper = solid(cartAssetMesh('hopper', bodyMaterial));
   addOutline(hopper, 0.02);
-  root.add(hopper);
+  tub.add(hopper);
 
   // --- underframe -----------------------------------------------------------
   // Dark, metal-toned rails connecting the hopper down to the wheels — a
@@ -311,7 +372,7 @@ export function createCart(colour: number): CartHandle {
   // x-position) so it reads as "on a frame" without ever being a second
   // thing that could occlude a wheel the way the hopper itself once did.
   for (const name of ['frame-rail-l', 'frame-rail-r'] as const) {
-    root.add(solid(cartAssetMesh(name, frameMaterial)));
+    tub.add(solid(cartAssetMesh(name, frameMaterial)));
   }
 
   // --- headlamps ----------------------------------------------------------
@@ -383,9 +444,9 @@ export function createCart(colour: number): CartHandle {
   // where she really is, not just somewhere in the hopper.
   const seatBack = solid(cartAssetMesh('seat-back', deepMaterial));
   addOutline(seatBack, 0.016);
-  root.add(seatBack);
+  tub.add(seatBack);
 
-  root.add(solid(cartAssetMesh('seat-base', deepMaterial)));
+  tub.add(solid(cartAssetMesh('seat-base', deepMaterial)));
 
   // --- pet perch --------------------------------------------------------
   // A second, smaller bench beside the rider's — the physical space the brief
@@ -401,9 +462,9 @@ export function createCart(colour: number): CartHandle {
   // and is future work; see `HANDOFF-rail-cart-upgrade.md`.
   const petSeat = solid(cartAssetMesh('pet-seat', petMaterial));
   addOutline(petSeat, 0.014);
-  root.add(petSeat);
+  tub.add(petSeat);
 
-  root.add(solid(cartAssetMesh('pet-back', petMaterial)));
+  tub.add(solid(cartAssetMesh('pet-back', petMaterial)));
 
   // A little paw-print stand-in — a heart, the shape the park already uses
   // for "a pet belongs here" (`art/models/backpacks.ts`'s heart backpack
@@ -414,10 +475,32 @@ export function createCart(colour: number): CartHandle {
   const petMark = decal(new Mesh(heartGeometry(0.08, 0.02), petMarkMaterial));
   petMark.position.copy(cartAssetPart('pet-seat').position).add(PET_MARK_OFFSET);
   petMark.rotation.x = -0.3;
-  root.add(petMark);
+  tub.add(petMark);
+
+  const bed = options.flatBed
+    ? buildFlatBed({ body: bodyMaterial, deep: deepMaterial, pet: petMaterial, frame: frameMaterial, mark: petMarkMaterial })
+    : null;
+  if (bed) root.add(bed);
+  let flat = false;
 
   return {
     root,
+
+    setFlatBed(on: boolean): void {
+      if (!bed) return;
+      flat = on;
+      bed.visible = on;
+      tub.visible = !on;
+    },
+
+    get riderHeight() {
+      return flat ? FLAT_BED_TOP : SEAT_HEIGHT;
+    },
+
+    perchTop(out: Vector3): Vector3 {
+      if (!flat) return petPerchTop(out);
+      return out.set(FLAT_BED_PERCH.x, FLAT_BED_TOP + FLAT_BED_PERCH.height, FLAT_BED_PERCH.z);
+    },
 
     spinWheels(travelled: number): void {
       const angle = -travelled / (WHEEL_RADIUS * RIDE_SCALE);
@@ -443,4 +526,119 @@ export function createCart(colour: number): CartHandle {
       for (const beam of beams) beam.dispose();
     },
   };
+}
+
+/**
+ * **The flat-bed**: a deck on the cart's own wheels that a wheelchair rolls
+ * onto and rides on, in the same lane colour as the tub it stands in for.
+ * Hidden until somebody in a chair boards (`CartHandle.setFlatBed`).
+ *
+ * - the **deck**, at {@link FLAT_BED_TOP}, on two **bogies** that sit between
+ *   each pair of wheels, where the tub's frame rails would be;
+ * - **chocks** in front of and behind each of her big wheels, so the chair
+ *   reads as held still rather than parked on a moving cart;
+ * - a **headboard** at the front carrying the lamps (which stay where the tub
+ *   has them, so the beams are the same), and a raised **ramp** at the back —
+ *   the way she rolled on;
+ * - a little **perch** for her companion in front of her footrest, with the
+ *   tub's heart on it.
+ *
+ * Everything inside the hopper's footprint (`FLAT_BED_HALF_WIDTH`, the deck's
+ * ends), so the lane checks that size a cart off its asset still cover it.
+ */
+function buildFlatBed(materials: {
+  readonly body: Material;
+  readonly deep: Material;
+  readonly pet: Material;
+  readonly frame: Material;
+  readonly mark: Material;
+}): Group {
+  const bed = new Group();
+  bed.name = 'railRace:cart.flatBed';
+  bed.userData.flatBedSwap = true;
+  bed.visible = false;
+
+  const box = (
+    material: Material,
+    width: number,
+    height: number,
+    depth: number,
+    x: number,
+    y: number,
+    z: number,
+    outline = 0,
+  ): Mesh => {
+    const mesh = solid(new Mesh(new BoxGeometry(width, height, depth), material));
+    mesh.position.set(x, y, z);
+    if (outline > 0) addOutline(mesh, outline);
+    bed.add(mesh);
+    return mesh;
+  };
+
+  const deckLength = FLAT_BED_FRONT - FLAT_BED_BACK;
+  const deckMiddle = (FLAT_BED_FRONT + FLAT_BED_BACK) / 2;
+  box(
+    materials.body,
+    FLAT_BED_HALF_WIDTH * 2,
+    FLAT_BED_DECK_THICKNESS,
+    deckLength,
+    0,
+    FLAT_BED_TOP - FLAT_BED_DECK_THICKNESS / 2,
+    deckMiddle,
+    0.02,
+  );
+
+  // Bogies: from the wheels' axle height up to the deck's underside, between
+  // the wheels of each pair (whose inner faces stand 0.19 m out).
+  const deckUnderside = FLAT_BED_TOP - FLAT_BED_DECK_THICKNESS;
+  const bogieBottom = WHEEL_RADIUS * 0.8;
+  for (const z of [cartAssetPart('wheel-fl').position.z, cartAssetPart('wheel-bl').position.z]) {
+    box(materials.frame, 0.34, deckUnderside - bogieBottom, 0.16, 0, (deckUnderside + bogieBottom) / 2, z);
+  }
+
+  // Chocks either side of each big wheel's patch on the deck.
+  for (const x of [-0.49, 0.49]) {
+    for (const z of [-0.2, 0.2]) box(materials.deep, 0.1, 0.045, 0.08, x, FLAT_BED_TOP + 0.0225, z);
+  }
+
+  // The headboard, just behind the lamps, tall enough to carry them.
+  const lamp = cartAssetPart('lamp-l');
+  const headboardTop = lamp.position.y + 0.1;
+  const headboardFront = lamp.position.z - 0.05;
+  box(
+    materials.body,
+    0.68,
+    headboardTop - FLAT_BED_TOP,
+    0.05,
+    0,
+    (headboardTop + FLAT_BED_TOP) / 2,
+    headboardFront - 0.025,
+    0.016,
+  );
+
+  // The ramp, folded up at the back after she rolled on.
+  const ramp = box(materials.deep, 0.8, 0.28, 0.03, 0, 0, 0, 0.014);
+  ramp.geometry.translate(0, 0.14, 0);
+  ramp.position.set(0, FLAT_BED_TOP, FLAT_BED_BACK + 0.03);
+  // Leant in a little over the deck, so it stays inside the cart's ends.
+  ramp.rotation.x = 0.15;
+
+  // Her companion's perch, with the tub's heart on it.
+  const perch = FLAT_BED_PERCH;
+  box(
+    materials.pet,
+    perch.halfWidth * 2,
+    perch.height,
+    perch.halfDepth * 2,
+    perch.x,
+    FLAT_BED_TOP + perch.height / 2,
+    perch.z,
+    0.014,
+  );
+  const mark = decal(new Mesh(heartGeometry(0.08, 0.02), materials.mark));
+  mark.position.set(perch.x, FLAT_BED_TOP + perch.height * 0.6, perch.z - perch.halfDepth - 0.012);
+  mark.rotation.y = Math.PI;
+  bed.add(mark);
+
+  return bed;
 }

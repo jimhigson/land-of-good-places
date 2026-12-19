@@ -1,5 +1,6 @@
 import type { Group } from 'three';
 import type { CreatureLimbs } from '../../art/style/asset';
+import { sitLegsInWheelchair } from '../../art/models/wheelchair';
 
 /**
  * **Ducking is her folding, not the whole child going down in a lift.**
@@ -437,4 +438,21 @@ export function poseRailRaceRider(target: Duckable, pose: RiderPose): void {
     leftArm.rotation.z = 0.3 * fold + 0.5 * cheer;
     rightArm.rotation.z = -0.3 * fold - 0.5 * cheer;
   }
+}
+
+/**
+ * **A rider in her own wheelchair, on the flat-bed** (`cart.ts`'s
+ * `FLAT_BED_TOP`): {@link poseRailRaceRider}'s ride, kept in the chair. Call
+ * straight after it.
+ *
+ * The ride's pose sits her down onto a seat by dropping her hips
+ * ({@link SIT_HIP_DROP}); the chair already has her sat, so that drop is given
+ * back, and her legs go back on the footrest. Everything else — the duck fold,
+ * the boost rock, the cheer — is the ride's, as it is for everybody.
+ */
+export function keepInWheelchair(target: Duckable): void {
+  target.body.position.y += SIT_HIP_DROP;
+  const leftLeg = target.limbs?.leftLeg ?? target.leftLeg;
+  const rightLeg = target.limbs?.rightLeg ?? target.rightLeg;
+  if (leftLeg && rightLeg) sitLegsInWheelchair({ leftLeg, rightLeg });
 }
