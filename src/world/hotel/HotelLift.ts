@@ -232,6 +232,8 @@ export class HotelLift implements LiftPanelSource {
         // anywhere in reach passes through it.
         this.deps.cancelWalk();
         player.beginRide(this.holder);
+        // A lift carries her in her wheelchair, if she uses one (`Player.ridesInChair`).
+        player.ridesInChair = player.usesWheelchair;
         this.step.fromX = player.position.x;
         this.step.fromZ = player.position.z;
         this.step.toX = room.originX + LIFT_CAR_X - room.halfX;

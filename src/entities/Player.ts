@@ -825,10 +825,11 @@ export class Player implements GameSystem {
 
   /**
    * **A ride that carries her chair and all**, rather than sitting her in a
-   * seat of its own — the Rail Race's flat-bed cart, today. Set by the ride
-   * right after {@link beginRide} (which clears it, as {@link endRide} does),
-   * and only meaningful for a child who {@link usesWheelchair}: she stays in
-   * her chair, her bag on its back, instead of the chair folding away.
+   * seat of its own — the lifts, and the Rail Race's flat-bed cart. Set by the
+   * ride right after {@link beginRide} (which clears it, as {@link endRide}
+   * does), to {@link usesWheelchair}: she stays in her chair, her bag on its
+   * back, posed in it rather than in the ride's own seated pose, instead of
+   * the chair folding away. A ride that never sets it sits her in its seat.
    */
   ridesInChair = false;
 
@@ -2179,8 +2180,9 @@ export class Player implements GameSystem {
     poseInWheelchair(model, { phase, gait, breathe, headHeight: model.headHeight });
     // The ground she covered since last frame turns the wheels: always
     // forwards, because she always faces the way she goes. A teleport is not
-    // a roll, so a jump of more than a stride does not spin them.
-    if (!Number.isNaN(this.chairAt.x) && !this.ridesInChair) {
+    // a roll, so a jump of more than a stride does not spin them; nor is being
+    // carried along a track on the flat-bed.
+    if (!Number.isNaN(this.chairAt.x) && this.railRaceRide === null) {
       const covered = Math.hypot(this.position.x - this.chairAt.x, this.position.z - this.chairAt.z);
       if (covered < 1) this.chairRolled += covered;
     }
@@ -2300,7 +2302,8 @@ export class Player implements GameSystem {
     // `check:rail-race` drives a real `Player` through this exact order and
     // compares what she ends up drawing against what the pose asked for, so a
     // writer added below here fails the build rather than the family.
-    if (this.ridingFlag) applyRidePose(model, this.climbWave, elapsed, this.ridePosture);
+    // A ride carrying her in her chair keeps her chair's pose, not its seat's.
+    if (this.ridingFlag && !this.ridesInChair) applyRidePose(model, this.climbWave, elapsed, this.ridePosture);
 
     // The Rail Race's own pose, last of all — everything above has just
     // finished writing `body.rotation.x`, `body.scale` and `head.rotation.x`,

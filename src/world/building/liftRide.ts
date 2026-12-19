@@ -334,6 +334,8 @@ export class LiftRide implements LiftPanelSource {
         if (this.phaseT < LIFT_COMING_SECONDS) return;
         this.deps.cancelWalk();
         player.beginRide(this.holder);
+        // A lift carries her in her wheelchair, if she uses one (`Player.ridesInChair`).
+        player.ridesInChair = player.usesWheelchair;
         // Boarding starts from wherever she actually stopped walking — she is
         // standing in the lobby and the glide draws her in.
         this.beginStep(
