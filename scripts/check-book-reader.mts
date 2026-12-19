@@ -23,7 +23,7 @@
  *
  * 1. **It opens, as a mode.** `/book?id=` lands with the reader showing the
  *    book asked for, the park paused under it (`frameContext.dt` is zero) and
- *    the HUD's menu off the screen (`.hud-menu` is `display: none`, the same
+ *    the HUD's top row off the screen (`.hud-menu` is `display: none`, the same
  *    mechanism `check:hud-during-rides` measures for rides).
  * 2. **A tap turns the page.** A real click on the page button over the
  *    right-hand page, and the spread index must advance by exactly one when
@@ -1662,11 +1662,12 @@ try {
       }
     });
     await new Promise((resolve) => setTimeout(resolve, 50));
-    const pill = (document.querySelector('.pill--dex') as HTMLElement | null)?.textContent ?? '';
+    // The pill is icon-only, so its tally is in its name (`CuteODex.render`).
+    const pill = (document.querySelector('.pill--dex') as HTMLElement | null)?.getAttribute('aria-label') ?? '';
     return { total: entries.length, pill, hasLast: entries.some((entry) => entry.id === lastId) };
   }, bookCollectionId(LAST));
   assert(
-    primed.hasLast && primed.pill.endsWith(`${primed.total - 1}/${primed.total}`),
+    primed.hasLast && primed.pill.endsWith(`${primed.total - 1} of ${primed.total} found`),
     'the store the check drives is the game\'s own',
     `every entry but ${LAST} found; the dex pill reads "${primed.pill}" of ${primed.total} entries`,
   );

@@ -397,16 +397,17 @@ body {
   justify-content: space-between;
 }
 
-/* ------------------------------------------------------------- the menu
+/* ------------------------------------------------------------- the top row
 
-   GAME_DESIGN.md, "The top bar takes too much space": the row of pills across
-   the top is hidden behind ONE button that expands to show them. So the top
-   of the screen is a single pill, and the park — the thing actually worth
-   looking at — gets the rest.
+   The top-left is one row of buttons, always shown (Jim, 19 December 2026:
+   *"With just three the menu is redundant and simplified, icon-only buttons
+   can show all the time."*). It used to be a single ☰ button with a drawer
+   behind it; the drawer had three things left in it, so the button went.
 
-   The drawer is absolutely positioned under the button, so opening it never
-   reflows anything and there is no layout to settle before a child can press
-   what she was reaching for. */
+   Lifted to 6: over the action chips that float over whatever she is beside
+   (5), so a chip drifting into the corner never covers a button, and under
+   every panel (20+), so the Cute-o-dex and the shops still open over it.
+   `check:served-menu-reach` holds both. */
 .hud-bar {
   display: flex;
   align-items: flex-start;
@@ -414,116 +415,9 @@ body {
 
 .hud-menu {
   position: relative;
-}
-
-/* Open, over the rest of the HUD: on a phone held sideways the drawer's
-   second column stands out in the screen, beside the hop button and under
-   the action chips that float over whatever she is next to — the chips sit
-   at 5, so the open drawer is lifted to 6, over them and under every panel.
-   Only while open: shut, the button stays under the panels that open over the
-   park (the Cute-o-dex), exactly as before. */
-.hud-menu[data-open='true'] {
   z-index: 6;
-}
-
-/* And while it is open, the chips that float over whatever she is beside step
-   back altogether. Covered by the drawer they still peeked out between its
-   pills — on a phone held sideways at 667×375, "Have breakfast" showed in the
-   gap between the Cute-o-dex and the Map — and a child choosing from the menu
-   should see the menu and nothing else to press. They come back the moment it
-   shuts. `check:served-menu-reach` holds this. */
-[data-menu-open='true'] .action-chips {
-  visibility: hidden;
-}
-
-/* Deliberately taller and roomier than a plain pill: it is now the only thing
-   up here, and it is the first button a six-year-old goes for. */
-.pill--menu {
-  pointer-events: auto;
-  appearance: none;
-  font-family: inherit;
-  min-height: 3rem;
-  padding: 0.4375rem 1.125rem 0.5rem;
-  color: var(--lgp-ink);
-  background: linear-gradient(180deg, #fff 0%, var(--lgp-sky) 150%);
-  transition: transform 90ms ease, box-shadow 90ms ease;
-}
-
-.pill--menu:active {
-  transform: translateY(0.1875rem);
-  box-shadow: 0 0.125rem 0 rgba(74, 58, 82, 0.18);
-}
-
-/* One finite "look, I'm here" on a first run: this button is now the only clue
-   that the park name, the purse, the backpack, the book, the map and the
-   controls help all exist. Finite, so it never nags. */
-.pill--menu.is-new {
-  animation: menu-pill-pulse 700ms ease-in-out 2;
-  animation-delay: 700ms;
-}
-
-@keyframes menu-pill-pulse {
-  0%,
-  100% {
-    transform: scale(1);
-  }
-  50% {
-    transform: scale(1.16);
-  }
-}
-
-/* **Every pill on the screen, on every screen.** On a phone held sideways one
-   column ran off the bottom: QA on PR #721 measured the Cute-o-dex at
-   y 379–427 of a 390 px screen, an 11 px sliver with no icon, and the Map
-   wholly below it (that half was already so on main). So the column stops at
-   the bottom of the screen and the rest wraps into a second column beside it
-   (`flex-wrap`, from `.hud-row`), rather than scrolling: a six-year-old
-   sees every choice at once and presses the one she wants, and there is no
-   hidden half of the menu that only a swipe she does not know about would
-   show her. Its height is the screen's, less the drawer's own top (the HUD's
-   padding, the 3rem menu pill and the 0.5rem gap) and the HUD's bottom
-   padding — `check:served-menu-reach` measures every pill on-screen and
-   tappable at a phone either way up and at a desktop. */
-.hud-menu-items {
-  position: absolute;
-  top: calc(100% + 0.5rem);
-  left: 0;
-  flex-direction: column;
-  align-items: flex-start;
-  align-content: flex-start;
-  max-height: calc(100vh - 5.5rem - env(safe-area-inset-top) - env(safe-area-inset-bottom));
-  max-height: calc(100dvh - 5.5rem - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  align-items: center;
   gap: 0.5rem;
-  opacity: 0;
-  transform: translateY(-0.375rem);
-  /* `visibility`, not just `opacity`: the pills inside carry
-     `pointer-events: auto` of their own, and an invisible button that still
-     swallows a tap meant for the park is exactly the class of bug the family
-     has already been bitten by once. Held for the fade-out, dropped instantly
-     on the way in so nothing is unpressable while it arrives. */
-  visibility: hidden;
-  transition: opacity 120ms ease, transform 120ms ease, visibility 0s linear 120ms;
-}
-
-.hud-menu[data-open='true'] .hud-menu-items {
-  opacity: 1;
-  transform: none;
-  visibility: visible;
-  transition: opacity 120ms ease, transform 120ms ease, visibility 0s;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .pill--menu.is-new {
-    animation: none;
-  }
-
-  .hud-menu-items {
-    transition: visibility 0s linear 120ms;
-  }
-
-  .hud-menu[data-open='true'] .hud-menu-items {
-    transition: visibility 0s;
-  }
 }
 
 .pill {
@@ -548,6 +442,22 @@ body {
 
 .pill--money {
   background: linear-gradient(180deg, #fff 0%, #ffe9a8 150%);
+}
+
+/* Icon-only buttons: the emoji and nothing else, named by `aria-label` and
+   `title` (`iconLabel` in `ui/Hud.ts`). A round 3rem target — 60 px at the
+   root scale's floor, more on a bigger screen — the size the ☰ button was,
+   which was sized as the first thing a six-year-old goes for.
+   After `.pill` and `.pill .emoji`, so it wins over their padding and size. */
+.pill--icon {
+  justify-content: center;
+  min-width: 3rem;
+  min-height: 3rem;
+  padding: 0;
+}
+
+.pill--icon .emoji {
+  font-size: var(--lgp-text-xl);
 }
 
 /* The quieter, chattier pill (hints, prompts). It used to shrink its text on
@@ -660,7 +570,7 @@ kbd {
 }
 
 /* Top right, touch only, while she rides the Sky Cruiser: the way off for a
-   thumb, the same press as Escape and B. The menu pill is top left and hidden
+   thumb, the same press as Escape and B. The HUD's top row is top left and hidden
    on a ride anyway, so nothing else is in this corner. See
    `ui/ScreenControls.ts`. */
 .ride-end {
@@ -2944,7 +2854,7 @@ kbd {
    button to close the map."*).
 
    Landscape: the game on the left, the map on the right. Portrait: the game on
-   top, the map below. The game keeps the side the ☰ menu was always on, and the
+   top, the map below. The game keeps the side the HUD's top row is on, and the
    map comes in under the thumb.
 
    It is all here. `#app` holds the game's canvas and its whole HUD, and while
@@ -3033,14 +2943,6 @@ body:has(.parkmap[data-open='true']) #app {
 
   body:has(.parkmap[data-open='true']) #app {
     inset: 0 0 50% 0;
-  }
-
-  /* The ☰ drawer's height is the screen's less the button; with the map
-     underneath, her half is half the screen, so a column that would have run
-     on down behind the map wraps into a second one instead. */
-  body:has(.parkmap[data-open='true']) .hud-menu-items {
-    max-height: calc(50vh - 5.5rem - env(safe-area-inset-top));
-    max-height: calc(50dvh - 5.5rem - env(safe-area-inset-top));
   }
 }
 
