@@ -31,11 +31,9 @@ import {
 } from './cruiserStationDimensions';
 import type { CoasterRoute } from './route';
 
-/** The station as it stands: what `Coaster` moves and fades after it is built. */
+/** The station as it stands: what `Coaster` moves after it is built. */
 export interface BuiltCruiserStation {
   readonly root: Group;
-  /** Each platform's roof alone — faded while she is on that platform (`Coaster`). */
-  readonly roofs: Readonly<Record<StationSide, Mesh>>;
   /** The exit's one-way gate. */
   readonly gate: CruiserGate;
 }
@@ -90,11 +88,12 @@ const GATE_SWING_SECONDS = 0.35;
  * and the station.
  *
  * Everything she can touch but the stairs is solid from its own drawn
- * triangles — both platforms, posts, every rail and newel, the roofs she would
- * bump her head on jumping, the sign's board (CLAUDE.md, "anything that looks
- * solid must be solid"), and the ENTRANCE and EXIT arches over the stairs'
- * feet with the boards on them. The words, on the roof's sign and the arches'
- * boards, are drawn only: they stand on their boards. The stairs are drawn as treads and climbed as ramps
+ * triangles — both platforms, posts, every rail and newel, the SKYRIDE
+ * sign's board on the entry's railing (CLAUDE.md, "anything that looks solid
+ * must be solid"), and the ENTRANCE and EXIT arches over the stairs' feet with
+ * the boards on them. Nothing stands over the decks: no roof since Jim, 19 Dec
+ * 2026 — *"it obscures too much"*. The words, on the SKYRIDE sign and the
+ * arches' boards, are drawn only: they stand on their boards. The stairs are drawn as treads and climbed as ramps
  * (Jim, 17 Dec 2026: *"walking up stairs is slow and awkward, maybe we need to model them for
  * physics as slopes instead, and just render stairs"*). The gate's leaves are
  * solids that swing.
@@ -160,7 +159,6 @@ export function buildCruiserStation(physics: Physics, route: CoasterRoute, pose:
   });
   return {
     root: model.root,
-    roofs: model.roofs,
     gate: new CruiserGate(hung.map(({ pivot, shut, turn }) => ({ pivot, shut, turn }))),
   };
 }

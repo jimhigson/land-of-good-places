@@ -1,5 +1,4 @@
 import {
-  Box3,
   BoxGeometry,
   CylinderGeometry,
   Group,
@@ -7,7 +6,6 @@ import {
   Matrix4,
   Mesh,
   Quaternion,
-  Ray,
   Vector3,
 } from 'three';
 import { CoasterRoute, checkCoasterClearances } from './route';
@@ -21,14 +19,12 @@ import {
   STATION_HEIGHT,
   STATION_PLATFORM_INNER_X,
   STATION_PLATFORM_OUTER_X,
-  STATION_ROOF_CLEARANCE,
 } from './cruiserStationDimensions';
 import type { PathEdge, PathNode, RouteDefinition } from '../paths';
 import {
   STATION_DOOR,
   STATION_ENTRY_SPOT,
   STATION_FOOT,
-  STATION_SIDES,
   STATION_STAIRS_TOP,
   nearTheGate,
   overThePlatform,
@@ -39,8 +35,6 @@ import {
   type StationSide,
 } from './cruiserStation';
 import { pavedWalk, STATION_APPROACH_WIDTH, walkLegs, type WalkPoint } from './stationWalks';
-import { GlassFade } from '../../art/style/glassFade';
-import type { SightlineOccluder } from '../FoliageFade';
 import { CruiserRiders } from './cruiserRiders';
 import { setCruiserService } from './cruiserService';
 import type { NpcCharacter } from '../../entities/npc/NpcCharacter';
@@ -196,8 +190,6 @@ const ON_THE_DECK_BELOW = 0.4;
 const OFFER_REACH = 4.2;
 /** How near the car a tap must land to pick it, metres — about its length. */
 const OFFER_PICK_RADIUS = 2.4;
-/** Where in the car offered to her a roof must not hide, over its rail: its tub. */
-const OFFER_SEEN_AT = 0.6;
 /**
  * Who is in a seat. `'claimed'`: a child on the deck was given it and is on
  * her way to it; `'aboard'`: she is in it; `'off'`: the car has come home and
@@ -302,7 +294,6 @@ export class Coaster implements GameSystem {
   private readonly offerAt = new Vector3();
   private readonly offerReach = new Vector3();
   private readonly offerStand = new Vector3();
-  private readonly offerRay = new Ray();
   /** The crowd's children on the ride, from the foot of its stairs back to it — null with no station. */
   private riders: CruiserRiders | null = null;
   /** Where the ride's eye sits in a seat, for moving it to whichever car she boards. */
@@ -333,7 +324,7 @@ export class Coaster implements GameSystem {
   readonly stationPose: CruiserStationPose | null;
   /** The station as drawn — where a point of its flat placement stands — or null with no station. */
   private stationFrame: StationFrame | null = null;
-  /** The station as built — its roofs and gate — or null with no station. */
+  /** The station as built — its gate — or null with no station. */
   private station: BuiltCruiserStation | null = null;
   /**
    * She is leaving the ride: on the exit platform, or just through its gate.
@@ -721,59 +712,6 @@ export class Coaster implements GameSystem {
       herAtIt = this.herLeaving && near;
     }
     gate.swing(herAtIt || (this.riders?.leavingAtTheGate() ?? false), dt);
-  }
-
-  /**
-   * **Each platform's roof, as something that fades out of her way** — the
-   * park's own fade (`FoliageFade`, `GlassFade`), for the roof alone, while
-   * she is on the platform under it. Jim, 17 Dec 2026: *"when in the dispatch
-   * area for the sky ride, make the roof (only) transparent"*. Registered by
-   * `Game` with the buildings that fade; empty with no station.
-   *
-   * And while a car is offered to her ({@link offeredCar}), the roof that
-   * stands between the camera and that car fades too — on half the parks the
-   * camera looks at the track over the other platform's roof, and the car she
-   * is choosing, with its rainbow, would be under it.
-   *
-   * Each capsule is both roofs and the platforms under them, wide enough to
-   * hold her anywhere on either, so `FoliageFade`'s sightline test always
-   * passes there; whether to fade is the roof's to answer — is she on its
-   * platform, or is it over the car offered to her.
-   */
-  roofOccluders(): SightlineOccluder[] {
-    const station = this.station;
-    if (!station) return [];
-    const boxes = STATION_SIDES.map((side) => new Box3().setFromObject(station.roofs[side]));
-    const both = boxes[0]!.clone().union(boxes[1]!);
-    // flat-ok: a fade capsule that only has to enclose both roofs; the world box over a leaning roof errs larger, the safe side
-    const bottom = both.min.y - STATION_ROOF_CLEARANCE;
-    return STATION_SIDES.map((side, i) => {
-      const roof = station.roofs[side];
-      const box = boxes[i]!;
-      const glass = new GlassFade(roof);
-      return {
-        x: (both.min.x + both.max.x) / 2,
-        z: (both.min.z + both.max.z) / 2,
-        // flat-ok: the same enclosing capsule, its top over both roofs' world box
-        centreY: (bottom + both.max.y) / 2,
-        halfHeight: (both.max.y - bottom) / 2, // flat-ok: the same capsule
-        radius: Math.hypot(both.max.x - both.min.x, both.max.z - both.min.z) / 2,
-        setFade: (alpha: number) => glass.set(alpha),
-        hides: (camera: Vector3) => this.herOnPlatform(side) || this.overTheOffer(box, camera),
-        root: roof,
-      };
-    });
-  }
-
-  /** Does this box stand between the camera and the car offered to her? */
-  private overTheOffer(box: Box3, camera: Vector3): boolean {
-    const car = this.offeredCar();
-    if (!car) return false;
-    const at = car.body.getWorldPosition(this.offerAt);
-    at.y += OFFER_SEEN_AT;
-    const reach = at.distanceTo(camera);
-    const hit = this.offerRay.set(at, this.offerReach.subVectors(camera, at).normalize()).intersectBox(box, this.offerStand);
-    return hit !== null && hit.distanceTo(at) < reach;
   }
 
   /** **The cars' door on the exit platform, as drawn** — where she is put down off a ride — or null with no station. */

@@ -92,10 +92,13 @@ export const STATION_LANDING_DEPTH = 1.6;
 /** How tall the railings are above whatever they edge. */
 export const STATION_RAIL_HEIGHT = 1;
 /**
- * The roof's underside above the deck: the tallest child with the tallest hat
- * (`TALLEST_CHILD_HEIGHT`, 2.97 m) walks under it.
+ * **The clear air the planner keeps over each deck**: the tallest child with
+ * the tallest hat (`TALLEST_CHILD_HEIGHT`, 2.97 m) standing on it, and a hand.
+ * It was the roof's underside; the roof went on 19 Dec 2026 (Jim: *"Take the
+ * blue roof off the sky ride station, it obscures too much"*), and the air
+ * over the deck stayed as tall as it was, so no park's accepted layout moved.
  */
-export const STATION_ROOF_CLEARANCE = 3.1;
+export const STATION_HEADROOM = 3.1;
 
 /**
  * **How far under the line of its treads' noses each flight's underside runs,
@@ -116,9 +119,9 @@ export const STATION_FOOT_APPROACH = 0.9;
  */
 export const STATION_CART_GAP = 0.2;
 
-/** How far the roof's posts stand in from the deck's corners. */
+/** How far the platform's posts stand in from the deck's corners: from the ground up into the deck. */
 export const STATION_POST_INSET = 0.25;
-/** The roof posts' radius. */
+/** The platform posts' radius. */
 export const STATION_POST_RADIUS = 0.16;
 
 /**
