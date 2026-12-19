@@ -44,5 +44,25 @@ separate engineer's job (`feat/ride-lifts`) — do not build lifts here.
 ## Status
 
 - [x] model  - [x] kid rig + pose  - [x] player  - [x] save/state  - [x] creator UI
-- [x] crowd  - [x] rail race flatbed  - [x] deep link  - [ ] tsc  - [ ] targeted checks
-- [ ] screenshots  - [ ] PR
+- [x] crowd  - [x] rail race flatbed  - [x] deep link  - [x] lifts keep her in the chair
+- [ ] tsc  - [ ] vitest (test/store/wheelchair-save + live-look)  - [ ] check:rail-race
+- [ ] vite build  - [ ] screenshots  - [ ] PR
+
+## Verifying
+
+One turn of the shared lock runs everything: scratchpad `wheelchair/gate.sh`
+(tsc, vitest, check:rail-race, vite build, then a DEV server on :5883 for
+`window.game` and `wheelchair/shots.mjs` with GL=metal; server killed by PID).
+Logs in the same scratchpad folder, exit codes in `gate.log`.
+
+## Rides and seats — the rule (for the PR)
+
+- A ride's own seat (coaster, ferris, train, tortoise, slide, bed, cushion, banquet):
+  she transfers to it; the chair folds away (hidden) and her bag is on her back, so the
+  pets-on-rides ruling is unchanged. `Player.beginRide` does this.
+- Carried chair and all (`Player.ridesInChair = player.usesWheelchair` right after
+  `beginRide`): the lifts (`building/liftRide.ts`, `hotel/HotelLift.ts`) and the Rail Race
+  flat-bed. Posed in the chair, not the ride's seated pose.
+- Scripted walks (`'walking'`: the bus arrival's walk-off, keychain stall, claw machine): in
+  the chair.
+- NPCs: the same rule — in the chair while getting about, folded on a seat, a ride or a tree.
