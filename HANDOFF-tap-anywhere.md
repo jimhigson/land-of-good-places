@@ -40,7 +40,18 @@ Her real body walked by the real TapNavigator (scripts/scratch-tap-walk.mts,
 scratch), seed 5: 14 of 14 THERE — 6 fountain-water bearings (1-2 jumps
 each), out of the fountain, 4 track points, 2 castle-roof points (up the
 slide, 1 jump down onto the roof), half way up the slide. Control (CONTROL=1,
-findRoute free=false): queued.
+findRoute free=false): SHORT on all 6 water bearings, out of the fountain,
+track 0.6 and both roof points (2-8 m off); the rest still THERE by walking.
+
+## check:nav-frame
+
+- First run red (exit 1) on the shelf clause: `verifyAgainstWhole` built its
+  whole lattice without `roam` (86464 nodes vs 88165). Fixed (4d95f766e).
+- Worst route-finding frame 76 ms CPU (measured, not asserted). Sliced search
+  read the clock every 256 expansions; a fresh hop test costs hundreds of
+  expansions, so it now reads the clock after any (02b3dad2d). Baseline
+  (merge-base, worktree `.claude/worktrees/tap-anywhere-base` — remove it when
+  done) vs branch re-run queued.
 
 ## Open
 
