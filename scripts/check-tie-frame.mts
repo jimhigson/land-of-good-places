@@ -179,7 +179,7 @@ if (worstDeviation > EPSILON_M) {
 // euler: the pitch taken about **world** X, which on a heading of 90° is a roll.
 // On this loop's climbs that put the nose off the rails and rolled the tub; #680
 // fixed the rider's half of the same euler and not this one, and the Rail Race
-// came apart. So: every 0.5 m of the loop, the real `Coaster.placeCart`, and the
+// came apart. So: every 0.5 m of the loop, the real `Coaster.placeCar`, and the
 // cart's nose and up against the rails as drawn — a finite difference of the
 // leant route, and the up square to it and to the rails' own side.
 //
@@ -199,7 +199,11 @@ if (worstDeviation > EPSILON_M) {
    * room for that and a fraction of what a mis-composed pitch does on a climb.
    */
   const CART_ON_RAILS_DEGREES = 1;
-  const rig = coaster as unknown as { distance: number; placeCart(): void; cart: import('three').Object3D };
+  // The Sky Cruiser runs several cars now (#933), each placed by
+  // `Coaster.placeCar`; the first is swept, and put back where it was.
+  const rig = coaster as unknown as { cars: { distance: number; body: import('three').Object3D }[]; placeCar(car: unknown): void };
+  const car = rig.cars[0];
+  if (!car) throw new Error('check:tie-frame: the Sky Cruiser has no car to sweep');
   const nose = new Vector3();
   const up = new Vector3();
   const ahead = new Vector3();
@@ -210,12 +214,12 @@ if (worstDeviation > EPSILON_M) {
   let worstNose = { value: 0, at: 0 };
   let worstUp = { value: 0, at: 0 };
   let stations = 0;
-  const saved = rig.distance;
+  const saved = car.distance;
   for (let d = 0; d < coaster.route.length; d += 0.5) {
-    rig.distance = d;
-    rig.placeCart();
-    rig.cart.updateWorldMatrix(true, false);
-    rig.cart.getWorldQuaternion(worldTurn);
+    car.distance = d;
+    rig.placeCar(car);
+    car.body.updateWorldMatrix(true, false);
+    car.body.getWorldQuaternion(worldTurn);
     nose.set(0, 0, 1).applyQuaternion(worldTurn);
     // flat-ok: the cart's own local up, carried into the world by its quaternion
     up.set(0, 1, 0).applyQuaternion(worldTurn);
@@ -234,8 +238,8 @@ if (worstDeviation > EPSILON_M) {
     if (upOff > worstUp.value) worstUp = { value: upOff, at: d };
     stations += 1;
   }
-  rig.distance = saved;
-  rig.placeCart();
+  car.distance = saved;
+  rig.placeCar(car);
   console.log(
     `check:tie-frame — the cart at ${stations} stations: nose worst ${worstNose.value.toFixed(2)}° ` +
       `off the drawn rails (s=${worstNose.at.toFixed(1)} m), up worst ${worstUp.value.toFixed(2)}° off ` +
