@@ -25,8 +25,6 @@ export class CruiserTrip implements Activity {
   private readonly slot: BudgetSlot;
   private ticket: number | null = null;
   private cooldown = 0;
-  /** A ticket the ride gave her, asking her to come and ride with the player ({@link invite}): taken up on her next frame. */
-  private invited: number | null = null;
 
   private readonly walk = new Errand({
     arriveRadius: FOOT_ARRIVE,
@@ -52,14 +50,19 @@ export class CruiserTrip implements Activity {
   }
 
   /**
-   * **Asked by the ride to come and ride with the player** — Jim, 19 Dec 2026:
-   * *"another rider should get on with you, so there are two people in the
-   * car"* (`CruiserInvitee`). Taken up on her next frame, from wherever she
-   * is, with no draw from her stream; refused if she is already going.
+   * **Onto the Skyride's train at once, from wherever she is** — Jim, 19 Dec
+   * 2026: *"If nobody waiting, on the player riding, summon a few NPCs
+   * instantly to move onto it."* The ride has her from here (seated by
+   * `cruiserRiders.ts`) until she is back down its exit stairs, exactly as a
+   * child who walked to the foot herself. Refused if she is already going.
+   * Draws nothing from her stream. See `CruiserBoarder`.
    */
-  invite(ticket: number): boolean {
-    if (this.mode !== 'none' || this.invited !== null) return false;
-    this.invited = ticket;
+  boardNow(ticket: number): boolean {
+    if (this.mode !== 'none') return false;
+    this.ticket = ticket;
+    this.slot.claim();
+    this.mode = 'aboard';
+    this.aboard.restart();
     return true;
   }
 
@@ -67,23 +70,12 @@ export class CruiserTrip implements Activity {
     const { dt } = context;
     const service = cruiserService();
     if (!service) {
-      this.invited = null;
       if (this.mode !== 'none') return this.abandon(host);
       return false;
     }
 
     switch (this.mode) {
       case 'none': {
-        const invited = this.invited;
-        if (invited !== null) {
-          this.invited = null;
-          // Something else took her this frame (a chat, the train): the ticket goes back.
-          if (host.othersBusy(this)) {
-            service.leave(invited);
-            return false;
-          }
-          return this.go(invited, context);
-        }
         this.cooldown -= dt;
         if (this.cooldown > 0) return false;
         // Asked of the stream only near the station, so the rest of the park's
@@ -98,7 +90,11 @@ export class CruiserTrip implements Activity {
         if (!host.rng.chance(CHANCE)) return false;
         const ticket = service.join();
         if (ticket === null) return false;
-        return this.go(ticket, context);
+        this.ticket = ticket;
+        this.slot.claim();
+        this.mode = 'walking';
+        this.walk.begin(context);
+        return false;
       }
 
       case 'walking': {
@@ -126,15 +122,6 @@ export class CruiserTrip implements Activity {
         return false;
       }
     }
-  }
-
-  /** Off to the foot of the stairs, holding a ticket. */
-  private go(ticket: number, context: DriverContext): boolean {
-    this.ticket = ticket;
-    this.slot.claim();
-    this.mode = 'walking';
-    this.walk.begin(context);
-    return false;
   }
 
   private abandon(host: ActivityHost): boolean {

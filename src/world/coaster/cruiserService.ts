@@ -31,17 +31,16 @@ export interface CruiserPassenger {
 }
 
 /**
- * Structural, as {@link CruiserPassenger} is: a child the ride may ask to come
- * and ride with her — Jim, 19 Dec 2026: *"When you get on, another rider
- * should get on with you, so there are two people in the car. Either an NPC
- * or your pet should join you."* With no pet of hers out to sit behind her and
- * nobody of the crowd already coming, the ride asks the nearest child
- * (`cruiserRiders.ts`), who walks to the foot of the stairs holding the ticket
- * as though she had thought of it herself.
+ * Structural, as {@link CruiserPassenger} is: a child the ride may put straight
+ * onto a train — Jim, 19 Dec 2026: *"If nobody waiting, on the player riding,
+ * summon a few NPCs instantly to move onto it."* With nobody waiting on the
+ * deck when she boards, the nearest few children free to go are seated in her
+ * train at once (`cruiserRiders.ts`), each holding a ticket as though she had
+ * walked up the stairs herself, and handed back at the foot of the exit stairs.
  */
-export interface CruiserInvitee {
-  /** Come and ride, with this ticket: true if she is coming, false if she is busy with something else. */
-  inviteToCruiser(ticket: number): boolean;
+export interface CruiserBoarder {
+  /** Onto the ride now, with this ticket: true if she is going, false if she is busy with something else. */
+  boardCruiser(ticket: number): boolean;
 }
 
 let current: CruiserService | null = null;
