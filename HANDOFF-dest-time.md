@@ -33,5 +33,13 @@ Ticket (Jim, 19 Dec 2026): "the current destination should be highlighted" and
 - check:nav-frame mirrors the warp (it called the removed FrameStrides.settleAt).
 - DASH_CRUISE_SECONDS 3.5 -> 3.2 to absorb the ease-in; verify ARRIVE_BY 4.5
   with check:tap-dash.
-- TODO: run check:tap-dash; vite build + preview :5872 + boot.mjs screenshot of
-  the beacon via /spawn + far tap; open PR.
+- First full check:tap-dash run (before stride-time bound): all clauses green
+  on seeds 5/9/13, door-to-door 3.93-4.23 s; ONE red: seed 0's pinned off-map
+  journey (231.8 m) gave up 4 m from its start under the warp while the walk
+  control arrived. Hypothesis: warped strides were up to 0.068 s (15 fps).
+  Fix tried: DASH_STRIDE_SECONDS = 1/30 bound in dashSubsteps (aaaac2607).
+  Re-test: scratchpad dest-seed.sh 0 <out> (runs the child for one seed).
+- aaaac2607 also: park map draws destination ring (ParkMap deps.destination,
+  TapNavigator.destination). Needs tsc.
+- TODO: tsc; vite build + preview :5872 + dest-boot.mjs (scratchpad) for the
+  beacon screenshot + warp samples; open PR.
