@@ -12,6 +12,10 @@ to merge and backfix — although if nobody reports a bug we don't care."*
 before it ships.** This section outranks everything below that asks for more
 checking before a release. Where they disagree, this one wins.
 
+**Checking is still good.** Jim, the same day: *"checking is good, but we can
+launch with minor issues."* Every check still runs in CI on every PR, and its
+reds still get fixed. A minor issue just doesn't hold up the launch.
+
 - **Once Jim approves something, it is live within the hour.** Merge it. If CI
   is red only on checks that don't stop the game playing, merge past them
   (`gh pr merge --squash --admin --match-head-commit <sha>`) and fix forward in
