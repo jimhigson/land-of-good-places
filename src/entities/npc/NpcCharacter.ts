@@ -151,6 +151,8 @@ export class NpcCharacter {
    * leaning on a climb leans its riders with it.
    */
   private scriptedSeated = false;
+  /** How she sits in that seat: holding on, or lying in the ginormous slide (`world/slide/roofRiders.ts`). */
+  private scriptedPosture: 'seated' | 'reclined' = 'seated';
   private readonly scriptedTurn = new Quaternion();
 
   // --- sitting down (see world/library/storyTime.ts) -------------------------
@@ -379,15 +381,22 @@ export class NpcCharacter {
    * cruiserRiders.ts`): her feet at (x, y, z), holding on (`'seated'`, the
    * train's passengers' posture), turned whole by `turn` so she sits square
    * in a car that is pitched on a climb. Until the next {@link setScriptedPose}.
+   *
+   * `'reclined'` lays her on her back instead (`ridePose.ts`, the slide's own
+   * posture), turned whole by `turn` — which for a body lying in a chute is
+   * the chute's frame with the recline in it. Posed at once, not at her next
+   * update: the slide builds her body from her drawn self as she lies.
    */
-  setScriptedSeat(x: number, y: number, z: number, facing: number, turn: Quaternion): void {
+  setScriptedSeat(x: number, y: number, z: number, facing: number, turn: Quaternion, posture: 'seated' | 'reclined' = 'seated'): void {
     this.scriptedSeated = true;
+    this.scriptedPosture = posture;
     this.scriptedTurn.copy(turn);
     this.position.set(x, y, z);
     this.previousPosition.copy(this.position);
     this.facing = facing;
     this.scriptedGait = 0;
     this.avatar.rig.root.position.copy(this.position);
+    if (posture === 'reclined') applyRidePose(this.avatar.rig, 0, 0, 'reclined');
     this.avatar.rig.root.quaternion.copy(turn);
   }
 
@@ -634,9 +643,11 @@ export class NpcCharacter {
     // listens; being carried holds on; anything else walks.
     const posture: RidePosture | null = this.seatedFlag
       ? 'listening'
-      : this.carriedFlag || (this.scriptedFlag && this.scriptedSeated)
+      : this.carriedFlag
         ? 'seated'
-        : null;
+        : this.scriptedFlag && this.scriptedSeated
+          ? this.scriptedPosture
+          : null;
     // The carry is re-asserted every frame; one that is not is over.
     this.carriedFlag = false;
     // A posture (sitting, being carried) is always written: it is somebody
@@ -831,9 +842,10 @@ export class NpcCharacter {
       // her onto her head. Measured on a library child sat facing 2.6 rad: hip
       // at y −0.36, head at −1.36; and on a train rider carried facing 2.6, the
       // same. The one owner of an NPC's orientation is this body, so it says
-      // again what it said before the pose. (No NPC is ever reclined, so there
-      // is no recline here for this to undo.) In a scripted seat, the seat's
-      // own turn instead, whole: the car may be pitched on a climb.
+      // again what it said before the pose. In a scripted seat, the seat's own
+      // turn instead, whole: the car may be pitched on a climb, and a child
+      // lying in the slide is turned by the chute's frame with her recline in
+      // it (`roofRiders.ts`), so that turn replaces the pose's `rotation.x`.
       if (this.scriptedFlag && this.scriptedSeated) rig.root.quaternion.copy(this.scriptedTurn);
       else faceOnGround(rig.root, this.facing);
       if (this.intent.expression !== this.expression) {
