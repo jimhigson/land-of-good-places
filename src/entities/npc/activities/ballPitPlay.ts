@@ -9,6 +9,7 @@ import { RUN_INTENT, type CharacterIntent, type DriverContext } from '../driver'
 import { laughVolumeAt, playLaugh } from '../laugh';
 import type { Activity, ActivityBudget, ActivityHold, ActivityHost } from './activity';
 import { BudgetSlot } from './budget';
+import { crowdBallPitNow, type CrowdBallPit } from './crowdBallPit';
 import { Errand, NO_LIMIT } from './errand';
 
 /**
@@ -87,6 +88,7 @@ export class BallPitPlay implements Activity {
     timeout: RUN_IN_TIMEOUT,
     abandonRadius: NO_LIMIT,
     unstick: true,
+    throughBallPit: true,
   });
 
   private readonly dash = new Errand({
@@ -94,6 +96,7 @@ export class BallPitPlay implements Activity {
     timeout: DASH_TIMEOUT,
     abandonRadius: NO_LIMIT,
     unstick: true,
+    throughBallPit: true,
   });
 
   private readonly walkOut = new Errand({
@@ -101,6 +104,7 @@ export class BallPitPlay implements Activity {
     timeout: WALK_OUT_TIMEOUT,
     abandonRadius: NO_LIMIT,
     unstick: true,
+    throughBallPit: true,
   });
 
   constructor(budget: ActivityBudget | undefined) {
@@ -114,7 +118,7 @@ export class BallPitPlay implements Activity {
   }
 
   update(host: ActivityHost, context: DriverContext, intent: CharacterIntent): boolean {
-    const pit = crowdBallPit;
+    const pit = crowdBallPitNow();
     if (this.phase === 'none') {
       this.cooldown -= context.dt;
       if (this.cooldown > 0) return false;
@@ -304,24 +308,6 @@ export class BallPitPlay implements Activity {
     ballPitLaughs.count += 1;
     this.sinceLaugh = 0;
   }
-}
-
-/**
- * **The pit, as the crowd knows it**: its middle in the world, and the
- * player's own kick. Registered by `Building` once the pit is in the world.
- */
-export interface CrowdBallPit {
-  readonly x: number;
-  readonly z: number;
-  /** `BallPit.kick`: sends the balls in front of `feet` along `forward` flying; how many flew. */
-  kick(feet: Vector3, forward: Vector3): number;
-}
-
-let crowdBallPit: CrowdBallPit | null = null;
-
-/** Called by `Building` once its ball pit is in the world (and with `null` when it goes). */
-export function registerBallPitForCrowd(pit: CrowdBallPit | null): void {
-  crowdBallPit = pit;
 }
 
 /** How many times anybody in the crowd has laughed in the pit, for whoever measures. */

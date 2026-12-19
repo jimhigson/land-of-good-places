@@ -91,6 +91,7 @@ export class TrainTrip implements Activity {
     timeout: WALK_TIMEOUT,
     abandonRadius: NO_LIMIT,
     unstick: true,
+    throughBallPit: false,
   });
 
   /** …and the wait, so nobody queues for ever. */

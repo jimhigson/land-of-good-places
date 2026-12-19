@@ -37,7 +37,7 @@ import { INDOOR_FLY_CEILING, PARK_FLY_CEILING, type Player, type RestPoint, type
 import type { OpenAreaPoint } from '../dismount';
 
 import { BallPit } from './BallPit';
-import { registerBallPitForCrowd } from '../../entities/npc/activities/ballPitPlay';
+import { registerBallPitForCrowd } from '../../entities/npc/activities/crowdBallPit';
 import { solveChaseEye, resetChaseCeilingCounters } from '../slide/chaseEye';
 import { LiftRide, type LiftPanelSource } from './liftRide';
 import { GrownUp } from './GrownUp';
