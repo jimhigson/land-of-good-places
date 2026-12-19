@@ -1,4 +1,5 @@
-import { BackSide, Color, type BufferGeometry, ConeGeometry, CylinderGeometry, Group, InstancedMesh, Matrix4, MeshBasicMaterial, PlaneGeometry, PointLight, Quaternion, SphereGeometry, TorusGeometry, Vector3 } from 'three';
+import { BackSide, BufferAttribute, Color, type BufferGeometry, ConeGeometry, CylinderGeometry, Group, type Material, Matrix4, MeshBasicMaterial, PlaneGeometry, PointLight, Quaternion, SphereGeometry, TorusGeometry, Vector3 } from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PALETTE } from '../core/palette';
 import { glowTexture } from '../core/textures';
 import { toonMaterial, outlineGeometry, inkTint } from '../art/style/materials';
@@ -7,6 +8,7 @@ import { placeOnSphere, terrainHeight } from './terrain';
 import { bendGeometryOntoSphere, sphereGridSegments } from './geo/warp';
 import type { FrameContext, GameSystem } from '../core/types';
 import type { Physics } from '../physics/Physics';
+import { COARSE_TILE_SIZE_M, TiledInstances } from '../core/tiledInstances';
 import { PARK_LIGHTS_ON_ABOVE } from '../core/constants';
 
 /**
@@ -30,10 +32,15 @@ import { PARK_LIGHTS_ON_ABOVE } from '../core/constants';
  *
  * Performance: 18 lamps would mean 18 real lights, which is exactly what
  * {@link FairyLights} avoids and so does this. Every lamp gets a cheap fake —
- * an emissive-looking bulb (instanced, unlit, brightness baked into
- * per-instance colour like the fairy bulbs) plus a baked ground-glow decal
- * disc — and only a handful of real {@link PointLight}s exist at all,
- * reassigned every frame to whichever lamps are nearest the player.
+ * a baked ground-glow decal disc — and only a handful of real
+ * {@link PointLight}s exist at all, reassigned every frame to whichever lamps
+ * are nearest the player.
+ *
+ * There is no bulb mesh. There was one, from the first lamp (c081a582a): a
+ * ball 0.135 m across, breathing with the fairy lights' formula — drawn wholly
+ * inside the housing, an opaque prism at least 0.26 m from its axis to every
+ * side, so it was never on any screen. It cost a draw a tile and a colour
+ * write a lamp a frame (#946).
  */
 /**
  * ## Why these four numbers are what they are
@@ -170,13 +177,9 @@ export class LampPosts implements GameSystem {
     return this.lampPositions;
   }
 
-  private readonly bulbs: InstancedMesh;
-  private readonly bulbColours: Color[] = [];
-  private readonly bulbBase: Color;
-  private readonly groundGlow: InstancedMesh;
+  private readonly groundGlow: Group;
   private readonly groundGlowMaterial: MeshBasicMaterial;
   private readonly lights: PointLight[] = [];
-  private readonly scratchColour = new Color();
   /**
    * Working set for {@link assignNearestLights}, sized once to the number of
    * real lights. These used to be two array literals built fresh every frame —
@@ -198,84 +201,78 @@ export class LampPosts implements GameSystem {
     }
     const count = this.lampPositions.length;
 
-    // --- hardware: pole, curls, housing, cap, finial — all static, so one
-    // InstancedMesh each is plenty (no per-frame matrix churn needed). -------
-    const poleMaterial = toonMaterial(PALETTE.stonePinkDark);
-    const curlMaterial = toonMaterial(PALETTE.stonePink);
-    const housingMaterial = toonMaterial(PALETTE.stonePinkLight);
-    const capMaterial = toonMaterial(PALETTE.stonePinkDark);
-    const finialMaterial = toonMaterial(PALETTE.stonePink);
-
-    const baseGeometry = new CylinderGeometry(0.16, 0.23, BASE_HEIGHT, 8);
+    // --- the lamp: its body, its ink outline and its glow --------------------
+    //
+    // **The whole post is one geometry** — base, shaft, curls, housing, cap
+    // and finial, each part laid in the lamp's own frame at its height up the
+    // post, its colour in its vertices, drawn by one white toon material that
+    // multiplies by them (as `staticBatch.ts` folds a booth's creams) — and
+    // every lamp is an instance of it, **a tile of the park at a time**
+    // (`core/tiledInstances.ts`). It was one instanced mesh per part across
+    // the whole park: ten draws whenever any lamp was on the screen, with
+    // every lamp drawn — on the Sky Cruiser 113 of 114 off the screen, 82 k
+    // triangles a frame (`check:cull-audit`, #946). Now three draws a tile
+    // (body, outline) by day, and a tile off the screen is not drawn.
+    //
+    // A part at its height in the lamp's frame is where it stood placed by
+    // its own height on the sphere: `placeOnSphere` measures from the foot,
+    // along the one local up, so the post leans as one piece either way.
     const shaftGeometry = new CylinderGeometry(0.09, 0.13, SHAFT_LENGTH, 8);
-    const curlGeometry = new TorusGeometry(0.15, 0.045, 6, 12);
     const housingGeometry = new CylinderGeometry(0.3, 0.34, HOUSING_HEIGHT, 6);
-    const capGeometry = new ConeGeometry(0.38, CAP_HEIGHT, 6);
-    const finialGeometry = new SphereGeometry(FINIAL_RADIUS, 10, 8);
+    const curlGeometry = new TorusGeometry(0.15, 0.045, 6, 12);
 
-    const baseY = 0.14;
     const shaftY = BASE_HEIGHT + SHAFT_LENGTH / 2;
     const curlLowY = BASE_HEIGHT + SHAFT_LENGTH * 0.38;
     const curlHighY = BASE_HEIGHT + SHAFT_LENGTH * 0.78;
     const housingY = BASE_HEIGHT + SHAFT_LENGTH + HOUSING_HEIGHT / 2;
     const capY = BASE_HEIGHT + SHAFT_LENGTH + HOUSING_HEIGHT + CAP_HEIGHT / 2;
-    const finialY = FINIAL_Y;
 
-    const baseMesh = instanceAt(baseGeometry, poleMaterial, this.lampPositions, baseY, count);
-    const shaftMesh = instanceAt(shaftGeometry, poleMaterial, this.lampPositions, shaftY, count);
-    const curlLowMesh = instanceCurl(curlGeometry, curlMaterial, this.lampPositions, curlLowY, count);
-    const curlHighMesh = instanceCurl(curlGeometry, curlMaterial, this.lampPositions, curlHighY, count);
-    const housingMesh = instanceAt(housingGeometry, housingMaterial, this.lampPositions, housingY, count);
-    const capMesh = instanceAt(capGeometry, capMaterial, this.lampPositions, capY, count);
-    const finialMesh = instanceAt(finialGeometry, finialMaterial, this.lampPositions, finialY, count);
+    const base = painted(upThePost(new CylinderGeometry(0.16, 0.23, BASE_HEIGHT, 8), BASE_HEIGHT / 2), PALETTE.stonePinkDark);
+    const shaft = painted(upThePost(shaftGeometry, shaftY), PALETTE.stonePinkDark);
+    const housing = painted(upThePost(housingGeometry, housingY), PALETTE.stonePinkLight);
+    const cap = painted(upThePost(new ConeGeometry(0.38, CAP_HEIGHT, 6), capY), PALETTE.stonePinkDark);
+    const finial = painted(upThePost(new SphereGeometry(FINIAL_RADIUS, 10, 8), FINIAL_Y), PALETTE.stonePink);
+    // The decorative curl rings lie flat by default: stood upright round the pole.
+    const curlLow = painted(upThePost(curlGeometry, curlLowY, CURL_QUATERNION), PALETTE.stonePink);
+    const curlHigh = painted(upThePost(curlGeometry, curlHighY, CURL_QUATERNION), PALETTE.stonePink);
+    const body = merged([base, shaft, curlLow, curlHigh, housing, cap, finial], 'body');
+    // Outlines on the silhouette parts only (shaft, housing) — ART_DIRECTION's
+    // rule against outlining every little part.
+    const outline = merged(
+      [
+        painted(upThePost(outlineGeometry(shaftGeometry, 0.018), shaftY), inkTint(PALETTE.stonePinkDark)),
+        painted(upThePost(outlineGeometry(housingGeometry, 0.018), housingY), inkTint(PALETTE.stonePinkLight)),
+      ],
+      'outline',
+    );
 
-    for (const mesh of [baseMesh, shaftMesh, curlLowMesh, curlHighMesh, housingMesh, capMesh, finialMesh]) {
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      this.group.add(mesh);
-    }
+    const lamps = this.lampPositions.map((foot) => {
+      placeOnSphere(foot, 0, scratchPosition, scratchQuaternion);
+      return new Matrix4().compose(scratchPosition, scratchQuaternion, UNIT_SCALE);
+    });
+    const tiled = (name: string, geometry: BufferGeometry, material: Material, shadows: boolean): TiledInstances => {
+      const tiles = new TiledInstances({
+        name,
+        geometry,
+        material,
+        matrices: lamps,
+        tileSize: COARSE_TILE_SIZE_M,
+        castShadow: shadows,
+        receiveShadow: shadows,
+      });
+      this.group.add(tiles.group);
+      return tiles;
+    };
+    const posts = tiled('lamp-post', body, toonMaterial(0xffffff, { vertexColors: true }), true);
+    const outlines = tiled('lamp-outline', outline, new MeshBasicMaterial({ color: 0xffffff, vertexColors: true, side: BackSide }), false);
+    for (const tile of outlines.tiles) tile.renderOrder = -1;
     // Solid as drawn: each part of every lamp a hull of its own (a hull of
     // the whole lamp would fill the air round the thin shaft between its
     // foot and its head). The curls are trimming, inside the shaft's reach.
     // Solid to the top of its finial, a ball too round to stand on: far over
     // her reach, and never the first step of a chain of tops she could hop
     // along across the park.
-    for (const mesh of [baseMesh, shaftMesh, housingMesh, capMesh, finialMesh]) physics.solidInstances(mesh, 'hull', 'lamp post');
-
-    // Outlines on the silhouette parts only (shaft, housing) — ART_DIRECTION's
-    // rule against outlining every little part, done by hand since `addOutline`
-    // targets a single Mesh rather than an InstancedMesh.
-    const shaftOutline = new InstancedMesh(
-      outlineGeometry(shaftGeometry, 0.018),
-      new MeshBasicMaterial({ color: inkTint(PALETTE.stonePinkDark), side: BackSide }),
-      count,
-    );
-    shaftOutline.instanceMatrix = shaftMesh.instanceMatrix;
-    shaftOutline.renderOrder = -1;
-    this.group.add(shaftOutline);
-
-    const housingOutline = new InstancedMesh(
-      outlineGeometry(housingGeometry, 0.018),
-      new MeshBasicMaterial({ color: inkTint(PALETTE.stonePinkLight), side: BackSide }),
-      count,
-    );
-    housingOutline.instanceMatrix = housingMesh.instanceMatrix;
-    housingOutline.renderOrder = -1;
-    this.group.add(housingOutline);
-
-    // --- the bulb: unlit, per-instance colour breathes with the fairy lights'
-    // formula so the two lighting rigs read as one family after dusk. -------
-    this.bulbBase = new Color(PALETTE.fairyWarm);
-    const bulbGeometry = new SphereGeometry(0.135, 10, 8);
-    this.bulbs = instanceAt(bulbGeometry, new MeshBasicMaterial({ color: 0xffffff }), this.lampPositions, housingY - 0.05, count);
-    this.bulbs.name = 'lamp-bulbs';
-    for (let i = 0; i < count; i += 1) {
-      const colour = this.bulbBase.clone();
-      this.bulbColours.push(colour);
-      this.bulbs.setColorAt(i, colour);
-    }
-    if (this.bulbs.instanceColor) this.bulbs.instanceColor.needsUpdate = true;
-    this.group.add(this.bulbs);
+    for (const tile of posts.tiles) physics.solidInstanceParts(tile, [base, shaft, housing, cap, finial], 'hull', 'lamp post');
 
     // --- ground-glow pool: one shared material, fades with nightFactor at the
     // material level (no per-instance opacity in three.js), so it is fully
@@ -290,12 +287,14 @@ export class LampPosts implements GameSystem {
     // built with a vertex every 2 m or so, then warped once onto the planet, so
     // its corners lie on the grass instead of standing 18 cm off it.
     const glowPlane = new PlaneGeometry(GLOW_SIZE, GLOW_SIZE, sphereGridSegments(GLOW_SIZE), sphereGridSegments(GLOW_SIZE));
-    // flat-ok: laid in its own flat frame, then bent onto the planet whole by bendGeometryOntoSphere on the next line
-    glowPlane.rotateX(-Math.PI / 2);
+    // Lifted *before* it is bent, so the pool lies GLOW_LIFT over the planet
+    // all the way out — a shell round the planet's own centre. Bent first and
+    // lifted after, its rim sat a fifth of a millimetre off that shell, and
+    // read as never warped at all (the 13 cm rule, `bigThingsAreWarpedOntoThePlanet`).
+    // flat-ok: laid and lifted in its own flat frame, then bent onto the planet whole by bendGeometryOntoSphere on the next line
+    glowPlane.rotateX(-Math.PI / 2).translate(0, GLOW_LIFT, 0);
     const glowGeometry = bendGeometryOntoSphere(glowPlane);
-    this.groundGlow = instanceAt(glowGeometry, this.groundGlowMaterial, this.lampPositions, GLOW_LIFT, count);
-    this.groundGlow.name = 'lamp-ground-glow';
-    this.group.add(this.groundGlow);
+    this.groundGlow = tiled('lamp-ground-glow', glowGeometry, this.groundGlowMaterial, false).group;
 
     // --- the real lights: a small fixed pool, handed to whichever lamps are
     // nearest the player each frame (see `update`). -------------------------
@@ -311,18 +310,6 @@ export class LampPosts implements GameSystem {
 
   update({ elapsed, playerPosition }: FrameContext): void {
     const lit = clamp01(this.nightFactor);
-
-    if (this.bulbs.instanceColor) {
-      for (let i = 0; i < this.bulbColours.length; i += 1) {
-        const target = this.bulbColours[i];
-        if (!target) continue;
-        const flicker = 0.82 + 0.18 * Math.sin(elapsed * 1.9 + i * 1.3);
-        this.scratchColour.copy(this.bulbBase).multiplyScalar(flicker * (0.42 + lit * 0.58));
-        target.copy(this.scratchColour);
-        this.bulbs.setColorAt(i, target);
-      }
-      this.bulbs.instanceColor.needsUpdate = true;
-    }
 
     this.groundGlowMaterial.opacity = lit * 0.5;
     this.groundGlow.visible = !this.hiddenBehindView && lit > PARK_LIGHTS_ON_ABOVE;
@@ -385,7 +372,7 @@ export class LampPosts implements GameSystem {
    * group did both: three does not count a light under a hidden parent, so at
    * night opening the view dropped the park from fifteen lights to ten, and
    * every material in the shot linked a program for ten on the frame the
-   * camera glided in. So the posts, bulbs and glows are hidden one by one and
+   * camera glided in. So the posts and glows are hidden one by one and
    * the lights stay, dimmed to nothing — the same picture, the same count
    * (`PARK_LIGHTS_ON_ABOVE`). Each child, not a new group round them: a new
    * ancestor would rename every lamp mesh's scene path, which the park's
@@ -480,56 +467,32 @@ export type LampDecision = { readonly x: number; readonly z: number } | 'forgone
 // ------------------------------------------------------------------ helpers
 
 const UNIT_SCALE = new Vector3(1, 1, 1);
-const scratchMatrix = new Matrix4();
 const scratchPosition = new Vector3();
-const scratchFlat = new Vector3();
 const scratchQuaternion = new Quaternion();
-
-/** One InstancedMesh, upright, at every lamp base plus a fixed Y offset. */
-function instanceAt(
-  geometry: BufferGeometry,
-  material: MeshBasicMaterial | ReturnType<typeof toonMaterial>,
-  bases: readonly Vector3[],
-  yOffset: number,
-  count: number,
-): InstancedMesh {
-  const mesh = new InstancedMesh(geometry, material, count);
-  bases.forEach((base, index) => {
-    // "Upright" now means along the local up, so a lamp at the boundary leans
-    // away from the park's centre with the ground it is planted in rather than
-    // standing at an angle to it. Every piece of a lamp — pole, hood, bulb,
-    // finial — comes through here with its own `yOffset`, so the whole post
-    // leans as one piece: see `placeOnSphere`'s note on measuring from the foot.
-    scratchFlat.set(base.x, base.y + yOffset, base.z);
-    placeOnSphere(scratchFlat, 0, scratchPosition, scratchQuaternion);
-    scratchMatrix.compose(scratchPosition, scratchQuaternion, UNIT_SCALE);
-    mesh.setMatrixAt(index, scratchMatrix);
-  });
-  mesh.instanceMatrix.needsUpdate = true;
-  return mesh;
-}
 
 const CURL_QUATERNION = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), Math.PI / 2);
 
-/** The decorative curl rings lie flat by default; stand them upright around the pole. */
-function instanceCurl(
-  geometry: TorusGeometry,
-  material: ReturnType<typeof toonMaterial>,
-  bases: readonly Vector3[],
-  yOffset: number,
-  count: number,
-): InstancedMesh {
-  const mesh = new InstancedMesh(geometry, material, count);
-  bases.forEach((base, index) => {
-    scratchFlat.set(base.x, base.y + yOffset, base.z);
-    placeOnSphere(scratchFlat, 0, scratchPosition, scratchQuaternion);
-    scratchMatrix.compose(
-      scratchPosition,
-      scratchQuaternion.multiply(CURL_QUATERNION),
-      UNIT_SCALE,
-    );
-    mesh.setMatrixAt(index, scratchMatrix);
-  });
-  mesh.instanceMatrix.needsUpdate = true;
-  return mesh;
+/** A copy of `geometry` turned by `turn`, then lifted `y` up the post: one of a lamp's parts in the lamp's own frame. */
+function upThePost(geometry: BufferGeometry, y: number, turn?: Quaternion): BufferGeometry {
+  const part = geometry.clone();
+  if (turn) part.applyQuaternion(turn);
+  part.translate(0, y, 0);
+  return part;
+}
+
+/** `geometry` with every vertex coloured `colour` (linear, as a material's colour is held), for a white material to multiply by. */
+function painted(geometry: BufferGeometry, colour: number): BufferGeometry {
+  const { r, g, b } = new Color(colour);
+  const count = geometry.getAttribute('position').count;
+  const colours = new Float32Array(count * 3);
+  for (let i = 0; i < count; i += 1) colours.set([r, g, b], i * 3);
+  geometry.setAttribute('color', new BufferAttribute(colours, 3));
+  return geometry;
+}
+
+/** Parts merged into one geometry, or a clear failure naming what would not merge. */
+function merged(parts: BufferGeometry[], what: string): BufferGeometry {
+  const geometry = mergeGeometries(parts);
+  if (!geometry) throw new Error(`LampPosts: the lamp's ${what} parts would not merge`);
+  return geometry;
 }

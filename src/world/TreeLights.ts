@@ -17,6 +17,7 @@ import {
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CAMERA_PITCH_DEGREES } from '../core/constants';
 import { PALETTE } from '../core/palette';
+import { COARSE_TILE_SIZE_M, TiledInstances } from '../core/tiledInstances';
 import { glowTexture } from '../core/textures';
 import { clamp01, lerp, Rng, smoothstep } from '../core/mathUtils';
 import { placeOnSphere, terrainHeight, tiltToSphere } from './terrain';
@@ -272,7 +273,10 @@ export class TreeLights implements GameSystem {
   /** 0 = off (daytime), 1 = fully lit. Set by World from DayNight, as the other rigs are. */
   nightFactor = 0;
 
-  private readonly bulbs: InstancedMesh;
+  /** A tile of the park at a time (`core/tiledInstances.ts`): see the build. */
+  private readonly bulbs: TiledInstances;
+  /** Each bulb's colour this frame, written to its instance by {@link update}. */
+  private readonly bulbColour = new Color();
   private readonly bulbMaterial: MeshBasicMaterial;
   private readonly wires: Mesh;
   private readonly wireMaterial: MeshBasicMaterial;
@@ -380,21 +384,20 @@ export class TreeLights implements GameSystem {
     this.wires.receiveShadow = false;
     this.group.add(this.wires);
 
-    // --- the bulbs: one InstancedMesh for the whole park ---------------------
+    // --- the bulbs: a tile of the park at a time ------------------------------
+    //
+    // **Tiled** (`core/tiledInstances.ts`), not one instanced mesh for the whole
+    // park: three culls a mesh by one sphere, so whenever one string was on the
+    // screen every bulb in the park was drawn — on the slide 147 of 183 off the
+    // screen (`check:cull-audit`, #946).
     const bulbCount = bulbPoints.length / 3;
     this.bulbMaterial = new MeshBasicMaterial({ color: 0xffffff, fog: true });
-    this.bulbs = new InstancedMesh(
-      new SphereGeometry(0.135, 8, 6),
-      this.bulbMaterial,
-      Math.max(1, bulbCount),
-    );
-    this.bulbs.name = 'tree-light-bulbs';
-    this.bulbs.count = bulbCount;
+    const bulbMatrices: Matrix4[] = [];
+    const bulbColours: Color[] = [];
 
     this.bulbBase = new Float32Array(bulbCount * 3);
     this.bulbPhase = new Float32Array(bulbCount);
 
-    const matrix = new Matrix4();
     const position = new Vector3();
     const rotation = new Quaternion();
     // Bulbs are slightly taller than they are wide, so they read as beads
@@ -413,21 +416,24 @@ export class TreeLights implements GameSystem {
       // against the string it hangs from. `bulbPoints` already holds leaned
       // world positions, so the tilt comes straight off each one.
       tiltToSphere(position.x, position.y, position.z, rotation);
-      matrix.compose(position, rotation, scale);
-      this.bulbs.setMatrixAt(i, matrix);
+      bulbMatrices.push(new Matrix4().compose(position, rotation, scale));
 
       colour.setHex(BULB_COLOURS[i % BULB_COLOURS.length] as number);
       this.bulbBase[i * 3] = colour.r;
       this.bulbBase[i * 3 + 1] = colour.g;
       this.bulbBase[i * 3 + 2] = colour.b;
       this.bulbPhase[i] = rng.range(0, Math.PI * 2);
-      // The first `setColorAt` is what creates the instance colour buffer;
-      // after this `update` writes into it directly.
-      this.bulbs.setColorAt(i, colour);
+      bulbColours.push(colour.clone());
     }
-    this.bulbs.instanceMatrix.needsUpdate = true;
-    if (this.bulbs.instanceColor) this.bulbs.instanceColor.needsUpdate = true;
-    this.group.add(this.bulbs);
+    this.bulbs = new TiledInstances({
+      name: 'tree-light-bulbs',
+      geometry: new SphereGeometry(0.135, 8, 6),
+      material: this.bulbMaterial,
+      matrices: bulbMatrices,
+      colors: bulbColours,
+      tileSize: COARSE_TILE_SIZE_M,
+    });
+    this.group.add(this.bulbs.group);
 
     // --- the halo around each bulb ------------------------------------------
     // The family: "needs more glow around the strings of lights" — the bulbs
@@ -516,12 +522,10 @@ export class TreeLights implements GameSystem {
 
   update({ elapsed, cameraForward }: FrameContext): void {
     const lit = clamp01(this.nightFactor);
-    const instanceColor = this.bulbs.instanceColor;
     const haloColor = this.halos.instanceColor;
     const haloArray = haloColor ? (haloColor.array as Float32Array) : null;
 
-    if (instanceColor) {
-      const array = instanceColor.array as Float32Array;
+    if (this.bulbPhase.length > 0) {
       // Dull beads by day, bright and twinkling once the sun goes down — the
       // same curve `FairyLights` and `LampPosts` use, on purpose.
       const level = 0.42 + lit * 0.58;
@@ -529,9 +533,12 @@ export class TreeLights implements GameSystem {
         const flicker = 0.78 + 0.22 * Math.sin(elapsed * 2.1 + (this.bulbPhase[i] as number));
         const multiplier = flicker * level;
         const base = i * 3;
-        array[base] = (this.bulbBase[base] as number) * multiplier;
-        array[base + 1] = (this.bulbBase[base + 1] as number) * multiplier;
-        array[base + 2] = (this.bulbBase[base + 2] as number) * multiplier;
+        this.bulbColour.setRGB(
+          (this.bulbBase[base] as number) * multiplier,
+          (this.bulbBase[base + 1] as number) * multiplier,
+          (this.bulbBase[base + 2] as number) * multiplier,
+        );
+        this.bulbs.setColorAt(i, this.bulbColour);
         // The halo breathes on its bulb's own phase, so the glow and the bead
         // it belongs to twinkle as one thing rather than beating against
         // each other.
@@ -541,7 +548,7 @@ export class TreeLights implements GameSystem {
           haloArray[base + 2] = (this.haloBase[base + 2] as number) * flicker;
         }
       }
-      instanceColor.needsUpdate = true;
+      this.bulbs.commit();
       if (haloColor) haloColor.needsUpdate = true;
     }
 
@@ -562,7 +569,7 @@ export class TreeLights implements GameSystem {
 
   dispose(): void {
     this.bulbMaterial.dispose();
-    this.bulbs.geometry.dispose();
+    this.bulbs.tiles[0]?.geometry.dispose();
     this.wireMaterial.dispose();
     this.wires.geometry.dispose();
     this.haloMaterial.dispose();

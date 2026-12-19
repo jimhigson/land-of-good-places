@@ -64,6 +64,7 @@ export class FacePaintVisit implements Activity {
     timeout: WALK_TIMEOUT,
     abandonRadius: NO_LIMIT,
     unstick: true,
+    throughBallPit: false,
   });
 
   constructor(rng: Rng, startX: number, startZ: number) {

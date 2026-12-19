@@ -1133,7 +1133,8 @@ export interface ParkFacts {
    * **Every planted thing standing between the camera and the arriving bus.**
    *
    * Gathered by walking the `foliage` and `treeline` groups' own
-   * `InstancedMesh`es in the built scene and reading **instance matrices** —
+   * `InstancedMesh`es in the built scene and reading **instance matrices**
+   * (and a plant drawn as a mesh of its own, part by part, off its vertices) —
    * not by re-running the scatter's own rules, and not from a list the
    * generator kept. The distinction earned its keep twice on this feature
    * already: a guard that asks the builder what it intended stays green while
@@ -1154,7 +1155,7 @@ export interface ParkFacts {
    * entries a seed.
    */
   readonly treesInTheBusRoad: readonly TreeInTheRoadFact[];
-  /** How many treeline/foliage instances were examined to fill it. */
+  /** How many treeline/foliage instances (and parts of a plant drawn as its own mesh) were examined to fill it. */
   readonly plantedInstancesSwept: number;
   /**
    * **Everything standing in the journey lane's carriageway**, measured off the
@@ -2660,9 +2661,42 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
     const matrix = new Matrix4();
     const at = new Vector3();
     const scale = new Vector3();
+    const partBox = new Box3();
+    const vertex = new Vector3();
     for (const root of roots) {
       root.traverse((object) => {
-        if (!(object instanceof InstancedMeshClass)) return;
+        if (!(object instanceof InstancedMeshClass)) {
+          // A plant drawn as a mesh of its own, its parts merged into it — a
+          // treeline tree, trunk and canopy one mesh for the batcher (#946).
+          // Each part, by its geometry group (the whole mesh if it has none),
+          // is measured as an instance is: its middle, its reach on the
+          // ground round that, its top, off the vertices that are drawn.
+          // Duck-typed: a bare `Mesh` here is in its temporal dead zone (the
+          // rail-race block's `await import('three')` binds `Mesh` for this
+          // whole function — see `MeshClass` above).
+          if (!(object as { isMesh?: boolean }).isMesh) return;
+          const geometry = (object as import('three').Mesh).geometry;
+          const position = geometry.getAttribute('position');
+          const index = geometry.getIndex();
+          const parts = geometry.groups.length > 0 ? geometry.groups : [{ start: 0, count: index ? index.count : position.count }];
+          for (const part of parts) {
+            const drawn: Vector3[] = [];
+            for (let k = part.start; k < part.start + part.count; k += 1) {
+              drawn.push(vertex.fromBufferAttribute(position, index ? index.getX(k) : k).applyMatrix4(object.matrixWorld).clone());
+            }
+            if (drawn.length === 0) continue;
+            partBox.setFromPoints(drawn);
+            partBox.getCenter(at);
+            const reach = Math.max(...drawn.map((p) => Math.hypot(p.x - at.x, p.z - at.z)));
+            // flat-ok: a world-space y, as `hidesTheArrivingBus` asks it (it runs the camera's ray down in world y to the bus's own world-y kerb), the same quantity the instanced branch below reads
+            const top = partBox.max.y;
+            plantedInstancesSwept += 1;
+            const outside = distanceToEntranceCorridor(at.x, at.z);
+            if (outside < reach) treesInTheBusRoad.push({ x: at.x, z: at.z, reach, inside: reach - outside, what: object.name });
+            if (hidesTheArrivingBus(at.x, at.z, top)) hidingTheArrivingBus.push({ x: at.x, z: at.z, top, what: object.name });
+          }
+          return;
+        }
         object.geometry.computeBoundingBox();
         const bounds = object.geometry.boundingBox;
         if (!bounds) return;

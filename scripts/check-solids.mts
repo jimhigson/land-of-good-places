@@ -1095,7 +1095,7 @@ if (spacesInPart.length && !SKIP_CENSUS) {
   /** Her feet: two feet a stance apart, and half a foot beyond that. The drawn top under her is the one nearest her feet within that. */
   const FEET = 0.14 + FOOT_HALF_WIDTH;
   /** Leaves are not what she stands on (the planters ruling). */
-  const FOLIAGE = /^(bushes|tree-canopies|tree-cones|treeline-canopies)(\[|$)/;
+  const FOLIAGE = /^(bushes|tree-canopies|tree-cones|treeline-tree)(\[|$)/;
   const underFeet = (x: number, z: number, from: number): { y: number; name: string } | null => {
     let best: { y: number; name: string } | null = null;
     const d = FEET * Math.SQRT1_2;

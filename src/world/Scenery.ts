@@ -1,6 +1,9 @@
 import {
+  Box3,
   BoxGeometry,
+  BufferAttribute,
   BufferGeometry,
+  Color,
   CylinderGeometry,
   Group,
   IcosahedronGeometry,
@@ -16,6 +19,7 @@ import { edgeRadiusAt, PARK_BOUNDARY, TERRAIN_APRON } from './boundary';
 /** Where the screening woodland starts, beyond the edge. Was 71.5 against a 60 m wall. */
 const TREELINE_OUTSET_INNER = 11.5;
 import { PALETTE } from '../core/palette';
+import { COPLANAR_SEAM_ANGLE, COPLANAR_SEAM_BAND } from '../core/constants';
 import { COARSE_TILE_SIZE_M, TiledInstances } from '../core/tiledInstances';
 
 /** Cheap scatter gets the coarse tile: see {@link COARSE_TILE_SIZE_M} for the measurement. */
@@ -23,6 +27,7 @@ const COARSE = { tileSize: COARSE_TILE_SIZE_M } as const;
 import { Rng, TAU } from '../core/mathUtils';
 import { pinkStoneTexture, woodTexture } from '../core/textures';
 import { toonMaterial } from '../art/style/materials';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { SKULL_RADIUS } from '../art/models/kid';
 import { TRAIN_PLAN } from './train/plan';
 import { isInBridgeFootprint } from './train/bridgeKeepout';
@@ -747,7 +752,7 @@ function bushHeart(physics: Physics, blobs: readonly { readonly mesh: InstancedM
   }
   if (points.length < 12) return null;
   const desc = physics.R.ColliderDesc.convexHull(new Float32Array(points));
-  return desc ? physics.addStatic(desc, 'bush') : null;
+  return desc ? physics.addStatic(desc, 'bush', { drawn: blobs.map(({ mesh, row }) => ({ object: mesh, instance: row })) }) : null;
 }
 
 /**
@@ -772,6 +777,10 @@ function buildTreeline(): Group {
   const rng = new Rng(0x7e3711);
   const trunks: InstanceItem[] = [];
   const canopies: InstanceItem[] = [];
+  const trunkPart = bareGeometry(new CylinderGeometry(0.2, 0.32, 1, 6));
+  const canopyPart = bareGeometry(facetted(new IcosahedronGeometry(1, 1)));
+  /** Every planted tree's faces, as drawn, for the next to be held against. */
+  const plantedFaces: TreeFaces[] = [];
 
   // The band is a distance *beyond the park's edge*, not a pair of radii. It
   // has to sit the same way relative to the cut on every bearing, or it screens
@@ -882,34 +891,243 @@ function buildTreeline(): Group {
     placeOnSphere(canopyFlat, 0, canopyDrawn, canopySpin);
     if (distanceToEntranceCorridor(canopyDrawn.x, canopyDrawn.z) < radius) continue;
 
-    trunks.push({
+    const trunk: InstanceItem = {
       position: new Vector3(x, ground + height / 2, z),
       scale: new Vector3(1.1, height, 1.1),
       rotationY: rng.range(0, TAU),
       colour: PALETTE.barkDark,
       shade: rng.range(0.8, 1),
-    });
-    canopies.push({
+    };
+    const canopy: InstanceItem = {
       position: new Vector3(x, canopyCentreY, z),
       scale: new Vector3(radius, radius * rng.range(0.85, 1.15), radius),
       rotationY: rng.range(0, TAU),
       colour: rng.pick(colours),
       shade: rng.range(0.82, 1.02),
-    });
+    };
+
+    // **No face of this tree in another tree's plane.** Scattered at random,
+    // two canopies that overlap can land with a facet each in one plane: on
+    // seed 15 two 3.8 mm apart, on seed 14 two 4.4 mm apart, a seam that
+    // shimmers as the camera moves (`check:coplanar`, #946). It was there
+    // while the band was instanced too, only unmeasured — the sweep never
+    // holds one instanced mesh's instances against each other. So a tree is
+    // refused if any face of it, as drawn, would share a plane with a planted
+    // tree's: the sweep's own question (`treeFacesSharePlane`). The test comes
+    // after every draw this tree takes, so a refusal does not shift the
+    // stream, and every other tree stands exactly where it did.
+    // **And no part of it, as drawn, in the bus's road.** The gate above asks
+    // the corridor about the canopy's centre and its radius; out here the
+    // planet leans a tree by as much as 37 degrees, so a trunk four metres
+    // tall spreads over two of ground and a canopy stretched up by its roll
+    // spreads wider than its radius. `parkFacts.ts`'s sweep measures each part
+    // from its drawn vertices — its middle and its reach round that — and so
+    // does this, after the draws, so a refusal moves no other tree.
+    if (partInTheBusRoad(trunkPart, trunk) || partInTheBusRoad(canopyPart, canopy)) continue;
+
+    const faces = treeFaces([
+      [trunkPart, trunk],
+      [canopyPart, canopy],
+    ]);
+    if (plantedFaces.some((planted) => treeFacesSharePlane(faces, planted))) continue;
+
+    plantedFaces.push(faces);
+    trunks.push(trunk);
+    canopies.push(canopy);
   }
 
-  const trunkGeometry = new CylinderGeometry(0.2, 0.32, 1, 6);
-  const canopyGeometry = facetted(new IcosahedronGeometry(1, 1));
-
+  // **One mesh a tree, trunk and canopy together**, each part placed as
+  // `makeInstanced` places it and coloured in its vertices, all under one
+  // white toon material: the park's static batcher (`world/parkStatics.ts`'s
+  // scenery area) then draws the band a tile at a time, one draw a tile. It
+  // was an instanced mesh of trunks and another of canopies, each tiled, so
+  // two draws a tile — and the Rail Race, looking across the park, drew six
+  // of them with not one tree on its screen (`check:cull-audit`, #946). The
+  // tree stands where its trunk was stood, its canopy carried into the
+  // trunk's frame, so it is still a thing stood on the planet at its own
+  // origin, as each instance was.
+  //
   // No shadows out here: the treeline sits far outside the sun's shadow frustum
   // and adding it would only cost fill rate.
-  group.add(
-    // Tiled for frustum culling (perf step 10, `core/tiledInstances.ts`): the band rings the whole park.
-    TiledInstances.fromInstancedMesh(makeInstanced('treeline-trunks', trunkGeometry, foliageMaterial(0.95), trunks, false), COARSE).group,
-    TiledInstances.fromInstancedMesh(makeInstanced('treeline-canopies', canopyGeometry, foliageMaterial(0.9), canopies, false), COARSE).group,
-  );
+  const material = toonMaterial(0xffffff, { vertexColors: true });
+  const toTrunk = new Matrix4();
+  for (let i = 0; i < trunks.length; i += 1) {
+    const trunk = trunks[i]!;
+    const mesh = new Mesh(undefined, material);
+    placeOnSphere(trunk.position, trunk.rotationY, mesh.position, mesh.quaternion);
+    toTrunk.compose(mesh.position, mesh.quaternion, UNIT_SCALE).invert();
+    // A geometry group a part (one material, so still one draw): what reads
+    // the built park part by part — `parkFacts.ts`'s sweep of what is planted
+    // by the bus's road — finds the trunk and the canopy each.
+    const tree = mergeGeometries([placedPart(trunkPart, trunk, toTrunk), placedPart(canopyPart, canopies[i]!, toTrunk)], true);
+    if (!tree) throw new Error('Scenery: a treeline tree\'s trunk and canopy would not merge');
+    mesh.geometry = tree;
+    mesh.name = 'treeline-tree';
+    mesh.castShadow = false;
+    mesh.receiveShadow = false;
+    group.add(mesh);
+  }
 
   return group;
+}
+
+/** `geometry` unindexed, with its positions and normals only: one vertex layout for every part merged into one tree. */
+function bareGeometry(geometry: BufferGeometry): BufferGeometry {
+  const flat = geometry.index ? geometry.toNonIndexed() : geometry;
+  const bare = new BufferGeometry();
+  bare.setAttribute('position', flat.getAttribute('position'));
+  bare.setAttribute('normal', flat.getAttribute('normal'));
+  return bare;
+}
+
+const _partMatrix = new Matrix4();
+const _partPosition = new Vector3();
+const _partQuaternion = new Quaternion();
+const _partColour = new Color();
+
+const UNIT_SCALE = new Vector3(1, 1, 1);
+
+/** Where {@link makeInstanced} draws `item`: its part's own frame into the world. */
+function placementOf(item: InstanceItem, target: Matrix4): Matrix4 {
+  placeOnSphere(item.position, item.rotationY, _partPosition, _partQuaternion);
+  return target.compose(_partPosition, _partQuaternion, item.scale);
+}
+
+/** A copy of `part` placed and coloured as {@link makeInstanced} places and colours `item`, carried by `toFrame` from the world into its mesh's frame. */
+function placedPart(part: BufferGeometry, item: InstanceItem, toFrame: Matrix4): BufferGeometry {
+  const placed = part.clone().applyMatrix4(placementOf(item, _partMatrix).premultiply(toFrame));
+  _partColour.setHex(item.colour).multiplyScalar(item.shade);
+  const count = placed.getAttribute('position').count;
+  const colours = new Float32Array(count * 3);
+  for (let i = 0; i < count; i += 1) colours.set([_partColour.r, _partColour.g, _partColour.b], i * 3);
+  placed.setAttribute('color', new BufferAttribute(colours, 3));
+  return placed;
+}
+
+/** A tree's faces in the world, as drawn ({@link FACE} numbers each), and the box round them. */
+interface TreeFaces {
+  readonly faces: Float64Array;
+  readonly box: Box3;
+}
+
+/** Per face: its unit normal, its three corners, its middle, and its reach from that middle. */
+const FACE = 16;
+
+/** Every face of a tree's parts, each placed as {@link placedPart} draws it. Parts are unindexed ({@link bareGeometry}). */
+function treeFaces(parts: readonly (readonly [BufferGeometry, InstanceItem])[]): TreeFaces {
+  let total = 0;
+  for (const [part] of parts) total += part.getAttribute('position').count / 3;
+  const faces = new Float64Array(total * FACE);
+  const box = new Box3();
+  const corners = [new Vector3(), new Vector3(), new Vector3()] as const;
+  const [a, b, c] = corners;
+  const normal = new Vector3();
+  const middle = new Vector3();
+  let count = 0;
+  for (const [part, item] of parts) {
+    const position = part.getAttribute('position');
+    placementOf(item, _partMatrix);
+    for (let k = 0; k + 2 < position.count; k += 3) {
+      a.fromBufferAttribute(position, k).applyMatrix4(_partMatrix);
+      b.fromBufferAttribute(position, k + 1).applyMatrix4(_partMatrix);
+      c.fromBufferAttribute(position, k + 2).applyMatrix4(_partMatrix);
+      normal.subVectors(b, a).cross(middle.subVectors(c, a));
+      if (normal.lengthSq() === 0) continue;
+      normal.normalize();
+      middle.copy(a).add(b).add(c).divideScalar(3);
+      const at = count * FACE;
+      faces[at] = normal.x;
+      faces[at + 1] = normal.y;
+      faces[at + 2] = normal.z;
+      for (let corner = 0; corner < 3; corner += 1) {
+        const p = corners[corner]!;
+        faces[at + 3 + corner * 3] = p.x;
+        faces[at + 4 + corner * 3] = p.y;
+        faces[at + 5 + corner * 3] = p.z;
+        box.expandByPoint(p);
+      }
+      faces[at + 12] = middle.x;
+      faces[at + 13] = middle.y;
+      faces[at + 14] = middle.z;
+      faces[at + 15] = Math.max(a.distanceTo(middle), b.distanceTo(middle), c.distanceTo(middle));
+      count += 1;
+    }
+  }
+  return { faces: faces.subarray(0, count * FACE), box };
+}
+
+const _drawn = new Vector3();
+
+/**
+ * Does `part`, drawn as {@link placedPart} draws `item`, reach into the cat
+ * bus's road: its middle (the centre of its drawn extent on the ground) closer
+ * to the corridor than its reach round that middle — what `parkFacts.ts`'s
+ * sweep of planted things asks of the built park.
+ */
+function partInTheBusRoad(part: BufferGeometry, item: InstanceItem): boolean {
+  const position = part.getAttribute('position');
+  placementOf(item, _partMatrix);
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minZ = Infinity;
+  let maxZ = -Infinity;
+  const xs = new Float64Array(position.count);
+  const zs = new Float64Array(position.count);
+  for (let k = 0; k < position.count; k += 1) {
+    _drawn.fromBufferAttribute(position, k).applyMatrix4(_partMatrix);
+    xs[k] = _drawn.x;
+    zs[k] = _drawn.z;
+    minX = Math.min(minX, _drawn.x);
+    maxX = Math.max(maxX, _drawn.x);
+    minZ = Math.min(minZ, _drawn.z);
+    maxZ = Math.max(maxZ, _drawn.z);
+  }
+  const x = (minX + maxX) / 2;
+  const z = (minZ + maxZ) / 2;
+  let reach = 0;
+  for (let k = 0; k < position.count; k += 1) reach = Math.max(reach, Math.hypot(xs[k]! - x, zs[k]! - z));
+  return distanceToEntranceCorridor(x, z) < reach;
+}
+
+const _reach = new Box3();
+const COS_SEAM_ANGLE = Math.cos(COPLANAR_SEAM_ANGLE);
+
+/**
+ * Would a face of one tree share a plane with a face of the other —
+ * `check:coplanar`'s question (`scripts/coplanar-sweep.mts`): facing the same
+ * way within {@link COPLANAR_SEAM_ANGLE}, every corner of each within
+ * {@link COPLANAR_SEAM_BAND} of the other's plane. Where the sweep then asks
+ * how much the two overlap, this asks only whether they could — their middles
+ * closer than their reaches — so it refuses a little more than the sweep
+ * would report, never less.
+ */
+function treeFacesSharePlane(one: TreeFaces, other: TreeFaces): boolean {
+  if (!_reach.copy(other.box).expandByScalar(COPLANAR_SEAM_BAND).intersectsBox(one.box)) return false;
+  const p = one.faces;
+  const q = other.faces;
+  for (let i = 0; i < p.length; i += FACE) {
+    const nx = p[i]!;
+    const ny = p[i + 1]!;
+    const nz = p[i + 2]!;
+    for (let j = 0; j < q.length; j += FACE) {
+      const mx = q[j]!;
+      const my = q[j + 1]!;
+      const mz = q[j + 2]!;
+      if (nx * mx + ny * my + nz * mz < COS_SEAM_ANGLE) continue;
+      const apart = Math.hypot(p[i + 12]! - q[j + 12]!, p[i + 13]! - q[j + 13]!, p[i + 14]! - q[j + 14]!);
+      if (apart >= p[i + 15]! + q[j + 15]!) continue;
+      let separation = 0;
+      for (let corner = 3; corner < 12; corner += 3) {
+        separation = Math.max(
+          separation,
+          Math.abs((q[j + corner]! - p[i + 3]!) * nx + (q[j + corner + 1]! - p[i + 4]!) * ny + (q[j + corner + 2]! - p[i + 5]!) * nz),
+          Math.abs((p[i + corner]! - q[j + 3]!) * mx + (p[i + corner + 1]! - q[j + 4]!) * my + (p[i + corner + 2]! - q[j + 5]!) * mz),
+        );
+      }
+      if (separation <= COPLANAR_SEAM_BAND) return true;
+    }
+  }
+  return false;
 }
 
 /**
@@ -1198,8 +1416,12 @@ function buildWoodenWalls(physics: Physics, built: PlacedWallRun[], runs: readon
     group.add(cap);
     // The post and the ball on it, as drawn: taller than the boards either
     // side by a third of a metre and a cap, so a child walking along a wall's
-    // top meets the post (or steps up onto its cap).
-    physics.solid([post, cap], 'hull', 'wooden wall post');
+    // top meets the post (or steps up onto its cap). Each a hull of its own:
+    // one hull round both flared from the post's foot out to the ball's
+    // widest, 0.16 m clear of the drawn post at her hip (`check:collider-fit`,
+    // #946), as a lamp's parts are each their own.
+    physics.solid(post, 'hull', 'wooden wall post');
+    physics.solid(cap, 'hull', 'wooden wall post');
   }
 
   return group;

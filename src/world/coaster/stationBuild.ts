@@ -240,7 +240,7 @@ function stairRamps(physics: Physics, root: Group, stairs: Mesh, deckNoseZ: numb
         top: [at(x0, topY, topZ), at(x1, topY, topZ)],
       }),
       'sky cruiser stairs',
-      options,
+      { ...options, drawn: [{ object: stairs }] },
     );
   }
   // The landing, flat, the width of both flights.
@@ -255,5 +255,5 @@ function stairRamps(physics: Physics, root: Group, stairs: Mesh, deckNoseZ: numb
   }
   const landing = physics.R.ColliderDesc.convexHull(new Float32Array(corners));
   if (!landing) throw new Error('cruiserStation: the landing has no volume');
-  physics.addStatic(landing, 'sky cruiser landing', options);
+  physics.addStatic(landing, 'sky cruiser landing', { ...options, drawn: [{ object: stairs }] });
 }

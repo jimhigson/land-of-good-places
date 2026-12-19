@@ -30,7 +30,7 @@
  * (`scripts/physics/stepbench3.mts`).
  */
 import type RAPIER_NS from '@dimforge/rapier3d-compat';
-import { Matrix4, Quaternion, Vector3, type InstancedMesh, type Object3D } from 'three';
+import { Matrix4, Quaternion, Vector3, type BufferGeometry, type InstancedMesh, type Object3D } from 'three';
 import { rapier, type Rapier } from './rapier';
 import type { CharacterBody } from './CharacterBody';
 import { colliderFor, drawnPieces, instancePiece, type DrawnPiece, type SolidShape } from './solids';
@@ -58,6 +58,23 @@ export interface SolidInfo {
    * which cannot read a bent mesh.
    */
   readonly warped?: true;
+  /**
+   * **The drawing it was made from**, where it was made from one: the objects
+   * handed to {@link Physics.solid} or {@link Physics.movingSolid} (each with
+   * everything it holds), one instance of an instanced mesh
+   * ({@link Physics.solidInstances}), or what a builder of its own collider
+   * says it drew it from ({@link Physics.addStatic}'s `drawn`). Absent for a
+   * solid with no drawing (a blocker, a person). `check:collider-fit` holds a
+   * solid against this drawing and no other, so another thing drawn beside or
+   * over it is never read as its own top or side.
+   */
+  readonly drawn?: readonly DrawnSource[];
+}
+
+/** One drawing a solid was made from: an object and all it holds, or one instance (`instance`) of an instanced mesh. */
+export interface DrawnSource {
+  readonly object: Object3D;
+  readonly instance?: number;
 }
 
 /**
@@ -79,6 +96,7 @@ interface PendingSolid {
   readonly owner: string;
   readonly pieces: () => readonly DrawnPiece[];
   readonly shape: SolidShape;
+  readonly drawn: readonly DrawnSource[];
 }
 
 /** A kinematic body that follows a drawn object. */
@@ -296,7 +314,8 @@ export class Physics {
    */
   solid(drawn: Object3D | readonly Object3D[], shape: SolidShape, what: string): Solid {
     const solid = new Solid(what);
-    this.pending.push({ solid, owner: this.ownerNow, pieces: () => drawnPieces(drawn), shape });
+    const sources = (Array.isArray(drawn) ? drawn : [drawn]) as readonly Object3D[];
+    this.pending.push({ solid, owner: this.ownerNow, pieces: () => drawnPieces(drawn), shape, drawn: sources.map((object) => ({ object })) });
     return solid;
   }
 
@@ -305,9 +324,30 @@ export class Physics {
     const which = indices ?? Array.from({ length: mesh.count }, (_, i) => i);
     return which.map((index) => {
       const solid = new Solid(what);
-      this.pending.push({ solid, owner: this.ownerNow, pieces: () => [instancePiece(mesh, index)], shape });
+      this.pending.push({ solid, owner: this.ownerNow, pieces: () => [instancePiece(mesh, index)], shape, drawn: [{ object: mesh, instance: index }] });
       return solid;
     });
+  }
+
+  /**
+   * **One solid per part of every instance**, for an instanced mesh whose
+   * geometry is several parts merged into one draw: `parts` are those parts'
+   * geometries in the mesh's own frame, as they were merged. Each part of each
+   * instance is its own solid, as it would be were each part a mesh — a lamp's
+   * foot, shaft and head, where one hull round the whole lamp would fill the
+   * air round its shaft — and each is drawn by its instance
+   * ({@link SolidInfo.drawn}).
+   */
+  solidInstanceParts(mesh: InstancedMesh, parts: readonly BufferGeometry[], shape: SolidShape, what: string): Solid[] {
+    const solids: Solid[] = [];
+    for (let index = 0; index < mesh.count; index += 1) {
+      for (const geometry of parts) {
+        const solid = new Solid(what);
+        this.pending.push({ solid, owner: this.ownerNow, pieces: () => [{ geometry, matrix: instancePiece(mesh, index).matrix }], shape, drawn: [{ object: mesh, instance: index }] });
+        solids.push(solid);
+      }
+    }
+    return solids;
   }
 
   /** Takes a solid away (a tree felled to make room). */
@@ -330,7 +370,8 @@ export class Physics {
     const toBody = new Matrix4().compose(_position, _rotation, new Vector3(1, 1, 1)).invert();
     const desc = colliderFor(this.R, drawnPieces(parts), shape, toBody);
     if (!desc) throw new Error(`physics: the moving solid '${what}' has no volume to build a collider from`);
-    return this.addMover(object, [desc], what);
+    const sources = (Array.isArray(parts) ? parts : [parts]) as readonly Object3D[];
+    return this.addMover(object, [desc], what, sources.map((source) => ({ object: source })));
   }
 
   /**
@@ -407,7 +448,7 @@ export class Physics {
     }
     const pending = this.pending;
     this.pending = [];
-    for (const { solid, owner, pieces, shape } of pending) {
+    for (const { solid, owner, pieces, shape, drawn: sources } of pending) {
       const drawn = pieces();
       const desc = colliderFor(this.R, drawn, shape);
       if (!desc) {
@@ -416,7 +457,7 @@ export class Physics {
       }
       const collider = this.world.createCollider(desc);
       const warped = drawn.some((piece) => isBentOntoSphere(piece.geometry));
-      this.info.set(collider.handle, warped ? { owner, what: solid.what, warped: true } : { owner, what: solid.what });
+      this.info.set(collider.handle, warped ? { owner, what: solid.what, warped: true, drawn: sources } : { owner, what: solid.what, drawn: sources });
       solid.collider = collider;
       this.noteChange(collider, true);
     }
@@ -426,11 +467,17 @@ export class Physics {
   /**
    * A solid that never moves, from a shape described directly (an invisible
    * blocker, a test). `warped`: stood in the bent frame of a thing warped onto
-   * the planet ({@link SolidInfo.warped}).
+   * the planet ({@link SolidInfo.warped}). `drawn`: what it was built from,
+   * when its builder made it from a drawing ({@link SolidInfo.drawn}).
    */
-  addStatic(desc: ColliderDesc, what: string, options: { readonly warped?: true } = {}): Collider {
+  addStatic(desc: ColliderDesc, what: string, options: { readonly warped?: true; readonly drawn?: readonly DrawnSource[] } = {}): Collider {
     const collider = this.world.createCollider(desc);
-    this.info.set(collider.handle, options.warped ? { owner: this.ownerNow, what, warped: true } : { owner: this.ownerNow, what });
+    this.info.set(collider.handle, {
+      owner: this.ownerNow,
+      what,
+      ...(options.warped ? { warped: true } : {}),
+      ...(options.drawn ? { drawn: options.drawn } : {}),
+    });
     this.noteChange(collider, true);
     return collider;
   }
@@ -496,7 +543,7 @@ export class Physics {
    * object's own frame (its world scale baked in; see `solids.ts`); the body
    * is posed from `object.matrixWorld` at every {@link step}.
    */
-  addMover(object: Object3D, descs: readonly ColliderDesc[], what: string): Mover {
+  addMover(object: Object3D, descs: readonly ColliderDesc[], what: string, drawn?: readonly DrawnSource[]): Mover {
     object.updateWorldMatrix(true, false);
     const now = object.matrixWorld.clone();
     now.decompose(_position, _rotation, _scale);
@@ -507,7 +554,7 @@ export class Physics {
     );
     const colliders = descs.map((desc) => {
       const collider = this.world.createCollider(desc, body);
-      this.info.set(collider.handle, { owner: this.ownerNow, what });
+      this.info.set(collider.handle, drawn ? { owner: this.ownerNow, what, drawn } : { owner: this.ownerNow, what });
       return collider;
     });
     const mover: Mover = { body, object, colliders, was: now.clone(), now };

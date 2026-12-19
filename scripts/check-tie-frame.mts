@@ -62,6 +62,7 @@ import { RAIL_GAUGE, TIE_STEP } from '../src/world/coaster/Coaster.ts';
 import { drawnOnSphere, railFrameAt, stationsEvenlyAlongDrawn, type RailFrame } from '../src/world/rail/sweptRail.ts';
 import { upFor } from '../src/world/up.ts';
 import { SLEEPER_SPACING } from '../src/world/railRace/trestleGeometry.ts';
+import { TiledInstances } from '../src/core/tiledInstances.ts';
 import type { RailRaceRoute } from '../src/world/railRace/route.ts';
 
 // How far a tie's rail-gauge point may sit from the rail centre line it is
@@ -296,7 +297,7 @@ if (worstDeviation > EPSILON_M) {
   const sc = new Vector3();
   type Worst = { value: number; where: string };
   const measure = (
-    mesh: InstancedMesh,
+    mesh: { readonly count: number; getMatrixAt(index: number, target: Matrix4): unknown },
     locate: (i: number) => { at: number; pointAt: (d: number, t: Vector3) => Vector3; where: string },
   ): { worst: Worst; count: number } => {
     let worst: Worst = { value: 0, where: '' };
@@ -336,9 +337,9 @@ if (worstDeviation > EPSILON_M) {
   ];
   const results = [{ name: 'Sky Cruiser', ...cruiser }];
   for (const { name, ring } of rings) {
-    const sleepers = ring.track.group.getObjectByName('railRace:sleepers') as InstancedMesh | undefined;
+    const sleepers = TiledInstances.of(ring.track.group.getObjectByName('railRace:sleepers:tiles'));
     if (!sleepers) {
-      console.error(`check:tie-frame: FAIL — no railRace:sleepers on the ${name}; the sleeper clause is VOID.`);
+      console.error(`check:tie-frame: FAIL — no railRace:sleepers:tiles on the ${name}; the sleeper clause is VOID.`);
       process.exit(1);
     }
     const route = ring.route;
