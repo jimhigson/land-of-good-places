@@ -23,7 +23,7 @@ import {
   STATION_STAIR_TREAD,
 } from './cruiserStationDimensions';
 import { BUILDING_STEP_UP } from '../../core/constants';
-import { RIDE_LIFT_HALF_DEPTH } from '../lift/rideLiftDimensions';
+import { RIDE_LIFT_CAR_HEIGHT, RIDE_LIFT_HALF_DEPTH, RIDE_LIFT_HALF_WIDTH, RIDE_LIFT_STAND_OUT } from '../lift/rideLiftDimensions';
 import type { StationWalks } from './stationWalks';
 
 /**
@@ -338,6 +338,18 @@ export const STATION_LIFT = {
 } as const;
 
 /**
+ * **The ground the lift's shaft stands on**, unsigned, station frame: its
+ * plinth and roof (8 cm past its walls) and a little, from its far face to
+ * the platform's end.
+ */
+export const STATION_LIFT_SHAFT = {
+  x0: STATION_LIFT.x - RIDE_LIFT_HALF_WIDTH - 0.1,
+  x1: STATION_LIFT.x + RIDE_LIFT_HALF_WIDTH + 0.1,
+  z0: STATION_LIFT.z - RIDE_LIFT_HALF_DEPTH - 0.1,
+  z1: -STATION_PLATFORM_HALF_LENGTH,
+} as const;
+
+/**
  * **The ENTRANCE or EXIT arch over each staircase's foot**
  * (`cruiserStationDimensions.ts`), unsigned: its two posts' middles across
  * the lower flight, and where along the track it stands — over the first
@@ -431,6 +443,19 @@ export const STATION_AREAS: readonly StationArea[] = STATION_SIDES.flatMap((side
       z1: FLIGHTS_Z0,
       height: STATION_HEIGHT,
       overPaths: false,
+    },
+    // The lift's shaft (Jim, 19 Dec 2026: a lift where there are stairs), as
+    // tall as it is drawn: the deck's height, a car over it, and its roof.
+    { ...STATION_LIFT_SHAFT, height: STATION_HEIGHT + RIDE_LIFT_CAR_HEIGHT + 1.1, overPaths: false },
+    // The patch at its bottom door where she calls it, and is stepped out to:
+    // her height, and on a path as happily as off one.
+    {
+      x0: STATION_LIFT.x - RIDE_LIFT_HALF_WIDTH,
+      x1: STATION_LIFT.x + RIDE_LIFT_HALF_WIDTH,
+      z0: STATION_LIFT_SHAFT.z0 - RIDE_LIFT_STAND_OUT - 0.6,
+      z1: STATION_LIFT_SHAFT.z0,
+      height: STATION_HEIGHT,
+      overPaths: true,
     },
   ].map((area) => areaOn(side, area));
 });
@@ -528,11 +553,12 @@ export function stationPoseAt(
   const clear = cartHalfWidth + STATION_CART_GAP;
   let least = -Infinity;
   let most = Infinity;
-  for (let along = -STATION_PLATFORM_HALF_LENGTH; along <= LANDING_Z1; along += 0.25) {
+  for (let along = STATION_LIFT_SHAFT.z0; along <= LANDING_Z1; along += 0.25) {
     const q = pointAt(at + along * end);
     const lateral = (q.x - px) * xx + (q.z - pz) * xz;
     const onPlatforms = along <= STATION_PLATFORM_HALF_LENGTH;
-    const edge = onPlatforms ? STATION_PLATFORM_INNER_X : FLIGHTS.upperX0;
+    // Off the platforms' far end, the lifts' shafts stand beside the track.
+    const edge = along < -STATION_PLATFORM_HALF_LENGTH ? STATION_LIFT_SHAFT.x0 : onPlatforms ? STATION_PLATFORM_INNER_X : FLIGHTS.upperX0;
     least = Math.max(least, lateral + clear - edge);
     most = Math.min(most, lateral - clear + edge);
   }
