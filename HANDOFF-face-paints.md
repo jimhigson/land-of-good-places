@@ -32,8 +32,21 @@ all skin)". "others two" = "others too": main has **six** designs
 - IDs kept (saves): butterfly, catWhiskers, rainbowCheeks, flowerCheeks,
   starEye, ripikaCheeks. New: tiger, unicorn, spiderWeb.
 
-## State
+## State (19 Dec, ~22:45)
 
-- Worktree `.claude/worktrees/face-paints`, branch `art/full-face-paints`.
-- `/face-paint` deep link comes from `feat/face-paint-closeup` (other engineer);
-  not added here.
+- Pushed: nine designs in `art/sculta/face_paint_*.sculta`, `face_paint_lib.sculta`,
+  generated constants, `scripts/build-face-paints.mts` (`pnpm run sculpt:face-paints`),
+  packed `src/art/assets/facePaintArt.ts` (45 KB), `faces.ts` rewired, `KID_FACE`
+  carries mouthW/mouthDrop, stall overlay gets `eyes: KID_FACE`, ASSET_MANIFEST 54.
+- `check:baked-face` exit 0; its paint check now records points (13536) and was
+  proved red (79.20 mm with the vertical offset dropped).
+- Sculta gotchas: 2048 `def` calls per run (helpers are one inlined comprehension
+  each); no `if` in comprehensions and no double `for`; a bare mesh list is not a
+  part until piped into `mat()`; overlapping shapes in one part are truly unioned.
+- Her fringe hides y > ~22, so designs live from the eyes down.
+- Screenshot script: scratchpad `fp/shots.mjs` (opens the stall panel via
+  `window.game.world.facePaintStall.openPanel()`, `panel.showDesign(d)`).
+- Preview server: port 5882 (kill by PID when done).
+- Todo: tsc (queued on lock), look at shots and tune art, `-- --render` previews
+  into art/renders, rebase, PR. `/face-paint` deep link comes with
+  `feat/face-paint-closeup` (not added here).
