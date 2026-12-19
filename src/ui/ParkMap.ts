@@ -18,8 +18,8 @@ import { completesTap, tapCandidate, tapDriftedTooFar, type TapCandidate } from 
 import { MAP_PALETTE, drawIcon, drawPicture, drawShadowUnder } from './parkMapArt';
 import { iconLabel } from './Hud';
 import { pictureSilhouette, recordSilhouette, type Silhouette } from './canvasSilhouette';
-import { BatchedSources, ModelIconCache, renderModelIcon, type ModelIcon } from './modelIcon';
-import { mapModelOf } from './parkMapModels';
+import { BatchedSources, ModelIconCache, type ModelIcon } from './modelIcon';
+import { mapPictureOf } from './parkMapModels';
 import { parkMapFeatures, type MapFeature } from './parkMapContent';
 import {
   clampMapView,
@@ -1345,25 +1345,26 @@ export class ParkMap {
   private modelPicture(feature: MapFeature): ModelIcon | null {
     return this.modelPictures.get(feature.id, () => {
       const started = performance.now();
-      let model: ReturnType<typeof mapModelOf> = null;
       try {
-        model = mapModelOf(this.deps.world, feature);
-        if (!model) return null;
-        const top = BatchedSources.topOf(model.root);
-        let batched = this.batchedByTop.get(top);
-        if (!batched) {
-          batched = new BatchedSources(top);
-          this.batchedByTop.set(top, batched);
-        }
-        return renderModelIcon(this.deps.renderer, model.root, { view: model.view, size: MAP_PICTURE_PX, batched });
+        return mapPictureOf(this.deps.world, feature, this.deps.renderer, MAP_PICTURE_PX, (root) => this.batchedFor(root));
       } catch (error) {
         console.error(`Land of Good Places: the map could not draw ${feature.id} from its model`, error);
         return null;
       } finally {
-        model?.dispose();
         this.pictureMs += performance.now() - started;
       }
     });
+  }
+
+  /** The static batches of the graph `root` hangs in, walked once per graph. */
+  private batchedFor(root: Object3D): BatchedSources {
+    const top = BatchedSources.topOf(root);
+    let batched = this.batchedByTop.get(top);
+    if (!batched) {
+      batched = new BatchedSources(top);
+      this.batchedByTop.set(top, batched);
+    }
+    return batched;
   }
 
   /**
