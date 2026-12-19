@@ -192,6 +192,11 @@ jobs:
         # `check:speech-bubbles:wide` (1m35s; 2 was 16m23s). All on
         # 49128913452.
         #
+        # 4 took `check:solids` (its core, ~4 min) off the tail of 3 on 19 Dec
+        # 2026: the combined park (#946) put 3 at 19m21s by the end of
+        # `check:exits` alone (run 50477080628), ~78% with `check:solids`
+        # after it; 4 was 14m10s on the same run. The chain's order is unchanged.
+        #
         # 21 (13 Dec 2026) is what came off 9 and 12, both browser shards that
         # had come within minutes of their watchdog on a slow runner:
         # `check:served-tap-open-ground-1` from 12 (above) and
