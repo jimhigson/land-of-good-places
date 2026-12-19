@@ -143,8 +143,11 @@ describe('a lazy part that is slow rather than hung (#752)', () => {
     );
     await expect(part.load()).rejects.toThrow(/did not arrive within 30 ms/);
     land(9);
-    await Promise.resolve();
-    await Promise.resolve();
+    // Microtasks only — no timer, and nobody calls `load()` — so whatever is
+    // kept was kept by the fetch itself. Counted rather than fixed at two: the
+    // quick retries' `async` wrapper adds a hop or two between the module
+    // landing and `loaded` being set, and how many is not what this measures.
+    for (let tick = 0; tick < 10 && part.loaded === null; tick += 1) await Promise.resolve();
     expect(part.loaded, 'the late arrival is kept').toBe(9);
     await expect(part.load()).resolves.toBe(9);
     expect(fetches, 'and nothing was fetched twice').toBe(1);
