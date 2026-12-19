@@ -1,0 +1,312 @@
+import { BufferAttribute, BufferGeometry, Box3, Mesh, NormalBlending, Object3D, Sphere, Vector3, type Material } from 'three';
+import { isLeftLive } from './staticFreeze';
+import { BATCHED_AWAY_LAYER, isStaticBatch } from './staticBatch';
+
+/**
+ * **A big static mesh is drawn a piece of ground at a time** — the one owner
+ * of cutting a mesh that spans the park into sections three.js can cull one by
+ * one (Jim, 19 December 2026: *"the park wall will almost always be mostly
+ * hidden behind earth curve, so long as it is rendered in sections"*, and
+ * *"anything else that is mostly low but covers a large area"*).
+ *
+ * three.js culls an object by one sphere. A path network, a ride's rails round
+ * the whole park or the boundary wall is one mesh with a sphere the size of the
+ * park, so all of it is drawn whenever any of it is on screen — the far side
+ * of the ring behind the camera, and the stretch past the planet's horizon
+ * (`horizonCull.ts`) alike. Cut into squares of ground, each piece has a
+ * sphere of its own and the frustum and the horizon skip the pieces she cannot
+ * see.
+ *
+ * ## How a section is made, and why the picture is the same
+ *
+ * A section is a new `Mesh` beside its source — same parent, same local
+ * transform, **the same material object** — over a geometry that shares every
+ * one of the source's vertex attributes (one buffer on the GPU, not a copy)
+ * with an index of just the triangles whose middle falls in its square, in
+ * their original order. No vertex is moved or re-rounded, so no seam the source
+ * shares with a neighbour can start fighting (the reason the stone walls stay
+ * out of `staticBatch.ts`). Its bound is computed from its own triangles and
+ * set on the geometry, so three never recomputes it from the shared buffer.
+ *
+ * The source stays where it was in the graph, moved onto
+ * {@link BATCHED_AWAY_LAYER}, which no camera draws (the main pass and the
+ * shadow pass both test it), so anything that holds it — a collider built from
+ * it, an invariant looking it up by name, a `Box3` round its parent — finds it
+ * exactly as before. **Colliders are untouched**: they were made from the
+ * source when the park was built, and are not made from meshes again.
+ *
+ * ## Which meshes
+ *
+ * {@link sectionable} says, and it is the same rule for every mesh rather than
+ * a list of names: a mesh that **never changes** (no `userData` handle on it,
+ * the `staticFreeze.ts` rule — a handle on a node above it does not matter,
+ * since the sections hang from the same parent — and not a static batch,
+ * which `staticBatch.ts` already tiles), that is **ordinary to three**
+ * (one opaque material, culled, on layer 0, no render hooks), not inside
+ * something a child can select (the outline walks it), whose sphere is at least
+ * {@link SECTION_MIN_RADIUS_M} across, and **whose sections would each carry
+ * at least {@link SECTION_MIN_TRIANGLES} triangles** — a section is a draw call
+ * when it is on screen, and one carrying fewer triangles than that costs more
+ * to submit than it saves.
+ *
+ * ## If something changes a source anyway
+ *
+ * A source somebody later hides, moves, re-materials or re-shapes is handed
+ * back: {@link StaticSections.keepHonest}, every frame, compares each source
+ * with what it was cut from and, on any difference, puts it back on layer 0
+ * and drops its sections, for good. A stale section is the failure mode; the
+ * guard makes the worst case "this mesh is drawn whole again", never "this
+ * mesh is drawn where it used to be".
+ *
+ * Render-only: Game calls it once the park is built, so no park's node graph,
+ * procgen or check sees a section.
+ */
+
+/** A square of ground a section covers, metres. Measured against 32 and 64 m: see the PR. */
+export const SECTION_SIZE_M = 48;
+
+/** The section size, or `?sectionM=` — for a harness measuring one size against another. */
+/** {@link SECTION_MIN_TRIANGLES}, or `?sectionMinTris=` — for a harness measuring what a cut costs below the line. */
+function minTrianglesRequested(search: string = typeof location === 'undefined' ? '' : location.search): number {
+  const asked = new URLSearchParams(search).get('sectionMinTris');
+  return asked !== null && Number.isFinite(Number(asked)) ? Number(asked) : SECTION_MIN_TRIANGLES;
+}
+
+const minTriangles = minTrianglesRequested();
+
+export function sectionSizeRequested(search: string = typeof location === 'undefined' ? '' : location.search): number {
+  const asked = Number(new URLSearchParams(search).get('sectionM'));
+  return Number.isFinite(asked) && asked >= 8 ? asked : SECTION_SIZE_M;
+}
+/** Meshes with a smaller sphere are culled well enough whole. */
+export const SECTION_MIN_RADIUS_M = 24;
+/** Fewest triangles a section must carry on average for the cut to pay for its draw calls. */
+export const SECTION_MIN_TRIANGLES = 256;
+
+/** One source and the sections cut from it. */
+interface SectionRecord {
+  readonly source: Mesh;
+  readonly sections: Mesh[];
+  readonly material: Mesh['material'];
+  readonly geometry: BufferGeometry;
+  readonly positionVersion: number;
+  readonly local: number[];
+  readonly parent: Object3D;
+  readonly visible: boolean;
+  /** False once handed back for good. */
+  live: boolean;
+}
+
+export interface SectionCount {
+  /** Sources cut. */
+  meshes: number;
+  /** Sections drawn in their place. */
+  sections: number;
+  /** Triangles moved into sections. */
+  triangles: number;
+  /** Each cut, for the report: source name, its triangles, how many sections. */
+  readonly cuts: { name: string; triangles: number; sections: number }[];
+}
+
+const defaultHooks = Object3D.prototype;
+
+/** Why `mesh` is drawn whole, or `null` if it may be cut — the render half of the rule; the static half is asked by the walk. */
+export function sectionable(mesh: Mesh): string | null {
+  const kind = mesh as Mesh & { isInstancedMesh?: boolean; isSkinnedMesh?: boolean; isBatchedMesh?: boolean };
+  if (kind.isInstancedMesh || kind.isSkinnedMesh || kind.isBatchedMesh) return 'instanced or skinned';
+  if (isStaticBatch(mesh)) return 'a static batch';
+  const material = mesh.material;
+  if (Array.isArray(material)) return 'several materials';
+  const m = material as Material;
+  if (!m.visible || m.transparent || !m.depthTest || !m.depthWrite || m.blending !== NormalBlending) return 'not plain opaque';
+  if (!mesh.frustumCulled || mesh.layers.mask !== 1) return 'culling or layers';
+  if (
+    mesh.onBeforeRender !== defaultHooks.onBeforeRender ||
+    mesh.onAfterRender !== defaultHooks.onAfterRender ||
+    mesh.onBeforeShadow !== defaultHooks.onBeforeShadow ||
+    mesh.onAfterShadow !== defaultHooks.onAfterShadow ||
+    mesh.customDepthMaterial ||
+    mesh.customDistanceMaterial
+  ) {
+    return 'render hooks';
+  }
+  const geometry = mesh.geometry;
+  if (Object.keys(geometry.morphAttributes).length > 0) return 'morph targets';
+  const position = geometry.getAttribute('position') as BufferAttribute | undefined;
+  if (!position || !(position.array instanceof Float32Array) || position.itemSize !== 3) return 'positions';
+  const count = geometry.index ? geometry.index.count : position.count;
+  if (geometry.drawRange.start !== 0 || geometry.drawRange.count < count) return 'draw range';
+  for (const name of Object.keys(geometry.attributes)) {
+    const attribute = geometry.attributes[name] as BufferAttribute & { isInterleavedBufferAttribute?: boolean };
+    if (attribute.isInterleavedBufferAttribute) return 'interleaved';
+  }
+  return null;
+}
+
+const corner = new Vector3();
+const worldSphere = new Sphere();
+
+/** The park's big static meshes, cut into sections. One per game. */
+export class StaticSections {
+  private readonly records: SectionRecord[] = [];
+  private drawn = true;
+  readonly count: SectionCount = { meshes: 0, sections: 0, triangles: 0, cuts: [] };
+
+  /**
+   * Cuts every mesh under `roots` that {@link sectionable} and the static rule
+   * allow. `measuredWhole` are the things a child can select: nothing inside one
+   * is cut.
+   */
+  cut(roots: readonly Object3D[], measuredWhole: ReadonlySet<Object3D>, size = sectionSizeRequested()): SectionCount {
+    for (const root of roots) {
+      root.updateWorldMatrix(true, true);
+      const found: Mesh[] = [];
+      // Only the mesh itself has to be still. Its sections hang beside it from
+      // the same parent, so whatever drives a node above it — a ride's ring
+      // shown and hidden, a prop root moved — carries them exactly as it
+      // carries the source.
+      const visit = (node: Object3D): void => {
+        if (measuredWhole.has(node)) return;
+        if ((node as Mesh).isMesh && !isLeftLive(node)) found.push(node as Mesh);
+        for (const child of node.children) visit(child);
+      };
+      visit(root);
+      for (const mesh of found) this.cutOne(mesh, size);
+    }
+    return this.count;
+  }
+
+  private cutOne(source: Mesh, size: number): void {
+    if (sectionable(source) !== null || !source.parent) return;
+    const geometry = source.geometry;
+    if (!geometry.boundingSphere) geometry.computeBoundingSphere();
+    const bound = geometry.boundingSphere;
+    if (!bound) return;
+    worldSphere.copy(bound).applyMatrix4(source.matrixWorld);
+    if (worldSphere.radius < SECTION_MIN_RADIUS_M) return;
+
+    const position = geometry.getAttribute('position') as BufferAttribute;
+    const index = geometry.index;
+    const triangles = (index ? index.count : position.count) / 3;
+    const e = source.matrixWorld.elements;
+    const buckets = new Map<string, number[]>();
+    const p = position.array as Float32Array;
+    for (let t = 0; t < triangles; t += 1) {
+      const a = index ? index.getX(t * 3) : t * 3;
+      const b = index ? index.getX(t * 3 + 1) : t * 3 + 1;
+      const c = index ? index.getX(t * 3 + 2) : t * 3 + 2;
+      const x = (p[a * 3]! + p[b * 3]! + p[c * 3]!) / 3;
+      const y = (p[a * 3 + 1]! + p[b * 3 + 1]! + p[c * 3 + 1]!) / 3;
+      const z = (p[a * 3 + 2]! + p[b * 3 + 2]! + p[c * 3 + 2]!) / 3;
+      const wx = e[0]! * x + e[4]! * y + e[8]! * z + e[12]!;
+      const wz = e[2]! * x + e[6]! * y + e[10]! * z + e[14]!;
+      const key = `${Math.floor(wx / size)},${Math.floor(wz / size)}`;
+      let list = buckets.get(key);
+      if (!list) buckets.set(key, (list = []));
+      list.push(a, b, c);
+    }
+    if (buckets.size < 2 || triangles / buckets.size < minTriangles) return;
+
+    const sections: Mesh[] = [];
+    const wide = position.count > 65535;
+    const box = new Box3();
+    for (const [key, list] of buckets) {
+      const part = new BufferGeometry();
+      for (const name of Object.keys(geometry.attributes)) part.setAttribute(name, geometry.attributes[name]!);
+      part.setIndex(new BufferAttribute(wide ? Uint32Array.from(list) : Uint16Array.from(list), 1));
+      // The bound of this section's own triangles: three would otherwise take
+      // it from the whole shared position buffer.
+      box.makeEmpty();
+      for (let i = 0; i < list.length; i += 1) box.expandByPoint(corner.fromBufferAttribute(position, list[i]!));
+      part.boundingBox = box.clone();
+      const centre = box.getCenter(new Vector3());
+      let reach = 0;
+      for (let i = 0; i < list.length; i += 1) reach = Math.max(reach, centre.distanceToSquared(corner.fromBufferAttribute(position, list[i]!)));
+      part.boundingSphere = new Sphere(centre, Math.sqrt(reach));
+      const section = new Mesh(part, source.material);
+      section.name = `${source.name}#${key}`;
+      section.position.copy(source.position);
+      section.quaternion.copy(source.quaternion);
+      section.scale.copy(source.scale);
+      section.matrix.copy(source.matrix);
+      section.matrixWorld.copy(source.matrixWorld);
+      section.matrixAutoUpdate = source.matrixAutoUpdate;
+      section.matrixWorldAutoUpdate = source.matrixWorldAutoUpdate;
+      section.castShadow = source.castShadow;
+      section.receiveShadow = source.receiveShadow;
+      section.renderOrder = source.renderOrder;
+      section.visible = source.visible;
+      sections.push(section);
+    }
+    const parent = source.parent;
+    for (const section of sections) parent.add(section);
+    source.layers.set(BATCHED_AWAY_LAYER);
+    this.records.push({
+      source,
+      sections,
+      material: source.material,
+      geometry,
+      positionVersion: position.version,
+      local: [...source.position.toArray(), ...source.quaternion.toArray(), ...source.scale.toArray()],
+      parent,
+      visible: source.visible,
+      live: true,
+    });
+    this.count.meshes += 1;
+    this.count.sections += sections.length;
+    this.count.triangles += triangles;
+    this.count.cuts.push({ name: pathOf(source), triangles, sections: sections.length });
+  }
+
+  /**
+   * Hands back, for good, every source somebody has changed since it was cut —
+   * see the file doc. Call once a frame, before the draw.
+   */
+  keepHonest(): void {
+    for (const record of this.records) {
+      if (!record.live) continue;
+      const source = record.source;
+      if (
+        source.parent !== record.parent ||
+        source.visible !== record.visible ||
+        source.material !== record.material ||
+        source.geometry !== record.geometry ||
+        (source.geometry.getAttribute('position') as BufferAttribute).version !== record.positionVersion ||
+        source.layers.mask !== (this.drawn ? 1 << BATCHED_AWAY_LAYER : 1) ||
+        !sameLocal(source, record.local)
+      ) {
+        record.live = false;
+        this.show(record, false);
+      }
+    }
+  }
+
+  /** Sections drawn (`true`, the default) or their sources — for a harness drawing one frame both ways. */
+  setDrawn(drawn: boolean): void {
+    this.drawn = drawn;
+    for (const record of this.records) if (record.live) this.show(record, drawn);
+  }
+
+  private show(record: SectionRecord, sections: boolean): void {
+    if (sections) record.source.layers.set(BATCHED_AWAY_LAYER);
+    else record.source.layers.set(0);
+    for (const section of record.sections) section.visible = sections && record.visible;
+  }
+}
+
+function sameLocal(source: Object3D, local: readonly number[]): boolean {
+  const p = source.position;
+  const q = source.quaternion;
+  const s = source.scale;
+  return (
+    p.x === local[0] && p.y === local[1] && p.z === local[2] &&
+    q.x === local[3] && q.y === local[4] && q.z === local[5] && q.w === local[6] &&
+    s.x === local[7] && s.y === local[8] && s.z === local[9]
+  );
+}
+
+function pathOf(node: Object3D): string {
+  const parts: string[] = [];
+  for (let at: Object3D | null = node; at && parts.length < 4; at = at.parent) parts.push(at.name || at.type);
+  return parts.reverse().join('/');
+}
