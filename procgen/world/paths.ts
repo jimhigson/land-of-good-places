@@ -37,7 +37,7 @@ import { FERRIS_WHEEL_EXIT } from '../../src/minigames/ferrisWheel/exit';
 import { FERRIS_APPROACH_WIDTH, ferrisApproach } from '../../src/minigames/ferrisWheel/approach';
 import { FENCE_OFFSET } from '../../src/world/train/clearance';
 import { STATION_GAP } from '../../src/world/train/fence';
-import { JUNCTION_SNAP, PLAZA, curvePoints, latticeStateSnapshot, pathDivisions, pavedLatticeEdges, pavedLatticeNodes, restoreLatticeState, routeCurve, tapRimsDrawn, type Blocker, type LatticeNeighbour, type LatticeStateSnapshot, type LatticeTap, type PathEdge, type PathGraph, type PathNode, type RouteDefinition, type StreetLattice, type StreetStub, usedTaps } from '../../src/world/paths';
+import { JUNCTION_SNAP, PLAZA, curvePoints, drawnCurveOf, latticeStateSnapshot, pathDivisions, pavedLatticeEdges, pavedLatticeNodes, restoreLatticeState, routeCurve, tapRimsDrawn, type Blocker, type LatticeNeighbour, type LatticeStateSnapshot, type LatticeTap, type PathEdge, type PathGraph, type PathNode, type RouteDefinition, type StreetLattice, type StreetStub, usedTaps } from '../../src/world/paths';
 /**
  * **The path network's search** — the ring, the street lattice, every spur's
  * route and the interconnects. Moved verbatim from `src/world/paths.ts`,
@@ -5505,8 +5505,9 @@ export function layDesireStreet(
 function routeClearsSolids(points: readonly (readonly [number, number])[], width: number): boolean {
   if (points.length < 2) return true;
   const reach = width / 2 + PATH_KERB_OVERHANG;
-  const curve = routeCurve({ name: 'solid-screen', width, closed: false, points });
-  if (curve.points.length < 2) return true;
+  // A candidate that draws nothing lays no paving under anything.
+  const curve = drawnCurveOf({ name: 'solid-screen', width, closed: false, points });
+  if (!curve) return true;
   const drawn = curvePoints(curve, pathDivisions(curve));
   // The last cross-section's outer edges and what the corridor said of its
   // points, so the drawn quad back to it is asked too (`drawnQuadCutsRailCorridor`).
@@ -5585,8 +5586,8 @@ function pavingCutByLowChute(drawn: readonly { x: number; z: number }[], reach: 
 /** {@link pavingCutByLowChute} of a route's control points, for a measure to ask of a park's own routes. */
 export function routeCutByLowChute(points: readonly (readonly [number, number])[], width: number): boolean {
   if (points.length < 2) return false;
-  const curve = routeCurve({ name: 'chute-screen', width, closed: false, points });
-  if (curve.points.length < 2) return false;
+  const curve = drawnCurveOf({ name: 'chute-screen', width, closed: false, points });
+  if (!curve) return false;
   return pavingCutByLowChute(curvePoints(curve, pathDivisions(curve)), width / 2 + PATH_KERB_OVERHANG);
 }
 
@@ -6645,11 +6646,13 @@ function drawnBridgeTrespass(
 ): { metres: number; at: { x: number; z: number }[] } {
   const at: { x: number; z: number }[] = [];
   if (points.length < 2 || CROSSING_SITES.length === 0) return { metres: 0, at };
-  const curve = routeCurve({ name: 'bridge-screen', width, closed: false, points });
   // A candidate that collapses to a single point once drawn (a leg whose
-  // every point is its own start) draws no paving at all — and a one-point
-  // Catmull-Rom has no length to sample, it throws.
-  if (curve.points.length < 2) return { metres: 0, at };
+  // every point is its own start) draws no paving at all. Asked through
+  // `drawnCurveOf`, because `routeCurve` throws on it (seed 2 restart 8 on the
+  // combined layout: 'bridge-screen' drew 1 point from 3, and the attempt was
+  // judged broken).
+  const curve = drawnCurveOf({ name: 'bridge-screen', width, closed: false, points });
+  if (!curve) return { metres: 0, at };
   const drawn = curvePoints(curve, pathDivisions(curve));
   const reach = width / 2 + PATH_KERB_OVERHANG;
   let metres = 0;
