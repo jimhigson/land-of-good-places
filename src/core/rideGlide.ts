@@ -1,4 +1,5 @@
 import { MathUtils, PerspectiveCamera, Quaternion, Vector3 } from 'three';
+import { upFor } from '../world/up';
 
 /**
  * **A camera move from one camera to another, round her** — the Skyride's
@@ -30,8 +31,8 @@ export class RideGlide {
   private readonly to = new GlideEnd();
   private readonly focus = new Vector3();
   private readonly way = new Vector3();
-  private readonly swing = new Quaternion();
-  private readonly turn = new Quaternion();
+  /** Her up, which the swing turns round and climbs along. */
+  private readonly upHere = new Vector3();
 
   /** Takes `from` as it is now — looking at `subject`, her feet — as where the move starts. */
   start(from: PerspectiveCamera, subject: Readonly<Vector3>): void {
@@ -44,11 +45,7 @@ export class RideGlide {
     const b = this.to.read(to, subject);
     const glide = this.camera;
     this.focus.lerpVectors(a.focus, b.focus, k);
-    // Two quaternions, not one: `slerpQuaternions(a, b)` copies `a` into itself
-    // before it reads `b` (`Game.advanceGlide`'s note).
-    this.swing.setFromUnitVectors(a.way, b.way);
-    this.turn.slerpQuaternions(STILL, this.swing, k);
-    this.way.copy(a.way).applyQuaternion(this.turn);
+    swingRound(a.way, b.way, upFor(subject.x, subject.y, subject.z, this.upHere), k, this.way);
     const reach = a.reach * Math.pow(b.reach / a.reach, k);
     const frame = a.frame * Math.pow(b.frame / a.frame, k);
     glide.position.copy(this.focus).addScaledVector(this.way, reach);
@@ -65,8 +62,39 @@ export class RideGlide {
   }
 }
 
-/** No turn: where {@link RideGlide.blend}'s swing starts from. */
-const STILL = /* @__PURE__ */ new Quaternion();
+/**
+ * **The way back to the lens, `k` of the way from `from` to `to`, swung round
+ * `up` and climbed along it** — into `out`.
+ *
+ * Not the shortest arc between the two. That was the first cut's, and it was
+ * right only while the two ends looked roughly the same way: boarding the
+ * ferris wheel, whose eye looks back towards the park's camera, the two ways
+ * were nearly opposite, the shortest arc went *under* her, and half-way the
+ * view looked up at the park from beneath its ground — trees hanging from
+ * the top of the screen. Here the bearing round her turns by the shorter way
+ * and the height above her horizon goes straight from one end's to the
+ * other's, so a move between two views from above her never dips below.
+ */
+function swingRound(from: Readonly<Vector3>, to: Readonly<Vector3>, up: Readonly<Vector3>, k: number, out: Vector3): Vector3 {
+  const fromRise = from.dot(up);
+  const toRise = to.dot(up);
+  FROM_FLAT.copy(from).addScaledVector(up, -fromRise);
+  TO_FLAT.copy(to).addScaledVector(up, -toRise);
+  // Straight down (or up) her has no bearing: take the other end's.
+  if (FROM_FLAT.lengthSq() < 1e-8) FROM_FLAT.copy(TO_FLAT);
+  if (TO_FLAT.lengthSq() < 1e-8) TO_FLAT.copy(FROM_FLAT);
+  if (FROM_FLAT.lengthSq() < 1e-8) return out.copy(to);
+  FROM_FLAT.normalize();
+  TO_FLAT.normalize();
+  const bearing = Math.atan2(CROSS.crossVectors(FROM_FLAT, TO_FLAT).dot(up), FROM_FLAT.dot(TO_FLAT));
+  const climb = MathUtils.lerp(Math.asin(MathUtils.clamp(fromRise, -1, 1)), Math.asin(MathUtils.clamp(toRise, -1, 1)), k);
+  out.copy(FROM_FLAT).applyAxisAngle(up, bearing * k).multiplyScalar(Math.cos(climb)).addScaledVector(up, Math.sin(climb));
+  return out.normalize();
+}
+
+const FROM_FLAT = /* @__PURE__ */ new Vector3();
+const TO_FLAT = /* @__PURE__ */ new Vector3();
+const CROSS = /* @__PURE__ */ new Vector3();
 /** The nearest a glide's end looks at, metres — the ride's eye looks a metre ahead, as `Game.glideHome` reads it. */
 const NEAREST_LOOK = 1;
 const TO_HER = /* @__PURE__ */ new Vector3();
