@@ -45,9 +45,12 @@ import { BATCHED_AWAY_LAYER, isStaticBatch } from './staticBatch';
  * (one opaque material, culled, on layer 0, no render hooks), not inside
  * something a child can select (the outline walks it), whose sphere is at least
  * {@link SECTION_MIN_RADIUS_M} across, and **whose sections would each carry
- * at least {@link SECTION_MIN_TRIANGLES} triangles** — a section is a draw call
- * when it is on screen, and one carrying fewer triangles than that costs more
- * to submit than it saves.
+ * at least {@link SECTION_MIN_TRIANGLES} triangles** (a caster's counted twice)
+ * — a section is a draw call when it is on screen, and one carrying fewer
+ * triangles than that costs more to submit than it saves. That is why the
+ * ground and the boundary wall stay whole: the wall is 1,660 triangles all the
+ * way round the park, so a cut would add a draw a section to save a few
+ * hundred triangles each.
  *
  * ## If something changes a source anyway
  *
@@ -62,7 +65,13 @@ import { BATCHED_AWAY_LAYER, isStaticBatch } from './staticBatch';
  * procgen or check sees a section.
  */
 
-/** A square of ground a section covers, metres. Measured against 32 and 64 m: see the PR. */
+/**
+ * A square of ground a section covers, metres. Measured on four views (three
+ * ordinary-camera spots and a low one), seed 5, against the whole meshes:
+ * 32 m added 318 draws and saved 631 k triangles in all; **48 m added 243 and
+ * saved 546 k**; 64 m added 245 and saved 454 k — no fewer draws than 48 for a
+ * sixth less saved.
+ */
 export const SECTION_SIZE_M = 48;
 
 /** The section size, or `?sectionM=` — for a harness measuring one size against another. */
@@ -72,8 +81,20 @@ export function sectionSizeRequested(search: string = typeof location === 'undef
 }
 /** Meshes with a smaller sphere are culled well enough whole. */
 export const SECTION_MIN_RADIUS_M = 24;
-/** Fewest triangles a section must carry on average for the cut to pay for its draw calls. */
-export const SECTION_MIN_TRIANGLES = 256;
+/**
+ * Fewest triangles a section must carry on average for the cut to pay for its
+ * draw calls, **counting a shadow caster's twice** (the shadow pass culls the
+ * sections by its own frustum too, so a caster's cut saves triangles in both).
+ *
+ * A section on screen is one more draw than the whole mesh was. Measured on
+ * seed 5 from the ordinary camera (1280×800, M4 Pro): cutting the ground (573
+ * triangles a section, casts nothing) added 13–23 draws to save 12–24 k
+ * triangles, about a thousand a draw, which is what a draw costs; cutting the
+ * Rail Race's rails and the Skyride's (500–1,200 a section, cast, so 1,000–2,400
+ * counted) added 16–36 draws to save 125–140 k. The line sits between the two,
+ * clear of both.
+ */
+export const SECTION_MIN_TRIANGLES = 800;
 
 /** {@link SECTION_MIN_TRIANGLES}, or `?sectionMinTris=` — for a harness measuring what a cut costs below the line. */
 function minTrianglesRequested(search: string = typeof location === 'undefined' ? '' : location.search): number {
@@ -93,6 +114,8 @@ interface SectionRecord {
   readonly visible: boolean;
   /** False once handed back for good. */
   live: boolean;
+  /** Whether its sections are drawn now ({@link StaticSections.setDrawn}). */
+  drawnNow: boolean;
 }
 
 export interface SectionCount {
@@ -147,7 +170,6 @@ const worldSphere = new Sphere();
 /** The park's big static meshes, cut into sections. One per game. */
 export class StaticSections {
   private readonly records: SectionRecord[] = [];
-  private drawn = true;
   readonly count: SectionCount = { meshes: 0, sections: 0, triangles: 0, cuts: [] };
 
   /**
@@ -208,7 +230,8 @@ export class StaticSections {
       if (!list) buckets.set(key, (list = []));
       list.push(a, b, c);
     }
-    if (buckets.size < 2 || triangles / buckets.size < minTriangles) return;
+    const weight = source.castShadow ? 2 : 1;
+    if (buckets.size < 2 || (triangles * weight) / buckets.size < minTriangles) return;
 
     const sections: Mesh[] = [];
     const wide = position.count > 65535;
@@ -254,6 +277,7 @@ export class StaticSections {
       parent,
       visible: source.visible,
       live: true,
+      drawnNow: true,
     });
     this.count.meshes += 1;
     this.count.sections += sections.length;
@@ -275,7 +299,7 @@ export class StaticSections {
         source.material !== record.material ||
         source.geometry !== record.geometry ||
         (source.geometry.getAttribute('position') as BufferAttribute).version !== record.positionVersion ||
-        source.layers.mask !== (this.drawn ? 1 << BATCHED_AWAY_LAYER : 1) ||
+        source.layers.mask !== (record.drawnNow ? 1 << BATCHED_AWAY_LAYER : 1) ||
         !sameLocal(source, record.local)
       ) {
         record.live = false;
@@ -284,10 +308,17 @@ export class StaticSections {
     }
   }
 
-  /** Sections drawn (`true`, the default) or their sources — for a harness drawing one frame both ways. */
-  setDrawn(drawn: boolean): void {
-    this.drawn = drawn;
-    for (const record of this.records) if (record.live) this.show(record, drawn);
+  /**
+   * Sections drawn (`true`, the default) or their sources — for a harness
+   * drawing one frame both ways. `only` narrows it to the sources whose path
+   * (as in {@link SectionCount.cuts}) it accepts; the rest are left as they are.
+   */
+  setDrawn(drawn: boolean, only?: (path: string) => boolean): void {
+    for (const record of this.records) {
+      if (!record.live || (only && !only(pathOf(record.source)))) continue;
+      record.drawnNow = drawn;
+      this.show(record, drawn);
+    }
   }
 
   private show(record: SectionRecord, sections: boolean): void {

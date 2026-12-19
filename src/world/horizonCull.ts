@@ -77,6 +77,20 @@ export const HORIZON_SPHERE_MARGIN_M = 0.5;
 export const HORIZON_OCCLUDER_RADIUS = PLANET_RADIUS - HORIZON_GROUND_SLACK_M;
 
 /**
+ * The occluder's radius in this page: {@link HORIZON_OCCLUDER_RADIUS}, unless
+ * `?horizonSlack=<m>` says how far under the surface to put it instead. **For
+ * the pop-in sweep's control only**: a negative slack makes a ball bigger than
+ * the planet, which hides things that are in plain sight, and the sweep must
+ * then see them go.
+ */
+function occluderRadiusRequested(search: string = typeof location === 'undefined' ? '' : location.search): number {
+  const asked = new URLSearchParams(search).get('horizonSlack');
+  return asked !== null && asked !== '' && Number.isFinite(Number(asked)) ? PLANET_RADIUS - Number(asked) : HORIZON_OCCLUDER_RADIUS;
+}
+
+const occluderRadius = occluderRadiusRequested();
+
+/**
  * Whether horizon culling is on: everything this file and `sectionStatic.ts`
  * do. **On unless the URL says `?horizonCull=0`.**
  */
@@ -128,7 +142,7 @@ export function noteHorizonView(camera: Camera): void {
   const oy = cy - PLANET_CENTRE_WORLD_Y;
   const oz = cz;
   const rc = Math.sqrt(ox * ox + oy * oy + oz * oz);
-  const R = HORIZON_OCCLUDER_RADIUS;
+  const R = occluderRadius;
   // Inside the ball, or so close to it that the cone is a plane: hide nothing.
   view.active = enabled && rc > R + 0.01;
   if (!view.active) return;
