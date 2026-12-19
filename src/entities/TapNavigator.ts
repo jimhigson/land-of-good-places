@@ -635,7 +635,7 @@ export class TapNavigator implements GameSystem {
     this.player.setTravelBoost(this.boost);
 
     this.marker.moveTo(this.target.x, this.target.y, this.target.z);
-    this.drawMarker(dt, elapsed, true);
+    this.drawMarker(dt, elapsed, !this.quietWalk);
   }
 
   dispose(): void {
