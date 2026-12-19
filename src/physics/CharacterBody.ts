@@ -115,6 +115,16 @@ const WEDGE_TOLERANCE_DEG = 2;
 const WEDGE_CLEAR = 1e-3;
 /** The slowest she slides down a way out of the air she is held on (see `move`), m/s. */
 const SLIDE_MIN_SPEED = 1;
+/** Bearings the way off a narrow perch is looked for along ({@link CharacterBody.leavePerch}). */
+const PERCH_BEARINGS = 24;
+/** How finely along each bearing, metres. */
+const PERCH_STEP = 0.05;
+/** The steepest slope a place she is put off a perch onto may be, degrees: the floor under her middle no further below her feet than this slope puts it. */
+const PERCH_FLOOR_DEG = 30;
+/** The most higher than where she was held a place she is put off a perch onto may be, metres: off it, not up. */
+const PERCH_RISE = 0.05;
+/** Moved less than this in a frame, metres, she is resting where she is held (see {@link CharacterBody.leavePerch}). */
+const PERCH_STILL = 0.003;
 /** How far off what holds her a slide starts, metres ({@link CharacterBody.clearOfHolds}): past the controller's skin, so it can sweep along. */
 const SLIDE_CLEAR = 5e-4;
 /** The most things touching her that `wedged` weighs. */
@@ -237,6 +247,11 @@ const _boxAxis = /* @__PURE__ */ new Vector3();
 const _snapFrom = /* @__PURE__ */ new Vector3();
 const _risen = /* @__PURE__ */ new Vector3();
 const _way = /* @__PURE__ */ new Vector3();
+const _perchFrom = /* @__PURE__ */ new Vector3();
+const _perchRaised = /* @__PURE__ */ new Vector3();
+const _perchBest = /* @__PURE__ */ new Vector3();
+const _perchSide = /* @__PURE__ */ new Vector3();
+const _perchAcross = /* @__PURE__ */ new Vector3();
 const _inverse = /* @__PURE__ */ new Matrix4();
 const _delta = /* @__PURE__ */ new Matrix4();
 
@@ -574,8 +589,17 @@ export class CharacterBody {
     // does, never slower than {@link SLIDE_MIN_SPEED}. The controller left to
     // it slid her off a lip at a millimetre a frame and not along a slot at
     // all: she hung there, unable to walk or jump.
+    //
+    // **Straight down among them.** The way down she finds clear may be
+    // straight down, and the controller can still refuse it: beside a
+    // standing carriage's side where it tucks under (its face turned 2° past
+    // upright, so a fall moves her off it), it met that face a dozen times a
+    // frame, gave her none of her fall, and she hung 0.4 m over the ballast
+    // for good — not on her feet, not wedged, nothing under her (seed 5's
+    // Bluebell Halt, on its 14.5 m bend: check:solids-line, slots beyond
+    // carriages 1 and 3). Down is a way off like any other.
     let sliding = false;
-    if (offEdge && rise < 0 && along > rise * 0.5 && this.slideDrop > 0 && this.slideDrop < 0.999) {
+    if (offEdge && rise < 0 && along > rise * 0.5 && this.slideDrop > 0) {
       this.slideSpeed = Math.max(SLIDE_MIN_SPEED, this.slideSpeed + gravity * this.slideDrop * dt);
       this.ask.copy(this.slideDir).multiplyScalar(this.slideSpeed * dt);
       _walked.copy(this.feet);
@@ -651,6 +675,10 @@ export class CharacterBody {
     // (`test/collision/radialFallBesideLean.test.ts`). Put back up to her skin
     // here, after her walk and fall are written, so it is never speed.
     if (this.grounded && ground && !onEdge && v0 <= 0) this.restOnSkin(ground.collider, up);
+    // **Never perched on an edge narrower than her foot.** Resting there —
+    // held up, still, nothing she stands on under her footing — she goes to
+    // the nearest place she does stand: see {@link leavePerch}.
+    if (this.supported && this.vUp <= 0 && this.feet.distanceTo(_start) < PERCH_STILL && this.perchedOnNarrow(up)) this.leavePerch(up);
     // **In whose way**: a person she walked into head-on that took most of
     // her walk, told to the world, so the one in the way can step aside
     // (`ParadeMember.stepAside`) — one rule for every walker.
@@ -1171,6 +1199,126 @@ export class CharacterBody {
     this.slideDrop = best;
     this.wedgeCount = count;
     return best < Math.sin((WEDGE_TOLERANCE_DEG * Math.PI) / 180);
+  }
+
+  /**
+   * **Is she perched on a narrow top's edge** — held up by a solid whose top
+   * is narrower than her foot ({@link narrowTopped}: a fence's rail), with
+   * nothing she stands on under her footing? An edge is not a ledge (Jim, 19
+   * Oct 2026: she hops a fence rail, she does not climb it), so this is never
+   * somewhere she rests.
+   */
+  private perchedOnNarrow(up: Vector3): boolean {
+    const cosClimb = Math.cos((this.rules.maxClimbDeg * Math.PI) / 180);
+    const footing = this.groundHit();
+    if (footing && footing.normal1.x * up.x + footing.normal1.y * up.y + footing.normal1.z * up.z >= cosClimb && !narrowTopped(footing.collider, up)) return false;
+    let perched = false;
+    this.physics.world.intersectionsWithShape(
+      this.centre,
+      this.rotation,
+      (this.reachShape ??= new this.R.Capsule(this.capsule.halfHeight, this.shape.radius + this.rules.skin * 3)),
+      (other) => {
+        if (other.collisionGroups() === PEOPLE_GROUPS) return true;
+        const contact = this.collider.contactCollider(other, this.rules.skin * 3);
+        if (!contact) return true;
+        // `normal1` points out of her towards the other: it holds her up when it points down.
+        const holds = -(contact.normal1.x * up.x + contact.normal1.y * up.y + contact.normal1.z * up.z);
+        if (holds > HELD_UP && narrowTopped(other, up)) perched = true;
+        return !perched;
+      },
+      this.R.QueryFilterFlags.EXCLUDE_SENSORS,
+      ASK,
+      this.collider,
+    );
+    return perched;
+  }
+
+  /** Is there a floor she stands on, not narrow, straight under her middle and as near as a {@link PERCH_FLOOR_DEG} slope puts it? */
+  private floorUnderMiddle(up: Vector3): boolean {
+    const cosClimb = Math.cos((this.rules.maxClimbDeg * Math.PI) / 180);
+    const reach = this.shape.radius * (1 / Math.cos((PERCH_FLOOR_DEG * Math.PI) / 180) - 1) + GROUND_PROBE;
+    _snapFrom.copy(this.feet).addScaledVector(up, this.rules.skin);
+    const ray = (this._ray ??= new this.R.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 }));
+    ray.origin = { x: _snapFrom.x, y: _snapFrom.y, z: _snapFrom.z };
+    ray.dir = { x: -up.x, y: -up.y, z: -up.z };
+    const hit = this.physics.world.castRayAndGetNormal(ray, reach + this.rules.skin, true, this.R.QueryFilterFlags.EXCLUDE_SENSORS, ASK, this.collider);
+    return hit !== null && hit.normal.x * up.x + hit.normal.y * up.y + hit.normal.z * up.z >= cosClimb && !narrowTopped(hit.collider, up);
+  }
+
+  /**
+   * **Off a narrow perch, to the nearest place she stands** — the squeeze-trap
+   * rule (Jim, 5 Dec 2026: traps between two solids are fixed in the engine,
+   * which always resolves her to a free spot). Up by no more than her step,
+   * across, and down onto a floor she stands on that is not itself narrow
+   * and no higher than where she was held:
+   * every leg swept with her own body, so never through anything, and never
+   * anywhere a hop would not take her. Of every bearing, the landing nearest
+   * her feet. Nowhere within two of her widths, she stays.
+   *
+   * Dropped beside a standing carriage on seed 5's bends, the slot between
+   * its side and the railway fence (1.05-1.15 m) is narrower than she is: she
+   * came to rest on the rail's inner edge 0.3-0.4 m up, pressed into the
+   * carriage, and no walk took her anywhere — a fence post taller than the
+   * rail in the way of the step out over it, and along the slot the
+   * controller met the rail and the carriage in turn and gave her nothing
+   * (check:solids-line, Bluebell Halt and Sunny Side).
+   */
+  private leavePerch(up: Vector3): boolean {
+    const rules = this.rules;
+    const cosClimb = Math.cos((rules.maxClimbDeg * Math.PI) / 180);
+    _perchFrom.copy(this.feet);
+    const lift = this.castAlong(up, rules.stepHeight + rules.skin);
+    _perchRaised.copy(this.feet).addScaledVector(up, lift);
+    // Two directions square to her up, to turn the bearings in.
+    _perchSide.set(1, 0, 0).addScaledVector(up, -up.x); // flat-ok: any direction off her up, made square to it
+    if (_perchSide.lengthSq() < 1e-6) _perchSide.set(0, 0, 1).addScaledVector(up, -up.z);
+    _perchSide.normalize();
+    const reach = this.shape.radius * 2 + 0.2;
+    const drop = lift + rules.stepHeight + GROUND_PROBE;
+    let best = Infinity;
+    for (let k = 0; k < PERCH_BEARINGS; k += 1) {
+      const angle = (2 * Math.PI * k) / PERCH_BEARINGS;
+      _perchAcross.copy(_perchSide).applyAxisAngle(up, angle);
+      this.feet.copy(_perchRaised);
+      this.pose();
+      const clear = this.castAlong(_perchAcross, reach);
+      for (let d = PERCH_STEP; d <= clear && d < best; d += PERCH_STEP) {
+        this.feet.copy(_perchRaised).addScaledVector(_perchAcross, d);
+        this.pose();
+        const hit = this.castAlong(_down.copy(up).negate(), drop, true);
+        if (!hit) continue;
+        if (hit.normal1.x * up.x + hit.normal1.y * up.y + hit.normal1.z * up.z < cosClimb || narrowTopped(hit.collider, up)) continue;
+        this.feet.addScaledVector(_down, hit.time_of_impact);
+        this.pose();
+        if (this.overlapping()) continue;
+        // And stood there, not perched again: a floor straight under her
+        // middle, not narrow, as near as a {@link PERCH_FLOOR_DEG} slope's.
+        // Her sweep met a fence post's rim and reported its flat top, and
+        // she was put on the rim with the rail under her middle.
+        if (!this.floorUnderMiddle(up)) continue;
+        // Off it, never up onto something: a fence post beside the rail is
+        // a top she stands on, 0.5 m over where she was held.
+        if ((this.feet.x - _perchFrom.x) * up.x + (this.feet.y - _perchFrom.y) * up.y + (this.feet.z - _perchFrom.z) * up.z > PERCH_RISE) continue; // flat-ok: a 3-D displacement dotted with her up
+        const far = this.feet.distanceTo(_perchFrom);
+        if (far < best) {
+          best = far;
+          _perchBest.copy(this.feet);
+        }
+        break;
+      }
+    }
+    if (!Number.isFinite(best)) {
+      this.feet.copy(_perchFrom);
+      this.pose();
+      return false;
+    }
+    this.feet.copy(_perchBest);
+    this.pose();
+    this.grounded = true;
+    this.supported = true;
+    this.vUp = 0;
+    this.ground = this.groundHit()?.collider ?? null;
+    return true;
   }
 
   /**

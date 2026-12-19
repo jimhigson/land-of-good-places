@@ -338,3 +338,41 @@ Open reds (run 50449524697 / 50450834793):
   (R 27.5) she is wedged carriage-to-fence (0.55 m walk). Waiting on his
   call. Trajectory diagnostic was an env-guarded stderr line in the drop
   loop (LINE_DIAG), not committed.
+
+## fix/air-rest-slide (Overseer 19 Dec: engine (a) + train (b) for solids-line)
+
+Worktree .claude/worktrees/air-rest-slide, branch fix/air-rest-slide off
+f7904074a; merge into feat/combined-layout when green.
+- Root of the Bluebell hang (measured, LINE_DIAG engine dump): she rests
+  beside the carriage's lower side, which tucks under (face normal y -0.03),
+  nothing under her within reach, wedged() finds straight down clear
+  (slideDrop 1.0) — and Rapier's controller refuses the fall (12 hits/frame
+  on that face, along = 0). The air slide was gated `slideDrop < 0.999`, so
+  it never ran: vUp reset to 0 every frame. Fix (a): drop the cap.
+  Result: Bluebell 1 and 3 now land — then all three slots fail "walk a
+  metre out in 2 s" (0.01 / 0.55 / 0.48 m), resting on the fence rail's
+  inner edge pinned under the carriage's overhang. Tracing stepUp next.
+- (b): in every run so far the train stood through all the drops; wayAhead
+  already returns 0 for a body beside it within ON_THE_LINE + r (not on a
+  platform). Likely nothing to add; prove with SOLIDS_PROVE=train-ignores-her-line.
+- 09:30 (a) alone: Bluebell lands, then all 3 slots stuck on the fence
+  rail's inner edge (walk 0.01/0.55/0.48 m): a taller post blocks the step
+  out at carriage 1; at 2/3 her footing misses the rail so the step counts
+  from the ground (0.67 > 0.62); along the slot the controller gives nothing.
+  Note the lab (scripts/physics/edge-landing.mts) sets velocity to 7.4 m/s
+  each frame; the real Player re-accelerates from 0 when blocked (want
+  0.013 m/frame), so labs at full speed overstate a walk-out.
+- Perch rule (CharacterBody.perchedOnNarrow/leavePerch): resting (moved
+  < 3 mm, vUp <= 0, supported) held up by a narrowTopped solid with no
+  standable non-narrow footing → 24-bearing swept search (up <= step, across
+  <= 2r+0.2, down) for the nearest spot with a non-narrow floor straight under
+  her middle (<= 30° slope's distance), no higher than her feet + 5 cm.
+  First tries put her on a post rim / post top — hence floorUnderMiddle and
+  PERCH_RISE. solids-line GREEN with (a)+perch (p2, 26 ✓).
+- Controls, all red: ctlA (0.999 cap restored) "never on her feet" at
+  Bluebell carriages 1 and 3; ctlP (perch off) walk-outs 0.01/0.55/0.48 m;
+  ctlB (SOLIDS_PROVE=train-ignores-her-line) the train moved 1.1-36 m on 5
+  drops. (b) needed no code: ParkTrain.wayAhead is the one owner.
+- 19 Dec: #946 squash-merged to main (a8047411f) past the reds. This commit
+  is cherry-picked onto fix/main-green-946 (off origin/main), with the Sky
+  Cruiser agent's fix/combined-fit-cull and the shard-3 timeout fix.
