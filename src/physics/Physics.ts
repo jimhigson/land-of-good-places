@@ -30,7 +30,7 @@
  * (`scripts/physics/stepbench3.mts`).
  */
 import type RAPIER_NS from '@dimforge/rapier3d-compat';
-import { Matrix4, Quaternion, Vector3, type InstancedMesh, type Object3D } from 'three';
+import { Matrix4, Quaternion, Vector3, type BufferGeometry, type InstancedMesh, type Object3D } from 'three';
 import { rapier, type Rapier } from './rapier';
 import type { CharacterBody } from './CharacterBody';
 import { colliderFor, drawnPieces, instancePiece, type DrawnPiece, type SolidShape } from './solids';
@@ -327,6 +327,27 @@ export class Physics {
       this.pending.push({ solid, owner: this.ownerNow, pieces: () => [instancePiece(mesh, index)], shape, drawn: [{ object: mesh, instance: index }] });
       return solid;
     });
+  }
+
+  /**
+   * **One solid per part of every instance**, for an instanced mesh whose
+   * geometry is several parts merged into one draw: `parts` are those parts'
+   * geometries in the mesh's own frame, as they were merged. Each part of each
+   * instance is its own solid, as it would be were each part a mesh — a lamp's
+   * foot, shaft and head, where one hull round the whole lamp would fill the
+   * air round its shaft — and each is drawn by its instance
+   * ({@link SolidInfo.drawn}).
+   */
+  solidInstanceParts(mesh: InstancedMesh, parts: readonly BufferGeometry[], shape: SolidShape, what: string): Solid[] {
+    const solids: Solid[] = [];
+    for (let index = 0; index < mesh.count; index += 1) {
+      for (const geometry of parts) {
+        const solid = new Solid(what);
+        this.pending.push({ solid, owner: this.ownerNow, pieces: () => [{ geometry, matrix: instancePiece(mesh, index).matrix }], shape, drawn: [{ object: mesh, instance: index }] });
+        solids.push(solid);
+      }
+    }
+    return solids;
   }
 
   /** Takes a solid away (a tree felled to make room). */
