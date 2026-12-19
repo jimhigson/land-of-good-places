@@ -1,4 +1,5 @@
-# HANDOFF — combined fit/cull (fix/combined-fit-cull, off feat/combined-layout 6d47d1b31)
+# HANDOFF — combined fit/cull (fix/combined-fit-cull, branched off feat/combined-layout 6d47d1b31,
+# rebased onto 26196ac87 on 19 Dec without conflicts)
 
 Task (from the coordinator): make three CI reds on #946 green at the root —
 `check:collider-fit` (14 keys), `check:served-cull-audit` (rail race draws,
@@ -18,11 +19,18 @@ Report one line: head sha + before -> after numbers.
   collider's top faces up; ankle shift from facing probes only; own drawing excludes ink outlines
   (`triangleSoup.meshesOf`, isOutlineMesh: spooky roof read 1.12 m off its own triangles).
 - Colliders: spooky walls/trim/roof 'mesh', door 'hull'; wooden wall post + cap a hull each.
-- Controls: lift-pylon, shift-pylon (seed 3), lean. lift-pylon only red against the RE-TAKEN baseline.
-- 16-seed measure after all that: nothing NEW or WORSE (docs-after3). Next: re-take baseline, gate, controls.
+- Baseline re-taken (7b4e512ec): values only fall, one new key within slack (the cat's pile of books 0.09).
+  Gate on the pre-rebase head: OK, 432 kinds over 16 parks, 31 over tolerance all within baseline, 0 loose.
+- Controls vs the new baseline (one seed each): shift 40 NEW+7 WORSE, lift 1+1, tilt 60, lean 10+1,
+  shift-one 1 (crate), lift-pylon 1 (`top|sky cruiser pylon` 0.200). shift-pole 0 and shift-pylon 0: a
+  thin solid gets no ankle fit, so a sideways shift of a pole/pylon is an open gap (true on the base too);
+  shift-pylon dropped, documented in measure-collider-fit.mts's header.
 
 ## check:solids (committed f65030539)
-Lower flight ramp starts at the first riser. Not yet re-run.
+Lower flight ramp starts at the first riser. Pre-rebase run: clause 2 GREEN (0 of 4851 places >0.15 m
+off), but clause 4's edge ("nowhere past its edge") read 6997 — the combined branch fixed that clause's
+own instrument in 5db641a81 (asks the edge in planet metres), which is why I rebased. check:tie-frame was
+red on 6d47d1b31 (`rig.placeCart is not a function`); 9b0cc2136 on the combined branch fixed it.
 
 ## cull-audit (committed)
 - Lamp posts: one merged post (vertex colours) + outline, tiled COARSE; hidden bulb removed (#947 filed).
@@ -33,7 +41,8 @@ Lower flight ramp starts at the first riser. Not yet re-run.
 - render4 (all of the above): rail race 9 / 79,860 (ceil 9 — at it); sky cruiser 14 / 123,928; slide 14 /
   169,022 (ceil 170,562 — 1.5k margin); park 28 / 153,682. Render budget: park 455 draws (base 450, already
   red at ceil 437, not mine; tris 907,912 -> 821,756), rail race 1204 (ceil 1257).
-- Next: full served cull audit (all scenes, no MEASURE), test:procgen (sleeper + bus-road invariants touched).
+- Next: on the rebased head, fitcull/final2.sh runs typecheck:test, tie-frame, collider-fit gate,
+  solids-park, served cull audit (all scenes), test:procgen — each under the lock.
 
 ## Scratch (not committed)
 - scripts/zz-fitdebug.mts, scripts/zz-stairsprobe.mts: delete before finishing.
