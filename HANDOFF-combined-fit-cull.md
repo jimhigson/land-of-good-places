@@ -57,8 +57,15 @@ sky cruiser 14/16 + 123,928/203,430, slide 15/21 + 169,406/170,562). Three reds 
 - Procgen 13 cm rule: lamp-ground-glow tiles read as unwarped (0 line up). The lift was baked into the
   geometry AFTER the bend (rim 0.2 mm off a shell, 0.1 mm buckets). Now lifted, then bent: measures as main.
 - check:flat-primitives: parkFacts' `partBox.max.y` is a world y (hidesTheArrivingBus asks world y): flat-ok.
-- check:coplanar seed 15: two treeline trees 0.29 m apart (trunks through each other), canopy facets 3.8 mm
-  apart. Hidden while instanced (sweep never compares one InstancedMesh's instances). Treeline now refuses a
-  trunk within 2 x its foot radius of one planted, after the tree's draws (stream unchanged). Seed 15: 418
-  trees, 0 pairs; seed 0: 421, 0 pairs.
-Running (fitcull/three.sh): flat-primitives, coplanar (16 seeds), test:procgen, validate:parks seed 0.
+- check:coplanar: treeline seams on seed 15 (3.8 mm) and then seed 14 (4.4 mm), hidden while instanced
+  (the sweep never compares one InstancedMesh's instances). A trunk-spacing rule caught 15 only; replaced
+  by asking the sweep's own question per tree (`treeFacesSharePlane`: same-facing within
+  COPLANAR_SEAM_ANGLE, corners within COPLANAR_SEAM_BAND, could overlap), after the tree's draws.
+  check:coplanar OK on 6a6d9446f (16 seeds).
+- Bus-road invariant (#948 c26ccfc9c, seeds 15 and 10): parkFacts now reads merged trees from drawn vertices;
+  out there trees lean up to 37 deg, so tilted trunks reach the corridor. `partInTheBusRoad` refuses a tree
+  whose trunk or canopy, as drawn, reaches it, asked as parkFacts asks (71cce5a4d).
+- Revert considered and measured (coordinator: revert unless a clear win): with main's instanced treeline the
+  cull audit is red twice, rail race 12 off-screen draws vs ceiling 9, slide 171,552 tris vs 170,562;
+  merged: 9 and 169,406. So the merge stays.
+flat-primitives OK on 6a6d9446f. Running (fitcull/four.sh) on 71cce5a4d: test:procgen, validate:parks seed 15.
