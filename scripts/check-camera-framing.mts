@@ -247,6 +247,13 @@ const STOP_SECONDS = 1.2;
 const TAP_SECONDS = 4.5;
 /** At most this many of a screen's eight taps may land on something that is not ground. */
 const TAPS_ALLOWED_IDLE = 2;
+/**
+ * How far round a tap, CSS pixels each way, must be the park and nothing
+ * drawn over it ({@link tapAt}). Chrome retargets a touch's click onto a
+ * button within a box of at most 32 dip round it (touch adjustment), so half
+ * that would do; 24 is that with room, and still a small finger.
+ */
+const FINGER_PX = 24;
 
 interface Screen {
   readonly name: string;
@@ -728,15 +735,14 @@ function report(screen: Screen, result: CaseResult, frames?: Frame[]): void {
 }
 
 /**
- * Puts her on `spot`, at rest, with the camera on her and home — and first
- * says what, if anything, the last case left over the park. A walk that ends
- * in a shop's doorway opens the shop, and every tap after that lands on the
- * panel instead of the ground: measured, that silently turned all eight tap
- * cases into "walked 0 m".
+ * What has the screen over the park right now, by name — and, if nothing
+ * does, whether the park is paused anyway: a pause with nothing over it is
+ * still a park in which she cannot move, and nothing on screen says so.
  */
-async function standAt(page: Page, spot: { x: number; z: number }): Promise<string> {
-  const busy = await page.evaluate(() => {
+async function openOverThePark(page: Page): Promise<string[]> {
+  return page.evaluate(async () => {
     const g = (window as any).game;
+    const { gameStore } = await import('/src/state/store.ts' as string);
     const open = [
       g.shopping.uiOpen && 'a shop',
       g.world.facePaintStall.uiOpen && 'the face-paint stall',
@@ -746,12 +752,41 @@ async function standAt(page: Page, spot: { x: number; z: number }): Promise<stri
       g.miniGames.frozen && 'a mini-game',
       g.player.riding && 'a ride',
       g.parkMap.isOpen && 'the map',
-    ].filter(Boolean);
-    return open.join(', ');
+    ].filter(Boolean) as string[];
+    if (open.length === 0 && gameStore.get().paused) open.push('the park paused');
+    return open;
   });
+}
+
+/**
+ * Puts her on `spot`, at rest, with the camera on her and home — and first
+ * says what, if anything, the last case left over the park. A walk that ends
+ * in a shop's doorway opens the shop, and every tap after that lands on the
+ * panel instead of the ground: measured, that silently turned all eight tap
+ * cases into "walked 0 m".
+ */
+async function standAt(page: Page, spot: { x: number; z: number }): Promise<string> {
+  const left = await openOverThePark(page);
+  const busy = left.join(', ');
   if (busy) {
     note(`check:camera-framing: the last case left ${busy} open at (${spot.x.toFixed(1)}, ${spot.z.toFixed(1)})'s predecessor — closing it`);
-    for (let i = 0; i < 3; i += 1) await page.keyboard.press('Escape');
+    // One Escape at a time, each read in a frame of its own, until nothing is
+    // left. It used to be three at once, blind: on 19 December 2026 the first
+    // closed the map and the next two reached `Game.tick`'s Escape-with-nothing-
+    // open, which toggles the park's pause — and whether two presses landed in
+    // one frame (one toggle) or two (two) was down to timing. It came out
+    // paused, so every case after it was walked in a frozen park: taps that
+    // reached the navigator and walked 0.0 m, a pinch that stayed at 1.00,
+    // drags that never moved the view.
+    let still = left;
+    for (let press = 0; press < 6 && still.length > 0; press += 1) {
+      await page.keyboard.press('Escape');
+      await nextFrames(page, 3);
+      still = await openOverThePark(page);
+    }
+    if (still.length > 0) {
+      throw new Error(`six Escapes, one a frame, did not close ${still.join(', ')} — every case after this would be measured over it`);
+    }
     await waitGame(page, 0.5);
   }
   await page.evaluate((s) => {
@@ -843,11 +878,76 @@ async function holdStick(page: Page, x: number, y: number, seconds: number): Pro
   }
 }
 
+/**
+ * Taps the **park** at `(ndcX, ndcY)` — not whatever button is drawn over it.
+ *
+ * The top row of the HUD is on screen all the time since #951 (the purse, the
+ * Cute-o-dex, Next day and the map as icons, with no menu to fold them away),
+ * and on the upright iPhone it reaches over the "tap up" point, (0, 0.8). On
+ * 19 December 2026 that tap opened the map instead of walking her, which this
+ * check then read as "the tap went nowhere the game heard" — a HUD button, not
+ * the camera.
+ *
+ * So the page is asked what a finger at that point would land on, and if it
+ * is not the park's own canvas — the one `PointerControls` takes taps from —
+ * the tap slides in towards the middle along the **same line**, a twentieth at
+ * a time, to the first point that is. Same direction, as far out as the park
+ * can be reached, and said each time it happens. Asked of the DOM rather than
+ * kept as a list of rects here, so the next button added to the row is
+ * stepped round without anyone remembering this check. If nothing out to a
+ * quarter of the way is the park, it taps where it was asked, and the tap's
+ * own accounting ("walked her nowhere") says so.
+ *
+ * **A finger, not a point** ({@link FINGER_PX}). The point itself was the
+ * canvas — measured, `elementFromPoint` at (195, 84) on the iPhone said so —
+ * and the tap opened the map all the same: a touch's click is retargeted onto
+ * a button within reach of it (Chrome's touch adjustment, the browser being
+ * kind to fingers), and (195, 84) is a few pixels under the row. So every
+ * point of a square a finger wide round the tap must be the park.
+ */
 async function tapAt(page: Page, screen: Screen, ndcX: number, ndcY: number): Promise<void> {
-  const x = ((ndcX + 1) / 2) * screen.width;
-  const y = ((1 - ndcY) / 2) * screen.height;
-  if (screen.touch) await page.touchscreen.tap(x, y);
-  else await page.mouse.click(x, y);
+  const reach = await page.evaluate(
+    ({ ndcX, ndcY, width, height, finger }) => {
+      const canvas = (window as any).game.engine.canvas as HTMLCanvasElement;
+      const at = (scale: number) => ({ x: ((ndcX * scale + 1) / 2) * width, y: ((1 - ndcY * scale) / 2) * height });
+      const named = (element: Element | null): string => {
+        if (!element) return 'nothing';
+        const label = element.closest('[aria-label]')?.getAttribute('aria-label');
+        const classes = (element.getAttribute('class') ?? '').trim().split(/\s+/).filter(Boolean).join('.');
+        return `<${element.tagName.toLowerCase()}${classes ? `.${classes}` : ''}>${label ? ` "${label}"` : ''}`;
+      };
+      // The first thing under a finger at (x, y) that is not the park, or null.
+      const notThePark = (x: number, y: number): Element | null => {
+        for (let dy = -finger; dy <= finger; dy += finger / 2) {
+          for (let dx = -finger; dx <= finger; dx += finger / 2) {
+            const element = document.elementFromPoint(x + dx, y + dy);
+            if (element !== canvas) return element;
+          }
+        }
+        return null;
+      };
+      const first = at(1);
+      const over = notThePark(first.x, first.y);
+      if (over === null) return { ...first, scale: 1, over: null };
+      for (let step = 1; step <= 15; step += 1) {
+        const scale = 1 - step * 0.05;
+        const point = at(scale);
+        if (notThePark(point.x, point.y) === null) return { ...point, scale, over: named(over) };
+      }
+      return { ...first, scale: 1, over: named(over) };
+    },
+    { ndcX, ndcY, width: screen.width, height: screen.height, finger: FINGER_PX },
+  );
+  if (reach.over) {
+    note(
+      `check:camera-framing: ${screen.name}: a tap at (${ndcX.toFixed(2)}, ${ndcY.toFixed(2)}) would be within a finger of ${reach.over}, not only the park — ` +
+        (reach.scale < 1
+          ? `tapped at ${reach.scale.toFixed(2)} of the way out along the same line instead`
+          : 'nothing on that line out to a quarter of the way is the park, so it was tapped there anyway'),
+    );
+  }
+  if (screen.touch) await page.touchscreen.tap(reach.x, reach.y);
+  else await page.mouse.click(reach.x, reach.y);
 }
 
 async function boot(browser: Browser, screen: Screen, path: string): Promise<Page> {

@@ -17,7 +17,7 @@ import { drawnOnSphere, railFrameAt, type RailFrame } from '../src/world/rail/sw
 import { fairyOccupiedPoints } from '../procgen/world/fairyPoleBuilder.ts';
 import { WIDEST_DRAWN_RADIUS } from '../src/world/FairyLights.ts';
 import { PLAYER_RADIUS } from '../src/core/constants.ts';
-import { terrainHeight } from '../src/world/terrain.ts';
+import { altitudeAt } from '../src/world/terrain.ts';
 
 const POLE_RIDE_CLEARANCE = PLAYER_RADIUS; // fairyPoleBuilder.ts's own threshold
 type Slot = { x: number; z: number } | null;
@@ -66,7 +66,7 @@ const BEFORE = 2.2; // the car before this change, for comparison
 {
   let on = frames[0]!.position;
   for (const frame of frames) {
-    if (frame.position.y - terrainHeight(frame.position.x, frame.position.z) < on.y - terrainHeight(on.x, on.z)) on = frame.position;
+    if (altitudeAt(frame.position.x, frame.position.y, frame.position.z) < altitudeAt(on.x, on.y, on.z)) on = frame.position;
   }
   const control = trueGap(fairyOccupiedPoints(on.x, on.z, []), WIDEST_DRAWN_RADIUS, CART_BODY_LENGTH / 2);
   console.log(`seed ${process.env['LGP_SEED'] ?? '5'} control: a pole on the track measures ${control.toFixed(3)} m${control < 0 ? ' (struck, as it must)' : ' — THE INSTRUMENT CANNOT SEE A STRIKE'}`);

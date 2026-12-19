@@ -3150,8 +3150,23 @@ if (inPart('line')) {
     };
     walkInAt(station);
     // --- and along the line at its nose and its tail ---
+    // **From inside the room the other train leaves**, never from inside the
+    // other train. The blue-and-yellow one runs the same loop and holds back
+    // `TRAIN_KEEPS_BACK` (5 m) behind this one (#954), so "6 m behind its
+    // tail" stood her a metre inside the other's engine, pinned there between
+    // the two (CI on #948: "its tail: 0.64 m inside it"). She starts half the
+    // room out, and never further than the 6 m she always started at.
+    const others = train.trains.filter((other) => other !== red);
+    const roomAhead = Math.min(Infinity, ...others.map((other) => route.forwardGap(red.noseDistance(), other.tailDistance())));
+    const roomBehind = Math.min(Infinity, ...others.map((other) => route.forwardGap(other.noseDistance(), red.tailDistance())));
+    const outFrom = (room: number): number => Math.min(6, room / 2);
+    note(
+      `clause 13, walking into it along the line: ${roomAhead.toFixed(1)} m clear ahead of its nose and ${roomBehind.toFixed(1)} m behind its tail ` +
+        `before the other train — she starts ${outFrom(roomAhead).toFixed(1)} m and ${outFrom(roomBehind).toFixed(1)} m out`,
+    );
+    if (outFrom(roomAhead) < 2 || outFrom(roomBehind) < 2) say(false, `walking into it along the line: under 2 m to start from at an end before the other train (${roomAhead.toFixed(1)} m ahead, ${roomBehind.toFixed(1)} m behind) — the walk would not be a walk`);
     const ends: string[] = [];
-    for (const [label, start, toward] of [['its nose', nose + 6, -1], ['its tail', tail - 6, 1]] as const) {
+    for (const [label, start, toward] of [['its nose', nose + outFrom(roomAhead), -1], ['its tail', tail - outFrom(roomBehind), 1]] as const) {
       route.pointAt(route.wrap(start), at);
       player.position.set(at.x, floorAt(at.x, at.z, at.y + 0.5) + 0.02, at.z);
       player.launch(0);
@@ -3159,10 +3174,15 @@ if (inPart('line')) {
       route.tangentAt(route.wrap(start), at);
       // At its end she stops against it, or slides round its corner into the corridor beside it — never into it.
       let deepest = 0;
+      let deepestIn = '';
       play(3, walkAlong(camera, at.x * toward, at.z * toward), 1 / 60, () => {
-        deepest = Math.max(deepest, insideTrain());
+        const inside = insideTrain();
+        if (inside > deepest) {
+          deepest = inside;
+          deepestIn = insideAnything().what;
+        }
       });
-      if (deepest > 0.03) ends.push(`${label}: ${deepest.toFixed(2)} m inside it, at ${herAt()}`);
+      if (deepest > 0.03) ends.push(`${label}: ${deepest.toFixed(2)} m inside it (${deepestIn}), at ${herAt()}; ${whereItIs()}`);
     }
     say(ends.length === 0, `walking into it along the line: at its nose and its tail she is never inside it${ends.length ? ` — ${ends.join('; ')}` : ''}`);
     // And at the other station, the train let go to it and held there — she off to the gate first.
