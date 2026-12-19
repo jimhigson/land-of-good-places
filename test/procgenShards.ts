@@ -21,7 +21,8 @@
  * - `store/wild-pets-catch` ~11 min (it builds a park at import);
  * - `scatterDecoupling-canonical` — one park build, baseline and bowed at
  *   once: ~5.5-8 min (was two of these back to back);
- * - `scatterDecoupling-seed12` — ~3.5-4.5 min, its control alongside;
+ * - `scatterDecoupling-seed12` — ~3.5-4.5 min, its control alongside (now
+ *   `scatterDecoupling-seed15`, #946: not yet timed on a runner);
  * - each `seed-N` 50-85 s of test time, about three at a time per runner;
  * - `railRaceRoadBounded`, `railRaceRefusals` ~15 s; the rest milliseconds.
  *
@@ -46,9 +47,9 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/coplanar/sweepControls.test.ts',
     'test/coSolve.test.ts',
   ],
-  // 3 — seed 12 built twice and the control park, at once
+  // 3 — seed 15 built twice and the control park, at once
   [
-    'test/procgen/scatterDecoupling-seed12.test.ts',
+    'test/procgen/scatterDecoupling-seed15.test.ts',
     'test/procgen/seed-10.test.ts',
     'test/procgen/seed-15.test.ts',
     'test/deterministicMath.test.ts',

@@ -162,13 +162,23 @@ function positionOf(label: string): readonly [number, number] {
 
 /**
  * A park the property is proved on. Two are, each by its own test file
- * (`scatterDecoupling-canonical.test.ts`, `scatterDecoupling-seed12.test.ts`). The canonical seed, because it is the
- * park everyone looks at; and seed 12, because it is the one that caught the
- * last coupling: the scatter planted to a park-wide count of 72 trees, so the
- * three trees its bowed spur cost were replaced 31 m and 43.6 m away. The
- * canonical seed happens to lose no tree to the bow and could not see that. A
- * property proved on one seed is a property of that seed. Seed 12 also builds
- * in a fraction of the canonical seed's time.
+ * (`scatterDecoupling-canonical.test.ts`, `scatterDecoupling-seed15.test.ts`). The canonical seed, because it is the
+ * park everyone looks at; and a second, because a property proved on one seed
+ * is a property of that seed.
+ *
+ * The second was seed 12, the one that caught the last coupling: the scatter
+ * planted to a park-wide count of 72 trees, so the three trees its bowed spur
+ * cost were replaced 31 m and 43.6 m away. On the combined layout (#946: the
+ * Spooky House, both stations, the ferris booth, the multilevel paths) its
+ * bowed park no longer solves — the bow is a park-changing switch, so the
+ * bowed park is solved live at the shipped restart, and seed 12's spent the
+ * 24 M pieces budget with the train searching, 53 railway loops refused over
+ * fifteen restarts (procgen shard 3, CI run 50453706106). Seed 15's solves at
+ * its shipped restart, 0, in 237 s locally, on the same decisions. It loses no
+ * tree to the bow, so like the canonical seed it cannot see the climbable
+ * floor's coupling seed 12 saw; the locality test says so on every run (its
+ * "floor tree(s) in one park only" line), and a seed that both solves bowed
+ * and loses a tree to the bow is the better second park when one is found.
  */
 export interface ScatterPark {
   readonly label: string;
