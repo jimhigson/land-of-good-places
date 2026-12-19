@@ -269,3 +269,41 @@ Open reds (run 50449524697 / 50450834793):
   programs via compile() at 10 s / 21 s; a ShaderMaterial Mesh<Scene at the
   spooky house (30.5,-16.5) (sun shadow cache tap/sentinel?).
 - Shard tails queued via run-checks.sh (23 checks) -> ci/summary.log.
+- 06:50 Head b2d0a104e's full CI run: also red on render-budget (park 452 >
+  437), camera-framing bridge shake (desktop + iphone), check:solids (edge
+  clause 6997 places out; cruiser stairs drawn-top -> Sky Cruiser agent, not
+  mine), procgen scatterDecoupling-seed12 (bowed seed 12 out of 24 M pieces).
+  Overseer: no render ceiling raise; cut the draws (merge/instance/lazy).
+- Lanes: Overseer allowed 3, on scratchpad/check-c{1,2,3}.lock (NOT check.lock).
+  `combined/lane.sh <n> <cmd>...` (load guard 14), log `combined/lanes.log`.
+  Jobs: `ci/check1.sh <script>`, `tapdash/control1.sh <variant>`,
+  `render/run.sh` (probe.mts: draws per group), `camera/run.sh` (bridge dump).
+- layout-rung: child now on MACHINERY_SEED 14 (uncommitted edit). Forced
+  trials (rung/summary.log): 14 ok 14 M pieces, 9 ok 18.7 M, 3/4/15 no
+  decision zero, 5/7 budget out.
+- no-midwalk-links: root cause = the tour stood her by the Spooky House's
+  walk-in door (zone id 'stall:spookyHouse' slipped the doorLike regex); the
+  step walked her in and the curtain game's warm-up (MiniGameHost.warm)
+  compiled 9 programs. Fix (uncommitted): stops kept DOOR_CLEAR_M clear of
+  world.stalls.doorBands().
+- scatter seed 12: bowed seed 15 r0 solves at r0 but moves no scenery (like
+  canonical). Trying 4/3/11 bowed+base (combined/scatter/) for one that moves trees.
+- edge clause: diag edits in control worktree's check-solids/solidReach
+  (EDGE_DIAG); full run -> combined/edge/diag-full.log. First out node is the
+  Rail Race platform (allowed); looking for the ground escape.
+- 07:15 pushed: walk-reach (51741f74c), no-midwalk (ed50997d6), scatter ->
+  seed 15 (800bccfad; the rename rode in 51741f74c by mistake), edge clause
+  (5db641a81: Flood files a drop under the cell she lands in — on the planet a
+  9.4 m fall off the station's top landing moved her 3 m in, and the flood
+  walked on from 3 m out; clause now asks insideTheEdge + exempts the
+  platform), camera-framing bridge on a gamepad stick along the deck
+  (def5ff468; green both screens, 0 reversals).
+- Uncommitted: parkStatics.ts batches the Rail Race station per fade group
+  (probe: park 451 -> 420 draws, ceiling 437); check:layout-rung seed 14.
+  Waiting on lane 3 served-render-budget + served-static-freeze, lane 1
+  layout-rung then solids-park + SOLIDS_PROVE=open-edge control.
+- tap-dash controls (source edits): noHop red on 0/5/13 but NOT seed 9 (4.33
+  s), noClear red on all 4, none pending. Seed 9's `why` overstates the hop:
+  rewrite whys from the source-edit numbers.
+- Side finding to report (not mine to fix): sliding along a bridge parapet
+  (trimesh) kinks her path each metre and the follow camera swings ~2 px.
