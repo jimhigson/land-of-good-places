@@ -150,51 +150,56 @@ const SEEDS = [5, 0, 9, 13];
  * 2.5 m disc on the track side of the railway fence at (92, 21.7), where both
  * bite on one route. Same bar: green with both fixes in, red at both frame
  * steps under each control.
+ *
+ * And again for #946, the combined layout (parks 0, 5, 9 and 13 at restarts
+ * 7, 20, 2 and 12): none of the five pins stood. Four no longer routed, their
+ * parks being other restarts now, and seed 5's routed but no longer bit
+ * (3.98 / 4.00 s whatever was taken out). The bar is {@link ARRIVE_BY}, 4.5 s
+ * since #921, so a fix taken out must now cost a pin past 4.5 s. Of about
+ * 2,900 routes drawn on each park (the longest 62-150 of them scanned at
+ * 1/60), none ran past it with the hop out, and one each on parks 5 and 13
+ * with the clear-dash out. The hop bites only on a start off her map
+ * (`NavGrid.canStandAt` false: beside a knee-high barrier, which holds her),
+ * so the starts were drawn there, by the same stand test: 300-400 routes a
+ * park, the longest 42-114 scanned, gave one to three that bite under all
+ * three at both frame steps. One pin a park, the widest margins. Scanned by a copy of this check's child
+ * with each fix taken out at runtime (`player.blocked` reading false,
+ * `clearAhead` answering false — the same as reversing #901's two edits), and
+ * proved in this check by those source edits.
  */
 const PINNED_JOURNEYS: readonly { readonly seed: number; readonly from: { x: number; z: number }; readonly to: { x: number; z: number }; readonly why: string }[] = [
   {
     seed: 0,
-    from: { x: -81.9192606539335, z: 55.800687627264885 },
-    to: { x: -45.67016496853137, z: -62.252642923768605 },
+    from: { x: -55.739444974757475, z: -36.99988503315264 },
+    to: { x: 61.91737737685287, z: 47.264840900534054 },
     why:
-      'a 182.2 m route across the park\'s west side (re-found on #906\'s park): 4.20 s door to door at 1/60 and 1/30; without the hop the moment she is blocked, ' +
-      '4.43 s at 1/60 and 4.47 s at 1/30; without the dash once clear, 4.40 s at both; without both, 4.73 s / 4.77 s',
+      'a 231.8 m route from off her map (drawn on park 0\'s restart 7, #946): 4.38 s door to door at 1/60 and 4.40 s at 1/30; ' +
+      'without the hop the moment she is blocked she is held at the start, 44.7 s / 52.5 s; without the dash once clear (`DASH_CLEAR_AHEAD`), 4.92 s / 4.60 s; ' +
+      'without both, 44.7 s / 52.5 s',
   },
   {
     seed: 5,
-    from: { x: 91.93748469394632, z: 21.760575928073376 },
-    to: { x: -50.36787115959573, z: 70.83313716363959 },
+    from: { x: 60.67483795508614, z: 16.429513263746053 },
+    to: { x: -81.96199441140271, z: -36.54247105790219 },
     why:
-      'a 157.6 m route from the track side of the railway fence, off her map (drawn on park 5\'s restart 7, #909, its start in a 2.5 m disc round (92, 21.7)): ' +
-      'she hops on the moment she is held up, and once past the water gun rack she brushes on the water fight lawn at (51.1, 31.4) she dashes again as soon as ' +
-      'her way is clear. 4.20 s door to door at 1/60 and 1/30; without the hop the moment she is blocked, 4.53 s at both; ' +
-      'without the dash once clear (`DASH_CLEAR_AHEAD`), 4.57 s at both; without both, 4.92 s / 4.93 s. ' +
-      'NB it replaces #906\'s 193.4 m pin, which no longer routes; the pets-over-the-railway-bridge pin before that proved a companion forgetting ' +
-      'its route in the backpack, red/green on main\'s dash code (#901), and that is not guarded here',
+      'a 252.6 m route from off her map (drawn on park 5\'s restart 20, #946): 4.35 s door to door at 1/60 and 4.37 s at 1/30; ' +
+      'without the hop the moment she is blocked, 4.57 s / 4.60 s; without the dash once clear (`DASH_CLEAR_AHEAD`), 4.87 s / 4.90 s; without both, 4.57 s / 4.60 s',
   },
   {
     seed: 9,
-    from: { x: -56.9856647573409, z: 43.69687810998444 },
-    to: { x: 73.23124111892865, z: -21.095411489638185 },
+    from: { x: -33.901908621797226, z: 6.9468419214729575 },
+    to: { x: 85.86949043066252, z: 28.842472769381118 },
     why:
-      'a 251.9 m route (re-found on #906\'s park, replacing the fairy-light-pole pin that no longer routes): 4.22 s door to door at 1/60 and 4.23 s at 1/30; ' +
-      'without the hop the moment she is blocked, 4.47 s / 4.50 s; without the dash once its way is clear (`DASH_CLEAR_AHEAD`), 4.43 s at both; without both, 4.78 s / 5.13 s',
-  },
-  {
-    seed: 9,
-    from: { x: -77.79965847012801, z: 38.504575614208974 },
-    to: { x: 74.270027886548, z: -36.45342691772743 },
-    why:
-      'a 218.0 m route (re-found on #906\'s park): 4.15 s door to door at 1/60 and 4.20 s at 1/30; without the hop the moment she is blocked, 4.42 s / 4.43 s; ' +
-      'without the dash once clear, 4.37 s / 4.40 s; without both, 4.72 s at 1/60 and 4.43 s at 1/30',
+      'a 162.8 m route from off her map (drawn on park 9\'s restart 2, #946): 4.33 s door to door at 1/60 and 1/30; ' +
+      'without the hop the moment she is blocked, 4.53 s at both; without the dash once clear (`DASH_CLEAR_AHEAD`), 4.60 s at both; without both, 4.53 s at both',
   },
   {
     seed: 13,
-    from: { x: -94.3455118552208, z: 25.67312074579785 },
-    to: { x: 57.83275221428874, z: -67.46496107149464 },
+    from: { x: 57.45362271603716, z: -12.532769922634223 },
+    to: { x: 73.42252064055107, z: 45.234256023616005 },
     why:
-      'a 207.8 m route (re-found on #906\'s park): 4.20 s door to door at 1/60 and 4.23 s at 1/30; without the hop the moment she is blocked, 4.48 s / 4.47 s; ' +
-      'without the dash once clear, 4.42 s / 4.47 s; without both, 4.77 s / 5.17 s',
+      'a 178.4 m route from off her map (drawn on park 13\'s restart 12, #946): 4.43 s door to door at 1/60 and 1/30; ' +
+      'without the hop the moment she is blocked, 4.63 s at both; without the dash once clear (`DASH_CLEAR_AHEAD`), 4.97 s at both; without both, 4.63 s at both',
   },
 ];
 
