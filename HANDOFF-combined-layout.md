@@ -409,3 +409,8 @@ tree == 26196ac87). NB fix/main-green is an older, unrelated branch, and
   +x into the tower. So it is an engine move() bug that fit-cull's collider
   reordering exposes. Stage-instrumented run: prof/repro-fitcull4.log
   (scratch edit to CharacterBody.ts in fitcull-repro only, never commit).
+  RESULT (repro-fitcull5.log): after that sweep her overlap is 19.94 mm,
+  0.06 mm under sweep()'s guard SWEPT_INTO = 2*SKIN, while check:exits calls
+  > 1.1 skin inside (INSIDE = r - 2 SKIN, clear capsule + 0.9 SKIN).
+  5e48d2e68: SWEPT_INTO = SKIN. Repro on fit-cull + fix: inside on 0 of 6
+  (control: 1 of 6, 22 frames). test/collision + arcadeRoom vitest green, tsc 0.
