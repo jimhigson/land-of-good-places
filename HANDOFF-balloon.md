@@ -16,4 +16,12 @@ and left with the Skyride's camera glide (`core/rideGlide.ts`).
   before flowers/NPCs), like the welcome sign — no re-solve. Separate commit.
 
 ## State
-- (update as I go)
+- Commits: model (3e0fc6c29); ride module flight/obstacles/BalloonRide
+  (ddff59d24); **placement = f2d9148ca** (site.ts, placement.ts, World wiring);
+  Game glide + /balloon (a8c5b72ea); diag + flat-ok + check:exits entry.
+- Placement is a runtime search over the built park (no park file touched),
+  so it ships without the re-solve; on a re-solved park it just re-chooses.
+- Instrument: `scripts/diag-balloon.mts` (LGP_SEED=n) — deck, clearance with a
+  tree control, Skyride rail gap, whole ride + let-go end to end.
+- Next: tsc green, diag on seed 0, vite build + preview :5875 + screenshots,
+  check:exits, PR.
