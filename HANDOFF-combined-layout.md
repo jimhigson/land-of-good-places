@@ -200,3 +200,44 @@ all 16 parks re-solved once, CI green. Do not merge it; the Overseer does.
   10 12 14 unchanged and installed 2 r11, 5 r20, 11 r6, 13 r12, 15 r0 (proven,
   control seeing). Draft PR #946 opened. Next: CI reds at root, then report
   PR number, head, preview URL (newest "Deploy PR preview" comment, curl 200).
+
+## CI phase (Overseer: fix each red at root, one check at a time under check.lock
+## with nice, push after each, one line with the head sha when all green)
+
+Scratch: `/private/tmp/claude-501/s/721454580087/scratchpad/combined/ci/`
+(`run-checks.sh <script>...` runs package scripts under check.lock, logs
+`<name>.log` + `summary.log`). Control worktree at the green #944 head:
+`.claude/worktrees/combined-control-paths` (detached, remove at the end).
+
+Fixed and pushed:
+- shard 1 check:npc-hop: harness found no open ground at exactly 40 m on 5 r20;
+  openSpot searches +-5 m (6549ce9ff; slow-walk mutation still red).
+- shard 3 check:park-map: the unclamped-view precondition now covers the focal
+  probe's 0.9x zoom-out (7999d8620; --mutate=focal still red).
+- Every seed builds: baseline re-taken, seed 0 decision zero 0 -> 1 (e34430315).
+- shard 12 check:static-freeze: floor 300 -> 140; 180 frozen because booths
+  went (376 on #944, 315 #933, 337 #930) (31afdb2c5). Rest of shard 12's
+  served chain green locally.
+
+Open reds (run 50449524697 / 50450834793):
+- shard 19 check:tap-dash: ALL FIVE pins dead (seed 0/9/13 parks differ from
+  where they were found: seed 0 is r7 here, r4 on #944; 0, 9x2, 13 no longer
+  route; 5's routes but 3.98/4.00 s under every variant). Probe
+  `combined/tapdash/probe.mts` (copy of the check's child; variants by
+  monkeypatch: hop out = player.blocked false, clear-dash out = clearAhead
+  false — the same as #901's source edits reversed). Scans: `tapdash/scan/`.
+  ARRIVE_BY is 4.5 s now (#921). Chain after tap-dash (look-around ..
+  served-tap-open-ground-4) not yet run.
+- shard 20 check:collider-fit: spooky house roof/walls/windows (from #930's own
+  CI), ball pit wall, bush, hotel tower side, castle tower top 11.6 m (seed 9:
+  top paired to a face with lean 88 deg — mispaired), fairy light pole, train
+  engine, sky cruiser pylon place/top (cruiser: tell Overseer). Chain after
+  (boundary-wall .. speech-bubbles:wide) not yet run.
+- shard 7 check:layout-rung: forced-refusal solve (LGP_LAYOUT_REFUSE=hotel:40)
+  child exit 1, budget 'pieces'.
+- shard 13 check:no-midwalk-links: 10 shader programs linked after the park is
+  on screen, first a ShaderMaterial mesh at (33,-14) seed 5.
+- shard 11 check:cull-audit: rail race 10 draws > 9; sky cruiser 226896 tris >
+  203430; slide 214426 > 170562.
+- Walk reach: seed 5 station at (44.6,-21.0) refused climbs onto the reptile
+  house near (55.95,-9.68).
