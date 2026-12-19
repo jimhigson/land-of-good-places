@@ -182,3 +182,10 @@ all 16 parks re-solved once, CI green. Do not merge it; the Overseer does.
   `restart` for 15->0, 11->6, and 2/13/5 -> theirs; then
   `LGP_LANES=4 LGP_PARK_TIMEOUT_MS=2700000 pnpm run build:parks -- --recorded-only`
   (validates the 11 under the new source, re-solves the 5 at their recorded restart).
+- 03:45 seed 2 r8 broke again, further on: 'desire-10' — a desire line's two
+  junctions snapped to one spot (< COINCIDENT 5 cm, > the old 1e-6 guard).
+  Fixed on fix/combined-screen-collapse f0651621b: layDesireStreet refuses ends
+  drawnCurveOf calls one point; chooseConnector refuses a candidate that draws
+  nothing before drawing it. Proof `combined/collapse/desire.mts` (WT=, LGP_SEED=4):
+  before THREW, chooseConnector guard alone laid a 4-point loop, both -> null.
+  To merge when seed 5's r13/r14 give verdicts, then restart blocks with 2:8.
