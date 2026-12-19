@@ -2493,6 +2493,67 @@ for (const floor of CASTLE_FLOORS) {
   rideLift(`the castle lift from ${floor.name}`, visit, world.building.liftPanel, world.building.openArea(floor)[0]!, 'button');
 }
 
+// Each ride's lift (Jim, 19 Dec 2026: "rides will need a lift up where they
+// have stairs to get in"): both stops in the park, so she is stood at each
+// door as it stands (on the ground, on the deck), rides it to the other, and
+// is judged where it puts her — and let go half way up, where it steps her
+// out at the nearer door. The control first: the shaft's middle is inside a
+// solid (the instrument can see one), and both doors' stand spots are not.
+{
+  const garden = SPACES.find((candidate) => candidate.space === SPACE_GARDEN)!;
+  const lifts = world.rideLifts.all;
+  if (lifts.length === 0) notes.push('ride lifts: none in this park — nothing ridden');
+  for (const lift of lifts) {
+    const what = lift.site.what;
+    const middle = lift.root.localToWorld(new Vector3(0, 0.05, 0));
+    if (!insideAnything(world.physics, middle)) fail(`${what}: her body in the middle of the shaft, at (${f2(middle.x)}, ${f2(middle.y)}, ${f2(middle.z)}), is inside nothing — the shaft is not solid`);
+    for (const index of [0, 1] as const) {
+      const stand = lift.standAt(index);
+      if (insideAnything(world.physics, stand)) {
+        fail(`${what}: her body at its ${index === 0 ? 'bottom' : 'top'} door's stand spot (${f2(stand.x)}, ${f2(stand.y)}, ${f2(stand.z)}) is inside something: ${around(world.physics, stand, 0.05, bodyOf(player))}`);
+      }
+    }
+    const ride = (from: 0 | 1, how: 'button' | 'letGo'): void => {
+      const label = `${what}, from its ${from === 0 ? 'bottom' : 'top'}${how === 'letGo' ? ', let go half way' : ''}`;
+      settle();
+      garden.enter();
+      tick(0.2);
+      const at = lift.standAt(from);
+      player.teleportTo(at.x, at.y, at.z, lift.facingOutAt(from) + Math.PI);
+      tick(0.3);
+      lift.call();
+      for (let t = 0; t < 5 && !player.riding; t += 0.1) tick(0.1);
+      if (!player.riding) {
+        fail(`${label}: the lift would not take her (${JSON.stringify(lift.panelState())}; at its doors ${lift.isAtDoors(from, player.position.x, player.position.y, player.position.z)})`);
+        return;
+      }
+      const holding = player.rideHolder?.holding ?? '?';
+      const startedAt = player.putDowns;
+      tick(0.6);
+      lift.go(1 - from);
+      if (how === 'letGo') {
+        tick(0.35 + lift.rise / 2 / 2.5);
+        player.letGo();
+      } else {
+        for (let t = 0; t < 10 && player.riding; t += 0.1) tick(0.1);
+      }
+      if (player.riding) {
+        fail(`${label}: the lift never let her off`);
+        return;
+      }
+      if (how === 'button') {
+        const there = lift.standAt(1 - from);
+        const off = player.position.distanceTo(there);
+        if (off > 0.5) fail(`${label}: stepped out ${f2(off)} m from its ${from === 0 ? 'top' : 'bottom'} door's stand spot (${f2(there.x)}, ${f2(there.y)}, ${f2(there.z)}), at (${f2(player.position.x)}, ${f2(player.position.y)}, ${f2(player.position.z)})`);
+      }
+      judge(label, startedAt, holding, how === 'button' ? 'a floor button' : 'Player.letGo', 0);
+    };
+    ride(0, 'button');
+    ride(1, 'button');
+    ride(0, 'letGo');
+  }
+}
+
 if (process.env['EXITS_STOP_AFTER'] === 'lifts') {
   for (const note of notes.filter((n) => /lift/.test(n))) console.error(`  note: ${note}`);
   for (const problem of problems) console.error(`  ✗ ${problem}`);
