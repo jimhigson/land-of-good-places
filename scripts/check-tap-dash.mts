@@ -164,8 +164,13 @@ const SEEDS = [5, 0, 9, 13];
  * park, the longest 42-114 scanned, gave one to three that bite under all
  * three at both frame steps. One pin a park, the widest margins. Scanned by a copy of this check's child
  * with each fix taken out at runtime (`player.blocked` reading false,
- * `clearAhead` answering false — the same as reversing #901's two edits), and
- * proved in this check by those source edits.
+ * `clearAhead` answering false), and proved in this check by reversing
+ * #901's two edits in the source — which is not quite the same thing: the
+ * runtime hop-out held seed 0's start for 44.7 s and cost seed 9's route
+ * 0.2 s, and the source edit does neither. Every number in a `why` is the
+ * source edit's. Under it, with the hop out, parks 0, 5 and 13 go red
+ * (4.60-4.67 s) and park 9 stays green (4.33 s); with the clear-dash out, and
+ * with both out, all four go red (4.60-5.07 s).
  */
 const PINNED_JOURNEYS: readonly { readonly seed: number; readonly from: { x: number; z: number }; readonly to: { x: number; z: number }; readonly why: string }[] = [
   {
@@ -174,8 +179,7 @@ const PINNED_JOURNEYS: readonly { readonly seed: number; readonly from: { x: num
     to: { x: 61.91737737685287, z: 47.264840900534054 },
     why:
       'a 231.8 m route from off her map (drawn on park 0\'s restart 7, #946): 4.38 s door to door at 1/60 and 4.40 s at 1/30; ' +
-      'without the hop the moment she is blocked she is held at the start, 44.7 s / 52.5 s; without the dash once clear (`DASH_CLEAR_AHEAD`), 4.92 s / 4.60 s; ' +
-      'without both, 44.7 s / 52.5 s',
+      'without the hop the moment she is blocked, 4.57 s / 4.60 s; without the dash once clear (`DASH_CLEAR_AHEAD`), 4.92 s / 4.60 s; without both, 4.60 s / 4.60 s',
   },
   {
     seed: 5,
@@ -183,7 +187,7 @@ const PINNED_JOURNEYS: readonly { readonly seed: number; readonly from: { x: num
     to: { x: -81.96199441140271, z: -36.54247105790219 },
     why:
       'a 252.6 m route from off her map (drawn on park 5\'s restart 20, #946): 4.35 s door to door at 1/60 and 4.37 s at 1/30; ' +
-      'without the hop the moment she is blocked, 4.57 s / 4.60 s; without the dash once clear (`DASH_CLEAR_AHEAD`), 4.87 s / 4.90 s; without both, 4.57 s / 4.60 s',
+      'without the hop the moment she is blocked, 4.53 s / 4.60 s; without the dash once clear (`DASH_CLEAR_AHEAD`), 4.87 s / 4.90 s; without both, 4.57 s at both',
   },
   {
     seed: 9,
@@ -191,7 +195,8 @@ const PINNED_JOURNEYS: readonly { readonly seed: number; readonly from: { x: num
     to: { x: 85.86949043066252, z: 28.842472769381118 },
     why:
       'a 162.8 m route from off her map (drawn on park 9\'s restart 2, #946): 4.33 s door to door at 1/60 and 1/30; ' +
-      'without the hop the moment she is blocked, 4.53 s at both; without the dash once clear (`DASH_CLEAR_AHEAD`), 4.60 s at both; without both, 4.53 s at both',
+      'without the dash once clear (`DASH_CLEAR_AHEAD`), 4.60 s at both; without both, 4.60 s at both; ' +
+      'NOT the hop: with only the hop out it still arrives in 4.33 s — the hop is pinned on parks 0, 5 and 13',
   },
   {
     seed: 13,
@@ -199,7 +204,7 @@ const PINNED_JOURNEYS: readonly { readonly seed: number; readonly from: { x: num
     to: { x: 73.42252064055107, z: 45.234256023616005 },
     why:
       'a 178.4 m route from off her map (drawn on park 13\'s restart 12, #946): 4.43 s door to door at 1/60 and 1/30; ' +
-      'without the hop the moment she is blocked, 4.63 s at both; without the dash once clear (`DASH_CLEAR_AHEAD`), 4.97 s at both; without both, 4.63 s at both',
+      'without the hop the moment she is blocked, 4.67 s at both; without the dash once clear (`DASH_CLEAR_AHEAD`), 4.97 s at both; without both, 5.05 s / 5.07 s',
   },
 ];
 
