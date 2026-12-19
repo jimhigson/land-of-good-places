@@ -1941,6 +1941,35 @@ kbd {
   box-shadow: 0 0.125rem 0 rgba(74, 58, 82, 0.18);
 }
 
+/* How many she has found, as a badge on the book's corner: just the number
+   (Jim, 19 December 2026: *"Show it as just a number, no denominator."*).
+   On the corner rather than beside the icon, so the button stays its 3rem
+   round target; at the minimum text size, like every other word on screen. */
+.pill--dex {
+  position: relative;
+}
+
+.pill-count {
+  position: absolute;
+  top: -0.375rem;
+  right: -0.375rem;
+  min-width: 1.5rem;
+  height: 1.5rem;
+  padding: 0 0.3125rem;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 0.125rem solid #fff;
+  border-radius: 999px;
+  background: var(--lgp-pink-deep);
+  color: #fff;
+  font-size: var(--lgp-text-min);
+  font-weight: 800;
+  line-height: 1;
+  box-shadow: 0 0.125rem 0 rgba(74, 58, 82, 0.18);
+}
+
 .cutodex {
   position: absolute;
   inset: 0;

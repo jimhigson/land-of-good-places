@@ -90,7 +90,8 @@ interface Rider {
 // than her body and one of theirs from it, and a body from the lane. The exit
 // platform is its mirror (x < 0): out of the car at its edge, and across it to
 // the gate.
-const BOARD_X = STATION_PLATFORM_INNER_X + 0.6;
+/** A platform's edge beside the car, where a rider hops in or out from — hers too (`Coaster`'s moves). */
+export const BOARD_X = STATION_PLATFORM_INNER_X + 0.6;
 const LANE_X = 2.6;
 const WAIT_X = STATION_PLATFORM_OUTER_X - 0.6;
 const WAIT_SPOTS: readonly Local[] = [
@@ -106,9 +107,9 @@ const UP_THE_STAIRS: readonly Local[] = STATION_WAY_UP.slice(1, -1).map(({ x, z 
 /** Through the gate and down the exit stairs, and a step off their bottom tread: where the ride hands her back. */
 const DOWN_THE_STAIRS: readonly Local[] = STATION_WAY_OUT.map(({ x, z }) => ({ x, z }));
 const WALK_SPEED = 1.5;
-const HOP_SECONDS = 0.7;
+export const HOP_SECONDS = 0.7;
 /** A hop over the deck's rail into the car, and out — a cartoon one: the rail is closed on the track side. */
-const HOP_LIFT = 1.2;
+export const HOP_LIFT = 1.2;
 /** How far along the deck from beside her seat she will hop in or out from, when beside it is taken. */
 const ALONG_THE_DECK = 1.2;
 /** Held up this long on the stairs by her, a child goes back to where she started and lets her by. */

@@ -24,6 +24,7 @@ import type { PathEdge, PathNode, RouteDefinition } from '../paths';
 import {
   STATION_DOOR,
   STATION_ENTRY_SPOT,
+  STATION_WAY_OUT,
   STATION_FOOT,
   STATION_STAIRS_TOP,
   nearTheGate,
@@ -35,7 +36,7 @@ import {
   type StationSide,
 } from './cruiserStation';
 import { pavedWalk, STATION_APPROACH_WIDTH, walkLegs, type WalkPoint } from './stationWalks';
-import { CruiserRiders } from './cruiserRiders';
+import { BOARD_X, CruiserRiders, HOP_LIFT, HOP_SECONDS } from './cruiserRiders';
 import { setCruiserService } from './cruiserService';
 import type { NpcCharacter } from '../../entities/npc/NpcCharacter';
 import { stationRoute, stationWorld } from './stationWorld';
@@ -64,6 +65,7 @@ import { POST_FOOT_RADIUS, POST_TOP_RADIUS } from '../railRace/trestleGeometry';
 import type { PlannedCoaster } from './plan';
 import { RideCamera } from '../../core/RideCamera';
 import { toonMaterial } from '../../art/style/materials';
+import { angleDelta, clamp01, lerp, smoothstep } from '../../core/mathUtils';
 import { PALETTE } from '../../core/palette';
 import { placeOnSphere, terrainHeight } from '../terrain';
 import { KID_HEIGHT } from '../../art/models/kidHeight';
@@ -209,6 +211,30 @@ const ON_THE_DECK_BELOW = 0.4;
  * (`Coaster.interactZones`). Half the platform's diagonal is 3.97 m.
  */
 const OFFER_REACH = 4.2;
+/**
+ * **Getting in and out, seen** — Jim, 19 Dec 2026: *"zoom into the player when
+ * getting on to smoothly show them getting on the ride and them transition via
+ * camera movement to first person. When getting off, the camera zooms in on
+ * the player again and they auto-walk off the stairs to the bottom"*.
+ *
+ * Getting in, she walks from where she chose the car to the deck's edge beside
+ * her seat at this pace, metres a second — her own walk, not the crowd's
+ * dawdle — and hops in as the crowd's children do (`cruiserRiders.ts`'s hop).
+ */
+const STEP_TO_THE_CAR_SPEED = 3.2;
+/** …taking at most this long over it, seconds, however far along the deck she chose the car from. */
+const STEP_TO_THE_CAR_LONGEST = 1;
+/**
+ * **How long the view takes from close on her, sat in, into her eyes**,
+ * seconds (`Game`'s glide) — and so how long her car waits for it after she
+ * is in. Part of the getting-in, so its one owner is here with the rest.
+ */
+export const INTO_HER_EYES_SECONDS = 0.9;
+/** Home, how long she sits on while the view draws back out of her eyes, seconds, before she hops out. */
+const SIT_ON_SECONDS = 0.3;
+/** Getting out, how far onto the exit platform from its edge she lands, metres: her body clear of its track-side rail (`STATION_DOOR`'s note). */
+const LAND_IN_FROM_THE_EDGE = 0.85;
+
 /** How near the car a tap must land to pick it, metres — about its length. */
 const OFFER_PICK_RADIUS = 2.4;
 /**
@@ -246,6 +272,32 @@ export interface Car {
   /** When each seat was claimed (`dwell`), for {@link BOARD_TIMEOUT}. */
   readonly claimedAt: number[];
 }
+/**
+ * **Her getting into her car, or out of it**, carried by the ride: `'in'`,
+ * from where she chose it, a walk to the edge beside her seat (`walk`
+ * seconds) and a hop in; `'out'`, home, a moment sat on and a hop out onto
+ * the exit platform. `from`, `edge` and `to` are her feet at each.
+ */
+interface HerMove {
+  readonly kind: 'in' | 'out';
+  readonly car: Car;
+  t: number;
+  walk: number;
+  readonly from: Vector3;
+  readonly edge: Vector3;
+  readonly to: Vector3;
+}
+
+/**
+ * **How far through getting in she is, for the camera** (`Game`): `climb`, her
+ * walk to the car and hop in (0 to 1) — the park camera comes in close on her
+ * over it — and `intoEyes`, after it, the view's move into her eyes.
+ */
+export interface BoardingShot {
+  climb: number;
+  intoEyes: number;
+}
+
 const GRAVITY = 6.5; // gentler than earth; a cosy park has cosy physics
 // The eye within the seat. Written as the difference so that the two numbers
 // `cart.ts` publishes — where the seat is and where the eye ends up — cannot
@@ -293,7 +345,26 @@ export class Coaster implements GameSystem {
   private readonly drawn: RailSampler;
 
   rideView: RideCamera | null = null;
-  onRideChange: ((riding: boolean) => void) | null = null;
+  /**
+   * She is in a car (`true`, as she starts to get in), or out of it: `home`
+   * when the car brought her back and she is getting out at the station, seen
+   * close (`Game` glides the view out of her eyes); not when she is let go.
+   */
+  onRideChange: ((riding: boolean, home: boolean) => void) | null = null;
+  /**
+   * **Out of her car, home, and on her feet on the exit platform**: `Game`
+   * walks her `way` — through the gate and down the stairs to the ground at
+   * their foot — and then gives her the controls. `null` when she was let go
+   * there instead.
+   */
+  onOut: ((way: readonly Vector3[] | null) => void) | null = null;
+  /** Her getting in or out, while she is ({@link HerMove}). */
+  private move: HerMove | null = null;
+  private readonly moveFrom = new Vector3();
+  private readonly moveEdge = new Vector3();
+  private readonly moveTo = new Vector3();
+  private readonly wayOut = STATION_WAY_OUT.map(() => new Vector3());
+  private readonly boardingNow: BoardingShot = { climb: 0, intoEyes: 0 };
   /** The cars on the loop ({@link CAR_COUNT}), all built by `buildCar`. */
   private readonly cars: Car[] = [];
   /** The car she is in, or null. */
@@ -804,30 +875,46 @@ export class Coaster implements GameSystem {
     return this.stationPose ? { x: this.stationPose.x, z: this.stationPose.z } : null;
   }
 
-  /** Put her down on the deck by the cart's door, facing the stairs — she walks down them herself. */
-  private offOnTheDeck(): void {
+  /**
+   * Put her down on the exit platform, facing the stairs: by the cart's door,
+   * or where she `landed` hopping out ({@link landHer}). The one put-down off
+   * a station's car, so `check:exits`' let-go drives it for both.
+   */
+  private offOnTheDeck(landed?: Vector3): void {
     if (!this.player) return;
     const door = this.door(this.doorAt);
     if (!door) return;
-    this.player.endRide({ x: door.at.x, y: door.at.y, z: door.at.z, facing: door.facing });
+    const at = landed ?? door.at;
+    this.player.endRide({ x: at.x, y: at.y, z: at.z, facing: door.facing });
+  }
+
+  /**
+   * **Her way off the ride, as drawn** ({@link onOut}): the crowd's way down
+   * (`STATION_WAY_OUT`) — from just inside the exit's gate, through it, down
+   * its stairs, and a step off their bottom tread onto the ground.
+   */
+  private wayDown(): readonly Vector3[] {
+    STATION_WAY_OUT.forEach((point, i) => this.stationFloor(point.x, point.z, this.wayOut[i]!));
+    return this.wayOut;
   }
 
   /**
    * **The `/sky-cruiser` deep link, and `check:exits`** (`World.boardStallRide`):
    * an ask to ride made from anywhere, as if she had pressed "Ride Skyride".
-   * Seated now if a car standing in the station has room; else stood on the
-   * entry platform, and the next car in is hers ({@link boardWhenIn}). Walking
+   * Stood on the entry platform, so she is seen getting in from it; in now if
+   * a car standing in the station has room, else the next car in is hers
+   * ({@link boardWhenIn}). Walking
    * up onto the platform asks nothing (Jim, 18 Dec 2026): there she chooses
    * the car herself ({@link interactZones}).
    */
   requestBoard(): boolean {
-    if (this.riding || !this.player) return false;
-    if (this.tryBoard()) return true;
-    if (!this.stationPose) return false;
-    if (!this.herOnPlatform('entry')) {
+    if (this.riding || this.move || !this.player) return false;
+    if (this.stationPose && !this.herOnPlatform('entry')) {
       const spot = this.entrySpot(this.doorAt);
       if (spot) this.player.teleportTo(spot.at.x, spot.at.y, spot.at.z, spot.facing);
     }
+    if (this.tryBoard()) return true;
+    if (!this.stationPose) return false;
     this.boardWhenIn = true;
     return true;
   }
@@ -900,7 +987,7 @@ export class Coaster implements GameSystem {
    */
   tryBoard(): boolean {
     if (this.riding) return true;
-    if (!this.player) return false;
+    if (!this.player || this.move) return false;
     const car = this.stationCar();
     if (!car) return false;
     // Every seat empty: not one still being climbed out of, nor promised to a child of the crowd.
@@ -1002,7 +1089,8 @@ export class Coaster implements GameSystem {
     this.riding = true;
     this.rideView?.mountOn(car.eye, this.eyeOffset);
     this.player.beginRide(this.holder);
-    this.onRideChange?.(true);
+    this.startGettingIn(car);
+    this.onRideChange?.(true, false);
     // Arms the phone-tilt look, which takes "forward" from here. iOS grants
     // the sensors only from a gesture: "Ride Skyride" pressed is one; the next
     // car taking her after a deep link is not, and there it may be refused —
@@ -1016,6 +1104,12 @@ export class Coaster implements GameSystem {
    * go mid-lap, her car runs on round, empty, rather than jumping home.
    */
   private letHerOff(): void {
+    // Let go while getting out: down where she was hopping to, and no walk.
+    if (this.move?.kind === 'out') {
+      this.landHer(false);
+      return;
+    }
+    this.move = null;
     const car = this.herCar;
     this.herCar = null;
     if (car) {
@@ -1035,7 +1129,137 @@ export class Coaster implements GameSystem {
       const { exitX: x, exitZ: z } = this.options.plan;
       this.player.endRide({ x, y: terrainHeight(x, z), z, facing: 0 });
     }
-    this.onRideChange?.(false);
+    this.onRideChange?.(false, false);
+  }
+
+  /**
+   * **She starts to get in** ({@link HerMove} `'in'`): from where she stands,
+   * a walk to the deck's edge beside her seat and a hop in. Not with no
+   * station: there she is simply in, as ever.
+   */
+  private startGettingIn(car: Car): void {
+    const player = this.player;
+    if (!player || !this.stationPose) return;
+    const from = this.moveFrom.copy(player.position);
+    const seat = this.seatAt(car, 0, this.moveTo);
+    const edge = this.stationFloor(BOARD_X, this.toStation(seat).z, this.moveEdge);
+    const walk = Math.min(STEP_TO_THE_CAR_LONGEST, Math.hypot(edge.x - from.x, edge.z - from.z) / STEP_TO_THE_CAR_SPEED);
+    this.move = { kind: 'in', car, t: 0, walk, from, edge, to: seat };
+    this.boardingNow.climb = 0;
+    this.boardingNow.intoEyes = 0;
+  }
+
+  /** How far through getting in she is ({@link BoardingShot}), for the camera — null unless she is. */
+  get boardingShot(): Readonly<BoardingShot> | null {
+    return this.move?.kind === 'in' ? this.boardingNow : null;
+  }
+
+  /**
+   * **A frame of her getting in**: walking to the deck's edge beside her
+   * seat, then hopping in over the rail to `seat` as the crowd's children do.
+   * True while it poses her; once she is in, false, and the ride seats her as
+   * ever — her car waiting on while the view reaches her eyes
+   * ({@link INTO_HER_EYES_SECONDS}, {@link mayLeave}).
+   */
+  private stepIn(dt: number, seat: Vector3, car: Car): boolean {
+    const move = this.move;
+    const player = this.player;
+    if (move?.kind !== 'in' || move.car !== car || !player) return false;
+    move.t += dt;
+    const seatedAt = move.walk + HOP_SECONDS;
+    this.boardingNow.climb = clamp01(move.t / seatedAt);
+    this.boardingNow.intoEyes = clamp01((move.t - seatedAt) / INTO_HER_EYES_SECONDS);
+    if (move.t >= seatedAt + INTO_HER_EYES_SECONDS) this.move = null;
+    if (move.t >= seatedAt) {
+      player.ridePosture = 'seated';
+      return false;
+    }
+    player.ridePosture = 'walking';
+    const { from, edge } = move;
+    if (move.t < move.walk) {
+      const u = move.t / move.walk;
+      const across = Math.hypot(edge.x - from.x, edge.z - from.z);
+      player.setScriptedWalk(across / move.walk);
+      // flat-ok: a straight lerp between two of her footfalls on the one deck
+      player.setRidePose(lerp(from.x, edge.x, u), lerp(from.y, edge.y, u), lerp(from.z, edge.z, u), Math.atan2(edge.x - from.x, edge.z - from.z));
+      return true;
+    }
+    player.setScriptedWalk(0);
+    this.hop(edge, seat, (move.t - move.walk) / HOP_SECONDS, car.yaw);
+    return true;
+  }
+
+  /**
+   * **Home, and out she gets, seen** ({@link HerMove} `'out'`): her seat
+   * stays hers, `'off'`, so the car waits, while she sits on a moment as the
+   * view draws back out of her eyes (`Game`); then she hops out onto the exit
+   * platform beside it ({@link stepOut}). With no station, off as ever.
+   */
+  private homeHer(car: Car): void {
+    const player = this.player;
+    if (!this.stationPose || !player || !this.riding) {
+      this.letHerOff();
+      return;
+    }
+    for (let i = 0; i < car.seats.length; i += 1) {
+      if (car.seats[i] === 'her') car.seats[i] = 'off';
+      else if (car.seats[i] === 'companion') car.seats[i] = 'empty';
+    }
+    this.herCar = null;
+    this.riding = false;
+    this.herLeaving = true;
+    const from = this.moveFrom.copy(player.position);
+    const to = this.stationFloor(-(BOARD_X + LAND_IN_FROM_THE_EDGE), this.toStation(from).z, this.moveTo);
+    this.move = { kind: 'out', car, t: 0, walk: 0, from, edge: this.moveEdge.copy(from), to };
+    this.onRideChange?.(false, true);
+  }
+
+  /** A frame of her getting out: sat on for {@link SIT_ON_SECONDS}, then the hop over the rail, and down ({@link landHer}). */
+  private stepOut(dt: number): void {
+    const move = this.move;
+    const player = this.player;
+    if (move?.kind !== 'out' || !player) return;
+    move.t += dt;
+    const u = (move.t - SIT_ON_SECONDS) / HOP_SECONDS;
+    // Sat on, where the ride left her.
+    if (u <= 0) return;
+    player.ridePosture = 'walking';
+    player.setScriptedWalk(0);
+    const door = this.door(this.doorAt);
+    this.hop(move.from, move.to, u, door?.facing ?? player.facing);
+    if (u >= 1) this.landHer(true);
+  }
+
+  /**
+   * **Down on the exit platform where she hopped to**: her seat free, her
+   * feet hers, and `Game` told ({@link onOut}) — with the stairs' foot to walk
+   * her to, unless she was let go mid-hop.
+   */
+  private landHer(walk: boolean): void {
+    const move = this.move;
+    this.move = null;
+    if (!move) return;
+    if (move.car.seats[0] === 'off') move.car.seats[0] = 'empty';
+    this.offOnTheDeck(move.to);
+    this.onOut?.(walk ? this.wayDown() : null);
+  }
+
+  /**
+   * **Her hop over the deck's rail**, a share `u` of the way from `from` to
+   * `to`: the crowd's hop (`cruiserRiders.ts`, its time and lift), turning
+   * from the way she jumps to `facing` as she comes down.
+   */
+  private hop(from: Vector3, to: Vector3, u: number, facing: number): void {
+    const k = clamp01(u);
+    const s = smoothstep(0, 1, k);
+    const across = Math.atan2(to.x - from.x, to.z - from.z);
+    this.player?.setRidePose(
+      lerp(from.x, to.x, s),
+      // flat-ok: a straight lerp between two world points, and her hop's lift over the rail
+      lerp(from.y, to.y, s) + Math.sin(Math.PI * k) * HOP_LIFT,
+      lerp(from.z, to.z, s),
+      across + angleDelta(across, facing) * s,
+    );
   }
 
   /** True while she is in a car. */
@@ -1084,8 +1308,10 @@ export class Coaster implements GameSystem {
       // tub rather than bolt upright in it.
       // flat-ok: local axis, leant by the car's own quaternion
       const down = SEAT_DROP.set(0, 1, 0).applyQuaternion(car.body.quaternion);
-      this.player.setRideFrame(seat.addScaledVector(down, -CART_RIDER_DROP), car.body.quaternion, car.yaw);
+      seat.addScaledVector(down, -CART_RIDER_DROP);
+      if (!this.stepIn(dt, seat, car)) this.player.setRideFrame(seat, car.body.quaternion, car.yaw);
     }
+    this.stepOut(dt);
   }
 
   /**
@@ -1147,6 +1373,8 @@ export class Coaster implements GameSystem {
    */
   private mayLeave(car: Car): boolean {
     if (car === this.offeredCar()) return false;
+    // Hers waits while she gets in and the view reaches her eyes, and while she gets out.
+    if (this.move?.car === car) return false;
     for (let i = 0; i < car.seats.length; i += 1) {
       const seat = car.seats[i];
       if (seat === 'claimed' && car.dwell - car.claimedAt[i]! >= BOARD_TIMEOUT) car.seats[i] = 'empty';
@@ -1198,7 +1426,7 @@ export class Coaster implements GameSystem {
     for (let i = 0; i < car.seats.length; i += 1) if (car.seats[i] === 'aboard') car.seats[i] = 'off';
     if (car === this.herCar) {
       this.placeCar(car);
-      this.letHerOff();
+      this.homeHer(car);
     }
   }
 
