@@ -1127,6 +1127,27 @@ function timeWarp(): void {
   let untouched = true;
   for (const dt of [1 / 120, 1 / 60, 1 / 30, MAX_FRAME_DELTA]) if (still.advance(dt, 1) !== dt) untouched = false;
   check(untouched, 'a frame nobody asked to speed up is handed on exactly as it came, at every frame rate');
+  // A held world (`?clock=`'s drawn frames, an iris) ticks at 0: those frames
+  // are no time at all, and must not teach the typical frame — 300 of them
+  // dragged it towards 0, the next real frame read as a hitch, and the
+  // speed-up crawled (found by check:map-indoors' second case on #967). The
+  // control: the same warp, unheld, winds up the same way on the same frames.
+  const held = new TimeWarp();
+  const unheld = new TimeWarp();
+  held.settleAt(frame);
+  unheld.settleAt(frame);
+  let heldGame = 0;
+  for (let i = 0; i < 300; i += 1) heldGame += held.advance(0, wanted);
+  let heldUp = 0;
+  let unheldUp = 0;
+  for (let i = 0; i < 10; i += 1) {
+    heldUp += held.advance(frame, wanted);
+    unheldUp += unheld.advance(frame, wanted);
+  }
+  check(
+    heldGame === 0 && held.scale > 1 && Math.abs(heldUp - unheldUp) < 1e-12,
+    `300 held frames are no time (${heldGame} s) and change nothing: the next 10 frames are ${heldUp.toFixed(4)} s of game time, as unheld ${unheldUp.toFixed(4)} s`,
+  );
 }
 
 async function parent(): Promise<void> {

@@ -80,12 +80,22 @@ export class TimeWarp {
    * Exactly `realDt` whenever the scale is 1.
    */
   advance(realDt: number, wanted: number): number {
+    const target = wanted > 1 ? wanted : 1;
+    // **A frame in which no time passes** — the world held for an iris or a
+    // lazy room under `?clock=` (`core/checkClock.ts` draws every frame as a
+    // tick of 0) — is not a frame of time: it teaches the typical frame
+    // nothing (dragged to 0 by held frames, the next real frame read as a
+    // hitch and the speed-up crawled) and winds nothing up. An ended journey
+    // still ends here, so what is drawn is never sped up.
+    if (!(realDt > 0)) {
+      if (target < this.scaleValue) this.scaleValue = target;
+      return 0;
+    }
     const typical = this.typicalDt;
     this.typicalDt += (realDt - typical) * 0.1;
     // The part of this frame that may be fast-forwarded: all of an ordinary
     // frame, a typical frame's worth of a hitch.
     const steady = Math.min(realDt, typical * WARP_HITCH_FRAMES);
-    const target = wanted > 1 ? wanted : 1;
     this.scaleValue =
       target <= this.scaleValue ? target : Math.min(target, this.scaleValue * Math.exp(WARP_RISE_PER_SECOND * steady));
     if (this.scaleValue === 1) return realDt;
