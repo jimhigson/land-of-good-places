@@ -327,3 +327,14 @@ Open reds (run 50449524697 / 50450834793):
   swingOnTheBend (L²/8R of the longest car + rail span). Square drops alone:
   Sunny Side c2 still wedged (0.55 m), Bluebell c1/c3 "never on her feet in
   10 s" (drifts ~9 m). Fence run in progress on lane 3.
+- 08:58 solids-line: f7904074a commits only the square-off-the-line slot
+  drops. The fence nudge (swingOnTheBend in fence.ts) is REVERTED: Jim's 5
+  Dec squeeze-trap ruling puts train/fence traps in the engine, and it did
+  not land her anyway. Remaining red, reported to the Overseer with options
+  (engine: an airborne body resting on a solid slides off; train: a body
+  touching a standing car counts as beside it; or procgen keeps stations off
+  tight bends): at Bluebell Halt (R 14.5) she hangs ~0.4 m up on the
+  carriage for 10 s (one run the train left with her: 35 m), at Sunny Side
+  (R 27.5) she is wedged carriage-to-fence (0.55 m walk). Waiting on his
+  call. Trajectory diagnostic was an env-guarded stderr line in the drop
+  loop (LINE_DIAG), not committed.
