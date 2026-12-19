@@ -205,6 +205,8 @@ interface Cubby {
 export class CuteODex {
   /** The menu's Cute-o-dex pill. `Hud.mountDexPill` puts it where the backpack used to be. */
   readonly pill: HTMLButtonElement;
+  /** The found count on the pill's corner — just the number (Jim, 19 Dec 2026). */
+  private readonly pillCount: HTMLElement;
   private readonly root: HTMLElement;
   private readonly starButton: HTMLButtonElement;
   private readonly pages: HTMLElement;
@@ -260,6 +262,11 @@ export class CuteODex {
     this.pill.className = 'pill pill--icon pill--dex';
     iconLabel(this.pill, 'Open my Cute-o-dex');
     this.pill.innerHTML = '<span class="emoji" aria-hidden="true">📖</span>';
+    // Spoken already by the pill's label, so hidden from a screen reader.
+    this.pillCount = document.createElement('span');
+    this.pillCount.className = 'pill-count';
+    this.pillCount.setAttribute('aria-hidden', 'true');
+    this.pill.append(this.pillCount);
     this.pill.addEventListener('click', () => {
       this.pill.blur();
       this.toggle();
@@ -617,9 +624,11 @@ export class CuteODex {
     const total = entries.length;
     const pictureBooksAllRead = everyPictureBookRead(state);
     const complete = found === total;
-    // Icon-only (Jim, 19 Dec 2026), so the tally lives in its name: spoken,
-    // and the tooltip a mouse gets on hover.
+    // The whole tally in its name: spoken, and the tooltip a mouse gets on
+    // hover. On screen, just how many she has found — Jim, 19 Dec 2026:
+    // *"Show it as just a number, no denominator."*
     iconLabel(this.pill, `Open my Cute-o-dex: ${found} of ${total} found`);
+    this.pillCount.textContent = String(found);
     this.pill.dataset.active = this.open ? 'true' : 'false';
 
     // Neither celebration ever bursts out over an open library book — its last
