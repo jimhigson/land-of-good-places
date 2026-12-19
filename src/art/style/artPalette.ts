@@ -78,6 +78,10 @@ export const ART = {
   helmetRed: 0xe94c42,
   helmetGold: 0xffd166,
 
+  // --- The blue-and-yellow train (Jim, 19 Dec 2026) --------------------------
+  trainBlue: 0x3d82e0,
+  trainYellow: 0xffd23f,
+
   corgiTan: 0xf2a85c,
   corgiTanDark: 0xdb8e45,
   corgiCream: 0xfff3e0,

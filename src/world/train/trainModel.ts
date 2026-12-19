@@ -60,6 +60,63 @@ export const CARRIAGE_COLOURS = [
   PALETTE.markerLilac,
 ] as const;
 
+/** One carriage's paint: its sides, and the strip along their tops. */
+export interface CarriagePaint {
+  readonly body: number;
+  readonly trim: number;
+}
+
+/**
+ * **A train's paint job.** There are two trains on the railway (Jim, 19 Dec
+ * 2026: *"make the trains different colours and one of them should be blue and
+ * yellow"*), built from the one model; only this differs.
+ */
+export interface TrainLivery {
+  /** The engine's boiler, smokebox and cab roof. */
+  readonly body: number;
+  /** Its bands, dome, whistle, funnel rim, bobble and buffer beam. */
+  readonly trim: number;
+  /** Its cab. */
+  readonly cab: number;
+  readonly carriages: readonly CarriagePaint[];
+}
+
+/** Puffing Percy: the red engine, with lemon, mint and lilac carriages. */
+export const RED_LIVERY: TrainLivery = {
+  body: ART.jumperRed,
+  trim: ART.helmetGold,
+  cab: ART.cream,
+  carriages: CARRIAGE_COLOURS.map((body) => ({ body, trim: ART.cream })),
+};
+
+/** The blue-and-yellow train: a blue engine with a yellow cab, and yellow, blue, yellow carriages. */
+export const BLUE_YELLOW_LIVERY: TrainLivery = {
+  body: ART.trainBlue,
+  trim: ART.trainYellow,
+  cab: ART.trainYellow,
+  carriages: [
+    { body: ART.trainYellow, trim: ART.trainBlue },
+    { body: ART.trainBlue, trim: ART.trainYellow },
+    { body: ART.trainYellow, trim: ART.trainBlue },
+  ],
+};
+
+/**
+ * **One material a colour, shared by every train.** Two trains drawn from
+ * separate-but-equal materials cost the same programs but twice the objects;
+ * the static batches (`world/staticBatch.ts`) draw with whichever source
+ * material they were given, so sharing changes nothing about the picture.
+ */
+const materials = new Map<number, Material>();
+function paint(colour: number): Material {
+  let material = materials.get(colour);
+  if (!material) {
+    material = toonMaterial(colour);
+    materials.set(colour, material);
+  }
+  return material;
+}
+
 export interface TrainCar {
   readonly root: Group;
   /** Spun by `ParkTrain` from distance travelled, so they never skate. */
@@ -84,7 +141,7 @@ export interface Locomotive extends TrainCar {
 
 // ---------------------------------------------------------------- locomotive
 
-export function createLocomotive(): Locomotive {
+export function createLocomotive(livery: TrainLivery = RED_LIVERY): Locomotive {
   const root = new Group();
   root.name = 'train-locomotive';
   // A handle on a driven node: it runs the track (the browser's static passes
@@ -92,10 +149,10 @@ export function createLocomotive(): Locomotive {
   // `world/staticBatch.ts`).
   root.userData.drives = true;
 
-  const bodyMaterial = toonMaterial(ART.jumperRed);
-  const trimMaterial = toonMaterial(ART.helmetGold);
-  const darkMaterial = toonMaterial(PALETTE.ink);
-  const creamMaterial = toonMaterial(ART.cream);
+  const bodyMaterial = paint(livery.body);
+  const trimMaterial = paint(livery.trim);
+  const darkMaterial = paint(PALETTE.ink);
+  const creamMaterial = paint(livery.cab);
 
   const wheels: Object3D[] = [];
   const lamps: MeshBasicMaterial[] = [];
@@ -205,7 +262,7 @@ export function createLocomotive(): Locomotive {
 
 // ----------------------------------------------------------------- carriage
 
-export function createCarriage(colour: number, index: number): TrainCar {
+export function createCarriage(colours: CarriagePaint, index: number): TrainCar {
   const root = new Group();
   root.name = `train-carriage-${index}`;
   // A handle on a driven node: it runs the track (the browser's static passes
@@ -213,10 +270,10 @@ export function createCarriage(colour: number, index: number): TrainCar {
   // `world/staticBatch.ts`).
   root.userData.drives = true;
 
-  const bodyMaterial = toonMaterial(colour);
-  const trimMaterial = toonMaterial(ART.cream);
-  const darkMaterial = toonMaterial(PALETTE.ink);
-  const benchMaterial = toonMaterial(PALETTE.wood);
+  const bodyMaterial = paint(colours.body);
+  const trimMaterial = paint(colours.trim);
+  const darkMaterial = paint(PALETTE.ink);
+  const benchMaterial = paint(PALETTE.wood);
 
   const wheels: Object3D[] = [];
   const lamps: MeshBasicMaterial[] = [];
