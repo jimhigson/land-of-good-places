@@ -247,6 +247,13 @@ const STOP_SECONDS = 1.2;
 const TAP_SECONDS = 4.5;
 /** At most this many of a screen's eight taps may land on something that is not ground. */
 const TAPS_ALLOWED_IDLE = 2;
+/**
+ * How far round a tap, CSS pixels each way, must be the park and nothing
+ * drawn over it ({@link tapAt}). Chrome retargets a touch's click onto a
+ * button within a box of at most 32 dip round it (touch adjustment), so half
+ * that would do; 24 is that with room, and still a small finger.
+ */
+const FINGER_PX = 24;
 
 interface Screen {
   readonly name: string;
@@ -881,20 +888,26 @@ async function holdStick(page: Page, x: number, y: number, seconds: number): Pro
  * check then read as "the tap went nowhere the game heard" — a HUD button, not
  * the camera.
  *
- * So the page is asked what a finger at that point would land on
- * (`elementFromPoint`, the same hit test the touch goes through), and if it is
- * not the park's own canvas — the one `PointerControls` takes taps from — the
- * tap slides in towards the middle along the **same line**, a twentieth at a
- * time, to the first point that is. Same direction, as far out as the park can
- * be reached, and said each time it happens. Asked of the DOM rather than kept
- * as a list of rects here, so the next button added to the row is stepped
- * round without anyone remembering this check. If nothing out to a quarter of
- * the way is the park, it taps where it was asked, and the tap's own
- * accounting ("walked her nowhere") says so.
+ * So the page is asked what a finger at that point would land on, and if it
+ * is not the park's own canvas — the one `PointerControls` takes taps from —
+ * the tap slides in towards the middle along the **same line**, a twentieth at
+ * a time, to the first point that is. Same direction, as far out as the park
+ * can be reached, and said each time it happens. Asked of the DOM rather than
+ * kept as a list of rects here, so the next button added to the row is
+ * stepped round without anyone remembering this check. If nothing out to a
+ * quarter of the way is the park, it taps where it was asked, and the tap's
+ * own accounting ("walked her nowhere") says so.
+ *
+ * **A finger, not a point** ({@link FINGER_PX}). The point itself was the
+ * canvas — measured, `elementFromPoint` at (195, 84) on the iPhone said so —
+ * and the tap opened the map all the same: a touch's click is retargeted onto
+ * a button within reach of it (Chrome's touch adjustment, the browser being
+ * kind to fingers), and (195, 84) is a few pixels under the row. So every
+ * point of a square a finger wide round the tap must be the park.
  */
 async function tapAt(page: Page, screen: Screen, ndcX: number, ndcY: number): Promise<void> {
   const reach = await page.evaluate(
-    ({ ndcX, ndcY, width, height }) => {
+    ({ ndcX, ndcY, width, height, finger }) => {
       const canvas = (window as any).game.engine.canvas as HTMLCanvasElement;
       const at = (scale: number) => ({ x: ((ndcX * scale + 1) / 2) * width, y: ((1 - ndcY * scale) / 2) * height });
       const named = (element: Element | null): string => {
@@ -903,21 +916,31 @@ async function tapAt(page: Page, screen: Screen, ndcX: number, ndcY: number): Pr
         const classes = (element.getAttribute('class') ?? '').trim().split(/\s+/).filter(Boolean).join('.');
         return `<${element.tagName.toLowerCase()}${classes ? `.${classes}` : ''}>${label ? ` "${label}"` : ''}`;
       };
+      // The first thing under a finger at (x, y) that is not the park, or null.
+      const notThePark = (x: number, y: number): Element | null => {
+        for (let dy = -finger; dy <= finger; dy += finger / 2) {
+          for (let dx = -finger; dx <= finger; dx += finger / 2) {
+            const element = document.elementFromPoint(x + dx, y + dy);
+            if (element !== canvas) return element;
+          }
+        }
+        return null;
+      };
       const first = at(1);
-      const over = document.elementFromPoint(first.x, first.y);
-      if (over === canvas) return { ...first, scale: 1, over: null };
+      const over = notThePark(first.x, first.y);
+      if (over === null) return { ...first, scale: 1, over: null };
       for (let step = 1; step <= 15; step += 1) {
         const scale = 1 - step * 0.05;
         const point = at(scale);
-        if (document.elementFromPoint(point.x, point.y) === canvas) return { ...point, scale, over: named(over) };
+        if (notThePark(point.x, point.y) === null) return { ...point, scale, over: named(over) };
       }
       return { ...first, scale: 1, over: named(over) };
     },
-    { ndcX, ndcY, width: screen.width, height: screen.height },
+    { ndcX, ndcY, width: screen.width, height: screen.height, finger: FINGER_PX },
   );
   if (reach.over) {
     note(
-      `check:camera-framing: ${screen.name}: a tap at (${ndcX.toFixed(2)}, ${ndcY.toFixed(2)}) would land on ${reach.over}, not the park — ` +
+      `check:camera-framing: ${screen.name}: a tap at (${ndcX.toFixed(2)}, ${ndcY.toFixed(2)}) would be within a finger of ${reach.over}, not only the park — ` +
         (reach.scale < 1
           ? `tapped at ${reach.scale.toFixed(2)} of the way out along the same line instead`
           : 'nothing on that line out to a quarter of the way is the park, so it was tapped there anyway'),
