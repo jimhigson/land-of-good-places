@@ -365,8 +365,8 @@ export class MiniGameStalls implements GameSystem {
     });
   }
 
-  update({ elapsed }: FrameContext): void {
-    for (const prop of this.props) prop.update(elapsed);
+  update({ elapsed, dt }: FrameContext): void {
+    for (const prop of this.props) prop.update(elapsed, dt);
     if (this.player) this.checkDoors(this.player);
   }
 
@@ -413,7 +413,13 @@ export class MiniGameStalls implements GameSystem {
  */
 interface BoothProp {
   readonly root: Group;
-  update(elapsed: number): void;
+  /**
+   * `elapsed` for idle animation that keeps breathing behind the pause screen
+   * (a flag's flutter); `dt` for anything that should hold still when the
+   * park's clock stops (`/view?timeOfDay=`, the pause menu): the spooky
+   * house's ghosts.
+   */
+  update(elapsed: number, dt: number): void;
   dispose(): void;
   /** Makes this booth's solids from its drawn meshes (#891), owned by `'booth'`. */
   addSolids(physics: Physics): Solid[];
@@ -442,7 +448,7 @@ function boothPropFor(definition: StallDefinition): BoothProp {
     const house = model.createSpookyHouseExterior();
     return {
       root: house.root,
-      update: () => {},
+      update: (_elapsed, dt) => house.update(dt),
       dispose: () => house.dispose(),
       addSolids: (physics) =>
         physics.ownedBy('booth', () => house.solids.map((part) => physics.solid(part.meshes, part.shape, part.what))),

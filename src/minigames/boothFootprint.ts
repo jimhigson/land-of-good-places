@@ -75,7 +75,8 @@ export const MINI_GAME_BOOTH_BOX: BoothBox = {
  * The Spooky House (`art/models/spookyHouse.ts`), a whole house since Jim's
  * 16 Dec 2026 ask: its walls, and the claims round them as thick as the house
  * reaches out of its walls at child height (door boards, sills, plinth). The
- * eaves, the door's hood and the ghost reach further, over her head.
+ * eaves and the door's hood reach further, over her head, and the ghosts fly
+ * round further out still.
  */
 export const SPOOKY_HOUSE_BOOTH_BOX: BoothBox = {
   halfWidth: SPOOKY_HOUSE_HALF_WIDTH,
