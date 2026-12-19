@@ -1,4 +1,7 @@
-import { Box3, Color as ThreeColor, Group, InstancedMesh, Matrix4, Sphere, Vector3, type BufferGeometry, type Color, type Material } from 'three';
+import { Box3, Color as ThreeColor, Group, InstancedMesh, Matrix4, Sphere, Vector3, type BufferGeometry, type Color, type Material, type Object3D } from 'three';
+
+/** Every {@link TiledInstances} by its group: {@link TiledInstances.of}. */
+const byGroup = new WeakMap<Object3D, TiledInstances>();
 
 /**
  * **Instanced meshes three.js can actually cull** (120 fps plan, step 10;
@@ -287,6 +290,7 @@ export class TiledInstances {
       this.group.add(mesh);
     }
     this.tiles = tiles;
+    byGroup.set(this.group, this);
     this.matrixDirty = tiles.map(() => false);
     this.colorDirty = tiles.map(() => false);
   }
@@ -323,6 +327,16 @@ export class TiledInstances {
     });
     source.dispose();
     return tiled;
+  }
+
+  /**
+   * The tiled instances whose {@link group} this is, for a reader that finds
+   * the group in the scene by name and wants the instances in the order they
+   * were built (`check:tie-frame`, the procgen invariants on the Rail Race's
+   * sleepers). `undefined` for anything else.
+   */
+  static of(group: Object3D | undefined): TiledInstances | undefined {
+    return group ? byGroup.get(group) : undefined;
   }
 
   /** The tile mesh and row that hold the caller's instance `index`. Safe to cache. */

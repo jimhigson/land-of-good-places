@@ -15,11 +15,15 @@
  *   on the floor below), never still held up in the air.
  * - **Held up in a slot narrower than her**: a standing carriage's 1.11 m
  *   side and the railway fence's knee-high rail (0.67 m, 0.09 m wide, posts
- *   every 2.4 m) 1.135 m beyond it — dropped in against the side she comes to
+ *   every 2.4 m) 1.135 m beyond it — dropped in against the side she came to
  *   rest on the rail's inner edge 0.43 m up. She must walk out over the rail
- *   in 2 s. Along the slot is reported, not asked: dropped 0.75 m out, the
- *   controller's own sweep refuses a walk along it from the same rest (0.00
- *   m, where dropped 0.63 m out she walks 15 m) — her way out is over the rail.
+ *   in 2 s. Since 19 Dec a narrow rail's edge is never somewhere she rests
+ *   (`CharacterBody.leavePerch`): she is put down on the ground beyond the
+ *   rail, and walks on from there. Along the slot is reported, not asked.
+ *   This lab walks her at full speed every frame; the real `Player`, held up,
+ *   starts each frame's walk from nothing (0.013 m a frame), and in the park
+ *   on seed 5's bends no walk took her out of the rest at all — see
+ *   check:solids-line's slot drops.
  *
  * **Control**: stood on the floor of a well 1.6 m across with 3 m walls, she
  * must NOT walk or jump out — the instrument can say "stuck".

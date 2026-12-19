@@ -1,5 +1,8 @@
+import { NPC_RADIUS } from '../../../core/constants';
+import { BALL_PIT_REACH } from '../../../world/building/ballPitSize';
 import type { CharacterIntent, DriverContext } from '../driver';
 import type { ActivityHost } from './activity';
+import { crowdBallPitNow } from './crowdBallPit';
 
 /**
  * Walking somewhere that is not on the waypoint graph — with the safety rails
@@ -98,11 +101,16 @@ export class Errand {
 
     if (this.limits.unstick) this.updateUnstick(host, context);
 
-    const scale = host.pace / distance;
-    // Perpendicular in the ground plane, which for a heading (dx, dz) is
-    // (dz, -dx) — no need to normalise, the scale is shared.
-    intent.moveX = (dx + dz * this.sidestep * SIDESTEP_WEIGHT) * scale;
-    intent.moveZ = (dz - dx * this.sidestep * SIDESTEP_WEIGHT) * scale;
+    // Round the ball pit when straight would cross it: the heading is then
+    // the unit vector {@link roundTheBallPit} wrote, at the same pace.
+    const round = !this.limits.throughBallPit && roundTheBallPit(context.position.x, context.position.z, targetX, targetZ);
+    const hx = round ? _heading.x : dx;
+    const hz = round ? _heading.z : dz;
+    const scale = round ? host.pace : host.pace / distance;
+    // Perpendicular in the ground plane, which for a heading (hx, hz) is
+    // (hz, -hx) — no need to normalise, the scale is shared.
+    intent.moveX = (hx + hz * this.sidestep * SIDESTEP_WEIGHT) * scale;
+    intent.moveZ = (hz - hx * this.sidestep * SIDESTEP_WEIGHT) * scale;
     return 'walking';
   }
 
@@ -145,6 +153,11 @@ export interface ErrandLimits {
   readonly abandonRadius: number;
   /** Sidestep when wedged. Wanted by any walk long enough to meet scenery. */
   readonly unstick: boolean;
+  /**
+   * Whether this walk may cross the ball pit. Only the pit's own play may
+   * (`ballPitPlay.ts`); every other walk goes round it ({@link roundTheBallPit}).
+   */
+  readonly throughBallPit: boolean;
 }
 
 /** A walk that is never given up on. Only correct if something else can end it. */
@@ -186,3 +199,68 @@ const STUCK_DISTANCE = 0.8;
 
 /** How hard a sidestep leans off the direct heading. */
 const SIDESTEP_WEIGHT = 0.9;
+
+/**
+ * **How far a walk keeps from the ball pit's middle**: the pit's reach (its
+ * rim), and a child's width past it.
+ */
+const KEEP_OFF_BALL_PIT = BALL_PIT_REACH + NPC_RADIUS;
+
+const _heading = { x: 0, z: 0 };
+
+/**
+ * **Round the ball pit, not through it.** Nothing in the pit holds a walker:
+ * the balls are never in anybody's way (`Physics.ts`, a loose thing is not
+ * asked about) and the rim is lower than her step, so a walk steered straight
+ * at a point (the foot of the Sky Cruiser's stairs, a platform, a stall) went
+ * straight across the pit whenever the pit lay between. And a child brushing
+ * one ball wakes the whole heap, 1100 balls, in the physics step: on seed 5's
+ * park, children walking from the pit's sign to the Sky Cruiser kept the heap
+ * awake for a quarter of a Rail Race, ~27 ms more physics a frame, with
+ * nobody within 100 m to see it. Playing in the pit is `ballPitPlay.ts`'s,
+ * and it waits until she is near enough to watch.
+ *
+ * Writes into {@link _heading} the way to head (a unit vector) and returns
+ * `true` when the straight line from (x, z) to the target passes within
+ * {@link KEEP_OFF_BALL_PIT} of the pit's middle: along the tangent to that
+ * circle on the target's side, so she walks round its edge and heads straight
+ * once the way is clear. Inside the circle already, straight out from the
+ * middle. A target inside the circle (somebody standing at the pit) is walked
+ * straight to, as before.
+ */
+function roundTheBallPit(x: number, z: number, targetX: number, targetZ: number): boolean {
+  const pit = crowdBallPitNow();
+  if (!pit) return false;
+  if (Math.hypot(targetX - pit.x, targetZ - pit.z) <= KEEP_OFF_BALL_PIT) return false;
+  const cx = pit.x - x;
+  const cz = pit.z - z;
+  const fromMiddle = Math.hypot(cx, cz);
+  if (fromMiddle <= KEEP_OFF_BALL_PIT) {
+    if (fromMiddle < 1e-6) return false;
+    _heading.x = -cx / fromMiddle;
+    _heading.z = -cz / fromMiddle;
+    return true;
+  }
+  // Nearest point of the straight line to the pit's middle.
+  const tx = targetX - x;
+  const tz = targetZ - z;
+  const length = Math.hypot(tx, tz);
+  const along = Math.min(Math.max((cx * tx + cz * tz) / (length * length), 0), 1);
+  if (Math.hypot(cx - tx * along, cz - tz * along) >= KEEP_OFF_BALL_PIT) return false;
+  // The two tangents from her to the circle, either side of the middle's bearing.
+  const toMiddle = Math.atan2(cz, cx);
+  const half = Math.asin(KEEP_OFF_BALL_PIT / fromMiddle);
+  const toTarget = Math.atan2(tz, tx);
+  const left = toMiddle + half;
+  const right = toMiddle - half;
+  const heading = angleBetween(left, toTarget) <= angleBetween(right, toTarget) ? left : right;
+  _heading.x = Math.cos(heading);
+  _heading.z = Math.sin(heading);
+  return true;
+}
+
+/** The smaller angle between two bearings, radians. */
+function angleBetween(a: number, b: number): number {
+  const d = Math.abs(a - b) % (2 * Math.PI);
+  return d > Math.PI ? 2 * Math.PI - d : d;
+}

@@ -68,6 +68,7 @@ export class ChatToPlayer implements Activity {
     timeout: CHAT_APPROACH_TIMEOUT,
     abandonRadius: CHAT_GIVEUP_RADIUS,
     unstick: false,
+    throughBallPit: false,
   });
 
   constructor(rng: Rng, budget: ChatBudget | undefined) {

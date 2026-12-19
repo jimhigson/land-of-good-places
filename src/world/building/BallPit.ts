@@ -428,7 +428,7 @@ export class BallPit {
       [...drawnPieces([this.wall, this.rim]), { geometry: underside, matrix: this.wall.matrixWorld.clone() }],
       'mesh',
     );
-    if (wall) this.bowl.push(physics.addStatic(wall, 'ball pit wall'));
+    if (wall) this.bowl.push(physics.addStatic(wall, 'ball pit wall', { drawn: [{ object: this.wall }, { object: this.rim }] }));
 
     // Down, in the world: the pit's own. A ball never gets far enough from it
     // for the planet's down to have turned by a degree.

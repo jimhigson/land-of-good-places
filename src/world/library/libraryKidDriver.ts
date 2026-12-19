@@ -236,8 +236,8 @@ export class LibraryKidDriver implements CharacterDriver, ActivityHost {
     this.seatArrive = libraryKidSeatArrive();
     this.chair = toWorld(LIBRARY_STORY_CHAIR.at);
     this.stroll = this.freshStroll();
-    this.walk = new Errand({ arriveRadius: KID_ROUTE_ARRIVE, timeout: KID_LEG_TIMEOUT, abandonRadius: NO_LIMIT, unstick: true });
-    this.toSeat = new Errand({ arriveRadius: this.seatArrive, timeout: KID_LEG_TIMEOUT, abandonRadius: NO_LIMIT, unstick: true });
+    this.walk = new Errand({ arriveRadius: KID_ROUTE_ARRIVE, timeout: KID_LEG_TIMEOUT, abandonRadius: NO_LIMIT, unstick: true, throughBallPit: false });
+    this.toSeat = new Errand({ arriveRadius: this.seatArrive, timeout: KID_LEG_TIMEOUT, abandonRadius: NO_LIMIT, unstick: true, throughBallPit: false });
     // Her own seeded stream, like the stroll's clock — a room of children
     // blinks the same way on every reload, and not in unison.
     this.blink = createBlinkClock(() => this.rng.unit());

@@ -72,13 +72,21 @@ const GHOST_FACE = 'spooky-ghost-face';
  * **What she bumps into**: each entry one solid, made from exactly these drawn
  * meshes (`minigames/stalls.ts` makes them, owned by `'booth'`). Everything
  * drawn is in one of them but the ghosts, which fly and are deliberately not
- * solid (`spookyGhosts.ts` says why). Hulls, so a slope stays a slope: a box
- * round the walls would take in the whole rectangle up to the attic's apex and
- * stand her on air over the eaves. Only the door, a flat slab, is a box.
+ * solid (`spookyGhosts.ts` says why). Never a box round a part that is not
+ * one: a box round the walls would take in the whole rectangle up to the
+ * attic's apex and stand her on air over the eaves. Nor a hull round parts on
+ * different faces of the house: the window trim's hull ran flat between the
+ * corner boards, 0.16 m proud of every wall (the corner boards are 0.32 m
+ * square on the corners), so she stopped short of the drawn wall all the way
+ * round, and the walls' bellied out from the plinth's 0.12 m lip
+ * (`check:collider-fit`, #946). The walls, the trim, the roof and its trim are
+ * their own triangles; the door, the hood and the chimney, each one lump, are
+ * hulls, so a slope stays a slope — the door's arched top among them, which a
+ * box stood 0.10 m over at its shoulders.
  */
 export interface SpookyHouseSolid {
   readonly meshes: readonly Mesh[];
-  readonly shape: 'box' | 'hull';
+  readonly shape: 'box' | 'hull' | 'mesh';
   readonly what: string;
 }
 
@@ -145,11 +153,11 @@ export function createSpookyHouseExterior(): SpookyHouseExterior {
     root,
     height,
     solids: [
-      { meshes: of('spooky-plinth', 'spooky-walls'), shape: 'hull', what: 'spooky house walls' },
-      { meshes: of('spooky-trim', 'spooky-windows'), shape: 'hull', what: 'spooky house windows' },
-      { meshes: of('spooky-door', 'spooky-boards'), shape: 'box', what: 'spooky house door' },
-      { meshes: of('spooky-roof'), shape: 'hull', what: 'spooky house roof' },
-      { meshes: of('spooky-roof-trim'), shape: 'hull', what: 'spooky house roof' },
+      { meshes: of('spooky-plinth', 'spooky-walls'), shape: 'mesh', what: 'spooky house walls' },
+      { meshes: of('spooky-trim', 'spooky-windows'), shape: 'mesh', what: 'spooky house windows' },
+      { meshes: of('spooky-door', 'spooky-boards'), shape: 'hull', what: 'spooky house door' },
+      { meshes: of('spooky-roof'), shape: 'mesh', what: 'spooky house roof' },
+      { meshes: of('spooky-roof-trim'), shape: 'mesh', what: 'spooky house roof' },
       { meshes: of('spooky-hood'), shape: 'hull', what: 'spooky house door hood' },
       { meshes: of('spooky-chimney'), shape: 'hull', what: 'spooky house chimney' },
     ],

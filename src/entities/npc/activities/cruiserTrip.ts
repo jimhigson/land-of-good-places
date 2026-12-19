@@ -31,6 +31,7 @@ export class CruiserTrip implements Activity {
     timeout: WALK_TIMEOUT,
     abandonRadius: NO_LIMIT,
     unstick: true,
+    throughBallPit: false,
   });
 
   /** The whole go, from the foot back to the foot: a ride that never hands her back is given up on. */

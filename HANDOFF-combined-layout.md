@@ -338,3 +338,74 @@ Open reds (run 50449524697 / 50450834793):
   (R 27.5) she is wedged carriage-to-fence (0.55 m walk). Waiting on his
   call. Trajectory diagnostic was an env-guarded stderr line in the drop
   loop (LINE_DIAG), not committed.
+
+## fix/air-rest-slide (Overseer 19 Dec: engine (a) + train (b) for solids-line)
+
+Worktree .claude/worktrees/air-rest-slide, branch fix/air-rest-slide off
+f7904074a; merge into feat/combined-layout when green.
+- Root of the Bluebell hang (measured, LINE_DIAG engine dump): she rests
+  beside the carriage's lower side, which tucks under (face normal y -0.03),
+  nothing under her within reach, wedged() finds straight down clear
+  (slideDrop 1.0) — and Rapier's controller refuses the fall (12 hits/frame
+  on that face, along = 0). The air slide was gated `slideDrop < 0.999`, so
+  it never ran: vUp reset to 0 every frame. Fix (a): drop the cap.
+  Result: Bluebell 1 and 3 now land — then all three slots fail "walk a
+  metre out in 2 s" (0.01 / 0.55 / 0.48 m), resting on the fence rail's
+  inner edge pinned under the carriage's overhang. Tracing stepUp next.
+- (b): in every run so far the train stood through all the drops; wayAhead
+  already returns 0 for a body beside it within ON_THE_LINE + r (not on a
+  platform). Likely nothing to add; prove with SOLIDS_PROVE=train-ignores-her-line.
+- 09:30 (a) alone: Bluebell lands, then all 3 slots stuck on the fence
+  rail's inner edge (walk 0.01/0.55/0.48 m): a taller post blocks the step
+  out at carriage 1; at 2/3 her footing misses the rail so the step counts
+  from the ground (0.67 > 0.62); along the slot the controller gives nothing.
+  Note the lab (scripts/physics/edge-landing.mts) sets velocity to 7.4 m/s
+  each frame; the real Player re-accelerates from 0 when blocked (want
+  0.013 m/frame), so labs at full speed overstate a walk-out.
+- Perch rule (CharacterBody.perchedOnNarrow/leavePerch): resting (moved
+  < 3 mm, vUp <= 0, supported) held up by a narrowTopped solid with no
+  standable non-narrow footing → 24-bearing swept search (up <= step, across
+  <= 2r+0.2, down) for the nearest spot with a non-narrow floor straight under
+  her middle (<= 30° slope's distance), no higher than her feet + 5 cm.
+  First tries put her on a post rim / post top — hence floorUnderMiddle and
+  PERCH_RISE. solids-line GREEN with (a)+perch (p2, 26 ✓).
+- Controls, all red: ctlA (0.999 cap restored) "never on her feet" at
+  Bluebell carriages 1 and 3; ctlP (perch off) walk-outs 0.01/0.55/0.48 m;
+  ctlB (SOLIDS_PROVE=train-ignores-her-line) the train moved 1.1-36 m on 5
+  drops. (b) needed no code: ParkTrain.wayAhead is the one owner.
+- 19 Dec: #946 squash-merged to main (a8047411f) past the reds. This commit
+  is cherry-picked onto fix/main-green-946 (off origin/main), with the Sky
+  Cruiser agent's fix/combined-fit-cull and the shard-3 timeout fix.
+
+## fix/main-green-946 (PR #948): main green after #946's forced merge
+
+Worktree .claude/worktrees/main-green-946 off origin/main a8047411f (main's
+tree == 26196ac87). NB fix/main-green is an older, unrelated branch, and
+.claude/worktrees/main-green is another agent's (fix/main-green-rapier).
+- 2df013dc5: air-rest-slide cherry-picked (solids-line).
+- 0449f31e5: fix/combined-fit-cull 4e77e1ba0 merged in (Sky Cruiser agent's;
+  its reds on #948 — lamp glow not warped (procgen + all parks), flat
+  primitive parkFacts.ts:2691, treeline coplanar seed 15 — are its to fix;
+  re-merge its head when the Overseer sends it).
+- Shard 3 (watchdog, check:exits 12 -> 21 min): ROOT CAUSE = CruiserTrip's
+  straight Errand from the ball pit's sign to the Sky Cruiser's stair foot
+  crosses the pit; one brush wakes all 1100 balls (one Rapier island).
+  Rail Race 189 s, seed 5: 3 wakes, awake 1485/5670 frames, physics 29.4
+  ms/frame awake vs 2.4 asleep; old main 0 wakes. Probe:
+  scratchpad/combined/prof/rr-exits.mts (copy into <worktree>/tmpprof/).
+  7a6f922a7: Errand gains required `throughBallPit`; only ballPitPlay's
+  errands true; others steer along the tangent of a circle BALL_PIT_REACH +
+  NPC_RADIUS round the pit (errand.ts roundTheBallPit). Registry moved to
+  crowdBallPit.ts.
+- 47e5724d0: main merged in (#949-#956; spookyHouse doc conflict: ghosts
+  not solid + walls/roof triangles + door/hood/chimney hulls); check:solids
+  moved to the head of shard 4 (shard 3 was 19m21s).
+- NEW red, shard 3 check:exits 2c "inside castle tower" at (-17.55, -30.29)
+  heading 45°. Fit-cull alone (4e77e1ba0) reproduces it; main alone does not.
+  No fit-cull collider is near; fit-cull adds lamp part colliders, which
+  reorders the collider set. In-sequence trace (EXITS_TRACE=-17.103,-31.041,1
+  on scratch prof/exits-2c.mts): she wedges at (-17.579, -30.291) in the
+  tower/curtain-wall corner, then ONE move() frame (pushed 0) puts her 3.3 cm
+  +x into the tower. So it is an engine move() bug that fit-cull's collider
+  reordering exposes. Stage-instrumented run: prof/repro-fitcull4.log
+  (scratch edit to CharacterBody.ts in fitcull-repro only, never commit).
