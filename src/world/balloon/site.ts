@@ -2,11 +2,10 @@ import type { GroundClaims } from '../../boot/groundClaims';
 import { BALLOON_BASKET_HALF_WIDTH, BALLOON_ENVELOPE_RADIUS, BALLOON_HEIGHT } from '../../art/models/hotAirBalloon';
 import { PLAYER_RADIUS } from '../../core/constants';
 import type { Physics } from '../../physics/Physics';
-import { PARK_BOUNDARY } from '../boundary';
-import { ENTRANCE_ANGLE } from '../entrance/layout';
+import { edgeRadiusAt, PARK_BOUNDARY } from '../boundary';
 import { clearOfPlots } from '../parkLayout';
 import { distanceToPath } from '../pathGraph';
-import { terrainHeight } from '../terrain';
+import { groundRadiusAt } from '../terrain';
 import { CRUISE_HEIGHT } from './flight';
 import type { ObstacleTops } from './flight';
 
@@ -16,9 +15,14 @@ import type { ObstacleTops } from './flight';
  *
  * Decided at build, against the park as it stands once the world phase has
  * planted it (the welcome sign's way, `Entrance.findWelcomeSignSpot`): no
- * solve, no change to any checked-in park. A fixed, ordered list of spots is
- * tried — bearings round the park, at a share of the way out to its wall —
- * and the first that is open lawn wins, so a park always gets the same spot.
+ * solve, no change to any checked-in park. Every point of a metre grid over
+ * the park is a spot, tried best first — nearest {@link BEST_SHARE} of the way
+ * out to the wall, so the flight starts out towards the edge — and the first
+ * that is open lawn wins, so a park always gets the same spot.
+ *
+ * Open lawn wide enough for the deck is rare in a finished park (seed 5's
+ * default park: 4 points of a 2 m grid, all on its east side), so the grid is
+ * fine: a coarser list of bearings and shares missed every one of them.
  *
  * "Open lawn" means: inside the park with room to walk round the deck; on no
  * one's claimed ground (paths, plots, a ride's walks) and on no plot; nothing
@@ -46,12 +50,10 @@ const FROM_RAILS = BALLOON_ENVELOPE_RADIUS + 3;
 const COLUMN = BALLOON_HEIGHT + CRUISE_HEIGHT;
 /** The most the lawn may rise or fall across the deck, metres. */
 const MOST_UNEVEN = 0.3;
-/** Shares of the way out to the wall, tried in this order: near the edge first. */
-const OUT_SHARES = [0.78, 0.72, 0.84, 0.66, 0.6, 0.54, 0.48, 0.42] as const;
-/** Bearings tried, degrees apart. */
-const BEARING_STEP = 5;
-/** The first bearing tried, from the gate's: round to one side of it, in sight of the way in. */
-const FIRST_BEARING_FROM_THE_GATE = 75;
+/** The share of the way out to the wall the best spot stands at: out towards the edge, with room round it. */
+const BEST_SHARE = 0.78;
+/** The grid the spots are tried on, metres. */
+const GRID = 1;
 
 export interface BalloonSite {
   readonly x: number;
@@ -81,49 +83,31 @@ export interface SiteSearch {
 
 export function findBalloonSite(ask: SiteAsk): SiteSearch {
   const refusals: Record<string, number> = {};
-  const refuse = (why: string): void => {
-    refusals[why] = (refusals[why] ?? 0) + 1;
-  };
-  let tried = 0;
-  // The gate's bearing in the game's heading convention (x = sin, z = cos):
-  // `ENTRANCE_ANGLE` is measured as `(cos, sin)` round the park.
-  const gate = Math.atan2(Math.cos(ENTRANCE_ANGLE), Math.sin(ENTRANCE_ANGLE));
-  const first = gate + (FIRST_BEARING_FROM_THE_GATE * Math.PI) / 180;
-  for (const share of OUT_SHARES) {
-    for (let step = 0; step * BEARING_STEP < 360; step += 1) {
-      tried += 1;
-      const bearing = first + (step * BEARING_STEP * Math.PI) / 180;
-      const why = refusalAt(ask, bearing, share);
-      if (why === null) {
-        const x = Math.sin(bearing) * edgeAlong(bearing) * share;
-        const z = Math.cos(bearing) * edgeAlong(bearing) * share;
-        return { site: { x, z, facing: Math.atan2(-x, -z) }, tried, refusals };
-      }
-      refuse(why);
+  const extent = PARK_BOUNDARY.extent;
+  // Every grid point in the park, best first; ties settled by the grid's own
+  // order, so the same park always gives the same list.
+  const spots: { x: number; z: number; score: number }[] = [];
+  for (let x = Math.ceil(extent.minX / GRID) * GRID; x <= extent.maxX; x += GRID) {
+    for (let z = Math.ceil(extent.minZ / GRID) * GRID; z <= extent.maxZ; z += GRID) {
+      if (!PARK_BOUNDARY.contains(x, z)) continue;
+      // The wall's reach on this point's bearing — `edgeRadiusAt` reads bearings as `atan2(z, x)`.
+      const share = Math.hypot(x, z) / Math.max(1, edgeRadiusAt(PARK_BOUNDARY, Math.atan2(z, x)));
+      spots.push({ x, z, score: Math.abs(share - BEST_SHARE) });
     }
+  }
+  spots.sort((a, b) => a.score - b.score);
+  let tried = 0;
+  for (const spot of spots) {
+    tried += 1;
+    const why = refusalAt(ask, spot.x, spot.z);
+    if (why === null) return { site: { x: spot.x, z: spot.z, facing: Math.atan2(-spot.x, -spot.z) }, tried, refusals };
+    refusals[why] = (refusals[why] ?? 0) + 1;
   }
   return { site: null, tried, refusals };
 }
 
-/** The wall's distance from the middle on a heading, metres. */
-function edgeAlong(bearing: number): number {
-  const dx = Math.sin(bearing);
-  const dz = Math.cos(bearing);
-  let low = 0;
-  let high = PARK_BOUNDARY.maxRadius + 1;
-  for (let i = 0; i < 24; i += 1) {
-    const middle = (low + high) / 2;
-    if (PARK_BOUNDARY.contains(dx * middle, dz * middle)) low = middle;
-    else high = middle;
-  }
-  return low;
-}
-
-/** Why the deck may not stand at this share of the way out on this bearing, or null if it may. */
-function refusalAt(ask: SiteAsk, bearing: number, share: number): string | null {
-  const reach = edgeAlong(bearing) * share;
-  const x = Math.sin(bearing) * reach;
-  const z = Math.cos(bearing) * reach;
+/** Why the deck may not stand at (x, z), or null if it may. */
+function refusalAt(ask: SiteAsk, x: number, z: number): string | null {
   if (PARK_BOUNDARY.distanceToEdge(x, z) < DECK_RADIUS + INSIDE_THE_WALL) return 'too near the wall';
   if (!clearOfPlots(x, z, DECK_RADIUS + 1)) return 'on a plot';
   if (distanceToPath(x, z) < DECK_RADIUS + OFF_THE_PATH) return 'on a path';
@@ -136,15 +120,16 @@ function refusalAt(ask: SiteAsk, bearing: number, share: number): string | null 
   for (const rail of ask.rails) {
     if (Math.hypot(rail.x - x, rail.z - z) < FROM_RAILS) return 'under the Skyride';
   }
-  const ground = terrainHeight(x, z);
+  // Level as the lawn is, not as world y is: each point's ground radius from
+  // the planet's centre, so the sphere's own lean across the deck reads zero.
+  const middle = groundRadiusAt(x, z);
   for (let k = 0; k < 8; k += 1) {
     const a = (k / 8) * Math.PI * 2;
-    // flat-ok: the lawn's waves across the deck, 3.3 m — the planet's own curve over that is 2.5 cm
-    if (Math.abs(terrainHeight(x + Math.sin(a) * DECK_RADIUS, z + Math.cos(a) * DECK_RADIUS) - ground) > MOST_UNEVEN) return 'not level';
+    if (Math.abs(groundRadiusAt(x + Math.sin(a) * DECK_RADIUS, z + Math.cos(a) * DECK_RADIUS) - middle) > MOST_UNEVEN) return 'not level';
   }
   // Nothing drawn over the deck taller than a tuft, nor anything in the envelope's way.
-  if (ask.drawn.topNear(x, z, DECK_RADIUS + 0.5) > ground + 1) return 'something drawn on it';
-  if (ask.drawn.topNear(x, z, BALLOON_ENVELOPE_RADIUS + 1.5) > ground + 2.5) return 'something drawn over it';
+  if (ask.drawn.topNear(x, z, DECK_RADIUS + 0.5) > middle + 1) return 'something drawn on it';
+  if (ask.drawn.topNear(x, z, BALLOON_ENVELOPE_RADIUS + 1.5) > middle + 2.5) return 'something drawn over it';
   if (!ask.physics.groundClear(x, z, DECK_RADIUS + 0.5, COLUMN)) return 'something solid over it';
   return null;
 }
