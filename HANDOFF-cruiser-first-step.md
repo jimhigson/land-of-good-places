@@ -31,3 +31,12 @@ The pose passed the bound with the ground 0.17 m under the base and measured 0.6
   - it picks (-53.92, 12.26) yaw -108.8 mirrored;
   - built into the world and measured on its own colliders: entry 0.399 m, exit 0.094 m (model within
     0.9 mm).
+
+## Start-pose search (scratchpad start-poses.sh, seeds 0-3 x 2 layouts, base 5446bf48d against this branch)
+It drops the stops whose first step would fail, on 4 of 8 layouts. Stops offered, before → after:
+- 650 → 600;
+- 1104 → 876;
+- 1152 → 950;
+- 1150 → 948.
+
+No layout lost all its stops. The time is about the same: 0.4–2.3 s against 0.8–2.6 s.
