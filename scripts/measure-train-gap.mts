@@ -7,8 +7,9 @@
  * smallest gap seen between one train's nose and the back of the other —
  * both ways round — against `TRAIN_KEEPS_BACK`. Each train waits at every
  * station, so the gap moves; and to make the rule *do* something, a body
- * stands on the line in front of one train for a while (`--no-blocker` to
- * leave it out), so the other catches it up and has to hold back.
+ * stands on the line for three minutes (`--no-blocker` to leave it out): the
+ * first train to reach it stands short of it, and the other catches it up
+ * and has to hold back.
  *
  * Fails (exit 1) if the gap ever drops below `TRAIN_KEEPS_BACK` less a hand,
  * or if either train fails to make the laps.
@@ -34,9 +35,9 @@ const [red, blue] = railway.trains;
 if (!red || !blue) throw new Error(`expected two trains, found ${railway.trains.length}`);
 if (CONTROL) (railway as unknown as { gapAhead(): number }).gapAhead = () => Infinity;
 
-// A body on the line, at a point the blue train reaches first, standing there
-// from 20 s to 200 s: the blue train stands short of it for three minutes,
-// and the red one comes up behind.
+// A body on the line, 30 m past where the blue train's nose starts, standing
+// there from 20 s to 200 s. By 20 s the blue train is past it, so it is the
+// red one that stands short of it, and the blue one that comes up behind.
 const blockAt = route.wrap(blue.noseDistance() + 30);
 const blockPoint = route.pointAt(blockAt, new Vector3());
 let blocking = false;
@@ -77,7 +78,7 @@ while (Math.min(...travelled) < LAPS * route.length && elapsed < 3600) {
 
 const laps = travelled.map((t) => t / route.length);
 console.log(`loop ${route.length.toFixed(1)} m; trains start ${initial.toFixed(1)} m apart (nose to tail) — half the loop less a train`);
-console.log(`ran ${elapsed.toFixed(0)} s simulated (${frame} frames): red ${laps[0]!.toFixed(2)} laps, blue ${laps[1]!.toFixed(2)} laps${BLOCKER ? '; a body on the line in front of the blue train from 20 s to 200 s' : ''}${CONTROL ? '; CONTROL: keep-back rule off' : ''}`);
+console.log(`ran ${elapsed.toFixed(0)} s simulated (${frame} frames): red ${laps[0]!.toFixed(2)} laps, blue ${laps[1]!.toFixed(2)} laps${BLOCKER ? '; a body on the line from 20 s to 200 s' : ''}${CONTROL ? '; CONTROL: keep-back rule off' : ''}`);
 console.log(`minimum gap, nose to the tail of the train ahead: ${minGap.toFixed(2)} m at ${minAt.toFixed(1)} s (${minWhen}); keep-back distance ${TRAIN_KEEPS_BACK} m; ${heldBack.toFixed(1)} s spent held back by the train ahead`);
 const ok = minGap >= TRAIN_KEEPS_BACK - 0.1 && Math.min(...laps) >= LAPS;
 console.log(ok ? 'OK: the trains never came within the keep-back distance' : 'FAIL: the trains came too close, or did not make the laps');
