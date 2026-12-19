@@ -205,6 +205,8 @@ let active = false;
 const stats: HorizonStats = { tested: 0, hidden: 0, children: 0 };
 const sphere = new Sphere();
 let patched = false;
+/** When set ({@link HorizonCull.logHidden}), every object the horizon hides is pushed here — for a harness naming what a frame lost. */
+let hiddenLog: Object3D[] | null = null;
 
 /**
  * **The one place the horizon is asked: three's own frustum test.** three.js
@@ -242,6 +244,7 @@ function patchFrustum(): void {
     stats.tested += 1;
     if (horizonHides(sphere.center.x, sphere.center.y, sphere.center.z, sphere.radius)) {
       stats.hidden += 1;
+      if (hiddenLog) hiddenLog.push(object);
       return false;
     }
     return true;
@@ -261,6 +264,16 @@ export class HorizonCull {
   get stats(): Readonly<HorizonStats> {
     stats.children = crowdHorizonCount.children;
     return stats;
+  }
+
+  /**
+   * Starts (`true`, returning the list it will fill) or stops keeping a list of
+   * every object the horizon hides — for a harness naming what a frame lost.
+   * Nothing in the game calls it.
+   */
+  logHidden(on: boolean): Object3D[] | null {
+    hiddenLog = on ? [] : null;
+    return hiddenLog;
   }
 
   /** Turns all horizon culling on or off from the next draw ({@link setHorizonCullEnabled}) — for a harness. */

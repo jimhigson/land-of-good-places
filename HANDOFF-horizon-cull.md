@@ -19,15 +19,34 @@ with one shared helper; horizon-cull moving characters too.
   measured 0.09 ms/frame for 1,598 units — dropped for this.)
 - Crowd children: `InstancedCrowd.cullTo` asks `horizonHides` per child.
 - `src/world/sectionStatic.ts` — one shared helper cutting big static meshes into
-  32 m ground squares (shared vertex buffers, subset index, own bound). Source
+  48 m ground squares (shared vertex buffers, subset index, own bound). Source
   stays in the graph on layer 30. `keepHonest()` hands a source back if anyone
-  changes it. Rule, not a list: static (no userData chain), plain opaque, r ≥ 24 m,
-  ≥ 256 tris per section.
+  changes it. Rule, not a list: plain opaque static mesh, r ≥ 24 m, ≥ 800 tris
+  per section with a shadow caster's counted twice. Today that cuts the Rail
+  Race's 16 rails and the Skyride's 2 cables (281 sections); the ground (573 a
+  section, casts nothing) and the 1,660-tri boundary wall stay whole.
+- Section size measured 32/48/64 m on 4 views: Δdraws +318/+243/+245,
+  Δtris −631k/−546k/−454k. 48 m chosen.
+- The park railway was already in 24 m sections (`track.ts` SECTION_LENGTH).
 - `?horizonCull=0` turns off both. `window.game` is exposed under `?perf=1` so
   harnesses can toggle at runtime: `game.horizon.setEnabled(b)`,
   `game.sections.setDrawn(b)`.
 
 ## Findings so far
+
+- **From the ordinary camera the horizon hides nothing on today's park**: 0
+  objects at every walking and edge spot. At 66 m up its horizon is 154 m of
+  surface from the camera's foot, and the park fits inside that; the share of
+  the ground past it is 1–14 %, of the Rail Race rails 0–8 %, of the wall 0.
+  The wins from the ordinary camera are the sections' frustum culling
+  (−125…−175 k triangles, +35…+50 draws). The horizon pays from low cameras:
+  Skyride (4.8 m), Ferris boarding (3 m), low /view.
+- Pop-in sweep (`sweep.mjs`, 260 poses): self-diff control 0 on every pose,
+  sections alone 0 px everywhere, horizon cull changed 1–9 px on 24 poses —
+  being run down by `culprit.mjs` (which hidden object, and why its sphere
+  lied). Must be zero before the PR.
+- Boot bug fixed: a module const read SECTION_MIN_TRIANGLES before its
+  declaration (TDZ) and the game never booted.
 
 - Ordinary camera sits ~66 m above the ground (90 m at 38°); its horizon is
   ~154 m of surface from its foot, ~98 m beyond her. On today's park almost
@@ -39,3 +58,7 @@ with one shared helper; horizon-cull moving characters too.
 `/private/tmp/claude-501/s/721454580087/scratchpad/horizon/ab.mjs` — A/B on the
 same held frame (`?clock=`): main / sections / sections+horizon.
 `analyse.mjs` — what is drawn and what is past the horizon, per view.
+`sweep.mjs` — pixel identity over 260 poses (CONTROL=1 → `?horizonSlack=-8`).
+`culprit.mjs` — bisects the hidden list to name what changed pixels.
+`groups.mjs` — per group (wall, railway, rails, paths, ground) and an analytic
+finer-section sweep for the wall and track. All heavy runs under lockf.
