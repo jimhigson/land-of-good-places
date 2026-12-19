@@ -49,6 +49,23 @@ export class CruiserTrip implements Activity {
     return this.mode === 'aboard' ? this.ticket : null;
   }
 
+  /**
+   * **Onto the Skyride's train at once, from wherever she is** — Jim, 19 Dec
+   * 2026: *"If nobody waiting, on the player riding, summon a few NPCs
+   * instantly to move onto it."* The ride has her from here (seated by
+   * `cruiserRiders.ts`) until she is back down its exit stairs, exactly as a
+   * child who walked to the foot herself. Refused if she is already going.
+   * Draws nothing from her stream. See `CruiserBoarder`.
+   */
+  boardNow(ticket: number): boolean {
+    if (this.mode !== 'none') return false;
+    this.ticket = ticket;
+    this.slot.claim();
+    this.mode = 'aboard';
+    this.aboard.restart();
+    return true;
+  }
+
   update(host: ActivityHost, context: DriverContext, intent: CharacterIntent): boolean {
     const { dt } = context;
     const service = cruiserService();
