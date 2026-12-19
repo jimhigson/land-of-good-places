@@ -768,6 +768,14 @@ function bushHeart(physics: Physics, blobs: readonly { readonly mesh: InstancedM
  * and a treeline that thins out is a treeline you can see the edge of the world
  * through, which is the one thing it exists to prevent.
  */
+/** A treeline trunk's radius at its top and at its foot, before {@link TREELINE_TRUNK_GIRTH}. */
+const TREELINE_TRUNK_TOP_RADIUS = 0.2;
+const TREELINE_TRUNK_FOOT_RADIUS = 0.32;
+/** How much wider than its geometry a treeline trunk is drawn. */
+const TREELINE_TRUNK_GIRTH = 1.1;
+/** A treeline trunk's drawn radius at its foot: two closer than twice this grow through each other. */
+const TREELINE_TRUNK_FOOT = TREELINE_TRUNK_FOOT_RADIUS * TREELINE_TRUNK_GIRTH;
+
 function buildTreeline(): Group {
   const group = new Group();
   group.name = 'treeline';
@@ -885,23 +893,37 @@ function buildTreeline(): Group {
     placeOnSphere(canopyFlat, 0, canopyDrawn, canopySpin);
     if (distanceToEntranceCorridor(canopyDrawn.x, canopyDrawn.z) < radius) continue;
 
-    trunks.push({
+    const trunk: InstanceItem = {
       position: new Vector3(x, ground + height / 2, z),
-      scale: new Vector3(1.1, height, 1.1),
+      scale: new Vector3(TREELINE_TRUNK_GIRTH, height, TREELINE_TRUNK_GIRTH),
       rotationY: rng.range(0, TAU),
       colour: PALETTE.barkDark,
       shade: rng.range(0.8, 1),
-    });
-    canopies.push({
+    };
+    const canopy: InstanceItem = {
       position: new Vector3(x, canopyCentreY, z),
       scale: new Vector3(radius, radius * rng.range(0.85, 1.15), radius),
       rotationY: rng.range(0, TAU),
       colour: rng.pick(colours),
       shade: rng.range(0.82, 1.02),
-    });
+    };
+
+    // **No tree grows through another.** Scattered at random, two trees can
+    // land with their trunks inside each other: on seed 15 two stood 0.29 m
+    // apart, their trunks interpenetrating and two of their canopies' facets
+    // in one plane 3.8 mm apart, a depth fight (`check:coplanar`, #946). It
+    // was there while the band was instanced too, just unmeasured: the sweep
+    // never holds an instanced mesh's instances against each other. So a
+    // trunk whose foot would overlap one already planted is refused. The
+    // test comes after every draw this tree takes, so a refusal does not
+    // shift the stream, and every other tree stands exactly where it did.
+    if (trunks.some((planted) => Math.hypot(planted.position.x - x, planted.position.z - z) < 2 * TREELINE_TRUNK_FOOT)) continue;
+
+    trunks.push(trunk);
+    canopies.push(canopy);
   }
 
-  const trunkGeometry = new CylinderGeometry(0.2, 0.32, 1, 6);
+  const trunkGeometry = new CylinderGeometry(TREELINE_TRUNK_TOP_RADIUS, TREELINE_TRUNK_FOOT_RADIUS, 1, 6);
   const canopyGeometry = facetted(new IcosahedronGeometry(1, 1));
 
   // **One mesh a tree, trunk and canopy together**, each part placed as

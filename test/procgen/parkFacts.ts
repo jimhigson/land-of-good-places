@@ -2688,6 +2688,7 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
             partBox.setFromPoints(drawn);
             partBox.getCenter(at);
             const reach = Math.max(...drawn.map((p) => Math.hypot(p.x - at.x, p.z - at.z)));
+            // flat-ok: a world-space y, as `hidesTheArrivingBus` asks it (it runs the camera's ray down in world y to the bus's own world-y kerb), the same quantity the instanced branch below reads
             const top = partBox.max.y;
             plantedInstancesSwept += 1;
             const outside = distanceToEntranceCorridor(at.x, at.z);
