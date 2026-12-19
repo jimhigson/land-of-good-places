@@ -243,6 +243,16 @@ export class TapNavigator implements GameSystem {
   private scripted: ScriptedWalk | null = null;
   /** A walk her hands may not fight ({@link walkFor}): who is told how it ended. */
   private handsOff: ((arrived: boolean) => void) | null = null;
+  /** The rest of that walk's waypoints, after the one she is walking to now. */
+  private readonly handsOffWay: { x: number; y: number; z: number }[] = [];
+  /** Each of its waypoints reached, on to the next; taken over or stuck, {@link cancel} hands her back. */
+  private readonly handsOffStep: ScriptedWalk = {
+    onArrive: () => {
+      const next = this.handsOffWay.shift();
+      if (next) this.walkOn(next.x, next.y, next.z, this.handsOffStep);
+    },
+    onAbandon: () => undefined,
+  };
   private bestDistance = Infinity;
   private sinceProgress = 0;
   /** Set by a double-tap. Holds the `sprint` action for as long as we seek. */
@@ -404,6 +414,11 @@ export class TapNavigator implements GameSystem {
    */
   navigateTo(x: number, y: number, z: number, scripted?: ScriptedWalk): void {
     if (this.player.riding || this.handsOff) return;
+    this.walkOn(x, y, z, scripted);
+  }
+
+  /** {@link navigateTo}'s walk, for it and for each leg of a {@link walkFor}. */
+  private walkOn(x: number, y: number, z: number, scripted?: ScriptedWalk): void {
     this.abandonScripted();
     this.scripted = scripted ?? null;
     this.target.set(x, y, z);
@@ -422,21 +437,26 @@ export class TapNavigator implements GameSystem {
   }
 
   /**
-   * **A walk the game makes for her that her hands do not fight** — routed
-   * like a tap, at a walk (never a dash), and while it lasts the keys and the
-   * stick move nothing (`InputSystem.holdMovement`) and a tap, a chip or the
-   * map does not retarget it. The Skyride's walk off the ride, down its exit
-   * stairs to the ground (Jim, 19 Dec 2026: *"they auto-walk off the stairs to
-   * the bottom"*). `done` is told once: `true` on arriving, `false` however
-   * else it ends — stuck, or cancelled — and she has the controls back either
-   * way, where she stands. False, and `done` never told, if no walk started.
+   * **A walk the game makes for her that her hands do not fight**: along
+   * `way`, a scripted walk ({@link ScriptedWalk}) one waypoint at a time, as
+   * the stair ride's, without slowing at the corners. While it lasts the keys
+   * and the stick move nothing (`InputSystem.holdMovement`), and a tap, a chip
+   * or the map does not retarget it. The Skyride's walk off the ride, through
+   * its exit gate and down its stairs to the ground (Jim, 19 Dec 2026: *"they
+   * auto-walk off the stairs to the bottom"*) — scripted, not routed, as her
+   * route map is baked with the gate shut. `done` is told once: `true` on
+   * arriving, `false` however else it ends — stuck, or cancelled — and she
+   * has the controls back either way, where she stands. False, and `done`
+   * never told, if no walk started.
    */
-  walkFor(x: number, y: number, z: number, done: (arrived: boolean) => void): boolean {
-    this.navigateTo(x, y, z);
-    if (!this.active || this.scripted) return false;
+  walkFor(way: readonly Readonly<{ x: number; y: number; z: number }>[], done: (arrived: boolean) => void): boolean {
+    const first = way[0];
+    if (!first || this.player.riding || this.handsOff) return false;
+    this.handsOffWay.length = 0;
+    for (const point of way.slice(1)) this.handsOffWay.push({ x: point.x, y: point.y, z: point.z });
+    this.walkOn(first.x, first.y, first.z, this.handsOffStep);
     this.handsOff = done;
     this.input.holdMovement(true);
-    this.planDash(true);
     return true;
   }
 
@@ -496,6 +516,7 @@ export class TapNavigator implements GameSystem {
     this.endDash();
     this.abandonScripted();
     this.input.setNavigationSprint(false);
+    this.handsOffWay.length = 0;
     this.releaseHands(false);
   }
 
@@ -579,7 +600,7 @@ export class TapNavigator implements GameSystem {
     // passing through reads as hesitation, and the corners have already been
     // smoothed down to the ones a person would actually turn at.
     const throttle =
-      !onFinalLeg || distance >= SLOW_RADIUS
+      !onFinalLeg || distance >= SLOW_RADIUS || this.handsOffWay.length > 0
         ? 1
         : MIN_APPROACH + (1 - MIN_APPROACH) * (distance / SLOW_RADIUS);
 
@@ -710,7 +731,7 @@ export class TapNavigator implements GameSystem {
       return;
     }
     this.beginLeg();
-    this.planDash(this.scripted !== null || this.handsOff !== null);
+    this.planDash(this.scripted !== null);
   }
 
   /** Forgets a route asked for and not yet answered — the walk it was for is over. */
@@ -819,7 +840,8 @@ export class TapNavigator implements GameSystem {
     this.routeIndex = 0;
     this.forgetRoute();
     scripted?.onArrive();
-    this.releaseHands(true);
+    // Unless that was a corner of a walk the game is making, and she is on to the next.
+    if (!this.active) this.releaseHands(true);
   }
 
   /**

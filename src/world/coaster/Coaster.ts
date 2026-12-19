@@ -24,7 +24,7 @@ import type { PathEdge, PathNode, RouteDefinition } from '../paths';
 import {
   STATION_DOOR,
   STATION_ENTRY_SPOT,
-  STATION_EXIT_FOOT,
+  STATION_WAY_OUT,
   STATION_FOOT,
   STATION_STAIRS_TOP,
   nearTheGate,
@@ -353,16 +353,17 @@ export class Coaster implements GameSystem {
   onRideChange: ((riding: boolean, home: boolean) => void) | null = null;
   /**
    * **Out of her car, home, and on her feet on the exit platform**: `Game`
-   * walks her from here down its stairs to `foot`, at their bottom, and then
-   * gives her the controls. `null` when she was let go there instead.
+   * walks her `way` — through the gate and down the stairs to the ground at
+   * their foot — and then gives her the controls. `null` when she was let go
+   * there instead.
    */
-  onOut: ((foot: Vector3 | null) => void) | null = null;
+  onOut: ((way: readonly Vector3[] | null) => void) | null = null;
   /** Her getting in or out, while she is ({@link HerMove}). */
   private move: HerMove | null = null;
   private readonly moveFrom = new Vector3();
   private readonly moveEdge = new Vector3();
   private readonly moveTo = new Vector3();
-  private readonly footAt = new Vector3();
+  private readonly wayOut = STATION_WAY_OUT.map(() => new Vector3());
   private readonly boardingNow: BoardingShot = { climb: 0, intoEyes: 0 };
   /** The cars on the loop ({@link CAR_COUNT}), all built by `buildCar`. */
   private readonly cars: Car[] = [];
@@ -887,9 +888,14 @@ export class Coaster implements GameSystem {
     this.player.endRide({ x: at.x, y: at.y, z: at.z, facing: door.facing });
   }
 
-  /** The foot of the exit stairs, as drawn: where her walk off the ride ends ({@link onOut}). */
-  private exitFoot(): Vector3 {
-    return this.stationFloor(STATION_EXIT_FOOT.x, STATION_EXIT_FOOT.z, this.footAt);
+  /**
+   * **Her way off the ride, as drawn** ({@link onOut}): the crowd's way down
+   * (`STATION_WAY_OUT`) — from just inside the exit's gate, through it, down
+   * its stairs, and a step off their bottom tread onto the ground.
+   */
+  private wayDown(): readonly Vector3[] {
+    STATION_WAY_OUT.forEach((point, i) => this.stationFloor(point.x, point.z, this.wayOut[i]!));
+    return this.wayOut;
   }
 
   /**
@@ -1235,7 +1241,7 @@ export class Coaster implements GameSystem {
     if (!move) return;
     if (move.car.seats[0] === 'off') move.car.seats[0] = 'empty';
     this.offOnTheDeck(move.to);
-    this.onOut?.(walk ? this.exitFoot() : null);
+    this.onOut?.(walk ? this.wayDown() : null);
   }
 
   /**

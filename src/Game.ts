@@ -1162,7 +1162,7 @@ export class Game {
       this.camera.setZoomTarget(this.cruiserZoom);
       rideCamera(null);
     };
-    this.world.coaster.onOut = (foot) => this.walkOffTheCruiser(foot);
+    this.world.coaster.onOut = (way) => this.walkOffTheCruiser(way);
     // The ginormous slide, ridden **chase** since 5 August 2026 (REQUIREMENTS
     // §9) — so, like the Rail Race, it passes `playerStaysVisible` and she is
     // not hidden. Reading the flag off the ride rather than writing `true` here
@@ -3159,18 +3159,19 @@ export class Game {
   }
 
   /**
-   * **Out of the Skyride's car: walked down its stairs to the ground**, her
-   * hands not fighting it (`TapNavigator.walkFor`), and given the controls
-   * and her own zoom back at the bottom — or wherever the walk ends, if it
-   * cannot finish; at once with nowhere to walk (`foot` null: let go).
+   * **Out of the Skyride's car: walked through its gate and down its stairs
+   * to the ground**, her hands not fighting it (`TapNavigator.walkFor`), and
+   * given the controls and her own zoom back at the bottom — or wherever the
+   * walk ends, if it cannot finish; at once with nowhere to walk (`way` null:
+   * let go).
    */
-  private walkOffTheCruiser(foot: Readonly<Vector3> | null): void {
+  private walkOffTheCruiser(way: readonly Vector3[] | null): void {
     const done = (): void => {
       this.cruiserWalking = false;
       this.camera.setZoomTarget(this.cruiserZoom);
     };
     this.cruiserWalking = true;
-    if (!foot || !this.tapNavigator.walkFor(foot.x, foot.y, foot.z, done)) done();
+    if (!way || !this.tapNavigator.walkFor(way, done)) done();
   }
 
   /**
