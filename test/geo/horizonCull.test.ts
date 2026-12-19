@@ -1,26 +1,36 @@
 import { describe, expect, it } from 'vitest';
 import { PerspectiveCamera } from 'three';
 
-import { HORIZON_OCCLUDER_RADIUS, HORIZON_SPHERE_MARGIN_M, horizonHides, noteHorizonView } from '../../src/world/horizonCull.ts';
+import {
+  HORIZON_OCCLUDER_RADIUS,
+  HORIZON_SPHERE_MARGIN_M,
+  horizonHides,
+  noteHorizonView,
+  setHorizonGround,
+} from '../../src/world/horizonCull.ts';
 import { PLANET_CENTRE_WORLD_Y } from '../../src/world/geo/Geo.ts';
 import { groundRadiusAt } from '../../src/world/terrain.ts';
+import { terrainEdgeRadius } from '../../src/world/boundary.ts';
+import { BALL_PIT_DEPTH } from '../../src/world/building/ballPitSize.ts';
 
 /**
  * **`horizonHides` held to brute force.** The test it makes is a closed form —
- * a sphere wholly past the plane of the horizon circle and wholly inside the
- * camera's tangent cone — and a closed form can be wrong in a way that only
- * shows when a child walks over the hill. So:
+ * a sphere wholly past the plane of the horizon circle, wholly inside the
+ * camera's tangent cone, and wholly over the drawn ground — and a closed form
+ * can be wrong in a way that only shows when a child walks over the hill. So:
  *
  * - **Sound**: every sphere it calls hidden is sampled (its top, its rim, its
- *   centre, points through it) and every sample's sightline from the camera is
- *   shown to pass through the occluding ball. One sample that clears the ball
- *   would be something drawn missing.
+ *   centre, points on it) and every sample's sightline from the camera is
+ *   shown to enter the occluding ball, **and to enter it under the drawn
+ *   ground** — the ball is only an idea, and past the terrain's rim there is
+ *   sky, not grass. One sample that misses either would be something drawn
+ *   missing.
  * - **Not vacuous**: over the same random draw it must hide most of the points
  *   brute force says are hidden with room to spare, or a test that never
  *   hides anything would pass the first clause.
- * - **The ball is under the ground**: the drawn ground, sampled across and
- *   past the park, never dips below the occluder, so a sightline grazing a
- *   hollow cannot see what the ball says it cannot.
+ * - **The ball is under the ground**: the drawn ground, sampled across the
+ *   whole disc it is drawn over, never dips below the occluder, nor does the
+ *   ball pit's floor scooped under it.
  */
 
 /** Deterministic LCG, so a failure is the same failure next time. */
@@ -33,15 +43,33 @@ function random(seed: number): () => number {
 }
 
 const R = HORIZON_OCCLUDER_RADIUS;
+const EDGE = terrainEdgeRadius();
+setHorizonGround(EDGE);
 
-/** Whether the segment from `c` to `p` passes through the occluding ball (strictly inside). */
-function segmentHitsBall(c: readonly number[], p: readonly number[]): boolean {
+/**
+ * Where the segment from `c` to `p` first enters the occluding ball (strictly
+ * inside), or null if it never does.
+ */
+function entryIntoBall(c: readonly number[], p: readonly number[]): number[] | null {
   const cx = c[0]!, cy = c[1]! - PLANET_CENTRE_WORLD_Y, cz = c[2]!;
   const dx = p[0]! - c[0]!, dy = p[1]! - c[1]!, dz = p[2]! - c[2]!;
-  const len2 = dx * dx + dy * dy + dz * dz;
-  const t = Math.max(0, Math.min(1, -(cx * dx + cy * dy + cz * dz) / len2));
-  const qx = cx + dx * t, qy = cy + dy * t, qz = cz + dz * t;
-  return qx * qx + qy * qy + qz * qz < R * R;
+  const a = dx * dx + dy * dy + dz * dz;
+  const b = 2 * (cx * dx + cy * dy + cz * dz);
+  const k = cx * cx + cy * cy + cz * cz - R * R;
+  const disc = b * b - 4 * a * k;
+  if (disc <= 0) return null;
+  const t = (-b - Math.sqrt(disc)) / (2 * a);
+  if (t < 0 || t > 1) return null;
+  return [c[0]! + dx * t, c[1]! + dy * t, c[2]! + dz * t];
+}
+
+/** Whether the drawn ground lies over `q` (a point on the ball): the column through it from the planet's centre meets the terrain disc. */
+function underDrawnGround(q: readonly number[]): boolean {
+  const up = q[1]! - PLANET_CENTRE_WORLD_Y;
+  if (up <= 0) return false;
+  // The terrain's rim stands at horizontal radius EDGE on the sphere; compare angles from the axis.
+  const rimUp = Math.sqrt(groundRadiusAt(EDGE, 0) ** 2 - EDGE * EDGE);
+  return Math.hypot(q[0]!, q[2]!) / up <= EDGE / rimUp;
 }
 
 /** A camera `altitude` above the planet's surface over `(x, z)`. */
@@ -56,6 +84,20 @@ function cameraAt(x: number, z: number, altitude: number): { camera: Perspective
   return { camera, at };
 }
 
+/** A point `lift` above the planet's sphere over `(x, z)`. */
+function standing(x: number, z: number, lift: number): number[] {
+  const len = Math.hypot(x, 220, z);
+  const rr = 220 + lift;
+  return [(x / len) * rr, (220 / len) * rr + PLANET_CENTRE_WORLD_Y, (z / len) * rr];
+}
+
+/** Uniform in a disc of `radius` round the park's middle. */
+function inDisc(next: () => number, radius: number): [number, number] {
+  const r = Math.sqrt(next()) * radius;
+  const a = next() * Math.PI * 2;
+  return [Math.cos(a) * r, Math.sin(a) * r];
+}
+
 describe('horizonHides', () => {
   it('hides nothing a sightline can reach, and most of what none can', () => {
     const next = random(19_12_2026);
@@ -63,22 +105,22 @@ describe('horizonHides', () => {
     let samplesChecked = 0;
     let bruteHidden = 0;
     let bruteHiddenCaught = 0;
-    for (let trial = 0; trial < 400; trial += 1) {
-      const { camera, at } = cameraAt((next() - 0.5) * 240, (next() - 0.5) * 240, 0.5 + next() ** 2 * 300);
+    for (let trial = 0; trial < 600; trial += 1) {
+      // Cameras over the park (and some past its rim, which must hide nothing),
+      // from a child's eye to far above the ferris wheel.
+      const [camX, camZ] = inDisc(next, EDGE * 1.4);
+      const { camera, at } = cameraAt(camX, camZ, 0.5 + next() ** 2 * 300);
       noteHorizonView(camera);
       for (let s = 0; s < 60; s += 1) {
-        // A sphere somewhere round the park, standing on or above the ground.
-        const gx = (next() - 0.5) * 700;
-        const gz = (next() - 0.5) * 700;
+        // A sphere somewhere round the park — most on it, some past its rim.
+        const [gx, gz] = inDisc(next, EDGE * 1.6);
         const lift = next() * 30;
         const radius = 0.05 + next() ** 2 * 25;
-        const len = Math.hypot(gx, 220, gz);
-        const rr = 220 + lift + radius;
-        const centre = [(gx / len) * rr, (220 / len) * rr + PLANET_CENTRE_WORLD_Y, (gz / len) * rr];
+        const centre = standing(gx, gz, lift + radius);
         if (horizonHides(centre[0]!, centre[1]!, centre[2]!, radius)) {
           calledHidden += 1;
           // Its centre, the six poles of its sphere (the top among them), and a
-          // scatter of points on its surface — all must be behind the ball.
+          // scatter of points on its surface — every one behind drawn ground.
           const padded = radius + HORIZON_SPHERE_MARGIN_M;
           const points: number[][] = [centre];
           for (const [ax, ay, az] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]) {
@@ -92,47 +134,61 @@ describe('horizonHides', () => {
           }
           for (const p of points) {
             samplesChecked += 1;
-            if (!segmentHitsBall(at, p)) {
+            const entry = entryIntoBall(at, p);
+            const where = `a sphere at (${centre.map((v) => v.toFixed(2)).join(', ')}) r ${radius.toFixed(2)} from a camera at (${at.map((v) => v.toFixed(2)).join(', ')})`;
+            if (!entry) {
+              throw new Error(`horizonHides hid ${where}, but (${p.map((v) => v.toFixed(2)).join(', ')}) on it is in plain sight`);
+            }
+            if (!underDrawnGround(entry)) {
               throw new Error(
-                `horizonHides hid a sphere at (${centre.map((v) => v.toFixed(2)).join(', ')}) r ${radius.toFixed(2)} ` +
-                  `from a camera at (${at.map((v) => v.toFixed(2)).join(', ')}), but (${p.map((v) => v.toFixed(2)).join(', ')}) on it is in plain sight`,
+                `horizonHides hid ${where}, but the sightline to (${p.map((v) => v.toFixed(2)).join(', ')}) enters the ball at ` +
+                  `(${entry.map((v) => v.toFixed(2)).join(', ')}), past the drawn ground's rim, where there is only sky`,
               );
             }
           }
         }
-        // Completeness, on points (a radius-0 sphere): one that brute force
-        // hides even raised two metres, so it is hidden with room to spare.
-        const len2 = Math.hypot(centre[0]!, centre[1]! - PLANET_CENTRE_WORLD_Y, centre[2]!);
-        const k = (len2 + 2) / len2;
-        const raised = [centre[0]! * k, (centre[1]! - PLANET_CENTRE_WORLD_Y) * k + PLANET_CENTRE_WORLD_Y, centre[2]! * k];
-        if (segmentHitsBall(at, raised)) {
+        // Completeness, on points (a radius-0 sphere) over the drawn ground,
+        // seen from a camera over it: one brute force hides under drawn ground
+        // even raised two metres, so it is hidden with room to spare.
+        if (Math.hypot(camX, camZ) > EDGE - 4 || Math.hypot(gx, gz) > EDGE - 4) continue;
+        const raised = standing(gx, gz, lift + radius + 2);
+        const entry = entryIntoBall(at, raised);
+        if (entry && underDrawnGround(entry) && at[1]! - PLANET_CENTRE_WORLD_Y > 0) {
           bruteHidden += 1;
           if (horizonHides(centre[0]!, centre[1]!, centre[2]!, 0)) bruteHiddenCaught += 1;
         }
       }
     }
     process.stderr.write(
-      `horizonHides: ${calledHidden} spheres hidden, ${samplesChecked} points on them all behind the ball; ` +
-        `${bruteHiddenCaught} of ${bruteHidden} points brute force hides were hidden\n`,
+      `horizonHides: ${calledHidden} spheres hidden, ${samplesChecked} points on them all behind drawn ground ` +
+        `(rim ${EDGE.toFixed(1)} m); ${bruteHiddenCaught} of ${bruteHidden} points brute force hides were hidden\n`,
     );
     expect(calledHidden).toBeGreaterThan(1000);
     expect(bruteHiddenCaught / bruteHidden).toBeGreaterThan(0.9);
   });
 
-  it('hides nothing from a camera inside the ball', () => {
-    const { camera } = cameraAt(0, 0, -5);
-    noteHorizonView(camera);
-    expect(horizonHides(0, -100, 150, 0.1)).toBe(false);
+  it('hides nothing from a camera past the drawn ground, or under it', () => {
+    const behind = standing(-60, 0, 1);
+    // Past the rim, high: the park's far side is behind the ball, but the
+    // sightline would enter it where no ground is drawn.
+    noteHorizonView(cameraAt(EDGE + 20, 0, 40).camera);
+    expect(horizonHides(behind[0]!, behind[1]!, behind[2]!, 0.1)).toBe(false);
+    // Over the park, but no higher than the ground's waves reach.
+    noteHorizonView(cameraAt(60, 0, 0.3).camera);
+    expect(horizonHides(behind[0]!, behind[1]!, behind[2]!, 0.1)).toBe(false);
+    // Control: the same point from a camera over the park, a few metres up, is hidden.
+    noteHorizonView(cameraAt(60, 0, 3).camera);
+    expect(horizonHides(behind[0]!, behind[1]!, behind[2]!, 0.1)).toBe(true);
   });
 });
 
 describe('the occluding ball', () => {
-  it('is under the drawn ground everywhere a sightline can graze it', () => {
+  it('is under the drawn ground everywhere it is drawn, the ball pit floor included', () => {
     let lowest = Infinity;
     let where = '';
-    for (let x = -200; x <= 200; x += 1.5) {
-      for (let z = -200; z <= 200; z += 1.5) {
-        if (Math.hypot(x, z) > 200) continue;
+    for (let x = -EDGE; x <= EDGE; x += 1.5) {
+      for (let z = -EDGE; z <= EDGE; z += 1.5) {
+        if (Math.hypot(x, z) > EDGE) continue;
         const r = groundRadiusAt(x, z);
         if (r < lowest) {
           lowest = r;
@@ -140,7 +196,10 @@ describe('the occluding ball', () => {
         }
       }
     }
-    process.stderr.write(`occluding ball: radius ${R}, the ground's lowest ${lowest.toFixed(3)} at ${where}\n`);
-    expect(lowest - R).toBeGreaterThan(0.5);
+    process.stderr.write(
+      `occluding ball: radius ${R}, the drawn ground's lowest ${lowest.toFixed(3)} at ${where} over a disc ${EDGE.toFixed(1)} m across; ` +
+        `less the ball pit's ${BALL_PIT_DEPTH} m, ${(lowest - BALL_PIT_DEPTH).toFixed(3)}\n`,
+    );
+    expect(lowest - BALL_PIT_DEPTH - R).toBeGreaterThan(0.2);
   });
 });

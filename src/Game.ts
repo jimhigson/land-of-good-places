@@ -76,6 +76,7 @@ import { lazyPartsFetching, watchLazyParts } from './world/LazyPart';
 import { batchParkStatics, freezeParkStatics } from './world/parkStatics';
 import { HorizonCull, crowdHorizonCount, horizonCullRequested } from './world/horizonCull';
 import { StaticSections } from './world/sectionStatic';
+import { terrainEdgeRadius } from './world/boundary';
 import { staticBatchRequested } from './world/staticBatch';
 import { PerfOverlay } from './ui/PerfOverlay';
 import { localToWorld } from './world/spaceOrigins';
@@ -483,7 +484,7 @@ export class Game {
     this.world.dayNight.installShadowCache(this.engine.renderer);
     // Nothing the planet's curve hides is drawn (`world/horizonCull.ts`). After
     // the shadow cache, so it is switched off before the shadow pass starts.
-    this.horizon.install(this.engine.renderer);
+    this.horizon.install(this.engine.renderer, terrainEdgeRadius());
 
     // Spawn at the park edge by the gate, looking into the park — or wherever a
     // continued game left off (see `resolveSpawn`).

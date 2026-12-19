@@ -34,13 +34,34 @@ import { PLANET_CENTRE_WORLD_Y, PLANET_RADIUS } from './geo';
  * `render` has updated every matrix, so a moving thing — a child, the train, a
  * ride's car, everything she wears — is tested where it is drawn this frame.
  *
+ * ## The ball must be under drawn ground, or it hides nothing
+ *
+ * The ball is an idea; what actually stops a sightline is the drawn terrain,
+ * which is a **disc**, `terrainEdgeRadius()` across, with sky beyond its rim.
+ * A sightline to a point the ball hides enters the ball somewhere on the
+ * great-circle arc between the camera's foot and the point's foot (the
+ * sightline, the camera, the point and the planet's centre share one plane).
+ * So the test hides nothing unless **the camera's foot and the whole sphere
+ * stand over the drawn disc** — a cap of the planet, which contains every arc
+ * between two of its points, so the sightline enters the ball under drawn
+ * ground, and on its way down it has crossed that ground's upper face. Until
+ * `Game` says how far the ground reaches ({@link setHorizonGround}) the test
+ * hides nothing at all; and a camera at or below the ground's highest (the
+ * planet plus the waves' 0.69 m) hides nothing either, since a sightline from
+ * under the surface need not cross it.
+ *
+ * That costs nothing today: the ordinary camera at the park's edge stands
+ * behind her, past the rim, and from there the horizon hides nothing anyway.
+ *
  * ## The margins
  *
  * - **The ball is {@link HORIZON_GROUND_SLACK_M} smaller than the planet.** The
  *   drawn ground rolls `groundWaves` above and below the sphere (at most
  *   0.69 m: the three amplitudes summed, × `TERRAIN_HEIGHT_SCALE`), and a
  *   sightline grazing a dip sees a little further than the sphere says. The
- *   occluder is a ball that the ground never goes below.
+ *   occluder is a ball that the ground never goes below — nor the ball pit's
+ *   floor, scooped 0.55 m under the grass (`test/geo/horizonCull.test.ts`
+ *   measures both).
  * - **Every sphere is padded by {@link HORIZON_SPHERE_MARGIN_M}**: float slop,
  *   and a crowd child's box is a frame old (`InstancedCrowd.cullTo`).
  *
@@ -72,6 +93,11 @@ import { PLANET_CENTRE_WORLD_Y, PLANET_RADIUS } from './geo';
 export const HORIZON_GROUND_SLACK_M = 1.5;
 /** Added to every sphere tested: float slop, and a crowd child's frame-old box. */
 export const HORIZON_SPHERE_MARGIN_M = 0.5;
+
+/** How far inside the drawn ground's rim a camera's foot, and all of a hidden sphere, must stand ({@link setHorizonGround}). */
+export const HORIZON_RIM_MARGIN_M = 2;
+/** The highest the drawn ground reaches above the planet's sphere (the waves' summed amplitudes); a camera no higher than this hides nothing. */
+export const HORIZON_GROUND_TOP_M = 0.69;
 
 /** The ball that hides things: the planet, {@link HORIZON_GROUND_SLACK_M} smaller. */
 export const HORIZON_OCCLUDER_RADIUS = PLANET_RADIUS - HORIZON_GROUND_SLACK_M;
@@ -111,13 +137,41 @@ export function setHorizonCullEnabled(on: boolean): void {
 }
 
 /**
+ * The drawn ground, as a cone from the planet's centre round world up: the cap
+ * of the planet it covers ({@link setHorizonGround}). Nothing outside it can be
+ * hidden, and nothing can be hidden from a camera standing outside it.
+ */
+const ground = { known: false, sinD: 0, cosD: 1 };
+
+/**
+ * Tells the horizon how far the drawn ground reaches: `edgeRadius` from the
+ * planet's axis, as the terrain is built (`terrainEdgeRadius()`). Until this is
+ * called nothing is hidden. `Game` calls it once the park exists.
+ */
+export function setHorizonGround(edgeRadius: number): void {
+  const reach = Math.max(0, Math.min(PLANET_RADIUS, edgeRadius - HORIZON_RIM_MARGIN_M));
+  ground.known = reach > 0;
+  ground.sinD = reach / PLANET_RADIUS;
+  ground.cosD = Math.sqrt(1 - ground.sinD * ground.sinD);
+}
+
+/**
+ * How far inside the drawn ground's cap the point `(x, y, z)` stands, in
+ * metres (negative outside): its distance to the cone's surface. A sphere of
+ * radius `r` is wholly over the drawn ground when this is at least `r`.
+ */
+function insideGround(x: number, y: number, z: number): number {
+  return (y - PLANET_CENTRE_WORLD_Y) * ground.sinD - Math.sqrt(x * x + z * z) * ground.cosD;
+}
+
+/**
  * The horizon of one camera: written by {@link noteHorizonView}, read by
  * {@link horizonHides}. Module state rather than an object handed about, so the
  * crowd and the scene ask the same question of the same camera without a
  * second owner of the maths; nothing allocates.
  */
 const view = {
-  /** False when there is nothing to hide: culling off, or the camera inside the ball. */
+  /** False when there is nothing to hide: culling off, the ground not yet known, the camera not over it or not above it. */
   active: false,
   cx: 0,
   cy: 0,
@@ -143,8 +197,10 @@ export function noteHorizonView(camera: Camera): void {
   const oz = cz;
   const rc = Math.sqrt(ox * ox + oy * oy + oz * oz);
   const R = occluderRadius;
-  // Inside the ball, or so close to it that the cone is a plane: hide nothing.
-  view.active = enabled && rc > R + 0.01;
+  // Hide nothing unless the camera stands over the drawn ground and above the
+  // highest of it: then every sightline the ball stops crosses that ground on
+  // its way down (see the header).
+  view.active = enabled && ground.known && rc > Math.max(R, PLANET_RADIUS + HORIZON_GROUND_TOP_M) + 0.01 && insideGround(cx, cy, cz) >= 0;
   if (!view.active) return;
   view.cx = cx;
   view.cy = cy;
@@ -175,7 +231,9 @@ export function horizonHides(x: number, y: number, z: number, radius: number): b
   const down = -(vx * view.ux + vy * view.uy + vz * view.uz);
   if (down <= 0) return false;
   const across = Math.sqrt(Math.max(0, vx * vx + vy * vy + vz * vz - down * down));
-  return down * view.sinB - across * view.cosB >= r;
+  if (down * view.sinB - across * view.cosB < r) return false;
+  // …and wholly over the drawn ground, so it is the ground that hides it.
+  return insideGround(x, y, z) >= r;
 }
 
 /** What the main pass culled by the horizon on the last draw, for `?perf=1` and the harness. */
@@ -282,12 +340,14 @@ export class HorizonCull {
   }
 
   /**
-   * Teaches three's frustum test the horizon (inert until {@link begin}), and
+   * Teaches three's frustum test the horizon (inert until {@link begin}) over
+   * ground drawn `groundEdgeRadius` from the planet's axis, and
    * switches it off at the door of `renderer`'s shadow pass, so **the shadow
    * maps are drawn from everything, exactly as before**. Call after anything
    * else that wraps the shadow pass (`sunShadowCache.ts`), so this runs first.
    */
-  install(renderer: WebGLRenderer): void {
+  install(renderer: WebGLRenderer, groundEdgeRadius: number): void {
+    setHorizonGround(groundEdgeRadius);
     patchFrustum();
     const shadowMap = renderer.shadowMap;
     const original = shadowMap.render.bind(shadowMap) as ShadowRender;
