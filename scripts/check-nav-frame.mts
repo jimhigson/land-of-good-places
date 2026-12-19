@@ -354,6 +354,8 @@ interface Answer {
   readonly reachedGoal: boolean;
   readonly endY: number;
   readonly out: Float32Array;
+  readonly free: boolean;
+  readonly jumps: Uint8Array;
 }
 const answers: Answer[] = [];
 let compared = 0;
@@ -376,6 +378,8 @@ navProto['advanceRequest'] = function (this: NavGrid, ...args: unknown[]): unkno
       reachedGoal: request.reachedGoal,
       endY: request.endY,
       out: request.out.slice(0, request.count * 2),
+      free: request.free,
+      jumps: request.jumps.slice(0, request.count),
     });
   }
   return answered;
@@ -393,10 +397,12 @@ const verifyAnswers = (): void => {
       }
       const [sx, sz, sy] = answer.start;
       const [gx, gz, gy] = answer.goal;
-      const count = answer.grid.findRoute(sx, sz, sy, gx, gz, gy, scratch);
+      // Asked as it was asked: her own routes may hop (`free`), and say where.
+      const count = answer.grid.findRoute(sx, sz, sy, gx, gz, gy, scratch, answer.free);
       compared += 1;
       let same = count === answer.count && answer.grid.lastRouteReachedGoal === answer.reachedGoal && Object.is(answer.grid.lastRouteEndY, answer.endY);
       for (let i = 0; same && i < count * 2; i += 1) same = Object.is(scratch[i], answer.out[i]);
+      for (let i = 0; same && i < count; i += 1) same = answer.grid.lastRouteJumps[i] === answer.jumps[i];
       if (!same && mismatches.length < 5) {
         mismatches.push(
           `(${sx.toFixed(2)}, ${sz.toFixed(2)}) → (${gx.toFixed(2)}, ${gz.toFixed(2)}): sliced ${answer.count} waypoints / reached ${answer.reachedGoal} / ends ${answer.endY}, ` +

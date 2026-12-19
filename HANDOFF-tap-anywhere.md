@@ -15,12 +15,19 @@ roof reached by walking up the slide.
   8 cells per metre dropped. Cached per node per lattice generation.
 - Hop landings are rigid in smoothing and flagged: `lastRouteJumps` /
   `lastRouteHeights` (and `RouteRequest.jumps` / `.heights`, `.free`).
-- Her flood (`canReach`, used by the tap pick) includes hops.
+- Her flood (`canReach`, used by the tap pick) includes hops, **walking first**:
+  every node walking reaches is queued (`ReachFlood.order`), and only once the
+  walk runs out are its hops scanned (`forEachHop`, cheap) and tested
+  (`hopClearOnce`, cached per pair) — and only those landing somewhere not yet
+  reached. Seed 5: 3212 ms -> 266 ms (old walk-only flood ~100 ms; sliced to
+  the frame budget anyway).
 - **Closures** on her map (`playerNavGrid` → `{ roam: true }`): a closure marks
   levels `CLOSED_LEVEL` instead of shutting them; closed nodes cost x4
   (`CLOSED_COST`). Flag lives in `nodeSample`'s bit 128 (`STAND_MASK` for the
   stand point).
-- `TapNavigator`: on a hop leg (`routeJumps[routeIndex]`), presses jump when
+- `check:nav-frame` re-asks sliced answers whole: it now asks with the same
+  `free` and compares the jump flags too.
+- `TapNavigator`: up to `HOP_TRIES` (4) presses per hop. On a hop leg (`routeJumps[routeIndex]`), presses jump when
   near the take-off or blocked, every 0.3 s while on the ground; doesn't retire
   a hop landing until she is on its level; dash eases down to the next take-off.
 
@@ -31,6 +38,5 @@ After: fountain water 4/4 (1 hop), track 6/6, slide already 5/6 (top point has n
 
 ## Open
 
-- Her flood took 3.2 s with hops (profiling). Needs to be cheap.
 - Castle roof probe points still to be placed on the roof itself.
 - Boot headless and tap; PR.
