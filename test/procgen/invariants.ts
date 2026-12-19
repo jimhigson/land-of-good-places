@@ -234,8 +234,8 @@ import { BALL_PIT_DEPTH, BALL_PIT_WALL_FOOT_RADIUS, ballPitInsideAt } from '../.
 import { SUPPORT_REACH_TOLERANCE as CRUISER_SUPPORT_REACH_TOLERANCE } from '../../src/world/coaster/cruiserDimensions.ts';
 import { CRUISER_MAX_UNSUPPORTED_SPAN } from '../../src/world/coaster/pylons.ts';
 import { FLIGHTS_Z0, SIDE_SIGN, STATION_RISER, STATION_SIDES, STATION_WAY_UP, stationToWorld } from '../../src/world/coaster/cruiserStation.ts';
-import { FIRST_STEP_FROM, StationFrame } from '../../src/world/coaster/stationFrame.ts';
-import { STATION_HEIGHT as CRUISER_STATION_HEIGHT, STATION_FLIGHT_WIDTH, STATION_PLATFORM_HALF_LENGTH, STATION_STAIR_TREAD } from '../../src/world/coaster/cruiserStationDimensions.ts';
+import { StationFrame, firstStepOnto } from '../../src/world/coaster/stationFrame.ts';
+import { STATION_HEIGHT as CRUISER_STATION_HEIGHT, STATION_FLIGHT_WIDTH, STATION_PLATFORM_HALF_LENGTH } from '../../src/world/coaster/cruiserStationDimensions.ts';
 import { CRUISER_STATION_PLOT_ID, STATION_EXTENT_RADIUS, STATION_PLOT_CENTRE } from '../../src/world/coaster/stationPlot.ts';
 import {
   BAR_HALF_SPAN_AT_PARK_SCALE,
@@ -5560,11 +5560,8 @@ const skyCruiserBoardsFromItsStation: Invariant = (facts) => {
   }
   // Her first step, off the ground just in front of the first tread onto the
   // first tread she can stand on, both as the physics world has them — found
-  // where the station **draws** them (`StationFrame`): it leans with the
-  // planet, so the flat (x, z) of a tread is over the next one up on a station
-  // far enough out (seed 5 restart 6: 0.64 m read there, 0.35 m the real
-  // step). The tread is the first whose top stands clear of the ground: the
-  // lowest may be buried in a bank.
+  // where the station **draws** them (`firstStepOnto`, the one owner of the
+  // question the station's planner asks of the ramp before it is built).
   const base = route.pointAt(pose.at, new Vector3()).y - CRUISER_STATION_HEIGHT;
   const frame = new StationFrame(pose.x, base, pose.z);
   const flat = { x: 0, z: 0 };
@@ -5572,25 +5569,17 @@ const skyCruiserBoardsFromItsStation: Invariant = (facts) => {
     stationToWorld(pose, x, z, flat);
     return frame.drawn({ x: flat.x, y, z: flat.z }, new Vector3());
   };
+  const builtSurfaceBelow = (x: number, y: number, z: number, reach: number): number | null =>
+    facts.world.physics.groundBelow(x, y, z, reach)?.y ?? null;
   // Both staircases: up the entry's, and down the exit's — whose last step is
   // the same step, the other way.
   const firstSteps: string[] = [];
   for (const side of STATION_SIDES) {
-    const footX = STATION_WAY_UP[1]!.x * SIDE_SIGN[side];
-    const toe = drawnAt(footX, base, FLIGHTS_Z0 - FIRST_STEP_FROM);
-    const ground = terrainHeight(toe.x, toe.z);
-    let treadTop: number | null = null;
-    let tread = toe;
-    for (let n = 1; n <= 4 && treadTop === null; n += 1) {
-      tread = drawnAt(footX, base + STATION_RISER * n, FLIGHTS_Z0 + STATION_STAIR_TREAD * (n - 0.5));
-      const top = facts.world.physics.groundBelow(tread.x, tread.y + 0.5, tread.z, 1)?.y ?? null;
-      if (top !== null && top > ground + 0.02) treadTop = top;
-    }
-    if (treadTop === null) {
+    const { toe, tread, step } = firstStepOnto(pose, frame, base, side, terrainHeight, builtSurfaceBelow);
+    if (tread === null || step === null) {
       complaints.push(`nothing to stand on at the ${side} stairs' first treads, from ${fmt([toe.x, toe.z])}`);
       firstSteps.push(`${side} none`);
     } else {
-      const step = treadTop - ground;
       firstSteps.push(`${side} ${step.toFixed(2)} m`);
       if (step > BUILDING_STEP_UP) {
         complaints.push(`her first step onto the station's ${side} stairs at ${fmt([tread.x, tread.z])} is ${step.toFixed(2)} m, over her ${BUILDING_STEP_UP} m step`);
