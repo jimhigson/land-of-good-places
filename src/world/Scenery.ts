@@ -1198,8 +1198,12 @@ function buildWoodenWalls(physics: Physics, built: PlacedWallRun[], runs: readon
     group.add(cap);
     // The post and the ball on it, as drawn: taller than the boards either
     // side by a third of a metre and a cap, so a child walking along a wall's
-    // top meets the post (or steps up onto its cap).
-    physics.solid([post, cap], 'hull', 'wooden wall post');
+    // top meets the post (or steps up onto its cap). Each a hull of its own:
+    // one hull round both flared from the post's foot out to the ball's
+    // widest, 0.16 m clear of the drawn post at her hip (`check:collider-fit`,
+    // #946), as a lamp's parts are each their own.
+    physics.solid(post, 'hull', 'wooden wall post');
+    physics.solid(cap, 'hull', 'wooden wall post');
   }
 
   return group;

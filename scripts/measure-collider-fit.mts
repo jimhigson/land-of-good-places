@@ -49,7 +49,13 @@
  *
  * - `shift`, `grow`: `offset = grow + shift · n̂` fitted round the outline at
  *   her ankle — the drawn cross-section's displacement from the collider and
- *   its uniform oversize.
+ *   its uniform oversize. Fitted over the probes that face one another across
+ *   it only: a side probed with nothing probed facing it cannot tell the
+ *   thing moved that way from its ends drawn unlike its sides. A banquet
+ *   bench's end beside the next bench is not at her feet (she would be
+ *   standing on that bench), so only its far end was probed, its legs set in
+ *   0.27 m there against 0.13 m along its sides: read as a 0.14 m shift
+ *   (#946, half of every park's 60).
  * - `spread`: how far the drawn side moves, against the collider's face,
  *   between the lowest and highest of her feet's heights probed at one point.
  * - `worldLean`: a drawn side leaned by θ toward plan direction L has normal
@@ -139,11 +145,14 @@ const LEAN_MAX_SIN = Math.sin((50 * Math.PI) / 180);
 const MUTATE = process.env['MUTATE'] ?? '';
 /** How far east the measure reads the drawing against a collider: `MUTATE=shift`'s, or `shift-one`'s on its one solid. */
 let SHIFT = MUTATE === 'shift' ? 0.1 : 0;
-/** `MUTATE=shift-one` / `shift-pole`: the kind and park whose first solid (leaning at least `minTilt`°) alone is moved, and how far. */
-const SHIFT_ONES: Readonly<Record<string, { kind: string; seed: number; by: number; minTilt: number }>> = {
+/**
+ * `MUTATE=shift-one` / `shift-pole` / `shift-pylon`: the kind and park whose first solid (leaning at least `minTilt`°, its
+ * top at least `minHeight` over the ground, so that its sides are measured) alone is moved, and how far.
+ */
+const SHIFT_ONES: Readonly<Record<string, { kind: string; seed: number; by: number; minTilt: number; minHeight?: number }>> = {
   'shift-one': { kind: 'crate', seed: 5, by: 0.15, minTilt: 0 },
   'shift-pole': { kind: 'fairy light pole', seed: 7, by: Number(process.env['SHIFT_BY'] ?? 0.3), minTilt: 20 },
-  'shift-pylon': { kind: 'sky cruiser pylon', seed: 3, by: 0.15, minTilt: 0 },
+  'shift-pylon': { kind: 'sky cruiser pylon', seed: 3, by: 0.15, minTilt: 0, minHeight: 1 },
 };
 /**
  * `MUTATE=lift-pylon`: the first Sky Cruiser pylon on park 3 whose top is
@@ -510,6 +519,13 @@ const normalOf = (given: (x: number, z: number) => number, x: number, z: number)
  * it: a pylon's to the track resting on it (3.86 m), a castle tower's to the
  * roof deck beside it (11.6 m), a fairy-light pole's to a tree's canopy
  * (1.34 m) — each a face of something else, leaning 41–127° off the top.
+ *
+ * A top is where she stands: only where the collider's top faces up (as a
+ * drawn top must, `nearestTop`) is it anchored or measured. A collider made
+ * of its drawing's own triangles has steep faces among its tops — a boiler's
+ * flank, a rim — and the up-facing drawn face nearest one is another face
+ * (#946: the train engine's, anchored 71° off its collider's top at one
+ * point, read 0.15 m under it).
  */
 const fitTop = (
   points: readonly [number, number][],
@@ -519,13 +535,17 @@ const fitTop = (
   own: ReadonlySet<number> | null = null,
 ): TopFit => {
   const ordered = [...points].sort((p, q) => Math.hypot(p[0] - centre[0], p[1] - centre[1]) - Math.hypot(q[0] - centre[0], q[1] - centre[1]));
+  const facesUp = (x: number, z: number): boolean => {
+    const n = normalAt ? normalAt(x, z) : normalOf(given, x, z);
+    return n !== null && n[1] >= 0.5;
+  };
   const far = Math.max(1e-6, Math.hypot(ordered[ordered.length - 1]![0] - centre[0], ordered[ordered.length - 1]![1] - centre[1]));
   let plane: Plane | null = null;
   let mesh = '';
   for (const [x, z] of ordered) {
     if (Math.hypot(x - centre[0], z - centre[1]) > CORE * far + 1e-6) break;
     const y = given(x, z);
-    if (!Number.isFinite(y)) continue;
+    if (!Number.isFinite(y) || !facesUp(x, z)) continue;
     const hit = nearestTop(x - SHIFT, z, y, ANCHOR, own);
     if (!hit) continue;
     plane = { x, y: hit.y, z, nx: hit.nx, ny: hit.ny, nz: hit.nz };
@@ -547,6 +567,7 @@ const fitTop = (
   for (const [x, z] of points) {
     const y = given(x, z);
     if (!Number.isFinite(y)) continue;
+    if (!facesUp(x, z)) { beyond += 1; continue; }
     const hit = onPlane(plane, x - SHIFT, z, own);
     if (!hit) { beyond += 1; continue; }
     // Something else of its own drawn nearer the collider's top than the plane is: the plane is not its top here.
@@ -633,9 +654,15 @@ for (const shape of shapes) {
   const baseAtCentre = shape.baseAt(cx, cz);
   const banded = Number.isFinite(baseAtCentre) && baseAtCentre > groundAtCentre + 0.3;
   const given = (x: number, z: number): number => shape.topAt(x, z) + LIFT + TIP * (x - cx);
-  // `MUTATE=shift-one` / `shift-pole`: this solid alone, if it is the one.
+  const height = Number.isFinite(topAtCentre) ? topAtCentre - groundAtCentre : Infinity;
+  // `MUTATE=shift-one` / `shift-pole` / `shift-pylon`: this solid alone, if it is the one.
   if (SHIFT_ONE) {
-    const one = !shiftedOne && kind === SHIFT_ONE.kind && Number(process.env['LGP_SEED']) === SHIFT_ONE.seed && tiltAt(cx, groundAtCentre, cz) >= SHIFT_ONE.minTilt;
+    const one =
+      !shiftedOne &&
+      kind === SHIFT_ONE.kind &&
+      Number(process.env['LGP_SEED']) === SHIFT_ONE.seed &&
+      tiltAt(cx, groundAtCentre, cz) >= SHIFT_ONE.minTilt &&
+      height >= (SHIFT_ONE.minHeight ?? Number.NEGATIVE_INFINITY);
     if (one) {
       shiftedOne = true;
       process.stderr.write(`MUTATE=${MUTATE}: the ${kind} at (${cx.toFixed(1)}, ${cz.toFixed(1)}), leaning ${tiltAt(cx, groundAtCentre, cz).toFixed(1)}° with the planet, read ${SHIFT_ONE.by} m east of its collider\n`);
@@ -655,7 +682,7 @@ for (const shape of shapes) {
     tilt: tiltAt(cx, groundAtCentre, cz),
     sheared: false,
     soft: softTopped(kind),
-    height: Number.isFinite(topAtCentre) ? topAtCentre - groundAtCentre : Infinity,
+    height,
     top: standable && Number.isFinite(topAtCentre) && insidePoints.length > 0 ? fitTop(insidePoints, [cx, cz], given, TIP === 0 ? (x, z) => shape.topNormalAt(x, z) : undefined, shape.own) : null,
     side: null,
   };
@@ -775,7 +802,10 @@ for (const shape of shapes) {
     const radial = fitLean(radialFaces, LEAN_MAX_SIN);
     const world = fitLean(worldFaces, LEAN_MAX_SIN);
     const colliderLean = fitLean(colliderFaces, LEAN_MAX_SIN);
-    const ankle = [...byLevel.keys()].sort((p, q) => p - q).map((level) => fitLean(byLevel.get(level)!)).find((fit) => fit !== null) ?? null;
+    // Only probes with another facing them across the solid (the header's `shift`).
+    const facingAnother = (faces: readonly [number, number, number][]): [number, number, number][] =>
+      faces.filter(([ax, az]) => faces.some(([bx, bz]) => ax * bx + az * bz < -0.5));
+    const ankle = [...byLevel.keys()].sort((p, q) => p - q).map((level) => fitLean(facingAnother(byLevel.get(level)!))).find((fit) => fit !== null) ?? null;
     const spreads: number[] = [];
     for (const levels of byPoint.values()) if (levels.length >= 2) spreads.push(Math.abs(levels[levels.length - 1]![1] - levels[0]![1]));
     spreads.sort((p, q) => p - q);

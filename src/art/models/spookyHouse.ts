@@ -71,8 +71,9 @@ const STYLES: Readonly<Record<string, PartStyle>> = {
  * corners), so she stopped short of the drawn wall all the way round, and the
  * walls' bellied out from the plinth's 0.12 m lip (`check:collider-fit`,
  * #946). The walls, the trim, the roof and its trim are
- * their own triangles; the door, a flat slab, is a box; the hood, the chimney
- * and the ghost, each one lump, are hulls, so a slope stays a slope.
+ * their own triangles; the door, the hood, the chimney and the ghost, each
+ * one lump, are hulls, so a slope stays a slope — the door's arched top
+ * among them, which a box stood 0.10 m over at its shoulders.
  */
 export interface SpookyHouseSolid {
   readonly meshes: readonly Mesh[];
@@ -125,7 +126,7 @@ export function createSpookyHouseExterior(): SpookyHouseExterior {
     solids: [
       { meshes: of('spooky-plinth', 'spooky-walls'), shape: 'mesh', what: 'spooky house walls' },
       { meshes: of('spooky-trim', 'spooky-windows'), shape: 'mesh', what: 'spooky house windows' },
-      { meshes: of('spooky-door', 'spooky-boards'), shape: 'box', what: 'spooky house door' },
+      { meshes: of('spooky-door', 'spooky-boards'), shape: 'hull', what: 'spooky house door' },
       { meshes: of('spooky-roof'), shape: 'mesh', what: 'spooky house roof' },
       { meshes: of('spooky-roof-trim'), shape: 'mesh', what: 'spooky house roof' },
       { meshes: of('spooky-hood'), shape: 'hull', what: 'spooky house door hood' },
