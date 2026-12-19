@@ -1650,18 +1650,18 @@ export const SUITE_DOOR_WIDTH = 2.4;
  * side of it, so moving a bed without moving its partition is a bed in a wall;
  * `check:hotel` measures that too.
  */
-// Bedroom1's and bedroom3's spots shifted 3.8 m with their bedrooms when
-// `SUITE.halfX` grew for issue #274 (see the comment there); bedroom2's is
-// untouched, since bedroom2 grew symmetrically about its own centre.
-// z is -4.85, it was -5.2 (9 Dec 2026, #891): behind a bed's head, between it and the north wall, her body fitted
-// in a lane 0.26 m wider than she is — walkable, but narrower than the router's 0.5 m cells, so the router saw
-// five isolated standable cells and no way to them (`check:hotel` probe 31, suite: "a child tapping there is
-// ignored"). At 1.85 m (0.6 m of slack) the lane is a lane to the router too. (Not narrower: a gap between
-// her body and her body + 2 skins HANGS her, as the ocean bathroom's strip did.)
+// **Every bedroom grew 1.5× across and 1.5× deep on 19 Dec 2026** (see
+// `SUITE.halfX`), and each bed's x scaled with its bedroom: -10.7, -0.4 and
+// 11.0 became -16.05, -0.6 and 16.5. Its z is the middle of its bedroom's
+// clear floor, -6.425, so the bed stands in open floor with 3.5 m clear behind
+// its head and in front of its foot — nothing behind it to be wedged in.
+// (The 9 Dec 2026 lesson still holds: a lane behind a bed only a little wider
+// than she is reads as isolated cells to the router, and one her width plus
+// two skins hangs her. This one is three of her across.)
 export const SUITE_BED_SPOTS: readonly (readonly [number, number])[] = [
-  [-10.7, -4.85],
-  [-0.4, -4.85],
-  [11.0, -4.85],
+  [-16.05, -6.425],
+  [-0.6, -6.425],
+  [16.5, -6.425],
 ];
 
 /**
@@ -1678,9 +1678,13 @@ export const SUITE_BED_SPOTS: readonly (readonly [number, number])[] = [
  */
 export const MIDDLE_BEDROOM_INDEX = 1;
 
-/** Where the bedside tables stand — beside each bed, same reasoning as above. */
-export const SUITE_BEDSIDE_X: readonly number[] = [-9.2, 1.1, 12.5];
-export const SUITE_BEDSIDE_Z = -4.85;
+/**
+ * Where the bedside tables stand — beside each bed, same reasoning as above:
+ * 1.5 m east of its bed's middle, level with it. Read off the beds rather than
+ * typed beside them, so a bed that moves takes its table with it.
+ */
+export const SUITE_BEDSIDE_X: readonly number[] = SUITE_BED_SPOTS.map(([x]) => x + 1.5);
+export const SUITE_BEDSIDE_Z = SUITE_BED_SPOTS[0]?.[1] ?? 0;
 
 /**
  * A human bed's own footprint half-extents — `Hotel.dressSuite`'s
@@ -1717,8 +1721,10 @@ export const BEDSIDE_TABLE_RADIUS = Math.hypot(BEDSIDE_TABLE_HALF_X, BEDSIDE_TAB
  * pet bed clear of them**, and `check:hotel` (3c) asks it of every bedroom.
  *
  * **The west cluster stands full size in the middle bedroom's north-west
- * corner, (-6.95, -6.95)**, against the partition it shares with the west
- * bedroom. It is chosen to be *seen*: the default camera looks north-west, so
+ * corner, (-10.95, -10.1)**, against the partition it shares with the west
+ * bedroom. (It was (-6.95, -6.95) until the suite grew 1.5× on 19 Dec 2026;
+ * all three props kept their distances from the walls of their own corner, so
+ * every point below about walls still holds.) It is chosen to be *seen*: the default camera looks north-west, so
  * a prop with a partition or a pet bed between it and the camera is a prop
  * nobody sees, and this corner has neither. It is in the frame she arrives to
  * at the suite door, and in every frame of the middle bedroom.
@@ -1727,14 +1733,14 @@ export const BEDSIDE_TABLE_RADIUS = Math.hypot(BEDSIDE_TABLE_HALF_X, BEDSIDE_TAB
  * - The collider clears the partition's and the north wall's bands (0.25 m
  *   and 0.3 m from their lines), which is `check:hotel`'s
  *   furniture-against-wall pass.
- * - The nearest pet bed, the middle bedroom's westmost at (-5.15, -6.81), is
- *   0.27 m off it, and no pet bed slot moves for it: {@link petBedSlots}
- *   never reaches this corner.
+ * - The nearest pet bed, the middle bedroom's westmost at (-7.55, -9.96), is
+ *   a walkway off it ({@link PET_BED_WALKWAY}), and no pet bed slot moves for
+ *   it: {@link petBedSlots} never reaches this corner.
  * - It is too close to the corner for her to get behind it, and the floor in
  *   front of it is open down to the hall partition, so it shuts no strip.
  *
  * **Not in the west bedroom, where main stands it.** Every spot there either
- * trapped her or was hidden:
+ * trapped her or was hidden (these are the pre-19-Dec coordinates):
  * - Full size in the north-west corner, at (-13.4, -7), the pet bed laid
  *   there — 1.69 m across at (-13.14, -6.81) — went 0.33 m from its middle; a
  *   jump off the bedside table onto that bed left her wedged in the crystals
@@ -1756,9 +1762,9 @@ export const BEDSIDE_TABLE_RADIUS = Math.hypot(BEDSIDE_TABLE_HALF_X, BEDSIDE_TAB
  *   partition stands between it and the camera: a child saw one crystal tip.
  */
 export const SUITE_CRYSTAL_SPOTS = {
-  westCluster: { x: -6.95, z: -6.95, scale: 1, radius: 0.69 },
-  eastCluster: { x: 13.6, z: -7, scale: 1, radius: 0.6 },
-  bathroomPlanter: { x: -13.4, z: 6.6, scale: 1, radius: 0.6 },
+  westCluster: { x: -10.95, z: -10.1, scale: 1, radius: 0.69 },
+  eastCluster: { x: 21.0, z: -10.15, scale: 1, radius: 0.6 },
+  bathroomPlanter: { x: -20.8, z: 9.75, scale: 1, radius: 0.6 },
 } as const;
 
 /**
@@ -1806,10 +1812,41 @@ export function petBedPitch(): number {
 const PET_BED_DOORWAY_MARGIN = 0.6;
 
 /**
- * The rectangle around a bedroom's own human bed and bedside table (both
+ * **The floor she walks between two pet beds, and between a pet bed and the bed
+ * she sleeps in** — three of her radius, the walkway the lounge sofa keeps
+ * along its north side and for the same reason: a gap one body wide is a coin
+ * toss for the router's half-metre lattice, and one a little over her width
+ * hangs her.
+ *
+ * Jim, 19 Dec 2026: *"can get stuck in the hotel bedroom behind the beds."*
+ * The pet beds stood 0.9 m off the human bed and 0.6 m off each other, gaps
+ * her 1.24 m cannot pass, so the floor behind the bed's head was walled in by
+ * the north wall, the bed and a pet bed at each end: a hop off a bed put her
+ * in it and no walk got her out. Making the room bigger alone would not have
+ * opened it — the slots were tiled off the furniture, not off the walls, and
+ * would have packed round the bed as tightly in a bigger room. Every gap
+ * {@link petBedSlots} leaves is now either this wide or too narrow to enter.
+ */
+export const PET_BED_WALKWAY = 3 * PLAYER_RADIUS;
+
+/** How far off a wall a pet bed stands when it stands against one: the first row's gap to the north wall. */
+const PET_BED_WALL_GAP = 0.1;
+
+/**
+ * Centre-to-centre spacing of pet-bed rows and columns: never closer than the
+ * companions asleep in them need ({@link petBedPitch}), and never so close
+ * that the floor between two beds is narrower than {@link PET_BED_WALKWAY}.
+ */
+function petBedStep(): number {
+  return Math.max(petBedPitch(), 2 * petBedFootprintRadius() + PET_BED_WALKWAY);
+}
+
+/**
+ * The span of x around a bedroom's own human bed and bedside table (both
  * {@link SUITE_BED_SPOTS}`[bedIndex]` and {@link SUITE_BEDSIDE_X}`[bedIndex]`)
- * that a pet bed must stay clear of, widened by {@link petBedFootprintRadius}
- * so a pet bed's own footprint clears it, not just its centre.
+ * that a pet bed's centre must stay out of: the furniture, widened by a
+ * {@link PET_BED_WALKWAY} and by {@link petBedFootprintRadius}, so a pet bed's
+ * own footprint stands a walkway clear of it, not just its centre.
  *
  * Takes `bedIndex` rather than always reading bedroom 2 (issue #279's
  * original shape) because issue #274/#275's follow-up bug (Jim, 18 Aug 2026:
@@ -1823,11 +1860,35 @@ const PET_BED_DOORWAY_MARGIN = 0.6;
 function humanFurnitureKeepOutX(bedIndex: number): { readonly minX: number; readonly maxX: number } {
   const [bedX] = SUITE_BED_SPOTS[bedIndex] ?? [0, 0];
   const bedsideX = SUITE_BEDSIDE_X[bedIndex] ?? 0;
-  const radius = petBedFootprintRadius();
+  const reach = petBedFootprintRadius() + PET_BED_WALKWAY;
   return {
-    minX: Math.min(bedX - SUITE_BED_HALF_X, bedsideX - BEDSIDE_TABLE_RADIUS) - radius,
-    maxX: Math.max(bedX + SUITE_BED_HALF_X, bedsideX + BEDSIDE_TABLE_RADIUS) + radius,
+    minX: Math.min(bedX - SUITE_BED_HALF_X, bedsideX - BEDSIDE_TABLE_RADIUS) - reach,
+    maxX: Math.max(bedX + SUITE_BED_HALF_X, bedsideX + BEDSIDE_TABLE_RADIUS) + reach,
   };
+}
+
+/**
+ * One row's pet-bed columns on one side of the human furniture, nearest
+ * first: from `start` (a {@link humanFurnitureKeepOutX} edge) out toward
+ * `wall` (the bedroom's clear floor edge on that side) every
+ * {@link petBedStep}, while a bed still fits. **The outermost is pushed flat
+ * against the wall when the floor it would leave there is narrower than a
+ * {@link PET_BED_WALKWAY}** — a strip she can only just get into is the one
+ * shape of floor this layout exists not to make, and against the wall there
+ * is no strip at all.
+ */
+function petBedColumns(start: number, wall: number, direction: -1 | 1): number[] {
+  const radius = petBedFootprintRadius();
+  const step = petBedStep();
+  const xs: number[] = [];
+  for (let x = start; direction * (wall - x) >= radius; x += direction * step) xs.push(x);
+  const last = xs.length - 1;
+  const outer = xs[last];
+  if (outer !== undefined) {
+    const gap = direction * (wall - outer) - radius;
+    if (gap > PET_BED_WALL_GAP && gap < PET_BED_WALKWAY) xs[last] = wall - direction * (radius + PET_BED_WALL_GAP);
+  }
+  return xs;
 }
 
 /**
@@ -1847,9 +1908,9 @@ function petBedRowsZ(bedIndex: number): number[] {
   const radius = petBedFootprintRadius();
   const rows: number[] = [];
   for (
-    let z = rect.minZ + radius + 0.1;
+    let z = rect.minZ + radius + PET_BED_WALL_GAP;
     z + radius <= southLimit;
-    z += petBedPitch()
+    z += petBedStep()
   ) {
     rows.push(z);
   }
@@ -1938,28 +1999,13 @@ export function petBedSlots(
 ): readonly { readonly x: number; readonly z: number }[] {
   const keepOut = humanFurnitureKeepOutX(bedIndex);
   const bedX = (SUITE_BED_SPOTS[bedIndex] ?? [0, 0])[0];
-  const radius = petBedFootprintRadius();
-  const pitch = petBedPitch();
   const doors = doorwayClearanceZones(SUITE, PLAYER_RADIUS);
+  const clear = (x: number, z: number): boolean => clearsDoorways(x, z, doors) && clearsCrystals(x, z) && clearsWardrobe(x, z);
   const slots: { readonly x: number; readonly z: number }[] = [];
   for (const z of petBedRowsZ(bedIndex)) {
     const rect = clearFloorAround(SUITE, bedX, z);
-    const west: number[] = [];
-    for (
-      let x = keepOut.minX - radius - 0.05;
-      x - radius >= rect.minX;
-      x -= pitch
-    ) {
-      if (clearsDoorways(x, z, doors) && clearsCrystals(x, z) && clearsWardrobe(x, z)) west.push(x);
-    }
-    const east: number[] = [];
-    for (
-      let x = keepOut.maxX + radius + 0.05;
-      x + radius <= rect.maxX;
-      x += pitch
-    ) {
-      if (clearsDoorways(x, z, doors) && clearsCrystals(x, z) && clearsWardrobe(x, z)) east.push(x);
-    }
+    const west = petBedColumns(keepOut.minX, rect.minX, -1).filter((x) => clear(x, z));
+    const east = petBedColumns(keepOut.maxX, rect.maxX, 1).filter((x) => clear(x, z));
     // Closest to the human furniture first, alternating west and east.
     const columns = Math.max(west.length, east.length);
     for (let i = 0; i < columns && slots.length < count; i += 1) {
@@ -2003,15 +2049,14 @@ export const SUITE_PARTITION_HEIGHT = 2.2;
  * partition height ({@link SUITE_PARTITION_HEIGHT}) and no roof, so the camera
  * looks down into it at the rail of rainbow clothes. Built first as a closed
  * cabinet 2.8 m tall, it read from the game's camera as a cream box: the roof
- * hid the clothes, and nothing said "wardrobe". It stands as far west as the
- * pet bed beside it allows, because the partition to its east (2.2 m, 1.6 m
- * off) hid the whole of its mouth and her feet in front of it.
+ * hid the clothes, and nothing said "wardrobe". It stands well west of the
+ * partition to its east, because that partition (2.2 m, 1.6 m off, before the
+ * room grew) hid the whole of its mouth and her feet in front of it; since
+ * the suite grew 1.5× (19 Dec 2026) it is 4.2 m off.
  *
- * **What it cost: the bedroom's east column of pet beds.** The middle bedroom
- * was tiled wall to wall with them (eight); the wardrobe, its doors and the
- * floor she walks up to it on now stand where the two easternmost were, and
- * {@link petBedSlots} keeps every slot clear of {@link wardrobeKeepClear}, so
- * the room holds six.
+ * **What it cost: a column of pet beds.** It stands where the nearer of the
+ * two east columns would, and {@link petBedSlots} keeps every slot clear of
+ * {@link wardrobeKeepClear}; the room holds six.
  *
  * Every number about it is here and everything else asks — the model
  * (`dressing.ts`'s `walkInWardrobe`), its solids and keep-out
@@ -2020,13 +2065,17 @@ export const SUITE_PARTITION_HEIGHT = 2.2;
  * `check:hotel`'s probe 35. All in the suite's local metres.
  */
 export const SUITE_WARDROBE = {
-  /** The middle of it, across: its west side 0.15 m clear of the pet bed at x 3.21. */
+  /**
+   * The middle of it, across: a walkway and more east of the bedside table, and
+   * 0.29 m west of the pet beds beside it — a slot she cannot get into.
+   */
   x: 5.3,
   /**
    * Its back panel's outside face. In front of the rainbow stripes on the
-   * north wall, which stand 0.4 m off its line, 0.12 m deep (`dressSuite`).
+   * north wall (`SUITE.halfZ` 11.15), which stand 0.4 m off its line, 0.12 m
+   * deep (`dressSuite`).
    */
-  backZ: -7.5,
+  backZ: -10.65,
   /**
    * Outside width across, and depth from the back to the front of its sides.
    * Inside, 2.0 m across: her 1.24 m and the router's half-metre lattice with
@@ -2155,8 +2204,19 @@ export const SUITE: HotelRoom = {
   // metres of floor on both sides. `dressLounge` now redresses that
   // properly (its own comments explain how) rather than this file adding a
   // second wall purely to keep the lounge the size it used to be.
-  halfX: 14.8,
-  halfZ: 8,
+  //
+  // **Then 1.5× across and 1.5× deep, every room in it** — Jim, 19 Dec 2026:
+  // *"can get stuck in the hotel bedroom behind the beds, for which the best
+  // solution is probably to make this space 50% bigger in x and y to make it
+  // less crowded."* `halfX` 14.8 → 22.2 and every partition's x with it
+  // (−8.0 → −12.0, 7.2 → 10.8), so each bedroom, the lounge and the bathroom
+  // is 1.5× its old width. `halfZ` 8 → 11.15 adds 3.15 m to each half while
+  // the hall stays z ±1.7, so each bedroom is 1.5× its old 6.3 m depth (9.45 m)
+  // and so are the lounge and bathroom. The furniture keeps its size and is
+  // laid out in the bigger floor; the far corner is 24.8 m from the origin,
+  // inside `HOTEL_PLAY_RADIUS`'s 30.
+  halfX: 22.2,
+  halfZ: 11.15,
   wallHeight: 3.0,
   // West: back out to the corridor.
   gaps: { west: [-1.1, 1.1] },
@@ -2173,14 +2233,16 @@ export const SUITE: HotelRoom = {
   // to the edge of the space."* `check:hotel` probe 18 now measures every
   // partition end in the hotel against the built walls.
   partitions: [
-    { along: 'x', at: -1.7, from: -14.8, to: 14.8, doors: [-10.4, 0, 10.4] },
-    { along: 'x', at: 1.7, from: -14.8, to: 14.8, doors: [4.4] },
+    // Each bedroom door scaled with its bedroom (±10.4 → ±15.6). The lounge's
+    // stays at 4.4: the sofa, table and rug are laid out from it (`dressLounge`).
+    { along: 'x', at: -1.7, from: -22.2, to: 22.2, doors: [-15.6, 0, 15.6] },
+    { along: 'x', at: 1.7, from: -22.2, to: 22.2, doors: [4.4] },
     // Bedroom1/bedroom2 boundary — was x = −4.2, moved 3.8 m west so bedroom2
-    // (east of here) gains that much extra width.
-    { along: 'z', at: -8.0, from: -8, to: -1.7, doors: [] },
+    // (east of here) gains that much extra width; −12.0 since the 1.5× growth.
+    { along: 'z', at: -12.0, from: -11.15, to: -1.7, doors: [] },
     // Bedroom2/bedroom3 boundary — was x = 3.4, moved 3.8 m east for the
-    // same reason, from the other side.
-    { along: 'z', at: 7.2, from: -8, to: -1.7, doors: [] },
+    // same reason, from the other side; 10.8 since the 1.5× growth.
+    { along: 'z', at: 10.8, from: -11.15, to: -1.7, doors: [] },
     // The bathroom's own wall — the south half's answer to the bedroom1/2
     // divider at the same x, so the plan still reads as one grid; it moved
     // with that divider (−4.2 → −8.0) rather than staying put, which is what
@@ -2192,7 +2254,7 @@ export const SUITE: HotelRoom = {
     // the browser, not guessed. The door's north jamb lands exactly on the
     // hall wall's line, so the run's built span is one clean piece from jamb
     // to south wall.
-    { along: 'z', at: -8.0, from: 1.7, to: 8, doors: [2.9] },
+    { along: 'z', at: -12.0, from: 1.7, to: 11.15, doors: [2.9] },
   ],
   // **One per room.** The suite is four rooms now, and a bedroom with no
   // window is the thing Jim objected to in the first place (*"a room without
@@ -2214,8 +2276,9 @@ export const SUITE: HotelRoom = {
     // bedroom's pane — 3.04 m from the west wall's painting, inside the tap
     // rule's finger. Bedroom1's and bedroom3's panes shifted 3.8 m with their
     // bedrooms (see `SUITE.halfX`); bedroom2's is untouched, since bedroom2
-    // grew symmetrically about its own centre.
-    north: { at: [-13.3, -2.9, 13.5], width: 2.2, sill: 1.5, head: 2.6, zoneAt: 13.5 },
+    // grew symmetrically about its own centre. All three scaled 1.5× in x with
+    // their bedrooms on 19 Dec 2026 (−13.3, −2.9, 13.5 before).
+    north: { at: [-19.95, -4.35, 20.25], width: 2.2, sill: 1.5, head: 2.6, zoneAt: 20.25 },
     // One pane, lighting the bathroom — light only, no zone (see
     // {@link WindowWall.lookZone}). The pair that used to flank the front
     // door (±1.95) could not survive the partitions reaching the west wall:
@@ -2224,8 +2287,9 @@ export const SUITE: HotelRoom = {
     // slot between the door gap (±1.1) and the junction (±1.5) is 0.4 m —
     // no pane fits there — so the west light moves to the one stretch of
     // that wall with room for it, which the bathroom is glad of. Bedroom 1
-    // keeps its own north pane like the others.
-    west: { at: [5.9], width: 1.5, sill: 0.9, head: 2.6, lookZone: false },
+    // keeps its own north pane like the others. (5.9 until the bathroom grew
+    // 1.5× deep; 8.0 keeps it the same share of the way along its wall.)
+    west: { at: [8.0], width: 1.5, sill: 0.9, head: 2.6, lookZone: false },
   },
   liftZ: null,
   liftFloor: 4,
