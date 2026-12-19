@@ -3628,6 +3628,25 @@ if (inPart('line')) {
     }
   }
   // --- put down beside it, and dropped into a slot beside it ---
+  // `lateral` metres square off the line at `d` round it, on the side away
+  // from the platform of the station it stands at. Square to the line, not
+  // along the way to the platform: the two are the same only where the line
+  // is straight, and seed 5's Bluebell Halt stands on a 14.5 m radius curve,
+  // where "away from the platform" from carriage 3 ran mostly *along* the
+  // line — the "slot beyond carriage 3" was 0.40 m off the line's middle,
+  // over the carriage itself, not beside it.
+  const farSide = (station: { standX: number; standZ: number }, d: number, lateral: number, target: Vector3): Vector3 => {
+    route.pointAt(route.wrap(d), target);
+    const tangent = route.tangentAt(route.wrap(d), new Vector3());
+    const across = Math.hypot(tangent.x, tangent.z) || 1;
+    let nx = tangent.z / across;
+    let nz = -tangent.x / across;
+    if ((station.standX - target.x) * nx + (station.standZ - target.z) * nz > 0) {
+      nx = -nx;
+      nz = -nz;
+    }
+    return target.set(target.x + nx * lateral, target.y, target.z + nz * lateral);
+  };
   play(240, STILL_INPUT, 1 / 30, () => train.stoppedAt() !== null);
   const standing = train.stoppedAt() === null ? null : (train.stations[train.stoppedAt()!] ?? null);
   if (!standing) say(false, `put down beside it: it never stood at a station again — ${whereItIs()}`);
@@ -3637,13 +3656,7 @@ if (inPart('line')) {
     const nose = train.noseDistance();
     const centres = [0, 1, 2].map((i) => nose - LOCO_LENGTH / 2 - (LOCO_LENGTH / 2 + CAR_GAP + CARRIAGE_LENGTH / 2 + i * (CARRIAGE_LENGTH + CAR_GAP)));
     const gaps = [nose - LOCO_LENGTH - CAR_GAP / 2, ...[0, 1].map((i) => nose - LOCO_LENGTH - CAR_GAP - (i + 1) * CARRIAGE_LENGTH - i * CAR_GAP - CAR_GAP / 2)];
-    const far = (d: number, lateral: number): Vector3 => {
-      route.pointAt(route.wrap(d), at);
-      const outX = standing.standX - at.x;
-      const outZ = standing.standZ - at.z;
-      const out = Math.hypot(outX, outZ) || 1;
-      return new Vector3(at.x - (outX / out) * lateral, at.y, at.z - (outZ / out) * lateral);
-    };
+    const far = (d: number, lateral: number): Vector3 => farSide(standing, d, lateral, new Vector3());
     const exits = [
       ...centres.map((d) => ({ what: `inside the carriage ${route.wrap(d).toFixed(1)} m round`, at: far(d, 0) })),
       ...centres.map((d) => ({ what: `in the slot beyond the carriage ${route.wrap(d).toFixed(1)} m round`, at: far(d, 1.3) })),
@@ -3698,13 +3711,8 @@ if (inPart('line')) {
       }
       dropsAsked += 1;
       const d = route.wrap(train.noseDistance() - drop.back);
-      route.pointAt(d, at);
       route.tangentAt(d, lineDirOf);
-      const outX = here.standX - at.x;
-      const outZ = here.standZ - at.z;
-      const out = Math.hypot(outX, outZ) || 1;
-      const x = at.x - (outX / out) * drop.lateral;
-      const z = at.z - (outZ / out) * drop.lateral;
+      const { x, z } = farSide(here, d, drop.lateral, at);
       // Dropped from as low over the spot as her body is clear, a metre over the ground at the least: a jump that came down there.
       let from: Stand | null = null;
       for (let lift = 1.2; lift < 6 && !from; lift += 0.1) {
