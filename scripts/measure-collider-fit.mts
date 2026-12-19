@@ -93,7 +93,10 @@
  * missed; 0.15, 0.2 and 0.3 m, all 5 missed and nothing recorded. A thin
  * solid's collider moved past its own radius loses its drawn side and is
  * measured as nothing, and the side lean is fitted from the drawn faces'
- * normals alone, which no move of the collider changes. An open gap.
+ * normals alone, which no move of the collider changes. An open gap — and the
+ * same for a Sky Cruiser pylon (10 side probes, no ankle fit: read 0.15 m east
+ * on seed 3, 19 Dec 2026, nothing red). A pylon's **top** off its drawing is
+ * seen: `MUTATE=lift-pylon` goes red (`top|sky cruiser pylon` 0.200 m).
  */
 import './headless-canvas.mjs';
 import { writeFileSync } from 'node:fs';
@@ -145,14 +148,10 @@ const LEAN_MAX_SIN = Math.sin((50 * Math.PI) / 180);
 const MUTATE = process.env['MUTATE'] ?? '';
 /** How far east the measure reads the drawing against a collider: `MUTATE=shift`'s, or `shift-one`'s on its one solid. */
 let SHIFT = MUTATE === 'shift' ? 0.1 : 0;
-/**
- * `MUTATE=shift-one` / `shift-pole` / `shift-pylon`: the kind and park whose first solid (leaning at least `minTilt`°, its
- * top at least `minHeight` over the ground, so that its sides are measured) alone is moved, and how far.
- */
-const SHIFT_ONES: Readonly<Record<string, { kind: string; seed: number; by: number; minTilt: number; minHeight?: number }>> = {
+/** `MUTATE=shift-one` / `shift-pole`: the kind and park whose first solid (leaning at least `minTilt`°) alone is moved, and how far. */
+const SHIFT_ONES: Readonly<Record<string, { kind: string; seed: number; by: number; minTilt: number }>> = {
   'shift-one': { kind: 'crate', seed: 5, by: 0.15, minTilt: 0 },
   'shift-pole': { kind: 'fairy light pole', seed: 7, by: Number(process.env['SHIFT_BY'] ?? 0.3), minTilt: 20 },
-  'shift-pylon': { kind: 'sky cruiser pylon', seed: 3, by: 0.15, minTilt: 0, minHeight: 1 },
 };
 /**
  * `MUTATE=lift-pylon`: the first Sky Cruiser pylon on park 3 whose top is
@@ -655,14 +654,13 @@ for (const shape of shapes) {
   const banded = Number.isFinite(baseAtCentre) && baseAtCentre > groundAtCentre + 0.3;
   const given = (x: number, z: number): number => shape.topAt(x, z) + LIFT + TIP * (x - cx);
   const height = Number.isFinite(topAtCentre) ? topAtCentre - groundAtCentre : Infinity;
-  // `MUTATE=shift-one` / `shift-pole` / `shift-pylon`: this solid alone, if it is the one.
+  // `MUTATE=shift-one` / `shift-pole`: this solid alone, if it is the one.
   if (SHIFT_ONE) {
     const one =
       !shiftedOne &&
       kind === SHIFT_ONE.kind &&
       Number(process.env['LGP_SEED']) === SHIFT_ONE.seed &&
-      tiltAt(cx, groundAtCentre, cz) >= SHIFT_ONE.minTilt &&
-      height >= (SHIFT_ONE.minHeight ?? Number.NEGATIVE_INFINITY);
+      tiltAt(cx, groundAtCentre, cz) >= SHIFT_ONE.minTilt;
     if (one) {
       shiftedOne = true;
       process.stderr.write(`MUTATE=${MUTATE}: the ${kind} at (${cx.toFixed(1)}, ${cz.toFixed(1)}), leaning ${tiltAt(cx, groundAtCentre, cz).toFixed(1)}° with the planet, read ${SHIFT_ONE.by} m east of its collider\n`);

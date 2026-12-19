@@ -10,7 +10,6 @@
  * MUTATE=shift pnpm run check:collider-fit            # the control: every collider 0.10 m east
  * MUTATE=shift-one pnpm run check:collider-fit        # one crate on seed 5, 0.15 m east: one solid is seen
  * MUTATE=shift-pole pnpm run check:collider-fit       # one pole leaning with the planet on seed 7, 0.3 m east
- * MUTATE=shift-pylon pnpm run check:collider-fit      # one Sky Cruiser pylon on seed 3, 0.15 m east
  * MUTATE=lift-pylon pnpm run check:collider-fit       # one Sky Cruiser pylon's top on seed 3, 0.2 m high
  * MUTATE=lean pnpm run check:collider-fit             # every collider's sides read 10° off how they stand
  * ```
