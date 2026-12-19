@@ -18,6 +18,7 @@ import type { ShelfThing } from './dexShelfModels';
 import { dexInUse, dexUses, dexWhere, type DexUse } from './dexUse';
 import { DEX_PRIZE_COPY, DexPrize, hasSeenDexPrize, markDexPrizeSeen, type PrizeCopy, type PrizeParadeItem } from './DexPrize';
 import { DexReveal } from './DexReveal';
+import { thingIconHtml } from './thingIcon';
 import { iconLabel } from './Hud';
 
 /**
@@ -713,8 +714,14 @@ export class CuteODex {
     const heading = document.createElement('h3');
     heading.className = 'dex-heading';
     const owned = entries.filter((entry) => entry.found).length;
+    // The section's sign is the first thing she has found in it, drawn from
+    // its own model (`thingIcon.ts`) — never one she has not, which would give
+    // the silhouettes away. Until she has one, and for secrets (deeds, with no
+    // model), the emoji.
+    const shown = entries.find((entry) => entry.found && entry.thing.kind !== 'secret')?.thing;
     heading.innerHTML =
-      `<span class="emoji">${glyph}</span><span>${escapeHtml(title)}</span>` +
+      (shown && shown.kind !== 'secret' ? thingIconHtml(shown, glyph) : `<span class="emoji">${glyph}</span>`) +
+      `<span>${escapeHtml(title)}</span>` +
       (tally ? `<span class="dex-tally">${owned}/${entries.length}</span>` : '');
     // Every picture book read: the books' heading grows a ⭐ that replays the
     // library's celebration, the way the book's own ⭐ replays the dex's.

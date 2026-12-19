@@ -2116,7 +2116,8 @@ kbd {
   color: var(--lgp-ink);
 }
 
-.dex-heading .emoji {
+.dex-heading .emoji,
+.dex-heading .thing-icon {
   font-size: var(--lgp-text-lg);
 }
 
