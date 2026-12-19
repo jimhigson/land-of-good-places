@@ -53,6 +53,19 @@ track 0.6 and both roof points (2-8 m off); the rest still THERE by walking.
   (merge-base, worktree `.claude/worktrees/tap-anywhere-base` — remove it when
   done) vs branch re-run queued.
 
+## check:tap-dash (first run: exit 1, 10 failures)
+
+- Seed 13: a dash went over the railway fence and along the track (closures
+  were only x4 dear) and a carriage boxed her in. Fix f957b68f5: a closure is
+  a **sink** — no step/connector/hop out of a closed node into open ground
+  unless the route/flood began in a closure (`SearchContext.leaves`,
+  `ReachFlood.leaves`, `forEachStep(..., leaves)`).
+- Same commit: A* checks a hop's clearance lazily in `relax` (only when it
+  would improve the landing). Probe cold route to the track was 658 ms.
+- Baseline tap-dash on the merge base queued, to separate pre-existing reds
+  (4.5 s dash timing on seeds 0/5/9, camera clause 0 dashes, hitch not
+  arriving).
+
 ## Open
 
 - Boot headless and tap; PR.
