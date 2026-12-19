@@ -78,11 +78,19 @@ const RIDE_SECONDS = 6;
 /** `DayNight.time` for "night": its own fraction of a day, past the evening's fade. */
 const NIGHT_TIME = 0.92;
 /**
- * Fewest frozen nodes the park may have. Measured 13 Nov 2026 on seed 5:
- * see the run's own printed count. A floor, so that a refactor which stops
- * calling `freezeParkStatics` fails here instead of auditing nothing.
+ * Fewest frozen nodes the park may have. A floor, so that a refactor which
+ * stops calling `freezeParkStatics` fails here instead of auditing nothing.
+ *
+ * It was 300, against 375 measured on 13 Nov 2026 on seed 5. Most of what is
+ * frozen is the stall booths' shells (`freezeParkStatics`), and the layout
+ * PRs of December took booths away or made them smaller: seed 5 measured 376
+ * on #944's CI, 315 on #933's (the Sky Cruiser boards from a station, not a
+ * booth), 337 on #930's (the spooky house's shell is a model), and 180 with
+ * all of them combined (#946), the Rail Race boarding from a station too
+ * (#932). The floor sits under that as `MIN_MERGED` sits under its count, so a
+ * small prop added or taken away does not trip it, and far above zero.
  */
-const MIN_FROZEN = 300;
+const MIN_FROZEN = 140;
 /**
  * Fewest merged originals the park may have, for the same reason. Measured on
  * seed 5 at 1,260 (`perf/rides-static-merge`, colours folded and the wider
