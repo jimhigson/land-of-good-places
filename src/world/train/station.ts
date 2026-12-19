@@ -5,6 +5,7 @@ import {
   type Matrix4,
   Mesh,
   MeshBasicMaterial,
+  type Object3D,
   SphereGeometry,
   Vector3,
 } from 'three';
@@ -196,6 +197,13 @@ export class Station {
   /** Lamp materials, brightened after dark. */
   readonly lamps: MeshBasicMaterial[] = [];
 
+  /**
+   * **The station's badge on its canopy**, posts and all — what `Game` fades
+   * out of her way when it stands between her and the camera, as the big
+   * buildings do (`world/buildingOccluder.ts`): at seven metres up it can.
+   */
+  readonly sign: Object3D;
+
   private readonly cosYaw: number;
   private readonly sinYaw: number;
   /**
@@ -259,7 +267,7 @@ export class Station {
     this.deck = new DrawnPlate(this.drawing, { halfX: PLATFORM_WIDTH / 2, halfZ: PLATFORM_LENGTH / 2, top: PLATFORM_HEIGHT });
     this.surfaceY = this.deck.surfaceYAt(this.standX, this.standZ);
 
-    this.build(options, trackSide, yaw, physics);
+    this.sign = this.build(options, trackSide, yaw, physics);
   }
 
   /** A point in the station's own frame (`across`, `along`), at `stand + yawed local` — where its colliders are counted from. */
@@ -313,8 +321,8 @@ export class Station {
 
   // ---------------------------------------------------------------- internals
 
-  /** `trackSide` is the local X direction the rails lie in; `yaw` is the group's own. */
-  private build(options: StationOptions, trackSide: number, yaw: number, physics: Physics): void {
+  /** `trackSide` is the local X direction the rails lie in; `yaw` is the group's own. Returns the sign. */
+  private build(options: StationOptions, trackSide: number, yaw: number, physics: Physics): Object3D {
     const deckMaterial = toonMaterial(ART.cream);
     const edgeMaterial = toonMaterial(options.accent);
     const postMaterial = toonMaterial(PALETTE.wood);
@@ -414,6 +422,9 @@ export class Station {
     const sign = createStationSign(options.name, options.accent, ROOF_THICKNESS / 2);
     sign.root.position.set(trackSide * ROOF_OFFSET, PLATFORM_HEIGHT + CANOPY_HEIGHT + ROOF_THICKNESS / 2, CANOPY_CENTRE);
     sign.root.rotation.y = CAMERA_FACING_YAW - yaw;
+    // A handle, so the browser's static passes leave it live and whole
+    // (`world/staticBatch.ts`): it fades as itself, never as part of a batch.
+    sign.root.userData.fadesOutOfHerWay = true;
     this.group.add(sign.root);
     for (const part of sign.solids) physics.solid(part.drawn, part.shape, part.what);
 
@@ -471,5 +482,6 @@ export class Station {
       this.group.add(lamp);
       this.lamps.push(lampMaterial);
     }
+    return sign.root;
   }
 }
