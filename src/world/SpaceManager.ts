@@ -172,8 +172,7 @@ export class SpaceManager {
       this.changing = false;
       this.cooldown = SPACE_COOLDOWN;
     };
-    const door = kind === 'door' ? this.controls.throughDoor : undefined;
-    if (door) door(behind, ready, opened);
+    if (kind === 'door' && this.controls.throughDoor) this.controls.throughDoor(behind, ready, opened);
     else this.controls.iris(behind, ready, opened);
   }
 

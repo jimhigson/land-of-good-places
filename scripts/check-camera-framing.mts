@@ -163,7 +163,7 @@ import {
   PLAYER_MAX_SPEED,
   PLAYER_SPRINT_MULTIPLIER,
 } from '../src/core/constants.ts';
-import { IsoCamera } from '../src/core/IsoCamera.ts';
+import { IsoCamera, cameraFocusLift } from '../src/core/IsoCamera.ts';
 import { KID_HEIGHT } from '../src/art/models/kidHeight.ts';
 import { CANONICAL_PARK_SEED } from '../src/world/parkSeedPool.ts';
 import { launchServedBrowser } from './lib/devServerSocket.mts';
@@ -1354,9 +1354,17 @@ function judgeDoor(screen: Screen, label: string, frames: Frame[], entered: bool
   const opened = after[0]!;
   const settled = after.at(-1)!;
   const seconds = settled.t - opened.t;
+  // **Measured from where the follow rests at each frame's own zoom**
+  // (`cameraFocusLift`), not from the first frame's: a door's close shot
+  // (`Game.throughDoor`, Jim 19 Dec 2026) opens close on her and eases back
+  // out, and the lift the follow aims for changes with the zoom by design —
+  // 0.14 m from the closest zoom to 1. At one zoom throughout this is the old
+  // measure exactly (a constant cancels); a view still rising up her after the
+  // snap is a rise beyond its zoom's lift either way.
+  const beyond = (f: Frame): number => f.lift - cameraFocusLift(f.zoom);
   let furthest = opened;
-  for (const f of after) if (Math.abs(f.lift - opened.lift) > Math.abs(furthest.lift - opened.lift)) furthest = f;
-  const moved = furthest.lift - opened.lift;
+  for (const f of after) if (Math.abs(beyond(f) - beyond(opened)) > Math.abs(beyond(furthest) - beyond(opened))) furthest = f;
+  const moved = beyond(furthest) - beyond(opened);
   note(
     `check:camera-framing: ${screen.name}: ${label} at zoom ${opened.zoom.toFixed(2)}: the view opened ${opened.lift.toFixed(2)} m above her feet ` +
       `and was ${settled.lift.toFixed(2)} m ${seconds.toFixed(2)} s later (${after.length} frames, furthest ${moved >= 0 ? '+' : ''}${moved.toFixed(2)} m); ` +
