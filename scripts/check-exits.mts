@@ -2505,6 +2505,10 @@ for (const floor of CASTLE_FLOORS) {
   if (lifts.length === 0) notes.push('ride lifts: none in this park — nothing ridden');
   for (const lift of lifts) {
     const what = lift.site.what;
+    const [bottom, top] = [lift.standAt(0), lift.standAt(1)];
+    process.stderr.write(
+      `  ride lift: ${what} rises ${f2(lift.rise)} m; its bottom door's stand spot (${f2(bottom.x)}, ${f2(bottom.y)}, ${f2(bottom.z)}), its top's (${f2(top.x)}, ${f2(top.y)}, ${f2(top.z)})\n`,
+    );
     const middle = lift.root.localToWorld(new Vector3(0, 0.05, 0));
     if (!insideAnything(world.physics, middle)) fail(`${what}: her body in the middle of the shaft, at (${f2(middle.x)}, ${f2(middle.y)}, ${f2(middle.z)}), is inside nothing — the shaft is not solid`);
     for (const index of [0, 1] as const) {
