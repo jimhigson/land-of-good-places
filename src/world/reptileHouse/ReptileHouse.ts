@@ -5,7 +5,7 @@ import { groundUnder } from '../building/ground';
 import { terrainHeight } from '../terrain';
 import type { InteriorControls } from '../building/Building';
 import type { ShopStand } from '../building/shops/Shops';
-import { SpaceManager } from '../SpaceManager';
+import { SpaceManager, type SpaceChangeKind } from '../SpaceManager';
 import { isDrawn } from '../../core/drawn';
 import { bandWalkedThrough, type PortalBand } from '../tapSpacing';
 import { SPACE_REPTILE_FORECOURT, SPACE_REPTILE_HOUSE, spaceAt, type SpaceId } from '../spaces';
@@ -690,12 +690,12 @@ export class ReptileHouse implements GameSystem {
         return;
       }
       if (bandWalkedThrough(band, player)) {
-        this.changeToHall(() => this.enterHall());
+        this.changeToHall(() => this.enterHall(), 'door');
       }
       return;
     }
     if (bandWalkedThrough(reptileExitBand(), player)) {
-      this.spaces.changeTo(() => this.leaveToOutside());
+      this.spaces.throughDoor(() => this.leaveToOutside());
     }
   }
 
@@ -916,12 +916,12 @@ export class ReptileHouse implements GameSystem {
   }
 
   /** Into the hall, fetching and building its floor behind the iris first if it is not here yet. */
-  private changeToHall(midpoint: () => void): void {
+  private changeToHall(midpoint: () => void, kind: SpaceChangeKind = 'iris'): void {
     const inside = (): void => {
       this.hushDoor();
       midpoint();
     };
-    this.spaces.changeToFurnished(() => this.hall !== null, () => this.furnish(), inside, () => this.refuseDoor());
+    this.spaces.changeToFurnished(() => this.hall !== null, () => this.furnish(), inside, () => this.refuseDoor(), kind);
   }
 
   /**

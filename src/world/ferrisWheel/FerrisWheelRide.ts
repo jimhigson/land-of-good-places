@@ -693,6 +693,20 @@ export class FerrisWheelRide implements GameSystem {
     this.teardown();
   }
 
+  /** She is on the wheel. */
+  get isRiding(): boolean {
+    return this.riding;
+  }
+
+  /**
+   * The car is down at the foot of the wheel, where she got in — so getting
+   * out can be seen from where she stands (`Game`'s way out of first person),
+   * rather than wiped from up in the sky.
+   */
+  get carAtTheFoot(): boolean {
+    return rideHeight(this.clock) <= 0;
+  }
+
   /**
    * True while the car should be drawn again over the finished frame.
    *
