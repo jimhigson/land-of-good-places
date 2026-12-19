@@ -58,4 +58,5 @@ all skin)". "others two" = "others too": main has **six** designs
   bigger, spider web thicker and spider 1.3x.
 - `art/renders/face-paint-*.png` committed (`-- --render`).
 - Rebased onto origin/main (f410892b0), clean; scripts set = main's + `sculpt:face-paints`.
-- Todo: tsc result (queued on the lock), PR, kill dev server 5882 by PID, remove worktree.
+- PR #973 open. Dev server 5882 killed. Spawn link verified: /spawn?pos=33.14,10.03&facing=-135&seed=5 lands at the counter.
+- Todo: tsc result (queued on the lock) into the PR body, then remove worktree.
