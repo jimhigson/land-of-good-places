@@ -50,9 +50,10 @@ export interface RoofPassenger {
 export const MAX_ON_THE_ROOF = 2;
 
 /**
- * **`?roofSlide=often`** — the crowd goes up whenever it may and from further
- * off, so whoever was sent to look at the roof sees somebody on it within the
- * minute rather than waiting on the dice. A URL a developer types, in the
+ * **`?roofSlide=often`** — the crowd goes up whenever it may, from further
+ * off and wherever the player is, so whoever was sent to look at the roof
+ * (`/spawn`, or a `/view` camera) sees somebody on it within the minute rather
+ * than waiting on the dice. A URL a developer types, in the
  * spirit of `/spawn`; never on in play.
  */
 export const ROOF_SLIDE_OFTEN: boolean =

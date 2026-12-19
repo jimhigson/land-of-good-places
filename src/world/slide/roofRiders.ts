@@ -183,7 +183,9 @@ export class RoofRiders implements RoofSlideService {
 
   welcomes(x: number, z: number, playerX: number, playerZ: number): boolean {
     if (this.roof === null) return false;
-    if (Math.hypot(playerX - this.door.x, playerZ - this.door.z) > WATCHED_WITHIN) return false;
+    // Only with her near enough to watch — unless a developer asked to see it
+    // (`?roofSlide=often`), maybe through a `/view` camera, wherever she is.
+    if (!ROOF_SLIDE_OFTEN && Math.hypot(playerX - this.door.x, playerZ - this.door.z) > WATCHED_WITHIN) return false;
     if (Math.hypot(x - this.door.x, z - this.door.z) > (ROOF_SLIDE_OFTEN ? OFTEN_START_RADIUS : START_RADIUS)) return false;
     // In front of the castle, in a cone out from its door, so the straight
     // walk there passes no tower and no wall.
