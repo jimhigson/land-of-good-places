@@ -368,6 +368,15 @@ export class WanderDriver implements CharacterDriver, ActivityHost {
     return this.cruiser.cruiserTicket;
   }
 
+  /**
+   * Asked by the Sky Cruiser to come and ride with the player — see
+   * `CruiserInvitee` in `world/coaster/cruiserService.ts`. Only a child doing
+   * nothing else is free to come.
+   */
+  inviteToCruiser(ticket: number): boolean {
+    return !this.occupied && this.cruiser.invite(ticket);
+  }
+
   /** Standing at a place to wait for the train — see the structural `GroundHolder` in `driver.ts`. */
   get holdsGround(): boolean {
     return this.train.holdsGround;

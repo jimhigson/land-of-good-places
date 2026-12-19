@@ -199,12 +199,26 @@ const OFFER_PICK_RADIUS = 2.4;
 /** Where in the car offered to her a roof must not hide, over its rail: its tub. */
 const OFFER_SEEN_AT = 0.6;
 /**
+ * How long her car waits in the station for a child of the crowd to come and
+ * ride with her ({@link Seat}'s `'saved'`), seconds, before it goes with her
+ * alone — so a park with nobody near never keeps her sat there for ever.
+ */
+const FRIEND_PATIENCE = 40;
+/**
+ * …and how long it waits before that, seconds, for the ride to find a child to
+ * ask at all: with nobody asked and nobody coming once this is up, it goes.
+ */
+const FRIEND_ASKING = 2;
+/**
  * Who is in a seat. `'claimed'`: a child on the deck was given it and is on
  * her way to it; `'aboard'`: she is in it; `'off'`: the car has come home and
  * she is climbing out. `'her'` and `'companion'` are the player and the
- * companion who rides behind her.
+ * companion who rides behind her. `'saved'`: the seat behind her in her car,
+ * when she has no pet out to sit in it — kept for a child of the crowd, who
+ * comes and claims it (Jim, 19 Dec 2026: *"another rider should get on with
+ * you, so there are two people in the car"*).
  */
-export type Seat = 'empty' | 'her' | 'companion' | 'claimed' | 'aboard' | 'off';
+export type Seat = 'empty' | 'her' | 'companion' | 'saved' | 'claimed' | 'aboard' | 'off';
 /** One car on the loop: its model (`buildCar`), where it is, and who is in it. */
 export interface Car {
   readonly index: number;
@@ -305,6 +319,12 @@ export class Coaster implements GameSystem {
   private readonly offerRay = new Ray();
   /** The crowd's children on the ride, from the foot of its stairs back to it — null with no station. */
   private riders: CruiserRiders | null = null;
+  /**
+   * Her line, to ask whether a pet of hers will ride in the seat behind her
+   * (`Parade.frontOfLine`) — given by `World.attachParade`. Null headless,
+   * where nobody walks behind her.
+   */
+  private parade: { frontOfLine(): unknown } | null = null;
   /** Where the ride's eye sits in a seat, for moving it to whichever car she boards. */
   private eyeOffset: { readonly x: number; readonly y: number; readonly z: number } = EYE;
   /** Kept so `buildTrack`'s pylon search can ask each real, already-built
@@ -404,6 +424,7 @@ export class Coaster implements GameSystem {
         seatAt: (car, seat, into) => this.seatAt(car, seat, into),
         mayClaim: (car, seat) => this.mayClaim(car, seat),
         herFeet: () => (this.player && !this.player.riding ? this.player.position : null),
+        wantsFriend: () => this.wantsFriend(),
       });
       setCruiserService(this.riders);
     }
@@ -528,6 +549,32 @@ export class Coaster implements GameSystem {
       this.eyeOffset = { x: 0, y: 2.1, z: 3.4 };
       this.rideView.mountOn(this.cars[0]!.eye, this.eyeOffset);
     }
+  }
+
+  /**
+   * Her line, for the seat behind her: a pet of hers rides in it, and with
+   * none out a child of the crowd does ({@link Seat}'s `'saved'`). Given by
+   * `World.attachParade`.
+   */
+  attachParade(parade: { frontOfLine(): unknown }): void {
+    this.parade = parade;
+  }
+
+  /** Will a pet of hers ride in the seat behind her — is anyone at the front of her line? */
+  private petRides(): boolean {
+    return (this.parade?.frontOfLine() ?? null) !== null;
+  }
+
+  /**
+   * **Does she want a child of the crowd to ride with her?** While a car is
+   * offered to her with no pet of hers out to sit behind her — so whoever is
+   * asked is on the way before she chooses it — and while the seat behind her
+   * in her car is kept for one.
+   */
+  private wantsFriend(): boolean {
+    const car = this.herCar;
+    if (car) return car.phase === 'station' && car.seats.includes('saved');
+    return this.offeredCar() !== null && !this.petRides();
   }
 
   /** Whoever rides the coaster is held by this — and let go by arriving back now. */
@@ -930,7 +977,10 @@ export class Coaster implements GameSystem {
    * she is in is hers and her companion's.
    */
   private mayClaim(car: Car, seat: number): boolean {
-    if (car.phase !== 'station' || car === this.herCar || car.seats[seat] !== 'empty') return false;
+    if (car.phase !== 'station') return false;
+    // Hers: only the seat kept behind her for a child to ride with her.
+    if (car === this.herCar) return car.seats[seat] === 'saved';
+    if (car.seats[seat] !== 'empty') return false;
     return !this.herOnPlatform('entry');
   }
 
@@ -963,11 +1013,19 @@ export class Coaster implements GameSystem {
     return this.cars.find((car) => car.phase === 'station') ?? null;
   }
 
-  /** Into her car: the front seat hers, the back her companion's. It goes as soon as the block ahead is clear. */
+  /**
+   * Into her car: the front seat hers, the back her companion's — her pet's,
+   * or with none out, kept for a child of the crowd ({@link Seat}'s
+   * `'saved'`), whom the car waits for. Otherwise it goes as soon as the block
+   * ahead is clear.
+   */
   private seatHer(car: Car): void {
     if (!this.player) return;
     car.seats[0] = 'her';
-    if (car.seats[1] === 'empty') car.seats[1] = 'companion';
+    if (car.seats[1] === 'empty') {
+      car.seats[1] = this.petRides() ? 'companion' : 'saved';
+      car.claimedAt[1] = car.dwell;
+    }
     this.herCar = car;
     this.riding = true;
     this.rideView?.mountOn(car.eye, this.eyeOffset);
@@ -990,7 +1048,8 @@ export class Coaster implements GameSystem {
     this.herCar = null;
     if (car) {
       for (let i = 0; i < car.seats.length; i += 1) {
-        if (car.seats[i] === 'her' || car.seats[i] === 'companion') car.seats[i] = 'empty';
+        const seat = car.seats[i];
+        if (seat === 'her' || seat === 'companion' || seat === 'saved') car.seats[i] = 'empty';
       }
     }
     if (!this.riding || !this.player) return;
@@ -1108,7 +1167,8 @@ export class Coaster implements GameSystem {
 
   /**
    * **May the station's car go?** When the block ahead is clear, everyone off
-   * it is off, and — unless it is hers, which goes at once — it has stood its
+   * it is off, and — unless it is hers, which goes as soon as whoever rides
+   * with her is in ({@link waitingForHerFriend}) — it has stood its
    * {@link STATION_DWELL} and the children given its seats are in them (or
    * have had their {@link BOARD_TIMEOUT}). Never while it is offered to her
    * ({@link offeredCar}): she has as long as she likes to choose it.
@@ -1121,13 +1181,30 @@ export class Coaster implements GameSystem {
     }
     if (this.gapAhead(car) < DISPATCH_GAP) return false;
     if (car.seats.includes('off') || car.seats.includes('claimed')) return false;
-    if (car === this.herCar) return true;
+    if (car === this.herCar) return !this.waitingForHerFriend(car);
     return car.dwell >= STATION_DWELL && this.sinceDispatch >= this.headway;
+  }
+
+  /**
+   * **Is her car still waiting for a child of the crowd to ride with her?**
+   * While the seat behind her is kept for one ({@link Seat}'s `'saved'`) and
+   * one is coming — asked, walking up, on the stairs or on the deck — for up
+   * to {@link FRIEND_PATIENCE}. With nobody coming once the ride has had
+   * {@link FRIEND_ASKING} to ask, or past its patience, the seat is nobody's
+   * and she goes alone.
+   */
+  private waitingForHerFriend(car: Car): boolean {
+    const seat = car.seats.indexOf('saved');
+    if (seat < 0) return false;
+    const waited = car.dwell - car.claimedAt[seat]!;
+    if (waited < FRIEND_PATIENCE && (waited < FRIEND_ASKING || (this.riders?.friendComing() ?? false))) return true;
+    car.seats[seat] = 'empty';
+    return false;
   }
 
   /** Off it goes, up the chain. A seat given to a child who never reached it is nobody's. */
   private dispatch(car: Car): void {
-    for (let i = 0; i < car.seats.length; i += 1) if (car.seats[i] === 'claimed') car.seats[i] = 'empty';
+    for (let i = 0; i < car.seats.length; i += 1) if (car.seats[i] === 'claimed' || car.seats[i] === 'saved') car.seats[i] = 'empty';
     car.phase = 'chain';
     car.speed = CHAIN_SPEED;
     car.dwell = 0;

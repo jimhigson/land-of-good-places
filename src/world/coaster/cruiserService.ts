@@ -30,6 +30,20 @@ export interface CruiserPassenger {
   readonly cruiserTicket: number | null;
 }
 
+/**
+ * Structural, as {@link CruiserPassenger} is: a child the ride may ask to come
+ * and ride with her — Jim, 19 Dec 2026: *"When you get on, another rider
+ * should get on with you, so there are two people in the car. Either an NPC
+ * or your pet should join you."* With no pet of hers out to sit behind her and
+ * nobody of the crowd already coming, the ride asks the nearest child
+ * (`cruiserRiders.ts`), who walks to the foot of the stairs holding the ticket
+ * as though she had thought of it herself.
+ */
+export interface CruiserInvitee {
+  /** Come and ride, with this ticket: true if she is coming, false if she is busy with something else. */
+  inviteToCruiser(ticket: number): boolean;
+}
+
 let current: CruiserService | null = null;
 
 /** Set by the Sky Cruiser while it has a station to board from; null otherwise. */

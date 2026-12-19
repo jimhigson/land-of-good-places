@@ -17,7 +17,7 @@ import {
   type StationSide,
 } from './cruiserStation';
 import { STATION_PLATFORM_HALF_LENGTH, STATION_PLATFORM_INNER_X, STATION_PLATFORM_OUTER_X } from './cruiserStationDimensions';
-import type { CruiserPassenger, CruiserService } from './cruiserService';
+import type { CruiserInvitee, CruiserPassenger, CruiserService } from './cruiserService';
 
 /** A point of the station's own frame (`cruiserStation.ts`): x across the deck from the track, z along it. */
 interface Local {
@@ -39,6 +39,8 @@ export interface CruiserDeck {
   mayClaim(car: Car, seat: number): boolean;
   /** Her feet while she is on foot, or null. */
   herFeet(): Vector3 | null;
+  /** Does she want a child of the crowd to ride with her (`Coaster.wantsFriend`)? */
+  wantsFriend(): boolean;
 }
 
 type Phase =
@@ -123,6 +125,12 @@ const LEAVING: ReadonlySet<Phase> = new Set<Phase>(['descend']);
 const ON_FOOT: ReadonlySet<Phase> = new Set<Phase>(['atFoot', 'climb', 'toSpot', 'waiting', 'toCar', 'toTop', 'atTop', 'descend', 'back']);
 /** The phases that hold, or are coming for, one of the deck's places to wait. */
 const QUEUING: ReadonlySet<Phase> = new Set<Phase>(['atFoot', 'climb', 'toSpot', 'waiting', 'toCar', 'hopIn']);
+/** How far from the foot of the stairs a child may be and still be asked to come and ride with her, metres. */
+const FRIEND_REACH = 60;
+/** How often the ride looks again for a child to ask, when nobody near could come, seconds. */
+const ASK_AGAIN = 1;
+/** A child asked who has not reached the foot of the stairs in this long is not coming, seconds: a backstop, past her own walk's. */
+const ASKED_PATIENCE = 60;
 
 /**
  * **The Sky Cruiser's own riders, from the foot of the entry stairs to the foot
@@ -154,6 +162,12 @@ export class CruiserRiders implements CruiserService {
   private nextTicket = 1;
   private readonly here = new Vector3();
   private readonly there = new Vector3();
+  /** The ticket of the child asked to come and ride with her, until the ride takes her up at the foot ({@link fetchFriend}). */
+  private asked: { readonly ticket: number; age: number } | null = null;
+  /** Seconds until the ride looks again for a child to ask. */
+  private askAgainIn = 0;
+  /** Scratch for {@link fetchFriend}: the children it could ask, nearest first. */
+  private readonly askable: { readonly character: NpcCharacter; readonly reach: number }[] = [];
 
   constructor(deck: CruiserDeck) {
     this.deck = deck;
@@ -205,6 +219,71 @@ export class CruiserRiders implements CruiserService {
       if (ticket !== rider.ticket) this.leave(rider.ticket);
       else this.step(rider, dt);
     }
+    this.fetchFriend(characters, dt);
+  }
+
+  /**
+   * **Is a child of the crowd coming to ride with her?** One asked, still on
+   * her way to the stairs; one holding a ticket, walking to them; or one the
+   * ride has and who is not yet in a car — at the foot, on the stairs, on the
+   * deck, or on her way to the seat. Her car waits for her (`Coaster`).
+   */
+  friendComing(): boolean {
+    if (this.asked) return true;
+    for (const taken of this.tickets.values()) if (!taken) return true;
+    return this.riders.some((r) => QUEUING.has(r.phase) || (r.phase === 'back' && r.resume === 'atFoot'));
+  }
+
+  /**
+   * **Someone to ride with her** — Jim, 19 Dec 2026: *"When you get on,
+   * another rider should get on with you, so there are two people in the
+   * car. Either an NPC or your pet should join you."* With no pet of hers out
+   * to sit behind her (`Coaster.wantsFriend`) and nobody of the crowd already
+   * coming, the nearest child free to come is asked (`CruiserInvitee`): she
+   * walks to the foot of the stairs with a ticket, and from there is the
+   * ride's like any other — up, onto the deck, and into the seat kept behind
+   * her (`Coaster`'s `'saved'`), the first free seat a child on the deck is
+   * given. Round they go together; at the end she hops out onto the exit
+   * platform and goes back down to the park.
+   *
+   * Never one conjured out of nowhere: a child already in the park, already
+   * near. With nobody near free to come, nobody is asked, and her car goes
+   * with her alone.
+   */
+  private fetchFriend(characters: readonly NpcCharacter[], dt: number): void {
+    const asked = this.asked;
+    if (asked) {
+      asked.age += dt;
+      // Taken up at the foot (or given back): the ride has her, or she is not coming.
+      if (this.tickets.get(asked.ticket) !== false) this.asked = null;
+      else if (asked.age > ASKED_PATIENCE) {
+        this.leave(asked.ticket);
+        this.asked = null;
+      }
+      return;
+    }
+    this.askAgainIn -= dt;
+    if (this.askAgainIn > 0 || !this.deck.wantsFriend() || this.friendComing()) return;
+    this.askAgainIn = ASK_AGAIN;
+    const askable = this.askable;
+    askable.length = 0;
+    for (const character of characters) {
+      if (character.scripted) continue;
+      if (typeof (character.driver as Partial<CruiserInvitee>).inviteToCruiser !== 'function') continue;
+      const reach = Math.hypot(character.position.x - this.foot.x, character.position.z - this.foot.z);
+      if (reach <= FRIEND_REACH) askable.push({ character, reach });
+    }
+    askable.sort((a, b) => a.reach - b.reach);
+    for (const { character } of askable) {
+      const ticket = this.join();
+      if (ticket === null) break;
+      if ((character.driver as unknown as CruiserInvitee).inviteToCruiser(ticket)) {
+        this.asked = { ticket, age: 0 };
+        break;
+      }
+      this.tickets.delete(ticket);
+    }
+    askable.length = 0;
   }
 
   /** Everyone back to the park where they stand: the ride is going. */
@@ -212,6 +291,7 @@ export class CruiserRiders implements CruiserService {
     for (const rider of [...this.riders]) this.letGo(rider);
     this.tickets.clear();
     this.done.clear();
+    this.asked = null;
   }
 
   private take(character: NpcCharacter, ticket: number): void {
