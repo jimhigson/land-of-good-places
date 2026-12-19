@@ -868,12 +868,16 @@ export class NavGrid {
   ): number {
     const endNode = search.endNode;
     const goalNode = search.goalNode;
-    // Reaching the goal *node* is reaching the goal: the node was chosen on
-    // the goal's own level, or beside it on its floor ({@link goalNodeFor}),
-    // so the level agreement is already in the choice — a caller who only
-    // knows "somewhere on the ground" still gets an honest yes on a hilltop
-    // whose one level is the hill.
-    search.reachedGoal = endNode === goalNode && goalNode >= 0;
+    // Reaching the goal *node* is reaching the goal when the node stands in
+    // the goal's own cell ({@link goalNodeFor}), so the level agreement is
+    // already in the choice — a caller who only knows "somewhere on the
+    // ground" still gets an honest yes on a hilltop whose one level is the
+    // hill. A node beside it, on its floor, is where she stands because her
+    // body does not fit on the spot: the route ends there, short of the spot,
+    // as a route to a counter always has. Ending on the spot instead walked
+    // her into the rail beside it, and every re-plan from there sent her back
+    // to the stand point and into the rail again, for good.
+    search.reachedGoal = endNode === goalNode && goalNode >= 0 && this.nodeCell[goalNode] === this.cellAt(goalX, goalZ);
     // A node's height is its level at the **cell centre**, up to 0.35 m from
     // the goal itself, and a reached route's last waypoint is the goal, not the
     // centre. On anything but level ground those are different heights (the
@@ -983,10 +987,13 @@ export class NavGrid {
    * that question, for {@link findRoute} and {@link canReach}:
    *
    * 1. the level of the cell holding the point within {@link MAX_LEVEL_GAP} of
-   *    `y`, if it has one;
+   *    `y`, if it has one with a step out of it;
    * 2. failing that, **the stand point beside it on its own floor**
    *    ({@link standPointBeside}) — the lattice is fattened by her body, so a
-   *    floor within her radius of a railing has no stand point of its own;
+   *    floor within her radius of a railing has no stand point of its own:
+   *    the cell has no level at all, or only the floor under it, or (merged
+   *    within a step, highest first) only the rail's top, a sliver with no
+   *    step out of it;
    * 3. failing that, the cell's level nearest `y`, whatever its height: a
    *    caller who only knows "somewhere on the ground" still gets an honest
    *    yes on a hilltop whose one level is the hill.
@@ -994,11 +1001,12 @@ export class NavGrid {
    * Before (2), a spot on the Skyride's entry deck by its inner rail, where the
    * waiting car stands, took (3): the ground three metres under it. A route
    * walked her under the deck to the spot below and called it reached, and a
-   * tap there stopped her under the deck (seed 5, 19 Dec 2026).
+   * tap there stopped her under the deck (seed 5, 19 Dec 2026). A stand point
+   * beside is not the spot: a route to it ends there, short ({@link finishRoute}).
    */
   private goalNodeFor(cell: number, x: number, z: number, y: number): number {
     const own = this.standableNodeIn(cell, y);
-    if (own >= 0 && Math.abs((this.nodeHeight[own] ?? 0) - y) <= MAX_LEVEL_GAP) return own;
+    if (own >= 0 && Math.abs((this.nodeHeight[own] ?? 0) - y) <= MAX_LEVEL_GAP && this.hasStep(own)) return own;
     const beside = this.standPointBeside(cell, x, z, y);
     return beside >= 0 ? beside : own;
   }

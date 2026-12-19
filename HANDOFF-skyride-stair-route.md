@@ -40,5 +40,30 @@ Run each with `LGP_SEED=5 lockf …/check.lock nice -n 10 node --no-warnings
   deck 753 px — old sent her under the deck for 249 (229 pick looked through,
   20 route "reached" the ground below); new 19. Stairs 479 — old 34 to the
   ground behind; new 0. Landing 363 — old 40 to the ground; new 21.
+- Frames skyseq-small-04/10: she never rises. The marker is on the ground
+  behind the track; at the end she stands there under the waiting car, and
+  her name label floats over the car, which reads as "at the top".
+- Two follow-ups found by real walks (`scratch/sky-walks.mts`: Player +
+  TapNavigator + RouteScheduler, many taps, old rule vs new):
+  1. A route to a stand point *beside* the spot must not end on the spot.
+     4085f82d5 reported it reached and ended on the tap, by the rail: she
+     pressed into the rail, every re-plan sent her back to the stand point
+     and into the rail again, and she shivered there for good (tread pixel
+     860,170). Now `finishRoute` calls only an own-cell goal node reached; a
+     beside one is a shortfall, as a route to a counter always was: she
+     stands at the stand point and is let go within about four seconds
+     unless it is within ARRIVE_RADIUS.
+  2. Beside also for a cell with no level at all (blocked: a tread or the
+     landing by its rail) and for an own level with no step out of it (the
+     landing under its rail merges, highest first within a step, into the
+     rail's top: a dead-end sliver, 980,384). Without those, the visible
+     stair/landing crossing stayed unreachable while the ground under it
+     became reachable beside, and the pick looked through to the ground.
+- Walk sweep, stride 16, 242 station-floor pixels (sky-walks-16b.log): 34
+  deck taps that stopped under the deck now end on the deck; 21 more
+  stair/landing taps that ended on the ground end on the stairs/landing; 2
+  get worse (an exit-landing corner over 1.2 m from any stand point, now
+  looked through to the reachable ground behind; one tread tap ends on the
+  landing beside it). None still walking at 15 s under either rule.
 - Side note, not fixed: the lattice has reachable nodes on the station's rail
   and sign tops (up 3.2-3.8 by the stairs' head), stepped onto from the deck.
