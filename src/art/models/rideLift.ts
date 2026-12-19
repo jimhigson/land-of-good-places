@@ -45,7 +45,9 @@ const CAR_SLAB = 0.12;
 /** The roof slab, over the top of the shaft. */
 const ROOF = 0.18;
 
-const glassMaterial = markShared(toonMaterial(PALETTE.glassTint, { transparent: true, opacity: 0.32 }));
+// Faint: she is seen through two panes of it (in front of the car and behind),
+// and at 0.32 the shaft read as a white box with nobody in it (first headless look).
+const glassMaterial = markShared(toonMaterial(PALETTE.glassTint, { transparent: true, opacity: 0.14 }));
 const frameMaterial = markShared(toonMaterial(PALETTE.buildingWall));
 const roofMaterial = markShared(toonMaterial(PALETTE.markerPink));
 const finialMaterial = markShared(toonMaterial(PALETTE.markerLemon));
@@ -173,7 +175,9 @@ export function createRideLift(rise: number): RideLiftModel {
   };
   const doors: [RideLiftDoors, RideLiftDoors] = [doorsAt(-1, 0), doorsAt(1, rise)];
 
-  // The car: a floor, a ceiling, glass sides with a rail, open at both ends.
+  // The car: a floor, a ceiling, four pillars and a handrail each side, open
+  // at both ends — no glass of its own, so the shaft's is the only pane
+  // between her and the park.
   const car = new Group();
   car.name = 'ride-lift-car';
   car.userData['drivenBy'] = 'ride lift';
@@ -182,7 +186,6 @@ export function createRideLift(rise: number): RideLiftModel {
   car.add(box(carFloorMaterial, -cw, cw, -CAR_SLAB, 0, -cd, cd, 0.014));
   car.add(box(carMaterial, -cw, cw, RIDE_LIFT_CAR_HEIGHT, RIDE_LIFT_CAR_HEIGHT + CAR_SLAB, -cd, cd, 0.014));
   for (const sx of [-1, 1]) {
-    car.add(pane(sx * (cw - 0.03) - GLASS / 2, sx * (cw - 0.03) + GLASS / 2, 0, RIDE_LIFT_CAR_HEIGHT, -cd + 0.08, cd - 0.08));
     for (const sz of [-1, 1]) {
       car.add(box(carMaterial, sx * (cw - 0.04) - 0.04, sx * (cw - 0.04) + 0.04, 0, RIDE_LIFT_CAR_HEIGHT, sz * (cd - 0.04) - 0.04, sz * (cd - 0.04) + 0.04, 0.01));
     }
