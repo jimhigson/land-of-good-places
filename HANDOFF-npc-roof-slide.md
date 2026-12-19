@@ -32,4 +32,15 @@
 
 ## State
 
-- (update as work lands)
+- Implemented and pushed: `roofSlideTrip.ts`, `slide/roofRiders.ts`,
+  `slide/roofService.ts` (+ `ROOF_SLIDE_OFTEN` = `?roofSlide=often`),
+  `slide/rideEnds.ts` (ride numbers moved out of Building, one owner),
+  `Player.lowestUnderside` (shared underside binning), `NpcView.eye`,
+  `BallPitPlay.startInPit`, NpcCharacter reclined scripted seat,
+  crowd `drawnParts`, SlideBody `drawnParts`/`bends`/groups,
+  `CROWD_SLIDER_GROUPS`, Building owns + `carryRoofRiders`, World calls it.
+- Emerge onto the roof only when no camera has a line of sight to the
+  arrival cell (`npcView.onScreen` + `physics.sweepClear` from the eye).
+- Next: tsc (queued on the lock), headless boot on :5885 with
+  `scratchpad/npc-roof-slide/boot.mjs` (needs `vite dev`: `window.game` is
+  DEV-only), screenshots, PR.

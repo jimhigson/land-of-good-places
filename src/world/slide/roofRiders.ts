@@ -383,6 +383,7 @@ export class RoofRiders implements RoofSlideService {
         rider.facing = Math.atan2(this.tangent.x, this.tangent.z);
         character.body.setEnabled(false);
         rider.cell = -1;
+        rider.path = [];
         return;
       }
 
@@ -395,10 +396,10 @@ export class RoofRiders implements RoofSlideService {
         rider.at.addScaledVector(_up, Math.sin(Math.PI * u) * HOP_ARC);
         character.setScriptedPose(rider.at.x, rider.at.y, rider.at.z, rider.facing, 0);
         if (u < 1) return;
-        // If she has got onto the slide meanwhile, down after her rather than
-        // onto her: hers is the chute, the crowd waits.
-        if (this.options.playerOnSlide()) return;
+        // Down she goes. Even if the player has got onto the slide in the
+        // second the hop took: their bodies never meet (`CROWD_SLIDER_GROUPS`).
         this.board(rider);
+        this.body.drive(dt);
         return;
       }
 
@@ -442,9 +443,14 @@ export class RoofRiders implements RoofSlideService {
     rider.waving = this.rng.chance(WAVE_CHANCE);
   }
 
-  /** On to the next look-out, or — none left — to the top of the slide. */
+  /**
+   * On to the next look-out, or — none left — to the top of the slide. With
+   * another of the crowd already at the top or going there, one more look-out
+   * first: two never stand on the one spot, and the slide has no queue.
+   */
   private nextWalk(rider: Rider, roof: RoofGraph): void {
     let goal = roof.boarding;
+    if (rider.visits <= 0 && this.takenByAnother(rider, roof, roof.boarding)) rider.visits = 1;
     if (rider.visits > 0 && roof.lookouts.length > 0) {
       // Somewhere else along the battlements, and not where another of the
       // crowd is standing or going.
@@ -813,8 +819,12 @@ const OFTEN_START_RADIUS = 70;
 const IN_FRONT = 1.5;
 /** …and within a cone out from the door: metres in front for every metre to the side. */
 const FRONT_CONE = 0.5;
-/** A step into the lobby from the door's middle, metres: where she is out of sight. */
-const INTO_THE_LOBBY = 0.7;
+/**
+ * A step into the lobby from the door's middle, metres: where she is lost
+ * from sight. Her held body stays clear of the lobby's back wall
+ * (`Building.addLobbyBackWall`, 1.8 m in; the door's middle is 0.85 m in).
+ */
+const INTO_THE_LOBBY = 0.4;
 /** How far under the castle she is kept while she climbs, metres below its courtyard floor. */
 const HIDDEN_BELOW = -3;
 /** Seconds climbing the castle's stairs, out of sight. */
