@@ -307,3 +307,23 @@ Open reds (run 50449524697 / 50450834793):
   rewrite whys from the source-edit numbers.
 - Side finding to report (not mine to fix): sliding along a bridge parapet
   (trimesh) kinks her path each metre and the follow camera swings ~2 px.
+- 08:40 pushed: layout-rung seed 14 (002bbe8d8), station batching
+  (ebe7cef80), tap-dash whys (eb960b679), tie-frame on placeCar (9b0cc2136),
+  Spooky House roof in ROOF_KINDS (14ef9bea1).
+- render-budget (Overseer: (c) + merge, (a) only in reserve): b4195567c makes
+  the check read the worst of ?clock=0 stepped 0.25 s to 8 s (park 470 x3,
+  GPU twice + SwiftShader; main 371; MUTATE=hold red). 3c6ff1c58 batches
+  each rival kid per moving part in parkStatics (RailRace.rivalKids): park
+  418/437, rail race 1089/1257, all 7 green; static-freeze 145 batches 0
+  drift. Pictures: scratchpad combined/kid/rival-{before-unmerged,
+  after-merged,diff-merged-vs-unmerged}.png (115 px under the cart, = the
+  toggle's own restore control).
+- open-edge control: red on the edge clause (7185 out) — proof done.
+- solids-line red (shard 20 tail): slot drops at seed 5's curved stations
+  (Bluebell Halt R 14.5 m, Sunny Side R 27.5 m; main's are 103/252 m).
+  Uncommitted: check drops square off the line (`farSide`, was "away from the
+  platform", which on Bluebell's bend put the carriage-3 drop 0.40 m off the
+  line, on the roof); fence.ts stands a platform's far fence out by
+  swingOnTheBend (L²/8R of the longest car + rail span). Square drops alone:
+  Sunny Side c2 still wedged (0.55 m), Bluebell c1/c3 "never on her feet in
+  10 s" (drifts ~9 m). Fence run in progress on lane 3.
