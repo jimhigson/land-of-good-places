@@ -218,6 +218,14 @@ export class TapNavigator implements GameSystem {
    * (`entities/doorwayTap.ts`), installed by `Game`. Null for an ordinary tap.
    */
   throughDoorway: ((x: number, y: number, z: number) => { readonly x: number; readonly z: number } | null) | null = null;
+  /**
+   * **Her way up or down by a ride's lift**, where that is her way rather than
+   * the stairs (`world/lift/RideLifts.ts`'s `byLift`): given where a walk is
+   * for, the lift's door to walk to instead — the lift carries her on from
+   * there — or null to walk there as ever. Asked of a tap and of every routed
+   * walk; a scripted one is the game's and goes where it says.
+   */
+  byLift: ((x: number, y: number, z: number) => { readonly x: number; readonly y: number; readonly z: number } | null) | null = null;
   private readonly raycaster = new Raycaster();
   private readonly ndc = new Vector2();
   private readonly hit = new Vector3();
@@ -386,6 +394,8 @@ export class TapNavigator implements GameSystem {
     // where the walk has to end.
     const through = this.throughDoorway?.(this.hit.x, this.hit.y, this.hit.z) ?? null;
     if (through) this.target.set(through.x, this.hit.y, through.z);
+    const lift = this.byLift?.(this.target.x, this.target.y, this.target.z) ?? null;
+    if (lift) this.target.set(lift.x, lift.y, lift.z);
 
     this.active = true;
     this.running = point.doubleTap;
@@ -419,7 +429,9 @@ export class TapNavigator implements GameSystem {
   private walkOn(x: number, y: number, z: number, scripted?: ScriptedWalk): void {
     this.abandonScripted();
     this.scripted = scripted ?? null;
-    this.target.set(x, y, z);
+    const lift = scripted ? null : (this.byLift?.(x, y, z) ?? null);
+    if (lift) this.target.set(lift.x, lift.y, lift.z);
+    else this.target.set(x, y, z);
     this.active = true;
     this.replansLeft = REPLAN_ATTEMPTS;
 

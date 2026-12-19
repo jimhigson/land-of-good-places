@@ -69,6 +69,8 @@ export interface RideLiftSite {
   /** What the panel calls each stop. */
   readonly bottomName: string;
   readonly topName: string;
+  /** Is a world point up where the top door lets her out (the deck it serves), rather than below it? */
+  isUp(x: number, y: number, z: number): boolean;
 }
 
 const _local = /* @__PURE__ */ new Vector3();
@@ -76,7 +78,7 @@ const _world = /* @__PURE__ */ new Vector3();
 const _dir = /* @__PURE__ */ new Vector3();
 
 /** How far out of a door, and to either side of it, standing counts as at it — the call button's reach. */
-const DOOR_REACH_OUT = RIDE_LIFT_STAND_OUT + 1.3;
+const DOOR_REACH_OUT = RIDE_LIFT_STAND_OUT + 0.6;
 const DOOR_REACH_ACROSS = RIDE_LIFT_HALF_WIDTH;
 /** How far over or under a stop's floor her feet may be and still be at its doors: not on the ground under a deck. */
 const DOOR_REACH_UP = 1.0;

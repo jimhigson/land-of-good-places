@@ -846,7 +846,18 @@ export class Coaster implements GameSystem {
       topSill: { x: topSill.x, y: topSill.y, z: topSill.z },
       bottomName: 'Ground',
       topName: side === 'entry' ? 'Skyride' : 'Skyride exit',
+      isUp: (px, py, pz) => this.onPlatform(side, px, py, pz),
     };
+  }
+
+  /** Is a world point up on platform `side`, not on the ground under it nor on its stairs? */
+  private onPlatform(side: StationSide, x: number, y: number, z: number): boolean {
+    const pose = this.stationPose;
+    const frame = this.stationFrame;
+    if (!pose || !frame) return false;
+    const flat = frame.flat({ x, y, z }, new Vector3());
+    const local = stationFromWorld(pose, flat.x, flat.z, { x: 0, z: 0 });
+    return flat.y >= this.stationBase() + STATION_HEIGHT - ON_THE_DECK_BELOW && overThePlatform(side, local.x, local.z);
   }
 
   /** The station's base: the rail's flat height at the stop, less the deck's. */

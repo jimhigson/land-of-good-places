@@ -54,6 +54,7 @@ import { CharacterCreation, CuteODex, Hud, LiftPanel, ScreenControls, TapBurst, 
 import { FastForwardOverlay } from './ui/FastForward';
 import type { PrizeParadeItem } from './ui/DexPrize';
 import { catalogueThing, iconWarmPending, queueIconWarm, warmIcons } from './ui/thingIcon';
+import { takesTheLift } from './world/lift/wheelchair';
 import { ActionChips, chipThings } from './ui/ActionChips';
 import { ParkMap, type ParkStand } from './ui/ParkMap';
 import { RaceHud } from './ui/RaceHud';
@@ -640,6 +641,13 @@ export class Game {
     this.engine.scene.add(this.tapNavigator.group);
     // A tap in an interior's way out walks her on through it (QA on #743).
     this.tapNavigator.throughDoorway = (x, y, z) => doorwayTapTarget(this.world.doorwayExits, x, y, z);
+    // Up to a ride's deck, or down from one, by its lift where that is her way
+    // rather than the stairs (`world/lift/RideLifts.ts`).
+    this.tapNavigator.byLift = (x, y, z) => this.world.rideLifts.byLift(x, y, z);
+    this.world.rideLifts.walker = {
+      walkTo: (x, y, z) => this.tapNavigator.navigateTo(x, y, z),
+      walking: () => this.tapNavigator.isNavigating,
+    };
 
     this.pointer = new PointerControls(canvas, {
       onTap: (point) => {
@@ -3444,6 +3452,12 @@ export class Game {
       this.camera.setZoomTarget(this.cruiserZoom);
     };
     this.cruiserWalking = true;
+    // Not by the stairs, for her in her wheelchair: across the exit platform
+    // to its lift, and down in that.
+    const lift = way && takesTheLift(this.player) ? this.world.coaster.lifts.exit : undefined;
+    if (lift && this.tapNavigator.walkFor([lift.standAt(1)], (arrived) => {
+      if (!arrived || !lift.carry(0, done)) done();
+    })) return;
     if (!way || !this.tapNavigator.walkFor(way, done)) done();
   }
 
