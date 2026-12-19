@@ -46,6 +46,7 @@ import type { NavGrid } from './world/NavGrid';
 import { layHerLatticeNow, playerNavGrid } from './world/playerLattice';
 import { RouteScheduler } from './world/routeScheduler';
 import { CharacterCreation, CuteODex, Hud, LiftPanel, ScreenControls, TapBurst, WhatsNew } from './ui';
+import { FastForwardOverlay } from './ui/FastForward';
 import { ActionChips } from './ui/ActionChips';
 import { ParkMap, type ParkStand } from './ui/ParkMap';
 import { RaceHud } from './ui/RaceHud';
@@ -290,6 +291,8 @@ export class Game {
   /** The library's picture-book reader (#717) — a mode over the paused park. */
   readonly bookReader: LazyBookReader;
   readonly whatsNew: WhatsNew;
+  /** The speed blur and the blinking ⏩ while a long journey fast-forwards the world (`ui/FastForward.ts`). */
+  private readonly fastForward: FastForwardOverlay;
   readonly parkMap: ParkMap;
   readonly saveSystem: SaveSystem;
 
@@ -781,6 +784,9 @@ export class Game {
     // frame renders, and mounted like every other overlay, as a plain DOM
     // child of `uiRoot` rather than anything the world needs to know about.
     this.whatsNew = new WhatsNew(uiRoot);
+    // The speed blur and the blinking ⏩ while the world is fast-forwarded
+    // (Jim, 19 Dec 2026). First in `uiRoot`, so every HUD pill draws over it.
+    this.fastForward = new FastForwardOverlay(uiRoot);
     // The park map (GAME_DESIGN.md #24/#30d). Mounts its own HUD pill, same as
     // the Cute-o-dex above; reads `world`/`player` and reuses the tap navigator
     // for tap-to-travel rather than a second movement path. `miniGames` is
@@ -2321,6 +2327,7 @@ export class Game {
     this.bookReader.dispose();
     this.cuteODex.dispose();
     this.whatsNew.dispose();
+    this.fastForward.dispose();
     this.parkMap.dispose();
     this.hud.dispose();
     this.sky.dispose();
@@ -2543,6 +2550,9 @@ export class Game {
 
     this.frameContext.dt = paused ? 0 : scaled;
     this.frameContext.timeScale = paused ? 1 : this.warp.scale;
+    // On screen, it shows: blur at the edges and a blinking ⏩, coming and
+    // going with the scale itself (`ui/FastForward.ts`).
+    this.fastForward.update(this.frameContext.timeScale);
     this.frameContext.elapsed = this.elapsed;
     this.frameContext.frame = tick.frame;
 
