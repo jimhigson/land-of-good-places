@@ -420,7 +420,15 @@ const rooms: Room[] = [
   { name: 'castle roof', enter: () => world.building.enterCastleSpawn(CASTLE_ROOF.index), leave: leaveCastle, crowdLives: false },
 ];
 
-const train = world.train as unknown as { group: Object3D; distance: number };
+// Both trains (Jim, 19 Dec 2026): how far round the loop they are between
+// them — either one moving moves this (they only ever go forward).
+const train: { group: Object3D; readonly distance: number } = {
+  group: world.train.group,
+  get distance() {
+    return world.train.trains.reduce((sum, one) => sum + one.distance, 0);
+  },
+};
+if (world.train.trains.length !== 2) throw new Error(`expected the railway's two trains, found ${world.train.trains.length}`);
 let mallCrowdFrames = 0;
 for (const room of rooms) {
   const entered = quietly(() => room.enter());

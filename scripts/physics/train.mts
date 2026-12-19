@@ -42,7 +42,12 @@ physics.world.forEachCollider((c) => {
 });
 physics.step();
 
-const train = park.world.train as unknown as { cars: TrainCar[]; locomotive: TrainCar; update(context: unknown): void };
+// Both trains' cars (Jim, 19 Dec 2026: two trains on the line), the red one's first.
+const train = {
+  cars: park.world.train.trains.flatMap((one): TrainCar[] => one.cars),
+  locomotives: new Set<TrainCar>(park.world.train.trains.map((one) => one.locomotive)),
+  update: (context: unknown) => park.world.train.update(context as never),
+};
 const body = new CharacterBody(physics, { radius: PLAYER_RADIUS, height: KID_HEIGHT }, 'her');
 const DT = 1 / 60;
 const own = (body as unknown as { collider: { translation(): Vector3; rotation(): { x: number; y: number; z: number; w: number }; shape: { halfHeight: number; radius: number } } }).collider;
@@ -76,7 +81,7 @@ let failed = 0;
 let tries = 0, intoCar = 0, onTrain = 0, noStart = 0;
 const notes: string[] = [];
 for (const [index, car] of train.cars.entries()) {
-  const name = car === train.locomotive ? 'engine' : `carriage ${index}`;
+  const name = train.locomotives.has(car) ? `engine (car ${index})` : `carriage (car ${index})`;
   const e = extentOf(car);
   const halfW = Math.max(-e.min.x, e.max.x);
   for (const along of [e.min.z + 0.5, (e.min.z + e.max.z) / 2, e.max.z - 0.5]) {
@@ -141,7 +146,7 @@ physics.world.forEachCollider((c) => {
   const car = train.cars.find((k) => k.root === mover?.object);
   if (mover && car) movers.set(car, mover.body);
 });
-const start = train.locomotive.root.getWorldPosition(new Vector3());
+const start = park.world.train.trains[0]!.locomotive.root.getWorldPosition(new Vector3());
 const far = new Vector3(1e4, 0, 1e4);
 let worst = 0, travelled = 0;
 const was = start.clone();
@@ -156,7 +161,7 @@ for (let t = 0, elapsed = 0; t < 30; t += DT, elapsed += DT) {
     // flat-ok: a full 3-D distance between two points, no height in it
     worst = Math.max(worst, Math.hypot(p.x - drawn.x, p.y - drawn.y, p.z - drawn.z));
   }
-  const now = train.locomotive.root.getWorldPosition(new Vector3());
+  const now = park.world.train.trains[0]!.locomotive.root.getWorldPosition(new Vector3());
   travelled += now.distanceTo(was);
   was.copy(now);
 }
