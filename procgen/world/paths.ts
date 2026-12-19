@@ -5253,6 +5253,12 @@ function chooseConnector(
   const candidateName = name;
   /** Why this decision's paving is refused, or null if it may be drawn. */
   const refusal = (points: readonly (readonly [number, number])[]): string | null => {
+    // A candidate whose points collapse onto one once drawn links nothing and
+    // draws no paving, so it is refused before anything draws it (which would
+    // throw). This happens when the two ends lie a few centimetres apart: a
+    // desire street whose junctions both snapped to the same spot on the
+    // network, as `desire-10` did on seed 2 restart 8 of the combined layout.
+    if (!drawnCurveOf({ name: candidateName, width: CONNECTOR_WIDTH, closed: false, points })) return 'draws nothing';
     // A doorstep-to-doorstep link (the ferris wheel and its own kiosk are
     // 2.3 m apart) is exempt from the corridor screen: both ends' spurs
     // already carry lamps there, so the marginal lamp risk is nil, while a
@@ -5452,7 +5458,11 @@ export function layDesireStreet(
   standsClear: (route: RouteDefinition) => boolean,
 ): PathEdge | null {
   const straight = Math.hypot(to[0] - from[0], to[1] - from[1]);
-  if (straight < 1e-6) return null;
+  // Two junctions that are one point once drawn (both ends of a desire line
+  // snapped to the same spot on the network) have no grass between them: no
+  // street, rather than a loop out and back to where it started. Asked of the
+  // drawn line (`drawnCurveOf`), the one owner of when points coincide.
+  if (!drawnCurveOf({ name, width: CONNECTOR_WIDTH, closed: false, points: [from, to] })) return null;
   if (railInfoAt(from[0], from[1]).side !== railInfoAt(to[0], to[1]).side) return null;
   const pavingGround = plannedPavingGround();
   const ringEdge = graph.edges.find((edge) => edge.route.closed);
