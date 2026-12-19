@@ -435,6 +435,18 @@ class GameStore {
     return existing;
   }
 
+  /**
+   * Puts her in a wheelchair, or out of one. The creator's own choice goes
+   * through {@link completeCharacterCreation}; this is for `?wheelchair=1`,
+   * the developer's way to see her in one on any deep link (`main.ts`).
+   * Her model is built from it, so it must be set before the park is.
+   */
+  setWheelchair(on: boolean): void {
+    if (this.state.player.wheelchair === on) return;
+    this.state.player.wheelchair = on;
+    this.notify();
+  }
+
   setMode(mode: GameMode): void {
     if (this.state.mode === mode) return;
     this.state.mode = mode;
