@@ -26,8 +26,20 @@ or a small own one before the park exists (character creator, welcome back).
 - [x] Action chips: castle shop counters, keyring stall, Scales & Tails, flowers
 - [x] Cute-o-dex section headings (first found thing), spooky candy pill
 - [x] `/face-paint` deep link (stand at the stall, picker open)
-- [ ] tsc (queued on the shared lock), check:labels, vite build, headless shots
-- [ ] PR
+- [x] PR #968
+- [x] CI fixes after de1200e: flat-ok markers in modelIcon.ts, check:exits
+      NOT_DRIVEN for the `/face-paint` teleport, chips cache-only while
+      walking + chip pictures warmed behind the bus / boot cover
+      (`queueIconWarm` in Game.ts, `warmIcons` in the main.ts bus loop)
+- [x] run 1 (c777780b7): tsc 2 errors (fixed in 7909509a0), labels 0, build 0,
+      shots fine for shop rows, face paint, creator; chip still emoji, dex
+      timed out behind the 100% prize popup (script fixed)
+- [x] 7909509a0: hair includes the ponytail (root-hung tail gathered with the
+      head), face paint open-eyed + 2.5em rows, glasses three-quarter view,
+      chip signature includes `hasPicture` so it redraws when a picture lands
+- [ ] run 2 verify (tsc, flat-primitives, labels, build, shots) — results in
+      the scratchpad `model-icons/verify.log`
+- [ ] CI green on the newest head
 
 Ice cream stall link: `/castle?deck=0&at=0,-4.76` (stand spot of the
 `iceCream` unit, computed with shopLocalToBuilding + SHOP_STAND_Z).
