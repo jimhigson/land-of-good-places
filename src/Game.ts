@@ -887,10 +887,6 @@ export class Game {
       const occluder = buildingOccluder(part.root);
       if (occluder) this.foliageFade.addOccluder({ ...occluder, carries: part.carries });
     }
-    // And the Sky Cruiser's roofs, each alone, while she is on the platform
-    // under it (Jim, 17 Dec 2026: "when in the dispatch area for the sky ride,
-    // make the roof (only) transparent").
-    for (const occluder of this.world.coaster.roofOccluders()) this.foliageFade.addOccluder(occluder);
     this.engine.scene.add(this.foliageFade.group);
     this.addSystem(this.foliageFade);
 

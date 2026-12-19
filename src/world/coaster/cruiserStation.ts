@@ -13,8 +13,8 @@ import {
   STATION_PLATFORM_OUTER_X,
   STATION_POST_INSET,
   STATION_POST_RADIUS,
+  STATION_HEADROOM,
   STATION_RAIL_HEIGHT,
-  STATION_ROOF_CLEARANCE,
   STATION_SIGN_POST_IN,
   STATION_SIGN_Z_IN,
   STATION_SOFFIT_RISERS,
@@ -375,8 +375,8 @@ function areaOn(side: StationSide, area: StationArea): StationArea {
 }
 
 /**
- * **The ground the station needs**, each side: the platform and its roof
- * (which a path may run under — 2.7 m of headroom), the staircase and landing
+ * **The ground the station needs**, each side: the platform and the air over
+ * it (which a path may run under — 2.7 m of headroom), the staircase and landing
  * (which stand on the ground), and the patch at the foot where she starts to
  * climb, or steps off.
  */
@@ -388,7 +388,8 @@ export const STATION_AREAS: readonly StationArea[] = STATION_SIDES.flatMap((side
       x1: STATION_PLATFORM_OUTER_X,
       z0: -STATION_PLATFORM_HALF_LENGTH,
       z1: STATION_PLATFORM_HALF_LENGTH,
-      height: STATION_HEIGHT + STATION_ROOF_CLEARANCE + 0.6,
+      // Her on the deck, and the 0.6 m the roof stood on top of that: kept when the roof went (19 Dec 2026), so no accepted layout moved.
+      height: STATION_HEIGHT + STATION_HEADROOM + 0.6,
       overPaths: true,
     },
     {

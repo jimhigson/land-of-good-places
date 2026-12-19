@@ -17,7 +17,7 @@ One collection, ``station``, in the station's own frame (``cruiserStationDimensi
   +Y up. Two raised platforms stand one each side of the track (Jim, 17 Dec
   2026: *"there should be two platforms - one on each side of the track for
   entry and exit"*), mirror images, so this builds one — the entry's — and
-  the game draws it twice. A platform with a roof on four posts and a
+  the game draws it twice. A platform on four posts, open to the sky, and a
   switchback staircase off its end: a lower flight climbing +Z, a landing
   half way up, an upper flight climbing back −Z onto the platform. Railings
   round everything she could fall from. An arch over each staircase's foot
@@ -25,9 +25,12 @@ One collection, ``station``, in the station's own frame (``cruiserStationDimensi
   EXIT (``cs-entrance-letters``, ``cs-exit-letters``) — built about the arch's
   own upright, which the game turns to face the camera.
   Then the SKYRIDE sign (the ride's name to a child — Jim, 18 Dec 2026:
-  *"always call it Skyride"*), on the
-  entry only, and one leaf of the exit's one-way gate (``cs-gate``), which
+  *"always call it Skyride"*), on the entry's outer railing only, and one leaf of the exit's one-way gate (``cs-gate``), which
   the game places twice across the head of the exit's stairs and swings.
+
+No roof: Jim, 19 December 2026 — *"Take the blue roof off the sky ride
+station, it obscures too much."* The posts stop under the deck, and the sign
+that stood on the roof's eave hangs on the outer railing.
 
 No ticket booth: Jim, 17 December 2026 — *"I don't think the sky cruiser
 needs a separate tickets booth actually - just walking up the steps and onto
@@ -65,7 +68,6 @@ from cruiser_station_constants import (  # noqa: E402
     LOWER_FLIGHT_X1,
     RISER,
     SOFFIT_DROP,
-    ROOF_Y,
     STATION_ARRIVAL_POST_Z,
     STATION_DECK_THICKNESS,
     STATION_HEIGHT,
@@ -105,6 +107,10 @@ POST_SUNK = 0.1
 #: (``RAIL_POST * 0.75`` from that line) stands 2 cm in from the edge, clear of
 #: the 1 cm band ``check:coplanar`` holds a pair of faces apart by.
 RAIL_IN = 0.09
+#: The platform's posts' tops: 5 cm under the deck's top, hidden in it.
+POST_TOP = STATION_HEIGHT - 0.05
+#: The SKYRIDE board's thickness.
+SIGN_DEPTH = 0.12
 
 TRIANGLE_BUDGET = 14000
 
@@ -364,14 +370,12 @@ def build_station(coll) -> None:
     deck = Part("cs-deck")
     stairs = Part("cs-stairs")
     posts = Part("cs-posts")
-    roof = Part("cs-roof")
     railings = Part("cs-railings")
     balls = Part("cs-finials")
-    build_side(deck, stairs, posts, roof, railings, balls)
+    build_side(deck, stairs, posts, railings, balls)
     deck.emit(coll)
     stairs.emit(coll, smooth=False)
     posts.emit(coll, smooth=False)
-    roof.emit(coll, smooth=False)
     railings.emit(coll, smooth=False)
     balls.emit(coll)
     build_sign(coll)
@@ -379,8 +383,8 @@ def build_station(coll) -> None:
     build_gate(coll)
 
 
-def build_side(deck, stairs, posts, roof, railings, balls) -> None:
-    """One platform, its staircase, posts, roof and railings, on +X."""
+def build_side(deck, stairs, posts, railings, balls) -> None:
+    """One platform, its staircase, posts and railings, on +X."""
     inner, outer, half = STATION_PLATFORM_INNER_X, STATION_PLATFORM_OUTER_X, STATION_PLATFORM_HALF_LENGTH
     top = STATION_HEIGHT
 
@@ -394,20 +398,11 @@ def build_side(deck, stairs, posts, roof, railings, balls) -> None:
     # --- the staircase, one solid
     stairs.add(*staircase()[:2])
 
-    # --- posts: the platform's four, up through it to the roof
+    # --- posts: the platform's four, from the ground up into the deck, their
+    # tops hidden in it. Nothing stands over the deck (no roof since Jim, 19
+    # Dec 2026: "it obscures too much").
     for px, pz in station_posts():
-        posts.add(*tube(STATION_POST_RADIUS, ROOF_Y + 0.1 + BURY, sides=8, z0=-BURY), Matrix.Translation(g(px, 0.0, pz)))
-
-    # --- roof: a gentle gable along the track, overhanging the platform —
-    # its own node, so the one over her can fade on its own (`Coaster`).
-    rx0, rx1, rz = roof_extent()
-    ridge_x, ridge_y = (rx0 + rx1) / 2, ROOF_Y + 0.75
-    outline = [(rx0, ROOF_Y), (rx1, ROOF_Y), (rx1, ROOF_Y + 0.16), (ridge_x, ridge_y), (rx0, ROOF_Y + 0.16)]
-    roof_verts = [g(x, y, -rz) for x, y in outline] + [g(x, y, rz) for x, y in outline]
-    n = len(outline)
-    roof_faces = [tuple(range(n - 1, -1, -1)), tuple(range(n, 2 * n))]
-    roof_faces += [(i, (i + 1) % n, n + (i + 1) % n, n + i) for i in range(n)]
-    roof.add(roof_verts, roof_faces)
+        posts.add(*tube(STATION_POST_RADIUS, POST_TOP + BURY, sides=8, z0=-BURY), Matrix.Translation(g(px, 0.0, pz)))
 
     # --- railings, and a ball on every newel
     rails = Railings(railings)
@@ -448,28 +443,28 @@ def build_side(deck, stairs, posts, roof, railings, balls) -> None:
         balls.add(*rounded_box(0.17, 0.17, 0.17, 0.06, 1), Matrix.Translation(g(x, fy + 0.06, z)))
 
 
-def roof_extent():
-    """The roof's eaves, unsigned: overhanging the platform 0.35 m all round."""
-    return STATION_PLATFORM_INNER_X - 0.35, STATION_PLATFORM_OUTER_X + 0.35, STATION_PLATFORM_HALF_LENGTH + 0.35
-
-
 def build_sign(coll) -> None:
-    """SKYRIDE on a board standing on the entry roof's outer eave, facing out."""
-    _, rx1, _ = roof_extent()
+    """SKYRIDE on a board hung on the entry's outer railing, facing out — below
+    the handrail, so it hides nothing on the deck a railing does not. Its
+    inner half is through the railing (its face on the railing's centre line,
+    clear of every rail's and post's face by more than ``check:coplanar``'s
+    1 cm band), and its foot is sunk into the deck's edge: it hangs on both."""
     half = STATION_PLATFORM_HALF_LENGTH
-    sign_x = rx1 - 0.25
-    sign_y0, sign_y1 = ROOF_Y + 0.2, ROOF_Y + 1.25
+    railing = STATION_PLATFORM_OUTER_X - RAIL_IN - 0.02
+    sign_x = railing + SIGN_DEPTH / 2
+    sign_y0, sign_y1 = STATION_HEIGHT - 0.25, STATION_HEIGHT + 0.85
+    assert sign_y1 < STATION_HEIGHT + STATION_RAIL_HEIGHT - RAIL_BAR, "the sign stands under the handrail"
     sign_half_z = half - 0.3
     sign = Part("cs-sign")
-    sign.add(*gbox(sign_x - 0.06, sign_x + 0.06, sign_y0, sign_y1, -sign_half_z, sign_half_z))
+    sign.add(*gbox(sign_x - SIGN_DEPTH / 2, sign_x + SIGN_DEPTH / 2, sign_y0, sign_y1, -sign_half_z, sign_half_z))
     sign.emit(coll, smooth=False)
     letters = Part("cs-letters")
     verts, faces, (width, height) = text_mesh("SKYRIDE", 0.85, 0.06)
-    scale = min(1.0, (2 * sign_half_z - 0.4) / width)
+    scale = min(1.0, (2 * sign_half_z - 0.4) / width, (sign_y1 - sign_y0 - 0.2) / height)
     # Facing −Y (the game's +Z) out of text_mesh; a quarter turn about Blender's
     # Z faces it along +X — out from the track — reading towards the game's −Z,
     # which is left to right for someone looking at it from outside.
-    turn = Matrix.Translation((sign_x + 0.085, 0.0, (sign_y0 + sign_y1) / 2)) @ Matrix.Rotation(math.radians(90), 4, "Z") @ Matrix.Scale(scale, 4)
+    turn = Matrix.Translation((sign_x + SIGN_DEPTH / 2 + 0.025, 0.0, (sign_y0 + sign_y1) / 2)) @ Matrix.Rotation(math.radians(90), 4, "Z") @ Matrix.Scale(scale, 4)
     letters.add(verts, faces, turn)
     letters.emit(coll, smooth=False)
 
@@ -487,7 +482,7 @@ ARCH_STUB_RADIUS = 0.05
 #: How far a member stands sunk into the one it meets.
 ARCH_SUNK = 0.02
 #: The words: their depth, and how far they stand proud of the board's face
-#: (the rest is sunk into it). Drawn only, as the roof sign's are; 2.5 cm is
+#: (the rest is sunk into it). Drawn only, as the SKYRIDE sign's are; 2.5 cm is
 #: all she could press into.
 ARCH_LETTER_DEPTH = 0.04
 ARCH_LETTER_PROUD = 0.025
