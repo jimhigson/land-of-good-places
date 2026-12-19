@@ -192,3 +192,7 @@ all 16 parks re-solved once, CI green. Do not merge it; the Overseer does.
 - 03:5x merged f0651621b (f8055d861); step set = main's; tsc green on the fix branch.
   blocks3 judged: 5 r13-r14, 13 r8-r9 rejected. blocks4 now `2:8 13:10 5:15`,
   log `combined/blocks4/log`.
+- blocks4: 13 ACCEPTED r12 (04:31), 2 ACCEPTED r11 (04:48). Seed 2 r8 now gives an
+  ordinary verdict (coplanar), the real-park proof of both collapse fixes.
+  Judged and rejected: 5 r15-r17, 13 r10-r11, 2 r8-r10. Only seed 5 left (r18+).
+  Accepted restarts to install: 15 r0, 11 r6, 13 r12, 2 r11, 5 (pending).
