@@ -1,0 +1,32 @@
+# Tiger: an orange face, a big cream muzzle and cheek ruffs, bold plum stripes
+# swept in from the sides and down between the eyes, a button nose and whisker
+# dots.
+#
+# Part names are `tiger_<layer>_<colour>`; the colour is a key of
+# FACE_PAINT_COLOURS in src/art/style/faces.ts. Her fringe covers everything
+# above about y = 22, so the tiger lives from the eyes down.
+
+tiger_00_tigerOrange = ground() | mat("tigerOrange", color=C_tigerOrange)
+
+# --- cream: the muzzle and a ruff under each eye ------------------------------
+# The muzzle is two puffed cheek pads either side of the nose that meet in a
+# soft chin, the shape every tiger mask starts from.
+_muzzle = seg(0, 1, 8, 2, 15, -2, 22, -8) + seg(22, -8, 31, -15, 31, -29, 21, -33) + seg(21, -33, 14, -36, 9, -46, 0, -47) + mseg(21, -33, 14, -36, 9, -46, 0, -47) + mseg(22, -8, 31, -15, 31, -29, 21, -33) + mseg(0, 1, 8, 2, 15, -2, 22, -8)
+# A ruff of pale fur under the outer half of each eye, flicking out to the temple.
+_ruff = seg(14, -9, 24, -15, 38, -12, 47, 2) + seg(47, 2, 44, 6, 41, 8, 38, 9) + seg(38, 9, 36, -2, 26, -9, 14, -9)
+tiger_01_cream = slabs([_muzzle, _ruff, flipx(_ruff)], 1) | mat("cream", color=C_cream)
+
+# --- plum: the stripes ----------------------------------------------------------
+# Long strokes in from the sides, the upper ones forking, and two on the jaw.
+_sides = [brush(55, 30, 46, 26, 36, 27, 3.6), brush(54, 22, 49, 17, 43, 17, 2.4), brush(55, 12, 45, 6, 33, 5, 4.0), brush(55, -6, 44, -8, 34, -4, 3.4), brush(55, -14, 44, -20, 30, -19, 4.2), brush(54, -30, 44, -31, 34, -27, 3.4), brush(48, -42, 40, -44, 30, -40, 3.2)]
+# Down between the eyes from under the fringe, flanked by two short ones.
+_middle = [brush(0, 30, 0, 18, 0, 6, 3.6), brush(7, 28, 6, 22, 5, 15, 1.9), brush(-7, 28, -6, 22, -5, 15, 1.9)]
+_nose = seg(-6, -1, -2, 1, 2, 1, 6, -1) + seg(6, -1, 6, -4, 2, -7, 0, -8) + seg(0, -8, -2, -7, -6, -4, -6, -1)
+_philtrum = band(0, -7, 0, -9.5, 0, -12, 0.9, 4)
+_dots = [ell(x, y, 1.5, 1.5, 0, 14) for (x, y) in [(12, -12), (17, -16), (12, -20), (-12, -12), (-17, -16), (-12, -20)]]
+tiger_02_ink = slabs(_sides + [flipx(p) for p in _sides] + _middle + [_nose, _philtrum] + _dots, 2) | mat("ink", color=C_ink)
+
+# A shine on the nose, like the button it is.
+tiger_03_shine = slab(ell(-2.2, -1.6, 1.7, 1.0, -10, 14), 3) | mat("shine", color=C_shine)
+
+preview_face = preview_face() | mat("previewInk", color=C_ink)

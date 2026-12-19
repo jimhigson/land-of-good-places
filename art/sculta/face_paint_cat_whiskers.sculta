@@ -1,0 +1,23 @@
+# Kitty: a pink kitten. A white muzzle with a heart-shaped nose, long whiskers
+# swept out across the cheeks, flicks of eyeliner, tabby marks between the eyes,
+# freckles at the whiskers' roots and a heart on each cheek.
+
+catWhiskers_00_pink = ground() | mat("pink", color=C_pink)
+
+_muzzle = seg(0, -1, 7, 1, 16, -1, 22, -9) + seg(22, -9, 28, -16, 26, -26, 16, -27) + seg(16, -27, 10, -28, 6, -36, 0, -37) + mseg(16, -27, 10, -28, 6, -36, 0, -37) + mseg(22, -9, 28, -16, 26, -26, 16, -27) + mseg(0, -1, 7, 1, 16, -1, 22, -9)
+catWhiskers_01_white = slab(_muzzle, 1) | mat("white", color=C_white)
+
+_nose = heart(0, -3.5, 3.2, 8)
+_freckles = [ell(x, y, 1.4, 1.4, 0, 14) for (x, y) in [(10, -9), (13, -13), (9, -16), (-10, -9), (-13, -13), (-9, -16)]]
+# A little heart low on each cheek.
+catWhiskers_02_pinkDeep = slabs([_nose] + _freckles + [heart(32, -38, 2.6), heart(-32, -38, 2.6)], 2) | mat("pinkDeep", color=C_pinkDeep)
+
+_whiskers = [lune(16, -10, 34, -4, 54, -1, 0.95), lune(17, -15, 36, -14, 55, -16, 0.95), lune(16, -20, 34, -24, 52, -32, 0.95)]
+_liner = lune(30, 15, 38, 18, 45, 25, 1.6)
+_tabby = [brush(0, 30, 0, 22, 0, 13, 2.6), brush(6, 29, 6, 23, 5, 16, 1.8), brush(-6, 29, -6, 23, -5, 16, 1.8)]
+_line = band(0, -6.5, 0, -9, 0, -11.5, 0.8, 4)
+catWhiskers_03_ink = slabs(_whiskers + [flipx(p) for p in _whiskers] + [_liner, flipx(_liner), _line] + _tabby, 3) | mat("ink", color=C_ink)
+
+catWhiskers_04_shine = slab(ell(-1.3, -1.6, 1.0, 0.7, -15, 12), 4) | mat("shine", color=C_shine)
+
+preview_face = preview_face() | mat("previewInk", color=C_ink)

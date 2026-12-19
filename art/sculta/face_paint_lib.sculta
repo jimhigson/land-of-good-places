@@ -1,0 +1,80 @@
+# Shape helpers shared by every face-paint design (art/sculta/face_paint_*.sculta).
+#
+# Read after the generated face_paint_constants.sculta and before one design
+# file; `scripts/build-face-paints.mts` joins the three and runs Sculta on them.
+#
+# **The drawing board.** A design is flat artwork, so it is built as flat
+# slabs: `extrude2d` of a 2D outline, one slab per layer, each layer a little
+# higher than the one under it so the studio's top view stacks them the way the
+# game paints them. Only the outline of each slab's top face is shipped (the
+# build reads it back off the .glb); the thickness is for the preview.
+#
+# Coordinates are **face-window percent**: x runs -50 (her right, the left of
+# the picture) to +50 across the face window, y +50 (the top, under the fringe)
+# to -50 (under the chin). 1 unit is 1% of the window, about 1 degree round her
+# head. Paint may reach a little past the window into the plain guard band
+# round it (`REACH`), never to the canvas edge (`EDGE`).
+
+LAYER = 0.5
+
+# --- curves -------------------------------------------------------------------
+# Sculta allows 2048 calls to these `def`s in one run, so each helper is a
+# single comprehension with its maths written out, never a call to another.
+#
+# One cubic Bezier segment, sampled n times with its end point left off, so a
+# closed outline is just segments joined end to end: `seg(..) + seg(..) + ..`.
+def seg(x0, y0, x1, y1, x2, y2, x3, y3, n=10) = [((1 - t) * (1 - t) * (1 - t) * x0 + 3 * (1 - t) * (1 - t) * t * x1 + 3 * (1 - t) * t * t * x2 + t * t * t * x3, (1 - t) * (1 - t) * (1 - t) * y0 + 3 * (1 - t) * (1 - t) * t * y1 + 3 * (1 - t) * t * t * y2 + t * t * t * y3) for t in [i / n for i in range(n)]]
+# The same segment mirrored across the face's middle and walked backwards, so a
+# symmetric outline is its right half's segments, then each `mseg` of them in
+# reverse order: `seg(A) + seg(B) + mseg(B) + mseg(A)`.
+def mseg(x0, y0, x1, y1, x2, y2, x3, y3, n=10) = [(-((1 - t) * (1 - t) * (1 - t) * x3 + 3 * (1 - t) * (1 - t) * t * x2 + 3 * (1 - t) * t * t * x1 + t * t * t * x0), (1 - t) * (1 - t) * (1 - t) * y3 + 3 * (1 - t) * (1 - t) * t * y2 + 3 * (1 - t) * t * t * y1 + t * t * t * y0) for t in [i / n for i in range(n)]]
+
+# An ellipse, turned `a` degrees.
+def ell(cx, cy, rx, ry, a=0, n=40) = [(cx + rx * cos(2 * pi * i / n) * cos(a * pi / 180) - ry * sin(2 * pi * i / n) * sin(a * pi / 180), cy + rx * cos(2 * pi * i / n) * sin(a * pi / 180) + ry * sin(2 * pi * i / n) * cos(a * pi / 180)) for i in range(n)]
+
+# A circle's points from `a0` to `a1` degrees, end left off (for building outlines).
+def arc(cx, cy, r, a0, a1, n=12) = [(cx + r * cos((a0 + (a1 - a0) * i / n) * pi / 180), cy + r * sin((a0 + (a1 - a0) * i / n) * pi / 180)) for i in range(n)]
+
+# The same outline mirrored across the face's middle (x -> -x).
+def flipx(pts) = [(-x, y) for (x, y) in pts]
+def shift(pts, dx, dy) = [(x + dx, y + dy) for (x, y) in pts]
+
+# --- brush strokes --------------------------------------------------------------
+# A painted stroke along a quadratic curve from (x0, y0) through (x1, y1) to
+# (x2, y2): pointed at both ends, at its widest (`w` either side) about a third
+# of the way along, so it reads as one confident sweep of a brush. Walks out
+# along one side (s = 1) and back along the other (s = -1).
+def brush(x0, y0, x1, y1, x2, y2, w, n=16) = [((1 - t) * (1 - t) * x0 + 2 * (1 - t) * t * x1 + t * t * x2 - (2 * (1 - t) * (y1 - y0) + 2 * t * (y2 - y1)) / sqrt((2 * (1 - t) * (x1 - x0) + 2 * t * (x2 - x1)) * (2 * (1 - t) * (x1 - x0) + 2 * t * (x2 - x1)) + (2 * (1 - t) * (y1 - y0) + 2 * t * (y2 - y1)) * (2 * (1 - t) * (y1 - y0) + 2 * t * (y2 - y1))) * s * w * sin(pi * (2 * t - t * t)), (1 - t) * (1 - t) * y0 + 2 * (1 - t) * t * y1 + t * t * y2 + (2 * (1 - t) * (x1 - x0) + 2 * t * (x2 - x1)) / sqrt((2 * (1 - t) * (x1 - x0) + 2 * t * (x2 - x1)) * (2 * (1 - t) * (x1 - x0) + 2 * t * (x2 - x1)) + (2 * (1 - t) * (y1 - y0) + 2 * t * (y2 - y1)) * (2 * (1 - t) * (y1 - y0) + 2 * t * (y2 - y1))) * s * w * sin(pi * (2 * t - t * t))) for (t, s) in [(i / n, 1) for i in range(n + 1)] + [((n - 1 - i) / n, -1) for i in range(n - 1)]]
+
+# An even-width band along a quadratic curve, square-ended (a rainbow stripe, a
+# web strand, a mane lock): `w` either side of the centreline.
+def band(x0, y0, x1, y1, x2, y2, w, n=20) = [((1 - t) * (1 - t) * x0 + 2 * (1 - t) * t * x1 + t * t * x2 - (2 * (1 - t) * (y1 - y0) + 2 * t * (y2 - y1)) / sqrt((2 * (1 - t) * (x1 - x0) + 2 * t * (x2 - x1)) * (2 * (1 - t) * (x1 - x0) + 2 * t * (x2 - x1)) + (2 * (1 - t) * (y1 - y0) + 2 * t * (y2 - y1)) * (2 * (1 - t) * (y1 - y0) + 2 * t * (y2 - y1))) * s * w, (1 - t) * (1 - t) * y0 + 2 * (1 - t) * t * y1 + t * t * y2 + (2 * (1 - t) * (x1 - x0) + 2 * t * (x2 - x1)) / sqrt((2 * (1 - t) * (x1 - x0) + 2 * t * (x2 - x1)) * (2 * (1 - t) * (x1 - x0) + 2 * t * (x2 - x1)) + (2 * (1 - t) * (y1 - y0) + 2 * t * (y2 - y1)) * (2 * (1 - t) * (y1 - y0) + 2 * t * (y2 - y1))) * s * w) for (t, s) in [(i / n, 1) for i in range(n + 1)] + [((n - i) / n, -1) for i in range(n + 1)]]
+
+# A crescent along a quadratic curve: pointed at both ends, widest (`w` either
+# side) in the middle — a moon, a lash, a curl.
+def lune(x0, y0, x1, y1, x2, y2, w, n=20) = [((1 - t) * (1 - t) * x0 + 2 * (1 - t) * t * x1 + t * t * x2 - (2 * (1 - t) * (y1 - y0) + 2 * t * (y2 - y1)) / sqrt((2 * (1 - t) * (x1 - x0) + 2 * t * (x2 - x1)) * (2 * (1 - t) * (x1 - x0) + 2 * t * (x2 - x1)) + (2 * (1 - t) * (y1 - y0) + 2 * t * (y2 - y1)) * (2 * (1 - t) * (y1 - y0) + 2 * t * (y2 - y1))) * s * w * sin(pi * t), (1 - t) * (1 - t) * y0 + 2 * (1 - t) * t * y1 + t * t * y2 + (2 * (1 - t) * (x1 - x0) + 2 * t * (x2 - x1)) / sqrt((2 * (1 - t) * (x1 - x0) + 2 * t * (x2 - x1)) * (2 * (1 - t) * (x1 - x0) + 2 * t * (x2 - x1)) + (2 * (1 - t) * (y1 - y0) + 2 * t * (y2 - y1)) * (2 * (1 - t) * (y1 - y0) + 2 * t * (y2 - y1))) * s * w * sin(pi * t)) for (t, s) in [(i / n, 1) for i in range(n + 1)] + [((n - 1 - i) / n, -1) for i in range(n - 1)]]
+
+# A lobed round: `k` rounded lobes, cut `d` (0..1) deep between them, turned
+# `a` degrees and stretched by (sx, sy). Petals for a flower (d ~ 0.5), bumps
+# for a cloud (d ~ 0.15, stretched wide).
+def bloom(cx, cy, r, k, d, a=0, sx=1, sy=1, n=80) = [(cx + sx * r * (1 - d + d * abs(cos(k * (2 * pi * i / n - a * pi / 180) / 2))) * cos(2 * pi * i / n), cy + sy * r * (1 - d + d * abs(cos(k * (2 * pi * i / n - a * pi / 180) / 2))) * sin(2 * pi * i / n)) for i in range(n)]
+
+# An outline scaled `f` about (cx, cy): the ink rim behind a shape.
+def sc(pts, cx, cy, f) = [(cx + (x - cx) * f, cy + (y - cy) * f) for (x, y) in pts]
+
+# A five-pointed star (or `k`-pointed), point up.
+def star(cx, cy, ro, ri, k=5) = [(cx + (ro * ((i + 1) % 2) + ri * (i % 2)) * cos(pi / 2 + pi * i / k), cy + (ro * ((i + 1) % 2) + ri * (i % 2)) * sin(pi / 2 + pi * i / k)) for i in range(2 * k)]
+
+# A heart, point down, `r` across each lobe (traced as four cubics).
+def heart(cx, cy, r, n=8) = [(cx + r * ((1 - t) * (1 - t) * (1 - t) * (0) + 3 * (1 - t) * (1 - t) * t * (-0.9) + 3 * (1 - t) * t * t * (-2.1) + t * t * t * (-1.1)), cy + r * ((1 - t) * (1 - t) * (1 - t) * (-1.6) + 3 * (1 - t) * (1 - t) * t * (-0.8) + 3 * (1 - t) * t * t * (0.2) + t * t * t * (1.05))) for t in [i / n for i in range(n)]] + [(cx + r * ((1 - t) * (1 - t) * (1 - t) * (-1.1) + 3 * (1 - t) * (1 - t) * t * (-0.5) + 3 * (1 - t) * t * t * (0) + t * t * t * (0)), cy + r * ((1 - t) * (1 - t) * (1 - t) * (1.05) + 3 * (1 - t) * (1 - t) * t * (1.5) + 3 * (1 - t) * t * t * (0.9) + t * t * t * (0.6))) for t in [i / n for i in range(n)]] + [(cx + r * ((1 - t) * (1 - t) * (1 - t) * (0) + 3 * (1 - t) * (1 - t) * t * (0) + 3 * (1 - t) * t * t * (0.5) + t * t * t * (1.1)), cy + r * ((1 - t) * (1 - t) * (1 - t) * (0.6) + 3 * (1 - t) * (1 - t) * t * (0.9) + 3 * (1 - t) * t * t * (1.5) + t * t * t * (1.05))) for t in [i / n for i in range(n)]] + [(cx + r * ((1 - t) * (1 - t) * (1 - t) * (1.1) + 3 * (1 - t) * (1 - t) * t * (2.1) + 3 * (1 - t) * t * t * (0.9) + t * t * t * (0)), cy + r * ((1 - t) * (1 - t) * (1 - t) * (1.05) + 3 * (1 - t) * (1 - t) * t * (0.2) + 3 * (1 - t) * t * t * (-0.8) + t * t * t * (-1.6))) for t in [i / n for i in range(n)]]
+
+# --- the drawing board ------------------------------------------------------------
+# Layer k's slab. Layer 0 is the design's base colour and is always `ground()`.
+def slab(pts, k) = extrude2d(pts, k, k + LAYER)
+def slabs(shapes, k) = [extrude2d(p, k, k + LAYER) for p in shapes]
+def ground() = extrude2d([(-EDGE, -EDGE), (EDGE, -EDGE), (EDGE, EDGE), (-EDGE, EDGE)], 0, LAYER)
+
+# Her eyes and smile, drawn on top for the studio preview only. The game paints
+# its own over the design (`drawFaceOnFill`), so the build never packs these.
+def preview_face() = [extrude2d(ell(-EYE_X, EYE_Y, EYE_RX, EYE_RY), 40, 40 + LAYER), extrude2d(ell(EYE_X, EYE_Y, EYE_RX, EYE_RY), 40, 40 + LAYER), extrude2d(band(-MOUTH_W, MOUTH_Y + 1, 0, MOUTH_Y - 6, MOUTH_W, MOUTH_Y + 1, 1.3), 40, 40 + LAYER)]
+

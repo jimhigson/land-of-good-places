@@ -345,6 +345,10 @@ export const KID_FACE = {
   eyeGap: 0.44,
   eyeW: 0.122,
   eyeH: 0.158,
+  // Her smile. Here rather than beside the face's other paint options because
+  // the face-paint designs are drawn round it (`scripts/build-face-paints.mts`).
+  mouthW: 0.075,
+  mouthDrop: 0.215,
 } as const;
 
 /**
@@ -1143,8 +1147,6 @@ export function createKid(options: KidOptions = {}): KidHandle {
     size: 512,
     iris: eyeColour,
     mouth: 'smile',
-    mouthW: 0.075,
-    mouthDrop: 0.215,
     blush: ART.blush,
     blushStyle: 'soft',
     blushR: 0.1,
