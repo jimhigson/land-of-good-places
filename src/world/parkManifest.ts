@@ -131,8 +131,12 @@ export const PARK_SEED = generationSeed(PARK_SEED_ASKED, PARK_RESTART);
  * 8: the Sky Cruiser's raised station has a plot of its own, the track's stop
  * derived from it, and no Sky Cruiser booth — its prompt is on the station's deck.
  * The Spooky House's plot grew to the whole house, with a door of its own.
+ *
+ * 9: the park half as big again (band rims grown, `parkBandMax`) on a planet
+ * 10% smaller (Jim, 19 Dec 2026); the Rail Race station's rim is now an angle
+ * round the planet (`bandRimIsPlanet`).
  */
-export const LAYOUT_VERSION = 8;
+export const LAYOUT_VERSION = 9;
 
 export interface ManifestEntry {
   readonly id: string;
@@ -141,6 +145,14 @@ export interface ManifestEntry {
   readonly boundingRadius: number;
   /** Preferred distance band of the plot's centre from the park's middle. */
   readonly band: { readonly min: number; readonly max: number };
+  /**
+   * **The band's rim is a fact about the planet, not a proportion of the park**,
+   * so it is handed to the solver as written: it does not grow with the park's
+   * room (`parkBandMax`). The Rail Race station's is (`railRace/stationPlot.ts`):
+   * how far round the planet its tower may stand before the ground under its
+   * bridge is too steep for the plot to keep off the lane along the wall.
+   */
+  readonly bandRimIsPlanet?: true;
   /**
    * Fix this entry at a position instead of letting the solver choose.
    * The solver still validates it — a pin that breaks an invariant fails
@@ -456,6 +468,7 @@ const AUTHORED_MANIFEST: readonly ManifestEntry[] = [
     footprint: { kind: 'circle', radius: STATION_FOOTPRINT_RADIUS },
     boundingRadius: STATION_BOUNDING_RADIUS,
     band: { min: 13, max: STATION_BAND_MAX },
+    bandRimIsPlanet: true,
     nearEdge: STATION_NEAR_EDGE,
   },
   // No booth (Jim, 17 Dec 2026: "just walking up the steps and onto the
@@ -649,7 +662,7 @@ export const PARK_MANIFEST: readonly ManifestEntry[] = AUTHORED_MANIFEST.map((en
   ...entry,
   band: {
     min: entry.band.min * PARK_SURFACE_SCALE,
-    max: parkBandMax(entry.band.max),
+    max: entry.bandRimIsPlanet ? entry.band.max : parkBandMax(entry.band.max),
   },
 }));
 

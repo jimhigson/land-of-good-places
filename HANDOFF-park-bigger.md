@@ -29,3 +29,9 @@ Old parks: max edge 103-115 m, mean 84.6. New: mean ~103.6, max ~141.
 - [ ] validate:parks, test:procgen one seed
 - [ ] headless boot before/after
 - [ ] PR
+
+## Finding: Rail Race station unplaceable (seed 5, 200/200 restarts)
+`railRaceStation drew no legal candidate`: nearEdge band fell to 1.08-1.58 m, under
+BOUNDARY_CLEARANCE 2.5 (shortfall 3.55 m at rim 134.7 m on R=198). Fix: station rim is an
+angle round the planet (30 deg = old 110/220), `bandRimIsPlanet` exempts it from parkBandMax.
+Now shortfall 1.85, nearEdge 2.79-3.29 (main: 2.80-3.30), band max 99 m.

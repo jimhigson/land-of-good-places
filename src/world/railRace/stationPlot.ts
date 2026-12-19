@@ -1,5 +1,5 @@
 import { RAIL_RACE_STATION_TOWER_REACH } from '../../art/models/railRaceStation';
-import { GROUND_SPHERE_RADIUS, parkBandMax } from '../../core/constants';
+import { GROUND_SPHERE_RADIUS } from '../../core/constants';
 import { STATION_EDGE_REACH } from './stationDimensions';
 
 /**
@@ -19,23 +19,40 @@ import { STATION_EDGE_REACH } from './stationDimensions';
 export const RAIL_RACE_STATION_PLOT_ID = 'railRaceStation';
 
 /**
- * The furthest from the park's middle the plot may stand — its layout band's
- * rim, **as authored**. The manifest hands the solver `parkBandMax` of it, which
- * grows with the park; {@link STATION_PLAN_SHORTFALL} is taken at that same
- * built rim, not at this number.
+ * **How far round the planet the plot may stand**: 30 degrees.
+ *
+ * The tower stands {@link STATION_EDGE_REACH} *of planet* in from the edge, and
+ * the further round the planet that is, the steeper the ground and the less
+ * plan it covers ({@link STATION_PLAN_SHORTFALL}). The plot is sized for the
+ * worst of that, so its distance from the edge is
+ * `STATION_EDGE_REACH - shortfall - tower reach - 1.1`, and that has to stay
+ * over `BOUNDARY_CLEARANCE` (2.5 m) or no plot can be placed anywhere — which
+ * is exactly what happened on 19 December 2026 when the park grew by half again
+ * on a smaller planet and this rim grew with the park (134.7 m on R = 198: a
+ * 3.55 m shortfall, the plot 1.08-1.58 m off the edge, 200 restarts of seed 5
+ * with no legal station anywhere).
+ *
+ * So the rim is an angle, not a park proportion. 30 degrees is what the
+ * authored 110 m was on the 220 m planet (110 / 220 = sin 30), so the plot keeps
+ * the 2.8 m it had off the edge whatever the planet's size.
  */
-export const STATION_BAND_MAX = 110;
+const STATION_BAND_ANGLE = Math.PI / 6;
 
 /**
- * **How much less plan than planet the bridge covers, at most**: at the
- * built rim of the band ({@link STATION_BAND_MAX} through `parkBandMax`) from
- * the park's middle, the plan length of
+ * The furthest from the park's middle the plot may stand — its layout band's
+ * rim, handed to the solver as is (`bandRimIsPlanet`).
+ */
+export const STATION_BAND_MAX = GROUND_SPHERE_RADIUS * Math.sin(STATION_BAND_ANGLE);
+
+/**
+ * **How much less plan than planet the bridge covers, at most**: at
+ * {@link STATION_BAND_MAX} from the park's middle, the plan length of
  * {@link STATION_EDGE_REACH} of ground running straight out (the worst way it
  * can run). Ground at plan radius `r` is at angle `asin(r / R)` round the
  * planet, and plan radius is `R sin` of the angle.
  */
 export const STATION_PLAN_SHORTFALL = (() => {
-  const from = Math.asin(parkBandMax(STATION_BAND_MAX) / GROUND_SPHERE_RADIUS);
+  const from = STATION_BAND_ANGLE;
   const to = from + STATION_EDGE_REACH / GROUND_SPHERE_RADIUS;
   return STATION_EDGE_REACH - GROUND_SPHERE_RADIUS * (Math.sin(to) - Math.sin(from));
 })();
