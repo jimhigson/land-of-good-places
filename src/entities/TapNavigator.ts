@@ -485,6 +485,11 @@ export class TapNavigator implements GameSystem {
     return this.active;
   }
 
+  /** Where she is walking to — the marker's spot — or `null` when she is not. */
+  get destination(): Readonly<Vector3> | null {
+    return this.active ? this.target : null;
+  }
+
   /** True while the current journey is one the world is fast-forwarded through. */
   get dashing(): boolean {
     return this.active && this.cruiseBoost > 1;

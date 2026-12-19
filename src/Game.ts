@@ -791,6 +791,7 @@ export class Game {
       world: this.world,
       player: this.player,
       walkTo: (x, y, z) => this.tapNavigator.navigateTo(x, y, z),
+      destination: () => this.tapNavigator.destination,
       // The same question the HUD's own menu asks every frame, through the same
       // one owner — see `core/attraction.ts`. It was written out longhand here
       // and would have been written out longhand a second time in `tick` for

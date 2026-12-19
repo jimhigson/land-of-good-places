@@ -118,6 +118,15 @@ export const DASH_BRAKE_SECONDS = 0.3;
 export const DASH_STRIDE = 0.5;
 
 /**
+ * The longest single stride of a fast-forwarded frame, in game seconds: no
+ * stride is a coarser step than a 30 fps frame, the slowest the game targets.
+ * Distance alone ({@link DASH_STRIDE}) let a fast-forwarded walk take 0.068 s
+ * strides — a 15 fps walk — and a start off her map that a walk hops out of
+ * at 30 fps and up stayed stuck at that (check:tap-dash's seed 0 pin).
+ */
+export const DASH_STRIDE_SECONDS = 1 / 30;
+
+/**
  * Strides in one frame, at most. A hitch is not fast-forwarded
  * (`timeWarp.ts`), so the longest frame the fastest journey in the park (about
  * 12× at 30 fps) ever hands her is the clamp plus eleven 1/24 s — about half a
@@ -168,12 +177,12 @@ export function dashBoostNow(cruiseBoost: number, remaining: number): number {
 /**
  * How many strides a frame of `dt` seconds at `speed` m/s is split into. One —
  * the frame exactly as it has always been run — for anything that fits a
- * single {@link DASH_STRIDE}. `Game.tick` only asks while a journey is being
+ * single {@link DASH_STRIDE} and {@link DASH_STRIDE_SECONDS}. `Game.tick` only asks while a journey is being
  * fast-forwarded; a real-time walk or sprint is never split, whatever the
  * frame rate.
  */
 export function dashSubsteps(speed: number, dt: number): number {
   const travel = speed * dt;
-  if (!(travel > DASH_STRIDE)) return 1;
-  return Math.min(DASH_MAX_STRIDES, Math.ceil(travel / DASH_STRIDE));
+  if (!(travel > DASH_STRIDE) && !(dt > DASH_STRIDE_SECONDS)) return 1;
+  return Math.min(DASH_MAX_STRIDES, Math.max(Math.ceil(travel / DASH_STRIDE), Math.ceil(dt / DASH_STRIDE_SECONDS - 1e-9)));
 }
