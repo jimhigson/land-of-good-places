@@ -32,10 +32,15 @@ import { PARK_LIGHTS_ON_ABOVE } from '../core/constants';
  *
  * Performance: 18 lamps would mean 18 real lights, which is exactly what
  * {@link FairyLights} avoids and so does this. Every lamp gets a cheap fake —
- * an emissive-looking bulb (instanced, unlit, brightness baked into
- * per-instance colour like the fairy bulbs) plus a baked ground-glow decal
- * disc — and only a handful of real {@link PointLight}s exist at all,
- * reassigned every frame to whichever lamps are nearest the player.
+ * a baked ground-glow decal disc — and only a handful of real
+ * {@link PointLight}s exist at all, reassigned every frame to whichever lamps
+ * are nearest the player.
+ *
+ * There is no bulb mesh. There was one, from the first lamp (c081a582a): a
+ * ball 0.135 m across, breathing with the fairy lights' formula — drawn wholly
+ * inside the housing, an opaque prism at least 0.26 m from its axis to every
+ * side, so it was never on any screen. It cost a draw a tile and a colour
+ * write a lamp a frame (#946).
  */
 /**
  * ## Why these four numbers are what they are
@@ -172,13 +177,9 @@ export class LampPosts implements GameSystem {
     return this.lampPositions;
   }
 
-  private readonly bulbs: TiledInstances;
-  private readonly bulbColours: Color[] = [];
-  private readonly bulbBase: Color;
   private readonly groundGlow: Group;
   private readonly groundGlowMaterial: MeshBasicMaterial;
   private readonly lights: PointLight[] = [];
-  private readonly scratchColour = new Color();
   /**
    * Working set for {@link assignNearestLights}, sized once to the number of
    * real lights. These used to be two array literals built fresh every frame —
@@ -200,7 +201,7 @@ export class LampPosts implements GameSystem {
     }
     const count = this.lampPositions.length;
 
-    // --- the lamp: its body, its ink outline, its bulb and its glow ---------
+    // --- the lamp: its body, its ink outline and its glow --------------------
     //
     // **The whole post is one geometry** — base, shaft, curls, housing, cap
     // and finial, each part laid in the lamp's own frame at its height up the
@@ -211,7 +212,7 @@ export class LampPosts implements GameSystem {
     // the whole park: ten draws whenever any lamp was on the screen, with
     // every lamp drawn — on the Sky Cruiser 113 of 114 off the screen, 82 k
     // triangles a frame (`check:cull-audit`, #946). Now three draws a tile
-    // (body, outline, bulb), and a tile off the screen is not drawn.
+    // (body, outline) by day, and a tile off the screen is not drawn.
     //
     // A part at its height in the lamp's frame is where it stood placed by
     // its own height on the sphere: `placeOnSphere` measures from the foot,
@@ -249,13 +250,12 @@ export class LampPosts implements GameSystem {
       placeOnSphere(foot, 0, scratchPosition, scratchQuaternion);
       return new Matrix4().compose(scratchPosition, scratchQuaternion, UNIT_SCALE);
     });
-    const tiled = (name: string, geometry: BufferGeometry, material: Material, shadows: boolean, colors?: readonly Color[]): TiledInstances => {
+    const tiled = (name: string, geometry: BufferGeometry, material: Material, shadows: boolean): TiledInstances => {
       const tiles = new TiledInstances({
         name,
         geometry,
         material,
         matrices: lamps,
-        ...(colors ? { colors } : {}),
         tileSize: COARSE_TILE_SIZE_M,
         castShadow: shadows,
         receiveShadow: shadows,
@@ -273,12 +273,6 @@ export class LampPosts implements GameSystem {
     // her reach, and never the first step of a chain of tops she could hop
     // along across the park.
     for (const tile of posts.tiles) physics.solidInstanceParts(tile, [base, shaft, housing, cap, finial], 'hull', 'lamp post');
-
-    // --- the bulb: unlit, per-instance colour breathes with the fairy lights'
-    // formula so the two lighting rigs read as one family after dusk. -------
-    this.bulbBase = new Color(PALETTE.fairyWarm);
-    for (let i = 0; i < count; i += 1) this.bulbColours.push(this.bulbBase.clone());
-    this.bulbs = tiled('lamp-bulbs', upThePost(new SphereGeometry(0.135, 10, 8), housingY - 0.05), new MeshBasicMaterial({ color: 0xffffff }), false, this.bulbColours);
 
     // --- ground-glow pool: one shared material, fades with nightFactor at the
     // material level (no per-instance opacity in three.js), so it is fully
@@ -312,16 +306,6 @@ export class LampPosts implements GameSystem {
 
   update({ elapsed, playerPosition }: FrameContext): void {
     const lit = clamp01(this.nightFactor);
-
-    for (let i = 0; i < this.bulbColours.length; i += 1) {
-      const target = this.bulbColours[i];
-      if (!target) continue;
-      const flicker = 0.82 + 0.18 * Math.sin(elapsed * 1.9 + i * 1.3);
-      this.scratchColour.copy(this.bulbBase).multiplyScalar(flicker * (0.42 + lit * 0.58));
-      target.copy(this.scratchColour);
-      this.bulbs.setColorAt(i, target);
-    }
-    this.bulbs.commit();
 
     this.groundGlowMaterial.opacity = lit * 0.5;
     this.groundGlow.visible = !this.hiddenBehindView && lit > PARK_LIGHTS_ON_ABOVE;
@@ -384,7 +368,7 @@ export class LampPosts implements GameSystem {
    * group did both: three does not count a light under a hidden parent, so at
    * night opening the view dropped the park from fifteen lights to ten, and
    * every material in the shot linked a program for ten on the frame the
-   * camera glided in. So the posts, bulbs and glows are hidden one by one and
+   * camera glided in. So the posts and glows are hidden one by one and
    * the lights stay, dimmed to nothing — the same picture, the same count
    * (`PARK_LIGHTS_ON_ABOVE`). Each child, not a new group round them: a new
    * ancestor would rename every lamp mesh's scene path, which the park's

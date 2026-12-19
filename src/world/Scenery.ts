@@ -910,17 +910,28 @@ function buildTreeline(): Group {
   // scenery area) then draws the band a tile at a time, one draw a tile. It
   // was an instanced mesh of trunks and another of canopies, each tiled, so
   // two draws a tile — and the Rail Race, looking across the park, drew six
-  // of them with not one tree on its screen (`check:cull-audit`, #946).
+  // of them with not one tree on its screen (`check:cull-audit`, #946). The
+  // tree stands where its trunk was stood, its canopy carried into the
+  // trunk's frame, so it is still a thing stood on the planet at its own
+  // origin, as each instance was.
   //
   // No shadows out here: the treeline sits far outside the sun's shadow frustum
   // and adding it would only cost fill rate.
   const material = toonMaterial(0xffffff, { vertexColors: true });
   const trunkPart = bareGeometry(trunkGeometry);
   const canopyPart = bareGeometry(canopyGeometry);
+  const toTrunk = new Matrix4();
   for (let i = 0; i < trunks.length; i += 1) {
-    const tree = mergeGeometries([placedPart(trunkPart, trunks[i]!), placedPart(canopyPart, canopies[i]!)]);
+    const trunk = trunks[i]!;
+    const mesh = new Mesh(undefined, material);
+    placeOnSphere(trunk.position, trunk.rotationY, mesh.position, mesh.quaternion);
+    toTrunk.compose(mesh.position, mesh.quaternion, UNIT_SCALE).invert();
+    // A geometry group a part (one material, so still one draw): what reads
+    // the built park part by part — `parkFacts.ts`'s sweep of what is planted
+    // by the bus's road — finds the trunk and the canopy each.
+    const tree = mergeGeometries([placedPart(trunkPart, trunk, toTrunk), placedPart(canopyPart, canopies[i]!, toTrunk)], true);
     if (!tree) throw new Error('Scenery: a treeline tree\'s trunk and canopy would not merge');
-    const mesh = new Mesh(tree, material);
+    mesh.geometry = tree;
     mesh.name = 'treeline-tree';
     mesh.castShadow = false;
     mesh.receiveShadow = false;
@@ -952,10 +963,12 @@ const _partPosition = new Vector3();
 const _partQuaternion = new Quaternion();
 const _partColour = new Color();
 
-/** A copy of `part` placed and coloured as {@link makeInstanced} places and colours `item`, in the world's frame. */
-function placedPart(part: BufferGeometry, item: InstanceItem): BufferGeometry {
+const UNIT_SCALE = new Vector3(1, 1, 1);
+
+/** A copy of `part` placed and coloured as {@link makeInstanced} places and colours `item`, carried by `toFrame` from the world into its mesh's frame. */
+function placedPart(part: BufferGeometry, item: InstanceItem, toFrame: Matrix4): BufferGeometry {
   placeOnSphere(item.position, item.rotationY, _partPosition, _partQuaternion);
-  const placed = part.clone().applyMatrix4(_partMatrix.compose(_partPosition, _partQuaternion, item.scale));
+  const placed = part.clone().applyMatrix4(_partMatrix.compose(_partPosition, _partQuaternion, item.scale).premultiply(toFrame));
   _partColour.setHex(item.colour).multiplyScalar(item.shade);
   const count = placed.getAttribute('position').count;
   const colours = new Float32Array(count * 3);
