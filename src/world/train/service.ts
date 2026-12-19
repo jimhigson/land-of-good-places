@@ -69,8 +69,8 @@ export interface TrainService {
   /** Still yours? Goes false if the train is rebuilt underneath you. */
   seatValid(seat: number): boolean;
 
-  /** The stop the train is standing at right now, or `null` while it moves. */
-  stoppedAt(): number | null;
+  /** The stop the train carrying `seat` is standing at right now, or `null` while it moves. */
+  stoppedAt(seat: number): number | null;
 
   /** Gives the seat up. Safe to call twice. */
   leaveSeat(seat: number): void;
