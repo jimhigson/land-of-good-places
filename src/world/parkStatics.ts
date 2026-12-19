@@ -2,6 +2,7 @@ import type { Object3D } from 'three';
 import type { World } from './World';
 import { freezeStatic, holdsLiveNode, type FreezeCount } from './staticFreeze';
 import { batchStatic, type BatchAreaOptions, type BatchCount } from './staticBatch';
+import { RAIL_RACE_STATION_FADE_GROUPS } from '../art/models/railRaceStation';
 
 /**
  * **Which of the park's props are placed once and never move** — the one list
@@ -109,6 +110,10 @@ const ONE_TILE = Number.POSITIVE_INFINITY;
  *   its own frame**, so a car's merged parts ride the track with it.
  * - **Each race cart in its own frame** — hopper, frame, seats, lamps. The
  *   wheels spin and the rival riders move, and stay.
+ * - **The Rail Race station, a fade group at a time** — each level, the
+ *   bridge, the platform and the frame (`RAIL_RACE_STATION_FADE_GROUPS`),
+ *   since each fades to glass apart (`buildingOccluder.ts`, gathered after
+ *   this runs, like the building fronts).
  *
  * Not here: the slide is raycast by its own cameras; the fountain's statue
  * turns *and* fades to glass when she stands behind it (`FoliageFade`), which
@@ -165,6 +170,16 @@ export function batchParkStatics(world: World): BatchCount[] {
   }
   for (const cart of world.railRace.group.children) {
     if (cart.name === 'railRace:cart') counts.push(area(cart, 'race-cart', ONE_TILE));
+  }
+  // The Rail Race station, a fade group at a time: each part fades out of the
+  // camera's way apart from the others (`RailRace.stationFadeParts`), so each
+  // is merged in its own frame and never with another — the same as a
+  // building's front, one area each. Left whole, its flights, landings,
+  // railings and their outlines drew 30 calls a frame at the spawn on seed 5
+  // (#946), and cast 18 more into the sun's shadow.
+  for (const name of RAIL_RACE_STATION_FADE_GROUPS.keys()) {
+    const part = world.railRace.station.getObjectByName(name);
+    if (part) counts.push(area(part, name, ONE_TILE));
   }
   return counts;
 }
