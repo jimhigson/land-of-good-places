@@ -89,15 +89,17 @@ const R = GROUND_SPHERE_RADIUS;
  * **Jim's rule, 15 December 2026: a thing whose flat drawing would miss the
  * planet by 13 cm or more at its edge is warped onto it.** *"let's warp the mesh
  * to curve everything 13cm and above, recording this rule."* Smaller things —
- * the hotel (12.3 cm), the ferris wheel (11.7 cm), a stall, a bench — stand
- * rigid on the local up at their own origin. Recorded in
+ * the ferris wheel, a stall, a bench — stand rigid on the local up at their own
+ * origin. (Measured on the 220 m planet the hotel missed it at 12.3 cm; on the
+ * 198 m planet of 19 December 2026 it is over it and is warped.) Recorded in
  * ARCHITECTURE-DECISIONS.md; `test/procgen/invariants.ts`'s
  * `bigThingsAreWarpedOntoThePlanet` fails on any thing at or over it that is not.
  */
 export const SPHERE_WARP_MIN_SAG = 0.13;
 
 /**
- * **7.56 m**: the reach from a thing's own vertical at which a flat drawing
+ * **7.17 m** (7.56 m on the old 220 m planet): the reach from a thing's own
+ * vertical at which a flat drawing
  * misses the planet by {@link SPHERE_WARP_MIN_SAG} — the sag `d²/2R` solved
  * for `d`. A thing that reaches this far is warped.
  */
@@ -117,7 +119,8 @@ export const SPHERE_WARP_MIN_REACH = Math.sqrt(2 * R * SPHERE_WARP_MIN_SAG);
 export const SPHERE_WARP_CHORD_TOLERANCE = 0.05;
 
 /**
- * **9.38 m**: the longest a warped thing's edge may run along the ground — the
+ * **8.90 m** (9.38 m on the old 220 m planet): the longest a warped thing's
+ * edge may run along the ground — the
  * chord's sag `L²/8R` held to {@link SPHERE_WARP_CHORD_TOLERANCE}, solved for
  * `L`. Every builder of a warped thing reads it, through {@link sphereSegments}.
  */

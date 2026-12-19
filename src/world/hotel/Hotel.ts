@@ -7,6 +7,7 @@ import type { FrameContext, GameSystem } from '../../core/types';
 import type { Physics } from '../../physics/Physics';
 import { groundUnder } from '../building/ground';
 import { standInPlot, type AnchorPlots } from '../AnchorPlots';
+import { segmentAlongGround } from '../geo/segmentAlongGround';
 import type { Player } from '../../entities/Player';
 import type { OpenAreaPoint } from '../dismount';
 import type { InteriorControls } from '../building';
@@ -233,6 +234,13 @@ export class Hotel implements GameSystem {
     // `standInPlot` solves the world transform first and carries it back
     // through the plot's inverse, so neither the plot's tilt nor any offset
     // between the plot's anchor and the tower's own spot can leak into height.
+    //
+    // **Cut along the ground first, as every warped building is** (Jim's 13 cm
+    // rule, `geo/warp.ts`). On the 220 m planet the hotel missed the rule
+    // (12.3 cm) and stood rigid; on the 198 m planet of 19 December 2026 it is
+    // over it, so `standInPlot` bends it — and a bend only moves vertices, so
+    // its long faces need the vertices to bend first (`segmentAlongGround`).
+    segmentAlongGround(this.gardenRoot);
     standInPlot(group, this.gardenRoot, plot.x, plot.z, 0, 0);
     group.add(this.gardenRoot);
     anchorPlots.setPlaceholderVisible('hotel', false);
