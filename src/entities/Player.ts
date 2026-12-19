@@ -677,13 +677,6 @@ export class Player implements GameSystem {
   speedMultiplier = 1;
 
   /**
-   * How many times the walk a tapped journey is running at — 1 except during a
-   * dash (`entities/tapDash.ts`, the one owner of the curve). Written only by
-   * `TapNavigator`, through {@link setTravelBoost}, every frame it steers.
-   */
-  private travelBoost = 1;
-
-  /**
    * How much of a dash is showing in her pose, 0..1 — damped from her speed
    * above a sprint, so the extra lean comes on and goes off rather than
    * snapping. See `animate`.
@@ -691,8 +684,8 @@ export class Player implements GameSystem {
   private dashLean = 0;
 
   /**
-   * False on a stride whose pose nobody will see. `FrameStrides` (the dash's
-   * stride loop) clears it for every stride of a frame but the last, so the
+   * False on a stride whose pose nobody will see. `FrameStrides` (the stride
+   * loop of a fast-forwarded frame) clears it for every stride of a frame but the last, so the
    * pose is built once a frame however many strides the frame was cut into;
    * the skipped strides' time is carried in {@link poseSeconds}. True for
    * every ordinary frame.
@@ -702,11 +695,8 @@ export class Player implements GameSystem {
   private blockedValue = false;
   /**
    * True when the last movement was mostly taken away by something solid —
-   * she walked into a wall, a fence, a bench's side. A tapped dash
-   * (`TapNavigator`) drops to a walk on this until she has passed the next
-   * corner of her route: at a walk she grinds along a face and finds her way
-   * round it as she always has, where at 60 m/s the same slide carries her
-   * metres along it into a pocket she cannot leave (#745 on main, seed 9).
+   * she walked into a wall, a fence, a bench's side. A tapped walk
+   * (`TapNavigator`) hops on this when it starts off her route map.
    */
   get blocked(): boolean {
     return this.blockedValue;
@@ -715,8 +705,7 @@ export class Player implements GameSystem {
   /**
    * Is her way ahead clear — her body, above a step, carried `distance`
    * metres along `(dirX, dirZ)` meeting nothing solid? See
-   * `CharacterBody.clearAhead`. A dash that ran into something
-   * (`TapNavigator`) asks this before it runs again.
+   * `CharacterBody.clearAhead`.
    */
   clearAhead(dirX: number, dirZ: number, distance: number): boolean {
     return this.body.clearAhead(dirX, dirZ, distance);
@@ -726,37 +715,12 @@ export class Player implements GameSystem {
 
   /**
    * The path she took this frame, stride by stride — written by
-   * `FrameStrides` while a dash cuts a frame into strides, empty (`count` 0)
+   * `FrameStrides` while a fast-forwarded frame is cut into strides, empty (`count` 0)
    * otherwise. `tapSpacing.ts`'s `bandWalkedThrough` asks a doorway of these
    * segments, so a crossing follows the strides she actually ran rather than
    * one straight chord across a slow frame.
    */
   readonly framePath: FramePath = createFramePath();
-
-  /**
-   * Sets the dash multiplier for this frame. See {@link travelBoost}.
-   *
-   * **A dash that is taken away rather than run down stops at once.** The
-   * navigator eases the boost down to 1 over the last couple of metres itself
-   * (`dashBoostNow`), so arriving changes nothing here. But a thumb on the
-   * stick, a key, a new short tap or a ride cancels it mid-flight, and
-   * decelerating from 40 m/s at the ordinary rate would carry her twenty
-   * metres in a skid the child did not ask for. So when a boost above the walk
-   * is replaced by none, her speed is clamped to the walk there and then, and
-   * whatever she pressed takes over at normal speed.
-   */
-  setTravelBoost(boost: number): void {
-    const next = boost > 1 ? boost : 1;
-    if (next === 1 && this.travelBoost > 1) {
-      const limit = PLAYER_MAX_SPEED * this.speedMultiplier;
-      const speed = Math.hypot(this.velocity.x, this.velocity.z);
-      if (speed > limit) {
-        this.velocity.x *= limit / speed;
-        this.velocity.z *= limit / speed;
-      }
-    }
-    this.travelBoost = next;
-  }
 
   /**
    * True while some other system wants the face to read happy without
@@ -1558,13 +1522,9 @@ export class Player implements GameSystem {
       .addScaledVector(this.camera.forward, input.moveY);
 
     const inputLength = this.moveDirection.length();
-    // A dash (`tapDash.ts`) is a multiple of the walk, and never slower than
-    // the sprint she would otherwise have: a double-tapped "run there" keeps
-    // its sprint on a journey too short to dash.
-    const speedLimit =
-      PLAYER_MAX_SPEED *
-      Math.max(input.isDown('sprint') ? PLAYER_SPRINT_MULTIPLIER : 1, this.travelBoost) *
-      this.speedMultiplier;
+    // A long tapped journey does not make her faster: it fast-forwards the
+    // whole world (`entities/timeWarp.ts`), and she walks through it.
+    const speedLimit = PLAYER_MAX_SPEED * (input.isDown('sprint') ? PLAYER_SPRINT_MULTIPLIER : 1) * this.speedMultiplier;
 
     if (inputLength > 1e-4) {
       this.desiredVelocity.copy(this.moveDirection).multiplyScalar(speedLimit);
@@ -1585,12 +1545,7 @@ export class Player implements GameSystem {
     }
 
     // --- acceleration -------------------------------------------------------
-    // Scaled by the square of the dash, so a dash turns in the same *distance*
-    // a walk does: the arc a change of direction swings through is speed ×
-    // (speed / rate), and keeping it a walk's arc is what keeps her on the
-    // route round a corner instead of swinging wide into whatever the route
-    // went round. It also makes the run-up to a dash as quick as a walk's.
-    const rate = (inputLength > 1e-4 ? PLAYER_ACCELERATION : PLAYER_DECELERATION) * this.travelBoost * this.travelBoost;
+    const rate = inputLength > 1e-4 ? PLAYER_ACCELERATION : PLAYER_DECELERATION;
     approach(this.velocity, this.desiredVelocity, rate * dt);
     return inputLength;
   }
@@ -1790,10 +1745,13 @@ export class Player implements GameSystem {
 
     // --- animation ----------------------------------------------------------
     this.gait = damp(this.gait, clamp01(planarSpeed / PLAYER_MAX_SPEED), 0.07, dt);
-    // The legs stop speeding up at `DASH_CADENCE_SPEED`; past it each stride
-    // covers more ground. Below it — every walk and sprint — this is the
-    // stride-locked cycle it always was.
-    this.walkPhase += Math.min(planarSpeed, DASH_CADENCE_SPEED) * PLAYER_BOB_CYCLES_PER_METRE * TAU * dt;
+    // The legs stop speeding up at `DASH_CADENCE_SPEED` **on the wall clock**;
+    // past it each stride covers more ground. In real time — every walk and
+    // sprint — this is the stride-locked cycle it always was. While a long
+    // journey fast-forwards the world (`timeWarp.ts`) a walk would cycle ten
+    // times a frame's worth and strobe, so the cap comes down with the scale.
+    const cadence = DASH_CADENCE_SPEED / Math.max(1, context.timeScale ?? 1);
+    this.walkPhase += Math.min(planarSpeed, cadence) * PLAYER_BOB_CYCLES_PER_METRE * TAU * dt;
     if (this.walkPhase > TAU) this.walkPhase -= TAU;
     // How far past a sprint she is going, as a share of a sprint: 0 at a
     // sprint and below, 1 at twice a sprint and above. Only a dash gets there.
@@ -1802,8 +1760,8 @@ export class Player implements GameSystem {
 
     this.spawnRunningDust();
 
-    // The pose is drawn once a frame, not once a stride: during a dash
-    // `FrameStrides` clears {@link poseThisUpdate} on every stride but the
+    // The pose is drawn once a frame, not once a stride: in a fast-forwarded
+    // frame `FrameStrides` clears {@link poseThisUpdate} on every stride but the
     // last, and the time those strides took is handed to the one that draws.
     this.poseSeconds += dt;
     if (this.poseThisUpdate) {

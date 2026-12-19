@@ -8,8 +8,19 @@ import type { InputSystem } from './input';
  * testable and makes their dependencies obvious at a glance.
  */
 export interface FrameContext {
-  /** Seconds since the previous frame, clamped (see MAX_FRAME_DELTA). */
+  /**
+   * Game seconds since the previous frame: the real frame, clamped (see
+   * MAX_FRAME_DELTA), times {@link timeScale}. Zero while paused.
+   */
   readonly dt: number;
+  /**
+   * How many game seconds pass per real second this frame — 1 except while a
+   * long tapped journey fast-forwards the world (`entities/timeWarp.ts`).
+   * Absent means 1. Everything already runs faster through `dt`; this is for
+   * the rare thing that must also stay readable on the wall clock (a walk
+   * cycle that would otherwise strobe).
+   */
+  readonly timeScale?: number;
   /** Seconds since the game started. Use for continuous animation phases. */
   readonly elapsed: number;
   /** Merged keyboard + gamepad state for this frame. */

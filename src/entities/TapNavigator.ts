@@ -8,8 +8,8 @@ import { MAX_LEVEL_GAP, MAX_ROUTE_WAYPOINTS, type NavGrid } from '../world/NavGr
 import { ROUTE_PRIORITY, RouteRequest, type RouteScheduler } from '../world/routeScheduler';
 import { TapMarker } from '../art/models/tapMarker';
 import type { Player } from './Player';
-import { PLAYER_MAX_SPEED } from '../core/constants';
-import { DASH_CLEAR_AHEAD, DASH_RECOVER_SECONDS, dashBoost, dashBoostNow, dashSubsteps } from './tapDash';
+import { PLAYER_MAX_SPEED, PLAYER_SPRINT_MULTIPLIER } from '../core/constants';
+import { dashBoost, dashBoostNow, dashSubsteps } from './tapDash';
 
 /**
  * Tap a place, and Eleri walks there — round whatever is in the way.
@@ -58,9 +58,10 @@ import { DASH_CLEAR_AHEAD, DASH_RECOVER_SECONDS, dashBoost, dashBoostNow, dashSu
  *   her off on. A long one takes a few frames, and for those frames she walks
  *   straight at the place she tapped, exactly the seek this class used before
  *   it could route, then turns onto the route the moment it lands — the same
- *   route a synchronous plan would have given. She does not dash until it has:
- *   a dash is judged on the route, and a straight line at sixty metres a
- *   second is the one guess that could carry her somewhere wrong.
+ *   route a synchronous plan would have given. The world is not fast-forwarded
+ *   until it has: the speed-up is judged on the route, and a straight line
+ *   walked at ten times real time is the one guess that could carry her
+ *   somewhere wrong before anyone sees it.
  *
  * When the tapped place cannot be reached at all, the walk still happens: she
  * goes to the closest reachable point and stops there, with the marker moved to
@@ -111,15 +112,19 @@ const PROGRESS_EPSILON = 0.12;
  * **Held up this long, she re-plans from where she is** — once per stall,
  * well before {@link STUCK_SECONDS}: the usual navigation rule, a route
  * re-found when the walker is not getting along it. A route is a line from
- * where she was; knocked off it — a child she ran into at a dash, a shove —
+ * where she was; knocked off it — a child she ran into, a shove —
  * the straight line from where she is now to the same waypoint can run into
  * something the route went round. check:tap-dash, 11 Dec 2026, seed 0's
  * longest dash: knocked 0.2 m off by a child at 71 m/s, her next waypoint was
  * behind a railway bridge's edge from there, and she pressed into it at a walk
  * for 1.8 s until the stuck rescue re-planned. Unlike that rescue, it leaves
- * the stall clock running and the journey's dash as it was judged: the same
+ * the stall clock running and the journey's speed-up as it was judged: the same
  * walk, round something, so a walk no route gets her out of still gives up
  * exactly when it did.
+ *
+ * Like every timer here it counts game time, so while a long journey
+ * fast-forwards the world (`timeWarp.ts`) it runs out as much sooner on the
+ * wall clock as everything else does.
  */
 const REPLAN_SECONDS = 0.4;
 
@@ -228,7 +233,7 @@ export class TapNavigator implements GameSystem {
   private replansLeft = 0;
   /** Whether this stall ({@link sinceProgress}) has had its early re-plan ({@link REPLAN_SECONDS}). */
   private replannedThisStall = false;
-  /** The route on its way ({@link request}) is that early re-plan's, so its landing keeps the stall clock and the dash. */
+  /** The route on its way ({@link request}) is that early re-plan's, so its landing keeps the stall clock and the speed-up. */
   private replanAsked = false;
   /** Whether this stall has had its hop ({@link HOP_SECONDS}). */
   private hoppedThisStall = false;
@@ -258,28 +263,19 @@ export class TapNavigator implements GameSystem {
   /** Set by a double-tap. Holds the `sprint` action for as long as we seek. */
   private running = false;
   /**
-   * **A long journey is a dash** (`tapDash.ts`, which owns the curve). The
-   * multiple of the walk this journey cruises at, judged once on the whole
-   * route when it is planned — 1 for a journey of 1.5 s or less at a walk, and
-   * for every scripted walk, which keeps its own pace.
+   * **A long journey fast-forwards the world** (`tapDash.ts` owns the curve,
+   * `timeWarp.ts` the easing). How many times real time this journey cruises
+   * at, judged once on the whole route when it is planned — 1 for a journey of
+   * 1.5 s or less at a walk, and for every scripted walk, which keeps its own
+   * pace. She herself always walks.
    */
   private cruiseBoost = 1;
   /**
-   * The boost actually being run at this frame: {@link cruiseBoost}, eased
-   * down to the walk over the last couple of metres (`dashBoostNow`). Handed to
-   * `Player.setTravelBoost` every frame the navigator steers.
+   * The time scale asked for now: {@link cruiseBoost}, eased down to real time
+   * over the last couple of metres (`dashBoostNow`). Read through
+   * {@link timeScale} by `Game.tick` at the start of every frame.
    */
   private boost = 1;
-  /**
-   * Seconds left of walking after a dash ran into something. A dash that is
-   * blocked (`Player.blocked`) walks — a walk's speed, a walk's grip — for
-   * {@link DASH_RECOVER_SECONDS} after the last stride that met anything, so
-   * the contact is exactly the contact a walk has: she grinds along the face
-   * and finds her way round as she always has, instead of a 60 m/s slide
-   * carrying her metres along it into a pocket she cannot leave (#745 on main,
-   * seed 9). Clear of it, she dashes again.
-   */
-  private recovering = 0;
 
   private readonly player: Player;
   private readonly camera: IsoCamera;
@@ -471,7 +467,7 @@ export class TapNavigator implements GameSystem {
 
   /**
    * False on a stride whose marker animation nobody will see — set by
-   * `FrameStrides` while a dash cuts a frame into strides, so the marker is
+   * `FrameStrides` while a fast-forwarded frame is cut into strides, so the marker is
    * animated once a frame. The skipped strides' time is carried over.
    */
   drawThisUpdate = true;
@@ -489,21 +485,34 @@ export class TapNavigator implements GameSystem {
     return this.active;
   }
 
-  /** True while the current journey is running faster than a walk. */
+  /** True while the current journey is one the world is fast-forwarded through. */
   get dashing(): boolean {
     return this.active && this.cruiseBoost > 1;
   }
 
   /**
-   * How many strides `Game.tick` should split a frame of `dt` seconds into:
-   * 1 unless a dash is running, and then enough that no stride is longer than
-   * `DASH_STRIDE`. See `tapDash.ts`'s `dashSubsteps`.
+   * **How many times real time the world should run this frame** — 1 unless a
+   * long journey is under way. `Game.tick` reads it at the start of a frame,
+   * before anything steers, and hands it to `TimeWarp`, which eases into it. A
+   * thumb on the controls or a ride ends the journey later this same frame
+   * ({@link update}), so it is 1 for them already: what she pressed is never
+   * fast-forwarded.
+   */
+  get timeScale(): number {
+    if (!this.active || this.input.manualMoveActive || this.player.riding) return 1;
+    return this.boost;
+  }
+
+  /**
+   * How many strides `Game.tick` should split a frame of `dt` game seconds
+   * into: 1 unless a journey is being fast-forwarded, and then enough that no
+   * stride at her top speed is longer than `DASH_STRIDE`. See `tapDash.ts`'s
+   * `dashSubsteps`.
    */
   stridesFor(dt: number): number {
-    // The journey's cruise, not this frame's boost: the boost can rise back to
-    // the cruise inside this very frame (a dash recovering from a bump, the
-    // first frame of a tap), and the strides must already be short enough.
-    return this.dashing ? dashSubsteps(this.cruiseBoost * PLAYER_MAX_SPEED, dt) : 1;
+    if (!this.dashing) return 1;
+    const top = PLAYER_MAX_SPEED * (this.running ? PLAYER_SPRINT_MULTIPLIER : 1) * Math.max(1, this.player.speedMultiplier);
+    return dashSubsteps(top, dt);
   }
 
   /** Drops the current destination. Called when the player takes over. */
@@ -615,16 +624,10 @@ export class TapNavigator implements GameSystem {
       worldX * this.camera.forward.x + worldZ * this.camera.forward.z,
     );
     this.input.setNavigationSprint(this.running);
-    // Eased off over the last stretch, so the dash hands over to the walk's
-    // own easing into the marker (`DASH_BRAKE_SECONDS`) — and a walk for the
-    // rest of any leg on which it ran into something (`walkingLeg`).
-    // Clear of it — her way ahead along this leg meets nothing — she dashes
-    // again at once, rather than walking out the rest of the time.
-    if (this.cruiseBoost > 1 && this.player.blocked) this.recovering = DASH_RECOVER_SECONDS;
-    else if (this.recovering > 0 && this.player.clearAhead(dx * inverse, dz * inverse, Math.min(this.legDistance(), DASH_CLEAR_AHEAD))) this.recovering = 0;
-    else this.recovering = Math.max(0, this.recovering - dt);
-    this.boost = this.recovering > 0 ? 1 : dashBoostNow(this.cruiseBoost, this.remainingRoute());
-    this.player.setTravelBoost(this.boost);
+    // Eased back to real time over the last stretch, so the world is at its
+    // own pace again where the walk's own easing into the marker starts
+    // (`DASH_BRAKE_SECONDS`).
+    this.boost = dashBoostNow(this.cruiseBoost, this.remainingRoute());
 
     this.marker.moveTo(this.target.x, this.target.y, this.target.z);
     this.drawMarker(dt, elapsed, true);
@@ -718,14 +721,14 @@ export class TapNavigator implements GameSystem {
   /**
    * Her route, asked for on an earlier frame, has been answered: take it, and
    * start the leg and the journey's pace over from where she now stands. The
-   * dash is judged here, on the route, never on the straight walk before it.
+   * speed-up is judged here, on the route, never on the straight walk before it.
    */
   private routeLanded(): void {
     this.request.status = 'idle';
     this.takeRoute(this.request.count, this.request.reachedGoal, this.request.endY);
     if (this.replanAsked) {
       // The early re-plan's ({@link REPLAN_SECONDS}): the same walk, so the
-      // stall clock runs on and the dash stays as judged.
+      // stall clock runs on and the speed-up stays as judged.
       this.replanAsked = false;
       this.bestDistance = this.legDistance();
       return;
@@ -750,7 +753,7 @@ export class TapNavigator implements GameSystem {
   /**
    * The early re-plan ({@link REPLAN_SECONDS}): a fresh route from where she
    * stands, walked from its first waypoint. Not a {@link rescue} — no attempt
-   * spent, the stall clock left running, the dash left as judged.
+   * spent, the stall clock left running, the speed-up left as judged.
    */
   private replanFromHere(): void {
     this.replannedThisStall = true;
@@ -845,22 +848,21 @@ export class TapNavigator implements GameSystem {
   }
 
   /**
-   * Judges the journey just planned: how fast it cruises (`dashBoost`) on the
-   * length of the whole route from where she stands. A scripted walk never
-   * dashes — a stair ride's pace is the ride's — and nor does a walk whose
-   * route has not been answered yet: she walks until it has.
+   * Judges the journey just planned: how much faster than real time it cruises
+   * (`dashBoost`), on the length of the whole route from where she stands. A
+   * scripted walk is never fast-forwarded — a stair ride's pace is the ride's —
+   * and nor is a walk whose route has not been answered yet: real time until
+   * it has.
    */
   private planDash(scripted: boolean): void {
-    this.recovering = 0;
     this.cruiseBoost = scripted || this.request.pending ? 1 : dashBoost(this.remainingRoute());
     this.boost = dashBoostNow(this.cruiseBoost, this.remainingRoute());
   }
 
-  /** No dash any more, and she is told so — see `Player.setTravelBoost`. */
+  /** No speed-up any more: the next frame is real time ({@link timeScale}). */
   private endDash(): void {
     this.cruiseBoost = 1;
     this.boost = 1;
-    this.player.setTravelBoost(1);
   }
 
   /**

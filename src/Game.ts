@@ -2,6 +2,8 @@ import { PerspectiveCamera, Quaternion, Vector3, type Camera } from 'three';
 import { doorwayTapTarget } from './entities/doorwayTap';
 import { lerp, smoothstep } from './core/mathUtils';
 import { FrameStrides } from './entities/frameStrides';
+import { TimeWarp } from './entities/timeWarp';
+import { substepsFor } from './physics/Physics';
 import { RideGlide } from './core/rideGlide';
 import { Engine } from './core/Engine';
 import { Loop, type LoopTick } from './core/Loop';
@@ -297,11 +299,12 @@ export class Game {
   private started = false;
 
   /**
-   * How fast the world runs. 1 normally; the stair ride winds it up so a child
-   * arrives on the next floor before they wonder what is happening.
+   * How fast the world runs: real time, except while a long tapped journey
+   * fast-forwards it (`entities/timeWarp.ts`, Jim, 19 Dec 2026: *"instead of
+   * running super-fast, time should speed up when travelling a long way"*).
    */
-  private timeScale = 1;
-  /** Game time, accumulated at `timeScale`, for every animation phase. */
+  private readonly warp = new TimeWarp();
+  /** Game time, accumulated at the warp's scale, for every animation phase. */
   private elapsed = 0;
   /** Per-frame memo for {@link currentZones}. -1 so the first call always builds. */
   private zoneCacheFrame = -1;
@@ -1082,6 +1085,7 @@ export class Game {
 
     this.frameContext = {
       dt: 0,
+      timeScale: 1,
       elapsed: 0,
       frame: 0,
       input: this.input,
@@ -2324,7 +2328,7 @@ export class Game {
 
   // ------------------------------------------------------------------ frame
 
-  /** See `entities/frameStrides.ts`: once a frame, or once a stride while dashing. */
+  /** See `entities/frameStrides.ts`: once a frame, or once a stride while the world is fast-forwarded. */
   private readonly strides = new FrameStrides();
 
   /**
@@ -2526,14 +2530,18 @@ export class Game {
     this.world.dayNight.setPaused(paused);
 
     // Fast-forward is a *time* effect, not an animation one: scaling the frame
-    // delta speeds the clock, the sky, the escalators, the walk cycle and the
-    // stair ride all at once, and nothing downstream needs to know about it.
+    // delta speeds the clock, the sky, the crowd, the rides and her walk all at
+    // once, and nothing downstream needs to know about it. It is pause turned
+    // the other way, and the navigator asks for it: a long journey is walked
+    // at her own pace while the world runs faster round her (`timeWarp.ts`).
     // Pausing still runs `elapsed` at normal speed so idle animations keep
-    // breathing behind the pause screen, exactly as they always have.
-    const scaled = paused ? tick.dt : tick.dt * this.timeScale;
-    this.elapsed += paused ? tick.dt : scaled;
+    // breathing behind the pause screen, exactly as they always have; a pause
+    // leaves the warp where it was, and the frame after it picks up from there.
+    const scaled = paused ? tick.dt : this.warp.advance(tick.dt, this.tapNavigator.timeScale);
+    this.elapsed += scaled;
 
     this.frameContext.dt = paused ? 0 : scaled;
+    this.frameContext.timeScale = paused ? 1 : this.warp.scale;
     this.frameContext.elapsed = this.elapsed;
     this.frameContext.frame = tick.frame;
 
@@ -2542,8 +2550,9 @@ export class Game {
     // devices, and the navigator pushes it back on the character's behalf before
     // anybody reads it. Registered as an ordinary system it would be a frame
     // late — which, since the scan happens first, means never moving at all.
-    // A tapped dash (`entities/tapDash.ts`) is cut into strides here, each an
-    // ordinary navigator update and `player.update` — see `FrameStrides`.
+    // A fast-forwarded frame (`entities/timeWarp.ts`) is cut into strides here,
+    // each an ordinary navigator update and `player.update` — see
+    // `FrameStrides`.
     if (!paused) this.strides.step(this.frameContext, this.tapNavigator, this.player, this.parade);
 
     // **The arrival camera — the three beats Jim asked for.** Jim, 3 September
@@ -2813,8 +2822,11 @@ export class Game {
     // pet is drawn. See `entities/parade/ParadeMember.ts`.
     for (const system of this.systems) system.update(this.frameContext);
     // Everything has moved: the physics world catches up, carrying riders and
-    // moving anybody something walked into (`physics/Physics.ts`).
-    this.world.physics.step(this.frameContext.dt);
+    // moving anybody something walked into (`physics/Physics.ts`). A
+    // fast-forwarded frame is sliced so no free body takes a step longer than
+    // the physics' own `MAX_STEP`; a real-time frame is one step, as always.
+    const physicsDt = this.frameContext.dt;
+    this.world.physics.step(physicsDt, this.warp.scale > 1 ? substepsFor(physicsDt) : 1);
 
     this.updateHud(tick);
     // Every label has said what it wants this frame; now the one owner decides
@@ -3343,6 +3355,7 @@ function resolveSpawn(place: SavedPlace | undefined): Vector3 {
 
 interface MutableFrameContext {
   dt: number;
+  timeScale: number;
   elapsed: number;
   frame: number;
   readonly input: InputSystem;
