@@ -13,18 +13,43 @@ the meshes `staticBatch` merged away (proxies; nothing live changes). First comm
 
 ## Decisions
 
-- The view is the park camera's own bearing (`CAMERA_FACING_YAW`,
-  `frame: 'world'`), the side a child sees in the game. Every sign and counter
-  faces it (#269), and the map is turned to it (#925).
+- **Bearing:** the park camera's own (`CAMERA_FACING_YAW`, `frame: 'world'`),
+  the side a child sees in the game. Every sign and counter faces it (#269),
+  and the map is turned to it (#925). Exceptions:
+  - **Stations** turn with the track, so they are squared to whichever long
+    side of the platform faces the camera (`squareToPlatform`). Otherwise half
+    are seen end-on.
+  - **The cat bus** is pictured side-on from its door side, as built. It is not
+    in the park most of the time.
+- **Pitch:** level (a front elevation). A picture less than 0.35 as tall as it
+  is wide (ball pit, dodgems, water fight, Skyride deck) is re-rendered from
+  `CAMERA_PITCH_DEGREES` (`FLAT_FROM_THE_FRONT`).
 - The live game batches statics (`batchParkStatics`), which empties the
   stations', entrance's and building fronts' own groups. `BatchedSources`
   reads the batch records to get the merged meshes back.
-- Trees keep their vector drawing. Only buildings and rides were in scope.
+- Taps on a picture read its own alpha (`pictureSilhouette`).
+  `check:map-indoors` paints pictures through `ParkMap.paintFeature`.
+- The bespoke vector drawings of buildings were deleted. Trees and the
+  fallback booth stay.
+
+## Measured (r1, before the stations/flat fix)
+
+- 18 of 18 features pictured from models, with no console errors.
+- Rendering the pictures took 149 ms (dev, quieter) to 504 and 1236 ms (a
+  preview build on a heavily loaded machine). It happens once, when the map
+  first opens (`dataset.pictureMs`).
+- Names in portrait 390x844: 17 of 18 placed, against 13 of 18 on production.
+- `check:park-map` exit 0. `check:served-map-indoors` 16 of 16, exit 0, with
+  120 taps on pictures read off their pixels.
 
 ## State
 
 - [x] modelIcon.ts committed and pushed (7b527f4d3)
-- [ ] ParkMap draws pictures from models (feature to root object, alpha hit test)
-- [ ] check:map-indoors asks the map's own picture painter, not the art kit
-- [ ] headless screenshots (landscape and portrait)
+- [x] ParkMap draws pictures from models
+- [x] check:map-indoors asks the map's own painter
+- [ ] r2 run (stations squared, flat rides tilted): tsc, build, screenshots, map-indoors
 - [ ] PR
+
+Scratch: `/private/tmp/claude-501/s/721454580087/scratchpad/map-icons/`
+(`run.sh <tag>` does everything under one lock; `before-*` are production
+shots).
