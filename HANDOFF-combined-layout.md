@@ -397,3 +397,15 @@ tree == 26196ac87). NB fix/main-green is an older, unrelated branch, and
   errands true; others steer along the tangent of a circle BALL_PIT_REACH +
   NPC_RADIUS round the pit (errand.ts roundTheBallPit). Registry moved to
   crowdBallPit.ts.
+- 47e5724d0: main merged in (#949-#956; spookyHouse doc conflict: ghosts
+  not solid + walls/roof triangles + door/hood/chimney hulls); check:solids
+  moved to the head of shard 4 (shard 3 was 19m21s).
+- NEW red, shard 3 check:exits 2c "inside castle tower" at (-17.55, -30.29)
+  heading 45°. Fit-cull alone (4e77e1ba0) reproduces it; main alone does not.
+  No fit-cull collider is near; fit-cull adds lamp part colliders, which
+  reorders the collider set. In-sequence trace (EXITS_TRACE=-17.103,-31.041,1
+  on scratch prof/exits-2c.mts): she wedges at (-17.579, -30.291) in the
+  tower/curtain-wall corner, then ONE move() frame (pushed 0) puts her 3.3 cm
+  +x into the tower. So it is an engine move() bug that fit-cull's collider
+  reordering exposes. Stage-instrumented run: prof/repro-fitcull4.log
+  (scratch edit to CharacterBody.ts in fitcull-repro only, never commit).
