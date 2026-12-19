@@ -31,6 +31,7 @@
  */
 import { type BufferGeometry, type InstancedMesh, Matrix4, type Mesh, type Object3D, Vector3 } from 'three';
 import { drawnMeshName } from './drawnTops.mts';
+import { isOutlineMesh } from '../../src/art/style/materials.ts';
 
 /**
  * Why `mesh` would be read wrongly, or `null`: what the soup reads is each
@@ -88,7 +89,15 @@ export interface TriangleSoup {
   readonly objects: readonly Mesh[];
   /** Which instance of an instanced mesh each index is, by the same index; -1 for a mesh that is not instanced. */
   readonly instances: readonly number[];
-  /** Every index drawn by `object` or anything it holds — of instance `instance` only, when given (an instanced mesh's one instance). */
+  /**
+   * Every index drawn by `object` or anything it holds — of instance
+   * `instance` only, when given (an instanced mesh's one instance) — but its
+   * ink outlines: the body as drawn, as `Physics` builds a solid from it
+   * (`physics/solids.ts`'s `drawnPieces`). An inverted hull a few centimetres
+   * fatter than the body, held against a collider of the body's own
+   * triangles, read as the drawing standing out of it all round (the spooky
+   * house roof, 0.04 m everywhere and a 1.12 m "shift" from it, #946).
+   */
   meshesOf(object: Object3D, instance?: number): readonly number[];
   /** Every face the vertical line through `(x, z)` crosses with `yLo <= y <= yHi`. */
   column(x: number, z: number, yLo: number, yHi: number): ColumnHit[];
@@ -208,6 +217,7 @@ export function buildTriangleSoup(scene: Object3D, spaceRoots: readonly Object3D
     meshesOf(object, instance) {
       const out: number[] = [];
       object.traverse((node) => {
+        if (isOutlineMesh(node as Mesh)) return;
         for (const id of idsOf.get(node) ?? []) if (instance === undefined || instances[id] === instance) out.push(id);
       });
       return out;
