@@ -41,6 +41,8 @@ export { CAR_FLOOR_Y, LOCO_BODY_TOP_Y, SEAT_Y } from './trainDimensions';
 
 /** Half the track gauge — where the wheels sit either side of the centre line. */
 const WHEEL_OFFSET = 0.55;
+/** A hub cap's length, from its tyre's middle outwards (the tyre is 0.12 wide). */
+const HUB_LENGTH = 0.09;
 
 export const LOCO_LENGTH = 3.8;
 export const CARRIAGE_LENGTH = 2.6;
@@ -286,23 +288,28 @@ export function createCarriage(colours: CarriagePaint, index: number): TrainCar 
   floor.position.y = CAR_FLOOR_Y - 0.08;
   const tub = thing(root, 'tub', floor);
 
-  // Open-topped sides, low enough to see the passengers over.
+  // Open-topped sides, low enough to see the passengers over. **The sides
+  // stop at the ends' inner faces** rather than running on into them: a side
+  // that went 7 cm into an end put two outer faces and two tops in one plane
+  // (`ART_DIRECTION.md` §7, `check:coplanar`), and the second train (#954)
+  // showed the seam twice over. The outline is the same box it always was.
   const sideHeight = 0.44;
+  const wallThickness = 0.12;
   for (const side of [-1, 1] as const) {
     const wall = solidMesh(
-      new BoxGeometry(0.12, sideHeight, CARRIAGE_LENGTH - 0.1),
+      new BoxGeometry(wallThickness, sideHeight, CARRIAGE_LENGTH - 2 * wallThickness),
       bodyMaterial,
       true,
     );
-    wall.position.set(side * (BODY_HALF_WIDTH - 0.06), CAR_FLOOR_Y + sideHeight / 2, 0);
+    wall.position.set(side * (BODY_HALF_WIDTH - wallThickness / 2), CAR_FLOOR_Y + sideHeight / 2, 0);
     tub.add(wall);
   }
   for (const end of [-1, 1] as const) {
     const wall = solidMesh(
-      new BoxGeometry(BODY_HALF_WIDTH * 2, sideHeight, 0.12),
+      new BoxGeometry(BODY_HALF_WIDTH * 2, sideHeight, wallThickness),
       bodyMaterial,
     );
-    wall.position.set(0, CAR_FLOOR_Y + sideHeight / 2, end * (CARRIAGE_LENGTH / 2 - 0.06));
+    wall.position.set(0, CAR_FLOOR_Y + sideHeight / 2, end * (CARRIAGE_LENGTH / 2 - wallThickness / 2));
     tub.add(wall);
   }
 
@@ -336,7 +343,9 @@ export function createCarriage(colours: CarriagePaint, index: number): TrainCar 
   }
 
   // A little lantern on the back corner post.
-  const lanternPost = solidMesh(new CylinderGeometry(0.04, 0.04, 0.4, 6), darkMaterial);
+  // A hexagon turned a twelfth, so a corner rather than a flat faces the
+  // cream strip beside it: flat on, its face stood 5 mm off the strip's.
+  const lanternPost = solidMesh(new CylinderGeometry(0.04, 0.04, 0.4, 6, 1, false, Math.PI / 6), darkMaterial);
   lanternPost.position.set(
     BODY_HALF_WIDTH - 0.1,
     CAR_FLOOR_Y + sideHeight + 0.2,
@@ -395,7 +404,10 @@ function addWheels(
   hubs: boolean,
 ): void {
   const tyreGeometry = new CylinderGeometry(radius, radius, 0.12, 14);
-  const hubGeometry = new CylinderGeometry(radius * 0.42, radius * 0.42, 0.14, 10);
+  // The hub runs from the tyre's middle out to 3 cm past its face. It began
+  // a centimetre inside the tyre's inner face, which put its hidden inner cap
+  // in a plane with that face (`check:coplanar`); what shows is unchanged.
+  const hubGeometry = new CylinderGeometry(radius * 0.42, radius * 0.42, HUB_LENGTH, 10);
 
   for (const z of positions) {
     for (const side of [-1, 1] as const) {
@@ -412,7 +424,7 @@ function addWheels(
       if (hubs) {
         const hub = solidMesh(hubGeometry, hubMaterial);
         hub.rotation.z = Math.PI / 2;
-        hub.position.x = side * 0.02;
+        hub.position.x = (side * HUB_LENGTH) / 2;
         axle.add(hub);
       }
 
