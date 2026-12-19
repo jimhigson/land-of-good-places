@@ -39,10 +39,14 @@ import { createBiscuit } from '../src/art/models/biscuit.ts';
 import {
   drawFacePaint,
   FACE_FILL_INSET,
+  FACE_PAINT_AUTHORED,
   FACE_PAINT_DESIGNS,
   isBakedFaceMesh,
   type FacePaintOptions,
 } from '../src/art/style/faces.ts';
+
+/** A face window: how much of a head it spans and how far down it is tipped. */
+type FaceSpan = { spreadX: number; spreadY: number; tilt: number };
 
 /** How far the UV under a ray hit may sit from where the feature was painted. */
 const UV_TOLERANCE = 0.02;
@@ -237,55 +241,69 @@ function skullOf(root: Object3D, label: string): Mesh {
  *
  * So this compares against **the space the designs were authored in**, which is
  * the thing that must not change, and it checks every design rather than one
- * family of them.
+ * family of them, hosted in every kind of window that wears one: the kid's own,
+ * the crowd's overlay decal, and a wide one like the cat bus's.
+ *
+ * It records the drawing itself, with a context of its own. It used to read
+ * `canvas.ops` off `headless-canvas.mjs`'s stub — which records nothing — so it
+ * compared zero points with zero points and reported "within 0.0000 mm" for as
+ * long as it existed. It now fails if it measured nothing.
  */
 function checkFacePaintPlacement(): void {
   const SIZE = 512;
-  const AUTHORED = { spreadX: 1.7, spreadY: 1.7, tilt: 0.1 };
-  const host = { spreadX: KID_FACE.spreadX, spreadY: KID_FACE.spreadY, tilt: KID_FACE.tilt };
+  const AUTHORED: FaceSpan = { ...FACE_PAINT_AUTHORED };
+  const hosts: [string, FaceSpan][] = [
+    ['the kid', { spreadX: KID_FACE.spreadX, spreadY: KID_FACE.spreadY, tilt: KID_FACE.tilt }],
+    ['the crowd overlay', { spreadX: 1.6, spreadY: 1.6, tilt: 0.1 }],
+    ['a wide face', { spreadX: 2.0, spreadY: 1.7, tilt: 0.08 }],
+  ];
   const skullR = 0.44 * 1.5;
 
-  const angles = (cu: number, cv: number, w: typeof AUTHORED): [number, number] => [
+  const angles = (cu: number, cv: number, w: FaceSpan): [number, number] => [
     -w.spreadX / 2 + cu * w.spreadX,
     Math.PI / 2 - w.spreadY / 2 + w.tilt + cv * w.spreadY,
   ];
 
-  /** The coordinates a design really draws at, with the canvas transform folded in. */
-  const capture = (design: (typeof FACE_PAINT_DESIGNS)[number], w: typeof AUTHORED): [number, number][] => {
-    const canvas = document.createElement('canvas') as HTMLCanvasElement & { ops?: unknown[] };
-    canvas.width = SIZE;
-    canvas.height = SIZE;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) throw new Error('no 2d context');
-    drawFacePaint(ctx, SIZE, design, w);
-    const ops = (canvas.ops ?? []) as { op: string; a: number[] }[];
+  /** The canvas coordinates a design really draws at, the context's own transform folded in. */
+  const capture = (design: (typeof FACE_PAINT_DESIGNS)[number], w: FaceSpan): [number, number][] => {
     const points: [number, number][] = [];
     let tx = 0;
     let ty = 0;
     let sx = 1;
     let sy = 1;
-    for (const o of ops) {
-      if (o.op === 'translate') [tx, ty] = [o.a[0] as number, o.a[1] as number];
-      else if (o.op === 'scale') [sx, sy] = [o.a[0] as number, o.a[1] as number];
-      else if (['ellipse', 'arc', 'moveTo', 'lineTo'].includes(o.op)) {
-        points.push([tx + (o.a[0] as number) * sx, ty + (o.a[1] as number) * sy]);
-      }
-    }
+    const at = (x: number, y: number): void => {
+      points.push([tx + x * sx, ty + y * sy]);
+    };
+    const recorder = new Proxy({} as Record<string | symbol, unknown>, {
+      get(_target, key) {
+        if (key === 'translate') return (x: number, y: number) => ([tx, ty] = [tx + x * sx, ty + y * sy]);
+        if (key === 'scale') return (x: number, y: number) => ([sx, sy] = [sx * x, sy * y]);
+        if (key === 'moveTo' || key === 'lineTo' || key === 'ellipse' || key === 'arc') return at;
+        return () => undefined;
+      },
+      set: () => true,
+    });
+    drawFacePaint(recorder as unknown as CanvasRenderingContext2D, SIZE, design, w);
     return points;
   };
 
   let worst = 0;
+  let measured = 0;
   for (const design of FACE_PAINT_DESIGNS) {
     const before = capture(design, AUTHORED);
-    const after = capture(design, host);
-    if (before.length !== after.length) {
-      failures.push(`face paint '${design}': draws a different number of points in a hosted canvas`);
-      continue;
-    }
-    for (let i = 0; i < before.length; i += 1) {
-      const [az0, po0] = angles((before[i] as [number, number])[0] / SIZE, (before[i] as [number, number])[1] / SIZE, AUTHORED);
-      const [az1, po1] = angles((after[i] as [number, number])[0] / SIZE, (after[i] as [number, number])[1] / SIZE, host);
-      worst = Math.max(worst, Math.hypot(az0 - az1, po0 - po1) * skullR * 1000);
+    if (before.length === 0) failures.push(`face paint '${design}': recorded no points at all — this check is measuring nothing`);
+    for (const [label, host] of hosts) {
+      const after = capture(design, host);
+      if (before.length !== after.length) {
+        failures.push(`face paint '${design}': draws a different number of points hosted on ${label}`);
+        continue;
+      }
+      for (let i = 0; i < before.length; i += 1) {
+        const [az0, po0] = angles((before[i] as [number, number])[0] / SIZE, (before[i] as [number, number])[1] / SIZE, AUTHORED);
+        const [az1, po1] = angles((after[i] as [number, number])[0] / SIZE, (after[i] as [number, number])[1] / SIZE, host);
+        worst = Math.max(worst, Math.hypot(az0 - az1, po0 - po1) * skullR * 1000);
+        measured += 1;
+      }
     }
   }
   check(
@@ -294,7 +312,10 @@ function checkFacePaintPlacement(): void {
       `A design is transformed onto a face window, never re-read against a different one — see ` +
       `FACE_PAINT_AUTHORED in faces.ts.`,
   );
-  notes.push(`  face paint: all ${FACE_PAINT_DESIGNS.length} designs land within ${worst.toFixed(4)} mm of where they were authored`);
+  notes.push(
+    `  face paint: all ${FACE_PAINT_DESIGNS.length} designs land within ${worst.toFixed(4)} mm of where they were authored ` +
+      `(${measured} points, on ${hosts.length} windows)`,
+  );
 }
 
 console.log('Baked faces — is each face on the surface the camera sees?\n');
