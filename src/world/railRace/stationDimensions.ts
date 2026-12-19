@@ -133,3 +133,20 @@ export const STATION_CART_GAP = 0.2;
  * bridge.
  */
 export const STATION_TRACK_RISE_MAX = 1.0;
+
+/**
+ * **The lift beside the stairs** (`lift/RideLift.ts`; Jim, 19 Dec 2026:
+ * *"rides will need a lift up where they have stairs to get in"*): its shaft's
+ * middle in the station's frame, on the first flight's side (`+X`, the side
+ * the camera looks from, so the car is seen climbing) beside the top landing.
+ * Its top door opens towards the tower, onto the top landing through a gap in
+ * its side railing (`rail_race_station_build.py` reads these); its bottom
+ * door faces out, away from the tower.
+ *
+ * Across: the corner posts' outer faces (3.83 m) and a 12 cm gap, then the
+ * shaft's half depth (1.3 m, `rideLiftDimensions.ts`). Along: the middle of
+ * the top landing, half way between the tower's back face and where the last
+ * flight meets it.
+ */
+export const STATION_LIFT_ACROSS = 5.25;
+export const STATION_LIFT_ALONG = -3.34;

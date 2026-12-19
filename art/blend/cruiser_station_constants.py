@@ -45,6 +45,10 @@ STATION_SIGN_Z_IN = _dim("STATION_SIGN_Z_IN")
 STATION_GATE_HINGE_IN = _dim("STATION_GATE_HINGE_IN")
 STATION_GATE_GAP = _dim("STATION_GATE_GAP")
 STATION_GATE_HEIGHT = _dim("STATION_GATE_HEIGHT")
+STATION_LIFT_X = _dim("STATION_LIFT_X")
+# The ride lift's doorway, half across: the far railing's gap is cut round it
+# (`src/world/lift/rideLiftDimensions.ts`, the lift's own owner).
+RIDE_LIFT_DOOR_HALF_WIDTH = ts_const("src/world/lift/rideLiftDimensions.ts", "RIDE_LIFT_DOOR_HALF_WIDTH")
 
 # --- derived, as cruiserStation.ts derives them -------------------------------
 RISER = STATION_HEIGHT / STATION_STAIR_RISERS

@@ -30,6 +30,7 @@ import { FerrisWheelRide } from './ferrisWheel/FerrisWheelRide';
 import { COASTER_PLANS } from './coaster/plan';
 import { RailRace } from './railRace/RailRace';
 import { RideLifts } from './lift/RideLifts';
+import { railRaceLiftSite } from './railRace/station';
 import { Hotel } from './hotel/Hotel';
 import { ReptileHouse } from './reptileHouse/ReptileHouse';
 import { Library } from './library/Library';
@@ -557,6 +558,8 @@ export class World implements GameSystem {
     this.fairyLights = new FairyLights(this.physics, phase.fairyPoles);
     this.lampPosts = new LampPosts(this.physics, phase.lamps);
     this.railRace = phase.railRace;
+    // The Rail Race's lift, beside its tower's top landing (Jim, 19 Dec 2026).
+    this.physics.ownedBy('rail race', () => this.rideLifts.build(this.physics, railRaceLiftSite()));
     // Living, pickable flowers — no collision, and they re-seat themselves
     // against the finished park below, so they come after everything solid.
     this.flowers = new Flowers(this.physics);
