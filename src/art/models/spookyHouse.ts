@@ -4,6 +4,7 @@ import { base64ToArrayBuffer, readGlbParts, type GlbPart } from '../style/glb';
 import { addOutline, disposeTree, solid, toonMaterial } from '../style/materials';
 import { visibleBounds } from '../style/measure';
 import { PALETTE } from '../../core/palette';
+import { createSpookyGhosts } from './spookyGhosts';
 
 /**
  * **The Spooky House's outside** — a purple haunted house, modelled in Blender
@@ -13,7 +14,7 @@ import { PALETTE } from '../../core/palette';
  * currently it looks again like a stall, nothing like what it is - model in
  * blender please"*. The map's drawing (`drawSpookyHouse`, `ui/parkMapArt.ts`)
  * is the reference: purple walls, a steep roof gabled to the front, warm
- * windows, a boarded door and a little ghost. `art/blend/spooky_house_build.py`
+ * windows, a boarded door and little ghosts. `art/blend/spooky_house_build.py`
  * owns the shape; this file owns the colour, exactly as `gateArch.ts` does for
  * the entrance arch. The numbers the two share live in
  * `world/spookyHouse/dimensions.ts`.
@@ -61,19 +62,27 @@ const STYLES: Readonly<Record<string, PartStyle>> = {
 }
 
 /**
+ * The `.glb`'s one ghost, body and face: not stood where it was authored but
+ * flown round the house (`spookyGhosts.ts`), so not built by the loop below.
+ */
+const GHOST_BODY = 'spooky-ghost';
+const GHOST_FACE = 'spooky-ghost-face';
+
+/**
  * **What she bumps into**: each entry one solid, made from exactly these drawn
  * meshes (`minigames/stalls.ts` makes them, owned by `'booth'`). Everything
- * drawn is in one of them. Never a box round a part that is not one: a box
- * round the walls would take in the whole rectangle up to the attic's apex and
- * stand her on air over the eaves. Nor a hull round parts on different faces
- * of the house: the window trim's hull ran flat between the corner boards,
- * 0.16 m proud of every wall (the corner boards are 0.32 m square on the
- * corners), so she stopped short of the drawn wall all the way round, and the
- * walls' bellied out from the plinth's 0.12 m lip (`check:collider-fit`,
- * #946). The walls, the trim, the roof and its trim are
- * their own triangles; the door, the hood, the chimney and the ghost, each
- * one lump, are hulls, so a slope stays a slope — the door's arched top
- * among them, which a box stood 0.10 m over at its shoulders.
+ * drawn is in one of them but the ghosts, which fly and are deliberately not
+ * solid (`spookyGhosts.ts` says why). Never a box round a part that is not
+ * one: a box round the walls would take in the whole rectangle up to the
+ * attic's apex and stand her on air over the eaves. Nor a hull round parts on
+ * different faces of the house: the window trim's hull ran flat between the
+ * corner boards, 0.16 m proud of every wall (the corner boards are 0.32 m
+ * square on the corners), so she stopped short of the drawn wall all the way
+ * round, and the walls' bellied out from the plinth's 0.12 m lip
+ * (`check:collider-fit`, #946). The walls, the trim, the roof and its trim are
+ * their own triangles; the door, the hood and the chimney, each one lump, are
+ * hulls, so a slope stays a slope — the door's arched top among them, which a
+ * box stood 0.10 m over at its shoulders.
  */
 export interface SpookyHouseSolid {
   readonly meshes: readonly Mesh[];
@@ -83,9 +92,11 @@ export interface SpookyHouseSolid {
 
 export interface SpookyHouseExterior {
   readonly root: Group;
-  /** Top of the chimney, outline included. */
+  /** Top of the house, outline included — the house's own drawing, not the ghosts flying over it. */
   readonly height: number;
   readonly solids: readonly SpookyHouseSolid[];
+  /** Flies the ghosts on by `dt` seconds of the park's clock (`FrameContext.dt`): zero holds them still. */
+  update(dt: number): void;
   dispose(): void;
 }
 
@@ -115,14 +126,32 @@ export function createSpookyHouseExterior(): SpookyHouseExterior {
   root.name = 'stall:spookyHouse';
   const mesh = new Map<string, Mesh>();
   for (const name of Object.keys(STYLES)) {
+    if (name === GHOST_BODY || name === GHOST_FACE) continue;
     const part = houseMesh(name);
     mesh.set(name, part);
     root.add(part);
   }
   const of = (...names: string[]): Mesh[] => names.map((name) => mesh.get(name) as Mesh);
+  const height = visibleBounds(root).top;
+
+  // The ghosts: flying, and deliberately not solid (`spookyGhosts.ts`).
+  const ghostBody = parts.get(GHOST_BODY);
+  const ghostFace = parts.get(GHOST_FACE);
+  const bodyStyle = STYLES[GHOST_BODY];
+  const faceStyle = STYLES[GHOST_FACE];
+  if (!ghostBody || !ghostFace || !bodyStyle || !faceStyle || bodyStyle.outline === undefined) {
+    throw new Error("spookyHouse: the ghost's body, face or outline is missing");
+  }
+  const ghosts = createSpookyGhosts(ghostBody.geometry, ghostFace.geometry, {
+    bodyColour: bodyStyle.colour,
+    faceColour: faceStyle.colour,
+    outline: bodyStyle.outline,
+  });
+  for (const ghostMesh of ghosts.meshes) root.add(ghostMesh);
+
   return {
     root,
-    height: visibleBounds(root).top,
+    height,
     solids: [
       { meshes: of('spooky-plinth', 'spooky-walls'), shape: 'mesh', what: 'spooky house walls' },
       { meshes: of('spooky-trim', 'spooky-windows'), shape: 'mesh', what: 'spooky house windows' },
@@ -131,8 +160,11 @@ export function createSpookyHouseExterior(): SpookyHouseExterior {
       { meshes: of('spooky-roof-trim'), shape: 'mesh', what: 'spooky house roof' },
       { meshes: of('spooky-hood'), shape: 'hull', what: 'spooky house door hood' },
       { meshes: of('spooky-chimney'), shape: 'hull', what: 'spooky house chimney' },
-      { meshes: of('spooky-ghost', 'spooky-ghost-face'), shape: 'hull', what: 'spooky house ghost' },
     ],
-    dispose: () => disposeTree(root),
+    update: (dt) => ghosts.update(dt),
+    dispose: () => {
+      ghosts.dispose();
+      disposeTree(root);
+    },
   };
 }

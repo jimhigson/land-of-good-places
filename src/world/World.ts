@@ -1276,6 +1276,8 @@ export class World implements GameSystem {
    *   her backpack after a ride, never form up on;
    * - the ferris wheel, whose gondola seats her companion — the front of her
    *   line — in a chair of its own (`CompanionRide`'s `'drawn by the ride'`);
+   * - the Skyride, whose car seats her companion behind her — and with none
+   *   out, keeps that seat for a child of the crowd to ride with her;
    * - the library's owl, who waits for any of them in her way as she does for
    *   her: never flown into, never landed on (#718);
    * - the arcade's claw machine, whose close-up fades them out with her (#825).
@@ -1285,6 +1287,7 @@ export class World implements GameSystem {
     this.building.petParade = parade;
     this.train.attachParade(parade);
     this.ferrisWheel.attachParade(parade);
+    this.coaster.attachParade(parade);
     this.library.attachParade(parade);
     this.arcade.attachCompanions(parade.group);
     parade.keepOff((x, y, z, radius) => this.train.onTheLine(x, y, z, radius));

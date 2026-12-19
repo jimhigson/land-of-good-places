@@ -1,5 +1,4 @@
 import {
-  Box3,
   BoxGeometry,
   CylinderGeometry,
   Group,
@@ -7,7 +6,6 @@ import {
   Matrix4,
   Mesh,
   Quaternion,
-  Ray,
   Vector3,
 } from 'three';
 import { CoasterRoute, checkCoasterClearances } from './route';
@@ -21,14 +19,12 @@ import {
   STATION_HEIGHT,
   STATION_PLATFORM_INNER_X,
   STATION_PLATFORM_OUTER_X,
-  STATION_ROOF_CLEARANCE,
 } from './cruiserStationDimensions';
 import type { PathEdge, PathNode, RouteDefinition } from '../paths';
 import {
   STATION_DOOR,
   STATION_ENTRY_SPOT,
   STATION_FOOT,
-  STATION_SIDES,
   STATION_STAIRS_TOP,
   nearTheGate,
   overThePlatform,
@@ -39,8 +35,6 @@ import {
   type StationSide,
 } from './cruiserStation';
 import { pavedWalk, STATION_APPROACH_WIDTH, walkLegs, type WalkPoint } from './stationWalks';
-import { GlassFade } from '../../art/style/glassFade';
-import type { SightlineOccluder } from '../FoliageFade';
 import { CruiserRiders } from './cruiserRiders';
 import { setCruiserService } from './cruiserService';
 import type { NpcCharacter } from '../../entities/npc/NpcCharacter';
@@ -162,8 +156,29 @@ export const CAR_COUNT = CAR_PAINT.length;
  * in a car she is not in, a second child's.
  */
 const SEAT_Z = [CART_ROWS.front, CART_ROWS.back] as const;
-/** Centre to centre, the nearest one car comes to the car ahead of it, metres: a car's length and a gap a child can see between them. */
-const CAR_SPACING = CART_BODY_LENGTH + 2.3;
+/**
+ * **Cars to a train.** Jim, 19 Dec 2026: *"make the sky ride multi-car
+ * trains, using the same car model. Three cars per train, and fill up with
+ * waiting children."* Each train is {@link TRAIN_CARS} of the one car model,
+ * coupled {@link COUPLING} apart, one colour to a train ({@link CAR_PAINT}).
+ * Its seats are numbered front to back, two to a car: hers the front car's
+ * front row, her companion's the row behind her.
+ */
+const TRAIN_CARS = 3;
+/** Seats in a train: two rows in each car. */
+const TRAIN_SEATS = TRAIN_CARS * SEAT_Z.length;
+/** Along the track from one car's seat mount to the next one's behind it, metres: a car's length and a coupling. */
+const COUPLING = CART_BODY_LENGTH + 0.2;
+/**
+ * How far ahead of the middle of the deck the front car stops, metres, so the
+ * train's seats stand centred along the 6 m platform (±2.75 m), every one of
+ * them beside it to step in and out from. The train is longer than the
+ * platform (7 m to 6 m): the front car's nose and the back car's tail stand a
+ * little past its ends, over track that is clear of the station.
+ */
+const LEAD_AHEAD = ((TRAIN_CARS - 1) * COUPLING - CART_ROWS.back) / 2;
+/** Front car to front car, the nearest one train comes to the train ahead of it, metres: a train's length and a gap a child can see between them. */
+const CAR_SPACING = (TRAIN_CARS - 1) * COUPLING + CART_BODY_LENGTH + 2.3;
 /** How hard a car slows for the one ahead of it — a queue at the station — m/s². */
 const CAR_BRAKING = 6;
 /**
@@ -196,8 +211,6 @@ const ON_THE_DECK_BELOW = 0.4;
 const OFFER_REACH = 4.2;
 /** How near the car a tap must land to pick it, metres — about its length. */
 const OFFER_PICK_RADIUS = 2.4;
-/** Where in the car offered to her a roof must not hide, over its rail: its tub. */
-const OFFER_SEEN_AT = 0.6;
 /**
  * Who is in a seat. `'claimed'`: a child on the deck was given it and is on
  * her way to it; `'aboard'`: she is in it; `'off'`: the car has come home and
@@ -205,10 +218,20 @@ const OFFER_SEEN_AT = 0.6;
  * companion who rides behind her.
  */
 export type Seat = 'empty' | 'her' | 'companion' | 'claimed' | 'aboard' | 'off';
-/** One car on the loop: its model (`buildCar`), where it is, and who is in it. */
+/**
+ * One train on the loop ({@link TRAIN_CARS} cars, coupled): its models
+ * (`buildCar`), where its front car is, and who is in each seat.
+ */
 export interface Car {
   readonly index: number;
+  /** The front car — hers, with the seat mount and the eye on it. The first of {@link bodies}. */
   readonly body: Group;
+  /** Every car of the train, front to back, each placed on the rails where it is ({@link COUPLING} apart). */
+  readonly bodies: readonly Group[];
+  /** Each car's yaw, as `yaw` is the front one's. */
+  readonly yaws: number[];
+  /** The whole train, to outline in the rainbow when it is offered to her. */
+  readonly train: Group;
   /** The seat: +Z along the direction of travel, like every model in the park. */
   readonly mount: Group;
   /** The eye, turned to face the camera's convention — see `buildCar`. */
@@ -302,9 +325,14 @@ export class Coaster implements GameSystem {
   private readonly offerAt = new Vector3();
   private readonly offerReach = new Vector3();
   private readonly offerStand = new Vector3();
-  private readonly offerRay = new Ray();
   /** The crowd's children on the ride, from the foot of its stairs back to it — null with no station. */
   private riders: CruiserRiders | null = null;
+  /**
+   * Her line, to ask whether a pet of hers will ride in the seat behind her
+   * (`Parade.frontOfLine`) — given by `World.attachParade`. Null headless,
+   * where nobody walks behind her.
+   */
+  private parade: { frontOfLine(): unknown } | null = null;
   /** Where the ride's eye sits in a seat, for moving it to whichever car she boards. */
   private eyeOffset: { readonly x: number; readonly y: number; readonly z: number } = EYE;
   /** Kept so `buildTrack`'s pylon search can ask each real, already-built
@@ -333,7 +361,7 @@ export class Coaster implements GameSystem {
   readonly stationPose: CruiserStationPose | null;
   /** The station as drawn — where a point of its flat placement stands — or null with no station. */
   private stationFrame: StationFrame | null = null;
-  /** The station as built — its roofs and gate — or null with no station. */
+  /** The station as built — its gate — or null with no station. */
   private station: BuiltCruiserStation | null = null;
   /**
    * She is leaving the ride: on the exit platform, or just through its gate.
@@ -404,6 +432,7 @@ export class Coaster implements GameSystem {
         seatAt: (car, seat, into) => this.seatAt(car, seat, into),
         mayClaim: (car, seat) => this.mayClaim(car, seat),
         herFeet: () => (this.player && !this.player.riding ? this.player.position : null),
+        seatTurn: (car, seat, into) => this.seatTurn(car, seat, into),
       });
       setCruiserService(this.riders);
     }
@@ -434,7 +463,7 @@ export class Coaster implements GameSystem {
     // one by one as the block ahead of each clears, and spread round the loop.
     for (let index = 0; index < CAR_COUNT; index += 1) {
       const car = this.buildCar(index);
-      car.distance = this.route.wrap(this.stopDistance - index * CAR_SPACING);
+      car.distance = this.route.wrap(this.trainStop() - index * CAR_SPACING);
       car.phase = index === 0 ? 'station' : 'braking';
       this.cars.push(car);
       this.placeCar(car);
@@ -461,7 +490,16 @@ export class Coaster implements GameSystem {
           'and a Node build provides it (scripts/lib/eagerInteriors.mts)',
       );
     }
-    body.add(carModel.createCruiserCar(CAR_PAINT[index % CAR_PAINT.length]));
+    const paint = CAR_PAINT[index % CAR_PAINT.length];
+    body.add(carModel.createCruiserCar(paint));
+    const train = new Group();
+    const bodies: Group[] = [body];
+    for (let k = 1; k < TRAIN_CARS; k += 1) {
+      const coupled = new Group();
+      coupled.add(carModel.createCruiserCar(paint));
+      coupled.name = `${this.options.plan.name}-cart-${index}-${k}`;
+      bodies.push(coupled);
+    }
     const mount = new Group();
     mount.position.set(0, CART_SEAT_HEIGHT, CART_ROWS.front);
     body.add(mount);
@@ -479,19 +517,23 @@ export class Coaster implements GameSystem {
     eye.rotation.y = Math.PI;
     mount.add(eye);
     body.name = index === 0 ? `${this.options.plan.name}-cart` : `${this.options.plan.name}-cart-${index}`;
-    this.group.add(body);
+    for (const car of bodies) train.add(car);
+    this.group.add(train);
     return {
       index,
       body,
+      bodies,
+      yaws: bodies.map(() => 0),
+      train,
       mount,
       eye,
-      distance: this.stopDistance,
+      distance: this.trainStop(),
       speed: 0,
       phase: 'station',
       yaw: 0,
       dwell: 0,
-      seats: SEAT_Z.map((): Seat => 'empty'),
-      claimedAt: SEAT_Z.map(() => 0),
+      seats: Array.from({ length: TRAIN_SEATS }, (): Seat => 'empty'),
+      claimedAt: Array.from({ length: TRAIN_SEATS }, () => 0),
     };
   }
 
@@ -528,6 +570,20 @@ export class Coaster implements GameSystem {
       this.eyeOffset = { x: 0, y: 2.1, z: 3.4 };
       this.rideView.mountOn(this.cars[0]!.eye, this.eyeOffset);
     }
+  }
+
+  /**
+   * Her line, for the seat behind her: a pet of hers rides in it, and with
+   * none out the seat is the crowd's to fill ({@link seatHer}). Given by
+   * `World.attachParade`.
+   */
+  attachParade(parade: { frontOfLine(): unknown }): void {
+    this.parade = parade;
+  }
+
+  /** Will a pet of hers ride in the seat behind her — is anyone at the front of her line? */
+  private petRides(): boolean {
+    return (this.parade?.frontOfLine() ?? null) !== null;
   }
 
   /** Whoever rides the coaster is held by this — and let go by arriving back now. */
@@ -723,59 +779,6 @@ export class Coaster implements GameSystem {
     gate.swing(herAtIt || (this.riders?.leavingAtTheGate() ?? false), dt);
   }
 
-  /**
-   * **Each platform's roof, as something that fades out of her way** — the
-   * park's own fade (`FoliageFade`, `GlassFade`), for the roof alone, while
-   * she is on the platform under it. Jim, 17 Dec 2026: *"when in the dispatch
-   * area for the sky ride, make the roof (only) transparent"*. Registered by
-   * `Game` with the buildings that fade; empty with no station.
-   *
-   * And while a car is offered to her ({@link offeredCar}), the roof that
-   * stands between the camera and that car fades too — on half the parks the
-   * camera looks at the track over the other platform's roof, and the car she
-   * is choosing, with its rainbow, would be under it.
-   *
-   * Each capsule is both roofs and the platforms under them, wide enough to
-   * hold her anywhere on either, so `FoliageFade`'s sightline test always
-   * passes there; whether to fade is the roof's to answer — is she on its
-   * platform, or is it over the car offered to her.
-   */
-  roofOccluders(): SightlineOccluder[] {
-    const station = this.station;
-    if (!station) return [];
-    const boxes = STATION_SIDES.map((side) => new Box3().setFromObject(station.roofs[side]));
-    const both = boxes[0]!.clone().union(boxes[1]!);
-    // flat-ok: a fade capsule that only has to enclose both roofs; the world box over a leaning roof errs larger, the safe side
-    const bottom = both.min.y - STATION_ROOF_CLEARANCE;
-    return STATION_SIDES.map((side, i) => {
-      const roof = station.roofs[side];
-      const box = boxes[i]!;
-      const glass = new GlassFade(roof);
-      return {
-        x: (both.min.x + both.max.x) / 2,
-        z: (both.min.z + both.max.z) / 2,
-        // flat-ok: the same enclosing capsule, its top over both roofs' world box
-        centreY: (bottom + both.max.y) / 2,
-        halfHeight: (both.max.y - bottom) / 2, // flat-ok: the same capsule
-        radius: Math.hypot(both.max.x - both.min.x, both.max.z - both.min.z) / 2,
-        setFade: (alpha: number) => glass.set(alpha),
-        hides: (camera: Vector3) => this.herOnPlatform(side) || this.overTheOffer(box, camera),
-        root: roof,
-      };
-    });
-  }
-
-  /** Does this box stand between the camera and the car offered to her? */
-  private overTheOffer(box: Box3, camera: Vector3): boolean {
-    const car = this.offeredCar();
-    if (!car) return false;
-    const at = car.body.getWorldPosition(this.offerAt);
-    at.y += OFFER_SEEN_AT;
-    const reach = at.distanceTo(camera);
-    const hit = this.offerRay.set(at, this.offerReach.subVectors(camera, at).normalize()).intersectBox(box, this.offerStand);
-    return hit !== null && hit.distanceTo(at) < reach;
-  }
-
   /** **The cars' door on the exit platform, as drawn** — where she is put down off a ride — or null with no station. */
   doorSpot(): { readonly x: number; readonly y: number; readonly z: number } | null {
     return this.door(new Vector3())?.at ?? null;
@@ -863,7 +866,7 @@ export class Coaster implements GameSystem {
         // Up here there is nothing else to want; a flower below the deck must not win.
         selectRank: 1,
         verb: 'Ride',
-        highlight: highlightObject(car.body),
+        highlight: highlightObject(car.train),
         actions: () => pressAction('Ride Skyride', () => this.boardOffered(), '\u{1F6A0}'),
       },
     ];
@@ -936,8 +939,21 @@ export class Coaster implements GameSystem {
 
   /** Where a rider's feet go in a seat of a car: down into it along the car's own up, as hers do. */
   private seatAt(car: Car, seat: number, into: Vector3): Vector3 {
-    car.body.updateMatrixWorld();
-    return car.body.localToWorld(into.set(0, CART_SEAT_HEIGHT - CART_RIDER_DROP, SEAT_Z[seat] ?? 0));
+    const body = car.bodies[Math.floor(seat / SEAT_Z.length)] ?? car.body;
+    body.updateMatrixWorld();
+    return body.localToWorld(into.set(0, CART_SEAT_HEIGHT - CART_RIDER_DROP, SEAT_Z[seat % SEAT_Z.length] ?? 0));
+  }
+
+  /** How a seat of a train faces — its own car's yaw, and that car's whole turn into `into`. */
+  private seatTurn(car: Car, seat: number, into: Quaternion): number {
+    const k = Math.min(Math.floor(seat / SEAT_Z.length), car.bodies.length - 1);
+    into.copy(car.bodies[k]!.quaternion);
+    return car.yaws[k] ?? car.yaw;
+  }
+
+  /** Where the front car stops: {@link LEAD_AHEAD} past the middle of the deck, so the train stands centred along it. */
+  private trainStop(): number {
+    return this.route.wrap(this.stopDistance + LEAD_AHEAD);
   }
 
   /** The station's floor at a point of its own frame, as drawn: ground, tread, landing or deck. */
@@ -963,11 +979,25 @@ export class Coaster implements GameSystem {
     return this.cars.find((car) => car.phase === 'station') ?? null;
   }
 
-  /** Into her car: the front seat hers, the back her companion's. It goes as soon as the block ahead is clear. */
+  /**
+   * Into her train: the front car's front seat hers, the one behind her her
+   * pet's, if she has one out. The rest are the crowd's (Jim, 19 Dec 2026:
+   * *"fill up with waiting children. If nobody waiting, on the player riding,
+   * summon a few NPCs instantly to move onto it"*): everyone waiting on the
+   * deck hops in, or with nobody there a few of the crowd are seated at once —
+   * the seat beside her first, then the cars behind (`CruiserRiders.fillTrain`).
+   * It goes as soon as they are in and the block ahead is clear.
+   */
   private seatHer(car: Car): void {
     if (!this.player) return;
     car.seats[0] = 'her';
-    if (car.seats[1] === 'empty') car.seats[1] = 'companion';
+    if (car.seats[1] === 'empty' && this.petRides()) car.seats[1] = 'companion';
+    // Beside her first, then each car's front row behind, then their back rows.
+    const order: number[] = [1];
+    for (let row = 0; row < SEAT_Z.length; row += 1) {
+      for (let k = 1; k < TRAIN_CARS; k += 1) order.push(k * SEAT_Z.length + row);
+    }
+    this.riders?.fillTrain(car, order);
     this.herCar = car;
     this.riding = true;
     this.rideView?.mountOn(car.eye, this.eyeOffset);
@@ -990,7 +1020,8 @@ export class Coaster implements GameSystem {
     this.herCar = null;
     if (car) {
       for (let i = 0; i < car.seats.length; i += 1) {
-        if (car.seats[i] === 'her' || car.seats[i] === 'companion') car.seats[i] = 'empty';
+        const seat = car.seats[i];
+        if (seat === 'her' || seat === 'companion') car.seats[i] = 'empty';
       }
     }
     if (!this.riding || !this.player) return;
@@ -1068,7 +1099,7 @@ export class Coaster implements GameSystem {
    */
   private moveCar(car: Car, dt: number): void {
     if (car.phase === 'station') return;
-    const toStation = this.route.wrap(this.stopDistance - car.distance);
+    const toStation = this.route.wrap(this.trainStop() - car.distance);
     if (car.phase === 'chain') {
       car.speed = CHAIN_SPEED;
       const pastCrest =
@@ -1108,7 +1139,8 @@ export class Coaster implements GameSystem {
 
   /**
    * **May the station's car go?** When the block ahead is clear, everyone off
-   * it is off, and — unless it is hers, which goes at once — it has stood its
+   * it is off, and — unless it is hers, which goes as soon as the crowd
+   * filling it is in ({@link seatHer}) — it has stood its
    * {@link STATION_DWELL} and the children given its seats are in them (or
    * have had their {@link BOARD_TIMEOUT}). Never while it is offered to her
    * ({@link offeredCar}): she has as long as she likes to choose it.
@@ -1121,7 +1153,7 @@ export class Coaster implements GameSystem {
     }
     if (this.gapAhead(car) < DISPATCH_GAP) return false;
     if (car.seats.includes('off') || car.seats.includes('claimed')) return false;
-    if (car === this.herCar) return true;
+    if (car === this.herCar) return !(this.riders?.fillPending ?? false);
     return car.dwell >= STATION_DWELL && this.sinceDispatch >= this.headway;
   }
 
@@ -1160,7 +1192,7 @@ export class Coaster implements GameSystem {
   /** Home, into the station: everyone in it climbs out onto the deck. */
   private arrive(car: Car): void {
     car.phase = 'station';
-    car.distance = this.stopDistance;
+    car.distance = this.trainStop();
     car.speed = 0;
     car.dwell = 0;
     for (let i = 0; i < car.seats.length; i += 1) if (car.seats[i] === 'aboard') car.seats[i] = 'off';
@@ -1199,18 +1231,28 @@ export class Coaster implements GameSystem {
    * and nothing to lean twice. `check:tie-frame` holds it to a degree.
    */
   private placeCar(car: Car): void {
-    this.route.pointAt(car.distance, this.point);
-    this.route.tangentAt(car.distance, this.tangent);
+    // Each car of the train on the rails where it is, the front one at the
+    // train's own distance and each behind it a coupling further back.
+    for (let k = 0; k < car.bodies.length; k += 1) {
+      car.yaws[k] = this.placeBody(car.bodies[k]!, this.route.wrap(car.distance - k * COUPLING));
+    }
+    car.yaw = car.yaws[0]!;
+  }
+
+  /** One car's model on the rails at `distance`; its yaw. */
+  private placeBody(body: Group, distance: number): number {
+    this.route.pointAt(distance, this.point);
+    this.route.tangentAt(distance, this.tangent);
     const yaw = Math.atan2(this.tangent.x, this.tangent.z);
     // `placeOnSphere` is asked only for the position; the spare quaternion is
     // thrown away rather than written to the car, so nothing reads as though
     // the rotation were set twice.
-    placeOnSphere(this.point, yaw, car.body.position, DISCARDED_SPIN);
+    placeOnSphere(this.point, yaw, body.position, DISCARDED_SPIN);
     // The rails as drawn, from the one owner of their direction — the same
     // `drawnOnSphere` sampler `buildTrack` sweeps them and lays the ties from.
-    this.drawn.tangentAt(car.distance, DRAWN_ALONG);
-    railTurn(car.body.position, DRAWN_ALONG, car.body.quaternion);
-    car.yaw = yaw;
+    this.drawn.tangentAt(distance, DRAWN_ALONG);
+    railTurn(body.position, DRAWN_ALONG, body.quaternion);
+    return yaw;
   }
 
   private buildTrack(physics: Physics): void {

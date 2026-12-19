@@ -2634,14 +2634,14 @@ for (const stallId of ['railRacer', 'skyCruiser', 'spaceFerrisWheel']) {
     fail(`the train: never took her from the platform she stood on in ${TRAIN_LAP_SECONDS} s, so its lap asserts nothing`);
   } else {
     const route = world.train.route;
-    let last = world.train.noseDistance();
+    let last = world.train.trains[0]!.noseDistance();
     let travelled = 0;
     let leftIn = -1;
     let offered: InteractZone | null = null;
     let t = 0;
     for (; t < TRAIN_LAP_SECONDS; t += 0.25) {
       tick(0.25);
-      const nose = world.train.noseDistance();
+      const nose = world.train.trains[0]!.noseDistance();
       travelled += route.forwardGap(last, nose);
       last = nose;
       if (leftIn < 0 && travelled > 1) leftIn = t;
@@ -2658,11 +2658,11 @@ for (const stallId of ['railRacer', 'skyCruiser', 'spaceFerrisWheel']) {
       if (player.riding) fail('the train: its "Get off" chip did not let her off');
       else {
         judge(`the train, a whole lap (${travelled.toFixed(0)} m in ${t.toFixed(0)} s) and off at a stop`, startedAt, 'the train', 'its own "Get off" chip', 0);
-        const off = world.train.noseDistance();
+        const off = world.train.trains[0]!.noseDistance();
         let goneIn = -1;
         for (let u = 0; u < TRAIN_LEAVES_SECONDS + 10 && goneIn < 0; u += 0.5) {
           tick(0.5);
-          if (route.forwardGap(off, world.train.noseDistance()) > 2) goneIn = u;
+          if (route.forwardGap(off, world.train.trains[0]!.noseDistance()) > 2) goneIn = u;
         }
         if (goneIn < 0) fail(`the train: did not go on without her within ${TRAIN_LEAVES_SECONDS + 10} s of her getting off`);
         else notes.push(`the train: a whole lap with her aboard and her line out (one beside her, the rest in her backpack), off at a stop by its chip, and away again ${goneIn.toFixed(1)} s later`);

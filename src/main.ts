@@ -978,7 +978,8 @@ async function loadGame(): Promise<typeof import('./Game').Game> {
 }
 
 /**
- * `?pets=N` on any deep link: own `N` companions before the park is built.
+ * `?pets=N` on any deep link: own `N` companions before the park is built —
+ * or with `?pets=0`, have none of them out.
  *
  * For looking at issue #582 — a child's pets all having somewhere to sleep —
  * which cannot be judged on the one companion a default save owns. Grants
@@ -997,6 +998,14 @@ function grantDebugPets(search: string): void {
   const raw = new URLSearchParams(search).get('pets');
   if (raw === null) return;
   const asked = Number(raw);
+  // `?pets=0`: none out — every companion she owns back on her shelf, for
+  // the session only, so a ride can be seen as she rides it with no pet (the
+  // Skyride then seats a child of the crowd behind her).
+  if (raw.trim() !== '' && asked === 0) {
+    makeSessionUnsavable();
+    for (const item of gameStore.get().inventory) if (walksInParade(item.kind)) gameStore.setFollowing(item.uid, false);
+    return;
+  }
   if (!Number.isFinite(asked) || asked < 1) {
     // Say so, exactly as `parseDebugSpawn` does for an unreadable `pos`. These
     // are typed by hand off a message, so the boot must survive it — but

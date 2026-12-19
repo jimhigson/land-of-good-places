@@ -108,8 +108,8 @@ class StubElement {
 
   /**
    * The one selector form the UI layer actually uses on an element: a single
-   * class (`ParkMap`/`CuteODex` find the HUD's drawer with
-   * `.hud-menu-items`), or an `#id`, or a bare tag.
+   * class (`ParkMap` finds the HUD's top row with `.hud-menu`), or an
+   * `#id`, or a bare tag.
    *
    * Deliberately not a selector engine. Anything more elaborate than this is a
    * sign the code under test wants a real browser, not a stub.

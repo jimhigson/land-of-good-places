@@ -1,14 +1,14 @@
-import { Group, type Object3D, PointLight, Quaternion, Vector3 } from 'three';
+import { Group, PointLight, Vector3 } from 'three';
 import { GROUND_SPHERE_RADIUS, PARADE_MEMBER_RADIUS, PLAYER_RADIUS } from '../../core/constants';
 import { KID_HEIGHT } from '../../art/models/kidHeight';
 import { clamp01 } from '../../core/mathUtils';
 import { PALETTE } from '../../core/palette';
 import type { FrameContext, GameSystem } from '../../core/types';
-import type { CompanionSeat, Player, RideHolder } from '../../entities/Player';
+import type { Player } from '../../entities/Player';
 import type { NpcCharacter } from '../../entities/npc/NpcCharacter';
 import type { Physics } from '../../physics/Physics';
 import { PRIMARY_ACTION, type InteractZone, type ZoneAction } from '../interact';
-import { TRACK_CLEARANCE, TrainRoute } from './route';
+import { TrainRoute } from './route';
 import { distanceToRailCorridor, TRAIN_PLAN } from './plan';
 import { FENCE_HALF_THICKNESS, FENCE_OFFSET } from './clearance';
 import { planetRadiusAt, terrainHeight } from '../terrain';
@@ -16,116 +16,40 @@ import { PARK_BOUNDARY } from '../boundary';
 import { buildTrack, type Track } from './track';
 import { Station } from './station';
 import { RideCamera } from '../../core/RideCamera';
-import { rideFrame } from '../rail/sweptRail';
 import { computeCrossings, type LevelCrossing } from './crossings';
 import { buildRailFence } from './fence';
 import { buildBridges, type Bridge } from './bridges';
-import { SmokePuffs } from './puffs';
-import {
-  createCarriage,
-  createLocomotive,
-  CARRIAGE_COLOURS,
-  CARRIAGE_LENGTH,
-  CAR_FLOOR_Y,
-  CAR_GAP,
-  LOCO_LENGTH,
-  SEAT_Y,
-  type Locomotive,
-  type TrainCar,
-} from './trainModel';
-import { CARRIAGE_BODY_HALF_WIDTH } from './trainDimensions';
-import { carPieces, highestTop, widestHalf } from './trainBodies';
-import { playChuff, playStationBell, playTrainWhistle, setTrainAudioCarry } from './trainSounds';
-import { setTrainService, type TrainPassenger, type TrainService, type TrainStop } from './service';
+import { BLUE_YELLOW_LIVERY, CAR_FLOOR_Y, LOCO_LENGTH, RED_LIVERY } from './trainModel';
+import { ON_THE_LINE, PLATFORM_HAND, RIDER_EYE, SEATS_PER_TRAIN, STOP_OFFSET, Train, type Railway } from './Train';
+import { setTrainService, type TrainService, type TrainStop } from './service';
 import type { PlatformWait, PlatformWaitRide } from '../platformWait';
 
-/**
- * The park train.
- *
- * A little engine and three open carriages going round and round the edge of
- * the park all day, calling at two stations. Children get on by themselves.
- *
- * **You** get on and off by pressing a chip, and only by pressing a chip
- * (GAME_DESIGN.md's SELECTION RULE, 28 July 2026). Standing on a platform used
- * to board you outright and any attempt to walk used to put you off again,
- * which is exactly the "doing things by mistake" the family had had enough of:
- * a child crossing a platform found herself on a train, and a child looking
- * round from her seat found herself back on the platform. Now the station
- * offers **"Get on"** while the train is standing there, and **"Get off"**
- * while she is aboard and it is stopped, and nothing at all in between.
- *
- * ### Riding is a seat-lock, not a moving floor
- *
- * The carriages are solid bodies in the physics world (`movingSolid`, posed
- * from each drawn carriage every frame), so standing on a stopped train is
- * solid ground and nobody falls through the floor.
- *
- * But a train doing 4 m/s round a 3-metre-radius bend would throw a standing
- * child off the back on every corner. So boarding hands the character to the
- * ride the same way the slide does: `beginRide`, a `setRidePose` every frame,
- * `endRide` when you get off. Input, collision and gravity all stop applying,
- * the camera follows as normal, and the ride cannot drop you.
- *
- * The children are carried the other way round, because a driver has no
- * business owning a position: `ParkTrain` writes a rider's x and z before
- * `NpcSystem` runs, and the seat supplies the y.
- *
- * Their own movement code then stands down for the frame — `setCarriedPose`,
- * the crowd's counterpart to `Player.setRidePose`. It used to *run* instead,
- * on the theory that a passenger asks for nothing and so would go nowhere.
- * That theory was wrong twice over: a seat sits on the track, inside the rail
- * fence, so collision resolution pushed every rider off the train; and the
- * resolved-position velocity rewrite then read both that push and this class's
- * own write as speed the child had asked for, which ran away. See
- * `NpcCharacter.setCarriedPose` for the numbers.
- */
-
-/** Metres per second on the open stretches. About a brisk walking pace. */
-const CRUISE_SPEED = 4.0;
-
-const ACCELERATION = 1.7;
-const BRAKING = 2.4;
-
-/** Seconds spent at each station with the doors open. */
-export const DWELL_SECONDS = 8;
+export { DWELL_SECONDS, TRAIN_KEEPS_BACK, TRAIN_STOPS_SHORT } from './Train';
 
 /**
- * **How far short of anyone on the line the train's nose stands**, metres —
- * from its buffer beam to the edge of her body. Jim, 19 Oct 2026: *"jumping
- * onto the train tracks sounds ok so long as the train stops if there's
- * someone on the tracks."* See {@link ParkTrain.keepClearOf}.
- */
-export const TRAIN_STOPS_SHORT = 1.5;
-/** How far down the line the train looks for someone on it, metres: well past its stopping distance at cruise. */
-const LOOK_AHEAD = 24;
-/**
- * The hardest it ever brakes, metres per second per second: only for someone
- * who came onto the line closer than it could stop smoothly — still a stop
- * short of her, never a bump.
- */
-const HARDEST_BRAKING = 9;
-/**
- * **How close to the line's middle a body may come before it is on the line**,
- * metres, beyond its own radius: the train's swept clearance
- * (`TRACK_CLEARANCE`, which every prop beside the railway keeps), so the train
- * stops for anybody it could touch — and touches nobody, so it can never push
- * her into a fence, a wall or a trap.
+ * The park railway, and the two trains on it.
  *
- * Beside a platform the line runs straight and the train sweeps no wider than
- * its body, so there it is narrower, and asked two ways:
+ * A loop round the edge of the park, calling at two stations, with **two
+ * trains** on it (Jim, 19 Dec 2026: *"make it so there are two trains on the
+ * train track, starting opposite from each other. Make the trains different
+ * colours and one of them should be blue and yellow"*): the red engine with
+ * lemon, mint and lilac carriages, and a blue-and-yellow one, starting half
+ * the loop apart and going the same way. Each is a {@link Train}; this owns the
+ * line they share — the track, the stations, the bridges, the fence — and the
+ * question of who is standing on it, which both trains stop for.
  *
- * - **ahead of the train**, a body is in its way once it reaches the engine's
- *   widest — the cab's eaves ({@link platformAhead}) — and a hand: she may
- *   wait on the platform, but not with her toes over the edge;
- * - **beside it, standing**, only a body over it — its middle inside where
- *   the carriages' sides pass ({@link PLATFORM_BESIDE}), which is a body up on
- *   a carriage: a train pulling away slides past anybody touching its side,
- *   or leaning on it, and pushes nobody, so a child against a carriage, or one
- *   of the crowd idling at the platform's edge, does not hold it there.
+ * **They never meet.** Each stops at every station and for anybody on the
+ * line, so the gap between them changes; a train whose nose comes within
+ * `TRAIN_KEEPS_BACK` of the back of the one ahead holds back, or waits at its
+ * station, until it has drawn away ({@link gapAhead}).
+ *
+ * **You** get on by standing on a platform when a train comes in
+ * (`platformWait`) — whichever train it is — and off by the "Get off" chip,
+ * a hop, or ending the ride.
  */
-const ON_THE_LINE = TRACK_CLEARANCE;
-/** Ahead of the train beside a platform, a hand beyond the engine's widest (the cab's eaves): see {@link ParkTrain.platformAhead}. */
-const PLATFORM_HAND = 0.08;
+
+/** Shared empty list: "nothing you can do with this train from here, just now". */
+const NO_ACTIONS: readonly ZoneAction[] = [];
 /**
  * **How far over the train's highest top a body's feet may be and still be on
  * the line**, metres: a body standing on its funnel's rim is on it, one on a
@@ -133,12 +57,6 @@ const PLATFORM_HAND = 0.08;
  * `RIDER_HEADROOM`, 0.4 m, and more).
  */
 const ON_TOP_SLACK = 0.05;
-/** Beside a standing train at a platform: a body's middle inside the carriages' sides — up on one. */
-const PLATFORM_BESIDE = CARRIAGE_BODY_HALF_WIDTH;
-/** How long the line must stay clear before the train toots for the next person on it. */
-const TOOT_REARM_SECONDS = 3;
-/** How often the driver toots again while somebody stays on the line: he keeps asking, and waits. */
-const TOOT_AGAIN_SECONDS = 4;
 
 /** Something the train must not run into — her, or something following her — at its feet, with its body's radius. */
 export interface OnTheLine {
@@ -148,80 +66,18 @@ export interface OnTheLine {
   readonly radius: number;
 }
 
-/** Carriages, and therefore seats: two on each. */
-const CARRIAGE_COUNT = 3;
-
-/** Seat 0 is always kept for the player; children take the rest. */
-const PLAYER_SEAT = 0;
-/**
- * **Her companion's seat** — the bench right behind hers, in the next
- * carriage, facing her back (Jim, 19 Oct 2026: *"one rides on the seat
- * alongside the player"*). Not the bench facing her in her own carriage: she
- * rides in first person, and a pet as tall as she is sitting there would fill
- * her whole view of the line ahead — the family's own rule for the ferris
- * gondola, *"the pet should sit on a chair that is lower than the player's so
- * it is easier to see above their head"*. Her own bench has no room beside her:
- * she fills it. Kept for her companion like {@link PLAYER_SEAT} is for her, and
- * it costs the children nothing — four of them still ride
- * ({@link MAX_NPC_RIDERS}).
- */
-const COMPANION_SEAT = 2;
-const MAX_NPC_RIDERS = 4;
-
-/** How long after boarding before a movement key means "let me off". */
-const BOARDING_GRACE = 1.2;
-
-/** Metres of travel between chuffs. */
-const CHUFF_INTERVAL = 1.5;
-
-/** Beyond this the train cannot be heard at all. */
-const AUDIBLE_RANGE = 42;
-
-/** Shared empty list: "nothing you can do with this train from here, just now". */
-const NO_ACTIONS: readonly ZoneAction[] = [];
-
-interface Seat {
-  /** Which car, and which of its seats. */
-  readonly car: number;
-  readonly index: number;
-  taken: 'player' | 'npc' | null;
-}
-
-const _planForward = /* @__PURE__ */ new Vector3();
-const _upOnScratch = /* @__PURE__ */ new Vector3();
-/** A half turn about the carriage's own up: a bench facing back down it. */
-// flat-ok: the carriage's own up — a local axis, composed onto its leant frame
-const HALF_TURN = /* @__PURE__ */ new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), Math.PI);
-const _funnel = /* @__PURE__ */ new Vector3();
-
-/**
- * **Which way a carriage is pointing, seen from above.**
- *
- * `root.rotation.y` used to answer this, and stopped being able to the moment
- * the carriages began leaning with the railway: three.js decomposes the Euler
- * out of `tilt * yaw`, so all three components carry a share of both and the
- * `.y` is neither the lean nor the heading. Three separate places read it — the
- * rider's facing, the funnel's smoke, and the "is the player under this
- * carriage's roof" test — and all three would have been quietly wrong by the
- * lean.
- *
- * Taking the object's own forward axis and flattening it into the ground plane
- * is true whatever the carriage is doing, because it asks the matrix rather
- * than a cached angle. Models in this park face `+Z` (ASSET_MANIFEST), which is
- * what `getWorldDirection` returns.
- */
-function planYawOf(object: Object3D): number {
-  object.getWorldDirection(_planForward);
-  return Math.atan2(_planForward.x, _planForward.z);
-}
-
-export class ParkTrain implements GameSystem, TrainService {
+export class ParkTrain implements GameSystem, TrainService, Railway {
   readonly name = 'parkTrain';
   readonly group = new Group();
 
   readonly route: TrainRoute;
   readonly stations: Station[] = [];
   readonly stops: TrainStop[] = [];
+  /**
+   * **The trains on the line**: the red one, which starts standing at the
+   * first station, and the blue-and-yellow one, half the loop ahead of it.
+   */
+  readonly trains: readonly Train[];
   /** Which of each stop's places to wait a child of the crowd holds — see {@link claimWait}. */
   private readonly waitsTaken: boolean[][] = [];
   /** The level crossings — exported so `check:park` knows where feet may cross. */
@@ -233,91 +89,61 @@ export class ParkTrain implements GameSystem, TrainService {
   private readonly forgetBridgeLevels: () => void = () => {};
 
   /**
-   * The first-person view from the player's seat (Decision 4 C2), built on
-   * C1's shared {@link RideCamera} — the ferris wheel's family-approved
-   * look-around, adopted rather than rewritten. Created lazily in
-   * {@link attachPlayer} because it attaches pointer listeners, and the
-   * headless park (check:park) has no DOM and no player.
+   * The first-person view from her seat (Decision 4 C2), built on C1's shared
+   * {@link RideCamera}. One view, mounted in whichever train she boards
+   * (`Train.requestBoard`). Created lazily in {@link attachPlayer} because it
+   * attaches pointer listeners, and the headless park has no DOM and no player.
    */
   rideView: RideCamera | null = null;
   /** Game wires this: entered/left first person, wrap it in the iris. */
   onRideChange: ((riding: boolean) => void) | null = null;
-  private seatMount: Group | null = null;
 
   /** 0 by day, 1 at night. Set by `World`, like the fountain's. */
   nightFactor = 0;
 
   private readonly track: Track;
-  private readonly locomotive: Locomotive;
-  private readonly carriages: TrainCar[] = [];
-  private readonly cars: TrainCar[] = [];
-  private readonly puffs = new SmokePuffs();
-  private readonly headlight: PointLight;
-
-  private readonly seats: Seat[] = [];
-  /** The children carried last frame, by seat — see {@link carryPassengers}. */
-  private readonly aboard = new Map<NpcCharacter, number>();
   /**
-   * **Ahead of the train beside a platform, how far off the line's middle a
-   * body is in its way**, metres: the engine's widest as drawn (the cab's
-   * eaves, `trainBodies.ts`) and a hand — she may wait on the platform, but
-   * not with her toes over the edge.
+   * **One headlight for the whole railway**, in the engine nearer her. A real
+   * light costs every lit fragment in the park (`FairyLights`' ration), so a
+   * second train does not get a second one: the one she can see the beam of
+   * carries it.
    */
-  private platformAhead = 0;
-  /** The highest any of its cars stands, car-local metres: a body's feet up to this (and {@link ON_TOP_SLACK}) are on the train. */
-  private trainTop = 0;
+  private readonly headlight: PointLight;
+  /**
+   * Ahead of the train beside a platform, how far off the line's middle a body
+   * is in its way, metres: the engine's widest as drawn (the cab's eaves,
+   * `trainBodies.ts`) and a hand.
+   */
+  readonly platformAhead: number;
+  /** The highest any car stands, car-local metres: a body's feet up to this (and {@link ON_TOP_SLACK}) are on a train. */
+  private readonly trainTop: number;
   private readonly physics: Physics;
 
-  /** Distance of the *locomotive's centre* along the route. */
-  private distance = 0;
-  private speed = 0;
-  /** Everyone the train stops for: asked every frame ({@link keepClearOf}). */
+  /** Everyone the trains stop for: asked every frame ({@link keepClearOf}). */
   private readonly clearOf: (() => Iterable<OnTheLine>)[] = [];
   /** Her line — see {@link attachParade}. */
   private parade: { standing(): Iterable<Readonly<Vector3>> } | null = null;
-  /** Whether it has tooted for whoever is on the line now, how long since, and how long the line has been clear. */
-  private tooted = false;
-  private sinceToot = 0;
-  private clearFor = Infinity;
-  private dwellRemaining = 0;
-  private stoppedStop: number | null = null;
-  private nextStop = 0;
-
-  private chuffCarry = 0;
-  private wheelSpin = 0;
-
-  private playerRiding = false;
-  private playerBoardedAt = 0;
+  /** Allocated once each: an action list is immutable and is rebuilt every frame otherwise. */
+  private readonly getOffActions: (readonly ZoneAction[])[] = [];
   /** This frame's game clock, kept so {@link requestBoard} can stamp a boarding from outside the frame. */
   private boardedAtElapsed = 0;
-  /** Allocated once each: an action list is immutable and is rebuilt every frame otherwise. */
-  private getOffAction: readonly ZoneAction[] | null = null;
   /**
    * Boarding by standing on a platform (Jim, 17 Dec 2026: *"just entering the
    * platform should be enough"*, *"no explicit ride button"*). Given by
    * `World`, which owns the camera and the labels; `null` until then.
    */
   platformWait: PlatformWait | null = null;
-  /** What this train answers {@link platformWait} each frame. */
+  /** What the railway answers {@link platformWait} each frame. */
   private readonly platformRide: PlatformWaitRide = {
     onPlatform: (player) => this.stations.some((station) => standsOn(station, player)),
     tryBoard: () => this.requestBoard(),
   };
-  /** Set on alighting; cleared when the train pulls out, so you get a moment. */
-  private boardingLocked = false;
 
-  /** How far behind the locomotive's centre each car rides. */
-  private readonly carOffsets: number[] = [];
-
-  private readonly stopOffset: number;
   private player: Player | null = null;
   private readonly point = new Vector3();
   private readonly tangent = new Vector3();
   /** Where she stands, for {@link lookout}. */
   private readonly standing = new Vector3();
-  /** A car's up, for {@link heightOnCar}. */
-  private readonly carUp = new Vector3();
-  private readonly seatWorld = new Vector3();
 
   constructor(
     physics: Physics,
@@ -325,6 +151,7 @@ export class ParkTrain implements GameSystem, TrainService {
     hasFellableTreeNear?: (x: number, z: number, radius: number) => boolean,
   ) {
     this.group.name = 'park-train';
+    this.physics = physics;
 
     this.route = TRAIN_PLAN.route;
     this.track = buildTrack(this.route);
@@ -339,17 +166,10 @@ export class ParkTrain implements GameSystem, TrainService {
     );
 
     // --- the stations ----------------------------------------------------
-    // Planned in `train/plan.ts` — position, name, everything — before any
-    // scene object existed, so the path graph could take them as nodes. Here
-    // they are only *built* — and built **before** the bridges, not after:
-    // a station's canopy posts are solid as drawn, and the bridge footprint
-    // search below asks the physics world for exactly this kind of thing. Built the other way round, a bridge's own (issues #317, #319)
-    // backtracking search — free, for the first time, to slide a deck
-    // sideways along the crossing — could slide one into a canopy post that
-    // exists in the finished game but did not yet exist in `collision` when
-    // the search ran (found live testing this very search, seed 2: a deck
-    // edge cleared everything the search could see and still landed 0.78 m
-    // from a post the search never got to ask about).
+    // Planned in `train/plan.ts`; only *built* here — and built **before** the
+    // bridges, not after: a station's canopy posts are solid as drawn, and the
+    // bridge footprint search below asks the physics world for exactly this
+    // kind of thing (issues #317, #319).
     for (const planned of TRAIN_PLAN.stations) {
       const station = new Station(
         {
@@ -376,15 +196,9 @@ export class ParkTrain implements GameSystem, TrainService {
     }
 
     // A bridge at every crossing (issue #116, Decision 8) — built before the
-    // fence, which needs to know where every deck stands so it can seam
-    // around it rather than gap for it. See `bridges.ts`'s header.
-    //
-    // `collision` is handed in here as `real` (issues #317, #319) — by this
-    // point in `World`'s own build order, almost everything solid in the
-    // park already exists, so the footprint search backtracks against what
-    // is actually there rather than a couple of hand-picked obstacle
-    // classes. `clearTreesNear` is the same last-resort lever
-    // `coaster/pylons.ts` already uses for its own placement search.
+    // fence, which needs to know where every deck stands. `collision` is handed
+    // in as `real` (issues #317, #319), so the footprint search backtracks
+    // against what is actually there.
     const built = buildBridges(this.route, this.crossings, {
       physics,
       railCorridorDistance: distanceToRailCorridor,
@@ -394,61 +208,15 @@ export class ParkTrain implements GameSystem, TrainService {
     this.bridges = built.bridges;
     this.forgetBridgeLevels = built.forgetLevels;
     this.group.add(built.group);
-    // **Each bridge is its drawn model, as a mesh**: the deck and ramps she
-    // walks, the parapets beside her, the masonry round the tunnel and the
-    // tunnel itself open, all in the one bent model's own triangles. (Not its
-    // far level, which is only ever drawn instead of it.) The line runs on
-    // under it, for her as for the train.
+    // **Each bridge is its drawn model, as a mesh** — deck, ramps, parapets,
+    // masonry and the tunnel open. The line runs on under it.
     for (const shell of built.shells) physics.solid(shell, 'mesh', 'railway bridge');
-    // **The track's stone bed is solid as drawn**: it stands a hand's height
-    // off the ground, so she steps up onto it if she hops the fence and walks
-    // the line. Its own triangles, a mesh a section of track, after the
-    // bridges, so their footprints were never asked about it. The rails and
-    // sleepers are not solids: she stands on the stones between them, as a
-    // real child would.
+    // **The track's stone bed is solid as drawn**: a hand's height off the
+    // ground, so she steps up onto it if she hops the fence and walks the line.
     for (const bed of this.track.beds) physics.solid(bed, 'mesh', 'railway ballast');
 
-    // --- the train itself ----------------------------------------------------
-    this.locomotive = createLocomotive();
-    this.cars.push(this.locomotive);
-    this.group.add(this.locomotive.root);
-
-    for (let i = 0; i < CARRIAGE_COUNT; i += 1) {
-      const carriage = createCarriage(
-        CARRIAGE_COLOURS[i % CARRIAGE_COLOURS.length] ?? PALETTE.markerLemon,
-        i,
-      );
-      this.carriages.push(carriage);
-      this.cars.push(carriage);
-      this.group.add(carriage.root);
-
-      for (let seat = 0; seat < carriage.seats.length; seat += 1) {
-        this.seats.push({ car: i, index: seat, taken: null });
-      }
-    }
-
-    this.headlight = new PointLight(PALETTE.fairyWarm, 0, 16, 1.7);
-    this.headlight.name = 'train-headlight';
-    this.locomotive.root.add(this.headlight);
-    this.headlight.position.set(0, CAR_FLOOR_Y + 0.35, LOCO_LENGTH / 2 + 0.3);
-
-    this.group.add(this.puffs.group);
-
-    // The train pulls up with its *carriages* alongside the platform, not its
-    // engine — the whole point of standing on a platform is that a door arrives
-    // in front of you.
-    const carriageBlock = CARRIAGE_COUNT * CARRIAGE_LENGTH + (CARRIAGE_COUNT - 1) * CAR_GAP;
-    this.stopOffset = LOCO_LENGTH / 2 + CAR_GAP + carriageBlock / 2;
-
-    this.carOffsets.push(0);
-    for (let i = 0; i < CARRIAGE_COUNT; i += 1) {
-      this.carOffsets.push(
-        LOCO_LENGTH / 2 + CAR_GAP + CARRIAGE_LENGTH / 2 + i * (CARRIAGE_LENGTH + CAR_GAP),
-      );
-    }
-
     // --- the fence (Decision 4 §6: keeping feet off the track) -------------
-    // Built last of all the trackside furniture, so it can seam around every
+    // Built last of all the trackside furniture, and before the trains are solid (as it always was), so it can seam around every
     // bridge and gap for every platform.
     this.group.add(
       buildRailFence(
@@ -459,53 +227,65 @@ export class ParkTrain implements GameSystem, TrainService {
       ),
     );
 
-    // Start standing at the first station, so the first thing a child sees is a
-    // train waiting for them rather than one disappearing round a corner.
+    // --- the trains ------------------------------------------------------
+    // The red one starts standing at the first station, so the first thing a
+    // child sees is a train waiting for them; the blue-and-yellow one half the
+    // loop ahead of it, running, the same way round.
     const first = this.stations[0];
-    this.distance = this.route.wrap((first?.distance ?? 0) + this.stopOffset);
-    this.dwellRemaining = DWELL_SECONDS;
-    this.stoppedStop = 0;
-    this.nextStop = 1 % this.stations.length;
-
-    // **Solid, as drawn** (Jim, 19 Oct 2026: *"also solid trains"*): every
-    // car as drawn, posed by its own matrix at every step — leant, turned and
-    // lifted exactly as its meshes are, because it is them. She bumps its
-    // sides and ends, never walks through it, and may jump up onto it while
-    // it stands. It never pushes anybody: it stands while anybody is beside
-    // it or up on it (`wayAhead`). A child riding is solid by its own body,
-    // carried in its seat.
-    this.physics = physics;
-    for (const car of this.cars) {
-      const pieces = carPieces(car.root);
-      physics.movingSolid(car.root, 'mesh', car === this.locomotive ? 'train engine' : 'train carriage');
-      this.trainTop = Math.max(this.trainTop, highestTop(pieces));
-      if (car === this.locomotive) this.platformAhead = widestHalf(pieces) + PLATFORM_HAND;
+    const red = new Train(this, physics, RED_LIVERY, (first?.distance ?? 0) + STOP_OFFSET, first ? 0 : null);
+    const blue = new Train(this, physics, BLUE_YELLOW_LIVERY, red.distance + this.route.length / 2, null);
+    this.trains = [red, blue];
+    for (const train of this.trains) {
+      for (const car of train.cars) this.group.add(car.root);
+      this.group.add(train.group);
     }
+    this.trainTop = Math.max(...this.trains.map((train) => train.top));
+    this.platformAhead = Math.max(...this.trains.map((train) => train.widest)) + PLATFORM_HAND;
 
-    this.placeCars();
+    this.headlight = new PointLight(PALETTE.fairyWarm, 0, 16, 1.7);
+    this.headlight.name = 'train-headlight';
+    this.headlight.position.set(0, CAR_FLOOR_Y + 0.35, LOCO_LENGTH / 2 + 0.3);
+    red.carryHeadlight(this.headlight);
+
     setTrainService(this);
   }
 
+  /** Her, once given — what a {@link Train} asks of its railway. */
+  get rider(): Player | null {
+    return this.player;
+  }
+
   /**
-   * **The train stops for her** (Jim, 19 Oct 2026: *"jumping onto the train
+   * **How far `train`'s nose is behind the back of the nearest other train
+   * ahead of it on the loop**, metres, or `Infinity` with no other train. The
+   * one answer both trains keep their distance by (`Train.drive`).
+   */
+  gapAhead(train: Train): number {
+    const nose = train.noseDistance();
+    let gap = Infinity;
+    for (const other of this.trains) {
+      if (other === train) continue;
+      gap = Math.min(gap, this.route.forwardGap(nose, other.tailDistance()));
+    }
+    return gap;
+  }
+
+  /**
+   * **The trains stop for her** (Jim, 19 Oct 2026: *"jumping onto the train
    * tracks sounds ok so long as the train stops if there's someone on the
    * tracks"*). `bodies` is asked every frame for everyone who may be on the
-   * line — her, and whatever follows her, a pet in her parade — and when any
-   * of them is on the line ahead, within its stopping distance, the train
-   * brakes smoothly to stand {@link TRAIN_STOPS_SHORT} short of them, toots,
-   * waits, and moves on once the line is clear. At a station as anywhere on
-   * the loop: a train due to leave waits too. One owner — {@link wayAhead} —
-   * and nothing else in the game decides it.
+   * line, and when any of them is on the line ahead of a train, within its
+   * stopping distance, that train brakes smoothly to stand `TRAIN_STOPS_SHORT`
+   * short of them, toots, waits, and moves on once the line is clear. One
+   * owner — `Train.wayAhead` — and nothing else in the game decides it.
    */
   keepClearOf(bodies: () => Iterable<OnTheLine>): void {
     this.clearOf.push(bodies);
   }
 
   /**
-   * **Her line, for the train to look out for** — given by `World.attachParade`,
-   * the one place her parade is introduced to the park. She herself comes with
-   * {@link attachPlayer}. Each stands where it stands; one riding with her —
-   * she in her seat, her companion in its — is aboard, and the train never
+   * **Her line, for the trains to look out for** — given by
+   * `World.attachParade`. One riding with her is aboard, and a train never
    * waits for anybody aboard it.
    */
   attachParade(parade: { standing(): Iterable<Readonly<Vector3>> }): void {
@@ -513,12 +293,10 @@ export class ParkTrain implements GameSystem, TrainService {
   }
 
   /**
-   * **Is a body standing here on the line?** — the train's own answer, the
-   * one {@link wayAhead} asks of everybody it looks out for: within reach of
-   * the line's middle (its swept clearance, or a hand off the carriages' sides
-   * on a platform — see {@link ON_THE_LINE}), down on the track bed or up on
-   * the train, never on a bridge's deck over it. Asked from outside too: her
-   * line, coming back out of her backpack, forms up off it (`Parade`).
+   * **Is a body standing here on the line?** — within reach of the line's
+   * middle, down on the track bed or up on a train, never on a bridge's deck
+   * over it. Asked from outside too: her line, coming back out of her
+   * backpack, forms up off it (`Parade`).
    */
   onTheLine(x: number, y: number, z: number, radius: number): boolean {
     return this.lineAt(x, y, z, radius) !== null;
@@ -527,19 +305,13 @@ export class ParkTrain implements GameSystem, TrainService {
   /**
    * **Is a body down on the track itself** — on the line, and not on a
    * platform beside it: a child of the crowd pushed off a platform's edge, who
-   * must be got off it (`NpcSystem.offTheLine`). One waiting on the platform,
-   * however near its edge, is where she should be.
+   * must be got off it (`NpcSystem.offTheLine`).
    */
   downOnTheLine(x: number, y: number, z: number, radius: number): boolean {
     const near = this.nearLine(x, y, z);
     return near !== null && !near.onPlatform && near.lateral <= ON_THE_LINE + radius;
   }
 
-  /**
-   * Where along the route a body near the line is, metres, how far from its
-   * middle, and whether it stands on a platform — `null` for one that is not
-   * on the line by the widest reach ({@link ON_THE_LINE}).
-   */
   private lineAt(x: number, y: number, z: number, radius: number): number | null {
     const near = this.nearLine(x, y, z);
     if (!near) return null;
@@ -549,34 +321,21 @@ export class ParkTrain implements GameSystem, TrainService {
   private readonly nearScratch = { at: 0, lateral: 0, onPlatform: false };
 
   /**
-   * {@link lineAt}'s measure, before any reach is applied: `null` only above or below the line's level.
+   * Where along the route a body near the line is, metres, how far from its
+   * middle, and whether it stands on a platform — `null` only above or below
+   * the line's level.
    *
-   * **Measured in the frame the train stands in, never in world `y`.** The
-   * railway lies on the planet and its cars lean with it (`placeCars`), so
-   * where along the line a body is and how far off it are asked down the
-   * planet's radius through the body — down its up, to the rails' level —
-   * and how high it is, up on a car, in that car's own frame: the frame its
-   * tops ({@link trainTop}) are measured in. A car leans with the planet but
-   * does not pitch with the gradient, so the rails under her feet are not its
-   * floor's level either. Off the train, it is her height over the rails down
-   * her up.
-   *
-   * Asked in world `y` and `x`/`z`, a child standing on the engine's cab roof
-   * 42 m out, where up leans 11°, read 2.449 m over the rails against the
-   * roof's 2.38: off the line, and the train crept 0.65 m on under her as she
-   * jumped there (check:solids-line, #895, seed 5). Down her up to the rails
-   * the same feet were 2.412 m over them — the car not pitched with the
-   * gradient, the cab still 3 cm short of her; in the cab's own frame they
-   * are 2.380, its roof exactly.
+   * **Measured in the frame a train stands in, never in world `y`.** The
+   * railway lies on the planet and its cars lean with it, so where along the
+   * line a body is and how far off it are asked down the planet's radius
+   * through the body, and how high it is, up on a car, in that car's own frame
+   * (check:solids-line, #895, seed 5).
    */
-  private nearLine(x: number, y: number, z: number): { at: number; lateral: number; onPlatform: boolean } | null {
-    // How far she is from the planet's middle; her foot at the rails' level
-    // is that radius scaled down to theirs, along the same line.
+  nearLine(x: number, y: number, z: number): { at: number; lateral: number; onPlatform: boolean } | null {
     const cy = y + GROUND_SPHERE_RADIUS;
     const reach = Math.hypot(x, cy, z);
     // Where along the line she is, to the centimetre: the route's nearest
-    // sample, then onto the line itself along its tangent there — the samples
-    // alone put a pet 0.13 m nearer than it stood.
+    // sample, then onto the line itself along its tangent there.
     let at = this.route.distanceNear(x, z);
     let scale = 1;
     for (let k = 0; k < 3; k += 1) {
@@ -587,10 +346,8 @@ export class ParkTrain implements GameSystem, TrainService {
     }
     this.route.pointAt(at, this.point);
     const rails = planetRadiusAt(this.point.x, this.point.y, this.point.z);
-    // Feet anywhere from the track bed up to the train's highest top — on
-    // the line, beside it, or up on the train — and never a bridge's deck.
-    // Asked of where a body *stands* (`lookout` gives her standing point):
-    // a jump on its roof is still her on its roof.
+    // Feet anywhere from the track bed up to a train's highest top — on the
+    // line, beside it, or up on a train — and never a bridge's deck.
     const over = this.heightOnCar(at, x, y, z) ?? reach - rails;
     if (over > this.trainTop + ON_TOP_SLACK || over < -1.5) return null;
     scale = rails / reach;
@@ -602,32 +359,20 @@ export class ParkTrain implements GameSystem, TrainService {
     return near;
   }
 
-  /**
-   * **How high `(x, y, z)` is in the frame of the car that spans `at`** along
-   * the line — over its datum (the sleepers at its middle), along its own up:
-   * where its tops ({@link trainTop}) are measured. `null` where no car spans
-   * `at` (ahead of the train, behind it, between two cars).
-   */
+  /** How high `(x, y, z)` is in the frame of whichever train's car spans `at` — `null` where none does. */
   private heightOnCar(at: number, x: number, y: number, z: number): number | null {
-    for (let i = 0; i < this.cars.length; i += 1) {
-      const car = this.cars[i]!;
-      const half = (car === this.locomotive ? LOCO_LENGTH : CARRIAGE_LENGTH) / 2;
-      let along = this.route.wrap(at - (this.distance - (this.carOffsets[i] ?? 0)));
-      if (along > this.route.length / 2) along -= this.route.length;
-      if (Math.abs(along) > half) continue;
-      const root = car.root;
-      const up = this.carUp.set(0, 1, 0).applyQuaternion(root.quaternion); // flat-ok: the car's own +Y, turned onto its pose
-      return (x - root.position.x) * up.x + (y - root.position.y) * up.y + (z - root.position.z) * up.z;
+    for (const train of this.trains) {
+      const over = train.heightOnCar(at, x, y, z);
+      if (over !== null) return over;
     }
     return null;
   }
 
-  /** Everybody the train looks out for: her, her line, and whoever else {@link keepClearOf} was given. */
-  private *lookout(): Iterable<OnTheLine> {
+  /** Everybody the trains look out for: her, her line, and whoever else {@link keepClearOf} was given. */
+  *lookout(): Iterable<OnTheLine> {
     const player = this.player;
     // Where she stands, not where she is drawn: mid-jump on its roof she is
-    // on its roof (`Player.feetSurfaceAt` — all three of its coordinates,
-    // never her drawn x and z with its height).
+    // on its roof (`Player.feetSurfaceAt`).
     if (player && !player.riding) {
       const stands = player.feetSurfaceAt(this.standing);
       yield { x: stands.x, y: stands.y, z: stands.z, radius: PLAYER_RADIUS };
@@ -636,65 +381,10 @@ export class ParkTrain implements GameSystem, TrainService {
     for (const source of this.clearOf) yield* source();
   }
 
-  /** Where the train's nose is along the route, metres — its buffer beam. */
-  noseDistance(): number {
-    return this.route.wrap(this.distance + LOCO_LENGTH / 2);
-  }
-
-  /** How fast it is going, metres a second. */
-  get runningSpeed(): number {
-    return this.speed;
-  }
-
   /**
-   * **How far the nose may still run before it must stand, metres** —
-   * `Infinity` while the line ahead is clear: to {@link TRAIN_STOPS_SHORT}
-   * short of the nearest body on the line within {@link LOOK_AHEAD}, or 0 for
-   * one already alongside the train, between its nose and its tail — on the
-   * track beside a carriage, pressed against its side, or standing up on it.
-   * Then it does not move at all: it never pushes anybody anywhere.
-   *
-   * On the line is {@link onTheLine}'s answer. Anybody riding is aboard, not
-   * on it — she in her seat, her companion in its own, the children in theirs
-   * — and is never in {@link lookout} at all.
-   */
-  private wayAhead(): number {
-    const nose = this.noseDistance();
-    const last = this.carOffsets[this.carOffsets.length - 1] ?? 0;
-    const length = LOCO_LENGTH / 2 + last + CARRIAGE_LENGTH / 2;
-    const loco = this.locomotive.root.position;
-    let way = Infinity;
-    for (const body of this.lookout()) {
-      // Nowhere near the train at all: not worth finding on the route.
-      if (Math.hypot(body.x - loco.x, body.z - loco.z) > LOOK_AHEAD + length + body.radius) continue;
-      const near = this.nearLine(body.x, body.y, body.z);
-      if (!near) continue;
-      const at = near.at;
-      const beside = this.route.forwardGap(this.route.wrap(nose - length), at) <= length + body.radius;
-      const reach = near.onPlatform ? (beside ? PLATFORM_BESIDE : this.platformAhead + body.radius) : ON_THE_LINE + body.radius;
-      if (near.lateral > reach) continue;
-      const ahead = this.route.forwardGap(nose, at);
-      if (beside) return 0;
-      if (ahead > LOOK_AHEAD + body.radius + TRAIN_STOPS_SHORT) continue;
-      way = Math.min(way, Math.max(0, ahead - body.radius - TRAIN_STOPS_SHORT));
-    }
-    return way;
-  }
-
-  /** The fastest the train may go with `way` metres left before it must stand: a smooth stop, or the hardest it brakes for one it saw late. */
-  private speedFor(way: number, dt: number): number {
-    if (way <= 0.01) return 0;
-    const smooth = Math.sqrt(2 * BRAKING * way);
-    if (this.speed <= smooth) return smooth;
-    const braking = Math.min(HARDEST_BRAKING, (this.speed * this.speed) / (2 * way));
-    return Math.max(0, this.speed - braking * dt);
-  }
-
-  /**
-   * One zone per platform, each offering whatever the train can do for you
-   * *right now* — which is the whole reason {@link InteractZone.actions} is a
-   * function. Only ever "Get off", while she rides and it stands at a
-   * platform: getting on is standing on the platform ({@link platformWait}).
+   * One zone per platform, each offering whatever a train can do for you
+   * *right now*. Only ever "Get off", while she rides and her train stands at
+   * that platform: getting on is standing on the platform ({@link platformWait}).
    */
   interactZones(): InteractZone[] {
     return this.stations.map((station, index) => ({
@@ -703,11 +393,7 @@ export class ParkTrain implements GameSystem, TrainService {
     }));
   }
 
-  /**
-   * The platforms' tap areas, for the flower scatter to keep its blooms out
-   * of (the tap-spacing rule, `world/tapSpacing.ts`) — the stations only
-   * exist once the loop is solved, which is after the meadow is planted.
-   */
+  /** The platforms' tap areas, for the flower scatter to keep its blooms out of. */
   stationTapAreas(): readonly { x: number; z: number; pickRadius: number }[] {
     return this.stations.map((station) => {
       const zone = station.interactZone();
@@ -717,115 +403,48 @@ export class ParkTrain implements GameSystem, TrainService {
 
   /** "Get off" or nothing, for the platform at `index`. Nothing to press to get on (Jim, 17 Dec 2026). */
   private stationActions(index: number): readonly ZoneAction[] {
-    // Only ever the platform she is actually standing at: the train cannot be
-    // in two places, and neither can she.
-    if (this.stoppedStop !== index) return NO_ACTIONS;
-
-    if (!this.playerRiding) return NO_ACTIONS;
-    return this.getOffAction ?? (this.getOffAction = [
-      { id: PRIMARY_ACTION, label: 'Get off', glyph: '👋', run: () => this.requestAlight() },
-    ]);
+    for (let t = 0; t < this.trains.length; t += 1) {
+      const train = this.trains[t]!;
+      if (!train.canAlightAt(index)) continue;
+      return this.getOffActions[t] ?? (this.getOffActions[t] = [
+        { id: PRIMARY_ACTION, label: 'Get off', glyph: '👋', run: () => train.requestAlight() },
+      ]);
+    }
+    return NO_ACTIONS;
   }
 
   /**
    * "Get on, please" — asked every frame she waits on a platform
-   * ({@link platformWait}), and true once she is aboard. Every gate is checked
-   * here: the train is standing at the platform she is on, her seat is free,
-   * and she has not just got off it (`boardingLocked`, until it pulls out).
+   * ({@link platformWait}), and true once she is aboard: whichever train is
+   * standing at the platform she is on.
    */
   requestBoard(): boolean {
     const player = this.player;
-    const seat = this.seats[PLAYER_SEAT];
-    if (!player || !seat) return false;
-    if (this.stoppedStop === null || this.boardingLocked || seat.taken !== null) return false;
-    if (player.riding) return false; // already on a slide, or in the lift
-
-    const station = this.stations[this.stoppedStop];
-    if (!station || !standsOn(station, player)) return false;
-
-    seat.taken = 'player';
-    this.playerRiding = true;
-    this.playerBoardedAt = this.boardedAtElapsed;
-    player.beginRide(this.holder);
-    playStationBell();
-    // Where the phone-tilt look takes "straight ahead" from where she is
-    // actually facing. The sensor permission is asked on the session's first
-    // gesture, not here (`RideCamera.board`). Does nothing on desktop.
-    this.rideView?.board();
-    this.onRideChange?.(true);
-    return true;
+    if (!player) return false;
+    return this.trains.some((train) => train.requestBoard(player, this.boardedAtElapsed, (station) => standsOn(station, player)));
   }
 
-  /**
-   * Whoever rides the train is held by this — and let go by getting off: at the
-   * platform it is standing at, or, mid-journey, at the next one's stand, the
-   * platform she was about to arrive at. Never in the middle of the track.
-   */
-  private readonly holder: RideHolder = {
-    holding: 'the train',
-    letGo: () => {
-      const player = this.player;
-      if (player && this.playerRiding) this.alight(player);
-    },
-    // Her companion, on the bench behind hers ({@link COMPANION_SEAT}).
-    companion: { beside: (seat) => this.companionSeatPose(seat) },
-  };
-
-  /**
-   * Where her companion sits this frame: its feet on the bench top of
-   * {@link COMPANION_SEAT}, facing the way that bench faces, in the carriage's
-   * own frame — so it leans with the railway as the carriage does.
-   */
-  private companionSeatPose(seat: CompanionSeat): boolean {
-    const entry = this.seats[COMPANION_SEAT];
-    const car = entry ? this.carriages[entry.car] : undefined;
-    const local = car && entry ? car.seats[entry.index] : undefined;
-    if (!car || !local) return false;
-    car.root.updateMatrixWorld();
-    this.seatWorld.set(local.x, SEAT_Y, local.z);
-    car.root.localToWorld(this.seatWorld);
-    seat.x = this.seatWorld.x;
-    seat.y = this.seatWorld.y;
-    seat.z = this.seatWorld.z;
-    // The bench's riders face away from its backrest — towards the carriage's
-    // middle — which for this one is the way the train goes.
-    const backwards = local.z > 0;
-    seat.facing = planYawOf(car.root) + (backwards ? Math.PI : 0);
-    seat.turn.copy(car.root.quaternion);
-    if (backwards) seat.turn.multiply(HALF_TURN);
-    return true;
+  /** The train she is on, or `null`. */
+  get ridden(): Train | null {
+    return this.trains.find((train) => train.isRiding) ?? null;
   }
 
-  /** True while she is aboard. */
+  /** True while she is aboard either train. */
   get isRiding(): boolean {
-    return this.playerRiding;
+    return this.ridden !== null;
   }
 
   /**
    * "Let me off", any time: Escape, Start, B, Backspace or the touch screen's
-   * End ride button, read as one press by `Game.tick`. Jim, 17 Dec 2026: *"the
-   * same for the train (train goes instantly to the next station)"*. Between
-   * platforms the train is in at the next one at once ({@link
-   * arriveAtNextStop}); standing at one, it stays. She gets off there, onto
-   * the platform — and is not waiting for it again: she rode onto it, she did
-   * not walk on ({@link PlatformWait}), and boarding is locked until it pulls
-   * out besides.
+   * End ride button, read as one press by `Game.tick` (`Train.endRide`).
    */
   endRide(): void {
-    const player = this.player;
-    if (!player || !this.playerRiding) return;
-    if (this.stoppedStop === null) {
-      this.arriveAtNextStop();
-      this.placeCars();
-    }
-    this.alight(player);
+    this.ridden?.endRide();
   }
 
-  /** "Get off, please." Ignored while the train is moving — there is nowhere to step. */
+  /** "Get off, please." Ignored while her train is moving. */
   requestAlight(): void {
-    const player = this.player;
-    if (!player || !this.playerRiding || this.stoppedStop === null) return;
-    this.alight(player);
+    this.ridden?.requestAlight();
   }
 
   // --------------------------------------------------------------- the frame
@@ -835,70 +454,22 @@ export class ParkTrain implements GameSystem, TrainService {
     this.boardedAtElapsed = context.elapsed;
     if (dt <= 0) return;
 
-    this.drive(dt);
-    this.placeCars();
+    for (const train of this.trains) {
+      train.drive(dt, context.playerPosition);
+      train.placeCars();
+    }
     this.platformWait?.update(this.platformRide);
-    this.updateRider(context);
+    for (const train of this.trains) train.updateRider(context);
     this.updateEffects(context);
   }
 
   /**
-   * Carries the children who are aboard.
-   *
-   * Called from `World` **before** `NpcSystem.update`, which is the whole trick:
-   * a rider's x and z are set here, their own movement code then runs and finds
-   * it has nowhere to go, and the carriage floor — registered as a moving
-   * platform — answers when it asks how high the ground is.
+   * Carries the children who are aboard either train. Called from `World`
+   * **before** `NpcSystem.update`. A seat number is the train's own seat plus
+   * {@link SEATS_PER_TRAIN} for each train before it.
    */
   carryPassengers(characters: readonly NpcCharacter[]): void {
-    // **Off the train, onto the platform.** A child who gave her seat up last
-    // frame is still standing where it was — inside a carriage, which is
-    // solid — so she is carried one last step, to the platform beside her
-    // seat, and walks off from there.
-    for (const [character, seatNumber] of this.aboard) {
-      const now = (character.driver as Partial<TrainPassenger>).trainSeat;
-      if (now === seatNumber) continue;
-      this.aboard.delete(character);
-      const seat = this.seats[seatNumber];
-      if (!seat) continue;
-      this.seatPosition(seat, 0, character.position.y);
-      // The platform she was at: the nearest to her seat, not the stop the
-      // train is standing at — she may give her seat up on its last frame
-      // there, and be set down on the first frame it is moving again.
-      let station: Station | null = null;
-      let nearest = Infinity;
-      for (const candidate of this.stations) {
-        const gap = Math.hypot(candidate.standX - this.seatWorld.x, candidate.standZ - this.seatWorld.z);
-        if (gap < nearest) {
-          nearest = gap;
-          station = candidate;
-        }
-      }
-      if (!station) continue;
-      this.route.pointAt(station.distance, this.point);
-      character.setCarriedPose(this.seatWorld.x + station.standX - this.point.x, this.seatWorld.z + station.standZ - this.point.z);
-    }
-    for (const character of characters) {
-      const seatNumber = (character.driver as Partial<TrainPassenger>).trainSeat;
-      if (seatNumber === null || seatNumber === undefined) continue;
-      const seat = this.seats[seatNumber];
-      if (!seat || seat.taken !== 'npc') continue;
-      this.aboard.set(character, seatNumber);
-
-      // Feet on the carriage floor — same reference as the player's, since
-      // she now sits too (see `updateRider`). `NpcCharacter.animate` reads
-      // back "was I carried this frame" and folds the ride's own seated pose
-      // onto whoever `setCarriedPose` touches below, so the visual sit and
-      // the clearance this height is measured against (train/clearance.ts)
-      // are the same fact, not two.
-      this.seatPosition(seat, 0, character.position.y);
-      // Hands the child to the ride for this frame — see
-      // `NpcCharacter.setCarriedPose`. Writing x/z here and letting their own
-      // `move()` run anyway is what made riders vibrate: the seat is on the
-      // track, so `collision.resolve` shoved them off the train every frame,
-      // and the resolved-position velocity rewrite banked the shove as speed.
-      character.setCarriedPose(this.seatWorld.x, this.seatWorld.z);
-    }
+    this.trains.forEach((train, t) => train.carryPassengers(characters, t * SEATS_PER_TRAIN));
   }
 
   dispose(): void {
@@ -906,7 +477,7 @@ export class ParkTrain implements GameSystem, TrainService {
     this.platformWait?.dispose();
     this.forgetBridgeLevels();
     this.track.dispose();
-    this.puffs.dispose();
+    for (const train of this.trains) train.dispose();
   }
 
   // ------------------------------------------------------------ TrainService
@@ -925,52 +496,31 @@ export class ParkTrain implements GameSystem, TrainService {
   }
 
   claimSeat(stop: number): number | null {
-    if (this.stoppedStop !== stop) return null;
-
-    let riders = 0;
-    for (const seat of this.seats) if (seat.taken === 'npc') riders += 1;
-    if (riders >= MAX_NPC_RIDERS) return null;
-
-    for (let i = 0; i < this.seats.length; i += 1) {
-      if (i === PLAYER_SEAT || i === COMPANION_SEAT) continue;
-      const seat = this.seats[i];
-      if (seat && seat.taken === null && !this.upOn(seat.car)) {
-        seat.taken = 'npc';
-        return i;
-      }
+    for (let t = 0; t < this.trains.length; t += 1) {
+      const seat = this.trains[t]!.claimSeat(stop);
+      if (seat !== null) return t * SEATS_PER_TRAIN + seat;
     }
     return null;
   }
 
-  /**
-   * **Is she up on this carriage?** — standing in its tub, over its seats. A
-   * child of the crowd never sits down on her. One put in the seat where she
-   * stood once shouldered her off the carriage, over its far side and down
-   * into the slot by the fence (`check:solids` clause 13, seed 2). A rider is
-   * solid to her (its own body, carried in its seat), so a child sat down
-   * where she stands would have her inside a solid, to be put out of it. The child takes another carriage, or
-   * waits for the next train.
-   */
-  private upOn(car: number): boolean {
-    const player = this.player;
-    const carriage = this.carriages[car];
-    if (!player || player.riding || !carriage) return false;
-    carriage.root.updateMatrixWorld();
-    const local = carriage.root.worldToLocal(_upOnScratch.copy(player.position));
-    return Math.abs(local.x) <= CARRIAGE_BODY_HALF_WIDTH + PLAYER_RADIUS && Math.abs(local.z) <= CARRIAGE_LENGTH / 2 + PLAYER_RADIUS && local.y >= CAR_FLOOR_Y;
+  /** The train a seat number is on, and its own seat on it. */
+  private seatOn(seat: number): { train: Train; local: number } | null {
+    const train = this.trains[Math.floor(seat / SEATS_PER_TRAIN)];
+    return train ? { train, local: seat % SEATS_PER_TRAIN } : null;
   }
 
   seatValid(seat: number): boolean {
-    return this.seats[seat]?.taken === 'npc';
+    const on = this.seatOn(seat);
+    return on !== null && on.train.seatValid(on.local);
   }
 
-  stoppedAt(): number | null {
-    return this.stoppedStop;
+  stoppedAt(seat: number): number | null {
+    return this.seatOn(seat)?.train.stoppedAt() ?? null;
   }
 
   leaveSeat(seat: number): void {
-    const entry = this.seats[seat];
-    if (entry && entry.taken === 'npc') entry.taken = null;
+    const on = this.seatOn(seat);
+    on?.train.leaveSeat(on.local);
   }
 
   claimWait(stop: number): number | null {
@@ -1001,8 +551,6 @@ export class ParkTrain implements GameSystem, TrainService {
       const ox = this.point.x + acrossX * side * out;
       const oz = this.point.z + acrossZ * side * out;
       const y = terrainHeight(ox, oz);
-      // Clear ground a child's height up, a whole body inside the park's
-      // edge, and off the line.
       if (
         this.physics.groundClear(ox, oz, radius, KID_HEIGHT) &&
         PARK_BOUNDARY.distanceToEdge(ox, oz) >= radius &&
@@ -1024,290 +572,42 @@ export class ParkTrain implements GameSystem, TrainService {
     return best;
   }
 
-  // ---------------------------------------------------------------- internals
-
-  /** Speed, braking and the wait at each station — and a stop for anyone on the line ahead ({@link keepClearOf}). */
-  private drive(dt: number): void {
-    const way = this.wayAhead();
-    if (Number.isFinite(way)) {
-      this.clearFor = 0;
-    } else {
-      this.clearFor += dt;
-      if (this.clearFor >= TOOT_REARM_SECONDS) this.tooted = false;
-    }
-    this.sinceToot += dt;
-    if (this.dwellRemaining > 0) {
-      this.dwellRemaining -= dt;
-      if (this.dwellRemaining > 0) return;
-      // Doors closing: off it goes, as soon as the line ahead lets it — and
-      // until it actually moves it is still standing at this platform, where
-      // she may get on and off ({@link stoppedStop}, cleared below).
-    }
-
-    const target = this.stations[this.nextStop];
-    if (!target) return;
-
-    const stopDistance = this.route.wrap(target.distance + this.stopOffset);
-    const remaining = this.route.forwardGap(this.distance, stopDistance);
-
-    // v² = 2·a·s, solved for the speed a stop is still reachable from. Below a
-    // metre out, creep in rather than crawling asymptotically towards it.
-    const approach = Math.sqrt(2 * BRAKING * Math.max(0, remaining));
-    const cruising = Math.min(CRUISE_SPEED, this.speed + ACCELERATION * dt);
-    const forTheStation = Math.max(0.35, Math.min(cruising, approach));
-    // Someone on the line ahead: stand short of them, and toot — and toot
-    // again every few seconds for as long as they stay: the driver keeps
-    // asking, and waits.
-    const forTheLine = Number.isFinite(way) ? this.speedFor(way, dt) : Infinity;
-    if (forTheLine < forTheStation && (!this.tooted || this.sinceToot >= TOOT_AGAIN_SECONDS)) {
-      this.tooted = true;
-      this.sinceToot = 0;
-      playTrainWhistle();
-    }
-    this.speed = Math.min(forTheStation, forTheLine);
-    // Standing still — at a platform, still standing at it: she may get on
-    // (by standing there) and "Get off" stays on offer however long it waits.
-    if (this.speed <= 0) return;
-
-    // Moving: if it was standing at a platform, it has left it now.
-    if (this.stoppedStop !== null) {
-      this.stoppedStop = null;
-      this.boardingLocked = false;
-      playTrainWhistle();
-    }
-
-    const step = this.speed * dt;
-    if (step >= remaining) {
-      this.arriveAtNextStop();
-      return;
-    }
-
-    this.distance = this.route.wrap(this.distance + step);
-    this.wheelSpin += step;
-    this.chuffCarry += step;
-  }
-
-  /**
-   * In at the next platform: standing at it, doors open for the dwell, the
-   * bell. The one way the train arrives — rolling in ({@link drive}) or there
-   * at once because she ended the ride ({@link endRide}).
-   */
-  private arriveAtNextStop(): void {
-    const target = this.stations[this.nextStop];
-    if (!target) return;
-    this.distance = this.route.wrap(target.distance + this.stopOffset);
-    this.speed = 0;
-    this.dwellRemaining = DWELL_SECONDS;
-    this.stoppedStop = this.nextStop;
-    this.nextStop = (this.nextStop + 1) % this.stations.length;
-    playStationBell();
-  }
-
-  /** Seats every car on the rails, facing the way it is going. */
-  private placeCars(): void {
-    for (let i = 0; i < this.cars.length; i += 1) {
-      const car = this.cars[i];
-      if (!car) continue;
-
-      const at = this.route.wrap(this.distance - (this.carOffsets[i] ?? 0));
-      this.route.pointAt(at, this.point);
-      this.route.tangentAt(at, this.tangent);
-
-      car.root.position.copy(this.point);
-      // **Lean with the sleepers.** `track.ts:123` stands every sleeper through
-      // `placeOnSphere`, so the drawn railway lies on the sphere; the carriages
-      // were left upright on it. Only the orientation needs the map here — a
-      // train runs *on* the ground, so `pointAt` already returns a point at
-      // `terrainHeight` and `placeOnSphere` would move it by zero.
-      //
-      // Pitch stays 0, which is what it has always been: these cars do not tip
-      // with the gradient today, and giving them that is a separate change with
-      // its own look to judge.
-      rideFrame(this.point, Math.atan2(this.tangent.x, this.tangent.z), 0, car.root.quaternion);
-
-      // Wheels roll off distance travelled, so they never skate.
-      for (const wheel of car.wheels) wheel.rotation.x = this.wheelSpin / 0.2;
-      // Now, so every seat asked of the car this frame is where it is drawn
-      // (`seatPosition`), and the physics poses its solid from the same pose.
-      car.root.updateMatrixWorld();
-    }
-  }
-
-  /** Where a seat is in the world, with `lift` added to the floor height. */
-  private seatPosition(seat: Seat, lift: number, fallbackY: number): void {
-    const car = this.carriages[seat.car];
-    const local = car?.seats[seat.index];
-    if (!car || !local) {
-      this.seatWorld.set(0, fallbackY, 0);
-      return;
-    }
-    // **Ask three.js where the seat is, rather than re-deriving it.**
-    //
-    // This used to hand-roll the carriage's yaw (`local.x * cos + local.z * sin`
-    // …) and add the floor height straight up world `+Y`. Both stopped being
-    // true when the carriages began leaning with the railway: the hand-rolled
-    // rotation is a yaw only, so it cannot express the lean, and `+Y` is not the
-    // carriage floor's up any more. A seat is a fixed point in the carriage, and
-    // `localToWorld` is the transform that already knows where the carriage is —
-    // it is the same "one owner" rule as everywhere else, applied to a matrix
-    // three.js is maintaining for us regardless.
-    car.root.updateMatrixWorld();
-    this.seatWorld.set(local.x, CAR_FLOOR_Y + lift, local.z);
-    car.root.localToWorld(this.seatWorld);
-  }
-
   // ------------------------------------------------------------ the player
 
   /** Given the player once, by `World.attachPlayer`. */
   attachPlayer(player: Player): void {
     this.player = player;
-
-    // The eye rides the player's seat: a mount parented into the carriage at
-    // the seat's local spot, so three.js composes the motion and the view
-    // needs no per-frame transform (the property C1's parity proof rests on).
-    const seat = this.seats[PLAYER_SEAT];
-    const car = seat ? this.carriages[seat.car] : undefined;
-    const local = car?.seats[seat?.index ?? 0];
-    if (car && local) {
-      this.seatMount = new Group();
-      // `SEAT_Y`, plainly. This read `SEAT_Y - CAR_FLOOR_Y + CAR_FLOOR_Y`.
-      this.seatMount.position.set(local.x, SEAT_Y, local.z);
-      car.root.add(this.seatMount);
-      this.rideView = new RideCamera({ startPitch: -0.05 });
-      this.rideView.mountOn(this.seatMount, { x: 0, y: 0.62, z: 0 });
+    // The eye rides her seat: a mount parented into each train's carriage at
+    // the seat's local spot, so three.js composes the motion. One view, moved
+    // into whichever train she boards.
+    this.rideView = new RideCamera({ startPitch: -0.05 });
+    for (const train of this.trains) {
+      const mount = train.makeSeatMount();
+      if (mount && train === this.trains[0]) this.rideView.mountOn(mount, RIDER_EYE);
     }
-  }
-
-  private updateRider(context: FrameContext): void {
-    const player = this.player;
-    if (!player) return;
-
-    const seat = this.seats[PLAYER_SEAT];
-    if (!seat) return;
-
-    if (this.playerRiding) {
-      // Riding: the train owns the character until they ask to get off.
-      //
-      // Feet on the carriage floor, same as an NPC rider — not on the bench
-      // top. `SEAT_Y - CAR_FLOOR_Y` used to be handed here as the lift,
-      // planting her feet on the bench and making her the tallest thing on
-      // the train by the width of the bench (train/clearance.ts's own
-      // finding). She is seated (`Player.ridePosture` defaults to `'seated'`
-      // from `beginRide`, so `applyRidePose` already folds her for it); a
-      // seated child's feet rest on the floor, not the seat.
-      this.seatPosition(seat, 0, player.position.y);
-      const car = this.carriages[seat.car];
-      player.setRidePose(
-        this.seatWorld.x,
-        this.seatWorld.y,
-        this.seatWorld.z,
-        car ? planYawOf(car.root) : 0,
-      );
-
-      // First person: the shared look-around runs while she rides, and a
-      // look-drag must never read as "let me off" — that is what the
-      // reading's `dragging` is for (see wantsOff).
-      const look = this.rideView?.update(context.dt, context.elapsed) ?? null;
-
-      const settled = context.elapsed - this.playerBoardedAt > BOARDING_GRACE;
-      if (
-        settled &&
-        this.stoppedStop !== null &&
-        this.wantsOff(context, look?.dragging ?? false)
-      ) {
-        this.alight(player);
-      }
-      return;
-    }
-
-    // Nothing else to do. Boarding is {@link requestBoard} and nothing but —
-    // there is deliberately no "she is standing on the platform, put her on the
-    // train" branch here any more.
-  }
-
-  /**
-   * "Let me off." A hop — the accelerator for the "Get off" chip, for a player
-   * whose hands are already on the keyboard.
-   *
-   * The interact key is deliberately *not* read here. It arrives through the
-   * platform zone's own "Get off" action instead (see {@link stationActions},
-   * and `selectableWhileRiding`), which is what makes E mean exactly what the
-   * chip in front of her says — GitHub issue #122. `jump` stays because it has
-   * no chip and means the same thing everywhere.
-   *
-   * **Walking is no longer a way off**, and that is the point of the SELECTION
-   * RULE: a child who turned to look at the park found herself standing on the
-   * platform watching the train leave. The chip is the way out, it is on screen
-   * over the platform the whole time the train is stopped, and it is pressable
-   * with a finger — which is what the movement clause was really there for.
-   */
-  private wantsOff(context: FrameContext, _lookDragging: boolean): boolean {
-    return context.input.justPressed('jump');
-  }
-
-  private alight(player: Player): void {
-    const seat = this.seats[PLAYER_SEAT];
-    if (seat) seat.taken = null;
-    this.playerRiding = false;
-    // Locked until the train pulls out, so stepping off and standing there does
-    // not put you straight back on.
-    this.boardingLocked = true;
-
-    // At the platform it is standing at — or, let go mid-journey (see
-    // `holder`), the next one along.
-    const station = this.stations[this.stoppedStop ?? this.nextStop] ?? null;
-    // The platform stand is already a genuine exit — `train/plan.ts` solves it
-    // clear of every plot before the platform is ever built — and `endRide`'s
-    // put-down rule (`world/dismount.ts`) still checks it: the universal rule
-    // is "every dismount goes through here", not "every dismount that is
-    // currently known to need it".
-    player.endRide(
-      station
-        ? {
-            x: station.standX,
-            y: station.surfaceY,
-            z: station.standZ,
-            facing: Math.atan2(-station.standX, -station.standZ),
-          }
-        : { x: player.position.x, y: player.position.y, z: player.position.z },
-    );
-    this.onRideChange?.(false);
   }
 
   // ------------------------------------------------------------- the trimmings
 
   private updateEffects(context: FrameContext): void {
     const { dt, playerPosition } = context;
-
-    // --- chuffs and smoke ----------------------------------------------------
-    if (this.chuffCarry >= CHUFF_INTERVAL) {
-      this.chuffCarry -= CHUFF_INTERVAL;
-      // The funnel tip is a fixed point on the locomotive, so ask the
-      // locomotive where it is now. The hand-rolled yaw this replaces could
-      // only express a turn, never the lean the engine now carries.
-      const local = this.locomotive.funnelTip;
-      this.locomotive.root.updateMatrixWorld();
-      _funnel.set(local.x, local.y, local.z);
-      this.locomotive.root.localToWorld(_funnel);
-      this.puffs.emit(_funnel.x, _funnel.y, _funnel.z);
-      playChuff(clamp01(this.speed / CRUISE_SPEED));
-    }
-    this.puffs.update(dt);
-
-    // --- how loud is any of this? -------------------------------------------
-    const toPlayer = Math.hypot(
-      this.locomotive.root.position.x - playerPosition.x,
-      this.locomotive.root.position.z - playerPosition.z,
-    );
-    setTrainAudioCarry(Math.pow(clamp01(1 - toPlayer / AUDIBLE_RANGE), 1.5));
-
-    // --- lights --------------------------------------------------------------
     const lit = clamp01(this.nightFactor);
-    this.headlight.intensity = lit * 7;
     const glow = 0.32 + lit * 0.68;
-    for (const car of this.cars) {
-      for (const lamp of car.lamps) lamp.color.setScalar(glow);
+    for (const train of this.trains) train.updateEffects(dt, glow);
+    // The one headlight goes with her train, or else the engine nearer her.
+    let nearest = this.ridden;
+    if (!nearest) {
+      let best = Infinity;
+      for (const train of this.trains) {
+        const gap = train.distanceTo(playerPosition.x, playerPosition.z);
+        if (gap < best) {
+          best = gap;
+          nearest = train;
+        }
+      }
     }
+    nearest?.carryHeadlight(this.headlight);
+    this.headlight.intensity = lit * 7;
     for (const station of this.stations) {
       for (const lamp of station.lamps) lamp.color.setScalar(glow);
     }

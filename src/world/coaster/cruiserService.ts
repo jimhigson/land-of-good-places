@@ -30,6 +30,19 @@ export interface CruiserPassenger {
   readonly cruiserTicket: number | null;
 }
 
+/**
+ * Structural, as {@link CruiserPassenger} is: a child the ride may put straight
+ * onto a train — Jim, 19 Dec 2026: *"If nobody waiting, on the player riding,
+ * summon a few NPCs instantly to move onto it."* With nobody waiting on the
+ * deck when she boards, the nearest few children free to go are seated in her
+ * train at once (`cruiserRiders.ts`), each holding a ticket as though she had
+ * walked up the stairs herself, and handed back at the foot of the exit stairs.
+ */
+export interface CruiserBoarder {
+  /** Onto the ride now, with this ticket: true if she is going, false if she is busy with something else. */
+  boardCruiser(ticket: number): boolean;
+}
+
 let current: CruiserService | null = null;
 
 /** Set by the Sky Cruiser while it has a station to board from; null otherwise. */

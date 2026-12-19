@@ -1,49 +1,50 @@
 /**
- * **Every pill in the ☰ menu is on the screen, and a tap on it lands on it —
- * on a phone either way up, and on a desktop.**
+ * **Every button in the HUD's top row is on the screen, big enough for a
+ * small thumb, and a tap on it lands on it — on a phone either way up, and on
+ * a desktop.**
  *
  * ```
  * pnpm run check:served-menu-reach                       # serves the game itself
  * CHECK_MENU_REACH_URL=http://127.0.0.1:5948 pnpm run check:menu-reach
  * ```
  *
- * QA on PR #721, 17 October 2026: on a phone held sideways (844×390, 667×375)
- * the menu drawer was one column that did not scroll, and the new 🌅 Next day
- * pill pushed 📖 Cute-o-dex down to y 379–427 of a 390 px screen — an 11 px
- * sliver with no icon — while 🗺️ Map was wholly off it (that half already so on
- * `main`). On a touch screen there is no other way into the Cute-o-dex. Nothing
- * measured it, because nothing had ever opened the menu on a short screen.
+ * It began as a check on the ☰ menu's drawer (QA on PR #721, 17 October 2026:
+ * on a phone held sideways the drawer pushed 📖 Cute-o-dex to an 11 px sliver
+ * and 🗺️ Map off the screen, and nothing measured it). The ☰ button went on
+ * 19 December 2026 — Jim: *"With just three the menu is redundant and
+ * simplified, icon-only buttons can show all the time"* — so the row it
+ * measures is now always shown, and the questions are the same ones asked of
+ * a row nobody has to open.
  *
- * So this opens it, in a real Chromium against the served game, at each
- * {@link VIEWPORTS} size — beside the lobby café, stood up from breakfast
- * (`/hotel-cafe`, then "Leave breakfast"), so the "Have breakfast" chip floats
- * mid-screen where the second column opens — and for every pill the drawer
- * shows asks three things
- * (a label — the purse — only the first: it is read, not
- * pressed, and lets a tap through to the park):
+ * In a real Chromium against the served game, at each {@link VIEWPORTS} size —
+ * beside the lobby café, stood up from breakfast (`/hotel-cafe`, then "Leave
+ * breakfast"), so the "Have breakfast" chip floats over the chair beside her:
+ * a busy HUD, not an empty one — and for every item in the row it asks
+ * (a label — the purse — only the first: it is read, not pressed, and lets a
+ * tap through to the park):
  *
  * 1. **all of it is on the screen** — its whole box inside the viewport, not a
  *    sliver of it;
- * 2. **nothing covers it** — `elementFromPoint` at its middle, and a quarter
- *    in from each corner, is the pill or something inside it;
- * 3. **a tap there reaches it** — a real tap (a touchscreen tap on the phones,
+ * 2. **it is big enough to hit** — at least {@link MIN_TARGET_PX} CSS px each
+ *    way, since an icon-only button is only as big as its target;
+ * 3. **nothing covers it** — `elementFromPoint` at its middle, and a quarter
+ *    in from each corner, is the button or something inside it;
+ * 4. **a tap there reaches it** — a real tap (a touchscreen tap on the phones,
  *    a mouse click on the desktop) at its centre, caught by a capturing
- *    listener that records which pill the click landed on and stops it there,
- *    so nothing actually opens.
+ *    listener that records which button the click landed on and stops it
+ *    there, so nothing actually opens.
  *
- * And that **nothing else of the HUD shows in the open drawer** — no chip or
- * other pill over it, under it or in the gaps between its pills (QA on PR
- * #721 found "Have breakfast" peeking out between the Cute-o-dex and the Map
- * at 667×375).
+ * And that **the row covers nothing else of the HUD** — no chip or other pill
+ * under it or in the gaps between its buttons.
  *
- * And then, the Cute-o-dex opened from it, that **the shut ☰ button is under
- * the book**, as it always was: the open drawer is lifted over the HUD's bottom
- * row, and the first try at that lifted the shut button over every panel too.
+ * And then, the Cute-o-dex opened from it, that **every button in the row is
+ * under the book**: the row is lifted over the floating chips, and must not be
+ * lifted over the panels too.
  *
- * And so it cannot pass by measuring nothing, the pills every park has —
- * Cute-o-dex (where the backpack was), Next day and map — must each be among them.
- * Screenshots of every open drawer go to `CHECK_MENU_REACH_SHOTS`
- * (`/tmp/check-menu-reach` by default).
+ * And so it cannot pass by measuring nothing, the buttons every park has —
+ * Cute-o-dex, Next day and map — must each be among them. Screenshots of the
+ * row at every size go to `CHECK_MENU_REACH_SHOTS` (`/tmp/check-menu-reach` by
+ * default).
  */
 import { mkdirSync } from 'node:fs';
 import { chromium, type Browser } from 'playwright-core';
@@ -70,8 +71,14 @@ const VIEWPORTS: readonly Viewport[] = [
   { name: 'phone upright 390x844', width: 390, height: 844, touch: true, scale: 3 },
   { name: 'desktop 1280x800', width: 1280, height: 800, touch: false, scale: 1 },
 ];
-/** Pills every park's menu carries — the check is vacuous without them. */
+/** Buttons every park's top row carries — the check is vacuous without them. */
 const MUST_SHOW = ['pill--dex', 'pill--next-day', 'pill--map'] as const;
+/**
+ * The smallest a button in the row may be, each way, in CSS px. The shops'
+ * rule — *"Everything a finger can hit is at least 56 px tall"* — and below
+ * the 3rem the row's buttons are at the root scale's 20 px floor.
+ */
+const MIN_TARGET_PX = 56;
 
 interface Item {
   readonly name: string;
@@ -114,30 +121,22 @@ async function measure(browser: Browser, viewport: Viewport): Promise<void> {
     page.on('pageerror', (error) => errors.push(String(error)));
     // Beside the lobby café, stood up from breakfast: the "Have breakfast"
     // chip then floats over the chair beside her, in the middle of a phone's
-    // screen, where the drawer's second column opens — a busy HUD, not an
-    // empty one.
+    // screen — a busy HUD, not an empty one.
     await page.goto(`${BASE}/hotel-cafe?seed=${SEED}`);
     const leave = page.locator('.action-chip', { hasText: 'Leave breakfast' }).first();
     await leave.waitFor({ state: 'visible', timeout: BOOT_TIMEOUT_MS });
     if (viewport.touch) await leave.tap();
     else await leave.click();
-    await page.waitForSelector('.pill--menu', { state: 'visible', timeout: 30_000 });
+    await page.waitForSelector('#hud-menu .pill--next-day', { state: 'visible', timeout: 30_000 });
     await page.locator('.action-chip').first().waitFor({ state: 'visible', timeout: 10_000 });
-    await page.waitForSelector('#hud-menu-items .pill--map', { state: 'attached', timeout: BOOT_TIMEOUT_MS });
-    await page.waitForSelector('#hud-menu-items .pill--dex', { state: 'attached', timeout: BOOT_TIMEOUT_MS });
-
-    // Open it the way she would.
-    const button = await page.$('.pill--menu');
-    if (!button) throw new Error('no menu button');
-    if (viewport.touch) await button.tap();
-    else await button.click();
-    await page.waitForSelector('.hud-menu[data-open="true"]', { timeout: 10_000 });
-    // The drawer's own fade is 120 ms.
+    await page.waitForSelector('#hud-menu .pill--map', { state: 'visible', timeout: BOOT_TIMEOUT_MS });
+    await page.waitForSelector('#hud-menu .pill--dex', { state: 'visible', timeout: BOOT_TIMEOUT_MS });
+    // Nothing to open: the row is always there. A moment for the chips to settle.
     await page.waitForTimeout(400);
     await page.screenshot({ path: `${SHOT_DIR}/${viewport.width}x${viewport.height}.png` });
 
     const items: Item[] = await page.evaluate(() =>
-      [...document.querySelectorAll('#hud-menu-items > *')]
+      [...document.querySelectorAll('#hud-menu > *')]
         .filter((element) => {
           const box = element.getBoundingClientRect();
           return getComputedStyle(element).display !== 'none' && box.width > 0 && box.height > 0;
@@ -156,7 +155,8 @@ async function measure(browser: Browser, viewport: Viewport): Promise<void> {
             hit = at;
           }
           return {
-            name: (element.textContent ?? '').replace(/\s+/g, ' ').trim() || element.getAttribute('aria-label') || '?',
+            // An icon-only button's name is its label; the purse's is its text.
+            name: element.getAttribute('aria-label') || (element.textContent ?? '').replace(/\s+/g, ' ').trim() || '?',
             classes: element.className,
             pressable: element instanceof HTMLButtonElement || element.getAttribute('role') === 'button',
             left: box.left,
@@ -171,16 +171,15 @@ async function measure(browser: Browser, viewport: Viewport): Promise<void> {
     const screen = { width: viewport.width, height: viewport.height };
     for (const pill of MUST_SHOW) {
       if (!items.some((item) => item.classes.split(' ').includes(pill))) {
-        failures.push(`${viewport.name}: the open menu shows no ${pill} — the check cannot vouch for a menu it cannot find`);
+        failures.push(`${viewport.name}: the top row shows no ${pill} — the check cannot vouch for a row it cannot find`);
       }
     }
 
-    // Nothing else of the HUD shows in the open drawer's area — over it, under
-    // it, or in the gaps between its pills: no chip, no other pill. The
-    // drawer's area is the box round all its pills; a chip there, even one
-    // the drawer covers in part, shows between them.
+    // The row covers nothing else of the HUD — over it, under it, or in the
+    // gaps between its buttons: no chip, no other pill. The row's area is the
+    // box round all its buttons; anything there is partly hidden by it.
     const intruders: string[] = await page.evaluate(() => {
-      const pills = [...document.querySelectorAll('#hud-menu-items > *')].map((element) => element.getBoundingClientRect());
+      const pills = [...document.querySelectorAll('#hud-menu > *')].map((element) => element.getBoundingClientRect());
       const shownPills = pills.filter((box) => box.width > 0 && box.height > 0);
       if (shownPills.length === 0) return [];
       const area = {
@@ -197,7 +196,7 @@ async function measure(browser: Browser, viewport: Viewport): Promise<void> {
         return true;
       };
       return [...document.querySelectorAll('.action-chip, .pill')]
-        .filter((element) => !element.closest('#hud-menu-items') && !element.closest('.pill--menu'))
+        .filter((element) => !element.closest('#hud-menu'))
         .filter((element) => {
           const box = element.getBoundingClientRect();
           return box.width > 0 && box.height > 0 && box.left < area.right && box.right > area.left && box.top < area.bottom && box.bottom > area.top;
@@ -210,23 +209,23 @@ async function measure(browser: Browser, viewport: Viewport): Promise<void> {
         });
     });
     for (const intruder of intruders) {
-      failures.push(`${viewport.name}: ${intruder} shows in the open menu, between its pills`);
+      failures.push(`${viewport.name}: ${intruder} is under the top row, or between its buttons`);
     }
 
-    // A tap at each pill's centre: which pill did the click land on? Caught on
-    // the way down and stopped, so nothing opens and the menu stays open.
+    // A tap at each button's centre: which did the click land on? Caught on
+    // the way down and stopped, so nothing opens.
     await page.evaluate(() => {
       const record = window as unknown as { menuReachTapped: string | null; menuReachCatch: (event: Event) => void };
       record.menuReachTapped = null;
       record.menuReachCatch = (event: Event): void => {
-        const target = event.target instanceof Element ? event.target.closest('#hud-menu-items > *') : null;
-        record.menuReachTapped = target ? target.className : `outside the menu (${event.target instanceof Element ? event.target.tagName : '?'})`;
+        const target = event.target instanceof Element ? event.target.closest('#hud-menu > *') : null;
+        record.menuReachTapped = target ? target.className : `outside the row (${event.target instanceof Element ? event.target.tagName : '?'})`;
         event.stopPropagation();
         event.preventDefault();
       };
       window.addEventListener('click', record.menuReachCatch, { capture: true });
     });
-    const lines: string[] = [intruders.length > 0 ? `${intruders.length} OTHER UI IN THE DRAWER` : 'nothing else in the drawer'];
+    const lines: string[] = [intruders.length > 0 ? `${intruders.length} OTHER UI UNDER THE ROW` : 'nothing else under the row'];
     for (const item of items) {
       const where = `${item.name} at x ${item.left.toFixed(0)}–${item.right.toFixed(0)}, y ${item.top.toFixed(0)}–${item.bottom.toFixed(0)}`;
       const onScreen = item.left >= 0 && item.top >= 0 && item.right <= screen.width && item.bottom <= screen.height;
@@ -240,6 +239,15 @@ async function measure(browser: Browser, viewport: Viewport): Promise<void> {
       // to the park, which is the point of it.
       if (!item.pressable) {
         lines.push(`${item.name} (a label, y ${item.top.toFixed(0)}–${item.bottom.toFixed(0)})`);
+        continue;
+      }
+      const width = item.right - item.left;
+      const height = item.bottom - item.top;
+      if (width < MIN_TARGET_PX || height < MIN_TARGET_PX) {
+        failures.push(
+          `${viewport.name}: ${where} is ${width.toFixed(0)}×${height.toFixed(0)} px, under the ${MIN_TARGET_PX} px a small thumb needs`,
+        );
+        lines.push(`${item.name} TOO SMALL`);
         continue;
       }
       if (!item.hitsItself) {
@@ -260,35 +268,38 @@ async function measure(browser: Browser, viewport: Viewport): Promise<void> {
         lines.push(`${item.name} TAP MISSED`);
         continue;
       }
-      lines.push(`${item.name} (y ${item.top.toFixed(0)}–${item.bottom.toFixed(0)})`);
+      lines.push(`${item.name} (${width.toFixed(0)}×${height.toFixed(0)} at y ${item.top.toFixed(0)}–${item.bottom.toFixed(0)})`);
     }
-    // 4. Shut, the menu is back under the panels it opens. Lifting the open
-    // drawer over the bottom row must not lift the shut button over the
-    // Cute-o-dex: a pill drawn across the book's corner, and pressable through it.
+    // 5. Under the panels it opens. Lifting the row over the floating chips
+    // must not lift it over the Cute-o-dex: a button drawn across the book's
+    // corner, and pressable through it.
     await page.evaluate(() => {
       const record = window as unknown as { menuReachCatch: (event: Event) => void };
       window.removeEventListener('click', record.menuReachCatch, { capture: true });
     });
-    const dex = await page.$('#hud-menu-items .pill--dex');
+    const dex = await page.$('#hud-menu .pill--dex');
     if (dex) {
       if (viewport.touch) await dex.tap();
       else await dex.click();
       await page.waitForSelector('.cutodex[data-open="true"]', { timeout: 10_000 });
       await page.waitForTimeout(400);
-      const underneath = await page.evaluate(() => {
-        const button = document.querySelector('.pill--menu');
-        if (!button) return 'no menu button';
-        const box = button.getBoundingClientRect();
-        const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
-        return hit && button.contains(hit) ? 'the menu button is drawn over the open Cute-o-dex' : '';
-      });
-      if (underneath) failures.push(`${viewport.name}: ${underneath}`);
-      lines.push(underneath ? 'shut menu OVER the Cute-o-dex' : 'shut menu under the Cute-o-dex');
+      const over: string[] = await page.evaluate(() =>
+        [...document.querySelectorAll('#hud-menu > button')]
+          .filter((button) => {
+            const box = button.getBoundingClientRect();
+            if (box.width === 0 || box.height === 0) return false;
+            const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+            return hit !== null && button.contains(hit);
+          })
+          .map((button) => button.getAttribute('aria-label') ?? button.className),
+      );
+      for (const name of over) failures.push(`${viewport.name}: "${name}" is drawn over the open Cute-o-dex`);
+      lines.push(over.length > 0 ? `${over.length} OVER the Cute-o-dex` : 'row under the Cute-o-dex');
     } else {
-      failures.push(`${viewport.name}: no Cute-o-dex pill to open`);
+      failures.push(`${viewport.name}: no Cute-o-dex button to open`);
     }
     if (errors.length > 0) failures.push(`${viewport.name}: the page threw — ${errors.join(' | ')}`);
-    notes.push(`${viewport.name}: ${items.length} pills — ${lines.join(', ')}`);
+    notes.push(`${viewport.name}: ${items.length} in the row — ${lines.join(', ')}`);
   } finally {
     await context.close().catch(() => {});
   }
@@ -308,10 +319,10 @@ try {
 }
 
 for (const note of notes) console.log(`check:menu-reach — ${note}`);
-console.log(`check:menu-reach — screenshots of every open menu in ${SHOT_DIR}`);
+console.log(`check:menu-reach — screenshots of the row at every size in ${SHOT_DIR}`);
 if (failures.length > 0) {
   for (const failure of failures) console.error(`  ✗ ${failure}`);
   console.error(`check:menu-reach FAILED — ${failures.length} problem(s)`);
   process.exit(1);
 }
-console.log(`check:menu-reach OK — every pill of the open menu on-screen, uncovered and tappable at ${VIEWPORTS.length} sizes`);
+console.log(`check:menu-reach OK — every button of the top row on-screen, big enough, uncovered and tappable at ${VIEWPORTS.length} sizes`);

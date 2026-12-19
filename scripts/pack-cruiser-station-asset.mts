@@ -29,9 +29,9 @@ packGlbAsset({
   docLines: [
     '**The Sky Cruiser’s station, as authored geometry.** Do not edit — generated.',
     '',
-    'A raised deck beside the track where the cart stops, a roof on four posts',
-    'with a SKYRIDE sign, a switchback staircase (two flights and a landing)',
-    'with railings.',
+    'A raised deck on four posts beside the track where the cart stops, open to',
+    'the sky, with a SKYRIDE sign on its railing, a switchback staircase (two',
+    'flights and a landing) with railings.',
     '',
     'Written by `pnpm run blend:cruiser-station`, which runs',
     '`art/blend/cruiser_station_build.py` (the authoring source), then',

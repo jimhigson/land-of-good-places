@@ -2,6 +2,39 @@
 
 Read this before you touch anything. It is short on purpose.
 
+## Velocity first: ship, then fix forward
+
+Jim, 19 December 2026, after a batch he had approved sat unmerged for days
+behind red checks: *"Approved doesn't mean sit on it for days"*, and *"we need
+to merge and backfix — although if nobody reports a bug we don't care."*
+
+**Getting work in front of players matters more than catching minor bugs
+before it ships.** This section outranks everything below that asks for more
+checking before a release. Where they disagree, this one wins.
+
+**Checking is still good.** Jim, the same day: *"checking is good, but we can
+launch with minor issues."* Every check still runs in CI on every PR, and its
+reds still get fixed. A minor issue just doesn't hold up the launch.
+
+- **Once Jim approves something, it is live within the hour.** Merge it. If CI
+  is red only on checks that don't stop the game playing, merge past them
+  (`gh pr merge --squash --admin --match-head-commit <sha>`) and fix forward in
+  a follow-up PR. Don't hold a release for a red check, a re-solve or "one more
+  fix".
+- **Done means it plays right**, not that every check is green. Watch it play
+  once (a headless boot of the preview is enough), then ship.
+- **Minor bugs get fixed when somebody reports them.** If nobody has noticed a
+  bug in play, it isn't worth a delay. Players finding bugs and Jim reporting
+  them is the plan, not a failure.
+- **Local checking is targeted.** Run the checks your change touches and let
+  CI run the rest. Don't run the full `check` chain or `test:procgen` locally
+  before every push, and don't let local checking hold a PR back.
+- **Follow-ups still get done.** A red `main` gets its follow-up PR straight
+  away, as ordinary work, not as a halt on everything else.
+- **Only a fault that breaks play waits:** she can't move or gets stuck for
+  good, the park won't load, a save is lost, or the update path breaks. Fix
+  those before merging.
+
 ## The player is not a ghost
 
 **Anything a child can see, she must not be able to walk through.** Tables,
@@ -333,10 +366,10 @@ and read it back:
 gh api repos/jimhigson/land-of-good-places/branches/main/protection
 ```
 
-**Run `check`, `test:procgen`, `check:coplanar` and `check:swept-bus` before every
-push.** `build` exiting 0
-now tells you almost nothing — it means the bundle was produced, not that
-anything is correct.
+CI runs `check` and `test:procgen` on every PR. Locally, run the checks your
+change touches and leave the rest to CI (see "Velocity first" at the top).
+`build` exiting 0 tells you almost nothing: it means the bundle was produced,
+not that anything is correct.
 
 ### Parks are checked in; you never solve one to run anything
 
@@ -417,24 +450,17 @@ heard of it. He had never asked for any of it.
 - **The one exception is a red CI check** on `main` or on a PR you own (below).
   Fix that, and tell Jim in one line what broke.
 
-## Zero tolerance for CI failure
+## Red CI: fix forward, don't block on it
 
-**ZERO failures in CI are acceptable.** A failure in CI is just as serious
-as a failure of the deployed application, and must never be brushed aside —
-not as "pre-existing," not as "unrelated to this PR," not as "known,"
-not as anything else. A red check on `main` is `main` being broken, in
-exactly the same sense a crash in the shipped game would be.
+A red check on `main` gets fixed promptly, in a follow-up PR, as ordinary
+work. It is never left red indefinitely, and never "someone else's problem".
+But a red check is **not** a reason to hold back a release that plays right:
+see "Velocity first" at the top. If a check turns out to measure something no
+player would notice, say so in one line, and relax or delete it rather than
+spending hours on it.
 
-**Flakiness is equal to failure.** No retries to gloss over a flaky check —
-the fix is to find and remove the root non-determinism, regardless of how
-hard that is. A check that fails one run in five is not "mostly passing," it
-is failing; treat it exactly like a check that fails every time.
-
-**Flaky is equal to failing is equal to a complete failure to deliver.**
-Live this from here on: a red check anywhere, on any branch, gets root-caused
-and fixed before anything else proceeds — never disclosed-and-left, never
-"someone else's problem," never deferred because a PR's own diff didn't
-cause it. If a check is red when you find it, fixing it is the work now.
+Flaky checks get fixed or deleted, not re-run until they pass. A check that
+fails one run in five tells nobody anything.
 
 "Check" here means a **CI** check. A check that fails only on seeds or sweeps
 CI doesn't run is a bug Jim doesn't know about yet; see "Only fix bugs Jim
@@ -442,10 +468,10 @@ knows about" above.
 
 ## Building
 
-`pnpm run check` and `pnpm run build` must both pass, and `pnpm run
-test:procgen` besides. **Run them and check the exit codes.** Never pipe one
-through `tail` or `head` — that masks the exit code, and we shipped a
-non-compiling branch to `main` that way once.
+CI runs `pnpm run check` and `pnpm run test:procgen` on every PR. Locally, run
+`tsc` and the checks your change touches, and **check the exit codes** of
+whatever you run. Never pipe one through `tail` or `head`: that masks the exit
+code, and we once shipped a non-compiling branch to `main` that way.
 
 `build` alone is a very weak signal now: it is `vite build`, which strips types
 without consulting `tsc`, so it happily produces a bundle from code that does
@@ -529,15 +555,14 @@ them, `check:seed-pool` holds them to 0..15 — so when one stops passing,
 every single-seed check measures is 5 (`CANONICAL_PARK_SEED`). **The
 invariants themselves are never weakened**, for any seed.
 
-`pnpm run test:procgen`. CI runs it on every PR and **blocks the merge**, so this
-is not optional. It complements `check:park`, which owns whether the park
+`pnpm run test:procgen`. CI runs it on every PR. It complements `check:park`, which owns whether the park
 *works*; this owns whether its furniture is *placed sanely*.
 
 **A green build is not a green repo.** `test:procgen` is in **neither**
 `pnpm run build` (which is just `vite build`) nor `pnpm run check` (the 47-step
 chain) — it is its own suite, run by its own workflow. Both of those can exit 0
-while all five seeds fail. **Run all three before every push**; they do not
-cover each other.
+while all five seeds fail. CI runs both because they do not cover each other.
+Locally, run the parts your change touches.
 
 On 29 August a branch named an interior mesh `castle-wall-plate-0`, which
 matched the pattern `parkFacts.ts` uses to find the castle's *exterior*
@@ -1255,7 +1280,10 @@ number.
   `docs/perf/FRAME-DROPS-2026-11.md` (#746) was written against 60 fps and
   should be read against this target.
 
-## QA is not optional, and it is not paperwork
+## QA means looking at it, once, then shipping
+
+QA is one look at the thing playing, not a gate that holds a release (see
+"Velocity first" at the top). What matters is that it is a real look:
 
 On 17 August a full pipeline of "QA approved" PRs shipped a furniture piece
 sitting square across a doorway, a pet that never got into its bed, and a
@@ -1289,20 +1317,10 @@ or fail to render, differently from what a real player sees — the same
 "old tool, new input" trap CLAUDE.md's Node section warns about elsewhere.
 Do this before opening a single page, not after finding something odd.
 
-**If a real browser is not available to the QA agent — for any reason: no
-chrome-devtools MCP connected, no ownership granted, a sandboxed environment
-with no route to a rendered page, anything at all — every agent on this
-project halts immediately, not just the one PR waiting on QA.** New
-engineering work, new PRs, new merges: all of it stops until browser-based
-QA is possible again. Do not quietly fall back to build-verify and call it
-QA. Do not write "no visual QA was performed" in a handoff and let the PR
-proceed to sign-off anyway — that sentence is a stop sign, not a footnote.
-The correct response to "I cannot open a browser" is: stop everything, tell
-the human plainly that QA is blocked and why, and wait for them to unblock
-it. An unverified backlog growing while nobody can check it is not
-progress — it is debt nobody can see accumulating. Five minutes of the
-human's time to unblock QA costs far less than one more feature shipping
-unseen.
+**If the shared browser isn't available, boot the preview headless**
+(Playwright, SwiftShader) and look at the frames. That counts as looking. If
+even that is impossible, say plainly what nobody has looked at, and ship it
+anyway if it plays. Don't halt the fleet over it.
 
 ## Send the screenshot, don't just describe it
 
@@ -1437,8 +1455,9 @@ An honest gap he knows about beats a repository he did not ask for. The same
 goes for anything else that reaches outward from this project: repository
 settings, visibility, billing, org membership. Report, do not act.
 
-Raise with `gh pr create`. **Do not merge your own work** — every PR gets
-**one** peer review plus QA, and the Overseer merges.
+Raise with `gh pr create`. **Do not merge your own work.** The engineer
+watches its own work play once, and the Overseer merges. A peer review is only
+for a diff that is genuinely risky.
 
 One reviewer, not two. Jim's ruling, first given 1 August 2026 and confirmed
 29 August: a second reviewer on the same diff bought nothing the first had
@@ -1466,14 +1485,14 @@ sending him a link he cannot judge.
 **Visible changes still wait for Jim**, and still get their preview link
 plus that sentence. Anything a child could see in the park — geometry,
 layout, colour, animation, UI, controls, a new item — is his call, however
-small and however confident you are.
+small and however confident you are. **Once he says yes, merge it straight
+away**, past any red checks that don't break play, and fix those forward (see
+"Velocity first" at the top). An approval that sits unmerged is the failure
+here, not the minor bug it might carry.
 
-The bar before an invisible merge is unchanged in every other respect: the
-normal code review, real CI green on the actual head commit (not a local
-run), and **a QA agent having actually looked** — which for an invisible
-change means having measured the thing it claims to fix, not merely having
-watched `tsc` pass. A check that was never broken deliberately and watched
-go red has not been QA'd, whatever the exit code says.
+The bar before an invisible merge: someone has measured the thing it claims to
+fix, not merely watched `tsc` pass, and nothing that breaks play is red. Red
+checks that don't break play are fixed forward, not waited on.
 
 This supersedes the earlier one-PR-wide `/spawn` exception (issue #320,
 21 August 2026), which is now just an instance of this rule.

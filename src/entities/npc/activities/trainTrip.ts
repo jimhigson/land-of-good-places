@@ -232,7 +232,7 @@ export class TrainTrip implements Activity {
         intent.expression = host.blinking ? 'blink' : 'happy';
         intent.wave = 0;
 
-        const stopped = service.stoppedAt();
+        const stopped = service.stoppedAt(seat);
         if (stopped !== null && stopped !== this.lastSeenStop) {
           this.lastSeenStop = stopped;
           this.stopsRidden += 1;

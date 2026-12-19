@@ -139,9 +139,13 @@ type Train = {
   speed: number;
   stopOffset: number;
   placeCars(): void;
-  route: { wrap(d: number): number };
-  stations: readonly { name: string; distance: number }[];
   cars: readonly { root: Object3D }[];
+};
+/** The railway: its loop, its stations, and the two trains on it (Jim, 19 Dec 2026). */
+type Railway = {
+  route: { wrap(d: number): number; length: number };
+  stations: readonly { name: string; distance: number }[];
+  trains: readonly Train[];
 };
 
 export async function measureStandingCars(world: World): Promise<StandingCarFacts> {
@@ -155,15 +159,23 @@ export async function measureStandingCars(world: World): Promise<StandingCarFact
   const STEP = PLAYER_LONGEST_STEP;
   const stride = PLAYER_MAX_SPEED * DT;
   const kid = { radius: R, height: KID_HEIGHT };
-  // `ParkTrain` keeps where it stands to itself; a test stands it still.
-  const train = world.train as unknown as Train;
-  const keptDistance = train.distance;
-  const keptSpeed = train.speed;
+  // A train keeps where it stands to itself; a test stands it still. The
+  // first train is measured — both are the one model, painted differently —
+  // and every other one is stood half the loop away, out of its way.
+  const railway = world.train as unknown as Railway;
+  const train = railway.trains[0]!;
+  const others = railway.trains.slice(1);
+  const kept = railway.trains.map((one) => ({ distance: one.distance, speed: one.speed }));
   const physics = world.physics;
   const place = (distance: number): void => {
     train.distance = distance;
     train.speed = 0;
     train.placeCars();
+    for (const other of others) {
+      other.distance = railway.route.wrap(distance + railway.route.length / 2);
+      other.speed = 0;
+      other.placeCars();
+    }
     // The cars' solids follow their drawings at a step (`Physics.step`'s movers).
     physics.step(DT);
     physics.step(DT);
@@ -325,8 +337,8 @@ export async function measureStandingCars(world: World): Promise<StandingCarFact
   /** Is what she stands on one of the train's cars (a solid that follows a drawn car)? */
   const onACar = (): boolean => body.ground !== null && physics.moverOf(body.ground) !== undefined;
   try {
-    for (const station of train.stations) {
-      place(train.route.wrap(station.distance + train.stopOffset));
+    for (const station of railway.stations) {
+      place(railway.route.wrap(station.distance + train.stopOffset));
       stops += 1;
       const walkedFrom = new Set<string>();
       for (const [c, car] of train.cars.entries()) {
@@ -402,9 +414,11 @@ export async function measureStandingCars(world: World): Promise<StandingCarFact
     }
   } finally {
     body.dispose();
-    train.speed = keptSpeed;
-    train.distance = keptDistance;
-    train.placeCars();
+    railway.trains.forEach((one, i) => {
+      one.speed = kept[i]!.speed;
+      one.distance = kept[i]!.distance;
+      one.placeCars();
+    });
     physics.step(DT);
   }
 

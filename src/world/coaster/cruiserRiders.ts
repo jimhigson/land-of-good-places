@@ -1,4 +1,4 @@
-import { Vector3 } from 'three';
+import { Quaternion, Vector3 } from 'three';
 import { NPC_RADIUS, PLAYER_RADIUS } from '../../core/constants';
 import { smoothstep } from '../../core/mathUtils';
 import type { NpcCharacter } from '../../entities/npc/NpcCharacter';
@@ -17,7 +17,7 @@ import {
   type StationSide,
 } from './cruiserStation';
 import { STATION_PLATFORM_HALF_LENGTH, STATION_PLATFORM_INNER_X, STATION_PLATFORM_OUTER_X } from './cruiserStationDimensions';
-import type { CruiserPassenger, CruiserService } from './cruiserService';
+import type { CruiserBoarder, CruiserPassenger, CruiserService } from './cruiserService';
 
 /** A point of the station's own frame (`cruiserStation.ts`): x across the deck from the track, z along it. */
 interface Local {
@@ -39,6 +39,8 @@ export interface CruiserDeck {
   mayClaim(car: Car, seat: number): boolean;
   /** Her feet while she is on foot, or null. */
   herFeet(): Vector3 | null;
+  /** How a seat of a train faces: the yaw and whole turn of the car it is in, which on a bend is not the front car's. */
+  seatTurn(car: Car, seat: number, into: Quaternion): number;
 }
 
 type Phase =
@@ -123,6 +125,10 @@ const LEAVING: ReadonlySet<Phase> = new Set<Phase>(['descend']);
 const ON_FOOT: ReadonlySet<Phase> = new Set<Phase>(['atFoot', 'climb', 'toSpot', 'waiting', 'toCar', 'toTop', 'atTop', 'descend', 'back']);
 /** The phases that hold, or are coming for, one of the deck's places to wait. */
 const QUEUING: ReadonlySet<Phase> = new Set<Phase>(['atFoot', 'climb', 'toSpot', 'waiting', 'toCar', 'hopIn']);
+/** How many of the crowd are put on her train when nobody is waiting on the deck as she boards. */
+const SUMMONED = 3;
+/** How far from the foot of the stairs a child may be and still be put on her train, metres: the park round the ride, not another building. */
+const SUMMON_REACH = 100;
 
 /**
  * **The Sky Cruiser's own riders, from the foot of the entry stairs to the foot
@@ -154,6 +160,13 @@ export class CruiserRiders implements CruiserService {
   private nextTicket = 1;
   private readonly here = new Vector3();
   private readonly there = new Vector3();
+  private readonly turn = new Quaternion();
+  /** The crowd, as `carry` was last handed it — for {@link fillTrain}, which she can ask for between frames. */
+  private crowd: readonly NpcCharacter[] = [];
+  /** Her train, and the seats in it to fill, until the crowd is here to fill them from ({@link fillTrain}). */
+  private filling: { readonly car: Car; readonly seats: readonly number[] } | null = null;
+  /** Scratch for {@link summon}: the children it could seat, nearest first. */
+  private readonly summonable: { readonly character: NpcCharacter; readonly reach: number }[] = [];
 
   constructor(deck: CruiserDeck) {
     this.deck = deck;
@@ -195,6 +208,8 @@ export class CruiserRiders implements CruiserService {
    * children waiting at the foot, and walk, seat and carry the rest.
    */
   carry(characters: readonly NpcCharacter[], dt: number): void {
+    this.crowd = characters;
+    if (this.filling) this.fill();
     for (const character of characters) {
       const ticket = (character.driver as Partial<CruiserPassenger>).cruiserTicket;
       if (ticket === null || ticket === undefined || this.tickets.get(ticket) !== false) continue;
@@ -207,11 +222,104 @@ export class CruiserRiders implements CruiserService {
     }
   }
 
+  /**
+   * **Her train, filled** — Jim, 19 Dec 2026: *"make the sky ride multi-car
+   * trains … fill up with waiting children. If nobody waiting, on the player
+   * riding, summon a few NPCs instantly to move onto it."* Asked by `Coaster`
+   * as she boards, with the seats left free (hers and her pet's taken): every
+   * child waiting on the entry platform hops in; with nobody there, the
+   * nearest few of the crowd are seated at once. The train waits for anyone
+   * still in the air ({@link fillPending}, and the `'claimed'` seats).
+   */
+  fillTrain(car: Car, seats: readonly number[]): void {
+    this.filling = { car, seats };
+    if (this.crowd.length > 0) this.fill();
+  }
+
+  /** True while her train is still to be filled — before the crowd has been seen once, on the first frame of a deep link. */
+  get fillPending(): boolean {
+    return this.filling !== null;
+  }
+
+  private fill(): void {
+    const filling = this.filling;
+    this.filling = null;
+    if (!filling || filling.car.phase !== 'station') return;
+    const { car } = filling;
+    const free = filling.seats.filter((seat) => car.seats[seat] === 'empty');
+    let hopped = 0;
+    // Everyone waiting on the deck hops straight in, over the rail.
+    for (const rider of this.riders) {
+      if (free.length === 0) break;
+      if (rider.phase !== 'waiting' && rider.phase !== 'toSpot') continue;
+      const seat = free.shift()!;
+      rider.car = car;
+      rider.seat = seat;
+      car.seats[seat] = 'claimed';
+      car.claimedAt[seat] = car.dwell;
+      rider.phase = 'hopIn';
+      rider.hop = 0;
+      rider.from.set(rider.character.position.x, rider.y, rider.character.position.z);
+      hopped += 1;
+    }
+    if (hopped === 0) this.summon(car, free);
+  }
+
+  /** **A few of the crowd, onto her train at once** — the nearest free to go, each into a seat and riding. */
+  private summon(car: Car, free: number[]): void {
+    const summonable = this.summonable;
+    summonable.length = 0;
+    for (const character of this.crowd) {
+      if (character.scripted) continue;
+      if (typeof (character.driver as Partial<CruiserBoarder>).boardCruiser !== 'function') continue;
+      const reach = Math.hypot(character.position.x - this.foot.x, character.position.z - this.foot.z);
+      if (reach <= SUMMON_REACH) summonable.push({ character, reach });
+    }
+    summonable.sort((a, b) => a.reach - b.reach);
+    let seated = 0;
+    for (const { character } of summonable) {
+      if (seated >= SUMMONED || free.length === 0) break;
+      const ticket = this.nextTicket;
+      if (!(character.driver as unknown as CruiserBoarder).boardCruiser(ticket)) continue;
+      this.nextTicket += 1;
+      this.tickets.set(ticket, true);
+      const seat = free.shift()!;
+      character.beginScripted();
+      const at = this.deck.seatAt(car, seat, new Vector3());
+      this.riders.push({
+        character,
+        ticket,
+        phase: 'riding',
+        resume: 'atTop',
+        at: this.deck.toStation(at),
+        y: at.y,
+        facing: 0,
+        path: [],
+        leg: 0,
+        held: 0,
+        heldBy: null,
+        pastHer: false,
+        spot: null,
+        car,
+        seat,
+        hop: 0,
+        from: new Vector3(),
+        to: new Vector3(),
+      });
+      car.seats[seat] = 'aboard';
+      const facing = this.deck.seatTurn(car, seat, this.turn);
+      character.setScriptedSeat(at.x, at.y, at.z, facing, this.turn);
+      seated += 1;
+    }
+    summonable.length = 0;
+  }
+
   /** Everyone back to the park where they stand: the ride is going. */
   dispose(): void {
     for (const rider of [...this.riders]) this.letGo(rider);
     this.tickets.clear();
     this.done.clear();
+    this.filling = null;
   }
 
   private take(character: NpcCharacter, ticket: number): void {
@@ -392,7 +500,8 @@ export class CruiserRiders implements CruiserService {
           return;
         }
         const seat = this.deck.seatAt(car, rider.seat, this.here);
-        rider.character.setScriptedSeat(seat.x, seat.y, seat.z, car.yaw, car.body.quaternion);
+        const facing = this.deck.seatTurn(car, rider.seat, this.turn);
+        rider.character.setScriptedSeat(seat.x, seat.y, seat.z, facing, this.turn);
         return;
       }
 
