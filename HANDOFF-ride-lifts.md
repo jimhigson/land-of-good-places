@@ -9,29 +9,45 @@ take the lift; anyone may.
 
 - **One lift machine**: `src/world/lift/Lift.ts` (abstract `Lift<Stop>`): phases,
   call, panel seam (`floors`/`go`/`panelState`/`call`), boarding, holding,
-  letGo, step out, companion. `HotelLift`, the castle's `LiftRide` and the new
-  `RideLift` extend it and say only their stops, doors, steps and travel
-  (portal vs a car that climbs). Fixes in passing: the hotel's 'going' replayed
-  the boarding glide from phaseT 0 (now the step is held, stepT).
-- **RideLift** (`src/world/lift/RideLift.ts`): two stops in the park; a glass
-  shaft, a car that really rises with her in it, sliding doors at each stop.
-  Built from primitives (architecture, not a character). The shaft is one
-  filled box collider: she is only ever *glided* in and out by the ride, so
-  nobody can be inside it on foot (no trap); stand spots are a body clear.
-- **Skyride**: one lift per platform at the platforms' far (−Z) end, top door
-  onto the deck through a gap in the far-end railing (Blender: cruiser_station_build.py),
-  bottom door facing away along the track. Mirrored on the exit.
-- **Rail Race**: TBD (see below).
-- **Wheelchair question**: stubbed in ONE place, `src/world/lift/wheelchair.ts`
-  (`usesWheelchair(player)` reads `Player.usesWheelchair` when present — the
-  name `feat/wheelchair`'s HANDOFF promises). Rebase onto it when it lands.
+  letGo, step out, companion. `HotelLift`, the castle's `LiftRide` and
+  `RideLift` extend it. Fixed in passing: the hotel's 'going' replayed the
+  boarding glide from phaseT 0 (the step now has its own stepT).
+- **RideLift** (`src/world/lift/RideLift.ts`, drawn by `src/art/models/rideLift.ts`,
+  numbers in `src/world/lift/rideLiftDimensions.ts`): two stops in the park; a
+  glass shaft, a car that climbs with her in it, sliding doors at each stop
+  (doors open only once the car is there; shut before it moves). Shaft = one
+  filled 'box' solid (nobody is inside on foot; she is glided in/out), stand
+  spots 1.1 m out of each door. `carry(to, done)` = autopilot.
+- **RideLifts** (`src/world/lift/RideLifts.ts`): registry in World; Game makes
+  one LiftPanel per lift + an input claim each. `byLift` +
+  `TapNavigator.byLift` hook: for a wheelchair user, a walk between a deck and
+  the ground goes to the lift door, rides, walks on. Off the Skyride a
+  wheelchair user is walked to the exit lift and carried down
+  (`Game.walkOffTheCruiser`).
+- **Skyride**: one lift per platform off its far (−Z) end, x ±3.3
+  (`STATION_LIFT_X`), top door onto the deck through a railing gap
+  (cruiser_station_build.py reads STATION_LIFT_X + door width), bottom door
+  facing away along the track. Built in Coaster (before pylons).
+- **Rail Race**: one lift on the first flight's side (+X), beside the top
+  landing (`STATION_LIFT_ACROSS/ALONG` 5.25/−3.34), top door onto the top
+  landing through a railing gap (rail_race_station_build.py). Built in World
+  after the world phase (`railRaceLiftSite()`), inside the station's plot.
+- **Wheelchair question**: `src/world/lift/wheelchair.ts` `takesTheLift(who)`
+  reads `usesWheelchair` when present. Rebase when feat/wheelchair lands.
+
+## Placement commits (need a re-solve; combined re-solve is feat/park-bigger's)
+- `543b0dba9` Skyride: STATION_AREAS + bend loop + walks keep off the lifts.
+- `eb3d059ad` Rail Race: plot radius includes the lift (8.92 vs 6.57 m), so
+  STATION_EDGE_REACH 12.3 -> 15.1 (band 2.79-3.29 m). Bridge 2.8 m longer.
+  Existing park files place the tower 2.8 m further in than their plot until
+  re-solved.
 
 ## Status
 - [x] shared Lift; hotel + castle on it
-- [ ] RideLift + geometry + colliders
-- [ ] Skyride placement (+ railing gap, planner areas) — separate commit
-- [ ] Rail Race placement — separate commit
-- [ ] panel + interact zones in Game/World
-- [ ] tap-to-walk via lift for wheelchair
-- [ ] check:exits ride-lift section; check:hotel
-- [ ] headless screenshots; PR
+- [x] RideLift + geometry + collider; RideLifts; panels; zones; tap routing
+- [x] Skyride + Rail Race lifts and placement commits
+- [x] check:exits ride-lift section (rides each both ways + let go; solid-shaft control)
+- [ ] regenerated glbs committed (blend:cruiser-station, blend:rail-race-station)
+- [ ] tsc, check:exits (EXITS_STOP_AFTER=lifts), check:hotel, check:flat-primitives
+- [ ] one seed validated/re-solved
+- [ ] headless screenshots (car bottom + top); PR
