@@ -187,6 +187,20 @@ if (exempted.length > 0) failures.push('a plot within the arrival exemption refu
 // and a fresh draw that is refused a few more times — all three rungs must
 // appear and the solve must still end. The geometry half above is what proves
 // real blockers are named; this proves the ladder climbs.
+//
+// **On park seed 14, not the canonical park** (#946). Forced refusals alter
+// the generator, so the child solves from restart 0 and walks every restart
+// the train and the cruiser refuse, under the real piece budget. On the
+// combined layout (the Spooky House, both stations, the ferris booth and the
+// multilevel paths) seed 5 never got there: 24 M pieces spent by restart 11,
+// the train searching (`ParkSolveExhausted`, budget 'pieces'; seed 5 ships
+// restart 20). Measured the same way, forced, on the combined layout: seed 14
+// reaches every rung (40 refusals, 21 rung-1 and 18 rung-2 redraws, decision
+// zero once) and ends solved at restart 12 on 14 M pieces; seed 9 did too
+// on 18.7 M. Seeds 3, 4 and 15 never reached decision zero (rung 2 absorbed
+// the forty, or the hotel dead-ended on draws), and seeds 5 and 7 ran out of
+// budget. So this swaps the seed rather than the budget or the forty.
+const MACHINERY_SEED = 14;
 const child = spawnSync(
   process.execPath,
   [
@@ -202,7 +216,7 @@ const child = spawnSync(
     'await (await import("./src/physics/rapier.ts")).loadPhysics(); const m = await import("./src/world/parkLayout.ts"); void m.PARK_LAYOUT.entries.size;',
   ],
   {
-    env: { ...process.env, LGP_LAYOUT_REFUSE: 'hotel:40' },
+    env: { ...process.env, LGP_SEED: String(MACHINERY_SEED), LGP_LAYOUT_REFUSE: 'hotel:40' },
     encoding: 'utf8',
     maxBuffer: 64 * 1024 * 1024,
   },
@@ -228,7 +242,7 @@ const restarts = new Set(
 // therefore its own failure, named as such, and never four plausible zeroes.
 const tracedNothing = traceLines.every((line) => / no solve ran in this process/.test(line));
 said.push(
-  `machinery (LGP_LAYOUT_REFUSE=hotel:40, seed ${PARK_LAYOUT.seed}): ${traceLines.length} trace line(s), ` +
+  `machinery (LGP_LAYOUT_REFUSE=hotel:40, park seed ${MACHINERY_SEED}): ${traceLines.length} trace line(s), ` +
     `${refusals} refusal(s), ${rungOne} rung-1 redraw(s), ${rungTwo} rung-2 redraw(s), ` +
     `${decisionZero} decision zero(s), ${restarts.size} restart(s) [${[...restarts].join(',')}], solved=${solved}` +
     (child.status === 0 ? '' : `, child exit ${child.status}`),
