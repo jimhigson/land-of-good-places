@@ -10,7 +10,7 @@ import { lowestUnderside } from '../../entities/Player';
 import { BALL_PIT_RADIUS } from '../building/ballPitSize';
 import { BALL_PIT_X, BALL_PIT_Z, CASTLE_WALL_HEIGHT, castleToWorld, worldToCastle } from '../building/layout';
 import { CHUTE_ENVELOPE, SlideFrame, troughFloorAt, type SlideRide } from '../building/SlideRide';
-import { upFor } from '../up';
+import { faceOnGround, upFor } from '../up';
 import { slideLandingSpot } from './landing';
 import {
   REST_BIN,
@@ -394,7 +394,12 @@ export class RoofRiders implements RoofSlideService {
         rider.at.lerpVectors(rider.from, rider.to, s);
         upFor(rider.at.x, rider.at.y, rider.at.z, _up);
         rider.at.addScaledVector(_up, Math.sin(Math.PI * u) * HOP_ARC);
-        character.setScriptedPose(rider.at.x, rider.at.y, rider.at.z, rider.facing, 0);
+        // Tucked up, holding on, as she sits on any ride: a cannonball into
+        // the chute. A child in a wheelchair has moved out of it to get on, as
+        // she does onto every ride, and it folds away (`NpcCharacter.animate`).
+        this.seat.position.copy(rider.at);
+        faceOnGround(this.seat, rider.facing);
+        character.setScriptedSeat(rider.at.x, rider.at.y, rider.at.z, rider.facing, this.seat.quaternion, 'seated');
         if (u < 1) return;
         // Down she goes. Even if the player has got onto the slide in the
         // second the hop took: their bodies never meet (`CROWD_SLIDER_GROUPS`).
