@@ -1146,11 +1146,21 @@ export class World implements GameSystem {
    * not a world ride (a curtain game is `MiniGameHost`'s).
    */
   boardStallRide(stallId: string): boolean | null {
-    if (stallId === 'railRacer') return this.railRace.requestBoard();
-    if (stallId === 'skyCruiser') return this.coaster.requestBoard();
-    if (stallId === 'spaceFerrisWheel') return this.ferrisWheel.requestBoard();
-    return null;
+    const board = this.stallRides.get(stallId);
+    return board ? board() : null;
   }
+
+  /** Whether `stallId` is a world ride ({@link boardStallRide}) rather than a curtain game. */
+  sellsARide(stallId: string): boolean {
+    return this.stallRides.has(stallId);
+  }
+
+  /** {@link boardStallRide}'s rides, by id. */
+  private readonly stallRides: ReadonlyMap<string, () => boolean> = new Map([
+    ['railRacer', () => this.railRace.requestBoard()],
+    ['skyCruiser', () => this.coaster.requestBoard()],
+    ['spaceFerrisWheel', () => this.ferrisWheel.requestBoard()],
+  ]);
 
   /**
    * **"Next day"** — the ☰ menu's way out of anywhere: tomorrow morning, waking

@@ -1276,14 +1276,13 @@ export class Game {
       const wheel = this.world.ferrisWheel;
       if (riding) {
         // Its car, its friends and its lights are built at once (`cut`), and
-        // the view held on the frame before the press while they are warmed
+        // the view held where it is while they are warmed
         // (`core/viewWarmup.ts`) — the iris used to cover both — then it
-        // glides into her eyes in the car.
+        // glides into her eyes in the car (the move waits out the hold).
+        // `cut` first: the car it builds is where her eyes are.
         cut?.();
-        void this.revealHold.request('ferris').then(() => {
-          if (!wheel.isRiding || this.cameraOverride !== null) return;
-          rideSweep(wheel.rideView?.camera ?? null);
-        });
+        rideSweep(wheel.rideView?.camera ?? null);
+        void this.revealHold.request('ferris');
         return;
       }
       // Off at the foot of the wheel: the view glides out of her eyes to her
@@ -1335,7 +1334,7 @@ export class Game {
     // No stall may open while a ride has her — see `MiniGameHost.riding`.
     this.miniGames.riding = () => this.player.riding;
     // Every booth's chip, wired to the framework that runs what is behind it.
-    this.world.stalls.onEnter = (stallId) => this.miniGames.enter(stallId);
+    this.world.stalls.onEnter = (stallId) => this.intoBooth(stallId);
     // The Rail Race has no booth: its prompt is on its station's platform, and
     // goes through the same gate by the ride's id (`World.boardStallRide`).
     this.world.railRace.onPlatformPress = () => this.miniGames.enter('railRacer');
@@ -3081,7 +3080,9 @@ export class Game {
       this.sweepFor = Number.NaN;
       return;
     }
-    this.sweepFor += dt;
+    // Not on while the view is held (a ride's new car warming): it would
+    // open part-way through the move.
+    if (!this.revealHold.holding) this.sweepFor += dt;
     const k = smoothstep(0, 1, this.sweepFor / this.sweepSeconds);
     this.sweep.blend(this.sweepTo ?? this.camera.camera, this.player.position, k);
     if (this.sweepHides) {
@@ -3127,16 +3128,7 @@ export class Game {
    */
   private throughDoor(midpoint: () => void, ready?: Promise<unknown> | (() => Promise<unknown>), opened?: () => void): void {
     const her = this.player;
-    if (this.doorShot === null) this.doorZoom = this.camera.targetZoom;
-    this.doorClose = Math.min(
-      CAMERA_ZOOM_MAX,
-      Math.max(this.doorZoom, this.camera.zoomToFit(DOOR_CLOSE_HALF_WIDTH, DOOR_CLOSE_HALF_HEIGHT, 0)),
-    );
-    this.doorShot = 'in';
-    this.doorShotFor = 0;
-    this.doorFrom.copy(her.position);
-    this.camera.cancelLook();
-    this.walkOnThroughDoor();
+    this.closeInOnTheDoor();
     window.clearTimeout(this.doorTimer);
     this.doorTimer = window.setTimeout(
       () =>
@@ -3155,15 +3147,60 @@ export class Game {
             if (this.doorShot !== 'held') return;
             this.doorShot = 'out';
             this.doorShotFor = 0;
-            if (this.doorWent) this.walkOnThroughDoor();
+            if (this.doorWent) this.walkOnThroughDoor(false);
           },
         ),
       Math.max(0, DOOR_IN_SECONDS - IRIS_CLOSE_SECONDS) * 1000,
     );
   }
 
-  /** {@link throughDoor}'s camera: `'in'`, coming in close; `'held'`, close, behind the iris; `'out'`, going back out. */
-  private doorShot: 'in' | 'held' | 'out' | null = null;
+  /**
+   * **Into a booth through its door, seen** — the Spooky House's door, and
+   * every striped booth's: the same close shot as {@link throughDoor}, her
+   * walking on into the door as the camera comes in, and then the booth's own
+   * curtain closes over the close-up. When it opens again on the park she is
+   * where she was, at the door, so she turns and walks out of it as the camera
+   * goes back out ({@link advanceDoorShot}). A ride a booth sells (the ferris
+   * wheel's kiosk) boards at once, with its own way in.
+   */
+  private intoBooth(stallId: string): void {
+    if (this.world.sellsARide(stallId) || this.player.riding || this.miniGames.frozen || this.doorShot !== null) {
+      this.miniGames.enter(stallId);
+      return;
+    }
+    this.tapNavigator.cancel();
+    this.closeInOnTheDoor();
+    window.clearTimeout(this.doorTimer);
+    this.doorTimer = window.setTimeout(() => {
+      if (this.doorShot !== 'in') return;
+      this.miniGames.enter(stallId);
+      // Its curtain is closing over her: held close until it opens again.
+      // Refused (something else had her first): back out at once.
+      this.doorShot = this.miniGames.frozen ? 'booth' : 'out';
+      this.doorShotFor = 0;
+    }, DOOR_IN_SECONDS * 1000);
+  }
+
+  /** {@link throughDoor}'s and {@link intoBooth}'s start: her zoom kept, the close shot's worked out, and her walk on into the door. */
+  private closeInOnTheDoor(): void {
+    if (this.doorShot === null) this.doorZoom = this.camera.targetZoom;
+    this.doorClose = Math.min(
+      CAMERA_ZOOM_MAX,
+      Math.max(this.doorZoom, this.camera.zoomToFit(DOOR_CLOSE_HALF_WIDTH, DOOR_CLOSE_HALF_HEIGHT, 0)),
+    );
+    this.doorShot = 'in';
+    this.doorShotFor = 0;
+    this.doorFrom.copy(this.player.position);
+    this.camera.cancelLook();
+    this.walkOnThroughDoor(false);
+  }
+
+  /**
+   * {@link throughDoor}'s camera: `'in'`, coming in close; `'held'`, close,
+   * behind the iris; `'booth'`, close, behind a booth's curtain; `'out'`,
+   * going back out.
+   */
+  private doorShot: 'in' | 'held' | 'booth' | 'out' | null = null;
   private doorShotFor = 0;
   /** Her own zoom before the door's close shot took it, given back as it ends. */
   private doorZoom = 1;
@@ -3175,10 +3212,10 @@ export class Game {
   private doorWent = false;
   private doorTimer = 0;
 
-  /** She walks on, the way she is facing, {@link DOOR_WALK} — into a doorway, or in from one. */
-  private walkOnThroughDoor(): void {
+  /** She walks on, the way she is facing, {@link DOOR_WALK} — into a doorway, or in from one; `turnRound`, back the way she came, out of a booth's. */
+  private walkOnThroughDoor(turnRound: boolean): void {
     const her = this.player;
-    const facing = her.facing;
+    const facing = her.facing + (turnRound ? Math.PI : 0);
     const at = her.position;
     const ahead = { x: at.x + Math.sin(facing) * DOOR_WALK, y: at.y, z: at.z + Math.cos(facing) * DOOR_WALK };
     this.tapNavigator.walkFor([ahead], () => undefined, true);
@@ -3186,6 +3223,13 @@ export class Game {
 
   /** A frame of {@link throughDoor}'s camera, before her own camera moves: where it is to be. */
   private advanceDoorShot(dt: number): void {
+    if (this.doorShot === 'booth') {
+      if (this.miniGames.frozen) return;
+      // The booth's curtain is opening on the park: out of its door.
+      this.doorShot = 'out';
+      this.doorShotFor = 0;
+      this.walkOnThroughDoor(true);
+    }
     if (this.doorShot === null || this.doorShot === 'held') return;
     this.doorShotFor += dt;
     if (this.doorShot === 'in') {
