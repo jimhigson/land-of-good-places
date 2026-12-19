@@ -83,10 +83,14 @@ export const TRAIN_STOPS_SHORT = 1.5;
  * here, or waits at its station with the doors shut until the one ahead has
  * pulled away. Two trains on one loop must never meet; they start half the
  * loop apart, but each waits at every station and for anybody on the line,
- * so the gap between them changes all day. A train's length and a bit: far
- * enough that the one behind is plainly waiting, not nudging.
+ * so the gap between them changes all day.
+ *
+ * Short enough that both trains can stand at two neighbouring stations at
+ * once: on seed 5 the two platforms are 19.1 m apart round a 150 m loop, which
+ * leaves 6.2 m between one train's nose and the other's tail. It still
+ * comes to a smooth stop there: from cruising that takes 3.3 m.
  */
-export const TRAIN_KEEPS_BACK = 14;
+export const TRAIN_KEEPS_BACK = 5;
 
 /** How far down the line the train looks for someone on it, metres: well past its stopping distance at cruise. */
 const LOOK_AHEAD = 24;
