@@ -44,7 +44,7 @@ import type { PlatformWait, PlatformWaitRide } from '../platformWait';
 import { pressAction, type InteractZone } from '../interact';
 import { highlightObject } from '../highlight';
 import { CASTLE_WINDOWS, checkCastleWindows } from './castleWindows';
-import { CART_BODY_LENGTH, CART_ENVELOPE, CART_EYE_HEIGHT, CART_RIDER_DROP, CART_ROWS, CART_SEAT_HEIGHT, cartSeatTop } from './cart';
+import { CART_BODY_LENGTH, CART_ENVELOPE, CART_EYE_HEIGHT, CART_RIDER_DROP, CART_ROW_PITCH, CART_ROWS, CART_SEAT_HEIGHT, cartSeatTop } from './cart';
 // A type only: the model itself is a chunk of its own, fetched with the game (`cruiserCarModel.ts`).
 import type { CruiserCarPaint } from '../../art/models/cruiserCar';
 import { CRUISER_CAR_MODEL } from './cruiserCarModel';
@@ -77,7 +77,8 @@ import type { CompanionSeat, Player, RideHolder } from '../../entities/Player';
  * **Where her companion rides**, in the cart's frame: on the back row's
  * cushion ({@link CART_ROWS}), behind her, its feet on the seat as the train's
  * and the Rail Race's companions sit. Before the car had seats it stood on the
- * floor of a solid box, 0.7 m behind her, buried to the ears.
+ * floor of a solid box, 0.7 m behind her, buried to the ears; now it is a row
+ * {@link CART_ROW_PITCH} behind.
  */
 const COMPANION_SEAT = { y: cartSeatTop(KID_HIP_HEIGHT), z: CART_ROWS.back } as const;
 const COMPANION_AT = /* @__PURE__ */ new Vector3();
@@ -160,25 +161,43 @@ export const CAR_COUNT = CAR_PAINT.length;
 const SEAT_Z = [CART_ROWS.front, CART_ROWS.back] as const;
 /**
  * **Cars to a train.** Jim, 19 Dec 2026: *"make the sky ride multi-car
- * trains, using the same car model. Three cars per train, and fill up with
- * waiting children."* Each train is {@link TRAIN_CARS} of the one car model,
- * coupled {@link COUPLING} apart, one colour to a train ({@link CAR_PAINT}).
- * Its seats are numbered front to back, two to a car: hers the front car's
- * front row, her companion's the row behind her.
+ * trains, using the same car model … and fill up with waiting children."*
+ * Then, the same day, *"make the cars bigger so two NPCs don't overlap"*: the
+ * car grew to seat its rows {@link CART_ROW_PITCH} apart, and three of them
+ * would no longer stand along the deck, so a train is two (his choice of the
+ * two ways it could go). Each train is {@link TRAIN_CARS} of the one car
+ * model, coupled {@link COUPLING} apart, one colour to a train
+ * ({@link CAR_PAINT}). Its seats are numbered front to back, two to a car:
+ * hers the front car's front row, her companion's the row behind her.
  */
-const TRAIN_CARS = 3;
+const TRAIN_CARS = 2;
 /** Seats in a train: two rows in each car. */
 const TRAIN_SEATS = TRAIN_CARS * SEAT_Z.length;
-/** Along the track from one car's seat mount to the next one's behind it, metres: a car's length and a coupling. */
-const COUPLING = CART_BODY_LENGTH + 0.2;
+/**
+ * Along the track from one car's middle to the next one's behind it, metres:
+ * the next car's front row a whole {@link CART_ROW_PITCH} behind this car's
+ * back row, so the two children either side of the coupling clear each other
+ * as the two in one car do — every seat of the train the same pitch apart.
+ * It leaves 0.35 m between the cars' bodies.
+ */
+const COUPLING = CART_ROWS.front - CART_ROWS.back + CART_ROW_PITCH;
 /**
  * How far ahead of the middle of the deck the front car stops, metres, so the
- * train's seats stand centred along the 6 m platform (±2.75 m), every one of
+ * train's seats stand centred along the 6 m platform (±2.78 m), every one of
  * them beside it to step in and out from. The train is longer than the
- * platform (7 m to 6 m): the front car's nose and the back car's tail stand a
- * little past its ends, over track that is clear of the station.
+ * platform (7.05 m to 6 m): the front car's nose and the back car's tail stand
+ * a little past its ends, over track that is clear of the station.
  */
-const LEAD_AHEAD = ((TRAIN_CARS - 1) * COUPLING - CART_ROWS.back) / 2;
+const LEAD_AHEAD = ((TRAIN_CARS - 1) * COUPLING - CART_ROWS.front - CART_ROWS.back) / 2;
+/**
+ * Each seat of a train, along it from the front car's middle, metres, on
+ * straight track, front to back: the one owner `scripts/measure-rider-depth.mts`
+ * asks how far apart the riders sit.
+ */
+export const TRAIN_SEAT_ALONG: readonly number[] = Array.from(
+  { length: TRAIN_SEATS },
+  (_, seat) => -Math.floor(seat / SEAT_Z.length) * COUPLING + SEAT_Z[seat % SEAT_Z.length]!,
+);
 /** Front car to front car, the nearest one train comes to the train ahead of it, metres: a train's length and a gap a child can see between them. */
 const CAR_SPACING = (TRAIN_CARS - 1) * COUPLING + CART_BODY_LENGTH + 2.3;
 /** How hard a car slows for the one ahead of it — a queue at the station — m/s². */

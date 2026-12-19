@@ -2,9 +2,9 @@
 # change the owner named on each line and re-run the build.
 CAR_W = 1.5  # CART_BODY_WIDTH, src/world/coaster/cart.ts
 CAR_H = 0.7  # CART_BODY_HEIGHT
-CAR_L = 2.2  # CART_BODY_LENGTH
-ROW_FRONT = 0  # CART_ROWS.front: her hips, along the car
-ROW_BACK = -0.7  # CART_ROWS.back: her companion's
+CAR_L = 3.35  # CART_BODY_LENGTH
+ROW_FRONT = 0.575  # CART_ROWS.front: her hips, along the car
+ROW_BACK = -1.2750000000000001  # CART_ROWS.back: her companion's
 SEAT_TOP = 0.4100  # cartSeatTop(KID_HIP_HEIGHT)
 RAIL_GAUGE = 1.1  # src/world/coaster/cruiserDimensions.ts
 RAIL_R = 0.075  # RAIL_RADIUS

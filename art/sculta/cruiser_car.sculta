@@ -36,7 +36,7 @@ def plan(d) = corner(TW / 2 - FRONT_R, TL / 2 - FRONT_R, FRONT_R, 0, d) + corner
 _tub = extrude2d(plan(0), BOTTOM, CAR_H)
   | bevel(bottom_rim, 0.06, segs=2)
   | shell(WALL, open_top=true)
-DECK_FROM = 0.72
+DECK_FROM = ROW_FRONT + 0.72  # in front of her knees
 _deck = extrude2d(plan(WALL / 2), CAR_H - 0.1, CAR_H) | intersect(box(2, 1, 1, at=(0, DECK_FROM + 0.5, 0.5)))
 
 # ---- lemon trim: the rim, a bumper round the nose, a star on each side -----
@@ -72,7 +72,8 @@ WHEEL_T = 0.1
 WHEEL_GAP = 0.02    # clear of the rail's outer side
 _wx = RAIL_GAUGE / 2 + RAIL_R + WHEEL_GAP + WHEEL_T / 2
 _wheel = cyl(WHEEL_R, WHEEL_T, segs=20, axis=x)
-_wheels = [_wheel | move(sx * _wx, sy * 0.72, BOTTOM) for (sx, sy) in [(1, 1), (-1, 1), (1, -1), (-1, -1)]]
+WHEEL_Y = 0.95      # each pair this far from the middle, along: under the rows, near enough the middle to stay over the rails on a bend
+_wheels = [_wheel | move(sx * _wx, sy * WHEEL_Y, BOTTOM) for (sx, sy) in [(1, 1), (-1, 1), (1, -1), (-1, -1)]]
 
 # ---- the parts the game loads, by name, front turned to -Y ----------------
 tub = _tub | add(_deck) | rot(0, 0, 180) | mat("tub", color=PINK)

@@ -443,7 +443,7 @@ export class CruiserRiders implements CruiserService {
         const spot = WAIT_SPOTS[rider.spot ?? 0]!;
         this.stand(rider, dt, { x: 0, z: spot.z });
         const car = this.deck.stationCar();
-        // One at a time to the car: its two seats are 0.7 m apart, and they are 1 m across.
+        // One at a time to the train, so a child walking to her seat never meets one hopping into the next.
         if (!car || this.riders.some((r) => r.phase === 'toCar' || r.phase === 'hopIn')) return;
         for (let seat = 0; seat < car.seats.length; seat += 1) {
           if (!this.deck.mayClaim(car, seat)) continue;

@@ -21,7 +21,8 @@ import { Vector3 } from 'three';
  */
 export const CART_BODY_WIDTH = 1.5;
 export const CART_BODY_HEIGHT = 0.7;
-export const CART_BODY_LENGTH = 2.2;
+/** Long enough for two rows {@link CART_ROW_PITCH} apart: 1.1 m of nose, the pitch, 0.4 m of tail. It was 2.2 m. */
+export const CART_BODY_LENGTH = 3.35;
 
 /**
  * The rider's eye above the track centre line — the seat mount (0.6) plus the
@@ -43,18 +44,37 @@ export const CART_SEAT_HEIGHT = 0.6;
 export const CART_RIDER_DROP = 0.55;
 
 /**
- * **The car's two rows of seats**, as where a rider's hips sit along the car,
- * metres, +Z forward from the seat mount.
+ * **From one row's hips to the next one's**, metres — Jim, 19 Dec 2026:
+ * *"Make the cars bigger so two NPCs don't overlap."* A child here is mostly
+ * head (`kid.ts`: more than half of her 2.12 m), and her head, hair and bag
+ * reach 0.86 m in front of her hips and 0.87 m behind them at the most
+ * (`scripts/measure-rider-depth.mts`, every hair style and backpack). Two of
+ * the crowd, each at the largest size the crowd comes in (×1.04), clear each
+ * other at 1.80 m; this clears them, and her crown behind her (1.81 m), too.
+ * Only the sun hat's brim reaches further (2.12 m): with the sun hat on and no
+ * pet out, the child behind her brushes it.
  *
- * The front row is hers: the seat mount, the camera above it, unmoved. The
- * back row is where her companion rides, 0.7 m behind her — the distance it
- * always rode at, on the floor of a solid box, before the car had seats.
+ * It was 0.7 m, and two children sat a metre inside each other's heads.
+ */
+export const CART_ROW_PITCH = 1.85;
+
+/**
+ * **The car's two rows of seats**, as where a rider's hips sit along the car,
+ * metres, +Z forward from the car's middle.
+ *
+ * The front row is hers: the seat mount, the camera above it. It stands 1.1 m
+ * behind the car's nose, room for her legs and the little deck over them, and
+ * the back row {@link CART_ROW_PITCH} behind it, 0.4 m in from the tail —
+ * the room both always had, before the car was lengthened between them.
  *
  * Read by `Coaster.ts`, which seats the riders, and by
  * `scripts/build-cruiser-car.mts`, which writes them into the Sculta model's
  * constants — so the seats are built under the riders rather than near them.
  */
-export const CART_ROWS = { front: 0, back: -0.7 } as const;
+export const CART_ROWS = {
+  front: CART_BODY_LENGTH / 2 - 1.1,
+  back: CART_BODY_LENGTH / 2 - 1.1 - CART_ROW_PITCH,
+} as const;
 
 /**
  * **The top of a seat cushion**, above the centre line, for a rider whose hips
