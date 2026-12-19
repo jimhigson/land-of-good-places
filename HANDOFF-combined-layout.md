@@ -196,3 +196,7 @@ all 16 parks re-solved once, CI green. Do not merge it; the Overseer does.
   ordinary verdict (coplanar), the real-park proof of both collapse fixes.
   Judged and rejected: 5 r15-r17, 13 r10-r11, 2 r8-r10. Only seed 5 left (r18+).
   Accepted restarts to install: 15 r0, 11 r6, 13 r12, 2 r11, 5 (pending).
+- 05:5x ALL 16 ACCEPTED (1c6bfa29c): build:parks --recorded-only kept 0 1 3 4 6 7 8 9
+  10 12 14 unchanged and installed 2 r11, 5 r20, 11 r6, 13 r12, 15 r0 (proven,
+  control seeing). Draft PR #946 opened. Next: CI reds at root, then report
+  PR number, head, preview URL (newest "Deploy PR preview" comment, curl 200).
