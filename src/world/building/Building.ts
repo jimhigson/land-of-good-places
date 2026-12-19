@@ -47,13 +47,18 @@ import { ShopUnits } from './ShopUnits';
 import { Shops } from './shops/Shops';
 import { CHUTE_ENVELOPE, SlideFrame, SlideRide, ginormousSlideRide, troughFloorAt } from './SlideRide';
 import { SlideBody } from '../slide/SlideBody';
+import type { NpcCharacter } from '../../entities/npc/NpcCharacter';
+import { RoofRiders } from '../slide/roofRiders';
+import { setRoofSlideService } from '../slide/roofService';
 import {
+  REST_BIN,
   SLIDE_AT_REST_FOR,
   SLIDE_BOARD_AT,
   SLIDE_FLIGHT_PATIENCE,
   SLIDE_GIVE_UP,
   SLIDE_LANDED_SPEED,
   SLIDE_STILL_SPEED,
+  TROUGH_REST_MARGIN,
 } from '../slide/rideEnds';
 import { Toilets } from './Toilets';
 import { Trampoline } from './Trampoline';
@@ -153,21 +158,6 @@ import {
 
 const RIDER_LIFT = 0.06;
 
-/**
- * How far clear of the trough's drawn floor the **lowest vertex** of a child
- * lying in the ginormous slide rests, in metres.
- *
- * This replaced `RECLINED_LIFT` (0.18 m on top of `RIDER_LIFT`), a constant set
- * for a backpack and never measured against the rest of her: on the canonical
- * ride a party hat's tip was 0.72 m through the trough and some vertex of her
- * was inside it on every one of 743 frames. The lift is now measured off her
- * own posed body at boarding (`Player.restingUnderside`), whatever she is
- * wearing, and lifted clear of the chute where each part of her actually is
- * (`SlideRide.restLift`) — so this is the only number left: two centimetres,
- * so she lies *on* the slide rather than hovering over it. `check:slide-rider`
- * measures every vertex of her against the bent chute and holds it at zero.
- */
-const TROUGH_REST_MARGIN = 0.02;
 
 
 /**
@@ -218,12 +208,6 @@ const CHASE_MAX_ACCELERATION = 21.6;
 const LENS_ANCHOR_HALF_LIFE = 0.02;
 const LENS_ANCHOR_MAX_ACCELERATION = 14.4;
 
-/**
- * How long a stretch of her body one underside point stands for, in metres.
- * A tenth of a metre of a 1.3 m child is thirteen or so points along her,
- * which is what `SlideRide.restLift` walks every frame.
- */
-const REST_BIN = 0.1;
 
 /**
  * How far **ahead** of you the grown-up rides, in metres of slide.
@@ -644,6 +628,8 @@ export class Building implements GameSystem {
    * along when she is slow. The ride reads where she has got to.
    */
   private readonly slideBody: SlideBody;
+  /** The crowd up on the castle's roof and down the slide (`slide/roofRiders.ts`). */
+  private readonly roofRiders: RoofRiders;
   /**
    * The chute's own solid, so a question about the ground under it — where a
    * leg may stand, where she lands in the balls — can look past it.
@@ -1108,6 +1094,18 @@ export class Building implements GameSystem {
     this.slideSolid = physics.solid(this.ginormousSlide.solidParts, 'smooth', 'the ginormous slide');
     this.slideBody = new SlideBody(physics, this.ginormousSlide);
     this.slideTop = slideTopBand(this.ginormousSlide);
+    // The crowd up on the roof and down this chute, as bodies of their own:
+    // taken in at the front door, where the crowd's portal takes children in.
+    const door = castleEntranceBand();
+    this.roofRiders = new RoofRiders({
+      physics,
+      slide: this.ginormousSlide,
+      door: { x: door.centreX, y: door.y, z: door.centreZ },
+      wayOut: () => this.wayOut(),
+      playerOnSlide: () => this.ride?.giant === true,
+      floorUnder: (x, z, y) => this.groundNear(x, z, y, this.slideSolid),
+    });
+    setRoofSlideService(this.roofRiders);
 
     // The trackside cameras, stood beside the chute that was just built — so
     // they are placed against the **solved route**, on whatever seed this is,
@@ -2039,6 +2037,26 @@ export class Building implements GameSystem {
     this.doorBubble.anchorAt(band.centreX, y + DOOR_LINE_HEIGHT, band.centreZ);
     this.doorBubble.setText(DOOR_REFUSED_LINE);
     this.doorBubbleFor = 1.6 + DOOR_REFUSED_LINE.length * 0.07;
+  }
+
+  /**
+   * **The crowd on the roof and the slide, for a frame** (`slide/roofRiders.ts`):
+   * after her own ride has moved, before the crowd's update commits their
+   * poses. From `World.update`, beside the Sky Cruiser's riders.
+   */
+  carryRoofRiders(characters: readonly NpcCharacter[], dt: number): void {
+    this.roofRiders.carry(characters, dt);
+  }
+
+  /** The crowd, for instruments: who the roof has, and doing what. */
+  get roofRidersNow(): RoofRiders {
+    return this.roofRiders;
+  }
+
+  /** Everyone the roof has back in the park, and the crowd no longer told it is there. */
+  dispose(): void {
+    this.roofRiders.dispose();
+    setRoofSlideService(null);
   }
 
   private leaveInterior(): void {

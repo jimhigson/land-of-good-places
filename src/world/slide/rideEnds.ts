@@ -40,3 +40,26 @@ export const SLIDE_AT_REST_FOR = 0.3;
  * (it always has) still ends.
  */
 export const SLIDE_FLIGHT_PATIENCE = 5;
+
+/**
+ * How far clear of the trough's drawn floor the **lowest vertex** of a child
+ * lying in the ginormous slide rests, in metres.
+ *
+ * This replaced `RECLINED_LIFT` (0.18 m on top of `RIDER_LIFT`), a constant set
+ * for a backpack and never measured against the rest of her: on the canonical
+ * ride a party hat's tip was 0.72 m through the trough and some vertex of her
+ * was inside it on every one of 743 frames. The lift is now measured off her
+ * own posed body at boarding (`Player.restingUnderside`), whatever she is
+ * wearing, and lifted clear of the chute where each part of her actually is
+ * (`SlideRide.restLift`) — so this is the only number left: two centimetres,
+ * so she lies *on* the slide rather than hovering over it. `check:slide-rider`
+ * measures every vertex of her against the bent chute and holds it at zero.
+ */
+export const TROUGH_REST_MARGIN = 0.02;
+
+/**
+ * How long a stretch of her body one underside point stands for, in metres.
+ * A tenth of a metre of a 1.3 m child is thirteen or so points along her,
+ * which is what `SlideRide.restLift` walks every frame.
+ */
+export const REST_BIN = 0.1;

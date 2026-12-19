@@ -28,6 +28,8 @@ export interface RoofSlideService {
   finished(ticket: number): boolean;
   /** Gives the ticket back: she gave up before reaching the door, or gave up waiting. */
   leave(ticket: number): void;
+  /** How far into a wave she is now, 0 to 1 — out over the battlements, at whoever is in the park below. */
+  wave(ticket: number): number;
 }
 
 /**
@@ -46,6 +48,15 @@ export interface RoofPassenger {
  * chute at a time, so at most one waits at its top).
  */
 export const MAX_ON_THE_ROOF = 2;
+
+/**
+ * **`?roofSlide=often`** — the crowd goes up whenever it may and from further
+ * off, so whoever was sent to look at the roof sees somebody on it within the
+ * minute rather than waiting on the dice. A URL a developer types, in the
+ * spirit of `/spawn`; never on in play.
+ */
+export const ROOF_SLIDE_OFTEN: boolean =
+  typeof location !== 'undefined' && new URLSearchParams(location.search).get('roofSlide') === 'often';
 
 let current: RoofSlideService | null = null;
 

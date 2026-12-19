@@ -969,6 +969,8 @@ export class World implements GameSystem {
     if (crowdLive) this.train.carryPassengers(this.npcs.riders);
     // The Sky Cruiser's riders likewise, after its cars have moved and she has had first go at one.
     if (parkDrawn) this.coaster.carryRiders(this.npcs.riders, context.dt);
+    // The castle roof's, and the ginormous slide's (`slide/roofRiders.ts`).
+    if (parkDrawn) this.building.carryRoofRiders(this.npcs.riders, context.dt);
 
     // The arrival runs **before** the children, for exactly the reason the
     // train does: it writes the position of eleven of them, and their own
@@ -1308,6 +1310,7 @@ export class World implements GameSystem {
     this.keychainShop.dispose();
     this.train.dispose();
     this.coaster.dispose();
+    this.building.dispose();
     this.railRace.dispose();
     this.ferrisWheel.dispose();
     this.flowers.dispose();

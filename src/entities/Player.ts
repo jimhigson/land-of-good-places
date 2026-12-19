@@ -357,6 +357,34 @@ const REST_BAND = 0.1;
  */
 const REST_REACH = 0.1;
 
+/**
+ * **The underside of a child lying in a trough** — of every point of her
+ * drawn self `forEachPoint` gives, in her ride frame (`across` to her right,
+ * `up`, `along` towards her feet), the lowest against `floorAt` in each strip
+ * of her `binSize` long and {@link REST_BAND} wide, and of those only the
+ * ones that could touch it. What `SlideRide.restLift` walks. The one owner,
+ * for her ({@link Player.restingUnderside}) and for one of the crowd going down
+ * the ginormous slide (`world/slide/roofRiders.ts`).
+ */
+export function lowestUnderside(
+  forEachPoint: (visit: (across: number, up: number, along: number) => void) => void,
+  floorAt: (across: number) => number,
+  binSize: number,
+): RestPoint[] {
+  const lowest = new Map<string, RestPoint & { need: number }>();
+  forEachPoint((across, up, along) => {
+    const need = floorAt(across) - up;
+    const key = `${Math.round(along / binSize)}:${Math.round(across / REST_BAND)}`;
+    const was = lowest.get(key);
+    if (!was || need > was.need) lowest.set(key, { across, up, along, need });
+  });
+  let deepest = -Infinity;
+  for (const point of lowest.values()) if (point.need > deepest) deepest = point.need;
+  return [...lowest.values()]
+    .filter((point) => point.need >= deepest - REST_REACH)
+    .map(({ across, up, along }) => ({ across, up, along }));
+}
+
 /** Scratch for {@link Player.restingUnderside}, so boarding allocates nothing per vertex. */
 const _restInverse = /* @__PURE__ */ new Matrix4();
 const _restMatrix = /* @__PURE__ */ new Matrix4();
@@ -1335,30 +1363,20 @@ export class Player implements GameSystem {
     if (this.ridingFlag) applyRidePose(this.model, this.climbWave, 0, this.ridePosture);
     this.group.updateMatrixWorld(true);
     _restInverse.copy(this.group.matrixWorld).invert();
-    const lowest = new Map<string, RestPoint & { need: number }>();
-    this.model.root.traverseVisible((node) => {
-      const mesh = node as Partial<Mesh>;
-      const position = mesh.isMesh ? mesh.geometry?.attributes['position'] : undefined;
-      if (!mesh.matrixWorld || !position) return;
-      _restMatrix.multiplyMatrices(_restInverse, mesh.matrixWorld);
-      for (let i = 0; i < position.count; i += 1) {
-        _restVertex.fromBufferAttribute(position as BufferAttribute, i).applyMatrix4(_restMatrix);
-        // A model faces +Z with +X on her LEFT (three.js's right-handed frame),
-        // so "across to her right" is −x.
-        const across = -_restVertex.x;
-        const need = floorAt(across) - _restVertex.y;
-        const key = `${Math.round(_restVertex.z / binSize)}:${Math.round(across / REST_BAND)}`;
-        const was = lowest.get(key);
-        if (!was || need > was.need) {
-          lowest.set(key, { across, up: _restVertex.y, along: _restVertex.z, need });
+    return lowestUnderside((visit) => {
+      this.model.root.traverseVisible((node) => {
+        const mesh = node as Partial<Mesh>;
+        const position = mesh.isMesh ? mesh.geometry?.attributes['position'] : undefined;
+        if (!mesh.matrixWorld || !position) return;
+        _restMatrix.multiplyMatrices(_restInverse, mesh.matrixWorld);
+        for (let i = 0; i < position.count; i += 1) {
+          _restVertex.fromBufferAttribute(position as BufferAttribute, i).applyMatrix4(_restMatrix);
+          // A model faces +Z with +X on her LEFT (three.js's right-handed frame),
+          // so "across to her right" is −x.
+          visit(-_restVertex.x, _restVertex.y, _restVertex.z);
         }
-      }
-    });
-    let deepest = -Infinity;
-    for (const point of lowest.values()) if (point.need > deepest) deepest = point.need;
-    return [...lowest.values()]
-      .filter((point) => point.need >= deepest - REST_REACH)
-      .map(({ across, up, along }) => ({ across, up, along }));
+      });
+    }, floorAt, binSize);
   }
 
   /**
