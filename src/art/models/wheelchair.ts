@@ -303,6 +303,14 @@ export function poseInWheelchair(target: WheelchairPoseTarget, pose: WheelchairP
   target.rightArm.rotation.x = swing;
   target.leftArm.rotation.z = -ARM_OUT;
   target.rightArm.rotation.z = ARM_OUT;
+  sitLegsInWheelchair(target);
+}
+
+/**
+ * Her legs as they rest in the chair, feet on the footrest — on their own for
+ * a pose that owns everything else (the Rail Race's, on the flat-bed).
+ */
+export function sitLegsInWheelchair(target: Pick<WheelchairPoseTarget, 'leftLeg' | 'rightLeg'>): void {
   target.leftLeg.rotation.x = LEG_LEFT;
   target.rightLeg.rotation.x = LEG_RIGHT;
 }

@@ -100,11 +100,14 @@ export function seatRaceRider(
   rideScale: number,
   wobble: number,
   turnBody: number,
+  seatHeight: number = SEAT_HEIGHT,
 ): void {
   // flat-ok: local axis, leant by the cart's own quaternion
   const up = _up.set(0, 1, 0).applyQuaternion(cart.quaternion);
   const across = _across.set(1, 0, 0).applyQuaternion(cart.quaternion);
-  const lift = SEAT_HEIGHT * rideScale;
+  // The seat's surface — or the flat-bed's deck, for a rider in her own
+  // wheelchair (`CartHandle.riderHeight`).
+  const lift = seatHeight * rideScale;
   _seat
     .copy(cart.position)
     .addScaledVector(up, lift)

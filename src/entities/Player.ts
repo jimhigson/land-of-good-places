@@ -32,7 +32,7 @@ import { createGlasses } from '../art/models/glasses';
 import { poseInWheelchair, tipWheelie } from '../art/models/wheelchair';
 import { KID_HEIGHT } from '../art/models/kidHeight';
 import { createFaceLife, type FaceLife } from '../art/style/faceLife';
-import { poseRailRaceRider, type RiderPose } from '../world/railRace/duckPose';
+import { keepInWheelchair, poseRailRaceRider, type RiderPose } from '../world/railRace/duckPose';
 import { createRainbowRings, type RainbowRings } from '../art/effects/rainbowRing';
 import { createDustPuffs, type DustPuffs } from '../art/effects/dustPuff';
 import { disposeTree } from '../art/style/materials';
@@ -2306,7 +2306,11 @@ export class Player implements GameSystem {
     // finished writing `body.rotation.x`, `body.scale` and `head.rotation.x`,
     // which are the three things it needs to own outright while she is ducking.
     // See `railRace/duckPose.ts` and `railRaceRide`.
-    if (this.railRaceRide !== null) poseRailRaceRider(model, this.railRaceRide);
+    if (this.railRaceRide !== null) {
+      poseRailRaceRider(model, this.railRaceRide);
+      // On the flat-bed, in her own chair (`RailRace.requestBoard`).
+      if (this.ridesInChair && model.wheelchair) keepInWheelchair(model);
+    }
 
     // Secondary motion the model owns: the swishy ponytail, if that is what
     // the child chose. Last, and deliberately so — it is pinned to the world
