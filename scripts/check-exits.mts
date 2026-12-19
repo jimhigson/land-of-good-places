@@ -962,11 +962,9 @@ function hookFarMoves(body: CharacterBody): void {
     const original = own[name];
     if (typeof original !== 'function') continue;
     own[name] = (...args: unknown[]): unknown => {
-      const fx = own.feet.x;
-      const fy = own.feet.y;
-      const fz = own.feet.z;
+      const before = own.feet.clone();
       const result = original.apply(body, args);
-      const went = Math.hypot(own.feet.x - fx, own.feet.y - fy, own.feet.z - fz);
+      const went = own.feet.distanceTo(before);
       if (went > 0.05) farMoves.push(`${name} ${went.toFixed(3)} m to (${own.feet.x.toFixed(3)}, ${own.feet.y.toFixed(3)}, ${own.feet.z.toFixed(3)})`);
       return result;
     };
