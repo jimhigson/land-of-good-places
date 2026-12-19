@@ -24,6 +24,7 @@
  *    and down; she must end on her own feet on the deck, not riding, and the
  *    camera's eye must have been in the basket all the way round.
  */
+import './headless-canvas.mjs';
 import { Quaternion, Vector3 } from 'three';
 import { buildHeadlessPark, quietly } from './park-harness.mts';
 import { Player } from '../src/entities/Player.ts';
