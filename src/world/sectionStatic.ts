@@ -66,14 +66,6 @@ import { BATCHED_AWAY_LAYER, isStaticBatch } from './staticBatch';
 export const SECTION_SIZE_M = 48;
 
 /** The section size, or `?sectionM=` — for a harness measuring one size against another. */
-/** {@link SECTION_MIN_TRIANGLES}, or `?sectionMinTris=` — for a harness measuring what a cut costs below the line. */
-function minTrianglesRequested(search: string = typeof location === 'undefined' ? '' : location.search): number {
-  const asked = new URLSearchParams(search).get('sectionMinTris');
-  return asked !== null && Number.isFinite(Number(asked)) ? Number(asked) : SECTION_MIN_TRIANGLES;
-}
-
-const minTriangles = minTrianglesRequested();
-
 export function sectionSizeRequested(search: string = typeof location === 'undefined' ? '' : location.search): number {
   const asked = Number(new URLSearchParams(search).get('sectionM'));
   return Number.isFinite(asked) && asked >= 8 ? asked : SECTION_SIZE_M;
@@ -82,6 +74,12 @@ export function sectionSizeRequested(search: string = typeof location === 'undef
 export const SECTION_MIN_RADIUS_M = 24;
 /** Fewest triangles a section must carry on average for the cut to pay for its draw calls. */
 export const SECTION_MIN_TRIANGLES = 256;
+
+/** {@link SECTION_MIN_TRIANGLES}, or `?sectionMinTris=` — for a harness measuring what a cut costs below the line. */
+function minTrianglesRequested(search: string = typeof location === 'undefined' ? '' : location.search): number {
+  const asked = new URLSearchParams(search).get('sectionMinTris');
+  return asked !== null && asked !== '' && Number.isFinite(Number(asked)) ? Number(asked) : SECTION_MIN_TRIANGLES;
+}
 
 /** One source and the sections cut from it. */
 interface SectionRecord {
@@ -157,7 +155,12 @@ export class StaticSections {
    * allow. `measuredWhole` are the things a child can select: nothing inside one
    * is cut.
    */
-  cut(roots: readonly Object3D[], measuredWhole: ReadonlySet<Object3D>, size = sectionSizeRequested()): SectionCount {
+  cut(
+    roots: readonly Object3D[],
+    measuredWhole: ReadonlySet<Object3D>,
+    size = sectionSizeRequested(),
+    minTriangles = minTrianglesRequested(),
+  ): SectionCount {
     for (const root of roots) {
       root.updateWorldMatrix(true, true);
       const found: Mesh[] = [];
@@ -171,12 +174,12 @@ export class StaticSections {
         for (const child of node.children) visit(child);
       };
       visit(root);
-      for (const mesh of found) this.cutOne(mesh, size);
+      for (const mesh of found) this.cutOne(mesh, size, minTriangles);
     }
     return this.count;
   }
 
-  private cutOne(source: Mesh, size: number): void {
+  private cutOne(source: Mesh, size: number, minTriangles: number): void {
     if (sectionable(source) !== null || !source.parent) return;
     const geometry = source.geometry;
     if (!geometry.boundingSphere) geometry.computeBoundingSphere();
