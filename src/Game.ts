@@ -3136,11 +3136,14 @@ export class Game {
             // Any walk she was on ends here: left going, it walked her on
             // towards a point back outside, and out of the door again.
             this.tapNavigator.cancel();
-            midpoint();
-            this.doorWent = her.position.distanceTo(this.doorFrom) > DOOR_WENT_THROUGH;
-            // The far side opens on the close shot, already there.
+            // The far side opens on the close shot, already there — set before
+            // the door's own snap (`SpaceManager`'s `snapCamera`), so the snap
+            // aims at her for the zoom it will be drawn at, exactly where the
+            // follow aims on the next frame (`check:camera-framing`'s doors).
             this.camera.snapShotOverride(CAMERA_YAW_DEGREES, DOOR_CLOSE_PITCH_DEGREES, DOOR_CLOSE_DISTANCE);
             this.camera.snapShotZoom(this.doorClose);
+            midpoint();
+            this.doorWent = her.position.distanceTo(this.doorFrom) > DOOR_WENT_THROUGH;
             this.doorShot = 'held';
           },
           opened,
