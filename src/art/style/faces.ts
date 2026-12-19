@@ -987,7 +987,7 @@ export const FACE_PAINT_COLOURS = {
   skyPale: PALETTE.skyDayBottom,
   lilac: PALETTE.markerLilac,
   violet: PALETTE.flowerViolet,
-  purple: ART.spookyPurpleLight,
+  purple: PALETTE.spookyPurpleLight,
   night: PALETTE.skyDawnTop,
   moon: PALETTE.moon,
   rainbowRed: ART.rainbow[0] ?? PALETTE.flowerRed,
