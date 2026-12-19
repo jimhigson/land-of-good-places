@@ -343,7 +343,17 @@ const BUDGETS: Readonly<Record<string, Scene>> = {
   // code on that park measures those figures exactly. CI's SwiftShader
   // measured the same two figures (run 49263929633, Checks shard 11).
   'rail race': { path: '/rail-race', clock: 2, space: '', riding: true, offDraws: 9, offTris: 153_818, headroom: 1 },
-  'sky cruiser': { path: '/sky-cruiser', clock: 2, space: '', riding: true, offDraws: 14, offTris: 184_936 },
+  // **Re-measured after #958 and #962, 14 / 184,936 -> 44 / 90,058.** The
+  // Skyride's lens is now first person, and its bigger cars seat children
+  // beside her: one of them, drawn in full detail, sits just off the edge of
+  // the view with its 2.2 m bound poking into it, so all 29 of a child's part
+  // meshes (`npcs/crowd/crowd:*`, one instance each) draw for nothing — 29 of
+  // the 44. The rest are park tiles and batches at the edge of the view, as
+  // before; triangles fell by half. Measured with `MEASURE=1 OUT=` on main's
+  // park 5 on an M4 Pro and on CI's SwiftShader (run 50493750075, shard 11):
+  // the same two figures. A child's bound cut to her own size would take the
+  // 29 back.
+  'sky cruiser': { path: '/sky-cruiser', clock: 2, space: '', riding: true, offDraws: 44, offTris: 90_058 },
   ferris: { path: '/ferris', clock: 2, space: '', riding: true, offDraws: 24, offTris: 302_884 },
   // Re-measured on #792's park, and again on #895's, with no headroom: see the
   // Rail Race's notes above. Then 19 / 215,980 -> 20 / 220,962 when her body
