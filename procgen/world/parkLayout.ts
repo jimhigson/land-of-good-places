@@ -1,4 +1,4 @@
-import { SPUR_PAVED_REACH } from '../../src/core/constants';
+import { DOORMAT_LEAD, SPUR_PAVED_REACH } from '../../src/core/constants';
 import { BOUNDARY_WALL_COLLISION_HALF } from '../../src/world/boundary';
 import { entranceFacing } from '../../src/world/parkLayout';
 import { drawnCentreOf } from '../../src/world/parkLayout';
@@ -13,6 +13,8 @@ import { Quaternion, Vector3 } from 'three';
 import { Physics, type BodyShape } from '../../src/physics/Physics';
 import { capHeight, capMesh, lawnOffLevel, tiltToSphere, upAt } from '../../src/world/terrain';
 import { KID_HEIGHT } from '../../src/art/models/kidHeight';
+import { railRaceSiteRefusal } from './railRace/plan';
+import { RAIL_RACE_STATION_PLOT_ID } from '../../src/world/railRace/stationPlot';
 import { PARK_BOUNDARY } from '../../src/world/boundary';
 import { Rng, TAU, candidateRng, hashString } from '../../src/core/mathUtils';
 import { RING_PLOT_CLEARANCE, RING_RADIUS, columnsOf, counterFacing, exceptIndices, ignoredRefusals, plots, shortlistFor, traceLine, type LayoutRefusal, type LayoutRestartOutcome, type ParkLayout, type PlacedEntry, type PlotColumns } from '../../src/world/parkLayout';
@@ -137,12 +139,8 @@ function doormatFor(entry: ManifestEntry, x: number, z: number): readonly [numbe
       : doormatClearOfThePlot(entry, placedFootprint, x, z, door, standOff);
 }
 
-/**
- * How far out along its facing a path arrives at a doormat from — the head-on
- * lead `paths.ts` routes every spur through. One owner, asked here so a plot
- * is never placed with that lead in the boundary wall.
- */
-export const DOORMAT_LEAD = 3.5;
+/** The head-on lead every spur arrives through — owned by `src/core/constants.ts`. */
+export { DOORMAT_LEAD };
 
 /**
  * How far inside the boundary a doormat, and its lead, must stand: the widest
@@ -967,6 +965,27 @@ function drawCandidate(
     const distance = rng.range(entry.near.min, entry.near.max);
     return { x: near.x + Math.cos(angle) * distance, z: near.z + Math.sin(angle) * distance };
   }
+  // **A plot held to the edge is drawn in its edge band**: a bearing, then
+  // the gap to the edge within `nearEdge`, and the point on that bearing at
+  // that gap (the boundary is star-shaped, so the gap falls as the radius
+  // grows). The band is half a metre wide, so an area-uniform draw landed in
+  // it about one time in 140, and the Rail Race station — which refuses more
+  // sites than any other plot (where the track meets its platform, where an
+  // arch can serve it) — ran out of its 3000 draws and restarted the layout.
+  if (entry.nearEdge) {
+    const angle = rng.range(0, TAU);
+    const gap = rng.range(entry.nearEdge.min, entry.nearEdge.max) + entry.boundingRadius;
+    const dx = Math.cos(angle);
+    const dz = Math.sin(angle);
+    let inside = 0;
+    let outside = PARK_BOUNDARY.maxRadius;
+    for (let step = 0; step < 48; step += 1) {
+      const radius = (inside + outside) / 2;
+      if (PARK_BOUNDARY.distanceToEdge(dx * radius, dz * radius) > gap) inside = radius;
+      else outside = radius;
+    }
+    return { x: dx * inside, z: dz * inside };
+  }
   // Area-uniform draw inside the band annulus, capped at the furthest the
   // boundary ever reaches — beyond that a candidate cannot possibly fit, so
   // drawing there only spends tries.
@@ -1099,6 +1118,24 @@ function validate(
     if (!isNearTarget && gap < CORRIDOR_GAP) return fail(`crowds '${other.id}'`);
     if (gap < spread) spread = gap;
   }
+
+  // **The Rail Race station stands where its platform meets the track**
+  // (`station.ts`'s `railRaceStationSiteRefusal`, the pier's one owner): the
+  // ride's hills and the planet put the innermost rail too high or low for the
+  // bridge to ramp to on some stretches of the edge. Asked here, of each
+  // candidate, so the next candidate is tried there and then; refused by the
+  // plan's `railRaceBars` once the layout was built, it cost a whole restart —
+  // 13 of 45 attempts on seeds 0-3 of the combined solve. Last, being the dearest.
+  //
+  // **…and where an arch can serve it** (`procgen/world/railRace/plan.ts`'s
+  // `railRaceSiteRefusal`): some station the arch may be offered from this
+  // bearing keeps the platform out of the duck bars and leaves every bar a
+  // legal slot. Refused after the whole layout and the rides were built, a
+  // site no arch could serve spent all 121 arch stations and then a restart.
+  if (entry.id === RAIL_RACE_STATION_PLOT_ID) {
+    const refusal = railRaceSiteRefusal(x, z, [...placed, { x, z, boundingRadius: entry.boundingRadius }]);
+    if (refusal !== null) return fail(refusal);
+  }
   return spread;
 }
 
@@ -1121,14 +1158,15 @@ function exceptIndex(exceptId: string | undefined): number {
  * low-altitude window against the castle's 19 m circle rejects every pose
  * the near-relation just arranged. The footprint is what is really built.
  */
-export function clearOfFootprints(x: number, z: number, margin: number, exceptId?: string): boolean {
+export function clearOfFootprints(x: number, z: number, margin: number, exceptId?: string, alsoExceptId?: string): boolean {
   const plot = plots();
   const skip = exceptIndex(exceptId);
+  const alsoSkip = alsoExceptId === undefined ? -1 : exceptIndex(alsoExceptId);
   const shortlist = shortlistFor(x, z, margin);
   const count = shortlist ? shortlist.length : plot.count;
   for (let at = 0; at < count; at += 1) {
     const i = shortlist ? (shortlist[at] as number) : at;
-    if (i === skip) continue;
+    if (i === skip || i === alsoSkip) continue;
     if (footprintWithin(plot, i, x, z, margin)) return false;
   }
   return true;

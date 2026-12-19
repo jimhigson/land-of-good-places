@@ -1,18 +1,23 @@
 /**
  * **The rail race's plan search** — where the ride's exit is, and where its
- * finish arch (the whole ride's datum) can stand clear of the doormat, the
- * plots, the exit and the Sky Cruiser. Moved verbatim from
+ * finish arch (the whole ride's datum) can stand clear of the station's
+ * arrival, the plots and the Sky Cruiser. Moved verbatim from
  * `src/world/railRace/route.ts` and `plan.ts`, which build the rings the
  * park file names. Build-time only (`docs/design/PREBUILT-PARKS.md`).
  */
 import { Vector3 } from 'three';
 import { placedEntry, PARK_LAYOUT } from '../../../src/world/parkLayout';
-import { TAU } from '../../../src/core/mathUtils';
 import { EXIT_INSIDE_EDGE, PARK_BOUNDARY } from '../../../src/world/boundary';
-import { RAIL_CORRIDOR_CLEARANCE, clearOfPlots, distanceToRailCorridor } from '../../../src/world/train/plan';
+import { RAIL_CORRIDOR_CLEARANCE, distanceToRailCorridor } from '../../../src/world/train/plan';
 import { COASTER_PLANS } from '../../../src/world/coaster/plan';
 import { RING_PATH } from '../../../src/world/railRace/route';
-import { RAIL_RACE_STATION_STALL_ID, railRacePlanFrom, type PlannedRailRace } from '../../../src/world/railRace/plan';
+import { railRacePlanFrom, type PlannedRailRace } from '../../../src/world/railRace/plan';
+import { railRaceStationArrival, railRaceStationPlacementAt, railRaceStationSitePier } from '../../../src/world/railRace/station';
+import { RAIL_RACE_STATION_PLOT_ID } from '../../../src/world/railRace/stationPlot';
+import { RailRaceRoute, RIDE_SCALE } from '../../../src/world/railRace/route';
+import { CLOSING_RUN, DuckBarRefusal, OPENING_RUN } from '../../../src/world/railRace/hazards';
+import { planRaceBars } from '../../../src/world/railRace/simulate';
+import { STATION_PLATFORM_WIDTH } from '../../../src/world/railRace/stationDimensions';
 
 /** Something the arch's feet must not come down on. */
 export interface KeepOff {
@@ -31,11 +36,12 @@ export interface KeepOff {
  * Slides the finish line along the ring until the arch's feet are off
  * everything a foot must not stand on.
  *
- * **The arch and the booth's doormat are placed by the same bearing, so on some
- * seeds they are placed on top of each other.** The arch is centred on the ring
- * at the boarding booth's bearing (just above), and its feet march inward along
- * that same radial — which is exactly where the doormat sits and where the spur
- * that serves it has to arrive. Measured on seed 11: six inner feet from
+ * **The arch and the station's arrival are placed by the same bearing, so on
+ * some seeds they are placed on top of each other.** The arch is centred on the
+ * ring at the station's bearing (just above), and its feet march inward along
+ * that same radial — which is where the path arrives at the stairs. (It was the
+ * booth's doormat until the booth went, 17 Dec 2026; the finding below is
+ * from then.) Measured on seed 11: six inner feet from
  * (67.4, -21.4) to (65.1, -19.9), straddling a doormat at (65.9, -20.7), with
  * the paving 1.14 m *inside* a leg. `paths.ts` routes around published
  * obstacles but cannot route around that one — a spur has to reach the door it
@@ -63,23 +69,25 @@ export interface KeepOff {
  * construction.
  *
  * Offsets are tried smallest first, alternating sides, so a park with no
- * conflict keeps its finish line exactly where the booth's bearing put it.
+ * conflict keeps its finish line exactly where the station's bearing put it.
  */
 function slideArchClear(
+  /** The arch grid's index at the station's bearing — see {@link archAtIndex}. */
   atBooth: number,
-  stall: { readonly entranceX: number; readonly entranceZ: number },
+  /** Where the path arrives at the station — `station.ts`'s `railRaceStationArrival`. */
+  door: { readonly x: number; readonly z: number },
   keepOff: readonly KeepOff[],
   /** Which clear station to take, nearest first — see {@link archStation}. */
   choice: number,
+  /** Where the station's platform meets the ring, metres of arc — `station.ts`'s pier. */
+  pierAt: number,
 ): { readonly at: number | null; readonly pushedBy: ReadonlySet<string> } {
-  const probe = new Vector3();
-  const outward = new Vector3();
   /** The owners of whatever refused a station tried before the one taken. */
   const pushedBy = new Set<string>();
   let clearSeen = 0;
   /** True for the `choice`-th clear station; every refusal on the way is recorded. */
-  const clears = (at: number): boolean => {
-    const refuser = refusedBy(at);
+  const clears = (index: number): boolean => {
+    const refuser = refusedBy(index);
     if (refuser !== null) {
       pushedBy.add(refuser);
       return false;
@@ -87,32 +95,19 @@ function slideArchClear(
     clearSeen += 1;
     return clearSeen > choice;
   };
-  /** Who refuses the arch at `at`, or null when its feet are clear. */
-  const refusedBy = (at: number): string | null => {
-    const sample = RING_PATH.sampleAt(at);
-    outward.set(sample.normalX, 0, sample.normalZ);
-    // The whole span the feet occupy, inner and outer, sampled every half
-    // metre: the feet are two lines of six, not a point, and it is the lines
-    // that have to miss.
-    for (let radius = -ARCH_FOOT_REACH; radius <= ARCH_FOOT_REACH; radius += 0.5) {
-      probe.set(sample.x + outward.x * radius, 0, sample.z + outward.z * radius);
-      const toDoor = Math.hypot(probe.x - stall.entranceX, probe.z - stall.entranceZ);
-      if (toDoor < ARCH_DOORMAT_CLEARANCE) return 'layout';
-      for (const plot of PARK_LAYOUT.entries.values()) {
-        if (Math.hypot(probe.x - plot.x, probe.z - plot.z) < plot.boundingRadius + 1) return 'layout';
-      }
-      for (const item of keepOff) {
-        if (Math.hypot(probe.x - item.x, probe.z - item.z) < item.radius) return item.owner ?? 'layout';
-      }
-    }
-    return null;
-  };
-  if (clears(atBooth)) return { at: atBooth, pushedBy };
-  for (let step = 1; step <= ARCH_SLIDE_STEPS; step += 1) {
-    for (const side of [1, -1] as const) {
-      const at = wrapRing(atBooth + side * step * ARCH_SLIDE_STEP);
-      if (clears(at)) return { at, pushedBy };
-    }
+  /**
+   * Who refuses the arch at grid station `index`, or null when it may stand
+   * there: its feet clear, and — the station's site decided both, so both are
+   * the layout's — the platform in the clear run either side of it and every
+   * duck bar a legal slot ({@link archStationServes}). Asked here, a station
+   * those refuse is passed over like one a foot refuses, rather than taken and
+   * then refused by the plan's `railRaceBars` one attempt at a time.
+   */
+  const plots = [...PARK_LAYOUT.entries.values()];
+  const refusedBy = (index: number): string | null =>
+    archFeetRefusedBy(archAtIndex(index), door, plots, keepOff) ?? (archStationServes(index, pierAt) ? null : 'layout');
+  for (const index of archSearchOrder(atBooth)) {
+    if (clears(index)) return { at: archAtIndex(index), pushedBy };
   }
   // Fewer clear stations than `choice + 1` — for the first choice, nothing on
   // the whole ring works. This used to keep the booth's own bearing anyway, an
@@ -123,20 +118,166 @@ function slideArchClear(
   return { at: null, pushedBy };
 }
 
+/** A plot the arch's feet keep off: its middle and its bounding circle. */
+interface ArchPlot {
+  readonly x: number;
+  readonly z: number;
+  readonly boundingRadius: number;
+}
+
+const _probe = new Vector3();
+const _outward = new Vector3();
+
+/**
+ * **Who refuses the arch's feet at `at` metres round the ring**, or null when
+ * they are clear: the station's arrival, every plot, and `keepOff`. The one
+ * owner, asked by the arch's search and by the layout weighing a station site
+ * (which knows the arrival and the plots placed so far, and nothing else yet).
+ */
+function archFeetRefusedBy(
+  at: number,
+  door: { readonly x: number; readonly z: number },
+  plots: readonly ArchPlot[],
+  keepOff: readonly KeepOff[],
+): string | null {
+  const sample = RING_PATH.sampleAt(at);
+  _outward.set(sample.normalX, 0, sample.normalZ);
+  // The whole span the feet occupy, inner and outer, sampled every half
+  // metre: the feet are two lines of six, not a point, and it is the lines
+  // that have to miss.
+  for (let radius = -ARCH_FOOT_REACH; radius <= ARCH_FOOT_REACH; radius += 0.5) {
+    _probe.set(sample.x + _outward.x * radius, 0, sample.z + _outward.z * radius);
+    const toDoor = Math.hypot(_probe.x - door.x, _probe.z - door.z);
+    if (toDoor < ARCH_DOORMAT_CLEARANCE) return 'layout';
+    for (const plot of plots) {
+      if (Math.hypot(_probe.x - plot.x, _probe.z - plot.z) < plot.boundingRadius + 1) return 'layout';
+    }
+    for (const item of keepOff) {
+      if (Math.hypot(_probe.x - item.x, _probe.z - item.z) < item.radius) return item.owner ?? 'layout';
+    }
+  }
+  return null;
+}
+
 /** The arch slides in steps this long... */
 const ARCH_SLIDE_STEP = 0.75;
-/** ...this many either side of the booth's bearing. */
+/** ...this many either side of the station's bearing. */
 const ARCH_SLIDE_STEPS = 60;
-/** How many stations the arch can be offered: the booth's bearing and every step either side. */
+/** How many stations the arch can be offered: the station's bearing and every step either side. */
 export const ARCH_STATIONS = 1 + 2 * ARCH_SLIDE_STEPS;
+
+/**
+ * **The arch stands on one grid round the ring**: station `index` is
+ * `index` steps of {@link ARCH_SLIDE_STEP} from the ring's zero, wrapped. One
+ * grid for every search, so the answer about a station ({@link archBarsAt})
+ * is the same whoever asks — the layout weighing a site, or the plan placing
+ * the arch — and is worked out once. The station's own bearing is snapped to
+ * it, at most half a step (0.375 m) along the ring.
+ */
+function archAtIndex(index: number): number {
+  return wrapRing(index * ARCH_SLIDE_STEP);
+}
+
+/** The grid station nearest the station's bearing, for a plot at (x, z). */
+function archIndexAtBearingOf(x: number, z: number): number {
+  // A search, not a division: `s = -R * bearing` only held while the ring was
+  // a circle. Valid because the boundary is star-shaped, so bearing is
+  // monotone in arc length.
+  return Math.round(wrapRing(RING_PATH.distanceAtBearing(Math.atan2(z, x))) / ARCH_SLIDE_STEP);
+}
+
+/** The stations the arch is offered, in order: the station's bearing, then a step either way, smallest first. */
+function* archSearchOrder(atBooth: number): Generator<number> {
+  yield atBooth;
+  for (let step = 1; step <= ARCH_SLIDE_STEPS; step += 1) {
+    for (const side of [1, -1] as const) yield atBooth + side * step;
+  }
+}
+
+/** How far a duck bar's posts stay off the side of the station's platform, along the ring, metres. */
+export const PLATFORM_BAR_CLEARANCE = 1.5;
+/** How far past the arch the run with no bars in it must hold the platform, and how far before it: OPENING_RUN and CLOSING_RUN, less the platform's half-width and the clearance. */
+export const PLATFORM_BAR_MARGIN = STATION_PLATFORM_WIDTH / 2 + PLATFORM_BAR_CLEARANCE;
+
+/**
+ * **Is the platform among the duck bars?** — `after` metres past the arch
+ * round the ring, against the clear run either side of the arch (`hazards.ts`'s
+ * OPENING_RUN after it, CLOSING_RUN before). The one owner, asked by the arch's
+ * search and by the plan's `railRaceBars`.
+ */
+export function platformAmongBars(after: number): boolean {
+  return after > OPENING_RUN - PLATFORM_BAR_MARGIN && after < RING_PATH.length - CLOSING_RUN + PLATFORM_BAR_MARGIN;
+}
+
+const barsAtStation = new Map<number, boolean>();
+
+/**
+ * **Does every duck bar have a legal slot with the arch at grid station
+ * `index`?** — `simulate.ts`'s `planRaceBars` on the two rings the plan would
+ * build there, every lane rotation tried. Memoised: the bars are a function of
+ * where the arch stands on the ring, the ring path and the ground, and all of
+ * those are fixed for the process. About 0.7 s a station, so it is asked only
+ * of a station everything cheaper has passed, and never twice.
+ */
+function archBarsAt(index: number): boolean {
+  const known = barsAtStation.get(index);
+  if (known !== undefined) return known;
+  const arch = { at: archAtIndex(index), decidedBy: [] };
+  let legal = true;
+  try {
+    planRaceBars({ raceRing: new RailRaceRoute(RIDE_SCALE, arch), walkPastRing: new RailRaceRoute(1, arch) });
+  } catch (error) {
+    if (!(error instanceof DuckBarRefusal)) throw error;
+    legal = false;
+  }
+  barsAtStation.set(index, legal);
+  return legal;
+}
+
+/** The arch at grid station `index` keeps the platform (meeting the ring at `pierAt`) out of the duck bars, and leaves every bar a legal slot. */
+function archStationServes(index: number, pierAt: number): boolean {
+  return !platformAmongBars(wrapRing(pierAt - archAtIndex(index))) && archBarsAt(index);
+}
+
+/**
+ * **Could a station on a plot at (x, z) have a Rail Race?** — its platform
+ * meeting the track (`station.ts`'s pier), and some station the arch could be
+ * offered from that bearing keeping the platform out of the duck bars and
+ * leaving every bar a legal slot. Null if so, else why not. The park's layout
+ * asks it of every candidate site (`procgen/world/parkLayout.ts`'s `validate`),
+ * so a site no arch can serve is passed over there and then; asked only by the
+ * plan's `railRaceBars`, after the whole layout and the rides were built, it
+ * cost a restart. The arch's feet are kept off what is known by then — the
+ * station's arrival and every plot placed so far, its own included, which is
+ * what pushes the arch off the station's bearing — and not off what is not:
+ * plots placed later, the Sky Cruiser, the railway. A station those refuse is
+ * the arch search's next decision.
+ */
+export function railRaceSiteRefusal(
+  x: number,
+  z: number,
+  /** Every plot placed so far, this station's own included. */
+  plots: readonly ArchPlot[],
+): string | null {
+  const pier = railRaceStationSitePier(x, z);
+  if (pier.refusal !== null) return pier.refusal;
+  const door = railRaceStationArrival(railRaceStationPlacementAt(x, z));
+  for (const index of archSearchOrder(archIndexAtBearingOf(x, z))) {
+    if (archFeetRefusedBy(archAtIndex(index), door, plots, []) !== null) continue;
+    if (archStationServes(index, pier.ringDistance)) return null;
+  }
+  return (
+    `the Rail Race station at (${x.toFixed(1)}, ${z.toFixed(1)}) leaves no arch station within ` +
+    `${ARCH_SLIDE_STEPS * ARCH_SLIDE_STEP} m that keeps its platform out of the duck bars and every bar a legal slot`
+  );
+}
 
 /**
  * **Where the start/finish arch may stand: the `choice`-th clear station.**
  *
- * The arch goes at the bearing of the booth that boards the ride, so the rails
- * a child can see from the queue are the rails she is about to start on. She
- * is carried out to them by the iris wipe, exactly as the other rides carry her
- * to a station she is not standing on. Then {@link slideArchClear} slides it
+ * The arch goes at the station's bearing, so the rails a child can see from
+ * the platform are the rails she is about to start on. She is carried onto
+ * them by the iris wipe. Then {@link slideArchClear} slides it
  * off anything its feet must not come down on; choice 0 is that, the arch as it
  * always stood. **Choice `n` is the next clear station after choice `n - 1`**,
  * in the same order (smallest slide first, alternating sides) — the decision a
@@ -148,17 +289,17 @@ export const ARCH_STATIONS = 1 + 2 * ARCH_SLIDE_STEPS;
  * startDistance and undulation are the same by construction.
  */
 export function archStation(
-  stationStallId: string,
+  /** Where the path arrives at the station, which the feet keep off. */
+  door: { readonly x: number; readonly z: number },
   keepArchOff: readonly KeepOff[],
   choice: number,
 ): { readonly at: number | null; readonly decidedBy: readonly string[] } {
-  const stall = placedEntry(stationStallId);
-  const bearing = Math.atan2(stall.z, stall.x);
-  // A search, not a division: `s = -R * bearing` only held while the ring was
-  // a circle. Valid because the boundary is star-shaped, so bearing is
-  // monotone in arc length.
-  const atBooth = wrapRing(RING_PATH.distanceAtBearing(bearing));
-  const found = slideArchClear(atBooth, stall, keepArchOff, choice);
+  // From the station's bearing: the platform at the top of its stairs is where
+  // the ride starts and ends (Jim, 16 Dec 2026). The search below keeps the
+  // feet off the station's arrival, and off the station's plot like any plot.
+  const station = placedEntry(RAIL_RACE_STATION_PLOT_ID);
+  const pierAt = railRaceStationSitePier(station.x, station.z).ringDistance;
+  const found = slideArchClear(archIndexAtBearingOf(station.x, station.z), door, keepArchOff, choice, pierAt);
   return {
     at: found.at,
     decidedBy: ['layout', ...[...found.pushedBy].filter((owner) => owner !== 'layout')],
@@ -182,7 +323,8 @@ function wrapRing(distance: number): number {
 const ARCH_FOOT_REACH = 22;
 
 /**
- * How much room the arch's feet keep from the booth's doormat.
+ * How much room the arch's feet keep from the station's arrival (it was the
+ * booth's doormat; the measurement below is from then).
  *
  * 6 m, measured rather than chosen: a spur is ~2.4 m of paving, a leg needs
  * `WALKABLE_GAP`'s 1.24 m beside it, and the doormat has its own approach to
@@ -201,106 +343,55 @@ const ARCH_DOORMAT_CLEARANCE = 6;
  * off" can never be a coordinate known only to the ride itself.
  */
 
-const STATION_STALL_ID = RAIL_RACE_STATION_STALL_ID;
 
 
 /**
- * Somewhere clear to stand, next to the booth.
+ * **The ride's exit: the lawn in front of the station's first flight.**
  *
- * Unlike the coaster's, this exit cannot be "beside the station": the station is
- * 53 m out at the park's rim and 9 m in the air, and a rider set down there
- * would be standing on nothing. She boards by iris wipe and she comes back the
- * same way, so the exit is simply a clear patch of ground beside the booth she
- * walked up to — which is also the least surprising place for a six-year-old to
- * reappear.
+ * There is no booth (Jim, 17 Dec 2026: *"just walking up the steps and onto
+ * the platform should provide a 'ride it' option"*). She climbs to the
+ * platform for the ride prompt and is set back down there after a race, so
+ * the ride's one node in the walk network is where the stairs meet the ground
+ * — `station.ts`'s `railRaceStationArrival`, measured off the drawing and
+ * placed as the builder places it. The path that serves it is the way in and
+ * the way out.
  *
- * Searched outward from the park's centre first (the booth's front is the side
- * a child approaches from, and the ride should not spit her out into the
- * queue), then round the compass, then further out, taking the first spot clear
- * of every plot blocker and safely inside the soft park boundary.
- *
- * **And clear of the railway.** Plot blockers used to be the only obstacle this
- * search knew about, and that is enough only while the booth stands inland with
- * open lawn all round it — which is the only reason it has never misfired. The
- * search runs *outward from the park's centre first*, so the further out the
- * booth is, the more directly it aims at the train's 48–58 m band; and the train
- * corridor is not a plot, so `clearOfPlots` cannot see it. Move the booth
- * anywhere near the rim and the first "clear" patch it finds is a spot on the
- * track, which `check:park` then reports as an exit node nobody can walk to —
- * the railway's invisible walls cut it off from the park.
- *
- * Found while trying to move the booth out to the rails (1 August 2026); the
- * move itself did not land, but the latent hole in this search is real and cheap
- * to close, so it is closed. With the booth where it stands today the result is
- * unchanged to the metre — this only ever rejects a candidate that was already
- * on the railway. The clearance is the railway's own published figure rather
- * than a number picked to suit.
+ * Not searched: the station decides it. It is only refused — and the plan
+ * re-chooses the layout that put the station there — when it is not ground a
+ * child can be sent to: too near the park's edge, on the railway's corridor,
+ * inside another plot's circle (the station's own plot excepted, which it
+ * stands at by design), or somewhere `alsoRefuse` names.
  */
 export function planExit(
   /**
    * Somewhere else the exit may not go, on top of the edge, the railway and
-   * the plots — for a test to hold the no-clear-spot answer to account. The
-   * park passes nothing.
+   * the plots — for a test to hold the refusal to account. The park passes
+   * nothing.
    */
   alsoRefuse: (x: number, z: number) => boolean = () => false,
 ): { exitX: number; exitZ: number; railwayTookPart: boolean } | { refused: string; railwayTookPart: boolean } {
-  const stall = placedEntry(STATION_STALL_ID);
-  // Whether the railway refused a spot tried before the one taken — so a
-  // refusal of anything placed against this exit knows whether re-choosing the
-  // railway could move it (see `RailRaceRoute.archDecidedBy`).
-  let railwayTookPart = false;
-  const outward = Math.atan2(stall.z, stall.x);
-
-  // Bearings tried in order: straight out from the centre, then alternating
-  // either side of it, and only then back towards the middle of the park.
-  const bearings: number[] = [0];
-  for (let step = 1; step <= 6; step += 1) {
-    bearings.push((step * TAU) / 12, (-step * TAU) / 12);
+  const { x, z } = railRaceStationArrival();
+  const at = `(${x.toFixed(1)}, ${z.toFixed(1)})`;
+  if (PARK_BOUNDARY.distanceToEdge(x, z) < EXIT_INSIDE_EDGE) {
+    return { refused: `rail race: the foot of the station's stairs at ${at} is within ${EXIT_INSIDE_EDGE} m of the park's edge`, railwayTookPart: false };
   }
-
-  const start = stall.boundingRadius + 1.6;
-  for (let distance = start; distance <= start + 14; distance += 0.5) {
-    for (const offset of bearings) {
-      const bearing = outward + offset;
-      const x = stall.x + Math.cos(bearing) * distance;
-      const z = stall.z + Math.sin(bearing) * distance;
-      // Keep the dismount a clear stride inside the park's own edge. This was
-      // `hypot(x, z) > GARDEN_PLAY_RADIUS - 2` — 56 m — which said the same
-      // thing only while the edge was a circle 58 m out on every bearing. The
-      // edge is a spline now, 59.7 m away at its pinch and 101.4 m at its
-      // bulge, so 56 m was simultaneously too tight (it refused perfectly good
-      // ground at the bulge) and, on a seed whose pinch came in further, would
-      // have been too slack. Its value never changed; its meaning did. Ask the
-      // edge instead.
-      if (PARK_BOUNDARY.distanceToEdge(x, z) < EXIT_INSIDE_EDGE) continue;
-      if (distanceToRailCorridor(x, z) < RAIL_CORRIDOR_CLEARANCE) {
-        railwayTookPart = true;
-        continue;
-      }
-      // 2.6, from 1.4 (issue #241): an exit inside a booth's INFLATED circle is
-      // one `routeAround` cannot dodge on the way in — the spur leg then
-      // grazes the booth's counter and the exit's waypoints strand behind it.
-      // And off the railway with its fence, like every exit.
-      if (alsoRefuse(x, z)) continue;
-      if (clearOfPlots(x, z, 2.6) && distanceToRailCorridor(x, z) >= RAIL_CORRIDOR_CLEARANCE) {
-        return { exitX: x, exitZ: z, railwayTookPart };
-      }
+  if (distanceToRailCorridor(x, z) < RAIL_CORRIDOR_CLEARANCE) {
+    return { refused: `rail race: the foot of the station's stairs at ${at} is on the railway's corridor`, railwayTookPart: true };
+  }
+  if (alsoRefuse(x, z)) return { refused: `rail race: the foot of the station's stairs at ${at} is refused`, railwayTookPart: false };
+  // 2.6 m clear of every other plot's circle: an exit inside a plot's INFLATED
+  // circle is one `routeAround` cannot dodge on the way in (issue #241).
+  for (const plot of PARK_LAYOUT.entries.values()) {
+    if (plot.id === RAIL_RACE_STATION_PLOT_ID) continue;
+    if (Math.hypot(x - plot.x, z - plot.z) < plot.boundingRadius + EXIT_PLOT_CLEARANCE) {
+      return { refused: `rail race: the foot of the station's stairs at ${at} is inside '${plot.id}'`, railwayTookPart: false };
     }
   }
-
-  // Nothing clear anywhere around the booth. This used to hand back the
-  // nearest try anyway — a spot it had just found unclear — and leave
-  // `world/dismount.ts`'s runtime safety net to cope. It refuses instead, and
-  // the plan re-chooses what put the booth there (`parkPlan.ts`'s
-  // `railRaceBars`, which names the layout, and the railway when it refused a
-  // spot).
-  return {
-    refused:
-      `rail race: no clear exit within ${(start + 14).toFixed(1)} m of the booth at ` +
-      `(${stall.x.toFixed(1)}, ${stall.z.toFixed(1)}) — every spot is off the park's edge, on the railway or in a plot`,
-    railwayTookPart,
-  };
+  return { exitX: x, exitZ: z, railwayTookPart: false };
 }
+
+/** How far an exit stands clear of every other plot's bounding circle (issue #241). */
+const EXIT_PLOT_CLEARANCE = 2.6;
 
 /** Why no Rail Race can be planned at an arch station, and which decisions to re-choose. */
 export interface RailRaceUnplaceable {
@@ -323,7 +414,7 @@ export function planRailRaceAt(archChoice: number): PlannedRailRace | RailRaceUn
   // `slideArchClear` slides the finish arch off anything its feet must not come
   // down on, and the ride's own exit is one of those things — the paving is
   // obliged to reach it, so a foot on the exit is a foot on the exit's spur.
-  // `planExit` never needed a ring: it asks the booth, the boundary and the
+  // `planExit` never needed a ring: it asks the station, the boundary and the
   // railway corridor, all of which exist already. It simply used to run second.
   const exit = planExit();
   if ('refused' in exit) {
@@ -355,7 +446,7 @@ export function planRailRaceAt(archChoice: number): PlannedRailRace | RailRaceUn
     keepArchOff.push({ x: point.x, z: point.z, radius: 5, owner: 'cruiser' });
   }
 
-  const arch = archStation(STATION_STALL_ID, keepArchOff, archChoice);
+  const arch = archStation({ x: exitX, z: exitZ }, keepArchOff, archChoice);
   if (arch.at === null) {
     return {
       unplaceable:

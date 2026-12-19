@@ -8,6 +8,7 @@ import {
 import type { FeastProp } from '../../art/models/castleAssets';
 import type { GreatHallSeat } from './castleFurniture';
 import { SLIDE_PLAN } from '../slide/plan';
+import { CASTLE_DOORMAT_LOCAL } from './frontDoor';
 import {
   BUILDING_BASE_Y,
   GROWN_UP_X,
@@ -130,11 +131,13 @@ export function buildingInteractZones(state: BuildingZoneState): InteractZone[] 
     zones.push({
       id: 'frontDoor',
       label: 'The Big Building',
-      x: facadeX(1.5),
+      // On the door's centre line, which the doormat owns — and which the slide's
+      // planner keeps its low chute off (`slide/solve.ts`'s castleDoorComplaint).
+      x: facadeX(CASTLE_DOORMAT_LOCAL[0]),
       y: state.doorstepY,
       z: facadeZ(BUILDING_HALF_Z + 1.4),
       pickRadius: 3.4,
-      standX: facadeX(1.5),
+      standX: facadeX(CASTLE_DOORMAT_LOCAL[0]),
       standZ: facadeZ(BUILDING_HALF_Z - 0.7),
     });
   }

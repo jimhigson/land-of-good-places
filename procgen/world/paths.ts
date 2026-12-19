@@ -34,9 +34,10 @@ import { STALL_STANDS } from '../../src/minigames/stallPlacement';
 import { screenDrawnPathsForOffSiteCrossings } from './train/crossingScreen';
 import { COASTER_PLANS } from '../../src/world/coaster/plan';
 import { FERRIS_WHEEL_EXIT } from '../../src/minigames/ferrisWheel/exit';
+import { FERRIS_APPROACH_WIDTH, ferrisApproach } from '../../src/minigames/ferrisWheel/approach';
 import { FENCE_OFFSET } from '../../src/world/train/clearance';
 import { STATION_GAP } from '../../src/world/train/fence';
-import { JUNCTION_SNAP, PLAZA, curvePoints, latticeStateSnapshot, pathDivisions, pavedLatticeEdges, pavedLatticeNodes, restoreLatticeState, routeCurve, tapRimsDrawn, type Blocker, type LatticeNeighbour, type LatticeStateSnapshot, type LatticeTap, type PathEdge, type PathGraph, type PathNode, type RouteDefinition, type StreetLattice, type StreetStub, usedTaps } from '../../src/world/paths';
+import { JUNCTION_SNAP, PLAZA, curvePoints, drawnCurveOf, latticeStateSnapshot, pathDivisions, pavedLatticeEdges, pavedLatticeNodes, restoreLatticeState, routeCurve, tapRimsDrawn, type Blocker, type LatticeNeighbour, type LatticeStateSnapshot, type LatticeTap, type PathEdge, type PathGraph, type PathNode, type RouteDefinition, type StreetLattice, type StreetStub, usedTaps } from '../../src/world/paths';
 /**
  * **The path network's search** — the ring, the street lattice, every spur's
  * route and the interconnects. Moved verbatim from `src/world/paths.ts`,
@@ -215,8 +216,9 @@ registerPlanCache(resetPathSearchCaches);
 /**
  * **Test hook: re-route one named spur, so its paving covers different lawn.**
  *
- * `LGP_SPUR_STRETCH=2 npm run test:procgen` builds a park in which the rail
- * race stall's spur alone takes a two-metre detour, and nothing else differs
+ * `LGP_SPUR_STRETCH=2 npm run test:procgen` builds a park in which the Rail
+ * Race's spur (to the foot of its station's stairs; it was the booth's until
+ * the booth went, 17 Dec 2026) alone takes a two-metre detour, and nothing else differs
  * at all. `LGP_SPUR_STRETCH_ID` picks a different spur. Both are zero/default —
  * and so the park is exactly the shipped one — unless the variables are set.
  * Node-only, read once at module load, exactly like `parkManifest.ts`'s
@@ -270,7 +272,7 @@ registerPlanCache(resetPathSearchCaches);
  */
 const SPUR_STRETCH = numberFromEnv('LGP_SPUR_STRETCH');
 
-const SPUR_STRETCH_ID = stringFromEnv('LGP_SPUR_STRETCH_ID') ?? 'stall.railRacer';
+const SPUR_STRETCH_ID = stringFromEnv('LGP_SPUR_STRETCH_ID') ?? 'exit-railRace';
 
 
 /** Test hook: skip {@link addInterconnects} entirely, so a test can measure
@@ -4382,6 +4384,31 @@ export function* pathGraphSearch(): Generator<number, PathGraph, void> {
     );
     yield (progress += 1);
   }
+  // **The ferris wheel's approach: on from its doormat to its kiosk.** Jim, 17
+  // Dec 2026: *"the path needs to go right up to it, not stop a few meters
+  // before"*. The kiosk is built into the wheel's deck (`stallPlacement.ts`),
+  // eight metres inside the plot from the doormat the wheel's spur stops at,
+  // so the edge between the wheel and its kiosk is drawn here, the way
+  // `ferrisWheel/approach.ts` lays it: off the doormat, round to the kiosk's
+  // side of the axis and straight up to her serving spot. Laid before the
+  // stalls' spurs, so the kiosk's finds its counter already on the paving;
+  // `pathGraph.ts`'s apron carries it the last metre to the deck.
+  for (const anchor of ANCHORS) {
+    if (anchor.id !== 'ferrisWheel') continue;
+    const [ex, ez] = anchor.entrance;
+    const name = `approach-${anchor.id}`;
+    edges.push({
+      from: anchor.id,
+      to: 'stall.spaceFerrisWheel',
+      paved: true,
+      route: {
+        name,
+        width: FERRIS_APPROACH_WIDTH,
+        closed: false,
+        points: commitRouteOffBridges(name, [[ex, ez], ...ferrisApproach(anchor.position, anchor.entrance).route], FERRIS_APPROACH_WIDTH),
+      },
+    });
+  }
   // Every stall counter is a node too — the sky cruiser's booth sits in the
   // castle's west pocket, a 30 m walk from the nearest path before its spur
   // existed.
@@ -5226,6 +5253,12 @@ function chooseConnector(
   const candidateName = name;
   /** Why this decision's paving is refused, or null if it may be drawn. */
   const refusal = (points: readonly (readonly [number, number])[]): string | null => {
+    // A candidate whose points collapse onto one once drawn links nothing and
+    // draws no paving, so it is refused before anything draws it (which would
+    // throw). This happens when the two ends lie a few centimetres apart: a
+    // desire street whose junctions both snapped to the same spot on the
+    // network, as `desire-10` did on seed 2 restart 8 of the combined layout.
+    if (!drawnCurveOf({ name: candidateName, width: CONNECTOR_WIDTH, closed: false, points })) return 'draws nothing';
     // A doorstep-to-doorstep link (the ferris wheel and its own kiosk are
     // 2.3 m apart) is exempt from the corridor screen: both ends' spurs
     // already carry lamps there, so the marginal lamp risk is nil, while a
@@ -5425,7 +5458,11 @@ export function layDesireStreet(
   standsClear: (route: RouteDefinition) => boolean,
 ): PathEdge | null {
   const straight = Math.hypot(to[0] - from[0], to[1] - from[1]);
-  if (straight < 1e-6) return null;
+  // Two junctions that are one point once drawn (both ends of a desire line
+  // snapped to the same spot on the network) have no grass between them: no
+  // street, rather than a loop out and back to where it started. Asked of the
+  // drawn line (`drawnCurveOf`), the one owner of when points coincide.
+  if (!drawnCurveOf({ name, width: CONNECTOR_WIDTH, closed: false, points: [from, to] })) return null;
   if (railInfoAt(from[0], from[1]).side !== railInfoAt(to[0], to[1]).side) return null;
   const pavingGround = plannedPavingGround();
   const ringEdge = graph.edges.find((edge) => edge.route.closed);
@@ -5465,8 +5502,9 @@ export function layDesireStreet(
  * **A route whose drawn paving keeps off every built solid**
  * ({@link distanceToBuiltSolids}), is not cut by the slide's chute where it is
  * too low to walk under ({@link pavingCutByLowChute}) and stays out of the
- * railway's fences ({@link inRailCorridor}). Asked of the curve that will be drawn, one
- * cross-section per sample: the centre and four points out to half the width
+ * railway's fences ({@link inRailCorridor}, and between two cross-sections
+ * where an exemption ends, {@link drawnQuadCutsRailCorridor}). Asked of the
+ * curve that will be drawn, one cross-section per sample: the centre and four points out to half the width
  * plus the kerb either side, square to the curve. A route arriving square at a
  * stall's counter, ending 1.45 m from it, lays nothing under it; one arriving
  * along the counter's face lays its kerb 0.3 m under it — the cross-section
@@ -5477,9 +5515,14 @@ export function layDesireStreet(
 function routeClearsSolids(points: readonly (readonly [number, number])[], width: number): boolean {
   if (points.length < 2) return true;
   const reach = width / 2 + PATH_KERB_OVERHANG;
-  const curve = routeCurve({ name: 'solid-screen', width, closed: false, points });
-  if (curve.points.length < 2) return true;
+  // A candidate that draws nothing lays no paving under anything.
+  const curve = drawnCurveOf({ name: 'solid-screen', width, closed: false, points });
+  if (!curve) return true;
   const drawn = curvePoints(curve, pathDivisions(curve));
+  // The last cross-section's outer edges and what the corridor said of its
+  // points, so the drawn quad back to it is asked too (`drawnQuadCutsRailCorridor`).
+  let lastEdges: (readonly [number, number])[] = [];
+  let lastAnswers: ('clear' | 'exempt' | 'in')[] = [];
   for (let i = 0; i < drawn.length; i += 1) {
     const here = drawn[i] as { x: number; z: number };
     const before = drawn[Math.max(0, i - 1)] as { x: number; z: number };
@@ -5489,11 +5532,21 @@ function routeClearsSolids(points: readonly (readonly [number, number])[], width
     const t = Math.hypot(tx, tz);
     const nx = t > 1e-9 ? -tz / t : 0;
     const nz = t > 1e-9 ? tx / t : 0;
+    const answers: ('clear' | 'exempt' | 'in')[] = [];
     for (const k of CROSS_SECTION) {
       const px = here.x + nx * reach * k;
       const pz = here.z + nz * reach * k;
-      if (distanceToBuiltSolids(px, pz) < BUILT_SOLID_MARGIN || inRailCorridor(px, pz)) return false;
+      const corridor = railCorridorAt(px, pz);
+      if (distanceToBuiltSolids(px, pz) < BUILT_SOLID_MARGIN || corridor === 'in') return false;
+      answers.push(corridor);
     }
+    const edges = [
+      [here.x - nx * reach, here.z - nz * reach],
+      [here.x + nx * reach, here.z + nz * reach],
+    ] as const;
+    if (lastEdges.length === 2 && drawnQuadCutsRailCorridor([...lastEdges, ...edges], [...lastAnswers, ...answers])) return false;
+    lastEdges = [...edges];
+    lastAnswers = answers;
   }
   return !pavingCutByLowChute(drawn, reach);
 }
@@ -5543,8 +5596,8 @@ function pavingCutByLowChute(drawn: readonly { x: number; z: number }[], reach: 
 /** {@link pavingCutByLowChute} of a route's control points, for a measure to ask of a park's own routes. */
 export function routeCutByLowChute(points: readonly (readonly [number, number])[], width: number): boolean {
   if (points.length < 2) return false;
-  const curve = routeCurve({ name: 'chute-screen', width, closed: false, points });
-  if (curve.points.length < 2) return false;
+  const curve = drawnCurveOf({ name: 'chute-screen', width, closed: false, points });
+  if (!curve) return false;
   return pavingCutByLowChute(curvePoints(curve, pathDivisions(curve)), width / 2 + PATH_KERB_OVERHANG);
 }
 
@@ -6262,20 +6315,92 @@ function bestBranchPoint(
  * ~14 m² nobody can walk (`noDrawnPavingInTheRailCorridor`).
  */
 export function inRailCorridor(x: number, z: number): boolean {
-  const info = railInfoAt(x, z);
-  if (info.dist >= FENCE_OFFSET) return false;
+  return railCorridorAt(x, z) === 'in';
+}
+
+/**
+ * How far {@link railInfoAt}'s answer can be from the truth: it is memoised on
+ * a 0.5 m grid, so a point is answered with whatever was asked first in its
+ * cell — up to the cell's diagonal away. Within this of the fence line the
+ * corridor is asked exactly instead ({@link railCorridorAt}).
+ */
+const RAIL_INFO_CELL_REACH = 0.75;
+
+/**
+ * **What the railway's corridor says of (x, z)**: `'clear'` outside the fence
+ * line, `'exempt'` inside it where a bridge's site or a station platform's open
+ * side carries a path (see {@link inRailCorridor}), `'in'` where nothing does.
+ *
+ * Near the fence line the distance is measured exactly, never read off
+ * {@link railInfoAt}'s half-metre memo: a point 1.9 m from the rail shares a
+ * cell with points 2.4 m from it, and the screen must answer the point the
+ * drawing lays, as `noDrawnPavingInTheRailCorridor` does.
+ */
+export function railCorridorAt(x: number, z: number): 'clear' | 'exempt' | 'in' {
+  if (railInfoAt(x, z).dist >= FENCE_OFFSET + RAIL_INFO_CELL_REACH) return 'clear';
+  const route = TRAIN_PLAN.route;
+  const here = route.distanceNear(x, z);
+  const rail = route.flatPointAt(here, railInfoScratch);
+  const tangent = route.tangentAt(here, railInfoTangent);
+  if (Math.hypot(x - rail.x, z - rail.z) >= FENCE_OFFSET) return 'clear';
+  const side: 1 | -1 = Math.sign(tangent.z * (x - rail.x) - tangent.x * (z - rail.z)) >= 0 ? 1 : -1;
   for (const site of CROSSING_SITES) {
     const bounds = siteFootprint(site, RAMP_SCREEN_MARGIN);
     const { along, across } = siteFrame(site, x, z);
-    if (along >= bounds.alongMin && along <= bounds.alongMax && Math.abs(across) <= bounds.acrossHalf) return false;
+    if (along >= bounds.alongMin && along <= bounds.alongMax && Math.abs(across) <= bounds.acrossHalf) return 'exempt';
   }
-  const route = TRAIN_PLAN.route;
-  const here = route.distanceNear(x, z);
   for (const station of TRAIN_PLAN.stations) {
     const gap = Math.abs(((here - station.distance + route.length * 1.5) % route.length) - route.length / 2);
-    if (gap <= STATION_GAP && railInfoAt(station.standX, station.standZ).side === info.side) return false;
+    if (gap <= STATION_GAP && railInfoAt(station.standX, station.standZ).side === side) return 'exempt';
   }
-  return true;
+  return 'in';
+}
+
+/** How finely {@link drawnQuadCutsRailCorridor} searches: finer than the 0.15 m raster `noDrawnPavingInTheRailCorridor` judges. */
+const QUAD_SEARCH_STEP = 0.1;
+
+/**
+ * **Does the drawn paving between two cross-sections cut into the railway's
+ * fenced ground?** The four corners are the outer edges of two consecutive
+ * drawn samples (the ribbon is laid straight between them), each already
+ * screened. Corners that are all clear, or all exempt, leave nothing between
+ * them; but where an exemption **ends** partway along the quad, the paving can
+ * cut the corner of the fenced ground between a corner inside the exemption and
+ * a corner outside the fence line, with neither in. Seed 5 (18 Dec 2026):
+ * `connector-reptileHouse-station-0` arrived at a platform on the slant, its
+ * kerb 1.67 m from the rail inside the fence's gap and 2.18 m from it one
+ * sample on, past the gap's end — and 0.02 m² between them lay inside the
+ * fence, which the plan's screen never asked and the invariant rasterised.
+ * Such a quad is searched finely; any other is answered by its corners.
+ */
+export function drawnQuadCutsRailCorridor(
+  corners: readonly (readonly [number, number])[],
+  answers: readonly ('clear' | 'exempt' | 'in')[],
+): boolean {
+  if (answers.includes('in')) return true;
+  if (!answers.includes('exempt') || !answers.includes('clear')) return false;
+  const [aLeft, aRight, bLeft, bRight] = corners as [
+    readonly [number, number],
+    readonly [number, number],
+    readonly [number, number],
+    readonly [number, number],
+  ];
+  const length = Math.max(Math.hypot(bLeft[0] - aLeft[0], bLeft[1] - aLeft[1]), Math.hypot(bRight[0] - aRight[0], bRight[1] - aRight[1]));
+  const width = Math.max(Math.hypot(aRight[0] - aLeft[0], aRight[1] - aLeft[1]), Math.hypot(bRight[0] - bLeft[0], bRight[1] - bLeft[1]));
+  const alongSteps = Math.max(1, Math.ceil(length / QUAD_SEARCH_STEP));
+  const acrossSteps = Math.max(1, Math.ceil(width / QUAD_SEARCH_STEP));
+  for (let i = 0; i <= alongSteps; i += 1) {
+    const u = i / alongSteps;
+    const lx = aLeft[0] + (bLeft[0] - aLeft[0]) * u;
+    const lz = aLeft[1] + (bLeft[1] - aLeft[1]) * u;
+    const rx = aRight[0] + (bRight[0] - aRight[0]) * u;
+    const rz = aRight[1] + (bRight[1] - aRight[1]) * u;
+    for (let j = 0; j <= acrossSteps; j += 1) {
+      const v = j / acrossSteps;
+      if (railCorridorAt(lx + (rx - lx) * v, lz + (rz - lz) * v) === 'in') return true;
+    }
+  }
+  return false;
 }
 
 /**
@@ -6531,11 +6656,13 @@ function drawnBridgeTrespass(
 ): { metres: number; at: { x: number; z: number }[] } {
   const at: { x: number; z: number }[] = [];
   if (points.length < 2 || CROSSING_SITES.length === 0) return { metres: 0, at };
-  const curve = routeCurve({ name: 'bridge-screen', width, closed: false, points });
   // A candidate that collapses to a single point once drawn (a leg whose
-  // every point is its own start) draws no paving at all — and a one-point
-  // Catmull-Rom has no length to sample, it throws.
-  if (curve.points.length < 2) return { metres: 0, at };
+  // every point is its own start) draws no paving at all. Asked through
+  // `drawnCurveOf`, because `routeCurve` throws on it (seed 2 restart 8 on the
+  // combined layout: 'bridge-screen' drew 1 point from 3, and the attempt was
+  // judged broken).
+  const curve = drawnCurveOf({ name: 'bridge-screen', width, closed: false, points });
+  if (!curve) return { metres: 0, at };
   const drawn = curvePoints(curve, pathDivisions(curve));
   const reach = width / 2 + PATH_KERB_OVERHANG;
   let metres = 0;

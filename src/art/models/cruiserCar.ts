@@ -18,14 +18,17 @@ import { CRUISER_CAR_PARTS, type CruiserCarPart } from '../../world/coaster/cart
  * the cushions are, where the rails run — was read from the game when it was
  * built (`scripts/build-cruiser-car.mts`), and that script measured the
  * `.glb` against the same numbers before packing it. The geometry is shared
- * (there is one car on the ride, but `disposeTree` must still leave the
- * module's buffers alone).
+ * by every car on the ride, so `disposeTree` must leave the module's buffers
+ * alone. Each car has its own materials, so each can be its own colour.
  */
 const parts: Map<string, GlbPart> = readGlbParts(base64ToArrayBuffer(CRUISER_CAR_GLB_BASE64));
 for (const part of parts.values()) markShared(part.geometry);
 
+/** A car's colours, part by part: what {@link createCruiserCar} paints over the drawn car. */
+export type CruiserCarPaint = Partial<Readonly<Record<CruiserCarPart, number>>>;
+
 /** Each part's colour, from the palette the model's own materials were written from. */
-const COLOURS: Record<CruiserCarPart, number> = {
+const COLOURS: Readonly<Record<CruiserCarPart, number>> = {
   tub: PALETTE.markerPink,
   trim: PALETTE.markerLemon,
   seats: PALETTE.markerMint,
@@ -38,8 +41,10 @@ const OUTLINES: Partial<Record<CruiserCarPart, number>> = { tub: 0.02, trim: 0.0
 /**
  * A new car, its origin on the track's centre line under the middle of the
  * car, +Z forward — the frame `Coaster.ts`'s `cart` group already rides in.
+ * `paint` recolours any of its parts; a part it leaves out keeps the drawn
+ * car's colour.
  */
-export function createCruiserCar(): Group {
+export function createCruiserCar(paint: CruiserCarPaint = {}): Group {
   const root = new Group();
   root.name = 'cruiser-car';
   for (const name of CRUISER_CAR_PARTS) {
@@ -50,7 +55,7 @@ export function createCruiserCar(): Group {
           `which refuses to pack a model missing one.`,
       );
     }
-    const mesh = new Mesh(part.geometry, toonMaterial(COLOURS[name]));
+    const mesh = new Mesh(part.geometry, toonMaterial(paint[name] ?? COLOURS[name]));
     mesh.name = name;
     mesh.position.copy(part.position);
     mesh.quaternion.copy(part.quaternion);

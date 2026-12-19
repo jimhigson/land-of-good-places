@@ -1,4 +1,5 @@
 import {
+  Box3,
   BoxGeometry,
   CylinderGeometry,
   Group,
@@ -6,12 +7,53 @@ import {
   Matrix4,
   Mesh,
   Quaternion,
+  Ray,
   Vector3,
 } from 'three';
-import { CoasterRoute, checkCoasterClearances, STATION_HEIGHT } from './route';
+import { CoasterRoute, checkCoasterClearances } from './route';
+import { buildCruiserStation, type BuiltCruiserStation } from './stationBuild';
+import { CRUISER_STATION_PLOT_ID, STATION_PLOT_RADIUS } from './stationPlot';
+import type { Claim } from '../../boot/groundClaims';
+import { PLAYER_RADIUS } from '../../core/constants';
+import { PARK_LAYOUT } from '../parkLayout';
+import { StationFrame } from './stationFrame';
+import {
+  STATION_HEIGHT,
+  STATION_PLATFORM_INNER_X,
+  STATION_PLATFORM_OUTER_X,
+  STATION_ROOF_CLEARANCE,
+} from './cruiserStationDimensions';
+import type { PathEdge, PathNode, RouteDefinition } from '../paths';
+import {
+  STATION_DOOR,
+  STATION_ENTRY_SPOT,
+  STATION_FOOT,
+  STATION_SIDES,
+  STATION_STAIRS_TOP,
+  nearTheGate,
+  overThePlatform,
+  stationFloorAt,
+  stationFromWorld,
+  stationToWorld,
+  type CruiserStationPose,
+  type StationSide,
+} from './cruiserStation';
+import { pavedWalk, STATION_APPROACH_WIDTH, walkLegs, type WalkPoint } from './stationWalks';
+import { GlassFade } from '../../art/style/glassFade';
+import type { SightlineOccluder } from '../FoliageFade';
+import { CruiserRiders } from './cruiserRiders';
+import { setCruiserService } from './cruiserService';
+import type { NpcCharacter } from '../../entities/npc/NpcCharacter';
+import { stationRoute, stationWorld } from './stationWorld';
+import type { PlatformWait, PlatformWaitRide } from '../platformWait';
+import { pressAction, type InteractZone } from '../interact';
+import { highlightObject } from '../highlight';
 import { CASTLE_WINDOWS, checkCastleWindows } from './castleWindows';
-import { CART_EYE_HEIGHT, CART_RIDER_DROP, CART_ROWS, CART_SEAT_HEIGHT, cartSeatTop } from './cart';
+import { CART_BODY_LENGTH, CART_ENVELOPE, CART_EYE_HEIGHT, CART_RIDER_DROP, CART_ROWS, CART_SEAT_HEIGHT, cartSeatTop } from './cart';
+// A type only: the model itself is a chunk of its own, fetched with the game (`cruiserCarModel.ts`).
+import type { CruiserCarPaint } from '../../art/models/cruiserCar';
 import { CRUISER_CAR_MODEL } from './cruiserCarModel';
+import { ART } from '../../art/style/artPalette';
 import { KID_HIP_HEIGHT } from '../../art/models/kid';
 import {
   drawnOnSphere,
@@ -28,7 +70,6 @@ import { POST_FOOT_RADIUS, POST_TOP_RADIUS } from '../railRace/trestleGeometry';
 import type { PlannedCoaster } from './plan';
 import { RideCamera } from '../../core/RideCamera';
 import { toonMaterial } from '../../art/style/materials';
-import { addOutline } from '../../art/style/materials';
 import { PALETTE } from '../../core/palette';
 import { placeOnSphere, terrainHeight } from '../terrain';
 import { KID_HEIGHT } from '../../art/models/kidHeight';
@@ -88,6 +129,100 @@ const CHAIN_SPEED = 3.4;
 const MIN_SPEED = 4.2;
 const MAX_SPEED = 15;
 const STATION_SPEED = 2.6;
+/**
+ * **Each car's colours, and so how many cars run on the loop at once** — one
+ * list, so a car more or fewer, or a different colour, is one edit.
+ *
+ * Jim, 17 Dec 2026: *"seems like we could have 3 or 4 cars on the sky ride at
+ * once, let's try 4 first"*, and *"change the colours of the cars to be
+ * different - pink, yellow, green, and red"*. Each paints over the drawn car
+ * (`createCruiserCar`: pink tub, lemon trim, mint seats) only what it must.
+ * The yellow car's trim is sky, as lemon on lemon is no trim at all; the green
+ * car's seats are pink, as mint on green barely shows (CIELAB ΔE 32, against
+ * the pink car's 87). The green is the park's deep leaf green, not grass
+ * green, so the car does not sink into the lawn it flies over (ΔE 24 to the
+ * grass, where `leafMid` is 11).
+ */
+const CAR_PAINT: readonly CruiserCarPaint[] = [
+  { tub: PALETTE.markerPink },
+  { tub: PALETTE.markerLemon, trim: PALETTE.markerSky },
+  { tub: PALETTE.leafDeep, seats: PALETTE.markerPink },
+  { tub: ART.jumperRed },
+];
+/**
+ * **How many cars run on the loop at once**: one per colour in
+ * {@link CAR_PAINT}. They run in block sections, as a real coaster's do: one
+ * stands in the station, the others go round spaced apart, and a car coming
+ * home queues just short of the station until it is clear.
+ */
+export const CAR_COUNT = CAR_PAINT.length;
+/**
+ * A car's seats, along it: the rows the Sculta car's cushions are built under
+ * ({@link CART_ROWS}) — hers at the front, and behind it her companion's, or,
+ * in a car she is not in, a second child's.
+ */
+const SEAT_Z = [CART_ROWS.front, CART_ROWS.back] as const;
+/** Centre to centre, the nearest one car comes to the car ahead of it, metres: a car's length and a gap a child can see between them. */
+const CAR_SPACING = CART_BODY_LENGTH + 2.3;
+/** How hard a car slows for the one ahead of it — a queue at the station — m/s². */
+const CAR_BRAKING = 6;
+/**
+ * How far ahead along the track the car in front must be before the station's
+ * car may set off, metres — the station's block. Every car then runs the same
+ * profile (its speed is a function of where it is), so the gap it leaves with
+ * is the gap it keeps all the way round.
+ */
+const DISPATCH_GAP = 25;
+/**
+ * How long a car stands in the station, seconds, before it goes without
+ * whoever is still on the way to it: everyone out, and the children on the
+ * deck in. Jim, 17 Dec 2026: *"npcs or the player get the next car"*.
+ */
+const STATION_DWELL = 5;
+/** …and how long a child walking from the deck to a seat she was given may keep it waiting, seconds. */
+const BOARD_TIMEOUT = 9;
+/** How long children climbing out of a car that has come home may hold it, seconds, before it counts them out. */
+/**
+ * How far below the deck's top her feet may be and still count as on it,
+ * metres — she is on the deck or a riser below it, never on the ground under
+ * it (2.7 m down), where she must not be put in a car.
+ */
+const ON_THE_DECK_BELOW = 0.4;
+/**
+ * From the entry platform's middle to anywhere on it, and a little, metres:
+ * where the car offered to her is selected by being near it
+ * (`Coaster.interactZones`). Half the platform's diagonal is 3.97 m.
+ */
+const OFFER_REACH = 4.2;
+/** How near the car a tap must land to pick it, metres — about its length. */
+const OFFER_PICK_RADIUS = 2.4;
+/** Where in the car offered to her a roof must not hide, over its rail: its tub. */
+const OFFER_SEEN_AT = 0.6;
+/**
+ * Who is in a seat. `'claimed'`: a child on the deck was given it and is on
+ * her way to it; `'aboard'`: she is in it; `'off'`: the car has come home and
+ * she is climbing out. `'her'` and `'companion'` are the player and the
+ * companion who rides behind her.
+ */
+export type Seat = 'empty' | 'her' | 'companion' | 'claimed' | 'aboard' | 'off';
+/** One car on the loop: its model (`buildCar`), where it is, and who is in it. */
+export interface Car {
+  readonly index: number;
+  readonly body: Group;
+  /** The seat: +Z along the direction of travel, like every model in the park. */
+  readonly mount: Group;
+  /** The eye, turned to face the camera's convention — see `buildCar`. */
+  readonly eye: Group;
+  distance: number;
+  speed: number;
+  phase: 'station' | 'chain' | 'coasting' | 'braking';
+  yaw: number;
+  /** Seconds this visit to the station has lasted. */
+  dwell: number;
+  readonly seats: Seat[];
+  /** When each seat was claimed (`dwell`), for {@link BOARD_TIMEOUT}. */
+  readonly claimedAt: number[];
+}
 const GRAVITY = 6.5; // gentler than earth; a cosy park has cosy physics
 // The eye within the seat. Written as the difference so that the two numbers
 // `cart.ts` publishes — where the seat is and where the eye ends up — cannot
@@ -136,32 +271,79 @@ export class Coaster implements GameSystem {
 
   rideView: RideCamera | null = null;
   onRideChange: ((riding: boolean) => void) | null = null;
-  private readonly cart: Group;
-  /** The seat: +Z along the direction of travel, like every model in the park. */
-  private readonly cartMount: Group;
-  /** The seat, turned to face the camera's convention. See the constructor. */
-  private readonly eyeMount: Group;
+  /** The cars on the loop ({@link CAR_COUNT}), all built by `buildCar`. */
+  private readonly cars: Car[] = [];
+  /** The car she is in, or null. */
+  private herCar: Car | null = null;
+  /**
+   * Her "Waiting for the next car…" on the entry platform. Given by `World`,
+   * which owns the camera and the labels; `null` with no station.
+   */
+  platformWait: PlatformWait | null = null;
+  /**
+   * What the Sky Cruiser answers {@link platformWait} each frame: waiting, on
+   * the deck while no car stands there for her. It never boards her itself —
+   * Jim, 18 Dec 2026, of the ride taking her on its own: *"we actually want a
+   * voluntary action to use the car after all"* — so once a car is there to
+   * choose ({@link interactZones}) she is no longer waiting, and the bubble
+   * gives way to the chip.
+   */
+  private readonly platformRide: PlatformWaitRide = {
+    onPlatform: () => this.herOnPlatform('entry') && !this.offeredCar(),
+    tryBoard: () => false,
+  };
+  /**
+   * She asked for the ride from off the deck — the `/sky-cruiser` deep link,
+   * `check:exits` ({@link requestBoard}) — and no car could take her then: the
+   * next car in is hers, for as long as she stays on the entry platform.
+   */
+  private boardWhenIn = false;
+  /** Scratch for {@link interactZones}. */
+  private readonly offerAt = new Vector3();
+  private readonly offerReach = new Vector3();
+  private readonly offerStand = new Vector3();
+  private readonly offerRay = new Ray();
+  /** The crowd's children on the ride, from the foot of its stairs back to it — null with no station. */
+  private riders: CruiserRiders | null = null;
+  /** Where the ride's eye sits in a seat, for moving it to whichever car she boards. */
+  private eyeOffset: { readonly x: number; readonly y: number; readonly z: number } = EYE;
   /** Kept so `buildTrack`'s pylon search can ask each real, already-built
    * bridge's own footprint — see that method's own note. */
   private readonly train: ParkTrain;
   private player: Player | null = null;
   private riding = false;
-  private distance: number;
-  private speed = 0;
-  private phase: 'waiting' | 'chain' | 'coasting' | 'braking' = 'waiting';
   private readonly point = new Vector3();
   private readonly tangent = new Vector3();
-  /**
-   * The cart's heading, kept because `cart.rotation.y` no longer carries it.
-   *
-   * Once the cart's quaternion leans with the track, the Euler three.js
-   * decomposes back out of it is a mixture of the lean, the yaw and the pitch,
-   * and its `.y` is none of the three. Anything wanting "which way is the cart
-   * pointing" — the rider's facing, the face-turn towards the camera — asks
-   * this instead.
-   */
-  private cartYaw = 0;
   private crestDistance = 0;
+  /**
+   * Seconds between one car setting off and the next — a lap, stood in the
+   * station once, shared among the {@link CAR_COUNT} cars — so they go round
+   * evenly spaced rather than in a bunch with a long empty gap behind it.
+   */
+  private headway = 0;
+  /** Seconds since a car last left the station. */
+  private sinceDispatch = Infinity;
+  /**
+   * Where the cart stops: under the middle of the station's deck
+   * ({@link CruiserStationPose.at}) — the loop's own station metre where a park
+   * has no station.
+   */
+  private stopDistance: number;
+  /** Where the station stands, or null on a park decided before it existed. */
+  readonly stationPose: CruiserStationPose | null;
+  /** The station as drawn — where a point of its flat placement stands — or null with no station. */
+  private stationFrame: StationFrame | null = null;
+  /** The station as built — its roofs and gate — or null with no station. */
+  private station: BuiltCruiserStation | null = null;
+  /**
+   * She is leaving the ride: on the exit platform, or just through its gate.
+   * The one-way gate opens for her only then (Jim, 17 Dec 2026: *"the exit
+   * should have a one-way gate that only opens when leaving the ride"*).
+   */
+  private herLeaving = false;
+  /** Scratch for her own flat-frame point, and for the deck's drawn spots. */
+  private readonly flatAt = new Vector3();
+  private readonly doorAt = new Vector3();
 
   private readonly options: CoasterOptions;
 
@@ -175,7 +357,7 @@ export class Coaster implements GameSystem {
     // re-solved. Mirrors `ParkTrain` taking `TRAIN_PLAN.route` as given.
     this.route = options.plan.route;
     this.drawn = drawnOnSphere(this.route);
-    this.distance = this.route.stationDistance;
+    this.stopDistance = this.route.stationDistance;
 
     // Boot assert, in the claim-versus-fact tradition: report loudly and
     // refuse to pretend, never quietly adjust.
@@ -187,6 +369,43 @@ export class Coaster implements GameSystem {
     for (const complaint of complaints) console.warn(`${options.plan.name}: ${complaint}`);
     for (const complaint of checkCastleWindows(this.route, CASTLE_WINDOWS)) {
       console.warn(`${options.plan.name}: ${complaint}`);
+    }
+
+    // The station first, so a pylon searched after it keeps off its steps.
+    // Read from the park file; searched only in build tooling
+    // (`procgen/world/coaster/station.ts`). A park decided before the station
+    // existed has none, and the cart stops where its loop always did.
+    this.stationPose = decideBuilt(
+      'cruiserStation',
+      (solver) => {
+        // The ground the layout kept for it, on a park laid out since it had one.
+        const plot = PARK_LAYOUT.entries.get(CRUISER_STATION_PLOT_ID);
+        return solver.cruiserStation(
+          stationRoute(this.route),
+          // Where the path that brings her here ends: she walks from there to the stairs.
+          { x: options.plan.exitX, z: options.plan.exitZ },
+          CART_ENVELOPE.halfWidth,
+          stationWorld(physics, train.bridges),
+          plot ? { x: plot.x, z: plot.z } : undefined,
+        );
+      },
+      { value: null },
+    );
+    if (this.stationPose) {
+      this.stopDistance = this.stationPose.at;
+      this.stationFrame = new StationFrame(this.stationPose.x, this.stationBase(), this.stationPose.z);
+      this.station = buildCruiserStation(physics, this.route, this.stationPose);
+      this.group.add(this.station.root);
+      // The crowd's riders, up its stairs and back down them (Jim, 17 Dec 2026).
+      this.riders = new CruiserRiders({
+        floorAt: (x, z, into) => this.stationFloor(x, z, into),
+        toStation: (world) => this.toStation(world),
+        stationCar: () => this.stationCar(),
+        seatAt: (car, seat, into) => this.seatAt(car, seat, into),
+        mayClaim: (car, seat) => this.mayClaim(car, seat),
+        herFeet: () => (this.player && !this.player.riding ? this.player.position : null),
+      });
+      setCruiserService(this.riders);
     }
 
     this.buildTrack(physics);
@@ -208,11 +427,33 @@ export class Coaster implements GameSystem {
       }
     }
 
-    // --- the cart ---------------------------------------------------------
+    this.headway = this.lapSeconds() / CAR_COUNT;
+
+    // --- the cars --------------------------------------------------------
+    // All queued at the station to begin with, the first in it: they set off
+    // one by one as the block ahead of each clears, and spread round the loop.
+    for (let index = 0; index < CAR_COUNT; index += 1) {
+      const car = this.buildCar(index);
+      car.distance = this.route.wrap(this.stopDistance - index * CAR_SPACING);
+      car.phase = index === 0 ? 'station' : 'braking';
+      this.cars.push(car);
+      this.placeCar(car);
+    }
+  }
+
+  /**
+   * **One car, as drawn** — the one place a car is built, so a new model (the
+   * Sculta car, #938) is swapped in here for every car at once. Named so an
+   * instrument can find the thing that actually gets drawn, rather than
+   * re-deriving where it thinks the cart ought to be — the difference
+   * `check:swept-bus` was written to make, after a check measured trestle
+   * *feet* and reported a confident, wrong zero.
+   */
+  private buildCar(index: number): Car {
+    const body = new Group();
     // The car itself is modelled in Sculta (`art/models/cruiserCar.ts`): its
-    // seats are built under `CART_ROWS`, so the riders hung off `cartMount`
-    // below sit on them.
-    this.cart = new Group();
+    // seats are built under `CART_ROWS`, so the riders hung off `mount` (hers)
+    // and `seatAt` (a second child's) sit on them.
     const carModel = CRUISER_CAR_MODEL.loaded;
     if (!carModel) {
       throw new Error(
@@ -220,37 +461,38 @@ export class Coaster implements GameSystem {
           'and a Node build provides it (scripts/lib/eagerInteriors.mts)',
       );
     }
-    this.cart.add(carModel.createCruiserCar());
-    this.cartMount = new Group();
-    this.cartMount.position.set(0, CART_SEAT_HEIGHT, CART_ROWS.front);
-    this.cart.add(this.cartMount);
-
+    body.add(carModel.createCruiserCar(CAR_PAINT[index % CAR_PAINT.length]));
+    const mount = new Group();
+    mount.position.set(0, CART_SEAT_HEIGHT, CART_ROWS.front);
+    body.add(mount);
     // The eye's own mount, turned half a turn — and the reason the ride used
-    // to look backwards (family report, 28 July).
-    //
-    // Everything modelled in this park faces **+Z** (ASSET_MANIFEST), and
-    // `placeCart` duly points the cart's +Z along `atan2(tangent.x, tangent.z)`,
-    // which points the cart's +Z along the direction of travel. But a three.js
-    // `PerspectiveCamera` looks down its own local **−Z**. Bolt an unrotated
-    // camera into a seat whose +Z is forward and it faces the way you have just
-    // come — measured at `dot(cameraForward, travel) = -1.000`, not guessed.
-    //
-    // The flip belongs here rather than in `core/RideCamera.ts` (which is
-    // parity-gated by `npm run check:ride-camera` and must not learn about it)
-    // and rather than on `cartMount` itself, which is the *seat*: the rider's
-    // pose hangs off that, and it should keep meaning what every other mount in
-    // the park means. So the eye gets a child of its own, and camera offsets
-    // below are written in camera terms — +Z is behind the cart.
-    this.eyeMount = new Group();
-    this.eyeMount.rotation.y = Math.PI;
-    this.cartMount.add(this.eyeMount);
-    // Named so an instrument can find the thing that actually gets drawn,
-    // rather than re-deriving where it thinks the cart ought to be — the
-    // difference `check:swept-bus` was written to make, after a check measured
-    // trestle *feet* and reported a confident, wrong zero.
-    this.cart.name = `${options.plan.name}-cart`;
-    this.group.add(this.cart);
-    this.placeCart();
+    // to look backwards (family report, 28 July). Everything modelled in this
+    // park faces **+Z** and `placeCar` points a car's +Z along the direction of
+    // travel, but a three.js `PerspectiveCamera` looks down its own local
+    // **−Z**: bolt an unrotated camera into the seat and it faces the way you
+    // have just come (measured at `dot(cameraForward, travel) = -1.000`). The
+    // flip belongs here, not in `core/RideCamera.ts` (parity-gated by
+    // `check:ride-camera`) nor on the seat itself, whose meaning every rider's
+    // pose hangs off — so camera offsets are written in camera terms: +Z is
+    // behind the car.
+    const eye = new Group();
+    eye.rotation.y = Math.PI;
+    mount.add(eye);
+    body.name = index === 0 ? `${this.options.plan.name}-cart` : `${this.options.plan.name}-cart-${index}`;
+    this.group.add(body);
+    return {
+      index,
+      body,
+      mount,
+      eye,
+      distance: this.stopDistance,
+      speed: 0,
+      phase: 'station',
+      yaw: 0,
+      dwell: 0,
+      seats: SEAT_Z.map((): Seat => 'empty'),
+      claimedAt: SEAT_Z.map(() => 0),
+    };
   }
 
   /** Lazily, as the train does: the headless park has no player and no DOM. */
@@ -263,13 +505,14 @@ export class Coaster implements GameSystem {
       // its own sky. It used to stop at ±2.1 rad, which is most of the way
       // round and therefore reads as a fault rather than as a limit.
       this.rideView = new RideCamera({ startPitch: -0.06 });
-      this.rideView.mountOn(this.eyeMount, EYE);
+      this.eyeOffset = EYE;
+      this.rideView.mountOn(this.cars[0]!.eye, this.eyeOffset);
     } else {
       // The chase view: the same shared camera, mounted behind and above the
       // seat, looking along the track with only a little look-around — the
       // point of this view is watching her duck, not steering the eye.
       //
-      // `z` is **positive** because `eyeMount` faces the camera's way round:
+      // `z` is **positive** because a car's eye faces the camera's way round:
       // +Z here is behind the cart, which is where a chase camera goes.
       // **Not first person, so no tilt-to-look at all.** This is the chase
       // camera: it looks at the child from behind rather than out of her own
@@ -282,14 +525,15 @@ export class Coaster implements GameSystem {
         fov: 60,
         sensorLook: false,
       });
-      this.rideView.mountOn(this.eyeMount, { x: 0, y: 2.1, z: 3.4 });
+      this.eyeOffset = { x: 0, y: 2.1, z: 3.4 };
+      this.rideView.mountOn(this.cars[0]!.eye, this.eyeOffset);
     }
   }
 
   /** Whoever rides the coaster is held by this — and let go by arriving back now. */
   private readonly holder: RideHolder = {
     holding: 'the coaster',
-    letGo: () => this.arrive(),
+    letGo: () => this.letHerOff(),
     // Her companion rides on the back seat behind her
     // ({@link COMPANION_SEAT}) — inside the cart, so inside the swept envelope
     // the track's clearances are proved against (`CART_ENVELOPE`): she fills
@@ -299,138 +543,630 @@ export class Coaster implements GameSystem {
 
   /** Her companion's place on the back seat this frame ({@link COMPANION_SEAT}), turned as the cart is. */
   private companionSeat(seat: CompanionSeat): boolean {
-    if (!this.riding) return false;
-    this.cart.updateMatrixWorld();
-    this.cart.localToWorld(COMPANION_AT.set(0, COMPANION_SEAT.y, COMPANION_SEAT.z));
+    const car = this.herCar;
+    if (!this.riding || !car) return false;
+    car.body.updateMatrixWorld();
+    car.body.localToWorld(COMPANION_AT.set(0, COMPANION_SEAT.y, COMPANION_SEAT.z));
     seat.x = COMPANION_AT.x;
     seat.y = COMPANION_AT.y;
     seat.z = COMPANION_AT.z;
-    seat.facing = this.cartYaw;
-    seat.turn.copy(this.cart.quaternion);
+    seat.facing = car.yaw;
+    seat.turn.copy(car.body.quaternion);
     return true;
   }
 
-  /** The stall's interact press lands here instead of opening the 2D game. */
+  /**
+   * **Her walks on the ground between the end of the path and the stairs** —
+   * to the foot of the entry stairs, and back from the foot of the exit stairs
+   * — as legs, flat (x, z). Decided with the station (`stationWalks.ts`) and
+   * paved (`pathGraph.ts`'s `layStationApproaches`). On a park decided before
+   * the station had two staircases, the straight walk to its foot. Empty with
+   * no station.
+   */
+  walkLegs(): readonly (readonly [WalkPoint, WalkPoint])[] {
+    const pose = this.stationPose;
+    if (!pose) return [];
+    if (pose.walks) return walkLegs(pose.walks);
+    const foot = stationToWorld(pose, STATION_FOOT.x, STATION_FOOT.z, { x: 0, z: 0 });
+    return [[[this.options.plan.exitX, this.options.plan.exitZ], [foot.x, foot.z]]];
+  }
+
+  /**
+   * **Her walks, as paving** — Jim, 17 Dec 2026: *"the sky ride also needs a
+   * path right up to its entrance and exit"*. Each staircase's foot becomes a
+   * place the network goes to (an `exit` node: she arrives there, and leaves
+   * from there), joined to the end of the ride's own spur by its walk, paved
+   * the flight's width so it meets the whole bottom step. The last stretch,
+   * from the foot onto the step, is where the station draws it — it leans with
+   * the planet (`StationFrame`) — so the paving meets the drawn riser. Laid by
+   * `World` (`pathGraph.ts`'s `layStationApproaches`); empty with no station,
+   * or on a park decided before the station had two staircases.
+   */
+  stationApproaches(): { readonly nodes: PathNode[]; readonly edges: PathEdge[] } {
+    const pose = this.stationPose;
+    const frame = this.stationFrame;
+    if (!pose || !frame || !pose.walks) return { nodes: [], edges: [] };
+    const name = this.options.plan.name;
+    // Foot and riser are the station's; the rest is the park's flat ground.
+    const ground = { frame, base: this.stationBase(), groundAt: terrainHeight };
+    const entry = pavedWalk(pose.walks.entry, 'entry', ground).map((point) => [point[0], point[1]] as [number, number]);
+    const exit = pavedWalk(pose.walks.exit, 'exit', ground).map((point) => [point[0], point[1]] as [number, number]);
+    const entryFoot = entry[entry.length - 2]!;
+    const exitFoot = exit[1]!;
+    const spur = `exit-${name}`;
+    const nodes: PathNode[] = [
+      { id: `stairs-${name}-entry`, kind: 'exit', x: entryFoot[0], z: entryFoot[1] },
+      { id: `stairs-${name}-exit`, kind: 'exit', x: exitFoot[0], z: exitFoot[1] },
+    ];
+    const route = (which: StationSide, points: [number, number][]): RouteDefinition => ({
+      name: `approach-${name}-${which}`,
+      width: STATION_APPROACH_WIDTH,
+      closed: false,
+      points,
+    });
+    const edges: PathEdge[] = [
+      { from: spur, to: nodes[0]!.id, paved: true, route: route('entry', entry) },
+      { from: nodes[1]!.id, to: spur, paved: true, route: route('exit', exit) },
+    ];
+    return { nodes, edges };
+  }
+
+  /** Would a solid `radius` round (x, z) stand on {@link walkLegs} — within her radius of them? */
+  private onHerWalk(x: number, z: number, radius: number): boolean {
+    for (const [a, b] of this.walkLegs()) {
+      const dx = b[0] - a[0];
+      const dz = b[1] - a[1];
+      const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz || 1)));
+      if (Math.hypot(x - (a[0] + dx * t), z - (a[1] + dz * t)) < radius + PLAYER_RADIUS) return true;
+    }
+    return false;
+  }
+
+  /**
+   * **That walk, as ground a child must be able to walk**
+   * (`boot/groundClaims.ts`'s `walkable`): a capsule her width, so the scenery
+   * planted after the ride — trees, lamps, fairy-light poles — keeps off it,
+   * and the registry's overlap law holds anything solid to it. Only outside
+   * the station's own plot, whose ground is the station's already.
+   */
+  walkClaims(): Claim[] {
+    const plot = PARK_LAYOUT.entries.get(CRUISER_STATION_PLOT_ID);
+    const outside = (x: number, z: number): boolean =>
+      !plot || Math.hypot(x - plot.x, z - plot.z) > STATION_PLOT_RADIUS + PLAYER_RADIUS;
+    const claims: Claim[] = [];
+    for (const [[ax, az], [bx, bz]] of this.walkLegs()) {
+      const a = { x: ax, z: az };
+      const b = { x: bx, z: bz };
+      const samples = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 0.1));
+      let from: { x: number; z: number } | null = null;
+      let to: { x: number; z: number } | null = null;
+      for (let k = 0; k <= samples; k += 1) {
+        const point = { x: a.x + ((b.x - a.x) * k) / samples, z: a.z + ((b.z - a.z) * k) / samples };
+        if (outside(point.x, point.z)) {
+          from ??= point;
+          to = point;
+        }
+      }
+      if (from && to) {
+        claims.push({ kind: 'walkable', shape: { shape: 'capsule', x1: from.x, z1: from.z, x2: to.x, z2: to.z, halfWidth: PLAYER_RADIUS } });
+      }
+    }
+    return claims;
+  }
+
+  /** The station's base: the rail's flat height at the stop, less the deck's. */
+  private stationBase(): number {
+    return this.route.pointAt(this.stopDistance, this.point).y - STATION_HEIGHT;
+  }
+
+  /**
+   * **The cart's door on the deck, as drawn** ({@link STATION_DOOR}), and the
+   * way she faces standing there to walk off: towards the top of the stairs.
+   * Null with no station.
+   */
+  private door(into: Vector3): { readonly at: Vector3; readonly facing: number } | null {
+    const pose = this.stationPose;
+    const frame = this.stationFrame;
+    if (!pose || !frame) return null;
+    const door = stationToWorld(pose, STATION_DOOR.x, STATION_DOOR.z, { x: 0, z: 0 });
+    const top = stationToWorld(pose, STATION_STAIRS_TOP.x, STATION_STAIRS_TOP.z, { x: 0, z: 0 });
+    frame.drawn({ x: door.x, y: this.stationBase() + STATION_HEIGHT, z: door.z }, into);
+    return { at: into, facing: Math.atan2(top.x - door.x, top.z - door.z) };
+  }
+
+  /**
+   * **Where she stands in the station's own frame, on foot** — and whether up
+   * at its platforms' height, not on the ground under them nor on the stairs
+   * below. Null while she rides, or with no station.
+   */
+  private herInTheStation(): { readonly x: number; readonly z: number; readonly up: boolean } | null {
+    const pose = this.stationPose;
+    const frame = this.stationFrame;
+    const player = this.player;
+    if (!pose || !frame || !player || this.riding) return null;
+    const flat = frame.flat(player.position, this.flatAt);
+    const local = stationFromWorld(pose, flat.x, flat.z, { x: 0, z: 0 });
+    return { x: local.x, z: local.z, up: flat.y >= this.stationBase() + STATION_HEIGHT - ON_THE_DECK_BELOW };
+  }
+
+  /** **Is she standing on a platform** — the entry, where she waits and boards, or the exit? */
+  private herOnPlatform(side: StationSide): boolean {
+    const her = this.herInTheStation();
+    return her !== null && her.up && overThePlatform(side, her.x, her.z);
+  }
+
+  /**
+   * **The exit's one-way gate, one frame**: open while someone leaving the
+   * ride is at it — her, once she is on the exit platform (where every ride
+   * puts her down), until she is past it; or one of the crowd going down —
+   * and shut otherwise, so nobody walks in by the exit. Jim, 17 Dec 2026:
+   * *"the exit should have a one-way gate that only opens when leaving the
+   * ride"*.
+   *
+   * Public for one other caller: `check:exits`' walk-outs, which step her
+   * body and her companions but not the world, and must still step this —
+   * frozen shut, the gate makes the exit platform a cage that the game never
+   * has (measured: both of the ride's put-downs "trapped", 93.6 m from the way
+   * out, on seed 5).
+   */
+  swingGate(dt: number): void {
+    const gate = this.station?.gate;
+    if (!gate) return;
+    const her = this.herInTheStation();
+    let herAtIt = false;
+    if (her) {
+      if (her.up && overThePlatform('exit', her.x, her.z)) this.herLeaving = true;
+      const near = nearTheGate(her.x, her.z, PLAYER_RADIUS);
+      if (!near && !overThePlatform('exit', her.x, her.z)) this.herLeaving = false;
+      herAtIt = this.herLeaving && near;
+    }
+    gate.swing(herAtIt || (this.riders?.leavingAtTheGate() ?? false), dt);
+  }
+
+  /**
+   * **Each platform's roof, as something that fades out of her way** — the
+   * park's own fade (`FoliageFade`, `GlassFade`), for the roof alone, while
+   * she is on the platform under it. Jim, 17 Dec 2026: *"when in the dispatch
+   * area for the sky ride, make the roof (only) transparent"*. Registered by
+   * `Game` with the buildings that fade; empty with no station.
+   *
+   * And while a car is offered to her ({@link offeredCar}), the roof that
+   * stands between the camera and that car fades too — on half the parks the
+   * camera looks at the track over the other platform's roof, and the car she
+   * is choosing, with its rainbow, would be under it.
+   *
+   * Each capsule is both roofs and the platforms under them, wide enough to
+   * hold her anywhere on either, so `FoliageFade`'s sightline test always
+   * passes there; whether to fade is the roof's to answer — is she on its
+   * platform, or is it over the car offered to her.
+   */
+  roofOccluders(): SightlineOccluder[] {
+    const station = this.station;
+    if (!station) return [];
+    const boxes = STATION_SIDES.map((side) => new Box3().setFromObject(station.roofs[side]));
+    const both = boxes[0]!.clone().union(boxes[1]!);
+    // flat-ok: a fade capsule that only has to enclose both roofs; the world box over a leaning roof errs larger, the safe side
+    const bottom = both.min.y - STATION_ROOF_CLEARANCE;
+    return STATION_SIDES.map((side, i) => {
+      const roof = station.roofs[side];
+      const box = boxes[i]!;
+      const glass = new GlassFade(roof);
+      return {
+        x: (both.min.x + both.max.x) / 2,
+        z: (both.min.z + both.max.z) / 2,
+        // flat-ok: the same enclosing capsule, its top over both roofs' world box
+        centreY: (bottom + both.max.y) / 2,
+        halfHeight: (both.max.y - bottom) / 2, // flat-ok: the same capsule
+        radius: Math.hypot(both.max.x - both.min.x, both.max.z - both.min.z) / 2,
+        setFade: (alpha: number) => glass.set(alpha),
+        hides: (camera: Vector3) => this.herOnPlatform(side) || this.overTheOffer(box, camera),
+        root: roof,
+      };
+    });
+  }
+
+  /** Does this box stand between the camera and the car offered to her? */
+  private overTheOffer(box: Box3, camera: Vector3): boolean {
+    const car = this.offeredCar();
+    if (!car) return false;
+    const at = car.body.getWorldPosition(this.offerAt);
+    at.y += OFFER_SEEN_AT;
+    const reach = at.distanceTo(camera);
+    const hit = this.offerRay.set(at, this.offerReach.subVectors(camera, at).normalize()).intersectBox(box, this.offerStand);
+    return hit !== null && hit.distanceTo(at) < reach;
+  }
+
+  /** **The cars' door on the exit platform, as drawn** — where she is put down off a ride — or null with no station. */
+  doorSpot(): { readonly x: number; readonly y: number; readonly z: number } | null {
+    return this.door(new Vector3())?.at ?? null;
+  }
+
+  /**
+   * **Where she is stood to wait on the entry platform** ({@link STATION_ENTRY_SPOT}),
+   * as drawn, facing the track — the `/sky-cruiser` deep link's — or null with
+   * no station.
+   */
+  private entrySpot(into: Vector3): { readonly at: Vector3; readonly facing: number } | null {
+    const pose = this.stationPose;
+    const frame = this.stationFrame;
+    if (!pose || !frame) return null;
+    const spot = stationToWorld(pose, STATION_ENTRY_SPOT.x, STATION_ENTRY_SPOT.z, { x: 0, z: 0 });
+    const track = stationToWorld(pose, 0, STATION_ENTRY_SPOT.z, { x: 0, z: 0 });
+    frame.drawn({ x: spot.x, y: this.stationBase() + STATION_HEIGHT, z: spot.z }, into);
+    return { at: into, facing: Math.atan2(track.x - spot.x, track.z - spot.z) };
+  }
+
+  /** Where the cart stops at the station — the station model's own origin — or null with no station: the park map draws the ride here. */
+  stationAt(): { readonly x: number; readonly z: number } | null {
+    return this.stationPose ? { x: this.stationPose.x, z: this.stationPose.z } : null;
+  }
+
+  /** Put her down on the deck by the cart's door, facing the stairs — she walks down them herself. */
+  private offOnTheDeck(): void {
+    if (!this.player) return;
+    const door = this.door(this.doorAt);
+    if (!door) return;
+    this.player.endRide({ x: door.at.x, y: door.at.y, z: door.at.z, facing: door.facing });
+  }
+
+  /**
+   * **The `/sky-cruiser` deep link, and `check:exits`** (`World.boardStallRide`):
+   * an ask to ride made from anywhere, as if she had pressed "Ride Skyride".
+   * Seated now if a car standing in the station has room; else stood on the
+   * entry platform, and the next car in is hers ({@link boardWhenIn}). Walking
+   * up onto the platform asks nothing (Jim, 18 Dec 2026): there she chooses
+   * the car herself ({@link interactZones}).
+   */
   requestBoard(): boolean {
-    if (this.riding || !this.player || this.phase !== 'waiting') return false;
+    if (this.riding || !this.player) return false;
+    if (this.tryBoard()) return true;
+    if (!this.stationPose) return false;
+    if (!this.herOnPlatform('entry')) {
+      const spot = this.entrySpot(this.doorAt);
+      if (spot) this.player.teleportTo(spot.at.x, spot.at.y, spot.at.z, spot.facing);
+    }
+    this.boardWhenIn = true;
+    return true;
+  }
+
+  /**
+   * **"Ride Skyride"** — Jim, 18 Dec 2026: *"show a 'Ride Skyride' option when
+   * near an unloaded car, with the car getting the rainbow highlight like other
+   * selectable items"*. The car offered to her ({@link offeredCar}), outlined
+   * in the rainbow, its chip pressed by E or the touch button like every other.
+   * Nothing while no car is there for her: then the platform wait's bubble
+   * says she is waiting for one.
+   */
+  interactZones(): InteractZone[] {
+    const car = this.offeredCar();
+    const pose = this.stationPose;
+    const frame = this.stationFrame;
+    if (!car || !pose || !frame) return [];
+    const deck = this.stationBase() + STATION_HEIGHT;
+    const middle = stationToWorld(pose, (STATION_PLATFORM_INNER_X + STATION_PLATFORM_OUTER_X) / 2, 0, { x: 0, z: 0 });
+    const reach = frame.drawn({ x: middle.x, y: deck, z: middle.z }, this.offerReach);
+    const stand = this.entrySpot(this.offerStand)?.at ?? reach;
+    const at = car.body.getWorldPosition(this.offerAt);
+    return [
+      {
+        id: `${this.name}-car`,
+        label: 'Skyride',
+        x: at.x,
+        y: reach.y,
+        z: at.z,
+        pickRadius: OFFER_PICK_RADIUS,
+        standX: stand.x,
+        standZ: stand.z,
+        reachX: reach.x,
+        reachZ: reach.z,
+        standRadius: OFFER_REACH,
+        // Up here there is nothing else to want; a flower below the deck must not win.
+        selectRank: 1,
+        verb: 'Ride',
+        highlight: highlightObject(car.body),
+        actions: () => pressAction('Ride Skyride', () => this.boardOffered(), '\u{1F6A0}'),
+      },
+    ];
+  }
+
+  /**
+   * **The car offered to her**: the one standing in the station with every
+   * seat empty — nobody still climbing out, nobody of the crowd given a seat
+   * in it — while she is on foot on the entry platform. It stays for as long
+   * as she does: it does not leave ({@link mayLeave}) and the crowd may not
+   * take it ({@link mayClaim}), so it is still there whenever she chooses it.
+   */
+  private offeredCar(): Car | null {
+    if (!this.herOnPlatform('entry')) return null;
+    const car = this.stationCar();
+    return car && car.seats.every((seat) => seat === 'empty') ? car : null;
+  }
+
+  /** "Ride Skyride", pressed: into the car offered to her, if it still is. */
+  private boardOffered(): void {
+    const car = this.offeredCar();
+    if (car) this.seatHer(car);
+  }
+
+  /**
+   * **In she gets, if she can** — for an ask made from anywhere
+   * ({@link requestBoard}), never by itself. A car standing in the station
+   * with every seat empty — nobody still climbing out, nobody of the crowd on
+   * the way to it — is hers, and her companion's behind her: true once she is
+   * aboard.
+   */
+  tryBoard(): boolean {
+    if (this.riding) return true;
+    if (!this.player) return false;
+    const car = this.stationCar();
+    if (!car) return false;
+    // Every seat empty: not one still being climbed out of, nor promised to a child of the crowd.
+    if (!car.seats.every((seat) => seat === 'empty')) return false;
+    this.seatHer(car);
+    return true;
+  }
+
+  /**
+   * **Carries the crowd's riders** — up the stairs, into a seat, round and back
+   * down (`cruiserRiders.ts`). Once a frame after {@link update} (so she has
+   * had first go at a car that came in) and before the crowd's own update,
+   * which commits each child's pose: the train's order, for the same reason.
+   */
+  carryRiders(characters: readonly NpcCharacter[], dt: number): void {
+    this.riders?.carry(characters, dt);
+  }
+
+  /** The children the ride has, by what each is doing — for instruments. */
+  riderPhases(): readonly string[] {
+    return this.riders?.phases() ?? [];
+  }
+
+  /**
+   * **May a child of the crowd take this seat?** An empty one in the car
+   * standing in the station — but never while she is on the entry platform:
+   * *"npcs or the player get the next car"* (Jim, 17 Dec 2026), and the one
+   * standing there while she is, or coming in, is hers to choose (Jim, 18 Dec:
+   * it *"mustn't … be taken by an NPC while she is being offered it"*). A car
+   * she is in is hers and her companion's.
+   */
+  private mayClaim(car: Car, seat: number): boolean {
+    if (car.phase !== 'station' || car === this.herCar || car.seats[seat] !== 'empty') return false;
+    return !this.herOnPlatform('entry');
+  }
+
+  /** Where a rider's feet go in a seat of a car: down into it along the car's own up, as hers do. */
+  private seatAt(car: Car, seat: number, into: Vector3): Vector3 {
+    car.body.updateMatrixWorld();
+    return car.body.localToWorld(into.set(0, CART_SEAT_HEIGHT - CART_RIDER_DROP, SEAT_Z[seat] ?? 0));
+  }
+
+  /** The station's floor at a point of its own frame, as drawn: ground, tread, landing or deck. */
+  private stationFloor(x: number, z: number, into: Vector3): Vector3 {
+    const pose = this.stationPose;
+    const frame = this.stationFrame;
+    if (!pose || !frame) return into.set(x, 0, z);
+    const flat = stationToWorld(pose, x, z, { x: 0, z: 0 });
+    return frame.drawn({ x: flat.x, y: this.stationBase() + stationFloorAt(x, z), z: flat.z }, into);
+  }
+
+  /** A world point in the station's own frame. */
+  private toStation(world: Vector3): { readonly x: number; readonly z: number } {
+    const pose = this.stationPose;
+    const frame = this.stationFrame;
+    if (!pose || !frame) return { x: world.x, z: world.z };
+    const flat = frame.flat(world, this.flatAt);
+    return stationFromWorld(pose, flat.x, flat.z, { x: 0, z: 0 });
+  }
+
+  /** The car standing in the station, if one is. */
+  private stationCar(): Car | null {
+    return this.cars.find((car) => car.phase === 'station') ?? null;
+  }
+
+  /** Into her car: the front seat hers, the back her companion's. It goes as soon as the block ahead is clear. */
+  private seatHer(car: Car): void {
+    if (!this.player) return;
+    car.seats[0] = 'her';
+    if (car.seats[1] === 'empty') car.seats[1] = 'companion';
+    this.herCar = car;
     this.riding = true;
+    this.rideView?.mountOn(car.eye, this.eyeOffset);
     this.player.beginRide(this.holder);
     this.onRideChange?.(true);
-    this.phase = 'chain';
-    this.speed = CHAIN_SPEED;
-    // Inside the interact press, where the phone-tilt look needs to be armed:
-    // it takes "forward" from here, and iOS only grants the sensors from a
-    // gesture. No-op on desktop, and harmless if it is refused.
+    // Arms the phone-tilt look, which takes "forward" from here. iOS grants
+    // the sensors only from a gesture: "Ride Skyride" pressed is one; the next
+    // car taking her after a deep link is not, and there it may be refused —
+    // harmless, and the drag-look still works.
     this.rideView?.board();
-    return true;
   }
 
-  /** True while she is in the cart. */
+  /**
+   * **Off the ride**: home at the end of a lap, or let go (`letGo`). She is
+   * put down on the deck by the door and walks down the stairs herself; let
+   * go mid-lap, her car runs on round, empty, rather than jumping home.
+   */
+  private letHerOff(): void {
+    const car = this.herCar;
+    this.herCar = null;
+    if (car) {
+      for (let i = 0; i < car.seats.length; i += 1) {
+        if (car.seats[i] === 'her' || car.seats[i] === 'companion') car.seats[i] = 'empty';
+      }
+    }
+    if (!this.riding || !this.player) return;
+    this.riding = false;
+    if (this.stationPose) {
+      this.herLeaving = true;
+      this.offOnTheDeck();
+    } else {
+      // No station (a park decided before it existed): the planned exit, beside
+      // where the car stops, checked by `endRide`'s put-down rule.
+      const { exitX: x, exitZ: z } = this.options.plan;
+      this.player.endRide({ x, y: terrainHeight(x, z), z, facing: 0 });
+    }
+    this.onRideChange?.(false);
+  }
+
+  /** True while she is in a car. */
   get isRiding(): boolean {
     return this.riding;
   }
 
   /**
    * "Let me off", mid-ride: Escape, Start or B, or the touch screen's end-ride
-   * button, all read as one press by `Game.tick`. The cart goes back to the
-   * station and she stands at the exit, exactly as when the ride comes round
-   * on its own — {@link arrive} is the one way a ride ends.
+   * button, all read as one press by `Game.tick`. She is put down on the deck
+   * by the door, exactly as at the end of a lap, and walks down herself
+   * ({@link letHerOff}, the one way her ride ends). Her car runs on round
+   * empty rather than jumping home: with four on the loop, home may have a car
+   * standing in it.
    */
   endRide(): void {
-    if (this.riding) this.arrive();
+    if (this.riding) this.letHerOff();
   }
 
   update(context: FrameContext): void {
     const { dt } = context;
-
-    if (this.phase !== 'waiting') {
-      // **Height above the GROUND, not world `y`** — the cart's energy is a fact
-      // about how far it has fallen, and since #511 those two are different
-      // numbers by tens of metres.
-      //
-      // The route is authored in the flat frame, where a point's `y` is
-      // `terrainHeight(x, z)` plus its clearance — so it carries the sphere's
-      // own cap inside it. The loop reaches about 100 m from the park's origin,
-      // where the cap alone is 23 m down. Differencing two `y`s across it
-      // therefore handed the cart 23 m of drop it had not fallen on the way out
-      // (straight to `MAX_SPEED`, for free) and took the same 23 m away coming
-      // back, where it stalled at `MIN_SPEED`. Nothing to do with the lean; it
-      // is the cap, and it was invisible while the park was flat.
-      //
-      // `clearanceAt` is the route's own name for the right quantity and had
-      // **zero readers** — it subtracts the terrain under each point, which is
-      // exactly what removes the cap. It is also what survives `placeOnSphere`:
-      // that map preserves a height above the ground, so the flat frame's
-      // clearance *is* the drawn cart's real altitude.
-      const height = this.route.clearanceAt(this.distance);
-      const crestHeight = this.route.clearanceAt(this.crestDistance);
-      if (this.phase === 'chain') {
-        this.speed = CHAIN_SPEED;
-        const pastCrest =
-          this.route.wrap(this.distance - this.route.stationDistance) >
-          this.route.wrap(this.crestDistance - this.route.stationDistance);
-        if (pastCrest) this.phase = 'coasting';
-      } else if (this.phase === 'coasting') {
-        const drop = Math.max(0, crestHeight - height);
-        this.speed = Math.min(MAX_SPEED, Math.max(MIN_SPEED, Math.sqrt(2 * GRAVITY * drop + CHAIN_SPEED ** 2)));
-        const toStation = this.route.wrap(this.route.stationDistance - this.distance);
-        if (toStation < 24) this.phase = 'braking';
-      } else {
-        const toStation = this.route.wrap(this.route.stationDistance - this.distance);
-        this.speed = Math.max(STATION_SPEED, this.speed - 9 * dt);
-        if (toStation < 0.6 || toStation > this.route.length - 5) {
-          this.arrive();
-        }
-      }
-      this.distance = this.route.wrap(this.distance + this.speed * dt);
+    this.sinceDispatch += dt;
+    for (const car of this.cars) this.moveCar(car, dt);
+    const station = this.stationCar();
+    if (station) {
+      station.dwell += dt;
+      if (this.mayLeave(station)) this.dispatch(station);
     }
+    for (const car of this.cars) this.placeCar(car);
+    // An ask from off the deck takes the next car in, while she stays for it.
+    if (this.boardWhenIn && (this.riding || !this.herOnPlatform('entry') || this.tryBoard())) this.boardWhenIn = false;
+    this.platformWait?.update(this.platformRide);
+    this.swingGate(dt);
 
-    this.placeCart();
-
-    if (this.riding && this.player) {
+    const car = this.herCar;
+    if (this.riding && this.player && car) {
       this.rideView?.update(dt, context.elapsed);
-      const seat = this.cartMount.getWorldPosition(this.point);
-      // Down **into the seat**, along the cart's own up rather than along world
-      // `+Y`. The cart leans with the track now (see `placeCart`), so a bare
-      // `seat.y - 0.55` would drop her 0.55 m vertically out of a tub that is
-      // no longer vertical — sliding her towards the park's centre by
-      // `0.55 · sin(tilt)` and, at the far side of the loop, out through the
-      // side of it.
-      //
-      // The yaw is carried in `cartYaw` rather than read back off
-      // `cart.rotation.y`. That property stopped meaning "the way the cart is
-      // pointing" the moment the cart's quaternion began carrying a lean: the
-      // Euler three.js decomposes out of `tilt * yaw * pitch` mixes all three,
-      // so reading `.y` off it hands her a facing that is wrong by the lean and
-      // wrong in a way that grows as the ride goes round.
-      // flat-ok: local axis, leant by the cart's own quaternion
-      const down = SEAT_DROP.set(0, 1, 0).applyQuaternion(this.cart.quaternion);
-      // **Turned by the cart's own frame, handed over whole** — not by
-      // `setRidePose`, which rebuilt her turn from `cartYaw` alone: no pitch,
-      // leant about the sphere at her own seat, so on every climb she sat bolt
-      // upright in a tub pitched up to 28° under her.
-      this.player.setRideFrame(
-        seat.addScaledVector(down, -CART_RIDER_DROP),
-        this.cart.quaternion,
-        this.cartYaw,
-      );
+      const seat = car.mount.getWorldPosition(this.point);
+      // Down **into the seat**, along the car's own up rather than along world
+      // `+Y`: the car leans with the track (see `placeCar`), so a bare
+      // `seat.y - 0.55` would drop her vertically out of a tub that is no
+      // longer vertical. The yaw is carried in `car.yaw`, not read back off
+      // `rotation.y`, which stopped meaning "the way the car points" the moment
+      // its quaternion began carrying a lean; and her turn is the car's own
+      // frame, handed over whole, so on every climb she sits pitched with the
+      // tub rather than bolt upright in it.
+      // flat-ok: local axis, leant by the car's own quaternion
+      const down = SEAT_DROP.set(0, 1, 0).applyQuaternion(car.body.quaternion);
+      this.player.setRideFrame(seat.addScaledVector(down, -CART_RIDER_DROP), car.body.quaternion, car.yaw);
     }
   }
 
-  private arrive(): void {
-    this.phase = 'waiting';
-    this.distance = this.route.stationDistance;
-    this.speed = 0;
-    if (this.riding && this.player) {
-      this.riding = false;
-      // The planned exit (`coaster/plan.ts`) — beside the station, clear of
-      // every plot blocker — checked by `endRide`'s put-down rule (see
-      // `world/dismount.ts`): this used to put a rider 40% of the way from
-      // the booth's own centre towards its doormat, which is still inside
-      // the booth's four walls and trapped her there for good.
-      const { exitX: x, exitZ: z } = this.options.plan;
-      this.player.endRide({ x, y: terrainHeight(x, z), z, facing: 0 });
-      this.onRideChange?.(false);
+  /**
+   * **One car's move along the loop this frame.** Up the chain at its pace,
+   * coasting on the energy it has fallen, braking into the station — and never
+   * nearer the car ahead than {@link CAR_SPACING}: that is the queue just
+   * short of the station while a car stands in it, and it is the only place a
+   * car is ever held. Everywhere else every car runs the same profile, so the
+   * gap a car leaves the station with ({@link DISPATCH_GAP}) is the gap it
+   * keeps.
+   */
+  private moveCar(car: Car, dt: number): void {
+    if (car.phase === 'station') return;
+    const toStation = this.route.wrap(this.stopDistance - car.distance);
+    if (car.phase === 'chain') {
+      car.speed = CHAIN_SPEED;
+      const pastCrest =
+        this.route.wrap(car.distance - this.stopDistance) > this.route.wrap(this.crestDistance - this.stopDistance);
+      if (pastCrest) car.phase = 'coasting';
+    } else if (car.phase === 'coasting') {
+      // **Height above the GROUND, not world `y`** — a car's energy is how far
+      // it has fallen, and since #511 those are different numbers by tens of
+      // metres: the route's `y` carries the sphere's own cap (23 m down at the
+      // loop's far side), which once handed the cart 23 m of free drop going
+      // out and took it back coming home. `clearanceAt` subtracts the terrain
+      // under each point, which removes the cap, and `placeOnSphere` preserves
+      // a height above the ground — so it is the drawn car's real altitude.
+      const drop = Math.max(0, this.route.clearanceAt(this.crestDistance) - this.route.clearanceAt(car.distance));
+      car.speed = Math.min(MAX_SPEED, Math.max(MIN_SPEED, Math.sqrt(2 * GRAVITY * drop + CHAIN_SPEED ** 2)));
+      if (toStation < 24) car.phase = 'braking';
+    } else {
+      car.speed = Math.max(STATION_SPEED, car.speed - 9 * dt);
+    }
+    let room = this.gapAhead(car) - CAR_SPACING;
+    if (car.phase === 'braking') room = Math.min(room, toStation);
+    room = Math.max(0, room);
+    car.speed = Math.min(car.speed, Math.sqrt(2 * CAR_BRAKING * room));
+    const step = Math.min(car.speed * dt, room);
+    car.distance = this.route.wrap(car.distance + step);
+    if (car.phase === 'braking' && toStation - step < 0.02) this.arrive(car);
+  }
+
+  /** How far along the track the next car ahead of this one is, metres. */
+  private gapAhead(car: Car): number {
+    let gap = Infinity;
+    for (const other of this.cars) {
+      if (other !== car) gap = Math.min(gap, this.route.wrap(other.distance - car.distance));
+    }
+    return gap;
+  }
+
+  /**
+   * **May the station's car go?** When the block ahead is clear, everyone off
+   * it is off, and — unless it is hers, which goes at once — it has stood its
+   * {@link STATION_DWELL} and the children given its seats are in them (or
+   * have had their {@link BOARD_TIMEOUT}). Never while it is offered to her
+   * ({@link offeredCar}): she has as long as she likes to choose it.
+   */
+  private mayLeave(car: Car): boolean {
+    if (car === this.offeredCar()) return false;
+    for (let i = 0; i < car.seats.length; i += 1) {
+      const seat = car.seats[i];
+      if (seat === 'claimed' && car.dwell - car.claimedAt[i]! >= BOARD_TIMEOUT) car.seats[i] = 'empty';
+    }
+    if (this.gapAhead(car) < DISPATCH_GAP) return false;
+    if (car.seats.includes('off') || car.seats.includes('claimed')) return false;
+    if (car === this.herCar) return true;
+    return car.dwell >= STATION_DWELL && this.sinceDispatch >= this.headway;
+  }
+
+  /** Off it goes, up the chain. A seat given to a child who never reached it is nobody's. */
+  private dispatch(car: Car): void {
+    for (let i = 0; i < car.seats.length; i += 1) if (car.seats[i] === 'claimed') car.seats[i] = 'empty';
+    car.phase = 'chain';
+    car.speed = CHAIN_SPEED;
+    car.dwell = 0;
+    this.sinceDispatch = 0;
+  }
+
+  /**
+   * **How long a lap takes**, seconds, on the speed profile `moveCar` runs —
+   * up the chain at its pace, coasting on the height fallen from the crest,
+   * braking into the station — with nobody ahead, and its stand in the
+   * station. Integrated along the loop a quarter-metre at a time.
+   */
+  private lapSeconds(): number {
+    const step = 0.25;
+    const crest = this.route.wrap(this.crestDistance - this.stopDistance);
+    let seconds = STATION_DWELL;
+    let speed = CHAIN_SPEED;
+    for (let along = 0; along < this.route.length; along += step) {
+      const toStation = this.route.length - along;
+      if (along < crest) speed = CHAIN_SPEED;
+      else if (toStation >= 24) {
+        const drop = Math.max(0, this.route.clearanceAt(this.crestDistance) - this.route.clearanceAt(this.route.wrap(this.stopDistance + along)));
+        speed = Math.min(MAX_SPEED, Math.max(MIN_SPEED, Math.sqrt(2 * GRAVITY * drop + CHAIN_SPEED ** 2)));
+      } else speed = Math.max(STATION_SPEED, speed - (9 * step) / speed);
+      seconds += step / speed;
+    }
+    return seconds;
+  }
+
+  /** Home, into the station: everyone in it climbs out onto the deck. */
+  private arrive(car: Car): void {
+    car.phase = 'station';
+    car.distance = this.stopDistance;
+    car.speed = 0;
+    car.dwell = 0;
+    for (let i = 0; i < car.seats.length; i += 1) if (car.seats[i] === 'aboard') car.seats[i] = 'off';
+    if (car === this.herCar) {
+      this.placeCar(car);
+      this.letHerOff();
     }
   }
 
@@ -448,7 +1184,7 @@ export class Coaster implements GameSystem {
    * are drawn in there** (`drawnOnSphere`'s `tangentAt`, which is
    * `drawnDirection`) — stood up by
    * `railTurn`, the side/up convention the rails and ties are swept with.
-   * Everything hung off the cart — `cartMount`, `eyeMount`, and so both ride
+   * Everything hung off a car — its seat, its eye, and so both ride
    * cameras — inherits this for free, which is why there is nothing to change
    * in `RideCamera`.
    *
@@ -462,19 +1198,19 @@ export class Coaster implements GameSystem {
    * second time. Taking the drawn direction itself has no heading to compose
    * and nothing to lean twice. `check:tie-frame` holds it to a degree.
    */
-  private placeCart(): void {
-    this.route.pointAt(this.distance, this.point);
-    this.route.tangentAt(this.distance, this.tangent);
+  private placeCar(car: Car): void {
+    this.route.pointAt(car.distance, this.point);
+    this.route.tangentAt(car.distance, this.tangent);
     const yaw = Math.atan2(this.tangent.x, this.tangent.z);
     // `placeOnSphere` is asked only for the position; the spare quaternion is
-    // thrown away rather than written to the cart, so nothing reads as though
+    // thrown away rather than written to the car, so nothing reads as though
     // the rotation were set twice.
-    placeOnSphere(this.point, yaw, this.cart.position, DISCARDED_SPIN);
+    placeOnSphere(this.point, yaw, car.body.position, DISCARDED_SPIN);
     // The rails as drawn, from the one owner of their direction — the same
     // `drawnOnSphere` sampler `buildTrack` sweeps them and lays the ties from.
-    this.drawn.tangentAt(this.distance, DRAWN_ALONG);
-    railTurn(this.cart.position, DRAWN_ALONG, this.cart.quaternion);
-    this.cartYaw = yaw;
+    this.drawn.tangentAt(car.distance, DRAWN_ALONG);
+    railTurn(car.body.position, DRAWN_ALONG, car.body.quaternion);
+    car.yaw = yaw;
   }
 
   private buildTrack(physics: Physics): void {
@@ -602,7 +1338,10 @@ export class Coaster implements GameSystem {
         this.route,
         (x, z, radius, height) =>
           physics.groundClear(x, z, radius, height ?? KID_HEIGHT) &&
-          !this.train.bridges.some((bridge) => bridge.footprintNear(x, z, radius)),
+          !this.train.bridges.some((bridge) => bridge.footprintNear(x, z, radius)) &&
+          // Off her walk from the end of the path to the stairs: planted after
+          // the station, a post is the one solid its planner cannot see there.
+          !this.onHerWalk(x, z, radius),
         this.options.clearTreesNear,
       ),
     );
@@ -673,29 +1412,14 @@ export class Coaster implements GameSystem {
     pylons.castShadow = true;
     this.group.add(ties, pylons);
 
-    // The station platform: a low deck beside the boarding dip.
-    const stationPoint = this.route.pointAt(this.route.stationDistance, new Vector3());
-    const deck = toonBox(3.2, 0.25, 6, PALETTE.woodLight);
-    deck.position.set(
-      stationPoint.x,
-      terrainHeight(stationPoint.x, stationPoint.z) + STATION_HEIGHT - 0.5,
-      stationPoint.z,
-    );
-    this.group.add(deck);
-  }
-
-  interactZones(): [] {
-    return [];
   }
 
   dispose(): void {
     this.rideView?.dispose();
+    this.platformWait?.dispose();
+    if (this.riders) {
+      this.riders.dispose();
+      setCruiserService(null);
+    }
   }
-}
-
-/** A toon box with the house outline — tiny local helper. */
-function toonBox(w: number, h: number, d: number, colour: number): Mesh {
-  const mesh = new Mesh(new BoxGeometry(w, h, d), toonMaterial(colour));
-  addOutline(mesh, 0.02);
-  return mesh;
 }

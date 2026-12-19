@@ -155,6 +155,19 @@ const LAZY_MODULES = [
   // (`world/coaster/cruiserCarModel.ts`).
   'src/art/models/cruiserCar.ts',
   'src/art/assets/cruiserCarGlb.ts',
+  // Its station's model, the same way (`world/coaster/cruiserStationModel.ts`).
+  'src/art/models/cruiserStation.ts',
+  'src/art/assets/cruiserStationGlb.ts',
+  // The ferris wheel's ticket kiosk model: fetched with the game, not in the boot
+  // set (`minigames/ferrisWheel/kioskModel.ts`).
+  'src/art/models/ferrisKiosk.ts',
+  'src/art/assets/ferrisKioskGlb.ts',
+  // The spooky house's outside and the welcome sign, the same way
+  // (`world/spookyHouse/model.ts`, `world/entrance/welcomeSignModel.ts`).
+  'src/art/models/spookyHouse.ts',
+  'src/art/assets/spookyHouseGlb.ts',
+  'src/art/models/welcomeSign.ts',
+  'src/art/assets/welcomeSignGlb.ts',
   // Mini-games behind a stall's curtain (`MiniGameHost`).
   'src/minigames/dodgems/Dodgems.ts',
   'src/minigames/waterFight/WaterFight.ts',

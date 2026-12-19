@@ -43,7 +43,7 @@ import { type SolvedCrossingSites } from '../../src/world/train/crossingSite';
 import { resetPathsState, type PathGraph } from '../../src/world/paths';
 import { pathGraphSearch, resetPathSearchCaches } from './paths';
 import { screenDrawnPathsForOffSiteCrossings } from './train/crossingScreen';
-import { distanceToDrawnPaving, drawnSamplesFor, firstDrawnFootprint, routeCurve } from '../../src/world/pathGraph';
+import { distanceToDrawnPaving, drawnCrossSection, drawnSamplesFor, firstDrawnFootprint, routeCurve } from '../../src/world/pathGraph';
 import { longestRunWithoutASupportSpot } from './coaster/pylons';
 import { CRUISER_MAX_UNSUPPORTED_SPAN } from '../../src/world/coaster/pylons';
 import { describeDetour, disproportionateDetours, drawnPathPolyline, sideOfRailway, straightLinePassesRide } from '../../src/world/pathDetour';
@@ -56,7 +56,7 @@ import { distanceToRailCorridor, nearestRailDistanceAlong } from '../../src/worl
 import { PLAYER_RADIUS, WALKABLE_GAP } from '../../src/core/constants';
 import type { PathSample } from '../../src/world/pathGraph';
 import { NAV_CELL } from '../../src/world/NavGrid';
-import { ARCH_STATIONS, planRailRaceAt } from './railRace/plan';
+import { ARCH_STATIONS, PLATFORM_BAR_MARGIN, planRailRaceAt, platformAmongBars } from './railRace/plan';
 import { barSlotWithNoSupportRoom } from './railRace/trestleSearch';
 
 /**
@@ -78,15 +78,17 @@ export function setParkPlanSeams(seams: ParkPlanSeams | undefined): void {
 }
 import { RAIL_RACE_PLAN } from '../../src/world/railRace/plan';
 import { HAZARD_LAYOUT } from '../../src/world/railRace/simulate';
-import { inRailCorridor } from './paths';
+import { drawnQuadCutsRailCorridor, inRailCorridor, railCorridorAt } from './paths';
 import type { RailRaceDecision } from '../../src/world/railRace/plan';
-import { DuckBarRefusal } from '../../src/world/railRace/hazards';
+import { CLOSING_RUN, DuckBarRefusal, OPENING_RUN } from '../../src/world/railRace/hazards';
+import { railRaceStationPier } from '../../src/world/railRace/station';
 import { planRaceBars } from '../../src/world/railRace/simulate';
 import { clearPlanDecision, parkPlanOrder, planPart, setLayout, setPathGraph, setPlanDecision, type TrainDecision } from '../../src/world/parkPlan';
 import type { PlanSolverRun } from '../../src/world/prebuilt/solverPort';
 import { type ParkFile } from '../../src/world/prebuilt/parkFile';
 import { encodeParkFile } from './parkFileWriter';
 import type { WorldDecisions } from '../../src/world/worldPhase';
+import { RAIL_RACE_STATION_PLOT_ID } from '../../src/world/railRace/stationPlot';
 
 
 /**
@@ -570,6 +572,31 @@ function builders(): readonly FeatureBuilder[] {
           }
         }
       }
+      // **The station's platform meets the track** (`station.ts`'s
+      // `railRaceStationPier`, the one owner): refused where the walk-past
+      // ring's innermost track is too near, too far, too high or too low for
+      // the drawn platform to be fitted to — the station's plot is what moves.
+      const pier = railRaceStationPier(plan.walkPastRing);
+      if (pier.refusal !== null) {
+        return refusal(`rail race: ${pier.refusal}`, { consumed: ['layout'], ...plotAt(RAIL_RACE_STATION_PLOT_ID) });
+      }
+      // …and it stands where no duck bar can: in the clear run either side of
+      // the arch (`hazards.ts`'s OPENING_RUN after it, CLOSING_RUN before), a
+      // bar's posts and the platform's end being otherwise free to meet over
+      // the innermost lane. The arch is what moves: the next clear station.
+      {
+        const ring = plan.walkPastRing;
+        const after = ring.wrap(pier.ringDistance - ring.startDistance);
+        const margin = PLATFORM_BAR_MARGIN;
+        if (platformAmongBars(after)) {
+          return refusal(
+            `rail race: the station's platform meets the track ${after.toFixed(1)} m past the arch at ` +
+              `${ring.startDistance.toFixed(2)} m (station ${attempt}), among the duck bars ` +
+              `(clear only within ${(OPENING_RUN - margin).toFixed(1)} m after it or ${(CLOSING_RUN - margin).toFixed(1)} m before it)`,
+            { consumed: ring.archDecidedBy, ...plotAt(RAIL_RACE_STATION_PLOT_ID) },
+          );
+        }
+      }
       try {
         return { archChoice: attempt, plan, bars: planRaceBars(plan) };
       } catch (error) {
@@ -578,7 +605,7 @@ function builders(): readonly FeatureBuilder[] {
         return refusal(
           `rail race: no lane rotation leaves every duck bar a legal slot on the ${ring.length.toFixed(1)} m ` +
             `ring with the arch at ${ring.startDistance.toFixed(2)} m (station ${attempt})`,
-          { consumed: ring.archDecidedBy, ...plotAt('stall.railRacer') },
+          { consumed: ring.archDecidedBy, ...plotAt(RAIL_RACE_STATION_PLOT_ID) },
         );
       }
     },
@@ -767,6 +794,17 @@ function builders(): readonly FeatureBuilder[] {
             `(${under.x.toFixed(1)}, ${under.z.toFixed(1)})`,
           { consumed: ['layout'], at: { x: under.x, z: under.z } },
         );
+      }
+      yield 0;
+      // The same question between the cross-sections, its own piece: a corner
+      // of fenced ground cut where an exemption ends (seed 5, 18 Dec 2026).
+      // The railway's to answer, as above.
+      const cut = drawnQuadInRailCorridor(drawn);
+      if (cut) {
+        const key = `paths: drawn run ${routes[cut.run]?.name ?? cut.run} runs inside the railway's fences`;
+        return refusal(`${key} at (${cut.x.toFixed(1)}, ${cut.z.toFixed(1)})`, {
+          consumed: unlessTrainInnocent(key, train, ['crossings', 'train']),
+        });
       }
       yield 0;
       const screen = screenDrawnPathsForOffSiteCrossings(train.route, drawn, { esplanadeOver: drawn });
@@ -1124,4 +1162,24 @@ function drawnSampleUnderASolid(drawn: readonly PathSample[]): (PathSample & { r
     return false;
   });
   return here ? { ...here, inRail } : null;
+}
+
+/**
+ * **The first drawn quad that cuts into the railway's fenced ground between
+ * two cross-sections** each {@link drawnSampleUnderASolid} passed — where the
+ * corridor's exemption ends partway along the paving
+ * (`paths.ts`'s `drawnQuadCutsRailCorridor`). The ribbon is laid straight from
+ * one sample's outer edges to the next's, so those are the quad's corners.
+ */
+function drawnQuadInRailCorridor(drawn: readonly PathSample[]): PathSample | null {
+  for (let i = 0; i + 1 < drawn.length; i += 1) {
+    if ((drawn[i] as PathSample).run !== (drawn[i + 1] as PathSample).run) continue;
+    const a = drawnCrossSection(drawn, i);
+    const b = drawnCrossSection(drawn, i + 1);
+    if (!a || !b) continue;
+    const corners = [a[1], a[4], b[1], b[4]] as (readonly [number, number])[];
+    const answers = [...a, ...b].map(([x, z]) => railCorridorAt(x, z));
+    if (drawnQuadCutsRailCorridor(corners, answers)) return drawn[i + 1] as PathSample;
+  }
+  return null;
 }

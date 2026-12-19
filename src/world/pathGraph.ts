@@ -31,9 +31,11 @@ import {
   type LatticeStateSnapshot,
   type PathEdge,
   type PathGraph,
+  type PathNode,
   type RouteDefinition,
 } from './paths';
 import { PARK_LAYOUT, doorApronOf } from './parkLayout';
+import { ferrisApproach } from '../minigames/ferrisWheel/approach';
 
 /**
  * **The one Catmull-Rom every consumer of a route's drawn shape builds.**
@@ -78,6 +80,15 @@ export interface DesireStreets {
 
 /** The desire streets, and the plan graph they were laid on — a re-decided graph has none. */
 let desire: { readonly on: PathGraph; readonly edges: readonly PathEdge[] } | null = null;
+/**
+ * **The Sky Cruiser's paved approaches** (`coaster/stationWalks.ts`): the
+ * path on from the end of the ride's spur to the foot of each of its
+ * staircases, and the two feet as the places they go to. Laid once the
+ * station stands (`World`), from the walks decided with it — after the plan,
+ * like the desire streets, and from a built decision, so a hydrated park lays
+ * the same paving at the same moment of its build.
+ */
+let approaches: { readonly on: PathGraph; readonly nodes: readonly PathNode[]; readonly edges: readonly PathEdge[] } | null = null;
 /** The network as {@link graphNow} last made it, and the plan graph it was made from. */
 let graphMemo: { readonly from: PathGraph; readonly graph: PathGraph } | null = null;
 
@@ -85,7 +96,14 @@ function graphNow(): PathGraph {
   const plan = planPart('pathGraph');
   if (graphMemo?.from !== plan) {
     const streets = desire?.on === plan ? desire.edges : [];
-    graphMemo = { from: plan, graph: streets.length > 0 ? { ...plan, edges: [...plan.edges, ...streets] } : plan };
+    const approach = approaches?.on === plan ? approaches : null;
+    graphMemo = {
+      from: plan,
+      graph:
+        streets.length > 0 || approach
+          ? { ...plan, nodes: [...plan.nodes, ...(approach?.nodes ?? [])], edges: [...plan.edges, ...(approach?.edges ?? []), ...streets] }
+          : plan,
+    };
   }
   return graphMemo.graph;
 }
@@ -93,6 +111,14 @@ function graphNow(): PathGraph {
 /** The solved graph — nodes, edges, backbone, and the desire streets once laid. One per build, like the park. */
 /** A view: the park's driver decides the graph, and may re-decide it. */
 export const PATH_GRAPH: PathGraph = lazyView(graphNow);
+
+/** **Add the Sky Cruiser's approaches to the network** ({@link approaches}); drawing it is the caller's (`Garden.redrawPaths`). */
+export function layStationApproaches(nodes: readonly PathNode[], edges: readonly PathEdge[]): void {
+  approaches = { on: planPart('pathGraph'), nodes: [...nodes], edges: [...edges] };
+  graphMemo = null;
+  routesMemo = null;
+  cachedBorderSegments = null;
+}
 
 /**
  * **Add the desire streets to the network** — every street laid so far (the
@@ -595,19 +621,33 @@ export function firstDrawnFootprint(
   blocked: (x: number, z: number) => boolean,
 ): PathSample | null {
   for (let i = 0; i < drawn.length; i += 1) {
-    const here = drawn[i] as PathSample;
-    const before = drawn[i - 1]?.run === here.run ? (drawn[i - 1] as PathSample) : here;
-    const after = drawn[i + 1]?.run === here.run ? (drawn[i + 1] as PathSample) : here;
-    const tx = after.x - before.x;
-    const tz = after.z - before.z;
-    const t = Math.hypot(tx, tz);
-    if (t < 1e-9) continue;
-    const reach = here.halfWidth + PATH_KERB_OVERHANG;
-    for (const k of [0, -1, -0.5, 0.5, 1]) {
-      if (blocked(here.x - (tz / t) * reach * k, here.z + (tx / t) * reach * k)) return here;
+    const section = drawnCrossSection(drawn, i);
+    if (!section) continue;
+    for (const [x, z] of section) {
+      if (blocked(x, z)) return drawn[i] as PathSample;
     }
   }
   return null;
+}
+
+/**
+ * **One drawn sample's cross-section, as {@link firstDrawnFootprint} asks it**:
+ * five points square to its run, out to half its width plus the kerb either
+ * side — centre, the two outer edges, then the quarter points
+ * (`[centre, left, -½, +½, right]`). The outer edges are the drawn ribbon's
+ * corners: the ribbon is laid straight from one sample's to the next's. Null
+ * where the run has no direction there.
+ */
+export function drawnCrossSection(drawn: readonly PathSample[], i: number): readonly (readonly [number, number])[] | null {
+  const here = drawn[i] as PathSample;
+  const before = drawn[i - 1]?.run === here.run ? (drawn[i - 1] as PathSample) : here;
+  const after = drawn[i + 1]?.run === here.run ? (drawn[i + 1] as PathSample) : here;
+  const tx = after.x - before.x;
+  const tz = after.z - before.z;
+  const t = Math.hypot(tx, tz);
+  if (t < 1e-9) return null;
+  const reach = here.halfWidth + PATH_KERB_OVERHANG;
+  return [0, -1, -0.5, 0.5, 1].map((k) => [here.x - (tz / t) * reach * k, here.z + (tx / t) * reach * k] as const);
 }
 
 /**
@@ -984,6 +1024,10 @@ export const DOOR_APRON_OWNER_BASE = -100_000;
  * plot its doormat is pushed clear of. Without it a child sees lawn between
  * the end of the path and the door (`drawnPavingReachesEveryDoor`).
  *
+ * And the ferris wheel's, on from where its approach edge stops to the deck's
+ * mouth and the kiosk's ledge (`minigames/ferrisWheel/approach.ts`): no door,
+ * but the same job — paving up to the ride with no lawn between.
+ *
  * A walkable apron (the castle's, open lawn) records its samples like any
  * route, so the router, the scatter and the waypoints all know it is paving.
  * The hotel's records none: it lies behind the trigger, on ground she is let
@@ -992,9 +1036,24 @@ export const DOOR_APRON_OWNER_BASE = -100_000;
 function doorAprons(): (RouteDefinition & { readonly walkable: boolean; readonly front: readonly [number, number] })[] {
   const aprons: (RouteDefinition & { readonly walkable: boolean; readonly front: readonly [number, number] })[] = [];
   for (const node of PATH_GRAPH.nodes) {
-    if (node.kind !== 'anchor') continue;
+    // A stall too, when it is a building with a door of its own: the Spooky
+    // House's doormat stands clear of its walls, and without this its path
+    // stopped ~2 m of lawn short of the drawn door. Any other stall has no
+    // `door` in the manifest, so `doorApronOf` answers null for it.
+    if (node.kind !== 'anchor' && node.kind !== 'stall') continue;
     const entry = PARK_LAYOUT.entries.get(node.id);
     if (!entry) continue;
+    if (node.id === 'ferrisWheel') {
+      // The wheel's approach, on from the kiosk's serving spot, where its
+      // edge stops, to the deck's mouth and the kiosk's ledge
+      // (`ferrisWheel/approach.ts`) — only where that edge is drawn, or it
+      // would be paving joined to nothing.
+      const approach = ROUTES.find((route) => route.name === `approach-${node.id}`);
+      if (!approach) continue;
+      const [from, to] = ferrisApproach([entry.x, entry.z], [entry.entranceX, entry.entranceZ]).apron;
+      aprons.push({ name: `apron-${node.id}`, points: [from, to], width: approach.width, closed: false, walkable: true, front: to });
+      continue;
+    }
     const apron = doorApronOf(entry);
     if (!apron) continue;
     const width = ROUTES.find((route) => route.name === `spur-${node.id}`)?.width ?? 2.6;

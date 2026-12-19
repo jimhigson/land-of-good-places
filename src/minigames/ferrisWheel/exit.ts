@@ -10,9 +10,9 @@ import { registerPlanCache } from '../../boot/planCaches';
  * alone, so `paths.ts` can give it a node before the ride is ever built.
  *
  * Deliberately the *opposite* side from the kiosk
- * (`minigames/stallPlacement.ts`'s `ferrisKiosk`, which offsets the same
- * entrance point the other way): the same maths, negated, so getting off
- * never lands a child back in the queue.
+ * (`minigames/stallPlacement.ts`'s `ferrisKiosk`, which stands beside the
+ * deck on the side `besideTheDoormat` offsets the same entrance point toward):
+ * the same maths, negated, so getting off never lands a child back in the queue.
  */
 export interface FerrisExit {
   readonly x: number;

@@ -819,6 +819,30 @@ async function hold(page: Page, keys: string[], seconds: number): Promise<void> 
   }
 }
 
+/**
+ * Holds a gamepad's left stick fully over towards `(x, y)` — `x` to the
+ * camera's right, `y` away from it, as {@link keysFor} takes them — for
+ * `seconds` of game time: a pad the page's `navigator.getGamepads` reports,
+ * read by the game exactly as a real one, and gone again after.
+ */
+async function holdStick(page: Page, x: number, y: number, seconds: number): Promise<void> {
+  await page.evaluate(([sx, sy]) => {
+    const w = window as any;
+    w.__realGetGamepads ??= navigator.getGamepads.bind(navigator);
+    const buttons = Array.from({ length: 17 }, () => ({ pressed: false, touched: false, value: 0 }));
+    // Browsers report the stick pushed away as -1 on its Y axis.
+    const pad = { index: 0, id: 'check:camera-framing stick', connected: true, mapping: 'standard', timestamp: 0, axes: [sx, -sy, 0, 0], buttons };
+    navigator.getGamepads = () => [pad as unknown as Gamepad];
+  }, [x, y] as const);
+  try {
+    await waitGame(page, seconds);
+  } finally {
+    await page.evaluate(() => {
+      navigator.getGamepads = (window as any).__realGetGamepads;
+    });
+  }
+}
+
 async function tapAt(page: Page, screen: Screen, ndcX: number, ndcY: number): Promise<void> {
   const x = ((ndcX + 1) / 2) * screen.width;
   const y = ((1 - ndcY) / 2) * screen.height;
@@ -1101,11 +1125,19 @@ async function walkTheScreen(browser: Browser, screen: Screen): Promise<void> {
     const dz = Math.cos(facing);
     return { x: dx * g.camera.right.x + dz * g.camera.right.z, y: dx * g.camera.forward.x + dz * g.camera.forward.z };
   });
-  const snapTo = (v: number): number => (Math.abs(v) < 0.38 ? 0 : Math.sign(v));
-  const way = { x: snapTo(along.x), y: snapTo(along.y) };
+  // **Along the deck, on a stick — not the arrow key nearest it.** The
+  // keyboard walks eight ways; a deck runs whichever way its crossing does.
+  // Snapped to the nearest key, a deck 19.6 degrees off one had her pressing
+  // into the parapet the whole way down and sliding along it, then walking
+  // back beside the bridge and never up it (seed 5 on #946's combined layout:
+  // she rose 0.14 m on the way back). The game reads a gamepad's stick as
+  // camera-relative as the keys (`InputSystem.readGamepad`), so the walk holds
+  // the stick along the deck and crosses it both ways on any park.
+  const length = Math.hypot(along.x, along.y);
+  const way = { x: along.x / length, y: along.y / length };
   for (const [name, sign] of [['bridge, along the deck', 1], ['bridge, back again', -1]] as const) {
     const frames = await record(bridge, async () => {
-      await hold(bridge, keysFor(way.x * sign, way.y * sign), 2.2);
+      await holdStick(bridge, way.x * sign, way.y * sign, 2.2);
       await waitGame(bridge, STOP_SECONDS);
     });
     // She actually climbed: a bridge walk that never left the ground measured

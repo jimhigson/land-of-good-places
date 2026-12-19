@@ -222,6 +222,15 @@ export const PALETTE = {
   keebBoingCoil: 0x9d6cff,
   keebBoingMetal: 0xe3def5,
 
+  // The Spooky House's outside (`art/models/spookyHouse.ts`), after its map
+  // icon (`ui/parkMapArt.ts`): purple walls, a lighter purple roof, deep purple
+  // trim, warm yellow windows. Lifted from the map's flat colours for the toon
+  // ramp, and the deep one still well clear of `ink`.
+  spookyPurple: 0x7562b0,
+  spookyPurpleLight: 0x9a87d8,
+  spookyPurpleDeep: 0x56478a,
+  spookyWindow: 0xffc54d,
+
   // ui / markers
   markerPink: 0xff8fc0,
   markerMint: 0x7fe3c0,

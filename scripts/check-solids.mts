@@ -141,6 +141,7 @@ import { FENCE_OFFSET, PLATFORM_LENGTH } from '../src/world/train/clearance.ts';
 import { altitudeAt as outdoorsAltitudeAt, planetRadiusAt, terrainHeight, yAtRadius } from '../src/world/terrain.ts';
 import { FOOT_HALF_WIDTH } from '../src/world/measuredTop.ts';
 import { CharacterBody, DEFAULT_RULES } from '../src/physics/CharacterBody.ts';
+import { onRailRaceStationPlatform } from '../src/world/railRace/station.ts';
 
 /**
  * **The red proofs.** Each breaks one thing and must turn its clause red, in
@@ -372,6 +373,7 @@ const ROOF_KINDS: Readonly<Record<string, string>> = {
   'castle roof deck': "the castle's roof",
   'library roof': "the library's roof",
   'reptile house roof': "the reptile house's roof",
+  'spooky house roof': "the Spooky House's roof",
   'roof pavilion': "the roof garden pavilion's roof",
   'roof turret': "a roof garden turret's top",
   'toilet privacy roof': "a hotel bathroom nook's roof",
@@ -945,8 +947,19 @@ if (SKIP_CENSUS) {
     }
     if (run === theParkRun) {
       // Out of the park: a body wholly past its edge, not stood on the wall that is it.
-      const out = result.stands.filter((s) => GARDEN_PLAY_BOUNDARY.distanceToEdge(s.at.x, s.at.z) < -PLAYER_RADIUS && !(s.on.what in PERCH_KINDS));
-      say(out.length === 0, `the park: nowhere past its edge (her census looks ${PAST_THE_EDGE} m out)${out.length ? ` — ${out.length}: e.g. on ${out[0]!.on.what} ${(-GARDEN_PLAY_BOUNDARY.distanceToEdge(out[0]!.at.x, out[0]!.at.z)).toFixed(2)} m out at ${run.link(out[0]!.at)}` : ''}`);
+      //
+      // **Past the edge in the planet's metres, as clause 7 asks it**
+      // (`insideTheEdge`), not her x and z against the edge's line in plan:
+      // the leash stands along up and up leans, so 9 m up on the Rail Race
+      // station's top landing (#946) a place held well inside it read up to
+      // 3 m "out" in plan — 18 of them on seed 5. And **the platform is the
+      // one floor out there** (`onRailRaceStationPlatform`, clause 7's own
+      // exemption): walled round, it is where she waits for the race.
+      const past = result.stands.filter((s) => insideTheEdge(s.at) < -PLAYER_RADIUS && !(s.on.what in PERCH_KINDS));
+      const platform = past.filter((s) => onRailRaceStationPlatform(s.at, world.railRace.pier));
+      const out = past.filter((s) => !onRailRaceStationPlatform(s.at, world.railRace.pier));
+      note(`the park: ${platform.length} place(s) past the edge are out on the Rail Race station's platform, walled round — the one floor out there, not counted as out${platform.length ? `, e.g. ${run.link(platform[0]!.at)}` : ''}`);
+      say(out.length === 0, `the park: nowhere past its edge (her census looks ${PAST_THE_EDGE} m out)${out.length ? ` — ${out.length}: e.g. on ${out[0]!.on.what} ${(-insideTheEdge(out[0]!.at)).toFixed(2)} m out at ${run.link(out[0]!.at)}` : ''}`);
     } else {
       // Off the edge of a space: a drop to well below where she started.
       // Somewhere she walks to and back from is the space's own floor, however low (the castle's plaza round its deck).
@@ -1443,6 +1456,7 @@ if (inPart('core')) {
   let unplaced = 0;
   let nearest = Infinity;
   const out: string[] = [];
+  const onPlatform: string[] = [];
   for (let i = 0; i < 64; i += 1) {
     const a = (i / 64) * Math.PI * 2;
     let r = 20;
@@ -1476,12 +1490,21 @@ if (inPart('core')) {
       // read 4 m past the edge: 192 of 256 "got past" it, with the leash
       // there and every ray hitting it at every lift.
       const gap = IN_PLAN ? GARDEN_PLAY_BOUNDARY.distanceToEdge(groundUnder(body.feet).x, groundUnder(body.feet).z) : insideTheEdge(body.feet);
+      // The one place past the edge she may be: out on the Rail Race station's
+      // platform, walled round (`station.ts`). Counted, and said, below.
+      if (gap < PLAYER_RADIUS - 0.05 && onRailRaceStationPlatform(body.feet, world.railRace.pier)) {
+        onPlatform.push(`${((a * 180) / Math.PI).toFixed(0)}° at ${lift} m up`);
+        continue;
+      }
       nearest = Math.min(nearest, gap);
       if (gap < PLAYER_RADIUS - 0.05) out.push(`${((a * 180) / Math.PI).toFixed(0)}° at ${lift} m up: her middle ${gap.toFixed(2)} m from the edge, at ${at3(body.feet)}`);
     }
   }
   body.dispose();
   say(pushes > 0 && out.length === 0, `${pushes} bodies pushed 12 m outward at 64 bearings, from the grass to 10 m up: ${out.length} got past the edge${out.length ? ` — ${out.slice(0, 6).join('; ')}` : ''}`);
+  process.stderr.write(
+    `check:solids clause 7: ${onPlatform.length} push(es) ended past the edge on the Rail Race station's platform, held by its walls — not counted as getting past${onPlatform.length ? ` (${onPlatform.join('; ')})` : ''}\n`,
+  );
   note(`clause 7: the nearest her middle came to the edge was ${nearest.toFixed(2)} m inside it (her radius ${PLAYER_RADIUS}); ${unplaced} of ${64 * 4} bearing-heights had no room for her within 12 m of the edge and pushed nothing`);
 }
 
@@ -3605,6 +3628,25 @@ if (inPart('line')) {
     }
   }
   // --- put down beside it, and dropped into a slot beside it ---
+  // `lateral` metres square off the line at `d` round it, on the side away
+  // from the platform of the station it stands at. Square to the line, not
+  // along the way to the platform: the two are the same only where the line
+  // is straight, and seed 5's Bluebell Halt stands on a 14.5 m radius curve,
+  // where "away from the platform" from carriage 3 ran mostly *along* the
+  // line — the "slot beyond carriage 3" was 0.40 m off the line's middle,
+  // over the carriage itself, not beside it.
+  const farSide = (station: { standX: number; standZ: number }, d: number, lateral: number, target: Vector3): Vector3 => {
+    route.pointAt(route.wrap(d), target);
+    const tangent = route.tangentAt(route.wrap(d), new Vector3());
+    const across = Math.hypot(tangent.x, tangent.z) || 1;
+    let nx = tangent.z / across;
+    let nz = -tangent.x / across;
+    if ((station.standX - target.x) * nx + (station.standZ - target.z) * nz > 0) {
+      nx = -nx;
+      nz = -nz;
+    }
+    return target.set(target.x + nx * lateral, target.y, target.z + nz * lateral);
+  };
   play(240, STILL_INPUT, 1 / 30, () => train.stoppedAt() !== null);
   const standing = train.stoppedAt() === null ? null : (train.stations[train.stoppedAt()!] ?? null);
   if (!standing) say(false, `put down beside it: it never stood at a station again — ${whereItIs()}`);
@@ -3614,13 +3656,7 @@ if (inPart('line')) {
     const nose = train.noseDistance();
     const centres = [0, 1, 2].map((i) => nose - LOCO_LENGTH / 2 - (LOCO_LENGTH / 2 + CAR_GAP + CARRIAGE_LENGTH / 2 + i * (CARRIAGE_LENGTH + CAR_GAP)));
     const gaps = [nose - LOCO_LENGTH - CAR_GAP / 2, ...[0, 1].map((i) => nose - LOCO_LENGTH - CAR_GAP - (i + 1) * CARRIAGE_LENGTH - i * CAR_GAP - CAR_GAP / 2)];
-    const far = (d: number, lateral: number): Vector3 => {
-      route.pointAt(route.wrap(d), at);
-      const outX = standing.standX - at.x;
-      const outZ = standing.standZ - at.z;
-      const out = Math.hypot(outX, outZ) || 1;
-      return new Vector3(at.x - (outX / out) * lateral, at.y, at.z - (outZ / out) * lateral);
-    };
+    const far = (d: number, lateral: number): Vector3 => farSide(standing, d, lateral, new Vector3());
     const exits = [
       ...centres.map((d) => ({ what: `inside the carriage ${route.wrap(d).toFixed(1)} m round`, at: far(d, 0) })),
       ...centres.map((d) => ({ what: `in the slot beyond the carriage ${route.wrap(d).toFixed(1)} m round`, at: far(d, 1.3) })),
@@ -3675,13 +3711,8 @@ if (inPart('line')) {
       }
       dropsAsked += 1;
       const d = route.wrap(train.noseDistance() - drop.back);
-      route.pointAt(d, at);
       route.tangentAt(d, lineDirOf);
-      const outX = here.standX - at.x;
-      const outZ = here.standZ - at.z;
-      const out = Math.hypot(outX, outZ) || 1;
-      const x = at.x - (outX / out) * drop.lateral;
-      const z = at.z - (outZ / out) * drop.lateral;
+      const { x, z } = farSide(here, d, drop.lateral, at);
       // Dropped from as low over the spot as her body is clear, a metre over the ground at the least: a jump that came down there.
       let from: Stand | null = null;
       for (let lift = 1.2; lift < 6 && !from; lift += 0.1) {

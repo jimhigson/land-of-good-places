@@ -9,8 +9,26 @@ import {
 } from './reptileHouse/layout';
 import { LIBRARY_BOUNDING_RADIUS, LIBRARY_FOOTPRINT_RADIUS, LIBRARY_STEPS_FRONT_Z } from './library/layout';
 import { ARCADE_BOUNDING_RADIUS, ARCADE_FOOTPRINT_RADIUS } from './arcade/dimensions';
+import {
+  SPOOKY_HOUSE_BOUNDING_RADIUS,
+  SPOOKY_HOUSE_DOOR_REACH,
+  SPOOKY_HOUSE_FOOTPRINT_RADIUS,
+} from './spookyHouse/layout';
+import { SPOOKY_HOUSE_PORCH_FRONT } from './spookyHouse/dimensions';
 import { ARCADE_DOOR_LEAVES_Z, ARCADE_FRAME_FRONT_Z } from './arcade/layout';
+import {
+  RAIL_RACE_STATION_PLOT_ID,
+  STATION_BAND_MAX,
+  STATION_BOUNDING_RADIUS,
+  STATION_FOOTPRINT_RADIUS,
+  STATION_NEAR_EDGE,
+} from './railRace/stationPlot';
 import { parkSeedAsked } from './parkSeedPool';
+import {
+  CRUISER_STATION_PLOT_ID,
+  STATION_PLOT_BOUNDING_RADIUS as CRUISER_STATION_BOUNDING_RADIUS,
+  STATION_PLOT_RADIUS as CRUISER_STATION_RADIUS,
+} from './coaster/stationPlot';
 import {
   BALL_PIT_DEPTH,
   BALL_PIT_FLOOR_RADIUS,
@@ -106,8 +124,15 @@ export const PARK_SEED = generationSeed(PARK_SEED_ASKED, PARK_RESTART);
  *
  * 6: the ball pit grew from 6 m to 8 (#906): a bigger plot further from the
  * castle, on level enough lawn (`ManifestEntry.level`).
+ *
+ * 7: the Rail Race station's plot, and no Rail Race booth — the ride prompt
+ * is on the station's platform.
+ *
+ * 8: the Sky Cruiser's raised station has a plot of its own, the track's stop
+ * derived from it, and no Sky Cruiser booth — its prompt is on the station's deck.
+ * The Spooky House's plot grew to the whole house, with a door of its own.
  */
-export const LAYOUT_VERSION = 6;
+export const LAYOUT_VERSION = 8;
 
 export interface ManifestEntry {
   readonly id: string;
@@ -419,24 +444,40 @@ const AUTHORED_MANIFEST: readonly ManifestEntry[] = [
   },
   // Fun-fair stalls: doorways into mini-games, small plots near the paths.
   //
-  // stall.railRacer boards a ride that is a ring OUTSIDE the boundary wall
-  // (`railRace/route.ts`), and the arch that carries a rider out to the ring
-  // tracks whatever bearing the booth stands at — so the booth's one real
-  // requirement is to hug the rim, which `nearEdge` states directly.
+  // The Rail Race station (Jim, 16 Dec 2026: "the rail race needs a platform
+  // and stairs leading up to it (over the park wall) ... with the entrance
+  // stall at the bottom of the stairs"): a tower of back-and-forth flights a
+  // fixed distance in from the edge, its bridge landing a platform on the edge
+  // line over the wall (`railRace/stationPlot.ts`, `railRace/station.ts`).
+  // The ride is a ring OUTSIDE the boundary wall, and its finish arch starts
+  // from this plot's bearing (`procgen/world/railRace/plan.ts`).
   {
-    id: 'stall.railRacer',
-    cameraFacing: true,
-    footprint: { kind: 'circle', radius: 2.6 },
-    boundingRadius: 3.4,
-    band: { min: 13, max: 110 },
-    nearEdge: { min: 2, max: 10 },
+    id: RAIL_RACE_STATION_PLOT_ID,
+    footprint: { kind: 'circle', radius: STATION_FOOTPRINT_RADIUS },
+    boundingRadius: STATION_BOUNDING_RADIUS,
+    band: { min: 13, max: STATION_BAND_MAX },
+    nearEdge: STATION_NEAR_EDGE,
   },
+  // No booth (Jim, 17 Dec 2026: "just walking up the steps and onto the
+  // platform should provide a 'ride it' option"): she climbs the station and
+  // the ride prompt is on its platform (`RailRace.interactZones`).
+  //
+  // The Spooky House is a whole house, not a booth (Jim, 16 Dec 2026: *"the
+  // spooky house should look like it looks on the map"*): a two-storey haunted
+  // house modelled in Blender, its sizes its own (`spookyHouse/layout.ts`). The
+  // plot is the circle holding it at child height at any camera-facing turn;
+  // the doormat is where she stands to go in, and the paving runs on across
+  // the lawn, in under the porch's hood and on under the door — lawn she
+  // walks, so `apronWalked`. Paved to the porch's front, not the walls', so
+  // the hood and the front eaves she walks under lie over the door's own
+  // allowance (`pathGraph.ts`'s `doorAprons`).
   {
     id: 'stall.spookyHouse',
     cameraFacing: true,
-    footprint: { kind: 'circle', radius: 2.6 },
-    boundingRadius: 3.4,
+    footprint: { kind: 'circle', radius: SPOOKY_HOUSE_FOOTPRINT_RADIUS },
+    boundingRadius: SPOOKY_HOUSE_BOUNDING_RADIUS,
     band: { min: 13, max: 60 },
+    door: { reach: SPOOKY_HOUSE_DOOR_REACH, pavedTo: SPOOKY_HOUSE_PORCH_FRONT, apronWalked: true },
   },
   {
     id: 'stall.waterFight',
@@ -454,15 +495,24 @@ const AUTHORED_MANIFEST: readonly ManifestEntry[] = [
     band: { min: 13, max: 90 },
     near: { id: 'dodgems', min: 17, max: 22 },
   },
+  // The Sky Cruiser's raised station (Jim, 16 Dec 2026: "a raised platform
+  // with a staircase that goes back-and-forth to get up to it"; no booth, 17
+  // Dec: "just walking up the steps and onto the platform should provide a
+  // 'ride it' option"): its own plot, so the layout keeps its ground and paths
+  // and scenery keep off it like any plot's, and the track's stop is derived
+  // from it (`coaster/stationPlot.ts`, `procgen/world/coaster/route.ts`'s
+  // `stationSpots`). Near the castle, which the loop is woven round
+  // (Decision 7's influence) — but a loop's length clear of it: the castle's
+  // level run and its ramps must end 25 m of track short of the deck either
+  // way round (`STATION_CLEAR_OF_CASTLE`), and from a plot 24-32 m off the
+  // castle's middle almost no loop could (seed 5: 16 layouts a restart, every
+  // loop refused).
   {
-    id: 'stall.skyCruiser',
-    cameraFacing: true,
-    footprint: { kind: 'circle', radius: 2.6 },
-    boundingRadius: 3.4,
+    id: CRUISER_STATION_PLOT_ID,
+    footprint: { kind: 'circle', radius: CRUISER_STATION_RADIUS },
+    boundingRadius: CRUISER_STATION_BOUNDING_RADIUS,
     band: { min: 13, max: 90 },
-    // The booth snuggles its ride the way the other booths do: the Sky
-    // Cruiser's loop is woven around the castle (Decision 7's influence).
-    near: { id: 'building', min: 21, max: 26 },
+    near: { id: 'building', min: 32, max: 48 },
   },
   {
     id: 'stall.facePaint',

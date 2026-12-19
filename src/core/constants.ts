@@ -1029,6 +1029,15 @@ export const CAMERA_YAW_DEGREES = 45;
 export const CAMERA_FACING_YAW = (CAMERA_YAW_DEGREES * Math.PI) / 180;
 
 /**
+ * How far out along its facing a path arrives at a doormat from — the head-on
+ * lead `procgen/world/paths.ts` routes every spur through. One owner, asked by
+ * the layout solver so a plot is never placed with that lead in the boundary
+ * wall, and by the ferris kiosk (`minigames/stallPlacement.ts`) so its lead
+ * never lands under the wheel.
+ */
+export const DOORMAT_LEAD = 3.5;
+
+/**
  * Vertical world-units visible at default zoom (orthographic frustum height).
  *
  * Was 22, which put a 1.86 m character at 8% of the screen — the park read as a

@@ -1,7 +1,6 @@
 import { CRUISER_SEED, type CoasterSeed, type PlannedCoaster } from '../../../src/world/coaster/planned';
-import { Vector3 } from 'three';
 import { type CoasterBriefs, CoasterRoute, type CoasterRouteOptions } from '../../../src/world/coaster/route';
-import { coasterProfile, coasterProfileSearch, coasterRouteBriefs, coasterRouteBriefSearch, solveCruiserRoute } from './route';
+import { coasterProfile, coasterProfileSearch, coasterRouteBriefs, coasterRouteBriefSearch, solveCruiserRoute, stationStopOf } from './route';
 
 // The retry ladder, re-exported so `boot/parkGeneration.ts` (which imports
 // this module lazily, by design) can drive the SAME policy generator the
@@ -10,93 +9,12 @@ export { cruiserRouteSearch } from './route';
 import type { SolvedRailRoute } from '../../../src/world/rail/generate';
 import { PARK_SEED } from '../../../src/world/parkManifest';
 import { Rng } from '../../../src/core/mathUtils';
-import { placedEntry } from '../../../src/world/parkLayout';
-import { clearOfPlots } from '../../../src/world/parkLayout';
-// The same "far enough inside the edge to stand" margin the Rail Race's exit
-// uses — one owner, and it lives on the boundary because importing it from
-// `railRace/plan` would close the cycle
-// `coaster/plan -> railRace/plan -> train/plan -> coaster/plan`, which `tsc`
-// accepts and Node fails at load.
-import { EXIT_INSIDE_EDGE, PARK_BOUNDARY } from '../../../src/world/boundary';
-
-/**
- * The exit point: beside the station, on the far side from the booth, clear
- * of every plot blocker — the `clearOfPlots`/slide pattern `train/plan.ts`
- * uses for a station's platform, adapted from a distance-along-the-loop
- * search to a 2D one, because an exit is a point beside the track rather than
- * a point on it.
- *
- * Starts a few metres past the station's platform deck (it is 6 m long) so
- * the exit never lands *on* the platform, then works outward — straight out
- * from the booth first, and **fanning to either side as it goes** — until the
- * ground there is genuinely clear.
- *
- * ### Why the fan, and not just the one line
- *
- * It used to try that single line and nothing else: twenty samples straight out
- * from the booth through the station, and if every one of them was blocked it
- * handed back the 5 m mark regardless — a point it had *already measured* to be
- * inside something. That is a placement that reports success about a spot it
- * knows is bad, and the only thing standing between it and a child was
- * `dismount.ts`'s runtime net.
- *
- * It stayed invisible because the seed it fails on could not build a park at
- * all for an unrelated reason (the slide's length ceiling), so the exit
- * invariant never ran there. With the slide fixed, seed 5 put the Sky Cruiser's
- * exit at (-80.2, 48.8): not standable, and not reachable from the entrance.
- *
- * A ring of ground is not one ray. Sweeping bearings costs nothing — this runs
- * once per ride at module load — and the direction out from the booth is still
- * tried first at every distance, so a park with clear ground there is placed
- * exactly where it always was.
- */
-function planExit(route: CoasterRoute, stationStallId: string): { exitX: number; exitZ: number } {
-  const stall = placedEntry(stationStallId);
-  const station = route.pointAt(route.stationDistance, new Vector3());
-  const dx = station.x - stall.x;
-  const dz = station.z - stall.z;
-  const length = Math.hypot(dx, dz) || 1;
-  const nx = dx / length;
-  const nz = dz / length;
-  const straightOut = Math.atan2(nz, nx);
-
-  // Straight out first, then alternating either side. A rider stepping off
-  // beside the platform reads best when the exit is roughly where the booth
-  // faces, so the fan widens only as far as it must.
-  const bearings: number[] = [0];
-  for (let step = 1; step <= 12; step += 1) {
-    bearings.push((step * Math.PI) / 12, (-step * Math.PI) / 12);
-  }
-
-  for (let distance = 5; distance <= 24; distance += 1) {
-    for (const offset of bearings) {
-      const bearing = straightOut + offset;
-      const x = station.x + Math.cos(bearing) * distance;
-      const z = station.z + Math.sin(bearing) * distance;
-      // 2.6, from 1.4 — same reasoning as railRace/plan.ts's exit margin.
-      // The railway cannot be asked here — the coaster solves BEFORE the
-      // train exists — so the avoidance points the other way: the train's
-      // own solver keeps its track and fence off this exit (train/route.ts).
-      if (!clearOfPlots(x, z, 2.6)) continue;
-      // Inside the park with a lane to spare. An exit on the wrong side of the
-      // boundary is clear of every plot and still somewhere a child cannot be
-      // put down — and, being outside the walkable park, is exactly what
-      // "not reachable from the entrance" means.
-      if (PARK_BOUNDARY.distanceToEdge(x, z) < EXIT_INSIDE_EDGE) continue;
-      return { exitX: x, exitZ: z };
-    }
-  }
-  // Nothing anywhere in the ring out to 24 m. Hand back the nearest try rather
-  // than nothing; `dismount.ts`'s runtime safety net is the last resort for
-  // exactly this case, and the procgen invariant is the loud way to hear about
-  // it before a child does.
-  return { exitX: station.x + nx * 5, exitZ: station.z + nz * 5 };
-}
+import { cruiserStationExit } from './stationExit';
 
 function planCoaster(seed: CoasterSeed, avoid: CoasterRoute | null): PlannedCoaster {
   const options: CoasterRouteOptions = {
     salt: seed.routeSalt,
-    stationStallId: seed.stationStallId,
+    stationPlotId: seed.stationPlotId,
     avoid,
     ...(seed.outerRadius !== undefined ? { outerRadius: seed.outerRadius } : {}),
     ...(seed.desiredLength !== undefined ? { desiredLength: seed.desiredLength } : {}),
@@ -106,10 +24,10 @@ function planCoaster(seed: CoasterSeed, avoid: CoasterRoute | null): PlannedCoas
   // never searches (`docs/design/PREBUILT-PARKS.md`).
   const rng = new Rng(PARK_SEED ^ options.salt);
   const plan = solveCruiserRoute(coasterRouteBriefs(options, rng));
-  const profile = coasterProfile(plan, rng, placedEntry(options.stationStallId));
+  const profile = coasterProfile(plan, rng, stationStopOf(plan));
   const route = new CoasterRoute({ plan, profile });
-  const { exitX, exitZ } = planExit(route, seed.stationStallId);
-  return { name: seed.name, route, stationStallId: seed.stationStallId, exitX, exitZ };
+  const { exitX, exitZ } = cruiserStationExit();
+  return { name: seed.name, route, exitX, exitZ };
 }
 
 /**
@@ -123,7 +41,7 @@ function planCoaster(seed: CoasterSeed, avoid: CoasterRoute | null): PlannedCoas
 export function cruiserOptions(): CoasterRouteOptions {
   return {
     salt: CRUISER_SEED.routeSalt,
-    stationStallId: CRUISER_SEED.stationStallId,
+    stationPlotId: CRUISER_SEED.stationPlotId,
     avoid: null,
     ...(CRUISER_SEED.outerRadius !== undefined ? { outerRadius: CRUISER_SEED.outerRadius } : {}),
     ...(CRUISER_SEED.desiredLength !== undefined
@@ -203,22 +121,20 @@ export function finishCruiserPlan(solved: SolvedRailRoute, rng: Rng): PlannedCoa
  * vertical repair rebuilds the whole curve ten times and never converged early,
  * with no yield anywhere inside it. `coasterProfileSearch` yields per pass.
  *
- * `planExit` stays un-sliced deliberately: it is a bounded ring search that
- * measured well under a millisecond, and slicing work that already fits buys
+ * `cruiserStationExit` stays un-sliced deliberately: it is a bounded ring
+ * search well under a millisecond, and slicing work that already fits buys
  * nothing but places for a bug to hide.
  */
 export function* finishCruiserPlanSearch(
   solved: SolvedRailRoute,
   rng: Rng,
 ): Generator<number, PlannedCoaster, void> {
-  const stall = placedEntry(CRUISER_SEED.stationStallId);
-  const profile = yield* coasterProfileSearch(solved, rng, stall);
+  const profile = yield* coasterProfileSearch(solved, rng, stationStopOf(solved));
   const route = new CoasterRoute({ plan: solved, profile });
-  const { exitX, exitZ } = planExit(route, CRUISER_SEED.stationStallId);
+  const { exitX, exitZ } = cruiserStationExit();
   return {
     name: CRUISER_SEED.name,
     route,
-    stationStallId: CRUISER_SEED.stationStallId,
     exitX,
     exitZ,
   };

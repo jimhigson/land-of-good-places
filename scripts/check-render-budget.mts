@@ -19,10 +19,20 @@
  * render call in a frame (sky, scene, shadow pass, viewmodel, book reader).
  * It waits until the probe reports her in the expected space and the last
  * {@link SETTLE_FRAMES} frames were all *seen* — none held behind a cover, the
- * boot's included (`PerfFrame.held`) — then takes the **maximum** over
- * {@link SAMPLE_FRAMES} frames, a ceiling being a question about the worst
- * frame, not the typical one. A held frame in the sample is a failure of its
- * own, never a count.
+ * boot's included (`PerfFrame.held`) — then takes the **maximum** over a
+ * fixed span of the world's own clock, a ceiling being a question about the
+ * worst frame, not the typical one. A held frame in the span is a failure of
+ * its own, never a count.
+ *
+ * **The span is of world time, the same on every machine.** Each scene opens
+ * with `?clock=0` (`core/checkClock.ts`): the world is held at its first
+ * moment while the boot settles, then stepped {@link SPAN_STEP} at a time to
+ * {@link SPAN_SECONDS}, and every moment is read off a frame drawn once the
+ * world has stopped there. This check used to stop the clock wherever it was
+ * once the boot had settled, which was a different moment on every runner —
+ * the park read 452, 475 and 464 draws on three CI runs of the same commit
+ * (#946), because the rival carts idling past the spawn were in a different
+ * place each time. Now the moments are fixed, so the worst one is too.
  *
  * The park is pinned to {@link CANONICAL_PARK_SEED} (`?seed=`), and the page is
  * held to having reported it: a different park has different stalls and a
@@ -45,7 +55,7 @@
  * CHECK_RENDER_BUDGET_URL=http://127.0.0.1:5911 pnpm run check:render-budget
  * MEASURE=1 …                                  # print counts, assert nothing
  * CPU_THROTTLE=4 SWIFTSHADER=1 …               # a CI runner's renderer, a slower main thread
- * MUTATE=hold …                                # a cover put up mid-sample: must go red
+ * MUTATE=hold …                                # a cover put up mid-span: must go red
  * MUTATE=reattach …                            # a detached space put back: must go red
  * ```
  */
@@ -67,17 +77,26 @@ const MEASURE = process.env.MEASURE === '1';
 const CPU_THROTTLE = Number(process.env.CPU_THROTTLE ?? 1);
 /** Frames drawn in the expected space before sampling starts: the camera's snap and any iris settle. */
 const SETTLE_FRAMES = 20;
-/** Frames whose maximum is compared with the ceiling. */
-const SAMPLE_FRAMES = 20;
+/**
+ * The span of world time sampled, in seconds from the world's first moment,
+ * and the step between the moments read. Eight seconds takes in the Rail
+ * Race's 3 s countdown and the start of the race, and the rival carts idling
+ * round the walk-past ring past the park's spawn; a quarter of a second is a
+ * couple of metres of a cart. Every moment is drawn, so on CI's software
+ * renderer the span is 33 drawn frames a scene — the 40 the frozen sample took.
+ */
+const SPAN_SECONDS = 8;
+const SPAN_STEP = 0.25;
 /** A cold dev server builds the park and every lazy chunk on first ask. */
 const BOOT_TIMEOUT_MS = 240_000;
 /**
- * Measured + 10 % (the plan's own figure). The counts are not perfectly
- * fixed: where she and the NPCs stand when the clock is frozen differs a
- * little between a GPU and CI's software renderer — measured at up to 2.8 %
- * (castle, 399 vs 410 draws). Ten per cent covers that with room, and is
- * still far below any regression worth catching (one unculled crowd is 80
- * draws and 1.7 M triangles).
+ * Measured + 10 % (the plan's own figure). It was set when the counts were
+ * not fixed — where she and the NPCs stood when the clock was frozen differed
+ * between a GPU and CI's software renderer, by up to 2.8 % (castle, 399 vs
+ * 410 draws). The span of world time ({@link SPAN_SECONDS}) has fixed them;
+ * the ten per cent stays, as the slack a ceiling gives a PR, and is still far
+ * below any regression worth catching (one unculled crowd is 80 draws and
+ * 1.7 M triangles).
  */
 const HEADROOM = 1.1;
 
@@ -162,7 +181,7 @@ const BUDGETS: Readonly<Record<string, Scene>> = {
   'rail race': { path: '/rail-race', space: '', riding: true, draws: 1142, tris: 1_986_952 },
 };
 
-const at = (path: string): string => `${BASE}${path}${path.includes('?') ? '&' : '?'}seed=${SEED}&perf=1`;
+const at = (path: string): string => `${BASE}${path}${path.includes('?') ? '&' : '?'}seed=${SEED}&perf=1&clock=0`;
 
 interface Measured {
   readonly space: string;
@@ -171,11 +190,13 @@ interface Measured {
   readonly tris: number;
   readonly drawsMin: number;
   readonly trisMin: number;
-  /** Frames in the sample — {@link SAMPLE_FRAMES}, or the sample is short. */
+  /** World seconds (`?clock=`) of the moment the most draws were counted at. */
+  readonly worstAt: number;
+  /** Moments read in the span — every {@link SPAN_STEP} to {@link SPAN_SECONDS}, or the span is short. */
   readonly sampled: number;
   /** Sampled frames a cover held back (`PerfFrame.held`). Must be 0: they are not what she sees. */
   readonly heldInSample: number;
-  /** Frames held behind a cover before the sample — the boot's, as a rule. Reported, so the wait is audible. */
+  /** Frames held behind a cover before the span — the boot's, as a rule. Reported, so the wait is audible. */
   readonly heldBefore: number;
   readonly gpu: string;
   /** Objects reachable from the scene — what `updateMatrixWorld` and the render walk. */
@@ -198,10 +219,10 @@ interface Measured {
 const MUTATE_REATTACH = process.env.MUTATE === 'reattach';
 
 /**
- * **`MUTATE=hold`** — proves a held frame in the sample goes red. Once the
- * sample's frames are drawn, a cover is put up over the view and let go
- * (`RevealHold.request`, what every iris does) before the sample is read, so
- * some of the last {@link SAMPLE_FRAMES} frames are held behind it.
+ * **`MUTATE=hold`** — proves a held frame in the span goes red. Halfway
+ * through the span a cover is put up over the view and let go
+ * (`RevealHold.request`, what every iris does), so the frames drawn while it
+ * is up are held behind it.
  */
 const MUTATE_HOLD = process.env.MUTATE === 'hold';
 
@@ -251,38 +272,42 @@ async function measure(page: Page, scene: Scene): Promise<Measured> {
     { until: from + SETTLE_FRAMES, settle: SETTLE_FRAMES, space: scene.space, riding: scene.riding === true },
     { timeout: BOOT_TIMEOUT_MS, polling: 200 },
   );
-  // **Then stop the clock**, so the sample is of one moment, not of how fast
-  // this machine is. Frames are counted, but game time per frame is not: on
-  // a GPU 20 frames are a sixth of a second, on CI's software renderer
-  // (clamped at `MAX_FRAME_DELTA`) they are seconds — long enough for the Rail
-  // Race's 3 s countdown to end and the cart to be somewhere else. With the
-  // clock frozen the frame still renders every pass; only the world holds
-  // still. `window.game` is the dev server's (`main.ts`), which is what the
-  // served checks run against.
-  const frozen = await page.evaluate(() => {
-    const g = (window as unknown as { game?: { timeScale: number } }).game;
-    if (!g) return false;
-    g.timeScale = 0;
-    return true;
-  });
-  if (!frozen) throw new Error('no window.game to freeze — run against the dev server (`check:served-render-budget`), not a production build');
-  const sampleFrom = await page.evaluate(() => (window as unknown as { __perf: { frameCount: number } }).__perf.frameCount);
-  await page.waitForFunction(
-    (until) => ((window as unknown as { __perf: { frameCount: number } }).__perf.frameCount >= until),
-    sampleFrom + SAMPLE_FRAMES,
-    { timeout: BOOT_TIMEOUT_MS, polling: 200 },
+  // **Then walk the world through one fixed span of its own clock**, and keep
+  // the worst moment. The page opened with `?clock=0` (`core/checkClock.ts`),
+  // so the world has been held at its first moment while the boot settled;
+  // here it is stepped {@link SPAN_STEP} at a time to {@link SPAN_SECONDS},
+  // and each moment is read off a frame drawn once the world has stopped
+  // there. The moments are the same on every machine, and so is the worst.
+  const span = await page.evaluate(
+    async ({ seconds, step, hold }) => {
+      const perf = (window as unknown as { __perf: PerfApi }).__perf;
+      const clock = (window as unknown as { __checkClock?: { extend(s: number): void; state(): { seconds: number; stopped: boolean } } }).__checkClock;
+      if (!clock) return null;
+      const nextFrame = (): Promise<void> => new Promise((resolve) => requestAnimationFrame(() => resolve()));
+      const spanFrom = perf.frameCount;
+      const heldBefore = perf.frames().filter((f) => f.held).length;
+      const moments: { t: number; draws: number; tris: number }[] = [];
+      const count = Math.round(seconds / step);
+      for (let i = 0; i <= count; i++) {
+        if (i > 0) clock.extend(step);
+        if (hold && i === Math.floor(count / 2)) {
+          void (window as unknown as { game: { revealHold: { request(why: string): Promise<void> } } }).game.revealHold.request('MUTATE=hold');
+        }
+        while (!clock.state().stopped) await nextFrame();
+        const stoppedAt = perf.frameCount;
+        while (perf.frameCount < stoppedAt + 1) await nextFrame();
+        const frame = perf.frames().slice(-1)[0]!;
+        moments.push({ t: clock.state().seconds, draws: frame.draws, tris: frame.tris });
+      }
+      const inSpan = perf.frames().slice(-(perf.frameCount - spanFrom));
+      return { moments, heldInSpan: inSpan.filter((f) => f.held).length, heldBefore };
+    },
+    { seconds: SPAN_SECONDS, step: SPAN_STEP, hold: MUTATE_HOLD },
   );
-  if (MUTATE_HOLD) {
-    // Up and let go, in the page, just before the sample is read: the sample
-    // is the last SAMPLE_FRAMES frames, so the held ones are inside it.
-    await page.evaluate(() =>
-      (window as unknown as { game: { revealHold: { request(why: string): Promise<void> } } }).game.revealHold.request('MUTATE=hold'),
-    );
-  }
-  return page.evaluate(({ n, reattach }) => {
+  if (!span) throw new Error('no window.__checkClock — the page ignored ?clock=0, so the span would run on the wall clock (`core/checkClock.ts`)');
+  const worst = span.moments.reduce((a, b) => (b.draws > a.draws ? b : a));
+  const census = await page.evaluate(({ reattach }) => {
     const perf = (window as unknown as { __perf: PerfApi }).__perf;
-    const ring = perf.frames();
-    const frames = ring.slice(-n);
     const context = perf.context();
     const space = String(context['space']);
     // **The graph census** (120 fps plan, step 2). `DrawnSpaces` says which
@@ -314,13 +339,6 @@ async function measure(page: Page, scene: Scene): Promise<Measured> {
       space,
       riding: context['riding'] === true,
       gpu: String(context['gpu']),
-      draws: Math.max(...frames.map((f) => f.draws)),
-      tris: Math.max(...frames.map((f) => f.tris)),
-      drawsMin: Math.min(...frames.map((f) => f.draws)),
-      trisMin: Math.min(...frames.map((f) => f.tris)),
-      sampled: frames.length,
-      heldInSample: frames.filter((f) => f.held).length,
-      heldBefore: ring.slice(0, -n).filter((f) => f.held).length,
       sceneObjects: reachable.size,
       keptOut: rows.filter((r) => !reachable.has(r.uuid)).reduce((sum, r) => sum + r.objects, 0),
       detaching: spaces.isDetaching === true,
@@ -329,7 +347,18 @@ async function measure(page: Page, scene: Scene): Promise<Measured> {
       strays: rows.filter((r) => reachable.has(r.uuid) && !space.startsWith(r.space)).map((r) => ({ space: r.space, name: r.name, objects: r.objects })),
       census: rows.map((r) => `${r.space}/${r.name} ${r.objects} ${reachable.has(r.uuid) ? 'in' : 'out'}`),
     };
-  }, { n: SAMPLE_FRAMES, reattach: MUTATE_REATTACH });
+  }, { reattach: MUTATE_REATTACH });
+  return {
+    ...census,
+    draws: worst.draws,
+    tris: Math.max(...span.moments.map((m) => m.tris)),
+    drawsMin: Math.min(...span.moments.map((m) => m.draws)),
+    trisMin: Math.min(...span.moments.map((m) => m.tris)),
+    worstAt: worst.t,
+    sampled: span.moments.length,
+    heldInSample: span.heldInSpan,
+    heldBefore: span.heldBefore,
+  };
 }
 
 async function runScene(name: string, scene: Scene): Promise<{ result?: Measured; error?: string }> {
@@ -425,7 +454,7 @@ for (const [name, scene] of Object.entries(BUDGETS)) {
   rows.push(row);
   say(row);
   if (rows.length === 1) say(`renderer: ${result.gpu}`);
-  say(`${name}: sampled ${result.sampled} frames, ${result.heldInSample} of them held behind a cover; ${result.heldBefore} held frames waited out before the sample`);
+  say(`${name}: ${result.sampled} moments read, every ${SPAN_STEP} s of world time to ${SPAN_SECONDS} s; the most draws at ${result.worstAt.toFixed(2)} s; ${result.heldInSample} frames in the span held behind a cover; ${result.heldBefore} held frames waited out before it`);
   say(`${name}: scene graph ${result.sceneObjects} objects, ${result.keptOut} kept out of it — ${result.census.join('; ')}`);
   if (MEASURE) continue;
   // **Nothing from a space she is not in is in the graph the renderer walks**
@@ -444,9 +473,9 @@ for (const [name, scene] of Object.entries(BUDGETS)) {
   // cover held back drew nothing, or drew the whole park unculled behind the
   // cover (`PerfFrame.held`); its count is neither the ceiling's question nor
   // a regression, so nothing below is asked of it.
-  if (result.sampled < SAMPLE_FRAMES || result.heldInSample > 0) {
+  if (result.sampled < Math.round(SPAN_SECONDS / SPAN_STEP) + 1 || result.heldInSample > 0) {
     failures.push(
-      `${name}: ${result.heldInSample} of ${result.sampled} sampled frames were held behind a cover (RevealHold) — ` +
+      `${name}: ${result.heldInSample} frames in the span were held behind a cover (RevealHold), ${result.sampled} moments read — ` +
         `the counts are of a warm-up, not of what she sees (max ${result.draws} draws, min ${result.drawsMin})`,
     );
     continue;

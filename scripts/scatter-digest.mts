@@ -159,7 +159,7 @@ const pathLabels = PATH_GRAPH.edges
  * against the union: ground counts as "near the change" if either park paved
  * it.
  */
-const stretchedSpurName = `spur-${process.env['LGP_SPUR_STRETCH_ID'] ?? 'stall.railRacer'}`;
+const stretchedSpurName = `spur-${process.env['LGP_SPUR_STRETCH_ID'] ?? 'exit-railRace'}`;
 const stretchedSpur =
   PATH_GRAPH.edges.find((edge) => edge.route.name === stretchedSpurName)?.route.points ?? [];
 
@@ -196,7 +196,7 @@ const summary = {
   desire: desireStreets,
   floor,
   spurStretch: Number(process.env['LGP_SPUR_STRETCH'] ?? 0),
-  spurStretchId: process.env['LGP_SPUR_STRETCH_ID'] ?? 'stall.railRacer',
+  spurStretchId: process.env['LGP_SPUR_STRETCH_ID'] ?? 'exit-railRace',
   buildMs: Math.round(buildMs),
   trees: summarise(trees),
   bushes: summarise(bushes),

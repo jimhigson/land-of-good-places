@@ -39,6 +39,14 @@ export interface InteractZone {
   /** Where the character should end up. Often, but not always, the thing itself. */
   readonly standX: number;
   readonly standZ: number;
+  /**
+   * The height of the stand, when it is not the zone's own {@link y}: which
+   * floor the walk goes to, where floors stand over each other. A tap on the
+   * Rail Race walks her up its station's stairs to the platform, 8.6 m over
+   * the lawn under it. `check:park` routes to it at this height. See
+   * {@link standYOf}.
+   */
+  readonly standY?: number;
 
   /**
    * What a child can do to this thing **right now** — one chip each, over the
@@ -147,6 +155,11 @@ export function standRadiusOf(zone: InteractZone): number {
  * `reachX/reachZ` if it has them, else its stand: the one owner of "is she
  * standing at it", against {@link standRadiusOf}.
  */
+/** The height a tap walks her to: {@link InteractZone.standY}, else the zone's own. */
+export function standYOf(zone: InteractZone): number {
+  return zone.standY ?? zone.y;
+}
+
 export function reachDistance(zone: InteractZone, x: number, z: number): number {
   return Math.hypot(x - (zone.reachX ?? zone.standX), z - (zone.reachZ ?? zone.standZ));
 }
@@ -220,12 +233,6 @@ const DEFAULT_VERBS: readonly (readonly [prefix: string, verb: string])[] = [
   ['shop-', 'Shop'],
   ['stall:dodgems', 'Ride'],
   ['stall:spaceFerrisWheel', 'Ride'],
-  // Both coasters are booths you *board* rather than mini-games you play, so
-  // their chips say "Ride!" — see `world/coaster/`. `MiniGameHost.boardRide`
-  // takes these two stall ids and hands them to the world ride; the chip is
-  // the ordinary virtual E press that gets it there.
-  ['stall:skyCruiser', 'Ride'],
-  ['stall:railRacer', 'Ride'],
   ['stall:spookyHouse', 'Enter'],
   ['stall:', 'Play'], // waterFight, facePaint and any future stall
   ['frontDoor', 'Enter'],

@@ -4,6 +4,15 @@ import { CAMERA_FACING_YAW } from '../core/constants';
 import { ANCHORS_BY_ID } from '../world/anchors';
 import { counterFacing, placedEntry } from '../world/parkLayout';
 import { boothBoxFor, boothCorners } from './boothFootprint';
+import {
+  FERRIS_KIOSK_LOCAL_X,
+  FERRIS_KIOSK_LOCAL_Z,
+  FERRIS_KIOSK_STAND,
+  ferrisKioskSide,
+  ferrisWheelYaw,
+} from './ferrisWheel/wheelPlan';
+import { ferrisGroundPoint } from './ferrisWheel/approach';
+import { SPOOKY_HOUSE_DOOR_REACH } from '../world/spookyHouse/layout';
 
 /**
  * Where each stall stands, and where a child stands to be served.
@@ -66,23 +75,29 @@ function placedStall(layoutId: string): StallPlacement {
 }
 
 /**
- * The ferris kiosk is the one placement with a *relation*, not a free spot:
- * it belongs beside the ride's entrance. Beside, not on — the kiosk's four
- * walls used to stand exactly on the anchor's entrance, which walled the
- * stand point in and made the ride unreachable (`check:park` found it on the
- * hand-authored park too; it was the recorded `route.unreachable`). It now
- * sits to the side of the doormat, its collision clear of the spur's end.
+ * The ferris kiosk is the one placement with a *relation*, not a free spot: it
+ * is **built into the wheel**, at the corner of its boarding deck. Jim, 16 Dec
+ * 2026: *"the entrance booth for the space ferris wheel should be right up next
+ * to it, not a few meters away"*, and, 17 Dec: *"build the booth into the model
+ * of the ferris wheel, looks like an afterthought now"*.
+ *
+ * So it is computed, not searched: `wheelPlan.ts` owns where on the deck it
+ * stands, and the wheel's own yaw turns its window to the plot's entrance, the
+ * way the deck's mouth is turned. It takes the side of the wheel's approach the
+ * kiosk always stood on ({@link ferrisKioskSide}); the ride's exit is searched
+ * for on the other side (`procgen/world/ferrisExit.ts`), so getting off never
+ * lands her in the queue.
  */
 function ferrisKiosk(): StallPlacement {
   const wheel = ANCHORS_BY_ID.ferrisWheel;
-  const [ex, ez] = wheel.entrance;
-  // Perpendicular to the entrance-to-middle direction, a booth-width away.
-  const towardMiddleX = -ex;
-  const towardMiddleZ = -ez;
-  const length = Math.hypot(towardMiddleX, towardMiddleZ) || 1;
-  const sideX = -towardMiddleZ / length;
-  const sideZ = towardMiddleX / length;
-  return { position: [ex + sideX * 5, ez + sideZ * 5], facing: wheel.signYaw };
+  const yaw = ferrisWheelYaw(wheel.position, wheel.entrance);
+  const side = ferrisKioskSide(wheel.position, wheel.entrance);
+  // Where the deck's corner is drawn, through the plot frame's lean — not
+  // `centre + local`, which is up to 0.1 m off it in plan.
+  const position = ferrisGroundPoint(wheel.position, wheel.entrance, FERRIS_KIOSK_LOCAL_X, side * FERRIS_KIOSK_LOCAL_Z);
+  // The window looks along the wheel's local -X, out of the deck's mouth:
+  // world (-cos yaw, sin yaw), which a booth's facing φ sends +Z to as (sin φ, cos φ).
+  return { position, facing: Math.atan2(-Math.cos(yaw), Math.sin(yaw)), standDistance: FERRIS_KIOSK_STAND };
 }
 
 /**
@@ -126,12 +141,10 @@ function facePaintStall(): StallPlacement {
  * The layout entry each stall's spot is drawn from, for the stalls feature
  * builder: when it asks whether a shifted booth is clear of the park's plots,
  * the booth's **own** plot must be the one exception. The ferris kiosk has no
- * entry of its own — it is placed by relation to the wheel's entrance
+ * entry of its own — it is placed by relation to the wheel, beside its deck
  * ({@link ferrisKiosk}) — so it is deliberately absent.
  */
 export const STALL_LAYOUT_IDS: Readonly<Record<string, string>> = {
-  railRacer: 'stall.railRacer',
-  skyCruiser: 'stall.skyCruiser',
   spookyHouse: 'stall.spookyHouse',
   waterFight: 'stall.waterFight',
   dodgems: 'stall.dodgems',
@@ -183,9 +196,8 @@ function shifted(id: string, placement: StallPlacement): StallPlacement {
 
 function stallPlacementsNow() {
   return {
-    railRacer: shifted('railRacer', placedStall('stall.railRacer')),
-    skyCruiser: shifted('skyCruiser', placedStall('stall.skyCruiser')),
-    spookyHouse: shifted('spookyHouse', placedStall('stall.spookyHouse')),
+    // A whole house, not a booth: she stands out in front of its door.
+    spookyHouse: shifted('spookyHouse', { ...placedStall('stall.spookyHouse'), standDistance: SPOOKY_HOUSE_DOOR_REACH }),
     waterFight: shifted('waterFight', placedStall('stall.waterFight')),
     spaceFerrisWheel: shifted('spaceFerrisWheel', ferrisKiosk()),
     dodgems: shifted('dodgems', placedStall('stall.dodgems')),

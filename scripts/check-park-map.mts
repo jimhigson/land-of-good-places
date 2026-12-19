@@ -559,6 +559,7 @@ const features = (() => {
   const list = parkMapFeatures({
     stations,
     fountain: { x: fountain.centre.x, z: fountain.centre.z },
+    cruiserStation: park.world.coaster.stationAt(),
   });
   if (mutation !== 'position') return list;
   // Nudge exactly one attraction 3 m east — a plausible-looking map with one
@@ -649,6 +650,11 @@ function truePosition(feature: MapFeature): readonly [number, number] | null {
   if (feature.kind === 'stall') {
     const placement = STALL_PLACEMENTS[feature.id as keyof typeof STALL_PLACEMENTS];
     return placement ? placement.position : null;
+  }
+  if (feature.kind === 'ride') {
+    // The station model as it stands in the finished scene graph
+    // (`coaster/stationBuild.ts` names it), not the pose the map was handed.
+    return scenePosition('skyCruiser:station');
   }
   if (feature.kind === 'fountain') return [fountain.centre.x, fountain.centre.z];
   if (feature.kind === 'station') {
@@ -1024,6 +1030,8 @@ function onTheGameScreen(dx: number, dz: number): readonly [number, number] {
   let worstPanPx = 0;
   let worstPanWhere = '';
   let usableViews = 0;
+  /** The focal probe's zoom out, as a fraction of the view's zoom. */
+  const FOCAL_ZOOM_OUT = 0.9;
 
   // Across and down the turned page, where the visible span is measured.
   const framed = mapFramedExtent();
@@ -1036,9 +1044,14 @@ function onTheGameScreen(dx: number, dz: number): readonly [number, number] {
 
     for (const zoom of [2, 2.5, 3, MAP_MAX_ZOOM]) {
       // The clamp can only be inactive if the view is smaller than the park on
-      // both axes, with a little room to move inside it.
-      const visibleX = width / (baseScale * zoom);
-      const visibleZ = height / (baseScale * zoom);
+      // both axes, with a little room to move inside it — at the widest the
+      // probes below take it, the focal probe's zoom out to FOCAL_ZOOM_OUT of
+      // it. Asked at `zoom` alone, seed 5 restart 20 of the combined layout had
+      // room at 2x on desktop and none at 1.8x, so the clamp bound on the way
+      // out and the probe read the clamp's 7 px as the zoom failing to pin.
+      const widest = zoom * FOCAL_ZOOM_OUT;
+      const visibleX = width / (baseScale * widest);
+      const visibleZ = height / (baseScale * widest);
       const slackX = contentSpanX - visibleX;
       const slackZ = contentSpanZ - visibleZ;
       // Need room for the largest probe drag (40 px) in world metres.
@@ -1055,7 +1068,7 @@ function onTheGameScreen(dx: number, dz: number): readonly [number, number] {
       ] as const) {
         const before = projectionForView(width, height, roomy);
         const [worldX, worldZ] = before.toPlane(fx, fy);
-        for (const nextZoom of [zoom * 0.9, zoom * 1.05]) {
+        for (const nextZoom of [zoom * FOCAL_ZOOM_OUT, zoom * 1.05]) {
           if (nextZoom < MAP_MIN_ZOOM || nextZoom > MAP_MAX_ZOOM) continue;
           const after = zoomAboutUnderTest(roomy, nextZoom, fx, fy, width, height);
           const [px, py] = projectionForView(width, height, after).toCanvas(worldX, worldZ);

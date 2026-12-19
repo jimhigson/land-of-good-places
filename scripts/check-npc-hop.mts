@@ -87,18 +87,29 @@ function clearOfAllButGround(shape: { radius: number; height: number }, x: numbe
   const up = upFor(ground.x, ground.y, ground.z, new Vector3());
   return physics.standsClear(shape, ground.x + up.x * 0.05, ground.y + up.y * 0.05, ground.z + up.z * 0.05, { exclude: ground.collider });
 }
-function openSpot(d: number): { x: number; z: number } | null {
-  for (let deg = 0; deg < 360; deg += 5) {
-    const ox = Math.cos((deg * Math.PI) / 180);
-    const oz = Math.sin((deg * Math.PI) / 180);
-    const x = d * ox;
-    const z = d * oz;
-    if (!clearOfAllButGround(ROOM, x, z)) continue;
-    let lanes = true;
-    for (let m = 1; m <= 6 && lanes; m += 1) {
-      lanes = clearOfAllButGround(LANE, x + ox * m, z + oz * m) && clearOfAllButGround(LANE, x - oz * m, z + ox * m);
+/**
+ * Open ground about `d` m out: the first bearing (every 5 degrees) at radius
+ * `d` that is clear, then the same at radii further from `d`, a metre at a time,
+ * out to `band` m either side. What is measured is the lean at the spot it
+ * finds, which is read from that spot, so a metre or two off `d` measures the
+ * same thing. Exactly `d` m out can be built over on every bearing: seed 5
+ * restart 20 of the combined layout has no open bearing at 40.0 m.
+ */
+function openSpot(d: number, band = 0): { x: number; z: number } | null {
+  for (let k = 0; k <= 2 * band; k += 1) {
+    const r = d + (k % 2 === 0 ? k / 2 : -(k + 1) / 2);
+    for (let deg = 0; deg < 360; deg += 5) {
+      const ox = Math.cos((deg * Math.PI) / 180);
+      const oz = Math.sin((deg * Math.PI) / 180);
+      const x = r * ox;
+      const z = r * oz;
+      if (!clearOfAllButGround(ROOM, x, z)) continue;
+      let lanes = true;
+      for (let m = 1; m <= 6 && lanes; m += 1) {
+        lanes = clearOfAllButGround(LANE, x + ox * m, z + oz * m) && clearOfAllButGround(LANE, x - oz * m, z + ox * m);
+      }
+      if (lanes) return { x, z };
     }
-    if (lanes) return { x, z };
   }
   return null;
 }
@@ -208,10 +219,12 @@ note('check:npc-hop — a real NpcCharacter hops and walks the same everywhere i
 note('');
 
 const spots = new Map<number, { x: number; z: number }>();
+/** How far from each of {@link RADII} {@link openSpot} may look for open ground, metres. */
+const RADIUS_BAND = 5;
 for (const d of RADII) {
-  const spot = openSpot(d);
+  const spot = openSpot(d, RADIUS_BAND);
   if (!spot) {
-    note(`NO OPEN GROUND ${d} m out — nothing measured there. That is a broken harness, not a passing crowd.`);
+    note(`NO OPEN GROUND within ${RADIUS_BAND} m of ${d} m out — nothing measured there. That is a broken harness, not a passing crowd.`);
     failed = true;
     continue;
   }
@@ -262,7 +275,7 @@ for (const d of RADII) {
   worstDrift = Math.max(worstDrift, hop.drift);
   const hopBad = apexError > APEX_TOLERANCE || lateralError > LATERAL_TOLERANCE || hop.drift > DRIFT_TOLERANCE;
   note(
-    `  hop  d=${String(d).padStart(3)} m at (${spot.x.toFixed(1)}, ${spot.z.toFixed(1)}) (lean ${lean.toFixed(1).padStart(4)} deg): apex ${hop.apex.toFixed(4)} m ` +
+    `  hop  d=${Math.hypot(spot.x, spot.z).toFixed(0).padStart(3)} m at (${spot.x.toFixed(1)}, ${spot.z.toFixed(1)}) (lean ${lean.toFixed(1).padStart(4)} deg): apex ${hop.apex.toFixed(4)} m ` +
       `(${(hop.apex - control.apex).toFixed(4)} vs origin), across ${hop.lateral.toFixed(4)} m (wanted ${wanted.toFixed(4)}), ` +
       `drift ${hop.drift.toFixed(4)} m` + (hopBad ? '   <-- FAILED' : ''),
   );
@@ -275,7 +288,7 @@ for (const d of RADII) {
     const error = Math.abs(ratio - 1);
     worstWalk = Math.max(worstWalk, error);
     const walkBad = error > WALK_TOLERANCE;
-    note(`  walk d=${String(d).padStart(3)} m ${label.padEnd(10)}: covered ${ratio.toFixed(4)} of what was asked` + (walkBad ? '   <-- FAILED' : ''));
+    note(`  walk d=${r.toFixed(0).padStart(3)} m ${label.padEnd(10)}: covered ${ratio.toFixed(4)} of what was asked` + (walkBad ? '   <-- FAILED' : ''));
     if (walkBad) failed = true;
   }
 }

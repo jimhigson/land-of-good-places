@@ -188,6 +188,8 @@ question asked is whether the bytes still match.
 | `arcadeRoom.glb` | `pnpm run blend:arcade` | 256 KB | the arcade's room and its four cabinet models, Keeb-Kerb's included (#791) — 55 nodes, 7 488 triangles |
 | `cruiserCar.glb` | `node … scripts/build-cruiser-car.mts` (Sculta, not Blender) | 78 KB | the Sky Cruiser's car (#49) — 4 nodes, 3 274 triangles |
 | `railwayTrack.glb` | `node … scripts/build-railway-track.mts` (Sculta) | 11 KB (packed 5.6 KB) | the park railway's track pieces (#51): rail head and foot, a length of the stone bed, a sleeper, a stone — 5 nodes, 116 triangles |
+| `railRaceStation.glb` | `pnpm run blend:rail-race-station` | 143 KB | the Rail Race station: five back-and-forth flights up a tower, a bridge over the boundary wall, the platform at the park's edge; a node per flight, landing and level of railings, so each can fade and be solid on its own; each flight one solid, treads on top and a smooth soffit under — 22 nodes, 2 844 triangles |
+| `spookyHouse.glb` | `pnpm run blend:spooky-house` | 175 KB | the Spooky House's outside, a purple haunted house after its map icon — 12 nodes, 5 024 triangles |
 
 **Two shapes of kit, and the difference matters.** Some are *models* a placer
 puts down whole (the castle's furniture, the hotel's fittings); some are **kits
@@ -1197,3 +1199,79 @@ out to ±0.86 m, the stones between the sleepers at 0.075 m; the stone about
 0.10 × 0.06 × 0.09 m before each is sized ×0.9–1.7. Sleepers square-edged and
 the rail head's corners three points each: neither a bevel nor a finer round
 shows at 1–3 cm from where the camera stands.
+
+### 52 — The Sky Cruiser's station (`src/art/models/cruiserStation.ts`)
+
+Jim, 16 Dec 2026: *"the sky cruiser should look like an actual roller coaster
+start/end, modelled in blender. Currently it looks like a stall at a faire."*
+So the cruiser boards from **raised platforms 3 m up**, level with the car's
+floor, one each side of the track (Jim, 17 Dec: *"two platforms - one on each
+side of the track for entry and exit"*), each reached by **a switchback
+staircase** (two flights of six risers and a landing between them, smooth
+underneath). The ticket booth first built at the stairs' foot went the next
+day. On the entry platform the car standing there is offered to her —
+"Ride Skyride", rainbow-outlined (Jim, 18 Dec) — and the exit's stairs have a
+one-way gate at their head (`cs-gate`). The decks' track-side railings are
+closed: riders hop over them, a cartoon hop.
+
+- `art/blend/cruiser_station_build.py` builds it headless; `cruiser_station_export.py`
+  writes `src/art/assets/cruiserStation.glb`; `pnpm run pack:cruiser-station`
+  embeds it (`cruiserStationGlb.ts`, 173.1 KB under a 200 KB budget — most of
+  it the three words). `pnpm run blend:cruiser-station` runs all three.
+- **Every number she stands on comes from the game**: `cruiser_station_constants.py`
+  reads `src/world/coaster/cruiserStationDimensions.ts` (deck height, flight
+  width, risers, treads, landing, soffit, rails, posts, roof clearance, the
+  gate, the arches) through `blendkit.ts_const`; the build asserts each step's
+  top against the game's own `stationFloorAt`, and the staircase a closed
+  surface, before it writes anything.
+- Nodes `cs-*`: one side's deck, stairs, posts, roof, railings, finials and
+  `cs-arch` (posts and a beam over the stairs' foot); the SKYRIDE sign and
+  letters; one gate leaf about its hinge; and, about the arch's own upright,
+  `cs-arch-board` with `cs-entrance-letters` / `cs-exit-letters`. Colours are
+  not in the file: the export writes no materials, and the style rows live in
+  `cruiserStation.ts`, which the export checks node for node. 3928 triangles
+  against a 14 000 budget.
+- **Mirrored in the game, not in Blender**: the exit side is the same geometry
+  cloned with x negated and its winding turned (the Rail Race's precedent;
+  never a negative node scale). Words are never mirrored: the roof sign's
+  letters are turned 180°, and each arch's board stands whole on its beam,
+  **turned to face the camera** (`CAMERA_FACING_YAW`, as every sign in the
+  park) whichever way the station stands; its head clearance is asserted over
+  every way it could turn.
+- **Solid as drawn**: `stationBuild.ts` makes the station (the stairs and the
+  words aside) Rapier `mesh` solids from its own triangles, after it has been
+  stood on the planet (`standOnSphere`), so the collider is the drawn mesh;
+  the stairs are climbed as ramps, the gate's leaves are moving solids.
+
+
+### 53 — The Spooky House (`src/art/models/spookyHouse.ts`)
+
+Jim, 16 December 2026: *"the spooky house should look like it looks on the
+map, currently it looks again like a stall, nothing like what it is - model in
+blender please"*. The reference is the map's own drawing (`drawSpookyHouse`,
+`src/ui/parkMapArt.ts`): a purple two-storey house, 7 × 6 m, its steep roof
+gabled to the front (ridge 10 m), warm yellow windows on every side and a
+round one in each gable, crooked shutters, a boarded brown door under a little
+pointed hood, scalloped bargeboards, a leaning chimney, and the map's white
+ghost floating by the door.
+
+`art/blend/spooky_house_build.py` → `spooky_house.blend` →
+`spooky_house_export.py` → `src/art/assets/spookyHouse.glb` →
+`scripts/pack-spooky-house-asset.mts` → `spookyHouseGlb.ts`.
+`pnpm run blend:spooky-house` runs all three. Budget 200 KB.
+
+- **One owner for the shared numbers**: `src/world/spookyHouse/dimensions.ts`,
+  a leaf of literals the build reads with `ts_const` and asserts against the
+  emitted vertices (plan reach 5.15 of 5.2 m; at child height inside the walls
+  plus 0.3 m; ridge; the ghost floats from 2.64 m, over her head, and 2.09 m
+  beside the door's axis, clear of its paving; nothing else reaches past the
+  porch, `SPOOKY_HOUSE_PORCH_FRONT`, which the door is paved to). The game
+  derives the house's ground claim (`boothFootprint.ts`), its plot, its doormat
+  and its stand point (`spookyHouse/layout.ts`, `parkManifest.ts`,
+  `stallPlacement.ts`) from the same numbers; the doormat and the stand are one.
+- **Colours**: `art/models/spookyHouse.ts`, one row per node; shape-only
+  `.glb`, no UVs. New `PALETTE.spookyPurple*` and `spookyWindow`.
+- **Solid as drawn**: the door is a box; walls, window trim, roof, roof trim,
+  hood, chimney and ghost are hulls, all owned by `'booth'` (`minigames/stalls.ts`).
+- Only the outside changed: it is still the `spookyHouse` stall, and pressing
+  at its door drops the curtain on the same mini-game.

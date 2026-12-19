@@ -237,15 +237,15 @@ export async function stallAccommodate(
       };
     }
 
-    // The six mini-game booths are the ones that move; `facePaint` and `keychain`
+    // The five mini-game booths are the ones that move; `facePaint` and `keychain`
     // are built from world coordinates in too many places and answer "no" by
     // design, which clause 5 below covers.
     //
-    // **Every one of the six is asked, not just the first that says yes.** The
+    // **Every one of the five is asked, not just the first that says yes.** The
     // first cut stopped at the first booth that moved, which meant the ferris
     // kiosk — the one booth placed by relation to the wheel rather than on a plot
     // of its own, and so the one whose spur end is found by a different route —
-    // was never exercised at all. Asking all six also reaches the branch where a
+    // was never exercised at all. Asking all five also reaches the branch where a
     // booth tries every ring and refuses, which is the one place a booth could be
     // left with its mesh and its colliders apart.
     const movableIds = Object.keys(STALL_PLACEMENTS).filter((id) => id !== 'facePaint' && id !== 'keychain');

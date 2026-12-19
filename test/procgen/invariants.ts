@@ -49,7 +49,9 @@
  * pool, went red).
  */
 import { describe, it, beforeAll, expect } from 'vitest';
-import { InstancedMesh, Matrix4, Mesh, Quaternion, Raycaster, Vector3, type Object3D } from 'three';
+import { Box3, InstancedMesh, Matrix4, Mesh, Quaternion, Raycaster, Vector3, type Object3D } from 'three';
+// Data only, no imports: safe to import statically.
+import { FERRIS_DECK_MOUTH_X, FERRIS_DECK_RAIL_Z, FERRIS_KIOSK_WINDOW_WIDTH } from '../../src/minigames/ferrisWheel/wheelPlan.ts';
 import { WIDEST_FLOWER } from '../../src/world/flowerDimensions.ts';
 import { describeDetour, disproportionateDetours, sideOfRailway, straightLinePassesRide } from '../../src/world/pathDetour.ts';
 import { describeStrayJoin, spursOffTheDrawnCentreLine } from '../../src/world/spurJoins.ts';
@@ -75,12 +77,23 @@ import {
 // centre", and a hand-written `Math.hypot(x, y + R, z)` beside it would be the
 // second definition CLAUDE.md's "two definitions of one thing" names.
 import { Geo } from '../../src/world/geo/Geo.ts';
+import { STATION_PLATFORM_WIDTH, STATION_RISER as RAIL_RACE_STATION_RISER } from '../../src/world/railRace/stationDimensions.ts';
+import { CART_WIDTH_AT_PARK_SCALE } from '../../src/world/railRace/dimensions.ts';
 // A leaf module too (`three` and `core/constants`): the warp's own tolerance.
-import { SPHERE_WARP_CHORD_TOLERANCE, SPHERE_WARP_MAX_SEGMENT, SPHERE_WARP_MIN_REACH, SPHERE_WARP_MIN_SAG } from '../../src/world/geo/warp.ts';
+import {
+  SPHERE_WARP_CHORD_TOLERANCE,
+  SPHERE_WARP_MAX_SEGMENT,
+  SPHERE_WARP_MIN_REACH,
+  SPHERE_WARP_MIN_SAG,
+  unwarpFromSphere,
+  warpToSphere,
+} from '../../src/world/geo/warp.ts';
 // Leaf module, safe to import statically: `dismountGroup.ts`'s only import is a
 // type. The put-down rule itself (`world/dismount.ts`) reaches `NavGrid` and the
 // park manifest, so it is asked through `facts.putDownPlayer` instead.
 import { resolveDismountGroup } from '../../src/world/dismountGroup.ts';
+// Leaf module: `interact.ts`'s only import is a type.
+import { reachDistance, standRadiusOf, standYOf, ZONE_HEIGHT_TOLERANCE } from '../../src/world/interact.ts';
 // Leaf module, safe to import statically: `bridgeSpine.ts`'s ONLY import is
 // a type-only one (from `world/train/crossings`), which erases — no seeded
 // module loads, so this cannot pin the park's seed the way this file's own
@@ -134,6 +147,7 @@ import {
   parkRadiusForGradient,
   TERRAIN_HEIGHT_SCALE,
   BALL_PIT_COUNT,
+  JUMP_SPEED,
 } from '../../src/core/constants.ts';
 import {
   ENTRANCE_GATE_HALF_WIDTH,
@@ -219,6 +233,10 @@ import { BALL_PIT_DEPTH, BALL_PIT_WALL_FOOT_RADIUS, ballPitInsideAt } from '../.
 // `LGP_SEED`. The leaf module imports nothing at all.
 import { SUPPORT_REACH_TOLERANCE as CRUISER_SUPPORT_REACH_TOLERANCE } from '../../src/world/coaster/cruiserDimensions.ts';
 import { CRUISER_MAX_UNSUPPORTED_SPAN } from '../../src/world/coaster/pylons.ts';
+import { FLIGHTS_Z0, SIDE_SIGN, STATION_RISER, STATION_SIDES, STATION_WAY_UP, stationToWorld } from '../../src/world/coaster/cruiserStation.ts';
+import { StationFrame, firstStepOnto } from '../../src/world/coaster/stationFrame.ts';
+import { STATION_HEIGHT as CRUISER_STATION_HEIGHT, STATION_FLIGHT_WIDTH, STATION_PLATFORM_HALF_LENGTH } from '../../src/world/coaster/cruiserStationDimensions.ts';
+import { CRUISER_STATION_PLOT_ID, STATION_EXTENT_RADIUS, STATION_PLOT_CENTRE } from '../../src/world/coaster/stationPlot.ts';
 import {
   BAR_HALF_SPAN_AT_PARK_SCALE,
   BEAM_DROP,
@@ -3004,24 +3022,25 @@ const everyStandingCarIsWalkedAbout: Invariant = (facts) => {
 };
 
 /**
- * The Rail Race's exit has room for the whole **party** that arrives on it, not
- * just for one child.
+ * The Rail Race's exit has room for the **party** that comes down to it.
  *
- * A race ends with four riders, and since 1 August 2026 all four of them are
- * put down at the exit: the player by `RailRace.arrive()`, and Pip, Nell and
- * Otto — look-alikes, see `railRace/exitCrowd.ts` — gathered round her. Three
- * extra bodies is three more chances for somebody to be standing inside a
- * hedge, or inside the player, on a seed nobody looked at.
+ * A race ends with four riders. Since 17 Dec 2026 she is set back down on the
+ * station's platform and walks down herself (`railRacePromptIsOnThePlatform`
+ * holds that), and Pip, Nell and Otto — look-alikes, see
+ * `railRace/exitCrowd.ts` — appear at the ride's exit, the lawn in front of
+ * the first flight, and wander off. Three bodies is three chances for
+ * somebody to be standing inside a hedge, or inside each other, on a seed
+ * nobody looked at.
  *
- * This runs the **real** placement code (`Player.endRide`'s put-down rule then
- * `resolveDismountGroup`) against the **real** built collision world, in the
- * same order and with the same radii the ride uses, and then measures where
- * everybody actually ended up. It does not restate the rule that placed them:
- * an assertion that the placer's output satisfies the placer's own constraint
- * would prove nothing, so the check is against `facts.isStandable` — the same
- * "can a walker of the player's radius stand here" question every other
- * invariant in this file asks — and against {@link WALKABLE_GAP}, the width two
- * bodies genuinely need, rather than the seed spacing the placer aims for.
+ * This runs the **real** placement code (`resolveDismountGroup`) against the
+ * **real** built collision world, with the same arguments `RailRace.arrive()`
+ * hands `exitCrowd.show` — the exit, and her own spot on the platform kept
+ * off — and then measures where everybody actually ended up. It does not
+ * restate the rule that placed them: the check is against `facts.isStandable`
+ * — the same "can a walker of the player's radius stand here" question every
+ * other invariant in this file asks — and against {@link WALKABLE_GAP}, the
+ * width two bodies genuinely need, rather than the seed spacing the placer
+ * aims for.
  *
  * The rival count is read off the **built ride** (`laneCount` minus the
  * player's own lane) rather than imported, for the reason `railRaceFliesClear`
@@ -3033,13 +3052,10 @@ const railRaceExitFitsTheParty: Invariant = (facts) => {
   if (!exit) return [`the built path graph has no 'exit-railRace' node`];
 
   const physics = facts.world.physics;
-  // The player is set down first and keeps her spot — exactly `arrive()`'s
-  // order, which is what makes "nobody appears on top of her" true — by the
-  // game's own put-down rule, with the exit `RailRace.arrive()` hands it.
-  const player = facts.putDownPlayer({ x: exit.x, y: terrainHeight(exit.x, exit.z), z: exit.z, facing: 0 });
+  const { platform } = facts.world.railRace;
   const rivals = facts.world.railRace.laneCount - 1;
-  const spots = resolveDismountGroup(physics, player.x, player.z, PLAYER_RADIUS, rivals, [
-    { x: player.x, z: player.z, radius: PLAYER_RADIUS },
+  const spots = resolveDismountGroup(physics, exit.x, exit.z, PLAYER_RADIUS, rivals, [
+    { x: platform.x, z: platform.z, radius: PLAYER_RADIUS },
   ]);
 
   // Fail here rather than carrying on: the crowding checks below walk whatever
@@ -3049,10 +3065,7 @@ const railRaceExitFitsTheParty: Invariant = (facts) => {
     return [`only ${spots.length} of ${rivals} rivals were given a spot`];
   }
 
-  const party = [
-    { who: 'the player', x: player.x, z: player.z },
-    ...spots.map((spot, index) => ({ who: `rival ${index + 1}`, x: spot.x, z: spot.z })),
-  ];
+  const party = spots.map((spot, index) => ({ who: `rival ${index + 1}`, x: spot.x, z: spot.z }));
 
   const problems: string[] = [];
   for (let i = 0; i < party.length; i += 1) {
@@ -4920,91 +4933,404 @@ const duckBarsSlowYouWhereTheyStand: Invariant = (facts) => {
 };
 
 /**
- * **The rail-race stall's doormat is usable** — standable ground under it, and
- * walkable to from the park entrance on the real nav lattice.
+ * **The Rail Race's ride prompt is on its station's platform, and a race sets
+ * her back down there.** Jim, 17 Dec 2026: *"I don't think the sky cruiser
+ * needs a separate tickets booth actually - just walking up the steps and onto
+ * the platform should provide a 'ride it' option. Same for rail race if it has
+ * one."* So there is no booth; the prompt is the zone `railRace:platform`.
  *
- * ### What this stopped claiming, and where that claim went
+ * Measured off the built park:
  *
- * This was `railRaceStallStandsAtTheRim`, and its headline claim was
- * *relational*: the booth's gap to the built ring had to be the smallest of
- * every plot in the park. That was a sound way to say "at the rim" while the
- * ring was a circle of fixed radius, because closest-to-the-ring and
- * furthest-out were then the same statement. Once the ring follows the park's
- * edge they are not. The edge runs 59.7 m at the pinch and 101.4 m at the
- * bulge, so a plot's gap to the ring became a fact about which *way* it lies,
- * not about how far out it stands.
+ * - **It stands on the deck**: straight down its own up from a metre over it,
+ *   the first solid is the station's, within {@link PROMPT_ON_DECK} of the
+ *   prompt's height.
+ * - **It cannot be had from the lawn**: the ground under it is more than
+ *   `ZONE_HEIGHT_TOLERANCE` below it, which is how far above or below a zone
+ *   `Selection` lets her stand and still be offered it.
+ * - **A race puts her back on it**: the game's own put-down rule, handed the
+ *   platform exactly as `RailRace.arrive()` hands it, leaves her feet on the
+ *   deck (within {@link PROMPT_ON_DECK} of its height) and within the prompt's
+ *   own stand radius in plan, so the prompt is offered again where she lands.
+ * - **A tap walks her up onto the platform**: the zone's stand is within its
+ *   own reach and at the deck's height, so a walk that arrives there is where
+ *   the press lands. Jim, 18 Dec 2026: *"they should run up to the top of the
+ *   stairs and enter the race"*. `check:park` routes to it from the gate on
+ *   that floor (`InteractZone.standY`), and the walk lattice climbs the
+ *   stairs (`NavGrid`'s sub-cell stand test).
  *
- * The booth is pinned at bearing 20°, and measured across the five seeds this
- * suite runs it sits 43.1 m from the ring against `waterFight`'s 34.0 m
- * (canonical) and 50.2 m against `ferrisWheel`'s 33.3 m (seed 18). It failed on
- * five of five, so this is not one unlucky seed and CLAUDE.md's "swap the seed"
- * remedy has nothing to swap to.
- *
- * ### The reason is what it *costs* to satisfy it, not that it cannot be
- *
- * Be careful with two tempting explanations. **Both are false, and both were
- * written here before being checked:**
- *
- *  - *"The rivals move per seed."* They do not. **11 of the 12 plots are
- *    identical to three decimal places on all five seeds**, including every
- *    anchor — `ferrisWheel`, `dodgems`, `building`, `ballPit`. Only
- *    `stall.skyCruiser` moves at all (by up to 3.9 m) and it is never the
- *    binding rival. What re-rolls per seed is the **boundary and the ring**:
- *    the edge runs 58.4–110.4 m and the lap 591.9–604.5 m. The gaps move
- *    because the ring moves, not because the plots do.
- *  - *"A fixed pin cannot satisfy a relational claim."* It can. Enumerating the
- *    legal disc (r ≤ 48.6) at 0.1° × 0.25 m finds **49,384 positions that
- *    satisfy the rim claim**, best margin −19.2 m. (A coarser independent sweep
- *    at 0.5° × 0.5 m finds 9,867 — the same density.) There is no shortage of
- *    winning pins.
- *
- * **What is true is that every winning pin breaks the park.** Four positions
- * from the cleanest part of that region — bearings 265/270/275/280 at r = 48.5,
- * clear of every plot and 170–180° round from the gate — were built and checked.
- * **All four fail `check:park`:** `poi.stranded` 1–2 where this branch has 0,
- * `rail.exclusion` 36 m against a recorded 21, `rail.walkable` 44 against 30.
- * An earlier exhaustive sweep of the east cluster found the same thing from the
- * other side: 344 rim-passing positions, none of them clean.
- *
- * And one of the stranded waypoints is **(20.9, 20.2)** — the ferris wheel
- * kiosk's own stand, which #233 shows sits 2.39 m *inside* that ride's exclusion
- * disc and so strands the moment anything reshapes the path network. The booth
- * cannot be pinned to the rim without paying that, which is why the claim is
- * **handed to issue #117** ("Ride stalls must adjoin their rides in the
- * generated layout"): placing the stall *by relation to its ride* is what gets
- * it near the rails without a pin that wrecks the network. (#117 waits on #222's
- * scenery RNG decoupling in turn — moving the booth lengthens its path spur, and
- * the single shared scatter stream then drops a garden wall across an unrelated
- * waypoint, the cascade `parkManifest.ts` already documents.)
- *
- * ### What it still claims, and why that half stays here
- *
- * The two usability claims, unchanged and green on all five seeds: the doormat
- * has standable ground, and it can be walked to from the park entrance. They
- * are precisely the properties *this* change can break — it moves the ride exit
- * and rewrites where a path spur branches (`bestBranchPoint`) — so they earn
- * their place in this PR rather than travelling with #117. Standability is also
- * covered generically for every entrance by `entrancesAreUsable`, but
- * reachability is not covered for any entrance anywhere else in this file, and
- * it is the half `poiGraph`'s stranding bug actually broke. Dropping the whole
- * invariant would have thrown that away along with the part that had to go.
+ * (It replaces "the rail-race stall's doormat is standable and reachable":
+ * the stall is gone. Walking to the foot of the stairs is the station
+ * invariant's, and climbing them is measured by real physics in the PR.)
  */
-const railRaceStallDoormatIsUsable: Invariant = (facts) => {
+const PROMPT_ON_DECK = 0.15;
+const railRacePromptIsOnThePlatform: Invariant = (facts) => {
+  const zones = facts.world.interactZones().filter((zone) => zone.id === 'railRace:platform');
+  if (zones.length !== 1) return [`the built park has ${zones.length} 'railRace:platform' prompts — wanted exactly one`];
+  const zone = zones[0]!;
   const complaints: string[] = [];
-  const doormat = facts.entrances.find((entrance) => entrance.id === 'stall:railRacer');
-  if (!doormat) {
-    complaints.push("the built park has no 'stall:railRacer' doormat");
-    return complaints;
-  }
-  const at = `(${doormat.x.toFixed(1)}, ${doormat.z.toFixed(1)})`;
-  if (!standableNear(facts, doormat.x, doormat.z)) {
-    complaints.push(`the rail-race stall's doormat at ${at} has no standable ground nearby`);
-  }
-  if (!facts.reachableFromEntrance(doormat.x, doormat.z)) {
+  const at = `(${zone.x.toFixed(1)}, ${zone.y.toFixed(2)}, ${zone.z.toFixed(1)})`;
+  const physics = facts.world.physics;
+  physics.flush();
+  const R = physics.R;
+  const up = new Vector3(zone.x, zone.y + GROUND_SPHERE_RADIUS, zone.z).normalize();
+  /** The first solid `accept` takes straight down her own up from a metre over the prompt: how far below the prompt, and whose. */
+  const downTo = (accept: (c: Collider) => boolean): { readonly below: number; readonly what: string } | null => {
+    const from = new Vector3(zone.x, zone.y, zone.z).addScaledVector(up, 1);
+    const hit = physics.world.castRay(
+      new R.Ray(from, { x: -up.x, y: -up.y, z: -up.z }),
+      60,
+      true,
+      R.QueryFilterFlags.EXCLUDE_SENSORS,
+      undefined,
+      undefined,
+      undefined,
+      accept,
+    );
+    return hit ? { below: hit.timeOfImpact - 1, what: physics.infoOf(hit.collider)?.what ?? '?' } : null;
+  };
+  const deck = downTo((c) => physics.infoOf(c)?.what !== facts.parkEdgeSolid);
+  const deckWhat = deck?.what ?? 'nothing';
+  if (deck === null || deck.what !== 'rail race station' || Math.abs(deck.below) > PROMPT_ON_DECK) {
     complaints.push(
-      `the rail-race stall's doormat at ${at} cannot be walked to from the park entrance`,
+      `the Rail Race prompt at ${at} does not stand on the station's deck: the first solid under it is ${deckWhat}` +
+        (deck === null ? '' : `, ${deck.below.toFixed(2)} m below it`),
     );
   }
+  const ground = downTo((c) => physics.infoOf(c)?.what === 'ground');
+  if (ground === null || ground.below <= ZONE_HEIGHT_TOLERANCE) {
+    complaints.push(
+      `the Rail Race prompt at ${at} is ${ground === null ? 'over no ground' : `only ${ground.below.toFixed(2)} m over the lawn`} — ` +
+        `within ${ZONE_HEIGHT_TOLERANCE} m she would be offered it without climbing`,
+    );
+  }
+  const standOff = reachDistance(zone, zone.standX, zone.standZ);
+  // flat-ok: two heights at one stand, the walk's floor and the prompt's deck, which must agree
+  const standRise = standYOf(zone) - zone.y;
+  if (standOff > standRadiusOf(zone) || Math.abs(standRise) > PROMPT_ON_DECK) {
+    complaints.push(
+      `a tap on the Rail Race prompt walks her to (${zone.standX.toFixed(1)}, ${standYOf(zone).toFixed(2)}, ${zone.standZ.toFixed(1)}), ` +
+        `${standOff.toFixed(2)} m from the prompt (reach ${standRadiusOf(zone).toFixed(2)}) and ${standRise.toFixed(2)} m from its deck — not onto the platform, so the press never lands`,
+    );
+  }
+  const { platform } = facts.world.railRace;
+  const put = facts.putDownPlayer({ x: platform.x, y: platform.y, z: platform.z, facing: platform.facing });
+  const off = Math.hypot(put.x - (zone.reachX ?? zone.standX), put.z - (zone.reachZ ?? zone.standZ));
+  if (Math.abs(put.floor - zone.y) > PROMPT_ON_DECK || off > (zone.standRadius ?? Infinity)) {
+    complaints.push(
+      `after a race she is set down at (${put.x.toFixed(1)}, ${put.floor.toFixed(2)}, ${put.z.toFixed(1)}), ` +
+        `${(put.floor - zone.y).toFixed(2)} m from the deck's height and ${off.toFixed(2)} m from the prompt — not back on the platform`,
+    );
+  }
+  process.stderr.write(
+    `[rail race prompt] seed ${facts.seed}: prompt at ${at} on ${deckWhat}, ${ground === null ? '?' : ground.below.toFixed(2)} m over the lawn; ` +
+      `set down after a race ${off.toFixed(2)} m from it, feet ${(put.floor - zone.y).toFixed(2)} m from its height\n`,
+  );
+  return complaints;
+};
+
+/**
+ * **The path arrives at the foot of the Rail Race station's stairs, the stairs
+ * can be walked to, the bridge at their top reaches the wall, the platform
+ * from there runs right up to the ride's track and holds her on it, and nothing
+ * else stands in the station.** Jim, 16 Dec 2026: *"the rail race needs a
+ * platform and stairs leading up to it (over the park wall)"*; 17 Dec, no
+ * booth: the ride prompt is on the platform (`railRacePromptIsOnThePlatform`);
+ * and 17 Dec again: *"the stairs need to lead to a platform that actually
+ * joins onto the track with no gap, like the sky ride"*.
+ *
+ * Measured off the built, warped station (`railRace:station`):
+ *
+ * - **The bridge's reach** is the outermost foot of anything drawn in the
+ *   tower and the bridge: each vertex taken down its own up to the lawn (a
+ *   plumb ray at the ground's solid), because that is what the park's edge
+ *   decides on — the leash stands on the edge line along the local up, so a
+ *   point 9 m up leans a couple of metres further out in plan than its foot. A
+ *   bridge whose end comes down over {@link PLATFORM_EDGE_GAP} short of the
+ *   edge line does not reach the wall; one over {@link PLATFORM_EDGE_OVERHANG}
+ *   past it has left the platform's work to the bridge.
+ * - **The platform meets the track**: in the station's own frame, unwarped,
+ *   where the drawing is authored, the drawn deck's far end against the
+ *   walk-past ring's innermost rail where it crosses the station's middle line
+ *   — the air between the deck's end and the side of a cart going by on that
+ *   rail no more than {@link PLATFORM_TRACK_GAP} (and not negative: the deck
+ *   would be in the cart's way), and the deck's top within
+ *   {@link PLATFORM_TRACK_LEVEL} of the rail's.
+ * - **The platform holds her**: her body (the game's controller) stood on the
+ *   platform's middle and driven {@link PLATFORM_PUSHES} ways for two seconds,
+ *   walking and jumping, never ends outside the park's edge unless she is still
+ *   on the platform's deck: never over its railings, off its end onto the
+ *   track, or down to the ground outside the wall.
+ * - **Nothing else in it**: its own box (tower, and the deck over the wall),
+ *   warped exactly as the drawing is, probed for any solid that is not the
+ *   station, the ground or the park's edge. The station is built last of the
+ *   ride, after every tree, lamp and pole found its ground, and its bridge
+ *   reaches out of its plot.
+ * - **The foot of the stairs** is the lawn just in front of the first tread
+ *   (the one tread a single riser up): it must be walkable to from the gate.
+ * - **The path arrives there**: the ride's node in the walk network
+ *   (`exit-railRace`, the way in and out now there is no booth) stands on the
+ *   line straight out from the first step — within {@link PLAYER_RADIUS} of it
+ *   across — and in front of the foot by no more than
+ *   {@link PATH_TO_STAIR_FOOT}. The plan places that node from the art
+ *   module's measurements; this measures the warped mesh in the scene, so the
+ *   two computations are held to each other.
+ */
+const PATH_TO_STAIR_FOOT = 2.5;
+const PLATFORM_EDGE_GAP = 0.5;
+const PLATFORM_EDGE_OVERHANG = 0.15;
+const PLATFORM_TRACK_GAP = 0.35;
+const PLATFORM_TRACK_LEVEL = 0.05;
+const PLATFORM_PUSHES = 16;
+/** The station's platform nodes: out over the wall by design, so not held to the edge line. */
+const PLATFORM_NODE = /^rail-race-station-platform/;
+const railRaceStationStairsMeetThePath: Invariant = (facts) => {
+  const complaints: string[] = [];
+  const station = facts.world.railRace.group.getObjectByName('railRace:station');
+  if (!station) return ["the built park has no 'railRace:station' — the Rail Race has no stairs up to its platform"];
+  station.updateMatrixWorld(true);
+  // The tower's walking surfaces: every flight's treads and every landing.
+  const steps: Mesh[] = [];
+  station.traverse((object) => {
+    if (object instanceof Mesh && /^rail-race-station-(flight|landing)-\d+$/.test(object.name)) steps.push(object);
+  });
+  if (steps.length === 0) return ["the Rail Race station has no flights or landings to measure"];
+  const eachStepVertex = (visit: (local: Vector3) => void): void => {
+    const local = new Vector3();
+    for (const mesh of steps) {
+      const position = mesh.geometry.getAttribute('position');
+      for (let i = 0; i < position.count; i += 1) visit(unwarpFromSphere(local.fromBufferAttribute(position, i), local));
+    }
+  };
+  const physics = facts.world.physics;
+  physics.flush();
+  const R = physics.R;
+  const drawn: Mesh[] = [];
+  station.traverse((object) => {
+    if (object instanceof Mesh && !isOutlineMesh(object)) drawn.push(object);
+  });
+
+  // 1. The platform's reach: every vertex's foot, down its own up to the lawn.
+  const world = new Vector3();
+  const up = new Vector3();
+  const isGround = (c: Collider): boolean => physics.infoOf(c)?.what === 'ground';
+  const footOf = (p: Vector3): { x: number; z: number } | null => {
+    up.set(p.x, p.y + GROUND_SPHERE_RADIUS, p.z).normalize();
+    const from = p.clone().addScaledVector(up, 40);
+    const hit = physics.world.castRay(
+      new R.Ray(from, { x: -up.x, y: -up.y, z: -up.z }),
+      200,
+      true,
+      R.QueryFilterFlags.EXCLUDE_SENSORS,
+      undefined,
+      undefined,
+      undefined,
+      isGround,
+    );
+    if (!hit) return null;
+    return { x: from.x - up.x * hit.timeOfImpact, z: from.z - up.z * hit.timeOfImpact };
+  };
+  let outermost = Infinity;
+  let outermostAt = '';
+  let footless = 0;
+  for (const mesh of drawn) {
+    if (PLATFORM_NODE.test(mesh.name)) continue;
+    const position = mesh.geometry.getAttribute('position');
+    for (let i = 0; i < position.count; i += 1) {
+      world.fromBufferAttribute(position, i).applyMatrix4(mesh.matrixWorld);
+      const foot = footOf(world);
+      if (!foot) {
+        footless += 1;
+        continue;
+      }
+      const inside = facts.boundary.distanceToEdge(foot.x, foot.z);
+      if (inside < outermost) {
+        outermost = inside;
+        outermostAt = `foot (${foot.x.toFixed(2)}, ${foot.z.toFixed(2)}) of ${mesh.name}`;
+      }
+    }
+  }
+  if (footless > 0) complaints.push(`${footless} vertices of the Rail Race station have no lawn under them to measure their foot on`);
+  if (outermost > PLATFORM_EDGE_GAP) {
+    complaints.push(`the Rail Race bridge comes down ${outermost.toFixed(2)} m short of the park's edge at the ${outermostAt} — it does not reach the wall`);
+  }
+  if (outermost < -PLATFORM_EDGE_OVERHANG) {
+    complaints.push(`the Rail Race tower or bridge reaches ${(-outermost).toFixed(2)} m past the park's edge at the ${outermostAt}`);
+  }
+
+  // 1b. The platform meets the track, in the station's own unwarped frame.
+  const platformDeck = station.getObjectByName('rail-race-station-platform');
+  if (!(platformDeck instanceof Mesh)) return [...complaints, "the Rail Race station has no 'rail-race-station-platform' to measure against the track"];
+  const authored = (p: Vector3): Vector3 => unwarpFromSphere(station.worldToLocal(p.clone()), new Vector3());
+  const deckBox = new Box3();
+  {
+    const position = platformDeck.geometry.getAttribute('position');
+    for (let i = 0; i < position.count; i += 1) deckBox.expandByPoint(authored(world.fromBufferAttribute(position, i).applyMatrix4(platformDeck.matrixWorld)));
+  }
+  const ring = facts.world.railRace.walkPastRoute;
+  // flat-ok: `deckBox` is in the station's authored frame (`authored` unwarps), where the deck is level; `warpToSphere` puts it back on the park
+  const farEnd = warpToSphere({ x: 0, y: deckBox.max.y, z: deckBox.min.z }, new Vector3()).applyMatrix4(station.matrixWorld);
+  // Along the ring to where its innermost lane crosses the station's middle line (x = 0 in its frame).
+  let laneAt = ring.stationOf(farEnd);
+  const laneX = (at: number): number => authored(ring.pointAt(0, at, new Vector3())).x;
+  {
+    let lo = laneAt - 4;
+    let hi = laneAt + 4;
+    if (Math.sign(laneX(lo)) === Math.sign(laneX(hi))) {
+      complaints.push(`the Rail Race's innermost track does not cross the station's middle line within 4 m of arc of the platform's end`);
+    } else {
+      for (let step = 0; step < 40; step += 1) {
+        const mid = (lo + hi) / 2;
+        if (Math.sign(laneX(mid)) === Math.sign(laneX(lo))) lo = mid;
+        else hi = mid;
+      }
+      laneAt = (lo + hi) / 2;
+    }
+  }
+  const lane = authored(ring.pointAt(0, laneAt, new Vector3()));
+  const cartSide = lane.z + (CART_WIDTH_AT_PARK_SCALE * ring.scale) / 2;
+  const trackGap = deckBox.min.z - cartSide;
+  // flat-ok: both unwarped into the station's authored frame (`authored`), where up is +y over its whole 17 m
+  const railOverDeck = lane.y - deckBox.max.y;
+  if (trackGap < 0 || trackGap > PLATFORM_TRACK_GAP) {
+    complaints.push(
+      `the Rail Race platform's end is ${trackGap.toFixed(2)} m from the side of a cart on the innermost track ` +
+        `(wanted 0 to ${PLATFORM_TRACK_GAP} m: right against the track, and out of the carts' way)`,
+    );
+  }
+  if (Math.abs(railOverDeck) > PLATFORM_TRACK_LEVEL) {
+    complaints.push(`the Rail Race's innermost rail stands ${railOverDeck.toFixed(2)} m over the platform's deck where they meet — not level with it`);
+  }
+
+  // 1c. The platform holds her: driven every way from its middle, walking and jumping.
+  // flat-ok: the station's authored frame (`authored` unwarps), where the deck is level
+  const deckTop = deckBox.max.y;
+  const escapes: string[] = [];
+  let pushed = 0;
+  withWalker(facts, 'invariants: her body on the Rail Race platform', ({ body }) => {
+    const middle = warpToSphere({ x: 0, y: deckTop + 0.05, z: (deckBox.min.z + deckBox.max.z) / 2 }, new Vector3()).applyMatrix4(station.matrixWorld);
+    const outward = authored(middle.clone());
+    const turnBack = new Vector3();
+    for (const jumping of [false, true]) {
+      for (let k = 0; k < PLATFORM_PUSHES; k += 1) {
+        const floor = body.floorBelow(middle.x, middle.y + 1, middle.z, 3);
+        if (!floor) continue;
+        body.place(floor.x, floor.y, floor.z);
+        pushed += 1;
+        // A direction in the station's own frame, turned into the world's.
+        const a = (k / PLATFORM_PUSHES) * Math.PI * 2;
+        const aim = warpToSphere({ x: outward.x + Math.sin(a), y: outward.y, z: outward.z + Math.cos(a) }, turnBack)
+          .applyMatrix4(station.matrixWorld)
+          .sub(middle);
+        aim.normalize();
+        for (let frame = 0; frame < 120; frame += 1) {
+          body.velocity.set(aim.x * PLAYER_MAX_SPEED, 0, aim.z * PLAYER_MAX_SPEED);
+          if (jumping && body.grounded) body.vUp = JUMP_SPEED;
+          body.move(1 / 60);
+        }
+        const feet = body.feet;
+        const at = authored(new Vector3(feet.x, feet.y, feet.z));
+        const onDeck = Math.abs(at.x) <= STATION_PLATFORM_WIDTH / 2 + 0.05 && at.z >= deckBox.min.z - 0.05 && at.y >= deckTop - 0.3;
+        const foot = footOf(new Vector3(feet.x, feet.y, feet.z));
+        const inside = foot ? facts.boundary.distanceToEdge(foot.x, foot.z) >= -PLAYER_RADIUS : false;
+        if (!onDeck && !inside) {
+          escapes.push(`${jumping ? 'jumping' : 'walking'} ${((a * 180) / Math.PI).toFixed(0)}°: (${at.x.toFixed(2)}, ${at.y.toFixed(2)}, ${at.z.toFixed(2)}) in its frame`);
+        }
+      }
+    }
+  });
+  if (pushed === 0) complaints.push(`her body found no floor on the Rail Race platform's middle to be pushed from`);
+  if (escapes.length > 0) {
+    complaints.push(`her body left the park off the Rail Race platform ${escapes.length} of ${pushed} ways: ${escapes.slice(0, 4).join('; ')}`);
+  }
+
+  // 2. Nothing else stands in it.
+  {
+    const ball = new R.Ball(0.2);
+    const still = { x: 0, y: 0, z: 0, w: 1 };
+    const flags = R.QueryFilterFlags.EXCLUDE_DYNAMIC | R.QueryFilterFlags.EXCLUDE_KINEMATIC | R.QueryFilterFlags.EXCLUDE_SENSORS;
+    const ours = new Set(['rail race station', 'ground', facts.parkEdgeSolid]);
+    const foreign = (c: Collider): boolean => !ours.has(physics.infoOf(c)?.what ?? '');
+    // The drawing's own frame, unwarped: its boxes are boxes there.
+    const local = new Vector3();
+    let back = Infinity;
+    eachStepVertex((stepAt) => {
+      if (stepAt.y < 0) back = Math.min(back, stepAt.z);
+    });
+    const tower = { min: new Vector3(Infinity, 0.4, Infinity), max: new Vector3(-Infinity, -Infinity, -Infinity) };
+    const deck = { min: new Vector3(Infinity, Infinity, Infinity), max: new Vector3(-Infinity, -Infinity, -Infinity) };
+    for (const mesh of drawn) {
+      const position = mesh.geometry.getAttribute('position');
+      for (let i = 0; i < position.count; i += 1) {
+        unwarpFromSphere(local.fromBufferAttribute(position, i), local);
+        if (local.z >= back) {
+          // flat-ok: the drawing's own unwarped frame, where its boxes are boxes
+          tower.min.set(Math.min(tower.min.x, local.x), tower.min.y, Math.min(tower.min.z, local.z));
+          tower.max.max(local);
+        } else if (local.y > 1.5) { // flat-ok: height in the drawing's own unwarped frame, where the lawn is y = 0
+          deck.min.min(local);
+          deck.max.max(local);
+        }
+      }
+    }
+    deck.min.y = deck.max.y - 1.8; // flat-ok: the drawing's own unwarped frame, the deck's top less a child's height
+    const intruders = new Map<string, string>();
+    const at = new Vector3();
+    for (const box of [tower, deck]) {
+      const min = box.min.clone().addScalar(0.25);
+      const max = box.max.clone().addScalar(-0.25);
+      for (let localX = min.x; localX <= max.x; localX += 0.5) {
+        for (let localY = min.y; localY <= max.y; localY += 0.5) {
+          for (let localZ = min.z; localZ <= max.z; localZ += 0.5) {
+            warpToSphere({ x: localX, y: localY, z: localZ }, at).applyMatrix4(station.matrixWorld);
+            const hit = physics.world.intersectionWithShape(at, still, ball, flags, undefined, undefined, undefined, foreign);
+            if (!hit) continue;
+            const what = physics.infoOf(hit)?.what ?? '?';
+            if (!intruders.has(what)) intruders.set(what, `(${at.x.toFixed(1)}, ${at.y.toFixed(1)}, ${at.z.toFixed(1)})`);
+          }
+        }
+      }
+    }
+    for (const [what, where] of intruders) complaints.push(`a ${what} stands inside the Rail Race station at ${where}`);
+  }
+
+  // 3. The foot of the stairs: the lawn in front of the first tread.
+  let front = -Infinity;
+  let sumX = 0;
+  let count = 0;
+  eachStepVertex((local) => {
+    front = Math.max(front, local.z);
+    if (Math.abs(local.y - RAIL_RACE_STATION_RISER) < 0.01) {
+      sumX += local.x;
+      count += 1;
+    }
+  });
+  if (count === 0) return [...complaints, `the Rail Race stairs have no first tread ${RAIL_RACE_STATION_RISER} m up to measure the foot from`];
+  const foot = warpToSphere({ x: sumX / count, y: 0, z: front + 0.8 }, new Vector3()).applyMatrix4(station.matrixWorld);
+  const footAt = `(${foot.x.toFixed(1)}, ${foot.z.toFixed(1)})`;
+  if (!facts.reachableFromEntrance(foot.x, foot.z)) {
+    complaints.push(`the foot of the Rail Race stairs at ${footAt} cannot be walked to from the park entrance`);
+  }
+  // 4. The path arrives there: the ride's node, on the line out from the first step.
+  const exit = facts.exits.find((node) => node.id === 'exit-railRace');
+  if (!exit) return [...complaints, "the built path graph has no 'exit-railRace' node — no path arrives at the Rail Race's stairs"];
+  const ahead = warpToSphere({ x: sumX / count, y: 0, z: front + 1.8 }, new Vector3()).applyMatrix4(station.matrixWorld);
+  const outLength = Math.hypot(ahead.x - foot.x, ahead.z - foot.z);
+  const outX = (ahead.x - foot.x) / outLength;
+  const outZ = (ahead.z - foot.z) / outLength;
+  const across = (exit.x - foot.x) * outZ - (exit.z - foot.z) * outX;
+  const along = (exit.x - foot.x) * outX + (exit.z - foot.z) * outZ;
+  const exitAt = `(${exit.x.toFixed(1)}, ${exit.z.toFixed(1)})`;
+  if (Math.abs(across) > PLAYER_RADIUS) {
+    complaints.push(`the path arrives at the Rail Race station at ${exitAt}, ${Math.abs(across).toFixed(2)} m to one side of the line out from the first step at ${footAt}`);
+  }
+  if (along < 0 || along > PATH_TO_STAIR_FOOT) {
+    complaints.push(`the path arrives at the Rail Race station at ${exitAt}, ${along.toFixed(2)} m along the line out from the foot of the stairs at ${footAt} — wanted 0 to ${PATH_TO_STAIR_FOOT} m in front of it`);
+  }
+  process.stderr.write(
+    `[rail race station] seed ${facts.seed}: foot of stairs ${footAt}, the path arrives ${along.toFixed(2)} m in front of it and ${across.toFixed(2)} m across; ` +
+      `bridge's outermost foot ${outermost.toFixed(2)} m inside the edge; platform's end ${trackGap.toFixed(2)} m from a cart on the innermost track, ` +
+      `its rail ${railOverDeck.toFixed(2)} m over the deck; her body held on it ${pushed - escapes.length} of ${pushed} ways\n`,
+  );
   return complaints;
 };
 
@@ -5012,7 +5338,7 @@ const railRaceStallDoormatIsUsable: Invariant = (facts) => {
  * **Every keyring on the keychain rack has a usable stand point — issues
  * #119/#225, extended for the rack-as-picker rework.**
  *
- * `railRaceStallDoormatIsUsable`'s twin, added for the reason that one's own
+ * Once `railRaceStallDoormatIsUsable`'s twin (that stall is gone), added for the reason that one's own
  * doc comment gives: standability is already covered for every entrance by
  * the generic {@link entrancesAreUsable}, but reachability from the park
  * entrance is not covered anywhere else in this file for any stall, and
@@ -5185,6 +5511,162 @@ const skyCruiserGoesRoundTheBigWheel: Invariant = (facts) => {
     );
   }
 
+  return complaints;
+};
+
+/**
+ * **The Sky Cruiser boards from its raised station, on the plot the layout
+ * kept for it** — Jim, 16 Dec 2026: *"the sky cruiser should look like an
+ * actual roller coaster start/end ... a raised platform with a staircase that
+ * goes back-and-forth to get up to it"*; and 17 Dec, with no booth: *"just
+ * walking up the steps and onto the platform should provide a 'ride it'
+ * option."* — then, with four cars: *"npcs or the player get the next car"*,
+ * stepping onto the deck being the whole of asking.
+ *
+ * Measured on what was built: the station the ride stood up (`Coaster.stationPose`),
+ * the plot the solved layout holds (`facts.plots`), the built track's height
+ * over the ground along the whole deck, and — through the physics world — the
+ * first tread she steps onto against the ground she steps up from, her walk to
+ * it from the end of the path, and the deck under the cars' door. The step's
+ * limit is the game's own (`BUILDING_STEP_UP`), and "level" is half a riser:
+ * any more and the cart's floor and the deck she steps off are a step apart.
+ */
+const skyCruiserBoardsFromItsStation: Invariant = (facts) => {
+  const coaster = facts.world.coaster;
+  const pose = coaster.stationPose;
+  if (!pose) return ['the Sky Cruiser has no station: the cart stops at a ride with nowhere to board it from'];
+  const complaints: string[] = [];
+  const plot = facts.plots.find((candidate) => candidate.id === CRUISER_STATION_PLOT_ID);
+  const middle = stationToWorld(pose, STATION_PLOT_CENTRE.x, STATION_PLOT_CENTRE.z, { x: 0, z: 0 });
+  if (!plot) {
+    complaints.push(`the park has no ${CRUISER_STATION_PLOT_ID} plot, so nothing kept the station's ground`);
+  } else {
+    // A station off its plot stands on ground nothing kept for it: everything
+    // it stands on (its extent round its middle) must be inside the plot's
+    // bounding circle — its slack, and the push out for a bend
+    // (`stationPoseAt`), are the only licensed differences.
+    const off = Math.hypot(middle.x - plot.x, middle.z - plot.z);
+    if (off > plot.boundingRadius - STATION_EXTENT_RADIUS) {
+      complaints.push(`the station stands ${off.toFixed(2)} m off its plot's middle at ${fmt([plot.x, plot.z])}`);
+    }
+  }
+  const route = coaster.route;
+  let worstLevel = 0;
+  for (let along = -STATION_PLATFORM_HALF_LENGTH; along <= STATION_PLATFORM_HALF_LENGTH + 1e-9; along += 0.25) {
+    worstLevel = Math.max(worstLevel, Math.abs(route.clearanceAt(route.wrap(pose.at + along)) - CRUISER_STATION_HEIGHT));
+  }
+  if (worstLevel > STATION_RISER / 2) {
+    complaints.push(`the track beside the station's deck is ${worstLevel.toFixed(2)} m off the deck's ${CRUISER_STATION_HEIGHT} m somewhere along it (more than half a riser)`);
+  }
+  // Her first step, off the ground just in front of the first tread onto the
+  // first tread she can stand on, both as the physics world has them — found
+  // where the station **draws** them (`firstStepOnto`, the one owner of the
+  // question the station's planner asks of the ramp before it is built).
+  const base = route.pointAt(pose.at, new Vector3()).y - CRUISER_STATION_HEIGHT;
+  const frame = new StationFrame(pose.x, base, pose.z);
+  const flat = { x: 0, z: 0 };
+  const drawnAt = (x: number, y: number, z: number): Vector3 => {
+    stationToWorld(pose, x, z, flat);
+    return frame.drawn({ x: flat.x, y, z: flat.z }, new Vector3());
+  };
+  const builtSurfaceBelow = (x: number, y: number, z: number, reach: number): number | null =>
+    facts.world.physics.groundBelow(x, y, z, reach)?.y ?? null;
+  // Both staircases: up the entry's, and down the exit's — whose last step is
+  // the same step, the other way.
+  const firstSteps: string[] = [];
+  for (const side of STATION_SIDES) {
+    const { toe, tread, step } = firstStepOnto(pose, frame, base, side, terrainHeight, builtSurfaceBelow);
+    if (tread === null || step === null) {
+      complaints.push(`nothing to stand on at the ${side} stairs' first treads, from ${fmt([toe.x, toe.z])}`);
+      firstSteps.push(`${side} none`);
+    } else {
+      firstSteps.push(`${side} ${step.toFixed(2)} m`);
+      if (step > BUILDING_STEP_UP) {
+        complaints.push(`her first step onto the station's ${side} stairs at ${fmt([tread.x, tread.z])} is ${step.toFixed(2)} m, over her ${BUILDING_STEP_UP} m step`);
+      }
+    }
+  }
+  // Her walks between the end of the path (the ride's `exit` node) and the
+  // foot of each staircase, on the ground, through the park as built: no solid
+  // on them, a child wide. The walks the station's planner chose
+  // (`stationWalks.ts`, kept with the pose); the solids are the finished
+  // park's, scenery planted after the ride included — what a station's planner
+  // cannot see and the walks' walkable claims (`Coaster.walkClaims`) and paving
+  // exist to keep off. Measured up to each foot: from there onto the riser is
+  // the stairs' own.
+  if (!pose.walks) complaints.push("the Sky Cruiser's station was decided before it had two staircases: no walk to them is decided or paved");
+  const walks = pose.walks ? [pose.walks.entry.slice(0, -1), pose.walks.exit.slice(1)] : [];
+  let walkSamples = 0;
+  const walkBlocked: string[] = [];
+  for (const walk of walks) for (let i = 1; i < walk.length; i += 1) {
+    const [ax, az] = walk[i - 1]!;
+    const [bx, bz] = walk[i]!;
+    const a = { x: ax, z: az };
+    const b = { x: bx, z: bz };
+    const samples = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 0.1));
+    const foot = walk === walks[0] ? walk[walk.length - 1]! : walk[0]!;
+    for (let k = 0; k <= samples; k += 1) {
+      const x = a.x + ((b.x - a.x) * k) / samples;
+      const z = a.z + ((b.z - a.z) * k) / samples;
+      // Within her radius of the foot she is stepping onto (or off) the stairs: the station's own.
+      if (Math.hypot(foot[0] - x, foot[1] - z) < PLAYER_RADIUS) continue;
+      walkSamples += 1;
+      const blockers = facts.world.physics.groundBlockers(x, z, PLAYER_RADIUS, KID_HEIGHT);
+      if ((!blockers || blockers.length > 0) && walkBlocked.length < 3) {
+        const names = blockers ? blockers.map((c) => facts.world.physics.infoOf(c)?.what ?? 'an unnamed solid') : ['no ground'];
+        walkBlocked.push(`${fmt([x, z])} (${names.join(', ')})`);
+      }
+    }
+  }
+  if (walkBlocked.length > 0) {
+    complaints.push(`a walk between the end of the Sky Cruiser's path and its stairs is blocked at ${walkBlocked.join('; ')}`);
+  }
+  // Paved right up to each staircase's first riser (Jim, 17 Dec 2026: "the sky
+  // ride also needs a path right up to its entrance and exit"): the drawn
+  // ribbon of its approach ends at the riser as the station draws it, square to
+  // it and as wide as the flight, so no lawn shows between path and step.
+  const pavedTo: string[] = [];
+  for (const side of STATION_SIDES) {
+    const name = `approach-${coaster.name}-${side}`;
+    const edge = facts.pathEdges.find((candidate) => candidate.name === name);
+    const riser = drawnAt(STATION_WAY_UP[1]!.x * SIDE_SIGN[side], base, FLIGHTS_Z0);
+    if (!edge) {
+      complaints.push(`no paved approach '${name}' to the station's ${side} stairs`);
+      pavedTo.push(`${side} none`);
+      continue;
+    }
+    const end = side === 'entry' ? edge.points[edge.points.length - 1] : edge.points[0];
+    const gap = end ? Math.hypot(end[0] - riser.x, end[1] - riser.z) : Infinity;
+    pavedTo.push(`${side} ${gap.toFixed(2)} m off the riser, ${(2 * edge.halfWidth).toFixed(1)} m wide`);
+    if (gap > 0.1) complaints.push(`the ${side} stairs' paving ends ${gap.toFixed(2)} m from their first riser at ${fmt([riser.x, riser.z])}`);
+    if (2 * edge.halfWidth < STATION_FLIGHT_WIDTH - 1e-6) {
+      complaints.push(`the ${side} stairs' paving is ${(2 * edge.halfWidth).toFixed(2)} m wide, narrower than their ${STATION_FLIGHT_WIDTH} m flight`);
+    }
+  }
+  // The cars' door (`Coaster.doorSpot`), with the deck under it as the physics
+  // world has it — where she is put down off every ride, and where the
+  // `/sky-cruiser` link stands her to wait for the next car.
+  const door = coaster.doorSpot();
+  let deckUnderDoor: number | null = null;
+  if (!door) {
+    complaints.push('the Sky Cruiser has a station but no door on its deck');
+  } else {
+    const deck = facts.world.physics.groundBelow(door.x, door.y + 0.5, door.z, 1)?.y ?? null;
+    deckUnderDoor = deck === null ? null : deck - door.y;
+    if (deckUnderDoor === null || Math.abs(deckUnderDoor) > 0.05) {
+      complaints.push(
+        `the Sky Cruiser's door at ${fmt([door.x, door.z])} is not on its deck: ` +
+          `${deckUnderDoor === null ? 'nothing under it' : `the floor under it is ${deckUnderDoor.toFixed(2)} m from the deck's top`}`,
+      );
+    }
+  }
+  process.stderr.write(
+    `  skyCruiserBoardsFromItsStation: seed ${facts.seed}, station ${fmt([middle.x, middle.z])}, ` +
+      `deck level within ${worstLevel.toFixed(3)} m, first steps ${firstSteps.join(', ')}, ` +
+      `walks ${walks.map((walk) => `${walk.length - 1} leg(s)`).join(' + ') || 'none'}, ${walkSamples} samples, ${walkBlocked.length === 0 ? 'clear' : 'BLOCKED'}, ` +
+      `paved ${pavedTo.join('; ')}, ` +
+      `door ${deckUnderDoor === null ? 'not on the deck' : `${deckUnderDoor.toFixed(3)} m off the deck`}\n`,
+  );
   return complaints;
 };
 
@@ -14094,6 +14576,368 @@ const everyScatteredFeaturePlacesSomething: Invariant = (facts) => {
 };
 
 /**
+ * Every drawn vertex under `root`, in the world, instances included — an
+ * `InstancedMesh`'s copies each through their own instance matrix, the trap
+ * the castle clearance fell into when a vertex walk replaced `Box3`. Skips
+ * everything under `skip` (the ferris wheel's turning wheel, say).
+ */
+function eachDrawnVertex(root: Object3D, skip: Object3D | null, visit: (vertex: Vector3) => void): void {
+  const vertex = new Vector3();
+  const instance = new Matrix4();
+  root.traverse((object) => {
+    if (!(object instanceof Mesh)) return;
+    for (let up: Object3D | null = object; up; up = up.parent) if (up === skip) return;
+    const position = object.geometry.getAttribute('position');
+    const copies = object instanceof InstancedMesh ? object.count : 1;
+    for (let c = 0; c < copies; c += 1) {
+      if (object instanceof InstancedMesh) object.getMatrixAt(c, instance);
+      for (let v = 0; v < position.count; v += 1) {
+        vertex.fromBufferAttribute(position, v);
+        if (object instanceof InstancedMesh) vertex.applyMatrix4(instance);
+        visit(vertex.applyMatrix4(object.matrixWorld));
+      }
+    }
+  });
+}
+
+/** How near the kiosk's floor must come to the wheel's deck to be built onto it, in plan. */
+const KIOSK_MEETS_DECK = 0.15;
+/**
+ * How far the wheel may reach into the kiosk and still be "running into it":
+ * the knee brace on its side is drawn 4 cm into its back wall and the railing
+ * 2 cm into its back corner post (`wheelPlan.ts`), each with a 2 cm outline
+ * round it. A thin part (a post is 17 cm across) is shrunk by a quarter of its
+ * thickness instead.
+ */
+const KIOSK_BUILT_THROUGH = 0.07;
+/** Spacing of the lines laid across each face of the kiosk to find anything piercing it. */
+const KIOSK_FACE_STEP = 0.05;
+
+/**
+ * **The Space Ferris Wheel's ticket kiosk is built into the wheel: onto its
+ * deck, through nothing else of it, and not in the way up to it.**
+ *
+ * Jim, 16 Dec 2026: *"the entrance booth for the space ferris wheel should be
+ * right up next to it, not a few meters away"*; 17 Dec: *"build the booth into
+ * the model of the ferris wheel, looks like an afterthought now"*.
+ * `wheelPlan.ts` puts the kiosk on the corner of the boarding deck, at its
+ * mouth. This measures the park that was built, off the drawn wheel and the
+ * drawn kiosk, in the kiosk's own frame:
+ *
+ * 1. **It stands on the deck.** The deck as drawn (`ferris-deck`) comes within
+ *    {@link KIOSK_MEETS_DECK} of the kiosk's floor in plan. Further is a hut
+ *    stood beside the ride — the afterthought.
+ * 2. **Nothing else of the standing wheel is built through it.** Lines are
+ *    laid {@link KIOSK_FACE_STEP} apart across every face of every part of the
+ *    kiosk (plinth, walls, posts, ledge, eave, roof — each as its own box, shrunk
+ *    by {@link KIOSK_BUILT_THROUGH}, or a quarter of a thin part's thickness),
+ *    and none may meet the wheel: its legs,
+ *    braces, railings, feet, axle. Lines, not vertices — a leg is a cylinder
+ *    with vertices only at its two ends, and would pass straight through a
+ *    vertex test. Not the deck, which is its floor; not the turning wheel,
+ *    whose cars come down between the railings, inside them.
+ * 3. **The way up to the deck stays open.** The straight walk from the plot's
+ *    doormat to the deck's mouth keeps a {@link PLAYER_RADIUS} body clear of
+ *    the kiosk's body all the way.
+ * 4. **The path runs right up to it.** Jim, 17 Dec 2026: *"the path needs to
+ *    go right up to it, not stop a few meters before"*. On the drawn paving,
+ *    a line {@link FERRIS_PAVING_LINE} in front of the deck's mouth (which the
+ *    kiosk's ledge is flush with) is paved the whole width of the kiosk's
+ *    window and at least {@link FERRIS_MOUTH_PAVED} of the mouth between its
+ *    railings, and the kiosk's serving spot stands on paving.
+ *
+ * The deck gap, the lines cast, the walk's clearance and the paved widths go
+ * to stderr on every seed.
+ */
+/** How far in front of the deck's mouth the paving is looked for: one raster cell. */
+const FERRIS_PAVING_LINE = PAVING_CELL;
+/** How much of the deck's mouth, between its railings, the paving must meet. */
+const FERRIS_MOUTH_PAVED = 2;
+const theFerrisKioskIsBuiltIntoTheWheel: Invariant = (facts) => {
+  const wrong: string[] = [];
+  const kiosk = facts.stalls.find((stall) => stall.id === 'spaceFerrisWheel');
+  let root: Object3D = facts.world.anchorPlots.group;
+  while (root.parent) root = root.parent;
+  const wheel = root.getObjectByName('prop.ferrisWheel');
+  const anchor = wheel?.parent?.userData.anchor as { readonly entrance: readonly [number, number] } | undefined;
+  const drawn = kiosk?.group.getObjectByName('prop.ferrisKiosk');
+  const deck = wheel?.getObjectByName('ferris-deck');
+  if (!kiosk || !wheel || !anchor || !drawn || !deck) {
+    return [
+      `seed ${facts.seed}: ${!kiosk ? 'no ferris kiosk' : !wheel ? "no 'prop.ferrisWheel'" : !anchor ? "no anchor on the wheel's plot" : !drawn ? "no 'prop.ferrisKiosk' in the kiosk" : "no 'ferris-deck' on the wheel"} ` +
+        'in the built park, so nothing here was measured',
+    ];
+  }
+  root.updateMatrixWorld(true);
+  const local = new Vector3();
+
+  /** Each part of the kiosk as a box in its own frame, measured off its vertices. */
+  const parts = new Map<string, { min: Vector3; max: Vector3 }>();
+  for (const name of ['ferris_kiosk_plinth', 'ferris_kiosk_walls', 'ferris_kiosk_posts', 'ferris_kiosk_ledge', 'ferris_kiosk_eave', 'ferris_kiosk_roof']) {
+    const mesh = drawn.getObjectByName(name);
+    if (!mesh) {
+      wrong.push(`seed ${facts.seed}: the ferris kiosk has no '${name}', so it was not measured`);
+      continue;
+    }
+    // The four corner posts are one mesh. As one box, the air between them
+    // would count as kiosk too, and the knee brace running 4 cm into the back
+    // wall crosses that box's back face 1.5 cm out from the wall. So each post
+    // is a box of its own, by the corner it stands at.
+    const split = name === 'ferris_kiosk_posts';
+    eachDrawnVertex(mesh, null, (vertex) => {
+      drawn.worldToLocal(local.copy(vertex));
+      const key = split ? `${name} ${local.x < 0 ? '-x' : '+x'}${local.z < 0 ? '-z' : '+z'}` : name;
+      let box = parts.get(key);
+      if (!box) parts.set(key, (box = { min: new Vector3(Infinity, Infinity, Infinity), max: new Vector3(-Infinity, -Infinity, -Infinity) }));
+      box.min.min(local);
+      box.max.max(local);
+    });
+  }
+  const floor = parts.get('ferris_kiosk_plinth');
+  if (!floor) return wrong;
+
+  // --- 1. the deck, in plan, against the kiosk's floor --------------------
+  let deckGap = Infinity;
+  eachDrawnVertex(deck, null, (vertex) => {
+    drawn.worldToLocal(local.copy(vertex));
+    const dx = Math.max(floor.min.x - local.x, 0, local.x - floor.max.x);
+    const dz = Math.max(floor.min.z - local.z, 0, local.z - floor.max.z);
+    deckGap = Math.min(deckGap, Math.hypot(dx, dz));
+  });
+  if (!(deckGap <= KIOSK_MEETS_DECK)) {
+    wrong.push(
+      `seed ${facts.seed}: the ferris kiosk at (${kiosk.drawnX.toFixed(2)}, ${kiosk.drawnZ.toFixed(2)}) stands ` +
+        `${deckGap.toFixed(2)} m from the wheel's deck — more than ${KIOSK_MEETS_DECK} m, so it is beside the ride, not built onto it`,
+    );
+  }
+
+  // --- 2. nothing of the standing wheel through any part of it --------------
+  const turning = wheel.getObjectByName('wheel');
+  const targets: Object3D[] = [];
+  wheel.traverse((object) => {
+    if (!(object instanceof Mesh)) return;
+    for (let up: Object3D | null = object; up; up = up.parent) if (up === deck || up === turning) return;
+    targets.push(object);
+  });
+  const ray = new Raycaster();
+  const from = new Vector3();
+  const to = new Vector3();
+  let lines = 0;
+  const pierced: string[] = [];
+  for (const [name, box] of parts) {
+    // Shrunk by the allowance, but never by more than a quarter of a thin
+    // part's own thickness — the eave is 14 cm deep, and a shrink that
+    // collapsed it would leave it unmeasured.
+    const lo = box.min.clone();
+    const hi = box.max.clone();
+    for (const axis of ['x', 'y', 'z'] as const) {
+      const inset = Math.min(KIOSK_BUILT_THROUGH, (box.max[axis] - box.min[axis]) / 4);
+      lo[axis] += inset;
+      hi[axis] -= inset;
+    }
+    // Lines along each axis, across both faces that run along it.
+    for (const along of ['x', 'y', 'z'] as const) {
+      const [a, b] = (['x', 'y', 'z'] as const).filter((axis) => axis !== along) as ['x' | 'y' | 'z', 'x' | 'y' | 'z'];
+      for (const [across, fixed] of [[a, b], [b, a]] as const) {
+        for (const side of [lo[fixed], hi[fixed]]) {
+          const count = Math.max(1, Math.ceil((hi[across] - lo[across]) / KIOSK_FACE_STEP));
+          for (let k = 0; k <= count; k += 1) {
+            const at = lo[across] + ((hi[across] - lo[across]) * k) / count;
+            from.set(0, 0, 0);
+            from[along] = lo[along];
+            from[across] = at;
+            from[fixed] = side;
+            to.copy(from);
+            to[along] = hi[along];
+            drawn.localToWorld(from);
+            drawn.localToWorld(to);
+            const length = from.distanceTo(to);
+            ray.set(from, to.sub(from).normalize());
+            ray.far = length;
+            lines += 1;
+            const hit = ray.intersectObjects(targets, false)[0];
+            if (hit && pierced.length < 4) {
+              const what = hit.object.name || (hit.object as Mesh).geometry.type;
+              const inKiosk = drawn.worldToLocal(hit.point.clone());
+              pierced.push(
+                `'${what}' through its ${name.replace('ferris_kiosk_', '')}, at (${inKiosk.x.toFixed(2)}, ${inKiosk.y.toFixed(2)}, ${inKiosk.z.toFixed(2)}) in the kiosk's own frame`,
+              );
+            }
+          }
+        }
+      }
+    }
+  }
+  if (lines === 0) wrong.push(`seed ${facts.seed}: no line was laid across the ferris kiosk — clause 2 measured nothing`);
+  if (pierced.length > 0) {
+    wrong.push(`seed ${facts.seed}: the ferris wheel is built through its kiosk — ${pierced.join('; ')}`);
+  }
+
+  // --- 3. the doormat to the deck's mouth -----------------------------------
+  const quad = kiosk.footprint;
+  const wall = kiosk.box.wallHalfThickness;
+  /** Plan distance from (x, z) to the kiosk's body, walls included — negative inside. */
+  const toBody = (x: number, z: number): number => {
+    let best = Infinity;
+    let inside = true;
+    for (let i = 0; i < quad.length; i += 1) {
+      const [ax, az] = quad[i]!;
+      const [bx, bz] = quad[(i + 1) % quad.length]!;
+      const dx = bx - ax;
+      const dz = bz - az;
+      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+      best = Math.min(best, Math.hypot(x - (ax + t * dx), z - (az + t * dz)));
+      const towardsCentre = Math.sign(dx * (kiosk.drawnZ - az) - dz * (kiosk.drawnX - ax)) || 1;
+      if ((dx * (z - az) - dz * (x - ax)) * towardsCentre <= 0) inside = false;
+    }
+    return (inside ? -best : best) - wall;
+  };
+  const mouth = unplaceFromSphere(wheel.localToWorld(new Vector3(FERRIS_DECK_MOUTH_X, 0, 0)));
+  const [doorX, doorZ] = anchor.entrance;
+  const span = Math.hypot(mouth.x - doorX, mouth.z - doorZ);
+  const steps = Math.max(1, Math.ceil(span / (PLAYER_RADIUS / 2)));
+  let tightest = Infinity;
+  for (let i = 0; i <= steps; i += 1) {
+    const t = i / steps;
+    tightest = Math.min(tightest, toBody(doorX + (mouth.x - doorX) * t, doorZ + (mouth.z - doorZ) * t));
+  }
+  if (tightest < PLAYER_RADIUS) {
+    wrong.push(
+      `seed ${facts.seed}: the walk from the wheel's doormat to its deck passes ${tightest.toFixed(2)} m from the ` +
+        `ferris kiosk — less than her ${PLAYER_RADIUS} m radius, so the kiosk stands in the way up to the ride`,
+    );
+  }
+
+  // --- 4. the paving, right up to the deck and the kiosk --------------------
+  let pavedNote = 'paving not measured';
+  const layers = drawnPathLayers(facts);
+  if (typeof layers === 'string') {
+    wrong.push(`seed ${facts.seed}: ${layers}`);
+  } else {
+    const raster = rasterisePaving(layers, PAVING_CELL);
+    const pavedAt = (lx: number, lz: number): boolean => {
+      const at = unplaceFromSphere(wheel.localToWorld(new Vector3(lx, 0, lz)));
+      return isPaved(raster, cellOf(raster, at.x, at.z));
+    };
+    const kioskInWheel = wheel.worldToLocal(drawn.getWorldPosition(new Vector3()));
+    const lineX = FERRIS_DECK_MOUTH_X - FERRIS_PAVING_LINE;
+    const step = 0.05;
+    let windowPaved = 0;
+    let windowSampled = 0;
+    for (let lz = kioskInWheel.z - FERRIS_KIOSK_WINDOW_WIDTH / 2; lz <= kioskInWheel.z + FERRIS_KIOSK_WINDOW_WIDTH / 2 + 1e-9; lz += step) {
+      windowSampled += 1;
+      if (pavedAt(lineX, lz)) windowPaved += 1;
+    }
+    let mouthPaved = 0;
+    for (let lz = -FERRIS_DECK_RAIL_Z; lz < FERRIS_DECK_RAIL_Z - 1e-9; lz += step) if (pavedAt(lineX, lz + step / 2)) mouthPaved += step;
+    const servedOnPaving = isPaved(raster, cellOf(raster, kiosk.standX, kiosk.standZ));
+    /** The paved stretches across the line, in the wheel's own z — what the numbers above were read off. */
+    const pavedRuns = (x: number): string => {
+      const runs: string[] = [];
+      let from: number | null = null;
+      for (let lz = -4; lz <= 4 + 1e-9; lz += step) {
+        const paved = pavedAt(x, lz);
+        if (paved && from === null) from = lz;
+        if ((!paved || lz + step > 4 + 1e-9) && from !== null) {
+          runs.push(`${from.toFixed(2)}..${(paved ? lz : lz - step).toFixed(2)}`);
+          from = null;
+        }
+      }
+      return runs.join(', ') || 'none';
+    };
+    if (windowPaved < windowSampled) {
+      wrong.push(
+        `seed ${facts.seed}: only ${windowPaved} of ${windowSampled} points across the ferris kiosk's window, ` +
+          `${FERRIS_PAVING_LINE} m out from it, are paved — the path stops short of the kiosk`,
+      );
+    }
+    if (mouthPaved < FERRIS_MOUTH_PAVED) {
+      wrong.push(
+        `seed ${facts.seed}: the paving meets ${mouthPaved.toFixed(2)} m of the ferris deck's ${(2 * FERRIS_DECK_RAIL_Z).toFixed(1)} m mouth, ` +
+          `${FERRIS_PAVING_LINE} m out from it — less than ${FERRIS_MOUTH_PAVED} m, so the path stops short of the ride`,
+      );
+    }
+    if (!servedOnPaving) {
+      wrong.push(`seed ${facts.seed}: the ferris kiosk's serving spot (${kiosk.standX.toFixed(2)}, ${kiosk.standZ.toFixed(2)}) is not on the paving`);
+    }
+    pavedNote =
+      `paving ${FERRIS_PAVING_LINE} m out meets ${windowPaved}/${windowSampled} of the window, ` +
+      `${mouthPaved.toFixed(2)} m of the ${(2 * FERRIS_DECK_RAIL_Z).toFixed(1)} m mouth (paved across z ${pavedRuns(lineX)}, ` +
+      `kiosk at z ${kioskInWheel.z.toFixed(2)}; 1 m further out ${pavedRuns(lineX - 1)}); serving spot ${servedOnPaving ? 'on' : 'OFF'} the paving`;
+  }
+
+  process.stderr.write(
+    `theFerrisKioskIsBuiltIntoTheWheel: seed ${facts.seed} kiosk at (${kiosk.drawnX.toFixed(2)}, ${kiosk.drawnZ.toFixed(2)}), ` +
+      `served at (${kiosk.standX.toFixed(2)}, ${kiosk.standZ.toFixed(2)}); floor ${deckGap.toFixed(2)} m from the deck; ` +
+      `${lines} lines across ${parts.size} parts against ${targets.length} wheel meshes, ${pierced.length} pierced; ` +
+      `doormat-to-deck walk ${tightest.toFixed(2)} m clear of it; ${pavedNote}\n`,
+  );
+  return wrong;
+};
+
+/**
+ * **Every booth fits the plot the layout made room for.** Measured on the
+ * built park: each booth's drawing (its solid meshes, outlines aside), in the
+ * booth's own frame so the planet's lean cannot stretch it, reaches no further
+ * from its middle than the `boundingRadius` of the plot the layout placed it
+ * on (`stall.<id>`).
+ *
+ * The rule the Spooky House's rebuild (Jim, 16 Dec 2026: *"model in blender
+ * please"*) has to answer to: it became a 7 × 6 m house reaching 5.2 m from
+ * its middle, where the booth it replaced had a 3.4 m plot. The park makes
+ * room by solving the layout with the house's own plot, and backtracking
+ * where that refuses — never by drawing a house over a stall's plot, which a
+ * park solved before the change, or a booth drawn larger than its manifest
+ * entry, would be. The ferris kiosk has no plot of its own (it is placed by
+ * relation to the wheel), so it is named as unmeasured on every run.
+ */
+const boothsFitTheirPlots: Invariant = (facts) => {
+  const wrong: string[] = [];
+  const unplotted: string[] = [];
+  let worst = { id: '', reach: 0, plot: 0 };
+  const toLocal = new Matrix4();
+  const point = new Vector3();
+  for (const stall of facts.stalls) {
+    const plot = facts.plots.find((candidate) => candidate.id === `stall.${stall.id}`);
+    if (!plot) {
+      unplotted.push(stall.id);
+      continue;
+    }
+    stall.group.updateMatrixWorld(true);
+    const groupInverse = new Matrix4().copy(stall.group.matrixWorld).invert();
+    let reach = 0;
+    stall.group.traverse((object) => {
+      if (!(object instanceof Mesh) || !object.castShadow || isOutlineMesh(object)) return;
+      const position = object.geometry.getAttribute('position');
+      if (!position) return;
+      toLocal.multiplyMatrices(groupInverse, object.matrixWorld);
+      for (let i = 0; i < position.count; i += 1) {
+        point.fromBufferAttribute(position, i).applyMatrix4(toLocal);
+        reach = Math.max(reach, Math.hypot(point.x, point.z));
+      }
+    });
+    if (reach === 0) {
+      wrong.push(`seed ${facts.seed}: the '${stall.id}' booth has no solid drawn mesh to measure — nothing was measured`);
+      continue;
+    }
+    if (reach / plot.boundingRadius > worst.reach / (worst.plot || 1)) worst = { id: stall.id, reach, plot: plot.boundingRadius };
+    if (reach > plot.boundingRadius + 1e-3) {
+      wrong.push(
+        `seed ${facts.seed}: the '${stall.id}' booth is drawn reaching ${reach.toFixed(3)} m from its middle, ` +
+          `and the layout made room for ${plot.boundingRadius.toFixed(3)} m (plot '${plot.id}') — it stands over ` +
+          'ground the park gave to something else',
+      );
+    }
+  }
+  process.stderr.write(
+    `  boothsFitTheirPlots seed ${facts.seed}: ${facts.stalls.length - unplotted.length} booths measured against ` +
+      `their plots; closest fit '${worst.id}' ${worst.reach.toFixed(3)} of ${worst.plot.toFixed(3)} m; ` +
+      `no plot of their own, so unmeasured: ${unplotted.join(', ') || 'none'}\n`,
+  );
+  return wrong;
+};
+
+/**
  * **Every stall is drawn, claimed and solid in the same place, and its counter
  * is still usable there.**
  *
@@ -15030,6 +15874,8 @@ const INVARIANTS: readonly (readonly [string, Invariant])[] = [
     'every stall is drawn, claimed and solid in the same place, and its counter still works',
     stallsAreDrawnClaimedAndSolidTogether,
   ],
+  ['the ferris kiosk is built onto the wheel\'s deck, through nothing else of it, with the path right up to both', theFerrisKioskIsBuiltIntoTheWheel],
+  ['every booth fits the plot the layout made room for', boothsFitTheirPlots],
   ['every castle corner turret is solid', castleTurretsAreSolid],
   ['every castle tower stands on its own up and meets the ground', castleTowersMeetTheGround],
   ["every thing big enough for Jim's 13 cm rule is warped, with edges short enough to bend", bigThingsAreWarpedOntoThePlanet],
@@ -15111,7 +15957,8 @@ const INVARIANTS: readonly (readonly [string, Invariant])[] = [
     'every Rail Race post is solid all the way up a child',
     everyPostIsSolidAllTheWayUpAChild,
   ],
-  ["the rail-race stall's doormat is standable and reachable", railRaceStallDoormatIsUsable],
+  ["the Rail Race prompt is on its platform, out of reach of the lawn, and a race sets her back down there", railRacePromptIsOnThePlatform],
+  ["the path arrives at the foot of the Rail Race station's stairs, and its platform runs from the wall to the track and holds her", railRaceStationStairsMeetThePath],
   ['every doormat in the park can be walked to from the gate', everyDoormatIsReachableFromTheGate],
   ['the drawn paving runs from the gate all the way to every door', drawnPavingReachesEveryDoor],
   ['no drawn paving lies under a building, a booth or the boundary wall', noDrawnPavingUnderASolid],
@@ -15125,6 +15972,7 @@ const INVARIANTS: readonly (readonly [string, Invariant])[] = [
   ["every keychain keyring's stand point is standable and reachable", keychainStallStandIsUsable],
   ['the Sky Cruiser flies clear of the whole park', skyCruiserFliesClearOfThePark],
   ['the Sky Cruiser goes round the big wheel', skyCruiserGoesRoundTheBigWheel],
+  ['the Sky Cruiser boards from its station', skyCruiserBoardsFromItsStation],
   ['the Sky Cruiser built track turns as gently as it promises', skyCruiserTurnsGently],
   [
     'the ginormous slide goes downhill all the way, lands in the ball pit, ' +

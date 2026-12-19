@@ -541,21 +541,36 @@ export function curvePoints(
   return out;
 }
 
-export function routeCurve(route: RouteDefinition): CatmullRomCurve3 {
+/**
+ * **The curve a route draws, or `null` where it draws nothing**: its control
+ * points collapse onto one once drawn (`drawnPolyline` drops a point closer
+ * than `COINCIDENT` to the last, before and after easing). This is for a screen
+ * asked of a *candidate* route, which draws no paving and so lies on nothing.
+ * {@link routeCurve} is the same curve for a route that is laid, and throws
+ * on the same input.
+ */
+export function drawnCurveOf(route: RouteDefinition): CatmullRomCurve3 | null {
   const points = route.closed ? route.points : drawnPolyline(route.points, route.squareCorners ?? []);
+  if (points.length < 2) return null;
+  const vectors = points.map(([x, z]) => new Vector3(x, 0, z));
+  return new CatmullRomCurve3(vectors, route.closed, 'catmullrom', 0.4);
+}
+
+export function routeCurve(route: RouteDefinition): CatmullRomCurve3 {
+  const curve = drawnCurveOf(route);
   // A curve through one point has no length, and three's Catmull-Rom answers
   // that with `Cannot read properties of undefined (reading 'x')` from deep in
   // `getLength` — which reads as a park that failed rather than the bug it is.
   // A RangeError says what happened and where, and `park-attempt` reports it
-  // as broken, never as a reason to start the park again.
-  if (points.length < 2) {
+  // as broken, never as a reason to start the park again. A screen asking of a
+  // candidate that may collapse asks {@link drawnCurveOf} instead.
+  if (!curve) {
     throw new RangeError(
-      `paths.ts routeCurve: route '${route.name}' draws ${points.length} point(s) from ${route.points.length} ` +
+      `paths.ts routeCurve: route '${route.name}' draws fewer than two points from ${route.points.length} ` +
         `control point(s) — a path needs two`,
     );
   }
-  const vectors = points.map(([x, z]) => new Vector3(x, 0, z));
-  return new CatmullRomCurve3(vectors, route.closed, 'catmullrom', 0.4);
+  return curve;
 }
 
 /**

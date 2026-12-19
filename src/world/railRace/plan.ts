@@ -60,14 +60,16 @@ export interface PlannedRailRace {
    * answer from either and does not need to know there are two.
    */
   readonly route: RailRaceRoute;
-  readonly stationStallId: string;
-  /** Where a rider is put down afterwards (GAME_DESIGN.md's EXIT rule). */
+  /**
+   * The ride's node in the walk network (GAME_DESIGN.md's EXIT rule): the lawn
+   * in front of the station's first flight (`station.ts`'s
+   * `railRaceStationArrival`). There is no booth (Jim, 17 Dec 2026): she
+   * walks here, climbs to the platform for the ride prompt, is set back down
+   * on the platform after a race, and walks down to here again.
+   */
   readonly exitX: number;
   readonly exitZ: number;
 }
-
-/** The booth that boards the ride. The id is a save key; it does not move. */
-export const RAIL_RACE_STATION_STALL_ID = 'stall.railRacer';
 
 /**
  * **The Rail Race as its plan decided it** — the arch station (`archChoice`,
@@ -94,7 +96,6 @@ export function railRacePlanFrom(exitX: number, exitZ: number, arch: ArchStation
     walkPastRing,
     raceRing,
     route: raceRing,
-    stationStallId: RAIL_RACE_STATION_STALL_ID,
     exitX,
     exitZ,
   };

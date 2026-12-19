@@ -738,7 +738,7 @@ export function* railRouteSearch(brief: RouteBrief): Generator<number, SolvedRai
     // --- the search ------------------------------------------------------
     let alive = true;
     let solved = false;
-    const stepLimit = STEPS_PER_START;
+    const stepLimit = brief.budgets.stepsPerStart ?? STEPS_PER_START;
     let steps = 0;
 
     while (alive) {

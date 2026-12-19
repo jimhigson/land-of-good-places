@@ -63,6 +63,7 @@
 import { chromium, webkit, type Browser, type Page } from 'playwright-core';
 import { launchServedBrowser } from './lib/devServerSocket.mts';
 import { CANONICAL_PARK_SEED } from '../src/world/parkSeedPool.ts';
+import { PLAYER_MAX_SPEED } from '../src/core/constants.ts';
 
 const BASE = (process.env.CHECK_NO_MIDWALK_LINKS_URL ?? 'http://127.0.0.1:5173').replace(/\/$/, '');
 const SEED = Number(process.env.CHECK_NO_MIDWALK_LINKS_SEED ?? CANONICAL_PARK_SEED);
@@ -74,6 +75,14 @@ const BOOT_TIMEOUT_MS = 300_000;
 const STEP_MS = Number(process.env.STEP_MS ?? 600);
 /** Grid spacing over the park, metres: with every interactable, a stop within ~15 m of anywhere she can stand. */
 const GRID_M = 30;
+/**
+ * How near a booth's walk-in door no stop may be, metres: the step from a stop,
+ * flat out, and a metre for the put-down that moves her off a stop she cannot
+ * stand on. A booth with a door (the Spooky House, #930) opens its game when
+ * she walks through it, and that game is warmed behind its own curtain —
+ * a curtain, not a mid-walk link, the same as a room's iris.
+ */
+const DOOR_CLEAR_M = PLAYER_MAX_SPEED * (STEP_MS / 1000) + 1;
 /** Clock positions (0 = midnight): a morning, a night, and the edges dusk and dawn are run across. */
 const DAY_CLOCK = 0.42;
 const NIGHT_CLOCK = 0.92;
@@ -257,14 +266,27 @@ function startRecording(): number {
 }
 
 /** In the page: where to stand — every interactable, behind the statue, and a grid over the park. */
-function stops(gridM: number): [number, number][] {
+function stops([gridM, doorClear]: readonly [number, number]): [number, number][] {
   const g = (window as unknown as { game: any }).game;
   const out: [number, number][] = [];
+  // A booth's walk-in door (`MiniGameStalls.doorBands`, the same bands its
+  // walk-through trigger reads): `tapSpacing.ts`'s `distanceToBand`, here
+  // because this runs in the page.
+  const doors: { centreX: number; centreZ: number; halfAlong: number; halfAcross: number; yaw: number }[] = g.world.stalls.doorBands();
+  const nearADoor = (x: number, z: number): boolean =>
+    doors.some((band) => {
+      const dx = x - band.centreX;
+      const dz = z - band.centreZ;
+      const along = dx * Math.sin(band.yaw) + dz * Math.cos(band.yaw);
+      const across = dx * Math.cos(band.yaw) - dz * Math.sin(band.yaw);
+      return Math.hypot(Math.max(Math.abs(along) - band.halfAlong, 0), Math.max(Math.abs(across) - band.halfAcross, 0)) < doorClear;
+    });
   const add = (x: number, z: number, apart: number): void => {
     if (!Number.isFinite(x) || !Number.isFinite(z)) return;
     // The park only: every room is its own plate hundreds of metres out
     // (the castle's decks at (600, 600)), and its interactables are listed too.
     if (Math.abs(x) > 150 || Math.abs(z) > 150) return;
+    if (nearADoor(x, z)) return;
     if (out.some(([ox, oz]) => Math.hypot(ox - x, oz - z) < apart)) return;
     out.push([x, z]);
   };
@@ -323,7 +345,9 @@ async function walkAStep(page: Page, i: number): Promise<void> {
 }
 
 async function tour(page: Page, phases: readonly string[], stride: number): Promise<{ stops: number; left: string[]; unswitched: string[] }> {
-  const where = await page.evaluate(stops, GRID_M);
+  const where = await page.evaluate(stops, [GRID_M, DOOR_CLEAR_M] as const);
+  const doors = await page.evaluate(() => ((window as unknown as { game: any }).game.world.stalls.doorBands() as unknown[]).length);
+  console.log(`[no-midwalk-links] ${where.length} stops, none within ${DOOR_CLEAR_M.toFixed(1)} m of the ${doors} booth door(s) she walks into (their games are warmed behind their own curtain)`);
   const unswitched: string[] = [];
   const left: string[] = [];
   let visited = 0;

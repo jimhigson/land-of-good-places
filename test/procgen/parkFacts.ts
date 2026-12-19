@@ -1777,7 +1777,7 @@ export interface ParkFacts {
    * imported by an invariant: `Player.ts` reaches the park manifest, and a
    * static import of it from `invariants.ts` pins every seed to the default.
    */
-  readonly putDownPlayer: (exit: { x: number; y: number; z: number; facing?: number }) => { x: number; z: number };
+  readonly putDownPlayer: (exit: { x: number; y: number; z: number; facing?: number }) => { x: number; z: number; floor: number };
   /**
    * Can the real nav lattice actually route a child here from where she
    * starts? The same question `scripts/check-park.mts` asks of every

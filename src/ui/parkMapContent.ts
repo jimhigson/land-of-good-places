@@ -39,6 +39,7 @@ import { entranceRoadAt } from '../world/entrance/roadRoute';
 export type MapFeatureKind =
   | 'anchor'
   | 'stall'
+  | 'ride'
   | 'station'
   | 'fountain'
   | 'castle'
@@ -70,6 +71,13 @@ export interface MapFeature {
 export interface ParkMapFacts {
   readonly stations: readonly { readonly id: string; readonly x: number; readonly z: number }[];
   readonly fountain: { readonly x: number; readonly z: number };
+  /**
+   * Where the Sky Cruiser's cart stops at its station as built (the station
+   * model's own origin), or null on a park with none: the ride has no booth
+   * (Jim, 17 Dec 2026), so its picture goes on its station, where she climbs
+   * to ride it.
+   */
+  readonly cruiserStation: { readonly x: number; readonly z: number } | null;
 }
 
 /**
@@ -195,6 +203,8 @@ export function parkMapFeatures(facts: ParkMapFacts): readonly MapFeature[] {
     const [x, z] = placement.position;
     features.push({ id, kind: 'stall', x, z });
   }
+
+  if (facts.cruiserStation) features.push({ id: 'skyCruiser', kind: 'ride', ...facts.cruiserStation });
 
   features.push({ id: 'fountain', kind: 'fountain', x: facts.fountain.x, z: facts.fountain.z });
 

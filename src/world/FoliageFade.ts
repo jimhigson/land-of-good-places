@@ -112,14 +112,26 @@ export interface SightlineOccluder {
    */
   readonly root?: Object3D;
   /**
-   * Optional, and asked only once the capsule says yes: does it really stand
-   * between the camera and her? A capsule is as wide as the widest thing it
-   * covers, at every height, so round a building it also covers the air beside
-   * a tower and above a low wing — a station tower faded with her 10 m away in
-   * plain view. `buildingOccluder` answers from its drawn parts' own boxes.
-   * Omitted, the capsule's answer stands, as for the statue.
+   * Optional: does what it draws really stand between the camera and her?
+   * **Given, this answers instead of the capsule**, not after it. A capsule is
+   * as wide as the widest thing it covers, at every height, so round a building
+   * it also covers the air beside a tower and above a low wing — a station
+   * tower faded with her 10 m away in plain view. And asked first, it also
+   * vetoed real hits: a building's capsule stands set back from its front wall
+   * and runs from the ground up, so with her standing *under* part of it — on
+   * the Rail Race station's third landing, the top landing 3.4 m over her head
+   * (17 Dec 2026) — it said "no" while the triangles said "yes", and the
+   * landing stayed solid across her. `buildingOccluder` answers from its drawn
+   * triangles. Omitted, the capsule's answer stands, as for the statue.
    */
   hides?(camera: Vector3, player: Vector3): boolean;
+  /**
+   * True while she is standing on it, at her feet: then it never fades,
+   * whatever is in the way (the Rail Race station's flights, landings and
+   * decks — `world/railRace/station.ts`'s `railRaceStationCarries`). Something
+   * she stands on going see-through under her looks broken.
+   */
+  readonly carries?: (x: number, y: number, z: number) => boolean;
 }
 
 /** How many trees may be mid-fade at once. Generous for a fixed isometric view — normally 0 or 1. */
@@ -254,17 +266,25 @@ export class FoliageFade implements GameSystem {
       const reach = NEAR_PLAYER_RADIUS + occluder.radius + 2 * occluder.halfHeight;
       const nearPlayer = dx * dx + dz * dz < reach * reach;
 
+      const carried = nearPlayer && (occluder.carries?.(playerPosition.x, playerPosition.y, playerPosition.z) ?? false);
       const wantsFade =
         nearPlayer &&
-        this.capsuleOnSightline(cameraPosition, playerPosition, occluder) &&
-        (occluder.hides?.(cameraPosition, playerPosition) ?? true);
+        !carried &&
+        (occluder.hides
+          ? occluder.hides(cameraPosition, playerPosition)
+          : this.capsuleOnSightline(cameraPosition, playerPosition, occluder));
       const target = wantsFade ? MIN_ALPHA : 1;
 
       // `damp` approaches its target asymptotically and never quite arrives, so
       // without the snap below this would keep writing materials every frame
       // for the whole life of the park. Snap, then skip once settled.
       if (entry.alpha === target) continue;
-      entry.alpha = damp(entry.alpha, target, FADE_HALF_LIFE, dt);
+      // **What she is standing on is solid at once, not eased back.** Climbing
+      // the Rail Race station, the next level up is faded while she is under
+      // it, and carries her from the landing where its flight starts: eased
+      // back, its first steps were see-through under her feet for 0.4 s
+      // (measured from 0.48, 17 Dec 2026).
+      entry.alpha = carried ? target : damp(entry.alpha, target, FADE_HALF_LIFE, dt);
       if (Math.abs(entry.alpha - target) < 0.002) entry.alpha = target;
       occluder.setFade(entry.alpha);
     }

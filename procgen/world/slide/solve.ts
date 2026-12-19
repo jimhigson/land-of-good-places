@@ -13,8 +13,11 @@ import {
   castleTowerSolids,
   type TowerSolid,
   distanceOutsideTowerLocal,
+  facadeX,
+  facadeZ,
   worldToCastle,
 } from '../../../src/world/building/layout';
+import { CASTLE_DOORMAT_LOCAL } from '../../../src/world/building/frontDoor';
 import {
   BUILDING_HALF_X,
   BUILDING_HALF_Z,
@@ -1853,7 +1856,8 @@ export function* unrideableComplaintSearch(
   const complaint = yield* chuteComplaintSearch(chute);
   if (complaint) return complaint;
   yield 0;
-  return pitDoorComplaint(chute);
+  const low = lowChuteSegments(chute);
+  return pitDoorComplaint(low) ?? castleDoorComplaint(low);
 }
 
 /**
@@ -1867,16 +1871,57 @@ export function* unrideableComplaintSearch(
  * the chute arrives on a biarc: a straight run-in back from the mouth's pose
  * missed this one by heading away from where the chute really came from.
  */
-function pitDoorComplaint(controls: readonly Vector3[]): string | null {
+function pitDoorComplaint(low: Float64Array): string | null {
   const pit = PARK_LAYOUT.entries.get('ballPit');
   if (!pit) return null;
-  const clear = distanceToLowChute(lowChuteSegments(controls), pit.entranceX, pit.entranceZ);
+  const clear = distanceToLowChute(low, pit.entranceX, pit.entranceZ);
   const needed = PLAYER_RADIUS + DOOR_KEEP_OFF;
   if (clear >= needed) return null;
   return (
     `comes down past the ball pit's own door with its side ${clear.toFixed(2)} m from the doormat at ` +
     `head height (a child standing there needs ${needed.toFixed(2)} m) — the pit could not be walked into`
   );
+}
+
+/** Plan spacing of the samples {@link castleDoorComplaint} takes along the door's line, metres: it can misread the chute's distance by half of this. */
+const DOOR_LINE_STEP = 0.1;
+
+/**
+ * **Does the chute leave the castle's own front door walkable, straight in from
+ * the castle's own ground?** The same question as {@link pitDoorComplaint}, of
+ * the castle's door: the low end of the chute is a solid trough at head height,
+ * and nothing else kept it off the line a child walks in along.
+ *
+ * Seed 2 restart 5 brought the chute down across that line from 8.2 m out from
+ * the door's stand spot to past the castle's bounding circle, at 1.2 m: the
+ * acceptance walk (`check:castle-towers`, "the castle's front door is not
+ * reachable") stopped on it and refused the whole park, 322 s in. Asked here,
+ * where a different chute is one more rung of the slide's own search.
+ *
+ * The line is the one that acceptance walk takes: the door's centre line
+ * (`CASTLE_DOORMAT_LOCAL`, which the `frontDoor` zone stands on too), straight
+ * out along +Z — the way the door faces on every bearing — from the facade to
+ * where the building anchor's `boundingRadius` crosses it. The room is the
+ * pit door's: a child's radius and {@link DOOR_KEEP_OFF}.
+ */
+export function castleDoorComplaint(low: Float64Array): string | null {
+  const building = PARK_LAYOUT.entries.get('building');
+  if (!building) return null;
+  const x = facadeX(CASTLE_DOORMAT_LOCAL[0]);
+  const fromZ = facadeZ(BUILDING_HALF_Z);
+  const across = x - building.x;
+  const toZ = building.z + Math.sqrt(Math.max(0, building.boundingRadius ** 2 - across * across));
+  const needed = PLAYER_RADIUS + DOOR_KEEP_OFF;
+  for (let z = fromZ; z <= toZ; z += DOOR_LINE_STEP) {
+    const clear = distanceToLowChute(low, x, z);
+    if (clear >= needed) continue;
+    return (
+      `comes down across the castle's front door ${(z - fromZ).toFixed(2)} m out from the facade, its side ` +
+      `${clear.toFixed(2)} m from the door's line at head height (a child walking in needs ${needed.toFixed(2)} m) ` +
+      `— the castle could not be walked into from its own ground`
+    );
+  }
+  return null;
 }
 
 /**

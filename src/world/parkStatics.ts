@@ -2,6 +2,7 @@ import type { Object3D } from 'three';
 import type { World } from './World';
 import { freezeStatic, holdsLiveNode, type FreezeCount } from './staticFreeze';
 import { batchStatic, type BatchAreaOptions, type BatchCount } from './staticBatch';
+import { RAIL_RACE_STATION_FADE_GROUPS } from '../art/models/railRaceStation';
 
 /**
  * **Which of the park's props are placed once and never move** — the one list
@@ -108,7 +109,13 @@ const ONE_TILE = Number.POSITIVE_INFINITY;
  * - **The park train** — its stations, bridges and track; and **each car in
  *   its own frame**, so a car's merged parts ride the track with it.
  * - **Each race cart in its own frame** — hopper, frame, seats, lamps. The
- *   wheels spin and the rival riders move, and stay.
+ *   wheels spin, and stay.
+ * - **Each rival rider a moving part at a time** — body, head, arms and legs,
+ *   each in its own frame; the face, whose expression swaps its map, stays.
+ * - **The Rail Race station, a fade group at a time** — each level, the
+ *   bridge, the platform and the frame (`RAIL_RACE_STATION_FADE_GROUPS`),
+ *   since each fades to glass apart (`buildingOccluder.ts`, gathered after
+ *   this runs, like the building fronts).
  *
  * Not here: the slide is raycast by its own cameras; the fountain's statue
  * turns *and* fades to glass when she stands behind it (`FoliageFade`), which
@@ -165,6 +172,35 @@ export function batchParkStatics(world: World): BatchCount[] {
   }
   for (const cart of world.railRace.group.children) {
     if (cart.name === 'railRace:cart') counts.push(area(cart, 'race-cart', ONE_TILE));
+  }
+  // **The rival kids in the carts, a moving part at a time** (#946): the body,
+  // the head and each limb is posed every frame (`RailRace.animate`), so each
+  // is an area of its own, merged in its own frame, and the parts that ride
+  // together draw together. The face is left whole: its expression is a map
+  // swapped on the skull's own material (`faces.ts`'s `showMap`), which a
+  // batch drawing a copy would not follow. Left whole, the rivals idling
+  // past the spawn on seed 5 took the park to 470 draws at its worst moment
+  // (`check:render-budget`, 3 s into its span); merged, 418.
+  for (const kid of world.railRace.rivalKids) {
+    const limbs = kid.limbs ? [kid.limbs.leftArm, kid.limbs.rightArm, kid.limbs.leftLeg, kid.limbs.rightLeg] : [];
+    const mapped = new Set<Object3D>();
+    kid.head.traverse((node) => {
+      const material = (node as { material?: { map?: unknown } }).material;
+      if (material && !Array.isArray(material) && material.map) mapped.add(node);
+    });
+    counts.push(area(kid.body, 'race-rider-body', ONE_TILE, { skip: new Set([kid.head, ...limbs]) }));
+    counts.push(area(kid.head, 'race-rider-head', ONE_TILE, { skip: mapped }));
+    for (const limb of limbs) counts.push(area(limb, 'race-rider-limb', ONE_TILE));
+  }
+  // The Rail Race station, a fade group at a time: each part fades out of the
+  // camera's way apart from the others (`RailRace.stationFadeParts`), so each
+  // is merged in its own frame and never with another — the same as a
+  // building's front, one area each. Left whole, its flights, landings,
+  // railings and their outlines drew 30 calls a frame at the spawn on seed 5
+  // (#946), and cast 18 more into the sun's shadow.
+  for (const name of RAIL_RACE_STATION_FADE_GROUPS.keys()) {
+    const part = world.railRace.station.getObjectByName(name);
+    if (part) counts.push(area(part, name, ONE_TILE));
   }
   return counts;
 }

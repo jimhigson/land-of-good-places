@@ -1,6 +1,7 @@
 // First, before anything evaluates a Math function: see core/deterministicMath.ts.
 import { loadPhysics } from './physics/rapier';
 import { CRUISER_CAR_MODEL } from './world/coaster/cruiserCarModel';
+import { CRUISER_STATION_MODEL } from './world/coaster/cruiserStationModel';
 import './core/installDeterministicMath';
 import './style.css';
 import { Vector3 } from 'three';
@@ -49,6 +50,9 @@ import { BOOKS, bookById, bookCollectionId } from './world/library/books';
 import { interiorsToPreload } from './world/interiors';
 import { ARCADE_CLAW_STAND } from './world/arcade/layout';
 import { installChunkImporter } from './world/lazyChunks';
+import { FERRIS_KIOSK_MODEL } from './minigames/ferrisWheel/kioskModel';
+import { SPOOKY_HOUSE_MODEL } from './world/spookyHouse/model';
+import { WELCOME_SIGN_MODEL } from './world/entrance/welcomeSignModel';
 import { KEEB_KERB_ACCENT, KEEB_KERB_ID, KEEB_KERB_LEVEL_COUNT, loadKeebKerb } from './minigames/keebKerb/api';
 
 /**
@@ -163,6 +167,9 @@ function boot(): void {
 const RIDE_DEEP_LINKS: Readonly<Record<string, string>> = {
   '/rail-race': 'railRacer',
   '/sky-cruiser': 'skyCruiser',
+  // The same ride by the name a child reads on it (Jim, 18 Dec 2026: "always
+  // call it Skyride"); `/sky-cruiser` stays, for every link already out there.
+  '/skyride': 'skyCruiser',
   '/ferris': 'spaceFerrisWheel',
   // The ginormous slide, whose entrance is on the castle roof — the one ride
   // you otherwise have to climb a building to reach. The second link brings the
@@ -952,9 +959,21 @@ function startFresh(
 async function loadGame(): Promise<typeof import('./Game').Game> {
   // Rapier (`physics/rapier.ts`) is fetched alongside the game: the world's
   // solids are built in `new Game(...)`, so both must be in hand first. So is
-  // the Sky Cruiser's car: out of the boot set, but in the park from the first
-  // frame (`world/coaster/cruiserCarModel.ts`).
-  const [module] = await Promise.all([import('./Game'), loadPhysics(), CRUISER_CAR_MODEL.load()]);
+  // the Sky Cruiser's car and its station, the ferris wheel's ticket kiosk, the
+  // spooky house's outside and the welcome sign: each a chunk of its own to
+  // keep its model out of the boot set, but in the park from the first frame
+  // (`world/coaster/cruiserCarModel.ts`, `cruiserStationModel.ts`,
+  // `minigames/ferrisWheel/kioskModel.ts`, `world/spookyHouse/model.ts`,
+  // `world/entrance/welcomeSignModel.ts`).
+  const [module] = await Promise.all([
+    import('./Game'),
+    loadPhysics(),
+    CRUISER_CAR_MODEL.load(),
+    CRUISER_STATION_MODEL.load(),
+    FERRIS_KIOSK_MODEL.load(),
+    SPOOKY_HOUSE_MODEL.load(),
+    WELCOME_SIGN_MODEL.load(),
+  ]);
   return module.Game;
 }
 

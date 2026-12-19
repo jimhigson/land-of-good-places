@@ -9,7 +9,16 @@
  * LGP_LANES=8 …                             # seeds at a time (default: min(4, cores))
  * LGP_RESTART_LANES=4 …                     # restarts of one seed at a time, speculatively (default 1;
  *                                           #   the answer is the same — acceptPark consumes them in order)
+ * … -- --from-recorded                      # try each seed's recorded restart (the manifest's) first;
+ *                                           #   only a seed rejected there is searched from restart 0
+ * … -- --recorded-only                      # the recorded restart or nothing: a seed rejected there
+ *                                           #   fails the run rather than being searched again
  * ```
+ *
+ * `--from-recorded` is for a change that moves one thing in every park: the
+ * checked-in parks are validated, not re-solved (Jim, 13 November 2026), so a
+ * booth move should change the booth in each park, not hand over sixteen new
+ * parks because restart 0 now happens to pass where it did not before.
  *
  * The solved parks are tracked in `parks/` (`docs/design/PREBUILT-PARKS.md`,
  * "Checked in"; Jim, 13 November 2026: *"how about if we checked in the result
@@ -67,6 +76,17 @@ const lanes = Math.max(1, Math.min(Number(process.env['LGP_LANES'] ?? 4), cpus()
 const force = process.argv.includes('--force');
 const fresh = process.argv.includes('--fresh');
 const solveAll = process.env['LGP_SOLVE_ALL'] === '1';
+const recordedOnly = process.argv.includes('--recorded-only');
+const fromRecorded = recordedOnly || process.argv.includes('--from-recorded');
+// Read once, before any solve rewrites the manifest.
+const recordedRestarts = new Map<number, number>();
+if (fromRecorded) {
+  const recorded = readParksManifest(root);
+  for (const seed of seeds) {
+    const line = recorded?.format === PARK_FILE_FORMAT ? recorded.seeds[String(seed)] : undefined;
+    if (line) recordedRestarts.set(seed, line.restart);
+  }
+}
 
 // Any other switch changes what a park build does (`LGP_WARP`, `LGP_LAYOUT_RUNG`,
 // `LGP_PARK_RESTART`, …), and a file built under one is not the park its
@@ -140,7 +160,12 @@ if (toSolve.length > 0 && broken.length === 0) {
         'This is minutes per seed.',
     );
     const restartLanes = Math.max(1, Number(process.env['LGP_RESTART_LANES'] ?? 1));
-    solved = await buildAcceptedParks(toSolve, root, lanes, (line) => console.log(line), restartLanes);
+    if (fromRecorded) {
+      console.log(
+        `build:parks: --from-recorded — trying ${toSolve.map((seed) => `${seed}:${recordedRestarts.get(seed) ?? 'none'}`).join(', ')} first`,
+      );
+    }
+    solved = await buildAcceptedParks(toSolve, root, lanes, (line) => console.log(line), restartLanes, recordedRestarts, !recordedOnly);
   }
 }
 

@@ -4,10 +4,15 @@ import { registerPlanCache } from '../boot/planCaches';
 import { PALETTE } from '../core/palette';
 import type { FrameContext, GameSystem } from '../core/types';
 import type { Physics, Solid } from '../physics/Physics';
+import type { Player } from '../entities/Player';
 import { pressZone, type InteractZone } from '../world/interact';
+import { bandWalkedThrough, distanceToBand, type PortalBand } from '../world/tapSpacing';
+import { spookyHouseDoorBand } from '../world/spookyHouse/layout';
 import { standOnSphere, terrainHeight } from '../world/terrain';
 import { highlightObject } from '../world/highlight';
-import { createStallProp, type StallProp, type StallSolids } from './stallProp';
+import { createStallProp } from './stallProp';
+import { createFerrisKioskProp } from './ferrisWheel/kioskProp';
+import { SPOOKY_HOUSE_MODEL } from '../world/spookyHouse/model';
 import { chunkPart } from '../world/lazyChunks';
 import type * as DodgemsModule from './dodgems/Dodgems';
 import type * as SpookyHouseModule from './spookyHouse/SpookyHouse';
@@ -52,44 +57,13 @@ import type { StallDefinition } from './types';
 function stallsNow(): readonly StallDefinition[] {
   return [
   {
-    id: 'skyCruiser',
-    title: 'Sky Cruiser',
-    glyph: '\u{1F6A0}',
-    accent: PALETTE.markerSky,
-    stripe: PALETTE.buildingWall,
-    ...STALL_PLACEMENTS.skyCruiser,
-  },
-  {
-    id: 'railRacer',
-    // The id stays `railRacer` — it is a save key — but the booth advertises
-    // the ride it actually boards: "The Rail Race!", which says there is
-    // somebody to beat, the whole point of it.
-    title: 'The Rail Race!',
-    glyph: '🎢',
-    accent: PALETTE.markerPink,
-    stripe: PALETTE.buildingWall,
-    // On the lawn just off the north-east kerb of the fountain plaza: a few
-    // seconds' walk from where the game starts you, clear of every anchor plot,
-    // clear of the hand-authored wall runs, and — checked in the running game —
-    // with no scattered tree or bush within four metres.
-    ...STALL_PLACEMENTS.railRacer,
-    // A shade east of +Z: the counter, the awning stripes and the sign all face
-    // the default camera, and the stand point in front of it sits between the
-    // booth and the plaza, so walking up is a straight line from the fountain.
-    //
-    // No `create`: this booth boards a real ride in the real park rather than
-    // opening a mini-game world. `Game.boardRide` routes it to
-    // `world.railRace.requestBoard()` — see `MiniGameHost.checkStalls`, which
-    // offers every stall to `boardRide` before it opens anything.
-  },
-  {
     id: 'spookyHouse',
     title: 'The Spooky House',
     glyph: '👻',
     accent: PALETTE.markerLilac,
     stripe: PALETTE.markerMint,
     // A short walk north-east of the fountain plaza, clear of every anchor
-    // plot, the Rail Racer stall and every hand-authored wall run in
+    // plot and every hand-authored wall run in
     // `Scenery.ts` by several metres. The scenery scatter is seeded (see
     // `Scenery.ts`), not something a builder can predict by eye from the
     // coordinate tables alone — an earlier choice out on the open lawn at
@@ -140,13 +114,11 @@ function stallsNow(): readonly StallDefinition[] {
     glyph: '🎡',
     accent: PALETTE.markerLilac,
     stripe: PALETTE.markerSky,
-    // The one stall that is not a stall: this is the ferris wheel's ticket
-    // kiosk, and it stands *exactly* where the plot's "coming soon" sign stood
-    // — same spot, same yaw — because that sign has now come true. Putting it
-    // on the anchor's own entrance also means the path spur already leads here,
-    // and the placeholder's collision post ends up inside the booth's own walls
-    // instead of being left behind as an invisible obstacle on the lawn.
+    // The one stall that is not a stall: the ferris wheel's own ticket kiosk,
+    // built into the corner of its boarding deck (`ferrisWheel/wheelPlan.ts`),
+    // with a keeper in the window — its own booth, not the striped one.
     ...STALL_PLACEMENTS.spaceFerrisWheel,
+    prop: createFerrisKioskProp,
     // No `create`: this booth boards a **world ride** now
     // (`world/ferrisWheel/FerrisWheelRide.ts`), so `MiniGameHost.boardRide`
     // takes it before a mini-game would ever be built — same as the Sky
@@ -214,7 +186,7 @@ export class MiniGameStalls implements GameSystem {
   readonly group = new Group();
   readonly stalls: readonly StallInstance[];
 
-  private readonly props: StallProp[] = [];
+  private readonly props: BoothProp[] = [];
   /** Each booth's solids (#891), made from its drawn parts, so exactly those can be taken back if it moves. */
   private readonly solids = new Map<string, Solid[]>();
   private readonly physics: Physics;
@@ -230,6 +202,16 @@ export class MiniGameStalls implements GameSystem {
    */
   onEnter: ((stallId: string) => void) | null = null;
 
+  /** Who walks into a booth's door — `World.attachPlayer`. */
+  private player: Player | null = null;
+  /**
+   * The doors that may take her in. One that just has is not, until she has
+   * stepped {@link DOOR_STEP_AWAY} clear of it: she comes back out of the game
+   * standing at the door, and must not be taken straight back in. Empty at the
+   * start, so a door she is put down in does not fire before she has left it.
+   */
+  private readonly doorArmed = new Set<string>();
+
   constructor(physics: Physics) {
     this.group.name = 'stalls';
     this.physics = physics;
@@ -239,20 +221,23 @@ export class MiniGameStalls implements GameSystem {
       const [x, z] = definition.position;
       const ground = terrainHeight(x, z);
 
-      const prop = createStallProp(definition);
-      prop.root.position.set(x, ground, z);
-      prop.root.rotation.y = definition.facing;
-      // Counter, canopy, posts and sign are all children of this one root, so
-      // leaning the root is what keeps the booth a rigid object. The booth's
-      // collision (below) and its stand point stay in plain world (x, z) — the
-      // lean is what the child *sees*, not where she may walk.
-      standOnSphere(prop.root);
+      const prop = boothPropFor(definition);
+      if (prop.stand) prop.stand(x, z, definition.facing);
+      else {
+        prop.root.position.set(x, ground, z);
+        prop.root.rotation.y = definition.facing;
+        // Counter, canopy, posts and sign are all children of this one root, so
+        // leaning the root is what keeps the booth a rigid object. The booth's
+        // collision (below) and its stand point stay in plain world (x, z) — the
+        // lean is what the child *sees*, not where she may walk.
+        standOnSphere(prop.root);
+      }
       this.group.add(prop.root);
       this.props.push(prop);
 
       // The booth is solid; the paved apron in front of it is not, so a child
       // can run right up to the counter.
-      this.solids.set(definition.id, addMiniGameBoothSolids(physics, prop.solids));
+      this.solids.set(definition.id, prop.addSolids(physics));
 
       // Taken from `STALL_STANDS`, not recomputed here. This used to derive its
       // own from `STALL_STAND_DISTANCE`, which was harmless only for as long as
@@ -303,19 +288,22 @@ export class MiniGameStalls implements GameSystem {
         if (!stand) throw new Error(`MiniGameStalls: no stand point for '${id}' after it moved`);
         stall.standX = stand.x;
         stall.standZ = stand.z;
-        prop.root.position.set(x, terrainHeight(x, z), z);
-        // The whole turn set afresh, never `rotation.y` alone: the root still
-        // leans the way `standOnSphere` leant it at its old spot, and setting
-        // only the yaw keeps that lean, so the call below leant it a second
-        // time on top (`terrain.ts`'s own warning). A booth that stepped aside
-        // stood at twice the planet's tilt — 46° where it should be 23° for
-        // the water fight's on park 5, 85 m out — and its solids, made from
-        // that drawing, leant with it: one side panel's foot 1.5 m from the
-        // wall it should be (`check:stall-accommodate`, 14 Dec 2026).
-        prop.root.rotation.set(0, stall.definition.facing, 0);
-        standOnSphere(prop.root);
+        if (prop.stand) prop.stand(x, z, stall.definition.facing);
+        else {
+          prop.root.position.set(x, terrainHeight(x, z), z);
+          // The whole turn set afresh, never `rotation.y` alone: the root still
+          // leans the way `standOnSphere` leant it at its old spot, and setting
+          // only the yaw keeps that lean, so the call below leant it a second
+          // time on top (`terrain.ts`'s own warning). A booth that stepped aside
+          // stood at twice the planet's tilt — 46° where it should be 23° for
+          // the water fight's on park 5, 85 m out — and its solids, made from
+          // that drawing, leant with it: one side panel's foot 1.5 m from the
+          // wall it should be (`check:stall-accommodate`, 14 Dec 2026).
+          prop.root.rotation.set(0, stall.definition.facing, 0);
+          standOnSphere(prop.root);
+        }
         // Made after the move: a solid is built from where its drawing stands.
-        this.solids.set(id, addMiniGameBoothSolids(this.physics, prop.solids));
+        this.solids.set(id, prop.addSolids(this.physics));
       },
     };
   }
@@ -335,32 +323,80 @@ export class MiniGameStalls implements GameSystem {
    * no manufactured verb to keep in step (family, 11 August 2026).
    */
   interactZones(): InteractZone[] {
-    return this.stalls.map((stall) =>
-      pressZone(
-        {
-          id: `stall:${stall.definition.id}`,
-          label: stall.definition.title,
-          x: stall.x,
-          y: terrainHeight(stall.x, stall.z),
-          z: stall.z,
-          pickRadius: STALL_PICK_RADIUS,
-          standX: stall.standX,
-          standZ: stall.standZ,
-          // The whole booth lights up in rainbow when it is selected — see
-          // GAME_DESIGN.md's HIGHLIGHT RULE and `world/highlight.ts`. `props` is
-          // filled in step with `stalls` in the constructor above, one prop per
-          // instance, in order.
-          highlight: highlightObject(stall.booth),
-        },
-        () => this.onEnter?.(stall.definition.id),
-        stall.definition.glyph,
-        stall.definition.title,
-      ),
-    );
+    return this.stalls.map((stall, index) => {
+      const zone: Omit<InteractZone, 'actions'> = {
+        id: `stall:${stall.definition.id}`,
+        label: stall.definition.title,
+        x: stall.x,
+        y: terrainHeight(stall.x, stall.z),
+        z: stall.z,
+        pickRadius: STALL_PICK_RADIUS,
+        standX: stall.standX,
+        standZ: stall.standZ,
+        // The whole booth lights up in rainbow when it is selected — see
+        // GAME_DESIGN.md's HIGHLIGHT RULE and `world/highlight.ts`. `props` is
+        // filled in step with `stalls` in the constructor above, one prop per
+        // instance, in order.
+        highlight: highlightObject(stall.booth),
+      };
+      // **A booth with a door has no chip**: walking into the door is the only
+      // way in (Jim, 17 Dec 2026: *"should be only the door to use this
+      // ride"*). Its zone stays, with no actions — never selected, so no chip,
+      // no E and no rainbow — so a tap on it, in the park or on the map, still
+      // walks her up to its doormat, as the front door's does.
+      if (this.props[index]?.doorBand) return zone;
+      return pressZone(zone, () => this.onEnter?.(stall.definition.id), stall.definition.glyph, stall.definition.title);
+    });
+  }
+
+  attachPlayer(player: Player): void {
+    this.player = player;
+  }
+
+  /**
+   * **The booths she can walk into** — only the Spooky House, a house with a
+   * door (Jim, 17 Dec 2026: *"need to be able to enter it by waking into the
+   * door"*). For the checks, and for {@link checkDoors}.
+   */
+  doorBands(): PortalBand[] {
+    return this.stalls.flatMap((stall, index) => {
+      const band = this.doorBandOf(stall, index);
+      return band ? [band] : [];
+    });
   }
 
   update({ elapsed }: FrameContext): void {
     for (const prop of this.props) prop.update(elapsed);
+    if (this.player) this.checkDoors(this.player);
+  }
+
+  /**
+   * Walking into a booth's door opens it, exactly as its chip does
+   * ({@link onEnter}): crossed, not landed in (`tapSpacing.ts`'s
+   * `bandWalkedThrough`, against her previous position), like every building's
+   * door. Walking past outside the band does nothing.
+   */
+  private checkDoors(player: Player): void {
+    if (player.riding) return;
+    this.stalls.forEach((stall, index) => {
+      const band = this.doorBandOf(stall, index);
+      if (!band) return;
+      const id = stall.definition.id;
+      if (!this.doorArmed.has(id)) {
+        if (distanceToBand(band, player.position.x, player.position.z) > DOOR_STEP_AWAY) this.doorArmed.add(id);
+        return;
+      }
+      if (!bandWalkedThrough(band, player)) return;
+      this.doorArmed.delete(id);
+      this.onEnter?.(id);
+    });
+  }
+
+  /** Where the booth stands now (it may have stepped aside), so the door moves with it. */
+  private doorBandOf(stall: StallInstance, index: number): PortalBand | null {
+    const prop = this.props[index];
+    if (!prop?.doorBand) return null;
+    return prop.doorBand(stall.x, stall.z, stall.definition.facing, terrainHeight(stall.x, stall.z));
   }
 
   dispose(): void {
@@ -369,18 +405,49 @@ export class MiniGameStalls implements GameSystem {
 }
 
 /**
- * **The booth as solid as it is drawn** (#891): its back wall, its two side
- * panels and its counter are boxes, its corner posts round, and its striped
- * awning one box leaning with the cloth — each made from the meshes the
- * booth is drawn with (`StallProp.solids`), so the booth she bumps into is
- * the booth she sees. Owned by `'booth'`.
+ * **A booth as built**: what is drawn, and the solids made from it. Every
+ * stall is a striped mini-game booth ({@link createStallProp}) except the
+ * Spooky House, which is a whole house now (Jim, 16 Dec 2026: *"the spooky
+ * house should look like it looks on the map"*), and the ferris wheel's ticket
+ * kiosk, built into the wheel (`StallDefinition.prop`). All are solid as drawn.
  */
-function addMiniGameBoothSolids(physics: Physics, parts: StallSolids): Solid[] {
-  return physics.ownedBy('booth', () => [
-    physics.solid(parts.backWall, 'box', 'stall booth'),
-    ...parts.sidePanels.map((panel) => physics.solid(panel, 'box', 'stall booth')),
-    physics.solid(parts.counter, 'box', 'stall booth'),
-    ...parts.posts.map((post) => physics.solid(post, 'hull', 'stall booth')),
-    physics.solid(parts.awning, 'box', 'stall awning'),
-  ]);
+interface BoothProp {
+  readonly root: Group;
+  update(elapsed: number): void;
+  dispose(): void;
+  /** Makes this booth's solids from its drawn meshes (#891), owned by `'booth'`. */
+  addSolids(physics: Physics): Solid[];
+  /** Stands the booth itself, when it is not simply leant onto its own patch of the planet (`StallProp.stand`). */
+  stand?(x: number, z: number, facing: number): void;
+  /** A booth with a door she walks into: its band, where the booth stands. */
+  readonly doorBand?: (x: number, z: number, facing: number, y: number) => PortalBand;
+}
+
+/**
+ * How far clear of a booth's door she must step before it may take her in
+ * again — {@link MiniGameStalls}'s `doorArmed`. A metre: from the door, about
+ * as far as the doormat she would stand on to press.
+ */
+const DOOR_STEP_AWAY = 1;
+
+function boothPropFor(definition: StallDefinition): BoothProp {
+  if (definition.id === 'spookyHouse') {
+    const model = SPOOKY_HOUSE_MODEL.loaded;
+    if (!model) {
+      throw new Error(
+        `boothPropFor: ${SPOOKY_HOUSE_MODEL.name} has not loaded — main.ts's loadGame() fetches it with the game, ` +
+          'and every headless builder provides it (scripts/lib/eagerInteriors.mts)',
+      );
+    }
+    const house = model.createSpookyHouseExterior();
+    return {
+      root: house.root,
+      update: () => {},
+      dispose: () => house.dispose(),
+      addSolids: (physics) =>
+        physics.ownedBy('booth', () => house.solids.map((part) => physics.solid(part.meshes, part.shape, part.what))),
+      doorBand: spookyHouseDoorBand,
+    };
+  }
+  return definition.prop ? definition.prop() : createStallProp(definition);
 }
