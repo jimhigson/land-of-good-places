@@ -861,7 +861,8 @@ export class Game {
     // Fades out any tree standing between the camera and the player — the
     // fixed camera (design feedback #16) means one can now hide them
     // completely for as long as they stand there. See `world/FoliageFade.ts`.
-    this.foliageFade = new FoliageFade(this.world.scenery, this.camera);
+    // Against the lens drawing the frame, a ride's included — see `FoliageFade.lens`.
+    this.foliageFade = new FoliageFade(this.world.scenery, () => this.cameraOverride ?? this.camera.camera);
     // Trees are not the only things in the way any more: at 4x the fountain
     // statue (#121) hides a standing child over 32.8 m² of the plaza. It fades
     // itself, so it registers as a plain occluder rather than needing the

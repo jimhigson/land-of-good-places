@@ -1,4 +1,4 @@
-import { Group, Mesh, MeshToonMaterial, Vector3, type Object3D } from 'three';
+import { Group, Mesh, MeshToonMaterial, Vector3, type Camera, type Object3D } from 'three';
 import type { WarmVariant } from '../boot/shaderWarmup';
 import { damp } from '../core/mathUtils';
 import { toonMaterial } from '../art/style/materials';
@@ -9,7 +9,6 @@ import {
   SIGHTLINE_MARGIN,
 } from './foliageFadeTuning';
 import type { FrameContext, GameSystem } from '../core/types';
-import type { IsoCamera } from '../core/IsoCamera';
 import { type FoliageOccluder, type Scenery } from './Scenery';
 // The geometry itself comes from the tree model both the park and the cat bus's
 // lane build from — sharing the object is what makes a stand-in pixel-identical.
@@ -178,14 +177,28 @@ export class FoliageFade implements GameSystem {
   private readonly selfFading: { readonly occluder: SightlineOccluder; alpha: number }[] = [];
 
   private readonly scenery: Scenery;
-  private readonly camera: IsoCamera;
+  /**
+   * **The lens that draws the frame**, asked every frame — the park's own
+   * isometric camera, or a ride's while one has the view (`Game`'s
+   * `cameraOverride`). "Between the camera and her" means *this* camera: the
+   * isometric rig keeps following her mid-ride, unseen, so asking it faded
+   * whatever stood between her and a camera nobody was looking through. On
+   * the Skyride, whose track runs through the castle on every seed (#113),
+   * that was the castle, turned to glass round her as she rode through it —
+   * Jim, 19 Dec 2026: *"the castle goes transparent if you go on the sky ride
+   * and it goes through the castle"*. From a first-person seat the lens is at
+   * her head, so nothing stands between them and nothing fades.
+   */
+  private readonly lens: () => Camera;
+  /** Where {@link lens} is this frame, in world space. */
+  private readonly lensAt = new Vector3();
 
   constructor(
     scenery: Scenery,
-    camera: IsoCamera,
+    lens: () => Camera,
   ) {
     this.scenery = scenery;
-    this.camera = camera;
+    this.lens = lens;
     this.group.name = 'foliage-fade';
     this.occluderSlot = new Int32Array(scenery.foliageOccluders.length).fill(-1);
 
@@ -208,7 +221,8 @@ export class FoliageFade implements GameSystem {
   update(context: FrameContext): void {
     const { dt, playerPosition } = context;
     const occluders = this.scenery.foliageOccluders;
-    const cameraPosition = this.camera.camera.position;
+    // World space: a ride's camera is mounted on its car, so its `position` is local.
+    const cameraPosition = this.lens().getWorldPosition(this.lensAt);
 
     for (let i = 0; i < occluders.length; i += 1) {
       const occluder = occluders[i];
