@@ -45,8 +45,11 @@ separate engineer's job (`feat/ride-lifts`) — do not build lifts here.
 
 - [x] model  - [x] kid rig + pose  - [x] player  - [x] save/state  - [x] creator UI
 - [x] crowd  - [x] rail race flatbed  - [x] deep link  - [x] lifts keep her in the chair
-- [ ] tsc  - [ ] vitest (test/store/wheelchair-save + live-look)  - [ ] check:rail-race
-- [ ] vite build  - [ ] screenshots  - [ ] PR
+- [x] tsc (exit 0)  - [x] vitest (2 files, 7 tests, exit 0)  - [x] check:rail-race (exit 0;
+  new flat-bed clause proved red with the deck raised 0.31 m)  - [x] vite build (exit 0)
+- [x] screenshots (qa-screenshots branch, `wheelchair/`)  - [x] PR #974
+
+Next, if resumed: wait for CI and review on #974; nothing else outstanding.
 
 ## Verifying
 
