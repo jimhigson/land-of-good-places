@@ -251,7 +251,7 @@ export class Shopping implements GameSystem {
     if (item.kind !== 'egg') return;
 
     const prize = eggPrize(gameStore.get().inventory.length, item.shopId);
-    this.panel.showSurprise(prize.icon, prize.displayName, prize.blurb, () => {
+    this.panel.showSurprise(item, prize, () => {
       gameStore.buy(specFor(prize));
       playSurpriseChime();
     });

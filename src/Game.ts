@@ -44,6 +44,8 @@ import type { NavGrid } from './world/NavGrid';
 import { layHerLatticeNow, playerNavGrid } from './world/playerLattice';
 import { RouteScheduler } from './world/routeScheduler';
 import { CharacterCreation, CuteODex, Hud, LiftPanel, ScreenControls, TapBurst, WhatsNew } from './ui';
+import type { PrizeParadeItem } from './ui/DexPrize';
+import { catalogueThing } from './ui/thingIcon';
 import { ActionChips } from './ui/ActionChips';
 import { ParkMap, type ParkStand } from './ui/ParkMap';
 import { RaceHud } from './ui/RaceHud';
@@ -347,7 +349,7 @@ export class Game {
    * game's `onComplete` on the first finish, celebrated once the curtain has
    * opened back onto the arcade ({@link tick}).
    */
-  private keebKerbPrizeWaiting: { readonly icon: string; readonly displayName: string } | null = null;
+  private keebKerbPrizeWaiting: PrizeParadeItem | null = null;
   /**
    * The Cute-o-dex had the screen when this frame's input arrived — read by
    * `Shopping`, which a collect's reveal can open the book over, so that the
@@ -2271,7 +2273,10 @@ export class Game {
           onProgress: (reached) => reachKeebKerbLevel(reached),
           onComplete: () => {
             const award = awardKeebKerbKeychain();
-            if (award.first) this.keebKerbPrizeWaiting = { icon: award.item.icon, displayName: award.item.displayName };
+            if (award.first) {
+              const thing = catalogueThing(award.item.id);
+              this.keebKerbPrizeWaiting = { icon: award.item.icon, displayName: award.item.displayName, ...(thing ? { thing } : {}) };
+            }
           },
         }),
     });

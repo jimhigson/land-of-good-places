@@ -37,6 +37,7 @@ import { FLOWER_COLOURS, SECRETS, discoverSecret, gameStore, walksInParade } fro
 import { markBookRead } from './world/library/readBooks';
 import { giveLibraryCard } from './world/library/libraryCard';
 import { ALL_CATALOGUE_ITEMS, ownedLazyBodies } from './world/building/shops/catalogue';
+import { useRendererForIcons } from './ui/thingIcon';
 // The number only — `Parade` itself reaches `three` and the whole scene graph,
 // and this is the boot entry that lazy-loads `Game` on purpose.
 import { MAX_PARADE_VISIBLE } from './entities/parade/paradeCap';
@@ -1256,6 +1257,9 @@ function launchGame(
   if (deepLink?.kind === 'cuteODex') grantDexShowcase(deepLink.all);
 
   const engine = new Engine(canvas);
+  // Icons of things (`ui/thingIcon.ts`) draw on the park's own renderer from
+  // here on, rather than holding a WebGL context of their own.
+  useRendererForIcons(engine.renderer);
 
   // **The ride comes first, and the park is built while it plays.**
   //

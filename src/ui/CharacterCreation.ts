@@ -8,6 +8,7 @@ import type { BackpackKind, CharacterCreationChoice, ClothesChoice, GlassesKind,
 import { saveFlags } from '../state/flags';
 import { CharacterPreview, type PreviewFocus } from './characterCreationPreview';
 import { ColourWheelPicker } from './ColourWheelPicker';
+import { thingIconHtml } from './thingIcon';
 
 /**
  * The character creator: name, skin tone, hair colour and style, eye colour,
@@ -1166,7 +1167,7 @@ export class CharacterCreation {
       button.setAttribute('aria-pressed', item.id === initialId ? 'true' : 'false');
       const suggested = item.id === suggestedId;
       button.innerHTML =
-        `<span class="row-icon">${item.icon}</span>` +
+        `<span class="row-icon">${thingIconHtml({ kind: 'item', item }, item.icon)}</span>` +
         `<span class="row-name">${escapeHtml(item.displayName)}</span>` +
         (suggested ? '<span class="charcreate-suggested">Suggested!</span>' : '');
       button.addEventListener('click', () => {

@@ -908,15 +908,16 @@ export class CuteODex {
    * celebration marches across the screen. Catalogue items first (shop order),
    * then any found flowers, so the parade reads in the same order as the pages.
    */
-  private paradeItems(state: GameState): { icon: string; displayName: string }[] {
+  private paradeItems(state: GameState): PrizeParadeItem[] {
     const catalogueFound = CATALOGUE.filter((item) => state.collection[item.id]?.discovered).map(
-      (item) => ({ icon: item.icon, displayName: item.displayName }),
+      (item): PrizeParadeItem => ({ icon: item.icon, displayName: item.displayName, thing: { kind: 'item', item } }),
     );
     const flowersFound = FLOWER_COLOURS.filter(
       (colour) => state.collection[`flower.${colour}`]?.discovered,
-    ).map((colour) => ({
+    ).map((colour): PrizeParadeItem => ({
       icon: FLOWER_ICON[colour],
       displayName: flowerName(colour),
+      thing: { kind: 'flower', colour },
     }));
     return [...catalogueFound, ...flowersFound];
   }
@@ -984,10 +985,11 @@ function flowerName(colour: FlowerColour): string {
 
 
 /** Every picture book as a parade item, in shelf order — the books the library's prize is for. */
-function bookParade(): { icon: string; displayName: string }[] {
+function bookParade(): PrizeParadeItem[] {
   return PICTURE_BOOKS.map((book, index) => ({
     icon: BOOK_PARADE_ICONS[index % BOOK_PARADE_ICONS.length] ?? '📖',
     displayName: book.title,
+    thing: { kind: 'book', book },
   }));
 }
 

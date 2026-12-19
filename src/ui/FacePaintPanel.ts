@@ -1,6 +1,7 @@
 import type { FacePaintDesign } from '../art/style/faces';
 import { FACE_PAINT_DESIGNS, FACE_PAINT_INFO } from '../art/style/faces';
 import { CharacterPreview, type PreviewChoice } from './characterCreationPreview';
+import { thingIconHtml } from './thingIcon';
 
 /**
  * The face-painting stall's picker panel.
@@ -252,7 +253,7 @@ export class FacePaintPanel {
       window.setTimeout(() => {
         this.moment.dataset.phase = 'open';
         this.moment.innerHTML =
-          `<div class="surprise-prize">${info.glyph}</div>` +
+          `<div class="surprise-prize">${thingIconHtml({ kind: 'facePaint', design }, info.glyph, 'big')}</div>` +
           `<h3 class="surprise-name">${escapeHtml(info.label)}!</h3>` +
           '<p class="surprise-line">all done — looking cute!</p>';
         onDone();
@@ -353,8 +354,10 @@ export class FacePaintPanel {
     const row = document.createElement('button');
     row.type = 'button';
     row.className = 'shop-row facepaint-row';
+    // The design on a kid's face — the very paint the stall puts on hers —
+    // rather than an emoji that only hints at it (`thingIcon.ts`).
     row.innerHTML =
-      `<span class="row-icon">${info.glyph}</span>` +
+      `<span class="row-icon">${thingIconHtml({ kind: 'facePaint', design }, info.glyph)}</span>` +
       `<span class="row-name">${escapeHtml(info.label)}</span>`;
     // Hover shows it on your face; a tap is still what picks it, exactly as
     // before this panel grew a preview.
