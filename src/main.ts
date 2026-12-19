@@ -194,6 +194,10 @@ const RIDE_DEEP_LINKS: Readonly<Record<string, string>> = {
   // standing there is all "opening" it ever takes — see
   // `KeychainShop.requestOpen`.
   '/keychain-stall': 'keychainStall',
+  // The face-painting stall's picker, open, with her at the counter — the
+  // same per-seed hunt as the keychain stall. Shows the designs as pictures of
+  // a painted face (`ui/thingIcon.ts`).
+  '/face-paint': 'facePaintStall',
   // A guest-floor bathroom (#281, every floor gets one) — same QA problem
   // again, and worse: reaching one on foot means the lobby, the stairs *and*
   // the corridor first. Drops her at the floor's own "Use" stand spot,

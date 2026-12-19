@@ -346,6 +346,19 @@ export class FacePaintStall implements GameSystem {
     this.openPanel();
   }
 
+  /**
+   * `/face-paint`: stands her at the counter, facing the painter, and opens the
+   * picker — for the deep link, because the stall stands somewhere different on
+   * every seed and walking there first is a hunt. False while she is on a ride
+   * or before the stall's HUD is built, so the link can ask again.
+   */
+  requestOpen(): boolean {
+    if (!this.player || !this.panel || this.player.riding) return false;
+    this.player.teleport(this.standX, this.standZ, Math.atan2(stallX() - this.standX, stallZ() - this.standZ));
+    if (!this.uiOpen) this.openPanel();
+    return true;
+  }
+
   dispose(): void {
     window.removeEventListener('keydown', this.onKeyDown);
     this.panel?.dispose();

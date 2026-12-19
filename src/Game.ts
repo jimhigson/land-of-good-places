@@ -1323,6 +1323,8 @@ export class Game {
       // link — `KeychainShop.requestOpen`'s own doc comment names this as
       // its entry point, mirroring `hotelLobby` above.
       if (stallId === 'keychainStall') return this.world.keychainShop.requestOpen();
+      // …and the face-painting stall's picker, for `/face-paint`.
+      if (stallId === 'facePaintStall') return this.world.facePaintStall.requestOpen();
       // Not a ride either: a guest-floor bathroom, for its deep link (#281).
       // `hotelBathroom` keeps its original target (Floor 1, `BREAKFAST`) for
       // link stability; the other three reach the lobby's, garden's and
