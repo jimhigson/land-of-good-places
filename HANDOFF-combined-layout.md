@@ -327,3 +327,37 @@ Open reds (run 50449524697 / 50450834793):
   swingOnTheBend (L²/8R of the longest car + rail span). Square drops alone:
   Sunny Side c2 still wedged (0.55 m), Bluebell c1/c3 "never on her feet in
   10 s" (drifts ~9 m). Fence run in progress on lane 3.
+
+## fix/air-rest-slide (Overseer 19 Dec: engine (a) + train (b) for solids-line)
+
+Worktree .claude/worktrees/air-rest-slide, branch fix/air-rest-slide off
+f7904074a; merge into feat/combined-layout when green.
+- Root of the Bluebell hang (measured, LINE_DIAG engine dump): she rests
+  beside the carriage's lower side, which tucks under (face normal y -0.03),
+  nothing under her within reach, wedged() finds straight down clear
+  (slideDrop 1.0) — and Rapier's controller refuses the fall (12 hits/frame
+  on that face, along = 0). The air slide was gated `slideDrop < 0.999`, so
+  it never ran: vUp reset to 0 every frame. Fix (a): drop the cap.
+  Result: Bluebell 1 and 3 now land — then all three slots fail "walk a
+  metre out in 2 s" (0.01 / 0.55 / 0.48 m), resting on the fence rail's
+  inner edge pinned under the carriage's overhang. Tracing stepUp next.
+- (b): in every run so far the train stood through all the drops; wayAhead
+  already returns 0 for a body beside it within ON_THE_LINE + r (not on a
+  platform). Likely nothing to add; prove with SOLIDS_PROVE=train-ignores-her-line.
+- 09:30 (a) alone: Bluebell lands, then all 3 slots stuck on the fence
+  rail's inner edge (walk 0.01/0.55/0.48 m): a taller post blocks the step
+  out at carriage 1; at 2/3 her footing misses the rail so the step counts
+  from the ground (0.67 > 0.62); along the slot the controller gives nothing.
+  Note the lab (scripts/physics/edge-landing.mts) sets velocity to 7.4 m/s
+  each frame; the real Player re-accelerates from 0 when blocked (want
+  0.013 m/frame), so labs at full speed overstate a walk-out.
+- Perch rule (CharacterBody.perchedOnNarrow/leavePerch): resting (moved
+  < 3 mm, vUp <= 0, supported) held up by a narrowTopped solid with no
+  standable non-narrow footing → 24-bearing swept search (up <= step, across
+  <= 2r+0.2, down) for the nearest spot with a non-narrow floor straight under
+  her middle (<= 30° slope's distance), no higher than her feet + 5 cm.
+  First tries put her on a post rim / post top — hence floorUnderMiddle and
+  PERCH_RISE. solids-line GREEN with (a)+perch (p2, 26 ✓).
+- Controls running: ctlA (cap restored), ctlP (perch off),
+  ctlB (SOLIDS_PROVE=train-ignores-her-line). Temp AIR_CONTROL env toggle
+  in CharacterBody + LINE_DIAG/DBG diagnostics must be stripped before commit.
