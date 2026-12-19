@@ -1,6 +1,8 @@
 import { RAIL_RACE_STATION_TOWER_REACH } from '../../art/models/railRaceStation';
 import { GROUND_SPHERE_RADIUS } from '../../core/constants';
-import { STATION_EDGE_REACH } from './stationDimensions';
+import { STATION_EDGE_REACH, STATION_LIFT_ACROSS, STATION_LIFT_ALONG } from './stationDimensions';
+import { PLAYER_RADIUS } from '../../core/constants';
+import { RIDE_LIFT_HALF_DEPTH, RIDE_LIFT_HALF_WIDTH, RIDE_LIFT_STAND_OUT } from '../lift/rideLiftDimensions';
 
 /**
  * **The ground the park reserves for the Rail Race station, and where its
@@ -41,7 +43,19 @@ export const STATION_PLAN_SHORTFALL = (() => {
  */
 export const STATION_SLIDE = 0.25 + STATION_PLAN_SHORTFALL / 2;
 
-export const STATION_FOOTPRINT_RADIUS = RAIL_RACE_STATION_TOWER_REACH + STATION_SLIDE + 0.1;
+/**
+ * **How far from the tower's middle its lift reaches** (`stationDimensions.ts`'s
+ * {@link STATION_LIFT_ACROSS}): the shaft's far corners, roof and all, and
+ * her standing at its bottom door — not drawn in the station's mesh, so not
+ * in {@link RAIL_RACE_STATION_TOWER_REACH}, but ground the plot must keep
+ * for it all the same.
+ */
+export const RAIL_RACE_LIFT_REACH = Math.max(
+  Math.hypot(STATION_LIFT_ACROSS + RIDE_LIFT_HALF_DEPTH + 0.1, Math.abs(STATION_LIFT_ALONG) + RIDE_LIFT_HALF_WIDTH + 0.1),
+  Math.hypot(STATION_LIFT_ACROSS + RIDE_LIFT_HALF_DEPTH + RIDE_LIFT_STAND_OUT + PLAYER_RADIUS, STATION_LIFT_ALONG),
+);
+
+export const STATION_FOOTPRINT_RADIUS = Math.max(RAIL_RACE_STATION_TOWER_REACH, RAIL_RACE_LIFT_REACH) + STATION_SLIDE + 0.1;
 export const STATION_BOUNDING_RADIUS = STATION_FOOTPRINT_RADIUS + 0.5;
 
 /**

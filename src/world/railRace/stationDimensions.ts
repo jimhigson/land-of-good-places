@@ -96,9 +96,12 @@ export const STATION_PLATFORM_WIDTH = 3.8;
  * may stand in is 2.81-3.31 m from the edge. It grew with the tower each time
  * (9 m, then 10.5 m): too short, and the band falls under the clearance and no
  * layout can place the station at all — at 10.5 m with these landings it was
- * 1.30-1.80 m.
+ * 1.30-1.80 m. And 15.1 m since the lift (19 Dec 2026,
+ * `stationPlot.ts`'s `RAIL_RACE_LIFT_REACH`): it widened the circle to 8.9 m
+ * round, and the bridge grew by the 2.8 m that puts the band back at
+ * 2.8-3.3 m from the edge.
  */
-export const STATION_EDGE_REACH = 12.3;
+export const STATION_EDGE_REACH = 15.1;
 
 /**
  * **How far the platform runs past the edge line, out to the ride**, metres,
