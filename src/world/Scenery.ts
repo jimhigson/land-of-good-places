@@ -747,7 +747,7 @@ function bushHeart(physics: Physics, blobs: readonly { readonly mesh: InstancedM
   }
   if (points.length < 12) return null;
   const desc = physics.R.ColliderDesc.convexHull(new Float32Array(points));
-  return desc ? physics.addStatic(desc, 'bush') : null;
+  return desc ? physics.addStatic(desc, 'bush', { drawn: blobs.map(({ mesh, row }) => ({ object: mesh, instance: row })) }) : null;
 }
 
 /**

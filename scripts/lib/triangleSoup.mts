@@ -80,6 +80,16 @@ export interface TriangleSoup {
   readonly triangles: number;
   /** Each mesh's name path (`name<parent<grandparent`), by the index hits carry. */
   readonly names: readonly string[];
+  /**
+   * Each mesh itself, by the same index — names are not unique (every tile of
+   * a `TiledInstances` keeps its mesh's name), so a solid's own drawing is
+   * found by identity: {@link meshesOf}.
+   */
+  readonly objects: readonly Mesh[];
+  /** Which instance of an instanced mesh each index is, by the same index; -1 for a mesh that is not instanced. */
+  readonly instances: readonly number[];
+  /** Every index drawn by `object` or anything it holds — of instance `instance` only, when given (an instanced mesh's one instance). */
+  meshesOf(object: Object3D, instance?: number): readonly number[];
   /** Every face the vertical line through `(x, z)` crosses with `yLo <= y <= yHi`. */
   column(x: number, z: number, yLo: number, yHi: number): ColumnHit[];
   /**
@@ -99,6 +109,9 @@ export function buildTriangleSoup(scene: Object3D, spaceRoots: readonly Object3D
   const nrm: number[] = [];
   const meshOf: number[] = [];
   const names: string[] = [];
+  const objects: Mesh[] = [];
+  const instances: number[] = [];
+  const idsOf = new Map<Object3D, number[]>();
   const a = new Vector3();
   const b = new Vector3();
   const c = new Vector3();
@@ -108,7 +121,7 @@ export function buildTriangleSoup(scene: Object3D, spaceRoots: readonly Object3D
   const local = new Matrix4();
   const world = new Matrix4();
 
-  const addMesh = (mesh: Mesh, matrix: Matrix4, name: string): void => {
+  const addMesh = (mesh: Mesh, matrix: Matrix4, name: string, instance = -1): void => {
     const geometry = mesh.geometry;
     const position = geometry.getAttribute('position');
     if (!position) return;
@@ -116,6 +129,11 @@ export function buildTriangleSoup(scene: Object3D, spaceRoots: readonly Object3D
     const flip = matrix.determinant() < 0;
     const id = names.length;
     names.push(name);
+    objects.push(mesh);
+    instances.push(instance);
+    const ids = idsOf.get(mesh);
+    if (ids) ids.push(id);
+    else idsOf.set(mesh, [id]);
     const count = index ? index.count : position.count;
     // As drawn: posed through `getVertexPosition` (bones, morphs) when it is,
     // else straight off the attribute, which is the same answer, faster.
@@ -151,7 +169,7 @@ export function buildTriangleSoup(scene: Object3D, spaceRoots: readonly Object3D
       for (let i = 0; i < instanced.count; i += 1) {
         instanced.getMatrixAt(i, local);
         world.multiplyMatrices(instanced.matrixWorld, local);
-        addMesh(mesh, world, `${name}[${i}]`);
+        addMesh(mesh, world, `${name}[${i}]`, i);
       }
       return;
     }
@@ -185,6 +203,15 @@ export function buildTriangleSoup(scene: Object3D, spaceRoots: readonly Object3D
   return {
     triangles: count,
     names,
+    objects,
+    instances,
+    meshesOf(object, instance) {
+      const out: number[] = [];
+      object.traverse((node) => {
+        for (const id of idsOf.get(node) ?? []) if (instance === undefined || instances[id] === instance) out.push(id);
+      });
+      return out;
+    },
     column(x, z, yLo, yHi) {
       const hits: ColumnHit[] = [];
       const cell = grid.get(key(Math.floor(x / CELL), Math.floor(z / CELL)));

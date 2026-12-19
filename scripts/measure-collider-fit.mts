@@ -97,7 +97,7 @@ import { buildTriangleSoup, type ColumnHit } from './lib/triangleSoup.mts';
 import { softTopped } from './lib/drawnTops.mts';
 import { boundsOf, isAsked, isMoving, isPerson } from './physics/lib/physicsSolids.mts';
 import { PARK_EDGE_SOLID } from '../src/world/Garden.ts';
-import type { Collider } from '../src/physics/Physics.ts';
+import type { Collider, DrawnSource } from '../src/physics/Physics.ts';
 import { FOOT_HALF_WIDTH } from '../src/world/measuredTop.ts';
 import { terrainHeight, upAt } from '../src/world/terrain.ts';
 import { spaceAt, SPACE_GARDEN } from '../src/world/spaces.ts';
@@ -148,6 +148,8 @@ const SHIFT_ONE = SHIFT_ONES[MUTATE] ?? null;
 let shiftedOne = false;
 const LIFT = MUTATE === 'lift' ? 0.03 : 0;
 const TIP = MUTATE === 'tilt' ? Math.tan((5 * Math.PI) / 180) : 0;
+/** `MUTATE=lean`: every collider's sides read as leaning 10° east of how they stand — the control that `relLean` holds a drawn side against its collider's. */
+const LEAN_TIP = MUTATE === 'lean' ? Math.sin((10 * Math.PI) / 180) : 0;
 const DEG = 180 / Math.PI;
 const WORLD_UP: readonly [number, number, number] = [0, 1, 0];
 
@@ -263,6 +265,14 @@ interface Shape {
   perimeter(): [number, number, number, number][];
   /** How far along the horizontal line from `(x, y, z)` heading `(dx, dz)` the collider's face is, or null if the line misses it. */
   faceAlong(x: number, y: number, z: number, dx: number, dz: number, reach: number): number | null;
+  /** The unit normal of the collider's face that line meets, facing back along it; null if it misses. */
+  faceNormalAlong(x: number, y: number, z: number, dx: number, dz: number, reach: number): [number, number, number] | null;
+  /**
+   * **Its own drawing**, as soup mesh indices: what `Physics` says it was made
+   * from (`SolidInfo.drawn`), by identity. Null for a solid that does not say
+   * (then its own is found by what its rays meet, as before #946's fix).
+   */
+  own: ReadonlySet<number> | null;
 }
 
 const physics = world.physics;
@@ -282,7 +292,7 @@ const shapeKindOf = (c: Collider): Shape['shape'] =>
   c.shape.type === R.ShapeType.Cuboid ? 'box' : c.shape.type === R.ShapeType.TriMesh ? 'mesh' : 'hull';
 
 /** One collider read as a {@link Shape}: every question asked of the collider itself, by rays. */
-function shapeOf(c: Collider, owner: string, kind: string, min: Vector3, max: Vector3, moving: boolean, warped: boolean): Shape {
+function shapeOf(c: Collider, owner: string, kind: string, min: Vector3, max: Vector3, moving: boolean, warped: boolean, own: ReadonlySet<number> | null): Shape {
   // flat-ok: how long a ray must be to cross the collider's whole world box, leaning or not — a length, not a height
   const heightOver = max.y - min.y;
   const castFrom = (x: number, y: number, z: number, dir: { x: number; y: number; z: number }, reach: number): number => {
@@ -372,6 +382,16 @@ function shapeOf(c: Collider, owner: string, kind: string, min: Vector3, max: Ve
       const toi = castFrom(x, y, z, { x: dx, y: 0, z: dz }, reach);
       return Number.isFinite(toi) ? toi : null;
     },
+    faceNormalAlong(x, y, z, dx, dz, reach) {
+      const hit = c.castRayAndGetNormal(new R.Ray({ x, y, z }, { x: dx, y: 0, z: dz }), reach, false);
+      if (!hit) return null;
+      const { x: nx, y: ny, z: nz } = hit.normal;
+      const length = Math.hypot(nx, ny, nz) || 1;
+      // A face met from behind (a triangle wound the other way) reads facing the ray: out is out.
+      const sign = nx * dx + nz * dz > 0 ? -1 : 1;
+      return [(sign * nx) / length, (sign * ny) / length, (sign * nz) / length];
+    },
+    own,
   };
 }
 
@@ -399,6 +419,19 @@ function levelWidth(shape: Shape, x: number, z: number, top0: number): number {
   return narrowest;
 }
 
+/**
+ * **A solid's own drawing, by identity** — the soup's meshes drawn by what
+ * `Physics` says it was made from (`SolidInfo.drawn`). A name is not an
+ * identity: every tile of a `TiledInstances` keeps its mesh's name, so
+ * `bushes[6]` is row 6 of every bush tile. Null where the solid does not say.
+ */
+const ownDrawing = (drawn: readonly DrawnSource[] | undefined): ReadonlySet<number> | null => {
+  if (!drawn) return null;
+  const ids = new Set<number>();
+  for (const { object, instance } of drawn) for (const id of soup.meshesOf(object, instance)) ids.add(id);
+  return ids;
+};
+
 const shapes: Shape[] = [];
 physics.world.forEachCollider((c) => {
   // A sensor is a closure for the routes, not a body; the crowd are people,
@@ -412,7 +445,7 @@ physics.world.forEachCollider((c) => {
   if (kind === 'ground' || kind === PARK_EDGE_SOLID) return;
   const bounds = boundsOf(R, c);
   if (!bounds) return;
-  shapes.push(shapeOf(c, info?.owner ?? '', kind, bounds.min, bounds.max, isMoving(c), info?.warped === true));
+  shapes.push(shapeOf(c, info?.owner ?? '', kind, bounds.min, bounds.max, isMoving(c), info?.warped === true, ownDrawing(info?.drawn)));
 });
 
 /** A drawn top taken as a plane: a point on it and its unit normal. */
@@ -420,22 +453,24 @@ interface Plane { x: number; y: number; z: number; nx: number; ny: number; nz: n
 const planeY = (p: Plane, x: number, z: number): number => p.y - (p.nx * (x - p.x) + p.nz * (z - p.z)) / p.ny;
 const COS_PLANE = Math.cos(PLANE_ANGLE / DEG);
 
-/** The nearest up-facing drawn face to `y` in the column, within `window`. */
-const nearestTop = (x: number, z: number, y: number, window: number): ColumnHit | null => {
+/** The nearest up-facing drawn face to `y` in the column, within `window` — of `own`'s meshes only, given. */
+const nearestTop = (x: number, z: number, y: number, window: number, own: ReadonlySet<number> | null = null): ColumnHit | null => {
   let best: ColumnHit | null = null;
   for (const hit of soup.column(x, z, y - window, y + window)) {
     if (hit.ny < 0.5) continue;
+    if (own && !own.has(hit.mesh)) continue;
     if (!best || Math.abs(hit.y - y) < Math.abs(best.y - y)) best = hit;
   }
   return best;
 };
 
-/** The face of plane `p` drawn over `(x, z)`, if it is drawn there. */
-const onPlane = (p: Plane, x: number, z: number): ColumnHit | null => {
+/** The face of plane `p` drawn over `(x, z)`, if it is drawn there — by `own`'s meshes only, given. */
+const onPlane = (p: Plane, x: number, z: number, own: ReadonlySet<number> | null = null): ColumnHit | null => {
   const want = planeY(p, x, z);
   let best: ColumnHit | null = null;
   for (const hit of soup.column(x, z, want - PLANE_TOL, want + PLANE_TOL)) {
     if (hit.nx * p.nx + hit.ny * p.ny + hit.nz * p.nz < COS_PLANE) continue;
+    if (own && !own.has(hit.mesh)) continue;
     if (!best || Math.abs(hit.y - want) < Math.abs(best.y - want)) best = hit;
   }
   return best;
@@ -453,12 +488,22 @@ const normalOf = (given: (x: number, z: number) => number, x: number, z: number)
 /**
  * Fit a given top (`given`, world `y` over a column) against the drawn one,
  * over `points` inside it. `centre` orders the search for the anchor.
+ *
+ * `own`, the solid's own drawing (`Shape.own`), when it is known: the anchor
+ * and its plane are faces of that drawing only, and a point counts only where
+ * the plane is the own top nearest the collider's — where something else of
+ * its own is drawn nearer (a funnel on a boiler), the plane runs on under it
+ * and is `beyond`. Before #946 any drawing near the collider's top anchored
+ * it: a pylon's to the track resting on it (3.86 m), a castle tower's to the
+ * roof deck beside it (11.6 m), a fairy-light pole's to a tree's canopy
+ * (1.34 m) — each a face of something else, leaning 41–127° off the top.
  */
 const fitTop = (
   points: readonly [number, number][],
   centre: [number, number],
   given: (x: number, z: number) => number,
   normalAt?: (x: number, z: number) => [number, number, number] | null,
+  own: ReadonlySet<number> | null = null,
 ): TopFit => {
   const ordered = [...points].sort((p, q) => Math.hypot(p[0] - centre[0], p[1] - centre[1]) - Math.hypot(q[0] - centre[0], q[1] - centre[1]));
   const far = Math.max(1e-6, Math.hypot(ordered[ordered.length - 1]![0] - centre[0], ordered[ordered.length - 1]![1] - centre[1]));
@@ -468,7 +513,7 @@ const fitTop = (
     if (Math.hypot(x - centre[0], z - centre[1]) > CORE * far + 1e-6) break;
     const y = given(x, z);
     if (!Number.isFinite(y)) continue;
-    const hit = nearestTop(x - SHIFT, z, y, ANCHOR);
+    const hit = nearestTop(x - SHIFT, z, y, ANCHOR, own);
     if (!hit) continue;
     plane = { x, y: hit.y, z, nx: hit.nx, ny: hit.ny, nz: hit.nz };
     mesh = soup.names[hit.mesh]!;
@@ -477,7 +522,7 @@ const fitTop = (
   if (!plane) {
     const [x, z] = ordered[0]!;
     const y = given(x, z);
-    const hit = Number.isFinite(y) ? nearestTop(x - SHIFT, z, y, WINDOW) : null;
+    const hit = Number.isFinite(y) ? nearestTop(x - SHIFT, z, y, WINDOW, own) : null;
     return { anchored: false, centre: hit ? hit.y - y : null, lean: 0, n: 0, beyond: 0, worst: 0, worstAt: [x, z], mesh: hit ? soup.names[hit.mesh]! : '' };
   }
   const [gx, gy, gz] = normalAt?.(plane.x, plane.z) ?? normalOf(given, plane.x, plane.z);
@@ -489,8 +534,10 @@ const fitTop = (
   for (const [x, z] of points) {
     const y = given(x, z);
     if (!Number.isFinite(y)) continue;
-    const hit = onPlane(plane, x - SHIFT, z);
+    const hit = onPlane(plane, x - SHIFT, z, own);
     if (!hit) { beyond += 1; continue; }
+    // Something else of its own drawn nearer the collider's top than the plane is: the plane is not its top here.
+    if (own && nearestTop(x - SHIFT, z, y, Math.abs(hit.y - y) - 1e-3, own)) { beyond += 1; continue; }
     n += 1;
     const error = hit.y - y;
     if (Math.abs(error) > Math.abs(worst)) { worst = error; worstAt = [x, z]; }
@@ -596,7 +643,7 @@ for (const shape of shapes) {
     sheared: false,
     soft: softTopped(kind),
     height: Number.isFinite(topAtCentre) ? topAtCentre - groundAtCentre : Infinity,
-    top: standable && Number.isFinite(topAtCentre) && insidePoints.length > 0 ? fitTop(insidePoints, [cx, cz], given, TIP === 0 ? (x, z) => shape.topNormalAt(x, z) : undefined) : null,
+    top: standable && Number.isFinite(topAtCentre) && insidePoints.length > 0 ? fitTop(insidePoints, [cx, cz], given, TIP === 0 ? (x, z) => shape.topNormalAt(x, z) : undefined, shape.own) : null,
     side: null,
   };
 
@@ -609,7 +656,7 @@ for (const shape of shapes) {
   // as the wall sticking out. The collider's face is read off the collider at
   // that height, so a tapering one is held to the section she meets there.
   const yRef = banded ? baseAtCentre : Number.isFinite(topAtCentre) ? topAtCentre - 0.05 : terrainHeight(cx, cz) + 1;
-  interface Probe { gx: number; gy: number; gz: number; up: [number, number, number]; tx: number; ty: number; tz: number; level: number; key: string }
+  interface Probe { gx: number; gy: number; gz: number; up: [number, number, number]; tx: number; ty: number; tz: number; level: number; key: string; face: [number, number, number] | null }
   const probes: Probe[] = [];
   for (const [px, pz, nx, nz] of shape.perimeter()) {
     const ground = sample(px + nx * 0.3, pz + nz * 0.3, yRef);
@@ -628,7 +675,11 @@ for (const shape of shapes) {
       const fromZ = pz + nz * REACH;
       const toFace = shape.faceAlong(fromX, y, fromZ, -nx, -nz, 2 * REACH);
       if (toFace === null) continue;
-      probes.push({ gx: fromX - nx * toFace - SHIFT, gy: y, gz: fromZ - nz * toFace, up, tx: nx, ty: 0, tz: nz, level, key: `${px},${pz}` });
+      const face = shape.faceNormalAlong(fromX, y, fromZ, -nx, -nz, 2 * REACH);
+      // The collider's face met here is a top or an underside (a roof's slope), not a side at her feet: the drawn
+      // sides it is held against are only faces steeper than SIDE_MAX_NY, so neither is this one.
+      if (face && Math.abs(face[1]) >= SIDE_MAX_NY) continue;
+      probes.push({ gx: fromX - nx * toFace - SHIFT, gy: y, gz: fromZ - nz * toFace, up, tx: nx, ty: 0, tz: nz, level, key: `${px},${pz}`, face: face && LEAN_TIP ? [face[0], face[1] - LEAN_TIP * face[0], face[2]] : face });
     }
   }
   if (probes.length) {
@@ -643,12 +694,19 @@ for (const shape of shapes) {
       const name = soup.names[hit.mesh]!;
       firstHits.set(name, (firstHits.get(name) ?? 0) + 1);
     }
+    // Its own meshes: its drawing, where `Physics` says what that is; else
+    // its top's and any met by a fair share of lines (a name, and names are
+    // not unique — `Shape.own`).
     const own = new Set<string>();
     if (record.top?.anchored) own.add(record.top.mesh);
     for (const [name, count] of firstHits) if (count >= Math.max(2, OWN_SHARE * hits)) own.add(name);
-    const accept = (mesh: number): boolean => own.has(soup.names[mesh]!);
+    const ownIds = shape.own;
+    const accept = ownIds ? (mesh: number): boolean => ownIds.has(mesh) : (mesh: number): boolean => own.has(soup.names[mesh]!);
+    const anyOwn = ownIds ? ownIds.size > 0 : own.size > 0;
     const offsets: number[] = [];
     const radialFaces: [number, number, number][] = [];
+    // The collider's own faces at the same probes, the same way: what the drawn side's lean is held against.
+    const colliderFaces: [number, number, number][] = [];
     const worldFaces: [number, number, number][] = [];
     const byLevel = new Map<number, [number, number, number][]>();
     const byPoint = new Map<string, [number, number][]>();
@@ -656,7 +714,7 @@ for (const shape of shapes) {
     const sideMeshes = new Map<string, number>();
     for (const p of probes) {
       let offset: number | null = null;
-      const hit = own.size ? across(p, accept) : null;
+      const hit = anyOwn ? across(p, accept) : null;
       if (hit && hit.facing <= 0) {
         offset = REACH - hit.t;
         const name = soup.names[hit.mesh]!;
@@ -666,9 +724,16 @@ for (const shape of shapes) {
         const hz = hit.nz - nu * p.up[2];
         const plan = Math.hypot(hx, hz);
         if (plan > 1e-6) radialFaces.push([hx / plan, hz / plan, nu]);
+        if (plan > 1e-6 && p.face) {
+          const cu = p.face[0] * p.up[0] + p.face[1] * p.up[1] + p.face[2] * p.up[2];
+          const fx = p.face[0] - cu * p.up[0];
+          const fz = p.face[2] - cu * p.up[2];
+          const fPlan = Math.hypot(fx, fz);
+          if (fPlan > 1e-6) colliderFaces.push([fx / fPlan, fz / fPlan, cu]);
+        }
         const worldPlan = Math.hypot(hit.nx, hit.nz);
         if (worldPlan > 1e-6) worldFaces.push([hit.nx / worldPlan, hit.nz / worldPlan, hit.ny]);
-      } else if (own.size) {
+      } else if (anyOwn) {
         // Started inside the drawn thing: looking outward from the face, the
         // first of its own sides met is one it leaves by.
         const out = soup.segment(p.gx, p.gy, p.gz, p.tx, 0, p.tz, PROTRUDE, WORLD_UP, SIDE_MAX_NY, accept);
@@ -686,6 +751,7 @@ for (const shape of shapes) {
     };
     const radial = fitLean(radialFaces, LEAN_MAX_SIN);
     const world = fitLean(worldFaces, LEAN_MAX_SIN);
+    const colliderLean = fitLean(colliderFaces, LEAN_MAX_SIN);
     const ankle = [...byLevel.keys()].sort((p, q) => p - q).map((level) => fitLean(byLevel.get(level)!)).find((fit) => fit !== null) ?? null;
     const spreads: number[] = [];
     for (const levels of byPoint.values()) if (levels.length >= 2) spreads.push(Math.abs(levels[levels.length - 1]![1] - levels[0]![1]));
@@ -703,8 +769,8 @@ for (const shape of shapes) {
       taper: radial ? Math.asin(Math.max(-1, Math.min(1, radial[0]))) * DEG : null,
       worldLean: world ? Math.asin(Math.min(1, Math.hypot(world[1], world[2]))) * DEG : null,
       worldToPlanet: world ? toOutward(-world[1], -world[2]) : null,
-      // Against the solid's own up (the header's `relLean`): the same fit as `lean`.
-      relLean: radial ? Math.asin(Math.min(1, Math.hypot(radial[1], radial[2]))) * DEG : null,
+      // Against the collider's own sides (the header's `relLean`): the drawn faces' lean less the collider's, fitted alike at the same probes.
+      relLean: radial ? Math.asin(Math.min(1, colliderLean ? Math.hypot(radial[1] - colliderLean[1], radial[2] - colliderLean[2]) : Math.hypot(radial[1], radial[2]))) * DEG : null,
       spread: spreads.length ? spreads[Math.floor(spreads.length / 2)]! : 0,
       meshes: [...sideMeshes].sort((p, q) => q[1] - p[1]).slice(0, 2).map(([name]) => name),
     };
