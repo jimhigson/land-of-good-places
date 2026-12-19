@@ -44,6 +44,7 @@ function choiceWith(hatId: string | null, name = 'Wren'): CharacterCreationChoic
     shoeKind: 'plain',
     shoeColour: 0xffffff,
     glassesKind: null,
+    wheelchair: false,
     hat: hatId === null ? null : specFor(hatId),
     pet: specFor(PET),
   };

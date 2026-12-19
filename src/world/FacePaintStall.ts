@@ -784,6 +784,7 @@ function playerLook(): FacePaintLook {
     hatId: worn?.id ?? '',
     petId: '',
     glasses: state.player.glassesKind,
+    wheelchair: state.player.wheelchair,
     // The camera never leaves the face here, so a worn keyring is never
     // actually in shot — populated for real anyway, rather than left `''`,
     // because this function's whole point is "how she really looks", and a

@@ -1275,3 +1275,31 @@ ghost floating by the door.
   hood, chimney and ghost are hulls, all owned by `'booth'` (`minigames/stalls.ts`).
 - Only the outside changed: it is still the `spookyHouse` stall, and pressing
   at its door drops the curtain on the same mini-game.
+
+### 54 — The wheelchair, authored in Sculta (`src/art/models/wheelchair.ts`)
+
+Jim, 19 Dec 2026: *"some NPCs should be wheelchair users, and also in the
+character select screen, can choose a wheelchair. The backpack should be on
+the chair in this case."*
+
+A sky-blue tube frame with pink grips, a stone-pink seat and backrest, two big
+wheels with ink tyres, lemon rims, six spokes and push rims, two little ink
+casters at the front, and a footrest. Sized round the kid rig, not the other
+way round: the seat's top is at 0.22 m, just under her torso, so she sits in
+it with her hips where they always are (`KID_HIP_HEIGHT`) and nothing sized to
+her body moves; her hands meet the push rims; it is 1.09 m across the tyres,
+inside `PLAYER_RADIUS` and inside a Rail Race lane.
+
+- `art/sculta/wheelchair.sculta` is the source and owns every shape number. Its
+  header has the build line: `pnpm dlx sculta-3d@0.4.7 eval --scene --strict
+  --out src/art/assets/wheelchair.glb art/sculta/wheelchair.sculta`, then
+  `pnpm run pack:wheelchair` (budget 160 KB; ships at 136 KB). Render:
+  `art/renders/wheelchair-iso.png`.
+- Nodes: `frame`, `footrest`, `grips`, `seat`, `back`, and `tyre_0/1`,
+  `wheel_0/1`, `caster_0/1` — each pair one mesh, placed by its node, pivoted
+  on its axle so code turns it (`wheelchairRoller`). Origin on the ground under
+  her, facing +Z.
+- Colours in `wheelchair.ts`, one row per node; a node without a row, or a row
+  without a node, throws at load.
+- Her bag hangs on the back: `bagMount`, moved back by however far puts the
+  front of the bag she wears against the backrest (`BackpackRig.frontOf`).
