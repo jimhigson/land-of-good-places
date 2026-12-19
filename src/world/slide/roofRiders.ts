@@ -825,8 +825,13 @@ const FRONT_CONE = 0.5;
  * (`Building.addLobbyBackWall`, 1.8 m in; the door's middle is 0.85 m in).
  */
 const INTO_THE_LOBBY = 0.4;
-/** How far under the castle she is kept while she climbs, metres below its courtyard floor. */
-const HIDDEN_BELOW = -3;
+/**
+ * Where under the castle she is kept while she climbs, metres in its own frame
+ * (its ground-floor deck is 0): well into the ground, which the deck stands at
+ * most ~1.7 m clear of at the facade, so nothing of her, her label or her
+ * shadow reaches the surface.
+ */
+const HIDDEN_BELOW = -8;
 /** Seconds climbing the castle's stairs, out of sight. */
 const CLIMB_MIN = 6;
 const CLIMB_MAX = 10;
