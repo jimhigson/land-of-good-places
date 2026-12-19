@@ -156,3 +156,15 @@ all 16 parks re-solved once, CI green. Do not merge it; the Overseer does.
   `acceptParkInRange`), then set seed 5's manifest `restart` to the accepted N
   and install it the official way: `LGP_SEEDS=5 build:parks -- --recorded-only`.
   Same for any other seed that caps (start at its first unrun restart).
+- 01:57 Overseer: 6 lanes, nice, park-solve.lock, start nothing while 1-min load > 14.
+  Pass 9 stopped (13/15 had barely started). Search now: scratchpad
+  `combined/blocks.mts` (BLOCKS_FILES=<dir>; args `<worktree> 6 13:1 15:0 5:7 2:3 11:4`),
+  log `combined/blocks2/log`, solved files `combined/blocks2/files/`. It is
+  build:parks' own file route (park-file-probe solve, then park-attempt on the
+  file) through `acceptParkInRange`, so a restart equal to a manifest's recorded
+  one is solved, not hydrated from the stale parks/ file (that broke seed 5 r7
+  on the first try: parks/5.json and its manifest line are out of step).
+- Accepted so far: 15 at r0 (02:14). Install all at the end, one run:
+  set each seed's manifest `restart` to its accepted N, then
+  `LGP_SEEDS=... LGP_LANES=5 pnpm run build:parks -- --force --recorded-only`.
+- Seed 5 is the default seed most checks use: open the draft PR as soon as 5 is in.
