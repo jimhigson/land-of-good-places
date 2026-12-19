@@ -715,6 +715,13 @@ export function hazardTapeTexture(repeat = 4): CanvasTexture {
    real, readable words, painted on, visible on approach rather than after a
    button press. This is not a reopening of the 28 July ruling for signage in
    general; it is one board, named by him, that gets its words back.
+
+   **The second, also his: the station badges ({@link stationBadgeTexture}).**
+   Jim, 19 December 2026: *"make the train stations have a logo outside on a
+   large sign similar to the London underground roundal"*. A roundel's bar
+   carries the station's name, so each station's badge carries its own, in
+   the same painted lettering as the gate and the welcome sign, at the welcome
+   sign's size.
 --------------------------------------------------------------------------- */
 
 /** Canvas height of the name pill (see {@link nameLabelTexture}). */
@@ -894,6 +901,215 @@ function wrapCanvasText(
   }
   if (current) lines.push(current);
   return lines;
+}
+
+/**
+ * **The shape of a station's badge, in metres** — what
+ * {@link stationBadgeTexture} paints to. Owned by `art/models/stationSign.ts`,
+ * which cuts the badge to it and hands it here; nothing is typed twice.
+ */
+export interface StationBadgeLayout {
+  /** The scalloped ring's edge, at the middle of its scallops. */
+  readonly ringRadius: number;
+  /** How far each scallop bulges out past {@link ringRadius}, and dips in. */
+  readonly scallop: number;
+  /** How many scallops round the ring. */
+  readonly scallops: number;
+  /** The cream middle's radius: the ring's inside edge. */
+  readonly innerRadius: number;
+  /** From the badge's middle to the tip of the bar's rounded end. */
+  readonly barHalfLength: number;
+  /** Half the bar's height, and the radius of its rounded ends. */
+  readonly barHalfHeight: number;
+  /** The name's font size on the bar. */
+  readonly letterEm: number;
+}
+
+/**
+ * **How far the badge's painted face reaches from its middle**, across and up:
+ * the canvas covers exactly this box, and the badge's UVs are read off it
+ * (`stationSign.ts`), so the two cannot disagree about where a pixel lands.
+ */
+export function stationBadgeExtent(badge: StationBadgeLayout): { readonly halfWidth: number; readonly halfHeight: number } {
+  const ringReach = badge.ringRadius + badge.scallop;
+  return { halfWidth: Math.max(badge.barHalfLength, ringReach), halfHeight: Math.max(badge.barHalfHeight, ringReach) };
+}
+
+/** Canvas pixels per metre of a station's badge: a little crisper than the welcome sign, being further off. */
+const STATION_BADGE_PX_PER_METRE = 300;
+
+/**
+ * **A station's badge, the whole face in one texture** — the park railway's
+ * own roundel. Jim, 19 December 2026: *"similar to the London underground
+ * roundal, within copyright reasonable considerations."*
+ *
+ * So it has a roundel's grammar — a ring, and a bar across it with the
+ * station's name — and none of Transport for London's mark. The ring is
+ * scalloped, not round, in the station's own accent (lemon for Sunny Side, sky
+ * for Bluebell Halt) and set with fairground bulbs; the bar is a plum pill with
+ * rounded ends, not a blue rectangle; the lettering is the park's painted face
+ * ({@link paintedSignFont}), not Johnston; and the cream middle carries a
+ * little steam engine and a heart. No red ring, no blue bar, no "UNDERGROUND".
+ *
+ * One texture, worn by the badge's own front and back (the back mirrored so it
+ * reads from behind too), as the welcome sign's board wears its face: no
+ * surfaces stacked to z-fight. The ring's colour fills the whole canvas and
+ * the bar's edge is painted wide, so the badge's sides — which take the
+ * colour at the edge of the face — come out the ring's colour round the ring
+ * and the bar's round the bar.
+ *
+ * Cached by name, colour and shape: each station paints its badge once.
+ */
+export function stationBadgeTexture(name: string, accent: number, badge: StationBadgeLayout): CanvasTexture {
+  return cached(`stationBadge:${name}:${accent}:${JSON.stringify(badge)}`, () => {
+    const { halfWidth, halfHeight } = stationBadgeExtent(badge);
+    const width = Math.round(2 * halfWidth * STATION_BADGE_PX_PER_METRE);
+    const height = Math.round(2 * halfHeight * STATION_BADGE_PX_PER_METRE);
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('2D canvas context unavailable');
+
+    // The badge's own frame (metres, +y up, origin at its middle) onto the canvas.
+    const sx = width / (2 * halfWidth);
+    const sy = height / (2 * halfHeight);
+    const px = (x: number): number => (x + halfWidth) * sx;
+    const py = (y: number): number => (halfHeight - y) * sy;
+    const m = (metres: number): number => metres * sx;
+    const ink = hexToCss(PALETTE.ink);
+    const cream = hexToCss(PALETTE.signBoard);
+
+    // The ring: everywhere, so every edge of the badge but the bar's is its colour.
+    ctx.fillStyle = hexToCss(accent);
+    ctx.fillRect(0, 0, width, height);
+
+    // The cream middle, inked round.
+    ctx.beginPath();
+    ctx.arc(px(0), py(0), m(badge.innerRadius), 0, Math.PI * 2);
+    ctx.fillStyle = cream;
+    ctx.fill();
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = m(0.025);
+    ctx.stroke();
+
+    // Fairground bulbs round the ring, one between each pair of scallops —
+    // offset half a step, so the two either side of the bar sit wholly under
+    // it or wholly clear of it, never cut in half by its edge.
+    const band = badge.ringRadius - badge.scallop - badge.innerRadius;
+    const bulbAt = badge.innerRadius + band / 2;
+    const bulbRadius = band * 0.18;
+    const bulbColours = [PALETTE.fairyWarm, PALETTE.fairyPink, PALETTE.fairyMint, PALETTE.fairyBlue];
+    for (let k = 0; k < badge.scallops; k += 1) {
+      const angle = Math.PI / 2 + ((k + 0.5) / badge.scallops) * Math.PI * 2;
+      ctx.beginPath();
+      ctx.arc(px(Math.cos(angle) * bulbAt), py(Math.sin(angle) * bulbAt), m(bulbRadius), 0, Math.PI * 2);
+      ctx.fillStyle = hexToCss(bulbColours[k % bulbColours.length]!);
+      ctx.fill();
+      ctx.lineWidth = m(0.014);
+      ctx.strokeStyle = ink;
+      ctx.stroke();
+    }
+
+    // A little engine over the bar and a heart under it, each in the middle of
+    // its crescent of cream.
+    const crescent = (badge.barHalfHeight + badge.innerRadius) / 2;
+    const room = badge.innerRadius - badge.barHalfHeight;
+    paintLittleEngine(ctx, px(0), py(crescent), m(room * 1.05), m(room * 0.72), ink);
+    paintHeart(ctx, px(0), py(-crescent), m(room * 0.5), ink);
+
+    // The bar: a plum pill, a cream line just inside it, the name in cream.
+    const barLeft = px(-badge.barHalfLength);
+    const barTop = py(badge.barHalfHeight);
+    const barWidth = m(2 * badge.barHalfLength);
+    const barHeight = m(2 * badge.barHalfHeight);
+    roundedRect(ctx, barLeft, barTop, barWidth, barHeight, barHeight / 2);
+    ctx.fillStyle = ink;
+    ctx.fill();
+    // Painted wide, half of it past the bar's edge, so the bar's sides take plum.
+    ctx.lineWidth = 6;
+    ctx.strokeStyle = ink;
+    ctx.stroke();
+    const inset = m(0.05);
+    roundedRect(ctx, barLeft + inset, barTop + inset, barWidth - 2 * inset, barHeight - 2 * inset, barHeight / 2 - inset);
+    ctx.lineWidth = m(0.018);
+    ctx.strokeStyle = cream;
+    ctx.stroke();
+
+    ctx.font = paintedSignFont(Math.round(m(badge.letterEm)));
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = cream;
+    ctx.fillText(name, px(0), py(0), m(2 * (badge.barHalfLength - badge.barHalfHeight * 0.6)));
+
+    const texture = new CanvasTexture(canvas);
+    texture.colorSpace = SRGBColorSpace;
+    texture.anisotropy = 4;
+    return texture;
+  });
+}
+
+/** A little steam engine facing left, `width` by `height` px, centred on (cx, cy): pink, inked. */
+function paintLittleEngine(ctx: CanvasRenderingContext2D, cx: number, cy: number, width: number, height: number, ink: string): void {
+  const left = cx - width / 2;
+  const top = cy - height / 2;
+  const at = (fx: number, fy: number): [number, number] => [left + fx * width, top + fy * height];
+  const line = Math.max(1, height * 0.07);
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = line;
+  ctx.strokeStyle = ink;
+
+  // Chimney, then the boiler and the cab over its foot.
+  ctx.fillStyle = ink;
+  const [chimneyX, chimneyY] = at(0.12, 0.0);
+  ctx.fillRect(chimneyX, chimneyY, width * 0.12, height * 0.36);
+  ctx.fillStyle = hexToCss(PALETTE.markerPink);
+  const [boilerX, boilerY] = at(0.02, 0.28);
+  roundedRect(ctx, boilerX, boilerY, width * 0.64, height * 0.4, height * 0.16);
+  ctx.fill();
+  ctx.stroke();
+  const [cabX, cabY] = at(0.6, 0.06);
+  roundedRect(ctx, cabX, cabY, width * 0.36, height * 0.62, height * 0.06);
+  ctx.fill();
+  ctx.stroke();
+  // The cab's window, and its roof.
+  ctx.fillStyle = hexToCss(PALETTE.signBoard);
+  const [windowX, windowY] = at(0.68, 0.16);
+  roundedRect(ctx, windowX, windowY, width * 0.2, height * 0.2, height * 0.04);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = ink;
+  const [roofX, roofY] = at(0.56, 0.0);
+  roundedRect(ctx, roofX, roofY, width * 0.44, height * 0.1, height * 0.05);
+  ctx.fill();
+
+  // Three wheels.
+  for (const fx of [0.18, 0.44, 0.78]) {
+    const [wx, wy] = at(fx, 0.8);
+    ctx.beginPath();
+    ctx.arc(wx, wy, height * 0.17, 0, Math.PI * 2);
+    ctx.fillStyle = ink;
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(wx, wy, height * 0.05, 0, Math.PI * 2);
+    ctx.fillStyle = hexToCss(PALETTE.markerLemon);
+    ctx.fill();
+  }
+}
+
+/** A heart `size` px across, centred on (cx, cy): pink, inked. */
+function paintHeart(ctx: CanvasRenderingContext2D, cx: number, cy: number, size: number, ink: string): void {
+  const s = size / 2;
+  ctx.beginPath();
+  ctx.moveTo(cx, cy + s * 0.95);
+  ctx.bezierCurveTo(cx - s * 1.3, cy + s * 0.05, cx - s * 0.75, cy - s * 1.0, cx, cy - s * 0.4);
+  ctx.bezierCurveTo(cx + s * 0.75, cy - s * 1.0, cx + s * 1.3, cy + s * 0.05, cx, cy + s * 0.95);
+  ctx.closePath();
+  ctx.fillStyle = hexToCss(PALETTE.markerPink);
+  ctx.fill();
+  ctx.lineWidth = Math.max(1, size * 0.07);
+  ctx.strokeStyle = ink;
+  ctx.stroke();
 }
 
 /** Soft round blob used for fairy-light glows and the sun/moon halo. */

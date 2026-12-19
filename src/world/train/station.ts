@@ -13,6 +13,8 @@ import { woodTexture } from '../../core/textures';
 import { toonMaterial } from '../../art/style/materials';
 import { ART } from '../../art/style/artPalette';
 import { CHILD_FOOTPRINT, TALLEST_CHILD_HEIGHT } from '../../art/models/kid';
+import { createStationSign } from '../../art/models/stationSign';
+import { CAMERA_FACING_YAW } from '../../core/constants';
 import { standOnSphere, terrainHeight } from '../terrain';
 import type { Physics } from '../../physics/Physics';
 import type { InteractZone } from '../interact';
@@ -21,7 +23,8 @@ import type { TrainRoute } from './route';
 import { PLATFORM_LENGTH } from './clearance';
 
 /**
- * A little station: a platform, a stripy canopy, lamps and a bench.
+ * A little station: a platform, a stripy canopy, lamps, a bench, and its
+ * badge up on the canopy (`art/models/stationSign.ts`).
  *
  * Two of them, at opposite ends of the loop. They sit on the *inside* of the
  * track — the side the park is on — so a child walks up to one from the park
@@ -256,7 +259,7 @@ export class Station {
     this.deck = new DrawnPlate(this.drawing, { halfX: PLATFORM_WIDTH / 2, halfZ: PLATFORM_LENGTH / 2, top: PLATFORM_HEIGHT });
     this.surfaceY = this.deck.surfaceYAt(this.standX, this.standZ);
 
-    this.build(options, trackSide, physics);
+    this.build(options, trackSide, yaw, physics);
   }
 
   /** A point in the station's own frame (`across`, `along`), at `stand + yawed local` — where its colliders are counted from. */
@@ -310,8 +313,8 @@ export class Station {
 
   // ---------------------------------------------------------------- internals
 
-  /** `trackSide` is the local X direction the rails lie in. */
-  private build(options: StationOptions, trackSide: number, physics: Physics): void {
+  /** `trackSide` is the local X direction the rails lie in; `yaw` is the group's own. */
+  private build(options: StationOptions, trackSide: number, yaw: number, physics: Physics): void {
     const deckMaterial = toonMaterial(ART.cream);
     const edgeMaterial = toonMaterial(options.accent);
     const postMaterial = toonMaterial(PALETTE.wood);
@@ -399,6 +402,21 @@ export class Station {
     // a jump reaches it.
     physics.solid(roof, 'box', 'station canopy');
 
+    // --- the sign ------------------------------------------------------------
+    // The station's badge — the park railway's own roundel, its name on the
+    // bar (Jim, 19 Dec 2026) — standing on the middle of the canopy's roof,
+    // where it is seen from across the park and stands on nothing she walks.
+    // Turned, as every sign in the park is, to face the one camera
+    // (`CAMERA_FACING_YAW`) whichever way the station lies: in the group's own
+    // frame that is the camera's yaw less the group's. Its posts sink half the
+    // roof's thickness from its top at the middle, so they stay inside the
+    // slab across the roof's tilt — 0.03 m either way at the posts' 0.55 m.
+    const sign = createStationSign(options.name, options.accent, ROOF_THICKNESS / 2);
+    sign.root.position.set(trackSide * ROOF_OFFSET, PLATFORM_HEIGHT + CANOPY_HEIGHT + ROOF_THICKNESS / 2, CANOPY_CENTRE);
+    sign.root.rotation.y = CAMERA_FACING_YAW - yaw;
+    this.group.add(sign.root);
+    for (const part of sign.solids) physics.solid(part.drawn, part.shape, part.what);
+
     // Scalloped valance along the front — the one detail that turns a slab of
     // roof into a seaside station.
     const valance = new Mesh(
@@ -438,12 +456,9 @@ export class Station {
       this.group.add(leg);
     }
 
-    // The name board on its post is gone (family ruling, 28 July 2026: in-world
-    // signs are hard to read). It used to have to be turned to cancel the
-    // group's own yaw and face the camera's one fixed angle, which is a fair
-    // sign in itself that a board seen from a fixed 45° was never going to be
-    // easy reading. The name travels on the platform's interact zone now — see
-    // {@link Station.sign} — and the platform keeps its canopy, bench and lamps.
+    // The little name board on its post went on 28 July 2026 (family ruling:
+    // in-world signs were hard to read). The name came back, large, on the
+    // badge on the canopy (above): Jim asked for it, 19 Dec 2026.
 
     // --- lamps ---------------------------------------------------------------
     for (const along of [-2.6, -0.2] as const) {
