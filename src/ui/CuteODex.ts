@@ -18,6 +18,7 @@ import type { ShelfThing } from './dexShelfModels';
 import { dexInUse, dexUses, dexWhere, type DexUse } from './dexUse';
 import { DEX_PRIZE_COPY, DexPrize, hasSeenDexPrize, markDexPrizeSeen, type PrizeCopy, type PrizeParadeItem } from './DexPrize';
 import { DexReveal } from './DexReveal';
+import { iconLabel } from './Hud';
 
 /**
  * The Cute-o-dex — the collection book, and the shelf her things live on.
@@ -256,9 +257,9 @@ export class CuteODex {
     // --- the menu pill ----------------------------------------------------
     this.pill = document.createElement('button');
     this.pill.type = 'button';
-    this.pill.className = 'pill pill--dex';
-    this.pill.setAttribute('aria-label', 'Open my Cute-o-dex');
-    this.pill.innerHTML = '<span class="emoji">📖</span><span>Cute-o-dex</span>';
+    this.pill.className = 'pill pill--icon pill--dex';
+    iconLabel(this.pill, 'Open my Cute-o-dex');
+    this.pill.innerHTML = '<span class="emoji" aria-hidden="true">📖</span>';
     this.pill.addEventListener('click', () => {
       this.pill.blur();
       this.toggle();
@@ -616,7 +617,9 @@ export class CuteODex {
     const total = entries.length;
     const pictureBooksAllRead = everyPictureBookRead(state);
     const complete = found === total;
-    this.pill.innerHTML = `<span class="emoji">📖</span><span>${found}/${total}</span>`;
+    // Icon-only (Jim, 19 Dec 2026), so the tally lives in its name: spoken,
+    // and the tooltip a mouse gets on hover.
+    iconLabel(this.pill, `Open my Cute-o-dex: ${found} of ${total} found`);
     this.pill.dataset.active = this.open ? 'true' : 'false';
 
     // Neither celebration ever bursts out over an open library book — its last

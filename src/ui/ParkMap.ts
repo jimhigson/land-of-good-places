@@ -16,6 +16,7 @@ import { CAT_BUS_LENGTH, CAT_BUS_ROUTE_NUMBER } from '../world/entrance/catBus';
 import { capture, wheelNotches } from '../core/input/PointerControls';
 import { completesTap, tapCandidate, tapDriftedTooFar, type TapCandidate } from '../core/input/tapGesture';
 import { MAP_PALETTE, drawIcon } from './parkMapArt';
+import { iconLabel } from './Hud';
 import type { Silhouette } from './canvasSilhouette';
 import { parkMapFeatures, type MapFeature } from './parkMapContent';
 import {
@@ -393,15 +394,15 @@ export class ParkMap {
     this.deps = deps;
     this.button = document.createElement('button');
     this.button.type = 'button';
-    this.button.className = 'pill pill--map';
-    this.button.setAttribute('aria-label', 'Open the park map');
-    this.button.innerHTML = '<span class="emoji">🗺️</span><span>Map</span>';
+    this.button.className = 'pill pill--icon pill--map';
+    iconLabel(this.button, 'Open the park map');
+    this.button.innerHTML = '<span class="emoji" aria-hidden="true">🗺️</span>';
     this.button.addEventListener('click', () => {
       this.button.blur();
       this.toggle();
     });
-    // Into the HUD's menu drawer, with the other pills — see `ui/Hud.ts`.
-    (container.querySelector('.hud-menu-items') ?? container).append(this.button);
+    // Into the HUD's top row, with the other buttons — see `ui/Hud.ts`.
+    (container.querySelector('.hud-menu') ?? container).append(this.button);
 
     this.root = document.createElement('div');
     this.root.className = 'parkmap';

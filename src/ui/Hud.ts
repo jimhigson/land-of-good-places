@@ -4,8 +4,8 @@ import { gameStore, type GameState } from '../state';
 export const PAD_PILL_SHOWN_MS = 1800;
 
 /**
- * The on-screen overlay: one menu button, the things behind it, and the
- * prompts along the bottom.
+ * The on-screen overlay: one row of buttons along the top, and the prompts
+ * along the bottom.
  *
  * Plain DOM on top of the canvas rather than in-world geometry — it is crisp at
  * every resolution, costs nothing to render, and a six-year-old's tablet can
@@ -15,45 +15,29 @@ export const PAD_PILL_SHOWN_MS = 1800;
  * to the store. Per-frame values that are too noisy for the store (the FPS
  * counter) come in through {@link setFps}.
  *
- * ## The menu (GAME_DESIGN.md, "The top bar takes too much space")
+ * ## The row (no menu any more)
  *
- * The family: *"All the buttons at the top take up too much space. Hide them
- * behind a single menu button that expands to show them. The clock icon isn't
- * even useful so remove it entirely."*
+ * The top-left used to be one ☰ button hiding everything behind it (the
+ * family: *"All the buttons at the top take up too much space. Hide them
+ * behind a single menu button"*). Since then the clock, the park's name, the
+ * help, the "Look" pill and the backpack have all gone, which left three
+ * things behind it. Jim, 19 December 2026: *"With just three the menu is
+ * redundant and simplified, icon-only buttons can show all the time."*
  *
- * So the top-left is now **one** button. Pressing it drops the purse, the
- * Cute-o-dex and the map out underneath it; pressing
- * it again, pressing any of them, or touching anything else puts them away.
- * The clock is **gone** — not moved in here, deleted, along with
- * `Hud.setClock` and its call site. The day/night cycle itself is untouched;
- * `DayNight.formatClock()` survives for the debug line and for whatever wants
- * it later.
+ * So the menu button is gone and its drawer with it. The top-left is one row,
+ * always shown: the purse (a count, so it keeps its number), then the
+ * Cute-o-dex, Next day and the map as **icon-only** buttons — the emoji, a
+ * spoken name in `aria-label`, the same name as a `title` for a mouse, and a
+ * tap target a six-year-old's thumb can find (`.pill--icon` in `style.css`).
  *
- * The park's name and the controls help are gone too (Jim, 16 December 2026:
- * *"there's also a menu item that says 'Land of Good Places' that does nothing
- * and can be removed. Help can also be removed from the menu."*). The name was
- * a label in a drawer of buttons, so a child pressed it and nothing happened;
- * the help was the only way to its panel, so the panel went with it.
- *
- * **The menu owns no game state at all** — no pause, no input capture, no
- * `uiOpen`. That is deliberate, and it is the lesson of the backpack bug that
- * once left taps, hops and the camera dead after a panel closed: the fix there
- * was `Shopping.syncPaused` re-deriving pause from `uiOpen` every frame rather
- * than toggling it at each call site, and the same principle taken one step
- * further says a dropdown that pauses nothing cannot leave anything paused.
- * The one flag it does own, {@link menuOpen}, is written to the DOM in exactly
- * one place ({@link applyMenu}) so the button, its `aria-expanded` and the
- * panel can never disagree either.
- *
- * The panel is `visibility: hidden` when closed, not merely transparent, so
- * the pills inside it — which carry `pointer-events: auto` of their own —
- * cannot swallow a tap meant for the park.
+ * The row owns no game state at all — no pause, no input capture, no
+ * `uiOpen` — and now it has no open/closed state either, so there is nothing
+ * in it that can be left in the wrong position.
  */
 export class Hud {
   private readonly root: HTMLElement;
+  /** The top row: the purse and the icon buttons. See {@link setMenuAvailable}. */
   private readonly menu: HTMLElement;
-  private readonly menuButton: HTMLButtonElement;
-  private readonly menuItems: HTMLElement;
   private readonly moneyPill: HTMLElement;
   private readonly padPill: HTMLElement;
   /** Whether a gamepad was connected last frame, and the timer that fades its pill. */
@@ -65,7 +49,6 @@ export class Hud {
 
   private readonly unsubscribe: () => void;
   private fps = 60;
-  private menuOpen = false;
   private nextDayHandler: (() => void) | null = null;
   /** See {@link setMenuAvailable}. Starts true: she spawns on her own feet. */
   private menuAvailable = true;
@@ -78,44 +61,13 @@ export class Hud {
     const top = document.createElement('div');
     top.className = 'hud-bar';
 
-    // One button, and everything else tucked behind it.
+    // One row, always shown. `hud-menu` is also what `ParkMap` looks for when
+    // it mounts its own button, so a panel that wants a button in the row says
+    // so by name rather than by position. (The Cute-o-dex's has a position,
+    // straight after the purse, so the HUD places it: `mountDexPill`.)
     this.menu = document.createElement('div');
-    this.menu.className = 'hud-menu';
-    this.menu.dataset.open = 'false';
-
-    this.menuButton = document.createElement('button');
-    this.menuButton.type = 'button';
-    // A real `<button>`, so GAME_DESIGN.md's HIGHLIGHT RULE covers it for
-    // nothing: the rainbow hover/focus outline and pointer cursor come from
-    // the global rule in `style.css`, and the activation flash from the
-    // delegated listener in `ui/TapBurst.ts`.
-    this.menuButton.className = 'pill pill--menu is-new';
-    this.menuButton.setAttribute('aria-controls', 'hud-menu-items');
-    this.menuButton.addEventListener('click', (event) => {
-      event.stopPropagation();
-      // Deliberately NOT blurred, unlike the pills that open a panel: this one
-      // is a toggle, and a keyboard player has to be able to press it again to
-      // put the menu away. A tap leaves no visible ring — `:focus-visible`
-      // only lights up for keyboard focus.
-      this.setMenuOpen(!this.menuOpen);
-    });
-    this.menuButton.addEventListener(
-      'animationend',
-      () => this.menuButton.classList.remove('is-new'),
-      { once: true },
-    );
-
-    // Carries `hud-row` as well as its own class so it keeps the pill spacing
-    // the top row always had — and `hud-menu-items` is what `ParkMap` looks
-    // for when it mounts its own pill, so a panel that wants a pill in the
-    // menu says so by name rather than by position. (The Cute-o-dex's has a
-    // position, the backpack's old one, so the HUD places it: `mountDexPill`.)
-    this.menuItems = document.createElement('div');
-    this.menuItems.className = 'hud-row hud-menu-items';
-    this.menuItems.id = 'hud-menu-items';
-    // Choosing something is also "I am done with the menu". Delegated, so the
-    // pills mounted later by other panels are covered without them knowing.
-    this.menuItems.addEventListener('click', () => this.setMenuOpen(false));
+    this.menu.className = 'hud-row hud-menu';
+    this.menu.id = 'hud-menu';
 
     this.moneyPill = pill('pill pill--money');
 
@@ -131,21 +83,19 @@ export class Hud {
     // handler is injected: the HUD knows nothing about beds.
     this.nextDayButton = document.createElement('button');
     this.nextDayButton.type = 'button';
-    this.nextDayButton.className = 'pill pill--next-day';
-    this.nextDayButton.setAttribute('aria-label', 'Next day: wake up in your bed');
-    this.nextDayButton.innerHTML = '<span class="emoji">🌅</span><span>Next day</span>';
+    this.nextDayButton.className = 'pill pill--icon pill--next-day';
+    iconLabel(this.nextDayButton, 'Next day: wake up in your bed');
+    this.nextDayButton.innerHTML = '<span class="emoji" aria-hidden="true">🌅</span>';
     this.nextDayButton.addEventListener('click', () => {
       this.nextDayButton.blur();
       this.nextDayHandler?.();
     });
 
-    this.menuItems.append(
+    this.menu.append(
       this.moneyPill,
       this.nextDayButton,
     );
-    this.menu.append(this.menuButton, this.menuItems);
     top.append(this.menu);
-    this.applyMenu();
 
     const bottom = document.createElement('div');
     bottom.className = 'hud-row bottom';
@@ -170,12 +120,6 @@ export class Hud {
     bottom.append(hints, this.debugPill);
     this.root.append(top, bottom);
 
-    // Tapping/clicking anywhere that isn't the menu closes it — "tap
-    // elsewhere", and just as much "start playing": the very next tap-to-walk
-    // on the canvas reaches this listener too, since it is not stopped or
-    // prevented here.
-    document.addEventListener('pointerdown', this.onOutsidePointerDown, true);
-
     this.unsubscribe = gameStore.subscribe((state) => this.render(state));
   }
 
@@ -199,35 +143,30 @@ export class Hud {
   }
 
   /**
-   * Whether the menu is offered at all — the button **and** everything behind
-   * it. False while an attraction has her (issue #404).
+   * Whether the top row is offered at all — the purse and every button in it.
+   * False while an attraction has her (issue #404).
    *
    * Jim, 30 August 2026: *"There are times when the menu button is not
    * appropriate, nor the map. The menu button should only show during normal
-   * gameplay. It should hide during attractions."*
+   * gameplay. It should hide during attractions."* The menu button has gone
+   * since (19 December 2026) but the rule has not: the row it became hides
+   * the same way.
    *
-   * ## Why this hides the drawer and not the button
+   * ## Why this hides the row and not each button
    *
-   * `this.menu` is the button *and* `hud-menu-items`, and `hud-menu-items` is
-   * where every panel that wants a pill mounts one by name — `ParkMap` and
-   * `CuteODex` both append into it from outside this file. Hiding the parent
-   * therefore takes the map away with the button, which is the other half of
-   * what Jim asked for, and takes away **any pill added there in future**
-   * without that pill's author knowing this rule exists. Hiding
-   * `this.menuButton` alone would have left the drawer's own contents as a
-   * second thing to remember, and the map would have had to be told
-   * separately — two definitions of "not now", kept in step by hand.
+   * `this.menu` is where every panel that wants a button mounts one by name —
+   * `ParkMap` appends into it from outside this file, and `CuteODex`'s pill
+   * is placed in it by `mountDexPill`. Hiding the row therefore takes the map
+   * away too, and takes away **any button added there in future** without its
+   * author knowing this rule exists. Hiding each button would have been a list
+   * to keep in step by hand.
    *
    * The map was *already* refused mid-ride (`ParkMap.openMap`'s `blocked()`
-   * dependency, and the `M` key goes through the same `toggle`). What changes
-   * is that its pill is no longer sitting there pressable and inert: a button
+   * dependency, and the `M` key goes through the same `toggle`). What this
+   * adds is that its button is not sitting there pressable and inert: a button
    * that does nothing when a six-year-old presses it reads as the game being
    * broken. So it hides rather than greys out — the same choice the money
    * pill already makes.
-   *
-   * An open menu is **closed** on the way in, before it is hidden. `menuOpen`
-   * left true behind a hidden element is a drawer sitting open on the frame
-   * the ride ends, which is not what "the ride is over" should look like.
    *
    * Called every frame from `Game.tick`, so it short-circuits when nothing has
    * changed, for the reason every per-frame setter here does:
@@ -236,7 +175,6 @@ export class Hud {
   setMenuAvailable(available: boolean): void {
     if (this.menuAvailable === available) return;
     this.menuAvailable = available;
-    if (!available) this.setMenuOpen(false);
     this.menu.style.display = available ? '' : 'none';
   }
 
@@ -284,48 +222,11 @@ export class Hud {
 
   dispose(): void {
     if (this.padPillTimer !== null) clearTimeout(this.padPillTimer);
-    document.removeEventListener('pointerdown', this.onOutsidePointerDown, true);
     this.unsubscribe();
     this.root.innerHTML = '';
   }
 
   // -------------------------------------------------------------- internals
-
-  /**
-   * Opens or closes the menu.
-   *
-   * Nothing else in the game is told, because nothing else in the game needs
-   * to know: the menu pauses nothing, captures no keys and blocks no taps.
-   */
-  private setMenuOpen(open: boolean): void {
-    if (this.menuOpen === open) return;
-    this.menuOpen = open;
-    this.applyMenu();
-  }
-
-  /** The single place the menu's one flag reaches the DOM. */
-  private applyMenu(): void {
-    this.menu.dataset.open = this.menuOpen ? 'true' : 'false';
-    // On the whole HUD too, so what floats over the park steps back while
-    // she chooses from the menu — see `[data-menu-open]` in `style.css`.
-    this.root.dataset.menuOpen = this.menuOpen ? 'true' : 'false';
-    this.menuButton.setAttribute('aria-expanded', this.menuOpen ? 'true' : 'false');
-    this.menuButton.setAttribute('aria-label', this.menuOpen ? 'Close the menu' : 'Open the menu');
-    this.menuButton.innerHTML =
-      `<span class="emoji">${this.menuOpen ? '✕' : '☰'}</span><span>Menu</span>`;
-    if (this.menuOpen) this.menuButton.classList.remove('is-new');
-  }
-
-  private readonly onOutsidePointerDown = (event: PointerEvent): void => {
-    const target = event.target as Node | null;
-
-    // This listener does not stop or prevent the event: the tap that puts the
-    // menu away is also the tap that walks the character, which is what "get
-    // out of the way" means.
-    if (this.menuOpen && !(target && (this.menuButton.contains(target) || this.menuItems.contains(target)))) {
-      this.setMenuOpen(false);
-    }
-  };
 
   private render(state: GameState): void {
     // Money only means anything once it can run out (mayhem mode) — in normal
@@ -336,6 +237,17 @@ export class Hud {
       this.moneyPill.innerHTML = `<span class="emoji">💰</span><span>${state.money}</span>`;
     }
   }
+}
+
+/**
+ * Names an icon-only button: `aria-label` for a screen reader, `title` for
+ * the tooltip a mouse gets on hover. The one place both are written, so they
+ * cannot say different things. Used by the HUD's own button and by the
+ * buttons other panels mount into its row (`CuteODex`, `ParkMap`).
+ */
+export function iconLabel(button: HTMLElement, label: string): void {
+  button.setAttribute('aria-label', label);
+  button.title = label;
 }
 
 function pill(className: string): HTMLElement {
