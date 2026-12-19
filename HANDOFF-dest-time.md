@@ -24,4 +24,14 @@ Ticket (Jim, 19 Dec 2026): "the current destination should be highlighted" and
   shown on tap/map pick, fades on arrive/cancel (existing behaviour).
 
 ## State
-- (update as commits land)
+- 8bd92d218 warp in Game/Navigator/Player/Physics/FrameStrides (tsc 0).
+- b21632ae9 rainbow beacon marker; root now leaned on local up (faceOnGround);
+  its 2 flat-primitives baseline entries deleted (check:flat-primitives 0).
+- 2f007516a check:tap-dash reworked: runs TimeWarp like Game.tick, wall-clock
+  seconds, asserts she never passes the walk + long ones warp; pure warp
+  clauses; hitch now mid-journey at full warp.
+- check:nav-frame mirrors the warp (it called the removed FrameStrides.settleAt).
+- DASH_CRUISE_SECONDS 3.5 -> 3.2 to absorb the ease-in; verify ARRIVE_BY 4.5
+  with check:tap-dash.
+- TODO: run check:tap-dash; vite build + preview :5872 + boot.mjs screenshot of
+  the beacon via /spawn + far tap; open PR.

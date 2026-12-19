@@ -214,6 +214,8 @@ import { PLAYER_PUT_DOWN, Player } from '../src/entities/Player.ts';
 import { terrainHeight } from '../src/world/terrain.ts';
 import { TapNavigator } from '../src/entities/TapNavigator.ts';
 import { FrameStrides } from '../src/entities/frameStrides.ts';
+import { TimeWarp } from '../src/entities/timeWarp.ts';
+import { substepsFor } from '../src/physics/Physics.ts';
 import { Parade } from '../src/entities/parade/Parade.ts';
 import { doorwayTapTarget } from '../src/entities/doorwayTap.ts';
 import { castleEntranceBand } from '../src/world/building/Building.ts';
@@ -485,7 +487,9 @@ const input = {
 const navigator = quietly(() => new TapNavigator(player, camera, input as never, herGrid, () => Infinity, sliced ? routes : null));
 navigator.throughDoorway = (x, y, z) => doorwayTapTarget(world.doorwayExits, x, y, z);
 const strides = new FrameStrides();
-strides.settleAt(DT);
+/** A long journey fast-forwards the world, as `Game.tick` has it (`entities/timeWarp.ts`). */
+const warp = new TimeWarp();
+warp.settleAt(DT);
 
 // Two pets, bought as a child buys them, in her parade on her grid.
 gameStore.hydrate({ v: SAVE_VERSION, at: 0, purchases: 0, game: {}, flags: {} });
@@ -499,8 +503,9 @@ const parade = quietly(() => new Parade(player as never, world, camera));
 park.scene.add(parade.group);
 parade.setNavGrid(herGrid, sliced ? routes : null);
 
-const context: FrameContext = {
+const context: { -readonly [K in keyof FrameContext]-?: FrameContext[K] } = {
   dt: DT,
+  timeScale: 1,
   elapsed: 0,
   input: input as never,
   playerPosition: player.position,
@@ -538,8 +543,11 @@ const frame = (between?: () => void, during?: () => void): void => {
   input.beginFrame();
   routes.beginFrame();
   routes.run();
-  context.dt = DT;
-  context.elapsed += DT;
+  // The frame's game time, as `Game.tick` makes it: the navigator's ask, read
+  // before anything steers, eased by the warp.
+  context.dt = warp.advance(DT, navigator.timeScale);
+  context.timeScale = warp.scale;
+  context.elapsed += context.dt;
   context.frame += 1;
   if (during) quietly(during);
   quietly(() => world.update(context));
@@ -547,7 +555,7 @@ const frame = (between?: () => void, during?: () => void): void => {
   quietly(() => parade.update(context));
   // And the physics catches up, as `Game.tick` ends every frame: every mover
   // has moved, so the world steps once and her body settles where it is.
-  world.physics.step(DT);
+  world.physics.step(context.dt, warp.scale > 1 ? substepsFor(context.dt) : 1);
   // Through a door: what `Game`'s `InteriorControls` do on the change of
   // space, which the harness's inert ones do not — drop the walk (`cancelWalk`)
   // and put the camera on her (`snapCamera`).
