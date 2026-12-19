@@ -103,7 +103,6 @@ export class BalloonRide implements GameSystem {
   private readonly eye = new Group();
   private readonly deckTop: Vector3;
   private player: Player | null = null;
-  private parade: { frontOfLine(): unknown } | null = null;
   private flight: BalloonFlight | null = null;
   private phase: Phase = 'parked';
   /** Seconds since lift-off. */
@@ -151,11 +150,6 @@ export class BalloonRide implements GameSystem {
 
   attachPlayer(player: Player): void {
     this.player = player;
-  }
-
-  /** Her line, for the spot beside her in the basket. Given by `World.attachParade`. */
-  attachParade(parade: { frontOfLine(): unknown }): void {
-    this.parade = parade;
   }
 
   /** The window's size, for the eye's lens — kept for when the eye is made. */
@@ -255,8 +249,6 @@ export class BalloonRide implements GameSystem {
     this.boardingNow.intoEyes = 0;
     this.phase = 'in';
     this.clock = 0;
-    // Asked so a pet is ready for the spot beside her (the parade does the rest).
-    void this.parade?.frontOfLine();
     player.beginRide(this.holder);
     this.onRideChange?.(true, false);
     this.rideView.board();
@@ -450,6 +442,7 @@ export class BalloonRide implements GameSystem {
     const root = this.balloon.root;
     root.position.copy(at);
     faceOnGround(root, yaw, 0.015 * Math.sin(elapsed * 0.7) * Math.min(1, Math.abs(bob) * 20));
+    // flat-ok: the basket's own up, leant by its quaternion
     if (bob !== 0) root.position.addScaledVector(_tmp.set(0, 1, 0).applyQuaternion(root.quaternion), bob);
     root.updateMatrixWorld(true);
   }

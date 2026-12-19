@@ -104,6 +104,7 @@ function envelopeProfile(): Vector2[] {
 function rod(a: Vector3, b: Vector3, radius: number, segments = 6): BufferGeometry {
   const length = a.distanceTo(b);
   const geometry = new CylinderGeometry(radius, radius, length, segments, 1);
+  // flat-ok: model-local, a cylinder's own axis turned onto the rod
   const turn = new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), new Vector3().subVectors(b, a).normalize());
   geometry.applyQuaternion(turn);
   const middle = new Vector3().addVectors(a, b).multiplyScalar(0.5);

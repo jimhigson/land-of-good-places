@@ -143,6 +143,7 @@ export class DrawnTops implements ObstacleTops {
       (collider) => physics.infoOf(collider)?.what !== 'ground' && physics.moverOf(collider) === undefined,
     );
     if (!hit) return Number.NEGATIVE_INFINITY;
+    // flat-ok: the world y of the hit itself, walked back down the ray's own (leant) direction
     return _from.y - _up.y * hit.timeOfImpact;
   }
 
@@ -151,6 +152,7 @@ export class DrawnTops implements ObstacleTops {
     if (box.max.x - box.min.x > WIDEST_BOX || box.max.z - box.min.z > WIDEST_BOX) return;
     const cx = (box.min.x + box.max.x) / 2;
     const cz = (box.min.z + box.max.z) / 2;
+    // flat-ok: a box's floor over the ground in its own column, only to drop the sky's things tens of metres up
     if (box.min.y - terrainHeight(cx, cz) > FLOATING) return;
     const c0 = Math.max(0, Math.floor((box.min.x - this.minX) / CELL));
     const c1 = Math.min(this.columns - 1, Math.ceil((box.max.x - this.minX) / CELL));

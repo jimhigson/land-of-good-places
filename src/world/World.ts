@@ -1319,7 +1319,6 @@ export class World implements GameSystem {
     this.train.attachParade(parade);
     this.ferrisWheel.attachParade(parade);
     this.coaster.attachParade(parade);
-    this.balloon?.attachParade(parade);
     this.library.attachParade(parade);
     this.arcade.attachCompanions(parade.group);
     parade.keepOff((x, y, z, radius) => this.train.onTheLine(x, y, z, radius));

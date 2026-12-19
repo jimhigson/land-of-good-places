@@ -139,6 +139,7 @@ function refusalAt(ask: SiteAsk, bearing: number, share: number): string | null 
   const ground = terrainHeight(x, z);
   for (let k = 0; k < 8; k += 1) {
     const a = (k / 8) * Math.PI * 2;
+    // flat-ok: the lawn's waves across the deck, 3.3 m — the planet's own curve over that is 2.5 cm
     if (Math.abs(terrainHeight(x + Math.sin(a) * DECK_RADIUS, z + Math.cos(a) * DECK_RADIUS) - ground) > MOST_UNEVEN) return 'not level';
   }
   // Nothing drawn over the deck taller than a tuft, nor anything in the envelope's way.
