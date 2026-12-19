@@ -322,6 +322,13 @@ export interface PlayerState {
    * Player.ts`), not just in the creator's own preview.
    */
   glassesKind: GlassesKind | null;
+  /**
+   * **She uses a wheelchair** — chosen in the character creator (Jim, 19 Dec
+   * 2026). Her bag hangs on the chair's back, and `Player.usesWheelchair` is
+   * what the rest of the game asks. `false` on every save written before it
+   * existed.
+   */
+  wheelchair: boolean;
   /** Only meaningful in mayhem mode; in normal mode health never drops. */
   health: number;
   maxHealth: number;
