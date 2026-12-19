@@ -4912,11 +4912,11 @@ export class HotelInterior {
       // side of its pane (−5.45…−3.25) and clear of the wardrobe (4.2…6.4)
       // since the suite grew 1.5× (19 Dec 2026); ±3.6 before.
       north: [-8.4, 8.4],
-      // The south sconce moved off z = 5.6 when the west pane did; it lights
-      // the bathroom from beside its own wall junction instead of from on the
-      // glass (the pane spans 7.25–8.75 since the growth, 4.6 is clear of
-      // it). The north one, −5.2, is clear of the painting (−8.75…−7.25).
-      west: [-5.2, 4.6],
+      // The south sconce moved off z = 5.6 when the west pane did (the pane
+      // now spans 5.15–6.65 there — see `SUITE.windows`); 3.6 lights the
+      // bathroom from beside its own wall junction instead of from on the
+      // glass. The north one, −5.2, is clear of the painting (−8.75…−7.25).
+      west: [-5.2, 3.6],
       // One west painting, in bedroom 1 — at −4.8 for the corridor doorway's
       // full finger of tap clearance (8 Aug 2026), and −8.0 since the suite
       // grew (19 Dec 2026): the bedroom's pet beds stand against this wall
@@ -5583,12 +5583,12 @@ export class HotelInterior {
     // commit's −3.0): that commit was cut before issue #274 moved the
     // bathroom wall itself 3.8 m west to −8.0, so its x is stale here — the
     // set still needs to back onto the wall's *current* face, which #274's
-    // own fix already re-derived. **−10.8 since 19 Dec 2026**, when that wall
-    // moved again (−8.0 → −12.0) with the suite's 1.5× growth: the same 1.2 m
+    // own fix already re-derived. **−14.2 since 19 Dec 2026**, when that wall
+    // moved again (−8.0 → −15.4) with the suite's 1.5× growth: the same 1.2 m
     // off its line. The sofa, table and rug stay where they were — they are
     // laid out from the lounge's own doorway, which did not move.
     this.props.place(shell, SUITE, tv.root, {
-      x: -10.8,
+      x: -14.2,
       z: FLOOR_Z + 0.7,
       spin: Math.PI / 2 - 0.7,
       radius: 0.7,
@@ -5612,11 +5612,12 @@ export class HotelInterior {
     // for #274; its west mirror is new, at the same 7.2 m south depth,
     // hugging the (also moved) bathroom wall the way the telly now does —
     // otherwise the whole west end of the room, past the telly, was bare
-    // floor with nothing standing in it. Both moved into their grown corners
-    // on 19 Dec 2026 (from x −7.1 and 13.6, z 7.2), the same distance off
-    // each wall as before.
+    // floor with nothing standing in it. Both moved into the lounge's grown
+    // corners on 19 Dec 2026 (from x −7.1 and 13.6, z 7.2), the same distance
+    // off each wall as before — the west one into the far corner of the
+    // alcove behind the bathroom, which would otherwise be bare.
     const westPlanter = crystalPlanter(0x41a2, PALETTE.markerPink);
-    this.props.place(shell, SUITE, westPlanter, { x: -11.1, z: 10.35, radius: 0.6, ...measureTop(westPlanter) });
+    this.props.place(shell, SUITE, westPlanter, { x: -21.3, z: 10.35, radius: 0.6, ...measureTop(westPlanter) });
     const eastPlanter = crystalPlanter(0x41a1, PALETTE.markerPink);
     this.props.place(shell, SUITE, eastPlanter, { x: 21.0, z: 10.35, radius: 0.6, ...measureTop(eastPlanter) });
   }
@@ -5749,16 +5750,15 @@ export class HotelInterior {
   /**
    * The suite's bathroom — Jim, 8 Aug 2026: *"Add a bathroom using the models
    * and rules from the bathroom in the other big building."* The room itself
-   * is partition data in `layout.ts` (the z-run at x = −12.0 across the south
-   * half — moved from −4.2 to −8.0 with the bedroom1/2 divider it grids with
-   * when issue #274 widened the middle bedroom, and on to −12.0 when the suite
-   * grew 1.5× on 19 Dec 2026); `clearFloorAround` turns that into the
-   * rectangle below, so the walls own the room and the fittings follow.
+   * is partition data in `layout.ts` (the z-run at x = −15.4 and the x-run at
+   * z = 8.0 — the bathroom kept its own 6.8 × 6.3 m when the suite grew 1.5×
+   * on 19 Dec 2026, see `SUITE.halfX`); `clearFloorAround` turns that into
+   * the rectangle below, so the walls own the room and the fittings follow.
    */
   private dressBathroom(shell: Group): void {
     // Any interior point of the bathroom yields its whole clear floor.
-    // (−17.1, 6.4): the bathroom's middle since it grew 1.5× (19 Dec 2026).
-    const rect = clearFloorAround(SUITE, -17.1, 6.4);
+    // (−18.8, 4.85): the bathroom's middle, in the suite's south-west corner.
+    const rect = clearFloorAround(SUITE, -18.8, 4.85);
     // The pan stands mid-room on its own mat, facing the lens, because the
     // walls this room got are exactly the ones a prop cannot stand against:
     // the east partition hides 2.8 m of floor behind it (2.2 m of wall at the
@@ -5773,8 +5773,8 @@ export class HotelInterior {
     // the doorway, its mirror against the hall wall.
     // panX/standX shifted 3.8 m west with the bathroom wall (see the method
     // header); panZ/basin offsets are untouched since #274 only moved x. Then
-    // the room grew 1.5× (19 Dec 2026) and the pan kept its share of the way
-    // across and down it: (−11.6, 4.6) → (−17.4, 6.0).
+    // the suite grew 1.5× (19 Dec 2026) and the bathroom, its own size still,
+    // sat 7.4 m further west: (−11.6, 4.6) → (−19.0, 4.6).
     // Her stand spot is behind the pan, clear of its cistern: 1.1 m behind
     // its middle stood her body 0.14 m into the cistern once the cistern was
     // solid as drawn (`panParts`, PR #722) — `check:hotel`'s "asks her to
@@ -5783,10 +5783,10 @@ export class HotelInterior {
       shell,
       SUITE,
       rect,
-      -17.4,
-      6.0,
-      -17.4,
-      6.0 - (panReachBehind() + PLAYER_RADIUS + 0.05),
+      -19.0,
+      4.6,
+      -19.0,
+      4.6 - (panReachBehind() + PLAYER_RADIUS + 0.05),
       rect.minX + 1.1,
       rect.minZ + 0.55,
     );

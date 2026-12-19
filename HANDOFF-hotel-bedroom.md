@@ -22,14 +22,29 @@ off the furniture, not the walls.
   and between pet beds (step = max(pitch, 2r + walkway)); outermost column hugs
   the wall if it would leave a strip narrower than a walkway.
 - Crystals keep their corner offsets; wardrobe x 5.3, backZ −10.65.
+- Pet beds laid out by their DRAWN box (petBedFit().planBox, toy included), not
+  the footprint radius: probe 27 caught the toy 0.232 m into the east wall.
+- Painting moved to west along −8.0 (its stand spot was inside a pet bed).
+- check:hotel #605 wake half counts only steps where the pet is drawn: the
+  overflow pet is >8 m (LOST_METRES) from its line place, so the leash hop
+  (backpack, invisible) is not a walk through a partition.
+- BATHROOM KEEPS ITS OLD 6.8 × 6.3 m (z-run x −15.4 from 1.7 to 8.0, x-run z 8.0
+  from −22.2 to −15.4; lounge alcove behind it). Grown 1.5× it failed
+  check:exits (5 "off the lattice … a trap" round the pan): the privacy roof
+  (2.42 m) is under KID_HEIGHT 2.12 + BUILDING_STEP_UP 0.62, so
+  Physics.fitsAt/floorBelow from a step above is null everywhere under it
+  (measured: from 0.62 null, from 0.05 → 0.010) and the room's middle was
+  beyond SEARCH_REACH 4 m of anywhere else. Engine bug, side-found, NOT fixed
+  here (fitsAt is used by procgen invariants) — file an issue.
 
 ## State
 - [x] layout.ts
 - [x] interior.ts (lounge telly/planters, bathroom, sconces)
 - [x] tsc exit 0
-- [ ] check:hotel default (run 1 at −6.425 failed #605 only; rerun in hotel-2.log)
-- [ ] CHECK_HOTEL_PETS=12 on branch (hotel-pets.log) + control on main worktree
-      .claude/worktrees/hotel-bedroom-control (hotel-pets-control.log) — expect
-      probe 31 red behind the bed on main, green on branch
-- [ ] check:exits, vite build, preview :5874, boot /hotel-wardrobe?pets=6, PR
+- [x] CONTROL on main code + 12 pets: check:hotel exit 1, probe 31 "66 cells
+      UNREACHABLE … centred on local (−4.45, −6.31)" = behind the middle bed.
+- [ ] check:hotel default + CHECK_HOTEL_PETS=12 on branch after bathroom change
+- [ ] check:exits after bathroom change
+- [ ] vite build, preview :5874, boot /hotel-wardrobe?pets=6, PR
+- [ ] delete scripts/_tmp-*.mts (untracked), remove both worktrees
 Logs in /private/tmp/claude-501/s/721454580087/scratchpad/.

@@ -1767,7 +1767,7 @@ export const BEDSIDE_TABLE_RADIUS = Math.hypot(BEDSIDE_TABLE_HALF_X, BEDSIDE_TAB
 export const SUITE_CRYSTAL_SPOTS = {
   westCluster: { x: -10.95, z: -10.1, scale: 1, radius: 0.69 },
   eastCluster: { x: 21.0, z: -10.15, scale: 1, radius: 0.6 },
-  bathroomPlanter: { x: -20.8, z: 9.75, scale: 1, radius: 0.6 },
+  bathroomPlanter: { x: -20.8, z: 6.6, scale: 1, radius: 0.6 },
 } as const;
 
 /**
@@ -2220,13 +2220,22 @@ export const SUITE: HotelRoom = {
   // **Then 1.5× across and 1.5× deep, every room in it** — Jim, 19 Dec 2026:
   // *"can get stuck in the hotel bedroom behind the beds, for which the best
   // solution is probably to make this space 50% bigger in x and y to make it
-  // less crowded."* `halfX` 14.8 → 22.2 and every partition's x with it
-  // (−8.0 → −12.0, 7.2 → 10.8), so each bedroom, the lounge and the bathroom
-  // is 1.5× its old width. `halfZ` 8 → 11.15 adds 3.15 m to each half while
-  // the hall stays z ±1.7, so each bedroom is 1.5× its old 6.3 m depth (9.45 m)
-  // and so are the lounge and bathroom. The furniture keeps its size and is
-  // laid out in the bigger floor; the far corner is 24.8 m from the origin,
-  // inside `HOTEL_PLAY_RADIUS`'s 30.
+  // less crowded."* `halfX` 14.8 → 22.2 and the bedroom dividers' x with it
+  // (−8.0 → −12.0, 7.2 → 10.8), so each bedroom is 1.5× its old width.
+  // `halfZ` 8 → 11.15 adds 3.15 m to each half while the hall stays z ±1.7,
+  // so each bedroom is 1.5× its old 6.3 m depth (9.45 m). The furniture keeps
+  // its size and is laid out in the bigger floor; the far corner is 24.8 m
+  // from the origin, inside `HOTEL_PLAY_RADIUS`'s 30.
+  //
+  // **The bathroom keeps its old 6.8 × 6.3 m**, walled off in the south-west
+  // corner where it always was, and the lounge takes the rest of the south
+  // half, an alcove behind the bathroom included. Not grown with the rest
+  // because a bathroom is roofed: the privacy lid (`buildPrivacyRoof`) is
+  // 2.42 m up, under her 2.12 m plus the step the put-down rule drops her body
+  // from (`BUILDING_STEP_UP`, 0.62 m), so nowhere under it is a spot the rule
+  // can stand her, and in a 10 × 9.5 m bathroom the middle was further than
+  // the rule's 4 m reach (`SEARCH_REACH`) from anywhere that is
+  // (`check:exits`, "off the lattice": five exits round the pan, a trap).
   halfX: 22.2,
   halfZ: 11.15,
   wallHeight: 3.0,
@@ -2255,18 +2264,21 @@ export const SUITE: HotelRoom = {
     // Bedroom2/bedroom3 boundary — was x = 3.4, moved 3.8 m east for the
     // same reason, from the other side; 10.8 since the 1.5× growth.
     { along: 'z', at: 10.8, from: -11.15, to: -1.7, doors: [] },
-    // The bathroom's own wall — the south half's answer to the bedroom1/2
-    // divider at the same x, so the plan still reads as one grid; it moved
-    // with that divider (−4.2 → −8.0) rather than staying put, which is what
-    // keeps the bathroom itself exactly the size it always was. **Its
+    // The bathroom's own wall — it moved with the bedroom1/2 divider
+    // (−4.2 → −8.0) for #274, which is what kept the bathroom itself exactly
+    // the size it always was; since the 1.5× growth it stands 6.8 m off the
+    // west wall instead (−15.4), for the same reason (see `halfX`). **Its
     // doorway opens off the lounge, not the hall** — an en-suite off the
     // living room — because a hall-side door boxed the pan into corners the
     // fixed camera cannot see (a 2.2 m partition hides 2.8 m of floor behind
     // it) or into the door band's own finger of tap clearance; watched in
     // the browser, not guessed. The door's north jamb lands exactly on the
     // hall wall's line, so the run's built span is one clean piece from jamb
-    // to south wall.
-    { along: 'z', at: -12.0, from: 1.7, to: 11.15, doors: [2.9] },
+    // to the bathroom's own south wall.
+    { along: 'z', at: -15.4, from: 1.7, to: 8.0, doors: [2.9] },
+    // The bathroom's south wall, 6.3 m off the hall wall as the suite's own
+    // south wall was before the growth; the lounge's alcove is beyond it.
+    { along: 'x', at: 8.0, from: -22.2, to: -15.4, doors: [] },
   ],
   // **One per room.** The suite is four rooms now, and a bedroom with no
   // window is the thing Jim objected to in the first place (*"a room without
@@ -2299,9 +2311,8 @@ export const SUITE: HotelRoom = {
     // slot between the door gap (±1.1) and the junction (±1.5) is 0.4 m —
     // no pane fits there — so the west light moves to the one stretch of
     // that wall with room for it, which the bathroom is glad of. Bedroom 1
-    // keeps its own north pane like the others. (5.9 until the bathroom grew
-    // 1.5× deep; 8.0 keeps it the same share of the way along its wall.)
-    west: { at: [8.0], width: 1.5, sill: 0.9, head: 2.6, lookZone: false },
+    // keeps its own north pane like the others.
+    west: { at: [5.9], width: 1.5, sill: 0.9, head: 2.6, lookZone: false },
   },
   liftZ: null,
   liftFloor: 4,
