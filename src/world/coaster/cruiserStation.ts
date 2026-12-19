@@ -1,4 +1,5 @@
 import {
+  STATION_LIFT_X,
   STATION_ARRIVAL_POST_Z,
   STATION_CART_GAP,
   STATION_FLIGHT_WIDTH,
@@ -22,6 +23,7 @@ import {
   STATION_STAIR_TREAD,
 } from './cruiserStationDimensions';
 import { BUILDING_STEP_UP } from '../../core/constants';
+import { RIDE_LIFT_HALF_DEPTH } from '../lift/rideLiftDimensions';
 import type { StationWalks } from './stationWalks';
 
 /**
@@ -321,6 +323,19 @@ export function nearTheGate(x: number, z: number, radius: number): boolean {
 
 /** The middle of the gate's opening, shut: where a rider walking out passes through it. */
 export const STATION_GATE_MIDDLE: StationWaypoint = { x: SIDE_SIGN.exit * FLIGHTS.upperMid, z: GATE_Z };
+
+/**
+ * **Each platform's lift** (`lift/RideLift.ts`), unsigned, in the station's
+ * own frame: the shaft's middle across the track ({@link STATION_LIFT_X}) and
+ * along it, off the platform's far end — its face 6 cm short of the deck's
+ * drawn end (the deck runs 4 cm past {@link STATION_PLATFORM_HALF_LENGTH},
+ * `cruiser_station_build.py`), so no face of the two shares a plane and its
+ * top door opens straight onto the deck through the railing's gap.
+ */
+export const STATION_LIFT = {
+  x: STATION_LIFT_X,
+  z: -(STATION_PLATFORM_HALF_LENGTH + 0.1 + RIDE_LIFT_HALF_DEPTH),
+} as const;
 
 /**
  * **The ENTRANCE or EXIT arch over each staircase's foot**

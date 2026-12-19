@@ -1,0 +1,194 @@
+import { BoxGeometry, Group, Mesh, SphereGeometry, type BufferGeometry, type MeshToonMaterial } from 'three';
+import { PALETTE } from '../../core/palette';
+import { addOutline, markShared, solid, toonMaterial } from '../style/materials';
+import {
+  RIDE_LIFT_BURY,
+  RIDE_LIFT_CAR_HALF_DEPTH,
+  RIDE_LIFT_CAR_HALF_WIDTH,
+  RIDE_LIFT_CAR_HEIGHT,
+  RIDE_LIFT_DOOR_HALF_WIDTH,
+  RIDE_LIFT_DOOR_HEIGHT,
+  RIDE_LIFT_HALF_DEPTH,
+  RIDE_LIFT_HALF_WIDTH,
+} from '../../world/lift/rideLiftDimensions';
+
+/**
+ * **A ride's lift, drawn** — a glass shaft on four cream posts with a pink
+ * roof, a car you can see climbing inside it, and a pair of sliding blue doors
+ * at each stop. Built from primitives: it is architecture, a box with a box
+ * going up and down inside it, and nothing about it has a face.
+ *
+ * Everything is in the lift's own frame (`world/lift/rideLiftDimensions.ts`):
+ * origin in the shaft's middle on the bottom stop's floor, `+Z` out of the top
+ * door, `−Z` out of the bottom one.
+ *
+ * **No two faces share a plane** (ART_DIRECTION §7, `check:coplanar`): every
+ * part is set off from the ones it touches by a few centimetres — the posts
+ * stand on the plinth rather than in it, the jambs stand inside the posts'
+ * outer faces, the leaves inside the jambs — and the numbers below say how.
+ */
+
+/** The posts' square section. */
+const POST = 0.18;
+/** The glass's thickness. */
+const GLASS = 0.04;
+/** The jambs', lintels' and sill band's thickness, and how far in from the shaft's face they stand. */
+const FRAME = 0.06;
+const FRAME_IN = 0.02;
+/** The leaves' thickness, and how far inside the jambs they slide. */
+const LEAF = 0.04;
+const LEAF_IN = 0.09;
+/** Where the posts and glass stand on the plinth: its top, a little under the bottom stop's floor. */
+const PLINTH_TOP = -0.14;
+/** The car's floor slab and ceiling. */
+const CAR_SLAB = 0.12;
+/** The roof slab, over the top of the shaft. */
+const ROOF = 0.18;
+
+const glassMaterial = markShared(toonMaterial(PALETTE.glassTint, { transparent: true, opacity: 0.32 }));
+const frameMaterial = markShared(toonMaterial(PALETTE.buildingWall));
+const roofMaterial = markShared(toonMaterial(PALETTE.markerPink));
+const finialMaterial = markShared(toonMaterial(PALETTE.markerLemon));
+const leafMaterial = markShared(toonMaterial(PALETTE.markerSky));
+const carFloorMaterial = markShared(toonMaterial(PALETTE.wood));
+const carMaterial = markShared(toonMaterial(PALETTE.woodLight));
+
+/** A box from `x0..x1`, `y0..y1`, `z0..z1`. */
+function box(material: MeshToonMaterial, x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, outline = 0.012): Mesh {
+  const geometry: BufferGeometry = new BoxGeometry(x1 - x0, y1 - y0, z1 - z0);
+  const mesh = solid(new Mesh(geometry, material));
+  mesh.position.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
+  if (outline > 0) addOutline(mesh, outline);
+  return mesh;
+}
+
+/** A pane of glass: no outline, which on a see-through pane reads as a heavy wire frame. */
+function pane(x0: number, x1: number, y0: number, y1: number, z0: number, z1: number): Mesh {
+  const mesh = box(glassMaterial, x0, x1, y0, y1, z0, z1, 0);
+  mesh.castShadow = false;
+  return mesh;
+}
+
+/** One stop's sliding doors: two leaves, shut in the middle, each sliding behind its own jamb. */
+export interface RideLiftDoors {
+  /** 0 shut, 1 wide open — `lift/phases.ts`'s `liftDoorOpenness`. */
+  setOpen(open01: number): void;
+}
+
+/** The lift, built, in its own frame. */
+export interface RideLiftModel {
+  readonly root: Group;
+  /** Every part of the shaft, the plinth first — one box round them is the lift's solid. */
+  readonly shaft: readonly Mesh[];
+  /** The car, its origin on its own floor: `position.y` is the floor's height in the shaft. */
+  readonly car: Group;
+  /** The doors at the bottom stop and at the top one. */
+  readonly doors: readonly [RideLiftDoors, RideLiftDoors];
+  /** The top of the shaft's posts, over the bottom stop's floor. */
+  readonly top: number;
+}
+
+/**
+ * **The lift for a rise of `rise` metres**: from the bottom stop's floor
+ * (y 0) to the top stop's (y `rise`).
+ */
+export function createRideLift(rise: number): RideLiftModel {
+  const root = new Group();
+  root.name = 'ride-lift';
+  const shaft: Mesh[] = [];
+  const add = (mesh: Mesh): Mesh => {
+    root.add(mesh);
+    shaft.push(mesh);
+    return mesh;
+  };
+  const hw = RIDE_LIFT_HALF_WIDTH;
+  const hd = RIDE_LIFT_HALF_DEPTH;
+  const door = RIDE_LIFT_DOOR_HALF_WIDTH;
+  const top = rise + RIDE_LIFT_CAR_HEIGHT + CAR_SLAB + 0.33;
+
+  // The plinth first: the lift's solid is the box round the shaft in its frame.
+  add(box(frameMaterial, -hw - 0.04, hw + 0.04, -RIDE_LIFT_BURY, PLINTH_TOP, -hd - 0.04, hd + 0.04, 0.016));
+  // Four posts, standing on it.
+  const px = hw - POST / 2;
+  const pz = hd - POST / 2;
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      add(box(frameMaterial, sx * px - POST / 2, sx * px + POST / 2, PLINTH_TOP, top, sz * pz - POST / 2, sz * pz + POST / 2, 0.015));
+    }
+  }
+  // The two sides with no door: glass, post to post, between the posts' faces.
+  const sideX = hw - 0.06;
+  for (const sx of [-1, 1]) {
+    add(pane(sx * sideX - GLASS / 2, sx * sideX + GLASS / 2, PLINTH_TOP, top, -pz, pz));
+  }
+  // The two faces with a door: jambs and a lintel round the doorway, glass
+  // everywhere else — and, on the top face, a cream band under the sill.
+  const faceZ = hd - FRAME_IN - FRAME / 2;
+  const jambX1 = px - POST / 2 + 0.04;
+  const face = (sz: number, sill: number): void => {
+    const z0 = sz * faceZ - FRAME / 2;
+    const z1 = sz * faceZ + FRAME / 2;
+    for (const sx of [-1, 1]) {
+      const a = sx * door;
+      const b = sx * jambX1;
+      add(box(frameMaterial, Math.min(a, b), Math.max(a, b), sill, sill + RIDE_LIFT_DOOR_HEIGHT, z0, z1));
+    }
+    add(box(frameMaterial, -jambX1, jambX1, sill + RIDE_LIFT_DOOR_HEIGHT, sill + RIDE_LIFT_DOOR_HEIGHT + 0.3, z0, z1));
+    const g0 = sz * faceZ - GLASS / 2 + sz * 0.005;
+    const g1 = g0 + GLASS;
+    add(pane(-jambX1, jambX1, sill + RIDE_LIFT_DOOR_HEIGHT + 0.3, top, Math.min(g0, g1), Math.max(g0, g1)));
+    if (sill > 0) {
+      // Under the top door: the band its sill stands on, and glass down to the plinth.
+      add(box(frameMaterial, -jambX1, jambX1, sill - 0.3, sill, z0, z1));
+      add(pane(-jambX1, jambX1, PLINTH_TOP, sill - 0.3, Math.min(g0, g1), Math.max(g0, g1)));
+    }
+  };
+  face(-1, 0);
+  face(1, rise);
+  // The roof, and a lemon ball on it, as on every newel of the stations.
+  add(box(roofMaterial, -hw - 0.08, hw + 0.08, top, top + ROOF, -hd - 0.08, hd + 0.08, 0.02));
+  const finial = solid(new Mesh(new SphereGeometry(0.22, 16, 10), finialMaterial));
+  finial.position.set(0, top + ROOF + 0.16, 0);
+  addOutline(finial, 0.014);
+  add(finial);
+
+  // The doors: two leaves at each stop, sliding inside the jambs.
+  const leafZ = hd - FRAME_IN - FRAME - LEAF_IN + LEAF / 2;
+  const leafHalf = door / 2 + 0.01;
+  const doorsAt = (sz: number, sill: number): RideLiftDoors => {
+    const leaves = [-1, 1].map((sx) => {
+      const leaf = box(leafMaterial, -leafHalf, leafHalf, sill + 0.01, sill + RIDE_LIFT_DOOR_HEIGHT - 0.01, sz * leafZ - LEAF / 2, sz * leafZ + LEAF / 2, 0.012);
+      leaf.name = 'ride-lift-leaf';
+      // Driven every frame: a handle, so the static freeze leaves it live (`world/staticFreeze.ts`).
+      leaf.userData['drivenBy'] = 'ride lift doors';
+      root.add(leaf);
+      return { leaf, sx };
+    });
+    const set = (open01: number): void => {
+      const open = Math.min(1, Math.max(0, open01));
+      for (const { leaf, sx } of leaves) leaf.position.x = sx * (leafHalf - 0.005 + open * (2 * leafHalf - 0.02));
+    };
+    set(0);
+    return { setOpen: set };
+  };
+  const doors: [RideLiftDoors, RideLiftDoors] = [doorsAt(-1, 0), doorsAt(1, rise)];
+
+  // The car: a floor, a ceiling, glass sides with a rail, open at both ends.
+  const car = new Group();
+  car.name = 'ride-lift-car';
+  car.userData['drivenBy'] = 'ride lift';
+  const cw = RIDE_LIFT_CAR_HALF_WIDTH;
+  const cd = RIDE_LIFT_CAR_HALF_DEPTH;
+  car.add(box(carFloorMaterial, -cw, cw, -CAR_SLAB, 0, -cd, cd, 0.014));
+  car.add(box(carMaterial, -cw, cw, RIDE_LIFT_CAR_HEIGHT, RIDE_LIFT_CAR_HEIGHT + CAR_SLAB, -cd, cd, 0.014));
+  for (const sx of [-1, 1]) {
+    car.add(pane(sx * (cw - 0.03) - GLASS / 2, sx * (cw - 0.03) + GLASS / 2, 0, RIDE_LIFT_CAR_HEIGHT, -cd + 0.08, cd - 0.08));
+    for (const sz of [-1, 1]) {
+      car.add(box(carMaterial, sx * (cw - 0.04) - 0.04, sx * (cw - 0.04) + 0.04, 0, RIDE_LIFT_CAR_HEIGHT, sz * (cd - 0.04) - 0.04, sz * (cd - 0.04) + 0.04, 0.01));
+    }
+    car.add(box(frameMaterial, sx * (cw - 0.12) - 0.025, sx * (cw - 0.12) + 0.025, 0.92, 0.97, -cd + 0.1, cd - 0.1, 0.008));
+  }
+  root.add(car);
+
+  return { root, shaft, car, doors, top };
+}

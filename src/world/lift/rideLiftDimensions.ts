@@ -1,0 +1,57 @@
+/**
+ * **A ride's lift, as numbers** — the one owner, in a leaf that imports
+ * nothing, so the Blender scripts of the stations it stands beside can read
+ * the gap its doors need in their railings (`blendkit.ts_const`), and the
+ * planners can reserve its ground, without dragging the game in.
+ *
+ * ## The lift's own frame
+ *
+ * Metres; origin in the middle of the shaft, on the **bottom stop's floor**;
+ * `+Y` up; `+Z` out of the **top** door (onto the deck it serves) and `−Z` out
+ * of the **bottom** door (onto the ground). The car is open at both ends — a
+ * through car, as a real one beside a platform is — so she rolls in at one end
+ * and out of the other without turning round.
+ *
+ * Every number is a plain literal so `ts_const` can read it.
+ */
+
+/** Half the shaft across the doors, metres (x): 3 m, as wide as a flight of the Skyride's stairs is, less a little. */
+export const RIDE_LIFT_HALF_WIDTH = 1.5;
+
+/** Half the shaft from door to door, metres (z). */
+export const RIDE_LIFT_HALF_DEPTH = 1.3;
+
+/**
+ * **Half the clear doorway**, metres: 1.6 m wide. She is 1.24 m across
+ * (`PLAYER_RADIUS` 0.62), in her chair or out of it — the chair is built
+ * inside that radius (`feat/wheelchair`'s HANDOFF).
+ */
+export const RIDE_LIFT_DOOR_HALF_WIDTH = 0.8;
+
+/** The doorway's height over the floor it opens on. */
+export const RIDE_LIFT_DOOR_HEIGHT = 2.45;
+
+/** Inside the car, floor to ceiling. */
+export const RIDE_LIFT_CAR_HEIGHT = 2.55;
+
+/** Half the car across (x), inside its glass sides. */
+export const RIDE_LIFT_CAR_HALF_WIDTH = 1.25;
+
+/** Half the car door to door (z): its open ends stop just inside the shaft's leaves. */
+export const RIDE_LIFT_CAR_HALF_DEPTH = 1.1;
+
+/** How far below the bottom stop's floor the shaft's plinth reaches, for ground that falls away round it. */
+export const RIDE_LIFT_BURY = 1.0;
+
+/**
+ * **How far out of a door she stands to call it, and is stepped out to** — from
+ * the shaft's face to her middle: her radius (0.62 m) and room to spare, so
+ * the put-down rule never has to move her off the shaft.
+ */
+export const RIDE_LIFT_STAND_OUT = 1.1;
+
+/** How fast the car climbs or falls with her in it, metres a second. */
+export const RIDE_LIFT_SPEED = 2.5;
+
+/** How fast an empty car comes when called — never make a child wait. */
+export const RIDE_LIFT_CALL_SPEED = 9;

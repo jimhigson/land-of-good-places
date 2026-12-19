@@ -187,7 +187,7 @@ export class LiftRide extends Lift<CastleFloor> {
 
   // ------------------------------------------------------ the castle's own
 
-  protected here(): CastleFloor | null {
+  protected override here(): CastleFloor | null {
     return this.castle.currentFloor();
   }
 
@@ -197,7 +197,7 @@ export class LiftRide extends Lift<CastleFloor> {
    * The same patch of floor on every floor, in that floor's own local metres —
    * a lift alcove that wandered from floor to floor would read as broken.
    */
-  protected atDoors(player: Player, floor: CastleFloor): boolean {
+  protected override atDoors(player: Player, floor: CastleFloor): boolean {
     const localX = player.position.x - floor.originX;
     const localZ = player.position.z - floor.originZ;
     if (localX > LIFT_STAND_X + LIFT_LOBBY_REACH) return false;
@@ -205,7 +205,7 @@ export class LiftRide extends Lift<CastleFloor> {
     return true;
   }
 
-  protected travelSeconds(): number {
+  protected override travelSeconds(): number {
     return TRAVEL_SECONDS;
   }
 
@@ -216,7 +216,7 @@ export class LiftRide extends Lift<CastleFloor> {
    * than the hole in the wall. Every floor's walking surface is at the same
    * height since the split, so the step never rises or falls.
    */
-  protected boarding(player: Player, floor: CastleFloor): LiftStep {
+  protected override boarding(player: Player, floor: CastleFloor): LiftStep {
     const y = player.position.y;
     return {
       from: { x: player.position.x, y, z: player.position.z },
@@ -234,7 +234,7 @@ export class LiftRide extends Lift<CastleFloor> {
    * now, `travelTo`'s `arrived`, where she has just been posed in the new
    * alcove).
    */
-  protected alighting(player: Player, floor: CastleFloor): LiftStep {
+  protected override alighting(player: Player, floor: CastleFloor): LiftStep {
     const y = player.position.y;
     return {
       from: { x: floorX(floor, LIFT_CAR_X), y, z: floorZ(floor, LIFT_DOOR_Z) },
@@ -252,12 +252,12 @@ export class LiftRide extends Lift<CastleFloor> {
    * could see — 8 + 8 links, a 37–404 ms frame (measured on the shipped
    * build). She waits in the car meanwhile.
    */
-  protected arrive(to: CastleFloor, arrived: () => void): void {
+  protected override arrive(to: CastleFloor, arrived: () => void): void {
     this.castle.travelTo(to, arrived);
   }
 
   /** Out into the lift lobby of the floor she is on, facing out. */
-  protected letOut(player: Player): RideExit {
+  protected override letOut(player: Player): RideExit {
     const floor = this.castle.currentFloor();
     const { x, y, z } = player.position;
     return floor ? { x: floorX(floor, LIFT_STAND_X), y, z: floorZ(floor, LIFT_DOOR_Z), facing: LIFT_OUT_YAW } : { x, y, z };

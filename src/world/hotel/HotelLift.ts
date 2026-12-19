@@ -92,17 +92,17 @@ export class HotelLift extends Lift<HotelFloor> {
 
   // ------------------------------------------------------- the hotel's own
 
-  protected here(): HotelFloor | null {
+  protected override here(): HotelFloor | null {
     const room = this.hotel.currentRoom();
     if (!room || room.liftFloor === null) return null;
     return HOTEL_FLOORS[room.liftFloor] ?? null;
   }
 
-  protected atDoors(player: Player, here: HotelFloor): boolean {
+  protected override atDoors(player: Player, here: HotelFloor): boolean {
     return here.room.liftZ !== null && this.hotel.atLiftDoors(player);
   }
 
-  protected travelSeconds(): number {
+  protected override travelSeconds(): number {
     return TRAVEL_SECONDS;
   }
 
@@ -111,7 +111,7 @@ export class HotelLift extends Lift<HotelFloor> {
    * mouth is the via point by construction — the alcove faces the room, so a
    * straight glide from anywhere in reach passes through it.
    */
-  protected boarding(player: Player, here: HotelFloor): LiftStep {
+  protected override boarding(player: Player, here: HotelFloor): LiftStep {
     const y = player.position.y;
     return {
       from: { x: player.position.x, y, z: player.position.z },
@@ -120,7 +120,7 @@ export class HotelLift extends Lift<HotelFloor> {
     };
   }
 
-  protected alighting(player: Player, stop: HotelFloor): LiftStep {
+  protected override alighting(player: Player, stop: HotelFloor): LiftStep {
     const out = this.stepOut(stop.room, player.position.y);
     return { from: { ...this.carSpot(stop.room), y: out.y }, to: out, facing: INTO_THE_ROOM };
   }
@@ -129,7 +129,7 @@ export class HotelLift extends Lift<HotelFloor> {
    * The portal: iris, teleport, new play bounds — the hotel owns all of that;
    * this only asks. Alighting starts when it lands, at the iris's midpoint.
    */
-  protected arrive(to: HotelFloor, arrived: () => void): void {
+  protected override arrive(to: HotelFloor, arrived: () => void): void {
     this.hotel.travelTo(to.room, arrived);
   }
 
@@ -137,13 +137,13 @@ export class HotelLift extends Lift<HotelFloor> {
    * Out of the alcove into the room she is in: before the portal fires that is
    * the room she pressed the button in; after it, the floor she went to.
    */
-  protected letOut(player: Player): RideExit {
+  protected override letOut(player: Player): RideExit {
     const room = this.hotel.currentRoom();
     const { x, y, z } = player.position;
     return room ? this.stepOut(room, y) : { x, y, z };
   }
 
-  protected goingIndicator(): string {
+  protected override goingIndicator(): string {
     return `${this.tickingFloorName()}…`;
   }
 

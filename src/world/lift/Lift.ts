@@ -371,8 +371,8 @@ export abstract class Lift<S extends LiftStop> implements LiftPanelSource {
     );
   }
 
-  /** Where the current step ends: the car spot while she is aboard. */
-  protected get stepEnd(): LiftPoint {
-    return this.stepTo;
+  /** True while she is being glided in or out, rather than held. */
+  protected get stepping(): boolean {
+    return this.stepT < 1;
   }
 }

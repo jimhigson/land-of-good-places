@@ -309,6 +309,8 @@ export class Game {
   readonly parkWarmup: ShaderWarmup;
   readonly liftPanel: LiftPanel;
   readonly hotelLiftPanel: LiftPanel;
+  /** One more of the same panel for each ride's lift (`world/lift/RideLifts.ts`), in the park. */
+  readonly rideLiftPanels: readonly LiftPanel[];
   readonly parade: Parade;
   readonly wornFlower: WornFlower;
   readonly wornHat: WornHat;
@@ -1025,6 +1027,16 @@ export class Game {
     );
     this.addSystem(this.hotelLiftPanel);
 
+    // Each ride's lift drives one more (Jim, 19 Dec 2026: *"rides will need a
+    // lift up where they have stairs to get in, re-using lift code from
+    // before"*). Its two stops are in the park, so only the one whose doors
+    // she is at ever shows.
+    this.rideLiftPanels = this.world.rideLifts.all.map((lift) => {
+      const panel = new LiftPanel(uiRoot, lift, () => this.uiOwnsTheScreen() && !this.player.riding);
+      this.addSystem(panel);
+      return panel;
+    });
+
     // GAME_DESIGN.md's SELECTION RULE, built once for the whole game: one thing
     // in the park is selected at a time — by standing at it, hovering it or
     // tapping it — and that is what the rainbow outlines and what the chips
@@ -1093,6 +1105,11 @@ export class Game {
             active: () => this.hotelLiftPanel.awaitingPress,
             run: () => this.hotelLiftPanel.pressFocused(),
           },
+          ...this.rideLiftPanels.map((panel, i) => ({
+            name: `rideLiftPanel:${i}`,
+            active: () => panel.awaitingPress,
+            run: () => panel.pressFocused(),
+          })),
           {
             // Up a tree: `player.riding` is true, so nothing is selectable and
             // there is no chip for this to disagree with. This is the
