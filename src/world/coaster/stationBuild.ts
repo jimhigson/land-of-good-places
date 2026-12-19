@@ -7,11 +7,11 @@ import { standOnSphere } from '../terrain';
 import { CRUISER_STATION_MODEL } from './cruiserStationModel';
 import {
   FLIGHT_RISERS,
-  FLIGHTS_FOOT_Z,
   FLIGHTS_Z0,
   FLIGHTS_Z1,
   LANDING_Y,
   LANDING_Z1,
+  LOWER_FLIGHT_RAMP,
   LOWER_FLIGHT_X1,
   SIDE_SIGN,
   STATION_GATE_HINGES,
@@ -219,7 +219,7 @@ function stairRamps(physics: Physics, root: Group, stairs: Mesh, deckNoseZ: numb
   const treads: number[] = [];
   for (let i = 0; i < FLIGHT_RISERS; i += 1) treads.push(FLIGHTS_Z0 + i * STATION_STAIR_TREAD);
   const flights = [
-    { x0: STATION_PLATFORM_OUTER_X, x1: LOWER_FLIGHT_X1, footZ: FLIGHTS_FOOT_Z, footY: 0, topZ: FLIGHTS_Z1, topY: LANDING_Y },
+    { x0: STATION_PLATFORM_OUTER_X, x1: LOWER_FLIGHT_X1, ...LOWER_FLIGHT_RAMP },
     { x0: UPPER_FLIGHT_X0, x1: STATION_PLATFORM_OUTER_X, footZ: FLIGHTS_Z1 + STATION_STAIR_TREAD, footY: LANDING_Y, topZ: deckNoseZ, topY: STATION_HEIGHT },
   ];
   for (const { x0, x1, footZ, footY, topZ, topY } of flights) {

@@ -91,6 +91,21 @@ export const LANDING_Z1 = FLIGHTS_Z1 + STATION_LANDING_DEPTH;
 /** The landing's height: half way up. */
 export const LANDING_Y = FLIGHT_RISERS * STATION_RISER;
 
+/**
+ * **The lower flight as her body climbs it**, in the station's own frame: one
+ * slope over every tread's nose, from its foot one tread out on the ground to
+ * the landing's edge (`physics/stairRamp.ts`). `stationBuild.ts` builds the
+ * ramp from these; the planner asks {@link lowerRampAt} of the same slope
+ * before it is built.
+ */
+export const LOWER_FLIGHT_RAMP = { footZ: FLIGHTS_FOOT_Z, footY: 0, topZ: FLIGHTS_Z1, topY: LANDING_Y } as const;
+
+/** The top of the lower flight's ramp over `z` along the track, in the station's own frame: {@link LOWER_FLIGHT_RAMP}'s slope. */
+export function lowerRampAt(z: number): number {
+  const { footZ, footY, topZ, topY } = LOWER_FLIGHT_RAMP;
+  return footY + ((topY - footY) * (z - footZ)) / (topZ - footZ);
+}
+
 /** A staircase across the track, unsigned — the same on both sides: its upper flight under the platform's outer half, its lower beside it. */
 export interface Flights {
   /** The upper flight's inner edge (the landing's too). */
