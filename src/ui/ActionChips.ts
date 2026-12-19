@@ -5,7 +5,7 @@ import type { FrameContext, GameSystem } from '../core/types';
 import type { Selection } from '../world/Selection';
 import { PRIMARY_ACTION, type InteractZone, type ZoneAction } from '../world/interact';
 import type { LabelIdentity, LabelView, ManagedLabel, ScreenRect } from './LabelManager';
-import { thingIconHtml, thingKey, type IconThing } from './thingIcon';
+import { hasPicture, thingIconHtml, thingKey, type IconThing } from './thingIcon';
 
 /**
  * The action chips — GAME_DESIGN.md's SELECTION RULE, step 2: *"once selected,
@@ -206,9 +206,10 @@ export class ActionChips implements GameSystem, ManagedLabel {
   /** Rebuilds the row when — and only when — the actions change. */
   private sync(actions: readonly ZoneAction[]): void {
     // The key hint is part of the signature: it appears the moment she is close
-    // enough for the key to actually do something (see `keyFor`).
+    // enough for the key to actually do something (see `keyFor`). So is whether
+    // a thing's picture is made yet, so the emoji gives way to it when it is.
     const signature = actions
-      .map((action, index) => `${action.id} ${action.thing ? thingKey(action.thing) : ''}${action.glyph ?? ''}${action.label} ${this.keyFor(action, index)}`)
+      .map((action, index) => `${action.id} ${action.thing ? `${thingKey(action.thing)}${hasPicture(action.thing) ? '+' : ''}` : ''}${action.glyph ?? ''}${action.label} ${this.keyFor(action, index)}`)
       .join('');
     if (signature === this.signature) return;
     this.signature = signature;
@@ -468,7 +469,7 @@ export function chipThings(zones: readonly InteractZone[]): IconThing[] {
   const things: IconThing[] = [];
   for (const zone of zones) {
     try {
-      for (const action of zone.actions()) if (action.thing) things.push(action.thing);
+      for (const action of zone.actions?.() ?? []) if (action.thing) things.push(action.thing);
     } catch {
       // Not askable before play starts — the chip keeps its emoji.
     }

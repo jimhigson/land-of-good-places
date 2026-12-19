@@ -1149,6 +1149,13 @@ kbd {
   width: auto;
 }
 
+/* A painted face is the whole point of the row, and paint on a face the size
+   of an emoji cannot be seen — so the picture is drawn twice the emoji's size. */
+.facepaint-row .row-icon .thing-icon:not(.thing-icon--emoji) {
+  width: 2.5em;
+  height: 2.5em;
+}
+
 .facepaint-row .row-name {
   font-size: var(--lgp-text-min);
 }

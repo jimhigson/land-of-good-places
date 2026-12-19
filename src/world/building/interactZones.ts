@@ -32,7 +32,7 @@ import {
   worldZ,
 } from './layout';
 import { SHOP_STAND_Z } from './shops/Shops';
-import { itemsForShop } from './shops/catalogue';
+import { SHOP_ITEMS } from './shops/catalogue';
 import type { IconThing } from '../../ui/thingIcon';
 import { BUILDING_HALF_Z } from '../../core/constants';
 import { CASTLE_FLOORS, CASTLE_HALL, CASTLE_ROOF, floorX, floorZ } from './floors';
@@ -328,7 +328,7 @@ export function buildingInteractZones(state: BuildingZoneState): InteractZone[] 
 }
 
 /** The first thing a shop sells, as a chip's picture — `null` for a shop with nothing. */
-function firstOnSale(shopId: Parameters<typeof itemsForShop>[0]): IconThing | null {
-  const item = itemsForShop(shopId)[0];
+function firstOnSale(shopId: string): IconThing | null {
+  const item = SHOP_ITEMS.find((candidate) => candidate.shopId === shopId);
   return item ? { kind: 'item', item } : null;
 }

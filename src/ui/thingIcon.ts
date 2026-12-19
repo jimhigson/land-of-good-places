@@ -5,7 +5,7 @@ import { disposeTree, toonMaterial } from '../art/style/materials';
 import { buildBackpacks } from '../art/models/backpacks';
 import { balloonKindFromItemId, createBalloon } from '../art/models/balloons';
 import { createGlasses } from '../art/models/glasses';
-import { createKid } from '../art/models/kid';
+import { createKid, type KidHandle } from '../art/models/kid';
 import { createShoe } from '../art/models/shoes';
 import type { BackpackKind, GlassesKind, HairStyle, ShoeKind } from '../state';
 import { FACE_PAINT_DESIGNS, type FacePaintDesign } from '../art/style/faces';
@@ -242,6 +242,11 @@ export function queueIconWarm(things: Iterable<IconThing>): void {
   }
 }
 
+/** True once `thing`'s picture is made (or known to be nothing) — a chip asks, so it redraws when one arrives. */
+export function hasPicture(thing: IconThing, size: IconSize = 'small'): boolean {
+  return pictures.has(cacheKey(thing, size));
+}
+
 /** Pictures still queued to be made behind a cover. */
 export function iconWarmPending(): number {
   return warmQueue.length;
@@ -298,8 +303,9 @@ function viewFor(thing: IconThing): ModelIconView {
     case 'card':
       return FLAT_THING_VIEW;
     case 'facePaint':
-    case 'glasses':
       return FACE_VIEW;
+    case 'glasses':
+      return FLAT_THING_VIEW;
     case 'hair':
       return HAIR_VIEW;
     case 'shoe':
@@ -328,18 +334,35 @@ function modelFor(thing: Exclude<IconThing, { readonly kind: 'facePaint' }>): Mo
     case 'backpack':
       return whole(backpackModel(thing.backpack));
     case 'hair': {
-      // The style on a kid's head, the head alone: the very hair she will
-      // wear, grown by the very builder that grows it on her.
+      // The style on a kid's head, and nothing below it: the very hair she
+      // will wear, grown by the very builder that grows it on her.
       const kid = createKid({ hairStyle: thing.style });
-      kid.setExpression('happy');
       kid.resetHair();
-      return { handle: kid, drawn: kid.head };
+      return { handle: kid, drawn: headAndHair(kid) };
     }
     default: {
       const handle = shelfModel(thing);
       return handle === 'wait' || handle === null ? null : whole(handle);
     }
   }
+}
+
+/**
+ * The kid's head with all her hair — the head alone leaves a ponytail or
+ * bunches behind, because the simulated tail hangs off her root, not her head
+ * (`art/models/hair.ts`). Gathered under one group of their own, each keeping
+ * where it is, so the picture is of exactly those.
+ */
+function headAndHair(kid: KidHandle): Object3D {
+  kid.root.updateMatrixWorld(true);
+  const gathered = new Group();
+  gathered.name = 'icon.headAndHair';
+  kid.root.add(gathered);
+  gathered.attach(kid.head);
+  for (const child of [...kid.root.children]) {
+    if (child !== kid.body && child !== gathered) gathered.attach(child);
+  }
+  return gathered;
 }
 
 /**
@@ -372,12 +395,13 @@ function itemModel(item: ShopItem): AssetHandle {
 
 /**
  * Every face-paint design, each on the kid's face — the very `setFacePaint`
- * the stall paints the real player with, on a freshly built kid with a happy
- * face — and only the head drawn, square on.
+ * the stall paints the real player with, on a freshly built kid — and only the
+ * head drawn, square on.
  */
 function renderFacePaintPictures(renderer: WebGLRenderer, size: IconSize): void {
+  // Her resting face, eyes open: the happy one shuts them, and the star-eye
+  // design is painted round an eye.
   const kid = createKid({});
-  kid.setExpression('happy');
   try {
     for (const design of FACE_PAINT_DESIGNS) {
       const key = cacheKey({ kind: 'facePaint', design }, size);

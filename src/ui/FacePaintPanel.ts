@@ -357,7 +357,7 @@ export class FacePaintPanel {
     // The design on a kid's face — the very paint the stall puts on hers —
     // rather than an emoji that only hints at it (`thingIcon.ts`).
     row.innerHTML =
-      `<span class="row-icon">${thingIconHtml({ kind: 'facePaint', design }, info.glyph)}</span>` +
+      `<span class="row-icon">${thingIconHtml({ kind: 'facePaint', design }, info.glyph, 'big')}</span>` +
       `<span class="row-name">${escapeHtml(info.label)}</span>`;
     // Hover shows it on your face; a tap is still what picks it, exactly as
     // before this panel grew a preview.
