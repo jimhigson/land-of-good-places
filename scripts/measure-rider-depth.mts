@@ -11,14 +11,22 @@
  * Two riders one behind the other clear each other when the rows are further
  * apart than the most anyone reaches back plus the most anyone reaches forward,
  * each at the largest size a rider comes in.
+ *
+ * Then the train as built: every seat where `Coaster.ts` puts it
+ * (`TRAIN_SEAT_ALONG`), and who can sit there — her (any hair, any bag, any
+ * hat) in the front seat, her pet or a child of the crowd behind her, the crowd
+ * in the rest — and every pair of neighbours that would sit inside each other.
  */
 import './headless-canvas.mjs';
+import './lib/keebKerbPetBody.mts';
 import { Vector3 } from 'three';
 import { createKid, KID_HIP_HEIGHT } from '../src/art/models/kid.ts';
 import { CROWD_HAIR_STYLES, HAIR_STYLES } from '../src/art/models/hair.ts';
 import { visiblePoints } from '../src/art/style/measure.ts';
 import { createHat, HAT_KINDS } from '../src/art/models/hats.ts';
 import type { BackpackKind } from '../src/art/models/backpacks.ts';
+import { createPet, PET_KINDS } from '../src/art/models/pets.ts';
+import { TRAIN_SEAT_ALONG } from '../src/world/coaster/Coaster.ts';
 
 const BAGS: readonly BackpackKind[] = ['satchel', 'bubble', 'heart', 'ripikaHead', 'trillaHead'];
 
@@ -65,3 +73,42 @@ console.log(`crowd only: front ${crowdFront.what} ${crowdFront.front.toFixed(3)}
 const MAX_SCALE = 1.04; // NpcSystem: a child of the crowd is 0.86–1.04 of the model
 const need = (byFront[0]!.front + byBack[0]!.back) * MAX_SCALE;
 console.log(`rows must be at least ${need.toFixed(3)} m apart (anyone behind anyone, at ×${MAX_SCALE})`);
+
+// --- the train as built --------------------------------------------------------
+interface Rider { what: string; front: number; back: number }
+const her: Rider[] = rows.map((r) => ({ what: `her, ${r.what}`, front: r.front, back: r.back }));
+const child: Rider[] = crowd.map((r) => ({ what: `a child, ${r.what} ×${MAX_SCALE}`, front: r.front * MAX_SCALE, back: r.back * MAX_SCALE }));
+const pets: Rider[] = PET_KINDS.map((kind) => {
+  let front = -Infinity;
+  let back = Infinity;
+  visiblePoints(createPet(kind).root, (p: Vector3) => {
+    front = Math.max(front, p.z);
+    back = Math.min(back, p.z);
+  });
+  return { what: `her ${kind}`, front, back: -back };
+});
+console.log('pets:', pets.map((p) => `${p.what} ${p.front.toFixed(2)}/${p.back.toFixed(2)}`).join(' | '));
+const whoSits = (seat: number): Rider[] => (seat === 0 ? her : seat === 1 ? [...pets, ...child] : child);
+console.log(`seats along the train: ${TRAIN_SEAT_ALONG.map((z) => z.toFixed(3)).join(', ')}`);
+let pairs = 0;
+let unhatted = 0;
+const overlaps: string[] = [];
+for (let seat = 0; seat + 1 < TRAIN_SEAT_ALONG.length; seat += 1) {
+  const gap = TRAIN_SEAT_ALONG[seat]! - TRAIN_SEAT_ALONG[seat + 1]!;
+  let worst = -Infinity;
+  for (const ahead of whoSits(seat)) {
+    for (const behind of whoSits(seat + 1)) {
+      pairs += 1;
+      const into = ahead.back + behind.front - gap;
+      worst = Math.max(worst, into);
+      if (into > 0) overlaps.push(`seats ${seat}-${seat + 1}: ${ahead.what} and, behind, ${behind.what}: ${into.toFixed(3)} m inside each other`);
+      if (into > 0 && !ahead.what.includes('hat sun') && !behind.what.includes('hat sun')) unhatted += 1;
+    }
+  }
+  console.log(`seats ${seat} and ${seat + 1}: ${gap.toFixed(3)} m apart; nearest pair ${(-worst).toFixed(3)} m clear`);
+}
+console.log(`${overlaps.length} overlaps in ${pairs} neighbour pairings; ${unhatted} without her sun hat in them`);
+for (const line of [...overlaps].sort((a, b) => Number(b.match(/([\d.]+) m inside/)![1]) - Number(a.match(/([\d.]+) m inside/)![1])).slice(0, 3)) {
+  console.log(`  worst: ${line}`);
+}
+for (const line of overlaps.filter((l) => l.includes(', behind, her '))) console.log(`  a pet: ${line}`);
