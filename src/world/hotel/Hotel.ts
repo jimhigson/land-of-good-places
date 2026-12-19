@@ -24,7 +24,7 @@ import { HotelLift } from './HotelLift';
 import type { Shot } from './cinematic';
 import type { RoomKeepOut } from './place';
 import { spaceAt, SPACE_GARDEN } from '../spaces';
-import { SpaceManager } from '../SpaceManager';
+import { SpaceManager, type SpaceChangeKind } from '../SpaceManager';
 import { terrainHeight } from '../terrain';
 import { HOTEL_INTERIOR } from '../interiors';
 import { LAZY_BODIES } from '../building/shops/catalogue';
@@ -327,7 +327,11 @@ export class Hotel implements GameSystem {
    * `midpoint` run only once it is. If it cannot be fetched she stays where
    * she was and `onFailed` runs — the door's line, by default.
    */
-  private changeIn(midpoint: (interior: HotelInterior) => void, onFailed: () => void = () => this.refuseDoor()): void {
+  private changeIn(
+    midpoint: (interior: HotelInterior) => void,
+    onFailed: () => void = () => this.refuseDoor(),
+    kind: SpaceChangeKind = 'iris',
+  ): void {
     this.spaces.changeToFurnished(
       () => this.interior !== null,
       () => this.furnish(),
@@ -335,6 +339,7 @@ export class Hotel implements GameSystem {
         if (this.interior) midpoint(this.interior);
       },
       onFailed,
+      kind,
     );
   }
 
@@ -782,7 +787,7 @@ export class Hotel implements GameSystem {
       return;
     }
     if (bandWalkedThrough(band, player)) {
-      this.changeIn((interior) => interior.enterLobby());
+      this.changeIn((interior) => interior.enterLobby(), undefined, 'door');
     }
   }
 

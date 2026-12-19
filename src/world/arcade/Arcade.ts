@@ -2,7 +2,7 @@ import { Group, Vector3, type Object3D } from 'three';
 import type { Physics } from '../../physics/Physics';
 import { groundUnder } from '../building/ground';
 import type { InteriorControls } from '../building/Building';
-import { SpaceManager } from '../SpaceManager';
+import { SpaceManager, type SpaceChangeKind } from '../SpaceManager';
 import { bandWalkedThrough, type PortalBand } from '../tapSpacing';
 import { SPACE_ARCADE, spaceAt } from '../spaces';
 import { pressAction, type InteractZone } from '../interact';
@@ -213,7 +213,7 @@ export class Arcade implements GameSystem {
     return this.room?.content ?? null;
   }
 
-  private changeToRoom(midpoint: () => void): void {
+  private changeToRoom(midpoint: () => void, kind: SpaceChangeKind = 'iris'): void {
     this.spaces.changeToFurnished(
       () => this.room !== null,
       () => this.furnish(),
@@ -221,6 +221,7 @@ export class Arcade implements GameSystem {
       () => {
         this.doorRefused = true;
       },
+      kind,
     );
   }
 
@@ -445,11 +446,11 @@ export class Arcade implements GameSystem {
         }
         return;
       }
-      if (bandWalkedThrough(band, player)) this.changeToRoom(() => this.enterRoom());
+      if (bandWalkedThrough(band, player)) this.changeToRoom(() => this.enterRoom(), 'door');
       return;
     }
     if (bandWalkedThrough(arcadeExitBand(), player)) {
-      this.spaces.changeTo(() => this.standOutside(this.frame.yaw));
+      this.spaces.throughDoor(() => this.standOutside(this.frame.yaw));
     }
   }
 

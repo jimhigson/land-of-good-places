@@ -2312,7 +2312,7 @@ export class HotelInterior {
     };
 
     if (room === LOBBY && walkedThrough('exit')) {
-      this.spaces.changeTo(() => this.leaveToPark());
+      this.spaces.throughDoor(() => this.leaveToPark());
       return;
     }
     if (room === CORRIDOR && walkedThrough('suite-door')) {
@@ -2337,12 +2337,12 @@ export class HotelInterior {
         return;
       }
       if (walkedThrough('suite-portal')) {
-        this.spaces.changeTo(() => this.stepThroughDoor(SUITE, SUITE_DOOR_LANDING));
+        this.spaces.throughDoor(() => this.stepThroughDoor(SUITE, SUITE_DOOR_LANDING));
       }
       return;
     }
     if (room === SUITE && walkedThrough('corridor-door')) {
-      this.spaces.changeTo(() => this.stepThroughDoor(CORRIDOR, CORRIDOR_SUITE_LANDING));
+      this.spaces.throughDoor(() => this.stepThroughDoor(CORRIDOR, CORRIDOR_SUITE_LANDING));
     }
   }
 
