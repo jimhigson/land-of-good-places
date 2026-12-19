@@ -49,3 +49,16 @@ red on 6d47d1b31 (`rig.placeCart is not a function`); 9b0cc2136 on the combined 
 - Scratchpad fitcull/: chain.sh (baseline re-take + gate + controls + solids-park + tie-frame),
   render-measure.sh, measure-batch.sh, controls.sh, worsts.mts.
 - .claude/worktrees/fitcull-base (detached f65030539): remove when done.
+
+## Rebased onto main (a8047411f, #946 squash) — tree identical to the combined tip
+Gate on that tree: check:collider-fit OK (432 kinds, 16 parks, 31 over tolerance all within baseline, 0 loose).
+CI on #948 (main-green PR, with this branch folded in): cull audit green on every scene (rail race 9/9,
+sky cruiser 14/16 + 123,928/203,430, slide 15/21 + 169,406/170,562). Three reds came back, fixed in 9e66b12b4:
+- Procgen 13 cm rule: lamp-ground-glow tiles read as unwarped (0 line up). The lift was baked into the
+  geometry AFTER the bend (rim 0.2 mm off a shell, 0.1 mm buckets). Now lifted, then bent: measures as main.
+- check:flat-primitives: parkFacts' `partBox.max.y` is a world y (hidesTheArrivingBus asks world y): flat-ok.
+- check:coplanar seed 15: two treeline trees 0.29 m apart (trunks through each other), canopy facets 3.8 mm
+  apart. Hidden while instanced (sweep never compares one InstancedMesh's instances). Treeline now refuses a
+  trunk within 2 x its foot radius of one planted, after the tree's draws (stream unchanged). Seed 15: 418
+  trees, 0 pairs; seed 0: 421, 0 pairs.
+Running (fitcull/three.sh): flat-primitives, coplanar (16 seeds), test:procgen, validate:parks seed 0.
