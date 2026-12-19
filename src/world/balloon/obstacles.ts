@@ -161,6 +161,7 @@ export class DrawnTops implements ObstacleTops {
     for (let row = r0; row <= r1; row += 1) {
       for (let column = c0; column <= c1; column += 1) {
         const i = row * this.columns + column;
+        // flat-ok: a leaning thing's world box tops it by up to its half-diagonal × sin(lean) — over-read, which is the safe side for what the balloon must clear
         if (box.max.y > this.tops[i]!) this.tops[i] = box.max.y;
       }
     }
