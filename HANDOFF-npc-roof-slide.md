@@ -1,0 +1,35 @@
+# HANDOFF — NPCs walk the castle roof and go down the slide
+
+- Branch `feat/npc-roof-slide`, worktree `.claude/worktrees/npc-roof-slide`.
+- Model: Opus 5.5, Engineer, dispatched by the Overseer.
+- Ticket (Jim, 19 Dec 2026): *"NPCs should slide down the slide from the top of
+  the castle from time to time, and also be seen walking around the roof of the
+  castle from outside (and then sliding down)"*.
+
+## Findings (geometry, canonical seed 5)
+
+- Facade roof deck = castle-local y `CASTLE_WALL_HEIGHT` (8.8), inside the wall
+  faces, with the pavilion + planters + merlons. No stair outside.
+- The chute's top (`SLIDE_PLAN.points[0]`) sits just *south* of the south wall
+  (castle-local z ≈ 10.2–11.3, x ≈ 7–9) and 3.3–5 m *above* the deck (seeds 5,
+  2, 9). Players board only from the interior roof garden.
+- `SlideBody` (the player's ragdoll) builds hulls from drawn meshes; crowd kids
+  are instanced proxies, so the crowd needs a drawn-parts enumerator.
+- Sliders meet sliders (`SLIDER_GROUPS`): an NPC slider must not meet hers.
+
+## Design
+
+- Child's half: `entities/npc/activities/roofSlideTrip.ts` (like `cruiserTrip`):
+  near the front door + player watching -> ticket -> walk to the door -> the
+  ride has her -> handed back in the balls -> plays in the pit (`BallPitPlay.startInPit`).
+- Ride's half: `world/slide/roofRiders.ts` (like `coaster/cruiserRiders.ts`),
+  owned by `Building`, carried from `World.update`: in at the door (vanish at
+  the band centre, where the portal already vanishes kids) -> parked in the
+  roofed courtyard "climbing" -> appears on the deck when that spot is off
+  screen (`npcView`) -> scripted walk about the deck (BFS over clear cells
+  probed with `physics.standsClear`) -> hop up into the chute -> `SlideBody`
+  (the same physics she rides) -> balls -> `endScripted`.
+
+## State
+
+- (update as work lands)
