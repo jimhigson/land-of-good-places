@@ -11,16 +11,17 @@ unicorn_03_mint = slab(band(-12.5, 40, -56.5, 16, -32.5, -48, 2.7), 3) | mat("mi
 unicorn_04_sky = slab(band(-7.3, 40, -51.3, 16, -27.3, -48, 2.7), 4) | mat("sky", color=C_sky)
 unicorn_05_lilac = slab(band(-2.1, 40, -46.1, 16, -22.1, -48, 2.7), 5) | mat("lilac", color=C_lilac)
 
-# The horn: base just above her nose, tip up under the fringe, with an ink rim.
-_horn = [(-8, -1), (8, -1), (0, 38)]
-unicorn_06_ink = slab(sc(_horn, 0, 10, 1.12), 6) | mat("ink", color=C_ink)
+# The horn: base just above her smile, tip up under the fringe, the whole of it
+# in the gap between her eyes so none of it is lost under her hair. An ink rim.
+_horn = [(-8, -8), (8, -8), (0, 21)]
+unicorn_06_ink = slab(sc(_horn, 0, 4, 1.12), 6) | mat("ink", color=C_ink)
 unicorn_07_gold = slab(_horn, 7) | mat("gold", color=C_gold)
 # Its twist: slanted bands across it, each cut to the horn's own sides.
-_twist = [[(-8 * (38 - y) / 39, y), (-8 * (38 - y - 2.6) / 39, y + 2.6), (8 * (38 - y - 7) / 39, y + 7), (8 * (38 - y - 4.4) / 39, y + 4.4)] for y in [1.5, 10, 18.5]]
+_twist = [[(-8 * (21 - y) / 29, y), (-8 * (21 - y - 2.8) / 29, y + 2.8), (8 * (21 - y - 6.4) / 29, y + 6.4), (8 * (21 - y - 3.6) / 29, y + 3.6)] for y in [-5, 2.5, 10]]
 unicorn_08_goldDeep = slabs(_twist, 8) | mat("goldDeep", color=C_goldDeep)
 
 # Heart cheeks, and sparkles.
-unicorn_09_pink = slabs([heart(36, -20, 4.4), heart(-22, -30, 3.0)], 9) | mat("pink", color=C_pink)
+unicorn_09_pink = slabs([heart(36, -22, 5.6), heart(-14, -34, 3.6)], 9) | mat("pink", color=C_pink)
 _sparkles = [star(x, y, r, r * 0.32, 4) for (x, y, r) in [(44, -6, 4.2), (28, -36, 3.4), (16, -30, 2.2), (46, 18, 3.0), (8, -38, 2.6)]]
 unicorn_10_gold = slabs(_sparkles, 10) | mat("gold", color=C_gold)
 

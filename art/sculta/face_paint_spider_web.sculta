@@ -12,9 +12,9 @@ WX = -50
 WY = 34
 _ends = [(16, 40), (20, 16), (10, -10), (-6, -32), (-28, -48), (-52, -50)]
 _pairs = [(16, 40, 20, 16), (20, 16, 10, -10), (10, -10, -6, -32), (-6, -32, -28, -48), (-28, -48, -52, -50)]
-_spokes = [band(WX, WY, (WX + x) / 2, (WY + y) / 2, x, y, 0.75, 4) for (x, y) in _ends]
+_spokes = [band(WX, WY, (WX + x) / 2, (WY + y) / 2, x, y, 0.9, 4) for (x, y) in _ends]
 _rings = [(ax, ay, bx, by, 0.16) for (ax, ay, bx, by) in _pairs] + [(ax, ay, bx, by, 0.32) for (ax, ay, bx, by) in _pairs] + [(ax, ay, bx, by, 0.49) for (ax, ay, bx, by) in _pairs] + [(ax, ay, bx, by, 0.66) for (ax, ay, bx, by) in _pairs] + [(ax, ay, bx, by, 0.83) for (ax, ay, bx, by) in _pairs]
-_strands = [band(WX + (ax - WX) * f, WY + (ay - WY) * f, WX + ((ax + bx) / 2 - WX) * f * 0.84, WY + ((ay + by) / 2 - WY) * f * 0.84, WX + (bx - WX) * f, WY + (by - WY) * f, 0.6, 10) for (ax, ay, bx, by, f) in _rings]
+_strands = [band(WX + (ax - WX) * f, WY + (ay - WY) * f, WX + ((ax + bx) / 2 - WX) * f * 0.84, WY + ((ay + by) / 2 - WY) * f * 0.84, WX + (bx - WX) * f, WY + (by - WY) * f, 0.72, 10) for (ax, ay, bx, by, f) in _rings]
 spiderWeb_01_white = slabs(_spokes + _strands, 1) | mat("white", color=C_white)
 
 # --- the spider ------------------------------------------------------------------
@@ -24,9 +24,11 @@ SY = -22
 _thread = band(SX, 54, SX + 1, 20, SX, SY + 6, 0.45, 8)
 _legs = [lune(SX + 3, SY + 1, SX + 9, SY + 8 - 3 * k, SX + 12, SY + 1 - 4 * k, 0.9, 10) for k in range(4)]
 _body = [ell(SX, SY - 1, 5.6, 6.2, 0, 32), ell(SX, SY + 6.4, 3.8, 3.4, 0, 28)]
-spiderWeb_02_ink = slabs([_thread] + _body + _legs + [shift(flipx(p), 2 * SX, 0) for p in _legs], 2) | mat("ink", color=C_ink)
-spiderWeb_03_pink = slabs([ell(SX - 3.6, SY - 2.6, 1.4, 1.0, 0, 14), ell(SX + 3.6, SY - 2.6, 1.4, 1.0, 0, 14)], 3) | mat("pink", color=C_pink)
-spiderWeb_04_white = slabs([ell(SX - 1.5, SY + 6.8, 1.2, 1.4, 0, 14), ell(SX + 1.5, SY + 6.8, 1.2, 1.4, 0, 14), band(SX - 2, SY - 0.5, SX, SY - 2.5, SX + 2, SY - 0.5, 0.45, 6)], 4) | mat("white", color=C_white)
+# Drawn small and scaled up about its middle, so it is big enough to read on her cheek.
+GROW = 1.3
+spiderWeb_02_ink = slabs([_thread] + [sc(p, SX, SY, GROW) for p in _body + _legs + [shift(flipx(q), 2 * SX, 0) for q in _legs]], 2) | mat("ink", color=C_ink)
+spiderWeb_03_pink = slabs([sc(p, SX, SY, GROW) for p in [ell(SX - 3.6, SY - 2.6, 1.4, 1.0, 0, 14), ell(SX + 3.6, SY - 2.6, 1.4, 1.0, 0, 14)]], 3) | mat("pink", color=C_pink)
+spiderWeb_04_white = slabs([sc(p, SX, SY, GROW) for p in [ell(SX - 1.5, SY + 6.8, 1.2, 1.4, 0, 14), ell(SX + 1.5, SY + 6.8, 1.2, 1.4, 0, 14), band(SX - 2, SY - 0.5, SX, SY - 2.5, SX + 2, SY - 0.5, 0.45, 6)]], 4) | mat("white", color=C_white)
 
 # A dewdrop or two caught in the web.
 spiderWeb_05_sky = slabs([ell(-14, -12, 1.6, 2.0, 0, 16), ell(2, 14, 1.3, 1.6, 0, 16), ell(-34, -30, 1.4, 1.8, 0, 16)], 5) | mat("sky", color=C_sky)

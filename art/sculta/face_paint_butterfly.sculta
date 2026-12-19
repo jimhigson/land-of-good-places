@@ -1,28 +1,33 @@
-# Butterfly: a big butterfly with its wings round her eyes. Pink upper wings
-# that frame each eye, sky-blue lower wings across the cheeks, every wing edged
-# in plum and spotted, and the body down her nose. All on soft violet.
+# Butterfly: a big butterfly with its wings spread right across her face. Pink
+# upper wings that wrap round each eye from her fringe to under it, sky-blue
+# lower wings tucked beneath them across her cheeks and down to her jaw, every
+# wing rimmed in ink and spotted, and the body down her nose. All on soft violet.
 
 butterfly_00_violet = ground() | mat("violet", color=C_violet)
 
 # One upper and one lower wing on her left (+x); the right pair is the mirror.
-_upper = seg(3, 6, 4, 22, 22, 32, 42, 30) + seg(42, 30, 56, 28, 54, 10, 47, 0) + seg(47, 0, 40, -8, 22, -8, 5, -2) + seg(5, -2, 3, 0, 3, 3, 3, 6)
-_lower = seg(4, -5, 16, -8, 34, -10, 42, -18) + seg(42, -18, 49, -26, 44, -40, 32, -40) + seg(32, -40, 20, -40, 10, -30, 5, -18) + seg(5, -18, 3, -12, 3, -8, 4, -5)
-butterfly_01_ink = slabs([sc(_upper, 24, 12, 1.08), sc(flipx(_upper), -24, 12, 1.08), sc(_lower, 24, -22, 1.1), sc(flipx(_lower), -24, -22, 1.1)], 1) | mat("ink", color=C_ink)
-butterfly_02_pink = slabs([_upper, flipx(_upper)], 2) | mat("pink", color=C_pink)
-butterfly_03_sky = slabs([_lower, flipx(_lower)], 3) | mat("sky", color=C_sky)
+# The lower wings go down first, so the upper ones overlap them the way a real
+# butterfly's do, each with its own ink rim. Their inner edges stand clear of
+# her smile, so it is never drawn across a wing's tip.
+_upper = seg(4, 20, 18, 34, 38, 38, 50, 30) + seg(50, 30, 54, 22, 54, 6, 48, -6) + seg(48, -6, 40, -16, 22, -18, 10, -10) + seg(10, -10, 4, -6, 3, 6, 4, 20)
+_lower = seg(10, -14, 22, -20, 40, -22, 48, -30) + seg(48, -30, 53, -38, 48, -49, 36, -48) + seg(36, -48, 22, -47, 10, -40, 9, -30) + seg(9, -30, 8, -24, 8, -18, 10, -14)
+butterfly_01_ink = slabs([sc(_lower, 30, -34, 1.08), sc(flipx(_lower), -30, -34, 1.08)], 1) | mat("ink", color=C_ink)
+butterfly_02_sky = slabs([_lower, flipx(_lower)], 2) | mat("sky", color=C_sky)
+butterfly_03_ink = slabs([sc(_upper, 30, 12, 1.06), sc(flipx(_upper), -30, 12, 1.06)], 3) | mat("ink", color=C_ink)
+butterfly_04_pink = slabs([_upper, flipx(_upper)], 4) | mat("pink", color=C_pink)
 
 # A deeper band along each upper wing's outer edge, and the spots.
-_edge = lune(40, 30, 58, 16, 46, -2, 3.2)
-butterfly_04_pinkDeep = slabs([_edge, flipx(_edge)], 4) | mat("pinkDeep", color=C_pinkDeep)
-_spots_w = [ell(x, y, r, r, 0, 18) for (x, y, r) in [(46, 18, 2.6), (40, 24, 1.8), (50, 9, 1.6), (34, -30, 2.8), (40, -24, 1.8), (-46, 18, 2.6), (-40, 24, 1.8), (-50, 9, 1.6), (-34, -30, 2.8), (-40, -24, 1.8)]]
-butterfly_05_white = slabs(_spots_w, 5) | mat("white", color=C_white)
-_spots_l = [ell(x, y, r, r, 0, 18) for (x, y, r) in [(22, -28, 3.0), (14, -21, 1.8), (-22, -28, 3.0), (-14, -21, 1.8)]]
-butterfly_06_lemon = slabs(_spots_l, 6) | mat("lemon", color=C_lemon)
+_edge = lune(40, 35, 56, 22, 46, -8, 3.4)
+butterfly_05_pinkDeep = slabs([_edge, flipx(_edge)], 5) | mat("pinkDeep", color=C_pinkDeep)
+_spots_w = [ell(x, y, r, r, 0, 18) for (x, y, r) in [(45, 18, 2.8), (41, 27, 1.9), (47, 6, 1.9), (40, -36, 3.2), (46, -29, 2.0), (34, -44, 1.8), (-45, 18, 2.8), (-41, 27, 1.9), (-47, 6, 1.9), (-40, -36, 3.2), (-46, -29, 2.0), (-34, -44, 1.8)]]
+butterfly_06_white = slabs(_spots_w, 6) | mat("white", color=C_white)
+_spots_l = [ell(x, y, r, r, 0, 18) for (x, y, r) in [(22, -32, 3.4), (16, -25, 2.0), (26, -42, 2.0), (-22, -32, 3.4), (-16, -25, 2.0), (-26, -42, 2.0)]]
+butterfly_07_lemon = slabs(_spots_l, 7) | mat("lemon", color=C_lemon)
 
 # The body down her nose, its head between her eyes and two antennae curling
 # out over her brows.
 _body = seg(0, 22, 4, 22, 4, 14, 3, 6) + seg(3, 6, 2.6, -2, 2, -8, 0, -9) + mseg(3, 6, 2.6, -2, 2, -8, 0, -9) + mseg(0, 22, 4, 22, 4, 14, 3, 6)
 _antenna = lune(1, 21, 8, 30, 18, 26, 1.1)
-butterfly_07_ink = slabs([_body, _antenna, flipx(_antenna), ell(18, 26, 1.8, 1.8, 0, 14), ell(-18, 26, 1.8, 1.8, 0, 14)], 7) | mat("ink", color=C_ink)
+butterfly_08_ink = slabs([_body, _antenna, flipx(_antenna), ell(18, 26, 1.8, 1.8, 0, 14), ell(-18, 26, 1.8, 1.8, 0, 14)], 8) | mat("ink", color=C_ink)
 
 preview_face = preview_face() | mat("previewInk", color=C_ink)
