@@ -41,5 +41,10 @@ Ticket (Jim, 19 Dec 2026): "the current destination should be highlighted" and
   Re-test: scratchpad dest-seed.sh 0 <out> (runs the child for one seed).
 - aaaac2607 also: park map draws destination ring (ParkMap deps.destination,
   TapNavigator.destination). Needs tsc.
-- TODO: tsc; vite build + preview :5872 + dest-boot.mjs (scratchpad) for the
-  beacon screenshot + warp samples; open PR.
+- Seed 0 rerun with the 1/30 s stride bound: pinned journey arrives 4.13 s.
+  Full check:tap-dash then: exit 0 (all clear), tsc 0, vite build 0.
+- f5c63bda2 fast-forward overlay (Jim, via coordinator): src/ui/FastForward.ts,
+  .fast-forward CSS at end of style.css, wired in Game.tick. tsc 0.
+- PR #967 open. TODO: headless boot (dev server :5872, window.game is DEV-only)
+  with scratchpad dest-boot.mjs -> beacon + blur/⏩ screenshots + warp samples;
+  attach to PR; kill dev server by PID (scratchpad dest-dev.pid + listener).
