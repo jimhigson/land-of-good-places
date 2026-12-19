@@ -36,7 +36,12 @@ roof reached by walking up the slide.
 Before: fountain water 0/4 reachable, track 1/6, castle roof no.
 After: fountain water 4/4 (1 hop), track 6/6, slide already 5/6 (top point has no level).
 
+Her real body walked by the real TapNavigator (scripts/scratch-tap-walk.mts,
+scratch), seed 5: 14 of 14 THERE — 6 fountain-water bearings (1-2 jumps
+each), out of the fountain, 4 track points, 2 castle-roof points (up the
+slide, 1 jump down onto the roof), half way up the slide. Control (CONTROL=1,
+findRoute free=false): queued.
+
 ## Open
 
-- Castle roof probe points still to be placed on the roof itself.
 - Boot headless and tap; PR.
