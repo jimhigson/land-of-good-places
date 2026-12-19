@@ -1,8 +1,13 @@
-import { WebGLRenderer, type Object3D } from 'three';
+import { Color, Group, WebGLRenderer, type Object3D } from 'three';
 import type { AssetHandle } from '../art/style/asset';
-import { disposeTree } from '../art/style/materials';
+import { ART } from '../art/style/artPalette';
+import { disposeTree, toonMaterial } from '../art/style/materials';
+import { buildBackpacks } from '../art/models/backpacks';
 import { balloonKindFromItemId, createBalloon } from '../art/models/balloons';
+import { createGlasses } from '../art/models/glasses';
 import { createKid } from '../art/models/kid';
+import { createShoe } from '../art/models/shoes';
+import type { BackpackKind, GlassesKind, HairStyle, ShoeKind } from '../state';
 import { FACE_PAINT_DESIGNS, type FacePaintDesign } from '../art/style/faces';
 import { modelReady, shopItem, type ShopItem } from '../world/building/shops/catalogue';
 import { shelfModel, type ShelfThing } from './dexShelfModels';
@@ -38,7 +43,12 @@ import { renderModelIcon, THREE_QUARTER_VIEW, FRONT_VIEW, type ModelIconView } f
 /** Something an icon can be a picture of. */
 export type IconThing =
   | Exclude<ShelfThing, { readonly kind: 'secret' }>
-  | { readonly kind: 'facePaint'; readonly design: FacePaintDesign };
+  | { readonly kind: 'facePaint'; readonly design: FacePaintDesign }
+  /** A hair style, on a kid's head — the character creator's style buttons. */
+  | { readonly kind: 'hair'; readonly style: HairStyle }
+  | { readonly kind: 'glasses'; readonly glasses: GlassesKind }
+  | { readonly kind: 'shoe'; readonly shoe: ShoeKind }
+  | { readonly kind: 'backpack'; readonly backpack: BackpackKind };
 
 /** How big the picture is drawn. `small` for a row, a chip or a parade; `big` for a reveal. */
 export type IconSize = 'small' | 'big';
@@ -57,6 +67,10 @@ const PIXELS: Record<IconSize, number> = { small: 128, big: 320 };
 const ITEM_VIEW: ModelIconView = THREE_QUARTER_VIEW;
 const FLAT_THING_VIEW: ModelIconView = { yaw: 0.35, pitch: 0.12 };
 const FACE_VIEW: ModelIconView = FRONT_VIEW;
+/** A hair style is seen a little from one side, so a ponytail or bunches show. */
+const HAIR_VIEW: ModelIconView = { yaw: 0.6, pitch: 0.15 };
+/** A bag is worn on her back, so it is seen from behind, three-quarter on. */
+const BACKPACK_VIEW: ModelIconView = { yaw: Math.PI - 0.6, pitch: 0.2 };
 
 /** The finished pictures, by {@link cacheKey}: a `data:` URL, or `null` when there is nothing to draw. */
 const pictures = new Map<string, string | null>();
@@ -172,18 +186,15 @@ function picture(thing: IconThing, size: IconSize): string | null | 'wait' {
     return pictures.get(key) ?? null;
   }
 
-  const model = modelFor(thing);
-  if (!model) {
-    pictures.set(key, null);
-    return null;
-  }
   let url: string | null = null;
+  let model: Model | null = null;
   try {
-    url = renderModelIcon(renderer, model.root, { size: PIXELS[size], view: viewFor(thing) })?.dataUrl() ?? null;
+    model = modelFor(thing);
+    if (model) url = renderModelIcon(renderer, model.drawn, { size: PIXELS[size], view: viewFor(thing) })?.dataUrl() ?? null;
   } catch (error) {
     console.warn('thingIcon: could not draw', key, error);
   } finally {
-    dispose(model);
+    if (model) dispose(model.handle);
   }
   pictures.set(key, url);
   return url;
@@ -206,6 +217,14 @@ export function thingKey(thing: IconThing): string {
       return `card:${thing.id}`;
     case 'facePaint':
       return `facePaint:${thing.design}`;
+    case 'hair':
+      return `hair:${thing.style}`;
+    case 'glasses':
+      return `glasses:${thing.glasses}`;
+    case 'shoe':
+      return `shoe:${thing.shoe}`;
+    case 'backpack':
+      return `backpack:${thing.backpack}`;
   }
 }
 
@@ -218,15 +237,65 @@ function viewFor(thing: IconThing): ModelIconView {
     case 'card':
       return FLAT_THING_VIEW;
     case 'facePaint':
+    case 'glasses':
       return FACE_VIEW;
+    case 'hair':
+      return HAIR_VIEW;
+    case 'shoe':
+      return ITEM_VIEW;
+    case 'backpack':
+      return BACKPACK_VIEW;
   }
 }
 
+/** A model built to be drawn once: the part to draw, and the whole to throw away after. */
+interface Model {
+  readonly handle: AssetHandle;
+  readonly drawn: Object3D;
+}
+
 /** A fresh model of `thing`, to draw once and throw away. */
-function modelFor(thing: Exclude<IconThing, { readonly kind: 'facePaint' }>): AssetHandle | null {
-  if (thing.kind === 'item') return itemModel(thing.item);
-  const handle = shelfModel(thing);
-  return handle === 'wait' ? null : handle;
+function modelFor(thing: Exclude<IconThing, { readonly kind: 'facePaint' }>): Model | null {
+  const whole = (handle: AssetHandle): Model => ({ handle, drawn: handle.root });
+  switch (thing.kind) {
+    case 'item':
+      return whole(itemModel(thing.item));
+    case 'glasses':
+      return whole(createGlasses(thing.glasses));
+    case 'shoe':
+      return whole(createShoe(thing.shoe));
+    case 'backpack':
+      return whole(backpackModel(thing.backpack));
+    case 'hair': {
+      // The style on a kid's head, the head alone: the very hair she will
+      // wear, grown by the very builder that grows it on her.
+      const kid = createKid({ hairStyle: thing.style });
+      kid.setExpression('happy');
+      kid.resetHair();
+      return { handle: kid, drawn: kid.head };
+    }
+    default: {
+      const handle = shelfModel(thing);
+      return handle === 'wait' || handle === null ? null : whole(handle);
+    }
+  }
+}
+
+/**
+ * A bag on its own: the very `buildBackpacks` a kid wears it from, hung on
+ * an empty body instead of hers, in the creator's default bag colour — which
+ * the RiPika and Trilla heads ignore for their own, as they do on her.
+ */
+function backpackModel(kind: BackpackKind): AssetHandle {
+  const body = new Group();
+  body.name = `icon.backpack.${kind}`;
+  buildBackpacks({
+    body,
+    bagMaterial: toonMaterial(ART.kidBackpack),
+    bagDarkMaterial: toonMaterial(new Color(ART.kidBackpack).multiplyScalar(0.82).getHex()),
+    kind,
+  });
+  return { root: body, height: 1 };
 }
 
 /**

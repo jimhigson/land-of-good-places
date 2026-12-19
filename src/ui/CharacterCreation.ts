@@ -8,7 +8,7 @@ import type { BackpackKind, CharacterCreationChoice, ClothesChoice, GlassesKind,
 import { saveFlags } from '../state/flags';
 import { CharacterPreview, type PreviewFocus } from './characterCreationPreview';
 import { ColourWheelPicker } from './ColourWheelPicker';
-import { thingIconHtml } from './thingIcon';
+import { thingIconHtml, type IconThing } from './thingIcon';
 
 /**
  * The character creator: name, skin tone, hair colour and style, eye colour,
@@ -75,7 +75,10 @@ interface Swatch {
 interface Choice<T extends string> {
   readonly value: T;
   readonly label: string;
+  /** The emoji — drawn only when there is no {@link thing} to picture (`thingIcon.ts`). */
   readonly glyph: string;
+  /** What the button is, drawn as a picture of its own model. Omitted for a "None". */
+  readonly thing?: IconThing;
 }
 
 /**
@@ -180,7 +183,7 @@ const HAIR_STYLES: readonly Choice<HairStyle>[] = [
   ...(Object.keys(HAIR_STYLE_OPTIONS) as HairStyle[]).filter(
     (style) => !HAIR_STYLE_ORDER.includes(style),
   ),
-].map((value) => ({ value, ...HAIR_STYLE_OPTIONS[value] }));
+].map((value): Choice<HairStyle> => ({ value, ...HAIR_STYLE_OPTIONS[value], thing: { kind: 'hair', style: value } }));
 
 /**
  * What a child sees on each backpack button.
@@ -208,7 +211,7 @@ const BACKPACKS: readonly Choice<BackpackKind>[] = [
   ...(Object.keys(BACKPACK_OPTIONS) as BackpackKind[]).filter(
     (kind) => !BACKPACK_ORDER.includes(kind),
   ),
-].map((value) => ({ value, ...BACKPACK_OPTIONS[value] }));
+].map((value): Choice<BackpackKind> => ({ value, ...BACKPACK_OPTIONS[value], thing: { kind: 'backpack', backpack: value } }));
 
 const SHOE_SWATCHES: readonly Swatch[] = [
   { colour: PALETTE.shoe, label: 'Sky' },
@@ -241,7 +244,7 @@ const SHOE_ORDER: readonly ShoeKind[] = ['plain', 'ripika', 'sandal', 'sparkle']
 const SHOES: readonly Choice<ShoeKind>[] = [
   ...SHOE_ORDER,
   ...(Object.keys(SHOE_OPTIONS) as ShoeKind[]).filter((kind) => !SHOE_ORDER.includes(kind)),
-].map((value) => ({ value, ...SHOE_OPTIONS[value] }));
+].map((value): Choice<ShoeKind> => ({ value, ...SHOE_OPTIONS[value], thing: { kind: 'shoe', shoe: value } }));
 
 /**
  * One more than {@link GlassesKind}: the tab's own "no glasses" choice, which
@@ -276,7 +279,12 @@ const GLASSES_CHOICES: readonly Choice<GlassesChoiceValue>[] = [
   ...(Object.keys(GLASSES_OPTIONS) as GlassesChoiceValue[]).filter(
     (value) => !GLASSES_ORDER.includes(value),
   ),
-].map((value) => ({ value, ...GLASSES_OPTIONS[value] }));
+].map(
+  (value): Choice<GlassesChoiceValue> =>
+    value === 'none'
+      ? { value, ...GLASSES_OPTIONS[value] }
+      : { value, ...GLASSES_OPTIONS[value], thing: { kind: 'glasses', glasses: value } },
+);
 
 /** Every hat the hat shop sells — one source of truth, no duplicated data. */
 const HAT_OPTIONS: readonly ShopItem[] = itemsForShop('hat');
@@ -1095,7 +1103,8 @@ export class CharacterCreation {
       button.dataset.selected = choice.value === initial ? 'true' : 'false';
       button.setAttribute('aria-pressed', choice.value === initial ? 'true' : 'false');
       button.innerHTML =
-        `<span class="charcreate-style-glyph">${choice.glyph}</span><span>${escapeHtml(choice.label)}</span>`;
+        `<span class="charcreate-style-glyph">${choice.thing ? thingIconHtml(choice.thing, choice.glyph) : choice.glyph}</span>` +
+        `<span>${escapeHtml(choice.label)}</span>`;
       button.addEventListener('click', () => {
         onPick(choice.value);
         for (const other of buttons) {
