@@ -189,3 +189,6 @@ all 16 parks re-solved once, CI green. Do not merge it; the Overseer does.
   nothing before drawing it. Proof `combined/collapse/desire.mts` (WT=, LGP_SEED=4):
   before THREW, chooseConnector guard alone laid a 4-point loop, both -> null.
   To merge when seed 5's r13/r14 give verdicts, then restart blocks with 2:8.
+- 03:5x merged f0651621b (f8055d861); step set = main's; tsc green on the fix branch.
+  blocks3 judged: 5 r13-r14, 13 r8-r9 rejected. blocks4 now `2:8 13:10 5:15`,
+  log `combined/blocks4/log`.
