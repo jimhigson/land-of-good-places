@@ -48,6 +48,9 @@ describe('a lazy part', () => {
     const part = new LazyPart<number>('the flaky room', plain, {
       timeoutMs: 1000,
       retryAfterMs: 50,
+      // No quick retries: this is about the window between two `load()`s. The
+      // quick retries inside one `load()` have their own test below.
+      quickRetryMs: [],
       refetch: (attempt) => {
         fetched.push(`fresh ${attempt}`);
         return Promise.resolve(7);
@@ -61,6 +64,66 @@ describe('a lazy part', () => {
     await expect(part.load()).resolves.toBe(7);
     expect(fetched).toEqual(['plain', 'plain', 'fresh 1']);
     expect(part.loaded).toBe(7);
+  });
+});
+
+describe('a lazy part on a flaky connection (Jim, 19 Dec 2026: "it should just exit that space, not crash")', () => {
+  it('tries a failed fetch again, under fresh URLs, before the caller hears of it', async () => {
+    const fetched: string[] = [];
+    let freshFailures = 1;
+    const part = new LazyPart<number>(
+      'the dropped room',
+      () => {
+        fetched.push('plain');
+        return Promise.reject(new Error('Failed to fetch dynamically imported module'));
+      },
+      {
+        timeoutMs: 1000,
+        quickRetryMs: [5, 5],
+        refetch: (attempt) => {
+          fetched.push(`fresh ${attempt}`);
+          // The connection is still down for the first quick retry, back for the second.
+          if (freshFailures-- > 0) return Promise.reject(new Error('Failed to fetch dynamically imported module'));
+          return Promise.resolve(11);
+        },
+      },
+    );
+    await expect(part.load()).resolves.toBe(11);
+    expect(fetched).toEqual(['plain', 'plain', 'fresh 1', 'plain', 'fresh 2']);
+    expect(part.loaded).toBe(11);
+  });
+
+  it('still fails, and only once, when every quick retry fails too', async () => {
+    let fetches = 0;
+    const part = new LazyPart<number>(
+      'the room under the river',
+      () => Promise.reject(new Error('Failed to fetch dynamically imported module')),
+      {
+        timeoutMs: 1000,
+        quickRetryMs: [5, 5],
+        refetch: () => {
+          fetches += 1;
+          return Promise.reject(new Error('Failed to fetch dynamically imported module'));
+        },
+      },
+    );
+    await expect(part.load()).rejects.toThrow(/Failed to fetch/);
+    expect(fetches, 'one fresh fetch for each quick retry, and no more').toBe(2);
+    expect(part.loaded).toBeNull();
+  });
+
+  it('does not wait to retry a part that cannot fetch afresh', async () => {
+    let fetches = 0;
+    const part = new LazyPart<number>(
+      'the room with no fresh URL',
+      () => {
+        fetches += 1;
+        return Promise.reject(new Error('Failed to fetch dynamically imported module'));
+      },
+      { timeoutMs: 1000, quickRetryMs: [10_000] },
+    );
+    await expect(part.load()).rejects.toThrow(/Failed to fetch/);
+    expect(fetches).toBe(1);
   });
 });
 
