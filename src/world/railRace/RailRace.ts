@@ -489,6 +489,17 @@ export class RailRace implements GameSystem {
   private headlampsLit = false;
 
   /**
+   * The rival kids in the carts, for `world/parkStatics.ts`: each is merged a
+   * moving part at a time — the body, the head, each arm and each leg, every
+   * node {@link animate} writes a pose to — so the parts that ride
+   * together draw together, and the face, whose map the expression swaps, is
+   * left drawing itself.
+   */
+  get rivalKids(): readonly KidHandle[] {
+    return this.carts.flatMap((cart) => (cart.kid ? [cart.kid] : []));
+  }
+
+  /**
    * **The race lights the park its own way while it runs**: eight headlamp
    * spot lights, a light count the park never has otherwise, and every
    * program's key holds the light counts. So the park's shader warm-up
