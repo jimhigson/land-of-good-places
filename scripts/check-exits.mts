@@ -943,6 +943,36 @@ function insideAnything(physics: Physics, feet: { readonly x: number; readonly y
 }
 /** `EXITS_TRACE=x,z[,heading index]` — every frame of the walk-outs that start within 0.3 m of (x, z), on stderr (a question, never in the chain). */
 const TRACE = process.env['EXITS_TRACE'] ? process.env['EXITS_TRACE'].split(',').map(Number) : null;
+/**
+ * `EXITS_TRACE_FAR=1` — every frame of any walk-out that moves her further
+ * than {@link FRAME_REACH}, on stderr, split by what moved her: her own move
+ * (and which of the body's own moves inside it went far), her companions'
+ * frame, and the world's step (pushed out of something, carried by her
+ * ground) — with the frames before it. A question, never in the chain.
+ */
+const TRACE_FAR = process.env['EXITS_TRACE_FAR'] === '1';
+const farMoves: string[] = [];
+const farHooked = new WeakSet<object>();
+/** Wraps the body's own moves, once, to say which of them moved her far on a frame (`EXITS_TRACE_FAR`). */
+function hookFarMoves(body: CharacterBody): void {
+  if (farHooked.has(body)) return;
+  farHooked.add(body);
+  const own = body as unknown as Record<string, (...args: unknown[]) => unknown> & { feet: Vector3 };
+  for (const name of ['stepUp', 'slideAlong', 'leavePerch', 'walkFlat', 'sweep', 'snapDown', 'pushOut', 'carryOn']) {
+    const original = own[name];
+    if (typeof original !== 'function') continue;
+    own[name] = (...args: unknown[]): unknown => {
+      const fx = own.feet.x;
+      const fy = own.feet.y;
+      const fz = own.feet.z;
+      const result = original.apply(body, args);
+      const went = Math.hypot(own.feet.x - fx, own.feet.y - fy, own.feet.z - fz);
+      if (went > 0.05) farMoves.push(`${name} ${went.toFixed(3)} m to (${own.feet.x.toFixed(3)}, ${own.feet.y.toFixed(3)}, ${own.feet.z.toFixed(3)})`);
+      return result;
+    };
+  }
+}
+const farRing: string[] = [];
 const traceLines: string[] = [];
 let traced = false;
 let traceAfter = 0;
@@ -968,12 +998,19 @@ function walkOut(who: Player, physics: Physics, x: number, y: number, z: number,
         const pz = who.position.z;
         elapsed += WALK_OUT_DT;
         const context = { dt: WALK_OUT_DT, elapsed, frame: Math.round(elapsed * 30), input, playerPosition: who.position, cameraForward: camera.forward } as never;
+        if (TRACE_FAR) {
+          hookFarMoves(body);
+          farMoves.length = 0;
+        }
         who.update(context);
+        const afterOwn = TRACE_FAR ? `her move to (${f2(body.feet.x)}, ${f2(body.feet.y)}, ${f2(body.feet.z)}) [${farMoves.join('; ')}]` : '';
         // Put back on her spot for each heading, as a placement: once her body
         // is there, what walks with her comes with her and forms up round it,
         // never left standing where she is put.
         if (t === 0) putThere?.();
         alongside?.(context);
+        const afterLine = TRACE_FAR ? `after her line (${f2(body.feet.x)}, ${f2(body.feet.y)}, ${f2(body.feet.z)})` : '';
+        if (TRACE_FAR) farMoves.length = 0;
         physics.step(WALK_OUT_DT);
         // The frame she was stood there in is the stand, not a walk. And her
         // walk is along her own ground: what the frame moved her along her up
@@ -994,6 +1031,19 @@ function walkOut(who: Player, physics: Physics, x: number, y: number, z: number,
             `from (${f2(px)}, ${f2(py)}, ${f2(pz)}) to (${f2(who.position.x)}, ${f2(who.position.y)}, ${f2(who.position.z)}); ` +
             `the physics' own share of it: pushed out of something (${f2(body.pushed.x)}, ${f2(body.pushed.y)}, ${f2(body.pushed.z)}), carried by her ground (${f2(body.carried.x)}, ${f2(body.carried.y)}, ${f2(body.carried.z)}); ` +
             `round her: ${around(physics, body.feet, 0.05, body)}`;
+        }
+        if (TRACE_FAR) {
+          const line =
+            `FAR t ${t.toFixed(3)} k ${k}${jumping ? ' jump' : ''} start (${f2(x)}, ${f2(y)}, ${f2(z)}): ${frameMetres.toFixed(3)} m, from (${px.toFixed(3)}, ${py.toFixed(3)}, ${pz.toFixed(3)}); ` +
+            `${afterOwn}; ${afterLine}; the step [${farMoves.join('; ')}] pushed (${f2(body.pushed.x)}, ${f2(body.pushed.y)}, ${f2(body.pushed.z)}) carried (${f2(body.carried.x)}, ${f2(body.carried.y)}, ${f2(body.carried.z)}) ` +
+            `to (${who.position.x.toFixed(3)}, ${who.position.y.toFixed(3)}, ${who.position.z.toFixed(3)}); grounded ${body.grounded}; round her: ${around(physics, body.feet, 0.05, body)}`;
+          if (t === 0) farRing.length = 0;
+          farRing.push(line);
+          if (farRing.length > 6) farRing.shift();
+          if (t > 0 && frameMetres > FRAME_REACH) {
+            console.error(`FAR ---- a frame of ${frameMetres.toFixed(3)} m (EXITS_TRACE_FAR):`);
+            for (const each of farRing) console.error(each);
+          }
         }
         farthest = Math.max(farthest, Math.hypot(who.position.x - x, who.position.z - z));
         const feet = body.feet;

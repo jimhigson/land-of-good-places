@@ -125,6 +125,14 @@ const PERCH_FLOOR_DEG = 30;
 const PERCH_RISE = 0.05;
 /** Moved less than this in a frame, metres, she is resting where she is held (see {@link CharacterBody.leavePerch}). */
 const PERCH_STILL = 0.003;
+/**
+ * How fast she hops off a narrow perch, metres a second along the way
+ * ({@link CharacterBody.leavePerch}): up, across and down in about half a
+ * second, never a frame's leap further across than she runs.
+ */
+const PERCH_HOP_SPEED = 5;
+/** The hop's legs: up, across, down. */
+const PERCH_LEGS = 3;
 /** How far off what holds her a slide starts, metres ({@link CharacterBody.clearOfHolds}): past the controller's skin, so it can sweep along. */
 const SLIDE_CLEAR = 5e-4;
 /** The most things touching her that `wedged` weighs. */
@@ -262,6 +270,8 @@ const _perchRaised = /* @__PURE__ */ new Vector3();
 const _perchBest = /* @__PURE__ */ new Vector3();
 const _perchSide = /* @__PURE__ */ new Vector3();
 const _perchAcross = /* @__PURE__ */ new Vector3();
+const _perchOver = /* @__PURE__ */ new Vector3();
+const _perchWay = /* @__PURE__ */ new Vector3();
 const _inverse = /* @__PURE__ */ new Matrix4();
 const _delta = /* @__PURE__ */ new Matrix4();
 
@@ -362,6 +372,9 @@ export class CharacterBody {
   private readonly tangent = new Vector3();
   private readonly ask = new Vector3();
   private enabled = true;
+  /** Her hop off a narrow perch ({@link leavePerch}): the end of each leg, and the leg she is on, or -1. */
+  private readonly perchPath = [new Vector3(), new Vector3(), new Vector3()];
+  private perchLeg = -1;
 
   constructor(physics: Physics, shape: CharacterShape, what: string, rules: CharacterRules = DEFAULT_RULES, upAt: UpAt = upFor) {
     this.physics = physics;
@@ -403,6 +416,7 @@ export class CharacterBody {
     this.grounded = false;
     this.supported = false;
     this.ground = null;
+    this.perchLeg = -1;
     this.pose();
   }
 
@@ -419,6 +433,7 @@ export class CharacterBody {
       this.ground = null;
       this.grounded = false;
       this.supported = false;
+      this.perchLeg = -1;
     }
   }
 
@@ -434,6 +449,11 @@ export class CharacterBody {
   move(dt: number, gravity = this.rules.gravity): void {
     if (!this.enabled || dt <= 0) return;
     this.pose();
+    // Hopping off a narrow perch: the hop is the frame's move ({@link followPerch}).
+    if (this.perchLeg >= 0) {
+      this.followPerch(dt);
+      return;
+    }
     if (this.standingStill()) return;
     // **Her up as the move began, copied**: the sweep poses her at its end,
     // which rewrites {@link up} in place, and on the sphere the up where she
@@ -688,7 +708,7 @@ export class CharacterBody {
     // **Never perched on an edge narrower than her foot.** Resting there —
     // held up, still, nothing she stands on under her footing — she goes to
     // the nearest place she does stand: see {@link leavePerch}.
-    if (this.supported && this.vUp <= 0 && this.feet.distanceTo(_start) < PERCH_STILL && this.perchedOnNarrow(up)) this.leavePerch(up);
+    if (this.supported && this.vUp <= 0 && this.feet.distanceTo(_start) < PERCH_STILL && this.perchedOnNarrow(up)) this.leavePerch(up, dt);
     // **In whose way**: a person she walked into head-on that took most of
     // her walk, told to the world, so the one in the way can step aside
     // (`ParadeMember.stepAside`) — one rule for every walker.
@@ -1272,8 +1292,16 @@ export class CharacterBody {
    * rail in the way of the step out over it, and along the slot the
    * controller met the rail and the carriage in turn and gave her nothing
    * (check:solids-line, Bluebell Halt and Sunny Side).
+   *
+   * **Hopped, not put there**: the way found, she goes along it over the
+   * frames that follow ({@link followPerch}), at {@link PERCH_HOP_SPEED}. Put
+   * at its end in one go, she was thrown 1.1-1.37 m in a single frame — out of
+   * the slot between a standing train and the railway fence on seed 5's
+   * northern bend, back over the rail she was pressed against (check:exits,
+   * her body on walks: 7 walk-outs, the longest 1.35 m in one frame against
+   * the 0.52 m a sprint can) — a jump any child would see.
    */
-  private leavePerch(up: Vector3): boolean {
+  private leavePerch(up: Vector3, dt: number): boolean {
     const rules = this.rules;
     const cosClimb = Math.cos((rules.maxClimbDeg * Math.PI) / 180);
     _perchFrom.copy(this.feet);
@@ -1313,22 +1341,59 @@ export class CharacterBody {
         if (far < best) {
           best = far;
           _perchBest.copy(this.feet);
+          _perchOver.copy(_perchRaised).addScaledVector(_perchAcross, d);
         }
         break;
       }
     }
-    if (!Number.isFinite(best)) {
-      this.feet.copy(_perchFrom);
-      this.pose();
-      return false;
-    }
-    this.feet.copy(_perchBest);
+    this.feet.copy(_perchFrom);
     this.pose();
+    if (!Number.isFinite(best)) return false;
+    this.perchPath[0]!.copy(_perchRaised);
+    this.perchPath[1]!.copy(_perchOver);
+    this.perchPath[2]!.copy(_perchBest);
+    this.perchLeg = 0;
+    this.grounded = false;
+    this.supported = false;
+    this.vUp = 0;
+    this.ground = null;
+    this.followPerch(dt);
+    return true;
+  }
+
+  /**
+   * **One frame of her hop off a narrow perch** ({@link leavePerch}): on along
+   * the way it found — up, across, down — at {@link PERCH_HOP_SPEED}, every
+   * leg swept with her own body. Anything come into the way since (a pet, a
+   * carriage pulling out) ends the hop where it stops her, and from there she
+   * falls like anybody in the air; the way down stopped by the floor is her
+   * landing, on her feet.
+   */
+  private followPerch(dt: number): void {
+    let left = PERCH_HOP_SPEED * dt;
+    this.velocity.set(0, 0, 0);
+    this.vUp = 0;
+    while (this.perchLeg >= 0 && this.perchLeg < PERCH_LEGS && left > 1e-9) {
+      _perchWay.subVectors(this.perchPath[this.perchLeg]!, this.feet);
+      const far = _perchWay.length();
+      if (far < 1e-6) {
+        this.perchLeg += 1;
+        continue;
+      }
+      _perchWay.divideScalar(far);
+      const go = Math.min(far, left);
+      const went = this.castAlong(_perchWay, go);
+      this.feet.addScaledVector(_perchWay, went);
+      this.pose();
+      left -= went;
+      if (went >= far - 1e-4) this.perchLeg += 1;
+      else if (went < go - 1e-4) this.perchLeg = this.perchLeg === PERCH_LEGS - 1 ? PERCH_LEGS : -1;
+    }
+    if (this.perchLeg < PERCH_LEGS) return;
+    this.perchLeg = -1;
     this.grounded = true;
     this.supported = true;
-    this.vUp = 0;
     this.ground = this.groundHit()?.collider ?? null;
-    return true;
   }
 
   /**
