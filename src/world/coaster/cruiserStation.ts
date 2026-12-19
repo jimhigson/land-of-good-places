@@ -77,11 +77,11 @@ export const FLIGHT_RUN = (FLIGHT_RISERS - 1) * STATION_STAIR_TREAD;
 /** Where both flights start along the track: the platform's end. */
 export const FLIGHTS_Z0 = STATION_PLATFORM_HALF_LENGTH;
 /**
- * **Where the lower flight is solid from**, along the track: one tread out in
- * front of its first riser, on the ground, where its ramp starts
- * (`physics/stairRamp.ts`: no step up onto it). Built there by
- * `stationBuild.ts`; kept off by her walks to the stairs (`stationWalks.ts`),
- * which once kept off only from the riser and walked into the ramp's foot.
+ * **One tread out in front of the lower flight's first riser**, along the
+ * track: the ground her walks to the stairs keep off and turn before
+ * (`stationWalks.ts`). Her lower flight's ramp once started here, on the
+ * ground; it starts at the first riser now ({@link LOWER_FLIGHT_RAMP}), and
+ * the walks keep the margin they were planned with.
  */
 export const FLIGHTS_FOOT_Z = FLIGHTS_Z0 - STATION_STAIR_TREAD;
 /** Where both flights meet the landing. */
@@ -93,12 +93,21 @@ export const LANDING_Y = FLIGHT_RISERS * STATION_RISER;
 
 /**
  * **The lower flight as her body climbs it**, in the station's own frame: one
- * slope over every tread's nose, from its foot one tread out on the ground to
- * the landing's edge (`physics/stairRamp.ts`). `stationBuild.ts` builds the
- * ramp from these; the planner asks {@link lowerRampAt} of the same slope
- * before it is built.
+ * slope over every tread's nose, from the first riser's nose to the landing's
+ * edge (`physics/stairRamp.ts`). `stationBuild.ts` builds the ramp from these;
+ * the planner asks {@link lowerRampAt} of the same slope before it is built.
+ *
+ * **Its foot is where the drawing starts: on the first riser**, one riser up —
+ * the one step she takes onto the stairs (her first step, `stationFrame.ts`'s
+ * `firstStepOnto`, is asked of this slope). Not one tread out on the ground,
+ * as a ramp indoors starts (`stairRamp.ts`): out in the park the ground in
+ * front of the stairs is the terrain, which nothing of the stairs draws and
+ * which falls away from the station's base, so the ramp's foot there stood
+ * over nothing drawn, 0.19 m above the grass on seed 5's station
+ * (`check:solids` clause 2: "she stands at y -10.95 with nothing drawn under
+ * her", /spawn?pos=-66.0,-10.95,-17.2&seed=5). The collider follows the mesh.
  */
-export const LOWER_FLIGHT_RAMP = { footZ: FLIGHTS_FOOT_Z, footY: 0, topZ: FLIGHTS_Z1, topY: LANDING_Y } as const;
+export const LOWER_FLIGHT_RAMP = { footZ: FLIGHTS_Z0, footY: STATION_RISER, topZ: FLIGHTS_Z1, topY: LANDING_Y } as const;
 
 /** The top of the lower flight's ramp over `z` along the track, in the station's own frame: {@link LOWER_FLIGHT_RAMP}'s slope. */
 export function lowerRampAt(z: number): number {

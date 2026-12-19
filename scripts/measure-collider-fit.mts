@@ -143,7 +143,20 @@ let SHIFT = MUTATE === 'shift' ? 0.1 : 0;
 const SHIFT_ONES: Readonly<Record<string, { kind: string; seed: number; by: number; minTilt: number }>> = {
   'shift-one': { kind: 'crate', seed: 5, by: 0.15, minTilt: 0 },
   'shift-pole': { kind: 'fairy light pole', seed: 7, by: Number(process.env['SHIFT_BY'] ?? 0.3), minTilt: 20 },
+  'shift-pylon': { kind: 'sky cruiser pylon', seed: 3, by: 0.15, minTilt: 0 },
 };
+/**
+ * `MUTATE=lift-pylon`: the first Sky Cruiser pylon on park 3 whose top is
+ * paired with its drawn top, read 0.2 m higher than its collider stands — the
+ * control that a pylon really off its drawing is still seen now that a top is
+ * paired with its own drawing only (#946: the pylons were paired with the
+ * track resting on them).
+ */
+const LIFT_ONES: Readonly<Record<string, { kind: string; seed: number; by: number }>> = {
+  'lift-pylon': { kind: 'sky cruiser pylon', seed: 3, by: 0.2 },
+};
+const LIFT_ONE = LIFT_ONES[MUTATE] ?? null;
+let liftedOne = false;
 const SHIFT_ONE = SHIFT_ONES[MUTATE] ?? null;
 let shiftedOne = false;
 const LIFT = MUTATE === 'lift' ? 0.03 : 0;
@@ -647,6 +660,16 @@ for (const shape of shapes) {
     side: null,
   };
 
+  // `MUTATE=lift-pylon`: this solid's top read higher, if it is the first of its kind whose top pairs.
+  if (LIFT_ONE && !liftedOne && record.top && kind === LIFT_ONE.kind && Number(process.env['LGP_SEED']) === LIFT_ONE.seed) {
+    const lifted = fitTop(insidePoints, [cx, cz], (x, z) => given(x, z) + LIFT_ONE.by, (x, z) => shape.topNormalAt(x, z), shape.own);
+    if (lifted.anchored) {
+      liftedOne = true;
+      record.top = lifted;
+      process.stderr.write(`MUTATE=${MUTATE}: the ${kind} at (${cx.toFixed(1)}, ${cz.toFixed(1)}) read with its top ${LIFT_ONE.by} m over its collider's: worst ${lifted.worst.toFixed(3)} m\n`);
+    }
+  }
+
   // --- the sides: at her feet, two passes --------------------------------------
   // Her feet are beside a solid at whatever height she stands or jumps to, so
   // each probe is a world-horizontal line across the collider's own face at a
@@ -781,6 +804,7 @@ const solidsMs = performance.now() - t1;
 
 // `MUTATE=shift-one` moved one solid. A run that found nothing to move proves
 // nothing, and says so by failing.
+if (LIFT_ONE && Number(process.env['LGP_SEED']) === LIFT_ONE.seed && !liftedOne) throw new Error(`MUTATE=${MUTATE}: no ${LIFT_ONE.kind} on seed ${LIFT_ONE.seed} has a top paired with its drawing to lift`);
 if (SHIFT_ONE) {
   SHIFT = 0;
   if (Number(process.env['LGP_SEED']) === SHIFT_ONE.seed && !shiftedOne) throw new Error(`MUTATE=${MUTATE}: no ${SHIFT_ONE.kind} measured on seed ${SHIFT_ONE.seed} to move`);

@@ -139,7 +139,7 @@ const STATION_REACH = Math.max(
  * **Does this walk keep off the station?** Her whole width, every 10 cm, the
  * station as drawn ({@link whereInStation}): never within her radius (and
  * {@link DRAWN_AGREEMENT}) of a
- * staircase (flights from their ramp's foot, {@link FLIGHTS_FOOT_Z}; landing;
+ * staircase (flights from a tread out in front of them, {@link FLIGHTS_FOOT_Z}; landing;
  * the newels), under a platform (its posts, the track between them), or of a
  * post — except within her radius of `foot`, where she steps onto (or off)
  * that staircase's bottom tread. Null when it does, else why not.
