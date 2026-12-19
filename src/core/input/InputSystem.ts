@@ -152,6 +152,8 @@ export class InputSystem {
   private readonly virtualHolds = new Set<GameAction>();
   private manualMoveActiveValue = false;
   private navigationSprintValue = false;
+  /** See {@link holdMovement}. */
+  private movementHeld = false;
 
   // Merged logical state --------------------------------------------------
   private readonly down = new Set<GameAction>();
@@ -339,6 +341,17 @@ export class InputSystem {
     this.navigationSprintValue = active;
   }
 
+  /**
+   * **While `held`, the keys and the stick move nothing** — the game is
+   * walking her somewhere and her hands must not fight it (the Skyride's walk
+   * down its exit stairs, `TapNavigator.walkFor`). Tap-to-move's own push
+   * ({@link setNavigationMove}) still moves her, and {@link manualMoveActive}
+   * stays false, so nothing cancels the walk. Whoever holds lets go.
+   */
+  holdMovement(held: boolean): void {
+    this.movementHeld = held;
+  }
+
   /** True for every frame the action is held. */
   isDown(action: GameAction): boolean {
     if (action === 'sprint' && this.navigationSprintValue) return true;
@@ -491,6 +504,14 @@ export class InputSystem {
     // it. See `holdVirtual`.
     for (const action of this.virtualHolds) this.down.add(action);
 
+    // A walk the game is making for her: her hands move nothing (`holdMovement`).
+    if (this.movementHeld) {
+      moveX = 0;
+      moveY = 0;
+      padX = 0;
+      padY = 0;
+    }
+
     // --- merge ----------------------------------------------------------
     // Whichever device is being pushed hardest wins, so a resting stick never
     // fights the keyboard and vice versa.
@@ -506,7 +527,7 @@ export class InputSystem {
     this.moveAmountValue = clamp(Math.hypot(this.moveXValue, this.moveYValue), 0, 1);
     // Recorded before tap-to-move gets a look in, so it means "hands on the
     // controls", not "the character is moving".
-    this.manualMoveActiveValue = keyboardActive || padActive;
+    this.manualMoveActiveValue = !this.movementHeld && (keyboardActive || padActive);
 
     // --- edges ----------------------------------------------------------
     this.pressed.clear();

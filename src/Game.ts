@@ -2,6 +2,7 @@ import { PerspectiveCamera, Quaternion, Vector3, type Camera } from 'three';
 import { doorwayTapTarget } from './entities/doorwayTap';
 import { lerp, smoothstep } from './core/mathUtils';
 import { FrameStrides } from './entities/frameStrides';
+import { RideGlide } from './core/rideGlide';
 import { Engine } from './core/Engine';
 import { Loop, type LoopTick } from './core/Loop';
 import { IsoCamera } from './core/IsoCamera';
@@ -121,6 +122,21 @@ const GLIDE_HOME_SECONDS = 1.2;
  * and the ball pit is low.
  */
 const BUILDINGS_THAT_FADE: readonly AnchorId[] = ['hotel', 'building', 'library', 'reptileHouse', 'arcade'];
+
+/**
+ * **The Skyride's close shot of her getting in and out**: about this much of
+ * the park, half-width and half-height in metres round her, so she and the
+ * car beside her are both in it — she is about half the frame's height
+ * (`KID_HEIGHT` 2.12 m). Never further out than she had it already.
+ */
+const CRUISER_CLOSE_HALF_WIDTH = 3;
+const CRUISER_CLOSE_HALF_HEIGHT = 2.2;
+/** Of her climb into the car (`Coaster.boardingShot`), the share the park camera takes to come in close on her. */
+const CRUISER_CLOSE_IN_BY = 0.6;
+/** Seconds the view takes home from her eyes to the park camera, close on her, as she gets out. */
+const CRUISER_OUT_OF_HER_EYES_SECONDS = 1.2;
+/** Her model is not drawn while the moving view is this near her eyes, metres: it would be inside her head. */
+const CRUISER_HIDE_HER_WITHIN = 0.9;
 
 /** No turn: where {@link Game.advanceGlide}'s swing starts from. */
 const _still = new Quaternion();
@@ -1122,8 +1138,31 @@ export class Game {
     };
     this.world.train.onRideChange = (riding) =>
       rideCamera(riding ? (this.world.train.rideView?.camera ?? null) : null);
-    this.world.coaster.onRideChange = (riding) =>
-      rideCamera(riding ? (this.world.coaster.rideView?.camera ?? null) : null);
+    // The Skyride: seen getting in and out (Jim, 19 Dec 2026), not wiped —
+    // `advanceCruiserShot`. Only a let-go mid-ride still wipes, as she is put
+    // down far from where the car was.
+    this.world.coaster.onRideChange = (riding, home) => {
+      if (riding) {
+        this.cruiserZoom = this.cruiserWalking ? this.cruiserZoom : this.camera.targetZoom;
+        if (this.world.coaster.boardingShot) {
+          this.cruiserShot = 'in';
+          // Stood on the deck by the deep link: the camera is where she is now.
+          if (this.camera.focusPoint.distanceTo(this.player.position) > 6) this.camera.snapToPlayer(this.player.position);
+          this.cruiserClose = Math.max(this.cruiserZoom, this.camera.zoomToFit(CRUISER_CLOSE_HALF_WIDTH, CRUISER_CLOSE_HALF_HEIGHT, 0));
+        } else {
+          rideCamera(this.world.coaster.rideView?.camera ?? null);
+        }
+        return;
+      }
+      if (home) {
+        this.cruiserHome();
+        return;
+      }
+      this.cruiserShot = null;
+      this.camera.setZoomTarget(this.cruiserZoom);
+      rideCamera(null);
+    };
+    this.world.coaster.onOut = (foot) => this.walkOffTheCruiser(foot);
     // The ginormous slide, ridden **chase** since 5 August 2026 (REQUIREMENTS
     // §9) — so, like the Rail Race, it passes `playerStaysVisible` and she is
     // not hidden. Reading the flag off the ride rather than writing `true` here
@@ -2745,6 +2784,7 @@ export class Game {
       this.player.topHeight,
     );
     this.advanceGlide(this.frameContext.dt);
+    this.advanceCruiserShot(this.frameContext.dt);
     // Straight after the camera moves and before the sky is drawn: the stars,
     // the moon and the sun all slide with the park so the night sky reads as a
     // place a long way off rather than as wallpaper stuck to the screen. Fed
@@ -3023,6 +3063,114 @@ export class Game {
       this.cameraOverride = null;
       this.glideFor = Number.NaN;
     }
+  }
+
+  /** The Skyride's camera move under way: `'in'`, her getting in; `'out'`, getting out ({@link advanceCruiserShot}). */
+  private cruiserShot: 'in' | 'out' | null = null;
+  private readonly cruiserGlide = new RideGlide();
+  /** Seconds into the move home out of her eyes. */
+  private cruiserOutFor = 0;
+  /** Her own zoom before the Skyride's close shot took it, given back when she has walked off. */
+  private cruiserZoom = 1;
+  /** The close shot's zoom ({@link CRUISER_CLOSE_HALF_WIDTH}). */
+  private cruiserClose = 1;
+  /** She is being walked off the ride, down its stairs ({@link walkOffTheCruiser}). */
+  private cruiserWalking = false;
+  private readonly cruiserEye = new Vector3();
+
+  /**
+   * **The Skyride, seen getting in and out** — Jim, 19 Dec 2026: *"zoom into
+   * the player when getting on to smoothly show them getting on the ride and
+   * them transition via camera movement to first person. When getting off, the
+   * camera zooms in on the player again and they auto-walk off the stairs to
+   * the bottom"*. A frame of it, after her own camera has moved.
+   *
+   * Getting in, as far through as the ride says (`Coaster.boardingShot`): her
+   * own camera comes in close on her as she walks to the car and hops in, then
+   * the view glides from there into her eyes ({@link RideGlide}) and the
+   * ride's camera has it. Getting out ({@link cruiserHome}), the view glides
+   * from her eyes back to her own camera, close, as she hops out; her walk
+   * down the stairs is {@link walkOffTheCruiser}'s. Anything else taking the
+   * view — a let-go's iris — ends it.
+   */
+  private advanceCruiserShot(dt: number): void {
+    const coaster = this.world.coaster;
+    const glide = this.cruiserGlide;
+    const eye = coaster.rideView?.camera ?? null;
+    if (this.cruiserShot === 'in') {
+      const shot = coaster.boardingShot;
+      if (!eye || !coaster.isRiding || (this.cameraOverride !== null && this.cameraOverride !== glide.camera)) {
+        this.cruiserShot = null;
+        return;
+      }
+      if (!shot) {
+        // In, and the view in her eyes: the ride's camera has it.
+        this.cruiserShot = null;
+        this.cameraOverride = eye;
+        this.player.group.visible = false;
+        return;
+      }
+      if (shot.intoEyes <= 0) {
+        this.camera.setZoomTarget(lerp(this.cruiserZoom, this.cruiserClose, smoothstep(0, CRUISER_CLOSE_IN_BY, shot.climb)));
+        return;
+      }
+      if (this.cameraOverride !== glide.camera) {
+        glide.start(this.camera.camera, this.player.position);
+        this.cameraOverride = glide.camera;
+      }
+      glide.blend(eye, this.player.position, smoothstep(0, 1, shot.intoEyes));
+      this.player.group.visible = glide.camera.position.distanceTo(eye.getWorldPosition(this.cruiserEye)) > CRUISER_HIDE_HER_WITHIN;
+      return;
+    }
+    if (this.cruiserShot === 'out') {
+      if (this.cameraOverride !== glide.camera) {
+        this.cruiserShot = null;
+        this.player.group.visible = true;
+        return;
+      }
+      this.cruiserOutFor += dt;
+      const k = smoothstep(0, 1, this.cruiserOutFor / CRUISER_OUT_OF_HER_EYES_SECONDS);
+      glide.blend(this.camera.camera, this.player.position, k);
+      this.player.group.visible = glide.camera.position.distanceTo(this.cruiserEye) > CRUISER_HIDE_HER_WITHIN;
+      if (k >= 1) {
+        this.cruiserShot = null;
+        this.cameraOverride = null;
+        this.player.group.visible = true;
+      }
+    }
+  }
+
+  /** Home on the Skyride: her own camera put close on her, and the view glides there from her eyes as she gets out. */
+  private cruiserHome(): void {
+    const eye = this.world.coaster.rideView?.camera ?? null;
+    this.camera.snapToPlayer(this.player.position);
+    this.camera.snapZoomTarget(this.cruiserClose);
+    if (!eye || this.cameraOverride !== eye) {
+      this.cameraOverride = null;
+      this.player.group.visible = true;
+      return;
+    }
+    this.cruiserGlide.start(eye, this.player.position);
+    eye.getWorldPosition(this.cruiserEye);
+    this.cruiserOutFor = 0;
+    this.cruiserShot = 'out';
+    this.cameraOverride = this.cruiserGlide.camera;
+    this.advanceCruiserShot(0);
+  }
+
+  /**
+   * **Out of the Skyride's car: walked down its stairs to the ground**, her
+   * hands not fighting it (`TapNavigator.walkFor`), and given the controls
+   * and her own zoom back at the bottom — or wherever the walk ends, if it
+   * cannot finish; at once with nowhere to walk (`foot` null: let go).
+   */
+  private walkOffTheCruiser(foot: Readonly<Vector3> | null): void {
+    const done = (): void => {
+      this.cruiserWalking = false;
+      this.camera.setZoomTarget(this.cruiserZoom);
+    };
+    this.cruiserWalking = true;
+    if (!foot || !this.tapNavigator.walkFor(foot.x, foot.y, foot.z, done)) done();
   }
 
   /**

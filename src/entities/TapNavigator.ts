@@ -241,6 +241,8 @@ export class TapNavigator implements GameSystem {
 
   private active = false;
   private scripted: ScriptedWalk | null = null;
+  /** A walk her hands may not fight ({@link walkFor}): who is told how it ended. */
+  private handsOff: ((arrived: boolean) => void) | null = null;
   private bestDistance = Infinity;
   private sinceProgress = 0;
   /** Set by a double-tap. Holds the `sprint` action for as long as we seek. */
@@ -354,7 +356,7 @@ export class TapNavigator implements GameSystem {
    * care, but a "nope" sound will want to know one day.
    */
   handleTap(point: TapPoint): boolean {
-    if (this.player.riding) return false;
+    if (this.player.riding || this.handsOff) return false;
 
     // A finger on the park always beats a scripted walk: tapping somewhere while
     // the stairs are carrying you is exactly the "cancel" gesture.
@@ -401,7 +403,7 @@ export class TapNavigator implements GameSystem {
    * {@link ScriptedWalk}.
    */
   navigateTo(x: number, y: number, z: number, scripted?: ScriptedWalk): void {
-    if (this.player.riding) return;
+    if (this.player.riding || this.handsOff) return;
     this.abandonScripted();
     this.scripted = scripted ?? null;
     this.target.set(x, y, z);
@@ -417,6 +419,34 @@ export class TapNavigator implements GameSystem {
     this.beginLeg();
     this.planDash(scripted !== undefined);
     this.marker.show(this.target.x, this.target.y, this.target.z, true);
+  }
+
+  /**
+   * **A walk the game makes for her that her hands do not fight** — routed
+   * like a tap, at a walk (never a dash), and while it lasts the keys and the
+   * stick move nothing (`InputSystem.holdMovement`) and a tap, a chip or the
+   * map does not retarget it. The Skyride's walk off the ride, down its exit
+   * stairs to the ground (Jim, 19 Dec 2026: *"they auto-walk off the stairs to
+   * the bottom"*). `done` is told once: `true` on arriving, `false` however
+   * else it ends — stuck, or cancelled — and she has the controls back either
+   * way, where she stands. False, and `done` never told, if no walk started.
+   */
+  walkFor(x: number, y: number, z: number, done: (arrived: boolean) => void): boolean {
+    this.navigateTo(x, y, z);
+    if (!this.active || this.scripted) return false;
+    this.handsOff = done;
+    this.input.holdMovement(true);
+    this.planDash(true);
+    return true;
+  }
+
+  /** Her hands back, and whoever asked for the walk told how it ended — once. */
+  private releaseHands(arrived: boolean): void {
+    const done = this.handsOff;
+    if (!done) return;
+    this.handsOff = null;
+    this.input.holdMovement(false);
+    done(arrived);
   }
 
   /**
@@ -466,6 +496,7 @@ export class TapNavigator implements GameSystem {
     this.endDash();
     this.abandonScripted();
     this.input.setNavigationSprint(false);
+    this.releaseHands(false);
   }
 
   update(context: FrameContext): void {
@@ -579,6 +610,7 @@ export class TapNavigator implements GameSystem {
   }
 
   dispose(): void {
+    this.input.holdMovement(false);
     this.marker.dispose();
   }
 
@@ -678,7 +710,7 @@ export class TapNavigator implements GameSystem {
       return;
     }
     this.beginLeg();
-    this.planDash(this.scripted !== null);
+    this.planDash(this.scripted !== null || this.handsOff !== null);
   }
 
   /** Forgets a route asked for and not yet answered — the walk it was for is over. */
@@ -787,6 +819,7 @@ export class TapNavigator implements GameSystem {
     this.routeIndex = 0;
     this.forgetRoute();
     scripted?.onArrive();
+    this.releaseHands(true);
   }
 
   /**
