@@ -20,6 +20,7 @@ import {
   Vector3,
 } from 'three';
 import {
+  PARK_ROOM_GROWTH,
   TERRAIN_RADIUS,
   TERRAIN_HEIGHT_SCALE,
   TERRAIN_SEGMENTS,
@@ -685,9 +686,11 @@ function squareToUp(x: number, z: number, up: Vector3, target: Vector3): Vector3
  * How many pillars the ring would carry if it had no gate in it.
  *
  * The two or three that fall in the opening are dropped, so the built count is
- * a little lower — spacing is what matters here, not the total.
+ * a little lower — spacing is what matters here, not the total, which is why it
+ * grows with the park's perimeter (`PARK_ROOM_GROWTH`): 28 was set for the park
+ * before 19 December 2026's half-as-much-again.
  */
-const PILLAR_TARGET_COUNT = 28;
+const PILLAR_TARGET_COUNT = Math.round(28 * PARK_ROOM_GROWTH);
 
 /**
  * **The gate's opening in the boundary wall, and how the wall closes onto the

@@ -1,6 +1,6 @@
 import { STALL_STANDS } from '../../src/minigames/stallPlacement';
 import { Vector3 } from 'three';
-import { CLIMBABLE_TREE_FLOOR, COPLANAR_SEAM_BAND, PLAYER_MAX_SPEED, PLAYER_RADIUS } from '../../src/core/constants';
+import { CLIMBABLE_TREE_FLOOR, COPLANAR_SEAM_BAND, PARK_ROOM_GROWTH, PLAYER_MAX_SPEED, PLAYER_RADIUS } from '../../src/core/constants';
 import { PARK_SEED } from '../../src/world/parkManifest';
 import { shapesOverlap, type Claim, type GroundClaims } from '../../src/boot/groundClaims';
 import type { Physics } from '../../src/physics/Physics';
@@ -191,7 +191,14 @@ const BUSH_MOVE_SALT = 0xb0511e ^ PARK_SEED;
  * trees above the floor of 24 that `theParkIsFurnished` holds.
  */
 const TREE_CANDIDATES_PER_M2 = 0.1;
-const BUSH_BUDGET = 4200;
+/**
+ * The bush scatter's candidates, drawn over the whole park. 4200 was set for the
+ * park before 19 December 2026 (~21 140 m²); the budget grows with the area
+ * (`PARK_ROOM_GROWTH` squared) so the candidates per square metre — and so the
+ * clumps per legal m² that `theParkIsFurnished` floors — are what they were.
+ * That is keeping the density, not raising the budget to pass a park.
+ */
+const BUSH_BUDGET = Math.round(4200 * PARK_ROOM_GROWTH * PARK_ROOM_GROWTH);
 
 /**
  * **What the tree scatter did — for measurement only.** Nothing in the game

@@ -258,7 +258,47 @@ export const gradientAtParkRadius = (
  * found no gentle outline at all (`solveBoundaryRadii` threw). Scaling the gate
  * with the park is what this constant does instead.
  */
-export const PARK_GROWTH = 1.0416;
+const REPTILE_HOUSE_GROWTH = 1.0416;
+
+/**
+ * **Half as much park again.** Jim, 19 December 2026: *"the park is getting
+ * quite crowded, increase the total park area by 50%."*
+ *
+ * Area, so the linear factor is √1.5 ≈ 1.2247. It rides on
+ * {@link PARK_GROWTH} for the same reason the Reptile House's did: the gate and
+ * the outline grow together, so the shell does not swell to reach a pinned gate.
+ *
+ * Unlike the Reptile House's 4%, this one is also handed to the things that
+ * have to *use* the room rather than merely enclose it, each through
+ * {@link parkBandMax} or by multiplying a count by it:
+ *
+ * - **The layout bands' outer rims** (`parkManifest.ts`). Only the rims: the
+ *   attractions may now stand further out, but nothing is pushed out, so every
+ *   metre-valued relation between them (`near`, the fountain's ring) is exactly
+ *   as satisfiable as before. Without this the attractions stay in the middle
+ *   90 m and the new room is an empty ring at the wall.
+ * - **The things counted round the edge** — the boundary wall's pillars and the
+ *   treeline — so their spacing stays what it was.
+ * - **The bush scatter's candidates**, which are a fixed number over the whole
+ *   park, so the density the invariant floors stays what it was.
+ *
+ * Nothing gets bigger itself: every building, ride, path and person keeps its
+ * size, and the crowd keeps its number (`NpcSystem.ts`) — fewer children to
+ * the square metre is the point. The planet keeps its 220 m radius, so the
+ * park's rim leans further round it; that is a look, judged on screen.
+ */
+export const PARK_ROOM_GROWTH = Math.sqrt(1.5);
+
+/** How much bigger, linearly, the park is than the one it was authored at. */
+export const PARK_GROWTH = REPTILE_HOUSE_GROWTH * PARK_ROOM_GROWTH;
+
+/**
+ * **A layout band's outer rim, in the park as built** — the one transform from
+ * an authored band's `max` to the radius the solver gets. Read by the manifest
+ * and by anything that reasons about a band's rim itself (the Rail Race
+ * station's plan shortfall), so the two cannot disagree.
+ */
+export const parkBandMax = (authored: number): number => authored * PARK_SURFACE_SCALE * PARK_ROOM_GROWTH;
 
 /** Everything in the park that spreads out with it: {@link PARK_SURFACE_SCALE} × {@link PARK_GROWTH}. */
 export const PARK_EXTENT_SCALE = PARK_SURFACE_SCALE * PARK_GROWTH;

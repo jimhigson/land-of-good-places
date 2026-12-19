@@ -177,11 +177,17 @@ export function isInEntranceGateOpening(x: number, z: number, margin = 0): boole
 export const ENTRANCE_WALK_DEPTH = 12;
 
 /**
- * Where the bus stop itself stands — a little inside the wall, well inside
- * `GARDEN_PLAY_RADIUS` (58) so the player is standing on solid, ordinary park
- * ground the instant they step off the bus.
+ * Where the bus stop itself stands — a little inside the wall, so the player is
+ * standing on solid, ordinary park ground the instant they step off the bus.
+ *
+ * **Measured in from the wall, not out from the middle.** It was a bare 52,
+ * which stood 8 m inside a gate at 60, then 10.6 m inside one at 62.6 once the
+ * park grew for the Reptile House — and would have been 25 m inside the gate
+ * once the park grew by half again (19 December 2026), a long walk across the
+ * forecourt before the game begins. The 10.6 m kept here is today's walk in.
  */
-export const ENTRANCE_STOP_RADIUS = 52;
+export const ENTRANCE_STOP_INSET = 10.6;
+export const ENTRANCE_STOP_RADIUS = ENTRANCE_WALL_RADIUS - ENTRANCE_STOP_INSET;
 export const ENTRANCE_STOP_X = Math.cos(ENTRANCE_ANGLE) * ENTRANCE_STOP_RADIUS;
 export const ENTRANCE_STOP_Z = Math.sin(ENTRANCE_ANGLE) * ENTRANCE_STOP_RADIUS;
 

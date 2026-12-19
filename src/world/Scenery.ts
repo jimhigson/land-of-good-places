@@ -19,7 +19,7 @@ import { edgeRadiusAt, PARK_BOUNDARY, TERRAIN_APRON } from './boundary';
 /** Where the screening woodland starts, beyond the edge. Was 71.5 against a 60 m wall. */
 const TREELINE_OUTSET_INNER = 11.5;
 import { PALETTE } from '../core/palette';
-import { COPLANAR_SEAM_ANGLE, COPLANAR_SEAM_BAND } from '../core/constants';
+import { COPLANAR_SEAM_ANGLE, COPLANAR_SEAM_BAND, PARK_ROOM_GROWTH } from '../core/constants';
 import { COARSE_TILE_SIZE_M, TiledInstances } from '../core/tiledInstances';
 
 /** Cheap scatter gets the coarse tile: see {@link COARSE_TILE_SIZE_M} for the measurement. */
@@ -791,7 +791,11 @@ function buildTreeline(): Group {
   const bandOuter = TERRAIN_APRON - 1.5;
   const colours = [PALETTE.leafDeep, PALETTE.leafMid, PALETTE.leafBlue, PALETTE.leafLight];
 
-  for (let i = 0; i < 540; i += 1) {
+  // 540 was the count for the park's perimeter before 19 December 2026; it
+  // grows with the edge so the band is as dense as it was (a treeline that thins
+  // out is one you can see the edge of the world through).
+  const treelineCount = Math.round(540 * PARK_ROOM_GROWTH);
+  for (let i = 0; i < treelineCount; i += 1) {
     const angle = rng.range(0, TAU);
     const outset = rng.range(bandInner, bandOuter);
     const distance = edgeRadiusAt(PARK_BOUNDARY, angle) + outset;

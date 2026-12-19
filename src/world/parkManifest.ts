@@ -38,7 +38,7 @@ import {
   BALL_PIT_WALL_FOOT_RADIUS,
 } from './building/ballPitSize';
 import { generationSeed, restartFor } from './parkRestart';
-import { BUILT_SOLID_MARGIN, CASTLE_PLOT_REACH, PARK_SURFACE_SCALE, SPUR_PAVED_REACH } from '../core/constants';
+import { BUILT_SOLID_MARGIN, CASTLE_PLOT_REACH, PARK_SURFACE_SCALE, SPUR_PAVED_REACH, parkBandMax } from '../core/constants';
 import { assertDeterministicMath } from '../core/deterministicMath';
 
 // Every park is built from here, so refuse here: a park generated with the
@@ -637,11 +637,19 @@ const AUTHORED_MANIFEST: readonly ManifestEntry[] = [
 // #708 (seeds 0-15 x restarts 0-3, real park-attempt, every measure): built
 // parks accepted 16% with grown bands, 33% with bands at this scale — base
 // (#706) 30%.
+//
+// **The rims do grow with `PARK_ROOM_GROWTH`, the minimums do not** (Jim,
+// 19 December 2026, half as much park again: see `core/constants.ts`). At 22%
+// linear, unmoved rims would leave the attractions in the middle 90 m and the
+// new room an empty ring at the wall. Growing only the rim is a relaxation: a
+// placement that satisfied a band before still does, so the metre-valued
+// relations above are no harder to meet; things may spread out, nothing is
+// pushed out. `parkBandMax` is the one owner of the transform.
 export const PARK_MANIFEST: readonly ManifestEntry[] = AUTHORED_MANIFEST.map((entry) => ({
   ...entry,
   band: {
     min: entry.band.min * PARK_SURFACE_SCALE,
-    max: entry.band.max * PARK_SURFACE_SCALE,
+    max: parkBandMax(entry.band.max),
   },
 }));
 

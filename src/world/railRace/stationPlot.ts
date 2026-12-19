@@ -1,5 +1,5 @@
 import { RAIL_RACE_STATION_TOWER_REACH } from '../../art/models/railRaceStation';
-import { GROUND_SPHERE_RADIUS } from '../../core/constants';
+import { GROUND_SPHERE_RADIUS, parkBandMax } from '../../core/constants';
 import { STATION_EDGE_REACH } from './stationDimensions';
 
 /**
@@ -18,18 +18,24 @@ import { STATION_EDGE_REACH } from './stationDimensions';
  */
 export const RAIL_RACE_STATION_PLOT_ID = 'railRaceStation';
 
-/** The furthest from the park's middle the plot may stand — its layout band's rim. */
+/**
+ * The furthest from the park's middle the plot may stand — its layout band's
+ * rim, **as authored**. The manifest hands the solver `parkBandMax` of it, which
+ * grows with the park; {@link STATION_PLAN_SHORTFALL} is taken at that same
+ * built rim, not at this number.
+ */
 export const STATION_BAND_MAX = 110;
 
 /**
- * **How much less plan than planet the bridge covers, at most**: at
- * {@link STATION_BAND_MAX} from the park's middle, the plan length of
+ * **How much less plan than planet the bridge covers, at most**: at the
+ * built rim of the band ({@link STATION_BAND_MAX} through `parkBandMax`) from
+ * the park's middle, the plan length of
  * {@link STATION_EDGE_REACH} of ground running straight out (the worst way it
  * can run). Ground at plan radius `r` is at angle `asin(r / R)` round the
  * planet, and plan radius is `R sin` of the angle.
  */
 export const STATION_PLAN_SHORTFALL = (() => {
-  const from = Math.asin(STATION_BAND_MAX / GROUND_SPHERE_RADIUS);
+  const from = Math.asin(parkBandMax(STATION_BAND_MAX) / GROUND_SPHERE_RADIUS);
   const to = from + STATION_EDGE_REACH / GROUND_SPHERE_RADIUS;
   return STATION_EDGE_REACH - GROUND_SPHERE_RADIUS * (Math.sin(to) - Math.sin(from));
 })();
