@@ -119,7 +119,10 @@
  *   falling as a place, as it did before (#891) — the ledge control must go
  *   red (a fall past the way out read as reaching it).
  *   `EXITS_STOP_AFTER=controls` stops the run once the instrument controls have
- *   spoken, for iterating on them (about 20 s instead of 11 minutes).
+ *   spoken, for iterating on them (about 20 s instead of 11 minutes);
+ *   `EXITS_STOP_AFTER=sweep` once the off-the-lattice sweep (2c) has, with the
+ *   longest walk frame so far — whose message names the walk's start as an
+ *   `EXITS_TRACE=x,z,heading` to follow it frame by frame.
  *   `EXITS_PETS_TRACE=1` prints, for every Next day whose pets did not follow,
  *   her three pets every 0.2 s of the walk (where, their targets, their routes
  *   and the trail's length) and at 1 s and 3 s their own contacts with plan
@@ -484,20 +487,28 @@ const camera = new IsoCamera();
 const player = quietly(() => new Player(physics, camera, new Vector3(ENTRANCE_PLAYER_X, 0, ENTRANCE_PLAYER_Z)));
 scene.add(player.group);
 // Every placement, recorded where it came from — the first frame outside Player.ts.
+// **And every frame of `src/` it came through**: a call that only hands her on
+// (`ParkTrain.endRide` → the train she is on → its `alight`) is a placement
+// site too, and driven when a placement passed through it — the first frame
+// alone named only the last hand, so a delegating site read "never driven"
+// however often it ran.
 const PLACEMENTS = ['endRide', 'teleportTo', 'teleport', 'beginRide'] as const;
 type Placement = (typeof PLACEMENTS)[number];
 const driven = new Map<string, number>();
 const placedBy = new Map<string, Placement>();
-function callerSite(stack: string | undefined): string | null {
+/** Every `src/` frame of `stack` outside Player.ts, innermost first, as `src/…ts:line`. */
+function callerSites(stack: string | undefined): string[] {
+  const found: string[] = [];
   for (const line of (stack ?? '').split('\n').slice(1)) {
     const match = /\((?:file:\/\/)?([^()]*?\/src\/[^():]+\.ts):(\d+):\d+\)|at (?:file:\/\/)?([^\s()]*?\/src\/[^():]+\.ts):(\d+):\d+/.exec(line);
     if (!match) continue;
     const file = match[1] ?? match[3] ?? '';
     const lineNo = match[2] ?? match[4] ?? '';
     if (file.endsWith('/src/entities/Player.ts')) continue;
-    return `${file.slice(file.indexOf('/src/') + 1)}:${lineNo}`;
+    const site = `${file.slice(file.indexOf('/src/') + 1)}:${lineNo}`;
+    if (!found.includes(site)) found.push(site);
   }
-  return null;
+  return found;
 }
 /** The slowest single placement (endRide/teleportTo/teleport). */
 const slowest = { ms: 0, site: '' };
@@ -513,11 +524,13 @@ let putDownMsTotal = 0;
 for (const name of PLACEMENTS) {
   const original = (player as unknown as Record<string, (...args: unknown[]) => unknown>)[name]!.bind(player);
   (player as unknown as Record<string, unknown>)[name] = (...args: unknown[]) => {
-    const site = callerSite(new Error().stack);
-    if (site) {
-      driven.set(site, (driven.get(site) ?? 0) + 1);
-      placedBy.set(site, name);
-    }
+    const limit = Error.stackTraceLimit;
+    Error.stackTraceLimit = 40; // deep enough to see every hand a placement came through
+    const through = callerSites(new Error().stack);
+    Error.stackTraceLimit = limit;
+    const site = through[0] ?? null;
+    if (site) placedBy.set(site, name);
+    for (const each of through) driven.set(each, (driven.get(each) ?? 0) + 1);
     const before = player.putDowns;
     const t0 = performance.now();
     const result = original(...args);
@@ -976,20 +989,24 @@ function walkOut(who: Player, physics: Physics, x: number, y: number, z: number,
         const frameMetres = Math.hypot(dx - _walkUp.x * rise, dy - _walkUp.y * rise, dz - _walkUp.z * rise);
         if (t > 0 && frameMetres > largestFrame) {
           largestFrame = frameMetres;
-          largestAt = `heading ${k * 45}°${jumping ? ', jumping' : ''}, ${t.toFixed(2)} s in, from (${f2(px)}, ${f2(pz)}) to (${f2(who.position.x)}, ${f2(who.position.y)}, ${f2(who.position.z)}); round her: ${around(physics, body.feet, 0.05, body)}`;
+          largestAt =
+            `walking out from (${f2(x)}, ${f2(y)}, ${f2(z)}) [EXITS_TRACE=${x.toFixed(2)},${z.toFixed(2)},${k}], heading ${k * 45}°${jumping ? ', jumping' : ''}, ${t.toFixed(2)} s in, ` +
+            `from (${f2(px)}, ${f2(py)}, ${f2(pz)}) to (${f2(who.position.x)}, ${f2(who.position.y)}, ${f2(who.position.z)}); ` +
+            `the physics' own share of it: pushed out of something (${f2(body.pushed.x)}, ${f2(body.pushed.y)}, ${f2(body.pushed.z)}), carried by her ground (${f2(body.carried.x)}, ${f2(body.carried.y)}, ${f2(body.carried.z)}); ` +
+            `round her: ${around(physics, body.feet, 0.05, body)}`;
         }
         farthest = Math.max(farthest, Math.hypot(who.position.x - x, who.position.z - z));
         const feet = body.feet;
         if (TRACE && Math.hypot(x - TRACE[0]!, z - TRACE[1]!) < 0.3 && (TRACE[2] === undefined || TRACE[2] === k)) {
           console.error(
             `TRACE t ${t.toFixed(3)} k ${k}${jumping ? ' jump' : ''} start (${x.toFixed(2)}, ${z.toFixed(2)}): from (${px.toFixed(3)}, ${pz.toFixed(3)}) to (${feet.x.toFixed(3)}, ${feet.y.toFixed(3)}, ${feet.z.toFixed(3)}) ` +
-              `pushed (${body.pushed.x.toFixed(3)}, ${body.pushed.y.toFixed(3)}, ${body.pushed.z.toFixed(3)}) velocity (${body.velocity.x.toFixed(2)}, ${body.velocity.z.toFixed(2)}) grounded ${body.grounded} ` +
+              `pushed (${body.pushed.x.toFixed(3)}, ${body.pushed.y.toFixed(3)}, ${body.pushed.z.toFixed(3)}) carried (${body.carried.x.toFixed(3)}, ${body.carried.y.toFixed(3)}, ${body.carried.z.toFixed(3)}) velocity (${body.velocity.x.toFixed(2)}, ${body.velocity.z.toFixed(2)}) grounded ${body.grounded} ` +
               `inside ${insideAnything(physics, feet)}; round her: ${around(physics, feet, 0.05, body)}; her line: ${parade.lineNow().out} out`,
           );
         } else if (TRACE) {
           traceLines.push(
             `TRACE t ${t.toFixed(3)} k ${k}${jumping ? ' jump' : ''} start (${x.toFixed(2)}, ${z.toFixed(2)}): from (${px.toFixed(3)}, ${pz.toFixed(3)}) to (${feet.x.toFixed(3)}, ${feet.y.toFixed(3)}, ${feet.z.toFixed(3)}) ` +
-              `pushed (${body.pushed.x.toFixed(3)}, ${body.pushed.y.toFixed(3)}, ${body.pushed.z.toFixed(3)}) velocity (${body.velocity.x.toFixed(2)}, ${body.velocity.z.toFixed(2)}) ` +
+              `pushed (${body.pushed.x.toFixed(3)}, ${body.pushed.y.toFixed(3)}, ${body.pushed.z.toFixed(3)}) carried (${body.carried.x.toFixed(3)}, ${body.carried.y.toFixed(3)}, ${body.carried.z.toFixed(3)}) velocity (${body.velocity.x.toFixed(2)}, ${body.velocity.z.toFixed(2)}) ` +
               `inside ${insideAnything(physics, feet)}; round her: ${around(physics, feet, 0.05, body)}`,
           );
           if (traceLines.length > 12) traceLines.shift();
@@ -1798,6 +1815,14 @@ notes.push(
     `${sweepHopeless} with nowhere within reach, every one off the floor she walks from her arrival (the void beyond a wall), so not walked from — ` +
     sweepBySpace.join('; '),
 );
+if (process.env['EXITS_STOP_AFTER'] === 'sweep') {
+  for (const problem of problems) console.error(`  ✗ ${problem}`);
+  console.error(
+    `check:exits stopped after the off-the-lattice sweep (EXITS_STOP_AFTER=sweep): ${problems.length} problem(s); ` +
+      `the longest walk frame so far ${largestWalkFrame.metres.toFixed(3)} m (${largestWalkFrame.what || 'none'}), allowed ${FRAME_REACH.toFixed(2)} m`,
+  );
+  process.exit(problems.length > 0 || largestWalkFrame.metres > FRAME_REACH ? 1 : 0);
+}
 // Said on every run, so a sweep with no line out cannot pass as one that asked.
 process.stderr.write(
   `check:exits — 2d: put down in ${linesBeside.length} of ${SPACES.length} spaces with her line out, its nearest companion at least ` +
@@ -2426,22 +2451,59 @@ if (process.env['EXITS_STOP_AFTER'] === 'lifts') {
   process.exit(problems.length > 0 ? 1 : 0);
 }
 // The train: she steps onto a platform, it takes her when it comes in
-// (`PlatformWait` — no chip to press), and she is let go between platforms.
+// (`PlatformWait` — no chip to press), and she is let go between platforms —
+// `Player.letGo`, what "Next day" does — and then taken again and ended
+// between platforms the way a child ends it: Escape, Start, B or the touch
+// End ride button (`Game.endableRide` → `ParkTrain.endRide`), which jumps her
+// train into the next station at once and sets her down on its platform —
+// or, the train ahead in the way of the jump, sets her down there anyway and
+// lets the train run on in its own time.
 {
-  settle();
-  SPACES[0]!.enter();
-  tick(0.2);
   const platform = world.train.interactZones()[0];
-  if (platform) player.teleportTo(platform.standX, sample(platform.standX, platform.standZ, platform.y + 1), platform.standZ);
-  for (let t = 0; platform && t < TRAIN_LAP_SECONDS && !player.riding; t += 0.5) tick(0.5);
-  const boarded = player.riding;
-  if (!boarded) {
+  /** Stood on the first platform until a train takes her: whether one did. */
+  const boardAtPlatform = (): boolean => {
+    settle();
+    SPACES[0]!.enter();
+    tick(0.2);
+    if (platform) player.teleportTo(platform.standX, sample(platform.standX, platform.standZ, platform.y + 1), platform.standZ);
+    for (let t = 0; platform && t < TRAIN_LAP_SECONDS && !player.riding; t += 0.5) tick(0.5);
+    return player.riding;
+  };
+  if (!boardAtPlatform()) {
     notes.push(`the train: never took her from the platform she stood on in ${TRAIN_LAP_SECONDS} s`);
   } else {
     const startedAt = player.putDowns;
     tick(2); // under way
     player.letGo();
     judge('the train (let go between platforms)', startedAt, 'the train', 'Player.letGo', 0);
+  }
+  const ended = 'the train (ended between platforms: Escape, Start, B or End ride)';
+  const train = boardAtPlatform() ? world.train.ridden : null;
+  if (!train) {
+    fail(`${ended}: no train took her from the platform she stood on in ${TRAIN_LAP_SECONDS} s, so ending it between platforms asserts nothing`);
+  } else {
+    const startedAt = player.putDowns;
+    // Out of the station and running, so what is asked is the jump, not a stop.
+    for (let t = 0; t < TRAIN_LEAVES_SECONDS && train.stoppedAt() !== null; t += 0.25) tick(0.25);
+    tick(1);
+    if (train.stoppedAt() !== null || !player.riding) {
+      fail(`${ended}: the train had not left the platform ${TRAIN_LEAVES_SECONDS + 1} s after taking her (riding=${player.riding}), so ending it between platforms asserts nothing`);
+    } else {
+      const from = train.noseDistance();
+      world.train.endRide();
+      const at = train.stoppedAt();
+      const jumped = world.train.route.forwardGap(from, train.noseDistance());
+      if (player.riding) fail(`${ended}: ParkTrain.endRide left her riding`);
+      else {
+        notes.push(
+          `${ended}: ` +
+            (at !== null
+              ? `the train jumped ${jumped.toFixed(0)} m into station ${at} at once, and she was set down on its platform`
+              : `the train ahead was in the way of the jump, so she was set down on the next platform and the train ran on`),
+        );
+        judge(ended, startedAt, 'the train', 'ParkTrain.endRide', 0);
+      }
+    }
   }
 }
 
@@ -2754,7 +2816,7 @@ const NOT_DRIVEN: Readonly<Record<string, string>> = {
   'src/world/coaster/Coaster.ts: this.player.endRide({ x, y: terrainHeight(x, z), z, facing: 0 });':
     "the Sky Cruiser on a park with no station (one decided before the station existed): its rider put down at the plan's exit; this park has a station, and its deck's put-down is driven",
   'src/Game.ts: this.endableRide()?.endRide();':
-    "Escape, Start, B or the touch End ride button on the Sky Cruiser or the train: Game is not constructible headless — Coaster.endRide is its letHerOff(), the deck put-down Player.letGo drives here; ParkTrain.endRide is its alight(), the train's driven exit",
+    "Escape, Start, B or the touch End ride button on the Sky Cruiser or the train: Game is not constructible headless — Coaster.endRide is its letHerOff(), the deck put-down Player.letGo drives here; ParkTrain.endRide, the train's, is driven here itself (ended between platforms)",
 };
 const undriven: string[] = [];
 const covered: string[] = [];
