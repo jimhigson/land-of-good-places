@@ -154,12 +154,6 @@ const RIDE_SWEEP_SECONDS = 1.2;
 const DOOR_IN_SECONDS = 0.7;
 /** Seconds the camera takes back out to her own framing the far side, from the iris starting to open. */
 const DOOR_OUT_SECONDS = 0.75;
-/**
- * How far she steps on into a doorway, metres: no further than the room a
- * door's band leaves before its boards (`spookyHouse/layout.ts`'s 0.4 m), or
- * she walks into the door and shuffles against it.
- */
-const DOOR_WALK_INTO = 0.5;
 /** How far she walks in from a doorway the far side, metres — into the room, or out onto the path. */
 const DOOR_WALK_IN_FROM = 1.8;
 /** About this much of the world round her in the close shot, half-width and half-height, metres: her (`KID_HEIGHT` 2.12 m) and the doorway. */
@@ -3120,9 +3114,8 @@ export class Game {
    * door from close up; same on exiting."* `InteriorControls.throughDoor`, for
    * every building's doors at once (`SpaceManager.throughDoor`).
    *
-   * She walks on into the doorway she walked into, her hands off
-   * (`TapNavigator.walkFor`), as the park's camera comes down and in close on
-   * her ({@link DOOR_CLOSE_PITCH_DEGREES}, {@link DOOR_CLOSE_HALF_HEIGHT}). The
+   * As she comes up to the doorway the park's camera comes down and in close
+   * on her ({@link DOOR_CLOSE_PITCH_DEGREES}, {@link DOOR_CLOSE_HALF_HEIGHT}). The
    * two sides of a door are different places hundreds of metres apart, so the
    * step between them is still the iris — but a late, short one, closing over
    * the close-up of her in the doorway rather than over the park, and opening
@@ -3140,8 +3133,8 @@ export class Game {
       () =>
         this.transitions.irisWipe(
           () => {
-            // Her step into the doorway ends here: left going, it walked her
-            // on towards a point back outside, and out of the door again.
+            // Any walk she was on ends here: left going, it walked her on
+            // towards a point back outside, and out of the door again.
             this.tapNavigator.cancel();
             midpoint();
             this.doorWent = her.position.distanceTo(this.doorFrom) > DOOR_WENT_THROUGH;
@@ -3191,7 +3184,14 @@ export class Game {
     }, DOOR_IN_SECONDS * 1000);
   }
 
-  /** {@link throughDoor}'s and {@link intoBooth}'s start: her zoom kept, the close shot's worked out, and her walk on into the door. */
+  /**
+   * {@link throughDoor}'s and {@link intoBooth}'s start: her zoom kept and the
+   * close shot's worked out. She is not walked on: a door's band fires 0.4 m
+   * short of its boards (`spookyHouse/layout.ts`), inside the walk's own
+   * arrival distance, and a longer step only pressed her into a shut door —
+   * she arrives at it as the camera comes in, and is seen walking in from it
+   * the far side.
+   */
   private closeInOnTheDoor(): void {
     if (this.doorShot === null) this.doorZoom = this.camera.targetZoom;
     this.doorClose = Math.min(
@@ -3202,7 +3202,6 @@ export class Game {
     this.doorShotFor = 0;
     this.doorFrom.copy(this.player.position);
     this.camera.cancelLook();
-    this.walkOnThroughDoor(DOOR_WALK_INTO, false);
   }
 
   /**
