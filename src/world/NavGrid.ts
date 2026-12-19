@@ -388,7 +388,6 @@ const MAX_EXPANSIONS = 160_000;
  */
 const BEST_HEIGHT_WEIGHT = 0.25 / CELL;
 
-/** What {@link NavGrid.floodFrom} reached. See there. */
 /** {@link NavGrid.canReach}'s flood, laid a slice at a time: done when `top` is 0. */
 interface ReachFlood {
   readonly generation: number;
@@ -398,6 +397,7 @@ interface ReachFlood {
   readonly visit: (neighbour: number) => void;
 }
 
+/** What {@link NavGrid.floodFrom} reached. See there. */
 export interface ReachSet {
   /** Can a walker at the flood's start get to `(x, z, y)`? */
   readonly has: (x: number, z: number, y: number) => boolean;
@@ -806,9 +806,11 @@ export class NavGrid {
     // A goal off the edge of the lattice is not "unreachable", it is
     // unknowable. Say so, and let the caller fall back.
     if (goalCell < 0) return false;
-    const goalNode = this.standableNodeIn(goalCell, goalY);
+    const goalNode = this.goalNodeFor(goalCell, goalX, goalZ, goalY);
+    // Searched towards the node it aims for, which may stand in the next cell.
+    const aimCell = goalNode >= 0 ? (this.nodeCell[goalNode] ?? goalCell) : goalCell;
 
-    this.beginSearch(search, startNode, goalNode, goalCell, goalY);
+    this.beginSearch(search, startNode, goalNode, aimCell, goalY);
     return true;
   }
 
@@ -866,11 +868,16 @@ export class NavGrid {
   ): number {
     const endNode = search.endNode;
     const goalNode = search.goalNode;
-    // Reaching the goal *node* is reaching the goal: the node was chosen as
-    // the goal cell's level nearest `goalY`, so the level agreement is already
-    // in the choice — a caller who only knows "somewhere on the ground" still
-    // gets an honest yes on a hilltop whose one level is the hill.
-    search.reachedGoal = endNode === goalNode && goalNode >= 0;
+    // Reaching the goal *node* is reaching the goal when the node stands in
+    // the goal's own cell ({@link goalNodeFor}), so the level agreement is
+    // already in the choice — a caller who only knows "somewhere on the
+    // ground" still gets an honest yes on a hilltop whose one level is the
+    // hill. A node beside it, on its floor, is where she stands because her
+    // body does not fit on the spot: the route ends there, short of the spot,
+    // as a route to a counter always has. Ending on the spot instead walked
+    // her into the rail beside it, and every re-plan from there sent her back
+    // to the stand point and into the rail again, for good.
+    search.reachedGoal = endNode === goalNode && goalNode >= 0 && this.nodeCell[goalNode] === this.cellAt(goalX, goalZ);
     // A node's height is its level at the **cell centre**, up to 0.35 m from
     // the goal itself, and a reached route's last waypoint is the goal, not the
     // centre. On anything but level ground those are different heights (the
@@ -953,13 +960,13 @@ export class NavGrid {
   }
 
   /**
-   * **Can a walker standing at `(fromX, fromZ, fromY)` walk to a level of the
-   * cell holding `(x, z)` within {@link MAX_LEVEL_GAP} of `y`?** One flood from
-   * her over the lattice {@link findRoute} searches, kept for as long as the
-   * lattice is unchanged and she is somewhere it reached — so a run of taps
-   * floods once. What a tap asks of each surface its ray meets
-   * (`pickWalkable.ts`): a roof she could stand on is no place a tap sends her
-   * if there is no way up to it.
+   * **Can a walker standing at `(fromX, fromZ, fromY)` walk to `(x, z)` on a
+   * level within {@link MAX_LEVEL_GAP} of `y`?** — to the node a route there
+   * would aim for ({@link goalNodeFor}). One flood from her over the lattice
+   * {@link findRoute} searches, kept for as long as the lattice is unchanged
+   * and she is somewhere it reached — so a run of taps floods once. What a tap
+   * asks of each surface its ray meets (`pickWalkable.ts`): a roof she could
+   * stand on is no place a tap sends her if there is no way up to it.
    *
    * The flood is laid ahead of the tap, from {@link reachAnchor}, with the
    * route budget a frame has left ({@link warmReach}); asked before it is done,
@@ -969,10 +976,115 @@ export class NavGrid {
     if (!this.ensureLattice()) return false;
     const cell = this.cellAt(x, z);
     if (cell < 0) return false;
-    const node = this.standableNodeIn(cell, y);
+    const node = this.goalNodeFor(cell, x, z, y);
     if (node < 0 || Math.abs((this.nodeHeight[node] ?? 0) - y) > MAX_LEVEL_GAP) return false;
     const flood = this.advanceReach(fromX, fromZ, fromY, Infinity);
     return flood !== null && flood.reached[node] === 1;
+  }
+
+  /**
+   * **The node a route to `(x, z)` at height `y` aims for** — the one owner of
+   * that question, for {@link findRoute} and {@link canReach}:
+   *
+   * 1. the level of the cell holding the point within {@link MAX_LEVEL_GAP} of
+   *    `y`, if it has one with a step out of it;
+   * 2. failing that, **the stand point beside it on its own floor**
+   *    ({@link standPointBeside}) — the lattice is fattened by her body, so a
+   *    floor within her radius of a railing has no stand point of its own:
+   *    the cell has no level at all, or only the floor under it, or (merged
+   *    within a step, highest first) only the rail's top, a sliver with no
+   *    step out of it;
+   * 3. failing that, the cell's level nearest `y`, whatever its height: a
+   *    caller who only knows "somewhere on the ground" still gets an honest
+   *    yes on a hilltop whose one level is the hill.
+   *
+   * Before (2), a spot on the Skyride's entry deck by its inner rail, where the
+   * waiting car stands, took (3): the ground three metres under it. A route
+   * walked her under the deck to the spot below and called it reached, and a
+   * tap there stopped her under the deck (seed 5, 19 Dec 2026). A stand point
+   * beside is not the spot: a route to it ends there, short ({@link finishRoute}).
+   */
+  private goalNodeFor(cell: number, x: number, z: number, y: number): number {
+    const own = this.standableNodeIn(cell, y);
+    if (own >= 0 && Math.abs((this.nodeHeight[own] ?? 0) - y) <= MAX_LEVEL_GAP && this.hasStep(own)) return own;
+    const beside = this.standPointBeside(cell, x, z, y);
+    return beside >= 0 ? beside : own;
+  }
+
+  /**
+   * The nearest node to `(x, z)` within her body's reach of it
+   * (`body.radius` and a cell), on a level within {@link MAX_LEVEL_GAP} of `y`,
+   * that a foot could walk to from the point over floor ({@link floorJoins}),
+   * and that has a step out of it: where she stands to be at a spot her body
+   * does not fit on. A node with no step out is passed over, as
+   * {@link startNodeNear} passes one — a sliver her body fits at a rail's
+   * very edge is somewhere to stand and nowhere a walk arrives. -1 for none.
+   */
+  private standPointBeside(cell: number, x: number, z: number, y: number): number {
+    const reach = this.body.radius + CELL;
+    const cx = cell % this.cells;
+    const cz = (cell - cx) / this.cells;
+    const rings = Math.ceil(reach * INVERSE_CELL);
+    let best = -1;
+    let bestDistance = reach;
+    for (let dz = -rings; dz <= rings; dz += 1) {
+      const rz = cz + dz;
+      if (rz < 0 || rz >= this.cells) continue;
+      for (let dx = -rings; dx <= rings; dx += 1) {
+        const rx = cx + dx;
+        if (rx < 0 || rx >= this.cells) continue;
+        const candidate = rz * this.cells + rx;
+        if (this.blocked[candidate] === 1) continue;
+        for (let node = this.levelStart[candidate] ?? 0; node < (this.levelStart[candidate + 1] ?? 0); node += 1) {
+          const height = this.nodeHeight[node] ?? 0;
+          if (Math.abs(height - y) > MAX_LEVEL_GAP) continue;
+          const standX = this.nodeX(node);
+          const standZ = this.nodeZ(node);
+          const distance = Math.hypot(standX - x, standZ - z);
+          if (distance > bestDistance) continue;
+          if (!this.floorJoins(x, z, y, standX, standZ, height) || !this.hasStep(node)) continue;
+          best = node;
+          bestDistance = distance;
+        }
+      }
+    }
+    return best;
+  }
+
+  /**
+   * Is there floor all the way from `(ax, az)` at height `ay` to `(bx, bz)` at
+   * `by` — followed sample by sample, half a cell apart, on the floor nearest
+   * the last, never more than a step from it — the floor a foot would walk,
+   * ignoring the body over it? So a stand point only stands in for a spot on
+   * the same floor ({@link standPointBeside}): a rail's top a metre over the
+   * deck is not the deck beside it, nor the ground under a deck the deck.
+   * Nearest, not highest: the highest within a step climbs a railing bar by
+   * bar and loses the deck it started on.
+   */
+  private floorJoins(ax: number, az: number, ay: number, bx: number, bz: number, by: number): boolean {
+    const shapes = RouteShapes.of(this.physics);
+    const d = shapes.floor.data;
+    const steps = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / (CELL * 0.5)));
+    let height = ay;
+    for (let i = 0; i <= steps; i += 1) {
+      const t = i / steps;
+      const x = ax + (bx - ax) * t;
+      const z = az + (bz - az) * t;
+      let next = Number.NaN;
+      let nearest = MAX_STEP;
+      shapes.forEachFloor(x, z, x, z, (f) => {
+        const floor = plumbHeight(d, f * 9, x, z);
+        if (floor === null) return;
+        const gap = Math.abs(floor - height);
+        if (gap <= nearest) {
+          nearest = gap;
+          next = floor;
+        }
+      });
+      if (Number.isNaN(next)) return false;
+      height = next;
+    }
+    return Math.abs(height - by) <= MAX_LEVEL_GAP;
   }
 
   /**
