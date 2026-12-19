@@ -549,7 +549,17 @@ export class Flood {
         // Something she walks onto, not the floor: it stood higher than a
         // step over where she would walk round it — a wall's face she
         // cannot climb is `blocked`; a top a step up is walked onto.
-        const { index: next, fresh } = this.add(to, i, j, growth);
+        //
+        // **Filed under the cell she comes to rest in, not the one she
+        // stepped towards.** She falls along her own down, and on the planet
+        // that is not straight down: off the Rail Race station's top landing
+        // (#946), 9.4 m up at the park's edge, she landed 3 m in from where
+        // she stepped off. Filed under the cell she stepped towards, the
+        // flood then walked on from there — from a spot 3 m from where she
+        // stood, out through the edge she was held in by — and counted 6997
+        // places past the edge she cannot reach. For a step, the two cells
+        // are the same one.
+        const { index: next, fresh } = this.add(to, Math.round(to.x / CELL), Math.round(to.z / CELL), growth);
         if (!n.next.includes(next)) n.next.push(next);
         if (fresh) {
           added.push(next);

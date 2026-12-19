@@ -946,8 +946,19 @@ if (SKIP_CENSUS) {
     }
     if (run === theParkRun) {
       // Out of the park: a body wholly past its edge, not stood on the wall that is it.
-      const out = result.stands.filter((s) => GARDEN_PLAY_BOUNDARY.distanceToEdge(s.at.x, s.at.z) < -PLAYER_RADIUS && !(s.on.what in PERCH_KINDS));
-      say(out.length === 0, `the park: nowhere past its edge (her census looks ${PAST_THE_EDGE} m out)${out.length ? ` — ${out.length}: e.g. on ${out[0]!.on.what} ${(-GARDEN_PLAY_BOUNDARY.distanceToEdge(out[0]!.at.x, out[0]!.at.z)).toFixed(2)} m out at ${run.link(out[0]!.at)}` : ''}`);
+      //
+      // **Past the edge in the planet's metres, as clause 7 asks it**
+      // (`insideTheEdge`), not her x and z against the edge's line in plan:
+      // the leash stands along up and up leans, so 9 m up on the Rail Race
+      // station's top landing (#946) a place held well inside it read up to
+      // 3 m "out" in plan — 18 of them on seed 5. And **the platform is the
+      // one floor out there** (`onRailRaceStationPlatform`, clause 7's own
+      // exemption): walled round, it is where she waits for the race.
+      const past = result.stands.filter((s) => insideTheEdge(s.at) < -PLAYER_RADIUS && !(s.on.what in PERCH_KINDS));
+      const platform = past.filter((s) => onRailRaceStationPlatform(s.at, world.railRace.pier));
+      const out = past.filter((s) => !onRailRaceStationPlatform(s.at, world.railRace.pier));
+      note(`the park: ${platform.length} place(s) past the edge are out on the Rail Race station's platform, walled round — the one floor out there, not counted as out${platform.length ? `, e.g. ${run.link(platform[0]!.at)}` : ''}`);
+      say(out.length === 0, `the park: nowhere past its edge (her census looks ${PAST_THE_EDGE} m out)${out.length ? ` — ${out.length}: e.g. on ${out[0]!.on.what} ${(-insideTheEdge(out[0]!.at)).toFixed(2)} m out at ${run.link(out[0]!.at)}` : ''}`);
     } else {
       // Off the edge of a space: a drop to well below where she started.
       // Somewhere she walks to and back from is the space's own floor, however low (the castle's plaza round its deck).
