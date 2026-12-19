@@ -97,7 +97,9 @@ export function useRendererForIcons(renderer: WebGLRenderer): void {
 function iconRenderer(): WebGLRenderer | null {
   if (gameRenderer) return gameRenderer;
   if (ownRenderer) return ownRenderer;
-  if (noWebGl || typeof document === 'undefined') return null;
+  // No WebGL 2 at all (the headless checks' DOM): emoji, and not a word
+  // about it — three.js logs an error for every context it fails to make.
+  if (noWebGl || typeof document === 'undefined' || typeof WebGL2RenderingContext === 'undefined') return null;
   try {
     ownRenderer = new WebGLRenderer({ canvas: document.createElement('canvas'), alpha: true, antialias: false });
   } catch {
