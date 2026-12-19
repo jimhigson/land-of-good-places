@@ -47,7 +47,10 @@ the meshes `staticBatch` merged away (proxies; nothing live changes). First comm
 - [x] modelIcon.ts committed and pushed (7b527f4d3)
 - [x] ParkMap draws pictures from models
 - [x] check:map-indoors asks the map's own painter
-- [ ] r2 run (stations squared, flat rides tilted): tsc, build, screenshots, map-indoors
+- [x] r2 run (stations squared, flat rides tilted): tsc 0, build 0, 18 of 18
+      from models, 150 ms, served map-indoors 16 of 16 (exit 0)
+- [x] origin/main (9b89f1cf2) merged in, not rebased, so 7b527f4d3 stays on
+      the branch. The three-dot diff is 10 files, all mine.
 - [ ] PR
 
 Scratch: `/private/tmp/claude-501/s/721454580087/scratchpad/map-icons/`
