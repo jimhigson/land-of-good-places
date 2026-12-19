@@ -6,10 +6,32 @@ over — use our actual 3d models for all of these."*
 
 ## Shared renderer
 
-Must reuse the map engineer's model-to-picture renderer (branch
-`feat/map-real-icons`, probably `src/ui/modelIcon.ts`, named in its
-`HANDOFF-map-icons.md`). Do not write a second one. Status: not pushed as of
-first survey.
+Branched from **7b527f4d3** on `feat/map-real-icons` (`src/ui/modelIcon.ts`,
+`renderModelIcon(renderer, model, { view, size })`). Rebase onto origin/main
+once the map PR merges.
+
+`src/ui/thingIcon.ts` is the DOM layer: `thingIcon(thing, fallbackEmoji, size)`
+/ `thingIconHtml(...)`. One render per thing per page, kept as a PNG data URL.
+Renderer: the game's (`useRendererForIcons` in main.ts after `new Engine`),
+or a small own one before the park exists (character creator, welcome back).
+
+## State
+
+- [x] thingIcon.ts + CSS `.thing-icon` (1.25em box, sized by font-size like the emoji)
+- [x] ShopPanel rows, shop sign, surprise egg + prize
+- [x] FacePaintPanel rows + painting moment (kid head wearing the design)
+- [x] CharacterCreation hats, pets, hair styles, glasses, shoes, backpacks
+- [x] DexPrize parade (items, flowers, books; Keeb-Kerb prize)
+- [x] ContinueOrRestart hat
+- [x] Action chips: castle shop counters, keyring stall, Scales & Tails, flowers
+- [x] Cute-o-dex section headings (first found thing), spooky candy pill
+- [x] `/face-paint` deep link (stand at the stall, picker open)
+- [ ] tsc (queued on the shared lock), check:labels, vite build, headless shots
+- [ ] PR
+
+Ice cream stall link: `/castle?deck=0&at=0,-4.76` (stand spot of the
+`iceCream` unit, computed with shopLocalToBuilding + SHOP_STAND_Z).
+Shots script: `/private/tmp/claude-501/s/721454580087/scratchpad/model-icons/shots.mjs`.
 
 ## Survey (where each icon lives → what real model it should come from)
 
