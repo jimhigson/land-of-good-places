@@ -241,3 +241,31 @@ Open reds (run 50449524697 / 50450834793):
   203430; slide 214426 > 170562.
 - Walk reach: seed 5 station at (44.6,-21.0) refused climbs onto the reptile
   house near (55.95,-9.68).
+- 06:2x Overseer split collider-fit + cull-audit to the Sky Cruiser agent
+  (fix/combined-fit-cull off 6d47d1b31; Overseer sends its head to merge).
+  NOT mine now. Mine: tap-dash, layout-rung, no-midwalk-links, walk reach,
+  shard tails.
+- tap-dash: pins pushed (70ffe999d), one a park, from off-map starts.
+  Proof running in the control worktree (moved to 70ffe999d):
+  `combined/tapdash/controls.sh` -> `controls.summary`, `control-<v>.log`.
+  NB the probe's first noHop variant made player.blocked false everywhere,
+  which also kills the recovery trigger (TapNavigator:571): fixed in probe
+  (hopOntoTheMap wrapper); the pins' noHop numbers in 70ffe999d's message are
+  from the old variant until the in-check controls confirm them.
+- walk reach: instrument fault. 20 of the station (44.6,-21.0)'s marches start
+  16 m out INSIDE the reptile house (ring of walls; put-down finds nowhere),
+  so every frame reads as a refused climb (3200). Uncommitted fix in
+  measure-walk-reach.mts: such a march is not walked, counted and said per
+  site + total. Proof queued (check:walk-reach + MEASURE_WALK_REACH_MUTATE=no-step).
+- layout-rung: the forced-refusal child solves canonical seed 5 from r0; on the
+  combined layout it burns the 24 M piece budget over restarts 0-11 (train /
+  cruiser refuse layouts) -> ParkSolveExhausted 'pieces'. Reproduced locally
+  (704 s). Plan: swap the child's seed (CLAUDE.md: swap the seed, write why).
+  Tried: seed 3 solves in 214 s but reaches r1 by a dead-end, no
+  ' decision-zero ' line (fails the dz clause); seed 14 walking restarts.
+  Driver `combined/rung/child.sh <seed>`, `rung/summary.log`.
+- no-midwalk-links: diagnostic copy `combined/midwalk/diag.mts` (records
+  compile() callers + objects), `midwalk/run.sh`, queued. Suspects: the 7
+  programs via compile() at 10 s / 21 s; a ShaderMaterial Mesh<Scene at the
+  spooky house (30.5,-16.5) (sun shadow cache tap/sentinel?).
+- Shard tails queued via run-checks.sh (23 checks) -> ci/summary.log.
