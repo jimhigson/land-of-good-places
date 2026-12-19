@@ -284,7 +284,15 @@ interface Tally {
   /** The smallest radial rise of a climb too tall to take — what a VOID site was met with instead. */
   smallestCliff: number;
   smallestCliffAt: string | null;
-  /** Marches whose start she could not stand at (the put-down rule moved her, or she was off the site's line). */
+  /**
+   * Marches not walked: their start was inside a building, where no put-down
+   * fits her body (it hands back the spot it was asked, with her under the
+   * building's surface), so every frame of the march would read as a climb
+   * refused that no child could ever meet.
+   */
+  insideStarts: number;
+  firstInside: string | null;
+  /** Marches walked. */
   runs: number;
   frames: number;
 }
@@ -391,6 +399,8 @@ for (const site of sites) {
     stopped: 0,
     firstStall: null,
     firstWrong: null,
+    insideStarts: 0,
+    firstInside: null,
     smallestCliff: Infinity,
     smallestCliffAt: null,
     runs: 0,
@@ -407,6 +417,27 @@ for (const site of sites) {
         her.teleportTo(sx, terrainHeight(sx, sz), sz, bearing);
         // Settle on whatever is under her (the put-down rule may have moved her), at rest.
         for (let f = 0; f < 3; f += 1) her.step(1 / 60, 0, 0, false);
+        // **A start inside a building is not a march.** Sixteen metres either
+        // side of a site can fall inside a building's walls (seed 5 restart 20:
+        // the station at (44.6, -21.0) and the reptile house 16 m off it, its
+        // inside a ring of walls and plinth). There the put-down finds nowhere
+        // her body fits and says so, she is left at the ground under the
+        // building's surface, and every frame of the march then reads as a
+        // climb refused — 3,200 of them, none a step a child could walk to.
+        // Asked down her own column, as the march asks: a built surface over
+        // her feet at the start is her inside it. Counted and said per site.
+        {
+          const at = her.position;
+          const u = upFor(at.x, at.y, at.z, _up);
+          const over = physics.groundBelow(at.x + u.x * LOOK_FROM, at.y + u.y * LOOK_FROM, at.z + u.z * LOOK_FROM, LOOK_FROM + 3, { people: false });
+          if (over !== null && physics.infoOf(over.collider)?.what !== 'ground' && radiusOf(over.x, over.y, over.z) - radiusOf(at.x, at.y, at.z) > ON_IT) {
+            tally.insideStarts += 1;
+            tally.firstInside ??=
+              `(${at.x.toFixed(2)}, ${at.y.toFixed(3)}, ${at.z.toFixed(2)}), ${(radiusOf(over.x, over.y, over.z) - radiusOf(at.x, at.y, at.z)).toFixed(3)} m under ` +
+              `${physics.infoOf(over.collider)?.what ?? 'a solid'}`;
+            continue;
+          }
+        }
         tally.runs += 1;
         const frames = Math.ceil((2 * site.halfRun) / (5.5 * delta));
         let last = { x: her.position.x, y: her.position.y, z: her.position.z, airborne: her.insides.airborne };
@@ -514,6 +545,7 @@ for (const { site, lean, tally } of report) {
       `${String(tally.wrongRefusals + tally.stalls).padStart(8)} ${String(tally.wrongAdmissions).padStart(9)}`,
   );
   if (tally.firstWrong) console.log(`      first disagreement: ${tally.firstWrong}`);
+  if (tally.insideStarts > 0) console.log(`      ${tally.insideStarts} march(es) not walked: each started inside a building, where no put-down fits her — first at ${tally.firstInside}`);
   console.log(`      stopped in ${tally.stopped} grounded frame(s); ${tally.stallFrames} with a rise she may take in front of her, held there ${STALL_HELD} s ${tally.stalls} time(s)${tally.firstStall ? ` — first ${tally.firstStall}` : ''}`);
 }
 console.log(
@@ -534,6 +566,7 @@ console.log(`  honest climbs (radial rise <= BUILDING_STEP_UP) refused — she e
 {
   const noses = report.reduce((n, r) => n + r.tally.onNoses, 0);
   const highest = report.reduce((m, r) => Math.max(m, r.tally.highestOverTread), 0);
+  console.log(`  marches not walked because they started inside a building: ${report.reduce((n, r) => n + r.tally.insideStarts, 0)} of ${report.reduce((n, r) => n + r.tally.insideStarts + r.tally.runs, 0)}`);
   console.log(`  …and ${noses} she ended up past, her feet over the surface under her middle (on the nose of the next step) by at most ${highest.toFixed(3)} m — up, not refused`);
 }
 console.log(`  radially over-tall steps she ended a grounded frame on: ${admissions}\n`);
