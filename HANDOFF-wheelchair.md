@@ -26,13 +26,23 @@ separate engineer's job (`feat/ride-lifts`) — do not build lifts here.
   inside that radius.
 - **Stairs**: she rolls up them exactly as she walked (the controller's step-up).
   No special code, so the lift work can swap in.
-- **`usesWheelchair`**: `Player.usesWheelchair` — the one question the lift work reads.
+- **`usesWheelchair`**: `Player.usesWheelchair` (`src/entities/Player.ts`) — the one
+  question the lift work reads. It is `model.wheelchair !== null`, and the model is built
+  from `PlayerState.wheelchair`.
+- **Rail Race flat-bed**: `createCart(colour, { flatBed: true })` for her cart only;
+  `setFlatBed(on)` swaps the tub group for the bed group (both carry `userData` so the
+  static merge leaves them live). Deck at `FLAT_BED_TOP` (just above the cart wheels);
+  `seatRaceRider(..., cart.riderHeight)`; `Player.ridesInChair` set in `requestBoard`;
+  `keepInWheelchair` (duckPose.ts) gives back `SIT_HIP_DROP`. Her hips ride 0.15 m (park
+  scale) above a seated rider's; duck-bar margin is 0.29 m — measure in check:rail-race.
 - **NPCs**: ~1 in 10, deterministic by seed; crowd prototype carries the chair parts,
   members show/hide them and reparent bag proxies.
 - **Save**: `PlayerState.wheelchair: boolean`, absent in old saves -> false.
-- **Deep link**: `/spawn?pos=x,z&wheelchair=1`.
+- **Deep link**: `?wheelchair=1` on any boot path (`seatDebugWheelchair` in main.ts),
+  so `/spawn?pos=x,z&wheelchair=1` and `/rail-race?wheelchair=1`. Session made unsavable.
 
 ## Status
 
-- [ ] model  - [ ] kid rig + pose  - [ ] player  - [ ] save/state  - [ ] creator UI
-- [ ] crowd  - [ ] rail race flatbed  - [ ] deep link  - [ ] screenshots  - [ ] PR
+- [x] model  - [x] kid rig + pose  - [x] player  - [x] save/state  - [x] creator UI
+- [x] crowd  - [x] rail race flatbed  - [x] deep link  - [ ] tsc  - [ ] targeted checks
+- [ ] screenshots  - [ ] PR
