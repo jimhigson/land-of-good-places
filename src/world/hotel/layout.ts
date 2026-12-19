@@ -1652,16 +1652,19 @@ export const SUITE_DOOR_WIDTH = 2.4;
  */
 // **Every bedroom grew 1.5× across and 1.5× deep on 19 Dec 2026** (see
 // `SUITE.halfX`), and each bed's x scaled with its bedroom: -10.7, -0.4 and
-// 11.0 became -16.05, -0.6 and 16.5. Its z is the middle of its bedroom's
-// clear floor, -6.425, so the bed stands in open floor with 3.5 m clear behind
-// its head and in front of its foot — nothing behind it to be wedged in.
+// 11.0 became -16.05, -0.6 and 16.5. Its z, -6.35, stands it in the middle
+// of its bedroom's clear floor, 3.55 m clear behind its head and 3.45 m in
+// front of its foot — nothing behind it to be wedged in. (Not the exact middle,
+// -6.425: -6.35 keeps the bed where the old -4.85 was on the router's
+// half-metre lattice, so the spot off its foot she stands on to lie down
+// stays on a cell of open floor rather than one inside the bed.)
 // (The 9 Dec 2026 lesson still holds: a lane behind a bed only a little wider
 // than she is reads as isolated cells to the router, and one her width plus
 // two skins hangs her. This one is three of her across.)
 export const SUITE_BED_SPOTS: readonly (readonly [number, number])[] = [
-  [-16.05, -6.425],
-  [-0.6, -6.425],
-  [16.5, -6.425],
+  [-16.05, -6.35],
+  [-0.6, -6.35],
+  [16.5, -6.35],
 ];
 
 /**

@@ -282,6 +282,24 @@ const problems: string[] = [];
  * these fail the run; in CI everything does.
  */
 const decisions: string[] = [];
+// **A full house** (`CHECK_HOTEL_PETS=n`): the main park built with `n`
+// companions owned, so each bedroom is dressed with as many pet beds as it
+// holds and probes 31 and 33 measure the floor between them. The save this
+// check otherwise starts from owns one companion, and one pet bed a bedroom
+// cannot shut a lane: the wedge behind the beds Jim found on 19 Dec 2026 took
+// two or more.
+const fullHouse = Math.floor(Number(process.env['CHECK_HOTEL_PETS'] ?? 0));
+if (fullHouse > 0) {
+  const companions = ALL_CATALOGUE_ITEMS.filter((item) => walksInParade(item.kind));
+  gameStore.earn(100000);
+  let bought = 0;
+  for (let i = 0; i < fullHouse; i += 1) {
+    const spec = companions[i % companions.length];
+    if (spec !== undefined && gameStore.buy(spec).outcome === 'kept') bought += 1;
+  }
+  gameStore.setCarried(null);
+  process.stderr.write(`[CHECK_HOTEL_PETS] the main park is built with ${bought} companion(s) bought (${fullHouse} asked)\n`);
+}
 const { world, scene } = quietly(() => buildHeadlessPark());
 const { npcs, hotel } = world;
 
