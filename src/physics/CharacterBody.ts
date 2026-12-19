@@ -159,10 +159,20 @@ const PUSH_SLOP = 0.002;
 const PUSH_ROUNDS = 4;
 /**
  * Deeper in something than this, metres, after a sweep that began clear of it,
- * and the sweep went through it (`CharacterBody.sweep`): two skins, well past
- * the slop a sweep leaves her within, far short of anything walked into.
+ * and the sweep went through it (`CharacterBody.sweep`): one skin. A sweep
+ * that does its job leaves her a skin *off* what she meets, never in it, so a
+ * whole skin in is well past its slop.
+ *
+ * **It was two skins, and two skins in is already inside**: check:exits'
+ * inside test is her body less two skins, kept clear by 0.9 of a skin
+ * (`Physics.standsClear`), so it calls anything past 1.1 skins inside. Stood
+ * wedged between seed 5's castle tower and its curtain wall with Keeb-Kerb
+ * beside her, she was taken from a standstill 3.3 cm sideways by one sweep,
+ * 19.94 mm into the tower. That was 0.06 mm short of this line, so the
+ * sweep stood, and she was inside for the rest of the walk-out (check:exits
+ * 2c, heading 45°). It stays under the check's line.
  */
-const SWEPT_INTO = 2 * SKIN;
+const SWEPT_INTO = SKIN;
 /** A sweep that went into something is walked again in this many short sweeps. */
 const SWEEP_RETRIES = 4;
 /**
