@@ -373,6 +373,7 @@ const ROOF_KINDS: Readonly<Record<string, string>> = {
   'castle roof deck': "the castle's roof",
   'library roof': "the library's roof",
   'reptile house roof': "the reptile house's roof",
+  'spooky house roof': "the Spooky House's roof",
   'roof pavilion': "the roof garden pavilion's roof",
   'roof turret': "a roof garden turret's top",
   'toilet privacy roof': "a hotel bathroom nook's roof",
