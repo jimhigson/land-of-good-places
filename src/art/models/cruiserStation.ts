@@ -53,22 +53,22 @@ interface PartStyle {
 
 /**
  * One row per node, both ways round (`cruiser_station_export.py` asserts it
- * at export, and the loops below at load): a wooden coaster station with a
- * sky-blue roof — the ride's own colour, `markerSky` — cream rails and posts,
- * lemon balls on the newels.
+ * at export, and the loops below at load): a wooden coaster station open to
+ * the sky — no roof since Jim, 19 Dec 2026: *"Take the blue roof off the sky
+ * ride station, it obscures too much"* — cream rails and posts, lemon balls on
+ * the newels.
  */
 const STYLES: Readonly<Record<string, PartStyle>> = {
   'cs-deck': { colour: PALETTE.woodLight, outline: 0.02 },
   'cs-stairs': { colour: PALETTE.wood, outline: 0.02 },
   'cs-posts': { colour: PALETTE.buildingWall, outline: 0.015 },
-  'cs-roof': { colour: PALETTE.markerSky, outline: 0.025 },
   'cs-sign': { colour: PALETTE.signBoard, outline: 0.02 },
   'cs-letters': { colour: PALETTE.markerPink },
   'cs-railings': { colour: PALETTE.buildingWall, outline: 0.01 },
   'cs-finials': { colour: PALETTE.markerLemon, outline: 0.012 },
   'cs-gate': { colour: PALETTE.markerPink, outline: 0.012 },
   // ENTRANCE and EXIT over the stairs' feet: the arch the posts' cream, the
-  // board the roof sign's, the words green for the way in and red for the way out.
+  // board the SKYRIDE sign's, the words green for the way in and red for the way out.
   'cs-arch': { colour: PALETTE.buildingWall, outline: 0.015 },
   'cs-arch-board': { colour: PALETTE.signBoard, outline: 0.02 },
   'cs-entrance-letters': { colour: PALETTE.leafDeep },
@@ -152,27 +152,23 @@ for (const [what, underside, z] of [
   }
 }
 
-/**
- * A node drawn. `own`: in a material of its own rather than its colour's
- * shared one — a roof, which fades alone (`GlassFade` fades materials, so a
- * shared one would take the other roof with it).
- */
-function placed(name: string, geometry: BufferGeometry, own = false): Mesh {
+/** A node drawn, in its colour's shared material. */
+function placed(name: string, geometry: BufferGeometry): Mesh {
   const style = STYLES[name]!;
-  const mesh = new Mesh(geometry, own ? toonMaterial(style.colour) : paint(style.colour));
+  const mesh = new Mesh(geometry, paint(style.colour));
   mesh.name = name;
   solid(mesh);
   if (style.outline !== undefined) addOutline(mesh, style.outline);
   return mesh;
 }
 
-/** One platform with its stairs, posts, roof, railings and the arch over its stairs' foot: drawn once per side. */
-const SIDE_NODES = ['cs-deck', 'cs-stairs', 'cs-posts', 'cs-roof', 'cs-railings', 'cs-finials', 'cs-arch'] as const;
+/** One platform with its stairs, posts, railings and the arch over its stairs' foot: drawn once per side. */
+const SIDE_NODES = ['cs-deck', 'cs-stairs', 'cs-posts', 'cs-railings', 'cs-finials', 'cs-arch'] as const;
 /** The board on each arch, about the arch's own upright — placed and turned to the camera by `stationBuild.ts`. */
 const ARCH_BOARD = 'cs-arch-board';
 /** Each side's word on its board, about the same upright. */
 const ARCH_WORDS: Readonly<Record<StationSide, string>> = { entry: 'cs-entrance-letters', exit: 'cs-exit-letters' };
-/** The SKYRIDE sign, on the entry side's roof only. */
+/** The SKYRIDE sign, on the entry platform's outer railing only. */
 const SIGN_NODES = ['cs-sign', 'cs-letters'] as const;
 /** The exit gate's leaf, about its own hinge — placed and swung by `stationBuild.ts`. */
 export const GATE_NODE = 'cs-gate';
@@ -187,13 +183,11 @@ for (const name of parts.keys()) {
 export interface CruiserStationModel {
   readonly root: Group;
   /**
-   * Every node she can touch — both platforms, stairs, posts, roofs, railings,
-   * the arches over the stairs, the sign's board. Not the roof sign's words:
+   * Every node she can touch — both platforms, stairs, posts, railings, the
+   * arches over the stairs, the sign's board. Not the SKYRIDE sign's words:
    * they stand on its board. (The arches' boards are `stationBuild.ts`'s.)
    */
   readonly solidParts: readonly Mesh[];
-  /** Each side's roof, alone, so the one over her can fade (`Coaster`). */
-  readonly roofs: Readonly<Record<StationSide, Mesh>>;
   /** Each side's staircase. */
   readonly stairs: Readonly<Record<StationSide, Mesh>>;
   /** Each side's platform. */
@@ -221,7 +215,7 @@ export function createCruiserStation(mirror: boolean): CruiserStationModel {
     const mirrored = (side === 'exit') !== mirror;
     for (const name of SIDE_NODES) {
       const geometry = part(name).geometry;
-      const mesh = placed(name, mirrored ? transformed(geometry, 'mirror') : geometry, name === 'cs-roof');
+      const mesh = placed(name, mirrored ? transformed(geometry, 'mirror') : geometry);
       mesh.userData['side'] = side;
       root.add(mesh);
       solidParts.push(mesh);
@@ -234,13 +228,13 @@ export function createCruiserStation(mirror: boolean): CruiserStationModel {
     root.add(mesh);
     if (!letters) solidParts.push(mesh);
   }
-  return { root, solidParts, roofs: bySide('cs-roof'), stairs: bySide('cs-stairs'), decks: bySide('cs-deck') };
+  return { root, solidParts, stairs: bySide('cs-stairs'), decks: bySide('cs-deck') };
 }
 
 /**
  * **One side's ENTRANCE or EXIT board**, about its arch's upright: the board
  * on its stub, facing +Z (solid, every part she could jump into), and its
- * word on its face (drawn only, as the roof sign's). `stationBuild.ts` stands
+ * word on its face (drawn only, as the SKYRIDE sign's). `stationBuild.ts` stands
  * it on that side's beam and turns it to face the camera. Never mirrored, so
  * the word reads the right way round on both sides.
  */
