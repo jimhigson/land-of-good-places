@@ -916,6 +916,15 @@ function buildTreeline(): Group {
     // tree's: the sweep's own question (`treeFacesSharePlane`). The test comes
     // after every draw this tree takes, so a refusal does not shift the
     // stream, and every other tree stands exactly where it did.
+    // **And no part of it, as drawn, in the bus's road.** The gate above asks
+    // the corridor about the canopy's centre and its radius; out here the
+    // planet leans a tree by as much as 37 degrees, so a trunk four metres
+    // tall spreads over two of ground and a canopy stretched up by its roll
+    // spreads wider than its radius. `parkFacts.ts`'s sweep measures each part
+    // from its drawn vertices — its middle and its reach round that — and so
+    // does this, after the draws, so a refusal moves no other tree.
+    if (partInTheBusRoad(trunkPart, trunk) || partInTheBusRoad(canopyPart, canopy)) continue;
+
     const faces = treeFaces([
       [trunkPart, trunk],
       [canopyPart, canopy],
@@ -1045,6 +1054,39 @@ function treeFaces(parts: readonly (readonly [BufferGeometry, InstanceItem])[]):
     }
   }
   return { faces: faces.subarray(0, count * FACE), box };
+}
+
+const _drawn = new Vector3();
+
+/**
+ * Does `part`, drawn as {@link placedPart} draws `item`, reach into the cat
+ * bus's road: its middle (the centre of its drawn extent on the ground) closer
+ * to the corridor than its reach round that middle — what `parkFacts.ts`'s
+ * sweep of planted things asks of the built park.
+ */
+function partInTheBusRoad(part: BufferGeometry, item: InstanceItem): boolean {
+  const position = part.getAttribute('position');
+  placementOf(item, _partMatrix);
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minZ = Infinity;
+  let maxZ = -Infinity;
+  const xs = new Float64Array(position.count);
+  const zs = new Float64Array(position.count);
+  for (let k = 0; k < position.count; k += 1) {
+    _drawn.fromBufferAttribute(position, k).applyMatrix4(_partMatrix);
+    xs[k] = _drawn.x;
+    zs[k] = _drawn.z;
+    minX = Math.min(minX, _drawn.x);
+    maxX = Math.max(maxX, _drawn.x);
+    minZ = Math.min(minZ, _drawn.z);
+    maxZ = Math.max(maxZ, _drawn.z);
+  }
+  const x = (minX + maxX) / 2;
+  const z = (minZ + maxZ) / 2;
+  let reach = 0;
+  for (let k = 0; k < position.count; k += 1) reach = Math.max(reach, Math.hypot(xs[k]! - x, zs[k]! - z));
+  return distanceToEntranceCorridor(x, z) < reach;
 }
 
 const _reach = new Box3();
