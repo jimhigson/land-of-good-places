@@ -39,15 +39,8 @@ const VIS = `(selector) => {
   const el = document.querySelector(selector);
   if (!el) return 'missing';
   // **The whole chain is scanned for \`display:none\` before anything else is
-  // reported, and that ordering is load-bearing.** Returning on the nearest
-  // hidden ancestor of any kind made this probe unable to tell the two
-  // implementations apart: \`.hud-menu-items\` is \`visibility: hidden\` whenever
-  // the drawer is merely *closed*, and it sits between the map pill and the
-  // \`.hud-menu\` that the ride-hide actually sets \`display: none\` on. So an
-  // implementation that hid only \`.pill--menu\` still reported the map pill as
-  // "hidden" — hidden because the drawer was shut, which it would have been
-  // anyway. Caught by running mutation 2 (hide the button, not the drawer)
-  // against this script and watching it stay green.
+  // reported**, because \`display:none\` on the row is the ride-hide itself
+  // (\`Hud.setMenuAvailable\`); any other kind of hidden is something else.
   for (let at = el; at; at = at.parentElement) {
     if (getComputedStyle(at).display === 'none') return 'hidden(display:none)';
   }
@@ -68,9 +61,8 @@ async function state(page) {
       const g = window.game;
       return {
         riding: g?.player?.riding ?? null,
-        menuButton: vis('.pill--menu'),
+        nextDay: vis('.pill--next-day'),
         mapPill: vis('.pill--map'),
-        drawerOpen: document.querySelector('.hud-menu')?.dataset.open ?? null,
       };
     },
     [VIS],
@@ -157,9 +149,6 @@ for (const vp of VIEWPORTS) {
     }
     await wait(2500);
 
-    // Open the drawer, so the map pill is on screen in the "before" shot.
-    await page.evaluate(() => document.querySelector('.pill--menu').click());
-    await wait(400);
     const before = await state(page);
     await page.screenshot({ path: `${OUT}/${vp.name}-${ride.id}-1-before.png` });
 
@@ -174,9 +163,6 @@ for (const vp of VIEWPORTS) {
     // `letGo`: whatever has her gives her back through its own exit (`Player.endRide` needs one).
     if (!ended) await page.evaluate(() => window.game.player.letGo());
     await wait(1200);
-    // Reopen the drawer for a like-for-like "after" shot.
-    await page.evaluate(() => document.querySelector('.pill--menu')?.click());
-    await wait(400);
     const after = await state(page);
     await page.screenshot({ path: `${OUT}/${vp.name}-${ride.id}-3-after.png` });
 
@@ -195,17 +181,13 @@ let bad = 0;
 for (const r of results) {
   if (r.error) { bad++; console.log(`FAIL ${r.vp}/${r.ride}: ${r.error}`); continue; }
   const ok =
-    r.before.menuButton === 'visible' &&
+    r.before.nextDay === 'visible' &&
     r.before.mapPill === 'visible' &&
     r.during.riding === true &&
-    // `display:none` specifically, not merely "hidden": the map pill is inside
-    // a drawer that is `visibility: hidden` whenever it is closed, so
-    // `startsWith('hidden')` passed on an implementation that hid the button
-    // and left the drawer up. This is the assertion that tells them apart.
-    r.during.menuButton === 'hidden(display:none)' &&
+    // `display:none` specifically, not merely "hidden": that is the ride-hide.
+    r.during.nextDay === 'hidden(display:none)' &&
     r.during.mapPill === 'hidden(display:none)' &&
-    r.during.drawerOpen === 'false' &&
-    r.after.menuButton === 'visible' &&
+    r.after.nextDay === 'visible' &&
     r.after.mapPill === 'visible';
   if (!ok) { bad++; console.log(`FAIL ${r.vp}/${r.ride}`); }
 }
