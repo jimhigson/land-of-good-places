@@ -287,10 +287,14 @@ export class LampPosts implements GameSystem {
     // built with a vertex every 2 m or so, then warped once onto the planet, so
     // its corners lie on the grass instead of standing 18 cm off it.
     const glowPlane = new PlaneGeometry(GLOW_SIZE, GLOW_SIZE, sphereGridSegments(GLOW_SIZE), sphereGridSegments(GLOW_SIZE));
-    // flat-ok: laid in its own flat frame, then bent onto the planet whole by bendGeometryOntoSphere on the next line
-    glowPlane.rotateX(-Math.PI / 2);
+    // Lifted *before* it is bent, so the pool lies GLOW_LIFT over the planet
+    // all the way out — a shell round the planet's own centre. Bent first and
+    // lifted after, its rim sat a fifth of a millimetre off that shell, and
+    // read as never warped at all (the 13 cm rule, `bigThingsAreWarpedOntoThePlanet`).
+    // flat-ok: laid and lifted in its own flat frame, then bent onto the planet whole by bendGeometryOntoSphere on the next line
+    glowPlane.rotateX(-Math.PI / 2).translate(0, GLOW_LIFT, 0);
     const glowGeometry = bendGeometryOntoSphere(glowPlane);
-    this.groundGlow = tiled('lamp-ground-glow', upThePost(glowGeometry, GLOW_LIFT), this.groundGlowMaterial, false).group;
+    this.groundGlow = tiled('lamp-ground-glow', glowGeometry, this.groundGlowMaterial, false).group;
 
     // --- the real lights: a small fixed pool, handed to whichever lamps are
     // nearest the player each frame (see `update`). -------------------------

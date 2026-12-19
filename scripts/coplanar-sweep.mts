@@ -79,7 +79,7 @@ import {
   type Material,
   type Object3D,
 } from 'three';
-import { CAMERA_PITCH_DEGREES, CAMERA_YAW_DEGREES, COPLANAR_SEAM_BAND } from '../src/core/constants.ts';
+import { CAMERA_PITCH_DEGREES, CAMERA_YAW_DEGREES, COPLANAR_SEAM_ANGLE, COPLANAR_SEAM_BAND } from '../src/core/constants.ts';
 import { cameraOffset } from '../src/core/cameraRig.ts';
 import { DEG } from '../src/core/mathUtils.ts';
 import { spaceAt } from '../src/world/spaces.ts';
@@ -131,7 +131,7 @@ export const DEFAULT_TOLERANCES: SweepTolerances = { fighting: 1e-4, near: COPLA
  * whether the pair is *considered*, and the separation decides whether it is
  * reported.
  */
-const COS_ANGLE_TOLERANCE = Math.cos(0.5 * DEG);
+const COS_ANGLE_TOLERANCE = Math.cos(COPLANAR_SEAM_ANGLE);
 
 /**
  * Triangles smaller than this are not measured. 1 cm².
@@ -164,7 +164,7 @@ const CELL = 4;
  * two normals within {@link COS_ANGLE_TOLERANCE} of each other can never be
  * more than one cell apart in any component.
  */
-const NORMAL_CELL = 2 * Math.sin(0.5 * DEG);
+const NORMAL_CELL = 2 * Math.sin(COPLANAR_SEAM_ANGLE);
 
 // ----------------------------------------------------------------- findings
 
