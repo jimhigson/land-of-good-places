@@ -15,10 +15,11 @@ import { angleDelta, clamp01, lerp, smoothstep } from '../../core/mathUtils';
 import { PALETTE } from '../../core/palette';
 import { RideCamera } from '../../core/RideCamera';
 import type { FrameContext, GameSystem } from '../../core/types';
-import type { CompanionSeat, Player, RideHolder } from '../../entities/Player';
+import { companionBehind, type CompanionSeat, type Player, type RideHolder } from '../../entities/Player';
 import type { Mover, Physics } from '../../physics/Physics';
 import { highlightObject } from '../highlight';
 import { pressAction, type InteractZone } from '../interact';
+import { LIFT_COMPANION_BACK } from '../liftCompanion';
 import { liftFromGround, terrainHeight } from '../terrain';
 import { faceOnGround } from '../up';
 import { BalloonFlight, type ObstacleTops } from './flight';
@@ -182,9 +183,15 @@ export class BalloonRide implements GameSystem {
     companion: { beside: (seat) => this.companionSpot(seat) },
   };
 
-  /** Her companion's place in the basket this frame — once she is in it. */
+  /**
+   * Her companion's place this frame: at her heels across the deck as she walks
+   * to the basket, then in the basket beside her — it hops in as she does, and
+   * stays in until she is down on the deck again.
+   */
   private companionSpot(seat: CompanionSeat): boolean {
-    if (this.phase !== 'flying' && !(this.phase === 'in' && this.move === null)) return false;
+    const player = this.player;
+    if (!player || this.phase === 'parked') return false;
+    if (this.phase === 'in' && this.move !== null && this.move.t < this.move.walk) return companionBehind(player, LIFT_COMPANION_BACK, seat);
     const basket = this.balloon.basket;
     basket.updateMatrixWorld();
     basket.localToWorld(_tmp.set(BALLOON_COMPANION_SPOT.x, BALLOON_FLOOR_TOP, BALLOON_COMPANION_SPOT.z));
@@ -349,7 +356,8 @@ export class BalloonRide implements GameSystem {
       this.phase = 'parked';
       return;
     }
-    const from = player.position.clone();
+    // From where her feet are in the basket now it is on the deck.
+    const from = this.herFeet(new Vector3());
     const to = this.besideTheBasket(new Vector3());
     this.move = { t: 0, walk: 0, from, edge: from.clone(), to };
     this.phase = 'out';

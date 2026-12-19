@@ -2359,8 +2359,10 @@ function waitForTheSeat(stallId: string, what: string): void {
 
 // The world rides, boarded as their chips board them (`World.boardStallRide`:
 // the Rail Race's on its station's platform, the ferris wheel's on its booth,
-// and the Sky Cruiser's next car from its station's deck), and left.
-for (const stallId of ['railRacer', 'skyCruiser', 'spaceFerrisWheel']) {
+// the Sky Cruiser's next car from its station's deck, and the hot air
+// balloon's basket from its launch deck — stood there first from wherever she
+// is, its `teleportTo`), and left.
+for (const stallId of ['railRacer', 'skyCruiser', 'spaceFerrisWheel', 'hotAirBalloon']) {
   settle();
   SPACES[0]!.enter();
   tick(0.2);
@@ -2699,7 +2701,7 @@ for (const [label, go] of [
 // The world rides, boarded as their chips board them, and ridden to their own
 // finish with her pets out. The Rail Race's own end sets her back on its
 // station's platform, which is what is judged here.
-for (const stallId of ['railRacer', 'skyCruiser', 'spaceFerrisWheel']) {
+for (const stallId of ['railRacer', 'skyCruiser', 'spaceFerrisWheel', 'hotAirBalloon']) {
   settle();
   SPACES[0]!.enter();
   tick(0.5);
@@ -2865,8 +2867,6 @@ const NOT_DRIVEN: Readonly<Record<string, string>> = {
     "/face-paint: FacePaintStall.requestOpen, reached only from Game's deep-link dispatch (Game is not constructible headless) — the same Player.teleport, onto the stall's own stand spot, the one its chip walks her to",
   'src/world/coaster/Coaster.ts: this.player.endRide({ x, y: terrainHeight(x, z), z, facing: 0 });':
     "the Sky Cruiser on a park with no station (one decided before the station existed): its rider put down at the plan's exit; this park has a station, and its deck's put-down is driven",
-  'src/world/balloon/BalloonRide.ts: player.teleportTo(stand.x, stand.y, stand.z, this.site.facing + Math.PI);':
-    "/balloon from off the deck: she is stood beside the basket first — the same Player.teleportTo; this check presses \"Ride Balloon\" from its own stand spot, on the deck, and `diag:balloon` drives the whole flight",
   'src/Game.ts: this.endableRide()?.endRide();':
     "Escape, Start, B or the touch End ride button on the Sky Cruiser or the train: Game is not constructible headless — Coaster.endRide is its letHerOff(), the deck put-down Player.letGo drives here; ParkTrain.endRide, the train's, is driven here itself (ended between platforms)",
 };
