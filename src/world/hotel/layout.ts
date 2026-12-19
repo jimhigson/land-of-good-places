@@ -1832,24 +1832,28 @@ const PET_BED_DOORWAY_MARGIN = 0.6;
  */
 export const PET_BED_WALKWAY = 3 * PLAYER_RADIUS;
 
-/** How far off a wall a pet bed stands when it stands against one: the first row's gap to the north wall. */
+/** How far off a wall a pet bed's drawing stands when it stands against one. */
 const PET_BED_WALL_GAP = 0.1;
 
 /**
- * Centre-to-centre spacing of pet-bed rows and columns: never closer than the
- * companions asleep in them need ({@link petBedPitch}), and never so close
- * that the floor between two beds is narrower than {@link PET_BED_WALKWAY}.
+ * Centre-to-centre spacing of pet-bed rows (`'z'`) or columns (`'x'`): never
+ * closer than the companions asleep in them need ({@link petBedPitch}), and
+ * never so close that the floor between two beds, as drawn (`planBox`, toy
+ * and all), is narrower than {@link PET_BED_WALKWAY}.
  */
-function petBedStep(): number {
-  return Math.max(petBedPitch(), 2 * petBedFootprintRadius() + PET_BED_WALKWAY);
+function petBedStep(axis: 'x' | 'z'): number {
+  const box = petBedFit().planBox;
+  const span = axis === 'x' ? box.maxX - box.minX : box.maxZ - box.minZ;
+  return Math.max(petBedPitch(), span + PET_BED_WALKWAY);
 }
 
 /**
  * The span of x around a bedroom's own human bed and bedside table (both
  * {@link SUITE_BED_SPOTS}`[bedIndex]` and {@link SUITE_BEDSIDE_X}`[bedIndex]`)
  * that a pet bed's centre must stay out of: the furniture, widened by a
- * {@link PET_BED_WALKWAY} and by {@link petBedFootprintRadius}, so a pet bed's
- * own footprint stands a walkway clear of it, not just its centre.
+ * {@link PET_BED_WALKWAY} and by how far the drawn pet bed reaches on the side
+ * it turns to it (`PetBedFit.planBox`), so the whole bed stands a walkway
+ * clear of it, not just its centre.
  *
  * Takes `bedIndex` rather than always reading bedroom 2 (issue #279's
  * original shape) because issue #274/#275's follow-up bug (Jim, 18 Aug 2026:
@@ -1863,10 +1867,12 @@ function petBedStep(): number {
 function humanFurnitureKeepOutX(bedIndex: number): { readonly minX: number; readonly maxX: number } {
   const [bedX] = SUITE_BED_SPOTS[bedIndex] ?? [0, 0];
   const bedsideX = SUITE_BEDSIDE_X[bedIndex] ?? 0;
-  const reach = petBedFootprintRadius() + PET_BED_WALKWAY;
+  // A pet bed west of the furniture turns its +X side (its toy) to it, one
+  // east of it its -X side: each kept a walkway off as drawn.
+  const box = petBedFit().planBox;
   return {
-    minX: Math.min(bedX - SUITE_BED_HALF_X, bedsideX - BEDSIDE_TABLE_RADIUS) - reach,
-    maxX: Math.max(bedX + SUITE_BED_HALF_X, bedsideX + BEDSIDE_TABLE_RADIUS) + reach,
+    minX: Math.min(bedX - SUITE_BED_HALF_X, bedsideX - BEDSIDE_TABLE_RADIUS) - PET_BED_WALKWAY - box.maxX,
+    maxX: Math.max(bedX + SUITE_BED_HALF_X, bedsideX + BEDSIDE_TABLE_RADIUS) + PET_BED_WALKWAY - box.minX,
   };
 }
 
@@ -1881,15 +1887,18 @@ function humanFurnitureKeepOutX(bedIndex: number): { readonly minX: number; read
  * is no strip at all.
  */
 function petBedColumns(start: number, wall: number, direction: -1 | 1): number[] {
-  const radius = petBedFootprintRadius();
-  const step = petBedStep();
+  // How far the drawn bed reaches toward this wall: its toy, on +X, is 0.2 m
+  // further out than its bolster on -X (`PetBedFit.planBox`).
+  const box = petBedFit().planBox;
+  const reach = direction > 0 ? box.maxX : -box.minX;
+  const step = petBedStep('x');
   const xs: number[] = [];
-  for (let x = start; direction * (wall - x) >= radius; x += direction * step) xs.push(x);
+  for (let x = start; direction * (wall - x) >= reach + PET_BED_WALL_GAP; x += direction * step) xs.push(x);
   const last = xs.length - 1;
   const outer = xs[last];
   if (outer !== undefined) {
-    const gap = direction * (wall - outer) - radius;
-    if (gap > PET_BED_WALL_GAP && gap < PET_BED_WALKWAY) xs[last] = wall - direction * (radius + PET_BED_WALL_GAP);
+    const gap = direction * (wall - outer) - reach;
+    if (gap < PET_BED_WALKWAY) xs[last] = wall - direction * (reach + PET_BED_WALL_GAP);
   }
   return xs;
 }
@@ -1908,12 +1917,12 @@ function petBedRowsZ(bedIndex: number): number[] {
   const [bedX, bedZ] = SUITE_BED_SPOTS[bedIndex] ?? [0, 0];
   const rect = clearFloorAround(SUITE, bedX, bedZ);
   const southLimit = rect.maxZ - PET_BED_DOORWAY_MARGIN;
-  const radius = petBedFootprintRadius();
+  const box = petBedFit().planBox;
   const rows: number[] = [];
   for (
-    let z = rect.minZ + radius + PET_BED_WALL_GAP;
-    z + radius <= southLimit;
-    z += petBedStep()
+    let z = rect.minZ - box.minZ + PET_BED_WALL_GAP;
+    z + box.maxZ <= southLimit;
+    z += petBedStep('z')
   ) {
     rows.push(z);
   }

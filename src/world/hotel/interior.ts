@@ -4915,14 +4915,18 @@ export class HotelInterior {
       // The south sconce moved off z = 5.6 when the west pane did; it lights
       // the bathroom from beside its own wall junction instead of from on the
       // glass (the pane spans 7.25–8.75 since the growth, 4.6 is clear of
-      // it). The north one, −6.6, stays a metre clear of the painting.
-      west: [-6.6, 4.6],
+      // it). The north one, −5.2, is clear of the painting (−8.75…−7.25).
+      west: [-5.2, 4.6],
       // One west painting, in bedroom 1 — at −4.8 for the corridor doorway's
-      // full finger of tap clearance (8 Aug 2026). Its old twin at +4.8 went
+      // full finger of tap clearance (8 Aug 2026), and −8.0 since the suite
+      // grew (19 Dec 2026): the bedroom's pet beds stand against this wall
+      // now, and the spot 1.9 m out from −4.8 where she stands to look was
+      // 0.16 m inside the second one. −8.0 is between the two rows, a
+      // walkway wide (`PET_BED_WALKWAY`), and further from the door. Its old twin at +4.8 went
       // with the bathroom: that stretch of wall now holds the bathroom's
       // window, and a painting's "Look" zone in there would crowd the
       // bathroom's own tap targets (`world/tapSpacing.ts`).
-      pictures: [{ wall: 'west', along: -4.8, width: 1.5, height: 1.15, seed: 0x40c1 }],
+      pictures: [{ wall: 'west', along: -8.0, width: 1.5, height: 1.15, seed: 0x40c1 }],
     });
 
     // Over the hall, where all four rooms can see it. **Checked against
