@@ -49,8 +49,8 @@ export class RideGlide {
     this.swing.setFromUnitVectors(a.way, b.way);
     this.turn.slerpQuaternions(STILL, this.swing, k);
     this.way.copy(a.way).applyQuaternion(this.turn);
-    const reach = a.reach * (b.reach / a.reach) ** k;
-    const frame = a.frame * (b.frame / a.frame) ** k;
+    const reach = a.reach * Math.pow(b.reach / a.reach, k);
+    const frame = a.frame * Math.pow(b.frame / a.frame, k);
     glide.position.copy(this.focus).addScaledVector(this.way, reach);
     glide.up.lerpVectors(a.up, b.up, k);
     if (glide.up.lengthSq() < 1e-6) glide.up.copy(b.up);
