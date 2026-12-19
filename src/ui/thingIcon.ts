@@ -133,7 +133,13 @@ export function thingIcon(thing: IconThing | null, fallback: string, size: IconS
 /** As {@link thingIcon}, as an HTML string, for a caller that builds its markup as text. */
 export function thingIconHtml(thing: IconThing | null, fallback: string, size: IconSize = 'small'): string {
   const url = thing ? picture(thing, size) : null;
-  if (typeof url === 'string') return `<span class="thing-icon" aria-hidden="true"><img alt="" src="${url}"></span>`;
+  if (url === 'wait') {
+    // Text cannot fill itself in later: the emoji this time, and the body is
+    // fetched so the next time this is drawn it is the picture.
+    if (thing?.kind === 'item') thing.item.body?.load().catch(() => undefined);
+  } else if (url !== null) {
+    return `<span class="thing-icon" aria-hidden="true"><img alt="" src="${url}"></span>`;
+  }
   return `<span class="thing-icon thing-icon--emoji" aria-hidden="true">${escapeHtml(fallback)}</span>`;
 }
 
@@ -154,7 +160,7 @@ function fill(element: HTMLElement, thing: IconThing | null, fallback: string, s
     return;
   }
   element.replaceChildren();
-  if (typeof url === 'string') {
+  if (url !== null && url !== 'wait') {
     element.classList.remove('thing-icon--emoji');
     const image = document.createElement('img');
     image.alt = '';
