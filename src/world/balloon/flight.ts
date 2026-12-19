@@ -1,7 +1,7 @@
 import { CatmullRomCurve3, Vector3 } from 'three';
 import { clamp01, smoothstep } from '../../core/mathUtils';
 import { edgeRadiusAt, PARK_BOUNDARY } from '../boundary';
-import { liftFromGround, terrainHeight, upAt } from '../terrain';
+import { groundRadiusAt, liftFromGround } from '../terrain';
 
 /**
  * **The balloon's flight** — Jim, 19 Dec 2026: *"ride at a low altitude around
@@ -53,9 +53,11 @@ const LIFT_SPEED = 1.7;
 const LIFT_LEAST_SECONDS = 6;
 
 /**
- * **The highest thing near a point, as built**: world `y` of the top of the
- * tallest thing within `radius` of `(x, z)`, or `-Infinity` where there is
- * nothing but ground. The flight's one question about the park.
+ * **The highest thing near a point, as built**: the top of the tallest thing
+ * within `radius` of `(x, z)`, as its radius from the planet's centre
+ * (`planetRadiusAt`), or `-Infinity` where there is nothing but ground. The
+ * flight's one question about the park; compared only with another radius
+ * (`groundRadiusAt`), never with a world `y`.
  */
 export interface ObstacleTops {
   topNear(x: number, z: number, radius: number): number;
@@ -122,12 +124,9 @@ export class BalloonFlight {
     }
     // How high it must be at each sample: over the cruise height, and over
     // everything near enough to touch it with the clearance kept.
-    const up = new Vector3();
     const need = samples.map((sample) => {
-      const ground = terrainHeight(sample.x, sample.z);
       const top = obstacles.topNear(sample.x, sample.z, SWEEP_RADIUS);
-      upAt(sample.x, ground, sample.z, up);
-      const over = Number.isFinite(top) ? (top + CLEARANCE - ground) / Math.max(0.5, up.y) : 0;
+      const over = Number.isFinite(top) ? top - groundRadiusAt(sample.x, sample.z) + CLEARANCE : 0;
       return Math.max(CRUISE_HEIGHT, over);
     });
     // Held to the grade both ways: the least profile over every need that

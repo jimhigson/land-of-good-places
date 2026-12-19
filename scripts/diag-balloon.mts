@@ -35,7 +35,7 @@ import { BALLOON_BASKET_HALF_WIDTH, BALLOON_ENVELOPE_RADIUS, BALLOON_RIM_TOP, BA
 import { lastBalloonSearch } from '../src/world/balloon/placement.ts';
 import { CLEARANCE, SWEEP_RADIUS } from '../src/world/balloon/flight.ts';
 import { PARK_BOUNDARY } from '../src/world/boundary.ts';
-import { terrainHeight, upAt } from '../src/world/terrain.ts';
+import { planetRadiusAt, terrainHeight, upAt } from '../src/world/terrain.ts';
 import { PARK_SEED } from '../src/world/parkManifest.ts';
 
 const problems: string[] = [];
@@ -137,8 +137,8 @@ for (let t = 0; t <= flight.seconds; t += 0.5) {
   const at = flight.poseAt(t).at;
   for (const p of railPoints) {
     if (Math.hypot(p.x - at.x, p.z - at.z) > SWEEP_RADIUS) continue;
-    // flat-ok: two points within the sweep, 7.5 m apart at most — the planet's lean over that is centimetres
-    railGap = Math.min(railGap, at.y - p.y);
+    // Radius against radius from the planet's centre: a world-y difference across 7.5 m is metres of planet out here.
+    railGap = Math.min(railGap, planetRadiusAt(at.x, at.y, at.z) - planetRadiusAt(p.x, p.y, p.z));
   }
 }
 say(`  over the Skyride's rails: ${Number.isFinite(railGap) ? `the basket's bottom ${railGap.toFixed(1)} m over the nearest rail within ${SWEEP_RADIUS} m` : 'never within the sweep'}`);

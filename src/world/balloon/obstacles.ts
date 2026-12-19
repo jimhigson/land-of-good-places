@@ -2,7 +2,7 @@ import { Box3, InstancedMesh, Matrix4, Mesh, Vector3, type Object3D } from 'thre
 import { isOutlineMesh } from '../../art/style/materials';
 import type { Physics } from '../../physics/Physics';
 import type { BoundaryExtent } from '../boundary';
-import { liftFromGround, terrainHeight, upAt } from '../terrain';
+import { altitudeAt, liftFromGround, planetRadiusAt, terrainHeight, upAt } from '../terrain';
 import type { ObstacleTops } from './flight';
 
 /**
@@ -20,6 +20,12 @@ import type { ObstacleTops } from './flight';
  * - **What is solid.** A ray down the planet's up through the physics world,
  *   for the meshes too big for a box to mean anything (the castle's shell, the
  *   hotel tower, the slide's chute): their own triangles answer.
+ *
+ * **Every top is kept as its radius from the planet's centre**, never as a
+ * world `y`: the ground leans by up to a metre of `y` per metre out at the
+ * park's edge, so a `y` read a few metres away from where it is compared is
+ * mostly planet. A radius against the ground's own radius
+ * (`groundRadiusAt`) is the height a child would see.
  *
  * A mesh wider than {@link WIDEST_BOX} is left to the second reading (a path
  * ribbon's box is the whole park), and so is anything floating more than
@@ -48,7 +54,7 @@ export class DrawnTops implements ObstacleTops {
   private readonly minZ: number;
   private readonly columns: number;
   private readonly rows: number;
-  /** World `y` of the highest top in each cell; -Infinity where nothing stands. */
+  /** The highest top in each cell, as its radius from the planet's centre; -Infinity where nothing stands. */
   private readonly tops: Float32Array;
   private physics: Physics | null = null;
 
@@ -87,10 +93,11 @@ export class DrawnTops implements ObstacleTops {
     for (const root of roots) visit(root);
   }
 
-  /** A single point's height — a rail's top, with the car it carries. */
+  /** A single point's top, world `y` in its own column — a rail's, with the car it carries. */
   addPoint(x: number, z: number, topY: number): void {
     const i = this.cellOf(x, z);
-    if (i >= 0 && topY > this.tops[i]!) this.tops[i] = topY;
+    const top = planetRadiusAt(x, topY, z);
+    if (i >= 0 && top > this.tops[i]!) this.tops[i] = top;
   }
 
   /** Lets the solid reading in too ({@link topNear}'s rays). */
@@ -125,7 +132,7 @@ export class DrawnTops implements ObstacleTops {
     return top;
   }
 
-  /** World `y` of the top of whatever is solid straight down the planet's up at (x, z), or -Infinity. */
+  /** The radius from the planet's centre of the top of whatever is solid straight down the planet's up at (x, z), or -Infinity. */
   private solidTop(x: number, z: number): number {
     const physics = this.physics;
     if (!physics) return Number.NEGATIVE_INFINITY;
@@ -143,8 +150,7 @@ export class DrawnTops implements ObstacleTops {
       (collider) => physics.infoOf(collider)?.what !== 'ground' && physics.moverOf(collider) === undefined,
     );
     if (!hit) return Number.NEGATIVE_INFINITY;
-    // flat-ok: the world y of the hit itself, walked back down the ray's own (leant) direction
-    return _from.y - _up.y * hit.timeOfImpact;
+    return planetRadiusAt(_from.x - _up.x * hit.timeOfImpact, _from.y - _up.y * hit.timeOfImpact, _from.z - _up.z * hit.timeOfImpact);
   }
 
   private addBox(box: Box3): void {
@@ -152,8 +158,14 @@ export class DrawnTops implements ObstacleTops {
     if (box.max.x - box.min.x > WIDEST_BOX || box.max.z - box.min.z > WIDEST_BOX) return;
     const cx = (box.min.x + box.max.x) / 2;
     const cz = (box.min.z + box.max.z) / 2;
-    // flat-ok: a box's floor over the ground in its own column, only to drop the sky's things tens of metres up
-    if (box.min.y - terrainHeight(cx, cz) > FLOATING) return;
+    if (altitudeAt(cx, box.min.y, cz) > FLOATING) return;
+    // The top face's highest corner from the planet's centre: a box's outer
+    // corners stand further from it than its middle does.
+    let top = Number.NEGATIVE_INFINITY;
+    for (const x of [box.min.x, box.max.x]) {
+      // flat-ok: a leaning thing's world box tops it by up to its half-diagonal × sin(lean) — over-read, which is the safe side for what the balloon must clear
+      for (const z of [box.min.z, box.max.z]) top = Math.max(top, planetRadiusAt(x, box.max.y, z));
+    }
     const c0 = Math.max(0, Math.floor((box.min.x - this.minX) / CELL));
     const c1 = Math.min(this.columns - 1, Math.ceil((box.max.x - this.minX) / CELL));
     const r0 = Math.max(0, Math.floor((box.min.z - this.minZ) / CELL));
@@ -161,8 +173,7 @@ export class DrawnTops implements ObstacleTops {
     for (let row = r0; row <= r1; row += 1) {
       for (let column = c0; column <= c1; column += 1) {
         const i = row * this.columns + column;
-        // flat-ok: a leaning thing's world box tops it by up to its half-diagonal × sin(lean) — over-read, which is the safe side for what the balloon must clear
-        if (box.max.y > this.tops[i]!) this.tops[i] = box.max.y;
+        if (top > this.tops[i]!) this.tops[i] = top;
       }
     }
   }
