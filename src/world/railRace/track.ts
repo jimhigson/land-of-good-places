@@ -17,6 +17,7 @@ import {
   Vector3,
 } from 'three';
 import { PALETTE } from '../../core/palette';
+import { COARSE_TILE_SIZE_M, TiledInstances } from '../../core/tiledInstances';
 import { clamp01, lerp } from '../../core/mathUtils';
 import { hazardTapeTexture } from '../../core/textures';
 import { addOutline, decal, solid, toonMaterial } from '../../art/style/materials';
@@ -536,15 +537,20 @@ export function buildRailRaceTrack(
 
   sleepers.count = sleeperIndex;
   sleepers.instanceMatrix.needsUpdate = true;
-  // Named so `test/procgen/invariants.ts` can measure the real instance buffer.
+  // Named so `test/procgen/invariants.ts` and `check:tie-frame` can measure
+  // the real instances: `TiledInstances.of` on the group `railRace:sleepers:tiles`.
   sleepers.name = 'railRace:sleepers';
   // Not casters, and that is a judgement rather than a saving — the same one
   // `coaster/Coaster.ts` writes down for its ties. At this spacing a sleeper's
   // shadow is a fine stripey comb that `VSMShadowMap`'s soft edges turn to mush,
   // and the eight rail tubes above already cast the shadow that tells a child
   // how high the ring is. 4800 extra casters would be drawn twice each.
-  sleepers.frustumCulled = false;
-  group.add(sleepers);
+  //
+  // **A tile of the park at a time** (`core/tiledInstances.ts`). It was one
+  // instanced mesh round the whole ring, never culled: on the slide 1,806 of
+  // the walk-past ring's 2,488 drawn off the screen, 21,672 triangles a frame
+  // (`check:cull-audit`, #946).
+  group.add(TiledInstances.fromInstancedMesh(sleepers, { tileSize: COARSE_TILE_SIZE_M }).group);
 
   // --- the black stretches ---------------------------------------------------
   //

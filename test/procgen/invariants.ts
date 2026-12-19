@@ -109,6 +109,7 @@ import { frameFor } from '../../src/world/train/bridgeSpine.ts';
 import { STATION_PART } from '../../src/world/train/station.ts';
 import { ASK, PEOPLE_GROUPS, type SolidInfo } from '../../src/physics/Physics.ts';
 import { CharacterBody } from '../../src/physics/CharacterBody.ts';
+import { TiledInstances } from '../../src/core/tiledInstances.ts';
 import type { StandingCarCase } from './standingCars.ts';
 import type { Collider } from '@dimforge/rapier3d-compat';
 // A constant, no imports: safe to import statically.
@@ -12106,8 +12107,8 @@ const supportsMeetWhatTheyCarry: Invariant = (facts) => {
     // Same fault class, same blind spot: `railRaceSleepersBridgeBothRails`
     // measures the reach *across* to both rails and does it in plan, so a whole
     // ring of sleepers hovering a metre under the track would pass it.
-    const sleepers = ring.group.getObjectByName('railRace:sleepers');
-    if (sleepers instanceof InstancedMesh && sleepers.count > 0) {
+    const sleepers = TiledInstances.of(ring.group.getObjectByName('railRace:sleepers:tiles'));
+    if (sleepers && sleepers.count > 0) {
       let worstGap = -Infinity;
       let worstAt = new Vector3();
       // Every 17th, coprime with the per-lane block so the sample walks all four.
@@ -12665,8 +12666,8 @@ const railRaceSleepersBridgeBothRails: Invariant = (facts) => {
   const complaints: string[] = [];
 
   for (const ring of builtRings(facts)) {
-    const sleepers = ring.group.getObjectByName('railRace:sleepers');
-    if (!(sleepers instanceof InstancedMesh)) {
+    const sleepers = TiledInstances.of(ring.group.getObjectByName('railRace:sleepers:tiles'));
+    if (!sleepers) {
       complaints.push(`the ${ring.label} ring has no sleepers in the built scene to measure`);
       continue;
     }

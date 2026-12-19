@@ -1,6 +1,8 @@
 import {
   BoxGeometry,
+  BufferAttribute,
   BufferGeometry,
+  Color,
   CylinderGeometry,
   Group,
   IcosahedronGeometry,
@@ -23,6 +25,7 @@ const COARSE = { tileSize: COARSE_TILE_SIZE_M } as const;
 import { Rng, TAU } from '../core/mathUtils';
 import { pinkStoneTexture, woodTexture } from '../core/textures';
 import { toonMaterial } from '../art/style/materials';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { SKULL_RADIUS } from '../art/models/kid';
 import { TRAIN_PLAN } from './train/plan';
 import { isInBridgeFootprint } from './train/bridgeKeepout';
@@ -747,7 +750,7 @@ function bushHeart(physics: Physics, blobs: readonly { readonly mesh: InstancedM
   }
   if (points.length < 12) return null;
   const desc = physics.R.ColliderDesc.convexHull(new Float32Array(points));
-  return desc ? physics.addStatic(desc, 'bush') : null;
+  return desc ? physics.addStatic(desc, 'bush', { drawn: blobs.map(({ mesh, row }) => ({ object: mesh, instance: row })) }) : null;
 }
 
 /**
@@ -901,13 +904,39 @@ function buildTreeline(): Group {
   const trunkGeometry = new CylinderGeometry(0.2, 0.32, 1, 6);
   const canopyGeometry = facetted(new IcosahedronGeometry(1, 1));
 
+  // **One mesh a tree, trunk and canopy together**, each part placed as
+  // `makeInstanced` places it and coloured in its vertices, all under one
+  // white toon material: the park's static batcher (`world/parkStatics.ts`'s
+  // scenery area) then draws the band a tile at a time, one draw a tile. It
+  // was an instanced mesh of trunks and another of canopies, each tiled, so
+  // two draws a tile — and the Rail Race, looking across the park, drew six
+  // of them with not one tree on its screen (`check:cull-audit`, #946). The
+  // tree stands where its trunk was stood, its canopy carried into the
+  // trunk's frame, so it is still a thing stood on the planet at its own
+  // origin, as each instance was.
+  //
   // No shadows out here: the treeline sits far outside the sun's shadow frustum
   // and adding it would only cost fill rate.
-  group.add(
-    // Tiled for frustum culling (perf step 10, `core/tiledInstances.ts`): the band rings the whole park.
-    TiledInstances.fromInstancedMesh(makeInstanced('treeline-trunks', trunkGeometry, foliageMaterial(0.95), trunks, false), COARSE).group,
-    TiledInstances.fromInstancedMesh(makeInstanced('treeline-canopies', canopyGeometry, foliageMaterial(0.9), canopies, false), COARSE).group,
-  );
+  const material = toonMaterial(0xffffff, { vertexColors: true });
+  const trunkPart = bareGeometry(trunkGeometry);
+  const canopyPart = bareGeometry(canopyGeometry);
+  const toTrunk = new Matrix4();
+  for (let i = 0; i < trunks.length; i += 1) {
+    const trunk = trunks[i]!;
+    const mesh = new Mesh(undefined, material);
+    placeOnSphere(trunk.position, trunk.rotationY, mesh.position, mesh.quaternion);
+    toTrunk.compose(mesh.position, mesh.quaternion, UNIT_SCALE).invert();
+    // A geometry group a part (one material, so still one draw): what reads
+    // the built park part by part — `parkFacts.ts`'s sweep of what is planted
+    // by the bus's road — finds the trunk and the canopy each.
+    const tree = mergeGeometries([placedPart(trunkPart, trunk, toTrunk), placedPart(canopyPart, canopies[i]!, toTrunk)], true);
+    if (!tree) throw new Error('Scenery: a treeline tree\'s trunk and canopy would not merge');
+    mesh.geometry = tree;
+    mesh.name = 'treeline-tree';
+    mesh.castShadow = false;
+    mesh.receiveShadow = false;
+    group.add(mesh);
+  }
 
   return group;
 }
@@ -920,6 +949,34 @@ function buildTreeline(): Group {
  * `computeVertexNormals()` gives exactly the face normals we want — and it works
  * for every material, not just the ones that happen to expose the flag.
  */
+/** `geometry` unindexed, with its positions and normals only: one vertex layout for every part merged into one tree. */
+function bareGeometry(geometry: BufferGeometry): BufferGeometry {
+  const flat = geometry.index ? geometry.toNonIndexed() : geometry;
+  const bare = new BufferGeometry();
+  bare.setAttribute('position', flat.getAttribute('position'));
+  bare.setAttribute('normal', flat.getAttribute('normal'));
+  return bare;
+}
+
+const _partMatrix = new Matrix4();
+const _partPosition = new Vector3();
+const _partQuaternion = new Quaternion();
+const _partColour = new Color();
+
+const UNIT_SCALE = new Vector3(1, 1, 1);
+
+/** A copy of `part` placed and coloured as {@link makeInstanced} places and colours `item`, carried by `toFrame` from the world into its mesh's frame. */
+function placedPart(part: BufferGeometry, item: InstanceItem, toFrame: Matrix4): BufferGeometry {
+  placeOnSphere(item.position, item.rotationY, _partPosition, _partQuaternion);
+  const placed = part.clone().applyMatrix4(_partMatrix.compose(_partPosition, _partQuaternion, item.scale).premultiply(toFrame));
+  _partColour.setHex(item.colour).multiplyScalar(item.shade);
+  const count = placed.getAttribute('position').count;
+  const colours = new Float32Array(count * 3);
+  for (let i = 0; i < count; i += 1) colours.set([_partColour.r, _partColour.g, _partColour.b], i * 3);
+  placed.setAttribute('color', new BufferAttribute(colours, 3));
+  return placed;
+}
+
 function facetted<T extends BufferGeometry>(geometry: T): T {
   geometry.computeVertexNormals();
   return geometry;
@@ -1198,8 +1255,12 @@ function buildWoodenWalls(physics: Physics, built: PlacedWallRun[], runs: readon
     group.add(cap);
     // The post and the ball on it, as drawn: taller than the boards either
     // side by a third of a metre and a cap, so a child walking along a wall's
-    // top meets the post (or steps up onto its cap).
-    physics.solid([post, cap], 'hull', 'wooden wall post');
+    // top meets the post (or steps up onto its cap). Each a hull of its own:
+    // one hull round both flared from the post's foot out to the ball's
+    // widest, 0.16 m clear of the drawn post at her hip (`check:collider-fit`,
+    // #946), as a lamp's parts are each their own.
+    physics.solid(post, 'hull', 'wooden wall post');
+    physics.solid(cap, 'hull', 'wooden wall post');
   }
 
   return group;
