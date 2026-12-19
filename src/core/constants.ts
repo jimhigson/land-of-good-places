@@ -1498,6 +1498,15 @@ export const SPRINT_LOCAL_GRADE_CEILING = BUILDING_STEP_UP / PLAYER_LONGEST_STEP
 export const COPLANAR_SEAM_BAND = 1e-2;
 
 /**
+ * **How nearly parallel two faces must be to share a plane: half a degree**, in
+ * radians — `check:coplanar`'s angle (`scripts/coplanar-sweep.mts`, where its
+ * reasoning lives). One owner, for the same reason as {@link COPLANAR_SEAM_BAND}:
+ * the treeline refuses a tree whose face would share another's plane
+ * (`world/Scenery.ts`'s `buildTreeline`).
+ */
+export const COPLANAR_SEAM_ANGLE = (0.5 * Math.PI) / 180;
+
+/**
  * **A park plants more than this many trees a child can climb.** One owner,
  * asked twice: by the tree builder, which keeps planting climbable trees until
  * the park has more than this (`procgen/world/sceneryBuilders.ts`'s floor

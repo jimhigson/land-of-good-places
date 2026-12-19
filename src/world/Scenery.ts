@@ -1,4 +1,5 @@
 import {
+  Box3,
   BoxGeometry,
   BufferAttribute,
   BufferGeometry,
@@ -18,6 +19,7 @@ import { edgeRadiusAt, PARK_BOUNDARY, TERRAIN_APRON } from './boundary';
 /** Where the screening woodland starts, beyond the edge. Was 71.5 against a 60 m wall. */
 const TREELINE_OUTSET_INNER = 11.5;
 import { PALETTE } from '../core/palette';
+import { COPLANAR_SEAM_ANGLE, COPLANAR_SEAM_BAND } from '../core/constants';
 import { COARSE_TILE_SIZE_M, TiledInstances } from '../core/tiledInstances';
 
 /** Cheap scatter gets the coarse tile: see {@link COARSE_TILE_SIZE_M} for the measurement. */
@@ -768,14 +770,6 @@ function bushHeart(physics: Physics, blobs: readonly { readonly mesh: InstancedM
  * and a treeline that thins out is a treeline you can see the edge of the world
  * through, which is the one thing it exists to prevent.
  */
-/** A treeline trunk's radius at its top and at its foot, before {@link TREELINE_TRUNK_GIRTH}. */
-const TREELINE_TRUNK_TOP_RADIUS = 0.2;
-const TREELINE_TRUNK_FOOT_RADIUS = 0.32;
-/** How much wider than its geometry a treeline trunk is drawn. */
-const TREELINE_TRUNK_GIRTH = 1.1;
-/** A treeline trunk's drawn radius at its foot: two closer than twice this grow through each other. */
-const TREELINE_TRUNK_FOOT = TREELINE_TRUNK_FOOT_RADIUS * TREELINE_TRUNK_GIRTH;
-
 function buildTreeline(): Group {
   const group = new Group();
   group.name = 'treeline';
@@ -783,6 +777,10 @@ function buildTreeline(): Group {
   const rng = new Rng(0x7e3711);
   const trunks: InstanceItem[] = [];
   const canopies: InstanceItem[] = [];
+  const trunkPart = bareGeometry(new CylinderGeometry(0.2, 0.32, 1, 6));
+  const canopyPart = bareGeometry(facetted(new IcosahedronGeometry(1, 1)));
+  /** Every planted tree's faces, as drawn, for the next to be held against. */
+  const plantedFaces: TreeFaces[] = [];
 
   // The band is a distance *beyond the park's edge*, not a pair of radii. It
   // has to sit the same way relative to the cut on every bearing, or it screens
@@ -895,7 +893,7 @@ function buildTreeline(): Group {
 
     const trunk: InstanceItem = {
       position: new Vector3(x, ground + height / 2, z),
-      scale: new Vector3(TREELINE_TRUNK_GIRTH, height, TREELINE_TRUNK_GIRTH),
+      scale: new Vector3(1.1, height, 1.1),
       rotationY: rng.range(0, TAU),
       colour: PALETTE.barkDark,
       shade: rng.range(0.8, 1),
@@ -908,23 +906,26 @@ function buildTreeline(): Group {
       shade: rng.range(0.82, 1.02),
     };
 
-    // **No tree grows through another.** Scattered at random, two trees can
-    // land with their trunks inside each other: on seed 15 two stood 0.29 m
-    // apart, their trunks interpenetrating and two of their canopies' facets
-    // in one plane 3.8 mm apart, a depth fight (`check:coplanar`, #946). It
-    // was there while the band was instanced too, just unmeasured: the sweep
-    // never holds an instanced mesh's instances against each other. So a
-    // trunk whose foot would overlap one already planted is refused. The
-    // test comes after every draw this tree takes, so a refusal does not
-    // shift the stream, and every other tree stands exactly where it did.
-    if (trunks.some((planted) => Math.hypot(planted.position.x - x, planted.position.z - z) < 2 * TREELINE_TRUNK_FOOT)) continue;
+    // **No face of this tree in another tree's plane.** Scattered at random,
+    // two canopies that overlap can land with a facet each in one plane: on
+    // seed 15 two 3.8 mm apart, on seed 14 two 4.4 mm apart, a seam that
+    // shimmers as the camera moves (`check:coplanar`, #946). It was there
+    // while the band was instanced too, only unmeasured — the sweep never
+    // holds one instanced mesh's instances against each other. So a tree is
+    // refused if any face of it, as drawn, would share a plane with a planted
+    // tree's: the sweep's own question (`treeFacesSharePlane`). The test comes
+    // after every draw this tree takes, so a refusal does not shift the
+    // stream, and every other tree stands exactly where it did.
+    const faces = treeFaces([
+      [trunkPart, trunk],
+      [canopyPart, canopy],
+    ]);
+    if (plantedFaces.some((planted) => treeFacesSharePlane(faces, planted))) continue;
 
+    plantedFaces.push(faces);
     trunks.push(trunk);
     canopies.push(canopy);
   }
-
-  const trunkGeometry = new CylinderGeometry(TREELINE_TRUNK_TOP_RADIUS, TREELINE_TRUNK_FOOT_RADIUS, 1, 6);
-  const canopyGeometry = facetted(new IcosahedronGeometry(1, 1));
 
   // **One mesh a tree, trunk and canopy together**, each part placed as
   // `makeInstanced` places it and coloured in its vertices, all under one
@@ -940,8 +941,6 @@ function buildTreeline(): Group {
   // No shadows out here: the treeline sits far outside the sun's shadow frustum
   // and adding it would only cost fill rate.
   const material = toonMaterial(0xffffff, { vertexColors: true });
-  const trunkPart = bareGeometry(trunkGeometry);
-  const canopyPart = bareGeometry(canopyGeometry);
   const toTrunk = new Matrix4();
   for (let i = 0; i < trunks.length; i += 1) {
     const trunk = trunks[i]!;
@@ -963,14 +962,6 @@ function buildTreeline(): Group {
   return group;
 }
 
-/**
- * Recomputes flat, per-face normals so a blob reads as hand-carved.
- *
- * `MeshToonMaterial` has no `flatShading` flag, so the facets have to come from
- * the geometry. These are non-indexed polyhedra, which means
- * `computeVertexNormals()` gives exactly the face normals we want — and it works
- * for every material, not just the ones that happen to expose the flag.
- */
 /** `geometry` unindexed, with its positions and normals only: one vertex layout for every part merged into one tree. */
 function bareGeometry(geometry: BufferGeometry): BufferGeometry {
   const flat = geometry.index ? geometry.toNonIndexed() : geometry;
@@ -987,10 +978,15 @@ const _partColour = new Color();
 
 const UNIT_SCALE = new Vector3(1, 1, 1);
 
+/** Where {@link makeInstanced} draws `item`: its part's own frame into the world. */
+function placementOf(item: InstanceItem, target: Matrix4): Matrix4 {
+  placeOnSphere(item.position, item.rotationY, _partPosition, _partQuaternion);
+  return target.compose(_partPosition, _partQuaternion, item.scale);
+}
+
 /** A copy of `part` placed and coloured as {@link makeInstanced} places and colours `item`, carried by `toFrame` from the world into its mesh's frame. */
 function placedPart(part: BufferGeometry, item: InstanceItem, toFrame: Matrix4): BufferGeometry {
-  placeOnSphere(item.position, item.rotationY, _partPosition, _partQuaternion);
-  const placed = part.clone().applyMatrix4(_partMatrix.compose(_partPosition, _partQuaternion, item.scale).premultiply(toFrame));
+  const placed = part.clone().applyMatrix4(placementOf(item, _partMatrix).premultiply(toFrame));
   _partColour.setHex(item.colour).multiplyScalar(item.shade);
   const count = placed.getAttribute('position').count;
   const colours = new Float32Array(count * 3);
@@ -999,6 +995,107 @@ function placedPart(part: BufferGeometry, item: InstanceItem, toFrame: Matrix4):
   return placed;
 }
 
+/** A tree's faces in the world, as drawn ({@link FACE} numbers each), and the box round them. */
+interface TreeFaces {
+  readonly faces: Float64Array;
+  readonly box: Box3;
+}
+
+/** Per face: its unit normal, its three corners, its middle, and its reach from that middle. */
+const FACE = 16;
+
+/** Every face of a tree's parts, each placed as {@link placedPart} draws it. Parts are unindexed ({@link bareGeometry}). */
+function treeFaces(parts: readonly (readonly [BufferGeometry, InstanceItem])[]): TreeFaces {
+  let total = 0;
+  for (const [part] of parts) total += part.getAttribute('position').count / 3;
+  const faces = new Float64Array(total * FACE);
+  const box = new Box3();
+  const corners = [new Vector3(), new Vector3(), new Vector3()] as const;
+  const [a, b, c] = corners;
+  const normal = new Vector3();
+  const middle = new Vector3();
+  let count = 0;
+  for (const [part, item] of parts) {
+    const position = part.getAttribute('position');
+    placementOf(item, _partMatrix);
+    for (let k = 0; k + 2 < position.count; k += 3) {
+      a.fromBufferAttribute(position, k).applyMatrix4(_partMatrix);
+      b.fromBufferAttribute(position, k + 1).applyMatrix4(_partMatrix);
+      c.fromBufferAttribute(position, k + 2).applyMatrix4(_partMatrix);
+      normal.subVectors(b, a).cross(middle.subVectors(c, a));
+      if (normal.lengthSq() === 0) continue;
+      normal.normalize();
+      middle.copy(a).add(b).add(c).divideScalar(3);
+      const at = count * FACE;
+      faces[at] = normal.x;
+      faces[at + 1] = normal.y;
+      faces[at + 2] = normal.z;
+      for (let corner = 0; corner < 3; corner += 1) {
+        const p = corners[corner]!;
+        faces[at + 3 + corner * 3] = p.x;
+        faces[at + 4 + corner * 3] = p.y;
+        faces[at + 5 + corner * 3] = p.z;
+        box.expandByPoint(p);
+      }
+      faces[at + 12] = middle.x;
+      faces[at + 13] = middle.y;
+      faces[at + 14] = middle.z;
+      faces[at + 15] = Math.max(a.distanceTo(middle), b.distanceTo(middle), c.distanceTo(middle));
+      count += 1;
+    }
+  }
+  return { faces: faces.subarray(0, count * FACE), box };
+}
+
+const _reach = new Box3();
+const COS_SEAM_ANGLE = Math.cos(COPLANAR_SEAM_ANGLE);
+
+/**
+ * Would a face of one tree share a plane with a face of the other —
+ * `check:coplanar`'s question (`scripts/coplanar-sweep.mts`): facing the same
+ * way within {@link COPLANAR_SEAM_ANGLE}, every corner of each within
+ * {@link COPLANAR_SEAM_BAND} of the other's plane. Where the sweep then asks
+ * how much the two overlap, this asks only whether they could — their middles
+ * closer than their reaches — so it refuses a little more than the sweep
+ * would report, never less.
+ */
+function treeFacesSharePlane(one: TreeFaces, other: TreeFaces): boolean {
+  if (!_reach.copy(other.box).expandByScalar(COPLANAR_SEAM_BAND).intersectsBox(one.box)) return false;
+  const p = one.faces;
+  const q = other.faces;
+  for (let i = 0; i < p.length; i += FACE) {
+    const nx = p[i]!;
+    const ny = p[i + 1]!;
+    const nz = p[i + 2]!;
+    for (let j = 0; j < q.length; j += FACE) {
+      const mx = q[j]!;
+      const my = q[j + 1]!;
+      const mz = q[j + 2]!;
+      if (nx * mx + ny * my + nz * mz < COS_SEAM_ANGLE) continue;
+      const apart = Math.hypot(p[i + 12]! - q[j + 12]!, p[i + 13]! - q[j + 13]!, p[i + 14]! - q[j + 14]!);
+      if (apart >= p[i + 15]! + q[j + 15]!) continue;
+      let separation = 0;
+      for (let corner = 3; corner < 12; corner += 3) {
+        separation = Math.max(
+          separation,
+          Math.abs((q[j + corner]! - p[i + 3]!) * nx + (q[j + corner + 1]! - p[i + 4]!) * ny + (q[j + corner + 2]! - p[i + 5]!) * nz),
+          Math.abs((p[i + corner]! - q[j + 3]!) * mx + (p[i + corner + 1]! - q[j + 4]!) * my + (p[i + corner + 2]! - q[j + 5]!) * mz),
+        );
+      }
+      if (separation <= COPLANAR_SEAM_BAND) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Recomputes flat, per-face normals so a blob reads as hand-carved.
+ *
+ * `MeshToonMaterial` has no `flatShading` flag, so the facets have to come from
+ * the geometry. These are non-indexed polyhedra, which means
+ * `computeVertexNormals()` gives exactly the face normals we want — and it works
+ * for every material, not just the ones that happen to expose the flag.
+ */
 function facetted<T extends BufferGeometry>(geometry: T): T {
   geometry.computeVertexNormals();
   return geometry;
