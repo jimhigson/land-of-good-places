@@ -32,6 +32,8 @@ import {
   worldZ,
 } from './layout';
 import { SHOP_STAND_Z } from './shops/Shops';
+import { itemsForShop } from './shops/catalogue';
+import type { IconThing } from '../../ui/thingIcon';
 import { BUILDING_HALF_Z } from '../../core/constants';
 import { CASTLE_FLOORS, CASTLE_HALL, CASTLE_ROOF, floorX, floorZ } from './floors';
 
@@ -242,6 +244,9 @@ export function buildingInteractZones(state: BuildingZoneState): InteractZone[] 
         () => state.openShop(unit.id),
         '🛍️',
         unit.sells,
+        // The chip shows what the shop sells, as itself: the Ice Cream
+        // counter's chip is our ice cream (`ui/thingIcon.ts`).
+        () => firstOnSale(unit.id),
       ),
     );
   }
@@ -320,4 +325,10 @@ export function buildingInteractZones(state: BuildingZoneState): InteractZone[] 
   );
 
   return zones;
+}
+
+/** The first thing a shop sells, as a chip's picture — `null` for a shop with nothing. */
+function firstOnSale(shopId: Parameters<typeof itemsForShop>[0]): IconThing | null {
+  const item = itemsForShop(shopId)[0];
+  return item ? { kind: 'item', item } : null;
 }

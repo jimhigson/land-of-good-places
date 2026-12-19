@@ -3195,7 +3195,8 @@ body:has(.parkmap[data-open='true']) #app {
   animation: action-chip-pop 200ms ease-out;
 }
 
-.action-chip .emoji {
+.action-chip .emoji,
+.action-chip .thing-icon {
   font-size: var(--lgp-text-md);
   line-height: 1;
 }

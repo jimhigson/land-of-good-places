@@ -218,6 +218,11 @@ export class ReptileStall {
         () => this.ctx.openShop(REPTILE_STALL_SHOP),
         '🛍️',
         'Snake toys',
+        // What it sells, as itself (`ui/thingIcon.ts`).
+        () => {
+          const item = itemsForShop(REPTILE_STALL_SHOP)[0];
+          return item ? { kind: 'item', item } : null;
+        },
       ),
       pressZone(
         {

@@ -190,17 +190,22 @@ function picture(thing: IconThing, size: IconSize): string | null | 'wait' {
 }
 
 function cacheKey(thing: IconThing, size: IconSize): string {
+  return `${thingKey(thing)}@${size}`;
+}
+
+/** A stable name for `thing` — two things with the same key draw the same picture. */
+export function thingKey(thing: IconThing): string {
   switch (thing.kind) {
     case 'item':
-      return `item:${thing.item.id}@${size}`;
+      return `item:${thing.item.id}`;
     case 'flower':
-      return `flower:${thing.colour}@${size}`;
+      return `flower:${thing.colour}`;
     case 'book':
-      return `book:${thing.book.id}@${size}`;
+      return `book:${thing.book.id}`;
     case 'card':
-      return `card:${thing.id}@${size}`;
+      return `card:${thing.id}`;
     case 'facePaint':
-      return `facePaint:${thing.design}@${size}`;
+      return `facePaint:${thing.design}`;
   }
 }
 

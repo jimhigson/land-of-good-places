@@ -5,6 +5,7 @@ import type { FrameContext, GameSystem } from '../core/types';
 import type { Selection } from '../world/Selection';
 import { PRIMARY_ACTION, type InteractZone, type ZoneAction } from '../world/interact';
 import type { LabelIdentity, LabelView, ManagedLabel, ScreenRect } from './LabelManager';
+import { thingIconHtml, thingKey } from './thingIcon';
 
 /**
  * The action chips — GAME_DESIGN.md's SELECTION RULE, step 2: *"once selected,
@@ -207,7 +208,7 @@ export class ActionChips implements GameSystem, ManagedLabel {
     // The key hint is part of the signature: it appears the moment she is close
     // enough for the key to actually do something (see `keyFor`).
     const signature = actions
-      .map((action, index) => `${action.id} ${action.glyph ?? ''}${action.label} ${this.keyFor(action, index)}`)
+      .map((action, index) => `${action.id} ${action.thing ? thingKey(action.thing) : ''}${action.glyph ?? ''}${action.label} ${this.keyFor(action, index)}`)
       .join('');
     if (signature === this.signature) return;
     this.signature = signature;
@@ -237,7 +238,12 @@ export class ActionChips implements GameSystem, ManagedLabel {
       const key = this.keyFor(action, index);
       button.setAttribute('aria-label', action.label);
       button.innerHTML =
-        (action.glyph ? `<span class="emoji">${escapeHtml(action.glyph)}</span>` : '') +
+        // A thing with a model is drawn as itself (`thingIcon.ts`); otherwise the emoji.
+        (action.thing
+          ? thingIconHtml(action.thing, action.glyph ?? '')
+          : action.glyph
+            ? `<span class="emoji">${escapeHtml(action.glyph)}</span>`
+            : '') +
         `<span>${escapeHtml(action.label)}</span>` +
         (key ? `<kbd>${key}</kbd>` : '');
     });
