@@ -1344,10 +1344,11 @@ export class ParkMap {
    */
   private modelPicture(feature: MapFeature): ModelIcon | null {
     return this.modelPictures.get(feature.id, () => {
-      const model = mapModelOf(this.deps.world, feature);
-      if (!model) return null;
       const started = performance.now();
+      let model: ReturnType<typeof mapModelOf> = null;
       try {
+        model = mapModelOf(this.deps.world, feature);
+        if (!model) return null;
         const top = BatchedSources.topOf(model.root);
         let batched = this.batchedByTop.get(top);
         if (!batched) {
@@ -1359,7 +1360,7 @@ export class ParkMap {
         console.error(`Land of Good Places: the map could not draw ${feature.id} from its model`, error);
         return null;
       } finally {
-        model.dispose();
+        model?.dispose();
         this.pictureMs += performance.now() - started;
       }
     });
