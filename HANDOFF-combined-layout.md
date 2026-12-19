@@ -147,3 +147,12 @@ all 16 parks re-solved once, CI green. Do not merge it; the Overseer does.
 - Merge the newest heads of sky-cruiser-station (Skyride rename, /skyride link)
   and multilevel-paths (exits fix) before reporting green.
 - Draft PR once parks are in, CI, fix reds.
+- Pass 9: all 11 accepted parks VALIDATED unchanged under first-step (0 1 3 4 6 7
+  8 9 10 12 14). Seed 5 capped again (r0-r6, seven different refusals: bridge
+  masonry, paving under the arcade canopy x2, slide climbs, race camera, build
+  budget, coplanar). Restarts are deterministic and every pass starts at r0, so
+  re-running repeats r0-r6. Plan: after the pass, search r7+ only with
+  scratchpad `combined/block.mts <worktree> 5 7 60 2` (the repo's own
+  `acceptParkInRange`), then set seed 5's manifest `restart` to the accepted N
+  and install it the official way: `LGP_SEEDS=5 build:parks -- --recorded-only`.
+  Same for any other seed that caps (start at its first unrun restart).
