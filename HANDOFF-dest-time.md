@@ -48,3 +48,24 @@ Ticket (Jim, 19 Dec 2026): "the current destination should be highlighted" and
 - PR #967 open. TODO: headless boot (dev server :5872, window.game is DEV-only)
   with scratchpad dest-boot.mjs -> beacon + blur/⏩ screenshots + warp samples;
   attach to PR; kill dev server by PID (scratchpad dest-dev.pid + listener).
+
+## CI on #967 (19-20 Dec)
+
+- Run 1 (c3c1c4f): red shards 6 (check:nav-frame "back in the park ... came
+  off the shelf (0)") and 12 (check:map-indoors castle great hall "landed
+  0.245 m from the door spot"). Run 2 (685fc5c): both green; shard 15 red on
+  check:camera-framing shake (pre-existing: same foul on feat/combined-layout
+  and fix/main-green-946 today; untouched code path at warp 1).
+- map-indoors root cause: the park crowd is NOT simulated while she is
+  indoors. Bodhi, caught mid-run 1.1 m from the castle door spot as she went
+  into the hall, stays there; the put-down rule (people count) sets her 0.25 m
+  aside. Correct game behaviour; the warp only moved the crowd's timeline.
+  Fix in the check: `putDownAtDoor` asks the rule itself (dev-server modules)
+  just before the pick; landing held to that, door spot held to the rule with
+  people off. A crowd wait cannot work (crowd frozen indoors).
+- nav-frame: could not reproduce locally (budgets 50, 2, 0.7, 0.4 ms: always
+  unshelved once, in the 6 m tap's first frame). Passed on run 2.
+- Fixed in TimeWarp: dt=0 held frames no longer teach the typical frame
+  (685fc5c); WARP_STEADY_MAX caps the fast-forwarded share of a frame so a
+  12 fps device's worst frame is 0.38 s, not 0.675 s (af8ac83).
+- Debug copies scripts/zz-dbg-*.mts are untracked scratch: never commit.
