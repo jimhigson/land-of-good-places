@@ -6,6 +6,7 @@ import { PickBoxes } from './pickBox';
 import {
   PRIMARY_ACTION,
   reachDistance,
+  storeyRise,
   standRadiusOf,
   standYOf,
   ZONE_HEIGHT_TOLERANCE,
@@ -486,7 +487,7 @@ export class Selection implements GameSystem {
 
   private withinReach(zone: InteractZone): boolean {
     const { position } = this.player;
-    if (Math.abs(position.y - zone.y) > ZONE_HEIGHT_TOLERANCE) return false;
+    if (storeyRise(position, zone) > ZONE_HEIGHT_TOLERANCE) return false;
     return reachDistance(zone, position.x, position.z) <= standRadiusOf(zone);
   }
 
@@ -541,7 +542,7 @@ export class Selection implements GameSystem {
 
     for (const zone of zones) {
       if (!this.selectable(zone)) continue;
-      if (Math.abs(position.y - zone.y) > ZONE_HEIGHT_TOLERANCE) continue;
+      if (storeyRise(position, zone) > ZONE_HEIGHT_TOLERANCE) continue;
       const distance = reachDistance(zone, position.x, position.z);
       if (distance > standRadiusOf(zone)) continue;
 

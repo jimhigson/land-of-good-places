@@ -1,5 +1,6 @@
 import type { HighlightTarget } from './highlight';
 import type { IconThing } from '../ui/thingIcon';
+import { groundDistance, heightAlongUp } from './up';
 
 /**
  * The tap-target registry, and the SELECTION RULE's vocabulary.
@@ -169,7 +170,7 @@ export function standYOf(zone: InteractZone): number {
 }
 
 export function reachDistance(zone: InteractZone, x: number, z: number): number {
-  return Math.hypot(x - (zone.reachX ?? zone.standX), z - (zone.reachZ ?? zone.standZ));
+  return groundDistance(x, z, zone.reachX ?? zone.standX, zone.reachZ ?? zone.standZ);
 }
 
 /**
@@ -272,6 +273,20 @@ export function zoneVerb(zone: InteractZone): string {
 export const ZONE_HEIGHT_TOLERANCE = 2.2;
 
 /**
+ * **How much higher one point stands than another, as a storey is judged** —
+ * along up (`heightAlongUp`), the one measure the pick, the reach and the
+ * tap-spacing rules all ask. A difference of world `y` read the ground's own
+ * lean as a storey: 0.4 m a metre at the walkable boundary, so a zone a few
+ * metres down the slope from where she stood was "a floor below" her.
+ */
+export function storeyRise(
+  a: { readonly x: number; readonly y: number; readonly z: number },
+  b: { readonly x: number; readonly y: number; readonly z: number },
+): number {
+  return Math.abs(heightAlongUp(a.x, a.y, a.z) - heightAlongUp(b.x, b.y, b.z));
+}
+
+/**
  * The zone whose centre is nearest the tapped point, or `null` if the tap landed
  * on plain ground.
  *
@@ -286,11 +301,10 @@ export function pickInteractZone(
 ): InteractZone | null {
   let best: InteractZone | null = null;
   let bestDistance = Infinity;
+  const tapped = { x, y, z };
   for (const zone of zones) {
-    if (Math.abs(y - zone.y) > ZONE_HEIGHT_TOLERANCE) continue;
-    const dx = x - zone.x;
-    const dz = z - zone.z;
-    const distance = Math.hypot(dx, dz);
+    if (storeyRise(tapped, zone) > ZONE_HEIGHT_TOLERANCE) continue;
+    const distance = groundDistance(x, z, zone.x, zone.z);
     if (distance > zone.pickRadius || distance >= bestDistance) continue;
     best = zone;
     bestDistance = distance;

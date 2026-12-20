@@ -115,11 +115,13 @@ import type { Collider } from '@dimforge/rapier3d-compat';
 // A constant, no imports: safe to import statically.
 import { KID_HEIGHT } from '../../src/art/models/kidHeight.ts';
 import { isOutlineMesh } from '../../src/art/style/materials.ts';
-// Leaf module: reaches only core/constants, core/uiScale and (type-only)
-// world/interact — nothing seeded, so a static import cannot fix the park.
+// Reaches world/interact, world/up, world/spaces and world/terrain (the
+// storey and reach measures) — all imported statically below already, and
+// nothing seeded, so a static import cannot fix the park.
 import {
   type PortalBand,
   bandCrossed,
+  bandFloor,
   differentActions,
   sameStorey,
   TAP_FINGER_METRES,
@@ -13368,7 +13370,7 @@ const tapTargetsKeepTheirDistance: Invariant = (facts) => {
     for (let b = a + 1; b < zones.length; b += 1) {
       const one = zones[a]!;
       const two = zones[b]!;
-      if (!sameStorey(one.y, two.y)) continue;
+      if (!sameStorey(one, two)) continue;
       if (!differentActions(one, two)) continue;
       const separation = zoneSeparation(one, two);
       if (separation >= TAP_FINGER_METRES) continue;
@@ -13393,7 +13395,7 @@ const tapTargetsKeepTheirDistance: Invariant = (facts) => {
   for (const zone of zones) {
     for (const band of bands) {
       if (band.ownZoneId === zone.id) continue;
-      if (!sameStorey(zone.y, band.y)) continue;
+      if (!sameStorey(zone, bandFloor(band))) continue;
       const clearance = zoneBandClearance(zone, band);
       if (clearance >= TAP_FINGER_METRES) continue;
       complaints.push(

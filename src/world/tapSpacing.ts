@@ -43,7 +43,8 @@
 import type { FramePath } from '../entities/framePath';
 import { cameraViewHalfHeight } from '../core/constants';
 import { FALLBACK_UNIT_PX } from '../core/uiScale';
-import { ZONE_HEIGHT_TOLERANCE, zoneVerb, type InteractZone } from './interact';
+import { storeyRise, ZONE_HEIGHT_TOLERANCE, zoneVerb, type InteractZone } from './interact';
+import { groundDistance } from './up';
 
 /** The QA phone viewport (CSS px) — the narrowest screen the game is held to. */
 export const PHONE_VIEWPORT = { width: 390, height: 844 } as const;
@@ -255,12 +256,20 @@ export function zoneBandClearance(zone: InteractZone, band: PortalBand): number 
  * aimed at one zone's centre can land inside the other's pick area.
  */
 export function zoneSeparation(a: InteractZone, b: InteractZone): number {
-  return Math.hypot(a.x - b.x, a.z - b.z) - Math.max(a.pickRadius, b.pickRadius);
+  return groundDistance(a.x, a.z, b.x, b.z) - Math.max(a.pickRadius, b.pickRadius);
 }
 
-/** Zones on the same storey, as the pick itself judges storeys. */
-export function sameStorey(aY: number, bY: number): boolean {
-  return Math.abs(aY - bY) <= ZONE_HEIGHT_TOLERANCE;
+/** The point on a band's floor the same-storey test asks of it. */
+export function bandFloor(band: PortalBand): { readonly x: number; readonly y: number; readonly z: number } {
+  return { x: band.centreX, y: band.y, z: band.centreZ };
+}
+
+/** Zones on the same storey, as the pick itself judges storeys ({@link storeyRise}). */
+export function sameStorey(
+  a: { readonly x: number; readonly y: number; readonly z: number },
+  b: { readonly x: number; readonly y: number; readonly z: number },
+): boolean {
+  return storeyRise(a, b) <= ZONE_HEIGHT_TOLERANCE;
 }
 
 /** Whether two zones do different things — the pairs rule 2 is hard about. */

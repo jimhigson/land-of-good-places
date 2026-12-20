@@ -48,6 +48,7 @@ import './headless-canvas.mjs';
 import { Vector3 } from 'three';
 import { buildHeadlessPark, quietly } from './park-harness.mts';
 import {
+  bandFloor,
   differentActions,
   sameStorey,
   TAP_FINGER_METRES,
@@ -56,6 +57,7 @@ import {
   type PortalBand,
 } from '../src/world/tapSpacing.ts';
 import { standRadiusOf, zoneVerb, type InteractZone } from '../src/world/interact.ts';
+import { groundDistance } from '../src/world/up.ts';
 import { Selection } from '../src/world/Selection.ts';
 import type { FrameContext } from '../src/core/types.ts';
 import { hotelDoorBands, ROOMS } from '../src/world/hotel/layout.ts';
@@ -194,7 +196,7 @@ for (const space of spaces) {
   for (const zone of space.zones) {
     for (const band of space.bands) {
       if (band.ownZoneId === zone.id) continue;
-      if (!sameStorey(zone.y, band.y)) continue;
+      if (!sameStorey(zone, bandFloor(band))) continue;
       bandsChecked += 1;
       measured.zoneBand += 1;
       const clearance = zoneBandClearance(zone, band);
@@ -215,7 +217,7 @@ for (const space of spaces) {
     for (let b = a + 1; b < space.zones.length; b += 1) {
       const one = space.zones[a]!;
       const two = space.zones[b]!;
-      if (!sameStorey(one.y, two.y)) continue;
+      if (!sameStorey(one, two)) continue;
       const separation = zoneSeparation(one, two);
       if (separation >= TAP_FINGER_METRES) continue;
       pairsChecked += 1;
@@ -265,9 +267,10 @@ for (const space of spaces) {
   for (const held of selectable) {
     for (const next of selectable) {
       if (held === next || held.id === next.id) continue;
-      if (!sameStorey(held.y, next.y)) continue;
+      if (!sameStorey(held, next)) continue;
       if ((held.selectRank ?? 0) !== (next.selectRank ?? 0)) continue;
-      const gap = Math.hypot(held.standX - next.standX, held.standZ - next.standZ);
+      // As the reach measures it (`reachDistance`): along the ground.
+      const gap = groundDistance(held.standX, held.standZ, next.standX, next.standZ);
       if (gap > 0) tally.nearest = Math.min(tally.nearest, gap);
       // Out of the held zone's reach on the other's stand: nothing is left to hold there.
       if (gap > standRadiusOf(held)) continue;

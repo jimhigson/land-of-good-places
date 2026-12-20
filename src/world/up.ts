@@ -1,7 +1,7 @@
 import { Quaternion, Vector3, type Object3D } from 'three';
 import { SPACE_GARDEN, spaceAt } from './spaces';
 import { screenBasis3D, type ScreenBasis3D } from '../core/screenBasis';
-import { INDOOR_UP, tiltToSphere, upAt } from './terrain';
+import { groundArc, INDOOR_UP, tiltToSphere, upAt } from './terrain';
 import { headingTurn } from './headingTurn';
 import { GROUND_SPHERE_RADIUS } from '../core/constants';
 
@@ -45,6 +45,18 @@ export function heightAlongUp(x: number, y: number, z: number): number {
   if (spaceAt(x, z) !== SPACE_GARDEN) return y;
   const cy = y + GROUND_SPHERE_RADIUS;
   return Math.sqrt(x * x + cy * cy + z * z) - GROUND_SPHERE_RADIUS;
+}
+
+/**
+ * **How far apart two points stand, as a child walks it** — out in the park,
+ * the true metres along the ground between their columns (`groundArc`);
+ * indoors, plain `x`/`z` metres. The plan `hypot` reads short out in the park
+ * (by the lean's cosine along the radial: 6% at 70 m, 15% at 110 m), so a
+ * reach or a pick radius measured in it is wider than it says.
+ */
+export function groundDistance(ax: number, az: number, bx: number, bz: number): number {
+  if (spaceAt(ax, az) !== SPACE_GARDEN) return Math.hypot(bx - ax, bz - az);
+  return groundArc(ax, az, bx, bz);
 }
 
 /** True when this world position is out in the park, where up leans. */
