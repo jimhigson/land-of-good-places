@@ -8,6 +8,7 @@ import {
   NeutralToneMapping,
   Object3D,
   PerspectiveCamera,
+  Raycaster,
   Scene,
   SRGBColorSpace,
   Vector3,
@@ -19,7 +20,7 @@ import { disposeTree, toonMaterial } from '../art/style/materials';
 import { createKid, type KidHandle } from '../art/models/kid';
 import { WHEELCHAIR_GLB } from '../art/models/wheelchair';
 import { TRAILING_HAIR_STYLES } from '../art/models/hair';
-import type { Expression, FacePaintDesign } from '../art/style/faces';
+import { FACE_FILL_INSET, isBakedFaceMesh, type Expression, type FacePaintDesign } from '../art/style/faces';
 import { createFaceLife } from '../art/style/faceLife';
 import type { BackpackKind, GlassesKind, HairStyle, ShoeKind } from '../state';
 import { pixelRatioCap } from '../core/device';
@@ -162,6 +163,10 @@ export type PreviewFocus = 'all' | 'head' | 'hair' | 'face' | 'body' | 'backpack
  * have re-tuned all three to fix one.
  */
 const VIEW_DIRECTION = new Vector3(0, 0.16, 1).normalize();
+/** The way the camera looks — {@link VIEW_DIRECTION} turned round. */
+const LOOK_DIRECTION = VIEW_DIRECTION.clone().negate();
+/** How far in front of the face {@link CharacterPreview.measureFace} looks back from: well clear of any hat brim. */
+const FACE_SIGHT = 3;
 
 /**
  * Breathing room around each framing, as a multiplier on the fitted distance.
@@ -189,6 +194,23 @@ const FOCUS_MARGIN: Readonly<Record<PreviewFocus, number>> = {
   feet: 1.16,
   pet: 1.32,
 };
+
+/**
+ * A screen's own breathing room for its resting framing — see
+ * `CharacterPreview.restingMargin`. One number is the same both ways;
+ * otherwise `across` is how much of the frame's width the subject leaves
+ * spare and `upDown` the height's, on the scale {@link FOCUS_MARGIN} uses.
+ */
+export type PreviewMargin = number | { readonly across: number; readonly upDown: number };
+
+/**
+ * How far above the middle of her face the camera aims, as a fraction of the
+ * face's height — so the face sits a little low in the frame, and when it is
+ * framed tight it is her chin that goes off the edge first, never her eyes.
+ * Her eyes are tucked right under her fringe, at the very top of the face
+ * `measureFace` measures, and centred they touched the top of the picture.
+ */
+const FACE_AIM_LIFT = 0.06;
 
 /** Seconds a framing is held after the last change before easing back to `all`. */
 const FOCUS_HOLD_SECONDS = 2.4;
@@ -367,6 +389,16 @@ export class CharacterPreview {
   private readonly aim = new Vector3();
   /** False until the first framing, which snaps rather than swooping in. */
   private framed = false;
+  /** {@link measureFace} says once that it found no face, not every frame. */
+  private warnedNoFace = false;
+  /**
+   * What could move or cover her face in the character last built: the hair
+   * style, the hat, and whether she is sat in her chair. Skin, eyes, paint and
+   * clothes cannot, so a rebuild for any of those keeps {@link faceBox}.
+   */
+  private lookKey = '';
+  /** The last {@link measureFace}, for the look it was measured on. */
+  private faceBox: { readonly key: string; readonly box: Box3 | null } | null = null;
 
   // --- the turntable: how far round it has swung to show hair that hangs
   // down the back, and where it is in its rock. ------------------------------
@@ -387,13 +419,36 @@ export class CharacterPreview {
   private rockPhase = 0;
 
   /**
+   * {@link FOCUS_MARGIN} for the resting framing, when the screen wants its own.
+   *
+   * The face-painting stall's, and only for its resting `face`: there the face
+   * *is* the screen (Jim, 19 Dec 2026: "their face should be >50% of the
+   * screen"), so it is framed tighter than the creator's Eyes tab frames the
+   * same face in a small square. `null` is the table's own value.
+   */
+  private readonly restingMargin: PreviewMargin | null;
+  /**
+   * {@link ROCK_AMPLITUDE}, unless the screen asks for less. The face-painting
+   * stall does: framed this close, the resting rock's 31° turn swings one
+   * cheek — and the design painted on it — round to the edge of her face and
+   * the other off the side of the picture.
+   */
+  private readonly rockAmplitude: number;
+
+  /**
    * @param options.framing what the screen using this preview is for. Defaults
    * to `full` — the whole character — so the character creator, and any future
    * caller that has not thought about it, gets the original behaviour.
+   * @param options.margin overrides {@link FOCUS_MARGIN} for that framing — see
+   * {@link restingMargin}. One number for both ways, or one across and one
+   * up and down.
+   * @param options.rock overrides {@link ROCK_AMPLITUDE} — see {@link rockAmplitude}.
    */
-  constructor(options: { framing?: PreviewFraming } = {}) {
+  constructor(options: { framing?: PreviewFraming; margin?: PreviewMargin; rock?: number } = {}) {
     this.resting = RESTING_FOCUS[options.framing ?? 'full'];
     this.focus = this.resting;
+    this.restingMargin = options.margin ?? null;
+    this.rockAmplitude = options.rock ?? ROCK_AMPLITUDE;
 
     this.canvas = document.createElement('canvas');
     this.canvas.className = 'charcreate-preview-canvas';
@@ -471,8 +526,11 @@ export class CharacterPreview {
       this.kid = null;
       this.pet = null;
     }
-    // Everything measured belonged to the character just thrown away.
+    // Everything measured belonged to the character just thrown away — bar the
+    // face, which {@link faceBox} keeps while {@link lookKey} says it can.
     this.boxes.clear();
+    // Sat in her chair, her head is lower: a different face to frame.
+    this.lookKey = `${choice.hairStyle}|${choice.hatId}|${wantsChair && chairHere}`;
     this.focus = focus;
     this.focusUntil = this.elapsed + FOCUS_HOLD_SECONDS;
     this.trailingHair = TRAILING_HAIR_STYLES.includes(choice.hairStyle);
@@ -650,7 +708,7 @@ export class CharacterPreview {
     this.tailShow += (wanted - this.tailShow) * blend;
     this.backShow += (wantedBack - this.backShow) * blend;
 
-    const amplitude = ROCK_AMPLITUDE + (TAIL_ROCK_AMPLITUDE - ROCK_AMPLITUDE) * this.tailShow;
+    const amplitude = this.rockAmplitude + (TAIL_ROCK_AMPLITUDE - this.rockAmplitude) * this.tailShow;
     const rate = ROCK_RATE + (TAIL_ROCK_RATE - ROCK_RATE) * this.tailShow;
     this.rockPhase += dt * rate;
 
@@ -671,14 +729,133 @@ export class CharacterPreview {
    */
   private measure(...parts: readonly Object3D[]): Box3 | null {
     if (parts.length === 0) return null;
+    return this.atRest((box) => {
+      for (const part of parts) box.expandByObject(part);
+    });
+  }
+
+  /** Fills a fresh box with the turntable held at zero — see {@link measure}. */
+  private atRest(fill: (box: Box3) => void): Box3 | null {
     const spin = this.stage.rotation.y;
     this.stage.rotation.y = 0;
     this.stage.updateMatrixWorld(true);
     const box = new Box3();
-    for (const part of parts) box.expandByObject(part);
+    fill(box);
     this.stage.rotation.y = spin;
     this.stage.updateMatrixWorld(true);
     return box.isEmpty() ? null : box;
+  }
+
+  /**
+   * The face: the part of the skull its texture paints the face into, as much
+   * of it as can be seen from the front.
+   *
+   * This used to look for a mesh named `facePatch`, and has found nothing
+   * since the player kid's face was baked into the skull's own texture (31 July
+   * 2026) — only the NPC crowd still wears a patch, and this preview never
+   * builds one. A `null` here quietly falls back to the whole character, so
+   * the face-painting stall framed her from head to toe and her face was a
+   * small part of its screen (Jim, 19 Dec 2026), and the creator's Eyes tab
+   * did not zoom at all.
+   *
+   * The face window is read off the skull's own UVs rather than from the
+   * `spreadX`/`spreadY`/`tilt` that made them: the vertices whose UV lands
+   * inside the painted window ({@link FACE_FILL_INSET} in from each edge, the
+   * same test `check:baked-face` makes) are exactly the skin the face is on —
+   * authored skull or procedural, squash and head tilt included. Every face
+   * paint design is drawn inside that window, cheek to cheek.
+   *
+   * **Then only what shows.** The window runs up under her fringe — a third of
+   * its height on the default hair — and framing skin the hair covers would
+   * centre the picture on her fringe. So each vertex is looked at from the
+   * front, and kept only if no hair on show and nothing worn on the head is
+   * in the way. If nothing shows (a hat that covers it all), the whole window
+   * is framed rather than nothing.
+   */
+  private measureFace(kid: KidHandle): Box3 | null {
+    const skull = kid.head.getObjectByName('skull');
+    if (!(skull instanceof Mesh) || !isBakedFaceMesh(skull)) {
+      if (!this.warnedNoFace) {
+        this.warnedNoFace = true;
+        console.error('CharacterPreview: no baked-face skull to frame — the face framing falls back to the whole character');
+      }
+      return null;
+    }
+    const { geometry } = skull;
+    const position = geometry.getAttribute('position');
+    const uv = geometry.getAttribute('uv');
+    if (!position || !uv) return null;
+
+    // What can hide the face: hair on show, and anything worn on the head.
+    // Not the skull — the face is on its front, so it cannot hide itself
+    // from a camera in front — and not glasses, which are part of the face.
+    const inTheWay: Object3D[] = kid.hairParts.filter((part) => part.mesh.visible).map((part) => part.mesh);
+    kid.hatAnchor.traverseVisible((object) => {
+      if (object instanceof Mesh) inTheWay.push(object);
+    });
+    const raycaster = new Raycaster();
+    raycaster.far = FACE_SIGHT;
+    const eye = new Vector3();
+    const seen = (point: Vector3): boolean => {
+      if (inTheWay.length === 0) return true;
+      raycaster.set(eye.copy(VIEW_DIRECTION).multiplyScalar(FACE_SIGHT).add(point), LOOK_DIRECTION);
+      const first = raycaster.intersectObjects(inTheWay, false)[0];
+      return !first || first.distance >= FACE_SIGHT - 0.005;
+    };
+
+    const low = FACE_FILL_INSET;
+    const high = 1 - FACE_FILL_INSET;
+    const whole = new Box3();
+    const shown = this.atRest((box) => {
+      // Every vertex in the window, where it is and whether it shows.
+      const points = new Map<number, { readonly at: Vector3; readonly shows: boolean }>();
+      for (let i = 0; i < position.count; i += 1) {
+        const u = uv.getX(i);
+        const v = uv.getY(i);
+        if (u < low || u > high || v < low || v > high) continue;
+        const at = new Vector3().fromBufferAttribute(position, i).applyMatrix4(skull.matrixWorld);
+        const shows = seen(at);
+        points.set(i, { at, shows });
+        whole.expandByPoint(at);
+        if (shows) box.expandByPoint(at);
+      }
+      // The vertices are a few centimetres apart, so the edge of her fringe
+      // lies somewhere along every triangle edge with one end showing and the
+      // other hidden. Halving each such edge three times puts it within an
+      // eighth of a step — without it, the top of the box sat a whole step
+      // below the fringe and framing it cropped the tops of her eyes.
+      const index = geometry.getIndex();
+      if (!index) return;
+      const done = new Set<number>();
+      const lo = new Vector3();
+      const hi = new Vector3();
+      const mid = new Vector3();
+      const edge = (a: number, b: number): void => {
+        const key = Math.min(a, b) * position.count + Math.max(a, b);
+        if (done.has(key)) return;
+        done.add(key);
+        const pa = points.get(a);
+        const pb = points.get(b);
+        if (!pa || !pb || pa.shows === pb.shows) return;
+        lo.copy(pa.shows ? pa.at : pb.at);
+        hi.copy(pa.shows ? pb.at : pa.at);
+        for (let step = 0; step < 3; step += 1) {
+          mid.lerpVectors(lo, hi, 0.5);
+          if (seen(mid)) lo.copy(mid);
+          else hi.copy(mid);
+        }
+        box.expandByPoint(lo);
+      };
+      for (let t = 0; t + 2 < index.count; t += 3) {
+        const a = index.getX(t);
+        const b = index.getX(t + 1);
+        const c = index.getX(t + 2);
+        edge(a, b);
+        edge(b, c);
+        edge(c, a);
+      }
+    });
+    return shown ?? (whole.isEmpty() ? null : whole);
   }
 
   /** The bounds of one focus, measured once per character rebuild. */
@@ -726,8 +903,16 @@ export class CharacterPreview {
           ...(this.keychainPivot.children.length > 0 ? [this.keychainPivot] : []),
         );
       } else if (focus === 'face') {
-        const patch = kid.root.getObjectByName('facePatch');
-        box = patch ? this.measure(patch) : null;
+        // Kept across rebuilds while nothing that could cover her face has
+        // changed: the face-paint screen rebuilds her on every design hovered,
+        // and the look-from-the-front in `measureFace` is a few hundred rays.
+        const cached = this.faceBox;
+        if (cached && cached.key === this.lookKey) {
+          box = cached.box;
+        } else {
+          box = this.measureFace(kid);
+          this.faceBox = { key: this.lookKey, box };
+        }
       } else if (focus === 'feet') {
         // Both legs unconditionally, not `kid.shoeParts` alone: they carry the
         // foot blob itself, which *is* the whole shoe for `'plain'` — a kind
@@ -780,10 +965,14 @@ export class CharacterPreview {
     const size = box.getSize(SCRATCH_SIZE);
     const halfVertical = (this.camera.fov * Math.PI) / 360;
     const halfHorizontal = Math.atan(Math.tan(halfVertical) * this.camera.aspect);
-    const distance =
-      (Math.max(size.y / 2 / Math.tan(halfVertical), size.x / 2 / Math.tan(halfHorizontal)) +
-        size.z / 2) *
-      FOCUS_MARGIN[this.focus];
+    const margin =
+      this.focus === this.resting && this.restingMargin !== null ? this.restingMargin : FOCUS_MARGIN[this.focus];
+    const across = typeof margin === 'number' ? margin : margin.across;
+    const upDown = typeof margin === 'number' ? margin : margin.upDown;
+    const distance = Math.max(
+      (size.y / 2 / Math.tan(halfVertical) + size.z / 2) * upDown,
+      (size.x / 2 / Math.tan(halfHorizontal) + size.z / 2) * across,
+    );
 
     // Put the (turntable-independent) centre back onto the live turntable, so
     // the camera tracks a pet that is currently swinging round to one side.
@@ -792,7 +981,7 @@ export class CharacterPreview {
     const sin = Math.sin(spin);
     const target = SCRATCH_TARGET.set(
       centre.x * cos + centre.z * sin,
-      centre.y,
+      centre.y + size.y * (this.focus === 'face' ? FACE_AIM_LIFT : 0),
       -centre.x * sin + centre.z * cos,
     );
     const desired = SCRATCH_DESIRED.copy(VIEW_DIRECTION).multiplyScalar(distance).add(target);

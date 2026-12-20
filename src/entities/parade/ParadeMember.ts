@@ -102,6 +102,19 @@ const STUCK_SHARE = 0.1;
  */
 const LOST_METRES = 8;
 /**
+ * **Out of bed, it walks back however far that is** (#605): for this long
+ * after {@link ParadeMember.getOutOfBed}, or until it is within
+ * {@link LOST_METRES} of its place, distance alone does not send it into her
+ * backpack — only a walk that is getting nowhere does ({@link STUCK_SECONDS}).
+ * Jim: *"the pets should ALWAYS use normal path finding by default to get to
+ * where they need to go."* Since the hotel suite grew 1.5× (19 Dec 2026) a
+ * companion that slept in the pet room wakes 9 m or more from her line in a
+ * side bedroom, and the leash popped it through the partition instead of
+ * letting it walk round. Bounded, so a walk back that is going somewhere else
+ * (the seed-5 bridge, above) is still brought along in the end. Seconds.
+ */
+const OUT_OF_BED_SECONDS = 10;
+/**
  * **Gone by**: its own place in the line this far from where it stands aside,
  * metres, and the walker it gave way to has passed — it follows again, however
  * long {@link ASIDE_SECONDS} has left (see {@link ParadeMember.stepAside}).
@@ -159,6 +172,7 @@ const BED_HOP_ASK_SECONDS = 0.2;
 const _approach = /* @__PURE__ */ new Vector3();
 const _asideUp = /* @__PURE__ */ new Vector3();
 const _asideRise = /* @__PURE__ */ new Vector3();
+const _runUp = /* @__PURE__ */ new Vector3();
 
 /** How far from its place in her line a companion is put down, at the most, before it waits in her backpack instead, metres. */
 const PLACE_FURTHEST = 3;
@@ -344,6 +358,8 @@ export class ParadeMember {
   private noRoomFor = 0;
   /** How long its walk has been getting nowhere, seconds ({@link STUCK_SECONDS}). */
   private stuckFor = 0;
+  /** Seconds left of walking back from a bed with no leash on distance ({@link OUT_OF_BED_SECONDS}). */
+  private outOfBedFor = 0;
 
   /**
    * This one's own jet pack, built the first time the player ever takes off and
@@ -833,13 +849,21 @@ export class ParadeMember {
   }
 
   /**
-   * **Wakes in a bed it hopped into: hops back out**, the same way, onto the
-   * nearest floor straight out from its bed's open side that it fits on. Or
-   * `false` with nowhere to hop to, and it climbs out on foot as ever.
+   * **Wakes in a bed: hops back out**, the way it got in, onto its run-up —
+   * or, in a bed it hopped into, onto the nearest floor straight out from the
+   * bed's open side that it fits on. Or `false` with nowhere to hop to, and it
+   * climbs out on foot as it used to.
+   *
+   * On foot, its walk back to her is planned from the nearest open cell of the
+   * route lattice to where it lies, and that can be round a corner of the bed
+   * rather than out of its open side: the rim held it there, walking 0, and
+   * the stuck rule sent it through her backpack and out beside her in the next
+   * room (check:hotel #605, 19 Dec 2026, once the suite grew 1.5×: a 9 m jump
+   * through a partition in one drawn frame). Out of the open side first, it
+   * walks back from floor its route can start on.
    */
   private hopOutOfBed(bed: PetBedSpot, body: CrowdBody): boolean {
-    if (!this.runUpWalledOff(bed, body)) return false;
-    const spot = this.hopSpot;
+    const spot = this.runUpWalledOff(bed, body) ? this.hopSpot : _runUp.set(bed.runUpX, bed.runUpY, bed.runUpZ);
     if (!spot) return false;
     // The same air it hopped in through, flown the other way.
     const over = this.hopOver(body, spot.x, spot.y, spot.z, this.position.x, this.position.z);
@@ -900,12 +924,13 @@ export class ParadeMember {
     this.phase_ = 'walking';
     this.climbTimer = 0;
     this.root.rotation.set(0, this.facing, 0);
-    // Behind another bed it could only hop into: it hops back out.
+    // Out the way it went in, onto floor its walk back can start from.
     if (this.body && this.placedYet) this.hopOutOfBed(bed, this.body);
     // No teleport out: {@link position} tracked the body the whole way into
     // the bed (see {@link updateInBed}), so the ordinary follow spring simply
     // carries it back to its place in the line from where it was lying.
     this.velocity.set(0, 0, 0);
+    this.outOfBedFor = OUT_OF_BED_SECONDS;
     this.rejoice();
   }
 
@@ -1279,7 +1304,9 @@ export class ParadeMember {
       // Kitten (1.46 m tall) wedged between the ground and a railway bridge's
       // underside, asked 200 m/s and walking 0, left 52 m behind her.
       const went = Math.hypot(this.position.x - previousX, this.position.z - previousZ);
-      const lost = this.followsLine && this.position.distanceTo(this.linePlace) > LOST_METRES;
+      const far = this.followsLine && this.position.distanceTo(this.linePlace) > LOST_METRES;
+      this.outOfBedFor = far ? Math.max(0, this.outOfBedFor - dt) : 0;
+      const lost = far && this.outOfBedFor === 0;
       this.stuckFor = lost || (asked > STUCK_ASK && went < asked * dt * STUCK_SHARE) ? this.stuckFor + dt : 0;
       if (this.stuckFor >= STUCK_SECONDS) {
         this.stuckFor = 0;

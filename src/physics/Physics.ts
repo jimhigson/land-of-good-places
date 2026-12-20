@@ -153,6 +153,14 @@ export const PEOPLE_GROUPS = ((PEOPLE << 16) | (ALL & ~SLIDER)) >>> 0;
 /** How long the step that lets queries see a body put down is, seconds: long enough to step at all (a zero step rebuilds nothing). */
 const SEE_PLACED_DT = 1e-6;
 export const SLIDER_GROUPS = ((SLIDER << 16) | (ALL & ~PEOPLE)) >>> 0;
+/**
+ * **One of the crowd sliding down the slide** (`world/slide/roofRiders.ts`): a
+ * slider that meets everything a slider meets but another slider. She can
+ * board the chute from the top while one of the crowd is still on it, and two
+ * bodies pressed together in a trough are a launch (`SlideBody`'s
+ * `SPARE_LIFT` note) — so the crowd's sliders never touch hers.
+ */
+export const CROWD_SLIDER_GROUPS = ((SLIDER << 16) | (ALL & ~PEOPLE & ~SLIDER)) >>> 0;
 /** A ball: meets everything. */
 export const LOOSE_GROUPS = ((LOOSE << 16) | ALL) >>> 0;
 /**
@@ -212,6 +220,11 @@ const _scale = /* @__PURE__ */ new Vector3();
  * cannot jump a bend.
  */
 export const MAX_STEP = 1 / 20;
+
+/** The slices a frame of `dt` seconds needs for none to be longer than {@link MAX_STEP}. */
+export function substepsFor(dt: number): number {
+  return Math.max(1, Math.ceil(dt / MAX_STEP - 1e-9));
+}
 
 /**
  * How many changes to the still world {@link Physics.forEachChangeSince} keeps.
@@ -682,10 +695,19 @@ export class Physics {
     return this.inTheWay.get(me.handle);
   }
 
-  step(dt = 1 / 60): void {
+  /**
+   * Everything has moved this frame: the world catches up. `substeps` slices
+   * the frame's `dt` for the free bodies — a fast-forwarded frame
+   * (`entities/timeWarp.ts`) is longer than {@link MAX_STEP}, and sliced it is
+   * simulated rather than slowed down ({@link substepsFor}). Movers are placed
+   * once, at the frame's end, and riders carried once, by the whole frame's
+   * motion.
+   */
+  step(dt = 1 / 60, substeps = 1): void {
     this.inTheWay.clear();
     this.flush();
-    this.world.integrationParameters.dt = Math.min(Math.max(dt, 0), MAX_STEP);
+    const slices = Math.max(1, Math.floor(substeps));
+    this.world.integrationParameters.dt = Math.min(Math.max(dt / slices, 0), MAX_STEP);
     for (const mover of this.movers.values()) {
       mover.was.copy(mover.now);
       mover.object.updateWorldMatrix(true, false);
@@ -704,7 +726,7 @@ export class Physics {
       mover.body.setTranslation(_position, false);
       mover.body.setRotation(_rotation, false);
     }
-    this.stepWorld();
+    for (let slice = 0; slice < slices; slice += 1) this.stepWorld();
     for (const character of this.characters) character.afterStep();
   }
 

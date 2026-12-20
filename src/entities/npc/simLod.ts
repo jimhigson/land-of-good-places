@@ -1,4 +1,4 @@
-import { Frustum, Matrix4, Sphere, type Camera } from 'three';
+import { Frustum, Matrix4, Sphere, Vector3, type Camera } from 'three';
 
 /**
  * **Simulation level-of-detail for the crowd** — step 11 of
@@ -69,13 +69,25 @@ const scratchSphere = new Sphere();
  */
 export class NpcView {
   private readonly frustum = new Frustum();
+  private readonly eyeAt = new Vector3();
   private age = Infinity;
 
   /** The camera the park is about to be drawn through. Its world matrix must be current, as it is just before `render`. */
   note(camera: Camera): void {
     scratchMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     this.frustum.setFromProjectionMatrix(scratchMatrix, camera.coordinateSystem, camera.reversedDepth);
+    this.eyeAt.setFromMatrixPosition(camera.matrixWorld);
     this.age = 0;
+  }
+
+  /**
+   * Where that camera is, or null when the view is not {@link known}: for a
+   * question {@link onScreen} cannot answer, whether something stands between
+   * it and a spot (the crowd stepping up onto the castle's roof,
+   * `world/slide/roofRiders.ts`).
+   */
+  get eye(): Readonly<Vector3> | null {
+    return this.known ? this.eyeAt : null;
   }
 
   /** One simulation frame has passed since the view was noted. */

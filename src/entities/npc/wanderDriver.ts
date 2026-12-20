@@ -17,6 +17,7 @@ import { CruiserTrip } from './activities/cruiserTrip';
 import { ChatToPlayer } from './activities/chatToPlayer';
 import { FacePaintVisit } from './activities/facePaintVisit';
 import { BallPitPlay } from './activities/ballPitPlay';
+import { RoofSlideTrip } from './activities/roofSlideTrip';
 // Chatting: the budget is handed to every driver by `NpcSystem`; the state
 // machine itself lives in `activities/chatToPlayer.ts`.
 import type { ChatBudget } from './chatActivity';
@@ -162,6 +163,7 @@ export class WanderDriver implements CharacterDriver, ActivityHost {
   private readonly chat: ChatToPlayer;
   private readonly paint: FacePaintVisit;
   private readonly ballPit: BallPitPlay;
+  private readonly roof: RoofSlideTrip;
 
   /** Where this child is going, and the route there. The one owner. */
   private readonly journey: Journey;
@@ -220,6 +222,10 @@ export class WanderDriver implements CharacterDriver, ActivityHost {
     this.chat = new ChatToPlayer(this.rng, options.chatBudget);
     // Draws nothing from the stream until she is standing near the pit.
     this.ballPit = new BallPitPlay(options.ballPitBudget);
+    // Draws nothing until she is in front of the castle. Off the slide she
+    // lands in the balls, and plays there: the pit's own play, begun from
+    // where she lies.
+    this.roof = new RoofSlideTrip({ landed: (host, context) => this.ballPit.startInPit(host, context) });
 
     // The order the frame is offered in. Unchanged from the chain of `if`s
     // this replaced — the climb pre-empts everything (see `ActivityHold`), then
@@ -233,7 +239,10 @@ export class WanderDriver implements CharacterDriver, ActivityHost {
     // activity that starts without asking `othersBusy`: behind it, a child
     // mid-kick could be walked off to the stall with her place in the pit
     // still held.
-    this.activities = [this.bus, this.climb, this.chat, this.train, this.ballPit, this.cruiser, this.paint];
+    //
+    // The roof goes after the ball pit, which it hands her to in the balls:
+    // offered the frame first, the pit picks up her play the frame after.
+    this.activities = [this.bus, this.climb, this.chat, this.train, this.ballPit, this.cruiser, this.roof, this.paint];
   }
 
   /** What this child is walking to, by name — for debugging and for checks. */
@@ -366,6 +375,11 @@ export class WanderDriver implements CharacterDriver, ActivityHost {
   /** Her Sky Cruiser ticket while the ride has her. `Coaster` reads this every frame — see `CruiserPassenger` in `world/coaster/cruiserService.ts`. */
   get cruiserTicket(): number | null {
     return this.cruiser.cruiserTicket;
+  }
+
+  /** Her ticket while the castle's roof has her — see `RoofPassenger` (`world/slide/roofService.ts`). */
+  get roofTicket(): number | null {
+    return this.roof.roofTicket;
   }
 
   /**

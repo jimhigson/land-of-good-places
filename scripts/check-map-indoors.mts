@@ -58,7 +58,12 @@
  * 4. once the iris has opened, with the world still held at that moment:
  *    - she stands on **the spot that building's `wayOut()` names**
  *      (`LeavableBuilding.wayOut`, read from the page before the pick), facing
- *      its way, within 1 cm — and the physics world, asked whether a body of her
+ *      its way, within 1 cm. **If a park child is standing on it**, the
+ *      put-down rule sets her beside it instead (people count), and then she
+ *      is held to the rule's own answer, asked just before the pick, while the
+ *      door spot itself is held to the rule with nobody about. The crowd does
+ *      not move while she is indoors, so a child caught there as she went in
+ *      is still there (`putDownAtDoor`). And the physics world, asked whether a body of her
  *      size stands clear there, says yes (she is not inside a collider; the same
  *      body half a metre under her floor must say no, or the question asserts
  *      nothing). This pins
@@ -321,6 +326,40 @@ async function runWorld(page: Page, seconds: number): Promise<void> {
   await page.waitForFunction(() => (window as unknown as { __checkClock: Any }).__checkClock.state().stopped, undefined, {
     timeout: SPACE_TIMEOUT_MS,
   });
+}
+
+/**
+ * **Where the put-down rule sets her down at a door spot, asked in the page.**
+ * The rule counts people (`world/dismount.ts`: people unless said), so a park
+ * child standing at the door has her put down beside it, as it must (that
+ * rule is `check:exits`'). While she is indoors the park's crowd is not
+ * simulated: it stands exactly where it was when she went in, through the
+ * pick and the iris (the clock is held until the pick, and the iris holds it
+ * until she is out). So the answer asked here, just before the pick, is the
+ * answer the game gets at the put-down.
+ *
+ * Found by #967: a long walk fast-forwards the park, the crowd had moved on by
+ * the next case, and Bodhi, caught mid-run 1.1 m from the castle's door spot
+ * as she went into the great hall, had her put down 0.25 m aside: right by
+ * the rule, red by a check that took the door spot for the answer.
+ *
+ * `crowd` is the rule's answer as the game asks it (her own body left out);
+ * `still` is the same question with people left out too: the door spot itself,
+ * in the still world. Read through the dev server's own modules (`window.game`
+ * is dev-only, so this check already is).
+ */
+async function putDownAtDoor(page: Page, spot: { readonly x: number; readonly y: number; readonly z: number; readonly facing: number }): Promise<{ crowd: { x: number; z: number; found: boolean }; still: { x: number; z: number; found: boolean } }> {
+  return page.evaluate(async (at) => {
+    const g = (window as unknown as { game: Any }).game;
+    const dismountUrl = '/src/world/dismount.ts';
+    const playerUrl = '/src/entities/Player.ts';
+    const { putDown } = await import(dismountUrl);
+    const { PLAYER_PUT_DOWN } = await import(playerUrl);
+    const exclude = g.player.body.collider;
+    const crowd = putDown(g.world.physics, at, PLAYER_PUT_DOWN, { exclude });
+    const still = putDown(g.world.physics, at, PLAYER_PUT_DOWN, { exclude, people: false });
+    return { crowd: { x: crowd.x, z: crowd.z, found: crowd.found }, still: { x: still.x, z: still.z, found: still.found } };
+  }, spot);
 }
 
 /** Waits until no change of space is under way and she is in `space` (or anywhere but the garden, for `'indoors'`). */
@@ -1101,6 +1140,19 @@ async function visitCase(park: Park, visit: Case): Promise<void> {
     observer.observe(iris, { attributes: true, attributeFilter: ['data-closed'] });
     w.__revealObserver = observer;
   }, pick === 'repick' ? park.gate : null);
+  // Where the put-down rule will set her down at the door spot, asked now: nothing moves between here and the put-down (see `putDownAtDoor`).
+  const atDoor = await putDownAtDoor(page, out);
+  const stillOff = Math.hypot(atDoor.still.x - out.x, atDoor.still.z - out.z);
+  if (!atDoor.still.found || stillOff > ON_THE_DOOR) {
+    fail(`${visit.name}: with nobody about, the put-down rule sets her ${stillOff.toFixed(3)} m from the door spot (found ${atDoor.still.found}): the door spot is not somewhere she can stand`);
+  }
+  const putAt = { x: atDoor.crowd.x, z: atDoor.crowd.z };
+  const crowdOff = Math.hypot(putAt.x - out.x, putAt.z - out.z);
+  if (crowdOff > ON_THE_DOOR) {
+    process.stderr.write(
+      `check:map-indoors: ${visit.name}: a park child at the door spot has the put-down rule set her ${crowdOff.toFixed(3)} m aside, at (${putAt.x.toFixed(2)}, ${putAt.z.toFixed(2)}); she is held to that spot, and the door spot itself to the rule with nobody about\n`,
+    );
+  }
   const tapped = await page.evaluate((p) => (window as unknown as Any).__tapMap(p.x, p.z), tap);
   if (!tapped.taken) {
     fail(`${visit.name}: could not tap the destination: ${tapped.problem}`);
@@ -1174,7 +1226,7 @@ async function visitCase(park: Park, visit: Case): Promise<void> {
   if (chipsShut.seen > 0) fail(`${visit.name}: the room's action chip ("${chipsShut.label}") showed while the iris was shut, ${chipsShut.seen} time(s) sampled`);
   if (!revealed) fail(`${visit.name}: the iris never opened onto the park, so her first visible frame is unmeasured`);
   else {
-    const offAtReveal = Math.hypot(revealed.x - out.x, revealed.z - out.z);
+    const offAtReveal = Math.hypot(revealed.x - putAt.x, revealed.z - putAt.z);
     if (revealed.navigating) fail(`${visit.name}: her walk had already started when the iris began to open — the first frame she is seen on is not the door`);
     if (offAtReveal > ON_THE_DOOR) fail(`${visit.name}: as the iris began to open she was ${offAtReveal.toFixed(3)} m from the door spot`);
   }
@@ -1223,9 +1275,9 @@ async function visitCase(park: Park, visit: Case): Promise<void> {
     },
     { radius: PLAYER_RADIUS, height: KID_HEIGHT, libraryX: LIBRARY_ORIGIN_X, libraryZ: LIBRARY_ORIGIN_Z },
   );
-  const offDoor = Math.hypot(landed.x - out.x, landed.z - out.z);
+  const offDoor = Math.hypot(landed.x - putAt.x, landed.z - putAt.z);
   const turned = Math.abs(Math.atan2(Math.sin(landed.facing - out.facing), Math.cos(landed.facing - out.facing)));
-  if (offDoor > ON_THE_DOOR) fail(`${visit.name}: she landed ${offDoor.toFixed(3)} m from the door spot (${out.x.toFixed(2)}, ${out.z.toFixed(2)}), at (${landed.x.toFixed(2)}, ${landed.z.toFixed(2)})`);
+  if (offDoor > ON_THE_DOOR) fail(`${visit.name}: she landed ${offDoor.toFixed(3)} m from the door spot (${putAt.x.toFixed(2)}, ${putAt.z.toFixed(2)}), at (${landed.x.toFixed(2)}, ${landed.z.toFixed(2)})`);
   if (turned > 0.05) fail(`${visit.name}: she faces ${turned.toFixed(2)} rad off the door's way out`);
   if (landed.clearBuried) fail(`${visit.name}: control — a body of her size half a metre under the door spot's floor reads clear, so "she is not inside a collider" asserts nothing`);
   if (!landed.clearHere) fail(`${visit.name}: the door spot is inside a collider — a body of her size there (radius ${PLAYER_RADIUS}, height ${KID_HEIGHT}) is not clear of everything`);
@@ -1324,7 +1376,7 @@ async function visitCase(park: Park, visit: Case): Promise<void> {
   }
   say(
     `    door (${out.x.toFixed(1)}, ${out.z.toFixed(1)}) ${far.toFixed(0)} m from the destination; ` +
-      `as the iris opened ${revealed ? `${Math.hypot(revealed.x - out.x, revealed.z - out.z).toFixed(3)} m off it, ${revealed.navigating ? 'already walking' : 'not yet walking'}` : 'unmeasured'}; landed ${offDoor.toFixed(3)} m off it, ` +
+      `as the iris opened ${revealed ? `${Math.hypot(revealed.x - putAt.x, revealed.z - putAt.z).toFixed(3)} m off it, ${revealed.navigating ? 'already walking' : 'not yet walking'}` : 'unmeasured'}; landed ${offDoor.toFixed(3)} m off it, ` +
       `${landed.pets.length} companion(s) beside her; walked ${travelled.toFixed(0)} m in ${walked} world s ` +
       `(fastest half second ${longestHalfSecond.toFixed(1)} m), ended ${short.toFixed(2)} m from it; ` +
       `shader programs made by the exit ${programsLanded - programsBefore}, during the walk ${programsAfter - programsLanded}`,

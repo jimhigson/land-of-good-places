@@ -1,7 +1,9 @@
-import { PerspectiveCamera, Vector3, type Camera } from 'three';
+import { PerspectiveCamera, Vector3, type Camera, type Object3D } from 'three';
 import { doorwayTapTarget } from './entities/doorwayTap';
 import { lerp, smoothstep } from './core/mathUtils';
 import { FrameStrides } from './entities/frameStrides';
+import { TimeWarp } from './entities/timeWarp';
+import { substepsFor } from './physics/Physics';
 import { RideGlide } from './core/rideGlide';
 import { Engine } from './core/Engine';
 import { Loop, type LoopTick } from './core/Loop';
@@ -49,6 +51,7 @@ import type { NavGrid } from './world/NavGrid';
 import { layHerLatticeNow, playerNavGrid } from './world/playerLattice';
 import { RouteScheduler } from './world/routeScheduler';
 import { CharacterCreation, CuteODex, Hud, LiftPanel, ScreenControls, TapBurst, WhatsNew } from './ui';
+import { FastForwardOverlay } from './ui/FastForward';
 import type { PrizeParadeItem } from './ui/DexPrize';
 import { catalogueThing, iconWarmPending, queueIconWarm, warmIcons } from './ui/thingIcon';
 import { ActionChips, chipThings } from './ui/ActionChips';
@@ -74,6 +77,9 @@ import { ShaderWarmup } from './boot/shaderWarmup';
 import { CheckClock, checkClockRequested } from './core/checkClock';
 import { lazyPartsFetching, watchLazyParts } from './world/LazyPart';
 import { batchParkStatics, freezeParkStatics } from './world/parkStatics';
+import { HorizonCull, crowdHorizonCount, horizonCullRequested } from './world/horizonCull';
+import { StaticSections } from './world/sectionStatic';
+import { terrainEdgeRadius } from './world/boundary';
 import { staticBatchRequested } from './world/staticBatch';
 import { PerfOverlay } from './ui/PerfOverlay';
 import { localToWorld } from './world/spaceOrigins';
@@ -322,6 +328,8 @@ export class Game {
   /** The library's picture-book reader (#717) — a mode over the paused park. */
   readonly bookReader: LazyBookReader;
   readonly whatsNew: WhatsNew;
+  /** The speed blur and the blinking ⏩ while a long journey fast-forwards the world (`ui/FastForward.ts`). */
+  private readonly fastForward: FastForwardOverlay;
   readonly parkMap: ParkMap;
   readonly saveSystem: SaveSystem;
 
@@ -331,11 +339,12 @@ export class Game {
   private started = false;
 
   /**
-   * How fast the world runs. 1 normally; the stair ride winds it up so a child
-   * arrives on the next floor before they wonder what is happening.
+   * How fast the world runs: real time, except while a long tapped journey
+   * fast-forwards it (`entities/timeWarp.ts`, Jim, 19 Dec 2026: *"instead of
+   * running super-fast, time should speed up when travelling a long way"*).
    */
-  private timeScale = 1;
-  /** Game time, accumulated at `timeScale`, for every animation phase. */
+  private readonly warp = new TimeWarp();
+  /** Game time, accumulated at the warp's scale, for every animation phase. */
   private elapsed = 0;
   /** Per-frame memo for {@link currentZones}. -1 so the first call always builds. */
   private zoneCacheFrame = -1;
@@ -468,6 +477,15 @@ export class Game {
     // than a mesh at a time (`world/parkStatics.ts`, step 14). `?staticBatch=0`
     // leaves them drawing themselves, for comparing the two pictures.
     if (staticBatchRequested()) batchParkStatics(this.world);
+    // …and what is still one mesh across the park — the paths, a ride's rails,
+    // the boundary wall — is cut into squares of ground, so the frustum and the
+    // planet's horizon can skip the pieces she cannot see
+    // (`world/sectionStatic.ts`). `?horizonCull=0` leaves them whole.
+    if (horizonCullRequested()) {
+      const measuredWhole = new Set<Object3D>();
+      for (const zone of this.world.interactZones()) if (zone.highlight) measuredWhole.add(zone.highlight.object);
+      this.sections.cut([...this.world.parkRoots, this.world.ferrisWheel.group], measuredWhole);
+    }
     // The live game takes every space she is not in out of the scene graph
     // (120 fps plan, step 2). Here rather than in `World`, on purpose: a
     // headless `World` built by a check keeps the one graph it always had —
@@ -476,6 +494,10 @@ export class Game {
     // The sun's shadow map is drawn only when something in it changed
     // (`world/sunShadowCache.ts`, 120 fps plan step 12).
     this.world.dayNight.installShadowCache(this.engine.renderer);
+    // Nothing the planet's curve hides is drawn (`world/horizonCull.ts`). After
+    // the shadow cache, so it is switched off before the shadow pass starts.
+    this.horizon.install(this.engine.renderer, terrainEdgeRadius());
+    this.sections.install(this.engine.renderer);
 
     // Spawn at the park edge by the gate, looking into the park — or wherever a
     // continued game left off (see `resolveSpawn`).
@@ -812,6 +834,9 @@ export class Game {
     // frame renders, and mounted like every other overlay, as a plain DOM
     // child of `uiRoot` rather than anything the world needs to know about.
     this.whatsNew = new WhatsNew(uiRoot);
+    // The speed blur and the blinking ⏩ while the world is fast-forwarded
+    // (Jim, 19 Dec 2026). First in `uiRoot`, so every HUD pill draws over it.
+    this.fastForward = new FastForwardOverlay(uiRoot);
     // The park map (GAME_DESIGN.md #24/#30d). Mounts its own HUD pill, same as
     // the Cute-o-dex above; reads `world`/`player` and reuses the tap navigator
     // for tap-to-travel rather than a second movement path. `miniGames` is
@@ -825,6 +850,7 @@ export class Game {
       // this renderer the first time the map draws it.
       renderer: this.engine.renderer,
       walkTo: (x, y, z) => this.tapNavigator.navigateTo(x, y, z),
+      destination: () => this.tapNavigator.destination,
       // The same question the HUD's own menu asks every frame, through the same
       // one owner — see `core/attraction.ts`. It was written out longhand here
       // and would have been written out longhand a second time in `tick` for
@@ -1138,6 +1164,7 @@ export class Game {
 
     this.frameContext = {
       dt: 0,
+      timeScale: 1,
       elapsed: 0,
       frame: 0,
       input: this.input,
@@ -1617,6 +1644,11 @@ export class Game {
    */
   private perfProbe: PerfProbe | null = null;
 
+  /** What the planet's curve hides from each draw (`world/horizonCull.ts`). */
+  readonly horizon = new HorizonCull();
+  /** The park's big static meshes, cut into sections (`world/sectionStatic.ts`). */
+  readonly sections = new StaticSections();
+
   /** The space a continued save restored her to, for the `?perf=1` report; `null` for a fresh start. */
   private perfStartPlace: string | null = null;
   /**
@@ -1713,6 +1745,10 @@ export class Game {
       canvas: [gl.drawingBufferWidth, gl.drawingBufferHeight],
       viewport: [window.innerWidth, window.innerHeight],
       hardwareConcurrency: navigator.hardwareConcurrency,
+      // What the planet's curve hid from the last draw, and the sections the
+      // big meshes were cut into (`world/horizonCull.ts`, `sectionStatic.ts`).
+      horizon: { ...this.horizon.stats },
+      sections: { meshes: this.sections.count.meshes, sections: this.sections.count.sections },
     };
   }
 
@@ -2444,6 +2480,7 @@ export class Game {
     this.bookReader.dispose();
     this.cuteODex.dispose();
     this.whatsNew.dispose();
+    this.fastForward.dispose();
     this.parkMap.dispose();
     this.hud.dispose();
     this.sky.dispose();
@@ -2452,7 +2489,7 @@ export class Game {
 
   // ------------------------------------------------------------------ frame
 
-  /** See `entities/frameStrides.ts`: once a frame, or once a stride while dashing. */
+  /** See `entities/frameStrides.ts`: once a frame, or once a stride while the world is fast-forwarded. */
   private readonly strides = new FrameStrides();
 
   /**
@@ -2654,14 +2691,21 @@ export class Game {
     this.world.dayNight.setPaused(paused);
 
     // Fast-forward is a *time* effect, not an animation one: scaling the frame
-    // delta speeds the clock, the sky, the escalators, the walk cycle and the
-    // stair ride all at once, and nothing downstream needs to know about it.
+    // delta speeds the clock, the sky, the crowd, the rides and her walk all at
+    // once, and nothing downstream needs to know about it. It is pause turned
+    // the other way, and the navigator asks for it: a long journey is walked
+    // at her own pace while the world runs faster round her (`timeWarp.ts`).
     // Pausing still runs `elapsed` at normal speed so idle animations keep
-    // breathing behind the pause screen, exactly as they always have.
-    const scaled = paused ? tick.dt : tick.dt * this.timeScale;
-    this.elapsed += paused ? tick.dt : scaled;
+    // breathing behind the pause screen, exactly as they always have; a pause
+    // leaves the warp where it was, and the frame after it picks up from there.
+    const scaled = paused ? tick.dt : this.warp.advance(tick.dt, this.tapNavigator.timeScale);
+    this.elapsed += scaled;
 
     this.frameContext.dt = paused ? 0 : scaled;
+    this.frameContext.timeScale = paused ? 1 : this.warp.scale;
+    // On screen, it shows: blur at the edges and a blinking ⏩, coming and
+    // going with the scale itself (`ui/FastForward.ts`).
+    this.fastForward.update(this.frameContext.timeScale);
     this.frameContext.elapsed = this.elapsed;
     this.frameContext.frame = tick.frame;
 
@@ -2670,8 +2714,9 @@ export class Game {
     // devices, and the navigator pushes it back on the character's behalf before
     // anybody reads it. Registered as an ordinary system it would be a frame
     // late — which, since the scan happens first, means never moving at all.
-    // A tapped dash (`entities/tapDash.ts`) is cut into strides here, each an
-    // ordinary navigator update and `player.update` — see `FrameStrides`.
+    // A fast-forwarded frame (`entities/timeWarp.ts`) is cut into strides here,
+    // each an ordinary navigator update and `player.update` — see
+    // `FrameStrides`.
     if (!paused) this.strides.step(this.frameContext, this.tapNavigator, this.player, this.parade);
 
     // **The arrival camera — the three beats Jim asked for.** Jim, 3 September
@@ -2945,8 +2990,11 @@ export class Game {
     // pet is drawn. See `entities/parade/ParadeMember.ts`.
     for (const system of this.systems) system.update(this.frameContext);
     // Everything has moved: the physics world catches up, carrying riders and
-    // moving anybody something walked into (`physics/Physics.ts`).
-    this.world.physics.step(this.frameContext.dt);
+    // moving anybody something walked into (`physics/Physics.ts`). A
+    // fast-forwarded frame is sliced so no free body takes a step longer than
+    // the physics' own `MAX_STEP`; a real-time frame is one step, as always.
+    const physicsDt = this.frameContext.dt;
+    this.world.physics.step(physicsDt, this.warp.scale > 1 ? substepsFor(physicsDt) : 1);
 
     this.updateHud(tick);
     // Every label has said what it wants this frame; now the one owner decides
@@ -3050,6 +3098,8 @@ export class Game {
    */
   private noteView(): PerspectiveCamera {
     const camera = this.cameraOverride ?? this.camera.camera;
+    this.sections.keepHonest();
+    crowdHorizonCount.children = 0;
     cullCrowdsFor(this.engine.scene, camera);
     chooseBridgeLevels(this.engine.scene, camera);
     noteNpcViewCamera(camera);
@@ -3621,8 +3671,14 @@ export class Game {
     if (!this.miniGames.hidesPark) {
       this.sky.render(renderer);
       renderer.clearDepth();
-      // The crowd was culled for `camera` in `render`, before the hold.
-      renderer.render(this.engine.scene, camera);
+      // The crowd was culled for `camera` in `render`, before the hold; and the
+      // planet's curve culls with the frustum for this pass alone.
+      this.horizon.begin(camera);
+      try {
+        renderer.render(this.engine.scene, camera);
+      } finally {
+        this.horizon.end();
+      }
       // The ferris wheel's car, drawn a second time over the finished frame.
       // The camera is bolted inside it, so nothing outside it should ever be in
       // front — but the ride flies through twelve-metre cloud puffs, and while
@@ -3698,6 +3754,7 @@ function resolveSpawn(place: SavedPlace | undefined): Vector3 {
 
 interface MutableFrameContext {
   dt: number;
+  timeScale: number;
   elapsed: number;
   frame: number;
   readonly input: InputSystem;

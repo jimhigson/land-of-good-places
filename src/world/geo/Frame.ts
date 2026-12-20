@@ -33,7 +33,8 @@ const LOCAL_UP = /* @__PURE__ */ new Vector3(0, 1, 0);
  * `rotation.x = -PI/2` discs, is **correct without modification** once its
  * parent carries this quaternion. That is not a theory: it is the measured
  * difference between `LampPosts.ts` (correct, because `instanceAt` leans every
- * instance) and `tapMarker.ts` (wrong, because nothing downstream leans it).
+ * instance) and `tapMarker.ts` as it was until 19 Dec 2026 (wrong, because
+ * nothing downstream leaned it; its root is now stood on the ground it marks).
  *
  * ## Why `fromBearing` is built the way it is
  *

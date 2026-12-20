@@ -163,8 +163,6 @@ export const FLAT_PRIMITIVE_BASELINE: Readonly<Record<string, BaselineEntry>> = 
   "src/art/models/ponytail.ts::Y_DIFFERENCE::point.y - scratchOrigin.y": { count: 1, rule: 'Y_DIFFERENCE' },
   "src/art/models/shoes.ts::FLAT_DISC::new TorusGeometry(0.13, 0.034, 8, 24).rotateX(Math.PI / 2)": { count: 1, rule: 'FLAT_DISC' },
   "src/art/models/shoes.ts::HARD_UP::new Vector3(0, 1, 0)": { count: 1, rule: 'HARD_UP' },
-  "src/art/models/tapMarker.ts::FLAT_DISC::this.disc.rotation.x = -Math.PI / 2": { count: 1, rule: 'FLAT_DISC' },
-  "src/art/models/tapMarker.ts::FLAT_DISC::this.ring.rotation.x = -Math.PI / 2": { count: 1, rule: 'FLAT_DISC' },
   "src/art/style/shapes.ts::Y_DIFFERENCE::to.y - from.y": { count: 1, rule: 'Y_DIFFERENCE' },
   "src/core/IsoCamera.ts::HARD_UP::new Vector3(0, 1, 0)": { count: 1, rule: 'HARD_UP' },
   "src/core/IsoCamera.ts::Y_DIFFERENCE::eye.y - this.offset.y": { count: 1, rule: 'Y_DIFFERENCE' },

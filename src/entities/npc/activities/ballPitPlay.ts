@@ -155,6 +155,43 @@ export class BallPitPlay implements Activity {
     }
   }
 
+  /**
+   * **Landed in the balls off the ginormous slide** (`RoofSlideTrip`): a play
+   * from where she is, then straight out past the wall on her side. With the
+   * pit holding all of the crowd it may, straight out at once — a child is
+   * never left in the pit to find her own way out through its wall. False, and
+   * nothing started, with no pit, or with her not in it.
+   */
+  startInPit(host: ActivityHost, context: DriverContext): boolean {
+    const pit = crowdBallPitNow();
+    if (!pit || this.phase !== 'none') return false;
+    const dx = context.position.x - pit.x;
+    const dz = context.position.z - pit.z;
+    const out = Math.hypot(dx, dz);
+    if (out > OUTSIDE) return false;
+    const ux = out > 1e-3 ? dx / out : 1;
+    const uz = out > 1e-3 ? dz / out : 0;
+    this.exit.x = pit.x + ux * STRAIGHT_OUT_TO;
+    this.exit.z = pit.z + uz * STRAIGHT_OUT_TO;
+    this.straightOut = true;
+    this.hopped = true;
+    this.kickAt = -1;
+    this.sinceLaugh = LAUGH_GAP;
+    if (this.slot.full) {
+      this.startOut(context);
+      return true;
+    }
+    this.slot.claim();
+    this.voice = host.rng.range(0.9, 1.15);
+    this.dashesLeft = host.rng.int(MIN_DASHES, MAX_DASHES);
+    this.phase = 'play';
+    this.wait = host.rng.range(FIRST_KICK_MIN, FIRST_KICK_MAX);
+    this.heading = towardsMiddle(context, pit);
+    this.nextSpot(host, context, pit);
+    this.laugh(context);
+    return true;
+  }
+
   private begin(host: ActivityHost, context: DriverContext, pit: CrowdBallPit, ux: number, uz: number): void {
     this.phase = 'in';
     this.slot.claim();

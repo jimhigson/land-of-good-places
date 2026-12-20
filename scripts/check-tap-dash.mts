@@ -1,6 +1,6 @@
 /**
- * **Tap to go: does a long journey dash, and does the dash stay a walk in
- * everything but speed?**
+ * **Tap to go: does a long journey fast-forward the world, and is it still a
+ * walk in everything but the clock?**
  *
  * ```
  * pnpm run check:tap-dash
@@ -9,16 +9,29 @@
  * Jim, 11 November 2026: *"if selecting a place on the map more than a short
  * distance away, the player should run there at super-speed … normal for
  * journeys of less than 1.5s seconds, and ramp up linearly to provide a max
- * travel time of about 4s."* The curve is `src/entities/tapDash.ts`, one owner;
- * this proves three things about it, on the real park.
+ * travel time of about 4s."* And 19 December 2026: *"instead of running
+ * super-fast, time should speed up when travelling a long way."* The curve is
+ * `src/entities/tapDash.ts`, one owner, and it now picks how much faster the
+ * whole world runs (`src/entities/timeWarp.ts` eases into it) rather than how
+ * fast she runs; the name "dash" is kept for the check and its pins. This
+ * proves three things about it, on the real park.
  *
- * ## 1. The curve (pure, in the parent)
+ * Each journey is run the way `Game.tick` runs a frame: the navigator's
+ * `timeScale` read at the frame's start, the warp turning the real frame into
+ * game time, her strides, her pets and the sliced physics all given that game
+ * time, and the door-to-door time counted on the wall clock.
  *
- * Asked of `tapDash.ts`'s own functions over a 0.05 m grid to 1 km: a walk up
- * to 1.5 s of walking; continuous at the threshold; travel time never falling
- * as the journey grows; never reaching 4 s; at or above a sprint for every
- * journey of 3.5 s or more at a walk; and a stride that fits inside every
- * radius the navigator steers by and inside `PLAYER_LONGEST_STEP`.
+ * ## 1. The curve and the warp (pure, in the parent)
+ *
+ * Asked of `tapDash.ts`'s own functions over a 0.05 m grid to 1 km: real time
+ * up to 1.5 s of walking; continuous at the threshold; travel time never
+ * falling as the journey grows; never reaching 4 s; at or above a sprint on the
+ * wall clock for every journey of 3.5 s or more at a walk; and a stride that
+ * fits inside every radius the navigator steers by and inside
+ * `PLAYER_LONGEST_STEP`, on the longest frame a warp ever makes. And of
+ * `TimeWarp` itself, frames fed by hand: it eases in over a fraction of a
+ * second, it is real time the frame a journey is taken away, and a hitch is
+ * not fast-forwarded whole.
  *
  * ## 2. Real journeys on real parks (a child per seed)
  *
@@ -44,8 +57,10 @@
  *
  * Per journey it asserts:
  *
- * - **Short ones are walks**: under the threshold she never goes faster than
- *   the walk.
+ * - **Short ones are walks in real time**: under the threshold she never
+ *   goes faster than the walk and the world is never fast-forwarded.
+ * - **She always walks**: on every journey her own speed, in game time, never
+ *   passes the walk; every long one fast-forwards the world instead.
  * - **Long ones arrive in about 4 s**: every dash arrives within
  *   {@link ARRIVE_BY} seconds, and the longest route on each seed takes at
  *   least {@link LONGEST_AT_LEAST} — the cap is reached, not merely respected.
@@ -102,6 +117,7 @@ import {
   DASH_MAX_STRIDES,
 } from '../src/entities/tapDash.ts';
 import { MAX_FRAME_DELTA, PLAYER_LONGEST_STEP, PLAYER_MAX_SPEED, PLAYER_SPRINT_MULTIPLIER } from '../src/core/constants.ts';
+import { TimeWarp, WARP_STEADY_MAX } from '../src/entities/timeWarp.ts';
 import { ARRIVE_RADIUS, WAYPOINT_RADIUS } from '../src/entities/TapNavigator.ts';
 import { bandWalkedThrough, type PortalBand } from '../src/world/tapSpacing.ts';
 import { offeredParkFile } from '../src/world/prebuilt/parkFileStore.ts';
@@ -171,6 +187,12 @@ const SEEDS = [5, 0, 9, 13];
  * source edit's. Under it, with the hop out, parks 0, 5 and 13 go red
  * (4.60-4.67 s) and park 9 stays green (4.33 s); with the clear-dash out, and
  * with both out, all four go red (4.60-5.07 s).
+ *
+ * **Since 19 Dec 2026 the dash is a time warp** (`timeWarp.ts`): she walks
+ * while the world runs faster, so there is no 60 m/s slide along a face to
+ * recover from, and the clear-dash fix (`DASH_CLEAR_AHEAD`) went with the
+ * dash. The pins stand as long journeys started off her map, where the hop
+ * still bites; every number in a `why` below is the dash's, measured before.
  */
 const PINNED_JOURNEYS: readonly { readonly seed: number; readonly from: { x: number; z: number }; readonly to: { x: number; z: number }; readonly why: string }[] = [
   {
@@ -260,10 +282,10 @@ const PET_ROUTE_METRES = 90;
 /** How far her furthest pet may be when she arrives, in metres. On main they trail by at most 4.9 m. */
 const PET_ARRIVAL_LIMIT = 5;
 /**
- * The most a hitch frame may move a dash, in ordinary 60 fps frames of its
- * cruise. The check's own number, not `frameStrides.ts`'s
- * `DASH_HITCH_FRAMES`: a check that read its limit off the thing under test
- * would pass whatever that thing was set to.
+ * The most a hitch frame may fast-forward, in ordinary 60 fps frames of the
+ * journey's speed-up, on top of the hitch itself in real time. The check's
+ * own number, not `timeWarp.ts`'s `WARP_HITCH_FRAMES`: a check that read its
+ * limit off the thing under test would pass whatever that thing was set to.
  */
 const HITCH_FRAMES_ALLOWED = 1.5;
 
@@ -310,6 +332,12 @@ interface JourneyRun {
   readonly pets: number;
   /** Metres she moved on the hitch frame, when the run had one. */
   readonly hitchTravel: number;
+  /** The time scale the world ran at on the hitch frame. */
+  readonly hitchScale: number;
+  /** Whether the run had its hitch: false when the world never reached the journey's speed-up. */
+  readonly hitchDone: boolean;
+  /** The most the world was fast-forwarded on this run: 1 = real time throughout. */
+  readonly maxScale: number;
 }
 
 interface JourneyReport {
@@ -342,7 +370,7 @@ interface SeedReport {
   readonly interior: readonly JourneyReport[];
   /** The pets run: her line with her and nobody else in the park, on every journey of {@link PET_ROUTE_METRES} or more. */
   readonly pets: readonly PetReport[];
-  readonly hitch: { readonly metres: number; readonly cruise: number; readonly travel: number; readonly arrived: boolean };
+  readonly hitch: { readonly metres: number; readonly cruise: number; readonly travel: number; readonly scale: number; readonly done: boolean; readonly arrived: boolean };
 }
 
 /** A seeded stream (mulberry32) starting from `start`. */
@@ -376,6 +404,8 @@ async function child(seed: number): Promise<void> {
   const { Player } = await import('../src/entities/Player.ts');
   const { TapNavigator } = await import('../src/entities/TapNavigator.ts');
   const { FrameStrides } = await import('../src/entities/frameStrides.ts');
+  const { TimeWarp } = await import('../src/entities/timeWarp.ts');
+  const { substepsFor } = await import('../src/physics/Physics.ts');
   const { playerNavGrid } = await import('../src/world/playerLattice.ts');
   const { MAX_ROUTE_WAYPOINTS } = await import('../src/world/NavGrid.ts');
   const { PARK_BOUNDARY } = await import('../src/world/boundary.ts');
@@ -498,6 +528,7 @@ async function child(seed: number): Promise<void> {
   type Line = { parade: InstanceType<typeof Parade>; followers: { root: { position: InstanceType<typeof Vector3> } }[] };
   const context = {
     dt: 1 / 60,
+    timeScale: 1,
     elapsed: 0,
     input: input as never,
     playerPosition: player.position,
@@ -584,8 +615,12 @@ async function child(seed: number): Promise<void> {
   }
 
   // ---- one journey, one way
+  /**
+   * `dash`: the game's frame — the navigator asks for a time scale, the warp
+   * eases into it, and the world (her, her pets, the physics) is given that
+   * much game time. `walk`: the control, the warp told real time throughout.
+   */
   type Mode = 'dash' | 'walk';
-  const realBoost = player.setTravelBoost.bind(player);
 
   /** Her centre-line, thin, from a step over her feet to the top of her head. */
   const CENTRE_LINE = { radius: TUNNEL_PROBE_RADIUS, height: KID_HEIGHT - BUILDING_STEP_UP };
@@ -635,25 +670,29 @@ async function child(seed: number): Promise<void> {
    * One journey from a clean start. **Every run starts from the same state**
    * (#745's review): a dash that went wrong used to leave her airborne, with a
    * hop clearance or a boost, and the next run — the walk control — inherited
-   * it. So the navigator is cancelled, the boost dropped and she is put down
-   * fresh before every run, whatever the last one did.
+   * it. So the navigator is cancelled, the world put back to real time and she
+   * is put down fresh before every run, whatever the last one did.
+   *
+   * `hitch`: one frame as long as the clamp allows, the first frame the world
+   * is running at the journey's full speed-up — where a hitch fast-forwarded
+   * whole would carry everything furthest.
    */
   const runJourney = (pair: Journey, dt: number, mode: Mode, steer = navigator, hitch = false, line: Line | null = null) => {
-    // A fresh stride loop per run, settled at the run's own frame rate — a
-    // device steadily at 30 fps is not having a hitch every frame.
+    // A fresh stride loop and warp per run, the warp settled at the run's own
+    // frame rate — a device steadily at 30 fps is not having a hitch every
+    // frame.
     strides = new FrameStrides();
-    strides.settleAt(dt);
+    const warp = new TimeWarp();
+    warp.settleAt(dt);
     navigator.cancel();
     steer.cancel();
-    player.setTravelBoost = realBoost;
-    realBoost(1);
+    context.timeScale = 1;
     input.moveX = 0;
     input.moveY = 0;
     input.sprint = false;
     input.jumpAsked = false;
     input.jumpNow = false;
     player.poseThisUpdate = true;
-    player.setTravelBoost = mode === 'walk' ? () => realBoost(1) : realBoost;
 
     if (pair.from.y === undefined) quietly(() => player.teleport(pair.from.x, pair.from.z));
     else quietly(() => player.teleportTo(pair.from.x, pair.from.y as number, pair.from.z));
@@ -730,10 +769,19 @@ async function child(seed: number): Promise<void> {
     let bandFired = false;
     let petsAtArrival = 0;
     let hitchTravel = 0;
-    let firstFrame = true;
+    let hitchScale = 0;
+    let hitchDone = false;
+    let maxScale = 1;
     while (steer.isNavigating && seconds < 90) {
-      // The hitch: the first frame after the tap, as long as the clamp allows.
-      context.dt = hitch && firstFrame ? MAX_FRAME_DELTA : dt;
+      // The hitch: one frame as long as the clamp allows, once the world is
+      // running at the journey's full speed-up.
+      const hitchNow = hitch && !hitchDone && warp.scale >= cruise * 0.99 && cruise > 1;
+      const realDt = hitchNow ? MAX_FRAME_DELTA : dt;
+      // The frame as `Game.tick` makes it: the navigator's ask, read before
+      // anything steers, eased by the warp into the frame's game time.
+      context.dt = warp.advance(realDt, mode === 'walk' ? 1 : steer.timeScale);
+      context.timeScale = warp.scale;
+      maxScale = Math.max(maxScale, warp.scale);
       context.elapsed += context.dt;
       context.frame += 1;
       const beforeX = player.position.x;
@@ -741,10 +789,14 @@ async function child(seed: number): Promise<void> {
       input.beginFrame();
       strides.step(context, steer, player, line?.parade ?? null, record);
       line?.parade.update(context);
-      // And the physics catches up, as `Game.tick` ends every frame.
-      physics.step(context.dt);
-      if (hitch && firstFrame) hitchTravel = Math.hypot(player.position.x - beforeX, player.position.z - beforeZ);
-      firstFrame = false;
+      // And the physics catches up, as `Game.tick` ends every frame: sliced
+      // while the world is fast-forwarded.
+      physics.step(context.dt, warp.scale > 1 ? substepsFor(context.dt) : 1);
+      if (hitchNow) {
+        hitchDone = true;
+        hitchScale = warp.scale;
+        hitchTravel = Math.hypot(player.position.x - beforeX, player.position.z - beforeZ);
+      }
       context.dt = dt;
       maxStrides = Math.max(maxStrides, strides.lastStrides);
       // **The frame's line, as every door reads it.** After a frame cut into
@@ -773,7 +825,8 @@ async function child(seed: number): Promise<void> {
       const here = ndcOf();
       // flat-ok: NDC — a position on the phone's screen, not a height in the world
       cameraWorst = Math.max(cameraWorst, Math.abs(here.x - rest.x), Math.abs(here.y - rest.y));
-      seconds += dt;
+      // The wall clock, which is what a child waits on.
+      seconds += realDt;
       if (!steer.isNavigating) {
         arrived = Math.hypot(target.x - player.position.x, target.z - player.position.z) <= ARRIVE_RADIUS + 1e-6;
         for (const pet of line?.followers ?? []) {
@@ -781,7 +834,9 @@ async function child(seed: number): Promise<void> {
         }
       }
     }
-    // Hands off: she comes to rest wherever she comes to rest.
+    // Hands off: she comes to rest wherever she comes to rest, in real time.
+    context.dt = dt;
+    context.timeScale = 1;
     for (let i = 0; i < Math.ceil(1.5 / dt); i += 1) {
       context.elapsed += dt;
       input.beginFrame();
@@ -828,8 +883,6 @@ async function child(seed: number): Promise<void> {
       }
     }
     steer.cancel();
-    player.setTravelBoost = realBoost;
-    realBoost(1);
     const run: JourneyRun = {
       arrived,
       seconds,
@@ -849,6 +902,9 @@ async function child(seed: number): Promise<void> {
       petsAtArrival,
       pets: line?.followers.length ?? 0,
       hitchTravel,
+      hitchScale,
+      hitchDone,
+      maxScale,
     };
     return { run, metres, cruise, samples: trace.length };
   };
@@ -873,9 +929,16 @@ async function child(seed: number): Promise<void> {
     }
   }
   // **A hitch does not pop her** (#745's QA): the longest route at 60 fps with
-  // the first frame after the tap as long as the clamp allows.
+  // one frame as long as the clamp allows, once the world is at full speed-up.
   const hitchRun = runJourney(longest[0] as Pair, 1 / 60, 'dash', navigator, true);
-  const hitch = { metres: hitchRun.metres, cruise: hitchRun.cruise, travel: hitchRun.run.hitchTravel, arrived: hitchRun.run.arrived };
+  const hitch = {
+    metres: hitchRun.metres,
+    cruise: hitchRun.cruise,
+    travel: hitchRun.run.hitchTravel,
+    scale: hitchRun.run.hitchScale,
+    done: hitchRun.run.hitchDone,
+    arrived: hitchRun.run.arrived,
+  };
 
   // **Her pets arrive with her** — their own run, still with nobody else in
   // the park. Her parade is built only now, so every run above was her alone.
@@ -1001,22 +1064,105 @@ function curve(): void {
     underCap && DASH_CRUISE_SECONDS < DASH_MAX_SECONDS,
     `no journey cruises for ${DASH_CRUISE_SECONDS} s (1 km: ${dashSeconds(1000).toFixed(3)} s), under the ${DASH_MAX_SECONDS} s door-to-door cap${underCap ? '' : ` — ${overCap}`}`,
   );
-  check(sprintPast, `every journey of 3.5 s or more at a walk runs at least a sprint (${sprint.toFixed(1)} m/s)${sprintPast ? '' : ` — ${slowPast}`}`);
+  check(sprintPast, `every journey of 3.5 s or more at a walk covers ground at least as fast as a sprint (${sprint.toFixed(1)} m/s) on the wall clock${sprintPast ? '' : ` — ${slowPast}`}`);
   check(
     DASH_STRIDE <= PLAYER_LONGEST_STEP && DASH_STRIDE < ARRIVE_RADIUS && DASH_STRIDE < WAYPOINT_RADIUS,
     `a stride (${DASH_STRIDE} m) fits PLAYER_LONGEST_STEP (${PLAYER_LONGEST_STEP.toFixed(3)}), ARRIVE_RADIUS (${ARRIVE_RADIUS}) and WAYPOINT_RADIUS (${WAYPOINT_RADIUS})`,
   );
-  const fastest = dashCruiseSpeed(300);
+  // The longest frame a fast-forwarded journey ever hands her: a clamped frame
+  // on a device steadily at 30 fps, the world at a 300 m journey's speed-up —
+  // the hitch is not fast-forwarded past a typical frame's worth.
+  const fastestScale = dashBoost(300);
+  const worstFrame = MAX_FRAME_DELTA + (fastestScale - 1) * WARP_STEADY_MAX;
+  const worstStrides = dashSubsteps(sprint, worstFrame);
   check(
-    (fastest * MAX_FRAME_DELTA) / dashSubsteps(fastest, MAX_FRAME_DELTA) <= DASH_STRIDE + 1e-9 && dashSubsteps(fastest, MAX_FRAME_DELTA) <= DASH_MAX_STRIDES,
-    `a 300 m dash at the clamped frame is cut into ${dashSubsteps(fastest, MAX_FRAME_DELTA)} strides of ≤ ${DASH_STRIDE} m`,
+    (sprint * worstFrame) / worstStrides <= DASH_STRIDE + 1e-9 && worstStrides <= DASH_MAX_STRIDES,
+    `a 300 m journey's worst frame (${worstFrame.toFixed(3)} s of game time at ${fastestScale.toFixed(1)}x) is cut into ${worstStrides} strides of ≤ ${DASH_STRIDE} m at a sprint`,
   );
+  timeWarp();
   check(dashBoostNow(dashBoost(150), 0.5) === 1, `the brake hands over to the walk by the marker (boost ${dashBoostNow(dashBoost(150), 0.5)} at 0.5 m out; brake starts ${(v * DASH_BRAKE_SECONDS).toFixed(2)} m out)`);
-  check(DASH_CADENCE_SPEED > sprint, `the leg cadence cap (${DASH_CADENCE_SPEED.toFixed(1)} m/s) is above a sprint, so no walk or sprint cycle changes`);
-  console.log('    route   at a walk   dash speed   travel');
+  check(DASH_CADENCE_SPEED > sprint, `the leg cadence cap (${DASH_CADENCE_SPEED.toFixed(1)} m/s) is above a sprint, so no real-time walk or sprint cycle changes`);
+  console.log('    route   at a walk   speed-up   wall-clock speed   travel');
   for (const L of [5, DASH_THRESHOLD_METRES, 24, 50, 100, 200, 280]) {
-    console.log(`  ${L.toFixed(1).padStart(6)} m ${(L / v).toFixed(2).padStart(8)} s ${dashCruiseSpeed(L).toFixed(1).padStart(9)} m/s ${dashSeconds(L).toFixed(2).padStart(6)} s`);
+    console.log(`  ${L.toFixed(1).padStart(6)} m ${(L / v).toFixed(2).padStart(8)} s ${dashBoost(L).toFixed(2).padStart(8)}x ${dashCruiseSpeed(L).toFixed(1).padStart(12)} m/s ${dashSeconds(L).toFixed(2).padStart(8)} s`);
   }
+}
+
+/**
+ * **The warp's easing (`timeWarp.ts`), pure.** Asked of the real class with
+ * frames fed by hand: it winds up rather than cuts, it is real time again the
+ * frame a journey is taken away, and a hitch is not fast-forwarded whole.
+ */
+function timeWarp(): void {
+  console.log('\n— the time warp (timeWarp.ts) —');
+  const wanted = dashBoost(280);
+  const frame = 1 / 60;
+  const warp = new TimeWarp();
+  warp.settleAt(frame);
+  let previous = 1;
+  let rising = true;
+  let firstFrame = 0;
+  let reachedAt = Infinity;
+  for (let i = 1; i <= 120; i += 1) {
+    const game = warp.advance(frame, wanted);
+    if (i === 1) firstFrame = warp.scale;
+    if (warp.scale < previous - 1e-12) rising = false;
+    if (Math.abs(game - frame * warp.scale) > 1e-12) rising = false;
+    if (reachedAt === Infinity && warp.scale >= wanted - 1e-9) reachedAt = i * frame;
+    previous = warp.scale;
+  }
+  check(
+    rising && firstFrame < 1.2 && reachedAt >= 0.25 && reachedAt <= 0.8,
+    `it eases in: ${wanted.toFixed(2)}x asked, ${firstFrame.toFixed(3)}x on the first frame, rising every frame, reached in ${reachedAt.toFixed(2)} s (0.25-0.8 s)`,
+  );
+  const hitchGame = warp.advance(MAX_FRAME_DELTA, wanted);
+  const hitchAllowed = MAX_FRAME_DELTA + (wanted - 1) * frame * 1.5;
+  check(
+    hitchGame <= hitchAllowed,
+    `a ${MAX_FRAME_DELTA.toFixed(3)} s hitch at ${wanted.toFixed(2)}x is ${hitchGame.toFixed(3)} s of game time (≤ ${hitchAllowed.toFixed(3)}: the hitch in real time, and no more than 1.5 ordinary frames fast-forwarded; ${(MAX_FRAME_DELTA * wanted).toFixed(3)} s if it were fast-forwarded whole)`,
+  );
+  const dropped = warp.advance(frame, 1);
+  check(warp.scale === 1 && dropped === frame, `taken away, it is real time that very frame (scale ${warp.scale}, ${dropped.toFixed(4)} s for a ${frame.toFixed(4)} s frame)`);
+  const still = new TimeWarp();
+  let untouched = true;
+  for (const dt of [1 / 120, 1 / 60, 1 / 30, MAX_FRAME_DELTA]) if (still.advance(dt, 1) !== dt) untouched = false;
+  check(untouched, 'a frame nobody asked to speed up is handed on exactly as it came, at every frame rate');
+  // A held world (`?clock=`'s drawn frames, an iris) ticks at 0: those frames
+  // are no time at all, and must not teach the typical frame — 300 of them
+  // dragged it towards 0, the next real frame read as a hitch, and the
+  // speed-up crawled (found by check:map-indoors' second case on #967). The
+  // control: the same warp, unheld, winds up the same way on the same frames.
+  const held = new TimeWarp();
+  const unheld = new TimeWarp();
+  held.settleAt(frame);
+  unheld.settleAt(frame);
+  let heldGame = 0;
+  for (let i = 0; i < 300; i += 1) heldGame += held.advance(0, wanted);
+  let heldUp = 0;
+  let unheldUp = 0;
+  for (let i = 0; i < 10; i += 1) {
+    heldUp += held.advance(frame, wanted);
+    unheldUp += unheld.advance(frame, wanted);
+  }
+  check(
+    heldGame === 0 && held.scale > 1 && Math.abs(heldUp - unheldUp) < 1e-12,
+    `300 held frames are no time (${heldGame} s) and change nothing: the next 10 frames are ${heldUp.toFixed(4)} s of game time, as unheld ${unheldUp.toFixed(4)} s`,
+  );
+  // A device steadily at 12 fps (every frame clamped at MAX_FRAME_DELTA) learns
+  // that as its typical frame. The fastest journey's frames there must still be
+  // no longer than a hitch at 30 fps, by this check's own allowance
+  // (HITCH_FRAMES_ALLOWED of those frames fast-forwarded): every system in the
+  // park is handed that frame whole. Before WARP_STEADY_MAX they were 0.675 s.
+  const slow = new TimeWarp();
+  slow.settleAt(MAX_FRAME_DELTA);
+  const fastest = dashBoost(300);
+  let longestSlow = 0;
+  for (let i = 0; i < 120; i += 1) longestSlow = Math.max(longestSlow, slow.advance(MAX_FRAME_DELTA, fastest));
+  const boundSlow = MAX_FRAME_DELTA + (fastest - 1) * (HITCH_FRAMES_ALLOWED / 30);
+  check(
+    longestSlow <= boundSlow + 1e-12 && slow.scale >= fastest - 1e-9,
+    `at a steady ${(1 / MAX_FRAME_DELTA).toFixed(0)} fps, ${fastest.toFixed(1)}x: the longest frame is ${longestSlow.toFixed(3)} s of game time (≤ ${boundSlow.toFixed(3)} s, a hitch at 30 fps)`,
+  );
 }
 
 async function parent(): Promise<void> {
@@ -1063,13 +1209,17 @@ async function parent(): Promise<void> {
     const walkTunnels = report.journeys.reduce((sum, j) => sum + j.walk.tunnels, 0);
     check(walkTunnels === 0, `seed ${seed}: control — the sweep finds ${walkTunnels} tunnel stride(s) on the walked journeys`);
 
-    console.log('      route   dt     cruise  cruise s  dash s  walk s  rest dash/walk  max stride  strides');
+    console.log('      route   dt     cruise  cruise s  dash s  walk s  rest dash/walk  max stride  strides  top speed  peak warp');
     const shortOnes: string[] = [];
     const gaveUp: string[] = [];
     const restWorse: string[] = [];
     const late: string[] = [];
     const tunnelled: string[] = [];
     const longStride: string[] = [];
+    const ran: string[] = [];
+    const unwarped: string[] = [];
+    let warpedCount = 0;
+    let fastestFeet = 0;
     let shortCount = 0;
     let comparable = 0;
     let arrivedCount = 0;
@@ -1082,13 +1232,23 @@ async function parent(): Promise<void> {
       const label = `${journey.metres.toFixed(1)} m at dt 1/${Math.round(1 / journey.dt)}`;
       const at = journeyAt(journey);
       console.log(
-        `   ${journey.metres.toFixed(1).padStart(7)} m 1/${String(Math.round(1 / journey.dt)).padEnd(3)} ${journey.cruise.toFixed(2).padStart(6)}x ${dashSeconds(journey.metres).toFixed(2).padStart(7)} s ${dash.seconds.toFixed(2).padStart(6)} ${walk.seconds.toFixed(2).padStart(7)} ${dash.restDistance.toFixed(2).padStart(8)}/${walk.restDistance.toFixed(2)} ${dash.maxStride.toFixed(2).padStart(9)} m (moved ${dash.maxMoved.toFixed(2)}) ${String(dash.maxStrides).padStart(5)}`,
+        `   ${journey.metres.toFixed(1).padStart(7)} m 1/${String(Math.round(1 / journey.dt)).padEnd(3)} ${journey.cruise.toFixed(2).padStart(6)}x ${dashSeconds(journey.metres).toFixed(2).padStart(7)} s ${dash.seconds.toFixed(2).padStart(6)} ${walk.seconds.toFixed(2).padStart(7)} ${dash.restDistance.toFixed(2).padStart(8)}/${walk.restDistance.toFixed(2)} ${dash.maxStride.toFixed(2).padStart(9)} m (moved ${dash.maxMoved.toFixed(2)}) ${String(dash.maxStrides).padStart(5)} ${dash.maxSpeed.toFixed(2).padStart(7)} m/s ${dash.maxScale.toFixed(2).padStart(8)}x`,
       );
       if (journey.metres <= DASH_THRESHOLD_METRES) {
         shortCount += 1;
-        if (!(journey.cruise === 1 && dash.maxSpeed <= PLAYER_MAX_SPEED + 1e-6)) {
-          shortOnes.push(`${label}: cruise ${journey.cruise.toFixed(2)}x, top speed ${dash.maxSpeed.toFixed(2)} m/s`);
+        if (!(journey.cruise === 1 && dash.maxSpeed <= PLAYER_MAX_SPEED + 1e-6 && dash.maxScale === 1)) {
+          shortOnes.push(`${label}: cruise ${journey.cruise.toFixed(2)}x, top speed ${dash.maxSpeed.toFixed(2)} m/s, world at up to ${dash.maxScale.toFixed(2)}x`);
         }
+      }
+      // **She walks; the world speeds up** (Jim, 19 Dec 2026). Her own speed,
+      // in game time, never passes the walk on any journey; a long one is
+      // fast-forwarded instead. Her speed is measured off her velocity, which
+      // a put-down or a carry does not write.
+      fastestFeet = Math.max(fastestFeet, dash.maxSpeed);
+      if (dash.maxSpeed > PLAYER_MAX_SPEED + 1e-6) ran.push(`${label}: ${dash.maxSpeed.toFixed(2)} m/s ${at}`);
+      if (journey.cruise > 1.5) {
+        warpedCount += 1;
+        if (!(dash.maxScale > 1.5)) unwarped.push(`${label}: cruise ${journey.cruise.toFixed(2)}x asked, the world reached ${dash.maxScale.toFixed(2)}x ${at}`);
       }
       if (walk.arrived) {
         comparable += 1;
@@ -1113,7 +1273,9 @@ async function parent(): Promise<void> {
       if (dash.maxStride > PLAYER_LONGEST_STEP + 1e-6) longStride.push(`${label}: ${dash.maxStride.toFixed(3)} m ${at}`);
     }
     const listed = (items: readonly string[]): string => (items.length === 0 ? '' : ` — ${items.slice(0, 4).join('; ')}${items.length > 4 ? `; and ${items.length - 4} more` : ''}`);
-    check(shortCount > 0 && shortOnes.length === 0, `seed ${seed}: ${shortCount} short journeys (≤ ${DASH_WALK_SECONDS} s at a walk) never go faster than the walk${listed(shortOnes)}`);
+    check(shortCount > 0 && shortOnes.length === 0, `seed ${seed}: ${shortCount} short journeys (≤ ${DASH_WALK_SECONDS} s at a walk) never go faster than the walk, in real time${listed(shortOnes)}`);
+    check(ran.length === 0, `seed ${seed}: on all ${report.journeys.length} journeys she walks — never faster than ${PLAYER_MAX_SPEED} m/s in game time (fastest ${fastestFeet.toFixed(2)} m/s)${listed(ran)}`);
+    check(warpedCount > 0 && unwarped.length === 0, `seed ${seed}: all ${warpedCount} long journeys fast-forward the world instead${listed(unwarped)}`);
     check(comparable > 0 && gaveUp.length === 0, `seed ${seed}: the dash arrives on all ${comparable} runs the walk completes${listed(gaveUp)}`);
     check(restWorse.length === 0, `seed ${seed}: the dash comes to rest no further from the marker than the walk (+${REST_SLACK} m)${listed(restWorse)}`);
     check(arrivedCount > 0 && late.length === 0, `seed ${seed}: every dash arrives within ${ARRIVE_BY} s door to door (slowest ${slowest.toFixed(2)} s)${listed(late)}`);
@@ -1164,11 +1326,14 @@ async function parent(): Promise<void> {
     );
     const unfinished = report.pets.length - petRuns.length;
     if (unfinished > 0) process.stderr.write(`check:tap-dash: seed ${seed}: ${unfinished} of ${report.pets.length} pets runs she did not finish — the pets clause asserts nothing about them\n`);
-    // **A hitch does not pop her.**
-    const allowed = (HITCH_FRAMES_ALLOWED / 60) * dashCruiseSpeed(report.hitch.metres) + 0.05;
+    // **A hitch does not pop her.** A walk's own hitch (the clamp at the walk,
+    // which happens to anyone) plus no more than HITCH_FRAMES_ALLOWED ordinary
+    // frames of the speed-up: fast-forwarded whole, the same hitch at 11x
+    // would carry her and everything else seven metres.
+    const allowed = PLAYER_MAX_SPEED * MAX_FRAME_DELTA + (HITCH_FRAMES_ALLOWED / 60) * (report.hitch.cruise - 1) * PLAYER_MAX_SPEED + 0.05;
     check(
-      report.hitch.arrived && report.hitch.travel <= allowed,
-      `seed ${seed}: a ${MAX_FRAME_DELTA.toFixed(3)} s hitch on the first frame of a ${report.hitch.metres.toFixed(1)} m dash at 60 fps moves her ${report.hitch.travel.toFixed(2)} m (≤ ${allowed.toFixed(2)} m, about one ordinary frame)`,
+      report.hitch.done && report.hitch.arrived && report.hitch.travel <= allowed,
+      `seed ${seed}: a ${MAX_FRAME_DELTA.toFixed(3)} s hitch ${report.hitch.done ? `with the world at ${report.hitch.scale.toFixed(2)}x` : 'NEVER HAPPENED: the world never reached its speed-up'} on a ${report.hitch.metres.toFixed(1)} m journey at 60 fps moves her ${report.hitch.travel.toFixed(2)} m (≤ ${allowed.toFixed(2)} m; ${(PLAYER_MAX_SPEED * MAX_FRAME_DELTA * report.hitch.cruise).toFixed(2)} m if it were fast-forwarded whole)`,
     );
     // **Indoors.**
     for (const j of report.interior) {
@@ -1183,7 +1348,7 @@ async function parent(): Promise<void> {
         j.dash.maxStride <= PLAYER_LONGEST_STEP + 1e-6;
       check(
         ok,
-        `${label}: dashes (${j.cruise.toFixed(2)}x), arrives with the walk (${j.dash.seconds.toFixed(2)} s against ${j.walk.seconds.toFixed(2)} s; ` +
+        `${label}: fast-forwards (${j.cruise.toFixed(2)}x), arrives with the walk (${j.dash.seconds.toFixed(2)} s against ${j.walk.seconds.toFixed(2)} s; ` +
           `${j.dash.arrived ? 'arrived' : 'GAVE UP'}/${j.walk.arrived ? 'arrived' : 'walk gave up'}), rests ${j.dash.restDistance.toFixed(2)} m (walk ${j.walk.restDistance.toFixed(2)} m), ` +
           `${j.dash.tunnels} tunnel(s), ${j.dash.contractBroken} broken frame(s), longest stride ${j.dash.maxStride.toFixed(3)} m${j.dash.firstTunnel ? ` — ${j.dash.firstTunnel}` : ''}`,
       );

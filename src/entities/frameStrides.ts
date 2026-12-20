@@ -8,8 +8,6 @@ export interface StrideSteerer {
   update(context: FrameContext): void;
   /** False on a stride whose marker animation nobody will see. */
   drawThisUpdate: boolean;
-  /** True while a journey is running faster than a walk. */
-  readonly dashing: boolean;
 }
 
 /** What {@link FrameStrides} needs of the mover: `Player`. */
@@ -29,18 +27,19 @@ export interface StrideFollowers {
 
 /**
  * **The navigator steers, then she moves: once a frame — or, while a tapped
- * journey is dashing (`entities/tapDash.ts`), once per stride.**
+ * journey fast-forwards the world (`entities/timeWarp.ts`), once per stride.**
  *
  * The one owner of that loop, run by `Game.tick` and by `check:tap-dash`, so
  * the check measures the frame the game runs rather than a copy of it.
  *
- * A dash covers up to 3.5 m in a clamped frame, four times the
+ * A fast-forwarded frame is many frames of game time at once: at eleven times
+ * real time and 30 fps, a walk covers 2.7 m in it, three times the
  * `PLAYER_LONGEST_STEP` every collision, ground and step-up rule in the game is
  * sized for. Rather than re-size any of them, the frame is cut into strides of
  * at most `DASH_STRIDE` and each one is an ordinary navigator update and an
- * ordinary `Player.update` at its share of `dt` — so a dash is collided,
- * sampled, auto-hopped and steered exactly as a walk is, only more often. A
- * walk or a sprint is one stride, unchanged.
+ * ordinary `Player.update` at its share of `dt` — so a fast-forwarded walk is
+ * collided, sampled, auto-hopped and steered exactly as a walk is, only more
+ * often. A real-time walk or sprint is one stride, unchanged.
  *
  * Two things the rest of the frame reads are left the way one long step would
  * leave them:
@@ -59,34 +58,17 @@ export interface StrideFollowers {
  *
  * And two things are done **once a frame**, not once a stride: her pose and
  * the tap marker's animation are only drawn on the last stride
- * (`poseThisUpdate`, `drawThisUpdate`), so a dash costs the movement it needs
+ * (`poseThisUpdate`, `drawThisUpdate`), so a fast frame costs the movement it needs
  * and none of the drawing it does not.
  */
-/**
- * A frame longer than this many times the recent typical frame is a hitch, and
- * a dash moves only this many typical frames' worth in it. See
- * {@link FrameStrides.step}.
- */
-export const DASH_HITCH_FRAMES = 1.25;
-
 export class FrameStrides {
-  /**
-   * The recent typical frame, in seconds — an average that a single long frame
-   * moves only a tenth of the way.
-   */
-  private typicalDt = 1 / 60;
   private readonly frameStart = new Vector3();
   private readonly strideStart = new Vector3();
 
   /** Strides the last {@link step} was cut into — 1 for an ordinary frame. */
   lastStrides = 1;
-  /** Seconds of movement the last {@link step} ran — less than the frame on a dash's hitch. */
+  /** Game seconds of movement the last {@link step} ran: the whole frame. */
   lastMoveDt = 0;
-
-  /** Starts the typical frame at `dt`, as a device steadily running at it would have it. */
-  settleAt(dt: number): void {
-    this.typicalDt = dt;
-  }
 
   /**
    * Runs one frame. `afterStride` is for an instrument that wants to see every
@@ -100,22 +82,15 @@ export class FrameStrides {
     followers: StrideFollowers | null,
     afterStride?: () => void,
   ): void {
-    // **A hitch does not carry a dash** (#745's QA). The first tap of a session
-    // plans a lattice, and the frame after it is ~0.55 s, clamped to 1/12 s —
-    // which at full dash is a 7 m pop. So on a frame much longer than the
-    // recent ones, a dash moves only a typical frame's worth: the journey loses
-    // a few hundredths of a second and never jumps. A device that is steadily
-    // slow raises the typical frame with it and is not clamped at all. Walks
-    // and sprints are never touched.
+    // A hitch is not fast-forwarded (`timeWarp.ts`), so a long frame never
+    // reaches here as a jump: whatever `dt` the world was given, she is given.
     const frameDt = context.dt;
-    const typical = this.typicalDt;
-    this.typicalDt += (frameDt - typical) * 0.1;
-    const moveDt = steerer.dashing ? Math.min(frameDt, typical * DASH_HITCH_FRAMES) : frameDt;
+    const moveDt = frameDt;
     this.lastMoveDt = moveDt;
     const strides = steerer.stridesFor(moveDt);
     this.lastStrides = Math.max(1, strides);
     const path = mover.framePath;
-    if (strides <= 1 && moveDt === frameDt) {
+    if (strides <= 1) {
       path.count = 0;
       steerer.update(context);
       mover.update(context);

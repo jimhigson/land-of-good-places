@@ -1071,115 +1071,151 @@ kbd {
 
 /* ---- the face-painting stall (additive) ----
    `.facepaint-panel` also carries `.shop-panel` (see FacePaintPanel.ts), so the
-   full-screen backdrop, open/close transition and `.shop-card` frame all come
-   free from the rules above. Only what's genuinely different about this panel
-   — a design grid instead of a priced list, a lighter second button, and the
-   painting-moment brush/sparkles — needs its own rules here.
+   open/close transition comes free from the rules above, and its body is built
+   from the creator's `.charcreate-body` / `.charcreate-preview` /
+   `.charcreate-controls` (GAME_DESIGN.md's PREVIEW RULE). What is different —
+   a full-bleed card that is nearly all face, and a tray of small glyph buttons
+   — is below. */
 
-   GAME_DESIGN.md's PREVIEW RULE (28 July 2026) made this the character-creation
-   screen with one choice on it, so its body is now built from
-   `.charcreate-body` / `.charcreate-preview` / `.charcreate-controls` further
-   down this file, and everything those solved — the sticky preview column on a
-   wide screen, and the phone-portrait split into a fixed preview band above a
-   scrolling controls pane — is inherited rather than re-solved here. The two
-   rules below are the whole difference. A third, `.facepaint-controls`
-   (opting back out of `.charcreate-controls`'s `max-width` cap on a wide
-   screen), was removed 31 July 2026 when that cap was — see
-   `.charcreate-controls` further down: this screen never needed anything
-   beyond what it now gets by default. */
+/* **Her face is the screen** (Jim, 19 Dec 2026: "their face should be >50%
+   of the screen, showing their body doesn't matter and the buttons don't need
+   to be very large"). The card is full-bleed, the preview fills all of it but
+   one small tray, and the tray is a strip along the bottom held upright and a
+   column down the right on its side — never over the picture, so no button
+   sits on her face. `FacePaintPanel`'s `FACE_MARGIN` frames the face to more
+   than half the screen inside what is left.
+
+   Every rule here is scoped under `.facepaint-card` (two classes), so it wins
+   over the creator's `.charcreate-*` rules — including the phone ones in their
+   `max-width: 700px` and `max-height: 640px` blocks — without depending on
+   where in this file they sit. */
+/* Over the HUD's own buttons (z-index 6), as the Cute-o-dex is: full-bleed,
+   they would otherwise sit on her hair and the top of her face. */
+.facepaint-panel {
+  z-index: 20;
+  padding: 0;
+}
 
 .facepaint-card {
   --shop-accent: var(--lgp-mint);
-  /* Wider than a `.shop-card`'s 27.5rem, which was sized for a single list:
-     this card now carries the preview column *and* the designs beside it, and
-     at the old width the two would each get about half of 440px. Still well
-     under the creator's 74rem, because there is one picker here rather than
-     eight. Both caps are multiples of the root scale, so the card grows with
-     the UI scale (GAME_DESIGN.md's TEXT/UI-SCALE rule) instead of pinning
-     itself to a pixel size. */
-  width: min(46rem, 96vw);
-  max-height: min(40rem, 92vh);
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
 }
 
-/* Not a scroller any more. `.charcreate-controls` above is the scroll region
-   now, and nesting a second one inside it is the bug the phone-portrait fix
-   was written to kill — content scrolling inside content, with the preview
-   band the only thing pinned. */
-.facepaint-grid {
-  padding: 0.625rem;
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 0.5rem;
+.facepaint-card .charcreate-body {
+  flex: 1;
+  min-height: 0;
+  flex-direction: row;
+  align-items: stretch;
+  gap: 0;
+  padding: 0;
+  overflow: hidden;
 }
 
-/* The creator has no close button (finishing it is the only way out), so there
-   is nothing to inherit and no `.shop-head` left to hold one. It floats over
-   the top-right corner of the card instead — clear of the preview, which is
-   centred in its band, and sized like every other round tap target in the
-   game. */
-.facepaint-close {
+.facepaint-card .charcreate-preview {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  width: auto;
+  padding: 0;
+  background: none;
+}
+
+/* Absolutely placed so the canvas's own pixel size never feeds back into the
+   layout: the box decides the canvas, `CharacterPreview.resize` follows it. */
+.facepaint-card .charcreate-preview-canvas {
   position: absolute;
-  top: 0.5rem;
-  right: 0.5rem;
-  z-index: 2;
-  appearance: none;
-  cursor: pointer;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  aspect-ratio: auto;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.facepaint-card .facepaint-tray {
+  flex: none;
+  width: auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0.375rem;
+  padding: calc(0.5rem + env(safe-area-inset-top)) calc(0.5rem + env(safe-area-inset-right))
+    calc(0.5rem + env(safe-area-inset-bottom)) 0.5rem;
+  border-top: 0;
+  border-left: 0.1875rem solid rgba(74, 58, 82, 0.08);
+  background: var(--lgp-cream);
+  overflow-y: auto;
+}
+
+.facepaint-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 2.75rem);
+  gap: 0.375rem;
+}
+
+.facepaint-actions {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.375rem;
+}
+
+/* Small glyph buttons — 2.75rem, never under 44px at the root scale's 20px
+   floor, and growing with the screen like everything else (TEXT/UI-SCALE). */
+.facepaint-row {
   width: 2.75rem;
   height: 2.75rem;
+  min-height: 0;
+  padding: 0;
+  justify-content: center;
+  border-radius: 0.875rem;
+}
+
+.facepaint-row .row-icon {
+  font-size: 1.5rem;
+  width: auto;
+}
+
+/* The design on a painted face (`ui/thingIcon.ts`): paint on a face the size
+   of an emoji cannot be seen, so the picture fills the button. */
+.facepaint-row .row-icon .thing-icon:not(.thing-icon--emoji) {
+  width: 2.25rem;
+  height: 2.25rem;
+}
+
+.facepaint-close,
+.facepaint-washoff {
+  appearance: none;
+  cursor: pointer;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  padding: 0;
   border-radius: 999px;
-  border: 0.1875rem solid #fff;
-  background: rgba(255, 255, 255, 0.82);
+  border: 0.1875rem solid rgba(74, 58, 82, 0.12);
+  background: #fff;
   color: var(--lgp-ink);
   font-family: inherit;
   font-size: var(--lgp-text-md);
   font-weight: 800;
-  box-shadow: 0 0.125rem 0 rgba(74, 58, 82, 0.14);
-}
-
-.facepaint-row {
-  min-height: 5.25rem;
-  flex-direction: column;
-  justify-content: center;
-  text-align: center;
-  gap: 0.25rem;
-}
-
-.facepaint-row .row-icon {
-  font-size: 2.125rem;
-  width: auto;
-}
-
-/* A painted face is the whole point of the row, and paint on a face the size
-   of an emoji cannot be seen — so the picture is drawn twice the emoji's size. */
-.facepaint-row .row-icon .thing-icon:not(.thing-icon--emoji) {
-  width: 2.5em;
-  height: 2.5em;
-}
-
-.facepaint-row .row-name {
-  font-size: var(--lgp-text-min);
-}
-
-.facepaint-washoff {
-  appearance: none;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.5rem;
-  width: 100%;
-  min-height: 3.25rem;
-  font-family: inherit;
-  font-size: var(--lgp-text-min);
-  font-weight: 800;
-  color: var(--lgp-ink);
-  background: #fff;
-  border: 0.1875rem solid rgba(74, 58, 82, 0.12);
-  border-radius: 999px;
   box-shadow: 0 0.1875rem 0 rgba(74, 58, 82, 0.14);
   transition: transform 90ms ease, box-shadow 90ms ease;
 }
 
+.facepaint-washoff .emoji {
+  font-size: 1.375rem;
+}
+
+.facepaint-close:active,
 .facepaint-washoff:active {
   transform: translateY(0.1875rem);
   box-shadow: 0 0 0 rgba(74, 58, 82, 0.14);
@@ -1189,6 +1225,34 @@ kbd {
   opacity: 0.45;
   cursor: default;
 }
+
+/* Held upright: the tray is a strip along the bottom — wash-off and close at
+   either end of one row, the designs in as few rows as fit under it, nearest
+   the thumbs. On its side, a column of three down the right. */
+@media (orientation: portrait) {
+  .facepaint-card .charcreate-body {
+    flex-direction: column;
+  }
+
+  .facepaint-card .facepaint-tray {
+    width: 100%;
+    padding: 0.5rem calc(0.5rem + env(safe-area-inset-right)) calc(0.5rem + env(safe-area-inset-bottom))
+      calc(0.5rem + env(safe-area-inset-left));
+    border-left: 0;
+    border-top: 0.1875rem solid rgba(74, 58, 82, 0.08);
+    overflow: visible;
+  }
+
+  .facepaint-grid {
+    grid-template-columns: repeat(auto-fill, minmax(2.5rem, 3.25rem));
+    justify-content: center;
+  }
+
+  .facepaint-row {
+    width: auto;
+  }
+}
+
 
 .facepaint-brush {
   position: relative;
@@ -5248,5 +5312,110 @@ body:has(.parkmap[data-open='true']) #app {
 @media (prefers-reduced-motion: reduce) {
   .book-upright-phone {
     animation: none;
+  }
+}
+
+/* Fast-forward on screen (`ui/FastForward.ts`): while a long journey speeds
+   the world up, the edges blur and streak and a ⏩ blinks in the middle, like
+   a TV's on-screen display. Jim, 19 December 2026.
+
+   First child of `#ui-root` with no z-index of its own, as `.claw-touch` is,
+   so every HUD pill draws over it, and it never takes a pointer.
+
+   `--ff` (0..1, written by the class) is the strength. It goes on the blur and
+   the streaks themselves, never on `.fast-forward`: an opacity, filter or
+   mask on an ancestor makes a backdrop root, and the blur under it would blur
+   nothing. One compositor blur, one gradient and transforms only: cheap at
+   120 fps, and only drawn while it is on. */
+.fast-forward {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  display: none;
+  overflow: hidden;
+}
+
+.fast-forward--on,
+.fast-forward--icon {
+  display: block;
+}
+
+/* The speed blur: the edges of the picture smeared, the middle, where she
+   walks, left sharp. */
+.fast-forward__blur {
+  position: absolute;
+  inset: 0;
+  opacity: var(--ff, 0);
+  backdrop-filter: blur(7px) saturate(1.15);
+  -webkit-backdrop-filter: blur(7px) saturate(1.15);
+  mask-image: radial-gradient(ellipse 62% 58% at 50% 50%, transparent 45%, #000 100%);
+  -webkit-mask-image: radial-gradient(ellipse 62% 58% at 50% 50%, transparent 45%, #000 100%);
+}
+
+/* Speed lines rushing out from the middle: thin cream rays, clear in the
+   middle and strongest at the edges, pulsing outwards. */
+.fast-forward__lines {
+  position: absolute;
+  inset: -12%;
+  opacity: calc(var(--ff, 0) * 0.85);
+  background: repeating-conic-gradient(
+    from 0deg at 50% 50%,
+    transparent 0deg 4.2deg,
+    rgba(255, 251, 240, 0.7) 4.2deg 4.8deg,
+    transparent 4.8deg 9.5deg
+  );
+  mask-image: radial-gradient(ellipse 55% 52% at 50% 50%, transparent 52%, #000 95%);
+  -webkit-mask-image: radial-gradient(ellipse 55% 52% at 50% 50%, transparent 52%, #000 95%);
+  animation: fast-forward-rush 0.32s linear infinite;
+}
+
+@keyframes fast-forward-rush {
+  from {
+    transform: scale(1) rotate(0deg);
+  }
+  to {
+    transform: scale(1.07) rotate(1.4deg);
+  }
+}
+
+/* The ⏩, blinking on and off like a TV's on-screen display. Sized in rem,
+   per the TEXT/UI-SCALE rule. */
+.fast-forward__icon {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 7rem;
+  height: 4.7rem;
+  transform: translate(-50%, -50%);
+  opacity: 0;
+  filter: drop-shadow(0 0.2rem 0.35rem rgba(60, 30, 70, 0.35));
+}
+
+.fast-forward__icon svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.fast-forward--icon .fast-forward__icon {
+  animation: fast-forward-blink 0.9s steps(1, end) infinite;
+}
+
+@keyframes fast-forward-blink {
+  0% {
+    opacity: 0.92;
+  }
+  55% {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fast-forward__lines {
+    animation: none;
+  }
+  .fast-forward--icon .fast-forward__icon {
+    animation: none;
+    opacity: 0.85;
   }
 }

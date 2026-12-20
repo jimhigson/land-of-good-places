@@ -30,6 +30,7 @@ import {
 import { loadPrebuiltPark } from './boot/prebuiltPark';
 import { showBootFailure } from './ui/bootFailure';
 import { OVERRUN_WARMUP_BUDGET_MS, ShaderWarmup, WARMUP_BUDGET_MS } from './boot/shaderWarmup';
+import { perfRequested } from './core/perfProbe';
 import { prepareAudio } from './core/audio';
 import { JourneySkip } from './ui/JourneySkip';
 import { JourneyTitle } from './ui/JourneyTitle';
@@ -1931,8 +1932,10 @@ async function finishLaunch(
     });
   });
 
-  // Handy for poking at the world from the browser console during development.
-  if (import.meta.env.DEV) {
+  // Handy for poking at the world from the browser console during development
+  // — and with `?perf=1`, which a developer types, so a harness measuring a
+  // production build (`vite preview`, the live site) can reach the same world.
+  if (import.meta.env.DEV || perfRequested()) {
     (window as unknown as { game: Game }).game = game;
   }
 }

@@ -21,6 +21,7 @@ import {
   nextLodLevel,
   projectedShare,
 } from '../../core/instancedLod';
+import { crowdHorizonCount, horizonHides, noteHorizonView } from '../../world/horizonCull';
 
 /**
  * Many copies of one authored model, for a handful of draw calls.
@@ -338,6 +339,23 @@ export class InstancedCrowd {
   }
 
   /**
+   * **Each part `member` draws**: the stand-in that places it (its
+   * `matrixWorld` is the part's world transform, as {@link commit} uploads it)
+   * and the geometry it is drawn with. Hidden parts — another hairstyle,
+   * another bag — and parts the crowd draws nothing of are left out. For a
+   * question about her drawn shape: the ginormous slide builds her body from
+   * it (`SlideBody`, `world/slide/roofRiders.ts`).
+   */
+  forEachDrawnPart(member: CrowdMember, visit: (node: Object3D, geometry: BufferGeometry) => void): void {
+    for (let p = 0; p < this.parts.length; p += 1) {
+      const part = this.parts[p];
+      const proxy = member.proxies[p];
+      if (!part || !proxy || !member.shown[p] || part.variants.length === 0) continue;
+      visit(proxy, part.source.geometry);
+    }
+  }
+
+  /**
    * Adds a member and hands back its skeleton.
    *
    * Throws past `capacity` rather than silently dropping a child — a park that
@@ -483,7 +501,15 @@ export class InstancedCrowd {
       this.sphereOfBox(m * 6, this.memberBox, cullSphere);
       cullSphere.center.applyMatrix4(toWorld);
       cullSphere.radius *= scale;
-      const inside = sphereSide(frustum, cullSphere);
+      let inside = sphereSide(frustum, cullSphere);
+      // Over the planet's horizon is off the screen too: a child on the far
+      // side of the hill is hidden by it whole (`world/horizonCull.ts`, which
+      // owns the test and was given this camera in `cullCrowdsFor`). Her
+      // shadow is not trimmed, as for any child off the screen.
+      if (inside !== -1 && horizonHides(cullSphere.center.x, cullSphere.center.y, cullSphere.center.z, cullSphere.radius)) {
+        inside = -1;
+        crowdHorizonCount.children += 1;
+      }
       if (view) {
         const c = cullSphere.center;
         // Off screen she is drawn only into shadows: no pixels at all.
@@ -667,6 +693,7 @@ export function cullCrowdsFor(scene: Object3D, camera: Camera): void {
   // Parents too: a ride's camera rides on something. Both of these repeat work
   // `render` is about to do anyway, so they cannot disagree with it.
   camera.updateWorldMatrix(true, false);
+  noteHorizonView(camera);
   cullMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
   cullFrustum.setFromProjectionMatrix(cullMatrix, camera.coordinateSystem, camera.reversedDepth);
   lodView.lensScale = camera.projectionMatrix.elements[5]!;
