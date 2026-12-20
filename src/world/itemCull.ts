@@ -652,8 +652,6 @@ const hookFree = (mesh: Mesh): boolean =>
   mesh.onBeforeRender === protoBeforeRender &&
   mesh.onAfterRender === protoAfterRender;
 
-const materialsOf = (mesh: Mesh): Material[] => (Array.isArray(mesh.material) ? mesh.material : [mesh.material]);
-
 /** Whether a plain mesh may be cut into pieces: big, ordinary, opaque, drawn whole. */
 function pieceable(mesh: Mesh, shared: boolean): boolean {
   if (shared || Array.isArray(mesh.material)) return false;
@@ -787,7 +785,7 @@ export class ItemCull {
         continue;
       }
       // A mesh on its own: three asks the frustum; the horizon is asked here.
-      if (!this.eye.active || materialsOf(mesh).some((m) => !m.visible)) continue;
+      if (!this.eye.active) continue;
       const geometry = mesh.geometry;
       if (geometry.boundingSphere === null) geometry.computeBoundingSphere();
       const s = geometry.boundingSphere!;

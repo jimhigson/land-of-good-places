@@ -1655,6 +1655,8 @@ export class Game {
     if (perfRequested()) {
       const probe = new PerfProbe(this.engine.renderer, () => this.perfContext(), () => this.perfDetail());
       this.perfProbe = probe;
+      // The culler itself, for a harness to time in a loop on a held frame (`scripts/horizon-measure.mts`).
+      (window as unknown as { __itemCull?: ItemCull }).__itemCull = this.itemCull;
       this.perfOverlay = new PerfOverlay(probe);
       // A part landing is the next frame's news (`core/perfAttribution.ts`).
       watchLazyParts((name, event) => probe.attribution.noteLazyPart(name, event));

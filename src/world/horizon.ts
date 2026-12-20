@@ -67,12 +67,19 @@ export function writeHorizonItem(out: Float64Array, at: number, x: number, y: nu
     out[at + 3] = NEVER;
     return;
   }
-  const allowance = Math.asin(Math.min(1, radius / d)) + Math.acos(R / Math.max(R, d + radius));
+  // The allowance β = asin(s) + acos(c), with s = r/|P| (the sphere's angular
+  // half-width from the centre) and c = R/(|P| + r) (its highest point's own
+  // horizon); written as its cosine and sine by the sum formulas, so no
+  // trigonometric call is made per item.
+  const s = Math.min(1, radius / d);
+  const c = R / Math.max(R, d + radius);
+  const cosS = Math.sqrt(1 - s * s);
+  const sinC = Math.sqrt(1 - c * c);
   out[at] = dx / d;
   out[at + 1] = dy / d;
   out[at + 2] = dz / d;
-  out[at + 3] = Math.cos(allowance);
-  out[at + 4] = Math.sin(allowance);
+  out[at + 3] = cosS * c - s * sinC;
+  out[at + 4] = s * c + cosS * sinC;
 }
 
 /** A cosine no real angle has: marks an item the horizon never hides. */
