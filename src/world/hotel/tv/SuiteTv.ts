@@ -83,7 +83,7 @@ const SEAT_FORWARD = 0.18;
 const SEATED_ROOT_Y = SOFA_SEAT_TOP - KID_HIP_HEIGHT;
 /** Her companion sits this far along the sofa from her. */
 const COMPANION_ALONG = 1.0;
-const UP = new Vector3(0, 1, 0);
+const UP = new Vector3(0, 1, 0); // flat-ok: room-local yaw in the hotel, its own flat space far off the sphere
 /** Her eyes above her root: a little under the middle of her head. */
 const KID_EYE_HEIGHT = KID_HEAD_HEIGHT - 0.06;
 

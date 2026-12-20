@@ -70,7 +70,7 @@ interface Swimmer {
   readonly heading: Vector3;
 }
 
-const UP = new Vector3(0, 1, 0);
+const UP = new Vector3(0, 1, 0); // flat-ok: the documentary's own scene, rendered into the TV's picture — its floor is its y = 0 plane, not the planet
 
 export function createAxolotlShow(): TvShow {
   const scene = new Scene();
@@ -91,7 +91,7 @@ export function createAxolotlShow(): TvShow {
   // ------------------------------------------------------------ the pond
   const rng = new Rng(0xa201);
   const sand = new Mesh(new CircleGeometry(34, 48), softMaterial(PALETTE.pathSand));
-  sand.rotation.x = -Math.PI / 2;
+  sand.rotation.x = -Math.PI / 2; // flat-ok: the documentary's own flat scene, never in the park
   scene.add(sand);
 
   const scenery = new Group();

@@ -99,16 +99,16 @@ export function createKeebKerbShow(): TvShow {
 
   // The meadow, and the path along it.
   const grass = new Mesh(new PlaneGeometry(90, 50), softMaterial(PALETTE.keebLeafLight));
-  grass.rotation.x = -Math.PI / 2;
+  grass.rotation.x = -Math.PI / 2; // flat-ok: the cartoon's own flat scene, rendered into the TV's picture, never in the park
   scenery.add(grass);
   const path = new Mesh(new PlaneGeometry(HILL_X - START_X + 6, 1.5), toonMaterial(PALETTE.pathSand));
-  path.rotation.x = -Math.PI / 2;
+  path.rotation.x = -Math.PI / 2; // flat-ok: the cartoon's own flat scene
   path.position.set((START_X + HILL_X) / 2 - 3, 0.01, 0);
   scenery.add(path);
 
   // The stream across it, and its stepping stones.
   const water = new Mesh(new PlaneGeometry(STREAM_HALF * 2, 50), toonMaterial(PALETTE.keebBubble));
-  water.rotation.x = -Math.PI / 2;
+  water.rotation.x = -Math.PI / 2; // flat-ok: the cartoon's own flat scene
   water.position.y = 0.02;
   scenery.add(water);
   const stoneMaterial = toonMaterial(PALETTE.stonePinkLight);
@@ -364,7 +364,7 @@ export function createKeebKerbShow(): TvShow {
   };
 }
 
-const UP = new Vector3(0, 1, 0);
+const UP = new Vector3(0, 1, 0); // flat-ok: the cartoon's own flat scene, whose ground is its y = 0 plane, not the planet
 const SPARK_Q = new Quaternion();
 const SPARK_P = new Vector3();
 const SPARK_S = new Vector3();
