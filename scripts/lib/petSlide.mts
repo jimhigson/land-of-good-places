@@ -1446,13 +1446,13 @@ export async function petSlide(
     }
     // What the steadiness cost: how far the lens's own cap
     // (`Building.ts`' `CHASE_EYE_MAX_ACCELERATION`) ever held it from where the
-    // boom put it. Printed on every run, because a cap that held the lens back
+    // boom put it, on a frame the chase was the shot. Printed on every run, because a cap that held the lens back
     // further and further would still read as steady here — the framing
     // clauses would catch the drift, and this says by how much.
     const worstHoldMm = building.chaseLensWorstHoldMetres() * 1000;
     write(
       `  chase lens steadiness: worst second difference ${worstChaseJerk.toFixed(1)} mm/frame² ` +
-        `over ${chaseTriples} frame triples (allowed ${CHASE_JERK_MM}); its cap held it at most ` +
+        `over ${chaseTriples} frame triples (allowed ${CHASE_JERK_MM}); on screen its cap held it at most ` +
         `${worstHoldMm.toFixed(2)} mm from where the boom put it\n`,
     );
     if (wired && chaseTriples < 60) {
