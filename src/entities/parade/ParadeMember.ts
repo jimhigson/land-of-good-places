@@ -172,6 +172,7 @@ const BED_HOP_ASK_SECONDS = 0.2;
 const _approach = /* @__PURE__ */ new Vector3();
 const _asideUp = /* @__PURE__ */ new Vector3();
 const _asideRise = /* @__PURE__ */ new Vector3();
+const _runUp = /* @__PURE__ */ new Vector3();
 
 /** How far from its place in her line a companion is put down, at the most, before it waits in her backpack instead, metres. */
 const PLACE_FURTHEST = 3;
@@ -848,13 +849,21 @@ export class ParadeMember {
   }
 
   /**
-   * **Wakes in a bed it hopped into: hops back out**, the same way, onto the
-   * nearest floor straight out from its bed's open side that it fits on. Or
-   * `false` with nowhere to hop to, and it climbs out on foot as ever.
+   * **Wakes in a bed: hops back out**, the way it got in, onto its run-up —
+   * or, in a bed it hopped into, onto the nearest floor straight out from the
+   * bed's open side that it fits on. Or `false` with nowhere to hop to, and it
+   * climbs out on foot as it used to.
+   *
+   * On foot, its walk back to her is planned from the nearest open cell of the
+   * route lattice to where it lies, and that can be round a corner of the bed
+   * rather than out of its open side: the rim held it there, walking 0, and
+   * the stuck rule sent it through her backpack and out beside her in the next
+   * room (check:hotel #605, 19 Dec 2026, once the suite grew 1.5×: a 9 m jump
+   * through a partition in one drawn frame). Out of the open side first, it
+   * walks back from floor its route can start on.
    */
   private hopOutOfBed(bed: PetBedSpot, body: CrowdBody): boolean {
-    if (!this.runUpWalledOff(bed, body)) return false;
-    const spot = this.hopSpot;
+    const spot = this.runUpWalledOff(bed, body) ? this.hopSpot : _runUp.set(bed.runUpX, bed.runUpY, bed.runUpZ);
     if (!spot) return false;
     // The same air it hopped in through, flown the other way.
     const over = this.hopOver(body, spot.x, spot.y, spot.z, this.position.x, this.position.z);
@@ -915,7 +924,7 @@ export class ParadeMember {
     this.phase_ = 'walking';
     this.climbTimer = 0;
     this.root.rotation.set(0, this.facing, 0);
-    // Behind another bed it could only hop into: it hops back out.
+    // Out the way it went in, onto floor its walk back can start from.
     if (this.body && this.placedYet) this.hopOutOfBed(bed, this.body);
     // No teleport out: {@link position} tracked the body the whole way into
     // the bed (see {@link updateInBed}), so the ordinary follow spring simply
