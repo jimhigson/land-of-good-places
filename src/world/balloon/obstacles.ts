@@ -1,4 +1,4 @@
-import { Box3, InstancedMesh, Matrix4, Mesh, Vector3, type Object3D } from 'three';
+import { InstancedMesh, Matrix4, Mesh, Vector3, type BufferGeometry, type Object3D } from 'three';
 import { isOutlineMesh } from '../../art/style/materials';
 import type { Physics } from '../../physics/Physics';
 import type { BoundaryExtent } from '../boundary';
@@ -11,12 +11,13 @@ import type { ObstacleTops } from './flight';
  *
  * Two readings, because neither alone sees everything a child can see:
  *
- * - **What is drawn.** Every mesh in the park, its box's top written into a
- *   2 m grid over the flight's whole reach. This sees what has no collider:
- *   the Skyride's rails, the ferris wheel's rim, the treeline past the wall,
- *   the castle roof's clouds. A box is taller than the thing in it, which is
- *   the safe way to be wrong. Read once, as the park is finished
- *   ({@link DrawnTops.read}), before the live game batches its statics.
+ * - **What is drawn.** Every mesh in the park written into a 2 m grid over
+ *   the flight's whole reach: a small one by its own box, leant as it is
+ *   placed (a box is taller than the thing in it, the safe way to be wrong);
+ *   a big one vertex by vertex. This sees what has no collider: the ferris
+ *   wheel's rim, the treeline past the wall, the garlands. Read once, as the
+ *   park is finished ({@link DrawnTops.read}), before the live game batches
+ *   its statics.
  * - **What is solid.** A ray down the planet's up through the physics world,
  *   for the meshes too big for a box to mean anything (the castle's shell, the
  *   hotel tower, the slide's chute): their own triangles answer.
@@ -27,23 +28,25 @@ import type { ObstacleTops } from './flight';
  * mostly planet. A radius against the ground's own radius
  * (`groundRadiusAt`) is the height a child would see.
  *
- * A mesh wider than {@link WIDEST_BOX} is left to the second reading (a path
- * ribbon's box is the whole park), and so is anything floating more than
- * {@link FLOATING} over the ground (the sky's own things); so are lines that
- * run round the park, which the routes add point by point instead
- * ({@link DrawnTops.addPoint}).
+ * A big mesh is read by its vertices because its world box means nothing on
+ * a sphere: a lawn patch 40 m across at the park's edge has a box whose top
+ * corner stands 15 m over the ground (seed 5's first try refused every spot
+ * in the park as "something drawn on it"). Anything floating more than
+ * {@link FLOATING} over the ground is the sky's own, and left out; the rails
+ * that run round the park are added point by point, each with what rides on
+ * it ({@link DrawnTops.addPoint}).
  */
 
 /** The grid's cell, metres. */
 const CELL = 2;
-/** A mesh whose box is wider than this, metres, is measured by its collider instead. */
-const WIDEST_BOX = 45;
-/** A box whose bottom is this far over the ground, metres, is sky, not park. */
+/** A mesh (or instance) no wider than this in plan, metres, is read by its own box; a wider one by its vertices. */
+const SMALL = 8;
+/** A thing whose bottom is this far over the ground, metres, is sky, not park. */
 const FLOATING = 45;
 /** How high the rays start, metres over the ground. */
 const RAY_FROM = 160;
 
-const _box = /* @__PURE__ */ new Box3();
+const _corner = /* @__PURE__ */ new Vector3();
 const _instance = /* @__PURE__ */ new Matrix4();
 const _matrix = /* @__PURE__ */ new Matrix4();
 const _from = /* @__PURE__ */ new Vector3();
@@ -66,26 +69,28 @@ export class DrawnTops implements ObstacleTops {
     this.tops = new Float32Array(this.columns * this.rows).fill(Number.NEGATIVE_INFINITY);
   }
 
-  /** Every mesh at or under `roots`, but none under `skip`, its box's top written in. */
+  /**
+   * Every mesh at or under `roots`, but none under `skip`, written in: a small
+   * one by its own box, turned and leant as it is placed (so its top is its
+   * real top, not an axis-aligned box's corner over the planet's curve); a big
+   * one vertex by vertex, so a lawn or a path ribbon that follows the ground
+   * reads as the ground it is, and a garland as the line it is.
+   */
   read(roots: readonly Object3D[], skip: readonly Object3D[]): void {
     const skipped = new Set(skip);
     const visit = (object: Object3D): void => {
       if (skipped.has(object)) return;
-      if (object instanceof InstancedMesh) {
+      if (object instanceof Mesh && !isOutlineMesh(object) && object.geometry.getAttribute('position')) {
         const geometry = object.geometry;
         if (!geometry.boundingBox) geometry.computeBoundingBox();
         object.updateWorldMatrix(true, false);
-        for (let i = 0; i < object.count; i += 1) {
-          object.getMatrixAt(i, _instance);
-          _matrix.multiplyMatrices(object.matrixWorld, _instance);
-          this.addBox(_box.copy(geometry.boundingBox!).applyMatrix4(_matrix));
-        }
-      } else if (object instanceof Mesh && !isOutlineMesh(object)) {
-        const geometry = object.geometry;
-        if (geometry.getAttribute('position')) {
-          if (!geometry.boundingBox) geometry.computeBoundingBox();
-          object.updateWorldMatrix(true, false);
-          this.addBox(_box.copy(geometry.boundingBox!).applyMatrix4(object.matrixWorld));
+        if (object instanceof InstancedMesh) {
+          for (let i = 0; i < object.count; i += 1) {
+            object.getMatrixAt(i, _instance);
+            this.addMesh(geometry, _matrix.multiplyMatrices(object.matrixWorld, _instance));
+          }
+        } else {
+          this.addMesh(geometry, object.matrixWorld);
         }
       }
       for (const child of object.children) visit(child);
@@ -153,23 +158,48 @@ export class DrawnTops implements ObstacleTops {
     return planetRadiusAt(_from.x - _up.x * hit.timeOfImpact, _from.y - _up.y * hit.timeOfImpact, _from.z - _up.z * hit.timeOfImpact);
   }
 
-  private addBox(box: Box3): void {
+  /** One mesh (or one instance of it) placed by `matrix`: by its own box if it is small, else by its vertices. */
+  private addMesh(geometry: BufferGeometry, matrix: Matrix4): void {
+    const box = geometry.boundingBox!;
     if (box.isEmpty()) return;
-    if (box.max.x - box.min.x > WIDEST_BOX || box.max.z - box.min.z > WIDEST_BOX) return;
-    const cx = (box.min.x + box.max.x) / 2;
-    const cz = (box.min.z + box.max.z) / 2;
-    if (altitudeAt(cx, box.min.y, cz) > FLOATING) return;
-    // The top face's highest corner from the planet's centre: a box's outer
-    // corners stand further from it than its middle does.
     let top = Number.NEGATIVE_INFINITY;
-    for (const x of [box.min.x, box.max.x]) {
-      // flat-ok: a leaning thing's world box tops it by up to its half-diagonal × sin(lean) — over-read, which is the safe side for what the balloon must clear
-      for (const z of [box.min.z, box.max.z]) top = Math.max(top, planetRadiusAt(x, box.max.y, z));
+    let lowest = Number.POSITIVE_INFINITY;
+    let minX = Number.POSITIVE_INFINITY;
+    let maxX = Number.NEGATIVE_INFINITY;
+    let minZ = Number.POSITIVE_INFINITY;
+    let maxZ = Number.NEGATIVE_INFINITY;
+    for (let k = 0; k < 8; k += 1) {
+      _corner
+        .set(k & 1 ? box.max.x : box.min.x, k & 2 ? box.max.y : box.min.y, k & 4 ? box.max.z : box.min.z)
+        .applyMatrix4(matrix);
+      top = Math.max(top, planetRadiusAt(_corner.x, _corner.y, _corner.z));
+      lowest = Math.min(lowest, altitudeAt(_corner.x, _corner.y, _corner.z));
+      minX = Math.min(minX, _corner.x);
+      maxX = Math.max(maxX, _corner.x);
+      minZ = Math.min(minZ, _corner.z);
+      maxZ = Math.max(maxZ, _corner.z);
     }
-    const c0 = Math.max(0, Math.floor((box.min.x - this.minX) / CELL));
-    const c1 = Math.min(this.columns - 1, Math.ceil((box.max.x - this.minX) / CELL));
-    const r0 = Math.max(0, Math.floor((box.min.z - this.minZ) / CELL));
-    const r1 = Math.min(this.rows - 1, Math.ceil((box.max.z - this.minZ) / CELL));
+    if (lowest > FLOATING) return;
+    if (maxX - minX <= SMALL && maxZ - minZ <= SMALL) {
+      this.fill(minX, maxX, minZ, maxZ, top);
+      return;
+    }
+    const position = geometry.getAttribute('position');
+    for (let v = 0; v < position.count; v += 1) {
+      _corner.fromBufferAttribute(position, v).applyMatrix4(matrix);
+      if (altitudeAt(_corner.x, _corner.y, _corner.z) > FLOATING) continue;
+      const i = this.cellOf(_corner.x, _corner.z);
+      const radius = planetRadiusAt(_corner.x, _corner.y, _corner.z);
+      if (i >= 0 && radius > this.tops[i]!) this.tops[i] = radius;
+    }
+  }
+
+  /** `top` written into every cell the plan rectangle touches. */
+  private fill(minX: number, maxX: number, minZ: number, maxZ: number, top: number): void {
+    const c0 = Math.max(0, Math.floor((minX - this.minX) / CELL));
+    const c1 = Math.min(this.columns - 1, Math.ceil((maxX - this.minX) / CELL));
+    const r0 = Math.max(0, Math.floor((minZ - this.minZ) / CELL));
+    const r1 = Math.min(this.rows - 1, Math.ceil((maxZ - this.minZ) / CELL));
     for (let row = r0; row <= r1; row += 1) {
       for (let column = c0; column <= c1; column += 1) {
         const i = row * this.columns + column;
