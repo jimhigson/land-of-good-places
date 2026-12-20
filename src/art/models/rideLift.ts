@@ -1,5 +1,7 @@
 import { BoxGeometry, Group, Mesh, SphereGeometry, type BufferGeometry, type MeshToonMaterial } from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PALETTE } from '../../core/palette';
+import { bakeModel, bakedBodyMaterial, bakedOutlineMaterial } from '../style/bake';
 import { addOutline, markShared, solid, toonMaterial } from '../style/materials';
 import {
   RIDE_LIFT_BURY,
@@ -26,6 +28,12 @@ import {
  * part is set off from the ones it touches by a few centimetres — the posts
  * stand on the plinth rather than in it, the jambs stand inside the posts'
  * outer faces, the leaves inside the jambs — and the numbers below say how.
+ *
+ * **Drawn in fifteen draws, not sixty.** Its parts are built one by one and
+ * then baked (`style/bake.ts`): the shaft's frame into one body and its ink,
+ * its panes into one sheet of glass, the car into one more body and ink. Each
+ * part drawn alone, three lifts cost the park 100 draw calls a frame and the
+ * Rail Race 213 (`check:render-budget`, seed 5) — over both ceilings.
  */
 
 /** The posts' square section. */
@@ -68,6 +76,40 @@ const finialMaterial = markShared(toonMaterial(PALETTE.markerLemon));
 const leafMaterial = markShared(toonMaterial(PALETTE.markerSky));
 const carFloorMaterial = markShared(toonMaterial(PALETTE.wood));
 const carMaterial = markShared(toonMaterial(PALETTE.woodLight));
+const bakedBody = markShared(bakedBodyMaterial());
+const bakedInk = markShared(bakedOutlineMaterial());
+
+/** Parts built one by one under `parts`, drawn as one body and its ink (`style/bake.ts`): two draws, however many parts. */
+function baked(parts: Group, name: string): Mesh {
+  const { body, outline } = bakeModel(parts);
+  const mesh = solid(new Mesh(body, bakedBody));
+  mesh.name = name;
+  if (outline) {
+    const ink = new Mesh(outline, bakedInk);
+    ink.castShadow = false;
+    ink.receiveShadow = false;
+    ink.renderOrder = -1;
+    mesh.add(ink);
+  }
+  return mesh;
+}
+
+/** Panes built one by one, drawn as one sheet of glass. */
+function glassOf(panes: readonly Mesh[]): Mesh {
+  const geometry = mergeGeometries(
+    panes.map((pane) => {
+      pane.updateMatrix();
+      return pane.geometry.clone().applyMatrix4(pane.matrix);
+    }),
+    false,
+  );
+  if (!geometry) throw new Error('rideLift: its panes would not merge');
+  geometry.computeBoundingSphere();
+  const mesh = solid(new Mesh(geometry, glassMaterial));
+  mesh.castShadow = false;
+  mesh.name = 'ride-lift-glass';
+  return mesh;
+}
 
 /** A box from `x0..x1`, `y0..y1`, `z0..z1`. */
 function box(material: MeshToonMaterial, x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, outline = 0.012): Mesh {
@@ -94,7 +136,7 @@ export interface RideLiftDoors {
 /** The lift, built, in its own frame. */
 export interface RideLiftModel {
   readonly root: Group;
-  /** Every part of the shaft, the plinth first and the roof last — one box round them is the lift's solid. */
+  /** The shaft as drawn — its frame (plinth, posts, jambs, roof) and its glass: one box round them is the lift's solid. */
   readonly shaft: readonly Mesh[];
   /**
    * The lemon ball on the roof: its own solid, not inside the shaft's box. In
@@ -118,10 +160,12 @@ export interface RideLiftModel {
 export function createRideLift(rise: number): RideLiftModel {
   const root = new Group();
   root.name = 'ride-lift';
-  const shaft: Mesh[] = [];
+  // Built part by part, then baked (see the header): the frame, and the glass.
+  const frame = new Group();
+  const panes: Mesh[] = [];
   const add = (mesh: Mesh): Mesh => {
-    root.add(mesh);
-    shaft.push(mesh);
+    if (mesh.material === glassMaterial) panes.push(mesh);
+    else frame.add(mesh);
     return mesh;
   };
   const hw = RIDE_LIFT_HALF_WIDTH;
@@ -174,6 +218,8 @@ export function createRideLift(rise: number): RideLiftModel {
   finial.position.set(0, top + ROOF + 0.16, 0);
   addOutline(finial, 0.014);
   root.add(finial);
+  const shaft = [baked(frame, 'ride-lift-shaft'), glassOf(panes)];
+  root.add(...shaft);
 
   // The doors: two leaves at each stop, sliding inside the jambs.
   const leafZ = hd - FRAME_IN - FRAME - LEAF_IN + LEAF / 2;
@@ -203,18 +249,20 @@ export function createRideLift(rise: number): RideLiftModel {
   const car = new Group();
   car.name = 'ride-lift-car';
   car.userData['drivenBy'] = 'ride lift';
+  const carParts = new Group();
   const cw = RIDE_LIFT_CAR_HALF_WIDTH;
   const cd = RIDE_LIFT_CAR_HALF_DEPTH;
-  car.add(box(carFloorMaterial, -cw, cw, -CAR_SLAB, 0, -cd, cd, 0.014));
-  car.add(box(carMaterial, -cw, cw, RIDE_LIFT_CAR_HEIGHT, RIDE_LIFT_CAR_HEIGHT + CAR_SLAB, -cd, cd, 0.014));
+  carParts.add(box(carFloorMaterial, -cw, cw, -CAR_SLAB, 0, -cd, cd, 0.014));
+  carParts.add(box(carMaterial, -cw, cw, RIDE_LIFT_CAR_HEIGHT, RIDE_LIFT_CAR_HEIGHT + CAR_SLAB, -cd, cd, 0.014));
   for (const sx of [-1, 1]) {
     for (const sz of [-1, 1]) {
       const pxc = cw - PILLAR_IN - 0.04;
       const pzc = cd - PILLAR_IN - 0.04;
-      car.add(box(carMaterial, sx * pxc - 0.04, sx * pxc + 0.04, -PILLAR_SINK, RIDE_LIFT_CAR_HEIGHT + PILLAR_SINK, sz * pzc - 0.04, sz * pzc + 0.04, 0.01));
+      carParts.add(box(carMaterial, sx * pxc - 0.04, sx * pxc + 0.04, -PILLAR_SINK, RIDE_LIFT_CAR_HEIGHT + PILLAR_SINK, sz * pzc - 0.04, sz * pzc + 0.04, 0.01));
     }
-    car.add(box(frameMaterial, sx * (cw - 0.12) - 0.025, sx * (cw - 0.12) + 0.025, 0.92, 0.97, -cd + 0.1, cd - 0.1, 0.008));
+    carParts.add(box(frameMaterial, sx * (cw - 0.12) - 0.025, sx * (cw - 0.12) + 0.025, 0.92, 0.97, -cd + 0.1, cd - 0.1, 0.008));
   }
+  car.add(baked(carParts, 'ride-lift-car-body'));
   root.add(car);
 
   return { root, shaft, finial, car, doors, top };
