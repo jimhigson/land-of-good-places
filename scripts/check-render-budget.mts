@@ -135,11 +135,22 @@ interface Scene {
  * triangle figures are the branch's own: batching draws the off-screen parts
  * of a batch that is partly on screen, so they do not fall with the draws
  * (park 888,502 -> 930,452; `check:cull-audit` counts those parts).
+ *
+ * **Every space but the arcade lowered again by item culling**
+ * (`world/itemCull.ts`, `perf/item-cull`, December 2026): every instance, every
+ * few metres of a big mesh and every prop a batch merged is tested on its own
+ * against the frustum and the horizon, and only the survivors are drawn; tiles
+ * and per-area batch tiles are gone, so a kind is one draw call. Measured with
+ * `MEASURE=1` on park 5, Apple M4 Pro (Metal), draws / triangles:
+ * park 397 / 930,452 -> 324 / 411,850; library 257 / 464,190 -> 245 / 277,632;
+ * reptile house 371 / 473,082 -> 358 / 189,002; castle 332 / 185,674 -> 297 /
+ * 119,246; hotel 272 / 154,488 -> 270 / 106,736; Rail Race 1142 / 1,986,952 ->
+ * 951 / 1,564,021. The arcade measured 114 / 106,632 and keeps its ruled figure.
  */
 const BUDGETS: Readonly<Record<string, Scene>> = {
-  park: { path: '/spawn', space: 'garden', draws: 397, tris: 930_452 },
-  library: { path: '/library', space: 'library', draws: 257, tris: 464_190 },
-  'reptile house': { path: '/reptile-house', space: 'reptileHouse', draws: 371, tris: 473_082 },
+  park: { path: '/spawn', space: 'garden', draws: 324, tris: 411_850 },
+  library: { path: '/library', space: 'library', draws: 245, tris: 277_632 },
+  'reptile house': { path: '/reptile-house', space: 'reptileHouse', draws: 358, tris: 189_002 },
   // The arcade (#791) **with the claw machine in it** (#825): its room, entered
   // through `/arcade`. The empty room measured 93 / 62,980 on feat/arcade-791
   // (seed 5, Apple M4 Pro, three runs); this branch without the machine,
@@ -175,10 +186,10 @@ const BUDGETS: Readonly<Record<string, Scene>> = {
   // the pet's 19 / 3,216. The triangles held to that count, no headroom, by the
   // same ruling.
   arcade: { path: '/arcade', space: 'arcade', draws: 114, tris: 106_836, triHeadroom: 1 },
-  castle: { path: '/castle', space: 'castle.', draws: 332, tris: 185_674 },
-  hotel: { path: '/hotel', space: 'hotel.', draws: 272, tris: 154_488 },
+  castle: { path: '/castle', space: 'castle.', draws: 297, tris: 119_246 },
+  hotel: { path: '/hotel', space: 'hotel.', draws: 270, tris: 106_736 },
   // Riding, so the space is whatever the track passes through; `riding` is the guard.
-  'rail race': { path: '/rail-race', space: '', riding: true, draws: 1142, tris: 1_986_952 },
+  'rail race': { path: '/rail-race', space: '', riding: true, draws: 951, tris: 1_564_021 },
 };
 
 const at = (path: string): string => `${BASE}${path}${path.includes('?') ? '&' : '?'}seed=${SEED}&perf=1&clock=0`;
