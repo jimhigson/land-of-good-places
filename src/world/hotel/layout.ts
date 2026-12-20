@@ -2066,9 +2066,14 @@ export const SUITE_PARTITION_HEIGHT = 2.2;
  * room grew) hid the whole of its mouth and her feet in front of it; since
  * the suite grew 1.5× (19 Dec 2026) it is 4.2 m off.
  *
- * **What it cost: a column of pet beds.** It stands where the nearer of the
- * two east columns would, and {@link petBedSlots} keeps every slot clear of
- * {@link wardrobeKeepClear}; the room holds six.
+ * **Twice the size it was built at** — Jim, 20 December 2026: *"The
+ * wardrobe should be twice its current size in the hotel room."* Every
+ * dimension doubled ({@link SUITE_WARDROBE}`.scale`), its back still against
+ * the north wall and its middle where it was.
+ *
+ * **What it cost: both east columns of pet beds.** {@link petBedSlots} keeps
+ * every bed a walkway ({@link PET_BED_WALKWAY}) clear of
+ * {@link wardrobeKeepClear}; the room holds four.
  *
  * Every number about it is here and everything else asks — the model
  * (`dressing.ts`'s `walkInWardrobe`), its solids and keep-out
@@ -2078,8 +2083,15 @@ export const SUITE_PARTITION_HEIGHT = 2.2;
  */
 export const SUITE_WARDROBE = {
   /**
-   * The middle of it, across: a walkway and more east of the bedside table, and
-   * 0.29 m west of the pet beds beside it — a slot she cannot get into.
+   * **How much bigger than its first design it stands** (Jim, 20 Dec 2026).
+   * Every size below is the one it stands at; the model (`dressing.ts`'s
+   * `walkInWardrobe`) draws the first design and is scaled by this, so its
+   * clothes, mirror and knobs grow with it.
+   */
+  scale: 2,
+  /**
+   * The middle of it, across: a walkway east of the bedside table (1.92 m to
+   * its west side), and the east of the bedroom open floor to the partition.
    */
   x: 5.3,
   /**
@@ -2090,19 +2102,19 @@ export const SUITE_WARDROBE = {
   backZ: -10.65,
   /**
    * Outside width across, and depth from the back to the front of its sides.
-   * Inside, 2.0 m across: her 1.24 m and the router's half-metre lattice with
-   * room to spare, so a tap inside it walks her in.
+   * Inside, 4.0 m across: her 1.24 m and the router's half-metre lattice with
+   * plenty to spare, so a tap inside it walks her in.
    */
-  width: 2.2,
-  depth: 2.0,
-  /** How tall its walls are: the suite's partitions', so it reads as part of the room. */
-  height: SUITE_PARTITION_HEIGHT,
+  width: 4.4,
+  depth: 4.0,
+  /** How tall its walls are: twice the suite's partitions', as it was built at theirs. */
+  height: 2 * SUITE_PARTITION_HEIGHT,
   /** Every panel's thickness: back and sides. */
-  panel: 0.1,
+  panel: 0.2,
   /** The doors' thickness. They stand open square to the front, one each side. */
-  door: 0.08,
+  door: 0.16,
   /** How deep the clothes hanging along the back are, from the back panel's inside face. */
-  rail: 0.45,
+  rail: 0.9,
 } as const;
 
 /** The wardrobe's front: the line its sides end on and its doors hinge from. */
@@ -2172,13 +2184,22 @@ export function suiteWardrobeBand(): PortalBand {
   };
 }
 
-/** Does a pet bed centred at `(x, z)` stand clear of {@link wardrobeKeepClear}? Footprint to rectangle. */
+/**
+ * Does a pet bed centred at `(x, z)` stand a walkway ({@link PET_BED_WALKWAY})
+ * clear of {@link wardrobeKeepClear}, measured from the bed as drawn
+ * (`planBox`)? Not merely clear of it: at twice its size (20 Dec 2026) the
+ * wardrobe's east side came 0.96 m off the next column of beds, a gap under
+ * her width, which walled in the floor between that column's two rows.
+ */
 function clearsWardrobe(x: number, z: number): boolean {
-  const radius = petBedFootprintRadius();
+  const box = petBedFit().planBox;
   const rect = wardrobeKeepClear();
-  const nearestX = Math.max(rect.minX, Math.min(x, rect.maxX));
-  const nearestZ = Math.max(rect.minZ, Math.min(z, rect.maxZ));
-  return Math.hypot(x - nearestX, z - nearestZ) >= radius;
+  return (
+    x + box.maxX + PET_BED_WALKWAY <= rect.minX ||
+    x + box.minX - PET_BED_WALKWAY >= rect.maxX ||
+    z + box.maxZ + PET_BED_WALKWAY <= rect.minZ ||
+    z + box.minZ - PET_BED_WALKWAY >= rect.maxZ
+  );
 }
 
 export const SUITE: HotelRoom = {
