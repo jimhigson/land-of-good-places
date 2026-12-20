@@ -1,4 +1,5 @@
 import {
+  BoxGeometry,
   CanvasTexture,
   Color,
   ConeGeometry,
@@ -266,27 +267,43 @@ export function createKeebKerbShow(): TvShow {
   fork.rotation.z = 0.35;
   snail.add(fork);
   scene.add(snail);
-  // The finish ribbon at the end of its crawl.
+  // The finish line at the end of its crawl: chequers on the ground (nothing to stand between the
+  // camera and the snail as it crosses), and a chequered flag on the far side.
   const finish = new Group();
-  const postMaterial = toonMaterial(PALETTE.blossomWhite);
-  for (const dz of [-0.9, 0.9]) {
-    const post = new Mesh(new CylinderGeometry(0.05, 0.05, 1.1, 8), postMaterial);
-    post.position.set(0, 0.55, dz);
-    finish.add(post);
+  const chequerMaterials = [toonMaterial(ART.ink), toonMaterial(PALETTE.blossomWhite)];
+  const chequers = new Group();
+  chequers.rotation.x = -Math.PI / 2; // flat-ok: the cartoon's own flat scene: a finish line painted on its meadow
+  chequers.position.y = 0.012;
+  const square = new PlaneGeometry(0.12, 0.12);
+  for (let i = 0; i < 2; i += 1) {
+    for (let j = 0; j < 12; j += 1) {
+      const tile = new Mesh(square, chequerMaterials[(i + j) % 2]!);
+      tile.position.set((i - 0.5) * 0.12, (j - 5.5) * 0.12, 0);
+      chequers.add(tile);
+    }
   }
-  const ribbon = new Mesh(new CylinderGeometry(0.03, 0.03, 1.8, 6), toonMaterial(PALETTE.markerPink));
-  ribbon.rotation.x = Math.PI / 2; // flat-ok: the cartoon's own flat scene: a ribbon laid across the snail's path
-  ribbon.position.y = 0.95;
-  finish.add(ribbon);
+  const flagPost = new Mesh(new CylinderGeometry(0.03, 0.03, 1.0, 8), toonMaterial(PALETTE.blossomWhite));
+  flagPost.position.set(0, 0.5, -0.85);
+  const flag = new Group();
+  const flagSquare = new BoxGeometry(0.1, 0.1, 0.012);
+  for (let i = 0; i < 4; i += 1) {
+    for (let j = 0; j < 3; j += 1) {
+      const tile = new Mesh(flagSquare, chequerMaterials[(i + j) % 2]!);
+      tile.position.set(0.05 + i * 0.1, j * 0.1, 0);
+      flag.add(tile);
+    }
+  }
+  flag.position.set(0.03, 0.72, -0.85);
+  finish.add(chequers, flagPost, flag);
   finish.position.set(SNAIL_FINISH + 0.45, 0, SNAIL_Z);
   scene.add(finish);
 
   // ---------------------------------------------------------- episode 1: the button and the ducks
   const button = new Group();
-  const buttonPost = new Mesh(new CylinderGeometry(0.2, 0.26, BUTTON_TOP - 0.12, 16), toonMaterial(PALETTE.blossomWhite));
+  const buttonPost = new Mesh(new CylinderGeometry(0.3, 0.36, BUTTON_TOP - 0.12, 20), toonMaterial(PALETTE.markerLemon));
   buttonPost.position.y = (BUTTON_TOP - 0.12) / 2;
   addOutline(buttonPost, 0.015);
-  const dome = blob(0.24, toonMaterial(PALETTE.markerPink), [1, 0.55, 1]);
+  const dome = blob(0.3, toonMaterial(PALETTE.flowerRed), [1, 0.6, 1]);
   dome.position.y = BUTTON_TOP - 0.12;
   addOutline(dome, 0.015);
   button.add(buttonPost, dome);
@@ -298,8 +315,10 @@ export function createKeebKerbShow(): TvShow {
   const duckBodies = new InstancedMesh(new SphereGeometry(0.2, 12, 10), duckYellow, DUCKS);
   const duckHeads = new InstancedMesh(new SphereGeometry(0.13, 12, 10), duckYellow, DUCKS);
   const duckBeaks = new InstancedMesh(new ConeGeometry(0.05, 0.13, 8), duckBeakMaterial, DUCKS);
+  const duckEyeMaterial = toonMaterial(ART.ink);
+  const duckEyes = new InstancedMesh(new SphereGeometry(0.03, 8, 6), duckEyeMaterial, DUCKS * 2);
   const ducks = new Group();
-  for (const part of [duckBodies, duckHeads, duckBeaks]) {
+  for (const part of [duckBodies, duckHeads, duckBeaks, duckEyes]) {
     part.frustumCulled = false;
     ducks.add(part);
   }
@@ -321,6 +340,11 @@ export function createKeebKerbShow(): TvShow {
   riderBeak.position.set(0.27, 0.15, 0);
   riderBeak.rotation.z = -Math.PI / 2;
   riderDuck.add(riderBody, riderHead, riderBeak);
+  for (const side of [-1, 1]) {
+    const eye = new Mesh(duckEyes.geometry, duckEyeMaterial);
+    eye.position.set(0.22, 0.24, side * 0.08);
+    riderDuck.add(eye);
+  }
   scene.add(riderDuck);
 
   // ---------------------------------------------------------- episode 2: the cake
@@ -561,10 +585,14 @@ export function createKeebKerbShow(): TvShow {
       buttonPress.at = 0.45;
       ducksTime = 99;
       snailRide = u;
-      // Down the heap past the lens, the snail riding a duck.
-      s.eye.set(STAGE_X + 2.6, 1.0, 3.6);
-      s.at.set(STAGE_X + 1.2, 0.55, 1.0);
-      s.fov = 46;
+      // Down the heap, the snail riding a duck, the camera riding along beside it.
+      const k = smooth(u);
+      const x = STAGE_X + 0.6 + k * 1.8;
+      const y = 1.0 - k * 0.8;
+      const z = 0.3 + k * 1.3;
+      s.eye.set(x + 0.9, y + 0.45, z + 1.5);
+      s.at.set(x - 0.1, y + 0.2, z);
+      s.fov = 40;
     }),
   ];
   // 'Then it rained' is beat 7: the two after it carry its clock on.
@@ -572,7 +600,9 @@ export function createKeebKerbShow(): TvShow {
   rainedFor.push(episode1[RAIN_BEAT]!.seconds, episode1[RAIN_BEAT]!.seconds + episode1[RAIN_BEAT + 1]!.seconds);
 
   // Episode 2: Cake.
-  let cakeScale = 0.35;
+  /** The cake as baked: very small. */
+  const SMALL_CAKE = 0.24;
+  let cakeScale = SMALL_CAKE;
   let cakeTip = 0;
   let creamOn = false;
   const cakeX = STAGE_X + 0.6;
@@ -582,19 +612,19 @@ export function createKeebKerbShow(): TvShow {
   const cakeTop = (): number => cakeX + CAKE_RADIUS * 5 + CAKE_HEIGHT * 5;
   const episode2: Beat[] = [
     say('Keeb-Kerb in: Cake!', (_s, u) => {
-      cakeScale = 0.35;
+      cakeScale = SMALL_CAKE;
       heroAt(besideCake() - 3 + u * 3, 0, 'happy');
       s.hero.turn = Math.PI / 2;
       s.hero.walking = u < 0.95;
       wide(STAGE_X);
     }),
     say('Keeb-Kerb made a cake.', () => {
-      cakeScale = 0.35;
+      cakeScale = SMALL_CAKE;
       heroAt(besideCake(), 0, 'happy');
       medium(STAGE_X + 0.2, 0);
     }),
     say('A very small cake.', () => {
-      cakeScale = 0.35;
+      cakeScale = SMALL_CAKE;
       heroAt(besideCake(), 0, 'neutral');
       // Low and close on the cake: it is very small.
       s.eye.set(cakeX + 0.5, 0.45, 1.5);
@@ -604,7 +634,7 @@ export function createKeebKerbShow(): TvShow {
     say('He added a bit more sugar.', (_s, u) => {
       const k = Math.max(0, (u - 0.45) / 0.25);
       // A pop, overshooting, then settling.
-      cakeScale = 0.35 + 0.65 * Math.min(1.15, smooth(k) * 1.15) - (k > 1 ? 0.1 * Math.min(1, (k - 1) * 2) : 0);
+      cakeScale = SMALL_CAKE + (1 - SMALL_CAKE) * Math.min(1.15, smooth(k) * 1.15) - (k > 1 ? 0.1 * Math.min(1, (k - 1) * 2) : 0);
       heroAt(besideCake(), hop(u * 1.8, 0.4), u > 0.5 ? 'surprised' : 'happy');
       if (k > 0 && k < 1) {
         s.bonk = 1 - k;
@@ -658,9 +688,10 @@ export function createKeebKerbShow(): TvShow {
       creamOn = true;
       // At its top end where it fell, cream on his head, delighted.
       heroAt(cakeTop() + 0.75, 0, 'happy');
-      s.hero.turn = -0.7;
-      medium(cakeTop() + 0.4, 0);
-      s.eye.x -= 0.6;
+      s.hero.turn = -0.5;
+      s.eye.set(cakeTop() + 2.2, 1.7, 6.8);
+      s.at.set(cakeTop() - 0.9, 1.3, 0);
+      s.fov = 44;
     }, 0.4),
     hush(0.8, () => {
       cakeScale = 5;
@@ -735,7 +766,7 @@ export function createKeebKerbShow(): TvShow {
       // Through the ribbon: a burst.
       if (u > 0.55 && u < 0.85) {
         s.bonk = 1 - (u - 0.55) / 0.3;
-        s.bonkAt.set(SNAIL_FINISH + 0.45, 0.95, SNAIL_Z);
+        s.bonkAt.set(SNAIL_FINISH + 0.45, 0.45, SNAIL_Z);
       }
       onSnail();
       s.eye.x += 0.4;
@@ -817,6 +848,7 @@ export function createKeebKerbShow(): TvShow {
   const headLocal = new Matrix4().makeTranslation(0.14, 0.17, 0);
   const beakLocal = new Matrix4().makeTranslation(0.27, 0.15, 0).multiply(new Matrix4().makeRotationZ(-Math.PI / 2));
   const bodyLocal = new Matrix4().makeScale(1.25, 0.85, 1);
+  const eyeLocal = [-1, 1].map((side) => new Matrix4().makeTranslation(0.22, 0.24, side * 0.08));
 
   /** Every duck where it is `time` seconds after they started raining. */
   const rainDucks = (time: number): void => {
@@ -834,12 +866,16 @@ export function createKeebKerbShow(): TvShow {
       duckBodies.setMatrixAt(shown, duckPart.multiplyMatrices(duckMatrix, bodyLocal));
       duckHeads.setMatrixAt(shown, duckPart.multiplyMatrices(duckMatrix, headLocal));
       duckBeaks.setMatrixAt(shown, duckPart.multiplyMatrices(duckMatrix, beakLocal));
+      duckEyes.setMatrixAt(shown * 2, duckPart.multiplyMatrices(duckMatrix, eyeLocal[0]!));
+      duckEyes.setMatrixAt(shown * 2 + 1, duckPart.multiplyMatrices(duckMatrix, eyeLocal[1]!));
       shown += 1;
     }
     for (const part of [duckBodies, duckHeads, duckBeaks]) {
       part.count = shown;
       part.instanceMatrix.needsUpdate = true;
     }
+    duckEyes.count = shown * 2;
+    duckEyes.instanceMatrix.needsUpdate = true;
   };
 
   /** This moment of the film, set up: the stage, the props, the camera. */
@@ -862,7 +898,7 @@ export function createKeebKerbShow(): TvShow {
     buttonPress.at = 1;
     ducksTime = -1;
     snailRide = -1;
-    cakeScale = 0.35;
+    cakeScale = SMALL_CAKE;
     cakeTip = 0;
     creamOn = false;
     squeeze = 1;
@@ -884,10 +920,10 @@ export function createKeebKerbShow(): TvShow {
     cream.position.set(head.x, head.y + 0.28 * h.squashY, head.z);
 
     // Episode 1's props.
-    dome.scale.set(1, 0.55 * buttonPress.at, 1);
+    dome.scale.set(1, 0.6 * buttonPress.at, 1);
     if (now.episode === 0) {
       if (ducksTime >= 0) rainDucks(ducksTime);
-      else for (const part of [duckBodies, duckHeads, duckBeaks]) part.count = 0;
+      else for (const part of [duckBodies, duckHeads, duckBeaks, duckEyes]) part.count = 0;
     }
     riderDuck.visible = now.episode === 0 && snailRide >= 0;
     if (snailRide >= 0) {
@@ -992,6 +1028,7 @@ export function createKeebKerbShow(): TvShow {
       const shown = parts.map((part) => part.visible);
       for (const part of parts) part.visible = true;
       for (const part of [duckBodies, duckHeads, duckBeaks]) part.count = DUCKS;
+      duckEyes.count = DUCKS * 2;
       try {
         return Promise.all([renderer.compileAsync(scene, camera), renderer.compileAsync(overlay, overlayCamera)]).then(() => undefined);
       } finally {
