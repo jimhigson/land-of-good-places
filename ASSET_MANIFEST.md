@@ -190,7 +190,7 @@ question asked is whether the bytes still match.
 | `railwayTrack.glb` | `node … scripts/build-railway-track.mts` (Sculta) | 11 KB (packed 5.6 KB) | the park railway's track pieces (#51): rail head and foot, a length of the stone bed, a sleeper, a stone — 5 nodes, 116 triangles |
 | `railRaceStation.glb` | `pnpm run blend:rail-race-station` | 143 KB | the Rail Race station: five back-and-forth flights up a tower, a bridge over the boundary wall, the platform at the park's edge; a node per flight, landing and level of railings, so each can fade and be solid on its own; each flight one solid, treads on top and a smooth soffit under — 22 nodes, 2 844 triangles |
 | `spookyHouse.glb` | `pnpm run blend:spooky-house` | 175 KB | the Spooky House's outside, a purple haunted house after its map icon — 12 nodes, 5 024 triangles |
-| `pets.glb` | `pnpm run blend:pets` | 80 KB | the pets (#56): the bunny's, kitten's and mouse's shared plush body and head, and each one's ears and tail; Trilla's curl and feet (her ball is the shared head); the wardrobe's attach points — 14 nodes and 8 empties, 5 830 triangles, quantized |
+| `pets.glb` | `pnpm run blend:pets` | 79 KB | the pets (#56): the bunny's, kitten's and mouse's shared plush body and head, and each one's ears and tail; Trilla's curl and feet; RiPika's body, limbs, ears, tuft and tail (both their skulls are the shared head); the wardrobe's attach points — 26 nodes and 13 empties, 7 982 triangles, quantized, stripped |
 
 **Two shapes of kit, and the difference matters.** Some are *models* a placer
 puts down whole (the castle's furniture, the hotel's fittings); some are **kits
@@ -1365,7 +1365,8 @@ it all as real model meshes and re-model any pets which are currently made
 from geometric primitives."* The pets were spheres and cones in `pets.ts`. They
 are being remodelled a few at a time, so the clothes can then be fitted to
 real bodies. **Done: the Little Bunny, the Little Kitten, the Little
-Mouse and Trilla (the puff).** Next: RiPika.
+Mouse, Trilla (the puff) and RiPika** — every pet that was primitives.
+Keeb-Kerb was already authored (`keebKerb.glb`). Next: the clothes.
 
 The three share **one body and one head**, so one set of clothes fits all
 three. They differ in ears, tail and colour.
@@ -1415,10 +1416,39 @@ three. They differ in ears, tail and colour.
   of the ball, in place of one flat blob. The hat-sized puff (the Trilla
   backpack) has none, as before.
 
+**RiPika** (`ripika.ts`), built from her primitives' own numbers so she kept
+her proportions — measured, she stands 1.471 m tall and 0.917 m wide to the
+old 1.471 m and 0.911 m, so she still builds to `PET_RENDER_HEIGHT` as the
+pet the others are sized to.
+
+- **Her skull is the critter head again**, scaled to hers by the
+  `ripika-skull` empty, her face baked into its UVs. Her face paint is tuned
+  to that window (`RIPIKA_FACE_PAINT`).
+- **Her body** (`ripika-body`, `ripika-tummy`) is an ellipsoid meshed in rings
+  round the middle of her tummy, so the cream is a cap of whole rings with a
+  clean edge and nothing to snap. The cream collar flash went: it sat behind
+  her chin, where no camera in the game saw it.
+- **Arms and legs** swing in the walk, so each is hinged at its own pivot. Arm
+  and mitten (`ripika-arm`, `ripika-paw`), thigh and foot (`ripika-thigh`,
+  `ripika-foot`) are each one fused surface with the cocoa cut into it along a
+  plane. Only the right of each pair is in the file; the left is its mirror,
+  made once at load (`petMirroredMesh`).
+- **Ears** are a lathe each with the cocoa tip cut at a whole ring
+  (`ripika-ears`, `ripika-ear-tips`); **the tuft** a small lathe
+  (`ripika-tuft`). All hinged at her head pivot and authored at
+  `RIPIKA_HEAD_SCALE`, which the build reads from `ripika.ts`, so
+  `buildRipikaHead(scale)` scales the head as one (the RiPika backpack).
+- **The tail** is the three rounded slabs (`ripika-tail-root/-mid/-tip`),
+  hinged at its mount, in the tail's frame before its cant, which stays in
+  `ripika.ts` with the wag.
+- The stone statue, the wild green one and space RiPika are the same model in
+  other palettes, as before. The statue's static face now bakes onto authored
+  UVs (`applyStaticBakedFace(…, { uvsAuthored: true })`).
+
 **Where clothes go.** Each body plan carries the wardrobe's attach points as
 empties, `critter.attach.{hat,torso,foot.L,foot.R}` and
-`puff.attach.{hat,foot.L,foot.R}` (`pets_constants.py`'s `CRITTER_ATTACH`,
-`PUFF_ATTACH`). `pets.ts` hangs an `Object3D` named `attach.<slot>` at each,
+`puff.attach.{hat,foot.L,foot.R}` and `ripika.attach.{hat,torso,foot.L,foot.R}`
+(`pets_constants.py`'s `CRITTER_ATTACH`, `PUFF_ATTACH`, `RIPIKA_ATTACH`). `pets.ts` hangs an `Object3D` named `attach.<slot>` at each,
 the hat's on the head so it nods with her, the rest on the body. This is the
 contract `petClothes.ts`' `measurePetFit` reads (feat/pet-wardrobe); it
 prefers these to measuring. All empties are top-level in the pet's own space:
@@ -1432,7 +1462,16 @@ under a quantized mesh node they would inherit its tiny step scale.
   pivot, which the game reads off the file (`petPart('critter-head').position`);
 - `{bunny,kitten,mouse}-tail`, at the origin;
 - `puff-curl`, hinged at the puff's head pivot, and `puff-feet`, at the origin;
-- empties (`readGlbEmpties`): `puff-ball` and the `*.attach.*` points.
+- RiPika's: `ripika-body`, `ripika-tummy` at the origin; `ripika-ears`,
+  `ripika-ear-tips`, `ripika-tuft` at her head pivot; `ripika-arm`,
+  `ripika-paw`, `ripika-thigh`, `ripika-foot` and the three tail slabs each at
+  its own hinge;
+- empties (`readGlbEmpties`): `puff-ball`, `ripika-skull` and the
+  `*.attach.*` points.
+
+`critter-head` carries its face window as glTF `extras` (`faceWindow`:
+spread round, spread down, tilt), so `check:baked-face` asks the asset where a
+painted feature should land rather than keeping a copy of the numbers.
 
 The file carries shape only. `pets.ts` paints every node from `PALETTE`/`ART`
 and sizes the pet to `PET_RENDER_HEIGHT` by measuring it, as before.
@@ -1449,7 +1488,18 @@ none, as the primitive ears did.
 - `pets_export.py` writes `src/art/assets/pets.glb`, then **quantizes** it
   (`art/blend/glb_quantize.py`, `KHR_mesh_quantization`: 16-bit positions by a
   uniform node scale, byte normals, byte indices for a part under 256
-  vertices). The pets ship in the boot set, which had
+  vertices), then lays every part's indices as a **triangle strip** where
+  that is shorter (`glb_strip.py`, proved to unroll to exactly the list; the
+  game unrolls it at load), packs each kind of data into one buffer view, and
+  ships **no normals** for a part whose own vertex normals, derived at load
+  by `petAsset.ts`, are near enough what it would have shipped
+  (`DERIVED_NORMALS` lists them with the measurements). The packer then
+  spells the file in **Z85** rather than base64 (`pack-glb-asset.mts`'
+  `encoding`; `glb.ts`' `z85ToArrayBuffer`), 6% shorter. Stripping alone took
+  the module from 107 KB to 88 KB with the line-up of every pet
+  pixel-identical; the derived normals and Z85 took the finished file from
+  110 KB to 99 KB with it differing in 65 of 3.8 million pixels. The pets ship
+  in the boot set, which had
   about 120 KB of headroom: as floats the module was 178 KB and took the set
   over its 5 MiB budget; quantized it is 102 KB. `expandQuantizedPart`
   (`glb.ts`) turns it back into plain floats once, at load.
@@ -1468,3 +1518,4 @@ below. They come from the frozen line-up page `pet-samples.html?pets=…&yaw=…
 to tell an ink artefact from a modelling one).
 Trilla's are `art/renders/pets/puff-before-after-*.png` (old left, new right),
 with `puff-creator-preview.png` and `puff-parade.png` from the production build.
+RiPika's are `ripika-before-after-*.png` and `ripika-statue.png`.

@@ -872,17 +872,21 @@ export function applyStaticBakedFace(
   mesh: Mesh,
   options: BakedFaceOptions,
   layers: FaceFillLayers = {},
+  applyOptions: { uvsAuthored?: boolean } = {},
 ): MeshToonMaterial {
   const { fill, spreadX = 1.7, spreadY = 1.7, tilt = 0.1, ...paint } = options;
 
-  if (isShared(mesh.geometry)) {
-    throw new Error(
-      'applyStaticBakedFace: refusing to remap a shared geometry. A cached head ' +
-        "geometry is worn by more than one character and its UVs are not this face's " +
-        'to rewrite — see sharedFace.ts.',
-    );
+  // An authored head's UVs already are the face window (`BakedFace.applyTo`).
+  if (!applyOptions.uvsAuthored) {
+    if (isShared(mesh.geometry)) {
+      throw new Error(
+        'applyStaticBakedFace: refusing to remap a shared geometry. A cached head ' +
+          "geometry is worn by more than one character and its UVs are not this face's " +
+          'to rewrite — see sharedFace.ts.',
+      );
+    }
+    remapSphereFaceUv(mesh.geometry, { spreadX, spreadY, tilt });
   }
-  remapSphereFaceUv(mesh.geometry, { spreadX, spreadY, tilt });
 
   const material = toonMaterial(0xffffff, {
     map: paintFaceOnFill(fill, paint, layers.under, layers.over),

@@ -1,7 +1,7 @@
-import { BufferGeometry, Mesh, type Material } from 'three';
+import { BufferAttribute, BufferGeometry, Mesh, Object3D, type Material } from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { PETS_GLB_BASE64 } from '../assets/petsGlb';
-import { base64ToArrayBuffer, expandQuantizedPart, readGlbEmpties, readGlbParts, type GlbEmpty, type GlbPart } from '../style/glb';
+import { PETS_GLB_Z85 } from '../assets/petsGlb';
+import { expandQuantizedPart, readGlbEmpties, readGlbNodeExtras, readGlbParts, z85ToArrayBuffer, type GlbEmpty, type GlbPart } from '../style/glb';
 import { markShared } from '../style/materials';
 
 /**
@@ -25,9 +25,20 @@ import { markShared } from '../style/materials';
  * creature's `head` group at the origin and takes the group's position from
  * {@link petPart}`(…).position` — the pivot is read off the file, never typed.
  */
-const file = base64ToArrayBuffer(PETS_GLB_BASE64);
-const parts: Map<string, GlbPart> = new Map([...readGlbParts(file)].map(([name, part]) => [name, expandQuantizedPart(part)]));
+const file = z85ToArrayBuffer(PETS_GLB_Z85);
+const parts: Map<string, GlbPart> = new Map([...readGlbParts(file)].map(([name, part]) => [name, withNormals(expandQuantizedPart(part))]));
 const empties: Map<string, GlbEmpty> = readGlbEmpties(file);
+
+/**
+ * A part shipped without normals gets them here. The Artist leaves them out
+ * wherever this sum is near enough what they would have shipped
+ * (`pets_build.py`'s `DERIVED_NORMALS`, with the measurements) — four bytes a
+ * vertex off the boot set.
+ */
+function withNormals(part: GlbPart): GlbPart {
+  if (!part.geometry.getAttribute('normal')) part.geometry.computeVertexNormals();
+  return part;
+}
 
 for (const part of parts.values()) markShared(part.geometry);
 
@@ -56,6 +67,22 @@ export function petEmpty(name: string): GlbEmpty {
   return empty;
 }
 
+/**
+ * **The face window `critter-head`'s UVs are** — how far round and down the
+ * skull the face canvas reaches, and how far below the equator it is centred,
+ * in radians — read from the file (`pets_build.py` writes it as the node's
+ * `extras`). For the checks that ask where a painted feature lands on the
+ * head; the game itself needs only the UVs.
+ */
+export function critterFaceWindow(): { spreadX: number; spreadY: number; tilt: number } {
+  const window = readGlbNodeExtras(file, 'critter-head')['faceWindow'];
+  if (!Array.isArray(window) || window.length !== 3 || !window.every((n) => typeof n === 'number')) {
+    throw new Error(`petAsset: critter-head carries no faceWindow [spreadX, spreadY, tilt] (got ${JSON.stringify(window)}). Re-run \`pnpm run blend:pets\`.`);
+  }
+  const [spreadX, spreadY, tilt] = window as [number, number, number];
+  return { spreadX, spreadY, tilt };
+}
+
 /** Every empty the file holds, by name. */
 export function petEmptyNames(): readonly string[] {
   return [...empties.keys()];
@@ -82,6 +109,88 @@ export function petMesh(name: string, material: Material): Mesh {
   mesh.castShadow = true;
   mesh.receiveShadow = true;
   return mesh;
+}
+
+const mirrors = new Map<string, BufferGeometry>();
+
+/**
+ * **One geometry's mirror image in x**, wound so it still faces out: the
+ * Artist models one side of a pair (RiPika's right arm and right leg) and
+ * the other is this. Made once, shared like the original.
+ */
+function mirrorX(source: BufferGeometry): BufferGeometry {
+  const geometry = new BufferGeometry();
+  for (const name of ['position', 'normal'] as const) {
+    const attribute = source.getAttribute(name);
+    if (!attribute) continue;
+    const array = Float32Array.from(attribute.array as ArrayLike<number>);
+    for (let i = 0; i < array.length; i += 3) array[i] = -array[i]!;
+    geometry.setAttribute(name, new BufferAttribute(array, 3));
+  }
+  const index = source.getIndex();
+  if (index) {
+    const flipped = Uint32Array.from(index.array as ArrayLike<number>);
+    for (let i = 0; i < flipped.length; i += 3) [flipped[i + 1], flipped[i + 2]] = [flipped[i + 2]!, flipped[i + 1]!];
+    geometry.setIndex(new BufferAttribute(flipped, 1));
+  }
+  geometry.computeBoundingSphere();
+  return markShared(geometry);
+}
+
+function mirrored(key: string, make: () => BufferGeometry): BufferGeometry {
+  let geometry = mirrors.get(key);
+  if (!geometry) {
+    geometry = mirrorX(make());
+    mirrors.set(key, geometry);
+  }
+  return geometry;
+}
+
+/** {@link petMesh} of a part's mirror image in x — the other side of a pair. */
+export function petMirroredMesh(name: string, material: Material): Mesh {
+  const mesh = new Mesh(
+    mirrored(name, () => petGeometry(name)),
+    material,
+  );
+  mesh.name = `pet.${name}.mirrored`;
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  return mesh;
+}
+
+/** {@link petOutlineGeometry} of several parts' mirror image in x. */
+export function petMirroredOutlineGeometry(...names: string[]): BufferGeometry {
+  return mirrored(`hull:${names.join('+')}`, () => petOutlineGeometry(...names));
+}
+
+/**
+ * **Where the wardrobe hangs clothes** (`petClothes.ts`' `measurePetFit`): an
+ * empty named `attach.<slot>` for each of a body plan's points in the
+ * Artist's file (`<plan>.attach.<slot>`, `pets_constants.py`). The hat's goes
+ * on the head, so it nods with her; a foot's on its leg where the walk swings
+ * legs (RiPika's), so a shoe steps with it; the rest on the body. Empties have
+ * no geometry, so they change no measured size.
+ */
+export function addPetAttachPoints(
+  plan: 'critter' | 'puff' | 'ripika',
+  body: Object3D,
+  head: Object3D,
+  legs?: { readonly left: Object3D; readonly right: Object3D },
+): void {
+  const prefix = `${plan}.attach.`;
+  for (const name of petEmptyNames()) {
+    if (!name.startsWith(prefix)) continue;
+    const slot = name.slice(prefix.length);
+    const marker = new Object3D();
+    marker.name = `attach.${slot}`;
+    marker.position.copy(petEmpty(name).position);
+    const leg = slot === 'foot.L' ? legs?.left : slot === 'foot.R' ? legs?.right : undefined;
+    const parent = slot === 'hat' ? head : (leg ?? body);
+    // Each parent here hangs straight off `body`, unturned: its position is
+    // its whole offset.
+    if (parent !== body) marker.position.sub(parent.position);
+    parent.add(marker);
+  }
 }
 
 const hulls = new Map<string, BufferGeometry>();

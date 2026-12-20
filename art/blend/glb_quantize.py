@@ -82,26 +82,39 @@ def read_accessor(gltf, blob, index):
     return [struct.unpack_from(f"<{width}{fmt}", blob, base + i * stride) for i in range(acc["count"])]
 
 
-def quantize_glb(path):
-    """Rewrite ``path`` in place; returns ``{node name: bytes of its mesh}``."""
+def short(x):
+    """A float in nine significant figures — all a float32 holds — for the JSON."""
+    return float(f"{x:.9g}")
+
+
+def quantize_glb(path, derived_normals=frozenset()):
+    """Rewrite ``path`` in place; returns ``{node name: bytes of its mesh}``.
+
+    ``derived_normals`` names nodes whose normals are nothing but their own
+    mesh's area-weighted vertex normals: those ship none, and the game derives
+    the same ones at load (``petAsset.ts``) — four bytes a vertex saved, and
+    rounder normals than a byte holds.
+    """
     gltf, blob = read_glb(path)
     assert not gltf.get("images") and not gltf.get("materials"), "quantize_glb handles shape-only files"
-    views, accessors, chunks = [], [], []
+    accessors = []
     sizes = {}
+    # One buffer view per kind of data, every mesh's block in it at its own
+    # offset: a view per accessor cost a JSON record each, which in a file of
+    # thirty small parts came to a third of its size.
+    pools = {}
 
-    def add_view(data, stride=None, target=None):
-        offset = sum(len(c) for c in chunks)
-        view = {"buffer": 0, "byteOffset": offset, "byteLength": len(data)}
-        if stride is not None:
-            view["byteStride"] = stride
-        if target is not None:
-            view["target"] = target
-        views.append(view)
-        chunks.append(data + b"\0" * (-len(data) % 4))
-        return len(views) - 1
+    def put(kind, data, stride, target, align):
+        pool = pools.setdefault(kind, {"data": bytearray(), "stride": stride, "target": target})
+        pool["data"] += b"\0" * (-len(pool["data"]) % align)
+        offset = len(pool["data"])
+        pool["data"] += data
+        return offset
 
-    def add_accessor(view, component, kind, count, normalized=False, extra=None):
-        acc = {"bufferView": view, "componentType": component, "count": count, "type": kind}
+    def add_accessor(kind, offset, component, kind_type, count, normalized=False, extra=None):
+        acc = {"bufferView": kind, "componentType": component, "count": count, "type": kind_type}
+        if offset:
+            acc["byteOffset"] = offset
         if normalized:
             acc["normalized"] = True
         acc.update(extra or {})
@@ -113,7 +126,9 @@ def quantize_glb(path):
         assert node["mesh"] not in meshes_seen, f"{node['name']} shares a mesh with {meshes_seen.get(node['mesh'])}: quantize per node"
         meshes_seen[node["mesh"]] = node["name"]
         assert "scale" not in node and "rotation" not in node and "matrix" not in node, f"{node['name']}: authored unscaled, unrotated"
-        (prim,) = gltf["meshes"][node["mesh"]]["primitives"]
+        mesh = gltf["meshes"][node["mesh"]]
+        mesh.pop("name", None)  # the node's name is the one the game reads
+        (prim,) = mesh["primitives"]
         attrs = prim["attributes"]
         assert set(attrs) <= {"POSITION", "NORMAL", "TEXCOORD_0"}, f"{node['name']}: unexpected attributes {sorted(attrs)}"
 
@@ -124,14 +139,19 @@ def quantize_glb(path):
         # POSITION: symmetric about the mesh's own origin, one step for all
         # three axes — a uniform scale, so the normals' directions survive it.
         reach = max(max(abs(v) for v in p) for p in positions)
-        step = max(reach, 1e-6) / 32767
+        step = short(max(reach, 1e-6) / 32767)
         quantized = [tuple(max(-32767, min(32767, round(v / step))) for v in p) for p in positions]
         node["scale"] = [step, step, step]
+        if "translation" in node:
+            node["translation"] = [short(v) for v in node["translation"]]
 
-        first = len(chunks)
+        size = 0
         out = {}
+        data = b"".join(struct.pack("<hhhh", *q, 0) for q in quantized)
+        size += len(data)
         out["POSITION"] = add_accessor(
-            add_view(b"".join(struct.pack("<hhhh", *q, 0) for q in quantized), 8, ARRAY_BUFFER),
+            "position",
+            put("position", data, 8, ARRAY_BUFFER, 8),
             SHORT,
             "VEC3",
             count,
@@ -139,11 +159,16 @@ def quantize_glb(path):
         )
         # NORMAL: bytes. A uniform node scale only changes a normal's length,
         # which every renderer renormalizes.
-        packed = [tuple(max(-127, min(127, round(v * 127))) for v in n) for n in normals]
-        out["NORMAL"] = add_accessor(add_view(b"".join(struct.pack("<bbbb", *n, 0) for n in packed), 4, ARRAY_BUFFER), BYTE, "VEC3", count, True)
+        if node["name"] not in derived_normals:
+            packed = [tuple(max(-127, min(127, round(v * 127))) for v in n) for n in normals]
+            data = b"".join(struct.pack("<bbbb", *n, 0) for n in packed)
+            size += len(data)
+            out["NORMAL"] = add_accessor("normal", put("normal", data, 4, ARRAY_BUFFER, 4), BYTE, "VEC3", count, True)
         if "TEXCOORD_0" in attrs:
             uvs = read_accessor(gltf, blob, attrs["TEXCOORD_0"])
-            out["TEXCOORD_0"] = add_accessor(add_view(b"".join(struct.pack("<ff", *t) for t in uvs), 8, ARRAY_BUFFER), FLOAT, "VEC2", count)
+            data = b"".join(struct.pack("<ff", *t) for t in uvs)
+            size += len(data)
+            out["TEXCOORD_0"] = add_accessor("uv", put("uv", data, 8, ARRAY_BUFFER, 8), FLOAT, "VEC2", count)
 
         indices = [i for (i,) in read_accessor(gltf, blob, prim["indices"])]
         # A strip where it is shorter — one index a triangle, not three — which
@@ -161,14 +186,45 @@ def quantize_glb(path):
         # at load, `glb.ts`' `expandQuantizedPart`).
         top = max(indices)
         index_type = UNSIGNED_BYTE if top < 256 else UNSIGNED_SHORT if top < 65536 else UNSIGNED_INT
-        index_view = add_view(struct.pack(f"<{len(indices)}{FORMAT[index_type]}", *indices), None, ELEMENT_ARRAY_BUFFER)
-        prim["indices"] = add_accessor(index_view, index_type, "SCALAR", len(indices))
+        kind = f"index{index_type}"
+        data = struct.pack(f"<{len(indices)}{FORMAT[index_type]}", *indices)
+        size += len(data)
+        width = struct.calcsize(FORMAT[index_type])
+        prim["indices"] = add_accessor(kind, put(kind, data, None, ELEMENT_ARRAY_BUFFER, width), index_type, "SCALAR", len(indices))
         prim["attributes"] = out
-        sizes[node["name"]] = sum(len(c) for c in chunks[first:])
+        sizes[node["name"]] = size
+
+    unknown = set(derived_normals) - set(sizes)
+    assert not unknown, f"derived normals asked for {sorted(unknown)}, which are not in the file"
+
+    # Lay the pools end to end, each on an 8-byte boundary.
+    views, chunks, view_of = [], [], {}
+    offset = 0
+    for kind, pool in pools.items():
+        pad = -offset % 8
+        chunks.append(b"\0" * pad)
+        offset += pad
+        view = {"buffer": 0, "byteLength": len(pool["data"])}
+        if offset:
+            view["byteOffset"] = offset
+        if pool["stride"] is not None:
+            view["byteStride"] = pool["stride"]
+        view["target"] = pool["target"]
+        view_of[kind] = len(views)
+        views.append(view)
+        chunks.append(bytes(pool["data"]))
+        offset += len(pool["data"])
+    for acc in accessors:
+        acc["bufferView"] = view_of[acc["bufferView"]]
 
     gltf["bufferViews"] = views
     gltf["accessors"] = accessors
-    gltf["buffers"] = [{"byteLength": sum(len(c) for c in chunks)}]
+    gltf["buffers"] = [{"byteLength": offset}]
+    for node in gltf["nodes"]:
+        if "mesh" not in node:
+            for key in ("translation", "scale"):
+                if key in node:
+                    node[key] = [short(v) for v in node[key]]
     for key in ("extensionsUsed", "extensionsRequired"):
         names = set(gltf.get(key, []))
         names.add(EXTENSION)
