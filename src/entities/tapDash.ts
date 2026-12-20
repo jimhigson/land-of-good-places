@@ -1,4 +1,4 @@
-import { PLAYER_LONGEST_STEP, PLAYER_MAX_SPEED, PLAYER_SPRINT_MULTIPLIER } from '../core/constants';
+import { PLAYER_ACCELERATION, PLAYER_LONGEST_STEP, PLAYER_MAX_SPEED, PLAYER_SPRINT_MULTIPLIER } from '../core/constants';
 
 /**
  * **Tap to go: a long journey fast-forwards time.** The one owner of how much
@@ -161,15 +161,70 @@ export const DASH_CADENCE_SPEED = PLAYER_MAX_SPEED * PLAYER_SPRINT_MULTIPLIER * 
 /** Distance at which a journey starts being fast-forwarded, in metres: 59.2 m. */
 export const DASH_THRESHOLD_METRES = PLAYER_MAX_SPEED * DASH_WALK_SECONDS;
 
-/** How fast a journey of `routeLength` metres covers ground on the wall clock, cruising. See the curve above. */
-export function dashCruiseSpeed(routeLength: number): number {
-  if (!(routeLength > DASH_THRESHOLD_METRES)) return PLAYER_MAX_SPEED;
-  return PLAYER_MAX_SPEED * (1 - DASH_WALK_SECONDS / DASH_CRUISE_SECONDS) + routeLength / DASH_CRUISE_SECONDS;
+/**
+ * **Her walk, estimated**: what one hop of her route adds to walking it, in
+ * seconds. She presses jump just short of the take-off and flies on at her
+ * walk, so a hop costs only what the flight and the landing lose against
+ * walking the same ground. Coordinator, 20 Dec 2026: *"Estimate her real
+ * walking time, hops and corners included."* Measured: see `check:tap-dash`'s
+ * table, whose `est s` column is this estimate beside the walk it guesses.
+ */
+export const DASH_HOP_SECONDS = 0.4;
+
+/**
+ * What a corner of her route costs, in seconds per unit of `sin(θ/2)` for a
+ * turn of θ: her top speed over her acceleration, the time it takes to swing
+ * her velocity round a right angle's worth and a half — about half of which is
+ * ground not covered. 0.16 s for a U-turn, 0.11 s for a right angle.
+ */
+export const DASH_TURN_SECONDS = PLAYER_MAX_SPEED / PLAYER_ACCELERATION;
+
+/** Setting off and easing into the marker, together, against walking the whole way at full speed. */
+export const DASH_ENDS_SECONDS = 0.1;
+
+/**
+ * **The most the world is ever sped up.** A journey that has fallen behind its
+ * {@link DASH_WALK_SECONDS} (held up, a hop tried twice) catches up, but no
+ * faster than this: a kilometre in 8 s is 16.9x, so no straight journey the
+ * curve plans meets it.
+ */
+export const DASH_MAX_BOOST = 20;
+
+/** The least wall time a catch-up divides by: a journey past its budget finishes at {@link DASH_MAX_BOOST} at most. */
+export const DASH_LAST_SECONDS = 1;
+
+/**
+ * Seconds of walking `metres` of route with `hops` hops in it and `turning`
+ * the sum of `sin(θ/2)` over its corners: what a journey would take her in
+ * real time. Whether that is more than {@link DASH_WALK_SECONDS} is what
+ * decides whether the world is sped up at all.
+ */
+export function walkSecondsEstimate(metres: number, hops: number, turning: number): number {
+  return metres / PLAYER_MAX_SPEED + hops * DASH_HOP_SECONDS + turning * DASH_TURN_SECONDS + DASH_ENDS_SECONDS;
 }
 
-/** {@link dashCruiseSpeed} as a multiple of the walk: the time scale the journey cruises at. */
+/**
+ * **The time scale that walks what is left in the time that is left.** 1 —
+ * real time — whenever `walkLeft` seconds of her walk fit in the `wallLeft`
+ * seconds of the journey's {@link DASH_WALK_SECONDS} still to run; otherwise
+ * exactly as much faster as fits it, never more than {@link DASH_MAX_BOOST}.
+ * Asked every frame by `TapNavigator`, so a journey held up on the way is
+ * caught up rather than late, and one that goes better than estimated eases
+ * back.
+ */
+export function dashBoostToFit(walkLeft: number, wallLeft: number): number {
+  if (!(walkLeft > wallLeft)) return 1;
+  return Math.min(DASH_MAX_BOOST, walkLeft / Math.max(wallLeft, DASH_LAST_SECONDS));
+}
+
+/** {@link dashCruiseSpeed} as a multiple of the walk: the time scale a straight journey of `routeLength` metres cruises at. */
 export function dashBoost(routeLength: number): number {
-  return dashCruiseSpeed(routeLength) / PLAYER_MAX_SPEED;
+  return dashBoostToFit(routeLength / PLAYER_MAX_SPEED, DASH_CRUISE_SECONDS);
+}
+
+/** How fast a straight journey of `routeLength` metres covers ground on the wall clock, cruising. See the curve above. */
+export function dashCruiseSpeed(routeLength: number): number {
+  return PLAYER_MAX_SPEED * dashBoost(routeLength);
 }
 
 /** The cruise time of a journey: `L / speed(L)`. Door to door adds the run-in. */

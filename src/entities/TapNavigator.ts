@@ -9,7 +9,7 @@ import { ROUTE_PRIORITY, RouteRequest, type RouteScheduler } from '../world/rout
 import { TapMarker } from '../art/models/tapMarker';
 import type { Player } from './Player';
 import { PLAYER_MAX_SPEED, PLAYER_SPRINT_MULTIPLIER } from '../core/constants';
-import { dashBoost, dashBoostNow, dashSubsteps } from './tapDash';
+import { DASH_WALK_SECONDS, dashBoostNow, dashBoostToFit, dashSubsteps, walkSecondsEstimate } from './tapDash';
 
 /**
  * Tap a place, and Eleri walks there — round whatever is in the way.
@@ -343,11 +343,18 @@ export class TapNavigator implements GameSystem {
   /**
    * **A long journey fast-forwards the world** (`tapDash.ts` owns the curve,
    * `timeWarp.ts` the easing). How many times real time this journey cruises
-   * at, judged once on the whole route when it is planned — 1 for a journey of
-   * `DASH_WALK_SECONDS` or less at a walk, and for every scripted walk, which keeps its own
-   * pace. She herself always walks.
+   * at, judged every frame on what is left of it (`judgeDash`) — 1 for a
+   * journey she walks in `DASH_WALK_SECONDS` or less, hops and corners and
+   * all, and for every scripted walk, which keeps its own pace; past that,
+   * only as much as fits what is left of her walk into what is left of those
+   * seconds. She herself always walks.
    */
   private cruiseBoost = 1;
+  /**
+   * Wall-clock seconds since this journey was asked for — the tap, or the
+   * `navigateTo` — which its {@link DASH_WALK_SECONDS} count down from.
+   */
+  private journeySeconds = 0;
   /**
    * The time scale asked for now: {@link cruiseBoost}, eased down to real time
    * over the last couple of metres (`dashBoostNow`). Read through
@@ -468,6 +475,7 @@ export class TapNavigator implements GameSystem {
 
     this.active = true;
     this.running = point.doubleTap;
+    this.journeySeconds = 0;
     this.replansLeft = REPLAN_ATTEMPTS;
     this.driftReplansLeft = DRIFT_REPLANS;
     this.hopTries = 0;
@@ -502,6 +510,7 @@ export class TapNavigator implements GameSystem {
     this.scripted = scripted ?? null;
     this.target.set(x, y, z);
     this.active = true;
+    this.journeySeconds = 0;
     this.replansLeft = REPLAN_ATTEMPTS;
     this.driftReplansLeft = DRIFT_REPLANS;
     this.hopTries = 0;
@@ -641,6 +650,11 @@ export class TapNavigator implements GameSystem {
       return;
     }
 
+    // The wall clock, which her journey's budget is counted on: a stride of a
+    // fast-forwarded frame is its share of the frame's game time, so divided
+    // by the frame's speed-up it is its share of the real frame.
+    this.journeySeconds += dt / Math.max(1, context.timeScale ?? 1);
+
     // Her route has been answered since the last frame: turn onto it here,
     // from wherever the straight walk has got her to.
     if (this.request.status === 'done') this.routeLanded();
@@ -754,6 +768,7 @@ export class TapNavigator implements GameSystem {
     // s on seeds 0, 5, 9 and 13). A fast-forwarded hop is no different jump:
     // it is cut into the same strides as the rest of the frame, none longer
     // than a 30 fps frame (`dashSubsteps`), and the navigator steers each.
+    this.judgeDash(this.scripted !== null);
     this.boost = dashBoostNow(this.cruiseBoost, this.remainingRoute());
 
     this.marker.moveTo(this.target.x, this.target.y, this.target.z);
@@ -1081,8 +1096,66 @@ export class TapNavigator implements GameSystem {
    * it has.
    */
   private planDash(scripted: boolean): void {
-    this.cruiseBoost = scripted || this.request.pending ? 1 : dashBoost(this.remainingRoute());
+    this.judgeDash(scripted);
     this.boost = dashBoostNow(this.cruiseBoost, this.remainingRoute());
+  }
+
+  /**
+   * **Walked if she can walk it in {@link DASH_WALK_SECONDS}; otherwise sped up
+   * just enough to.** Jim, 20 Dec 2026: *"let's increase the walking budget
+   * before we speed time up. Up to 8s is ok for walking now."* What is left of
+   * her walk, estimated with its hops and corners (`walkSecondsEstimate`),
+   * against what is left of the journey's seconds on the wall clock
+   * (`dashBoostToFit`): asked every frame, so a journey held up on the way is
+   * caught up rather than late. Held up right now, it is not wound further up
+   * for it — the world does not race while she stands pressed into something.
+   * A scripted walk, and a walk whose route has not been answered, are real time.
+   */
+  private judgeDash(scripted: boolean): void {
+    if (scripted || this.request.pending) {
+      this.cruiseBoost = 1;
+      return;
+    }
+    const fit = dashBoostToFit(this.walkSecondsLeft(), DASH_WALK_SECONDS - this.journeySeconds);
+    this.cruiseBoost = this.sinceProgress > REPLAN_SECONDS ? Math.min(fit, this.cruiseBoost) : fit;
+  }
+
+  /**
+   * Seconds of walking still to go ({@link walkSecondsEstimate}): the metres of
+   * {@link remainingRoute}, every hop ahead (the one she is on included) and
+   * every corner ahead, by how far it turns her. One pass; allocates nothing.
+   */
+  private walkSecondsLeft(): number {
+    if (this.routeLength === 0) return walkSecondsEstimate(this.planarDistance(), 0, 0);
+    const route = this.route;
+    let ax = this.player.position.x;
+    let az = this.player.position.z;
+    let bx = this.legX();
+    let bz = this.legZ();
+    let metres = this.legDistance();
+    let hops = this.routeJumps[this.routeIndex] === 1 ? 1 : 0;
+    let turning = 0;
+    for (let index = this.routeIndex; index <= this.routeLength - 1; index += 1) {
+      const last = index === this.routeLength - 1;
+      const cx = last ? this.target.x : (route[index * 2 + 2] ?? this.target.x);
+      const cz = last ? this.target.z : (route[index * 2 + 3] ?? this.target.z);
+      const leg = Math.hypot(cx - bx, cz - bz);
+      if (leg < 1e-3) continue;
+      metres += leg;
+      if (!last && this.routeJumps[index + 1] === 1) hops += 1;
+      const inX = bx - ax;
+      const inZ = bz - az;
+      const inLength = Math.hypot(inX, inZ);
+      if (inLength > 1e-3) {
+        const cos = Math.max(-1, Math.min(1, (inX * (cx - bx) + inZ * (cz - bz)) / (inLength * leg)));
+        turning += Math.sqrt((1 - cos) / 2);
+      }
+      ax = bx;
+      az = bz;
+      bx = cx;
+      bz = cz;
+    }
+    return walkSecondsEstimate(metres, hops, turning);
   }
 
   /** No speed-up any more: the next frame is real time ({@link timeScale}). */
