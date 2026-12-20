@@ -32,8 +32,12 @@ take the lift; anyone may.
   landing (`STATION_LIFT_ACROSS/ALONG` 5.25/−3.34), top door onto the top
   landing through a railing gap (rail_race_station_build.py). Built in World
   after the world phase (`railRaceLiftSite()`), inside the station's plot.
-- **Wheelchair question**: `src/world/lift/wheelchair.ts` `takesTheLift(who)`
-  reads `usesWheelchair` when present. Rebase when feat/wheelchair lands.
+- **Wheelchair question**: `Player.usesWheelchair` (#974, rebased onto it);
+  every lift sets `player.ridesInChair = player.usesWheelchair` after
+  `beginRide`, in `lift/Lift.ts`.
+- **Foot**: `rideLiftFootY` (RideLift.ts) is the one owner — lawnOffLevel over
+  the footprint, along the up. Corner world-y max floated the Skyride's lifts
+  0.56 m on the default park.
 
 ## Placement commits (need a re-solve; combined re-solve is feat/park-bigger's)
 - `543b0dba9` Skyride: STATION_AREAS + bend loop + walks keep off the lifts.
@@ -47,7 +51,13 @@ take the lift; anyone may.
 - [x] RideLift + geometry + collider; RideLifts; panels; zones; tap routing
 - [x] Skyride + Rail Race lifts and placement commits
 - [x] check:exits ride-lift section (rides each both ways + let go; solid-shaft control)
-- [ ] regenerated glbs committed (blend:cruiser-station, blend:rail-race-station)
-- [ ] tsc, check:exits (EXITS_STOP_AFTER=lifts), check:hotel, check:flat-primitives
-- [ ] one seed validated/re-solved
+- [x] regenerated glbs committed
+- [x] tsc 0, check:hotel 0; check:flat-primitives fixed (#974's chair lines + lift-local heights, flat-ok)
+- [x] lift model coplanar pairs: 4 -> 0 (scratch sweep over both rises, car + doors posed)
+- [x] Rail Race station segmentAlongGround before standing (bridge 10.15 m > 9.38 m warp max)
+- [ ] check:exits lifts: Rail Race top stand spot "inside rail race station" (probing)
+- [ ] seed 0 validate (checked-in park, 19 Dec): rejected — placement clauses (expected,
+      re-solve), Skyride exit lift blocks path-end->stairs walk (re-solve),
+      Rail Race "lift stands inside the station" (probing), coplanar x17 (model fixed; re-sweep)
+- [ ] prove one seed by re-solve (LGP_SEEDS=0 build:parks), do not commit parks/
 - [ ] headless screenshots (car bottom + top); PR
