@@ -6803,6 +6803,79 @@ const peopleAway = (() => {
       problems.push(`probe 35: walking south out of her wardrobe for 1.5 s she ends at local z ${outZ.toFixed(2)}, not past its doors' tips (${foot.maxZ.toFixed(2)})`);
     }
 
+    // ---- walking into its doorway opens it, from any way in, at any stride.
+    // Jim, 20 Dec 2026: *"more sensitive to walking into it so that it is
+    // easier to trigger"*. A body is marched at the doorway (the line between
+    // its doors' tips) from bearings either side of straight in, aimed across
+    // its width, walking and running, at 1/60 s, 1/30 s and the longest frame.
+    // Every walk must open it by the time her middle is DOORWAY_DEPTH past the
+    // tips. Before the band reached out past the tips, none did: it started
+    // 0.3 m inside the front, 2.3 m in between the doors.
+    {
+      const DOORWAY_DEPTH = 0.4;
+      const tipsZ = world2(W.x, foot.maxZ).z;
+      const between = W.width / 2 - W.panel - W.door - PLAYER_RADIUS;
+      const strides = [
+        { name: 'walking, 1/60 s frames', dt: 1 / 60, sprint: false },
+        { name: 'running, 1/60 s frames', dt: 1 / 60, sprint: true },
+        { name: 'running, 1/30 s frames', dt: 1 / 30, sprint: true },
+        { name: `running, ${MAX_FRAME_DELTA.toFixed(3)} s frames`, dt: MAX_FRAME_DELTA, sprint: true },
+      ];
+      let walks = 0;
+      let blocked = 0;
+      let deepest = -Infinity;
+      const late: string[] = [];
+      for (const stride of strides) {
+        for (const degrees of [-60, -45, -30, -15, 0, 15, 30, 45, 60]) {
+          for (const across of [-0.8, -0.4, 0, 0.4, 0.8]) {
+            const angle = (degrees * Math.PI) / 180;
+            const dx = Math.sin(angle);
+            const dz = -Math.cos(angle);
+            const aim = world2(W.x + across * between, foot.maxZ);
+            const startX = aim.x - dx * 2;
+            const startZ = aim.z - dz * 2;
+            if (!bodyClear(startX, floorY, startZ)) {
+              blocked += 1;
+              continue;
+            }
+            standBody(startX, floorY, startZ);
+            const input = {
+              moveX: dx * trapCamera.right.x + dz * trapCamera.right.z,
+              moveY: dx * trapCamera.forward.x + dz * trapCamera.forward.z,
+              isDown: (key: string) => stride.sprint && key === 'sprint',
+              justPressed: () => false,
+            };
+            let depth = Number.NaN;
+            for (let t = 0; t < 2.5 && Number.isNaN(depth); t += stride.dt) {
+              trapClock += stride.dt;
+              trapBody.update({ dt: stride.dt, elapsed: trapClock, input } as never);
+              physics.step(stride.dt);
+              if (walkedIntoWardrobe(trapBody)) depth = tipsZ - trapBody.position.z;
+            }
+            walks += 1;
+            if (Number.isNaN(depth) || depth > DOORWAY_DEPTH) {
+              late.push(
+                `${stride.name}, ${degrees}° off straight in, aimed ${(across * between).toFixed(2)} m across: ` +
+                  (Number.isNaN(depth) ? `never opened, ended at ${local(trapBody.position.x, trapBody.position.z)}` : `opened ${depth.toFixed(2)} m past the doors' tips`),
+              );
+            } else {
+              deepest = Math.max(deepest, depth);
+            }
+          }
+        }
+      }
+      process.stderr.write(
+        `[probe 35 doorway] ${walks} walks at her wardrobe's doorway (${blocked} starts not clear floor); ` +
+          `${walks - late.length} opened it with her middle at most ${DOORWAY_DEPTH} m past the doors' tips, the deepest ${deepest.toFixed(2)} m\n`,
+      );
+      if (walks < 60) problems.push(`probe 35: only ${walks} walks at her wardrobe's doorway had clear floor to start from — it asserts too little`);
+      if (late.length > 0) {
+        problems.push(
+          `probe 35: ${late.length} of ${walks} walks into her wardrobe's doorway did not open it by ${DOORWAY_DEPTH} m past its doors' tips:\n      ${late.slice(0, 6).join('\n      ')}`,
+        );
+      }
+    }
+
     // ---- reachability: its floor is her room's, and it takes none but its own
     const enabledBefore = colliders.map((collider) => collider.isEnabled());
     const wardrobeSolid = (on: boolean): void => {
