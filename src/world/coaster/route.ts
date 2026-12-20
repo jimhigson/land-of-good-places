@@ -1,7 +1,7 @@
 import { CatmullRomCurve3, Vector3 } from 'three';
 import { CART_ENVELOPE } from './cart';
 import { PARK_LAYOUT, placedEntry } from '../parkLayout';
-import { groundArc, terrainHeight } from '../terrain';
+import { groundArc, liftFromGround, terrainHeight } from '../terrain';
 import { type RouteBrief, type SolvedRailRoute } from '../rail/generate';
 
 /**
@@ -348,20 +348,55 @@ export class CoasterRoute {
    * constructor. Same step, same samples, same answer; the walking happens once.
    */
   nearestPoint(x: number, z: number): Vector3 {
-    const samples = this.planSamples();
-    const best = new Vector3();
-    let bestDistance = Infinity;
-    for (let i = 0; i < samples.length; i += 3) {
-      const dx = (samples[i] as number) - x;
-      const dz = (samples[i + 2] as number) - z;
-      const gap = dx * dx + dz * dz;
-      if (gap < bestDistance) {
-        bestDistance = gap;
-        best.set(samples[i] as number, samples[i + 1] as number, samples[i + 2] as number);
-      }
-    }
-    return best;
+    return nearestSample(this.planSamples(), x, z);
   }
+
+  private drawnNearestSamples: Float64Array | null = null;
+
+  /**
+   * **Nearest point of the loop as it is drawn** to world plan `(x, z)`, in
+   * world `x`, `y`, `z` — for a question asked in world space, such as the
+   * ginormous slide's chute (whose points are where it is drawn).
+   *
+   * {@link nearestPoint} answers in the route's own frame: a ground column and
+   * a height over it, which `drawnOnSphere` stands up along the local up. A
+   * point 6 m up is drawn 2-5 m sideways and 0.4 m lower than that frame's
+   * `x`, `y`, `z` read as world on the bigger park, so a world point measured
+   * against it was measured against a car that is not there.
+   */
+  nearestDrawnPoint(x: number, z: number): Vector3 {
+    if (!this.drawnNearestSamples) {
+      const flat = this.planSamples();
+      const drawn = new Float64Array(flat.length);
+      const probe = new Vector3();
+      for (let i = 0; i < flat.length; i += 3) {
+        const fx = flat[i] as number;
+        const fz = flat[i + 2] as number;
+        liftFromGround(fx, fz, (flat[i + 1] as number) - terrainHeight(fx, fz), probe);
+        drawn[i] = probe.x;
+        drawn[i + 1] = probe.y;
+        drawn[i + 2] = probe.z;
+      }
+      this.drawnNearestSamples = drawn;
+    }
+    return nearestSample(this.drawnNearestSamples, x, z);
+  }
+}
+
+/** The sample of an `x, y, z` table nearest plan `(x, z)`, as a fresh vector. */
+function nearestSample(samples: Float64Array, x: number, z: number): Vector3 {
+  const best = new Vector3();
+  let bestDistance = Infinity;
+  for (let i = 0; i < samples.length; i += 3) {
+    const dx = (samples[i] as number) - x;
+    const dz = (samples[i + 2] as number) - z;
+    const gap = dx * dx + dz * dz;
+    if (gap < bestDistance) {
+      bestDistance = gap;
+      best.set(samples[i] as number, samples[i + 1] as number, samples[i + 2] as number);
+    }
+  }
+  return best;
 }
 
 /**

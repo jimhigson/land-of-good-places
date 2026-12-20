@@ -7391,7 +7391,9 @@ const theSlideKeepsItsAirFromTheCruiser: Invariant = (facts) => {
   let worstNear: { x: number; y: number; z: number } | null = null;
 
   for (const point of chute) {
-    const near = cruiser.nearestPoint(point[0], point[2]);
+    // The cruiser as drawn: the chute's points are where it is drawn, in world
+    // space, and the route's own frame (`nearestPoint`) is not.
+    const near = cruiser.nearestDrawnPoint(point[0], point[2]);
     // Only somewhere the two actually overlap in plan view can foul at all.
     // Half the chute plus half the cart's envelope, so it is the solids being
     // compared rather than two centre lines.

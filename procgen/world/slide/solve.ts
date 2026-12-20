@@ -1,4 +1,4 @@
-import { CORRIDOR_RADIUS, CRUISER_AIR, CRUISER_LINE, CRUISER_OVERLAP, insideCastle, type PlannedSlide } from '../../../src/world/slide/planned';
+import { CORRIDOR_RADIUS, CRUISER_AIR, CRUISER_DRAWN_LINE, CRUISER_OVERLAP, insideCastle, insideCastleLocal, type PlannedSlide } from '../../../src/world/slide/planned';
 import { Vector3 } from 'three';
 import {
   BALL_PIT_RADIUS,
@@ -40,7 +40,7 @@ import { RailRouteUnsolvable, railRouteSearch } from '../rail/generate';
 import { type Pose2, type SegmentKind } from '../../../src/world/rail/segments';
 import { turnVocabulary } from '../rail/segments';
 import { Geo, worldYAtAltitude, worldYAtRadius } from '../../../src/world/geo';
-import { altitudeAt } from '../../../src/world/terrain';
+import { altitudeAt, groundArc, terrainHeight, unplaceFromSphere } from '../../../src/world/terrain';
 import { CHUTE_ENVELOPE, chuteCentreLine } from '../../../src/world/building/SlideRide';
 import { distanceToLowChute, lowChuteSegments } from './lowChute';
 import { slideCamerasComplaint } from './cameraJudge';
@@ -565,10 +565,14 @@ function clearsTowers(x: number, z: number, y: number, radius: number): boolean 
   // **One conversion, not nine.** The transform depends on the point alone, so
   // the gate below and all eight solids share it; `distanceOutsideTower` would
   // redo it per tower, on the hottest loop in this search.
-  worldToCastle(towerGate.set(x, y, z), towerGate);
+  return clearsTowersLocal(worldToCastle(towerGate.set(x, y, z), towerGate), radius);
+}
+
+/** {@link clearsTowers} of a point already in the castle's own axes. */
+function clearsTowersLocal(local: Readonly<Vector3>, radius: number): boolean {
   if (
-    Math.abs(towerGate.x) > towerBoundX() + radius ||
-    Math.abs(towerGate.z) > towerBoundZ() + radius
+    Math.abs(local.x) > towerBoundX() + radius ||
+    Math.abs(local.z) > towerBoundZ() + radius
   ) {
     return true;
   }
@@ -580,13 +584,15 @@ function clearsTowers(x: number, z: number, y: number, radius: number): boolean 
     // so it is stated once beside the solid it is about rather than copied into
     // each caller. Found by seed 131 running its last metres through the foot
     // of `tower-body-1`, 1.22 m inside the built masonry.
-    if (distanceOutsideTowerLocal(tower, towerGate) < radius) return false;
+    if (distanceOutsideTowerLocal(tower, local) < radius) return false;
   }
   return true;
 }
 
 /** Scratch for {@link clearsTowers}' one world-to-castle conversion per call. */
 const towerGate = new Vector3();
+const _chuteAt = new Vector3();
+const _chuteColumn = new Vector3();
 
 /**
  * The same question at ground level, for the landing run-in and the exit.
@@ -596,9 +602,13 @@ const towerGate = new Vector3();
  * solid is therefore both correct and the conservative direction to err in.
  */
 function clearsTowersOnTheGround(x: number, z: number, radius: number): boolean {
+  // In the castle's own axes, of the ground in this column: the towers are
+  // drawn bent onto the planet with the castle, so their feet are not at the
+  // plan offset from its centre (0.8 m short across a castle 70 m out).
+  const local = worldToCastle(towerGate.set(x, terrainHeight(x, z), z), towerGate);
   for (const tower of CASTLE_TOWERS) {
     const widest = Math.max(tower.radiusBottom, tower.radiusTop);
-    if (Math.hypot(x - tower.x, z - tower.z) < widest + radius) return false;
+    if (Math.hypot(local.x - tower.localX, local.z - tower.localZ) < widest + radius) return false;
   }
   return true;
 }
@@ -664,14 +674,14 @@ interface CruiserGrid {
 
 function cruisergridNow(): CruiserGrid {
   const reach = CRUISER_OVERLAP + CRUISER_SAGITTA;
-  const count = CRUISER_LINE().length;
+  const count = CRUISER_DRAWN_LINE().length;
   let minCx = Infinity;
   let maxCx = -Infinity;
   let minCz = Infinity;
   let maxCz = -Infinity;
   const cellRange = (i: number): [number, number, number, number] => {
-    const a = CRUISER_LINE()[i]!;
-    const b = CRUISER_LINE()[(i + 1) % count]!;
+    const a = CRUISER_DRAWN_LINE()[i]!;
+    const b = CRUISER_DRAWN_LINE()[(i + 1) % count]!;
     return [
       Math.floor((Math.min(a.x, b.x) - reach) / CRUISER_CELL),
       Math.floor((Math.max(a.x, b.x) + reach) / CRUISER_CELL),
@@ -735,10 +745,13 @@ function chuteMayPass(
   // before it is sampled at all. It used to be a second, *laxer* copy here (92 m
   // against a 75 m verdict), which is what made seed 5 solve 123 routes it was
   // always going to throw away. See {@link MAX_RIDEABLE_LENGTH}.
-  if (insideCastle(x, z, radius)) return false;
   const height = heightAtArc(distanceAlong, nominalLength, x, z, startRadius);
   // The castle is a rectangle *plus* four towers. Neither alone is the castle.
-  if (!clearsTowers(x, z, height, radius)) return false;
+  // Both asked of the chute where it is, in the castle's axes as drawn — one
+  // conversion for the pair, on the hottest loop in this search.
+  const local = worldToCastle(towerGate.set(x, height, z), towerGate);
+  if (insideCastleLocal(local, radius)) return false;
+  if (!clearsTowersLocal(local, radius)) return false;
   // Every plot but the two this ride joins, read off the flat arrays. Same test,
   // same order as the `PARK_LAYOUT.entries` walk this replaced — see
   // {@link AVOIDED_PLOTS} for why it is prebuilt.
@@ -749,13 +762,23 @@ function chuteMayPass(
   // cannot skip a plot that would have blocked. The `hypot` verdict is reached
   // on exactly the plots that could block, unchanged — so the first blocker, and
   // the boolean, are identical.
+  //
+  // Asked of the ground column under the chute (the planet's radial through
+  // it, `unplaceFromSphere`) and along the ground (`groundArc`): a plot is
+  // bent onto the planet, so its parts stand on the local up over its own
+  // metres, and a chute 14 m up stands 5 m out from its column on ground
+  // leaning 21°. The plan prefilter keeps that much slack, so it stays exact.
+  const slack = Math.max(0, height - terrainHeight(x, z)) * 0.7;
+  let column: Vector3 | null = null;
   for (let i = 0; i < AVOIDED_PLOTS().count; i += 1) {
     const r = (AVOIDED_PLOTS().boundingRadius[i] as number) + radius;
+    const reach = r + slack;
     const dx = x - (AVOIDED_PLOTS().x[i] as number);
-    if (dx > r || dx < -r) continue;
+    if (dx > reach || dx < -reach) continue;
     const dz = z - (AVOIDED_PLOTS().z[i] as number);
-    if (dz > r || dz < -r) continue;
-    if (Math.hypot(dx, dz) < r) return false;
+    if (dz > reach || dz < -reach) continue;
+    column ??= unplaceFromSphere(_chuteAt.set(x, height, z), _chuteColumn);
+    if (groundArc(column.x, column.z, AVOIDED_PLOTS().x[i] as number, AVOIDED_PLOTS().z[i] as number) < r) return false;
   }
 
   // Whatever the Sky Cruiser turns out to be, stay out of its air — but only
@@ -805,11 +828,11 @@ function cruiserFoulsEveryHeight(x: number, z: number, low: number, high: number
   }
   const nearby = CRUISER_GRID().buckets[cx * depth + cz];
   if (!nearby) return false;
-  const count = CRUISER_LINE().length;
+  const count = CRUISER_DRAWN_LINE().length;
   for (let n = 0; n < nearby.length; n += 1) {
     const i = nearby[n] as number;
-    const a = CRUISER_LINE()[i]!;
-    const b = CRUISER_LINE()[(i + 1) % count]!;
+    const a = CRUISER_DRAWN_LINE()[i]!;
+    const b = CRUISER_DRAWN_LINE()[(i + 1) % count]!;
     const abx = b.x - a.x;
     const abz = b.z - a.z;
     const len2 = abx * abx + abz * abz;
@@ -998,7 +1021,7 @@ function openGround(x: number, z: number): boolean {
   if (PARK_BOUNDARY.distanceToEdge(x, z) < CORRIDOR_RADIUS) return false;
   for (const [id, entry] of PARK_LAYOUT.entries) {
     if (JOINED_PLOTS.has(id)) continue;
-    if (Math.hypot(x - entry.x, z - entry.z) < entry.boundingRadius + CORRIDOR_RADIUS) {
+    if (groundArc(x, z, entry.x, entry.z) < entry.boundingRadius + CORRIDOR_RADIUS) {
       return false;
     }
   }
@@ -1273,7 +1296,7 @@ function planExit(points: readonly Vector3[]): { exitX: number; exitZ: number } 
       let blocked = false;
       for (const [id, entry] of PARK_LAYOUT.entries) {
         if (JOINED_PLOTS.has(id)) continue;
-        if (Math.hypot(x - entry.x, z - entry.z) < entry.boundingRadius + clearance) {
+        if (groundArc(x, z, entry.x, entry.z) < entry.boundingRadius + clearance) {
           blocked = true;
           break;
         }
@@ -2017,7 +2040,8 @@ function* chuteComplaintSearch(
   for (const point of points) {
     judged += 1;
     if (judged % JUDGE_PIECE === 0) yield judged;
-    const near = cruiser.nearestPoint(point.x, point.z);
+    // The cruiser as drawn, in the chute's own world frame (`nearestDrawnPoint`).
+    const near = cruiser.nearestDrawnPoint(point.x, point.z);
     const horizontal = Math.hypot(near.x - point.x, near.z - point.z);
     const vertical = Math.abs(near.y - point.y);
     // Only a point that is close horizontally is a candidate for fouling at

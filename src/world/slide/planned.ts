@@ -2,12 +2,12 @@ import { registerPlanCache } from '../../boot/planCaches';
 
 import { COASTER_PLANS } from '../coaster/plan';
 import { Vector3 } from 'three';
-import { BUILDING_CENTRE_X, BUILDING_CENTRE_Z } from '../building/layout';
+import { BUILDING_CENTRE_X, BUILDING_CENTRE_Z, worldToCastle } from '../building/layout';
 import { BUILDING_HALF_X, BUILDING_HALF_Z } from '../../core/constants';
 import { drawnOnSphere, railFrameAt, type RailFrame } from '../rail/sweptRail';
 import { crossSection } from '../coaster/clearance';
 import { cartEnvelopePoint } from '../coaster/cart';
-import { unplaceFromSphere } from '../terrain';
+import { liftFromGround, terrainHeight, unplaceFromSphere } from '../terrain';
 import { type SolvedRailRoute } from '../rail/generate';
 /**
  * **The ginormous slide as decided** — the plan's type, its speed, and the
@@ -38,13 +38,36 @@ export const CORRIDOR_RADIUS = 1.45;
 export const GIANT_SLIDE_SPEED = 6.5;
 
 
-/** Is (x, z) inside the facade's own footprint, padded by `radius`? */
-export function insideCastle(x: number, z: number, radius: number): boolean {
-  return (
-    Math.abs(x - BUILDING_CENTRE_X) < BUILDING_HALF_X + radius &&
-    Math.abs(z - BUILDING_CENTRE_Z) < BUILDING_HALF_Z + radius
-  );
+/**
+ * Is the world point `(x, y, z)` inside the facade's own footprint, padded by
+ * `radius`? `y` defaults to the ground in that column, for a question asked on
+ * the ground (a landing, an exit, a leg's foot).
+ *
+ * Asked in the castle's own axes, of the castle as drawn (`worldToCastle`): it
+ * is bent onto the planet about its centre, so its metres run along the ground
+ * and its walls stand on the local up. Read as a box round the centre in plan,
+ * the footprint came out 0.8 m short across a castle 70 m out, and a chute 14 m
+ * up was measured against the castle's foot, 5 m from where its walls are drawn
+ * at that height.
+ */
+export function insideCastle(x: number, z: number, radius: number, y = terrainHeight(x, z)): boolean {
+  // The plan offset reads the castle's own metres short (by the lean's cosine)
+  // and a point `y` up stands out from its column by its height times the lean,
+  // so it settles "outside" only past both.
+  const slack = CASTLE_PLAN_SLACK + Math.max(0, y - terrainHeight(x, z)) * 0.7;
+  if (Math.abs(x - BUILDING_CENTRE_X) > BUILDING_HALF_X + radius + slack) return false;
+  if (Math.abs(z - BUILDING_CENTRE_Z) > BUILDING_HALF_Z + radius + slack) return false;
+  return insideCastleLocal(worldToCastle(_castleProbe.set(x, y, z), _castleProbe), radius);
 }
+
+/** {@link insideCastle} of a point already in the castle's own axes. */
+export function insideCastleLocal(local: Readonly<Vector3>, radius: number): boolean {
+  return Math.abs(local.x) < BUILDING_HALF_X + radius && Math.abs(local.z) < BUILDING_HALF_Z + radius;
+}
+
+/** Metres past its own-metres reach a plan offset from the castle's centre may still be the castle: the lean's cosine at its far corner, 110 m out. */
+const CASTLE_PLAN_SLACK = 3;
+const _castleProbe = new Vector3();
 
 
 /**
@@ -263,6 +286,27 @@ export function CRUISER_LINE(): ReturnType<typeof cruiserlineNow> {
   return (CRUISER_LINE_MEMO ??= cruiserlineNow());
 }
 
+/**
+ * **The same centre line, as drawn** — each sample stood up along the local up
+ * at its own column (`liftFromGround`, the position `drawnOnSphere` draws the
+ * rails at), in world `x`, `y`, `z`.
+ *
+ * {@link CRUISER_LINE} is the route's own frame — a ground column and a height
+ * over it — which is what a leg standing on its radial asks about
+ * ({@link cruiserCrossesColumn}). The chute's search asks in world space (its
+ * route is the drawn chute's world `x`, `z` and `y`), and against the route's
+ * frame a cruiser point 6 m up stood 2-5 m sideways and 0.4 m high of where
+ * the car is drawn on the bigger park.
+ */
+export function CRUISER_DRAWN_LINE(): ReturnType<typeof cruiserlineNow> {
+  return (CRUISER_DRAWN_LINE_MEMO ??= CRUISER_LINE().map((point) => {
+    liftFromGround(point.x, point.z, point.y - terrainHeight(point.x, point.z), _drawnLinePoint);
+    return { x: _drawnLinePoint.x, y: _drawnLinePoint.y, z: _drawnLinePoint.z };
+  }));
+}
+let CRUISER_DRAWN_LINE_MEMO: ReturnType<typeof cruiserlineNow> | null = null;
+const _drawnLinePoint = new Vector3();
+
 
 /**
  * **The Sky Cruiser's car as it is drawn**, sampled once: the cross-section
@@ -311,4 +355,5 @@ registerPlanCache(() => {
 export let CRUISER_LINE_MEMO: ReturnType<typeof cruiserlineNow> | null = null;
 registerPlanCache(() => {
   CRUISER_LINE_MEMO = null;
+  CRUISER_DRAWN_LINE_MEMO = null;
 });

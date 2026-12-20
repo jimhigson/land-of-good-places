@@ -1,6 +1,6 @@
 import { PLAYER_RADIUS } from '../../../src/core/constants';
 import { Vector3 } from 'three';
-import { terrainHeight, unplaceFromSphere } from '../../../src/world/terrain';
+import { groundArc, terrainHeight, unplaceFromSphere } from '../../../src/world/terrain';
 import { carSweepsColumn, cruiserCrossesColumn, insideCastle } from '../../../src/world/slide/planned';
 import { distanceToPath } from '../../../src/world/pathGraph';
 import { PARK_LAYOUT } from '../../../src/world/parkLayout';
@@ -196,7 +196,7 @@ export function planSlideLegs(
       const pinches = [...PARK_LAYOUT.entries.values()].some(
         (entry) =>
           !JOINED_PLOTS.has(entry.id) &&
-          Math.hypot(point.x - entry.x, point.z - entry.z) < entry.boundingRadius + 2.4,
+          groundArc(point.x, point.z, entry.x, entry.z) < entry.boundingRadius + 2.4,
       );
       if (pinches) continue;
       // Not too close to a leg already placed.
@@ -210,7 +210,7 @@ export function planSlideLegs(
       // the route enough to expose it.
       const crowds = legs.some(
         (placed) =>
-          Math.hypot(point.x - placed.x, point.z - placed.z) < 2 * FOOT_RADIUS + WALKABLE_GAP,
+          groundArc(point.x, point.z, placed.x, placed.z) < 2 * FOOT_RADIUS + WALKABLE_GAP,
       );
       if (crowds) continue;
       legs.push({ x: point.x, z: point.z, ground, top: point.y });
