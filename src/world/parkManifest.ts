@@ -87,10 +87,11 @@ assertDeterministicMath('parkManifest');
  * **In Node with nothing pinned this is still `CANONICAL_PARK_SEED`**,
  * so every check script measures the park it always did.
  *
- * A saved position carries the park it was measured in (`SavedPlace.park`, the
- * park file's digest), so a position from any other park — another seed, a
- * re-found restart, a generator change — degrades to the plaza spawn rather
- * than to a spot inside a relocated ride ({@link parkStamp}).
+ * A saved garden position carries the seed it was measured in
+ * (`SavedPlace.seed`), so a position from another seed's park starts her at
+ * the gate; within the same seed a re-found restart or a generator change
+ * keeps her place, and the put-down rule moves her off anything that now
+ * stands on it (`main.ts`'s `placeIsInThisPark`, `Game.restorePlace`).
  */
 export const PARK_SEED_ASKED = parkSeedAsked();
 

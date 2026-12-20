@@ -964,15 +964,19 @@ export class Player implements GameSystem {
    * building's own space, where "the ground" is not a function of the terrain
    * and asking for it at the destination before you are there gives the wrong
    * answer.
+   *
+   * `searchReach`, given, widens how far the put-down may look for a spot she
+   * fits ({@link putDown}'s own default otherwise) — only a restored save asks
+   * (`Game.restorePlace`), when the new build has put something on her spot.
    */
-  teleportTo(x: number, y: number, z: number, facing?: number): void {
+  teleportTo(x: number, y: number, z: number, facing?: number, searchReach?: number): void {
     // **Through the put-down rule whenever it leaves her on her own feet** —
     // every change of space, deep link, restored save and backstop is one of
     // these (`world/dismount.ts`). A ride placing her (the keychain rack's
     // stand, a slide's top) owns her pose and is not a put-down: the rule runs
     // when that ride gives her back, in `endRide`.
     if (!this.ridingFlag) {
-      const spot = this.putDown(facing === undefined ? { x, y, z } : { x, y, z, facing });
+      const spot = this.putDown(facing === undefined ? { x, y, z } : { x, y, z, facing }, searchReach);
       x = spot.x;
       y = spot.y;
       z = spot.z;
@@ -1925,8 +1929,8 @@ export class Player implements GameSystem {
    * **The one put-down** — `world/dismount.ts`'s rule, asked of her own body.
    * `endRide` and `teleportTo` are its only callers.
    */
-  private putDown(spot: RideExit): PutDown {
-    const result = putDown(this.physics, spot, PLAYER_PUT_DOWN, { exclude: this.body.collider });
+  private putDown(spot: RideExit, searchReach?: number): PutDown {
+    const result = putDown(this.physics, spot, PLAYER_PUT_DOWN, { exclude: this.body.collider }, searchReach);
     this.lastPutDown = result;
     this.putDowns += 1;
     return result;

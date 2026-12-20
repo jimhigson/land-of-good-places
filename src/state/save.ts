@@ -46,6 +46,7 @@ import {
   GLASSES_KINDS,
   HAIR_STYLES,
   INVENTORY_KINDS,
+  PET_GARMENT_SLOTS,
   SHOE_KINDS,
   type BackpackKind,
   type CharacterKind,
@@ -56,6 +57,7 @@ import {
   type GlassesKind,
   type HairStyle,
   type InventoryItem,
+  type PetOutfit,
   type ShoeKind,
 } from './types';
 
@@ -113,9 +115,28 @@ export interface SavedPlace {
   /** Yaw, in radians — which way she was looking. */
   readonly facing: number;
   /**
-   * The park this position was measured in — the park file's digest
-   * (`parkStamp`). A position is only restored into the same park; one with no
-   * stamp predates the stamp and is not restored.
+   * **The park this position was measured in** — its seed, `PARK_SEED_ASKED`.
+   * A garden position is restored only into the same seed's park; an indoor
+   * one (a hotel room, a castle deck) is the same room in every park, and is
+   * restored whatever the seed.
+   *
+   * Absent on every save written before 20 Dec 2026, which is read as "this
+   * profile's own park" — the seed is remembered beside the save
+   * (`parkSeedPool.ts`), and a profile whose park was retired is caught there
+   * (`parkChangedUnderSave`). That reading *is* the migration: the place is
+   * kept, not thrown away.
+   */
+  readonly seed?: number;
+  /**
+   * The park file's digest (`parkStamp`) when the position was written —
+   * **informational only since 20 Dec 2026.** It used to gate the restore
+   * ("only into the same park"), and because the stamp hashes the whole park
+   * source closure — 700-odd files, render code and the lockfile included —
+   * it changed on 27 of 30 deploys, so an update put her back at the gate
+   * almost every time (Jim: *"it abruptly takes the player to a random
+   * starting spot again"*). What the gate guarded against — an old spot now
+   * inside a new collider — is the put-down rule's job, and every restore goes
+   * through it (`Game.restorePlace`, `world/dismount.ts`).
    */
   readonly park?: string;
 }
@@ -603,7 +624,29 @@ function readInventoryItem(value: unknown): InventoryItem | null {
   // only a picked flower has one at all.
   const flowerColour = readMember(value['flowerColour'], FLOWER_COLOURS);
   if (flowerColour !== undefined) item.flowerColour = flowerColour;
+  const outfit = readOutfit(value['outfit']);
+  if (outfit) item.outfit = outfit;
   return item;
+}
+
+/**
+ * A pet's chosen clothes, or `undefined` for none — which is what every save
+ * written before the pets' wardrobe reads as, with no version bump: a field
+ * that is not there is a pet that has not chosen yet. Only the four slots, and
+ * only string ids; whether an id is still a garment the game draws is the art
+ * layer's question, asked when it is drawn.
+ */
+function readOutfit(value: unknown): PetOutfit | undefined {
+  if (!isRecord(value)) return undefined;
+  const outfit: PetOutfit = {};
+  let any = false;
+  for (const slot of PET_GARMENT_SLOTS) {
+    const id = readString(value[slot]);
+    if (id === undefined) continue;
+    outfit[slot] = id;
+    any = true;
+  }
+  return any ? outfit : undefined;
 }
 
 /**
@@ -649,7 +692,16 @@ function readPlace(value: unknown): SavedPlace | undefined {
     return undefined;
   }
   const park = readString(value['park']);
-  return { space, x, y, z, facing: facing ?? 0, ...(park === undefined ? {} : { park }) };
+  const seed = readNumber(value['seed']);
+  return {
+    space,
+    x,
+    y,
+    z,
+    facing: facing ?? 0,
+    ...(seed === undefined || !Number.isInteger(seed) ? {} : { seed }),
+    ...(park === undefined ? {} : { park }),
+  };
 }
 
 function readFlags(value: unknown): SavedFlags {
