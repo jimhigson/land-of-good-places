@@ -690,9 +690,13 @@ function noteRouteEnd(): void {
  */
 function standAtLastRouteEnd(): { x: number; y: number; z: number } {
   const end = lastRoute.end ?? { x: player.position.x, y: player.position.y, z: player.position.z };
-  if (Math.hypot(end.x - player.position.x, end.z - player.position.z) > 1e-3 || Math.abs(end.y - player.position.y) > 0.5) player.teleportTo(end.x, end.y, end.z);
+  // Off it in plan, or more than half a metre from it at all — a deck over her
+  // head is the second: the chord, not a y difference (the park is a sphere).
+  const off = Math.hypot(end.x - player.position.x, end.z - player.position.z) > 1e-3 || _routeEnd.set(end.x, end.y, end.z).distanceTo(player.position) > 0.5;
+  if (off) player.teleportTo(end.x, end.y, end.z);
   return end;
 }
+const _routeEnd = new Vector3();
 
 /**
  * **A park tap, aimed from where the last one's route ends** — she is put
