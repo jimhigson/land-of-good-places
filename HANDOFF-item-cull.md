@@ -79,8 +79,18 @@ Run `node scripts/horizon-measure.mts --url ... --radius 198 --sample-ms 4000 --
   scratchpad file. It has been rewritten from `ic-pr991-body.md`. Never use
   `pr-body.md` there.
 
+## CI on 2935c3e73 (merge with main 88defff69's predecessor)
+- Shard 10 render-budget passes. The arcade is 106 / 99,244 against its
+  ceiling of 99,244, on SwiftShader. Park is 311 / 394,990.
+- Shard 11 cull-audit passes every budget (ferris 871, park 6,559).
+  claw-machine fails: main's red, as above.
+- Shards 6 (nav-frame) and 17 (map-indoors: the Reptile House walk ends
+  66.5 m short) fail the same way on other PRs. They are main's.
+- Deploy PR preview: the upload worked (pr-991-2935c3e, checked headless:
+  the culler is live as a lazy chunk, 15,997 items, 225 drawn, 62 hidden
+  by the horizon, no page errors). The comment step crashed on a backtick
+  in wrangler's output; PR #1007 fixes the workflow.
+
 ## Still to do
-- Read the render-budget and boot-chunk results and fix any red.
-- Remove the item-cull-main and item-cull-a475 worktrees.
-- Report to the coordinator with the table and the preview link
-  (from the PR comment).
+- Nothing on this branch beyond main's reds clearing. Do not merge; the
+  coordinator merges.
