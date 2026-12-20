@@ -62,17 +62,27 @@ import { CARRIAGE_BODY_HALF_WIDTH } from '../train/trainDimensions';
  * the east of the gate-approach path (`paths.ts`'s `gate-approach` is 3.2 m
  * wide, centred on x = 0, so anything past |x| ≈ 1.6 is clear of it) and well
  * inside `ENTRANCE_CLEAR_RADIUS`'s scenery-free pocket around the gate, so no
- * bush or tree scatter can land on it. Mirrors the bus shelter's offset on
- * the west side, so the gate reads as symmetric even though only one side has
- * a prop.
+ * bush or tree scatter can land on it.
+ *
+ * **Asked of the gate, not written down as a coordinate.** It was `(7, 56)`:
+ * 7 m east of the gate and 6.6 m in from it, while the gate stood at
+ * z = 62.6. When the park grew by half again (19 December 2026) the gate moved
+ * out to z = 77.1, and its pocket moved with it, because the pocket is derived
+ * from the gate. The hand-written spot did not move. Every candidate
+ * {@link findWelcomeSignSpot} tried round `(7, 56)` then lay outside the
+ * pocket. So the search returned its starting point without measuring it:
+ * 21 m inside the gate, and on the railway on three of the first twenty-odd
+ * re-solves.
  *
  * **Not where it always ends up.** {@link findWelcomeSignSpot} searches
  * outward from here for the nearest point that clears the train's *solved*
  * centre line — see that function's own comment for why a fixed coordinate
  * cannot be right here.
  */
-const WELCOME_SIGN_PREFERRED_X = 7;
-const WELCOME_SIGN_PREFERRED_Z = 56;
+const WELCOME_SIGN_EAST_OF_GATE = 7;
+const WELCOME_SIGN_INSIDE_GATE = 6.6;
+const WELCOME_SIGN_PREFERRED_X = ENTRANCE_GATE_X + WELCOME_SIGN_EAST_OF_GATE;
+const WELCOME_SIGN_PREFERRED_Z = ENTRANCE_GATE_Z - WELCOME_SIGN_INSIDE_GATE;
 /** Near the +45° every sign and anchor in the park uses — the one angle the fixed isometric camera reads square-on (ARCHITECTURE.md). */
 const WELCOME_SIGN_YAW = Math.PI * 0.25;
 
@@ -184,6 +194,7 @@ function findWelcomeSignSpot(route: TrainRoute): { x: number; z: number } {
   // search area, but a best-effort spot is a better failure than a crash, and
   // the new invariant is what would catch it actually happening.
   let bestOverall = { x: WELCOME_SIGN_PREFERRED_X, z: WELCOME_SIGN_PREFERRED_Z, clearance: -Infinity };
+  let measured = 0;
 
   for (let dz = -6; dz <= 4; dz += 0.5) {
     for (let dx = -3; dx <= 4; dx += 0.5) {
@@ -196,6 +207,7 @@ function findWelcomeSignSpot(route: TrainRoute): { x: number; z: number } {
       // nobody re-scattered to make room.
       if (x < 3) continue;
       if (Math.hypot(x - ENTRANCE_CLEAR_X, z - ENTRANCE_CLEAR_Z) > ENTRANCE_CLEAR_RADIUS - 3) continue;
+      measured += 1;
 
       const clearance = welcomeSignFootprintClearance(route, x, z);
       if (clearance > bestOverall.clearance) bestOverall = { x, z, clearance };
@@ -206,6 +218,17 @@ function findWelcomeSignSpot(route: TrainRoute): { x: number; z: number } {
     }
   }
 
+  // A search none of whose candidates lies in the pocket measured nothing, and
+  // `bestOverall` is then its starting point with no clearance asked of it at
+  // all: how the sign stood unexamined 21 m inside the gate after the park
+  // grew. The candidates come from constants, so this fails on every seed and
+  // in every check the moment the pocket and the preferred spot part company.
+  if (measured === 0) {
+    throw new Error(
+      `findWelcomeSignSpot: no candidate round (${WELCOME_SIGN_PREFERRED_X.toFixed(1)}, ${WELCOME_SIGN_PREFERRED_Z.toFixed(1)}) ` +
+        `lies in the entrance pocket at (${ENTRANCE_CLEAR_X.toFixed(1)}, ${ENTRANCE_CLEAR_Z.toFixed(1)}) — the search measured nothing`,
+    );
+  }
   return bestPassing ?? bestOverall;
 }
 
