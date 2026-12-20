@@ -5519,6 +5519,39 @@ body:has(.parkmap[data-open='true']) #app {
   cursor: pointer;
 }
 
+/* The telly's subtitles (TvRemote.place): as wide as the picture, under it
+   where there is room and along its bottom edge where there is not. Big, bold
+   and plain, on a dark band so they read over any picture. */
+.tv-subtitles {
+  position: absolute;
+  z-index: 6;
+  display: flex;
+  justify-content: center;
+  box-sizing: border-box;
+  padding: 0.6rem 0.8rem;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 180ms ease;
+}
+
+.tv-subtitles[data-shown='true'] {
+  opacity: 1;
+}
+
+.tv-subtitles-text {
+  max-width: 100%;
+  padding: 0.2rem 0.9rem 0.3rem;
+  border-radius: 0.8rem;
+  background: rgba(46, 32, 56, 0.78);
+  color: var(--lgp-cream);
+  font-family: var(--lgp-font);
+  font-size: var(--lgp-text-xl);
+  font-weight: 800;
+  line-height: 1.25;
+  text-align: center;
+  text-wrap: balance;
+}
+
 /* Across the top on a tall screen: the pictures share the width that is left
    beside the ×, so three of them fit a phone (the first cut ran the third off
    the edge and squeezed the × into an oval). */

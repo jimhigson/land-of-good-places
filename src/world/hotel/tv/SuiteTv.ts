@@ -15,7 +15,7 @@ import type { CompanionSeat, Player, RideHolder } from '../../../entities/Player
 import type { InputSystem } from '../../../core/input/InputSystem';
 import { highlightObject } from '../../highlight';
 import type { InteractZone } from '../../interact';
-import type { TvRemoteModel } from '../../../ui/TvRemote';
+import type { ScreenBox, TvRemoteModel } from '../../../ui/TvRemote';
 import { rug, sofa, sofaPlan, SOFA_SEAT_TOP } from '../dressing';
 import type { HotelProps } from '../place';
 import { SUITE, SUITE_PARTITION_HALF } from '../layout';
@@ -115,14 +115,33 @@ const WARM_UP_SECONDS = 0.6;
  * tried first (screenshots, 20 Dec): a chibi head is half her height and her
  * hat is a metre across, so from anywhere behind her the hat took a third of
  * the frame and her name label sat on the picture. So the view goes in to her
- * eyes the way every first-person ride's does (`Game.sweepView`'s `'to'`, which
- * hides her as it arrives) — you see her sit down, then you are watching.
+ * eyes the way every first-person ride's does (`Game.sweepView`'s `'to'`), and
+ * she, her balloons and her pets dissolve as it arrives (`watchFade.ts`) —
+ * you see her sit down, then you are watching.
  */
 const VIEW_FROM = new Vector3(SUITE_TV_SOFA_X, SEATED_ROOT_Y + KID_EYE_HEIGHT, SUITE_TV_SOFA_Z - SEAT_FORWARD);
-/** A touch right of the screen's middle, so the picture sits a little left — clear of the remote down the right. */
-const VIEW_AT = new Vector3(SUITE_TV_X + 0.3, TV_SCREEN_Y, SUITE_TV_Z + TV_SCREEN_Z);
-/** The screen is framed with this much room round it, across and up-and-down. */
-const VIEW_ROOM = { across: 1.55, upDown: 1.6 } as const;
+/** The glass's four corners, the suite's local metres: what the view is fitted to. */
+const SCREEN_CORNERS: readonly Vector3[] = [-1, 1].flatMap((across) =>
+  [-1, 1].map(
+    (upDown) =>
+      new Vector3(
+        SUITE_TV_X + (across * TV_SCREEN_WIDTH) / 2,
+        TV_SCREEN_Y + (upDown * TV_SCREEN_HEIGHT) / 2,
+        SUITE_TV_Z + TV_SCREEN_Z,
+      ),
+  ),
+);
+const SCREEN_CENTRE = new Vector3(SUITE_TV_X, TV_SCREEN_Y, SUITE_TV_Z + TV_SCREEN_Z);
+/**
+ * **How much of the window the picture fills** — Jim, 20 Dec 2026, on a
+ * phone: the telly should take up most of the screen, either way up, with the
+ * remote's buttons never on the picture. So the glass is fitted to the part of
+ * the window the remote leaves ({@link SuiteTv.frameIn}), filling this much of
+ * it across or up-and-down, whichever runs out first, and centred in it.
+ */
+const PICTURE_FILL = 0.94;
+/** All of the window: before the remote has said where it is. */
+const WHOLE_WINDOW: ScreenBox = { left: 0, top: 0, right: 1, bottom: 1 };
 
 /** One show on the remote: what it is, its button's colour until its picture is ready, and how it is made. */
 interface Channel {
@@ -148,6 +167,8 @@ export interface TvWatch {
   readonly remote: TvRemoteModel;
   /** Cut straight to the view rather than sweeping — behind an iris already (the deep link). The view is her eyes: hide her. */
   readonly instant: boolean;
+  /** Fits the view so the picture fills the part of the window the remote leaves it. */
+  frameIn(clear: ScreenBox): void;
 }
 
 export class SuiteTv {
@@ -176,6 +197,12 @@ export class SuiteTv {
   private sincePicture = Infinity;
   /** 0 off to 1 fully up: the picture fades up from the plum glass. */
   private glow = 0;
+  /** The window, CSS pixels, from {@link resize}. */
+  private size = { width: 16, height: 9 };
+  /** Where in the window the picture may go: what the remote leaves it ({@link frameIn}). */
+  private clear: ScreenBox = WHOLE_WINDOW;
+  /** Where in the window the glass is, in the settled view: for the subtitles. */
+  private pictureBox: ScreenBox | null = null;
 
   private readonly holder: RideHolder = {
     holding: 'the telly sofa',
@@ -193,6 +220,8 @@ export class SuiteTv {
     pick: (id) => this.pick(id as TvShowId),
     poster: (id) => this.posters.get(id as TvShowId) ?? null,
     getUp: () => this.standUp(),
+    subtitle: () => (this.seated && this.glow >= 1 ? this.show(this.channel).subtitle() : null),
+    picture: () => this.pictureBox,
   };
 
   constructor(shell: Group, props: HotelProps) {
@@ -294,7 +323,13 @@ export class SuiteTv {
     this.sincePicture = Infinity;
     this.show(this.channel).rewind();
     this.setOn(true);
-    this.onWatch?.({ camera: this.camera, remote: this.remote, instant });
+    this.onWatch?.({ camera: this.camera, remote: this.remote, instant, frameIn: (clear) => this.frameIn(clear) });
+  }
+
+  /** The picture is fitted into `clear` of the window from now on — see {@link PICTURE_FILL}. */
+  frameIn(clear: ScreenBox): void {
+    this.clear = clear.right > clear.left && clear.bottom > clear.top ? clear : WHOLE_WINDOW;
+    this.fit();
   }
 
   /**
@@ -364,21 +399,69 @@ export class SuiteTv {
     this.screenMaterial.uniforms.glow!.value = this.glow;
   }
 
-  /** Fits her comfy view to the window: the whole screen, with room round it, either way up. */
+  /** Fits her comfy view to the window, either way up — see {@link fit}. */
   resize(width: number, height: number): void {
-    const aspect = width / Math.max(1, height);
-    this.camera.aspect = aspect;
-    this.camera.position.copy(VIEW_FROM).add(new Vector3(SUITE.originX, 0, SUITE.originZ));
-    const aim = VIEW_AT.clone().add(new Vector3(SUITE.originX, 0, SUITE.originZ));
-    this.camera.lookAt(aim);
-    const distance = this.camera.position.distanceTo(aim);
-    const halfHeight = Math.max(
-      ((TV_SCREEN_HEIGHT + 0.2) * VIEW_ROOM.upDown) / 2,
-      ((TV_SCREEN_WIDTH + 0.2) * VIEW_ROOM.across) / 2 / aspect,
-    );
-    this.camera.fov = (2 * Math.atan(halfHeight / distance) * 180) / Math.PI;
-    this.camera.updateProjectionMatrix();
-    this.camera.updateMatrixWorld(true);
+    this.size = { width: Math.max(1, width), height: Math.max(1, height) };
+    this.fit();
+  }
+
+  /**
+   * **The glass fitted into the clear part of the window** ({@link PICTURE_FILL}):
+   * from her eyes, the lens widened or narrowed until the glass's corners
+   * span that much of the clear box, and turned until they sit in its middle.
+   * A few rounds of measure-and-correct on the real projection, rather than a
+   * formula, so the slight look down at the screen is in the answer too.
+   */
+  private fit(): void {
+    const camera = this.camera;
+    const origin = new Vector3(SUITE.originX, 0, SUITE.originZ);
+    const aspect = this.size.width / this.size.height;
+    camera.aspect = aspect;
+    camera.position.copy(VIEW_FROM).add(origin);
+    const centre = SCREEN_CENTRE.clone().add(origin);
+    const corners = SCREEN_CORNERS.map((corner) => corner.clone().add(origin));
+    const distance = camera.position.distanceTo(centre);
+    // The clear box in the lens's own terms, −1..1 across and up.
+    const want = {
+      x0: this.clear.left * 2 - 1,
+      x1: this.clear.right * 2 - 1,
+      y0: 1 - this.clear.bottom * 2,
+      y1: 1 - this.clear.top * 2,
+    };
+    const aim = centre.clone();
+    const right = new Vector3();
+    const up = new Vector3();
+    const at = new Vector3();
+    let tanHalf = Math.tan(((camera.fov || 30) * Math.PI) / 360);
+    let got = { x0: 0, x1: 0, y0: 0, y1: 0 };
+    const look = (): void => {
+      camera.fov = (Math.atan(tanHalf) * 360) / Math.PI;
+      camera.lookAt(aim);
+      camera.updateProjectionMatrix();
+      camera.updateMatrixWorld(true);
+      got = { x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity };
+      for (const corner of corners) {
+        at.copy(corner).project(camera);
+        got = { x0: Math.min(got.x0, at.x), x1: Math.max(got.x1, at.x), y0: Math.min(got.y0, at.y), y1: Math.max(got.y1, at.y) };
+      }
+    };
+    for (let round = 0; round < 8; round += 1) {
+      look();
+      // Off-centre by this much: turn towards it, in metres at the glass.
+      right.setFromMatrixColumn(camera.matrixWorld, 0);
+      up.setFromMatrixColumn(camera.matrixWorld, 1);
+      const offX = (got.x0 + got.x1) / 2 - (want.x0 + want.x1) / 2;
+      const offY = (got.y0 + got.y1) / 2 - (want.y0 + want.y1) / 2;
+      aim.addScaledVector(right, offX * tanHalf * aspect * distance).addScaledVector(up, offY * tanHalf * distance);
+      // And the lens: the glass to fill its share of the box, whichever way runs out first.
+      const grow = Math.min(
+        ((want.x1 - want.x0) * PICTURE_FILL) / Math.max(1e-6, got.x1 - got.x0),
+        ((want.y1 - want.y0) * PICTURE_FILL) / Math.max(1e-6, got.y1 - got.y0),
+      );
+      tanHalf /= grow;
+    }
+    look();
+    this.pictureBox = { left: (got.x0 + 1) / 2, right: (got.x1 + 1) / 2, top: (1 - got.y1) / 2, bottom: (1 - got.y0) / 2 };
   }
 
   /**

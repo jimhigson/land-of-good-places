@@ -16,7 +16,21 @@
  *
  * The pictures arrive a frame or two after she sits down (each is drawn the
  * first time its show is ready); until then a button is its show's colour.
+ *
+ * **And the subtitles** (Jim, 20 Dec 2026): what each show's narrator, host
+ * or characters are saying, big and plain under the picture — under it where
+ * the window has room below (a phone held upright), else along its bottom
+ * edge, as a real telly's are. Sized from the TEXT RULE's shared sizes, so
+ * they grow with the screen and are never under the floor.
  */
+
+/** A box in the window, each edge a fraction of the window's width or height (0 left/top, 1 right/bottom). */
+export interface ScreenBox {
+  readonly left: number;
+  readonly top: number;
+  readonly right: number;
+  readonly bottom: number;
+}
 
 /** One show on the remote. */
 export interface TvChannel {
@@ -36,6 +50,10 @@ export interface TvRemoteModel {
   /** A show's picture as a `data:` URL, once it has been drawn. */
   poster(id: string): string | null;
   getUp(): void;
+  /** What is being said on the telly this moment, or null. */
+  subtitle(): string | null;
+  /** Where the picture is in the window once the view has settled, or null before it is known. */
+  picture(): ScreenBox | null;
 }
 
 export class TvRemote {
@@ -45,6 +63,12 @@ export class TvRemote {
   private readonly buttons = new Map<string, HTMLButtonElement>();
   /** Pictures already put on their buttons. */
   private readonly pictured = new Set<string>();
+  private readonly container: HTMLElement;
+  private readonly subtitles: HTMLElement;
+  private readonly subtitleText: HTMLElement;
+  /** What the subtitles say now, so the DOM is touched only when it changes. */
+  private said: string | null = null;
+  private placedAt = '';
 
   constructor(container: HTMLElement) {
     this.root = document.createElement('div');
@@ -59,7 +83,49 @@ export class TvRemote {
     off.textContent = '✕';
     off.addEventListener('click', () => this.model?.getUp());
     this.root.append(off, this.shows);
-    container.appendChild(this.root);
+    this.container = container;
+    this.subtitles = document.createElement('div');
+    this.subtitles.className = 'tv-subtitles';
+    this.subtitles.dataset.shown = 'false';
+    this.subtitles.setAttribute('aria-live', 'polite');
+    this.subtitleText = document.createElement('span');
+    this.subtitleText.className = 'tv-subtitles-text';
+    this.subtitles.appendChild(this.subtitleText);
+    container.append(this.subtitles, this.root);
+  }
+
+  /**
+   * **The part of the window the remote leaves the picture** — the biggest
+   * box beside, above or below its buttons that a 16:9 picture fits largest
+   * in. Read from the laid-out remote (its offset box, which ignores the
+   * slide it comes in on), so wherever the stylesheet puts it, the picture
+   * keeps clear of it.
+   */
+  clearBox(): ScreenBox {
+    const width = Math.max(1, this.container.clientWidth);
+    const height = Math.max(1, this.container.clientHeight);
+    // The margin it keeps from the window's edge, kept between it and the picture too.
+    const gap = Math.max(0, this.root.offsetTop);
+    const left = Math.max(0, this.root.offsetLeft - gap) / width;
+    const right = Math.min(width, this.root.offsetLeft + this.root.offsetWidth + gap) / width;
+    const top = Math.max(0, this.root.offsetTop - gap) / height;
+    const bottom = Math.min(height, this.root.offsetTop + this.root.offsetHeight + gap) / height;
+    const candidates: ScreenBox[] = [
+      { left: 0, top: 0, right: left, bottom: 1 },
+      { left: right, top: 0, right: 1, bottom: 1 },
+      { left: 0, top: 0, right: 1, bottom: top },
+      { left: 0, top: bottom, right: 1, bottom: 1 },
+    ];
+    let best: ScreenBox = { left: 0, top: 0, right: 1, bottom: 1 };
+    let bestScale = -1;
+    for (const box of candidates) {
+      const scale = Math.min(((box.right - box.left) * width) / 16, ((box.bottom - box.top) * height) / 9);
+      if (scale > bestScale) {
+        bestScale = scale;
+        best = box;
+      }
+    }
+    return best;
   }
 
   get isOpen(): boolean {
@@ -92,12 +158,20 @@ export class TvRemote {
   close(): void {
     this.model = null;
     this.root.dataset.shown = 'false';
+    this.say(null);
   }
 
-  /** Each frame while open: which show is on, and any picture that has arrived. */
-  update(): void {
+  /**
+   * Each frame while open: which show is on, any picture that has arrived,
+   * and what is being said — only once the view has `framed` the telly, so
+   * the words never ride in on the sweep.
+   */
+  update(framed = true): void {
     const model = this.model;
     if (!model) return;
+    const picture = framed ? model.picture() : null;
+    if (picture) this.place(picture);
+    this.say(picture ? model.subtitle() : null);
     const current = model.current();
     for (const [id, button] of this.buttons) {
       button.dataset.on = id === current ? 'true' : 'false';
@@ -108,4 +182,41 @@ export class TvRemote {
       this.pictured.add(id);
     }
   }
+
+  /** The subtitles' words, or away. */
+  private say(line: string | null): void {
+    if (line === this.said) return;
+    this.said = line;
+    if (line !== null) this.subtitleText.textContent = line;
+    this.subtitles.dataset.shown = line === null ? 'false' : 'true';
+  }
+
+  /**
+   * Under the picture if the window has room for two lines there, else along
+   * its bottom edge, on it — and always as wide as the picture, so they read
+   * as the telly's.
+   */
+  private place(picture: ScreenBox): void {
+    const height = Math.max(1, this.container.clientHeight);
+    const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+    const below = (1 - picture.bottom) * height;
+    const under = below >= SUBTITLE_ROOM_REM * rem;
+    const key = `${picture.left.toFixed(4)},${picture.right.toFixed(4)},${picture.top.toFixed(4)},${picture.bottom.toFixed(4)},${under}`;
+    if (key === this.placedAt) return;
+    this.placedAt = key;
+    const style = this.subtitles.style;
+    style.left = `${picture.left * 100}%`;
+    style.width = `${(picture.right - picture.left) * 100}%`;
+    if (under) {
+      style.top = `${picture.bottom * 100}%`;
+      style.bottom = '';
+    } else {
+      style.top = '';
+      style.bottom = `${(1 - picture.bottom) * 100}%`;
+    }
+    this.subtitles.dataset.place = under ? 'under' : 'on';
+  }
 }
+
+/** Room below the picture, in rem, for the subtitles to go under it rather than on it: two big lines and their padding. */
+const SUBTITLE_ROOM_REM = 8;
