@@ -63,6 +63,7 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/railRaceRoadBounded.test.ts',
     'test/geo/core.test.ts',
     'test/geo/types.test.ts',
+    'test/geo/horizonCull.test.ts',
     'test/groundClaims.test.ts',
     'test/input/sub-frame-tap.test.ts',
     'test/store/drawn-spaces.test.ts',
