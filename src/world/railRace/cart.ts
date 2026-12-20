@@ -264,15 +264,8 @@ const FLAT_BED_HALF_WIDTH = 0.55;
 const FLAT_BED_BACK = -0.86;
 const FLAT_BED_FRONT = 1.0;
 
-/**
- * Where a companion sits on the flat-bed: a little bench in front of her
- * footrest, under the lamps. Its front stands 4 cm short of the headboard: at
- * 2 cm (`halfDepth` 0.12) the headboard's ink lay 3 mm off its face.
- */
-const FLAT_BED_PERCH = { x: 0, z: 0.7, halfWidth: 0.13, halfDepth: 0.1, height: 0.1 } as const;
-
-/** The tub and the flat-bed are one swap: only ever one of them on screen (`shownAlone`). */
-const FLAT_BED_SWAP = 'railRace:cart.flatBed';
+/** Where a companion sits on the flat-bed: a little bench in front of her footrest, under the lamps. */
+const FLAT_BED_PERCH = { x: 0, z: 0.7, halfWidth: 0.13, halfDepth: 0.12, height: 0.1 } as const;
 
 export interface CartOptions {
   /**
@@ -347,24 +340,16 @@ export interface CartHandle {
 export function createCart(colour: number, options: CartOptions = {}): CartHandle {
   const root = new Group();
   root.name = 'railRace:cart';
-  // On a cart that can be a flat-bed, the tub's own parts are remembered so
-  // they can be put away together. They stay straight under `root`, as on every
-  // other cart, so each keeps its own name path — the coplanar baseline knows
-  // the tub's own seams by it, and a group of their own renamed every one into
-  // a new finding. Each carries a `userData` handle, which tells the static
-  // merge to leave it live (`world/staticBatch.ts`), and says it is never on
-  // screen with the flat-bed (`shownAlone`, `scripts/coplanar-sweep.mts`). A
-  // cart with no flat-bed adds straight to `root` and is merged as before.
-  const tubParts: Object3D[] = [];
-  const tub = {
-    add(part: Object3D): void {
-      root.add(part);
-      if (!options.flatBed) return;
-      part.userData.flatBedSwap = true;
-      part.userData['shownAlone'] = { set: FLAT_BED_SWAP, member: 'tub' };
-      tubParts.push(part);
-    },
-  };
+  // On a cart that can be a flat-bed, the tub's own parts go in a group of
+  // their own, so they can be put away whole. Its `userData` handle is what
+  // tells the static merge to leave it live (`world/staticBatch.ts`); a cart
+  // with no flat-bed adds straight to `root` and is merged exactly as before.
+  const tub = options.flatBed ? new Group() : root;
+  if (options.flatBed) {
+    tub.name = 'railRace:cart.tub';
+    tub.userData.flatBedSwap = true;
+    root.add(tub);
+  }
 
   const bodyMaterial = toonMaterial(colour);
   const deepMaterial = toonMaterial(new Color(colour).multiplyScalar(0.8).getHex());
@@ -514,7 +499,7 @@ export function createCart(colour: number, options: CartOptions = {}): CartHandl
       if (!bed) return;
       flat = on;
       bed.visible = on;
-      for (const part of tubParts) part.visible = !on;
+      tub.visible = !on;
     },
 
     get riderHeight() {
@@ -580,7 +565,6 @@ function buildFlatBed(materials: {
   const bed = new Group();
   bed.name = 'railRace:cart.flatBed';
   bed.userData.flatBedSwap = true;
-  bed.userData['shownAlone'] = { set: FLAT_BED_SWAP, member: 'flat-bed' };
   bed.visible = false;
 
   const box = (
