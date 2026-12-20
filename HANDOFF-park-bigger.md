@@ -385,3 +385,10 @@ Stages (each green on tsc, flat gate, the stage's checks and test:procgen before
    reading the owner or proven indoor-only. Runtime checks (check:nav-*, tap-*, interact, park) green.
 4. Re-solve all 16 (S effort, LONG wall clock: ~3 restarts a seed at today's acceptance, 1-1.5 h a restart
    at this load, 3 lanes => roughly a day), then the full gate (check + test:procgen) on the combined head.
+19:10: nav-frame red is NOT 66aec75cc: identical stop at (34.9, 59.2) against the reptile house on head x2 and on
+b0d8774b0 (worktree park-bigger-navctl). Control at 42a108b9a (seed 5's proving commit) queued: scratchpad/
+pbig-navframe-ctl2.{log,rc}. Run 8 seed 5 r0 REJECTED (8946 s) by stalls drawn/claimed/solid, Rail Race rings
+outside the park, Sky Cruiser boards from its station — suspected my metric mixing: cff199a71 (edge distance
+true metres vs ring built from plan outsets, outer rail ~12.4 > RIM_OUTSET_START 12) and 050fca7ed (bent booth
+corners vs plan-hypot side lengths in the stall invariant). Re-measure queued: scratchpad/pbig-why8.sh 5 0 ->
+pbig-why8-5-r0.{out,err}. If confirmed: revert both, redo in stages 2a/2d. Stage list sent; awaiting go.
