@@ -107,6 +107,16 @@ export interface InteractZone {
   readonly selectableWhileRiding?: boolean;
 
   /**
+   * **A tap this many seconds after its chip went away still counts**, and runs
+   * the action the chip was showing, at once (`Selection.commitLate`). For a
+   * thing that moves in and out of reach on its own — a wild pet — where the
+   * tap that was already on its way down as the chip faded is still meant for
+   * it. Omitted: a gone chip is gone, as it always was. The action must cope
+   * with being run from where she is (`WildPets.beginCatch` runs her there).
+   */
+  readonly lateTapSeconds?: number;
+
+  /**
    * The short word the action chip shows when a zone does not spell out its own
    * actions — "Shop", "Ride", "Climb", "Play". Optional and additive, because
    * {@link defaultVerb} derives a sensible one from `id` for every zone that
