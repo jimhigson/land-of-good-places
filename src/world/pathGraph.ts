@@ -366,14 +366,24 @@ export function buildPaths(): Mesh[] {
   // The stretches of door apron a measure must let lie under a building, by
   // name: every door's overlap ({@link DOOR_PAVING_OVERLAP} in under it), and
   // the hotel's recess behind its trigger. Each a rectangle — from, to, and the
-  // apron's paved reach either side.
+  // apron's paved reach either side — **along the ribbon as it is drawn**,
+  // straight from its first point to its last, split where the door's front
+  // falls on that line. The front is the drawn door's, leant with its building
+  // (`doorApronOf`), and the doormat the ribbon starts from is not, so the two
+  // need not stand on one straight line with the end: a rectangle squared to
+  // the front instead of to the ribbon left the kerb's outer corner outside it
+  // (seed 9 restart 0, bigger park: 0.09 m² of the reptile house's apron kerb
+  // 1.6 cm past the reach, judged as paving under the building).
   const doorAllowances: { what: string; from: readonly [number, number]; to: readonly [number, number]; halfReach: number }[] = [];
   doorAprons().forEach((apron, k) => {
     if (!apron.walkable) decorativeOwners.push(DOOR_APRON_OWNER_BASE - k);
     const halfReach = apron.width / 2 + PATH_KERB_OVERHANG;
-    doorAllowances.push({ what: `${apron.name} overlap under the door`, from: apron.front, to: apron.points[apron.points.length - 1] as readonly [number, number], halfReach });
+    const start = apron.points[0] as readonly [number, number];
+    const end = apron.points[apron.points.length - 1] as readonly [number, number];
+    const front = onTheSegment(start, end, apron.front);
+    doorAllowances.push({ what: `${apron.name} overlap under the door`, from: front, to: end, halfReach });
     if (!apron.walkable) {
-      doorAllowances.push({ what: `${apron.name} recess behind the trigger`, from: apron.points[0] as readonly [number, number], to: apron.front, halfReach });
+      doorAllowances.push({ what: `${apron.name} recess behind the trigger`, from: start, to: front, halfReach });
     }
     const curve = routeCurve(apron);
     const divisions = pathDivisions(curve);
@@ -1067,6 +1077,20 @@ function doorAprons(): (RouteDefinition & { readonly walkable: boolean; readonly
     });
   }
   return aprons;
+}
+
+/** The point of segment a→b nearest to p, in plan. */
+function onTheSegment(
+  a: readonly [number, number],
+  b: readonly [number, number],
+  p: readonly [number, number],
+): readonly [number, number] {
+  const dx = b[0] - a[0];
+  const dz = b[1] - a[1];
+  const length = dx * dx + dz * dz;
+  if (length < 1e-12) return a;
+  const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / length));
+  return [a[0] + dx * t, a[1] + dz * t];
 }
 
 /** Junction apron `k`'s disc and annulus are filed under `JUNCTION_OWNER_BASE - k`. */
