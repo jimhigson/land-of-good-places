@@ -5479,9 +5479,12 @@ body:has(.parkmap[data-open='true']) #app {
   gap: 0.8rem;
 }
 
+/* Three high down the right, under the ×: on a short screen (a phone held
+   sideways) they shrink to fit the height rather than run off the bottom. */
 .tv-remote-show {
-  width: 9.5rem;
-  height: 5.35rem;
+  height: min(5.35rem, calc((100dvh - 7rem) / 3 - 0.8rem));
+  width: auto;
+  aspect-ratio: 16 / 9;
   padding: 0;
   border: 0.3rem solid var(--lgp-cream);
   border-radius: 1rem;
@@ -5502,6 +5505,7 @@ body:has(.parkmap[data-open='true']) #app {
 }
 
 .tv-remote-off {
+  flex: none;
   width: 3.2rem;
   height: 3.2rem;
   border: 0.25rem solid var(--lgp-cream);
@@ -5515,6 +5519,9 @@ body:has(.parkmap[data-open='true']) #app {
   cursor: pointer;
 }
 
+/* Across the top on a tall screen: the pictures share the width that is left
+   beside the ×, so three of them fit a phone (the first cut ran the third off
+   the edge and squeezed the × into an oval). */
 @media (orientation: portrait) {
   .tv-remote {
     flex-direction: row;
@@ -5526,11 +5533,18 @@ body:has(.parkmap[data-open='true']) #app {
   .tv-remote-shows {
     flex-direction: row;
     flex: 1;
+    min-width: 0;
+    gap: 0.6rem;
     justify-content: center;
   }
 
   .tv-remote-show {
-    width: 6.4rem;
-    height: 3.6rem;
+    flex: 1 1 0;
+    min-width: 0;
+    max-width: 9.5rem;
+    width: auto;
+    height: auto;
+    aspect-ratio: 16 / 9;
+    border-radius: 0.7rem;
   }
 }
