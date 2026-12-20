@@ -81,7 +81,7 @@ export interface AxolotlHandle {
   swim(dt: number, effort: number): void;
   setExpression(name: Expression): void;
   /**
-   * Its front leg on its own left grown from a little bud (0) to whole (1) —
+   * Its back leg on its own left grown from a little bud (0) to whole (1) —
    * the documentary's super power: an axolotl really can grow a new leg.
    */
   regrowLeg(amount: number): void;
@@ -220,7 +220,8 @@ export function createAxolotl(colours: AxolotlColours = AXOLOTL_PINK, phase = 0)
       legs.push({ pivot, side, front });
     }
   }
-  const regrowing = legs.find((leg) => leg.front && leg.side === 1)?.pivot ?? new Group();
+  // A back leg: a front one is under the gills, seen from the side.
+  const regrowing = legs.find((leg) => !leg.front && leg.side === 1)?.pivot ?? new Group();
 
   // ---------------------------------------------------------------- tail
   // Two joints, so the sway travels down it rather than swinging it like a

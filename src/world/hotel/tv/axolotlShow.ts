@@ -86,6 +86,9 @@ interface Swimmer {
   readonly heading: Vector3;
 }
 
+/** Where the gold one holds still while its leg grows back: the open middle of the pond, at its own depth, the moss balls all round and below. */
+const LEG_SPOT = new Vector3(0, 1.0, 0);
+const LEG_FACING = new Vector3(0.25, 0, 0);
 const UP = new Vector3(0, 1, 0); // flat-ok: the documentary's own scene, rendered into the TV's picture — its floor is its y = 0 plane, not the planet
 
 export function createAxolotlShow(): TvShow {
@@ -201,8 +204,9 @@ export function createAxolotlShow(): TvShow {
 
   // The sparkle round the gold one's leg as it grows back: little stars circling it.
   const SPARKS = 9;
-  const sparkMaterial = new MeshBasicMaterial({ color: PALETTE.markerLemon, fog: false });
-  const sparks = new InstancedMesh(new OctahedronGeometry(0.085, 0), sparkMaterial, SPARKS);
+  // Bright pink: they read against the gold one and the sand both.
+  const sparkMaterial = new MeshBasicMaterial({ color: PALETTE.markerPink, fog: false });
+  const sparks = new InstancedMesh(new OctahedronGeometry(0.04, 0), sparkMaterial, SPARKS);
   sparks.frustumCulled = false;
   sparks.visible = false;
   scene.add(sparks);
@@ -282,20 +286,19 @@ export function createAxolotlShow(): TvShow {
         aim.copy(gold.at).addScaledVector(gold.heading, 1.2);
       },
     },
-    // Its front half from the side and a little above — its face, and the
-    // leg on this side a little bud, which grows back whole, sparkling, on
-    // the second line. From above, so the moss balls on the sand are behind
-    // it rather than in the way.
+    // Close beside its back leg, a little above — the leg a little bud,
+    // which grows back whole, sparkling, on the second line. It holds still
+    // in open water for this ({@link LEG_SPOT}).
     {
       lines: legShot,
-      fov: 38,
+      fov: 36,
       regrow: (seconds) => smoothstep(legShot.startOf(1) + 0.4, legShot.startOf(1) + 4.2, seconds),
       frame: (_u, eye, aim) => {
         gold.model.root.updateMatrixWorld(true);
         gold.model.regrowingLeg.getWorldPosition(legAt);
         side.crossVectors(UP, gold.heading).normalize();
-        eye.copy(legAt).addScaledVector(side, 2.0).addScaledVector(gold.heading, 0.9).addScaledVector(UP, 0.75);
-        aim.copy(legAt).addScaledVector(gold.heading, 0.2).addScaledVector(UP, 0.12);
+        eye.copy(legAt).addScaledVector(side, 1.0).addScaledVector(gold.heading, 0.25).addScaledVector(UP, 0.3);
+        aim.copy(legAt).addScaledVector(UP, 0.06);
       },
     },
     // The wild one's frills, close: grown up, and still frilly.
@@ -339,9 +342,17 @@ export function createAxolotlShow(): TvShow {
   };
 
   const pose = (): void => {
+    const { shot, into } = now();
     for (const one of swimmers) {
-      one.path(clock, one.at);
-      one.path(clock + 0.25, ahead);
+      if (one === gold && shot?.regrow) {
+        // Holding still for its leg: in the open middle of the pond, in its
+        // own band of depth, where no moss ball can come between.
+        one.at.copy(LEG_SPOT);
+        ahead.copy(LEG_SPOT).add(LEG_FACING);
+      } else {
+        one.path(clock, one.at);
+        one.path(clock + 0.25, ahead);
+      }
       one.heading.copy(ahead).sub(one.at);
       const speed = one.heading.length() / 0.25;
       if (speed > 1e-4) one.heading.divideScalar(speed * 0.25);
@@ -350,7 +361,6 @@ export function createAxolotlShow(): TvShow {
       look.lookAt(ahead, one.at, UP);
       one.model.root.quaternion.setFromRotationMatrix(look);
     }
-    const { shot, into } = now();
     if (!shot) return;
     // The leg first: the leg shot frames on it.
     gold.model.regrowLeg(shot.regrow ? shot.regrow(into) : 1);
@@ -359,10 +369,15 @@ export function createAxolotlShow(): TvShow {
     if (growing) {
       gold.model.root.updateMatrixWorld(true);
       gold.model.regrowingLeg.getWorldPosition(legAt);
-      const swell = Math.sin(Math.min(1, (into - legShot.startOf(1)) / 5.5) * Math.PI);
+      // Up quickly, held while the leg grows, away at the end.
+      const since = into - legShot.startOf(1);
+      const swell = Math.min(1, since / 0.6, (5.5 - since) / 0.8);
+      // Round the leg itself, out from the body on this side.
+      side.crossVectors(UP, gold.heading).normalize();
+      legAt.addScaledVector(side, 0.18).addScaledVector(UP, -0.1);
       for (let i = 0; i < SPARKS; i += 1) {
         const angle = clock * 2.4 + (i / SPARKS) * Math.PI * 2;
-        sparkAt.set(Math.cos(angle) * 0.32, Math.sin(clock * 3 + i) * 0.12, Math.sin(angle) * 0.32).add(legAt);
+        sparkAt.set(Math.cos(angle) * 0.17, Math.sin(clock * 3 + i) * 0.08, Math.sin(angle) * 0.17).add(legAt);
         sparkSize.setScalar(swell * (0.7 + 0.3 * Math.sin(clock * 9 + i * 1.7)));
         sparkTurn.setFromAxisAngle(UP, clock * 3 + i);
         sparkMatrix.compose(sparkAt, sparkTurn, sparkSize);
@@ -382,10 +397,12 @@ export function createAxolotlShow(): TvShow {
 
   const advance = (dt: number): void => {
     clock += dt;
+    // Holding still for its leg, the gold one hovers, its legs out, paddling.
+    const holding = now().shot?.regrow !== undefined;
     for (const one of swimmers) {
       one.path(clock, one.at);
       one.path(clock + 0.25, ahead);
-      one.model.swim(dt, Math.min(1, ahead.distanceTo(one.at) / 0.25 / 1.2));
+      one.model.swim(dt, holding && one === gold ? 0 : Math.min(1, ahead.distanceTo(one.at) / 0.25 / 1.2));
     }
     for (const beam of beams) beam.rotation.z = 0.28 + Math.sin(clock * 0.3 + beam.position.x) * 0.04;
     for (let i = 0; i < BUBBLES; i += 1) {
