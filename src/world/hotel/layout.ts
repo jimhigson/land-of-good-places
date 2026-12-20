@@ -2165,19 +2165,26 @@ export function wardrobeKeepClear(): ClearRect {
 
 /**
  * **The walk-in band**: the inside of the wardrobe, from a little way past its
- * front to the clothes hanging at the back, wall to wall. Walking into it —
+ * front to its back panel, wall to wall. Walking into it —
  * `bandWalkedThrough` along the line she walked, from outside it — is what
  * opens the clothes. World metres, like every portal band.
+ *
+ * All the way to the back, not to the clothes' front: at twice its size the
+ * rail hangs 0.9 m deep, and her middle reaches 0.28 m past the clothes'
+ * front before the back panel stops her (her 0.62 m radius off its inside
+ * face). A band ending at the clothes let her stand behind it, so walking
+ * back out crossed it from outside and opened the clothes again
+ * (`check:hotel` probe 35, on #989).
  */
 export function suiteWardrobeBand(): PortalBand {
   const w = SUITE_WARDROBE;
-  const clothes = w.backZ + w.panel + w.rail;
+  const back = w.backZ + w.panel;
   const mouth = SUITE_WARDROBE_FRONT_Z - 0.3;
   return {
     what: 'her walk-in wardrobe',
     centreX: SUITE.originX + w.x,
-    centreZ: SUITE.originZ + (clothes + mouth) / 2,
-    halfAlong: (mouth - clothes) / 2,
+    centreZ: SUITE.originZ + (back + mouth) / 2,
+    halfAlong: (mouth - back) / 2,
     halfAcross: w.width / 2 - w.panel,
     yaw: 0,
     y: 0,
