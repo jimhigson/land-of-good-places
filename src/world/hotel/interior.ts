@@ -1498,7 +1498,7 @@ export class HotelInterior {
     if (!player || !this.suiteTv) return;
     this.inside = true;
     this.hotelRoot.visible = true;
-    this.suiteTv.sitDown(true);
+    this.suiteTv.arriveAndSit();
   }
 
   /**

@@ -289,6 +289,18 @@ export class SuiteTv {
     this.onWatch?.({ camera: this.camera, remote: this.remote, instant });
   }
 
+  /**
+   * The `/hotel-tv` deep link's arrival, behind its iris: in front of the sofa
+   * as any way into a room puts her (`teleportTo`, which brings her pets and
+   * the camera along), then straight down onto it with the telly on.
+   */
+  arriveAndSit(): void {
+    const player = this.player;
+    if (!player || player.riding) return;
+    player.teleportTo(SUITE.originX + SUITE_TV_SOFA_X, 0, SUITE.originZ + STAND_Z, SEATED_FACING);
+    this.sitDown(true);
+  }
+
   /** Up off the sofa, in front of it, the telly off, the view back to her. A safe no-op when she is not sat. */
   standUp(): void {
     if (!this.seated) return;
