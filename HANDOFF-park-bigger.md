@@ -111,3 +111,7 @@ search measures nothing: commit 5603dbc66 on side branch `feat/park-bigger-sign`
 NOT applied to this worktree, so run 4 keeps one source). The sign is a runtime search, not in the
 park file, so parks accepted by run 4 stay valid: at the end cherry-pick 5603dbc66, then
 validate:parks all 16 and re-solve only what it rejects.
+- Run 4 "rejected by build" with only "Node.js v26.14.0" (s1 r1, s1 r3): by reading, #980's
+  `NoRoomForCruiserStation extends Error {}` (procgen/world/coaster/station.ts:125) thrown in the world
+  build; its name doesn't end in Error so parkFiles' ERROR_HEADER misses it. Costs a whole attempt
+  (it is not a driver refusal). Not seen before the merge. PR note / #980 follow-up, not changed here.
