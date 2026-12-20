@@ -574,7 +574,9 @@ export class Sky {
   overGround(direction: Readonly<Vector3>, into: { azimuth: number; altitude: number }): { azimuth: number; altitude: number } {
     DIRECTION.copy(direction).applyQuaternion(this.worldToGround);
     into.azimuth = Math.atan2(DIRECTION.x, DIRECTION.z);
-    into.altitude = Math.asin(clamp(DIRECTION.y, -1, 1));
+    // atan2, not asin: asin is ill-conditioned at the zenith (a light along
+    // her up read 1e-8 short of overhead through it), atan2 is exact there.
+    into.altitude = Math.atan2(DIRECTION.y, Math.hypot(DIRECTION.x, DIRECTION.z));
     return into;
   }
 

@@ -267,7 +267,7 @@ console.log('a leaning ground: the sun stands where the light comes from');
   const over = { azimuth: 0, altitude: 0 };
   sky.overGround(ground, over);
   near(over.altitude, Math.PI / 2, 1e-9, 'light along her up is overhead for her');
-  sky.overGround(new Vector3(0, 1, 0), over);
+  sky.overGround(new Vector3(0, 1, 0), over); // flat-ok: the world zenith itself, measured against the leaning ground
   near(over.altitude, Math.PI / 2 - lean, 1e-9, 'the world zenith stands the lean off her zenith');
   sky.overGround(new Vector3(0, 0, 1), over);
   near(over.altitude, lean, 1e-9, 'a world-level light the way her up leans stands the lean over her horizon');

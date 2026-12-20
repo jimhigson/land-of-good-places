@@ -23,7 +23,7 @@ import {
 } from '../core/constants';
 import { shadowMapSize } from '../core/device';
 import { PALETTE } from '../core/palette';
-import { angleDelta, clamp, clamp01, lerp, smoothstep, TAU } from '../core/mathUtils';
+import { angleDelta, clamp01, lerp, smoothstep, TAU } from '../core/mathUtils';
 import type { FrameContext, GameSystem } from '../core/types';
 import type { Sky } from './Sky';
 import { gameStore } from '../state';
@@ -746,7 +746,7 @@ export class DayNight implements GameSystem {
    * current time of day, same as stepping outside would.
    *
    * **Still sky-only, same rule as {@link applyNapNightSky}.** Deliberately
-   * recomputes the sun direction, altitude, look and night factor into local
+   * recomputes the sun direction, look and night factor into local
    * variables — never reading or writing {@link sunDirection},
    * {@link moonDirection} or {@link nightFactorValue} — because those three
    * are themselves frozen at whatever `applyLook` last wrote *before* she
@@ -767,7 +767,6 @@ export class DayNight implements GameSystem {
     const sunDirection = this.wakeSunDirection
       .set(Math.cos(theta), Math.sin(theta), -0.42 * Math.sin(theta) - 0.28)
       .normalize();
-    const altitude = Math.asin(clamp(sunDirection.y, -1, 1));
     const daylight = smoothstep(-0.12, 0.12, sunDirection.y);
     const nightFactor = Math.max(1 - daylight, this.spaceFactorValue);
 
@@ -776,7 +775,7 @@ export class DayNight implements GameSystem {
         ? mixKeys(sampleSkyKeys(time), SPACE_KEY, this.spaceFactorValue)
         : sampleSkyKeys(time);
 
-    this.paintSkyQuad(sunDirection, altitude, look, nightFactor);
+    this.paintSkyQuad(sunDirection, look, nightFactor);
   }
 
   /**
@@ -861,7 +860,6 @@ export class DayNight implements GameSystem {
       .set(Math.cos(theta), Math.sin(theta), -0.42 * Math.sin(theta) - 0.28)
       .normalize();
 
-    const altitude = Math.asin(clamp(this.sunDirection.y, -1, 1));
     const daylight = smoothstep(-0.12, 0.12, this.sunDirection.y);
     // Two different nights, and they are not interchangeable. `clockNight` is
     // how dark it actually is down there, and is what the *fog distances* are
@@ -890,7 +888,7 @@ export class DayNight implements GameSystem {
         ? mixKeys(sampleSkyKeys(time), SPACE_KEY, this.spaceFactorValue)
         : sampleSkyKeys(time);
 
-    this.paintSkyQuad(this.sunDirection, altitude, look, this.nightFactorValue);
+    this.paintSkyQuad(this.sunDirection, look, this.nightFactorValue);
 
     // --- lights ----------------------------------------------------------
     // The sun and the moon cross-fade through the horizon, in **mirrored**
@@ -982,7 +980,8 @@ export class DayNight implements GameSystem {
   /**
    * Writes the sky quad's own uniforms — gradient, star strength, sun/moon
    * screen position and visibility — from an already-resolved sun direction,
-   * altitude, look and night factor. Nothing else: no light rig, no fog, no
+   * look and night factor (the discs' altitude is measured over the view's own
+   * ground, `Sky.overGround`, not read off world y). Nothing else: no light rig, no fog, no
    * field of this class.
    *
    * Pulled out of {@link applyLook} so there is **one** place that turns
@@ -994,7 +993,7 @@ export class DayNight implements GameSystem {
    * stay two different sources of the sun direction while sharing this one
    * painting routine.
    */
-  private paintSkyQuad(sunDirection: Vector3, altitude: number, look: SkyKey, nightFactor: number): void {
+  private paintSkyQuad(sunDirection: Vector3, look: SkyKey, nightFactor: number): void {
     const uniforms = this.sky.uniforms;
     (uniforms.uTopColour as { value: Color }).value.setHex(look.top);
     (uniforms.uBottomColour as { value: Color }).value.setHex(look.bottom);
