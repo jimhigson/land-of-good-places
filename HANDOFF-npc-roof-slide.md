@@ -64,6 +64,8 @@
 ## CI on #976 (not this branch's)
 - #974 left `test/store/wheelchair-save.test.ts` in no procgen shard: fixed
   here in `test/procgenShards.ts` (check:seed-coverage exit 0).
-- Still red from #974, not touched (outside crowd activities): check:flat-primitives
-  in `scripts/check-rail-race.mts` (3), and check:coplanar's rail-race cart
-  `flatBed`/`tub/hopper` pair, which rejects every checked-in park.
+- #974's check:flat-primitives findings in `scripts/check-rail-race.mts`: honest
+  `flat-ok` reasons (cart-frame boxes), check:flat-primitives exit 0.
+- Still red from #974, not touched (a visible cart geometry change, outside
+  crowd activities): check:coplanar's rail-race cart `flatBed`/`tub/hopper`
+  pair (0.056 m², 8.6e-3 m apart), which rejects every checked-in park.
