@@ -27,4 +27,19 @@ every commit; report PR, head sha, preview URL and screenshots via SendMessage.
 - Slice 3: the Keeb-Kerb gag episodes.
 
 ## State
-- [ ] slice 1
+- [x] slice 1 code (pushed): `watchFade.ts` + `Game.advanceTvFade` (ModelFade on
+  player.group, heldBalloons.group, parade.group; it sets their `visible` every
+  frame after `advanceSweep` while it holds); `SuiteTv.fit` (measure-and-correct
+  on the projected glass corners into `TvRemote.clearBox()`, PICTURE_FILL 0.94);
+  `TvShow.subtitle()` + `SubtitleRun`/`readingSeconds` in shows.ts; subtitles in
+  TvRemote (`.tv-subtitles`, `--lgp-text-xl`); axolotl script; AXOLOTL_WILD;
+  `regrowLeg` (a BACK leg: a front one hides under the gills from the side).
+- Verified on my dev server (:5947, headless scripts in the scratch dir
+  `hotel-tv-agent/tv-round2.mjs`, `tv-lines.mjs`): balloons dissolve going in
+  and come back getting up; picture fills desk / phone upright / phone sideways
+  clear of the remote; every line of the documentary shot.
+- Test-harness gotcha: buying balloons pops a Cute-o-dex reveal which PAUSES
+  the game (sweeps freeze); Escape out and `setFollowing(uid, true)`.
+- Shots on qa-screenshots: hotel-tv/09..15-r2-*.png.
+- [ ] slice 2: park tour (host, real attractions, secrets at the end).
+- [ ] slice 3: Keeb-Kerb gag episodes.
