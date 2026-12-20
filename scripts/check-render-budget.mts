@@ -136,7 +136,7 @@ interface Scene {
  * of a batch that is partly on screen, so they do not fall with the draws
  * (park 888,502 -> 930,452; `check:cull-audit` counts those parts).
  *
- * **Every space but the arcade lowered again by item culling**
+ * **Every space lowered again by item culling**
  * (`world/itemCull.ts`, `perf/item-cull`, December 2026): every instance, every
  * few metres of a big mesh and every prop a batch merged is tested on its own
  * against the frustum and the horizon, and only the survivors are drawn; tiles
@@ -145,7 +145,7 @@ interface Scene {
  * park 397 / 930,452 -> 324 / 411,850; library 257 / 464,190 -> 245 / 277,632;
  * reptile house 371 / 473,082 -> 358 / 189,002; castle 332 / 185,674 -> 297 /
  * 119,246; hotel 272 / 154,488 -> 270 / 106,736; Rail Race 1142 / 1,986,952 ->
- * 951 / 1,564,021. The arcade measured 114 / 106,632 and keeps its ruled figure.
+ * 951 / 1,564,021. The arcade, held exact, is re-measured beside its entry.
  */
 const BUDGETS: Readonly<Record<string, Scene>> = {
   park: { path: '/spawn', space: 'garden', draws: 324, tris: 411_850 },
@@ -185,7 +185,16 @@ const BUDGETS: Readonly<Record<string, Scene>> = {
   // (one of them at CPU_THROTTLE=4) — exactly the machine's 95 / 103,620 plus
   // the pet's 19 / 3,216. The triangles held to that count, no headroom, by the
   // same ruling.
-  arcade: { path: '/arcade', space: 'arcade', draws: 114, tris: 106_836, triHeadroom: 1 },
+  //
+  // **Re-measured on main c62e93208 (20 Dec 2026)**, the same 33 moments this
+  // check reads, per mesh, Metal and SwiftShader alike. Two changes since:
+  // Catch it! (#994) puts the rainbow outline on the wild Keeb-Kerb for
+  // t = 1-2.75 s, a 3,214-triangle hull (and its 2-triangle speech bubble
+  // went), which took the room to 110,048 over the old ceiling; then RiPika,
+  // modelled (#1000), who walks in her parade, came in 10,600 triangles
+  // lighter than the procedural one. Main: 106 / 99,448 (`?itemCull=0` on
+  // this branch measures the same). Item culling: **106 / 99,244**.
+  arcade: { path: '/arcade', space: 'arcade', draws: 106, tris: 99_244, triHeadroom: 1 },
   castle: { path: '/castle', space: 'castle.', draws: 297, tris: 119_246 },
   hotel: { path: '/hotel', space: 'hotel.', draws: 270, tris: 106_736 },
   // Riding, so the space is whatever the track passes through; `riding` is the guard.
