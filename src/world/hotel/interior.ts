@@ -2421,8 +2421,10 @@ export class HotelInterior {
 
   /**
    * The `/hotel-pet-wardrobe` deep link: in her bedroom a couple of strides
-   * east of the pets' wardrobe, turned to it, and the first pet sent to choose
-   * as soon as the line has caught up with her.
+   * **west** of the pets' wardrobe, turned to it, and the first pet sent to
+   * choose once the line has caught up with her. West, not east: the camera
+   * looks from the south-east, so standing east of it put her between the
+   * camera and the cabinet (seen in the first headless shot).
    */
   enterPetWardrobeFront(): void {
     const player = this.player;
@@ -2430,8 +2432,8 @@ export class HotelInterior {
     this.inside = true;
     this.hotelRoot.visible = true;
     const stand = SUITE_PET_WARDROBE_STAND;
-    const x = stand.x + 2.2;
-    const z = stand.z + 0.4;
+    const x = stand.x - 2.1;
+    const z = stand.z + 0.5;
     player.teleportTo(SUITE.originX + x, 0, SUITE.originZ + z, Math.atan2(stand.x - x, stand.z - 0.8 - z));
     this.petWardrobeErrands?.soon();
   }

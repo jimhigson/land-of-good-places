@@ -71,7 +71,7 @@ export class PetWardrobeErrands {
   }
 
   /** Send the next pet as soon as one is free — the deep link's call. */
-  soon(seconds = 1.5): void {
+  soon(seconds = 3): void {
     this.nextIn = Math.min(this.nextIn, seconds);
     this.again.clear();
   }
