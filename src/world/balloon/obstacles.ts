@@ -169,9 +169,8 @@ export class DrawnTops implements ObstacleTops {
     let minZ = Number.POSITIVE_INFINITY;
     let maxZ = Number.NEGATIVE_INFINITY;
     for (let k = 0; k < 8; k += 1) {
-      _corner
-        .set(k & 1 ? box.max.x : box.min.x, k & 2 ? box.max.y : box.min.y, k & 4 ? box.max.z : box.min.z)
-        .applyMatrix4(matrix);
+      // flat-ok: the geometry's own box, in its own frame — leant onto the planet by `matrix` on this same line's next step
+      _corner.set(k & 1 ? box.max.x : box.min.x, k & 2 ? box.max.y : box.min.y, k & 4 ? box.max.z : box.min.z).applyMatrix4(matrix);
       top = Math.max(top, planetRadiusAt(_corner.x, _corner.y, _corner.z));
       lowest = Math.min(lowest, altitudeAt(_corner.x, _corner.y, _corner.z));
       minX = Math.min(minX, _corner.x);
