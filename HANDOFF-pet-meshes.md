@@ -62,10 +62,32 @@ pink insides exactly.
   `attach.torso`, `attach.foot.L/R` on body; empties top-level in body space
   in the glb (`<plan>.attach.<slot>`), converted in `pets.ts`
   `addAttachPoints`.
-- Next: PR 3 RiPika. Boot headroom ~9 KB: a whole new RiPika mesh will not
-  fit. Plan: reuse critter body/head (as the puff does) + own ears/tail/tuft,
-  cheeks painted in the face; if still over, drop shipped normals for parts
-  whose normals are plain vertex normals (tails, curl), or report to the
-  coordinator as a decision for Jim. Never raise the budget.
-- Then clothes: separate lazy GLB kit (not boot), loader calls
-  `registerGarmentMesh(id, shape, build)`; base on feat/pet-wardrobe (#992).
+- PR 2 is #999 (`art/pet-puff`, head f9b46ace7 — the triangle-strip commit
+  moved into it to make boot room). PR 3 is #1000 (`art/pet-ripika`, stacked
+  on #999, head c29734575): RiPika's skull is the critter head again, body
+  ellipsoid in rings, hinged limbs/ears/tail, foot attach points on her legs.
+  Boot room: Z85 instead of base64 (6% smaller raw; the budget counts raw)
+  and more parts in `DERIVED_NORMALS` (measured, listed in `pets_build.py`):
+  5105/5120 with #992 merged in. Never raised.
+- PR 4 (clothes), branch `art/pet-clothes` (worktree `pet-clothes`) = #1000 +
+  #992 merged + the kit. `pet_clothes_{constants,build,export}.py`,
+  `pnpm run blend:pet-clothes` (rerun is byte-identical for the glb; restore
+  the .blend after, Blender stamps it). `petClothesKit.ts` is lazy
+  (`PET_CLOTHES` chunkPart in petClothes.ts, in check:boot-chunk's
+  LAZY_MODULES), preloaded in main.ts while `petClothesLive()`. Boot 5117/5120.
+  **Contract change for the wardrobe engineer:** `GarmentBuild` is now
+  `(fit, side) => Object3D`; body garments scale by 1/attach-frame scale (the
+  pet's sizer), hats by `fit.headWidth`. Keeb-Kerb is hats only (keeps its
+  boots). `ParadeMember.wear` waits for the chunk.
+- check:pet-slide on #999/#1000 CI: "chase lens steady" Trilla 10.2 against
+  10 (deterministic: twice, same number). Alone 9.1 (base 9.0); base full
+  run 9.5. Cause (reading Building.ts ~2600): the 21.6 m/s² cap bounds only
+  the boom scalars (back, high); eye = mount + behind*back + up*high, and the
+  frame turns with the chute, so boom speed x turn rate is unbounded. A full
+  local run on c29734575 is in `$SCRATCH/pet-meshes/ps-ripika-full.log`.
+- Other reds on #999/#1000 are not the pets: shards 6/17/19 are main's
+  (#998 fixes), claw-machine-browser and render-budget are red on #992 too.
+- Wardrobe rail (#992's `dressing.ts`): the third pair of shoes sits where the
+  open right door is; pokes through it (also on #992's own preview).
+- Open: the snakes are still primitive beads (question for Jim: authored
+  head + instanced beads?).
