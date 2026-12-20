@@ -4,12 +4,18 @@ import {
   Group,
   Mesh,
   MeshBasicMaterial,
+  Quaternion,
   RingGeometry,
   Vector3,
 } from 'three';
 import { ART } from '../style/artPalette';
 import { decal } from '../style/materials';
 import { starGeometry } from '../style/shapes';
+import { faceOnGround, upFor } from '../../world/up';
+
+// flat-ok: a ring's or star's own local +Y, which the tilt carries onto the ground's up
+const LOCAL_UP = new Vector3(0, 1, 0);
+const _tilt = new Quaternion();
 
 /**
  * The rainbow hop ring.
@@ -118,8 +124,13 @@ export function createRainbowRings(): RainbowRings {
   const materials: MeshBasicMaterial[] = [];
   /** Seconds elapsed for each ring, or `LIFETIME` (= finished) when idle. */
   const ages: number[] = [];
-  /** Ground height each ring was born at, so it rises from where you jumped. */
-  const bases: number[] = [];
+  /**
+   * Where each ring was born and the ground's up there, so it rises from where
+   * you jumped along the way that ground faces — out in the park that leans,
+   * and a ring laid flat in world `x`/`z` stood half in the hillside.
+   */
+  const bases: Vector3[] = [];
+  const ups: Vector3[] = [];
   /** Peak-opacity multiplier each ring was born with (see `burst`'s `strength`). */
   const strengths: number[] = [];
   let next = 0;
@@ -144,7 +155,8 @@ export function createRainbowRings(): RainbowRings {
     meshes.push(mesh);
     materials.push(material);
     ages.push(LIFETIME);
-    bases.push(0);
+    bases.push(new Vector3());
+    ups.push(new Vector3());
     strengths.push(1);
   }
 
@@ -155,12 +167,18 @@ export function createRainbowRings(): RainbowRings {
       const index = next;
       next = (next + 1) % POOL_SIZE;
       const mesh = meshes[index];
-      if (!mesh) return;
-      mesh.position.set(x, y + GROUND_CLEARANCE, z);
+      const base = bases[index];
+      const up = ups[index];
+      if (!mesh || !base || !up) return;
+      upFor(x, y, z, up);
+      base.set(x, y, z).addScaledVector(up, GROUND_CLEARANCE);
+      mesh.position.copy(base);
+      // Laid on the ground she jumped from: a turn of the ring's own disc
+      // onto that ground's up (`faceOnGround`, pitched flat).
+      faceOnGround(mesh, 0, -Math.PI / 2);
       mesh.scale.setScalar(START_RADIUS);
       mesh.visible = true;
       ages[index] = 0;
-      bases[index] = y + GROUND_CLEARANCE;
       strengths[index] = strength;
       alive += 1;
     },
@@ -187,7 +205,9 @@ export function createRainbowRings(): RainbowRings {
         const t = next_ / LIFETIME;
         const eased = easeOut(t);
         mesh.scale.setScalar(START_RADIUS + (END_RADIUS - START_RADIUS) * eased);
-        mesh.position.y = (bases[i] ?? 0) + RISE * eased;
+        const base = bases[i];
+        const up = ups[i];
+        if (base && up) mesh.position.copy(base).addScaledVector(up, RISE * eased);
         // Hold full strength for the first fifth, then fade on a curve — a
         // linear fade reads as the ring being switched off.
         const peak = 0.95 * (strengths[i] ?? 1);
@@ -239,6 +259,8 @@ interface Spark {
   readonly material: MeshBasicMaterial;
   readonly origin: Vector3;
   readonly direction: Vector3;
+  /** The ground's up where it burst: the stars rise along it and spread across it. */
+  readonly up: Vector3;
   distance: number;
   age: number;
 }
@@ -270,6 +292,7 @@ export function createRainbowSparks(): RainbowSparks {
       material,
       origin: new Vector3(),
       direction: new Vector3(),
+      up: new Vector3(),
       distance: 1,
       age: SPARK_LIFETIME,
     });
@@ -287,8 +310,9 @@ export function createRainbowSparks(): RainbowSparks {
         // slot, so two bursts in the same place do not land star-on-star.
         const angle = ((i + next * 0.25) / SPARKS_PER_BURST) * Math.PI * 2;
         if (spark.age >= SPARK_LIFETIME) alive += 1;
-        spark.origin.set(x, y + radius * 0.35, z);
-        spark.direction.set(Math.cos(angle), 0, Math.sin(angle));
+        upFor(x, y, z, spark.up);
+        spark.origin.set(x, y, z).addScaledVector(spark.up, radius * 0.35);
+        spark.direction.set(Math.cos(angle), 0, Math.sin(angle)).applyQuaternion(_tilt.setFromUnitVectors(LOCAL_UP, spark.up));
         spark.distance = Math.max(0.7, radius) * SPARK_TRAVEL;
         spark.age = 0;
         spark.mesh.visible = true;
@@ -314,7 +338,7 @@ export function createRainbowSparks(): RainbowSparks {
           .addScaledVector(spark.direction, spark.distance * eased)
           // Up fast, then over the top: a star that only travels outwards
           // reads as a diagram of an explosion rather than a sparkle.
-          .setY(spark.origin.y + SPARK_RISE * Math.sin(eased * Math.PI * 0.9));
+          .addScaledVector(spark.up, SPARK_RISE * Math.sin(eased * Math.PI * 0.9));
         spark.mesh.rotation.z = t * 3.4;
         spark.mesh.scale.setScalar(1 - 0.45 * t);
         spark.material.opacity = t < 0.25 ? 0.95 : 0.95 * (1 - (t - 0.25) / 0.75) ** 1.4;

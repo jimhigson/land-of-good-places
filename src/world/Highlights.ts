@@ -26,6 +26,7 @@ import {
 import { decal } from '../art/style/materials';
 import type { InteractZone } from './interact';
 import { highlightKey, type HighlightTarget } from './highlight';
+import { faceOnGround } from './up';
 
 /**
  * The HIGHLIGHT RULE, as one system — and, since 28 July 2026, the SELECTION
@@ -296,6 +297,10 @@ class HighlightSlot {
   showRing(key: string, x: number, y: number, z: number, radius: number): void {
     this.key = key;
     this.ring.position.set(x, y, z);
+    // Laid on the ground under it, not flat in world `x`/`z`: out in the park
+    // that leans, and a two-metre ring laid flat stood with one side in the
+    // hillside and the other in the air.
+    faceOnGround(this.ring, 0, -Math.PI / 2);
     this.ring.scale.set(radius, radius, 1);
     this.ring.visible = true;
     this.shell.visible = false;
