@@ -745,7 +745,7 @@ function buildRoofGraph(physics: Physics, slide: SlideRide, boardingT: number): 
       // planter's top, which are not somewhere to walk.
       const floor = physics.groundBelow(deck.x + up.x * LOOK_DOWN_FROM, deck.y + up.y * LOOK_DOWN_FROM, deck.z + up.z * LOOK_DOWN_FROM, LOOK_DOWN_FROM + 1, { people: false });
       if (!floor) continue;
-      _v.set(floor.x - deck.x, floor.y - deck.y, floor.z - deck.z);
+      _v.set(floor.x - deck.x, floor.y - deck.y, floor.z - deck.z); // flat-ok: a 3-D offset from the drawn deck to the floor found, measured along the local up on the next line; no height in it
       if (Math.abs(_v.dot(up)) > DECK_TOLERANCE) continue;
       const feet = new Vector3(floor.x, floor.y, floor.z).addScaledVector(up, FEET_OFF_THE_DECK);
       if (!physics.standsClear(ROOF_BODY, feet.x, feet.y, feet.z, { people: false })) continue;
