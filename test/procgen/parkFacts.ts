@@ -3162,6 +3162,7 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
   // file's top level. `boothFootprint.ts` is safe to import statically: every
   // one of its own imports is `import type`, so it pulls nothing in at runtime.
   const { STALL_PLACEMENTS, stallShift } = await import('../../src/minigames/stallPlacement.ts');
+  const { tiltToSphere: boothTilt } = await import('../../src/world/terrain.ts');
   const stallZones = new Map(
     world
       .interactZones()
@@ -3184,9 +3185,13 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
     group.updateMatrixWorld(true);
     const at = new Vector3().setFromMatrixPosition(group.matrixWorld);
     const [shiftX, shiftZ] = stallShift(id);
-    // The drawn yaw: where the group's own +Z points, in plan (boothCorners
-    // maps local +Z to (sin yaw, cos yaw)).
-    const forward = new Vector3().setFromMatrixColumn(group.matrixWorld, 2);
+    // The drawn yaw: where the group's own +Z points, brought back through the
+    // lean at its foot to the booth's own turn (boothCorners maps local +Z to
+    // (sin yaw, cos yaw) and stands the booth on the planet itself). Read off
+    // the leant +Z in plan it was off by the lean's skew of a heading.
+    const forward = new Vector3()
+      .setFromMatrixColumn(group.matrixWorld, 2)
+      .applyQuaternion(boothTilt(at.x, at.y, at.z, new Quaternion()).invert());
     const yaw = Math.atan2(forward.x, forward.z);
     const corners = boothCorners(at.x, at.z, yaw, boothBoxFor(id));
     stalls.push({

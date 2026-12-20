@@ -19,6 +19,8 @@
  */
 
 import type { Claim } from '../boot/groundClaims';
+import { Vector3 } from 'three';
+import { SphereFrame } from '../world/terrain';
 import { FERRIS_KIOSK_DEPTH, FERRIS_KIOSK_LEDGE, FERRIS_KIOSK_PLINTH_PROUD, FERRIS_KIOSK_WIDTH } from './ferrisWheel/wheelPlan';
 import {
   SPOOKY_HOUSE_GROUND_REACH,
@@ -173,9 +175,14 @@ export function boothBoxFor(id: string): BoothBox {
 
 /**
  * The four corners in world space, front-left, front-right, back-left,
- * back-right. The rotation convention is the booths' own and is deliberately
- * not restated anywhere else: `+localX` runs left along the counter and
- * `+localZ` runs out of it, with yaw measured as `Player.facing` is.
+ * back-right — **the ground columns the booth draws them over**. The rotation
+ * convention is the booths' own and is deliberately not restated anywhere
+ * else: `+localX` runs left along the counter and `+localZ` runs out of it,
+ * with yaw measured as `Player.facing` is.
+ *
+ * A booth is stood on the planet at its position and bent about it, so its
+ * metres run along the ground (`SphereFrame.groundAt`): read as plan offsets,
+ * a corner's radial reach came out short by the lean's cosine.
  */
 export function boothCorners(
   x: number,
@@ -185,13 +192,40 @@ export function boothCorners(
 ): { frontLeft: [number, number]; frontRight: [number, number]; backLeft: [number, number]; backRight: [number, number] } {
   const sin = Math.sin(yaw);
   const cos = Math.cos(yaw);
-  const toWorld = (lx: number, lz: number): [number, number] => [x + lx * cos + lz * sin, z - lx * sin + lz * cos];
+  const frame = SphereFrame.onGround(x, z);
+  const toWorld = (lx: number, lz: number): [number, number] => {
+    const at = frame.groundAt(lx * cos + lz * sin, -lx * sin + lz * cos, _corner);
+    return [at.x, at.z];
+  };
   return {
     frontLeft: toWorld(-box.halfWidth, box.front),
     frontRight: toWorld(box.halfWidth, box.front),
     backLeft: toWorld(-box.halfWidth, box.back),
     backRight: toWorld(box.halfWidth, box.back),
   };
+}
+
+const _corner = new Vector3();
+
+/**
+ * **How far (x, z) stands from a booth's body**, walls included — negative
+ * inside — in the booth's own metres: the point's ground read in the booth's
+ * frame (`SphereFrame.offsetOf`), then the box. `frame` is the booth's,
+ * `SphereFrame.onGround` at its position.
+ */
+export function distanceToBoothBody(frame: SphereFrame, yaw: number, box: BoothBox, x: number, z: number): number {
+  const own = frame.offsetOf(x, z, _corner);
+  const sin = Math.sin(yaw);
+  const cos = Math.cos(yaw);
+  // The inverse of the booth's turn: own offset back to across and out.
+  const lx = own.x * cos - own.z * sin;
+  const lz = own.x * sin + own.z * cos;
+  const middle = (box.front + box.back) / 2;
+  const halfDepth = Math.abs(box.front - box.back) / 2;
+  const dx = Math.abs(lx) - box.halfWidth;
+  const dz = Math.abs(lz - middle) - halfDepth;
+  const outside = Math.hypot(Math.max(dx, 0), Math.max(dz, 0));
+  return (outside > 0 ? outside : Math.max(dx, dz)) - box.wallHalfThickness;
 }
 
 /**
