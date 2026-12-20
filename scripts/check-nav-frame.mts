@@ -616,6 +616,17 @@ const tapAndWalk = (what: string, x: number, z: number, seconds = 2.5, how: (x: 
     if (!navigator.isNavigating && i > 1) break;
     frame();
   }
+  // **Her route lands before anything is aimed from its end.** A search
+  // slower than the window (the park's most expensive question, a goal inside
+  // the castle's back wall) used to leave no end, and the next tap was aimed
+  // from wherever she had walked by then: the CPU's to say. On #998 (20 Dec
+  // 2026) that route landed inside the window at CI's pace and not at this
+  // Mac's, and the taps after it went different ways on the two machines.
+  // She walks on while it is found, as she would.
+  for (let i = 0; i < Math.ceil(30 / DT) && lastRoute.end === null && navigator.isNavigating && navigator.routePending; i += 1) {
+    frame();
+    noteRouteEnd();
+  }
   return trace;
 };
 
@@ -645,20 +656,27 @@ const relativeTap = (what: string, dx: number, dz: number, seconds?: number): Ta
 
 /**
  * **Where the last tap's route ends**, as the search planned it — the last
- * waypoint, read every frame the navigator holds a route (an arrival clears
- * it). `null` until a route has landed.
+ * waypoint and its height, read every frame the navigator holds a route (an
+ * arrival clears it). `null` until a route has landed.
  */
-const lastRoute: { end: { x: number; z: number } | null } = { end: null };
+const lastRoute: { end: { x: number; y: number; z: number } | null } = { end: null };
 function noteRouteEnd(): void {
-  const own = navigator as unknown as { route: Float32Array; routeLength: number };
+  const own = navigator as unknown as { route: Float32Array; routeHeights: Float32Array; routeLength: number };
   if (own.routeLength <= 0) return;
-  lastRoute.end = { x: own.route[(own.routeLength - 1) * 2] ?? NaN, z: own.route[(own.routeLength - 1) * 2 + 1] ?? NaN };
+  const last = own.routeLength - 1;
+  lastRoute.end = { x: own.route[last * 2] ?? NaN, y: own.routeHeights[last] ?? NaN, z: own.route[last * 2 + 1] ?? NaN };
 }
 
-/** Puts her down where the last tap's route ends, if it has one and she is not there. */
+/**
+ * Puts her down where the last tap's route ends, if it has one and she is not
+ * there — **at its height**. A route can end on a deck: on #998 (20 Dec 2026)
+ * the castle-wall tap's ended on the castle's roof deck, 2.75 m up, and put
+ * down by x and z alone (`Player.teleport`, the floor of the space) she stood
+ * on the courtyard floor under it, where no tap can walk her in at the door.
+ */
 function standAtLastRouteEnd(): { x: number; z: number } {
-  const end = lastRoute.end ?? { x: player.position.x, z: player.position.z };
-  if (Math.hypot(end.x - player.position.x, end.z - player.position.z) > 1e-3) player.teleport(end.x, end.z);
+  const end = lastRoute.end ?? { x: player.position.x, y: player.position.y, z: player.position.z };
+  if (Math.hypot(end.x - player.position.x, end.z - player.position.z) > 1e-3 || Math.abs(end.y - player.position.y) > 0.5) player.teleportTo(end.x, end.y, end.z);
   return end;
 }
 
