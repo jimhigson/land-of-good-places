@@ -678,8 +678,8 @@ export function applyListeningPose(model: RidePoseTarget, elapsed: number): void
  * her, under her eyes. Tuned against the watching view itself (`SuiteTv`): the
  * remote has to land in the bottom of the frame, centred, below her pets.
  */
-export const WATCH_REMOTE_ARM_X = -1.78;
-export const WATCH_REMOTE_ARM_Z = 0.42;
+export const WATCH_REMOTE_ARM_X = -2.2;
+export const WATCH_REMOTE_ARM_Z = 0.4;
 
 /**
  * **Sat watching the hotel telly, the remote held up** — the listening pose,
@@ -689,6 +689,7 @@ export const WATCH_REMOTE_ARM_Z = 0.42;
  */
 export function applyWatchingPose(model: RidePoseTarget, elapsed: number): void {
   applyListeningPose(model, elapsed);
-  model.leftArm.rotation.x = WATCH_REMOTE_ARM_X;
-  model.leftArm.rotation.z = WATCH_REMOTE_ARM_Z;
+  const tune = (globalThis as { __tvArm?: { x: number; z: number } }).__tvArm;
+  model.leftArm.rotation.x = tune?.x ?? WATCH_REMOTE_ARM_X;
+  model.leftArm.rotation.z = tune?.z ?? WATCH_REMOTE_ARM_Z;
 }

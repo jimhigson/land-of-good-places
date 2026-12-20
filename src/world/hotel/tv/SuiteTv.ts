@@ -144,6 +144,8 @@ const WARM_UP_SECONDS = 0.6;
  * under her pets rather than on top of them. Her head is faded out, so the
  * view still is hers.
  */
+/** TEMPORARY layout tunables (exploration, 20 Dec; see HANDOFF-hotel-tv-shows.md): fold into named constants before review. */
+export const TV_TUNE = { rise: 0.16, back: 1.0, petFwd: 3.3, petSide: 1.85, petSpacing: 0.9, grip: 0.12, tilt: 0.95, headTop: 1.41, headLow: 0.9 };
 const VIEW_BACK = 1.0;
 const VIEW_FROM = new Vector3(SUITE_TV_SOFA_X, SEATED_ROOT_Y + KID_EYE_HEIGHT, SUITE_TV_SOFA_Z - SEAT_FORWARD + VIEW_BACK);
 /** The glass's four corners, the suite's local metres: what the view is fitted to. */
@@ -211,7 +213,7 @@ const REMOTE_ON_FIST = new Vector3(0, KID_HAND_RADIUS * 0.8 + TV_REMOTE_THICK, 0
  * pressed, not edge on. Her facing is −Z, so the tip is about +X.
  */
 const REMOTE_TILT = 0.95;
-const REMOTE_TURN = new Quaternion().setFromEuler(new Euler(REMOTE_TILT, 0, 0));
+void REMOTE_TILT;
 const ONE = new Vector3(1, 1, 1);
 /** Her hand on the arm that holds the remote, by its part name (`art/models/kid.ts`'s `hand-` + side). */
 const HAND_NAME = 'hand-l';
@@ -286,6 +288,7 @@ export interface TvWatch {
 export class SuiteTv {
   /** Her comfy view of the screen. */
   readonly camera = new PerspectiveCamera(30, 16 / 9, 0.1, 200);
+  readonly tune = TV_TUNE;
   /** Set by the hotel from `Game`'s seam. */
   onWatch: ((watch: TvWatch | null) => void) | null = null;
   /** The real park, for the park tour — `Game`'s, through the hotel. */
@@ -628,13 +631,11 @@ export class SuiteTv {
   private petRow(count: number): readonly PetTablePlace[] {
     let row = this.petRows.get(count);
     if (!row) {
-      const n = Math.max(1, count);
       row = Array.from({ length: PET_ROW_MAX }, (_, i) => {
-        const line = Math.floor(i / PETS_PER_ROW);
-        // How many sit in this one's row: a full row, or what is left for the last.
-        const inLine = Math.max(1, Math.min(PETS_PER_ROW, n - line * PETS_PER_ROW));
-        const x = SUITE_TV_X + ((i % PETS_PER_ROW) - (inLine - 1) / 2) * PET_SPACING;
-        const z = PET_ROW_Z + line * PET_ROW_GAP;
+        const side = i % 2 === 0 ? -1 : 1;
+        const x = SUITE_TV_SOFA_X + side * (TV_TUNE.petSide + Math.floor(i / 2) * TV_TUNE.petSpacing);
+        const z = SUITE_TV_SOFA_Z - SEAT_FORWARD - TV_TUNE.petFwd;
+        void PET_ROW_Z; void PET_ROW_GAP; void PETS_PER_ROW; void PET_SPACING; void count;
         return {
           x: SUITE.originX + x,
           y: 0,
@@ -681,7 +682,9 @@ export class SuiteTv {
     arm.updateWorldMatrix(true, false);
     arm.localToWorld(this.handAt.set(0, -KID_HAND_DROP, 0));
     this.remoteAt.copy(this.handAt).add(REMOTE_ON_FIST);
-    this.remoteWorld.compose(this.remoteAt, REMOTE_TURN, ONE);
+    this.remoteAt.x -= TV_TUNE.grip;
+    const turn = new Quaternion().setFromEuler(new Euler(TV_TUNE.tilt, 0, 0));
+    this.remoteWorld.compose(this.remoteAt, turn, ONE);
     this.remoteLocal.copy(arm.matrixWorld).invert().multiply(this.remoteWorld);
     this.remoteLocal.decompose(remote.root.position, remote.root.quaternion, remote.root.scale);
     remote.root.updateMatrixWorld(true);
@@ -758,12 +761,14 @@ export class SuiteTv {
   /** Where her pets' rows are to be framed: each pet's sides, the floor in front of it and the tips of its ears. */
   private petCorners(): Vector3[] {
     const corners: Vector3[] = [];
+    const middle = SUITE.originX + SUITE_TV_SOFA_X;
     for (const place of this.petRow(this.petCount).slice(0, this.petCount)) {
-      for (const side of [-1, 1]) {
-        corners.push(new Vector3(place.x + side * PET_RADIUS, 0, place.z + PET_RADIUS));
-        corners.push(new Vector3(place.x + side * PET_RADIUS, PET_HEIGHT, place.z));
-      }
+      const inward = Math.sign(middle - place.x);
+      corners.push(new Vector3(place.x, TV_TUNE.headTop, place.z));
+      corners.push(new Vector3(place.x, TV_TUNE.headLow, place.z));
+      corners.push(new Vector3(place.x + inward * PET_RADIUS, TV_TUNE.headLow, place.z));
     }
+    void PET_HEIGHT;
     return corners;
   }
 
@@ -781,6 +786,8 @@ export class SuiteTv {
     const aspect = this.size.width / this.size.height;
     camera.aspect = aspect;
     camera.position.copy(VIEW_FROM).add(origin);
+    camera.position.y += TV_TUNE.rise;
+    camera.position.z += TV_TUNE.back - VIEW_BACK;
     const centre = SCREEN_CENTRE.clone().add(origin);
     const glass = SCREEN_CORNERS.map((corner) => corner.clone().add(origin));
     const framed = [...glass, ...this.petCorners(), ...this.remoteCorners];

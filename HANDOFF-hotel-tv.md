@@ -97,3 +97,87 @@ Jim, 20 Dec 2026: sit on a sofa in the suite and watch a large TV; three shows
   17 map-indoors Reptile House, 19 walk/dash times.
 - Preview a5f57c6 /hotel-tv: 200, sat + stood up, shots 07/08 on qa-screenshots.
 - [ ] when main is green: `git merge origin/main`, push, CI, fresh preview.
+
+## Round 3 — 3D remote + pets watching (branch feat/hotel-tv-shows, PR #1006) — PAUSED 20 Dec
+
+Jim's asks (via coordinator): (1) the channel interface is a **3D remote in her
+hand**, three picture buttons (+ a red off button), tapped in the world, keys
+1/2/3, HIGHLIGHT rainbow; (2) **her pets sit in front of the telly, in view
+below the screen, hop on punchlines, not obscuring it too much**.
+
+### Done and pushed
+- `src/art/models/tvRemote.ts`: chunky remote; pictures painted into each
+  button's own top-face UV texture (axolotl, ferris wheel, Keeb-Kerb face,
+  power symbol — the round button's texture turned -90° for the cylinder cap);
+  big invisible hit boxes per slot (`HIT_REACH` 7 cm past the edges).
+- `SuiteTv.ts` rewritten round it: remote parented to `player.model.leftArm`
+  (appears on the view's right), placed each frame on her fist (`holdRemote`),
+  face tipped `tilt` toward the view; taps raycast `TvWatch.tap` (Game routes
+  taps there while watching; a miss does nothing); hover via `TvWatch.hover`
+  + `Selection.deps.pointsAtOther` for the pointer cursor; press = dip +
+  rainbow swell (`animateButtons`); red button stands her up after 0.22 s;
+  `InputSystem.keyJustPressed('Digit1'..)`. Rainbow shells
+  (`buildHighlightShell`, scale 2) on current/hovered/pressed buttons.
+- HTML remote gone: `src/ui/TvRemote.ts` → `src/ui/TvSubtitles.ts`
+  (subtitles only; under the framed content if room, else on the picture's
+  bottom); its CSS removed from `style.css`.
+- `ModelFade` `keep` option + `WatchFade` roots `{root, keep}`: she and her
+  balloons dissolve, **her left hand ('hand-l') and the remote stay whole**;
+  pets are no longer faded (parade.group dropped from the fade).
+- Cue marks: `TvShow.takeCue()` + `CueMarks` (shows.ts); axolotls
+  `LINE_CUES`, tour `BIG_LINES`/"!" lines, Keeb-Kerb `BEAT_CUES` (at a fraction
+  through each gag beat). `Parade.cheerPetsAtPlaces(kind)`: staggered hops
+  (`CHEER_STAGGER` 0.14 + jitter) on 'big', `rejoice()` on 'small'.
+- Pets sent with `sendPetsToTable(places)` (places now take `bowl: false` →
+  no eating head-dip), re-sent every frame after `PETS_COME_AFTER` 0.3 s;
+  called back in `leave()`. Holder companion is `'not a ride'`.
+- Parade fix: a pet waiting in her backpack that is sent to a place now pops
+  out at the place (`Parade.ts`, the `place` branch) — the /hotel-tv deep link
+  left the pet in the backpack forever.
+- `posterAt` and all poster code removed.
+
+### The finding that blocks the literal brief
+**Pets are as tall as her eyes.** RiPika in the line: skull top 1.41 m, ear
+tips 1.69 m (scale ~1.0); her eye on the sofa is 1.44 m; the screen's bottom
+is 0.43 m (TV top 2.15 m is capped by the 2.2 m partition behind it). So a pet
+sat anywhere between her and the telly has its head at the horizon of her
+view, i.e. over the lower half of the picture, unless the view is >3.9 m up
+or the pet is within ~1 m of her (then it fills the frame). Tried and seen
+(scratch shots): pet in front of the bench → covers the middle third
+(c-land); bench raised to 0.72 → still ~45% and the TV pokes 0.37 m over the
+partition (reverted); pets close + raised view → pet dominates the frame and
+the remote drops out of view (v2).
+
+### Current layout (in the working tree, pushed) — needs Jim's eye
+Pets **flank the telly**: pairs at x = ±`petSide` (1.85 m) from its middle,
+just past the bench's ends, 0.55 m out from its front, facing the screen's
+middle; further pets go further out in pairs. View: her eye +0.16 m, 1.0 m
+behind. Remote held at the bottom right (arm x -2.2, z 0.4). Result at
+1280×720: picture 800×447 px (62%×62%), nothing on the picture; the pet
+three-quarter-on at the left edge, hopping on cues. Fit includes the pets'
+middles/inner edges only, so extra pets may be cut by the frame edge.
+This is NOT "below the screen" — say so when sending.
+
+### TEMPORARY code to fold before review
+- `SuiteTv.ts`: `export const TV_TUNE = {...}` + `readonly tune = TV_TUNE`
+  (exploration hook used by `tune.mjs`); `void REMOTE_TILT`, `void PET_*`
+  placeholders; the PET_ROW_* / PETS_PER_ROW constants and their doc comments
+  describe the old rows layout — rewrite for the flanking layout.
+- `ridePose.ts` `applyWatchingPose` reads `globalThis.__tvArm` — delete.
+- Doc comments on `VIEW_BACK`, `PET_*`, `petRow`, `petCorners` are stale.
+
+### Next step
+1. Show the coordinator/Jim f1-style screenshots (flanking) and ask: pets
+   flanking the telly (nothing covers the picture), or a row in front that
+   covers part of the picture's bottom, or smaller pets while watching.
+2. Fold `TV_TUNE` into named constants; delete the two temp hooks; fix docs.
+3. Test 2+ pets (need a profile with several pets), portrait 390×844 and
+   844×390, a punchline with pets mid-hop (`/hotel-tv`, Keeb-Kerb "BOING."),
+   hover/tap/keys, the off button, stand up → pets rejoin the line.
+4. Under the lock (≤30 min each; never check:exits locally): check:hotel,
+   check:text, check:flat-primitives; then tsc, typecheck:test, build.
+5. Update PR #1006 body; push; send preview + screenshots.
+
+Scratch (may be wiped): `/private/tmp/claude-501/s/721454580087/scratchpad/hotel-tv-agent/`
+— `remote-shot.mjs`, `tune.mjs` (variants JSON), `pet-probe.mjs`,
+`pet-parts.mjs`, shots in `r3/` and `tune/`.

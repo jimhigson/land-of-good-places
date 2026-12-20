@@ -30,7 +30,7 @@ import { addOutline, decal, solid, toonMaterial } from '../../../art/style/mater
  * heads come up to the picture's bottom edge and only their ears go over it.
  */
 const BENCH_WIDTH = 3.5;
-const BENCH_HEIGHT = 0.72;
+const BENCH_HEIGHT = 0.3;
 const BENCH_DEPTH = 0.7;
 
 /** The set itself: a 16:9 picture in a slim plum bezel. */
