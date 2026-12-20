@@ -191,6 +191,7 @@ question asked is whether the bytes still match.
 | `railRaceStation.glb` | `pnpm run blend:rail-race-station` | 143 KB | the Rail Race station: five back-and-forth flights up a tower, a bridge over the boundary wall, the platform at the park's edge; a node per flight, landing and level of railings, so each can fade and be solid on its own; each flight one solid, treads on top and a smooth soffit under — 22 nodes, 2 844 triangles |
 | `spookyHouse.glb` | `pnpm run blend:spooky-house` | 175 KB | the Spooky House's outside, a purple haunted house after its map icon — 12 nodes, 5 024 triangles |
 | `pets.glb` | `pnpm run blend:pets` | 79 KB | the pets (#56): the bunny's, kitten's and mouse's shared plush body and head, and each one's ears and tail; Trilla's curl and feet; RiPika's body, limbs, ears, tuft and tail (both their skulls are the shared head); the wardrobe's attach points — 26 nodes and 13 empties, 7 982 triangles, quantized, stripped |
+| `petClothes.glb` | `pnpm run blend:pet-clothes` | 212 KB | the pets' clothes (#57): four hats for every pet, three jackets and two dresses for the critters and RiPika, three pairs of shoes for the critters, Trilla and RiPika — 46 nodes, 27 740 triangles, quantized, normals derived at load; a lazy chunk of its own, outside the boot set |
 
 **Two shapes of kit, and the difference matters.** Some are *models* a placer
 puts down whole (the castle's furniture, the hotel's fittings); some are **kits
@@ -1366,7 +1367,7 @@ from geometric primitives."* The pets were spheres and cones in `pets.ts`. They
 are being remodelled a few at a time, so the clothes can then be fitted to
 real bodies. **Done: the Little Bunny, the Little Kitten, the Little
 Mouse, Trilla (the puff) and RiPika** — every pet that was primitives.
-Keeb-Kerb was already authored (`keebKerb.glb`). Next: the clothes.
+Keeb-Kerb was already authored (`keebKerb.glb`). Their clothes are #57.
 
 The three share **one body and one head**, so one set of clothes fits all
 three. They differ in ears, tail and colour.
@@ -1519,3 +1520,92 @@ to tell an ink artefact from a modelling one).
 Trilla's are `art/renders/pets/puff-before-after-*.png` (old left, new right),
 with `puff-creator-preview.png` and `puff-parade.png` from the production build.
 RiPika's are `ripika-before-after-*.png` and `ripika-statue.png`.
+
+### 57 — The pets' clothes (`src/art/models/petClothesKit.ts`, `art/blend/pet_clothes_*.py`)
+
+Jim, 20 December 2026: *"They don't start with clothes but they can choose
+jackets and hats in their wardrobe. And where suitable, shoes. They can also
+choose dresses. Model it all as real model meshes."* The wardrobe, the
+choosing and the saving are the engineer's (`petClothes.ts`, feat/pet-wardrobe);
+this is what the pets put on. Every garment in `PET_GARMENTS`, as a mesh
+fitted to the body it goes on, in place of the primitive stand-ins.
+
+**What suits whom** is `petClothes.ts`' `SHAPE_SLOTS`, and the file follows it:
+
+| | hats | jackets | dresses | shoes |
+|---|---|---|---|---|
+| the bunny, kitten and mouse (one body) | ✓ | ✓ | ✓ | ✓ |
+| RiPika | ✓ | ✓ | ✓ | ✓ |
+| Trilla | ✓ | | | ✓ |
+| Keeb-Kerb | ✓ | | | (its own boots) |
+| the snakes | ✓ | | | |
+
+Keeb-Kerb never takes off the mint boots with the cream cuffs, which are part
+of who Keeb-Kerb is, so its body suits a hat only.
+
+- **Hats** — bobble hat, top hat, sun hat, party hat. One of each, for a head
+  **one unit wide**, its origin on the band; the game scales it by the head
+  it sits on (`PetFit.headWidth`), so the same four fit every pet. Lathes,
+  with a turned-up rib, a band, a flower, a pompom.
+- **Jackets** — raincoat, puffy jacket, cardigan; **dresses** — party dress,
+  sun dress. Each is the body it goes on **pushed out**: the same lobes the
+  pet's own surface is made of (`pets_constants.py`, read, never retyped),
+  inflated by a few millimetres, polygonised, cut at the neck and the hem and
+  made into cloth with a thickness. So a coat cannot cut into the fur — the
+  build measures it, and every one is 0.000 m into the body. The collar's
+  edge is tucked up under the chin, out of sight from every side, and the
+  build proves it is. A dress flares from the waist; the build widens the
+  flare until the hem clears the shod feet (critter 0.079–0.080 m, RiPika
+  0.075–0.094 m). The puffer is quilted in bands; the cardigan has a button
+  band and three buttons cut into it; the party dress a frilled hem and dots;
+  the sun dress flowers.
+- **Shoes** — wellies, trainers, slippers. Each is the foot pushed out, its
+  sole flat on the floor, cut at the ankle: wellies with a turned-over top,
+  trainers with a white sole, slippers with a pompom. Built for the right
+  foot; the left is its mirror, made once at load.
+
+**One coat fits three animals.** Body garments are in each body plan's own
+metres **before the sizer**, about the plan's attach point (#56's
+`critter.attach.*`, `ripika.attach.*`, `puff.attach.*`), which the node carries
+as its translation. The game scales each by the part it hangs on — the
+inverse of the attach frame's scale, which is that pet's sizer — so the same
+raincoat fits the bunny, the kitten and the mouse though each is sized
+differently. `petClothesKit.ts` checks every body garment's translation
+against the pets' file's attach empty by name at load, so a rebuild of one
+file without the other is caught there rather than by a coat floating off a
+kitten.
+
+**Nodes:** `<style>.main` and `<style>.trim` for a hat (`topHat.main`);
+`<style>.<plan>.main` / `.trim` for the rest (`raincoat.critter.main`,
+`wellies.puff.trim`). The game paints `main` and `trim` from the garment's
+`colour` and `trim` in `PET_GARMENTS`, so the wardrobe owns the colours and
+the file owns the shapes; `style` is the name both use. The ink outline is the
+welded hull of each piece, a darker shade of its own cloth.
+
+**Not in the boot set.** No pet starts with anything on, so the clothes are a
+lazy chunk of their own (`petClothes.ts`' `PET_CLOTHES`, `check:boot-chunk`'s
+`LAZY_MODULES`). Importing it registers every garment. `main.ts` fetches it
+with the game while the clothes are on, so the wardrobe's rail and the
+backpack peek have it from the first frame; a parade pet handed an outfit
+before it arrives wears nothing until it does, then puts on the newest one.
+
+**Cost.** A dressed pet draws each garment piece and its outline: a hat, a
+coat and shoes is 8 pieces and 8 outlines, 16 draw calls, more than the pet
+itself. Every piece's geometry and material is shared between all the pets
+wearing it.
+
+**The pipeline:** `pet_clothes_build.py` builds `pet_clothes.blend` from
+`pet_clothes_constants.py` (every shape number; the bodies are read from
+`pets_constants.py`) and asserts the node set, the fit and a 30 000-triangle
+budget. `pet_clothes_export.py` writes `src/art/assets/petClothes.glb`,
+quantized and stripped as #56's file is, with every normal derived at load.
+`scripts/pack-pet-clothes-asset.mts` spells it in Z85 into
+`petClothesGlb.ts`. `pnpm run blend:pet-clothes` runs all three, and a rerun
+writes the same `.glb` byte for byte.
+
+**Renders** (`art/renders/pets/`): `clothes-lineup-{front,back,iso}.png`,
+every pet dressed; `clothes-{hats,jackets,dresses,shoes}.png`, each garment on
+each body it suits; `clothes-in-game.png`, the kitten in what she chose at the
+wardrobe (left) and then with RiPika in sun hats, cardigans and wellies
+(right), from the game; `clothes-wardrobe-rail.png`, the rail. The line-ups
+are `pet-samples.html?pets=…&wear=…` (dev server only).
