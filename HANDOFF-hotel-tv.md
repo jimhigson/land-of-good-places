@@ -28,13 +28,27 @@ Jim, 20 Dec 2026: sit on a sofa in the suite and watch a large TV; three shows
   interior.ts edits are tiny (wardrobe agent edits it too).
 - Keeb-Kerb's body is a lazy part: `KEEB_KERB_PET_BODY` in art/models/pets.ts.
 
+- Park tour (`tv/parkTourShow.ts`): Game's `ParkView` (sky + cull for the tour
+  camera, render, restore). The garden is detached from the graph while she
+  is indoors (`DrawnSpaces`), so `World.update` shows it while
+  `SuiteTv.showsPark` (park tour on, or its poster not yet drawn). Lit by the
+  hotel's own rig (directional + hemisphere), so no light-state churn.
+  Teasers per place with an unfound `SECRETS` entry (map in the file).
+- Keeb-Kerb (`tv/keebKerbShow.ts`): `createPet('keebKerb')` — the hotel loads
+  `LAZY_BODIES` before furnishing, so the body is there. Never import the
+  arcade minigame modules from the hotel chunk.
+- `TvShow.posterAt`: the moment the remote's picture is taken.
+
 ## Verify recipe
 - Dev server `vite --port 5894 --strictPort`; scripts in the agent scratchpad
-  (`probe.mjs`, `film.mjs`, `sitstand.mjs`). Preview build takes ~19 s to sit
-  her at /hotel-tv — screenshot after that, not after the splash.
+  `hotel-tv-agent/` (`probe.mjs`, `film.mjs <port> /hotel-tv <prefix> w h <show> <times>`,
+  `sitstand.mjs`, `tour3.mjs`). The shared scratchpad `shots/` gets wiped by
+  other agents — use `hotel-tv-agent/`. Preview build takes ~19 s to sit her
+  at /hotel-tv — wait for `.tv-remote[data-shown=true]`, not the splash.
+- Screenshots published on `qa-screenshots` under `hotel-tv/`.
 
 ## State
-- [x] slice 1: TV, sofa, sit, axolotl show, /hotel-tv (pushed; check:hotel run)
-- [ ] PR opened
-- [ ] park tour
-- [ ] Keeb-Kerb show
+- [x] slice 1: TV, sofa, sit, axolotl show, /hotel-tv
+- [x] park tour
+- [x] Keeb-Kerb show
+- [ ] PR opened; preview URL; full check:hotel result
