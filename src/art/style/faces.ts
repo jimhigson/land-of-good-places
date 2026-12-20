@@ -8,6 +8,7 @@ import {
   type MeshToonMaterial,
 } from 'three';
 import { PALETTE } from '../../core/palette';
+import { FACE_PAINT_ART } from '../assets/facePaintArt';
 import { ART } from './artPalette';
 import { decal, isShared, markShared, ownTextures, showMap, toonMaterial } from './materials';
 
@@ -430,9 +431,12 @@ export const FACE_FILL_INSET = 0.08;
 
 /** Layers painted into a baked face, in the order they go down. */
 export interface FaceFillLayers {
-  /** Beneath the face — markings belonging to the garment, not the character. */
+  /**
+   * Beneath the face — markings belonging to the garment, not the character,
+   * and face paint, which goes on the skin and so under her eyes and mouth.
+   */
   under?: (ctx: CanvasRenderingContext2D, size: number) => void;
-  /** Over the face — face paint, which is a sticker over the photograph. */
+  /** Over the face — ink that must cross her features, like the cat bus's whiskers. */
   over?: (ctx: CanvasRenderingContext2D, size: number) => void;
 }
 
@@ -744,9 +748,17 @@ export function createBakedFace(options: BakedFaceOptions): BakedFace {
   const repaint = (): void => {
     for (const name of EXPRESSIONS) {
       const target = canvases[name];
-      drawFaceOnFill(target.ctx, size, colour, paints[name], {
-        ...(design ? { over: (ctx, s) => drawFacePaint(ctx, s, design as FacePaintDesign, host) } : {}),
-      });
+      if (design) {
+        // Painted: the design's base is the whole head's colour, its artwork
+        // goes *under* her face so her eyes and mouth stay on top, and her own
+        // blush is off because every design paints its own cheeks.
+        const worn = design;
+        drawFaceOnFill(target.ctx, size, facePaintBase(worn), { ...paints[name], blush: null }, {
+          under: (ctx, s) => drawFacePaint(ctx, s, worn, host),
+        });
+      } else {
+        drawFaceOnFill(target.ctx, size, colour, paints[name]);
+      }
       expressions[name].needsUpdate = true;
     }
   };
@@ -882,39 +894,48 @@ export function createFacePatch(options: FacePatchOptions): FacePatch {
 }
 
 // =============================================================================
-// Face paint — the face-painting stall's decoration layer (additive).
+// Face paint — the face-painting stall's designs.
 //
-// A face patch already carries eyes, blush and a mouth for one expression at a
-// time (see `paintExpressions` above). Face *paint* is a second, independent
-// layer on top: a design like butterfly wings or cat whiskers, painted onto its
-// own transparent canvas and worn on a second decal mesh with a **higher
-// `renderOrder`** than the base face patch. Because it never touches the base
-// canvas, swapping expressions (`setExpression`) or blinking keeps working
-// completely unchanged underneath — the paint is just always drawn on top of
-// whatever the face currently looks like, exactly like a sticker over a
-// photograph.
+// Jim, 19 December 2026: *"it should take up the player's whole face, like a
+// full-face tiger ... much larger, more artistic, and have full face coverage
+// (not eyes, but all skin)"*. So a design is a whole face of paint, not a
+// sticker on each cheek:
 //
-// This is deliberately NOT folded into `paintExpressions`/`FacePaintOptions`:
-// baking paint into every expression canvas would mean one redraw per
-// expression per design per character, and would give the crowd's shared,
-// cached expression textures (`sharedFace.ts`) nowhere to keep a "painted"
-// variant without touching the instanced-crowd material list. A second decal
-// is one extra draw call and reuses the base face for everything it does not
-// draw.
+// - **Every bit of skin on her head is painted.** A baked face's background
+//   fill *is* the skin everywhere outside the face window (the head's UVs clamp
+//   to the canvas edge), so a worn design swaps that fill for its own base
+//   colour, and its artwork goes on top. Ears and neck are their own meshes and
+//   stay skin, as they do on a real child at a real face-painting stall.
+// - **Never her eyes.** The paint goes *under* the face (`FaceFillLayers.under`),
+//   so her eyes, mouth and brows are drawn over it in every expression, exactly
+//   as they are drawn over skin. Her own blush is left off while she is painted:
+//   every design paints its own cheeks.
+//
+// The artwork is authored in Sculta (`art/sculta/face_paint_*.sculta`), as flat
+// layered shapes, and `scripts/build-face-paints.mts` packs the outlines into
+// `assets/facePaintArt.ts`. This file owns the colours and the space the art is
+// drawn in; the `.sculta` files own every shape.
 // =============================================================================
 
-/** The designs on offer at the face-painting stall. */
+/** The designs on offer at the face-painting stall. Ids are saved, so they never change. */
 export type FacePaintDesign =
+  | 'tiger'
   | 'butterfly'
   | 'catWhiskers'
+  | 'unicorn'
+  | 'spiderWeb'
   | 'rainbowCheeks'
   | 'flowerCheeks'
   | 'starEye'
   | 'ripikaCheeks';
 
+/** In the picker's order. */
 export const FACE_PAINT_DESIGNS: readonly FacePaintDesign[] = [
+  'tiger',
   'butterfly',
   'catWhiskers',
+  'unicorn',
+  'spiderWeb',
   'rainbowCheeks',
   'flowerCheeks',
   'starEye',
@@ -923,237 +944,163 @@ export const FACE_PAINT_DESIGNS: readonly FacePaintDesign[] = [
 
 /** Label + glyph for the picker panel and the "wearing" chip. */
 export const FACE_PAINT_INFO: Record<FacePaintDesign, { label: string; glyph: string }> = {
-  butterfly: { label: 'Butterfly Wings', glyph: '🦋' },
-  catWhiskers: { label: 'Cat Whiskers', glyph: '🐱' },
-  rainbowCheeks: { label: 'Rainbow Cheeks', glyph: '🌈' },
-  flowerCheeks: { label: 'Flower Cheeks', glyph: '🌸' },
-  starEye: { label: 'Star Eye', glyph: '⭐' },
-  ripikaCheeks: { label: 'RiPika Cheeks', glyph: '💛' },
+  tiger: { label: 'Tiger', glyph: '🐯' },
+  butterfly: { label: 'Butterfly', glyph: '🦋' },
+  catWhiskers: { label: 'Kitty', glyph: '🐱' },
+  unicorn: { label: 'Unicorn', glyph: '🦄' },
+  spiderWeb: { label: 'Spider Web', glyph: '🕸️' },
+  rainbowCheeks: { label: 'Rainbow', glyph: '🌈' },
+  flowerCheeks: { label: 'Flower Garden', glyph: '🌸' },
+  starEye: { label: 'Star and Moon', glyph: '🌙' },
+  ripikaCheeks: { label: 'RiPika', glyph: '💛' },
 };
 
 /**
- * The subset the instanced NPC crowd wears (see `world/FacePaintStall.ts` and
- * the additive block in `entities/npc/wanderDriver.ts`).
+ * Every colour a design may paint with, by the name its `.sculta` layers use.
  *
- * `kidCrowd.ts` gives its shared face-patch part exactly three material
- * variants (`neutral`/`happy`/`blink` — see `FACE_ORDER` there), one
- * `InstancedMesh` each, sized at construction time. Adding a fourth variant for
- * "painted" would mean editing that instancing setup, which is out of scope for
- * this PR (see the file-ownership note at the top of `FacePaintStall.ts`).
- * Painted background children get a small floating paint decal positioned near
- * their head instead (a second, ordinary — not instanced — mesh), cycling
- * through **three** pre-painted designs rather than one unique canvas per
- * child. Three keeps the park's texture budget (ASSET_MANIFEST.md, "under 40
- * distinct canvas textures") untouched and is plenty of variety for a design
- * nobody stands and stares at.
+ * Not new colours: each is a `PALETTE` or `ART` entry under the name the paint
+ * box calls it. `build-face-paints.mts` refuses a layer whose colour is not a
+ * key here, and writes these into the studio preview, so the preview and the
+ * game paint from the one table.
  */
-export const NPC_PAINT_DESIGNS: readonly FacePaintDesign[] = ['butterfly', 'rainbowCheeks', 'ripikaCheeks'];
+export const FACE_PAINT_COLOURS = {
+  ink: ART.ink,
+  shine: ART.shine,
+  cream: ART.cream,
+  white: ART.wingWhite,
+  tigerOrange: ART.cornOrange,
+  tigerDeep: ART.cornSaddle,
+  nosePink: PALETTE.cheek,
+  pink: PALETTE.blossomPink,
+  pinkDeep: PALETTE.outfitDark,
+  pinkPale: PALETTE.stonePinkLight,
+  red: PALETTE.flowerRed,
+  lemon: PALETTE.markerLemon,
+  yellow: PALETTE.flowerYellow,
+  gold: ART.helmetGold,
+  goldDeep: PALETTE.slideChuteDeep,
+  mint: PALETTE.markerMint,
+  leaf: PALETTE.leafMid,
+  leafLight: PALETTE.leafLight,
+  grass: PALETTE.grassLight,
+  sky: PALETTE.markerSky,
+  skyPale: PALETTE.skyDayBottom,
+  lilac: PALETTE.markerLilac,
+  violet: PALETTE.flowerViolet,
+  purple: PALETTE.spookyPurpleLight,
+  night: PALETTE.skyDawnTop,
+  moon: PALETTE.moon,
+  rainbowRed: ART.rainbow[0] ?? PALETTE.flowerRed,
+  rainbowOrange: ART.rainbow[1] ?? PALETTE.flowerRed,
+  rainbowYellow: ART.rainbow[2] ?? PALETTE.flowerYellow,
+  rainbowGreen: ART.rainbow[3] ?? PALETTE.leafLight,
+  rainbowBlue: ART.rainbow[4] ?? PALETTE.markerSky,
+  rainbowViolet: ART.rainbow[5] ?? PALETTE.markerLilac,
+  ripikaYellow: ART.ripikaYellow,
+  ripikaCheek: ART.ripikaCheek,
+  ripikaTip: ART.ripikaTip,
+  ripikaBelly: ART.ripikaBelly,
+} as const;
+
+export type FacePaintColour = keyof typeof FACE_PAINT_COLOURS;
 
 /**
- * Where a given character's eyes actually are, as canvas fractions.
+ * One design as the game draws it: a base colour over the whole head, then
+ * flat layers on top, bottom first. Each layer is one colour and a set of closed
+ * outlines, filled even-odd so an outline inside another is a hole.
  *
- * Face paint used to be positioned from `DEFAULTS` alone, which is only right
- * for a character that happens to use the default layout. The kid does not
- * (`KID_FACE` puts her eyes at `eyeY` 0.43, not 0.46) and neither do most of
- * the creatures, so every design was landing a little off the cheeks it was
- * aiming at. Baking the paint into the same canvas as the face makes that
- * impossible to keep: they share one set of coordinates now.
+ * Coordinates are **tenths of a face-window percent** in
+ * {@link FACE_PAINT_AUTHORED}: x from -500 to 500 across the window, y from 500
+ * (top) to -500, as flat `[x, y, x, y, …]` whole numbers.
  */
-export interface FaceLayout {
-  readonly eyeY: number;
-  readonly eyeGap: number;
-  readonly eyeW: number;
-  readonly eyeH: number;
+export interface FacePaintArt {
+  readonly base: FacePaintColour;
+  readonly layers: readonly { readonly colour: FacePaintColour; readonly loops: readonly (readonly number[])[] }[];
 }
 
-export const DEFAULT_FACE_LAYOUT: FaceLayout = {
-  eyeY: DEFAULTS.eyeY,
-  eyeGap: DEFAULTS.eyeGap,
-  eyeW: DEFAULTS.eyeW,
-  eyeH: DEFAULTS.eyeH,
-};
+/**
+ * The face window the designs are drawn in: the kid's own (`KID_FACE`), so on
+ * her the art lands 1:1.
+ *
+ * It is its own constant rather than a read of `KID_FACE` on purpose, and not a
+ * copy of it: it says where on a *head* the artwork lives. If the kid's face
+ * window is ever retuned, the designs are transformed onto the new one
+ * ({@link toAuthoredPaintSpace}) and stay where they were on her head — they are
+ * never re-read against a different window, which is how the old cat whiskers
+ * once ended up across her eyes.
+ */
+export const FACE_PAINT_AUTHORED = { spreadX: 1.7, spreadY: 1.7, tilt: 0.03 } as const;
 
 /**
- * The face window every face-paint design was drawn against.
+ * How far past the face window a design may paint, as a fraction of the window.
  *
- * The designs' coordinates are not abstract — `drawCatWhiskers` puts its nose at
- * `eyeY + eyeH * 0.55` of *this* layout, on *this* window. That was the old
- * standalone overlay's geometry (`createFacePaintOverlay`'s defaults), and it is
- * the space the artwork means.
- *
- * **So a design is never re-parameterised onto a different face; it is
- * transformed onto one.** Reading the same canvas fractions against a different
- * window silently moves every design by the difference between the two tilts —
- * which is exactly how the cat whiskers ended up drawn across the kid's eyes.
+ * Into the plain guard band ({@link FACE_FILL_INSET}), never to the canvas
+ * edge: the edge texels are what the rest of the head clamps to, so they must
+ * be the base colour alone. 0.05 of the window leaves 0.045 of it (19 texels of
+ * a 512² canvas) as plain base round every design.
  */
-const FACE_PAINT_AUTHORED = { spreadX: 1.7, spreadY: 1.7, tilt: 0.1 } as const;
+export const FACE_PAINT_REACH = 0.05;
+
+/** How a face window's canvas maps onto {@link FACE_PAINT_AUTHORED}'s: a scale and a translate. */
+function authoredToHost(host: Required<FaceWindow>): { scaleX: number; scaleY: number; offsetX: number; offsetY: number } {
+  const a = FACE_PAINT_AUTHORED;
+  const theta0 = (w: { spreadY: number; tilt: number }): number => Math.PI / 2 - w.spreadY / 2 + w.tilt;
+  return {
+    scaleX: a.spreadX / host.spreadX,
+    scaleY: a.spreadY / host.spreadY,
+    offsetX: (host.spreadX - a.spreadX) / (2 * host.spreadX),
+    offsetY: (theta0(a) - theta0(host)) / host.spreadY,
+  };
+}
 
 /**
  * Puts the canvas into the space the paint designs were authored in.
  *
  * Both windows map canvas fractions to the same angles on a head, affinely, so
  * going from one to the other is a scale and a translate. Apply this and the
- * authored drawing code lands on precisely the part of the head it always did,
- * whatever window is hosting it.
+ * art lands on precisely the part of the head it was drawn for, whatever window
+ * is hosting it.
  */
 function toAuthoredPaintSpace(ctx: CanvasRenderingContext2D, size: number, host: Required<FaceWindow>): void {
-  const a = FACE_PAINT_AUTHORED;
-  const theta0 = (w: { spreadY: number; tilt: number }): number => Math.PI / 2 - w.spreadY / 2 + w.tilt;
-  const scaleX = a.spreadX / host.spreadX;
-  const scaleY = a.spreadY / host.spreadY;
-  const offsetX = (host.spreadX - a.spreadX) / (2 * host.spreadX);
-  const offsetY = (theta0(a) - theta0(host)) / host.spreadY;
-  ctx.translate(offsetX * size, offsetY * size);
-  ctx.scale(scaleX, scaleY);
-}
-
-/** Centre of the cheek blush spot, mirroring the maths in `paintFace`. */
-function paintCheekPoint(s: number, side: -1 | 1, layout: FaceLayout): { x: number; y: number } {
-  const blushY = layout.eyeY * s + layout.eyeH * s * 0.95;
-  const blushX = (layout.eyeGap / 2) * s + layout.eyeW * s * 1.25;
-  return { x: s / 2 + side * blushX, y: blushY };
-}
-
-/** A five-pointed star path, centred at `(cx, cy)`. Does not fill or stroke. */
-function starPath(ctx: CanvasRenderingContext2D, cx: number, cy: number, outerR: number, innerR: number): void {
-  ctx.beginPath();
-  for (let i = 0; i < 10; i += 1) {
-    const r = i % 2 === 0 ? outerR : innerR;
-    const angle = (Math.PI / 5) * i - Math.PI / 2;
-    const x = cx + Math.cos(angle) * r;
-    const y = cy + Math.sin(angle) * r;
-    if (i === 0) ctx.moveTo(x, y);
-    else ctx.lineTo(x, y);
-  }
-  ctx.closePath();
-}
-
-/** One wing of the butterfly design: two lobed ellipses and a body line. */
-function drawButterflyWing(ctx: CanvasRenderingContext2D, s: number, cx: number, cy: number, side: -1 | 1): void {
-  const ink = css(ART.ink);
-  const upperColour = css(PALETTE.flowerBlue);
-  const lowerColour = css(PALETTE.blossomPink);
-  const r = s * 0.052;
-
-  ctx.strokeStyle = ink;
-  ctx.lineWidth = s * 0.01;
-  ctx.lineJoin = 'round';
-
-  ctx.fillStyle = upperColour;
-  ctx.beginPath();
-  ctx.ellipse(cx + side * r * 0.95, cy - r * 0.55, r * 1.05, r * 0.72, side * 0.5, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
-
-  ctx.fillStyle = lowerColour;
-  ctx.beginPath();
-  ctx.ellipse(cx + side * r * 0.75, cy + r * 0.55, r * 0.72, r * 0.5, side * -0.35, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
-
-  // A little dot on each wing so it reads as painted rather than plain shapes.
-  ctx.fillStyle = ink;
-  ctx.beginPath();
-  ctx.ellipse(cx + side * r * 0.95, cy - r * 0.55, r * 0.16, r * 0.13, 0, 0, Math.PI * 2);
-  ctx.fill();
-
-  // The body: a short ink line down the middle, with two antennae.
-  ctx.beginPath();
-  ctx.moveTo(cx, cy - r * 0.9);
-  ctx.lineTo(cx, cy + r * 0.9);
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.moveTo(cx, cy - r * 0.85);
-  ctx.quadraticCurveTo(cx + side * r * 0.3, cy - r * 1.25, cx + side * r * 0.45, cy - r * 1.4);
-  ctx.stroke();
-}
-
-/** Cat whiskers plus a small painted nose above the mouth. */
-function drawCatWhiskers(ctx: CanvasRenderingContext2D, s: number, cx: number, layout: FaceLayout): void {
-  const ink = css(ART.ink);
-  const noseY = layout.eyeY * s + layout.eyeH * s * 0.55;
-  const noseSize = s * 0.028;
-
-  ctx.fillStyle = css(PALETTE.cheek);
-  ctx.beginPath();
-  ctx.moveTo(cx - noseSize, noseY - noseSize * 0.6);
-  ctx.lineTo(cx + noseSize, noseY - noseSize * 0.6);
-  ctx.lineTo(cx, noseY + noseSize * 0.8);
-  ctx.closePath();
-  ctx.fill();
-
-  ctx.strokeStyle = ink;
-  ctx.lineWidth = s * 0.009;
-  ctx.lineCap = 'round';
-  const whiskerY = noseY + noseSize * 0.3;
-  for (const side of [-1, 1] as const) {
-    for (let i = -1; i <= 1; i += 1) {
-      const startX = cx + side * s * 0.09;
-      const startY = whiskerY + i * s * 0.024;
-      const endX = cx + side * s * 0.24;
-      const endY = startY + i * s * 0.018;
-      ctx.beginPath();
-      ctx.moveTo(startX, startY);
-      ctx.lineTo(endX, endY);
-      ctx.stroke();
-    }
-  }
-}
-
-/** A little rainbow arc on each cheek, in the park's own six-band rainbow. */
-function drawRainbowCheek(ctx: CanvasRenderingContext2D, s: number, cx: number, cy: number): void {
-  const outerR = s * 0.1;
-  const bandWidth = outerR / ART.rainbow.length;
-  ctx.lineCap = 'round';
-  for (let i = 0; i < ART.rainbow.length; i += 1) {
-    const radius = outerR - i * bandWidth;
-    ctx.strokeStyle = css(ART.rainbow[i] ?? ART.rainbow[0] ?? 0xffffff);
-    ctx.lineWidth = bandWidth * 0.92;
-    ctx.beginPath();
-    ctx.arc(cx, cy + outerR * 0.3, Math.max(radius, bandWidth * 0.4), Math.PI * 1.08, Math.PI * 1.92);
-    ctx.stroke();
-  }
-}
-
-/** A tiny five-petal flower on each cheek. */
-function drawFlowerCheek(ctx: CanvasRenderingContext2D, s: number, cx: number, cy: number): void {
-  const petalColours = [PALETTE.blossomPink, PALETTE.flowerViolet];
-  const petalR = s * 0.03;
-  const orbit = s * 0.034;
-  for (let i = 0; i < 5; i += 1) {
-    const angle = (Math.PI * 2 * i) / 5 - Math.PI / 2;
-    ctx.fillStyle = css(petalColours[i % petalColours.length] ?? PALETTE.blossomPink);
-    ctx.beginPath();
-    ctx.ellipse(cx + Math.cos(angle) * orbit, cy + Math.sin(angle) * orbit, petalR, petalR * 0.72, angle, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  ctx.fillStyle = css(PALETTE.flowerYellow);
-  ctx.beginPath();
-  ctx.ellipse(cx, cy, petalR * 0.62, petalR * 0.62, 0, 0, Math.PI * 2);
-  ctx.fill();
-}
-
-/** A little star sticker just above the outer corner of each eye. */
-function drawStarEye(ctx: CanvasRenderingContext2D, s: number, cx: number, side: -1 | 1, layout: FaceLayout): void {
-  const x = cx + side * ((layout.eyeGap / 2) * s + layout.eyeW * s * 1.35);
-  const y = layout.eyeY * s - layout.eyeH * s * 1.05;
-  ctx.fillStyle = css(PALETTE.flowerYellow);
-  ctx.strokeStyle = css(ART.ink);
-  ctx.lineWidth = s * 0.008;
-  ctx.lineJoin = 'round';
-  starPath(ctx, x, y, s * 0.042, s * 0.018);
-  ctx.fill();
-  ctx.stroke();
+  const m = authoredToHost(host);
+  ctx.translate(m.offsetX * size, m.offsetY * size);
+  ctx.scale(m.scaleX, m.scaleY);
 }
 
 /**
- * Draws one face-paint design, at a given character's own face layout.
+ * A point given as fractions of `host`'s face window, in authored face-window
+ * percent — the coordinates the `.sculta` designs are written in. The build
+ * uses it to tell the designs where her eyes and mouth are.
+ */
+export function hostToAuthoredPercent(u: number, v: number, host: Required<FaceWindow>): [number, number] {
+  const m = authoredToHost(host);
+  const au = (u - m.offsetX) / m.scaleX;
+  const av = (v - m.offsetY) / m.scaleY;
+  return [(au - 0.5) * 100, (0.5 - av) * 100];
+}
+
+function artFor(design: FacePaintDesign): FacePaintArt {
+  const art = FACE_PAINT_ART[design];
+  if (!art) throw new Error(`face paint '${design}' has no artwork — re-run scripts/build-face-paints.mts.`);
+  return art;
+}
+
+/** The colour a design paints the whole head before its artwork goes on. */
+export function facePaintBase(design: FacePaintDesign): number {
+  return FACE_PAINT_COLOURS[artFor(design).base];
+}
+
+/**
+ * Draws one design's artwork (everything but its base colour) over a canvas of
+ * edge `s` whose `0…s` is `host`'s face window.
  *
- * Shared by the two ways paint reaches a face: composited over a baked face
- * (`createBakedFace`'s `setFacePaint`) and painted onto its own transparent
- * canvas for the separate overlay decal that the instanced NPC crowd still
- * needs. One implementation, so a design cannot come out differently
- * depending on which character is wearing it.
+ * Shared by the two ways paint reaches a face: under a baked face
+ * (`createBakedFace`'s `setFacePaint`) and onto the transparent overlay decal the
+ * instanced NPC crowd still wears. One implementation, so a design cannot come
+ * out differently depending on who is wearing it.
+ *
+ * Plain `moveTo`/`lineTo` rather than `Path2D`, so `check:baked-face` can record
+ * where every point lands.
  */
 export function drawFacePaint(
   ctx: CanvasRenderingContext2D,
@@ -1161,83 +1108,90 @@ export function drawFacePaint(
   design: FacePaintDesign,
   host: Required<FaceWindow> = FACE_PAINT_AUTHORED,
 ): void {
-  const cx = s / 2;
-  // Every design below is written in the authored space, against the authored
-  // layout. Nothing here knows or cares which character is wearing it.
-  const layout = DEFAULT_FACE_LAYOUT;
-
+  const art = artFor(design);
   ctx.save();
   toAuthoredPaintSpace(ctx, s, host);
-
-  switch (design) {
-    case 'butterfly': {
-      const left = paintCheekPoint(s, -1, layout);
-      const right = paintCheekPoint(s, 1, layout);
-      drawButterflyWing(ctx, s, left.x, left.y, -1);
-      drawButterflyWing(ctx, s, right.x, right.y, 1);
-      break;
+  const k = s / 1000;
+  const mid = s / 2;
+  for (const layer of art.layers) {
+    ctx.fillStyle = css(FACE_PAINT_COLOURS[layer.colour]);
+    ctx.beginPath();
+    for (const loop of layer.loops) {
+      ctx.moveTo(mid + (loop[0] ?? 0) * k, mid - (loop[1] ?? 0) * k);
+      for (let i = 2; i + 1 < loop.length; i += 2) ctx.lineTo(mid + (loop[i] ?? 0) * k, mid - (loop[i + 1] ?? 0) * k);
+      ctx.closePath();
     }
-    case 'catWhiskers':
-      drawCatWhiskers(ctx, s, cx, layout);
-      break;
-    case 'rainbowCheeks': {
-      const left = paintCheekPoint(s, -1, layout);
-      const right = paintCheekPoint(s, 1, layout);
-      drawRainbowCheek(ctx, s, left.x, left.y);
-      drawRainbowCheek(ctx, s, right.x, right.y);
-      break;
-    }
-    case 'flowerCheeks': {
-      const left = paintCheekPoint(s, -1, layout);
-      const right = paintCheekPoint(s, 1, layout);
-      drawFlowerCheek(ctx, s, left.x, left.y);
-      drawFlowerCheek(ctx, s, right.x, right.y);
-      break;
-    }
-    case 'starEye':
-      drawStarEye(ctx, s, cx, -1, layout);
-      drawStarEye(ctx, s, cx, 1, layout);
-      break;
-    case 'ripikaCheeks': {
-      const left = paintCheekPoint(s, -1, layout);
-      const right = paintCheekPoint(s, 1, layout);
-      // Bigger and bolder than the everyday blush (`DEFAULTS.blushR` 0.075) so
-      // it reads as a deliberate paint job, not just rosy cheeks.
-      //
-      // `drawBlush`'s radius is a **fraction of `s`** — it multiplies by `s`
-      // itself (`rad = r * s`), exactly as the two call sites above pass
-      // `o.blushR`. Passing `s * 0.115` here squared it: at s = 512 that is a
-      // 30,000 px disc, which painted the whole face a flat red. One number,
-      // two units.
-      drawBlush(ctx, s, left.x, left.y, ART.ripikaCheek, 'disc', 0.115);
-      drawBlush(ctx, s, right.x, right.y, ART.ripikaCheek, 'disc', 0.115);
-      break;
-    }
+    ctx.fill('evenodd');
   }
-
   ctx.restore();
 }
 
-/** Paints one face-paint design onto a transparent canvas, for an overlay decal. */
-export function paintFacePaintOverlay(design: FacePaintDesign, size = 512): CanvasTexture {
+/** Where a crowd child's eyes are on their face patch, as canvas fractions of it. */
+export interface FaceLayout {
+  readonly eyeY: number;
+  readonly eyeGap: number;
+  readonly eyeW: number;
+  readonly eyeH: number;
+}
+
+/**
+ * Paints one design onto a transparent canvas, for the NPC overlay decal.
+ *
+ * The overlay floats over a crowd child's own face patch, so unlike the baked
+ * path it cannot slip under their eyes — it would paint over them. So it leaves
+ * its base off (the child's skin shows instead) and cuts their eyes back out of
+ * the artwork, at `eyes`, their own face's layout.
+ */
+export function paintFacePaintOverlay(design: FacePaintDesign, size = 512, eyes?: FaceLayout): CanvasTexture {
   const { canvas, ctx } = newCanvas(size);
   drawFacePaint(ctx, size, design);
+  if (eyes) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'destination-out';
+    ctx.fillStyle = '#000';
+    for (const side of [-1, 1] as const) {
+      ctx.beginPath();
+      ctx.ellipse(
+        size * (0.5 + (side * eyes.eyeGap) / 2),
+        size * eyes.eyeY,
+        size * eyes.eyeW * 1.12,
+        size * eyes.eyeH * 1.1,
+        0,
+        0,
+        Math.PI * 2,
+      );
+      ctx.fill();
+    }
+    ctx.restore();
+  }
   return finish(canvas);
 }
 
-/** Every design's texture, painted once and cached — see `FACE_PAINT_INFO`. */
+/** Every design's overlay texture, painted once and cached. */
 const overlayTextureCache = new Map<string, CanvasTexture>();
 
-/** Cached `paintFacePaintOverlay`. Same design + size always returns the same texture. */
-export function facePaintOverlayTexture(design: FacePaintDesign, size = 512): CanvasTexture {
-  const key = `${design}:${size}`;
+/** Cached `paintFacePaintOverlay`. Same design, size and eyes always return the same texture. */
+export function facePaintOverlayTexture(design: FacePaintDesign, size = 512, eyes?: FaceLayout): CanvasTexture {
+  const key = `${design}:${size}:${eyes ? `${eyes.eyeY},${eyes.eyeGap},${eyes.eyeW},${eyes.eyeH}` : '-'}`;
   let texture = overlayTextureCache.get(key);
   if (!texture) {
-    texture = markShared(paintFacePaintOverlay(design, size));
+    texture = markShared(paintFacePaintOverlay(design, size, eyes));
     overlayTextureCache.set(key, texture);
   }
   return texture;
 }
+
+/**
+ * The subset the instanced NPC crowd wears (see `world/FacePaintStall.ts`).
+ *
+ * Painted background children wear a floating overlay decal near their head
+ * (`kidCrowd.ts`'s instanced face patch has no "painted" variant), cycling
+ * through **three** pre-painted designs rather than one unique canvas per
+ * child — three keeps the park's texture budget (ASSET_MANIFEST.md, "under 40
+ * distinct canvas textures") and is plenty of variety for a design nobody
+ * stands and stares at.
+ */
+export const NPC_PAINT_DESIGNS: readonly FacePaintDesign[] = ['tiger', 'butterfly', 'unicorn'];
 
 /** Anything that can wear face paint: the baked path and the decal path alike. */
 export interface FacePaintControl {
@@ -1252,16 +1206,20 @@ export interface FacePaintOverlayHandle extends FacePaintControl {
 
 /**
  * A second, transparent decal patch worn over a face patch of the given
- * `radius` — the face-paint decoration layer.
+ * `radius` — the face-paint layer for the instanced crowd.
  *
  * Built from the same curved geometry as {@link createFacePatch} so it wraps
  * the skull identically, at a hair larger a radius (`× 1.02` against the base
  * patch's `× 1.012`) purely to win the z-fight, and a higher `renderOrder` so
  * it always draws after — and therefore over — whatever expression is showing.
+ * `eyes` is the wearer's own face layout, cut back out of the paint.
  */
-export function createFacePaintOverlay(radius: number, options: { spreadX?: number; spreadY?: number; tilt?: number; size?: number } = {}): FacePaintOverlayHandle {
-  const { spreadX = 1.7, spreadY = 1.7, tilt = 0.1, size = 512 } = options;
-  const material = toonMaterial(0xffffff, { map: facePaintOverlayTexture('butterfly', size), transparent: true });
+export function createFacePaintOverlay(
+  radius: number,
+  options: { spreadX?: number; spreadY?: number; tilt?: number; size?: number; eyes?: FaceLayout } = {},
+): FacePaintOverlayHandle {
+  const { spreadX = 1.7, spreadY = 1.7, tilt = 0.1, size = 512, eyes } = options;
+  const material = toonMaterial(0xffffff, { map: facePaintOverlayTexture('butterfly', size, eyes), transparent: true });
   material.alphaTest = 0.02;
   const mesh = decal(new Mesh(facePatchGeometry(radius * 1.02, spreadX, spreadY, tilt), material));
   mesh.name = 'facePaintOverlay';
@@ -1275,7 +1233,7 @@ export function createFacePaintOverlay(radius: number, options: { spreadX?: numb
         mesh.visible = false;
         return;
       }
-      showMap(material, facePaintOverlayTexture(design, size));
+      showMap(material, facePaintOverlayTexture(design, size, eyes));
       mesh.visible = true;
     },
   };

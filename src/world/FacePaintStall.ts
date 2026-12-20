@@ -35,7 +35,7 @@ import {
   type FacePaintControl,
   type FacePaintOverlayHandle,
 } from '../art/style/faces';
-import { attachFacePaint } from '../art/models/kid';
+import { attachFacePaint, KID_FACE } from '../art/models/kid';
 import { isFacePaintDesign } from '../entities/kidDressing';
 import { pressZone, type InteractZone } from './interact';
 import { highlightObject } from './highlight';
@@ -809,7 +809,7 @@ function playerLook(): FacePaintLook {
 
 function addNpcDecalPoolInto(root: Group, out: FacePaintOverlayHandle[]): void {
   for (let i = 0; i < NPC_DECAL_POOL; i += 1) {
-    const overlay = createFacePaintOverlay(NPC_DECAL_RADIUS, { size: 256, spreadX: 1.6, spreadY: 1.6 });
+    const overlay = createFacePaintOverlay(NPC_DECAL_RADIUS, { size: 256, spreadX: 1.6, spreadY: 1.6, eyes: KID_FACE });
     // Placed on a painted child's head every frame, or hidden: a handle, so
     // the browser's static passes leave it live (`world/staticBatch.ts`,
     // `world/staticFreeze.ts`) should this root ever be handed to one.

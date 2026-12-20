@@ -1,0 +1,25 @@
+# Flower Garden: a meadow-green face blooming all over. A big flower on each
+# cheek, a crown of little ones along her fringe, a flower on her chin, leaves
+# tucked between them and tiny white buds scattered about.
+
+flowerCheeks_00_grass = ground() | mat("grass", color=C_grass)
+
+# Leaves first, so the flowers sit on them.
+_leaves = [lune(26, -10, 22, -2, 14, 2, 3.2), lune(46, -30, 52, -38, 50, -48, 3.2), lune(26, -34, 18, -40, 12, -48, 3.0), lune(-26, -10, -22, -2, -14, 2, 3.2), lune(-46, -30, -52, -38, -50, -48, 3.2), lune(-26, -34, -18, -40, -12, -48, 3.0), lune(10, 20, 16, 26, 24, 25, 2.6), lune(-10, 20, -16, 26, -24, 25, 2.6), lune(42, 14, 50, 10, 54, 2, 2.6), lune(-42, 14, -50, 10, -54, 2, 2.6)]
+flowerCheeks_01_leaf = slabs(_leaves, 1) | mat("leaf", color=C_leaf)
+
+# The cheek flowers: big, five-petalled, pink on her left and violet on her right.
+flowerCheeks_02_pink = slabs([bloom(36, -22, 16, 5, 0.55, 90), bloom(-44, 22, 8.5, 5, 0.5, 90), bloom(0, -38, 9.5, 5, 0.5, 90)], 2) | mat("pink", color=C_pink)
+flowerCheeks_03_violet = slabs([bloom(-36, -22, 16, 5, 0.55, 90), bloom(44, 22, 8.5, 5, 0.5, 90)], 3) | mat("violet", color=C_violet)
+flowerCheeks_04_sky = slabs([bloom(0, 22, 6.0, 6, 0.5, 90), bloom(20, -45, 5.6, 5, 0.5, 90), bloom(-20, -45, 5.6, 5, 0.5, 90)], 4) | mat("sky", color=C_sky)
+flowerCheeks_05_white = slabs([bloom(20, 26, 4.2, 5, 0.5, 90), bloom(-20, 26, 4.2, 5, 0.5, 90), bloom(50, 3, 3.8, 5, 0.5, 90), bloom(-50, 3, 3.8, 5, 0.5, 90)], 5) | mat("white", color=C_white)
+
+# Sunny middles, each with a little ink dot ring.
+_middles = [ell(x, y, r, r, 0, 24) for (x, y, r) in [(36, -22, 5.8), (-36, -22, 5.8), (44, 22, 3.1), (-44, 22, 3.1), (0, -38, 3.5), (0, 22, 2.2), (20, -45, 2.1), (-20, -45, 2.1), (20, 26, 1.5), (-20, 26, 1.5), (50, 3, 1.4), (-50, 3, 1.4)]]
+flowerCheeks_06_yellow = slabs(_middles, 6) | mat("yellow", color=C_yellow)
+flowerCheeks_07_goldDeep = slabs([ell(36 + 2.8 * cos(2 * pi * i / 6), -22 + 2.8 * sin(2 * pi * i / 6), 0.85, 0.85, 0, 10) for i in range(6)] + [ell(-36 + 2.8 * cos(2 * pi * i / 6), -22 + 2.8 * sin(2 * pi * i / 6), 0.85, 0.85, 0, 10) for i in range(6)], 7) | mat("goldDeep", color=C_goldDeep)
+
+# Tiny white buds scattered in the grass.
+flowerCheeks_08_white = slabs([ell(x, y, 1.1, 1.1, 0, 12) for (x, y) in [(14, -26), (-14, -26), (52, -10), (-52, -10), (32, -44), (-32, -44), (9, -48), (-9, -48), (30, 6), (-30, 6)]], 8) | mat("white", color=C_white)
+
+preview_face = preview_face() | mat("previewInk", color=C_ink)
