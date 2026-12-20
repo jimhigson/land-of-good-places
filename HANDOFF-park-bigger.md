@@ -296,3 +296,20 @@ ground plane; 5850a8a89 pets trail on her ground (NpcSystem trailBehind); b0d877
 nodeNearest by nodeUp + TapNavigator levelGapTo. Interim report sent to coordinator 15:28.
 Not done: Sky ortho sun ignores camera tilt (visible; ask first); boundary distanceToEdge true metres;
 boothCorners; trestle claims; sightline; rail vocabulary/GroundClaims. Balloon site.ts is not on this branch.
+
+## 20 Dec 16:00 — sun, edge, booths; run 7 stopped claiming; run 8 started
+Coordinator: fix the sun (no need to ask); send the multi-seed solve rate.
+Commits: 48c003274 sun/moon over the view's ground (Sky.overGround, SkyView.ground, IsoCamera.up, /view
+camera rolled to local up); cff199a71 edge distance in true metres (boundary.ts edgeGap, boundaryProfile
+arcRadius, solverBoundary arc radii; boundaryDistance.test oracles via edgeGap); 050fca7ed booth corners via
+SphereFrame, distanceToBoothBody in own metres.
+Run 7 (8f5c9352b, items 1-3): r0 poi.stranded; r2 gate arch span + coplanar; r3 tap targets + paving into
+ball pit; r4 paving under building/booth/wall + coplanar. Claims stopped at 15:55 (next-5=31, the
+"GAVE UP" line is that); r1,r5-r8 left to finish.
+Run 8: worktree park-bigger-run8 (detached 050fca7ed), scratchpad/pbig-run8.sh: seeds 5,0,1,2,3,4 one lane
+each, restarts 0-4 in order until accepted. Results pbig-seeds8/{verdicts,summary}.txt. Solve rate =
+seeds accepted / restarts attempted (main: 16 of 49 = 33%).
+Not converted (report as remaining): Rail Race trestle claims (rigid lean, ~h·d/R <= 0.12 m at child
+height), arrival sightline (flat camera ray; generator stricter than its invariant), rail segment
+vocabulary (plan beziers/lengths/turn radii), GroundClaims overlap in plan metric (short reading =
+cautious: refuses some fits, never admits an overlap).
