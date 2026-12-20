@@ -655,6 +655,20 @@ const relativeTap = (what: string, dx: number, dz: number, seconds?: number): Ta
   tapAndWalk(what, player.position.x + dx, player.position.z + dz, seconds);
 
 /**
+ * **A mall tap, aimed from where the last one's route ends** (`parkTap`'s
+ * reason, indoors). Aimed from wherever each 2.5 s walk had left her, the
+ * mall's taps went one way or another with the clock: on #998 (20 Dec 2026)
+ * some runs took her down the 1.2 m ledge to the plaza by the castle's porch
+ * and some did not, and from the porch the "towards the way out" walk went
+ * out of the door before the doorway tap was ever made. The first is aimed
+ * from where the door put her, which is the same spot every time.
+ */
+const mallTap = (what: string, dx: number, dz: number, chained = true): TapTrace => {
+  const from = chained ? standAtLastRouteEnd() : player.position;
+  return tapAndWalk(what, from.x + dx, from.z + dz);
+};
+
+/**
  * **Where the last tap's route ends**, as the search planned it — the last
  * waypoint and its height, read every frame the navigator holds a route (an
  * arrival clears it). `null` until a route has landed.
@@ -836,10 +850,10 @@ for (let i = 0; i < 3000 && childPlanned < 0; i += 1) {
 }
 say(childPlanned > 0, `a crowd child's first plan on the mall was answered (${childPlanned} waypoints, ${childFrames} frame(s))`);
 if (inCastle) {
-  relativeTap('mall, 4 m', 4, 0);
-  relativeTap('mall, 12 m', -10, 6);
-  relativeTap('mall, 15 m', 12, -9);
-  relativeTap('mall, 19 m', -15, -12);
+  mallTap('mall, 4 m', 4, 0, false);
+  mallTap('mall, 12 m', -10, 6);
+  mallTap('mall, 15 m', 12, -9);
+  mallTap('mall, 19 m', -15, -12);
 }
 
 // 5. A tap on the mall's way out, through the real tap path.
@@ -851,7 +865,9 @@ if (inCastle && exit) {
   const x = exit.placed.originX + (o.minX + o.maxX) / 2;
   const z = exit.placed.originZ + o.z;
   const y = exit.placed.originY + o.floorY;
-  // Walk to within a few metres first, so the opening is on screen.
+  // Walk to within a few metres first, so the opening is on screen — from
+  // where the last mall tap's route ends (`mallTap`).
+  standAtLastRouteEnd();
   tapAndWalk('towards the way out', x, z - Math.sign(o.z || 1) * 4, 6);
   camera.snapTo(player.position);
   camera.update(context, player.position, player.velocity);
