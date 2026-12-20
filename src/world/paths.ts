@@ -1,4 +1,4 @@
-import { BUILDING_CENTRE_NUDGE, BUILDING_HALF_X, BUILDING_HALF_Z, BUILDING_WALL_THICKNESS, CASTLE_TURRET_BASE_RADIUS, CASTLE_TURRET_CORNERS, SPUR_PAVED_REACH } from '../core/constants';
+import { BUILDING_HALF_X, BUILDING_HALF_Z, BUILDING_WALL_THICKNESS, CASTLE_TURRET_BASE_RADIUS, CASTLE_TURRET_CORNERS, SPUR_PAVED_REACH } from '../core/constants';
 import { TOWER_JAMB_HALF_THICKNESS, TOWER_JAMB_REACH } from './hotel/towerDimensions';
 import {
   REPTILE_LIPS_REACH,
@@ -19,7 +19,7 @@ import { ENTRANCE_GATE_Z } from './entrance/layout';
 import { CatmullRomCurve3, Vector3 } from 'three';
 import { lazyView } from '../boot/lazyView';
 import { MAIN_LOOP_WIDTH } from '../core/constants';
-import { PARK_LAYOUT } from './parkLayout';
+import { PARK_LAYOUT, offsetInPlot, plotFrameOf, plotYawOf, type PlacedEntry } from './parkLayout';
 import { registerPlanCache } from '../boot/planCaches';
 
 /**
@@ -859,8 +859,17 @@ export function distanceToBuiltSolids(x: number, z: number): number {
   if (Math.hypot(x - ENTRANCE_GATE_X, z - ENTRANCE_GATE_Z) > ENTRANCE_GATE_HALF_WIDTH + SPUR_PAVED_REACH + 2) {
     best = Math.min(best, PARK_BOUNDARY.distanceToEdge(x, z) - BOUNDARY_WALL_COLLISION_HALF);
   }
+  // Every plot's solid is asked in the plot's own metres, where it is
+  // authored, of the ground drawn in this column (`offsetInPlot`): a plot is
+  // bent onto the planet about its drawn centre, so centre-plus-shape in plan
+  // stood its downhill side 0.07-0.17 of its reach further out than it is
+  // drawn. Far from a plot the plan reading (which under-reads, so is the
+  // cautious one) answers, and the drawing is asked only near it.
   const hotel = PARK_LAYOUT.entries.get('hotel');
-  if (hotel) best = Math.min(best, Math.hypot(x - hotel.x, z - hotel.z) - (TOWER_JAMB_REACH + TOWER_JAMB_HALF_THICKNESS));
+  if (hotel) {
+    const [dx, dz] = nearPlot(hotel, x, z, TOWER_JAMB_REACH);
+    best = Math.min(best, Math.hypot(dx, dz) - (TOWER_JAMB_REACH + TOWER_JAMB_HALF_THICKNESS));
+  }
   // The Reptile House: everything solid round the shell and the mouth stands
   // inside `REPTILE_LIPS_REACH` (held to the mesh at load), and the tail base
   // stands outside it on its own bearing. Missing from this list, the router
@@ -868,12 +877,12 @@ export function distanceToBuiltSolids(x: number, z: number): number {
   // acceptance loop threw the whole layout away for them (#708, seed 14).
   const reptile = PARK_LAYOUT.entries.get('reptileHouse');
   if (reptile) {
-    best = Math.min(best, Math.hypot(x - reptile.x, z - reptile.z) - REPTILE_LIPS_REACH);
-    const yaw = Math.atan2(reptile.entranceX - reptile.x, reptile.entranceZ - reptile.z);
-    const bearing = yaw + (REPTILE_TAIL_BEARING_OFFSET * Math.PI) / 180;
-    const tailX = reptile.x + Math.sin(bearing) * REPTILE_TAIL_REACH;
-    const tailZ = reptile.z + Math.cos(bearing) * REPTILE_TAIL_REACH;
-    best = Math.min(best, Math.hypot(x - tailX, z - tailZ) - REPTILE_TAIL_BASE_RADIUS);
+    const [dx, dz] = nearPlot(reptile, x, z, REPTILE_TAIL_REACH + REPTILE_TAIL_BASE_RADIUS);
+    best = Math.min(best, Math.hypot(dx, dz) - REPTILE_LIPS_REACH);
+    const bearing = plotYawOf(reptile) + (REPTILE_TAIL_BEARING_OFFSET * Math.PI) / 180;
+    const tailX = Math.sin(bearing) * REPTILE_TAIL_REACH;
+    const tailZ = Math.cos(bearing) * REPTILE_TAIL_REACH;
+    best = Math.min(best, Math.hypot(dx - tailX, dz - tailZ) - REPTILE_TAIL_BASE_RADIUS);
   }
   // The Library (#716): its plinth and steps, turned to face the camera with
   // the doormat — the drawn shell's own extent (`libraryKit.ts`). The plinth
@@ -883,9 +892,8 @@ export function distanceToBuiltSolids(x: number, z: number): number {
   const library = PARK_LAYOUT.entries.get('library');
   if (library) {
     const plan = LIBRARY_EXTERIOR_PLAN;
-    const yaw = Math.atan2(library.entranceX - library.x, library.entranceZ - library.z);
-    const dx = x - library.x;
-    const dz = z - library.z;
+    const yaw = plotYawOf(library);
+    const [dx, dz] = nearPlot(library, x, z, Math.hypot(plan.plinthHalfX, Math.max(-plan.plinthBackZ, plan.stepFrontZ)));
     const midZ = (plan.plinthBackZ + plan.stepFrontZ) / 2;
     const along = Math.abs(dx * Math.sin(yaw) + dz * Math.cos(yaw) - midZ) - (plan.stepFrontZ - plan.plinthBackZ) / 2;
     const across = Math.abs(dx * Math.cos(yaw) - dz * Math.sin(yaw)) - plan.plinthHalfX;
@@ -900,9 +908,8 @@ export function distanceToBuiltSolids(x: number, z: number): number {
   const arcade = PARK_LAYOUT.entries.get('arcade');
   if (arcade) {
     const box = ARCADE_KEEP_OFF;
-    const yaw = Math.atan2(arcade.entranceX - arcade.x, arcade.entranceZ - arcade.z);
-    const dx = x - arcade.x;
-    const dz = z - arcade.z;
+    const yaw = plotYawOf(arcade);
+    const [dx, dz] = nearPlot(arcade, x, z, Math.hypot(box.maxX, Math.max(-box.minZ, box.maxZ)));
     const midZ = (box.minZ + box.maxZ) / 2;
     const along = Math.abs(dx * Math.sin(yaw) + dz * Math.cos(yaw) - midZ) - (box.maxZ - box.minZ) / 2;
     const across = Math.abs(dx * Math.cos(yaw) - dz * Math.sin(yaw)) - box.maxX;
@@ -916,23 +923,46 @@ export function distanceToBuiltSolids(x: number, z: number): number {
   // desire street through the middle on park 11. Its drawn reach, rim and all,
   // is `BALL_PIT_REACH`, the same as the slide's exit is placed from.
   const pit = PARK_LAYOUT.entries.get('ballPit');
-  if (pit) best = Math.min(best, Math.hypot(x - pit.x, z - pit.z) - BALL_PIT_REACH);
+  if (pit) {
+    const [dx, dz] = nearPlot(pit, x, z, BALL_PIT_REACH);
+    best = Math.min(best, Math.hypot(dx, dz) - BALL_PIT_REACH);
+  }
   const castle = PARK_LAYOUT.entries.get('building');
   if (castle) {
-    const length = Math.hypot(castle.x, castle.z) || 1;
-    const cx = castle.x - (castle.x / length) * BUILDING_CENTRE_NUDGE;
-    const cz = castle.z - (castle.z / length) * BUILDING_CENTRE_NUDGE;
-    const dx = Math.abs(x - cx) - (BUILDING_HALF_X + BUILDING_WALL_THICKNESS);
-    const dz = Math.abs(z - cz) - (BUILDING_HALF_Z + BUILDING_WALL_THICKNESS);
+    // Round the castle's drawn centre (the nudge), which is its frame's origin.
+    const [ox, oz] = nearPlot(castle, x, z, Math.hypot(BUILDING_HALF_X, BUILDING_HALF_Z) + CASTLE_TURRET_BASE_RADIUS);
+    const dx = Math.abs(ox) - (BUILDING_HALF_X + BUILDING_WALL_THICKNESS);
+    const dz = Math.abs(oz) - (BUILDING_HALF_Z + BUILDING_WALL_THICKNESS);
     const outside = Math.hypot(Math.max(dx, 0), Math.max(dz, 0));
     best = Math.min(best, outside > 0 ? outside : Math.max(dx, dz));
     for (const [tx, tz] of CASTLE_TURRET_CORNERS) {
-      best = Math.min(best, Math.hypot(x - cx - tx, z - cz - tz) - CASTLE_TURRET_BASE_RADIUS);
+      best = Math.min(best, Math.hypot(ox - tx, oz - tz) - CASTLE_TURRET_BASE_RADIUS);
     }
   }
   return best;
 }
 
+
+/**
+ * Where plan column `(x, z)` lies round a placed plot's drawn centre, in the
+ * plot's own metres — asked of the drawing (`offsetInPlot`) within `reach` +
+ * {@link NEAR_PLOT_MARGIN} of it, and read off the plan further out, where a
+ * plan offset is the shorter of the two (a plot's metres run along the
+ * planet) and so the cautious answer to "how far from its solid".
+ */
+function nearPlot(entry: PlacedEntry, x: number, z: number, reach: number): readonly [number, number] {
+  const frame = plotFrameOf(entry);
+  const px = x - frame.x;
+  const pz = z - frame.z;
+  if (px * px + pz * pz > (reach + NEAR_PLOT_MARGIN) ** 2) return [px, pz];
+  const offset = offsetInPlot(entry, x, z, _plotOffset);
+  return [offset.x, offset.z];
+}
+
+/** How far past a plot's reach {@link nearPlot} still asks the drawing, metres: past the most a plan reading under-reads there. */
+const NEAR_PLOT_MARGIN = 6;
+
+const _plotOffset = new Vector3();
 
 /** Owned by `core/constants.ts` (the park manifest places a doormat from it too). */
 export { BUILT_SOLID_MARGIN } from '../core/constants';

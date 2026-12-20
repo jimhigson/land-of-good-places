@@ -551,6 +551,36 @@ export function plotFrameAt(entry: { readonly id: string }, x: number, z: number
   return SphereFrame.onGround(cx, cz);
 }
 
+const placedFrames = new WeakMap<PlacedEntry, SphereFrame>();
+
+/** {@link plotFrameAt} of a placed plot, kept with it: a placed plot never moves. */
+export function plotFrameOf(entry: PlacedEntry): SphereFrame {
+  let frame = placedFrames.get(entry);
+  if (!frame) {
+    frame = plotFrameAt(entry, entry.x, entry.z);
+    placedFrames.set(entry, frame);
+  }
+  return frame;
+}
+
+/**
+ * **Where the ground at plan column `(x, z)` lies in a placed plot's own
+ * metres**, as an offset from its drawn centre — the one way a shape authored
+ * round a plot (a footprint, a plinth, a keep-off) is asked of the drawing
+ * rather than of the plan. See {@link plotFrameAt}.
+ */
+export function offsetInPlot(entry: PlacedEntry, x: number, z: number, into: Vector3): Vector3 {
+  return plotFrameOf(entry).offsetOf(x, z, into);
+}
+
+/** The yaw a placed plot's building is drawn at: turned to face along its doormat's direction ({@link doorDirectionOf}). */
+export function plotYawOf(entry: PlacedEntry): number {
+  const manifest = PARK_MANIFEST.find((candidate) => candidate.id === entry.id);
+  if (!manifest) return 0;
+  const [dx, dz] = doorDirectionOf(manifest, entry.x, entry.z);
+  return Math.atan2(dx, dz);
+}
+
 /**
  * **Which way a plot's doormat stands from its centre, in the plot's own
  * frame** — the one owner, asked by the layout's doormat and by the door's
