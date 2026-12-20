@@ -148,6 +148,13 @@ const REPLAN_SECONDS = 0.4;
  * 13 from about 1.5 m, both pressed into it until they gave up. Only on the
  * first leg and only off the map, so a walk the map planned never hops.
  *
+ * **Or on its closed ground.** Since #979 the corridor is on her map as
+ * ground routes keep off (`NavGrid`'s closures), and a route may step out of
+ * the closure it starts in — through the fence, which the map does not see
+ * as one. So inside the fence she stood on her map, never hopped, and gave
+ * up pressed into it: seed 13's pin, on main as on #998 (20 Dec 2026), the
+ * one thing Jim's ruling forbids — she is never trapped on the line.
+ *
  * **Or the moment she runs into it** (`Player.blocked`), whichever is first:
  * pressed into the fence, there is nothing a quarter of a second of pressing
  * finds out that the first stride did not. On seed 13's longest dash (213.4 m,
@@ -956,7 +963,7 @@ export class TapNavigator implements GameSystem {
 
   /**
    * The hop ({@link HOP_SECONDS}): held up on the first leg of a route, from
-   * somewhere her map does not let her stand, she presses jump — her own
+   * somewhere her map does not let her stand or keeps her routes off, she presses jump — her own
    * jump, through the same door an on-screen button uses — and the seek
    * carries her over whatever she was pressed into.
    */
@@ -964,7 +971,7 @@ export class TapNavigator implements GameSystem {
     this.hoppedThisStall = true;
     if (this.routeLength === 0 || this.routeIndex !== 0) return;
     const { x, y, z } = this.player.position;
-    if (this.navGrid.canStandAt(x, z, y)) return;
+    if (this.navGrid.canStandAt(x, z, y) && !this.navGrid.standsClosedAt(x, z, y)) return;
     this.input.pressVirtual('jump');
   }
 
