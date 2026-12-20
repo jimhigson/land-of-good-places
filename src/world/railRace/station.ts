@@ -14,6 +14,7 @@ import { stairRampCollider, worldVerticesOf } from '../../physics/stairRamp';
 import { PARK_BOUNDARY, edgeInwardAt } from '../boundary';
 import { LEASH_HEIGHT, PARK_EDGE_SOLID, openParkEdge } from '../parkEdgeLeash';
 import { placedEntry } from '../parkLayout';
+import { segmentAlongGround } from '../geo/segmentAlongGround';
 import { standOnSphere, terrainHeight, tiltToSphere } from '../terrain';
 import { CART_WIDTH_AT_PARK_SCALE } from './dimensions';
 import { RailRaceRoute } from './route';
@@ -477,6 +478,11 @@ export function buildRailRaceStation(physics: Physics, pier: StationFit): Group 
   const group = createRailRaceStation(placement.mirror, pier);
   group.position.set(placement.x, terrainHeight(placement.x, placement.z), placement.z);
   group.rotation.y = placement.yaw;
+  // Big enough for Jim's 13 cm rule (`geo/warp.ts`), and its bridge now runs
+  // further than `SPHERE_WARP_MAX_SEGMENT` to clear the lift's ground: its long
+  // faces are cut so the warp has vertices to bend, then it is stood, as the
+  // library and the arcade are.
+  segmentAlongGround(group);
   standOnSphere(group);
   // Every flight is one smooth ramp to her body (Jim, 17 Dec 2026: "walking up
   // stairs is slow and awkward ... model them for physics as slopes instead,
