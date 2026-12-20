@@ -20,6 +20,7 @@ import { rug, sofa, sofaPlan, SOFA_SEAT_TOP } from '../dressing';
 import type { HotelProps } from '../place';
 import { SUITE, SUITE_PARTITION_HALF } from '../layout';
 import { createAxolotlShow } from './axolotlShow';
+import { createKeebKerbShow } from './keebKerbShow';
 import { createParkTourShow } from './parkTourShow';
 import type { ParkView, TvShow, TvShowId } from './shows';
 import { createBigTv, OFF_SCREEN, TV_HALF_X, TV_HALF_Z, TV_SCREEN_HEIGHT, TV_SCREEN_WIDTH, TV_SCREEN_Y, TV_SCREEN_Z, TV_TOP } from './tvSet';
@@ -129,6 +130,7 @@ interface Channel {
 const CHANNELS: readonly Channel[] = [
   { id: 'axolotls', name: 'Axolotls', colour: '#ffc2d8', park: false, make: () => createAxolotlShow() },
   { id: 'parkTour', name: 'The park', colour: '#b8e6c9', park: true, make: (tv) => createParkTourShow(() => tv.parkView) },
+  { id: 'keebKerb', name: 'Keeb-Kerb', colour: '#c9b8f0', park: false, make: () => createKeebKerbShow() },
 ];
 
 /** What `Game` is told when she sits down to watch, and `null` when she gets up. */
