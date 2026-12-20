@@ -71,12 +71,13 @@ import { HORIZON_ITEM_STRIDE, HorizonEye, writeHorizonItem } from './horizon';
  *
  * ## What is left to its owner
  *
- * A mesh with its own render or shadow hooks already decides per draw (the
+ * A mesh with its own shadow hooks already decides per draw what it draws (the
  * crowd culls and packs its children itself, and asks the horizon too), so it
- * is left alone; so is anything skinned, morphing, transparent, drawn as
- * wireframe or with a partial draw range, and any big geometry two drawn
- * meshes share. None of these is ever drawn wrongly by being left: they are
- * simply drawn as three draws them.
+ * is left alone; so is anything skinned. A mesh that cannot be cut into pieces
+ * (transparent without declared items, wireframe, morphing, with a partial draw
+ * range, or sharing its geometry with another drawn mesh) is one item, asked
+ * the horizon here and the frustum by three. None of these is ever drawn wrongly
+ * by being left: they are simply drawn as three draws them.
  *
  * `?itemCull=0` turns it off, for a before-and-after.
  */
@@ -119,8 +120,6 @@ export function declareItems(geometry: BufferGeometry, ranges: readonly (readonl
 
 const protoBeforeShadow = Object3D.prototype.onBeforeShadow;
 const protoAfterShadow = Object3D.prototype.onAfterShadow;
-const protoBeforeRender = Object3D.prototype.onBeforeRender;
-const protoAfterRender = Object3D.prototype.onAfterRender;
 
 /** One plane set as `[nx, ny, nz, d] × 6`. */
 type Planes = Float64Array;
@@ -234,6 +233,9 @@ class InstancedItems {
   private readonly widen: () => void;
   private readonly narrow: () => void;
 
+  /** Whether this record swaps attributes that live on the geometry (so the geometry must be this mesh's alone). */
+  readonly swapsGeometry: boolean;
+
   constructor(mesh: InstancedMesh) {
     this.mesh = mesh;
     this.master = mesh.instanceMatrix;
@@ -251,6 +253,7 @@ class InstancedItems {
       compact.setUsage(DynamicDrawUsage);
       this.custom.push({ name, master: attribute, compact, version: -1 });
     }
+    this.swapsGeometry = this.custom.length > 0;
     this.local = new Float64Array(this.capacity * 4);
     this.world = new Float64Array(this.capacity * 4);
     this.horizon = new Float64Array(this.capacity * HORIZON_ITEM_STRIDE);
@@ -664,15 +667,66 @@ class PieceItems {
   }
 }
 
-const hookFree = (mesh: Mesh): boolean =>
-  mesh.onBeforeShadow === protoBeforeShadow &&
-  mesh.onAfterShadow === protoAfterShadow &&
-  mesh.onBeforeRender === protoBeforeRender &&
-  mesh.onAfterRender === protoAfterRender;
+/**
+ * A mesh with its own shadow hooks already decides per draw what it draws (the
+ * crowd culls and packs its children itself, and asks the horizon too).
+ */
+const ownsItsDraw = (mesh: Mesh): boolean => mesh.onBeforeShadow !== protoBeforeShadow || mesh.onAfterShadow !== protoAfterShadow;
+
+/** A mesh drawn whole: three asks the frustum of it; here, the horizon. */
+class PlainItem {
+  private readonly geometry: BufferGeometry;
+  private readonly worldKey = new Float64Array(16).fill(NaN);
+  private readonly record = new Float64Array(HORIZON_ITEM_STRIDE);
+  private cx = NaN;
+  private cy = NaN;
+  private cz = NaN;
+  private r = NaN;
+
+  constructor(mesh: Mesh) {
+    this.geometry = mesh.geometry;
+  }
+
+  fits(mesh: Mesh): boolean {
+    return mesh.geometry === this.geometry;
+  }
+
+  hiddenFrom(mesh: Mesh, eye: HorizonEye): boolean {
+    const geometry = this.geometry;
+    if (geometry.boundingSphere === null) geometry.computeBoundingSphere();
+    const s = geometry.boundingSphere!;
+    const me = mesh.matrixWorld.elements;
+    if (s.center.x !== this.cx || s.center.y !== this.cy || s.center.z !== this.cz || s.radius !== this.r || !sameMatrix(this.worldKey, me)) {
+      this.cx = s.center.x;
+      this.cy = s.center.y;
+      this.cz = s.center.z;
+      this.r = s.radius;
+      this.worldKey.set(me);
+      const x = me[0]! * s.center.x + me[4]! * s.center.y + me[8]! * s.center.z + me[12]!;
+      const y = me[1]! * s.center.x + me[5]! * s.center.y + me[9]! * s.center.z + me[13]!;
+      const z = me[2]! * s.center.x + me[6]! * s.center.y + me[10]! * s.center.z + me[14]!;
+      writeHorizonItem(this.record, 0, x, y, z, s.radius * maxScaleOf(me));
+    }
+    return eye.hides(this.record, 0);
+  }
+}
+
+/** A mesh left to three entirely (skinned, or sharing buffers it would need swapped). */
+class LeftItem {
+  private readonly geometry: BufferGeometry;
+  constructor(mesh: Mesh) {
+    this.geometry = mesh.geometry;
+  }
+  fits(mesh: Mesh): boolean {
+    return mesh.geometry === this.geometry;
+  }
+}
+
+type MeshRecord = InstancedItems | PieceItems | PlainItem | LeftItem;
 
 /** Whether a plain mesh may be cut into pieces: big, ordinary, opaque, drawn whole. */
-function pieceable(mesh: Mesh, shared: boolean): boolean {
-  if (shared || Array.isArray(mesh.material)) return false;
+function pieceable(mesh: Mesh): boolean {
+  if (Array.isArray(mesh.material)) return false;
   const material = mesh.material;
   const geometry = mesh.geometry;
   if ((material as Material & { wireframe?: boolean }).wireframe) return false;
@@ -694,15 +748,26 @@ const eyeScratch = new Vector3();
 
 /** The culler: {@link apply} before the main pass, {@link restore} after it. */
 export class ItemCull {
-  private readonly instanced = new WeakMap<InstancedMesh, InstancedItems>();
-  private readonly pieced = new WeakMap<Mesh, PieceItems | null>();
+  /** What each drawn mesh is to the culler, made the first frame it is drawn and kept while it {@link MeshRecord.fits}. */
+  private readonly records = new WeakMap<Mesh, MeshRecord>();
+  /**
+   * The first mesh seen drawing each geometry, and the geometries more than
+   * one drawn mesh shares. A record that swaps a geometry's own buffers (a
+   * piece record's index, an instanced record's per-instance attributes) would
+   * make every other mesh drawing it draw the first one's survivors, so a
+   * shared geometry is never swapped.
+   */
+  private readonly firstUser = new WeakMap<BufferGeometry, Mesh>();
+  private readonly shared = new WeakSet<BufferGeometry>();
   private readonly applied: (InstancedItems | PieceItems)[] = [];
-  private readonly hidden: { mesh: Mesh; mask: number }[] = [];
+  private readonly hidden: Mesh[] = [];
+  private readonly hiddenMasks: number[] = [];
   private readonly eye = new HorizonEye();
   private readonly planes: Planes = new Float64Array(24);
   private readonly shadowPlanes: Planes[] = [];
   private readonly meshes: Mesh[] = [];
-  private readonly geometryUses = new Map<BufferGeometry, number>();
+  private readonly meshRecords: MeshRecord[] = [];
+  private readonly lights: Light[] = [];
   private readonly stack: Object3D[] = [];
   private scene: Scene | null = null;
   private sceneAutoUpdate = true;
@@ -725,6 +790,27 @@ export class ItemCull {
     this.enabled = enabled;
   }
 
+  /** The record for a mesh met for the first time, or whose geometry or buffers changed. */
+  private recordFor(mesh: Mesh): MeshRecord {
+    if ((mesh as Mesh & { isSkinnedMesh?: boolean }).isSkinnedMesh) return new LeftItem(mesh);
+    const geometry = mesh.geometry;
+    const first = this.firstUser.get(geometry);
+    if (first === undefined) this.firstUser.set(geometry, mesh);
+    else if (first !== mesh && !this.shared.has(geometry)) {
+      this.shared.add(geometry);
+      // The first user may already swap this geometry's buffers: not any more.
+      const earlier = this.records.get(first);
+      if (earlier instanceof PieceItems) this.records.set(first, new PlainItem(first));
+      else if (earlier instanceof InstancedItems && earlier.swapsGeometry) this.records.set(first, new LeftItem(first));
+    }
+    const shared = this.shared.has(geometry);
+    if ((mesh as InstancedMesh).isInstancedMesh) {
+      const items = new InstancedItems(mesh as InstancedMesh);
+      return shared && items.swapsGeometry ? new LeftItem(mesh) : items;
+    }
+    return !shared && pieceable(mesh) ? new PieceItems(mesh, PIECE_SIZE_M) : new PlainItem(mesh);
+  }
+
   apply(scene: Scene, camera: Camera, renderer: WebGLRenderer): void {
     if (!this.enabled) return;
     const t0 = performance.now();
@@ -744,8 +830,8 @@ export class ItemCull {
     // Walk what three will walk: visible subtrees, objects on the camera's layers.
     const meshes = this.meshes;
     meshes.length = 0;
-    this.geometryUses.clear();
-    const lights: Light[] = [];
+    const lights = this.lights;
+    lights.length = 0;
     const stack = this.stack;
     stack.length = 0;
     stack.push(scene);
@@ -754,14 +840,25 @@ export class ItemCull {
       const object = stack.pop()!;
       if (!object.visible) continue;
       if ((object.layers.mask & mask) !== 0) {
-        const mesh = object as Mesh;
-        if (mesh.isMesh) {
-          meshes.push(mesh);
-          this.geometryUses.set(mesh.geometry, (this.geometryUses.get(mesh.geometry) ?? 0) + 1);
-        } else if ((object as Light).isLight && (object as Light).castShadow) lights.push(object as Light);
+        if ((object as Mesh).isMesh) meshes.push(object as Mesh);
+        else if ((object as Light).isLight && (object as Light).castShadow) lights.push(object as Light);
       }
       const children = object.children;
       for (let i = children.length - 1; i >= 0; i -= 1) stack.push(children[i]!);
+    }
+
+    // Every record settled before any is applied: a newly met mesh may turn
+    // out to share a geometry another record was about to swap.
+    const records = this.meshRecords;
+    records.length = meshes.length;
+    for (let i = 0; i < meshes.length; i += 1) {
+      const mesh = meshes[i]!;
+      let record = this.records.get(mesh);
+      if (record === undefined || !record.fits(mesh as InstancedMesh)) {
+        record = this.recordFor(mesh);
+        this.records.set(mesh, record);
+      }
+      records[i] = record;
     }
 
     // Where the sun's shadow camera looks this frame.
@@ -784,52 +881,33 @@ export class ItemCull {
     const view: View = { planes: this.planes, eye: this.eye, shadows, shadowsOn, vsm: renderer.shadowMap.type === VSMShadowMap, counts };
 
     let instanced = 0, pieced = 0, horizonHidden = 0, itemCount = 0, drawn = 0;
-    for (const mesh of meshes) {
-      if (!hookFree(mesh) || (mesh as Mesh & { isSkinnedMesh?: boolean }).isSkinnedMesh) continue;
-      const asInstanced = mesh as InstancedMesh;
-      if (asInstanced.isInstancedMesh) {
-        let items = this.instanced.get(asInstanced);
-        if (items && !items.fits(asInstanced)) items = undefined;
-        // A geometry with per-instance attributes of its own is swapped too, so it must be this mesh's alone.
-        if (!items) {
-          const hasCustom = Object.values(asInstanced.geometry.attributes).some((a) => (a as { isInstancedBufferAttribute?: boolean }).isInstancedBufferAttribute);
-          if (hasCustom && (this.geometryUses.get(asInstanced.geometry) ?? 0) > 1) continue;
-          items = new InstancedItems(asInstanced);
-          this.instanced.set(asInstanced, items);
-        }
-        items.apply(view);
-        this.applied.push(items);
+    for (let i = 0; i < meshes.length; i += 1) {
+      const mesh = meshes[i]!;
+      // Read again here, not in the first loop: a record made later in that
+      // loop may have left an earlier one whole.
+      const record = this.records.get(mesh)!;
+      if (record instanceof LeftItem || ownsItsDraw(mesh)) continue;
+      if (record instanceof InstancedItems) {
+        record.apply(view);
+        this.applied.push(record);
         instanced += 1;
-        itemCount += items.items;
-        drawn += items.mainCount;
+        itemCount += record.items;
+        drawn += record.mainCount;
         continue;
       }
-      let pieces = this.pieced.get(mesh);
-      if (pieces && !pieces.fits(mesh)) pieces = undefined;
-      if (pieces === undefined) {
-        pieces = pieceable(mesh, (this.geometryUses.get(mesh.geometry) ?? 0) > 1) ? new PieceItems(mesh, PIECE_SIZE_M) : null;
-        this.pieced.set(mesh, pieces);
-      }
-      if (pieces && (this.geometryUses.get(mesh.geometry) ?? 0) === 1) {
-        pieces.apply(view);
-        this.applied.push(pieces);
+      if (record instanceof PieceItems) {
+        record.apply(view);
+        this.applied.push(record);
         pieced += 1;
-        itemCount += pieces.items;
-        drawn += pieces.mainItems;
+        itemCount += record.items;
+        drawn += record.mainItems;
         continue;
       }
-      // A mesh on its own: three asks the frustum; the horizon is asked here.
       itemCount += 1;
       if (!this.eye.active) continue;
-      const geometry = mesh.geometry;
-      if (geometry.boundingSphere === null) geometry.computeBoundingSphere();
-      const s = geometry.boundingSphere!;
-      const me = mesh.matrixWorld.elements;
-      const x = me[0]! * s.center.x + me[4]! * s.center.y + me[8]! * s.center.z + me[12]!;
-      const y = me[1]! * s.center.x + me[5]! * s.center.y + me[9]! * s.center.z + me[13]!;
-      const z = me[2]! * s.center.x + me[6]! * s.center.y + me[10]! * s.center.z + me[14]!;
-      if (this.eye.hidesSphere(x, y, z, s.radius * maxScaleOf(me))) {
-        this.hidden.push({ mesh, mask: mesh.layers.mask });
+      if (record.hiddenFrom(mesh, this.eye)) {
+        this.hidden.push(mesh);
+        this.hiddenMasks.push(mesh.layers.mask);
         // Off every layer: not drawn, nor into the shadow; its children still are.
         mesh.layers.mask = 0;
         horizonHidden += 1;
@@ -877,8 +955,9 @@ export class ItemCull {
     this.applying = false;
     for (const items of this.applied) items.restore();
     this.applied.length = 0;
-    for (const { mesh, mask } of this.hidden) mesh.layers.mask = mask;
+    for (let i = 0; i < this.hidden.length; i += 1) this.hidden[i]!.layers.mask = this.hiddenMasks[i]!;
     this.hidden.length = 0;
+    this.hiddenMasks.length = 0;
     if (this.scene) this.scene.matrixWorldAutoUpdate = this.sceneAutoUpdate;
     this.scene = null;
   }
