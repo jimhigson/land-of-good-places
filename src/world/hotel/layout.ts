@@ -2088,15 +2088,13 @@ export const SUITE_WALL_HEIGHT = 3.0;
  */
 export const SUITE_WARDROBE = {
   /**
-   * **How much bigger than its first design it stands, across and deep**
-   * (Jim, 20 Dec 2026). Every size below is the one it stands at; the model
-   * (`dressing.ts`'s `walkInWardrobe`) draws the first design and is scaled
-   * by this across and deep, and up from {@link firstHeight} to
-   * {@link height}, so its clothes, mirror and knobs grow with it.
+   * **How much bigger than its first design it stands** (Jim, 20 Dec 2026).
+   * Every size below is the one it stands at; the model (`dressing.ts`'s
+   * `walkInWardrobe`) draws the first design and is scaled by this, so its
+   * clothes, mirror and knobs grow with it. Only its height is not twice
+   * the first design's — see {@link height}.
    */
   scale: 2,
-  /** How tall its first design was drawn: the suite's partitions', as it was built at theirs. */
-  firstHeight: SUITE_PARTITION_HEIGHT,
   /**
    * The middle of it, across: a walkway east of the bedside table (1.92 m to
    * its west side), and the east of the bedroom open floor to the partition.
