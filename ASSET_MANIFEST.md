@@ -190,7 +190,7 @@ question asked is whether the bytes still match.
 | `railwayTrack.glb` | `node … scripts/build-railway-track.mts` (Sculta) | 11 KB (packed 5.6 KB) | the park railway's track pieces (#51): rail head and foot, a length of the stone bed, a sleeper, a stone — 5 nodes, 116 triangles |
 | `railRaceStation.glb` | `pnpm run blend:rail-race-station` | 143 KB | the Rail Race station: five back-and-forth flights up a tower, a bridge over the boundary wall, the platform at the park's edge; a node per flight, landing and level of railings, so each can fade and be solid on its own; each flight one solid, treads on top and a smooth soffit under — 22 nodes, 2 844 triangles |
 | `spookyHouse.glb` | `pnpm run blend:spooky-house` | 175 KB | the Spooky House's outside, a purple haunted house after its map icon — 12 nodes, 5 024 triangles |
-| `pets.glb` | `pnpm run blend:pets` | @@BYTES@@ | the pets (#56): the bunny's, kitten's and mouse's shared plush body and head, and each one's ears and tail — 11 nodes, @@TRIS@@ triangles |
+| `pets.glb` | `pnpm run blend:pets` | 77 KB | the pets (#56): the bunny's, kitten's and mouse's shared plush body and head, and each one's ears and tail — 12 nodes, 5 182 triangles, quantized |
 
 **Two shapes of kit, and the difference matters.** Some are *models* a placer
 puts down whole (the castle's furniture, the hotel's fittings); some are **kits
@@ -1415,7 +1415,12 @@ none, as the primitive ears did.
 **The pipeline:**
 
 - `art/blend/pets_build.py` builds `art/blend/pets.blend`.
-- `pets_export.py` writes `src/art/assets/pets.glb`.
+- `pets_export.py` writes `src/art/assets/pets.glb`, then **quantizes** it
+  (`art/blend/glb_quantize.py`, `KHR_mesh_quantization`: 16-bit positions by a
+  uniform node scale, byte normals). The pets ship in the boot set, which had
+  about 120 KB of headroom: as floats the module was 178 KB and took the set
+  over its 5 MiB budget; quantized it is 102 KB. `expandQuantizedPart`
+  (`glb.ts`) turns it back into plain floats once, at load.
 - `scripts/pack-pets-asset.mts` packs `petsGlb.ts`.
 - `pnpm run blend:pets` runs all three.
 - Every number lives in `art/blend/pets_constants.py`. The face canvas's guard

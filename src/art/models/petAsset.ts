@@ -1,7 +1,7 @@
 import { BufferGeometry, Mesh, type Material } from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PETS_GLB_BASE64 } from '../assets/petsGlb';
-import { base64ToArrayBuffer, readGlbParts, type GlbPart } from '../style/glb';
+import { base64ToArrayBuffer, expandQuantizedPart, readGlbParts, type GlbPart } from '../style/glb';
 import { markShared } from '../style/materials';
 
 /**
@@ -15,7 +15,8 @@ import { markShared } from '../style/materials';
  * of them should learn to wait for a pet.
  *
  * The file carries **shape only**: one node per distinctly-coloured part,
- * no material, no colour. `pets.ts` paints them. Every geometry is shared by
+ * no material, no colour, quantized because it ships in the boot set
+ * (`glb_quantize.py`; expanded back to floats here, once). `pets.ts` paints them. Every geometry is shared by
  * every pet of its kind and marked so (`markShared`), so `disposeTree` on a
  * pet leaves it alone; the outline hulls `addOutline` makes are each pet's own.
  *
@@ -24,7 +25,9 @@ import { markShared } from '../style/materials';
  * creature's `head` group at the origin and takes the group's position from
  * {@link petPart}`(…).position` — the pivot is read off the file, never typed.
  */
-const parts: Map<string, GlbPart> = readGlbParts(base64ToArrayBuffer(PETS_GLB_BASE64));
+const parts: Map<string, GlbPart> = new Map(
+  [...readGlbParts(base64ToArrayBuffer(PETS_GLB_BASE64))].map(([name, part]) => [name, expandQuantizedPart(part)]),
+);
 
 for (const part of parts.values()) markShared(part.geometry);
 

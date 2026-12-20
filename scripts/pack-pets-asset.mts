@@ -23,11 +23,13 @@ packGlbAsset({
   constantName: 'PETS_GLB_BASE64',
   label: 'pack:pets',
   /**
-   * 220 KB. The pets load with the game (the creator's pet tab, her parade),
-   * so this is boot-chunk weight: `pets_build.py` holds the kit to a triangle
-   * budget, and this catches a slip past it — a finer metaball, a second head.
+   * 112 KB as a module. The pets load with the game (the creator's pet tab,
+   * her parade), so this is boot-set weight, and `check:boot-chunk` had about
+   * 120 KB of headroom when they arrived: the file is quantized
+   * (`glb_quantize.py`) and `pets_build.py` holds a triangle budget, and this
+   * catches a slip past both — a finer metaball, a second head, floats again.
    */
-  budgetBytes: 220 * 1024,
+  budgetBytes: 112 * 1024,
   docLines: [
     "**The pets' authored meshes: the critters' body and head, every kind's ears and tail.** Do not edit — generated.",
     '',

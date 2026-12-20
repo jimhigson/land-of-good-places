@@ -41,7 +41,7 @@ FACE_FILL_INSET = ts_const("src/art/style/faces.ts", "FACE_FILL_INSET")
 # boundary snaps to a smooth curve; coarse enough for the boot chunk.
 CRITTER_BODY_RESOLUTION = 0.0085
 # …then collapsed to about this many triangles (the boot chunk carries it).
-CRITTER_BODY_TRIANGLES = 2200
+CRITTER_BODY_TRIANGLES = 1800
 
 # Each lobe of the body: (name, centre, semi-axes, yaw, stiffness). Centre and
 # semi-axes are the **surface** the lobe would have on its own; the build turns
@@ -143,7 +143,7 @@ BUNNY_EAR = {
     "inner": (0.62, 0.10, 0.86),
     "droop": 0.55,
     "droop_from": 0.62,
-    "segments": (8, 12),  # across, along
+    "segments": (6, 12),  # across, along
 }
 MOUSE_EAR = {
     "length": 0.18,
@@ -159,7 +159,7 @@ MOUSE_EAR = {
     "inner": (0.70, 0.12, 0.84),
     "droop": 0.0,
     "droop_from": 1.0,
-    "segments": (10, 16),
+    "segments": (8, 12),
 }
 
 # =============================================================================
@@ -192,5 +192,5 @@ MOUSE_TAIL_PATH = [
     (0.166, 0.082, -0.164),
 ]
 MOUSE_TAIL_RADIUS = (0.017, 0.008)
-TAIL_SIDES = 10
-TAIL_STEPS = 18
+TAIL_SIDES = 8
+TAIL_STEPS = 14

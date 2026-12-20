@@ -4,7 +4,8 @@
         --python art/blend/pets_export.py
 
 ``pets_build.py`` writes ``art/blend/pets.blend``; this reads it back and writes
-``src/art/assets/pets.glb``, which ``pnpm run pack:pets`` turns into the module
+``src/art/assets/pets.glb`` — quantized (``glb_quantize.py``), because the pets
+ship in the boot set — which ``pnpm run pack:pets`` turns into the module
 the game imports. ``pnpm run blend:pets`` runs all three. Same split as the
 castle's and the reptile kits': the build is slow and assertive, the export
 fast and dumb.
@@ -27,6 +28,7 @@ sys.path.insert(0, HERE)
 # The build owns the node list; this asks rather than keeping a second copy.
 from pets_build import BLEND, EXPECTED, HEAD_NODES, PAINTED  # noqa: E402
 from blendkit import REPO  # noqa: E402
+from glb_quantize import quantize_glb  # noqa: E402
 
 GLB = os.path.join(REPO, "src", "art", "assets", "pets.glb")
 
@@ -71,7 +73,11 @@ def main() -> None:
             obj.data.uv_layers.remove(obj.data.uv_layers[0])
         assert bool(obj.data.uv_layers) == (obj.name in PAINTED), f"{obj.name}: UVs and PAINTED disagree"
     export()
-    print(f"  {len(meshes)} nodes exported ({len(PAINTED)} painted, {len(HEAD_NODES)} on the head pivot)")
+    # The pets ship in the boot set: 16-bit positions and byte normals.
+    sizes = quantize_glb(GLB)
+    print(f"  {len(meshes)} nodes exported ({len(PAINTED)} painted, {len(HEAD_NODES)} on the head pivot), quantized:")
+    for name, size in sorted(sizes.items(), key=lambda item: -item[1]):
+        print(f"    {name:22s} {size:7d} bytes")
     print("  wrote", GLB, f"({os.path.getsize(GLB)} bytes)\n")
 
 
