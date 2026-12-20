@@ -387,6 +387,36 @@ const ROOF_DOOR_HALF_WIDTH = 2.5;
  */
 const POINT_SPACING = 0.9;
 
+/**
+ * The most the curve threaded through the chute's points may overshoot its
+ * lip-to-drop knee upwards, metres: a quarter of the millimetre the built
+ * chute is allowed to rise (`SLIDE_MAY_RISE`, `test/procgen/invariants.ts`).
+ */
+const KNEE_OVERSHOOT = 0.00025;
+
+/**
+ * **Metres between this chute's points**: {@link POINT_SPACING}, or finer where
+ * its drop is big for its length — the one owner of the spacing, which the
+ * stub ({@link stubPoints}) and the run ({@link chutePoints}) both take, since
+ * a change of spacing at their join makes the curve sag across the lip.
+ *
+ * A Catmull-Rom through a level lip that turns into a smoothstep overshoots
+ * the knee upwards: the last level point's tangent is set by the first point
+ * down, so the span before it bulges by about 2/27 of that point's fall, and
+ * the fall one spacing `h` into a smoothstep of drop `Δ` over a descent `L` is
+ * about `3Δh²/L²` — an overshoot of `(2/9)Δh²/L²`. A fixed spacing therefore
+ * holds only for the drops it was tuned on: 0.9 m held under the millimetre
+ * while the lip sat a flat world height (#645); held at its true radius over
+ * the battlements of the bigger park it is ~4 m higher, and seed 1 restart 0
+ * rose 1.1 mm at the knee (drop 15.02 m over a 50.4 m descent; the bound says
+ * 1.06). Solved for `h` against {@link KNEE_OVERSHOOT}, the spacing follows
+ * the drop instead of being tuned to one.
+ */
+function pointSpacingFor(routeLength: number, drop: number): number {
+  const descent = (1 - LIP_FRACTION) * routeLength;
+  return Math.min(POINT_SPACING, descent * Math.sqrt((9 * KNEE_OVERSHOOT) / (2 * Math.max(drop, 1e-6))));
+}
+
 /** The castle's south wall, read live: the castle moves when the layout is re-decided. */
 function southWallZ(): number {
   return BUILDING_CENTRE_Z + BUILDING_HALF_Z;
@@ -1142,10 +1172,11 @@ function chutePoints(route: SolvedRailRoute): Vector3[] {
   const startX = flat.x;
   const startZ = flat.z;
   route.tangentAt(0, flat);
-  points.push(...stubPoints(startX, startZ, flat.x, flat.z));
-
-  const steps = Math.max(8, Math.round(route.length / POINT_SPACING));
   const startRadius = startRadiusFor(startX, startZ, flat.x, flat.z);
+  const spacing = pointSpacingFor(route.length, startRadius - endRadius());
+  points.push(...stubPoints(startX, startZ, flat.x, flat.z, spacing));
+
+  const steps = Math.max(8, Math.round(route.length / spacing));
   for (let i = 0; i <= steps; i += 1) {
     const u = i / steps;
     route.pointAt(u * route.length, flat);
@@ -1163,14 +1194,20 @@ function chutePoints(route: SolvedRailRoute): Vector3[] {
  * {@link doorStubIsClear} prunes door offers with it, so the line that is judged
  * before search and the line that is built after it cannot differ.
  */
-function stubPoints(startX: number, startZ: number, headingX: number, headingZ: number): Vector3[] {
+function stubPoints(
+  startX: number,
+  startZ: number,
+  headingX: number,
+  headingZ: number,
+  spacing = POINT_SPACING,
+): Vector3[] {
   const points: Vector3[] = [];
   // Extend backwards far enough along the route's own heading to land
   // DOOR_INSET past the wall, however steeply it leaves. Still collinear with
   // the start tangent, so the chute cannot kink at the join.
   const stub = doorStubLength(headingZ);
-  // Subdivided at the same {@link POINT_SPACING} as the rest of the chute, not
-  // emitted as one long jump back to the wall.
+  // Subdivided at the same spacing as the rest of the chute ({@link
+  // pointSpacingFor}), not emitted as one long jump back to the wall.
   //
   // The curve through these points is a Catmull-Rom, and its tangent at a point
   // is set by that point's neighbours. A single stub leaves the second point
@@ -1180,7 +1217,7 @@ function stubPoints(startX: number, startZ: number, headingX: number, headingZ: 
   // constant. Uniform spacing removes the asymmetry, so the lip comes out as
   // flat as `heightAt` says it is instead of needing an allowance for not
   // being. Measured: it is what took seed 18 back under `SLIDE_MAY_RISE`.
-  const stubSteps = Math.max(1, Math.round(stub / POINT_SPACING));
+  const stubSteps = Math.max(1, Math.round(stub / spacing));
   // Level in the rider's frame, like the lip it leads into: the start's own
   // distance from the planet's centre, not the start's world `y`.
   const startRadius = startRadiusFor(startX, startZ, headingX, headingZ);
