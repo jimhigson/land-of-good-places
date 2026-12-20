@@ -1392,6 +1392,36 @@ export class Game {
       if (this.cameraOverride !== null) this.sweepView(null, 'from', RIDE_SWEEP_SECONDS);
       else this.player.group.visible = true;
     };
+    // The park tour on that telly is the real park, drawn live: the sky, then
+    // the world, through the show's camera — culled for it, then put back for
+    // the game's own view, which is drawn straight after.
+    this.world.hotel.tvParkView = {
+      available: () => this.world.parkDrawn,
+      draw: (renderer, camera, target) => {
+        const scene = this.engine.scene;
+        cullCrowdsFor(scene, camera);
+        chooseBridgeLevels(scene, camera);
+        this.sky.setView(skyViewFor(camera, this.camera.forward));
+        renderer.setRenderTarget(target);
+        renderer.clear(true, true, true);
+        this.sky.render(renderer);
+        renderer.clearDepth();
+        renderer.render(scene, camera);
+        const own = this.cameraOverride ?? this.camera.camera;
+        cullCrowdsFor(scene, own);
+        chooseBridgeLevels(scene, own);
+        this.sky.setView(skyViewFor(this.cameraOverride, this.camera.forward));
+      },
+      warm: (renderer, camera, target) => {
+        const previous = renderer.getRenderTarget();
+        renderer.setRenderTarget(target);
+        try {
+          return renderer.compileAsync(this.engine.scene, camera).then(() => undefined);
+        } finally {
+          renderer.setRenderTarget(previous);
+        }
+      },
+    };
     this.world.ferrisWheel.touch = isTouchDevice();
     this.world.ferrisWheel.onRideChange = (riding, cut) => {
       const wheel = this.world.ferrisWheel;

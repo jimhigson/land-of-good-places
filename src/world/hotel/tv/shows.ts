@@ -1,4 +1,4 @@
-import type { WebGLRenderer, WebGLRenderTarget } from 'three';
+import type { PerspectiveCamera, WebGLRenderer, WebGLRenderTarget } from 'three';
 
 /**
  * **What is on the suite's telly** (Jim, 20 Dec 2026): *"a documentary about
@@ -29,5 +29,29 @@ export interface TvShow {
   warm(renderer: WebGLRenderer, target: WebGLRenderTarget): Promise<void>;
   /** Back to the opening shot. */
   rewind(): void;
+  /**
+   * Seconds into the film to take the remote's picture of it, when its very
+   * first frame will not do (the park tour's opens out of a dip to plum).
+   * Omitted: whatever is on the screen when the picture is taken.
+   */
+  readonly posterAt?: number;
   dispose(): void;
+}
+
+/**
+ * **The real park, drawn on the telly** — handed in by `Game`, which alone has
+ * the park's sky and the camera-dependent culling (the crowd, the bridges).
+ * The park tour (`parkTourShow.ts`) draws through it.
+ *
+ * The park is only in the scene graph while it is wanted (`DrawnSpaces`), so
+ * `SuiteTv` says when it is ({@link SuiteTv.showsPark}) and `World` keeps the
+ * garden attached for those frames.
+ */
+export interface ParkView {
+  /** True while the park is in the scene graph, so there is something to draw or warm. */
+  available(): boolean;
+  /** The sky, then the world, through `camera` into `target`. Leaves the game's own view exactly as it found it. */
+  draw(renderer: WebGLRenderer, camera: PerspectiveCamera, target: WebGLRenderTarget): void;
+  /** Compiles what {@link draw} will draw, off the frame. */
+  warm(renderer: WebGLRenderer, camera: PerspectiveCamera, target: WebGLRenderTarget): Promise<void>;
 }

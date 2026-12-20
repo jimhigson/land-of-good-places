@@ -199,6 +199,7 @@ import type { SpaceManager } from '../SpaceManager';
 import { AUTO_DOOR_REACH, AUTO_DOOR_SIDE, easeDoor } from './Hotel';
 import { loadHotelInsideKit } from '../../art/models/hotelInsideKit';
 import { SuiteTv, type TvWatch } from './tv/SuiteTv';
+import type { ParkView } from './tv/shows';
 
 /** What a bedside table's solids say they are (`Physics.infoOf`), so a measure reports the kind by name. */
 export const BEDSIDE_KIND = 'hotel bedside table';
@@ -1469,6 +1470,16 @@ export class HotelInterior {
   /** True while she is sat watching the telly. */
   get watchingTv(): boolean {
     return this.suiteTv?.watching ?? false;
+  }
+
+  /** True while the telly wants the park in the scene — `SuiteTv.showsPark`. */
+  get showsParkOnTv(): boolean {
+    return this.suiteTv?.showsPark ?? false;
+  }
+
+  /** Set by `Game`: the real park, for the park tour — `SuiteTv.parkView`. */
+  set tvParkView(view: ParkView | null) {
+    if (this.suiteTv) this.suiteTv.parkView = view;
   }
 
   /** Up off the telly sofa — the remote's ×, or a tap anywhere. A no-op when she is not sat. */

@@ -20,7 +20,8 @@ import { rug, sofa, sofaPlan, SOFA_SEAT_TOP } from '../dressing';
 import type { HotelProps } from '../place';
 import { SUITE, SUITE_PARTITION_HALF } from '../layout';
 import { createAxolotlShow } from './axolotlShow';
-import type { TvShow, TvShowId } from './shows';
+import { createParkTourShow } from './parkTourShow';
+import type { ParkView, TvShow, TvShowId } from './shows';
 import { createBigTv, OFF_SCREEN, TV_HALF_X, TV_HALF_Z, TV_SCREEN_HEIGHT, TV_SCREEN_WIDTH, TV_SCREEN_Y, TV_SCREEN_Z, TV_TOP } from './tvSet';
 
 /**
@@ -114,9 +115,20 @@ const VIEW_AT = new Vector3(SUITE_TV_X + 0.3, TV_SCREEN_Y, SUITE_TV_Z + TV_SCREE
 /** The screen is framed with this much room round it, across and up-and-down. */
 const VIEW_ROOM = { across: 1.55, upDown: 1.6 } as const;
 
+/** One show on the remote: what it is, its button's colour until its picture is ready, and how it is made. */
+interface Channel {
+  readonly id: TvShowId;
+  readonly name: string;
+  readonly colour: string;
+  /** Drawn from the real park, which must be in the scene to warm or draw it. */
+  readonly park: boolean;
+  make(tv: SuiteTv): TvShow;
+}
+
 /** The shows on the remote, in its order. */
-const CHANNELS: readonly { readonly id: TvShowId; readonly name: string; readonly colour: string; readonly make: () => TvShow }[] = [
-  { id: 'axolotls', name: 'Axolotls', colour: '#ffc2d8', make: createAxolotlShow },
+const CHANNELS: readonly Channel[] = [
+  { id: 'axolotls', name: 'Axolotls', colour: '#ffc2d8', park: false, make: () => createAxolotlShow() },
+  { id: 'parkTour', name: 'The park', colour: '#b8e6c9', park: true, make: (tv) => createParkTourShow(() => tv.parkView) },
 ];
 
 /** What `Game` is told when she sits down to watch, and `null` when she gets up. */
@@ -133,6 +145,8 @@ export class SuiteTv {
   readonly camera = new PerspectiveCamera(30, 16 / 9, 0.1, 200);
   /** Set by the hotel from `Game`'s seam. */
   onWatch: ((watch: TvWatch | null) => void) | null = null;
+  /** The real park, for the park tour — `Game`'s, through the hotel. */
+  parkView: ParkView | null = null;
 
   private readonly screenMaterial: ShaderMaterial;
   private readonly setOn: (on: boolean) => void;
@@ -211,6 +225,17 @@ export class SuiteTv {
   /** True while she is sat watching. */
   get watching(): boolean {
     return this.seated;
+  }
+
+  /**
+   * True while the telly wants the park in the scene: the park tour is on, or
+   * its button's picture is still to be drawn. `World` keeps the garden
+   * attached while this says so (`DrawnSpaces`) — at any other time she is in
+   * the hotel and the park is out of the graph.
+   */
+  get showsPark(): boolean {
+    if (!this.seated || !this.parkView) return false;
+    return this.channelOf(this.channel).park || CHANNELS.some((channel) => channel.park && !this.posters.has(channel.id));
   }
 
   /** The sofa's tap target, in the suite: "Watch TV". Nothing while she is already watching — the remote is the way. */
@@ -342,16 +367,20 @@ export class SuiteTv {
   render(renderer: WebGLRenderer): void {
     if (!this.seated) return;
     this.target ??= screenTarget(PICTURE_WIDTH, PICTURE_HEIGHT, true);
-    for (const channel of CHANNELS) this.warmUp(renderer, channel.id);
+    const parkHere = this.parkView?.available() ?? false;
+    for (const channel of CHANNELS) if (parkHere || !channel.park) this.warmUp(renderer, channel.id);
     const previous = renderer.getRenderTarget();
     const clear = renderer.getClearColor(new Color());
     const clearAlpha = renderer.getClearAlpha();
     try {
       // One remote picture a frame until they are all made, each from its
       // show's own opening moment.
-      const missing = CHANNELS.find((channel) => !this.posters.has(channel.id) && this.warmShows.has(channel.id));
+      const missing = CHANNELS.find(
+        (channel) => !this.posters.has(channel.id) && this.warmShows.has(channel.id) && (parkHere || !channel.park),
+      );
       if (missing) this.posters.set(missing.id, this.poster(renderer, missing.id));
       if (!this.warmShows.has(this.channel) || this.sincePicture < 1 / PICTURE_FPS) return;
+      if (this.channelOf(this.channel).park && !parkHere) return;
       this.sincePicture = 0;
       this.show(this.channel).draw(renderer, this.target);
       this.screenMaterial.uniforms.picture!.value = this.target.texture;
@@ -368,12 +397,16 @@ export class SuiteTv {
     this.screenMaterial.dispose();
   }
 
+  private channelOf(id: TvShowId): Channel {
+    const channel = CHANNELS.find((candidate) => candidate.id === id) ?? CHANNELS[0];
+    if (!channel) throw new Error('SuiteTv: no channels');
+    return channel;
+  }
+
   private show(id: TvShowId): TvShow {
     let show = this.shows.get(id);
     if (!show) {
-      const channel = CHANNELS.find((candidate) => candidate.id === id) ?? CHANNELS[0];
-      if (!channel) throw new Error('SuiteTv: no channels');
-      show = channel.make();
+      show = this.channelOf(id).make(this);
       this.shows.set(id, show);
     }
     return show;
@@ -399,7 +432,12 @@ export class SuiteTv {
   private poster(renderer: WebGLRenderer, id: TvShowId): string {
     const target = (this.posterTarget ??= screenTarget(POSTER_WIDTH, POSTER_HEIGHT, false));
     const show = this.show(id);
+    if (show.posterAt !== undefined) {
+      show.rewind();
+      show.advance(show.posterAt);
+    }
     show.draw(renderer, target);
+    if (show.posterAt !== undefined) show.rewind();
     const pixels = new Uint8Array(POSTER_WIDTH * POSTER_HEIGHT * 4);
     renderer.readRenderTargetPixels(target, 0, 0, POSTER_WIDTH, POSTER_HEIGHT, pixels);
     const canvas = document.createElement('canvas');

@@ -32,6 +32,7 @@ import type { LazyPart } from '../LazyPart';
 import type { WayOut } from '../wayOut';
 import type { HotelDeps, HotelInterior, PetParadeLink } from './interior';
 import type { TvWatch } from './tv/SuiteTv';
+import type { ParkView } from './tv/shows';
 
 export type { HotelDeps, PetBedSpot, PetParadeLink } from './interior';
 
@@ -149,6 +150,8 @@ export class Hotel implements GameSystem {
   private wardrobeSeam: (() => void) | null = null;
   /** {@link onTvWatch}, held for an interior not built yet. */
   private tvSeam: ((watch: TvWatch | null) => void) | null = null;
+  /** {@link tvParkView}, held for an interior not built yet. */
+  private tvPark: ParkView | null = null;
   private screenSize: { readonly width: number; readonly height: number } | null = null;
   /**
    * Set by `World` once its crowd exists: hands it the guests of an interior
@@ -322,6 +325,7 @@ export class Hotel implements GameSystem {
     interior.onCinematic = this.cinematicSeam;
     interior.onWardrobe = this.wardrobeSeam;
     interior.onTvWatch = this.tvSeam;
+    interior.tvParkView = this.tvPark;
     if (this.screenSize) interior.resizeCinematic(this.screenSize.width, this.screenSize.height);
     if (late) late(interior.residents);
   }
@@ -521,6 +525,17 @@ export class Hotel implements GameSystem {
   /** True while she is sat watching the suite's telly. */
   get watchingTv(): boolean {
     return this.interior?.watchingTv ?? false;
+  }
+
+  /** True while the telly wants the park in the scene (the park tour) — `World.update` keeps it there. */
+  get showsParkOnTv(): boolean {
+    return this.interior?.showsParkOnTv ?? false;
+  }
+
+  /** Set by `Game`: the real park, drawn through a camera, for the park tour. */
+  set tvParkView(view: ParkView | null) {
+    this.tvPark = view;
+    if (this.interior) this.interior.tvParkView = view;
   }
 
   /** Up off the telly sofa: the remote's ×, a tap anywhere. A no-op when she is not sat. */
