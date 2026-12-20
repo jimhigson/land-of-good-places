@@ -1,4 +1,4 @@
-import { Color, Group, Mesh, TorusGeometry, Vector3, type Material } from 'three';
+import { Color, Group, Mesh, TorusGeometry, Vector3, type Material, type Object3D } from 'three';
 import { ART } from '../style/artPalette';
 import { addOutline, decal, solid, toonMaterial } from '../style/materials';
 import {
@@ -23,6 +23,7 @@ import { buildHair, type HairPart, type HairStyle } from './hair';
 import { buildBackpacks, type BackpackKind, type BackpackPart } from './backpacks';
 import { buildShoes, type ShoeKind, type ShoePart } from './shoes';
 import { kidAssetMesh } from './kidAsset';
+import { createWheelchair, poseInWheelchair, wheelchairBackrestRearZ, type WheelchairHandle } from './wheelchair';
 
 /**
  * The player kid — Eleri by default.
@@ -344,6 +345,10 @@ export const KID_FACE = {
   eyeGap: 0.44,
   eyeW: 0.122,
   eyeH: 0.158,
+  // Her smile. Here rather than beside the face's other paint options because
+  // the face-paint designs are drawn round it (`scripts/build-face-paints.mts`).
+  mouthW: 0.075,
+  mouthDrop: 0.215,
 } as const;
 
 /**
@@ -613,6 +618,36 @@ export interface KidOptions {
    * passes this — it is for the harness.
    */
   geometry?: 'authored' | 'procedural';
+  /**
+   * **She uses a wheelchair** (Jim, 19 Dec 2026). Builds one under her `root`
+   * and sits her in it, her bag hung on its back — see {@link KidHandle.wheelchair}
+   * and `art/models/wheelchair.ts`. Off by default.
+   */
+  wheelchair?: boolean;
+}
+
+/**
+ * **Her wheelchair, and whether she is sat in it.** `KidHandle.wheelchair`, on
+ * a kid built with `KidOptions.wheelchair`.
+ */
+export interface KidWheelchair {
+  readonly chair: WheelchairHandle;
+  /**
+   * True while she is sat in it: the chair drawn, and her bag — with
+   * everything that hangs off it (the peeking pets' mouth, the keyring, a jet
+   * pack) — on the chair's back. False while she is somewhere else (a ride's
+   * seat, a bench, up a tree): the chair folded away and the bag back on her
+   * back, where the pets who ride with her can climb into it.
+   */
+  readonly out: boolean;
+  setOut(out: boolean): void;
+  /**
+   * How far behind her the bag of `kind` hangs while she is sat in the chair:
+   * the chair's `bagMount` z that puts that bag's front against the backrest.
+   * Asked by the crowd, whose children each wear their own bag on one
+   * shared prototype (`entities/npc/kidCrowd.ts`).
+   */
+  bagOffset(kind: BackpackKind): number;
 }
 
 export interface KidHandle extends CreatureHandle {
@@ -782,6 +817,8 @@ export interface KidHandle extends CreatureHandle {
    * reach.
    */
   resetHair(): void;
+  /** Her wheelchair, if she was built with one (`KidOptions.wheelchair`); `null` otherwise. */
+  readonly wheelchair: KidWheelchair | null;
 }
 
 export function createKid(options: KidOptions = {}): KidHandle {
@@ -1010,6 +1047,16 @@ export function createKid(options: KidOptions = {}): KidHandle {
   // hand back rather than `undefined`, with nothing to hang off.
   const keychainAnchor = backpackRig?.keyringAnchor ?? new Group();
 
+  // --- wheelchair ------------------------------------------------------------
+  // Off `root`, not `body`: the chair stays still while she breathes and leans
+  // into a push. Her bag — and everything hung off it — moves onto the chair's
+  // back while she is sat in it (`setOut`), and back onto hers while she is not.
+  const wheelchair = options.wheelchair ? seatInWheelchair(root, body, backpackRig, [
+    backpackAnchor,
+    keychainAnchor,
+    jetpackAnchor,
+  ]) : null;
+
   // --- head --------------------------------------------------------------------
   // Everything below is authored at `× HEAD`. The pivot came *down* from 1.34 to
   // 1.36 rather than up by half the extra radius, because the head is meant to
@@ -1100,8 +1147,6 @@ export function createKid(options: KidOptions = {}): KidHandle {
     size: 512,
     iris: eyeColour,
     mouth: 'smile',
-    mouthW: 0.075,
-    mouthDrop: 0.215,
     blush: ART.blush,
     blushStyle: 'soft',
     blushR: 0.1,
@@ -1137,6 +1182,16 @@ export function createKid(options: KidOptions = {}): KidHandle {
   // Hang the tail straight down before measuring, so the segments are in a
   // real rest pose rather than piled at the model's origin.
   hairRig.ponytail?.reset();
+
+  // Sat in her chair from the start, hands resting on the rims, so anything
+  // that draws her still (the creator's preview, a picture) draws her sitting.
+  // Whoever animates her writes the same pose every frame (`Player`, the crowd).
+  if (wheelchair) {
+    poseInWheelchair(
+      { body, head, leftArm: limbs.leftArm, rightArm: limbs.rightArm, leftLeg: limbs.leftLeg, rightLeg: limbs.rightLeg },
+      { phase: 0, gait: 0, breathe: 0, headHeight: KID_HEAD_HEIGHT },
+    );
+  }
 
   let measuredHeight = visibleTop(root);
 
@@ -1179,7 +1234,11 @@ export function createKid(options: KidOptions = {}): KidHandle {
     // metre below the top of her hair, so none of them can be what makes the
     // character taller. A `visibleTop` walk per switch would be a whole model's
     // worth of vertices for a number that cannot have changed.
-    setBackpackKind: (kind: BackpackKind) => backpackRig?.setKind(kind),
+    setBackpackKind: (kind: BackpackKind) => {
+      backpackRig?.setKind(kind);
+      // A different bag is a different depth: hang it against the backrest again.
+      wheelchair?.refit();
+    },
     // No re-measure either, and for the same reason: a bag hidden under a jet
     // pack is a metre below the top of her hair, so neither it nor the rocket
     // that replaced it can be what makes the character taller.
@@ -1217,7 +1276,58 @@ export function createKid(options: KidOptions = {}): KidHandle {
       outfitArmsMat.color.setHex(armsColour);
     },
     setShoeColour: (colour: number) => shoeMat.color.setHex(colour),
+    wheelchair,
   };
+}
+
+/**
+ * Builds her chair under `root` and sits her in it. `carried` is what hangs off
+ * her bag besides the bag itself (the mouth the pets peek from, the keyring,
+ * the jet pack's strap point): it goes where the bag goes.
+ *
+ * The bag's parts keep their own `body`-metre placings; only their parent
+ * changes, to the chair's `bagMount`, which is moved back by however far puts
+ * the front of the bag she wears against the backrest's back
+ * (`BackpackRig.frontOf`, `wheelchairBackrestRearZ`). Nothing is copied or
+ * rebuilt, so the groups `BackpackPeek`, `WornKeychain` and `WornJetpack` hold
+ * for the life of the character are the very ones that move.
+ */
+function seatInWheelchair(
+  root: Group,
+  body: Group,
+  backpackRig: ReturnType<typeof buildBackpacks> | null,
+  carried: readonly Object3D[],
+): KidWheelchair & { refit(): void } {
+  const chair = createWheelchair();
+  root.add(chair.root);
+  const bag: readonly Object3D[] = [...(backpackRig?.parts.map((part) => part.mesh) ?? []), ...carried];
+  let out = false;
+  const bagOffset = (kind: BackpackKind): number =>
+    backpackRig ? wheelchairBackrestRearZ() - backpackRig.frontOf(kind) : 0;
+  const refit = (): void => {
+    chair.bagMount.position.z = backpackRig ? bagOffset(backpackRig.kind) : 0;
+  };
+  const apply = (): void => {
+    chair.root.visible = out;
+    const parent = out ? chair.bagMount : body;
+    for (const object of bag) parent.add(object);
+  };
+  refit();
+  const handle = {
+    chair,
+    get out() {
+      return out;
+    },
+    setOut(next: boolean): void {
+      if (next === out) return;
+      out = next;
+      apply();
+    },
+    bagOffset,
+    refit,
+  };
+  handle.setOut(true);
+  return handle;
 }
 
 /**

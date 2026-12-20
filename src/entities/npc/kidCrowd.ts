@@ -8,6 +8,7 @@ import {
   type Texture,
 } from 'three';
 import { createKid } from '../../art/models/kid';
+import { wheelchairRoller } from '../../art/models/wheelchair';
 import { CROWD_HAIR_STYLES, type HairStyle } from '../../art/models/hair';
 import { CROWD_BACKPACK_KINDS, type BackpackKind } from '../../art/models/backpacks';
 import { CROWD_SHOE_KINDS, type ShoeKind } from '../../art/models/shoes';
@@ -16,7 +17,7 @@ import { cloneMaterial, toonMaterial } from '../../art/style/materials';
 import { ART } from '../../art/style/artPalette';
 import type { Expression } from '../../art/style/faces';
 import { InstancedCrowd, type CrowdMember } from './InstancedCrowd';
-import type { NpcAvatar } from './npcAvatar';
+import type { NpcAvatar, NpcWheelchair } from './npcAvatar';
 
 /**
  * The park's children, drawn as one crowd.
@@ -145,6 +146,15 @@ const PROTOTYPE_BACKPACK: BackpackKind = 'satchel';
  */
 const PROTOTYPE_SHOE: ShoeKind = 'plain';
 
+export interface KidCrowdOptions {
+  /**
+   * Build the wheelchair into the prototype, so {@link KidCrowd.spawn} can sit
+   * a child in one. Off by default: a crowd with no chair users (the banquet)
+   * pays for no chair parts at all.
+   */
+  readonly wheelchairs?: boolean;
+}
+
 /** The joints a walk cycle needs, resolved once per child. */
 export interface KidRig {
   readonly root: Object3D;
@@ -221,8 +231,21 @@ export class KidCrowd {
   /** Bare height per style — spikes reach 0.2 m higher than a bob. */
   private readonly heights: ReadonlyMap<HairStyle, number>;
   private readonly fixedColours: readonly number[];
+  /**
+   * The wheelchair, on a crowd built {@link KidCrowdOptions.wheelchairs}: its
+   * part indices (shown only on a child who uses one), the way from the
+   * skeleton's root to each of her bag's parts and to the chair's bag mount
+   * (so a child's own copies of them can be found and the bag moved), and how
+   * far back each bag hangs. `null` on a crowd with no chairs.
+   */
+  private readonly chair: {
+    readonly parts: readonly number[];
+    readonly bagPaths: readonly (readonly number[])[];
+    readonly mountPath: readonly number[];
+    readonly bagOffset: (kind: BackpackKind) => number;
+  } | null;
 
-  constructor(capacity: number) {
+  constructor(capacity: number, options: KidCrowdOptions = {}) {
     const handle = createKid({
       skin: SENTINEL_SKIN,
       hair: SENTINEL_HAIR,
@@ -251,7 +274,12 @@ export class KidCrowd {
       // Every pair a background child can wear — the themed RiPika/sparkle
       // pairs are deliberately not among them; see `CROWD_SHOE_KINDS`.
       shoeKinds: CROWD_SHOE_KINDS,
+      wheelchair: options.wheelchairs ?? false,
     });
+    // Built folded, the bag on her back: the skeleton every child copies has
+    // the bag where a walking child wears it, and a child in a chair moves her
+    // own copy onto its back (`spawn`).
+    handle.wheelchair?.setOut(false);
 
     this.prototype = handle.root;
     this.modelHeight = handle.height;
@@ -358,8 +386,15 @@ export class KidCrowd {
     // would push the *body* out of the top three and leave every child in the
     // park casting a shadow shaped like somebody else's hairstyle.
     const hairMeshes = new Set(handle.hairParts.map((part) => part.mesh));
+    // The chair is out of the contest for the same reason: it is drawn on a
+    // child or two, and its frame would push the body out for everybody.
+    const chairMeshes = new Set<Mesh>(handle.wheelchair?.chair.meshes ?? []);
     const casters = new Set(
-      largestParts(this.prototype, SHADOW_CASTER_PARTS, (mesh) => !hairMeshes.has(mesh)),
+      largestParts(
+        this.prototype,
+        SHADOW_CASTER_PARTS,
+        (mesh) => !hairMeshes.has(mesh) && !chairMeshes.has(mesh),
+      ),
     );
 
     this.crowd = new InstancedCrowd(this.prototype, capacity, {
@@ -408,6 +443,16 @@ export class KidCrowd {
       }
     }
     this.hiddenShoes = hiddenShoes;
+
+    const wheelchair = handle.wheelchair;
+    this.chair = wheelchair
+      ? {
+          parts: wheelchair.chair.meshes.map((mesh) => sources.indexOf(mesh)).filter((index) => index >= 0),
+          bagPaths: handle.backpackParts.map((part) => skeletonPath(this.prototype, part.mesh)),
+          mountPath: skeletonPath(this.prototype, wheelchair.chair.bagMount),
+          bagOffset: (kind) => wheelchair.bagOffset(kind),
+        }
+      : null;
   }
 
   /**
@@ -431,6 +476,7 @@ export class KidCrowd {
     eyeVariant = 0,
     backpack: BackpackKind = PROTOTYPE_BACKPACK,
     shoe: ShoeKind = PROTOTYPE_SHOE,
+    wheelchair = false,
   ): KidAvatar {
     const member = this.crowd.spawn();
     member.root.scale.setScalar(scale);
@@ -445,10 +491,12 @@ export class KidCrowd {
 
     const rig = resolveRig(member.root);
     const facePart = this.facePartIndex;
+    const chair = this.seatInWheelchair(member, rig, backpack, wheelchair);
 
     return {
       rig,
       member,
+      ...(chair ? { wheelchair: chair } : {}),
       headBaseY: rig.head.position.y,
       // This child's own style, not the prototype's: a name label sized off
       // `modelHeight` would sit inside a spiky-haired child's hair.
@@ -464,6 +512,43 @@ export class KidCrowd {
 
   dispose(): void {
     this.crowd.dispose();
+  }
+
+  /**
+   * Her wheelchair, if she uses one — otherwise its parts hidden on her and
+   * `undefined`. Sat in it from the start: the chair shown and her own copies
+   * of her bag's parts moved onto its back, hung by however far her bag
+   * wants. `setOut(false)` hides it and puts the bag back on her `body`.
+   */
+  private seatInWheelchair(
+    member: CrowdMember,
+    rig: KidRig,
+    backpack: BackpackKind,
+    wanted: boolean,
+  ): NpcWheelchair | undefined {
+    const chair = this.chair;
+    if (!chair) return undefined;
+    if (!wanted) {
+      for (const part of chair.parts) member.shown[part] = 0;
+      return undefined;
+    }
+    const mount = followPath(member.root, chair.mountPath);
+    const bag = chair.bagPaths.map((path) => followPath(member.root, path));
+    mount.position.z = chair.bagOffset(backpack);
+    const roll = wheelchairRoller((name) => member.root.getObjectByName(name));
+    let out = false;
+    const handle: NpcWheelchair = {
+      setOut(next: boolean): void {
+        if (next === out) return;
+        out = next;
+        for (const part of chair.parts) member.shown[part] = next ? 1 : 0;
+        const parent = next ? mount : rig.body;
+        for (const object of bag) parent.add(object);
+      },
+      roll,
+    };
+    handle.setOut(true);
+    return handle;
   }
 
   private colourFor(part: number, colours: KidColours): number {
@@ -560,6 +645,39 @@ function findFaceMesh(prototype: Object3D): Mesh | null {
     if (object instanceof Mesh && object.name === 'facePatch') found = object;
   });
   return found;
+}
+
+/** An ink outline — skipped by the crowd's skeleton, so skipped when counting siblings too. */
+function isOutline(object: Object3D): boolean {
+  return object instanceof Mesh && object.material instanceof MeshBasicMaterial;
+}
+
+/**
+ * The way from `root` down to `target`, as an index among each parent's
+ * non-outline children — which is exactly how `InstancedCrowd`'s skeleton
+ * copies a model, so {@link followPath} finds the same node on any child's
+ * copy. For a node with no mesh name to look it up by (a bag's parts).
+ */
+function skeletonPath(root: Object3D, target: Object3D): number[] {
+  const path: number[] = [];
+  let node = target;
+  while (node !== root) {
+    const parent = node.parent;
+    if (!parent) throw new Error('kidCrowd: a part is not inside the prototype it was built on.');
+    path.unshift(parent.children.filter((child) => !isOutline(child)).indexOf(node));
+    node = parent;
+  }
+  return path;
+}
+
+function followPath(root: Object3D, path: readonly number[]): Object3D {
+  let node = root;
+  for (const index of path) {
+    const next = node.children[index];
+    if (!next) throw new Error('kidCrowd: a child\'s skeleton does not match the prototype it was copied from.');
+    node = next;
+  }
+  return node;
 }
 
 function resolveRig(root: Object3D): KidRig {

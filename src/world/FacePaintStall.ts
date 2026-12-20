@@ -35,7 +35,7 @@ import {
   type FacePaintControl,
   type FacePaintOverlayHandle,
 } from '../art/style/faces';
-import { attachFacePaint } from '../art/models/kid';
+import { attachFacePaint, KID_FACE } from '../art/models/kid';
 import { isFacePaintDesign } from '../entities/kidDressing';
 import { pressZone, type InteractZone } from './interact';
 import { highlightObject } from './highlight';
@@ -344,6 +344,19 @@ export class FacePaintStall implements GameSystem {
     if (!this.player || !this.panel) return;
     if (this.uiOpen || this.player.riding) return;
     this.openPanel();
+  }
+
+  /**
+   * `/face-paint`: stands her at the counter, facing the painter, and opens the
+   * picker — for the deep link, because the stall stands somewhere different on
+   * every seed and walking there first is a hunt. False while she is on a ride
+   * or before the stall's HUD is built, so the link can ask again.
+   */
+  requestOpen(): boolean {
+    if (!this.player || !this.panel || this.player.riding) return false;
+    this.player.teleport(this.standX, this.standZ, Math.atan2(stallX() - this.standX, stallZ() - this.standZ));
+    if (!this.uiOpen) this.openPanel();
+    return true;
   }
 
   dispose(): void {
@@ -784,6 +797,7 @@ function playerLook(): FacePaintLook {
     hatId: worn?.id ?? '',
     petId: '',
     glasses: state.player.glassesKind,
+    wheelchair: state.player.wheelchair,
     // The camera never leaves the face here, so a worn keyring is never
     // actually in shot — populated for real anyway, rather than left `''`,
     // because this function's whole point is "how she really looks", and a
@@ -795,7 +809,7 @@ function playerLook(): FacePaintLook {
 
 function addNpcDecalPoolInto(root: Group, out: FacePaintOverlayHandle[]): void {
   for (let i = 0; i < NPC_DECAL_POOL; i += 1) {
-    const overlay = createFacePaintOverlay(NPC_DECAL_RADIUS, { size: 256, spreadX: 1.6, spreadY: 1.6 });
+    const overlay = createFacePaintOverlay(NPC_DECAL_RADIUS, { size: 256, spreadX: 1.6, spreadY: 1.6, eyes: KID_FACE });
     // Placed on a painted child's head every frame, or hidden: a handle, so
     // the browser's static passes leave it live (`world/staticBatch.ts`,
     // `world/staticFreeze.ts`) should this root ever be handed to one.

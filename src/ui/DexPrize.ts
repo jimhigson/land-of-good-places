@@ -1,5 +1,6 @@
 import { gameStore } from '../state';
 import { saveFlags } from '../state/flags';
+import { thingIcon, type IconThing } from './thingIcon';
 
 /**
  * The Cute-o-dex completion prize.
@@ -54,8 +55,11 @@ export const DEX_PRIZE_COPY: PrizeCopy = {
 
 /** One cutie's worth of parade — just enough to draw its icon and say its name. */
 export interface PrizeParadeItem {
+  /** The emoji — only drawn for a thing with no model of its own. */
   readonly icon: string;
   readonly displayName: string;
+  /** What it is, so the parade marches its real model past rather than an emoji (`thingIcon.ts`). */
+  readonly thing?: IconThing;
 }
 
 const CONFETTI_COUNT = 42;
@@ -205,7 +209,7 @@ export class DexPrize {
       for (const item of items) {
         const icon = document.createElement('span');
         icon.className = 'dexprize-parade-item';
-        icon.textContent = item.icon;
+        icon.append(thingIcon(item.thing ?? null, item.icon));
         icon.title = item.displayName;
         this.paradeTrack.append(icon);
       }

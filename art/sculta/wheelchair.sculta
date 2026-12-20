@@ -1,0 +1,98 @@
+# The wheelchair — hers if she chooses one in the character creator, and about
+# one in ten of the park's children's. Authored in Sculta.
+#
+# Jim, 19 December 2026: "some NPCs should be wheelchair users, and also in the
+# character select screen, can choose a wheelchair. The backpack should be on
+# the chair in this case."
+#
+# Build (from the repo root), then pack it into the module the game imports:
+#
+#   pnpm dlx sculta-3d@0.4.7 eval --scene --strict \
+#     --out src/art/assets/wheelchair.glb art/sculta/wheelchair.sculta
+#   pnpm run pack:wheelchair
+#
+# Studio preview, as committed in art/renders/:
+#
+#   pnpm dlx sculta-3d@0.4.7 render --scene --view iso --size 640 \
+#     -o art/renders/wheelchair-iso.png art/sculta/wheelchair.sculta
+#
+# Sculta is Z-up; the .glb it writes is Y-up, so this file's -Y is the game's
+# +Z (the chair's front) and its Z is the game's up. Origin: the ground under
+# the middle of the chair, which is where the child's own origin (her feet) is.
+#
+# **Sized round the kid rig, sat with her hips where they always are**
+# (`KID_HIP_HEIGHT`, 0.36 m): the cushion's top is just under her torso's
+# lowest point (0.20 m), and the backrest stands just behind her back. Her
+# body is never lifted, so nothing measured off her (eye height, the Rail
+# Race's duck clearances, a seat she is posed on) moves when she sits in it.
+#
+# **Inside her collider, and inside one Rail Race lane.** Everything is within
+# 0.55 m of the middle across (her collider's radius is 0.62 m, a Rail Race
+# lane is 1.10 m wide), so no doorway, seat or gap she could get through before
+# is narrower for her now.
+#
+# **Which parts move.** `wheel_*`/`tyre_*` (the big wheels, the spokes and the
+# push rims) and `caster_*` (the little front wheels) are their own nodes,
+# each placed at its own axle, so `src/art/models/wheelchair.ts` turns them as
+# she rolls. Everything else is still.
+#
+# **This file owns every shape number.** `src/art/models/wheelchair.ts` reads
+# the wheel radii and the backrest off the shipped .glb rather than typing
+# them again. **Colours here are for the studio preview only**: the game
+# paints each node from PALETTE.
+
+# --- the big wheels -----------------------------------------------------------
+# Each wheel is built once, round its own axle at the origin, and placed twice
+# by `inst`: `wheel_0`/`tyre_0` on her right (+X), `wheel_1`/`tyre_1` turned
+# half a turn about the vertical onto her left. A wheel is the same from in
+# front as from behind, so the half turn is the mirror image: the push rim,
+# which sits inboard of the right wheel, sits inboard of the left one too. Each
+# node's translation is its axle, which is what the game spins it about.
+WHEEL_R = 0.3
+TYRE_R = 0.055
+WX = 0.49
+AXLE_Y = 0.08
+AXLE_Z = WHEEL_R
+SPOKES = 6
+RIM_R = WHEEL_R - TYRE_R - 0.035
+# The push rim, where her hands go: inboard of the wheel, just under its tread.
+HAND_R = WHEEL_R - 0.05
+HAND_IN = 0.075
+def spoke(i) = tube([(0, 0.06 * cos(2 * pi * i / SPOKES), 0.06 * sin(2 * pi * i / SPOKES)), (0, RIM_R * cos(2 * pi * i / SPOKES), RIM_R * sin(2 * pi * i / SPOKES))], r=0.018)
+def stud(i) = cyl(0.015, HAND_IN, segs=8, axis=x, at=(-HAND_IN / 2, HAND_R * cos(2 * pi * (i + 0.5) / 4), HAND_R * sin(2 * pi * (i + 0.5) / 4)))
+_tyre = torus(WHEEL_R - TYRE_R, TYRE_R, segs=36, rings=10, rot=(0, 90, 0)) | mat("tyre", color=(0.25, 0.2, 0.3))
+_wheel = union([torus(RIM_R, 0.024, segs=32, rings=6, rot=(0, 90, 0)), cyl(0.07, 0.1, segs=20, axis=x), sphere(0.08, segs=20, rings=10) | scale(0.55, 1, 1) | move(0.005, 0, 0), torus(HAND_R, 0.021, segs=36, rings=6, rot=(0, 90, 0), at=(-HAND_IN, 0, 0))] + [spoke(i) for i in range(SPOKES)] + [stud(i) for i in range(4)]) | mat("wheel", color=(1.0, 0.875, 0.478))
+_axles = [(WX, AXLE_Y, AXLE_Z), (-WX, AXLE_Y, AXLE_Z)]
+_turns = [(0, 0, 0), (0, 0, 180)]
+inst(_tyre, at=_axles, rot=_turns, name="tyre")
+inst(_wheel, at=_axles, rot=_turns, name="wheel")
+
+# --- the little front casters -------------------------------------------------
+# `caster_0` on her right, `caster_1` on her left, the same way.
+FX = 0.4
+CASTER_R = 0.075
+CY = -0.22
+_caster = cyl(CASTER_R, 0.06, segs=20, axis=x) | bevel(outer_rim, 0.018, segs=2) | mat("caster", color=(0.25, 0.2, 0.3))
+inst(_caster, at=[(FX, CY, CASTER_R), (-FX, CY, CASTER_R)], rot=_turns, name="caster")
+
+# --- the frame ------------------------------------------------------------------
+TUBE = 0.034
+RAIL_Z = 0.17
+def side(s) = tube([(s * FX, 0.62, 0.8), (s * FX, 0.49, 0.8), (s * FX, 0.43, 0.75), (s * FX, 0.39, 0.25), (s * FX, 0.33, RAIL_Z), (s * FX, -0.12, RAIL_Z), (s * FX, CY, 0.13)], r=TUBE)
+def strut(s) = tube([(s * FX, AXLE_Y, RAIL_Z), (s * FX, AXLE_Y, AXLE_Z)], r=TUBE)
+def stub(s) = cyl(0.028, WX - FX, segs=12, axis=x, at=(s * (WX + FX) / 2, AXLE_Y, AXLE_Z))
+def fork(s, d) = box(0.018, 0.06, 0.1, at=(s * FX + d, CY, CASTER_R + 0.03)) | bevel(vertical, 0.008, segs=1)
+def bridge(s) = box(0.11, 0.06, 0.025, at=(s * FX, CY, CASTER_R + 0.08)) | bevel(vertical, 0.01, segs=1)
+def hanger(s) = tube([(s * 0.25, -0.14, RAIL_Z), (s * 0.25, -0.32, 0.08)], r=0.024)
+_cross = [cyl(TUBE, 2 * FX, segs=12, axis=x, at=(0, y, RAIL_Z)) for y in [0.28, -0.14]]
+_frame = union([side(1), side(-1), strut(1), strut(-1), stub(1), stub(-1), fork(1, 0.045), fork(1, -0.045), fork(-1, 0.045), fork(-1, -0.045), hanger(1), hanger(-1), bridge(1), bridge(-1)] + _cross)
+frame = _frame | mat("frame", color=(0.529, 0.788, 1.0))
+
+grips = union([cyl(0.046, 0.16, segs=16, axis=y, at=(s * FX, 0.56, 0.8)) | bevel(outer_rim, 0.012, segs=2) for s in [1, -1]]) | mat("grips", color=(1.0, 0.561, 0.753))
+
+# --- the cushions -----------------------------------------------------------------
+seat = box(0.78, 0.54, 0.1, at=(0, 0.08, 0.175)) | bevel(vertical, 0.09, segs=3) | bevel(top_rim, 0.04, segs=3) | mat("seat", color=(1.0, 0.761, 0.847))
+back = box(0.72, 0.1, 0.52, at=(0, 0.39, 0.47)) | bevel(vertical, 0.045, segs=2) | bevel(top_rim, 0.045, segs=3) | mat("back", color=(1.0, 0.761, 0.847))
+
+# --- the footrest -------------------------------------------------------------------
+footrest = box(0.58, 0.2, 0.045, at=(0, -0.37, 0.065)) | bevel(vertical, 0.06, segs=2) | bevel(top_rim, 0.018, segs=1) | mat("footrest", color=(0.529, 0.788, 1.0))

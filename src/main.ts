@@ -1,6 +1,8 @@
 // First, before anything evaluates a Math function: see core/deterministicMath.ts.
 import { loadPhysics } from './physics/rapier';
 import { CRUISER_CAR_MODEL } from './world/coaster/cruiserCarModel';
+import { WHEELCHAIR_GLB } from './art/models/wheelchair';
+import { ARCADE_EXTERIOR_GLB } from './world/arcade/exteriorModel';
 import { CRUISER_STATION_MODEL } from './world/coaster/cruiserStationModel';
 import './core/installDeterministicMath';
 import './style.css';
@@ -37,6 +39,7 @@ import { FLOWER_COLOURS, SECRETS, discoverSecret, gameStore, walksInParade } fro
 import { markBookRead } from './world/library/readBooks';
 import { giveLibraryCard } from './world/library/libraryCard';
 import { ALL_CATALOGUE_ITEMS, ownedLazyBodies } from './world/building/shops/catalogue';
+import { iconWarmPending, useRendererForIcons, warmIcons } from './ui/thingIcon';
 // The number only — `Parade` itself reaches `three` and the whole scene graph,
 // and this is the boot entry that lazy-loads `Game` on purpose.
 import { MAX_PARADE_VISIBLE } from './entities/parade/paradeCap';
@@ -193,6 +196,10 @@ const RIDE_DEEP_LINKS: Readonly<Record<string, string>> = {
   // standing there is all "opening" it ever takes — see
   // `KeychainShop.requestOpen`.
   '/keychain-stall': 'keychainStall',
+  // The face-painting stall's picker, open, with her at the counter — the
+  // same per-seed hunt as the keychain stall. Shows the designs as pictures of
+  // a painted face (`ui/thingIcon.ts`).
+  '/face-paint': 'facePaintStall',
   // A guest-floor bathroom (#281, every floor gets one) — same QA problem
   // again, and worse: reaching one on foot means the lobby, the stairs *and*
   // the corridor first. Drops her at the floor's own "Use" stand spot,
@@ -964,7 +971,9 @@ async function loadGame(): Promise<typeof import('./Game').Game> {
   // keep its model out of the boot set, but in the park from the first frame
   // (`world/coaster/cruiserCarModel.ts`, `cruiserStationModel.ts`,
   // `minigames/ferrisWheel/kioskModel.ts`, `world/spookyHouse/model.ts`,
-  // `world/entrance/welcomeSignModel.ts`).
+  // `world/entrance/welcomeSignModel.ts`). And the wheelchair, which a park's
+  // crowd has in it from the first frame (`art/models/wheelchair.ts`), and the
+  // arcade's outside (`world/arcade/exteriorModel.ts`).
   const [module] = await Promise.all([
     import('./Game'),
     loadPhysics(),
@@ -973,6 +982,8 @@ async function loadGame(): Promise<typeof import('./Game').Game> {
     FERRIS_KIOSK_MODEL.load(),
     SPOOKY_HOUSE_MODEL.load(),
     WELCOME_SIGN_MODEL.load(),
+    WHEELCHAIR_GLB.load(),
+    ARCADE_EXTERIOR_GLB.load(),
   ]);
   return module.Game;
 }
@@ -1119,6 +1130,27 @@ function grantDebugPet(search: string): void {
   gameStore.setCarried(null);
 }
 
+/**
+ * `?wheelchair=1` (or `=0`) — her in a wheelchair, or out of one, on any boot
+ * path, before the park is built (her model is built from
+ * `PlayerState.wheelchair`). `/spawn?pos=x,z&wheelchair=1` rolls her about;
+ * `/rail-race?wheelchair=1` boards the flat-bed cart.
+ *
+ * The session is made unsavable, as `?pets=` makes it: a link typed on the
+ * machine holding Eleri's save must not change who she made, for ever.
+ */
+function seatDebugWheelchair(search: string): void {
+  const value = new URLSearchParams(search).get('wheelchair');
+  if (value === null) return;
+  const on = value === '1' || value === 'true' ? true : value === '0' || value === 'false' ? false : null;
+  if (on === null) {
+    console.warn(`Land of Good Places: ?wheelchair=${value} not understood — expected 1 or 0.`);
+    return;
+  }
+  makeSessionUnsavable();
+  gameStore.setWheelchair(on);
+}
+
 /** What `/cute-o-dex` puts on the shelf — one or two of each kind of thing, so every kind of cubby shows. */
 const DEX_SHOWCASE: readonly string[] = [
   'pet.ripika',
@@ -1247,6 +1279,12 @@ function launchGame(
   grantDebugPets(location.search);
   // `?pet=puff` — the same funnel, for one species in particular (#803).
   grantDebugPet(location.search);
+  // `?wheelchair=1` (or `=0`) — the same funnel, for the same reason: her
+  // model is built from `PlayerState.wheelchair` in `new GameClass(...)`, so it
+  // has to be set before that. Works on any deep link —
+  // `/spawn?pos=x,z&wheelchair=1` to roll her about, `/rail-race?wheelchair=1`
+  // for the flat-bed cart.
+  seatDebugWheelchair(location.search);
   // `/book` files a bookmark when a book is read to the end — see its
   // `DeepLink` kind for why that must never reach a real save.
   if (deepLink?.kind === 'book') makeSessionUnsavable();
@@ -1256,6 +1294,9 @@ function launchGame(
   if (deepLink?.kind === 'cuteODex') grantDexShowcase(deepLink.all);
 
   const engine = new Engine(canvas);
+  // Icons of things (`ui/thingIcon.ts`) draw on the park's own renderer from
+  // here on, rather than holding a WebGL context of their own.
+  useRendererForIcons(engine.renderer);
 
   // **The ride comes first, and the park is built while it plays.**
   //
@@ -1572,6 +1613,9 @@ function rideInThenPlay(
         const started = performance.now();
         let more = true;
         while (more && performance.now() - started < budget) more = reader.warmStep();
+        // …then the action chips' pictures (`ui/thingIcon.ts`), in what is left
+        // of the share: their own lights, so none of the park's programs either.
+        if (!more) more = warmIcons(budget - (performance.now() - started));
         if (!more) director.noteWarmupReady();
       }
     }
@@ -1640,7 +1684,7 @@ async function finishLaunch(
   // buttons still arrive together, just without the stall.
   // After the bus too, now: the warm-up's last step is a draw of the whole
   // park, which needs a frame that paints the real picture over it.
-  const held = !(rodeIn && game.parkWarmup.ready);
+  const held = !(rodeIn && game.parkWarmup.ready && iconWarmPending() === 0);
   const firstFramesWarm = held ? game.holdFirstFrames() : Promise.resolve();
   // Whether or not a ride hid it (see `rideInThenPlay`), the park's HUD is the
   // park's, and the park is what is about to be on screen.

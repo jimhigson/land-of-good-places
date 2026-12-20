@@ -61,6 +61,31 @@ function defaultTimeoutMs(): number | null {
  */
 export const LAZY_PART_RETRY_AFTER_MS = 4_000;
 
+/**
+ * **Quick second and third tries inside one `load()`**, in milliseconds before
+ * each: a fetch that fails is tried again under a fresh URL ({@link
+ * LazyPartOptions.refetch}) after each of these pauses before the caller hears
+ * of it.
+ *
+ * Jim, 19 Dec 2026, underground on a dropped connection: *"in case of failure
+ * to dynamically load a ride or view etc, it should just exit that space, not
+ * crash"*. Every caller already has its way out (the iris opens on her where
+ * she was, the curtain opens on the park); what a flaky connection needed as
+ * well was not to take that way out on the first dropped request. A blip that
+ * clears within two seconds now costs her a short wait, not a refused door —
+ * and at boot, where five model chunks are awaited before the park can open
+ * (`main.ts`'s `loadGame`), not the "could not open" card.
+ *
+ * Only a part that can fetch afresh retries: the browser answers a second
+ * `import()` of a URL that failed with the same failure, without a request, so
+ * a part with no `refetch` would only be waiting to fail again. Every lazy
+ * chunk has one (`lazyChunks.ts`'s `chunkPart`); a part built from other parts
+ * (`KEEB_KERB_PET_BODY`) is retried by them.
+ */
+export const LAZY_PART_QUICK_RETRY_MS: readonly number[] = [500, 1_500];
+
+const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
 /** Fetches started by any part and not yet settled — see {@link lazyPartsFetching}. */
 let fetching = 0;
 
@@ -113,6 +138,8 @@ export interface LazyPartOptions<T> {
    * `refetchChunk` does, from the module's source path.
    */
   readonly refetch?: (attempt: number) => Promise<T>;
+  /** {@link LAZY_PART_QUICK_RETRY_MS} unless a test needs it shorter. */
+  readonly quickRetryMs?: readonly number[];
 }
 
 export class LazyPart<T> {
@@ -121,6 +148,7 @@ export class LazyPart<T> {
   private readonly timeoutMs: number | null;
   private readonly retryAfterMs: number;
   private readonly refetch: ((attempt: number) => Promise<T>) | null;
+  private readonly quickRetryMs: readonly number[];
   private value: T | null = null;
   private pending: Promise<T> | null = null;
   /**
@@ -143,6 +171,7 @@ export class LazyPart<T> {
     this.timeoutMs = options.timeoutMs === undefined ? defaultTimeoutMs() : options.timeoutMs;
     this.retryAfterMs = options.retryAfterMs ?? LAZY_PART_RETRY_AFTER_MS;
     this.refetch = options.refetch ?? null;
+    this.quickRetryMs = options.quickRetryMs ?? LAZY_PART_QUICK_RETRY_MS;
   }
 
   /** The module, once it is here; `null` until then. */
@@ -152,7 +181,9 @@ export class LazyPart<T> {
 
   /**
    * Fetches the module, once: every caller while it is on its way gets the
-   * same promise. It rejects on a failed fetch or one still not here after
+   * same promise. A failed fetch is first tried again a couple of times, at
+   * once ({@link LAZY_PART_QUICK_RETRY_MS}). It rejects on a fetch that fails
+   * all of those, or one still not here after
    * {@link LAZY_PART_TIMEOUT_MS}. A later call tries again — but not until
    * {@link LAZY_PART_RETRY_AFTER_MS} has passed (before that it rejects at
    * once with the same failure), and then under a fresh URL ({@link
@@ -166,12 +197,24 @@ export class LazyPart<T> {
     const attempt = this.failures;
     let fetch = this.inflight;
     if (!fetch) {
-      // After a real failure the plain loader rejects at once (the browser
-      // remembers it) and the fresh URL is tried.
-      const fetchIt = (): Promise<T> => {
-        if (attempt === 0 || !this.refetch) return this.loader();
-        const refetch = this.refetch;
-        return this.loader().catch(() => refetch(attempt));
+      // A failed fetch is tried again at once, a few times, under fresh URLs
+      // ({@link LAZY_PART_QUICK_RETRY_MS}) before anyone hears of it.
+      const fetchIt = async (): Promise<T> => {
+        try {
+          return await this.fetchOnce(attempt);
+        } catch (error) {
+          if (!this.refetch) throw error;
+          let last: unknown = error;
+          for (const [index, ms] of this.quickRetryMs.entries()) {
+            await pause(ms);
+            try {
+              return await this.fetchOnce(attempt + index + 1);
+            } catch (again) {
+              last = again;
+            }
+          }
+          throw last;
+        }
       };
       const started: Promise<T> = Promise.resolve().then(fetchIt);
       fetch = started;
@@ -220,6 +263,17 @@ export class LazyPart<T> {
       );
     this.pending = pending;
     return pending;
+  }
+
+  /**
+   * One fetch. The first ever is the plain `import()`; any after a failure
+   * goes through {@link refetch}, because the plain loader rejects at once
+   * once the browser has seen it fail.
+   */
+  private fetchOnce(attempt: number): Promise<T> {
+    if (attempt === 0 || !this.refetch) return this.loader();
+    const refetch = this.refetch;
+    return this.loader().catch(() => refetch(attempt));
   }
 
   /** Hands over a module imported statically — Node's checks, which build every room up front. */

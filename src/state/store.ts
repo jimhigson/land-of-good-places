@@ -98,6 +98,8 @@ export interface CharacterCreationChoice {
    * store to file away beyond the bare kind — see `PlayerState.glassesKind`.
    */
   readonly glassesKind: GlassesKind | null;
+  /** Whether she uses a wheelchair. See `PlayerState.wheelchair`. */
+  readonly wheelchair: boolean;
   /**
    * `null` means "no hat" — the creator's Hat tab hides itself while an
    * exclusive hair style is selected (a Mohican, once `art/models/hair.ts`
@@ -365,6 +367,7 @@ class GameStore {
     this.state.player.shoeKind = choice.shoeKind;
     this.state.player.shoeColour = choice.shoeColour;
     this.state.player.glassesKind = choice.glassesKind;
+    this.state.player.wheelchair = choice.wheelchair;
 
     // Quietly (`quietly`): she chose these, she did not find them, so the
     // Cute-o-dex does not stop the game to show them off.
@@ -430,6 +433,18 @@ class GameStore {
     // reopening the creator is not a reason to overrule that (same courtesy
     // `ensureSomethingToParade` pays it). A hat is put on by the caller.
     return existing;
+  }
+
+  /**
+   * Puts her in a wheelchair, or out of one. The creator's own choice goes
+   * through {@link completeCharacterCreation}; this is for `?wheelchair=1`,
+   * the developer's way to see her in one on any deep link (`main.ts`).
+   * Her model is built from it, so it must be set before the park is.
+   */
+  setWheelchair(on: boolean): void {
+    if (this.state.player.wheelchair === on) return;
+    this.state.player.wheelchair = on;
+    this.notify();
   }
 
   setMode(mode: GameMode): void {
@@ -1019,6 +1034,7 @@ class GameStore {
       if (p.shoeKind !== undefined) next.player.shoeKind = p.shoeKind;
       if (p.shoeColour !== undefined) next.player.shoeColour = p.shoeColour;
       if (p.glassesKind !== undefined) next.player.glassesKind = p.glassesKind;
+      if (p.wheelchair !== undefined) next.player.wheelchair = p.wheelchair;
       if (p.maxHealth !== undefined) next.player.maxHealth = Math.max(1, p.maxHealth);
       if (p.health !== undefined) next.player.health = p.health;
       if (p.facePaint !== undefined) next.player.facePaint = p.facePaint;
@@ -1167,6 +1183,7 @@ function createInitialState(): GameState {
       shoeKind: 'plain',
       shoeColour: PALETTE.shoe,
       glassesKind: null,
+      wheelchair: false,
       health: 5,
       maxHealth: 5,
       facePaint: null,

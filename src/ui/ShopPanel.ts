@@ -1,5 +1,6 @@
 import { hexToCss } from '../core/palette';
 import { shopWords } from '../state/wording';
+import { catalogueThing, thingIcon } from './thingIcon';
 
 /**
  * The purchase panel.
@@ -46,6 +47,16 @@ export interface ShopPanelItem {
   readonly price: number;
   /** False for the rainbow floss when it is not being spun today. */
   readonly available: boolean;
+}
+
+/** An egg, or what hatched out of one — {@link ShopPanel.showSurprise}. */
+export interface SurpriseThing {
+  /** Catalogue id: the picture is of this thing's own model. */
+  readonly id: string;
+  /** The emoji, for anything with no model to draw. */
+  readonly icon: string;
+  readonly displayName: string;
+  readonly blurb: string;
 }
 
 export interface ShopPanelContent {
@@ -168,7 +179,10 @@ export class ShopPanel {
 
     const accent = hexToCss(content.accent);
     this.card.style.setProperty('--shop-accent', accent);
-    this.glyphEl.textContent = content.glyph;
+    // The shop's sign is its first thing on sale, drawn from its own model —
+    // the Ice Cream counter shows our ice cream, not an emoji of somebody else's.
+    const first = content.items[0];
+    this.glyphEl.replaceChildren(thingIcon(first ? catalogueThing(first.id) : null, content.glyph));
     this.titleEl.textContent = content.title;
     this.greetingEl.textContent = content.greeting;
 
@@ -211,21 +225,32 @@ export class ShopPanel {
    * the shop when she presses it, and a 3D hatch would happen behind the card
    * she is reading.
    */
-  showSurprise(icon: string, name: string, blurb: string, onDone: () => void): void {
+  showSurprise(egg: SurpriseThing, prize: SurpriseThing, onDone: () => void): void {
     this.clearHatch();
     this.surprise.dataset.show = 'true';
     this.surprise.dataset.phase = 'wobble';
-    this.surprise.innerHTML =
-      '<div class="surprise-egg">🥚</div>' +
-      '<p class="surprise-line">what is inside…?</p>';
+    // The egg she bought and the toy inside it, each a picture of its own
+    // model — the snake egg wobbles as a snake egg, not as a hen's.
+    const eggIcon = document.createElement('div');
+    eggIcon.className = 'surprise-egg';
+    eggIcon.append(thingIcon(catalogueThing(egg.id), egg.icon, 'big'));
+    const wondering = document.createElement('p');
+    wondering.className = 'surprise-line';
+    wondering.textContent = 'what is inside…?';
+    this.surprise.replaceChildren(eggIcon, wondering);
 
     this.hatchTimers.push(
       window.setTimeout(() => {
         this.surprise.dataset.phase = 'open';
-        this.surprise.innerHTML =
-          `<div class="surprise-prize">${escapeHtml(icon)}</div>` +
-          `<h3 class="surprise-name">${escapeHtml(name)}</h3>` +
-          `<p class="surprise-line">${escapeHtml(blurb)}</p>`;
+        const prizeIcon = document.createElement('div');
+        prizeIcon.className = 'surprise-prize';
+        prizeIcon.append(thingIcon(catalogueThing(prize.id), prize.icon, 'big'));
+        this.surprise.replaceChildren(prizeIcon);
+        this.surprise.insertAdjacentHTML(
+          'beforeend',
+          `<h3 class="surprise-name">${escapeHtml(prize.displayName)}</h3>` +
+            `<p class="surprise-line">${escapeHtml(prize.blurb)}</p>`,
+        );
         onDone();
       }, HATCH_WOBBLE_MS),
     );
@@ -305,9 +330,11 @@ export class ShopPanel {
     root.className = 'shop-item';
     root.dataset.available = item.available ? 'true' : 'false';
 
+    // A picture of the thing itself, from its own model (`thingIcon.ts`) —
+    // the emoji only where it has none.
     const icon = document.createElement('span');
     icon.className = 'row-icon';
-    icon.textContent = item.icon;
+    icon.append(thingIcon(catalogueThing(item.id), item.icon));
 
     const text = document.createElement('span');
     text.className = 'row-text';

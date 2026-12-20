@@ -505,8 +505,9 @@ async function openPark(first: boolean): Promise<Park> {
     // third QA round: taps on the castle's tower roofs and the hotel's canopy
     // and flag walked her round behind the building — a hit box kept by hand
     // beside the drawing left them out). The picture is painted alone, by the
-    // map's own art kit at the map's own place and size, into a canvas the
-    // size of the map's; every other picture into a second one. A point is
+    // map's own painter (`ParkMap.paintFeature`: the picture made from the
+    // building's real model) at the map's own place and size, into a canvas
+    // the size of the map's; every other picture into a second one. A point is
     // the building's where its picture's paint is solid under the finger, no
     // other picture (or shadow) touches, and the map on screen shows exactly
     // the picture's colour — nothing, name or marker, drawn over it. From
@@ -514,8 +515,6 @@ async function openPark(first: boolean): Promise<Park> {
     // tips, the flag), the left and right of six bands down it, and its
     // middle. Screen points, at whole pixels, as a finger gives them. Asked of
     // the map as it is open now.
-    const art = await import(/* @vite-ignore */ '/src/ui/parkMapArt.ts');
-    const mapModule = await import(/* @vite-ignore */ '/src/ui/ParkMap.ts');
     w.__picturePoints = (id: string) => {
       const m = w.game.parkMap;
       const canvas: HTMLCanvasElement = m.canvas;
@@ -535,13 +534,9 @@ async function openPark(first: boolean): Promise<Park> {
         draw(ctx);
         return ctx.getImageData(0, 0, W, H).data;
       };
-      const drawOf = (ctx: CanvasRenderingContext2D, each: Any, draw: Any) => {
-        const [px, py] = m.planeToCanvas(each.x, each.z);
-        draw(ctx, mapModule.iconKey(each), px, py, mapModule.featureIconPx(each.kind, m.scale), m.featureCopy(each).accent);
-      };
-      const mine = paint((ctx) => drawOf(ctx, feature, art.drawPicture));
+      const mine = paint((ctx) => m.paintFeature(ctx, feature, false));
       const others = paint((ctx) => {
-        for (const each of features) if (each !== feature) drawOf(ctx, each, art.drawIcon);
+        for (const each of features) if (each !== feature) m.paintFeature(ctx, each, true);
       });
       const onScreen = (canvas.getContext('2d') as CanvasRenderingContext2D).getImageData(0, 0, W, H).data;
       // The picture's extent, from its paint.

@@ -121,6 +121,7 @@
     "blend:rail-race-station": "blender --background --factory-startup --python-exit-code 1 --python art/blend/rail_race_station_build.py && blender --background --factory-startup --python-exit-code 1 --python art/blend/rail_race_station_export.py && pnpm run pack:rail-race-station",
     "render:gate-arch": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/render-gate-arch.mts",
     "sculpt:ferris-kiosk": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/sculpt-ferris-kiosk.mts",
+    "sculpt:face-paints": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/build-face-paints.mts",
     "pack:reptile-noodle": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/pack-reptile-noodle-asset.mts",
     "blend:reptile-noodle": "blender --background --factory-startup --python-exit-code 1 --python art/blend/reptile_noodle_build.py && blender --background --factory-startup --python-exit-code 1 --python art/blend/reptile_noodle_export.py && pnpm run pack:reptile-noodle",
     "render:reptile-noodle": "blender --background --factory-startup --python-exit-code 1 --python art/blend/reptile_noodle_render.py",
@@ -280,6 +281,7 @@
     "check:served-claw-machine": "pnpm run with-dev-server pnpm run check:claw-machine-browser",
     "pack:claw-machine": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/pack-claw-machine-asset.mts",
     "pack:welcome-sign": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/pack-welcome-sign-asset.mts",
+    "pack:wheelchair": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/pack-wheelchair-asset.mts",
     "blend:claw-machine": "blender --background --factory-startup --python-exit-code 1 --python art/blend/claw_machine_build.py && blender --background --factory-startup --python-exit-code 1 --python art/blend/claw_machine_export.py && pnpm run pack:claw-machine",
     "render:claw-machine": "blender --background --factory-startup --python-exit-code 1 --python art/blend/claw_machine_render.py"
   },

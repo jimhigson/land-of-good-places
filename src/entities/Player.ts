@@ -29,9 +29,10 @@ import { localToWorld } from '../world/spaceOrigins';
 import { faceOnGround } from '../world/up';
 import { CharacterModel } from './CharacterModel';
 import { createGlasses } from '../art/models/glasses';
+import { poseInWheelchair, tipWheelie } from '../art/models/wheelchair';
 import { KID_HEIGHT } from '../art/models/kidHeight';
 import { createFaceLife, type FaceLife } from '../art/style/faceLife';
-import { poseRailRaceRider, type RiderPose } from '../world/railRace/duckPose';
+import { keepInWheelchair, poseRailRaceRider, type RiderPose } from '../world/railRace/duckPose';
 import { createRainbowRings, type RainbowRings } from '../art/effects/rainbowRing';
 import { createDustPuffs, type DustPuffs } from '../art/effects/dustPuff';
 import { disposeTree } from '../art/style/materials';
@@ -786,6 +787,23 @@ export class Player implements GameSystem {
    */
   railRaceRide: RiderPose | null = null;
 
+  /**
+   * **A ride that carries her chair and all**, rather than sitting her in a
+   * seat of its own — the lifts, and the Rail Race's flat-bed cart. Set by the
+   * ride right after {@link beginRide} (which clears it, as {@link endRide}
+   * does), to {@link usesWheelchair}: she stays in her chair, her bag on its
+   * back, posed in it rather than in the ride's own seated pose, instead of
+   * the chair folding away. A ride that never sets it sits her in its seat.
+   */
+  ridesInChair = false;
+
+  /** Metres her wheels have rolled — what turns them. See `WheelchairHandle.roll`. */
+  private chairRolled = 0;
+  /** Where she was when the wheels were last turned, to measure the next roll from. */
+  private readonly chairAt = new Vector3(Number.NaN, 0, 0);
+  /** How far into a wheelie she is, 0..1 — eased, so a hop tips back and lands. */
+  private wheelie = 0;
+
   private readonly physics: Physics;
   private readonly camera: IsoCamera;
   /**
@@ -857,6 +875,7 @@ export class Player implements GameSystem {
         backpackKind: playerState.backpackKind,
         backpackColour: playerState.backpackColour,
         shoeKind: playerState.shoeKind,
+        wheelchair: playerState.wheelchair,
       },
     );
     if (playerState.glassesKind) {
@@ -990,6 +1009,22 @@ export class Player implements GameSystem {
   /** True while a ride is driving the character instead of the player. */
   get riding(): boolean {
     return this.ridingFlag;
+  }
+
+  /**
+   * **Does she use a wheelchair?** The one question anything that treats a
+   * wheelchair user differently asks — the ride lifts that will carry her up
+   * where a ride is boarded by stairs (`feat/ride-lifts`), the Rail Race's
+   * flat-bed cart. Read off the model she is drawn as, which is built from
+   * `PlayerState.wheelchair` (the character creator's choice, saved with her),
+   * so it changes exactly when her model does.
+   *
+   * Stairs today: she rolls up them as she walked up them — the character
+   * controller's step-up carries her and nothing here special-cases a stair,
+   * so a lift, once there is one, is free to take over.
+   */
+  get usesWheelchair(): boolean {
+    return this.model.wheelchair !== null;
   }
 
   /**
@@ -1188,6 +1223,12 @@ export class Player implements GameSystem {
     const was = this.ridingFlag ? this.holder : null;
     this.ridingFlag = true;
     this.holder = holder;
+    // Onto the ride's own seat: her chair folds away and her bag goes on her
+    // back, ready for the pets who ride with her. A ride that carries her in
+    // her chair says so straight after this (`ridesInChair`); a scripted walk
+    // gets it back on its first frame (`animate`).
+    this.ridesInChair = false;
+    this.model.wheelchair?.setOut(false);
     // The ride holds her: her body is out of the world until she is given back.
     this.body.setEnabled(false);
     // Every ride is sat in until it says otherwise, so a ride that has never
@@ -1395,6 +1436,7 @@ export class Player implements GameSystem {
     const spot = this.putDown(exit);
     this.holder = null;
     this.ridingFlag = false;
+    this.ridesInChair = false;
     // Stand her back up before handing her over, or she walks away lying down.
     this.ridePosture = 'seated';
     // …and wake her up, or she walks away with her eyes shut.
@@ -2069,6 +2111,45 @@ export class Player implements GameSystem {
     model.head.rotation.z = lerp(model.head.rotation.z, 0, weight);
   }
 
+  /**
+   * **Her wheelchair, this frame**, if she uses one: whether she is sat in it,
+   * and if so the push in place of the walk, the wheels rolling the ground she
+   * covered, and a wheelie while she is off the ground.
+   *
+   * She is in it on her own wheels, on a scripted walk (`'walking'` — the bus
+   * arrival rolls her into the park) and on a ride that carries the chair
+   * ({@link ridesInChair}). On any other ride or seat she has transferred to
+   * the ride's seat: the chair folds away and her bag is on her back.
+   */
+  private animateWheelchair(gait: number, phase: number, breathe: number, dt: number): void {
+    const model = this.model;
+    const chair = model.wheelchair;
+    if (!chair) return;
+    const inChair = !this.ridingFlag || this.ridePosture === 'walking' || this.ridesInChair;
+    chair.setOut(inChair);
+    if (!inChair) {
+      // Square again, in case she boarded mid-wheelie; the ride's own pose
+      // (written after this) owns the turn from here.
+      this.wheelie = 0;
+      tipWheelie(model.root, 0);
+      this.chairAt.set(Number.NaN, 0, 0);
+      return;
+    }
+    poseInWheelchair(model, { phase, gait, breathe, headHeight: model.headHeight });
+    // The ground she covered since last frame turns the wheels: always
+    // forwards, because she always faces the way she goes. A teleport is not
+    // a roll, so a jump of more than a stride does not spin them; nor is being
+    // carried along a track on the flat-bed.
+    if (!Number.isNaN(this.chairAt.x) && this.railRaceRide === null) {
+      const covered = Math.hypot(this.position.x - this.chairAt.x, this.position.z - this.chairAt.z);
+      if (covered < 1) this.chairRolled += covered;
+    }
+    this.chairAt.copy(this.position);
+    chair.chair.roll(this.chairRolled);
+    this.wheelie = damp(this.wheelie, this.airborne && !this.ridingFlag ? 1 : 0, 0.06, dt);
+    tipWheelie(model.root, this.wheelie);
+  }
+
   private animate(context: FrameContext, hopHeight: number, dt: number = context.dt): void {
     const { elapsed } = context;
     const model = this.model;
@@ -2111,6 +2192,11 @@ export class Player implements GameSystem {
     const legSwing = Math.sin(phase) * (0.85 * gait + 0.3 * dash);
     model.leftLeg.rotation.x = -legSwing;
     model.rightLeg.rotation.x = legSwing;
+
+    // In her wheelchair: the walk above becomes a push, and the flourishes
+    // below (a flower, a kick, flying) layer over her sitting just as they do
+    // over her walking.
+    this.animateWheelchair(gait, phase, breathe, dt);
 
     // Bend, pick, smell. Layered on top of everything above, and on top of a
     // pose that has just been written from scratch — see `applyFlowerPick`.
@@ -2174,13 +2260,18 @@ export class Player implements GameSystem {
     // `check:rail-race` drives a real `Player` through this exact order and
     // compares what she ends up drawing against what the pose asked for, so a
     // writer added below here fails the build rather than the family.
-    if (this.ridingFlag) applyRidePose(model, this.climbWave, elapsed, this.ridePosture);
+    // A ride carrying her in her chair keeps her chair's pose, not its seat's.
+    if (this.ridingFlag && !this.ridesInChair) applyRidePose(model, this.climbWave, elapsed, this.ridePosture);
 
     // The Rail Race's own pose, last of all — everything above has just
     // finished writing `body.rotation.x`, `body.scale` and `head.rotation.x`,
     // which are the three things it needs to own outright while she is ducking.
     // See `railRace/duckPose.ts` and `railRaceRide`.
-    if (this.railRaceRide !== null) poseRailRaceRider(model, this.railRaceRide);
+    if (this.railRaceRide !== null) {
+      poseRailRaceRider(model, this.railRaceRide);
+      // On the flat-bed, in her own chair (`RailRace.requestBoard`).
+      if (this.ridesInChair && model.wheelchair) keepInWheelchair(model);
+    }
 
     // Secondary motion the model owns: the swishy ponytail, if that is what
     // the child chose. Last, and deliberately so — it is pinned to the world

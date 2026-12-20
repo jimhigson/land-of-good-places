@@ -106,7 +106,8 @@ import {
   RaceCamera,
   faceTurnTowardsCamera,
 } from '../src/world/railRace/camera.ts';
-import { SEAT_HEIGHT, WHEEL_RADIUS } from '../src/world/railRace/cart.ts';
+import { FLAT_BED_TOP, SEAT_HEIGHT, WHEEL_RADIUS } from '../src/world/railRace/cart.ts';
+import { gameStore } from '../src/state/index.ts';
 import {
   EYE_FACING_MIN,
   EYE_MARGIN_MIN,
@@ -129,6 +130,8 @@ import {
 } from '../src/world/railRace/duckPose.ts';
 import { duckBarAssetGeometry } from '../src/art/models/duckBarAsset.ts';
 import { createKid, kidEyeCentre } from '../src/art/models/kid.ts';
+import * as wheelchairGlb from '../src/art/assets/wheelchairGlb.ts';
+import { WHEELCHAIR_GLB } from '../src/art/models/wheelchair.ts';
 import { createCart } from '../src/world/railRace/cart.ts';
 import { PALETTE } from '../src/core/palette.ts';
 import { Box3, DoubleSide, Group, Matrix4, Mesh, Object3D, Raycaster } from 'three';
@@ -138,6 +141,10 @@ import { Physics } from '../src/physics/Physics.ts';
 import { IsoCamera } from '../src/core/IsoCamera.ts';
 import type { FrameContext } from '../src/core/types.ts';
 import type { InputSystem } from '../src/core/input/index.ts';
+
+// The wheelchair's bytes are a lazy chunk in the browser (`art/models/wheelchair.ts`);
+// the flat-bed clause below builds her in one, so they are handed over here.
+WHEELCHAIR_GLB.provide(wheelchairGlb);
 
 /**
  * A bounding box over only the parts that are actually **drawn**.
@@ -1192,6 +1199,110 @@ say('');
   );
 
   player.dispose();
+}
+
+// --- in her wheelchair, on the flat-bed ----------------------------------------
+//
+// Jim, 19 Dec 2026: *"on riding the rail race there shuld be a special flat-bed
+// cart that the wheelchair can ride on"*. She rides in her own chair, on a deck
+// that has to clear the cart's wheels — so she sits higher than a rider in the
+// tub, and the duck bars were hung for the tub (`DUCK_CLEARANCE_AT_PARK_SCALE`).
+// Measured the same way as above: a real `Player` built in a wheelchair, boarded
+// as `RailRace.requestBoard` boards her, on a real flat-bed placed by the game's
+// own `placeRaceCart`, read after `Player.update`.
+
+say('');
+{
+  const barGeometry = duckBarAssetGeometry('bar');
+  barGeometry.computeBoundingBox();
+  // flat-ok: the bar asset's own local box, how far it reaches below its own origin
+  const barHalfDepth = barGeometry.boundingBox ? -barGeometry.boundingBox.min.y : 0;
+  const barUnderside = DUCK_CLEARANCE_AT_PARK_SCALE * route.scale - barHalfDepth;
+
+  const cartGroup = new Group();
+  const cartHeading: CartHeading = { yaw: 0, pitch: 0 };
+  placeRaceCart(route, PLAYER_LANE, route.wrap(route.startDistance), cartGroup, cartHeading);
+  cartGroup.scale.setScalar(route.scale);
+  const toCart = new Matrix4().compose(cartGroup.position, cartGroup.quaternion, new Vector3(1, 1, 1)).invert();
+  const flatBed = createCart(PALETTE.markerMint, { flatBed: true });
+  flatBed.setFlatBed(true);
+  cartGroup.add(flatBed.root);
+
+  // Her model is built from her saved choice, so the choice is made first.
+  gameStore.setWheelchair(true);
+  const rider = new Player(new Physics(), new IsoCamera(), new Vector3());
+  gameStore.setWheelchair(false);
+  require(rider.usesWheelchair, 'a Player built with PlayerState.wheelchair set has no wheelchair.');
+  // `RailRace.requestBoard()`, in order.
+  rider.beginRide();
+  rider.ridesInChair = rider.usesWheelchair;
+  rider.model.root.scale.setScalar(RIDE_SCALE);
+
+  const idle = { isDown: () => false, wasPressed: () => false, moveX: 0, moveY: 0 } as unknown as InputSystem;
+  let frame = 0;
+  const chairPose = (duck: number): { headTop: number; body: Box3; chair: Box3 } => {
+    seatRaceRider(rider, cartGroup, cartHeading, route.scale, 0, 0, flatBed.riderHeight);
+    rider.railRaceRide = { duck, pump: 0, cheer: 0 };
+    rider.update({
+      dt: 1 / 60,
+      elapsed: 1,
+      input: idle,
+      playerPosition: rider.position,
+      cameraForward: new Vector3(0, 0, 1),
+      frame: frame++,
+    } satisfies FrameContext);
+    rider.group.updateMatrixWorld(true);
+    const chair = rider.model.wheelchair?.chair.root;
+    return {
+      // flat-ok: a box in the cart's own frame (toCart), so +Y is the deck's up
+      headTop: visibleBox(rider.model.head, toCart, false).max.y,
+      body: visibleBox(rider.model.root, toCart),
+      chair: chair ? visibleBox(chair, toCart) : new Box3(),
+    };
+  };
+  const upright = chairPose(0);
+  const ducked = chairPose(1);
+  // flat-ok: the chair's box in the cart's own frame (toCart), so +Y is the deck's up
+  const [chairBottom, chairTop] = [ducked.chair.min.y, ducked.chair.max.y];
+  const deck = FLAT_BED_TOP * route.scale;
+  // The flat-bed as drawn — the deck is its widest part.
+  cartGroup.updateMatrixWorld(true);
+  const bedBox = visibleBox(flatBed.root, toCart);
+  const laneHalf = Math.min(-bedBox.min.x, bedBox.max.x);
+  say(
+    `flat-bed   in her chair: head top ${ducked.headTop.toFixed(2)} ducked / ${upright.headTop.toFixed(2)} ` +
+      `upright against the bar's underside at ${barUnderside.toFixed(2)} (clears by ` +
+      `${(barUnderside - ducked.headTop).toFixed(2)}, strikes by ${(upright.headTop - barUnderside).toFixed(2)}); ` +
+      `chair ${chairBottom.toFixed(3)}..${chairTop.toFixed(2)} over a deck at ${deck.toFixed(3)}, ` +
+      `${ducked.chair.min.x.toFixed(2)}..${ducked.chair.max.x.toFixed(2)} across`,
+  );
+  require(
+    rider.model.wheelchair?.out === true,
+    'a wheelchair user on the flat-bed has had her chair folded away — she rides in it (Player.ridesInChair).',
+  );
+  require(
+    ducked.headTop < barUnderside,
+    `in her chair on the flat-bed a ducked rider's head reaches ${ducked.headTop.toFixed(2)} m over the rail ` +
+      `and the duck bar's underside is at ${barUnderside.toFixed(2)} m — the bar goes through her even when ` +
+      'she ducks. Lower FLAT_BED_TOP (cart.ts) or check keepInWheelchair (duckPose.ts).',
+  );
+  require(
+    upright.headTop > barUnderside,
+    `in her chair on the flat-bed her head only reaches ${upright.headTop.toFixed(2)} m, under the bar at ` +
+      `${barUnderside.toFixed(2)} — there is nothing for her to duck for.`,
+  );
+  // On the deck, not through it, and not hanging off its sides.
+  require(
+    Math.abs(chairBottom - deck) < 0.02 * route.scale,
+    `her chair's lowest point is at ${chairBottom.toFixed(3)} m and the deck's top at ${deck.toFixed(3)} m — ` +
+      'the chair is not standing on the flat-bed.',
+  );
+  require(
+    ducked.chair.min.x > -laneHalf && ducked.chair.max.x < laneHalf,
+    `her chair spans ${ducked.chair.min.x.toFixed(2)}..${ducked.chair.max.x.toFixed(2)} m across, outside the ` +
+      `flat-bed's deck, ±${laneHalf.toFixed(2)} m.`,
+  );
+  rider.dispose();
 }
 
 // --- can you actually SEE her face? ------------------------------------------

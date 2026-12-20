@@ -17,6 +17,7 @@ import { PALETTE } from '../core/palette';
 import { ART } from '../art/style/artPalette';
 import { disposeTree, toonMaterial } from '../art/style/materials';
 import { createKid, type KidHandle } from '../art/models/kid';
+import { WHEELCHAIR_GLB } from '../art/models/wheelchair';
 import { TRAILING_HAIR_STYLES } from '../art/models/hair';
 import type { Expression, FacePaintDesign } from '../art/style/faces';
 import { createFaceLife } from '../art/style/faceLife';
@@ -94,6 +95,12 @@ export interface PreviewChoice {
    * `exactOptionalPropertyTypes`.
    */
   readonly facePaint?: FacePaintDesign | null;
+  /**
+   * Whether she uses a wheelchair — sat in it, her bag on its back. See
+   * `PlayerState.wheelchair`. Optional, and read as `false`, so a screen that
+   * has no say in it still draws her as she is when it passes her state.
+   */
+  readonly wheelchair?: boolean;
 }
 
 /**
@@ -311,6 +318,8 @@ export class CharacterPreview {
   private elapsed = 0;
   private lastTime = 0;
   private disposed = false;
+  /** The choice the preview was last asked to show: a chair that lands late rebuilds only this. */
+  private latest: PreviewChoice | null = null;
   /** Same accessibility rule the rest of the game's CSS animations follow. */
   private readonly spinsAllowed =
     typeof window === 'undefined' || !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
@@ -441,6 +450,20 @@ export class CharacterPreview {
    * gets what that screen is about, with no camera move at all.
    */
   update(choice: PreviewChoice, focus: PreviewFocus = this.resting): void {
+    this.latest = choice;
+    // The chair's model is a chunk of its own (`art/models/wheelchair.ts`). The
+    // first time she picks one before it is here, she is shown on her feet for
+    // the moment it takes, and built again in it when it lands.
+    const wantsChair = choice.wheelchair ?? false;
+    const chairHere = !wantsChair || WHEELCHAIR_GLB.loaded !== null;
+    if (!chairHere) {
+      WHEELCHAIR_GLB.load().then(
+        () => {
+          if (!this.disposed && this.latest === choice) this.update(choice, focus);
+        },
+        (error: unknown) => console.warn('Land of Good Places: the wheelchair did not load for the preview.', error),
+      );
+    }
     if (this.character) {
       this.stage.remove(this.character);
       disposeTree(this.character);
@@ -467,6 +490,7 @@ export class CharacterPreview {
       backpackColour: choice.backpackColour,
       shoe: choice.shoesColour,
       shoeKind: choice.shoes,
+      wheelchair: wantsChair && chairHere,
     });
     // A fresh choice gets an immediate happy face — the same "it worked!"
     // beat a purchase or a pet pick gets everywhere else in the game — and

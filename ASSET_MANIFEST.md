@@ -1275,3 +1275,84 @@ ghost floating by the door.
   hood, chimney and ghost are hulls, all owned by `'booth'` (`minigames/stalls.ts`).
 - Only the outside changed: it is still the `spookyHouse` stall, and pressing
   at its door drops the curtain on the same mini-game.
+
+### 54 — The wheelchair, authored in Sculta (`src/art/models/wheelchair.ts`)
+
+Jim, 19 Dec 2026: *"some NPCs should be wheelchair users, and also in the
+character select screen, can choose a wheelchair. The backpack should be on
+the chair in this case."*
+
+A sky-blue tube frame with pink grips, a stone-pink seat and backrest, two big
+wheels with ink tyres, lemon rims, six spokes and push rims, two little ink
+casters at the front, and a footrest. Sized round the kid rig, not the other
+way round: the seat's top is at 0.22 m, just under her torso, so she sits in
+it with her hips where they always are (`KID_HIP_HEIGHT`) and nothing sized to
+her body moves; her hands meet the push rims; it is 1.09 m across the tyres,
+inside `PLAYER_RADIUS` and inside a Rail Race lane.
+
+- `art/sculta/wheelchair.sculta` is the source and owns every shape number. Its
+  header has the build line: `pnpm dlx sculta-3d@0.4.7 eval --scene --strict
+  --out src/art/assets/wheelchair.glb art/sculta/wheelchair.sculta`, then
+  `pnpm run pack:wheelchair` (budget 160 KB; ships at 136 KB). Render:
+  `art/renders/wheelchair-iso.png`.
+- Nodes: `frame`, `footrest`, `grips`, `seat`, `back`, and `tyre_0/1`,
+  `wheel_0/1`, `caster_0/1` — each pair one mesh, placed by its node, pivoted
+  on its axle so code turns it (`wheelchairRoller`). Origin on the ground under
+  her, facing +Z.
+- Colours in `wheelchair.ts`, one row per node; a node without a row, or a row
+  without a node, throws at load.
+- Her bag hangs on the back: `bagMount`, moved back by however far puts the
+  front of the bag she wears against the backrest (`BackpackRig.frontOf`).
+
+### 55 — The face-painting stall's designs, authored in Sculta (`src/art/style/faces.ts`)
+
+Jim, 19 December 2026: *"make more decorative face paint, it should take up
+the player's whole face, like a full-face tiger or spiderman etc, the others
+too should be much larger, more artistic, and have full face coverage (not
+eyes, but all skin)"*, in Sculta, which the repo already uses (#49–#51).
+
+Nine designs, in the picker's order: **Tiger**, **Butterfly**, **Kitty**
+(`catWhiskers`), **Unicorn**, **Spider Web**, **Rainbow** (`rainbowCheeks`),
+**Flower Garden** (`flowerCheeks`), **Star and Moon** (`starEye`) and
+**RiPika** (`ripikaCheeks`). Tiger, Unicorn and Spider Web are new; the other
+six replace the old cheek stickers under their saved ids. The spider web is
+our own: spun in from one top corner with a cartoon spider dangling down the
+other cheek, never radiating from the nose and never red with white eyes.
+RiPika follows the park's own critter (`ripika.ts`): tomato cheeks, a cocoa
+nose, no pointed ears and no lightning edge.
+
+`art/sculta/face_paint_<design>.sculta` is each design's source, after the
+shared helpers in `face_paint_lib.sculta` and the **generated**
+`face_paint_constants.sculta`. `pnpm run sculpt:face-paints`
+(`scripts/build-face-paints.mts`) writes the constants, runs
+`sculta-3d@0.4.7` `--strict` through `pnpm dlx` once per design, reads each
+layer's outline back off the top face of its slab in the `.glb`, and packs
+`src/art/assets/facePaintArt.ts` (45 KB, 16 KB gzipped, about 4 500 points in
+all). `-- --render` also redraws the studio previews,
+`art/renders/face-paint-<design>.png`. The `.glb`s are scratch; only the
+packed outlines ship.
+
+- **Flat art as slabs.** A design is layers of `extrude2d` slabs stacked in z,
+  one per colour, named `<design>_<layer>_<colour>`. Overlapping shapes in one
+  layer are unioned by Sculta, so a layer's outline is its real silhouette and
+  the game fills it even-odd. Coordinates are face-window percent (x -50..50,
+  y 50 at the top), on the kid's own face window (`FACE_PAINT_AUTHORED`).
+- **One owner each.** Shapes belong to the `.sculta` files. Colours belong to
+  `FACE_PAINT_COLOURS` in `faces.ts`, every one a `PALETTE`/`ART` entry under a
+  paint-box name; the build writes them into the preview and refuses any
+  other. Her eyes and smile (`KID_FACE`, now carrying `mouthW`/`mouthDrop`)
+  and the reach (`FACE_PAINT_REACH`, `FACE_FILL_INSET`) reach the designs only
+  through the generated constants.
+- **Whole face, never her eyes.** A worn design's base colour becomes the
+  baked face's background fill, so every texel of skin on her head is painted;
+  its artwork is drawn *under* her face (`FaceFillLayers.under`), so her eyes,
+  mouth and brows stay on top in every expression; her own blush is off while
+  she is painted. Paint stops at `REACH` (55), clear of the canvas edge the
+  rest of her head clamps to; the build fails on any point past it. Ears and
+  neck are their own meshes and stay skin.
+- **The crowd** still wears a floating overlay decal (`NPC_PAINT_DESIGNS`, now
+  tiger, butterfly and unicorn): the artwork without its base, with the
+  child's own eyes (`KID_FACE`) cut back out of it.
+- **Her fringe covers her forehead** down to about y = 22, so every design
+  lives from the eyes down: round the eyes, the nose bridge, the cheeks, the
+  muzzle and the chin.

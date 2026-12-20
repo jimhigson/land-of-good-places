@@ -1,4 +1,4 @@
-import { Group, Mesh, type Material, type Object3D } from 'three';
+import { Box3, Group, Mesh, type Material, type Object3D } from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { addOutline, decal, solid } from '../style/materials';
 import { blob } from '../style/asset';
@@ -139,6 +139,20 @@ export interface BackpackRig {
    * chosen bag straight back — the creator's choice is never lost.
    */
   setHidden(hidden: boolean): void;
+  /** The kind worn now — what {@link setKind} last chose. */
+  readonly kind: BackpackKind;
+  /**
+   * **How far forward the bag of `kind` reaches, along her facing** (her back
+   * is −Z), in `body` metres: the front face of the bag's own mass, straps
+   * left out. Measured off the built shapes as they are built.
+   *
+   * Asked by the wheelchair (`kid.ts`'s `KidHandle.wheelchair`), which hangs
+   * the bag on the chair's backrest by moving it back until this face meets
+   * the backrest's back — so a deep bag and a slim one both hang against it,
+   * rather than one of them through it. Only kinds this rig built are known;
+   * any other answers the shared bag centre.
+   */
+  frontOf(kind: BackpackKind): number;
 }
 
 /**
@@ -360,7 +374,38 @@ export function buildBackpacks(options: BackpackOptions): BackpackRig {
   };
   apply();
 
-  return { parts, anchor, keyringAnchor, setKind, setHidden };
+  // Measured now, while the bag is on her back and she is at rest — the
+  // wheelchair moves these parts onto its own back later, and a box taken
+  // then would be in the wrong place.
+  const fronts = new Map<BackpackKind, number>();
+  const measureFront = (of: BackpackKind): number => {
+    // The straps are worn with every kind; the bag's own mass is the parts
+    // only some kinds wear.
+    const own = parts.filter((part) => part.kinds.includes(of) && part.kinds.length < BACKPACK_KINDS.length);
+    const box = new Box3();
+    for (const { mesh } of own) {
+      mesh.updateWorldMatrix(true, true);
+      box.expandByObject(mesh);
+    }
+    // In `body` metres: the box is in world space, so take `body`'s own
+    // placement off (it is at rest while anything is built, but say so).
+    body.updateWorldMatrix(true, false);
+    return box.isEmpty() ? BAG_Z : box.max.z - body.matrixWorld.elements[14]!;
+  };
+  for (const built of wanted) fronts.set(built, measureFront(built));
+  const frontOf = (of: BackpackKind): number => fronts.get(of) ?? BAG_Z;
+
+  return {
+    parts,
+    anchor,
+    keyringAnchor,
+    setKind,
+    setHidden,
+    get kind() {
+      return worn;
+    },
+    frontOf,
+  };
 }
 
 /**

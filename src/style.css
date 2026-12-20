@@ -804,6 +804,35 @@ kbd {
   text-align: center;
 }
 
+/* A picture of the thing's own model (`ui/thingIcon.ts`), in place of the emoji
+   it used to be. Sized by the surrounding font-size exactly as that emoji was —
+   an emoji draws about 1.25em across — so it drops into every row, chip and
+   pill without touching their layout. */
+.thing-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.25em;
+  height: 1.25em;
+  line-height: 1;
+  vertical-align: middle;
+  flex: none;
+}
+
+.thing-icon img {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  /* A little lift off whatever it sits on, like a toy on a shelf. */
+  filter: drop-shadow(0 0.04em 0.05em rgba(74, 58, 82, 0.28));
+}
+
+.thing-icon--emoji {
+  width: auto;
+  height: auto;
+}
+
 .row-text {
   flex: 1;
   min-width: 0;
@@ -1118,6 +1147,13 @@ kbd {
 .facepaint-row .row-icon {
   font-size: 2.125rem;
   width: auto;
+}
+
+/* A painted face is the whole point of the row, and paint on a face the size
+   of an emoji cannot be seen — so the picture is drawn twice the emoji's size. */
+.facepaint-row .row-icon .thing-icon:not(.thing-icon--emoji) {
+  width: 2.5em;
+  height: 2.5em;
 }
 
 .facepaint-row .row-name {
@@ -2087,7 +2123,8 @@ kbd {
   color: var(--lgp-ink);
 }
 
-.dex-heading .emoji {
+.dex-heading .emoji,
+.dex-heading .thing-icon {
   font-size: var(--lgp-text-lg);
 }
 
@@ -3166,7 +3203,8 @@ body:has(.parkmap[data-open='true']) #app {
   animation: action-chip-pop 200ms ease-out;
 }
 
-.action-chip .emoji {
+.action-chip .emoji,
+.action-chip .thing-icon {
   font-size: var(--lgp-text-md);
   line-height: 1;
 }

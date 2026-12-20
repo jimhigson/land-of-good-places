@@ -97,8 +97,17 @@ export class Transitions {
    *
    * After the midpoint, the iris stays shut until {@link holdOpen} says the
    * view behind it is warm (`core/viewWarmup.ts`).
+   *
+   * `onOpening`, when given, runs the moment it starts to open — for what she
+   * should be *seen* doing as it opens, rather than have finished behind it (a
+   * door's walk in, `Game.throughDoor`).
    */
-  irisWipe(midpoint: () => void, onOpened?: () => void, ready?: Promise<unknown> | (() => Promise<unknown>)): void {
+  irisWipe(
+    midpoint: () => void,
+    onOpened?: () => void,
+    ready?: Promise<unknown> | (() => Promise<unknown>),
+    onOpening?: () => void,
+  ): void {
     window.clearTimeout(this.closeTimer);
     window.clearTimeout(this.openTimer);
     // **A wipe that starts while another is still closing runs the first one's
@@ -131,6 +140,7 @@ export class Transitions {
       // A newer wipe started while this one held: it owns the iris now.
       if (serial !== this.wipeSerial) return;
       this.iris.dataset.closed = 'false';
+      onOpening?.();
       this.openTimer = window.setTimeout(() => {
         this.irisRunning = false;
         onOpened?.();

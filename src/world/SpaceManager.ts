@@ -54,8 +54,16 @@ export const SPACE_COOLDOWN = 0.9;
  */
 export type SpaceTransitionControls = Pick<
   InteriorControls,
-  'cancelWalk' | 'iris' | 'snapCamera'
+  'cancelWalk' | 'iris' | 'snapCamera' | 'throughDoor'
 >;
+
+/**
+ * How a change of space is seen: `'iris'`, the wipe alone — the park map's
+ * walk out, a deep link, a restored save, the slide's launch; `'door'`, she
+ * walked into a doorway, so the camera comes in close on her walking through
+ * it and out again the far side ({@link SpaceManager.throughDoor}).
+ */
+export type SpaceChangeKind = 'iris' | 'door';
 
 export class SpaceManager {
   private readonly controls: SpaceTransitionControls;
@@ -130,19 +138,42 @@ export class SpaceManager {
    * `opened` runs once the iris is open again (`InteriorControls.iris`).
    */
   changeTo(midpoint: () => void, ready?: Promise<unknown> | (() => Promise<unknown>), opened?: () => void): void {
+    this.change('iris', midpoint, ready, opened);
+  }
+
+  /**
+   * **{@link changeTo}, walking through a door** — Jim, 19 Dec 2026: *"going
+   * into any indoor space, the camera should sweep in to show the player going
+   * through the door from close up; same on exiting."* The same change of
+   * space, the same iris over the jump between the two plates; what differs is
+   * what she sees either side of it, and that is `Game`'s
+   * (`InteriorControls.throughDoor`): the camera coming in close as she walks
+   * on into the doorway, and going back out as she walks in from the far
+   * side. A building whose controls have no door move (a headless harness)
+   * gets the plain iris.
+   */
+  throughDoor(midpoint: () => void): void {
+    this.change('door', midpoint);
+  }
+
+  /** {@link changeTo} and {@link throughDoor}, both. */
+  private change(
+    kind: SpaceChangeKind,
+    midpoint: () => void,
+    ready?: Promise<unknown> | (() => Promise<unknown>),
+    opened?: () => void,
+  ): void {
     this.changing = true;
     this.controls.cancelWalk();
     this.beforeChange();
-    this.controls.iris(
-      () => {
-        midpoint();
-        this.controls.snapCamera();
-        this.changing = false;
-        this.cooldown = SPACE_COOLDOWN;
-      },
-      ready,
-      opened,
-    );
+    const behind = (): void => {
+      midpoint();
+      this.controls.snapCamera();
+      this.changing = false;
+      this.cooldown = SPACE_COOLDOWN;
+    };
+    if (kind === 'door' && this.controls.throughDoor) this.controls.throughDoor(behind, ready, opened);
+    else this.controls.iris(behind, ready, opened);
   }
 
   /**
@@ -175,9 +206,10 @@ export class SpaceManager {
     furnish: () => Promise<unknown>,
     midpoint: () => void,
     onFailed: () => void = () => {},
+    kind: SpaceChangeKind = 'iris',
   ): void {
     if (furnished()) {
-      this.changeTo(midpoint);
+      this.change(kind, midpoint);
       return;
     }
     const ready = (): Promise<unknown> =>
@@ -185,9 +217,13 @@ export class SpaceManager {
         console.error('Land of Good Places: a room failed to load, so she stays where she is', error);
         onFailed();
       });
-    this.changeTo(() => {
-      if (furnished()) midpoint();
-    }, ready);
+    this.change(
+      kind,
+      () => {
+        if (furnished()) midpoint();
+      },
+      ready,
+    );
   }
 
   /**

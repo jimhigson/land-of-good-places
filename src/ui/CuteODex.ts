@@ -18,6 +18,7 @@ import type { ShelfThing } from './dexShelfModels';
 import { dexInUse, dexUses, dexWhere, type DexUse } from './dexUse';
 import { DEX_PRIZE_COPY, DexPrize, hasSeenDexPrize, markDexPrizeSeen, type PrizeCopy, type PrizeParadeItem } from './DexPrize';
 import { DexReveal } from './DexReveal';
+import { thingIconHtml } from './thingIcon';
 import { iconLabel } from './Hud';
 
 /**
@@ -713,8 +714,14 @@ export class CuteODex {
     const heading = document.createElement('h3');
     heading.className = 'dex-heading';
     const owned = entries.filter((entry) => entry.found).length;
+    // The section's sign is the first thing she has found in it, drawn from
+    // its own model (`thingIcon.ts`) — never one she has not, which would give
+    // the silhouettes away. Until she has one, and for secrets (deeds, with no
+    // model), the emoji.
+    const shown = entries.find((entry) => entry.found && entry.thing.kind !== 'secret')?.thing;
     heading.innerHTML =
-      `<span class="emoji">${glyph}</span><span>${escapeHtml(title)}</span>` +
+      (shown && shown.kind !== 'secret' ? thingIconHtml(shown, glyph) : `<span class="emoji">${glyph}</span>`) +
+      `<span>${escapeHtml(title)}</span>` +
       (tally ? `<span class="dex-tally">${owned}/${entries.length}</span>` : '');
     // Every picture book read: the books' heading grows a ⭐ that replays the
     // library's celebration, the way the book's own ⭐ replays the dex's.
@@ -908,15 +915,16 @@ export class CuteODex {
    * celebration marches across the screen. Catalogue items first (shop order),
    * then any found flowers, so the parade reads in the same order as the pages.
    */
-  private paradeItems(state: GameState): { icon: string; displayName: string }[] {
+  private paradeItems(state: GameState): PrizeParadeItem[] {
     const catalogueFound = CATALOGUE.filter((item) => state.collection[item.id]?.discovered).map(
-      (item) => ({ icon: item.icon, displayName: item.displayName }),
+      (item): PrizeParadeItem => ({ icon: item.icon, displayName: item.displayName, thing: { kind: 'item', item } }),
     );
     const flowersFound = FLOWER_COLOURS.filter(
       (colour) => state.collection[`flower.${colour}`]?.discovered,
-    ).map((colour) => ({
+    ).map((colour): PrizeParadeItem => ({
       icon: FLOWER_ICON[colour],
       displayName: flowerName(colour),
+      thing: { kind: 'flower', colour },
     }));
     return [...catalogueFound, ...flowersFound];
   }
@@ -984,10 +992,11 @@ function flowerName(colour: FlowerColour): string {
 
 
 /** Every picture book as a parade item, in shelf order — the books the library's prize is for. */
-function bookParade(): { icon: string; displayName: string }[] {
+function bookParade(): PrizeParadeItem[] {
   return PICTURE_BOOKS.map((book, index) => ({
     icon: BOOK_PARADE_ICONS[index % BOOK_PARADE_ICONS.length] ?? '📖',
     displayName: book.title,
+    thing: { kind: 'book', book },
   }));
 }
 

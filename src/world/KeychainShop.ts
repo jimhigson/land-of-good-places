@@ -1144,7 +1144,7 @@ export class KeychainShop implements GameSystem {
 
     const owned = ownedKeychainIds(state.inventory).has(keyring.id);
     const verb = owned ? 'Wear' : shopWords().verb;
-    return pressAction(`${verb} the ${shortName}!`, () => this.pickKeychain(keyring), item.icon);
+    return pressAction(`${verb} the ${shortName}!`, () => this.pickKeychain(keyring), item.icon, { kind: 'item', item });
   }
 
   /**
