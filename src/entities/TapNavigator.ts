@@ -42,11 +42,16 @@ import { dashBoost, dashBoostNow, dashSubsteps } from './tapDash';
  *   smooths down to a single waypoint — the tapped spot — so the walk is the
  *   same straight line, at the same speed, with the same easing into the
  *   marker, that it has always been.
- * - **A route only goes where her feet walk** (#891). The lattice is the
- *   physics world's floors joined within a step, so a wall she could jump is
- *   still a wall to a route: a tap on the fountain's water brings her to the
- *   plaza at its rim, and the jump in is hers (measured on seed 5: 0 of 24
- *   bearings of the water reached, 24 of 24 of the plaza round it).
+ * - **A route goes wherever she can get, hopping where it must** (Jim, 19
+ *   December 2026: *"it should be possible to run to new places if the player
+ *   wants to without judging them"*, and *"tapping on the fountain water
+ *   should jump up onto it, routing by jumping"*). Her route may cross what
+ *   her feet cannot by her own jump (`NavGrid`'s hops): into the fountain,
+ *   over the railway's fence onto the line, out of the top of the slide onto
+ *   the castle roof, onto or over a bed. Walking is preferred — a hop is
+ *   dear — so she hops only where the walk round is long or there is none.
+ *   She walks to where the hop takes off and presses jump, the button a child
+ *   presses ({@link hopLeg}); there is no teleport.
  * - **A route is planned once, per tap.** Following it costs one more distance
  *   check per frame than seeking did, and allocates nothing.
  * - **She sets off the moment she is asked, before the route is found.** A far
@@ -147,6 +152,30 @@ const REPLAN_SECONDS = 0.4;
 const HOP_SECONDS = 0.25;
 
 /**
+ * **On a hop of her route, she presses jump within this of the take-off**,
+ * metres — or the moment she runs into what she is hopping, whichever is
+ * first. Measured on her body (`NavGrid`'s `JUMP_RISE`): from touching a
+ * block to 1.9 m short of it carries her over one up to 1.3 m tall, at a walk
+ * or at half of one. The take-off is retired at {@link WAYPOINT_RADIUS}, so
+ * in practice she presses as she reaches it.
+ */
+const HOP_TAKEOFF_REACH = 1.2;
+
+/**
+ * Seconds between her presses on one hop: a jump that did not carry her over
+ * (a round rim she slid back off) is tried again as she lands, as a child
+ * would, until the stuck clock gives up.
+ */
+const HOP_AGAIN_SECONDS = 0.3;
+
+/**
+ * Presses on one hop before she stops trying: past this she stands where she
+ * is and the stuck clock gives her back the controls, rather than bouncing at
+ * a wall the route was wrong about.
+ */
+const HOP_TRIES = 4;
+
+/**
  * Attempts at a fresh route before a stuck walk is abandoned.
  *
  * One, not none, because the commonest reason a good route stops working is a
@@ -228,6 +257,17 @@ export class TapNavigator implements GameSystem {
    * place — planning a walk must not make garbage, and neither must walking it.
    */
   private readonly route = new Float32Array(MAX_ROUTE_WAYPOINTS * 2);
+  /** Per waypoint of {@link route}: 1 where she reaches it by a hop from the one before (`NavGrid.lastRouteJumps`). */
+  private readonly routeJumps = new Uint8Array(MAX_ROUTE_WAYPOINTS);
+  /** Per waypoint of {@link route}: the height of the floor it stands on. */
+  private readonly routeHeights = new Float32Array(MAX_ROUTE_WAYPOINTS);
+  /** Seconds before she may press jump again on this hop ({@link HOP_AGAIN_SECONDS}). */
+  private hopWait = 0;
+  /** Presses on the hop she is on ({@link HOP_TRIES}); a new leg or a new walk starts again. */
+  private hopTries = 0;
+  /** Where she stood when the route was planned: the take-off of a hop to its first waypoint. */
+  private routeFromX = 0;
+  private routeFromZ = 0;
   private routeLength = 0;
   private routeIndex = 0;
   private replansLeft = 0;
@@ -336,6 +376,9 @@ export class TapNavigator implements GameSystem {
     this.camera = camera;
     this.input = input;
     this.navGrid = navGrid;
+    // Her routes may hop (`NavGrid.findRoute`'s `free`); her companions' and
+    // the crowd's never do.
+    this.request.free = true;
     navGrid.reachAnchor = player.position;
     this.visibleCeiling = visibleCeiling;
     this.routes = routes;
@@ -390,6 +433,7 @@ export class TapNavigator implements GameSystem {
     this.active = true;
     this.running = point.doubleTap;
     this.replansLeft = REPLAN_ATTEMPTS;
+    this.hopTries = 0;
     // Planned before the marker is shown, because an unreachable destination
     // moves the target — and therefore the marker — to where she can get to.
     this.planRoute();
@@ -422,6 +466,7 @@ export class TapNavigator implements GameSystem {
     this.target.set(x, y, z);
     this.active = true;
     this.replansLeft = REPLAN_ATTEMPTS;
+    this.hopTries = 0;
 
     this.routeLength = 0;
     this.routeIndex = 0;
@@ -582,9 +627,26 @@ export class TapNavigator implements GameSystem {
     // Retire every waypoint already reached before deciding anything else, so a
     // route whose next two corners sit close together does not spend a frame
     // steering at one she is already standing on.
-    while (this.routeIndex < this.routeLength - 1 && this.legDistance() <= WAYPOINT_RADIUS) {
+    while (this.routeIndex < this.routeLength - 1 && this.legDistance() <= WAYPOINT_RADIUS && this.landed()) {
       this.routeIndex += 1;
+      this.hopTries = 0;
       this.beginLeg();
+    }
+
+    // --- hops -------------------------------------------------------------
+    // On a hop, she jumps as she reaches its take-off or runs into what it
+    // crosses, and again as she lands if she did not get over.
+    this.hopWait = Math.max(0, this.hopWait - dt);
+    if (
+      this.hopLeg() &&
+      this.hopWait === 0 &&
+      this.hopTries < HOP_TRIES &&
+      !this.player.isAirborne &&
+      (this.player.blocked || this.nearTakeoff())
+    ) {
+      this.input.pressVirtual('jump');
+      this.hopWait = HOP_AGAIN_SECONDS;
+      this.hopTries += 1;
     }
 
     const onFinalLeg = this.routeIndex >= this.routeLength - 1;
@@ -639,8 +701,9 @@ export class TapNavigator implements GameSystem {
     this.input.setNavigationSprint(this.running);
     // Eased back to real time over the last stretch, so the world is at its
     // own pace again where the walk's own easing into the marker starts
-    // (`DASH_BRAKE_SECONDS`).
-    this.boost = dashBoostNow(this.cruiseBoost, this.remainingRoute());
+    // (`DASH_BRAKE_SECONDS`) — and before each hop, so the jump is taken in
+    // real time, the one she was measured making.
+    this.boost = dashBoostNow(this.cruiseBoost, Math.min(this.remainingRoute(), this.toNextHop()));
 
     this.marker.moveTo(this.target.x, this.target.y, this.target.z);
     this.drawMarker(dt, elapsed, !this.quietWalk);
@@ -684,16 +747,18 @@ export class TapNavigator implements GameSystem {
     this.routeIndex = 0;
     this.routeLength = 0;
     const { x, y, z } = this.player.position;
+    this.routeFromX = x;
+    this.routeFromZ = z;
     if (this.routes) {
       this.routes.ask(this.request, this.navGrid, x, z, y, this.target.x, this.target.z, this.target.y);
       if (this.request.status === 'done') {
         this.request.status = 'idle';
-        this.takeRoute(this.request.count, this.request.reachedGoal, this.request.endY);
+        this.takeRoute(this.request.count, this.request.reachedGoal, this.request.endY, this.request.jumps, this.request.heights);
       }
       return;
     }
-    const count = this.navGrid.findRoute(x, z, y, this.target.x, this.target.z, this.target.y, this.route);
-    this.takeRoute(count, this.navGrid.lastRouteReachedGoal, this.navGrid.lastRouteEndY);
+    const count = this.navGrid.findRoute(x, z, y, this.target.x, this.target.z, this.target.y, this.route, true);
+    this.takeRoute(count, this.navGrid.lastRouteReachedGoal, this.navGrid.lastRouteEndY, this.navGrid.lastRouteJumps, this.navGrid.lastRouteHeights);
   }
 
   /**
@@ -702,9 +767,12 @@ export class TapNavigator implements GameSystem {
    * destination when it ends somewhere else. The three outcomes are
    * {@link planRoute}'s.
    */
-  private takeRoute(count: number, reachedGoal: boolean, endY: number): void {
+  private takeRoute(count: number, reachedGoal: boolean, endY: number, jumps: Uint8Array, heights: Float32Array): void {
     this.routeIndex = 0;
     this.routeLength = count;
+    this.hopWait = 0;
+    this.routeJumps.set(jumps);
+    this.routeHeights.set(heights);
     if (count === 0) return;
     if (reachedGoal) {
       // Stand the destination on the level the route actually ends on — the
@@ -738,7 +806,7 @@ export class TapNavigator implements GameSystem {
    */
   private routeLanded(): void {
     this.request.status = 'idle';
-    this.takeRoute(this.request.count, this.request.reachedGoal, this.request.endY);
+    this.takeRoute(this.request.count, this.request.reachedGoal, this.request.endY, this.request.jumps, this.request.heights);
     if (this.replanAsked) {
       // The early re-plan's ({@link REPLAN_SECONDS}): the same walk, so the
       // stall clock runs on and the speed-up stays as judged.
@@ -805,6 +873,56 @@ export class TapNavigator implements GameSystem {
     const { x, y, z } = this.player.position;
     if (this.navGrid.canStandAt(x, z, y)) return;
     this.input.pressVirtual('jump');
+  }
+
+  /** True while the waypoint she is walking to is reached by a hop from the one before. */
+  private hopLeg(): boolean {
+    return this.routeLength > 0 && this.routeJumps[this.routeIndex] === 1;
+  }
+
+  /** Where the hop she is on takes off: the waypoint before, or where she stood when the route was planned. */
+  private takeoffX(): number {
+    return this.routeIndex === 0 ? this.routeFromX : (this.route[(this.routeIndex - 1) * 2] ?? this.routeFromX);
+  }
+
+  private takeoffZ(): number {
+    return this.routeIndex === 0 ? this.routeFromZ : (this.route[(this.routeIndex - 1) * 2 + 1] ?? this.routeFromZ);
+  }
+
+  /** Within {@link HOP_TAKEOFF_REACH} of the take-off of the hop she is on. */
+  private nearTakeoff(): boolean {
+    const p = this.player.position;
+    return Math.hypot(this.takeoffX() - p.x, this.takeoffZ() - p.z) <= HOP_TAKEOFF_REACH;
+  }
+
+  /**
+   * On her feet, on the level of the waypoint she is walking to — which is
+   * what reaching a hop's landing means: under it, or pressed against what
+   * she is hopping beside it, is not there yet.
+   */
+  private landed(): boolean {
+    if (!this.hopLeg()) return true;
+    return !this.player.isAirborne && Math.abs(this.player.position.y - (this.routeHeights[this.routeIndex] ?? 0)) <= MAX_LEVEL_GAP;
+  }
+
+  /**
+   * Metres along the route to the take-off of the next hop ahead; 0 on a hop,
+   * `Infinity` with none ahead. What the dash eases down to, as it does to the
+   * marker ({@link update}).
+   */
+  private toNextHop(): number {
+    if (this.routeLength === 0) return Infinity;
+    if (this.hopLeg()) return 0;
+    let total = this.legDistance();
+    const route = this.route;
+    for (let index = this.routeIndex; index < this.routeLength - 1; index += 1) {
+      if (this.routeJumps[index + 1] === 1) return total;
+      total += Math.hypot(
+        (route[index * 2 + 2] ?? 0) - (route[index * 2] ?? 0),
+        (route[index * 2 + 3] ?? 0) - (route[index * 2 + 1] ?? 0),
+      );
+    }
+    return Infinity;
   }
 
   /**
