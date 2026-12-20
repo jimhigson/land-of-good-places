@@ -39,7 +39,7 @@ import type { ObstacleTops } from './flight';
 
 /** The grid's cell, metres. */
 const CELL = 2;
-/** A mesh (or instance) no wider than this in plan, metres, is read by its own box; a wider one by its vertices. */
+/** An instance no wider than this in plan, metres, is read by its own box; a wider one by its vertices. */
 const SMALL = 8;
 /** A thing whose bottom is this far over the ground, metres, is sky, not park. */
 const FLOATING = 45;
@@ -70,11 +70,12 @@ export class DrawnTops implements ObstacleTops {
   }
 
   /**
-   * Every mesh at or under `roots`, but none under `skip`, written in: a small
-   * one by its own box, turned and leant as it is placed (so its top is its
-   * real top, not an axis-aligned box's corner over the planet's curve); a big
-   * one vertex by vertex, so a lawn or a path ribbon that follows the ground
-   * reads as the ground it is, and a garland as the line it is.
+   * Every mesh at or under `roots`, but none under `skip`, written in. An
+   * instance (a tree, a bush, a lamp) by its own box, turned and leant as it is
+   * placed, so its top is its real top; a big instance, and every mesh that is
+   * not instanced (built in world space, where its own box is the world's),
+   * vertex by vertex — so a path ribbon or a lawn that follows the ground reads
+   * as the ground it is, and a garland as the line it is.
    */
   read(roots: readonly Object3D[], skip: readonly Object3D[]): void {
     const skipped = new Set(skip);
@@ -87,10 +88,10 @@ export class DrawnTops implements ObstacleTops {
         if (object instanceof InstancedMesh) {
           for (let i = 0; i < object.count; i += 1) {
             object.getMatrixAt(i, _instance);
-            this.addMesh(geometry, _matrix.multiplyMatrices(object.matrixWorld, _instance));
+            this.addMesh(geometry, _matrix.multiplyMatrices(object.matrixWorld, _instance), true);
           }
         } else {
-          this.addMesh(geometry, object.matrixWorld);
+          this.addMesh(geometry, object.matrixWorld, false);
         }
       }
       for (const child of object.children) visit(child);
@@ -117,7 +118,8 @@ export class DrawnTops implements ObstacleTops {
     const cz = Math.round((z - this.minZ) / CELL);
     for (let dz = -reach; dz <= reach; dz += 1) {
       for (let dx = -reach; dx <= reach; dx += 1) {
-        if ((dx * dx + dz * dz) * CELL * CELL > (radius + CELL) * (radius + CELL)) continue;
+        // A cell counts if any of it can be within the radius: its middle within radius + its half-diagonal.
+        if ((dx * dx + dz * dz) * CELL * CELL > (radius + CELL * Math.SQRT1_2) ** 2) continue;
         const column = cx + dx;
         const row = cz + dz;
         if (column < 0 || row < 0 || column >= this.columns || row >= this.rows) continue;
@@ -158,8 +160,8 @@ export class DrawnTops implements ObstacleTops {
     return planetRadiusAt(_from.x - _up.x * hit.timeOfImpact, _from.y - _up.y * hit.timeOfImpact, _from.z - _up.z * hit.timeOfImpact);
   }
 
-  /** One mesh (or one instance of it) placed by `matrix`: by its own box if it is small, else by its vertices. */
-  private addMesh(geometry: BufferGeometry, matrix: Matrix4): void {
+  /** One mesh (or one instance of it) placed by `matrix`: by its own box if it may be (`byBox`) and is small, else by its vertices. */
+  private addMesh(geometry: BufferGeometry, matrix: Matrix4, byBox: boolean): void {
     const box = geometry.boundingBox!;
     if (box.isEmpty()) return;
     let top = Number.NEGATIVE_INFINITY;
@@ -179,7 +181,7 @@ export class DrawnTops implements ObstacleTops {
       maxZ = Math.max(maxZ, _corner.z);
     }
     if (lowest > FLOATING) return;
-    if (maxX - minX <= SMALL && maxZ - minZ <= SMALL) {
+    if (byBox && maxX - minX <= SMALL && maxZ - minZ <= SMALL) {
       this.fill(minX, maxX, minZ, maxZ, top);
       return;
     }
