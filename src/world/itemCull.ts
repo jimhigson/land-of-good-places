@@ -147,10 +147,11 @@ function sphereIn(p: Planes, x: number, y: number, z: number, r: number): boolea
   return true;
 }
 
-function maxScaleOf(e: ArrayLike<number>): number {
-  const sx = e[0]! * e[0]! + e[1]! * e[1]! + e[2]! * e[2]!;
-  const sy = e[4]! * e[4]! + e[5]! * e[5]! + e[6]! * e[6]!;
-  const sz = e[8]! * e[8]! + e[9]! * e[9]! + e[10]! * e[10]!;
+/** The largest axis scale of the 4×4 matrix at `e[o..o+15]`. */
+function maxScaleOf(e: ArrayLike<number>, o = 0): number {
+  const sx = e[o]! * e[o]! + e[o + 1]! * e[o + 1]! + e[o + 2]! * e[o + 2]!;
+  const sy = e[o + 4]! * e[o + 4]! + e[o + 5]! * e[o + 5]! + e[o + 6]! * e[o + 6]!;
+  const sz = e[o + 8]! * e[o + 8]! + e[o + 9]! * e[o + 9]! + e[o + 10]! * e[o + 10]!;
   return Math.sqrt(Math.max(sx, sy, sz));
 }
 
@@ -221,7 +222,7 @@ class InstancedItems {
   private previousLength = -1;
   private previousMain = -1;
   private seen: Uint8Array;
-  private geometrySphere = { x: 0, y: 0, z: 0, r: 0 };
+  private readonly geometrySphere = { x: NaN, y: NaN, z: NaN, r: NaN };
   mainCount = 0;
   shadowCount = 0;
   /** Items this frame (live or not), for {@link ItemCull.last}. */
@@ -285,7 +286,10 @@ class InstancedItems {
     const sphereMoved = gs.center.x !== this.geometrySphere.x || gs.center.y !== this.geometrySphere.y || gs.center.z !== this.geometrySphere.z || gs.radius !== this.geometrySphere.r;
     let localChanged = false;
     if (this.master.version !== this.masterVersion || n !== this.count || sphereMoved) {
-      this.geometrySphere = { x: gs.center.x, y: gs.center.y, z: gs.center.z, r: gs.radius };
+      this.geometrySphere.x = gs.center.x;
+      this.geometrySphere.y = gs.center.y;
+      this.geometrySphere.z = gs.center.z;
+      this.geometrySphere.r = gs.radius;
       const a = this.master.array;
       for (let i = 0; i < n; i += 1) {
         const o = i * 16;
@@ -298,7 +302,7 @@ class InstancedItems {
         this.local[i * 4] = a[o]! * cx + a[o + 4]! * cy + a[o + 8]! * cz + a[o + 12]!;
         this.local[i * 4 + 1] = a[o + 1]! * cx + a[o + 5]! * cy + a[o + 9]! * cz + a[o + 13]!;
         this.local[i * 4 + 2] = a[o + 2]! * cx + a[o + 6]! * cy + a[o + 10]! * cz + a[o + 14]!;
-        this.local[i * 4 + 3] = gs.radius * maxScaleOf(a.subarray(o, o + 16));
+        this.local[i * 4 + 3] = gs.radius * maxScaleOf(a, o);
       }
       this.count = n;
       this.masterVersion = this.master.version;
