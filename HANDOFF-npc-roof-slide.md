@@ -41,6 +41,11 @@
   `CROWD_SLIDER_GROUPS`, Building owns + `carryRoofRiders`, World calls it.
 - Emerge onto the roof only when no camera has a line of sight to the
   arrival cell (`npcView.onScreen` + `physics.sweepClear` from the eye).
-- Next: tsc (queued on the lock), headless boot on :5885 with
-  `scratchpad/npc-roof-slide/boot.mjs` (needs `vite dev`: `window.game` is
-  DEV-only), screenshots, PR.
+- PR #976 open. tsc 0, typecheck:test 0, crowd trace identical to main.
+- Boot 1 (seed 5, `/spawn` 24 m before the door, `?roofSlide=often`): in at
+  the door ~35 s, climb 8 s, up on the roof, look-outs, hop at 100 s, sliding
+  ~4 m/s. The follow camera does not show the roof: boot2.mjs uses a free
+  `game.cameraOverride` on the ground instead.
+- Force-push is refused here: main is merged in instead of rebased.
+- Wheelchair users (#974): the hop is a tucked 'seated' posture, so the chair
+  folds away as for any ride; hidden parts are skipped by `forEachDrawnPart`.
