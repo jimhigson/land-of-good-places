@@ -103,11 +103,13 @@ describe('park point', () => {
   });
 
   it('control: the orthographic plan reads the same radial distance short', () => {
-    // At 110 m along the ground the old plan's column radius is R·sin(110/R).
+    // At 110 m along the ground the old plan's column radius is R·sin(110/R) on
+    // the cap: 4.53 m short on R = 220, 5.95 m on R = 198. The terrain's waves
+    // move the drawn point by well under a fifth of that.
     const p = parkPolar(0.3, 110);
     const world = worldOf(p, 0, new Vector3());
     const planRadius = Math.hypot(world.x, world.z);
-    expect(110 - planRadius).toBeGreaterThan(5);
+    expect(110 - planRadius).toBeGreaterThan(0.8 * (110 - R * Math.sin(110 / R)));
   });
 
   it('measures the walk between two points as the great circle does', () => {
@@ -129,14 +131,19 @@ describe('park point', () => {
   });
 
   it('bounds the walk between the two chart readings, both ways round', () => {
+    // The slack is `Geo.arcTo`'s own precision, not a margin on the bound: it
+    // reads coincident directions through acos, which measured 3.3e-6 m on two
+    // copies of the centre. Ten micrometres is far below anything a bound is
+    // ever asked to decide.
+    const ACOS_SLACK = 1e-5;
     let pairs = 0;
     let tangentialLong = 0;
     for (const a of spread()) {
       for (const b of spread()) {
         if (a === b) continue;
         const walk = arcBetween(a, b);
-        expect(arcAtMost(a, b)).toBeGreaterThanOrEqual(walk - 1e-9);
-        expect(arcAtLeast(a, b)).toBeLessThanOrEqual(walk + 1e-9);
+        expect(arcAtMost(a, b)).toBeGreaterThanOrEqual(walk - ACOS_SLACK);
+        expect(arcAtLeast(a, b)).toBeLessThanOrEqual(walk + ACOS_SLACK);
         pairs += 1;
         tangentialLong = Math.max(tangentialLong, arcAtMost(a, b) - walk);
       }
