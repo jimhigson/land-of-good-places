@@ -422,7 +422,7 @@ export function createRipika(options: RipikaOptions = {}): RipikaHandle {
 
   const ripikaHead = buildRipikaHead(HEAD, options);
   headPivot.add(ripikaHead.group);
-  addPetAttachPoints('ripika', body, headPivot);
+  addPetAttachPoints('ripika', body, headPivot, { left: limbs.leftLeg, right: limbs.rightLeg });
 
   const handle: RipikaHandle = {
     root,

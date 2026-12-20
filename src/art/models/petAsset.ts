@@ -167,10 +167,16 @@ export function petMirroredOutlineGeometry(...names: string[]): BufferGeometry {
  * **Where the wardrobe hangs clothes** (`petClothes.ts`' `measurePetFit`): an
  * empty named `attach.<slot>` for each of a body plan's points in the
  * Artist's file (`<plan>.attach.<slot>`, `pets_constants.py`). The hat's goes
- * on the head, so it nods with her; the rest on the body. Empties have no
- * geometry, so they change no measured size.
+ * on the head, so it nods with her; a foot's on its leg where the walk swings
+ * legs (RiPika's), so a shoe steps with it; the rest on the body. Empties have
+ * no geometry, so they change no measured size.
  */
-export function addPetAttachPoints(plan: 'critter' | 'puff' | 'ripika', body: Object3D, head: Object3D): void {
+export function addPetAttachPoints(
+  plan: 'critter' | 'puff' | 'ripika',
+  body: Object3D,
+  head: Object3D,
+  legs?: { readonly left: Object3D; readonly right: Object3D },
+): void {
   const prefix = `${plan}.attach.`;
   for (const name of petEmptyNames()) {
     if (!name.startsWith(prefix)) continue;
@@ -178,12 +184,12 @@ export function addPetAttachPoints(plan: 'critter' | 'puff' | 'ripika', body: Ob
     const marker = new Object3D();
     marker.name = `attach.${slot}`;
     marker.position.copy(petEmpty(name).position);
-    if (slot === 'hat') {
-      marker.position.sub(head.position);
-      head.add(marker);
-    } else {
-      body.add(marker);
-    }
+    const leg = slot === 'foot.L' ? legs?.left : slot === 'foot.R' ? legs?.right : undefined;
+    const parent = slot === 'hat' ? head : (leg ?? body);
+    // Each parent here hangs straight off `body`, unturned: its position is
+    // its whole offset.
+    if (parent !== body) marker.position.sub(parent.position);
+    parent.add(marker);
   }
 }
 
