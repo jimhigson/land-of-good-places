@@ -87,7 +87,16 @@ take the lift; anyone may.
     (`5f8d7a5ae`: frame + car via style/bake.ts, panes one glass mesh).
   - Sky Cruiser car through the exit lift (seed 3): the station planner now refuses a pose whose
     lift is within PLAYER_RADIUS of the car's envelope (`StationRoute.envelopeGap`) — placement.
+- CI on fb550afd8: collider-fit now passes; render-budget park 443/437 (was 497), rail race
+  1206/1257 (passes). Leaves instanced (`e0b55171f`): 15 -> 9 draws a lift, expect park ~425.
+  Local bundle: tsc 0, fresh seed 0 r0 attempt 0 (the intruder fix holds), probe 0.
   Mine, NOT yet understood:
+  - swept bus: seed 5 (1912463866) child "NOT BUILT", reason only "Node.js v26.15.0" (passed on
+    9acfa0aaa). Hydrated parks replay `built.cruiserStation`, so the new refusal cannot run there.
+    Reproduction queued: scratchpad/ride-lifts/swept5.sh -> rl-swept5.err.
+  - shard 7 layout-rung: MACHINERY_SEED 14 no longer reaches decision zero (40 refusals, 22 rung-1,
+    18 rung-2, 11 restarts). A fresh-solve test: the bigger Rail Race plot changed the search. The
+    file's own remedy is to swap the seed, measured on the combined layout (park-bigger's).
   - check:map-indoors (shard 12): castle great hall exit lands 0.497 m off the door spot (main 0.002).
   - shard 6: "she set off within 2 frames of every tap; late: mall, 19 m" (tap latency).
   - shard 7 check:layout-rung: no decision zero under LGP_LAYOUT_REFUSE=hotel:40 (11 restarts) —
