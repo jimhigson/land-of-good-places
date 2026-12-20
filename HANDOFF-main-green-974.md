@@ -24,8 +24,15 @@ Measuring worktree for main's own numbers: `.claude/worktrees/main-green-974-bas
       chunkPart (Sky Cruiser car precedent). loadGame() fetches it, the
       creator preview fetches it on first pick, eagerInteriors and
       check-rail-race provide it in Node, check:boot-chunk lists it lazy.
-- [ ] verify: tsc, typecheck:test, flat-primitives, cycle-tdz,
-      seed-coverage, boot-chunk, rail-race (scratchpad/mg/verify.sh)
+- [x] CI on 9106813f3: everything green (Coplanar faces, all 16 parks,
+      procgen, preview) except check:boot-chunk at 5170 KB > 5120: the
+      rest of the overage is from later merges (face paint art +42 KB in
+      the ripika chunk, model icons). Diffs: scratchpad/mg/n9xx.txt.
+- [x] arcade's outside fetched with the game (03b11e3da): ARCADE_EXTERIOR_MODEL
+      in world/arcade/exteriorModel.ts, welcome-sign precedent, ~228 KB.
+- [ ] CI on 03b11e3da. The shared lock queue is ~35 deep, so local
+      verify.sh (tsc, typecheck:test, cycle-tdz, seed-coverage, boot-chunk,
+      rail-race) was still waiting after 40 min; CI is the instrument.
 - [ ] CI on the PR for anything else red. Main's own workflows (Deploy,
       Live version, Update adoption) are green for 9b89f1cf2..f6dd2f08e;
       the merged PRs' CI runs were all cancelled, so CI here is the only
