@@ -34,5 +34,14 @@ spot again" — must come back in the same space/room/deck.
   dismount putDown searchReach, check:exits NOT_DRIVEN keys for restorePlace.
 - Before-run: KEEP_BUILDS=<scratchpad>/before, builds from commit ba3fefdc5
   (pre-fix game code). Stamps A 31a166488fda58d0, B 4e4d5548bac38a4a.
-- Next: after-run with a fresh KEEP_BUILDS dir; `git worktree remove --force`
-  each tree-b when done; open PR.
+- After builds: KEEP_BUILDS=<scratchpad>/after-builds (fix code).
+- Proof flow is the RELOAD update path (deploy, she reloads, boot gate takes
+  B). The mid-play gate cannot be used: `Hud` does `#ui-root.innerHTML = ''`
+  and the gate lives in `#ui-root`, so once a game runs the gate is detached —
+  and `show()` still swallows the keyboard. Side-found: file an issue, do not fix.
+- Machine load ~200: harness timeouts are generous (minutes). Run ONE proof at
+  a time.
+- Unit test test/store/save-place-carries-forward.test.ts: red on main's
+  save.ts (seed dropped), green here.
+- Next: after-run green, before-run red; `git worktree remove --force` each
+  tree-b; open PR; file gate issue.
