@@ -53,4 +53,23 @@ Jim, 20 Dec 2026: sit on a sofa in the suite and watch a large TV; three shows
 - [x] Keeb-Kerb show
 - [x] PR #997 opened (body: scratchpad `hotel-tv-agent/pr-body.md`)
 - [x] remote fits phones both ways (390x844, 844x390)
-- [ ] preview URL from the PR comment; full check:hotel result; CI green
+- [x] preview for 7355bac checked at /hotel-tv (HTTP 200, sat at the telly)
+- [ ] CI green. Run on 7355bac (50657436302), mine vs main's:
+  - MINE, fixed in 2fcef93: check:flat-primitives, 7 sites in tv/ (flat-ok: the
+    shows are their own flat scenes; the hotel is its own flat space).
+  - MINE, fixed in d73be14: check:coplanar NEW bigTv|hotel.wall (bench ink hull
+    in the partition's face: 0.02 whisker = 0.02 outline) and WORSE sofa|sofa
+    (arms ran through the backrest; now stop at its face — every hotel sofa,
+    so their sofa|sofa baseline entries go LOOSE: delete what the check names).
+    sweepCoplanar on one sofa: 4 pairs -> 0; old TV z reproduces CI's 1.05 m².
+  - MINE (coverage), d73be14: check:exits enumerates every teleportTo;
+    arriveAndSit's is now driven (the /hotel-tv block after /hotel-cafe).
+  - check:exits ran out of shard 3's clock (23m29s in it) — it runs ~20 min on
+    every branch; watch whether mine is slower.
+  - MAIN's, on every branch's run today, not this PR: shard 2 ball-pit kick,
+    shard 4 check:hotel (kitten 0.63 m frame; #605 toy.star#3 across a suite
+    partition), shard 6 check:nav-frame, shard 17 map-indoors Reptile House,
+    shard 19 walk/dash times, coplanar castle.mall stickerPet NEW + suite
+    artwork|sconce LOOSE. A main-reds agent is on them (scratchpad/main-reds).
+- [ ] locked batch (flat-primitives, coplanar, exits): scratchpad
+  hotel-tv-agent/locked-batch.log; check:hotel: hotel-tv-agent/check-hotel.log
