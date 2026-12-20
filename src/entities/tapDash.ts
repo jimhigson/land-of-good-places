@@ -190,8 +190,15 @@ export const DASH_ENDS_SECONDS = 0.1;
  */
 export const DASH_MAX_BOOST = 20;
 
-/** The least wall time a catch-up divides by: a journey past its budget finishes at {@link DASH_MAX_BOOST} at most. */
-export const DASH_LAST_SECONDS = 1;
+/**
+ * The least wall time a catch-up divides by, in seconds: a journey at or past
+ * the end of its budget is not asked for an infinite speed-up, only
+ * {@link DASH_MAX_BOOST} at most. Well under the brake's own
+ * {@link DASH_BRAKE_SECONDS}, so a journey on time never meets it: at a
+ * 1 s floor the last second of every journey decayed towards real time instead
+ * of cruising into the brake, and the longest routes ran 9.45 s.
+ */
+export const DASH_LAST_SECONDS = 0.05;
 
 /**
  * Seconds of walking `metres` of route with `hops` hops in it and `turning`
@@ -214,7 +221,17 @@ export function walkSecondsEstimate(metres: number, hops: number, turning: numbe
  */
 export function dashBoostToFit(walkLeft: number, wallLeft: number): number {
   if (!(walkLeft > wallLeft)) return 1;
-  return Math.min(DASH_MAX_BOOST, walkLeft / Math.max(wallLeft, DASH_LAST_SECONDS));
+  // The brake into the marker (`dashBoostNow`) costs `DASH_BRAKE_SECONDS ·
+  // ln B` more wall time than cruising its ground at B would, so B is what
+  // walks `walkLeft` in `wallLeft` less that: `B = walkLeft / (wallLeft −
+  // c·ln B)`, found by a few steps from the brake-less answer (each step
+  // moves it by c / wallLeft of the last, a few percent). At B = 1 the brake
+  // costs nothing, so a journey just past the budget is sped up just past 1.
+  let boost = Math.min(DASH_MAX_BOOST, walkLeft / Math.max(wallLeft, DASH_LAST_SECONDS));
+  for (let step = 0; step < 4; step += 1) {
+    boost = Math.min(DASH_MAX_BOOST, walkLeft / Math.max(wallLeft - DASH_BRAKE_SECONDS * Math.log(boost), DASH_LAST_SECONDS));
+  }
+  return boost;
 }
 
 /** {@link dashCruiseSpeed} as a multiple of the walk: the time scale a straight journey of `routeLength` metres cruises at. */
@@ -230,6 +247,17 @@ export function dashCruiseSpeed(routeLength: number): number {
 /** The cruise time of a journey: `L / speed(L)`. Door to door adds the run-in. */
 export function dashSeconds(routeLength: number): number {
   return routeLength / dashCruiseSpeed(routeLength);
+}
+
+/**
+ * **What the budget holds a straight journey to**: its cruise and the extra
+ * wall time of the brake into the marker ({@link DASH_BRAKE_SECONDS} · ln of
+ * the boost) — `L / v` for a walk, exactly {@link DASH_WALK_SECONDS} for any
+ * journey sped up. Door to door adds only the world winding up at the start,
+ * which a journey judged every frame catches up.
+ */
+export function dashJourneySeconds(routeLength: number): number {
+  return dashSeconds(routeLength) + DASH_BRAKE_SECONDS * Math.log(dashBoost(routeLength));
 }
 
 /**

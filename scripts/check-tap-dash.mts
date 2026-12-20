@@ -113,6 +113,7 @@ import {
   dashBoost,
   dashBoostNow,
   dashCruiseSpeed,
+  dashJourneySeconds,
   dashSeconds,
   dashSubsteps,
   DASH_MAX_STRIDES,
@@ -1052,7 +1053,8 @@ function curve(): void {
   let notJust = '';
   let previous = 0;
   for (let L = 0.05; L <= 1000; L += 0.05) {
-    const t = dashSeconds(L);
+    // The cruise and the brake's extra: what the budget holds a journey to.
+    const t = dashJourneySeconds(L);
     const speed = dashCruiseSpeed(L);
     if (L / v <= DASH_WALK_SECONDS && speed !== v && walkBelow) {
       walkBelow = false;
@@ -1070,7 +1072,7 @@ function curve(): void {
     // (Jim, 20 Dec 2026): neither slower than the budget nor faster.
     if (L / v > DASH_WALK_SECONDS && Math.abs(t - DASH_WALK_SECONDS) > 1e-6 && justEnough) {
       justEnough = false;
-      notJust = `${L.toFixed(2)} m (${(L / v).toFixed(2)} s at a walk) cruises in ${t.toFixed(4)} s`;
+      notJust = `${L.toFixed(2)} m (${(L / v).toFixed(2)} s at a walk) cruises and brakes in ${t.toFixed(4)} s`;
     }
     previous = t;
   }
@@ -1080,9 +1082,9 @@ function curve(): void {
   check(monotonic, `travel time never falls as the journey grows (0-1000 m at 5 cm)${monotonic ? '' : ` — ${worstDrop}`}`);
   check(
     underCap && DASH_CRUISE_SECONDS < DASH_MAX_SECONDS,
-    `no journey cruises longer than ${DASH_CRUISE_SECONDS} s (1 km: ${dashSeconds(1000).toFixed(3)} s), under the ${DASH_MAX_SECONDS} s door-to-door cap${underCap ? '' : ` — ${overCap}`}`,
+    `no journey cruises and brakes for longer than ${DASH_CRUISE_SECONDS} s (1 km: ${dashJourneySeconds(1000).toFixed(3)} s at ${dashBoost(1000).toFixed(1)}x), under the ${DASH_MAX_SECONDS} s door-to-door cap${underCap ? '' : ` — ${overCap}`}`,
   );
-  check(justEnough, `every journey of more than ${DASH_WALK_SECONDS} s at a walk is sped up only enough to cruise in ${DASH_WALK_SECONDS} s${justEnough ? '' : ` — ${notJust}`}`);
+  check(justEnough, `every journey of more than ${DASH_WALK_SECONDS} s at a walk is sped up only enough to cruise and brake in ${DASH_WALK_SECONDS} s${justEnough ? '' : ` — ${notJust}`}`);
   check(
     DASH_STRIDE <= PLAYER_LONGEST_STEP && DASH_STRIDE < ARRIVE_RADIUS && DASH_STRIDE < WAYPOINT_RADIUS,
     `a stride (${DASH_STRIDE} m) fits PLAYER_LONGEST_STEP (${PLAYER_LONGEST_STEP.toFixed(3)}), ARRIVE_RADIUS (${ARRIVE_RADIUS}) and WAYPOINT_RADIUS (${WAYPOINT_RADIUS})`,

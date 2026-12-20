@@ -9,7 +9,7 @@ import { ROUTE_PRIORITY, RouteRequest, type RouteScheduler } from '../world/rout
 import { TapMarker } from '../art/models/tapMarker';
 import type { Player } from './Player';
 import { PLAYER_MAX_SPEED, PLAYER_SPRINT_MULTIPLIER } from '../core/constants';
-import { DASH_WALK_SECONDS, dashBoostNow, dashBoostToFit, dashSubsteps, walkSecondsEstimate } from './tapDash';
+import { DASH_BRAKE_SECONDS, DASH_WALK_SECONDS, dashBoostNow, dashBoostToFit, dashSubsteps, walkSecondsEstimate } from './tapDash';
 
 /**
  * Tap a place, and Eleri walks there — round whatever is in the way.
@@ -1096,6 +1096,9 @@ export class TapNavigator implements GameSystem {
    * it has.
    */
   private planDash(scripted: boolean): void {
+    // Judged afresh: the cruise of a journey this one replaced stands for
+    // nothing here (`judgeDash` keeps the one it brakes from).
+    this.cruiseBoost = 1;
     this.judgeDash(scripted);
     this.boost = dashBoostNow(this.cruiseBoost, this.remainingRoute());
   }
@@ -1116,6 +1119,9 @@ export class TapNavigator implements GameSystem {
       this.cruiseBoost = 1;
       return;
     }
+    // In the brake already, the cruise it brakes from stands: what is left
+    // there is the brake's, and `dashBoostToFit` has paid for it.
+    if (this.remainingRoute() < this.cruiseBoost * PLAYER_MAX_SPEED * DASH_BRAKE_SECONDS) return;
     const fit = dashBoostToFit(this.walkSecondsLeft(), DASH_WALK_SECONDS - this.journeySeconds);
     this.cruiseBoost = this.sinceProgress > REPLAN_SECONDS ? Math.min(fit, this.cruiseBoost) : fit;
   }
