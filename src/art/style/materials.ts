@@ -348,6 +348,17 @@ export function addSmoothOutline(mesh: Mesh, thickness = 0.016, colour?: number)
   return addOutlineFromGeometry(mesh, welded, thickness, colour);
 }
 
+/**
+ * {@link addOutline} with the hull taken from **another geometry** than the
+ * mesh draws — for a surface cut into several meshes edge to edge (a pet's fur
+ * and its belly, `pets.ts`), whose outline must be the hull of the *whole*
+ * surface. Outlining one piece alone leaves the cut's edge of its hull
+ * standing proud of the other piece, drawn as a ragged ink line across her.
+ */
+export function addOutlineOf(mesh: Mesh, geometry: BufferGeometry, thickness = 0.016, colour?: number): Mesh {
+  return addOutlineFromGeometry(mesh, geometry, thickness, colour);
+}
+
 /** The shared tail of {@link addOutline}/{@link addSmoothOutline}. */
 function addOutlineFromGeometry(
   mesh: Mesh,
