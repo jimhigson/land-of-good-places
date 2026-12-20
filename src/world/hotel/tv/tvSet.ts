@@ -37,6 +37,8 @@ const PLINTH = 0.04;
 const BEZEL_BACK_GAP = 0.02;
 /** The picture stands this far proud of the bezel's front. */
 const SCREEN_PROUD = 0.015;
+/** The ink hull round the bench and the bezel: it stands this far out of every face, the back included. */
+export const TV_OUTLINE = 0.02;
 
 const BEZEL_BOTTOM = BENCH_HEIGHT + PLINTH;
 const BEZEL_HEIGHT = TV_SCREEN_HEIGHT + BEZEL * 2;
@@ -68,7 +70,7 @@ export function createBigTv(): BigTv {
   const wood = toonMaterial(PALETTE.woodLight);
   const bench = solid(new Mesh(new BoxGeometry(BENCH_WIDTH, BENCH_HEIGHT, BENCH_DEPTH), wood));
   bench.position.y = BENCH_HEIGHT / 2;
-  addOutline(bench, 0.02);
+  addOutline(bench, TV_OUTLINE);
   root.add(bench);
   const drawerWood = toonMaterial(PALETTE.wood);
   const pull = toonMaterial(PALETTE.markerLilac);
@@ -89,7 +91,7 @@ export function createBigTv(): BigTv {
   root.add(plinth);
   const bezel = solid(new Mesh(new BoxGeometry(TV_SCREEN_WIDTH + BEZEL * 2, BEZEL_HEIGHT, BEZEL_DEPTH), plum));
   bezel.position.set(0, TV_SCREEN_Y, bezelZ);
-  addOutline(bezel, 0.02);
+  addOutline(bezel, TV_OUTLINE);
   root.add(bezel);
 
   // The power light, bottom right of the bezel.

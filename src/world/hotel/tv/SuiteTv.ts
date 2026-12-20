@@ -23,7 +23,7 @@ import { createAxolotlShow } from './axolotlShow';
 import { createKeebKerbShow } from './keebKerbShow';
 import { createParkTourShow } from './parkTourShow';
 import type { ParkView, TvShow, TvShowId } from './shows';
-import { createBigTv, OFF_SCREEN, TV_HALF_X, TV_HALF_Z, TV_SCREEN_HEIGHT, TV_SCREEN_WIDTH, TV_SCREEN_Y, TV_SCREEN_Z, TV_TOP } from './tvSet';
+import { createBigTv, OFF_SCREEN, TV_HALF_X, TV_HALF_Z, TV_OUTLINE, TV_SCREEN_HEIGHT, TV_SCREEN_WIDTH, TV_SCREEN_Y, TV_SCREEN_Z, TV_TOP } from './tvSet';
 
 /**
  * **Sitting down to watch telly in the suite** — Jim, 20 Dec 2026: *"In the
@@ -58,8 +58,16 @@ import { createBigTv, OFF_SCREEN, TV_HALF_X, TV_HALF_Z, TV_SCREEN_HEIGHT, TV_SCR
 
 /** Where the telly stands, the suite's local metres: mid-way along the lounge's east half, backed on the hall wall. */
 export const SUITE_TV_X = 14.5;
-/** The hall partition's lounge face, plus a whisker, plus half the bench. */
-export const SUITE_TV_Z = 1.7 + SUITE_PARTITION_HALF + 0.02 + TV_HALF_Z;
+/**
+ * How far the bench's ink hull stands off the wall behind it. Clear air, not a
+ * whisker: a hull a few millimetres off the wall's face is one plane with it
+ * as far as the depth buffer can tell, and flickers (ART_DIRECTION, "two
+ * surfaces in the same plane"). At 0.02 m with no {@link TV_OUTLINE} in the
+ * sum, the hull sat exactly in the wall's face — `check:coplanar` caught it.
+ */
+const TV_WALL_GAP = 0.03;
+/** The hall partition's lounge face, the gap, the bench's ink, then half the bench. */
+export const SUITE_TV_Z = 1.7 + SUITE_PARTITION_HALF + TV_WALL_GAP + TV_OUTLINE + TV_HALF_Z;
 /** The sofa, facing it across the rug — a comfy telly distance for a 2.9 m screen. */
 export const SUITE_TV_SOFA_X = SUITE_TV_X;
 export const SUITE_TV_SOFA_Z = SUITE_TV_Z + 4.4;
