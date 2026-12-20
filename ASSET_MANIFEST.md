@@ -1605,7 +1605,7 @@ writes the same `.glb` byte for byte.
 
 **Renders** (`art/renders/pets/`): `clothes-lineup-{front,back,iso}.png`,
 every pet dressed; `clothes-{hats,jackets,dresses,shoes}.png`, each garment on
-each body it suits; `clothes-in-game.png`, the kitten in what she chose at the
+each body it suits; `clothes-snakes.png`, the four hats on the snakes; `clothes-in-game.png`, the kitten in what she chose at the
 wardrobe (left) and then with RiPika in sun hats, cardigans and wellies
 (right), from the game; `clothes-wardrobe-rail.png`, the rail. The line-ups
 are `pet-samples.html?pets=…&wear=…` (dev server only).
