@@ -46,7 +46,7 @@ import type { Sky } from './Sky';
 import type { FrameContext, GameSystem } from '../core/types';
 import type { Player } from '../entities/Player';
 import type { OpenAreaPoint, PutDownSpace } from './dismount';
-import type { LeavableBuilding } from './wayOut';
+import type { LeavableBuilding, WayOut } from './wayOut';
 import type { AnchorId } from './anchors';
 import type { RouteConnector } from './NavGrid';
 import { groundNear } from './building/ground';
@@ -1134,6 +1134,34 @@ export class World implements GameSystem {
     if (space === SPACE_LIBRARY) return this.library;
     if (space === SPACE_ARCADE) return this.arcade;
     return null;
+  }
+
+  /**
+   * **The door outside a space that no longer exists** — where a save names a
+   * room this build has never heard of (the single `castle` id from before
+   * the floors split, a hotel floor taken away), the nearest thing to where
+   * she was is the front door of the building it was in, which still stands.
+   * The building is the one its id's stem names (`castle.…`, `hotel.…`,
+   * `reptileHouse…`, `library`, `arcade` — `spaces.ts`'s own naming), and the
+   * door is that building's own way out ({@link LeavableBuilding.wayOut}), so
+   * it cannot drift from the door she would have walked out of. `null` for an
+   * id from no building at all.
+   */
+  doorOfLostSpace(space: SpaceId): WayOut | null {
+    const stem = space.split('.')[0];
+    const building =
+      stem === 'castle'
+        ? this.building
+        : stem === 'hotel'
+          ? this.hotel
+          : stem === 'reptileHouse'
+            ? this.reptileHouse
+            : stem === 'library'
+              ? this.library
+              : stem === 'arcade'
+                ? this.arcade
+                : null;
+    return building?.wayOut() ?? null;
   }
 
   /**
