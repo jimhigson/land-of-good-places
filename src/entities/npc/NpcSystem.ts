@@ -1,4 +1,4 @@
-import { Group, Object3D, Vector3 } from 'three';
+import { Group, Object3D, Quaternion, Vector3 } from 'three';
 import { PARK_AREA_MULTIPLIER, PARK_BOUNDARY, PARK_TARGET_AREA } from '../../world/boundary';
 import { ART } from '../../art/style/artPalette';
 import { PALETTE } from '../../core/palette';
@@ -19,7 +19,7 @@ import type { Physics } from '../../physics/Physics';
 import { NPC_RADIUS, PARADE_MEMBER_RADIUS, PLAYER_RADIUS } from '../../core/constants';
 import type { OnTheLine } from '../../world/train/ParkTrain';
 import { trainService, type TrainPassenger } from '../../world/train/service';
-import { terrainHeight } from '../../world/terrain';
+import { INDOOR_UP, terrainHeight } from '../../world/terrain';
 import type { GroundSampler, Player } from '../Player';
 import { CharacterModel } from '../CharacterModel';
 import { ParadeMember } from '../parade/ParadeMember';
@@ -222,6 +222,23 @@ const EVERY_FRAME_NEAR_PLAYER = CHAT_GIVEUP_RADIUS + 2;
 
 /** How far behind its child a pet trails, in metres. */
 const PET_TRAIL = 1.15;
+
+/**
+ * **Where a pet trails: {@link PET_TRAIL} behind its child, along her own
+ * ground** — her heading laid onto the plane her feet stand on, so the spot is
+ * as high as the ground behind her is, not at her feet's `y`. Out in the park
+ * up leans (21.9 degrees at the walkable boundary), and the trail measured
+ * flat put a held pet a third of a metre into the hillside or above it, and
+ * stood the walking one's target off her own metres.
+ */
+function trailBehind(feet: Vector3, facing: number, into: Vector3): Vector3 {
+  upFor(feet.x, feet.y, feet.z, _trailUp);
+  _trailTilt.setFromUnitVectors(INDOOR_UP, _trailUp);
+  return into.set(-Math.sin(facing) * PET_TRAIL, 0, -Math.cos(facing) * PET_TRAIL).applyQuaternion(_trailTilt).add(feet);
+}
+const _trailUp = new Vector3();
+const _trailTilt = new Quaternion();
+const _trail = new Vector3();
 
 /**
  * **A blob pet's body**, metres: round its belly, as tall as its ears. Solid
@@ -1385,8 +1402,9 @@ export class NpcSystem implements GameSystem {
       const facing = child.facingAngle;
 
       // Aim for a spot behind the child, in the direction they are facing.
-      const targetX = owner.x - Math.sin(facing) * PET_TRAIL;
-      const targetZ = owner.z - Math.cos(facing) * PET_TRAIL;
+      const trail = trailBehind(owner, facing, _trail);
+      const targetX = trail.x;
+      const targetZ = trail.z;
 
       const dx = targetX - pet.position.x;
       const dz = targetZ - pet.position.z;
@@ -1399,10 +1417,10 @@ export class NpcSystem implements GameSystem {
         const follow = Math.min(1, dt * (2.5 + distance * 3.5));
         pet.position.x += dx * follow;
         pet.position.z += dz * follow;
-        pet.position.y = owner.y;
+        pet.position.y = trail.y;
       } else if (!pet.solid.enabled || distance > PET_LEASH) {
         pet.solid.setEnabled(true);
-        pet.position.copy(pet.solid.putDown(targetX, owner.y, targetZ));
+        pet.position.copy(pet.solid.putDown(targetX, trail.y, targetZ));
       } else {
         // Catch up quickly when left behind, dawdle when already there —
         // which is exactly how a small animal on a lead behaves.
@@ -1447,13 +1465,12 @@ export class NpcSystem implements GameSystem {
     for (const { member, owner } of this.pinnedPets) {
       if (this.elsewhere.has(owner)) continue;
       const facing = owner.facingAngle;
-      const targetX = owner.position.x - Math.sin(facing) * PET_TRAIL;
-      const targetZ = owner.position.z - Math.cos(facing) * PET_TRAIL;
-      member.target.set(targetX, owner.position.y, targetZ);
+      const trail = trailBehind(owner.position, facing, _trail);
+      member.target.copy(trail);
       // Left behind somewhere it cannot walk back from — its child got off
       // the bus, or the train — it is put down beside her.
       const at = member.root.position;
-      if (Math.hypot(at.x - targetX, at.z - targetZ) > PET_LEASH) member.placeAt(targetX, owner.position.y, targetZ, facing);
+      if (Math.hypot(at.x - trail.x, at.z - trail.z) > PET_LEASH) member.placeAt(trail.x, trail.y, trail.z, facing);
       member.update(dt, elapsed);
     }
   }
