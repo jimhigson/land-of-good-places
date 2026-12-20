@@ -1,4 +1,5 @@
 import { TAU } from '../core/mathUtils';
+import { GROUND_SPHERE_RADIUS } from '../core/constants';
 /**
  * **The park boundary's profile rules** — how gentle an outline must be and how
  * gentleness is measured. A leaf module (it imports only the maths helpers) so
@@ -28,6 +29,32 @@ export const PROFILE_SAMPLES = 512;
  */
 export const GENTLE_CURVATURE_RADIUS = 20;
 
+
+/**
+ * **The area a park outline encloses, in true square metres along the planet**
+ * — the one owner of "how big is the park", for the outline's search (which
+ * solves for it) and the boundary built from the result (which reports it).
+ *
+ * Jim, 20 December 2026: nothing outdoors is flat, and the park's area is
+ * measured on the ground she walks on. The radii are plan radii (the ground
+ * seen from straight above), and plan area under-reads the ground by the
+ * lean's cosine — 9 % over a park reaching 110 m on the 198 m planet. Each
+ * wedge between sampled bearings is a slice of the planet's cap,
+ * `dθ · R² · (1 − √(1 − r²/R²))`.
+ */
+export function trueAreaOfRadii(radii: readonly number[], planet = GROUND_SPHERE_RADIUS): number {
+  const wedge = TAU / radii.length;
+  let area = 0;
+  for (const r of radii) area += capAreaFactor(r, planet);
+  return area * wedge * planet * planet;
+}
+
+/** `1 − √(1 − r²/R²)`: a full cap's area within plan radius `r` over `2π R²`. Past the horizon, the hemisphere. */
+export function capAreaFactor(planRadius: number, planet = GROUND_SPHERE_RADIUS): number {
+  const s = Math.min(1, (planRadius * planRadius) / (planet * planet));
+  // `s / (1 + √(1 − s))` is `1 − √(1 − s)` without the cancellation near zero.
+  return s / (1 + Math.sqrt(1 - s));
+}
 
 /**
  * Smallest radius of curvature anywhere on a sampled polar profile.

@@ -2136,7 +2136,7 @@ export async function buildParkFacts(seed: number, restart = 0): Promise<ParkFac
 
   const { BOUNDARY_BLOCK_WIDTH, BOUNDARY_MASONRY_HALF_WIDTH, BOUNDARY_WALL_COLLISION_HALF, PARK_EDGE_SOLID, STONE_SOLID_PIECES } =
     await import('../../src/world/Garden.ts');
-  const { CIRCULAR_PARK_AREA, PARK_AREA_MULTIPLIER, PARK_BOUNDARY } = await import('../../src/world/boundary.ts');
+  const { PARK_TARGET_AREA, PARK_BOUNDARY } = await import('../../src/world/boundary.ts');
   const { PARK_LAYOUT } = await import('../../src/world/parkLayout.ts');
   const { ANCHORS } = await import('../../src/world/anchors.ts');
   const { PLAZA } = await import('../../src/world/paths.ts');
@@ -4464,7 +4464,7 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
     nearPairs,
     boundary: PARK_BOUNDARY,
     drawnReach,
-    boundaryTargetArea: CIRCULAR_PARK_AREA * PARK_AREA_MULTIPLIER,
+    boundaryTargetArea: PARK_TARGET_AREA,
     masonryHalfWidth: BOUNDARY_MASONRY_HALF_WIDTH,
     boundaryBlockWidth: BOUNDARY_BLOCK_WIDTH,
     stoneSolidPieces: STONE_SOLID_PIECES,

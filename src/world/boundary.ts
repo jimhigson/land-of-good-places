@@ -1,13 +1,13 @@
 import { registerFastEdgeTest } from './boundaryEdgeTest';
 import { TAU } from '../core/mathUtils';
-import { GENTLE_CURVATURE_RADIUS, PROFILE_SAMPLES, minCurvatureRadius } from './boundaryProfile';
+import { GENTLE_CURVATURE_RADIUS, PROFILE_SAMPLES, capAreaFactor, minCurvatureRadius, trueAreaOfRadii } from './boundaryProfile';
 // Re-exported: every caller still asks the boundary for its profile rules.
 export { GENTLE_CURVATURE_RADIUS, PROFILE_SAMPLES, minCurvatureRadius };
 import { offeredParkFile, parkFileMissingReason } from './prebuilt/parkFileStore';
 import { ParkUnavailable } from './prebuilt/parkUnavailable';
 import { boundarySolver } from './prebuilt/solverPort';
 import { parkFileProblem, unplain } from './prebuilt/plainData';
-import { GARDEN_PLAY_RADIUS, RIM_OUTSET_END, SPUR_PAVED_REACH } from '../core/constants';
+import { GARDEN_PLAY_RADIUS, PARK_ROOM_GROWTH, RIM_OUTSET_END, SPUR_PAVED_REACH } from '../core/constants';
 import { ENTRANCE_ANGLE, ENTRANCE_WALL_RADIUS } from './entrance/layout';
 import { PARK_RESTART, PARK_SEED, PARK_SEED_ASKED } from './parkManifest';
 
@@ -36,7 +36,7 @@ export interface ParkBoundary {
   contains(x: number, z: number): boolean;
   /** Metres from (x, z) to the nearest edge. Positive inside, negative out. */
   distanceToEdge(x: number, z: number): number;
-  /** Enclosed area in square metres — what "twice the park" is measured on. */
+  /** Enclosed area in true square metres, along the planet — what "twice the park" is measured on. */
   readonly area: number;
   /** Length once round the edge. What the boundary wall has to cover. */
   readonly perimeter: number;
@@ -215,17 +215,9 @@ export function profileBoundary(radii: readonly number[]): ParkBoundary {
     points.push([Math.cos(angle) * r, Math.sin(angle) * r]);
   }
 
-  // Shoelace over the sampled polygon. This is the area of the polygon that is
-  // actually used for every distance query, so it is the honest area of the
-  // boundary as implemented rather than the analytic area of the curve it was
-  // sampled from — they differ by ~0.001% at 512 samples.
-  let twiceArea = 0;
-  for (let i = 0; i < count; i += 1) {
-    const [ax, az] = points[i] as [number, number];
-    const [bx, bz] = points[(i + 1) % count] as [number, number];
-    twiceArea += ax * bz - bx * az;
-  }
-  const area = Math.abs(twiceArea) / 2;
+  // The area of the ground inside, along the planet — the one measure of the
+  // park's size (`trueAreaOfRadii`, which the outline's search solves for).
+  const area = trueAreaOfRadii(radii);
   const maxRadius = radii.reduce((a, b) => Math.max(a, b), 0);
 
   let perimeter = 0;
@@ -540,7 +532,7 @@ export function profileBoundary(radii: readonly number[]): ParkBoundary {
 
 export interface ParkBoundaryOptions {
   readonly seed: number;
-  /** Enclosed area to hit, in square metres. */
+  /** Enclosed area to hit, in true square metres along the planet (`trueAreaOfRadii`). */
   readonly targetArea: number;
   /** Bearing of the park gate, which the edge must pass exactly through. */
   readonly gateBearing: number;
@@ -553,20 +545,21 @@ export interface ParkBoundaryOptions {
  * exactly through the gate.**
  *
  * The park's edge is `r(theta) = A + B * u(theta)`, where `u` is a seeded
- * zero-mean sum of low harmonics. That form is chosen because both constraints
- * then have closed forms and neither has to be searched for:
+ * zero-mean sum of low harmonics, and `r` a plan radius. That form is chosen
+ * because both constraints are then one unknown each:
  *
- * - **Area.** For a polar curve, area is `0.5 * integral(r^2 dtheta)`. The
- *   cross term vanishes because `u` has zero mean, leaving
- *   `pi * (A^2 + Q * B^2 / 2)` with `Q` the sum of the squared amplitudes.
+ * - **Area** — true area, along the planet (`trueAreaOfRadii`). Its plan
+ *   area has a closed form: `0.5 * integral(r^2 dtheta)`, the cross term
+ *   vanishing because `u` has zero mean, leaving `pi * (A^2 + Q * B^2 / 2)`
+ *   with `Q` the sum of the squared amplitudes. The true area always exceeds
+ *   it, so that quadratic brackets `B` and a bisection finds it.
  * - **The gate.** Decision 5 pins the entrance as the one fixed thing a
  *   returning child can rely on, so the edge must pass through it exactly:
  *   `A + B * u(gate) = gateRadius`.
  *
- * Two equations, two unknowns, and substituting the second into the first
- * leaves a quadratic in `B`. So the park hits its area exactly and meets its
- * gate exactly, and everything left over — which way it bulges, how much, where
- * it pinches — is the seed's own.
+ * Substituting the second into the first leaves one unknown, `B`. So the park
+ * hits its area and meets its gate exactly, and everything left over — which
+ * way it bulges, how much, where it pinches — is the seed's own.
  *
  * That pinch at the gate is the interesting consequence. A park twice the area
  * has a mean radius well outside the gate, so the outline has to come *in* to
@@ -669,6 +662,33 @@ export const PARK_AREA_MULTIPLIER = 2;
 export const CIRCULAR_PARK_AREA = Math.PI * GARDEN_PLAY_RADIUS * GARDEN_PLAY_RADIUS;
 
 /**
+ * The planet the park stood on when Jim asked for half as much park again
+ * (19 December 2026) — what the half is measured from, as it was drawn. A
+ * fact about that park, not a dial: the planet itself is `GROUND_SPHERE_RADIUS`.
+ */
+const PLANET_BEFORE_THE_GROWTH = 220;
+
+/**
+ * **The ground the park encloses, in true square metres along the planet** —
+ * the area its outline is solved for, and the one `parkAreaIsWhatWasAsked`
+ * holds it to.
+ *
+ * Half as much again as the park Jim asked to grow, measured on the ground it
+ * was drawn on: {@link CIRCULAR_PARK_AREA} times {@link PARK_AREA_MULTIPLIER}
+ * was that park's plan area (before {@link PARK_ROOM_GROWTH}), laid on a 220 m
+ * planet. Jim, 20 December 2026: nothing outdoors is flat, so the area is the
+ * cap of the planet it covers, not the plan area — which under-reads it by the
+ * lean's cosine, 9 % over a park reaching 110 m on the 198 m planet.
+ */
+export const PARK_TARGET_AREA = (() => {
+  const growth = PARK_ROOM_GROWTH * PARK_ROOM_GROWTH;
+  const planBefore = (CIRCULAR_PARK_AREA * PARK_AREA_MULTIPLIER) / growth;
+  const radiusBefore = Math.sqrt(planBefore / Math.PI);
+  const before = TAU * PLANET_BEFORE_THE_GROWTH ** 2 * capAreaFactor(radiusBefore, PLANET_BEFORE_THE_GROWTH);
+  return growth * before;
+})();
+
+/**
  * **The park.** One per build, from `PARK_SEED`, exactly like the layout.
  *
  * Read the seed the same way everything else does, so `LGP_SEED=n` re-rolls the
@@ -677,7 +697,7 @@ export const CIRCULAR_PARK_AREA = Math.PI * GARDEN_PLAY_RADIUS * GARDEN_PLAY_RAD
  */
 export const PARK_BOUNDARY: ParkBoundary = generateParkBoundary({
   seed: PARK_SEED,
-  targetArea: CIRCULAR_PARK_AREA * PARK_AREA_MULTIPLIER,
+  targetArea: PARK_TARGET_AREA,
   gateBearing: ENTRANCE_ANGLE,
   gateRadius: ENTRANCE_WALL_RADIUS,
 });

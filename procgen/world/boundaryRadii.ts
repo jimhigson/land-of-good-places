@@ -2,7 +2,7 @@ import { Rng, TAU } from '../../src/core/mathUtils';
 import type { ParkBoundaryOptions } from '../../src/world/boundary';
 import { installBoundarySolver } from '../../src/world/prebuilt/solverPort';
 import { recordBuilt } from './builtLog';
-import { GENTLE_CURVATURE_RADIUS, PROFILE_SAMPLES, minCurvatureRadius } from '../../src/world/boundaryProfile';
+import { GENTLE_CURVATURE_RADIUS, PROFILE_SAMPLES, minCurvatureRadius, trueAreaOfRadii } from '../../src/world/boundaryProfile';
 /**
  * **The park boundary's search** — rerolls a seeded outline until it is gentle
  * enough, keeping the gentlest. Moved verbatim from `src/world/boundary.ts`,
@@ -83,7 +83,17 @@ export function solveBoundaryRadii(options: ParkBoundaryOptions): number[] {
 
     const q = amplitudes.reduce((sum, a) => sum + a * a, 0);
     const gateU = u(gateBearing);
+    const us: number[] = [];
+    for (let i = 0; i < PROFILE_SAMPLES; i += 1) us.push(u((i / PROFILE_SAMPLES) * TAU));
+    const radiiAt = (b: number): number[] => us.map((value) => gateRadius + b * (value - gateU));
 
+    // The area is the true one, along the planet (`trueAreaOfRadii`), which has
+    // no closed form in `B`. The plan area does — a quadratic in `B` once the
+    // gate pins `A` — and the true area always exceeds it, so the plan solution
+    // brackets the true one from above and the plan's least area (the
+    // quadratic's vertex) from below, where it is reachable at all. Bisect
+    // between the two on the growing branch, the one that swells the park
+    // outward from the gate.
     // (gateU^2 + q/2) B^2 - 2 gateRadius gateU B + (gateRadius^2 - areaOverPi) = 0
     const qa = gateU * gateU + q / 2;
     const qb = -2 * gateRadius * gateU;
@@ -91,20 +101,21 @@ export function solveBoundaryRadii(options: ParkBoundaryOptions): number[] {
     if (Math.abs(qa) < 1e-9) continue;
     const discriminant = qb * qb - 4 * qa * qc;
     if (discriminant < 0) continue;
-    const root = Math.sqrt(discriminant);
-    // The `+` root is the one that grows the park outward from the gate.
-    const b = (-qb + root) / (2 * qa);
+    let high = (-qb + Math.sqrt(discriminant)) / (2 * qa);
+    let low = -qb / (2 * qa);
+    if (trueAreaOfRadii(radiiAt(low)) > targetArea) continue;
+    for (let step = 0; step < 60; step += 1) {
+      const mid = (low + high) / 2;
+      if (trueAreaOfRadii(radiiAt(mid)) < targetArea) low = mid;
+      else high = mid;
+    }
+    const b = (low + high) / 2;
     const a = gateRadius - b * gateU;
     if (!Number.isFinite(a) || !Number.isFinite(b) || a <= 0) continue;
 
-    const radii: number[] = [];
+    const radii = radiiAt(b);
     let smallest = Infinity;
-    for (let i = 0; i < PROFILE_SAMPLES; i += 1) {
-      const angle = (i / PROFILE_SAMPLES) * TAU;
-      const r = a + b * u(angle);
-      if (r < smallest) smallest = r;
-      radii.push(r);
-    }
+    for (const r of radii) if (r < smallest) smallest = r;
     // A profile that dips to nothing is not a park.
     if (smallest < gateRadius * 0.5) continue;
 

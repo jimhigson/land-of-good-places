@@ -290,8 +290,10 @@ const REPTILE_HOUSE_GROWTH = 1.0416;
  *
  * Nothing gets bigger itself: every building, ride, path and person keeps its
  * size, and the crowd keeps its number (`NpcSystem.ts`) — fewer children to
- * the square metre is the point. The planet keeps its 220 m radius, so the
- * park's rim leans further round it; that is a look, judged on screen.
+ * the square metre is the point. The park's rim leans further round the
+ * planet (which Jim shrank to 198 m at the same time); that is a look, judged
+ * on screen. The half is measured in true area, along the planet
+ * (`boundary.ts`'s `PARK_TARGET_AREA`).
  */
 export const PARK_ROOM_GROWTH = Math.sqrt(1.5);
 

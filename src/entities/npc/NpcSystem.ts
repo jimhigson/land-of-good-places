@@ -1,5 +1,5 @@
 import { Group, Object3D, Vector3 } from 'three';
-import { CIRCULAR_PARK_AREA, PARK_BOUNDARY } from '../../world/boundary';
+import { PARK_AREA_MULTIPLIER, PARK_BOUNDARY, PARK_TARGET_AREA } from '../../world/boundary';
 import { ART } from '../../art/style/artPalette';
 import { PALETTE } from '../../core/palette';
 import { CHILD_FOOTPRINT, KID_SKIN_TONES } from '../../art/models/kid';
@@ -158,7 +158,10 @@ export const MAX_CONCURRENT_CHATTERS = 2;
  * matrix"*. Children the camera cannot see are simulated in fewer, longer
  * steps (`simLod.ts`).
  */
-const NPC_DENSITY_PER_SQUARE_METRE = 12 / CIRCULAR_PARK_AREA;
+// Per true square metre, as the park's area is (`ParkBoundary.area`): twelve
+// to the circular park's share of the park as it is asked for, so the crowd
+// keeps its number as the park grows (`PARK_ROOM_GROWTH`).
+const NPC_DENSITY_PER_SQUARE_METRE = (12 * PARK_AREA_MULTIPLIER) / PARK_TARGET_AREA;
 export const NPC_COUNT = Math.round(NPC_DENSITY_PER_SQUARE_METRE * PARK_BOUNDARY.area);
 
 /** …and two of them brought something. */
