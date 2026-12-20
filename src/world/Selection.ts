@@ -639,20 +639,9 @@ export class Selection implements GameSystem {
    * highlight's box, else into its own sphere.
    */
   private intersect(ray: Ray, zone: InteractZone): number | null {
-    const parts = zone.pickParts;
-    if (parts) {
-      let boxed = false;
-      let nearest: number | null = null;
-      for (const part of parts) {
-        const box = this.pickBoxes.boxFor(part);
-        if (!box) continue;
-        boxed = true;
-        const hit = ray.intersectBox(box, this.scratchPoint);
-        if (!hit) continue;
-        const distance = ray.origin.distanceTo(hit);
-        if (nearest === null || distance < nearest) nearest = distance;
-      }
-      if (boxed) return nearest;
+    if (zone.pickParts) {
+      const hit = this.pickBoxes.nearestHit(ray, zone.pickParts);
+      if (hit !== undefined) return hit;
     } else {
       const box = zone.highlight ? this.pickBoxes.boxFor(zone.highlight) : null;
       if (box) {
