@@ -56,3 +56,13 @@ Now shortfall 1.85, nearEdge 2.79-3.29 (main: 2.80-3.30), band max 99 m.
 - left as layout luck (one restart each): arcade straight-on control (r0), Rail Race support
   1.1 mm vs 1 mm slack (r2), cart hopper vs sleepers coplanar (asset face; r0, r2).
 - r1 failed ONLY the hotel.
+
+## Finding: seed 2 restart 0's solve is slow and bounded, not a hang
+Live trace (LGP_TRACE_LIVE=1, scratchpad/pbig-s2r0-trace.log): pathGraph refuses the
+**gate approach** ("drawn run 1 lays paving under a booth, a building or inside the railway's
+fences" at ~(-9..-26, 72-75), just west of the gate at (0, 77); `blockers=-`), unwinds to
+layout#0 and nudges it 16 times, then redraws (attempt 1, DECISION-ZERO) and goes on. Each
+replay is 17-80 s on this park, so the budget (16 decision zeros) runs ~2 h before it exhausts
+or places — past the 90-min probe timeout. planSolver.ts already names the gate approach as
+the commonest refusal class on main (66 of ~210), so not new here; the bigger park makes
+each replay dearer. Hence run 3's 3 h probe timeout and per-seed processes.
