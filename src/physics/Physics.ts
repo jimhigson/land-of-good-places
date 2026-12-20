@@ -221,6 +221,11 @@ const _scale = /* @__PURE__ */ new Vector3();
  */
 export const MAX_STEP = 1 / 20;
 
+/** The slices a frame of `dt` seconds needs for none to be longer than {@link MAX_STEP}. */
+export function substepsFor(dt: number): number {
+  return Math.max(1, Math.ceil(dt / MAX_STEP - 1e-9));
+}
+
 /**
  * How many changes to the still world {@link Physics.forEachChangeSince} keeps.
  * A lazy room adds a few hundred solids at once; a reader further behind than
@@ -690,10 +695,19 @@ export class Physics {
     return this.inTheWay.get(me.handle);
   }
 
-  step(dt = 1 / 60): void {
+  /**
+   * Everything has moved this frame: the world catches up. `substeps` slices
+   * the frame's `dt` for the free bodies — a fast-forwarded frame
+   * (`entities/timeWarp.ts`) is longer than {@link MAX_STEP}, and sliced it is
+   * simulated rather than slowed down ({@link substepsFor}). Movers are placed
+   * once, at the frame's end, and riders carried once, by the whole frame's
+   * motion.
+   */
+  step(dt = 1 / 60, substeps = 1): void {
     this.inTheWay.clear();
     this.flush();
-    this.world.integrationParameters.dt = Math.min(Math.max(dt, 0), MAX_STEP);
+    const slices = Math.max(1, Math.floor(substeps));
+    this.world.integrationParameters.dt = Math.min(Math.max(dt / slices, 0), MAX_STEP);
     for (const mover of this.movers.values()) {
       mover.was.copy(mover.now);
       mover.object.updateWorldMatrix(true, false);
@@ -712,7 +726,7 @@ export class Physics {
       mover.body.setTranslation(_position, false);
       mover.body.setRotation(_rotation, false);
     }
-    this.stepWorld();
+    for (let slice = 0; slice < slices; slice += 1) this.stepWorld();
     for (const character of this.characters) character.afterStep();
   }
 

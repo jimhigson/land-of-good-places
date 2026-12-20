@@ -25,9 +25,10 @@ import type { Frame } from './Frame';
  * - `LampPosts.ts` does `glowGeometry.rotateX(-Math.PI / 2)` — a flat disc in
  *   the XZ plane — and is **correct**, because every instance goes through
  *   `instanceAt`, which leans it per lamp.
- * - `art/models/tapMarker.ts` does the identical thing and is **wrong**,
- *   because its root goes straight to the scene and callers only ever set
- *   `position`.
+ * - `art/models/tapMarker.ts` did the identical thing and was **wrong**,
+ *   because its root went straight to the scene and callers only ever set
+ *   `position` (fixed 19 Dec 2026: it now stands its root on the ground it
+ *   marks, `faceOnGround`, every time it moves).
  *
  * Same code, opposite outcomes, and the only difference is whether something
  * leaned it downstream. The Anchor makes "something leaned it downstream"
