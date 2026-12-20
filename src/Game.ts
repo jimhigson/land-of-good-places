@@ -106,6 +106,7 @@ import { StoryCamera } from './world/library/storyCamera';
 import { OwlLensFade } from './world/library/owlLensFade';
 import { LIBRARY_PLAYER_SEATS } from './world/library/layout';
 import { cullCrowdsFor } from './entities/npc/InstancedCrowd';
+import { ItemCull } from './world/itemCull';
 import { chooseBridgeLevels } from './world/train/bridgeLod';
 import { playBoundsAt } from './world/spaceBounds';
 import { noteNpcViewCamera } from './entities/npc/simLod';
@@ -273,6 +274,8 @@ export interface GameOptions {
  */
 export class Game {
   readonly engine: Engine;
+  /** Every drawn thing tested as an item of its own, around the main pass only (`world/itemCull.ts`). */
+  readonly itemCull = new ItemCull();
   readonly camera: IsoCamera;
   readonly input: InputSystem;
   readonly sky: Sky;
@@ -3770,8 +3773,14 @@ export class Game {
     if (!this.miniGames.hidesPark) {
       this.sky.render(renderer);
       renderer.clearDepth();
-      // The crowd was culled for `camera` in `render`, before the hold.
-      renderer.render(this.engine.scene, camera);
+      // The crowd was culled for `camera` in `render`, before the hold; every
+      // other item is culled here, and put back the moment the pass is drawn.
+      this.itemCull.apply(this.engine.scene, camera, renderer);
+      try {
+        renderer.render(this.engine.scene, camera);
+      } finally {
+        this.itemCull.restore();
+      }
       // The ferris wheel's car, drawn a second time over the finished frame.
       // The camera is bolted inside it, so nothing outside it should ever be in
       // front — but the ride flies through twelve-metre cloud puffs, and while

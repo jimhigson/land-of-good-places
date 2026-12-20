@@ -1,0 +1,132 @@
+import type { Vector3 } from 'three';
+import { PLANET_CENTRE_WORLD_Y, PLANET_RADIUS } from './geo';
+import { GROUND_WAVE_MAX_DIP } from './terrain';
+import { isOutdoors } from './up';
+
+/**
+ * **What the curve of the planet hides from an eye** — the one owner of that
+ * question (Jim, December 2026: *"anything whose top is below the line of sight
+ * over the curve of the ball, as seen from the camera, need not be drawn"*).
+ *
+ * The planet is a ball of {@link PLANET_RADIUS} round {@link PLANET_CENTRE_WORLD_Y},
+ * with no edge and no special cases: the ground goes on for ever, drawn or not.
+ * A point is hidden from the eye when the straight line from the eye to it
+ * passes through the ball. For a point at distance ρ from the centre, seen from
+ * an eye at distance ε, that is exactly when the angle between the two at the
+ * centre exceeds `acos(R/ε) + acos(R/ρ)` — the eye's horizon angle plus the
+ * point's. Nothing else enters.
+ *
+ * ## An item is a sphere, and the test is conservative
+ *
+ * Items are tested by a bounding sphere (centre P, radius r). Every point of it
+ * lies within `asin(r/|P|)` of P's direction as seen from the centre, and no
+ * further out than `|P| + r`, where the point's own horizon angle is largest.
+ * So the whole sphere is hidden when
+ *
+ *     angle(P, eye) − asin(r/|P|)  >  acos(R/ε) + acos(R/(|P| + r))
+ *
+ * which is the exact test for a point when r = 0, and never hides anything any
+ * part of which could be seen. A sphere that reaches inside the ball (a ball-pit
+ * ball below the grass beside her) is *not* hidden by being underground: only
+ * the curve hides, so only angle beyond the horizon counts.
+ *
+ * ## The ball is the grass's lowest possible surface, not its average
+ *
+ * The real ground rolls on the sphere by up to {@link GROUND_WAVE_MAX_DIP} below
+ * it (`terrain.ts`), and a sightline over a trough sees a little further than
+ * one over the sphere. So the occluding ball here is that much smaller than the
+ * planet: what it hides, the real grass hides too, everywhere.
+ *
+ * ## Outdoors only
+ *
+ * Interiors are disjoint spaces hundreds of metres from the park
+ * (`world/spaces.ts`), not places on the ball, so neither an eye nor an item in
+ * one is ever tested ({@link isOutdoors}).
+ */
+
+/** The radius of the ball that does the hiding: the planet, less the deepest trough of the grass. */
+export const HORIZON_OCCLUDER_RADIUS = PLANET_RADIUS - GROUND_WAVE_MAX_DIP;
+
+/** Floats per item in a {@link writeHorizonItem} record. */
+export const HORIZON_ITEM_STRIDE = 5;
+
+/**
+ * Writes the part of the test that belongs to the item alone — its direction
+ * from the centre and the cosine and sine of its angular allowance — into
+ * `out[at..at+4]`, so the per-frame test is one dot product. An item that is
+ * not outdoors, or whose allowance reaches all the way round, is written as
+ * never hidden.
+ */
+export function writeHorizonItem(out: Float64Array, at: number, x: number, y: number, z: number, radius: number): void {
+  const dx = x;
+  const dy = y - PLANET_CENTRE_WORLD_Y;
+  const dz = z;
+  const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+  const R = HORIZON_OCCLUDER_RADIUS;
+  if (d === 0 || !isOutdoors(x, z)) {
+    out[at + 3] = NEVER;
+    return;
+  }
+  const allowance = Math.asin(Math.min(1, radius / d)) + Math.acos(R / Math.max(R, d + radius));
+  out[at] = dx / d;
+  out[at + 1] = dy / d;
+  out[at + 2] = dz / d;
+  out[at + 3] = Math.cos(allowance);
+  out[at + 4] = Math.sin(allowance);
+}
+
+/** A cosine no real angle has: marks an item the horizon never hides. */
+const NEVER = 2;
+
+/**
+ * The eye's half of the test, for one view. {@link set} it from the camera's
+ * world position once a frame; {@link hides} then answers per item.
+ */
+export class HorizonEye {
+  /** False when the eye is indoors, or inside the ball: nothing is hidden. */
+  active = false;
+  private ex = 0;
+  private ey = 1;
+  private ez = 0;
+  private cosA = 1;
+  private sinA = 0;
+
+  set(eye: Vector3): this {
+    const dx = eye.x;
+    const dy = eye.y - PLANET_CENTRE_WORLD_Y;
+    const dz = eye.z;
+    const e = Math.sqrt(dx * dx + dy * dy + dz * dz);
+    const R = HORIZON_OCCLUDER_RADIUS;
+    this.active = e > R && isOutdoors(eye.x, eye.z);
+    if (!this.active) return this;
+    this.ex = dx / e;
+    this.ey = dy / e;
+    this.ez = dz / e;
+    this.cosA = R / e;
+    this.sinA = Math.sqrt(1 - this.cosA * this.cosA);
+    return this;
+  }
+
+  /** Whether the item written at `items[at]` by {@link writeHorizonItem} is wholly below this eye's horizon. */
+  hides(items: Float64Array, at: number): boolean {
+    if (!this.active) return false;
+    const cosB = items[at + 3]!;
+    if (cosB === NEVER) return false;
+    const sinB = items[at + 4]!;
+    // cos(α + β): the threshold angle. Past π nothing can be beyond it.
+    const cosSum = this.cosA * cosB - this.sinA * sinB;
+    const sinSum = this.sinA * cosB + this.cosA * sinB;
+    if (sinSum < 0) return false;
+    const cosAngle = items[at]! * this.ex + items[at + 1]! * this.ey + items[at + 2]! * this.ez;
+    return cosAngle < cosSum;
+  }
+
+  /** {@link hides} for a sphere met once: writes it into a scratch record first. */
+  hidesSphere(x: number, y: number, z: number, radius: number): boolean {
+    if (!this.active) return false;
+    writeHorizonItem(scratch, 0, x, y, z, radius);
+    return this.hides(scratch, 0);
+  }
+}
+
+const scratch = new Float64Array(HORIZON_ITEM_STRIDE);
