@@ -766,6 +766,8 @@ for (const spot of SPOTS) {
   r.url = url;
   r.bootMs = Date.now() - t0;
   r.errors = errors;
+  // What the game itself put on the screen, culler and all (the loop is held on that frame).
+  await page.screenshot({ path: `${OUT}/${spot.name}-game.png` });
   // The screenshot of the game's own frame, for the record.
   const shot = (await page.evaluate(overlayInPage, { xray: false, lift: 0, cy: -RADIUS, none: true })).png;
   writeFileSync(`${OUT}/${spot.name}-frame.png`, Buffer.from(shot.split(',')[1]!, 'base64'));
