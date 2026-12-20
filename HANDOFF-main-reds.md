@@ -90,6 +90,25 @@ journeys whose walk itself stalls (seed 9 172.5 m, walk +3.5-7 s). Plan:
 static estimate decides warp-or-not; warped journeys adapt the boost to the
 wall clock left (dt / timeScale), so stalls are caught up.
 
+## After the merge of main (09fc51bc5): tap-dash's last three causes (coordinator: fix all in #998)
+
+CI on 09fc51bc5: nav-frame green; tap-dash red (4.65-4.93 s past 4.5 on hop
+routes; seed 9 172.5 m 7.18 s / 10.63 s); flat-primitives red (mine).
+1. Mid-air past a hop's landing she steered BACK at it (landing retires only
+   on her feet) and came down outside the railway fence again. Fix:
+   pastLandingInTheAir -> aim at the next waypoint, or none. 1411c51be.
+2. Dash eased to real time before every hop (#979), ~1 s each. Removed:
+   a warped hop is strided like any frame (<= 1/30 s). add7fbc45.
+3. Trapped inside the fence (seed 13 pin, main too): corridor is closed
+   ground ON her map since #979, so hopOntoTheMap never fired. Fix:
+   NavGrid.standsClosedAt; hop off the map OR off closed ground. 6062917e5.
+- flat-primitives: chord instead of y difference in check-nav-frame. 7fc2b9a67.
+Local single-seed tap-dash (LGP_PARK_FILE=parks/N.json): seeds 9, 13, 0 all
+clear (slowest 4.20 / 4.03 / 4.17 s, 0 unfinished).
+Camera-framing (shard 15) red once on 09fc51bc5 only; green on every other
+recent run incl. #998's 9f3729545. Coordinator: check if it is on main.
+8 s PR must merge these in (fix 2 removes toNextHop).
+
 ## Other main reds (to take after #998 and the 8 s PR)
 
 Mine: claw-machine (likely #994's Catch chip outranking Play), ball-pit,
