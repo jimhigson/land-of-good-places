@@ -320,3 +320,10 @@ scratchpad/pbig-why8.sh <seed> <restart> (under the check lock).
 Also still flat, found today: the entrance road ribbon (Entrance.ts curvedRoadRibbon: chart offsets across, so the
 drawn road widens ~16% outward; groundClaims.ts distanceOutside stays chart on purpose until the road is redrawn).
 GroundClaims itself is already geodesic (arcBetween/arcToRun) — strike it from the remaining list.
+17:20: 48c003274 had shipped tsc/flat/sky-view reds (unused altitude param, a world zenith in the check, asin at
+the zenith); fixed in 40f46413b, all three green, sky check proved red by mutation. boundaryDistance.test green
+(5/5) and proved red with plan hypot in edgeGap (2.36 m error). check:nav-frame went RED on 66aec75cc's head
+(seed 5 r7: the castle-door tap from near the 82 m tap's end stopped at (34.98, 58.01), navigating false; the
+two taps before it never had a route land in their 2.5 s windows at load 200, so where she stood was clock-
+dependent). Re-running head and a control at b0d8774b0 (worktree park-bigger-navctl): job b320319b0, logs
+scratchpad/pbig-navframe-{head,ctl}.log.
