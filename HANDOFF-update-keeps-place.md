@@ -26,3 +26,13 @@ spot again" — must come back in the same space/room/deck.
 - Restore widens the put-down search, then the space's open-area points.
 - Flush the save right before any update-driven reload (`updateReload.ts`).
 - Proof: scripts/check-update-keeps-place.mts (two builds, B patched).
+
+## State (checkpoint)
+- Fix committed and pushed: main.ts placeIsInThisPark, Game.restorePlace +
+  resolveSpawn, Building.adoptRestoredPlayer, World.doorOfLostSpace,
+  interiorsToPreload (castle), updateReload.ts + SaveSystem/updateGateSetup,
+  dismount putDown searchReach, check:exits NOT_DRIVEN keys for restorePlace.
+- Before-run: KEEP_BUILDS=<scratchpad>/before, builds from commit ba3fefdc5
+  (pre-fix game code). Stamps A 31a166488fda58d0, B 4e4d5548bac38a4a.
+- Next: after-run with a fresh KEEP_BUILDS dir; `git worktree remove --force`
+  each tree-b when done; open PR.
