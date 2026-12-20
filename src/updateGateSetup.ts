@@ -8,6 +8,7 @@ import {
   watchForFirstTouch,
 } from './update-adoption';
 import { startVersionCheck } from './version-check';
+import { writeBeforeUpdateReload } from './updateReload';
 
 /** What `bootstrap.ts` waits on before it starts a park. */
 export interface UpdateGateSetup {
@@ -170,6 +171,9 @@ export function setupUpdateGate(uiRoot: HTMLElement): UpdateGateSetup {
   const reloadIntoNewBuild = (): void => {
     if (reloading) return;
     reloading = true;
+    // Her place, written down now — the new build reads nothing else to know
+    // where she was (`updateReload.ts`).
+    writeBeforeUpdateReload();
     window.location.reload();
   };
 
@@ -193,6 +197,10 @@ export function setupUpdateGate(uiRoot: HTMLElement): UpdateGateSetup {
       if ('serviceWorker' in navigator) {
         navigator.serviceWorker.addEventListener('controllerchange', reloadIntoNewBuild, { once: true });
       }
+      // Before the new worker is asked to take over: past this point the
+      // reload can come from the browser as well as from us (`onNeedReload`,
+      // `UpdateGate`'s fallback), and her place must already be in the save.
+      writeBeforeUpdateReload();
       await updateSW(true);
       return true;
     }
