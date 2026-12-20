@@ -49,3 +49,21 @@
 - Force-push is refused here: main is merged in instead of rebased.
 - Wheelchair users (#974): the hop is a tucked 'seated' posture, so the chair
   folds away as for any ride; hidden parts are skipped by `forEachDrawnPart`.
+
+## Boot 2 (20 Dec), seed 5, `?roofSlide=often`
+- Roof graph: 2.2 ms once, 348 cells, 67 look-outs.
+- Cleo: in at the door 35 s, climb 8 s, roof at 43.7 s, look-outs, slide t 0 → 1
+  peaking 7.6 m/s, settled in the balls (speed 0.18) at 122.7 s, handed back,
+  walking 2.5 s later (scripted false).
+- Its cameras were guessed and showed nothing (the ground camera looked at the
+  front battlements while she was at the back; trackside sat inside a wall).
+  Boot 3 (`scratchpad/npc-roof-slide/boot3.mjs`) places each camera only where
+  a `sweepClear` proves a line to her, and first measures, with controls, from
+  how far out on the ground a look-out is visible at all.
+
+## CI on #976 (not this branch's)
+- #974 left `test/store/wheelchair-save.test.ts` in no procgen shard: fixed
+  here in `test/procgenShards.ts` (check:seed-coverage exit 0).
+- Still red from #974, not touched (outside crowd activities): check:flat-primitives
+  in `scripts/check-rail-race.mts` (3), and check:coplanar's rail-race cart
+  `flatBed`/`tub/hopper` pair, which rejects every checked-in park.
