@@ -31,7 +31,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { SKULL_RADIUS } from '../art/models/kid';
 import { TRAIN_PLAN } from './train/plan';
 import { isInBridgeFootprint } from './train/bridgeKeepout';
-import { groundArc, groundRadiusAt, placeOnSphere, planetRadiusAt, standOnSphere, terrainHeight } from './terrain';
+import { groundArc, groundRadiusAt, placeOnSphere, planetRadiusAt, terrainHeight, upAt } from './terrain';
 import { COASTER_PLANS } from './coaster/plan';
 import { hidesTheArrivingBus } from './entrance/arrivalSightline';
 import { distanceToEntranceCorridor } from './entrance/roadRoute';
@@ -1381,6 +1381,7 @@ function buildWoodenWalls(physics: Physics, built: PlacedWallRun[], runs: readon
   interface Corner {
     x: number;
     z: number;
+    /** Over the corner's own ground, along its up (negative: below it). */
     base: number;
     top: number;
   }
@@ -1393,7 +1394,7 @@ function buildWoodenWalls(physics: Physics, built: PlacedWallRun[], runs: readon
     const [x1, z1] = run.from;
     const [x2, z2] = run.to;
     const length = Math.hypot(x2 - x1, z2 - z1);
-    const base = wallBase(run);
+    const stance = wallStance(run);
 
     const geometry = new BoxGeometry(length, run.height, WOOD_BOARD_DEPTH);
     // Keep the plank scale constant regardless of how long the wall is.
@@ -1411,7 +1412,11 @@ function buildWoodenWalls(physics: Physics, built: PlacedWallRun[], runs: readon
     // them, and she can walk along them.
     physics.solid(boards, 'box', 'wooden garden wall');
 
-    for (const [px, pz] of [run.from, run.to]) {
+    // Each post over its own ground, along its own up: from the boards' foot
+    // at this end, which is `endDrop` under the ground here, to a third of a
+    // metre over their top.
+    for (const [end, [px, pz]] of [run.from, run.to].entries()) {
+      const base = -(stance.endDrop[end] as number);
       const top = base + run.height + 0.32;
       const existing = cornerAt(px, pz);
       if (existing) {
@@ -1427,17 +1432,18 @@ function buildWoodenWalls(physics: Physics, built: PlacedWallRun[], runs: readon
 
   for (const corner of corners) {
     const postHeight = corner.top - corner.base;
+    const ground = terrainHeight(corner.x, corner.z);
     const post = new Mesh(postGeometry, postMaterial);
-    post.position.set(corner.x, corner.base + postHeight / 2, corner.z);
-    standOnSphere(post);
+    // flat-ok: a flat-frame y at the post's own column, which placeOnSphere re-measures along the local up there
+    placeOnSphere(new Vector3(corner.x, ground + corner.base + postHeight / 2, corner.z), 0, post.position, post.quaternion);
     post.scale.y = postHeight;
     post.castShadow = true;
     post.receiveShadow = true;
     group.add(post);
 
     const cap = new Mesh(capGeometry, capMaterial);
-    cap.position.set(corner.x, corner.top, corner.z);
-    standOnSphere(cap);
+    // flat-ok: a flat-frame y at the post's own column, which placeOnSphere re-measures along the local up there
+    placeOnSphere(new Vector3(corner.x, ground + corner.top, corner.z), 0, cap.position, cap.quaternion);
     cap.scale.set(1, CAP_SQUASH, 1);
     cap.castShadow = true;
     group.add(cap);
@@ -1505,18 +1511,75 @@ const WOOD_BOARD_DEPTH = 0.28;
 const COPING_HEIGHT = 0.16;
 const COPING_DEPTH = 0.72;
 
-/** Where a wall stands from: the lower of its two ends' ground. */
+/**
+ * **How a wall run stands on the planet** — the one owner, for every part of a
+ * wall that is drawn and every check that poses one.
+ *
+ * A wall is a rigid box leant at its midpoint (`placeOnSphere`), so it stands
+ * on the plane tangent to the ground there, along the midpoint's up. `foot` is
+ * how high its underside is over the midpoint's ground along that up: as low as
+ * the ground under the run falls below that plane (the sphere's own drop,
+ * `s² / 2R`, and the waves), so neither end floats. `endDrop` is how far that
+ * underside is below each end's own ground — where the end's post stands from.
+ *
+ * It used to be "the lower of its two ends' ground" in world `y`, read at the
+ * midpoint's column: on ground leaning 20° that is the slope between the ends,
+ * not the planet, and it sank a run laid down the slope by half its world-y
+ * drop — 1.57 m of a 1.8 m wooden wall 86 m out, and 41 of seed 5's 62 runs by
+ * more than 0.3 m, a 0.8 m stone wall wholly under the grass.
+ */
+interface WallStance {
+  readonly midX: number;
+  readonly midZ: number;
+  readonly foot: number;
+  readonly endDrop: readonly [number, number];
+}
+
+function wallStance(run: WallRun): WallStance {
+  const [x1, z1] = run.from;
+  const [x2, z2] = run.to;
+  const midX = (x1 + x2) / 2;
+  const midZ = (z1 + z2) / 2;
+  const midGround = terrainHeight(midX, midZ);
+  upAt(midX, midGround, midZ, _wallUp);
+  const above = (x: number, z: number): number =>
+    (x - midX) * _wallUp.x + (terrainHeight(x, z) - midGround) * _wallUp.y + (z - midZ) * _wallUp.z;
+  const steps = Math.max(2, Math.ceil(Math.hypot(x2 - x1, z2 - z1) / WALL_FOOT_STEP));
+  let foot = 0;
+  for (let i = 0; i <= steps; i += 1) {
+    const t = i / steps;
+    foot = Math.min(foot, above(x1 + (x2 - x1) * t, z1 + (z2 - z1) * t));
+  }
+  return { midX, midZ, foot, endDrop: [above(x1, z1) - foot, above(x2, z2) - foot] };
+}
+
+/** How finely {@link wallStance} samples the ground under a run, metres. */
+const WALL_FOOT_STEP = 0.5;
+const _wallUp = new Vector3();
+
+/**
+ * Where a wall stands from, as the flat-frame `y` at its midpoint's column
+ * that `placeOnSphere` reads as {@link WallStance.foot} along the up there.
+ */
 function wallBase(run: WallRun): number {
-  return Math.min(terrainHeight(run.from[0], run.from[1]), terrainHeight(run.to[0], run.to[1]));
+  const stance = wallStance(run);
+  // flat-ok: a flat-frame y at the midpoint's own column, which placeOnSphere re-measures along the local up there
+  return terrainHeight(stance.midX, stance.midZ) + stance.foot;
 }
 
 /** **A wooden wall's boards, posed** — the one owner of where they stand, for the drawer and for {@link wallTopFace}. */
 function placeWoodBoards(run: WallRun, boards: Object3D): void {
   const [x1, z1] = run.from;
   const [x2, z2] = run.to;
-  boards.position.set((x1 + x2) / 2, wallBase(run) + run.height / 2, (z1 + z2) / 2);
-  boards.rotation.y = -Math.atan2(z2 - z1, x2 - x1);
-  standOnSphere(boards);
+  // From its foot along the midpoint's up, as the stone wall and its coping
+  // are: lifted plumb in world `y` and then leant, its middle stood out from
+  // its column by its height times the lean.
+  placeOnSphere(
+    new Vector3((x1 + x2) / 2, wallBase(run) + run.height / 2, (z1 + z2) / 2),
+    -Math.atan2(z2 - z1, x2 - x1),
+    boards.position,
+    boards.quaternion,
+  );
 }
 
 /** **A stone wall's coping stone, posed** — the one owner of where it stands, for the drawer and for {@link wallTopFace}. */
@@ -1595,7 +1658,8 @@ function buildStoneWalls(physics: Physics, built: PlacedWallRun[], runs: readonl
     const angle = Math.atan2(z2 - z1, x2 - x1);
     const midX = (x1 + x2) / 2;
     const midZ = (z1 + z2) / 2;
-    const base = Math.min(terrainHeight(x1, z1), terrainHeight(x2, z2));
+    const base = wallBase(run);
+    const stance = wallStance(run);
 
     const geometry = withoutBoxTop(new BoxGeometry(length, run.height, 0.55));
     scaleUvs(geometry, length / 3, run.height / 1.2);
@@ -1626,8 +1690,12 @@ function buildStoneWalls(physics: Physics, built: PlacedWallRun[], runs: readonl
 
     // Seated so the ball OVERLAPS its collar and the collar overlaps the
     // coping. Floating them clear leaves a visible gap between ball and wall.
-    const copingTop = base + run.height + COPING_HEIGHT;
-    for (const [px, pz] of [run.from, run.to]) {
+    // Over each end's own ground, as `placeOnSphere` reads an instance: the
+    // coping's top there is its height over the wall's foot, less how far
+    // that foot is below this end's ground.
+    for (const [end, [px, pz]] of [run.from, run.to].entries()) {
+      // flat-ok: a flat-frame y at this end's own column, which placeOnSphere re-measures along the local up there
+      const copingTop = terrainHeight(px, pz) + run.height + COPING_HEIGHT - (stance.endDrop[end] as number);
       collars.push({
         position: new Vector3(px, copingTop + 0.02, pz),
         scale: new Vector3(1.45, 0.55, 1.45),
