@@ -330,3 +330,10 @@ scratchpad/pbig-navframe-{head,ctl}.log.
 17:38: coordinator: max 3 solve lanes, checks under check.lock. Run 8 lanes 2,3,4 killed at restart 0 (1.5 h lost);
 5,0,1 run on; scratchpad/pbig-run8-queue.sh (job bmj4wkygh) starts 2,3,4 as lanes free, touches
 pbig-run8.all-done at the end. Lane starts in pbig-seeds8/queue.txt.
+18:35: coordinator relayed Jim's suggestion (all planning/positioning in polar = azimuthal equidistant, one owner).
+Assessed and sent: geo/Chart.ts PARK_CHART already IS that chart (log map at the centre; warp.ts exp map;
+SphereFrame.onGround(0,0) is the same map) but only test/geo/core.test.ts uses it. Adopting it as THE plan
+coordinate = migrate every outdoor position (world x,z is orthographic and IS the plan today) + re-solve all parks;
+removes no remaining item (trestle lean, sightline ray, road ribbon offsets, rail lengths/turn radii all need
+sphere measurement either way). Distortions R=198: ortho radial short 6.9% @74 m, 15.0% @110 m; AE tangential
+long 2.4% / 5.3%. Asked: full migration, grids-only (NavGrid cellAt + street lattice), or neither. AWAITING ANSWER.
