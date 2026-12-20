@@ -87,7 +87,7 @@ interface Swimmer {
 }
 
 /** Where the gold one holds still while its leg grows back: the open middle of the pond, at its own depth, the moss balls all round and below. */
-const LEG_SPOT = new Vector3(0, 1.0, 0);
+const LEG_SPOT = new Vector3(0, 1.0, 0); // flat-ok: a point in the documentary's own scene, rendered into the TV's picture, never in the park
 const LEG_FACING = new Vector3(0.25, 0, 0);
 const UP = new Vector3(0, 1, 0); // flat-ok: the documentary's own scene, rendered into the TV's picture — its floor is its y = 0 plane, not the planet
 
