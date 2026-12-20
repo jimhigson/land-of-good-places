@@ -97,3 +97,7 @@ each replay dearer. Hence run 3's 3 h probe timeout and per-seed processes.
   stored `at`; a spot whose (x, z) is off `at`'s normal plane is unleant at a neighbouring station.
   Instrument fix = decode at the stored `at`. Follow-up, not this run (never the sole failure so far:
   s4 r0 post-merge was ferris kiosk + supports).
+- Arcade coin-door (s5 r0 pre-merge, s6 r1, s5 r1 run 4): on s5 r1 it is the "nowhere else" clause,
+  "door crossed by a walk from beside or behind it: 67.5 deg at 0.123 m, 292.5 deg at 0.123 and 0.925 m",
+  lean tan 0.491 (26 deg); straight-on control in. A start just behind the facade plane aiming at the
+  middle should slide back along the side wall, so possibly lean-related. Not investigated further; PR follow-up.
