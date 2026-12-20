@@ -1,4 +1,5 @@
-import { Vector3 } from 'three';
+import { Quaternion, Vector3 } from 'three';
+import { terrainHeight } from '../terrain';
 import { Geo, PLANET_RADIUS } from './Geo';
 import { arcToSegment, geodesicLerp } from './geodesic';
 import { groundRadiusToward } from './ground';
@@ -207,4 +208,110 @@ export function arcAtLeast(a: ParkPoint, b: ParkPoint): number {
   }
   const theta = reach / R;
   return arcAtMost(a, b) * (theta < 1e-12 ? 1 : Math.sin(theta) / theta);
+}
+
+// ------------------------------------------------------------ own metres
+
+const _tangent = /* @__PURE__ */ new Vector3();
+const _tilt = /* @__PURE__ */ new Quaternion();
+const LOCAL_UP = /* @__PURE__ */ new Vector3(0, 1, 0);
+
+/**
+ * **The plane a rigid thing standing at a park point is built in.**
+ *
+ * A building, a booth or a turret is drawn flat in its own frame and leant whole
+ * onto the ground at its foot (`terrain.ts`'s `placeOnSphere`, `Frame.setFromBearing`
+ * at bearing zero), so its corners lie on the tangent plane there, at the
+ * ground's own radius, and not on the curved ground. A footprint is written in
+ * those metres. Make one per thing and keep it: building it asks the ground.
+ */
+export interface OwnFrame {
+  readonly centre: ParkPoint;
+  /** The ground's radius at the foot — the plane's distance from the planet's centre. */
+  readonly radius: number;
+  /** Unit up at the foot, and the two tangent axes: local `+X`, local `+Z`. */
+  readonly up: Readonly<Vector3>;
+  readonly east: Readonly<Vector3>;
+  readonly north: Readonly<Vector3>;
+}
+
+/** The own frame of a rigid thing standing at `centre`. At the park's centre its axes are the chart's. */
+export function ownFrame(centre: ParkPoint): OwnFrame {
+  const up = directionOf(centre, new Vector3());
+  _tilt.setFromUnitVectors(LOCAL_UP, up);
+  return {
+    centre,
+    radius: groundRadiusToward(up),
+    up,
+    east: new Vector3(1, 0, 0).applyQuaternion(_tilt),
+    north: new Vector3(0, 0, 1).applyQuaternion(_tilt),
+  };
+}
+
+/** Metres in a thing's own frame: `u` along its `+X`, `v` along its `+Z`. */
+export interface OwnMetres {
+  u: number;
+  v: number;
+}
+
+/**
+ * **Where `p` lies in the own metres of a rigid thing** — the question every
+ * footprint, doormat and corner turret asks. The ground direction of `p` is
+ * carried out to the thing's plane (the gnomonic map about its foot) and read
+ * along its axes: the planar form of `Frame.toLocal` for a point on the ground.
+ * Its inverse is {@link atOwnMetres}.
+ *
+ * These are metres of the thing's own plane. They are not a walk along the
+ * ground — {@link arcBetween} is — and part from it by `d³ / 3R²`: a centimetre
+ * at 18 m, ten at 25 m.
+ */
+export function inOwnMetres(frame: OwnFrame, p: ParkPoint, target: OwnMetres = { u: 0, v: 0 }): OwnMetres {
+  directionOf(p, _dir);
+  const facing = _dir.dot(frame.up);
+  if (!(facing > 0)) {
+    throw new Error(`inOwnMetres: (${p.parkX}, ${p.parkZ}) is over the horizon of (${frame.centre.parkX}, ${frame.centre.parkZ})`);
+  }
+  const scale = frame.radius / facing;
+  target.u = _dir.dot(frame.east) * scale;
+  target.v = _dir.dot(frame.north) * scale;
+  return target;
+}
+
+/** The inverse of {@link inOwnMetres}: the ground under `(u, v)` of a thing's own plane. */
+export function atOwnMetres(frame: OwnFrame, u: number, v: number): ParkPoint {
+  _tangent.copy(frame.up).multiplyScalar(frame.radius).addScaledVector(frame.east, u).addScaledVector(frame.north, v).normalize();
+  return parkPointOfDirection(_tangent);
+}
+
+// ------------------------------------------------- world columns (transitional)
+
+/**
+ * **The park point under a world column** — how code that still holds a world
+ * `(x, z)` asks a question of something already on park points.
+ *
+ * Transitional, and deliberately named for it: every caller is code the
+ * migration has not reached yet, and the stage that converts it deletes the
+ * call. The ground in that column is read from `terrainHeight`, so the answer
+ * is the ground a child would stand on there.
+ */
+export function parkPointOfColumn(x: number, z: number): ParkPoint {
+  return parkPointOfWorld(x, terrainHeight(x, z), z);
+}
+
+/** A world column, `x` and `z`. */
+export interface WorldColumn {
+  x: number;
+  z: number;
+}
+
+/**
+ * **The world column a park point's ground stands in** — the other half of
+ * {@link parkPointOfColumn}, for readers not yet on park points. Through
+ * {@link worldOf}, the one conversion.
+ */
+export function columnOf(p: ParkPoint, target: WorldColumn = { x: 0, z: 0 }): WorldColumn {
+  worldOf(p, 0, _local);
+  target.x = _local.x;
+  target.z = _local.z;
+  return target;
 }

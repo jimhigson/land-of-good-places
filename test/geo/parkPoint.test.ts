@@ -9,11 +9,17 @@ import {
   arcBetween,
   arcFromCentre,
   arcToRun,
+  atOwnMetres,
   bearingFromCentre,
+  columnOf,
   directionOf,
+  Frame,
+  inOwnMetres,
+  ownFrame,
   geoOf,
   groundRadiusToward,
   parkPoint,
+  parkPointOfColumn,
   parkPointOfDirection,
   parkPointOfWorld,
   parkPolar,
@@ -203,5 +209,88 @@ describe('park point', () => {
     const ground = orthographicGround(100, 0);
     const p = parkPointOfWorld(ground.cx, ground.cy - R, ground.cz);
     expect(p.parkX - 100).toBeGreaterThan(2);
+  });
+
+  /** Offsets a thing's footprint reaches to: 9 x 9 out to 30 m either way. */
+  const offsets = (): [number, number][] => {
+    const out: [number, number][] = [];
+    for (let i = -4; i <= 4; i += 1) for (let j = -4; j <= 4; j += 1) out.push([i * 7.5, j * 7.5]);
+    return out;
+  };
+  /** Centres a thing stands at: inside the walkable park, where footprints are. */
+  const centres = (): ParkPoint[] => spread().filter((p) => arcFromCentre(p) <= 120);
+
+  it('reads a point in a thing\'s own metres, and back', () => {
+    let worst = 0;
+    for (const centre of centres()) {
+      const frame = ownFrame(centre);
+      for (const [u, v] of offsets()) {
+        const back = inOwnMetres(frame, atOwnMetres(frame, u, v));
+        worst = Math.max(worst, Math.abs(back.u - u), Math.abs(back.v - v));
+      }
+    }
+    expect(worst).toBeLessThan(1e-9);
+  });
+
+  it('puts own metres where the leant model draws them', () => {
+    // The drawn model: `Frame` at the thing's foot, bearing zero, its local
+    // (u, 0, v) taken to the world — the corner of a building as built. Its
+    // ground is radially under it, and that is where own metres must land.
+    const world = new Vector3();
+    const foot = new Geo();
+    let worst = 0;
+    for (const centre of centres()) {
+      const frame = ownFrame(centre);
+      const drawn = Frame.fromBearing(geoOf(centre, 0, foot), 0);
+      for (const [u, v] of offsets()) {
+        drawn.toWorld(new Vector3(u, 0, v), world);
+        worst = Math.max(worst, arcBetween(parkPointOfWorld(world.x, world.y, world.z), atOwnMetres(frame, u, v)));
+      }
+    }
+    expect(worst).toBeLessThan(1e-5);
+  });
+
+  it('control: own metres taken on the planet\'s radius, not the ground\'s, miss the model by centimetres', () => {
+    // The ground's relief moves the plane a building stands on; a frame that
+    // ignored it would put a 30 m corner this far from the drawn one.
+    const world = new Vector3();
+    const foot = new Geo();
+    let worst = 0;
+    for (const centre of centres()) {
+      const frame = { ...ownFrame(centre), radius: R };
+      const drawn = Frame.fromBearing(geoOf(centre, 0, foot), 0);
+      for (const [u, v] of offsets()) {
+        drawn.toWorld(new Vector3(u, 0, v), world);
+        worst = Math.max(worst, arcBetween(parkPointOfWorld(world.x, world.y, world.z), atOwnMetres(frame, u, v)));
+      }
+    }
+    expect(worst).toBeGreaterThan(0.02);
+  });
+
+  it('at the park\'s centre, own axes are the chart\'s and own metres are the plane\'s', () => {
+    const frame = ownFrame(parkPoint(0, 0));
+    let worstBearing = 0;
+    let worstReach = 0;
+    for (const p of spread()) {
+      if (arcFromCentre(p) === 0) continue;
+      const own = inOwnMetres(frame, p);
+      const bearing = Math.atan2(own.u, own.v) - bearingFromCentre(p);
+      worstBearing = Math.max(worstBearing, Math.abs(Math.atan2(Math.sin(bearing), Math.cos(bearing))));
+      worstReach = Math.max(worstReach, Math.abs(Math.hypot(own.u, own.v) - frame.radius * Math.tan(arcFromCentre(p) / R)));
+    }
+    expect(worstBearing).toBeLessThan(1e-12);
+    expect(worstReach).toBeLessThan(1e-6);
+  });
+
+  it('crosses from a world column and back through the one conversion', () => {
+    let worst = 0;
+    for (const p of spread()) {
+      const column = columnOf(p);
+      const again = columnOf(parkPointOfColumn(column.x, column.z));
+      worst = Math.max(worst, Math.abs(again.x - column.x), Math.abs(again.z - column.z));
+    }
+    // The ground owner solves its radius in three steps, which is where the
+    // residue lives (measured: 1.8e-7 m worst over 200k points to 150 m).
+    expect(worst).toBeLessThan(1e-6);
   });
 });
