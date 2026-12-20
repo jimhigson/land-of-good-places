@@ -41,7 +41,17 @@ pink insides exactly.
 - The shared scratchpad is used by other agents: keep my files in
   `$SCRATCH/pet-meshes/` (someone wiped `$SCRATCH/shots/`).
 
+- **Boot budget is the binding constraint.** `check:boot-chunk` is at 5102 of
+  5120 KB with PR 1 (pets module 102 KB, quantized by `glb_quantize.py`).
+  PR 2/3 (puff, RiPika) replace primitive code but add mesh: they must find
+  room — drop shipped normals and compute at load (seams: weld first), or
+  coarser parts — never raise the budget (Jim's ruling in that check). The
+  clothes cannot go in the boot set at all: a lazy kit, loaded with the
+  wardrobe.
+
 ## State
-- PR 1 (bunny, kitten, mouse): built, rendering clean; next = before/after
-  renders into `art/renders/pets/`, tsc + vite build + check:assets +
-  check:boot-chunk, then `gh pr create`.
+- PR 1 (bunny, kitten, mouse): done, renders in `art/renders/pets/`; tsc,
+  vite build, check:assets, check:boot-chunk all exit 0. PR opened (see
+  `gh pr list --head art/pet-meshes`).
+- Next: PR 2, Trilla (puff) — also the puff hat/backpack puff; update
+  `test/library/faces-on-heads.test.ts` (expects a puff `facePatch`).
