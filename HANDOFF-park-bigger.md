@@ -69,3 +69,10 @@ replay is 17-80 s on this park, so the budget (16 decision zeros) runs ~2 h befo
 or places — past the 90-min probe timeout. planSolver.ts already names the gate approach as
 the commonest refusal class on main (66 of ~210), so not new here; the bigger park makes
 each replay dearer. Hence run 3's 3 h probe timeout and per-seed processes.
+
+## Rejection tally (watch for a measure that dominates; any fix = source change = restart all)
+- run 2 + 3b so far: s1 r0 (cruiser clear, paving faces sky, lawn through paving, bridge sides), s3 r0 (ball pit
+  floor), s0 r0 (coplanar), s3 r1 (duck bars layout), s1 r1 (grid axes, cruiser boards, slide legs, coplanar),
+  s6 r0 (entrance prop on railway, paving to doors, ball pit floor, cruiser boards), s4 r0 (Rail Race support
+  claims, paving under solid, bridge sides). Rail Race support claims also s5 r2 (1.1 mm vs 1 mm FLOAT32_SLACK):
+  not float32 (ulp at 130 m is 15 um) - unexplained mm-level unlean error; unmeasured, left.
