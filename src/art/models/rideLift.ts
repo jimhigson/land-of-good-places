@@ -94,8 +94,15 @@ export interface RideLiftDoors {
 /** The lift, built, in its own frame. */
 export interface RideLiftModel {
   readonly root: Group;
-  /** Every part of the shaft, the plinth first — one box round them is the lift's solid. */
+  /** Every part of the shaft, the plinth first and the roof last — one box round them is the lift's solid. */
   readonly shaft: readonly Mesh[];
+  /**
+   * The lemon ball on the roof: its own solid, not inside the shaft's box. In
+   * it, the box topped out at the ball's crown, 0.38 m over the roof, and over
+   * the roof's middle the drawn top was the ball's shoulder 0.11-0.14 m under
+   * the box's (`check:collider-fit`, seeds 9 and 13).
+   */
+  readonly finial: Mesh;
   /** The car, its origin on its own floor: `position.y` is the floor's height in the shaft. */
   readonly car: Group;
   /** The doors at the bottom stop and at the top one. */
@@ -166,7 +173,7 @@ export function createRideLift(rise: number): RideLiftModel {
   const finial = solid(new Mesh(new SphereGeometry(0.22, 16, 10), finialMaterial));
   finial.position.set(0, top + ROOF + 0.16, 0);
   addOutline(finial, 0.014);
-  add(finial);
+  root.add(finial);
 
   // The doors: two leaves at each stop, sliding inside the jambs.
   const leafZ = hd - FRAME_IN - FRAME - LEAF_IN + LEAF / 2;
@@ -210,5 +217,5 @@ export function createRideLift(rise: number): RideLiftModel {
   }
   root.add(car);
 
-  return { root, shaft, car, doors, top };
+  return { root, shaft, finial, car, doors, top };
 }
