@@ -76,3 +76,9 @@ each replay dearer. Hence run 3's 3 h probe timeout and per-seed processes.
   s6 r0 (entrance prop on railway, paving to doors, ball pit floor, cruiser boards), s4 r0 (Rail Race support
   claims, paving under solid, bridge sides). Rail Race support claims also s5 r2 (1.1 mm vs 1 mm FLOAT32_SLACK):
   not float32 (ulp at 130 m is 15 um) - unexplained mm-level unlean error; unmeasured, left.
+- measured on the scratch files (run-park-invariants + LGP_PARK_FILE, scratchpad/pbig-inv{4,7}.log):
+  s7 r0 cruiser = "station stands 4.01 m off its plot's middle at (26.1, -25.6)" (36 m out: layout luck).
+  s4 r0 support claims = registry capsule(-85.96288, 88.20025)x2 vs drawn (-85.96332, 88.20128)->(-85.96339, 88.20129):
+  ~1.1 mm translation, both ends alike, at r=123 m (~38 deg lean). Unlean imprecision, not float32. Follow-up
+  for the PR, not fixed here (a source change restarts every solve). s4 r0 also: paving 0.29 m inside a slide
+  leg; spur-stall.spookyHouse through bridge-64.0's parapet (layout luck).
