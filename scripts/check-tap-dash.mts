@@ -117,7 +117,7 @@ import {
   DASH_MAX_STRIDES,
 } from '../src/entities/tapDash.ts';
 import { MAX_FRAME_DELTA, PLAYER_LONGEST_STEP, PLAYER_MAX_SPEED, PLAYER_SPRINT_MULTIPLIER } from '../src/core/constants.ts';
-import { TimeWarp, WARP_HITCH_FRAMES } from '../src/entities/timeWarp.ts';
+import { TimeWarp, WARP_STEADY_MAX } from '../src/entities/timeWarp.ts';
 import { ARRIVE_RADIUS, WAYPOINT_RADIUS } from '../src/entities/TapNavigator.ts';
 import { bandWalkedThrough, type PortalBand } from '../src/world/tapSpacing.ts';
 import { offeredParkFile } from '../src/world/prebuilt/parkFileStore.ts';
@@ -1073,7 +1073,7 @@ function curve(): void {
   // on a device steadily at 30 fps, the world at a 300 m journey's speed-up —
   // the hitch is not fast-forwarded past a typical frame's worth.
   const fastestScale = dashBoost(300);
-  const worstFrame = MAX_FRAME_DELTA + (fastestScale - 1) * (1 / 30) * WARP_HITCH_FRAMES;
+  const worstFrame = MAX_FRAME_DELTA + (fastestScale - 1) * WARP_STEADY_MAX;
   const worstStrides = dashSubsteps(sprint, worstFrame);
   check(
     (sprint * worstFrame) / worstStrides <= DASH_STRIDE + 1e-9 && worstStrides <= DASH_MAX_STRIDES,
@@ -1147,6 +1147,21 @@ function timeWarp(): void {
   check(
     heldGame === 0 && held.scale > 1 && Math.abs(heldUp - unheldUp) < 1e-12,
     `300 held frames are no time (${heldGame} s) and change nothing: the next 10 frames are ${heldUp.toFixed(4)} s of game time, as unheld ${unheldUp.toFixed(4)} s`,
+  );
+  // A device steadily at 12 fps (every frame clamped at MAX_FRAME_DELTA) learns
+  // that as its typical frame. The fastest journey's frames there must still be
+  // no longer than a hitch at 30 fps, by this check's own allowance
+  // (HITCH_FRAMES_ALLOWED of those frames fast-forwarded): every system in the
+  // park is handed that frame whole. Before WARP_STEADY_MAX they were 0.675 s.
+  const slow = new TimeWarp();
+  slow.settleAt(MAX_FRAME_DELTA);
+  const fastest = dashBoost(300);
+  let longestSlow = 0;
+  for (let i = 0; i < 120; i += 1) longestSlow = Math.max(longestSlow, slow.advance(MAX_FRAME_DELTA, fastest));
+  const boundSlow = MAX_FRAME_DELTA + (fastest - 1) * (HITCH_FRAMES_ALLOWED / 30);
+  check(
+    longestSlow <= boundSlow + 1e-12 && slow.scale >= fastest - 1e-9,
+    `at a steady ${(1 / MAX_FRAME_DELTA).toFixed(0)} fps, ${fastest.toFixed(1)}x: the longest frame is ${longestSlow.toFixed(3)} s of game time (≤ ${boundSlow.toFixed(3)} s, a hitch at 30 fps)`,
   );
 }
 

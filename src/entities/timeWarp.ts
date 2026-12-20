@@ -51,6 +51,17 @@ export const WARP_RISE_PER_SECOND = 5;
  */
 export const WARP_HITCH_FRAMES = 1.25;
 
+/**
+ * **The most of any one frame that is fast-forwarded**, real seconds: a 30 fps
+ * frame's hitch allowance. A device steadily slower than that (12 fps, clamped
+ * at `MAX_FRAME_DELTA`) learns its long frame as typical, and fast-forwarding
+ * all of it handed every system in the park 0.675 s at once at the fastest
+ * journey's speed-up; held to this, the longest frame anywhere is the one
+ * `check:tap-dash` bounds (a hitch at 30 fps, 0.38 s), and the slow device's
+ * journey simply takes longer. 60 and 30 fps are untouched.
+ */
+export const WARP_STEADY_MAX = WARP_HITCH_FRAMES / 30;
+
 export class TimeWarp {
   private scaleValue = 1;
   /**
@@ -94,8 +105,9 @@ export class TimeWarp {
     const typical = this.typicalDt;
     this.typicalDt += (realDt - typical) * 0.1;
     // The part of this frame that may be fast-forwarded: all of an ordinary
-    // frame, a typical frame's worth of a hitch.
-    const steady = Math.min(realDt, typical * WARP_HITCH_FRAMES);
+    // frame, a typical frame's worth of a hitch, and never more than
+    // {@link WARP_STEADY_MAX}.
+    const steady = Math.min(realDt, typical * WARP_HITCH_FRAMES, WARP_STEADY_MAX);
     this.scaleValue =
       target <= this.scaleValue ? target : Math.min(target, this.scaleValue * Math.exp(WARP_RISE_PER_SECOND * steady));
     if (this.scaleValue === 1) return realDt;
