@@ -1322,27 +1322,19 @@ const CAP_RADIUS = 0.24;
 const CAP_SQUASH = 0.8;
 
 /**
- * **A post's cylinder with its bottom cap deleted.** The post's foot stands on
- * the ground at a wall's lower end (`wallBase`), so its bottom cap lies in the
- * ground's own plane, within millimetres of the drawn terrain, and is never
- * seen: `check:coplanar`'s `terrain | wooden-walls / CylinderGeometry`, seen on
- * the steeper ground of the 198 m planet (19 December 2026, seed 5: 6.3 mm).
- * `ART_DIRECTION.md`'s fix: delete the hidden face, never offset a surface.
- * `CylinderGeometry`'s third group (material 2) is its bottom cap.
+ * **A post's cylinder is drawn open-ended: neither of its caps can be seen.**
+ * The foot stands at or under the ground at the wall's lower end
+ * (`wallBase`), and the top is the middle of the ball cap, whose 0.24 m
+ * radius covers the post's 0.19 m top. Both caps were drawn, and on the
+ * steeper ground of the 198 m planet the ground met each in its plane:
+ * `check:coplanar`'s `terrain | wooden-walls / CylinderGeometry`, first the
+ * bottom cap (19 December 2026, seed 5: 6.3 mm), then, on a run whose uphill
+ * end is buried to its top, the top cap (20 December, seed 5 restart 0: the
+ * post's top at the ground, 8.5 mm). `ART_DIRECTION.md`'s fix: delete the
+ * hidden face, never offset a surface. The rim's vertices stay, so the
+ * post's hull (`physics.solid`) is unchanged.
  */
-function withoutBottomCap(geometry: CylinderGeometry): CylinderGeometry {
-  const index = geometry.getIndex();
-  const bottom = geometry.groups.find((group) => group.materialIndex === 2);
-  if (!index || !bottom) throw new Error('withoutBottomCap: expected an indexed cylinder with a bottom cap group');
-  const kept: number[] = [];
-  for (let i = 0; i < index.count; i += 1) {
-    if (i >= bottom.start && i < bottom.start + bottom.count) continue;
-    kept.push(index.getX(i));
-  }
-  geometry.setIndex(kept);
-  geometry.clearGroups();
-  return geometry;
-}
+const POST_OPEN_ENDED = true;
 
 function buildWoodenWalls(physics: Physics, built: PlacedWallRun[], runs: readonly WallRun[]): Group {
   const group = new Group();
@@ -1358,7 +1350,7 @@ function buildWoodenWalls(physics: Physics, built: PlacedWallRun[], runs: readon
   const boardMaterial = toonMaterial(0xffffff, { map: woodTexture(1, 1) });
   const postMaterial = toonMaterial(PALETTE.woodDark);
   const capMaterial = toonMaterial(PALETTE.woodLight);
-  const postGeometry = withoutBottomCap(new CylinderGeometry(0.19, POST_FOOT_RADIUS, 1, 8));
+  const postGeometry = new CylinderGeometry(0.19, POST_FOOT_RADIUS, 1, 8, 1, POST_OPEN_ENDED);
   const capGeometry = new SphereGeometry(CAP_RADIUS, 10, 8);
 
   /**
