@@ -132,6 +132,8 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/store/dex-shelf-migration.test.ts',
     // Her wheelchair survives a save round trip, and an older save loads without one: milliseconds.
     'test/store/wheelchair-save.test.ts',
+    // Five save slots, and a real pre-slots save is slot 1 with nothing lost: milliseconds.
+    'test/store/save-slots.test.ts',
     'test/library/pageCurl.test.ts',
     'test/library/big-reader.test.ts',
     'test/library/chapter-books.test.ts',

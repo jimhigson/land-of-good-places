@@ -4296,159 +4296,402 @@ body:has(.parkmap[data-open='true']) #app {
   }
 }
 
-/* ------------------------------------------------- welcome back / start again */
+/* ------------------------------------------------- welcome back: who's playing? */
 
-/* The boot choice (`ui/ContinueOrRestart.ts`), in the same overlay language as
-   `.shop-panel` — it reuses that class outright, plus `.shop-card`,
-   `.shop-head` and `.shop-buy`, so the very first screen of a returning
-   session already looks like the game it is about to open.
+/* The save-slot picker (`ui/SlotPicker.ts`): five games as five big picture
+   cards, in the `.shop-panel` overlay language so the first screen of a
+   returning session already looks like the game it is about to open.
 
-   Everything below exists to make the two answers *unequal*. Losing a save is
-   the only irreversible thing a child can do in this game, so the safe answer
-   is a full-width `.shop-buy` in the footer where every other panel's "yes"
-   lives, and starting again is a quiet line of text under it that only opens a
-   confirmation. See the doc comment on `ContinueOrRestart` for the rest. */
-.welcome-card {
-  --shop-accent: var(--lgp-mint);
+   Phone first. A portrait phone gets two columns of three rows (the fifth card
+   centred under the rest); anything landscape gets all five in a row. Every
+   size is in `rem`, so the whole board grows with the root scale like every
+   other panel, and the cards are sized from the screen — never a fixed pixel
+   box. The whole card is the tap target. */
+.slot-picker[data-open='true'] {
+  background:
+    radial-gradient(circle at 50% 120%, rgba(255, 180, 214, 0.75), transparent 60%),
+    linear-gradient(180deg, #8fd3ff 0%, #b8e6ff 55%, #ffe3f0 100%);
 }
 
-.welcome-facts {
-  flex: 1;
-  overflow-y: auto;
-  scrollbar-gutter: stable both-edges;
-  display: grid;
-  /* Three, not two: dropping the name tile (it just repeated the header —
-     see `ContinueOrRestart.factsHtml`'s own doc comment) left at most three
-     of these — hat, cute things, day — which now fit in a single row
-     instead of wrapping to a cramped, partly-scrolled second one. */
-  grid-template-columns: repeat(3, 1fr);
+.slot-board {
+  pointer-events: auto;
+  width: min(64rem, 100%);
+  height: 100%;
+  /* Five in a row: as tall as five cards a little taller than wide need,
+     from the board's own width, so a big monitor does not stretch them into
+     ribbons. */
+  max-height: calc(min(64rem, 100vw) * 0.32 + 3rem);
+  display: flex;
+  flex-direction: column;
   gap: 0.5rem;
-  padding: 0.75rem;
-  -webkit-overflow-scrolling: touch;
+  min-height: 0;
 }
 
-/* Picture first, word second: a six-year-old who is still learning to read
-   recognises her own hat long before she reads its name. */
-.welcome-fact {
+.slot-title {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  font-size: var(--lgp-text-xl);
+  line-height: 1.1;
+  color: #fff;
+  text-shadow: 0 0.125rem 0 rgba(74, 58, 82, 0.35);
+}
+
+.slot-grid {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-auto-rows: minmax(0, 1fr);
+  gap: 0.625rem;
+}
+
+@media (orientation: portrait) {
+  .slot-board {
+    max-height: 46rem;
+  }
+
+  .slot-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  /* The odd one out sits centred under the other four, at their width. */
+  .slot-card:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+    justify-self: center;
+    width: calc(50% - 0.3125rem);
+  }
+}
+
+.slot-card {
+  --slot-accent: var(--lgp-pink);
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+}
+
+.slot-play,
+.slot-new {
+  appearance: none;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
   gap: 0.25rem;
-  min-height: 5.5rem;
-  padding: 0.5rem;
-  text-align: center;
-  background: #fff;
-  border: 0.1875rem solid rgba(74, 58, 82, 0.08);
-  border-radius: 1.125rem;
-  box-shadow: 0 0.1875rem 0 rgba(74, 58, 82, 0.1);
+  padding: 0.5rem 0.375rem 0.625rem;
+  font-family: inherit;
+  color: var(--lgp-ink);
+  border-radius: 1.375rem;
+  transition: transform 90ms ease, box-shadow 90ms ease;
 }
 
-.welcome-fact-glyph {
-  font-size: 2.125rem;
+.slot-play {
+  background: linear-gradient(180deg, #fff 0%, var(--lgp-cream) 100%);
+  border: 0.3125rem solid #fff;
+  box-shadow: 0 0.5rem 0 rgba(74, 58, 82, 0.16);
+}
+
+.slot-play:active,
+.slot-new:active {
+  transform: translateY(0.25rem) scale(0.98);
+  box-shadow: 0 0.125rem 0 rgba(74, 58, 82, 0.16);
+}
+
+/* Her picture, on a plate in her own shirt's colour, so five girls in five
+   outfits read as five different cards at a glance. */
+.slot-portrait {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 1rem;
+  background: radial-gradient(
+    circle at 50% 40%,
+    #fff 0%,
+    color-mix(in srgb, var(--slot-accent) 38%, #fff) 70%
+  );
+  overflow: hidden;
+}
+
+.slot-portrait .thing-icon {
+  width: 100%;
+  height: 100%;
+  padding: 0.25rem;
+  font-size: 3rem;
+}
+
+.slot-portrait .thing-icon--emoji {
+  width: auto;
+  height: auto;
+}
+
+.slot-name {
+  max-width: 100%;
+  font-size: var(--lgp-text-lg);
+  font-weight: 800;
+  line-height: 1.1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.slot-pets {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* Her pets' faces, overlapping a little like friends squeezed into a photo. */
+.slot-pet {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.125rem;
+  height: 2.125rem;
+  margin-left: -0.375rem;
+  font-size: 1.5rem;
+  background: #fff;
+  border: 0.1875rem solid #fff;
+  border-radius: 50%;
+  box-shadow: 0 0.125rem 0 rgba(74, 58, 82, 0.14);
+}
+
+.slot-pet:first-child {
+  margin-left: 0;
+}
+
+.slot-pet--more {
+  font-size: var(--lgp-text-min);
+  font-weight: 800;
+}
+
+.slot-dex,
+.slot-when {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: var(--lgp-text-min);
+  font-weight: 800;
   line-height: 1;
 }
 
-.welcome-fact-text {
-  font-size: var(--lgp-text-min);
-  font-weight: 800;
-  line-height: 1.15;
-  overflow-wrap: anywhere;
-}
-
-.welcome-foot {
-  display: flex;
+/* Standing up rather than lying down, tucked into the plate's corner, so it
+   sits beside her rather than across her. */
+.slot-dex {
+  position: absolute;
+  right: 0.25rem;
+  bottom: 0.25rem;
   flex-direction: column;
-  gap: 0.375rem;
+  gap: 0.125rem;
+  min-width: 2.25rem;
+  padding: 0.3125rem 0.25rem 0.375rem;
+  background: #fff;
+  border-radius: 0.875rem;
+  box-shadow: 0 0.125rem 0 rgba(74, 58, 82, 0.14);
 }
 
-/* Landscape: side by side rather than stacked. `.shop-card`'s own height is
-   capped at `88vh` (see its own rule), which on a typical landscape phone is
-   short enough that two full-height buttons stacked on top of each other
-   eat a real fraction of the card — side by side costs one row instead of
-   two. `.welcome-keep` gets the larger share: it is still the safe answer
-   under the thumb, same as the portrait column, just wide rather than tall. */
-@media (orientation: landscape) {
-  .welcome-foot {
-    flex-direction: row;
-    align-items: stretch;
-  }
-
-  .welcome-keep {
-    flex: 1.6;
-  }
-
-  .welcome-restart {
-    flex: 1;
-    width: auto;
-  }
+.slot-dex .emoji {
+  font-size: 1.3rem;
 }
 
-/* Deliberately not a `.shop-buy`: no fill, no shadow, no lift on press, and
-   the smallest type the TEXT RULE allows. It should read as a way out rather
-   than as the other half of a pair of buttons — a pair invites a coin-flip. */
-.welcome-restart {
+.slot-when {
+  opacity: 0.8;
+  white-space: nowrap;
+}
+
+/* The game she was last playing: a play badge, and the card a size up. */
+.slot-card[data-last='true'] .slot-play {
+  border-color: #fff;
+  box-shadow:
+    0 0 0 0.25rem var(--lgp-pink-deep),
+    0 0.5rem 0 rgba(74, 58, 82, 0.16);
+}
+
+.slot-badge {
+  position: absolute;
+  top: -0.5rem;
+  left: -0.5rem;
+  display: grid;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  font-size: var(--lgp-text-lg);
+  color: #fff;
+  background: var(--lgp-pink-deep);
+  border: 0.1875rem solid #fff;
+  border-radius: 50%;
+  box-shadow: 0 0.1875rem 0 rgba(74, 58, 82, 0.2);
+  pointer-events: none;
+}
+
+/* Deleting only *asks* — see `SlotPicker`. Small and in the corner, off the
+   picture a child aims for, but still a finger's width. */
+.slot-delete {
   appearance: none;
-  cursor: pointer;
-  width: 100%;
-  min-height: 2.75rem;
-  padding: 0.25rem 0.5rem;
-  font-family: inherit;
-  font-size: var(--lgp-text-min);
-  font-weight: 700;
-  color: var(--lgp-ink);
-  opacity: 0.62;
-  background: none;
-  border: none;
-  border-radius: 999px;
-  text-decoration: underline;
-  text-underline-offset: 0.1875rem;
+  position: absolute;
+  top: -0.375rem;
+  right: -0.375rem;
+  display: grid;
+  place-items: center;
+  width: 2.625rem;
+  height: 2.625rem;
+  padding: 0;
+  font-size: 1.25rem;
+  background: #fff;
+  border: 0.1875rem solid rgba(74, 58, 82, 0.1);
+  border-radius: 50%;
+  box-shadow: 0 0.1875rem 0 rgba(74, 58, 82, 0.16);
 }
 
-.welcome-restart:active {
-  opacity: 0.85;
+/* An empty slot: one big "+", a dotted space waiting for somebody. */
+.slot-new {
+  justify-content: center;
+  gap: 0.5rem;
+  background: rgba(255, 255, 255, 0.45);
+  border: 0.25rem dashed #fff;
+  box-shadow: none;
 }
 
-/* On the confirmation the quiet button is the one that actually destroys the
-   save, so it says so in the park's warning colour — still quiet, still small,
-   still not the thing under the thumb. */
-.welcome-restart--confirm {
-  color: #b5476f;
-  opacity: 0.78;
+.slot-plus {
+  display: grid;
+  place-items: center;
+  width: 4.5rem;
+  height: 4.5rem;
+  font-size: 3.5rem;
+  font-weight: 800;
+  line-height: 1;
+  color: #fff;
+  background: var(--lgp-pink-deep);
+  border: 0.25rem solid #fff;
+  border-radius: 50%;
+  box-shadow: 0 0.3125rem 0 rgba(74, 58, 82, 0.2);
 }
 
-.welcome-head--warn {
-  background: linear-gradient(180deg, #fff 0%, var(--lgp-pink) 260%);
+.slot-new-words {
+  font-size: var(--lgp-text-md);
+  font-weight: 800;
 }
 
-.welcome-warning {
-  flex: 1;
-  overflow-y: auto;
-  scrollbar-gutter: stable both-edges;
-  padding: 0.875rem 1rem;
-  -webkit-overflow-scrolling: touch;
+/* Landscape phones are short: the card loses its "last played" line before
+   anything else, and the "+" shrinks. */
+@media (orientation: landscape) and (max-height: 30rem) {
+  .slot-board {
+    gap: 0.375rem;
+  }
+
+  .slot-title {
+    font-size: var(--lgp-text-lg);
+  }
+
+  .slot-pet {
+    width: 2rem;
+    height: 2rem;
+    font-size: 1.4rem;
+  }
+
+  .slot-plus {
+    width: 3.5rem;
+    height: 3.5rem;
+    font-size: 2.75rem;
+  }
 }
 
-.welcome-warning p {
-  margin: 0;
+/* ---- are you sure? ---- */
+
+.slot-confirm {
+  --shop-accent: var(--lgp-mint);
+  width: min(26rem, 94vw);
+}
+
+.slot-confirm-portrait {
+  flex: 1 1 auto;
+  height: 11rem;
+  min-height: 6rem;
+  width: auto;
+  margin: 0.75rem 0.75rem 0;
+}
+
+.slot-confirm-words {
+  padding: 0.625rem 1rem 0.75rem;
+  text-align: center;
+}
+
+.slot-confirm-words p {
+  margin: 0.375rem 0 0;
   font-size: var(--lgp-text-md);
   font-weight: 700;
-  line-height: 1.35;
+  line-height: 1.3;
 }
 
-/* One column on a phone: two 5.5rem tiles side by side start truncating names
-   like "Sparkly party hat" at the 20px root scale. */
-@media (max-width: 30rem) {
-  .welcome-facts {
-    grid-template-columns: 1fr;
+.slot-confirm-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+/* The one button in the game you have to hold: it fills as you hold it, and
+   drains if you let go. Deliberately not a `.shop-buy` — it is the other
+   answer, in the park's warning colour. */
+.slot-hold {
+  --hold: 0;
+  appearance: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  width: 100%;
+  min-height: 3.25rem;
+  padding: 0.25rem 1rem;
+  isolation: isolate;
+  font-family: inherit;
+  font-size: var(--lgp-text-md);
+  font-weight: 800;
+  color: #b5476f;
+  background: #fff;
+  border: 0.1875rem solid #f3b4c9;
+  border-radius: 999px;
+  touch-action: none;
+}
+
+.slot-hold-fill {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  /* Clipped rather than scaled, so its rounded ends stay round; and not
+     `overflow: hidden` on the button, which would clip the HIGHLIGHT ring. */
+  clip-path: inset(0 calc((1 - var(--hold)) * 100%) 0 0 round 999px);
+  background: linear-gradient(90deg, #ffc2d6, #ff7fb6);
+}
+
+.slot-hold[data-holding='false'] .slot-hold-fill {
+  transition: clip-path 220ms ease-out;
+}
+
+@media (orientation: landscape) and (max-height: 30rem) {
+  .slot-confirm {
+    width: min(36rem, 94vw);
+    display: grid;
+    grid-template-columns: 9rem 1fr;
+    grid-template-rows: 1fr auto;
   }
 
-  .welcome-fact {
-    flex-direction: row;
-    justify-content: flex-start;
-    gap: 0.625rem;
-    min-height: 3.625rem;
-    text-align: left;
+  .slot-confirm-portrait {
+    grid-row: 1 / span 2;
+    height: auto;
+    margin: 0.75rem 0 0.75rem 0.75rem;
+  }
+
+  .slot-confirm-words {
+    align-self: center;
   }
 }
 
@@ -5439,5 +5682,112 @@ body:has(.parkmap[data-open='true']) #app {
   .fast-forward--icon .fast-forward__icon {
     animation: none;
     opacity: 0.85;
+  }
+}
+
+/* ============================================================ THE TELLY REMOTE
+   `ui/TvRemote.ts`: the big picture buttons she presses while she sits
+   watching the suite's telly, and the round × that gets her up. Down the
+   right on a wide screen, across the top on a tall one — never over her (the
+   PLAYER RULE; her comfy view has her in the bottom-left corner). */
+.tv-remote {
+  position: absolute;
+  z-index: 6;
+  display: flex;
+  gap: 0.8rem;
+  align-items: flex-end;
+  flex-direction: column;
+  top: 1rem;
+  right: 1rem;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateX(1.5rem);
+  transition:
+    opacity 240ms ease,
+    transform 240ms ease;
+}
+
+.tv-remote[data-shown='true'] {
+  opacity: 1;
+  transform: none;
+}
+
+.tv-remote[data-shown='true'] > * {
+  pointer-events: auto;
+}
+
+.tv-remote-shows {
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+}
+
+/* Three high down the right, under the ×: on a short screen (a phone held
+   sideways) they shrink to fit the height rather than run off the bottom. */
+.tv-remote-show {
+  height: min(5.35rem, calc((100dvh - 7rem) / 3 - 0.8rem));
+  width: auto;
+  aspect-ratio: 16 / 9;
+  padding: 0;
+  border: 0.3rem solid var(--lgp-cream);
+  border-radius: 1rem;
+  background-size: cover;
+  background-position: center;
+  box-shadow: var(--lgp-shadow);
+  cursor: pointer;
+  opacity: 0.82;
+  transition:
+    transform 160ms ease,
+    opacity 160ms ease;
+}
+
+.tv-remote-show[data-on='true'] {
+  opacity: 1;
+  border-color: var(--lgp-pink-deep);
+  transform: scale(1.06);
+}
+
+.tv-remote-off {
+  flex: none;
+  width: 3.2rem;
+  height: 3.2rem;
+  border: 0.25rem solid var(--lgp-cream);
+  border-radius: 50%;
+  background: var(--lgp-pink);
+  color: var(--lgp-ink);
+  font-size: var(--lgp-text-xl);
+  font-weight: 800;
+  line-height: 1;
+  box-shadow: var(--lgp-shadow);
+  cursor: pointer;
+}
+
+/* Across the top on a tall screen: the pictures share the width that is left
+   beside the ×, so three of them fit a phone (the first cut ran the third off
+   the edge and squeezed the × into an oval). */
+@media (orientation: portrait) {
+  .tv-remote {
+    flex-direction: row;
+    align-items: flex-start;
+    left: 1rem;
+    transform: translateY(-1.5rem);
+  }
+
+  .tv-remote-shows {
+    flex-direction: row;
+    flex: 1;
+    min-width: 0;
+    gap: 0.6rem;
+    justify-content: center;
+  }
+
+  .tv-remote-show {
+    flex: 1 1 0;
+    min-width: 0;
+    max-width: 9.5rem;
+    width: auto;
+    height: auto;
+    aspect-ratio: 16 / 9;
+    border-radius: 0.7rem;
   }
 }

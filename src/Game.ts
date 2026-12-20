@@ -57,6 +57,7 @@ import { catalogueThing, iconWarmPending, queueIconWarm, warmIcons } from './ui/
 import { ActionChips, chipThings } from './ui/ActionChips';
 import { ParkMap, type ParkStand } from './ui/ParkMap';
 import { RaceHud } from './ui/RaceHud';
+import { TvRemote } from './ui/TvRemote';
 import { Transitions } from './ui/Transitions';
 import { MiniGameHost } from './minigames';
 import { createRideHud, type RideHud } from './minigames/ferrisWheel/hud';
@@ -299,6 +300,8 @@ export class Game {
   readonly tapBurst: TapBurst;
   /** The Rail Race's countdown, lap and result card — and its hold pad. */
   readonly raceHud: RaceHud;
+  /** The suite telly's remote — its picture buttons and its × (`world/hotel/tv/SuiteTv.ts`). */
+  private readonly tvRemote: TvRemote;
   readonly transitions: Transitions;
   /**
    * The one owner of "may this frame draw yet?" while a cover is up — the
@@ -698,6 +701,12 @@ export class Game {
           this.world.library.standUp();
           return;
         }
+        // On the telly sofa, the same: a tap anywhere gets her up (the
+        // remote's own buttons are the DOM's, and never reach here).
+        if (this.world.hotel.watchingTv) {
+          this.world.hotel.stopWatchingTv();
+          return;
+        }
         // A tap where a wild pet's "Catch it!" was a moment ago is a press on
         // it: the chip rides a running creature and can slip out from under a
         // finger (`ActionChips.claimTap`).
@@ -803,6 +812,7 @@ export class Game {
     // invisible and inert until the race raises its first moment (see the
     // wiring at the end of this constructor).
     this.raceHud = new RaceHud(uiRoot);
+    this.tvRemote = new TvRemote(uiRoot);
     // ...including the world's own HUD. The face-painting stall owns a picker
     // panel and a proximity hint, and `World` was built ~80 lines ago, so it
     // could not have mounted them itself without the line above deleting them.
@@ -1364,6 +1374,54 @@ export class Game {
     };
     // Her walk-in wardrobe: walking into it opens her clothes.
     this.world.hotel.onWardrobe = () => this.openWardrobe();
+    // The suite's telly (Jim, 20 Dec 2026): sat down, the view sweeps into
+    // her eyes (the RideGlide every first-person way in uses, hiding her as it
+    // arrives) and the remote comes up; up again, it sweeps back out to her.
+    // Behind the deep link's iris it cuts instead — nothing to sweep from.
+    this.world.hotel.onTvWatch = (watch) => {
+      if (watch) {
+        this.tapNavigator.cancel();
+        if (watch.instant) {
+          this.cameraOverride = watch.camera;
+          this.player.group.visible = false;
+        } else this.sweepView(watch.camera, 'to', RIDE_SWEEP_SECONDS);
+        this.tvRemote.open(watch.remote);
+        return;
+      }
+      this.tvRemote.close();
+      if (this.cameraOverride !== null) this.sweepView(null, 'from', RIDE_SWEEP_SECONDS);
+      else this.player.group.visible = true;
+    };
+    // The park tour on that telly is the real park, drawn live: the sky, then
+    // the world, through the show's camera — culled for it, then put back for
+    // the game's own view, which is drawn straight after.
+    this.world.hotel.tvParkView = {
+      available: () => this.world.parkDrawn,
+      draw: (renderer, camera, target) => {
+        const scene = this.engine.scene;
+        cullCrowdsFor(scene, camera);
+        chooseBridgeLevels(scene, camera);
+        this.sky.setView(skyViewFor(camera, this.camera.forward));
+        renderer.setRenderTarget(target);
+        renderer.clear(true, true, true);
+        this.sky.render(renderer);
+        renderer.clearDepth();
+        renderer.render(scene, camera);
+        const own = this.cameraOverride ?? this.camera.camera;
+        cullCrowdsFor(scene, own);
+        chooseBridgeLevels(scene, own);
+        this.sky.setView(skyViewFor(this.cameraOverride, this.camera.forward));
+      },
+      warm: (renderer, camera, target) => {
+        const previous = renderer.getRenderTarget();
+        renderer.setRenderTarget(target);
+        try {
+          return renderer.compileAsync(this.engine.scene, camera).then(() => undefined);
+        } finally {
+          renderer.setRenderTarget(previous);
+        }
+      },
+    };
     this.world.ferrisWheel.touch = isTouchDevice();
     this.world.ferrisWheel.onRideChange = (riding, cut) => {
       const wheel = this.world.ferrisWheel;
@@ -1499,6 +1557,8 @@ export class Game {
       if (stallId === 'hotelWardrobe') return this.world.hotel.requestEnterWardrobe();
       // …and the pets' wardrobe behind her bed, a pet sent to choose at once.
       if (stallId === 'hotelPetWardrobe') return this.world.hotel.requestEnterPetWardrobe();
+      // …and its lounge, sat on the telly sofa with the telly on.
+      if (stallId === 'hotelTv') return this.world.hotel.requestEnterTv();
       // Not a ride either: the Reptile House's front door from outside
       // (`/reptile-house-door`) — on the forecourt while the park has no plot
       // for the building. The hall itself (`/reptile-house`) is its own
@@ -3151,6 +3211,7 @@ export class Game {
     // button — is. See {@link screenIsBusy}.
     this.screenControls.setVisible(!this.screenIsBusy());
     this.screenControls.setRideEndVisible(this.endableRide() !== null);
+    this.tvRemote.update();
     // The hop button re-skins itself into the fly button on exactly the same
     // question the take-off itself asks — a pack on her back and room here to
     // use it — so a control that looks like it will fly and a take-off that is
@@ -3700,6 +3761,9 @@ export class Game {
 
   private draw(camera: Camera): void {
     const renderer = this.engine.renderer;
+    // The suite telly's picture, into its own target, before anything is
+    // drawn to the screen — so it is this frame's picture on the glass.
+    if (!this.miniGames.hidesPark) this.world.hotel.renderTv(renderer);
     // The sky is a full-screen backdrop drawn first with depth testing off; the
     // depth buffer is then cleared so the world composites cleanly on top.
     renderer.clear(true, true, true);

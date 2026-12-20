@@ -2673,6 +2673,27 @@ for (const [label, go] of [
   }
 }
 
+// The /hotel-tv link: stood in front of the suite's telly sofa
+// (`SuiteTv.arriveAndSit`'s `teleportTo`) and sat straight down on it — and
+// getting up, the way a hop or a step does, puts her down where she walks out.
+{
+  settle();
+  SPACES[0]!.enter();
+  tick(0.2);
+  const startedAt = player.putDowns;
+  if (!world.hotel.requestEnterTv()) fail('the /hotel-tv link: refused from the park');
+  else {
+    tick(0.3);
+    if (!player.riding || player.rideHolder?.holding !== 'the telly sofa') {
+      fail(`the /hotel-tv link: not sat on the telly sofa (riding=${player.riding}, holder ${player.rideHolder?.holding ?? 'none'})`);
+    } else {
+      const left = leave('hotel-tv-sofa', PRIMARY_ACTION);
+      judge('the /hotel-tv link — the telly sofa', startedAt, 'the telly sofa', left, 0);
+      arrivals.push(`the /hotel-tv link: sat on the telly sofa, left by ${left}`);
+    }
+  }
+}
+
 // Her wardrobe's "All done!": stood outside it, facing the room
 // (`Hotel.stepOutOfWardrobe`), from where the /hotel-wardrobe link puts her —
 // a step in front of it — and from there she walks out of the suite.

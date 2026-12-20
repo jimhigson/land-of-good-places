@@ -11,6 +11,7 @@ import {
   PlaneGeometry,
   SpotLight,
   Vector3,
+  type WebGLRenderer,
 } from 'three';
 import { glbCanvasTexture } from '../../art/style/glb';
 import { isDrawn } from '../../core/drawn';
@@ -202,6 +203,8 @@ import { spaceAt, SPACE_GARDEN } from '../spaces';
 import type { SpaceManager } from '../SpaceManager';
 import { AUTO_DOOR_REACH, AUTO_DOOR_SIDE, easeDoor } from './Hotel';
 import { loadHotelInsideKit } from '../../art/models/hotelInsideKit';
+import { SuiteTv, type TvWatch } from './tv/SuiteTv';
+import type { ParkView } from './tv/shows';
 
 /** What a bedside table's solids say they are (`Physics.infoOf`), so a measure reports the kind by name. */
 export const BEDSIDE_KIND = 'hotel bedside table';
@@ -1240,6 +1243,8 @@ export class HotelInterior {
   onWardrobe: (() => void) | null = null;
   /** Whether the override is currently ours, so the seam is told only on a change. */
   private cineOn = false;
+  /** The lounge's big telly and its sofa — `tv/SuiteTv.ts`. Built with the suite. */
+  private suiteTv: SuiteTv | null = null;
   /**
    * Which of the three moments is running, because they end differently: a
    * picture eases back, a window view fades back, and breakfast ends on its own.
@@ -1459,6 +1464,46 @@ export class HotelInterior {
   /** The cinematic camera's aspect, from `Game`'s resize handler. */
   resizeCinematic(width: number, height: number): void {
     this.cine.resize(width, height);
+    this.suiteTv?.resize(width, height);
+  }
+
+  /** Set by `Game`: she has sat down to watch the telly, or got up — see `SuiteTv.onWatch`. */
+  set onTvWatch(seam: ((watch: TvWatch | null) => void) | null) {
+    if (this.suiteTv) this.suiteTv.onWatch = seam;
+  }
+
+  /** True while she is sat watching the telly. */
+  get watchingTv(): boolean {
+    return this.suiteTv?.watching ?? false;
+  }
+
+  /** True while the telly wants the park in the scene — `SuiteTv.showsPark`. */
+  get showsParkOnTv(): boolean {
+    return this.suiteTv?.showsPark ?? false;
+  }
+
+  /** Set by `Game`: the real park, for the park tour — `SuiteTv.parkView`. */
+  set tvParkView(view: ParkView | null) {
+    if (this.suiteTv) this.suiteTv.parkView = view;
+  }
+
+  /** Up off the telly sofa — the remote's ×, or a tap anywhere. A no-op when she is not sat. */
+  stopWatchingTv(): void {
+    this.suiteTv?.standUp();
+  }
+
+  /** The telly's picture, from `Game.draw` before the park is drawn. Nothing while nobody watches. */
+  renderTv(renderer: WebGLRenderer): void {
+    this.suiteTv?.render(renderer);
+  }
+
+  /** The `/hotel-tv` deep link's midpoint: in the suite, sat on the telly sofa, the telly on. */
+  enterTv(): void {
+    const player = this.player;
+    if (!player || !this.suiteTv) return;
+    this.inside = true;
+    this.hotelRoot.visible = true;
+    this.suiteTv.arriveAndSit();
   }
 
   /**
@@ -1657,6 +1702,7 @@ export class HotelInterior {
 
   attachPlayer(player: Player): void {
     this.player = player;
+    this.suiteTv?.attachPlayer(player);
   }
 
   /**
@@ -1996,6 +2042,8 @@ export class HotelInterior {
       });
     }
 
+    if (room === SUITE && this.suiteTv) zones.push(...this.suiteTv.zones());
+
     for (const bed of this.beds) {
       if (room !== SUITE) continue;
       zones.push({
@@ -2117,6 +2165,7 @@ export class HotelInterior {
   // ---------------------------------------------------------------- frame
 
   update(context: FrameContext): void {
+    this.suiteTv?.update(context.dt, context.input);
     // The key turning in the lock. Before the player-null return, so a
     // headless world (check:hotel) can watch the door open too — and before
     // the drawn gate below, because it is the collision world's, not a picture.
@@ -5691,6 +5740,10 @@ export class HotelInterior {
     this.props.place(shell, SUITE, westPlanter, { x: -21.3, z: 10.35, radius: 0.6, ...measureTop(westPlanter) });
     const eastPlanter = crystalPlanter(0x41a1, PALETTE.markerPink);
     this.props.place(shell, SUITE, eastPlanter, { x: 21.0, z: 10.35, radius: 0.6, ...measureTop(eastPlanter) });
+
+    // The big telly and its sofa, in the east half (Jim, 20 Dec 2026: *"sit
+    // down and watch a large TV"*) — `tv/SuiteTv.ts`.
+    this.suiteTv = new SuiteTv(shell, this.props);
   }
 
   /**

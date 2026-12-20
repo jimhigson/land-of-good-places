@@ -160,7 +160,8 @@ type RuleId =
   | 'Y_THRESHOLD'
   | 'FLAT_DISC'
   | 'AXIS_ALIGNED_BOX'
-  | 'VERTICAL_RAY';
+  | 'VERTICAL_RAY'
+  | 'CHART_FLAT';
 
 interface Finding {
   readonly file: string;
@@ -227,6 +228,11 @@ const RULE_WHY: Record<RuleId, string> = {
   VERTICAL_RAY:
     'a ray fired along a hard-coded vertical through a world that leans — over a 4 m bore ' +
     'it walks 1-2 m sideways and can miss the thing it was aimed at entirely',
+  CHART_FLAT:
+    `flat arithmetic between two park points' chart components — the park chart names places, ` +
+    `it does not measure between them: its tangential reads ` +
+    `${((leanAt(GARDEN_PLAY_RADIUS) / Math.sin(leanAt(GARDEN_PLAY_RADIUS)) - 1) * 100).toFixed(1)}% long at the ` +
+    `walkable boundary and more beyond; ask geo/parkPoint.ts (arcBetween, arcToRun, arcAtMost, arcAtLeast)`,
 };
 
 // ---------------------------------------------------------------------------
@@ -367,6 +373,9 @@ function assignmentOf(node: Node, ancestors: readonly Node[]): { readonly left: 
 }
 
 /** Anything that names the ground: the right-hand side of the commonest repair. */
+/** A park point's chart component (`geo/parkPoint.ts`), read anywhere in an expression's text. */
+const CHART_COMPONENT = /\.park[XZ]\b/;
+
 const GROUND = /\b(terrainHeight|groundY|groundRadius|surfaceY|capHeight|\w*[Gg]round)\b/;
 
 function normalise(text: string): string {
@@ -470,6 +479,14 @@ function scan(file: string, source: string): Finding[] {
     const access = yAccessOf(n);
     return access ? normalise(textOf(source, access.object)) : normalise(textOf(source, n));
   };
+  /** The park point and axis an expression reads — `p.parkX`, `p?.parkZ` — if it reads one. */
+  const chartComponentOf = (n: Node): { readonly subject: string; readonly axis: string } | undefined => {
+    const m = unchain(n);
+    if (m.type !== 'MemberExpression') return undefined;
+    const axis = memberName(m);
+    if (axis !== 'parkX' && axis !== 'parkZ') return undefined;
+    return { subject: normalise(textOf(source, m.object)), axis };
+  };
 
   const add = (node: Node, rule: RuleId): void => {
     const line = lineOf(node.start);
@@ -520,6 +537,10 @@ function scan(file: string, source: string): Finding[] {
     if (node.type === 'CallExpression' && node.callee.type === 'MemberExpression') {
       const callee = node.callee;
       const method = memberName(callee);
+      // 8. CHART_FLAT — `Math.hypot(...)` over a park point's chart components.
+      if (method === 'hypot' && node.arguments.some((arg) => CHART_COMPONENT.test(textOf(source, arg)))) {
+        add(node, 'CHART_FLAT');
+      }
       if ((method === 'set' || method === 'setFromAxisAngle') && isVerticalTriple(node.arguments.slice(0, 3))) {
         add(node, 'HARD_UP');
       }
@@ -550,6 +571,14 @@ function scan(file: string, source: string): Finding[] {
 
     if (node.type === 'BinaryExpression') {
       const op = node.operator;
+
+      // 8. CHART_FLAT — two different points' chart components differenced: a
+      //    chart displacement about to be used as a distance or a direction.
+      if (op === '-') {
+        const left = chartComponentOf(node.left);
+        const right = chartComponentOf(node.right);
+        if (left && right && left.axis === right.axis && left.subject !== right.subject) add(node, 'CHART_FLAT');
+      }
 
       if (op === '-' && holdsY(node.left)) {
         const rightText = normalise(textOf(source, node.right));
@@ -650,6 +679,10 @@ const ARMING: readonly { rule: RuleId; source: string }[] = [
     source: 'const up = new Vector3(0, 1, 0);\nraycaster.set(origin, up);',
   },
   { rule: 'VERTICAL_RAY', source: 'const up = new Vector3(0, 1, 0);\nconst r = new Raycaster(origin, up);' },
+  { rule: 'CHART_FLAT', source: 'const gap = Math.hypot(b.parkX - a.parkX, b.parkZ - a.parkZ);' },
+  { rule: 'CHART_FLAT', source: 'const dx = to.parkX - from.parkX;' },
+  // Through an optional chain, the wrapper ESTree adds and a rule can forget.
+  { rule: 'CHART_FLAT', source: 'const dz = to?.parkZ - from.parkZ;' },
   // The hatch's own footgun, armed: a reason split over two comment lines puts
   // the marker off the line immediately above, so this is NOT exempt and the
   // rule must still fire. If this fixture ever stops firing, the hatch has
@@ -673,6 +706,8 @@ const MUST_NOT_FIRE: readonly string[] = [
   'if (face.y < 0) down += 1;', //           a facing test, not an altitude
   'raycaster.set(origin, tangent);', //      a ray along something derived, not a world axis
   'const lowest = box.min.x;', //            a horizontal extreme is orientation-free here
+  'const cell = Math.floor((p.parkX - originX) / CELL);', // a lattice index off one point, not a distance between two
+  'const same = p.parkX - p.parkX;', //      the same point differenced with itself
   // Both spellings that DO exempt, so the hatch cannot silently stop working —
   // a check whose escape hatch has failed shut is as broken as one that cannot
   // fail, and it fails in the direction everybody argues with.

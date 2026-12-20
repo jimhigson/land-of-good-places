@@ -60,9 +60,15 @@ import {
   type PetOutfit,
   type ShoeKind,
 } from './types';
+import { ACTIVE_SLOT_KEY, SAVE_SLOTS, activeSlot, saveKeyFor, type SaveSlot } from './slots';
 
-/** The one and only key the game writes. */
-export const SAVE_KEY = 'lgp:save';
+/**
+ * Slot 1's key — the one key the single save always had. Every slot's key
+ * comes from `saveKeyFor` in `./slots`, which owns them all; this is kept for
+ * the checks and tests that write a save straight into a fresh profile, whose
+ * slot is slot 1.
+ */
+export { SAVE_KEY } from './slots';
 
 /**
  * The schema version.
@@ -372,8 +378,9 @@ export function isSessionUnsavable(): boolean {
 }
 
 /**
- * Writes the save. Returns false if storage refused it (full, disabled, or
- * private mode), which nothing needs to act on — the next tick tries again.
+ * Writes the save — **into this page's slot and no other** (`activeSlot`, see
+ * `./slots`) — and marks that slot as the last played. Returns false if storage refused it (full, disabled, or private
+ * mode), which nothing needs to act on — the next tick tries again.
  *
  * Also returns false, permanently, once {@link makeSessionUnsavable} has been
  * called — a debug URL has put something in this session that must never
@@ -382,7 +389,13 @@ export function isSessionUnsavable(): boolean {
 export function writeSave(file: SaveFile): boolean {
   if (sessionUnsavable) return false;
   try {
-    window.localStorage.setItem(SAVE_KEY, JSON.stringify(file));
+    const slot = activeSlot();
+    window.localStorage.setItem(saveKeyFor(slot), JSON.stringify(file));
+    // The slot written last is the slot played last: the one the picker marks
+    // and a deep link plays. Recorded here, at the one place the game writes,
+    // so "last played" can never name a different game from the newest save —
+    // not even when two tabs are each playing one.
+    window.localStorage.setItem(ACTIVE_SLOT_KEY, String(slot));
     return true;
   } catch {
     // A full quota or a disabled store is not something the park can fix, and
@@ -391,10 +404,13 @@ export function writeSave(file: SaveFile): boolean {
   }
 }
 
-/** Throws the save away — what "start again" does before character creation. */
-export function clearSave(): void {
+/**
+ * Throws a slot's save away — this page's, unless another is named: what a new
+ * game does before character creation, and what deleting a slot does.
+ */
+export function clearSave(slot: SaveSlot = activeSlot()): void {
   try {
-    window.localStorage.removeItem(SAVE_KEY);
+    window.localStorage.removeItem(saveKeyFor(slot));
   } catch {
     // Same as above. A save we cannot delete is a save the fresh game will
     // overwrite within five seconds anyway.
@@ -404,15 +420,16 @@ export function clearSave(): void {
 // --------------------------------------------------------------- reading
 
 /**
- * Reads the save, or `null` for "there isn't a usable one".
+ * Reads a slot's save — this page's, unless another is named — or `null` for
+ * "there isn't a usable one".
  *
  * Never throws. See the file comment for what `null` covers and why it is the
  * ordinary answer rather than an error.
  */
-export function loadSave(): SaveFile | null {
+export function loadSave(slot: SaveSlot = activeSlot()): SaveFile | null {
   let raw: string | null;
   try {
-    raw = window.localStorage.getItem(SAVE_KEY);
+    raw = window.localStorage.getItem(saveKeyFor(slot));
   } catch {
     return null;
   }
@@ -428,6 +445,21 @@ export function loadSave(): SaveFile | null {
   const migrated = migrate(parsed);
   if (migrated === null) return null;
   return readSaveFile(migrated);
+}
+
+/**
+ * A save there is a game in: one whose character was made. A save from before
+ * the character creator existed, or one where a new game was begun and the tab
+ * closed mid-creation, has everything except a character — there is nothing to
+ * offer to carry on, so it counts as an empty slot.
+ */
+export function playableSave(save: SaveFile | null): SaveFile | null {
+  return save?.flags.createdCharacter ? save : null;
+}
+
+/** Every slot, in order, with its game or `null` for an empty one. */
+export function loadSlots(): readonly { readonly slot: SaveSlot; readonly save: SaveFile | null }[] {
+  return SAVE_SLOTS.map((slot) => ({ slot, save: playableSave(loadSave(slot)) }));
 }
 
 /**
