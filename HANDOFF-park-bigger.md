@@ -101,3 +101,13 @@ each replay dearer. Hence run 3's 3 h probe timeout and per-seed processes.
   "door crossed by a walk from beside or behind it: 67.5 deg at 0.123 m, 292.5 deg at 0.123 and 0.925 m",
   lean tan 0.491 (26 deg); straight-on control in. A start just behind the facade plane aiming at the
   middle should slide back along the side wall, so possibly lean-related. Not investigated further; PR follow-up.
+
+## Finding: welcome sign stood 21 m inside the gate, unmeasured (old-size coordinate)
+`Entrance.ts` WELCOME_SIGN_PREFERRED = (7, 56), hand-written for the gate at z=62.6. Gate now z=77.1,
+pocket (ENTRANCE_CLEAR_*) moved with it; 0 of 315 candidates in the pocket -> findWelcomeSignSpot
+returned (7, 56) unmeasured. Measured: s3 r0 run 4 "welcome-sign within 0.01 m of the train's centre
+line at (8.8, 54.9)". Fix = gate + (7, -6.6) offsets (88/315 in pocket, same as main) + throw if the
+search measures nothing: commit 5603dbc66 on side branch `feat/park-bigger-sign` (made by plumbing,
+NOT applied to this worktree, so run 4 keeps one source). The sign is a runtime search, not in the
+park file, so parks accepted by run 4 stay valid: at the end cherry-pick 5603dbc66, then
+validate:parks all 16 and re-solve only what it rejects.
