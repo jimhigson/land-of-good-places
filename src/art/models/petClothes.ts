@@ -284,14 +284,17 @@ export function measurePetFit(itemId: string, handle: AssetHandle): PetFit | nul
   const centreZ = (skull.min.z + skull.max.z) / 2;
   const headWidth = skull.max.x - skull.min.x;
   const headDepth = skull.max.z - skull.min.z;
+  // flat-ok: measured on a fresh, unparented, unposed pet (every caller passes item.model()), so world axes are the pet's own
   const headHeight = skull.max.y - skull.min.y;
 
   const hat =
     namedAttach(root, 'attach.hat') ??
+    // flat-ok: measured on a fresh, unparented, unposed pet (every caller passes item.model()), so world axes are the pet's own
     attachAt(creature.head, centreX, skull.max.y - headHeight * 0.1, centreZ);
 
   // Up inside the skull's underside, so the collar tucks under the chin
   // rather than leaving a gap of neck that this body plan does not have.
+  // flat-ok: measured on a fresh, unparented, unposed pet (every caller passes item.model()), so world axes are the pet's own
   const collarY = Math.max(0.12, skull.min.y + headHeight * 0.12);
   const torso = namedAttach(root, 'attach.torso') ?? attachAt(creature.body, centreX, collarY, centreZ);
 
@@ -301,6 +304,7 @@ export function measurePetFit(itemId: string, handle: AssetHandle): PetFit | nul
   const footAt = (leg: Object3D | undefined, side: -1 | 1): Attach => {
     if (leg) {
       _box.setFromObject(leg, true);
+      // flat-ok: measured on a fresh, unparented, unposed pet (every caller passes item.model()), so world axes are the pet's own
       return attachAt(leg, (_box.min.x + _box.max.x) / 2, Math.max(0, _box.min.y), (_box.min.z + _box.max.z) / 2 + 0.02);
     }
     return attachAt(creature.body, centreX + side * headWidth * 0.2, 0, centreZ + headDepth * 0.22);
@@ -445,6 +449,7 @@ function buildStandIn(garment: PetGarment, fit: PetFit, side: -1 | 1): Object3D 
     case 'bobbleHat': {
       const cap = add(new SphereGeometry(head * 0.3, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2), main, true);
       cap.scale.set(1, 0.85, 1);
+      // flat-ok: a ring round the pet's own up axis, in the garment's attach-local frame; the pet carries it however it leans
       add(new TorusGeometry(head * 0.3, head * 0.05, 8, 20), trim).rotation.x = Math.PI / 2;
       add(new SphereGeometry(head * 0.08, 12, 8), trim).position.y = head * 0.28;
       break;
@@ -459,12 +464,14 @@ function buildStandIn(garment: PetGarment, fit: PetFit, side: -1 | 1): Object3D 
       add(new CylinderGeometry(head * 0.55, head * 0.58, head * 0.03, 24), main, true).position.y = head * 0.015;
       const crown = add(new SphereGeometry(head * 0.26, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2), main, true);
       crown.scale.set(1, 0.8, 1);
+      // flat-ok: a ring round the pet's own up axis, in the garment's attach-local frame; the pet carries it however it leans
       add(new TorusGeometry(head * 0.26, head * 0.035, 8, 20), trim).rotation.x = Math.PI / 2;
       break;
     }
     case 'partyHat': {
       add(new ConeGeometry(head * 0.2, head * 0.5, 18), main, true).position.y = head * 0.25;
       add(new SphereGeometry(head * 0.06, 12, 8), trim).position.y = head * 0.52;
+      // flat-ok: a ring round the pet's own up axis, in the garment's attach-local frame; the pet carries it however it leans
       add(new TorusGeometry(head * 0.19, head * 0.03, 8, 18), trim).rotation.x = Math.PI / 2;
       break;
     }
@@ -476,10 +483,12 @@ function buildStandIn(garment: PetGarment, fit: PetFit, side: -1 | 1): Object3D 
       const flare = garment.style === 'puffer' ? 1.18 : 1.08;
       const coat = add(new CylinderGeometry(waist, waist * flare, length, 22, 1, true), main, true);
       coat.position.y = -length / 2;
+      // flat-ok: a ring round the pet's own up axis, in the garment's attach-local frame; the pet carries it however it leans
       add(new TorusGeometry(waist * 1.02, waist * 0.12, 8, 22), trim).rotation.x = Math.PI / 2;
       if (garment.style === 'puffer') {
         for (const at of [0.33, 0.66]) {
           const band = add(new TorusGeometry(waist * (1 + (flare - 1) * at) * 1.01, waist * 0.07, 6, 22), main);
+          // flat-ok: a ring round the pet's own up axis, in the garment's attach-local frame; the pet carries it however it leans
           band.rotation.x = Math.PI / 2;
           band.position.y = -length * at;
         }
@@ -499,8 +508,10 @@ function buildStandIn(garment: PetGarment, fit: PetFit, side: -1 | 1): Object3D 
       const skirt = add(new CylinderGeometry(waist * 0.98, waist * hem, length, 24, 1, true), main, true);
       skirt.position.y = -length / 2;
       const frill = add(new TorusGeometry(waist * hem, waist * 0.1, 8, 26), trim);
+      // flat-ok: a ring round the pet's own up axis, in the garment's attach-local frame; the pet carries it however it leans
       frill.rotation.x = Math.PI / 2;
       frill.position.y = -length;
+      // flat-ok: a ring round the pet's own up axis, in the garment's attach-local frame; the pet carries it however it leans
       add(new TorusGeometry(waist * 1.0, waist * 0.08, 8, 22), trim).rotation.x = Math.PI / 2;
       break;
     }
@@ -511,6 +522,7 @@ function buildStandIn(garment: PetGarment, fit: PetFit, side: -1 | 1): Object3D 
       const shoe = add(new SphereGeometry(size, 14, 10, 0, Math.PI * 2, 0, Math.PI / 2), main, true);
       shoe.scale.set(0.8, garment.style === 'wellies' ? 1.4 : 0.75, 1.2);
       if (garment.style === 'wellies') {
+        // flat-ok: a ring round the pet's own up axis, in the garment's attach-local frame; the pet carries it however it leans
         add(new TorusGeometry(size * 0.75, size * 0.12, 6, 14), trim).rotation.x = Math.PI / 2;
         group.children.at(-1)!.position.y = size * 1.3;
       } else {
