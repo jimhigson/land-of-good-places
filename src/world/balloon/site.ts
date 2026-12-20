@@ -48,6 +48,8 @@ const FROM_OTHER_TARGETS = 3;
 const FROM_RAILS = BALLOON_ENVELOPE_RADIUS + 3;
 /** The column over the deck that must be clear, metres: the balloon, risen to its cruise height. */
 const COLUMN = BALLOON_HEIGHT + CRUISE_HEIGHT;
+/** Room to walk round the deck's edge with nothing solid in it, metres: her width and a little. */
+const ROOM_ROUND_IT = 2 * PLAYER_RADIUS + 0.2;
 /** The most the lawn may rise or fall across the deck, metres. */
 const MOST_UNEVEN = 0.3;
 /** The share of the way out to the wall the best spot stands at: out towards the edge, with room round it. */
@@ -130,6 +132,6 @@ function refusalAt(ask: SiteAsk, x: number, z: number): string | null {
   // Nothing drawn over the deck taller than a tuft, nor anything in the envelope's way.
   if (ask.drawn.topNear(x, z, DECK_RADIUS + 0.5) > middle + 1) return 'something drawn on it';
   if (ask.drawn.topNear(x, z, BALLOON_ENVELOPE_RADIUS + 1.5) > middle + 2.5) return 'something drawn over it';
-  if (!ask.physics.groundClear(x, z, DECK_RADIUS + 0.5, COLUMN)) return 'something solid over it';
+  if (!ask.physics.groundClear(x, z, DECK_RADIUS + ROOM_ROUND_IT, COLUMN)) return 'something solid round it';
   return null;
 }
