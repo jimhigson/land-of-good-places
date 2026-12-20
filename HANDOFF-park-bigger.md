@@ -115,3 +115,25 @@ validate:parks all 16 and re-solve only what it rejects.
   `NoRoomForCruiserStation extends Error {}` (procgen/world/coaster/station.ts:125) thrown in the world
   build; its name doesn't end in Error so parkFiles' ERROR_HEADER misses it. Costs a whole attempt
   (it is not a driver refusal). Not seen before the merge. PR note / #980 follow-up, not changed here.
+
+## Run 4 tally, 20 Dec 10:35 (0 accepted of 17 verdicts so far)
+- "no entrance prop stands on the railway" (s3 r0, s4 r1, s5 r3) IS the welcome-sign bug above: the
+  sign falls back to (7, 56), which is on the rail. Never the sole failure so far.
+- check:coplanar is now the commonest class (s0 r0, s0 r2, s4 r2, s5 r0, s5 r5, s3 r1 = sole failure).
+  NEW keys, located with scratchpad/pbig-copl-at.mts (hydrate a scratch file, print `at` + normal):
+  - terrain | wooden-walls Cylinder (s5 r0) at (34.1, -7.1, 38.9), normal = local up, 8.5 mm. Post
+    bottom cap is already deleted (withoutBottomCap), so it is another face; being probed.
+  - railRace cart hopper | walk-past-ring sleepers (s4 r2, s5 r0) at (56.6, -24.6, 104.1): normal is
+    perpendicular to local up, so a VERTICAL hopper face meets a sleeper's side face, 6.4 mm.
+  - path-kerb | ride-lift shaft (#980, s5 r0) at (-10.4, -1.9, -25.2): horizontal (local up), 2.7 mm,
+    plinth top vs kerb top.
+  - reptile-house tongue | path-surface, bushes | bushes (s0 r2).
+  - fairy-string-50 | fairy-string-51 (s5 r5), 0.000 m2 at 5.6 mm: the key carries an index, the
+    same disease stableName() fixed for bridges.
+  None fixed in run 4 (a mesh change mid-run would break the solve-vs-hydrate digest proof).
+  Attempts rejected ONLY by sign/coplanar are rescuable after the fixes via the manifest restart +
+  `--from-recorded`. Kept copies: scratchpad/pbig-files/.
+- seed 5: r5 rejected (paving 0.32 m inside a slide leg, paving under arcade, coplanar fairy strings);
+  r4/r6 still in layout solves (started ~08:10/08:16, 3 h probe cap). A probe killed with SIGTERM
+  (not SIGKILL) is "rejected by build" rather than a hang, so if r7 is accepted, SIGTERM r4 and r6's
+  solve probes to let the in-order loop reach r7.
