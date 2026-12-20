@@ -196,3 +196,24 @@ LOCK RULE (coordinator, 20 Dec 13:00): never hold scratchpad/check.lock as a res
 held it 7 h after finishing and blocked 5 agents; the coordinator stopped it. Take the lock per job only
 (validate:parks, check:*), and run solves outside it at nice 10, as run 6 does. PID 59025 (stand-in) writes
 pbig-chain3b.done once pbig-seeds.done appears, which ends pbig-mon6.sh.
+
+## 20 Dec 13:00-14:15: run 6's first verdicts, two more fixes, run 6 restarted twice
+First 4 verdicts (all rejected): s6 r0 build (NoRoomForCruiserStation, as run 5), s9 r0 (camera 20.2 < 20.25 m,
+paving under reptile house, paving in rail corridor 0.88 m), s1 r0 (cruiser span 92 > 90 m, paving under
+reptile house + spooky house, slide climbs 1.1 mm, 1 face-down path tri), s6 r1 (paving under a building only).
+Scratch parks saved: scratchpad/pbig-files/run6-{9-r0,1-r0,6-r1}.json.
+- paving under a building = MY door-apron change: the apron is a 2-point ribbon doormat -> drawn `to`; its
+  front is the drawn (leant) door's, off that straight line by ~2 cm, and the allowance rectangles were squared
+  to the front, so the kerb's corner poked 1.6 cm past halfReach (s9 reptile house kerb tri at 66.37,-44.40).
+  FIXED 898a425e9 (pathGraph.ts): allowances run along the ribbon's own axis, split at the front's projection.
+- slide climbs: the knee where the level lip turns into the smoothstep. Catmull-Rom overshoot is about
+  (2/9)*drop*h^2/descent^2; the correct lip adds ~4 m of drop (s1: 15.02 m over 50.4 m, bound 1.06, measured 1.1
+  mm). FIXED 3e1c7e77c (slide/solve.ts): pointSpacingFor(length, drop) solves h for a 0.25 mm overshoot, capped
+  at POINT_SPACING 0.9; stub and run share it. 1D model: scratchpad/pbig-knee.mjs.
+- camera framing, cruiser span, rail-corridor paving: one-park layout luck so far (0 of 38 earlier rejections).
+CAUTION: an edit in this worktree changes the source under a running run. Make fixes in a side worktree
+(.claude/worktrees/park-bigger-fix, detached) and fast-forward here between runs.
+Merged main twice (f444faf44, then 1b0dcb632 for the horizon-culling revert e31064693); tsc clean both times.
+Run 6 restarted 14:13 on 1b0dcb632 (source 541dec6bd6a3) after the session was killed twice: none accepted
+before; each seed resumes at its first restart without a verdict, s6 re-tries r1. Proofs of both fixes:
+scratchpad/pbig-allow-proof.sh, pbig-knee-proof.sh -> pbig-proofs7.log.
