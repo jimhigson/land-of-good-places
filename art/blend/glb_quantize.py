@@ -11,7 +11,8 @@ same Blender process or on its own.
 - ``NORMAL`` as normalized bytes.
 - ``TEXCOORD_0`` copied through as floats — a face window's UVs run past 0…1
   (the texture clamps to its edge), which no normalized integer can hold.
-- Indices as they came.
+- Indices as a **triangle strip** where that is shorter (``glb_strip.py``),
+  in the narrowest integer that holds them — a byte under 256 vertices.
 
 The standard extension, so any glTF reader gets the model back. The game's own
 reader (``src/art/style/glb.ts``) returns the integer attributes as they are,
@@ -20,7 +21,12 @@ same mesh always comes out the same bytes.
 """
 
 import json
+import os
 import struct
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from glb_strip import stripify, unstrip  # noqa: E402
 
 GLB_MAGIC = 0x46546C67
 CHUNK_JSON = 0x4E4F534A
@@ -30,6 +36,13 @@ FORMAT = {BYTE: "b", UNSIGNED_BYTE: "B", SHORT: "h", UNSIGNED_SHORT: "H", UNSIGN
 WIDTH = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}
 ARRAY_BUFFER, ELEMENT_ARRAY_BUFFER = 34962, 34963
 EXTENSION = "KHR_mesh_quantization"
+TRIANGLE_STRIP = 5
+
+
+def canonical(triangle):
+    """A triangle with its smallest index first: the same triangle, the same winding, compared as equal."""
+    k = triangle.index(min(triangle))
+    return triangle[k:] + triangle[:k]
 
 
 def read_glb(path):
@@ -133,6 +146,16 @@ def quantize_glb(path):
             out["TEXCOORD_0"] = add_accessor(add_view(b"".join(struct.pack("<ff", *t) for t in uvs), 8, ARRAY_BUFFER), FLOAT, "VEC2", count)
 
         indices = [i for (i,) in read_accessor(gltf, blob, prim["indices"])]
+        # A strip where it is shorter — one index a triangle, not three — which
+        # is everywhere but a faceted part whose triangles share no edges
+        # (`glb_strip.py`; the game unrolls it at load, `glb.ts`). Proved here,
+        # not trusted: the strip must unroll to exactly the list, windings and all.
+        triangles = [tuple(indices[k : k + 3]) for k in range(0, len(indices), 3)]
+        strip = stripify(triangles)
+        if len(strip) < len(indices):
+            assert sorted(map(canonical, unstrip(strip))) == sorted(map(canonical, triangles)), f"{node['name']}: strip lost a triangle"
+            indices = strip
+            prim["mode"] = TRIANGLE_STRIP
         # The narrowest index that holds them: most tails and ears have under
         # 256 vertices, and a byte index is half a short one (the game widens it
         # at load, `glb.ts`' `expandQuantizedPart`).

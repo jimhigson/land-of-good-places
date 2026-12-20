@@ -185,6 +185,33 @@ function readAccessor(json: GltfJson, bin: Uint8Array, index: number): BufferAtt
   return attribute;
 }
 
+/** glTF primitive modes this reader draws. */
+const TRIANGLES = 4;
+const TRIANGLE_STRIP = 5;
+
+/**
+ * **A triangle strip, unrolled into the triangle list the rest of the game
+ * expects** — once, at load.
+ *
+ * A strip spends one index per triangle where a list spends three, which is
+ * how the boot-set kits ship (`art/blend/glb_strip.py`). The GL rule: triangle
+ * `i` is `(s[i], s[i+1], s[i+2])` with its first two swapped on odd `i`, so
+ * every triangle keeps its winding. The degenerate triangles that stitch one
+ * strip to the next (a repeated index) are dropped.
+ */
+export function unrollTriangleStrip(strip: ArrayLike<number>, vertexCount: number): BufferAttribute {
+  const out: number[] = [];
+  for (let i = 0; i + 2 < strip.length; i++) {
+    const a = strip[i]!;
+    const b = strip[i + 1]!;
+    const c = strip[i + 2]!;
+    if (a === b || b === c || a === c) continue;
+    if (i & 1) out.push(b, a, c);
+    else out.push(a, b, c);
+  }
+  return new BufferAttribute(vertexCount > 65535 ? Uint32Array.from(out) : Uint16Array.from(out), 1);
+}
+
 /**
  * Every mesh in a `.glb`, keyed by its **node** name.
  *
@@ -216,8 +243,12 @@ export function readGlbParts(data: ArrayBuffer): Map<string, GlbPart> {
       );
     }
     const primitive = mesh.primitives[0] as GltfPrimitive;
-    if (primitive.mode !== undefined && primitive.mode !== 4) {
-      throw new Error(`glb: mesh ${meshIndex} is not TRIANGLES (mode ${primitive.mode}).`);
+    const strip = primitive.mode === TRIANGLE_STRIP;
+    if (primitive.mode !== undefined && primitive.mode !== TRIANGLES && !strip) {
+      throw new Error(`glb: mesh ${meshIndex} is neither TRIANGLES nor TRIANGLE_STRIP (mode ${primitive.mode}).`);
+    }
+    if (strip && primitive.indices === undefined) {
+      throw new Error(`glb: mesh ${meshIndex} is an unindexed strip; this reader unrolls indexed strips only.`);
     }
 
     const geometry = new BufferGeometry();
@@ -227,7 +258,9 @@ export function readGlbParts(data: ArrayBuffer): Map<string, GlbPart> {
       geometry.setAttribute(name, readAccessor(json, bin, accessor));
     }
     if (primitive.indices !== undefined) {
-      geometry.setIndex(readAccessor(json, bin, primitive.indices));
+      const index = readAccessor(json, bin, primitive.indices);
+      const vertices = geometry.getAttribute('position')?.count ?? 0;
+      geometry.setIndex(strip ? unrollTriangleStrip(index.array, vertices) : index);
     }
     geometry.computeBoundingSphere();
     geometries.set(meshIndex, geometry);
