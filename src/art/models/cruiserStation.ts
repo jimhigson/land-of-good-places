@@ -45,6 +45,50 @@ import { TALLEST_CHILD_HEIGHT } from './kid';
 const parts: Map<string, GlbPart> = readGlbParts(base64ToArrayBuffer(CRUISER_STATION_GLB_BASE64));
 for (const part of parts.values()) markShared(part.geometry);
 
+/**
+ * **The railings' posts are drawn without their bottoms.** Every post is sunk
+ * 0.1 m into the tread, deck or ground it stands on (`Railings.finish` in
+ * `art/blend/cruiser_station_build.py`), so its bottom face is inside
+ * something solid and never seen. Where the ground or a path's kerb rises to
+ * the first tread at a staircase's foot, the newel's bottom lay in its plane:
+ * `check:coplanar`'s `terrain | cs-railings` and `path-kerb | cs-railings` on
+ * the 198 m planet (20 December 2026: seed 0 restart 0, 9.5 mm; seed 3
+ * restart 1, 6.8 mm — both a newel's 0.135 m square). `ART_DIRECTION.md`
+ * §7: delete the hidden face, never offset a surface.
+ *
+ * A post's bottom is the one downward face that is square in plan; every
+ * rail's underside is a slab metres long, so nothing else matches. Removed
+ * from the index only: the vertices stay.
+ */
+function withoutPostBottoms(geometry: BufferGeometry): void {
+  const index = geometry.getIndex();
+  const position = geometry.getAttribute('position');
+  if (!index) throw new Error('cruiserStation: cs-railings is expected to be indexed');
+  const kept: number[] = [];
+  let removed = 0;
+  const corner = [0, 0, 0];
+  for (let i = 0; i < index.count; i += 3) {
+    const ids = [index.getX(i), index.getX(i + 1), index.getX(i + 2)];
+    const xs = ids.map((id) => position.getX(id));
+    const ys = ids.map((id) => position.getY(id));
+    const zs = ids.map((id) => position.getZ(id));
+    corner[0] = (ys[1]! - ys[0]!) * (zs[2]! - zs[0]!) - (zs[1]! - zs[0]!) * (ys[2]! - ys[0]!);
+    corner[1] = (zs[1]! - zs[0]!) * (xs[2]! - xs[0]!) - (xs[1]! - xs[0]!) * (zs[2]! - zs[0]!);
+    corner[2] = (xs[1]! - xs[0]!) * (ys[2]! - ys[0]!) - (ys[1]! - ys[0]!) * (xs[2]! - xs[0]!);
+    const facesDown = corner[1]! / Math.hypot(corner[0]!, corner[1]!, corner[2]!) < -0.999;
+    const acrossX = Math.max(...xs) - Math.min(...xs);
+    const acrossZ = Math.max(...zs) - Math.min(...zs);
+    if (facesDown && Math.abs(acrossX - acrossZ) < 1e-3) {
+      removed += 1;
+      continue;
+    }
+    kept.push(ids[0]!, ids[1]!, ids[2]!);
+  }
+  if (removed === 0) throw new Error('cruiserStation: found no post bottom in cs-railings to remove — the model changed');
+  geometry.setIndex(kept);
+}
+withoutPostBottoms(parts.get('cs-railings')!.geometry);
+
 interface PartStyle {
   readonly colour: number;
   /** Outline width; omitted, none (the letters: an outline would fill their counters). */
