@@ -233,3 +233,28 @@ local metres are arc metres along the ground). The park itself is planned in WOR
 (orthographic: tangential exact, radial foreshortened by cos(lean) = 0.94 at 70 m, 0.85 at 110 m). Every
 plan-metric footprint/clearance test of a bent thing is therefore wrong by that much radially.
 Surveys of flat sites (layout/paths, rides, outdoor runtime) running as read-only subagents.
+Inventory (three read-only surveys, 20 Dec 14:30-14:45), in fix order:
+- DONE f4861d56e: SphereFrame.groundAt/offsetOf (terrain.ts); plotFrameAt/doorDirectionOf (src/world/parkLayout.ts);
+  doormatFor + doormatClearOfThePlot (procgen/world/parkLayout.ts) and doorApronOf from the plot frame.
+- DONE 25c6dc5bf: paths.ts distanceToBuiltSolids via offsetInPlot/plotFrameOf/plotYawOf (nearPlot, plan beyond reach+6).
+- Sky Cruiser: procgen/world/coaster/route.ts:676-717 clear() (flat point vs drawn h·sin(lean) 2-5 m),
+  building/cruiserWindow.ts:375-396 castleClear (no castle map), route.ts:321-347 spanInsideCastle,
+  src/world/coaster/route.ts:429-495 checkCoasterClearances, :350 nearestPoint/planSamples (flat samples handed to
+  slide/train/rail race), pylons.ts:177-190 plotsThisRideSpans, station.ts:245-260 (stationToWorld flat; drawn by
+  StationFrame), station.ts:264-293 headroom.
+- Slide: solve.ts:796-825 cruiserFoulsEveryHeight + :1994-2037 chuteComplaint + planned.ts CRUISER_LINE (world chute vs
+  flat cruiser), planned.ts:42 insideCastle (axis box, no castle map), solve.ts:598-604/752-758/993-1006 plan hypot,
+  SlideRide.ts:98/:521 + runOut.ts:149 + chuteClear.ts:56 trough cross-section from world +Y.
+- Rail Race: track.ts:1432-1457 trestleClaims from the CHART tree (drawn = leanTrestleTree), trestleSearch.ts road rule
+  on unleant tree, plan.ts:442-447 arch feet vs flat cruiser.
+- Train: procgen/world/train/route.ts:173-199/:334-355 vs flat cruiser, stations.ts:79-211, clearance.ts soffit plumb.
+- Layout: procgen parkLayout.ts clearOfFootprints/footprintWithin (1161-1202), plotsWorld (627-657), CORRIDOR_GAP
+  (1112-1120), near/band/edge (962-1035), laneMeetsFootprint; src parkLayout clearOfPlots (441-461);
+  stallPlacement.ts standsFor/placedStall; ferrisExit.ts; paths.ts distanceToPlotEdge/streetSegmentClear/BLOCKERS.
+- Scatter: Scenery.ts:1291-1310 clearOfCruiser + arrivalSightline.ts:198 (tops at the foot column; use liftFromGround).
+- Boundary: boundaryRadii.ts plan area (true cap ~9% bigger) — asked the coordinator whether area means true metres.
+- Deepest: route vocabulary rail/segments.ts (plan beziers, plan length/turn radius), GroundClaims plan shapes.
+- Runtime (not generator): Scenery wall base min-y across columns; balloon site.ts "not level" flat slope test (fails
+  >26 m); HeldBalloon +Y; rainbowRing/Highlights flat discs; NpcSystem held pet y copy; Selection.ts:489,544 y reach;
+  NavGrid standPointBeside cross-column y; TapNavigator same-level y; Sky.ts LEVEL_VIEW; /view up; checks listed by
+  the survey (check-rail-race:256, parkFacts:4190/4239, entranceRoad:201, probe-ride-reach:83 ...).
