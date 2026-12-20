@@ -34,10 +34,10 @@ import { createBigTv, OFF_SCREEN, TV_HALF_X, TV_HALF_Z, TV_SCREEN_HEIGHT, TV_SCR
  * (`tvSet.ts`) on its bench against the hall wall, which is the lounge wall
  * the park's camera looks straight at, and a sofa across the rug facing it.
  * Tap the sofa and "Watch TV": she climbs on, sits with her feet dangling
- * (it is a grown-up's sofa), the view sweeps round behind her to the screen
- * (`Game.sweepView`, the RideGlide), the telly comes on and the remote's
- * picture buttons come up. The ×, a tap anywhere, a step or a hop gets her
- * up again and the view sweeps back.
+ * (it is a grown-up's sofa) and her companion hops up beside her, the view
+ * sweeps into her eyes (`Game.sweepView`, the RideGlide), the telly comes on
+ * and the remote's picture buttons come up. The ×, a tap anywhere, a step or
+ * a hop gets her up again and the view sweeps back out to her.
  *
  * Everything here is one owner for one thing: where the telly and the sofa
  * stand (the constants below, which the solids, the zone, the seat and the
