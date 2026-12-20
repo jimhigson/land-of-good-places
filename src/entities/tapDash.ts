@@ -11,11 +11,12 @@ import { PLAYER_LONGEST_STEP, PLAYER_MAX_SPEED, PLAYER_SPRINT_MULTIPLIER } from 
  * journeys of less than 1.5 seconds, and ramp up linearly to provide a max
  * travel time of about 4s."* And Jim, 19 December 2026, changing *how*:
  * *"instead of running super-fast, time should speed up when travelling a long
- * way."*
+ * way."* And 20 December 2026, changing *how much*: *"let's increase the
+ * walking budget before we speed time up. Up to 8s is ok for walking now."*
  *
- * So the curve below is the one the 11 November dash ran at, and the
- * journey takes the same time on the wall clock, but what it multiplies is no
- * longer her speed. She walks (or, double-tapped, sprints) at her own pace, and
+ * So a journey she walks in 8 s or less is walked, in real time; a longer one
+ * is fast-forwarded only as much as it takes to cruise in 8 s. What the
+ * speed-up multiplies is no longer her speed. She walks (or, double-tapped, sprints) at her own pace, and
  * the **whole world** runs that many times faster around her — the clock, the
  * crowd, the pets, the rides — through one game-wide `frameContext.dt`
  * (`entities/timeWarp.ts`, which eases in and out of it). The names still say
@@ -32,32 +33,38 @@ import { PLAYER_LONGEST_STEP, PLAYER_MAX_SPEED, PLAYER_SPRINT_MULTIPLIER } from 
  * speed(L) = ⎨
  *            ⎩ v·(1 − T₀/T∞) + L/T∞               L > v·T₀      (fast-forwarded)
  *
- * T₀ = DASH_WALK_SECONDS = 1.5 s     T∞ = DASH_CRUISE_SECONDS
+ * T₀ = DASH_WALK_SECONDS = 8 s     T∞ = DASH_CRUISE_SECONDS = T₀
  * ```
+ *
+ * With T∞ = T₀ the second branch is just `L / T₀`: every fast-forwarded
+ * journey cruises in exactly T₀, the longest walk there is. (The curve kept
+ * its general form from the days of a 1.5 s walk ramping to a 3.2 s cruise,
+ * when the two differed.)
  *
  * `speed(L)` is how fast she covers the ground *on the wall clock*; the time
  * scale is `speed(L) / v` ({@link dashBoost}), and in game time she is always
  * walking.
  *
- * - **Real time for anything under 1.5 s.** Up to `v·T₀` = 11.1 m nothing
+ * - **Real time for anything up to 8 s.** Up to `v·T₀` = 59.2 m nothing
  *   changes: same speed, same clock, same easing into the marker.
- * - **Linear past it.** The wall-clock speed is a straight line in the
- *   journey's length, which is the "ramp up linearly" Jim asked for.
+ * - **Only as fast as it must be past it.** The wall-clock speed is a
+ *   straight line in the journey's length, through the walk at the threshold:
+ *   twice as far, twice as fast, the same 8 s.
  * - **Continuous at the threshold.** At `L = v·T₀` the second branch is
  *   `v − v·T₀/T∞ + v·T₀/T∞ = v` exactly, so there is no step between a journey
  *   just under the line and one just over it.
  * - **Travel time never goes down as the journey gets longer.**
- *   `t(L) = L / (a + L/T∞)` with `a = v·(1 − T₀/T∞) > 0`, whose derivative
- *   `a / (a + L/T∞)²` is positive everywhere — a further place is never reached
- *   sooner than a nearer one.
- * - **About 4 s at the most, door to door.** The cruise time `t(L)` rises
- *   towards `T∞` and never reaches it. On top of the cruise every journey
- *   winds the world up (`timeWarp.ts`'s `WARP_RISE_PER_SECOND`, up to about
- *   0.3 s more than starting at full speed) and winds it down into the marker
- *   ({@link DASH_BRAKE_SECONDS}, up to about 0.45 s more). So the cruise's
- *   limit is set well under Jim's 4 s, and what the check asserts is the
- *   door-to-door time a child actually waits, measured on the park's longest
- *   real routes (240-290 m): see {@link DASH_MAX_SECONDS}.
+ *   `t(L) = L / (a + L/T∞)` with `a = v·(1 − T₀/T∞) ≥ 0`, whose derivative
+ *   `a / (a + L/T∞)²` is never negative — a further place is never reached
+ *   sooner than a nearer one. (With `a = 0` it is flat: every fast-forwarded
+ *   journey cruises in T₀.)
+ * - **About 8 s at the most, door to door.** On top of the cruise every
+ *   journey winds the world up (`timeWarp.ts`'s `WARP_RISE_PER_SECOND`, about
+ *   a third of a second to the park's longest route's 5×) and winds it down
+ *   into the marker ({@link DASH_BRAKE_SECONDS}, about 0.2 s more), so what
+ *   the check asserts is the door-to-door time a child actually waits,
+ *   measured on the park's longest real routes (240-290 m): see
+ *   {@link DASH_MAX_SECONDS}.
  *
  * ## What it does not change
  *
@@ -69,23 +76,29 @@ import { PLAYER_LONGEST_STEP, PLAYER_MAX_SPEED, PLAYER_SPRINT_MULTIPLIER } from 
  * worst frame ({@link PLAYER_LONGEST_STEP}). See `Game.tick`.
  */
 
-/** A journey this long or shorter, at a walk, is walked. Jim's number. */
-export const DASH_WALK_SECONDS = 1.5;
+/**
+ * A journey this long or shorter, at a walk, is walked in real time. Jim's
+ * number: 1.5 s from 11 November, 8 s from 20 December 2026 (*"Up to 8s is ok
+ * for walking now"*).
+ */
+export const DASH_WALK_SECONDS = 8;
 
 /**
- * The cruise time no journey reaches: the asymptote of the curve. Under
- * {@link DASH_MAX_SECONDS} by what the start and end of a journey cost on top
- * of its cruise — see "About 4 s at the most" above. 3.5 s while it was a
- * dash, which started at full speed; 3.2 s since the world winds up to it.
+ * The cruise time of a fast-forwarded journey, the curve's asymptote: the walk
+ * budget itself, so a journey too long to walk in {@link DASH_WALK_SECONDS} is
+ * sped up only enough to take that long (Jim, 20 Dec 2026). Not a number of
+ * its own: were it longer, a journey just past the budget would take longer
+ * than the budget; shorter, the curve would jump at the threshold.
  */
-export const DASH_CRUISE_SECONDS = 3.2;
+export const DASH_CRUISE_SECONDS = DASH_WALK_SECONDS;
 
 /**
- * Jim's "max travel time of about 4s", door to door: what `check:tap-dash`
- * holds every real journey on the park to (with a little slack for the frame
- * clock). Not an input to the curve — {@link DASH_CRUISE_SECONDS} is.
+ * "About 8 s", door to door: what `check:tap-dash` holds every real journey on
+ * the park to — the cruise, and the half second or so the world takes to wind
+ * up to it and back down into the marker. Not an input to the curve —
+ * {@link DASH_CRUISE_SECONDS} is.
  */
-export const DASH_MAX_SECONDS = 4;
+export const DASH_MAX_SECONDS = 8.5;
 
 /**
  * How far out the speed-up starts easing off, in seconds of walking — so the
@@ -145,7 +158,7 @@ export const DASH_MAX_STRIDES = 24;
  */
 export const DASH_CADENCE_SPEED = PLAYER_MAX_SPEED * PLAYER_SPRINT_MULTIPLIER * 1.35;
 
-/** Distance at which a journey starts being fast-forwarded, in metres: 11.1 m. */
+/** Distance at which a journey starts being fast-forwarded, in metres: 59.2 m. */
 export const DASH_THRESHOLD_METRES = PLAYER_MAX_SPEED * DASH_WALK_SECONDS;
 
 /** How fast a journey of `routeLength` metres covers ground on the wall clock, cruising. See the curve above. */
