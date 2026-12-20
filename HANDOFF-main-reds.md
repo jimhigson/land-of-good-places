@@ -60,11 +60,42 @@ Reproduced CI's failure locally with the scheduler budget raised 2 -> 3.5 ms
 3. CHECK: a route that has not landed in the tap's window -> next tap starts
    wherever she is (CPU-dependent). Fix: wait for it to land.
 
+### Done on the branch (coordinator approved all, 20:40-21:10)
+
+- 1: TapNavigator.routeLanded -> joinsRoute (NavGrid.chordClear, lineCost);
+  else re-plan from here once (DRIFT_REPLANS), else walkBackToRouteStart.
+- 2+3: check-nav-frame noteRouteEnd keeps y; standAtLastRouteEnd teleportTo;
+  tapAndWalk waits for the route to land.
+- castle-wall tap not chained from (its end is the roof deck = castle roof
+  space in the game). After this the park chain is identical at budgets 2,
+  3.5, 6 and the castle walk-in passes at all.
+- 4th cause, mall: 'mall, 15 m' hops up the 1.2 m porch ledge onto her
+  kitten (stood at the ledge top), pinned for good (1 run in 4 at 3.5 ms).
+  Fix: CharacterBody.personUnder -> noteHeldUp (a person she stands on or is
+  within 1.5 m above while airborne steps aside / backpack).
+- Coordinator also asked: check pets follow her DOWN a ledge rather than
+  waiting at the top (probe PROBE_SETTLE, running).
+
+Probe: scratch make-navframe-probe.py + probe-under.py + probe-settle.py
+generate scripts/probe-nav-frame.mts (untracked) from the check; env
+PROBE_BUDGET (scheduler ms), PROBE_PETS, PROBE_SETTLE.
+
+## 8 s PR (feat/walk-budget-8s, worktree .claude/worktrees/walk-8s)
+
+Coordinator: estimate her real walking time (hops, corners); real time if
+<= 8 s; else warp only enough for about 8 s; pets keep up (fix, not limit);
+indoor fast-forward still measured on journeys long enough to warp.
+CI data (afdcb77a0): typical warped door-to-door 8.3-8.8 s; outliers are
+journeys whose walk itself stalls (seed 9 172.5 m, walk +3.5-7 s). Plan:
+static estimate decides warp-or-not; warped journeys adapt the boost to the
+wall clock left (dt / timeScale), so stalls are caught up.
+
 ## Other main reds (to take after #998 and the 8 s PR)
 
-ball-pit (shard 2), hotel wardrobe solids (4), served-render-budget arcade
-triangles (10), served-claw-machine (11), shard 20 timeout in reptile-house.
-NOT exits / pet-slide (the artist's).
+Mine: claw-machine (likely #994's Catch chip outranking Play), ball-pit,
+shard 20 reptile-house timeout. NOT: hotel wardrobe (wardrobe agent), render
+budget (item-cull agent), exits (artist).
+
 
 Probe after: seed 0 all 10 tap-dash journeys arrive; seed 5 Reptile->gate
 arrives (19.5 s walk); castle back-wall route ends on the roof deck, and a
