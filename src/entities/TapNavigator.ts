@@ -708,9 +708,18 @@ export class TapNavigator implements GameSystem {
     }
 
     // --- seek + arrive ----------------------------------------------------
-    const dx = this.legX() - this.player.position.x;
-    const dz = this.legZ() - this.player.position.z;
-    const inverse = 1 / Math.max(this.legDistance(), 1e-4);
+    // In the air past a hop's landing she steers on, never back at it: the
+    // landing is only retired once her feet are down (`landed`), and a seek
+    // turned round mid-air carries her back over what she hopped — seed 9's
+    // hop over the railway fence came down outside it again three times at
+    // 60 fps and every time at 30 (#998, 20 Dec 2026).
+    const overshot = this.pastLandingInTheAir();
+    const onward = overshot && this.routeIndex < this.routeLength - 1;
+    const aimX = onward ? (this.route[this.routeIndex * 2 + 2] ?? this.legX()) : this.legX();
+    const aimZ = onward ? (this.route[this.routeIndex * 2 + 3] ?? this.legZ()) : this.legZ();
+    const dx = overshot && !onward ? 0 : aimX - this.player.position.x;
+    const dz = overshot && !onward ? 0 : aimZ - this.player.position.z;
+    const inverse = 1 / Math.max(Math.hypot(dx, dz), 1e-4);
     // Ease off for the destination only. Slowing for a corner she is merely
     // passing through reads as hesitation, and the corners have already been
     // smoothed down to the ones a person would actually turn at.
@@ -953,6 +962,21 @@ export class TapNavigator implements GameSystem {
     const { x, y, z } = this.player.position;
     if (this.navGrid.canStandAt(x, z, y)) return;
     this.input.pressVirtual('jump');
+  }
+
+  /**
+   * In the air on a hop, at its landing or past it along the hop (take-off to
+   * landing). The seek then aims at the waypoint after the landing, or — the
+   * landing being the last — lets her come down where she is, rather than
+   * turning back at a point she has flown over.
+   */
+  private pastLandingInTheAir(): boolean {
+    if (!this.hopLeg() || !this.player.isAirborne) return false;
+    if (this.legDistance() <= WAYPOINT_RADIUS) return true;
+    const p = this.player.position;
+    const landingX = this.legX();
+    const landingZ = this.legZ();
+    return (p.x - landingX) * (landingX - this.takeoffX()) + (p.z - landingZ) * (landingZ - this.takeoffZ()) >= 0;
   }
 
   /** True while the waypoint she is walking to is reached by a hop from the one before. */
