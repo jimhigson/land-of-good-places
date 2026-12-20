@@ -69,3 +69,20 @@
 - Still red from #974, not touched (a visible cart geometry change, outside
   crowd activities): check:coplanar's rail-race cart `flatBed`/`tub/hopper`
   pair (0.056 m², 8.6e-3 m apart), which rejects every checked-in park.
+- check:boot-chunk (shard 6): boot set over its 5120 KB budget on this PR (5316 KB
+  at 19b415a, 5366 KB at c1a9c0a). #970's CI had main at 5107 KB; #974 merged
+  with no shard-6 result. Measuring main vs branch locally (detached worktree
+  `.claude/worktrees/npc-roof-slide-measure`, remove when done). If this
+  branch's share matters, load `roofRiders` lazily on the first ticket.
+- Shard 20 timed out at c1a9c0a (watchdog, in check-speech-bubbles) but took
+  16 min at 19b415a: every step 1.5-1.8x slower (hall-solid 23 → 38 s), so a slow
+  runner on a 16-min shard with a 26.5-min budget, not this diff.
+
+## Boot 3 (ground cameras placed by a sight sweep)
+- Instrument, seed 5, 67 look-outs, eye 1.6 m at 12/18/25/35/50 m outward:
+  head seen 9/21/16/15/10, shins 0/0/0/0/1, any distance 28 of 67.
+  Controls: 6 m over the deck 64/46/39/35/17 (must be seen); under the deck 0 of 40.
+- So from the ground she is a head between the crenels. Good shots:
+  `shots3/roof-3-Cleo-look.png`, `shots3/roof-4-Cleo-look.png`, `shots3/landed.png`.
+- The slide camera found nothing: its sweep started inside her own slide body.
+  Boot 4 starts it 2.2 m over her.
