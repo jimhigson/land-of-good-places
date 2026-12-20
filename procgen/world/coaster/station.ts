@@ -1,4 +1,5 @@
 import { Vector3 } from 'three';
+import { groundArc } from '../../../src/world/terrain';
 import {
   SIDE_SIGN,
   STATION_AREAS,
@@ -228,6 +229,8 @@ function liftInTheCarsWay(pose: CruiserStationPose, base: number, route: Station
   return null;
 }
 
+const _drawnSpot = new Vector3();
+
 /** How far either way along the loop from the stop the track is asked about, for {@link HEADROOM}. */
 const TRACK_NEAR = 60;
 
@@ -239,13 +242,25 @@ function refusal(
   route: StationRoute,
   cartHalfWidth: number,
 ): string | StationWalks {
-  const spot = { x: 0, z: 0 };
   const footRefused = stairFootRefusal(pose, base, world.groundAt);
   if (footRefused) return footRefused;
+  // Every part of the station is asked where it is drawn: the station is bent
+  // onto the planet about its stop (`StationFrame`), so a point of its own
+  // metres stands over the ground column `drawnColumn` gives, not over the
+  // flat offset from the stop — which read a 15 m reach a metre short 70 m out.
+  const frame = new StationFrame(pose.x, base, pose.z);
+  const spot = { x: 0, z: 0 };
+  const drawnColumn = (x: number, z: number): { readonly x: number; readonly z: number } => {
+    stationToWorld(pose, x, z, spot);
+    const ground = frame.groundAt(spot.x - pose.x, spot.z - pose.z, _drawnSpot);
+    spot.x = ground.x;
+    spot.z = ground.z;
+    return spot;
+  };
   for (const area of STATION_AREAS) {
     for (let x = area.x0 + SAMPLE_RADIUS; x <= area.x1 - SAMPLE_RADIUS + 1e-6; x += SAMPLE_STEP) {
       for (let z = area.z0 + SAMPLE_RADIUS; z <= area.z1 - SAMPLE_RADIUS + 1e-6; z += SAMPLE_STEP) {
-        stationToWorld(pose, x, z, spot);
+        drawnColumn(x, z);
         if (!world.inPark(spot.x, spot.z)) return 'leaves the park';
         if (!world.isClear(spot.x, spot.z, SAMPLE_RADIUS, area.height)) {
           return `a solid at (${spot.x.toFixed(1)}, ${spot.z.toFixed(1)}): ${world.blockerAt(spot.x, spot.z, SAMPLE_RADIUS, area.height)}`;
@@ -255,16 +270,21 @@ function refusal(
     }
   }
   for (const post of STATION_POSTS) {
-    stationToWorld(pose, post.x, post.z, spot);
+    drawnColumn(post.x, post.z);
     if (world.onPath(spot.x, spot.z, STATION_POST_RADIUS)) return 'a post on a path';
   }
   const lifted = liftInTheCarsWay(pose, base, route);
   if (lifted) return lifted;
-  // The track near the station, once: where a walk passes under it, it must be high enough.
-  const track: { readonly x: number; readonly z: number; readonly y: number }[] = [];
+  // The track near the station, once: where a walk passes under it, it must be
+  // high enough. As the route keeps it — the ground column under the car and
+  // its height over that ground, along the local up, which is the frame it is
+  // drawn from (`drawnOnSphere`) — so the height is the track's own clearance,
+  // never a difference of world y across two columns (on ground leaning 20°
+  // that difference is 0.36 m per metre apart).
+  const track: { readonly x: number; readonly z: number; readonly above: number }[] = [];
   for (let along = -TRACK_NEAR; along <= TRACK_NEAR; along += 0.5) {
     const p = route.pointAt(pose.at + along);
-    track.push({ x: p.x, z: p.z, y: p.y });
+    track.push({ x: p.x, z: p.z, above: p.y - world.groundAt(p.x, p.z) });
   }
   const under = cartHalfWidth + world.kidRadius;
   // Her walks from the path's end to each staircase's foot, on the park's grid
@@ -287,8 +307,8 @@ function refusal(
           return `is blocked at (${x.toFixed(1)}, ${z.toFixed(1)}) by ${world.blockerAt(x, z, world.kidRadius, world.kidHeight)}`;
         }
         for (const p of track) {
-          if (Math.hypot(p.x - x, p.z - z) < under && p.y - world.groundAt(x, z) < HEADROOM) {
-            return `passes under the track at (${x.toFixed(1)}, ${z.toFixed(1)}), only ${(p.y - world.groundAt(x, z)).toFixed(1)} m up`;
+          if (p.above < HEADROOM && groundArc(p.x, p.z, x, z) < under) {
+            return `passes under the track at (${x.toFixed(1)}, ${z.toFixed(1)}), only ${p.above.toFixed(1)} m up`;
           }
         }
       }

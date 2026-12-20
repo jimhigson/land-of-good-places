@@ -2,7 +2,7 @@ import { PLAYER_RADIUS } from '../../../src/core/constants';
 import { type RailSampler } from '../../../src/world/rail/sweptRail';
 import { Vector3 } from 'three';
 import { PARK_LAYOUT } from '../../../src/world/parkLayout';
-import { terrainHeight } from '../../../src/world/terrain';
+import { groundArc, terrainHeight } from '../../../src/world/terrain';
 import { distanceToPath } from '../../../src/world/pathGraph';
 import { POST_FOOT_RADIUS } from '../../../src/world/railRace/trestleGeometry';
 import { CRUISER_MAX_UNSUPPORTED_SPAN, PATH_CLEARANCE, type CruiserPylon } from '../../../src/world/coaster/pylons';
@@ -182,7 +182,7 @@ function plotsThisRideSpans(route: RailSampler): ReadonlySet<string> {
     route.pointAt(d, point);
     for (const [id, entry] of PARK_LAYOUT.entries) {
       if (spanned.has(id)) continue;
-      if (Math.hypot(point.x - entry.x, point.z - entry.z) < entry.boundingRadius) {
+      if (groundArc(point.x, point.z, entry.x, entry.z) < entry.boundingRadius) {
         spanned.add(id);
       }
     }
@@ -225,7 +225,7 @@ function plannedSpotRefusal(
   if (paving < PATH_CLEARANCE) return `paving ${paving.toFixed(2)} m < ${PATH_CLEARANCE}`;
   const pinches = [...PARK_LAYOUT.entries].some(
     ([id, entry]) =>
-      !spanned.has(id) && Math.hypot(point.x - entry.x, point.z - entry.z) < entry.boundingRadius + PLOT_SKIRT,
+      !spanned.has(id) && groundArc(point.x, point.z, entry.x, entry.z) < entry.boundingRadius + PLOT_SKIRT,
   );
   return pinches ? 'a plot it does not span' : null;
 }
@@ -317,7 +317,7 @@ export function planCruiserPylons(
     // candidate gets a chance to cost anybody a tree.
     const crowds = pylons.some(
       (placed) =>
-        Math.hypot(point.x - placed.x, point.z - placed.z) < 2 * POST_FOOT_RADIUS + WALKABLE_GAP,
+        groundArc(point.x, point.z, placed.x, placed.z) < 2 * POST_FOOT_RADIUS + WALKABLE_GAP,
     );
     if (crowds) {
       refusal = 'crowds a pylon already placed';

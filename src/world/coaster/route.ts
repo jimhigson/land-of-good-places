@@ -1,7 +1,7 @@
 import { CatmullRomCurve3, Vector3 } from 'three';
 import { CART_ENVELOPE } from './cart';
 import { PARK_LAYOUT, placedEntry } from '../parkLayout';
-import { terrainHeight } from '../terrain';
+import { groundArc, terrainHeight } from '../terrain';
 import { type RouteBrief, type SolvedRailRoute } from '../rail/generate';
 
 /**
@@ -459,7 +459,7 @@ export function checkCoasterClearances(
     // once, with the number, instead of a hundred times.
     for (let i = 0; i < obstacles.length; i += 1) {
       const tall = obstacles[i]!;
-      const gap = Math.hypot(point.x - tall.x, point.z - tall.z) - tall.radius;
+      const gap = groundArc(point.x, point.z, tall.x, tall.z) - tall.radius;
       worst.set('the ferris wheel', Math.min(worst.get('the ferris wheel') ?? Infinity, gap));
     }
   }
