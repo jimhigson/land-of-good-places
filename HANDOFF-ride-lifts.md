@@ -77,6 +77,6 @@ take the lift; anyone may.
       scratchpad/rl-results5.txt.
 - [ ] prove seed 0 by re-solve — do NOT commit parks/. First attempt (before the rebase)
       killed after 6 restarts (0,2,4 hit the station clause; 3 only the lift-floor coplanar)
-- PR #980 (draft) open.
+- PR #980 (draft) open; rebased onto 70404b7ef (#967, #976), clean, head pushed.
 - [x] screenshots seed 5, wheelchair: skyride5-1..4, railrace5-1..4 in scratchpad/ride-lifts; both ride end to end
 - [ ] delete scripts/_probe-*.mts (untracked scratch), PR
