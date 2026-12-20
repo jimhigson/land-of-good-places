@@ -16,10 +16,11 @@
  * bedroom 2/3 partition moved 1.2 m east, onto the spot the hotel case saved
  * her at, the shape of #983's suite resize.
  *
- * Three cases, each on its own fresh profile, each the real update path: she
- * is playing on build A, a deploy lands, she reloads, the boot's gate takes
- * the new build and the page reloads into build B, she presses "keep
- * playing":
+ * Three cases, each on its own fresh profile, each a returning player (her
+ * save on disk, the cat bus long behind her) and each the real update path:
+ * she continues on build A and plays, a deploy lands, she reloads, the boot's
+ * gate takes the new build and the page reloads into build B, she presses
+ * "keep playing":
  *
  * 1. **garden** — stood in the park by `/spawn`.
  * 2. **hotel** — a save (written in the pre-`seed` format, so it is also the
@@ -29,8 +30,10 @@
  *
  * Where she is, is read from **the save** — `lgp:save`'s `place`, which the
  * autosave writes from where she actually stands, and which is what the next
- * boot will read. Build A's reading is the control: it must already be in the
- * space the case put her in, or the case proved nothing.
+ * boot will read. The save the case leaves is the control: it must already be
+ * in the space the case meant, or the case proved nothing. Build A must then
+ * bring her back to it before any update (a castle deck did not, before this
+ * check's fix), and build B must keep her where A had her.
  *
  * ```
  * pnpm run check:update-keeps-place
@@ -271,12 +274,17 @@ const across = (a: Place, b: Place): number => Math.hypot(a.x - b.x, a.z - b.z);
 
 interface Case {
   readonly name: string;
-  /** The space she is put in on build A. */
+  /** The space she is put in. */
   readonly space: string;
   /** How far B may move her: geometry unmoved, or moved onto her. */
   readonly within: number;
-  /** Puts her there on build A, on a page already controlled by A's worker; returns when the game is running. */
-  readonly place: (page: Page, stampA: string) => Promise<void>;
+  /**
+   * Leaves a **returning player's save** on disk with her in the case's space
+   * — the cat bus behind her, as for anyone who has played — and the page on
+   * a screen with no park running, so no autosave can overwrite it. Returns
+   * the place in that save. On a page already controlled by A's worker.
+   */
+  readonly place: (page: Page, stampA: string) => Promise<Place>;
 }
 
 const keepPlaying = async (page: Page): Promise<void> => {
@@ -284,14 +292,50 @@ const keepPlaying = async (page: Page): Promise<void> => {
   await page.click('.welcome-keep');
 };
 
+/** Rewrites the save on disk; the page must be one with no park running. */
+async function editSave(page: Page, edit: { flags?: Record<string, boolean>; place?: unknown; at?: number }): Promise<void> {
+  await page.evaluate(
+    ([key, change]) => {
+      const raw = localStorage.getItem(key as string);
+      const save = raw ? (JSON.parse(raw) as Record<string, unknown>) : { v: 2, purchases: 0, game: {} };
+      const next = {
+        ...save,
+        ...('at' in (change as object) ? { at: (change as { at: number }).at } : {}),
+        ...('place' in (change as object) ? { place: (change as { place: unknown }).place } : {}),
+        flags: { ...((save.flags as object | undefined) ?? {}), ...((change as { flags?: object }).flags ?? {}) },
+      };
+      localStorage.setItem(key as string, JSON.stringify(next));
+    },
+    [SAVE_KEY, edit] as const,
+  );
+}
+
+/**
+ * Put her somewhere with a deep link, let the game save it, then turn that
+ * save into a returning player's: a deep link skips the cat bus, and a save
+ * that has not arrived by bus plays the arrival — at the gate — on its next
+ * boot, which would be the case measuring the bus rather than the update.
+ */
+async function placedBy(page: Page, link: string): Promise<Place> {
+  const since = Date.now();
+  await page.goto(`${ORIGIN}${link}`, { waitUntil: 'load' });
+  const placed = await savedPlaceAfter(page, since, 600_000);
+  assert(placed !== null, `${link} never wrote a place`);
+  // Off the park, onto the welcome-back prompt: nothing autosaves there.
+  await page.goto(`${ORIGIN}/?seed=${SEED}`, { waitUntil: 'load' });
+  await page.waitForSelector('.welcome-keep', { timeout: 180_000 });
+  // `at: 1`: older than anything A writes next, so only a save A makes after
+  // putting her back counts.
+  await editSave(page, { flags: { arrivedByBus: true }, at: 1 });
+  return placed;
+}
+
 const CASES: readonly Case[] = [
   {
     name: 'garden',
     space: 'garden',
     within: SAME_SPOT,
-    place: async (page) => {
-      await page.goto(`${ORIGIN}/spawn?pos=0,0&facing=90&seed=${SEED}`, { waitUntil: 'load' });
-    },
+    place: (page) => placedBy(page, `/spawn?pos=0,0&facing=90&seed=${SEED}`),
   },
   {
     name: 'hotel',
@@ -299,30 +343,18 @@ const CASES: readonly Case[] = [
     within: NEAREST_SPOT,
     place: async (page, stampA) => {
       // A save in the format every build before this one wrote: a `park`
-      // stamp and no `seed`. Written on the character creator, where no
-      // autosave is running to overwrite it.
-      await page.evaluate(
-        ([key, place]) => {
-          localStorage.setItem(
-            key as string,
-            // `at: 1`: older than the case's start, so only the game's own
-            // autosave on A — after it has put her somewhere — counts.
-            JSON.stringify({ v: 2, at: 1, purchases: 0, game: {}, flags: { createdCharacter: true, arrivedByBus: true }, place }),
-          );
-        },
-        [SAVE_KEY, { space: 'hotel.suite', x: HOTEL_SPOT.x, y: 0, z: HOTEL_SPOT.z, facing: 0, park: stampA }] as const,
-      );
-      await page.reload({ waitUntil: 'load' });
-      await keepPlaying(page);
+      // stamp and no `seed` — so this case is also the old-save migration.
+      // Written on the character creator, where no autosave is running.
+      const place = { space: 'hotel.suite', x: HOTEL_SPOT.x, y: 0, z: HOTEL_SPOT.z, facing: 0, park: stampA };
+      await editSave(page, { flags: { createdCharacter: true, arrivedByBus: true }, place, at: 1 });
+      return { space: place.space, x: place.x, y: place.y, z: place.z };
     },
   },
   {
     name: 'castle',
     space: 'castle.hall',
     within: SAME_SPOT,
-    place: async (page) => {
-      await page.goto(`${ORIGIN}/castle?deck=1&seed=${SEED}`, { waitUntil: 'load' });
-    },
+    place: (page) => placedBy(page, `/castle?deck=1&seed=${SEED}`),
   },
 ];
 
@@ -382,19 +414,29 @@ async function runCase(
     await within(page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined)), 300_000, 'the service worker getting ready');
 
     step('A worker controls the page; placing her');
-    const placedAt = Date.now();
-    await c.place(page, a.stamp);
-    step('placed; waiting for the autosave');
-    const onA = await savedPlaceAfter(page, placedAt, 600_000);
+    const saved = await c.place(page, a.stamp);
+    lines.push(`  her save, as a returning player: ${show(saved)}`);
+    assert(
+      saved.space === c.space,
+      `CONTROL: her save puts her in "${saved.space}", not "${c.space}" — the case did not put her where it meant to`,
+    );
+
+    // She comes back and plays on A — the build she has.
+    step(`saved at ${show(saved)}; continuing on A`);
+    const continuedAt = Date.now();
+    await page.reload({ waitUntil: 'load' });
+    await keepPlaying(page);
+    const onA = await savedPlaceAfter(page, continuedAt, 600_000);
     lines.push(`  build A, before the update: ${show(onA)}   [entry ${await entryOf(page)}]`);
     // Said, not asserted: whether a mid-play update could ask her at all.
     const gateMounted = await within(page.evaluate(() => !!document.querySelector('.update-gate')), 60_000, 'finding the gate');
     lines.push(`  update gate in the page while she plays on A: ${gateMounted ? 'yes' : 'NO — a mid-play update cannot ask her'}`);
     assert(onA !== null, 'build A never wrote a place — the case never got going');
+    // Not a control: on the build she already has, her own save must bring
+    // her back. Before this fix a castle deck failed here, on every reload.
     assert(
       onA.space === c.space,
-      `CONTROL: on build A she is in "${onA.space}", not "${c.space}" — the case did not put her where it meant to, ` +
-        'so the update could not have been what moved her',
+      `on build A, before any update, continuing her save put her in "${onA.space}", not "${c.space}"`,
     );
 
     // She is playing at an ordinary URL — a reload of a deep link would put
