@@ -41,5 +41,25 @@ every commit; report PR, head sha, preview URL and screenshots via SendMessage.
 - Test-harness gotcha: buying balloons pops a Cute-o-dex reveal which PAUSES
   the game (sweeps freeze); Escape out and `setFollowing(uid, true)`.
 - Shots on qa-screenshots: hotel-tv/09..15-r2-*.png.
-- [ ] slice 2: park tour (host, real attractions, secrets at the end).
-- [ ] slice 3: Keeb-Kerb gag episodes.
+- [x] slice 2 (pushed 926e02c5f): `parkTourShow.ts`. Host Sunny (an invented
+  sun with a microphone, an ortho overlay at the picture's top left) welcomes
+  her, then names each real place (`PLACE_LINES` by id) and invites her to try
+  it. It ends with a hint for each unfound secret, the more exciting hint for
+  each place. Sunny is my invention: Jim may want her changed.
+- [x] subtitles go under the telly when there is room (a1cf4db5a; coordinator's
+  review of the upright phone): `TvRemote.place`, `SUBTITLE_BAND_REM`.
+- [x] slice 3 (f7ce1364f): `keebKerbShow.ts` rewritten as three gag episodes
+  (Jim: "chaotic and like gag manga type storylines"): The Big Button (rubber
+  ducks), Cake (a bit more sugar, it falls over, he eats it anyway) and Boing!
+  (he has not come down yet; he comes down flat; he was fine). The running gag
+  is a snail crossing the meadow behind all three: it rides a duck in 1, brings
+  a fork in 2, and finishes in 3. Sweat drop, shock lines, focus lines and
+  bonk bursts are an ortho overlay placed at his head (`react`). Beats are
+  `say(line, stage, extra)` / `hush(seconds, stage)`, each line held
+  `readingSeconds + SUBTITLE_GAP`. The film is about 148 s.
+- Shots: `tv-lines.mjs <base> <out> <w> <h> <label> keebKerb 150 0.5 0.2 2.2`
+  (the last argument shoots each line that many seconds in), then
+  `sheets.sh <dir> <label> 30` for contact sheets.
+- [ ] Still to do: the locked checks (check:text, check:flat-primitives and
+  check:hotel are queued on the lock); a green CI and preview on the head; the
+  PR body; screenshots on qa-screenshots under hotel-tv/.
