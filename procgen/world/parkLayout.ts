@@ -174,14 +174,28 @@ function laneOf(entry: PlacedEntry): Lane {
 }
 
 
-/** Does a lane's paving ({@link SPUR_PAVED_REACH} either side) reach onto a footprint placed at (px, pz)? */
+/** Does a lane's paving ({@link SPUR_PAVED_REACH} either side) reach onto a footprint placed at (px, pz)?
+ *
+ * Asked in the plot's own metres, of the ground under each lane sample as the
+ * plot is drawn (its `SphereFrame.offsetOf`) — the plan offset read its radial
+ * reach short by the lean's cosine. The plan prefilter is the short reading,
+ * so it stays exact. */
 function laneMeetsFootprint(lane: Lane, footprint: AnchorFootprint, px: number, pz: number): boolean {
   const [[ax, az], [bx, bz]] = lane;
+  const reach =
+    (footprint.kind === 'circle' ? footprint.radius : Math.hypot(footprint.halfX, footprint.halfZ) + 2 * (footprint.corners?.radius ?? 0)) +
+    SPUR_PAVED_REACH;
   const steps = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 0.5));
+  let frame: SphereFrame | null = null;
   for (let s = 0; s <= steps; s += 1) {
     const t = s / steps;
-    const x = ax + (bx - ax) * t - px;
-    const z = az + (bz - az) * t - pz;
+    let x = ax + (bx - ax) * t - px;
+    let z = az + (bz - az) * t - pz;
+    if (x >= reach || -x >= reach || z >= reach || -z >= reach) continue;
+    frame ??= SphereFrame.onGround(px, pz);
+    const own = frame.offsetOf(x + px, z + pz, _laneOffset);
+    x = own.x;
+    z = own.z;
     let distance: number;
     if (footprint.kind === 'circle') distance = Math.hypot(x, z) - footprint.radius;
     else {
@@ -1208,3 +1222,4 @@ function footprintWithin(plot: PlotColumns, i: number, x: number, z: number, mar
 
 const _ownOffset = new Vector3();
 const _nearDraw = new Vector3();
+const _laneOffset = new Vector3();
