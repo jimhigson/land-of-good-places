@@ -14,16 +14,19 @@ import { thingIconHtml } from './thingIcon';
  * {@link CharacterPreview}, the same class the creator uses, wearing the
  * player's real hair, skin, clothes and hat; the layout classes are the
  * creator's own (`.charcreate-body` / `.charcreate-preview` /
- * `.charcreate-controls`), which is what gives this the phone-portrait fix
- * from 28 July for free — the preview is a band across the top and the
- * controls are the only thing that scrolls, so nothing ever scrolls through
- * the picture; and the paint itself is put on by `art/models/kid.ts`'s
- * `attachFacePaint`, the same call `FacePaintStall` makes on the real player.
+ * `.charcreate-controls`); and the paint itself is put on by
+ * `art/models/kid.ts`'s `attachFacePaint`, the same call `FacePaintStall`
+ * makes on the real player.
  *
- * It differs from the creator in the one way the rule asks it to: the camera
- * **rests on the face** (`framing: 'face'`) instead of on the whole character.
- * That framing is measured off the model's own face patch, so it is right for
- * whatever the child built in the creator rather than for one assumed height.
+ * It differs from the creator in the way the rule asks it to: the camera
+ * **rests on the face** (`framing: 'face'`) instead of on the whole character,
+ * and since 19 Dec 2026 the face *is* the screen — the card is full-bleed, the
+ * picture fills all of it but one small tray of buttons, and the face is
+ * framed to more than half the screen (Jim: "their face should be >50% of the
+ * screen, showing their body doesn't matter and the buttons don't need to be
+ * very large"). That framing is measured off the model's own face window
+ * (`CharacterPreview.measureFace`), so it is right for whatever the child
+ * built in the creator rather than for one assumed height.
  *
  * What has not changed: the designs, the order they come in, and everything
  * about how a chosen one is applied and saved — see `FacePaintStall`. This
@@ -53,6 +56,27 @@ export interface FacePaintPanelHandlers {
  * cursor.
  */
 export type FacePaintLook = Omit<PreviewChoice, 'facePaint'>;
+
+/**
+ * How tight her face is framed (Jim, 19 Dec 2026: "their face should be >50%
+ * of the screen"). The box framed is her face as it shows — hairline to chin,
+ * cheek to cheek (`CharacterPreview.measureFace`).
+ *
+ * - **Up and down, under 1**: a little of the forehead and chin may go off
+ *   the edge, never the eyes or the mouth. On anything wider than tall —
+ *   a phone on its side, a laptop — this is the fit that decides.
+ * - **Across, over 1**: the designs go right out to the edges of her cheeks
+ *   (the butterfly's wings, RiPika's cheeks), and her head rocks a little, so
+ *   there is room to spare at each side. Held upright, a phone is narrower
+ *   than her face is wide, and this is the fit that decides.
+ */
+const FACE_MARGIN = { across: 1.04, upDown: 0.9 } as const;
+/**
+ * How far her head rocks either way, in radians — about 11°, against the
+ * creator's 31°. Enough to read as alive; not so much that a cheek, and the
+ * design on it, swings round out of sight. See `CharacterPreview.rockAmplitude`.
+ */
+const FACE_ROCK = 0.2;
 
 /** How long the "painting…" beat holds before revealing the design. */
 const PAINT_WOBBLE_MS = 1100;
@@ -111,46 +135,36 @@ export class FacePaintPanel {
     this.root.setAttribute('aria-modal', 'true');
     this.root.setAttribute('aria-label', 'Face painting');
 
-    // The one control the creator has no equivalent of: that screen cannot be
-    // closed (finishing it is the only way out), this one must be.
-    const close = document.createElement('button');
-    close.className = 'facepaint-close';
-    close.type = 'button';
-    close.setAttribute('aria-label', 'Close face painting');
-    close.textContent = '✕';
-    close.addEventListener('click', () => {
-      close.blur();
-      this.handlers.onClose();
-    });
-
+    // **Her face is the screen** (Jim, 19 Dec 2026: "their face should be >50%
+    // of the screen, showing their body doesn't matter and the buttons don't
+    // need to be very large"). So the preview is the whole card bar one small
+    // tray — a strip along the bottom held upright, a column down the right on
+    // its side — and every control is in that tray, never over the picture:
+    // the designs, wash-off and close alike are one row of small glyph
+    // buttons. Their names are `aria-label`s, and hovering or tapping one puts
+    // it on her face, which says what it is better than a word would.
+    // The keyboard line ("↑↓←→ choose · E pick…") went with the big buttons;
+    // the keys themselves still work (`handleKey`).
     const body = document.createElement('div');
-    body.className = 'charcreate-body';
+    body.className = 'charcreate-body facepaint-body';
 
     this.previewWrap = document.createElement('div');
     this.previewWrap.className = 'charcreate-preview';
 
-    // `charcreate-controls` for every layout rule it carries: a sticky sibling
-    // column on a wide screen, the scroll region below the preview band on a
-    // phone. Used to also carry `facepaint-controls`, to opt back out of a
-    // `max-width` cap the tabbed character creator's own controls column
-    // needed and this screen's design grid did not — that cap is gone (31
-    // July 2026, `.charcreate-controls`'s own comment in style.css), so
-    // there is nothing left to opt out of.
     const controls = document.createElement('div');
-    controls.className = 'charcreate-controls';
+    controls.className = 'charcreate-controls facepaint-tray';
 
     this.grid = document.createElement('div');
     this.grid.className = 'facepaint-grid';
-    controls.append(this.grid);
 
-    body.append(this.previewWrap, controls);
-
-    const footer = document.createElement('div');
-    footer.className = 'shop-foot';
+    const actions = document.createElement('div');
+    actions.className = 'facepaint-actions';
     this.washOffButton = document.createElement('button');
     this.washOffButton.type = 'button';
     this.washOffButton.className = 'facepaint-washoff';
-    this.washOffButton.innerHTML = '<span class="emoji">💧</span><span>Wash it off</span>';
+    this.washOffButton.setAttribute('aria-label', 'Wash it off');
+    this.washOffButton.title = 'Wash it off';
+    this.washOffButton.innerHTML = '<span class="emoji">💧</span>';
     this.washOffButton.addEventListener('click', () => {
       this.washOffButton.blur();
       this.handlers.onWashOff();
@@ -159,17 +173,29 @@ export class FacePaintPanel {
     // design shows that design: what you would get, before you commit to it.
     this.washOffButton.addEventListener('mouseenter', () => this.showDesign(null));
     this.washOffButton.addEventListener('mouseleave', () => this.showSelected());
-    const hint = document.createElement('p');
-    hint.className = 'shop-hint';
-    hint.innerHTML =
-      '<kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd> choose · <kbd>E</kbd> pick · <kbd>Esc</kbd> close · or just tap!';
-    footer.append(this.washOffButton, hint);
+
+    // The one control the creator has no equivalent of: that screen cannot be
+    // closed (finishing it is the only way out), this one must be.
+    const close = document.createElement('button');
+    close.className = 'facepaint-close';
+    close.type = 'button';
+    close.setAttribute('aria-label', 'Close face painting');
+    close.title = 'Close';
+    close.textContent = '✕';
+    close.addEventListener('click', () => {
+      close.blur();
+      this.handlers.onClose();
+    });
+    actions.append(this.washOffButton, close);
+
+    controls.append(actions, this.grid);
+    body.append(this.previewWrap, controls);
 
     this.moment = document.createElement('div');
     this.moment.className = 'shop-surprise facepaint-moment';
     this.moment.dataset.show = 'false';
 
-    this.card.append(close, body, footer, this.moment);
+    this.card.append(body, this.moment);
     this.root.append(this.card);
     // Tapping the dimmed area outside the card closes the panel, and keeps the
     // tap from reaching the canvas as a "walk over there" — same trick as
@@ -279,7 +305,8 @@ export class FacePaintPanel {
     if (!this.open) return false;
     if (this.isRevealing) return true; // swallow keys, but nothing to do yet
 
-    const columns = 2;
+    // As many as the tray is showing: two down the side, six along the bottom.
+    const columns = Math.max(1, getComputedStyle(this.grid).gridTemplateColumns.split(' ').length);
     switch (code) {
       case 'ArrowRight':
       case 'KeyD':
@@ -324,7 +351,7 @@ export class FacePaintPanel {
 
     // The one difference from the character creator, and the reason the
     // framing option exists: the camera lives on the face here.
-    const preview = new CharacterPreview({ framing: 'face' });
+    const preview = new CharacterPreview({ framing: 'face', margin: FACE_MARGIN, rock: FACE_ROCK });
     this.previewWrap.append(preview.canvas);
     this.preview = preview;
 
@@ -355,10 +382,12 @@ export class FacePaintPanel {
     row.type = 'button';
     row.className = 'shop-row facepaint-row';
     // The design on a kid's face — the very paint the stall puts on hers —
-    // rather than an emoji that only hints at it (`thingIcon.ts`).
-    row.innerHTML =
-      `<span class="row-icon">${thingIconHtml({ kind: 'facePaint', design }, info.glyph, 'big')}</span>` +
-      `<span class="row-name">${escapeHtml(info.label)}</span>`;
+    // rather than an emoji that only hints at it (`thingIcon.ts`). No name
+    // under it: the tray is small, and hovering or tapping puts the design on
+    // her face, which says what it is better than a word.
+    row.setAttribute('aria-label', info.label);
+    row.title = info.label;
+    row.innerHTML = `<span class="row-icon">${thingIconHtml({ kind: 'facePaint', design }, info.glyph, 'big')}</span>`;
     // Hover shows it on your face; a tap is still what picks it, exactly as
     // before this panel grew a preview.
     row.addEventListener('mouseenter', () => this.showDesign(design));
