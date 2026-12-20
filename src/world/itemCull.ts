@@ -738,7 +738,7 @@ function pieceable(mesh: Mesh): boolean {
   if ((material as Material & { wireframe?: boolean }).wireframe) return false;
   // Pieces cut from space reorder triangles, which blending would show; a
   // batch's declared items keep their order (the survivors are drawn in it).
-  if (material.transparent && !declaredItems(geometry) !== undefined) return false;
+  if (material.transparent && declaredItems(geometry) === undefined) return false;
   const position = geometry.getAttribute('position') as BufferAttribute | undefined;
   if (!position || (position as unknown as { isInterleavedBufferAttribute?: boolean }).isInterleavedBufferAttribute) return false;
   if (geometry.drawRange.start !== 0 || geometry.drawRange.count !== Infinity) return false;
