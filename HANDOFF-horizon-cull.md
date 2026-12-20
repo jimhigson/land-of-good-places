@@ -15,6 +15,17 @@ with one shared helper; horizon-cull moving characters too.
 - Preview server on 5886 started by `scratchpad/horizon/final.sh` (kill the
   listener on 5886 by PID when done).
 
+- CI on 87867557c: shard 10 red — check:render-budget park 447 draws vs
+  ceiling 437 (397 measured): rail sections multiplied shadow-pass draws.
+  Fixed in 334638f7a: sections cast no shadow; each casting source is lent
+  back to layer 0 for the shadow pass only (`StaticSections.install`); rule is
+  now >= 400 tris/section and fill <= 0.7 of footprint squares (no caster
+  weighting). Shard 3 red is check:exits running out of its 30 min clock — the
+  same on feat/ride-lifts and feat/tap-anywhere, so not this branch.
+- `scratchpad/horizon/final2.sh` rebuilds, previews on 5886, runs
+  render-budget, cull-audit, the A/B with screenshots and the sweep; results
+  in `f2-*`.
+
 ## Design (decided)
 
 - `src/world/horizonCull.ts` — one owner. The test is exact: a sphere is hidden
