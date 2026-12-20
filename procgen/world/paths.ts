@@ -15,7 +15,7 @@ import { CROSSING_SITES, type CrossingSite } from '../../src/world/train/crossin
 import { BRIDGE_WALL_THICKNESS, DECK_HALF_LENGTH } from '../../src/world/train/bridgeFootprint';
 import { RAIL_CORRIDOR_CLEARANCE as RAIL_CORRIDOR_CLEARANCE_PLAN, TRAIN_PLAN } from '../../src/world/train/plan';
 import { Vector3 } from 'three';
-import { SphereFrame } from '../../src/world/terrain';
+import { SphereFrame, groundArc } from '../../src/world/terrain';
 import { PARK_BOUNDARY } from '../../src/world/boundary';
 import { SLIDE_PLAN } from '../../src/world/slide/plan';
 import { distanceToLowChute, lowChuteSegments } from './slide/lowChute';
@@ -99,7 +99,7 @@ const railInfoCache = new Map<number, { side: 1 | -1; dist: number }>();
 
 /** The placed plots a street must clear — every layout entry except the
  * fountain (the plaza is paving, not an obstacle). */
-let streetPlotsCache: readonly { x: number; z: number; footprint: AnchorFootprint }[] | null = null;
+let streetPlotsCache: readonly StreetPlot[] | null = null;
 
 
 /** The arch-foot circles from {@link BLOCKERS} — posts are genuinely round,
@@ -591,11 +591,12 @@ function segmentClearOfBlockers(
     const exempt =
       blocker.kind === 'plot' &&
       t >= 1 - 1e-9 &&
-      Math.hypot(blocker.x - bx, blocker.z - bz) < blocker.radius + arrivalMargin;
+      groundArc(blocker.x, blocker.z, bx, bz) < blocker.radius + arrivalMargin;
     if (exempt) continue;
     const cx = ax + dx * t;
     const cz = az + dz * t;
-    const dist = Math.hypot(blocker.x - cx, blocker.z - cz);
+    // Along the ground: a blocker's radius is its plot's own metres.
+    const dist = groundArc(blocker.x, blocker.z, cx, cz);
     if (dist < blocker.radius + pad) return false;
   }
   return true;
@@ -1983,19 +1984,41 @@ const STUB_TAIL_LIMIT = 7.8;
 const STREET_PLOT_CLEARANCE = 2.6;
 
 
+/** A plot as the street lattice asks about it: its footprint, round its centre, and the frame it is drawn in. */
+interface StreetPlot {
+  readonly x: number;
+  readonly z: number;
+  readonly footprint: AnchorFootprint;
+  readonly frame: SphereFrame;
+}
+
 /** Distance from a point to a placed plot's own footprint edge (negative
  * inside). Plots are axis-aligned by construction (`edgeDistanceAlong`'s
- * own comment). */
-function distanceToPlotEdge(
-  entry: { x: number; z: number; footprint: AnchorFootprint },
-  x: number,
-  z: number,
-): number {
-  if (entry.footprint.kind === 'circle') {
-    return Math.hypot(x - entry.x, z - entry.z) - entry.footprint.radius;
+ * own comment).
+ *
+ * In the plot's own metres, of the ground in this column as the plot is drawn
+ * (`SphereFrame.offsetOf`): a plot is bent onto the planet about its centre, so
+ * its metres run along the ground, and a plan offset read its radial reach
+ * short by the lean's cosine. Far from it the plan reading — the short one,
+ * so never nearer than the truth — answers. */
+function distanceToPlotEdge(entry: StreetPlot, x: number, z: number): number {
+  const footprint = entry.footprint;
+  const reach =
+    footprint.kind === 'circle'
+      ? footprint.radius
+      : Math.hypot(footprint.halfX, footprint.halfZ) + 2 * (footprint.corners?.radius ?? 0);
+  let px = x - entry.x;
+  let pz = z - entry.z;
+  if (px * px + pz * pz <= (reach + STREET_PLAN_ENOUGH) ** 2) {
+    const own = entry.frame.offsetOf(x, z, _streetOffset);
+    px = own.x;
+    pz = own.z;
   }
-  const dx = Math.abs(x - entry.x) - entry.footprint.halfX;
-  const dz = Math.abs(z - entry.z) - entry.footprint.halfZ;
+  if (footprint.kind === 'circle') {
+    return Math.hypot(px, pz) - footprint.radius;
+  }
+  const dx = Math.abs(px) - footprint.halfX;
+  const dz = Math.abs(pz) - footprint.halfZ;
   const ox = Math.max(dx, 0);
   const oz = Math.max(dz, 0);
   const outside = Math.hypot(ox, oz);
@@ -2005,24 +2028,24 @@ function distanceToPlotEdge(
   // through the turrets and the plinth between them (seed 8, 2 Oct 2026: a
   // street along the castle's south face, unwalkable for a metre of its width,
   // cut the eastern half of the park's paving off from the gate).
-  const corners = entry.footprint.corners;
+  const corners = footprint.corners;
   if (corners) {
     for (const [cx, cz] of corners.at) {
-      distance = Math.min(distance, Math.hypot(x - entry.x - cx, z - entry.z - cz) - corners.radius);
+      distance = Math.min(distance, Math.hypot(px - cx, pz - cz) - corners.radius);
     }
   }
   return distance;
 }
 
-function streetPlots(): readonly {
-  x: number;
-  z: number;
-  footprint: AnchorFootprint;
-}[] {
+/** How far past a plot's own reach {@link distanceToPlotEdge} still asks the drawing, metres: past every margin a street is held to. */
+const STREET_PLAN_ENOUGH = 8;
+const _streetOffset = new Vector3();
+
+function streetPlots(): readonly StreetPlot[] {
   if (!streetPlotsCache) {
     streetPlotsCache = [...PARK_LAYOUT.entries.values()]
       .filter((entry) => entry.id !== 'fountain')
-      .map((entry) => ({ x: entry.x, z: entry.z, footprint: entry.footprint }));
+      .map((entry) => ({ x: entry.x, z: entry.z, footprint: entry.footprint, frame: SphereFrame.onGround(entry.x, entry.z) }));
   }
   return streetPlotsCache;
 }
@@ -2101,7 +2124,7 @@ function streetSegmentClear(
     }
     if (boundaryDistanceCached(x, z) < boundaryMargin) return false;
     for (const foot of archFootBlockers()) {
-      if (Math.hypot(x - foot.x, z - foot.z) < foot.radius) return false;
+      if (groundArc(x, z, foot.x, foot.z) < foot.radius) return false;
     }
   }
   return true;
