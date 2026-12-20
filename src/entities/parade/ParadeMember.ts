@@ -4,6 +4,9 @@ import { disposeTree } from '../../art/style/materials';
 import { hasWalk, type AssetHandle, type CreatureHandle } from '../../art/style/asset';
 import type { Expression } from '../../art/style/faces';
 import { createJetpack, type JetpackHandle } from '../../art/models/jetpack';
+import { measurePetFit, wearOutfit, type PetFit, type WornOutfit } from '../../art/models/petClothes';
+import { petClothesLive } from '../../state/petClothesPreview';
+import type { PetOutfit } from '../../state/types';
 import { KID_HEIGHT } from '../../art/models/kid';
 import { BUILDING_STEP_UP } from '../../core/constants';
 import type { ShopItem } from '../../world/building/shops/catalogue';
@@ -205,6 +208,17 @@ export interface PetTablePlace {
   readonly z: number;
   /** Which way it turns once it is there, so it faces its own bowl. */
   readonly facing: number;
+  /**
+   * Walked to on a `NavGrid` route rather than in a straight line — for a
+   * place in another room from where she is (the pets' wardrobe). The
+   * banquet's table is in the room she sits in, and leaves this off.
+   */
+  readonly routed?: boolean;
+  /**
+   * Once there, it looks up and along at what is in front of it, browsing,
+   * rather than putting its nose down in a bowl.
+   */
+  readonly browse?: boolean;
 }
 
 /**
@@ -217,6 +231,14 @@ export interface PetTablePlace {
  * settles 4 cm out never turns to its bowl at all; too loose and it turns
  * while still visibly walking. Half a stride is right.
  */
+/**
+ * Browsing at the pets' wardrobe: the head tipped up at the rail, and a slow
+ * nod along it — the same `head.rotation.x` the bowl's dip writes, the other
+ * way. Radians.
+ */
+const BROWSE_HEAD_LIFT = -0.22;
+const BROWSE_NOD = 0.08;
+
 const TABLE_ARRIVE_RADIUS = 0.55;
 
 /**
@@ -483,6 +505,13 @@ export class ParadeMember {
    */
   private readonly ownHalfSize = new Vector3();
 
+  /** Where its clothes go — {@link wear}. Measured once, as built. */
+  private readonly fit: PetFit | null;
+  /** What it has on, to take off again. */
+  private worn: WornOutfit | null = null;
+  /** The outfit {@link worn} was made from, so an unchanged one is not rebuilt. */
+  private wornKey = '';
+
   /** Scratch for turning {@link slideOffset} into the world frame each frame. */
   private readonly slideLift = new Vector3();
   /** Scratch: the recline as a turn, composed onto the seat's. */
@@ -515,9 +544,34 @@ export class ParadeMember {
     this.measureSlideOffset();
     posedBox(this.root, 0, 0).getSize(this.ownHalfSize).multiplyScalar(0.5);
 
+    // Where its clothes would go: measured on the same pristine model, for the
+    // same reason. `null` for anything that is not a pet with a body to dress.
+    this.fit = measurePetFit(item.id, this.handle);
+
     // Stagger the first joyful face so eight toys do not all beam at once.
     this.joyCountdown = 2 + Math.random() * 7;
     this.root.scale.setScalar(0.001);
+  }
+
+  /**
+   * **Puts on what this pet chose at its wardrobe**, or takes it all off —
+   * `Parade` hands every member its saved outfit on each store change, so a
+   * pet that has just chosen comes away from the wardrobe wearing it, and one
+   * loaded from a save walks out dressed. A no-op when nothing has changed,
+   * and nothing at all is drawn while the clothes are not live
+   * (`petClothesLive`): the outfit is saved, not shown.
+   */
+  wear(outfit: PetOutfit | undefined): void {
+    const key = petClothesLive() && outfit && this.fit ? JSON.stringify(outfit) : '';
+    if (key === this.wornKey) return;
+    this.wornKey = key;
+    this.worn?.remove();
+    this.worn = key && outfit && this.fit ? wearOutfit(this.fit, outfit) : null;
+  }
+
+  /** The outfit it has on right now, as `wear` last applied it — `''` for none. */
+  get wearing(): string {
+    return this.wornKey;
   }
 
   /** Height of the model in metres — the parade uses it to space the line out. */
@@ -1386,6 +1440,8 @@ export class ParadeMember {
   }
 
   dispose(): void {
+    this.worn?.remove();
+    this.worn = null;
     this.body?.dispose();
     this.body = null;
     this.root.removeFromParent();
@@ -1656,7 +1712,9 @@ export class ParadeMember {
         // has actually arrived, so a pet still trotting across the hall looks
         // where it is going and dips its head on the last stride.
         creature.head.rotation.x = this.eating
-          ? TABLE_HEAD_DIP + Math.sin(elapsed * 6.1) * TABLE_CHEW
+          ? this.table?.browse
+            ? BROWSE_HEAD_LIFT + Math.sin(elapsed * 2.6) * BROWSE_NOD
+            : TABLE_HEAD_DIP + Math.sin(elapsed * 6.1) * TABLE_CHEW
           : -0.1 * (1 - this.gait) + Math.sin(elapsed * 2.1) * 0.03;
         break;
       }
