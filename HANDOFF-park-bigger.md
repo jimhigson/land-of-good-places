@@ -313,3 +313,10 @@ Not converted (report as remaining): Rail Race trestle claims (rigid lean, ~h·d
 height), arrival sightline (flat camera ray; generator stricter than its invariant), rail segment
 vocabulary (plan beziers/lengths/turn radii), GroundClaims overlap in plan metric (short reading =
 cautious: refuses some fits, never admits an overlap).
+16:55: run 7 stopped outright (stale head, machine at load 200+): killed r1,r5-r8 and the lane loops, plus an
+orphaned check:tap-dash node from 15:2x. Seed 5 on 8f5c9352b: 0 of 4 measured restarts accepted (r0 poi.stranded,
+r2-r4 above). check:nav-spaces + nav-warm PASS on the NavGrid change. Re-measure a run-8 foul:
+scratchpad/pbig-why8.sh <seed> <restart> (under the check lock).
+Also still flat, found today: the entrance road ribbon (Entrance.ts curvedRoadRibbon: chart offsets across, so the
+drawn road widens ~16% outward; groundClaims.ts distanceOutside stays chart on purpose until the road is redrawn).
+GroundClaims itself is already geodesic (arcBetween/arcToRun) — strike it from the remaining list.
