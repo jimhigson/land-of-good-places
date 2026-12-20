@@ -549,6 +549,17 @@ export function buildRailFence(
   // same fence as any closed stretch, with no break — if a bridge happens to
   // stand in a platform's window, the run goes on under its deck as it does
   // anywhere else a deck crosses it.
+  //
+  // **And the track between that fence and the rails' middle is closed**, as
+  // down every closed stretch. The far fence alone sealed the window while no
+  // route could leave the ground; her routes hop now (#979), and one that
+  // cleared this knee-high fence landed on open track by the platform and
+  // walked up onto it — across the line, where a train standing at the
+  // platform boxed her in (check:tap-dash, check:map-indoors, Dec 2026). On
+  // the closure she may still land, as a tap on the track asks, but a route
+  // goes no further (`NavGrid`'s sink). The platform's side of the rails stays
+  // open, as it always was: the strip stops at their middle, short of the
+  // platform's edge by more than her width.
   const stationRun = (station: StationSpan) => {
     route.pointAt(station.distance, point);
     route.tangentAt(station.distance, tangent);
@@ -557,6 +568,7 @@ export function buildRailFence(
     const parkIsRight = tangent.z * -point.x - tangent.x * -point.z >= 0;
     const farSide = parkIsRight ? -1 : 1;
     let previous: Post | null = null;
+    let previousStrip: Post | null = null;
     const steps = Math.max(2, Math.ceil((STATION_GAP * 2) / STEP));
     for (let i = 0; i <= steps; i += 1) {
       const distance = route.wrap(station.distance - STATION_GAP + (STATION_GAP * 2 * i) / steps);
@@ -568,6 +580,12 @@ export function buildRailFence(
       posts.push(post);
       if (previous) link(previous, post);
       previous = post;
+      // The closed strip: centred half way out to the fence, as wide as that.
+      const sx = point.x + tangent.z * farSide * (FENCE_OFFSET / 2);
+      const sz = point.z - tangent.x * farSide * (FENCE_OFFSET / 2);
+      const strip: Post = { x: sx, z: sz, y: terrainHeight(sx, sz) };
+      if (previousStrip) linkClosure(previousStrip, strip, FENCE_OFFSET / 2);
+      previousStrip = strip;
     }
   };
   for (const station of stations) stationRun(station);

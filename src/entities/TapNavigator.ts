@@ -63,7 +63,11 @@ import { dashBoost, dashBoostNow, dashSubsteps } from './tapDash';
  *   her off on. A long one takes a few frames, and for those frames she walks
  *   straight at the place she tapped, exactly the seek this class used before
  *   it could route, then turns onto the route the moment it lands — the same
- *   route a synchronous plan would have given. The world is not fast-forwarded
+ *   route a synchronous plan would have given. Unless the line from where she
+ *   has got to, on to the route's first waypoint, is one the lattice says
+ *   she cannot walk: no search ever planned that line. Then she asks again
+ *   from where she is, once ({@link DRIFT_REPLANS}), and if that route too
+ *   lands out of her reach, she walks back to where it begins. The world is not fast-forwarded
  *   until it has: the speed-up is judged on the route, and a straight line
  *   walked at ten times real time is the one guess that could carry her
  *   somewhere wrong before anyone sees it.
@@ -144,6 +148,13 @@ const REPLAN_SECONDS = 0.4;
  * 13 from about 1.5 m, both pressed into it until they gave up. Only on the
  * first leg and only off the map, so a walk the map planned never hops.
  *
+ * **Or on its closed ground.** Since #979 the corridor is on her map as
+ * ground routes keep off (`NavGrid`'s closures), and a route may step out of
+ * the closure it starts in — through the fence, which the map does not see
+ * as one. So inside the fence she stood on her map, never hopped, and gave
+ * up pressed into it: seed 13's pin, on main as on #998 (20 Dec 2026), the
+ * one thing Jim's ruling forbids — she is never trapped on the line.
+ *
  * **Or the moment she runs into it** (`Player.blocked`), whichever is first:
  * pressed into the fence, there is nothing a quarter of a second of pressing
  * finds out that the first stride did not. On seed 13's longest dash (213.4 m,
@@ -185,6 +196,28 @@ const HOP_TRIES = 4;
  * character back inside about four seconds whatever happens.
  */
 const REPLAN_ATTEMPTS = 1;
+
+/**
+ * **A route that lands where her straight walk cannot join it is asked
+ * again, from where she is, this many times a walk.** A far tap's route is
+ * found a slice a frame while she walks straight at the tapped place; the
+ * route starts where she was, and the line from where she has got to on to
+ * its first waypoint is one no search planned. Seed 5, 20 Dec 2026: the
+ * castle's back wall tapped from (-10, 25), the route landed a second and a
+ * half later with her at (-12.1, 14.8), and that line ran through the
+ * arcade's wall and its coin-door — she walked into the arcade
+ * (check:nav-frame, at CI's pace). One, because the second search is as slow
+ * as the first and she walks on through it; a route that lands out of reach
+ * again is joined by walking back to where it begins
+ * ({@link TapNavigator.walkBackToRouteStart}).
+ */
+const DRIFT_REPLANS = 1;
+
+/**
+ * Within this of where her route began, she is where it begins: no line to
+ * judge. A route answered the next frame finds her a few centimetres on.
+ */
+const JOIN_SLACK = 0.5;
 
 /**
  * How far short of the tapped spot a route may stop and still count as going
@@ -268,6 +301,9 @@ export class TapNavigator implements GameSystem {
   /** Where she stood when the route was planned: the take-off of a hop to its first waypoint. */
   private routeFromX = 0;
   private routeFromZ = 0;
+  private routeFromY = 0;
+  /** {@link DRIFT_REPLANS} left on this walk. */
+  private driftReplansLeft = 0;
   private routeLength = 0;
   private routeIndex = 0;
   private replansLeft = 0;
@@ -433,6 +469,7 @@ export class TapNavigator implements GameSystem {
     this.active = true;
     this.running = point.doubleTap;
     this.replansLeft = REPLAN_ATTEMPTS;
+    this.driftReplansLeft = DRIFT_REPLANS;
     this.hopTries = 0;
     // Planned before the marker is shown, because an unreachable destination
     // moves the target — and therefore the marker — to where she can get to.
@@ -466,6 +503,7 @@ export class TapNavigator implements GameSystem {
     this.target.set(x, y, z);
     this.active = true;
     this.replansLeft = REPLAN_ATTEMPTS;
+    this.driftReplansLeft = DRIFT_REPLANS;
     this.hopTries = 0;
 
     this.routeLength = 0;
@@ -677,9 +715,18 @@ export class TapNavigator implements GameSystem {
     }
 
     // --- seek + arrive ----------------------------------------------------
-    const dx = this.legX() - this.player.position.x;
-    const dz = this.legZ() - this.player.position.z;
-    const inverse = 1 / Math.max(this.legDistance(), 1e-4);
+    // In the air past a hop's landing she steers on, never back at it: the
+    // landing is only retired once her feet are down (`landed`), and a seek
+    // turned round mid-air carries her back over what she hopped — seed 9's
+    // hop over the railway fence came down outside it again three times at
+    // 60 fps and every time at 30 (#998, 20 Dec 2026).
+    const overshot = this.pastLandingInTheAir();
+    const onward = overshot && this.routeIndex < this.routeLength - 1;
+    const aimX = onward ? (this.route[this.routeIndex * 2 + 2] ?? this.legX()) : this.legX();
+    const aimZ = onward ? (this.route[this.routeIndex * 2 + 3] ?? this.legZ()) : this.legZ();
+    const dx = overshot && !onward ? 0 : aimX - this.player.position.x;
+    const dz = overshot && !onward ? 0 : aimZ - this.player.position.z;
+    const inverse = 1 / Math.max(Math.hypot(dx, dz), 1e-4);
     // Ease off for the destination only. Slowing for a corner she is merely
     // passing through reads as hesitation, and the corners have already been
     // smoothed down to the ones a person would actually turn at.
@@ -701,9 +748,13 @@ export class TapNavigator implements GameSystem {
     this.input.setNavigationSprint(this.running);
     // Eased back to real time over the last stretch, so the world is at its
     // own pace again where the walk's own easing into the marker starts
-    // (`DASH_BRAKE_SECONDS`) — and before each hop, so the jump is taken in
-    // real time, the one she was measured making.
-    this.boost = dashBoostNow(this.cruiseBoost, Math.min(this.remainingRoute(), this.toNextHop()));
+    // (`DASH_BRAKE_SECONDS`). Not before a hop: from #979 until #998 it eased
+    // to real time for every one, about a second each on the wall clock, and
+    // put every route with a hop past "about 4 s" (check:tap-dash, 4.65-4.93
+    // s on seeds 0, 5, 9 and 13). A fast-forwarded hop is no different jump:
+    // it is cut into the same strides as the rest of the frame, none longer
+    // than a 30 fps frame (`dashSubsteps`), and the navigator steers each.
+    this.boost = dashBoostNow(this.cruiseBoost, this.remainingRoute());
 
     this.marker.moveTo(this.target.x, this.target.y, this.target.z);
     this.drawMarker(dt, elapsed, !this.quietWalk);
@@ -749,6 +800,7 @@ export class TapNavigator implements GameSystem {
     const { x, y, z } = this.player.position;
     this.routeFromX = x;
     this.routeFromZ = z;
+    this.routeFromY = y;
     if (this.routes) {
       this.routes.ask(this.request, this.navGrid, x, z, y, this.target.x, this.target.z, this.target.y);
       if (this.request.status === 'done') {
@@ -803,6 +855,10 @@ export class TapNavigator implements GameSystem {
    * Her route, asked for on an earlier frame, has been answered: take it, and
    * start the leg and the journey's pace over from where she now stands. The
    * speed-up is judged here, on the route, never on the straight walk before it.
+   *
+   * If she cannot get onto it from there ({@link joinsRoute}), it is asked
+   * again from where she is ({@link DRIFT_REPLANS}) and she walks straight on
+   * until that lands; out of those, she walks back to where it begins.
    */
   private routeLanded(): void {
     this.request.status = 'idle';
@@ -814,8 +870,52 @@ export class TapNavigator implements GameSystem {
       this.bestDistance = this.legDistance();
       return;
     }
+    if (!this.joinsRoute()) {
+      if (this.driftReplansLeft > 0) {
+        this.driftReplansLeft -= 1;
+        this.planRoute();
+        // Asked, and not answered this frame: straight on until it lands.
+        if (this.request.pending) return;
+      } else {
+        this.walkBackToRouteStart();
+      }
+    }
     this.beginLeg();
     this.planDash(this.scripted !== null);
+  }
+
+  /**
+   * Can she get onto the route from where she stands? Yes if she is still
+   * where it begins ({@link JOIN_SLACK}); otherwise if the lattice's chord
+   * test (`NavGrid.chordClear`) lets her walk straight to its first waypoint.
+   * A route that begins with a hop takes off where it began, so off that spot
+   * she is not on it.
+   */
+  private joinsRoute(): boolean {
+    if (this.routeLength === 0) return true;
+    const p = this.player.position;
+    if (Math.hypot(p.x - this.routeFromX, p.z - this.routeFromZ) <= JOIN_SLACK) return true;
+    if (this.routeJumps[0] === 1) return false;
+    return this.navGrid.chordClear(p.x, p.z, p.y, this.route[0] ?? p.x, this.route[1] ?? p.z);
+  }
+
+  /**
+   * Puts where her route began in front of it: she walks back along her own
+   * straight walk to its start, and on from there as it was planned. The last
+   * resort of {@link routeLanded}, when a route asked again from where she is
+   * has landed out of her reach as well. A route already as long as a route
+   * can be is left as it is.
+   */
+  private walkBackToRouteStart(): void {
+    if (this.routeLength >= MAX_ROUTE_WAYPOINTS) return;
+    this.route.copyWithin(2, 0, this.routeLength * 2);
+    this.routeJumps.copyWithin(1, 0, this.routeLength);
+    this.routeHeights.copyWithin(1, 0, this.routeLength);
+    this.route[0] = this.routeFromX;
+    this.route[1] = this.routeFromZ;
+    this.routeJumps[0] = 0;
+    this.routeHeights[0] = this.routeFromY;
+    this.routeLength += 1;
   }
 
   /** Forgets a route asked for and not yet answered — the walk it was for is over. */
@@ -863,7 +963,7 @@ export class TapNavigator implements GameSystem {
 
   /**
    * The hop ({@link HOP_SECONDS}): held up on the first leg of a route, from
-   * somewhere her map does not let her stand, she presses jump — her own
+   * somewhere her map does not let her stand or keeps her routes off, she presses jump — her own
    * jump, through the same door an on-screen button uses — and the seek
    * carries her over whatever she was pressed into.
    */
@@ -871,8 +971,23 @@ export class TapNavigator implements GameSystem {
     this.hoppedThisStall = true;
     if (this.routeLength === 0 || this.routeIndex !== 0) return;
     const { x, y, z } = this.player.position;
-    if (this.navGrid.canStandAt(x, z, y)) return;
+    if (this.navGrid.canStandAt(x, z, y) && !this.navGrid.standsClosedAt(x, z, y)) return;
     this.input.pressVirtual('jump');
+  }
+
+  /**
+   * In the air on a hop, at its landing or past it along the hop (take-off to
+   * landing). The seek then aims at the waypoint after the landing, or — the
+   * landing being the last — lets her come down where she is, rather than
+   * turning back at a point she has flown over.
+   */
+  private pastLandingInTheAir(): boolean {
+    if (!this.hopLeg() || !this.player.isAirborne) return false;
+    if (this.legDistance() <= WAYPOINT_RADIUS) return true;
+    const p = this.player.position;
+    const landingX = this.legX();
+    const landingZ = this.legZ();
+    return (p.x - landingX) * (landingX - this.takeoffX()) + (p.z - landingZ) * (landingZ - this.takeoffZ()) >= 0;
   }
 
   /** True while the waypoint she is walking to is reached by a hop from the one before. */
@@ -903,26 +1018,6 @@ export class TapNavigator implements GameSystem {
   private landed(): boolean {
     if (!this.hopLeg()) return true;
     return !this.player.isAirborne && Math.abs(this.player.position.y - (this.routeHeights[this.routeIndex] ?? 0)) <= MAX_LEVEL_GAP;
-  }
-
-  /**
-   * Metres along the route to the take-off of the next hop ahead; 0 on a hop,
-   * `Infinity` with none ahead. What the dash eases down to, as it does to the
-   * marker ({@link update}).
-   */
-  private toNextHop(): number {
-    if (this.routeLength === 0) return Infinity;
-    if (this.hopLeg()) return 0;
-    let total = this.legDistance();
-    const route = this.route;
-    for (let index = this.routeIndex; index < this.routeLength - 1; index += 1) {
-      if (this.routeJumps[index + 1] === 1) return total;
-      total += Math.hypot(
-        (route[index * 2 + 2] ?? 0) - (route[index * 2] ?? 0),
-        (route[index * 2 + 3] ?? 0) - (route[index * 2 + 1] ?? 0),
-      );
-    }
-    return Infinity;
   }
 
   /**
