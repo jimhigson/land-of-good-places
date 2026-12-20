@@ -1,4 +1,4 @@
-import { BufferGeometry, Mesh, type Material } from 'three';
+import { BufferAttribute, BufferGeometry, Mesh, Object3D, type Material } from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PETS_GLB_BASE64 } from '../assets/petsGlb';
 import { base64ToArrayBuffer, expandQuantizedPart, readGlbEmpties, readGlbParts, type GlbEmpty, type GlbPart } from '../style/glb';
@@ -26,8 +26,19 @@ import { markShared } from '../style/materials';
  * {@link petPart}`(…).position` — the pivot is read off the file, never typed.
  */
 const file = base64ToArrayBuffer(PETS_GLB_BASE64);
-const parts: Map<string, GlbPart> = new Map([...readGlbParts(file)].map(([name, part]) => [name, expandQuantizedPart(part)]));
+const parts: Map<string, GlbPart> = new Map([...readGlbParts(file)].map(([name, part]) => [name, withNormals(expandQuantizedPart(part))]));
 const empties: Map<string, GlbEmpty> = readGlbEmpties(file);
+
+/**
+ * A part shipped without normals gets them here. The Artist leaves them out of
+ * a part whose normals are only ever its own smooth vertex normals
+ * (`pets_build.py`'s `DERIVED_NORMALS`: the tails, the curl, RiPika's tuft and
+ * tail) — the same sum this makes, so shipping them bought nothing.
+ */
+function withNormals(part: GlbPart): GlbPart {
+  if (!part.geometry.getAttribute('normal')) part.geometry.computeVertexNormals();
+  return part;
+}
 
 for (const part of parts.values()) markShared(part.geometry);
 
@@ -82,6 +93,82 @@ export function petMesh(name: string, material: Material): Mesh {
   mesh.castShadow = true;
   mesh.receiveShadow = true;
   return mesh;
+}
+
+const mirrors = new Map<string, BufferGeometry>();
+
+/**
+ * **One geometry's mirror image in x**, wound so it still faces out: the
+ * Artist models one side of a pair (RiPika's right arm and right leg) and
+ * the other is this. Made once, shared like the original.
+ */
+function mirrorX(source: BufferGeometry): BufferGeometry {
+  const geometry = new BufferGeometry();
+  for (const name of ['position', 'normal'] as const) {
+    const attribute = source.getAttribute(name);
+    if (!attribute) continue;
+    const array = Float32Array.from(attribute.array as ArrayLike<number>);
+    for (let i = 0; i < array.length; i += 3) array[i] = -array[i]!;
+    geometry.setAttribute(name, new BufferAttribute(array, 3));
+  }
+  const index = source.getIndex();
+  if (index) {
+    const flipped = Uint32Array.from(index.array as ArrayLike<number>);
+    for (let i = 0; i < flipped.length; i += 3) [flipped[i + 1], flipped[i + 2]] = [flipped[i + 2]!, flipped[i + 1]!];
+    geometry.setIndex(new BufferAttribute(flipped, 1));
+  }
+  geometry.computeBoundingSphere();
+  return markShared(geometry);
+}
+
+function mirrored(key: string, make: () => BufferGeometry): BufferGeometry {
+  let geometry = mirrors.get(key);
+  if (!geometry) {
+    geometry = mirrorX(make());
+    mirrors.set(key, geometry);
+  }
+  return geometry;
+}
+
+/** {@link petMesh} of a part's mirror image in x — the other side of a pair. */
+export function petMirroredMesh(name: string, material: Material): Mesh {
+  const mesh = new Mesh(
+    mirrored(name, () => petGeometry(name)),
+    material,
+  );
+  mesh.name = `pet.${name}.mirrored`;
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  return mesh;
+}
+
+/** {@link petOutlineGeometry} of several parts' mirror image in x. */
+export function petMirroredOutlineGeometry(...names: string[]): BufferGeometry {
+  return mirrored(`hull:${names.join('+')}`, () => petOutlineGeometry(...names));
+}
+
+/**
+ * **Where the wardrobe hangs clothes** (`petClothes.ts`' `measurePetFit`): an
+ * empty named `attach.<slot>` for each of a body plan's points in the
+ * Artist's file (`<plan>.attach.<slot>`, `pets_constants.py`). The hat's goes
+ * on the head, so it nods with her; the rest on the body. Empties have no
+ * geometry, so they change no measured size.
+ */
+export function addPetAttachPoints(plan: 'critter' | 'puff' | 'ripika', body: Object3D, head: Object3D): void {
+  const prefix = `${plan}.attach.`;
+  for (const name of petEmptyNames()) {
+    if (!name.startsWith(prefix)) continue;
+    const slot = name.slice(prefix.length);
+    const marker = new Object3D();
+    marker.name = `attach.${slot}`;
+    marker.position.copy(petEmpty(name).position);
+    if (slot === 'hat') {
+      marker.position.sub(head.position);
+      head.add(marker);
+    } else {
+      body.add(marker);
+    }
+  }
 }
 
 const hulls = new Map<string, BufferGeometry>();

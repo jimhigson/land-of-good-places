@@ -1,8 +1,7 @@
-import { CylinderGeometry, Group, Mesh } from 'three';
-import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { Group, Mesh, type Material } from 'three';
 import { ART } from '../style/artPalette';
 import { PALETTE } from '../style/bridge';
-import { addOutline, decal, solid, toonMaterial } from '../style/materials';
+import { addOutline, addOutlineOf, toonMaterial } from '../style/materials';
 import {
   applyStaticBakedFace,
   createBakedFace,
@@ -10,7 +9,16 @@ import {
   type BakedFaceOptions,
   type Expression,
 } from '../style/faces';
-import { applyWalk, blob, makeLimbs, stub, type CreatureHandle } from '../style/asset';
+import { applyWalk, makeLimbs, type CreatureHandle } from '../style/asset';
+import {
+  addPetAttachPoints,
+  petEmpty,
+  petMesh,
+  petMirroredMesh,
+  petMirroredOutlineGeometry,
+  petOutlineGeometry,
+  petPart,
+} from './petAsset';
 
 /**
  * RiPika — the park's electric yellow mouse. Eleri's favourite.
@@ -25,8 +33,17 @@ import { applyWalk, blob, makeLimbs, stub, type CreatureHandle } from '../style/
  *    yellow to amber at the tip — a lightning shape without a lightning edge.
  *  - The cheeks are painted, not modelled: solid tomato discs on the face patch,
  *    big enough to touch the eyes. Modelled cheeks catch shadow and go muddy.
- *  - A cream tummy and a cream collar flash break up the yellow so the body does
- *    not read as one undifferentiated blob at distance.
+ *  - A cream tummy breaks up the yellow so the body does not read as one
+ *    undifferentiated blob at distance.
+ *
+ * **Modelled (December 2026).** Every part is the 3D Artist's mesh now
+ * (`art/blend/pets_build.py`'s `build_ripika`, `pets.glb`), built from these
+ * primitives' own numbers so she kept her proportions: her skull is the
+ * critter's head mesh scaled to hers, with her face baked into its UVs; her
+ * tummy is cut into her body; arm and paw, thigh and foot are each one fused
+ * surface with the cocoa cut into it; ears and tips are one lathe each; the
+ * tail is three rounded slabs. The cream collar flash went: it sat behind her
+ * chin, where no camera the game has ever saw it.
  *
  * **Cartoon pass (26 July 2026).** The head is authored at {@link HEAD} × its
  * original size. RiPika did not get the kid's full 1.5×: it started at half its
@@ -38,7 +55,9 @@ import { applyWalk, blob, makeLimbs, stub, type CreatureHandle } from '../style/
 /**
  * Head scale-up over the original authoring. The one knob for RiPika's skull.
  *
- * Still exported, but nothing outside this file reads it any more. The RiPika
+ * The Artist's build reads it from here (`ts_const`): her head parts are
+ * authored at this scale, so `buildRipikaHead(scale)` scales them by
+ * `scale / RIPIKA_HEAD_SCALE`. Nothing outside the two reads it. The RiPika
  * hat used to: it *was* this head, built at this scale and perched on the
  * wearer's crown. That is the reading the family rejected on 31 July — a hat
  * shaped like an animal and a shrunken live animal are different objects — so
@@ -235,11 +254,38 @@ export interface RipikaHeadHandle {
 }
 
 /**
+ * Her face, painted into the skull's own texture (ART_DIRECTION.md §3). The
+ * window is the critter head's authored one, so these fractions are tuned on
+ * that surface: the same face she always had, in the same place on her head.
+ * Every colour comes from the palette, so a stone RiPika's face is *repainted
+ * in stone* rather than tinted or hidden.
+ */
+function ripikaFace(palette: RipikaPalette): BakedFaceOptions {
+  return {
+    fill: palette.yellow,
+    size: 512,
+    eyeY: 0.516,
+    eyeGap: 0.473,
+    eyeW: 0.121,
+    eyeH: 0.154,
+    mouth: 'cat',
+    mouthW: 0.084,
+    mouthDrop: 0.242,
+    nose: palette.tip,
+    blush: palette.cheek,
+    blushStyle: 'disc',
+    blushR: 0.108,
+  };
+}
+
+/** Her ink, as the primitives' (world metres at her own size). */
+const INK = { skull: 0.014, ears: 0.011, body: 0.014, limb: 0.011, tail: 0.012 } as const;
+
+/**
  * Builds RiPika's head — skull, cowlick, ears, painted face, optional space
- * helmet — at any scale. `createRipika` below is one caller, authored at
- * {@link HEAD}; the RiPika hat (`src/art/models/hats.ts`) is another, authored
- * much bigger. Keeping this in one place means the two never drift apart by
- * accident.
+ * helmet — at any scale. `createRipika` below is one caller, at
+ * {@link HEAD}; the RiPika backpack (`backpacks.ts`) is another, smaller.
+ * Keeping this in one place means the two never drift apart by accident.
  */
 export function buildRipikaHead(scale: number, options: RipikaOptions = {}): RipikaHeadHandle {
   const head = new Group();
@@ -250,98 +296,50 @@ export function buildRipikaHead(scale: number, options: RipikaOptions = {}): Rip
   const yellowDeep = toonMaterial(palette.yellowDeep);
   const cocoa = toonMaterial(palette.tip);
 
-  const skullR = 0.315 * scale;
-  const skull = blob(skullR, yellow, [1.06, 0.97, 1], 32);
-  head.add(skull);
-  addOutline(skull, 0.014);
+  // Authored at HEAD and hinged at her head pivot: one scale makes any size.
+  const parts = new Group();
+  parts.name = 'ripikaHead.parts';
+  parts.scale.setScalar(scale / HEAD);
+  head.add(parts);
+
+  // The skull is the critter's head mesh, scaled to hers by the Artist's
+  // `ripika-skull` empty — so its UVs are a face window, as theirs are.
+  const skullPlace = petEmpty('ripika-skull');
+  const skull = petMesh('critter-head', yellow);
+  skull.name = 'ripika.skull';
+  skull.scale.copy(skullPlace.scale);
+  parts.add(skull);
+  addOutline(skull, INK.skull / skullPlace.scale.x);
+  if (!skull.geometry.boundingBox) skull.geometry.computeBoundingBox();
+  const skullR = skull.geometry.boundingBox!.max.z * skullPlace.scale.z * parts.scale.x;
 
   // Cowlick — one little tuft so the silhouette is not a perfect circle.
-  const tuft = blob(0.07 * scale, yellowDeep, [0.7, 1.25, 0.7], 14);
-  tuft.position.set(-0.05 * scale, 0.31 * scale, -0.03 * scale);
-  tuft.rotation.z = -0.45;
-  head.add(tuft);
+  parts.add(petMesh('ripika-tuft', yellowDeep));
 
-  // Ears: chunky tapered cones with rounded cocoa caps. Built from a tapered
-  // CYLINDER rather than a cone so the tip has width — a needle-sharp ear point
-  // is the fastest way to make a cute creature look spiky.
-  for (const side of [-1, 1] as const) {
-    const ear = new Group();
-    ear.position.set(side * 0.185 * scale, 0.235 * scale, -0.02 * scale);
-    ear.rotation.z = side * 0.44;
-    ear.rotation.x = -0.14;
-    head.add(ear);
-
-    const shaft = solid(
-      new Mesh(new CylinderGeometry(0.036 * scale, 0.105 * scale, 0.24 * scale, 18, 1), yellow),
-    );
-    shaft.position.y = 0.11 * scale;
-    ear.add(shaft);
-    addOutline(shaft, 0.011);
-
-    const base = blob(0.1 * scale, yellow, [1, 0.75, 1], 16);
-    ear.add(base);
-
-    const tipCone = solid(
-      new Mesh(new CylinderGeometry(0.014 * scale, 0.038 * scale, 0.1 * scale, 16, 1), cocoa),
-    );
-    tipCone.position.y = 0.27 * scale;
-    ear.add(tipCone);
-    addOutline(tipCone, 0.009);
-
-    const tipBall = solid(blob(0.016 * scale, cocoa, [1, 1, 1], 10));
-    tipBall.position.y = 0.318 * scale;
-    ear.add(tipBall);
-  }
-
-  // --- face ------------------------------------------------------------------
-  // Baked into the skull's own texture rather than worn on a patch in front of
-  // it — ART_DIRECTION.md §3. Same window, same paint options, so the face lands
-  // where it always did; it just no longer floats 1.2% of a skull proud of the
-  // head, and no longer needs the squash below copied from the skull's own.
-  //
-  // Every colour here comes from the palette, so a stone RiPika's face is
-  // *repainted in stone* rather than tinted or hidden. That distinction is the
-  // whole reason this is a palette and not a `traverse`-and-re-material pass:
-  // the face lives in the skull's own texture now, so re-materialling the skull
-  // would delete the face outright and leave a blank stone ball, and tinting it
-  // would leave a grey statue with tomato cheeks.
-  const faceOptions: BakedFaceOptions = {
-    fill: palette.yellow,
-    spreadX: 1.85,
-    spreadY: 1.85,
-    tilt: 0.2,
-    size: 512,
-    eyeY: 0.44,
-    eyeGap: 0.46,
-    eyeW: 0.118,
-    eyeH: 0.15,
-    mouth: 'cat',
-    mouthW: 0.082,
-    mouthDrop: 0.235,
-    nose: palette.tip,
-    blush: palette.cheek,
-    blushStyle: 'disc',
-    blushR: 0.105,
-  };
+  // Ears: chunky tapered cones with rounded cocoa tips — a needle-sharp ear
+  // point is the fastest way to make a cute creature look spiky. One surface,
+  // the cocoa cut into it, so one ink line goes round the whole ear.
+  const ears = petMesh('ripika-ears', yellow);
+  parts.add(ears, petMesh('ripika-ear-tips', cocoa));
+  addOutlineOf(ears, petOutlineGeometry('ripika-ears', 'ripika-ear-tips'), INK.ears);
 
   // The eyes, mouth and catchlights stay `ART.ink` and `ART.shine` whatever the
   // palette says, and that is right for stone as well as for fur: carved
-  // features read as dark lines, the house dark is a warm plum, and a statue
-  // with two catchlights looks alive where one with dead flat eyes looks eerie.
+  // features read as dark lines, and a statue with two catchlights looks alive
+  // where one with dead flat eyes looks eerie.
+  const faceOptions = ripikaFace(palette);
   let setExpression: (name: Expression) => void;
   if (options.expressions === false) {
-    applyStaticBakedFace(skull, faceOptions);
+    applyStaticBakedFace(skull, faceOptions, {}, { uvsAuthored: true });
     setExpression = () => {};
   } else {
     const face = createBakedFace(faceOptions);
-    face.applyTo(skull);
+    face.applyTo(skull, { uvsAuthored: true });
     setExpression = (name: Expression) => face.setExpression(name);
   }
 
   if (options.space) {
-    // The helmet used to clone the face patch's geometry. There is no face mesh
-    // to clone now, so it builds the same sector directly — the numbers are the
-    // face window's, which is what the clone was giving it anyway.
+    // A clear dome over the face, the size of the face window's sector.
     const helmet = new Mesh(
       facePatchGeometry(skullR, 1.85, 1.85, 0.2),
       toonMaterial(0xffffff, { transparent: true, opacity: 0.34 }),
@@ -352,6 +350,11 @@ export function buildRipikaHead(scale: number, options: RipikaOptions = {}): Rip
   }
 
   return { group: head, skullR, setExpression };
+}
+
+/** One of a pair: the Artist's right-hand part, or its mirror for the left. */
+function side(name: string, material: Material, sign: -1 | 1): Mesh {
+  return sign > 0 ? petMesh(name, material) : petMirroredMesh(name, material);
 }
 
 export function createRipika(options: RipikaOptions = {}): RipikaHandle {
@@ -369,98 +372,57 @@ export function createRipika(options: RipikaOptions = {}): RipikaHandle {
 
   const limbs = makeLimbs();
 
-  // --- torso: a pear, wider at the bottom -----------------------------------
-  const torso = blob(0.245, yellow, [1.02, 1.08, 0.94]);
-  torso.position.y = 0.33;
-  body.add(torso);
-  addOutline(torso, 0.014);
+  // --- torso: a pear, its cream tummy cut into it ---------------------------
+  const torso = petMesh('ripika-body', yellow);
+  body.add(torso, petMesh('ripika-tummy', belly));
+  addOutlineOf(torso, petOutlineGeometry('ripika-body', 'ripika-tummy'), INK.body);
 
-  const tummy = decal(blob(0.155, belly, [0.98, 1.02, 0.5]));
-  tummy.position.set(0, 0.28, 0.17);
-  body.add(tummy);
-
-  // Cream collar flash — the one graphic marking on the body.
-  const collar = decal(blob(0.1, belly, [1.5, 0.38, 0.55]));
-  collar.position.set(0, 0.47, 0.16);
-  body.add(collar);
-
-  // --- legs: short, with oversized rounded feet ------------------------------
-  for (const side of [-1, 1] as const) {
-    const pivot = side < 0 ? limbs.leftLeg : limbs.rightLeg;
-    pivot.position.set(side * 0.125, 0.19, 0);
-    body.add(pivot);
-
-    const thigh = stub(0.072, 0.06, yellowDeep);
-    thigh.position.y = -0.05;
-    pivot.add(thigh);
-
-    const foot = blob(0.105, cocoa, [1, 0.72, 1.32], 18);
-    foot.position.set(0, -0.12, 0.035);
-    pivot.add(foot);
-    addOutline(foot, 0.011);
-  }
-
-  // --- arms: little mitten stubs --------------------------------------------
-  for (const side of [-1, 1] as const) {
-    const pivot = side < 0 ? limbs.leftArm : limbs.rightArm;
-    pivot.position.set(side * 0.235, 0.4, 0);
-    body.add(pivot);
-
-    const arm = stub(0.062, 0.075, yellow);
-    arm.position.y = -0.06;
-    arm.rotation.z = side * 0.28;
-    pivot.add(arm);
-
-    const paw = blob(0.075, cocoa, [1, 0.92, 1], 16);
-    paw.position.set(side * 0.035, -0.14, 0.01);
-    pivot.add(paw);
+  // --- legs and arms: each one surface, the cocoa foot or mitten cut into it.
+  // The Artist models the right of each pair; the left is its mirror.
+  const pairs = [
+    { limb: 'ripika-thigh', end: 'ripika-foot', fur: yellowDeep, pivots: [limbs.leftLeg, limbs.rightLeg] },
+    { limb: 'ripika-arm', end: 'ripika-paw', fur: yellow, pivots: [limbs.leftArm, limbs.rightArm] },
+  ] as const;
+  for (const pair of pairs) {
+    for (const sign of [-1, 1] as const) {
+      const pivot = sign < 0 ? pair.pivots[0] : pair.pivots[1];
+      pivot.position.copy(petPart(pair.limb).position);
+      pivot.position.x *= sign;
+      body.add(pivot);
+      const limb = side(pair.limb, pair.fur, sign);
+      pivot.add(limb, side(pair.end, cocoa, sign));
+      const hull = sign > 0 ? petOutlineGeometry(pair.limb, pair.end) : petMirroredOutlineGeometry(pair.limb, pair.end);
+      addOutlineOf(limb, hull, INK.limb);
+    }
   }
 
   // --- tail: a soft zig-zag flash -------------------------------------------
   // Mounted on the centre line at the back of the torso, and tipped back so the
   // zig-zag trails behind her (see TAIL_CANT for the history — it used to hang
-  // off her left hip and fan out sideways).
-  //
-  // The mount moved with the rotation rather than after it, because the two are
-  // one change: swinging the tail 90° about the old hip position would have
-  // driven it straight through the torso it was pinned beside. -0.20 in z puts
-  // the root just inside the torso's back surface (radius 0.245, squashed to
-  // 0.94 in z, so the skin is at -0.230), which is what stops the first slab
-  // floating off the body.
+  // off her left hip and fan out sideways). The slabs are authored about the
+  // mount, at their old size, in the tail's own frame before the cant.
   const tail = new Group();
-  tail.position.set(0, 0.24, -0.2);
+  tail.position.copy(petPart('ripika-tail-root').position);
   tail.rotation.set(-TAIL_CANT, TAIL_YAW, TAIL_ROLL);
-  tail.scale.setScalar(1.15);
   body.add(tail);
-
-  const slab = (w: number, h: number, mat: typeof yellow): Mesh =>
-    solid(new Mesh(new RoundedBoxGeometry(w, h, 0.075, 4, 0.032), mat));
-
-  const t1 = slab(0.1, 0.2, yellowDeep);
-  t1.position.y = 0.09;
-  t1.rotation.z = 0.42;
-  tail.add(t1);
-
-  const t2 = slab(0.13, 0.21, yellow);
-  t2.position.set(-0.1, 0.19, 0);
-  t2.rotation.z = -0.5;
-  tail.add(t2);
-
-  const t3 = slab(0.19, 0.19, amber);
-  t3.position.set(0.03, 0.19, 0);
-  t3.rotation.z = 0.55;
-  t2.add(t3);
-  addOutline(t3, 0.012);
-  addOutline(t2, 0.012);
-  addOutline(t1, 0.012);
+  for (const [name, material] of [
+    ['ripika-tail-root', yellowDeep],
+    ['ripika-tail-mid', yellow],
+    ['ripika-tail-tip', amber],
+  ] as const) {
+    const slab = petMesh(name, material);
+    tail.add(slab);
+    addOutline(slab, INK.tail);
+  }
 
   // --- head ------------------------------------------------------------------
   const headPivot = new Group();
-  headPivot.position.y = 0.75;
+  headPivot.position.copy(petEmpty('ripika-skull').position);
   body.add(headPivot);
 
   const ripikaHead = buildRipikaHead(HEAD, options);
   headPivot.add(ripikaHead.group);
+  addPetAttachPoints('ripika', body, headPivot);
 
   const handle: RipikaHandle = {
     root,

@@ -259,3 +259,103 @@ PUFF_ATTACH = {
     "foot.L": (-0.072, 0.0, 0.100),
     "foot.R": (0.072, 0.0, 0.100),
 }
+
+# =============================================================================
+# RiPika — the electric yellow mouse (`src/art/models/ripika.ts`)
+# =============================================================================
+#
+# Her old primitives' own numbers, so she keeps her proportions: a head 62% of
+# her height on a pear of a body, short legs with big cocoa feet, mitten paws,
+# chunky ears with cocoa tips, a tuft, and a three-slab lightning tail. Body
+# space, metres, standing on the floor, facing +z.
+#
+# Her skull **is** the critter's head mesh, scaled to her (her face is baked
+# into its UVs like theirs) — the `ripika-skull` empty carries the scale. Every
+# other head part is authored at RIPIKA_HEAD × the old figures and hinged at
+# the head pivot, so `buildRipikaHead(scale)` scales the whole head as one.
+RIPIKA_HEAD = ts_const("src/art/models/ripika.ts", "RIPIKA_HEAD_SCALE")
+RIPIKA_HEAD_PIVOT = (0.0, 0.75, 0.0)
+RIPIKA_SKULL_SEMI = tuple(0.315 * RIPIKA_HEAD * k for k in (1.06, 0.97, 1.0))
+
+# The body: an ellipsoid (the old torso blob), meshed in rings round the middle
+# of her tummy, so the cream is a cap of whole rings and its edge is a clean
+# curve. The pole leans down from straight ahead to where the old tummy sat.
+RIPIKA_TORSO_CENTRE = (0.0, 0.33, 0.0)
+RIPIKA_TORSO_SEMI = (0.245 * 1.02, 0.245 * 1.08, 0.245 * 0.94)
+RIPIKA_TUMMY_POLE = (0.0, -0.24, 1.0)
+RIPIKA_TUMMY_ANGLE = 0.66  # radians from the pole to the cream's edge
+RIPIKA_TORSO_SIDES = 18
+RIPIKA_TUMMY_RINGS = 4
+RIPIKA_TORSO_RINGS = 11  # pole to pole, the tummy's included
+
+# Ears: a lathe round each ear's own axis, its cocoa tip cut at a whole ring.
+# Ear space (unscaled, as the old builder): y up the ear, root at the base.
+# The right ear; the left is its mirror.
+RIPIKA_EAR_ROOT = (0.185, 0.235, -0.02)
+RIPIKA_EAR_ROLL = 0.44  # outward, radians
+RIPIKA_EAR_PITCH = -0.14  # back
+RIPIKA_EAR_PROFILE = [  # (height, radius); the root is buried in the skull
+    (-0.05, 0.098),
+    (0.02, 0.102),
+    (0.09, 0.084),
+    (0.16, 0.063),
+    (0.22, 0.042),
+    (0.265, 0.031),
+    (0.298, 0.022),
+    (0.318, 0.014),
+    (0.330, 0.006),
+]
+RIPIKA_EAR_TOP = 0.334
+RIPIKA_EAR_TIP_FROM = 4  # profile rings from this one up are cocoa
+RIPIKA_EAR_FLAT = 0.82  # front-to-back over side-to-side
+RIPIKA_EAR_SIDES = 12
+
+# The tuft: a small flame of a lock between the ears (unscaled, head space).
+# Its root is the old blob's buried end and its top the old blob's top.
+RIPIKA_TUFT_ROOT = (-0.088, 0.231, -0.03)
+RIPIKA_TUFT_ROLL = -0.45
+RIPIKA_TUFT_PROFILE = [(0.0, 0.03), (0.04, 0.046), (0.09, 0.048), (0.13, 0.034), (0.158, 0.017)]
+RIPIKA_TUFT_TOP = 0.175
+RIPIKA_TUFT_SIDES = 8
+
+# Limbs, each in its own pivot's space (the walk swings them). The right side;
+# the left is its mirror, made at load. Fused lobes, as the critter's body:
+# (name, centre, semi-axes, yaw, stiffness).
+RIPIKA_ARM_PIVOT = (0.235, 0.40, 0.0)
+RIPIKA_ARM_LOBES = [
+    ("arm", (0.012, -0.055, 0.0), (0.058, 0.095, 0.058), 0.0, 3.0),
+    ("paw", (0.035, -0.14, 0.01), (0.072, 0.066, 0.072), 0.0, 3.0),
+]
+# The mitten is cocoa past a plane across the arm: (point, direction down the arm).
+RIPIKA_PAW_CUT = ((0.022, -0.098, 0.0), (0.276, -0.961, 0.0))
+RIPIKA_LEG_PIVOT = (0.125, 0.19, 0.0)
+RIPIKA_LEG_LOBES = [
+    ("thigh", (0.0, -0.05, 0.0), (0.068, 0.098, 0.068), 0.0, 3.0),
+    ("foot", (0.0, -0.12, 0.035), (0.103, 0.074, 0.136), 0.0, 3.0),
+]
+RIPIKA_FOOT_CUT = ((0.0, -0.098, 0.0), (0.0, -1.0, 0.0))
+RIPIKA_LIMB_RESOLUTION = 0.008
+RIPIKA_ARM_TRIANGLES = 300
+RIPIKA_LEG_TRIANGLES = 380
+
+# The tail: three rounded slabs in a zig-zag flash, warming to the tip. Tail
+# space (the old tail group's, before its cant): (size w × h, centre, roll).
+# Thickness and corner radius are every slab's. Scaled by RIPIKA_TAIL_SCALE.
+RIPIKA_TAIL_PIVOT = (0.0, 0.24, -0.2)
+RIPIKA_TAIL_SCALE = 1.15
+RIPIKA_TAIL_THICK = 0.075
+RIPIKA_TAIL_ROUND = 0.032
+RIPIKA_TAIL_SLABS = [
+    ("ripika-tail-root", (0.10, 0.20), (0.0, 0.09), 0.42),
+    ("ripika-tail-mid", (0.13, 0.21), (-0.1, 0.19), -0.5),
+    # The old tip slab hung off the middle one: at (0.03, 0.19) in its frame,
+    # turned 0.55 further. The build composes it into tail space.
+    ("ripika-tail-tip", (0.19, 0.19), (0.03, 0.19), 0.55, "ripika-tail-mid"),
+]
+
+RIPIKA_ATTACH = {
+    "hat": (0.0, 0.75 + 0.392, -0.02),
+    "torso": (0.0, 0.47, 0.0),
+    "foot.L": (-0.125, 0.0, 0.035),
+    "foot.R": (0.125, 0.0, 0.035),
+}

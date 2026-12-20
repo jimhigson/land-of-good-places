@@ -1,10 +1,10 @@
-import { Group, Object3D, type Skeleton, type SkinnedMesh } from 'three';
+import { Group, type Object3D, type Skeleton, type SkinnedMesh } from 'three';
 import { PALETTE, Rng } from '../style/bridge';
 import { ART } from '../style/artPalette';
 import { visibleBounds, visiblePoints, visibleTop } from '../style/measure';
 import { addOutline, addOutlineOf, disposeTree, inkTint, markShared, showMap, toonMaterial } from '../style/materials';
 import { sharedBakedFace } from '../style/sharedFace';
-import { petEmpty, petEmptyNames, petMesh, petOutlineGeometry, petPart } from './petAsset';
+import { addPetAttachPoints, petEmpty, petMesh, petOutlineGeometry, petPart } from './petAsset';
 import { paintFaceOnFill, type Expression, type FacePaintOptions } from '../style/faces';
 import { applyWalk, type CreatureHandle } from '../style/asset';
 import { createPuffNotes, createSongScheduler, playPuffMelody } from '../effects/puffSong';
@@ -315,7 +315,7 @@ function createCritter(kind: RecipeKind, recipe: PetRecipe): PetHandle {
   // approved (#988).
   const earHull = recipe.facetedEars ? petOutlineGeometry(`${kind}-ears`) : petOutlineGeometry(`${kind}-ears`, `${kind}-ears-inner`);
   addOutlineOf(ears, earHull, CRITTER_OUTLINE.ears, inkTint(recipe.fur));
-  addAttachPoints('critter', body, head);
+  addPetAttachPoints('critter', body, head);
 
   // Ears and all, now that they are on.
   sizeToStandard(sizer, body);
@@ -331,30 +331,6 @@ function createCritter(kind: RecipeKind, recipe: PetRecipe): PetHandle {
     setExpression: (name: Expression) => face.setExpression(name),
     setWalkPhase: (phase: number, speed: number) => applyWalk(null, body, phase, speed, 0.85, 0.075),
   };
-}
-
-/**
- * **Where the wardrobe hangs clothes** (`petClothes.ts`' `measurePetFit`): an
- * empty named `attach.<slot>` for each of the plan's points in the Artist's
- * file (`<plan>.attach.<slot>`, `pets_constants.py`). The hat's goes on the
- * head, so it nods with her; the rest on the body. Empties have no geometry,
- * so they change no measured size.
- */
-function addAttachPoints(plan: 'critter' | 'puff', body: Object3D, head: Object3D): void {
-  const prefix = `${plan}.attach.`;
-  for (const name of petEmptyNames()) {
-    if (!name.startsWith(prefix)) continue;
-    const slot = name.slice(prefix.length);
-    const marker = new Object3D();
-    marker.name = `attach.${slot}`;
-    marker.position.copy(petEmpty(name).position);
-    if (slot === 'hat') {
-      marker.position.sub(head.position);
-      head.add(marker);
-    } else {
-      body.add(marker);
-    }
-  }
 }
 
 // ------------------------------------------------------- the singing puff
@@ -509,7 +485,7 @@ export function createPuffCreature(options: PuffOptions): CreatureHandle {
     body.add(feet);
     addOutline(feet, PUFF_OUTLINE.feet);
   }
-  addAttachPoints('puff', body, head);
+  addPetAttachPoints('puff', body, head);
 
   // Measured before the song notes join the head: a burst of floating notes is
   // not part of how tall the creature is.

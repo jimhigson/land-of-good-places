@@ -26,7 +26,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
 # The build owns the node list; this asks rather than keeping a second copy.
-from pets_build import BLEND, EMPTIES, EXPECTED, HEAD_NODES, PAINTED  # noqa: E402
+from pets_build import BLEND, DERIVED_NORMALS, EMPTIES, EXPECTED, HINGED, PAINTED  # noqa: E402
 from blendkit import REPO  # noqa: E402
 from glb_quantize import quantize_glb  # noqa: E402
 
@@ -68,18 +68,18 @@ def main() -> None:
         location, rotation, scale = obj.matrix_world.decompose()
         assert max(abs(scale[i] - 1.0) for i in range(3)) < 1e-6, f"{obj.name} leaves Blender scaled"
         assert abs(rotation.angle) < 1e-6, f"{obj.name} leaves Blender rotated by {math.degrees(rotation.angle):.3f}°"
-        if obj.name in HEAD_NODES:
-            assert location.length > 1e-6, f"{obj.name} is a head node with no pivot"
+        if obj.name in HINGED:
+            assert location.length > 1e-6, f"{obj.name} is a hinged node with no pivot"
         else:
-            assert location.length < 1e-6, f"{obj.name} leaves Blender translated; only head nodes carry the head pivot"
+            assert location.length < 1e-6, f"{obj.name} leaves Blender translated; only hinged nodes carry a pivot"
         has_uvs = bool(obj.data.uv_layers)
         if has_uvs and obj.name not in PAINTED:
             obj.data.uv_layers.remove(obj.data.uv_layers[0])
         assert bool(obj.data.uv_layers) == (obj.name in PAINTED), f"{obj.name}: UVs and PAINTED disagree"
     export()
     # The pets ship in the boot set: 16-bit positions and byte normals.
-    sizes = quantize_glb(GLB)
-    print(f"  {len(meshes)} nodes exported ({len(PAINTED)} painted, {len(HEAD_NODES)} on the head pivot), quantized:")
+    sizes = quantize_glb(GLB, DERIVED_NORMALS)
+    print(f"  {len(meshes)} nodes exported ({len(PAINTED)} painted, {len(HINGED)} hinged), quantized:")
     for name, size in sorted(sizes.items(), key=lambda item: -item[1]):
         print(f"    {name:22s} {size:7d} bytes")
     print("  wrote", GLB, f"({os.path.getsize(GLB)} bytes)\n")

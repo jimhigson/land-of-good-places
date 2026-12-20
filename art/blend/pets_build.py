@@ -80,6 +80,9 @@ HEAD_NODES = {
     "mouse-ears",
     "mouse-ears-inner",
     "puff-curl",
+    "ripika-ears",
+    "ripika-ear-tips",
+    "ripika-tuft",
 }
 BODY_NODES = {
     "critter-body",
@@ -88,12 +91,52 @@ BODY_NODES = {
     "kitten-tail",
     "mouse-tail",
     "puff-feet",
+    "ripika-body",
+    "ripika-tummy",
+    "ripika-arm",
+    "ripika-paw",
+    "ripika-thigh",
+    "ripika-foot",
+    "ripika-tail-root",
+    "ripika-tail-mid",
+    "ripika-tail-tip",
 }
 EXPECTED = HEAD_NODES | BODY_NODES
+# Nodes hinged somewhere: the head parts at the head pivot, and RiPika's limbs
+# and tail at their own (the walk swings them). The translation is the hinge.
+HINGED = HEAD_NODES | {
+    "ripika-arm",
+    "ripika-paw",
+    "ripika-thigh",
+    "ripika-foot",
+    "ripika-tail-root",
+    "ripika-tail-mid",
+    "ripika-tail-tip",
+}
 # Named empties: no geometry, only a place. `puff-ball` carries the puff's
 # ball as a translation (its pivot) and a scale (the critter head's, made the
 # puff's); the rest are the wardrobe's attach points, `<plan>.attach.<slot>`.
-EMPTIES = {"puff-ball"} | {f"critter.attach.{slot}" for slot in C.CRITTER_ATTACH} | {f"puff.attach.{slot}" for slot in C.PUFF_ATTACH}
+EMPTIES = (
+    {"puff-ball", "ripika-skull"}
+    | {f"critter.attach.{slot}" for slot in C.CRITTER_ATTACH}
+    | {f"puff.attach.{slot}" for slot in C.PUFF_ATTACH}
+    | {f"ripika.attach.{slot}" for slot in C.RIPIKA_ATTACH}
+)
+# Nodes whose normals are nothing but their own mesh's area-weighted vertex
+# normals (`vertex_normals`, whole and uncut): they ship none, and the game
+# derives the same at load (`petAsset.ts`). A node whose normals come from a
+# field, or were taken before it was cut from a bigger surface, or that is split
+# at a UV seam, ships its own — derived per part, those would crease at the cut.
+DERIVED_NORMALS = {
+    "bunny-tail",
+    "kitten-tail",
+    "mouse-tail",
+    "puff-curl",
+    "ripika-tuft",
+    "ripika-tail-root",
+    "ripika-tail-mid",
+    "ripika-tail-tip",
+}
 # Nodes whose painted face lives in their own UVs — the only reason UVs ship.
 PAINTED = {"critter-head"}
 
@@ -842,11 +885,221 @@ def emit_empty(coll, name: str, position_g, scale_g=(1.0, 1.0, 1.0)):
     return obj
 
 
+# =============================================================================
+# RiPika
+# =============================================================================
+
+
+def mirrored(verts, faces):
+    """The mirror image in x, wound so it still faces out."""
+    return [(-x, y, z) for x, y, z in verts], [tuple(reversed(f)) for f in faces]
+
+
+def merged(*meshes):
+    """Several (verts, faces) as one indexed mesh."""
+    verts, faces = [], []
+    for v, f in meshes:
+        base = len(verts)
+        verts += list(v)
+        faces += [tuple(i + base for i in face) for face in f]
+    return verts, faces
+
+
+def lathe(profile, top, sides, flat=1.0):
+    """A closed surface of revolution round +y: rings at each (height, radius),
+    a point at ``top`` and a flat cap at the bottom ring. ``flat`` squashes it
+    front to back. Returns verts, faces and each face's ring (the cap is −1,
+    the top fan the last ring), so a caller can cut it at a whole ring."""
+    verts, faces, rings = [], [], []
+    for y, r in profile:
+        for k in range(sides):
+            a = 2.0 * math.pi * k / sides
+            verts.append((r * math.cos(a), y, flat * r * math.sin(a)))
+    for i in range(len(profile) - 1):
+        for k in range(sides):
+            k2 = (k + 1) % sides
+            a, b, c, d = i * sides + k, i * sides + k2, (i + 1) * sides + k2, (i + 1) * sides + k
+            faces += [(a, d, c), (a, c, b)]
+            rings += [i, i]
+    apex = len(verts)
+    verts.append((0.0, top, 0.0))
+    last = (len(profile) - 1) * sides
+    for k in range(sides):
+        faces.append((last + k, apex, last + (k + 1) % sides))
+        rings.append(len(profile) - 1)
+    base = len(verts)
+    verts.append((0.0, profile[0][0], 0.0))
+    for k in range(sides):
+        faces.append((base, k, (k + 1) % sides))
+        rings.append(-1)
+    return verts, faces, rings
+
+
+def placed(verts, at, roll=0.0, pitch=0.0, scale=1.0):
+    """Ear/tuft space into head space: scaled, turned as three's Euler XYZ
+    (``Rx(pitch)·Rz(roll)``), moved to ``at``."""
+    turn = Matrix.Rotation(pitch, 3, "X") @ Matrix.Rotation(roll, 3, "Z")
+    origin = Vector(at) * scale
+    return [tuple(origin + turn @ (Vector(v) * scale)) for v in verts]
+
+
+def build_ripika_head(coll):
+    """Her ears with their cocoa tips, and her tuft; her skull is the critter's head."""
+    pivot = Vector(C.RIPIKA_HEAD_PIVOT)
+    S = C.RIPIKA_HEAD
+    verts, faces, rings = lathe(C.RIPIKA_EAR_PROFILE, C.RIPIKA_EAR_TOP, C.RIPIKA_EAR_SIDES, C.RIPIKA_EAR_FLAT)
+    # Shading of the whole ear, before it is cut in two.
+    normals = vertex_normals(verts, faces)
+    tip_faces = [i for i, r in enumerate(rings) if r >= C.RIPIKA_EAR_TIP_FROM]
+    fur_faces = [i for i, r in enumerate(rings) if r < C.RIPIKA_EAR_TIP_FROM]
+    turn = Matrix.Rotation(C.RIPIKA_EAR_PITCH, 3, "X") @ Matrix.Rotation(C.RIPIKA_EAR_ROLL, 3, "Z")
+    for name, keep in (("ripika-ears", fur_faces), ("ripika-ear-tips", tip_faces)):
+        v, f, vmap = subset(verts, faces, keep)
+        n = [normals[o] for o in sorted(vmap, key=vmap.get)]
+        right = [tuple(Vector(p) + pivot) for p in placed(v, C.RIPIKA_EAR_ROOT, C.RIPIKA_EAR_ROLL, C.RIPIKA_EAR_PITCH, S)]
+        rn = [turn @ Vector(k) for k in n]
+        left_v, left_f = mirrored(right, f)
+        left_v = [(x, y, z) for (x, y, z) in left_v]
+        # Mirrored about x = 0, which is the head's middle as well as the body's.
+        both_v, both_f = merged((right, f), (left_v, left_f))
+        both_n = rn + [Vector((-k.x, k.y, k.z)) for k in rn]
+        emit(coll, name, both_v, both_f, normals_g=both_n, pivot_g=pivot)
+
+    verts, faces, _rings = lathe(C.RIPIKA_TUFT_PROFILE, C.RIPIKA_TUFT_TOP, C.RIPIKA_TUFT_SIDES)
+    normals = vertex_normals(verts, faces)
+    turn = Matrix.Rotation(C.RIPIKA_TUFT_ROLL, 3, "Z")
+    tuft = [tuple(Vector(p) + pivot) for p in placed(verts, C.RIPIKA_TUFT_ROOT, C.RIPIKA_TUFT_ROLL, 0.0, S)]
+    emit(coll, "ripika-tuft", tuft, faces, normals_g=[turn @ n for n in normals], pivot_g=pivot)
+
+    scale = tuple(C.RIPIKA_SKULL_SEMI[k] / C.CRITTER_SKULL_SEMI[k] for k in range(3))
+    emit_empty(coll, "ripika-skull", C.RIPIKA_HEAD_PIVOT, scale)
+
+
+def build_ripika_torso(coll):
+    """An ellipsoid meshed in rings round the middle of her tummy: the cream is
+    the cap of whole rings, so its edge is a clean curve with nothing to snap."""
+    centre = Vector(C.RIPIKA_TORSO_CENTRE)
+    a, b, c = C.RIPIKA_TORSO_SEMI
+    pole = Vector(C.RIPIKA_TUMMY_POLE).normalized()
+    u = Vector((1.0, 0.0, 0.0))
+    v = pole.cross(u).normalized()
+    u = v.cross(pole).normalized()
+    sides = C.RIPIKA_TORSO_SIDES
+    cap, total = C.RIPIKA_TUMMY_RINGS, C.RIPIKA_TORSO_RINGS
+    thetas = [C.RIPIKA_TUMMY_ANGLE * k / cap for k in range(1, cap + 1)]
+    rest = total - cap
+    thetas += [C.RIPIKA_TUMMY_ANGLE + (math.pi - C.RIPIKA_TUMMY_ANGLE) * k / (rest + 1) for k in range(1, rest + 1)]
+
+    def point(d: Vector) -> Vector:
+        return centre + Vector((d.x * a, d.y * b, d.z * c))
+
+    verts = [point(pole)]
+    for t in thetas:
+        for k in range(sides):
+            phi = 2.0 * math.pi * k / sides
+            verts.append(point(pole * math.cos(t) + (u * math.cos(phi) + v * math.sin(phi)) * math.sin(t)))
+    back = len(verts)
+    verts.append(point(-pole))
+    faces, tummy = [], set()
+    ring = lambda i, k: 1 + i * sides + (k % sides)  # noqa: E731
+    for k in range(sides):
+        tummy.add(len(faces))
+        faces.append((0, ring(0, k), ring(0, k + 1)))
+    for i in range(len(thetas) - 1):
+        for k in range(sides):
+            if i < cap - 1:
+                tummy.update((len(faces), len(faces) + 1))
+            faces += [(ring(i, k), ring(i + 1, k), ring(i + 1, k + 1)), (ring(i, k), ring(i + 1, k + 1), ring(i, k + 1))]
+    last = len(thetas) - 1
+    for k in range(sides):
+        faces.append((back, ring(last, k + 1), ring(last, k)))
+    # Winding out: the first fan points along the pole.
+    p0, p1, p2 = (verts[i] for i in faces[0])
+    if (p1 - p0).cross(p2 - p0).dot(pole) < 0:
+        faces = [tuple(reversed(f)) for f in faces]
+    normals = [Vector(((p.x - centre.x) / a**2, (p.y - centre.y) / b**2, (p.z - centre.z) / c**2)).normalized() for p in verts]
+    verts = [tuple(p) for p in verts]
+    for name, keep in (("ripika-body", [i for i in range(len(faces)) if i not in tummy]), ("ripika-tummy", sorted(tummy))):
+        sv, sf, vmap = subset(verts, faces, keep)
+        emit(coll, name, sv, sf, normals_g=[normals[o] for o in sorted(vmap, key=vmap.get)])
+
+
+def fused_and_cut(coll, names, lobes, cut, pivot, triangles, mirror_check=True):
+    """Fused lobes in a limb's own pivot space, cut in two by a plane — the far
+    side the second colour — with the cut pulled onto the plane so it is a
+    clean line. Hinged at ``pivot``; the game mirrors it for the other side."""
+    verts, faces = metaball_surface(names[0], lobes, C.RIPIKA_LIMB_RESOLUTION, triangles)
+    surface = Implicit(lobes)
+    verts = [surface.project(Vector(p)) for p in relax(verts, faces, passes=4, factor=0.4)]
+    at, along = (Vector(k) for k in cut)
+    along.normalize()
+    level = lambda p: (p - at).dot(along)  # noqa: E731
+    far = {fi for fi, f in enumerate(faces) if level(sum((verts[i] for i in f), Vector()) / len(f)) > 0}
+    near_verts = {i for fi, f in enumerate(faces) if fi not in far for i in f}
+    far_verts = {i for fi in far for i in faces[fi]}
+    for i in near_verts & far_verts:
+        p = verts[i]
+        for _ in range(4):
+            p = surface.project(p - along * level(p))
+        verts[i] = p
+    normals = [surface.normal(p) for p in verts]
+    origin = Vector(pivot)
+    world = [tuple(p + origin) for p in verts]
+    for name, keep in ((names[0], [fi for fi in range(len(faces)) if fi not in far]), (names[1], sorted(far))):
+        sv, sf, vmap = subset(world, faces, keep)
+        emit(coll, name, sv, sf, normals_g=[normals[o] for o in sorted(vmap, key=vmap.get)], pivot_g=origin)
+
+
+def rounded_slab(w, h, thick, radius):
+    """A box with every edge rounded: a slab of the lightning tail."""
+    bm = bmesh.new()
+    bmesh.ops.create_cube(bm, size=1.0)
+    for vert in bm.verts:
+        vert.co = Vector((vert.co.x * w, vert.co.y * thick, vert.co.z * h))  # Blender z up = game y
+    bmesh.ops.bevel(bm, geom=list(bm.edges) + list(bm.verts), offset=radius, segments=3, profile=0.5, affect="EDGES", clamp_overlap=True)
+    bmesh.ops.triangulate(bm, faces=bm.faces)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.verts.index_update()
+    verts = [tuple(b2g(vert.co)) for vert in bm.verts]
+    faces = [tuple(vert.index for vert in f.verts) for f in bm.faces]
+    bm.free()
+    return verts, faces
+
+
+def build_ripika_tail(coll):
+    pivot = Vector(C.RIPIKA_TAIL_PIVOT)
+    placed_at = {}
+    for slab in C.RIPIKA_TAIL_SLABS:
+        name, (w, h) = slab[0], slab[1]
+        if len(slab) == 5:
+            _n, _s, offset, roll, parent = slab
+            pc, proll = placed_at[parent]
+            centre = pc + Matrix.Rotation(proll, 3, "Z") @ Vector((offset[0], offset[1], 0.0))
+            roll = proll + roll
+        else:
+            centre, roll = Vector((slab[2][0], slab[2][1], 0.0)), slab[3]
+        placed_at[name] = (centre, roll)
+        verts, faces = rounded_slab(w, h, C.RIPIKA_TAIL_THICK, C.RIPIKA_TAIL_ROUND)
+        turn = Matrix.Rotation(roll, 3, "Z")
+        verts = [tuple((centre + turn @ Vector(p)) * C.RIPIKA_TAIL_SCALE + pivot) for p in verts]
+        emit(coll, name, verts, faces, normals_g=vertex_normals(verts, faces), pivot_g=pivot)
+
+
+def build_ripika(coll):
+    build_ripika_head(coll)
+    build_ripika_torso(coll)
+    fused_and_cut(coll, ("ripika-arm", "ripika-paw"), C.RIPIKA_ARM_LOBES, C.RIPIKA_PAW_CUT, C.RIPIKA_ARM_PIVOT, C.RIPIKA_ARM_TRIANGLES)
+    fused_and_cut(coll, ("ripika-thigh", "ripika-foot"), C.RIPIKA_LEG_LOBES, C.RIPIKA_FOOT_CUT, C.RIPIKA_LEG_PIVOT, C.RIPIKA_LEG_TRIANGLES)
+    build_ripika_tail(coll)
+
+
 def build_attach_points(coll):
     for slot, at in C.CRITTER_ATTACH.items():
         emit_empty(coll, f"critter.attach.{slot}", at)
     for slot, at in C.PUFF_ATTACH.items():
         emit_empty(coll, f"puff.attach.{slot}", at)
+    for slot, at in C.RIPIKA_ATTACH.items():
+        emit_empty(coll, f"ripika.attach.{slot}", at)
 
 
 def main() -> None:
@@ -861,6 +1114,7 @@ def main() -> None:
     tube_tail(coll, "kitten-tail", C.KITTEN_TAIL_PATH, C.KITTEN_TAIL_RADIUS)
     tube_tail(coll, "mouse-tail", C.MOUSE_TAIL_PATH, C.MOUSE_TAIL_RADIUS)
     build_puff(coll)
+    build_ripika(coll)
     build_attach_points(coll)
 
     names = {obj.name for obj in bpy.data.objects if obj.type == "MESH"}
