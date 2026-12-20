@@ -224,9 +224,13 @@ export class Shopping implements GameSystem {
    * enjoyed on the spot rather than kept, so it gets its own sound instead of
    * the purchase chime, and the model is in her hand for a couple of seconds.
    *
-   * The egg is bought first and *then* opened, so both the egg and what was
-   * inside it are on her shelf — a six-year-old who buys three eggs should be
-   * able to see that they bought three eggs.
+   * An egg is paid for and opened on the spot (`opensWhenBought`): only what
+   * was inside it goes on her shelf — Jim, 20 Dec 2026, *"the egg doesn't
+   * need to be counted in the cute o dex or have a space on the shelf. Just
+   * the thing inside the egg."* The prize is hers the moment the egg is paid
+   * for, not when the wobble ends: the hatch in the panel is the show, and a
+   * panel closed mid-wobble (which cancels its timers) must not take away the
+   * thing she paid for, now there is no egg left on the shelf to show for it.
    */
   private buy(itemId: string): void {
     const item = shopItem(itemId);
@@ -245,16 +249,15 @@ export class Shopping implements GameSystem {
       return;
     }
     playPurchaseChime();
+    if (bought.outcome !== 'opened') return;
 
     // Any egg hatches — the mall's surprise egg, the Reptile House's snake
-    // egg — into one of its own shop's prizes.
-    if (item.kind !== 'egg') return;
-
+    // egg — into one of its own shop's prizes. Bought before the hatch is put
+    // up, in the same breath: the Cute-o-dex's reveal of it waits while the
+    // panel is revealing (`busy`), so it is still a surprise until the crack.
     const prize = eggPrize(gameStore.get().inventory.length, item.shopId);
-    this.panel.showSurprise(item, prize, () => {
-      gameStore.buy(specFor(prize));
-      playSurpriseChime();
-    });
+    gameStore.buy(specFor(prize));
+    this.panel.showSurprise(item, prize, () => playSurpriseChime());
   }
 
   /**
