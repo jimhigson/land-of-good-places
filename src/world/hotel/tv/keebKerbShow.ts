@@ -601,7 +601,7 @@ export function createKeebKerbShow(): TvShow {
 
   // Episode 2: Cake.
   /** The cake as baked: very small. */
-  const SMALL_CAKE = 0.24;
+  const SMALL_CAKE = 0.18;
   let cakeScale = SMALL_CAKE;
   let cakeTip = 0;
   let creamOn = false;
@@ -626,10 +626,10 @@ export function createKeebKerbShow(): TvShow {
     say('A very small cake.', () => {
       cakeScale = SMALL_CAKE;
       heroAt(besideCake(), 0, 'neutral');
-      // Low and close on the cake: it is very small.
-      s.eye.set(cakeX + 0.5, 0.45, 1.5);
-      s.at.set(cakeX, 0.14, 0);
-      s.fov = 34;
+      // Down at the cake from his height, his feet beside it: it is very small.
+      s.eye.set(cakeX + 0.7, 1.05, 1.9);
+      s.at.set(cakeX - 0.35, 0.3, 0);
+      s.fov = 40;
     }),
     say('He added a bit more sugar.', (_s, u) => {
       const k = Math.max(0, (u - 0.45) / 0.25);
