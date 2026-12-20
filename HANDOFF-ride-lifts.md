@@ -91,9 +91,12 @@ take the lift; anyone may.
   1206/1257 (passes). Leaves instanced (`e0b55171f`): 15 -> 9 draws a lift, expect park ~425.
   Local bundle: tsc 0, fresh seed 0 r0 attempt 0 (the intruder fix holds), probe 0.
   Mine, NOT yet understood:
-  - swept bus: seed 5 (1912463866) child "NOT BUILT", reason only "Node.js v26.15.0" (passed on
-    9acfa0aaa). Hydrated parks replay `built.cruiserStation`, so the new refusal cannot run there.
-    Reproduction queued: scratchpad/ride-lifts/swept5.sh -> rl-swept5.err.
+  - swept bus + shard 6 check:prebuilt-park: ROOT CAUSE FOUND. Both solve seed 5 at its recorded
+    restart 20 (no park file for the swept-bus child; the prebuilt probe re-solves), and the new
+    cruiser lift refusal leaves no legal station pose there: `NoRoomForCruiserStation` from
+    planCruiserStation (station.ts:125). A fresh solve treats it as a plain Error and restarts, so
+    the generator backtracks; seed 5 just needs its re-solve. Seed 0 re-solved and accepted (r7).
+  - map-indoors great hall 0.497 m: fixed on main by #981 (a frozen crowd child at the door).
   - shard 7 layout-rung: MACHINERY_SEED 14 no longer reaches decision zero (40 refusals, 22 rung-1,
     18 rung-2, 11 restarts). A fresh-solve test: the bigger Rail Race plot changed the search. The
     file's own remedy is to swap the seed, measured on the combined layout (park-bigger's).
