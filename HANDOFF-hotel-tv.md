@@ -71,5 +71,13 @@ Jim, 20 Dec 2026: sit on a sofa in the suite and watch a large TV; three shows
     partition), shard 6 check:nav-frame, shard 17 map-indoors Reptile House,
     shard 19 walk/dash times, coplanar castle.mall stickerPet NEW + suite
     artwork|sconce LOOSE. A main-reds agent is on them (scratchpad/main-reds).
+- Pushes after 7355bac got NO CI at all: the PR conflicted with main in
+  Game.ts (#994's claimTap beside my TV stand-up tap). Rebased onto main
+  608b960 (kept both: TV stand-up first, then claimTap); CI run 50665647798.
+  A PR whose pushes show no runs: check `gh pr view --json mergeable` first.
+- check:exits ran ~7 min slower than other branches between the castle lift
+  and the Rail Race (section 4's hotel/reptile/library/arcade spaces): pet-
+  wardrobe 1m10s, mine 8m02s. Being measured with an UNCOMMITTED TMP-TIMING
+  hack in scripts/check-exits.mts — never commit it (git checkout the file).
 - [ ] locked batch (flat-primitives, coplanar, exits): scratchpad
   hotel-tv-agent/locked-batch.log; check:hotel: hotel-tv-agent/check-hotel.log
