@@ -67,7 +67,7 @@ import { shopItem } from './world/building/shops/catalogue';
 import type { CatchRun } from './world/building/WildPets';
 import { makeSessionUnsavable, type SavedPlace } from './state/save';
 import { libraryDenContains } from './world/library/layout';
-import { SPACE_ARCADE, SPACE_GARDEN, SPACE_LIBRARY, spaceAt } from './world/spaces';
+import { SPACE_GARDEN, spaceAt } from './world/spaces';
 import { KEEB_KERB_ACCENT, KEEB_KERB_ID, loadKeebKerb } from './minigames/keebKerb/api';
 import { awardKeebKerbKeychain, KEEB_KERB_PRIZE_COPY, keebKerbProgress, reachKeebKerbLevel } from './world/arcade/keebKerbKeychain';
 import { playSurpriseChime } from './ui/chime';
@@ -485,8 +485,12 @@ export class Game {
     this.world.dayNight.installShadowCache(this.engine.renderer);
 
     // Spawn at the park edge by the gate, looking into the park — or wherever a
-    // continued game left off (see `resolveSpawn`).
-    const spawn = resolveSpawn(options.startPlace);
+    // continued game left off (see `resolveSpawn`), or, for a room this build
+    // no longer has, at the front door of the building it was in.
+    const resolved = resolveSpawn(options.startPlace);
+    const lostDoor = resolved === null && options.startPlace ? this.world.doorOfLostSpace(options.startPlace.space) : null;
+    const spawn = resolved ?? (lostDoor ? new Vector3(lostDoor.x, lostDoor.y, lostDoor.z) : DEFAULT_SPAWN);
+    const spawnFacing = resolved ? options.startPlace?.facing : lostDoor?.facing;
     this.perfStartPlace = options.startPlace?.space ?? null;
     this.player = new Player(this.world.physics, this.camera, spawn);
     this.engine.scene.add(this.player.group);
@@ -502,6 +506,8 @@ export class Game {
     this.world.library.adoptRestoredPlayer();
     // …and the arcade's room (#791).
     this.world.arcade.adoptRestoredPlayer();
+    // …and the castle's decks.
+    this.world.building.adoptRestoredPlayer();
     this.bookGlance = new BookGlance(this.world.library);
     this.storyCamera = new StoryCamera(this.world.library, this.world.physics, this.camera, this.player);
     // `Player`'s constructor samples the terrain for its own height, which is
@@ -525,7 +531,7 @@ export class Game {
     if (arrivalOwnsTheSpawn(this.world.entrance.arrival !== null, options.startPlace != null)) {
       // She is aboard. Where she is, is the bus's business.
     } else if (spawn !== DEFAULT_SPAWN && options.startPlace) {
-      this.player.teleportTo(spawn.x, spawn.y, spawn.z, options.startPlace.facing);
+      this.restorePlace(spawn, spawnFacing ?? options.startPlace.facing);
     } else {
       // A fresh spawn faces into the park rather than back out through the gate
       // she has just come in by. `Player` starts on the camera's own yaw, which
@@ -2028,6 +2034,45 @@ export class Game {
   // menu they drove. The lift is the only way between floors now (#377), and
   // it has a control panel of its own that the family designed — see
   // GAME_DESIGN.md's "Riding the lift".
+
+  /**
+   * **A continued game, put back where she was** — in the same space, on the
+   * nearest spot her body fits, never at the park's start because something
+   * moved (Jim, 20 Dec 2026: *"it needs to migrate cleanly so they are still
+   * in the spot where they were before, in the same building, same room"*).
+   *
+   * A new build can have moved what stood round her spot: a partition, a
+   * stall, a bed. So, in order, each through the put-down rule
+   * (`world/dismount.ts` — she fits, she is in no shell, she can walk away):
+   *
+   * 1. her saved spot, or the nearest that fits within the rule's usual reach
+   *    — what every save whose surroundings did not move gets, unchanged;
+   * 2. the same, out to {@link RESTORE_SEARCH_REACH} — something big now
+   *    stands on it;
+   * 3. the space's own stand points (`World.openAreaAt`: a room's entry, a
+   *    deck's lift, the gate and the doormats), nearest her spot first — still
+   *    the same space;
+   * 4. failing all of those, her saved spot as the rule's best guess, loudly.
+   */
+  private restorePlace(at: Vector3, facing: number): void {
+    const player = this.player;
+    player.teleportTo(at.x, at.y, at.z, facing);
+    if (player.lastPutDown?.found !== false) return;
+    player.teleportTo(at.x, at.y, at.z, facing, RESTORE_SEARCH_REACH);
+    if (player.lastPutDown?.found !== false) return;
+    const points = [...this.world.openAreaAt(at.x, at.z)].sort(
+      (a, b) => Math.hypot(a.x - at.x, a.z - at.z) - Math.hypot(b.x - at.x, b.z - at.z),
+    );
+    for (const point of points) {
+      player.teleport(point.x, point.z, facing);
+      if (player.lastPutDown?.found) return;
+    }
+    console.warn(
+      `Land of Good Places: nowhere in ${spaceAt(at.x, at.z)} fits her near her saved spot ` +
+        `(${at.x.toFixed(2)}, ${at.y.toFixed(2)}, ${at.z.toFixed(2)}) — put there regardless.`,
+    );
+    player.teleportTo(at.x, at.y, at.z, facing);
+  }
 
   /**
    * **"Next day"** — the ☰ menu's way out of anywhere (Jim, 17 Oct 2026: *"a
@@ -3692,49 +3737,39 @@ export class Game {
  */
 /**
  * Where a continued game puts her, from the save file's space id plus local
- * offset (`world/spaces.ts`).
+ * offset (`world/spaces.ts`) — **any space this build knows**: the garden, a
+ * hotel room, a castle deck, the Reptile House, the library, the arcade.
+ * Being *in* a room is a position plus its building's adoption
+ * (`adoptRestoredPlayer`), which runs once she is stood here; the put-down
+ * rule then decides the exact spot ({@link Game.restorePlace}).
  *
- * Two things send her back to the default spawn instead, and both are
- * deliberate rather than defensive:
+ * `null` for a space this build has never heard of — a save older than the
+ * castle's floor split names `castle`, which no longer exists. The caller
+ * then sends her to that building's front door (`World.doorOfLostSpace`),
+ * and only past that to the gate. Everything *else* in the save loads either
+ * way — her character, her hat, her whole Cute-o-dex.
  *
- * 1. **The space no longer exists.** ARCHITECTURE-DECISIONS Decision 3 turns
- *    `castle` into five per-floor spaces; a save written before that names a
- *    place tomorrow's build has never heard of. `localToWorld` says so by
- *    returning `null`, and everything *else* in the save still loads — her
- *    character, her hat, her whole Cute-o-dex. Losing the exact spot she was
- *    standing in is a shrug; losing the park is not.
- * 2. **She was indoors.** Being inside the building is not just a coordinate:
- *    `Building` has to have swapped its interior on, moved the play bounds and
- *    snapped the camera, and none of that has happened at construction time.
- *    Rather than reproduce the door-transition sequence at boot — untestable
- *    without the browser, and about to be rewritten wholesale by Decision 3's
- *    portal system — a continued game starts back out on the plaza, which is
- *    somewhere a six-year-old always recognises. The indoor position is still
- *    *written* to the save, so restoring into a space is a small addition the
- *    day `SpaceManager` exists.
+ * The castle used to be left out of this on purpose — being inside it was "not
+ * just a coordinate", and a continued game started on the plaza instead. Since
+ * the floors became disjoint spaces it is exactly a coordinate plus an
+ * adoption, the hotel's shape, and leaving it out meant every reload or update
+ * on a deck took her back to the gate (Jim, 20 Dec 2026).
  */
-function resolveSpawn(place: SavedPlace | undefined): Vector3 {
+function resolveSpawn(place: SavedPlace | undefined): Vector3 | null {
   if (!place) return DEFAULT_SPAWN;
-  // Hotel rooms restore IN PLACE — they are true disjoint spaces with their
-  // own origins, so "being there" is a position plus one adoption call
-  // (`Hotel.adoptRestoredPlayer`), unlike the castle's stacked decks, whose
-  // restore stays deliberately deferred to Decision 3 (see below).
-  // …and so does the Reptile House (`ReptileHouse.adoptRestoredPlayer`), hall
-  // and forecourt alike — `spaces.ts` names both with the `reptileHouse` stem.
-  // …and the Library's reading room (`Library.adoptRestoredPlayer`), #716.
-  if (
-    place.space !== SPACE_GARDEN &&
-    !place.space.startsWith('hotel.') &&
-    !place.space.startsWith('reptileHouse') &&
-    place.space !== SPACE_LIBRARY &&
-    place.space !== SPACE_ARCADE
-  ) {
-    return DEFAULT_SPAWN;
-  }
   const world = localToWorld(place.space, place.x, place.y, place.z);
-  if (!world) return DEFAULT_SPAWN;
+  if (!world) return null;
   return new Vector3(world.x, world.y, world.z);
 }
+
+/**
+ * How far a restored save's put-down may look for a spot she fits, metres,
+ * when the usual reach (`world/dismount.ts`'s `SEARCH_REACH`) finds none: the
+ * new build has put something big on the spot she saved at. Wide enough to
+ * get out from under any single building the park places; a restored save is
+ * one put-down per boot, so the wider search costs nothing anyone sees.
+ */
+const RESTORE_SEARCH_REACH = 16;
 
 interface MutableFrameContext {
   dt: number;

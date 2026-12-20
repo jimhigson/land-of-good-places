@@ -77,6 +77,39 @@ jobs:
         env:
           UPDATE_ADOPTION_BROWSERS: chromium
 
+  # Jim, 20 Dec 2026: an update must bring her back where she was — same
+  # space, same room, same deck. Its own job so it adds no time to the one
+  # above. Two production builds again, but the second carries what a real
+  # deploy carries: a change inside the park's source closure and a moved
+  # interior. See scripts/check-update-keeps-place.mts.
+  update-keeps-place:
+    name: An update keeps her place
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up pnpm
+        uses: ./.github/actions/setup-pnpm
+        timeout-minutes: 4
+
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+
+      - name: Install dependencies
+        uses: ./.github/actions/pnpm-install
+
+      - name: Install Chromium
+        uses: ./.github/actions/install-chromium
+        timeout-minutes: 7
+
+      - name: Update keeps her place
+        run: pnpm run check:update-keeps-place
+
   update-adoption-webkit:
     name: A reload gets the new build in WebKit
     runs-on: macos-latest
