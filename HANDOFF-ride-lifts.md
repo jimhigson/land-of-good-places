@@ -107,3 +107,16 @@ take the lift; anyone may.
     "railRaceStation drew no legal candidate").
 - [x] screenshots seed 5, wheelchair: skyride5-1..4, railrace5-1..4 in scratchpad/ride-lifts; both ride end to end
 - [ ] delete scripts/_probe-*.mts (untracked scratch), PR
+
+## State at b7ec444a5 (20 Dec, 07:50)
+- Rebased on main d6634c845 (#981). Pushed.
+- Draws: 7 a lift (roof ball baked in, `Physics.solidPart` keeps it its own solid; leaves
+  instanced, no shadow). Park 437/437 (main 426): passes with no margin. Further cuts if wanted:
+  the car's shadow, the leaves' ink.
+- Shard 3 is check:exits alone (its 14 steps moved to 14): 3 17m56s, 14 10m03s, exits OK.
+- Green that was red: collider-fit, render-budget, map-indoors (#981), shard 3.
+- Seed 0 re-solved and accepted (r7, 146 measures); parks/ not committed.
+- Remaining reds, all needing the combined re-solve (feat/park-bigger): Parks N, procgen
+  stale clauses, every-seed-builds (1, 2, 9), coplanar seed 3, swept-bus + prebuilt-park (seed 5
+  r20 has no legal cruiser station under the lift refusal). Plus layout-rung's MACHINERY_SEED 14
+  (fresh solve, needs re-picking on the combined layout). No preview (gated on Parks).
