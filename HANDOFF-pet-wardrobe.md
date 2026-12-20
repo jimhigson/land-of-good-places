@@ -50,4 +50,12 @@ save regardless (`InventoryItem.outfit`); old saves load with none.
       build, headless shots (kitten then RiPika chose, came back dressed)
 - [x] solidity probe with control (scratch, not committed: behind the flag
       no check sees the cabinet)
-- [ ] PR
+- [x] PR #992. Preview pr-992-17a4d1e loaded headless: the kitten came back
+      in a hat and coat, no page errors.
+- CI on 17a4d1e: mine were flat-primitives (fixed with flat-ok reasons) and
+  check:exits (it now drives /hotel-pet-wardrobe), both in 899fa397c.
+  Coplanar (the sticker-pen kitten seam) is main's, fixed by #989. Shards
+  2/6/16/17/19 and the #605 partition crossing are red on #985/#989 too.
+  The kitten's "0.63 m in a frame on its way to bed" (check:hotel): the
+  pet-bed slots are byte-identical to main's; a control run on main is
+  pending.
