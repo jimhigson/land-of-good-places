@@ -1,4 +1,5 @@
 import type { HighlightTarget } from './highlight';
+import type { IconThing } from '../ui/thingIcon';
 
 /**
  * The tap-target registry, and the SELECTION RULE's vocabulary.
@@ -140,6 +141,13 @@ export interface ZoneAction {
   readonly label: string;
   /** An emoji for the chip. Optional; a chip without one is just the word. */
   readonly glyph?: string;
+  /**
+   * The thing the chip is about, when it is a thing with a model — drawn as a
+   * picture of that model in place of {@link glyph}, which stays as the
+   * fallback (`ui/thingIcon.ts`). The ice cream counter's chip shows our ice
+   * cream, a flower's chip that flower.
+   */
+  readonly thing?: IconThing;
   run(): void;
 }
 
@@ -186,12 +194,13 @@ export function reachDistance(zone: InteractZone, x: number, z: number): number 
  * `world/InteractRouter.ts`, and `InputSystem.takeInteractPress`, which is now
  * the only reader of the key at all.
  */
-export function pressAction(label: string, run: () => void, glyph?: string): readonly ZoneAction[] {
+export function pressAction(label: string, run: () => void, glyph?: string, thing?: IconThing | null): readonly ZoneAction[] {
   return [
     {
       id: PRIMARY_ACTION,
       label,
       ...(glyph === undefined ? {} : { glyph }),
+      ...(thing ? { thing } : {}),
       run,
     },
   ];
@@ -218,9 +227,11 @@ export function pressZone(
   run: () => void,
   glyph?: string,
   label?: string,
+  /** The thing the chip is about — see {@link ZoneAction.thing}. Asked each time the chip is built. */
+  thing?: () => IconThing | null,
 ): InteractZone {
   const full = zone as InteractZone;
-  return { ...full, actions: () => pressAction(label ?? `${zoneVerb(full)}!`, run, glyph) };
+  return { ...full, actions: () => pressAction(label ?? `${zoneVerb(full)}!`, run, glyph, thing?.()) };
 }
 
 /**

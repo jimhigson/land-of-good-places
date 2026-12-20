@@ -1,5 +1,6 @@
 import { PLAYER_DEFAULT_NAME } from '../core/constants';
 import type { SaveFile } from '../state/save';
+import { catalogueThing, thingIconHtml } from './thingIcon';
 
 /**
  * "Do you want to keep playing, or start again?"
@@ -110,7 +111,8 @@ export class ContinueOrRestart {
     const facts: { glyph: string; text: string }[] = [];
 
     const hat = game.inventory?.find((item) => item.uid === game.wornHatUid);
-    if (hat) facts.push({ glyph: hat.icon, text: escapeHtml(hat.displayName) });
+    // Her hat as itself, drawn from its own model (`thingIcon.ts`).
+    if (hat) facts.push({ glyph: thingIconHtml(catalogueThing(hat.id), hat.icon), text: escapeHtml(hat.displayName) });
 
     const cuties = countCuties(this.save);
     if (cuties > 0) {

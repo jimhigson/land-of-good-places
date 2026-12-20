@@ -1,0 +1,434 @@
+import { Color, Group, WebGLRenderer, type Object3D } from 'three';
+import type { AssetHandle } from '../art/style/asset';
+import { ART } from '../art/style/artPalette';
+import { disposeTree, toonMaterial } from '../art/style/materials';
+import { buildBackpacks } from '../art/models/backpacks';
+import { balloonKindFromItemId, createBalloon } from '../art/models/balloons';
+import { createGlasses } from '../art/models/glasses';
+import { createKid, type KidHandle } from '../art/models/kid';
+import { createShoe } from '../art/models/shoes';
+import type { BackpackKind, GlassesKind, HairStyle, ShoeKind } from '../state';
+import { FACE_PAINT_DESIGNS, type FacePaintDesign } from '../art/style/faces';
+import { modelReady, shopItem, type ShopItem } from '../world/building/shops/catalogue';
+import { shelfModel, type ShelfThing } from './dexShelfModels';
+import { renderModelIcon, THREE_QUARTER_VIEW, FRONT_VIEW, type ModelIconView } from './modelIcon';
+
+/**
+ * **Every icon of a thing in the game is a picture of that thing's own model**
+ * (Jim, 19 December 2026: *"many, many of the icons in the game do not look
+ * like what they represent — from face paint, to ice cream, all over — I think
+ * the best is to use our actual 3d models for all of these, the emoji-style has
+ * only taken us so far."*).
+ *
+ * The one place a DOM icon of a game thing comes from. It asks the model's own
+ * builder for a fresh model — the catalogue's `ShopItem.model`, the
+ * Cute-o-dex's `shelfModel`, the kid wearing a face-paint design — and has
+ * `modelIcon.ts` (the shared renderer the park map draws its buildings with)
+ * take one picture of it. So the ice cream in the shop's list is the ice cream
+ * in her hand: there is no second description of it to drift.
+ *
+ * **Cheap by construction.** Each picture is rendered once per page, the
+ * first time anything asks for it, and kept as a small PNG `data:` URL — never
+ * per frame, and the model is thrown away the moment it has been drawn. The
+ * renderer is the game's own once the park has one ({@link useRendererForIcons});
+ * before that (the character creator runs before the park exists) a small
+ * offscreen one is made and dropped again when the game's arrives, so the page
+ * never holds an extra WebGL context for longer than it must.
+ *
+ * Anything with no model — a secret is a deed, not a thing — or anywhere WebGL
+ * is not available keeps its emoji: every caller hands over the glyph it used
+ * to show as the fallback.
+ */
+
+/** Something an icon can be a picture of. */
+export type IconThing =
+  | Exclude<ShelfThing, { readonly kind: 'secret' }>
+  | { readonly kind: 'facePaint'; readonly design: FacePaintDesign }
+  /** A hair style, on a kid's head — the character creator's style buttons. */
+  | { readonly kind: 'hair'; readonly style: HairStyle }
+  | { readonly kind: 'glasses'; readonly glasses: GlassesKind }
+  | { readonly kind: 'shoe'; readonly shoe: ShoeKind }
+  | { readonly kind: 'backpack'; readonly backpack: BackpackKind };
+
+/** How big the picture is drawn. `small` for a row, a chip or a parade; `big` for a reveal. */
+export type IconSize = 'small' | 'big';
+
+/**
+ * Pixels along the picture's longer side. A row icon is about 42 CSS px, so
+ * 128 covers a 3× phone screen; a reveal is about 105, so 320 does.
+ */
+const PIXELS: Record<IconSize, number> = { small: 128, big: 320 };
+
+/**
+ * Toy-box views. Things on sale stand three-quarter on and seen a little from
+ * above, the way they sit on a shelf — which is also what shows an ice
+ * cream's scoops rather than its cone. A face is square on.
+ */
+const ITEM_VIEW: ModelIconView = THREE_QUARTER_VIEW;
+const FLAT_THING_VIEW: ModelIconView = { yaw: 0.35, pitch: 0.12 };
+const FACE_VIEW: ModelIconView = FRONT_VIEW;
+/** A hair style is seen a little from one side, so a ponytail or bunches show. */
+const HAIR_VIEW: ModelIconView = { yaw: 0.6, pitch: 0.15 };
+/** A bag is worn on her back, so it is seen from behind, three-quarter on. */
+const BACKPACK_VIEW: ModelIconView = { yaw: Math.PI - 0.6, pitch: 0.2 };
+
+/** The finished pictures, by {@link cacheKey}: a `data:` URL, or `null` when there is nothing to draw. */
+const pictures = new Map<string, string | null>();
+
+let gameRenderer: WebGLRenderer | null = null;
+let ownRenderer: WebGLRenderer | null = null;
+/** True once making a renderer of our own has failed — no WebGL here, so emoji from now on. */
+let noWebGl = false;
+
+/**
+ * Hands the game's own renderer over for icons, once the park has one — so
+ * icons stop needing a WebGL context of their own. Any offscreen one made
+ * before then (for the character creator) is dropped.
+ */
+export function useRendererForIcons(renderer: WebGLRenderer): void {
+  gameRenderer = renderer;
+  if (ownRenderer) {
+    ownRenderer.dispose();
+    ownRenderer.forceContextLoss();
+    ownRenderer = null;
+  }
+}
+
+function iconRenderer(): WebGLRenderer | null {
+  if (gameRenderer) return gameRenderer;
+  if (ownRenderer) return ownRenderer;
+  // No WebGL 2 at all (the headless checks' DOM): emoji, and not a word
+  // about it — three.js logs an error for every context it fails to make.
+  if (noWebGl || typeof document === 'undefined' || typeof WebGL2RenderingContext === 'undefined') return null;
+  try {
+    ownRenderer = new WebGLRenderer({ canvas: document.createElement('canvas'), alpha: true, antialias: false });
+  } catch {
+    noWebGl = true;
+    return null;
+  }
+  return ownRenderer;
+}
+
+/** The icon for a catalogue id, or `null` when the id is not in the catalogue. */
+export function catalogueThing(id: string): IconThing | null {
+  const item = shopItem(id);
+  return item ? { kind: 'item', item } : null;
+}
+
+/**
+ * **The icon element for `thing`**: a picture of its model, or `fallback` (the
+ * emoji it used to be) when it has no model or none can be drawn here.
+ *
+ * Sized by the surrounding `font-size`, exactly as the emoji it replaces was,
+ * so it drops into every existing row, chip and pill without a layout change.
+ * A model still loading (Keeb-Kerb's glb, `ShopItem.body`) shows nothing for a
+ * moment and fills in when it lands.
+ */
+export function thingIcon(thing: IconThing | null, fallback: string, size: IconSize = 'small'): HTMLElement {
+  const element = document.createElement('span');
+  element.className = 'thing-icon';
+  element.setAttribute('aria-hidden', 'true');
+  fill(element, thing, fallback, size);
+  return element;
+}
+
+/**
+ * As {@link thingIcon}, as an HTML string, for a caller that builds its markup
+ * as text. `cachedOnly`: a picture not already made is the emoji this time,
+ * rather than made now — for a chip in a frame she is walking in (see
+ * {@link warmIcons}).
+ */
+export function thingIconHtml(
+  thing: IconThing | null,
+  fallback: string,
+  size: IconSize = 'small',
+  cachedOnly = false,
+): string {
+  const url = thing ? (cachedOnly ? (pictures.get(cacheKey(thing, size)) ?? null) : picture(thing, size)) : null;
+  if (url === 'wait') {
+    // Text cannot fill itself in later: the emoji this time, and the body is
+    // fetched so the next time this is drawn it is the picture.
+    if (thing?.kind === 'item') thing.item.body?.load().catch(() => undefined);
+  } else if (url !== null) {
+    return `<span class="thing-icon" aria-hidden="true"><img alt="" src="${url}"></span>`;
+  }
+  return `<span class="thing-icon thing-icon--emoji" aria-hidden="true">${escapeHtml(fallback)}</span>`;
+}
+
+function fill(element: HTMLElement, thing: IconThing | null, fallback: string, size: IconSize): void {
+  const url = thing ? picture(thing, size) : null;
+  if (url === 'wait' && thing?.kind === 'item') {
+    element.classList.add('thing-icon--waiting');
+    thing.item.body
+      ?.load()
+      .then(() => {
+        element.classList.remove('thing-icon--waiting');
+        fill(element, thing, fallback, size);
+      })
+      .catch(() => {
+        element.classList.remove('thing-icon--waiting');
+        fill(element, null, fallback, size);
+      });
+    return;
+  }
+  element.replaceChildren();
+  if (url !== null && url !== 'wait') {
+    element.classList.remove('thing-icon--emoji');
+    const image = document.createElement('img');
+    image.alt = '';
+    image.src = url;
+    element.append(image);
+    return;
+  }
+  element.classList.add('thing-icon--emoji');
+  element.textContent = fallback;
+}
+
+/**
+ * The picture's `data:` URL — rendering it now if it has never been asked
+ * for — `null` for nothing to draw, or `'wait'` while the model's body loads.
+ */
+function picture(thing: IconThing, size: IconSize): string | null | 'wait' {
+  const key = cacheKey(thing, size);
+  const known = pictures.get(key);
+  if (known !== undefined) return known;
+  if (thing.kind === 'item' && !modelReady(thing.item)) return 'wait';
+
+  const renderer = iconRenderer();
+  if (!renderer) return null;
+
+  if (thing.kind === 'facePaint') {
+    // One kid for every design: the face is repainted between pictures
+    // rather than a whole kid built six times.
+    renderFacePaintPictures(renderer, size);
+    return pictures.get(key) ?? null;
+  }
+
+  let url: string | null = null;
+  let model: Model | null = null;
+  try {
+    model = modelFor(thing);
+    if (model) url = renderModelIcon(renderer, model.drawn, { size: PIXELS[size], view: viewFor(thing) })?.dataUrl() ?? null;
+  } catch (error) {
+    console.warn('thingIcon: could not draw', key, error);
+  } finally {
+    if (model) dispose(model.handle);
+  }
+  pictures.set(key, url);
+  return url;
+}
+
+/**
+ * **Pictures made behind a cover, so none is made while she walks.** A picture
+ * is drawn into a render target under its own lights, so not one of the
+ * park's shader programs serves it: the first ice cream drawn on a chip, made
+ * as she walked up to the counter, linked new programs mid-walk — the stutter
+ * `check:no-midwalk-links` exists to catch. So the chips only ever show a
+ * picture already made (`ActionChips`), and every thing a chip in the park can
+ * show is queued here when the park is built ({@link queueIconWarm}) and made a
+ * share at a time behind the bus, or behind the first cover over the park
+ * (`Game.parkWarmup`'s hold), alongside the park's own warm-up.
+ */
+const warmQueue: IconThing[] = [];
+const warmQueued = new Set<string>();
+
+/** Queues pictures to be made behind a cover — see {@link warmQueue}. */
+export function queueIconWarm(things: Iterable<IconThing>): void {
+  for (const thing of things) {
+    const key = cacheKey(thing, 'small');
+    if (pictures.has(key) || warmQueued.has(key)) continue;
+    warmQueued.add(key);
+    warmQueue.push(thing);
+  }
+}
+
+/** True once `thing`'s picture is made (or known to be nothing) — a chip asks, so it redraws when one arrives. */
+export function hasPicture(thing: IconThing, size: IconSize = 'small'): boolean {
+  return pictures.has(cacheKey(thing, size));
+}
+
+/** Pictures still queued to be made behind a cover. */
+export function iconWarmPending(): number {
+  return warmQueue.length;
+}
+
+/**
+ * Makes queued pictures, whole ones, until `budgetMs` is spent; true while any
+ * are left. A model whose body is still loading is dropped from the queue — its
+ * chip keeps its emoji — rather than waited on.
+ */
+export function warmIcons(budgetMs: number): boolean {
+  const started = performance.now();
+  while (warmQueue.length > 0 && performance.now() - started < budgetMs) {
+    const thing = warmQueue.shift();
+    if (thing) picture(thing, 'small');
+  }
+  return warmQueue.length > 0;
+}
+
+function cacheKey(thing: IconThing, size: IconSize): string {
+  return `${thingKey(thing)}@${size}`;
+}
+
+/** A stable name for `thing` — two things with the same key draw the same picture. */
+export function thingKey(thing: IconThing): string {
+  switch (thing.kind) {
+    case 'item':
+      return `item:${thing.item.id}`;
+    case 'flower':
+      return `flower:${thing.colour}`;
+    case 'book':
+      return `book:${thing.book.id}`;
+    case 'card':
+      return `card:${thing.id}`;
+    case 'facePaint':
+      return `facePaint:${thing.design}`;
+    case 'hair':
+      return `hair:${thing.style}`;
+    case 'glasses':
+      return `glasses:${thing.glasses}`;
+    case 'shoe':
+      return `shoe:${thing.shoe}`;
+    case 'backpack':
+      return `backpack:${thing.backpack}`;
+  }
+}
+
+function viewFor(thing: IconThing): ModelIconView {
+  switch (thing.kind) {
+    case 'item':
+      return ITEM_VIEW;
+    case 'flower':
+    case 'book':
+    case 'card':
+      return FLAT_THING_VIEW;
+    case 'facePaint':
+      return FACE_VIEW;
+    case 'glasses':
+      return FLAT_THING_VIEW;
+    case 'hair':
+      return HAIR_VIEW;
+    case 'shoe':
+      return ITEM_VIEW;
+    case 'backpack':
+      return BACKPACK_VIEW;
+  }
+}
+
+/** A model built to be drawn once: the part to draw, and the whole to throw away after. */
+interface Model {
+  readonly handle: AssetHandle;
+  readonly drawn: Object3D;
+}
+
+/** A fresh model of `thing`, to draw once and throw away. */
+function modelFor(thing: Exclude<IconThing, { readonly kind: 'facePaint' }>): Model | null {
+  const whole = (handle: AssetHandle): Model => ({ handle, drawn: handle.root });
+  switch (thing.kind) {
+    case 'item':
+      return whole(itemModel(thing.item));
+    case 'glasses':
+      return whole(createGlasses(thing.glasses));
+    case 'shoe':
+      return whole(createShoe(thing.shoe));
+    case 'backpack':
+      return whole(backpackModel(thing.backpack));
+    case 'hair': {
+      // The style on a kid's head, and nothing below it: the very hair she
+      // will wear, grown by the very builder that grows it on her.
+      const kid = createKid({ hairStyle: thing.style });
+      kid.resetHair();
+      return { handle: kid, drawn: headAndHair(kid) };
+    }
+    default: {
+      const handle = shelfModel(thing);
+      return handle === 'wait' || handle === null ? null : whole(handle);
+    }
+  }
+}
+
+/**
+ * The kid's head with all her hair — the head alone leaves a ponytail or
+ * bunches behind, because the simulated tail hangs off her root, not her head
+ * (`art/models/hair.ts`). Gathered under one group of their own, each keeping
+ * where it is, so the picture is of exactly those.
+ */
+function headAndHair(kid: KidHandle): Object3D {
+  kid.root.updateMatrixWorld(true);
+  const gathered = new Group();
+  gathered.name = 'icon.headAndHair';
+  kid.root.add(gathered);
+  gathered.attach(kid.head);
+  for (const child of [...kid.root.children]) {
+    if (child !== kid.body && child !== gathered) gathered.attach(child);
+  }
+  return gathered;
+}
+
+/**
+ * A bag on its own: the very `buildBackpacks` a kid wears it from, hung on
+ * an empty body instead of hers, in the creator's default bag colour — which
+ * the RiPika and Trilla heads ignore for their own, as they do on her.
+ */
+function backpackModel(kind: BackpackKind): AssetHandle {
+  const body = new Group();
+  body.name = `icon.backpack.${kind}`;
+  buildBackpacks({
+    body,
+    bagMaterial: toonMaterial(ART.kidBackpack),
+    bagDarkMaterial: toonMaterial(new Color(ART.kidBackpack).multiplyScalar(0.82).getHex()),
+    kind,
+  });
+  return { root: body, height: 1 };
+}
+
+/**
+ * A catalogue item's model. A balloon is drawn **without its string**: the
+ * shelf string is a metre of thread under a balloon a third of that, so a
+ * picture of the whole thing is mostly string and the balloon is a dot.
+ */
+function itemModel(item: ShopItem): AssetHandle {
+  const balloon = item.kind === 'balloon' ? balloonKindFromItemId(item.id) : null;
+  if (balloon) return createBalloon(balloon, { includeString: false });
+  return item.model();
+}
+
+/**
+ * Every face-paint design, each on the kid's face — the very `setFacePaint`
+ * the stall paints the real player with, on a freshly built kid — and only the
+ * head drawn, square on.
+ */
+function renderFacePaintPictures(renderer: WebGLRenderer, size: IconSize): void {
+  // Her resting face, eyes open: the happy one shuts them, and the star-eye
+  // design is painted round an eye.
+  const kid = createKid({});
+  try {
+    for (const design of FACE_PAINT_DESIGNS) {
+      const key = cacheKey({ kind: 'facePaint', design }, size);
+      if (pictures.has(key)) continue;
+      kid.setFacePaint(design);
+      let url: string | null = null;
+      try {
+        url = renderModelIcon(renderer, kid.head, { size: PIXELS[size], view: FACE_VIEW })?.dataUrl() ?? null;
+      } catch (error) {
+        console.warn('thingIcon: could not draw', key, error);
+      }
+      pictures.set(key, url);
+    }
+  } finally {
+    dispose(kid);
+  }
+}
+
+function dispose(handle: AssetHandle): void {
+  if (handle.dispose) handle.dispose();
+  else disposeTree(handle.root as Object3D);
+}
+
+function escapeHtml(text: string): string {
+  return text.replace(
+    /[&<>"']/g,
+    (character) =>
+      ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character] ?? character,
+  );
+}

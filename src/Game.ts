@@ -49,7 +49,9 @@ import type { NavGrid } from './world/NavGrid';
 import { layHerLatticeNow, playerNavGrid } from './world/playerLattice';
 import { RouteScheduler } from './world/routeScheduler';
 import { CharacterCreation, CuteODex, Hud, LiftPanel, ScreenControls, TapBurst, WhatsNew } from './ui';
-import { ActionChips } from './ui/ActionChips';
+import type { PrizeParadeItem } from './ui/DexPrize';
+import { catalogueThing, iconWarmPending, queueIconWarm, warmIcons } from './ui/thingIcon';
+import { ActionChips, chipThings } from './ui/ActionChips';
 import { ParkMap, type ParkStand } from './ui/ParkMap';
 import { RaceHud } from './ui/RaceHud';
 import { Transitions } from './ui/Transitions';
@@ -373,7 +375,7 @@ export class Game {
    * game's `onComplete` on the first finish, celebrated once the curtain has
    * opened back onto the arcade ({@link tick}).
    */
-  private keebKerbPrizeWaiting: { readonly icon: string; readonly displayName: string } | null = null;
+  private keebKerbPrizeWaiting: PrizeParadeItem | null = null;
   /**
    * The Cute-o-dex had the screen when this frame's input arrived — read by
    * `Shopping`, which a collect's reveal can open the book over, so that the
@@ -932,6 +934,12 @@ export class Game {
       const occluder = buildingOccluder(part.root);
       if (occluder) this.foliageFade.addOccluder({ ...occluder, carries: part.carries });
     }
+    // And each railway station's badge, up on its canopy: seven metres up and
+    // turned to the camera, so she can walk behind it.
+    for (const station of this.world.train.stations) {
+      const occluder = buildingOccluder(station.sign);
+      if (occluder) this.foliageFade.addOccluder(occluder);
+    }
     this.engine.scene.add(this.foliageFade.group);
     this.addSystem(this.foliageFade);
 
@@ -948,18 +956,31 @@ export class Game {
       draw: true,
     });
     const parkWarmup = this.parkWarmup;
+    // The pictures the park's action chips can show (`ui/thingIcon.ts`): each
+    // is drawn under its own lights into a render target, so made mid-walk it
+    // would link programs the park's warm-up never did. Made here instead,
+    // behind the same covers, after the park's own warm-up.
+    queueIconWarm(chipThings(this.world.interactZones()));
+    let iconsMade = 0;
     this.revealHold.setWork({
       get pending() {
-        return !parkWarmup.ready;
+        return !parkWarmup.ready || iconWarmPending() > 0;
       },
       get progress() {
-        return parkWarmup.workDone;
+        return parkWarmup.workDone + iconsMade;
       },
       // Behind a cover the frame shows nothing new, so it may take a long
       // share — but only where the park is what is behind it, lit as the
       // park is lit (`parkWarmupCanRun`). Anywhere else this cover is not the
       // one for it, and a later one over the park will be.
-      step: () => parkWarmup.ready || !this.parkWarmupCanRun() || parkWarmup.advance(HELD_WARMUP_BUDGET_MS),
+      step: () => {
+        if (!(parkWarmup.ready || !this.parkWarmupCanRun() || parkWarmup.advance(HELD_WARMUP_BUDGET_MS))) return false;
+        // The pictures need no park lighting, so any cover will do for them.
+        const before = iconWarmPending();
+        const more = warmIcons(HELD_WARMUP_BUDGET_MS);
+        iconsMade += before - iconWarmPending();
+        return !more;
+      },
       // …and its last step, every pipeline built by drawing the whole park
       // once, into the frame the cover's real draw paints over.
       drawBehind: () => {
@@ -1386,6 +1407,8 @@ export class Game {
       // link — `KeychainShop.requestOpen`'s own doc comment names this as
       // its entry point, mirroring `hotelLobby` above.
       if (stallId === 'keychainStall') return this.world.keychainShop.requestOpen();
+      // …and the face-painting stall's picker, for `/face-paint`.
+      if (stallId === 'facePaintStall') return this.world.facePaintStall.requestOpen();
       // Not a ride either: a guest-floor bathroom, for its deep link (#281).
       // `hotelBathroom` keeps its original target (Floor 1, `BREAKFAST`) for
       // link stability; the other three reach the lobby's, garden's and
@@ -2337,7 +2360,10 @@ export class Game {
           onProgress: (reached) => reachKeebKerbLevel(reached),
           onComplete: () => {
             const award = awardKeebKerbKeychain();
-            if (award.first) this.keebKerbPrizeWaiting = { icon: award.item.icon, displayName: award.item.displayName };
+            if (award.first) {
+              const thing = catalogueThing(award.item.id);
+              this.keebKerbPrizeWaiting = { icon: award.item.icon, displayName: award.item.displayName, ...(thing ? { thing } : {}) };
+            }
           },
         }),
     });

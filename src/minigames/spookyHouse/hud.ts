@@ -1,3 +1,8 @@
+import { catalogueThing, thingIcon } from '../../ui/thingIcon';
+
+/** The sweet the shower drops — the catalogue's own collectible, as `SpookyHouse.collectCandy` files it. */
+const SPOOKY_CANDY_ID = 'candy.spookyHouse';
+
 /**
  * The Spooky House's tiny HUD: a candy counter, and one soft hint at the start.
  *
@@ -33,7 +38,11 @@ export function createSpookyHud(container: HTMLElement): SpookyHud {
 
   const candyPill = document.createElement('div');
   candyPill.className = 'mg-pill';
-  candyPill.innerHTML = '<span>🍬</span> <b>0</b>';
+  // The sweet she is catching, drawn from its own model (`ui/thingIcon.ts`);
+  // only the count is rewritten as it climbs, so the picture is made once.
+  const candyCount = document.createElement('b');
+  candyCount.textContent = '0';
+  candyPill.append(thingIcon(catalogueThing(SPOOKY_CANDY_ID), '🍬'), ' ', candyCount);
 
   const reflexPill = document.createElement('div');
   reflexPill.className = 'mg-pill';
@@ -53,7 +62,7 @@ export function createSpookyHud(container: HTMLElement): SpookyHud {
 
   return {
     setCandyCount(count: number): void {
-      candyPill.innerHTML = `<span>🍬</span> <b>${count}</b>`;
+      candyCount.textContent = String(count);
     },
 
     setReflexScore(hit: number, total: number): void {
