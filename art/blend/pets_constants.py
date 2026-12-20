@@ -211,16 +211,19 @@ PUFF_HEAD_PIVOT = (0.0, 0.225, 0.0)
 # The curl: a lock of hair from the crown, up and over forwards into a hook,
 # leaning off-centre — the one asymmetric feature (ART_DIRECTION §4). Head
 # space (origin at the ball's centre). A tapering tube, like the tails.
+# Its top stands where the old curl's did (0.267 m over the ball's centre, ink
+# and all), so she is as tall for her width as she was and the sizer gives her
+# the same ball: a taller curl would shrink everything under it.
 PUFF_CURL_PATH = [
-    (0.022, 0.160, -0.030),
-    (0.036, 0.215, -0.032),
-    (0.056, 0.262, -0.016),
-    (0.070, 0.284, 0.018),
-    (0.072, 0.270, 0.052),
-    (0.062, 0.240, 0.060),
-    (0.054, 0.228, 0.040),
+    (0.024, 0.150, -0.030),
+    (0.038, 0.192, -0.030),
+    (0.054, 0.226, -0.014),
+    (0.066, 0.238, 0.014),
+    (0.068, 0.226, 0.040),
+    (0.060, 0.204, 0.046),
+    (0.054, 0.196, 0.030),
 ]
-PUFF_CURL_RADIUS = (0.036, 0.013)
+PUFF_CURL_RADIUS = (0.034, 0.012)
 
 # Two little feet under the front of the ball (the pet only; the hat and the
 # backpack puff have none). Fused metaball lobes, as the critter's body, in

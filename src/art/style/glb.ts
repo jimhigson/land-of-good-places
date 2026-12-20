@@ -338,8 +338,10 @@ export function expandQuantizedPart(part: GlbPart): GlbPart {
   }
   const uv = part.geometry.getAttribute('uv');
   if (uv) geometry.setAttribute('uv', uv);
+  // A byte index (a part under 256 vertices, packed narrow to ship small) is
+  // widened: three's merge and weld helpers expect 16- or 32-bit indices.
   const index = part.geometry.getIndex();
-  if (index) geometry.setIndex(index);
+  if (index) geometry.setIndex(index.array instanceof Uint8Array ? new BufferAttribute(Uint16Array.from(index.array), 1) : index);
   geometry.computeBoundingSphere();
   return { name: part.name, geometry, position: part.position.clone(), quaternion: part.quaternion.clone(), scale: new Vector3(1, 1, 1) };
 }

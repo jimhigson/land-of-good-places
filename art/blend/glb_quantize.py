@@ -133,7 +133,11 @@ def quantize_glb(path):
             out["TEXCOORD_0"] = add_accessor(add_view(b"".join(struct.pack("<ff", *t) for t in uvs), 8, ARRAY_BUFFER), FLOAT, "VEC2", count)
 
         indices = [i for (i,) in read_accessor(gltf, blob, prim["indices"])]
-        index_type = UNSIGNED_SHORT if max(indices) < 65536 else UNSIGNED_INT
+        # The narrowest index that holds them: most tails and ears have under
+        # 256 vertices, and a byte index is half a short one (the game widens it
+        # at load, `glb.ts`' `expandQuantizedPart`).
+        top = max(indices)
+        index_type = UNSIGNED_BYTE if top < 256 else UNSIGNED_SHORT if top < 65536 else UNSIGNED_INT
         index_view = add_view(struct.pack(f"<{len(indices)}{FORMAT[index_type]}", *indices), None, ELEMENT_ARRAY_BUFFER)
         prim["indices"] = add_accessor(index_view, index_type, "SCALAR", len(indices))
         prim["attributes"] = out
