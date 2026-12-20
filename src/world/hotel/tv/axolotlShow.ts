@@ -11,6 +11,7 @@ import {
   Matrix4,
   Mesh,
   MeshBasicMaterial,
+  OctahedronGeometry,
   PerspectiveCamera,
   Quaternion,
   Scene,
@@ -21,12 +22,19 @@ import {
 } from 'three';
 import { PALETTE } from '../../../core/palette';
 import { ART } from '../../../art/style/artPalette';
-import { Rng } from '../../../core/mathUtils';
+import { Rng, smoothstep } from '../../../core/mathUtils';
 import { blob } from '../../../art/style/asset';
 import { addOutline, decal, disposeTree, softMaterial, toonMaterial } from '../../../art/style/materials';
-import { AXOLOTL_GOLD, AXOLOTL_LILAC, AXOLOTL_PINK, createAxolotl, type AxolotlHandle } from '../../../art/models/axolotl';
+import {
+  AXOLOTL_GOLD,
+  AXOLOTL_LILAC,
+  AXOLOTL_PINK,
+  AXOLOTL_WILD,
+  createAxolotl,
+  type AxolotlHandle,
+} from '../../../art/models/axolotl';
 import { seaweed } from '../dressing';
-import type { TvShow } from './shows';
+import { SubtitleRun, type TvShow } from './shows';
 
 /**
  * **"Axolotls!" — the nature documentary** (Jim, 20 Dec 2026: *"a documentary
@@ -39,26 +47,34 @@ import type { TvShow } from './shows';
  * in the middle, lilac high), so their paths can cross on screen and never
  * through each other.
  *
- * Filmed the way a nature programme is: a wide opening shot of the pond,
- * then the cuts — alongside the pink one as it swims, its face close up
- * (smiling, gills fluttering, the odd blink), the gold one down among the
- * moss balls, looking up at the lilac one against the sunbeams, and a last
- * wide shot of all three — and round again. The shots are framed on the
- * animals wherever they have got to rather than on fixed spots, so the film
- * can never cut to an empty bit of pond.
+ * Filmed the way a nature programme is, **and narrated** (Jim, 20 Dec 2026:
+ * *"narrator subtitles telling real, true facts about axolotls … scenes match
+ * what the subtitle says"*). Every fact is true: they live in a lake in
+ * Mexico; they come in pink, gold, lilac and the wild dark speckly colour;
+ * those frilly bits are gills, and they breathe through them under water;
+ * their mouths make them look like they are smiling; one can grow a whole
+ * new leg; and they keep their baby frills all their lives. Each shot is
+ * on what its line is about — the colour named, the gills close, the face,
+ * the leg growing back with a sparkle — and is as long as its lines take to
+ * read ({@link SubtitleRun}). The shots are framed on the animals wherever
+ * they have got to rather than on fixed spots, so the film can never cut to
+ * an empty bit of pond. Then round again.
  */
 
 /** The water: a clear green-blue, between the park's pond water and its leaves. */
 const WATER = new Color(PALETTE.waterDeep).lerp(new Color(PALETTE.leafBlue), 0.45).getHex();
 
-/** One shot of the film: how long it holds, and where the camera stands each moment of it. */
+/** One shot of the film: what is said over it, and where the camera stands each moment of it. */
 interface Shot {
-  readonly seconds: number;
+  /** The narrator's lines; the shot holds as long as they take to read. */
+  readonly lines: SubtitleRun;
   readonly fov: number;
   /** `u` runs 0 to 1 through the shot. Writes the camera's position and aim. */
   frame(u: number, eye: Vector3, aim: Vector3): void;
   /** The pink star's face, while this shot holds. */
   readonly smile?: boolean;
+  /** The gold one's leg, `seconds` into the shot: 0 a bud to 1 whole. Omitted: whole. */
+  readonly regrow?: (seconds: number) => number;
 }
 
 /** One swimmer: its model and its loop. */
@@ -177,16 +193,42 @@ export function createAxolotlShow(): TvShow {
   const lilac = swimmer(createAxolotl(AXOLOTL_LILAC, 2.6), (t, out) =>
     out.set(-1 + 5.5 * Math.sin(t * 0.09 + 4), 3.6 + 0.3 * Math.sin(t * 0.27), -1.5 + 2.5 * Math.sin(t * 0.18)),
   );
-  const swimmers = [pink, gold, lilac];
+  // The wild one, highest, nearest the light — its own band again.
+  const wild = swimmer(createAxolotl(AXOLOTL_WILD, 3.9), (t, out) =>
+    out.set(-2 + 4.5 * Math.sin(t * 0.1 + 1), 4.85 + 0.15 * Math.sin(t * 0.4), 1 + 3 * Math.cos(t * 0.14 + 1)),
+  );
+  const swimmers = [pink, gold, lilac, wild];
+
+  // The sparkle round the gold one's leg as it grows back: little stars circling it.
+  const SPARKS = 9;
+  const sparkMaterial = new MeshBasicMaterial({ color: PALETTE.markerLemon, fog: false });
+  const sparks = new InstancedMesh(new OctahedronGeometry(0.06, 0), sparkMaterial, SPARKS);
+  sparks.frustumCulled = false;
+  sparks.visible = false;
+  scene.add(sparks);
+  const sparkAt = new Vector3();
+  const legAt = new Vector3();
+  const sparkSize = new Vector3();
+  const sparkTurn = new Quaternion();
+  const sparkMatrix = new Matrix4();
   const ahead = new Vector3();
   const look = new Matrix4();
 
   // ------------------------------------------------------------ the film
   const right = new Vector3();
+  const side = new Vector3();
+  /** Beside `one`, `out` metres off on its +X side, a little above, looking at it. */
+  const besideOf = (one: Swimmer, out: number, lift: number, eye: Vector3, aim: Vector3): void => {
+    side.crossVectors(UP, one.heading).normalize();
+    eye.copy(one.at).addScaledVector(side, out).addScaledVector(one.heading, 0.6).addScaledVector(UP, lift);
+    aim.copy(one.at).addScaledVector(one.heading, 0.3);
+  };
+  const say = (...lines: string[]): SubtitleRun => new SubtitleRun(lines);
+  const legShot = say('If one hurts its leg...', '...it grows a brand new one!');
   const shots: readonly Shot[] = [
     // The pond, wide, the camera drifting slowly across it.
     {
-      seconds: 9,
+      lines: say('This is a lake in Mexico.', 'Some very special animals live here.'),
       fov: 50,
       frame: (u, eye, aim) => {
         eye.set(-3 + 6 * u, 3.4, 12);
@@ -195,7 +237,7 @@ export function createAxolotlShow(): TvShow {
     },
     // Alongside the pink one as she swims.
     {
-      seconds: 8,
+      lines: say('Axolotls!', 'Say it like this: AX-oh-lot-ul.'),
       fov: 40,
       frame: (_u, eye, aim) => {
         right.crossVectors(pink.heading, UP).normalize();
@@ -203,9 +245,25 @@ export function createAxolotlShow(): TvShow {
         aim.copy(pink.at);
       },
     },
+    // The colours, each on the one it names.
+    { lines: say('Axolotls come in lots of colours.', 'Pink!'), fov: 40, frame: (_u, eye, aim) => besideOf(pink, 3.2, 0.6, eye, aim) },
+    { lines: say('Gold!'), fov: 40, frame: (_u, eye, aim) => besideOf(gold, 3.0, 0.5, eye, aim) },
+    { lines: say('Lilac!'), fov: 40, frame: (_u, eye, aim) => besideOf(lilac, 3.0, 0.5, eye, aim) },
+    // The wild one from a little above, so its speckly back shows.
+    { lines: say('And wild ones, dark and speckly!'), fov: 40, frame: (_u, eye, aim) => besideOf(wild, 2.4, 1.3, eye, aim) },
+    // Her gills, close, from the front and to the side, coming slowly round.
+    {
+      lines: say('See the frilly bits on her head?', 'Those are her gills.', 'She breathes through them, under water!'),
+      fov: 36,
+      frame: (u, eye, aim) => {
+        side.crossVectors(UP, pink.heading).normalize();
+        eye.copy(pink.at).addScaledVector(pink.heading, 1.9).addScaledVector(side, 1.4 - u * 1.0).addScaledVector(UP, 0.55);
+        aim.copy(pink.at).addScaledVector(pink.heading, 0.45).addScaledVector(UP, 0.08);
+      },
+    },
     // Her face, close: the camera backs away in front of her as she comes on.
     {
-      seconds: 7,
+      lines: say('And look at that face!', 'Axolotls always look like they are smiling!'),
       fov: 38,
       smile: true,
       frame: (u, eye, aim) => {
@@ -215,7 +273,7 @@ export function createAxolotlShow(): TvShow {
     },
     // Down among the moss balls with the gold one, low, from behind and beside.
     {
-      seconds: 7,
+      lines: say('Axolotls have a super power.'),
       fov: 44,
       frame: (_u, eye, aim) => {
         right.crossVectors(gold.heading, UP).normalize();
@@ -224,34 +282,48 @@ export function createAxolotlShow(): TvShow {
         aim.copy(gold.at).addScaledVector(gold.heading, 1.2);
       },
     },
-    // Looking up at the lilac one against the sunbeams.
+    // Close on its front leg, a little bud — which grows back whole, sparkling, on the second line.
     {
-      seconds: 7,
-      fov: 55,
-      frame: (u, eye, aim) => {
-        right.crossVectors(lilac.heading, UP).normalize();
-        eye.copy(lilac.at).addScaledVector(right, 2.2).addScaledVector(lilac.heading, -1.5 + u);
-        eye.y = 0.7;
-        aim.copy(lilac.at).addScaledVector(UP, 1.2);
+      lines: legShot,
+      fov: 34,
+      regrow: (seconds) => smoothstep(legShot.startOf(1) + 0.4, legShot.startOf(1) + 4.2, seconds),
+      frame: (_u, eye, aim) => {
+        gold.model.root.updateMatrixWorld(true);
+        gold.model.regrowingLeg.getWorldPosition(legAt);
+        side.crossVectors(UP, gold.heading).normalize();
+        eye.copy(legAt).addScaledVector(side, 1.35).addScaledVector(gold.heading, 0.55).addScaledVector(UP, 0.25);
+        aim.copy(legAt).addScaledVector(side, 0.15);
       },
     },
-    // All three, wide, pushing slowly in.
+    // All four, wide, pushing slowly in.
     {
-      seconds: 8,
+      lines: say('Axolotls keep their baby frills all their lives.', 'Goodbye, axolotls!'),
       fov: 48,
       frame: (u, eye, aim) => {
-        eye.set(1.5, 6.8 - u * 1.4, 10.5 - u * 2.5);
-        aim.set(0, 1.9, 0);
+        eye.set(1.5, 7.4 - u * 1.4, 11 - u * 2.5);
+        aim.set(0, 2.6, 0);
       },
     },
   ];
-  const loop = shots.reduce((sum, shot) => sum + shot.seconds, 0);
+  const loop = shots.reduce((sum, shot) => sum + shot.lines.seconds, 0);
 
   // Swimmers run on their own clock from the first frame; only the film loops.
   let clock = 0;
   let filmStart = 0;
   const eye = new Vector3();
   const aim = new Vector3();
+
+  /** The shot on now, and how far into it. */
+  const now = (): { shot: Shot | undefined; into: number } => {
+    let into = (clock - filmStart) % loop;
+    let shot = shots[0];
+    for (const candidate of shots) {
+      shot = candidate;
+      if (into < candidate.lines.seconds) break;
+      into -= candidate.lines.seconds;
+    }
+    return { shot, into };
+  };
 
   const pose = (): void => {
     for (const one of swimmers) {
@@ -265,15 +337,27 @@ export function createAxolotlShow(): TvShow {
       look.lookAt(ahead, one.at, UP);
       one.model.root.quaternion.setFromRotationMatrix(look);
     }
-    let into = (clock - filmStart) % loop;
-    let shot = shots[0];
-    for (const candidate of shots) {
-      shot = candidate;
-      if (into < candidate.seconds) break;
-      into -= candidate.seconds;
-    }
+    const { shot, into } = now();
     if (!shot) return;
-    shot.frame(Math.min(1, into / shot.seconds), eye, aim);
+    // The leg first: the leg shot frames on it.
+    gold.model.regrowLeg(shot.regrow ? shot.regrow(into) : 1);
+    const growing = shot.regrow !== undefined && into > legShot.startOf(1) && into < legShot.startOf(1) + 5.5;
+    sparks.visible = growing;
+    if (growing) {
+      gold.model.root.updateMatrixWorld(true);
+      gold.model.regrowingLeg.getWorldPosition(legAt);
+      const swell = Math.sin(Math.min(1, (into - legShot.startOf(1)) / 5.5) * Math.PI);
+      for (let i = 0; i < SPARKS; i += 1) {
+        const angle = clock * 2.4 + (i / SPARKS) * Math.PI * 2;
+        sparkAt.set(Math.cos(angle) * 0.32, Math.sin(clock * 3 + i) * 0.12, Math.sin(angle) * 0.32).add(legAt);
+        sparkSize.setScalar(swell * (0.7 + 0.3 * Math.sin(clock * 9 + i * 1.7)));
+        sparkTurn.setFromAxisAngle(UP, clock * 3 + i);
+        sparkMatrix.compose(sparkAt, sparkTurn, sparkSize);
+        sparks.setMatrixAt(i, sparkMatrix);
+      }
+      sparks.instanceMatrix.needsUpdate = true;
+    }
+    shot.frame(Math.min(1, into / shot.lines.seconds), eye, aim);
     camera.position.copy(eye);
     camera.lookAt(aim);
     if (camera.fov !== shot.fov) {
@@ -320,14 +404,22 @@ export function createAxolotlShow(): TvShow {
       pose();
       const previous = renderer.getRenderTarget();
       renderer.setRenderTarget(target);
+      // The sparkle is hidden most of the film; its program is wanted all the same.
+      const sparksShown = sparks.visible;
+      sparks.visible = true;
       try {
         return renderer.compileAsync(scene, camera).then(() => undefined);
       } finally {
+        sparks.visible = sparksShown;
         renderer.setRenderTarget(previous);
       }
     },
     rewind(): void {
       filmStart = clock;
+    },
+    subtitle(): string | null {
+      const { shot, into } = now();
+      return shot ? shot.lines.at(into) : null;
     },
     dispose(): void {
       for (const one of swimmers) one.model.dispose();
@@ -339,6 +431,9 @@ export function createAxolotlShow(): TvShow {
       bubbles.geometry.dispose();
       bubbleMaterial.dispose();
       bubbles.dispose();
+      sparks.geometry.dispose();
+      sparkMaterial.dispose();
+      sparks.dispose();
     },
   };
 }

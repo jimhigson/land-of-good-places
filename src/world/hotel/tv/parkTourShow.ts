@@ -261,6 +261,8 @@ export function createParkTourShow(parkView: () => ParkView | null): TvShow {
         renderer.setRenderTarget(previous);
       }
     },
+    // Subtitled in the next slice of Jim's 20 Dec feedback.
+    subtitle: () => null,
     rewind(): void {
       plan();
       clock = 0;

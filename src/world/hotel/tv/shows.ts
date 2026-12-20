@@ -30,6 +30,12 @@ export interface TvShow {
   /** Back to the opening shot. */
   rewind(): void;
   /**
+   * **What is being said this moment**, for the subtitles under the picture
+   * (`TvRemote`), or null between lines. Short, simple sentences, each held
+   * long enough to read ({@link readingSeconds}).
+   */
+  subtitle(): string | null;
+  /**
    * Seconds into the film to take the remote's picture of it, when its very
    * first frame will not do (the park tour's opens out of a dip to plum).
    * Omitted: whatever is on the screen when the picture is taken.
@@ -54,4 +60,63 @@ export interface ParkView {
   draw(renderer: WebGLRenderer, camera: PerspectiveCamera, target: WebGLRenderTarget): void;
   /** Compiles what {@link draw} will draw, off the frame. */
   warm(renderer: WebGLRenderer, camera: PerspectiveCamera, target: WebGLRenderTarget): Promise<void>;
+}
+
+/**
+ * **Seconds a subtitle stays up** — long enough for a six-year-old to read it
+ * out loud (Jim, 20 Dec 2026: subtitles *"paced to read"*). A beginning reader
+ * reads aloud at about a word a second, give or take; the floor is for a
+ * line of one or two words, which still wants a moment to land.
+ */
+export function readingSeconds(line: string): number {
+  const words = line.trim().split(/\s+/).filter((word) => word.length > 0).length;
+  return Math.max(READING_FLOOR, READING_SETTLE + words * READING_PER_WORD);
+}
+const READING_FLOOR = 3;
+const READING_SETTLE = 1.4;
+const READING_PER_WORD = 0.75;
+
+/** Seconds of no subtitle between one line and the next, so a new line reads as new. */
+export const SUBTITLE_GAP = 0.35;
+
+/**
+ * **A run of lines on a clock** — which one is up `seconds` in, each held for
+ * its {@link readingSeconds} then a {@link SUBTITLE_GAP}; null in a gap and
+ * after the last. Also how long the run lasts, so a shot can be as long as
+ * what is said over it.
+ */
+export class SubtitleRun {
+  readonly lines: readonly string[];
+  readonly seconds: number;
+  private readonly ends: readonly number[];
+
+  constructor(lines: readonly string[], hold: (line: string) => number = readingSeconds) {
+    this.lines = lines;
+    let at = 0;
+    const ends: number[] = [];
+    for (const line of lines) {
+      at += hold(line);
+      ends.push(at);
+      at += SUBTITLE_GAP;
+    }
+    this.ends = ends;
+    this.seconds = at;
+  }
+
+  /** Seconds into the run that line `index` comes up. */
+  startOf(index: number): number {
+    return index <= 0 ? 0 : (this.ends[index - 1] ?? this.seconds) + SUBTITLE_GAP;
+  }
+
+  /** The line up at `seconds` into the run, or null. */
+  at(seconds: number): string | null {
+    let start = 0;
+    for (let i = 0; i < this.lines.length; i += 1) {
+      const end = this.ends[i] ?? 0;
+      if (seconds < start) return null;
+      if (seconds < end) return this.lines[i] ?? null;
+      start = end + SUBTITLE_GAP;
+    }
+    return null;
+  }
 }

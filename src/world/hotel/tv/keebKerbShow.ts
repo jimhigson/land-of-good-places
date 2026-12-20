@@ -351,6 +351,8 @@ export function createKeebKerbShow(): TvShow {
         renderer.setRenderTarget(previous);
       }
     },
+    // Subtitled in the next slice of Jim's 20 Dec feedback.
+    subtitle: () => null,
     rewind(): void {
       filmStart = clock;
     },
