@@ -46,6 +46,7 @@ import {
   GLASSES_KINDS,
   HAIR_STYLES,
   INVENTORY_KINDS,
+  PET_GARMENT_SLOTS,
   SHOE_KINDS,
   type BackpackKind,
   type CharacterKind,
@@ -56,6 +57,7 @@ import {
   type GlassesKind,
   type HairStyle,
   type InventoryItem,
+  type PetOutfit,
   type ShoeKind,
 } from './types';
 
@@ -622,7 +624,29 @@ function readInventoryItem(value: unknown): InventoryItem | null {
   // only a picked flower has one at all.
   const flowerColour = readMember(value['flowerColour'], FLOWER_COLOURS);
   if (flowerColour !== undefined) item.flowerColour = flowerColour;
+  const outfit = readOutfit(value['outfit']);
+  if (outfit) item.outfit = outfit;
   return item;
+}
+
+/**
+ * A pet's chosen clothes, or `undefined` for none — which is what every save
+ * written before the pets' wardrobe reads as, with no version bump: a field
+ * that is not there is a pet that has not chosen yet. Only the four slots, and
+ * only string ids; whether an id is still a garment the game draws is the art
+ * layer's question, asked when it is drawn.
+ */
+function readOutfit(value: unknown): PetOutfit | undefined {
+  if (!isRecord(value)) return undefined;
+  const outfit: PetOutfit = {};
+  let any = false;
+  for (const slot of PET_GARMENT_SLOTS) {
+    const id = readString(value[slot]);
+    if (id === undefined) continue;
+    outfit[slot] = id;
+    any = true;
+  }
+  return any ? outfit : undefined;
 }
 
 /**

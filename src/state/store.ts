@@ -15,6 +15,7 @@ import type {
   InventoryItem,
   InventoryKind,
   ShoeKind,
+  PetOutfit,
 } from './types';
 
 /**
@@ -876,6 +877,22 @@ class GameStore {
     // in your hands and walking behind you at the same time.
     if (following && this.state.carriedUid === uid) this.state.carriedUid = null;
     this.refreshPlacement(item.id);
+    this.notify();
+  }
+
+  /**
+   * **A pet has chosen what to wear** at the pets' wardrobe in the suite, or
+   * `null` to take it all off. Per purchase: the uid is this one pet, and a
+   * second bunny keeps its own. Only a `pet` dresses; anything else is a no-op,
+   * so a stale uid cannot put a jacket on a lollipop.
+   */
+  setPetOutfit(uid: string, outfit: PetOutfit | null): void {
+    const item = this.state.inventory.find((entry) => entry.uid === uid);
+    if (!item || item.kind !== 'pet') return;
+    const next = outfit && Object.keys(outfit).length > 0 ? { ...outfit } : null;
+    if (JSON.stringify(item.outfit ?? null) === JSON.stringify(next)) return;
+    if (next) item.outfit = next;
+    else delete item.outfit;
     this.notify();
   }
 

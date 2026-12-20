@@ -273,7 +273,32 @@ export interface InventoryItem {
   following: boolean;
   /** Set only on `kind: 'flower'` entries — which colour it was picked as. */
   readonly flowerColour?: FlowerColour;
+  /**
+   * **What this pet chose to wear** at the pets' wardrobe in the suite — Jim,
+   * 20 Dec 2026: *"The pets choose their own clothes themselves. They don't
+   * start with clothes."* Omitted until it has chosen, so every pet bought,
+   * hatched or loaded from an older save starts with nothing on. Per purchase,
+   * not per kind: two bunnies dress themselves.
+   */
+  outfit?: PetOutfit;
 }
+
+/**
+ * The four kinds of thing a pet can put on. Which of them suit a given pet is
+ * its body's answer (`art/models/petClothes.ts`'s `SHAPE_SLOTS`): every pet
+ * takes a hat, only one with feet takes shoes.
+ */
+export type PetGarmentSlot = 'hat' | 'jacket' | 'dress' | 'shoes';
+
+export const PET_GARMENT_SLOTS: readonly PetGarmentSlot[] = ['hat', 'jacket', 'dress', 'shoes'];
+
+/**
+ * One pet's chosen outfit: a garment id per slot it is wearing something in.
+ * Bare strings, like {@link FacePaintId} — `state/` never imports the art layer
+ * that knows what the garments look like, and an id that layer no longer knows
+ * is simply not drawn rather than failing the load.
+ */
+export type PetOutfit = Partial<Record<PetGarmentSlot, string>>;
 
 /**
  * A face-painting stall design, or `null` for a clean face.
