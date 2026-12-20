@@ -61,9 +61,16 @@ Run `node scripts/horizon-measure.mts --url ... --radius 198 --sample-ms 4000 --
   PR #1001's shard 10 on a merge with 7aa66beff printed 99,448 and passed.
 - On this branch, rebased onto c62e93208: 106 / 99,244 culled and 99,448 with
   `?itemCull=0`. The arcade ceiling is now 106 / 99,244 (held exact).
-- check:boot-chunk: main is 5107 KB of a 5120 KB budget, and this branch's
-  earlier CI merge was 5122 KB. If it is still over, the culler leaves the boot
-  set (lazy import) rather than the budget being raised.
+- check:boot-chunk: an earlier main measured 5107 KB of 5120 KB, and this
+  branch's CI merge was 5122 KB. Fixed by making the culler a lazy chunk
+  (`ITEM_CULL` in Game.ts, `chunkPart`, 15.6 KB). `declareItems` moved to
+  `world/itemDeclarations.ts` so staticBatch does not pull it back in.
+  `itemCull` is null until it lands, and those frames are drawn whole.
+  Approximate boot set from `vite build` (scratchpad `bootdiff.mjs`): main
+  c62e93208 5,243,848 B against a budget of 5,242,880 B, which may mean main is
+  already over by itself (#997?); the branch is +5.3 KB, mostly import lines
+  from chunk reshuffling. The real check on main c62e93208 is queued under the
+  lock.
 
 ## Still to do
 - Read the render-budget and boot-chunk results and fix any red.
