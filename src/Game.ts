@@ -1,4 +1,4 @@
-import { PerspectiveCamera, Vector3, type Camera, type Object3D } from 'three';
+import { PerspectiveCamera, Vector3, type Camera } from 'three';
 import { doorwayTapTarget } from './entities/doorwayTap';
 import { lerp, smoothstep } from './core/mathUtils';
 import { FrameStrides } from './entities/frameStrides';
@@ -77,9 +77,6 @@ import { ShaderWarmup } from './boot/shaderWarmup';
 import { CheckClock, checkClockRequested } from './core/checkClock';
 import { lazyPartsFetching, watchLazyParts } from './world/LazyPart';
 import { batchParkStatics, freezeParkStatics } from './world/parkStatics';
-import { HorizonCull, crowdHorizonCount, horizonCullRequested } from './world/horizonCull';
-import { StaticSections } from './world/sectionStatic';
-import { terrainEdgeRadius } from './world/boundary';
 import { staticBatchRequested } from './world/staticBatch';
 import { PerfOverlay } from './ui/PerfOverlay';
 import { localToWorld } from './world/spaceOrigins';
@@ -471,15 +468,6 @@ export class Game {
     // than a mesh at a time (`world/parkStatics.ts`, step 14). `?staticBatch=0`
     // leaves them drawing themselves, for comparing the two pictures.
     if (staticBatchRequested()) batchParkStatics(this.world);
-    // …and what is still one mesh across the park — the paths, a ride's rails,
-    // the boundary wall — is cut into squares of ground, so the frustum and the
-    // planet's horizon can skip the pieces she cannot see
-    // (`world/sectionStatic.ts`). `?horizonCull=0` leaves them whole.
-    if (horizonCullRequested()) {
-      const measuredWhole = new Set<Object3D>();
-      for (const zone of this.world.interactZones()) if (zone.highlight) measuredWhole.add(zone.highlight.object);
-      this.sections.cut([...this.world.parkRoots, this.world.ferrisWheel.group], measuredWhole);
-    }
     // The live game takes every space she is not in out of the scene graph
     // (120 fps plan, step 2). Here rather than in `World`, on purpose: a
     // headless `World` built by a check keeps the one graph it always had —
@@ -488,10 +476,6 @@ export class Game {
     // The sun's shadow map is drawn only when something in it changed
     // (`world/sunShadowCache.ts`, 120 fps plan step 12).
     this.world.dayNight.installShadowCache(this.engine.renderer);
-    // Nothing the planet's curve hides is drawn (`world/horizonCull.ts`). After
-    // the shadow cache, so it is switched off before the shadow pass starts.
-    this.horizon.install(this.engine.renderer, terrainEdgeRadius());
-    this.sections.install(this.engine.renderer);
 
     // Spawn at the park edge by the gate, looking into the park — or wherever a
     // continued game left off (see `resolveSpawn`).
@@ -1609,11 +1593,6 @@ export class Game {
    */
   private perfProbe: PerfProbe | null = null;
 
-  /** What the planet's curve hides from each draw (`world/horizonCull.ts`). */
-  readonly horizon = new HorizonCull();
-  /** The park's big static meshes, cut into sections (`world/sectionStatic.ts`). */
-  readonly sections = new StaticSections();
-
   /** The space a continued save restored her to, for the `?perf=1` report; `null` for a fresh start. */
   private perfStartPlace: string | null = null;
   /**
@@ -1710,10 +1689,6 @@ export class Game {
       canvas: [gl.drawingBufferWidth, gl.drawingBufferHeight],
       viewport: [window.innerWidth, window.innerHeight],
       hardwareConcurrency: navigator.hardwareConcurrency,
-      // What the planet's curve hid from the last draw, and the sections the
-      // big meshes were cut into (`world/horizonCull.ts`, `sectionStatic.ts`).
-      horizon: { ...this.horizon.stats },
-      sections: { meshes: this.sections.count.meshes, sections: this.sections.count.sections },
     };
   }
 
@@ -3061,8 +3036,6 @@ export class Game {
    */
   private noteView(): PerspectiveCamera {
     const camera = this.cameraOverride ?? this.camera.camera;
-    this.sections.keepHonest();
-    crowdHorizonCount.children = 0;
     cullCrowdsFor(this.engine.scene, camera);
     chooseBridgeLevels(this.engine.scene, camera);
     noteNpcViewCamera(camera);
@@ -3549,14 +3522,8 @@ export class Game {
     if (!this.miniGames.hidesPark) {
       this.sky.render(renderer);
       renderer.clearDepth();
-      // The crowd was culled for `camera` in `render`, before the hold; and the
-      // planet's curve culls with the frustum for this pass alone.
-      this.horizon.begin(camera);
-      try {
-        renderer.render(this.engine.scene, camera);
-      } finally {
-        this.horizon.end();
-      }
+      // The crowd was culled for `camera` in `render`, before the hold.
+      renderer.render(this.engine.scene, camera);
       // The ferris wheel's car, drawn a second time over the finished frame.
       // The camera is bolted inside it, so nothing outside it should ever be in
       // front — but the ride flies through twelve-metre cloud puffs, and while
