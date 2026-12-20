@@ -96,7 +96,9 @@ export const DASH_CRUISE_SECONDS = DASH_WALK_SECONDS;
  * "About 8 s", door to door: what `check:tap-dash` holds every real journey on
  * the park to — the cruise, and the half second or so the world takes to wind
  * up to it and back down into the marker. Not an input to the curve —
- * {@link DASH_CRUISE_SECONDS} is.
+ * {@link DASH_CRUISE_SECONDS} is. It is how late a journey judged a walk may
+ * run before the world is sped up to catch it up (`TapNavigator`'s
+ * `journeyBudget`): an estimate a few tenths over is not worth a speed-up.
  */
 export const DASH_MAX_SECONDS = 8.5;
 

@@ -9,7 +9,7 @@ import { ROUTE_PRIORITY, RouteRequest, type RouteScheduler } from '../world/rout
 import { TapMarker } from '../art/models/tapMarker';
 import type { Player } from './Player';
 import { PLAYER_MAX_SPEED, PLAYER_SPRINT_MULTIPLIER } from '../core/constants';
-import { DASH_BRAKE_SECONDS, DASH_WALK_SECONDS, dashBoostNow, dashBoostToFit, dashSubsteps, walkSecondsEstimate } from './tapDash';
+import { DASH_BRAKE_SECONDS, DASH_MAX_SECONDS, DASH_WALK_SECONDS, dashBoostNow, dashBoostToFit, dashSubsteps, walkSecondsEstimate } from './tapDash';
 
 /**
  * Tap a place, and Eleri walks there — round whatever is in the way.
@@ -356,6 +356,16 @@ export class TapNavigator implements GameSystem {
    */
   private journeySeconds = 0;
   /**
+   * The wall-clock seconds this journey is fitted into, fixed the first time
+   * it is judged with its route in hand: {@link DASH_WALK_SECONDS} for one too
+   * long to walk in that, sped up from the start; {@link DASH_MAX_SECONDS} for
+   * one judged a walk. A walk is caught up only if it would run past the cap,
+   * not because the estimate of what is left of it is a few tenths of a second
+   * over — which would wind the world up to 1.01x for the last metres of a walk
+   * she was always going to finish in time. 0 until judged.
+   */
+  private journeyBudget = 0;
+  /**
    * The time scale asked for now: {@link cruiseBoost}, eased down to real time
    * over the last couple of metres (`dashBoostNow`). Read through
    * {@link timeScale} by `Game.tick` at the start of every frame.
@@ -476,6 +486,7 @@ export class TapNavigator implements GameSystem {
     this.active = true;
     this.running = point.doubleTap;
     this.journeySeconds = 0;
+    this.journeyBudget = 0;
     this.replansLeft = REPLAN_ATTEMPTS;
     this.driftReplansLeft = DRIFT_REPLANS;
     this.hopTries = 0;
@@ -511,6 +522,7 @@ export class TapNavigator implements GameSystem {
     this.target.set(x, y, z);
     this.active = true;
     this.journeySeconds = 0;
+    this.journeyBudget = 0;
     this.replansLeft = REPLAN_ATTEMPTS;
     this.driftReplansLeft = DRIFT_REPLANS;
     this.hopTries = 0;
@@ -1110,7 +1122,8 @@ export class TapNavigator implements GameSystem {
    * her walk, estimated with its hops and corners (`walkSecondsEstimate`),
    * against what is left of the journey's seconds on the wall clock
    * (`dashBoostToFit`): asked every frame, so a journey held up on the way is
-   * caught up rather than late. Held up right now, it is not wound further up
+   * caught up rather than late — a walk only once it would run past
+   * {@link DASH_MAX_SECONDS} ({@link journeyBudget}). Held up right now, it is not wound further up
    * for it — the world does not race while she stands pressed into something.
    * A scripted walk, and a walk whose route has not been answered, are real time.
    */
@@ -1122,7 +1135,11 @@ export class TapNavigator implements GameSystem {
     // In the brake already, the cruise it brakes from stands: what is left
     // there is the brake's, and `dashBoostToFit` has paid for it.
     if (this.remainingRoute() < this.cruiseBoost * PLAYER_MAX_SPEED * DASH_BRAKE_SECONDS) return;
-    const fit = dashBoostToFit(this.walkSecondsLeft(), DASH_WALK_SECONDS - this.journeySeconds);
+    const walkLeft = this.walkSecondsLeft();
+    if (this.journeyBudget === 0) {
+      this.journeyBudget = dashBoostToFit(walkLeft, DASH_WALK_SECONDS - this.journeySeconds) > 1 ? DASH_WALK_SECONDS : DASH_MAX_SECONDS;
+    }
+    const fit = dashBoostToFit(walkLeft, this.journeyBudget - this.journeySeconds);
     this.cruiseBoost = this.sinceProgress > REPLAN_SECONDS ? Math.min(fit, this.cruiseBoost) : fit;
   }
 
