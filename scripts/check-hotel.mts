@@ -3415,14 +3415,7 @@ function probeCompanionBeds(cast: string, owned: readonly BedCandidate[]): void 
         );
       }
 
-      // `visible` too: a companion more than `LOST_METRES` from its place hops
-      // into her backpack and pops out at its place (`ParadeMember`'s leash),
-      // and while it is in there it is not drawn. Since the suite grew 1.5×
-      // (19 Dec 2026) the overflow bed in the middle bedroom is past that leash
-      // from a side bedroom's line, so the animal sleeping there goes by her
-      // backpack. Out of the world and out of sight is not a walk through a
-      // wall; a step is only counted between two frames it is drawn in.
-      const reformed = new Map<string, { x: number; z: number; visible: boolean }[]>(
+      const reformed = new Map<string, { x: number; z: number }[]>(
         sent.map((entry) => [entry.uid, []]),
       );
       const STRIDE = 0.06;
@@ -3462,7 +3455,7 @@ function probeCompanionBeds(cast: string, owned: readonly BedCandidate[]): void 
         for (const entry of sent) {
           const state = routeParade.petState(entry.uid);
           if (!state) continue;
-          reformed.get(entry.uid)!.push({ x: state.x, z: state.z, visible: state.visible });
+          reformed.get(entry.uid)!.push({ x: state.x, z: state.z });
         }
       }
 
@@ -3480,17 +3473,12 @@ function probeCompanionBeds(cast: string, owned: readonly BedCandidate[]): void 
 
       let wakeHits = 0;
       let wakeSteps = 0;
-      let wakeUnseen = 0;
       let wakeFirst = '';
       for (const entry of sent) {
         const path = reformed.get(entry.uid) ?? [];
         for (let index = 1; index < path.length; index += 1) {
           const from = path[index - 1]!;
           const to = path[index]!;
-          if (!from.visible || !to.visible) {
-            wakeUnseen += 1;
-            continue;
-          }
           wakeSteps += 1;
           const hits = partitionsCrossedBy(from.x, from.z, to.x, to.z);
           if (hits === 0) continue;
@@ -3663,8 +3651,8 @@ function probeCompanionBeds(cast: string, owned: readonly BedCandidate[]): void 
           `another bedroom) against ${partitions.length} built suite partitions.\n` +
           `  to bed:  ${routedHits} crossing(s) over ${stepsMeasured} measured steps ` +
           `(control — the straight line this replaced would have crossed ${straightHits})\n` +
-          `  waking:  ${wakeHits} crossing(s) over ${wakeSteps} measured steps, ${wakeUnseen} more with the animal ` +
-          `in her backpack and not drawn (control — straight lines from bed to line would have crossed ${wakeStraightHits})\n` +
+          `  waking:  ${wakeHits} crossing(s) over ${wakeSteps} measured steps ` +
+          `(control — straight lines from bed to line would have crossed ${wakeStraightHits})\n` +
           teleportNote +
           `  routing: ${stats.onLine} member-frames on the player's own trail, ${stats.routed} ` +
           `walking a planned route (${stats.plans} plans), ${stats.lastLeg} on the last leg of ` +

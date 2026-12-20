@@ -102,6 +102,19 @@ const STUCK_SHARE = 0.1;
  */
 const LOST_METRES = 8;
 /**
+ * **Out of bed, it walks back however far that is** (#605): for this long
+ * after {@link ParadeMember.getOutOfBed}, or until it is within
+ * {@link LOST_METRES} of its place, distance alone does not send it into her
+ * backpack — only a walk that is getting nowhere does ({@link STUCK_SECONDS}).
+ * Jim: *"the pets should ALWAYS use normal path finding by default to get to
+ * where they need to go."* Since the hotel suite grew 1.5× (19 Dec 2026) a
+ * companion that slept in the pet room wakes 9 m or more from her line in a
+ * side bedroom, and the leash popped it through the partition instead of
+ * letting it walk round. Bounded, so a walk back that is going somewhere else
+ * (the seed-5 bridge, above) is still brought along in the end. Seconds.
+ */
+const OUT_OF_BED_SECONDS = 10;
+/**
  * **Gone by**: its own place in the line this far from where it stands aside,
  * metres, and the walker it gave way to has passed — it follows again, however
  * long {@link ASIDE_SECONDS} has left (see {@link ParadeMember.stepAside}).
@@ -344,6 +357,8 @@ export class ParadeMember {
   private noRoomFor = 0;
   /** How long its walk has been getting nowhere, seconds ({@link STUCK_SECONDS}). */
   private stuckFor = 0;
+  /** Seconds left of walking back from a bed with no leash on distance ({@link OUT_OF_BED_SECONDS}). */
+  private outOfBedFor = 0;
 
   /**
    * This one's own jet pack, built the first time the player ever takes off and
@@ -906,6 +921,7 @@ export class ParadeMember {
     // the bed (see {@link updateInBed}), so the ordinary follow spring simply
     // carries it back to its place in the line from where it was lying.
     this.velocity.set(0, 0, 0);
+    this.outOfBedFor = OUT_OF_BED_SECONDS;
     this.rejoice();
   }
 
@@ -1279,7 +1295,9 @@ export class ParadeMember {
       // Kitten (1.46 m tall) wedged between the ground and a railway bridge's
       // underside, asked 200 m/s and walking 0, left 52 m behind her.
       const went = Math.hypot(this.position.x - previousX, this.position.z - previousZ);
-      const lost = this.followsLine && this.position.distanceTo(this.linePlace) > LOST_METRES;
+      const far = this.followsLine && this.position.distanceTo(this.linePlace) > LOST_METRES;
+      this.outOfBedFor = far ? Math.max(0, this.outOfBedFor - dt) : 0;
+      const lost = far && this.outOfBedFor === 0;
       this.stuckFor = lost || (asked > STUCK_ASK && went < asked * dt * STUCK_SHARE) ? this.stuckFor + dt : 0;
       if (this.stuckFor >= STUCK_SECONDS) {
         this.stuckFor = 0;
