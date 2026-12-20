@@ -444,6 +444,8 @@ export class Flowers implements GameSystem {
           () => this.pickByIndex(i),
           '🌼',
           'Pick the flower!',
+          // This flower, in its own colour, as the Cute-o-dex draws it (`ui/thingIcon.ts`).
+          () => ({ kind: 'flower', colour: FLOWER_COLOURS[this.colourIndex[i] ?? 0] ?? 'yellow' }),
         ),
       );
     }

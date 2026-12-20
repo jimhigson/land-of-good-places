@@ -1,0 +1,24 @@
+# Star and Moon: a night-sky face. A big golden star round one eye and a
+# crescent moon curled round the other, the sky between them scattered with
+# little stars and twinkles.
+
+starEye_00_night = ground() | mat("night", color=C_night)
+
+# The star, centred on her left eye (+x), edged in ink; the eye sits in it.
+_star = star(EYE_X, EYE_Y, 27, 13.5, 5)
+starEye_01_ink = slab(sc(_star, EYE_X, EYE_Y, 1.08), 1) | mat("ink", color=C_ink)
+starEye_02_yellow = slab(_star, 2) | mat("yellow", color=C_yellow)
+# A shine on the star's top point.
+starEye_03_white = slab(star(EYE_X + 3, EYE_Y + 20, 2.6, 0.8, 4), 3) | mat("white", color=C_white)
+
+# The moon: a fat crescent hugging her right eye's outer side.
+_moon = lune(-14, 30, -62, 10, -16, -20, 9)
+starEye_04_moon = slab(_moon, 4) | mat("moon", color=C_moon)
+
+# Little stars and twinkles across the sky.
+_stars = [star(x, y, r, r * 0.45, 5) for (x, y, r) in [(-30, -30, 4.2), (30, -34, 3.4), (-10, -40, 2.8), (48, -18, 3.0), (-50, 30, 2.6), (10, -28, 2.2)]]
+starEye_05_yellow = slabs(_stars, 5) | mat("yellow", color=C_yellow)
+_twinkles = [star(x, y, r, r * 0.3, 4) for (x, y, r) in [(-44, -40, 2.6), (40, -44, 2.2), (-22, -18, 1.8), (2, -48, 2.0), (52, 32, 2.0)]] + [ell(x, y, 0.9, 0.9, 0, 10) for (x, y) in [(-38, -14), (20, -44), (44, -32), (-4, -30), (-52, -8), (34, -24), (-26, -46)]]
+starEye_06_white = slabs(_twinkles, 6) | mat("white", color=C_white)
+
+preview_face = preview_face() | mat("previewInk", color=C_ink)

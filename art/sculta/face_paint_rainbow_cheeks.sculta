@@ -1,0 +1,27 @@
+# Rainbow: a big rainbow arching right across her face, cheek to cheek over the
+# bridge of her nose, on a sky-blue face, with a puffy cloud at each end and a
+# scatter of sparkles.
+
+rainbowCheeks_00_skyPale = ground() | mat("skyPale", color=C_skyPale)
+
+# Six bands, red outside. Each is a half ring about (0, RY), clipped by its own
+# ends rather than by the face: the outermost reaches 54 across, inside REACH.
+RY = -24
+def ring(r0, r1, n=48) = [(r1 * cos(pi * i / n), RY + r1 * sin(pi * i / n)) for i in range(n + 1)] + [(r0 * cos(pi * (n - i) / n), RY + r0 * sin(pi * (n - i) / n)) for i in range(n + 1)]
+rainbowCheeks_01_rainbowRed = slab(ring(49.5, 54), 1) | mat("rainbowRed", color=C_rainbowRed)
+rainbowCheeks_02_rainbowOrange = slab(ring(45, 49.5), 2) | mat("rainbowOrange", color=C_rainbowOrange)
+rainbowCheeks_03_rainbowYellow = slab(ring(40.5, 45), 3) | mat("rainbowYellow", color=C_rainbowYellow)
+rainbowCheeks_04_rainbowGreen = slab(ring(36, 40.5), 4) | mat("rainbowGreen", color=C_rainbowGreen)
+rainbowCheeks_05_rainbowBlue = slab(ring(31.5, 36), 5) | mat("rainbowBlue", color=C_rainbowBlue)
+rainbowCheeks_06_rainbowViolet = slab(ring(27, 31.5), 6) | mat("rainbowViolet", color=C_rainbowViolet)
+
+# A cloud over each foot of the rainbow, its puffs outlined in sky blue.
+_cloud = bloom(39, -28, 12, 9, 0.16, 10, 1.2, 0.8)
+rainbowCheeks_07_sky = slabs([sc(_cloud, 39, -28, 1.1), sc(flipx(_cloud), -39, -28, 1.1)], 7) | mat("sky", color=C_sky)
+rainbowCheeks_08_white = slabs([_cloud, flipx(_cloud)], 8) | mat("white", color=C_white)
+
+# Sparkles in the sky inside the arch, and a raindrop-shine on each cloud.
+_sparkles = [star(x, y, r, r * 0.34, 4) for (x, y, r) in [(-14, -30, 3.0), (16, -34, 2.4), (0, -42, 2.0), (46, 30, 3.2), (-48, 30, 2.6)]]
+rainbowCheeks_09_white = slabs(_sparkles + [ell(33, -24, 3.2, 1.6, 15, 16), ell(-45, -24, 3.2, 1.6, -15, 16)], 9) | mat("white", color=C_white)
+
+preview_face = preview_face() | mat("previewInk", color=C_ink)
