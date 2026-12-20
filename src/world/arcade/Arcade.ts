@@ -18,7 +18,7 @@ import type { IsoCamera } from '../../core/IsoCamera';
 import { NameLabel } from '../../ui/NameLabel';
 import { isDrawn } from '../../core/drawn';
 import { ANCHORS_BY_ID } from '../anchors';
-import { ARCADE_EXTERIOR_MODEL } from './exteriorModel';
+import { createArcadeExterior } from '../../art/models/arcadeAssets';
 import { ARCADE_ROOM } from '../interiors';
 import type { OpenAreaPoint } from '../dismount';
 import type { WayOut } from '../wayOut';
@@ -128,7 +128,7 @@ export class Arcade implements GameSystem {
     // Set down so the vestibule's front meets the lawn, and the paving runs in flat.
     const sink = arcadeBaseSink(new BuildingFrame(plot.x, plot.z, yaw, centreGround));
     this.frame = new BuildingFrame(plot.x, plot.z, yaw, centreGround + sink);
-    const exterior = arcadeExteriorModel().createArcadeExterior(arcadeSkirtDepth(this.frame));
+    const exterior = createArcadeExterior(arcadeSkirtDepth(this.frame));
     const group = deps.anchorPlots.getGroup('arcade');
     this.parkRoot.name = 'the-arcade-outside';
     this.parkRoot.add(exterior.root);
@@ -507,16 +507,4 @@ export class Arcade implements GameSystem {
       actions: () => pressAction('Play', () => this.playKeebKerb?.(), '🕹️'),
     };
   }
-}
-
-/** The arcade's outside, fetched with the game ({@link ARCADE_EXTERIOR_MODEL}). */
-function arcadeExteriorModel(): NonNullable<typeof ARCADE_EXTERIOR_MODEL.loaded> {
-  const model = ARCADE_EXTERIOR_MODEL.loaded;
-  if (!model) {
-    throw new Error(
-      `Arcade: ${ARCADE_EXTERIOR_MODEL.name} has not loaded — main.ts's loadGame() fetches it with the game, ` +
-        'and a Node check through scripts/lib/eagerInteriors.mts.',
-    );
-  }
-  return model;
 }

@@ -138,8 +138,8 @@ const LAZY_MODULES = [
   'src/art/models/castleAssets.ts',
   'src/art/assets/castleGlb.ts',
   // The arcade's room, its cabinets and the kit they are drawn from
-  // (`world/interiors.ts`'s `ARCADE_ROOM`). The building's outside is fetched
-  // with the game, not in the boot set (`world/arcade/exteriorModel.ts`).
+  // (`world/interiors.ts`'s `ARCADE_ROOM`). The building stays in the boot,
+  // but for its `.glb`, fetched with the game (`world/arcade/exteriorModel.ts`).
   'src/world/arcade/room.ts',
   'src/art/models/arcadeRoomAssets.ts',
   'src/art/assets/arcadeRoomGlb.ts',
@@ -173,8 +173,8 @@ const LAZY_MODULES = [
   // from the first frame) and by the creator's preview when she picks one
   // (`art/models/wheelchair.ts`'s `WHEELCHAIR_GLB`).
   'src/art/assets/wheelchairGlb.ts',
-  // The arcade's outside (`world/arcade/exteriorModel.ts`).
-  'src/art/models/arcadeAssets.ts',
+  // The arcade's outside: its bytes only, the code that reads them stays
+  // (`world/arcade/exteriorModel.ts`).
   'src/art/assets/arcadeGlb.ts',
   // Mini-games behind a stall's curtain (`MiniGameHost`).
   'src/minigames/dodgems/Dodgems.ts',
