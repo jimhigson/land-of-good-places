@@ -190,7 +190,7 @@ question asked is whether the bytes still match.
 | `railwayTrack.glb` | `node … scripts/build-railway-track.mts` (Sculta) | 11 KB (packed 5.6 KB) | the park railway's track pieces (#51): rail head and foot, a length of the stone bed, a sleeper, a stone — 5 nodes, 116 triangles |
 | `railRaceStation.glb` | `pnpm run blend:rail-race-station` | 143 KB | the Rail Race station: five back-and-forth flights up a tower, a bridge over the boundary wall, the platform at the park's edge; a node per flight, landing and level of railings, so each can fade and be solid on its own; each flight one solid, treads on top and a smooth soffit under — 22 nodes, 2 844 triangles |
 | `spookyHouse.glb` | `pnpm run blend:spooky-house` | 175 KB | the Spooky House's outside, a purple haunted house after its map icon — 12 nodes, 5 024 triangles |
-| `pets.glb` | `pnpm run blend:pets` | 77 KB | the pets (#56): the bunny's, kitten's and mouse's shared plush body and head, and each one's ears and tail — 12 nodes, 5 182 triangles, quantized |
+| `pets.glb` | `pnpm run blend:pets` | 80 KB | the pets (#56): the bunny's, kitten's and mouse's shared plush body and head, and each one's ears and tail; Trilla's curl and feet (her ball is the shared head); the wardrobe's attach points — 14 nodes and 8 empties, 5 830 triangles, quantized |
 
 **Two shapes of kit, and the difference matters.** Some are *models* a placer
 puts down whole (the castle's furniture, the hotel's fittings); some are **kits
@@ -1364,8 +1364,8 @@ Jim, 20 December 2026: *"the pets choose their own clothes themselves ... Model
 it all as real model meshes and re-model any pets which are currently made
 from geometric primitives."* The pets were spheres and cones in `pets.ts`. They
 are being remodelled a few at a time, so the clothes can then be fitted to
-real bodies. **Done: the Little Bunny, the Little Kitten and the Little
-Mouse.** Next: Trilla (the puff), then RiPika.
+real bodies. **Done: the Little Bunny, the Little Kitten, the Little
+Mouse and Trilla (the puff).** Next: RiPika.
 
 The three share **one body and one head**, so one set of clothes fits all
 three. They differ in ears, tail and colour.
@@ -1395,13 +1395,44 @@ three. They differ in ears, tail and colour.
   - The kitten's tail is a tapering question mark up her back.
   - The mouse's is long and thin, pink, curled at the end.
 
+**Trilla, the singing puff.** One pink ball, a curl of hair, two little feet.
+
+- **Her ball is the critter's head**, scaled to her (0.2 m, squashed
+  1 × 0.92 × 1.04, as the old sphere was). The scale and her ball's centre are
+  an empty in the file, `puff-ball`, so the game reads them rather than typing
+  them. Her face is baked into the ball's own texture like the others', which
+  retires the floating face patch.
+- **Her tummy is painted** into that texture **under** the face
+  (`FaceFillLayers.under`): a pale oval under her smile. It was a protruding
+  decal over the lower half of her face. Her singing face is the same canvas
+  with the singing paint.
+- **The curl** (`puff-curl`) is a tapering tube from her crown that hooks
+  forward, off-centre. Its top stands where the old curl's did, so she is as
+  tall for her width as before: measured in the game, she is 1.235 m wide to
+  the old 1.234 m at the same height, so the sizer gives her the same ball and
+  Keeb-Kerb (sized to the widest companion) is unchanged.
+- **The feet** (`puff-feet`, the pet only) are two fused lobes under the front
+  of the ball, in place of one flat blob. The hat-sized puff (the Trilla
+  backpack) has none, as before.
+
+**Where clothes go.** Each body plan carries the wardrobe's attach points as
+empties, `critter.attach.{hat,torso,foot.L,foot.R}` and
+`puff.attach.{hat,foot.L,foot.R}` (`pets_constants.py`'s `CRITTER_ATTACH`,
+`PUFF_ATTACH`). `pets.ts` hangs an `Object3D` named `attach.<slot>` at each,
+the hat's on the head so it nods with her, the rest on the body. This is the
+contract `petClothes.ts`' `measurePetFit` reads (feat/pet-wardrobe); it
+prefers these to measuring. All empties are top-level in the pet's own space:
+under a quantized mesh node they would inherit its tiny step scale.
+
 **Nodes** (one per colour, as `readGlbParts` wants):
 
 - `critter-body` and `critter-belly`, at the origin;
 - `critter-head` (UVs: the face window) and `{bunny,kitten,mouse}-ears` /
   `-ears-inner`, **hinged at the head pivot**: the node translation is the
   pivot, which the game reads off the file (`petPart('critter-head').position`);
-- `{bunny,kitten,mouse}-tail`, at the origin.
+- `{bunny,kitten,mouse}-tail`, at the origin;
+- `puff-curl`, hinged at the puff's head pivot, and `puff-feet`, at the origin;
+- empties (`readGlbEmpties`): `puff-ball` and the `*.attach.*` points.
 
 The file carries shape only. `pets.ts` paints every node from `PALETTE`/`ART`
 and sizes the pet to `PET_RENDER_HEIGHT` by measuring it, as before.
@@ -1417,7 +1448,8 @@ none, as the primitive ears did.
 - `art/blend/pets_build.py` builds `art/blend/pets.blend`.
 - `pets_export.py` writes `src/art/assets/pets.glb`, then **quantizes** it
   (`art/blend/glb_quantize.py`, `KHR_mesh_quantization`: 16-bit positions by a
-  uniform node scale, byte normals). The pets ship in the boot set, which had
+  uniform node scale, byte normals, byte indices for a part under 256
+  vertices). The pets ship in the boot set, which had
   about 120 KB of headroom: as floats the module was 178 KB and took the set
   over its 5 MiB budget; quantized it is 102 KB. `expandQuantizedPart`
   (`glb.ts`) turns it back into plain floats once, at load.
@@ -1434,3 +1466,5 @@ and that only the head carries UVs.
 below. They come from the frozen line-up page `pet-samples.html?pets=…&yaw=…&pitch=…`
 (dev server only; `?debug=no-ink,no-shadow` strips the outlines or the shadows
 to tell an ink artefact from a modelling one).
+Trilla's are `art/renders/pets/puff-before-after-*.png` (old left, new right),
+with `puff-creator-preview.png` and `puff-parade.png` from the production build.

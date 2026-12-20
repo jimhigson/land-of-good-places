@@ -26,7 +26,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
 # The build owns the node list; this asks rather than keeping a second copy.
-from pets_build import BLEND, EXPECTED, HEAD_NODES, PAINTED  # noqa: E402
+from pets_build import BLEND, EMPTIES, EXPECTED, HEAD_NODES, PAINTED  # noqa: E402
 from blendkit import REPO  # noqa: E402
 from glb_quantize import quantize_glb  # noqa: E402
 
@@ -60,6 +60,10 @@ def main() -> None:
     meshes = [obj for obj in bpy.data.objects if obj.type == "MESH"]
     names = {obj.name for obj in meshes}
     assert names == EXPECTED, f"{BLEND} has {sorted(names - EXPECTED)} unexpected and {sorted(EXPECTED - names)} missing — rerun pets_build.py"
+    empties = {obj.name for obj in bpy.data.objects if obj.type == "EMPTY"}
+    assert empties == EMPTIES, f"{BLEND} has empties {sorted(empties ^ EMPTIES)} out of step — rerun pets_build.py"
+    for obj in bpy.data.objects:
+        assert obj.parent is None, f"{obj.name} is parented: every node is written in the pet's own space"
     for obj in sorted(meshes, key=lambda o: o.name):
         location, rotation, scale = obj.matrix_world.decompose()
         assert max(abs(scale[i] - 1.0) for i in range(3)) < 1e-6, f"{obj.name} leaves Blender scaled"

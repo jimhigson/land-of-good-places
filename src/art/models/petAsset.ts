@@ -1,7 +1,7 @@
 import { BufferGeometry, Mesh, type Material } from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PETS_GLB_BASE64 } from '../assets/petsGlb';
-import { base64ToArrayBuffer, expandQuantizedPart, readGlbParts, type GlbPart } from '../style/glb';
+import { base64ToArrayBuffer, expandQuantizedPart, readGlbEmpties, readGlbParts, type GlbEmpty, type GlbPart } from '../style/glb';
 import { markShared } from '../style/materials';
 
 /**
@@ -25,9 +25,9 @@ import { markShared } from '../style/materials';
  * creature's `head` group at the origin and takes the group's position from
  * {@link petPart}`(…).position` — the pivot is read off the file, never typed.
  */
-const parts: Map<string, GlbPart> = new Map(
-  [...readGlbParts(base64ToArrayBuffer(PETS_GLB_BASE64))].map(([name, part]) => [name, expandQuantizedPart(part)]),
-);
+const file = base64ToArrayBuffer(PETS_GLB_BASE64);
+const parts: Map<string, GlbPart> = new Map([...readGlbParts(file)].map(([name, part]) => [name, expandQuantizedPart(part)]));
+const empties: Map<string, GlbEmpty> = readGlbEmpties(file);
 
 for (const part of parts.values()) markShared(part.geometry);
 
@@ -41,6 +41,24 @@ export function petPart(name: string): GlbPart {
     );
   }
   return part;
+}
+
+/**
+ * One named empty — a place in the pet's own space, not a shape: the puff's
+ * ball (`puff-ball`: its centre and the scale that makes the critter's head
+ * its ball) and the wardrobe's attach points (`<plan>.attach.<slot>`).
+ */
+export function petEmpty(name: string): GlbEmpty {
+  const empty = empties.get(name);
+  if (!empty) {
+    throw new Error(`petAsset: pets.glb has no empty named '${name}'. Re-run \`pnpm run blend:pets\`, or the name changed in one place only.`);
+  }
+  return empty;
+}
+
+/** Every empty the file holds, by name. */
+export function petEmptyNames(): readonly string[] {
+  return [...empties.keys()];
 }
 
 /** Every part the file holds — for checks, not for the game. */

@@ -50,23 +50,22 @@ pink insides exactly.
   wardrobe.
 
 ## State
-- PR 1 (bunny, kitten, mouse): done, renders in `art/renders/pets/`; tsc,
-  vite build, check:assets, check:boot-chunk all exit 0. PR opened (see
-  `gh pr list --head art/pet-meshes`).
-- PR 1 is #996 (visible: wait for Jim's yes on the look — fur ears with pink
-  insides, arms/feet, pink mouse tail — before building clothes on it).
-- Next: PR 2, Trilla (puff), on its own branch off this one. Plan, sized for
-  the 18 KB boot headroom:
-  - Ball = the critter head mesh reused, scaled to the puff's semi-axes
-    (0.2·[1, 0.92, 1.04]); face baked into it (`sharedBakedFace`), so the
-    floating `sharedFacePatch` shell goes. Its spread is 1.8 to the old 1.9,
-    which is close enough.
-  - Tummy painted into the face texture's `under` layer
-    (`paintFaceOnFill(fill, paint, under)`), not a decal.
-  - The singing face is the same thing with the singing paint.
-  - New authored nodes: `puff-curl` (a little spiral tube) and `puff-feet`
-    (pet variant only).
-  - Touches `createPuffCreature` (pet, hat and backpack all use it). Update
-    `test/library/faces-on-heads.test.ts` (expects a `facePatch`) and the
-    backpack's `renameFacePatch`. If the boot budget bites, stop shipping
-    normals and weld-compute them at load.
+- PR 1 (#996, bunny/kitten/mouse): merged 20 Dec as 8777548fe.
+- PR 2 (Trilla), branch `art/pet-puff` off main: ball = critter head scaled
+  by the `puff-ball` empty; face + tummy baked (`sharedBakedFace(..., under)`);
+  `puff-curl`, `puff-feet`; attach empties for critter and puff. Measured:
+  puff 1.235 m wide vs 1.234 before (curl top held at the old height so the
+  sizer keeps her ball). Boot set 5111/5120 KB after byte indices.
+  faces-on-heads test rewritten for the baked face (proved red by turning
+  the ball away). Renders in `art/renders/pets/puff-*`.
+- Attach contract (feat/pet-wardrobe `measurePetFit`): `attach.hat` on head,
+  `attach.torso`, `attach.foot.L/R` on body; empties top-level in body space
+  in the glb (`<plan>.attach.<slot>`), converted in `pets.ts`
+  `addAttachPoints`.
+- Next: PR 3 RiPika. Boot headroom ~9 KB: a whole new RiPika mesh will not
+  fit. Plan: reuse critter body/head (as the puff does) + own ears/tail/tuft,
+  cheeks painted in the face; if still over, drop shipped normals for parts
+  whose normals are plain vertex normals (tails, curl), or report to the
+  coordinator as a decision for Jim. Never raise the budget.
+- Then clothes: separate lazy GLB kit (not boot), loader calls
+  `registerGarmentMesh(id, shape, build)`; base on feat/pet-wardrobe (#992).

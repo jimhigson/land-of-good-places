@@ -1,20 +1,12 @@
-import {
-  Group,
-  Mesh,
-  MeshToonMaterial,
-  SphereGeometry,
-  type Object3D,
-  type Skeleton,
-  type SkinnedMesh,
-} from 'three';
+import { Group, Object3D, type Skeleton, type SkinnedMesh } from 'three';
 import { PALETTE, Rng } from '../style/bridge';
 import { ART } from '../style/artPalette';
 import { visibleBounds, visiblePoints, visibleTop } from '../style/measure';
-import { addOutline, addOutlineOf, decal, disposeTree, inkTint, markShared, showMap, solid, toonMaterial } from '../style/materials';
-import { sharedBakedFace, sharedFacePatch } from '../style/sharedFace';
-import { petMesh, petOutlineGeometry, petPart } from './petAsset';
-import { paintFace, type Expression, type FacePaintOptions } from '../style/faces';
-import { applyWalk, blob, type CreatureHandle } from '../style/asset';
+import { addOutline, addOutlineOf, disposeTree, inkTint, markShared, showMap, toonMaterial } from '../style/materials';
+import { sharedBakedFace } from '../style/sharedFace';
+import { petEmpty, petEmptyNames, petMesh, petOutlineGeometry, petPart } from './petAsset';
+import { paintFaceOnFill, type Expression, type FacePaintOptions } from '../style/faces';
+import { applyWalk, type CreatureHandle } from '../style/asset';
 import { createPuffNotes, createSongScheduler, playPuffMelody } from '../effects/puffSong';
 import { createRipika } from './ripika';
 import type { KeebKerbExpression } from '../../minigames/keebKerb/figure';
@@ -323,6 +315,7 @@ function createCritter(kind: RecipeKind, recipe: PetRecipe): PetHandle {
   // approved (#988).
   const earHull = recipe.facetedEars ? petOutlineGeometry(`${kind}-ears`) : petOutlineGeometry(`${kind}-ears`, `${kind}-ears-inner`);
   addOutlineOf(ears, earHull, CRITTER_OUTLINE.ears, inkTint(recipe.fur));
+  addAttachPoints('critter', body, head);
 
   // Ears and all, now that they are on.
   sizeToStandard(sizer, body);
@@ -338,6 +331,30 @@ function createCritter(kind: RecipeKind, recipe: PetRecipe): PetHandle {
     setExpression: (name: Expression) => face.setExpression(name),
     setWalkPhase: (phase: number, speed: number) => applyWalk(null, body, phase, speed, 0.85, 0.075),
   };
+}
+
+/**
+ * **Where the wardrobe hangs clothes** (`petClothes.ts`' `measurePetFit`): an
+ * empty named `attach.<slot>` for each of the plan's points in the Artist's
+ * file (`<plan>.attach.<slot>`, `pets_constants.py`). The hat's goes on the
+ * head, so it nods with her; the rest on the body. Empties have no geometry,
+ * so they change no measured size.
+ */
+function addAttachPoints(plan: 'critter' | 'puff', body: Object3D, head: Object3D): void {
+  const prefix = `${plan}.attach.`;
+  for (const name of petEmptyNames()) {
+    if (!name.startsWith(prefix)) continue;
+    const slot = name.slice(prefix.length);
+    const marker = new Object3D();
+    marker.name = `attach.${slot}`;
+    marker.position.copy(petEmpty(name).position);
+    if (slot === 'hat') {
+      marker.position.sub(head.position);
+      head.add(marker);
+    } else {
+      body.add(marker);
+    }
+  }
 }
 
 // ------------------------------------------------------- the singing puff
@@ -385,17 +402,24 @@ const PUFF_FUR = PALETTE.blossomPink;
 const PUFF_BELLY = PALETTE.stonePinkLight;
 const PUFF_CURL = ART.heartPink;
 
-/** The ball this whole creature is. Private: `hats.ts` used to import it and
- *  guess the ball's extent as `PUFF_BALL_RADIUS * 0.92` to work out where to
- *  sink the puff onto a head, which is how the hat ended up 30 mm off the
- *  crown. It measures the built body instead now, and needs neither of these. */
-const PUFF_BALL_RADIUS = 0.2;
-/** Where the ball's centre sits above the ground. */
-const PUFF_CENTRE_Y = 0.225;
+/**
+ * The puff's tummy, painted into her ball's face texture **under** the face
+ * (`FaceFillLayers.under`), in the face window's own fractions: a pale oval
+ * under her smile. It was a protruding decal, which sat over the lower half of
+ * her face in most moods (books QA, Oct 2026) and read as a bib; painted, it
+ * is part of the ball and her mouth is always on top of it.
+ */
+const PUFF_TUMMY = { x: 0.5, y: 0.845, rx: 0.27, ry: 0.13 } as const;
 
-/** Only `sharedFacePatch` (which builds the curved shell) wants these — plain
- *  `paintFace` calls (the extra singing texture) don't take a shape at all. */
-const PUFF_FACE_SHAPE = { spreadX: 1.9, spreadY: 1.9, tilt: 0.05 } as const;
+function paintPuffTummy(ctx: CanvasRenderingContext2D, size: number): void {
+  ctx.fillStyle = `#${PUFF_BELLY.toString(16).padStart(6, '0')}`;
+  ctx.beginPath();
+  ctx.ellipse(PUFF_TUMMY.x * size, PUFF_TUMMY.y * size, PUFF_TUMMY.rx * size, PUFF_TUMMY.ry * size, 0, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+/** The ball's ink, thinner by the ball's scale: the hull is grown on the critter's head and scaled with it. */
+const PUFF_OUTLINE = { ball: 0.0094, curl: 0.0085, feet: 0.009 } as const;
 
 const PUFF_FACE_PAINT: FacePaintOptions = {
   size: 256,
@@ -413,25 +437,27 @@ const PUFF_FACE_PAINT: FacePaintOptions = {
 };
 
 /** Painted once and shared by every puff, pet or hat — see `paintFace` budget
- *  note in ART_DIRECTION.md §7 (under 40 canvas textures game-wide). */
-let puffSingingTexture: ReturnType<typeof paintFace> | null = null;
+ *  note in ART_DIRECTION.md §7 (under 40 canvas textures game-wide). On her
+ *  fur, with her tummy, like every other face she makes. */
+let puffSingingTexture: ReturnType<typeof paintFaceOnFill> | null = null;
 
 function puffSingingFace() {
   if (!puffSingingTexture) {
     puffSingingTexture = markShared(
-      paintFace({
-        ...PUFF_FACE_PAINT,
-        eyeStyle: 'archHappy',
-        mouth: 'oh',
-        mouthW: PUFF_FACE_PAINT.mouthW! * 1.25,
-      }),
+      paintFaceOnFill(
+        PUFF_FUR,
+        {
+          ...PUFF_FACE_PAINT,
+          eyeStyle: 'archHappy',
+          mouth: 'oh',
+          mouthW: PUFF_FACE_PAINT.mouthW! * 1.25,
+        },
+        paintPuffTummy,
+      ),
     );
   }
   return puffSingingTexture;
 }
-
-/** The puff's ball is a sphere squashed by this; its face patch is squashed the same way, so it rides the surface. */
-const PUFF_BALL_SQUASH = [1, 0.92, 1.04] as const;
 
 let puffInstanceCount = 0;
 
@@ -458,54 +484,32 @@ export function createPuffCreature(options: PuffOptions): CreatureHandle {
 
   const furMat = toonMaterial(PUFF_FUR);
 
-  const ball = blob(PUFF_BALL_RADIUS, furMat, [...PUFF_BALL_SQUASH], 24);
+  // The ball is the critter's head mesh, scaled to hers by the Artist's
+  // `puff-ball` empty (its centre and its scale): a squashed ball with soft
+  // cheeks, her face baked into its own texture with her tummy under it.
+  const ballPlace = petEmpty('puff-ball');
+  head.position.copy(ballPlace.position);
+  const ball = petMesh('critter-head', furMat);
+  ball.name = 'pet.puff-ball';
+  ball.scale.copy(ballPlace.scale);
+  const face = sharedBakedFace('pet.puff', PUFF_FUR, PUFF_FACE_PAINT, paintPuffTummy);
+  face.applyTo(ball);
   head.add(ball);
-  addOutline(ball, 0.012);
+  addOutline(ball, PUFF_OUTLINE.ball, inkTint(PUFF_FUR));
+  const faceMaterial = face.material;
 
-  // The tummy patch: lighter pastel pink, protruding past the ball's own
-  // surface (ART_DIRECTION.md §5 — a marking that sits flush reads as a
-  // starburst intersection, not a patch).
-  //
-  // Low on the ball, under the mouth (books QA, Oct 2026): at y −0.15R it
-  // covered the lower half of the face, so Trilla showed no eyes in most
-  // moods — measured on the chapter books' pictures and in the park alike.
-  const tummy = decal(
-    blob(PUFF_BALL_RADIUS * 0.62 * 0.85, toonMaterial(PUFF_BELLY), [1, 0.85, 0.45], 14),
-  );
-  tummy.position.set(0, -PUFF_BALL_RADIUS * 0.46, PUFF_BALL_RADIUS * 0.76);
-  head.add(tummy);
-
-  // The one asymmetric feature every head needs (ART_DIRECTION.md §4): a
-  // little curl of hair, off-centre and leaning, so the silhouette isn't a
-  // perfect circle.
-  const curl = blob(PUFF_BALL_RADIUS * 0.24, toonMaterial(PUFF_CURL), [0.65, 1.35, 0.65], 12);
-  curl.position.set(PUFF_BALL_RADIUS * 0.22, PUFF_BALL_RADIUS * 0.98, -PUFF_BALL_RADIUS * 0.12);
-  curl.rotation.z = -0.5;
-  curl.rotation.x = 0.25;
+  // The curl of hair on top, hinged at the ball's centre like the head parts.
+  const curl = petMesh('puff-curl', toonMaterial(PUFF_CURL));
+  curl.castShadow = false;
   head.add(curl);
-  addOutline(curl, 0.011);
-
-  const face = sharedFacePatch('pet.puff', {
-    radius: PUFF_BALL_RADIUS,
-    ...PUFF_FACE_SHAPE,
-    ...PUFF_FACE_PAINT,
-  });
-  // The patch is a sphere of the ball's radius; the ball is squashed by
-  // PUFF_BALL_SQUASH, so its front is at 1.04R and an unsquashed patch sat
-  // 5.6 mm inside it — the face was buried in the fur. Squashed the same way,
-  // the patch rides the ball's own surface (one owner of the squash).
-  face.mesh.scale.set(...PUFF_BALL_SQUASH);
-  head.add(face.mesh);
-  const faceMaterial = face.mesh.material as MeshToonMaterial;
+  addOutline(curl, PUFF_OUTLINE.curl);
 
   if (variant === 'pet') {
-    const feet = solid(new Mesh(new SphereGeometry(0.06, 10, 8), furMat));
-    feet.position.set(0, PUFF_CENTRE_Y - PUFF_BALL_RADIUS * 0.98, PUFF_BALL_RADIUS * 0.4);
-    feet.scale.set(2.2, 0.65, 1.15);
+    const feet = petMesh('puff-feet', furMat);
     body.add(feet);
+    addOutline(feet, PUFF_OUTLINE.feet);
   }
-
-  head.position.y = PUFF_CENTRE_Y;
+  addAttachPoints('puff', body, head);
 
   // Measured before the song notes join the head: a burst of floating notes is
   // not part of how tall the creature is.
@@ -524,8 +528,11 @@ export function createPuffCreature(options: PuffOptions): CreatureHandle {
 
   const notes = createPuffNotes(seed + 1);
   head.add(notes.root);
-  const mouthLocalY = -PUFF_BALL_RADIUS * 0.1;
-  const mouthLocalZ = PUFF_BALL_RADIUS * 0.95;
+  // Where the notes come out: her mouth, just under the middle of her face.
+  if (!ball.geometry.boundingBox) ball.geometry.computeBoundingBox();
+  const ballFront = ball.geometry.boundingBox!.max;
+  const mouthLocalY = -0.1 * ballFront.y * ballPlace.scale.y;
+  const mouthLocalZ = 0.95 * ballFront.z * ballPlace.scale.z;
 
   const scheduler = createSongScheduler(rng, {
     min: 12,

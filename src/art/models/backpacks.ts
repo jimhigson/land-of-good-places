@@ -329,8 +329,8 @@ export function buildBackpacks(options: BackpackOptions): BackpackRig {
   // drive a worn puff's song either, and a bag that sang while you walked would
   // be a different (and much noisier) feature.
   add(['trillaHead'], () => {
+    // Her face is baked into her ball (`pets.ts`), so there is no patch to rename.
     const puff = createPuffCreature({ variant: 'hat' });
-    renameFacePatch(puff.body);
     // `body`, not `root`: the hat variant leaves the puff standing on its own
     // paws at the root, and its `head` group is the ball, 0.225 m up.
     const mount = new Group();
