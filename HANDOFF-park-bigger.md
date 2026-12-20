@@ -35,6 +35,9 @@ Old parks: max edge 103-115 m, mean 84.6. New: mean ~103.6, max ~141.
       its restart 0 solve runs alone with LGP_TRACE_LIVE=1 (scratchpad/pbig-s2r0-trace.log) to see if it
       loops or is just slow. Scratch is per-pid and accepted parks are written as they land, so a
       per-seed process is safe; manifest stamp is a sync read-modify-write (check all 16 lines at the end).
+      (05:51-06:28 lost: macOS `xargs -I` caps the command at 255 bytes and refused; only the diag ran.)
+      Run 3b, 06:30: scratchpad/pbig-seed.sh <n> via `xargs -P 6 -n 1`, seed 2 last; the lock is still
+      held by pbig-chain3.sh, which waits for scratchpad/pbig-seeds.done. Diag killed (seen enough).
       Budget: main's accepted restarts sum to 82 (seed 5 was r20) -> ~100 attempts, 25-60 min each here.
 - [ ] validate:parks, test:procgen one seed
 - [x] headless boot before/after (scratchpad/pbig-{before,after}-{high,low}-a.png, seed 5 unchanged since)
