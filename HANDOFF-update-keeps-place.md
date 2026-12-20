@@ -45,7 +45,10 @@ spot again" — must come back in the same space/room/deck.
   save.ts (seed dropped), green here.
 - PR #995 open. Gate bug filed as #993 (not fixed here).
 - Before (scratchpad/before, pre-fix builds): garden, hotel, castle all red, exit 1.
-- After (scratchpad/after-builds, fix builds of e6dc10014): all green, exit 0.
-- Running: check:exits; after-run on fresh builds of the rebased head
-  (scratchpad/after-head). Then fill the PR body, `git worktree remove
-  --force` each tree-b, remove this worktree.
+- After (scratchpad/after-head, fresh builds of the rebased head): all green, exit 0.
+- CI: `Coplanar faces` is red on main (the same kitten seam and hotel
+  BASELINE LOOSE appear on #991 and #992); not from this diff.
+- check:exits: left to CI (the local run was stopped; it is a check:* and
+  must go through lockf on the shared scratchpad check.lock).
+- The shared scratchpad is shared between agents: keep files under
+  scratchpad/update-keeps-place/, never at its top level.
