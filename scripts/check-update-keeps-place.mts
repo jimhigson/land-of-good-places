@@ -216,7 +216,7 @@ async function entryOf(page: Page): Promise<string> {
         'reading the entry chunk',
       );
     } catch (error) {
-      if (attempt > 40) throw error;
+      if (attempt > 6) throw error;
       await page.waitForTimeout(250);
     }
   }
@@ -250,7 +250,7 @@ async function gateUntil(page: Page, ms: number, done: (r: GateReading) => boole
           };
         }), 10_000, 'reading the gate');
       } catch (error) {
-        if (attempt > 40) throw error;
+        if (attempt > 6) throw error;
         await page.waitForTimeout(250);
       }
     }
@@ -337,7 +337,12 @@ async function runCase(
   b: { dir: string; entry: string },
   buildRoot: string,
 ): Promise<Outcome> {
+  const started = Date.now();
   const lines: string[] = [];
+  /** Said as it happens, on stderr, so a case that stalls says where. */
+  const step = (what: string): void => {
+    process.stderr.write(`[${c.name} +${((Date.now() - started) / 1000).toFixed(0)}s] ${what}\n`);
+  };
   server.root = a.dir;
   const profile = fs.mkdtempSync(path.join(buildRoot, `profile-${c.name}-`));
   const context: BrowserContext = await chromium.launchPersistentContext(profile, {
@@ -351,18 +356,21 @@ async function runCase(
   page.on('console', (message) => {
     if (message.type() === 'error' || message.type() === 'warning' || /put-down|restored|Land of Good Places/i.test(message.text())) {
       lines.push(`  console.${message.type()}: ${message.text().slice(0, 240)}`);
+      step(`console.${message.type()}: ${message.text().slice(0, 160)}`);
     }
   });
   let failure: string | null = null;
   try {
     // A returning player: A's worker installed and controlling.
     await page.goto(`${ORIGIN}/?seed=${SEED}`, { waitUntil: 'load' });
-    await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
+    await within(page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined)), 60_000, 'the service worker getting ready');
     await page.reload({ waitUntil: 'load' });
-    await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
+    await within(page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined)), 60_000, 'the service worker getting ready');
 
+    step('A worker controls the page; placing her');
     const placedAt = Date.now();
     await c.place(page, a.stamp);
+    step('placed; waiting for the autosave');
     const onA = await savedPlaceAfter(page, placedAt, 120_000);
     lines.push(`  build A, before the update: ${show(onA)}   [entry ${await entryOf(page)}]`);
     assert(onA !== null, 'build A never wrote a place — the case never got going');
@@ -387,14 +395,18 @@ async function runCase(
     // empties `#ui-root`, which the gate was mounted in), so today the way an
     // update reaches a playing child is exactly this reload.
     server.root = b.dir;
+    step(`on A at ${show(onA)}; deployed B, reloading`);
     const pressedAt = Date.now();
     await page.reload({ waitUntil: 'load' });
     const landed = await gateUntil(page, 90_000, (r) => r.entry === b.entry);
     lines.push(`  after the reload: ${JSON.stringify(landed)}`);
+    step(`after the reload: ${JSON.stringify(landed)}`);
     const entry = landed.entry;
     assert(entry === b.entry, `the update never landed: still on ${entry}, expected ${b.entry}`);
     await keepPlaying(page);
+    step('kept playing on B; waiting for the autosave');
     const onB = await savedPlaceAfter(page, pressedAt + 1, 90_000);
+    step(`on B at ${show(onB)}`);
     const moved = onB ? across(onA, onB) : Number.NaN;
     lines.push(`  build B, after the update:  ${show(onB)}   [entry ${entry}]  moved ${moved.toFixed(2)} m`);
     assert(onB !== null, 'build B never wrote a place after the update');
@@ -448,15 +460,9 @@ async function main(): Promise<void> {
 
   const server = await startServer();
   const outcomes: Outcome[] = [];
-  for (const c of cases) {
-    outcomes.push(
-      await within(runCase(c, server, a, b, buildRoot), 8 * 60_000, `case ${c.name}`).catch((error: unknown) => ({
-        name: c.name,
-        lines: [],
-        failure: error instanceof Error ? error.message : String(error),
-      })),
-    );
-  }
+  // Every wait inside a case is bounded, so a case ends on its own; no outer
+  // cap, which would walk away from a browser still open.
+  for (const c of cases) outcomes.push(await runCase(c, server, a, b, buildRoot));
   await server.close();
   if (!keep) {
     spawnSync('git', ['worktree', 'remove', '--force', tree], { cwd: ROOT });
