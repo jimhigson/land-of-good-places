@@ -15,8 +15,11 @@ import {
 } from 'three';
 import { PALETTE } from '../../core/palette';
 import type { PetGarmentSlot, PetOutfit } from '../../state/types';
-import { addOutline, solid, toonMaterial } from '../style/materials';
+import { addOutline, disposeTree, solid, toonMaterial } from '../style/materials';
 import { hasWalk, type AssetHandle, type CreatureHandle } from '../style/asset';
+import { chunkPart } from '../../world/lazyChunks';
+import type * as PetClothesKitModule from './petClothesKit';
+import { createPet } from './pets';
 
 /**
  * **The pets' clothes** — Jim, 20 Dec 2026: *"have a smaller [wardrobe] for
@@ -48,13 +51,15 @@ import { hasWalk, type AssetHandle, type CreatureHandle } from '../style/asset';
  * +Y up off the body, +Z the way the pet faces. A pet without them — every
  * pet today, built from primitives — is measured ({@link measurePetFit}).
  *
- * **Garments.** {@link registerGarmentMesh}`(garmentId, shape, build)`: `build`
- * returns the garment for that body plan, its origin at the attach point,
- * +Y up and +Z forward, in the **pet's own metres** (the pet standing
- * {@link PET_RENDER_HEIGHT} tall). The same frame the stand-ins here are built
- * in, so one replaces the other with nothing else changing. Unregistered pairs
- * draw the stand-in — which is why the whole feature stays behind
- * `petClothesLive()` until the real ones land.
+ * **Garments.** {@link registerGarmentMesh}`(garmentId, shape, build)`:
+ * `build(fit, side)` returns the garment for that body plan and that pet, its
+ * origin at the attach point, +Y up and +Z forward, in the frame of the part
+ * it hangs on (the attach point's parent). `fit` is the pet it goes on, so a
+ * garment authored once per plan can be scaled to each pet's sizer, or a hat
+ * to the head under it; `side` is which foot a shoe is for. The Artist's
+ * garments register themselves from a lazy chunk of their own
+ * ({@link PET_CLOTHES}, `petClothesKit.ts`). Unregistered pairs draw the
+ * stand-in — which is why the whole feature stays behind `petClothesLive()`.
  */
 
 /**
@@ -67,15 +72,17 @@ export type PetBodyShape = 'critter' | 'ripika' | 'puff' | 'keebKerb' | 'snake';
 /**
  * **What suits each body.** A hat suits everybody with a head. A jacket and a
  * dress want a waist under the head: the critters and RiPika have one; the puff
- * and Keeb-Kerb are one round body, and a snake is a coil. Shoes want feet: all
- * but the snakes have them (the puff's and Keeb-Kerb's are little blobs under
- * the ball, which is exactly where a shoe goes).
+ * and Keeb-Kerb are one round body, and a snake is a coil. Shoes want bare
+ * feet: the critters', RiPika's and the puff's (little blobs under the ball,
+ * which is exactly where a shoe goes). Not the snakes, who have none, and not
+ * Keeb-Kerb, who is never out of the mint boots with the cream cuffs that are
+ * part of who Keeb-Kerb is (`art/blend/keeb_kerb_constants.py`).
  */
 export const SHAPE_SLOTS: Readonly<Record<PetBodyShape, readonly PetGarmentSlot[]>> = {
   critter: ['hat', 'jacket', 'dress', 'shoes'],
   ripika: ['hat', 'jacket', 'dress', 'shoes'],
   puff: ['hat', 'shoes'],
-  keebKerb: ['hat', 'shoes'],
+  keebKerb: ['hat'],
   snake: ['hat'],
 };
 
@@ -95,8 +102,11 @@ export function petBodyShape(itemId: string): PetBodyShape | null {
   return null;
 }
 
-/** How a stand-in garment is drawn — see {@link buildStandIn}. */
-type GarmentStyle =
+/**
+ * What a garment *is*, whoever draws it: the name the Artist's file gives its
+ * nodes (`petClothesKit.ts`), and how a stand-in is roughed out ({@link buildStandIn}).
+ */
+export type GarmentStyle =
   | 'bobbleHat'
   | 'topHat'
   | 'sunHat'
@@ -327,7 +337,11 @@ export function measurePetFit(itemId: string, handle: AssetHandle): PetFit | nul
 
 // ------------------------------------------------------------- the garments
 
-type GarmentBuild = () => Object3D;
+/**
+ * One garment for one body plan: `fit` is the pet it goes on, `side` which
+ * foot a shoe is for (-1 left, 1 right; 1 for anything else).
+ */
+type GarmentBuild = (fit: PetFit, side: -1 | 1) => Object3D;
 
 const authored = new Map<string, GarmentBuild>();
 
@@ -339,6 +353,25 @@ const authored = new Map<string, GarmentBuild>();
  */
 export function registerGarmentMesh(garmentId: string, shape: PetBodyShape, build: GarmentBuild): void {
   authored.set(`${garmentId}|${shape}`, build);
+}
+
+/**
+ * **The Artist's clothes, a chunk of their own** — outside the boot set, since
+ * no pet starts with anything on. Importing it registers every garment it has
+ * ({@link registerGarmentMesh}), so whatever loads it, everything dressed
+ * afterwards wears the real thing. `main.ts` fetches it with the game while
+ * the clothes are on (`petClothesLive`); a parade member that is handed an
+ * outfit before it is here waits for it ({@link loadPetClothes}).
+ */
+export const PET_CLOTHES = chunkPart<typeof PetClothesKitModule>(
+  "the pets' clothes",
+  'src/art/models/petClothesKit.ts',
+  () => import('./petClothesKit'),
+);
+
+/** Fetches {@link PET_CLOTHES} once; resolves when its garments are registered. */
+export function loadPetClothes(): Promise<void> {
+  return PET_CLOTHES.load().then(() => undefined);
 }
 
 /** Everything a dressed pet is wearing, to take off again. */
@@ -357,8 +390,8 @@ export interface WornOutfit {
 export function wearOutfit(fit: PetFit, outfit: PetOutfit): WornOutfit {
   const worn: Object3D[] = [];
   const suits = SHAPE_SLOTS[fit.shape];
-  const put = (attach: Attach, garment: PetGarment, build: () => Object3D): void => {
-    const object = authored.get(`${garment.id}|${fit.shape}`)?.() ?? build();
+  const put = (attach: Attach, garment: PetGarment, side: -1 | 1, build: () => Object3D): void => {
+    const object = authored.get(`${garment.id}|${fit.shape}`)?.(fit, side) ?? build();
     object.name = `petGarment:${garment.id}`;
     object.matrixAutoUpdate = true;
     attach.local.decompose(object.position, object.quaternion, object.scale);
@@ -371,10 +404,10 @@ export function wearOutfit(fit: PetFit, outfit: PetOutfit): WornOutfit {
     const garment = id ? petGarment(id) : null;
     if (!garment) continue;
     if (slot === 'shoes') {
-      put(fit.feet[0], garment, () => buildStandIn(garment, fit, -1));
-      put(fit.feet[1], garment, () => buildStandIn(garment, fit, 1));
+      put(fit.feet[0], garment, -1, () => buildStandIn(garment, fit, -1));
+      put(fit.feet[1], garment, 1, () => buildStandIn(garment, fit, 1));
     } else {
-      put(slot === 'hat' ? fit.hat : fit.torso, garment, () => buildStandIn(garment, fit, 1));
+      put(slot === 'hat' ? fit.hat : fit.torso, garment, 1, () => buildStandIn(garment, fit, 1));
     }
   }
 
@@ -382,14 +415,10 @@ export function wearOutfit(fit: PetFit, outfit: PetOutfit): WornOutfit {
     remove(): void {
       for (const object of worn) {
         object.removeFromParent();
-        object.traverse((node) => {
-          if (!(node instanceof Mesh)) return;
-          node.geometry.dispose();
-          const material = node.material as Material | Material[];
-          for (const one of Array.isArray(material) ? material : [material]) {
-            if (one.side !== BackSide) one.dispose();
-          }
-        });
+        // Leaves what is shared alone: an authored garment's geometry is every
+        // pet's (`petClothesKit.ts`), and freeing it would re-upload it to the
+        // GPU the next time anybody dressed.
+        disposeTree(object);
       }
       worn.length = 0;
     },
@@ -398,20 +427,33 @@ export function wearOutfit(fit: PetFit, outfit: PetOutfit): WornOutfit {
 
 /**
  * **One garment on its own**, the way it hangs in the pets' wardrobe — the
- * critter's own (the body most of her pets have), at a critter's size, so the
+ * critter's own (the body most of her pets have), at a kitten's size, so the
  * rail shows exactly what a pet comes away wearing. An authored critter mesh,
- * once registered, is what hangs here too. Its origin is the attach point: a
- * hat's band, a coat's collar, a shoe's sole.
+ * once registered ({@link PET_CLOTHES}), is what hangs here too. Its origin is
+ * the attach point: a hat's band, a coat's collar, a shoe's sole.
  */
 export function displayGarment(id: string): Object3D | null {
   const garment = petGarment(id);
   if (!garment) return null;
-  const built = authored.get(`${garment.id}|critter`)?.() ?? buildStandIn(garment, DISPLAY_FIT, 1);
+  const real = authored.get(`${garment.id}|critter`);
+  const built = real ? real(displayFit(), 1) : buildStandIn(garment, DISPLAY_FIT, 1);
   built.name = `petGarment:${garment.id}`;
   return built;
 }
 
-/** A critter's measurements, for {@link displayGarment} — the kitten's, rounded. */
+let measuredKitten: PetFit | null = null;
+
+/**
+ * A real kitten's fit, measured once, for an authored garment on the rail: it
+ * is built in the critter's own metres and scaled by the pet it goes on, so
+ * the rail asks a real pet rather than a rounded one.
+ */
+function displayFit(): PetFit {
+  measuredKitten ??= measurePetFit('pet.kitten', createPet('kitten')) ?? DISPLAY_FIT;
+  return measuredKitten;
+}
+
+/** A critter's measurements, for {@link displayGarment}'s stand-ins — the kitten's, rounded. */
 const DISPLAY_FIT: PetFit = {
   shape: 'critter',
   hat: { parent: new Group(), local: new Matrix4() },

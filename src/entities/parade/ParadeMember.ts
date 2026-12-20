@@ -4,7 +4,7 @@ import { disposeTree } from '../../art/style/materials';
 import { hasWalk, type AssetHandle, type CreatureHandle } from '../../art/style/asset';
 import type { Expression } from '../../art/style/faces';
 import { createJetpack, type JetpackHandle } from '../../art/models/jetpack';
-import { measurePetFit, wearOutfit, type PetFit, type WornOutfit } from '../../art/models/petClothes';
+import { PET_CLOTHES, loadPetClothes, measurePetFit, wearOutfit, type PetFit, type WornOutfit } from '../../art/models/petClothes';
 import { petClothesLive } from '../../state/petClothesPreview';
 import type { PetOutfit } from '../../state/types';
 import { KID_HEIGHT } from '../../art/models/kid';
@@ -511,6 +511,8 @@ export class ParadeMember {
   private worn: WornOutfit | null = null;
   /** The outfit {@link worn} was made from, so an unchanged one is not rebuilt. */
   private wornKey = '';
+  /** The newest outfit `wear` was handed — put on when the clothes chunk arrives. */
+  private waitingFor: PetOutfit | undefined = undefined;
 
   /** Scratch for turning {@link slideOffset} into the world frame each frame. */
   private readonly slideLift = new Vector3();
@@ -564,6 +566,18 @@ export class ParadeMember {
   wear(outfit: PetOutfit | undefined): void {
     const key = petClothesLive() && outfit && this.fit ? JSON.stringify(outfit) : '';
     if (key === this.wornKey) return;
+    // The real clothes are a chunk of their own (`PET_CLOTHES`): until they
+    // are here she wears nothing rather than a stand-in, and puts on the
+    // newest outfit she was handed the moment they arrive.
+    this.waitingFor = outfit;
+    if (key && !PET_CLOTHES.loaded) {
+      void loadPetClothes().then(() => {
+        // Forget what was last applied, so the outfit she waited in goes on.
+        this.wornKey = '\u0000';
+        this.wear(this.waitingFor);
+      });
+      return;
+    }
     this.wornKey = key;
     this.worn?.remove();
     this.worn = key && outfit && this.fit ? wearOutfit(this.fit, outfit) : null;
