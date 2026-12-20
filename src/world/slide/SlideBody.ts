@@ -23,7 +23,7 @@
  * ({@link SlideBody.pose}).
  */
 import { Matrix4, Quaternion, Vector3, type Object3D } from 'three';
-import type { BufferAttribute, Mesh } from 'three';
+import type { BufferAttribute, BufferGeometry, Mesh } from 'three';
 import type { Physics, RigidBody } from '../../physics/Physics';
 import { SLIDER_GROUPS } from '../../physics/Physics';
 import { SlideFrame, type SlideRide } from '../building/SlideRide';
@@ -187,6 +187,20 @@ export interface SlideRider {
   readonly head: Object3D;
   readonly leftLeg: Object3D;
   readonly rightLeg: Object3D;
+  /**
+   * **What of her is drawn, part by part**: each part's geometry and the node
+   * that places it in the world. Left out, every visible mesh under
+   * {@link root} — her own model. One of the crowd is drawn instanced, from
+   * empty stand-ins (`InstancedCrowd`), so it says here what it draws.
+   */
+  readonly drawnParts?: (visit: (node: Object3D, geometry: BufferGeometry) => void) => void;
+  /**
+   * Whether the ride bends her legs and head at the hips and neck as her
+   * pieces bend ({@link SlideBody.pose}). Yes unless said: one of the crowd is
+   * posed by her own update after the ride has placed her, which would undo
+   * the bend, so she lies straight on her middle.
+   */
+  readonly bends?: boolean;
 }
 
 type PieceName = 'legs' | 'middle' | 'head';
@@ -234,6 +248,8 @@ export class SlideBody {
   private readonly physics: Physics;
   private readonly slide: SlideRide;
   private readonly tuning: SlideTuning;
+  /** Who her pieces meet (`Physics.ts`): hers by default, the crowd's for one of the crowd. */
+  private readonly groups: number;
   private readonly samples: Vector3[];
   private readonly frame = new SlideFrame();
   private pieces: Piece[] = [];
@@ -276,10 +292,11 @@ export class SlideBody {
   /** How fast she is going down the chute, m/s (negative if she is sliding back). */
   along = 0;
 
-  constructor(physics: Physics, slide: SlideRide, tuning: SlideTuning = SLIDE_TUNING) {
+  constructor(physics: Physics, slide: SlideRide, tuning: SlideTuning = SLIDE_TUNING, groups: number = SLIDER_GROUPS) {
     this.physics = physics;
     this.slide = slide;
     this.tuning = tuning;
+    this.groups = groups;
     const count = Math.max(2, Math.ceil(slide.length * SAMPLES_PER_METRE));
     this.samples = Array.from({ length: count + 1 }, (_, i) => slide.pointAt(i / count, new Vector3()).clone());
   }
@@ -310,22 +327,30 @@ export class SlideBody {
     this.leave();
     this.toes.set(0, 0, 0);
     rider.group.updateMatrixWorld(true);
+    // Her root too: one of the crowd's is not under `group` (see `SlideRider`).
+    rider.root.updateMatrixWorld(true);
     const her = rider.group.getWorldQuaternion(new Quaternion());
     const herAt = rider.group.getWorldPosition(new Vector3());
     const hips = rider.leftLeg.getWorldPosition(new Vector3()).add(rider.rightLeg.getWorldPosition(new Vector3())).multiplyScalar(0.5);
     const neck = rider.head.getWorldPosition(new Vector3());
     const points: Record<PieceName, number[]> = { legs: [], middle: [], head: [] };
-    rider.root.traverseVisible((node) => {
-      const mesh = node as Partial<Mesh> & Object3D;
-      const position = mesh.isMesh ? (mesh.geometry?.getAttribute('position') as BufferAttribute | undefined) : undefined;
+    const take = (node: Object3D, position: BufferAttribute | undefined): void => {
       if (!position) return;
-      const name = pieceOf(mesh, rider);
+      const name = pieceOf(node, rider);
       const list = points[name];
       for (let i = 0; i < position.count; i += 1) {
-        _v.fromBufferAttribute(position, i).applyMatrix4(mesh.matrixWorld);
+        _v.fromBufferAttribute(position, i).applyMatrix4(node.matrixWorld);
         list.push(_v.x, _v.y, _v.z);
       }
-    });
+    };
+    if (rider.drawnParts) {
+      rider.drawnParts((node, geometry) => take(node, geometry.getAttribute('position') as BufferAttribute | undefined));
+    } else {
+      rider.root.traverseVisible((node) => {
+        const mesh = node as Partial<Mesh> & Object3D;
+        take(mesh, mesh.isMesh ? (mesh.geometry?.getAttribute('position') as BufferAttribute | undefined) : undefined);
+      });
+    }
     const origins: Record<PieceName, Vector3> = { legs: hips, middle: herAt, head: neck };
     const R = this.physics.R;
     const inverse = her.clone().invert();
@@ -349,7 +374,7 @@ export class SlideBody {
         .setFrictionCombineRule(R.CoefficientCombineRule.Min)
         .setRestitution(0)
         .setMass(PIECE_MASS[name])
-        .setCollisionGroups(SLIDER_GROUPS);
+        .setCollisionGroups(this.groups);
       const { body } = this.physics.addFreeBody(origin.x, origin.y, origin.z, her, desc, 'a child on the slide');
       body.setAngularDamping(this.tuning.tumble);
       made[name] = { name, body };
@@ -363,7 +388,7 @@ export class SlideBody {
     this.middle = middle;
     this.legs = legs;
     const herInverse = rider.group.matrixWorld.clone().invert();
-    this.bends = [rider.leftLeg, rider.rightLeg, rider.head].map((part) => {
+    this.bends = (rider.bends === false ? [] : [rider.leftLeg, rider.rightLeg, rider.head]).map((part) => {
       const piece = part === rider.head ? head : legs;
       const origin = origins[piece.name];
       return {

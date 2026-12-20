@@ -338,6 +338,23 @@ export class InstancedCrowd {
   }
 
   /**
+   * **Each part `member` draws**: the stand-in that places it (its
+   * `matrixWorld` is the part's world transform, as {@link commit} uploads it)
+   * and the geometry it is drawn with. Hidden parts — another hairstyle,
+   * another bag — and parts the crowd draws nothing of are left out. For a
+   * question about her drawn shape: the ginormous slide builds her body from
+   * it (`SlideBody`, `world/slide/roofRiders.ts`).
+   */
+  forEachDrawnPart(member: CrowdMember, visit: (node: Object3D, geometry: BufferGeometry) => void): void {
+    for (let p = 0; p < this.parts.length; p += 1) {
+      const part = this.parts[p];
+      const proxy = member.proxies[p];
+      if (!part || !proxy || !member.shown[p] || part.variants.length === 0) continue;
+      visit(proxy, part.source.geometry);
+    }
+  }
+
+  /**
    * Adds a member and hands back its skeleton.
    *
    * Throws past `capacity` rather than silently dropping a child — a park that

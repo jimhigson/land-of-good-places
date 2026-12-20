@@ -501,6 +501,7 @@ export class KidCrowd {
       // This child's own style, not the prototype's: a name label sized off
       // `modelHeight` would sit inside a spiky-haired child's hair.
       height: (this.heights.get(hairStyle) ?? this.modelHeight) * scale,
+      drawnParts: (visit) => this.crowd.forEachDrawnPart(member, visit),
       setExpression: (expression: Expression) => {
         if (facePart < 0) return;
         const variant = FACE_ORDER.indexOf(expression);

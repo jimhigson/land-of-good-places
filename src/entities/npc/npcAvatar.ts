@@ -1,4 +1,4 @@
-import { Group, type Object3D } from 'three';
+import { Group, type BufferGeometry, type Mesh, type Object3D } from 'three';
 import type { Expression } from '../../art/style/faces';
 import type { CreatureHandle } from '../../art/style/asset';
 import type { CharacterModel } from '../CharacterModel';
@@ -56,6 +56,12 @@ export interface NpcAvatar {
    * `CharacterModel.update`.
    */
   tick?(dt: number): void;
+  /**
+   * **What of her is drawn, part by part** — see {@link forEachDrawnPart},
+   * which is how to ask. Set by the instanced crowd, whose rig is empty
+   * stand-ins; absent for a real model, whose visible meshes are the answer.
+   */
+  drawnParts?(visit: (node: Object3D, geometry: BufferGeometry) => void): void;
   /**
    * Set only by the instanced crowd — `NpcSystem` reads this to know whether
    * a character needs `KidCrowd.crowd.commit()` each frame. A one-off
@@ -140,4 +146,21 @@ export function creatureAvatar(handle: CreatureHandle): NpcAvatar {
     height: handle.height,
     setExpression: (expression) => handle.setExpression(expression),
   };
+}
+
+/**
+ * **Each part of her that is drawn**: its geometry, and the node whose
+ * `matrixWorld` places it. The one way to ask an {@link NpcAvatar} its drawn
+ * shape, whichever kind it is — the ginormous slide builds one of the crowd's
+ * body from it (`world/slide/roofRiders.ts`).
+ */
+export function forEachDrawnPart(avatar: NpcAvatar, visit: (node: Object3D, geometry: BufferGeometry) => void): void {
+  if (avatar.drawnParts) {
+    avatar.drawnParts(visit);
+    return;
+  }
+  avatar.rig.root.traverseVisible((node) => {
+    const mesh = node as Partial<Mesh> & Object3D;
+    if (mesh.isMesh && mesh.geometry) visit(mesh, mesh.geometry);
+  });
 }

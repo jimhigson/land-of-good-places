@@ -153,6 +153,14 @@ export const PEOPLE_GROUPS = ((PEOPLE << 16) | (ALL & ~SLIDER)) >>> 0;
 /** How long the step that lets queries see a body put down is, seconds: long enough to step at all (a zero step rebuilds nothing). */
 const SEE_PLACED_DT = 1e-6;
 export const SLIDER_GROUPS = ((SLIDER << 16) | (ALL & ~PEOPLE)) >>> 0;
+/**
+ * **One of the crowd sliding down the slide** (`world/slide/roofRiders.ts`): a
+ * slider that meets everything a slider meets but another slider. She can
+ * board the chute from the top while one of the crowd is still on it, and two
+ * bodies pressed together in a trough are a launch (`SlideBody`'s
+ * `SPARE_LIFT` note) — so the crowd's sliders never touch hers.
+ */
+export const CROWD_SLIDER_GROUPS = ((SLIDER << 16) | (ALL & ~PEOPLE & ~SLIDER)) >>> 0;
 /** A ball: meets everything. */
 export const LOOSE_GROUPS = ((LOOSE << 16) | ALL) >>> 0;
 /**
