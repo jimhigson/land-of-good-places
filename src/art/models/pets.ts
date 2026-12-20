@@ -1,4 +1,6 @@
 import {
+  BufferGeometry,
+  Float32BufferAttribute,
   Group,
   InstancedMesh,
   Matrix4,
@@ -14,7 +16,7 @@ import {
 import { PALETTE, Rng } from '../style/bridge';
 import { ART } from '../style/artPalette';
 import { visibleBounds, visiblePoints, visibleTop } from '../style/measure';
-import { addOutline, decal, disposeTree, markShared, showMap, solid, toonMaterial } from '../style/materials';
+import { addOutline, addSmoothOutline, decal, disposeTree, inkTint, markShared, showMap, solid, toonMaterial } from '../style/materials';
 import { sharedFacePatch } from '../style/sharedFace';
 import { paintFace, type Expression, type FacePaintOptions } from '../style/faces';
 import { applyWalk, blob, type CreatureHandle } from '../style/asset';
@@ -70,14 +72,46 @@ export const WIDTH_CAPPED_PETS: readonly PetKind[] = ['keebKerb'];
  */
 type RecipeKind = Exclude<PetKind, 'puff' | 'ripika' | 'keebKerb'>;
 
+/**
+ * Soft round ears — a bunny's tower up, a mouse's are dishes: one 0.09 m ball,
+ * squashed by `scale`, raised `lift` over the top of the skull and leaned out
+ * by `tilt` radians, all in {@link RECIPES}' colour `ear`.
+ */
+interface RoundEars {
+  readonly shape: 'round';
+  readonly scale: readonly [number, number, number];
+  readonly lift: number;
+  readonly tilt: number;
+}
+
+/**
+ * A cat's ears: two pointed triangles in the fur colour, each with a pink
+ * triangle (the recipe's `ear`) set into its front face. Jim, 20 Dec 2026:
+ * *"Make the little kitten pet have triangular cat ears."* See {@link pointedEars}.
+ *
+ * Every length is in the head's own metres, before the sizer.
+ */
+interface PointedEars {
+  readonly shape: 'pointed';
+  /** Across the ear's base, and from base to tip — the base sits inside the skull. */
+  readonly width: number;
+  readonly height: number;
+  /** Front to back: thin enough to read as a flat triangle, thick enough to have an edge. */
+  readonly depth: number;
+  /** Where on the skull it grows from: radians round from the very top, towards the side. */
+  readonly around: number;
+  /** How far it leans out, in radians from upright. Less than `around`, so it stands up more than the skull curves away. */
+  readonly tilt: number;
+  /** How deep the base is buried under the skull, so its outer corner never shows a gap. */
+  readonly sink: number;
+}
+
 interface PetRecipe {
   readonly fur: number;
   readonly belly: number;
+  /** The whole ear on a bunny or mouse; the pink inside of a kitten's. */
   readonly ear: number;
-  /** Ear size and lean: a bunny's tower up, a kitten's are little triangles. */
-  readonly earScale: readonly [number, number, number];
-  readonly earLift: number;
-  readonly earTilt: number;
+  readonly ears: RoundEars | PointedEars;
   readonly tail: 'puff' | 'long';
   readonly displayName: string;
 }
@@ -87,9 +121,7 @@ const RECIPES: Readonly<Record<RecipeKind, PetRecipe>> = {
     fur: PALETTE.blossomWhite,
     belly: ART.cream,
     ear: PALETTE.blossomPink,
-    earScale: [0.42, 1.45, 0.5],
-    earLift: 0.22,
-    earTilt: 0.16,
+    ears: { shape: 'round', scale: [0.42, 1.45, 0.5], lift: 0.22, tilt: 0.16 },
     tail: 'puff',
     displayName: 'Bunny',
   },
@@ -97,9 +129,7 @@ const RECIPES: Readonly<Record<RecipeKind, PetRecipe>> = {
     fur: ART.corgiTan,
     belly: ART.cream,
     ear: PALETTE.cheek,
-    earScale: [0.6, 0.75, 0.4],
-    earLift: 0.13,
-    earTilt: 0.3,
+    ears: { shape: 'pointed', width: 0.13, height: 0.17, depth: 0.06, around: 0.65, tilt: 0.35, sink: 0.045 },
     tail: 'long',
     displayName: 'Kitten',
   },
@@ -107,9 +137,7 @@ const RECIPES: Readonly<Record<RecipeKind, PetRecipe>> = {
     fur: PALETTE.markerLilac,
     belly: ART.cream,
     ear: PALETTE.blossomPink,
-    earScale: [0.85, 0.85, 0.28],
-    earLift: 0.14,
-    earTilt: 0.42,
+    ears: { shape: 'round', scale: [0.85, 0.85, 0.28], lift: 0.14, tilt: 0.42 },
     tail: 'long',
     displayName: 'Mouse',
   },
@@ -262,27 +290,15 @@ export function createPet(kind: PetKind): PetHandle {
   body.add(head);
 
   const skullR = 0.155;
-  const skull = blob(skullR, furMat, [1, 0.94, 0.96], 22);
+  const skull = blob(skullR, furMat, SKULL_SQUASH, 22);
   head.add(skull);
   addOutline(skull, 0.012);
 
-  // Both ears in one instanced mesh: identical geometry, mirrored placement.
-  const ears = new InstancedMesh(new SphereGeometry(0.09, 12, 9), toonMaterial(recipe.ear), 2);
-  ears.castShadow = false;
-  ears.receiveShadow = true;
-  const matrix = new Matrix4();
-  const rotation = new Quaternion();
-  const axis = new Vector3(0, 0, 1);
-  const scale = new Vector3(recipe.earScale[0], recipe.earScale[1], recipe.earScale[2]);
-  const position = new Vector3();
-  [-1, 1].forEach((side, index) => {
-    rotation.setFromAxisAngle(axis, -side * recipe.earTilt);
-    position.set(side * 0.09, 0.1 + recipe.earLift, -0.01);
-    matrix.compose(position, rotation, scale);
-    ears.setMatrixAt(index, matrix);
-  });
-  ears.instanceMatrix.needsUpdate = true;
-  head.add(ears);
+  head.add(
+    recipe.ears.shape === 'round'
+      ? roundEars(recipe.ears, toonMaterial(recipe.ear))
+      : pointedEars(recipe.ears, skullR, furMat, toonMaterial(recipe.ear), inkTint(recipe.fur)),
+  );
 
   const tail =
     recipe.tail === 'puff'
@@ -330,6 +346,143 @@ export function createPet(kind: PetKind): PetHandle {
     setExpression: (name: Expression) => face.setExpression(name),
     setWalkPhase: (phase: number, speed: number) => applyWalk(null, body, phase, speed, 0.85, 0.075),
   };
+}
+
+/** How the recipe pets' skull ball is squashed — read by the ears too, so they grow from the skull that is drawn. */
+const SKULL_SQUASH: [number, number, number] = [1, 0.94, 0.96];
+
+/** Both round ears in one instanced mesh: identical geometry, mirrored placement. */
+function roundEars(ears: RoundEars, material: MeshToonMaterial): InstancedMesh {
+  const mesh = new InstancedMesh(new SphereGeometry(0.09, 12, 9), material, 2);
+  mesh.castShadow = false;
+  mesh.receiveShadow = true;
+  const matrix = new Matrix4();
+  const rotation = new Quaternion();
+  const axis = new Vector3(0, 0, 1);
+  const scale = new Vector3(ears.scale[0], ears.scale[1], ears.scale[2]);
+  const position = new Vector3();
+  [-1, 1].forEach((side, index) => {
+    rotation.setFromAxisAngle(axis, -side * ears.tilt);
+    position.set(side * 0.09, 0.1 + ears.lift, -0.01);
+    matrix.compose(position, rotation, scale);
+    mesh.setMatrixAt(index, matrix);
+  });
+  mesh.instanceMatrix.needsUpdate = true;
+  return mesh;
+}
+
+/**
+ * **A kitten's two pointed ears, as one mesh**: each a flat-faced triangular
+ * pyramid in the fur colour — a triangle in front, a triangle behind, the
+ * apex leaning a little back so the front face tips up to the camera — with a
+ * smaller pink triangle set a few millimetres *into* that front face.
+ *
+ * The pink is part of the same geometry, not a patch laid over it: the front
+ * face is cut into a fur rim and a pink middle that meet edge to edge
+ * (`src/art/models/CLAUDE.md` — one surface, nothing positioned to track
+ * another), and two material groups colour them. The pink sits recessed
+ * rather than coplanar with the rim, which is what an ear does, and leaves the
+ * rim catching the light as an edge.
+ *
+ * **Grown from the skull that is drawn.** Each ear stands on the skull
+ * ellipsoid ({@link SKULL_SQUASH} of `skullR`) at `around` radians from the
+ * top, its base buried `sink` under the surface. A triangle's base is a
+ * straight line and a skull is not, so too shallow a sink leaves the outer
+ * corner hanging in the air beside the head: at these numbers every base
+ * corner sits at most 0.90 of the way out to the skull's surface (measured,
+ * 20 Dec 2026), so nothing shows under the ear from any side.
+ *
+ * Both ears are baked into one geometry rather than instanced, so they can
+ * carry one ink outline between them (ART_DIRECTION.md §2 — ears are
+ * silhouette parts) at three draw calls: fur, pink, outline. The right ear is
+ * the left one *rotated*, never mirrored by a negative scale, so neither is
+ * wound inside out. `sizeToStandard` measures the result like anything else.
+ */
+function pointedEars(
+  ears: PointedEars,
+  skullR: number,
+  fur: MeshToonMaterial,
+  pink: MeshToonMaterial,
+  outline: number,
+): Mesh {
+  const { width: w, height: h, depth: d } = ears;
+  // The ear in its own frame: base on y = 0, tip up +Y, front face towards +Z.
+  const A = new Vector3(-w / 2, 0, d / 2);
+  const B = new Vector3(w / 2, 0, d / 2);
+  const backA = new Vector3(-w / 2, 0, -d / 2);
+  const backB = new Vector3(w / 2, 0, -d / 2);
+  const tip = new Vector3(0, h, -d / 4);
+
+  // The pink: the front triangle shrunk about a point a third of the way up
+  // its middle, so a fur rim runs up both sides and over the tip, and its
+  // foot disappears into the head; then pressed back into the face.
+  const frontNormal = new Vector3().subVectors(B, A).cross(new Vector3().subVectors(tip, A)).normalize();
+  const centre = new Vector3(0, 0, d / 2).lerp(tip, 0.32);
+  const inset = (corner: Vector3): Vector3 =>
+    corner.clone().lerp(centre, 0.4).addScaledVector(frontNormal, -0.005);
+  const a = inset(A);
+  const b = inset(B);
+  const t = inset(tip);
+
+  // Outward-wound triangles. Fur first, pink after, so each is one group.
+  const furTris: Vector3[][] = [
+    [A, B, b], [A, b, a], // front rim, along the base
+    [B, tip, t], [B, t, b], // front rim, outer edge
+    [tip, A, a], [tip, a, t], // front rim, inner edge
+    [backB, backA, tip], // back
+    [backA, A, tip], // side
+    [B, backB, tip], // side
+    [A, backA, backB], [A, backB, B], // base, inside the skull
+  ];
+  const pinkTris: Vector3[][] = [[a, b, t]];
+
+  // Where on the skull each ear stands: along `around` from the top, on the
+  // squashed ball, `sink` below its surface.
+  const [sx, sy] = SKULL_SQUASH;
+  const out = Math.sin(ears.around);
+  const up = Math.cos(ears.around);
+  const surface = 1 / Math.hypot(out / (skullR * sx), up / (skullR * sy));
+  const reach = surface - ears.sink;
+
+  const placements = [-1, 1].map((side) =>
+    new Matrix4().compose(
+      new Vector3(side * out * reach, up * reach, -0.015),
+      new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), -side * ears.tilt),
+      new Vector3(1, 1, 1),
+    ),
+  );
+
+  const positions: number[] = [];
+  const point = new Vector3();
+  const write = (tris: Vector3[][]): number => {
+    const start = positions.length / 3;
+    for (const placement of placements) {
+      for (const tri of tris) {
+        for (const corner of tri) {
+          point.copy(corner).applyMatrix4(placement);
+          positions.push(point.x, point.y, point.z);
+        }
+      }
+    }
+    return positions.length / 3 - start;
+  };
+  const furCount = write(furTris);
+  const pinkCount = write(pinkTris);
+
+  const geometry = new BufferGeometry();
+  geometry.setAttribute('position', new Float32BufferAttribute(positions, 3));
+  geometry.addGroup(0, furCount, 0);
+  geometry.addGroup(furCount, pinkCount, 1);
+  // Non-indexed, so every face keeps its own flat normal: crisp folds, like felt.
+  geometry.computeVertexNormals();
+
+  const mesh = new Mesh(geometry, [fur, pink]);
+  mesh.name = 'pet.ears.pointed';
+  mesh.castShadow = false;
+  mesh.receiveShadow = true;
+  // Welded first: an apex is exactly what the plain hull tears apart.
+  addSmoothOutline(mesh, 0.011, outline);
+  return mesh;
 }
 
 // ------------------------------------------------------- the singing puff
