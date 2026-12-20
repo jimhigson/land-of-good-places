@@ -28,6 +28,9 @@ import { shopItem, type ShopItem } from '../../world/building/shops/catalogue';
 import { FERRIS_CAR_COLOURS } from './wheelProp';
 import { ART } from '../../art/style/artPalette';
 import { createKid } from '../../art/models/kid';
+import { measurePetFit, wearOutfit } from '../../art/models/petClothes';
+import { petClothesLive } from '../../state/petClothesPreview';
+import type { PetOutfit } from '../../state/types';
 import { PET_KINDS, createPet } from '../../art/models/pets';
 
 /**
@@ -608,9 +611,9 @@ export function createGondola(companionUid: string | null = null): Gondola {
   // line (see the seat-height block at the top of this file); this is the extra
   // courtesy of putting the biggest heads where the view matters least.
   const boarding = owned
-    .map((item) => shopItem(item.id))
-    .filter((entry): entry is ShopItem => entry !== null)
-    .map((entry) => ({ entry, handle: entry.model() }))
+    .map((item) => ({ item, entry: shopItem(item.id) }))
+    .filter((pair): pair is { item: (typeof owned)[number]; entry: ShopItem } => pair.entry !== null)
+    .map(({ item, entry }) => ({ entry, handle: dressed(item.id, item.outfit, entry.model()) }))
     .sort((a, b) => b.handle.height - a.handle.height);
 
   boarding.forEach(({ entry, handle }, index) => {
@@ -1134,4 +1137,16 @@ function facing(x: number): number {
 function asCreature(handle: AssetHandle): CreatureHandle | null {
   const candidate = handle as Partial<CreatureHandle>;
   return typeof candidate.setWalkPhase === 'function' && candidate.head ? (handle as CreatureHandle) : null;
+}
+
+/**
+ * A passenger in what it chose at the pets' wardrobe, exactly as it walks
+ * behind her — dressed on the model as built, before it is seated. The
+ * gondola's own sweep (`disposeTree` on its root) takes the clothes with it.
+ */
+function dressed<T extends Parameters<typeof measurePetFit>[1]>(id: string, outfit: PetOutfit | undefined, handle: T): T {
+  if (!outfit || !petClothesLive()) return handle;
+  const fit = measurePetFit(id, handle);
+  if (fit) wearOutfit(fit, outfit);
+  return handle;
 }
