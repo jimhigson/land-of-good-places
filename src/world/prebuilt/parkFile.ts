@@ -97,7 +97,8 @@ export interface ParkFile {
   /**
    * The park's whole-park digest (`scripts/lib/parkDigest.mts`), written by
    * `build:parks` once the file is proven to build it. Saved positions are
-   * stamped with it (`parkStamp`). Absent in a file the build has not finished.
+   * stamped with it (`parkStamp`), for information only — it does not gate the
+   * restore. Absent in a file the build has not finished.
    */
   readonly digest?: string;
   /**

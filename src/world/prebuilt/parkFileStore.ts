@@ -46,10 +46,11 @@ export function offeredParkFile(): ParkFile | null {
 /**
  * **Which park this is, exactly** — the offered file's whole-park digest
  * (`build:parks` writes it after proving the file), or null with no file. A
- * saved position is stamped with it and only restored into the same park
- * (`main.ts`): a seed's park changes when its restart is re-found or its
- * generator changes, and a spot measured in the old one can stand inside a
- * collider of the new.
+ * saved position is stamped with it (`SavedPlace.park`) — **informational
+ * since 20 Dec 2026**: it no longer gates the restore (`main.ts`'s
+ * `placeIsInThisPark`). It hashes the whole park source closure, so it changed
+ * on almost every deploy and an update put her back at the gate; a spot the
+ * new park covers is the put-down rule's to move her off (`Game.restorePlace`).
  */
 export function parkStamp(): string | null {
   return typeof offered?.digest === 'string' ? offered.digest : null;
