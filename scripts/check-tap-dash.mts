@@ -259,6 +259,14 @@ const FRAME_STEPS = [1 / 60, 1 / 30];
  * budget, I don't care"*).
  */
 const ARRIVE_BY = DASH_MAX_SECONDS + 0.5;
+/**
+ * How near the walk budget a journey's walk may be and go unjudged either way:
+ * one walked in up to {@link DASH_WALK_SECONDS} less this must be walked in
+ * real time, one walked in more than the budget plus this must be sped up, and
+ * in between the navigator's estimate (`walkSecondsEstimate`) may fall either
+ * side. Half a second: a hop or a corner more or less than it guessed.
+ */
+const PACE_MARGIN = 0.5;
 /** The longest route on a seed must take at least this: the cap is reached — nine tenths of the walk budget. */
 const LONGEST_AT_LEAST = DASH_WALK_SECONDS * 0.9;
 /** How much further from the marker than the walk a dash may come to rest. */
@@ -344,6 +352,8 @@ interface JourneyReport {
   readonly to: readonly [number, number];
   readonly metres: number;
   readonly cruise: number;
+  /** Her walk as the navigator estimated it when it planned the journey (`walkSecondsEstimate`): what decides walked or sped up. */
+  readonly estimate: number;
   readonly dt: number;
   readonly dash: JourneyRun;
   readonly walk: JourneyRun;
@@ -542,6 +552,7 @@ async function child(seed: number): Promise<void> {
   // target, and the player's own ground and hop height.
   const nav = navigator as unknown as {
     remainingRoute(): number;
+    walkSecondsLeft(): number;
     cruiseBoost: number;
     target: { x: number; y: number; z: number };
     route: Float32Array;
@@ -699,6 +710,7 @@ async function child(seed: number): Promise<void> {
     const steerState = steer as unknown as typeof nav;
     const metres = steerState.remainingRoute();
     const cruise = steerState.cruiseBoost;
+    const estimate = steerState.walkSecondsLeft();
     const target = { x: steerState.target.x, z: steerState.target.z };
 
     // **A door across her route, at full speed** — the band the hotel's own
@@ -905,7 +917,7 @@ async function child(seed: number): Promise<void> {
       hitchDone,
       maxScale,
     };
-    return { run, metres, cruise, samples: trace.length };
+    return { run, metres, cruise, estimate, samples: trace.length };
   };
 
   const journeys: JourneyReport[] = [];
@@ -921,6 +933,7 @@ async function child(seed: number): Promise<void> {
         to: [pair.to.x, pair.to.z],
         metres: dash.metres,
         cruise: dash.cruise,
+        estimate: dash.estimate,
         dt,
         dash: dash.run,
         walk: walk.run,
@@ -961,7 +974,11 @@ async function child(seed: number): Promise<void> {
   if (!plan) throw new Error('check:tap-dash: the lobby declares no mezzanine — choose another interior journey');
   const lobby = (x: number, z: number, y: number) => ({ x: LOBBY.originX + x, z: LOBBY.originZ + z, y });
   const lobbyFloor = lobby(0, LOBBY.halfZ - 4, 0);
+  // The first of these is the one long enough to be sped up under the 8 s
+  // walk budget (Jim, 20 Dec 2026): the front corner of the floor to the far
+  // end of the gallery. The other two are walked, and must be, in real time.
   const interiorTrips: Journey[] = [
+    { from: lobby(-LOBBY.halfX + 3, LOBBY.halfZ - 3, 0), to: lobby(plan.maxX - 2, (plan.minZ + plan.maxZ) / 2, plan.height), metres: 0 },
     { from: lobbyFloor, to: lobby(6, (plan.minZ + plan.maxZ) / 2, plan.height), metres: 0 },
     { from: lobby(-LOBBY.halfX + 3, LOBBY.halfZ - 3, 0), to: lobby(LOBBY.halfX - 3, LOBBY.halfZ - 3, 0), metres: 0 },
   ];
@@ -970,7 +987,7 @@ async function child(seed: number): Promise<void> {
     for (const dt of FRAME_STEPS) {
       const dash = runJourney(trip, dt, 'dash', indoors);
       const walk = runJourney(trip, dt, 'walk', indoors);
-      interior.push({ from: [trip.from.x, trip.from.z], to: [trip.to.x, trip.to.z], metres: dash.metres, cruise: dash.cruise, dt, dash: dash.run, walk: walk.run });
+      interior.push({ from: [trip.from.x, trip.from.z], to: [trip.to.x, trip.to.z], metres: dash.metres, cruise: dash.cruise, estimate: dash.estimate, dt, dash: dash.run, walk: walk.run });
     }
   }
 
@@ -1210,7 +1227,7 @@ async function parent(): Promise<void> {
     const walkTunnels = report.journeys.reduce((sum, j) => sum + j.walk.tunnels, 0);
     check(walkTunnels === 0, `seed ${seed}: control — the sweep finds ${walkTunnels} tunnel stride(s) on the walked journeys`);
 
-    console.log('      route   dt     cruise  cruise s  dash s  walk s  rest dash/walk  max stride  strides  top speed  peak warp');
+    console.log('      route   dt     cruise  cruise s  dash s  walk s   est s  rest dash/walk  max stride  strides  top speed  peak warp');
     const shortOnes: string[] = [];
     const gaveUp: string[] = [];
     const restWorse: string[] = [];
@@ -1222,6 +1239,8 @@ async function parent(): Promise<void> {
     let warpedCount = 0;
     let fastestFeet = 0;
     let shortCount = 0;
+    let longCount = 0;
+    const unhurried: string[] = [];
     let comparable = 0;
     let arrivedCount = 0;
     let longestSeconds = Infinity;
@@ -1233,13 +1252,20 @@ async function parent(): Promise<void> {
       const label = `${journey.metres.toFixed(1)} m at dt 1/${Math.round(1 / journey.dt)}`;
       const at = journeyAt(journey);
       console.log(
-        `   ${journey.metres.toFixed(1).padStart(7)} m 1/${String(Math.round(1 / journey.dt)).padEnd(3)} ${journey.cruise.toFixed(2).padStart(6)}x ${dashSeconds(journey.metres).toFixed(2).padStart(7)} s ${dash.seconds.toFixed(2).padStart(6)} ${walk.seconds.toFixed(2).padStart(7)} ${dash.restDistance.toFixed(2).padStart(8)}/${walk.restDistance.toFixed(2)} ${dash.maxStride.toFixed(2).padStart(9)} m (moved ${dash.maxMoved.toFixed(2)}) ${String(dash.maxStrides).padStart(5)} ${dash.maxSpeed.toFixed(2).padStart(7)} m/s ${dash.maxScale.toFixed(2).padStart(8)}x`,
+        `   ${journey.metres.toFixed(1).padStart(7)} m 1/${String(Math.round(1 / journey.dt)).padEnd(3)} ${journey.cruise.toFixed(2).padStart(6)}x ${dashSeconds(journey.metres).toFixed(2).padStart(7)} s ${dash.seconds.toFixed(2).padStart(6)} ${walk.seconds.toFixed(2).padStart(7)} ${journey.estimate.toFixed(2).padStart(7)} ${dash.restDistance.toFixed(2).padStart(8)}/${walk.restDistance.toFixed(2)} ${dash.maxStride.toFixed(2).padStart(9)} m (moved ${dash.maxMoved.toFixed(2)}) ${String(dash.maxStrides).padStart(5)} ${dash.maxSpeed.toFixed(2).padStart(7)} m/s ${dash.maxScale.toFixed(2).padStart(8)}x`,
       );
-      if (journey.metres <= DASH_THRESHOLD_METRES) {
+      // **Walked if she walks it in 8 s** (Jim, 20 Dec 2026), judged on the
+      // walk itself — the same journey run at real time — not on the
+      // navigator's own estimate, which is what is under test here.
+      if (walk.arrived && walk.seconds <= DASH_WALK_SECONDS - PACE_MARGIN) {
         shortCount += 1;
         if (!(journey.cruise === 1 && dash.maxSpeed <= PLAYER_MAX_SPEED + 1e-6 && dash.maxScale === 1)) {
-          shortOnes.push(`${label}: cruise ${journey.cruise.toFixed(2)}x, top speed ${dash.maxSpeed.toFixed(2)} m/s, world at up to ${dash.maxScale.toFixed(2)}x`);
+          shortOnes.push(`${label}: walked in ${walk.seconds.toFixed(2)} s (estimated ${journey.estimate.toFixed(2)} s), cruise ${journey.cruise.toFixed(2)}x, top speed ${dash.maxSpeed.toFixed(2)} m/s, world at up to ${dash.maxScale.toFixed(2)}x`);
         }
+      }
+      if (walk.seconds > DASH_WALK_SECONDS + PACE_MARGIN) {
+        longCount += 1;
+        if (!(dash.maxScale > 1)) unhurried.push(`${label}: walked in ${walk.seconds.toFixed(2)} s (estimated ${journey.estimate.toFixed(2)} s), never sped up ${at}`);
       }
       // **She walks; the world speeds up** (Jim, 19 Dec 2026). Her own speed,
       // in game time, never passes the walk on any journey; a long one is
@@ -1274,7 +1300,8 @@ async function parent(): Promise<void> {
       if (dash.maxStride > PLAYER_LONGEST_STEP + 1e-6) longStride.push(`${label}: ${dash.maxStride.toFixed(3)} m ${at}`);
     }
     const listed = (items: readonly string[]): string => (items.length === 0 ? '' : ` — ${items.slice(0, 4).join('; ')}${items.length > 4 ? `; and ${items.length - 4} more` : ''}`);
-    check(shortCount > 0 && shortOnes.length === 0, `seed ${seed}: ${shortCount} short journeys (≤ ${DASH_WALK_SECONDS} s at a walk) never go faster than the walk, in real time${listed(shortOnes)}`);
+    check(shortCount > 0 && shortOnes.length === 0, `seed ${seed}: ${shortCount} journeys she walks in ${DASH_WALK_SECONDS - PACE_MARGIN} s or less are walked, in real time, never faster${listed(shortOnes)}`);
+    check(longCount > 0 && unhurried.length === 0, `seed ${seed}: ${longCount} journeys she walks in more than ${DASH_WALK_SECONDS + PACE_MARGIN} s are sped up${listed(unhurried)}`);
     check(ran.length === 0, `seed ${seed}: on all ${report.journeys.length} journeys she walks — never faster than ${PLAYER_MAX_SPEED} m/s in game time (fastest ${fastestFeet.toFixed(2)} m/s)${listed(ran)}`);
     check(warpedCount > 0 && unwarped.length === 0, `seed ${seed}: all ${warpedCount} long journeys fast-forward the world instead${listed(unwarped)}`);
     check(comparable > 0 && gaveUp.length === 0, `seed ${seed}: the dash arrives on all ${comparable} runs the walk completes${listed(gaveUp)}`);
@@ -1336,11 +1363,17 @@ async function parent(): Promise<void> {
       report.hitch.done && report.hitch.arrived && report.hitch.travel <= allowed,
       `seed ${seed}: a ${MAX_FRAME_DELTA.toFixed(3)} s hitch ${report.hitch.done ? `with the world at ${report.hitch.scale.toFixed(2)}x` : 'NEVER HAPPENED: the world never reached its speed-up'} on a ${report.hitch.metres.toFixed(1)} m journey at 60 fps moves her ${report.hitch.travel.toFixed(2)} m (≤ ${allowed.toFixed(2)} m; ${(PLAYER_MAX_SPEED * MAX_FRAME_DELTA * report.hitch.cruise).toFixed(2)} m if it were fast-forwarded whole)`,
     );
-    // **Indoors.**
+    // **Indoors.** At least one journey long enough to be sped up, or the
+    // clause below measures nothing indoors about the speed-up at all.
+    const indoorsSpedUp = report.interior.filter((j) => j.walk.seconds > DASH_WALK_SECONDS + PACE_MARGIN).length;
+    check(indoorsSpedUp > 0, `seed ${seed}: ${indoorsSpedUp} hotel lobby run(s) long enough at a walk (over ${DASH_WALK_SECONDS + PACE_MARGIN} s) to be sped up`);
     for (const j of report.interior) {
       const label = `seed ${seed}: hotel lobby, ${j.metres.toFixed(1)} m at dt 1/${Math.round(1 / j.dt)}`;
+      const long = j.walk.seconds > DASH_WALK_SECONDS + PACE_MARGIN;
+      const walked = j.walk.seconds <= DASH_WALK_SECONDS - PACE_MARGIN;
+      const pace = long ? j.dash.maxScale > 1 : walked ? j.dash.maxScale === 1 : true;
       const ok =
-        j.cruise > 1 &&
+        pace &&
         j.walk.arrived &&
         j.dash.arrived &&
         j.dash.restDistance <= Math.max(j.walk.restDistance, ARRIVE_RADIUS) + REST_SLACK &&
@@ -1349,7 +1382,7 @@ async function parent(): Promise<void> {
         j.dash.maxStride <= PLAYER_LONGEST_STEP + 1e-6;
       check(
         ok,
-        `${label}: fast-forwards (${j.cruise.toFixed(2)}x), arrives with the walk (${j.dash.seconds.toFixed(2)} s against ${j.walk.seconds.toFixed(2)} s; ` +
+        `${label}: ${long ? 'sped up' : walked ? 'walked in real time' : 'on the budget, either'} (walk ${j.walk.seconds.toFixed(2)} s, estimated ${j.estimate.toFixed(2)} s; the world at up to ${j.dash.maxScale.toFixed(2)}x), arrives with the walk (${j.dash.seconds.toFixed(2)} s against ${j.walk.seconds.toFixed(2)} s; ` +
           `${j.dash.arrived ? 'arrived' : 'GAVE UP'}/${j.walk.arrived ? 'arrived' : 'walk gave up'}), rests ${j.dash.restDistance.toFixed(2)} m (walk ${j.walk.restDistance.toFixed(2)} m), ` +
           `${j.dash.tunnels} tunnel(s), ${j.dash.contractBroken} broken frame(s), longest stride ${j.dash.maxStride.toFixed(3)} m${j.dash.firstTunnel ? ` — ${j.dash.firstTunnel}` : ''}`,
       );
