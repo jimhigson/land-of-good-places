@@ -38,7 +38,7 @@ import { CharacterCreation, ContinueOrRestart, DevBadge, defaultCharacterChoice 
 import { FLOWER_COLOURS, SECRETS, discoverSecret, gameStore, walksInParade } from './state';
 import { markBookRead } from './world/library/readBooks';
 import { giveLibraryCard } from './world/library/libraryCard';
-import { ALL_CATALOGUE_ITEMS, ownedLazyBodies } from './world/building/shops/catalogue';
+import { ALL_CATALOGUE_ITEMS, DEX_ITEMS, ownedLazyBodies } from './world/building/shops/catalogue';
 import { iconWarmPending, useRendererForIcons, warmIcons } from './ui/thingIcon';
 // The number only — `Parade` itself reaches `three` and the whole scene graph,
 // and this is the boot entry that lazy-loads `Game` on purpose.
@@ -1162,7 +1162,8 @@ const DEX_SHOWCASE: readonly string[] = [
   'hat.crown',
   'hat.party',
   'sticker.hearts',
-  'egg.surprise',
+  // What hatched, not the egg: an egg has no space on the shelf (`DEX_ITEMS`).
+  'egg.prize.ripika',
   'keychain.star',
   'ice.rainbowTriple',
   'floss.pink',
@@ -1181,7 +1182,7 @@ function grantDexShowcase(all: boolean): void {
 }
 
 function stockDexShowcase(all: boolean): void {
-  const items = all ? ALL_CATALOGUE_ITEMS : ALL_CATALOGUE_ITEMS.filter((item) => DEX_SHOWCASE.includes(item.id));
+  const items = all ? DEX_ITEMS : DEX_ITEMS.filter((item) => DEX_SHOWCASE.includes(item.id));
   for (const item of items) {
     gameStore.buy({
       id: item.id,
@@ -1212,7 +1213,7 @@ function stockDexShowcase(all: boolean): void {
  */
 function collectForDeepLink(ids: readonly string[]): void {
   for (const id of ids) {
-    const item = ALL_CATALOGUE_ITEMS.find((candidate) => candidate.id === id);
+    const item = DEX_ITEMS.find((candidate) => candidate.id === id);
     const colour = FLOWER_COLOURS.find((candidate) => `flower.${candidate}` === id);
     const book = BOOKS.find((candidate) => bookCollectionId(candidate.id) === id);
     if (item) {

@@ -7,12 +7,12 @@ import {
   type FlowerColour,
   type GameState,
 } from '../state';
-import { EGG_PRIZES, SHOP_ITEMS, type ShopItem } from '../world/building/shops/catalogue';
+import { DEX_ITEMS } from '../world/building/shops/catalogue';
 import { isTouchDevice } from '../core/device';
 import { ART } from '../art/style/artPalette';
 import { saveFlags } from '../state/flags';
 import { BOOKS, PICTURE_BOOKS, bookCollectionId } from '../world/library/books';
-import { everyPictureBookRead, isBookRead } from '../world/library/readBooks';
+import { everyPictureBookRead } from '../world/library/readBooks';
 import { DexShelfView, type ShelfSlot } from './DexShelfView';
 import type { ShelfThing } from './dexShelfModels';
 import { dexInUse, dexUses, dexWhere, type DexUse } from './dexUse';
@@ -105,10 +105,12 @@ const SECTIONS: readonly { category: CuteCategory; title: string; glyph: string 
   { category: 'icecream', title: 'Ice creams', glyph: '🍦' },
   { category: 'hat', title: 'Hats', glyph: '👒' },
   { category: 'sticker', title: 'Stickers', glyph: '✨' },
+  // What came out of the eggs — `EGG_PRIZES` — and never the eggs themselves
+  // (Jim, 20 Dec 2026: "Just the thing inside the egg"; see `DEX_ITEMS`).
   { category: 'egg', title: 'Surprise eggs', glyph: '🥚' },
   // Collected at the garden keychain stall, never bought — see
   // `world/building/shops/catalogue.ts`'s `keychainStall` entries. Rendered
-  // from `CATALOGUE` exactly like every shop section above; only the flowers,
+  // from `DEX_ITEMS` exactly like every shop section above; only the flowers,
   // books and secrets below need their own reader (`sectionEntries`).
   { category: 'keychain', title: 'Keychains', glyph: '🔑' },
   // Free finds from the meadow, not sold in any shop — read from
@@ -122,15 +124,6 @@ const SECTIONS: readonly { category: CuteCategory; title: string; glyph: string 
   { category: 'secret', title: 'Secrets', glyph: '🌟' },
 ];
 
-/**
- * Everything there is to find.
- *
- * Sourced from the shop catalogue rather than from a second list, so a new toy
- * appears in the book the moment it goes on a shelf and a page can never quietly
- * fall out of step with the shops.
- */
-const CATALOGUE: readonly ShopItem[] = [...SHOP_ITEMS, ...EGG_PRIZES];
-
 /** One thing the Cute-o-dex counts towards its 100%. */
 export interface DexEntry {
   /** Its key in `GameState.collection`. */
@@ -140,23 +133,21 @@ export interface DexEntry {
 }
 
 /**
- * Every entry the 100% counts: the catalogue, the flowers, the library's books
- * and the secrets. The one owner of "what is there to find" — the pill's tally
- * and the celebration both count this list, and `check:book-reader` drives it
- * (every entry but one book found) to prove the celebration waits for an open
- * book to be closed.
+ * Every entry the 100% counts: one per space on the shelves, in shelf order —
+ * the catalogue's `DEX_ITEMS`, the flowers, the library's books and the
+ * secrets. The pill's tally and the celebration both count this list, and
+ * `check:book-reader` drives it (every entry but one book found) to prove the
+ * celebration waits for an open book to be closed.
+ *
+ * Read off the shelves ({@link SECTIONS} through {@link sectionThings}) rather
+ * than built beside them, so the count and the spaces are one list: a thing
+ * cannot be counted without a space to put it in, nor have a space that does
+ * not count. They used to be two lists, kept in step by hand.
  */
 export function dexEntries(): readonly DexEntry[] {
-  return [
-    ...CATALOGUE.map((item) => ({ id: item.id, name: item.displayName, category: item.category })),
-    ...FLOWER_COLOURS.map((colour) => ({
-      id: `flower.${colour}`,
-      name: `${colour.charAt(0).toUpperCase()}${colour.slice(1)} flower`,
-      category: 'flower' as const,
-    })),
-    ...BOOKS.map((book) => ({ id: bookCollectionId(book.id), name: book.title, category: 'book' as const })),
-    ...SECRETS.map((secret) => ({ id: secret.id, name: secret.name, category: 'secret' as const })),
-  ];
+  return SECTIONS.flatMap(({ category }) =>
+    sectionThings(category).map(({ id, name }) => ({ id, name, category })),
+  );
 }
 
 /**
@@ -916,7 +907,7 @@ export class CuteODex {
    * then any found flowers, so the parade reads in the same order as the pages.
    */
   private paradeItems(state: GameState): PrizeParadeItem[] {
-    const catalogueFound = CATALOGUE.filter((item) => state.collection[item.id]?.discovered).map(
+    const catalogueFound = DEX_ITEMS.filter((item) => state.collection[item.id]?.discovered).map(
       (item): PrizeParadeItem => ({ icon: item.icon, displayName: item.displayName, thing: { kind: 'item', item } }),
     );
     const flowersFound = FLOWER_COLOURS.filter(
@@ -931,43 +922,44 @@ export class CuteODex {
 }
 
 /**
- * Everything on one section's shelf, in order — found or not, because the gaps
- * are the point of a collection book: the silhouettes say what is still out
- * there. Flowers, books and secrets are not sold, so they are read off their
- * own lists rather than `CATALOGUE`.
+ * Every space on one section's shelf, in order — the one owner of what the
+ * Cute-o-dex has a space for, which {@link dexEntries} counts and
+ * {@link sectionEntries} draws. Flowers, books and secrets are not sold, so
+ * they are read off their own lists rather than `DEX_ITEMS`.
  */
-function sectionEntries(category: CuteCategory, state: GameState): ShelfEntry[] {
-  const found = (id: string): boolean => state.collection[id]?.discovered === true;
+function sectionThings(category: CuteCategory): Omit<ShelfEntry, 'found'>[] {
   switch (category) {
     case 'flower':
       return FLOWER_COLOURS.map((colour) => ({
         id: `flower.${colour}`,
         name: flowerName(colour),
         thing: { kind: 'flower', colour },
-        found: found(`flower.${colour}`),
       }));
     case 'book':
-      return BOOKS.map((book) => ({
-        id: bookCollectionId(book.id),
-        name: book.title,
-        thing: { kind: 'book', book },
-        found: isBookRead(state, book.id),
-      }));
+      return BOOKS.map((book) => ({ id: bookCollectionId(book.id), name: book.title, thing: { kind: 'book', book } }));
     case 'secret':
-      return SECRETS.map((secret) => ({
-        id: secret.id,
-        name: secret.name,
-        thing: { kind: 'secret', secret },
-        found: found(secret.id),
-      }));
+      return SECRETS.map((secret) => ({ id: secret.id, name: secret.name, thing: { kind: 'secret', secret } }));
     default:
-      return CATALOGUE.filter((item) => item.category === category).map((item) => ({
+      return DEX_ITEMS.filter((item) => item.category === category).map((item) => ({
         id: item.id,
         name: item.displayName,
         thing: { kind: 'item', item },
-        found: found(item.id),
       }));
   }
+}
+
+/**
+ * Everything on one section's shelf, found or not, because the gaps are the
+ * point of a collection book: the silhouettes say what is still out there.
+ * Found is the pill's own test (`render`) — a discovered book entry is a read
+ * book (`readBooks.ts`'s `isBookRead` asks the same) — so a lit cubby and the
+ * tally can never disagree.
+ */
+function sectionEntries(category: CuteCategory, state: GameState): ShelfEntry[] {
+  return sectionThings(category).map((entry) => ({
+    ...entry,
+    found: state.collection[entry.id]?.discovered === true,
+  }));
 }
 
 /**
