@@ -235,6 +235,9 @@ const RIDE_DEEP_LINKS: Readonly<Record<string, string>> = {
   // stood a step in front of it, facing it, the room's bounds hers — one step
   // forward and her clothes open. See `Hotel.requestEnterWardrobe`.
   '/hotel-wardrobe': 'hotelWardrobe',
+  // The suite's big telly (Jim, 20 Dec 2026): sat on its sofa in the lounge,
+  // the telly on and the remote up — see `Hotel.requestEnterTv`.
+  '/hotel-tv': 'hotelTv',
   // The Spooky House's jump-scare cycle (#293) — same QA problem as every
   // other deep link, and the stall QA had no way to reach without walking a
   // seed-different park first. `spookyHouse` is a curtain mini-game, not a

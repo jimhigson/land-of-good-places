@@ -1,6 +1,6 @@
 import { TOWER_SHELL_RADIUS, TOWER_BACK_ALONG, TOWER_DOOR_BAND_OUTER } from './towerDimensions';
 import type { PlacedDoorFrame } from '../../art/models/doorFrames';
-import { Group, type Mesh, MeshToonMaterial, type PerspectiveCamera } from 'three';
+import { Group, type Mesh, MeshToonMaterial, type PerspectiveCamera, type WebGLRenderer } from 'three';
 import { glbCanvasTexture } from '../../art/style/glb';
 import { PALETTE } from '../../core/palette';
 import type { FrameContext, GameSystem } from '../../core/types';
@@ -31,6 +31,7 @@ import { LAZY_BODIES } from '../building/shops/catalogue';
 import type { LazyPart } from '../LazyPart';
 import type { WayOut } from '../wayOut';
 import type { HotelDeps, HotelInterior, PetParadeLink } from './interior';
+import type { TvWatch } from './tv/SuiteTv';
 
 export type { HotelDeps, PetBedSpot, PetParadeLink } from './interior';
 
@@ -146,6 +147,8 @@ export class Hotel implements GameSystem {
   private cinematicSeam: ((camera: PerspectiveCamera | null) => void) | null = null;
   /** {@link onWardrobe}, held for an interior not built yet. */
   private wardrobeSeam: (() => void) | null = null;
+  /** {@link onTvWatch}, held for an interior not built yet. */
+  private tvSeam: ((watch: TvWatch | null) => void) | null = null;
   private screenSize: { readonly width: number; readonly height: number } | null = null;
   /**
    * Set by `World` once its crowd exists: hands it the guests of an interior
@@ -318,6 +321,7 @@ export class Hotel implements GameSystem {
     interior.petParade = this.parade;
     interior.onCinematic = this.cinematicSeam;
     interior.onWardrobe = this.wardrobeSeam;
+    interior.onTvWatch = this.tvSeam;
     if (this.screenSize) interior.resizeCinematic(this.screenSize.width, this.screenSize.height);
     if (late) late(interior.residents);
   }
@@ -504,6 +508,31 @@ export class Hotel implements GameSystem {
     if (this.interior) this.interior.onWardrobe = seam;
   }
 
+  /** Set by `Game`: she has sat down to watch the suite's telly, or got up — `SuiteTv.onWatch`. */
+  get onTvWatch(): ((watch: TvWatch | null) => void) | null {
+    return this.tvSeam;
+  }
+
+  set onTvWatch(seam: ((watch: TvWatch | null) => void) | null) {
+    this.tvSeam = seam;
+    if (this.interior) this.interior.onTvWatch = seam;
+  }
+
+  /** True while she is sat watching the suite's telly. */
+  get watchingTv(): boolean {
+    return this.interior?.watchingTv ?? false;
+  }
+
+  /** Up off the telly sofa: the remote's ×, a tap anywhere. A no-op when she is not sat. */
+  stopWatchingTv(): void {
+    this.interior?.stopWatchingTv();
+  }
+
+  /** The telly's picture, drawn by `Game.draw` before the park. Nothing while nobody watches. */
+  renderTv(renderer: WebGLRenderer): void {
+    this.interior?.renderTv(renderer);
+  }
+
   /** "All done!": out of the wardrobe, between its doors, facing the room — `HotelInterior.stepOutOfWardrobe`. */
   stepOutOfWardrobe(): void {
     this.interior?.stepOutOfWardrobe();
@@ -624,6 +653,13 @@ export class Hotel implements GameSystem {
   requestEnterSuite(): boolean {
     if (!this.canEnter()) return false;
     this.changeIn((interior) => interior.enterSuite());
+    return true;
+  }
+
+  /** The `/hotel-tv` deep link — see `HotelInterior.enterTv`. */
+  requestEnterTv(): boolean {
+    if (!this.canEnter()) return false;
+    this.changeIn((interior) => interior.enterTv());
     return true;
   }
 
