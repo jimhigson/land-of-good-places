@@ -1252,3 +1252,18 @@ function createInitialState(): GameState {
 
 /** The one and only store instance. Import this, don't construct your own. */
 export const gameStore = new GameStore();
+
+/**
+ * **What a save would hydrate into, without hydrating anything** — for the
+ * save-slot picker, which shows five games before any of them is played and
+ * must leave `gameStore` untouched, since the one it opens may be a brand-new
+ * character. Read through {@link GameStore.hydrate} itself, on a store of its
+ * own, so a slot's card shows exactly the game that tapping it loads — one
+ * reading of a save, not a second one beside it. The file is copied first,
+ * because hydrating adopts (and tidies) the save's own objects.
+ */
+export function stateFromSave(file: SaveFile): Readonly<GameState> {
+  const peek = new GameStore();
+  peek.hydrate(structuredClone(file));
+  return peek.get();
+}
