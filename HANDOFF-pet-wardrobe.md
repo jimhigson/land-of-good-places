@@ -59,3 +59,13 @@ save regardless (`InventoryItem.outfit`); old saves load with none.
   The kitten's "0.63 m in a frame on its way to bed" (check:hotel): the
   pet-bed slots are byte-identical to main's; a control run on main is
   pending.
+- Rebased onto main at b37a30690 (has the modelled critters #996, Trilla #999,
+  RiPika #1000 and the hotel TV). Game.ts/main.ts/Hotel.ts conflicts were the
+  two deep links side by side; I kept both. Re-measured the fit on all six new
+  bodies (hats on crowns, coats under the chin, shoes on the floor, remove
+  leaves nothing). Shot of RiPika dressed:
+  $SCRATCH/hb/pw-ripika-12s.png.
+- The big wardrobe moves to the NE corner in #1009, far from this one (x -1.0..0.4).
+  When #1009 lands, rebase: petBedSlots' `clear` became per-row there, so
+  `clearsPetWardrobe` goes into its new `clear(x)`.
+
