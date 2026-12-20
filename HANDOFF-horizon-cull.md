@@ -5,6 +5,16 @@ Follow-ups from the coordinator: lead with the ordinary walking camera (several
 spots incl. edges, averaged); section the wall, track and every low wide mesh
 with one shared helper; horizon-cull moving characters too.
 
+## State
+
+- PR #978 (draft), rebased onto main ce219d26a. Body has placeholders for the
+  table, sweep control, screenshots and checks: fill from
+  `scratchpad/horizon/final-ab.json`, `sweep-control2.log`, `sweep-final.log`,
+  `shots/`, `cull-audit.log`, `crowd-cull.log`, `vitest4.log`, then
+  `gh pr ready 978`. Draft body source: `scratchpad/horizon/pr-body.md`.
+- Preview server on 5886 started by `scratchpad/horizon/final.sh` (kill the
+  listener on 5886 by PID when done).
+
 ## Design (decided)
 
 - `src/world/horizonCull.ts` — one owner. The test is exact: a sphere is hidden
