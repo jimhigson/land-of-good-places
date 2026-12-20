@@ -9,7 +9,7 @@ import '../../scripts/headless-canvas.mjs';
 import '../../procgen/install.ts';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { Vector3 } from 'three';
-import { WildPets } from '../../src/world/building/WildPets';
+import { CATCH_KEEP_RADIUS, CATCH_OFFER_RADIUS, WildPets, type CatchRun } from '../../src/world/building/WildPets';
 import { roofHabitat } from '../../src/world/building/roofWildlife';
 import {
   TOP_DECK,
@@ -28,9 +28,9 @@ import { SLIDE_PLAN } from '../../src/world/slide/plan';
 import { keepOutsFor } from '../../src/world/building/dressing';
 import { CASTLE_FLOOR_RADIUS, CASTLE_ROOF } from '../../src/world/building/floors';
 
-/** `WildPets`' own catch radius, re-stated here rather than exported: this is a
- *  test about where a tap target sits, and 2.2 m is the distance at which
- *  "Catch it!" becomes pressable. */
+/** How near the drawn creature a tap target must sit to count as on it — a
+ *  tolerance for this test, not the catch reach (which is `CATCH_OFFER_RADIUS`,
+ *  and much wider since 20 Dec 2026). */
 const CATCH_RADIUS = 2.2;
 import { PLAYER_RADIUS } from '../../src/core/constants';
 import { gameStore } from '../../src/state';
@@ -315,6 +315,114 @@ describe('wild pets in the roof garden', () => {
  * separately. Relaxing the spacing to reach the count is only sound while the
  * second of these still holds.
  */
+/**
+ * **Near is enough** (Jim, 20 Dec 2026): *"any time you are near one you have
+ * the option to catch it, and so long as you are quite close, your player
+ * moves quickly towards it and catches it."* Measured on the real `WildPets`,
+ * with her stood at chosen distances from a real creature, frame by frame.
+ */
+describe('catching one is easy once she is near it', () => {
+  /** A creature that is out, and a frame with her `metres` east of it (no time passing). */
+  function standNear(pets: WildPets, uid: string, metres: number): void {
+    const one = pets.out.find((o) => o.uid === uid)!;
+    pets.update(frame(100, 0, new Vector3(one.x + metres, 0, one.z)));
+  }
+  function zoneOf(pets: WildPets, uid: string) {
+    return pets.interactZones().find((zone) => zone.id === `wildPet:${uid}`);
+  }
+  function outOnRoof(): { pets: WildPets; uid: string } {
+    const pets = new WildPets(roofHabitat(TOP_DECK), camera);
+    run(pets, 8, new Vector3(CASTLE_ROOF.originX + 300, 0, CASTLE_ROOF.originZ + 300));
+    const uid = pets.out[0]?.uid;
+    expect(uid, 'something must be out').toBeDefined();
+    return { pets, uid: uid! };
+  }
+
+  it('offers "Catch it!" from CATCH_OFFER_RADIUS and holds it out to CATCH_KEEP_RADIUS, and no further', () => {
+    const { pets, uid } = outOnRoof();
+    standNear(pets, uid, CATCH_OFFER_RADIUS + 1);
+    expect(zoneOf(pets, uid)?.standRadius, 'not near yet: the zone reaches only CATCH_OFFER_RADIUS').toBe(CATCH_OFFER_RADIUS);
+    standNear(pets, uid, CATCH_OFFER_RADIUS - 0.5);
+    const near = zoneOf(pets, uid)!;
+    expect(near.standRadius, 'near: held out to CATCH_KEEP_RADIUS').toBe(CATCH_KEEP_RADIUS);
+    expect(near.selectRank, 'outranks the things round it').toBe(1);
+    expect(near.lateTapSeconds, 'a tap just after it fades still counts').toBeGreaterThan(0);
+    standNear(pets, uid, (CATCH_OFFER_RADIUS + CATCH_KEEP_RADIUS) / 2);
+    expect(zoneOf(pets, uid)?.standRadius, 'between the two: still offered (hysteresis)').toBe(CATCH_KEEP_RADIUS);
+    standNear(pets, uid, CATCH_KEEP_RADIUS + 0.5);
+    expect(zoneOf(pets, uid)?.standRadius, 'past CATCH_KEEP_RADIUS: let go').toBe(CATCH_OFFER_RADIUS);
+    standNear(pets, uid, (CATCH_OFFER_RADIUS + CATCH_KEEP_RADIUS) / 2);
+    expect(zoneOf(pets, uid)?.standRadius, 'and not offered again until she is back inside CATCH_OFFER_RADIUS').toBe(CATCH_OFFER_RADIUS);
+  });
+
+  it('a press runs her to it, it stands still for her, and it is hers when she gets there', () => {
+    const { pets, uid } = outOnRoof();
+    const runs: { x: number; z: number; done: () => void }[] = [];
+    let stops = 0;
+    const catchRun: CatchRun = {
+      start: (x, z, done) => {
+        runs.push({ x, z, done });
+        return true;
+      },
+      stop: () => {
+        stops += 1;
+      },
+    };
+    pets.catchRun = catchRun;
+    standNear(pets, uid, 6);
+    const at = pets.out.find((o) => o.uid === uid)!;
+    const before = petsOwned().length;
+    zoneOf(pets, uid)!.actions!()[0]!.run();
+
+    expect(runs.length, 'the press starts one run').toBe(1);
+    expect(Math.hypot(runs[0]!.x - at.x, runs[0]!.z - at.z), 'to where it is').toBeLessThan(1e-9);
+    expect(petsOwned().length, 'not caught before she gets there').toBe(before);
+
+    // She is on her way: a second of frames with her still 6 m off. It must
+    // not move an inch, or the run would be aimed at where it was.
+    const herWay = new Vector3(at.x + 6, 0, at.z);
+    for (let i = 0; i < 30; i += 1) pets.update(frame(101 + i / 60, 1 / 60, herWay));
+    const still = pets.out.find((o) => o.uid === uid);
+    expect(still, 'still out while she runs').toBeDefined();
+    expect(Math.hypot(still!.x - at.x, still!.z - at.z), 'it stood still for her').toBeLessThan(1e-9);
+
+    // She arrives.
+    pets.update(frame(102, 1 / 60, new Vector3(at.x + 0.8, 0, at.z)));
+    expect(petsOwned().length, 'hers on arrival').toBe(before + 1);
+    expect(pets.out.some((o) => o.uid === uid), 'gone from the roof').toBe(false);
+    expect(stops, 'and she stops there').toBe(1);
+  });
+
+  it('a run that ends short of it still catches it — no press near one ends in nothing', () => {
+    const { pets, uid } = outOnRoof();
+    let done: (() => void) | null = null;
+    pets.catchRun = {
+      start: (_x, _z, finished) => {
+        done = finished;
+        return true;
+      },
+      stop: () => undefined,
+    };
+    standNear(pets, uid, 6);
+    const before = petsOwned().length;
+    zoneOf(pets, uid)!.actions!()[0]!.run();
+    expect(done, 'a run started').not.toBeNull();
+    // Stuck on something knee-high, 3 m short: the run gives up.
+    standNear(pets, uid, 3);
+    done!();
+    expect(petsOwned().length).toBe(before + 1);
+  });
+
+  it('with no run to make (riding, or already being walked), the press catches it at once', () => {
+    const { pets, uid } = outOnRoof();
+    pets.catchRun = { start: () => false, stop: () => undefined };
+    standNear(pets, uid, 6);
+    const before = petsOwned().length;
+    zoneOf(pets, uid)!.actions!()[0]!.run();
+    expect(petsOwned().length).toBe(before + 1);
+  });
+});
+
 describe('the roof garden gets the burrows it asks for', () => {
   const burrows = roofBurrows(TOP_DECK);
 
