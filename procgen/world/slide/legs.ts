@@ -1,11 +1,10 @@
-import { PATH_KERB_OVERHANG, PLAYER_RADIUS } from '../../../src/core/constants';
+import { PLAYER_RADIUS } from '../../../src/core/constants';
 import { Vector3 } from 'three';
-import { terrainHeight } from '../../../src/world/terrain';
+import { terrainHeight, unplaceFromSphere } from '../../../src/world/terrain';
 import { carSweepsColumn, cruiserCrossesColumn, insideCastle } from '../../../src/world/slide/planned';
 import { distanceToPath } from '../../../src/world/pathGraph';
 import { PARK_LAYOUT } from '../../../src/world/parkLayout';
-import { FOOT_RADIUS, TOP_RADIUS, type SlideLeg } from '../../../src/world/slide/supports';
-import { upFor } from '../../../src/world/up';
+import { FOOT_RADIUS, type SlideLeg } from '../../../src/world/slide/supports';
 /**
  * **Where the slide's legs stand** — a sparse search along the chute for clear
  * ground. Moved verbatim from `src/world/slide/supports.ts`, which builds the
@@ -114,43 +113,7 @@ const WALKABLE_GAP = 2 * PLAYER_RADIUS;
 /** How far a leg keeps off the paved network. The coaster's pylon figure. */
 const PATH_CLEARANCE = 2.8;
 
-/**
- * Room left between a leg's shadow along the local up ({@link leansOverPaving})
- * and the drawn kerb, metres: one of the acceptance's 0.15 m raster cells
- * (`noDrawnPavingUnderASolid`), whose cell centres are judged.
- */
-const LEAN_SHADOW_MARGIN = 0.15;
-
-const _up = new Vector3();
-
-/**
- * **Does the post lean over the paving, as the park's up sees it?** A leg
- * stands plumb in world y (`supports.ts`), and out where the slide runs the
- * planet's up is not world y: 9.6-12.9° off it on seed 5. So a 14 m post's top
- * stands ~3 m inward of its foot along the local up, and paving that far in has
- * the leg overhead: `noDrawnPavingUnderASolid` casts up along the local up and
- * finds it there. Seed 5 restart 6 was refused for exactly that — paving 3.3 m
- * from a 13.8 m leg's foot, whose up ray met the leg 13.0 m up. The foot's
- * {@link PATH_CLEARANCE} cannot see it: it is asked at the foot.
- *
- * Asked a quarter metre at a time up the post: where each height of it lands
- * going back down the local up, held off the paving's drawn edge
- * (`distanceToPath`) by the post's own radius there, the kerb that overhangs
- * that edge, and {@link LEAN_SHADOW_MARGIN}.
- */
-export function leansOverPaving(x: number, z: number, ground: number, top: number): boolean {
-  const up = upFor(x, ground, z, _up);
-  const height = top - ground;
-  const steps = Math.max(1, Math.ceil(height / 0.25));
-  for (let i = 0; i <= steps; i += 1) {
-    const h = (i / steps) * height;
-    const radius = FOOT_RADIUS + (TOP_RADIUS - FOOT_RADIUS) * (i / steps);
-    const clear = distanceToPath(x - (up.x / up.y) * h, z - (up.z / up.y) * h);
-    if (clear < radius + PATH_KERB_OVERHANG + LEAN_SHADOW_MARGIN) return true;
-  }
-  return false;
-}
-
+const _foot = new Vector3();
 
 /**
  * Chooses where the chute's legs stand.
@@ -190,8 +153,25 @@ export function planSlideLegs(
   for (let slot = 1; slot <= slots; slot += 1) {
     const wanted = (slot / (slots + 1)) * total;
     for (const nudge of NUDGES) {
-      const point = pointAtArc(wanted + nudge);
-      if (!point) continue;
+      const drawn = pointAtArc(wanted + nudge);
+      if (!drawn) continue;
+      // **The leg stands on the local up, like everything else in the park**
+      // (`supports.ts` draws it through `placeOnSphere`), so it is decided in
+      // the flat frame that map reads: its foot is where the planet's radial
+      // through the chute point meets the ground, and its top is the chute's
+      // height over that foot. The chute itself is drawn at world coordinates,
+      // so the foot comes from `unplaceFromSphere` — the one inverse — and
+      // every question below is asked of the leg as it will be drawn.
+      //
+      // It used to stand plumb in world `y` under the chute point, the one
+      // solid in the park that did not lean: at 9.6-20 deg off the local up a
+      // 14 m post's top stood 2-4 m inward of its foot, so paving clear of its
+      // foot lay under its top (`noDrawnPavingUnderASolid`, seed 4 restart 3:
+      // a Sky Cruiser approach 1.5 m from a foot, 0.33 m under the top), and
+      // a second, per-case test of the post's shadow had to chase it. Stood on
+      // the local up its shadow along the up *is* its foot, so the foot's
+      // clearances below are the whole leg's.
+      const point = unplaceFromSphere(drawn, _foot);
       const ground = terrainHeight(point.x, point.z);
       const height = point.y - ground;
       if (height < MIN_LEG_HEIGHT) continue;
@@ -203,8 +183,6 @@ export function planSlideLegs(
       if (carSweepsColumn(point.x, point.z, ground, point.y, FOOT_RADIUS)) continue;
       if (!isClear(point.x, point.z, GROUND_CLEARANCE)) continue;
       if (distanceToPath(point.x, point.z) < PATH_CLEARANCE) continue;
-      // ...nor over it higher up, as the park's up sees the post. See there.
-      if (leansOverPaving(point.x, point.z, ground, point.y)) continue;
       // The coaster's lesson: a post in the gap between two plots pinches shut
       // a corridor the walk network and strolling NPCs both need.
       //

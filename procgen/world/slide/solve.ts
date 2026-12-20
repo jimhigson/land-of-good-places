@@ -5,7 +5,6 @@ import {
   BALL_PIT_REACH,
   BALL_PIT_X,
   BALL_PIT_Z,
-  BUILDING_BASE_Y,
   BUILDING_CENTRE_X,
   BUILDING_CENTRE_Z,
   CASTLE_MASONRY_TOP,
@@ -15,6 +14,7 @@ import {
   distanceOutsideTowerLocal,
   facadeX,
   facadeZ,
+  castleToWorld,
   worldToCastle,
 } from '../../../src/world/building/layout';
 import { CASTLE_DOORMAT_LOCAL } from '../../../src/world/building/frontDoor';
@@ -190,19 +190,29 @@ const LIP_FRACTION = 0.18;
 const BATTLEMENT_AIR = 4.55;
 
 /**
- * Where the rider's eyeline starts, as a world `y`.
+ * **The chute's level lip, as a distance from the planet's centre, over a
+ * world column (x, z)**: {@link BATTLEMENT_AIR} over the battlements as the
+ * castle is drawn — the castle-local point at that column, that far up the
+ * castle's own frame, through `castleToWorld`, the one map the masonry itself
+ * is drawn by. The warp holds castle-local heights radial, so this is the
+ * battlements' own radius plus the air, wherever over the castle it is asked.
  *
- * **Still placed flat**, like the door: the castle leans with the planet and
- * this is measured straight up world `y` from its plinth. The castle's rigid
- * transform is the proper owner of both and is arriving separately (#650). The
- * profile below takes this only as *where the chute begins* — it is converted
- * to a distance from the planet's centre at the start column, and everything
- * after the start is held in that frame. See {@link heightAt}.
+ * It used to be a world `y` — `BUILDING_BASE_Y + CASTLE_MASONRY_TOP +
+ * BATTLEMENT_AIR`, "still placed flat" — converted to a radius at the stub's
+ * columns. The castle leans with the planet and a world `y` does not: a flat
+ * height counts for its cosine along the up, and a column nearer the park's
+ * middle than the castle's sinks by the lean's sine per metre. On the bigger
+ * park (castles ~69 m out on a 198 m planet, 20 deg of lean) that took 4 m of
+ * the 4.55 m: seed 2 restart 0's lip ran 0.57 m over the stone and its
+ * underside 0.54 m inside the battlements, and seed 4 restart 3's 0.74 m.
  */
-/** Read live: the castle's deck height follows the layout the park's driver decided. */
-function startY(): number {
-  return BUILDING_BASE_Y + CASTLE_MASONRY_TOP + BATTLEMENT_AIR;
+function lipRadiusOver(x: number, z: number): number {
+  _lipLocal.set(x - BUILDING_CENTRE_X, CASTLE_MASONRY_TOP + BATTLEMENT_AIR, z - BUILDING_CENTRE_Z);
+  castleToWorld(_lipLocal, _lipWorld);
+  return Geo.fromWorld(_lipWorld.x, _lipWorld.y, _lipWorld.z).radius();
 }
+const _lipLocal = new Vector3();
+const _lipWorld = new Vector3();
 
 /** How far above the ground at the pit the chute's mouth sits, along the local up. */
 const MOUTH_ALTITUDE = 0.9;
@@ -241,25 +251,14 @@ let endRadiusMemo = Number.NaN;
 
 /**
  * **The distance from the planet's centre the chute's level lip is held at**,
- * for a start at (x, z) leaving along (headingX, headingZ).
- *
- * `startY()` is a flat world height (see there), and a line held at a flat world
- * `y` is not level: its distance from the centre changes along it. So which
- * point of it to take as "the start height" is a real choice, and it is taken
- * as the **higher** of the stub's two ends — the start pose and the farthest
- * point carried back through the wall. The radius along a straight line at a
- * constant `y` is convex, so every point of the old flat stub is at or below
- * that, and the level stub therefore clears the battlements by at least what
- * the flat one did at every point. Taking the start pose alone — tried first —
- * held the lip 0.13 m *inside* seed 11's battlements where its castle stands
- * further from the park's centre than its door pose.
+ * for a start at (x, z) leaving along (headingX, headingZ): the higher of
+ * {@link lipRadiusOver} at the stub's two ends — the start pose and the
+ * farthest point carried back through the wall — so the whole level stub keeps
+ * at least its air over the battlements.
  */
 function startRadiusFor(x: number, z: number, headingX: number, headingZ: number): number {
   const back = doorStubLength(headingZ);
-  return Math.max(
-    Geo.fromWorld(x, startY(), z).radius(),
-    Geo.fromWorld(x - headingX * back, startY(), z - headingZ * back).radius(),
-  );
+  return Math.max(lipRadiusOver(x, z), lipRadiusOver(x - headingX * back, z - headingZ * back));
 }
 
 /**
@@ -356,8 +355,8 @@ const ROOF_ENTRY_X = 20;
  * stays what he asked for. Taken as approximate — he said "like 1m", and the
  * point is that it reads as being *at* the edge.
  *
- * **This is interior-local and cannot move the garden chute.** `startY()` is
- * measured off the facade's own battlements (`CASTLE_MASONRY_TOP`) and the
+ * **This is interior-local and cannot move the garden chute.** The lip
+ * ({@link lipRadiusOver}) is measured off the facade's own battlements and the
  * ride's start pose comes from the facade's south wall via `doorPoses()`;
  * neither reads this. That separation is what lets the
  * boarding point go to the edge without touching the 3.44 m of air over the
@@ -1783,7 +1782,7 @@ export function* finishSlideSearch(route: SolvedRailRoute): Generator<number, Pl
     points,
     exitX,
     exitZ,
-    startY: startY(),
+    startY: points[0]!.y,
     endY: endY(),
     facadeDoorMinX: crossing.localX - crossing.halfWidth,
     facadeDoorMaxX: crossing.localX + crossing.halfWidth,

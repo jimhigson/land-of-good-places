@@ -7,6 +7,7 @@ import { BUILDING_HALF_X, BUILDING_HALF_Z } from '../../core/constants';
 import { drawnOnSphere, railFrameAt, type RailFrame } from '../rail/sweptRail';
 import { crossSection } from '../coaster/clearance';
 import { cartEnvelopePoint } from '../coaster/cart';
+import { unplaceFromSphere } from '../terrain';
 import { type SolvedRailRoute } from '../rail/generate';
 /**
  * **The ginormous slide as decided** — the plan's type, its speed, and the
@@ -92,11 +93,16 @@ function drawnCar(): Float64Array {
   };
   const out: number[] = [];
   const point = new Vector3();
+  const flat = new Vector3();
   for (let d = 0; d < route.length; d += CAR_SWEEP_STEP) {
     railFrameAt(drawn, d, frame);
     for (const [lateral, rise] of section) {
       cartEnvelopePoint(frame, lateral, rise, point);
-      out.push(point.x, point.y, point.z);
+      // Back into the flat frame a leg stands from (`supports.ts`): a leg is
+      // the planet's radial over its foot, and so is every point this maps to
+      // that foot.
+      unplaceFromSphere(point, flat);
+      out.push(flat.x, flat.y, flat.z);
     }
   }
   drawnCarPoints = Float64Array.from(out);
@@ -114,7 +120,11 @@ const CAR_SAMPLE_PAD = Math.hypot(CAR_SWEEP_STEP / 2, 0.75 / 2, 0.85 / 2);
 
 /**
  * **Would the Sky Cruiser's drawn car pass through a post of `radius` standing
- * at (x, z) from `bottomY` to `topY`?**
+ * at (x, z) from `bottomY` to `topY`?** — a post stood on the local up from
+ * that foot (`supports.ts`, through `placeOnSphere`), so (x, z) and the heights
+ * are the flat frame's, and so is every car point it is asked against: each is
+ * taken back to the foot of the planet's radial through it
+ * (`unplaceFromSphere`), which is the leg's own axis when they meet.
  *
  * {@link cruiserCrossesColumn} asks the question of the route's *flat* centre
  * line, and the ride is drawn leant onto the sphere — the car's top swings
@@ -258,7 +268,8 @@ export function CRUISER_LINE(): ReturnType<typeof cruiserlineNow> {
  * **The Sky Cruiser's car as it is drawn**, sampled once: the cross-section
  * points `coaster/clearance.ts` sweeps (`crossSection`), placed with the same
  * `drawnOnSphere` + `railFrameAt` + `cartEnvelopePoint` that sweep uses, every
- * {@link CAR_SWEEP_STEP} metres. Flat `x, y, z` triples.
+ * {@link CAR_SWEEP_STEP} metres — then each taken back to the flat frame
+ * (`unplaceFromSphere`) a slide leg is stood from. `x, y, z` triples.
  *
  * Built lazily: only the slide's legs ask, once the chute is planned.
  */

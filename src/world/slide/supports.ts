@@ -2,6 +2,7 @@ import { CylinderGeometry, Group, Mesh } from 'three';
 import { PALETTE } from '../../core/palette';
 import { toonMaterial } from '../../art/style/materials';
 import type { Physics } from '../../physics/Physics';
+import { placeOnSphere } from '../terrain';
 
 /** Radius of the post at the top, and at its foot. */
 export const TOP_RADIUS = 0.34;
@@ -10,12 +11,19 @@ export const FOOT_RADIUS = 0.52;
 /** How far a leg is sunk into the ground, so it never floats over a dip — its top comes down with it. */
 const LEG_SINK = 0.15;
 
+/**
+ * A leg, in the flat frame `terrain.ts`'s `placeOnSphere` stands things from:
+ * its foot at (x, z) on the ground, its top `top − ground` above that foot
+ * **along the local up**. Drawn that way, it meets the chute point it was
+ * planned under exactly (`procgen/world/slide/legs.ts` takes the foot back
+ * through `unplaceFromSphere`).
+ */
 export interface SlideLeg {
   readonly x: number;
   readonly z: number;
   /** Terrain height at its foot. */
   readonly ground: number;
-  /** Height of the chute floor above it. */
+  /** The chute's height over the foot, as a flat `y`: `ground` plus the height along the local up. */
   readonly top: number;
 }
 
@@ -55,8 +63,11 @@ export function buildSlideSupports(
     const post = new Mesh(geometry, material);
     post.name = 'ginormous-slide-leg';
     post.scale.set(1, height, 1);
-    // Sunk slightly, so a leg never floats above uneven ground.
-    post.position.set(leg.x, leg.ground + height / 2 - LEG_SINK, leg.z);
+    // Sunk slightly, so a leg never floats above uneven ground — and stood on
+    // the local up at its foot, as every other solid in the park is: plumb in
+    // world `y` it leant 10-20 deg off the planet's vertical out here, and
+    // its top stood metres from the ground its foot was cleared on.
+    placeOnSphere({ x: leg.x, y: leg.ground + height / 2 - LEG_SINK, z: leg.z }, 0, post.position, post.quaternion);
     post.castShadow = true;
     post.receiveShadow = true;
     group.add(post);
