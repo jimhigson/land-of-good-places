@@ -426,6 +426,29 @@ export function base64ToArrayBuffer(base64: string): ArrayBuffer {
 }
 
 /**
+ * **Z85** (ZeroMQ's base-85): five characters for every four bytes, where
+ * base64 spends four for every three — so a packed asset is 6% smaller as a
+ * module. The pets ship in the boot set, where that is about 7 KB
+ * (`pack-glb-asset.mts`' `encoding: 'z85'`). Its 85 characters include no
+ * quote and no backslash, so the text sits in a string literal as it is.
+ * Length a multiple of five; a `.glb` is always a multiple of four bytes long.
+ */
+export const Z85_ALPHABET = '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ.-:+=^!/*?&<>()[]{}@%$#';
+
+/** The bytes a {@link Z85_ALPHABET} text spells, four for every five characters. */
+export function z85ToArrayBuffer(text: string): ArrayBuffer {
+  const digit = new Uint8Array(128);
+  for (let i = 0; i < 85; i += 1) digit[Z85_ALPHABET.charCodeAt(i)] = i;
+  const view = new DataView(new ArrayBuffer((text.length / 5) * 4));
+  for (let c = 0; c < text.length; c += 5) {
+    let value = 0;
+    for (let k = 0; k < 5; k += 1) value = value * 85 + digit[text.charCodeAt(c + k)]!;
+    view.setUint32((c / 5) * 4, value);
+  }
+  return view.buffer;
+}
+
+/**
  * A canvas texture for a mesh whose UVs came out of a **glTF file**.
  *
  * three.js defaults `Texture.flipY` to `true`, which is right for the whole

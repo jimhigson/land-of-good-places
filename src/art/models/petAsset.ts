@@ -1,7 +1,7 @@
 import { BufferAttribute, BufferGeometry, Mesh, Object3D, type Material } from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { PETS_GLB_BASE64 } from '../assets/petsGlb';
-import { base64ToArrayBuffer, expandQuantizedPart, readGlbEmpties, readGlbNodeExtras, readGlbParts, type GlbEmpty, type GlbPart } from '../style/glb';
+import { PETS_GLB_Z85 } from '../assets/petsGlb';
+import { expandQuantizedPart, readGlbEmpties, readGlbNodeExtras, readGlbParts, z85ToArrayBuffer, type GlbEmpty, type GlbPart } from '../style/glb';
 import { markShared } from '../style/materials';
 
 /**
@@ -25,15 +25,15 @@ import { markShared } from '../style/materials';
  * creature's `head` group at the origin and takes the group's position from
  * {@link petPart}`(…).position` — the pivot is read off the file, never typed.
  */
-const file = base64ToArrayBuffer(PETS_GLB_BASE64);
+const file = z85ToArrayBuffer(PETS_GLB_Z85);
 const parts: Map<string, GlbPart> = new Map([...readGlbParts(file)].map(([name, part]) => [name, withNormals(expandQuantizedPart(part))]));
 const empties: Map<string, GlbEmpty> = readGlbEmpties(file);
 
 /**
- * A part shipped without normals gets them here. The Artist leaves them out of
- * a part whose normals are only ever its own smooth vertex normals
- * (`pets_build.py`'s `DERIVED_NORMALS`: the tails, the curl, RiPika's tuft and
- * tail) — the same sum this makes, so shipping them bought nothing.
+ * A part shipped without normals gets them here. The Artist leaves them out
+ * wherever this sum is near enough what they would have shipped
+ * (`pets_build.py`'s `DERIVED_NORMALS`, with the measurements) — four bytes a
+ * vertex off the boot set.
  */
 function withNormals(part: GlbPart): GlbPart {
   if (!part.geometry.getAttribute('normal')) part.geometry.computeVertexNormals();
