@@ -1272,6 +1272,7 @@ function cruiserGrid(): Map<string, CruiserSample[]> {
     const sample: CruiserSample = {
       x: point.x,
       z: point.z,
+      // flat-ok: the route's own frame keeps a height h over its column as y = terrainHeight + h (`placeOnSphere` stands it up along the local up), so this is h exactly
       underAbove: point.y - terrainHeight(point.x, point.z) - CART_ENVELOPE.below,
     };
     const key = `${Math.floor(sample.x / CRUISER_CELL)},${Math.floor(sample.z / CRUISER_CELL)}`;

@@ -5660,6 +5660,7 @@ const skyCruiserBoardsFromItsStation: Invariant = (facts) => {
     // 0.055 for the same 0.040).
     const up = upAt(door.x, door.y, door.z);
     const hit = facts.world.physics.groundBelow(door.x + up.x * 0.5, door.y + up.y * 0.5, door.z + up.z * 0.5, 1);
+    // flat-ok: the y term of a dot product with the local up — the offset is measured along the up, not as a y difference
     deckUnderDoor = hit === null ? null : (hit.x - door.x) * up.x + (hit.y - door.y) * up.y + (hit.z - door.z) * up.z;
     if (deckUnderDoor === null || Math.abs(deckUnderDoor) > 0.05) {
       complaints.push(

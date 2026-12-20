@@ -300,6 +300,7 @@ export function CRUISER_LINE(): ReturnType<typeof cruiserlineNow> {
  */
 export function CRUISER_DRAWN_LINE(): ReturnType<typeof cruiserlineNow> {
   return (CRUISER_DRAWN_LINE_MEMO ??= CRUISER_LINE().map((point) => {
+    // flat-ok: the route's own frame keeps a height h over its column as y = terrainHeight + h, so this is h exactly, stood up along the local up
     liftFromGround(point.x, point.z, point.y - terrainHeight(point.x, point.z), _drawnLinePoint);
     return { x: _drawnLinePoint.x, y: _drawnLinePoint.y, z: _drawnLinePoint.z };
   }));
