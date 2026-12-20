@@ -360,10 +360,10 @@ const JUMP_COST = 40;
 const JUMP_DROP_COST = 8;
 /**
  * How many nodes a drop's landing must reach before it is the open park, not
- * a pit (`NavGrid`'s `getsBack`): about 2000 m² of floor. The castle's
- * courtyard, roof and wall walks together are well under it.
+ * a pit (`NavGrid`'s `getsBack`): about 1000 m² of floor. The biggest pit a
+ * park has is the castle's courtyard, 1405 nodes on seed 0.
  */
-const POCKET_NODES = 8000;
+const POCKET_NODES = 4000;
 /** `cameVia` of a hop ({@link NavGrid.findRoute}'s jumps): not a connector's number, which count from 1 either way. */
 const JUMP_VIA = 0x3fffffff;
 

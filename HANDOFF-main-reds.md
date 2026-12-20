@@ -19,14 +19,40 @@ Scratch: `<scratchpad>/main-reds/` (run-under-lock.sh, joblog.sh, logs).
   (look-around, camera-breath, nav-routes, path-preference, rail-race, …).
   Same for shard 6 (nav-spaces && nav-warm && nav-frame). Run the rest too.
 
-## Hypothesis (nav-frame), unmeasured yet
+## Root causes (measured, scratch probe scripts/probe-main-reds.mts, untracked)
 
-- She stops at (-25.29, -3.67, -32.16) on "castle courtyard floor": INSIDE
-  the curtain wall (front door band z -31.42..-28.72). The 'onto the castle
-  wall' tap aims 1.5 m inside the back wall = the courtyard; with hops it is
-  now reachable (slide -> roof -> drop), and a drop is one-way: trapped.
+1. **Taps stop short** (tap-dash seed 0: 6 of 10 journeys; map-indoors Reptile
+   House seed 5): since #979 her free routes hop the knee-high FAR fence of a
+   station onto the open track by the platform (stations were the one
+   unclosed stretch of the line) and walk up the platform: across the line.
+   A train standing at the platform boxes her in; navigator gives up.
+   Also: a walk begun in the corridor had `leaves` for the WHOLE search.
+2. **Castle trap** (nav-frame): free route to the back-wall point went up the
+   slide, hopped onto the outdoor roof deck, the curtain wall, then DOWN INTO
+   THE COURTYARD (1405 nodes, no way out). nav-frame stands her at each
+   route's end, so she was put in there.
+
+## Fixes (on the branch)
+
+- NavGrid: `SearchContext.pure` / `ReachFlood.pure` — only the start's own
+  closure may be stepped out of. A hop over closed ground obeys the step rule
+  (`hopCrossesClosure`).
+- fence.ts: each station window's track closed from far fence to rails' middle.
+- NavGrid: `getsBack` — a drop deeper than JUMP_RISE must land where she gets
+  back (flood walk+hops: reaches take-off / known open park / > POCKET_NODES
+  4000); else a pit, remembered (`pitOf`). Seed 0 pits: courtyard, 1 tower
+  node, 1 bush node. Worst single test 31 ms at nice 19, load 31.
+- 8 s walk budget (coordinator, Jim 20 Dec): tapDash DASH_WALK_SECONDS 8,
+  DASH_CRUISE_SECONDS = DASH_WALK_SECONDS, DASH_MAX_SECONDS 8.5; check:tap-dash
+  clauses updated (sprint clause retired, "exactly 8 s past it" added).
+
+Probe after: seed 0 all 10 tap-dash journeys arrive; seed 5 Reptile->gate
+arrives (19.5 s walk); castle back-wall route ends on the roof deck, and a
+walk out of there reaches (0,0).
 
 ## State
 
-- Queued on main under the lock: nav-frame, coplanar,
-  served-map-indoors-rest, tap-dash (logs main-*.log).
+- Runs under the lock (logs `<scratch>/main-reds/{main,fix}-check_*.log`):
+  main = worktree `.claude/worktrees/main-reds-base` (608b960b1),
+  fix = `.claude/worktrees/main-reds-snap` (57660a3b9). Remove both when done.
+- Draft PR #998.
