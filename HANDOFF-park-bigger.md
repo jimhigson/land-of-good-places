@@ -25,10 +25,20 @@ Old parks: max edge 103-115 m, mean 84.6. New: mean ~103.6, max ~141.
 - [x] tsc + typecheck:test (exit 0, after all fixes)
 - [x] seed 5 solved: restart 1 accepted, 146 measures, proven (61257a50f). Edge mean 103.9 (main 84.7) = area x1.505
 - [x] balloon: placement f2d9148ca exists now but is a runtime search over the built park, no park file touched -> needs no re-solve; NOT cherry-picked.
-- [ ] full re-solve under lock (running: LGP_SOLVE_ALL=1 build:parks, log scratchpad/pbig-solveall.log)
+- [x] rebased onto ce219d26a (clean), seed 5 still accepted, same placement
+- [ ] full re-solve under lock. Run 2 (LGP_SOLVE_ALL=1, 4 lanes) ABORTED after 77 min: seed 2 restart 0's
+      *layout solve* (park-file-probe solve, not the measures) passed the 5400 s probe timeout, and a hung
+      probe throws through Promise.all and kills every lane. Verdicts before it: s1 r0/r1, s3 r0/r1, s0 r0
+      all rejected, different measures each (layout luck, nothing systemic).
+      Run 3 (scratchpad/pbig-chain3.sh): one `LGP_SEEDS=n build:parks -- --force` per seed, 6 at a time,
+      LGP_PARK_TIMEOUT_MS=3 h, logs scratchpad/pbig-seeds/seed-n.log + summary.txt; seed 2 left out while
+      its restart 0 solve runs alone with LGP_TRACE_LIVE=1 (scratchpad/pbig-s2r0-trace.log) to see if it
+      loops or is just slow. Scratch is per-pid and accepted parks are written as they land, so a
+      per-seed process is safe; manifest stamp is a sync read-modify-write (check all 16 lines at the end).
+      Budget: main's accepted restarts sum to 82 (seed 5 was r20) -> ~100 attempts, 25-60 min each here.
 - [ ] validate:parks, test:procgen one seed
-- [ ] headless boot before/after
-- [ ] PR
+- [x] headless boot before/after (scratchpad/pbig-{before,after}-{high,low}-a.png, seed 5 unchanged since)
+- [ ] PR (body drafted: scratchpad/pbig-pr-body.md)
 
 ## Finding: Rail Race station unplaceable (seed 5, 200/200 restarts)
 `railRaceStation drew no legal candidate`: nearEdge band fell to 1.08-1.58 m, under
