@@ -8,6 +8,11 @@ import {
   RIDE_LIFT_CAR_HALF_DEPTH,
   RIDE_LIFT_CAR_HALF_WIDTH,
   RIDE_LIFT_CAR_HEIGHT,
+  RIDE_LIFT_CAR_SLAB,
+  RIDE_LIFT_FINIAL_RADIUS,
+  RIDE_LIFT_FINIAL_RISE,
+  RIDE_LIFT_HEADROOM,
+  RIDE_LIFT_ROOF,
   RIDE_LIFT_DOOR_HALF_WIDTH,
   RIDE_LIFT_DOOR_HEIGHT,
   RIDE_LIFT_HALF_DEPTH,
@@ -52,8 +57,7 @@ const LEAF_IN = 0.09;
  * car's outline hung 6 mm over it, a 5.5 m² seam (`check:coplanar`).
  */
 const PLINTH_TOP = -0.2;
-/** The car's floor slab and ceiling. */
-const CAR_SLAB = 0.12;
+const CAR_SLAB = RIDE_LIFT_CAR_SLAB;
 /** How far the car's pillars run into its floor and its ceiling, so neither their ends nor their ink lie in a slab's face. */
 const PILLAR_SINK = 0.06;
 /**
@@ -64,8 +68,7 @@ const PILLAR_SINK = 0.06;
 const LEAF_GAP = 0.04;
 /** How far in from the car's slab edges its pillars stand, so a pillar's face and ink are clear of the slabs'. */
 const PILLAR_IN = 0.03;
-/** The roof slab, over the top of the shaft. */
-const ROOF = 0.18;
+const ROOF = RIDE_LIFT_ROOF;
 
 // Faint: she is seen through two panes of it (in front of the car and behind),
 // and at 0.32 the shaft read as a white box with nobody in it (first headless look).
@@ -171,7 +174,7 @@ export function createRideLift(rise: number): RideLiftModel {
   const hw = RIDE_LIFT_HALF_WIDTH;
   const hd = RIDE_LIFT_HALF_DEPTH;
   const door = RIDE_LIFT_DOOR_HALF_WIDTH;
-  const top = rise + RIDE_LIFT_CAR_HEIGHT + CAR_SLAB + 0.33;
+  const top = rise + RIDE_LIFT_CAR_HEIGHT + CAR_SLAB + RIDE_LIFT_HEADROOM;
 
   // The plinth first: the lift's solid is the box round the shaft in its frame.
   add(box(frameMaterial, -hw - 0.04, hw + 0.04, -RIDE_LIFT_BURY, PLINTH_TOP, -hd - 0.04, hd + 0.04, 0.016));
@@ -214,8 +217,8 @@ export function createRideLift(rise: number): RideLiftModel {
   face(1, rise);
   // The roof, and a lemon ball on it, as on every newel of the stations.
   add(box(roofMaterial, -hw - 0.08, hw + 0.08, top, top + ROOF, -hd - 0.08, hd + 0.08, 0.02));
-  const finial = solid(new Mesh(new SphereGeometry(0.22, 16, 10), finialMaterial));
-  finial.position.set(0, top + ROOF + 0.16, 0);
+  const finial = solid(new Mesh(new SphereGeometry(RIDE_LIFT_FINIAL_RADIUS, 16, 10), finialMaterial));
+  finial.position.set(0, top + ROOF + RIDE_LIFT_FINIAL_RISE, 0);
   addOutline(finial, 0.014);
   root.add(finial);
   const shaft = [baked(frame, 'ride-lift-shaft'), glassOf(panes)];

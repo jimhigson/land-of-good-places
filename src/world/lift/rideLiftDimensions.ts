@@ -34,6 +34,27 @@ export const RIDE_LIFT_DOOR_HEIGHT = 2.45;
 /** Inside the car, floor to ceiling. */
 export const RIDE_LIFT_CAR_HEIGHT = 2.55;
 
+/** The car's floor slab and its ceiling's, each. */
+export const RIDE_LIFT_CAR_SLAB = 0.12;
+
+/** Air over the car's ceiling at the top stop, under the shaft's roof. */
+export const RIDE_LIFT_HEADROOM = 0.33;
+
+/** The roof slab over the shaft. */
+export const RIDE_LIFT_ROOF = 0.18;
+
+/** The lemon ball on the roof: its middle over the roof's top, and its radius. */
+export const RIDE_LIFT_FINIAL_RISE = 0.16;
+export const RIDE_LIFT_FINIAL_RADIUS = 0.22;
+
+/**
+ * **How far the lift's crown — the top of the ball on its roof — stands over
+ * its top stop's floor**: what a ride going by must clear
+ * (`procgen/world/coaster/station.ts`). Derived, so not one `ts_const` reads.
+ */
+export const RIDE_LIFT_CROWN_OVER_TOP =
+  RIDE_LIFT_CAR_HEIGHT + RIDE_LIFT_CAR_SLAB + RIDE_LIFT_HEADROOM + RIDE_LIFT_ROOF + RIDE_LIFT_FINIAL_RISE + RIDE_LIFT_FINIAL_RADIUS;
+
 /** Half the car across (x), inside its glass sides. */
 export const RIDE_LIFT_CAR_HALF_WIDTH = 1.25;
 
