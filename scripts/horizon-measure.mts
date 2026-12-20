@@ -610,6 +610,9 @@ function overlayInPage(opts: { xray: boolean; lift: number; cy: number; none?: b
     cam.updateProjectionMatrix();
     cam.updateMatrixWorld(true);
   }
+  // Seen from 200 m up, the park's fog would wash the red out: the lifted view is drawn without it.
+  const fog = scene.fog;
+  if (opts.lift) scene.fog = null;
   const autoClear = renderer.autoClear;
   renderer.autoClear = false;
   const sm = renderer.shadowMap;
@@ -620,11 +623,19 @@ function overlayInPage(opts: { xray: boolean; lift: number; cy: number; none?: b
   renderer.clearDepth();
   render(scene, cam);
   render(overlayScene, cam);
+  // Pure-red pixels, counted off the drawn frame (the overlay is the only flat 255,0,0 in it).
+  const gl = renderer.getContext();
+  const W = gl.drawingBufferWidth, H = gl.drawingBufferHeight;
+  const px = new Uint8Array(W * H * 4);
+  gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, px);
+  let redPixels = 0;
+  for (let i = 0; i < px.length; i += 4) if (px[i]! > 230 && px[i + 1]! < 40 && px[i + 2]! < 40) redPixels += 1;
   const png = renderer.domElement.toDataURL('image/png');
+  scene.fog = fog;
   renderer.autoClear = autoClear;
   sm.autoUpdate = auto;
   red.dispose();
-  return { png, items: hz.overlay.length };
+  return { png, items: hz.overlay.length, redPixels };
 }
 
 const browser = await chromium.launch({
@@ -682,6 +693,7 @@ for (const spot of SPOTS) {
   writeFileSync(`${OUT}/${spot.name}-frame.png`, Buffer.from(shot.split(',')[1]!, 'base64'));
   if (spot.overlay) {
     for (const [tag, o] of [
+      ['frame-plain', { xray: false, lift: 0, cy: -RADIUS, none: true }],
       ['red-depth', { xray: false, lift: 0, cy: -RADIUS }],
       ['red-xray', { xray: true, lift: 0, cy: -RADIUS }],
       ['red-lift200', { xray: false, lift: 200, cy: -RADIUS, fov: 50 }],
@@ -690,7 +702,8 @@ for (const spot of SPOTS) {
     ] as const) {
       const ov = await page.evaluate(overlayInPage, o);
       writeFileSync(`${OUT}/${spot.name}-${tag}.png`, Buffer.from(ov.png.split(',')[1]!, 'base64'));
-      r[`overlay-${tag}`] = { items: ov.items, file: `${OUT}/${spot.name}-${tag}.png` };
+      r[`overlay-${tag}`] = { items: ov.items, redPixels: ov.redPixels, file: `${OUT}/${spot.name}-${tag}.png` };
+      console.log(`${spot.name} ${tag}: ${ov.items} hidden items drawn red, ${ov.redPixels} red pixels -> ${OUT}/${spot.name}-${tag}.png`);
     }
   }
   results.push(r);
