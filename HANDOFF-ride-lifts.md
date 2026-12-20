@@ -57,11 +57,15 @@ take the lift; anyone may.
 - [x] Rail Race station segmentAlongGround before standing (bridge 10.15 m > 9.38 m warp max)
 - [x] Rail Race lift yaw: turned by a ground-level point (the sill 8.5 m up a leaning frame
       slid ~2 m outwards and turned the lift into its tower). check:exits lifts 0 after.
-- [x] #974 flat-bed cart coplanar (red on main, blocked every park validation/solve): tub
-      parts stay under root, tub/flat-bed shownAlone, perch halfDepth 0.1. Swept alone: only
-      the plain cart's 3 baselined seams (6 new before).
+- [x] #974 flat-bed cart coplanar: fixed on main by #977 (ce219d26a); rebased onto it and
+      this branch's duplicate dropped (cart.ts is main's).
+- [x] lift floor a kerb (RIDE_LIFT_FLOOR_OVER_LAWN 0.04) over the lawn: fresh seed 0 restart 3
+      was rejected only by coplanar car-floor/terrain seams.
 - [x] seed 0 attempt on the checked-in park after these: only placement clauses remain
       (Rail Race path end -1.99 m; Skyride 2.25 m off its plot, exit lift on the path-end walk).
-- [ ] prove seed 0 by re-solve (LGP_SEEDS=0 build:parks, bundle2.sh) — do NOT commit parks/
+- [ ] fresh seed 0 restart 0 still says "the Rail Race's lift stands inside the Rail Race
+      station" (after the yaw fix) — probing (scripts/_probe-ride-lift.mts, bundle4.sh)
+- [ ] prove seed 0 by re-solve (LGP_SEEDS=0 build:parks) — do NOT commit parks/. First attempt
+      killed after 6 restarts (0,2,4 hit the station clause; 3 only the lift-floor coplanar)
 - [x] screenshots seed 5, wheelchair: skyride5-1..4, railrace5-1..4 in scratchpad/ride-lifts; both ride end to end
 - [ ] delete scripts/_probe-*.mts (untracked scratch), PR
