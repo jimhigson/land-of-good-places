@@ -208,6 +208,48 @@ async function entryOf(page: Page): Promise<string> {
   }
 }
 
+interface GateReading {
+  readonly entry: string;
+  readonly gate: 'down' | 'asking' | 'getting';
+  readonly installing: boolean;
+  readonly waiting: boolean;
+  readonly controlled: boolean;
+}
+
+/** `check:update-adoption`'s reading of the page and its gate, polled until `done` or `ms` pass. */
+async function gateUntil(page: Page, ms: number, done: (r: GateReading) => boolean): Promise<GateReading> {
+  const read = async (): Promise<GateReading> => {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await page.evaluate(async () => {
+          const script = document.querySelector<HTMLScriptElement>('script[type="module"][src]');
+          const registration = await navigator.serviceWorker?.getRegistration();
+          const gate = document.querySelector<HTMLElement>('.update-gate');
+          const button = gate?.querySelector<HTMLButtonElement>('.update-gate-go');
+          const up = gate?.dataset.show === 'true';
+          return {
+            entry: script?.src.split('/').pop() ?? '',
+            gate: (!up ? 'down' : button?.disabled ? 'getting' : 'asking') as 'down' | 'asking' | 'getting',
+            installing: !!registration?.installing,
+            waiting: !!registration?.waiting,
+            controlled: !!navigator.serviceWorker?.controller,
+          };
+        });
+      } catch (error) {
+        if (attempt > 40) throw error;
+        await page.waitForTimeout(250);
+      }
+    }
+  };
+  const deadline = Date.now() + ms;
+  let reading = await read();
+  while (!done(reading) && Date.now() < deadline) {
+    await page.waitForTimeout(250);
+    reading = await read();
+  }
+  return reading;
+}
+
 const show = (p: Place | null): string => (p ? `${p.space} (${p.x.toFixed(2)}, ${p.y.toFixed(2)}, ${p.z.toFixed(2)})` : 'no place written');
 const across = (a: Place, b: Place): number => Math.hypot(a.x - b.x, a.z - b.z);
 
@@ -292,7 +334,7 @@ async function runCase(
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(String(error)));
   page.on('console', (message) => {
-    if (message.type() === 'error' || /put-down|restored|Land of Good Places: .*(place|spawn)/i.test(message.text())) {
+    if (message.type() === 'error' || message.type() === 'warning' || /put-down|restored|Land of Good Places/i.test(message.text())) {
       lines.push(`  console.${message.type()}: ${message.text().slice(0, 240)}`);
     }
   });
@@ -325,12 +367,14 @@ async function runCase(
     await page.evaluate(async () => {
       await (await navigator.serviceWorker.getRegistration())?.update();
     });
-    await page.waitForSelector('.update-gate[data-show="true"] .update-gate-go:not([disabled])', { timeout: 60_000 });
+    // She has touched the page, so the gate must ask rather than take it.
+    const asking = await gateUntil(page, 90_000, (r) => r.gate === 'asking' || r.entry === b.entry);
+    lines.push(`  deploy noticed: ${JSON.stringify(asking)}`);
+    assert(asking.gate === 'asking', `the update gate never asked after the deploy: ${JSON.stringify(asking)}`);
     const pressedAt = Date.now();
     await page.click('.update-gate-go');
-    const deadline = Date.now() + 60_000;
-    while ((await entryOf(page)) !== b.entry && Date.now() < deadline) await page.waitForTimeout(250);
-    const entry = await entryOf(page);
+    const landed = await gateUntil(page, 60_000, (r) => r.entry === b.entry);
+    const entry = landed.entry;
     assert(entry === b.entry, `the update never landed: still on ${entry}, expected ${b.entry}`);
     await keepPlaying(page);
     const onB = await savedPlaceAfter(page, pressedAt + 1, 90_000);
