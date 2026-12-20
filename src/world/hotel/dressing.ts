@@ -31,8 +31,13 @@ import {
   SUITE_WARDROBE,
   SUITE_WARDROBE_DOOR_REACH,
   SUITE_WARDROBE_FRONT_Z,
+  SUITE_PET_WARDROBE,
+  SUITE_PET_WARDROBE_DOOR_REACH,
+  SUITE_PET_WARDROBE_FRONT_Z,
+  petWardrobeFootprint,
   wardrobeFootprint,
 } from './layout';
+import { displayGarment, garmentsIn } from '../../art/models/petClothes';
 
 
 /**
@@ -1766,4 +1771,92 @@ export function walkInWardrobe(): { readonly model: Group; readonly solids: read
 
   group.scale.setScalar(scale);
   return { model: group, solids, top: stands.height };
+}
+
+/**
+ * **The pets' wardrobe** — a pet-sized cabinet with its doors standing open,
+ * the little clothes inside: hats on a shelf along the top, jackets and dresses
+ * on a rail under it, shoes in pairs along the bottom (Jim, 20 Dec 2026). Where
+ * it stands and every size is `layout.ts`'s ({@link SUITE_PET_WARDROBE}); this
+ * draws it, with its origin on the floor under its footprint's middle, the way
+ * `HotelProps.place` stands it. Built the same way as her own
+ * ({@link walkInWardrobe}), panel for panel.
+ *
+ * What hangs inside is {@link displayGarment} — the very garments a pet comes
+ * away wearing, so an authored one replaces the one on the rail too.
+ */
+export function petWardrobe(): { readonly model: Group; readonly solids: readonly Mesh[]; readonly top: number } {
+  const w = SUITE_PET_WARDROBE;
+  const foot = petWardrobeFootprint();
+  const ox = (foot.minX + foot.maxX) / 2;
+  const oz = (foot.minZ + foot.maxZ) / 2;
+  const back = w.backZ - oz;
+  const front = SUITE_PET_WARDROBE_FRONT_Z - oz;
+  const reach = SUITE_PET_WARDROBE_DOOR_REACH;
+  const halfW = w.width / 2;
+  const inside = halfW - w.panel;
+  const centreX = w.x - ox;
+
+  const group = new Group();
+  group.name = 'hotel.petWardrobe';
+  const solids: Mesh[] = [];
+  const body = toonMaterial(PALETTE.markerMint);
+  const lining = toonMaterial(PALETTE.blossomWhite);
+  const doorPaint = toonMaterial(PALETTE.markerLemon);
+
+  const part = (name: string, geometry: BoxGeometry | CylinderGeometry, material: ReturnType<typeof toonMaterial>, x: number, y: number, z: number, outline = 0): Mesh => {
+    const mesh = solid(new Mesh(geometry, material));
+    mesh.name = `hotel.petWardrobe.${name}`;
+    mesh.position.set(centreX + x, y, z);
+    if (outline > 0) addOutline(mesh, outline);
+    group.add(mesh);
+    solids.push(mesh);
+    return mesh;
+  };
+
+  // The carcass: two sides the full depth, the back between them, no roof —
+  // the camera looks down into it, as it does into hers.
+  for (const side of [-1, 1] as const) {
+    part(side < 0 ? 'side-left' : 'side-right', new BoxGeometry(w.panel, w.height, w.depth), body, side * (halfW - w.panel / 2), w.height / 2, (back + front) / 2, 0.018);
+  }
+  part('back', new BoxGeometry(inside * 2, w.height, w.panel), lining, 0, w.height / 2, back + w.panel / 2, 0.018);
+
+  // The doors, standing open square to the front, one each side.
+  const doorHeight = w.height - 0.06;
+  for (const side of [-1, 1] as const) {
+    part(side < 0 ? 'door-left' : 'door-right', new BoxGeometry(w.door, doorHeight, reach), doorPaint, side * (halfW - w.door / 2), 0.03 + doorHeight / 2, front + reach / 2, 0.016);
+  }
+
+  // Inside, from the back panel's face forward.
+  const inner = back + w.panel;
+  const deep = front - inner;
+  // The hat shelf: a board along the top, its ends buried in the sides.
+  const shelfY = w.height - 0.3;
+  part('shelf', new BoxGeometry(inside * 2 + 0.06, 0.04, deep - 0.04), lining, 0, shelfY, inner + (deep - 0.04) / 2);
+  // The rail under it, its ends buried in the sides too.
+  const railY = shelfY - 0.12;
+  const railZ = inner + deep / 2;
+  part('rail', new CylinderGeometry(0.018, 0.018, inside * 2 + 0.06, 8), toonMaterial(PALETTE.liftFrame), 0, railY, railZ).rotation.z = Math.PI / 2;
+
+  const hang = (id: string, x: number, y: number, z: number, scale: number): void => {
+    const garment = displayGarment(id);
+    if (!garment) return;
+    garment.scale.setScalar(scale);
+    garment.position.set(centreX + x, y, z);
+    group.add(garment);
+  };
+  const across = (count: number, index: number): number => -inside + ((index + 0.5) * inside * 2) / count;
+
+  const hats = garmentsIn('hat');
+  hats.forEach((garment, index) => hang(garment.id, across(hats.length, index), shelfY + 0.02, railZ, 0.4));
+  const hanging = [...garmentsIn('jacket'), ...garmentsIn('dress')];
+  hanging.forEach((garment, index) => hang(garment.id, across(hanging.length, index), railY - 0.03, railZ, 0.42));
+  const shoes = garmentsIn('shoes');
+  shoes.forEach((garment, index) => {
+    for (const side of [-1, 1] as const) {
+      hang(garment.id, across(shoes.length, index) + side * 0.07, 0, railZ + 0.04, 0.55);
+    }
+  });
+
+  return { model: group, solids, top: w.height };
 }
