@@ -3,6 +3,7 @@ import { PerspectiveCamera } from 'three';
 
 import {
   HORIZON_GROUND_CHECKED_M,
+  HORIZON_GROUND_TOP_M,
   HORIZON_OCCLUDER_RADIUS,
   HORIZON_SPHERE_MARGIN_M,
   horizonHides,
@@ -78,23 +79,25 @@ function underDrawnGround(q: readonly number[]): boolean {
   return Math.hypot(q[0]!, q[2]!) / up <= EDGE / rimUp;
 }
 
-/** A camera `altitude` above the planet's surface over `(x, z)`. */
-function cameraAt(x: number, z: number, altitude: number): { camera: PerspectiveCamera; at: number[] } {
+/**
+ * The point `lift` above the planet's sphere whose foot — its column down to
+ * the sphere — stands at horizontal `(x, z)`, as the terrain's vertices are
+ * laid out (`Garden.ts`: rings of horizontal radius, out to the rim).
+ */
+function standing(x: number, z: number, lift: number): number[] {
   const surface = 220;
-  const len = Math.hypot(x, surface, z);
-  const r = surface + altitude;
-  const at = [(x / len) * r, (surface / len) * r + PLANET_CENTRE_WORLD_Y, (z / len) * r];
+  const up = Math.sqrt(surface * surface - x * x - z * z);
+  const k = (surface + lift) / surface;
+  return [x * k, up * k + PLANET_CENTRE_WORLD_Y, z * k];
+}
+
+/** A camera `altitude` above the planet's sphere, its foot at horizontal `(x, z)`. */
+function cameraAt(x: number, z: number, altitude: number): { camera: PerspectiveCamera; at: number[] } {
+  const at = standing(x, z, altitude);
   const camera = new PerspectiveCamera();
   camera.position.set(at[0]!, at[1]!, at[2]!);
   camera.updateMatrixWorld();
   return { camera, at };
-}
-
-/** A point `lift` above the planet's sphere over `(x, z)`. */
-function standing(x: number, z: number, lift: number): number[] {
-  const len = Math.hypot(x, 220, z);
-  const rr = 220 + lift;
-  return [(x / len) * rr, (220 / len) * rr + PLANET_CENTRE_WORLD_Y, (z / len) * rr];
 }
 
 /** Uniform in a disc of `radius` round the park's middle. */
@@ -111,17 +114,18 @@ describe('horizonHides', () => {
     let samplesChecked = 0;
     let bruteHidden = 0;
     let bruteHiddenCaught = 0;
-    for (let trial = 0; trial < 600; trial += 1) {
+    for (let trial = 0; trial < 1500; trial += 1) {
       EDGE = EDGES[trial % EDGES.length]!;
       setHorizonGround(EDGE);
       // Cameras over the park (and some past its rim, which must hide nothing),
       // from a child's eye to far above the ferris wheel.
-      const [camX, camZ] = inDisc(next, EDGE * 1.4);
-      const { camera, at } = cameraAt(camX, camZ, 0.5 + next() ** 2 * 300);
+      const [camX, camZ] = inDisc(next, Math.min(EDGE * 1.4, 215));
+      const altitude = 0.5 + next() ** 2 * 300;
+      const { camera, at } = cameraAt(camX, camZ, altitude);
       noteHorizonView(camera);
       for (let s = 0; s < 60; s += 1) {
         // A sphere somewhere round the park — most on it, some past its rim.
-        const [gx, gz] = inDisc(next, EDGE * 1.6);
+        const [gx, gz] = inDisc(next, Math.min(EDGE * 1.6, 215));
         const lift = next() * 30;
         const radius = 0.05 + next() ** 2 * 25;
         const centre = standing(gx, gz, lift + radius);
@@ -156,9 +160,11 @@ describe('horizonHides', () => {
           }
         }
         // Completeness, on points (a radius-0 sphere) over the drawn ground,
-        // seen from a camera over it: one brute force hides under drawn ground
-        // even raised two metres, so it is hidden with room to spare.
-        if (Math.hypot(camX, camZ) > EDGE - 4 || Math.hypot(gx, gz) > EDGE - 4) continue;
+        // seen from a camera over it and above its highest (from lower, a
+        // sightline need not cross it, and nothing is culled by design): one
+        // brute force hides under drawn ground even raised two metres, so it
+        // is hidden with room to spare.
+        if (Math.hypot(camX, camZ) > EDGE - 4 || Math.hypot(gx, gz) > EDGE - 4 || altitude <= HORIZON_GROUND_TOP_M + 0.05) continue;
         const raised = standing(gx, gz, lift + radius + 2);
         const entry = entryIntoBall(at, raised);
         if (entry && underDrawnGround(entry) && at[1]! - PLANET_CENTRE_WORLD_Y > 0) {
