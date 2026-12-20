@@ -1,5 +1,5 @@
-import { Group, Vector3 } from 'three';
-import { clamp, damp } from '../core/mathUtils';
+import { Group, Quaternion, Vector3 } from 'three';
+import { clamp } from '../core/mathUtils';
 import { disposeTree } from '../art/style/materials';
 import type { FrameContext, GameSystem } from '../core/types';
 import {
@@ -11,6 +11,7 @@ import {
 import { BalloonString } from './balloonString';
 import { gameStore, type GameState, type InventoryItem } from '../state';
 import type { Player } from './Player';
+import { upFor } from '../world/up';
 
 /**
  * Every balloon the player owns and has out with her, held above them on a
@@ -80,6 +81,19 @@ interface HeldEntry {
 
 const handWorld = new Vector3();
 const targetScratch = new Vector3();
+const _up = new Vector3();
+const _forward = new Vector3();
+const _side = new Vector3();
+const _lag = new Vector3();
+const _tilt = new Quaternion();
+const _untilt = new Quaternion();
+// flat-ok: the balloon's own local +Y, which `_tilt` carries onto her up
+const LOCAL_UP = new Vector3(0, 1, 0);
+
+/** What is left of a gap after `dt` seconds of closing it with `halfLife` — `damp()`'s factor. */
+function remaining(halfLife: number, dt: number): number {
+  return halfLife <= 0 ? 0 : Math.pow(2, -dt / halfLife);
+}
 
 export class HeldBalloons implements GameSystem {
   readonly name = 'heldBalloons';
@@ -124,9 +138,21 @@ export class HeldBalloons implements GameSystem {
 
   private updateOne(entry: HeldEntry, index: number, count: number, dt: number, elapsed: number): void {
     const player = this.player;
-    const facing = player.group.rotation.y;
-    const cos = Math.cos(facing);
-    const sin = Math.sin(facing);
+    const feet = player.position;
+    // **Her own frame: up where she stands, and the way she faces across the
+    // ground.** Helium rises against gravity, and gravity here points at the
+    // planet's middle, so the bouquet floats along her up — out in the park
+    // that leans, by 20 degrees and more near the boundary, and a float point
+    // put straight up in world `y` stood it a metre off to one side of her.
+    // Her heading is read off her drawn turn (walking, or seated in a ride's
+    // own frame) laid onto the ground, not off `rotation.y`, which is not her
+    // heading once that turn is leant.
+    upFor(feet.x, feet.y, feet.z, _up);
+    _forward.set(0, 0, 1).applyQuaternion(player.group.quaternion);
+    _forward.addScaledVector(_up, -_forward.dot(_up));
+    if (_forward.lengthSq() < 1e-8) _forward.set(0, 0, 1).addScaledVector(_up, -_up.z);
+    _forward.normalize();
+    _side.crossVectors(_up, _forward);
 
     // Fan out sideways relative to the way the child is FACING, not a fixed
     // world direction — otherwise turning around would sweep the whole
@@ -136,28 +162,37 @@ export class HeldBalloons implements GameSystem {
     const localX = spread + Math.sin(elapsed * 0.5 + drift) * DRIFT;
     const localZ = BEHIND_OFFSET + Math.cos(elapsed * 0.43 + drift * 1.7) * DRIFT;
 
-    targetScratch.set(
-      player.position.x + localX * cos + localZ * sin,
-      player.position.y + player.model.height + HEAD_CLEARANCE + Math.sin(elapsed * 0.6 + drift) * DRIFT,
-      player.position.z - localX * sin + localZ * cos,
-    );
+    const rise = player.model.height + HEAD_CLEARANCE + Math.sin(elapsed * 0.6 + drift) * DRIFT;
+    targetScratch
+      .copy(feet)
+      .addScaledVector(_side, localX)
+      .addScaledVector(_forward, localZ)
+      .addScaledVector(_up, rise);
 
     if (!entry.placed) {
       entry.placed = true;
       entry.position.copy(targetScratch);
     } else {
-      entry.position.x = damp(entry.position.x, targetScratch.x, FOLLOW_HALF_LIFE, dt);
-      entry.position.y = damp(entry.position.y, targetScratch.y, VERTICAL_HALF_LIFE, dt);
-      entry.position.z = damp(entry.position.z, targetScratch.z, FOLLOW_HALF_LIFE, dt);
+      // Across the ground and along her up, each at its own pace, as the
+      // three world axes were damped when up was world `y`.
+      _lag.subVectors(entry.position, targetScratch);
+      const along = _lag.dot(_up);
+      _lag.addScaledVector(_up, -along);
+      entry.position
+        .copy(targetScratch)
+        .addScaledVector(_lag, remaining(FOLLOW_HALF_LIFE, dt))
+        .addScaledVector(_up, along * remaining(VERTICAL_HALF_LIFE, dt));
     }
 
     // Lean: how far behind its own float point the knot currently lags,
     // tipped into a rotation — a balloon dragged forward tips its top back,
-    // exactly like a helium balloon towed by its string.
-    const lagX = targetScratch.x - entry.position.x;
-    const lagZ = targetScratch.z - entry.position.z;
-    entry.handle.root.rotation.z = clamp(lagX * LEAN_GAIN, -MAX_LEAN, MAX_LEAN);
-    entry.handle.root.rotation.x = clamp(-lagZ * LEAN_GAIN, -MAX_LEAN, MAX_LEAN);
+    // exactly like a helium balloon towed by its string. Read in the frame
+    // that stands the balloon on her up, then stood there.
+    _tilt.setFromUnitVectors(LOCAL_UP, _up);
+    _lag.subVectors(targetScratch, entry.position).applyQuaternion(_untilt.copy(_tilt).invert());
+    const root = entry.handle.root;
+    root.rotation.set(clamp(-_lag.z * LEAN_GAIN, -MAX_LEAN, MAX_LEAN), 0, clamp(_lag.x * LEAN_GAIN, -MAX_LEAN, MAX_LEAN));
+    root.quaternion.premultiply(_tilt);
     entry.handle.root.position.copy(entry.position);
 
     // The balloon's own idle bob/sway, same as ever (see `balloons.ts`'s `bobber`).
