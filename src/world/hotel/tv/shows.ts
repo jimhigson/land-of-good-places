@@ -15,6 +15,9 @@ import type { PerspectiveCamera, WebGLRenderer, WebGLRenderTarget } from 'three'
  */
 export type TvShowId = 'axolotls' | 'parkTour' | 'keebKerb';
 
+/** What a show's audience does at a moment of it: `'big'` hop, `'small'` smile — {@link TvShow.takeCue}. */
+export type TvCue = 'big' | 'small';
+
 export interface TvShow {
   readonly id: TvShowId;
   /** On by `dt` seconds. */
@@ -35,6 +38,14 @@ export interface TvShow {
    * long enough to read ({@link readingSeconds}).
    */
   subtitle(): string | null;
+  /**
+   * **A moment for her pets to react to**, crossed since the last ask, or
+   * null — taken once (Jim, 20 Dec 2026: the pets in front of the telly *"jump
+   * excitedly on punchlines etc"*). `'big'` is a punchline, a BOING, a big
+   * reveal: they hop. `'small'` is a gentle one: a happy face. Where two were
+   * crossed since the last ask, the bigger.
+   */
+  takeCue(): TvCue | null;
   /**
    * Seconds into the film to take the remote's picture of it, when its very
    * first frame will not do (the park tour's opens out of a dip to plum).
@@ -118,5 +129,54 @@ export class SubtitleRun {
       start = end + SUBTITLE_GAP;
     }
     return null;
+  }
+}
+
+/** One cue mark: seconds into a show's loop, and how big. */
+export interface CueMark {
+  readonly at: number;
+  readonly kind: TvCue;
+}
+
+/**
+ * **A show's cue marks, fired as its film passes them** ({@link TvShow.takeCue}).
+ * The show tells it each step its film took ({@link pass}); a mark crossed is
+ * held until {@link take}n, the bigger winning where two were crossed. A step
+ * of a whole loop or more is a jump (a rewind, a seek), not a play, and fires
+ * nothing.
+ */
+export class CueMarks {
+  private marks: readonly CueMark[];
+  private loop: number;
+  private waiting: TvCue | null = null;
+
+  constructor(marks: readonly CueMark[], loop: number) {
+    this.marks = marks;
+    this.loop = loop;
+  }
+
+  /** New marks and loop length (a show that replans its film). Anything waiting is kept. */
+  reset(marks: readonly CueMark[], loop: number): void {
+    this.marks = marks;
+    this.loop = loop;
+  }
+
+  /** The film played from `from` to `to` seconds (unwrapped: `to` past the loop's end carries on into the next). */
+  pass(from: number, to: number): void {
+    const loop = this.loop;
+    if (!(to > from) || !(loop > 0) || to - from >= loop) return;
+    for (const mark of this.marks) {
+      // The first time this mark comes round after `from`.
+      let at = mark.at + Math.ceil((from - mark.at) / loop) * loop;
+      if (at <= from) at += loop;
+      if (at <= to) this.waiting = this.waiting === 'big' ? 'big' : mark.kind;
+    }
+  }
+
+  /** The cue crossed since the last take, or null. */
+  take(): TvCue | null {
+    const cue = this.waiting;
+    this.waiting = null;
+    return cue;
   }
 }

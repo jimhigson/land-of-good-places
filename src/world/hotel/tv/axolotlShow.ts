@@ -34,7 +34,7 @@ import {
   type AxolotlHandle,
 } from '../../../art/models/axolotl';
 import { seaweed } from '../dressing';
-import { SubtitleRun, type TvShow } from './shows';
+import { CueMarks, SubtitleRun, type CueMark, type TvCue, type TvShow } from './shows';
 
 /**
  * **"Axolotls!" — the nature documentary** (Jim, 20 Dec 2026: *"a documentary
@@ -85,6 +85,23 @@ interface Swimmer {
   readonly at: Vector3;
   readonly heading: Vector3;
 }
+
+/**
+ * **What her pets do at each line** (`TvShow.takeCue`): a hop at the
+ * documentary's big moments, a happy face at its gentle ones. A line not here
+ * is watched quietly.
+ */
+const LINE_CUES: ReadonlyMap<string, TvCue> = new Map<string, TvCue>([
+  ['Axolotls!', 'big'],
+  ['Pink!', 'small'],
+  ['Gold!', 'small'],
+  ['Lilac!', 'small'],
+  ['And wild ones, dark and speckly!', 'small'],
+  ['She breathes through them, under water!', 'small'],
+  ['Axolotls always look like they are smiling!', 'big'],
+  ['...it grows a brand new one!', 'big'],
+  ['Goodbye, axolotls!', 'small'],
+]);
 
 /** Where the gold one holds still while its leg grows back: the open middle of the pond, at its own depth, the moss balls all round and below. */
 const LEG_SPOT = new Vector3(0, 1.0, 0); // flat-ok: a point in the documentary's own scene, rendered into the TV's picture, never in the park
@@ -322,6 +339,17 @@ export function createAxolotlShow(): TvShow {
     },
   ];
   const loop = shots.reduce((sum, shot) => sum + shot.lines.seconds, 0);
+  // Her pets' cues, on the lines that are the documentary's big moments.
+  const marks: CueMark[] = [];
+  let shotStart = 0;
+  for (const shot of shots) {
+    shot.lines.lines.forEach((line, index) => {
+      const kind = LINE_CUES.get(line);
+      if (kind) marks.push({ at: shotStart + shot.lines.startOf(index), kind });
+    });
+    shotStart += shot.lines.seconds;
+  }
+  const cues = new CueMarks(marks, loop);
 
   // Swimmers run on their own clock from the first frame; only the film loops.
   let clock = 0;
@@ -396,6 +424,7 @@ export function createAxolotlShow(): TvShow {
   };
 
   const advance = (dt: number): void => {
+    cues.pass(clock - filmStart, clock + dt - filmStart);
     clock += dt;
     // Holding still for its leg, the gold one hovers, its legs out, paddling.
     const holding = now().shot?.regrow !== undefined;
@@ -451,6 +480,7 @@ export function createAxolotlShow(): TvShow {
       const { shot, into } = now();
       return shot ? shot.lines.at(into) : null;
     },
+    takeCue: () => cues.take(),
     dispose(): void {
       for (const one of swimmers) one.model.dispose();
       disposeTree(scenery);

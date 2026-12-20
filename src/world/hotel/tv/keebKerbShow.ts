@@ -34,7 +34,7 @@ import { blob } from '../../../art/style/asset';
 import type { Expression } from '../../../art/style/faces';
 import { addOutline, disposeTree, softMaterial, toonMaterial } from '../../../art/style/materials';
 import { createPet, type PetHandle } from '../../../art/models/pets';
-import { readingSeconds, SUBTITLE_GAP, type TvShow } from './shows';
+import { CueMarks, readingSeconds, SUBTITLE_GAP, type CueMark, type TvCue, type TvShow } from './shows';
 
 /**
  * **"Keeb-Kerb!" — a gag cartoon** (Jim, 20 Dec 2026: *"a keeb-kirb
@@ -100,6 +100,33 @@ const CAKE_HEIGHT = 0.82;
 /** The spring's coil height at rest, and its pad. */
 const SPRING_HEIGHT = 0.7;
 const SPRING_RINGS = 6;
+
+/**
+ * **Where her pets react** (`TvShow.takeCue`), by the beat's line: `at` is how
+ * far through the beat the gag lands — the bonk, the pop, the BOING — and
+ * `kind` a hop (`'big'`) or a happy face (`'small'`).
+ */
+const BEAT_CUES: ReadonlyMap<string, { readonly at: number; readonly kind: TvCue }> = new Map([
+  ['Keeb-Kerb in: The Big Button!', { at: 0.1, kind: 'small' }],
+  ['He pressed it.', { at: 0.55, kind: 'big' }],
+  ['Phew.', { at: 0.1, kind: 'small' }],
+  ['Then it rained rubber ducks.', { at: 0.1, kind: 'big' }],
+  ['LOTS.', { at: 0.05, kind: 'big' }],
+  ['The snail was having a lovely time.', { at: 0.3, kind: 'small' }],
+  ['Keeb-Kerb in: Cake!', { at: 0.1, kind: 'small' }],
+  ['He added a bit more sugar.', { at: 0.5, kind: 'big' }],
+  ['Much bigger.', { at: 0.1, kind: 'big' }],
+  ['Then it fell over.', { at: 0.42, kind: 'big' }],
+  ['He ate it anyway.', { at: 0.1, kind: 'big' }],
+  ['Meanwhile, the snail had brought a fork.', { at: 0.2, kind: 'small' }],
+  ['Keeb-Kerb in: Boing!', { at: 0.1, kind: 'small' }],
+  ['Boing.', { at: 0.5, kind: 'small' }],
+  ['BOING.', { at: 0.3, kind: 'big' }],
+  ['BOOOOING!', { at: 0.25, kind: 'big' }],
+  ['Meanwhile, the snail finished crossing the meadow.', { at: 0.6, kind: 'big' }],
+  ['Then he came down.', { at: 0.3, kind: 'big' }],
+  ['He was fine.', { at: 0.1, kind: 'big' }],
+] as const);
 
 /** Where the ground is at `x`: the meadow is flat, the hill a smooth mound. */
 function groundY(x: number): number {
@@ -813,6 +840,17 @@ export function createKeebKerbShow(): TvShow {
     { beats: episode3, props: [spring, finish], seconds: 0 },
   ].map((episode) => ({ ...episode, seconds: episode.beats.reduce((sum, beat) => sum + beat.seconds, 0) }));
   const total = episodes.reduce((sum, episode) => sum + episode.seconds, 0);
+  // Her pets' cues: where in each beat its gag lands (`BEAT_CUES`).
+  const marks: CueMark[] = [];
+  let beatStart = 0;
+  for (const episode of episodes) {
+    for (const beat of episode.beats) {
+      const cue = beat.line ? BEAT_CUES.get(beat.line) : undefined;
+      if (cue) marks.push({ at: beatStart + cue.at * beat.seconds, kind: cue.kind });
+      beatStart += beat.seconds;
+    }
+  }
+  const cues = new CueMarks(marks, total);
   /** Each episode's own snail: a little further on each time, crawling a little in each. */
   const snailBase = [SNAIL_FROM, (SNAIL_FROM + SNAIL_FINISH) / 2 - 2, SNAIL_FINISH - 3.5];
 
@@ -987,6 +1025,7 @@ export function createKeebKerbShow(): TvShow {
   };
 
   const advance = (dt: number): void => {
+    cues.pass(clock - filmStart, clock + dt - filmStart);
     clock += dt;
     stride += dt * STRIDES_PER_SECOND;
     hero.update?.(dt, clock);
@@ -1037,6 +1076,7 @@ export function createKeebKerbShow(): TvShow {
       }
     },
     subtitle,
+    takeCue: () => cues.take(),
     rewind(): void {
       filmStart = clock;
     },

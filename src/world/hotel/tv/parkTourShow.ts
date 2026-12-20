@@ -17,7 +17,7 @@ import { PALETTE } from '../../../core/palette';
 import { ART } from '../../../art/style/artPalette';
 import { gameStore, SECRETS } from '../../../state';
 import { PARK_LAYOUT, type PlacedEntry } from '../../parkLayout';
-import { SubtitleRun, type ParkView, type TvShow } from './shows';
+import { CueMarks, SubtitleRun, type CueMark, type ParkView, type TvShow } from './shows';
 
 /**
  * **"A show featuring all the things in the park, showing previews and hints
@@ -107,6 +107,8 @@ const OPENER_LINES = ["Hello! I'm Sunny.", 'Welcome to the Land of Good Places!'
 const SECRETS_LINE = 'But shhh... this park has secrets.';
 /** Over the last shot, high and pulling away. */
 const CLOSER_LINES = ['Go and try them all!', 'Bye for now!'];
+/** Sunny's big lines, where her pets hop (`TvShow.takeCue`); every other line ending in "!" gets a happy face. */
+const BIG_LINES: ReadonlySet<string> = new Set(['Welcome to the Land of Good Places!', '...all the way to space!', 'Whoosh down its giant slide!', 'Go and try them all!']);
 
 /**
  * **A hint for each secret, never the answer** — what to do, or where to look,
@@ -227,6 +229,7 @@ export function createParkTourShow(parkView: () => ParkView | null): TvShow {
   let shots: Shot[] = [];
   let total = 1;
   let clock = 0;
+  const cues = new CueMarks([], 1);
 
   /** The film, from this moment's park and this moment's unfound secrets. */
   const plan = (): void => {
@@ -259,6 +262,17 @@ export function createParkTourShow(parkView: () => ParkView | null): TvShow {
     }
     shots.push(closerShot(fountain.x, fountain.z, CLOSER_LINES));
     total = shots.reduce((sum, shot) => sum + shot.seconds, 0);
+    // Her pets' cues: a hop at Sunny's big lines, a happy face at each place she invites her to.
+    const marks: CueMark[] = [];
+    let start = 0;
+    for (const shot of shots) {
+      shot.lines.lines.forEach((line, index) => {
+        const kind = BIG_LINES.has(line) ? 'big' : line.endsWith('!') ? 'small' : null;
+        if (kind) marks.push({ at: start + LINE_LEAD + shot.lines.startOf(index), kind });
+      });
+      start += shot.seconds;
+    }
+    cues.reset(marks, total);
   };
 
   /** The shot at `clock`, and how far into it. */
@@ -294,6 +308,7 @@ export function createParkTourShow(parkView: () => ParkView | null): TvShow {
     posterAt: OPENER_SECONDS * 0.4,
     advance(dt: number): void {
       const before = Math.floor(clock / total);
+      cues.pass(clock, clock + dt);
       clock += dt;
       // Round again: re-read the park's secrets, so a found one's teaser goes.
       if (Math.floor(clock / total) !== before) {
@@ -350,6 +365,7 @@ export function createParkTourShow(parkView: () => ParkView | null): TvShow {
       const { shot, into } = current();
       return shot.lines.at(into - LINE_LEAD);
     },
+    takeCue: () => cues.take(),
     rewind(): void {
       plan();
       clock = 0;
