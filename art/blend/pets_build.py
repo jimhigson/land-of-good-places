@@ -122,20 +122,36 @@ EMPTIES = (
     | {f"puff.attach.{slot}" for slot in C.PUFF_ATTACH}
     | {f"ripika.attach.{slot}" for slot in C.RIPIKA_ATTACH}
 )
-# Nodes whose normals are nothing but their own mesh's area-weighted vertex
-# normals (`vertex_normals`, whole and uncut): they ship none, and the game
-# derives the same at load (`petAsset.ts`). A node whose normals come from a
-# field, or were taken before it was cut from a bigger surface, or that is split
-# at a UV seam, ships its own — derived per part, those would crease at the cut.
+# Nodes that ship no normals: the game derives each from its own mesh at load
+# (`petAsset.ts`, three's area-weighted `computeVertexNormals`), and the boot
+# set saves four bytes a vertex. Measured against the normals they would have
+# shipped (20 Dec 2026):
+# - the tails, the curl and RiPika's tuft are their own whole surfaces: the
+#   same sum, near enough exactly;
+# - the kitten's flat ears: exact (0.2 degrees);
+# - RiPika's ears, tummy, ear tips and body, and Trilla's feet: within 9.5
+#   degrees, and only along an edge where the colour changes anyway (the cream
+#   tummy's rim, the cocoa tips' ring).
+# Not here, because they would crease where it shows: a node split at a UV seam
+# (the critter head, 6 degrees down the back of every pet's head), and one cut
+# from a bigger surface along a line that is not a colour edge (the critter
+# body: 148 degrees round its feet).
 DERIVED_NORMALS = {
     "bunny-tail",
     "kitten-tail",
     "mouse-tail",
+    "kitten-ears",
+    "kitten-ears-inner",
     "puff-curl",
+    "puff-feet",
     "ripika-tuft",
     "ripika-tail-root",
     "ripika-tail-mid",
     "ripika-tail-tip",
+    "ripika-ears",
+    "ripika-ear-tips",
+    "ripika-body",
+    "ripika-tummy",
 }
 # Nodes whose painted face lives in their own UVs — the only reason UVs ship.
 PAINTED = {"critter-head"}

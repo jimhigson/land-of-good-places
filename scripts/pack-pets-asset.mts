@@ -20,7 +20,9 @@ const here = dirname(fileURLToPath(import.meta.url));
 packGlbAsset({
   glbPath: resolve(here, '../src/art/assets/pets.glb'),
   modulePath: resolve(here, '../src/art/assets/petsGlb.ts'),
-  constantName: 'PETS_GLB_BASE64',
+  constantName: 'PETS_GLB_Z85',
+  // Boot-set bytes: Z85 is 6% shorter than base64, about 7 KB here.
+  encoding: 'z85',
   label: 'pack:pets',
   /**
    * 112 KB as a module. The pets load with the game (the creator's pet tab,

@@ -14,6 +14,7 @@
  */
 import { writeFileSync, readFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
+import { Z85_ALPHABET, z85ToArrayBuffer } from '../../src/art/style/glb.ts';
 
 export interface PackGlbAssetConfig {
   /** Absolute path to the source `.glb`. */
@@ -39,6 +40,33 @@ export interface PackGlbAssetConfig {
   readonly budgetBytes: number;
   /** The npm script name, for the console banner — e.g. `'pack:kid'`. */
   readonly label: string;
+  /**
+   * How the bytes are spelled in the module. `'base64'` (the default) is read
+   * back by `glb.ts`' `base64ToArrayBuffer`; `'z85'`, 6% shorter, by its
+   * `z85ToArrayBuffer` — for an asset in the boot set, where bytes are scarce.
+   */
+  readonly encoding?: 'base64' | 'z85';
+}
+
+/** Z85 of `bytes` (a multiple of four long), proved to decode back to them. */
+function z85(bytes: Uint8Array): string {
+  if (bytes.length % 4 !== 0) throw new Error(`z85: ${bytes.length} bytes is not a multiple of four`);
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let text = '';
+  for (let b = 0; b < bytes.length; b += 4) {
+    let value = view.getUint32(b);
+    const five: string[] = [];
+    for (let k = 0; k < 5; k += 1) {
+      five.unshift(Z85_ALPHABET[value % 85]!);
+      value = Math.floor(value / 85);
+    }
+    text += five.join('');
+  }
+  const back = new Uint8Array(z85ToArrayBuffer(text));
+  if (back.length !== bytes.length || back.some((byte, i) => byte !== bytes[i])) {
+    throw new Error('z85: the text does not decode back to the bytes it was made from');
+  }
+  return text;
 }
 
 const kb = (n: number): string => `${(n / 1024).toFixed(1)} KB`;
@@ -46,7 +74,7 @@ const kb = (n: number): string => `${(n / 1024).toFixed(1)} KB`;
 /** Reads `config.glbPath`, writes `config.modulePath`, and enforces the budget. */
 export function packGlbAsset(config: PackGlbAssetConfig): void {
   const bytes = config.bytes ? Buffer.from(config.bytes) : readFileSync(config.glbPath);
-  const base64 = bytes.toString('base64');
+  const base64 = config.encoding === 'z85' ? z85(bytes) : bytes.toString('base64');
 
   const doc = [
     '/**',
