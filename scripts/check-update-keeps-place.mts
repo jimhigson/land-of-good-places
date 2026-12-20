@@ -17,8 +17,9 @@
  * her at, the shape of #983's suite resize.
  *
  * Three cases, each on its own fresh profile, each the real update path: she
- * is playing on build A, a deploy lands, the gate asks, she presses "Take me
- * there!", the page reloads into build B, she presses "keep playing":
+ * is playing on build A, a deploy lands, she reloads, the boot's gate takes
+ * the new build and the page reloads into build B, she presses "keep
+ * playing":
  *
  * 1. **garden** — stood in the park by `/spawn`.
  * 2. **hotel** — a save (written in the pre-`seed` format, so it is also the
@@ -362,18 +363,20 @@ async function runCase(
     await page.evaluate((seed) => history.replaceState(null, '', `/?seed=${seed}`), SEED);
     await page.keyboard.press('Shift');
 
-    // The deploy, the poll that notices it, and the gate's button.
+    // The deploy, and her next reload — `check:update-adoption`'s phase 2:
+    // the old worker answers, the boot asks `version.txt`, the gate goes up
+    // and takes the new build, and the page reloads into it. Her place is
+    // written on the way out of the page she was playing.
+    //
+    // Not phase 3's "the gate asks mid-play and she presses it": on a page
+    // whose park is running, that gate is not on screen at all (the HUD
+    // empties `#ui-root`, which the gate was mounted in), so today the way an
+    // update reaches a playing child is exactly this reload.
     server.root = b.dir;
-    await page.evaluate(async () => {
-      await (await navigator.serviceWorker.getRegistration())?.update();
-    });
-    // She has touched the page, so the gate must ask rather than take it.
-    const asking = await gateUntil(page, 90_000, (r) => r.gate === 'asking' || r.entry === b.entry);
-    lines.push(`  deploy noticed: ${JSON.stringify(asking)}`);
-    assert(asking.gate === 'asking', `the update gate never asked after the deploy: ${JSON.stringify(asking)}`);
     const pressedAt = Date.now();
-    await page.click('.update-gate-go');
-    const landed = await gateUntil(page, 60_000, (r) => r.entry === b.entry);
+    await page.reload({ waitUntil: 'load' });
+    const landed = await gateUntil(page, 90_000, (r) => r.entry === b.entry);
+    lines.push(`  after the reload: ${JSON.stringify(landed)}`);
     const entry = landed.entry;
     assert(entry === b.entry, `the update never landed: still on ${entry}, expected ${b.entry}`);
     await keepPlaying(page);
