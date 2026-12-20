@@ -190,7 +190,7 @@ question asked is whether the bytes still match.
 | `railwayTrack.glb` | `node … scripts/build-railway-track.mts` (Sculta) | 11 KB (packed 5.6 KB) | the park railway's track pieces (#51): rail head and foot, a length of the stone bed, a sleeper, a stone — 5 nodes, 116 triangles |
 | `railRaceStation.glb` | `pnpm run blend:rail-race-station` | 143 KB | the Rail Race station: five back-and-forth flights up a tower, a bridge over the boundary wall, the platform at the park's edge; a node per flight, landing and level of railings, so each can fade and be solid on its own; each flight one solid, treads on top and a smooth soffit under — 22 nodes, 2 844 triangles |
 | `spookyHouse.glb` | `pnpm run blend:spooky-house` | 175 KB | the Spooky House's outside, a purple haunted house after its map icon — 12 nodes, 5 024 triangles |
-| `pets.glb` | `pnpm run blend:pets` | 83 KB | the pets (#56): the bunny's, kitten's and mouse's shared plush body and head, and each one's ears and tail; Trilla's curl and feet; RiPika's body, limbs, ears, tuft and tail (both their skulls are the shared head); the wardrobe's attach points — 26 nodes and 13 empties, 7 982 triangles, quantized, stripped |
+| `pets.glb` | `pnpm run blend:pets` | 79 KB | the pets (#56): the bunny's, kitten's and mouse's shared plush body and head, and each one's ears and tail; Trilla's curl and feet; RiPika's body, limbs, ears, tuft and tail (both their skulls are the shared head); the wardrobe's attach points — 26 nodes and 13 empties, 7 982 triangles, quantized, stripped |
 
 **Two shapes of kit, and the difference matters.** Some are *models* a placer
 puts down whole (the castle's furniture, the hotel's fittings); some are **kits
@@ -1491,10 +1491,14 @@ none, as the primitive ears did.
   vertices), then lays every part's indices as a **triangle strip** where
   that is shorter (`glb_strip.py`, proved to unroll to exactly the list; the
   game unrolls it at load), packs each kind of data into one buffer view, and
-  ships **no normals** for a part whose normals are only its own smooth vertex
-  normals (`DERIVED_NORMALS`: the tails, the curl, RiPika's tuft and tail),
-  which `petAsset.ts` derives at load. Stripping alone took the module from
-  107 KB to 88 KB with the line-up of every pet pixel-identical. The pets ship
+  ships **no normals** for a part whose own vertex normals, derived at load
+  by `petAsset.ts`, are near enough what it would have shipped
+  (`DERIVED_NORMALS` lists them with the measurements). The packer then
+  spells the file in **Z85** rather than base64 (`pack-glb-asset.mts`'
+  `encoding`; `glb.ts`' `z85ToArrayBuffer`), 6% shorter. Stripping alone took
+  the module from 107 KB to 88 KB with the line-up of every pet
+  pixel-identical; the derived normals and Z85 took the finished file from
+  110 KB to 99 KB with it differing in 65 of 3.8 million pixels. The pets ship
   in the boot set, which had
   about 120 KB of headroom: as floats the module was 178 KB and took the set
   over its 5 MiB budget; quantized it is 102 KB. `expandQuantizedPart`
