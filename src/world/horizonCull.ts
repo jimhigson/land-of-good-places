@@ -96,6 +96,12 @@ export const HORIZON_SPHERE_MARGIN_M = 0.5;
 
 /** How far inside the drawn ground's rim a camera's foot, and all of a hidden sphere, must stand ({@link setHorizonGround}). */
 export const HORIZON_RIM_MARGIN_M = 2;
+/**
+ * The farthest from the planet's axis the drawn ground is trusted to reach:
+ * `test/geo/horizonCull.test.ts` measures that the ground never dips under the
+ * occluding ball out to here. A park drawn wider is culled only this far out.
+ */
+export const HORIZON_GROUND_CHECKED_M = 200;
 /** The highest the drawn ground reaches above the planet's sphere (the waves' summed amplitudes); a camera no higher than this hides nothing. */
 export const HORIZON_GROUND_TOP_M = 0.69;
 
@@ -149,7 +155,7 @@ const ground = { known: false, sinD: 0, cosD: 1 };
  * called nothing is hidden. `Game` calls it once the park exists.
  */
 export function setHorizonGround(edgeRadius: number): void {
-  const reach = Math.max(0, Math.min(PLANET_RADIUS, edgeRadius - HORIZON_RIM_MARGIN_M));
+  const reach = Math.max(0, Math.min(HORIZON_GROUND_CHECKED_M, edgeRadius) - HORIZON_RIM_MARGIN_M);
   ground.known = reach > 0;
   ground.sinD = reach / PLANET_RADIUS;
   ground.cosD = Math.sqrt(1 - ground.sinD * ground.sinD);

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { PerspectiveCamera } from 'three';
 
 import {
+  HORIZON_GROUND_CHECKED_M,
   HORIZON_OCCLUDER_RADIUS,
   HORIZON_SPHERE_MARGIN_M,
   horizonHides,
@@ -10,7 +11,6 @@ import {
 } from '../../src/world/horizonCull.ts';
 import { PLANET_CENTRE_WORLD_Y } from '../../src/world/geo/Geo.ts';
 import { groundRadiusAt } from '../../src/world/terrain.ts';
-import { terrainEdgeRadius } from '../../src/world/boundary.ts';
 import { BALL_PIT_DEPTH } from '../../src/world/building/ballPitSize.ts';
 
 /**
@@ -43,8 +43,14 @@ function random(seed: number): () => number {
 }
 
 const R = HORIZON_OCCLUDER_RADIUS;
-const EDGE = terrainEdgeRadius();
-setHorizonGround(EDGE);
+/**
+ * The drawn ground's rim, as `Game` passes it (`terrainEdgeRadius()`, the
+ * solved park's widest plus its apron: about 128 m on park 5). Read off a
+ * park it would need one loaded; the maths does not care which park, so it is
+ * held to a narrow, a typical and a wide rim instead.
+ */
+const EDGES = [100, 130, 165] as const;
+let EDGE: number = EDGES[1];
 
 /**
  * Where the segment from `c` to `p` first enters the occluding ball (strictly
@@ -106,6 +112,8 @@ describe('horizonHides', () => {
     let bruteHidden = 0;
     let bruteHiddenCaught = 0;
     for (let trial = 0; trial < 600; trial += 1) {
+      EDGE = EDGES[trial % EDGES.length]!;
+      setHorizonGround(EDGE);
       // Cameras over the park (and some past its rim, which must hide nothing),
       // from a child's eye to far above the ferris wheel.
       const [camX, camZ] = inDisc(next, EDGE * 1.4);
@@ -161,13 +169,15 @@ describe('horizonHides', () => {
     }
     process.stderr.write(
       `horizonHides: ${calledHidden} spheres hidden, ${samplesChecked} points on them all behind drawn ground ` +
-        `(rim ${EDGE.toFixed(1)} m); ${bruteHiddenCaught} of ${bruteHidden} points brute force hides were hidden\n`,
+        `(rims ${EDGES.join(', ')} m); ${bruteHiddenCaught} of ${bruteHidden} points brute force hides were hidden\n`,
     );
     expect(calledHidden).toBeGreaterThan(1000);
     expect(bruteHiddenCaught / bruteHidden).toBeGreaterThan(0.9);
   });
 
   it('hides nothing from a camera past the drawn ground, or under it', () => {
+    EDGE = 130;
+    setHorizonGround(EDGE);
     const behind = standing(-60, 0, 1);
     // Past the rim, high: the park's far side is behind the ball, but the
     // sightline would enter it where no ground is drawn.
@@ -183,12 +193,13 @@ describe('horizonHides', () => {
 });
 
 describe('the occluding ball', () => {
-  it('is under the drawn ground everywhere it is drawn, the ball pit floor included', () => {
+  it('is under the drawn ground everywhere it is trusted to be drawn, the ball pit floor included', () => {
+    const reach = HORIZON_GROUND_CHECKED_M;
     let lowest = Infinity;
     let where = '';
-    for (let x = -EDGE; x <= EDGE; x += 1.5) {
-      for (let z = -EDGE; z <= EDGE; z += 1.5) {
-        if (Math.hypot(x, z) > EDGE) continue;
+    for (let x = -reach; x <= reach; x += 1.5) {
+      for (let z = -reach; z <= reach; z += 1.5) {
+        if (Math.hypot(x, z) > reach) continue;
         const r = groundRadiusAt(x, z);
         if (r < lowest) {
           lowest = r;
@@ -197,7 +208,7 @@ describe('the occluding ball', () => {
       }
     }
     process.stderr.write(
-      `occluding ball: radius ${R}, the drawn ground's lowest ${lowest.toFixed(3)} at ${where} over a disc ${EDGE.toFixed(1)} m across; ` +
+      `occluding ball: radius ${R}, the drawn ground's lowest ${lowest.toFixed(3)} at ${where}, out to ${reach} m from the axis; ` +
         `less the ball pit's ${BALL_PIT_DEPTH} m, ${(lowest - BALL_PIT_DEPTH).toFixed(3)}\n`,
     );
     expect(lowest - BALL_PIT_DEPTH - R).toBeGreaterThan(0.2);
