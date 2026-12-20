@@ -131,3 +131,73 @@ walk out of there reaches (0,0).
   arrive (15.5 s, 10.8 s).
 - Route cost, seed 0 at nice 19: pit tests 359 calls / 320 ms in the first
   cold route (worst 31 ms); later routes reuse them.
+
+## PAUSED 20 Dec 2026 (Jim paused all work) — resume from here
+
+Queue, in order: (1) #998, (2) the 8 s PR, (3) claw-machine. Ball-pit, the
+balloon tap-open-ground red and the shard 20 reptile-house timeout went to a
+new agent: not mine. The Vite "extensionless imports" line is a warning only;
+the coordinator said to leave it.
+
+Branch heads at pause:
+- fix/main-ci-reds (#998, draft): this commit. It contains main at b37a30690,
+  but NOT #1010.
+- feat/walk-budget-8s: e3030435b, pushed, no PR yet. Stacked on #998's
+  6062917e5.
+- fix/boot-set-reptile-house: #1010, MERGED. It moved the Reptile House's
+  .glb into a chunk fetched with the game. Boot set 5118 -> 4779 KB, against
+  a 5120 KB budget.
+
+**Exact next step (#998):**
+1. `git merge origin/main` (brings in #1010), then tsc, then push.
+2. On CI, shard 6 should now pass boot-chunk and go on to run nav-frame,
+   which was never reached on 6062917e5.
+3. Then update the PR body with before/after per check, report the PR
+   number, head sha and the before/after to the coordinator, and mark it
+   ready.
+
+CI on 6062917e5 (run 50689477101), shard by shard:
+
+| shard | result | cause | owner |
+|---|---|---|---|
+| 19 | tap-dash **all clear** on seeds 5, 0, 9 and 13 (0 unfinished) | then tap-open-ground failed on the hot-air balloon | new agent |
+| 6 | red | boot 5121 KB | fixed by #1010 |
+| 2 | red | pet-slide | fixed on main by #1003 |
+| 3 | red | check:exits timeout | artist |
+| 4 | red | check:hotel | wardrobe agent |
+| 11 | red | claw-machine "no Play chip" | queue item 3 |
+| 16 | red | camera-framing, "drag up: the tap after the drag walked her only 0.5 m" | **on main**; leave for later |
+
+On shard 16: #991's (perf/item-cull) own run shows the same foul, at 0.8 m.
+
+**8 s PR next steps:**
+- e3030435b fixes seed 9's short-walk clause. The cause was a 52.5 m walk of
+  7.45 s whose estimate was 7.90 s, so the world reached 1.01x near the end.
+  - A journey judged a walk is now caught up only past DASH_MAX_SECONDS.
+  - `journeyBudget` is fixed on the first judge with the route in hand, and
+    kept through replans.
+  - Not yet run.
+- Still red on seed 9: "dash comes to rest no further than the walk +0.1 m".
+  - 172.5 m at dt 1/30: the dash rests 0.67 m from the marker; the limit is
+    max(0.33, ARRIVE_RADIUS 0.55) + 0.1 = 0.65. On #998 the same journey rests
+    at 0.58.
+  - Journey: from (62.67, -26.48) to (-83.68, -8.43).
+  - Was about to run it with
+    `LGP_PARK_FILE=parks/9.json LGP_LANES=1 LGP_TAP_DASH_DEBUG=-83.68,-8.43`
+    under the lock, timeout 1750 s, to see the final strides. Stopped by the
+    pause, so there is no result.
+- Then run seeds 0, 5 and 13. Check that pets keep up and check map-indoors'
+  MAX_HALF_SECOND.
+- Merge #998 (once it has main) into the 8 s branch, then open a draft PR
+  stacked on #998.
+- Estimate error at 60 fps is about ±0.6 s, mean about +0.2 s
+  (`<scratch>/main-reds/td8-s0b.log` and `td8-s9.log`, columns "walk s" and
+  "est s").
+
+Housekeeping still to do:
+- Untracked probes `scripts/probe-main-reds.mts` and
+  `scripts/probe-nav-frame.mts` in this worktree: never commit them; delete
+  them when finished.
+- Worktrees to remove when finished: main-reds-base, main-reds-snap,
+  vite-ext (#1010 merged), walk-8s, main-reds.
+- Lock rules: each locked job 30 min or less; never run check:exits locally.
