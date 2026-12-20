@@ -12,8 +12,8 @@ import { createSpookyGhosts } from './spookyGhosts';
  *
  * Jim, 16 Dec 2026: *"the spooky house should look like it looks on the map,
  * currently it looks again like a stall, nothing like what it is - model in
- * blender please"*. The map's drawing (`drawSpookyHouse`, `ui/parkMapArt.ts`)
- * is the reference: purple walls, a steep roof gabled to the front, warm
+ * blender please"*. The map's drawing of the day (`drawSpookyHouse`, since
+ * removed: the map now pictures this model itself) was the reference: purple walls, a steep roof gabled to the front, warm
  * windows, a boarded door and little ghosts. `art/blend/spooky_house_build.py`
  * owns the shape; this file owns the colour, exactly as `gateArch.ts` does for
  * the entrance arch. The numbers the two share live in

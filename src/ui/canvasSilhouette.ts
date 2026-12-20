@@ -43,6 +43,48 @@ interface Shape {
   } | null;
 }
 
+/** A picture drawn whole (`drawImage`): its own pixels' coverage, and how big it is. */
+export interface CoveragePicture {
+  readonly canvas: { readonly width: number; readonly height: number };
+  /** 0 (nothing) to 255 (solid) at a picture pixel; 0 outside it. */
+  alphaAt(x: number, y: number): number;
+}
+
+/**
+ * **What a picture drawn whole covers**: its own pixels, wherever they are not
+ * clear, at the rectangle (`left`, `top`, `width`, `height`, in the drawing's
+ * coordinates) it was drawn into. The same answer {@link recordSilhouette}
+ * gives for a drawing made of paths — asked of the paint itself — for a
+ * picture that is an image, which a path recording cannot see.
+ */
+export function pictureSilhouette(
+  picture: CoveragePicture,
+  left: number,
+  top: number,
+  width: number,
+  height: number,
+): Silhouette {
+  const sx = picture.canvas.width / Math.max(1e-9, width);
+  const sy = picture.canvas.height / Math.max(1e-9, height);
+  const paintedAt = (x: number, y: number): boolean => picture.alphaAt((x - left) * sx, (y - top) * sy) > 0;
+  return {
+    contains(x: number, y: number, slop = 0): boolean {
+      if (paintedAt(x, y)) return true;
+      if (slop <= 0) return false;
+      // A ring of points `slop` out, and one halfway: a finger's reach, read
+      // at the picture's own resolution or finer.
+      const steps = Math.max(8, Math.ceil(2 * Math.PI * slop * Math.max(sx, sy)));
+      for (const reach of [slop, slop / 2]) {
+        for (let i = 0; i < steps; i += 1) {
+          const angle = (i / steps) * Math.PI * 2;
+          if (paintedAt(x + Math.cos(angle) * reach, y + Math.sin(angle) * reach)) return true;
+        }
+      }
+      return false;
+    },
+  };
+}
+
 /** The calls that add to the current path, mirrored into the recording. */
 const PATH_BUILDERS: ReadonlySet<string> = new Set([
   'moveTo',
