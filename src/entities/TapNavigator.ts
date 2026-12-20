@@ -741,9 +741,13 @@ export class TapNavigator implements GameSystem {
     this.input.setNavigationSprint(this.running);
     // Eased back to real time over the last stretch, so the world is at its
     // own pace again where the walk's own easing into the marker starts
-    // (`DASH_BRAKE_SECONDS`) — and before each hop, so the jump is taken in
-    // real time, the one she was measured making.
-    this.boost = dashBoostNow(this.cruiseBoost, Math.min(this.remainingRoute(), this.toNextHop()));
+    // (`DASH_BRAKE_SECONDS`). Not before a hop: from #979 until #998 it eased
+    // to real time for every one, about a second each on the wall clock, and
+    // put every route with a hop past "about 4 s" (check:tap-dash, 4.65-4.93
+    // s on seeds 0, 5, 9 and 13). A fast-forwarded hop is no different jump:
+    // it is cut into the same strides as the rest of the frame, none longer
+    // than a 30 fps frame (`dashSubsteps`), and the navigator steers each.
+    this.boost = dashBoostNow(this.cruiseBoost, this.remainingRoute());
 
     this.marker.moveTo(this.target.x, this.target.y, this.target.z);
     this.drawMarker(dt, elapsed, !this.quietWalk);
@@ -1007,26 +1011,6 @@ export class TapNavigator implements GameSystem {
   private landed(): boolean {
     if (!this.hopLeg()) return true;
     return !this.player.isAirborne && Math.abs(this.player.position.y - (this.routeHeights[this.routeIndex] ?? 0)) <= MAX_LEVEL_GAP;
-  }
-
-  /**
-   * Metres along the route to the take-off of the next hop ahead; 0 on a hop,
-   * `Infinity` with none ahead. What the dash eases down to, as it does to the
-   * marker ({@link update}).
-   */
-  private toNextHop(): number {
-    if (this.routeLength === 0) return Infinity;
-    if (this.hopLeg()) return 0;
-    let total = this.legDistance();
-    const route = this.route;
-    for (let index = this.routeIndex; index < this.routeLength - 1; index += 1) {
-      if (this.routeJumps[index + 1] === 1) return total;
-      total += Math.hypot(
-        (route[index * 2 + 2] ?? 0) - (route[index * 2] ?? 0),
-        (route[index * 2 + 3] ?? 0) - (route[index * 2 + 1] ?? 0),
-      );
-    }
-    return Infinity;
   }
 
   /**
