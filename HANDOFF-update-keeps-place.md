@@ -43,5 +43,9 @@ spot again" — must come back in the same space/room/deck.
   a time.
 - Unit test test/store/save-place-carries-forward.test.ts: red on main's
   save.ts (seed dropped), green here.
-- Next: after-run green, before-run red; `git worktree remove --force` each
-  tree-b; open PR; file gate issue.
+- PR #995 open. Gate bug filed as #993 (not fixed here).
+- Before (scratchpad/before, pre-fix builds): garden, hotel, castle all red, exit 1.
+- After (scratchpad/after-builds, fix builds of e6dc10014): all green, exit 0.
+- Running: check:exits; after-run on fresh builds of the rebased head
+  (scratchpad/after-head). Then fill the PR body, `git worktree remove
+  --force` each tree-b, remove this worktree.
