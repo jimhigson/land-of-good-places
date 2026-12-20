@@ -308,7 +308,7 @@ export class TapNavigator implements GameSystem {
    * **A long journey fast-forwards the world** (`tapDash.ts` owns the curve,
    * `timeWarp.ts` the easing). How many times real time this journey cruises
    * at, judged once on the whole route when it is planned — 1 for a journey of
-   * `DASH_WALK_SECONDS` or less at a walk, and for every scripted walk, which keeps its own
+   * 1.5 s or less at a walk, and for every scripted walk, which keeps its own
    * pace. She herself always walks.
    */
   private cruiseBoost = 1;

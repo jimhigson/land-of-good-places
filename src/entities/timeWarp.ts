@@ -11,9 +11,9 @@
  * makes it. It is pause turned the other way: pause gives the world no time,
  * this gives it more.
  *
- * How much faster is still `tapDash.ts`'s curve (a journey of 8 s or less at
- * a walk is real time; a longer one is fast-forwarded only enough to cruise in
- * 8 s), asked of `TapNavigator`
+ * How much faster is still `tapDash.ts`'s curve (a journey of 1.5 s or less at
+ * a walk is real time; longer ones are fast-forwarded so that the longest
+ * routes in the park take about 4 s door to door), asked of `TapNavigator`
  * every frame as `timeScale`. This class only decides how the world gets
  * there:
  *

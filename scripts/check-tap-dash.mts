@@ -24,10 +24,9 @@
  * ## 1. The curve and the warp (pure, in the parent)
  *
  * Asked of `tapDash.ts`'s own functions over a 0.05 m grid to 1 km: real time
- * up to 8 s of walking (Jim, 20 Dec 2026: *"Up to 8s is ok for walking
- * now"*); continuous at the threshold; travel time never falling as the
- * journey grows; every longer journey sped up only enough to cruise in those
- * same 8 s, never longer; and a stride that
+ * up to 1.5 s of walking; continuous at the threshold; travel time never
+ * falling as the journey grows; never reaching 4 s; at or above a sprint on the
+ * wall clock for every journey of 3.5 s or more at a walk; and a stride that
  * fits inside every radius the navigator steers by and inside
  * `PLAYER_LONGEST_STEP`, on the longest frame a warp ever makes. And of
  * `TimeWarp` itself, frames fed by hand: it eases in over a fraction of a
@@ -62,7 +61,7 @@
  *   goes faster than the walk and the world is never fast-forwarded.
  * - **She always walks**: on every journey her own speed, in game time, never
  *   passes the walk; every long one fast-forwards the world instead.
- * - **Long ones arrive in about 8 s**: every dash arrives within
+ * - **Long ones arrive in about 4 s**: every dash arrives within
  *   {@link ARRIVE_BY} seconds, and the longest route on each seed takes at
  *   least {@link LONGEST_AT_LEAST} — the cap is reached, not merely respected.
  * - **Arrival is the walk's arrival**: the same journey is also *walked*
@@ -253,14 +252,16 @@ function seedsToWalk(): readonly number[] {
 /** Frame steps each journey is run at: 60 and 30 fps (no 12 fps runs: Jim, 11 Dec 2026). */
 const FRAME_STEPS = [1 / 60, 1 / 30];
 /**
- * Every dash must have arrived by this, in seconds. "About 8 s" (Jim, 20 Dec
- * 2026), door to door, with the half second of slack the 4 s budget had for
- * a route caught on a hedge's end (Jim, 15 Dec 2026: *"just increase the
- * budget, I don't care"*).
+ * Every dash must have arrived by this, in seconds. "About 4 s".
+ *
+ * 4.5 s, raised from 4.35 for the planet's warp (Decision 13, PR #921): park
+ * 5's longest route (78.6, 32.8) to (-4.9, -65.3) ran 4.43 s, half a second
+ * caught on the water-fight hedge's end. Jim, 15 Dec 2026: *"just increase
+ * the budget, I don't care"*.
  */
 const ARRIVE_BY = DASH_MAX_SECONDS + 0.5;
-/** The longest route on a seed must take at least this: the cap is reached — nine tenths of the walk budget. */
-const LONGEST_AT_LEAST = DASH_WALK_SECONDS * 0.9;
+/** The longest route on a seed must take at least this: the cap is reached. */
+const LONGEST_AT_LEAST = 3.6;
 /** How much further from the marker than the walk a dash may come to rest. */
 const REST_SLACK = 0.1;
 /** Metres inside something solid, at her centre, that count as a tunnel. */
@@ -1031,8 +1032,8 @@ function curve(): void {
   let worstDrop = '';
   let underCap = true;
   let overCap = '';
-  let justEnough = true;
-  let notJust = '';
+  let sprintPast = true;
+  let slowPast = '';
   let previous = 0;
   for (let L = 0.05; L <= 1000; L += 0.05) {
     const t = dashSeconds(L);
@@ -1045,15 +1046,13 @@ function curve(): void {
       monotonic = false;
       worstDrop = `${L.toFixed(2)} m takes ${t.toFixed(4)} s, the journey before it ${previous.toFixed(4)} s`;
     }
-    if (!(t <= DASH_CRUISE_SECONDS + 1e-9) && underCap) {
+    if (!(t < DASH_CRUISE_SECONDS) && underCap) {
       underCap = false;
       overCap = `${L.toFixed(2)} m takes ${t.toFixed(3)} s`;
     }
-    // Past the walk budget, sped up only as much as it takes to cruise in it
-    // (Jim, 20 Dec 2026): neither slower than the budget nor faster.
-    if (L / v > DASH_WALK_SECONDS && Math.abs(t - DASH_WALK_SECONDS) > 1e-6 && justEnough) {
-      justEnough = false;
-      notJust = `${L.toFixed(2)} m (${(L / v).toFixed(2)} s at a walk) cruises in ${t.toFixed(4)} s`;
+    if (L / v >= 3.5 && speed < sprint - 1e-9 && sprintPast) {
+      sprintPast = false;
+      slowPast = `${L.toFixed(2)} m (${(L / v).toFixed(2)} s at a walk) runs at ${speed.toFixed(2)} m/s`;
     }
     previous = t;
   }
@@ -1063,9 +1062,9 @@ function curve(): void {
   check(monotonic, `travel time never falls as the journey grows (0-1000 m at 5 cm)${monotonic ? '' : ` — ${worstDrop}`}`);
   check(
     underCap && DASH_CRUISE_SECONDS < DASH_MAX_SECONDS,
-    `no journey cruises longer than ${DASH_CRUISE_SECONDS} s (1 km: ${dashSeconds(1000).toFixed(3)} s), under the ${DASH_MAX_SECONDS} s door-to-door cap${underCap ? '' : ` — ${overCap}`}`,
+    `no journey cruises for ${DASH_CRUISE_SECONDS} s (1 km: ${dashSeconds(1000).toFixed(3)} s), under the ${DASH_MAX_SECONDS} s door-to-door cap${underCap ? '' : ` — ${overCap}`}`,
   );
-  check(justEnough, `every journey of more than ${DASH_WALK_SECONDS} s at a walk is sped up only enough to cruise in ${DASH_WALK_SECONDS} s${justEnough ? '' : ` — ${notJust}`}`);
+  check(sprintPast, `every journey of 3.5 s or more at a walk covers ground at least as fast as a sprint (${sprint.toFixed(1)} m/s) on the wall clock${sprintPast ? '' : ` — ${slowPast}`}`);
   check(
     DASH_STRIDE <= PLAYER_LONGEST_STEP && DASH_STRIDE < ARRIVE_RADIUS && DASH_STRIDE < WAYPOINT_RADIUS,
     `a stride (${DASH_STRIDE} m) fits PLAYER_LONGEST_STEP (${PLAYER_LONGEST_STEP.toFixed(3)}), ARRIVE_RADIUS (${ARRIVE_RADIUS}) and WAYPOINT_RADIUS (${WAYPOINT_RADIUS})`,
@@ -1282,7 +1281,7 @@ async function parent(): Promise<void> {
     check(arrivedCount > 0 && late.length === 0, `seed ${seed}: every dash arrives within ${ARRIVE_BY} s door to door (slowest ${slowest.toFixed(2)} s)${listed(late)}`);
     check(
       longestSeconds >= LONGEST_AT_LEAST && longestSeconds <= ARRIVE_BY,
-      `seed ${seed}: the longest route walked (${longestMetres.toFixed(1)} m) takes ${longestSeconds.toFixed(2)} s — "about 8 s" (${LONGEST_AT_LEAST.toFixed(1)}-${ARRIVE_BY} s)${longestSeconds >= LONGEST_AT_LEAST && longestSeconds <= ARRIVE_BY ? '' : ` ${longestAt}`}`,
+      `seed ${seed}: the longest route walked (${longestMetres.toFixed(1)} m) takes ${longestSeconds.toFixed(2)} s — "about 4 s" (${LONGEST_AT_LEAST}-${ARRIVE_BY} s)${longestSeconds >= LONGEST_AT_LEAST && longestSeconds <= ARRIVE_BY ? '' : ` ${longestAt}`}`,
     );
     check(tunnelled.length === 0, `seed ${seed}: no tunnelling on any of ${report.journeys.length} dashes${listed(tunnelled)}`);
     check(longStride.length === 0, `seed ${seed}: no stride longer than PLAYER_LONGEST_STEP (${PLAYER_LONGEST_STEP.toFixed(3)} m)${listed(longStride)}`);
