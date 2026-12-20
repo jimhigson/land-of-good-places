@@ -63,9 +63,20 @@ take the lift; anyone may.
       was rejected only by coplanar car-floor/terrain seams.
 - [x] seed 0 attempt on the checked-in park after these: only placement clauses remain
       (Rail Race path end -1.99 m; Skyride 2.25 m off its plot, exit lift on the path-end walk).
-- [ ] fresh seed 0 restart 0 still says "the Rail Race's lift stands inside the Rail Race
-      station" (after the yaw fix) — probing (scripts/_probe-ride-lift.mts, bundle4.sh)
-- [ ] prove seed 0 by re-solve (LGP_SEEDS=0 build:parks) — do NOT commit parks/. First attempt
+- [x] fresh seed 0 restart 0 "the Rail Race's lift stands inside the Rail Race station":
+      cause (by reasoning, probe to confirm) — the lift stood on the world-y COLUMN under its
+      site's (x, z); the station's verticals are the planet's, 16 deg off the column 60 m out,
+      so a foot 1 m off the station's base slid 0.27 m sideways. Fix `ac3b651b9`: the site
+      gives drawn points (middle, towards); `rideLiftFoot` follows the planet's up through
+      the middle to the lawn; yaw measured in the lift's own tilted frame. The Skyride's
+      sites are drawn through its StationFrame now (they were its flat plan).
+- [ ] bundle4.sh (queued on the shared lock): tsc; fresh seed 0 r0 attempt (before/after
+      control for the intruder); probe r0 (old column foot vs new radial foot, station-local);
+      check:exits lifts; `LGP_SEEDS=0 build-parks --from-recorded` (50 min watchdog), then
+      parks/ restored (copy of any solved 0.json in scratchpad/ride-lifts/solved). Results:
+      scratchpad/rl-results5.txt.
+- [ ] prove seed 0 by re-solve — do NOT commit parks/. First attempt (before the rebase)
       killed after 6 restarts (0,2,4 hit the station clause; 3 only the lift-floor coplanar)
+- PR #980 (draft) open.
 - [x] screenshots seed 5, wheelchair: skyride5-1..4, railrace5-1..4 in scratchpad/ride-lifts; both ride end to end
 - [ ] delete scripts/_probe-*.mts (untracked scratch), PR
