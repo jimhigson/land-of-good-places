@@ -14,6 +14,7 @@ import {
   Vector3,
   WebGLRenderTarget,
   type Group,
+  type Object3D,
   type WebGLRenderer,
 } from 'three';
 import { PALETTE } from '../../../core/palette';
@@ -170,12 +171,19 @@ const PICTURE_FILL = 0.94;
 /** Rounds of measure-and-correct in {@link SuiteTv.fit}. */
 const FIT_ROUNDS = 10;
 
-/** Her pets watch from a row on the floor this far out from the bench's front, facing the screen. */
-const PET_ROW_OUT = 0.5;
+/**
+ * Her pets watch from rows on the floor in front of the bench, facing the
+ * screen: the first this far out from the bench's front, each next one this
+ * much nearer the sofa, like seats at the pictures. A pet is nearly a metre
+ * across, so a row under the picture holds {@link PETS_PER_ROW}, this far
+ * apart; a big family takes a second row, then a third. Nearer the sofa a
+ * row is lower in her view, so each row's heads come below the one behind's.
+ */
+const PET_ROW_OUT = 0.55;
 const PET_ROW_Z = SUITE_TV_Z + TV_HALF_Z + PET_ROW_OUT;
-/** Between pets along the row, at most — and closer when there are many, so the row stays this wide. */
-const PET_SPACING = 0.6;
-const PET_ROW_WIDTH = 2.4;
+const PET_ROW_GAP = 0.95;
+const PETS_PER_ROW = 3;
+const PET_SPACING = 0.85;
 /** Places for this many: the parade's whole visible line. */
 const PET_ROW_MAX = 8;
 /**
@@ -187,9 +195,9 @@ const PET_ROW_MAX = 8;
  * lets her line arrive first; in play it is the pets noticing she has sat down.
  */
 const PETS_COME_AFTER = 0.3;
-/** A sitting pet's size, round its place and up from the floor, metres: what of the row is framed. */
-const PET_RADIUS = 0.25;
-const PET_HEIGHT = 0.55;
+/** A pet's size, round its place and up from the floor, metres (one in her line, to its ears): what of a row is framed. */
+const PET_RADIUS = 0.45;
+const PET_HEIGHT = 1.15;
 
 /**
  * **The remote on her fist**: its button face this far above her hand's
@@ -205,6 +213,8 @@ const REMOTE_ON_FIST = new Vector3(0, KID_HAND_RADIUS * 0.8 + TV_REMOTE_THICK, 0
 const REMOTE_TILT = 0.95;
 const REMOTE_TURN = new Quaternion().setFromEuler(new Euler(REMOTE_TILT, 0, 0));
 const ONE = new Vector3(1, 1, 1);
+/** Her hand on the arm that holds the remote, by its part name (`art/models/kid.ts`'s `hand-` + side). */
+const HAND_NAME = 'hand-l';
 /** The remote moving further than this (metres) since the view was fitted fits the view again. */
 const REFIT_MOVE = 0.005;
 
@@ -269,6 +279,8 @@ export interface TvWatch {
   hover(point: { readonly ndcX: number; readonly ndcY: number } | null): void;
   /** True while the mouse is over one of the remote's buttons: the cursor is a pointer (the HIGHLIGHT RULE). */
   pointing(): boolean;
+  /** The parts of her kept whole while the rest of her dissolves: the hand holding the remote, and the remote. */
+  keep(): readonly Object3D[];
 }
 
 export class SuiteTv {
@@ -466,6 +478,7 @@ export class SuiteTv {
         if (point) this.pointer.set(point.ndcX, point.ndcY);
       },
       pointing: () => this.seated && this.hovered !== null,
+      keep: () => this.kept(),
     });
   }
 
@@ -576,6 +589,20 @@ export class SuiteTv {
     this.fit();
   }
 
+  /**
+   * Her hand holding the remote, and the remote: all of her that stays whole
+   * while the rest dissolves (`watchFade.ts`). The hand alone, not the arm:
+   * from behind her, a phone held upright framed her whole sleeve as a big
+   * pink shape across the bottom of the screen.
+   */
+  private kept(): readonly Object3D[] {
+    const player = this.player;
+    const remote = this.remote;
+    if (!player || !remote || !this.seated) return [];
+    const hand = player.model.leftArm.getObjectByName(HAND_NAME);
+    return hand ? [hand, remote.root] : [remote.root];
+  }
+
   /** Off the sofa's state: the telly off, the remote out of her hand, her pets back in her line. */
   private leave(): void {
     this.seated = false;
@@ -601,14 +628,18 @@ export class SuiteTv {
   private petRow(count: number): readonly PetTablePlace[] {
     let row = this.petRows.get(count);
     if (!row) {
-      const spacing = Math.min(PET_SPACING, PET_ROW_WIDTH / Math.max(1, count));
+      const n = Math.max(1, count);
       row = Array.from({ length: PET_ROW_MAX }, (_, i) => {
-        const x = SUITE_TV_X + (i - (Math.max(1, count) - 1) / 2) * spacing;
+        const line = Math.floor(i / PETS_PER_ROW);
+        // How many sit in this one's row: a full row, or what is left for the last.
+        const inLine = Math.max(1, Math.min(PETS_PER_ROW, n - line * PETS_PER_ROW));
+        const x = SUITE_TV_X + ((i % PETS_PER_ROW) - (inLine - 1) / 2) * PET_SPACING;
+        const z = PET_ROW_Z + line * PET_ROW_GAP;
         return {
           x: SUITE.originX + x,
           y: 0,
-          z: SUITE.originZ + PET_ROW_Z,
-          facing: Math.atan2(SUITE_TV_X - x, SUITE_TV_Z + TV_SCREEN_Z - PET_ROW_Z),
+          z: SUITE.originZ + z,
+          facing: Math.atan2(SUITE_TV_X - x, SUITE_TV_Z + TV_SCREEN_Z - z),
           bowl: false,
         };
       });
@@ -724,15 +755,10 @@ export class SuiteTv {
     return best;
   }
 
-  /** Where her pets' row is to be framed: its two ends, the floor in front of them and the tops of their heads. */
+  /** Where her pets' rows are to be framed: each pet's sides, the floor in front of it and the tips of its ears. */
   private petCorners(): Vector3[] {
-    if (this.petCount <= 0) return [];
-    const row = this.petRow(this.petCount);
-    const first = row[0];
-    const last = row[this.petCount - 1];
-    if (!first || !last) return [];
     const corners: Vector3[] = [];
-    for (const place of [first, last]) {
+    for (const place of this.petRow(this.petCount).slice(0, this.petCount)) {
       for (const side of [-1, 1]) {
         corners.push(new Vector3(place.x + side * PET_RADIUS, 0, place.z + PET_RADIUS));
         corners.push(new Vector3(place.x + side * PET_RADIUS, PET_HEIGHT, place.z));
@@ -795,15 +821,18 @@ export class SuiteTv {
       // Off-centre by this much: turn towards it, in metres at the glass.
       right.setFromMatrixColumn(camera.matrixWorld, 0);
       up.setFromMatrixColumn(camera.matrixWorld, 1);
+      const growX = ((want.x1 - want.x0) * PICTURE_FILL) / Math.max(1e-6, got.x1 - got.x0);
+      const growY = ((want.y1 - want.y0) * PICTURE_FILL) / Math.max(1e-6, got.y1 - got.y0);
       const offX = (got.x0 + got.x1) / 2 - (want.x0 + want.x1) / 2;
-      const offY = (got.y0 + got.y1) / 2 - (want.y0 + want.y1) / 2;
+      // Middle of the box up and down — unless it is the width that runs out
+      // (a phone held upright): then to its top, the side margin above it, and
+      // not the middle, which showed the open top of the room (the suite has
+      // no ceiling, for the park's camera) over the telly.
+      const marginY = (((want.x1 - want.x0) * (1 - PICTURE_FILL)) / 2) * aspect;
+      const offY = growX < growY ? got.y1 - (want.y1 - marginY) : (got.y0 + got.y1) / 2 - (want.y0 + want.y1) / 2;
       aim.addScaledVector(right, offX * tanHalf * aspect * distance).addScaledVector(up, offY * tanHalf * distance);
       // And the lens: all of it to fill its share of the box, whichever way runs out first.
-      const grow = Math.min(
-        ((want.x1 - want.x0) * PICTURE_FILL) / Math.max(1e-6, got.x1 - got.x0),
-        ((want.y1 - want.y0) * PICTURE_FILL) / Math.max(1e-6, got.y1 - got.y0),
-      );
-      tanHalf /= grow;
+      tanHalf /= Math.min(growX, growY);
     }
     look();
     const toBox = (box: { x0: number; x1: number; y0: number; y1: number }): ScreenBox => ({

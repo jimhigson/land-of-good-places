@@ -3351,7 +3351,7 @@ export class Game {
   /** {@link tvWatchFade}, made the first time it is asked for. */
   private watchFade(): WatchFade {
     this.tvWatchFade ??= new WatchFade([
-      { root: this.player.group, keep: () => (this.tvWatch ? [this.player.model.leftArm] : []) },
+      { root: this.player.group, keep: () => this.tvWatch?.keep() ?? [] },
       { root: this.heldBalloons.group },
     ]);
     return this.tvWatchFade;

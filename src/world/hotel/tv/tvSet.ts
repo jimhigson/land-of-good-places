@@ -21,9 +21,16 @@ import { addOutline, decal, solid, toonMaterial } from '../../../art/style/mater
  * side away from the lamp. `SuiteTv` hands it a show.
  */
 
-/** Bench: wide, low, a little deep. */
+/**
+ * Bench: wide, a little deep, and **tall** — a telly cabinet. Her pets sit in
+ * a row in front of it to watch (`SuiteTv`, Jim 20 Dec 2026: *"in view below
+ * the screen"*), and they are big: a pet in her line stands over a metre to
+ * its ear tips. On the 0.3 m bench the first cut had, a pet sat in front hid
+ * the middle third of the picture. At this height, seen from the sofa, their
+ * heads come up to the picture's bottom edge and only their ears go over it.
+ */
 const BENCH_WIDTH = 3.5;
-const BENCH_HEIGHT = 0.3;
+const BENCH_HEIGHT = 0.72;
 const BENCH_DEPTH = 0.7;
 
 /** The set itself: a 16:9 picture in a slim plum bezel. */
