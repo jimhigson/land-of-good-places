@@ -447,6 +447,7 @@ class PieceItems {
   private readonly geometry: BufferGeometry;
   private readonly source: BufferAttribute | null;
   private readonly sourceVersion: number;
+  private readonly position: BufferAttribute;
   private readonly positionVersion: number;
   /** Index entries in piece order. */
   private readonly sorted: Uint32Array;
@@ -480,6 +481,7 @@ class PieceItems {
     this.source = geometry.index;
     this.sourceVersion = geometry.index ? geometry.index.version : -1;
     const position = geometry.getAttribute('position') as BufferAttribute;
+    this.position = position;
     this.positionVersion = position.version;
     const corners = this.source ? this.source.count : position.count;
     const triangles = Math.floor(corners / 3);
@@ -580,12 +582,23 @@ class PieceItems {
     };
   }
 
-  /** Whether this record still describes the mesh: same geometry, same triangles. */
+  /**
+   * Whether this record still describes the mesh: same geometry, same
+   * triangles (by identity *and* version: a fresh attribute starts at version
+   * 0 like the one it replaced), still drawn whole, and still one opaque
+   * material (a fade to glass must not see triangles reordered by piece).
+   * Anything else is the game's to decide again.
+   */
   fits(mesh: Mesh): boolean {
     const geometry = mesh.geometry;
     if (geometry !== this.geometry || geometry.index !== this.source) return false;
     if (this.source && this.source.version !== this.sourceVersion) return false;
-    return (geometry.getAttribute('position') as BufferAttribute).version === this.positionVersion;
+    const position = geometry.getAttribute('position') as BufferAttribute;
+    if (position !== this.position || position.version !== this.positionVersion) return false;
+    if (geometry.drawRange.start !== 0 || geometry.drawRange.count !== Infinity) return false;
+    const material = mesh.material;
+    if (Array.isArray(material) || (material as Material & { wireframe?: boolean }).wireframe) return false;
+    return !material.transparent || declared.has(geometry);
   }
 
   apply(view: View): void {
