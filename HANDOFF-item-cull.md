@@ -32,13 +32,25 @@ Before each build, run
 Build with `vite build --outDir <dir>`, then `git checkout src/core/constants.ts`.
 Run `node scripts/horizon-measure.mts --url ... --radius 198 --sample-ms 4000 --spots '<8 spots JSON>'`.
 
-## Findings so far
-- The culler costs about 1.7 ms of CPU a frame on this Mac (headless, nice 19).
-  `scene.updateMatrixWorld` is moved, not added.
-- edge-45, main pass: 398k tris / 171 draws before, 57k / 104 after.
-- GPU time is unchanged on the M-series (about 3.3 ms), which is not
-  triangle-bound.
+## State (20 Dec)
+- Draft PR #991 is open. Its preview was checked headless at
+  `/spawn?seed=5&pos=58.7,58.7&facing=225`: it boots, and the culler is live
+  there (288 of 16,021 items drawn, 49 hidden by the horizon).
+- The 8-spot before/after (2 rounds each, radius 198 local patch) is in the
+  PR body. Main pass: 363.5k -> 88.4k tris, 175 -> 127 draws.
+  Frame: 775k -> 315k tris. GPU 3.50 -> 3.28 ms on the M4 Pro.
+- Controls:
+  - The walk equals `renderer.info` everywhere, and R = 1e7 hides nothing.
+  - After culling, the instrument finds 0 residual per-item horizon-hidden
+    items.
+  - Fixed-clock pixels: culler on vs off is 0 px at 3 spots.
+- The `check:cull-audit` and `check:render-budget` budgets were re-measured
+  and lowered; all controls pass.
+- The full `check` and `test:procgen` run under
+  `lockf <scratchpad>/check.lock` (coordinator: load 50-60, every check:*
+  goes through the lock).
 
 ## Still to do
-Re-measure the budgets for `check:cull-audit` and `check:render-budget` and
-lower them. Then run the full `check` and `test:procgen`, and open a draft PR.
+- Read the gate result and fix any red.
+- Report to the coordinator with the table and the preview link
+  (from the PR comment).
