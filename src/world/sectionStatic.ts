@@ -1,4 +1,4 @@
-import { BufferAttribute, BufferGeometry, Box3, Mesh, NormalBlending, Object3D, Sphere, Vector3, type Material } from 'three';
+import { BufferAttribute, BufferGeometry, Box3, Mesh, NormalBlending, Object3D, Sphere, Vector3, type Camera, type Light, type Material, type Scene, type WebGLRenderer } from 'three';
 import { isLeftLive } from './staticFreeze';
 import { BATCHED_AWAY_LAYER, isStaticBatch } from './staticBatch';
 
@@ -44,13 +44,17 @@ import { BATCHED_AWAY_LAYER, isStaticBatch } from './staticBatch';
  * which `staticBatch.ts` already tiles), that is **ordinary to three**
  * (one opaque material, culled, on layer 0, no render hooks), not inside
  * something a child can select (the outline walks it), whose sphere is at least
- * {@link SECTION_MIN_RADIUS_M} across, and **whose sections would each carry
- * at least {@link SECTION_MIN_TRIANGLES} triangles** (a caster's counted twice;
- * a measured line, see there) — a section is a draw call when it is on screen,
- * and one carrying too few triangles costs more to submit than it saves. That is why the
- * ground and the boundary wall stay whole: the wall is 1,660 triangles all the
- * way round the park, so a cut would add a draw a section to save a few
- * hundred triangles each.
+ * {@link SECTION_MIN_RADIUS_M} across, **whose sections would each carry at
+ * least {@link SECTION_MIN_TRIANGLES} triangles** — a section is a draw call
+ * when it is on screen, and one carrying too few costs more to submit than it
+ * saves; that keeps the boundary wall whole — and **that fills no more than
+ * {@link SECTION_MAX_FILL} of the squares under its footprint**: a ring or a
+ * line round the park, mostly off any one view, not a floor under her, mostly
+ * on it; that keeps the ground whole. {@link SectionCount.kept} lists what the
+ * rule kept, with its numbers.
+ *
+ * Sections cast no shadow: the shadow pass draws the whole sources, as main
+ * does ({@link StaticSections.install}).
  *
  * ## If something changes a source anyway
  *
@@ -82,24 +86,26 @@ export function sectionSizeRequested(search: string = typeof location === 'undef
 /** Meshes with a smaller sphere are culled well enough whole. */
 export const SECTION_MIN_RADIUS_M = 24;
 /**
- * Fewest triangles a section must carry on average, **a shadow caster's counted
- * twice**, for a mesh to be cut. **A measured line, not a derivation.** A
- * caster's section is a draw in both passes and saves triangles in both, so
- * per draw it trades the same as any other; what the weighting actually
- * separates, on today's park, is shape. The casters it lets through — the Rail
- * Race's rails, the Skyride's cables — are rings and lines round the park,
- * mostly off the ordinary camera's screen; the mesh it keeps whole, the ground,
- * is the floor under her and mostly on it.
- *
- * Measured on seed 5 from the ordinary camera (1280×800, M4 Pro): cutting the
- * ground (573 triangles a section) added 13–23 draws to save 12–24 k
- * triangles, about a thousand a draw, break-even; cutting the rails and the
- * cables (500–1,200 a section) added 16–36 draws to save 125–140 k, five
- * thousand and more a draw. A camera that sees the whole park sees every
- * section: from `/view` 120 m up it is +147 draws for −66 k. If a new mesh is
- * cut or kept by this line, measure it, do not trust it.
+ * Fewest triangles a section must carry on average for a mesh to be cut: a
+ * section on screen is one more draw than the whole mesh was, and one carrying
+ * a few hundred triangles costs about what it saves. The boundary wall (1,660
+ * triangles all round the park, 128 a section) stays whole by this.
  */
-export const SECTION_MIN_TRIANGLES = 800;
+export const SECTION_MIN_TRIANGLES = 400;
+
+/**
+ * Most of the squares under a mesh's footprint it may fill and still be cut.
+ * **What the cut buys is a mesh mostly off the screen**, and that is a matter
+ * of shape: a ring or a line round the park (the Rail Race's rails, the
+ * Skyride's cables) crosses a few of the squares the ordinary camera sees and
+ * sends the rest away, while a filled area under her (the ground) is mostly on
+ * it. Measured on seed 5 from the ordinary camera (1280×800, M4 Pro): cutting
+ * the ground (573 triangles a section, 0.9 of its footprint filled) added
+ * 13–23 draws to save 12–24 k triangles, break-even; cutting the rails and the
+ * cables added 16–36 draws to save 125–140 k, with their shadows cut too. If a
+ * new mesh is cut or kept by this line, measure it, do not trust it.
+ */
+export const SECTION_MAX_FILL = 0.7;
 
 /** {@link SECTION_MIN_TRIANGLES}, or `?sectionMinTris=` — for a harness measuring what a cut costs below the line. */
 function minTrianglesRequested(search: string = typeof location === 'undefined' ? '' : location.search): number {
@@ -130,8 +136,10 @@ export interface SectionCount {
   sections: number;
   /** Triangles moved into sections. */
   triangles: number;
-  /** Each cut, for the report: source name, its triangles, how many sections. */
-  readonly cuts: { name: string; triangles: number; sections: number }[];
+  /** Each cut, for the report: source name, its triangles, how many sections, how much of its footprint it fills. */
+  readonly cuts: { name: string; triangles: number; sections: number; fill: number }[];
+  /** Big enough to cut, and kept whole by the rule: why, in numbers. */
+  readonly kept: { name: string; triangles: number; perSection: number; fill: number }[];
 }
 
 const defaultHooks = Object3D.prototype;
@@ -175,7 +183,7 @@ const worldSphere = new Sphere();
 /** The park's big static meshes, cut into sections. One per game. */
 export class StaticSections {
   private readonly records: SectionRecord[] = [];
-  readonly count: SectionCount = { meshes: 0, sections: 0, triangles: 0, cuts: [] };
+  readonly count: SectionCount = { meshes: 0, sections: 0, triangles: 0, cuts: [], kept: [] };
 
   /**
    * Cuts every mesh under `roots` that {@link sectionable} and the static rule
@@ -235,8 +243,22 @@ export class StaticSections {
       if (!list) buckets.set(key, (list = []));
       list.push(a, b, c);
     }
-    const weight = source.castShadow ? 2 : 1;
-    if (buckets.size < 2 || (triangles * weight) / buckets.size < minTriangles) return;
+    if (buckets.size < 2) return;
+    // How much of its footprint, in squares, the mesh fills.
+    let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+    for (const key of buckets.keys()) {
+      const comma = key.indexOf(',');
+      const bx = Number(key.slice(0, comma));
+      const bz = Number(key.slice(comma + 1));
+      minX = Math.min(minX, bx); maxX = Math.max(maxX, bx);
+      minZ = Math.min(minZ, bz); maxZ = Math.max(maxZ, bz);
+    }
+    const fill = buckets.size / ((maxX - minX + 1) * (maxZ - minZ + 1));
+    const perSection = triangles / buckets.size;
+    if (perSection < minTriangles || fill > SECTION_MAX_FILL) {
+      this.count.kept.push({ name: pathOf(source), triangles, perSection: Math.round(perSection), fill: Math.round(fill * 100) / 100 });
+      return;
+    }
 
     const sections: Mesh[] = [];
     const wide = position.count > 65535;
@@ -263,7 +285,8 @@ export class StaticSections {
       section.matrixWorld.copy(source.matrixWorld);
       section.matrixAutoUpdate = source.matrixAutoUpdate;
       section.matrixWorldAutoUpdate = source.matrixWorldAutoUpdate;
-      section.castShadow = source.castShadow;
+      // The shadow is cast by the whole source, as on main ({@link StaticSections.install}).
+      section.castShadow = false;
       section.receiveShadow = source.receiveShadow;
       section.renderOrder = source.renderOrder;
       section.visible = source.visible;
@@ -287,7 +310,35 @@ export class StaticSections {
     this.count.meshes += 1;
     this.count.sections += sections.length;
     this.count.triangles += triangles;
-    this.count.cuts.push({ name: pathOf(source), triangles, sections: sections.length });
+    this.count.cuts.push({ name: pathOf(source), triangles, sections: sections.length, fill: Math.round(fill * 100) / 100 });
+  }
+
+  /**
+   * **The shadow pass draws the whole sources, not the sections**, so every
+   * shadow map is drawn exactly as on main. A section is a draw in each pass it
+   * is in, and the sun's shadow frustum takes in most of the park, so sections
+   * casting would multiply the shadow pass's draws for little culling. So the
+   * sections cast nothing, and for the length of `renderer`'s shadow pass each
+   * casting source is put back on layer 0 (three's shadow pass tests layers
+   * against the view camera's, as the main pass does) — after the main pass has
+   * already been listed, so it never draws them.
+   */
+  install(renderer: WebGLRenderer): void {
+    const shadowMap = renderer.shadowMap;
+    const next = shadowMap.render.bind(shadowMap) as (lights: Light[], scene: Scene, camera: Camera) => void;
+    shadowMap.render = (lights: Light[], scene: Scene, camera: Camera): void => {
+      const lent: Mesh[] = [];
+      for (const record of this.records) {
+        if (!record.live || !record.drawnNow || !record.source.castShadow) continue;
+        record.source.layers.set(0);
+        lent.push(record.source);
+      }
+      try {
+        next(lights, scene, camera);
+      } finally {
+        for (const source of lent) source.layers.set(BATCHED_AWAY_LAYER);
+      }
+    };
   }
 
   /**

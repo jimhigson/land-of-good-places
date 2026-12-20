@@ -485,6 +485,7 @@ export class Game {
     // Nothing the planet's curve hides is drawn (`world/horizonCull.ts`). After
     // the shadow cache, so it is switched off before the shadow pass starts.
     this.horizon.install(this.engine.renderer, terrainEdgeRadius());
+    this.sections.install(this.engine.renderer);
 
     // Spawn at the park edge by the gate, looking into the park — or wherever a
     // continued game left off (see `resolveSpawn`).
