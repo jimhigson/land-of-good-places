@@ -1624,13 +1624,20 @@ export function bedsideTable(): { readonly model: Group; readonly solids: readon
 
 /**
  * **Her walk-in wardrobe** (`layout.ts`'s {@link SUITE_WARDROBE}, which owns
- * every number): a little cut-away room the height of the suite's partitions,
+ * every number): a little cut-away room, twice the height of the suite's
+ * partitions since it doubled in size (20 Dec 2026),
  * cream outside and lilac in, its two pink doors swung wide open, a rail of
  * rainbow clothes along the back, a shelf of hats over them, shoes under them,
  * a mirror inside the left door and a rainbow along the tops of its walls.
  * Open to +Z, like every prop here; its origin is the middle of
  * `wardrobeFootprint()` (doors included), which is where `dressSuite` stands
  * it, so the footprint it is placed with is the one it is drawn in.
+ *
+ * **Drawn at its first design's size and scaled up** by `SUITE_WARDROBE.scale`
+ * — the numbers below are that design's, so the clothes, the mirror and the
+ * knobs grow with the walls. Its solids come out the size it stands at: a
+ * solid is built through the matrix it is drawn with (`drawnPieces`). Its ink
+ * is drawn at the scale's inverse, so its outlines stay the game's weight.
  *
  * **No roof**, like every room in this hotel, so the camera looks down into it.
  * And nothing spans its mouth: a lintel low enough to read as one would be
@@ -1643,16 +1650,27 @@ export function bedsideTable(): { readonly model: Group; readonly solids: readon
  * walls is empty on purpose: it is where she walks in.
  */
 export function walkInWardrobe(): { readonly model: Group; readonly solids: readonly Mesh[]; readonly top: number } {
-  const w = SUITE_WARDROBE;
+  const stands = SUITE_WARDROBE;
+  const scale = stands.scale;
+  // Its first design's sizes: the ones it stands at, over the scale.
+  const w = {
+    width: stands.width / scale,
+    depth: stands.depth / scale,
+    height: stands.height / scale,
+    panel: stands.panel / scale,
+    door: stands.door / scale,
+    rail: stands.rail / scale,
+  };
+  const reach = SUITE_WARDROBE_DOOR_REACH / scale;
   const foot = wardrobeFootprint();
-  // Everything below is drawn about the footprint's middle.
+  // Everything below is drawn about the footprint's middle, in the design's own metres.
   const ox = (foot.minX + foot.maxX) / 2;
   const oz = (foot.minZ + foot.maxZ) / 2;
-  const back = w.backZ - oz;
-  const front = SUITE_WARDROBE_FRONT_Z - oz;
+  const back = (stands.backZ - oz) / scale;
+  const front = (SUITE_WARDROBE_FRONT_Z - oz) / scale;
   const halfW = w.width / 2;
   const inside = halfW - w.panel;
-  const centreX = w.x - ox;
+  const centreX = (stands.x - ox) / scale;
 
   const group = new Group();
   group.name = 'hotel.wardrobe';
@@ -1665,7 +1683,7 @@ export function walkInWardrobe(): { readonly model: Group; readonly solids: read
     const mesh = solid(new Mesh(geometry, material));
     mesh.name = `hotel.wardrobe.${name}`;
     mesh.position.set(centreX + x, y, z);
-    if (outline > 0) addOutline(mesh, outline);
+    if (outline > 0) addOutline(mesh, outline / scale);
     group.add(mesh);
     solids.push(mesh);
     return mesh;
@@ -1698,11 +1716,11 @@ export function walkInWardrobe(): { readonly model: Group; readonly solids: read
   const doorHeight = w.height - 0.08;
   for (const side of [-1, 1] as const) {
     const name = side < 0 ? 'door-left' : 'door-right';
-    part(name, new BoxGeometry(w.door, doorHeight, SUITE_WARDROBE_DOOR_REACH), doorPaint, side * (halfW - w.door / 2), 0.04 + doorHeight / 2, front + SUITE_WARDROBE_DOOR_REACH / 2, 0.02);
+    part(name, new BoxGeometry(w.door, doorHeight, reach), doorPaint, side * (halfW - w.door / 2), 0.04 + doorHeight / 2, front + reach / 2, 0.02);
     // A knob on the face that looks into the opening, near the door's free edge.
     const knob = glowCrystal(PALETTE.markerLemon, 0.06);
     knob.name = `hotel.wardrobe.${name}.knob`;
-    knob.position.set(centreX - side * (-halfW + w.door + 0.06), 1.1, front + SUITE_WARDROBE_DOOR_REACH - 0.14);
+    knob.position.set(centreX - side * (-halfW + w.door + 0.06), 1.1, front + reach - 0.14);
     group.add(knob);
     solids.push(knob);
   }
@@ -1711,10 +1729,10 @@ export function walkInWardrobe(): { readonly model: Group; readonly solids: read
   const mirrorX = centreX - halfW + w.door + 0.012;
   const mirror = decal(new Mesh(new BoxGeometry(0.02, 1.1, 0.56), toonMaterial(0xdff3ff, { emissive: 0xdff3ff, emissiveIntensity: 0.25 })));
   mirror.name = 'hotel.wardrobe.mirror';
-  mirror.position.set(mirrorX, 1.35, front + SUITE_WARDROBE_DOOR_REACH / 2 - 0.08);
+  mirror.position.set(mirrorX, 1.35, front + reach / 2 - 0.08);
   group.add(mirror);
   const gleam = decal(new Mesh(new BoxGeometry(0.02, 0.46, 0.06), toonMaterial(0xffffff, { emissive: 0xffffff, emissiveIntensity: 0.6 })));
-  gleam.position.set(mirrorX + 0.022, 1.5, front + SUITE_WARDROBE_DOOR_REACH / 2 - 0.2);
+  gleam.position.set(mirrorX + 0.022, 1.5, front + reach / 2 - 0.2);
   gleam.rotation.x = 0.5;
   group.add(gleam);
 
@@ -1746,5 +1764,6 @@ export function walkInWardrobe(): { readonly model: Group; readonly solids: read
     }
   }
 
-  return { model: group, solids, top: w.height };
+  group.scale.setScalar(scale);
+  return { model: group, solids, top: stands.height };
 }

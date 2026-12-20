@@ -1,4 +1,6 @@
 import {
+  Box3,
+  BoxGeometry,
   Color,
   CylinderGeometry,
   Group,
@@ -28,7 +30,8 @@ import {
   createStickerSheet,
   createSurpriseEgg,
 } from '../../../art/models/shopItems';
-import { COUNTER_TOP_Y, SHELF_Z } from './kiosk';
+import { COUNTER_TOP_Y, COUNTER_Z, SHELF_Z } from './kiosk';
+import { COUNTER_DEPTH, PICKET_INSIDE_Z } from './stallShape';
 import { itemsForShop, petKindsForShop, type ShopId } from './catalogue';
 
 /**
@@ -99,7 +102,7 @@ function colouredInstances(
   return mesh;
 }
 
-function fitting(geometry: SphereGeometry | CylinderGeometry | TorusGeometry, colour: number): Mesh {
+function fitting(geometry: BoxGeometry | SphereGeometry | CylinderGeometry | TorusGeometry, colour: number): Mesh {
   const mesh = new Mesh(geometry, interiorMaterial(colour, 0.7));
   mesh.castShadow = false;
   mesh.receiveShadow = true;
@@ -376,6 +379,12 @@ function hatShop(): Fitout {
 
 // ------------------------------------------------------------ stickers/pets
 
+/** The sticker shop's pets on the counter: the most they are scaled, and how far apart. */
+const PEN_PET_SCALE = 0.55;
+const PEN_PET_GAP = 0.06;
+/** Clear air between a pet's drawn box and the grass's edge, and the grass's edge and the picket. */
+const PEN_CLEAR = 0.012;
+
 function stickerPetShop(): Fitout {
   const detail = new Group();
 
@@ -394,46 +403,51 @@ function stickerPetShop(): Fitout {
     detail.add(place(sheet.root, -1.2 + index * 0.36, SHELF_TOP, SHELF_Z, 1, (index - 1) * 0.12));
   });
 
-  // The pen: a low ring of fence posts on the counter with pets inside it.
-  const fenceCount = 10;
-  const centreX = 0.85;
-  const centreZ = 1.0;
-  const radiusX = 0.62;
-  const radiusZ = 0.4;
-  const fence = colouredInstances(
-    new CylinderGeometry(0.032, 0.032, 0.24, 6),
-    new Array<number>(fenceCount).fill(PALETTE.woodLight),
-    (index, position) => {
-      const angle = (index / fenceCount) * TAU;
-      position.set(centreX + Math.cos(angle) * radiusX, COUNTER_TOP_Y + 0.12, centreZ + Math.sin(angle) * radiusZ);
-    },
-  );
-  detail.add(fence);
-
-  const bedding = fitting(new CylinderGeometry(0.66, 0.62, 0.05, 20), PALETTE.grassLight);
-  bedding.scale.set(1, 1, 0.66);
-  bedding.position.set(centreX, COUNTER_TOP_Y + 0.02, centreZ);
-  detail.add(bedding);
-
+  // The pen: a strip of grass down the counter behind the stall's own picket
+  // (`STALL_STYLES.stickerPet`'s `'picket'` skirt, which *is* the pen's
+  // fence), the pets in a row on it, each facing the customer.
+  //
+  // **It used to be a ring, and the pets stood inside each other.** Four pets
+  // at 0.62 scale on a ring 0.52 m across, when the narrowest of them is
+  // 0.41 m wide at that size: every pair overlapped, by up to 0.41 m. Nobody
+  // saw it until the kitten's new ears (#988) put a face of hers 4 mm off a
+  // face of the mouse's and `check:coplanar` went red. An ellipse cannot hold
+  // a row of pets this deep, so the grass is a strip from the counter's back
+  // to the picket, and the pets are scaled to the depth it has.
+  //
   // **What this shop sells, not what `pets.ts` can build.** Those were the same
   // list until RiPika became a `PetKind` while still being sold as `pet.ripika`
   // in the toy shop — at which point iterating `PET_KINDS` here put a fifth pet
   // in a pen sized for four, advertising stock this counter does not carry.
   const stocked = petKindsForShop('stickerPet');
-  const pets: PetHandle[] = stocked.map((kind, index) => {
-    const pet = createPet(kind);
-    const angle = (index / stocked.length) * TAU + 0.6;
+  const pets: PetHandle[] = stocked.map((kind) => createPet(kind));
+  // Each spaced by its own drawn box, measured unposed at full size, so a pet
+  // that changes shape again moves its neighbours rather than into them.
+  const boxes = pets.map((pet) => new Box3().setFromObject(pet.root, true));
+  const back = COUNTER_Z - COUNTER_DEPTH / 2;
+  const front = PICKET_INSIDE_Z - PEN_CLEAR;
+  const deepest = Math.max(...boxes.map((box) => box.max.z - box.min.z));
+  const scale = Math.min(PEN_PET_SCALE, (front - back - 2 * PEN_CLEAR) / deepest);
+  const middleZ = (back + front) / 2;
+  const widths = boxes.map((box) => (box.max.x - box.min.x) * scale);
+  const row = widths.reduce((sum, width) => sum + width, 0) + PEN_PET_GAP * (pets.length - 1);
+  let edge = -row / 2;
+  pets.forEach((pet, index) => {
+    const box = boxes[index]!;
     place(
       pet.root,
-      centreX + Math.cos(angle) * 0.26,
+      edge - box.min.x * scale,
       COUNTER_TOP_Y + 0.04,
-      centreZ + Math.sin(angle) * 0.16,
-      0.62,
-      -angle,
+      middleZ - ((box.min.z + box.max.z) / 2) * scale,
+      scale,
     );
+    edge += widths[index]! + PEN_PET_GAP;
     detail.add(pet.root);
-    return pet;
   });
+
+  const bedding = fitting(new BoxGeometry(row + 2 * (PEN_PET_GAP + PEN_CLEAR), 0.05, front - back), PALETTE.grassLight);
+  bedding.position.set(0, COUNTER_TOP_Y + 0.02, middleZ);
+  detail.add(bedding);
 
   return {
     detail,
