@@ -392,9 +392,9 @@ export class CharacterPreview {
   /** {@link measureFace} says once that it found no face, not every frame. */
   private warnedNoFace = false;
   /**
-   * What could cover her face in the character last built: the hair style and
-   * the hat. Skin, eyes, paint and clothes cannot, so a rebuild for any of
-   * those keeps {@link faceBox}.
+   * What could move or cover her face in the character last built: the hair
+   * style, the hat, and whether she is sat in her chair. Skin, eyes, paint and
+   * clothes cannot, so a rebuild for any of those keeps {@link faceBox}.
    */
   private lookKey = '';
   /** The last {@link measureFace}, for the look it was measured on. */
@@ -529,7 +529,8 @@ export class CharacterPreview {
     // Everything measured belonged to the character just thrown away — bar the
     // face, which {@link faceBox} keeps while {@link lookKey} says it can.
     this.boxes.clear();
-    this.lookKey = `${choice.hairStyle}|${choice.hatId}`;
+    // Sat in her chair, her head is lower: a different face to frame.
+    this.lookKey = `${choice.hairStyle}|${choice.hatId}|${wantsChair && chairHere}`;
     this.focus = focus;
     this.focusUntil = this.elapsed + FOCUS_HOLD_SECONDS;
     this.trailingHair = TRAILING_HAIR_STYLES.includes(choice.hairStyle);
