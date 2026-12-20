@@ -167,8 +167,6 @@ export class SlotPicker {
     name.className = 'slot-name';
     name.textContent = facts.name;
 
-    const icons = document.createElement('span');
-    icons.className = 'slot-icons';
     const petRow = document.createElement('span');
     petRow.className = 'slot-pets';
     for (const pet of facts.pets) {
@@ -183,12 +181,14 @@ export class SlotPicker {
       more.textContent = `+${facts.morePets}`;
       petRow.append(more);
     }
+    // The Cute-o-dex count, on the corner of her picture like the menu pill's.
     const dex = document.createElement('span');
     dex.className = 'slot-dex';
     dex.innerHTML = `<span class="emoji" aria-hidden="true">📖</span><span>${facts.found}</span>`;
-    icons.append(petRow, dex);
+    portrait.append(dex);
 
-    play.append(portrait, name, icons);
+    play.append(portrait, name);
+    if (facts.pets.length > 0) play.append(petRow);
     if (facts.when) {
       const when = document.createElement('span');
       when.className = 'slot-when';
@@ -442,7 +442,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
  * "Last played", the way a six-year-old counts time: a star for just now, the
- * sun for today, a moon for each night since (up to three), then weeks.
+ * sun for today, the moon for nights since, a calendar for weeks.
  * Calendar days in her own time zone, not 24-hour spans — last night at nine
  * is "Yesterday" at breakfast. `null` for a save that never said when.
  */
@@ -458,7 +458,7 @@ export function lastPlayed(at: number, now: number): LastPlayed | null {
   const nights = Math.max(0, Math.round((startOfDay(now) - startOfDay(at)) / DAY_MS));
   if (nights === 0) return { glyph: '☀️', words: 'Today' };
   if (nights === 1) return { glyph: '🌙', words: 'Yesterday' };
-  if (nights < 7) return { glyph: '🌙'.repeat(Math.min(nights, 3)), words: `${nights} days ago` };
+  if (nights < 7) return { glyph: '🌙', words: `${nights} days ago` };
   if (nights < 14) return { glyph: '📅', words: 'Last week' };
   if (nights < 60) return { glyph: '📅', words: `${Math.floor(nights / 7)} weeks ago` };
   return { glyph: '🕰️', words: 'Ages ago' };
