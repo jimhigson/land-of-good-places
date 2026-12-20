@@ -118,7 +118,7 @@ const RECIPES: Readonly<Record<RecipeKind, PetRecipe>> = {
  * always were; where on the head that window sits is the Artist's
  * (`CRITTER_FACE_SPREAD`/`CRITTER_FACE_TILT`), unwrapped into the head's UVs.
  */
-const CRITTER_FACE: FacePaintOptions = {
+export const CRITTER_FACE: FacePaintOptions = {
   size: 256,
   eyeY: 0.47,
   eyeGap: 0.42,
@@ -397,7 +397,7 @@ function paintPuffTummy(ctx: CanvasRenderingContext2D, size: number): void {
 /** The ball's ink, thinner by the ball's scale: the hull is grown on the critter's head and scaled with it. */
 const PUFF_OUTLINE = { ball: 0.0094, curl: 0.0085, feet: 0.009 } as const;
 
-const PUFF_FACE_PAINT: FacePaintOptions = {
+export const PUFF_FACE_PAINT: FacePaintOptions = {
   size: 256,
   eyeY: 0.46,
   eyeGap: 0.4,

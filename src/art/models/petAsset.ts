@@ -1,7 +1,7 @@
 import { BufferAttribute, BufferGeometry, Mesh, Object3D, type Material } from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PETS_GLB_BASE64 } from '../assets/petsGlb';
-import { base64ToArrayBuffer, expandQuantizedPart, readGlbEmpties, readGlbParts, type GlbEmpty, type GlbPart } from '../style/glb';
+import { base64ToArrayBuffer, expandQuantizedPart, readGlbEmpties, readGlbNodeExtras, readGlbParts, type GlbEmpty, type GlbPart } from '../style/glb';
 import { markShared } from '../style/materials';
 
 /**
@@ -65,6 +65,22 @@ export function petEmpty(name: string): GlbEmpty {
     throw new Error(`petAsset: pets.glb has no empty named '${name}'. Re-run \`pnpm run blend:pets\`, or the name changed in one place only.`);
   }
   return empty;
+}
+
+/**
+ * **The face window `critter-head`'s UVs are** — how far round and down the
+ * skull the face canvas reaches, and how far below the equator it is centred,
+ * in radians — read from the file (`pets_build.py` writes it as the node's
+ * `extras`). For the checks that ask where a painted feature lands on the
+ * head; the game itself needs only the UVs.
+ */
+export function critterFaceWindow(): { spreadX: number; spreadY: number; tilt: number } {
+  const window = readGlbNodeExtras(file, 'critter-head')['faceWindow'];
+  if (!Array.isArray(window) || window.length !== 3 || !window.every((n) => typeof n === 'number')) {
+    throw new Error(`petAsset: critter-head carries no faceWindow [spreadX, spreadY, tilt] (got ${JSON.stringify(window)}). Re-run \`pnpm run blend:pets\`.`);
+  }
+  const [spreadX, spreadY, tilt] = window as [number, number, number];
+  return { spreadX, spreadY, tilt };
 }
 
 /** Every empty the file holds, by name. */

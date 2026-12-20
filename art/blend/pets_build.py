@@ -507,7 +507,10 @@ def build_critter_head(coll):
 
     pivot = Vector(C.CRITTER_HEAD_PIVOT)
     world = [tuple(Vector(v) + pivot) for v in verts]
-    emit(coll, "critter-head", world, faces, normals_g=vertex_normals(verts, faces), uvs=uvs, pivot_g=pivot)
+    head = emit(coll, "critter-head", world, faces, normals_g=vertex_normals(verts, faces), uvs=uvs, pivot_g=pivot)
+    # The window its UVs are, carried in the file (glTF `extras`) so the game's
+    # checks ask the asset rather than keep a copy: spread round, spread down, tilt.
+    head["faceWindow"] = [C.CRITTER_FACE_SPREAD[0], C.CRITTER_FACE_SPREAD[1], C.CRITTER_FACE_TILT]
 
 
 # =============================================================================

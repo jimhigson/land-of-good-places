@@ -8,6 +8,7 @@ import {
   facePatchGeometry,
   type BakedFaceOptions,
   type Expression,
+  type FacePaintOptions,
 } from '../style/faces';
 import { applyWalk, makeLimbs, type CreatureHandle } from '../style/asset';
 import {
@@ -260,22 +261,21 @@ export interface RipikaHeadHandle {
  * Every colour comes from the palette, so a stone RiPika's face is *repainted
  * in stone* rather than tinted or hidden.
  */
+export const RIPIKA_FACE_PAINT = {
+  size: 512,
+  eyeY: 0.516,
+  eyeGap: 0.473,
+  eyeW: 0.121,
+  eyeH: 0.154,
+  mouth: 'cat',
+  mouthW: 0.084,
+  mouthDrop: 0.242,
+  blushStyle: 'disc',
+  blushR: 0.108,
+} as const satisfies FacePaintOptions;
+
 function ripikaFace(palette: RipikaPalette): BakedFaceOptions {
-  return {
-    fill: palette.yellow,
-    size: 512,
-    eyeY: 0.516,
-    eyeGap: 0.473,
-    eyeW: 0.121,
-    eyeH: 0.154,
-    mouth: 'cat',
-    mouthW: 0.084,
-    mouthDrop: 0.242,
-    nose: palette.tip,
-    blush: palette.cheek,
-    blushStyle: 'disc',
-    blushR: 0.108,
-  };
+  return { ...RIPIKA_FACE_PAINT, fill: palette.yellow, nose: palette.tip, blush: palette.cheek };
 }
 
 /** Her ink, as the primitives' (world metres at her own size). */

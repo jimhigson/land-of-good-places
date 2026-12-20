@@ -46,7 +46,8 @@ def export() -> None:
         export_tangents=False,
         export_cameras=False,
         export_lights=False,
-        export_extras=False,
+        # On, for `critter-head`'s `faceWindow` (`pets_build.py`).
+        export_extras=True,
         export_animations=False,
         export_skins=False,
         export_apply=False,
