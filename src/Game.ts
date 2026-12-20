@@ -486,8 +486,8 @@ export class Game {
     // Spawn at the park edge by the gate, looking into the park — or wherever a
     // continued game left off (see `resolveSpawn`), or, for a room this build
     // no longer has, at the front door of the building it was in.
-    const lostDoor = options.startPlace ? this.world.doorOfLostSpace(options.startPlace.space) : null;
     const resolved = resolveSpawn(options.startPlace);
+    const lostDoor = resolved === null && options.startPlace ? this.world.doorOfLostSpace(options.startPlace.space) : null;
     const spawn = resolved ?? (lostDoor ? new Vector3(lostDoor.x, lostDoor.y, lostDoor.z) : DEFAULT_SPAWN);
     const spawnFacing = resolved ? options.startPlace?.facing : lostDoor?.facing;
     this.perfStartPlace = options.startPlace?.space ?? null;
@@ -2019,23 +2019,6 @@ export class Game {
   // GAME_DESIGN.md's "Riding the lift".
 
   /**
-   * **"Next day"** — the ☰ menu's way out of anywhere (Jim, 17 Oct 2026: *"a
-   * 'manual rescue' feature like in the menu an option that says 'next day' and
-   * then you wake up in the hotel bed"*).
-   *
-   * First, whatever she is doing ends, so that nothing is left holding her: the
-   * shop panels, the backpack, the face paint, the Cute-o-dex, the map and an
-   * open book put away; a curtain game abandoned; a tap walk cancelled; and
-   * whatever ride, seat, nap or cinematic has her let go, through its own way
-   * off (`Player.letGo`). A jet-pack flight ends on the teleport by itself.
-   * Then `World.nextDay` — the iris, tomorrow morning, and waking up in her own
-   * bed in her suite, which the hotel owns.
-   *
-   * The ☰ button is hidden while an attraction has her (#404), so in play this
-   * is pressed on her own two feet; every one of those endings is still done
-   * here rather than assumed, so that "Next day" means the same from anywhere.
-   */
-  /**
    * **A continued game, put back where she was** — in the same space, on the
    * nearest spot her body fits, never at the park's start because something
    * moved (Jim, 20 Dec 2026: *"it needs to migrate cleanly so they are still
@@ -2074,6 +2057,23 @@ export class Game {
     player.teleportTo(at.x, at.y, at.z, facing);
   }
 
+  /**
+   * **"Next day"** — the ☰ menu's way out of anywhere (Jim, 17 Oct 2026: *"a
+   * 'manual rescue' feature like in the menu an option that says 'next day' and
+   * then you wake up in the hotel bed"*).
+   *
+   * First, whatever she is doing ends, so that nothing is left holding her: the
+   * shop panels, the backpack, the face paint, the Cute-o-dex, the map and an
+   * open book put away; a curtain game abandoned; a tap walk cancelled; and
+   * whatever ride, seat, nap or cinematic has her let go, through its own way
+   * off (`Player.letGo`). A jet-pack flight ends on the teleport by itself.
+   * Then `World.nextDay` — the iris, tomorrow morning, and waking up in her own
+   * bed in her suite, which the hotel owns.
+   *
+   * The ☰ button is hidden while an attraction has her (#404), so in play this
+   * is pressed on her own two feet; every one of those endings is still done
+   * here rather than assumed, so that "Next day" means the same from anywhere.
+   */
   private nextDay(): void {
     this.shopping.closeAll();
     this.world.facePaintStall.closeUi();
