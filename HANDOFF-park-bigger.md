@@ -337,3 +337,51 @@ coordinate = migrate every outdoor position (world x,z is orthographic and IS th
 removes no remaining item (trestle lean, sightline ray, road ribbon offsets, rail lengths/turn radii all need
 sphere measurement either way). Distortions R=198: ortho radial short 6.9% @74 m, 15.0% @110 m; AE tangential
 long 2.4% / 5.3%. Asked: full migration, grids-only (NavGrid cellAt + street lattice), or neither. AWAITING ANSWER.
+
+## PLAN — sphere coordinates from day one (Jim, 20 Dec 18:45: full migration)
+Ruling: every outdoor position stored and planned in sphere coordinates from one owner; three.js world only at
+the draw/physics boundary; all measurement great-circle; re-solve all 16 parks once at the end (3 lanes, solve
+lock); stages keep main shippable. Indoors (castle floors, hotel, rooms ~279-900 m out) stay in their own flat
+room frames — the chart is the garden only, exactly where `spaceAt` says SPACE_GARDEN.
+
+The coordinate: PARK_CHART (geo/Chart.ts, already exists, unused outside tests): azimuthal equidistant about the
+park centre, local (x, z) = bearing x arc metres, built on warp.ts's exp/log map (SphereFrame.onGround(0,0) is
+the same map). New branded type `ParkPoint` with fields that are NOT x/z (`east`, `north`), so a world (x, z)
+cannot be passed where a ParkPoint is wanted, or back, without a compile error at the site.
+Distortion (R = 198): chart radial exact; chart tangential long by 2.4% @74 m, 5.3% @110 m.
+TRAP — the prefilter flips: every chart scale factor is >= 1, so chart distance >= true distance. Today's
+orthographic plan reads SHORT, which made "plan beyond reach" prefilters exact for keep-apart tests (boundary
+edgeGap bounds, booth/plot plan-beyond-reach, laneMeetsFootprint, distanceToPlotEdge, GroundClaims broad
+phase). In the chart they are exact for WITHIN tests and wrong for keep-apart ones: each is re-derived
+(scale by sin(t)/t at the outer radius), never carried over.
+
+Stages (each green on tsc, flat gate, the stage's checks and test:procgen before the next):
+0. Type + owner (S, ~0.5 day, mergeable to main alone): geo/parkPoint.ts — ParkPoint, parkPointOf(worldX,
+   worldZ), groundOf(p) / worldAt(p, altitude) (THE conversion), arcBetween, bearingFrom, advance,
+   pointAt(bearing, arc), sampling along a geodesic run; check:flat-primitives rule: hypot/subtraction over
+   ParkPoint fields is flagged, as is terrainHeight on anything but the owner's output. Unit tests + a
+   mutation proof.
+1. Park file format 6 (S/M, ~1 day): positions stored as ParkPoints; format 5 still hydrates by exact
+   conversion (a bijection), so the 15 seeds not re-solved until stage 4 keep loading meanwhile.
+2. Generator end to end on seed 5 (L, the bulk: procgen/ 26k lines + the generator side of src/world), in
+   generation order, each sub-stage pushed and checked:
+   2a layout + boundary (parkLayout, boundarySearch; the arcRadius shim goes, radii ARE arc radii);
+   2b paths + street lattice (paths.ts, path graph; lattice pitch uniform on the ground; segments are geodesic
+      runs);
+   2c rails: rail/segments vocabulary (cubics in the chart; length + turn radius measured as geodesic
+      curvature on the sphere), train route/stations/crossings/bridges, cruiser route/pylons/station, slide,
+      Rail Race route + trestles (its private chart becomes the park chart; trestle claims from the drawn
+      tree, which retires the rigid-lean item);
+   2d scatter + furniture (trees, bushes, lamps, fairy poles, walls, stalls/booths — SphereFrame stays for
+      a thing's own metres, its centre becomes a ParkPoint);
+   2e GroundClaims (shapes in ParkPoints; arcBetween/arcToRun take them; distanceOutside joins distToCore
+      once the road ribbon is drawn on the sphere).
+   Proof: seed 5 solved and accepted on one lane; invariants.ts + parkFacts read ParkPoints.
+3. Runtime (L): NavGrid cells in the chart (cellAt/nodeX/nodeZ through the owner; MAX_STEP etc. unchanged
+   because levels are already along up), NPC routes and TapNavigator targets as ParkPoints converted at the
+   steering boundary, interact/pick/reach, colliders built from ParkPoints at the physics boundary, entrance
+   road ribbon laid along the ground (retires the road item), arrival sightline from drawn geometry (retires
+   the sightline item), the ~176 terrainHeight(x, z) sites (src 69 files in src/world alone) each either
+   reading the owner or proven indoor-only. Runtime checks (check:nav-*, tap-*, interact, park) green.
+4. Re-solve all 16 (S effort, LONG wall clock: ~3 restarts a seed at today's acceptance, 1-1.5 h a restart
+   at this load, 3 lanes => roughly a day), then the full gate (check + test:procgen) on the combined head.
