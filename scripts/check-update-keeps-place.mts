@@ -199,7 +199,7 @@ async function savedPlaceAfter(page: Page, since: number, withinMs: number): Pro
           return (save.at ?? 0) > (after as number) && save.place ? save.place : null;
         },
         [SAVE_KEY, since] as const,
-      ), 10_000, 'reading the save')
+      ), 60_000, 'reading the save')
       .catch(() => null);
     if (place) return place;
     await page.waitForTimeout(500);
@@ -212,7 +212,7 @@ async function entryOf(page: Page): Promise<string> {
     try {
       return await within(
         page.evaluate(() => document.querySelector<HTMLScriptElement>('script[type="module"][src]')?.src.split('/').pop() ?? ''),
-        10_000,
+        60_000,
         'reading the entry chunk',
       );
     } catch (error) {
@@ -248,7 +248,7 @@ async function gateUntil(page: Page, ms: number, done: (r: GateReading) => boole
             waiting: !!registration?.waiting,
             controlled: !!navigator.serviceWorker?.controller,
           };
-        }), 10_000, 'reading the gate');
+        }), 60_000, 'reading the gate');
       } catch (error) {
         if (attempt > 6) throw error;
         await page.waitForTimeout(250);
@@ -280,7 +280,7 @@ interface Case {
 }
 
 const keepPlaying = async (page: Page): Promise<void> => {
-  await page.waitForSelector('.welcome-keep', { timeout: 30_000 });
+  await page.waitForSelector('.welcome-keep', { timeout: 180_000 });
   await page.click('.welcome-keep');
 };
 
@@ -305,7 +305,9 @@ const CASES: readonly Case[] = [
         ([key, place]) => {
           localStorage.setItem(
             key as string,
-            JSON.stringify({ v: 2, at: Date.now(), purchases: 0, game: {}, flags: { createdCharacter: true, arrivedByBus: true }, place }),
+            // `at: 1`: older than the case's start, so only the game's own
+            // autosave on A — after it has put her somewhere — counts.
+            JSON.stringify({ v: 2, at: 1, purchases: 0, game: {}, flags: { createdCharacter: true, arrivedByBus: true }, place }),
           );
         },
         [SAVE_KEY, { space: 'hotel.suite', x: HOTEL_SPOT.x, y: 0, z: HOTEL_SPOT.z, facing: 0, park: stampA }] as const,
@@ -349,7 +351,10 @@ async function runCase(
     headless: !process.env.HEADED,
     args: ['--no-sandbox', '--disable-dev-shm-usage'],
   });
-  context.setDefaultTimeout(30_000);
+  // Generous everywhere: a timeout only decides how long a failing case takes
+  // to say so, and on a machine this busy a page can take minutes to boot.
+  context.setDefaultTimeout(180_000);
+  context.setDefaultNavigationTimeout(180_000);
   const page = await context.newPage();
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(String(error)));
@@ -363,15 +368,15 @@ async function runCase(
   try {
     // A returning player: A's worker installed and controlling.
     await page.goto(`${ORIGIN}/?seed=${SEED}`, { waitUntil: 'load' });
-    await within(page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined)), 60_000, 'the service worker getting ready');
+    await within(page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined)), 300_000, 'the service worker getting ready');
     await page.reload({ waitUntil: 'load' });
-    await within(page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined)), 60_000, 'the service worker getting ready');
+    await within(page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined)), 300_000, 'the service worker getting ready');
 
     step('A worker controls the page; placing her');
     const placedAt = Date.now();
     await c.place(page, a.stamp);
     step('placed; waiting for the autosave');
-    const onA = await savedPlaceAfter(page, placedAt, 120_000);
+    const onA = await savedPlaceAfter(page, placedAt, 600_000);
     lines.push(`  build A, before the update: ${show(onA)}   [entry ${await entryOf(page)}]`);
     assert(onA !== null, 'build A never wrote a place — the case never got going');
     assert(
@@ -398,14 +403,14 @@ async function runCase(
     step(`on A at ${show(onA)}; deployed B, reloading`);
     const pressedAt = Date.now();
     await page.reload({ waitUntil: 'load' });
-    const landed = await gateUntil(page, 90_000, (r) => r.entry === b.entry);
+    const landed = await gateUntil(page, 600_000, (r) => r.entry === b.entry);
     lines.push(`  after the reload: ${JSON.stringify(landed)}`);
     step(`after the reload: ${JSON.stringify(landed)}`);
     const entry = landed.entry;
     assert(entry === b.entry, `the update never landed: still on ${entry}, expected ${b.entry}`);
     await keepPlaying(page);
     step('kept playing on B; waiting for the autosave');
-    const onB = await savedPlaceAfter(page, pressedAt + 1, 90_000);
+    const onB = await savedPlaceAfter(page, pressedAt + 1, 600_000);
     step(`on B at ${show(onB)}`);
     const moved = onB ? across(onA, onB) : Number.NaN;
     lines.push(`  build B, after the update:  ${show(onB)}   [entry ${entry}]  moved ${moved.toFixed(2)} m`);
@@ -421,15 +426,16 @@ async function runCase(
     if (errors.length > 0) lines.push(`  page errors: ${errors.slice(0, 3).join(' | ')}`);
   } catch (error) {
     failure = error instanceof Error ? error.message : String(error);
+    step(`FAILED: ${failure.split('\n')[0]}`);
     // What the page looked like when it failed, for whoever reads the failure.
     const shot = path.join(buildRoot, `failed-${c.name}.png`);
-    await within(page.screenshot({ path: shot }), 20_000, 'screenshot').then(
+    await within(page.screenshot({ path: shot }), 60_000, 'screenshot').then(
       () => lines.push(`  screenshot: ${shot}`),
       () => {},
     );
     lines.push(`  url at failure: ${page.url()}`);
   }
-  await within(context.close(), 30_000, 'closing the browser').catch(() => {});
+  await within(context.close(), 60_000, 'closing the browser').catch(() => {});
   return { name: c.name, lines, failure };
 }
 
