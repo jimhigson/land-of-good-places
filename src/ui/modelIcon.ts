@@ -263,6 +263,7 @@ function boundIn(node: Drawable, toCamera: Matrix4, bounds: Box3): void {
   }
   const m = new Matrix4().multiplyMatrices(toCamera, node.matrixWorld);
   for (let i = 0; i < 8; i += 1) {
+    // flat-ok: the corners of a mesh's own local bounding box, carried through its matrixWorld
     _corner.set(i & 1 ? _box.max.x : _box.min.x, i & 2 ? _box.max.y : _box.min.y, i & 4 ? _box.max.z : _box.min.z);
     _corner.applyMatrix4(m);
     if (Number.isFinite(_corner.x) && Number.isFinite(_corner.y) && Number.isFinite(_corner.z)) bounds.expandByPoint(_corner);
@@ -321,7 +322,7 @@ export function renderModelIcon(renderer: WebGLRenderer, model: Object3D, option
   // The model's own frame: its up, and the bearing the camera looks from.
   const e = model.matrixWorld.elements;
   const up = new Vector3(e[4], e[5], e[6]).normalize();
-  if (!Number.isFinite(up.x) || up.lengthSq() === 0) up.set(0, 1, 0);
+  if (!Number.isFinite(up.x) || up.lengthSq() === 0) return null;
   const bearing = new Vector3(Math.sin(view.yaw), 0, Math.cos(view.yaw));
   if ((view.frame ?? 'model') === 'model') bearing.transformDirection(model.matrixWorld);
   bearing.addScaledVector(up, -bearing.dot(up));
@@ -346,11 +347,13 @@ export function renderModelIcon(renderer: WebGLRenderer, model: Object3D, option
   const framed = new Box3();
   for (const node of drawables) boundIn(node, camera.matrixWorldInverse, framed);
   if (framed.isEmpty()) return null;
-  const pad = Math.max(framed.max.x - framed.min.x, framed.max.y - framed.min.y) * 0.02;
+  // flat-ok: the frame in the icon camera's own space (y is up the picture), not a height in the park
+  const [bottom, top] = [framed.min.y, framed.max.y];
+  const pad = Math.max(framed.max.x - framed.min.x, top - bottom) * 0.02;
   camera.left = framed.min.x - pad;
   camera.right = framed.max.x + pad;
-  camera.bottom = framed.min.y - pad;
-  camera.top = framed.max.y + pad;
+  camera.bottom = bottom - pad;
+  camera.top = top + pad;
   camera.near = Math.max(0.001, -framed.max.z - pad);
   camera.far = -framed.min.z + pad;
   camera.updateProjectionMatrix();
