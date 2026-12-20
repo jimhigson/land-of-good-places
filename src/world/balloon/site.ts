@@ -3,7 +3,6 @@ import { BALLOON_BASKET_HALF_WIDTH, BALLOON_ENVELOPE_RADIUS, BALLOON_HEIGHT } fr
 import { PLAYER_RADIUS } from '../../core/constants';
 import type { Physics } from '../../physics/Physics';
 import { edgeRadiusAt, PARK_BOUNDARY } from '../boundary';
-import { clearOfPlots } from '../parkLayout';
 import { distanceToPath } from '../pathGraph';
 import { groundRadiusAt } from '../terrain';
 import { CRUISE_HEIGHT } from './flight';
@@ -25,7 +24,9 @@ import type { ObstacleTops } from './flight';
  * fine: a coarser list of bearings and shares missed every one of them.
  *
  * "Open lawn" means: inside the park with room to walk round the deck; on no
- * one's claimed ground (paths, plots, a ride's walks) and on no plot; nothing
+ * one's claimed ground (paths, plots' own footprints, a ride's walks) — the
+ * claims, not a plot's bounding circle, which on seed 5 shuts all the open
+ * lawn round the park's buildings along with the buildings; nothing
  * solid in the column the balloon rises through; nothing drawn over the deck
  * or in the envelope's way (a garland between two trees has no collider); the
  * Skyride's rails nowhere over it; no other tap target nearby; and level.
@@ -111,7 +112,6 @@ export function findBalloonSite(ask: SiteAsk): SiteSearch {
 /** Why the deck may not stand at (x, z), or null if it may. */
 function refusalAt(ask: SiteAsk, x: number, z: number): string | null {
   if (PARK_BOUNDARY.distanceToEdge(x, z) < DECK_RADIUS + INSIDE_THE_WALL) return 'too near the wall';
-  if (!clearOfPlots(x, z, DECK_RADIUS + 1)) return 'on a plot';
   if (distanceToPath(x, z) < DECK_RADIUS + OFF_THE_PATH) return 'on a path';
   if (ask.claims && !ask.claims.allows(BALLOON_FEATURE, { kind: 'footprint', shape: { shape: 'disc', x, z, radius: DECK_RADIUS + 0.5 } })) {
     return 'on claimed ground';

@@ -112,6 +112,17 @@ function rod(a: Vector3, b: Vector3, radius: number, segments = 6): BufferGeomet
   return geometry;
 }
 
+/**
+ * The parts as one geometry, `groups` keeping each part's own material slot.
+ * Every part is taken unindexed first: the rounded boxes are, the cylinders
+ * and lathes are not, and `mergeGeometries` gives back null for a mix.
+ */
+function merged(parts: readonly BufferGeometry[], groups = false): BufferGeometry {
+  const geometry = mergeGeometries(parts.map((part) => (part.index ? part.toNonIndexed() : part)), groups);
+  if (!geometry) throw new Error('hotAirBalloon: parts that will not merge (their attributes differ)');
+  return geometry;
+}
+
 /** The four sides' parts, built along +X at z = +half and turned round. */
 function eachSide(build: (turn: number) => BufferGeometry[]): BufferGeometry[] {
   const out: BufferGeometry[] = [];
@@ -158,7 +169,7 @@ export function createHotAirBalloon(): HotAirBalloonHandle {
       return turned(band, angle);
     }),
   );
-  const weave = new Mesh(mergeGeometries([mergeGeometries(staves), mergeGeometries(weavers)], true), [wickerLight, wicker]);
+  const weave = new Mesh(merged([merged(staves), merged(weavers)], true), [wickerLight, wicker]);
   weave.name = 'hotAirBalloon:weave';
   basket.add(solid(weave));
 
@@ -180,7 +191,7 @@ export function createHotAirBalloon(): HotAirBalloonHandle {
     rim.translate(0, BALLOON_RIM_TOP - RIM_THICKNESS / 2, half - RIM_THICKNESS / 2);
     frameParts.push(turned(rim, (side * Math.PI) / 2));
   }
-  const frameMesh = new Mesh(mergeGeometries(frameParts), frame);
+  const frameMesh = new Mesh(merged(frameParts), frame);
   frameMesh.name = 'hotAirBalloon:frame';
   addOutline(frameMesh, 0.02);
   basket.add(solid(frameMesh));
@@ -195,7 +206,7 @@ export function createHotAirBalloon(): HotAirBalloonHandle {
   }
   const rope = toonMaterial(PALETTE.signBoard);
   materials.push(rope);
-  const ropes = new Mesh(mergeGeometries(ropeParts), rope);
+  const ropes = new Mesh(merged(ropeParts), rope);
   ropes.name = 'hotAirBalloon:ropes';
   root.add(decal(ropes));
 
@@ -225,8 +236,8 @@ export function createHotAirBalloon(): HotAirBalloonHandle {
   for (let i = 0; i < GORES; i += 1) {
     byColour[i % colours.length]!.push(new LatheGeometry(profile, 4, i * step, step));
   }
-  const envelopeGeometry = mergeGeometries(
-    byColour.map((list) => mergeGeometries(list)),
+  const envelopeGeometry = merged(
+    byColour.map((list) => merged(list)),
     true,
   );
   const envelope = new Mesh(envelopeGeometry, goreMaterials);
