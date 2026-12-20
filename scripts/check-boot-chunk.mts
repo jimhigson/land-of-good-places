@@ -168,6 +168,10 @@ const LAZY_MODULES = [
   'src/art/assets/spookyHouseGlb.ts',
   'src/art/models/welcomeSign.ts',
   'src/art/assets/welcomeSignGlb.ts',
+  // The wheelchair's bytes: fetched with the game (the crowd has chairs in it
+  // from the first frame) and by the creator's preview when she picks one
+  // (`art/models/wheelchair.ts`'s `WHEELCHAIR_GLB`).
+  'src/art/assets/wheelchairGlb.ts',
   // Mini-games behind a stall's curtain (`MiniGameHost`).
   'src/minigames/dodgems/Dodgems.ts',
   'src/minigames/waterFight/WaterFight.ts',

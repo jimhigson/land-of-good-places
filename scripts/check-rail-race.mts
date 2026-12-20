@@ -130,6 +130,8 @@ import {
 } from '../src/world/railRace/duckPose.ts';
 import { duckBarAssetGeometry } from '../src/art/models/duckBarAsset.ts';
 import { createKid, kidEyeCentre } from '../src/art/models/kid.ts';
+import * as wheelchairGlb from '../src/art/assets/wheelchairGlb.ts';
+import { WHEELCHAIR_GLB } from '../src/art/models/wheelchair.ts';
 import { createCart } from '../src/world/railRace/cart.ts';
 import { PALETTE } from '../src/core/palette.ts';
 import { Box3, DoubleSide, Group, Matrix4, Mesh, Object3D, Raycaster } from 'three';
@@ -139,6 +141,10 @@ import { Physics } from '../src/physics/Physics.ts';
 import { IsoCamera } from '../src/core/IsoCamera.ts';
 import type { FrameContext } from '../src/core/types.ts';
 import type { InputSystem } from '../src/core/input/index.ts';
+
+// The wheelchair's bytes are a lazy chunk in the browser (`art/models/wheelchair.ts`);
+// the flat-bed clause below builds her in one, so they are handed over here.
+WHEELCHAIR_GLB.provide(wheelchairGlb);
 
 /**
  * A bounding box over only the parts that are actually **drawn**.

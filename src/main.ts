@@ -1,6 +1,7 @@
 // First, before anything evaluates a Math function: see core/deterministicMath.ts.
 import { loadPhysics } from './physics/rapier';
 import { CRUISER_CAR_MODEL } from './world/coaster/cruiserCarModel';
+import { WHEELCHAIR_GLB } from './art/models/wheelchair';
 import { CRUISER_STATION_MODEL } from './world/coaster/cruiserStationModel';
 import './core/installDeterministicMath';
 import './style.css';
@@ -969,7 +970,8 @@ async function loadGame(): Promise<typeof import('./Game').Game> {
   // keep its model out of the boot set, but in the park from the first frame
   // (`world/coaster/cruiserCarModel.ts`, `cruiserStationModel.ts`,
   // `minigames/ferrisWheel/kioskModel.ts`, `world/spookyHouse/model.ts`,
-  // `world/entrance/welcomeSignModel.ts`).
+  // `world/entrance/welcomeSignModel.ts`). And the wheelchair, which a park's
+  // crowd has in it from the first frame (`art/models/wheelchair.ts`).
   const [module] = await Promise.all([
     import('./Game'),
     loadPhysics(),
@@ -978,6 +980,7 @@ async function loadGame(): Promise<typeof import('./Game').Game> {
     FERRIS_KIOSK_MODEL.load(),
     SPOOKY_HOUSE_MODEL.load(),
     WELCOME_SIGN_MODEL.load(),
+    WHEELCHAIR_GLB.load(),
   ]);
   return module.Game;
 }
