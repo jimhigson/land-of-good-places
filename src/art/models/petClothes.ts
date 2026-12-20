@@ -430,13 +430,15 @@ export function wearOutfit(fit: PetFit, outfit: PetOutfit): WornOutfit {
  * critter's own (the body most of her pets have), at a kitten's size, so the
  * rail shows exactly what a pet comes away wearing. An authored critter mesh,
  * once registered ({@link PET_CLOTHES}), is what hangs here too. Its origin is
- * the attach point: a hat's band, a coat's collar, a shoe's sole.
+ * the attach point: a hat's band, a coat's collar, a shoe's foot — not its sole,
+ * which an authored shoe carries a little under it. `side` is which foot a shoe
+ * is for (−1 the left, mirrored), so a pair on the rail is a pair.
  */
-export function displayGarment(id: string): Object3D | null {
+export function displayGarment(id: string, side: -1 | 1 = 1): Object3D | null {
   const garment = petGarment(id);
   if (!garment) return null;
   const real = authored.get(`${garment.id}|critter`);
-  const built = real ? real(displayFit(), 1) : buildStandIn(garment, DISPLAY_FIT, 1);
+  const built = real ? real(displayFit(), side) : buildStandIn(garment, DISPLAY_FIT, side);
   built.name = `petGarment:${garment.id}`;
   return built;
 }

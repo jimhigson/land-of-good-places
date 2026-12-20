@@ -109,3 +109,17 @@ pink insides exactly.
 - Open: `check:exits` balloon companion "1.89 m over her feet" red on #999's
   CI (not on #1000's, whose base lacked #995): run on main to see if mine.
 
+## 20-21 Dec night
+- #1003 (chase lens world cap, on screen only) merged. #1002 merged.
+- #1001 retargeted to main; main merged in as a096af7e0 (clothes patch replayed
+  on main; proved both diffs). Preview checked headlessly.
+- Wardrobe fix in #1001: `petWardrobe()` set garments at fixed points; the
+  authored ones stuck out (sun dress 119 mm through the right side, raincoat
+  57 mm through the left, trainers 3 mm into the floor). Now each is measured
+  (vertices, not ink hulls) and moved inside; pairs of shoes are a left and a
+  right (`displayGarment(id, side)`). Test:
+  `test/hotel/pet-wardrobe-holds-its-clothes.test.ts` (proved red first).
+- Next: the two snakes (Noodle Plush, Minty Snake) modelled on branch
+  `art/pet-snakes` from main, worktree `pet-snakes`, plus their clothes if
+  their bodies suit any.
+
