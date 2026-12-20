@@ -66,6 +66,19 @@ track 0.6 and both roof points (2-8 m off); the rest still THERE by walking.
   (4.5 s dash timing on seeds 0/5/9, camera clause 0 dashes, hitch not
   arriving).
 
+## State (20 Dec)
+
+- Rebased onto main ce219d26a; **draft PR #979** (head 23e01a827).
+- Re-run after sink + lazy hops: tap-dash still red with the same failures
+  (base green) — investigating with scripts/scratch-dash-pairs.mts (scratch).
+- nav-frame "onto the castle wall": the point behind the back wall is now
+  reached (up the slide, hop off the castle); walking it crosses the slide-top
+  band (a door into the roof garden, `Building.climbedToTheSlideTop`).
+- Possible traps: scripts/scratch-trap.mts (scratch) floods from the plaza
+  with/without hops and checks every hop-only pocket can get back. Control:
+  CONTROL=1 (walk-only leave test, all pockets must read trapped).
+- canReach's flood reuse assumes symmetric reachability; a drop is one-way.
+
 ## Open
 
 - Boot headless and tap; PR.
