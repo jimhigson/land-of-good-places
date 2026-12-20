@@ -449,6 +449,27 @@ function measureInPage(opts: Any): Any {
   });
 
   hz.overlay = overlay;
+  // The boundary wall's reach on each bearing (0 = +Z, 90 = +X), to place spots by.
+  const boundary: Any = {};
+  if (opts.boundary) {
+    scene.traverse((o: Any) => {
+      if (!o.isMesh || !/boundary-wall/.test(nameOf(o))) return;
+      const local = localOf(o.geometry);
+      const n = o.isInstancedMesh ? o.count : 1;
+      for (let i = 0; i < n; i += 1) {
+        if (o.isInstancedMesh) { inst.fromArray(o.instanceMatrix.array, i * 16); m.multiplyMatrices(o.matrixWorld, inst); } else m.copy(o.matrixWorld);
+        const e = m.elements;
+        for (let k = 0; k < local.length; k += 3) {
+          const x = local[k]!, y = local[k + 1]!, z = local[k + 2]!;
+          const wx = e[0] * x + e[4] * y + e[8] * z + e[12];
+          const wz = e[2] * x + e[6] * y + e[10] * z + e[14];
+          const b = Math.round(((Math.atan2(wx, wz) * 180) / Math.PI + 360) % 360 / 15) * 15 % 360;
+          const d = Math.hypot(wx, wz);
+          boundary[b] = Math.min(boundary[b] ?? Infinity, d);
+        }
+      }
+    });
+  }
   const alt = (S: Any) => Math.hypot(E.x, E.y - S.cy, E.z) - S.R;
   perObject.sort((a: Any, b: Any) => b.total - a.total);
   // Probes: nearest item; farthest-down item hidden (low top altitude, far away).
@@ -466,6 +487,7 @@ function measureInPage(opts: Any): Any {
     },
     drawnTris,
     drawCalls,
+    boundary,
     drawnObjects: drawn.length,
     drawnByCat,
     crowdParts: crowdParts.length,
@@ -602,18 +624,19 @@ await context.addInitScript(`(${pageHooks.toString()})()`);
 const RULES: [string, string][] = JSON.parse(
   args.get('rules') ??
     JSON.stringify([
-      ['crowd', 'crowd'],
-      ['ball pit', 'ball-?pit|balls'],
+      ['crowd', '^npcs/crowd'],
+      ['ball pit', 'ball-?pit'],
       ['flowers', 'flower'],
-      ['trees', 'tree|canopy|trunk|foliage'],
       ['bushes', 'bush|hedge'],
-      ['wall', 'wall|boundary|perimeter'],
-      ['track', 'rail|track|sleeper|train|trestle'],
-      ['ground', 'ground|terrain|grass|planet'],
-      ['buildings', 'castle|hotel|library|reptile|building|shop|stall|house|roof|arcade|station'],
+      ['lamps & lights', 'lamp|fairy|light|bulb'],
+      ['trees', 'tree|canopy|trunk|foliage'],
+      ['wall', 'boundary|stone-wall|wall-|perimeter'],
+      ['track', 'railRace|park-train|skyCruiser|rail|track|sleeper|trestle'],
+      ['ground & paths', 'terrain|path|kerb|road|ground|grass|paving|planet'],
+      ['buildings', 'castle|hotel|library|reptile|building|shop|stall|house|roof|arcade|station|cart|slide|fountain|entrance|ferris'],
     ]),
 );
-const CROWD = args.get('crowd') ?? 'crowd';
+const CROWD = args.get('crowd') ?? '^npcs/crowd';
 const spheres = [{ label: `R=${RADIUS}`, R: RADIUS, cy: -RADIUS }];
 if (args.get('control-huge')) spheres.push({ label: 'R=1e7 (control)', R: 1e7, cy: -1e7 });
 
@@ -635,7 +658,7 @@ for (const spot of SPOTS) {
   }
   await page.evaluate(() => ((window as Any).__hz.freezeReq = true));
   await page.waitForFunction(() => (window as Any).__hz.frozen, null, { timeout: 60000, polling: 50 });
-  const r = await page.evaluate(measureInPage, { spheres, rules: RULES, crowd: CROWD, dumpTop: MODE === 'explore' ? 60 : 0 });
+  const r = await page.evaluate(measureInPage, { spheres, rules: RULES, crowd: CROWD, dumpTop: MODE === 'explore' ? 60 : 0, boundary: MODE === 'explore' });
   if (spot.walkMs) await page.keyboard.up('ArrowUp');
   r.spot = spot;
   r.url = url;
@@ -679,5 +702,22 @@ for (const r of results) {
       `  ${s.label}: per-item ${s.itemA} (${pct(s.itemA, r.drawnTris)}) [${s.itemsHidden}/${s.items} items]; per-tri ${s.triB} (${pct(s.triB, r.drawnTris)}); naive per-item ${s.itemAnaive} (${pct(s.itemAnaive, r.drawnTris)}), naive per-tri ${s.triBnaive} (${pct(s.triBnaive, r.drawnTris)})`,
     );
   }
+  const s0 = r.spheres[0];
+  const cats = Object.keys(r.drawnByCat).sort((a, b) => r.drawnByCat[b] - r.drawnByCat[a]);
+  console.log('  by category (drawn / hidden per-item / hidden per-tri): ' + cats.map((k) => `${k} ${r.drawnByCat[k]}/${s0.byCatA[k] ?? 0}/${s0.byCatB[k] ?? 0}`).join('; '));
+  console.log(`  crowd: ${r.crowdParts} part instances grouped into ${r.crowdChildren} children`);
+  const probe = (it: Any) => {
+    if (!it) return 'none';
+    const R = s0.R, cy = s0.cy;
+    const E = r.camera.position;
+    const P = it.centre;
+    const ang = Math.acos(((E[0] * P[0]) + (E[1] - cy) * (P[1] - cy) + E[2] * P[2]) / (Math.hypot(E[0], E[1] - cy, E[2]) * Math.hypot(P[0], P[1] - cy, P[2])));
+    const h = r.camera.altitude[0];
+    const limit = Math.acos(R / (R + h)) + Math.acos(R / (R + Math.max(0, it.topAltitude)));
+    return `${it.path}#${it.instance} top ${it.topAltitude.toFixed(2)} m, ${it.nearest.toFixed(1)} m away, arc ${(ang * R).toFixed(1)} m vs analytic horizon-plus-top ${(limit * R).toFixed(1)} m -> analytic ${ang > limit ? 'HIDDEN' : 'visible'}, instrument ${it.hidden & 1 ? 'HIDDEN' : 'visible'}`;
+  };
+  console.log(`  probe near: ${probe(r.probes.nearest)}`);
+  for (const it of r.probes.hiddenLowest) console.log(`  probe hidden-low: ${probe(it)}`);
+  if (r.boundary && Object.keys(r.boundary).length) console.log('  boundary inner reach by bearing: ' + Object.entries(r.boundary).map(([b, d]: Any) => `${b}:${d.toFixed(0)}`).join(' '));
   if (r.top) for (const t of r.top) console.log(`    ${String(t.total).padStart(8)}  ${t.cat.padEnd(9)} ${t.type} x${t.instances}  ${t.path}`);
 }
