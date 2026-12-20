@@ -55,9 +55,13 @@ take the lift; anyone may.
 - [x] tsc 0, check:hotel 0; check:flat-primitives fixed (#974's chair lines + lift-local heights, flat-ok)
 - [x] lift model coplanar pairs: 4 -> 0 (scratch sweep over both rises, car + doors posed)
 - [x] Rail Race station segmentAlongGround before standing (bridge 10.15 m > 9.38 m warp max)
-- [ ] check:exits lifts: Rail Race top stand spot "inside rail race station" (probing)
-- [ ] seed 0 validate (checked-in park, 19 Dec): rejected — placement clauses (expected,
-      re-solve), Skyride exit lift blocks path-end->stairs walk (re-solve),
-      Rail Race "lift stands inside the station" (probing), coplanar x17 (model fixed; re-sweep)
-- [ ] prove one seed by re-solve (LGP_SEEDS=0 build:parks), do not commit parks/
-- [ ] headless screenshots (car bottom + top); PR
+- [x] Rail Race lift yaw: turned by a ground-level point (the sill 8.5 m up a leaning frame
+      slid ~2 m outwards and turned the lift into its tower). check:exits lifts 0 after.
+- [x] #974 flat-bed cart coplanar (red on main, blocked every park validation/solve): tub
+      parts stay under root, tub/flat-bed shownAlone, perch halfDepth 0.1. Swept alone: only
+      the plain cart's 3 baselined seams (6 new before).
+- [x] seed 0 attempt on the checked-in park after these: only placement clauses remain
+      (Rail Race path end -1.99 m; Skyride 2.25 m off its plot, exit lift on the path-end walk).
+- [ ] prove seed 0 by re-solve (LGP_SEEDS=0 build:parks, bundle2.sh) — do NOT commit parks/
+- [ ] screenshots seed 5 (bundle2.sh): skyride5-*, railrace5-* in scratchpad/ride-lifts
+- [ ] delete scripts/_probe-*.mts (untracked scratch), PR
