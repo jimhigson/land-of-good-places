@@ -262,6 +262,9 @@ const _out = /* @__PURE__ */ new Vector3();
 const _along = /* @__PURE__ */ new Vector3();
 const _chart = /* @__PURE__ */ new Vector3();
 const _station = /* @__PURE__ */ new Vector3();
+/** {@link RailRaceRoute.stationOf}'s refinements at most, and the step, metres of arc, it stops under. */
+const STATION_REFINEMENTS = 60;
+const STATION_SETTLED = 1e-9;
 /** Terrain height at the station `frameAt` last built, its fourth output. */
 let _ground = 0;
 
@@ -417,8 +420,8 @@ export class RailRaceRoute {
    * 2.3 deg off its plan. Unleaning at *any* station gives a chart point within
    * a lane offset of the line, though, and at that range the projection is
    * unambiguous — no lane sits further from the centre line than a fraction of
-   * the tightest bend. So: one guess, then three refinements in the chart,
-   * which is a fixed point rather than a limit and settles on the first.
+   * the tightest bend. So: one guess, then refinements in the chart until the
+   * station stops moving ({@link stationOf}).
    */
   chartOf(drawn: { x: number; y: number; z: number }, target: Vector3): Vector3 {
     return this.unlean(this.stationOf(drawn, target), drawn, target);
@@ -441,10 +444,21 @@ export class RailRaceRoute {
    * slack `railRaceSupportsAreClaimedAsDrawn` compares claims to.
    */
   stationOf(drawn: { x: number; y: number; z: number }, scratch = _station): number {
+    // **Refined until it stops moving, not a fixed number of times.** The
+    // refinement contracts — by about 0.13 a step, alternating — but it starts
+    // from the drawn point's own projection, which is as far off as the lean
+    // has carried the point along the ring: three steps left 5 mm of arc on
+    // the bigger park's walk-past ring, 126 m out, and the trestle decoded at
+    // that station read 1.4 mm off its claim (seed 2 restart 0, 20 Dec), past
+    // `railRaceSupportsAreClaimedAsDrawn`'s float32 slack. Measured there: the
+    // step is 9e-5 m by the sixth refinement and 0 by the fortieth.
     let at = RING_PATH.distanceNear(drawn.x, drawn.z);
-    for (let step = 0; step < 3; step += 1) {
+    for (let step = 0; step < STATION_REFINEMENTS; step += 1) {
       this.unlean(at, drawn, scratch);
-      at = RING_PATH.distanceNear(scratch.x, scratch.z);
+      const next = RING_PATH.distanceNear(scratch.x, scratch.z);
+      const moved = Math.abs(next - at);
+      at = next;
+      if (moved < STATION_SETTLED) break;
     }
     return at;
   }
