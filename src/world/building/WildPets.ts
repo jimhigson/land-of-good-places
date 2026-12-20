@@ -96,7 +96,7 @@ import type { Burrow } from './roofMeadow';
  *    enough on its own; the nearest one is offered (`Selection.pickNearby`'s
  *    own hysteresis between two).
  * 2. **Pressing it always catches.** The creature stops and turns to look at
- *    her, and she runs to it flat out ({@link CatchRun}, `Game`'s, on her
+ *    her, and she runs to it at her full walk ({@link CatchRun}, `Game`'s, on her
  *    ordinary walk with her hands off the controls); she has it the moment she
  *    is within {@link GRAB_RADIUS}, or when the run ends however it ends, or
  *    after {@link CHASE_SECONDS} at the most. No outcome of a press near one is
@@ -119,8 +119,8 @@ import type { Burrow } from './roofMeadow';
  */
 export interface CatchRun {
   /**
-   * Run her to (x, z), world metres, on the floor she is standing on, at a
-   * sprint and with her hands off the controls until it ends. `done` is told
+   * Run her to (x, z), world metres, on the floor she is standing on, at her
+   * full tap-walk speed and with her hands off the controls until it ends. `done` is told
    * once, however it ends. False if no run could start (she is riding, or the
    * game is already walking her somewhere), and then `done` is never told.
    */
@@ -153,7 +153,7 @@ const GRAB_RADIUS = 1.3;
 
 /**
  * The longest a run may take before she has it anyway. A run of
- * {@link CATCH_KEEP_RADIUS} at a sprint is under a second; this is the
+ * {@link CATCH_KEEP_RADIUS} at her 7.4 m/s walk is about a second; this is the
  * backstop for a run that something knee-high has slowed, so a press near
  * one never ends in nothing.
  */

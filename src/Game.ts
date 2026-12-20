@@ -646,10 +646,14 @@ export class Game {
     // A tap in an interior's way out walks her on through it (QA on #743).
     this.tapNavigator.throughDoorway = (x, y, z) => doorwayTapTarget(this.world.doorwayExits, x, y, z);
     // "Catch it!" runs her to the wild pet (Jim, 20 Dec 2026: *"your player
-    // moves quickly towards it and catches it"*): her ordinary walk, at a
-    // sprint, hands off until she is there, no marker — the pet is the mark.
+    // moves quickly towards it and catches it"*): her ordinary tap-walk at
+    // full speed (7.4 m/s, a catch range in about a second), hands off until
+    // she is there, no marker — the pet is the mark. Not a sprint: the first
+    // sprint of a save earns the "Dust cloud" secret, whose reveal and
+    // Cute-o-dex would stop the catch half-way and hand her a secret she did
+    // not find herself.
     const catchRun: CatchRun = {
-      start: (x, z, done) => this.tapNavigator.walkFor([{ x, y: this.player.position.y, z }], () => done(), true, true),
+      start: (x, z, done) => this.tapNavigator.walkFor([{ x, y: this.player.position.y, z }], () => done(), true),
       stop: () => this.tapNavigator.cancel(),
     };
     for (const wild of this.world.wildPets) wild.catchRun = catchRun;
