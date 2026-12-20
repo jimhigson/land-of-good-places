@@ -115,13 +115,50 @@ function glassOf(panes: readonly Mesh[]): Mesh {
   return mesh;
 }
 
-/** A box from `x0..x1`, `y0..y1`, `z0..z1`. */
-function box(material: MeshToonMaterial, x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, outline = 0.012): Mesh {
-  const geometry: BufferGeometry = new BoxGeometry(x1 - x0, y1 - y0, z1 - z0);
+/** A box from `x0..x1`, `y0..y1`, `z0..z1`; `underside: false` leaves its bottom face out (see {@link withoutUnderside}). */
+function box(
+  material: MeshToonMaterial,
+  x0: number,
+  x1: number,
+  y0: number,
+  y1: number,
+  z0: number,
+  z1: number,
+  outline = 0.012,
+  underside = true,
+): Mesh {
+  const shape = new BoxGeometry(x1 - x0, y1 - y0, z1 - z0);
+  const geometry: BufferGeometry = underside ? shape : withoutUnderside(shape);
   const mesh = solid(new Mesh(geometry, material));
   mesh.position.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
   if (outline > 0) addOutline(mesh, outline);
   return mesh;
+}
+
+/**
+ * **A box with no bottom face, for a part that stands on something.** The
+ * doors' jambs stand on the floor of their stop — the path's own paving at the
+ * bottom stop, the cream band under the sill at the top — so their undersides
+ * (and their ink's, 12 mm under) are never seen, and at the bottom stop the
+ * path's kerb ran in that plane: `check:coplanar`'s `path-kerb |
+ * ride-lift-shaft` (20 December 2026, seed 5 restart 0 on the 198 m planet: the
+ * exit lift's jamb's ink 0.5 mm off the kerb's top). `ART_DIRECTION.md` §7:
+ * delete the hidden face, never offset a surface. The solid is the box round
+ * the drawn frame (`RideLiftModel.solids`), which the vertices still bound.
+ * `BoxGeometry`'s fourth group (material 3) is its `-y` face.
+ */
+function withoutUnderside(geometry: BoxGeometry): BufferGeometry {
+  const index = geometry.getIndex();
+  const bottom = geometry.groups.find((group) => group.materialIndex === 3);
+  if (!index || !bottom) throw new Error('rideLift: expected an indexed box with a -y group');
+  const kept: number[] = [];
+  for (let i = 0; i < index.count; i += 1) {
+    if (i >= bottom.start && i < bottom.start + bottom.count) continue;
+    kept.push(index.getX(i));
+  }
+  geometry.setIndex(kept);
+  geometry.clearGroups();
+  return geometry;
 }
 
 /** A pane of glass: no outline, which on a see-through pane reads as a heavy wire frame. */
@@ -204,7 +241,7 @@ export function createRideLift(rise: number): RideLiftModel {
     for (const sx of [-1, 1]) {
       const a = sx * door;
       const b = sx * jambX1;
-      add(box(frameMaterial, Math.min(a, b), Math.max(a, b), sill, sill + RIDE_LIFT_DOOR_HEIGHT, z0, z1));
+      add(box(frameMaterial, Math.min(a, b), Math.max(a, b), sill, sill + RIDE_LIFT_DOOR_HEIGHT, z0, z1, undefined, false));
     }
     add(box(frameMaterial, -jambX1, jambX1, sill + RIDE_LIFT_DOOR_HEIGHT, sill + RIDE_LIFT_DOOR_HEIGHT + 0.3, z0, z1));
     const g0 = sz * faceZ - GLASS / 2 + sz * 0.005;
