@@ -175,11 +175,11 @@ const FAR_METRES = 20;
 /** World seconds between samples of her walk. */
 const WALK_SAMPLE_SECONDS = 0.5;
 /**
- * The most a half second of walking may cover: a dash's top speed
- * (`tapDash.ts` — `PLAYER_MAX_SPEED` × sprint × the cadence's 1.35, boosted
- * so any route takes at most `DASH_MAX_SECONDS`) is a route of the whole park
- * in four seconds; 200 m across in 4 s is 25 m in half of one. Anything over
- * that is a jump, not a walk.
+ * The most a half second of walking may cover: a fast-forwarded journey
+ * (`tapDash.ts`) cruises in at most `DASH_CRUISE_SECONDS`, 8 s since 20 Dec
+ * 2026, so 200 m across is 12.5 m in half of one; this allows twice that, the
+ * top speed of the 4 s budget it was set for. Anything over that is a jump,
+ * not a walk.
  */
 const MAX_HALF_SECOND = 25;
 /** A comma list of space ids to run alone, for working on one case. Never green: the rest go unmeasured. */
