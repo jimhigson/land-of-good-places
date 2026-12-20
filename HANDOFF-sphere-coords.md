@@ -15,3 +15,7 @@ Stage 0 (this branch, feat/sphere-coords-0, from origin/main): the type and its 
   bounds both ways over 129k pairs, run distance vs a dense march, each with a control.
 Known duplicate to retire in stage 2e: boot/claimSurface.ts keeps its own unit-vector run kernel
 (arcPointToRunUnit) beside geo/geodesic.ts's arcToSegment.
+
+Status 20 Dec 23:2x: PR #1008, head 1a7e60f02. Local: tsc, typecheck:test, vitest test/geo (76/76), check:flat-primitives
+all exit 0. Coordinator merges (invisible). Lock rule for all agents: each locked job <= 30 min; no check:exits locally.
+Next: stage 1 (park file format 6) — needs the decision whether feat/park-bigger lands on main first.
