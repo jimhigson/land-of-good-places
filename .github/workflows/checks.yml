@@ -197,6 +197,16 @@ jobs:
         # `check:exits` alone (run 50477080628), ~78% with `check:solids`
         # after it; 4 was 14m10s on the same run. The chain's order is unchanged.
         #
+        # 3 is `check:exits` alone since 20 Dec 2026 (#980). The crowd on the
+        # castle roof and the slide (#976) put `check:exits` at 21m10s (#967's
+        # run 50572414996, 3 at 23m40s), and the ride lifts add ~85 s of rides
+        # to it: #980's run 50590591182 and #979's 50571204782 both ran 3's
+        # watchdog out inside `check:exits`. Its fourteen steps before it (3m35s there:
+        # `check:castle-towers` 1m34s, `check:jitter` 42s) went to the end of
+        # 14, which was 6m03s on the same run. `check:exits` alone is still
+        # over the ~60% rule above; splitting it into parts is the fix that
+        # rule asks for, and is not done here.
+        #
         # 21 (13 Dec 2026) is what came off 9 and 12, both browser shards that
         # had come within minutes of their watchdog on a slow runner:
         # `check:served-tap-open-ground-1` from 12 (above) and

@@ -29,6 +29,8 @@ import { Coaster } from './coaster/Coaster';
 import { FerrisWheelRide } from './ferrisWheel/FerrisWheelRide';
 import { COASTER_PLANS } from './coaster/plan';
 import { RailRace } from './railRace/RailRace';
+import { RideLifts } from './lift/RideLifts';
+import { railRaceLiftSite } from './railRace/station';
 import { Hotel } from './hotel/Hotel';
 import { ReptileHouse } from './reptileHouse/ReptileHouse';
 import { Library } from './library/Library';
@@ -182,6 +184,12 @@ export class World implements GameSystem {
   readonly train: ParkTrain;
   readonly coaster: Coaster;
   readonly railRace: RailRace;
+  /**
+   * **Every ride's lift**, beside the stairs up to it (Jim, 19 Dec 2026):
+   * built by each ride with its station, kept here for the frame, the tap
+   * targets and `Game`'s panels.
+   */
+  readonly rideLifts: RideLifts;
   readonly dodgems: DodgemsPlot;
   /** The Space Ferris Wheel, ridden in the park itself. See its own header. */
   readonly ferrisWheel: FerrisWheelRide;
@@ -372,10 +380,12 @@ export class World implements GameSystem {
     // hanging in mid-air over a stump nobody can see. Building the coaster
     // first means every garland below is generated from the trees the park
     // actually keeps.
+    this.rideLifts = new RideLifts(() => interiorControls.cancelWalk());
     this.coaster = new Coaster(this.physics, this.train, {
       plan: COASTER_PLANS.cruiser,
       camera: 'firstPerson',
       clearTreesNear: () => 0,
+      lifts: this.rideLifts,
     });
     // Her "Waiting for the next car…" on the deck, until there is one to choose (Jim, 17-18 Dec 2026).
     if (this.coaster.stationPose) {
@@ -548,6 +558,8 @@ export class World implements GameSystem {
     this.fairyLights = new FairyLights(this.physics, phase.fairyPoles);
     this.lampPosts = new LampPosts(this.physics, phase.lamps);
     this.railRace = phase.railRace;
+    // The Rail Race's lift, beside its tower's top landing (Jim, 19 Dec 2026).
+    this.physics.ownedBy('rail race', () => this.rideLifts.build(this.physics, railRaceLiftSite()));
     // Living, pickable flowers — no collision, and they re-seat themselves
     // against the finished park below, so they come after everything solid.
     this.flowers = new Flowers(this.physics);
@@ -659,6 +671,7 @@ export class World implements GameSystem {
       this.train.group,
       this.coaster.group,
       this.railRace.group,
+      this.rideLifts.group,
       this.entrance.group,
     ];
     // **Each of these is a space of its own, and is in the graph only while it
@@ -964,11 +977,14 @@ export class World implements GameSystem {
     if (parkDrawn) {
       this.coaster.update(context);
       this.railRace.update(context);
+      this.rideLifts.update(context.dt);
       this.ferrisWheel.update(context);
     }
     if (crowdLive) this.train.carryPassengers(this.npcs.riders);
     // The Sky Cruiser's riders likewise, after its cars have moved and she has had first go at one.
     if (parkDrawn) this.coaster.carryRiders(this.npcs.riders, context.dt);
+    // The castle roof's, and the ginormous slide's (`slide/roofRiders.ts`).
+    if (parkDrawn) this.building.carryRoofRiders(this.npcs.riders, context.dt);
 
     // The arrival runs **before** the children, for exactly the reason the
     // train does: it writes the position of eleven of them, and their own
@@ -1204,6 +1220,8 @@ export class World implements GameSystem {
       ...this.train.interactZones(),
       // The Sky Cruiser's "Ride Skyride", on its entry platform: the car there for her.
       ...this.coaster.interactZones(),
+      // Each ride's lift, at both its doors: a tap walks her there and calls it.
+      ...this.rideLifts.interactZones(),
       ...this.flowers.interactZones(),
       ...this.entrance.interactZones(),
     ];
@@ -1252,6 +1270,7 @@ export class World implements GameSystem {
     this.train.attachPlayer(player);
     this.train.platformWait?.attachPlayer(player);
     this.coaster.attachPlayer(player);
+    this.rideLifts.attachPlayer(player);
     this.coaster.platformWait?.attachPlayer(player);
     this.railRace.attachPlayer(player);
     this.ferrisWheel.attachPlayer(player);
@@ -1318,6 +1337,7 @@ export class World implements GameSystem {
     this.keychainShop.dispose();
     this.train.dispose();
     this.coaster.dispose();
+    this.building.dispose();
     this.railRace.dispose();
     this.ferrisWheel.dispose();
     this.flowers.dispose();

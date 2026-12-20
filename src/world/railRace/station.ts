@@ -14,6 +14,7 @@ import { stairRampCollider, worldVerticesOf } from '../../physics/stairRamp';
 import { PARK_BOUNDARY, edgeInwardAt } from '../boundary';
 import { LEASH_HEIGHT, PARK_EDGE_SOLID, openParkEdge } from '../parkEdgeLeash';
 import { placedEntry } from '../parkLayout';
+import { segmentAlongGround } from '../geo/segmentAlongGround';
 import { standOnSphere, terrainHeight, tiltToSphere } from '../terrain';
 import { CART_WIDTH_AT_PARK_SCALE } from './dimensions';
 import { RailRaceRoute } from './route';
@@ -21,13 +22,23 @@ import {
   STATION_BRIDGE_WIDTH,
   STATION_CART_GAP,
   STATION_EDGE_REACH,
+  STATION_FLIGHT_COUNT,
+  STATION_LANDING_DEPTH,
+  STATION_LANE_WIDTH,
+  STATION_LIFT_ACROSS,
+  STATION_LIFT_ALONG,
   STATION_PLATFORM_WIDTH,
+  STATION_RISER,
+  STATION_RISERS_PER_FLIGHT,
+  STATION_TREAD,
   STATION_SLAB,
   STATION_TRACK_REACH_MAX,
   STATION_TRACK_REACH_MIN,
   STATION_TRACK_RISE_MAX,
 } from './stationDimensions';
 import { RAIL_RACE_STATION_PLOT_ID } from './stationPlot';
+import type { RideLiftSite } from '../lift/RideLift';
+import { RIDE_LIFT_HALF_DEPTH } from '../lift/rideLiftDimensions';
 
 /**
  * **Where the Rail Race station stands, and which way round** — the one owner,
@@ -264,6 +275,42 @@ export function railRaceStationArrival(placement: StationPlacement = railRaceSta
   return { x: at.x, z: at.z };
 }
 
+/** The top landing's height, and where along the tower it begins: the back landing's front edge. */
+const TOP_LANDING_Y = STATION_FLIGHT_COUNT * STATION_RISERS_PER_FLIGHT * STATION_RISER;
+const TOP_LANDING_FRONT_Z = -((2 * STATION_LANDING_DEPTH + (STATION_RISERS_PER_FLIGHT - 1) * STATION_TREAD) / 2) + STATION_LANDING_DEPTH;
+
+/**
+ * **Where the Rail Race's lift stands** ({@link STATION_LIFT_ACROSS}): beside
+ * the top landing, its middle and its turn given as the station draws them
+ * (the lift stands its own foot on the lawn down the planet's up through
+ * that, `rideLiftFoot`), its top door turned to the tower and rising to the
+ * landing as drawn. Up is the top landing, the bridge and the platform over
+ * the wall.
+ */
+export function railRaceLiftSite(placement: StationPlacement = railRaceStationPlacement()): RideLiftSite {
+  const at = (x: number, y: number, z: number): Vector3 => placed(placement, { x, y, z }, new Vector3());
+  const middle = at(STATION_LIFT_ACROSS, 0, STATION_LIFT_ALONG);
+  // Turned by a point at the middle's own height, never by the sill: the sill
+  // is 8.5 m up a frame leant onto the planet, so its (x, z) has slid outwards
+  // by 8.5 m x sin(lean) — 2 m on the default park, which turned the lift off
+  // its tower: its top stand spot fell inside the landing (check:exits).
+  const towards = at(STATION_LIFT_ACROSS - RIDE_LIFT_HALF_DEPTH, 0, STATION_LIFT_ALONG);
+  const sill = at(STATION_LIFT_ACROSS - RIDE_LIFT_HALF_DEPTH, TOP_LANDING_Y, STATION_LIFT_ALONG);
+  const local = new Vector3();
+  return {
+    what: "the Rail Race's lift",
+    middle: { x: middle.x, y: middle.y, z: middle.z },
+    towards: { x: towards.x, y: towards.y, z: towards.z },
+    topSill: { x: sill.x, y: sill.y, z: sill.z },
+    bottomName: 'Ground',
+    topName: 'Rail Race',
+    isUp: (x, y, z) => {
+      unplaced(placement, { x, y, z }, local);
+      return local.y > TOP_LANDING_Y - 1.2 && local.z < TOP_LANDING_FRONT_Z + 0.1 && Math.abs(local.x) < STATION_LANE_WIDTH + 0.3;
+    },
+  };
+}
+
 /**
  * **Where she stands on the platform over the wall**, on its deck in the
  * middle, and the way back to the stairs she faces there (`Player.facing`'s
@@ -431,6 +478,11 @@ export function buildRailRaceStation(physics: Physics, pier: StationFit): Group 
   const group = createRailRaceStation(placement.mirror, pier);
   group.position.set(placement.x, terrainHeight(placement.x, placement.z), placement.z);
   group.rotation.y = placement.yaw;
+  // Big enough for Jim's 13 cm rule (`geo/warp.ts`), and its bridge now runs
+  // further than `SPHERE_WARP_MAX_SEGMENT` to clear the lift's ground: its long
+  // faces are cut so the warp has vertices to bend, then it is stood, as the
+  // library and the arcade are.
+  segmentAlongGround(group);
   standOnSphere(group);
   // Every flight is one smooth ramp to her body (Jim, 17 Dec 2026: "walking up
   // stairs is slow and awkward ... model them for physics as slopes instead,

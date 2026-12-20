@@ -1,7 +1,11 @@
+import { Vector3 } from 'three';
 import {
+  SIDE_SIGN,
   STATION_AREAS,
   STATION_FOOT,
+  STATION_LIFT,
   STATION_POSTS,
+  STATION_SIDES,
   stationPoseAt,
   stationToWorld,
   type CruiserStationPose,
@@ -14,7 +18,9 @@ import { drawnSamplesFor } from '../../../src/world/pathGraph';
 import { STATION_HEIGHT, STATION_PLATFORM_HALF_LENGTH, STATION_POST_RADIUS } from '../../../src/world/coaster/cruiserStationDimensions';
 import { STATION_FLAT } from '../../../src/world/coaster/route';
 import { STATION_PLOT_CENTRE } from '../../../src/world/coaster/stationPlot';
-import { stairFootRefusal } from '../../../src/world/coaster/stationFrame';
+import { StationFrame, stairFootRefusal } from '../../../src/world/coaster/stationFrame';
+import { PLAYER_RADIUS } from '../../../src/core/constants';
+import { RIDE_LIFT_CROWN_OVER_TOP, RIDE_LIFT_HALF_DEPTH, RIDE_LIFT_HALF_WIDTH } from '../../../src/world/lift/rideLiftDimensions';
 
 /**
  * How far the track may stray from the deck's height anywhere along the deck:
@@ -164,6 +170,64 @@ function approachPavingRefusal(paving: readonly WalkPoint[], side: string, world
   return null;
 }
 
+/**
+ * **The car's room round each platform's lift**, metres: `PLAYER_RADIUS`, as a
+ * fairy-light pole is given (`fairyPoleBuilder.ts`), not merely "does not
+ * touch" — the shaft is sampled every {@link LIFT_SAMPLE} and the loop at its
+ * frames, and two samplings that fail to overlap can still look like contact
+ * from the seat.
+ */
+const LIFT_RIDE_CLEARANCE = PLAYER_RADIUS;
+/** How finely a lift's shaft is sampled for the car going by. */
+const LIFT_SAMPLE = 0.5;
+/** The roof's overhang past the shaft (`art/models/rideLift.ts`), and a little: the outside of what is drawn. */
+const LIFT_OVERHANG = 0.1;
+
+/**
+ * **Does either platform's lift stand in the car's way?** Each shaft stands
+ * off its platform's far end (`cruiserStation.ts`'s `STATION_LIFT`), where the
+ * loop may already be curving off the straight beside the deck; nothing else
+ * here asks the loop about anything but her walks under it. On the seed 3 park
+ * decided before the lifts were, the car went through the exit lift 12 m
+ * along the loop (`skyCruiserFliesClearOfThePark`). Sampled as the station
+ * draws it (`StationFrame`), from its base to the lift's crown over the deck.
+ */
+function liftInTheCarsWay(pose: CruiserStationPose, base: number, route: StationRoute): string | null {
+  const frame = new StationFrame(pose.x, base, pose.z);
+  const flat = { x: 0, z: 0 };
+  const hx = RIDE_LIFT_HALF_WIDTH + LIFT_OVERHANG;
+  const hz = RIDE_LIFT_HALF_DEPTH + LIFT_OVERHANG;
+  const crown = STATION_HEIGHT + RIDE_LIFT_CROWN_OVER_TOP;
+  const across = (half: number): number[] => {
+    const steps = Math.max(1, Math.ceil((2 * half) / LIFT_SAMPLE));
+    return Array.from({ length: steps + 1 }, (_, i) => -half + (2 * half * i) / steps);
+  };
+  const heights = Array.from({ length: Math.ceil(crown / LIFT_SAMPLE) + 1 }, (_, i) => Math.min(crown, i * LIFT_SAMPLE));
+  for (const side of STATION_SIDES) {
+    const cx = SIDE_SIGN[side] * STATION_LIFT.x;
+    const cz = STATION_LIFT.z;
+    const points: Vector3[] = [];
+    const at = (x: number, z: number, height: number): void => {
+      stationToWorld(pose, cx + x, cz + z, flat);
+      points.push(frame.drawn({ x: flat.x, y: base + height, z: flat.z }, new Vector3()));
+    };
+    for (const height of heights) {
+      for (const x of across(hx)) {
+        at(x, -hz, height);
+        at(x, hz, height);
+      }
+      for (const z of across(hz)) {
+        at(-hx, z, height);
+        at(hx, z, height);
+      }
+    }
+    for (const x of across(hx)) for (const z of across(hz)) at(x, z, crown);
+    const gap = route.envelopeGap(points, 0);
+    if (gap < LIFT_RIDE_CLEARANCE) return `the ${side} platform's lift stands in the car's way (${gap.toFixed(2)} m from it)`;
+  }
+  return null;
+}
+
 /** How far either way along the loop from the stop the track is asked about, for {@link HEADROOM}. */
 const TRACK_NEAR = 60;
 
@@ -194,6 +258,8 @@ function refusal(
     stationToWorld(pose, post.x, post.z, spot);
     if (world.onPath(spot.x, spot.z, STATION_POST_RADIUS)) return 'a post on a path';
   }
+  const lifted = liftInTheCarsWay(pose, base, route);
+  if (lifted) return lifted;
   // The track near the station, once: where a walk passes under it, it must be high enough.
   const track: { readonly x: number; readonly z: number; readonly y: number }[] = [];
   for (let along = -TRACK_NEAR; along <= TRACK_NEAR; along += 0.5) {

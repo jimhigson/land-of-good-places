@@ -5250,3 +5250,108 @@ body:has(.parkmap[data-open='true']) #app {
     animation: none;
   }
 }
+
+/* Fast-forward on screen (`ui/FastForward.ts`): while a long journey speeds
+   the world up, the edges blur and streak and a ⏩ blinks in the middle, like
+   a TV's on-screen display. Jim, 19 December 2026.
+
+   First child of `#ui-root` with no z-index of its own, as `.claw-touch` is,
+   so every HUD pill draws over it, and it never takes a pointer.
+
+   `--ff` (0..1, written by the class) is the strength. It goes on the blur and
+   the streaks themselves, never on `.fast-forward`: an opacity, filter or
+   mask on an ancestor makes a backdrop root, and the blur under it would blur
+   nothing. One compositor blur, one gradient and transforms only: cheap at
+   120 fps, and only drawn while it is on. */
+.fast-forward {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  display: none;
+  overflow: hidden;
+}
+
+.fast-forward--on,
+.fast-forward--icon {
+  display: block;
+}
+
+/* The speed blur: the edges of the picture smeared, the middle, where she
+   walks, left sharp. */
+.fast-forward__blur {
+  position: absolute;
+  inset: 0;
+  opacity: var(--ff, 0);
+  backdrop-filter: blur(7px) saturate(1.15);
+  -webkit-backdrop-filter: blur(7px) saturate(1.15);
+  mask-image: radial-gradient(ellipse 62% 58% at 50% 50%, transparent 45%, #000 100%);
+  -webkit-mask-image: radial-gradient(ellipse 62% 58% at 50% 50%, transparent 45%, #000 100%);
+}
+
+/* Speed lines rushing out from the middle: thin cream rays, clear in the
+   middle and strongest at the edges, pulsing outwards. */
+.fast-forward__lines {
+  position: absolute;
+  inset: -12%;
+  opacity: calc(var(--ff, 0) * 0.85);
+  background: repeating-conic-gradient(
+    from 0deg at 50% 50%,
+    transparent 0deg 4.2deg,
+    rgba(255, 251, 240, 0.7) 4.2deg 4.8deg,
+    transparent 4.8deg 9.5deg
+  );
+  mask-image: radial-gradient(ellipse 55% 52% at 50% 50%, transparent 52%, #000 95%);
+  -webkit-mask-image: radial-gradient(ellipse 55% 52% at 50% 50%, transparent 52%, #000 95%);
+  animation: fast-forward-rush 0.32s linear infinite;
+}
+
+@keyframes fast-forward-rush {
+  from {
+    transform: scale(1) rotate(0deg);
+  }
+  to {
+    transform: scale(1.07) rotate(1.4deg);
+  }
+}
+
+/* The ⏩, blinking on and off like a TV's on-screen display. Sized in rem,
+   per the TEXT/UI-SCALE rule. */
+.fast-forward__icon {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 7rem;
+  height: 4.7rem;
+  transform: translate(-50%, -50%);
+  opacity: 0;
+  filter: drop-shadow(0 0.2rem 0.35rem rgba(60, 30, 70, 0.35));
+}
+
+.fast-forward__icon svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.fast-forward--icon .fast-forward__icon {
+  animation: fast-forward-blink 0.9s steps(1, end) infinite;
+}
+
+@keyframes fast-forward-blink {
+  0% {
+    opacity: 0.92;
+  }
+  55% {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fast-forward__lines {
+    animation: none;
+  }
+  .fast-forward--icon .fast-forward__icon {
+    animation: none;
+    opacity: 0.85;
+  }
+}

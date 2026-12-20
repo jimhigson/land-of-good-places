@@ -38,9 +38,9 @@ import { addOutline, solid } from '../style/materials';
  * 2. **It has safety rails a balloon does not need.** A balloon string is
  *    0.4 m long and both its ends are already smoothed. This is 1.55 m of hair
  *    pinned to a head that can be sprinting, jumping, riding a ride, or
- *    teleported into a building by an iris wipe — and `Game.timeScale`
- *    fast-forwards the whole world during a stair ride, which arrives here as
- *    a much larger `dt`. See {@link MAX_STEP}, {@link MAX_SUBSTEPS},
+ *    teleported into a building by an iris wipe — and the time warp
+ *    (`entities/timeWarp.ts`) fast-forwards the whole world on a long
+ *    journey, which arrives here as a much larger `dt`. See {@link MAX_STEP}, {@link MAX_SUBSTEPS},
  *    {@link TELEPORT_DISTANCE} and the reach clamp in `constrain()`.
  *
  * 3. **It knows about the body.** Floor-length hair pinned to the back of the
@@ -88,8 +88,8 @@ const CONSTRAINT_ITERATIONS = 5;
  *
  * Verlet with stiff distance constraints goes unstable well before a step
  * looks slow, so the step is capped rather than trusted — a tab regaining
- * focus, a slow phone, or `Game.timeScale` running the stair ride at several
- * times normal speed all arrive here as one big `dt`.
+ * focus, a slow phone, or the time warp (`entities/timeWarp.ts`) running a
+ * long journey at several times normal speed all arrive here as one big `dt`.
  */
 const MAX_STEP = 1 / 45;
 
@@ -99,10 +99,11 @@ const MAX_STEP = 1 / 45;
  * Without this, fast-forward would simply simulate the hair in slow motion
  * (visibly lagging the child it is attached to); with an unbounded count, a
  * one-second stall would run forty-five steps and cost more than the frame it
- * is trying to catch up with. Three is enough to keep up with the fastest
- * time scale the game uses and is bounded work either way.
+ * is trying to catch up with. Ten keeps up with a long journey's time warp
+ * (about 12× real time, 0.2 s a frame at 60 fps: nine steps) and is bounded
+ * work either way — nine points and five relaxation passes a step.
  */
-const MAX_SUBSTEPS = 3;
+const MAX_SUBSTEPS = 10;
 
 /**
  * Metres the anchor may move in a single frame before the chain is snapped

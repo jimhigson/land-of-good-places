@@ -8,6 +8,7 @@ import {
   STATION_AREAS,
   STATION_EXIT_FOOT,
   STATION_FOOT,
+  STATION_LIFT_SHAFT,
   STATION_POSTS,
   STATION_SIDES,
   stationFromWorld,
@@ -131,6 +132,7 @@ export function pavedWalk(walk: readonly WalkPoint[], side: StationSide, ground:
 /** The furthest anything {@link walkOffTheStation} keeps off is from the station's middle, its own frame. */
 const STATION_REACH = Math.max(
   Math.hypot(FLIGHTS.lowerX1, LANDING_Z1),
+  Math.hypot(STATION_LIFT_SHAFT.x1, STATION_LIFT_SHAFT.z0),
   Math.hypot(STATION_PLATFORM_OUTER_X, STATION_PLATFORM_HALF_LENGTH),
   ...STATION_POSTS.map((post) => Math.hypot(post.x, post.z) + STATION_POST_RADIUS),
 );
@@ -183,6 +185,9 @@ export function walkOffTheStation(
       for (const post of STATION_POSTS) {
         if (Math.hypot(x - post.x, z - post.z) < STATION_POST_RADIUS + pad) return 'goes through a post';
       }
+      const across = Math.abs(x);
+      const shaft = STATION_LIFT_SHAFT;
+      if (across > shaft.x0 - pad && across < shaft.x1 + pad && z > shaft.z0 - pad && z < shaft.z1) return 'goes through a lift';
     }
   }
   return null;

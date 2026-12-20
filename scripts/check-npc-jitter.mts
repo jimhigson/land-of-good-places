@@ -166,6 +166,20 @@ train.carryPassengers = (riders) => {
   }
 };
 
+// The castle roof's riders (`world/slide/roofRiders.ts`) are a ride's writes
+// too: in at the front door, up onto the roof, round it and down the slide,
+// every frame of it placed by the ride. Re-baselined after them, as after the
+// train.
+const building = world.building;
+const carryRoof = building.carryRoofRiders.bind(building);
+building.carryRoofRiders = (riders, dt) => {
+  carryRoof(riders, dt);
+  for (let i = 0; i < characters.length; i += 1) {
+    carriedX[i] = characters[i]!.position.x;
+    carriedZ[i] = characters[i]!.position.z;
+  }
+};
+
 for (let frame = 0; frame < FRAMES; frame += 1) {
   for (let i = 0; i < characters.length; i += 1) {
     carriedX[i] = characters[i]!.position.x;

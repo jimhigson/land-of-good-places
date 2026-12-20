@@ -4,6 +4,7 @@ import { KID_HEIGHT } from '../art/models/kidHeight';
 import { DEFAULT_RULES } from '../physics/CharacterBody';
 import { terrainHeight } from '../world/terrain';
 import { PALETTE, hexToCss } from '../core/palette';
+import { ART } from '../art/style/artPalette';
 import { minTextPx, uiUnitPx } from '../core/uiScale';
 import { gameStore } from '../state';
 import { ANCHORS_BY_ID } from '../world/anchors';
@@ -283,6 +284,14 @@ export interface ParkMapDeps {
    * False, with nothing done, when it cannot happen now.
    */
   leaveBuilding(then: () => void): boolean;
+  /**
+   * **Where she is walking to**, while she is (`TapNavigator.destination`):
+   * drawn on the map as a rainbow ring under her marker, so a pick — or any
+   * walk — shows where it is going while she goes (Jim, 19 December 2026:
+   * *"the current destination should be highlighted"*). `null`, or absent,
+   * for none.
+   */
+  destination?(): Readonly<{ x: number; z: number }> | null;
 }
 
 /**
@@ -334,6 +343,8 @@ export class ParkMap {
   private lastInside: LeavableBuilding | null = null;
   /** Where the marker was last painted, in canvas pixels, or `null` for none. */
   private markerDrawn: { readonly px: number; readonly py: number; readonly facing: number } | null = null;
+  /** Where the destination ring was last painted, in canvas pixels, or `null` for none. */
+  private destinationDrawn: { readonly px: number; readonly py: number } | null = null;
   private readonly resizeObserver: ResizeObserver;
 
   private open = false;
@@ -1242,6 +1253,16 @@ export class ParkMap {
    * marker there would be a guess.
    */
   private paintMarker(at: ParkStand | null): void {
+    // Where she is going goes down first, so her own marker is always on top
+    // of it when she arrives.
+    const to = this.deps.destination?.() ?? null;
+    if (to) {
+      const [dx, dy] = this.planeToCanvas(to.x, to.z);
+      this.destinationDrawn = { px: dx, py: dy };
+      this.drawDestinationMarker(dx, dy);
+    } else {
+      this.destinationDrawn = null;
+    }
     if (!at) {
       this.markerDrawn = null;
       return;
@@ -1259,8 +1280,15 @@ export class ParkMap {
    */
   private refreshMarker(at: ParkStand | null): void {
     const was = this.markerDrawn;
-    if (!at && !was) return;
-    if (at && was) {
+    const to = this.deps.destination?.() ?? null;
+    const wasTo = this.destinationDrawn;
+    let destinationSame = !to && !wasTo;
+    if (to && wasTo) {
+      const [dx, dy] = this.planeToCanvas(to.x, to.z);
+      destinationSame = Math.abs(dx - wasTo.px) < 0.5 && Math.abs(dy - wasTo.py) < 0.5;
+    }
+    if (!at && !was && destinationSame) return;
+    if (at && was && destinationSame) {
       const [px, py] = this.planeToCanvas(at.x, at.z);
       const turned = Math.abs(Math.atan2(Math.sin(at.facing - was.facing), Math.cos(at.facing - was.facing)));
       if (Math.abs(px - was.px) < 0.5 && Math.abs(py - was.py) < 0.5 && turned < 0.02) return;
@@ -1686,6 +1714,41 @@ export class ParkMap {
     }
     void size;
     return [words.slice(0, best).join(' '), words.slice(best).join(' ')];
+  }
+
+  /**
+   * The destination: the park's rainbow (`ART.rainbow`, the hop ring's and the
+   * beacon's) as a ring of bands round a cream middle with a lemon dot — the
+   * world's beacon seen from above.
+   */
+  private drawDestinationMarker(px: number, py: number): void {
+    const ctx = this.ctx;
+    const bands = ART.rainbow;
+    const outer = 15;
+    const inner = 8;
+    const width = (outer - inner) / bands.length;
+    ctx.save();
+    ctx.translate(px, py);
+    ctx.fillStyle = '#fff';
+    ctx.beginPath();
+    ctx.arc(0, 0, outer + 2.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.lineWidth = width + 0.6;
+    for (let i = 0; i < bands.length; i += 1) {
+      ctx.strokeStyle = hexToCss(bands[bands.length - 1 - i] ?? 0xffffff);
+      ctx.beginPath();
+      ctx.arc(0, 0, outer - width * (i + 0.5), 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.fillStyle = hexToCss(PALETTE.blossomWhite);
+    ctx.beginPath();
+    ctx.arc(0, 0, inner, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = hexToCss(PALETTE.markerLemon);
+    ctx.beginPath();
+    ctx.arc(0, 0, 4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
   }
 
   private drawPlayerMarker(planeX: number, planeZ: number, facing: number): void {

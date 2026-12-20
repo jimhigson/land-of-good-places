@@ -85,6 +85,12 @@ PLATFORM_W = ts_const(DIMS, "STATION_PLATFORM_WIDTH")
 EDGE_REACH = ts_const(DIMS, "STATION_EDGE_REACH")
 TRACK_REACH = ts_const(DIMS, "STATION_TRACK_REACH")
 TALLEST_CHILD = ts_const("src/art/models/kid.ts", "TALLEST_CHILD_HEIGHT")
+#: The lift beside the top landing: where along the tower its top door opens,
+#: and that doorway's half width (``src/world/lift/rideLiftDimensions.ts``).
+LIFT_ALONG = ts_const(DIMS, "STATION_LIFT_ALONG")
+LIFT_DOOR_HALF = ts_const("src/world/lift/rideLiftDimensions.ts", "RIDE_LIFT_DOOR_HALF_WIDTH")
+#: How far past the doorway either side the landing's side railing stops.
+LIFT_GAP_MARGIN = 0.15
 
 assert FLIGHTS % 2 == 1, "an odd number of flights ends on the back landing, where the bridge leaves"
 
@@ -362,6 +368,15 @@ def build_railings(coll):
         # standing a second upright in the same place in another node.
         stop = inner + (RAIL / 2 if outer > inner else -RAIL / 2)
         for x in (-edge, edge):
+            if level == FLIGHTS and x > 0:
+                # The first flight's side of the top landing opens onto the
+                # lift's top door (``STATION_LIFT_ALONG``): two runs either
+                # side of the doorway, each ending in an upright of its own.
+                gap0, gap1 = LIFT_ALONG - LIFT_DOOR_HALF - LIFT_GAP_MARGIN, LIFT_ALONG + LIFT_DOOR_HALF + LIFT_GAP_MARGIN
+                assert outer < gap0 and gap1 < stop, "the lift's doorway runs past the top landing"
+                rail_run(part, x, outer, y, gap0, y, 2)
+                rail_run(part, x, gap1, y, stop, y, 2, ends=(True, False))
+                continue
             rail_run(part, x, outer, y, stop, y, 3, ends=(True, False))
         if level == FLIGHTS:
             # The top landing: open only where the bridge leaves, and over the
