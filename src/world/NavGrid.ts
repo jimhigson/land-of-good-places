@@ -1,8 +1,10 @@
+import { Vector3 } from 'three';
 import type { ParkBoundary } from './boundary';
 import { DEFAULT_RULES } from '../physics/CharacterBody';
+import { GRAVITY, JUMP_SPEED } from '../core/constants';
 import type { BodyShape, Physics } from '../physics/Physics';
 import { PIECE_CLOSURE, PIECE_SHEET, RouteShapes, distanceToOutline } from '../physics/shapes';
-import { heightAlongUp } from './up';
+import { heightAlongUp, upFor } from './up';
 import { forEachPavedDisc, OFF_PATH_COST_MULTIPLIER } from './paving';
 import type { RouteRequest } from './routeScheduler';
 
@@ -281,6 +283,8 @@ const SAMPLES = COARSE_X.length;
 const SHUT = (1 << SAMPLES) - 1;
 /** Marks a level shut outright — so deep in a solid, or off the map, that no point of its cell can be clear: never refined. */
 const DEEP = 1 << SAMPLES;
+/** Marks a level a closure stands over, on a map that walks closures ({@link NavGridOptions.roam}): somewhere to stand, dearly. */
+const CLOSED_LEVEL = 1 << (SAMPLES + 1);
 /** The furthest a sample is from its cell's centre, metres. */
 const SAMPLE_REACH = (Math.SQRT2 * CELL) / 3;
 
@@ -326,6 +330,58 @@ const PARTIAL_COST = 2;
  * casually walk a child off the edge of a deck on the way to somewhere else.
  */
 const MAX_STEP = DEFAULT_RULES.stepHeight;
+
+/**
+ * **Her hop, as a route plans it** (Jim, 19 December 2026: *"tapping on the
+ * fountain water should jump up onto it, routing by jumping — again, the point
+ * is fun and discovery"*). A route she asks for herself ({@link NavGrid.findRoute}'s
+ * `free`) may cross what her feet cannot by the jump she already has: up onto
+ * a top no higher than her jump's apex, over anything lower than it, or down
+ * off an edge. Walking is always preferred — a hop costs {@link JUMP_COST} on
+ * top of its length — so she hops only where the walk round is long or there
+ * is none.
+ *
+ * - **How high**: her jump's apex, `JUMP_SPEED² / 2·GRAVITY` (1.28 m), her own
+ *   numbers. Measured on her body (`scripts/physics/jump-reach.mts`): a running
+ *   jump lands her on tops up to 1.3 m, and walking at a block and pressing
+ *   jump anywhere from touching it to 1.9 m short carries her over one up to
+ *   1.3 m tall, at a walk or at half of one.
+ * - **How far**: {@link JUMP_CELLS} cells either side, 2.5 m straight.
+ * - **How far down**: {@link JUMP_DROP}. Further is a fall a route never asks
+ *   of her; nearer is the castle roof off the top of the slide (3.5 m on seed
+ *   5, Jim: *"walk up the slide in this case"*) and the ground off its roof.
+ */
+const JUMP_RISE = (JUMP_SPEED * JUMP_SPEED) / (2 * GRAVITY);
+const JUMP_DROP = 10;
+const JUMP_CELLS = 5;
+/** What a hop adds to its length, in cell units (a cell of paving is 1): about 20 m of path walked round rather than hop. */
+const JUMP_COST = 40;
+/** And each metre it drops her, in cell units: a stair down beats jumping off the deck it serves. */
+const JUMP_DROP_COST = 8;
+/** `cameVia` of a hop ({@link NavGrid.findRoute}'s jumps): not a connector's number, which count from 1 either way. */
+const JUMP_VIA = 0x3fffffff;
+
+/**
+ * **Ground the routes keep off, on her own map, is somewhere to end up and
+ * never a way through** ({@link NavGridOptions.roam}): the railway's corridor
+ * and the ferris cars' deck. Jim, 19 December 2026: *"if they tap on the train
+ * track, their avatar should just go there."* So her map keeps the closed
+ * levels, and two rules keep a route off them unless that is where she asked
+ * to be:
+ *
+ * - **A closure is a sink**: a step, connector or hop out of a closed node to
+ *   an open one is no step at all — unless the route (or her flood) began on a
+ *   closed node, when the way out is hers. A route across the park never cuts
+ *   over the line, where a train comes (`check:tap-dash` on seed 13: a dash
+ *   over the fence and along the track, boxed in by a carriage 122 m short).
+ * - **And dear**: a step onto a closed node costs this many times its ground,
+ *   so the way onto the line is the shortest one.
+ */
+const CLOSED_COST = 4;
+/** A closed node, in `nodeSample` (its stand point's number is below it). */
+const CLOSED_NODE = 128;
+/** The stand point's number in `nodeSample`, without {@link CLOSED_NODE}. */
+const STAND_MASK = CLOSED_NODE - 1;
 
 /**
  * How far apart two levels of one cell may match a height being looked up —
@@ -394,7 +450,24 @@ interface ReachFlood {
   readonly reached: Uint8Array;
   readonly stack: Int32Array;
   top: number;
+  /**
+   * Every node reached, in order, for its hops to be looked at once the
+   * walking has run out (`hopped` of them so far): a hop is only tested where
+   * it lands somewhere walking has not already reached, which is almost
+   * nowhere — so her flood pays for the hops that matter, not for one at
+   * every fence post.
+   */
+  readonly order: Int32Array;
+  count: number;
+  hopped: number;
+  /** Begun on a closed node, so it may step out of the closures (`NavGrid`'s `CLOSED_COST`). */
+  readonly leaves: boolean;
   readonly visit: (neighbour: number) => void;
+}
+
+/** A flood with nothing left to do: no walking and no hops to look at. */
+function floodDone(flood: ReachFlood): boolean {
+  return flood.top === 0 && flood.hopped === flood.count;
 }
 
 /** What {@link NavGrid.floodFrom} reached. See there. */
@@ -533,6 +606,10 @@ class SearchContext {
   routeEndY = 0;
   /** The lattice generation it was begun on (`NavGrid`'s `generation`). */
   generation = -1;
+  /** Her own route ({@link NavGrid.findRoute}'s `free`): hops allowed. */
+  free = false;
+  /** Begun on a closed node, so it may step out of the closures ({@link CLOSED_COST}). */
+  leaves = false;
 
   /**
    * Room for a lattice of `nodes` nodes, allocated `capacity` long when it
@@ -594,6 +671,17 @@ const _sheet = new Float64Array(16);
 /** No cut yet: {@link NavGrid.layPiece}'s starting point before it asks for one. */
 const _noCut: Float64Array = new Float64Array(0);
 
+/** How a {@link NavGrid} reads the world, beyond the body it is for. */
+export interface NavGridOptions {
+  /**
+   * **Her own map** (`playerLattice.ts`): a closure (the railway's corridor,
+   * the ferris cars' deck) is ground she may stand on and walk, at
+   * {@link CLOSED_COST} times its price, instead of ground that is not on the
+   * map. Every other map — the crowd's, the park generator's — keeps them shut.
+   */
+  readonly roam?: boolean;
+}
+
 export class NavGrid {
   private cells = 0;
   private originX = 0;
@@ -627,6 +715,12 @@ export class NavGrid {
   private pointY = new Float32Array(0);
   /** Per smoothing point: 1 for a connector's own walk path, which is emitted as declared and never pulled across. */
   private pointRigid = new Uint8Array(0);
+  /** Per smoothing point: 1 where she lands a hop — rigid too, so no chord is pulled across the jump. */
+  private pointJump = new Uint8Array(0);
+  /** The last route's waypoints: 1 for each she reaches by a hop from the one before ({@link lastRouteJumps}). */
+  private readonly routeJumps = new Uint8Array(MAX_ROUTE_WAYPOINTS);
+  /** The last route's waypoints' heights ({@link lastRouteHeights}). */
+  private readonly routeHeights = new Float32Array(MAX_ROUTE_WAYPOINTS);
 
   private connectorEdges = new Map<number, ConnectorEdge[]>();
   private builtConnectors: readonly RouteConnector[] = [];
@@ -647,6 +741,8 @@ export class NavGrid {
   /** True for a grid laid over one space for good; false for one that follows the space she is in. */
   private readonly pinned: boolean;
   private readonly connectors: () => readonly RouteConnector[];
+  /** {@link NavGridOptions.roam}: closures are dear ground, not off the map. */
+  private readonly roam: boolean;
   private windowAround: { readonly x: number; readonly z: number; readonly half: number } | null = null;
 
   /**
@@ -682,9 +778,11 @@ export class NavGrid {
     body: BodyShape,
     space: ParkBoundary | (() => ParkBoundary),
     connectors: () => readonly RouteConnector[] = () => [],
+    options: NavGridOptions = {},
   ) {
     this.physics = physics;
     this.body = body;
+    this.roam = options.roam === true;
     if (typeof space === 'function') {
       this.spaceOf = space;
       this.pinned = false;
@@ -706,16 +804,45 @@ export class NavGrid {
   }
 
   /**
+   * Per waypoint of the most recent {@link findRoute}: 1 where she gets to it
+   * from the waypoint before by a hop — press jump at that one, land on this.
+   * Only ever set on a `free` route.
+   */
+  get lastRouteJumps(): Uint8Array {
+    return this.routeJumps;
+  }
+
+  /** Per waypoint of the most recent {@link findRoute}: the height of the floor it stands on. */
+  get lastRouteHeights(): Float32Array {
+    return this.routeHeights;
+  }
+
+  /**
    * A route from `(startX, startY, startZ)` to `(goalX, goalY, goalZ)`, written
    * into `out` as `x, z` pairs; returns how many waypoints. The heights pick
    * which level of a cell is meant — the floor she is on, the floor tapped.
    * 0 when there is no lattice covering where she is.
+   *
+   * `free` is her own route, to a place she tapped: it may hop
+   * ({@link JUMP_RISE}), and says where in {@link lastRouteJumps}. Everyone
+   * else — her companions, the crowd — walks.
    */
-  findRoute(startX: number, startZ: number, startY: number, goalX: number, goalZ: number, goalY: number, out: Float32Array): number {
+  findRoute(
+    startX: number,
+    startZ: number,
+    startY: number,
+    goalX: number,
+    goalZ: number,
+    goalY: number,
+    out: Float32Array,
+    free = false,
+  ): number {
     this.reachedGoal = false;
     this.routeEndY = startY;
+    this.routeJumps.fill(0);
     if (!this.ensureLattice()) return 0;
     const search = this.syncSearch;
+    search.free = free;
     if (!this.beginRoute(search, startX, startZ, startY, goalX, goalZ, goalY)) return 0;
     this.stepSearch(search, Infinity);
     const count = this.finishRoute(search, startX, startZ, startY, goalX, goalZ, out);
@@ -754,6 +881,7 @@ export class NavGrid {
       search.fit(this.nodeCount, this.nodeHeight.length);
       this.queuedFor = request;
       this.queuedSerial = request.serial;
+      search.free = request.free;
       if (!this.beginRoute(search, request.startX, request.startZ, request.startY, request.goalX, request.goalZ, request.goalY)) {
         this.queuedFor = null;
         return this.answer(request, 0, false, request.startY);
@@ -763,6 +891,8 @@ export class NavGrid {
     if (!this.stepSearch(search, deadline)) return false;
     const count = this.finishRoute(search, request.startX, request.startZ, request.startY, request.goalX, request.goalZ, request.out);
     this.queuedFor = null;
+    request.jumps.set(this.routeJumps);
+    request.heights.set(this.routeHeights);
     request.expansions = search.expansions;
     return this.answer(request, count, search.reachedGoal, search.routeEndY);
   }
@@ -799,17 +929,18 @@ export class NavGrid {
     // ride — or on a level that is not a node: route from the nearest place
     // she could stand at her own height instead; the walk out of the overlap
     // is the character controller's job and it is already doing it.
-    const startNode = this.startNodeNear(startCell, startY);
+    const startNode = this.startNodeNear(startCell, startY, search.free);
     if (startNode < 0) return false;
 
     const goalCell = this.cellAt(goalX, goalZ);
     // A goal off the edge of the lattice is not "unreachable", it is
     // unknowable. Say so, and let the caller fall back.
     if (goalCell < 0) return false;
-    const goalNode = this.goalNodeFor(goalCell, goalX, goalZ, goalY);
+    const goalNode = this.goalNodeFor(goalCell, goalX, goalZ, goalY, search.free);
     // Searched towards the node it aims for, which may stand in the next cell.
     const aimCell = goalNode >= 0 ? (this.nodeCell[goalNode] ?? goalCell) : goalCell;
 
+    search.leaves = this.isClosed(startNode);
     this.beginSearch(search, startNode, goalNode, aimCell, goalY);
     return true;
   }
@@ -826,7 +957,7 @@ export class NavGrid {
    * nowhere to start a walk from (`check:tap-dash`'s park 5 pin, which
    * starts on the track side of the fence, began on one and went nowhere).
    */
-  private startNodeNear(cell: number, y: number): number {
+  private startNodeNear(cell: number, y: number, free = false): number {
     const cx = cell % this.cells;
     const cz = (cell - cx) / this.cells;
     for (let ring = 0; ring <= START_SEARCH_RINGS; ring += 1) {
@@ -844,7 +975,7 @@ export class NavGrid {
           const node = this.nodeNearest(candidate, y);
           if (node < 0) continue;
           // A dead end ranks behind every node with a way out of it.
-          const gap = Math.abs((this.nodeHeight[node] ?? 0) - y) + (ring > 0 && !this.hasStep(node) ? DEAD_END_RANK : 0);
+          const gap = Math.abs((this.nodeHeight[node] ?? 0) - y) + (ring > 0 && !this.hasStep(node, free) ? DEAD_END_RANK : 0);
           if (gap - (gap >= DEAD_END_RANK ? DEAD_END_RANK : 0) <= MAX_LEVEL_GAP && gap < bestGap) {
             bestGap = gap;
             best = node;
@@ -853,8 +984,8 @@ export class NavGrid {
       }
       if (best >= 0) return best;
     }
-    const free = this.blocked[cell] === 1 ? this.nearestFreeCell(cell) : cell;
-    return free < 0 ? -1 : this.nodeNearest(free, y);
+    const open = this.blocked[cell] === 1 ? this.nearestFreeCell(cell) : cell;
+    return open < 0 ? -1 : this.nodeNearest(open, y);
   }
 
   private finishRoute(
@@ -976,7 +1107,7 @@ export class NavGrid {
     if (!this.ensureLattice()) return false;
     const cell = this.cellAt(x, z);
     if (cell < 0) return false;
-    const node = this.goalNodeFor(cell, x, z, y);
+    const node = this.goalNodeFor(cell, x, z, y, true);
     if (node < 0 || Math.abs((this.nodeHeight[node] ?? 0) - y) > MAX_LEVEL_GAP) return false;
     const flood = this.advanceReach(fromX, fromZ, fromY, Infinity);
     return flood !== null && flood.reached[node] === 1;
@@ -1004,10 +1135,10 @@ export class NavGrid {
    * tap there stopped her under the deck (seed 5, 19 Dec 2026). A stand point
    * beside is not the spot: a route to it ends there, short ({@link finishRoute}).
    */
-  private goalNodeFor(cell: number, x: number, z: number, y: number): number {
+  private goalNodeFor(cell: number, x: number, z: number, y: number, free = false): number {
     const own = this.standableNodeIn(cell, y);
-    if (own >= 0 && Math.abs((this.nodeHeight[own] ?? 0) - y) <= MAX_LEVEL_GAP && this.hasStep(own)) return own;
-    const beside = this.standPointBeside(cell, x, z, y);
+    if (own >= 0 && Math.abs((this.nodeHeight[own] ?? 0) - y) <= MAX_LEVEL_GAP && this.hasStep(own, free)) return own;
+    const beside = this.standPointBeside(cell, x, z, y, free);
     return beside >= 0 ? beside : own;
   }
 
@@ -1020,7 +1151,7 @@ export class NavGrid {
    * {@link startNodeNear} passes one — a sliver her body fits at a rail's
    * very edge is somewhere to stand and nowhere a walk arrives. -1 for none.
    */
-  private standPointBeside(cell: number, x: number, z: number, y: number): number {
+  private standPointBeside(cell: number, x: number, z: number, y: number, free = false): number {
     const reach = this.body.radius + CELL;
     const cx = cell % this.cells;
     const cz = (cell - cx) / this.cells;
@@ -1042,7 +1173,7 @@ export class NavGrid {
           const standZ = this.nodeZ(node);
           const distance = Math.hypot(standX - x, standZ - z);
           if (distance > bestDistance) continue;
-          if (!this.floorJoins(x, z, y, standX, standZ, height) || !this.hasStep(node)) continue;
+          if (!this.floorJoins(x, z, y, standX, standZ, height) || !this.hasStep(node, free)) continue;
           best = node;
           bestDistance = distance;
         }
@@ -1104,7 +1235,7 @@ export class NavGrid {
     const anchor = this.reachAnchor;
     if (!anchor || !this.latticeReady()) return;
     const flood = this.reach;
-    if (flood && flood.generation === this.generation && flood.top === 0) return;
+    if (flood && flood.generation === this.generation && floodDone(flood)) return;
     this.advanceReach(anchor.x, anchor.z, anchor.y, deadline);
   }
 
@@ -1117,21 +1248,28 @@ export class NavGrid {
   private advanceReach(fromX: number, fromZ: number, fromY: number, deadline: number): ReachFlood | null {
     const fromCell = this.cellAt(fromX, fromZ);
     if (fromCell < 0) return null;
-    const start = this.startNodeNear(fromCell, fromY);
+    const start = this.startNodeNear(fromCell, fromY, true);
     if (start < 0) return null;
     let flood = this.reach;
-    if (!flood || flood.generation !== this.generation || (flood.top === 0 && flood.reached[start] !== 1)) {
+    const leaves = this.isClosed(start);
+    if (!flood || flood.generation !== this.generation || flood.leaves !== leaves || (floodDone(flood) && flood.reached[start] !== 1)) {
       const reached = new Uint8Array(this.nodeCount);
       const stack = new Int32Array(this.nodeCount);
+      const order = new Int32Array(this.nodeCount);
       const fresh: ReachFlood = {
         generation: this.generation,
         reached,
         stack,
         top: 0,
+        order,
+        count: 0,
+        hopped: 0,
+        leaves,
         visit: (neighbour) => {
           if (reached[neighbour] === 1) return;
           reached[neighbour] = 1;
           stack[fresh.top++] = neighbour;
+          order[fresh.count++] = neighbour;
         },
       };
       fresh.visit(start);
@@ -1141,11 +1279,23 @@ export class NavGrid {
     // The clock is read after every node: one node's steps walked against the
     // world for the first time can cost a tenth of a millisecond, so a slice
     // of 32 overran the frame's budget by 4 ms (`check:nav-frame`).
-    while (flood.top > 0) {
-      this.forEachStep(flood.stack[--flood.top] ?? 0, flood.visit);
-      if (performance.now() >= deadline) return flood.top === 0 && flood.reached[start] === 1 ? flood : null;
+    // Walking first, all of it; then, a node at a time, the hops out of what
+    // walking reached that land somewhere it did not — and on from there.
+    while (!floodDone(flood)) {
+      if (flood.top > 0) this.forEachStep(flood.stack[--flood.top] ?? 0, flood.visit, false, flood.leaves);
+      else this.hopOnward(flood, flood.order[flood.hopped++] ?? 0);
+      if (performance.now() >= deadline) return floodDone(flood) && flood.reached[start] === 1 ? flood : null;
     }
     return flood.reached[start] === 1 ? flood : null;
+  }
+
+  /** {@link advanceReach}'s hops out of `node`: each to a node the flood has not reached, if the hop is clear. */
+  private hopOnward(flood: ReachFlood, node: number): void {
+    const sink = !flood.leaves && this.isClosed(node);
+    this.forEachHop(node, (to) => {
+      if (sink && !this.isClosed(to)) return;
+      if (flood.reached[to] !== 1 && this.hopClearOnce(node, to)) flood.visit(to);
+    });
   }
 
   /** {@link canReach}'s flood of the lattice of {@link ReachFlood.generation}. */
@@ -1698,6 +1848,11 @@ export class NavGrid {
   private layPiece(lay: Lay, shapes: RouteShapes, p: number, samples: boolean): void {
     if (shapes.live.data[p] !== 1) return;
     const kind = shapes.kind.data[p] ?? 0;
+    // On her own map a closure shuts nothing: it marks the levels it stands
+    // over as closed ({@link CLOSED_LEVEL}), at their centres, and the
+    // samples never ask it again.
+    const marks = this.roam && kind === PIECE_CLOSURE;
+    if (marks && samples) return;
     const radius = this.body.radius;
     // A piece can shut a sample up to {@link SAMPLE_REACH} from its cell's
     // centre: for the samples, the cells it can touch, and the reach of its
@@ -1809,6 +1964,10 @@ export class NavGrid {
           const pb = dy * by + bx0;
           if (pb < bMin || pb > bMax) continue;
           const centre = distanceAt(pa, pb, bottom);
+          if (marks) {
+            if (centre <= radius) shut[level] = mask | CLOSED_LEVEL;
+            continue;
+          }
           if (!samples) {
             // So deep in it that no sample of the cell could be clear: shut
             // outright, and never asked again.
@@ -1848,6 +2007,7 @@ export class NavGrid {
     const near = _near;
     near.length = 0;
     shapes.forEachPiece(x - reach, z - reach, x + reach, z + reach, (p) => {
+      if (this.ignores(shapes, p)) return;
       if (pieceDistance(shapes, p, x, z, y, lift, this.body) <= reach) near.push(p);
     });
     for (let k = SAMPLES; k < SAMPLE_X.length; k += 1) {
@@ -1878,7 +2038,7 @@ export class NavGrid {
       const first = lay.start[index] ?? 0;
       const end = lay.start[index + 1] ?? 0;
       for (let level = first; level < end; level += 1) {
-        const open = standOf(lay, level);
+        const open = standCode(lay, level);
         if (open < 0) continue;
         this.nodeHeight[nodes] = lay.y[level] ?? 0;
         this.nodeUp[nodes] = lay.up[level] ?? 0;
@@ -2180,7 +2340,7 @@ export class NavGrid {
         const cz = (index - cx) / side;
         const at = (cz - lay.fromZ) * lay.width + (cx - lay.fromX);
         for (let level = lay.start[at] ?? 0; level < (lay.start[at + 1] ?? 0); level += 1) {
-          const open = standOf(lay, level);
+          const open = standCode(lay, level);
           if (open < 0) continue;
           heights[nodes] = lay.y[level] ?? 0;
           ups[nodes] = lay.up[level] ?? 0;
@@ -2229,7 +2389,8 @@ export class NavGrid {
 
   /** For the checks ({@link NAV_GRID_BUILDS}.verify): a fresh whole lattice beside a patched one, compared cell by cell. */
   private verifyAgainstWhole(boundary: ParkBoundary): void {
-    const whole = new NavGrid(this.physics, this.body, boundary, this.connectors);
+    // The same lattice, laid whole: her own (`roam`) keeps the closures' levels too.
+    const whole = new NavGrid(this.physics, this.body, boundary, this.connectors, { roam: this.roam });
     whole.windowAround = this.windowAround;
     const counted = NAV_GRID_BUILDS.full;
     whole.rebuild(boundary);
@@ -2353,13 +2514,13 @@ export class NavGrid {
   /** Where a node stands, in world x: its cell's centre, or the sample her body fits at ({@link SAMPLE_X}). */
   private nodeX(node: number): number {
     const cell = this.nodeCell[node] ?? 0;
-    return this.originX + (cell % this.cells) * CELL + (SAMPLE_X[this.nodeSample[node] ?? 0] ?? 0);
+    return this.originX + (cell % this.cells) * CELL + (SAMPLE_X[(this.nodeSample[node] ?? 0) & STAND_MASK] ?? 0);
   }
 
   /** Where a node stands, in world z. */
   private nodeZ(node: number): number {
     const cell = this.nodeCell[node] ?? 0;
-    return this.originZ + Math.floor(cell / this.cells) * CELL + (SAMPLE_Z[this.nodeSample[node] ?? 0] ?? 0);
+    return this.originZ + Math.floor(cell / this.cells) * CELL + (SAMPLE_Z[(this.nodeSample[node] ?? 0) & STAND_MASK] ?? 0);
   }
 
   private nodeNearest(cell: number, y: number): number {
@@ -2386,6 +2547,7 @@ export class NavGrid {
     this.pointZ = new Float32Array(size);
     this.pointY = new Float32Array(size);
     this.pointRigid = new Uint8Array(size);
+    this.pointJump = new Uint8Array(size);
   }
 
   private stampCircle(x: number, z: number, radius: number, into: Uint8Array): void {
@@ -2586,7 +2748,12 @@ export class NavGrid {
   private forEachStep(
     node: number,
     visit: (neighbour: number, cost: number, via: number) => void,
+    free = false,
+    leaves = true,
   ): void {
+    // Out of a closure only into more of it, unless the walk began in one
+    // ({@link CLOSED_COST}).
+    const sink = !leaves && this.isClosed(node);
     const cell = this.nodeCell[node] ?? 0;
     const cx = cell % this.cells;
     const cz = (cell - cx) / this.cells;
@@ -2619,16 +2786,235 @@ export class NavGrid {
       const to = this.levelStart[neighbourCell + 1] ?? 0;
       for (let neighbour = from; neighbour < to; neighbour += 1) {
         if (Math.abs((this.nodeUp[neighbour] ?? 0) - up) > MAX_STEP) continue;
-        const partial = this.nodeSample[node] !== 0 || this.nodeSample[neighbour] !== 0;
+        const sample = this.nodeSample[neighbour] ?? 0;
+        if (sink && sample < CLOSED_NODE) continue;
+        const partial = ((this.nodeSample[node] ?? 0) & STAND_MASK) !== 0 || (sample & STAND_MASK) !== 0;
         if ((squeeze || partial) && !this.stepClear(node, neighbour)) continue;
-        visit(neighbour, partial || squeeze ? step * PARTIAL_COST : step, 0);
+        const cost = partial || squeeze ? step * PARTIAL_COST : step;
+        visit(neighbour, sample >= CLOSED_NODE ? cost * CLOSED_COST : cost, 0);
       }
     }
 
     const edges = this.connectorEdges.get(node);
     if (edges) {
-      for (const edge of edges) visit(edge.to, edge.cost, edge.via);
+      for (const edge of edges) if (!sink || this.isClosed(edge.to)) visit(edge.to, edge.cost, edge.via);
     }
+
+    // Her hops: every landing the scan finds, **not yet asked whether the
+    // jump is clear** — a search asks that only of a hop that would improve
+    // where it lands ({@link relax}), since most land where walking has
+    // already got cheaper. Anyone else visiting with `free` asks at once.
+    if (free) {
+      this.hopVisit = visit;
+      this.hopSink = sink;
+      this.forEachHop(node, this.visitHop);
+    }
+  }
+
+  /** {@link forEachStep}'s visitor for the hop in hand, held so the relay below allocates nothing. */
+  private hopVisit: (neighbour: number, cost: number, via: number) => void = () => {};
+  private hopSink = false;
+  private readonly visitHop = (to: number, cost: number): void => {
+    if (!this.hopSink || this.isClosed(to)) this.hopVisit(to, cost, JUMP_VIA);
+  };
+
+  /** Does `node` stand on ground the routes keep off ({@link CLOSED_COST})? Only ever on her own map. */
+  private isClosed(node: number): boolean {
+    return (this.nodeSample[node] ?? 0) >= CLOSED_NODE;
+  }
+
+  // ------------------------------------------------------------------ hops
+
+  /** Per node, for this lattice: 0 not looked for yet, 1 no hops, 2 hops in {@link hops}. */
+  private hopState = new Uint8Array(0);
+  /** Her hops out of a node, as `to, cost` pairs. */
+  private hops = new Map<number, number[]>();
+  /** Per node: 0 not asked, 1 room over her head to jump, 2 none ({@link roomToJump}). */
+  private hopRoom = new Uint8Array(0);
+  /** {@link hopClear}'s answers for this lattice, by the pair of nodes. */
+  private hopClears = new Map<number, boolean>();
+  private hopsFor = -1;
+
+  /**
+   * Jumps tested against the world so far ({@link hopClearOnce} asking
+   * {@link roomToJump} or {@link hopClear} afresh), for a sliced search to
+   * see it has just done one: a test is a few hundred times an expansion, so
+   * {@link SEARCH_CHUNK}'s count of expansions between looks at the clock is
+   * no measure of time once one is in the chunk.
+   */
+  private hopTests = 0;
+
+  /** Everything kept about hops belongs to one lattice: a new one starts again. */
+  private freshHops(): void {
+    if (this.hopsFor === this.generation && this.hopState.length >= this.nodeCount) return;
+    this.hops.clear();
+    this.hopClears.clear();
+    this.hopState = new Uint8Array(this.nodeHeight.length);
+    this.hopRoom = new Uint8Array(this.nodeHeight.length);
+    this.hopsFor = this.generation;
+  }
+
+  /**
+   * **The hops out of `node`** ({@link JUMP_RISE}), as `to, cost` pairs: every
+   * {@link forEachHop} candidate that is clear ({@link hopClearOnce}). Found
+   * the first time a route asks, and kept for the lattice's life.
+   */
+  private hopsFrom(node: number): readonly number[] {
+    this.freshHops();
+    const state = this.hopState[node] ?? 0;
+    if (state === 1) return NO_HOPS;
+    if (state === 2) return this.hops.get(node) ?? NO_HOPS;
+    let found: number[] | null = null;
+    this.forEachHop(node, (to, cost) => {
+      if (!this.hopClearOnce(node, to)) return;
+      found ??= [];
+      found.push(to, cost);
+    });
+    this.hopState[node] = found ? 2 : 1;
+    if (found) this.hops.set(node, found);
+    return found ?? NO_HOPS;
+  }
+
+  /**
+   * **Where a hop out of `node` could land, and what it costs** — the scan,
+   * without asking whether the jump is clear (that is {@link hopClearOnce}).
+   *
+   * Along each of the eight lattice directions, from her stand point: where
+   * the very next cell has somewhere to stand within a step, that way is a
+   * walk and no hop. Otherwise something is in the way — a wall, a fence, a
+   * rim, a ledge's edge — and every level in the cells beyond, out to
+   * {@link JUMP_CELLS}, no higher than her jump and no further down than
+   * {@link JUMP_DROP}, is somewhere she might land, until a cell has ground
+   * within a step of hers again: she is over it, and anything further is
+   * walked to from there.
+   */
+  private forEachHop(node: number, visit: (to: number, cost: number) => void): void {
+    const cell = this.nodeCell[node] ?? 0;
+    const cx = cell % this.cells;
+    const cz = (cell - cx) / this.cells;
+    const up = this.nodeUp[node] ?? 0;
+    for (let i = 0; i < 8; i += 1) {
+      const stepX = NEIGHBOUR_X[i] ?? 0;
+      const stepZ = NEIGHBOUR_Z[i] ?? 0;
+      let inTheWay = false;
+      for (let d = 1; d <= JUMP_CELLS; d += 1) {
+        const nx = cx + stepX * d;
+        const nz = cz + stepZ * d;
+        if (nx < 0 || nz < 0 || nx >= this.cells || nz >= this.cells) break;
+        const there = nz * this.cells + nx;
+        const level = this.hasLevelNear(there, up);
+        if (level && !inTheWay) break;
+        if (!level) inTheWay = true;
+        if (this.blocked[there] !== 1) {
+          for (let to = this.levelStart[there] ?? 0; to < (this.levelStart[there + 1] ?? 0); to += 1) {
+            const rise = (this.nodeUp[to] ?? 0) - up;
+            if (rise > JUMP_RISE || rise < -JUMP_DROP) continue;
+            const length = d * (i >= 4 ? Math.SQRT2 : 1);
+            const ground = this.costOf(there) * ((this.nodeSample[to] ?? 0) >= CLOSED_NODE ? CLOSED_COST : 1);
+            visit(to, length * ground + JUMP_COST + Math.max(0, -rise) * JUMP_DROP_COST);
+          }
+        }
+        if (level) break;
+      }
+    }
+  }
+
+  /** {@link hopClear}, with room to jump at the take-off ({@link roomToJump}), each asked once per lattice. */
+  private hopClearOnce(from: number, to: number): boolean {
+    this.freshHops();
+    let room = this.hopRoom[from] ?? 0;
+    if (room === 0) {
+      room = this.roomToJump(from) ? 1 : 2;
+      this.hopRoom[from] = room;
+      this.hopTests += 1;
+    }
+    if (room === 2) return false;
+    const key = from * this.nodeCount + to;
+    const known = this.hopClears.get(key);
+    if (known !== undefined) return known;
+    const clear = this.hopClear(from, to);
+    this.hopClears.set(key, clear);
+    this.hopTests += 1;
+    return clear;
+  }
+
+  /**
+   * Her up, and the frame a hop is measured in: `_hopUp` at the take-off.
+   * A hop is a couple of metres, over which up turns by a fraction of a
+   * degree; world `y` across it can lean by a third of a metre, far out in
+   * the park, which is why nothing below compares world heights.
+   */
+  private hopFrame(node: number): void {
+    const x = this.nodeX(node);
+    const z = this.nodeZ(node);
+    const y = this.nodeHeight[node] ?? 0;
+    upFor(x, y, z, _hopUp);
+    _hopAt.set(x, y, z);
+  }
+
+  /**
+   * The highest floor under `(x, z)` that is no more than `reach` metres
+   * along up over {@link _hopAt}, as a height along up over it; `-Infinity`
+   * for none. Floors only: what she could land on, or bump her feet on.
+   */
+  private floorOver(x: number, z: number, reach: number): number {
+    const uy = Math.max(_hopUp.y, 1e-3);
+    // How far up `(x, z)` itself stands over the take-off, on the take-off's
+    // own level; the plumb line there reaches `reach` along up at `top`.
+    const across = (x - _hopAt.x) * _hopUp.x + (z - _hopAt.z) * _hopUp.z;
+    const top = _hopAt.y + (reach - across) / uy;
+    const floor = this.floorBelow(x, z, top - MAX_STEP);
+    if (floor === -Infinity) return floor;
+    return across + (floor - _hopAt.y) * _hopUp.y;
+  }
+
+  /** Room over her stand point to jump into: no floor over her feet up to her crown at the top of the hop. */
+  private roomToJump(node: number): boolean {
+    this.hopFrame(node);
+    return this.floorOver(_hopAt.x, _hopAt.z, JUMP_RISE + this.body.height) <= MAX_STEP;
+  }
+
+  /**
+   * **Is the hop from `from` to `to` clear?** Her body at the top of her jump
+   * (her feet {@link JUMP_RISE} over the take-off) must fit all the way along,
+   * and over the landing nothing may stand between its floor and there — she
+   * comes down onto it from above. Floors first (a top in her way, a deck
+   * over the landing), then her body against the pieces (a sheet wall or a
+   * solid with no top the floors cannot see).
+   */
+  private hopClear(from: number, to: number): boolean {
+    this.hopFrame(from);
+    const bx = this.nodeX(to);
+    const bz = this.nodeZ(to);
+    const landing = (bx - _hopAt.x) * _hopUp.x + ((this.nodeHeight[to] ?? 0) - _hopAt.y) * _hopUp.y + (bz - _hopAt.z) * _hopUp.z;
+    const crown = JUMP_RISE + this.body.height;
+    if (this.floorOver(bx, bz, crown) > landing + MAX_STEP) return false;
+    const radius = this.body.radius;
+    const length = Math.hypot(bx - _hopAt.x, bz - _hopAt.z);
+    const pieces = Math.max(2, Math.ceil(length / (radius / 2)));
+    for (let i = 1; i < pieces; i += 1) {
+      const t = i / pieces;
+      if (this.floorOver(_hopAt.x + (bx - _hopAt.x) * t, _hopAt.z + (bz - _hopAt.z) * t, crown) > JUMP_RISE) return false;
+    }
+    // Her body at the top of the hop, feet a step under it so the band the
+    // pieces are cut in starts at the top: nothing within her radius there,
+    // all the way across, in the take-off's own frame.
+    const lift = JUMP_RISE - MAX_STEP;
+    const dx = bx - _hopAt.x;
+    const dy = (this.nodeHeight[to] ?? 0) - _hopAt.y;
+    const dz = bz - _hopAt.z;
+    const along = dx * _hopUp.x + dy * _hopUp.y + dz * _hopUp.z;
+    const acrossX = dx - along * _hopUp.x;
+    const acrossY = dy - along * _hopUp.y;
+    const acrossZ = dz - along * _hopUp.z;
+    for (let i = 0; i <= pieces; i += 1) {
+      const t = i / pieces;
+      const x = _hopAt.x + _hopUp.x * lift + acrossX * t;
+      const y = _hopAt.y + _hopUp.y * lift + acrossY * t;
+      const z = _hopAt.z + _hopUp.z * lift + acrossZ * t;
+      if (!this.fitsAt(x, z, y)) return false;
+    }
+    return true;
   }
 
   /** {@link stepClear}'s answers for this lattice, by the pair of nodes. */
@@ -2685,9 +3071,15 @@ export class NavGrid {
   private fitsAmong(near: readonly number[], shapes: RouteShapes, x: number, z: number, y: number): boolean {
     const radius = this.body.radius;
     for (const p of near) {
+      if (this.ignores(shapes, p)) continue;
       if (pieceDistance(shapes, p, x, z, y, 0, this.body) <= radius) return false;
     }
     return true;
+  }
+
+  /** A closure, on a map that walks them ({@link NavGridOptions.roam}): never in her way. */
+  private ignores(shapes: RouteShapes, p: number): boolean {
+    return this.roam && shapes.kind.data[p] === PIECE_CLOSURE;
   }
 
   /** {@link fitsAmong} for one point, gathering the pieces round it. */
@@ -2701,12 +3093,14 @@ export class NavGrid {
   }
 
   /** Is there any step out of `node` at all? */
-  private hasStep(node: number): boolean {
+  private hasStep(node: number, free = false): boolean {
     let any = false;
     this.forEachStep(node, () => {
       any = true;
     });
-    return any;
+    // A hop out is a way out too, on her own route — asked only when there
+    // is no walk, since finding a node's hops tests each one.
+    return any || (free && this.hopsFrom(node).length > 0);
   }
 
   /** Has `cell` a level within a step of height-along-up `up`? */
@@ -2778,6 +3172,7 @@ export class NavGrid {
     const timed = deadline !== Infinity;
     if (timed && performance.now() >= deadline) return false;
     let sinceLook = 0;
+    let hopTests = this.hopTests;
 
     while (search.heapLength > 0) {
       if (timed && sinceLook >= SEARCH_CHUNK) {
@@ -2804,7 +3199,13 @@ export class NavGrid {
       this.expandGoalX = goalX;
       this.expandGoalZ = goalZ;
       this.expandGoalY = goalY;
-      this.forEachStep(node, this.relaxStep);
+      this.forEachStep(node, this.relaxStep, search.free, search.leaves);
+      // A jump tested against the world just now: look at the clock before
+      // the next expansion, not {@link SEARCH_CHUNK} of them on.
+      if (hopTests !== this.hopTests) {
+        hopTests = this.hopTests;
+        sinceLook = SEARCH_CHUNK;
+      }
     }
 
     search.endNode = search.bestNode;
@@ -2848,6 +3249,9 @@ export class NavGrid {
     if (search.state[neighbour] !== NEW && tentative >= (search.gScore[neighbour] ?? 0)) {
       return;
     }
+    // A hop is asked whether it is clear only now it would be the better way
+    // there ({@link forEachStep}).
+    if (via === JUMP_VIA && !this.hopClearOnce(node, neighbour)) return;
     const heuristic = this.heuristic(this.nodeCell[neighbour] ?? 0, goalX, goalZ);
     search.gScore[neighbour] = tentative;
     search.fScore[neighbour] = tentative + heuristic;
@@ -2941,9 +3345,24 @@ export class NavGrid {
     this.pointZ[points] = startZ;
     this.pointY[points] = startY;
     this.pointRigid[points] = 0;
+    this.pointJump[points] = 0;
     points += 1;
     for (let i = 1; i < pathLength; i += 1) {
       const via = this.pathVia[i] ?? 0;
+      if (via === JUMP_VIA) {
+        // A hop: she lands here from the point before, which is where she
+        // takes off. Rigid, so no chord is pulled across the jump — and the
+        // point before is always emitted, since a chord stops short of a
+        // rigid point.
+        const node = this.path[i] ?? 0;
+        this.pointX[points] = this.nodeX(node);
+        this.pointZ[points] = this.nodeZ(node);
+        this.pointY[points] = this.nodeHeight[node] ?? 0;
+        this.pointRigid[points] = 1;
+        this.pointJump[points] = 1;
+        points += 1;
+        continue;
+      }
       if (via !== 0) {
         const connector = this.builtConnectors[Math.abs(via) - 1];
         if (connector) {
@@ -2958,6 +3377,7 @@ export class NavGrid {
             this.pointZ[points] = point.z;
             this.pointY[points] = point.y;
             this.pointRigid[points] = 1;
+            this.pointJump[points] = 0;
             points += 1;
           }
           continue;
@@ -2968,6 +3388,7 @@ export class NavGrid {
       this.pointZ[points] = this.nodeZ(node);
       this.pointY[points] = this.nodeHeight[node] ?? 0;
       this.pointRigid[points] = 0;
+      this.pointJump[points] = 0;
       points += 1;
     }
     if (reachedGoal) {
@@ -2975,14 +3396,17 @@ export class NavGrid {
       this.pointZ[points] = goalZ;
       this.pointY[points] = routeEndY;
       this.pointRigid[points] = 0;
+      this.pointJump[points] = 0;
       points += 1;
     }
+    this.routeJumps.fill(0);
     if (points < 2) {
       // Already standing on the closest reachable spot there is. That *is* the
       // answer — one waypoint, exactly here — and it makes the caller stop
       // rather than lean on a wall for the length of its stuck timer.
       out[0] = startX;
       out[1] = startZ;
+      this.routeHeights[0] = startY;
       return 1;
     }
 
@@ -3035,6 +3459,8 @@ export class NavGrid {
       }
       out[written * 2] = this.pointX[furthest] ?? 0;
       out[written * 2 + 1] = this.pointZ[furthest] ?? 0;
+      this.routeJumps[written] = this.pointJump[furthest] ?? 0;
+      this.routeHeights[written] = this.pointY[furthest] ?? 0;
       written += 1;
       anchor = furthest;
     }
@@ -3044,6 +3470,8 @@ export class NavGrid {
     if (written === MAX_ROUTE_WAYPOINTS) {
       out[(written - 1) * 2] = this.pointX[points - 1] ?? 0;
       out[(written - 1) * 2 + 1] = this.pointZ[points - 1] ?? 0;
+      this.routeJumps[written - 1] = 0;
+      this.routeHeights[written - 1] = this.pointY[points - 1] ?? 0;
     }
     return written;
   }
@@ -3106,12 +3534,13 @@ export class NavGrid {
       if (cell < 0 || this.blocked[cell] === 1) return -1;
       const node = this.nodeNearest(cell, previousHeight);
       if (node < 0) return -1;
-      if (this.nodeSample[node] !== 0 && !this.fitsAt(x, z, this.nodeHeight[node] ?? 0)) return -1;
+      const sample = this.nodeSample[node] ?? 0;
+      if ((sample & STAND_MASK) !== 0 && !this.fitsAt(x, z, this.nodeHeight[node] ?? 0)) return -1;
       const up = this.nodeUp[node] ?? 0;
       if (Math.abs(up - previousUp) > MAX_STEP) return -1;
       previousHeight = this.nodeHeight[node] ?? 0;
       previousUp = up;
-      cost += slice * this.costOf(cell);
+      cost += slice * this.costOf(cell) * (sample >= CLOSED_NODE ? CLOSED_COST : 1);
     }
     return cost;
   }
@@ -3303,6 +3732,12 @@ interface PendingBuild {
   lay: Lay | null;
 }
 
+/** No hops out of a node. */
+const NO_HOPS: readonly number[] = [];
+/** Scratch for a hop: its take-off, and up there ({@link NavGrid}'s `hopFrame`). */
+const _hopUp = new Vector3();
+const _hopAt = new Vector3();
+
 /** Scratch: the pieces round a cell being refined ({@link NavGrid.refineLevel}). */
 const _near: number[] = [];
 
@@ -3312,6 +3747,13 @@ function standOf(lay: Lay, level: number): number {
   if (open >= 0) return open;
   const fine = lay.stand[level] ?? 0;
   return fine > 0 ? fine : -1;
+}
+
+/** {@link standOf}, as a node keeps it: the stand point, with {@link CLOSED_NODE} on a closed level. */
+function standCode(lay: Lay, level: number): number {
+  const open = standOf(lay, level);
+  if (open < 0) return open;
+  return ((lay.shut[level] ?? 0) & CLOSED_LEVEL) !== 0 ? open | CLOSED_NODE : open;
 }
 
 /**

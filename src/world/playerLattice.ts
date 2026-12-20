@@ -27,14 +27,17 @@ export interface PlayerLatticeWorld {
  * - her own body, from the one object the put-down rule measures her by
  *   (`PLAYER_PUT_DOWN`): her width and her height;
  * - the space she is in, followed from space to space;
- * - the declared ways between levels — the lobby's stair (Decision 11).
+ * - the declared ways between levels — the lobby's stair (Decision 11);
+ * - ground the routes keep off (a closure: the railway's corridor) on the map
+ *   for her, dearly (`NavGridOptions.roam`) — Jim, 19 Dec 2026: *"if they tap
+ *   on the train track, their avatar should just go there."*
  *
  * Everything else — the floors, the walls, the bridges' decks, a bed or a
  * bench within a step that she walks over — is the physics world's own, as
  * `NavGrid` reads it.
  */
 export function playerNavGrid(world: PlayerLatticeWorld): NavGrid {
-  return new NavGrid(world.physics, PLAYER_PUT_DOWN, world.spaceBounds, world.routeConnectors);
+  return new NavGrid(world.physics, PLAYER_PUT_DOWN, world.spaceBounds, world.routeConnectors, { roam: true });
 }
 
 /**
