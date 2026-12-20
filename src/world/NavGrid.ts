@@ -358,6 +358,12 @@ const JUMP_CELLS = 5;
 const JUMP_COST = 40;
 /** And each metre it drops her, in cell units: a stair down beats jumping off the deck it serves. */
 const JUMP_DROP_COST = 8;
+/**
+ * How many nodes a drop's landing must reach before it is the open park, not
+ * a pit (`NavGrid`'s `getsBack`): about 2000 m² of floor. The castle's
+ * courtyard, roof and wall walks together are well under it.
+ */
+const POCKET_NODES = 8000;
 /** `cameVia` of a hop ({@link NavGrid.findRoute}'s jumps): not a connector's number, which count from 1 either way. */
 const JUMP_VIA = 0x3fffffff;
 
@@ -2872,6 +2878,21 @@ export class NavGrid {
   private hopRoom = new Uint8Array(0);
   /** {@link hopClear}'s answers for this lattice, by the pair of nodes. */
   private hopClears = new Map<number, boolean>();
+  /** {@link hopClearOnce}'s: clear, and a drop she can come back from ({@link getsBack}). */
+  private hopAllowed = new Map<number, boolean>();
+  /**
+   * Per node, for this lattice ({@link getsBack}): 1 where she can walk out
+   * into the open park; otherwise 0, or once a pit is found, `1 +` the pit's
+   * number for every node of it.
+   */
+  private pitOf = new Int32Array(0);
+  private pits = 0;
+  /** {@link getsBack}'s flood: the nodes it has reached, by a stamp per flood, and in order. */
+  private backStamp = new Int32Array(0);
+  private backStamps = 0;
+  private backOrder = new Int32Array(0);
+  private backCount = 0;
+  private backFrom = -1;
   private hopsFor = -1;
 
   /**
@@ -2888,8 +2909,14 @@ export class NavGrid {
     if (this.hopsFor === this.generation && this.hopState.length >= this.nodeCount) return;
     this.hops.clear();
     this.hopClears.clear();
+    this.hopAllowed.clear();
     this.hopState = new Uint8Array(this.nodeHeight.length);
     this.hopRoom = new Uint8Array(this.nodeHeight.length);
+    this.pitOf = new Int32Array(this.nodeHeight.length);
+    this.pits = 0;
+    this.backStamp = new Int32Array(this.nodeHeight.length);
+    this.backStamps = 0;
+    this.backOrder = new Int32Array(this.nodeHeight.length);
     this.hopsFor = this.generation;
   }
 
@@ -2978,8 +3005,96 @@ export class NavGrid {
     return this.isClosed(to) || (leaves && this.isClosed(node));
   }
 
-  /** {@link hopClear}, with room to jump at the take-off ({@link roomToJump}), each asked once per lattice. */
+  /**
+   * **May her route take the hop from `from` to `to`?** It must fit
+   * ({@link hopFitsOnce}); and a drop deeper than her jump, which no hop takes
+   * back, must land somewhere she {@link getsBack} from. Asked once per pair
+   * per lattice.
+   */
   private hopClearOnce(from: number, to: number): boolean {
+    if (!this.hopFitsOnce(from, to)) return false;
+    if ((this.nodeUp[to] ?? 0) - (this.nodeUp[from] ?? 0) >= -JUMP_RISE) return true;
+    const key = from * this.nodeCount + to;
+    const known = this.hopAllowed.get(key);
+    if (known !== undefined) return known;
+    const allowed = this.getsBack(from, to);
+    this.hopAllowed.set(key, allowed);
+    return allowed;
+  }
+
+  /**
+   * **Can she get back from where a drop lands her?** Jim's castle has a
+   * courtyard inside its curtain wall, three metres under the wall's top and
+   * more under the roof: a hop off the roof (up the slide, #979) landed her in
+   * it, and nothing — no step, no stair, no hop — leads out again. A child in
+   * there is stuck for good (CLAUDE.md, "the player is not a ghost").
+   *
+   * So the landing is flooded the way she could go from it — walking, then
+   * her hops, every one that fits, drops included — and she gets back if the
+   * flood reaches the take-off, or somewhere already known to get back, or
+   * grows past {@link POCKET_NODES} (the open park: a pit that size is not one
+   * a drop has ever made). Run dry short of all three, it is a pit, and every
+   * node it reached is one: nothing in it reaches out of it, so from anywhere
+   * outside, a drop into it is refused at once.
+   *
+   * The nodes walked to from the landing before any hop are hers both ways
+   * (a step is the same step back), so when the landing is out in the open
+   * park, they all are. Back at the take-off only says she gets back *there*,
+   * which may itself be a pit (the castle's roof), so nothing is kept of it.
+   */
+  private getsBack(from: number, to: number): boolean {
+    const pit = this.pitOf[to] ?? 0;
+    if (pit === 1) return true;
+    if (pit > 1) return (this.pitOf[from] ?? 0) === pit;
+    this.backStamps += 1;
+    this.backCount = 0;
+    this.backFrom = from;
+    this.backFound = false;
+    this.backHome = false;
+    this.backVisit(to);
+    let walked = -1;
+    let next = 0;
+    let hopped = 0;
+    while (!this.backFound && !this.backHome && this.backCount <= POCKET_NODES) {
+      if (next < this.backCount) {
+        this.forEachStep(this.backOrder[next++] ?? 0, this.backStep, false, true);
+        continue;
+      }
+      if (walked < 0) walked = this.backCount;
+      if (hopped >= this.backCount) break;
+      const node = this.backOrder[hopped++] ?? 0;
+      this.forEachHop(node, (landing) => {
+        if (!this.backFound && !this.backHome && this.backStamp[landing] !== this.backStamps && this.hopFitsOnce(node, landing)) this.backVisit(landing);
+      });
+    }
+    if (this.backHome) return true;
+    if (this.backFound || this.backCount > POCKET_NODES) {
+      const mutual = walked < 0 ? this.backCount : walked;
+      for (let i = 0; i < mutual; i += 1) this.pitOf[this.backOrder[i] ?? 0] = 1;
+      return true;
+    }
+    this.pits += 1;
+    for (let i = 0; i < this.backCount; i += 1) this.pitOf[this.backOrder[i] ?? 0] = 1 + this.pits;
+    return (this.pitOf[from] ?? 0) === 1 + this.pits;
+  }
+
+  /** {@link getsBack}'s flood reached somewhere known to be the open park. */
+  private backFound = false;
+  /** {@link getsBack}'s flood reached the take-off. */
+  private backHome = false;
+  private backVisit(node: number): void {
+    if (this.backStamp[node] === this.backStamps) return;
+    this.backStamp[node] = this.backStamps;
+    if (this.pitOf[node] === 1) this.backFound = true;
+    if (node === this.backFrom) this.backHome = true;
+    this.backOrder[this.backCount++] = node;
+  }
+  private readonly backStep = (neighbour: number): void => {
+    if (!this.backFound && !this.backHome) this.backVisit(neighbour);
+  };
+
+  /** {@link hopClear}, with room to jump at the take-off ({@link roomToJump}), each asked once per lattice. */
+  private hopFitsOnce(from: number, to: number): boolean {
     this.freshHops();
     let room = this.hopRoom[from] ?? 0;
     if (room === 0) {
