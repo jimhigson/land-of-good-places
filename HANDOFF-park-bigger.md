@@ -91,3 +91,9 @@ each replay dearer. Hence run 3's 3 h probe timeout and per-seed processes.
   ~1.1 mm translation, both ends alike, at r=123 m (~38 deg lean). Unlean imprecision, not float32. Follow-up
   for the PR, not fixed here (a source change restarts every solve). s4 r0 also: paving 0.29 m inside a slide
   leg; spur-stall.spookyHouse through bridge-64.0's parapet (layout luck).
+- Rail Race support claims root cause (by reading): builder and registry share one tree
+  (park file stores (index, at, x, z) at full precision; trestleSpotsFromDecisions). The mm comes
+  from ParkFacts' decode, which re-derives the station by `stationOf(trunk top)` instead of the
+  stored `at`; a spot whose (x, z) is off `at`'s normal plane is unleant at a neighbouring station.
+  Instrument fix = decode at the stored `at`. Follow-up, not this run (never the sole failure so far:
+  s4 r0 post-merge was ferris kiosk + supports).
