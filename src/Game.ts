@@ -147,6 +147,12 @@ const CRUISER_CLOSE_IN_BY = 0.6;
 const CRUISER_OUT_OF_HER_EYES_SECONDS = 1.2;
 /** Her model is not drawn while the moving view is this near her eyes, metres: it would be inside her head. */
 const CRUISER_HIDE_HER_WITHIN = 0.9;
+/**
+ * The hot air balloon's close shot as she gets in and out: half-width and
+ * half-height round her, metres — her and the basket beside her.
+ */
+const BALLOON_CLOSE_HALF_WIDTH = 3.6;
+const BALLOON_CLOSE_HALF_HEIGHT = 2.6;
 
 /** Seconds a first-person ride's way in or out takes ({@link Game.sweepView}), as the Skyride's way out. */
 const RIDE_SWEEP_SECONDS = 1.2;
@@ -1156,6 +1162,7 @@ export class Game {
       this.world.coaster.rideView?.resize(width, height);
       this.world.railRace.rideView?.resize(width, height);
       this.world.ferrisWheel.rideView?.resize(width, height);
+      this.world.balloon?.resize(width, height);
       this.world.building.resizeRideCameras(width, height);
       this.world.hotel.resizeCinematic(width, height);
       this.sky.setAspect(width / Math.max(1, height));
@@ -1168,6 +1175,7 @@ export class Game {
       if (this.started && !this.revealHold.holding && !this.miniGames.hidesPark) this.draw(this.noteView());
     });
     this.world.train.rideView?.resize(window.innerWidth, window.innerHeight);
+    this.world.balloon?.resize(window.innerWidth, window.innerHeight);
     // The slide's two cameras, fitted once at boot as well as on every resize.
     // Its **trackside** camera is built in `Building`'s constructor rather than
     // on boarding, so on a window that never resizes it would otherwise render
@@ -1245,6 +1253,33 @@ export class Game {
       rideCamera(null);
     };
     this.world.coaster.onOut = (way) => this.walkOffTheCruiser(way);
+    // The hot air balloon: seen getting in and out as the Skyride is
+    // ({@link advanceBalloonShot}), through the same `RideGlide`. Let go
+    // mid-flight, she is put down on the deck behind the iris.
+    const balloon = this.world.balloon;
+    if (balloon) {
+      balloon.onRideChange = (riding, home) => {
+        if (riding) {
+          this.balloonZoom = this.camera.targetZoom;
+          this.balloonShot = 'in';
+          // Stood on the deck by the deep link: the camera is where she is now.
+          if (this.camera.focusPoint.distanceTo(this.player.position) > 6) this.camera.snapToPlayer(this.player.position);
+          this.balloonClose = Math.max(this.balloonZoom, this.camera.zoomToFit(BALLOON_CLOSE_HALF_WIDTH, BALLOON_CLOSE_HALF_HEIGHT, 0));
+          return;
+        }
+        if (home) {
+          this.balloonHome();
+          return;
+        }
+        this.balloonShot = null;
+        this.camera.setZoomTarget(this.balloonZoom);
+        this.transitions.irisWipe(() => {
+          this.cameraOverride = null;
+          this.player.group.visible = true;
+          this.camera.snapToPlayer(this.player.position);
+        });
+      };
+    }
     // The ginormous slide, ridden **chase** since 5 August 2026 (REQUIREMENTS
     // §9) — so, like the Rail Race, it passes `playerStaysVisible` and she is
     // not hidden. Reading the flag off the ride rather than writing `true` here
@@ -1836,6 +1871,7 @@ export class Game {
    */
   private endableRide(): { endRide(): void } | null {
     if (this.world.coaster.isRiding) return this.world.coaster;
+    if (this.world.balloon?.isRiding) return this.world.balloon;
     if (this.world.train.isRiding) return this.world.train;
     return null;
   }
@@ -2900,6 +2936,7 @@ export class Game {
     );
     this.advanceSweep(this.frameContext.dt);
     this.advanceCruiserShot(this.frameContext.dt);
+    this.advanceBalloonShot(this.frameContext.dt);
     // Straight after the camera moves and before the sky is drawn: the stars,
     // the moon and the sun all slide with the park so the night sky reads as a
     // place a long way off rather than as wallpaper stuck to the screen. Fed
@@ -3428,6 +3465,91 @@ export class Game {
     };
     this.cruiserWalking = true;
     if (!way || !this.tapNavigator.walkFor(way, done)) done();
+  }
+
+  /** The balloon's camera move under way: `'in'`, her getting in; `'out'`, getting out ({@link advanceBalloonShot}). */
+  private balloonShot: 'in' | 'out' | null = null;
+  private readonly balloonGlide = new RideGlide();
+  /** Seconds into the move home out of her eyes. */
+  private balloonOutFor = 0;
+  /** Her own zoom before the balloon's close shot took it, given back once she is out. */
+  private balloonZoom = 1;
+  /** The close shot's zoom ({@link BALLOON_CLOSE_HALF_WIDTH}). */
+  private balloonClose = 1;
+  private readonly balloonEye = new Vector3();
+
+  /**
+   * **The hot air balloon, seen getting in and out** — the Skyride's shot
+   * ({@link advanceCruiserShot}) for the balloon (Jim, 19 Dec 2026: *"Like
+   * elsewhere, the transition to first-person should be a camera sweep"*).
+   * Getting in, her own camera comes in close on her as she walks to the
+   * basket and hops in, then the view glides into her eyes ({@link RideGlide})
+   * and the balloon's camera has it. Home on the deck ({@link balloonHome}), the
+   * view glides back out of her eyes to her own camera, close, as she hops out.
+   */
+  private advanceBalloonShot(dt: number): void {
+    const balloon = this.world.balloon;
+    if (!balloon || this.balloonShot === null) return;
+    const glide = this.balloonGlide;
+    const eye = balloon.rideView?.camera ?? null;
+    if (this.balloonShot === 'in') {
+      const shot = balloon.boardingShot;
+      if (!eye || !balloon.isRiding || (this.cameraOverride !== null && this.cameraOverride !== glide.camera)) {
+        this.balloonShot = null;
+        return;
+      }
+      if (!shot) {
+        this.balloonShot = null;
+        this.cameraOverride = eye;
+        this.player.group.visible = false;
+        return;
+      }
+      if (shot.intoEyes <= 0) {
+        this.camera.setZoomTarget(lerp(this.balloonZoom, this.balloonClose, smoothstep(0, CRUISER_CLOSE_IN_BY, shot.climb)));
+        return;
+      }
+      if (this.cameraOverride !== glide.camera) {
+        glide.start(this.camera.camera, this.player.position);
+        this.cameraOverride = glide.camera;
+      }
+      glide.blend(eye, this.player.position, smoothstep(0, 1, shot.intoEyes));
+      this.player.group.visible = glide.camera.position.distanceTo(eye.getWorldPosition(this.balloonEye)) > CRUISER_HIDE_HER_WITHIN;
+      return;
+    }
+    if (this.cameraOverride !== glide.camera) {
+      this.balloonShot = null;
+      this.player.group.visible = true;
+      return;
+    }
+    this.balloonOutFor += dt;
+    const k = smoothstep(0, 1, this.balloonOutFor / CRUISER_OUT_OF_HER_EYES_SECONDS);
+    glide.blend(this.camera.camera, this.player.position, k);
+    this.player.group.visible = glide.camera.position.distanceTo(this.balloonEye) > CRUISER_HIDE_HER_WITHIN;
+    if (k >= 1) {
+      this.balloonShot = null;
+      this.cameraOverride = null;
+      this.player.group.visible = true;
+      this.camera.setZoomTarget(this.balloonZoom);
+    }
+  }
+
+  /** Home on the deck: her own camera put close on her, and the view glides there from her eyes as she gets out. */
+  private balloonHome(): void {
+    const eye = this.world.balloon?.rideView?.camera ?? null;
+    this.camera.snapToPlayer(this.player.position);
+    this.camera.snapZoomTarget(this.balloonClose);
+    if (!eye || this.cameraOverride !== eye) {
+      this.cameraOverride = null;
+      this.player.group.visible = true;
+      this.camera.setZoomTarget(this.balloonZoom);
+      return;
+    }
+    this.balloonGlide.start(eye, this.player.position);
+    eye.getWorldPosition(this.balloonEye);
+    this.balloonOutFor = 0;
+    this.balloonShot = 'out';
+    this.cameraOverride = this.balloonGlide.camera;
+    this.advanceBalloonShot(0);
   }
 
   /**

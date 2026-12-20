@@ -174,6 +174,9 @@ const RIDE_DEEP_LINKS: Readonly<Record<string, string>> = {
   // call it Skyride"); `/sky-cruiser` stays, for every link already out there.
   '/skyride': 'skyCruiser',
   '/ferris': 'spaceFerrisWheel',
+  // The hot air balloon (Jim, 19 Dec 2026): stood beside its basket on the
+  // launch deck and straight in — `BalloonRide.requestBoard`.
+  '/balloon': 'hotAirBalloon',
   // The ginormous slide, whose entrance is on the castle roof — the one ride
   // you otherwise have to climb a building to reach. The second link brings the
   // grown-up along, so the "in front, lying down" half of it can be seen

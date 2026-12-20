@@ -2359,8 +2359,10 @@ function waitForTheSeat(stallId: string, what: string): void {
 
 // The world rides, boarded as their chips board them (`World.boardStallRide`:
 // the Rail Race's on its station's platform, the ferris wheel's on its booth,
-// and the Sky Cruiser's next car from its station's deck), and left.
-for (const stallId of ['railRacer', 'skyCruiser', 'spaceFerrisWheel']) {
+// the Sky Cruiser's next car from its station's deck, and the hot air
+// balloon's basket from its launch deck — stood there first from wherever she
+// is, its `teleportTo`), and left.
+for (const stallId of ['railRacer', 'skyCruiser', 'spaceFerrisWheel', 'hotAirBalloon']) {
   settle();
   SPACES[0]!.enter();
   tick(0.2);
@@ -2699,7 +2701,7 @@ for (const [label, go] of [
 // The world rides, boarded as their chips board them, and ridden to their own
 // finish with her pets out. The Rail Race's own end sets her back on its
 // station's platform, which is what is judged here.
-for (const stallId of ['railRacer', 'skyCruiser', 'spaceFerrisWheel']) {
+for (const stallId of ['railRacer', 'skyCruiser', 'spaceFerrisWheel', 'hotAirBalloon']) {
   settle();
   SPACES[0]!.enter();
   tick(0.5);

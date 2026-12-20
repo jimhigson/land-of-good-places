@@ -80,6 +80,8 @@ import { worldPlanClaims } from './parkPlan';
 import { decideDesirePaths, decideWorldPhase } from './worldPhase';
 import { ROAD_FEATURE, entranceRoadClaims } from './entrance/roadCorridor';
 import { CRUISER_WALK_FEATURE } from './coaster/stationPlot';
+import { BalloonRide } from './balloon/BalloonRide';
+import { placeBalloon } from './balloon/placement';
 
 export interface WorldOptions {
   /** Passed straight to {@link Entrance} — see `EntranceOptions.arriveByBus`. */
@@ -185,6 +187,8 @@ export class World implements GameSystem {
   readonly dodgems: DodgemsPlot;
   /** The Space Ferris Wheel, ridden in the park itself. See its own header. */
   readonly ferrisWheel: FerrisWheelRide;
+  /** The hot air balloon and its launch deck (`balloon/`), or null on a park with no open lawn for the deck. */
+  readonly balloon: BalloonRide | null;
   readonly dayNight: DayNight;
   readonly npcs: NpcSystem;
   /**
@@ -554,6 +558,16 @@ export class World implements GameSystem {
     this.flowers.keepClearOfTapZones(tapZones);
     this.treeLights = new TreeLights(this.scenery.foliageOccluders, this.train.route);
 
+    // The hot air balloon's launch deck, on open lawn in the park as it now
+    // stands — everything solid and everything drawn is here but the crowd,
+    // who are built after it and walk round the deck like anything else.
+    // Chosen, not solved: see `balloon/placement.ts`.
+    this.balloon = placeBalloon(this, tapZones);
+    if (this.balloon) {
+      const { x, z } = this.balloon.site;
+      this.flowers.keepClearOfTapZones([{ x, z, pickRadius: this.balloon.deckRadius }]);
+    }
+
     // The other children in the park. Built last, because the waypoint graph
     // they wander is validated against the finished collision world — every
     // route is walked at build time and dropped if a wall or a tree is in the
@@ -660,6 +674,7 @@ export class World implements GameSystem {
       this.coaster.group,
       this.railRace.group,
       this.entrance.group,
+      ...(this.balloon ? [this.balloon.group] : []),
     ];
     // **Each of these is a space of its own, and is in the graph only while it
     // is drawn** (120 fps plan, step 2). Registered rather than `scene.add`ed:
@@ -965,6 +980,7 @@ export class World implements GameSystem {
       this.coaster.update(context);
       this.railRace.update(context);
       this.ferrisWheel.update(context);
+      this.balloon?.update(context);
     }
     if (crowdLive) this.train.carryPassengers(this.npcs.riders);
     // The Sky Cruiser's riders likewise, after its cars have moved and she has had first go at one.
@@ -1162,6 +1178,8 @@ export class World implements GameSystem {
     ['railRacer', () => this.railRace.requestBoard()],
     ['skyCruiser', () => this.coaster.requestBoard()],
     ['spaceFerrisWheel', () => this.ferrisWheel.requestBoard()],
+    // The hot air balloon has no booth; this id is its deep link's (`/balloon`).
+    ['hotAirBalloon', () => this.balloon?.requestBoard() ?? false],
   ]);
 
   /**
@@ -1206,6 +1224,8 @@ export class World implements GameSystem {
       ...this.train.interactZones(),
       // The Sky Cruiser's "Ride Skyride", on its entry platform: the car there for her.
       ...this.coaster.interactZones(),
+      // "Ride Balloon", on the basket standing on its deck.
+      ...(this.balloon?.interactZones() ?? []),
       ...this.flowers.interactZones(),
       ...this.entrance.interactZones(),
     ];
@@ -1257,6 +1277,7 @@ export class World implements GameSystem {
     this.coaster.platformWait?.attachPlayer(player);
     this.railRace.attachPlayer(player);
     this.ferrisWheel.attachPlayer(player);
+    this.balloon?.attachPlayer(player);
     // Lets the crowd push gently apart from the player instead of walking
     // through them (design feedback #31d) — see `NpcSystem.attachPlayer`.
     this.npcs.attachPlayer(player);
@@ -1323,6 +1344,7 @@ export class World implements GameSystem {
     this.building.dispose();
     this.railRace.dispose();
     this.ferrisWheel.dispose();
+    this.balloon?.dispose();
     this.flowers.dispose();
     this.dodgems.dispose();
   }
