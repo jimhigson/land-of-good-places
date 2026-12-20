@@ -392,3 +392,12 @@ outside the park, Sky Cruiser boards from its station — suspected my metric mi
 true metres vs ring built from plan outsets, outer rail ~12.4 > RIM_OUTSET_START 12) and 050fca7ed (bent booth
 corners vs plan-hypot side lengths in the stall invariant). Re-measure queued: scratchpad/pbig-why8.sh 5 0 ->
 pbig-why8-5-r0.{out,err}. If confirmed: revert both, redo in stages 2a/2d. Stage list sent; awaiting go.
+19:40: GO from coordinator: stage 0 started; each stage merges to main via its own PR when green on targeted
+checks. Run 8 + queue STOPPED (half-converted generator); worktrees park-bigger-run8, park-bigger-navctl removed.
+Reverted 050fca7ed (26b4d2bd0) and cff199a71 (24ea961d1) — redo in 2d and 2a. Reptile-house nav-frame wedge
+folded into stage 3 (don't chase now). Main's own nav-frame red (castle courtyard, #979) is another agent's.
+Stage 0: worktree .claude/worktrees/sphere-coords-0, branch feat/sphere-coords-0 (from origin/main 608b960b1),
+commit 61acab5bc; see HANDOFF-sphere-coords.md there. Checks running (job ber0po2qg): tsc, typecheck:test,
+vitest test/geo, check:flat-primitives.
+OPEN QUESTION for later stages: feat/park-bigger is 110 commits ahead of main and not merged; stages 1+ need
+its generator. Either park-bigger lands on main first, or stages build on park-bigger and land with it.
