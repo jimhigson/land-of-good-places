@@ -692,6 +692,10 @@ export class Game {
           this.world.library.standUp();
           return;
         }
+        // A tap where a wild pet's "Catch it!" was a moment ago is a press on
+        // it: the chip rides a running creature and can slip out from under a
+        // finger (`ActionChips.claimTap`).
+        if (this.actionChips.claimTap(point.ndcX, point.ndcY)) return;
         if (this.parade.handleTap(point)) return;
         // GAME_DESIGN.md's SELECTION RULE, step 1: a tap that lands on a thing
         // *selects* it and goes no further. Selection is free — it costs no

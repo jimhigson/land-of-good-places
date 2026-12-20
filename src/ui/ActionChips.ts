@@ -70,6 +70,16 @@ const EDGE_MARGIN = 14;
 /** Keys the chips name, in order. The first is the ordinary interact key. */
 const ACTION_KEYS = ['E', 'F', 'R'] as const;
 
+/**
+ * How many frames of where a moving chip was drawn {@link ActionChips.claimTap}
+ * remembers — at 120 fps about half a second, which is as far back as any
+ * `lateTapSeconds` reaches. Preallocated: this is written every frame.
+ */
+const RECENT_FRAMES = 64;
+
+/** Slack round a remembered chip, CSS pixels: a fingertip, not a cursor. */
+const CLAIM_SLACK_PX = 10;
+
 /** Clear air kept between the chips and her, in CSS pixels — the PLAYER RULE. */
 export const PLAYER_CLEARANCE_PX = 8;
 
@@ -133,6 +143,16 @@ export class ActionChips implements GameSystem, ManagedLabel {
    * way down as a wild pet's "Catch it!" faded is still meant for that pet.
    */
   private late: { zone: InteractZone; actions: readonly ZoneAction[]; until: number } | null = null;
+  /**
+   * **Where a moving chip was drawn, frame by frame** — for a zone with
+   * `lateTapSeconds` only, and for one zone at a time ({@link recentZone}):
+   * a ring of {@link RECENT_FRAMES} rectangles and the `performance.now()` of
+   * each. See {@link claimTap}.
+   */
+  private readonly recent = Array.from({ length: RECENT_FRAMES }, () => ({ left: 0, top: 0, right: 0, bottom: 0, at: -Infinity }));
+  private recentNext = 0;
+  private recentZone: InteractZone | null = null;
+  private recentActions: readonly ZoneAction[] = [];
 
   private readonly selection: Selection;
   private readonly activeCamera: () => Camera;
@@ -181,6 +201,60 @@ export class ActionChips implements GameSystem, ManagedLabel {
     this.sync(actions);
     this.wanted = this.place(zone);
     this.apply();
+    this.remember(zone, actions);
+  }
+
+  /**
+   * **A tap on the park where a moving chip just was** counts as pressing it,
+   * for a zone with `lateTapSeconds` (a wild pet's "Catch it!"). That chip
+   * rides on a running creature, so it can move out from under a finger in
+   * the moment the finger takes to come down — the tap then lands on the park
+   * behind it and walks her somewhere instead (measured: a touch dispatched at
+   * the chip's centre arrived as a walk marker at her feet). True if it was
+   * claimed, and the caller must then do nothing else with the tap.
+   */
+  claimTap(ndcX: number, ndcY: number): boolean {
+    const zone = this.recentZone;
+    const seconds = zone?.lateTapSeconds ?? 0;
+    const action = this.recentActions[0];
+    if (!zone || seconds <= 0 || !action) return false;
+    const width = this.root.parentElement?.clientWidth ?? window.innerWidth;
+    const height = this.root.parentElement?.clientHeight ?? window.innerHeight;
+    const x = (ndcX * 0.5 + 0.5) * width;
+    const y = (1 - (ndcY * 0.5 + 0.5)) * height;
+    const since = performance.now() - seconds * 1000;
+    for (const rect of this.recent) {
+      if (rect.at < since) continue;
+      if (x < rect.left - CLAIM_SLACK_PX || x > rect.right + CLAIM_SLACK_PX) continue;
+      if (y < rect.top - CLAIM_SLACK_PX || y > rect.bottom + CLAIM_SLACK_PX) continue;
+      this.forgetRecent();
+      this.setLate(null);
+      this.selection.commitLate(zone, action);
+      return true;
+    }
+    return false;
+  }
+
+  /** Writes this frame's chip into {@link recent}, while it is drawn for a zone that asked. */
+  private remember(zone: InteractZone, actions: readonly ZoneAction[]): void {
+    if (!this.shown || !((zone.lateTapSeconds ?? 0) > 0)) return;
+    if (this.recentZone?.id !== zone.id) this.forgetRecent();
+    this.recentZone = zone;
+    this.recentActions = actions;
+    const rect = this.recent[this.recentNext];
+    if (!rect) return;
+    rect.left = this.laidOut.left;
+    rect.top = this.laidOut.top;
+    rect.right = this.laidOut.right;
+    rect.bottom = this.laidOut.bottom;
+    rect.at = performance.now();
+    this.recentNext = (this.recentNext + 1) % RECENT_FRAMES;
+  }
+
+  private forgetRecent(): void {
+    for (const rect of this.recent) rect.at = -Infinity;
+    this.recentZone = null;
+    this.recentActions = [];
   }
 
   measure(_view: LabelView, out: ScreenRect): boolean {
