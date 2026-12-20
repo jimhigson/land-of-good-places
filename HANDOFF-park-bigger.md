@@ -258,3 +258,28 @@ Inventory (three read-only surveys, 20 Dec 14:30-14:45), in fix order:
   >26 m); HeldBalloon +Y; rainbowRing/Highlights flat discs; NpcSystem held pet y copy; Selection.ts:489,544 y reach;
   NavGrid standPointBeside cross-column y; TapNavigator same-level y; Sky.ts LEVEL_VIEW; /view up; checks listed by
   the survey (check-rail-race:256, parkFacts:4190/4239, entranceRoad:201, probe-ride-reach:83 ...).
+
+## 20 Dec 14:50 — sphere-frame generator, items 1-3 done, run 7 (seed 5 only) started 14:53
+Coordinator: area is TRUE metres (done b4a674a30); carry on in order, push after each item; report
+when seed 5 attempted after items 1-3.
+Owners added: terrain.ts groundArc (true metres between two columns' ground; plan hypot is the short
+reading, so plan prefilters stay exact), SphereFrame.groundAt/offsetOf; parkLayout.ts plotFrameAt/
+plotFrameOf/offsetInPlot/offsetInColumns/doorDirectionOf/plotYawOf; cruiserWindow.ts carInCastle;
+slide/planned.ts insideCastle(x,z,r,y)/insideCastleLocal/CRUISER_DRAWN_LINE; CoasterRoute.nearestDrawnPoint;
+boundaryProfile.ts trueAreaOfRadii/capAreaFactor; boundary.ts PARK_TARGET_AREA (35803 m2 true =
+1.5 x main's 23868 as drawn on 220 m); stallPlacement.ts standPointOf/boothGroundAt.
+KEY INSIGHT: a ride route's own frame (column + height over it, drawn by liftFromGround along the
+radial) keeps the radial column, so route-vs-route and route-vs-bent-building questions in that frame
+only need the true metric (groundArc); the world-space ones (slide chute, castle-local) need the drawn
+point. The survey's "2-5 m" for the cruiser route was about world x,z, not the column.
+Commits: f4861d56e doormats/aprons, 25c6dc5bf paths vs plot solids, f94574757 cruiser route + castle +
+footprints, 76ddb040f station + pylons, 9ba127467 slide (castle/plots/cruiser drawn, invariant too),
+3081ff34a plants vs cruiser heights, b4a674a30 true area, 8f5c9352b flat-ok x3 (check:flat-primitives
+green). Run 7 head = 8f5c9352b: scratchpad/pbig-run7.sh, 6 lanes on seed 5, logs pbig-seeds7/.
+While it runs, side worktree park-bigger-fix (pushed to the branch; main worktree is BEHIND, fast-
+forward it after run 7): e24ae8778 layout near draw/CORRIDOR_GAP/ring gap + ring street + train +
+Rail Race distances, d905991e3 booth stand points.
+Not yet: distanceToEdge in true metres (boundary.ts, used everywhere), layout bands (kept as plan
+radii, same coordinate as the boundary), booth corner quads (boothCorners), Rail Race trestle claims
+(rigid per-station lean, ~h*d/R), arrival sightline (generator stricter than invariant near the gate,
+so not a rejection source), paths.ts distanceToPlotEdge/streetSegmentClear/BLOCKERS, rail vocabulary.
