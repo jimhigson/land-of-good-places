@@ -129,7 +129,7 @@ export class TvRemote {
     // upright): the subtitles' band comes off the bottom, so the picture and
     // its words sit in the middle together rather than the words hanging
     // below a picture already in the middle.
-    const room = SUBTITLE_ROOM_REM * rootRem();
+    const room = SUBTITLE_BAND_REM * rootRem();
     const spare = (best.bottom - best.top) * height - (((best.right - best.left) * width) / 16) * 9;
     if (spare >= room * 2) best = { ...best, bottom: best.bottom - room / height };
     return best;
@@ -199,14 +199,18 @@ export class TvRemote {
   }
 
   /**
-   * Under the picture if the window has room for two lines there, else along
-   * its bottom edge, on it — and always as wide as the picture, so they read
-   * as the telly's.
+   * **Under the telly wherever there is room, the picture left clear** — a
+   * phone held upright has plenty below it (coordinator's review, 20 Dec
+   * 2026: words on the picture with empty screen beneath it are in the wrong
+   * place). Only when there is no room under it — a window wider than tall,
+   * where the picture already fills the height — do they go along the
+   * picture's bottom edge, on it, as a real telly's do. Always as wide as the
+   * picture, so they read as the telly's.
    */
   private place(picture: ScreenBox): void {
     const height = Math.max(1, this.container.clientHeight);
     const below = (1 - picture.bottom) * height;
-    const under = below >= SUBTITLE_ROOM_REM * rootRem();
+    const under = below >= SUBTITLE_BAND_REM * rootRem();
     const key = `${picture.left.toFixed(4)},${picture.right.toFixed(4)},${picture.top.toFixed(4)},${picture.bottom.toFixed(4)},${under}`;
     if (key === this.placedAt) return;
     this.placedAt = key;
@@ -214,7 +218,8 @@ export class TvRemote {
     style.left = `${picture.left * 100}%`;
     style.width = `${(picture.right - picture.left) * 100}%`;
     if (under) {
-      style.top = `${picture.bottom * 100}%`;
+      // Clear of the bezel under the glass too: nothing of the telly under the words.
+      style.top = `calc(${picture.bottom * 100}% + ${SUBTITLE_UNDER_GAP_REM}rem)`;
       style.bottom = '';
     } else {
       style.top = '';
@@ -224,8 +229,12 @@ export class TvRemote {
   }
 }
 
-/** Room below the picture, in rem, for the subtitles to go under it rather than on it: two big lines and their padding. */
-const SUBTITLE_ROOM_REM = 8;
+/** Room for the subtitles themselves, in rem: three big lines and their padding. */
+const SUBTITLE_ROOM_REM = 8.5;
+/** How far under the glass they start when they go under it, in rem: past the telly's bezel. */
+const SUBTITLE_UNDER_GAP_REM = 1.4;
+/** All the room under the picture they need to go there rather than on it. */
+const SUBTITLE_BAND_REM = SUBTITLE_ROOM_REM + SUBTITLE_UNDER_GAP_REM;
 
 /** The root UI scale, CSS pixels to the rem (the TEXT RULE's one size). */
 function rootRem(): number {
