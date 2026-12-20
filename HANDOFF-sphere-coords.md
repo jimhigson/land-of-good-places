@@ -26,4 +26,35 @@ lockf scratchpad/check.lock per job, each locked job <= 30 min; no check:exits l
 check`; solves outside the lock at nice 10, max 3 lanes; port 5879; push after every commit.
 
 ## Stage 2a (branch feat/sphere-coords-2a, worktree .claude/worktrees/sphere-coords-1)
-Layout + boundary + park file format 6.
+Layout + boundary + park file format 6. PAUSED 21 Dec by Jim (all work). No PR open yet; no solves queued.
+Branch heads: feat/sphere-coords = b37a30690 (main at #1008); feat/sphere-coords-2a = see `git log -1` (pushed).
+
+Done on 2a (all pushed; tsc + typecheck:test green; test/geo green):
+- d6f399ac2 owner: ownFrame/inOwnMetres/atOwnMetres (a rigid thing's own metres: tangent plane at the ground's
+  radius at its foot, tilt basis = Frame.setFromBearing at bearing 0), parkPointOfColumn/columnOf (transitional
+  world-column bridge). Tests incl. control (planet radius instead of ground radius misses the model by >2 cm).
+- 9224a68ab boundary on the sphere (src/world/boundary.ts profileBoundary -> GardenBoundary: containsAt,
+  distanceToEdgeAt, closerThanAt, radiusAtAngle, outlineAt; column face transitional; outline()/extent are
+  world columns). Area = ground area; radii solve (procgen/world/boundaryRadii.ts groundAreaB) Newton from the
+  plane's closed form; minCurvatureRadius is geodesic curvature (boundaryProfile.ts). Gate pin = arc of the
+  gate's ground column (transitional). geo/geodesic.ts angleToSegmentUnits (unit-vector kernel; arcToSegment
+  unchanged to the bit). Park file: `$p` tag (writer isParkPointShaped / plainData isParkPoint). FORMAT 6.
+- Consequence of format 6: every module that loads the park throws "no checked-in park" until seed 5 is re-solved.
+  Unit tests that only need the boundary: run with LGP_PARK_RESTART=0 (test/geo/boundaryDistance passes so).
+
+EXACT NEXT STEP: the layout on park points.
+1. src/world/parkLayout.ts PlacedEntry: add `at: ParkPoint`, `doormat: ParkPoint` as the owners; keep x, z,
+   entranceX, entranceZ as transitional world-column caches set ONLY by one factory (placedEntryOf) via columnOf.
+   fountain: { at, radius } + cached x, z. parkFileWriter writes only {id, at, doormat, footprint, boundingRadius,
+   signYaw}; parkFile.ts readLayout rebuilds through the factory.
+2. procgen/world/parkLayout.ts on the sphere: band = arcFromCentre; area-uniform draw on the cap (cos(arc/R)
+   uniform); near draws via atOwnMetres(ownFrame(near.at), ...); edge-band bisection with distanceToEdgeAt;
+   edge gaps distanceToEdgeAt; footprints/doormats/door.local/castle turret nudge in the plot's own metres
+   (inOwnMetres/atOwnMetres); lanes sampled as own-metres segments and tested in the other plot's own metres;
+   ring gap and spread via arcBetween; door-faces-in via the centre's direction in own metres; gate corridor
+   via arcToRun(p, centre, gate) + along-track; lawnOffLevel/railRaceSiteRefusal/NavGrid probes keep columns
+   (cached x/z) until their own stages. LayoutNudge dx/dz -> own metres of the entry.
+3. clearOfFootprints/clearOfPlots/shortlistFor (src/world/parkLayout.ts + procgen) keep their column API for now.
+4. Then re-solve seed 5 ONLY (LGP_SEEDS=5 pnpm run build:parks, nice 10, outside the lock, 1 lane), prove
+   with test:procgen-equivalent targeted checks on seed 5 + headless screenshots from a LOCAL PRODUCTION
+   PREVIEW (pnpm run preview --port 5879 --strictPort), and open PR feat/sphere-coords-2a -> feat/sphere-coords.
