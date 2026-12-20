@@ -1,9 +1,12 @@
-import { Mesh, type BufferGeometry, type CanvasTexture } from 'three';
+import { Mesh, type BufferGeometry, type CanvasTexture, type MeshToonMaterial } from 'three';
 import { decal, markShared, showMap, toonMaterial } from './materials';
 import {
   facePatchGeometry,
+  markBakedFace,
   paintExpressions,
+  paintExpressionsOnFill,
   type Expression,
+  type FacePaintOptions,
   type FacePatch,
   type FacePatchOptions,
 } from './faces';
@@ -63,6 +66,55 @@ export function sharedFacePatch(key: string, options: FacePatchOptions): FacePat
   };
 }
 
+/** A baked face whose textures are shared by every head of one kind. */
+export interface SharedBakedFace {
+  /** This head's own material: its map is one of the shared expressions. */
+  readonly material: MeshToonMaterial;
+  readonly expressions: Record<Expression, CanvasTexture>;
+  setExpression(name: Expression): void;
+  /** Gives a head whose UVs **are** the face window this face, and flags it. */
+  applyTo(mesh: Mesh): void;
+}
+
+const bakedCache = new Map<string, Record<Expression, CanvasTexture>>();
+
+/**
+ * {@link sharedFacePatch}'s baked counterpart, for an **authored** head whose
+ * UVs are its face window (the pets' `critter-head`, `art/blend/pets_build.py`):
+ * the face is painted into the head's own texture on its own fur colour
+ * (`createBakedFace`'s rule, and `src/art/models/CLAUDE.md`'s), not onto a
+ * patch in front of it.
+ *
+ * Baking costs one texture set **per colour**, which is why `faces.ts` keeps
+ * patches for heads whose colour comes from elsewhere. Here every head of a
+ * `key` is one colour — every kitten is tan — so one set per key serves them
+ * all, painted on first use and never freed by `disposeTree` (`markShared`).
+ * The material is still one per head, so one pet blinking asleep in her bed
+ * does not shut every other kitten's eyes.
+ */
+export function sharedBakedFace(key: string, fill: number, paint: FacePaintOptions): SharedBakedFace {
+  const cacheKey = `${key}:${fill.toString(16)}`;
+  let expressions = bakedCache.get(cacheKey);
+  if (!expressions) {
+    expressions = paintExpressionsOnFill(fill, paint);
+    for (const texture of Object.values(expressions)) markShared(texture);
+    bakedCache.set(cacheKey, expressions);
+  }
+  const set = expressions;
+  const material = toonMaterial(0xffffff, { map: set.neutral });
+  return {
+    material,
+    expressions: set,
+    setExpression(name: Expression) {
+      showMap(material, set[name]);
+    },
+    applyTo(mesh: Mesh) {
+      mesh.material = material;
+      markBakedFace(mesh);
+    },
+  };
+}
+
 /** Frees every shared face. Only needed when tearing the whole game down. */
 export function disposeSharedFaces(): void {
   for (const entry of cache.values()) {
@@ -70,4 +122,6 @@ export function disposeSharedFaces(): void {
     for (const texture of Object.values(entry.expressions)) texture.dispose();
   }
   cache.clear();
+  for (const set of bakedCache.values()) for (const texture of Object.values(set)) texture.dispose();
+  bakedCache.clear();
 }

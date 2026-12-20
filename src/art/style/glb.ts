@@ -264,6 +264,51 @@ export function readGlbParts(data: ArrayBuffer): Map<string, GlbPart> {
 }
 
 /**
+ * **A quantized part, expanded back to plain floats** — for a kit written by
+ * `art/blend/glb_quantize.py` (`KHR_mesh_quantization`: 16-bit positions
+ * dequantized by the node's uniform scale, byte normals).
+ *
+ * The positions come back in metres with the node's scale folded in, so the
+ * part's `scale` is one and everything downstream — bounds, outlines, merges,
+ * vertex normals — sees an ordinary geometry. A part that is already floats is
+ * returned as it is.
+ */
+export function expandQuantizedPart(part: GlbPart): GlbPart {
+  const position = part.geometry.getAttribute('position');
+  if (!position || position.array instanceof Float32Array) return part;
+  const { x, y, z } = part.scale;
+  if (Math.abs(x - y) > 1e-12 || Math.abs(x - z) > 1e-12) {
+    throw new Error(`glb: ${part.name} is quantized with a non-uniform scale; glb_quantize.py writes one step for all axes.`);
+  }
+  const geometry = new BufferGeometry();
+  const out = new Float32Array(position.count * 3);
+  for (let i = 0; i < position.count; i += 1) {
+    out[i * 3] = position.getX(i) * x;
+    out[i * 3 + 1] = position.getY(i) * x;
+    out[i * 3 + 2] = position.getZ(i) * x;
+  }
+  geometry.setAttribute('position', new BufferAttribute(out, 3));
+  const normal = part.geometry.getAttribute('normal');
+  if (normal) {
+    const n = new Float32Array(normal.count * 3);
+    const v = new Vector3();
+    for (let i = 0; i < normal.count; i += 1) {
+      v.set(normal.getX(i), normal.getY(i), normal.getZ(i)).normalize();
+      n[i * 3] = v.x;
+      n[i * 3 + 1] = v.y;
+      n[i * 3 + 2] = v.z;
+    }
+    geometry.setAttribute('normal', new BufferAttribute(n, 3));
+  }
+  const uv = part.geometry.getAttribute('uv');
+  if (uv) geometry.setAttribute('uv', uv);
+  const index = part.geometry.getIndex();
+  if (index) geometry.setIndex(index);
+  geometry.computeBoundingSphere();
+  return { name: part.name, geometry, position: part.position.clone(), quaternion: part.quaternion.clone(), scale: new Vector3(1, 1, 1) };
+}
+
+/**
  * **The images a `.glb` carries, by name** — the encoded bytes (PNG), for the
  * one asset that ships its own textures rather than painting them on a canvas:
  * the railway bridge's stone grain and normal map (ART_DIRECTION §7's

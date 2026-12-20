@@ -566,6 +566,20 @@ export function paintExpressions(base: FacePaintOptions = {}): Record<Expression
 }
 
 /**
+ * {@link paintExpressions}' baked counterpart: the whole expression set, each
+ * painted onto an opaque `fill` ({@link paintFaceOnFill}) for a head whose UVs
+ * are its face window. For a face shared by every copy of one creature
+ * (`sharedFace.ts`'s `sharedBakedFace`), where {@link createBakedFace}'s
+ * redraw-in-place machinery has nothing to redraw.
+ */
+export function paintExpressionsOnFill(fill: number, base: FacePaintOptions = {}): Record<Expression, CanvasTexture> {
+  const paints = expressionPaints(base);
+  const out = {} as Record<Expression, CanvasTexture>;
+  for (const name of EXPRESSIONS) out[name] = paintFaceOnFill(fill, paints[name]);
+  return out;
+}
+
+/**
  * The curved shell the face is painted on.
  *
  * A spherical patch centred on +Z (the character's forward direction), built at
@@ -692,6 +706,17 @@ const BAKED_FACE_FLAG = 'bakedFace';
 /** Was this mesh's texture and UV map written by {@link createBakedFace}? */
 export function isBakedFaceMesh(mesh: Mesh): boolean {
   return (mesh.userData as Record<string, unknown>)[BAKED_FACE_FLAG] === true;
+}
+
+/**
+ * Flags a mesh as wearing a baked face, exactly as {@link createBakedFace}'s
+ * `applyTo` does — for a head whose texture came from elsewhere (a face shared
+ * by every copy of a creature, `sharedFace.ts`), so `check:baked-face` and QA
+ * find it the same way.
+ */
+export function markBakedFace(mesh: Mesh): void {
+  (mesh.userData as Record<string, unknown>)[BAKED_FACE_FLAG] = true;
+  if (!mesh.name) mesh.name = 'bakedFace';
 }
 
 export interface BakedFaceOptions extends FacePaintOptions, FaceWindow {

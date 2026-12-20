@@ -190,6 +190,7 @@ question asked is whether the bytes still match.
 | `railwayTrack.glb` | `node … scripts/build-railway-track.mts` (Sculta) | 11 KB (packed 5.6 KB) | the park railway's track pieces (#51): rail head and foot, a length of the stone bed, a sleeper, a stone — 5 nodes, 116 triangles |
 | `railRaceStation.glb` | `pnpm run blend:rail-race-station` | 143 KB | the Rail Race station: five back-and-forth flights up a tower, a bridge over the boundary wall, the platform at the park's edge; a node per flight, landing and level of railings, so each can fade and be solid on its own; each flight one solid, treads on top and a smooth soffit under — 22 nodes, 2 844 triangles |
 | `spookyHouse.glb` | `pnpm run blend:spooky-house` | 175 KB | the Spooky House's outside, a purple haunted house after its map icon — 12 nodes, 5 024 triangles |
+| `pets.glb` | `pnpm run blend:pets` | 77 KB | the pets (#56): the bunny's, kitten's and mouse's shared plush body and head, and each one's ears and tail — 12 nodes, 5 182 triangles, quantized |
 
 **Two shapes of kit, and the difference matters.** Some are *models* a placer
 puts down whole (the castle's furniture, the hotel's fittings); some are **kits
@@ -1356,3 +1357,80 @@ packed outlines ship.
 - **Her fringe covers her forehead** down to about y = 22, so every design
   lives from the eyes down: round the eyes, the nose bridge, the cheeks, the
   muzzle and the chin.
+
+### 56 — The pets, modelled (`src/art/models/petAsset.ts`, `art/blend/pets_*.py`)
+
+Jim, 20 December 2026: *"the pets choose their own clothes themselves ... Model
+it all as real model meshes and re-model any pets which are currently made
+from geometric primitives."* The pets were spheres and cones in `pets.ts`. They
+are being remodelled a few at a time, so the clothes can then be fitted to
+real bodies. **Done: the Little Bunny, the Little Kitten and the Little
+Mouse.** Next: Trilla (the puff), then RiPika.
+
+The three share **one body and one head**, so one set of clothes fits all
+three. They differ in ears, tail and colour.
+
+- **The body** is one fused plush form: a round tummy, two little arms at its
+  sides and two big feet poking forward. It is a metaball field polygonised
+  finely, decimated to about 2 200 triangles, relaxed, and then every vertex is
+  pulled back onto the true field surface. Its normals are the field's own
+  gradient, so the toon bands run smooth. The cream belly is **cut into the
+  same surface** along a clean ellipse (its own node, `critter-belly`), not
+  a patch laid on top.
+- **The head** is a squashed sphere with baby-fat cheeks. Its UVs are the face
+  window, so the face is **painted into the head's own texture**
+  (`sharedBakedFace`, `src/art/models/CLAUDE.md`). There is one canvas per
+  kind and expression, shared, with a material per pet.
+- **Ears.**
+  - **The kitten's** are #988's pointed ears, as Jim approved them (*"The
+    kitten looks better now. Use that."*), rebuilt vertex for vertex from the
+    old `pointedEars()`.
+  - **The bunny's** are long cupped leaves, the right tip drooping forward (the
+    one asymmetry, ART_DIRECTION §4).
+  - **The mouse's** are round dishes.
+  - The bunny's and the mouse's pink is cut into the same surface as the fur,
+    like the belly.
+- **Tails.**
+  - The bunny has a lumpy cotton puff.
+  - The kitten's tail is a tapering question mark up her back.
+  - The mouse's is long and thin, pink, curled at the end.
+
+**Nodes** (one per colour, as `readGlbParts` wants):
+
+- `critter-body` and `critter-belly`, at the origin;
+- `critter-head` (UVs: the face window) and `{bunny,kitten,mouse}-ears` /
+  `-ears-inner`, **hinged at the head pivot**: the node translation is the
+  pivot, which the game reads off the file (`petPart('critter-head').position`);
+- `{bunny,kitten,mouse}-tail`, at the origin.
+
+The file carries shape only. `pets.ts` paints every node from `PALETTE`/`ART`
+and sizes the pet to `PET_RENDER_HEIGHT` by measuring it, as before.
+
+**The ink outline** of a surface cut into pieces is the hull of the whole
+(`petOutlineGeometry`: merged, welded, built once per kind). Outlining the fur
+alone drew its cut edge as a ragged line under the tummy, and a recessed pink
+panel showed its hull through as hairlines. The ears catch shadow but cast
+none, as the primitive ears did.
+
+**The pipeline:**
+
+- `art/blend/pets_build.py` builds `art/blend/pets.blend`.
+- `pets_export.py` writes `src/art/assets/pets.glb`, then **quantizes** it
+  (`art/blend/glb_quantize.py`, `KHR_mesh_quantization`: 16-bit positions by a
+  uniform node scale, byte normals). The pets ship in the boot set, which had
+  about 120 KB of headroom: as floats the module was 178 KB and took the set
+  over its 5 MiB budget; quantized it is 102 KB. `expandQuantizedPart`
+  (`glb.ts`) turns it back into plain floats once, at load.
+- `scripts/pack-pets-asset.mts` packs `petsGlb.ts`.
+- `pnpm run blend:pets` runs all three.
+- Every number lives in `art/blend/pets_constants.py`. The face canvas's guard
+  band is read from `faces.ts` (`ts_const`).
+
+The build asserts the node set and a 9 000-triangle budget. The export asserts
+that only head nodes carry a translation, that nothing is scaled or rotated,
+and that only the head carries UVs.
+
+**Renders:** `art/renders/pets/critters-before-after-*.png`, old above and new
+below. They come from the frozen line-up page `pet-samples.html?pets=…&yaw=…&pitch=…`
+(dev server only; `?debug=no-ink,no-shadow` strips the outlines or the shadows
+to tell an ink artefact from a modelling one).
