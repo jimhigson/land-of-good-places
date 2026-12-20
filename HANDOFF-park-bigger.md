@@ -158,3 +158,22 @@ parks/manifest.json is dirty during the run by design (restart pointers); every 
 acceptance; check all 16 at the end. Lock still held by pbig-chain3.sh until pbig-seeds.done.
 - 11:27 seed 5 validate:parks --fresh on run 5's source: accepted, restart 7, 146 measures, placement
   e9505b847a735194 (unchanged) -> no re-solve of seed 5.
+
+## 20 Dec 12:20: acceptance collapsed, fixing the lean (coordinator: keep run 5 going, fix once where owned)
+Main's park files log their own attempts: 16 of 49 accepted (33%). Runs 4+5 here: 1 of 29.
+Tally of rejection measures, runs 4+5 (main's rate in brackets): build 28% (22), coplanar 24% (18,
+mostly pre-fix run 4), gate-to-every-door 21% (2), cruiser boards 17% (18), paving under a solid 17% (6),
+slide battlements 14% (0), Rail Race claims 10% (0).
+Root causes found so far:
+- slide battlements: the lip was a world y (startY) -> loses the lean's cosine and sinks toward the
+  park middle. s2 r0 castle 69.7 m out, lean 20.6 deg: lip 0.57 m over the stone (designed 4.55).
+  FIXED 61bce33ec: lipRadiusOver() via castleToWorld.
+- paving under a slide leg: legs stood plumb in world y; top leaned 2+ m inward along the local up over
+  a Sky Cruiser approach (s4 r3: foot 1.50 m from paving, shadow -0.33 m). FIXED 61bce33ec: legs drawn
+  through placeOnSphere, footed by unplaceFromSphere(chute point); leansOverPaving deleted; car sweep
+  asked in the flat frame.
+- paving under the boundary wall at the gate (s6 r1): pre-existing, main had it 3x. Not lean.
+- station off its plot (s7 r0 2.52 m): pre-existing class (main s1 r6 3.77 m).
+Probing: cruiser door 0.05-0.06 m off its deck (invariant starts its ray 0.5 m up world y, then casts
+along -up: reads 0.5 sin^2(lean) on a level deck; scratchpad/pbig-door-probe.mts), Rail Race claim
+decode 1.4 mm (stationOf 3 steps? scratchpad/pbig-rr-probe.mts), gate-to-every-door (pbig-inv5b-*.log).
