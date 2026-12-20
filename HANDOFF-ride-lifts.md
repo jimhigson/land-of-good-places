@@ -63,5 +63,5 @@ take the lift; anyone may.
 - [x] seed 0 attempt on the checked-in park after these: only placement clauses remain
       (Rail Race path end -1.99 m; Skyride 2.25 m off its plot, exit lift on the path-end walk).
 - [ ] prove seed 0 by re-solve (LGP_SEEDS=0 build:parks, bundle2.sh) — do NOT commit parks/
-- [ ] screenshots seed 5 (bundle2.sh): skyride5-*, railrace5-* in scratchpad/ride-lifts
+- [x] screenshots seed 5, wheelchair: skyride5-1..4, railrace5-1..4 in scratchpad/ride-lifts; both ride end to end
 - [ ] delete scripts/_probe-*.mts (untracked scratch), PR
