@@ -55,7 +55,7 @@ describe('park point', () => {
     for (const p of spread()) {
       worldOf(p, 0, world);
       const back = parkPointOfWorld(world.x, world.y, world.z);
-      worst = Math.max(worst, Math.hypot(back.parkX - p.parkX, back.parkZ - p.parkZ));
+      worst = Math.max(worst, Math.hypot(back.parkX - p.parkX, back.parkZ - p.parkZ)); // flat-ok: a round trip of the representation itself, compared number for number
     }
     expect(worst).toBeLessThan(1e-6);
   });
@@ -66,7 +66,7 @@ describe('park point', () => {
     const world = new Vector3();
     for (const p of spread()) {
       worldOf(p, 0, world);
-      worst = Math.max(worst, Math.abs(world.y - terrainHeight(world.x, world.z)));
+      worst = Math.max(worst, Math.abs(world.y - terrainHeight(world.x, world.z))); // flat-ok: the drawn ground's own height function, asked at the very column the point landed in
     }
     expect(worst).toBeLessThan(1e-6);
   });
@@ -185,7 +185,7 @@ describe('park point', () => {
     let worst = 0;
     for (const p of spread()) {
       const back = parkPointOfDirection(directionOf(p, dir));
-      worst = Math.max(worst, Math.hypot(back.parkX - p.parkX, back.parkZ - p.parkZ));
+      worst = Math.max(worst, Math.hypot(back.parkX - p.parkX, back.parkZ - p.parkZ)); // flat-ok: a round trip of the representation itself, compared number for number
     }
     expect(worst).toBeLessThan(1e-6);
     expect(groundRadiusToward(directionOf(parkPolar(1, 60), dir))).toBeGreaterThan(R - 20);
