@@ -1,5 +1,7 @@
 import { lazyArrayView, lazyView } from '../boot/lazyView';
 import { registerPlanCache } from '../boot/planCaches';
+import { Vector3 } from 'three';
+import { SphereFrame } from '../world/terrain';
 import { CAMERA_FACING_YAW } from '../core/constants';
 import { ANCHORS_BY_ID } from '../world/anchors';
 import { counterFacing, placedEntry } from '../world/parkLayout';
@@ -242,17 +244,45 @@ export interface StallStand {
  * regenerated.
  */
 function standsFor(placements: StallPlacements): readonly StallStand[] {
-  return Object.entries(placements).map(
-  ([id, placement]) => {
-    const reach = placement.standDistance ?? STALL_STAND_DISTANCE;
-    return {
-      id,
-      x: placement.position[0] + Math.sin(placement.facing) * reach,
-      z: placement.position[1] + Math.cos(placement.facing) * reach,
-    };
-  },
-);
+  return Object.entries(placements).map(([id, placement]) => {
+    const [x, z] = standPointOf(placement);
+    return { id, x, z };
+  });
 }
+
+/**
+ * **Where a child stands to be served at this booth** — the one owner, for the
+ * stands the game seeds waypoints at ({@link STALL_STANDS}) and the stand the
+ * booth search keeps walkable (`procgen/world/stallBuilder.ts`).
+ *
+ * `standDistance` out along the booth's facing in the booth's own metres, at
+ * the ground column the booth draws that point over ({@link boothGroundAt}).
+ */
+export function standPointOf(placement: StallPlacement): readonly [number, number] {
+  const reach = placement.standDistance ?? STALL_STAND_DISTANCE;
+  return boothGroundAt(placement, 0, reach);
+}
+
+/**
+ * **The ground column a booth draws its own point `(across, out)` over** —
+ * `across` to its right, `out` along its facing, metres of the booth's own,
+ * round its position. A booth is stood on the planet at its position and bent
+ * about it (`standOnSphere`, `geo/warp.ts`), so its metres run along the ground
+ * (`SphereFrame.groundAt`): read as a plan offset, the radial part came out
+ * short by the lean's cosine.
+ */
+export function boothGroundAt(placement: StallPlacement, across: number, out: number): readonly [number, number] {
+  const sin = Math.sin(placement.facing);
+  const cos = Math.cos(placement.facing);
+  const at = SphereFrame.onGround(placement.position[0], placement.position[1]).groundAt(
+    across * cos + out * sin,
+    -across * sin + out * cos,
+    _boothGround,
+  );
+  return [at.x, at.z];
+}
+
+const _boothGround = new Vector3();
 export const STALL_STANDS: readonly StallStand[] = lazyArrayView(() => stalls().stands);
 
 /** The same stands, by id — for the one-off booths that build themselves. */

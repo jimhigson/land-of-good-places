@@ -1,4 +1,4 @@
-import { STALL_LAYOUT_IDS, STALL_PLACEMENTS, STALL_STAND_DISTANCE, clearStallShifts, setStallShift, stallShift, type StallPlacement } from '../../src/minigames/stallPlacement';
+import { STALL_LAYOUT_IDS, STALL_PLACEMENTS, boothGroundAt, clearStallShifts, setStallShift, stallShift, standPointOf, type StallPlacement } from '../../src/minigames/stallPlacement';
 import { shapesOverlap, type Claim, type GroundClaims } from '../../src/boot/groundClaims';
 import { boothBoxFor, boothClaims, type BoothBox } from '../../src/minigames/boothFootprint';
 import { PLAYER_RADIUS } from '../../src/core/constants';
@@ -39,12 +39,9 @@ function placementOf(id: string): StallPlacement {
 }
 
 
+/** The booth's stand point: `stallPlacement.ts`'s one owner, as drawn. */
 function standOf(placement: StallPlacement): readonly [number, number] {
-  const reach = placement.standDistance ?? STALL_STAND_DISTANCE;
-  return [
-    placement.position[0] + Math.sin(placement.facing) * reach,
-    placement.position[1] + Math.cos(placement.facing) * reach,
-  ];
+  return standPointOf(placement);
 }
 
 
@@ -69,12 +66,13 @@ function claimsFor(id: string, placement: StallPlacement): Claim[] {
 
 
 /** Every point a candidate booth's body covers, at {@link BODY_SAMPLE_STEP}. */
-function* bodyPoints(x: number, z: number, yaw: number, box: BoothBox): Generator<[number, number], void, void> {
-  const sin = Math.sin(yaw);
-  const cos = Math.cos(yaw);
+function* bodyPoints(x: number, z: number, yaw: number, box: BoothBox): Generator<readonly [number, number], void, void> {
+  // Where the booth draws each point of its body (`boothGroundAt`), not its
+  // plan offset from the position.
+  const placement: StallPlacement = { position: [x, z], facing: yaw };
   for (let lx = -box.halfWidth; lx <= box.halfWidth + 1e-9; lx += BODY_SAMPLE_STEP) {
     for (let lz = box.back; lz <= box.front + 1e-9; lz += BODY_SAMPLE_STEP) {
-      yield [x + lx * cos + lz * sin, z - lx * sin + lz * cos];
+      yield boothGroundAt(placement, lx, lz);
     }
   }
 }
