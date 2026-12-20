@@ -1321,6 +1321,29 @@ const POST_FOOT_RADIUS = 0.21;
 const CAP_RADIUS = 0.24;
 const CAP_SQUASH = 0.8;
 
+/**
+ * **A post's cylinder with its bottom cap deleted.** The post's foot stands on
+ * the ground at a wall's lower end (`wallBase`), so its bottom cap lies in the
+ * ground's own plane, within millimetres of the drawn terrain, and is never
+ * seen: `check:coplanar`'s `terrain | wooden-walls / CylinderGeometry`, seen on
+ * the steeper ground of the 198 m planet (19 December 2026, seed 5: 6.3 mm).
+ * `ART_DIRECTION.md`'s fix: delete the hidden face, never offset a surface.
+ * `CylinderGeometry`'s third group (material 2) is its bottom cap.
+ */
+function withoutBottomCap(geometry: CylinderGeometry): CylinderGeometry {
+  const index = geometry.getIndex();
+  const bottom = geometry.groups.find((group) => group.materialIndex === 2);
+  if (!index || !bottom) throw new Error('withoutBottomCap: expected an indexed cylinder with a bottom cap group');
+  const kept: number[] = [];
+  for (let i = 0; i < index.count; i += 1) {
+    if (i >= bottom.start && i < bottom.start + bottom.count) continue;
+    kept.push(index.getX(i));
+  }
+  geometry.setIndex(kept);
+  geometry.clearGroups();
+  return geometry;
+}
+
 function buildWoodenWalls(physics: Physics, built: PlacedWallRun[], runs: readonly WallRun[]): Group {
   const group = new Group();
   group.name = 'wooden-walls';
@@ -1335,7 +1358,7 @@ function buildWoodenWalls(physics: Physics, built: PlacedWallRun[], runs: readon
   const boardMaterial = toonMaterial(0xffffff, { map: woodTexture(1, 1) });
   const postMaterial = toonMaterial(PALETTE.woodDark);
   const capMaterial = toonMaterial(PALETTE.woodLight);
-  const postGeometry = new CylinderGeometry(0.19, POST_FOOT_RADIUS, 1, 8);
+  const postGeometry = withoutBottomCap(new CylinderGeometry(0.19, POST_FOOT_RADIUS, 1, 8));
   const capGeometry = new SphereGeometry(CAP_RADIUS, 10, 8);
 
   /**

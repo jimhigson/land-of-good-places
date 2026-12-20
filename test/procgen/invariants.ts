@@ -15119,9 +15119,11 @@ const stallsAreDrawnClaimedAndSolidTogether: Invariant = (facts) => {
       wallsProbed += 1;
       const midX = (shape.x1 + shape.x2) / 2;
       const midZ = (shape.z1 + shape.z2) / 2;
-      if (drawnWallAt(facts, drawnParts, shape, midX, midZ)) {
+      const drawnAt = drawnWallAt(facts, drawnParts, shape, midX, midZ);
+      if (drawnAt) {
         wallsDrawn += 1;
-        const blockers = physics.groundBlockers(midX, midZ, shape.halfWidth, KID_HEIGHT);
+        // On the drawn face the ray met, not the claim's middle (see `drawnWallAt`).
+        const blockers = physics.groundBlockers(drawnAt.x, drawnAt.z, shape.halfWidth, KID_HEIGHT);
         if (blockers === null) {
           wrong.push(`seed ${facts.seed}: the '${stall.id}' booth's wall at (${midX.toFixed(2)}, ${midZ.toFixed(2)}) has no ground under it — nothing was measured there`);
         } else if (!blockers.some((c) => physics.infoOf(c)?.owner === 'booth')) {
@@ -16411,6 +16413,13 @@ const _wallRay = new Raycaster();
  * with the ground there, aimed at the middle: if any meets one of the booth's
  * drawn parts, there is a wall (a counter is met at the knee, a panel or the
  * back wall at both). A side the drawing leaves open meets nothing.
+ *
+ * Returns **where** the ray met the drawing, or null. The claim is laid out
+ * flat and the booth stands leant to the planet, so a wall `d` from the booth's
+ * origin is drawn `d (1 - cos lean)` nearer it in plan than claimed: 0.29 m for
+ * a back wall at 32 deg, which the park reached once it grew by half on a 198 m
+ * planet (19 December 2026). The solid question is then asked where the drawing
+ * actually has material, which is what it always said it asked.
  */
 function drawnWallAt(
   facts: ParkFacts,
@@ -16418,7 +16427,7 @@ function drawnWallAt(
   shape: { readonly x1: number; readonly z1: number; readonly x2: number; readonly z2: number; readonly halfWidth: number },
   midX: number,
   midZ: number,
-): boolean {
+): Vector3 | null {
   const ground = groundHeightAt(facts, midX, midZ);
   upAt(midX, ground, midZ, _wallUp);
   const length = Math.hypot(shape.x2 - shape.x1, shape.z2 - shape.z1) || 1;
@@ -16431,10 +16440,11 @@ function drawnWallAt(
       _wallAim.copy(_wallNormal).multiplyScalar(-side);
       _wallRay.set(_wallOrigin, _wallAim);
       _wallRay.far = 0.6 + shape.halfWidth + 0.3;
-      if (_wallRay.intersectObjects(parts as Mesh[], false).length > 0) return true;
+      const hit = _wallRay.intersectObjects(parts as Mesh[], false)[0];
+      if (hit) return hit.point.clone();
     }
   }
-  return false;
+  return null;
 }
 
 /** Does a small ball at `point` touch a solid `accept` takes? (A point asked of the physics world, inside a convex solid or on its drawn surface.) */

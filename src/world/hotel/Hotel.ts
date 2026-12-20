@@ -8,6 +8,7 @@ import type { Physics } from '../../physics/Physics';
 import { groundUnder } from '../building/ground';
 import { standInPlot, type AnchorPlots } from '../AnchorPlots';
 import { segmentAlongGround } from '../geo/segmentAlongGround';
+import { keepRigidOnSphere } from '../geo/warp';
 import type { Player } from '../../entities/Player';
 import type { OpenAreaPoint } from '../dismount';
 import type { InteriorControls } from '../building';
@@ -240,14 +241,18 @@ export class Hotel implements GameSystem {
     // (12.3 cm) and stood rigid; on the 198 m planet of 19 December 2026 it is
     // over it, so `standInPlot` bends it — and a bend only moves vertices, so
     // its long faces need the vertices to bend first (`segmentAlongGround`).
+    // The sliding doors join first, kept rigid: they move, so the bend stands
+    // them whole at their pivot on the bent facade rather than baking them —
+    // fitted after the bend, as they were, they stood flat off it.
+    this.fitOuterDoors();
     segmentAlongGround(this.gardenRoot);
     standInPlot(group, this.gardenRoot, plot.x, plot.z, 0, 0);
     group.add(this.gardenRoot);
     anchorPlots.setPlaceholderVisible('hotel', false);
 
     // **The tower as drawn** (#891): every crystal, the porch and the recess
-    // round the door, as their own triangles — taken before the sliding
-    // doors join the group, because they move. This replaced an undrawn
+    // round the door, as their own triangles — not the sliding doors, because
+    // they move. This replaced an undrawn
     // octagon of walls round the cluster, which once had six child-sized gaps
     // in it (Jim, playing, 9 Aug 2026: *"the hotel building is not solid, I
     // can walk straight through it"*); the crystals themselves close, and
@@ -261,8 +266,10 @@ export class Hotel implements GameSystem {
     // surface hid each other's crossings, so a point inside the spire read
     // as outside along some rays, and the rule stood her in it (check:exits,
     // park 5).
-    for (const piece of tower.root.children) this.physics.solid(piece, 'mesh', 'hotel tower');
-    this.fitOuterDoors();
+    for (const piece of tower.root.children) {
+      if (piece === this.outerDoors?.root) continue;
+      this.physics.solid(piece, 'mesh', 'hotel tower');
+    }
 
     // ------------------------------------------------------------ the rooms
     this.hotelRoot.name = 'the-land-hotel-inside';
@@ -822,6 +829,7 @@ export class Hotel implements GameSystem {
     const box = tower.doorGlow.geometry.boundingBox;
     if (!box) return;
     const outside = createEntranceDoors();
+    keepRigidOnSphere(outside.root);
     outside.root.position.set((box.min.x + box.max.x) / 2, box.min.y, box.max.z + 0.07);
     outside.setOpen(0);
     // Parented to the tower, so it takes the facade's yaw for free.

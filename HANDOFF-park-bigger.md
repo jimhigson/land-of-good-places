@@ -35,3 +35,14 @@ Old parks: max edge 103-115 m, mean 84.6. New: mean ~103.6, max ~141.
 BOUNDARY_CLEARANCE 2.5 (shortfall 3.55 m at rim 134.7 m on R=198). Fix: station rim is an
 angle round the planet (30 deg = old 110/220), `bandRimIsPlanet` exempts it from parkBandMax.
 Now shortfall 1.85, nearEdge 2.79-3.29 (main: 2.80-3.30), band max 99 m.
+
+## Seed 5 attempts r0-r2 (after station fix), findings
+- hotel: over the 13 cm rule on R=198 (was 12.3 cm on 220). Doors were fitted AFTER the bend,
+  unmarked -> flat, measured rigid. Fix: fit doors first, keepRigidOnSphere, skip in solids loop.
+- booth wall column (dodgems r0, waterFight r2, both ~104 m out, 32 deg lean): claims flat, drawing
+  leant -> wall drawn d(1-cos lean) nearer in plan. Measure now stands its column where drawnWallAt's
+  ray met the drawn wall (it already said it asks where the drawing has material).
+- wooden post bottom cap vs terrain (coplanar, r0): delete hidden bottom cap (withoutBottomCap).
+- left as layout luck (one restart each): arcade straight-on control (r0), Rail Race support
+  1.1 mm vs 1 mm slack (r2), cart hopper vs sleepers coplanar (asset face; r0, r2).
+- r1 failed ONLY the hotel.
