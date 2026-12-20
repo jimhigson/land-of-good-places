@@ -185,6 +185,33 @@ function readAccessor(json: GltfJson, bin: Uint8Array, index: number): BufferAtt
   return attribute;
 }
 
+/** glTF primitive modes this reader draws. */
+const TRIANGLES = 4;
+const TRIANGLE_STRIP = 5;
+
+/**
+ * **A triangle strip, unrolled into the triangle list the rest of the game
+ * expects** — once, at load.
+ *
+ * A strip spends one index per triangle where a list spends three, which is
+ * how the boot-set kits ship (`art/blend/glb_strip.py`). The GL rule: triangle
+ * `i` is `(s[i], s[i+1], s[i+2])` with its first two swapped on odd `i`, so
+ * every triangle keeps its winding. The degenerate triangles that stitch one
+ * strip to the next (a repeated index) are dropped.
+ */
+export function unrollTriangleStrip(strip: ArrayLike<number>, vertexCount: number): BufferAttribute {
+  const out: number[] = [];
+  for (let i = 0; i + 2 < strip.length; i++) {
+    const a = strip[i]!;
+    const b = strip[i + 1]!;
+    const c = strip[i + 2]!;
+    if (a === b || b === c || a === c) continue;
+    if (i & 1) out.push(b, a, c);
+    else out.push(a, b, c);
+  }
+  return new BufferAttribute(vertexCount > 65535 ? Uint32Array.from(out) : Uint16Array.from(out), 1);
+}
+
 /**
  * Every mesh in a `.glb`, keyed by its **node** name.
  *
@@ -216,8 +243,12 @@ export function readGlbParts(data: ArrayBuffer): Map<string, GlbPart> {
       );
     }
     const primitive = mesh.primitives[0] as GltfPrimitive;
-    if (primitive.mode !== undefined && primitive.mode !== 4) {
-      throw new Error(`glb: mesh ${meshIndex} is not TRIANGLES (mode ${primitive.mode}).`);
+    const strip = primitive.mode === TRIANGLE_STRIP;
+    if (primitive.mode !== undefined && primitive.mode !== TRIANGLES && !strip) {
+      throw new Error(`glb: mesh ${meshIndex} is neither TRIANGLES nor TRIANGLE_STRIP (mode ${primitive.mode}).`);
+    }
+    if (strip && primitive.indices === undefined) {
+      throw new Error(`glb: mesh ${meshIndex} is an unindexed strip; this reader unrolls indexed strips only.`);
     }
 
     const geometry = new BufferGeometry();
@@ -227,7 +258,9 @@ export function readGlbParts(data: ArrayBuffer): Map<string, GlbPart> {
       geometry.setAttribute(name, readAccessor(json, bin, accessor));
     }
     if (primitive.indices !== undefined) {
-      geometry.setIndex(readAccessor(json, bin, primitive.indices));
+      const index = readAccessor(json, bin, primitive.indices);
+      const vertices = geometry.getAttribute('position')?.count ?? 0;
+      geometry.setIndex(strip ? unrollTriangleStrip(index.array, vertices) : index);
     }
     geometry.computeBoundingSphere();
     geometries.set(meshIndex, geometry);
@@ -261,6 +294,42 @@ export function readGlbParts(data: ArrayBuffer): Map<string, GlbPart> {
   });
 
   return parts;
+}
+
+/** A named node with no mesh: a place, not a shape. */
+export interface GlbEmpty {
+  readonly name: string;
+  readonly position: Vector3;
+  readonly quaternion: Quaternion;
+  readonly scale: Vector3;
+}
+
+/**
+ * **Every named empty in a `.glb`** — the nodes with no mesh, keyed by name,
+ * with their own local transform. For the places an Artist marks rather than
+ * models: an attach point, a pivot, a scale one part borrows from another.
+ * Only top-level empties are meaningful here: a child's transform is relative
+ * to its parent, which this does not compose.
+ */
+export function readGlbEmpties(data: ArrayBuffer): Map<string, GlbEmpty> {
+  const { json } = splitChunks(data);
+  const empties = new Map<string, GlbEmpty>();
+  const matrix = new Matrix4();
+  json.nodes?.forEach((node) => {
+    if (node.mesh !== undefined || !node.name) return;
+    const position = new Vector3();
+    const quaternion = new Quaternion();
+    const scale = new Vector3(1, 1, 1);
+    if (node.matrix) {
+      matrix.fromArray(node.matrix).decompose(position, quaternion, scale);
+    } else {
+      if (node.translation) position.fromArray(node.translation);
+      if (node.rotation) quaternion.fromArray(node.rotation);
+      if (node.scale) scale.fromArray(node.scale);
+    }
+    empties.set(node.name, { name: node.name, position, quaternion, scale });
+  });
+  return empties;
 }
 
 /**
@@ -302,8 +371,10 @@ export function expandQuantizedPart(part: GlbPart): GlbPart {
   }
   const uv = part.geometry.getAttribute('uv');
   if (uv) geometry.setAttribute('uv', uv);
+  // A byte index (a part under 256 vertices, packed narrow to ship small) is
+  // widened: three's merge and weld helpers expect 16- or 32-bit indices.
   const index = part.geometry.getIndex();
-  if (index) geometry.setIndex(index);
+  if (index) geometry.setIndex(index.array instanceof Uint8Array ? new BufferAttribute(Uint16Array.from(index.array), 1) : index);
   geometry.computeBoundingSphere();
   return { name: part.name, geometry, position: part.position.clone(), quaternion: part.quaternion.clone(), scale: new Vector3(1, 1, 1) };
 }
@@ -352,6 +423,29 @@ export function base64ToArrayBuffer(base64: string): ArrayBuffer {
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
   return bytes.buffer;
+}
+
+/**
+ * **Z85** (ZeroMQ's base-85): five characters for every four bytes, where
+ * base64 spends four for every three — so a packed asset is 6% smaller as a
+ * module. The pets ship in the boot set, where that is about 7 KB
+ * (`pack-glb-asset.mts`' `encoding: 'z85'`). Its 85 characters include no
+ * quote and no backslash, so the text sits in a string literal as it is.
+ * Length a multiple of five; a `.glb` is always a multiple of four bytes long.
+ */
+export const Z85_ALPHABET = '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ.-:+=^!/*?&<>()[]{}@%$#';
+
+/** The bytes a {@link Z85_ALPHABET} text spells, four for every five characters. */
+export function z85ToArrayBuffer(text: string): ArrayBuffer {
+  const digit = new Uint8Array(128);
+  for (let i = 0; i < 85; i += 1) digit[Z85_ALPHABET.charCodeAt(i)] = i;
+  const view = new DataView(new ArrayBuffer((text.length / 5) * 4));
+  for (let c = 0; c < text.length; c += 5) {
+    let value = 0;
+    for (let k = 0; k < 5; k += 1) value = value * 85 + digit[text.charCodeAt(c + k)]!;
+    view.setUint32((c / 5) * 4, value);
+  }
+  return view.buffer;
 }
 
 /**

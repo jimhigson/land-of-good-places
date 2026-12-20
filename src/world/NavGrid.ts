@@ -1097,6 +1097,33 @@ export class NavGrid {
   }
 
   /**
+   * Is where a walker stands at `(x, z)`, on the level nearest `y`, ground the
+   * routes keep off — a closure ({@link CLOSED_COST}), such as the railway's
+   * corridor? False off the lattice: {@link canStandAt} says that.
+   */
+  standsClosedAt(x: number, z: number, y: number): boolean {
+    if (!this.ensureLattice()) return false;
+    const cell = this.cellAt(x, z);
+    if (cell < 0) return false;
+    const node = this.standableNodeIn(cell, y);
+    return node >= 0 && this.isClosed(node);
+  }
+
+  /**
+   * **Can a walker at `(ax, az)`, at height `ay`, walk straight to `(bx, bz)`?**
+   * The lattice's own chord test ({@link lineCost}), the one smoothing asks
+   * before it pulls a route straight, for a line no search planned: her
+   * straight walk while a far tap's route was found, on to the route's first
+   * waypoint (`TapNavigator`'s `routeLanded`). A lattice that is not laid
+   * as it stands (a collider has come or gone since) answers yes, as an
+   * unjudged line was before: nothing is known against it.
+   */
+  chordClear(ax: number, az: number, ay: number, bx: number, bz: number): boolean {
+    if (!this.latticeReady()) return true;
+    return this.lineCost(ax, az, ay, bx, bz) >= 0;
+  }
+
+  /**
    * The levels of the cell holding `(x, z)` — every height a walker of this
    * size can stand at there, highest first. Empty off the lattice. For the
    * instruments, which ask what the map says about one spot, and for

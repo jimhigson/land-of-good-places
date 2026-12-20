@@ -616,6 +616,17 @@ const tapAndWalk = (what: string, x: number, z: number, seconds = 2.5, how: (x: 
     if (!navigator.isNavigating && i > 1) break;
     frame();
   }
+  // **Her route lands before anything is aimed from its end.** A search
+  // slower than the window (the park's most expensive question, a goal inside
+  // the castle's back wall) used to leave no end, and the next tap was aimed
+  // from wherever she had walked by then: the CPU's to say. On #998 (20 Dec
+  // 2026) that route landed inside the window at CI's pace and not at this
+  // Mac's, and the taps after it went different ways on the two machines.
+  // She walks on while it is found, as she would.
+  for (let i = 0; i < Math.ceil(30 / DT) && lastRoute.end === null && navigator.isNavigating && navigator.routePending; i += 1) {
+    frame();
+    noteRouteEnd();
+  }
   return trace;
 };
 
@@ -644,23 +655,48 @@ const relativeTap = (what: string, dx: number, dz: number, seconds?: number): Ta
   tapAndWalk(what, player.position.x + dx, player.position.z + dz, seconds);
 
 /**
- * **Where the last tap's route ends**, as the search planned it — the last
- * waypoint, read every frame the navigator holds a route (an arrival clears
- * it). `null` until a route has landed.
+ * **A mall tap, aimed from where the last one's route ends** (`parkTap`'s
+ * reason, indoors). Aimed from wherever each 2.5 s walk had left her, the
+ * mall's taps went one way or another with the clock: on #998 (20 Dec 2026)
+ * some runs took her down the 1.2 m ledge to the plaza by the castle's porch
+ * and some did not, and from the porch the "towards the way out" walk went
+ * out of the door before the doorway tap was ever made. The first is aimed
+ * from where the door put her, which is the same spot every time.
  */
-const lastRoute: { end: { x: number; z: number } | null } = { end: null };
+const mallTap = (what: string, dx: number, dz: number, chained = true): TapTrace => {
+  const from = chained ? standAtLastRouteEnd() : player.position;
+  return tapAndWalk(what, from.x + dx, from.z + dz);
+};
+
+/**
+ * **Where the last tap's route ends**, as the search planned it — the last
+ * waypoint and its height, read every frame the navigator holds a route (an
+ * arrival clears it). `null` until a route has landed.
+ */
+const lastRoute: { end: { x: number; y: number; z: number } | null } = { end: null };
 function noteRouteEnd(): void {
-  const own = navigator as unknown as { route: Float32Array; routeLength: number };
+  const own = navigator as unknown as { route: Float32Array; routeHeights: Float32Array; routeLength: number };
   if (own.routeLength <= 0) return;
-  lastRoute.end = { x: own.route[(own.routeLength - 1) * 2] ?? NaN, z: own.route[(own.routeLength - 1) * 2 + 1] ?? NaN };
+  const last = own.routeLength - 1;
+  lastRoute.end = { x: own.route[last * 2] ?? NaN, y: own.routeHeights[last] ?? NaN, z: own.route[last * 2 + 1] ?? NaN };
 }
 
-/** Puts her down where the last tap's route ends, if it has one and she is not there. */
-function standAtLastRouteEnd(): { x: number; z: number } {
-  const end = lastRoute.end ?? { x: player.position.x, z: player.position.z };
-  if (Math.hypot(end.x - player.position.x, end.z - player.position.z) > 1e-3) player.teleport(end.x, end.z);
+/**
+ * Puts her down where the last tap's route ends, if it has one and she is not
+ * there — **at its height**. A route can end on a deck: on #998 (20 Dec 2026)
+ * the castle-wall tap's ended on the castle's roof deck, 2.75 m up, and put
+ * down by x and z alone (`Player.teleport`, the floor of the space) she stood
+ * on the courtyard floor under it, where no tap can walk her in at the door.
+ */
+function standAtLastRouteEnd(): { x: number; y: number; z: number } {
+  const end = lastRoute.end ?? { x: player.position.x, y: player.position.y, z: player.position.z };
+  // Off it in plan, or more than half a metre from it at all — a deck over her
+  // head is the second: the chord, not a y difference (the park is a sphere).
+  const off = Math.hypot(end.x - player.position.x, end.z - player.position.z) > 1e-3 || _routeEnd.set(end.x, end.y, end.z).distanceTo(player.position) > 0.5;
+  if (off) player.teleportTo(end.x, end.y, end.z);
   return end;
 }
+const _routeEnd = new Vector3();
 
 /**
  * **A park tap, aimed from where the last one's route ends** — she is put
@@ -701,7 +737,7 @@ const gardenDoorBands: readonly PortalBand[] = [
   ...world.arcade.doorBands(),
 ].filter((band) => spaceAt(band.centreX, band.centreZ) === SPACE_GARDEN);
 const reaimed: string[] = [];
-const parkTapAt = (what: string, aim: (from: { x: number; z: number }) => { x: number; z: number }): TapTrace => {
+const parkTapAt = (what: string, aim: (from: { x: number; z: number }) => { x: number; z: number }, chained = true): TapTrace => {
   const from = standAtLastRouteEnd();
   const aimed = aim(from);
   let trace: TapTrace;
@@ -715,8 +751,11 @@ const parkTapAt = (what: string, aim: (from: { x: number; z: number }) => { x: n
     const door = end ? gardenDoorBands.find((band) => bandContains(band, end.x, end.z)) : undefined;
     if (!door || turn >= 7 || spaceAt(player.position.x, player.position.z) !== SPACE_GARDEN) break;
     reaimed.push(`${what} (aimed at ${door.what}, turned ${(((turn + 1) * 180) / 4).toFixed(0)}°)`);
-    player.teleport(from.x, from.z);
+    player.teleportTo(from.x, from.y, from.z);
   }
+  // A tap whose route end is no place to start the next from (`chained`
+  // false): the next is aimed from where this one began.
+  if (!chained) lastRoute.end = { ...from };
   const p = player.position;
   parkTapEnds.push(`${what} → (${p.x.toFixed(1)}, ${p.z.toFixed(1)}) ${spaceAt(p.x, p.z)}`);
   return trace;
@@ -747,10 +786,20 @@ parkTap('far, 80 m', -70, 40);
 // stand on, so the search floods everything it can reach, the most expensive
 // question there is. The back wall, not the front: the closest she can get to
 // a point by the front door is the door, and that walks her in.
+//
+// **Not chained from.** Its route ends wherever the flood came closest, and
+// that is no place in the park to start a tap from: up the slide on the
+// castle's roof deck (#998, 20 Dec 2026), which in the game is the castle
+// roof's own space (the slide's top band takes her in), or, before the pit
+// rule, the walled courtyard, which has no way out. Stood there, the next
+// tap's route dropped off the front of the castle into its door band, and
+// before that one stood in the courtyard: the castle taps after both were
+// made from places a child cannot be. The next tap is aimed from where this
+// one began.
 const door = castleEntranceBand();
 const wallX = BUILDING_CENTRE_X;
 const wallZ = BUILDING_CENTRE_Z - BUILDING_HALF_Z + 1.5;
-parkTapAt('onto the castle wall', () => ({ x: wallX, z: wallZ }));
+parkTapAt('onto the castle wall', () => ({ x: wallX, z: wallZ }), false);
 parkTap('far, 82 m', 50, 65);
 note(`park taps, each aimed from the last one's route end: ${parkTapEnds.join('; ')}`);
 process.stderr.write(
@@ -805,10 +854,10 @@ for (let i = 0; i < 3000 && childPlanned < 0; i += 1) {
 }
 say(childPlanned > 0, `a crowd child's first plan on the mall was answered (${childPlanned} waypoints, ${childFrames} frame(s))`);
 if (inCastle) {
-  relativeTap('mall, 4 m', 4, 0);
-  relativeTap('mall, 12 m', -10, 6);
-  relativeTap('mall, 15 m', 12, -9);
-  relativeTap('mall, 19 m', -15, -12);
+  mallTap('mall, 4 m', 4, 0, false);
+  mallTap('mall, 12 m', -10, 6);
+  mallTap('mall, 15 m', 12, -9);
+  mallTap('mall, 19 m', -15, -12);
 }
 
 // 5. A tap on the mall's way out, through the real tap path.
@@ -820,7 +869,9 @@ if (inCastle && exit) {
   const x = exit.placed.originX + (o.minX + o.maxX) / 2;
   const z = exit.placed.originZ + o.z;
   const y = exit.placed.originY + o.floorY;
-  // Walk to within a few metres first, so the opening is on screen.
+  // Walk to within a few metres first, so the opening is on screen — from
+  // where the last mall tap's route ends (`mallTap`).
+  standAtLastRouteEnd();
   tapAndWalk('towards the way out', x, z - Math.sign(o.z || 1) * 4, 6);
   camera.snapTo(player.position);
   camera.update(context, player.position, player.velocity);

@@ -194,3 +194,171 @@ MOUSE_TAIL_PATH = [
 MOUSE_TAIL_RADIUS = (0.017, 0.008)
 TAIL_SIDES = 8
 TAIL_STEPS = 14
+
+# =============================================================================
+# The singing puff (Trilla) — one ball, a curl of hair on top, two little feet
+# =============================================================================
+#
+# The ball **is** the critter's head mesh, scaled: a squashed sphere with
+# baby-fat cheeks whose UVs are the face window, so her face is baked into the
+# ball like theirs and costs the boot set no new bytes. The old ball was 0.2 m
+# squashed (1, 0.92, 1.04); these are its semi-axes. The build writes the
+# scale into the `puff-ball` empty, so the game reads it rather than typing it.
+PUFF_BALL_SEMI = (0.2, 0.184, 0.208)
+# The ball's centre above the ground, in body space: the old PUFF_CENTRE_Y.
+PUFF_HEAD_PIVOT = (0.0, 0.225, 0.0)
+
+# The curl: a lock of hair from the crown, up and over forwards into a hook,
+# leaning off-centre — the one asymmetric feature (ART_DIRECTION §4). Head
+# space (origin at the ball's centre). A tapering tube, like the tails.
+# Its top stands where the old curl's did (0.267 m over the ball's centre, ink
+# and all), so she is as tall for her width as she was and the sizer gives her
+# the same ball: a taller curl would shrink everything under it.
+PUFF_CURL_PATH = [
+    (0.024, 0.150, -0.030),
+    (0.038, 0.192, -0.030),
+    (0.054, 0.226, -0.014),
+    (0.066, 0.238, 0.014),
+    (0.068, 0.226, 0.040),
+    (0.060, 0.204, 0.046),
+    (0.054, 0.196, 0.030),
+]
+PUFF_CURL_RADIUS = (0.034, 0.012)
+
+# Two little feet under the front of the ball (the pet only; the hat and the
+# backpack puff have none). Fused metaball lobes, as the critter's body, in
+# body space: (name, centre, semi-axes, yaw, stiffness).
+PUFF_FEET_LOBES = [
+    ("foot.L", (-0.072, 0.030, 0.100), (0.058, 0.034, 0.070), -0.25, 3.0),
+    ("foot.R", (0.072, 0.030, 0.100), (0.058, 0.034, 0.070), 0.25, 3.0),
+]
+PUFF_FEET_RESOLUTION = 0.008
+PUFF_FEET_TRIANGLES = 360
+
+# =============================================================================
+# Where clothes go — the wardrobe's attach points (feat/pet-wardrobe's
+# `measurePetFit`, `src/art/models/petClothes.ts`)
+# =============================================================================
+#
+# Body space, before the sizer: the frame every garment is modelled in. The
+# game hangs each on the part named in its comment, as an empty called
+# `attach.<slot>` (`pets.ts`), which `measurePetFit` prefers to measuring.
+#   hat    the crown, where a hat's band sits (on the head)
+#   torso  under the chin at the collar, where a jacket or dress hangs from
+#   foot   on the floor under the middle of each foot (L is −x)
+CRITTER_ATTACH = {
+    # The skull's top is at 0.30 + 0.1457; a band sits a little down into it.
+    "hat": (0.0, 0.432, -0.006),
+    # Where the head's underside meets the tummy, seen from the side.
+    "torso": (0.0, 0.215, 0.0),
+    "foot.L": (-0.084, 0.0, 0.108),
+    "foot.R": (0.084, 0.0, 0.108),
+}
+PUFF_ATTACH = {
+    "hat": (0.0, 0.396, -0.006),
+    "foot.L": (-0.072, 0.0, 0.100),
+    "foot.R": (0.072, 0.0, 0.100),
+}
+
+# =============================================================================
+# RiPika — the electric yellow mouse (`src/art/models/ripika.ts`)
+# =============================================================================
+#
+# Her old primitives' own numbers, so she keeps her proportions: a head 62% of
+# her height on a pear of a body, short legs with big cocoa feet, mitten paws,
+# chunky ears with cocoa tips, a tuft, and a three-slab lightning tail. Body
+# space, metres, standing on the floor, facing +z.
+#
+# Her skull **is** the critter's head mesh, scaled to her (her face is baked
+# into its UVs like theirs) — the `ripika-skull` empty carries the scale. Every
+# other head part is authored at RIPIKA_HEAD × the old figures and hinged at
+# the head pivot, so `buildRipikaHead(scale)` scales the whole head as one.
+RIPIKA_HEAD = ts_const("src/art/models/ripika.ts", "RIPIKA_HEAD_SCALE")
+RIPIKA_HEAD_PIVOT = (0.0, 0.75, 0.0)
+RIPIKA_SKULL_SEMI = tuple(0.315 * RIPIKA_HEAD * k for k in (1.06, 0.97, 1.0))
+
+# The body: an ellipsoid (the old torso blob), meshed in rings round the middle
+# of her tummy, so the cream is a cap of whole rings and its edge is a clean
+# curve. The pole leans down from straight ahead to where the old tummy sat.
+RIPIKA_TORSO_CENTRE = (0.0, 0.33, 0.0)
+RIPIKA_TORSO_SEMI = (0.245 * 1.02, 0.245 * 1.08, 0.245 * 0.94)
+RIPIKA_TUMMY_POLE = (0.0, -0.24, 1.0)
+RIPIKA_TUMMY_ANGLE = 0.66  # radians from the pole to the cream's edge
+RIPIKA_TORSO_SIDES = 18
+RIPIKA_TUMMY_RINGS = 4
+RIPIKA_TORSO_RINGS = 11  # pole to pole, the tummy's included
+
+# Ears: a lathe round each ear's own axis, its cocoa tip cut at a whole ring.
+# Ear space (unscaled, as the old builder): y up the ear, root at the base.
+# The right ear; the left is its mirror.
+RIPIKA_EAR_ROOT = (0.185, 0.235, -0.02)
+RIPIKA_EAR_ROLL = 0.44  # outward, radians
+RIPIKA_EAR_PITCH = -0.14  # back
+RIPIKA_EAR_PROFILE = [  # (height, radius); the root is buried in the skull
+    (-0.05, 0.098),
+    (0.02, 0.102),
+    (0.09, 0.084),
+    (0.16, 0.063),
+    (0.22, 0.042),
+    (0.265, 0.031),
+    (0.296, 0.022),
+    (0.313, 0.014),
+    (0.324, 0.006),
+]
+# Held to the old tip's height: she is the pet every other is sized to, and
+# builds to PET_RENDER_HEIGHT as she stands (`check:assets`).
+RIPIKA_EAR_TOP = 0.327
+RIPIKA_EAR_TIP_FROM = 4  # profile rings from this one up are cocoa
+RIPIKA_EAR_FLAT = 0.82  # front-to-back over side-to-side
+RIPIKA_EAR_SIDES = 12
+
+# The tuft: a small flame of a lock between the ears (unscaled, head space).
+# Its root is the old blob's buried end and its top the old blob's top.
+RIPIKA_TUFT_ROOT = (-0.088, 0.231, -0.03)
+RIPIKA_TUFT_ROLL = -0.45
+RIPIKA_TUFT_PROFILE = [(0.0, 0.03), (0.04, 0.046), (0.09, 0.048), (0.13, 0.034), (0.158, 0.017)]
+RIPIKA_TUFT_TOP = 0.175
+RIPIKA_TUFT_SIDES = 8
+
+# Limbs, each in its own pivot's space (the walk swings them). The right side;
+# the left is its mirror, made at load. Fused lobes, as the critter's body:
+# (name, centre, semi-axes, yaw, stiffness).
+RIPIKA_ARM_PIVOT = (0.235, 0.40, 0.0)
+RIPIKA_ARM_LOBES = [
+    ("arm", (0.012, -0.055, 0.0), (0.058, 0.095, 0.058), 0.0, 3.0),
+    ("paw", (0.035, -0.14, 0.01), (0.072, 0.066, 0.072), 0.0, 3.0),
+]
+# The mitten is cocoa past a plane across the arm: (point, direction down the arm).
+RIPIKA_PAW_CUT = ((0.022, -0.098, 0.0), (0.276, -0.961, 0.0))
+RIPIKA_LEG_PIVOT = (0.125, 0.19, 0.0)
+RIPIKA_LEG_LOBES = [
+    ("thigh", (0.0, -0.05, 0.0), (0.068, 0.098, 0.068), 0.0, 3.0),
+    ("foot", (0.0, -0.12, 0.035), (0.103, 0.074, 0.136), 0.0, 3.0),
+]
+# Where the old cocoa foot came out of the thigh.
+RIPIKA_FOOT_CUT = ((0.0, -0.072, 0.0), (0.0, -1.0, 0.0))
+RIPIKA_LIMB_RESOLUTION = 0.008
+RIPIKA_ARM_TRIANGLES = 300
+RIPIKA_LEG_TRIANGLES = 380
+
+# The tail: three rounded slabs in a zig-zag flash, warming to the tip. Tail
+# space (the old tail group's, before its cant): (size w × h, centre, roll).
+# Thickness and corner radius are every slab's. Scaled by RIPIKA_TAIL_SCALE.
+RIPIKA_TAIL_PIVOT = (0.0, 0.24, -0.2)
+RIPIKA_TAIL_SCALE = 1.15
+RIPIKA_TAIL_THICK = 0.075
+RIPIKA_TAIL_ROUND = 0.032
+RIPIKA_TAIL_SLABS = [
+    ("ripika-tail-root", (0.10, 0.20), (0.0, 0.09), 0.42),
+    ("ripika-tail-mid", (0.13, 0.21), (-0.1, 0.19), -0.5),
+    # The old tip slab hung off the middle one: at (0.03, 0.19) in its frame,
+    # turned 0.55 further. The build composes it into tail space.
+    ("ripika-tail-tip", (0.19, 0.19), (0.03, 0.19), 0.55, "ripika-tail-mid"),
+]
+
+RIPIKA_ATTACH = {
+    "hat": (0.0, 0.75 + 0.392, -0.02),
+    "torso": (0.0, 0.47, 0.0),
+    "foot.L": (-0.125, 0.0, 0.035),
+    "foot.R": (0.125, 0.0, 0.035),
+}

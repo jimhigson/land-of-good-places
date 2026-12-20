@@ -32,7 +32,9 @@
 import '../scripts/headless-canvas.mjs';
 import { Mesh, Object3D, Raycaster, SphereGeometry, Vector3, type Material } from 'three';
 import { createKid, KID_FACE } from '../src/art/models/kid.ts';
-import { buildRipikaHead } from '../src/art/models/ripika.ts';
+import { buildRipikaHead, RIPIKA_FACE_PAINT } from '../src/art/models/ripika.ts';
+import { critterFaceWindow } from '../src/art/models/petAsset.ts';
+import { createPet, createPuffCreature, CRITTER_FACE, PUFF_FACE_PAINT } from '../src/art/models/pets.ts';
 import { createRipikaStatue } from '../src/art/models/ripikaStatue.ts';
 import { createMini } from '../src/art/models/mini.ts';
 import { createBiscuit } from '../src/art/models/biscuit.ts';
@@ -332,14 +334,23 @@ checkHead({
   paint: { eyeY: KID_FACE.eyeY, eyeGap: KID_FACE.eyeGap, mouth: 'smile', mouthDrop: 0.215 },
 });
 
+// RiPika's skull is the critter head mesh (Dec 2026): its window is the one its
+// UVs were authored to, which the asset carries, and her paint is her own.
 const ripika = buildRipikaHead(1);
 checkHead({
   label: 'RiPika',
   root: ripika.group,
   skull: skullOf(ripika.group, 'RiPika'),
-  window: { spreadX: 1.85, spreadY: 1.85, tilt: 0.2 },
-  paint: { eyeY: 0.44, eyeGap: 0.46, mouth: 'cat', mouthDrop: 0.235 },
+  window: critterFaceWindow(),
+  paint: RIPIKA_FACE_PAINT,
 });
+
+// The bunny, kitten and mouse share that head and that window; Trilla's ball
+// is the same mesh again, scaled. One of each paint.
+const bunny = createPet('bunny');
+checkHead({ label: 'Little Bunny', root: bunny.root, skull: skullOf(bunny.root, 'Little Bunny'), window: critterFaceWindow(), paint: CRITTER_FACE });
+const puff = createPuffCreature({ variant: 'pet', seed: 1 });
+checkHead({ label: 'Trilla', root: puff.root, skull: skullOf(puff.root, 'Trilla'), window: critterFaceWindow(), paint: PUFF_FACE_PAINT });
 
 const mini = createMini();
 checkHead({
@@ -361,8 +372,8 @@ checkHead({
 
 // The fountain statue. Same head builder and same face window as RiPika above,
 // but it reaches them by the OTHER bake path — `applyStaticBakedFace`, the
-// one-canvas route for a face that never changes expression — so the remap it
-// does is genuinely separate code and needs its own ray cast.
+// one-canvas route for a face that never changes expression — which is
+// genuinely separate code and needs its own ray cast.
 //
 // Checked as the whole assembled statue rather than a bare head, which also
 // buys the assertion that nothing the statue owns stands in front of its face:
@@ -374,8 +385,8 @@ checkHead({
   label: 'RiPika statue',
   root: statue.root,
   skull: skullOf(statue.root, 'RiPika statue'),
-  window: { spreadX: 1.85, spreadY: 1.85, tilt: 0.2 },
-  paint: { eyeY: 0.44, eyeGap: 0.46, mouth: 'cat', mouthDrop: 0.235 },
+  window: critterFaceWindow(),
+  paint: RIPIKA_FACE_PAINT,
 });
 
 // The crowd's prototype must KEEP its patch — see `KidOptions.facePatch`.
