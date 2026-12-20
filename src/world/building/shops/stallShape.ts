@@ -196,6 +196,21 @@ export const COUNTER_HALF_WIDTH = 1.65;
 /** Where a skirt's outermost surface sits: flush on the counter's front face. */
 const SKIRT_FACE_Z = COUNTER_FRONT_Z + 0.04;
 
+/** How deep a `'picket'` skirt's rail is, front to back — its deepest part. */
+const PICKET_RAIL_DEPTH = 0.1;
+
+/** Where a picket's pales and rail stand, front to back: a hair inside the skirt's face. */
+const PICKET_Z = SKIRT_FACE_Z - 0.02;
+
+/**
+ * **The inside face of a `'picket'` skirt** — the back of its rail, the
+ * innermost thing it stands on the counter top. A display on the counter
+ * behind it (the sticker shop's pets) keeps clear of this rather than of a
+ * number of its own: when that pen had its own front posts, they stood in the
+ * picket, cap to cap.
+ */
+export const PICKET_INSIDE_Z = PICKET_Z - PICKET_RAIL_DEPTH / 2;
+
 /** The outward face of that panel — where the back dressing lies flush. */
 const BACK_PANEL_FACE_Z = BACK_PANEL_Z - BACK_PANEL_THICKNESS / 2;
 
@@ -771,11 +786,11 @@ function buildSkirt(style: StallStyle, accent: Material, trim: Material): Group 
     const width = (COUNTER_HALF_WIDTH * 2) / count;
     group.add(
       instanced(new BoxGeometry(width * 0.42, 0.2, 0.07), trim, count, (index, position) => {
-        position.set(-COUNTER_HALF_WIDTH + width * (index + 0.5), COUNTER_TOP_Y + 0.14, faceZ - 0.02);
+        position.set(-COUNTER_HALF_WIDTH + width * (index + 0.5), COUNTER_TOP_Y + 0.14, PICKET_Z);
       }),
     );
-    const rail = fitting(new BoxGeometry(COUNTER_HALF_WIDTH * 2, 0.07, 0.1), trim);
-    rail.position.set(0, COUNTER_TOP_Y + 0.22, faceZ - 0.02);
+    const rail = fitting(new BoxGeometry(COUNTER_HALF_WIDTH * 2, 0.07, PICKET_RAIL_DEPTH), trim);
+    rail.position.set(0, COUNTER_TOP_Y + 0.22, PICKET_Z);
     group.add(rail);
     return group;
   }
