@@ -25,9 +25,13 @@ off the furniture, not the walls.
 - Pet beds laid out by their DRAWN box (petBedFit().planBox, toy included), not
   the footprint radius: probe 27 caught the toy 0.232 m into the east wall.
 - Painting moved to west along −8.0 (its stand spot was inside a pet bed).
-- check:hotel #605 wake half counts only steps where the pet is drawn: the
-  overflow pet is >8 m (LOST_METRES) from its line place, so the leash hop
-  (backpack, invisible) is not a walk through a partition.
+- #605: the overflow pet (pet room) wakes >8 m (LOST_METRES) from her line in a
+  side bedroom; the leash hopped it into her backpack and popped it out beside
+  her while still drawn (ROOM_ASK 0.25 s < POP 0.34 s) — a drawn 9 m warp,
+  toy.star#3 (-8.5,-9.6)->(-15.9,-4.3) local. Fix in ParadeMember:
+  OUT_OF_BED_SECONDS = 10 after getOutOfBed, distance alone does not leash
+  (stuck rule still does). Probe restored to main's (counts every step);
+  only the CHECK_HOTEL_PETS knob remains in check-hotel.mts.
 - BATHROOM KEEPS ITS OLD 6.8 × 6.3 m (z-run x −15.4 from 1.7 to 8.0, x-run z 8.0
   from −22.2 to −15.4; lounge alcove behind it). Grown 1.5× it failed
   check:exits (5 "off the lattice … a trap" round the pan): the privacy roof
@@ -43,8 +47,10 @@ off the furniture, not the walls.
 - [x] tsc exit 0
 - [x] CONTROL on main code + 12 pets: check:hotel exit 1, probe 31 "66 cells
       UNREACHABLE … centred on local (−4.45, −6.31)" = behind the middle bed.
-- [ ] check:hotel default + CHECK_HOTEL_PETS=12 on branch after bathroom change
-- [ ] check:exits after bathroom change
+- [x] after bathroom change: check:exits exit 0; CHECK_HOTEL_PETS=12 probe 31
+      suite 0 unreachable (main: 66); check:hotel only red = #605 leash (above)
+- [ ] after leash fix (ae017416d): check:hotel + check:exits (hotel-4/exits-4.log)
+- [x] issue #971 filed (put-down under low ceilings)
 - [ ] vite build, preview :5874, boot /hotel-wardrobe?pets=6, PR
 - [ ] delete scripts/_tmp-*.mts (untracked), remove both worktrees
 Logs in /private/tmp/claude-501/s/721454580087/scratchpad/.
