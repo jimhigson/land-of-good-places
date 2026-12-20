@@ -4907,11 +4907,17 @@ export class HotelInterior {
       { prop: () => crystalCluster(0x40b2, crystals.eastCluster.scale, suiteCrystals), ...crystals.eastCluster },
       { prop: () => crystalPlanter(0x40b3, PALETTE.markerPink, suiteCrystals), ...crystals.bathroomPlanter },
     ]);
+    // The east one halfway between the middle bedroom's pane and her
+    // wardrobe, which stands in the room's north-east corner (20 Dec 2026)
+    // over where it used to hang (+8.4).
+    const northPanes = SUITE.windows.north;
+    const paneEast = northPanes
+      ? Math.max(...northPanes.at.filter((x) => x < wardrobeFoot.minX)) + northPanes.width / 2
+      : wardrobeFoot.minX - 4;
     this.hangOnWalls(shell, SUITE, {
       // Threaded between the three north windows, in the middle bedroom either
-      // side of its pane (−5.45…−3.25) and clear of the wardrobe (4.2…6.4)
-      // since the suite grew 1.5× (19 Dec 2026); ±3.6 before.
-      north: [-8.4, 8.4],
+      // side of its pane (−5.45…−3.25); ±3.6 before the suite grew 1.5×.
+      north: [-8.4, (paneEast + wardrobeFoot.minX) / 2],
       // The south sconce moved off z = 5.6 when the west pane did (the pane
       // now spans 5.15–6.65 there — see `SUITE.windows`); 3.6 lights the
       // bathroom from beside its own wall junction instead of from on the

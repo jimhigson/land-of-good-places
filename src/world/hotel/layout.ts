@@ -701,6 +701,13 @@ export const WALL_HALF_DEPTH = 0.25;
 /** Half-thickness of an internal partition (`Hotel.partitionRoom`). */
 export const SUITE_PARTITION_HALF = 0.2;
 
+/**
+ * The partition between the middle bedroom and the east one, its centre line
+ * (`SUITE.partitions`). Her wardrobe stands in the corner it makes with the
+ * north wall ({@link SUITE_WARDROBE}).
+ */
+export const SUITE_MIDDLE_EAST_PARTITION_X = 10.8;
+
 /** A rectangle of a room's floor, local metres. */
 export interface ClearRect {
   readonly minX: number;
@@ -2072,9 +2079,16 @@ export const SUITE_WALL_HEIGHT = 3.0;
  * **Twice the size it was built at** — Jim, 20 December 2026: *"The
  * wardrobe should be twice its current size in the hotel room."* Doubled
  * across and deep ({@link SUITE_WARDROBE}`.scale`), its back still against
- * the north wall and its middle where it was; and as tall as the room allows,
+ * the north wall; and as tall as the room allows,
  * not twice: 4.4 m would stand 1.4 m over the suite's 3.0 m walls, a pillar
  * out of a room with no ceiling (`check:hotel`, "No prop is a pillar").
+ *
+ * **In the corner, and easy to walk into** — Jim, 20 December 2026: *"Also
+ * make the wardrobe in the corner and more sensitive to walking into it so
+ * that it is easier to trigger."* Its back on the north wall and its east side
+ * on the partition to the east bedroom ({@link SUITE_MIDDLE_EAST_PARTITION_X}),
+ * doors open into the room; and the walk-in band starts outside its doors'
+ * tips ({@link suiteWardrobeBand}), so walking into the doorway opens it.
  *
  * **What it cost: both east columns of pet beds.** {@link petBedSlots} keeps
  * every bed a walkway ({@link PET_BED_WALKWAY}) clear of
@@ -2086,6 +2100,15 @@ export const SUITE_WALL_HEIGHT = 3.0;
  * where she is stood after ({@link SUITE_WARDROBE_STAND}), the pet beds and
  * `check:hotel`'s probe 35. All in the suite's local metres.
  */
+/** Its outside width across ({@link SUITE_WARDROBE}`.width`). */
+const WARDROBE_WIDTH = 4.4;
+/**
+ * How far its east side stands off the partition's face
+ * ({@link SUITE_WARDROBE}`.wallGap`): a stand-off over `check:coplanar`'s
+ * 1 cm for its side and its open east door, ink included.
+ */
+const WARDROBE_WALL_GAP = 0.05;
+
 export const SUITE_WARDROBE = {
   /**
    * **How much bigger than its first design it stands** (Jim, 20 Dec 2026).
@@ -2096,10 +2119,10 @@ export const SUITE_WARDROBE = {
    */
   scale: 2,
   /**
-   * The middle of it, across: a walkway east of the bedside table (1.92 m to
-   * its west side), and the east of the bedroom open floor to the partition.
+   * The middle of it, across: its east side `wallGap` off the east
+   * partition's face, so it stands in the north-east corner.
    */
-  x: 5.3,
+  x: SUITE_MIDDLE_EAST_PARTITION_X - SUITE_PARTITION_HALF - WARDROBE_WALL_GAP - WARDROBE_WIDTH / 2,
   /**
    * Its back panel's outside face. In front of the rainbow stripes on the
    * north wall (`SUITE.halfZ` 11.15), which stand 0.4 m off its line, 0.12 m
@@ -2111,8 +2134,10 @@ export const SUITE_WARDROBE = {
    * Inside, 4.0 m across: her 1.24 m and the router's half-metre lattice with
    * plenty to spare, so a tap inside it walks her in.
    */
-  width: 4.4,
+  width: WARDROBE_WIDTH,
   depth: 4.0,
+  /** How far its east side stands off the partition's face. */
+  wallGap: WARDROBE_WALL_GAP,
   /**
    * How tall its walls are: up to the room's own and a hand short of them —
    * never over (`check:hotel`'s "No prop is a pillar"; twice its first design
@@ -2150,34 +2175,49 @@ export function wardrobeFootprint(): ClearRect {
 }
 
 /**
- * **Where "All done!" stands her: on the floor between its open doors, a
- * stride out of it, facing the room** (`facing` 0 looks along +Z, `Player.facing`).
- * Outside the walk-in band by more than her radius, so standing here does not
- * walk her straight back in; the deep link `/hotel-wardrobe` stands her here
- * turned the other way, facing it.
+ * **How far out past its doors' tips the walk-in band reaches**: her radius,
+ * so it opens as her front reaches the doorway rather than once she is deep
+ * between the doors ({@link suiteWardrobeBand}).
+ */
+export const SUITE_WARDROBE_APRON = PLAYER_RADIUS;
+
+/**
+ * **Where "All done!" stands her: in front of its open doors, facing the
+ * room** (`facing` 0 looks along +Z, `Player.facing`). Outside the walk-in
+ * band by her radius and a little, so standing here does not walk her
+ * straight back in; the deep link `/hotel-wardrobe` stands her here turned the
+ * other way, facing it, a step from the band.
  */
 export const SUITE_WARDROBE_STAND = {
   x: SUITE_WARDROBE.x,
-  z: SUITE_WARDROBE_FRONT_Z + 1.0,
+  z: SUITE_WARDROBE_FRONT_Z + SUITE_WARDROBE_DOOR_REACH + SUITE_WARDROBE_APRON + PLAYER_RADIUS + 0.2,
   facing: 0,
 } as const;
 
 /**
  * **What the pet beds keep clear of**: its footprint, and the floor in front of
  * it that she walks up to it on — across its whole width, from its doors' ends
- * to her own width and a half-metre lane past them, so the way in is never a
- * squeeze between a pet bed and a door.
+ * to her own width and a half-metre lane past them, and past where "All done!"
+ * stands her ({@link SUITE_WARDROBE_STAND}), so the way in is never a squeeze
+ * between a pet bed and a door.
  */
 export function wardrobeKeepClear(): ClearRect {
   const foot = wardrobeFootprint();
-  return { ...foot, maxZ: foot.maxZ + 2 * PLAYER_RADIUS + 0.5 };
+  const lane = Math.max(foot.maxZ + 2 * PLAYER_RADIUS + 0.5, SUITE_WARDROBE_STAND.z + PLAYER_RADIUS);
+  return { ...foot, maxZ: lane };
 }
 
 /**
- * **The walk-in band**: the inside of the wardrobe, from a little way past its
- * front to its back panel, wall to wall. Walking into it —
+ * **The walk-in band**: the inside of the wardrobe and the doorway its open
+ * doors make, wall to wall, from its back panel out to a little past the
+ * doors' tips ({@link SUITE_WARDROBE_APRON}). Walking into it —
  * `bandWalkedThrough` along the line she walked, from outside it — is what
  * opens the clothes. World metres, like every portal band.
+ *
+ * **Out to the doors' tips and past them** (Jim, 20 Dec 2026: *"more
+ * sensitive to walking into it so that it is easier to trigger"*). It used to
+ * start 0.3 m inside the front, so at twice the size she had to walk 2.3 m in
+ * between the doors before anything happened.
  *
  * All the way to the back, not to the clothes' front: at twice its size the
  * rail hangs 0.9 m deep, and her middle reaches 0.28 m past the clothes'
@@ -2189,7 +2229,7 @@ export function wardrobeKeepClear(): ClearRect {
 export function suiteWardrobeBand(): PortalBand {
   const w = SUITE_WARDROBE;
   const back = w.backZ + w.panel;
-  const mouth = SUITE_WARDROBE_FRONT_Z - 0.3;
+  const mouth = SUITE_WARDROBE_FRONT_Z + SUITE_WARDROBE_DOOR_REACH + SUITE_WARDROBE_APRON;
   return {
     what: 'her walk-in wardrobe',
     centreX: SUITE.originX + w.x,
@@ -2301,7 +2341,7 @@ export const SUITE: HotelRoom = {
     { along: 'z', at: -12.0, from: -11.15, to: -1.7, doors: [] },
     // Bedroom2/bedroom3 boundary — was x = 3.4, moved 3.8 m east for the
     // same reason, from the other side; 10.8 since the 1.5× growth.
-    { along: 'z', at: 10.8, from: -11.15, to: -1.7, doors: [] },
+    { along: 'z', at: SUITE_MIDDLE_EAST_PARTITION_X, from: -11.15, to: -1.7, doors: [] },
     // The bathroom's own wall — it moved with the bedroom1/2 divider
     // (−4.2 → −8.0) for #274, which is what kept the bathroom itself exactly
     // the size it always was; since the 1.5× growth it stands 6.8 m off the
