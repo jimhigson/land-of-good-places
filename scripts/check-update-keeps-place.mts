@@ -1,0 +1,404 @@
+/**
+ * **Does a returning player come back to the same place after an update —
+ * the same space, the same room, the same deck?**
+ *
+ * Jim, 20 Dec 2026: *"Sometimes, when the game updates, it abruptly takes the
+ * player to a random starting spot again. Instead, it needs to migrate cleanly
+ * so they are still in the spot where they were before, in the same building,
+ * same room, etc."*
+ *
+ * The same two-build flow as `check:update-adoption` (one static server whose
+ * root is flipped — that flip is the deploy — and a persistent profile per
+ * case), but the second build is **not** the first with a new version string:
+ * it carries what a real deploy carries. A cosmetic change inside the park's
+ * source closure (which is what used to change `parkStamp` and throw her place
+ * away on almost every deploy) and **a moved interior** — the hotel suite's
+ * bedroom 2/3 partition moved 1.2 m east, onto the spot the hotel case saved
+ * her at, the shape of #983's suite resize.
+ *
+ * Three cases, each on its own fresh profile, each the real update path: she
+ * is playing on build A, a deploy lands, the gate asks, she presses "Take me
+ * there!", the page reloads into build B, she presses "keep playing":
+ *
+ * 1. **garden** — stood in the park by `/spawn`.
+ * 2. **hotel** — a save (written in the pre-`seed` format, so it is also the
+ *    old-save migration) standing her in the suite, in bedroom 3 beside the
+ *    partition build B moves onto her.
+ * 3. **castle** — on the great hall's deck, by `/castle?deck=1`.
+ *
+ * Where she is, is read from **the save** — `lgp:save`'s `place`, which the
+ * autosave writes from where she actually stands, and which is what the next
+ * boot will read. Build A's reading is the control: it must already be in the
+ * space the case put her in, or the case proved nothing.
+ *
+ * ```
+ * pnpm run check:update-keeps-place
+ * ```
+ *
+ * `KEEP_BUILDS=<dir>` reuses the two builds; `HEADED=1` shows the browser;
+ * `PORT` moves the server; `KEEPS_PLACE_CASES=garden,castle` runs a subset
+ * (announced on stderr). Chromium only: the browser engine is not what this
+ * is about — `check:update-adoption` owns that.
+ */
+import { spawnSync } from 'node:child_process';
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium, type BrowserContext, type Page } from 'playwright-core';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.resolve(HERE, '..');
+const PORT = Number(process.env.PORT ?? 5487);
+const ORIGIN = `http://127.0.0.1:${PORT}`;
+const SEED = 0;
+const SAVE_KEY = 'lgp:save';
+
+/** Unmoved geometry: the restore must put her back where she was, to within this (metres). */
+const SAME_SPOT = 0.5;
+/** Moved geometry: nearest standable spot, within this of where she was (metres). */
+const NEAREST_SPOT = 4;
+
+function assert(condition: boolean, message: string): asserts condition {
+  if (!condition) throw new Error(message);
+}
+
+// ------------------------------------------------------------------ builds
+
+/**
+ * **What build B changes** — each edit must match exactly once, or the patch
+ * has gone stale and the case would quietly test nothing.
+ */
+const B_PATCH: readonly { file: string; from: string; to: string; why: string }[] = [
+  {
+    file: 'src/world/hotel/layout.ts',
+    from: "{ along: 'z', at: 10.8, from: -11.15, to: -1.7, doors: [] }",
+    to: "{ along: 'z', at: 12.0, from: -11.15, to: -1.7, doors: [] }",
+    why: 'the moved interior: bedroom 2/3 partition 1.2 m east, onto the hotel case\'s saved spot',
+  },
+  {
+    file: 'src/world/hotel/layout.ts',
+    from: 'const SUITE_THEME: HotelTheme = {\n  wall: PALETTE.blossomWhite,',
+    to: 'const SUITE_THEME: HotelTheme = {\n  wall: PALETTE.stonePink,',
+    why: 'the cosmetic change, inside the park source closure',
+  },
+];
+
+/** The hotel case's saved spot, suite-local metres — on bedroom 3's floor in A, inside B's moved partition. */
+const HOTEL_SPOT = { x: 12.0, z: -6.0 };
+
+function run(cmd: string, args: readonly string[], cwd: string, env: NodeJS.ProcessEnv = process.env): void {
+  const result = spawnSync(cmd, args, { cwd, env, stdio: 'inherit' });
+  assert(result.status === 0, `${cmd} ${args.join(' ')} failed in ${cwd} (exit ${result.status})`);
+}
+
+function viteBuild(tree: string, version: string, outDir: string): void {
+  if (fs.existsSync(path.join(outDir, 'index.html'))) return;
+  process.stdout.write(`building ${version} from ${tree} …\n`);
+  run(process.execPath, [path.join(tree, 'node_modules', 'vite', 'bin', 'vite.js'), 'build', '--outDir', outDir, '--emptyOutDir'], tree, {
+    ...process.env,
+    APP_VERSION: version,
+  });
+}
+
+/**
+ * Build B's tree: this tree's HEAD in a detached worktree, plus this tree's
+ * uncommitted changes (so a fix under test is in both builds), plus
+ * {@link B_PATCH}.
+ */
+function treeB(buildRoot: string): string {
+  const tree = path.join(buildRoot, 'tree-b');
+  if (fs.existsSync(path.join(tree, 'node_modules'))) return tree;
+  run('git', ['worktree', 'add', '--detach', '--force', tree, 'HEAD'], ROOT);
+  const diff = spawnSync('git', ['diff', 'HEAD', '--binary'], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 28 });
+  if (diff.stdout.trim()) {
+    const apply = spawnSync('git', ['apply', '--whitespace=nowarn', '-'], { cwd: tree, input: diff.stdout });
+    assert(apply.status === 0, `carrying this tree's uncommitted changes into build B failed: ${String(apply.stderr)}`);
+  }
+  for (const edit of B_PATCH) {
+    const file = path.join(tree, edit.file);
+    const text = fs.readFileSync(file, 'utf8');
+    const count = text.split(edit.from).length - 1;
+    assert(count === 1, `B_PATCH (${edit.why}): expected one match in ${edit.file}, found ${count} — the patch is stale`);
+    fs.writeFileSync(file, text.replace(edit.from, edit.to));
+  }
+  run('pnpm', ['install', '--frozen-lockfile', '--prefer-offline', '--silent'], tree);
+  return tree;
+}
+
+function entryChunkOf(dir: string): string {
+  const match = /<script[^>]+src="\/assets\/(index-[^"]+\.js)"/.exec(fs.readFileSync(path.join(dir, 'index.html'), 'utf8'));
+  assert(!!match?.[1], `no module entry script in ${dir}/index.html`);
+  return match[1];
+}
+
+// ------------------------------------------------------------------ server
+
+const MIME: Readonly<Record<string, string>> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
+  '.txt': 'text/plain; charset=utf-8',
+  '.wasm': 'application/wasm',
+  '.png': 'image/png',
+  '.svg': 'image/svg+xml',
+};
+
+/** One root at a time; a missing `/assets/` file is a 404, never `index.html` (see `check:update-adoption`). */
+async function startServer(): Promise<{ root: string; close: () => Promise<void> }> {
+  const state = { root: '', close: async (): Promise<void> => {} };
+  const server = http.createServer((req, res) => {
+    const url = new URL(req.url ?? '/', ORIGIN);
+    let file = path.join(state.root, decodeURIComponent(url.pathname));
+    if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) {
+      if (url.pathname.startsWith('/assets/')) {
+        res.writeHead(404).end('gone with the last deploy');
+        return;
+      }
+      file = path.join(state.root, 'index.html');
+    }
+    res.writeHead(200, { 'content-type': MIME[path.extname(file)] ?? 'application/octet-stream', 'cache-control': 'public, max-age=0, must-revalidate' });
+    fs.createReadStream(file).pipe(res);
+  });
+  await new Promise<void>((resolve) => server.listen(PORT, '127.0.0.1', () => resolve()));
+  state.close = () => new Promise<void>((resolve) => server.close(() => resolve()));
+  return state;
+}
+
+// ------------------------------------------------------------------ the page
+
+interface Place {
+  readonly space: string;
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+}
+
+/** The save's place once the autosave has written it after `since` (ms epoch), or null. */
+async function savedPlaceAfter(page: Page, since: number, withinMs: number): Promise<Place | null> {
+  const deadline = Date.now() + withinMs;
+  while (Date.now() < deadline) {
+    const place = await page
+      .evaluate(
+        ([key, after]) => {
+          const raw = localStorage.getItem(key as string);
+          if (!raw) return null;
+          const save = JSON.parse(raw) as { at?: number; place?: Place };
+          return (save.at ?? 0) > (after as number) && save.place ? save.place : null;
+        },
+        [SAVE_KEY, since] as const,
+      )
+      .catch(() => null);
+    if (place) return place;
+    await page.waitForTimeout(500);
+  }
+  return null;
+}
+
+async function entryOf(page: Page): Promise<string> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await page.evaluate(() => document.querySelector<HTMLScriptElement>('script[type="module"][src]')?.src.split('/').pop() ?? '');
+    } catch (error) {
+      if (attempt > 40) throw error;
+      await page.waitForTimeout(250);
+    }
+  }
+}
+
+const show = (p: Place | null): string => (p ? `${p.space} (${p.x.toFixed(2)}, ${p.y.toFixed(2)}, ${p.z.toFixed(2)})` : 'no place written');
+const across = (a: Place, b: Place): number => Math.hypot(a.x - b.x, a.z - b.z);
+
+// ------------------------------------------------------------------ cases
+
+interface Case {
+  readonly name: string;
+  /** The space she is put in on build A. */
+  readonly space: string;
+  /** How far B may move her: geometry unmoved, or moved onto her. */
+  readonly within: number;
+  /** Puts her there on build A, on a page already controlled by A's worker; returns when the game is running. */
+  readonly place: (page: Page, stampA: string) => Promise<void>;
+}
+
+const keepPlaying = async (page: Page): Promise<void> => {
+  await page.waitForSelector('.welcome-keep', { timeout: 30_000 });
+  await page.click('.welcome-keep');
+};
+
+const CASES: readonly Case[] = [
+  {
+    name: 'garden',
+    space: 'garden',
+    within: SAME_SPOT,
+    place: async (page) => {
+      await page.goto(`${ORIGIN}/spawn?pos=0,0&facing=90&seed=${SEED}`, { waitUntil: 'load' });
+    },
+  },
+  {
+    name: 'hotel',
+    space: 'hotel.suite',
+    within: NEAREST_SPOT,
+    place: async (page, stampA) => {
+      // A save in the format every build before this one wrote: a `park`
+      // stamp and no `seed`. Written on the character creator, where no
+      // autosave is running to overwrite it.
+      await page.evaluate(
+        ([key, place]) => {
+          localStorage.setItem(
+            key as string,
+            JSON.stringify({ v: 2, at: Date.now(), purchases: 0, game: {}, flags: { createdCharacter: true, arrivedByBus: true }, place }),
+          );
+        },
+        [SAVE_KEY, { space: 'hotel.suite', x: HOTEL_SPOT.x, y: 0, z: HOTEL_SPOT.z, facing: 0, park: stampA }] as const,
+      );
+      await page.reload({ waitUntil: 'load' });
+      await keepPlaying(page);
+    },
+  },
+  {
+    name: 'castle',
+    space: 'castle.hall',
+    within: SAME_SPOT,
+    place: async (page) => {
+      await page.goto(`${ORIGIN}/castle?deck=1&seed=${SEED}`, { waitUntil: 'load' });
+    },
+  },
+];
+
+interface Outcome {
+  readonly name: string;
+  readonly lines: string[];
+  readonly failure: string | null;
+}
+
+async function runCase(
+  c: Case,
+  server: { root: string },
+  a: { dir: string; entry: string; stamp: string },
+  b: { dir: string; entry: string },
+  buildRoot: string,
+): Promise<Outcome> {
+  const lines: string[] = [];
+  server.root = a.dir;
+  const profile = fs.mkdtempSync(path.join(buildRoot, `profile-${c.name}-`));
+  const context: BrowserContext = await chromium.launchPersistentContext(profile, {
+    headless: !process.env.HEADED,
+    args: ['--no-sandbox', '--disable-dev-shm-usage'],
+  });
+  const page = await context.newPage();
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(String(error)));
+  page.on('console', (message) => {
+    if (message.type() === 'error' || /put-down|restored|Land of Good Places: .*(place|spawn)/i.test(message.text())) {
+      lines.push(`  console.${message.type()}: ${message.text().slice(0, 240)}`);
+    }
+  });
+  let failure: string | null = null;
+  try {
+    // A returning player: A's worker installed and controlling.
+    await page.goto(`${ORIGIN}/?seed=${SEED}`, { waitUntil: 'load' });
+    await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
+    await page.reload({ waitUntil: 'load' });
+    await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
+
+    const placedAt = Date.now();
+    await c.place(page, a.stamp);
+    const onA = await savedPlaceAfter(page, placedAt, 90_000);
+    lines.push(`  build A, before the update: ${show(onA)}   [entry ${await entryOf(page)}]`);
+    assert(onA !== null, 'build A never wrote a place — the case never got going');
+    assert(
+      onA.space === c.space,
+      `CONTROL: on build A she is in "${onA.space}", not "${c.space}" — the case did not put her where it meant to, ` +
+        'so the update could not have been what moved her',
+    );
+
+    // She is playing at an ordinary URL — a reload of a deep link would put
+    // her there again by itself, which is not what this measures.
+    await page.evaluate((seed) => history.replaceState(null, '', `/?seed=${seed}`), SEED);
+    await page.keyboard.press('Shift');
+
+    // The deploy, the poll that notices it, and the gate's button.
+    server.root = b.dir;
+    await page.evaluate(async () => {
+      await (await navigator.serviceWorker.getRegistration())?.update();
+    });
+    await page.waitForSelector('.update-gate[data-show="true"] .update-gate-go:not([disabled])', { timeout: 60_000 });
+    const pressedAt = Date.now();
+    await page.click('.update-gate-go');
+    const deadline = Date.now() + 60_000;
+    while ((await entryOf(page)) !== b.entry && Date.now() < deadline) await page.waitForTimeout(250);
+    const entry = await entryOf(page);
+    assert(entry === b.entry, `the update never landed: still on ${entry}, expected ${b.entry}`);
+    await keepPlaying(page);
+    const onB = await savedPlaceAfter(page, pressedAt + 1, 90_000);
+    const moved = onB ? across(onA, onB) : Number.NaN;
+    lines.push(`  build B, after the update:  ${show(onB)}   [entry ${entry}]  moved ${moved.toFixed(2)} m`);
+    assert(onB !== null, 'build B never wrote a place after the update');
+    assert(
+      onB.space === onA.space,
+      `after the update she is in "${onB.space}", not "${onA.space}" where she was — taken back to the start`,
+    );
+    assert(
+      moved <= c.within,
+      `after the update she is ${moved.toFixed(2)} m from where she was (allowed ${c.within} m for this case)`,
+    );
+    if (errors.length > 0) lines.push(`  page errors: ${errors.slice(0, 3).join(' | ')}`);
+  } catch (error) {
+    failure = error instanceof Error ? error.message : String(error);
+  }
+  await context.close();
+  return { name: c.name, lines, failure };
+}
+
+async function main(): Promise<void> {
+  const keep = process.env.KEEP_BUILDS;
+  const buildRoot = keep ? path.resolve(keep) : fs.mkdtempSync(path.join(ROOT, 'node_modules', '.update-keeps-place-'));
+  fs.mkdirSync(buildRoot, { recursive: true });
+  const asked = process.env.KEEPS_PLACE_CASES?.split(',').map((s) => s.trim()).filter(Boolean);
+  const cases = asked ? CASES.filter((c) => asked.includes(c.name)) : CASES;
+  if (asked) {
+    process.stderr.write(
+      `check:update-keeps-place: KEEPS_PLACE_CASES=${asked.join(',')} — ` +
+        `${CASES.filter((c) => !cases.includes(c)).map((c) => c.name).join(', ') || 'nothing'} SKIPPED and asserted nothing.\n`,
+    );
+  }
+  assert(cases.length > 0, `KEEPS_PLACE_CASES named no case (cases are ${CASES.map((c) => c.name).join(', ')})`);
+
+  const aDir = path.join(buildRoot, 'a');
+  const bDir = path.join(buildRoot, 'b');
+  viteBuild(ROOT, 'keeps-place-a', aDir);
+  const tree = treeB(buildRoot);
+  viteBuild(tree, 'keeps-place-b', bDir);
+  const a = { dir: aDir, entry: entryChunkOf(aDir), stamp: String((JSON.parse(fs.readFileSync(path.join(aDir, 'parks', `${SEED}.json`), 'utf8')) as { digest?: string }).digest) };
+  const b = { dir: bDir, entry: entryChunkOf(bDir), stamp: String((JSON.parse(fs.readFileSync(path.join(bDir, 'parks', `${SEED}.json`), 'utf8')) as { digest?: string }).digest) };
+  assert(a.entry !== b.entry, `the two builds are the same bundle (${a.entry}) — nothing to update to`);
+  process.stdout.write(`build A ${a.entry} park stamp ${a.stamp}\nbuild B ${b.entry} park stamp ${b.stamp}\n`);
+  for (const edit of B_PATCH) process.stdout.write(`  B: ${edit.why}\n`);
+
+  const server = await startServer();
+  const outcomes: Outcome[] = [];
+  for (const c of cases) outcomes.push(await runCase(c, server, a, b, buildRoot));
+  await server.close();
+  if (!keep) {
+    spawnSync('git', ['worktree', 'remove', '--force', tree], { cwd: ROOT });
+    fs.rmSync(buildRoot, { recursive: true, force: true });
+  }
+
+  for (const o of outcomes) {
+    process.stdout.write(`\n── ${o.name}: ${o.failure ? 'FAILED' : 'ok'}\n${o.lines.join('\n')}\n${o.failure ? `  ${o.failure}\n` : ''}`);
+  }
+  const failed = outcomes.filter((o) => o.failure);
+  if (failed.length > 0) {
+    process.stdout.write(`\ncheck:update-keeps-place FAILED: ${failed.map((o) => o.name).join(', ')}\n`);
+    process.exitCode = 1;
+    return;
+  }
+  process.stdout.write(
+    `\ncheck:update-keeps-place OK — after an update she came back to the same place: ${outcomes.map((o) => o.name).join(', ')}.\n`,
+  );
+}
+
+await main();
