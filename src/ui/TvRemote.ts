@@ -125,6 +125,13 @@ export class TvRemote {
         best = box;
       }
     }
+    // Room to spare under a picture as wide as the box (a phone held
+    // upright): the subtitles' band comes off the bottom, so the picture and
+    // its words sit in the middle together rather than the words hanging
+    // below a picture already in the middle.
+    const room = SUBTITLE_ROOM_REM * rootRem();
+    const spare = (best.bottom - best.top) * height - (((best.right - best.left) * width) / 16) * 9;
+    if (spare >= room * 2) best = { ...best, bottom: best.bottom - room / height };
     return best;
   }
 
@@ -198,9 +205,8 @@ export class TvRemote {
    */
   private place(picture: ScreenBox): void {
     const height = Math.max(1, this.container.clientHeight);
-    const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
     const below = (1 - picture.bottom) * height;
-    const under = below >= SUBTITLE_ROOM_REM * rem;
+    const under = below >= SUBTITLE_ROOM_REM * rootRem();
     const key = `${picture.left.toFixed(4)},${picture.right.toFixed(4)},${picture.top.toFixed(4)},${picture.bottom.toFixed(4)},${under}`;
     if (key === this.placedAt) return;
     this.placedAt = key;
@@ -220,3 +226,8 @@ export class TvRemote {
 
 /** Room below the picture, in rem, for the subtitles to go under it rather than on it: two big lines and their padding. */
 const SUBTITLE_ROOM_REM = 8;
+
+/** The root UI scale, CSS pixels to the rem (the TEXT RULE's one size). */
+function rootRem(): number {
+  return Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+}

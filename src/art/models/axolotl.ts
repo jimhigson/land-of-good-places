@@ -93,7 +93,7 @@ export interface AxolotlHandle {
 /** How many speckles a speckled one has. */
 const SPECKLES = 16;
 /** A regrowing leg's size as a bud, of whole. */
-const REGROW_BUD = 0.2;
+const REGROW_BUD = 0.3;
 
 /** Outline thickness, metres: a small creature's line at this model's 2 m size. */
 const LINE = 0.024;

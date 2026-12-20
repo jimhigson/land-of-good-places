@@ -202,7 +202,7 @@ export function createAxolotlShow(): TvShow {
   // The sparkle round the gold one's leg as it grows back: little stars circling it.
   const SPARKS = 9;
   const sparkMaterial = new MeshBasicMaterial({ color: PALETTE.markerLemon, fog: false });
-  const sparks = new InstancedMesh(new OctahedronGeometry(0.06, 0), sparkMaterial, SPARKS);
+  const sparks = new InstancedMesh(new OctahedronGeometry(0.085, 0), sparkMaterial, SPARKS);
   sparks.frustumCulled = false;
   sparks.visible = false;
   scene.add(sparks);
@@ -282,22 +282,35 @@ export function createAxolotlShow(): TvShow {
         aim.copy(gold.at).addScaledVector(gold.heading, 1.2);
       },
     },
-    // Close on its front leg, a little bud — which grows back whole, sparkling, on the second line.
+    // Its front half from the side and a little above — its face, and the
+    // leg on this side a little bud, which grows back whole, sparkling, on
+    // the second line. From above, so the moss balls on the sand are behind
+    // it rather than in the way.
     {
       lines: legShot,
-      fov: 34,
+      fov: 38,
       regrow: (seconds) => smoothstep(legShot.startOf(1) + 0.4, legShot.startOf(1) + 4.2, seconds),
       frame: (_u, eye, aim) => {
         gold.model.root.updateMatrixWorld(true);
         gold.model.regrowingLeg.getWorldPosition(legAt);
         side.crossVectors(UP, gold.heading).normalize();
-        eye.copy(legAt).addScaledVector(side, 1.35).addScaledVector(gold.heading, 0.55).addScaledVector(UP, 0.25);
-        aim.copy(legAt).addScaledVector(side, 0.15);
+        eye.copy(legAt).addScaledVector(side, 2.0).addScaledVector(gold.heading, 0.9).addScaledVector(UP, 0.75);
+        aim.copy(legAt).addScaledVector(gold.heading, 0.2).addScaledVector(UP, 0.12);
+      },
+    },
+    // The wild one's frills, close: grown up, and still frilly.
+    {
+      lines: say('Axolotls keep their baby frills all their lives.'),
+      fov: 36,
+      frame: (u, eye, aim) => {
+        side.crossVectors(UP, wild.heading).normalize();
+        eye.copy(wild.at).addScaledVector(wild.heading, 1.8).addScaledVector(side, -1.2 + u * 0.8).addScaledVector(UP, 0.6);
+        aim.copy(wild.at).addScaledVector(wild.heading, 0.45).addScaledVector(UP, 0.1);
       },
     },
     // All four, wide, pushing slowly in.
     {
-      lines: say('Axolotls keep their baby frills all their lives.', 'Goodbye, axolotls!'),
+      lines: say('Goodbye, axolotls!'),
       fov: 48,
       frame: (u, eye, aim) => {
         eye.set(1.5, 7.4 - u * 1.4, 11 - u * 2.5);
