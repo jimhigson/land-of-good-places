@@ -37,6 +37,7 @@ import { FLOWER_COLOURS, SECRETS, discoverSecret, gameStore, walksInParade } fro
 import { markBookRead } from './world/library/readBooks';
 import { giveLibraryCard } from './world/library/libraryCard';
 import { ALL_CATALOGUE_ITEMS, ownedLazyBodies } from './world/building/shops/catalogue';
+import { iconWarmPending, useRendererForIcons, warmIcons } from './ui/thingIcon';
 // The number only — `Parade` itself reaches `three` and the whole scene graph,
 // and this is the boot entry that lazy-loads `Game` on purpose.
 import { MAX_PARADE_VISIBLE } from './entities/parade/paradeCap';
@@ -193,6 +194,10 @@ const RIDE_DEEP_LINKS: Readonly<Record<string, string>> = {
   // standing there is all "opening" it ever takes — see
   // `KeychainShop.requestOpen`.
   '/keychain-stall': 'keychainStall',
+  // The face-painting stall's picker, open, with her at the counter — the
+  // same per-seed hunt as the keychain stall. Shows the designs as pictures of
+  // a painted face (`ui/thingIcon.ts`).
+  '/face-paint': 'facePaintStall',
   // A guest-floor bathroom (#281, every floor gets one) — same QA problem
   // again, and worse: reaching one on foot means the lobby, the stairs *and*
   // the corridor first. Drops her at the floor's own "Use" stand spot,
@@ -1283,6 +1288,9 @@ function launchGame(
   if (deepLink?.kind === 'cuteODex') grantDexShowcase(deepLink.all);
 
   const engine = new Engine(canvas);
+  // Icons of things (`ui/thingIcon.ts`) draw on the park's own renderer from
+  // here on, rather than holding a WebGL context of their own.
+  useRendererForIcons(engine.renderer);
 
   // **The ride comes first, and the park is built while it plays.**
   //
@@ -1599,6 +1607,9 @@ function rideInThenPlay(
         const started = performance.now();
         let more = true;
         while (more && performance.now() - started < budget) more = reader.warmStep();
+        // …then the action chips' pictures (`ui/thingIcon.ts`), in what is left
+        // of the share: their own lights, so none of the park's programs either.
+        if (!more) more = warmIcons(budget - (performance.now() - started));
         if (!more) director.noteWarmupReady();
       }
     }
@@ -1667,7 +1678,7 @@ async function finishLaunch(
   // buttons still arrive together, just without the stall.
   // After the bus too, now: the warm-up's last step is a draw of the whole
   // park, which needs a frame that paints the real picture over it.
-  const held = !(rodeIn && game.parkWarmup.ready);
+  const held = !(rodeIn && game.parkWarmup.ready && iconWarmPending() === 0);
   const firstFramesWarm = held ? game.holdFirstFrames() : Promise.resolve();
   // Whether or not a ride hid it (see `rideInThenPlay`), the park's HUD is the
   // park's, and the park is what is about to be on screen.
