@@ -31,7 +31,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { SKULL_RADIUS } from '../art/models/kid';
 import { TRAIN_PLAN } from './train/plan';
 import { isInBridgeFootprint } from './train/bridgeKeepout';
-import { groundRadiusAt, placeOnSphere, planetRadiusAt, standOnSphere, terrainHeight } from './terrain';
+import { groundArc, groundRadiusAt, placeOnSphere, planetRadiusAt, standOnSphere, terrainHeight } from './terrain';
 import { COASTER_PLANS } from './coaster/plan';
 import { hidesTheArrivingBus } from './entrance/arrivalSightline';
 import { distanceToEntranceCorridor } from './entrance/roadRoute';
@@ -1230,8 +1230,12 @@ export function clearOfRailway(x: number, z: number, clearance: number): boolean
 interface CruiserSample {
   readonly x: number;
   readonly z: number;
-  /** World height of the underside of the car's envelope here. */
-  readonly underY: number;
+  /**
+   * How high the underside of the car's envelope is over the ground in this
+   * column, along the local up — the route's own frame, in which a plant
+   * standing on the local up nearby is measured too.
+   */
+  readonly underAbove: number;
 }
 
 /**
@@ -1268,7 +1272,7 @@ function cruiserGrid(): Map<string, CruiserSample[]> {
     const sample: CruiserSample = {
       x: point.x,
       z: point.z,
-      underY: point.y - CART_ENVELOPE.below,
+      underAbove: point.y - terrainHeight(point.x, point.z) - CART_ENVELOPE.below,
     };
     const key = `${Math.floor(sample.x / CRUISER_CELL)},${Math.floor(sample.z / CRUISER_CELL)}`;
     const cell = grid.get(key);
@@ -1283,13 +1287,16 @@ function cruiserGrid(): Map<string, CruiserSample[]> {
  * Is there room here for something `reach` wide and `topY` tall, clear of the
  * Sky Cruiser?
  *
- * `topY` is metres above this spot's own ground, so it is compared against the
- * car in world height — the track and the plant stand on different terrain.
+ * `topY` is metres above this spot's own ground, along the local up, and is
+ * compared with the car's own height over the ground under it: the track and
+ * the plant both stand on the local up over their own columns, a few metres
+ * apart, so their heights compare directly. A difference of world `y` across
+ * the two columns mixed in the slope between them — 0.36 m per metre apart on
+ * ground leaning 20°. And the gap between them is measured along the ground.
  */
 /** Exported for `LampPosts`, which keeps its poles out from under the same
  * low stretches — one grid, one definition of "the cruiser flies low here". */
 export function clearOfCruiser(x: number, z: number, reach: number, topY: number): boolean {
-  const plantTop = terrainHeight(x, z) + topY;
   const needed = reach + CART_ENVELOPE.halfWidth;
   const grid = cruiserGrid();
   const minCellX = Math.floor((x - needed) / CRUISER_CELL);
@@ -1302,8 +1309,8 @@ export function clearOfCruiser(x: number, z: number, reach: number, topY: number
       if (!cell) continue;
       for (const sample of cell) {
         // The car is over the top of this plant here, so it may stand under it.
-        if (sample.underY >= plantTop) continue;
-        if (Math.hypot(sample.x - x, sample.z - z) < needed) return false;
+        if (sample.underAbove >= topY) continue;
+        if (groundArc(sample.x, sample.z, x, z) < needed) return false;
       }
     }
   }
