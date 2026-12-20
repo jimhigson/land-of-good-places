@@ -12,6 +12,8 @@ import { FACE_PAINT_DESIGNS, type FacePaintDesign } from '../art/style/faces';
 import { modelReady, shopItem, type ShopItem } from '../world/building/shops/catalogue';
 import { shelfModel, type ShelfThing } from './dexShelfModels';
 import { renderModelIcon, THREE_QUARTER_VIEW, FRONT_VIEW, type ModelIconView } from './modelIcon';
+import { createKidWithLook, kidLookKey, type KidLook } from '../entities/kidLook';
+import type { LazyPart } from '../world/LazyPart';
 
 /**
  * **Every icon of a thing in the game is a picture of that thing's own model**
@@ -48,7 +50,13 @@ export type IconThing =
   | { readonly kind: 'hair'; readonly style: HairStyle }
   | { readonly kind: 'glasses'; readonly glasses: GlassesKind }
   | { readonly kind: 'shoe'; readonly shoe: ShoeKind }
-  | { readonly kind: 'backpack'; readonly backpack: BackpackKind };
+  | { readonly kind: 'backpack'; readonly backpack: BackpackKind }
+  /**
+   * A whole character, dressed as she is — the save-slot picker's portrait of
+   * each slot's girl (`ui/SlotPicker.ts`), built by the one builder every
+   * still picture of her uses (`entities/kidLook.ts`).
+   */
+  | { readonly kind: 'kid'; readonly look: KidLook };
 
 /** How big the picture is drawn. `small` for a row, a chip or a parade; `big` for a reveal. */
 export type IconSize = 'small' | 'big';
@@ -71,6 +79,8 @@ const FACE_VIEW: ModelIconView = FRONT_VIEW;
 const HAIR_VIEW: ModelIconView = { yaw: 0.6, pitch: 0.15 };
 /** A bag is worn on her back, so it is seen from behind, three-quarter on. */
 const BACKPACK_VIEW: ModelIconView = { yaw: Math.PI - 0.6, pitch: 0.2 };
+/** A character is met face on, turned a touch so her bag and bunches show. */
+const KID_VIEW: ModelIconView = { yaw: 0.4, pitch: 0.1 };
 
 /** The finished pictures, by {@link cacheKey}: a `data:` URL, or `null` when there is nothing to draw. */
 const pictures = new Map<string, string | null>();
@@ -148,7 +158,7 @@ export function thingIconHtml(
   if (url === 'wait') {
     // Text cannot fill itself in later: the emoji this time, and the body is
     // fetched so the next time this is drawn it is the picture.
-    if (thing?.kind === 'item') thing.item.body?.load().catch(() => undefined);
+    if (thing) loadBodies(thing)?.catch(() => undefined);
   } else if (url !== null) {
     return `<span class="thing-icon" aria-hidden="true"><img alt="" src="${url}"></span>`;
   }
@@ -157,10 +167,10 @@ export function thingIconHtml(
 
 function fill(element: HTMLElement, thing: IconThing | null, fallback: string, size: IconSize): void {
   const url = thing ? picture(thing, size) : null;
-  if (url === 'wait' && thing?.kind === 'item') {
+  const loading = url === 'wait' && thing ? loadBodies(thing) : null;
+  if (loading) {
     element.classList.add('thing-icon--waiting');
-    thing.item.body
-      ?.load()
+    loading
       .then(() => {
         element.classList.remove('thing-icon--waiting');
         fill(element, thing, fallback, size);
@@ -192,7 +202,7 @@ function picture(thing: IconThing, size: IconSize): string | null | 'wait' {
   const key = cacheKey(thing, size);
   const known = pictures.get(key);
   if (known !== undefined) return known;
-  if (thing.kind === 'item' && !modelReady(thing.item)) return 'wait';
+  if (unloadedBodies(thing).length > 0) return 'wait';
 
   const renderer = iconRenderer();
   if (!renderer) return null;
@@ -216,6 +226,28 @@ function picture(thing: IconThing, size: IconSize): string | null | 'wait' {
   }
   pictures.set(key, url);
   return url;
+}
+
+/**
+ * The lazy bodies `thing`'s picture needs that have not arrived yet: an item's
+ * own, or the hat and keyring a character wears.
+ */
+function unloadedBodies(thing: IconThing): LazyPart<unknown>[] {
+  const items =
+    thing.kind === 'item'
+      ? [thing.item]
+      : thing.kind === 'kid'
+        ? [thing.look.hatId, thing.look.keychainId].map((id) => (id ? shopItem(id) : null))
+        : [];
+  const bodies: LazyPart<unknown>[] = [];
+  for (const item of items) if (item && !modelReady(item) && item.body) bodies.push(item.body);
+  return bodies;
+}
+
+/** Fetches what {@link unloadedBodies} names, or `null` when nothing is outstanding. */
+function loadBodies(thing: IconThing): Promise<unknown> | null {
+  const bodies = unloadedBodies(thing);
+  return bodies.length > 0 ? Promise.all(bodies.map((body) => body.load())) : null;
 }
 
 /**
@@ -291,6 +323,8 @@ export function thingKey(thing: IconThing): string {
       return `shoe:${thing.shoe}`;
     case 'backpack':
       return `backpack:${thing.backpack}`;
+    case 'kid':
+      return `kid:${kidLookKey(thing.look)}`;
   }
 }
 
@@ -312,6 +346,8 @@ function viewFor(thing: IconThing): ModelIconView {
       return ITEM_VIEW;
     case 'backpack':
       return BACKPACK_VIEW;
+    case 'kid':
+      return KID_VIEW;
   }
 }
 
@@ -333,6 +369,8 @@ function modelFor(thing: Exclude<IconThing, { readonly kind: 'facePaint' }>): Mo
       return whole(createShoe(thing.shoe));
     case 'backpack':
       return whole(backpackModel(thing.backpack));
+    case 'kid':
+      return whole(createKidWithLook(thing.look));
     case 'hair': {
       // The style on a kid's head, and nothing below it: the very hair she
       // will wear, grown by the very builder that grows it on her.
