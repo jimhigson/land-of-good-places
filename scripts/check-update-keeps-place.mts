@@ -349,7 +349,16 @@ async function runCase(
   const profile = fs.mkdtempSync(path.join(buildRoot, `profile-${c.name}-`));
   const context: BrowserContext = await chromium.launchPersistentContext(profile, {
     headless: !process.env.HEADED,
-    args: ['--no-sandbox', '--disable-dev-shm-usage'],
+    // Small, and on the real GPU where there is one (as `check:first-entry`):
+    // nothing here is judged by pixels, and a software-rendered park at full
+    // size starves the update itself of time on a busy machine.
+    viewport: { width: 640, height: 400 },
+    args: [
+      '--no-sandbox',
+      '--disable-dev-shm-usage',
+      '--mute-audio',
+      ...(process.platform === 'darwin' ? ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] : []),
+    ],
   });
   // Generous everywhere: a timeout only decides how long a failing case takes
   // to say so, and on a machine this busy a page can take minutes to boot.
