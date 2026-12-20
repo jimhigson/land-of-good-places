@@ -289,12 +289,18 @@ export function railRaceLiftSite(placement: StationPlacement = railRaceStationPl
   const at = (x: number, y: number, z: number): Vector3 => placed(placement, { x, y, z }, new Vector3());
   const middle = at(STATION_LIFT_ACROSS, 0, STATION_LIFT_ALONG);
   const sill = at(STATION_LIFT_ACROSS - RIDE_LIFT_HALF_DEPTH, TOP_LANDING_Y, STATION_LIFT_ALONG);
+  // Turned by a point at the middle's own height, never by the sill: the sill
+  // is 8.5 m up a frame leant onto the planet, so its (x, z) has slid outwards
+  // by 8.5 m x sin(lean) — 2 m on the default park, which turned the lift off
+  // its tower: its top stand spot fell inside the landing (check:exits) and on
+  // seed 0 its shaft stood in the station (the Rail Race's intruder clause).
+  const towards = at(STATION_LIFT_ACROSS - RIDE_LIFT_HALF_DEPTH, 0, STATION_LIFT_ALONG);
   const local = new Vector3();
   return {
     what: "the Rail Race's lift",
     x: middle.x,
     z: middle.z,
-    yaw: Math.atan2(sill.x - middle.x, sill.z - middle.z),
+    yaw: Math.atan2(towards.x - middle.x, towards.z - middle.z),
     topSill: { x: sill.x, y: sill.y, z: sill.z },
     bottomName: 'Ground',
     topName: 'Rail Race',
