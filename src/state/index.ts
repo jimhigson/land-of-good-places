@@ -4,6 +4,7 @@ export {
   FLOWER_HEX,
   FLOWER_ICON,
   isEdible,
+  opensWhenBought,
   walksInParade,
   wearableSlot,
   type Acquisition,
