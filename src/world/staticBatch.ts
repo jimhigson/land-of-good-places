@@ -14,7 +14,7 @@ import {
   type Color,
   type Material,
 } from 'three';
-import { declareItems } from './itemCull';
+import { declareItems } from './itemDeclarations';
 import { isLeftLive } from './staticFreeze';
 
 /**

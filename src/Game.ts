@@ -106,7 +106,8 @@ import { StoryCamera } from './world/library/storyCamera';
 import { OwlLensFade } from './world/library/owlLensFade';
 import { LIBRARY_PLAYER_SEATS } from './world/library/layout';
 import { cullCrowdsFor } from './entities/npc/InstancedCrowd';
-import { ItemCull } from './world/itemCull';
+import type { ItemCull } from './world/itemCull';
+import { chunkPart } from './world/lazyChunks';
 import { chooseBridgeLevels } from './world/train/bridgeLod';
 import { playBoundsAt } from './world/spaceBounds';
 import { noteNpcViewCamera } from './entities/npc/simLod';
@@ -258,6 +259,14 @@ export interface GameOptions {
 }
 
 /**
+ * **The item culler, a lazy chunk of its own** (`world/itemCull.ts`): fetched
+ * as the game starts rather than carried in the boot set, which
+ * `check:boot-chunk` holds to its budget. Nothing waits on it — a frame drawn
+ * before it lands is drawn whole, exactly as `?itemCull=0` draws it.
+ */
+const ITEM_CULL = chunkPart<typeof import('./world/itemCull')>('item culling', 'src/world/itemCull.ts', () => import('./world/itemCull'));
+
+/**
  * Wires everything together and owns the frame.
  *
  * Frame order matters and is deliberate:
@@ -274,8 +283,12 @@ export interface GameOptions {
  */
 export class Game {
   readonly engine: Engine;
-  /** Every drawn thing tested as an item of its own, around the main pass only (`world/itemCull.ts`). */
-  readonly itemCull = new ItemCull();
+  /**
+   * Every drawn thing tested as an item of its own, around the main pass only
+   * (`world/itemCull.ts`). A lazy chunk ({@link ITEM_CULL}), so it is `null`
+   * for the boot's first frames, which are drawn whole, as `?itemCull=0` draws.
+   */
+  itemCull: ItemCull | null = null;
   readonly camera: IsoCamera;
   readonly input: InputSystem;
   readonly sky: Sky;
@@ -1652,11 +1665,10 @@ export class Game {
     const clockStopAt = checkClockRequested();
     this.checkClock = clockStopAt === null ? null : new CheckClock(clockStopAt);
     const frame = this.checkClock ? (tick: LoopTick) => this.checkClockFrame(tick) : (tick: LoopTick) => this.tick(tick);
+    this.loadItemCull();
     if (perfRequested()) {
       const probe = new PerfProbe(this.engine.renderer, () => this.perfContext(), () => this.perfDetail());
       this.perfProbe = probe;
-      // The culler itself, for a harness to time in a loop on a held frame (`scripts/horizon-measure.mts`).
-      (window as unknown as { __itemCull?: ItemCull }).__itemCull = this.itemCull;
       this.perfOverlay = new PerfOverlay(probe);
       // A part landing is the next frame's news (`core/perfAttribution.ts`).
       watchLazyParts((name, event) => probe.attribution.noteLazyPart(name, event));
@@ -1805,7 +1817,7 @@ export class Game {
       // grows mid-walk is a frame that waited for a link.
       programs: renderer.info.programs?.length ?? null,
       // What the last main pass's item culling did, and what it cost (`world/itemCull.ts`).
-      itemCull: this.itemCull.enabled ? { ...this.itemCull.last } : 'off',
+      itemCull: this.itemCull === null ? 'loading' : this.itemCull.enabled ? { ...this.itemCull.last } : 'off',
       parkWarmup: this.parkWarmup.phase,
       gpu: this.perfGpuName,
       userAgent: navigator.userAgent,
@@ -3235,6 +3247,18 @@ export class Game {
     ]);
   }
 
+  /** Fetches the culler ({@link ITEM_CULL}) and starts using it from the next frame. */
+  private loadItemCull(): void {
+    ITEM_CULL.load().then(
+      ({ ItemCull }) => {
+        this.itemCull = new ItemCull();
+        // The culler itself, for a harness to time in a loop on a held frame.
+        if (perfRequested()) (window as unknown as { __itemCull?: ItemCull }).__itemCull = this.itemCull;
+      },
+      (error: unknown) => console.warn('item culling did not load; the park is drawn whole', error),
+    );
+  }
+
   /**
    * When set, the world renders through this camera instead of the isometric
    * one — the first-person rides. The sky pass keeps the park's sky.
@@ -3779,11 +3803,12 @@ export class Game {
       renderer.clearDepth();
       // The crowd was culled for `camera` in `render`, before the hold; every
       // other item is culled here, and put back the moment the pass is drawn.
-      this.itemCull.apply(this.engine.scene, camera, renderer);
+      const itemCull = this.itemCull;
+      itemCull?.apply(this.engine.scene, camera, renderer);
       try {
         renderer.render(this.engine.scene, camera);
       } finally {
-        this.itemCull.restore();
+        itemCull?.restore();
       }
       // The ferris wheel's car, drawn a second time over the finished frame.
       // The camera is bolted inside it, so nothing outside it should ever be in

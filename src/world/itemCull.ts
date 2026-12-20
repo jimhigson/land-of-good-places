@@ -18,6 +18,7 @@ import {
   type WebGLRenderer,
 } from 'three';
 import { HORIZON_ITEM_STRIDE, HorizonEye, writeHorizonItem } from './horizon';
+import { declaredItems } from './itemDeclarations';
 
 /**
  * **Every drawn thing is an item, tested on its own, every frame.**
@@ -47,7 +48,7 @@ import { HORIZON_ITEM_STRIDE, HorizonEye, writeHorizonItem } from './horizon';
  *   count set to them. Same kind, one draw call: *drawing*, not deciding.
  * - **one piece of a big merged mesh** — the terrain, the paths, the rails, a
  *   static batch. A batch declares its own items, the props it was merged from
- *   ({@link declareItems}); anything else this big is cut into pieces of about
+ *   (`declareItems`, `world/itemDeclarations.ts`); anything else this big is cut into pieces of about
  *   {@link PIECE_SIZE_M} metres. The survivors' triangles are written to the
  *   front of a second index buffer and the mesh draws that.
  * - **any other mesh** — itself. three's own frustum test already asks the
@@ -104,18 +105,6 @@ const PIECE_ABOVE_TRIANGLES = 64;
 /** Whether the URL asks for item culling (on unless `?itemCull=0`). */
 export function itemCullRequested(search: string = typeof location === 'undefined' ? '' : location.search): boolean {
   return new URLSearchParams(search).get('itemCull') !== '0';
-}
-
-/** Declared items of a merged geometry: `[start, count]` in index entries, one per item. */
-const declared = new WeakMap<BufferGeometry, readonly (readonly [number, number])[]>();
-
-/**
- * Tells item culling what the items of a merged geometry are: each a run of
- * `count` index entries from `start`. A static batch calls it with the props it
- * merged, so each bench is culled as a bench rather than as a piece of ground.
- */
-export function declareItems(geometry: BufferGeometry, ranges: readonly (readonly [number, number])[]): void {
-  declared.set(geometry, ranges);
 }
 
 const protoBeforeShadow = Object3D.prototype.onBeforeShadow;
@@ -489,7 +478,7 @@ class PieceItems {
 
     // Which piece each triangle is in: a declared item, or a cell of space.
     const pieceOf = new Int32Array(triangles);
-    const ranges = declared.get(geometry);
+    const ranges = declaredItems(geometry);
     let pieces = 0;
     if (ranges) {
       pieceOf.fill(-1);
@@ -598,7 +587,7 @@ class PieceItems {
     if (geometry.drawRange.start !== 0 || geometry.drawRange.count !== Infinity) return false;
     const material = mesh.material;
     if (Array.isArray(material) || (material as Material & { wireframe?: boolean }).wireframe) return false;
-    return !material.transparent || declared.has(geometry);
+    return !material.transparent || declaredItems(geometry) !== undefined;
   }
 
   apply(view: View): void {
@@ -749,12 +738,12 @@ function pieceable(mesh: Mesh): boolean {
   if ((material as Material & { wireframe?: boolean }).wireframe) return false;
   // Pieces cut from space reorder triangles, which blending would show; a
   // batch's declared items keep their order (the survivors are drawn in it).
-  if (material.transparent && !declared.has(geometry)) return false;
+  if (material.transparent && !declaredItems(geometry) !== undefined) return false;
   const position = geometry.getAttribute('position') as BufferAttribute | undefined;
   if (!position || (position as unknown as { isInterleavedBufferAttribute?: boolean }).isInterleavedBufferAttribute) return false;
   if (geometry.drawRange.start !== 0 || geometry.drawRange.count !== Infinity) return false;
   if (Object.keys(geometry.morphAttributes).length > 0) return false;
-  if (declared.has(geometry)) return true;
+  if (declaredItems(geometry) !== undefined) return true;
   const corners = geometry.index ? geometry.index.count : position.count;
   if (corners / 3 < PIECE_ABOVE_TRIANGLES) return false;
   if (geometry.boundingSphere === null) geometry.computeBoundingSphere();
