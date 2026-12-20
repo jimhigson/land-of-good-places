@@ -462,6 +462,13 @@ interface ReachFlood {
   hopped: number;
   /** Begun on a closed node, so it may step out of the closures (`NavGrid`'s `CLOSED_COST`). */
   readonly leaves: boolean;
+  /**
+   * Per node: 1 where it was reached without leaving the closure the flood
+   * began in — the only closed ground it may step out of (`SearchContext.pure`).
+   */
+  readonly pure: Uint8Array;
+  /** The node whose steps are being visited: whether a neighbour is still pure is asked of it. */
+  from: number;
   readonly visit: (neighbour: number) => void;
 }
 
@@ -610,6 +617,13 @@ class SearchContext {
   free = false;
   /** Begun on a closed node, so it may step out of the closures ({@link CLOSED_COST}). */
   leaves = false;
+  /**
+   * Per node: 1 while its best way here has never left the closure the search
+   * began in — the only closed ground a route may step out of ({@link leaves}).
+   * Out of it once, a closure is a sink again: a route that begins on the
+   * line may walk off it, never back across it somewhere else.
+   */
+  pure = new Uint8Array(0);
 
   /**
    * Room for a lattice of `nodes` nodes, allocated `capacity` long when it
@@ -623,6 +637,7 @@ class SearchContext {
     this.cameFrom = new Int32Array(capacity);
     this.cameVia = new Int32Array(capacity);
     this.state = new Uint8Array(capacity);
+    this.pure = new Uint8Array(capacity);
     this.heap = new Int32Array(capacity);
   }
 }
@@ -1254,8 +1269,11 @@ export class NavGrid {
     const leaves = this.isClosed(start);
     if (!flood || flood.generation !== this.generation || flood.leaves !== leaves || (floodDone(flood) && flood.reached[start] !== 1)) {
       const reached = new Uint8Array(this.nodeCount);
-      const stack = new Int32Array(this.nodeCount);
+      // Pushed at most twice: once when reached, and again if it is later
+      // reached still inside the start's closure, so its steps out are walked.
+      const stack = new Int32Array(this.nodeCount * 2);
       const order = new Int32Array(this.nodeCount);
+      const pure = new Uint8Array(this.nodeCount);
       const fresh: ReachFlood = {
         generation: this.generation,
         reached,
@@ -1265,9 +1283,18 @@ export class NavGrid {
         count: 0,
         hopped: 0,
         leaves,
+        pure,
+        from: -1,
         visit: (neighbour) => {
-          if (reached[neighbour] === 1) return;
+          const stillIn = (fresh.from < 0 ? leaves : pure[fresh.from] === 1) && this.isClosed(neighbour);
+          if (reached[neighbour] === 1) {
+            if (!stillIn || pure[neighbour] === 1) return;
+            pure[neighbour] = 1;
+            stack[fresh.top++] = neighbour;
+            return;
+          }
           reached[neighbour] = 1;
+          if (stillIn) pure[neighbour] = 1;
           stack[fresh.top++] = neighbour;
           order[fresh.count++] = neighbour;
         },
@@ -1282,8 +1309,11 @@ export class NavGrid {
     // Walking first, all of it; then, a node at a time, the hops out of what
     // walking reached that land somewhere it did not — and on from there.
     while (!floodDone(flood)) {
-      if (flood.top > 0) this.forEachStep(flood.stack[--flood.top] ?? 0, flood.visit, false, flood.leaves);
-      else this.hopOnward(flood, flood.order[flood.hopped++] ?? 0);
+      if (flood.top > 0) {
+        const node = flood.stack[--flood.top] ?? 0;
+        flood.from = node;
+        this.forEachStep(node, flood.visit, false, flood.pure[node] === 1);
+      } else this.hopOnward(flood, flood.order[flood.hopped++] ?? 0);
       if (performance.now() >= deadline) return floodDone(flood) && flood.reached[start] === 1 ? flood : null;
     }
     return flood.reached[start] === 1 ? flood : null;
@@ -1291,9 +1321,12 @@ export class NavGrid {
 
   /** {@link advanceReach}'s hops out of `node`: each to a node the flood has not reached, if the hop is clear. */
   private hopOnward(flood: ReachFlood, node: number): void {
-    const sink = !flood.leaves && this.isClosed(node);
-    this.forEachHop(node, (to) => {
+    const leaves = flood.pure[node] === 1;
+    const sink = !leaves && this.isClosed(node);
+    flood.from = node;
+    this.forEachHop(node, (to, _cost, overClosed) => {
       if (sink && !this.isClosed(to)) return;
+      if (overClosed && !this.hopCrossesClosure(node, to, leaves)) return;
       if (flood.reached[to] !== 1 && this.hopClearOnce(node, to)) flood.visit(to);
     });
   }
@@ -2807,6 +2840,8 @@ export class NavGrid {
     if (free) {
       this.hopVisit = visit;
       this.hopSink = sink;
+      this.hopFrom = node;
+      this.hopLeaves = leaves;
       this.forEachHop(node, this.visitHop);
     }
   }
@@ -2814,8 +2849,12 @@ export class NavGrid {
   /** {@link forEachStep}'s visitor for the hop in hand, held so the relay below allocates nothing. */
   private hopVisit: (neighbour: number, cost: number, via: number) => void = () => {};
   private hopSink = false;
-  private readonly visitHop = (to: number, cost: number): void => {
-    if (!this.hopSink || this.isClosed(to)) this.hopVisit(to, cost, JUMP_VIA);
+  private hopFrom = -1;
+  private hopLeaves = false;
+  private readonly visitHop = (to: number, cost: number, overClosed: boolean): void => {
+    if (this.hopSink && !this.isClosed(to)) return;
+    if (overClosed && !this.hopCrossesClosure(this.hopFrom, to, this.hopLeaves)) return;
+    this.hopVisit(to, cost, JUMP_VIA);
   };
 
   /** Does `node` stand on ground the routes keep off ({@link CLOSED_COST})? Only ever on her own map. */
@@ -2888,7 +2927,7 @@ export class NavGrid {
    * within a step of hers again: she is over it, and anything further is
    * walked to from there.
    */
-  private forEachHop(node: number, visit: (to: number, cost: number) => void): void {
+  private forEachHop(node: number, visit: (to: number, cost: number, overClosed: boolean) => void): void {
     const cell = this.nodeCell[node] ?? 0;
     const cx = cell % this.cells;
     const cz = (cell - cx) / this.cells;
@@ -2897,6 +2936,9 @@ export class NavGrid {
       const stepX = NEIGHBOUR_X[i] ?? 0;
       const stepZ = NEIGHBOUR_Z[i] ?? 0;
       let inTheWay = false;
+      // Passed over closed ground on the way out: a hop over the line is a
+      // step across it ({@link hopCrossesClosure}).
+      let overClosed = false;
       for (let d = 1; d <= JUMP_CELLS; d += 1) {
         const nx = cx + stepX * d;
         const nz = cz + stepZ * d;
@@ -2911,12 +2953,29 @@ export class NavGrid {
             if (rise > JUMP_RISE || rise < -JUMP_DROP) continue;
             const length = d * (i >= 4 ? Math.SQRT2 : 1);
             const ground = this.costOf(there) * ((this.nodeSample[to] ?? 0) >= CLOSED_NODE ? CLOSED_COST : 1);
-            visit(to, length * ground + JUMP_COST + Math.max(0, -rise) * JUMP_DROP_COST);
+            visit(to, length * ground + JUMP_COST + Math.max(0, -rise) * JUMP_DROP_COST, overClosed);
           }
         }
         if (level) break;
+        if (!overClosed && this.blocked[there] !== 1) {
+          for (let to = this.levelStart[there] ?? 0; to < (this.levelStart[there + 1] ?? 0); to += 1) {
+            if (this.isClosed(to)) overClosed = true;
+          }
+        }
       }
     }
+  }
+
+  /**
+   * **May a hop that passes over closed ground land on `to`?** Over the line
+   * is across it, so the hop is held to a step's rule ({@link CLOSED_COST}):
+   * into more closure, always — a tap on the track still gets her there — and
+   * onto open ground only out of the closure a walk began in (`leaves`).
+   * Without it a hop cleared the railway's fence, the closed strip and all,
+   * and a route crossed the line wherever a train might stand.
+   */
+  private hopCrossesClosure(node: number, to: number, leaves: boolean): boolean {
+    return this.isClosed(to) || (leaves && this.isClosed(node));
   }
 
   /** {@link hopClear}, with room to jump at the take-off ({@link roomToJump}), each asked once per lattice. */
@@ -3141,6 +3200,7 @@ export class NavGrid {
 
     search.gScore[startNode] = 0;
     search.fScore[startNode] = this.heuristic(this.nodeCell[startNode] ?? 0, goalX, goalZ);
+    search.pure[startNode] = search.leaves ? 1 : 0;
     search.cameFrom[startNode] = -1;
     search.cameVia[startNode] = 0;
     search.state[startNode] = OPEN;
@@ -3199,7 +3259,7 @@ export class NavGrid {
       this.expandGoalX = goalX;
       this.expandGoalZ = goalZ;
       this.expandGoalY = goalY;
-      this.forEachStep(node, this.relaxStep, search.free, search.leaves);
+      this.forEachStep(node, this.relaxStep, search.free, search.pure[node] === 1);
       // A jump tested against the world just now: look at the clock before
       // the next expansion, not {@link SEARCH_CHUNK} of them on.
       if (hopTests !== this.hopTests) {
@@ -3257,6 +3317,7 @@ export class NavGrid {
     search.fScore[neighbour] = tentative + heuristic;
     search.cameFrom[neighbour] = node;
     search.cameVia[neighbour] = via;
+    search.pure[neighbour] = search.pure[node] === 1 && this.isClosed(neighbour) ? 1 : 0;
     search.state[neighbour] = OPEN;
     this.push(search, neighbour);
 
