@@ -67,6 +67,7 @@ import { shopItem } from './world/building/shops/catalogue';
 import { makeSessionUnsavable, type SavedPlace } from './state/save';
 import { libraryDenContains } from './world/library/layout';
 import { SPACE_ARCADE, SPACE_GARDEN, SPACE_LIBRARY, spaceAt } from './world/spaces';
+import { upFor } from './world/up';
 import { KEEB_KERB_ACCENT, KEEB_KERB_ID, loadKeebKerb } from './minigames/keebKerb/api';
 import { awardKeebKerbKeychain, KEEB_KERB_PRIZE_COPY, keebKerbProgress, reachKeebKerbLevel } from './world/arcade/keebKerbKeychain';
 import { playSurpriseChime } from './ui/chime';
@@ -2144,6 +2145,10 @@ export class Game {
   enterDebugView(position: Vector3, lookAt: Vector3, timeOfDay?: number, space?: number): void {
     const camera = new PerspectiveCamera(50, window.innerWidth / Math.max(1, window.innerHeight), 0.1, 500);
     camera.position.copy(position);
+    // Level on the ground under it, not on world `y`: out in the park up
+    // leans (21.9 degrees at the walkable boundary), and a camera rolled to
+    // world up showed the park's own horizon tilted by that much.
+    upFor(position.x, position.y, position.z, camera.up);
     camera.lookAt(lookAt);
     this.cameraOverride = camera;
     // `space=0..1` takes the sky past night towards space without needing a
@@ -2940,7 +2945,7 @@ export class Game {
     // *pointing*. The park's own rig cannot turn, so this collapses to nothing
     // in ordinary play; a ride's first-person camera turns as she turns her
     // head, and without this the whole sky turned with it. See `Sky.setView`.
-    this.sky.setView(skyViewFor(this.cameraOverride, this.camera.forward));
+    this.sky.setView(skyViewFor(this.cameraOverride, this.camera.forward, this.camera.up));
     this.world.update(this.frameContext);
 
     // Nothing between the world and the systems any more. There used to be a

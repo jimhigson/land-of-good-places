@@ -4,6 +4,7 @@ import {
   OrthographicCamera,
   PerspectiveCamera,
   PlaneGeometry,
+  Quaternion,
   Scene,
   ShaderMaterial,
   Vector2,
@@ -12,6 +13,8 @@ import {
 } from 'three';
 import { PALETTE } from '../core/palette';
 import { DEG, angleDelta, clamp } from '../core/mathUtils';
+import { INDOOR_UP } from './terrain';
+import { upFor } from './up';
 
 /**
  * How far the sky slides when the park slides — the authored stand-in for the
@@ -91,6 +94,17 @@ export interface SkyView {
   /** `tan` of half the vertical field of view. Zero when there is no such thing. */
   readonly tanHalfFovY: number;
   /**
+   * **The up of the ground the view stands over** — its local horizon's
+   * normal, which is what a bearing and an altitude in the sky are measured
+   * against. Under the park's rig, the rig's own up: it is carried through the
+   * tilt at its focus (`up.ts`'s `eyeForFocus`), so the frame it draws in is
+   * level on that ground, not on world `y`. Under a perspective camera, the up
+   * where the camera is. Indoors, and at the park's middle, plain `+Y`.
+   *
+   * Scratch, like the axes above.
+   */
+  readonly ground: Vector3;
+  /**
    * True when a perspective camera is drawing.
    *
    * False selects the orthographic cheat above, unchanged — which is what
@@ -103,6 +117,8 @@ export interface SkyView {
 const VIEW_RIGHT = new Vector3();
 const VIEW_UP = new Vector3();
 const VIEW_FORWARD = new Vector3();
+const VIEW_GROUND = new Vector3();
+const VIEW_EYE = new Vector3();
 /** Scratch for {@link Sky.directionToScreen}. Same reason: no per-frame allocation. */
 const DIRECTION = new Vector3();
 
@@ -122,6 +138,11 @@ const BEHIND_THE_CAMERA = 1e3;
  * and taking it live is what stops the stars and the sun sliding against each
  * other when it does.
  *
+ * `groundUp` is `IsoCamera.up`: the up its rig was carried to at its focus,
+ * which the orthographic case measures the sky over (`SkyView.ground`). Out in
+ * the park that leans, and the sun drawn as if it did not sat up to 22 degrees
+ * from the light casting the shadows under it.
+ *
  * `groundForward` is `IsoCamera.forward`, and is used **only** for the
  * orthographic case. It is passed in rather than read off the camera on
  * purpose: it is the exact vector whose bearing has always placed the sun and
@@ -133,6 +154,7 @@ const BEHIND_THE_CAMERA = 1e3;
 export function skyViewFor(
   override: PerspectiveCamera | null,
   groundForward: Readonly<Vector3>,
+  groundUp: Readonly<Vector3>,
 ): SkyView {
   if (!override) {
     return {
@@ -141,6 +163,7 @@ export function skyViewFor(
       up: VIEW_UP.set(0, 1, 0),
       forward: VIEW_FORWARD.set(0, 0, 1),
       tanHalfFovY: 0,
+      ground: VIEW_GROUND.copy(groundUp),
       perspective: false,
     };
   }
@@ -151,12 +174,14 @@ export function skyViewFor(
   VIEW_RIGHT.normalize();
   VIEW_UP.normalize();
   VIEW_FORWARD.normalize().negate();
+  VIEW_EYE.setFromMatrixPosition(override.matrixWorld);
   return {
     yaw: Math.atan2(VIEW_FORWARD.x, VIEW_FORWARD.z),
     right: VIEW_RIGHT,
     up: VIEW_UP,
     forward: VIEW_FORWARD,
     tanHalfFovY: Math.tan((override.fov * DEG) / 2),
+    ground: upFor(VIEW_EYE.x, VIEW_EYE.y, VIEW_EYE.z, VIEW_GROUND),
     perspective: true,
   };
 }
@@ -219,6 +244,7 @@ const LEVEL_VIEW: SkyView = {
   up: new Vector3(0, 1, 0),
   forward: new Vector3(0, 0, 1),
   tanHalfFovY: 0,
+  ground: INDOOR_UP.clone(),
   perspective: false,
 };
 
@@ -229,6 +255,9 @@ export class Sky {
   /** Kept alongside `uAspect` because the direction mapping needs it too. */
   private aspect = 1;
   private view: SkyView = LEVEL_VIEW;
+  /** World to the view's ground frame (its `ground` onto `+Y`), and back. Set by {@link setView}. */
+  private readonly worldToGround = new Quaternion();
+  private readonly groundToWorld = new Quaternion();
   //
   // There is deliberately **no accumulated pan** here any more.
   //
@@ -271,6 +300,9 @@ export class Sky {
         uViewRight: { value: new Vector3(1, 0, 0) },
         uViewUp: { value: new Vector3(0, 1, 0) },
         uViewForward: { value: new Vector3(0, 0, 1) },
+        // The up of the ground under the camera (`SkyView.ground`): what a
+        // star's height over the horizon is measured along.
+        uViewGround: { value: INDOOR_UP.clone() },
         uTanHalfFovX: { value: 1 },
         uTanHalfFovY: { value: 1 },
         // How far towards space the sky has been taken, 0..1 — `DayNight`'s
@@ -314,6 +346,7 @@ export class Sky {
         uniform vec3 uViewRight;
         uniform vec3 uViewUp;
         uniform vec3 uViewForward;
+        uniform vec3 uViewGround;
         uniform float uTanHalfFovX;
         uniform float uTanHalfFovY;
         uniform float uSpace;
@@ -415,7 +448,7 @@ export class Sky {
               // proportion to uSpace: no second curve, so how quickly the
               // stars wrap around a child is exactly how quickly she is
               // getting to space.
-              float altitude = uPerspective > 0.5 ? smoothstep(-0.04, 0.30, ray.y) : smoothstep(0.05, 0.55, h);
+              float altitude = uPerspective > 0.5 ? smoothstep(-0.04, 0.30, dot(ray, uViewGround)) : smoothstep(0.05, 0.55, h);
               float altitudeFade = mix(altitude, 1.0, uSpace);
               colour += vec3(1.0, 0.97, 0.9) * brightness * uStarStrength * altitudeFade;
             }
@@ -489,6 +522,8 @@ export class Sky {
     const uniforms = this.material.uniforms;
     (uniforms.uPerspective as { value: number }).value = view.perspective ? 1 : 0;
     this.view = view;
+    this.worldToGround.setFromUnitVectors(view.ground, INDOOR_UP);
+    this.groundToWorld.copy(this.worldToGround).invert();
 
     if (!view.perspective) {
       (uniforms.uHorizonY as { value: number }).value = HORIZON_Y_LEVEL;
@@ -498,13 +533,16 @@ export class Sky {
     (uniforms.uViewRight as { value: Vector3 }).value.copy(view.right);
     (uniforms.uViewUp as { value: Vector3 }).value.copy(view.up);
     (uniforms.uViewForward as { value: Vector3 }).value.copy(view.forward);
+    (uniforms.uViewGround as { value: Vector3 }).value.copy(view.ground);
     (uniforms.uTanHalfFovY as { value: number }).value = view.tanHalfFovY;
     (uniforms.uTanHalfFovX as { value: number }).value = view.tanHalfFovY * this.aspect;
 
     // Look up and the horizon slides down the frame. Without this the stars
     // would move correctly while the gradient and the horizon band stayed
     // nailed across the middle of the screen.
-    const pitch = Math.asin(clamp(view.forward.y, -1, 1));
+    // Pitched against the ground she is over, not world `y`: out in the park
+    // a level look along the ground is a look down in world terms.
+    const pitch = Math.asin(clamp(view.forward.dot(view.ground), -1, 1));
     const halfFovY = Math.atan(view.tanHalfFovY);
     (uniforms.uHorizonY as { value: number }).value = clamp(
       HORIZON_Y_LEVEL - (pitch / halfFovY) * HORIZON_Y_LEVEL,
@@ -528,8 +566,22 @@ export class Sky {
   }
 
   /**
-   * Where something at a given compass bearing and altitude lands on screen,
-   * in the shader's own coordinates (x spans +/-aspect, y spans +/-1).
+   * **A world direction's bearing and altitude over the view's own ground**
+   * ({@link SkyView.ground}) — what {@link directionToScreen} takes. The sun's
+   * light comes along a world direction; how high it stands over her horizon,
+   * and which way round it is, depend on where on the planet she stands.
+   */
+  overGround(direction: Readonly<Vector3>, into: { azimuth: number; altitude: number }): { azimuth: number; altitude: number } {
+    DIRECTION.copy(direction).applyQuaternion(this.worldToGround);
+    into.azimuth = Math.atan2(DIRECTION.x, DIRECTION.z);
+    into.altitude = Math.asin(clamp(DIRECTION.y, -1, 1));
+    return into;
+  }
+
+  /**
+   * Where something at a given compass bearing and altitude **over the view's
+   * ground** ({@link overGround}) lands on screen, in the shader's own
+   * coordinates (x spans +/-aspect, y spans +/-1).
    *
    * Under a perspective camera this is a **real projection** through the
    * camera's own axes and lens — the same arithmetic the star field's rays
@@ -558,7 +610,7 @@ export class Sky {
       Math.sin(azimuth) * cosAltitude,
       Math.sin(altitude),
       Math.cos(azimuth) * cosAltitude,
-    );
+    ).applyQuaternion(this.groundToWorld);
     const forward = DIRECTION.dot(view.forward);
     if (forward <= 1e-4) {
       // Behind the camera. There is no projection of that onto the frame, so

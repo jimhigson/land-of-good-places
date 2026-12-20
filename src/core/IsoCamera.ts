@@ -387,6 +387,14 @@ export class IsoCamera {
     return this.forwardVector;
   }
 
+  /**
+   * The rig's own up: the ground's up at its focus, which the whole rig is
+   * carried to (`eyeForFocus`). What the sky measures the sun's height over.
+   */
+  get up(): Readonly<Vector3> {
+    return this.frameUp;
+  }
+
   /** Unit vector pointing "right on the screen" along the ground. */
   get right(): Readonly<Vector3> {
     return this.rightVector;

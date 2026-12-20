@@ -1017,13 +1017,24 @@ export class DayNight implements GameSystem {
     // always was (there is no true projection of something at infinity through
     // a parallel projection); under a ride's perspective camera it is the
     // camera's real field of view, and both discs then track a turning head.
-    const sunAzimuth = Math.atan2(sunDirection.x, sunDirection.z);
+    //
+    // **Over the ground she is looking at, not over world `y`.** The light
+    // comes along `sunDirection` in the world; out in the park the camera's
+    // whole frame leans with the ground (21.9 degrees at the walkable
+    // boundary), so a disc placed by the world bearing and altitude sat that
+    // far from where the shadows say the light is. `Sky.overGround` measures
+    // the same direction against the view's own horizon. At the park's middle
+    // and indoors it is the world's, and this is the old arithmetic.
+    const overGround = this.sky.overGround(sunDirection, _sunOverGround);
+    const sunAzimuth = overGround.azimuth;
+    const sunAltitude = overGround.altitude;
+    const sunHeight = Math.sin(sunAltitude);
     const perspective = this.sky.viewIsPerspective;
 
     const sunPosition = (uniforms.uSunPosition as { value: Vector2 }).value;
-    this.sky.directionToScreen(sunAzimuth, altitude, sunPosition);
+    this.sky.directionToScreen(sunAzimuth, sunAltitude, sunPosition);
     (uniforms.uSunColour as { value: Color }).value.setHex(
-      sunDirection.y > 0 ? look.sun : PALETTE.sunSet,
+      sunHeight > 0 ? look.sun : PALETTE.sunSet,
     );
     // Below the horizon it fades out, always. The *bearing* fade is the
     // orthographic cheat's own safety rail: with no field of view, a disc more
@@ -1041,18 +1052,21 @@ export class DayNight implements GameSystem {
     // show owns the sky; down here nothing changes, because this is 1.
     const inSky = 1 - this.spaceFactorValue;
     (uniforms.uSunVisible as { value: number }).value =
-      inSky * sunBearingFade * smoothstep(-0.14, 0.05, sunDirection.y);
+      inSky * sunBearingFade * smoothstep(-0.14, 0.05, sunHeight);
 
     const moonAzimuth = sunAzimuth + Math.PI;
     const moonPosition = (uniforms.uMoonPosition as { value: Vector2 }).value;
-    this.sky.directionToScreen(moonAzimuth, -altitude, moonPosition);
+    this.sky.directionToScreen(moonAzimuth, -sunAltitude, moonPosition);
     const moonBearingFade = perspective
       ? 1
       : smoothstep(1.45, 0.85, Math.abs(angleDelta(this.sky.viewYaw, moonAzimuth)));
     (uniforms.uMoonVisible as { value: number }).value =
-      inSky * moonBearingFade * smoothstep(0.02, 0.2, -sunDirection.y);
+      inSky * moonBearingFade * smoothstep(0.02, 0.2, -sunHeight);
   }
 }
+
+/** Scratch for {@link DayNight}'s sun over the view's ground (`Sky.overGround`). */
+const _sunOverGround = { azimuth: 0, altitude: 0 };
 
 /** Interpolates the keyframe table at `time`, wrapping around midnight. */
 function sampleSkyKeys(time: number): SkyKey {

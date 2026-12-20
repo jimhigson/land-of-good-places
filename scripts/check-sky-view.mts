@@ -46,6 +46,7 @@
 import { PerspectiveCamera, Vector2, Vector3 } from 'three';
 import { Sky, skyViewFor } from '../src/world/Sky.ts';
 import { angleDelta } from '../src/core/mathUtils.ts';
+import { INDOOR_UP } from '../src/world/terrain.ts';
 
 let failures = 0;
 let checks = 0;
@@ -90,13 +91,14 @@ function aim(yaw: number, pitch: number, fov = 62): PerspectiveCamera {
   const at = direction(yaw, pitch);
   camera.lookAt(at.x, at.y, at.z);
   camera.updateMatrixWorld(true);
-  sky.setView(skyViewFor(camera, new Vector3(0, 0, 1)));
+  sky.setView(skyViewFor(camera, new Vector3(0, 0, 1), INDOOR_UP));
   return camera;
 }
 
 function aimPark(groundYaw: number): void {
   sky.setView(
-    skyViewFor(null, new Vector3(Math.sin(groundYaw), 0, Math.cos(groundYaw))),
+    // Over level ground, as at the park's middle: the rig is not tilted.
+    skyViewFor(null, new Vector3(Math.sin(groundYaw), 0, Math.cos(groundYaw)), INDOOR_UP),
   );
 }
 
@@ -177,7 +179,7 @@ for (const fov of [50, 62, 85]) {
   for (let yaw = -3; yaw <= 3; yaw += 0.47) {
     for (let pitch = -1.2; pitch <= 1.2; pitch += 0.37) {
       const camera = aim(yaw, pitch, fov);
-      const view = skyViewFor(camera, new Vector3(0, 0, 1));
+      const view = skyViewFor(camera, new Vector3(0, 0, 1), INDOOR_UP);
       const tanY = view.tanHalfFovY;
       const tanX = tanY * ASPECT;
       const right = view.right.clone();
@@ -214,7 +216,7 @@ console.log(`  agreed on ${rays} view rays`);
 console.log('a ride camera: a disc and the stars around it share one geometry');
 {
   const camera = aim(0.4, 0.2);
-  const view = skyViewFor(camera, new Vector3(0, 0, 1));
+  const view = skyViewFor(camera, new Vector3(0, 0, 1), INDOOR_UP);
   const tanY = view.tanHalfFovY;
   const tanX = tanY * ASPECT;
   const right = view.right.clone();
@@ -249,6 +251,32 @@ console.log('the horizon slides with the pitch, not with the stars alone');
   check(horizonY() >= 0.02 && horizonY() <= 0.98, 'the horizon must stay on the frame');
   aimPark(0);
   near(horizonY(), 0.5, 0, 'the park keeps its horizon exactly mid-screen');
+}
+
+// --- 6. a leaning ground: the sky is measured over her own horizon -----------
+//
+// Out in the park the rig is carried through the tilt at its focus, so its
+// frame is level on that ground, not on world y. A disc placed by the world
+// altitude sat as far from the light as the ground leans (21.9 degrees at the
+// walkable boundary). `overGround` measures over the view's ground.
+console.log('a leaning ground: the sun stands where the light comes from');
+{
+  const lean = (21.9 * Math.PI) / 180;
+  const ground = new Vector3(0, Math.cos(lean), Math.sin(lean));
+  sky.setView(skyViewFor(null, new Vector3(0, 0, 1), ground));
+  const over = { azimuth: 0, altitude: 0 };
+  sky.overGround(ground, over);
+  near(over.altitude, Math.PI / 2, 1e-9, 'light along her up is overhead for her');
+  sky.overGround(new Vector3(0, 1, 0), over);
+  near(over.altitude, Math.PI / 2 - lean, 1e-9, 'the world zenith stands the lean off her zenith');
+  sky.overGround(new Vector3(0, 0, 1), over);
+  near(over.altitude, lean, 1e-9, 'a world-level light the way her up leans stands the lean over her horizon');
+  // The control: over level ground the measure is the world's own.
+  aimPark(0);
+  const level = new Vector3(Math.sin(0.7) * Math.cos(0.3), Math.sin(0.3), Math.cos(0.7) * Math.cos(0.3));
+  sky.overGround(level, over);
+  near(over.azimuth, 0.7, 1e-12, 'over level ground the bearing is the world bearing');
+  near(over.altitude, 0.3, 1e-12, 'over level ground the altitude is the world altitude');
 }
 
 // ---------------------------------------------------------------------------
