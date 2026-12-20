@@ -192,3 +192,7 @@ from 0, 10 lanes, queue 2 13 6 1 0 5 11 9 10 14 3 7 8 4 12 15 (main's slowest fi
 empty an idle lane helps the unfinished seed with fewest lanes (per-seed restart counter
 pbig-seeds6/next-N, manifest lock held until the build has read its restart, losing attempts killed on
 acceptance). Logs scratchpad/pbig-seeds6/, monitor pbig-mon6.sh. Touches pbig-seeds.done at the end.
+LOCK RULE (coordinator, 20 Dec 13:00): never hold scratchpad/check.lock as a reservation. pbig-chain3.sh
+held it 7 h after finishing and blocked 5 agents; the coordinator stopped it. Take the lock per job only
+(validate:parks, check:*), and run solves outside it at nice 10, as run 6 does. PID 59025 (stand-in) writes
+pbig-chain3b.done once pbig-seeds.done appears, which ends pbig-mon6.sh.
