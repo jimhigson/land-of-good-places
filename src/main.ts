@@ -466,8 +466,8 @@ type DeepLink =
    * frame and a showcase of things on it (Jim, 16 Dec 2026: the shelf of square
    * spaces that replaced the backpack). Granted before the park is built, the
    * `?pets=` funnel: pets, toys, a balloon, hats (the crown worn), a sticker
-   * sheet, an egg, a keychain, two eaten treats, two flowers, a book read, a
-   * secret and the library card. `/cute-o-dex?all` grants **everything** in
+   * sheet, what hatched from an egg, a keychain, two eaten treats, two
+   * flowers, a book read, a secret and the library card. `/cute-o-dex?all` grants **everything** in
    * the book instead, to look at every model on the shelf.
    *
    * **It leaves no durable mark** (`makeSessionUnsavable`): a debug link typed
