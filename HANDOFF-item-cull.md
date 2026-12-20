@@ -50,7 +50,23 @@ Run `node scripts/horizon-measure.mts --url ... --radius 198 --sample-ms 4000 --
   `lockf <scratchpad>/check.lock` (coordinator: load 50-60, every check:*
   goes through the lock).
 
+## Arcade triangles (coordinator, 20 Dec): main red at 110,048 vs 106,836
+- Found: the per-mesh span instrument (`ic-arcade-span.mjs` in the scratchpad;
+  the same 33 clock moments the check reads, Metal and SwiftShader agree)
+  shows two changes since a47569242. #994 (Catch it!) draws the rainbow
+  outline on the wild Keeb-Kerb at t = 1-2.75 s: +3,214 tris, and its
+  2-triangle speech bubble went, so 106,836 + 3,214 - 2 = 110,048.
+  #1000 (RiPika modelled; she walks in the parade) is 10,600 lighter.
+- So main at 7aa66beff/c62e93208 is already back under: 106 / 99,448. CI agrees:
+  PR #1001's shard 10 on a merge with 7aa66beff printed 99,448 and passed.
+- On this branch, rebased onto c62e93208: 106 / 99,244 culled and 99,448 with
+  `?itemCull=0`. The arcade ceiling is now 106 / 99,244 (held exact).
+- check:boot-chunk: main is 5107 KB of a 5120 KB budget, and this branch's
+  earlier CI merge was 5122 KB. If it is still over, the culler leaves the boot
+  set (lazy import) rather than the budget being raised.
+
 ## Still to do
-- Read the gate result and fix any red.
+- Read the render-budget and boot-chunk results and fix any red.
+- Remove the item-cull-main and item-cull-a475 worktrees.
 - Report to the coordinator with the table and the preview link
   (from the PR comment).
