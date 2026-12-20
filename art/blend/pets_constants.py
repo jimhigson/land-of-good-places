@@ -301,11 +301,13 @@ RIPIKA_EAR_PROFILE = [  # (height, radius); the root is buried in the skull
     (0.16, 0.063),
     (0.22, 0.042),
     (0.265, 0.031),
-    (0.298, 0.022),
-    (0.318, 0.014),
-    (0.330, 0.006),
+    (0.296, 0.022),
+    (0.313, 0.014),
+    (0.324, 0.006),
 ]
-RIPIKA_EAR_TOP = 0.334
+# Held to the old tip's height: she is the pet every other is sized to, and
+# builds to PET_RENDER_HEIGHT as she stands (`check:assets`).
+RIPIKA_EAR_TOP = 0.327
 RIPIKA_EAR_TIP_FROM = 4  # profile rings from this one up are cocoa
 RIPIKA_EAR_FLAT = 0.82  # front-to-back over side-to-side
 RIPIKA_EAR_SIDES = 12
@@ -333,7 +335,8 @@ RIPIKA_LEG_LOBES = [
     ("thigh", (0.0, -0.05, 0.0), (0.068, 0.098, 0.068), 0.0, 3.0),
     ("foot", (0.0, -0.12, 0.035), (0.103, 0.074, 0.136), 0.0, 3.0),
 ]
-RIPIKA_FOOT_CUT = ((0.0, -0.098, 0.0), (0.0, -1.0, 0.0))
+# Where the old cocoa foot came out of the thigh.
+RIPIKA_FOOT_CUT = ((0.0, -0.072, 0.0), (0.0, -1.0, 0.0))
 RIPIKA_LIMB_RESOLUTION = 0.008
 RIPIKA_ARM_TRIANGLES = 300
 RIPIKA_LEG_TRIANGLES = 380
