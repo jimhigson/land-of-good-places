@@ -1,4 +1,4 @@
-import { BoxGeometry, Group, InstancedMesh, Matrix4, Mesh, Sphere, SphereGeometry, Vector3, type BufferGeometry, type MeshToonMaterial } from 'three';
+import { Box3, BoxGeometry, Group, InstancedMesh, Matrix4, Mesh, Sphere, SphereGeometry, Vector3, type BufferGeometry, type MeshToonMaterial } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PALETTE } from '../../core/palette';
 import { bakeModel, bakedBodyMaterial, bakedOutlineMaterial } from '../style/bake';
@@ -34,8 +34,8 @@ import {
  * stand on the plinth rather than in it, the jambs stand inside the posts'
  * outer faces, the leaves inside the jambs — and the numbers below say how.
  *
- * **Drawn in nine draws, not sixty.** Its parts are built one by one and
- * then baked (`style/bake.ts`): the shaft's frame into one body and its ink,
+ * **Drawn in seven draws, not sixty.** Its parts are built one by one and
+ * then baked (`style/bake.ts`): the shaft's frame and its roof ball into one body and its ink,
  * its panes into one sheet of glass, the car into one more body and ink, and
  * its four door leaves are one instanced leaf and its ink. Each part drawn
  * alone, three lifts cost the park 100 draw calls a frame and the Rail Race
@@ -140,15 +140,17 @@ export interface RideLiftDoors {
 /** The lift, built, in its own frame. */
 export interface RideLiftModel {
   readonly root: Group;
-  /** The shaft as drawn — its frame (plinth, posts, jambs, roof) and its glass: one box round them is the lift's solid. */
+  /** The shaft as drawn: its frame (plinth, posts, jambs, roof and its ball), and its glass. */
   readonly shaft: readonly Mesh[];
   /**
-   * The lemon ball on the roof: its own solid, not inside the shaft's box. In
-   * it, the box topped out at the ball's crown, 0.38 m over the roof, and over
-   * the roof's middle the drawn top was the ball's shoulder 0.11-0.14 m under
-   * the box's (`check:collider-fit`, seeds 9 and 13).
+   * **What is solid, in the frame of `shaft[0]`** (`Physics.solidPart`): the
+   * box round the frame and glass, and the lemon ball on the roof, which is
+   * baked into the frame to save its draws but is its own solid. Inside the
+   * frame's box it topped the box out at the ball's crown, 0.38 m over the
+   * roof, and over the roof's middle the drawn top was the ball's shoulder
+   * 0.11-0.14 m under the box's (`check:collider-fit`, seeds 9 and 13).
    */
-  readonly finial: Mesh;
+  readonly solids: { readonly box: BufferGeometry; readonly ball: BufferGeometry };
   /** The car, its origin on its own floor: `position.y` is the floor's height in the shaft. */
   readonly car: Group;
   /** The doors at the bottom stop and at the top one. */
@@ -218,10 +220,24 @@ export function createRideLift(rise: number): RideLiftModel {
   face(1, rise);
   // The roof, and a lemon ball on it, as on every newel of the stations.
   add(box(roofMaterial, -hw - 0.08, hw + 0.08, top, top + ROOF, -hd - 0.08, hd + 0.08, 0.02));
+  // The solid's box: round the frame and the glass as drawn (their bodies, not their ink), before the ball goes on.
+  const bounds = new Box3();
+  const each = new Box3();
+  for (const part of [...frame.children, ...panes]) {
+    if (!(part instanceof Mesh)) continue;
+    part.updateMatrixWorld();
+    part.geometry.computeBoundingBox();
+    bounds.union(each.copy(part.geometry.boundingBox!).applyMatrix4(part.matrixWorld));
+  }
+  const size = bounds.getSize(new Vector3());
+  const middle = bounds.getCenter(new Vector3());
+  const boxPart = new BoxGeometry(size.x, size.y, size.z).translate(middle.x, middle.y, middle.z);
+  const ballY = top + ROOF + RIDE_LIFT_FINIAL_RISE;
   const finial = solid(new Mesh(new SphereGeometry(RIDE_LIFT_FINIAL_RADIUS, 16, 10), finialMaterial));
-  finial.position.set(0, top + ROOF + RIDE_LIFT_FINIAL_RISE, 0);
+  finial.position.set(0, ballY, 0);
   addOutline(finial, 0.014);
-  root.add(finial);
+  frame.add(finial);
+  const ballPart = new SphereGeometry(RIDE_LIFT_FINIAL_RADIUS, 16, 10).translate(0, ballY, 0);
   const shaft = [baked(frame, 'ride-lift-shaft'), glassOf(panes)];
   root.add(...shaft);
 
@@ -238,6 +254,8 @@ export function createRideLift(rise: number): RideLiftModel {
   const leafBaked = bakeModel(leafParts);
   const leaves = solid(new InstancedMesh(leafBaked.body, bakedBody, 4));
   leaves.name = 'ride-lift-leaves';
+  // No shadow of their own: they stand in the shaft's doorways, and its shadow is the lift's.
+  leaves.castShadow = false;
   const leafInk = leafBaked.outline ? new InstancedMesh(leafBaked.outline, bakedInk, 4) : null;
   if (leafInk) {
     leafInk.name = 'ride-lift-leaves-ink';
@@ -290,5 +308,5 @@ export function createRideLift(rise: number): RideLiftModel {
   car.add(baked(carParts, 'ride-lift-car-body'));
   root.add(car);
 
-  return { root, shaft, finial, car, doors, top };
+  return { root, shaft, solids: { box: boxPart, ball: ballPart }, car, doors, top };
 }

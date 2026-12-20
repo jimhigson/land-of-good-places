@@ -176,9 +176,9 @@ export class RideLift extends Lift<RideLiftStop> {
     root.add(this.model.root);
     root.updateMatrixWorld(true);
     // Solid as one box round the shaft as drawn — filled: nobody is ever inside it on foot.
-    physics.solid(this.model.shaft, 'box', site.what);
+    physics.solidPart(this.model.shaft, this.model.solids.box, 'box', site.what);
     // Its ball on the roof, as drawn: the box's top is the roof's.
-    physics.solid(this.model.finial, 'hull', site.what);
+    physics.solidPart(this.model.shaft, this.model.solids.ball, 'hull', site.what);
     this.placeCar();
   }
 
