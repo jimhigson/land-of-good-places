@@ -281,26 +281,26 @@ const TOP_LANDING_FRONT_Z = -((2 * STATION_LANDING_DEPTH + (STATION_RISERS_PER_F
 
 /**
  * **Where the Rail Race's lift stands** ({@link STATION_LIFT_ACROSS}): beside
- * the top landing (the lift stands its own foot on the lawn, `rideLiftFootY`),
- * its top door turned to the tower and rising to the landing as drawn. Up is the top
- * landing, the bridge and the platform over the wall.
+ * the top landing, its middle and its turn given as the station draws them
+ * (the lift stands its own foot on the lawn down the planet's up through
+ * that, `rideLiftFoot`), its top door turned to the tower and rising to the
+ * landing as drawn. Up is the top landing, the bridge and the platform over
+ * the wall.
  */
 export function railRaceLiftSite(placement: StationPlacement = railRaceStationPlacement()): RideLiftSite {
   const at = (x: number, y: number, z: number): Vector3 => placed(placement, { x, y, z }, new Vector3());
   const middle = at(STATION_LIFT_ACROSS, 0, STATION_LIFT_ALONG);
-  const sill = at(STATION_LIFT_ACROSS - RIDE_LIFT_HALF_DEPTH, TOP_LANDING_Y, STATION_LIFT_ALONG);
   // Turned by a point at the middle's own height, never by the sill: the sill
   // is 8.5 m up a frame leant onto the planet, so its (x, z) has slid outwards
   // by 8.5 m x sin(lean) — 2 m on the default park, which turned the lift off
-  // its tower: its top stand spot fell inside the landing (check:exits) and on
-  // seed 0 its shaft stood in the station (the Rail Race's intruder clause).
+  // its tower: its top stand spot fell inside the landing (check:exits).
   const towards = at(STATION_LIFT_ACROSS - RIDE_LIFT_HALF_DEPTH, 0, STATION_LIFT_ALONG);
+  const sill = at(STATION_LIFT_ACROSS - RIDE_LIFT_HALF_DEPTH, TOP_LANDING_Y, STATION_LIFT_ALONG);
   const local = new Vector3();
   return {
     what: "the Rail Race's lift",
-    x: middle.x,
-    z: middle.z,
-    yaw: Math.atan2(towards.x - middle.x, towards.z - middle.z),
+    middle: { x: middle.x, y: middle.y, z: middle.z },
+    towards: { x: towards.x, y: towards.y, z: towards.z },
     topSill: { x: sill.x, y: sill.y, z: sill.z },
     bottomName: 'Ground',
     topName: 'Rail Race',

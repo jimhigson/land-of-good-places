@@ -1,9 +1,10 @@
-import { Group, Vector3 } from 'three';
+import { Group, Quaternion, Vector3 } from 'three';
+import { GROUND_SPHERE_RADIUS } from '../../core/constants';
 import type { Player, RideExit } from '../../entities/Player';
 import type { Physics } from '../../physics/Physics';
 import { createRideLift, type RideLiftModel } from '../../art/models/rideLift';
 import { pressAction, type InteractZone } from '../interact';
-import { lawnOffLevel, standOnSphere, yAtAltitude } from '../terrain';
+import { lawnOffLevel, liftFromGround, standOnSphere, terrainHeight, tiltToSphere } from '../terrain';
 import { Lift, type LiftDeps, type LiftStep, type LiftStop } from './Lift';
 import { liftDoorOpenness, LIFT_COMING_SECONDS, LIFT_STEP_SECONDS, smoothstep01 } from './phases';
 import {
@@ -59,13 +60,14 @@ export interface RideLiftSite {
   /** For a message: "the Skyride's entry lift". */
   readonly what: string;
   /**
-   * The shaft's middle, world (x, z), on the planet's flat placement. Its foot
-   * is the lift's own to find ({@link rideLiftFootY}), not the site's.
+   * A point on the shaft's middle line, world, **as the station draws it** —
+   * at any height up the station's own vertical there. Its foot is the lift's
+   * own to find ({@link rideLiftFoot}), down the planet's up through this
+   * point, not the site's.
    */
-  readonly x: number;
-  readonly z: number;
-  /** Turn about the up taking the lift's `+Z` (out of its top door) onto the world, as three.js's `rotation.y`. */
-  readonly yaw: number;
+  readonly middle: { readonly x: number; readonly y: number; readonly z: number };
+  /** A point the top door faces, drawn at the middle's own height: the lift is turned by it. */
+  readonly towards: { readonly x: number; readonly y: number; readonly z: number };
   /** The deck the top door opens on, at the door's sill, world: the lift rises to it. */
   readonly topSill: { readonly x: number; readonly y: number; readonly z: number };
   /** What the panel calls each stop. */
@@ -78,25 +80,42 @@ export interface RideLiftSite {
 const _local = /* @__PURE__ */ new Vector3();
 const _world = /* @__PURE__ */ new Vector3();
 const _dir = /* @__PURE__ */ new Vector3();
+const _untilt = /* @__PURE__ */ new Quaternion();
 
 /**
- * **The bottom stop's floor, world height in the column at `(x, z)`: the
- * highest lawn under the shaft**, measured square to the planet's up at its
- * middle (`terrain.ts`'s `lawnOffLevel`, over a circle round the footprint) —
- * so no lawn stands proud of its floor, and the side the ground falls away on
- * is met by the buried plinth.
+ * **Where the bottom stop's floor stands: down the planet's up through the
+ * shaft's middle as the station draws it, on the highest lawn under the
+ * shaft** — measured square to that up (`terrain.ts`'s `lawnOffLevel`, over a
+ * circle round the footprint), so no lawn stands proud of its floor and the
+ * side the ground falls away on is met by the buried plinth. A kerb over it
+ * ({@link RIDE_LIFT_FLOOR_OVER_LAWN}), so the car's floor is never in the
+ * lawn's plane. This is the one owner; both stations ask.
  *
- * Never the highest *world* `y` over its corners: that is mostly the planet,
- * not the ground. Eighty metres out the sphere alone falls 0.35 m a metre, so
- * the highest corner stood the floor half a metre over the lawn at its bottom
- * door (`check:exits`, 19 Dec 2026: she stepped out 0.56 m below where the
- * lift meant to set her down). A kerb over it ({@link RIDE_LIFT_FLOOR_OVER_LAWN}),
- * so the car's floor is never in the lawn's plane. This is the one owner; both
- * stations ask.
+ * **Down the up, never down the world-`y` column under `middle`'s (x, z).** A
+ * station's verticals are the planet's, so sixty metres out the column leans
+ * 16° off them: a foot a metre over or under where the station was drawn slid
+ * 0.27 m sideways, towards or away from the park's middle, and on seed 0
+ * (restart 0) that stood the Rail Race's shaft in its tower. Nor the highest
+ * *world* `y` over its corners: that is mostly the planet, not the ground —
+ * eighty metres out the sphere alone falls 0.35 m a metre, and the highest
+ * corner stood the floor half a metre over the lawn at its bottom door
+ * (`check:exits`, 19 Dec 2026).
  */
-export function rideLiftFootY(x: number, z: number): number {
+export function rideLiftFoot(middle: { readonly x: number; readonly y: number; readonly z: number }, into: Vector3): Vector3 {
+  // Along the planet's up through `middle` every coordinate from the planet's
+  // middle scales together, so a few rounds of "scale to the ground's height
+  // in the column reached" settle on the lawn (as `railRace/station.ts`'s
+  // platform end does).
+  let x = middle.x;
+  let z = middle.z;
+  for (let round = 0; round < 3; round += 1) {
+    // flat-ok: y + R is the coordinate from the planet's middle, which scales with x and z along its radial
+    const scale = (GROUND_SPHERE_RADIUS + terrainHeight(x, z)) / (GROUND_SPHERE_RADIUS + middle.y);
+    x = middle.x * scale;
+    z = middle.z * scale;
+  }
   const over = lawnOffLevel(x, z, 0, Math.hypot(RIDE_LIFT_HALF_WIDTH, RIDE_LIFT_HALF_DEPTH)).over;
-  return yAtAltitude(x, z, over + RIDE_LIFT_FLOOR_OVER_LAWN);
+  return liftFromGround(x, z, over + RIDE_LIFT_FLOOR_OVER_LAWN, into);
 }
 
 /** How far out of a door, and to either side of it, standing counts as at it — the call button's reach. */
@@ -129,8 +148,15 @@ export class RideLift extends Lift<RideLiftStop> {
   constructor(physics: Physics, site: RideLiftSite, deps: LiftDeps) {
     const root = new Group();
     root.name = `ride-lift:${site.what}`;
-    root.position.set(site.x, rideLiftFootY(site.x, site.z), site.z);
-    root.rotation.y = site.yaw;
+    rideLiftFoot(site.middle, root.position);
+    // Turned so its +Z (out of the top door) is the station's own drawn way
+    // to the deck, laid in the plane square to the lift's up: the turn
+    // `standOnSphere` then tilts, so it is measured untilted.
+    const p = root.position;
+    tiltToSphere(p.x, p.y, p.z, _untilt).invert();
+    // flat-ok: a world direction between two drawn points, untilted into the lift's own frame on this line
+    _dir.set(site.towards.x - site.middle.x, site.towards.y - site.middle.y, site.towards.z - site.middle.z).applyQuaternion(_untilt);
+    root.rotation.y = Math.atan2(_dir.x, _dir.z);
     // Stood on the local up at its foot, whole: 3 m across, it is far under
     // the reach a drawing is bent at (`geo/warp.ts`).
     standOnSphere(root);

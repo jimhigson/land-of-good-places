@@ -818,24 +818,28 @@ export class Coaster implements GameSystem {
 
   /**
    * **Where a platform's lift stands** ({@link STATION_LIFT}): its shaft's
-   * middle (the lift stands its own foot on the lawn, `rideLiftFootY`), its
-   * top door turned onto the deck's far end and rising to the deck as drawn.
+   * middle and its turn as the station draws them, at its base (the lift
+   * stands its own foot on the lawn down the planet's up through that,
+   * `rideLiftFoot`), its top door turned onto the deck's far end and rising
+   * to the deck as drawn.
    */
   private liftSite(side: StationSide): Parameters<RideLifts['build']>[1] {
     const pose = this.stationPose!;
     const frame = this.stationFrame!;
     const x = SIDE_SIGN[side] * STATION_LIFT.x;
-    const at = (lx: number, lz: number): { x: number; z: number } => stationToWorld(pose, x + lx, STATION_LIFT.z + lz, { x: 0, z: 0 });
-    const middle = at(0, 0);
+    const base = this.stationBase();
+    const at = (lx: number, lz: number, y: number): Vector3 => {
+      const flat = stationToWorld(pose, x + lx, STATION_LIFT.z + lz, { x: 0, z: 0 });
+      return frame.drawn({ x: flat.x, y, z: flat.z }, new Vector3());
+    };
+    const middle = at(0, 0, base);
     // The top door opens towards the deck: along the station's +Z.
-    const towards = at(0, 1);
-    const sill = at(0, RIDE_LIFT_HALF_DEPTH);
-    const topSill = frame.drawn({ x: sill.x, y: this.stationBase() + STATION_HEIGHT, z: sill.z }, new Vector3());
+    const towards = at(0, 1, base);
+    const topSill = at(0, RIDE_LIFT_HALF_DEPTH, base + STATION_HEIGHT);
     return {
       what: `the Skyride's ${side} lift`,
-      x: middle.x,
-      z: middle.z,
-      yaw: Math.atan2(towards.x - middle.x, towards.z - middle.z),
+      middle: { x: middle.x, y: middle.y, z: middle.z },
+      towards: { x: towards.x, y: towards.y, z: towards.z },
       topSill: { x: topSill.x, y: topSill.y, z: topSill.z },
       bottomName: 'Ground',
       topName: side === 'entry' ? 'Skyride' : 'Skyride exit',
