@@ -150,9 +150,11 @@ const _up = /* @__PURE__ */ new Vector3();
 /**
  * **The one rule** — see this file's header. `body` is the size of who is put
  * down (`Player`'s `PLAYER_PUT_DOWN`), and `asking` leaves her own body out of
- * its own way (`Player` passes its collider).
+ * its own way (`Player` passes its collider). `searchReach` is how far from the exit
+ * the rings go: {@link SEARCH_REACH} for every exit, wider only for a restored
+ * save whose spot the new build's geometry has buried (`Game.restorePlace`).
  */
-export function putDown(physics: Physics, exit: RideExit, body: BodyShape, asking: Asking = {}): PutDown {
+export function putDown(physics: Physics, exit: RideExit, body: BodyShape, asking: Asking = {}, searchReach = SEARCH_REACH): PutDown {
   const step = BUILDING_STEP_UP;
   const reach = exit.velocity ? FLING_MAX_LIFT : step;
   const shape = { radius: body.radius, height: body.height };
@@ -169,14 +171,14 @@ export function putDown(physics: Physics, exit: RideExit, body: BodyShape, askin
   // a placing, not a drop.
   // flat-ok: the drop's offset in y, added back to the spot's y below: the same pair of columns, in the same units
   const lift = exit.velocity ? Math.max(0, exit.y - floor) : 0;
-  const spot = physics.standingSpot(shape, at.x, at.y, at.z, SEARCH_REACH, asking, RING_STEP, (fits) => !inAShell(physics, shape, fits) && walksAway(physics, shape, fits, asking));
+  const spot = physics.standingSpot(shape, at.x, at.y, at.z, searchReach, asking, RING_STEP, (fits) => !inAShell(physics, shape, fits) && walksAway(physics, shape, fits, asking));
   if (spot) return { x: spot.x, z: spot.z, y: spot.y + lift, floor: spot.y, moved: acrossGround(exit, spot), found: true };
   // Nowhere within reach fits. Say so loudly — a silent teleport nobody can
   // find in QA is worse — and hand back the exit: it is still the best guess,
   // and there is nowhere else to put her. `check:exits` fails on any put-down
   // the game makes that lands here.
   console.warn(
-    `put-down: nowhere her body fits, and walks ${WALK_AWAY} m from, within ${SEARCH_REACH} m of ` +
+    `put-down: nowhere her body fits, and walks ${WALK_AWAY} m from, within ${searchReach} m of ` +
       `(${exit.x.toFixed(2)}, ${exit.y.toFixed(2)}, ${exit.z.toFixed(2)})`,
   );
   return { x: exit.x, z: exit.z, y: exit.y, floor, moved: 0, found: false };

@@ -1,4 +1,6 @@
 import { parkStamp } from './world/prebuilt/parkFileStore';
+import { parkSeedAsked } from './world/parkSeedPool';
+import { beforeUpdateReload } from './updateReload';
 import { saveFlags } from './state/flags';
 import { gameStore } from './state';
 import {
@@ -56,6 +58,11 @@ import { worldToLocal } from './world/spaceOrigins';
  * what actually fires when a child presses the home button or switches apps)
  * as well. All three call the same idempotent, revision-gated write, so firing
  * all three in a row costs one save.
+ *
+ * **An update is the fourth way out**, and the one her place matters most
+ * across: the update path asks for this same write itself, the instant before
+ * the new build takes over (`updateReload.ts`), rather than trusting the
+ * unload events to fire in time.
  */
 
 /** How often the park is written down, in milliseconds. */
@@ -106,6 +113,9 @@ export class SaveSystem {
   private savedWorldY = Number.NaN;
   private savedWorldZ = Number.NaN;
 
+  /** Unregisters {@link flush} from the update path (`updateReload.ts`). */
+  private unregisterUpdateWrite: () => void = () => {};
+
   private readonly onPageHide = (): void => this.flush();
   private readonly onBeforeUnload = (): void => this.flush();
   private readonly onVisibilityChange = (): void => {
@@ -136,6 +146,7 @@ export class SaveSystem {
     window.addEventListener('pagehide', this.onPageHide);
     window.addEventListener('beforeunload', this.onBeforeUnload);
     document.addEventListener('visibilitychange', this.onVisibilityChange);
+    this.unregisterUpdateWrite = beforeUpdateReload(() => this.flush());
   }
 
   stop(): void {
@@ -145,6 +156,7 @@ export class SaveSystem {
     window.removeEventListener('pagehide', this.onPageHide);
     window.removeEventListener('beforeunload', this.onBeforeUnload);
     document.removeEventListener('visibilitychange', this.onVisibilityChange);
+    this.unregisterUpdateWrite();
   }
 
   dispose(): void {
@@ -221,6 +233,8 @@ export class SaveSystem {
         y: this.goodY,
         z: this.goodZ,
         facing: this.goodFacing,
+        // Which park a garden position belongs to (`SavedPlace.seed`).
+        seed: parkSeedAsked(),
         ...(park === null ? {} : { park }),
       };
     }

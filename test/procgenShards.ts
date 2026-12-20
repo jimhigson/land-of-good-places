@@ -127,6 +127,7 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/store/overlay-pause.test.ts',
     'test/store/save-flags-round-trip.test.ts',
     'test/store/save-migration-ripika.test.ts',
+    'test/store/save-place-carries-forward.test.ts',
     // A backpack-days save loads with nothing lost and everything usable from the Cute-o-dex: milliseconds.
     'test/store/dex-shelf-migration.test.ts',
     // Her wheelchair survives a save round trip, and an older save loads without one: milliseconds.

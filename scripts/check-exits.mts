@@ -2857,8 +2857,14 @@ const NOT_DRIVEN: Readonly<Record<string, string>> = {
     "a window view let go before its iris reached the middle — headless, the iris's middle runs at once, so the shot is always up by then",
   'src/world/reptileHouse/ReptileHouse.ts: player.teleportTo(mat.x, REPTILE_HOUSE_FLOOR_Y, mat.z, facing);':
     "the Reptile House's doormat on its own forecourt — only when the park has no plot for the building; this park has one (the plot's doormat is driven)",
-  'src/Game.ts: this.player.teleportTo(spawn.x, spawn.y, spawn.z, options.startPlace.facing);':
-    'restoring a save into a space: Game is not constructible headless — the same Player.teleportTo, and (4) drives the hotel restore it pairs with',
+  'src/Game.ts: player.teleportTo(at.x, at.y, at.z, facing);':
+    'restoring a save into its space (Game.restorePlace): Game is not constructible headless — the same Player.teleportTo, and (4) drives the hotel restore it pairs with; check:update-keeps-place drives it in a browser',
+  'src/Game.ts: player.teleportTo(at.x, at.y, at.z, facing, RESTORE_SEARCH_REACH);':
+    "restoring a save whose spot the new build buried (Game.restorePlace, step 2): Game is not constructible headless — the same Player.teleportTo with a wider search",
+  'src/Game.ts: player.teleport(point.x, point.z, facing);':
+    "restoring a save onto its space's own stand points (Game.restorePlace, step 3): Game is not constructible headless — the same Player.teleport, onto World.openAreaAt's points",
+  'src/Game.ts: player.teleportTo(at.x, at.y, at.z, facing); #2':
+    "restoring a save where nothing in its space fits (Game.restorePlace, step 4): Game is not constructible headless — the same Player.teleportTo, the rule's own best guess",
   'src/Game.ts: this.player.teleportTo(spawn.x, this.player.position.y, spawn.z, DEFAULT_SPAWN_FACING);':
     'restoring a save in the park: Game is not constructible headless — the same Player.teleportTo',
   'src/Game.ts: if (y === undefined) this.player.teleport(x, z, yaw);': '/spawn?pos=x,z: Game.enterDebugSpawn — the same Player.teleport',

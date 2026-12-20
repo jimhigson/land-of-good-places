@@ -475,8 +475,9 @@ let parkChanged = false;
  * **Did this load move a returning player to a different park?** True when her
  * remembered park was retired (see {@link parkSeedFor}). Her saved position
  * then belongs to a park that no longer exists, so a continued game must not
- * restore it — `main.ts` starts her on the plaza instead, with everything else
- * in her save intact.
+ * restore it — `main.ts` starts her at the gate instead, with everything else
+ * in her save intact. Only a garden position: a room indoors is the same room
+ * in every park, and she comes back to it (`placeIsInThisPark`).
  */
 export function parkChangedUnderSave(): boolean {
   return parkChanged;

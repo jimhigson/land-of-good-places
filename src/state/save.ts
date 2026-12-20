@@ -113,9 +113,28 @@ export interface SavedPlace {
   /** Yaw, in radians — which way she was looking. */
   readonly facing: number;
   /**
-   * The park this position was measured in — the park file's digest
-   * (`parkStamp`). A position is only restored into the same park; one with no
-   * stamp predates the stamp and is not restored.
+   * **The park this position was measured in** — its seed, `PARK_SEED_ASKED`.
+   * A garden position is restored only into the same seed's park; an indoor
+   * one (a hotel room, a castle deck) is the same room in every park, and is
+   * restored whatever the seed.
+   *
+   * Absent on every save written before 20 Dec 2026, which is read as "this
+   * profile's own park" — the seed is remembered beside the save
+   * (`parkSeedPool.ts`), and a profile whose park was retired is caught there
+   * (`parkChangedUnderSave`). That reading *is* the migration: the place is
+   * kept, not thrown away.
+   */
+  readonly seed?: number;
+  /**
+   * The park file's digest (`parkStamp`) when the position was written —
+   * **informational only since 20 Dec 2026.** It used to gate the restore
+   * ("only into the same park"), and because the stamp hashes the whole park
+   * source closure — 700-odd files, render code and the lockfile included —
+   * it changed on 27 of 30 deploys, so an update put her back at the gate
+   * almost every time (Jim: *"it abruptly takes the player to a random
+   * starting spot again"*). What the gate guarded against — an old spot now
+   * inside a new collider — is the put-down rule's job, and every restore goes
+   * through it (`Game.restorePlace`, `world/dismount.ts`).
    */
   readonly park?: string;
 }
@@ -649,7 +668,16 @@ function readPlace(value: unknown): SavedPlace | undefined {
     return undefined;
   }
   const park = readString(value['park']);
-  return { space, x, y, z, facing: facing ?? 0, ...(park === undefined ? {} : { park }) };
+  const seed = readNumber(value['seed']);
+  return {
+    space,
+    x,
+    y,
+    z,
+    facing: facing ?? 0,
+    ...(seed === undefined || !Number.isInteger(seed) ? {} : { seed }),
+    ...(park === undefined ? {} : { park }),
+  };
 }
 
 function readFlags(value: unknown): SavedFlags {

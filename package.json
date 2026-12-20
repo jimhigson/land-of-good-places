@@ -170,6 +170,7 @@
     "check:bus-journey": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-bus-journey.mts",
     "gpu:arrival-starts": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-arrival-starts.mts",
     "check:update-adoption": "node --no-warnings scripts/check-update-adoption.mts",
+    "check:update-keeps-place": "node --no-warnings scripts/check-update-keeps-place.mts",
     "check:live-version": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-live-version.mts",
     "check:live-version-wait": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-live-version-wait.mts",
     "check:deep-links": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-deep-links.mts",

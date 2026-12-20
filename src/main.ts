@@ -44,10 +44,10 @@ import { iconWarmPending, useRendererForIcons, warmIcons } from './ui/thingIcon'
 // and this is the boot entry that lazy-loads `Game` on purpose.
 import { MAX_PARADE_VISIBLE } from './entities/parade/paradeCap';
 import { saveFlags } from './state/flags';
-import { clearSave, loadSave, makeSessionUnsavable, type SaveFile } from './state/save';
+import { clearSave, loadSave, makeSessionUnsavable, type SaveFile, type SavedPlace } from './state/save';
 import { PARK_RESTART, PARK_SEED_ASKED } from './world/parkManifest';
 import { forgetParkSeed, parkChangedUnderSave, parkSeedSource } from './world/parkSeedPool';
-import { parkStamp } from './world/prebuilt/parkFileStore';
+import { SPACE_GARDEN } from './world/spaces';
 import { askForOrientationOnFirstGesture } from './core/deviceOrientationLook';
 import { BOOKS, bookById, bookCollectionId } from './world/library/books';
 import { interiorsToPreload } from './world/interiors';
@@ -878,21 +878,40 @@ function continueGame(
   saveFlags.hydrate(save.flags);
   if (deepLink?.kind === 'ride') grantRideCompanion();
   // Omitted rather than passed as undefined — `exactOptionalPropertyTypes`.
-  // A save keeps everything but the spot she stood on when that spot was
-  // measured in another park: a retired seed (`parkSeedFor`), or the same seed
-  // whose park has since changed — its restart re-found, its generator changed
-  // (`parkStamp`: the park file's digest, stamped on the saved place).
-  const samePark = save.place !== undefined && save.place.park !== undefined && save.place.park === parkStamp();
   const options: GameOptions =
     save.place &&
-    samePark &&
-    !parkChangedUnderSave() &&
+    placeIsInThisPark(save.place) &&
     deepLink?.kind !== 'spawn' &&
     deepLink?.kind !== 'map' &&
     deepLink?.kind !== 'arrive'
       ? { startPlace: save.place }
       : {};
   launchGame(canvas, uiRoot, splash, options, deepLink);
+}
+
+/**
+ * **Is the place she saved at somewhere in the park this page builds?**
+ *
+ * Indoors, always: a hotel room, a castle deck, the library, the arcade and
+ * the Reptile House are the same rooms in every park, at the same far-off
+ * origins (`spaceOrigins.ts`), so a save written in one comes back to it
+ * whatever else changed. Out in the garden, only in the same seed's park — a
+ * retired seed's profile has moved to the default park (`parkChangedUnderSave`),
+ * and a `?seed=` pin can build a different one; a position from another park is
+ * somewhere else entirely, so she starts at the gate there, everything else in
+ * her save intact. A place with no `seed` predates it and was measured in this
+ * profile's own park (`SavedPlace.seed`).
+ *
+ * **Not "the same park file".** This used to ask the park stamp, which hashes
+ * the whole park source closure and so changed on almost every deploy — an
+ * update put her back at the gate nearly every time (Jim, 20 Dec 2026). A spot
+ * that the new build's geometry now covers is the put-down rule's to move her
+ * off (`Game.restorePlace`), never a reason to forget where she was.
+ */
+function placeIsInThisPark(place: SavedPlace): boolean {
+  if (place.space !== SPACE_GARDEN) return true;
+  if (parkChangedUnderSave()) return false;
+  return place.seed === undefined || place.seed === PARK_SEED_ASKED;
 }
 
 /**

@@ -908,6 +908,13 @@ export class Building implements GameSystem {
 
   /** True while the player is in the building's own space. */
   private inside = false;
+  /**
+   * A save restored her onto a deck before the castle's furnishings could be
+   * built round her ({@link adoptRestoredPlayer}): taken in through the door's
+   * own sequence, behind its iris, to that spot, on the first frame. Deck
+   * index and floor-local metres.
+   */
+  private restoreOnto: { readonly deck: number; readonly x: number; readonly z: number } | null = null;
   /** The floor the player is on, or `null` when she is not in the castle. */
   private floor: CastleFloor | null = null;
   /**
@@ -1591,6 +1598,11 @@ export class Building implements GameSystem {
     this.elapsed = elapsed;
 
     this.spaces.update(dt);
+    const restore = this.restoreOnto;
+    if (restore && !this.spaces.isChanging) {
+      this.restoreOnto = null;
+      this.enterCastleSpawn(restore.deck, restore);
+    }
 
     this.liftRide.update(dt);
     this.updateLiftAlcoves();
@@ -1959,6 +1971,49 @@ export class Building implements GameSystem {
       );
     });
     return true;
+  }
+
+  /**
+   * **A continued game saved on a castle deck** — she comes back onto it, the
+   * hall, the mall or the roof, rather than to the gate (Jim, 20 Dec 2026:
+   * *"same building, same room"*). Before this a save inside the castle was
+   * never restored at all (`Game.ts`'s `resolveSpawn` left the castle out),
+   * so every reload or update that found her on a deck put her back at the
+   * park's start.
+   *
+   * The hotel's shape (`Hotel.adoptRestoredPlayer`): `Game` has already stood
+   * her at her saved world position, and this makes being *there* true — the
+   * furnishings built (their chunk loaded before the game, `interiorsToPreload`),
+   * the interior switched on and only her deck drawn, exactly what the door's
+   * {@link stepThroughDoor} does. `Game` then puts her back on her saved spot
+   * through the put-down rule, now that the furniture's solids exist. A no-op
+   * for a park spawn.
+   *
+   * If the furnishings are not here — that load failed, or timed out — she is
+   * **never** left on a deck to have them built round her: a prop's solid made
+   * on top of her is one she can never leave. On the first frame she is taken
+   * in through the door's own sequence ({@link enterCastleSpawn}) to the same
+   * spot, behind its iris, once they are built.
+   */
+  adoptRestoredPlayer(): void {
+    const player = this.player;
+    const floor = this.currentFloor();
+    if (!player || !floor) return;
+    if (CASTLE_INTERIOR.loaded) {
+      try {
+        this.furnishIfLoaded();
+        this.inside = true;
+        this.interiorRoot.visible = true;
+        this.showOnly(floor);
+        this.spaces.holdOff();
+        return;
+      } catch (error) {
+        console.error('Land of Good Places: the castle interior failed to build for a restored save; she is taken in through the door.', error);
+      }
+    } else {
+      console.error('Land of Good Places: restored onto a castle deck before its interior was loaded — see interiorsToPreload in world/interiors.ts. She is taken in through the door.');
+    }
+    this.restoreOnto = { deck: floor.index, x: player.position.x - floor.originX, z: player.position.z - floor.originZ };
   }
 
   /** True once the interior's furnishings are built (`castleInterior.ts`). */
