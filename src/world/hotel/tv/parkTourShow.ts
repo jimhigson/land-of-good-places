@@ -96,7 +96,7 @@ const PLACE_LINES: Readonly<Record<string, readonly string[]>> = {
   railRaceStation: ['Zoom round the track in the Rail Race!'],
   'stall.facePaint': ['Get your face painted!', 'Which pattern will you pick?'],
   'stall.keychain': ['Find cute keychains at the Keychain Stall.'],
-  reptileHouse: ['The Reptile House!', "Walk in through the snake's mouth!"],
+  reptileHouse: ['The Reptile House!', 'Say hello to all the reptiles inside!'],
   library: ['The Library is full of stories.', 'Say hello to the owl!'],
   hotel: ['And this is the Land Hotel...', '...where you are right now!'],
 };
@@ -110,7 +110,7 @@ const CLOSER_LINES = ['Go and try them all!', 'Bye for now!'];
 
 /**
  * **A hint for each secret, never the answer** — what to do, or where to look,
- * said mysteriously. A place with two secrets hints at the first still kept.
+ * said mysteriously. A place keeping two gets one hint (see `plan`).
  */
 const SECRET_HINTS: Readonly<Record<string, string>> = {
   'secret.dust': 'Run really, really fast... and see what happens!',
@@ -237,10 +237,12 @@ export function createParkTourShow(parkView: () => ParkView | null): TvShow {
       const entry = PARK_LAYOUT.entries.get(id);
       if (entry) shots.push(placeShot(entry, PLACE_LINES[id] ?? []));
     }
-    // Each place still keeping a secret, with the hint for the first one it keeps.
+    // Each place still keeping a secret, with one hint for it: the last it
+    // keeps in the Cute-o-dex's order, which is the more exciting of a
+    // place's two (the dragon over story time, the baby snakes over hello).
     const collection = gameStore.get().collection;
     const kept = new Map<string | null, string>();
-    for (const secret of SECRETS) {
+    for (const secret of [...SECRETS].reverse()) {
       if (collection[secret.id]?.discovered === true) continue;
       const place = SECRET_PLACES[secret.id];
       const hint = SECRET_HINTS[secret.id];
