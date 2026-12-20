@@ -79,6 +79,7 @@ HEAD_NODES = {
     "kitten-ears-inner",
     "mouse-ears",
     "mouse-ears-inner",
+    "puff-curl",
 }
 BODY_NODES = {
     "critter-body",
@@ -86,8 +87,13 @@ BODY_NODES = {
     "bunny-tail",
     "kitten-tail",
     "mouse-tail",
+    "puff-feet",
 }
 EXPECTED = HEAD_NODES | BODY_NODES
+# Named empties: no geometry, only a place. `puff-ball` carries the puff's
+# ball as a translation (its pivot) and a scale (the critter head's, made the
+# puff's); the rest are the wardrobe's attach points, `<plan>.attach.<slot>`.
+EMPTIES = {"puff-ball"} | {f"critter.attach.{slot}" for slot in C.CRITTER_ATTACH} | {f"puff.attach.{slot}" for slot in C.PUFF_ATTACH}
 # Nodes whose painted face lives in their own UVs — the only reason UVs ship.
 PAINTED = {"critter-head"}
 
@@ -716,8 +722,11 @@ def catmull_rom(points, steps):
     return out
 
 
-def tube_tail(coll, name, path, radii):
-    """A tapering round tube on a spline, parallel-transported, with a round tip."""
+def tube_tail(coll, name, path, radii, pivot_g=None):
+    """A tapering round tube on a spline, parallel-transported, with a round tip.
+
+    ``path`` is in body space; ``pivot_g`` hinges the node there (a head part).
+    """
     spine = catmull_rom(path, C.TAIL_STEPS)
     sides = C.TAIL_SIDES
     r0, r1 = radii
@@ -775,7 +784,7 @@ def tube_tail(coll, name, path, radii):
     a, b, c = (Vector(verts[i]) for i in first[:3])
     if (b - a).cross(c - a).dot(a - spine[0]) < 0:
         faces = [tuple(reversed(f)) for f in faces]
-    emit(coll, name, verts, faces, normals_g=vertex_normals(verts, faces))
+    emit(coll, name, verts, faces, normals_g=vertex_normals(verts, faces), pivot_g=pivot_g)
 
 
 def bunny_tail(coll):
@@ -802,6 +811,44 @@ def bunny_tail(coll):
 # =============================================================================
 
 
+# =============================================================================
+# The singing puff
+# =============================================================================
+
+
+def build_puff(coll):
+    """The puff's own parts: its curl and its feet, and the empty that makes
+    the critter's head mesh its ball (see ``PUFF_BALL_SEMI``)."""
+    pivot = Vector(C.PUFF_HEAD_PIVOT)
+    tube_tail(coll, "puff-curl", [tuple(Vector(p) + pivot) for p in C.PUFF_CURL_PATH], C.PUFF_CURL_RADIUS, pivot_g=pivot)
+
+    verts, faces = metaball_surface("puff-feet", C.PUFF_FEET_LOBES, C.PUFF_FEET_RESOLUTION, C.PUFF_FEET_TRIANGLES)
+    surface = Implicit(C.PUFF_FEET_LOBES)
+    verts = [tuple(surface.project(Vector(v))) for v in relax(verts, faces, passes=4, factor=0.4)]
+    emit(coll, "puff-feet", verts, faces, normals_g=[surface.normal(Vector(v)) for v in verts])
+
+    scale = tuple(C.PUFF_BALL_SEMI[k] / C.CRITTER_SKULL_SEMI[k] for k in range(3))
+    emit_empty(coll, "puff-ball", C.PUFF_HEAD_PIVOT, scale)
+
+
+def emit_empty(coll, name: str, position_g, scale_g=(1.0, 1.0, 1.0)):
+    """A named empty at a game-space point, scaled along the game's axes."""
+    obj = bpy.data.objects.new(name, None)
+    obj.empty_display_size = 0.02
+    obj.location = g2b(Vector(position_g))
+    sx, sy, sz = scale_g
+    obj.scale = (sx, sz, sy)  # game (x, y, z) is Blender (x, −z, y); a scale has no sign
+    coll.objects.link(obj)
+    return obj
+
+
+def build_attach_points(coll):
+    for slot, at in C.CRITTER_ATTACH.items():
+        emit_empty(coll, f"critter.attach.{slot}", at)
+    for slot, at in C.PUFF_ATTACH.items():
+        emit_empty(coll, f"puff.attach.{slot}", at)
+
+
 def main() -> None:
     reset_scene()
     coll = collection("pets")
@@ -813,9 +860,13 @@ def main() -> None:
     bunny_tail(coll)
     tube_tail(coll, "kitten-tail", C.KITTEN_TAIL_PATH, C.KITTEN_TAIL_RADIUS)
     tube_tail(coll, "mouse-tail", C.MOUSE_TAIL_PATH, C.MOUSE_TAIL_RADIUS)
+    build_puff(coll)
+    build_attach_points(coll)
 
     names = {obj.name for obj in bpy.data.objects if obj.type == "MESH"}
     assert names == EXPECTED, f"built {sorted(names - EXPECTED)} unexpected, {sorted(EXPECTED - names)} missing"
+    empties = {obj.name for obj in bpy.data.objects if obj.type == "EMPTY"}
+    assert empties == EMPTIES, f"built empties {sorted(empties - EMPTIES)} unexpected, {sorted(EMPTIES - empties)} missing"
     tris = total_triangles()
     print(summarise())
     print(f"\n  {tris} triangles (budget {TRIANGLE_BUDGET})")

@@ -194,3 +194,65 @@ MOUSE_TAIL_PATH = [
 MOUSE_TAIL_RADIUS = (0.017, 0.008)
 TAIL_SIDES = 8
 TAIL_STEPS = 14
+
+# =============================================================================
+# The singing puff (Trilla) — one ball, a curl of hair on top, two little feet
+# =============================================================================
+#
+# The ball **is** the critter's head mesh, scaled: a squashed sphere with
+# baby-fat cheeks whose UVs are the face window, so her face is baked into the
+# ball like theirs and costs the boot set no new bytes. The old ball was 0.2 m
+# squashed (1, 0.92, 1.04); these are its semi-axes. The build writes the
+# scale into the `puff-ball` empty, so the game reads it rather than typing it.
+PUFF_BALL_SEMI = (0.2, 0.184, 0.208)
+# The ball's centre above the ground, in body space: the old PUFF_CENTRE_Y.
+PUFF_HEAD_PIVOT = (0.0, 0.225, 0.0)
+
+# The curl: a lock of hair from the crown, up and over forwards into a hook,
+# leaning off-centre — the one asymmetric feature (ART_DIRECTION §4). Head
+# space (origin at the ball's centre). A tapering tube, like the tails.
+PUFF_CURL_PATH = [
+    (0.022, 0.160, -0.030),
+    (0.036, 0.215, -0.032),
+    (0.056, 0.262, -0.016),
+    (0.070, 0.284, 0.018),
+    (0.072, 0.270, 0.052),
+    (0.062, 0.240, 0.060),
+    (0.054, 0.228, 0.040),
+]
+PUFF_CURL_RADIUS = (0.036, 0.013)
+
+# Two little feet under the front of the ball (the pet only; the hat and the
+# backpack puff have none). Fused metaball lobes, as the critter's body, in
+# body space: (name, centre, semi-axes, yaw, stiffness).
+PUFF_FEET_LOBES = [
+    ("foot.L", (-0.072, 0.030, 0.100), (0.058, 0.034, 0.070), -0.25, 3.0),
+    ("foot.R", (0.072, 0.030, 0.100), (0.058, 0.034, 0.070), 0.25, 3.0),
+]
+PUFF_FEET_RESOLUTION = 0.008
+PUFF_FEET_TRIANGLES = 360
+
+# =============================================================================
+# Where clothes go — the wardrobe's attach points (feat/pet-wardrobe's
+# `measurePetFit`, `src/art/models/petClothes.ts`)
+# =============================================================================
+#
+# Body space, before the sizer: the frame every garment is modelled in. The
+# game hangs each on the part named in its comment, as an empty called
+# `attach.<slot>` (`pets.ts`), which `measurePetFit` prefers to measuring.
+#   hat    the crown, where a hat's band sits (on the head)
+#   torso  under the chin at the collar, where a jacket or dress hangs from
+#   foot   on the floor under the middle of each foot (L is −x)
+CRITTER_ATTACH = {
+    # The skull's top is at 0.30 + 0.1457; a band sits a little down into it.
+    "hat": (0.0, 0.432, -0.006),
+    # Where the head's underside meets the tummy, seen from the side.
+    "torso": (0.0, 0.215, 0.0),
+    "foot.L": (-0.084, 0.0, 0.108),
+    "foot.R": (0.084, 0.0, 0.108),
+}
+PUFF_ATTACH = {
+    "hat": (0.0, 0.396, -0.006),
+    "foot.L": (-0.072, 0.0, 0.100),
+    "foot.R": (0.072, 0.0, 0.100),
+}

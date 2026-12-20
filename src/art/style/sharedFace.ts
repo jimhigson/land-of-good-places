@@ -90,13 +90,20 @@ const bakedCache = new Map<string, Record<Expression, CanvasTexture>>();
  * `key` is one colour — every kitten is tan — so one set per key serves them
  * all, painted on first use and never freed by `disposeTree` (`markShared`).
  * The material is still one per head, so one pet blinking asleep in her bed
- * does not shut every other kitten's eyes.
+ * does not shut every other kitten's eyes. `under` paints a marking beneath the
+ * face in the window's own coordinates (`FaceFillLayers.under`) — the puff's
+ * tummy — and is part of what `key` names, so one key must always pass the same.
  */
-export function sharedBakedFace(key: string, fill: number, paint: FacePaintOptions): SharedBakedFace {
+export function sharedBakedFace(
+  key: string,
+  fill: number,
+  paint: FacePaintOptions,
+  under?: (ctx: CanvasRenderingContext2D, size: number) => void,
+): SharedBakedFace {
   const cacheKey = `${key}:${fill.toString(16)}`;
   let expressions = bakedCache.get(cacheKey);
   if (!expressions) {
-    expressions = paintExpressionsOnFill(fill, paint);
+    expressions = paintExpressionsOnFill(fill, paint, under);
     for (const texture of Object.values(expressions)) markShared(texture);
     bakedCache.set(cacheKey, expressions);
   }

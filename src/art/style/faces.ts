@@ -572,10 +572,14 @@ export function paintExpressions(base: FacePaintOptions = {}): Record<Expression
  * (`sharedFace.ts`'s `sharedBakedFace`), where {@link createBakedFace}'s
  * redraw-in-place machinery has nothing to redraw.
  */
-export function paintExpressionsOnFill(fill: number, base: FacePaintOptions = {}): Record<Expression, CanvasTexture> {
+export function paintExpressionsOnFill(
+  fill: number,
+  base: FacePaintOptions = {},
+  under?: (ctx: CanvasRenderingContext2D, size: number) => void,
+): Record<Expression, CanvasTexture> {
   const paints = expressionPaints(base);
   const out = {} as Record<Expression, CanvasTexture>;
-  for (const name of EXPRESSIONS) out[name] = paintFaceOnFill(fill, paints[name]);
+  for (const name of EXPRESSIONS) out[name] = paintFaceOnFill(fill, paints[name], under);
   return out;
 }
 

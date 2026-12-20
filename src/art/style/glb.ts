@@ -263,6 +263,42 @@ export function readGlbParts(data: ArrayBuffer): Map<string, GlbPart> {
   return parts;
 }
 
+/** A named node with no mesh: a place, not a shape. */
+export interface GlbEmpty {
+  readonly name: string;
+  readonly position: Vector3;
+  readonly quaternion: Quaternion;
+  readonly scale: Vector3;
+}
+
+/**
+ * **Every named empty in a `.glb`** — the nodes with no mesh, keyed by name,
+ * with their own local transform. For the places an Artist marks rather than
+ * models: an attach point, a pivot, a scale one part borrows from another.
+ * Only top-level empties are meaningful here: a child's transform is relative
+ * to its parent, which this does not compose.
+ */
+export function readGlbEmpties(data: ArrayBuffer): Map<string, GlbEmpty> {
+  const { json } = splitChunks(data);
+  const empties = new Map<string, GlbEmpty>();
+  const matrix = new Matrix4();
+  json.nodes?.forEach((node) => {
+    if (node.mesh !== undefined || !node.name) return;
+    const position = new Vector3();
+    const quaternion = new Quaternion();
+    const scale = new Vector3(1, 1, 1);
+    if (node.matrix) {
+      matrix.fromArray(node.matrix).decompose(position, quaternion, scale);
+    } else {
+      if (node.translation) position.fromArray(node.translation);
+      if (node.rotation) quaternion.fromArray(node.rotation);
+      if (node.scale) scale.fromArray(node.scale);
+    }
+    empties.set(node.name, { name: node.name, position, quaternion, scale });
+  });
+  return empties;
+}
+
 /**
  * **A quantized part, expanded back to plain floats** — for a kit written by
  * `art/blend/glb_quantize.py` (`KHR_mesh_quantization`: 16-bit positions
