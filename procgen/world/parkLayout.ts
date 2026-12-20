@@ -11,13 +11,13 @@ import { NAV_CELL, NavGrid, STAND_SEARCH_REACH, type ReachSet } from '../../src/
 import { ARRIVAL_EXEMPT_NEAR } from '../../src/world/streetRules';
 import { Quaternion, Vector3 } from 'three';
 import { Physics, type BodyShape } from '../../src/physics/Physics';
-import { SphereFrame, capHeight, capMesh, lawnOffLevel, tiltToSphere, upAt } from '../../src/world/terrain';
+import { SphereFrame, capHeight, capMesh, groundArc, lawnOffLevel, tiltToSphere, upAt } from '../../src/world/terrain';
 import { KID_HEIGHT } from '../../src/art/models/kidHeight';
 import { railRaceSiteRefusal } from './railRace/plan';
 import { RAIL_RACE_STATION_PLOT_ID } from '../../src/world/railRace/stationPlot';
 import { PARK_BOUNDARY } from '../../src/world/boundary';
 import { Rng, TAU, candidateRng, hashString } from '../../src/core/mathUtils';
-import { RING_PLOT_CLEARANCE, RING_RADIUS, columnsOf, exceptIndices, ignoredRefusals, plots, shortlistFor, traceLine, type LayoutRefusal, type LayoutRestartOutcome, type ParkLayout, type PlacedEntry, type PlotColumns } from '../../src/world/parkLayout';
+import { RING_PLOT_CLEARANCE, RING_RADIUS, columnsOf, exceptIndices, offsetInColumns, ignoredRefusals, plots, shortlistFor, traceLine, type LayoutRefusal, type LayoutRestartOutcome, type ParkLayout, type PlacedEntry, type PlotColumns } from '../../src/world/parkLayout';
 /**
  * **The park layout's search** — the plot placer with its restarts, doormat
  * rung and validation. Moved verbatim from `src/world/parkLayout.ts`, which
@@ -1175,29 +1175,33 @@ export function clearOfFootprints(x: number, z: number, margin: number, exceptId
 
 
 /** Is plot `i`'s footprint within `margin` of `(x, z)`? The one owner of the
- * footprint distance test, for the boolean and the naming form alike. */
+ * footprint distance test, for the boolean and the naming form alike.
+ *
+ * Asked in the plot's own metres, of the plot as drawn (`offsetInColumns`):
+ * the footprint is authored round the plot's centre and the plot is bent onto
+ * the planet about it, so its metres run along the ground — the plan offset
+ * read a 15 m reach 0.9-2.6 m short on the bigger park. */
 function footprintWithin(plot: PlotColumns, i: number, x: number, z: number, margin: number): boolean {
-  const px = plot.x;
-  const pz = plot.z;
-  const hx = plot.halfX;
-  const hz = plot.halfZ;
-  if (plot.isRect[i] === 0) {
-    const reach = (hx[i] as number) + margin;
-    // Axis prefilters, exact rather than approximate: `hypot(a, b) >= |a|`,
-    // so either axis alone exceeding the reach settles the hypot too.
-    const dx = x - (px[i] as number);
-    if (dx >= reach || -dx >= reach) return false;
-    const dz = z - (pz[i] as number);
-    if (dz >= reach || -dz >= reach) return false;
-    return Math.hypot(dx, dz) < reach;
-  }
-  const dx = Math.abs(x - (px[i] as number)) - (hx[i] as number);
-  // Same argument on the rectangle: `outside >= max(dx, 0)`, so a `dx` at or
-  // past the margin cannot be inside it, and `dx > 0` rules out the
-  // both-negative case as well.
-  if (dx >= margin) return false;
-  const dz = Math.abs(z - (pz[i] as number)) - (hz[i] as number);
-  if (dz >= margin) return false;
-  const outside = Math.hypot(Math.max(dx, 0), Math.max(dz, 0));
-  return (dx <= 0 && dz <= 0) || outside < margin;
+  const px = plot.x[i] as number;
+  const pz = plot.z[i] as number;
+  const hx = plot.halfX[i] as number;
+  const hz = plot.halfZ[i] as number;
+  const isRect = plot.isRect[i] !== 0;
+  // Axis prefilters on the plan offset, exact rather than approximate: the
+  // plan reads every offset short of the plot's own metres, and `hypot(a, b)
+  // >= |a|`, so either axis alone past the footprint's circumscribing reach
+  // settles it.
+  const reach = (isRect ? Math.hypot(hx, hz) : hx) + margin;
+  const dx = x - px;
+  if (dx >= reach || -dx >= reach) return false;
+  const dz = z - pz;
+  if (dz >= reach || -dz >= reach) return false;
+  if (!isRect) return groundArc(x, z, px, pz) < reach;
+  const own = offsetInColumns(plot, i, x, z, _ownOffset);
+  const outX = Math.abs(own.x) - hx;
+  const outZ = Math.abs(own.z) - hz;
+  if (outX <= 0 && outZ <= 0) return true;
+  return Math.hypot(Math.max(outX, 0), Math.max(outZ, 0)) < margin;
 }
+
+const _ownOffset = new Vector3();

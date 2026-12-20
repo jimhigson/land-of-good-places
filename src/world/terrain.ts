@@ -317,6 +317,31 @@ export function altitudeAt(x: number, y: number, z: number): number {
 }
 
 /**
+ * **How far apart the ground in two columns is, in metres along the planet** —
+ * the distance a child walks between them, and the distance in a thing's own
+ * metres (a plot, a station, the castle: each is bent onto the planet about its
+ * own origin, `geo/warp.ts`, so its metres run along the ground). The one owner
+ * of "how far apart are these, really" for anything laid out by plan column.
+ *
+ * Never less than the plan `hypot` of the two columns, which is the ground seen
+ * from straight above and foreshortens the radial part by the lean's cosine —
+ * 6 % at 70 m out on the 198 m planet, 15 % at 110 m. So a plan reading is
+ * always the short one: a "keep at least this far apart" rule checked in plan is
+ * cautious, and a "be no further than this" rule checked in plan is not, which
+ * is why the second kind must ask this. Measured on the sphere, not the waves
+ * (a few centimetres).
+ */
+export function groundArc(ax: number, az: number, bx: number, bz: number): number {
+  const r = GROUND_SPHERE_RADIUS;
+  const ay = Math.sqrt(Math.max(0, r * r - ax * ax - az * az));
+  const by = Math.sqrt(Math.max(0, r * r - bx * bx - bz * bz));
+  const cx = ay * bz - az * by;
+  const cy = az * bx - ax * bz;
+  const cz = ax * by - ay * bx;
+  return r * Math.atan2(Math.hypot(cx, cy, cz), ax * bx + ay * by + az * bz);
+}
+
+/**
  * **The world `y` in column `(x, z)` of the sphere `radius` from the planet's
  * centre** — for a height that belongs to something other than the ground under
  * this column: a rigid thing leaned on the sphere at its own centre (the

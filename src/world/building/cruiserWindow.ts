@@ -1,7 +1,7 @@
 import { BUILDING_HALF_X, BUILDING_HALF_Z, BUILDING_WALL_THICKNESS, GROUND_SPHERE_RADIUS } from '../../core/constants';
 import { CART_ENVELOPE } from '../coaster/cart';
 import { Vector3 } from 'three';
-import { terrainHeight, upAt } from '../terrain';
+import { liftFromGround, terrainHeight, upAt } from '../terrain';
 import {
   BUILDING_BASE_Y,
   BUILDING_CENTRE_X,
@@ -196,18 +196,49 @@ export const CROSSING_MAX_Y = CASTLE_WALL_HEIGHT - WINDOW_ABOVE_TRACK - 0.7;
 export const WINDOW_TRACK_Y = 5.6;
 
 /**
- * Is a world plan point inside the castle's outer footprint, plus `pad`?
+ * Is the car, flying over plan column `(x, z)` at the window's height, inside
+ * the castle's outer footprint, plus `pad`?
  *
- * Asked **on the castle's own deck plane**, because a plan question has no
- * height in it and the deck is where everything that asks this — the coaster's
- * castle span, above all — actually passes through the building. See
- * {@link toCastleLocal} for why a plan alone stopped being enough.
+ * Asked of the drawn car ({@link carInCastle}), because the stretch this finds
+ * is the one carved to {@link WINDOW_TRACK_Y} — the car is at the window there,
+ * and the castle is bent onto the planet, so neither the column's flat offset
+ * from the centre nor a point on the deck plane under it is where it flies.
  */
 export function insideCastleFootprint(x: number, z: number, pad: number): boolean {
-  _probe.set(x, BUILDING_BASE_Y, z);
-  const { lx, lz } = toCastleLocal(_probe);
+  const { lx, lz } = carInCastle(x, z);
   return Math.abs(lx) <= CASTLE_OUTER_X + pad && Math.abs(lz) <= CASTLE_OUTER_Z + pad;
 }
+
+/**
+ * **Where the Sky Cruiser's car is, in the castle's own metres, when it flies
+ * over plan column `(x, z)` at the window's height** — the one owner of that
+ * question for the route search ({@link castleClear}) and the span it carves
+ * ({@link insideCastleFootprint}).
+ *
+ * The route is a plan column plus a height over the ground there, drawn through
+ * `placeOnSphere` (the height stands up along the local up), and the castle is
+ * bent onto the planet about {@link CASTLE_FRAME}, so its metres run along the
+ * ground. Read as the column's flat offset from the castle's centre, the
+ * radial part came out short by the lean's cosine: 0.8 m at the outer wall of
+ * a castle 70 m out, against a {@link WINDOW_SIDE_CLEARANCE} of 0.85 m.
+ * Here the car is lifted to the window ({@link castleDeckClearanceAt}) and
+ * taken into the castle's axes as drawn (`worldToCastle`). Away from the window
+ * the car flies at another height; the castle's levels and the column's up
+ * agree to the bend between them (a few centimetres per metre of height across
+ * the castle), so the answer holds there too.
+ *
+ * Returns a shared object, overwritten by the next call.
+ */
+export function carInCastle(x: number, z: number): { readonly lx: number; readonly lz: number } {
+  liftFromGround(x, z, castleDeckClearanceAt(WINDOW_TRACK_Y, x, z), _car);
+  worldToCastle(_car, _local);
+  _carLocal.lx = _local.x;
+  _carLocal.lz = _local.z;
+  return _carLocal;
+}
+
+const _car = /* @__PURE__ */ new Vector3();
+const _carLocal = { lx: 0, lz: 0 };
 
 /**
  * **A world point in the castle's own axes** — `lx` across the side walls,
@@ -298,7 +329,6 @@ export function fromCastleLocal(lx: number, ly: number, lz: number, target: Vect
   return castleToWorld(_local.set(lx, ly, lz), target);
 }
 
-const _probe = /* @__PURE__ */ new Vector3();
 const _local = /* @__PURE__ */ new Vector3();
 
 /** World coordinates of a castle-local plan point. */
@@ -373,8 +403,8 @@ export function castleMasonryDistance(lx: number, lz: number, band: number): num
  * a wall you have described is a wall you can put a window in.
  */
 export function castleClear(x: number, z: number, radius: number, band: number): boolean {
-  const lx = x - BUILDING_CENTRE_X;
-  const lz = z - BUILDING_CENTRE_Z;
+  const px = x - BUILDING_CENTRE_X;
+  const pz = z - BUILDING_CENTRE_Z;
   // **Far from the castle is the common case, and it is answerable in two
   // comparisons.** Every piece of masonry lives inside the outer footprint,
   // so a point more than `radius` outside that box on either axis is at least
@@ -391,6 +421,20 @@ export function castleClear(x: number, z: number, radius: number, band: number):
   // allowed to do.
   const reachX = CASTLE_OUTER_X + TOWER_KEEPOUT_RADIUS + radius;
   const reachZ = CASTLE_OUTER_Z + TOWER_KEEPOUT_RADIUS + radius;
+  // The plan offset is the short reading of the castle's own metres (see
+  // `carInCastle`), so it settles "far" only with slack for the bend.
+  const farX = reachX + CASTLE_PLAN_SLACK;
+  const farZ = reachZ + CASTLE_PLAN_SLACK;
+  if (px >= farX || -px >= farX || pz >= farZ || -pz >= farZ) return true;
+  const { lx, lz } = carInCastle(x, z);
   if (lx >= reachX || -lx >= reachX || lz >= reachZ || -lz >= reachZ) return true;
   return castleMasonryDistance(lx, lz, band) >= radius;
 }
+
+/**
+ * Metres a plan offset from the castle's centre may run past its own-metres
+ * reach and still be the castle's: the plan reading is short by the lean's
+ * cosine (1.5 m at the far tower of a castle 110 m out) and the car's lift
+ * moves it by a few centimetres more.
+ */
+const CASTLE_PLAN_SLACK = 3;

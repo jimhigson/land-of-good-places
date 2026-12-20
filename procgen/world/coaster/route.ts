@@ -13,7 +13,7 @@ import { insetBoundarySearch, solverBoundary } from '../boundarySearch';
 import { PARK_SEED } from '../../../src/world/parkManifest';
 import { RailRouteUnsolvable, railRouteSearch } from '../rail/generate';
 import { CatmullRomCurve3, Vector3 } from 'three';
-import { terrainHeight } from '../../../src/world/terrain';
+import { groundArc, terrainHeight } from '../../../src/world/terrain';
 import { stationToWorld } from '../../../src/world/coaster/cruiserStation';
 import { stationGround, stationWalks } from '../../../src/world/coaster/stationWalks';
 import { stairFootRefusal } from '../../../src/world/coaster/stationFrame';
@@ -685,12 +685,15 @@ export function* coasterRouteBriefSearch(
       if (dx >= reach || -dx >= reach) continue;
       const dz = z - tall.z;
       if (dz >= reach || -dz >= reach) continue;
-      if (Math.hypot(dx, dz) < reach) return false;
+      // In the obstacle's own metres, which run along the planet: the plan
+      // `hypot` is the short reading (`groundArc`), so it may settle "clear"
+      // above and never "in reach" here.
+      if (groundArc(x, z, tall.x, tall.z) < reach) return false;
     }
     if (!castleClear(x, z, radius, CROSSING_BAND)) return false;
     if (other) {
       const nearest = other.nearestPoint(x, z);
-      if (Math.hypot(nearest.x - x, nearest.z - z) < 5 + radius) return false;
+      if (groundArc(nearest.x, nearest.z, x, z) < 5 + radius) return false;
     }
     // The station and its ramps are the one stretch that flies LOW, and the
     // vertical repair may never lift it (a half-lift tilts the boarding

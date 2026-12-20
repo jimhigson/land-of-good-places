@@ -1,6 +1,6 @@
 import { CAMERA_FACING_YAW, DOOR_PAVING_OVERLAP } from '../core/constants';
 import { Vector3 } from 'three';
-import { SphereFrame } from './terrain';
+import { SphereFrame, groundArc } from './terrain';
 import { type ManifestEntry } from './parkManifest';
 import { BUILDING_CENTRE_NUDGE } from '../core/constants';
 
@@ -306,6 +306,30 @@ export function plots(): PlotColumns {
 }
 
 /**
+ * **Where plan column `(x, z)` lies in plot `i`'s own metres**, round the
+ * plot's centre — the plot's drawn frame asked (`SphereFrame.offsetOf`), so a
+ * footprint authored round the centre is tested against the plot as drawn.
+ * A plot is bent onto the planet about its centre and its metres run along the
+ * ground; the plan offset reads its radial part short by the lean's cosine.
+ * The frames are kept with the columns they belong to.
+ */
+export function offsetInColumns(plot: PlotColumns, i: number, x: number, z: number, into: Vector3): Vector3 {
+  let frames = columnFrames.get(plot);
+  if (!frames) {
+    frames = new Array<SphereFrame | undefined>(plot.count);
+    columnFrames.set(plot, frames);
+  }
+  let frame = frames[i];
+  if (!frame) {
+    frame = SphereFrame.onGround(plot.x[i] as number, plot.z[i] as number);
+    frames[i] = frame;
+  }
+  return frame.offsetOf(x, z, into);
+}
+
+const columnFrames = new WeakMap<PlotColumns, (SphereFrame | undefined)[]>();
+
+/**
  * The columns for any list of placed entries — {@link plots} for the solved
  * park, and {@link doormatRefusals} for a *candidate* park still inside the
  * solver, which must never read the memoised table (it does not exist yet,
@@ -455,7 +479,9 @@ export function clearOfPlots(x: number, z: number, radius: number): boolean {
     if (dx >= reach || -dx >= reach) continue;
     const dz = z - (pz[i] as number);
     if (dz >= reach || -dz >= reach) continue;
-    if (Math.hypot(dx, dz) < reach) return false;
+    // Along the ground, the plot's own metres (`groundArc`): the plan `hypot`
+    // reads short, so it may settle "clear" above and never "in reach" here.
+    if (groundArc(x, z, px[i] as number, pz[i] as number) < reach) return false;
   }
   return true;
 }
