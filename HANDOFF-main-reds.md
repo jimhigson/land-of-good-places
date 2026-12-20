@@ -54,5 +54,10 @@ walk out of there reaches (0,0).
 
 - Runs under the lock (logs `<scratch>/main-reds/{main,fix}-check_*.log`):
   main = worktree `.claude/worktrees/main-reds-base` (608b960b1),
-  fix = `.claude/worktrees/main-reds-snap` (57660a3b9). Remove both when done.
+  fix = `.claude/worktrees/main-reds-snap` (fb9cb436a). Remove both when done.
 - Draft PR #998.
+- Probe seed 5 castle (nav-frame's park): back-wall routes end on the roof
+  deck (y 2.75), not the courtyard; her walk there and back out to (0,0) both
+  arrive (15.5 s, 10.8 s).
+- Route cost, seed 0 at nice 19: pit tests 359 calls / 320 ms in the first
+  cold route (worst 31 ms); later routes reuse them.
