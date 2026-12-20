@@ -29,9 +29,25 @@ save regardless (`InventoryItem.outfit`); old saves load with none.
 - Drawn everywhere via `dressPet`: parade member (live re-dress on change),
   backpack peek (outfit per catalogue id), ferris gondola.
 
+## Attach-point contract (for the Artist, art/pet-meshes)
+- In an authored pet GLB, put named empties: `attach.hat` (child of the head
+  node; origin on the crown, +Y up), `attach.torso` (child of the body; at the
+  collar, +Y up), `attach.foot.L` / `attach.foot.R` (on the floor under each
+  foot). `measurePetFit` uses them when present, measures otherwise.
+- A garment mesh registers with `registerGarmentMesh(garmentId, shape, build)`
+  (`src/art/models/petClothes.ts`); `build(fit)` returns an Object3D in the
+  pet's own metres, origin at the attach point, +Y up, +Z forward. Ids are
+  `PET_GARMENTS`' (petHat.bobble, petJacket.rain, petDress.party,
+  petShoes.wellies, ...). Shapes: critter, ripika, puff, keebKerb, snake.
+- Going live = delete `petClothesPreview.ts` and its callers' checks.
+
 ## State
-- [ ] state + save + store
-- [ ] petClothes.ts (shapes, garments, fit, dress, registry)
-- [ ] parade/peek/gondola wearing
-- [ ] wardrobe furniture + layout + errand
-- [ ] /hotel-pet-wardrobe deep link, tsc, build, headless shot, PR
+- [x] state + save + store
+- [x] petClothes.ts (shapes, garments, fit, dress, registry)
+- [x] parade/peek/gondola wearing
+- [x] wardrobe furniture + layout + errand
+- [x] /hotel-pet-wardrobe deep link (stands her WEST of it: east hid it), tsc,
+      build, headless shots (kitten then RiPika chose, came back dressed)
+- [x] solidity probe with control (scratch, not committed: behind the flag
+      no check sees the cabinet)
+- [ ] PR
