@@ -51,4 +51,6 @@ Jim, 20 Dec 2026: sit on a sofa in the suite and watch a large TV; three shows
 - [x] slice 1: TV, sofa, sit, axolotl show, /hotel-tv
 - [x] park tour
 - [x] Keeb-Kerb show
-- [ ] PR opened; preview URL; full check:hotel result
+- [x] PR #997 opened (body: scratchpad `hotel-tv-agent/pr-body.md`)
+- [x] remote fits phones both ways (390x844, 844x390)
+- [ ] preview URL from the PR comment; full check:hotel result; CI green
