@@ -22,10 +22,10 @@ Jim, 19 Dec 2026: "the park is getting quite crowded, increase the total park ar
 Old parks: max edge 103-115 m, mean 84.6. New: mean ~103.6, max ~141.
 
 ## Status
-- [ ] tsc
-- [ ] one seed solved (LGP_SEEDS=0 build:parks --force)
-- [x] balloon branch checked: only model commit 3e0fc6c29; placement not written and planned as runtime (no re-solve). Not included.
-- [ ] full re-solve under lock
+- [x] tsc + typecheck:test (exit 0, after all fixes)
+- [x] seed 5 solved: restart 1 accepted, 146 measures, proven (61257a50f). Edge mean 103.9 (main 84.7) = area x1.505
+- [x] balloon: placement f2d9148ca exists now but is a runtime search over the built park, no park file touched -> needs no re-solve; NOT cherry-picked.
+- [ ] full re-solve under lock (running: LGP_SOLVE_ALL=1 build:parks, log scratchpad/pbig-solveall.log)
 - [ ] validate:parks, test:procgen one seed
 - [ ] headless boot before/after
 - [ ] PR
