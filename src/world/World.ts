@@ -909,7 +909,12 @@ export class World implements GameSystem {
     // point is in. First, so every gate below reads this frame's answer. A
     // door changes her space behind a closed iris, so the frame this lags one
     // by (a door crossed later in this same update) is never seen.
-    this.drawnSpaces.showSpace(SPACE_GARDEN, spaceAt(context.playerPosition.x, context.playerPosition.z) === SPACE_GARDEN);
+    // Or while the suite's telly is showing it (`SuiteTv.showsPark`): the park
+    // tour is the real park, drawn live, and it has to be in the graph for that.
+    this.drawnSpaces.showSpace(
+      SPACE_GARDEN,
+      spaceAt(context.playerPosition.x, context.playerPosition.z) === SPACE_GARDEN || this.hotel.showsParkOnTv,
+    );
     // Read before `building.update()` runs this frame, so it is a frame behind
     // — invisible in practice, since every doorway crossing already happens
     // behind a closed iris (see `world/SpaceManager.ts`).
