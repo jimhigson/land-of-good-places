@@ -303,6 +303,19 @@ export class Selection implements GameSystem {
     this.deps.walkTo(zone.standX, standYOf(zone), zone.standZ);
   }
 
+  /**
+   * **A press on a chip that has just gone** — `ui/ActionChips.ts`, inside its
+   * zone's {@link InteractZone.lateTapSeconds}. Runs now, wherever she stands:
+   * a zone opts in only when its action copes with the distance itself. Not
+   * while something else has the screen.
+   */
+  commitLate(zone: InteractZone, action: ZoneAction): void {
+    if (this.deps.blocked()) return;
+    this.pending = null;
+    action.run();
+    this.deps.flash(zone);
+  }
+
   update(context: FrameContext): void {
     if (this.deps.blocked()) {
       // **A walked press outlives whatever has the screen.** Not dropped here:

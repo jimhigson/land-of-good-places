@@ -77,13 +77,93 @@ import type { Burrow } from './roofMeadow';
  *    progress, so the one way the chase could genuinely be lost — the thing
  *    vanishing down a hole just as she arrives — cannot happen.
  *
- * She catches it by tapping it and then tapping **"Catch it!"**, which is the
- * ordinary two-taps-if-distant flow every other interactable uses
- * (`world/Selection.ts`). No new input path, and no tank controls anywhere near
- * it — GAME_DESIGN's CONTROL rule. Each tap is one lunge: she walks to where it
- * was, it has moved, she taps again. That loop *is* the chase, and it falls out
- * of `Selection.commitZone` for free rather than being built here.
+ * ## Catching it: near is enough (Jim, 20 December 2026)
+ *
+ * *"It is too difficult to catch the wild pets. The option to catch them only
+ * appears occasionally, and when tapping it on a phone, it is usually too
+ * late. It should be much easier so that any time you are near one you have
+ * the option to catch it, and so long as you are quite close, your player
+ * moves quickly towards it and catches it."*
+ *
+ * It was a 2.2 m reach on a creature that bolts at 6.5 m/s: the chip came up
+ * for a fraction of a second at a time, and a press that arrived after the
+ * creature had moved on walked her to where it *had* been and did nothing. So:
+ *
+ * 1. **"Catch it!" is up whenever she is near one** — within
+ *    {@link CATCH_OFFER_RADIUS} on the ground, and held until it is beyond
+ *    {@link CATCH_KEEP_RADIUS}, so it does not flicker at the edge. It
+ *    outranks the things round it (`selectRank`), so being near a creature is
+ *    enough on its own; the nearest one is offered (`Selection.pickNearby`'s
+ *    own hysteresis between two).
+ * 2. **Pressing it always catches.** The creature stops and turns to look at
+ *    her, and she runs to it flat out ({@link CatchRun}, `Game`'s, on her
+ *    ordinary walk with her hands off the controls); she has it the moment she
+ *    is within {@link GRAB_RADIUS}, or when the run ends however it ends, or
+ *    after {@link CHASE_SECONDS} at the most. No outcome of a press near one is
+ *    "nothing happened".
+ * 3. **A press a moment late still counts** — `lateTapSeconds` on the zone,
+ *    which `ui/ActionChips.ts` honours: a chip that has just faded is still
+ *    the creature it was showing for half a second.
+ *
+ * It is still a chase — they surface, bolt and wander off — but the chase is
+ * getting near, not the last centimetre or a tap timed to the frame.
  */
+
+/**
+ * **How `WildPets` runs her to a creature she pressed "Catch it!" on** —
+ * `Game`'s, installed on {@link WildPets.catchRun}, because the walk is
+ * `TapNavigator`'s and this class is given only a camera.
+ *
+ * Absent (the unit tests, which have no player), a press catches at once: the
+ * run is how a catch *looks*, never whether it happens.
+ */
+export interface CatchRun {
+  /**
+   * Run her to (x, z), world metres, on the floor she is standing on, at a
+   * sprint and with her hands off the controls until it ends. `done` is told
+   * once, however it ends. False if no run could start (she is riding, or the
+   * game is already walking her somewhere), and then `done` is never told.
+   */
+  start(x: number, z: number, done: () => void): boolean;
+  /** Ends the run where she stands — she is there. Only ever called while one of ours is going. */
+  stop(): void;
+}
+
+/**
+ * How near she must come for "Catch it!" to come up, metres on the ground,
+ * from her to the creature. Jim: *"any time you are near one"* — about a
+ * dozen of her strides, a comfortable "that one!" distance on a phone.
+ */
+export const CATCH_OFFER_RADIUS = 7;
+
+/**
+ * How far she may then be before it goes again: further than
+ * {@link CATCH_OFFER_RADIUS}, so a creature trotting about at the edge of her
+ * reach does not blink the chip on and off. Inside {@link SAFE_DIVE_RANGE},
+ * so a creature whose chip is up never goes down a hole.
+ */
+export const CATCH_KEEP_RADIUS = 8.5;
+
+/**
+ * Centre to centre, how near the run has to bring her for it to be hers —
+ * her body (`PLAYER_RADIUS`, 0.62 m) touching a pet's, give or take. She
+ * catches it as she reaches it rather than having to stop on top of it.
+ */
+const GRAB_RADIUS = 1.3;
+
+/**
+ * The longest a run may take before she has it anyway. A run of
+ * {@link CATCH_KEEP_RADIUS} at a sprint is under a second; this is the
+ * backstop for a run that something knee-high has slowed, so a press near
+ * one never ends in nothing.
+ */
+const CHASE_SECONDS = 2;
+
+/**
+ * Seconds a "Catch it!" that has just gone still catches the creature it was
+ * showing for — the tap that was already on its way down when it faded.
+ */
+const LATE_TAP_SECONDS = 0.5;
 
 /**
  * Top speed of a bolt, in m/s, against the player's {@link PLAYER_MAX_SPEED}
@@ -110,13 +190,9 @@ const PAUSE_SECONDS = [0.45, 1.3] as const;
  *  every frame. */
 const FLEE_CHANCE = 0.8;
 
-/** How close she must get for "Catch it!" to be pressable. Generous on
- *  purpose: she taps imprecisely and changes her mind, and the difficulty is
- *  meant to be the chase rather than the final centimetre. */
-const CATCH_RADIUS = 2.2;
-
 /** It will not go down a hole while she is this close. See the class doc — this
- *  is what makes "she cannot fail" true rather than nearly true. */
+ *  is what makes "she cannot fail" true rather than nearly true. Never less
+ *  than {@link CATCH_KEEP_RADIUS}: a creature with its chip up stays out. */
 const SAFE_DIVE_RANGE = 9;
 
 /** Seconds it must be above ground before it may even think about leaving, so
@@ -252,6 +328,10 @@ interface WildOne {
   walkPhase: number;
   /** How far any of it reaches from its axis, standing or bolting ({@link planRadius}): what a run must leave room for. */
   readonly radius: number;
+  /** "Catch it!" is up over it: in {@link CATCH_OFFER_RADIUS}, and not yet out of {@link CATCH_KEEP_RADIUS}. */
+  offered: boolean;
+  /** She pressed "Catch it!" and is running to it: it stands still and watches her come. */
+  held: boolean;
 }
 
 export class WildPets {
@@ -291,6 +371,13 @@ export class WildPets {
   private announcing: WildOne | null = null;
   private announceLeft = 0;
   private minted = 0;
+  /**
+   * How a press runs her to the creature — `Game` installs it; see
+   * {@link CatchRun}. Null: a press catches at once.
+   */
+  catchRun: CatchRun | null = null;
+  /** The creature she is running to, and for how long. One at a time. */
+  private chase: { readonly one: WildOne; age: number; running: boolean } | null = null;
   /**
    * The player, **in this floor's own coordinates** — never in world ones.
    *
@@ -395,6 +482,7 @@ export class WildPets {
     );
     if (this.unseen > 0) this.catchUp(context.elapsed);
     this.liveFor(context.dt, context.elapsed);
+    this.followChase(context.dt);
     this.sizeAnnouncement();
   }
 
@@ -409,6 +497,9 @@ export class WildPets {
    */
   passUnseen(dt: number): void {
     if (this.inhabited) this.unseen += dt;
+    // She has left mid-run (a door, a ride): the one she was running to goes
+    // back to its business rather than standing frozen until she returns.
+    if (this.chase) this.endChase(false);
   }
 
   /**
@@ -462,11 +553,18 @@ export class WildPets {
    *
    * One emerging or diving is deliberately left out — half in the ground is not
    * something to offer a chip over.
+   *
+   * **Its reach is her distance from the creature, with hysteresis**: the chip
+   * comes up within {@link CATCH_OFFER_RADIUS} and stays until she is beyond
+   * {@link CATCH_KEEP_RADIUS} — the zone's `standRadius` is whichever of the
+   * two applies to it now, so `Selection` holds it exactly as long as this
+   * says. Measured on the ground, from where she is to where it is.
    */
   interactZones(): InteractZone[] {
     const zones: InteractZone[] = [];
     for (const one of this.live) {
       if (!this.catchable(one)) continue;
+      one.offered = this.playerDistance(one) <= (one.offered ? CATCH_KEEP_RADIUS : CATCH_OFFER_RADIUS);
       zones.push(
         pressZone(
           {
@@ -485,12 +583,17 @@ export class WildPets {
             pickRadius: 1.5,
             standX: this.originX + one.x,
             standZ: this.originZ + one.z,
-            // The chip may only show where the press would actually work — the
-            // same rule the flowers follow, and the reason `standRadius` exists.
-            standRadius: CATCH_RADIUS,
+            // Near is enough: a press anywhere in here runs her to it and
+            // catches it (`beginCatch`), so the chip may show anywhere in here.
+            standRadius: one.offered ? CATCH_KEEP_RADIUS : CATCH_OFFER_RADIUS,
+            // Being near one is enough to be offered it, whatever else is
+            // about: a bench's or a cabinet's chip does not hide the creature's.
+            // Tapping the other thing still selects it.
+            selectRank: 1,
+            lateTapSeconds: LATE_TAP_SECONDS,
             highlight: { object: one.handle.root },
           },
-          () => this.catchOne(one),
+          () => this.beginCatch(one),
           '🫳',
           'Catch it!',
         ),
@@ -517,6 +620,7 @@ export class WildPets {
   }
 
   dispose(): void {
+    if (this.chase) this.endChase(false);
     for (const one of this.live) {
       one.handle.dispose?.();
       one.handle.root.removeFromParent();
@@ -550,6 +654,10 @@ export class WildPets {
     }
 
     one.age += dt;
+    if (one.held) {
+      this.watchHer(one);
+      return;
+    }
     this.step(one, dt);
 
     if (one.phase === 'roaming') {
@@ -763,6 +871,8 @@ export class WildPets {
       spurt: 0,
       walkPhase: 0,
       radius,
+      offered: false,
+      held: false,
     };
     handle.root.position.set(one.x, burrowless ? 0 : -this.petTop, one.z);
     handle.root.rotation.y = one.yaw;
@@ -837,6 +947,74 @@ export class WildPets {
    * does the catching, as `Flowers.tryInteract`'s does on the picking, rather
    * than only on the ways in.
    */
+  /**
+   * **She pressed "Catch it!"** — so it is hers, by one way or another, and
+   * none of them is "nothing happened".
+   *
+   * Already beside it, or with nobody to run her ({@link catchRun} absent):
+   * caught now. Otherwise it stops where it is and turns to watch her
+   * ({@link watchHer}) while she runs to it — so the run aims at where it
+   * *is*, which is where it stays — and {@link followChase} catches it as she
+   * reaches it. A second press while she is running is the same press again.
+   */
+  private beginCatch(one: WildOne): void {
+    if (!this.catchable(one) || this.chase) return;
+    const run = this.catchRun;
+    if (!run || this.playerDistance(one) <= GRAB_RADIUS) {
+      this.catchOne(one);
+      return;
+    }
+    const chase = { one, age: 0, running: true };
+    this.chase = chase;
+    one.held = true;
+    const started = run.start(this.originX + one.x, this.originZ + one.z, () => {
+      if (this.chase !== chase) return;
+      chase.running = false;
+      // The run is over however it ended — there, stuck on something
+      // knee-high, or cut short by the game. She pressed it near one, so it
+      // is hers; only if she has plainly gone (a door, a ride) is it not.
+      this.endChase(this.playerDistance(one) <= CATCH_KEEP_RADIUS + GRAB_RADIUS);
+    });
+    if (!started) {
+      // Nothing could run her there (she is riding, or already being walked):
+      // the press still catches it.
+      chase.running = false;
+      this.endChase(true);
+    }
+  }
+
+  /** Each drawn frame of a run: she has it once she reaches it, or after {@link CHASE_SECONDS} at the most. */
+  private followChase(dt: number): void {
+    const chase = this.chase;
+    if (!chase) return;
+    chase.age += dt;
+    if (!this.live.includes(chase.one)) {
+      this.endChase(false);
+      return;
+    }
+    if (this.playerDistance(chase.one) <= GRAB_RADIUS || chase.age >= CHASE_SECONDS) this.endChase(true);
+  }
+
+  /** The run is over: caught, or let go to run about again. Stops her if she is still running. */
+  private endChase(caught: boolean): void {
+    const chase = this.chase;
+    if (!chase) return;
+    // Cleared first: stopping her tells the run's `done`, which must find
+    // nothing left to end.
+    this.chase = null;
+    chase.one.held = false;
+    if (chase.running) this.catchRun?.stop();
+    if (caught) this.catchOne(chase.one);
+    else if (this.live.includes(chase.one)) this.beginRoaming(chase.one);
+  }
+
+  /** Stands still and turns to her as she comes — the "pauses" half of "it cannot get away". */
+  private watchHer(one: WildOne): void {
+    one.yaw = Math.atan2(this.playerXZ.x - one.x, this.playerXZ.z - one.z);
+    one.handle.root.rotation.y = one.yaw;
+    one.handle.setWalkPhase(one.walkPhase, 0);
+  }
+
   private catchOne(one: WildOne): void {
     if (!this.catchable(one)) return;
     const spec = shopItem(CATALOGUE_FOR_KIND[one.kind]);

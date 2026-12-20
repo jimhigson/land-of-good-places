@@ -495,8 +495,16 @@ export class TapNavigator implements GameSystem {
    *
    * `quiet`: no marker — a step she takes on through a doorway
    * (`Game.throughDoor`) goes nowhere a ring on the floor would explain.
+   *
+   * `sprint`: she runs it, as a double-tap does, until it ends — a wild pet's
+   * "Catch it!" (`WildPets.beginCatch`), which is a dash to it.
    */
-  walkFor(way: readonly Readonly<{ x: number; y: number; z: number }>[], done: (arrived: boolean) => void, quiet = false): boolean {
+  walkFor(
+    way: readonly Readonly<{ x: number; y: number; z: number }>[],
+    done: (arrived: boolean) => void,
+    quiet = false,
+    sprint = false,
+  ): boolean {
     const first = way[0];
     if (!first || this.player.riding || this.handsOff) return false;
     this.handsOffWay.length = 0;
@@ -505,8 +513,15 @@ export class TapNavigator implements GameSystem {
     this.walkOn(first.x, first.y, first.z, this.handsOffStep);
     this.handsOff = done;
     this.input.holdMovement(true);
+    if (sprint) {
+      this.running = true;
+      this.sprintedWalk = true;
+    }
     return true;
   }
+
+  /** The walk {@link walkFor} is making is run ({@link running}) because it asked, so its end puts that back. */
+  private sprintedWalk = false;
 
   /** Her hands back, and whoever asked for the walk told how it ended — once. */
   private releaseHands(arrived: boolean): void {
@@ -514,6 +529,11 @@ export class TapNavigator implements GameSystem {
     if (!done) return;
     this.handsOff = null;
     this.quietWalk = false;
+    if (this.sprintedWalk) {
+      this.sprintedWalk = false;
+      this.running = false;
+      this.input.setNavigationSprint(false);
+    }
     this.input.holdMovement(false);
     done(arrived);
   }

@@ -158,6 +158,15 @@ export class World implements GameSystem {
   readonly arcadeWildlife: WildPets;
 
   /**
+   * **Every place wild pets roam** — the roof garden's and the arcade's — for
+   * `Game` to install the run a "Catch it!" makes (`WildPets.catchRun`) on all
+   * of them at once, rather than on whichever it remembered.
+   */
+  get wildPets(): readonly WildPets[] {
+    return [this.building.wildPets, this.arcadeWildlife];
+  }
+
+  /**
    * **Every interior's way out to the park**: its doorway frame and its
    * trigger band, each asked of its own room — what a tap in a doorway is
    * steered through (`entities/doorwayTap.ts`) and `check:doorframes` walks.

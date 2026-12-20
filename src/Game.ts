@@ -64,6 +64,7 @@ import { Shopping } from './Shopping';
 import { SaveSystem } from './SaveSystem';
 import { gameStore, type ClothesChoice } from './state';
 import { shopItem } from './world/building/shops/catalogue';
+import type { CatchRun } from './world/building/WildPets';
 import { makeSessionUnsavable, type SavedPlace } from './state/save';
 import { libraryDenContains } from './world/library/layout';
 import { SPACE_ARCADE, SPACE_GARDEN, SPACE_LIBRARY, spaceAt } from './world/spaces';
@@ -644,6 +645,14 @@ export class Game {
     this.engine.scene.add(this.tapNavigator.group);
     // A tap in an interior's way out walks her on through it (QA on #743).
     this.tapNavigator.throughDoorway = (x, y, z) => doorwayTapTarget(this.world.doorwayExits, x, y, z);
+    // "Catch it!" runs her to the wild pet (Jim, 20 Dec 2026: *"your player
+    // moves quickly towards it and catches it"*): her ordinary walk, at a
+    // sprint, hands off until she is there, no marker — the pet is the mark.
+    const catchRun: CatchRun = {
+      start: (x, z, done) => this.tapNavigator.walkFor([{ x, y: this.player.position.y, z }], () => done(), true, true),
+      stop: () => this.tapNavigator.cancel(),
+    };
+    for (const wild of this.world.wildPets) wild.catchRun = catchRun;
 
     this.pointer = new PointerControls(canvas, {
       onTap: (point) => {

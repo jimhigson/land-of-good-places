@@ -488,8 +488,8 @@ export class Building implements GameSystem {
   /** The fitted-out shops: stock, shopkeepers, and where you stand to buy. */
   readonly shops: Shops;
   readonly ballPit = new BallPit();
-  /** The wild pets roaming the roof garden (#406). */
-  private readonly wildPets: WildPets;
+  /** The wild pets roaming the roof garden (#406). `World.wildPets` lists it, so `Game` can run her to one. */
+  readonly wildPets: WildPets;
   /** The clouds drifting past the roof garden's parapet (#455). */
   private readonly roofClouds: RoofClouds;
 

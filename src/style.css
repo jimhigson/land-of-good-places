@@ -3247,6 +3247,14 @@ body:has(.parkmap[data-open='true']) #app {
   pointer-events: none;
 }
 
+/* Except for a moment after a wild pet's "Catch it!" fades: the tap that was
+   already on its way down still lands on it and still catches that pet
+   (`InteractZone.lateTapSeconds`, `ActionChips.late`). Half a second, and only
+   for a zone that asked; the iris rule below still hides it outright. */
+.action-chips[data-show='false'][data-late='true'] .action-chip {
+  pointer-events: auto;
+}
+
 /* Nor while the iris is shut. A chip is the call to action for the thing she
    is standing beside, and behind a closing iris that thing is about to be
    gone: a map pick from the hotel desk showed "Check in here!" over the iris

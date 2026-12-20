@@ -124,6 +124,15 @@ export class ActionChips implements GameSystem, ManagedLabel {
   private side: Side | null = null;
   private readonly corner = new Vector3();
   private readonly spot = { x: 0, y: 0 };
+  /** What the row was showing on the last frame it was wanted: the zone and its actions, for {@link late}. */
+  private showing: { zone: InteractZone; actions: readonly ZoneAction[] } | null = null;
+  /**
+   * **A row that has just gone, still pressable** — for a zone with
+   * `lateTapSeconds`, until `until` (`performance.now()` ms). A tap on it then
+   * runs what it was showing (`Selection.commitLate`): the tap already on its
+   * way down as a wild pet's "Catch it!" faded is still meant for that pet.
+   */
+  private late: { zone: InteractZone; actions: readonly ZoneAction[]; until: number } | null = null;
 
   private readonly selection: Selection;
   private readonly activeCamera: () => Camera;
@@ -147,6 +156,7 @@ export class ActionChips implements GameSystem, ManagedLabel {
     this.root = document.createElement('div');
     this.root.className = 'action-chips';
     this.root.dataset.show = 'false';
+    this.root.dataset.late = 'false';
 
     this.row = document.createElement('div');
     this.row.className = 'action-chip-row';
@@ -158,6 +168,7 @@ export class ActionChips implements GameSystem, ManagedLabel {
   update(_context: FrameContext): void {
     const zone = this.selection.selected;
     const actions = this.selection.actions;
+    if (this.late && performance.now() > this.late.until) this.setLate(null);
 
     if (!zone || actions.length === 0) {
       this.wanted = false;
@@ -165,6 +176,7 @@ export class ActionChips implements GameSystem, ManagedLabel {
       return;
     }
 
+    this.showing = { zone, actions };
     this.identity.item = zone.id;
     this.sync(actions);
     this.wanted = this.place(zone);
@@ -201,6 +213,36 @@ export class ActionChips implements GameSystem, ManagedLabel {
     if (this.shown === visible) return;
     this.shown = visible;
     this.root.dataset.show = visible ? 'true' : 'false';
+    // Going away: a zone that asked for it stays pressable a moment longer.
+    // Coming back: whatever is showing now is what a tap means.
+    const seconds = this.showing?.zone.lateTapSeconds ?? 0;
+    if (!visible && this.showing && seconds > 0) {
+      this.setLate({ ...this.showing, until: performance.now() + seconds * 1000 });
+    } else {
+      this.setLate(null);
+    }
+  }
+
+  /** Sets {@link late}, and with it whether the faded row still takes a tap (`style.css`). */
+  private setLate(late: ActionChips['late']): void {
+    this.late = late;
+    const want = late ? 'true' : 'false';
+    if (this.root.dataset.late !== want) this.root.dataset.late = want;
+  }
+
+  /** A chip pressed: what it shows now, or — faded a moment ago — what it was showing then. */
+  private press(at: number): void {
+    const late = this.late;
+    if (!this.shown && late && performance.now() <= late.until) {
+      this.setLate(null);
+      const action = late.actions[at];
+      if (action) this.selection.commitLate(late.zone, action);
+      return;
+    }
+    // Read fresh: a chip is pressed a frame or two after it was drawn, and
+    // by then the train may have started moving.
+    const action = this.selection.actions[at];
+    if (action) this.selection.commit(action);
   }
 
   /** Rebuilds the row when — and only when — the actions change. */
@@ -224,10 +266,7 @@ export class ActionChips implements GameSystem, ManagedLabel {
       const at = this.buttons.length;
       button.addEventListener('click', () => {
         button.blur();
-        // Read fresh: a chip is pressed a frame or two after it was drawn, and
-        // by then the train may have started moving.
-        const action = this.selection.actions[at];
-        if (action) this.selection.commit(action);
+        this.press(at);
       });
       this.buttons.push(button);
       this.row.append(button);
