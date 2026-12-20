@@ -922,6 +922,15 @@ export class ItemCull {
     this.last.ms = performance.now() - t0;
   }
 
+  /**
+   * Whether `mesh` is drawn item by item in the pass now applied: its instance
+   * count, instance buffer or index are the survivors'. For a check that audits
+   * the frame as drawn (`check:cull-audit`); false outside {@link apply}.
+   */
+  cullsPerItem(mesh: Mesh): boolean {
+    return this.applying && this.applied.some((record) => record.mesh === mesh);
+  }
+
   /** Between {@link apply} and {@link restore}: the shadow pass may see {@link SHADOW_ONLY_LAYER}. */
   private applying = false;
   private readonly wrappedShadowMaps = new WeakSet<object>();

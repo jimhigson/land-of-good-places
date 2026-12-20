@@ -375,7 +375,7 @@ interface Offender {
   readonly name: string;
   readonly type: string;
   /** Why it is drawn although off-screen. */
-  readonly cause: 'frustumCulled=false' | 'oversized bound' | 'bound misses its contents' | 'partly visible';
+  readonly cause: 'frustumCulled=false' | 'oversized bound' | 'bound misses its contents' | 'partly visible' | 'item cull drew it';
   readonly offTris: number;
   readonly offDraws: number;
   readonly instances: number;
@@ -520,6 +520,15 @@ function auditInPage(oversizedRadius: number): Audit[] {
     const { scene, camera } = pass;
     scene.updateMatrixWorld();
     camera.updateMatrixWorld();
+    // **The frame as the game draws it.** The park's main pass is culled item
+    // by item (`world/itemCull.ts`): instances, pieces of big meshes and the
+    // props a batch merged, each tested on its own. Applied here exactly as
+    // `Game.draw` applies it, so the walk, both controls and every count below
+    // describe what that pass submits; put back before the next pass.
+    const cull = scene === game.engine.scene && game.itemCull?.enabled ? game.itemCull : null;
+    if (cull) cull.apply(scene, camera, renderer);
+    /** Meshes drawn piece by piece this pass: their flags are per drawn triangle. */
+    const piecewise = new Set<Any>();
     const pv = camera.projectionMatrix.clone().multiply(camera.matrixWorldInverse).elements as number[];
     const me = pv;
     const raw = [
@@ -679,9 +688,59 @@ function auditInPage(oversizedRadius: number): Audit[] {
       const name = nameOf(object);
       const items = drawItems(object);
       const boundRadius = object.frustumCulled ? cullSphere(object).radius : Infinity;
-      if (!object.frustumCulled) unculled.push(name);
+      const perItem = cull !== null && cull.cullsPerItem(object);
+      if (perItem) {
+        // Culled item by item: three's whole-mesh test is off on purpose, and
+        // no one bound decides anything.
+      } else if (!object.frustumCulled) unculled.push(name);
       else if (boundRadius > oversizedRadius) oversized.push(`${name} (${boundRadius.toFixed(0)} m)`);
-      if (object.isInstancedMesh) {
+      if (perItem && !object.isInstancedMesh) {
+        // **Drawn piece by piece**: the index is the surviving pieces'
+        // triangles. Each drawn triangle is tested by its own sphere, so a
+        // triangle of a piece that straddles the edge of the screen counts as
+        // off it — stricter than the piece test that drew it, on purpose.
+        piecewise.add(object);
+        const geometry = object.geometry;
+        const index = geometry.index;
+        const position = geometry.attributes.position;
+        const e = object.matrixWorld.elements as number[];
+        const corners = Math.min(index.count, geometry.drawRange.count);
+        const n = Math.floor(corners / 3);
+        const flags = new Uint8Array(n);
+        const xs = [0, 0, 0], ys = [0, 0, 0], zs = [0, 0, 0];
+        let off = 0;
+        for (let t = 0; t < n; t += 1) {
+          for (let k = 0; k < 3; k += 1) {
+            const v = index.getX(t * 3 + k);
+            const x = position.getX(v), y = position.getY(v), z = position.getZ(v);
+            xs[k] = e[0]! * x + e[4]! * y + e[8]! * z + e[12]!;
+            ys[k] = e[1]! * x + e[5]! * y + e[9]! * z + e[13]!;
+            zs[k] = e[2]! * x + e[6]! * y + e[10]! * z + e[14]!;
+          }
+          const cx = (xs[0]! + xs[1]! + xs[2]!) / 3, cy = (ys[0]! + ys[1]! + ys[2]!) / 3, cz = (zs[0]! + zs[1]! + zs[2]!) / 3;
+          let r = 0;
+          for (let k = 0; k < 3; k += 1) r = Math.max(r, Math.hypot(xs[k]! - cx, ys[k]! - cy, zs[k]! - cz));
+          if (sphereIn(cx, cy, cz, r)) flags[t] = 1;
+          else off += 1;
+        }
+        onScreen.set(object, flags);
+        if (off > 0) {
+          const whole = off === n;
+          const t = off * passes(object.material);
+          offTris += t;
+          if (whole) offDraws += items.draws;
+          offenders.push({
+            name,
+            type: 'pieces',
+            cause: whole ? 'item cull drew it' : 'partly visible',
+            offTris: t,
+            offDraws: whole ? items.draws : 0,
+            instances: n,
+            offInstances: off,
+            boundRadius,
+          });
+        }
+      } else if (object.isInstancedMesh) {
         const geometry = object.geometry;
         if (geometry.boundingSphere === null) geometry.computeBoundingSphere();
         const n = object.count;
@@ -718,7 +777,9 @@ function auditInPage(oversizedRadius: number): Audit[] {
           offenders.push({
             name,
             type: object.type,
-            cause: !object.frustumCulled
+            cause: perItem
+              ? 'item cull drew it'
+              : !object.frustumCulled
               ? 'frustumCulled=false'
               : escaped > 0
                 ? 'bound misses its contents'
@@ -876,7 +937,19 @@ function auditInPage(oversizedRadius: number): Audit[] {
             const want = Array.from(flags).some((f) => (f === 1) === wantOn);
             if (!want) continue;
             const batch = object[Symbol.for('lgp.staticBatch')];
-            if (batch) {
+            if (piecewise.has(object)) {
+              // Drawn piece by piece: only the drawn triangles of the wanted kind.
+              const geometry = object.geometry;
+              const savedIndex = geometry.index;
+              const subset = new savedIndex.array.constructor(flags.length * 3);
+              let at = 0;
+              for (let t = 0; t < flags.length; t += 1) {
+                if ((flags[t] === 1) !== wantOn) continue;
+                for (let k = 0; k < 3; k += 1) subset[at++] = savedIndex.array[t * 3 + k];
+              }
+              geometry.setIndex(new savedIndex.constructor(subset.subarray(0, at), 1));
+              restoreMatrices.push(() => geometry.setIndex(savedIndex));
+            } else if (batch) {
               // A static batch: draw only the sources of the wanted kind, by
               // handing it an index of just their triangles for this render.
               const geometry = object.geometry;
@@ -948,6 +1021,7 @@ function auditInPage(oversizedRadius: number): Audit[] {
     renderer.shadowMap.autoUpdate = shadowAuto;
     renderer.shadowMap.needsUpdate = shadowNeeds;
     renderer.info.autoReset = autoReset;
+    cull?.restore();
 
     offenders.sort((a, b) => b.offTris - a.offTris || b.offDraws - a.offDraws);
     results.push({
