@@ -11,7 +11,7 @@ import {
 } from 'three';
 import { PALETTE } from '../../../core/palette';
 import { KID_HEAD_HEIGHT, KID_HIP_HEIGHT } from '../../../art/models/kid';
-import type { Player, RideHolder } from '../../../entities/Player';
+import type { CompanionSeat, Player, RideHolder } from '../../../entities/Player';
 import type { InputSystem } from '../../../core/input/InputSystem';
 import { highlightObject } from '../../highlight';
 import type { InteractZone } from '../../interact';
@@ -79,6 +79,9 @@ const SEAT_FORWARD = 0.18;
  * her hips, so her feet dangle — a small child on a grown-up's sofa.
  */
 const SEATED_ROOT_Y = SOFA_SEAT_TOP - KID_HIP_HEIGHT;
+/** Her companion sits this far along the sofa from her. */
+const COMPANION_ALONG = 1.0;
+const UP = new Vector3(0, 1, 0);
 /** Her eyes above her root: a little under the middle of her head. */
 const KID_EYE_HEIGHT = KID_HEAD_HEIGHT - 0.06;
 
@@ -153,8 +156,11 @@ export class SuiteTv {
   private readonly holder: RideHolder = {
     holding: 'the telly sofa',
     letGo: () => this.standUp(),
-    // A sofa, not a ride: her pets stay out and potter about the lounge.
-    companion: 'not a ride',
+    // Her companion watches with her, on the sofa beside her; the rest hop
+    // into her backpack (the pets-on-rides rule, 19 Oct 2026). Left to potter,
+    // the first screenshot had one stood on the rug square in front of her
+    // eyes, between her and the telly.
+    companion: { beside: (seat) => this.companionSeat(seat) },
   };
 
   private readonly remote: TvRemoteModel = {
@@ -268,6 +274,16 @@ export class SuiteTv {
       player.endRide({ x: SUITE.originX + SUITE_TV_SOFA_X, y: 0, z: SUITE.originZ + STAND_Z, facing: SEATED_FACING });
     }
     this.onWatch?.(null);
+  }
+
+  /** Her companion's place on the sofa: the next cushion along, facing the telly with her. */
+  private companionSeat(seat: CompanionSeat): boolean {
+    seat.x = SUITE.originX + SUITE_TV_SOFA_X - COMPANION_ALONG;
+    seat.y = SOFA_SEAT_TOP;
+    seat.z = SUITE.originZ + SUITE_TV_SOFA_Z - SEAT_FORWARD;
+    seat.facing = SEATED_FACING;
+    seat.turn.setFromAxisAngle(UP, SEATED_FACING);
+    return true;
   }
 
   /** Changes over to `id`, from the start of its loop. */
