@@ -46,12 +46,6 @@ export interface TvShow {
    * crossed since the last ask, the bigger.
    */
   takeCue(): TvCue | null;
-  /**
-   * Seconds into the film to take the remote's picture of it, when its very
-   * first frame will not do (the park tour's opens out of a dip to plum).
-   * Omitted: whatever is on the screen when the picture is taken.
-   */
-  readonly posterAt?: number;
   dispose(): void;
 }
 

@@ -200,6 +200,7 @@ import { AUTO_DOOR_REACH, AUTO_DOOR_SIDE, easeDoor } from './Hotel';
 import { loadHotelInsideKit } from '../../art/models/hotelInsideKit';
 import { SuiteTv, type TvWatch } from './tv/SuiteTv';
 import type { ParkView } from './tv/shows';
+import type { PetTablePlace } from '../../entities/parade/ParadeMember';
 
 /** What a bedside table's solids say they are (`Physics.infoOf`), so a measure reports the kind by name. */
 export const BEDSIDE_KIND = 'hotel bedside table';
@@ -1019,6 +1020,12 @@ export interface PetParadeLink {
    * one of its own beds (every pet has one in each of the three bedrooms).
    */
   petBedPhase(uid: string, bed: PetBedSpot): 'walking' | 'climbing' | 'asleep' | null;
+  /** Her pets to these places, in line order — the telly's row (`SuiteTv`). Returns how many went. */
+  sendPetsToTable(places: readonly PetTablePlace[]): number;
+  /** Everybody back into the line. Safe when nobody was sent. */
+  callPetsBackFromTable(): void;
+  /** The ones at their places react: `'big'` a hop, `'small'` a happy face. */
+  cheerPetsAtPlaces(kind: 'big' | 'small'): number;
 }
 
 /**
@@ -5673,6 +5680,8 @@ export class HotelInterior {
     // The big telly and its sofa, in the east half (Jim, 20 Dec 2026: *"sit
     // down and watch a large TV"*) — `tv/SuiteTv.ts`.
     this.suiteTv = new SuiteTv(shell, this.props);
+    // Her pets watch with her, in a row in front of the telly: the parade, as the beds have it.
+    this.suiteTv.pets = () => this.petParade;
   }
 
   /**

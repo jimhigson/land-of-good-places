@@ -205,6 +205,12 @@ export interface PetTablePlace {
   readonly z: number;
   /** Which way it turns once it is there, so it faces its own bowl. */
   readonly facing: number;
+  /**
+   * `false` for a place with no bowl: it sits there, head up, rather than
+   * eating — the row in front of the hotel telly (`SuiteTv`), where her pets
+   * watch with her. Omitted, there is a bowl.
+   */
+  readonly bowl?: boolean;
 }
 
 /**
@@ -1340,7 +1346,7 @@ export class ParadeMember {
     const arrived =
       place !== null &&
       Math.hypot(this.position.x - place.x, this.position.z - place.z) <= TABLE_ARRIVE_RADIUS;
-    this.eating = arrived;
+    this.eating = arrived && place?.bowl !== false;
 
     if (arrived && place) {
       this.facing = turnTowards(this.facing, place.facing, TURN_SPEED * dt);

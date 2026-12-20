@@ -304,8 +304,6 @@ export function createParkTourShow(parkView: () => ParkView | null): TvShow {
 
   return {
     id: 'parkTour',
-    // High over the fountain, the whole park below: the tour's own poster.
-    posterAt: OPENER_SECONDS * 0.4,
     advance(dt: number): void {
       const before = Math.floor(clock / total);
       cues.pass(clock, clock + dt);

@@ -120,6 +120,13 @@ export interface SelectionDeps {
   walking(): boolean;
   /** "You touched it" — the HIGHLIGHT RULE's activation flash. */
   flash(zone: InteractZone): void;
+  /**
+   * Something that is not a zone is under the mouse and can be pressed — a
+   * button on the hotel telly's remote, in her hand — so the cursor is a
+   * pointer for it too. This class writes the cursor every frame, so anything
+   * else that wants it says so here rather than writing it as well.
+   */
+  pointsAtOther?(): boolean;
 }
 
 /** A tapped chip whose thing is too far away to use from here: walk, then run. */
@@ -345,7 +352,7 @@ export class Selection implements GameSystem {
     this.currentActions = chosen ? (chosen.actions?.() ?? []) : [];
     this.lastSelected = chosen;
 
-    this.setPointerCursor(hovered !== null);
+    this.setPointerCursor(hovered !== null || this.deps.pointsAtOther?.() === true);
   }
 
   dispose(): void {

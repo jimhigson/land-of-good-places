@@ -5,15 +5,17 @@ import type { WarmVariant } from '../../../boot/shaderWarmup';
 
 /**
  * **Out of her own way while she watches** — Jim, 20 Dec 2026, trying the
- * telly with balloons: the strings covered the screen. Everything that goes
- * about with her — her (hat, held things and all), the balloons floating over
- * her and her pets — dissolves as the view sweeps into her eyes on the sofa,
- * and comes back as she gets up and the view sweeps out again.
+ * telly with balloons: the strings covered the screen. Her (hat, held things
+ * and all) and the balloons floating over her dissolve as the view sweeps
+ * into her eyes on the sofa, and come back as she gets up and the view sweeps
+ * out again — all but **the arm holding the remote**, which stays whole, the
+ * remote in its hand (a root's `keep`). Her pets are not faded: they sit in
+ * front of the telly, in view, watching with her (Jim, the same day).
  *
  * Her balloons are not hers in the scene graph: they float in the world on
  * their strings (`HeldBalloons`), so hiding her model, as every first-person
- * way in does, left them hanging in front of her eyes. A fade over all three
- * roots is the one owner of whether any of them is drawn while it runs: it
+ * way in does, left them hanging in front of her eyes. A fade over both
+ * roots is the one owner of whether either of them is drawn while it runs: it
  * sets each root's `visible` every frame, after the view's own move has had
  * its say (`Game.advanceSweep`), so the two cannot disagree.
  *
@@ -54,15 +56,21 @@ export function watchShown(move: WatchMove): number {
   }
 }
 
+/** One root to fade, and the parts of it kept whole (`ModelFade`'s `keep`). */
+export interface WatchFadeRoot {
+  readonly root: Object3D;
+  readonly keep?: () => readonly Object3D[];
+}
+
 export class WatchFade {
   private readonly roots: readonly Object3D[];
   private readonly fades: readonly ModelFade[];
   /** It has hold of the roots' visibility: from the first frame she is less than whole until she is whole again. */
   private holding = false;
 
-  constructor(roots: readonly Object3D[]) {
-    this.roots = roots;
-    this.fades = roots.map((root) => new ModelFade(root));
+  constructor(roots: readonly WatchFadeRoot[]) {
+    this.roots = roots.map(({ root }) => root);
+    this.fades = roots.map(({ root, keep }) => new ModelFade(root, keep));
   }
 
   /** True while any of them is dissolved. */
@@ -76,7 +84,11 @@ export class WatchFade {
     this.holding = shown < 1;
     for (const fade of this.fades) fade.set(shown);
     // The one word on whether they are drawn while this holds (see the header).
-    if (this.holding) for (const root of this.roots) root.visible = shown > 0;
+    if (this.holding) {
+      this.roots.forEach((root, i) => {
+        root.visible = shown > 0 || this.fades[i]?.hidesAll === false;
+      });
+    }
   }
 
   /** The dissolve's programs, for a warm-up under the cover into the hotel (`Game.warmPasses`). */

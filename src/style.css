@@ -5685,86 +5685,12 @@ body:has(.parkmap[data-open='true']) #app {
   }
 }
 
-/* ============================================================ THE TELLY REMOTE
-   `ui/TvRemote.ts`: the big picture buttons she presses while she sits
-   watching the suite's telly, and the round × that gets her up. Down the
-   right on a wide screen, across the top on a tall one — never over her (the
-   PLAYER RULE; her comfy view has her in the bottom-left corner). */
-.tv-remote {
-  position: absolute;
-  z-index: 6;
-  display: flex;
-  gap: 0.8rem;
-  align-items: flex-end;
-  flex-direction: column;
-  top: 1rem;
-  right: 1rem;
-  pointer-events: none;
-  opacity: 0;
-  transform: translateX(1.5rem);
-  transition:
-    opacity 240ms ease,
-    transform 240ms ease;
-}
-
-.tv-remote[data-shown='true'] {
-  opacity: 1;
-  transform: none;
-}
-
-.tv-remote[data-shown='true'] > * {
-  pointer-events: auto;
-}
-
-.tv-remote-shows {
-  display: flex;
-  flex-direction: column;
-  gap: 0.8rem;
-}
-
-/* Three high down the right, under the ×: on a short screen (a phone held
-   sideways) they shrink to fit the height rather than run off the bottom. */
-.tv-remote-show {
-  height: min(5.35rem, calc((100dvh - 7rem) / 3 - 0.8rem));
-  width: auto;
-  aspect-ratio: 16 / 9;
-  padding: 0;
-  border: 0.3rem solid var(--lgp-cream);
-  border-radius: 1rem;
-  background-size: cover;
-  background-position: center;
-  box-shadow: var(--lgp-shadow);
-  cursor: pointer;
-  opacity: 0.82;
-  transition:
-    transform 160ms ease,
-    opacity 160ms ease;
-}
-
-.tv-remote-show[data-on='true'] {
-  opacity: 1;
-  border-color: var(--lgp-pink-deep);
-  transform: scale(1.06);
-}
-
-.tv-remote-off {
-  flex: none;
-  width: 3.2rem;
-  height: 3.2rem;
-  border: 0.25rem solid var(--lgp-cream);
-  border-radius: 50%;
-  background: var(--lgp-pink);
-  color: var(--lgp-ink);
-  font-size: var(--lgp-text-xl);
-  font-weight: 800;
-  line-height: 1;
-  box-shadow: var(--lgp-shadow);
-  cursor: pointer;
-}
-
-/* The telly's subtitles (TvRemote.place): as wide as the picture, under it
-   where there is room and along its bottom edge where there is not. Big, bold
-   and plain, on a dark band so they read over any picture. */
+/* ============================================================ THE TELLY'S SUBTITLES
+   `ui/TvSubtitles.ts`: as wide as the picture, under the telly, her pets and
+   the remote in her hand where there is room, and along the picture's bottom
+   edge where there is not. Big, bold and plain, on a dark band so they read
+   over any picture. (The remote itself is in the world, in her hand:
+   `art/models/tvRemote.ts`.) */
 .tv-subtitles {
   position: absolute;
   z-index: 6;
@@ -5795,32 +5721,3 @@ body:has(.parkmap[data-open='true']) #app {
   text-wrap: balance;
 }
 
-/* Across the top on a tall screen: the pictures share the width that is left
-   beside the ×, so three of them fit a phone (the first cut ran the third off
-   the edge and squeezed the × into an oval). */
-@media (orientation: portrait) {
-  .tv-remote {
-    flex-direction: row;
-    align-items: flex-start;
-    left: 1rem;
-    transform: translateY(-1.5rem);
-  }
-
-  .tv-remote-shows {
-    flex-direction: row;
-    flex: 1;
-    min-width: 0;
-    gap: 0.6rem;
-    justify-content: center;
-  }
-
-  .tv-remote-show {
-    flex: 1 1 0;
-    min-width: 0;
-    max-width: 9.5rem;
-    width: auto;
-    height: auto;
-    aspect-ratio: 16 / 9;
-    border-radius: 0.7rem;
-  }
-}

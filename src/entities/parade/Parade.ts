@@ -95,6 +95,10 @@ const MEMBER_RADIUS = PARADE_MEMBER_RADIUS;
 
 /** Seconds of stagger per place in the line when the hop ripples down it. */
 const HOP_RIPPLE = 0.075;
+/** Seconds between one pet's hop and the next's when the telly makes them jump (`cheerPetsAtPlaces`). */
+const CHEER_STAGGER = 0.14;
+/** And up to this much more, at random, so the row never bounces like clockwork. */
+const CHEER_JITTER = 0.08;
 
 /**
  * How far a companion's body may be from the player's own trail and still
@@ -613,6 +617,24 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
    */
   callPetsBackFromTable(): void {
     for (const member of this.members) member.leaveTable();
+  }
+
+  /**
+   * **Her pets at their places react to the telly** (Jim, 20 Dec 2026: *"jump
+   * excitedly on punchlines etc"*) — `'big'` a hop, `'small'` a happy face.
+   * Only the ones sent to a place (`sendPetsToTable`) react; the hops are
+   * staggered down the row, with a little jitter, so it is never one
+   * synchronised bounce. Returns how many reacted.
+   */
+  cheerPetsAtPlaces(kind: 'big' | 'small'): number {
+    let cheered = 0;
+    for (const member of this.members) {
+      if (!member.tablePlace) continue;
+      if (kind === 'big') member.hop(cheered * CHEER_STAGGER + Math.random() * CHEER_JITTER);
+      else member.rejoice();
+      cheered += 1;
+    }
+    return cheered;
   }
 
   /**

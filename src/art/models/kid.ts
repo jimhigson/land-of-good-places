@@ -92,6 +92,14 @@ export const KID_HEAD_HEIGHT = 1.36;
 export const KID_SHOULDER_HEIGHT = 0.99;
 
 /**
+ * Her hands: round, this radius, metres, hung this far down each arm from its
+ * shoulder pivot (the arm's own −Y). Exported for what is held in one — the
+ * hotel telly's remote sits on her left fist (`SuiteTv`).
+ */
+export const KID_HAND_RADIUS = 0.135;
+export const KID_HAND_DROP = 0.32;
+
+/**
  * **Height of the hip pivot above the feet, in metres** — and therefore the
  * height of a seat this rig can actually sit on.
  *
@@ -960,8 +968,8 @@ export function createKid(options: KidOptions = {}): KidHandle {
     // `check:hair` sweeps both, so it looks them up through `KID_BODY_PARTS`
     // rather than by a bare `'hand'` that used to match two meshes at once.
     const hand = part(`hand-${sideTag(side)}`, skinMat, solid, () => {
-      const mesh = blob(0.135, skinMat, [1, 1, 1], 18);
-      mesh.position.y = -0.32;
+      const mesh = blob(KID_HAND_RADIUS, skinMat, [1, 1, 1], 18);
+      mesh.position.y = -KID_HAND_DROP;
       return mesh;
     });
     pivot.add(hand);

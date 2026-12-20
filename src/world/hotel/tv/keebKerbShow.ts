@@ -1038,12 +1038,8 @@ export function createKeebKerbShow(): TvShow {
     return now.t < now.beat.seconds - SUBTITLE_GAP ? now.beat.line : null;
   };
 
-  // Its button on the remote: the ducks raining down on him.
-  const rainedAt = episode1.slice(0, RAIN_BEAT).reduce((sum, beat) => sum + beat.seconds, 0) + 2.2;
-
   return {
     id: 'keebKerb',
-    posterAt: rainedAt,
     advance,
     draw(renderer: WebGLRenderer, target: WebGLRenderTarget): void {
       pose();

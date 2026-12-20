@@ -1,28 +1,47 @@
 import {
   Color,
+  Euler,
   LinearMipmapLinearFilter,
+  Matrix4,
+  Mesh,
+  type Material,
   PerspectiveCamera,
+  Quaternion,
+  Raycaster,
   ShaderMaterial,
   SRGBColorSpace,
+  Vector2,
   Vector3,
   WebGLRenderTarget,
   type Group,
   type WebGLRenderer,
 } from 'three';
 import { PALETTE } from '../../../core/palette';
-import { KID_HEAD_HEIGHT, KID_HIP_HEIGHT } from '../../../art/models/kid';
-import type { CompanionSeat, Player, RideHolder } from '../../../entities/Player';
+import { KID_HAND_DROP, KID_HAND_RADIUS, KID_HEAD_HEIGHT, KID_HIP_HEIGHT } from '../../../art/models/kid';
+import {
+  createTvRemote,
+  TV_REMOTE_DEPTH,
+  TV_REMOTE_KEY_PROUD,
+  TV_REMOTE_LENGTH,
+  TV_REMOTE_PRESS_DEPTH,
+  TV_REMOTE_THICK,
+  type TvRemoteButtonId,
+  type TvRemoteHandle,
+} from '../../../art/models/tvRemote';
+import { buildHighlightShell, createRainbowOutlineMaterial } from '../../../art/effects/rainbowOutline';
+import type { Player, RideHolder } from '../../../entities/Player';
+import type { PetTablePlace } from '../../../entities/parade/ParadeMember';
 import type { InputSystem } from '../../../core/input/InputSystem';
 import { highlightObject } from '../../highlight';
 import type { InteractZone } from '../../interact';
-import type { ScreenBox, TvRemoteModel } from '../../../ui/TvRemote';
+import type { ScreenBox, TvSubtitleModel } from '../../../ui/TvSubtitles';
 import { rug, sofa, sofaPlan, SOFA_SEAT_TOP } from '../dressing';
 import type { HotelProps } from '../place';
 import { SUITE, SUITE_PARTITION_HALF } from '../layout';
 import { createAxolotlShow } from './axolotlShow';
 import { createKeebKerbShow } from './keebKerbShow';
 import { createParkTourShow } from './parkTourShow';
-import type { ParkView, TvShow, TvShowId } from './shows';
+import type { ParkView, TvCue, TvShow, TvShowId } from './shows';
 import { createBigTv, OFF_SCREEN, TV_HALF_X, TV_HALF_Z, TV_OUTLINE, TV_SCREEN_HEIGHT, TV_SCREEN_WIDTH, TV_SCREEN_Y, TV_SCREEN_Z, TV_TOP } from './tvSet';
 
 /**
@@ -34,10 +53,13 @@ import { createBigTv, OFF_SCREEN, TV_HALF_X, TV_HALF_Z, TV_OUTLINE, TV_SCREEN_HE
  * (`tvSet.ts`) on its bench against the hall wall, which is the lounge wall
  * the park's camera looks straight at, and a sofa across the rug facing it.
  * Tap the sofa and "Watch TV": she climbs on, sits with her feet dangling
- * (it is a grown-up's sofa) and her companion hops up beside her, the view
- * sweeps into her eyes (`Game.sweepView`, the RideGlide), the telly comes on
- * and the remote's picture buttons come up. The ×, a tap anywhere, a step or
- * a hop gets her up again and the view sweeps back out to her.
+ * (it is a grown-up's sofa) with the remote held up in her hand, her pets
+ * walk over and sit in a row on the floor in front of the telly, the view
+ * sweeps in behind her eyes (`Game.sweepView`, the RideGlide), and the telly
+ * comes on. The remote is a real one, in the world (Jim, 20 Dec 2026: *"a 3d
+ * remote control held in the actual player's hand, with three buttons on
+ * it"*): tap a picture button for its show, or the red one to get up — or
+ * step, or hop. Her pets hop on the shows' punchlines (`TvShow.takeCue`).
  *
  * Everything here is one owner for one thing: where the telly and the sofa
  * stand (the constants below, which the solids, the zone, the seat and the
@@ -89,9 +111,6 @@ const SEAT_FORWARD = 0.18;
  * her hips, so her feet dangle — a small child on a grown-up's sofa.
  */
 const SEATED_ROOT_Y = SOFA_SEAT_TOP - KID_HIP_HEIGHT;
-/** Her companion sits this far along the sofa from her. */
-const COMPANION_ALONG = 1.0;
-const UP = new Vector3(0, 1, 0); // flat-ok: room-local yaw in the hotel, its own flat space far off the sphere
 /** Her eyes above her root: a little under the middle of her head. */
 const KID_EYE_HEIGHT = KID_HEAD_HEIGHT - 0.06;
 
@@ -103,23 +122,29 @@ const PICTURE_WIDTH = 1024;
 const PICTURE_HEIGHT = 576;
 /** How often the picture is redrawn: telly speed, not game speed. */
 const PICTURE_FPS = 24;
-/** A remote button's picture, in pixels. */
-const POSTER_WIDTH = 320;
-const POSTER_HEIGHT = 180;
 /** Seconds for the picture to come up when the set is switched on, or changed over. */
 const WARM_UP_SECONDS = 0.6;
 
 /**
- * Her comfy view is **her own eyes**, sat on the sofa: the telly big in front
- * of her, the bench under it and the wall round it. Over her shoulder was
- * tried first (screenshots, 20 Dec): a chibi head is half her height and her
- * hat is a metre across, so from anywhere behind her the hat took a third of
- * the frame and her name label sat on the picture. So the view goes in to her
- * eyes the way every first-person ride's does (`Game.sweepView`'s `'to'`), and
- * she, her balloons and her pets dissolve as it arrives (`watchFade.ts`) —
- * you see her sit down, then you are watching.
+ * Her comfy view is **from her eyes, set back behind them**, sat on the sofa:
+ * the telly big in front of her, her pets in a row under it, and the remote
+ * in her hand at the bottom of the frame. Over her shoulder was tried first
+ * (screenshots, 20 Dec): a chibi head is half her height and her hat is a
+ * metre across, so from anywhere behind her the hat took a third of the frame
+ * and her name label sat on the picture. So the view goes in to her eyes the
+ * way every first-person ride's does (`Game.sweepView`'s `'to'`), and she and
+ * her balloons dissolve as it arrives (`watchFade.ts`) — all but the arm
+ * holding the remote. You see her sit down, then you are watching.
+ *
+ * **Set back** ({@link VIEW_BACK}) because the telly is four metres away and
+ * the remote half a metre: from her eyes themselves, a lens narrow enough for
+ * the telly to fill the window makes a remote that close wider than the
+ * window. A metre back, it is about a third of the picture's width, and sits
+ * under her pets rather than on top of them. Her head is faded out, so the
+ * view still is hers.
  */
-const VIEW_FROM = new Vector3(SUITE_TV_SOFA_X, SEATED_ROOT_Y + KID_EYE_HEIGHT, SUITE_TV_SOFA_Z - SEAT_FORWARD);
+const VIEW_BACK = 1.0;
+const VIEW_FROM = new Vector3(SUITE_TV_SOFA_X, SEATED_ROOT_Y + KID_EYE_HEIGHT, SUITE_TV_SOFA_Z - SEAT_FORWARD + VIEW_BACK);
 /** The glass's four corners, the suite's local metres: what the view is fitted to. */
 const SCREEN_CORNERS: readonly Vector3[] = [-1, 1].flatMap((across) =>
   [-1, 1].map(
@@ -133,42 +158,108 @@ const SCREEN_CORNERS: readonly Vector3[] = [-1, 1].flatMap((across) =>
 );
 const SCREEN_CENTRE = new Vector3(SUITE_TV_X, TV_SCREEN_Y, SUITE_TV_Z + TV_SCREEN_Z);
 /**
- * **How much of the window the picture fills** — Jim, 20 Dec 2026, on a
- * phone: the telly should take up most of the screen, either way up, with the
- * remote's buttons never on the picture. So the glass is fitted to the part of
- * the window the remote leaves ({@link SuiteTv.frameIn}), filling this much of
- * it across or up-and-down, whichever runs out first, and centred in it.
+ * **How much of the window the telly, her pets and the remote fill** — Jim,
+ * 20 Dec 2026, on a phone: the telly should take up most of the screen,
+ * either way up. With her pets under it and the remote in her hand under
+ * them, all three are fitted together to the part of the window the
+ * subtitles leave ({@link SuiteTv.frameIn}), filling this much of it across
+ * or up-and-down, whichever runs out first, and centred in it. The telly is
+ * still by far the biggest thing on the screen.
  */
 const PICTURE_FILL = 0.94;
+/** Rounds of measure-and-correct in {@link SuiteTv.fit}. */
+const FIT_ROUNDS = 10;
+
+/** Her pets watch from a row on the floor this far out from the bench's front, facing the screen. */
+const PET_ROW_OUT = 0.5;
+const PET_ROW_Z = SUITE_TV_Z + TV_HALF_Z + PET_ROW_OUT;
+/** Between pets along the row, at most — and closer when there are many, so the row stays this wide. */
+const PET_SPACING = 0.6;
+const PET_ROW_WIDTH = 2.4;
+/** Places for this many: the parade's whole visible line. */
+const PET_ROW_MAX = 8;
+/** A sitting pet's size, round its place and up from the floor, metres: what of the row is framed. */
+const PET_RADIUS = 0.25;
+const PET_HEIGHT = 0.55;
+
+/**
+ * **The remote on her fist**: its button face this far above her hand's
+ * middle — the fist's top, plus the remote's own thickness, less a little so
+ * the fist closes round its underside.
+ */
+const REMOTE_ON_FIST = new Vector3(0, KID_HAND_RADIUS * 0.8 + TV_REMOTE_THICK, 0); // flat-ok: up out of her fist, in the hotel's own flat space
+/**
+ * And tipped up towards her — its face turned this far (radians) from flat
+ * towards the view — so the pictures on its buttons are there to be seen and
+ * pressed, not edge on. Her facing is −Z, so the tip is about +X.
+ */
+const REMOTE_TILT = 0.95;
+const REMOTE_TURN = new Quaternion().setFromEuler(new Euler(REMOTE_TILT, 0, 0));
+const ONE = new Vector3(1, 1, 1);
+/** The remote moving further than this (metres) since the view was fitted fits the view again. */
+const REFIT_MOVE = 0.005;
+
+/** The rainbow on the buttons: the shells' thickness scale (`buildHighlightShell`), thin for a thing this small. */
+const OUTLINE_SCALE = 3.5;
+/** A press: down in this long, back up in this long, and the rainbow's flash this long (the HIGHLIGHT RULE's half second). */
+const PRESS_DOWN = 0.08;
+const PRESS_UP = 0.22;
+const FLASH_SECONDS = 0.5;
+/** How much the rainbow swells at the top of its flash. */
+const FLASH_SWELL = 0.35;
+/** The telly-off button: seconds from its press to her getting up, so the press is seen. */
+const OFF_DELAY = 0.22;
 /** All of the window: before the remote has said where it is. */
 const WHOLE_WINDOW: ScreenBox = { left: 0, top: 0, right: 1, bottom: 1 };
 
-/** One show on the remote: what it is, its button's colour until its picture is ready, and how it is made. */
+/** One show on the remote: what it is, and how it is made. */
 interface Channel {
   readonly id: TvShowId;
-  readonly name: string;
-  readonly colour: string;
   /** Drawn from the real park, which must be in the scene to warm or draw it. */
   readonly park: boolean;
   make(tv: SuiteTv): TvShow;
 }
 
-/** The shows on the remote, in its order. */
+/** The shows on the remote, in its order — its buttons' left to right, and the keys 1, 2 and 3. */
 const CHANNELS: readonly Channel[] = [
-  { id: 'axolotls', name: 'Axolotls', colour: '#ffc2d8', park: false, make: () => createAxolotlShow() },
-  { id: 'parkTour', name: 'The park', colour: '#b8e6c9', park: true, make: (tv) => createParkTourShow(() => tv.parkView) },
-  { id: 'keebKerb', name: 'Keeb-Kerb', colour: '#c9b8f0', park: false, make: () => createKeebKerbShow() },
+  { id: 'axolotls', park: false, make: () => createAxolotlShow() },
+  { id: 'parkTour', park: true, make: (tv) => createParkTourShow(() => tv.parkView) },
+  { id: 'keebKerb', park: false, make: () => createKeebKerbShow() },
 ];
+
+/** The keys for the channels, by `KeyboardEvent.code`: the number row's and the keypad's, in {@link CHANNELS}' order. */
+const CHANNEL_KEYS: readonly (readonly string[])[] = [
+  ['Digit1', 'Numpad1'],
+  ['Digit2', 'Numpad2'],
+  ['Digit3', 'Numpad3'],
+];
+
+/** Her pets, as the telly asks them to come and watch: the parade, through the hotel (`PetParadeLink`). */
+export interface TvPets {
+  /** Her pets to these places, in line order; returns how many went. */
+  sendPetsToTable(places: readonly PetTablePlace[]): number;
+  /** Everybody back into the line. */
+  callPetsBackFromTable(): void;
+  /** The ones at their places react: a hop, or a happy face. */
+  cheerPetsAtPlaces(kind: TvCue): number;
+}
 
 /** What `Game` is told when she sits down to watch, and `null` when she gets up. */
 export interface TvWatch {
   /** The view to sweep to. */
   readonly camera: PerspectiveCamera;
-  readonly remote: TvRemoteModel;
+  /** What is said on the telly, and where the picture is: for the subtitles. */
+  readonly subtitles: TvSubtitleModel;
   /** Cut straight to the view rather than sweeping — behind an iris already (the deep link). The view is her eyes: hide her. */
   readonly instant: boolean;
-  /** Fits the view so the picture fills the part of the window the remote leaves it. */
+  /** Fits the view so the telly, her pets and the remote fill `clear` of the window. */
   frameIn(clear: ScreenBox): void;
+  /** A tap at this point of the window (−1..1 each way, up positive): true if it pressed one of the remote's buttons. */
+  tap(ndcX: number, ndcY: number): boolean;
+  /** The mouse is over this point of the window, or has gone (`null`). */
+  hover(point: { readonly ndcX: number; readonly ndcY: number } | null): void;
+  /** True while the mouse is over one of the remote's buttons: the cursor is a pointer (the HIGHLIGHT RULE). */
+  pointing(): boolean;
 }
 
 export class SuiteTv {
@@ -178,6 +269,8 @@ export class SuiteTv {
   onWatch: ((watch: TvWatch | null) => void) | null = null;
   /** The real park, for the park tour — `Game`'s, through the hotel. */
   parkView: ParkView | null = null;
+  /** Her pets, to come and watch — the parade, set by the hotel. */
+  pets: () => TvPets | null = () => null;
 
   private readonly screenMaterial: ShaderMaterial;
   private readonly setOn: (on: boolean) => void;
@@ -189,39 +282,62 @@ export class SuiteTv {
   /** Shows whose programs are compiled, and so may be drawn. */
   private readonly warmShows = new Set<TvShowId>();
   private readonly warming = new Set<TvShowId>();
-  private readonly posters = new Map<TvShowId, string>();
   private channel: TvShowId = 'axolotls';
   private target: WebGLRenderTarget | null = null;
-  private posterTarget: WebGLRenderTarget | null = null;
   /** Seconds since the picture was last drawn. */
   private sincePicture = Infinity;
   /** 0 off to 1 fully up: the picture fades up from the plum glass. */
   private glow = 0;
   /** The window, CSS pixels, from {@link resize}. */
   private size = { width: 16, height: 9 };
-  /** Where in the window the picture may go: what the remote leaves it ({@link frameIn}). */
+  /** Where in the window the telly, her pets and the remote may go ({@link frameIn}). */
   private clear: ScreenBox = WHOLE_WINDOW;
   /** Where in the window the glass is, in the settled view: for the subtitles. */
   private pictureBox: ScreenBox | null = null;
+  /** And all of it — the telly, her pets and the remote: the subtitles go under this where there is room. */
+  private contentBox: ScreenBox | null = null;
+
+  /** How many of her pets are in the row in front of the telly ({@link petRow}). */
+  private petCount = 0;
+  private readonly petRows = new Map<number, readonly PetTablePlace[]>();
+
+  /** The remote in her hand, made the first time she sits down. */
+  private remote: TvRemoteHandle | null = null;
+  /** Made with the remote: a canvas texture, which a check run in Node, building the suite, has no document for. */
+  private outlineMaterial: Material | null = null;
+  /** Each button's rainbow shell (the HIGHLIGHT RULE), a child of the button so it dips with it. */
+  private readonly outlines = new Map<TvRemoteButtonId, Mesh>();
+  /** Seconds since each button was pressed, while it is still coming back up and flashing. */
+  private readonly pressed = new Map<TvRemoteButtonId, number>();
+  /** The telly-off button was pressed: she gets up once it has gone down. */
+  private offIn = Number.NaN;
+  /** Where the mouse is, if it is over the window, and the button under it. */
+  private readonly pointer = new Vector2();
+  private hasPointer = false;
+  private hovered: TvRemoteButtonId | null = null;
+  private readonly raycaster = new Raycaster();
+  /** The remote's eight corners, in the world, where it was last put: framed with the telly. */
+  private readonly remoteCorners: Vector3[] = [];
+  /** Where the remote was when the view was last fitted: it is fitted again if the remote has moved. */
+  private readonly fittedRemoteAt = new Vector3(Number.NaN, 0, 0);
+  private readonly handAt = new Vector3();
+  private readonly remoteAt = new Vector3();
+  private readonly remoteWorld = new Matrix4();
+  private readonly remoteLocal = new Matrix4();
 
   private readonly holder: RideHolder = {
     holding: 'the telly sofa',
     letGo: () => this.standUp(),
-    // Her companion watches with her, on the sofa beside her; the rest hop
-    // into her backpack (the pets-on-rides rule, 19 Oct 2026). Left to potter,
-    // the first screenshot had one stood on the rug square in front of her
-    // eyes, between her and the telly.
-    companion: { beside: (seat) => this.companionSeat(seat) },
+    // Her pets walk over and sit in a row in front of the telly to watch it
+    // with her (Jim, 20 Dec 2026) — `petRow`, sent every frame she is sat,
+    // as the banquet sends them to their table. Nothing carries anyone.
+    companion: 'not a ride',
   };
 
-  private readonly remote: TvRemoteModel = {
-    channels: CHANNELS.map(({ id, name, colour }) => ({ id, name, colour })),
-    current: () => this.channel,
-    pick: (id) => this.pick(id as TvShowId),
-    poster: (id) => this.posters.get(id as TvShowId) ?? null,
-    getUp: () => this.standUp(),
+  private readonly subtitles: TvSubtitleModel = {
     subtitle: () => (this.seated && this.glow >= 1 ? this.show(this.channel).subtitle() : null),
     picture: () => this.pictureBox,
+    content: () => this.contentBox,
   };
 
   constructor(shell: Group, props: HotelProps) {
@@ -267,14 +383,12 @@ export class SuiteTv {
   }
 
   /**
-   * True while the telly wants the park in the scene: the park tour is on, or
-   * its button's picture is still to be drawn. `World` keeps the garden
-   * attached while this says so (`DrawnSpaces`) — at any other time she is in
-   * the hotel and the park is out of the graph.
+   * True while the telly wants the park in the scene: the park tour is on.
+   * `World` keeps the garden attached while this says so (`DrawnSpaces`) — at
+   * any other time she is in the hotel and the park is out of the graph.
    */
   get showsPark(): boolean {
-    if (!this.seated || !this.parkView) return false;
-    return this.channelOf(this.channel).park || CHANNELS.some((channel) => channel.park && !this.posters.has(channel.id));
+    return this.seated && this.parkView !== null && this.channelOf(this.channel).park;
   }
 
   /** The sofa's tap target, in the suite: "Watch TV". Nothing while she is already watching — the remote is the way. */
@@ -303,8 +417,9 @@ export class SuiteTv {
   }
 
   /**
-   * Onto the sofa, the telly on, the view to the screen. `instant` cuts to the
-   * view instead of sweeping — for the deep link, which arrives behind an iris.
+   * Onto the sofa, the remote in her hand, the telly on, the view to the
+   * screen. `instant` cuts to the view instead of sweeping — for the deep
+   * link, which arrives behind an iris.
    */
   sitDown(instant: boolean): void {
     const player = this.player;
@@ -317,16 +432,32 @@ export class SuiteTv {
       SEATED_FACING,
     );
     // After `beginRide`, which resets it to 'seated' (a fairground ride's).
-    player.ridePosture = 'listening';
+    player.ridePosture = 'watching';
     this.seated = true;
     this.glow = 0;
     this.sincePicture = Infinity;
+    this.offIn = Number.NaN;
+    this.pressed.clear();
     this.show(this.channel).rewind();
     this.setOn(true);
-    this.onWatch?.({ camera: this.camera, remote: this.remote, instant, frameIn: (clear) => this.frameIn(clear) });
+    player.model.leftArm.add(this.remoteHandle().root);
+    this.remoteCorners.length = 0;
+    this.fittedRemoteAt.set(Number.NaN, 0, 0);
+    this.onWatch?.({
+      camera: this.camera,
+      subtitles: this.subtitles,
+      instant,
+      frameIn: (clear) => this.frameIn(clear),
+      tap: (ndcX, ndcY) => this.tap(ndcX, ndcY),
+      hover: (point) => {
+        this.hasPointer = point !== null;
+        if (point) this.pointer.set(point.ndcX, point.ndcY);
+      },
+      pointing: () => this.seated && this.hovered !== null,
+    });
   }
 
-  /** The picture is fitted into `clear` of the window from now on — see {@link PICTURE_FILL}. */
+  /** The telly, her pets and the remote are fitted into `clear` of the window from now on — see {@link PICTURE_FILL}. */
   frameIn(clear: ScreenBox): void {
     this.clear = clear.right > clear.left && clear.bottom > clear.top ? clear : WHOLE_WINDOW;
     this.fit();
@@ -347,25 +478,12 @@ export class SuiteTv {
   /** Up off the sofa, in front of it, the telly off, the view back to her. A safe no-op when she is not sat. */
   standUp(): void {
     if (!this.seated) return;
-    this.seated = false;
-    this.setOn(false);
-    this.glow = 0;
-    this.screenMaterial.uniforms.glow!.value = 0;
     const player = this.player;
+    this.leave();
     if (player?.riding) {
       player.endRide({ x: SUITE.originX + SUITE_TV_SOFA_X, y: 0, z: SUITE.originZ + STAND_Z, facing: SEATED_FACING });
     }
     this.onWatch?.(null);
-  }
-
-  /** Her companion's place on the sofa: the next cushion along, facing the telly with her. */
-  private companionSeat(seat: CompanionSeat): boolean {
-    seat.x = SUITE.originX + SUITE_TV_SOFA_X - COMPANION_ALONG;
-    seat.y = SOFA_SEAT_TOP;
-    seat.z = SUITE.originZ + SUITE_TV_SOFA_Z - SEAT_FORWARD;
-    seat.facing = SEATED_FACING;
-    seat.turn.setFromAxisAngle(UP, SEATED_FACING);
-    return true;
   }
 
   /** Changes over to `id`, from the start of its loop. */
@@ -378,14 +496,28 @@ export class SuiteTv {
     this.sincePicture = Infinity;
   }
 
-  /** The frame's clock: a step or a hop gets her up; the show runs on. */
+  /**
+   * **A button on the remote, pressed** — by a tap on it, or by its key. It
+   * dips and flashes (the HIGHLIGHT RULE's flash on use); a channel's cuts
+   * the telly over at once, and the red one gets her up once it has gone down.
+   */
+  press(id: TvRemoteButtonId): void {
+    if (!this.seated) return;
+    this.pressed.set(id, 0);
+    if (id === 'off') {
+      if (Number.isNaN(this.offIn)) this.offIn = OFF_DELAY;
+      return;
+    }
+    this.pick(id);
+  }
+
+  /** The frame's clock: a step or a hop gets her up; the show runs on, her pets watch, the remote is held. */
   update(dt: number, input: InputSystem): void {
     if (!this.seated) return;
     const player = this.player;
     // Something else ended the sit (the "Next day" button, a change of space).
     if (!player?.riding) {
-      this.seated = false;
-      this.setOn(false);
+      this.leave();
       this.onWatch?.(null);
       return;
     }
@@ -393,10 +525,36 @@ export class SuiteTv {
       this.standUp();
       return;
     }
-    this.show(this.channel).advance(dt);
+    CHANNELS.forEach((channel, i) => {
+      if (CHANNEL_KEYS[i]?.some((code) => input.keyJustPressed(code))) this.press(channel.id);
+    });
+    if (!Number.isNaN(this.offIn)) {
+      this.offIn -= dt;
+      if (this.offIn <= 0) {
+        this.standUp();
+        return;
+      }
+    }
+    const show = this.show(this.channel);
+    show.advance(dt);
     this.sincePicture += dt;
     if (this.warmShows.has(this.channel)) this.glow = Math.min(1, this.glow + dt / WARM_UP_SECONDS);
     this.screenMaterial.uniforms.glow!.value = this.glow;
+
+    // Her pets, in their row, every frame (`petRow`), and cheering the show's big moments.
+    const cue = show.takeCue();
+    const pets = this.pets();
+    if (pets) {
+      const sent = pets.sendPetsToTable(this.petRow(this.petCount));
+      if (sent !== this.petCount) {
+        this.petCount = sent;
+        this.fit();
+      }
+      if (cue && this.glow >= 1) pets.cheerPetsAtPlaces(cue);
+    }
+
+    this.holdRemote(player);
+    this.animateButtons(dt);
   }
 
   /** Fits her comfy view to the window, either way up — see {@link fit}. */
@@ -405,12 +563,178 @@ export class SuiteTv {
     this.fit();
   }
 
+  /** Off the sofa's state: the telly off, the remote out of her hand, her pets back in her line. */
+  private leave(): void {
+    this.seated = false;
+    this.setOn(false);
+    this.glow = 0;
+    this.screenMaterial.uniforms.glow!.value = 0;
+    this.offIn = Number.NaN;
+    this.hovered = null;
+    this.remote?.root.removeFromParent();
+    this.pets()?.callPetsBackFromTable();
+    this.petCount = 0;
+  }
+
   /**
-   * **The glass fitted into the clear part of the window** ({@link PICTURE_FILL}):
-   * from her eyes, the lens widened or narrowed until the glass's corners
-   * span that much of the clear box, and turned until they sit in its middle.
-   * A few rounds of measure-and-correct on the real projection, rather than a
-   * formula, so the slight look down at the screen is in the answer too.
+   * **Her pets' row on the floor in front of the telly** — Jim, 20 Dec 2026:
+   * *"the pets should sit in front of the TV, in view below the screen"*.
+   * Out from the bench's front, sat facing the screen, spaced along the bench
+   * and closer together the more there are, so the row stays under the
+   * picture. Places for the parade's whole visible line: the ones past
+   * `count` carry on outward, so a pet more than last frame's count is sent
+   * somewhere — and the count is corrected from what was sent.
+   */
+  private petRow(count: number): readonly PetTablePlace[] {
+    let row = this.petRows.get(count);
+    if (!row) {
+      const spacing = Math.min(PET_SPACING, PET_ROW_WIDTH / Math.max(1, count));
+      row = Array.from({ length: PET_ROW_MAX }, (_, i) => {
+        const x = SUITE_TV_X + (i - (Math.max(1, count) - 1) / 2) * spacing;
+        return {
+          x: SUITE.originX + x,
+          y: 0,
+          z: SUITE.originZ + PET_ROW_Z,
+          facing: Math.atan2(SUITE_TV_X - x, SUITE_TV_Z + TV_SCREEN_Z - PET_ROW_Z),
+          bowl: false,
+        };
+      });
+      this.petRows.set(count, row);
+    }
+    return row;
+  }
+
+  /** The remote, made once: its buttons' rainbow shells with it. */
+  private remoteHandle(): TvRemoteHandle {
+    if (this.remote) return this.remote;
+    const remote = createTvRemote();
+    const rainbow = (this.outlineMaterial ??= createRainbowOutlineMaterial());
+    for (const button of remote.buttons) {
+      const shell = buildHighlightShell(button.mesh, OUTLINE_SCALE);
+      if (!shell) continue;
+      const outline = new Mesh(shell.geometry, rainbow);
+      outline.name = `tv-remote-rainbow-${button.id}`;
+      outline.visible = false;
+      button.mesh.add(outline);
+      this.outlines.set(button.id, outline);
+    }
+    this.remote = remote;
+    return remote;
+  }
+
+  /**
+   * **The remote in her hand** — on her fist, wherever the arm holding it has
+   * put it, turned to face her so its buttons are there to be read and
+   * pressed ({@link REMOTE_TILT}). A child of the arm, so it is hers; turned
+   * here each frame, against the arm's own turn, so it is always the right
+   * way up for her. If it has moved since the view was fitted, the view is
+   * fitted again, so it is always in the bottom of the frame.
+   */
+  private holdRemote(player: Player): void {
+    const remote = this.remoteHandle();
+    const arm = player.model.leftArm;
+    if (remote.root.parent !== arm) arm.add(remote.root);
+    arm.updateWorldMatrix(true, false);
+    arm.localToWorld(this.handAt.set(0, -KID_HAND_DROP, 0));
+    this.remoteAt.copy(this.handAt).add(REMOTE_ON_FIST);
+    this.remoteWorld.compose(this.remoteAt, REMOTE_TURN, ONE);
+    this.remoteLocal.copy(arm.matrixWorld).invert().multiply(this.remoteWorld);
+    this.remoteLocal.decompose(remote.root.position, remote.root.quaternion, remote.root.scale);
+    remote.root.updateMatrixWorld(true);
+    this.remoteCorners.length = 0;
+    for (const x of [-TV_REMOTE_LENGTH / 2, TV_REMOTE_LENGTH / 2]) {
+      for (const y of [-TV_REMOTE_THICK, TV_REMOTE_KEY_PROUD]) {
+        for (const z of [-TV_REMOTE_DEPTH / 2, TV_REMOTE_DEPTH / 2]) {
+          this.remoteCorners.push(new Vector3(x, y, z).applyMatrix4(this.remoteWorld));
+        }
+      }
+    }
+    if (!(this.fittedRemoteAt.distanceToSquared(this.remoteAt) < REFIT_MOVE * REFIT_MOVE)) {
+      this.fittedRemoteAt.copy(this.remoteAt);
+      this.fit();
+    }
+  }
+
+  /**
+   * The buttons: each pressed one dipping in and back, the one under the mouse
+   * found, and the rainbow on the channel that is on, the one under the mouse
+   * and any just pressed — swelling for a moment as it is (the HIGHLIGHT
+   * RULE's flash on use).
+   */
+  private animateButtons(dt: number): void {
+    const remote = this.remote;
+    if (!remote) return;
+    this.hovered = null;
+    if (this.hasPointer) {
+      this.raycaster.setFromCamera(this.pointer, this.camera);
+      this.hovered = this.buttonAt();
+    }
+    for (const button of remote.buttons) {
+      let since = this.pressed.get(button.id);
+      if (since !== undefined) {
+        since += dt;
+        if (since >= FLASH_SECONDS) this.pressed.delete(button.id);
+        else this.pressed.set(button.id, since);
+      }
+      const dip = since === undefined ? 0 : since < PRESS_DOWN ? since / PRESS_DOWN : Math.max(0, 1 - (since - PRESS_DOWN) / PRESS_UP);
+      button.mesh.position.y = button.restY - TV_REMOTE_PRESS_DEPTH * dip;
+      const outline = this.outlines.get(button.id);
+      if (!outline) continue;
+      const flashing = since !== undefined;
+      outline.visible = flashing || button.id === this.hovered || button.id === this.channel;
+      outline.scale.setScalar(flashing ? 1 + FLASH_SWELL * Math.sin((Math.PI * (since ?? 0)) / FLASH_SECONDS) : 1);
+    }
+  }
+
+  /** The tap, on the remote: true if it pressed a button. Anywhere else does nothing — the red button, a step or a hop gets her up. */
+  private tap(ndcX: number, ndcY: number): boolean {
+    if (!this.seated || !this.remote) return false;
+    this.raycaster.setFromCamera(this.pointer.set(ndcX, ndcY), this.camera);
+    const id = this.buttonAt();
+    if (id) this.press(id);
+    return id !== null;
+  }
+
+  /** The button whose (generous) tap target the raycaster's ray meets first, or null. */
+  private buttonAt(): TvRemoteButtonId | null {
+    const remote = this.remote;
+    if (!remote || !remote.root.parent) return null;
+    let best: TvRemoteButtonId | null = null;
+    let nearest = Infinity;
+    for (const button of remote.buttons) {
+      const hit = this.raycaster.intersectObject(button.hit, false)[0];
+      if (hit && hit.distance < nearest) {
+        nearest = hit.distance;
+        best = button.id;
+      }
+    }
+    return best;
+  }
+
+  /** Where her pets' row is to be framed: its two ends, the floor in front of them and the tops of their heads. */
+  private petCorners(): Vector3[] {
+    if (this.petCount <= 0) return [];
+    const row = this.petRow(this.petCount);
+    const first = row[0];
+    const last = row[this.petCount - 1];
+    if (!first || !last) return [];
+    const corners: Vector3[] = [];
+    for (const place of [first, last]) {
+      for (const side of [-1, 1]) {
+        corners.push(new Vector3(place.x + side * PET_RADIUS, 0, place.z + PET_RADIUS));
+        corners.push(new Vector3(place.x + side * PET_RADIUS, PET_HEIGHT, place.z));
+      }
+    }
+    return corners;
+  }
+
+  /**
+   * **The telly, her pets and the remote fitted into the clear part of the
+   * window** ({@link PICTURE_FILL}): from behind her eyes, the lens widened
+   * or narrowed until all of it spans that much of the clear box, and turned
+   * until it sits in its middle. A few rounds of measure-and-correct on the
+   * real projection, rather than a formula, so the slight look down is in the
+   * answer too. The picture's own box comes out of it, for the subtitles.
    */
   private fit(): void {
     const camera = this.camera;
@@ -419,7 +743,8 @@ export class SuiteTv {
     camera.aspect = aspect;
     camera.position.copy(VIEW_FROM).add(origin);
     const centre = SCREEN_CENTRE.clone().add(origin);
-    const corners = SCREEN_CORNERS.map((corner) => corner.clone().add(origin));
+    const glass = SCREEN_CORNERS.map((corner) => corner.clone().add(origin));
+    const framed = [...glass, ...this.petCorners(), ...this.remoteCorners];
     const distance = camera.position.distanceTo(centre);
     // The clear box in the lens's own terms, −1..1 across and up.
     const want = {
@@ -433,19 +758,26 @@ export class SuiteTv {
     const up = new Vector3();
     const at = new Vector3();
     let tanHalf = Math.tan(((camera.fov || 30) * Math.PI) / 360);
+    const span = (points: readonly Vector3[]): { x0: number; x1: number; y0: number; y1: number } => {
+      const box = { x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity };
+      for (const point of points) {
+        at.copy(point).project(camera);
+        box.x0 = Math.min(box.x0, at.x);
+        box.x1 = Math.max(box.x1, at.x);
+        box.y0 = Math.min(box.y0, at.y);
+        box.y1 = Math.max(box.y1, at.y);
+      }
+      return box;
+    };
     let got = { x0: 0, x1: 0, y0: 0, y1: 0 };
     const look = (): void => {
       camera.fov = (Math.atan(tanHalf) * 360) / Math.PI;
       camera.lookAt(aim);
       camera.updateProjectionMatrix();
       camera.updateMatrixWorld(true);
-      got = { x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity };
-      for (const corner of corners) {
-        at.copy(corner).project(camera);
-        got = { x0: Math.min(got.x0, at.x), x1: Math.max(got.x1, at.x), y0: Math.min(got.y0, at.y), y1: Math.max(got.y1, at.y) };
-      }
+      got = span(framed);
     };
-    for (let round = 0; round < 8; round += 1) {
+    for (let round = 0; round < FIT_ROUNDS; round += 1) {
       look();
       // Off-centre by this much: turn towards it, in metres at the glass.
       right.setFromMatrixColumn(camera.matrixWorld, 0);
@@ -453,7 +785,7 @@ export class SuiteTv {
       const offX = (got.x0 + got.x1) / 2 - (want.x0 + want.x1) / 2;
       const offY = (got.y0 + got.y1) / 2 - (want.y0 + want.y1) / 2;
       aim.addScaledVector(right, offX * tanHalf * aspect * distance).addScaledVector(up, offY * tanHalf * distance);
-      // And the lens: the glass to fill its share of the box, whichever way runs out first.
+      // And the lens: all of it to fill its share of the box, whichever way runs out first.
       const grow = Math.min(
         ((want.x1 - want.x0) * PICTURE_FILL) / Math.max(1e-6, got.x1 - got.x0),
         ((want.y1 - want.y0) * PICTURE_FILL) / Math.max(1e-6, got.y1 - got.y0),
@@ -461,7 +793,14 @@ export class SuiteTv {
       tanHalf /= grow;
     }
     look();
-    this.pictureBox = { left: (got.x0 + 1) / 2, right: (got.x1 + 1) / 2, top: (1 - got.y1) / 2, bottom: (1 - got.y0) / 2 };
+    const toBox = (box: { x0: number; x1: number; y0: number; y1: number }): ScreenBox => ({
+      left: (box.x0 + 1) / 2,
+      right: (box.x1 + 1) / 2,
+      top: (1 - box.y1) / 2,
+      bottom: (1 - box.y0) / 2,
+    });
+    this.contentBox = toBox(got);
+    this.pictureBox = toBox(span(glass));
   }
 
   /**
@@ -471,21 +810,15 @@ export class SuiteTv {
    */
   render(renderer: WebGLRenderer): void {
     if (!this.seated) return;
-    this.target ??= screenTarget(PICTURE_WIDTH, PICTURE_HEIGHT, true);
+    this.target ??= screenTarget(PICTURE_WIDTH, PICTURE_HEIGHT);
     const parkHere = this.parkView?.available() ?? false;
     for (const channel of CHANNELS) if (parkHere || !channel.park) this.warmUp(renderer, channel.id);
+    if (!this.warmShows.has(this.channel) || this.sincePicture < 1 / PICTURE_FPS) return;
+    if (this.channelOf(this.channel).park && !parkHere) return;
     const previous = renderer.getRenderTarget();
     const clear = renderer.getClearColor(new Color());
     const clearAlpha = renderer.getClearAlpha();
     try {
-      // One remote picture a frame until they are all made, each from its
-      // show's own opening moment.
-      const missing = CHANNELS.find(
-        (channel) => !this.posters.has(channel.id) && this.warmShows.has(channel.id) && (parkHere || !channel.park),
-      );
-      if (missing) this.posters.set(missing.id, this.poster(renderer, missing.id));
-      if (!this.warmShows.has(this.channel) || this.sincePicture < 1 / PICTURE_FPS) return;
-      if (this.channelOf(this.channel).park && !parkHere) return;
       this.sincePicture = 0;
       this.show(this.channel).draw(renderer, this.target);
       this.screenMaterial.uniforms.picture!.value = this.target.texture;
@@ -498,8 +831,10 @@ export class SuiteTv {
   dispose(): void {
     for (const show of this.shows.values()) show.dispose();
     this.target?.dispose();
-    this.posterTarget?.dispose();
     this.screenMaterial.dispose();
+    for (const outline of this.outlines.values()) outline.geometry.dispose();
+    this.outlineMaterial?.dispose();
+    this.remote?.dispose();
   }
 
   private channelOf(id: TvShowId): Channel {
@@ -532,35 +867,6 @@ export class SuiteTv {
       )
       .finally(() => this.warming.delete(id));
   }
-
-  /** A still of a show's opening moment, for its button on the remote, as a `data:` URL. */
-  private poster(renderer: WebGLRenderer, id: TvShowId): string {
-    const target = (this.posterTarget ??= screenTarget(POSTER_WIDTH, POSTER_HEIGHT, false));
-    const show = this.show(id);
-    if (show.posterAt !== undefined) {
-      show.rewind();
-      show.advance(show.posterAt);
-    }
-    show.draw(renderer, target);
-    if (show.posterAt !== undefined) show.rewind();
-    const pixels = new Uint8Array(POSTER_WIDTH * POSTER_HEIGHT * 4);
-    renderer.readRenderTargetPixels(target, 0, 0, POSTER_WIDTH, POSTER_HEIGHT, pixels);
-    const canvas = document.createElement('canvas');
-    canvas.width = POSTER_WIDTH;
-    canvas.height = POSTER_HEIGHT;
-    const context = canvas.getContext('2d');
-    if (!context) return '';
-    const image = context.createImageData(POSTER_WIDTH, POSTER_HEIGHT);
-    const row = POSTER_WIDTH * 4;
-    // GL's rows run bottom-up, a canvas's top-down. The bytes are the screen's
-    // already (see the class header), so they go in as they are.
-    for (let y = 0; y < POSTER_HEIGHT; y += 1) {
-      image.data.set(pixels.subarray((POSTER_HEIGHT - 1 - y) * row, (POSTER_HEIGHT - y) * row), y * row);
-    }
-    for (let i = 3; i < image.data.length; i += 4) image.data[i] = 255;
-    context.putImageData(image, 0, 0);
-    return canvas.toDataURL('image/png');
-  }
 }
 
 /**
@@ -569,12 +875,13 @@ export class SuiteTv {
  * encode as for the screen"; RGBA8 storage keeps the GPU from encoding a
  * second time on the way in.
  */
-function screenTarget(width: number, height: number, mipmaps: boolean): WebGLRenderTarget {
+function screenTarget(width: number, height: number): WebGLRenderTarget {
   const target = new WebGLRenderTarget(width, height, {
-    samples: mipmaps ? 4 : 0,
+    samples: 4,
     colorSpace: SRGBColorSpace,
     internalFormat: 'RGBA8',
-    ...(mipmaps ? { generateMipmaps: true, minFilter: LinearMipmapLinearFilter } : {}),
+    generateMipmaps: true,
+    minFilter: LinearMipmapLinearFilter,
   });
   (target as unknown as { isXRRenderTarget: boolean }).isXRRenderTarget = true;
   return target;
