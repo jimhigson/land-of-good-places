@@ -195,6 +195,8 @@ interface View {
   readonly shadows: Planes[] | null;
   readonly shadowsOn: boolean;
   readonly vsm: boolean;
+  /** Items in the frustum that the horizon hid, this frame. */
+  readonly counts: { horizon: number };
 }
 
 /** Instanced: its items are its instances. */
@@ -223,6 +225,8 @@ class InstancedItems {
   private geometrySphere = { x: 0, y: 0, z: 0, r: 0 };
   mainCount = 0;
   shadowCount = 0;
+  /** Items this frame (live or not), for {@link ItemCull.last}. */
+  items = 0;
   // What restore puts back.
   private savedCount = 0;
   private savedCulled = true;
@@ -310,7 +314,10 @@ class InstancedItems {
       this.seen[i] = 0;
       if (!this.live[i]) continue;
       if (!sphereIn(view.planes, w[i * 4]!, w[i * 4 + 1]!, w[i * 4 + 2]!, w[i * 4 + 3]!)) continue;
-      if (view.eye.hides(this.horizon, i * HORIZON_ITEM_STRIDE)) continue;
+      if (view.eye.hides(this.horizon, i * HORIZON_ITEM_STRIDE)) {
+        view.counts.horizon += 1;
+        continue;
+      }
       this.order[main++] = i;
       this.seen[i] = 1;
     }
@@ -333,6 +340,7 @@ class InstancedItems {
     }
     this.mainCount = main;
     this.shadowCount = shadow;
+    this.items = n;
     this.write(shadow, main);
 
     this.savedCount = mesh.count;
@@ -372,8 +380,9 @@ class InstancedItems {
     const from = this.master.array;
     const to = this.compact.array;
     for (let k = 0; k < length; k += 1) {
-      const i = this.order[k]!;
-      to.set(from.subarray(i * 16, i * 16 + 16), k * 16);
+      const i = this.order[k]! * 16;
+      const o = k * 16;
+      for (let j = 0; j < 16; j += 1) to[o + j] = from[i + j]!;
     }
     this.compact.clearUpdateRanges();
     this.compact.addUpdateRange(0, Math.max(1, length) * 16);
@@ -449,6 +458,9 @@ class PieceItems {
   private previousMain = -1;
   mainEntries = 0;
   shadowEntries = 0;
+  /** Items this frame, and how many she sees, for {@link ItemCull.last}. */
+  readonly items: number;
+  mainItems = 0;
   private savedCount = Infinity;
   private savedMask = 1;
   private readonly widen: () => void;
@@ -501,6 +513,7 @@ class PieceItems {
       }
     }
     this.pieces = pieces;
+    this.items = pieces;
     this.pieceCount = new Uint32Array(pieces);
     for (let t = 0; t < triangles; t += 1) this.pieceCount[pieceOf[t]!]! += 3;
     this.pieceStart = new Uint32Array(pieces);
@@ -581,7 +594,10 @@ class PieceItems {
     for (let p = 0; p < this.pieces; p += 1) {
       this.seen[p] = 0;
       if (!sphereIn(view.planes, w[p * 4]!, w[p * 4 + 1]!, w[p * 4 + 2]!, w[p * 4 + 3]!)) continue;
-      if (view.eye.hides(this.horizon, p * HORIZON_ITEM_STRIDE)) continue;
+      if (view.eye.hides(this.horizon, p * HORIZON_ITEM_STRIDE)) {
+        view.counts.horizon += 1;
+        continue;
+      }
       this.order[main++] = p;
       mainEntries += this.pieceCount[p]!;
       this.seen[p] = 1;
@@ -608,11 +624,12 @@ class PieceItems {
     if (length !== this.previousLength || main !== this.previousMain || !sameOrder(this.order, this.previous, length)) {
       const to = this.compact.array;
       let at = 0;
+      const sorted = this.sorted;
       for (let k = 0; k < length; k += 1) {
         const p = this.order[k]!;
         const s = this.pieceStart[p]!;
-        to.set(this.sorted.subarray(s, s + this.pieceCount[p]!), at);
-        at += this.pieceCount[p]!;
+        const end = s + this.pieceCount[p]!;
+        for (let j = s; j < end; j += 1) to[at++] = sorted[j]!;
       }
       this.compact.clearUpdateRanges();
       this.compact.addUpdateRange(0, Math.max(1, at));
@@ -623,6 +640,7 @@ class PieceItems {
     }
     this.mainEntries = mainEntries;
     this.shadowEntries = shadowEntries;
+    this.mainItems = main;
 
     const geometry = this.geometry;
     this.savedCount = geometry.drawRange.count;
@@ -690,7 +708,18 @@ export class ItemCull {
   private sceneAutoUpdate = true;
   readonly enabled: boolean;
   /** What the last {@link apply} did, for a probe or a check. */
-  readonly last = { items: 0, drawn: 0, horizon: 0, meshes: 0, pieced: 0, instanced: 0, ms: 0 };
+  readonly last = {
+    /** Instances, pieces and declared props tested, plus plain meshes (one item each). */
+    items: 0,
+    /** Instances and pieces that survived for the main pass (plain meshes are left to three's frustum test). */
+    drawn: 0,
+    /** Items in the view that the horizon hid (instances, pieces, props and plain meshes). */
+    horizon: 0,
+    meshes: 0,
+    pieced: 0,
+    instanced: 0,
+    ms: 0,
+  };
 
   constructor(enabled = itemCullRequested()) {
     this.enabled = enabled;
@@ -751,9 +780,10 @@ export class ItemCull {
         shadows.push(planes);
       }
     }
-    const view: View = { planes: this.planes, eye: this.eye, shadows, shadowsOn, vsm: renderer.shadowMap.type === VSMShadowMap };
+    const counts = { horizon: 0 };
+    const view: View = { planes: this.planes, eye: this.eye, shadows, shadowsOn, vsm: renderer.shadowMap.type === VSMShadowMap, counts };
 
-    let instanced = 0, pieced = 0, horizonHidden = 0;
+    let instanced = 0, pieced = 0, horizonHidden = 0, itemCount = 0, drawn = 0;
     for (const mesh of meshes) {
       if (!hookFree(mesh) || (mesh as Mesh & { isSkinnedMesh?: boolean }).isSkinnedMesh) continue;
       const asInstanced = mesh as InstancedMesh;
@@ -770,6 +800,8 @@ export class ItemCull {
         items.apply(view);
         this.applied.push(items);
         instanced += 1;
+        itemCount += items.items;
+        drawn += items.mainCount;
         continue;
       }
       let pieces = this.pieced.get(mesh);
@@ -782,9 +814,12 @@ export class ItemCull {
         pieces.apply(view);
         this.applied.push(pieces);
         pieced += 1;
+        itemCount += pieces.items;
+        drawn += pieces.mainItems;
         continue;
       }
       // A mesh on its own: three asks the frustum; the horizon is asked here.
+      itemCount += 1;
       if (!this.eye.active) continue;
       const geometry = mesh.geometry;
       if (geometry.boundingSphere === null) geometry.computeBoundingSphere();
@@ -803,7 +838,9 @@ export class ItemCull {
     this.last.meshes = meshes.length;
     this.last.instanced = instanced;
     this.last.pieced = pieced;
-    this.last.horizon = horizonHidden;
+    this.last.horizon = horizonHidden + counts.horizon;
+    this.last.items = itemCount;
+    this.last.drawn = drawn;
     this.last.ms = performance.now() - t0;
   }
 
