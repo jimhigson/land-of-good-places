@@ -674,7 +674,7 @@ function noteRouteEnd(): void {
  * down by x and z alone (`Player.teleport`, the floor of the space) she stood
  * on the courtyard floor under it, where no tap can walk her in at the door.
  */
-function standAtLastRouteEnd(): { x: number; z: number } {
+function standAtLastRouteEnd(): { x: number; y: number; z: number } {
   const end = lastRoute.end ?? { x: player.position.x, y: player.position.y, z: player.position.z };
   if (Math.hypot(end.x - player.position.x, end.z - player.position.z) > 1e-3 || Math.abs(end.y - player.position.y) > 0.5) player.teleportTo(end.x, end.y, end.z);
   return end;
@@ -719,7 +719,7 @@ const gardenDoorBands: readonly PortalBand[] = [
   ...world.arcade.doorBands(),
 ].filter((band) => spaceAt(band.centreX, band.centreZ) === SPACE_GARDEN);
 const reaimed: string[] = [];
-const parkTapAt = (what: string, aim: (from: { x: number; z: number }) => { x: number; z: number }): TapTrace => {
+const parkTapAt = (what: string, aim: (from: { x: number; z: number }) => { x: number; z: number }, chained = true): TapTrace => {
   const from = standAtLastRouteEnd();
   const aimed = aim(from);
   let trace: TapTrace;
@@ -733,8 +733,11 @@ const parkTapAt = (what: string, aim: (from: { x: number; z: number }) => { x: n
     const door = end ? gardenDoorBands.find((band) => bandContains(band, end.x, end.z)) : undefined;
     if (!door || turn >= 7 || spaceAt(player.position.x, player.position.z) !== SPACE_GARDEN) break;
     reaimed.push(`${what} (aimed at ${door.what}, turned ${(((turn + 1) * 180) / 4).toFixed(0)}°)`);
-    player.teleport(from.x, from.z);
+    player.teleportTo(from.x, from.y, from.z);
   }
+  // A tap whose route end is no place to start the next from (`chained`
+  // false): the next is aimed from where this one began.
+  if (!chained) lastRoute.end = { ...from };
   const p = player.position;
   parkTapEnds.push(`${what} → (${p.x.toFixed(1)}, ${p.z.toFixed(1)}) ${spaceAt(p.x, p.z)}`);
   return trace;
@@ -765,10 +768,20 @@ parkTap('far, 80 m', -70, 40);
 // stand on, so the search floods everything it can reach, the most expensive
 // question there is. The back wall, not the front: the closest she can get to
 // a point by the front door is the door, and that walks her in.
+//
+// **Not chained from.** Its route ends wherever the flood came closest, and
+// that is no place in the park to start a tap from: up the slide on the
+// castle's roof deck (#998, 20 Dec 2026), which in the game is the castle
+// roof's own space (the slide's top band takes her in), or, before the pit
+// rule, the walled courtyard, which has no way out. Stood there, the next
+// tap's route dropped off the front of the castle into its door band, and
+// before that one stood in the courtyard: the castle taps after both were
+// made from places a child cannot be. The next tap is aimed from where this
+// one began.
 const door = castleEntranceBand();
 const wallX = BUILDING_CENTRE_X;
 const wallZ = BUILDING_CENTRE_Z - BUILDING_HALF_Z + 1.5;
-parkTapAt('onto the castle wall', () => ({ x: wallX, z: wallZ }));
+parkTapAt('onto the castle wall', () => ({ x: wallX, z: wallZ }), false);
 parkTap('far, 82 m', 50, 65);
 note(`park taps, each aimed from the last one's route end: ${parkTapEnds.join('; ')}`);
 process.stderr.write(
