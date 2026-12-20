@@ -6,6 +6,7 @@
  * park file names. Build-time only (`docs/design/PREBUILT-PARKS.md`).
  */
 import { Vector3 } from 'three';
+import { groundArc } from '../../../src/world/terrain';
 import { placedEntry, PARK_LAYOUT } from '../../../src/world/parkLayout';
 import { EXIT_INSIDE_EDGE, PARK_BOUNDARY } from '../../../src/world/boundary';
 import { RAIL_CORRIDOR_CLEARANCE, distanceToRailCorridor } from '../../../src/world/train/plan';
@@ -147,13 +148,14 @@ function archFeetRefusedBy(
   // that have to miss.
   for (let radius = -ARCH_FOOT_REACH; radius <= ARCH_FOOT_REACH; radius += 0.5) {
     _probe.set(sample.x + _outward.x * radius, 0, sample.z + _outward.z * radius);
-    const toDoor = Math.hypot(_probe.x - door.x, _probe.z - door.z);
+    // Along the ground (`groundArc`): the plan offset reads short.
+    const toDoor = groundArc(_probe.x, _probe.z, door.x, door.z);
     if (toDoor < ARCH_DOORMAT_CLEARANCE) return 'layout';
     for (const plot of plots) {
-      if (Math.hypot(_probe.x - plot.x, _probe.z - plot.z) < plot.boundingRadius + 1) return 'layout';
+      if (groundArc(_probe.x, _probe.z, plot.x, plot.z) < plot.boundingRadius + 1) return 'layout';
     }
     for (const item of keepOff) {
-      if (Math.hypot(_probe.x - item.x, _probe.z - item.z) < item.radius) return item.owner ?? 'layout';
+      if (groundArc(_probe.x, _probe.z, item.x, item.z) < item.radius) return item.owner ?? 'layout';
     }
   }
   return null;
@@ -383,7 +385,7 @@ export function planExit(
   // circle is one `routeAround` cannot dodge on the way in (issue #241).
   for (const plot of PARK_LAYOUT.entries.values()) {
     if (plot.id === RAIL_RACE_STATION_PLOT_ID) continue;
-    if (Math.hypot(x - plot.x, z - plot.z) < plot.boundingRadius + EXIT_PLOT_CLEARANCE) {
+    if (groundArc(x, z, plot.x, plot.z) < plot.boundingRadius + EXIT_PLOT_CLEARANCE) {
       return { refused: `rail race: the foot of the station's stairs at ${at} is inside '${plot.id}'`, railwayTookPart: false };
     }
   }

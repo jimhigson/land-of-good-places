@@ -15,6 +15,7 @@ import { CROSSING_SITES, type CrossingSite } from '../../src/world/train/crossin
 import { BRIDGE_WALL_THICKNESS, DECK_HALF_LENGTH } from '../../src/world/train/bridgeFootprint';
 import { RAIL_CORRIDOR_CLEARANCE as RAIL_CORRIDOR_CLEARANCE_PLAN, TRAIN_PLAN } from '../../src/world/train/plan';
 import { Vector3 } from 'three';
+import { SphereFrame } from '../../src/world/terrain';
 import { PARK_BOUNDARY } from '../../src/world/boundary';
 import { SLIDE_PLAN } from '../../src/world/slide/plan';
 import { distanceToLowChute, lowChuteSegments } from './slide/lowChute';
@@ -467,14 +468,18 @@ function solveRing(): (readonly [number, number])[] {
   // own annulus (`parkLayout.ts`'s ring rule): the street constrains the
   // buildings, not the other way round. 32 bearings is plenty for the
   // Catmull-Rom ribbon to read as a smooth circle.
+  //
+  // `RING_RADIUS` metres along the ground from the plaza's centre, on every
+  // bearing (the plaza's own frame, `SphereFrame.groundAt`) — what the
+  // layout's ring rule keeps plots off (`groundArc`), not a plan circle.
   const bearings = 32;
   const points: (readonly [number, number])[] = [];
+  const plaza = SphereFrame.onGround(PLAZA.x, PLAZA.z);
+  const at = new Vector3();
   for (let i = 0; i < bearings; i += 1) {
     const angle = (i / bearings) * TAU_PATH;
-    points.push([
-      PLAZA.x + Math.cos(angle) * RING_RADIUS,
-      PLAZA.z + Math.sin(angle) * RING_RADIUS,
-    ]);
+    plaza.groundAt(Math.cos(angle) * RING_RADIUS, Math.sin(angle) * RING_RADIUS, at);
+    points.push([at.x, at.z]);
   }
   return points;
 }

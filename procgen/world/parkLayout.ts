@@ -962,9 +962,12 @@ function drawCandidate(
   if (entry.pin) return { x: entry.pin[0], z: entry.pin[1] };
   if (near && entry.near) {
     // Draw around the relation target; the band still applies afterwards.
+    // The distance is metres along the ground from the target (its own
+    // frame's `groundAt`), not a plan offset, which ran 6-15 % further.
     const angle = rng.range(0, TAU);
     const distance = rng.range(entry.near.min, entry.near.max);
-    return { x: near.x + Math.cos(angle) * distance, z: near.z + Math.sin(angle) * distance };
+    const at = SphereFrame.onGround(near.x, near.z).groundAt(Math.cos(angle) * distance, Math.sin(angle) * distance, _nearDraw);
+    return { x: at.x, z: at.z };
   }
   // **A plot held to the edge is drawn in its edge band**: a bearing, then
   // the gap to the edge within `nearEdge`, and the point on that bearing at
@@ -1067,9 +1070,7 @@ function validate(
   if (entry.id !== 'fountain') {
     const fountainEntry = placed.find((other) => other.id === 'fountain');
     if (fountainEntry) {
-      const ringGap = Math.abs(
-        Math.hypot(x - fountainEntry.x, z - fountainEntry.z) - RING_RADIUS,
-      );
+      const ringGap = Math.abs(groundArc(x, z, fountainEntry.x, fountainEntry.z) - RING_RADIUS);
       if (ringGap < entry.boundingRadius + RING_PLOT_CLEARANCE) {
         return fail('stands in the statue ring');
       }
@@ -1112,7 +1113,8 @@ function validate(
 
   let spread = Infinity;
   for (const other of placed) {
-    const gap = Math.hypot(x - other.x, z - other.z) - entry.boundingRadius - other.boundingRadius;
+    // Along the ground: bounding radii are each plot's own metres.
+    const gap = groundArc(x, z, other.x, other.z) - entry.boundingRadius - other.boundingRadius;
     // The near-target pair is deliberately close; its manifest min is the
     // rule. Everyone else keeps a walkable corridor.
     const isNearTarget = near !== undefined && other.id === near.id;
@@ -1205,3 +1207,4 @@ function footprintWithin(plot: PlotColumns, i: number, x: number, z: number, mar
 }
 
 const _ownOffset = new Vector3();
+const _nearDraw = new Vector3();

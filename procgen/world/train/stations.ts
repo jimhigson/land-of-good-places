@@ -4,7 +4,7 @@ import { Vector3 } from 'three';
 import { STATION_SEARCH_STEP, STATION_SEARCH_WINDOW, chosenCrossingCorridor, stationCrossingConflict } from '../../../src/world/train/crossingKeepOut';
 import { clearOfPlots } from '../../../src/world/parkLayout';
 import { COASTER_PLANS } from '../../../src/world/coaster/plan';
-import { terrainHeight } from '../../../src/world/terrain';
+import { groundArc, terrainHeight } from '../../../src/world/terrain';
 import { PLATFORM_LENGTH, STATION_GAP } from '../../../src/world/train/clearance';
 import { STATION_SEEDS, STATION_SEED_RADIUS } from '../../../src/world/train/stationSeeds';
 import { stationStand, type PlannedStation } from '../../../src/world/train/plan';
@@ -145,7 +145,7 @@ function rankedStationDistances(
     // crowded stand simply won. A stand inside another station's fence window
     // is not a worse station, it is half of one — so it is not a candidate,
     // and when a station has none left `planStations` backtracks.
-    if (placed.some((other) => Math.hypot(standX - other.x, standZ - other.z) < STATION_SEPARATION)) {
+    if (placed.some((other) => groundArc(standX, standZ, other.x, other.z) < STATION_SEPARATION)) {
       continue;
     }
 
@@ -206,7 +206,7 @@ function cruiserLowPoints(): { readonly xs: Float64Array; readonly zs: Float64Ar
 function nearCruiserLowCorridor(x: number, z: number, reach: number): boolean {
   const { xs, zs } = cruiserLowPoints();
   for (let i = 0; i < xs.length; i += 1) {
-    if (Math.hypot((xs[i] ?? 0) - x, (zs[i] ?? 0) - z) < reach) return true;
+    if (groundArc(xs[i] ?? 0, zs[i] ?? 0, x, z) < reach) return true;
   }
   return false;
 }

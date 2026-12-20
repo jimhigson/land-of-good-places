@@ -10,6 +10,7 @@ import { PARK_LAYOUT } from '../../../src/world/parkLayout';
 import { TRESTLE_SPACING } from '../../../src/world/railRace/hazards';
 import { POST_FOOT_RADIUS, maxTrunkLean } from '../../../src/world/railRace/trestleGeometry';
 import { ROAD_FEATURE } from '../../../src/world/entrance/roadCorridor';
+import { groundArc } from '../../../src/world/terrain';
 import { cloneTrestleTree, newTrestleTree, trestleClaims, trestleStruts, trestleTreeAt, type TrestleSpot, type TrestleSpotAnswer, type TrestleSpotQuery, type TrestleTree } from '../../../src/world/railRace/track';
 /**
  * **The rail race's trestle slot search.** Moved verbatim from
@@ -92,7 +93,7 @@ function legacyRefuser(x: number, z: number, physics: Physics): LegacyPredicate 
   if (distanceToPath(x, z) < 2.8) return 'legacy:distanceToPath';
   if (distanceToRailCorridor(x, z) < 2.4) return 'legacy:distanceToRailCorridor';
   const pinchesCorridor = [...PARK_LAYOUT.entries.values()].some(
-    (entry) => Math.hypot(x - entry.x, z - entry.z) < entry.boundingRadius + 2.4,
+    (entry) => groundArc(x, z, entry.x, entry.z) < entry.boundingRadius + 2.4,
   );
   return pinchesCorridor ? 'legacy:parkLayoutEntries' : null;
 }

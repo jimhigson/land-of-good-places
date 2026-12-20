@@ -8,7 +8,7 @@ import { PARK_LAYOUT } from '../../../src/world/parkLayout';
 import { COASTER_PLANS } from '../../../src/world/coaster/plan';
 import { Vector3 } from 'three';
 import { RAIL_OVER_RAIL_AIR } from '../../../src/world/coaster/route';
-import { terrainHeight } from '../../../src/world/terrain';
+import { groundArc, terrainHeight } from '../../../src/world/terrain';
 import { TAU } from '../../../src/core/mathUtils';
 import { PARK_BOUNDARY, edgeRadiusAt } from '../../../src/world/boundary';
 import { bridgeableCrossingPosesSearch } from './crossingPoses';
@@ -347,7 +347,9 @@ function* buildTrainContext(): Generator<number, TrainContext, void> {
       if (dx >= reach || -dx >= reach) continue;
       const dz = z - (oz[i] as number);
       if (dz >= reach || -dz >= reach) continue;
-      if (Math.hypot(dx, dz) < reach) {
+      // Along the ground: the plan offset reads short (`groundArc`), so the
+      // axis prefilters above stay exact.
+      if (groundArc(x, z, ox[i] as number, oz[i] as number) < reach) {
         if (i >= fromLayout) cruiserRejections += 1;
         return false;
       }
