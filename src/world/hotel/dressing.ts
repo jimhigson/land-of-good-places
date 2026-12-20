@@ -335,9 +335,18 @@ export function sofa(width: number, colour: number, cushion: number): Group {
   addOutline(back, 0.018);
   group.add(back);
 
+  // The arms run from the front back to the backrest's face and stop there.
+  // Run on through it, as they once did, and each arm's outer side lay in the
+  // same plane as the back's own end — two faces of one colour fighting over
+  // the same square, ink hull and all (`check:coplanar`, ART_DIRECTION "two
+  // surfaces in the same plane"). Stopped at the face, the arm's end and the
+  // back's front are back to back, and the arm's side meets the back's at an
+  // edge rather than overlapping it.
+  const armBack = SOFA_BACK_Z + SOFA_BACK_DEPTH / 2;
+  const armFront = SOFA_DEPTH / 2;
   for (const side of [-1, 1]) {
-    const arm = solid(new Mesh(new BoxGeometry(SOFA_ARM_WIDTH, SOFA_ARM_HEIGHT, SOFA_DEPTH), body));
-    arm.position.set(side * (width / 2 - SOFA_ARM_WIDTH / 2), SOFA_ARM_Y, 0);
+    const arm = solid(new Mesh(new BoxGeometry(SOFA_ARM_WIDTH, SOFA_ARM_HEIGHT, armFront - armBack), body));
+    arm.position.set(side * (width / 2 - SOFA_ARM_WIDTH / 2), SOFA_ARM_Y, (armFront + armBack) / 2);
     addOutline(arm, 0.018);
     group.add(arm);
   }

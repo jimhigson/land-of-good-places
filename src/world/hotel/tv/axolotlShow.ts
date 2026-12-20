@@ -1,0 +1,344 @@
+import {
+  AdditiveBlending,
+  CircleGeometry,
+  Color,
+  ConeGeometry,
+  DirectionalLight,
+  Fog,
+  Group,
+  HemisphereLight,
+  InstancedMesh,
+  Matrix4,
+  Mesh,
+  MeshBasicMaterial,
+  PerspectiveCamera,
+  Quaternion,
+  Scene,
+  SphereGeometry,
+  Vector3,
+  type WebGLRenderer,
+  type WebGLRenderTarget,
+} from 'three';
+import { PALETTE } from '../../../core/palette';
+import { ART } from '../../../art/style/artPalette';
+import { Rng } from '../../../core/mathUtils';
+import { blob } from '../../../art/style/asset';
+import { addOutline, decal, disposeTree, softMaterial, toonMaterial } from '../../../art/style/materials';
+import { AXOLOTL_GOLD, AXOLOTL_LILAC, AXOLOTL_PINK, createAxolotl, type AxolotlHandle } from '../../../art/models/axolotl';
+import { seaweed } from '../dressing';
+import type { TvShow } from './shows';
+
+/**
+ * **"Axolotls!" — the nature documentary** (Jim, 20 Dec 2026: *"a documentary
+ * about axolotls"*).
+ *
+ * A pond bed under clear green-blue water: sand, pebbles, round moss balls,
+ * swaying weed, sunbeams slanting down through the water and bubbles rising
+ * through them — and three axolotls, pink, gold and lilac, swimming their
+ * own loops through it. Each swims in its own band of depth (gold low, pink
+ * in the middle, lilac high), so their paths can cross on screen and never
+ * through each other.
+ *
+ * Filmed the way a nature programme is: a wide opening shot of the pond,
+ * then the cuts — alongside the pink one as it swims, its face close up
+ * (smiling, gills fluttering, the odd blink), the gold one down among the
+ * moss balls, looking up at the lilac one against the sunbeams, and a last
+ * wide shot of all three — and round again. The shots are framed on the
+ * animals wherever they have got to rather than on fixed spots, so the film
+ * can never cut to an empty bit of pond.
+ */
+
+/** The water: a clear green-blue, between the park's pond water and its leaves. */
+const WATER = new Color(PALETTE.waterDeep).lerp(new Color(PALETTE.leafBlue), 0.45).getHex();
+
+/** One shot of the film: how long it holds, and where the camera stands each moment of it. */
+interface Shot {
+  readonly seconds: number;
+  readonly fov: number;
+  /** `u` runs 0 to 1 through the shot. Writes the camera's position and aim. */
+  frame(u: number, eye: Vector3, aim: Vector3): void;
+  /** The pink star's face, while this shot holds. */
+  readonly smile?: boolean;
+}
+
+/** One swimmer: its model and its loop. */
+interface Swimmer {
+  readonly model: AxolotlHandle;
+  /** Where it is at time `t` — a gentle loop through its own band of depth. */
+  path(t: number, out: Vector3): Vector3;
+  readonly at: Vector3;
+  readonly heading: Vector3;
+}
+
+const UP = new Vector3(0, 1, 0); // flat-ok: the documentary's own scene, rendered into the TV's picture — its floor is its y = 0 plane, not the planet
+
+export function createAxolotlShow(): TvShow {
+  const scene = new Scene();
+  scene.background = new Color(WATER);
+  scene.fog = new Fog(WATER, 9, 30);
+  const camera = new PerspectiveCamera(45, 16 / 9, 0.1, 80);
+
+  // Lit from the surface: a bright, slightly cool sky and the sand bouncing
+  // warm light back up under the animals' chins.
+  scene.add(new HemisphereLight(PALETTE.waterFoam, PALETTE.pathSand, 1.5));
+  const sun = new DirectionalLight(PALETTE.sunDay, 2.0);
+  sun.position.set(3, 10, 4);
+  scene.add(sun);
+  const fill = new DirectionalLight(PALETTE.skyDayBottom, 0.5);
+  fill.position.set(-4, 3, -3);
+  scene.add(fill);
+
+  // ------------------------------------------------------------ the pond
+  const rng = new Rng(0xa201);
+  const sand = new Mesh(new CircleGeometry(34, 48), softMaterial(PALETTE.pathSand));
+  sand.rotation.x = -Math.PI / 2; // flat-ok: the documentary's own flat scene, never in the park
+  scene.add(sand);
+
+  const scenery = new Group();
+  scene.add(scenery);
+  // Weed round the edge of where they swim, in a loose ring, taller further out.
+  for (let i = 0; i < 11; i += 1) {
+    const angle = (i / 11) * Math.PI * 2 + rng.range(-0.2, 0.2);
+    const radius = rng.range(7.5, 12);
+    const weed = seaweed(0xa210 + i, rng.range(1.6, 2.4));
+    weed.position.set(Math.cos(angle) * radius, 0, Math.sin(angle) * radius);
+    scenery.add(weed);
+  }
+  // Moss balls on the sand — the gold one's favourite place.
+  const mossBalls: Vector3[] = [];
+  for (let i = 0; i < 5; i += 1) {
+    const r = rng.range(0.35, 0.55);
+    const ball = blob(r, toonMaterial(i % 2 === 0 ? PALETTE.leafDeep : PALETTE.leafMid), [1, 0.92, 1], 16);
+    const angle = rng.range(0, Math.PI * 2);
+    const radius = rng.range(2.2, 4.6);
+    ball.position.set(Math.cos(angle) * radius, r * 0.9, Math.sin(angle) * radius);
+    addOutline(ball, 0.03);
+    scenery.add(ball);
+    mossBalls.push(ball.position.clone());
+  }
+  // Pebbles.
+  const pebbleColours = [PALETTE.stoneGreyLight, PALETTE.stonePinkLight, PALETTE.stoneGrey, PALETTE.flowerViolet];
+  for (let i = 0; i < 12; i += 1) {
+    const r = rng.range(0.18, 0.42);
+    const pebble = decal(blob(r, toonMaterial(rng.pick(pebbleColours)), [1.2, 0.5, 1], 12));
+    const angle = rng.range(0, Math.PI * 2);
+    const radius = rng.range(1.5, 9);
+    pebble.position.set(Math.cos(angle) * radius, r * 0.25, Math.sin(angle) * radius);
+    scenery.add(pebble);
+  }
+
+  // Sunbeams: tall pale cones slanting down from the surface.
+  const beamMaterial = new MeshBasicMaterial({
+    color: ART.cream,
+    transparent: true,
+    opacity: 0.09,
+    blending: AdditiveBlending,
+    depthWrite: false,
+    fog: false,
+  });
+  const beams: Mesh[] = [];
+  for (let i = 0; i < 5; i += 1) {
+    const beam = decal(new Mesh(new ConeGeometry(1.4, 22, 16, 1, true), beamMaterial));
+    beam.position.set(-6 + i * 3 + rng.range(-1, 1), 11, rng.range(-5, 2));
+    beam.rotation.z = 0.28;
+    scene.add(beam);
+    beams.push(beam);
+  }
+
+  // Bubbles, rising and wobbling, one instanced mesh for all of them.
+  const BUBBLES = 36;
+  const bubbleMaterial = new MeshBasicMaterial({ color: PALETTE.waterFoam, transparent: true, opacity: 0.75 });
+  const bubbles = new InstancedMesh(new SphereGeometry(0.09, 10, 8), bubbleMaterial, BUBBLES);
+  bubbles.frustumCulled = false;
+  scene.add(bubbles);
+  const bubbleSeeds = Array.from({ length: BUBBLES }, () => ({
+    x: rng.range(-7, 7),
+    z: rng.range(-6, 4),
+    speed: rng.range(0.7, 1.3),
+    size: rng.range(0.5, 1.4),
+    offset: rng.range(0, 12),
+  }));
+  const bubbleMatrix = new Matrix4();
+  const bubbleTurn = new Quaternion();
+  const bubbleAt = new Vector3();
+  const bubbleSize = new Vector3();
+
+  // ----------------------------------------------------------- the stars
+  const swimmer = (model: AxolotlHandle, path: Swimmer['path']): Swimmer => {
+    scene.add(model.root);
+    return { model, path, at: new Vector3(), heading: new Vector3(0, 0, 1) };
+  };
+  const pink = swimmer(createAxolotl(AXOLOTL_PINK, 0), (t, out) =>
+    out.set(5 * Math.sin(t * 0.13), 2.1 + 0.35 * Math.sin(t * 0.31), 3.2 * Math.sin(t * 0.26 + 0.6)),
+  );
+  const gold = swimmer(createAxolotl(AXOLOTL_GOLD, 1.3), (t, out) =>
+    out.set(3.6 * Math.sin(t * 0.11 + 2), 1.0 + 0.15 * Math.sin(t * 0.5), 3.6 * Math.cos(t * 0.11 + 2)),
+  );
+  const lilac = swimmer(createAxolotl(AXOLOTL_LILAC, 2.6), (t, out) =>
+    out.set(-1 + 5.5 * Math.sin(t * 0.09 + 4), 3.6 + 0.3 * Math.sin(t * 0.27), -1.5 + 2.5 * Math.sin(t * 0.18)),
+  );
+  const swimmers = [pink, gold, lilac];
+  const ahead = new Vector3();
+  const look = new Matrix4();
+
+  // ------------------------------------------------------------ the film
+  const right = new Vector3();
+  const shots: readonly Shot[] = [
+    // The pond, wide, the camera drifting slowly across it.
+    {
+      seconds: 9,
+      fov: 50,
+      frame: (u, eye, aim) => {
+        eye.set(-3 + 6 * u, 3.4, 12);
+        aim.set(0, 1.8, 0);
+      },
+    },
+    // Alongside the pink one as she swims.
+    {
+      seconds: 8,
+      fov: 40,
+      frame: (_u, eye, aim) => {
+        right.crossVectors(pink.heading, UP).normalize();
+        eye.copy(pink.at).addScaledVector(right, 4.6).addScaledVector(UP, 0.5);
+        aim.copy(pink.at);
+      },
+    },
+    // Her face, close: the camera backs away in front of her as she comes on.
+    {
+      seconds: 7,
+      fov: 38,
+      smile: true,
+      frame: (u, eye, aim) => {
+        eye.copy(pink.at).addScaledVector(pink.heading, 2.7 - u * 0.4).addScaledVector(UP, 0.25);
+        aim.copy(pink.at).addScaledVector(pink.heading, 0.55);
+      },
+    },
+    // Down among the moss balls with the gold one, low, from behind and beside.
+    {
+      seconds: 7,
+      fov: 44,
+      frame: (_u, eye, aim) => {
+        right.crossVectors(gold.heading, UP).normalize();
+        eye.copy(gold.at).addScaledVector(gold.heading, -3.4).addScaledVector(right, -1.8);
+        eye.y = 0.55;
+        aim.copy(gold.at).addScaledVector(gold.heading, 1.2);
+      },
+    },
+    // Looking up at the lilac one against the sunbeams.
+    {
+      seconds: 7,
+      fov: 55,
+      frame: (u, eye, aim) => {
+        right.crossVectors(lilac.heading, UP).normalize();
+        eye.copy(lilac.at).addScaledVector(right, 2.2).addScaledVector(lilac.heading, -1.5 + u);
+        eye.y = 0.7;
+        aim.copy(lilac.at).addScaledVector(UP, 1.2);
+      },
+    },
+    // All three, wide, pushing slowly in.
+    {
+      seconds: 8,
+      fov: 48,
+      frame: (u, eye, aim) => {
+        eye.set(1.5, 6.8 - u * 1.4, 10.5 - u * 2.5);
+        aim.set(0, 1.9, 0);
+      },
+    },
+  ];
+  const loop = shots.reduce((sum, shot) => sum + shot.seconds, 0);
+
+  // Swimmers run on their own clock from the first frame; only the film loops.
+  let clock = 0;
+  let filmStart = 0;
+  const eye = new Vector3();
+  const aim = new Vector3();
+
+  const pose = (): void => {
+    for (const one of swimmers) {
+      one.path(clock, one.at);
+      one.path(clock + 0.25, ahead);
+      one.heading.copy(ahead).sub(one.at);
+      const speed = one.heading.length() / 0.25;
+      if (speed > 1e-4) one.heading.divideScalar(speed * 0.25);
+      one.model.root.position.copy(one.at);
+      // Face the way it is going, nose tipped up or down with its climb.
+      look.lookAt(ahead, one.at, UP);
+      one.model.root.quaternion.setFromRotationMatrix(look);
+    }
+    let into = (clock - filmStart) % loop;
+    let shot = shots[0];
+    for (const candidate of shots) {
+      shot = candidate;
+      if (into < candidate.seconds) break;
+      into -= candidate.seconds;
+    }
+    if (!shot) return;
+    shot.frame(Math.min(1, into / shot.seconds), eye, aim);
+    camera.position.copy(eye);
+    camera.lookAt(aim);
+    if (camera.fov !== shot.fov) {
+      camera.fov = shot.fov;
+      camera.updateProjectionMatrix();
+    }
+    pink.model.setExpression(shot.smile ? 'happy' : 'neutral');
+  };
+
+  const advance = (dt: number): void => {
+    clock += dt;
+    for (const one of swimmers) {
+      one.path(clock, one.at);
+      one.path(clock + 0.25, ahead);
+      one.model.swim(dt, Math.min(1, ahead.distanceTo(one.at) / 0.25 / 1.2));
+    }
+    for (const beam of beams) beam.rotation.z = 0.28 + Math.sin(clock * 0.3 + beam.position.x) * 0.04;
+    for (let i = 0; i < BUBBLES; i += 1) {
+      const seed = bubbleSeeds[i];
+      if (!seed) continue;
+      const rise = ((clock * seed.speed + seed.offset) % 12) - 0.5;
+      bubbleAt.set(seed.x + Math.sin(clock * 2 + seed.offset) * 0.12, rise, seed.z);
+      bubbleSize.setScalar(seed.size);
+      bubbleMatrix.compose(bubbleAt, bubbleTurn, bubbleSize);
+      bubbles.setMatrixAt(i, bubbleMatrix);
+    }
+    bubbles.instanceMatrix.needsUpdate = true;
+  };
+  advance(0);
+
+  return {
+    id: 'axolotls',
+    advance,
+    draw(renderer: WebGLRenderer, target: WebGLRenderTarget): void {
+      pose();
+      camera.aspect = target.width / Math.max(1, target.height);
+      camera.updateProjectionMatrix();
+      renderer.setRenderTarget(target);
+      renderer.setClearColor(WATER, 1);
+      renderer.clear(true, true, true);
+      renderer.render(scene, camera);
+    },
+    warm(renderer: WebGLRenderer, target: WebGLRenderTarget): Promise<void> {
+      pose();
+      const previous = renderer.getRenderTarget();
+      renderer.setRenderTarget(target);
+      try {
+        return renderer.compileAsync(scene, camera).then(() => undefined);
+      } finally {
+        renderer.setRenderTarget(previous);
+      }
+    },
+    rewind(): void {
+      filmStart = clock;
+    },
+    dispose(): void {
+      for (const one of swimmers) one.model.dispose();
+      disposeTree(scenery);
+      sand.geometry.dispose();
+      (sand.material as { dispose(): void }).dispose();
+      for (const beam of beams) beam.geometry.dispose();
+      beamMaterial.dispose();
+      bubbles.geometry.dispose();
+      bubbleMaterial.dispose();
+      bubbles.dispose();
+    },
+  };
+}

@@ -96,7 +96,7 @@ describe('faces on their heads', () => {
       const at = head.localToWorld(new Vector3(x, y, 0));
       const hit = firstIntersection(puff.root, at);
       const where = `(${(x / R).toFixed(2)}R, ${(y / R).toFixed(2)}R)`;
-      if (hit?.object !== ball) {
+      if (!hit || hit.object !== ball) {
         misses.push(`${where}: first hit ${hit?.object.name || 'nothing'}`);
         continue;
       }
