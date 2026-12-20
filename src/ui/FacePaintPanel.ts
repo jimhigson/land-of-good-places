@@ -139,10 +139,13 @@ export class FacePaintPanel {
     // of the screen, showing their body doesn't matter and the buttons don't
     // need to be very large"). So the preview is the whole card bar one small
     // tray — a strip along the bottom held upright, a column down the right on
-    // its side — and every control is in that tray, never over the picture:
-    // the designs, wash-off and close alike are one row of small glyph
+    // its side — and the tray holds only the designs, a grid of small glyph
     // buttons. Their names are `aria-label`s, and hovering or tapping one puts
     // it on her face, which says what it is better than a word would.
+    // Wash-off and close sit in the preview's top corners, over the picture
+    // (Jim, 20 Dec, on #982: "the clean off and exit buttons can be overlaid
+    // on the top corners instead"), where there is only her hair, her hat or
+    // sky — so the row they used to take goes to the preview instead.
     // The keyboard line ("↑↓←→ choose · E pick…") went with the big buttons;
     // the keys themselves still work (`handleKey`).
     const body = document.createElement('div');
@@ -157,11 +160,9 @@ export class FacePaintPanel {
     this.grid = document.createElement('div');
     this.grid.className = 'facepaint-grid';
 
-    const actions = document.createElement('div');
-    actions.className = 'facepaint-actions';
     this.washOffButton = document.createElement('button');
     this.washOffButton.type = 'button';
-    this.washOffButton.className = 'facepaint-washoff';
+    this.washOffButton.className = 'facepaint-corner facepaint-washoff';
     this.washOffButton.setAttribute('aria-label', 'Wash it off');
     this.washOffButton.title = 'Wash it off';
     this.washOffButton.innerHTML = '<span class="emoji">💧</span>';
@@ -177,7 +178,7 @@ export class FacePaintPanel {
     // The one control the creator has no equivalent of: that screen cannot be
     // closed (finishing it is the only way out), this one must be.
     const close = document.createElement('button');
-    close.className = 'facepaint-close';
+    close.className = 'facepaint-corner facepaint-close';
     close.type = 'button';
     close.setAttribute('aria-label', 'Close face painting');
     close.title = 'Close';
@@ -186,9 +187,11 @@ export class FacePaintPanel {
       close.blur();
       this.handlers.onClose();
     });
-    actions.append(this.washOffButton, close);
+    // Over the preview, top-left and top-right. The canvas is appended after
+    // them (`ensurePreview`), so the CSS lifts them above it.
+    this.previewWrap.append(this.washOffButton, close);
 
-    controls.append(actions, this.grid);
+    controls.append(this.grid);
     body.append(this.previewWrap, controls);
 
     this.moment = document.createElement('div');
