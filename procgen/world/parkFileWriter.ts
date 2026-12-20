@@ -3,6 +3,7 @@ import { bushScatterLedger } from './sceneryBuilders';
 import { Vector3 } from 'three';
 import { type SolvedRailRoute } from '../../src/world/rail/generate';
 import { PARK_FILE_FORMAT } from '../../src/world/prebuilt/parkFileName';
+import type { ParkPoint } from '../../src/world/geo/parkPoint';
 import { type Claim, type FeatureContribution } from '../../src/boot/groundClaims';
 import { type WorldDecisions } from '../../src/world/worldPhase';
 import { CLAIM_KINDS, DERIVED, SEGMENT_KEYS, derivedSections, type DecidedPlan, type ParkFile, type RouteRecord, type SegmentRecord } from '../../src/world/prebuilt/parkFile';
@@ -42,6 +43,7 @@ function plain(value: unknown, path: string): Json {
   }
   if (Array.isArray(value)) return value.map((item, i) => plain(item, `${path}[${i}]`));
   if (value instanceof Vector3) return { $v: [num(value.x), num(value.y), num(value.z)] };
+  if (isParkPointShaped(value)) return { $p: [num(value.parkX), num(value.parkZ)] };
   const proto = Object.getPrototypeOf(value) as unknown;
   if (proto !== Object.prototype && proto !== null) {
     const name = (proto as { constructor?: { name?: string } }).constructor?.name ?? '?';
@@ -50,6 +52,17 @@ function plain(value: unknown, path: string): Json {
   const out: { [key: string]: Json } = {};
   for (const [key, item] of Object.entries(value)) out[key] = plain(item, `${path}.${key}`);
   return out;
+}
+
+
+/**
+ * A park point: an object of exactly `parkX` and `parkZ`. Tagged, so the reader
+ * makes it again through `parkPoint` (which refuses a NaN) rather than handing
+ * back an object that merely looks like one.
+ */
+function isParkPointShaped(value: object): value is ParkPoint {
+  const keys = Object.keys(value);
+  return keys.length === 2 && 'parkX' in value && 'parkZ' in value;
 }
 
 

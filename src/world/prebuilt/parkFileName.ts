@@ -14,6 +14,12 @@
  * `vite build` ships files and bundle together, so in a real build the two
  * always agree.
  *
+ * 6: the park is planned on the sphere (sphere coordinates, stage 2): a
+ * position is a park point, tagged `$p` (`geo/parkPoint.ts`), the boundary's
+ * radii are walks from the centre along the ground, and its area is ground
+ * area. A format-5 file's numbers mean plane metres and cannot be read as
+ * these, so it is refused, not converted.
+ *
  * 5: the Rail Race is a plan feature, `railRaceBars` (its arch station, exit
  * and duck-bar plan, decided where the bars fit — #706), no longer a `built`
  * decision.
@@ -25,7 +31,7 @@
  * 3: the file names its seed's accepted restart and carries the acceptance
  * loop's log (`restart`, `acceptance`).
  */
-export const PARK_FILE_FORMAT = 5;
+export const PARK_FILE_FORMAT = 6;
 
 /**
  * **The seeds this game has: 0 to 15.** Jim, 24 September 2026: *"we only

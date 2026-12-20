@@ -216,12 +216,24 @@ export function arcToSegment(
   _up2.set(p.cx / rp, p.cy / rp, p.cz / rp);
   _ua.set(a.cx / ra, a.cy / ra, a.cz / ra);
   _ub.set(b.cx / rb, b.cy / rb, b.cz / rb);
+  // `radius` times the least angle is the least of `radius` times each: a
+  // rounded product is monotone, so this is the old per-term answer to the bit.
+  return radius * angleToSegmentUnits(_up2, _ua, _ub);
+}
 
-  const toA = radius * angleBetweenUnits(_up2, _ua);
-  const toB = radius * angleBetweenUnits(_up2, _ub);
+/**
+ * **The angle from a unit direction to the great-circle arc between two
+ * others** — the unit-vector core of {@link arcToSegment}, for callers that
+ * keep their points as directions (a boundary's vertices, a claim's ends) and
+ * should not rebuild a `Geo` per question. Radians; times the ground's radius
+ * it is metres along the ground.
+ */
+export function angleToSegmentUnits(p: Readonly<Vector3>, a: Readonly<Vector3>, b: Readonly<Vector3>): number {
+  const toA = angleBetweenUnits(p, a);
+  const toB = angleBetweenUnits(p, b);
   const ends = toA < toB ? toA : toB;
 
-  _normal.crossVectors(_ua, _ub);
+  _normal.crossVectors(a, b);
   const nl = _normal.length();
   // Coincident or antipodal endpoints: there is no unique great circle through
   // them, and the honest answer is the distance to the ends themselves.
@@ -229,13 +241,9 @@ export function arcToSegment(
   _normal.multiplyScalar(1 / nl);
 
   // Signed cross-track: how far off the great circle's plane `p` sits.
-  const offPlane = _up2.dot(_normal);
+  const offPlane = p.x * _normal.x + p.y * _normal.y + p.z * _normal.z;
   // The projection of `p` onto the great circle, normalised back to the sphere.
-  _proj.set(
-    _up2.x - _normal.x * offPlane,
-    _up2.y - _normal.y * offPlane,
-    _up2.z - _normal.z * offPlane,
-  );
+  _proj.set(p.x - _normal.x * offPlane, p.y - _normal.y * offPlane, p.z - _normal.z * offPlane);
   const pl = _proj.length();
   // `p` sits exactly on the great circle's own axis — every point of the arc is
   // equidistant, and the endpoints give that distance correctly.
@@ -244,11 +252,11 @@ export function arcToSegment(
 
   // Is the projection *on the arc*, rather than on the far side of the circle?
   // The angles sum to the whole only between the endpoints.
-  const span = angleBetweenUnits(_ua, _ub);
-  const viaProjection = angleBetweenUnits(_ua, _proj) + angleBetweenUnits(_proj, _ub);
+  const span = angleBetweenUnits(a, b);
+  const viaProjection = angleBetweenUnits(a, _proj) + angleBetweenUnits(_proj, b);
   if (viaProjection > span + 1e-9) return ends;
 
-  const crossTrack = radius * Math.abs(Math.asin(offPlane < -1 ? -1 : offPlane > 1 ? 1 : offPlane));
+  const crossTrack = Math.abs(Math.asin(offPlane < -1 ? -1 : offPlane > 1 ? 1 : offPlane));
   // The clamp cannot make the answer larger than going round by an end.
   return crossTrack < ends ? crossTrack : ends;
 }

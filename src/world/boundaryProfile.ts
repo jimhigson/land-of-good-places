@@ -1,3 +1,4 @@
+import { GROUND_SPHERE_RADIUS } from '../core/constants';
 import { TAU } from '../core/mathUtils';
 /**
  * **The park boundary's profile rules** — how gentle an outline must be and how
@@ -30,14 +31,19 @@ export const GENTLE_CURVATURE_RADIUS = 20;
 
 
 /**
- * Smallest radius of curvature anywhere on a sampled polar profile.
+ * Smallest radius of curvature anywhere on a sampled polar profile **on the
+ * ground** — the profile's radii are walks from the centre along the sphere.
  *
- * `kappa = (r^2 + 2 r'^2 - r r'') / (r^2 + r'^2)^1.5`, with the derivatives
- * taken by central difference on the samples — measured off the profile that
- * will actually be used, not from the harmonics it was built from, so it stays
- * true if the profile is ever produced some other way.
+ * In geodesic polar coordinates the ground's metric is `dr² + f(r)² dθ²` with
+ * `f(r) = R sin(r / R)`, and a curve `r(θ)` turns, along the ground, by
+ * `kappa = (f² f' + 2 f' r'² - f r'') / (f² + r'²)^1.5` — the plane's
+ * `(r² + 2r'² - r r'') / (r² + r'²)^1.5` with `f` for `r`, and exactly that as
+ * `R` grows. A circle of walk `r` comes out at `cot(r / R) / R`, as it should.
+ * The derivatives are taken by central difference on the samples — measured off
+ * the profile that will actually be used, not from the harmonics it was built
+ * from, so it stays true if the profile is ever produced some other way.
  */
-export function minCurvatureRadius(radii: readonly number[]): number {
+export function minCurvatureRadius(radii: readonly number[], sphereRadius: number = GROUND_SPHERE_RADIUS): number {
   const count = radii.length;
   const step = TAU / count;
   let smallest = Infinity;
@@ -47,9 +53,11 @@ export function minCurvatureRadius(radii: readonly number[]): number {
     const next = radii[(i + 1) % count] as number;
     const first = (next - previous) / (2 * step);
     const second = (next - 2 * r + previous) / (step * step);
-    const numerator = r * r + 2 * first * first - r * second;
+    const f = sphereRadius * Math.sin(r / sphereRadius);
+    const df = Math.cos(r / sphereRadius);
+    const numerator = f * f * df + 2 * df * first * first - f * second;
     if (Math.abs(numerator) < 1e-9) continue;
-    const curvature = numerator / Math.pow(r * r + first * first, 1.5);
+    const curvature = numerator / Math.pow(f * f + first * first, 1.5);
     const radius = Math.abs(1 / curvature);
     if (radius < smallest) smallest = radius;
   }

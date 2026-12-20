@@ -1,4 +1,8 @@
+import { Vector3 } from 'three';
 import { registerFastEdgeTest } from './boundaryEdgeTest';
+import { PLANET_RADIUS } from './geo/Geo';
+import { angleToSegmentUnits } from './geo/geodesic';
+import { arcBetween, arcFromCentre, columnOf, directionOf, parkPoint, parkPointOfColumn, type ParkPoint } from './geo/parkPoint';
 import { TAU } from '../core/mathUtils';
 import { GENTLE_CURVATURE_RADIUS, PROFILE_SAMPLES, minCurvatureRadius } from './boundaryProfile';
 // Re-exported: every caller still asks the boundary for its profile rules.
@@ -8,7 +12,7 @@ import { ParkUnavailable } from './prebuilt/parkUnavailable';
 import { boundarySolver } from './prebuilt/solverPort';
 import { parkFileProblem, unplain } from './prebuilt/plainData';
 import { GARDEN_PLAY_RADIUS, RIM_OUTSET_END, SPUR_PAVED_REACH } from '../core/constants';
-import { ENTRANCE_ANGLE, ENTRANCE_WALL_RADIUS } from './entrance/layout';
+import { ENTRANCE_ANGLE, ENTRANCE_GATE_X, ENTRANCE_GATE_Z } from './entrance/layout';
 import { PARK_RESTART, PARK_SEED, PARK_SEED_ASKED } from './parkManifest';
 
 /** Axis-aligned extent of a boundary. */
@@ -50,6 +54,27 @@ export interface ParkBoundary {
   readonly extent: BoundaryExtent;
   /** The edge as a closed polygon, for anything that has to *draw* it. */
   outline(): readonly (readonly [number, number])[];
+}
+
+/**
+ * **The garden's boundary, on the sphere.** The park's own edge, asked in park
+ * points: every distance is metres along the ground (great circle), and every
+ * radius an arc from the centre. Its {@link ParkBoundary} face — world `(x, z)`
+ * — is transitional: it reads the column as the ground in it
+ * (`parkPointOfColumn`) and asks the same questions, for code the migration has
+ * not reached yet. Rooms keep their flat {@link ParkBoundary}s; this is the
+ * garden only.
+ */
+export interface GardenBoundary extends ParkBoundary {
+  containsAt(p: ParkPoint): boolean;
+  /** Metres along the ground from `p` to the nearest edge. Positive inside, negative out. */
+  distanceToEdgeAt(p: ParkPoint): number;
+  /** `distanceToEdgeAt(p) < margin`, cheaply where the answer is certain. */
+  closerThanAt(p: ParkPoint, margin: number): boolean;
+  /** The edge's arc radius on a chart angle — `(cos, sin)` of it in `(parkX, parkZ)`, the profile's convention. */
+  radiusAtAngle(angle: number): number;
+  /** The edge as park points, vertex `i` on chart angle `i / n` of a turn. */
+  outlineAt(): readonly ParkPoint[];
 }
 
 /**
@@ -206,40 +231,65 @@ export const REFINE = 2;
  * {@link generateParkBoundary} would be replaced. The gate pin survives either
  * representation.
  */
-export function profileBoundary(radii: readonly number[]): ParkBoundary {
+export function profileBoundary(radii: readonly number[]): GardenBoundary {
   const count = radii.length;
-  const points: [number, number][] = [];
+  // Vertex `i` stands `radii[i]` metres from the centre along the ground, on
+  // chart angle `i / count` of a turn — `(cos, sin)` of it in the chart's
+  // `(parkX, parkZ)`, the convention the profile has always been sampled in
+  // (the gate's `ENTRANCE_ANGLE` is a quarter turn: `+Z`).
+  const vertices: ParkPoint[] = [];
+  // The same vertices as unit directions from the planet's centre: every
+  // distance below is an angle between these, times the radius.
+  const unitX = new Float64Array(count);
+  const unitY = new Float64Array(count);
+  const unitZ = new Float64Array(count);
+  // …and as chart coordinates, for the candidate grid's bounds only.
+  const vertexX = new Float64Array(count);
+  const vertexZ = new Float64Array(count);
   for (let i = 0; i < count; i += 1) {
     const angle = (i / count) * TAU;
     const r = radii[i] as number;
-    points.push([Math.cos(angle) * r, Math.sin(angle) * r]);
+    const p = parkPoint(Math.cos(angle) * r, Math.sin(angle) * r);
+    vertices.push(p);
+    directionOf(p, _unit);
+    unitX[i] = _unit.x;
+    unitY[i] = _unit.y;
+    unitZ[i] = _unit.z;
+    vertexX[i] = Math.cos(angle) * r;
+    vertexZ[i] = Math.sin(angle) * r;
   }
+  const unitOf = (i: number, target: Vector3): Vector3 => target.set(unitX[i] as number, unitY[i] as number, unitZ[i] as number);
 
-  // Shoelace over the sampled polygon. This is the area of the polygon that is
-  // actually used for every distance query, so it is the honest area of the
-  // boundary as implemented rather than the analytic area of the curve it was
-  // sampled from — they differ by ~0.001% at 512 samples.
-  let twiceArea = 0;
+  // **Area on the ground**: the fan of spherical triangles from the centre,
+  // each by its spherical excess (`tan(E/2) = |a·(b×c)| / (1 + a·b + b·c + c·a)`,
+  // Van Oosterom & Strackee). Exact for the polygon every query uses.
+  let excess = 0;
   for (let i = 0; i < count; i += 1) {
-    const [ax, az] = points[i] as [number, number];
-    const [bx, bz] = points[(i + 1) % count] as [number, number];
-    twiceArea += ax * bz - bx * az;
+    unitOf(i, _a);
+    unitOf((i + 1) % count, _b);
+    const triple = _cross.crossVectors(_a, _b).y; // (a×b)·centre, the centre being +Y
+    const denominator = 1 + _a.y + _b.y + _a.dot(_b);
+    excess += 2 * Math.atan2(Math.abs(triple), denominator);
   }
-  const area = Math.abs(twiceArea) / 2;
+  const area = excess * PLANET_RADIUS * PLANET_RADIUS;
   const maxRadius = radii.reduce((a, b) => Math.max(a, b), 0);
 
   let perimeter = 0;
   for (let i = 0; i < count; i += 1) {
-    const [ax, az] = points[i] as [number, number];
-    const [bx, bz] = points[(i + 1) % count] as [number, number];
-    perimeter += Math.hypot(bx - ax, bz - az);
+    perimeter += arcBetween(vertices[i] as ParkPoint, vertices[(i + 1) % count] as ParkPoint);
   }
 
+  // The world columns of the edge: the transitional face of this boundary,
+  // for code that still holds world `(x, z)` (its `outline`, `extent`).
+  const columns: [number, number][] = vertices.map((p) => {
+    const c = columnOf(p);
+    return [c.x, c.z];
+  });
   let minX = Infinity;
   let maxX = -Infinity;
   let minZ = Infinity;
   let maxZ = -Infinity;
-  for (const [px, pz] of points) {
+  for (const [px, pz] of columns) {
     if (px < minX) minX = px;
     if (px > maxX) maxX = px;
     if (pz < minZ) minZ = pz;
@@ -247,11 +297,11 @@ export function profileBoundary(radii: readonly number[]): ParkBoundary {
   }
   const extent: BoundaryExtent = { minX, maxX, minZ, maxZ };
 
-  const radiusAt = (bearing: number): number => {
+  const radiusAt = (angle: number): number => {
     // Linear interpolation between the two nearest samples. The profile is
     // low-frequency, so this is far more accurate than the sample spacing
     // suggests.
-    const t = ((bearing % TAU) + TAU) % TAU;
+    const t = ((angle % TAU) + TAU) % TAU;
     const scaled = (t / TAU) * count;
     const i = Math.floor(scaled) % count;
     const frac = scaled - Math.floor(scaled);
@@ -259,109 +309,62 @@ export function profileBoundary(radii: readonly number[]): ParkBoundary {
     const b = radii[(i + 1) % count] as number;
     return a + (b - a) * frac;
   };
+  /** Inside: no further from the centre than the edge is, on its own chart angle. */
+  const insideAt = (p: ParkPoint): boolean => arcFromCentre(p) <= radiusAt(chartAngleOf(p));
 
   /**
-   * Nearest approach to the polygon, coarse pass then refine.
+   * **The candidate grid, on the sphere.** Read the history in the comments
+   * this replaced (git: `profileBoundary` before the sphere-coordinates
+   * stage 2a): the nearest-vertex pass is the hot spot of the whole solve, a
+   * strided or bearing-local shortcut was wrong by up to 14.4 m, and each cell
+   * keeps exactly the vertices that can be the nearest for some point in it.
    *
-   * The obvious shortcut here — search only the segments near the query
-   * point's own bearing — is **wrong**, and measurably so. It assumes the
-   * nearest edge is at roughly your own bearing, which holds for a circle and
-   * fails for a park whose radius runs from 57 m to 110 m: from near the
-   * origin the closest edge is wherever the park is *narrowest*, which can be
-   * most of a turn away. Measured against brute force it was out by up to
-   * 14.4 m before this was replaced.
-   *
-   * Striding the coarse pass does not fix it either, and that failure is worth
-   * recording because it looked like it worked: sampling every 8th vertex left
-   * a 0.13 m error that no amount of widening the refinement window removed.
-   * The cause was a near-tie — an eccentric park has two edges almost equally
-   * close, 108 vertices apart, and the strided pass simply picked the wrong
-   * one, after which refining around it can never reach the other.
-   *
-   * So a vertex is only ever compared cheaply: squared distances, no `hypot`
-   * and no projection. Only the handful of segments beside the winner get the
-   * real point-to-segment treatment — 5 projections rather than 512.
-   *
-   * **Which vertices get compared at all is the candidate list below**, and
-   * that is the change of 18 September 2026: every vertex used to be scanned,
-   * and scanning them was 80.7% of the park solve.
-   *
-   * *This paragraph used to claim the invariant suite held it to a brute-force
-   * search over every segment, and no such test existed* — a rule with no
-   * command beside it, decaying quietly. It does now:
-   * `test/geo/boundaryDistance.test.ts`, which pins this bit-for-bit against
-   * the old full scan and to a micrometre against brute force, over five
-   * profiles including a circle and including the degenerate query at the
-   * origin.
-   */
-  // The vertices again as two flat arrays. The coarse pass below reads them a
-  // few hundred thousand times a build and `points[i]` is a pointer chase to a
-  // two-element JS array per vertex; these are the same doubles in the same
-  // order, so every arithmetic result is bit-identical.
-  const vertexX = new Float64Array(count);
-  const vertexZ = new Float64Array(count);
-  for (let i = 0; i < count; i += 1) {
-    const [x, z] = points[i] as [number, number];
-    vertexX[i] = x;
-    vertexZ[i] = z;
-  }
-
-  /**
-   * **The coarse pass's 512-vertex scan, made exact and cheap.**
-   *
-   * The scan below finds the nearest *vertex* so the refinement can do real
-   * point-to-segment work on the five segments beside it. It was **80.7% of
-   * the whole park solve's CPU** (profiled on seed 7, 2026-09-18): the rail
-   * generator's `validate` asks `distanceToEdge` once per sample of every
-   * candidate piece — hundreds of thousands of pieces on a seed whose railway
-   * dead-ends — and each ask walked all 512.
-   *
-   * So the plane is diced into cells, and each cell remembers **every vertex
-   * that could be the nearest one for any point inside it**. For a cell, let
-   * `U` be the smallest "furthest corner" distance any vertex has to that
-   * cell; a vertex whose *nearest* approach to the cell exceeds `U` can never
-   * win anywhere in it, and everything else is kept. So the candidate list
-   * provably contains the true nearest vertex for every point in the cell.
-   *
-   * **It is exact, not an approximation, and that is the whole point** —
-   * `solverBoundary` below is the approximate answer, and adopting it for the
-   * train would have re-drawn every park on every seed. The list is held in
-   * ascending vertex order and scanned with the same strictly-less-than test
-   * as the full scan, so a tie is broken towards the same index the full scan
-   * would have picked; the distances themselves are the same `dx*dx + dz*dz`
-   * on the same doubles. A park built before this change is built identically
-   * after it (proved: the canonical park digest is unchanged).
-   *
-   * **A cell's list is computed the first time a query lands in it**, not up
-   * front. Filling the whole grid is a ~17 M-operation lump, and the browser
-   * boot runs this inside a sliced frame whose worst slice `check:park-boot`
-   * holds to 21 ms — a one-off cost in the wrong place is how a speed fix
-   * becomes a stutter. Per cell it is two passes over the vertices, about two
-   * microseconds, paid by whichever query got there first and by no other.
-   *
-   * A cell that would keep more than half the vertices keeps none instead and
-   * its queries fall back to the full scan — near a near-circular park's
-   * centre every vertex genuinely can be the nearest one, and a list of 512 is
-   * the scan with an allocation on top.
+   * The cells are cut in the chart — a plain grid over `(parkX, parkZ)` — and
+   * kept by bounds that hold on the ground. The chart reads long, never short:
+   * for any two points within `Θ` of the centre the walk between them is at
+   * most their chart distance and at least `sin Θ / Θ` of it (`arcAtLeast`).
+   * So a vertex certainly within `U` chart metres of the whole cell is within
+   * `U` along the ground, and a vertex is kept unless even its shortest
+   * possible walk to the cell, `sin Θ / Θ` times its chart distance, exceeds
+   * that. The true nearest vertex always survives; the list is a little longer
+   * than the plane's was.
    */
   const GRID_CELLS_ACROSS = 128;
-  const gridWidth = Math.max(maxX - minX, 1e-6);
-  const gridDepth = Math.max(maxZ - minZ, 1e-6);
+  let chartMinX = Infinity;
+  let chartMaxX = -Infinity;
+  let chartMinZ = Infinity;
+  let chartMaxZ = -Infinity;
+  for (let i = 0; i < count; i += 1) {
+    chartMinX = Math.min(chartMinX, vertexX[i] as number);
+    chartMaxX = Math.max(chartMaxX, vertexX[i] as number);
+    chartMinZ = Math.min(chartMinZ, vertexZ[i] as number);
+    chartMaxZ = Math.max(chartMaxZ, vertexZ[i] as number);
+  }
+  const gridWidth = Math.max(chartMaxX - chartMinX, 1e-6);
+  const gridDepth = Math.max(chartMaxZ - chartMinZ, 1e-6);
   const cellSize = Math.max(gridWidth, gridDepth) / GRID_CELLS_ACROSS;
   const gridWide = Math.floor(gridWidth / cellSize) + 1;
   const gridDeep = Math.floor(gridDepth / cellSize) + 1;
+  // Everything the grid covers is within this reach of the centre — the
+  // grid's furthest corner — so its shrink bounds every pair in it.
+  const gridReach = Math.max(
+    Math.hypot(chartMinX, chartMinZ),
+    Math.hypot(chartMinX, chartMinZ + gridDeep * cellSize),
+    Math.hypot(chartMinX + gridWide * cellSize, chartMinZ),
+    Math.hypot(chartMinX + gridWide * cellSize, chartMinZ + gridDeep * cellSize),
+  );
+  const reachAngle = gridReach / PLANET_RADIUS;
+  const shrink = reachAngle < 1e-12 ? 1 : Math.sin(reachAngle) / reachAngle;
   const cellCandidates: (Int32Array | null)[] = new Array(gridWide * gridDeep).fill(null);
   const cellComputed = new Uint8Array(gridWide * gridDeep);
   const candidateCap = count >> 1;
 
   const candidatesFor = (gx: number, gz: number, index: number): Int32Array | null => {
     cellComputed[index] = 1;
-    const x0 = minX + gx * cellSize;
+    const x0 = chartMinX + gx * cellSize;
     const x1 = x0 + cellSize;
-    const z0 = minZ + gz * cellSize;
+    const z0 = chartMinZ + gz * cellSize;
     const z1 = z0 + cellSize;
-    // The tightest "some vertex is certainly this close, everywhere in the
-    // cell" bound: the smallest furthest-corner distance over all vertices.
     let bound = Infinity;
     for (let i = 0; i < count; i += 1) {
       const px = vertexX[i] as number;
@@ -371,20 +374,7 @@ export function profileBoundary(radii: readonly number[]): ParkBoundary {
       const far = fx * fx + fz * fz;
       if (far < bound) bound = far;
     }
-    // **The margin is for rounding, not for slack.** In real arithmetic the
-    // superset property is exact: `bound` is a distance some vertex certainly
-    // achieves everywhere in the cell, the test is non-strict so every exact
-    // minimiser survives, and the rect is closed so a vertex on a cell edge is
-    // kept. In floating point both `near²` and the `x0 <= px <= x1`
-    // containment are rounded, which makes that "exact" ulp-approximate rather
-    // than proven. Widening the bound by one part in 10^12 restores the proof
-    // and can only ever admit a vertex, never drop one — and admitting a
-    // vertex that cannot win costs a squared distance and changes no answer.
-    //
-    // It is free because the real slack is enormous: a mutation sweep keeps
-    // every one of 244,205 queries bit-identical at `bound * 0.99` and at
-    // `bound * 0.999999`, so the margin being taken here is ten orders of
-    // magnitude inside what the geometry actually needs.
+    // The margin is for rounding only (one part in 10^12), as it always was.
     const keepBound = bound * (1 + 1e-12);
     const keep: number[] = [];
     for (let i = 0; i < count; i += 1) {
@@ -392,7 +382,7 @@ export function profileBoundary(radii: readonly number[]): ParkBoundary {
       const pz = vertexZ[i] as number;
       const nx = px < x0 ? x0 - px : px > x1 ? px - x1 : 0;
       const nz = pz < z0 ? z0 - pz : pz > z1 ? pz - z1 : 0;
-      if (nx * nx + nz * nz <= keepBound) keep.push(i);
+      if ((nx * nx + nz * nz) * shrink * shrink <= keepBound) keep.push(i);
     }
     if (keep.length > candidateCap) return null;
     const list = Int32Array.from(keep);
@@ -400,33 +390,28 @@ export function profileBoundary(radii: readonly number[]): ParkBoundary {
     return list;
   };
 
-  const nearestVertex = (x: number, z: number): number => {
-    const gx = Math.floor((x - minX) / cellSize);
-    const gz = Math.floor((z - minZ) / cellSize);
+  /** The cell a chart point falls in, or -1 off the grid. */
+  const cellOf = (x: number, z: number): number => {
+    const gx = Math.floor((x - chartMinX) / cellSize);
+    const gz = Math.floor((z - chartMinZ) / cellSize);
+    return gx >= 0 && gz >= 0 && gx < gridWide && gz < gridDeep ? gx * gridDeep + gz : -1;
+  };
+
+  /** The vertex nearest `q` along the ground; `q` a unit direction, `(x, z)` its chart point. */
+  const nearestVertex = (q: Vector3, x: number, z: number): number => {
     let coarse = 0;
-    let coarseBest = Infinity;
-    if (gx >= 0 && gz >= 0 && gx < gridWide && gz < gridDeep) {
-      const index = gx * gridDeep + gz;
-      const list = cellComputed[index] === 1 ? cellCandidates[index] : candidatesFor(gx, gz, index);
-      if (list) {
-        for (let k = 0; k < list.length; k += 1) {
-          const i = list[k] as number;
-          const dx = x - (vertexX[i] as number);
-          const dz = z - (vertexZ[i] as number);
-          const d = dx * dx + dz * dz;
-          if (d < coarseBest) {
-            coarseBest = d;
-            coarse = i;
-          }
-        }
-        return coarse;
-      }
+    // Nearest along the ground is the largest dot product: no angle needed.
+    let coarseBest = -Infinity;
+    const index = cellOf(x, z);
+    let list: Int32Array | null = null;
+    if (index >= 0) {
+      list = cellComputed[index] === 1 ? cellCandidates[index] ?? null : candidatesFor(Math.floor(index / gridDeep), index % gridDeep, index);
     }
-    for (let i = 0; i < count; i += 1) {
-      const dx = x - (vertexX[i] as number);
-      const dz = z - (vertexZ[i] as number);
-      const d = dx * dx + dz * dz;
-      if (d < coarseBest) {
+    const scan = list ? list.length : count;
+    for (let k = 0; k < scan; k += 1) {
+      const i = list ? (list[k] as number) : k;
+      const d = q.x * (unitX[i] as number) + q.y * (unitY[i] as number) + q.z * (unitZ[i] as number);
+      if (d > coarseBest) {
         coarseBest = d;
         coarse = i;
       }
@@ -434,117 +419,116 @@ export function profileBoundary(radii: readonly number[]): ParkBoundary {
     return coarse;
   };
 
-  const distanceToEdge = (x: number, z: number): number => {
-    const coarse = nearestVertex(x, z);
-
+  /** Metres along the ground from unit direction `q` to the edge, unsigned. */
+  const unsignedFrom = (q: Vector3, x: number, z: number): number => {
+    const coarse = nearestVertex(q, x, z);
     let best = Infinity;
     for (let step = -REFINE; step <= REFINE; step += 1) {
       const i = (((coarse + step) % count) + count) % count;
-      const j = (i + 1) % count;
-      const ax = vertexX[i] as number;
-      const az = vertexZ[i] as number;
-      const bx = vertexX[j] as number;
-      const bz = vertexZ[j] as number;
-      const dx = bx - ax;
-      const dz = bz - az;
-      const lengthSq = dx * dx + dz * dz;
-      let t = lengthSq > 0 ? ((x - ax) * dx + (z - az) * dz) / lengthSq : 0;
-      t = t < 0 ? 0 : t > 1 ? 1 : t;
-      const d = Math.hypot(x - (ax + dx * t), z - (az + dz * t));
+      const d = angleToSegmentUnits(q, unitOf(i, _a), unitOf((i + 1) % count, _b));
       if (d < best) best = d;
     }
+    return best * PLANET_RADIUS;
+  };
+
+  const distanceToEdgeAt = (p: ParkPoint): number => {
+    directionOf(p, _q);
+    const best = unsignedFrom(_q, chartXOf(p), chartZOf(p));
     // Sign from the profile rather than from a winding test: the curve is a
-    // function of bearing, so "inside" is exactly "closer to the origin than
+    // function of bearing, so "inside" is exactly "closer to the centre than
     // the edge is, on my own bearing".
-    return Math.hypot(x, z) <= radiusAt(Math.atan2(z, x)) ? best : -best;
+    return insideAt(p) ? best : -best;
   };
 
   /**
-   * **`distanceToEdge(x, z) < margin`, answered without the distance wherever
-   * the answer is already certain** — see `edgeCloserThan` (`boundaryEdgeTest.ts`), which is how
-   * a caller reaches it.
-   *
-   * Each cell of the candidate grid above gets, the first time a query lands in
-   * it, a lower bound on how far any point inside it is from the polygon: the
-   * centre's exact distance to every segment, less the cell's half-diagonal
-   * (the triangle inequality), shaved by a part in 10^9 and a nanometre for
-   * rounding. `distanceToEdge`'s magnitude is a minimum over a *subset* of the
-   * polygon's segments, so it is never smaller than the true distance, so never
-   * smaller than this bound. When the bound already clears `|margin|`, the
-   * comparison is decided by the sign alone, and the sign is computed by the
-   * same expression `distanceToEdge` uses. So the boolean is the one
-   * `distanceToEdge(x, z) < margin` gives, for every input; only the work
-   * differs. Near the edge (inside a cell's width of the margin) it is simply
-   * `distanceToEdge`.
-   *
-   * Why it exists: the rail generator's `validate` asks this of every sample
-   * of every candidate piece, and on a seed whose railway keeps dead-ending
-   * (seed 6 restart 5: 48.7 M pieces) `distanceToEdge` and its nearest-vertex
-   * pass were ~20% of the whole plan's CPU, nearly all of it for samples
-   * metres from any edge.
+   * **`distanceToEdgeAt(p) < margin`, answered without the distance wherever
+   * the answer is already certain** — the rail generator's per-sample question
+   * (see `edgeCloserThan`, `boundaryEdgeTest.ts`). Each cell gets, the first
+   * time a query lands in it, a lower bound on the walk from anywhere in it to
+   * the edge: its centre's walk to every segment, less the cell's chart
+   * half-diagonal (a walk is never longer than its chart distance), shaved for
+   * rounding. When that clears `|margin|` the sign alone decides.
    */
   const lowerBounds = new Float64Array(gridWide * gridDeep).fill(Number.NaN);
   const innerRadius = radii.reduce((a, b) => Math.min(a, b), Infinity) * (1 - 1e-9);
   const halfDiagonal = cellSize * Math.SQRT1_2;
-  const cellLowerBound = (gx: number, gz: number, index: number): number => {
-    const cx = minX + (gx + 0.5) * cellSize;
-    const cz = minZ + (gz + 0.5) * cellSize;
+  const cellLowerBound = (index: number): number => {
+    const gx = Math.floor(index / gridDeep);
+    const gz = index % gridDeep;
+    directionOf(parkPoint(chartMinX + (gx + 0.5) * cellSize, chartMinZ + (gz + 0.5) * cellSize), _c);
     let nearest = Infinity;
     for (let i = 0; i < count; i += 1) {
-      const j = (i + 1) % count;
-      const ax = vertexX[i] as number;
-      const az = vertexZ[i] as number;
-      const dx = (vertexX[j] as number) - ax;
-      const dz = (vertexZ[j] as number) - az;
-      const lengthSq = dx * dx + dz * dz;
-      let t = lengthSq > 0 ? ((cx - ax) * dx + (cz - az) * dz) / lengthSq : 0;
-      t = t < 0 ? 0 : t > 1 ? 1 : t;
-      const d = Math.hypot(cx - (ax + dx * t), cz - (az + dz * t));
+      const d = angleToSegmentUnits(_c, unitOf(i, _a), unitOf((i + 1) % count, _b));
       if (d < nearest) nearest = d;
     }
-    const bound = (nearest - halfDiagonal) * (1 - 1e-9) - 1e-9;
+    const bound = (nearest * PLANET_RADIUS - halfDiagonal) * (1 - 1e-9) - 1e-9;
     lowerBounds[index] = bound;
     return bound;
   };
-  const closerThan = (x: number, z: number, margin: number): boolean => {
-    const gx = Math.floor((x - minX) / cellSize);
-    const gz = Math.floor((z - minZ) / cellSize);
-    if (gx >= 0 && gz >= 0 && gx < gridWide && gz < gridDeep) {
-      const index = gx * gridDeep + gz;
+  const closerThanAt = (p: ParkPoint, margin: number): boolean => {
+    const index = cellOf(chartXOf(p), chartZOf(p));
+    if (index >= 0) {
       const cached = lowerBounds[index] as number;
-      const bound = cached === cached ? cached : cellLowerBound(gx, gz, index);
+      const bound = cached === cached ? cached : cellLowerBound(index);
       if (bound > Math.abs(margin)) {
-        const r = Math.hypot(x, z);
         // Inside for certain without the bearing: `radiusAt` interpolates
         // between two samples, so it is never under the smallest sample by
         // more than an ulp, and `innerRadius` is shaved well past that.
-        if (r <= innerRadius) return false;
-        return !(r <= radiusAt(Math.atan2(z, x)));
+        if (arcFromCentre(p) <= innerRadius) return false;
+        return !insideAt(p);
       }
     }
-    return distanceToEdge(x, z) < margin;
+    return distanceToEdgeAt(p) < margin;
   };
 
-  const boundary: ParkBoundary = {
-    contains: (x, z) => Math.hypot(x, z) <= radiusAt(Math.atan2(z, x)),
-    distanceToEdge,
+  const boundary: GardenBoundary = {
+    contains: (x, z) => insideAt(parkPointOfColumn(x, z)),
+    distanceToEdge: (x, z) => distanceToEdgeAt(parkPointOfColumn(x, z)),
+    containsAt: insideAt,
+    distanceToEdgeAt,
+    closerThanAt,
+    radiusAtAngle: radiusAt,
     area,
     perimeter,
     maxRadius,
     extent,
-    outline: () => points,
+    outline: () => columns,
+    outlineAt: () => vertices,
   };
-  registerFastEdgeTest(boundary, closerThan);
+  registerFastEdgeTest(boundary, (x, z, margin) => closerThanAt(parkPointOfColumn(x, z), margin));
   return boundary;
 }
 
+/** A park point's chart angle: the `(cos, sin)` convention the profile is sampled in. */
+function chartAngleOf(p: ParkPoint): number {
+  return Math.atan2(chartZOf(p), chartXOf(p));
+}
+
+/**
+ * The chart coordinates themselves, for the candidate grid and the profile's
+ * angle — naming cells, never measuring between points.
+ */
+function chartXOf(p: ParkPoint): number {
+  return p.parkX;
+}
+function chartZOf(p: ParkPoint): number {
+  return p.parkZ;
+}
+
+const _unit = /* @__PURE__ */ new Vector3();
+const _a = /* @__PURE__ */ new Vector3();
+const _b = /* @__PURE__ */ new Vector3();
+const _c = /* @__PURE__ */ new Vector3();
+const _q = /* @__PURE__ */ new Vector3();
+const _cross = /* @__PURE__ */ new Vector3();
+
 export interface ParkBoundaryOptions {
   readonly seed: number;
-  /** Enclosed area to hit, in square metres. */
+  /** Enclosed area to hit, in square metres of ground (on the sphere). */
   readonly targetArea: number;
   /** Bearing of the park gate, which the edge must pass exactly through. */
   readonly gateBearing: number;
-  /** Distance from the origin to the gate. */
+  /** Metres along the ground from the centre to the gate. */
   readonly gateRadius: number;
 }
 
@@ -579,7 +563,7 @@ export interface ParkBoundaryOptions {
  * origin, shrinking the wiggle as it goes, and only falls back to a plain
  * circle after {@link ATTEMPTS} failures.
  */
-export function generateParkBoundary(options: ParkBoundaryOptions): ParkBoundary {
+export function generateParkBoundary(options: ParkBoundaryOptions): GardenBoundary {
   return new DecidedBoundary(options);
 }
 
@@ -592,15 +576,15 @@ export function generateParkBoundary(options: ParkBoundaryOptions): ParkBoundary
  * game's modules have loaded, and nothing may ask about the edge before it —
  * a module-scope read of it before then is a `ParkUnavailable` at load.
  */
-class DecidedBoundary implements ParkBoundary {
+class DecidedBoundary implements GardenBoundary {
   private readonly options: ParkBoundaryOptions;
-  private decided: ParkBoundary | null = null;
+  private decided: GardenBoundary | null = null;
 
   constructor(options: ParkBoundaryOptions) {
     this.options = options;
   }
 
-  private get boundary(): ParkBoundary {
+  private get boundary(): GardenBoundary {
     return (this.decided ??= profileBoundary(decideBoundaryRadii(this.options)));
   }
 
@@ -630,6 +614,26 @@ class DecidedBoundary implements ParkBoundary {
 
   outline(): readonly (readonly [number, number])[] {
     return this.boundary.outline();
+  }
+
+  containsAt(p: ParkPoint): boolean {
+    return this.boundary.containsAt(p);
+  }
+
+  distanceToEdgeAt(p: ParkPoint): number {
+    return this.boundary.distanceToEdgeAt(p);
+  }
+
+  closerThanAt(p: ParkPoint, margin: number): boolean {
+    return this.boundary.closerThanAt(p, margin);
+  }
+
+  radiusAtAngle(angle: number): number {
+    return this.boundary.radiusAtAngle(angle);
+  }
+
+  outlineAt(): readonly ParkPoint[] {
+    return this.boundary.outlineAt();
   }
 }
 
@@ -675,11 +679,14 @@ export const CIRCULAR_PARK_AREA = Math.PI * GARDEN_PLAY_RADIUS * GARDEN_PLAY_RAD
  * boundary along with the rest of the park and the invariant suite's five seeds
  * genuinely get five different parks.
  */
-export const PARK_BOUNDARY: ParkBoundary = generateParkBoundary({
+export const PARK_BOUNDARY: GardenBoundary = generateParkBoundary({
   seed: PARK_SEED,
   targetArea: CIRCULAR_PARK_AREA * PARK_AREA_MULTIPLIER,
   gateBearing: ENTRANCE_ANGLE,
-  gateRadius: ENTRANCE_WALL_RADIUS,
+  // The gate is still placed by its world column (`entrance/layout.ts`), so the
+  // edge is pinned through the ground in that column: the walk out to it.
+  // Transitional — the entrance's own stage makes the gate a park point.
+  gateRadius: arcFromCentre(parkPointOfColumn(ENTRANCE_GATE_X, ENTRANCE_GATE_Z)),
 });
 
 /**
@@ -697,7 +704,7 @@ export const PARK_BOUNDARY: ParkBoundary = generateParkBoundary({
  * castle are the *same object* rather than two copies of one idea — the failure
  * mode #114 was made of.
  */
-export const GARDEN_PLAY_BOUNDARY: ParkBoundary = PARK_BOUNDARY;
+export const GARDEN_PLAY_BOUNDARY: GardenBoundary = PARK_BOUNDARY;
 
 /**
  * Where the ground stops, now that the park's edge moves.

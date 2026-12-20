@@ -1,4 +1,5 @@
 import { Vector3 } from 'three';
+import { parkPoint } from '../geo/parkPoint';
 import { BUILT_DECISIONS, PARK_FILE_FEATURES, PARK_FILE_FORMAT } from './parkFileName';
 import type { ParkFile } from './parkFile';
 /**
@@ -65,6 +66,17 @@ function isVector(value: unknown): value is TaggedVector {
 }
 
 
+/** A park point, tagged — `[parkX, parkZ]`, made again through `parkPoint`. */
+interface TaggedParkPoint {
+  readonly $p: readonly Json[];
+}
+
+
+function isParkPoint(value: unknown): value is TaggedParkPoint {
+  return typeof value === 'object' && value !== null && !Array.isArray(value) && Object.keys(value).length === 1 && '$p' in value;
+}
+
+
 /** A number JSON cannot carry, tagged. */
 interface TaggedNumber {
   readonly $n: 'Infinity' | '-Infinity' | 'NaN' | '-0';
@@ -98,6 +110,10 @@ export function unnum(value: Json, path: string): number {
 export function unplain(value: Json, path: string): unknown {
   if (value === null || typeof value !== 'object') return value;
   if (isTagged(value)) return unnum(value, path);
+  if (isParkPoint(value)) {
+    const [parkX, parkZ] = value.$p;
+    return parkPoint(unnum(parkX as Json, `${path}.parkX`), unnum(parkZ as Json, `${path}.parkZ`));
+  }
   if (isVector(value)) {
     const [x, y, z] = value.$v;
     return new Vector3(unnum(x as Json, `${path}.x`), unnum(y as Json, `${path}.y`), unnum(z as Json, `${path}.z`));

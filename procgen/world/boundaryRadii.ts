@@ -1,3 +1,4 @@
+import { GROUND_SPHERE_RADIUS } from '../../src/core/constants';
 import { Rng, TAU } from '../../src/core/mathUtils';
 import type { ParkBoundaryOptions } from '../../src/world/boundary';
 import { installBoundarySolver } from '../../src/world/prebuilt/solverPort';
@@ -92,11 +93,13 @@ export function solveBoundaryRadii(options: ParkBoundaryOptions): number[] {
     const discriminant = qb * qb - 4 * qa * qc;
     if (discriminant < 0) continue;
     const root = Math.sqrt(discriminant);
-    // The `+` root is the one that grows the park outward from the gate.
-    const b = (-qb + root) / (2 * qa);
+    // The plane's closed form is the first guess; the ground's area is then
+    // hit exactly by Newton on `B` (the gate pin fixing `A` from it): on the
+    // sphere a wedge of walk `r` holds `R² (1 - cos(r / R)) dθ`, not `r² / 2`.
+    const b = groundAreaB((-qb + root) / (2 * qa), u, gateU, gateRadius, targetArea);
+    if (b === null) continue;
     const a = gateRadius - b * gateU;
     if (!Number.isFinite(a) || !Number.isFinite(b) || a <= 0) continue;
-
     const radii: number[] = [];
     let smallest = Infinity;
     for (let i = 0; i < PROFILE_SAMPLES; i += 1) {
@@ -134,4 +137,39 @@ export function solveBoundaryRadii(options: ParkBoundaryOptions): number[] {
 
 // Installed on import: this module is what the Node loader requires the first
 // time the park's edge is asked about (`scripts/ts-extension-resolver-register.mjs`).
+/**
+ * **`B` such that the profile `A + B u(θ)`, pinned through the gate, encloses
+ * `targetArea` square metres of ground** — Newton from the plane's answer, on
+ * the very samples the boundary is built from. `null` if it will not settle,
+ * which the caller treats like any other unusable draw.
+ */
+function groundAreaB(
+  start: number,
+  u: (angle: number) => number,
+  gateU: number,
+  gateRadius: number,
+  targetArea: number,
+): number | null {
+  const R = GROUND_SPHERE_RADIUS;
+  const step = TAU / PROFILE_SAMPLES;
+  const samples: number[] = [];
+  for (let i = 0; i < PROFILE_SAMPLES; i += 1) samples.push(u((i / PROFILE_SAMPLES) * TAU));
+  let b = start;
+  for (let iteration = 0; iteration < 50; iteration += 1) {
+    let area = 0;
+    let slope = 0;
+    for (const sample of samples) {
+      const r = gateRadius + b * (sample - gateU);
+      area += R * R * (1 - Math.cos(r / R)) * step;
+      slope += R * Math.sin(r / R) * (sample - gateU) * step;
+    }
+    const miss = area - targetArea;
+    if (Math.abs(miss) <= targetArea * 1e-12) return b;
+    if (!(Math.abs(slope) > 1e-12)) return null;
+    b -= miss / slope;
+    if (!Number.isFinite(b)) return null;
+  }
+  return null;
+}
+
 installBoundarySolver((options) => recordBuilt('boundary', solveBoundaryRadii(options)));

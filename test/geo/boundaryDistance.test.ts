@@ -1,32 +1,39 @@
+import { Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 
-import { profileBoundary, REFINE } from '../../src/world/boundary.ts';
+import { profileBoundary, REFINE, type GardenBoundary } from '../../src/world/boundary.ts';
 import { solverBoundary } from '../../procgen/world/boundarySearch.ts';
 import { TAU } from '../../src/core/mathUtils.ts';
 import { edgeCloserThan } from '../../src/world/boundaryEdgeTest.ts';
+import { PLANET_RADIUS } from '../../src/world/geo/Geo.ts';
+import { angleToSegmentUnits } from '../../src/world/geo/geodesic.ts';
+import { arcFromCentre, directionOf, parkPoint, type ParkPoint } from '../../src/world/geo/parkPoint.ts';
 
 /**
- * **`profileBoundary`'s distance query, held to brute force.**
+ * **`profileBoundary`'s distance query, on the sphere, held to brute force.**
  *
- * `distanceToEdge` finds the nearest polygon *vertex* and then does real
- * point-to-segment work on the five segments beside it. That coarse pass used
- * to walk all 512 vertices, and walking them was **80.7% of the whole park
- * solve's CPU** — the rail generator asks this once per sample of every
- * candidate piece. It is a per-cell candidate list now: each grid cell
- * remembers every vertex that could be nearest anywhere inside it, which is
- * provably a superset of the winners, held in ascending index order so a tie
- * breaks the same way.
+ * The park's edge is a ring of park points (radii are walks from the centre),
+ * and `distanceToEdgeAt` is metres along the ground. It finds the nearest
+ * polygon *vertex* and then does real point-to-arc work on the five segments
+ * beside it. That coarse pass used to walk all 512 vertices, and walking them
+ * was **80.7% of the whole park solve's CPU** — the rail generator asks this
+ * once per sample of every candidate piece. It is a per-cell candidate list:
+ * each cell of a grid cut in the chart remembers every vertex that could be
+ * nearest *along the ground* anywhere inside it. The chart reads long, so the
+ * cell keeps a vertex unless even `sin Θ / Θ` of its chart distance is too far.
  *
  * Provably is not measurably, so this measures it, two ways:
  *
- * - against the **full scan**, which must agree **bit for bit** — anything
- *   less and the park a seed builds would quietly differ from the one it built
- *   yesterday;
- * - against **brute force over every segment**, which the file's own comment
- *   has claimed for weeks without a test existing to make it true. That is the
- *   looser clause (the ±2 refinement window is an approximation of its own,
- *   and this records how good it is) but it is the one that would catch a
- *   coarse pass that agrees with a broken full scan.
+ * - against the **full scan** in the same metric, which must agree **bit for
+ *   bit** — anything less and the grid has dropped a winner;
+ * - against **brute force over every segment**, the looser clause (the ±2
+ *   refinement window is an approximation of its own, and this records how
+ *   good it is) but the one that would catch a coarse pass that agrees with a
+ *   broken full scan.
+ *
+ * And a control: the chart's own nearest vertex is **not** the ground's
+ * nearest everywhere, so an oracle in chart metres would be a different
+ * instrument — this counts where they part.
  *
  * A circle is in the profile list on purpose: every vertex is then equidistant
  * from the centre, which is the case the candidate list cannot usefully narrow
@@ -34,36 +41,29 @@ import { edgeCloserThan } from '../../src/world/boundaryEdgeTest.ts';
  */
 
 const SAMPLES = 512;
+const R = PLANET_RADIUS;
+
+function units(boundary: GardenBoundary): Vector3[] {
+  return boundary.outlineAt().map((p) => directionOf(p, new Vector3()));
+}
 
 /**
- * The pre-acceleration coarse pass: the nearest vertex by a full scan.
- *
- * `REFINE` is **imported, never re-typed**. A hand-copied `2` here would keep
- * passing the day `boundary.ts` changed its window — both oracles would have
- * moved together and agreed with each other about the wrong thing — which is
- * CLAUDE.md's "two definitions of one thing, kept in step by hand", the most
- * reported bug shape in this repo.
+ * The pre-acceleration coarse pass, along the ground: the nearest vertex by a
+ * full scan, then the same `REFINE` window. `REFINE` is **imported, never
+ * re-typed** — a hand-copied `2` would keep passing the day `boundary.ts`
+ * changed its window.
  */
-function fullScanDistance(points: readonly (readonly [number, number])[], radii: readonly number[]) {
-  const count = points.length;
-  const radiusAt = (bearing: number): number => {
-    const t = ((bearing % TAU) + TAU) % TAU;
-    const scaled = (t / TAU) * count;
-    const i = Math.floor(scaled) % count;
-    const frac = scaled - Math.floor(scaled);
-    const a = radii[i] as number;
-    const b = radii[(i + 1) % count] as number;
-    return a + (b - a) * frac;
-  };
-  return (x: number, z: number): number => {
+function fullScanDistance(boundary: GardenBoundary) {
+  const vertex = units(boundary);
+  const count = vertex.length;
+  const q = new Vector3();
+  return (p: ParkPoint): number => {
+    directionOf(p, q);
     let coarse = 0;
-    let coarseBest = Infinity;
+    let coarseBest = -Infinity;
     for (let i = 0; i < count; i += 1) {
-      const [px, pz] = points[i] as readonly [number, number];
-      const dx = x - px;
-      const dz = z - pz;
-      const d = dx * dx + dz * dz;
-      if (d < coarseBest) {
+      const d = q.dot(vertex[i] as Vector3);
+      if (d > coarseBest) {
         coarseBest = d;
         coarse = i;
       }
@@ -71,41 +71,30 @@ function fullScanDistance(points: readonly (readonly [number, number])[], radii:
     let best = Infinity;
     for (let step = -REFINE; step <= REFINE; step += 1) {
       const i = (((coarse + step) % count) + count) % count;
-      const [ax, az] = points[i] as readonly [number, number];
-      const [bx, bz] = points[(i + 1) % count] as readonly [number, number];
-      const dx = bx - ax;
-      const dz = bz - az;
-      const lengthSq = dx * dx + dz * dz;
-      let t = lengthSq > 0 ? ((x - ax) * dx + (z - az) * dz) / lengthSq : 0;
-      t = t < 0 ? 0 : t > 1 ? 1 : t;
-      const d = Math.hypot(x - (ax + dx * t), z - (az + dz * t));
+      const d = angleToSegmentUnits(q, vertex[i] as Vector3, vertex[(i + 1) % count] as Vector3);
       if (d < best) best = d;
     }
-    return Math.hypot(x, z) <= radiusAt(Math.atan2(z, x)) ? best : -best;
+    best *= R;
+    return boundary.containsAt(p) ? best : -best;
   };
 }
 
-/** Every segment, projected onto properly — no coarse pass at all. */
-function bruteForceDistance(points: readonly (readonly [number, number])[]) {
-  const count = points.length;
-  return (x: number, z: number): number => {
+/** Every segment, measured along the ground — no coarse pass at all. */
+function bruteForceDistance(boundary: GardenBoundary) {
+  const vertex = units(boundary);
+  const count = vertex.length;
+  const q = new Vector3();
+  return (p: ParkPoint): number => {
+    directionOf(p, q);
     let best = Infinity;
     for (let i = 0; i < count; i += 1) {
-      const [ax, az] = points[i] as readonly [number, number];
-      const [bx, bz] = points[(i + 1) % count] as readonly [number, number];
-      const dx = bx - ax;
-      const dz = bz - az;
-      const lengthSq = dx * dx + dz * dz;
-      let t = lengthSq > 0 ? ((x - ax) * dx + (z - az) * dz) / lengthSq : 0;
-      t = t < 0 ? 0 : t > 1 ? 1 : t;
-      const d = Math.hypot(x - (ax + dx * t), z - (az + dz * t));
+      const d = angleToSegmentUnits(q, vertex[i] as Vector3, vertex[(i + 1) % count] as Vector3);
       if (d < best) best = d;
     }
-    return best;
+    return best * R;
   };
 }
 
-/** A circle at `kind` 0, then four star profiles of rising eccentricity. */
 function profile(kind: number): number[] {
   const radii: number[] = [];
   for (let i = 0; i < SAMPLES; i += 1) {
@@ -121,26 +110,23 @@ function profile(kind: number): number[] {
   return radii;
 }
 
-/** Inside, across the edge, outside, and the degenerate query at the origin. */
-function* queries(): Generator<readonly [number, number]> {
-  yield [0, 0];
+/** Park points on a chart grid over the whole park and past it, plus the centre. */
+function* queries(): Generator<ParkPoint> {
+  yield parkPoint(0, 0);
   for (let ix = -55; ix <= 55; ix += 1) {
-    for (let iz = -55; iz <= 55; iz += 1) yield [ix * 2.27, iz * 2.27];
+    for (let iz = -55; iz <= 55; iz += 1) yield parkPoint(ix * 2.27, iz * 2.27);
   }
 }
 
-describe('profileBoundary.distanceToEdge', () => {
+describe('profileBoundary.distanceToEdgeAt', () => {
   it('is bit-identical to the full 512-vertex scan it accelerates', () => {
     let checked = 0;
     for (let kind = 0; kind < 5; kind += 1) {
-      const radii = profile(kind);
-      const boundary = profileBoundary(radii);
-      const reference = fullScanDistance(boundary.outline(), radii);
-      for (const [x, z] of queries()) {
+      const boundary = profileBoundary(profile(kind));
+      const reference = fullScanDistance(boundary);
+      for (const p of queries()) {
         checked += 1;
-        // Not `toBeCloseTo`: a park is a deterministic function of these
-        // doubles, so "close" is a different park.
-        expect(boundary.distanceToEdge(x, z)).toBe(reference(x, z));
+        expect(boundary.distanceToEdgeAt(p)).toBe(reference(p));
       }
     }
     process.stderr.write(`boundary distance: ${checked} points agree bit-for-bit with the full scan\n`);
@@ -151,83 +137,135 @@ describe('profileBoundary.distanceToEdge', () => {
     let worst = 0;
     for (let kind = 0; kind < 5; kind += 1) {
       const boundary = profileBoundary(profile(kind));
-      const brute = bruteForceDistance(boundary.outline());
-      for (const [x, z] of queries()) {
-        const mine = boundary.distanceToEdge(x, z);
-        if (mine <= 0) continue; // outside: the sign is the profile's business, tested above
+      const brute = bruteForceDistance(boundary);
+      for (const p of queries()) {
+        const mine = boundary.distanceToEdgeAt(p);
+        if (mine <= 0) continue; // outside: the sign is the profile's business
         checked += 1;
-        const apart = Math.abs(mine - brute(x, z));
+        const apart = Math.abs(mine - brute(p));
         if (apart > worst) worst = apart;
       }
     }
-    process.stderr.write(
-      `boundary distance: ${checked} interior points, worst gap from brute force ${worst.toFixed(6)} m\n`,
-    );
-    // The ±2 refinement window is the only approximation left. It has never
-    // been measured before; 1 cm is a ceiling far above what it does (under a
-    // micrometre on these profiles) and far below anything the park asks.
+    process.stderr.write(`boundary distance: ${checked} interior points, worst gap from brute force ${worst.toFixed(6)} m\n`);
+    expect(checked).toBeGreaterThan(15000);
     expect(worst).toBeLessThan(0.01);
+  });
+
+  it('control: the chart\'s nearest vertex is not the ground\'s nearest everywhere', () => {
+    let parted = 0;
+    for (let kind = 1; kind < 5; kind += 1) {
+      const boundary = profileBoundary(profile(kind));
+      const outline = boundary.outlineAt();
+      const vertex = units(boundary);
+      const q = new Vector3();
+      for (const p of queries()) {
+        directionOf(p, q);
+        let chart = 0;
+        let chartBest = Infinity;
+        let ground = 0;
+        let groundBest = -Infinity;
+        for (let i = 0; i < outline.length; i += 1) {
+          const v = outline[i] as ParkPoint;
+          // flat-ok: the control's whole point is the chart's own (wrong) metric
+          const d = (p.parkX - v.parkX) ** 2 + (p.parkZ - v.parkZ) ** 2;
+          if (d < chartBest) {
+            chartBest = d;
+            chart = i;
+          }
+          const g = q.dot(vertex[i] as Vector3);
+          if (g > groundBest) {
+            groundBest = g;
+            ground = i;
+          }
+        }
+        if (chart !== ground) parted += 1;
+      }
+    }
+    process.stderr.write(`boundary distance control: chart and ground disagree on the nearest vertex at ${parted} points\n`);
+    expect(parted).toBeGreaterThan(100);
+  });
+
+  it('encloses its area on the ground, not on the chart', () => {
+    for (let kind = 0; kind < 5; kind += 1) {
+      const radii = profile(kind);
+      const boundary = profileBoundary(radii);
+      // A wedge of walk r holds R²(1 − cos(r/R)) dθ of the sphere.
+      let integral = 0;
+      let plane = 0;
+      for (const r of radii) {
+        integral += R * R * (1 - Math.cos(r / R)) * (TAU / radii.length);
+        plane += 0.5 * r * r * (TAU / radii.length);
+      }
+      expect(Math.abs(boundary.area - integral) / integral).toBeLessThan(1e-4);
+      // control: the chart's area — what the plane formula gives — is a different number
+      expect((plane - boundary.area) / boundary.area).toBeGreaterThan(0.01);
+    }
+  });
+
+  it('signs by its own profile', () => {
+    for (let kind = 0; kind < 5; kind += 1) {
+      const boundary = profileBoundary(profile(kind));
+      for (const p of queries()) {
+        const inside = arcFromCentre(p) <= boundary.radiusAtAngle(Math.atan2(p.parkZ, p.parkX));
+        expect(boundary.containsAt(p)).toBe(inside);
+        expect(boundary.distanceToEdgeAt(p) >= 0).toBe(inside);
+      }
+    }
   });
 });
 
-/**
- * **`edgeCloserThan` is `distanceToEdge(x, z) < margin`, for every input.**
- *
- * The rail generator asks only that boolean, and the fast test decides most
- * queries from a per-cell lower bound without measuring a distance. It must
- * never differ: a single flipped sample rejects or admits a different piece
- * and every park after it is a different park. So it is asked on a fine grid
- * (the origin, inside, across and beyond the edge) and on rings hugging the
- * edge at the margin itself, at margins from negative through zero to well
- * past a cell's width, and compared to the measured answer every time.
- *
- * Proved able to fail (fix/sb-trainsearch, these five profiles): with the
- * shortcut's sign inverted in `boundary.ts`, 195056 of 615760 queries
- * disagree; with the bound taken as the cell centre's own distance (no
- * half-diagonal, no rounding shave), 17810 do; with the certainly-inside
- * radius taken as the largest sample instead of the smallest, 34404 do.
- */
-describe('edgeCloserThan', () => {
+describe('closerThanAt', () => {
+  it('gives the same boolean as distanceToEdgeAt < margin', () => {
+    let checked = 0;
+    let disagreements = 0;
+    for (let kind = 0; kind < 5; kind += 1) {
+      const boundary = profileBoundary(profile(kind));
+      const radii = profile(kind);
+      for (const margin of [-3, -0.5, 0, 0.5, 1.8, 2.4, 6, 15]) {
+        const ask = (p: ParkPoint): void => {
+          checked += 1;
+          if (boundary.closerThanAt(p, margin) !== boundary.distanceToEdgeAt(p) < margin) disagreements += 1;
+        };
+        for (const p of queries()) ask(p);
+        // Hard by the edge, either side of the margin: along each vertex's own ray.
+        for (let i = 0; i < radii.length; i += 1) {
+          const angle = (i / radii.length) * TAU;
+          const r = radii[i] as number;
+          for (const k of [-margin - 0.01, -margin, -margin + 0.01, margin - 0.01, margin, margin + 0.01]) {
+            ask(parkPoint(Math.cos(angle) * (r - k), Math.sin(angle) * (r - k)));
+          }
+        }
+      }
+    }
+    process.stderr.write(`closerThanAt: ${checked} queries, ${disagreements} disagree with distanceToEdgeAt < margin\n`);
+    expect(disagreements).toBe(0);
+    expect(checked).toBeGreaterThan(500000);
+  });
+});
+
+describe('edgeCloserThan on the world-column face', () => {
   it('gives the same boolean as distanceToEdge < margin', () => {
     let checked = 0;
     let disagreements = 0;
     for (let kind = 0; kind < 5; kind += 1) {
       const boundary = profileBoundary(profile(kind));
       const fast = edgeCloserThan(boundary);
-      const outline = boundary.outline();
-      for (const margin of [-3, -0.5, 0, 0.5, 1.8, 2.4, 6, 15]) {
-        const ask = (x: number, z: number): void => {
-          checked += 1;
-          if (fast(x, z, margin) !== boundary.distanceToEdge(x, z) < margin) disagreements += 1;
-        };
-        for (const [x, z] of queries()) ask(x, z);
-        for (let i = 0; i < outline.length; i += 1) {
-          const [vx, vz] = outline[i] as readonly [number, number];
-          const r = Math.hypot(vx, vz);
-          for (const k of [-margin - 0.01, -margin, -margin + 0.01, margin - 0.01, margin, margin + 0.01]) {
-            ask((vx / r) * (r - k), (vz / r) * (r - k));
+      for (const margin of [-3, 0, 1.8, 6]) {
+        for (let ix = -40; ix <= 40; ix += 1) {
+          for (let iz = -40; iz <= 40; iz += 1) {
+            checked += 1;
+            const x = ix * 2.6;
+            const z = iz * 2.6;
+            if (fast(x, z, margin) !== boundary.distanceToEdge(x, z) < margin) disagreements += 1;
           }
         }
       }
     }
-    process.stderr.write(`edgeCloserThan: ${checked} queries, ${disagreements} disagree with distanceToEdge < margin\n`);
+    process.stderr.write(`edgeCloserThan (columns): ${checked} queries, ${disagreements} disagree\n`);
     expect(disagreements).toBe(0);
-    expect(checked).toBeGreaterThan(500000);
   });
 });
 
-/**
- * **The same promise for `solverBoundary`'s fast test**, whose distance is a
- * formula over two interpolated tables rather than a geometric distance, so
- * its bracket is a different argument (`solverCloserThan` in `boundary.ts`).
- * Asked the same way: a grid through the origin cell, inside, across and
- * beyond the edge, and rings hugging the edge at the margin itself.
- *
- * Proved able to fail (fix/sb-trainsearch2, these five profiles): the lower
- * bound taken from the cell's nearest point instead of its farthest, 26561 of
- * 615760 disagree; the upper bound from the farthest instead of the nearest,
- * 23184; the sample range not widened past the corners' own indices, 3337.
- */
 describe('edgeCloserThan on solverBoundary', () => {
   it('gives the same boolean as distanceToEdge < margin', () => {
     let checked = 0;
@@ -242,7 +280,9 @@ describe('edgeCloserThan on solverBoundary', () => {
           checked += 1;
           if (fast(x, z, margin) !== boundary.distanceToEdge(x, z) < margin) disagreements += 1;
         };
-        for (const [x, z] of queries()) ask(x, z);
+        for (let ix = -55; ix <= 55; ix += 1) {
+          for (let iz = -55; iz <= 55; iz += 1) ask(ix * 2.27, iz * 2.27);
+        }
         for (let i = 0; i < outline.length; i += 1) {
           const [vx, vz] = outline[i] as readonly [number, number];
           const r = Math.hypot(vx, vz);
