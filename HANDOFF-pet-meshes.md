@@ -123,3 +123,40 @@ pink insides exactly.
   `art/pet-snakes` from main, worktree `pet-snakes`, plus their clothes if
   their bodies suit any.
 
+## PAUSED 21 Dec (Jim paused all work) — open items
+1. **#1001 merges after #992.** Head fffb2e58b (main merged in; the three
+   conflicts, Game.ts/main.ts/Hotel.ts, were both sides adding a deep link —
+   kept both, nothing of main's removed). Reds on its CI that are not its own:
+   check:hotel wardrobe pillar (#1004 fixes), vite.config.ts imports, tap-dash,
+   ball-pit (main's, unmasked by #1003), and the procgen shard map (item 3).
+2. **The shoe/dress through #992's wardrobe door: FIXED in #1001** (7de50e48b).
+   `petWardrobe()` measures each garment into the cabinet; pairs of shoes are
+   left + right. Test `test/hotel/pet-wardrobe-holds-its-clothes.test.ts`,
+   red first on the old placement: sun dress 119 mm out the right side,
+   raincoat 57 mm out the left, trainers 3 mm into the floor. Screenshot after:
+   scratchpad `pet-meshes/wardrobe-fixed-crop.png`.
+3. **Main's procgen suite is red**: b37a30690 added `test/geo/parkPoint.test.ts`
+   in no shard, so every shard's config throws. Fix pushed on branch
+   `fix/shard-park-point` (aa29fe58b), **no PR opened yet**. Proved: shard 1
+   list failed before, shards 1-2 list clean after; shards 3-6 not re-listed.
+4. **The snakes to model** (Noodle Plush, Minty Snake): not started. Branch
+   `art/pet-snakes` exists (= origin/main, no commits), worktree `pet-snakes`.
+   Findings so far:
+   - `src/art/models/snake.ts`: a snake is N squashed instanced spheres along
+     a CatmullRom path with a travelling sine, plus the creatures kit's
+     **already authored** head. The spheres are the primitive part.
+   - Only `createPetSnake` and `createNoodlePlush` need changing; both use a
+     private pool. The Reptile House's 30 snakes share pools (2 draw calls
+     for the hall) — leave them, say so.
+   - Plan: one authored tapered tube body (Blender, straight along the spine,
+     belly/bands in its UV texture) skinned to the spine in code each frame
+     (per-vertex body fraction u + cross-section offset -> spine point +
+     side*x + up*y, normals rotated likewise; no allocation per frame, see
+     `check:hot-path-churn`). Opt-in option on `createSnake`, used by the two.
+   - Pipeline to extend: `art/blend/pets_build.py`/`pets_constants.py`/
+     `pets_export.py`, `pnpm run blend:pets`, `scripts/pack-pets-asset.mts`.
+     Mind the boot budget (pets.glb is in it; #1010 is about it being over).
+   - Clothes: snakes suit hats only (`SHAPE_SLOTS.snake`), already in #1001
+     and fitted to the head, which is unchanged — nothing new to make.
+   - Before/after renders wanted, as for the other pets.
+
