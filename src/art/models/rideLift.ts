@@ -38,10 +38,24 @@ const FRAME_IN = 0.02;
 /** The leaves' thickness, and how far inside the jambs they slide. */
 const LEAF = 0.04;
 const LEAF_IN = 0.09;
-/** Where the posts and glass stand on the plinth: its top, a little under the bottom stop's floor. */
-const PLINTH_TOP = -0.14;
+/**
+ * Where the posts and glass stand on the plinth: its top, under the bottom
+ * stop's floor by more than the car's floor slab and its ink — at -0.14 the
+ * car's outline hung 6 mm over it, a 5.5 m² seam (`check:coplanar`).
+ */
+const PLINTH_TOP = -0.2;
 /** The car's floor slab and ceiling. */
 const CAR_SLAB = 0.12;
+/** How far the car's pillars run into its floor and its ceiling, so neither their ends nor their ink lie in a slab's face. */
+const PILLAR_SINK = 0.06;
+/**
+ * The gap between a stop's two leaves when shut: side by side, never
+ * overlapping in one plane, and wide enough that one leaf's ink is clear of the
+ * other's end (at 2 cm it stood 8 mm off it).
+ */
+const LEAF_GAP = 0.04;
+/** How far in from the car's slab edges its pillars stand, so a pillar's face and ink are clear of the slabs'. */
+const PILLAR_IN = 0.03;
 /** The roof slab, over the top of the shaft. */
 const ROOF = 0.18;
 
@@ -156,7 +170,8 @@ export function createRideLift(rise: number): RideLiftModel {
 
   // The doors: two leaves at each stop, sliding inside the jambs.
   const leafZ = hd - FRAME_IN - FRAME - LEAF_IN + LEAF / 2;
-  const leafHalf = door / 2 + 0.01;
+  // Each leaf runs from the gap in the middle to a couple of centimetres behind its jamb.
+  const leafHalf = (door - LEAF_GAP / 2 + 0.02) / 2;
   const doorsAt = (sz: number, sill: number): RideLiftDoors => {
     const leaves = [-1, 1].map((sx) => {
       const leaf = box(leafMaterial, -leafHalf, leafHalf, sill + 0.01, sill + RIDE_LIFT_DOOR_HEIGHT - 0.01, sz * leafZ - LEAF / 2, sz * leafZ + LEAF / 2, 0.012);
@@ -168,7 +183,7 @@ export function createRideLift(rise: number): RideLiftModel {
     });
     const set = (open01: number): void => {
       const open = Math.min(1, Math.max(0, open01));
-      for (const { leaf, sx } of leaves) leaf.position.x = sx * (leafHalf - 0.005 + open * (2 * leafHalf - 0.02));
+      for (const { leaf, sx } of leaves) leaf.position.x = sx * (leafHalf + LEAF_GAP / 2 + open * (2 * leafHalf - 0.02));
     };
     set(0);
     return { setOpen: set };
@@ -187,7 +202,9 @@ export function createRideLift(rise: number): RideLiftModel {
   car.add(box(carMaterial, -cw, cw, RIDE_LIFT_CAR_HEIGHT, RIDE_LIFT_CAR_HEIGHT + CAR_SLAB, -cd, cd, 0.014));
   for (const sx of [-1, 1]) {
     for (const sz of [-1, 1]) {
-      car.add(box(carMaterial, sx * (cw - 0.04) - 0.04, sx * (cw - 0.04) + 0.04, 0, RIDE_LIFT_CAR_HEIGHT, sz * (cd - 0.04) - 0.04, sz * (cd - 0.04) + 0.04, 0.01));
+      const pxc = cw - PILLAR_IN - 0.04;
+      const pzc = cd - PILLAR_IN - 0.04;
+      car.add(box(carMaterial, sx * pxc - 0.04, sx * pxc + 0.04, -PILLAR_SINK, RIDE_LIFT_CAR_HEIGHT + PILLAR_SINK, sz * pzc - 0.04, sz * pzc + 0.04, 0.01));
     }
     car.add(box(frameMaterial, sx * (cw - 0.12) - 0.025, sx * (cw - 0.12) + 0.025, 0.92, 0.97, -cd + 0.1, cd - 0.1, 0.008));
   }
