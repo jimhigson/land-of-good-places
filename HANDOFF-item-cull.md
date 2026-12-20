@@ -66,11 +66,18 @@ Run `node scripts/horizon-measure.mts --url ... --radius 198 --sample-ms 4000 --
   (`ITEM_CULL` in Game.ts, `chunkPart`, 15.6 KB). `declareItems` moved to
   `world/itemDeclarations.ts` so staticBatch does not pull it back in.
   `itemCull` is null until it lands, and those frames are drawn whole.
-  Approximate boot set from `vite build` (scratchpad `bootdiff.mjs`): main
-  c62e93208 5,243,848 B against a budget of 5,242,880 B, which may mean main is
-  already over by itself (#997?); the branch is +5.3 KB, mostly import lines
-  from chunk reshuffling. The real check on main c62e93208 is queued under the
-  lock.
+  CI on 5868a53fe: boot set 5114 KB of 5120 KB, passing.
+- Bug caught by CI (check:cull-audit, shard 11) and fixed in 313e45cc6: the
+  declareItems move turned `!declared.has(g)` into `!declaredItems(g) !==
+  undefined`, which is always true. The fairy lights (transparent, declared)
+  were then drawn whole, 10,560 tris off screen everywhere.
+- CI reds that are main's, not this branch's: shard 6 check:nav-frame ("she
+  walked into the castle mall"; fix/main-ci-reds has it) and shard 11
+  check:served-claw-machine (#994's Catch it! selects the wild Keeb-Kerb). It
+  runs after cull-audit in the same shard.
+- PR #991's body was another PR's text: it was created from a shared
+  scratchpad file. It has been rewritten from `ic-pr991-body.md`. Never use
+  `pr-body.md` there.
 
 ## Still to do
 - Read the render-budget and boot-chunk results and fix any red.
