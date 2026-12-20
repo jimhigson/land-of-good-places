@@ -37,9 +37,14 @@ or a small own one before the park exists (character creator, welcome back).
 - [x] 7909509a0: hair includes the ponytail (root-hung tail gathered with the
       head), face paint open-eyed + 2.5em rows, glasses three-quarter view,
       chip signature includes `hasPicture` so it redraws when a picture lands
-- [ ] run 2 verify (tsc, flat-primitives, labels, build, shots) — results in
-      the scratchpad `model-icons/verify.log`
-- [ ] CI green on the newest head
+- [x] run 2 verify on 7909509a0: tsc 0, check:flat-primitives 0,
+      check:labels 0, vite build 0, shots 0. Chip now shows the ice cream,
+      face paint rows show painted faces, Swishy Pony shows its tail, the
+      100% parade marches models (120 of 120 pictures). Cute-o-dex section
+      signs: 11 of 12 are models; the 12th is the secrets 🌟 (no model).
+- [x] CI on e475d3c32: all 54 checks pass. Preview:
+      https://pr-968-e475d3c-land-of-good-places.blockstack.workers.dev
+- [ ] rebase onto main once `feat/map-real-icons` merges (no PR for it yet)
 
 Ice cream stall link: `/castle?deck=0&at=0,-4.76` (stand spot of the
 `iceCream` unit, computed with shopLocalToBuilding + SHOP_STAND_Z).
