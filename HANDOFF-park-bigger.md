@@ -22,6 +22,15 @@ Jim, 19 Dec 2026: "the park is getting quite crowded, increase the total park ar
 Old parks: max edge 103-115 m, mean 84.6. New: mean ~103.6, max ~141.
 
 ## Status
+**20 Dec 07:40: coordinator folded PR #980 (feat/ride-lifts 08fea5d7e, contains main d6634c845) in.**
+Merged clean as c4daf388d (stationPlot.ts carries both: planet-angle band + lift reach; nearEdge
+2.76-3.26). tsc 0, typecheck:test 0. Balloon left out (coordinator: it merges on its own).
+Run 4 (scratchpad/pbig-run4.sh, source 25efde36e88b): seed 5 with LGP_RESTART_LANES=4 first,
+others via queue workers (pbig-worker.sh, queue pbig-queue.txt), 4 now + 2 after seed 5.
+Lock held by pbig-chain3.sh until scratchpad/pbig-seeds.done. On seed 5 accepted: commit
+parks/5.json + manifest, two headless shots (top-down, eye height from the gate) -> send paths
+to coordinator (no local server for Jim; PR preview is gated on all 16 parks in ci.yml).
+After the solve: check:layout-rung MACHINERY_SEED 14 re-pick (from #980's handoff).
 - [x] tsc + typecheck:test (exit 0, after all fixes)
 - [x] seed 5 solved: restart 1 accepted, 146 measures, proven (61257a50f). Edge mean 103.9 (main 84.7) = area x1.505
 - [x] balloon: placement f2d9148ca exists now but is a runtime search over the built park, no park file touched -> needs no re-solve; NOT cherry-picked.
