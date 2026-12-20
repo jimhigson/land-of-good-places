@@ -1497,6 +1497,8 @@ export class Game {
       if (stallId === 'hotelSuite') return this.world.hotel.requestEnterSuite();
       // …and her own bedroom in it, in front of her walk-in wardrobe.
       if (stallId === 'hotelWardrobe') return this.world.hotel.requestEnterWardrobe();
+      // …and the pets' wardrobe behind her bed, a pet sent to choose at once.
+      if (stallId === 'hotelPetWardrobe') return this.world.hotel.requestEnterPetWardrobe();
       // Not a ride either: the Reptile House's front door from outside
       // (`/reptile-house-door`) — on the forecourt while the park has no plot
       // for the building. The hall itself (`/reptile-house`) is its own
