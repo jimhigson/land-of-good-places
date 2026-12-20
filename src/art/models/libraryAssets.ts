@@ -220,6 +220,9 @@ export const OWN = {
   doormatBorder: { colour: PALETTE.markerSky },
   skirtPlinth: { colour: PALETTE.stoneGreyLight },
   skirtSteps: { colour: PALETTE.stoneGrey },
+  // The ramp up the steps: the plinth's pale stone, so it reads as the
+  // plinth flowing down to the path, apart from the darker steps behind it.
+  ramp: { colour: PALETTE.stoneGreyLight, outline: 0.03 },
 } satisfies Record<string, PartStyle>;
 
 /** One material per paint, shared by every part painted with it. */
@@ -490,6 +493,52 @@ export function createLibrarySkirt(depth: number): Group {
     root.add(mesh);
   }
   return root;
+}
+
+/** Where the ramp runs, building-local: `Library.ts` works it out from the layout and the measured steps. */
+export interface LibraryRampSpec {
+  /** Half its width across the facade, centred on x 0. */
+  readonly halfWidth: number;
+  /** Its foot, out on the path, where its top is at the base (local y 0). */
+  readonly footZ: number;
+  /** Where its top reaches `top`, up on the steps. */
+  readonly topZ: number;
+  /** The height it climbs to: the plinth's walkable top. */
+  readonly top: number;
+  /** How far its sides run down under the base, to meet the ground. */
+  readonly depth: number;
+}
+
+/**
+ * **The ramp up to the front door** — a wedge of the plinth's pale stone laid
+ * up the middle of the steps from the path, one plane from its foot to the
+ * plinth's height. A box with its corners moved: its top tilted into the
+ * slope, its sides run down under the ground; its base and its back (both
+ * buried in the ground or the steps) taken out, as the skirt's top is.
+ */
+export function createLibraryRamp(spec: LibraryRampSpec): Mesh {
+  const run = spec.footZ - spec.topZ;
+  if (run <= 0) throw new Error(`libraryAssets: the ramp's foot (${spec.footZ}) is not out past its top (${spec.topZ})`);
+  const box = new BoxGeometry(spec.halfWidth * 2, 1, run);
+  const position = box.getAttribute('position') as BufferAttribute;
+  for (let i = 0; i < position.count; i += 1) {
+    const z = spec.topZ + run / 2 + position.getZ(i);
+    const y = position.getY(i) > 0 ? (spec.top * (spec.footZ - z)) / run : -spec.depth;
+    position.setXYZ(i, position.getX(i), y, z);
+  }
+  // `BoxGeometry` builds its faces +x, -x, +y, -y, +z, -z: keep the sides,
+  // the slope and the front (the foot, out on the path); drop the base (-y)
+  // and the back (-z, inside the steps).
+  const index = box.getIndex();
+  const [, , , base, , back] = box.groups;
+  if (!index || !base || !back) throw new Error('libraryAssets: a box with no base or back face to take out');
+  const kept = Array.from(index.array);
+  kept.splice(back.start, back.count);
+  kept.splice(base.start, base.count);
+  box.setIndex(kept);
+  box.clearGroups();
+  box.computeVertexNormals();
+  return ownPart('library-ramp', box, OWN.ramp);
 }
 
 // ---------------------------------------------------------------------------

@@ -7,7 +7,7 @@ import {
   REPTILE_FOOTPRINT_RADIUS,
   REPTILE_LIPS_REACH,
 } from './reptileHouse/layout';
-import { LIBRARY_BOUNDING_RADIUS, LIBRARY_FOOTPRINT_RADIUS, LIBRARY_STEPS_FRONT_Z } from './library/layout';
+import { LIBRARY_BOUNDING_RADIUS, LIBRARY_DOORMAT_Z, LIBRARY_FOOTPRINT_RADIUS, LIBRARY_STEPS_FRONT_Z } from './library/layout';
 import { ARCADE_BOUNDING_RADIUS, ARCADE_FOOTPRINT_RADIUS } from './arcade/dimensions';
 import {
   SPOOKY_HOUSE_BOUNDING_RADIUS,
@@ -415,7 +415,7 @@ const AUTHORED_MANIFEST: readonly ManifestEntry[] = [
     boundingRadius: LIBRARY_BOUNDING_RADIUS,
     band: { min: 24, max: 90 },
     door: {
-      reach: LIBRARY_STEPS_FRONT_Z + SPUR_PAVED_REACH + BUILT_SOLID_MARGIN,
+      reach: LIBRARY_DOORMAT_Z,
       pavedTo: LIBRARY_STEPS_FRONT_Z,
       apronWalked: true,
     },
