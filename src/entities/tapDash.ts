@@ -224,11 +224,12 @@ export function dashBoostToFit(walkLeft: number, wallLeft: number): number {
   // The brake into the marker (`dashBoostNow`) costs `DASH_BRAKE_SECONDS ·
   // ln B` more wall time than cruising its ground at B would, so B is what
   // walks `walkLeft` in `wallLeft` less that: `B = walkLeft / (wallLeft −
-  // c·ln B)`, found by a few steps from the brake-less answer (each step
-  // moves it by c / wallLeft of the last, a few percent). At B = 1 the brake
-  // costs nothing, so a journey just past the budget is sped up just past 1.
+  // c·ln B)`, found by steps from the brake-less answer: each leaves about
+  // c / wallLeft (a few percent) of the last one's error, so eight leave none
+  // a check can see. At B = 1 the brake costs nothing, so a journey just past
+  // the budget is sped up just past 1.
   let boost = Math.min(DASH_MAX_BOOST, walkLeft / Math.max(wallLeft, DASH_LAST_SECONDS));
-  for (let step = 0; step < 4; step += 1) {
+  for (let step = 0; step < 8; step += 1) {
     boost = Math.min(DASH_MAX_BOOST, walkLeft / Math.max(wallLeft - DASH_BRAKE_SECONDS * Math.log(boost), DASH_LAST_SECONDS));
   }
   return boost;
