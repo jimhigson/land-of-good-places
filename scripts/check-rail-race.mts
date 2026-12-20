@@ -483,7 +483,7 @@ say('');
   const barGeometry = duckBarAssetGeometry('bar');
   barGeometry.computeBoundingBox();
   const barHalfDepth = barGeometry.boundingBox
-    ? -barGeometry.boundingBox.min.y
+    ? -barGeometry.boundingBox.min.y // flat-ok: the bar asset's own geometry, in its own frame before any placement, so -Y is its depth
     : 0;
 
   // **The cart is placed by the game's own `placeRaceCart`, lean and all.**
@@ -1264,7 +1264,7 @@ say('');
     `flat-bed   in her chair: head top ${ducked.headTop.toFixed(2)} ducked / ${upright.headTop.toFixed(2)} ` +
       `upright against the bar's underside at ${barUnderside.toFixed(2)} (clears by ` +
       `${(barUnderside - ducked.headTop).toFixed(2)}, strikes by ${(upright.headTop - barUnderside).toFixed(2)}); ` +
-      `chair ${ducked.chair.min.y.toFixed(3)}..${ducked.chair.max.y.toFixed(2)} over a deck at ${deck.toFixed(3)}, ` +
+      `chair ${ducked.chair.min.y.toFixed(3)}..${ducked.chair.max.y.toFixed(2)} over a deck at ${deck.toFixed(3)}, ` + // flat-ok: chairPose's boxes are in the cart's own frame (toCart), so +Y is the deck's up
       `${ducked.chair.min.x.toFixed(2)}..${ducked.chair.max.x.toFixed(2)} across`,
   );
   require(
@@ -1284,8 +1284,8 @@ say('');
   );
   // On the deck, not through it, and not hanging off its sides.
   require(
-    Math.abs(ducked.chair.min.y - deck) < 0.02 * route.scale,
-    `her chair's lowest point is at ${ducked.chair.min.y.toFixed(3)} m and the deck's top at ${deck.toFixed(3)} m — ` +
+    Math.abs(ducked.chair.min.y - deck) < 0.02 * route.scale, // flat-ok: the chair's box in the cart's own frame (toCart), against the deck's top in that frame
+    `her chair's lowest point is at ${ducked.chair.min.y.toFixed(3)} m and the deck's top at ${deck.toFixed(3)} m — ` + // flat-ok: the same cart-frame box
       'the chair is not standing on the flat-bed.',
   );
   require(
