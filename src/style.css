@@ -1074,16 +1074,19 @@ kbd {
    open/close transition comes free from the rules above, and its body is built
    from the creator's `.charcreate-body` / `.charcreate-preview` /
    `.charcreate-controls` (GAME_DESIGN.md's PREVIEW RULE). What is different —
-   a full-bleed card that is nearly all face, and a tray of small glyph buttons
-   — is below. */
+   a full-bleed card that is nearly all face, a tray of small glyph buttons,
+   and wash-off and close over the picture's top corners — is below. */
 
 /* **Her face is the screen** (Jim, 19 Dec 2026: "their face should be >50%
    of the screen, showing their body doesn't matter and the buttons don't need
    to be very large"). The card is full-bleed, the preview fills all of it but
    one small tray, and the tray is a strip along the bottom held upright and a
-   column down the right on its side — never over the picture, so no button
-   sits on her face. `FacePaintPanel`'s `FACE_MARGIN` frames the face to more
-   than half the screen inside what is left.
+   column down the right on its side. The tray holds only the designs: wash-off
+   and close sit over the preview's top corners (Jim, 20 Dec, on #982: "the
+   clean off and exit buttons can be overlaid on the top corners instead"),
+   where there is only her hair, her hat or sky, never her face.
+   `FacePaintPanel`'s `FACE_MARGIN` frames the face to more than half the
+   screen inside what is left.
 
    Every rule here is scoped under `.facepaint-card` (two classes), so it wins
    over the creator's `.charcreate-*` rules — including the phone ones in their
@@ -1161,10 +1164,21 @@ kbd {
   gap: 0.375rem;
 }
 
-.facepaint-actions {
-  display: flex;
-  justify-content: space-between;
-  gap: 0.375rem;
+/* Over the preview's top corners, clear of a notch or rounded corner on
+   whichever edge they meet (`env(safe-area-inset-*)`), and above the canvas,
+   which `FacePaintPanel` appends after them. */
+.facepaint-corner {
+  position: absolute;
+  z-index: 1;
+  top: calc(0.5rem + env(safe-area-inset-top));
+}
+
+.facepaint-washoff {
+  left: calc(0.5rem + env(safe-area-inset-left));
+}
+
+.facepaint-close {
+  right: calc(0.5rem + env(safe-area-inset-right));
 }
 
 /* Small glyph buttons — 2.75rem, never under 44px at the root scale's 20px
@@ -1226,9 +1240,9 @@ kbd {
   cursor: default;
 }
 
-/* Held upright: the tray is a strip along the bottom — wash-off and close at
-   either end of one row, the designs in as few rows as fit under it, nearest
-   the thumbs. On its side, a column of three down the right. */
+/* Held upright: the tray is a strip along the bottom — the designs in as few
+   rows as fit, nearest the thumbs. On its side, a column of three down the
+   right. */
 @media (orientation: portrait) {
   .facepaint-card .charcreate-body {
     flex-direction: column;
