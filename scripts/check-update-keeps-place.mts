@@ -378,6 +378,9 @@ async function runCase(
     step('placed; waiting for the autosave');
     const onA = await savedPlaceAfter(page, placedAt, 600_000);
     lines.push(`  build A, before the update: ${show(onA)}   [entry ${await entryOf(page)}]`);
+    // Said, not asserted: whether a mid-play update could ask her at all.
+    const gateMounted = await within(page.evaluate(() => !!document.querySelector('.update-gate')), 60_000, 'finding the gate');
+    lines.push(`  update gate in the page while she plays on A: ${gateMounted ? 'yes' : 'NO — a mid-play update cannot ask her'}`);
     assert(onA !== null, 'build A never wrote a place — the case never got going');
     assert(
       onA.space === c.space,
