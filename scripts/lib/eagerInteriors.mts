@@ -36,6 +36,10 @@ import * as spookyHouse from '../../src/art/models/spookyHouse.ts';
 import { SPOOKY_HOUSE_MODEL } from '../../src/world/spookyHouse/model.ts';
 import * as welcomeSign from '../../src/art/models/welcomeSign.ts';
 import { WELCOME_SIGN_MODEL } from '../../src/world/entrance/welcomeSignModel.ts';
+import * as wheelchairGlb from '../../src/art/assets/wheelchairGlb.ts';
+import { WHEELCHAIR_GLB } from '../../src/art/models/wheelchair.ts';
+import * as arcadeGlb from '../../src/art/assets/arcadeGlb.ts';
+import { ARCADE_EXTERIOR_GLB } from '../../src/world/arcade/exteriorModel.ts';
 
 REPTILE_HALL.provide(reptileHall);
 FERRIS_SHOW.provide(ferrisShow);
@@ -51,8 +55,11 @@ CRUISER_STATION_MODEL.provide(cruiserStation);
 FERRIS_KIOSK_MODEL.provide(ferrisKiosk);
 SPOOKY_HOUSE_MODEL.provide(spookyHouse);
 WELCOME_SIGN_MODEL.provide(welcomeSign);
+// The wheelchair's bytes: the crowd has chairs in it, and so may she.
+WHEELCHAIR_GLB.provide(wheelchairGlb);
+ARCADE_EXTERIOR_GLB.provide(arcadeGlb);
 
-const missing = [...LAZY_INTERIORS, ...LAZY_BODIES, CRUISER_CAR_MODEL, CRUISER_STATION_MODEL, FERRIS_KIOSK_MODEL, SPOOKY_HOUSE_MODEL, WELCOME_SIGN_MODEL].filter((part) => part.loaded === null).map((part) => part.name);
+const missing = [...LAZY_INTERIORS, ...LAZY_BODIES, CRUISER_CAR_MODEL, CRUISER_STATION_MODEL, FERRIS_KIOSK_MODEL, SPOOKY_HOUSE_MODEL, WELCOME_SIGN_MODEL, WHEELCHAIR_GLB, ARCADE_EXTERIOR_GLB].filter((part) => part.loaded === null).map((part) => part.name);
 if (missing.length > 0) {
   throw new Error(`eagerInteriors: ${missing.join(', ')} not provided — add it to scripts/lib/eagerInteriors.mts`);
 }

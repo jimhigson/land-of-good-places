@@ -23,7 +23,7 @@ import { buildHair, type HairPart, type HairStyle } from './hair';
 import { buildBackpacks, type BackpackKind, type BackpackPart } from './backpacks';
 import { buildShoes, type ShoeKind, type ShoePart } from './shoes';
 import { kidAssetMesh } from './kidAsset';
-import { createWheelchair, poseInWheelchair, WHEELCHAIR_BACKREST_REAR_Z, type WheelchairHandle } from './wheelchair';
+import { createWheelchair, poseInWheelchair, wheelchairBackrestRearZ, type WheelchairHandle } from './wheelchair';
 
 /**
  * The player kid — Eleri by default.
@@ -1288,7 +1288,7 @@ export function createKid(options: KidOptions = {}): KidHandle {
  * The bag's parts keep their own `body`-metre placings; only their parent
  * changes, to the chair's `bagMount`, which is moved back by however far puts
  * the front of the bag she wears against the backrest's back
- * (`BackpackRig.frontOf`, `WHEELCHAIR_BACKREST_REAR_Z`). Nothing is copied or
+ * (`BackpackRig.frontOf`, `wheelchairBackrestRearZ`). Nothing is copied or
  * rebuilt, so the groups `BackpackPeek`, `WornKeychain` and `WornJetpack` hold
  * for the life of the character are the very ones that move.
  */
@@ -1303,7 +1303,7 @@ function seatInWheelchair(
   const bag: readonly Object3D[] = [...(backpackRig?.parts.map((part) => part.mesh) ?? []), ...carried];
   let out = false;
   const bagOffset = (kind: BackpackKind): number =>
-    backpackRig ? WHEELCHAIR_BACKREST_REAR_Z - backpackRig.frontOf(kind) : 0;
+    backpackRig ? wheelchairBackrestRearZ() - backpackRig.frontOf(kind) : 0;
   const refit = (): void => {
     chair.bagMount.position.z = backpackRig ? bagOffset(backpackRig.kind) : 0;
   };

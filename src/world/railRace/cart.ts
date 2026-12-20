@@ -1,5 +1,6 @@
 import { BoxGeometry, Color, Group, Mesh, Object3D, Quaternion, SpotLight, Vector3, type Material } from 'three';
 import { PALETTE } from '../../core/palette';
+import { COPLANAR_SEAM_BAND } from '../../core/constants';
 import { cartAssetMesh, cartAssetPart } from '../../art/models/cartAsset';
 import { addOutline, decal, disposeTree, solid, toonMaterial } from '../../art/style/materials';
 import { heartGeometry } from '../../art/style/shapes';
@@ -480,7 +481,15 @@ export function createCart(colour: number, options: CartOptions = {}): CartHandl
   const bed = options.flatBed
     ? buildFlatBed({ body: bodyMaterial, deep: deepMaterial, pet: petMaterial, frame: frameMaterial, mark: petMarkMaterial })
     : null;
-  if (bed) root.add(bed);
+  if (bed) {
+    root.add(bed);
+    // The deck stands where the hopper's floor is, but `setFlatBed` only ever
+    // shows one of them: declared for `check:coplanar`, which ignores
+    // `visible`. One set per cart, so two carts' faces are still compared.
+    const swap = `railRace:cart#${root.id}`;
+    tub.userData['shownAlone'] = { set: swap, member: 'tub' };
+    bed.userData['shownAlone'] = { set: swap, member: 'flat-bed' };
+  }
   let flat = false;
 
   return {
@@ -605,15 +614,17 @@ function buildFlatBed(materials: {
   const lamp = cartAssetPart('lamp-l');
   const headboardTop = lamp.position.y + 0.1;
   const headboardFront = lamp.position.z - 0.05;
+  const headboardDepth = 0.05;
+  const headboardOutline = 0.016;
   box(
     materials.body,
     0.68,
     headboardTop - FLAT_BED_TOP,
-    0.05,
+    headboardDepth,
     0,
     (headboardTop + FLAT_BED_TOP) / 2,
-    headboardFront - 0.025,
-    0.016,
+    headboardFront - headboardDepth / 2,
+    headboardOutline,
   );
 
   // The ramp, folded up at the back after she rolled on.
@@ -623,20 +634,30 @@ function buildFlatBed(materials: {
   // Leant in a little over the deck, so it stays inside the cart's ends.
   ramp.rotation.x = 0.15;
 
-  // Her companion's perch, with the tub's heart on it.
+  // Her companion's perch, with the tub's heart on it. Its front stops a clear
+  // centimetre short of the headboard's outline: built to its full depth it
+  // ended 3 mm off that outline, two faces `check:coplanar` reads as one seam.
+  // (Run into the headboard instead, the two outlines' undersides meet 2 mm
+  // apart.) Her companion still stands at the perch's own middle.
   const perch = FLAT_BED_PERCH;
+  const perchOutline = 0.014;
+  const perchBack = perch.z - perch.halfDepth;
+  const perchFront = Math.min(
+    perch.z + perch.halfDepth,
+    headboardFront - headboardDepth - headboardOutline - perchOutline - COPLANAR_SEAM_BAND,
+  );
   box(
     materials.pet,
     perch.halfWidth * 2,
     perch.height,
-    perch.halfDepth * 2,
+    perchFront - perchBack,
     perch.x,
     FLAT_BED_TOP + perch.height / 2,
-    perch.z,
-    0.014,
+    (perchBack + perchFront) / 2,
+    perchOutline,
   );
   const mark = decal(new Mesh(heartGeometry(0.08, 0.02), materials.mark));
-  mark.position.set(perch.x, FLAT_BED_TOP + perch.height * 0.6, perch.z - perch.halfDepth - 0.012);
+  mark.position.set(perch.x, FLAT_BED_TOP + perch.height * 0.6, perchBack - 0.012);
   mark.rotation.y = Math.PI;
   bed.add(mark);
 

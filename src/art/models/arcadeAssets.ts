@@ -2,7 +2,7 @@ import { Box3, BoxGeometry, Group, Matrix4, Mesh, type Material, type MeshToonMa
 import { toonMaterial } from '../style/materials';
 import type { GlbPart } from '../style/glb';
 import { arcadeBaked, arcadeGlbParts, arcadePaint, arcadePlaced, arcadeStyle } from './arcadeParts';
-import { ARCADE_GLB_BASE64 } from '../assets/arcadeGlb';
+import { ARCADE_EXTERIOR_GLB } from '../../world/arcade/exteriorModel';
 import { ARCADE_EXTERIOR_STYLES, type ArcadeNodeStyle } from './arcadeStyles';
 import { ARCADE_BACK_Z, ARCADE_DOOR_HALF, ARCADE_FRONT_Z, ARCADE_HALF_X } from '../../world/arcade/dimensions';
 import { ARCADE_DOOR_LEAVES_Z } from '../../world/arcade/layout';
@@ -50,7 +50,16 @@ const CHASE_RATE = 2.5;
 
 let parts: Map<string, GlbPart> | null = null;
 function exteriorParts(): Map<string, GlbPart> {
-  parts ??= arcadeGlbParts(ARCADE_GLB_BASE64, ARCADE_EXTERIOR_STYLES, 'arcade.glb');
+  if (parts) return parts;
+  // The bytes are fetched with the game (`world/arcade/exteriorModel.ts`).
+  const glb = ARCADE_EXTERIOR_GLB.loaded;
+  if (!glb) {
+    throw new Error(
+      `arcadeAssets: ${ARCADE_EXTERIOR_GLB.name} has not loaded — main.ts's loadGame() fetches it with the game, ` +
+        'and a Node check through scripts/lib/eagerInteriors.mts.',
+    );
+  }
+  parts = arcadeGlbParts(glb.ARCADE_GLB_BASE64, ARCADE_EXTERIOR_STYLES, 'arcade.glb');
   return parts;
 }
 

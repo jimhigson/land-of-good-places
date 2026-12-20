@@ -130,6 +130,8 @@ import {
 } from '../src/world/railRace/duckPose.ts';
 import { duckBarAssetGeometry } from '../src/art/models/duckBarAsset.ts';
 import { createKid, kidEyeCentre } from '../src/art/models/kid.ts';
+import * as wheelchairGlb from '../src/art/assets/wheelchairGlb.ts';
+import { WHEELCHAIR_GLB } from '../src/art/models/wheelchair.ts';
 import { createCart } from '../src/world/railRace/cart.ts';
 import { PALETTE } from '../src/core/palette.ts';
 import { Box3, DoubleSide, Group, Matrix4, Mesh, Object3D, Raycaster } from 'three';
@@ -139,6 +141,10 @@ import { Physics } from '../src/physics/Physics.ts';
 import { IsoCamera } from '../src/core/IsoCamera.ts';
 import type { FrameContext } from '../src/core/types.ts';
 import type { InputSystem } from '../src/core/input/index.ts';
+
+// The wheelchair's bytes are a lazy chunk in the browser (`art/models/wheelchair.ts`);
+// the flat-bed clause below builds her in one, so they are handed over here.
+WHEELCHAIR_GLB.provide(wheelchairGlb);
 
 /**
  * A bounding box over only the parts that are actually **drawn**.
@@ -483,7 +489,7 @@ say('');
   const barGeometry = duckBarAssetGeometry('bar');
   barGeometry.computeBoundingBox();
   const barHalfDepth = barGeometry.boundingBox
-    ? -barGeometry.boundingBox.min.y // flat-ok: the bar asset's own geometry, in its own frame before any placement, so -Y is its depth
+    ? -barGeometry.boundingBox.min.y
     : 0;
 
   // **The cart is placed by the game's own `placeRaceCart`, lean and all.**
@@ -1209,6 +1215,7 @@ say('');
 {
   const barGeometry = duckBarAssetGeometry('bar');
   barGeometry.computeBoundingBox();
+  // flat-ok: the bar asset's own local box, how far it reaches below its own origin
   const barHalfDepth = barGeometry.boundingBox ? -barGeometry.boundingBox.min.y : 0;
   const barUnderside = DUCK_CLEARANCE_AT_PARK_SCALE * route.scale - barHalfDepth;
 
@@ -1255,6 +1262,8 @@ say('');
   };
   const upright = chairPose(0);
   const ducked = chairPose(1);
+  // flat-ok: the chair's box in the cart's own frame (toCart), so +Y is the deck's up
+  const [chairBottom, chairTop] = [ducked.chair.min.y, ducked.chair.max.y];
   const deck = FLAT_BED_TOP * route.scale;
   // The flat-bed as drawn — the deck is its widest part.
   cartGroup.updateMatrixWorld(true);
@@ -1264,7 +1273,7 @@ say('');
     `flat-bed   in her chair: head top ${ducked.headTop.toFixed(2)} ducked / ${upright.headTop.toFixed(2)} ` +
       `upright against the bar's underside at ${barUnderside.toFixed(2)} (clears by ` +
       `${(barUnderside - ducked.headTop).toFixed(2)}, strikes by ${(upright.headTop - barUnderside).toFixed(2)}); ` +
-      `chair ${ducked.chair.min.y.toFixed(3)}..${ducked.chair.max.y.toFixed(2)} over a deck at ${deck.toFixed(3)}, ` + // flat-ok: chairPose's boxes are in the cart's own frame (toCart), so +Y is the deck's up
+      `chair ${chairBottom.toFixed(3)}..${chairTop.toFixed(2)} over a deck at ${deck.toFixed(3)}, ` +
       `${ducked.chair.min.x.toFixed(2)}..${ducked.chair.max.x.toFixed(2)} across`,
   );
   require(
@@ -1284,8 +1293,8 @@ say('');
   );
   // On the deck, not through it, and not hanging off its sides.
   require(
-    Math.abs(ducked.chair.min.y - deck) < 0.02 * route.scale, // flat-ok: the chair's box in the cart's own frame (toCart), against the deck's top in that frame
-    `her chair's lowest point is at ${ducked.chair.min.y.toFixed(3)} m and the deck's top at ${deck.toFixed(3)} m — ` + // flat-ok: the same cart-frame box
+    Math.abs(chairBottom - deck) < 0.02 * route.scale,
+    `her chair's lowest point is at ${chairBottom.toFixed(3)} m and the deck's top at ${deck.toFixed(3)} m — ` +
       'the chair is not standing on the flat-bed.',
   );
   require(

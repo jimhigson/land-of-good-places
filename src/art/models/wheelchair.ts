@@ -1,6 +1,7 @@
 import { Box3, Group, Mesh, Quaternion, Vector3, type Object3D } from 'three';
-import { WHEELCHAIR_GLB_BASE64 } from '../assets/wheelchairGlb';
+import type * as WheelchairGlbModule from '../assets/wheelchairGlb';
 import { base64ToArrayBuffer, readGlbParts, type GlbPart } from '../style/glb';
+import { chunkPart } from '../../world/lazyChunks';
 import { addOutline, markShared, solid, toonMaterial } from '../style/materials';
 import { PALETTE } from '../../core/palette';
 import { lerp } from '../../core/mathUtils';
@@ -32,10 +33,43 @@ import { lerp } from '../../core/mathUtils';
  * name label) is still true of her sitting in it. And it all fits inside her
  * collider (`PLAYER_RADIUS`, 0.62 m) and inside one Rail Race lane (1.10 m), so
  * no door, seat or gap she could get through on foot is too narrow for her now.
+ *
+ * ## The chair's bytes are a chunk of their own
+ *
+ * Its `.glb` is about 186 KB of base64, and in `kid.ts`'s import graph it put
+ * the boot set over `check:boot-chunk`'s budget. So, like the Sky Cruiser's car
+ * (`world/coaster/cruiserCarModel.ts`), it is {@link WHEELCHAIR_GLB}: fetched
+ * with the game by `main.ts`'s `loadGame()`, because a park's crowd has chairs
+ * in it from the first frame, and by the character creator's preview the first
+ * time she picks one there. Everything measured off it is read on first use,
+ * and building a chair before it is here throws, saying so. Node builds the
+ * park synchronously, so every headless builder provides it
+ * (`scripts/lib/eagerInteriors.mts`).
  */
+export const WHEELCHAIR_GLB = chunkPart<typeof WheelchairGlbModule>(
+  'the wheelchair',
+  'src/art/assets/wheelchairGlb.ts',
+  () => import('../assets/wheelchairGlb'),
+);
 
-const parts: Map<string, GlbPart> = readGlbParts(base64ToArrayBuffer(WHEELCHAIR_GLB_BASE64));
-for (const part of parts.values()) markShared(part.geometry);
+let readParts: Map<string, GlbPart> | null = null;
+
+/** The chair's nodes, read from {@link WHEELCHAIR_GLB} the first time anything asks. */
+function chairParts(): Map<string, GlbPart> {
+  if (readParts) return readParts;
+  const glb = WHEELCHAIR_GLB.loaded;
+  if (!glb) {
+    throw new Error(
+      `wheelchair: ${WHEELCHAIR_GLB.name} has not loaded. main.ts's loadGame() fetches it with the game, the ` +
+        "character creator's preview before it builds her in one, and a Node check through scripts/lib/eagerInteriors.mts.",
+    );
+  }
+  const parts = readGlbParts(base64ToArrayBuffer(glb.WHEELCHAIR_GLB_BASE64));
+  for (const part of parts.values()) markShared(part.geometry);
+  assertEveryNodeIsPainted(parts);
+  readParts = parts;
+  return parts;
+}
 
 /** What each still node is painted, and how thick its ink line is. */
 const STILL_PARTS: Readonly<Record<string, { readonly colour: number; readonly outline: number }>> = {
@@ -60,6 +94,7 @@ const TURNING_PARTS: Readonly<Record<string, { readonly colour: number; readonly
 const SIDES = ['0', '1'] as const;
 
 function part(name: string): GlbPart {
+  const parts = chairParts();
   const found = parts.get(name);
   if (!found) {
     throw new Error(
@@ -70,7 +105,7 @@ function part(name: string): GlbPart {
 }
 
 /** Every node is painted: a node with no colour would ship grey. */
-function assertEveryNodeIsPainted(): void {
+function assertEveryNodeIsPainted(parts: ReadonlyMap<string, GlbPart>): void {
   const known = new Set([
     ...Object.keys(STILL_PARTS),
     ...Object.keys(TURNING_PARTS).flatMap((name) => SIDES.map((side) => `${name}_${side}`)),
@@ -84,7 +119,6 @@ function assertEveryNodeIsPainted(): void {
     );
   }
 }
-assertEveryNodeIsPainted();
 
 /** A node's bounds in the chair's frame: its vertices through its node transform. */
 function boundsOf(name: string): Box3 {
@@ -106,18 +140,28 @@ function radiusOf(name: string): number {
 }
 
 /** The big wheels' radius, to the outside of the tyre. */
-export const WHEELCHAIR_WHEEL_RADIUS = radiusOf('tyre');
+export function wheelchairWheelRadius(): number {
+  return radiusOf('tyre');
+}
 /** The little front wheels'. */
-export const WHEELCHAIR_CASTER_RADIUS = radiusOf('caster');
+export function wheelchairCasterRadius(): number {
+  return radiusOf('caster');
+}
 
+let backrestRearZ: number | undefined;
 /**
  * **Where the back of the backrest is**, along her facing (her back is −Z). Her
  * bag hangs against this face — see `kid.ts`'s `KidHandle.wheelchair`.
  */
-export const WHEELCHAIR_BACKREST_REAR_Z = boundsOf('back').min.z;
+export function wheelchairBackrestRearZ(): number {
+  backrestRearZ ??= boundsOf('back').min.z;
+  return backrestRearZ;
+}
 
 /** The chair's own bounds, every node — what checks and the Rail Race's flat-bed size against. */
-export const WHEELCHAIR_BOUNDS: Box3 = [...parts.keys()].map(boundsOf).reduce((all, box) => all.union(box), new Box3());
+export function wheelchairBounds(): Box3 {
+  return [...chairParts().keys()].map(boundsOf).reduce((all, box) => all.union(box), new Box3());
+}
 
 export interface WheelchairHandle {
   /** The chair. Hangs off a kid's `root`, so it stays still while her body bobs. */
@@ -316,7 +360,9 @@ export function sitLegsInWheelchair(target: Pick<WheelchairPoseTarget, 'leftLeg'
 }
 
 /** The big wheels' axle, in the chair's frame (both share one height and depth). */
-const AXLE = part('tyre_0').position.clone();
+function axle(): Vector3 {
+  return part('tyre_0').position;
+}
 
 /**
  * **A cheerful wheelie**, for a hop: the whole of her, chair and all, tipped
@@ -332,9 +378,10 @@ export function tipWheelie(
   amount: number,
 ): void {
   const tip = -WHEELIE * amount;
+  const at = axle();
   root.rotation.x = tip;
   const c = Math.cos(tip);
   const s = Math.sin(tip);
-  root.position.y = AXLE.y - (AXLE.y * c - AXLE.z * s);
-  root.position.z = AXLE.z - (AXLE.y * s + AXLE.z * c);
+  root.position.y = at.y - (at.y * c - at.z * s);
+  root.position.z = at.z - (at.y * s + at.z * c);
 }

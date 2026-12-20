@@ -129,7 +129,7 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/store/save-migration-ripika.test.ts',
     // A backpack-days save loads with nothing lost and everything usable from the Cute-o-dex: milliseconds.
     'test/store/dex-shelf-migration.test.ts',
-    // A wheelchair chosen in the creator survives a save and a load (#974): pure state, milliseconds.
+    // Her wheelchair survives a save round trip, and an older save loads without one: milliseconds.
     'test/store/wheelchair-save.test.ts',
     'test/library/pageCurl.test.ts',
     'test/library/big-reader.test.ts',
