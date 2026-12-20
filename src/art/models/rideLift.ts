@@ -1,4 +1,4 @@
-import { BoxGeometry, Group, Mesh, SphereGeometry, type BufferGeometry, type MeshToonMaterial } from 'three';
+import { BoxGeometry, Group, InstancedMesh, Matrix4, Mesh, Sphere, SphereGeometry, Vector3, type BufferGeometry, type MeshToonMaterial } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PALETTE } from '../../core/palette';
 import { bakeModel, bakedBodyMaterial, bakedOutlineMaterial } from '../style/bake';
@@ -34,11 +34,12 @@ import {
  * stand on the plinth rather than in it, the jambs stand inside the posts'
  * outer faces, the leaves inside the jambs — and the numbers below say how.
  *
- * **Drawn in fifteen draws, not sixty.** Its parts are built one by one and
+ * **Drawn in nine draws, not sixty.** Its parts are built one by one and
  * then baked (`style/bake.ts`): the shaft's frame into one body and its ink,
- * its panes into one sheet of glass, the car into one more body and ink. Each
- * part drawn alone, three lifts cost the park 100 draw calls a frame and the
- * Rail Race 213 (`check:render-budget`, seed 5) — over both ceilings.
+ * its panes into one sheet of glass, the car into one more body and ink, and
+ * its four door leaves are one instanced leaf and its ink. Each part drawn
+ * alone, three lifts cost the park 100 draw calls a frame and the Rail Race
+ * 213 (`check:render-budget`, seed 5) — over both ceilings.
  */
 
 /** The posts' square section. */
@@ -224,27 +225,48 @@ export function createRideLift(rise: number): RideLiftModel {
   const shaft = [baked(frame, 'ride-lift-shaft'), glassOf(panes)];
   root.add(...shaft);
 
-  // The doors: two leaves at each stop, sliding inside the jambs.
+  // The doors: two leaves at each stop, sliding inside the jambs. **All four
+  // drawn as one instanced leaf and its ink**: each leaf drawn alone cost two
+  // draws, eight a lift — over half the lift's draws, and the park's ceiling
+  // (`check:render-budget`, seed 5: 443 against 437 with them so).
   const leafZ = hd - FRAME_IN - FRAME - LEAF_IN + LEAF / 2;
   // Each leaf runs from the gap in the middle to a couple of centimetres behind its jamb.
   const leafHalf = (door - LEAF_GAP / 2 + 0.02) / 2;
-  const doorsAt = (sz: number, sill: number): RideLiftDoors => {
-    const leaves = [-1, 1].map((sx) => {
-      const leaf = box(leafMaterial, -leafHalf, leafHalf, sill + 0.01, sill + RIDE_LIFT_DOOR_HEIGHT - 0.01, sz * leafZ - LEAF / 2, sz * leafZ + LEAF / 2, 0.012);
-      leaf.name = 'ride-lift-leaf';
-      // Driven every frame: a handle, so the static freeze leaves it live (`world/staticFreeze.ts`).
-      leaf.userData['drivenBy'] = 'ride lift doors';
-      root.add(leaf);
-      return { leaf, sx };
-    });
+  const leafTall = RIDE_LIFT_DOOR_HEIGHT - 0.02;
+  const leafParts = new Group();
+  leafParts.add(box(leafMaterial, -leafHalf, leafHalf, -leafTall / 2, leafTall / 2, -LEAF / 2, LEAF / 2, 0.012));
+  const leafBaked = bakeModel(leafParts);
+  const leaves = solid(new InstancedMesh(leafBaked.body, bakedBody, 4));
+  leaves.name = 'ride-lift-leaves';
+  const leafInk = leafBaked.outline ? new InstancedMesh(leafBaked.outline, bakedInk, 4) : null;
+  if (leafInk) {
+    leafInk.name = 'ride-lift-leaves-ink';
+    leafInk.castShadow = false;
+    leafInk.receiveShadow = false;
+    leafInk.renderOrder = -1;
+  }
+  // Culled as the shaft is: a sphere round everything the leaves can reach, open or shut.
+  const reach = new Sphere(new Vector3(0, (rise + RIDE_LIFT_DOOR_HEIGHT) / 2, 0), Math.hypot(hw + 0.5, (rise + RIDE_LIFT_DOOR_HEIGHT) / 2 + 0.5, hd + 0.5));
+  for (const mesh of leafInk ? [leaves, leafInk] : [leaves]) {
+    mesh.boundingSphere = reach.clone();
+    root.add(mesh);
+  }
+  const placed = new Matrix4();
+  const doorsAt = (stop: 0 | 1, sz: number, sill: number): RideLiftDoors => {
     const set = (open01: number): void => {
       const open = Math.min(1, Math.max(0, open01));
-      for (const { leaf, sx } of leaves) leaf.position.x = sx * (leafHalf + LEAF_GAP / 2 + open * (2 * leafHalf - 0.02));
+      for (const [i, sx] of [-1, 1].entries()) {
+        placed.makeTranslation(sx * (leafHalf + LEAF_GAP / 2 + open * (2 * leafHalf - 0.02)), sill + 0.01 + leafTall / 2, sz * leafZ);
+        leaves.setMatrixAt(stop * 2 + i, placed);
+        leafInk?.setMatrixAt(stop * 2 + i, placed);
+      }
+      leaves.instanceMatrix.needsUpdate = true;
+      if (leafInk) leafInk.instanceMatrix.needsUpdate = true;
     };
     set(0);
     return { setOpen: set };
   };
-  const doors: [RideLiftDoors, RideLiftDoors] = [doorsAt(-1, 0), doorsAt(1, rise)];
+  const doors: [RideLiftDoors, RideLiftDoors] = [doorsAt(0, -1, 0), doorsAt(1, 1, rise)];
 
   // The car: a floor, a ceiling, four pillars and a handrail each side, open
   // at both ends — no glass of its own, so the shaft's is the only pane
