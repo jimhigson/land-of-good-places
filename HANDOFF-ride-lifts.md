@@ -78,5 +78,20 @@ take the lift; anyone may.
 - [ ] prove seed 0 by re-solve — do NOT commit parks/. First attempt (before the rebase)
       killed after 6 restarts (0,2,4 hit the station clause; 3 only the lift-floor coplanar)
 - PR #980 (draft) open; rebased onto 70404b7ef (#967, #976), clean, head pushed.
+- CI on 9acfa0aaa (main #977 passes all of these): most reds are the stale parks (station off
+  its plot 2-2.8 m, Rail Race path ends 2 m behind the stairs, parks not accepted, route.unreachable
+  1/2/9, path paving under a Skyride lift on seed 3, flowers by a lift's tap target). Mine, fixed:
+  - collider-fit `top|the Skyride's * lift` 0.11/0.14 m: the box enclosed the roof's ball. Ball is
+    its own hull now (`7058690b7`).
+  - render-budget park 497/437, rail race 1355/1257 draws: the lift was ~57 draws. Baked to 15
+    (`5f8d7a5ae`: frame + car via style/bake.ts, panes one glass mesh).
+  - Sky Cruiser car through the exit lift (seed 3): the station planner now refuses a pose whose
+    lift is within PLAYER_RADIUS of the car's envelope (`StationRoute.envelopeGap`) — placement.
+  Mine, NOT yet understood:
+  - check:map-indoors (shard 12): castle great hall exit lands 0.497 m off the door spot (main 0.002).
+  - shard 6: "she set off within 2 frames of every tap; late: mall, 19 m" (tap latency).
+  - shard 7 check:layout-rung: no decision zero under LGP_LAYOUT_REFUSE=hotel:40 (11 restarts) —
+    likely the bigger Rail Race plot making layouts restart (procgen shard 3 shows
+    "railRaceStation drew no legal candidate").
 - [x] screenshots seed 5, wheelchair: skyride5-1..4, railrace5-1..4 in scratchpad/ride-lifts; both ride end to end
 - [ ] delete scripts/_probe-*.mts (untracked scratch), PR
