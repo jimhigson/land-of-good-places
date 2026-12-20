@@ -45,9 +45,9 @@ import { BATCHED_AWAY_LAYER, isStaticBatch } from './staticBatch';
  * (one opaque material, culled, on layer 0, no render hooks), not inside
  * something a child can select (the outline walks it), whose sphere is at least
  * {@link SECTION_MIN_RADIUS_M} across, and **whose sections would each carry
- * at least {@link SECTION_MIN_TRIANGLES} triangles** (a caster's counted twice)
- * — a section is a draw call when it is on screen, and one carrying fewer
- * triangles than that costs more to submit than it saves. That is why the
+ * at least {@link SECTION_MIN_TRIANGLES} triangles** (a caster's counted twice;
+ * a measured line, see there) — a section is a draw call when it is on screen,
+ * and one carrying too few triangles costs more to submit than it saves. That is why the
  * ground and the boundary wall stay whole: the wall is 1,660 triangles all the
  * way round the park, so a cut would add a draw a section to save a few
  * hundred triangles each.
@@ -82,17 +82,22 @@ export function sectionSizeRequested(search: string = typeof location === 'undef
 /** Meshes with a smaller sphere are culled well enough whole. */
 export const SECTION_MIN_RADIUS_M = 24;
 /**
- * Fewest triangles a section must carry on average for the cut to pay for its
- * draw calls, **counting a shadow caster's twice** (the shadow pass culls the
- * sections by its own frustum too, so a caster's cut saves triangles in both).
+ * Fewest triangles a section must carry on average, **a shadow caster's counted
+ * twice**, for a mesh to be cut. **A measured line, not a derivation.** A
+ * caster's section is a draw in both passes and saves triangles in both, so
+ * per draw it trades the same as any other; what the weighting actually
+ * separates, on today's park, is shape. The casters it lets through — the Rail
+ * Race's rails, the Skyride's cables — are rings and lines round the park,
+ * mostly off the ordinary camera's screen; the mesh it keeps whole, the ground,
+ * is the floor under her and mostly on it.
  *
- * A section on screen is one more draw than the whole mesh was. Measured on
- * seed 5 from the ordinary camera (1280×800, M4 Pro): cutting the ground (573
- * triangles a section, casts nothing) added 13–23 draws to save 12–24 k
- * triangles, about a thousand a draw, which is what a draw costs; cutting the
- * Rail Race's rails and the Skyride's (500–1,200 a section, cast, so 1,000–2,400
- * counted) added 16–36 draws to save 125–140 k. The line sits between the two,
- * clear of both.
+ * Measured on seed 5 from the ordinary camera (1280×800, M4 Pro): cutting the
+ * ground (573 triangles a section) added 13–23 draws to save 12–24 k
+ * triangles, about a thousand a draw, break-even; cutting the rails and the
+ * cables (500–1,200 a section) added 16–36 draws to save 125–140 k, five
+ * thousand and more a draw. A camera that sees the whole park sees every
+ * section: from `/view` 120 m up it is +147 draws for −66 k. If a new mesh is
+ * cut or kept by this line, measure it, do not trust it.
  */
 export const SECTION_MIN_TRIANGLES = 800;
 
