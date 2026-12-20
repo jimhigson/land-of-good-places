@@ -134,6 +134,19 @@ describe('five slots, one page', () => {
     expect(local.getItem('lgp:slot')).toBe('3');
   });
 
+  it('marks the slot it writes as the last played, so the newest save is always the marked one', async () => {
+    local.setItem('lgp:slot', '3');
+    const { activeSlot, writeSave } = await modules();
+    expect(activeSlot()).toBe(3);
+    // Another tab chooses slot 4 …
+    local.setItem('lgp:slot', '4');
+    // … and then this page, still playing slot 3, autosaves.
+    writeSave({ v: 2, at: 2, purchases: 0, game: {}, flags: { createdCharacter: true } });
+    expect(local.getItem('lgp:save:3')).not.toBeNull();
+    expect(local.getItem('lgp:save:4')).toBeNull();
+    expect(local.getItem('lgp:slot')).toBe('3');
+  });
+
   it('decides its slot once: another tab choosing a slot does not redirect this one', async () => {
     local.setItem('lgp:slot', '2');
     const { activeSlot } = await modules();

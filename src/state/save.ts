@@ -58,7 +58,7 @@ import {
   type InventoryItem,
   type ShoeKind,
 } from './types';
-import { SAVE_SLOTS, activeSlot, saveKeyFor, type SaveSlot } from './slots';
+import { ACTIVE_SLOT_KEY, SAVE_SLOTS, activeSlot, saveKeyFor, type SaveSlot } from './slots';
 
 /**
  * Slot 1's key — the one key the single save always had. Every slot's key
@@ -377,7 +377,7 @@ export function isSessionUnsavable(): boolean {
 
 /**
  * Writes the save — **into this page's slot and no other** (`activeSlot`, see
- * `./slots`). Returns false if storage refused it (full, disabled, or private
+ * `./slots`) — and marks that slot as the last played. Returns false if storage refused it (full, disabled, or private
  * mode), which nothing needs to act on — the next tick tries again.
  *
  * Also returns false, permanently, once {@link makeSessionUnsavable} has been
@@ -387,7 +387,13 @@ export function isSessionUnsavable(): boolean {
 export function writeSave(file: SaveFile): boolean {
   if (sessionUnsavable) return false;
   try {
-    window.localStorage.setItem(saveKeyFor(activeSlot()), JSON.stringify(file));
+    const slot = activeSlot();
+    window.localStorage.setItem(saveKeyFor(slot), JSON.stringify(file));
+    // The slot written last is the slot played last: the one the picker marks
+    // and a deep link plays. Recorded here, at the one place the game writes,
+    // so "last played" can never name a different game from the newest save —
+    // not even when two tabs are each playing one.
+    window.localStorage.setItem(ACTIVE_SLOT_KEY, String(slot));
     return true;
   } catch {
     // A full quota or a disabled store is not something the park can fix, and

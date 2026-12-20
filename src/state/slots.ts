@@ -42,7 +42,12 @@ export type SaveSlot = (typeof SAVE_SLOTS)[number];
 export const SAVE_KEY = 'lgp:save';
 /** Slot 1's remembered park seed — likewise the key it always had. */
 export const PARK_SEED_KEY = 'lgp:parkSeed';
-/** The last-played slot: the one a deep link plays, and the one the picker marks. */
+/**
+ * The last-played slot: the one a deep link plays, and the one the picker
+ * marks. Written when a slot is chosen, and by every autosave
+ * (`state/save.ts`'s `writeSave`), so it always names the slot with the newest
+ * save in it.
+ */
 export const ACTIVE_SLOT_KEY = 'lgp:slot';
 /** `sessionStorage`: what the picker asked for, carried across its own reload. */
 const SLOT_INTENT_KEY = 'lgp:slotIntent';
