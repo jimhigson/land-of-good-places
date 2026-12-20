@@ -9,6 +9,7 @@ import { liftDoorOpenness, LIFT_COMING_SECONDS, LIFT_STEP_SECONDS, smoothstep01 
 import {
   RIDE_LIFT_CALL_SPEED,
   RIDE_LIFT_DOOR_HALF_WIDTH,
+  RIDE_LIFT_FLOOR_OVER_LAWN,
   RIDE_LIFT_HALF_DEPTH,
   RIDE_LIFT_HALF_WIDTH,
   RIDE_LIFT_SPEED,
@@ -89,11 +90,13 @@ const _dir = /* @__PURE__ */ new Vector3();
  * not the ground. Eighty metres out the sphere alone falls 0.35 m a metre, so
  * the highest corner stood the floor half a metre over the lawn at its bottom
  * door (`check:exits`, 19 Dec 2026: she stepped out 0.56 m below where the
- * lift meant to set her down). This is the one owner; both stations ask.
+ * lift meant to set her down). A kerb over it ({@link RIDE_LIFT_FLOOR_OVER_LAWN}),
+ * so the car's floor is never in the lawn's plane. This is the one owner; both
+ * stations ask.
  */
 export function rideLiftFootY(x: number, z: number): number {
   const over = lawnOffLevel(x, z, 0, Math.hypot(RIDE_LIFT_HALF_WIDTH, RIDE_LIFT_HALF_DEPTH)).over;
-  return yAtAltitude(x, z, over);
+  return yAtAltitude(x, z, over + RIDE_LIFT_FLOOR_OVER_LAWN);
 }
 
 /** How far out of a door, and to either side of it, standing counts as at it — the call button's reach. */

@@ -44,6 +44,14 @@ export const RIDE_LIFT_CAR_HALF_DEPTH = 1.1;
 export const RIDE_LIFT_BURY = 1.0;
 
 /**
+ * **How far the bottom stop's floor stands over the highest lawn under the
+ * shaft** — a kerb's height, so the car's floor (and its doors' ink) never lies
+ * in the lawn's plane. Flush with it, the car floor sat 7-8 mm over the grass
+ * across 2.6 m² on seed 0, a seam `check:coplanar` rejected the park for.
+ */
+export const RIDE_LIFT_FLOOR_OVER_LAWN = 0.04;
+
+/**
  * **How far out of a door she stands to call it, and is stepped out to** — from
  * the shaft's face to her middle: her radius (0.62 m) and room to spare, so
  * the put-down rule never has to move her off the shaft.
