@@ -217,3 +217,19 @@ Merged main twice (f444faf44, then 1b0dcb632 for the horizon-culling revert e310
 Run 6 restarted 14:13 on 1b0dcb632 (source 541dec6bd6a3) after the session was killed twice: none accepted
 before; each seed resumes at its first restart without a verdict, s6 re-tries r1. Proofs of both fixes:
 scratchpad/pbig-allow-proof.sh, pbig-knee-proof.sh -> pbig-proofs7.log.
+
+## 20 Dec 14:20 — NEW DIRECTION (Jim via coordinator): no flat earth anywhere outdoors; no more park solves
+Jim: "The ground isn't flat and can never be treated as such anywhere." / "Literally nowhere outdoors should
+assume a flat earth." Run 6 is abandoned (killed by the session stops; nothing accepted). Task now:
+1. Make the generator place and CHECK everything against what is drawn on the sphere (positions, footprints,
+   leans, clearances, paths, doors, slide, stations), one owner for the drawn map (SphereFrame, terrain.ts).
+   Nothing laid out flat and then bent; acceptance only confirms.
+2. Prove on seed 5 (one solve accepted at a low restart); then the solve rate over a few seeds vs main's 33%.
+3. List the other outdoor flat sites (runtime placement, colliders, NPC routes, cameras, checks) with what
+   each does; fix them from the same owner, generator first.
+Rules unchanged: commit+push every edit; no check lock held as a reservation; solves at nice 10.
+Key fact for the design: geo/warp.ts's warpToSphere is the exponential map about a thing's own origin (its
+local metres are arc metres along the ground). The park itself is planned in WORLD PLAN COLUMNS
+(orthographic: tangential exact, radial foreshortened by cos(lean) = 0.94 at 70 m, 0.85 at 110 m). Every
+plan-metric footprint/clearance test of a bent thing is therefore wrong by that much radially.
+Surveys of flat sites (layout/paths, rides, outdoor runtime) running as read-only subagents.
