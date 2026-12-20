@@ -42,9 +42,29 @@ Scratch: `<scratchpad>/main-reds/` (run-under-lock.sh, joblog.sh, logs).
   back (flood walk+hops: reaches take-off / known open park / > POCKET_NODES
   4000); else a pit, remembered (`pitOf`). Seed 0 pits: courtyard, 1 tower
   node, 1 bush node. Worst single test 31 ms at nice 19, load 31.
-- 8 s walk budget (coordinator, Jim 20 Dec): tapDash DASH_WALK_SECONDS 8,
-  DASH_CRUISE_SECONDS = DASH_WALK_SECONDS, DASH_MAX_SECONDS 8.5; check:tap-dash
-  clauses updated (sprint clause retired, "exactly 8 s past it" added).
+- 8 s walk budget: MOVED to its own PR, branch feat/walk-budget-8s, stacked
+  on this one (coordinator, 20:40). Reverted here.
+
+## nav-frame (flaky on main, not steadily red) — three causes, all to fix here
+
+Reproduced CI's failure locally with the scheduler budget raised 2 -> 3.5 ms
+(untracked scripts/probe-nav-frame.mts, env PROBE_BUDGET):
+1. GAME: she walks straight at a far tap while its route is pending; when it
+   lands (seed 5, castle back wall from (-10,25), frame 182) she steers from
+   (-12.1, 14.8) to its first waypoint (-28.6, 25.0), a line nobody checked,
+   through the arcade's coin-door band -> walks into the arcade. Fix approved:
+   re-plan from where she is if her line to the route is not clear.
+2. CHECK: standAtLastRouteEnd teleports by x,z only -> a route ending on the
+   castle roof deck (y 2.75) puts her on the courtyard floor below; the door
+   tap from inside never crosses the band. Fix: stand at the route end's height.
+3. CHECK: a route that has not landed in the tap's window -> next tap starts
+   wherever she is (CPU-dependent). Fix: wait for it to land.
+
+## Other main reds (to take after #998 and the 8 s PR)
+
+ball-pit (shard 2), hotel wardrobe solids (4), served-render-budget arcade
+triangles (10), served-claw-machine (11), shard 20 timeout in reptile-house.
+NOT exits / pet-slide (the artist's).
 
 Probe after: seed 0 all 10 tap-dash journeys arrive; seed 5 Reptile->gate
 arrives (19.5 s walk); castle back-wall route ends on the roof deck, and a
