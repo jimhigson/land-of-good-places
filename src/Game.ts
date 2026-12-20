@@ -1374,20 +1374,23 @@ export class Game {
     };
     // Her walk-in wardrobe: walking into it opens her clothes.
     this.world.hotel.onWardrobe = () => this.openWardrobe();
-    // The suite's telly (Jim, 20 Dec 2026): sat down, the view sweeps round
-    // behind her to the screen (the RideGlide every first-person way in uses)
-    // and the remote comes up; up again, the view sweeps back to her. Behind
-    // the deep link's iris it cuts instead — there is nothing to sweep from.
+    // The suite's telly (Jim, 20 Dec 2026): sat down, the view sweeps into
+    // her eyes (the RideGlide every first-person way in uses, hiding her as it
+    // arrives) and the remote comes up; up again, it sweeps back out to her.
+    // Behind the deep link's iris it cuts instead — nothing to sweep from.
     this.world.hotel.onTvWatch = (watch) => {
       if (watch) {
         this.tapNavigator.cancel();
-        if (watch.instant) this.cameraOverride = watch.camera;
-        else this.sweepView(watch.camera, null, RIDE_SWEEP_SECONDS);
+        if (watch.instant) {
+          this.cameraOverride = watch.camera;
+          this.player.group.visible = false;
+        } else this.sweepView(watch.camera, 'to', RIDE_SWEEP_SECONDS);
         this.tvRemote.open(watch.remote);
         return;
       }
       this.tvRemote.close();
-      if (this.cameraOverride !== null) this.sweepView(null, null, RIDE_SWEEP_SECONDS);
+      if (this.cameraOverride !== null) this.sweepView(null, 'from', RIDE_SWEEP_SECONDS);
+      else this.player.group.visible = true;
     };
     this.world.ferrisWheel.touch = isTouchDevice();
     this.world.ferrisWheel.onRideChange = (riding, cut) => {

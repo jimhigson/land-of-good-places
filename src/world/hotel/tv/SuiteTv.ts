@@ -10,7 +10,7 @@ import {
   type WebGLRenderer,
 } from 'three';
 import { PALETTE } from '../../../core/palette';
-import { KID_HIP_HEIGHT } from '../../../art/models/kid';
+import { KID_HEAD_HEIGHT, KID_HIP_HEIGHT } from '../../../art/models/kid';
 import type { Player, RideHolder } from '../../../entities/Player';
 import type { InputSystem } from '../../../core/input/InputSystem';
 import { highlightObject } from '../../highlight';
@@ -79,6 +79,8 @@ const SEAT_FORWARD = 0.18;
  * her hips, so her feet dangle — a small child on a grown-up's sofa.
  */
 const SEATED_ROOT_Y = SOFA_SEAT_TOP - KID_HIP_HEIGHT;
+/** Her eyes above her root: a little under the middle of her head. */
+const KID_EYE_HEIGHT = KID_HEAD_HEIGHT - 0.06;
 
 /** Where she stands to sit down, and is put down getting up: in front of the sofa. */
 const STAND_Z = SUITE_TV_SOFA_Z - sofaPlan(SOFA_WIDTH).halfZ - 0.95;
@@ -95,14 +97,19 @@ const POSTER_HEIGHT = 180;
 const WARM_UP_SECONDS = 0.6;
 
 /**
- * Her comfy view: from behind the sofa and a little to her right, high
- * enough to see the whole screen over her head, so she is in the corner of
- * the picture watching it with you.
+ * Her comfy view is **her own eyes**, sat on the sofa: the telly big in front
+ * of her, the bench under it and the wall round it. Over her shoulder was
+ * tried first (screenshots, 20 Dec): a chibi head is half her height and her
+ * hat is a metre across, so from anywhere behind her the hat took a third of
+ * the frame and her name label sat on the picture. So the view goes in to her
+ * eyes the way every first-person ride's does (`Game.sweepView`'s `'to'`, which
+ * hides her as it arrives) — you see her sit down, then you are watching.
  */
-const VIEW_FROM = new Vector3(SUITE_TV_SOFA_X + 1.3, 2.75, SUITE_TV_SOFA_Z + 2.6);
-const VIEW_AT = new Vector3(SUITE_TV_X + 0.25, TV_SCREEN_Y - 0.1, SUITE_TV_Z + TV_SCREEN_Z);
+const VIEW_FROM = new Vector3(SUITE_TV_SOFA_X, SEATED_ROOT_Y + KID_EYE_HEIGHT, SUITE_TV_SOFA_Z - SEAT_FORWARD);
+/** A touch right of the screen's middle, so the picture sits a little left — clear of the remote down the right. */
+const VIEW_AT = new Vector3(SUITE_TV_X + 0.3, TV_SCREEN_Y, SUITE_TV_Z + TV_SCREEN_Z);
 /** The screen is framed with this much room round it, across and up-and-down. */
-const VIEW_ROOM = { across: 1.45, upDown: 1.9 } as const;
+const VIEW_ROOM = { across: 1.55, upDown: 1.6 } as const;
 
 /** The shows on the remote, in its order. */
 const CHANNELS: readonly { readonly id: TvShowId; readonly name: string; readonly colour: string; readonly make: () => TvShow }[] = [
@@ -114,7 +121,7 @@ export interface TvWatch {
   /** The view to sweep to. */
   readonly camera: PerspectiveCamera;
   readonly remote: TvRemoteModel;
-  /** Cut straight to the view rather than sweeping — behind an iris already (the deep link). */
+  /** Cut straight to the view rather than sweeping — behind an iris already (the deep link). The view is her eyes: hide her. */
   readonly instant: boolean;
 }
 
