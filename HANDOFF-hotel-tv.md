@@ -75,9 +75,25 @@ Jim, 20 Dec 2026: sit on a sofa in the suite and watch a large TV; three shows
   Game.ts (#994's claimTap beside my TV stand-up tap). Rebased onto main
   608b960 (kept both: TV stand-up first, then claimTap); CI run 50665647798.
   A PR whose pushes show no runs: check `gh pr view --json mergeable` first.
-- check:exits ran ~7 min slower than other branches between the castle lift
-  and the Rail Race (section 4's hotel/reptile/library/arcade spaces): pet-
-  wardrobe 1m10s, mine 8m02s. Being measured with an UNCOMMITTED TMP-TIMING
-  hack in scripts/check-exits.mts — never commit it (git checkout the file).
-- [ ] locked batch (flat-primitives, coplanar, exits): scratchpad
-  hotel-tv-agent/locked-batch.log; check:hotel: hotel-tv-agent/check-hotel.log
+- check:exits once ran ~7 min slower than other branches between the castle
+  lift and the Rail Race; measured per zone (a local timing hack, since
+  reverted): the telly sofa is 2.1 s, so that was runner noise. Shard 3 runs
+  check:exits near its 26 min budget on every branch.
+- NO FORCE-PUSH on this project (coordinator, 20 Dec): bring main in with
+  `git merge origin/main`, never rebase a pushed branch. (Two force-pushes were
+  made before this was known: 9ca0004->d653f15, ce470ad->a5f57c6.)
+- Locked runs on ce470ad (== a5f57c6 minus #999/#1000 pet models):
+  flat-primitives OK; coplanar OK (deleted the 10 sofa LOOSE entries it named);
+  check:exits: every SuiteTv placement driven (beginRide x2, teleportTo x1,
+  endRide x2), /hotel-tv link sat + let go + walked out; the telly sofa costs
+  2.1 s of check:exits, the suite 18 s (the park is 857 s) — its only reds are
+  the hot air balloon companion clause (main's). check:hotel: only the 16
+  wardrobe pillars (main's, #989).
+- CI on a5f57c6 (run 50672827531): coplanar, procgen, walk reach, swept bus,
+  parks green. Red, all main's (seen on other branches on the same main):
+  shard 1 typecheck:test (test/library/faces-on-heads.test.ts:103, #999),
+  2 pet-slide (art/pet-clothes too), 3 balloon companion, 4 wardrobe pillars,
+  6 nav-frame castle mall, 11 claw-machine wild pet, 16 camera-framing,
+  17 map-indoors Reptile House, 19 walk/dash times.
+- Preview a5f57c6 /hotel-tv: 200, sat + stood up, shots 07/08 on qa-screenshots.
+- [ ] when main is green: `git merge origin/main`, push, CI, fresh preview.
