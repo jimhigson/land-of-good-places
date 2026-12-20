@@ -283,3 +283,16 @@ Not yet: distanceToEdge in true metres (boundary.ts, used everywhere), layout ba
 radii, same coordinate as the boundary), booth corner quads (boothCorners), Rail Race trestle claims
 (rigid per-station lean, ~h*d/R), arrival sightline (generator stricter than invariant near the gate,
 so not a rejection source), paths.ts distanceToPlotEdge/streetSegmentClear/BLOCKERS, rail vocabulary.
+
+## 20 Dec 15:30 — run 7 verdicts arriving; runtime sites
+Run 7 (seed 5, 6 lanes, head 8f5c9352b, ~22 min/restart): r2 rejected by gate arch clear span + check:coplanar;
+r3 by tap targets crowd + drawn paving into ball pit. r0,r1,r4-r7 running. Solved parks kept in
+park-bigger/.cache/lgp-parks/attempts/<pid>/5-r<k>.json; scratchpad/pbig-why.sh <k> re-measures one with
+park-attempt.mts to get each foul's first line (build:parks prints only the rule name).
+Side worktree commits since 9ce3a35b8: 2116f8132 arrival lanes in plot frames; 3ac262ba2 garden walls
+(wallStance owner, Scenery.ts); 9c9a12d16 held balloons along her up; fc912a501 hop/highlight rings on the
+ground plane; 5850a8a89 pets trail on her ground (NpcSystem trailBehind); b0d8774b0 reach/pick/storey
+(up.ts groundDistance, interact.ts storeyRise, tapSpacing sameStorey(points)/bandFloor); 66aec75cc NavGrid
+nodeNearest by nodeUp + TapNavigator levelGapTo. Interim report sent to coordinator 15:28.
+Not done: Sky ortho sun ignores camera tilt (visible; ask first); boundary distanceToEdge true metres;
+boothCorners; trestle claims; sightline; rail vocabulary/GroundClaims. Balloon site.ts is not on this branch.
