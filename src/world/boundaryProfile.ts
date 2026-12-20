@@ -49,6 +49,16 @@ export function trueAreaOfRadii(radii: readonly number[], planet = GROUND_SPHERE
   return area * wedge * planet * planet;
 }
 
+/**
+ * **How far along the ground from the park's middle a plan radius lies** —
+ * `R·asin(r/R)`, true metres. A plan radius reads short by the lean's cosine
+ * (6% at 70 m, 15% at 110 m); along one bearing the difference of two of
+ * these is the true distance between them. Past the horizon, a quarter turn.
+ */
+export function arcRadius(planRadius: number, planet = GROUND_SPHERE_RADIUS): number {
+  return planet * Math.asin(Math.min(1, planRadius / planet));
+}
+
 /** `1 − √(1 − r²/R²)`: a full cap's area within plan radius `r` over `2π R²`. Past the horizon, the hemisphere. */
 export function capAreaFactor(planRadius: number, planet = GROUND_SPHERE_RADIUS): number {
   const s = Math.min(1, (planRadius * planRadius) / (planet * planet));

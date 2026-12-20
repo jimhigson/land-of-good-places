@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import { profileBoundary, REFINE } from '../../src/world/boundary.ts';
+import { edgeGap, profileBoundary, REFINE } from '../../src/world/boundary.ts';
 import { solverBoundary } from '../../procgen/world/boundarySearch.ts';
 import { TAU } from '../../src/core/mathUtils.ts';
+import { arcRadius } from '../../src/world/boundaryProfile.ts';
 import { edgeCloserThan } from '../../src/world/boundaryEdgeTest.ts';
 
 /**
@@ -69,6 +70,8 @@ function fullScanDistance(points: readonly (readonly [number, number])[], radii:
       }
     }
     let best = Infinity;
+    let qx = x;
+    let qz = z;
     for (let step = -REFINE; step <= REFINE; step += 1) {
       const i = (((coarse + step) % count) + count) % count;
       const [ax, az] = points[i] as readonly [number, number];
@@ -79,17 +82,25 @@ function fullScanDistance(points: readonly (readonly [number, number])[], radii:
       let t = lengthSq > 0 ? ((x - ax) * dx + (z - az) * dz) / lengthSq : 0;
       t = t < 0 ? 0 : t > 1 ? 1 : t;
       const d = Math.hypot(x - (ax + dx * t), z - (az + dz * t));
-      if (d < best) best = d;
+      if (d < best) {
+        best = d;
+        qx = ax + dx * t;
+        qz = az + dz * t;
+      }
     }
-    return Math.hypot(x, z) <= radiusAt(Math.atan2(z, x)) ? best : -best;
+    // Along the ground to the plan-nearest point, by the one owner (`edgeGap`, imported, never re-typed).
+    const gap = edgeGap(x, z, qx, qz);
+    return Math.hypot(x, z) <= radiusAt(Math.atan2(z, x)) ? gap : -gap;
   };
 }
 
-/** Every segment, projected onto properly — no coarse pass at all. */
+/** Every segment, projected onto properly — no coarse pass at all — then along the ground to the winner. */
 function bruteForceDistance(points: readonly (readonly [number, number])[]) {
   const count = points.length;
   return (x: number, z: number): number => {
     let best = Infinity;
+    let qx = x;
+    let qz = z;
     for (let i = 0; i < count; i += 1) {
       const [ax, az] = points[i] as readonly [number, number];
       const [bx, bz] = points[(i + 1) % count] as readonly [number, number];
@@ -99,9 +110,13 @@ function bruteForceDistance(points: readonly (readonly [number, number])[]) {
       let t = lengthSq > 0 ? ((x - ax) * dx + (z - az) * dz) / lengthSq : 0;
       t = t < 0 ? 0 : t > 1 ? 1 : t;
       const d = Math.hypot(x - (ax + dx * t), z - (az + dz * t));
-      if (d < best) best = d;
+      if (d < best) {
+        best = d;
+        qx = ax + dx * t;
+        qz = az + dz * t;
+      }
     }
-    return best;
+    return edgeGap(x, z, qx, qz);
   };
 }
 
@@ -144,6 +159,25 @@ describe('profileBoundary.distanceToEdge', () => {
       }
     }
     process.stderr.write(`boundary distance: ${checked} points agree bit-for-bit with the full scan\n`);
+  });
+
+  it('measures true metres along the ground, not plan metres', () => {
+    // On a circle the edge is straight out along the bearing, where the true
+    // gap is the difference of the two arc radii; the plan gap reads short.
+    const boundary = profileBoundary(profile(0));
+    const edge = profile(0)[0] as number;
+    let worst = 0;
+    for (const r of [0, 20, 50, 70, 79]) {
+      for (const bearing of [0.3, 1.9, 4.1]) {
+        const mine = boundary.distanceToEdge(r * Math.cos(bearing), r * Math.sin(bearing));
+        worst = Math.max(worst, Math.abs(mine - (arcRadius(edge) - arcRadius(r))));
+      }
+    }
+    const plan = boundary.distanceToEdge(70, 0);
+    process.stderr.write(`boundary distance: true metres to within ${worst.toFixed(6)} m of the arc; 10 m in plan at 70 m out reads ${plan.toFixed(3)} m\n`);
+    // 512 chords stand in for the circle: a few millimetres in from its arc.
+    expect(worst).toBeLessThan(0.01);
+    expect(plan).toBeGreaterThan(10.5);
   });
 
   it('agrees with brute force over every segment, inside the park', () => {

@@ -1,6 +1,8 @@
 import { registerFastEdgeTest } from './boundaryEdgeTest';
 import { TAU } from '../core/mathUtils';
 import { GENTLE_CURVATURE_RADIUS, PROFILE_SAMPLES, capAreaFactor, minCurvatureRadius, trueAreaOfRadii } from './boundaryProfile';
+import { groundArc } from './terrain';
+import { GROUND_SPHERE_RADIUS } from '../core/constants';
 // Re-exported: every caller still asks the boundary for its profile rules.
 export { GENTLE_CURVATURE_RADIUS, PROFILE_SAMPLES, minCurvatureRadius };
 import { offeredParkFile, parkFileMissingReason } from './prebuilt/parkFileStore';
@@ -30,11 +32,15 @@ export interface BoundaryExtent {
  * `distanceToEdge` is signed like a signed distance field: positive inside, so
  * a corridor of width `w` fits wherever `distanceToEdge >= w`, and a caller
  * never has to know whether the edge is a circle, a polygon or a spline.
+ *
+ * **Its metres are true metres along the ground** ({@link edgeGap}): the edge
+ * is drawn by plan radii, and a plan distance to it reads short by the lean's
+ * cosine (the edge's distance is mostly radial, so 7-15% out by the wall).
  */
 export interface ParkBoundary {
   /** Is (x, z) inside the park at all? */
   contains(x: number, z: number): boolean;
-  /** Metres from (x, z) to the nearest edge. Positive inside, negative out. */
+  /** True metres along the ground from (x, z) to the nearest edge. Positive inside, negative out. */
   distanceToEdge(x: number, z: number): number;
   /** Enclosed area in true square metres, along the planet — what "twice the park" is measured on. */
   readonly area: number;
@@ -50,6 +56,28 @@ export interface ParkBoundary {
   readonly extent: BoundaryExtent;
   /** The edge as a closed polygon, for anything that has to *draw* it. */
   outline(): readonly (readonly [number, number])[];
+}
+
+/** How near the planet's horizon a plan point may come before {@link edgeGap} stops trusting the sphere. */
+const EDGE_GAP_HORIZON = GROUND_SPHERE_RADIUS * 0.995;
+
+/**
+ * **True metres along the ground from (x, z) to the edge point (qx, qz)** — the
+ * one owner of how far "the edge" is, for every boundary here and the tests
+ * that pin them. `groundArc` between the two columns; past the planet's
+ * horizon (nothing walkable is), the plan distance, so it never goes NaN on a
+ * terrain apron sampled far out.
+ *
+ * Callers find `(qx, qz)` as the plan-nearest edge point. That is the arc-nearest
+ * along the edge's normal and within a second-order sliver of it obliquely, and
+ * the arc to it is never shorter than the plan distance, so a plan lower bound
+ * on the distance (`edgeCloserThan`'s cells) stays a lower bound.
+ */
+export function edgeGap(x: number, z: number, qx: number, qz: number): number {
+  if (x * x + z * z >= EDGE_GAP_HORIZON * EDGE_GAP_HORIZON || qx * qx + qz * qz >= EDGE_GAP_HORIZON * EDGE_GAP_HORIZON) {
+    return Math.hypot(qx - x, qz - z);
+  }
+  return groundArc(x, z, qx, qz);
 }
 
 /**
@@ -77,7 +105,16 @@ export function edgeInwardAt(boundary: ParkBoundary, x: number, z: number): [num
 export function circleBoundary(radius: number, centreX = 0, centreZ = 0): ParkBoundary {
   return {
     contains: (x, z) => Math.hypot(x - centreX, z - centreZ) <= radius,
-    distanceToEdge: (x, z) => radius - Math.hypot(x - centreX, z - centreZ),
+    distanceToEdge: (x, z) => {
+      const dx = x - centreX;
+      const dz = z - centreZ;
+      const out = Math.hypot(dx, dz);
+      // The nearest edge point is straight out from the centre (any, from the centre itself).
+      const qx = out > 1e-9 ? centreX + (dx / out) * radius : centreX + radius;
+      const qz = out > 1e-9 ? centreZ + (dz / out) * radius : centreZ;
+      const gap = edgeGap(x, z, qx, qz);
+      return out <= radius ? gap : -gap;
+    },
     area: Math.PI * radius * radius,
     perimeter: TAU * radius,
     maxRadius: radius,
@@ -430,6 +467,8 @@ export function profileBoundary(radii: readonly number[]): ParkBoundary {
     const coarse = nearestVertex(x, z);
 
     let best = Infinity;
+    let nearestX = x;
+    let nearestZ = z;
     for (let step = -REFINE; step <= REFINE; step += 1) {
       const i = (((coarse + step) % count) + count) % count;
       const j = (i + 1) % count;
@@ -442,13 +481,21 @@ export function profileBoundary(radii: readonly number[]): ParkBoundary {
       const lengthSq = dx * dx + dz * dz;
       let t = lengthSq > 0 ? ((x - ax) * dx + (z - az) * dz) / lengthSq : 0;
       t = t < 0 ? 0 : t > 1 ? 1 : t;
-      const d = Math.hypot(x - (ax + dx * t), z - (az + dz * t));
-      if (d < best) best = d;
+      const qx = ax + dx * t;
+      const qz = az + dz * t;
+      const d = Math.hypot(x - qx, z - qz);
+      if (d < best) {
+        best = d;
+        nearestX = qx;
+        nearestZ = qz;
+      }
     }
+    // The plan-nearest edge point, measured along the ground ({@link edgeGap}).
+    const gap = edgeGap(x, z, nearestX, nearestZ);
     // Sign from the profile rather than from a winding test: the curve is a
     // function of bearing, so "inside" is exactly "closer to the origin than
     // the edge is, on my own bearing".
-    return Math.hypot(x, z) <= radiusAt(Math.atan2(z, x)) ? best : -best;
+    return Math.hypot(x, z) <= radiusAt(Math.atan2(z, x)) ? gap : -gap;
   };
 
   /**
@@ -460,9 +507,10 @@ export function profileBoundary(radii: readonly number[]): ParkBoundary {
    * it, a lower bound on how far any point inside it is from the polygon: the
    * centre's exact distance to every segment, less the cell's half-diagonal
    * (the triangle inequality), shaved by a part in 10^9 and a nanometre for
-   * rounding. `distanceToEdge`'s magnitude is a minimum over a *subset* of the
-   * polygon's segments, so it is never smaller than the true distance, so never
-   * smaller than this bound. When the bound already clears `|margin|`, the
+   * rounding. `distanceToEdge`'s magnitude is the arc to the plan-nearest point
+   * of a *subset* of the polygon's segments: never shorter than the plan
+   * distance to that point (a plan reading is the short one), which is never
+   * smaller than the true plan distance, so never smaller than this bound. When the bound already clears `|margin|`, the
    * comparison is decided by the sign alone, and the sign is computed by the
    * same expression `distanceToEdge` uses. So the boolean is the one
    * `distanceToEdge(x, z) < margin` gives, for every input; only the work

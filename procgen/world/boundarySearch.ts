@@ -1,6 +1,7 @@
 import { TAU } from '../../src/core/mathUtils';
 import { registerFastEdgeTest } from '../../src/world/boundaryEdgeTest';
 import { PARK_BOUNDARY, PROFILE_SAMPLES, TERRAIN_APRON, edgeRadiusAt, profileBoundary, type ParkBoundary } from '../../src/world/boundary';
+import { arcRadius } from '../../src/world/boundaryProfile';
 /**
  * **The inset boundaries the solvers plan against.** Moved verbatim from
  * `src/world/boundary.ts`. Build-time only.
@@ -117,6 +118,13 @@ export function solverBoundary(boundary: ParkBoundary): ParkBoundary {
   const points = boundary.outline();
   const count = points.length;
   const radii = new Float64Array(count);
+  /**
+   * The same radii as true metres along the ground from the middle
+   * (`arcRadius`): `ParkBoundary.distanceToEdge` is true metres, and along a
+   * bearing the true gap is the difference of these, not of plan radii (which
+   * read 7-15% short out by the wall).
+   */
+  const arcRadii = new Float64Array(count);
   const obliquity = new Float64Array(count);
   for (let i = 0; i < count; i += 1) {
     const [x, z] = points[i] as readonly [number, number];
@@ -124,6 +132,7 @@ export function solverBoundary(boundary: ParkBoundary): ParkBoundary {
     const [px, pz] = points[(i - 1 + count) % count] as readonly [number, number];
     const radius = Math.hypot(x, z) || 1;
     radii[i] = radius;
+    arcRadii[i] = arcRadius(radius);
     // Edge direction by central difference; its normal versus the radial.
     const ex = nx - px;
     const ez = nz - pz;
@@ -154,12 +163,12 @@ export function solverBoundary(boundary: ParkBoundary): ParkBoundary {
       const i = Math.floor(scaled) % count;
       const frac = scaled - Math.floor(scaled);
       const j = (i + 1) % count;
-      const radiusA = radii[i] as number;
-      const radiusB = radii[j] as number;
+      const radiusA = arcRadii[i] as number;
+      const radiusB = arcRadii[j] as number;
       const cosA = obliquity[i] as number;
       const cosB = obliquity[j] as number;
       return (
-        (radiusA + (radiusB - radiusA) * frac - Math.hypot(x, z)) *
+        (radiusA + (radiusB - radiusA) * frac - arcRadius(Math.hypot(x, z))) *
         (cosA + (cosB - cosA) * frac)
       );
     },
@@ -169,7 +178,7 @@ export function solverBoundary(boundary: ParkBoundary): ParkBoundary {
     extent: boundary.extent,
     outline: () => points,
   };
-  registerFastEdgeTest(view, solverCloserThan(radii, obliquity, view));
+  registerFastEdgeTest(view, solverCloserThan(arcRadii, obliquity, view));
   return view;
 }
 
@@ -194,10 +203,11 @@ export function terrainEdgeRadiusAt(bearing: number): number {
  * **`solverBoundary`'s `distanceToEdge(x, z) < margin`, the same boolean for
  * every input, mostly without the `atan2`.**
  *
- * The solver view's distance is `(r(θ) − |p|) · c(θ)`, both factors linear
- * interpolations between two adjacent samples of a table. Over one small grid
- * cell, `|p|` lies between the cell's nearest and farthest distance from the
- * origin, and `θ` within the arc its corners subtend — so `r(θ)` and `c(θ)`
+ * The solver view's distance is `(r(θ) − s(|p|)) · c(θ)` — `r` the edge's
+ * arc radius and `s` a plan radius's (`arcRadius`, monotonic) — both factors
+ * linear interpolations between two adjacent samples of a table. Over one
+ * small grid cell, `s(|p|)` lies between the arc radii of the cell's nearest
+ * and farthest distance from the origin, and `θ` within the arc its corners subtend — so `r(θ)` and `c(θ)`
  * lie between the smallest and largest table entries that arc can touch
  * (widened by two samples each side, so a corner's own rounding cannot move
  * the index out of the range). That brackets the distance for every point in
@@ -245,8 +255,8 @@ function solverCloserThan(
     }
     const nearX = x0 > 0 ? x0 : x1 < 0 ? x1 : 0;
     const nearZ = z0 > 0 ? z0 : z1 < 0 ? z1 : 0;
-    const hMin = Math.hypot(nearX, nearZ);
-    const hMax = Math.max(Math.hypot(x0, z0), Math.hypot(x1, z0), Math.hypot(x0, z1), Math.hypot(x1, z1));
+    const hMin = arcRadius(Math.hypot(nearX, nearZ));
+    const hMax = arcRadius(Math.max(Math.hypot(x0, z0), Math.hypot(x1, z0), Math.hypot(x0, z1), Math.hypot(x1, z1)));
     // The arc the corners subtend: the cell does not contain the origin, so it
     // is under half a turn; measured as offsets from one corner's bearing.
     const base = Math.atan2(z0, x0);
