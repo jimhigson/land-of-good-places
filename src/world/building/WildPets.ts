@@ -376,6 +376,21 @@ export class WildPets {
    * {@link CatchRun}. Null: a press catches at once.
    */
   catchRun: CatchRun | null = null;
+  /**
+   * **The height of the floor they run on, world metres** — where {@link root}
+   * is drawn, read off the scene graph in {@link update}.
+   *
+   * It was `0`, written into every zone. The roof garden's floor stands at
+   * `BUILDING_BASE_Y`, which follows the castle's footing and so the seed:
+   * -6.82 m on the park this was measured on, with her standing at -6.81.
+   * `Selection` drops any zone more than `ZONE_HEIGHT_TOLERANCE` (2.2 m) off
+   * her height, so on such a seed "Catch it!" could never come up by being
+   * near one at all, and a press from a tap walked her over and then found her
+   * "out of reach" and did nothing. Only seeds whose castle stands near zero
+   * height worked — "the option to catch them only appears occasionally".
+   * The arcade's room is at 0, which is why Keeb-Kerb was always catchable.
+   */
+  private floorY = 0;
   /** The creature she is running to, and for how long. One at a time. */
   private chase: { readonly one: WildOne; age: number; running: boolean } | null = null;
   /**
@@ -474,6 +489,10 @@ export class WildPets {
    */
   update(context: FrameContext): void {
     if (!this.inhabited) return;
+    // Where the floor they stand on is drawn — see `floorY`. A few parents up
+    // to the scene, once a drawn frame.
+    this.root.updateWorldMatrix(true, false);
+    this.floorY = this.root.matrixWorld.elements[13] ?? 0;
     // World in, floor-local from here down. See `playerXZ`.
     this.playerXZ.set(
       context.playerPosition.x - this.originX,
@@ -575,7 +594,8 @@ export class WildPets {
             // position; a local coordinate here is a tap target on the wrong
             // castle. See `playerXZ` for what that cost.
             x: this.originX + one.x,
-            y: 0,
+            // The height she must be at to be near it: its floor, as drawn (`floorY`).
+            y: this.floorY,
             z: this.originZ + one.z,
             // Comfortably bigger than the creature, because it is moving and a
             // finger is not precise. Tapping *near* a bunny should select the
