@@ -5,6 +5,7 @@ export {
   FLOWER_ICON,
   isEdible,
   opensWhenBought,
+  stateFromSave,
   walksInParade,
   wearableSlot,
   type Acquisition,
