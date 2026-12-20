@@ -156,3 +156,5 @@ under lockf), continuing past run 4's rejections: s0 from 3, s1 from 4, s4 from 
 then 3. Seed 5 validated in parallel (scratchpad/pbig-validate5.log). Logs scratchpad/pbig-seeds5/.
 parks/manifest.json is dirty during the run by design (restart pointers); every line is rewritten on
 acceptance; check all 16 at the end. Lock still held by pbig-chain3.sh until pbig-seeds.done.
+- 11:27 seed 5 validate:parks --fresh on run 5's source: accepted, restart 7, 146 measures, placement
+  e9505b847a735194 (unchanged) -> no re-solve of seed 5.
