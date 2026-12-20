@@ -52,6 +52,17 @@ the meshes `staticBatch` merged away (proxies; nothing live changes). First comm
 - [x] origin/main (9b89f1cf2) merged in, not rebased, so 7b527f4d3 stays on
       the branch. The three-dot diff is 10 files, all mine.
 - [x] PR #975 (do not merge yourself; the Overseer merges)
+- [x] CI on 101065a68: my one red was check:flat-primitives (6 sites in
+      modelIcon.ts), fixed in 05479d39e (camera-space frame and mesh-local
+      box marked flat-ok; the +Y fallback is now `return null`).
+- [ ] Every other red is inherited from #974 (wheelchairs, merged with CI
+      cancelled) and is the same on #976: test/store/wheelchair-save.test.ts
+      in no procgen shard (all procgen shards and check:seed-coverage);
+      coplanar railRace cart.flatBed vs cart.tub at 8.6 mm (Coplanar faces
+      and all 16 "Park N still accepted"); 3 flat primitives in
+      scripts/check-rail-race.mts; check:boot-chunk 5297 KB > 5120 KB, the
+      `kid` chunk 205 -> 391 KB. Parks rejected means ci.yml skips the PR
+      preview, so no PR has a preview until that is fixed on main.
 
 Scratch: `/private/tmp/claude-501/s/721454580087/scratchpad/map-icons/`
 (`run.sh <tag>` does everything under one lock; `before-*` are production
