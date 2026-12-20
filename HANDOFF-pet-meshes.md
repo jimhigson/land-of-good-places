@@ -53,5 +53,20 @@ pink insides exactly.
 - PR 1 (bunny, kitten, mouse): done, renders in `art/renders/pets/`; tsc,
   vite build, check:assets, check:boot-chunk all exit 0. PR opened (see
   `gh pr list --head art/pet-meshes`).
-- Next: PR 2, Trilla (puff) — also the puff hat/backpack puff; update
-  `test/library/faces-on-heads.test.ts` (expects a puff `facePatch`).
+- PR 1 is #996 (visible: wait for Jim's yes on the look — fur ears with pink
+  insides, arms/feet, pink mouse tail — before building clothes on it).
+- Next: PR 2, Trilla (puff), on its own branch off this one. Plan, sized for
+  the 18 KB boot headroom:
+  - Ball = the critter head mesh reused, scaled to the puff's semi-axes
+    (0.2·[1, 0.92, 1.04]); face baked into it (`sharedBakedFace`), so the
+    floating `sharedFacePatch` shell goes. Its spread is 1.8 to the old 1.9,
+    which is close enough.
+  - Tummy painted into the face texture's `under` layer
+    (`paintFaceOnFill(fill, paint, under)`), not a decal.
+  - The singing face is the same thing with the singing paint.
+  - New authored nodes: `puff-curl` (a little spiral tube) and `puff-feet`
+    (pet variant only).
+  - Touches `createPuffCreature` (pet, hat and backpack all use it). Update
+    `test/library/faces-on-heads.test.ts` (expects a `facePatch`) and the
+    backpack's `renameFacePatch`. If the boot budget bites, stop shipping
+    normals and weld-compute them at load.
