@@ -3,7 +3,7 @@ import type { Player, RideExit } from '../../entities/Player';
 import type { Physics } from '../../physics/Physics';
 import { createRideLift, type RideLiftModel } from '../../art/models/rideLift';
 import { pressAction, type InteractZone } from '../interact';
-import { standOnSphere } from '../terrain';
+import { lawnOffLevel, standOnSphere, yAtAltitude } from '../terrain';
 import { Lift, type LiftDeps, type LiftStep, type LiftStop } from './Lift';
 import { liftDoorOpenness, LIFT_COMING_SECONDS, LIFT_STEP_SECONDS, smoothstep01 } from './phases';
 import {
@@ -57,11 +57,12 @@ export interface RideLiftStop extends LiftStop {
 export interface RideLiftSite {
   /** For a message: "the Skyride's entry lift". */
   readonly what: string;
-  /** The shaft's middle, world (x, z), on the planet's flat placement. */
+  /**
+   * The shaft's middle, world (x, z), on the planet's flat placement. Its foot
+   * is the lift's own to find ({@link rideLiftFootY}), not the site's.
+   */
   readonly x: number;
   readonly z: number;
-  /** The bottom stop's floor: the ground at its door, world height. */
-  readonly bottomY: number;
   /** Turn about the up taking the lift's `+Z` (out of its top door) onto the world, as three.js's `rotation.y`. */
   readonly yaw: number;
   /** The deck the top door opens on, at the door's sill, world: the lift rises to it. */
@@ -76,6 +77,24 @@ export interface RideLiftSite {
 const _local = /* @__PURE__ */ new Vector3();
 const _world = /* @__PURE__ */ new Vector3();
 const _dir = /* @__PURE__ */ new Vector3();
+
+/**
+ * **The bottom stop's floor, world height in the column at `(x, z)`: the
+ * highest lawn under the shaft**, measured square to the planet's up at its
+ * middle (`terrain.ts`'s `lawnOffLevel`, over a circle round the footprint) —
+ * so no lawn stands proud of its floor, and the side the ground falls away on
+ * is met by the buried plinth.
+ *
+ * Never the highest *world* `y` over its corners: that is mostly the planet,
+ * not the ground. Eighty metres out the sphere alone falls 0.35 m a metre, so
+ * the highest corner stood the floor half a metre over the lawn at its bottom
+ * door (`check:exits`, 19 Dec 2026: she stepped out 0.56 m below where the
+ * lift meant to set her down). This is the one owner; both stations ask.
+ */
+export function rideLiftFootY(x: number, z: number): number {
+  const over = lawnOffLevel(x, z, 0, Math.hypot(RIDE_LIFT_HALF_WIDTH, RIDE_LIFT_HALF_DEPTH)).over;
+  return yAtAltitude(x, z, over);
+}
 
 /** How far out of a door, and to either side of it, standing counts as at it — the call button's reach. */
 const DOOR_REACH_OUT = RIDE_LIFT_STAND_OUT + 0.6;
@@ -107,7 +126,7 @@ export class RideLift extends Lift<RideLiftStop> {
   constructor(physics: Physics, site: RideLiftSite, deps: LiftDeps) {
     const root = new Group();
     root.name = `ride-lift:${site.what}`;
-    root.position.set(site.x, site.bottomY, site.z);
+    root.position.set(site.x, rideLiftFootY(site.x, site.z), site.z);
     root.rotation.y = site.yaw;
     // Stood on the local up at its foot, whole: 3 m across, it is far under
     // the reach a drawing is bent at (`geo/warp.ts`).

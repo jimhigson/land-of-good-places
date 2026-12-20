@@ -38,7 +38,7 @@ import {
 } from './stationDimensions';
 import { RAIL_RACE_STATION_PLOT_ID } from './stationPlot';
 import type { RideLiftSite } from '../lift/RideLift';
-import { RIDE_LIFT_HALF_DEPTH, RIDE_LIFT_HALF_WIDTH } from '../lift/rideLiftDimensions';
+import { RIDE_LIFT_HALF_DEPTH } from '../lift/rideLiftDimensions';
 
 /**
  * **Where the Rail Race station stands, and which way round** — the one owner,
@@ -281,25 +281,19 @@ const TOP_LANDING_FRONT_Z = -((2 * STATION_LANDING_DEPTH + (STATION_RISERS_PER_F
 
 /**
  * **Where the Rail Race's lift stands** ({@link STATION_LIFT_ACROSS}): beside
- * the top landing, its shaft's foot on the highest ground under it, its top
- * door turned to the tower and rising to the landing as drawn. Up is the top
+ * the top landing (the lift stands its own foot on the lawn, `rideLiftFootY`),
+ * its top door turned to the tower and rising to the landing as drawn. Up is the top
  * landing, the bridge and the platform over the wall.
  */
 export function railRaceLiftSite(placement: StationPlacement = railRaceStationPlacement()): RideLiftSite {
   const at = (x: number, y: number, z: number): Vector3 => placed(placement, { x, y, z }, new Vector3());
   const middle = at(STATION_LIFT_ACROSS, 0, STATION_LIFT_ALONG);
-  let bottomY = -Infinity;
-  for (const [sx, sz] of [[0, 0], [-1, -1], [-1, 1], [1, -1], [1, 1]] as const) {
-    const corner = at(STATION_LIFT_ACROSS + sx * RIDE_LIFT_HALF_DEPTH, 0, STATION_LIFT_ALONG + sz * RIDE_LIFT_HALF_WIDTH);
-    bottomY = Math.max(bottomY, terrainHeight(corner.x, corner.z));
-  }
   const sill = at(STATION_LIFT_ACROSS - RIDE_LIFT_HALF_DEPTH, TOP_LANDING_Y, STATION_LIFT_ALONG);
   const local = new Vector3();
   return {
     what: "the Rail Race's lift",
     x: middle.x,
     z: middle.z,
-    bottomY,
     yaw: Math.atan2(sill.x - middle.x, sill.z - middle.z),
     topSill: { x: sill.x, y: sill.y, z: sill.z },
     bottomName: 'Ground',

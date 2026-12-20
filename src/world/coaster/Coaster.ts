@@ -75,7 +75,7 @@ import { KID_HEIGHT } from '../../art/models/kidHeight';
 import type { Physics } from '../../physics/Physics';
 import type { RideLifts } from '../lift/RideLifts';
 import type { RideLift } from '../lift/RideLift';
-import { RIDE_LIFT_HALF_DEPTH, RIDE_LIFT_HALF_WIDTH } from '../lift/rideLiftDimensions';
+import { RIDE_LIFT_HALF_DEPTH } from '../lift/rideLiftDimensions';
 import type { FrameContext, GameSystem } from '../../core/types';
 import type { CompanionSeat, Player, RideHolder } from '../../entities/Player';
 
@@ -818,9 +818,8 @@ export class Coaster implements GameSystem {
 
   /**
    * **Where a platform's lift stands** ({@link STATION_LIFT}): its shaft's
-   * middle, on the highest ground under it (so nothing of the ground stands
-   * in the car at the bottom), its top door turned onto the deck's far end
-   * and rising to the deck as drawn.
+   * middle (the lift stands its own foot on the lawn, `rideLiftFootY`), its
+   * top door turned onto the deck's far end and rising to the deck as drawn.
    */
   private liftSite(side: StationSide): Parameters<RideLifts['build']>[1] {
     const pose = this.stationPose!;
@@ -828,11 +827,6 @@ export class Coaster implements GameSystem {
     const x = SIDE_SIGN[side] * STATION_LIFT.x;
     const at = (lx: number, lz: number): { x: number; z: number } => stationToWorld(pose, x + lx, STATION_LIFT.z + lz, { x: 0, z: 0 });
     const middle = at(0, 0);
-    let bottomY = -Infinity;
-    for (const [lx, lz] of [[0, 0], [-1, -1], [-1, 1], [1, -1], [1, 1]] as const) {
-      const p = at(lx * RIDE_LIFT_HALF_WIDTH, lz * RIDE_LIFT_HALF_DEPTH);
-      bottomY = Math.max(bottomY, terrainHeight(p.x, p.z));
-    }
     // The top door opens towards the deck: along the station's +Z.
     const towards = at(0, 1);
     const sill = at(0, RIDE_LIFT_HALF_DEPTH);
@@ -841,7 +835,6 @@ export class Coaster implements GameSystem {
       what: `the Skyride's ${side} lift`,
       x: middle.x,
       z: middle.z,
-      bottomY,
       yaw: Math.atan2(towards.x - middle.x, towards.z - middle.z),
       topSill: { x: topSill.x, y: topSill.y, z: topSill.z },
       bottomName: 'Ground',
