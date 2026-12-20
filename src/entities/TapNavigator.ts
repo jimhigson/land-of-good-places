@@ -63,7 +63,11 @@ import { dashBoost, dashBoostNow, dashSubsteps } from './tapDash';
  *   her off on. A long one takes a few frames, and for those frames she walks
  *   straight at the place she tapped, exactly the seek this class used before
  *   it could route, then turns onto the route the moment it lands — the same
- *   route a synchronous plan would have given. The world is not fast-forwarded
+ *   route a synchronous plan would have given. Unless the line from where she
+ *   has got to, on to the route's first waypoint, is one the lattice says
+ *   she cannot walk: no search ever planned that line. Then she asks again
+ *   from where she is, once ({@link DRIFT_REPLANS}), and if that route too
+ *   lands out of her reach, she walks back to where it begins. The world is not fast-forwarded
  *   until it has: the speed-up is judged on the route, and a straight line
  *   walked at ten times real time is the one guess that could carry her
  *   somewhere wrong before anyone sees it.
@@ -187,6 +191,28 @@ const HOP_TRIES = 4;
 const REPLAN_ATTEMPTS = 1;
 
 /**
+ * **A route that lands where her straight walk cannot join it is asked
+ * again, from where she is, this many times a walk.** A far tap's route is
+ * found a slice a frame while she walks straight at the tapped place; the
+ * route starts where she was, and the line from where she has got to on to
+ * its first waypoint is one no search planned. Seed 5, 20 Dec 2026: the
+ * castle's back wall tapped from (-10, 25), the route landed a second and a
+ * half later with her at (-12.1, 14.8), and that line ran through the
+ * arcade's wall and its coin-door — she walked into the arcade
+ * (check:nav-frame, at CI's pace). One, because the second search is as slow
+ * as the first and she walks on through it; a route that lands out of reach
+ * again is joined by walking back to where it begins
+ * ({@link TapNavigator.walkBackToRouteStart}).
+ */
+const DRIFT_REPLANS = 1;
+
+/**
+ * Within this of where her route began, she is where it begins: no line to
+ * judge. A route answered the next frame finds her a few centimetres on.
+ */
+const JOIN_SLACK = 0.5;
+
+/**
  * How far short of the tapped spot a route may stop and still count as going
  * there.
  *
@@ -268,6 +294,9 @@ export class TapNavigator implements GameSystem {
   /** Where she stood when the route was planned: the take-off of a hop to its first waypoint. */
   private routeFromX = 0;
   private routeFromZ = 0;
+  private routeFromY = 0;
+  /** {@link DRIFT_REPLANS} left on this walk. */
+  private driftReplansLeft = 0;
   private routeLength = 0;
   private routeIndex = 0;
   private replansLeft = 0;
@@ -433,6 +462,7 @@ export class TapNavigator implements GameSystem {
     this.active = true;
     this.running = point.doubleTap;
     this.replansLeft = REPLAN_ATTEMPTS;
+    this.driftReplansLeft = DRIFT_REPLANS;
     this.hopTries = 0;
     // Planned before the marker is shown, because an unreachable destination
     // moves the target — and therefore the marker — to where she can get to.
@@ -466,6 +496,7 @@ export class TapNavigator implements GameSystem {
     this.target.set(x, y, z);
     this.active = true;
     this.replansLeft = REPLAN_ATTEMPTS;
+    this.driftReplansLeft = DRIFT_REPLANS;
     this.hopTries = 0;
 
     this.routeLength = 0;
@@ -749,6 +780,7 @@ export class TapNavigator implements GameSystem {
     const { x, y, z } = this.player.position;
     this.routeFromX = x;
     this.routeFromZ = z;
+    this.routeFromY = y;
     if (this.routes) {
       this.routes.ask(this.request, this.navGrid, x, z, y, this.target.x, this.target.z, this.target.y);
       if (this.request.status === 'done') {
@@ -803,6 +835,10 @@ export class TapNavigator implements GameSystem {
    * Her route, asked for on an earlier frame, has been answered: take it, and
    * start the leg and the journey's pace over from where she now stands. The
    * speed-up is judged here, on the route, never on the straight walk before it.
+   *
+   * If she cannot get onto it from there ({@link joinsRoute}), it is asked
+   * again from where she is ({@link DRIFT_REPLANS}) and she walks straight on
+   * until that lands; out of those, she walks back to where it begins.
    */
   private routeLanded(): void {
     this.request.status = 'idle';
@@ -814,8 +850,52 @@ export class TapNavigator implements GameSystem {
       this.bestDistance = this.legDistance();
       return;
     }
+    if (!this.joinsRoute()) {
+      if (this.driftReplansLeft > 0) {
+        this.driftReplansLeft -= 1;
+        this.planRoute();
+        // Asked, and not answered this frame: straight on until it lands.
+        if (this.request.pending) return;
+      } else {
+        this.walkBackToRouteStart();
+      }
+    }
     this.beginLeg();
     this.planDash(this.scripted !== null);
+  }
+
+  /**
+   * Can she get onto the route from where she stands? Yes if she is still
+   * where it begins ({@link JOIN_SLACK}); otherwise if the lattice's chord
+   * test (`NavGrid.chordClear`) lets her walk straight to its first waypoint.
+   * A route that begins with a hop takes off where it began, so off that spot
+   * she is not on it.
+   */
+  private joinsRoute(): boolean {
+    if (this.routeLength === 0) return true;
+    const p = this.player.position;
+    if (Math.hypot(p.x - this.routeFromX, p.z - this.routeFromZ) <= JOIN_SLACK) return true;
+    if (this.routeJumps[0] === 1) return false;
+    return this.navGrid.chordClear(p.x, p.z, p.y, this.route[0] ?? p.x, this.route[1] ?? p.z);
+  }
+
+  /**
+   * Puts where her route began in front of it: she walks back along her own
+   * straight walk to its start, and on from there as it was planned. The last
+   * resort of {@link routeLanded}, when a route asked again from where she is
+   * has landed out of her reach as well. A route already as long as a route
+   * can be is left as it is.
+   */
+  private walkBackToRouteStart(): void {
+    if (this.routeLength >= MAX_ROUTE_WAYPOINTS) return;
+    this.route.copyWithin(2, 0, this.routeLength * 2);
+    this.routeJumps.copyWithin(1, 0, this.routeLength);
+    this.routeHeights.copyWithin(1, 0, this.routeLength);
+    this.route[0] = this.routeFromX;
+    this.route[1] = this.routeFromZ;
+    this.routeJumps[0] = 0;
+    this.routeHeights[0] = this.routeFromY;
+    this.routeLength += 1;
   }
 
   /** Forgets a route asked for and not yet answered — the walk it was for is over. */
