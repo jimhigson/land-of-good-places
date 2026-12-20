@@ -30,5 +30,18 @@ pink insides exactly.
 - Before-renders: worktree `.claude/worktrees/pet-meshes-before` at old main
   with the page copied in (untracked), dev server port 47312.
 
+## Findings (keep)
+- Outline hairlines on thin/cupped parts are the ink hull, not the mesh:
+  prove with `pet-samples.html?...&debug=no-ink`. Fixes that worked: hull of
+  the whole cut surface, welded (`petOutlineGeometry`); no recessed panels
+  (cut colour into the same surface); gentle dish walls; rounded rims/tips.
+- Body normals = metaball field gradient (`pets_build.Implicit`), verts
+  projected back onto the field after decimate+relax: kills toon blotches.
+- Ears cast no shadow (cupped ear self-shadow acne), as the old ears.
+- The shared scratchpad is used by other agents: keep my files in
+  `$SCRATCH/pet-meshes/` (someone wiped `$SCRATCH/shots/`).
+
 ## State
-- (update as PRs land)
+- PR 1 (bunny, kitten, mouse): built, rendering clean; next = before/after
+  renders into `art/renders/pets/`, tsc + vite build + check:assets +
+  check:boot-chunk, then `gh pr create`.

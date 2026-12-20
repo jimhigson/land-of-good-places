@@ -16,7 +16,7 @@ import {
 } from 'three';
 import { PALETTE } from '../../src/art/style/bridge';
 import { ART } from '../../src/art/style/artPalette';
-import { toonMaterial } from '../../src/art/style/materials';
+import { isOutlineMesh, toonMaterial } from '../../src/art/style/materials';
 import type { Expression } from '../../src/art/style/faces';
 import { createPet, KEEB_KERB_PET_BODY, PET_KINDS, type PetHandle, type PetKind } from '../../src/art/models/pets';
 
@@ -51,6 +51,7 @@ const view = params.get('view');
 const yaw = ((Number(params.get('yaw') ?? (view === 'front' ? 0 : 28)) || 0) * Math.PI) / 180;
 const pitch = ((Number(params.get('pitch') ?? (view === 'iso' ? 38 : view === 'front' ? 4 : 14)) || 0) * Math.PI) / 180;
 const expression = (params.get('expression') ?? 'neutral') as Expression;
+const debug = (params.get('debug') ?? '').split(',');
 
 const canvas = document.getElementById('pets-canvas') as HTMLCanvasElement;
 const renderer = new WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
@@ -106,6 +107,14 @@ async function main(): Promise<void> {
     pet.root.rotation.y = -yaw;
     pet.setExpression(expression);
     pet.update?.(0, 0);
+    // `?debug=no-ink` / `no-shadow`: to tell an outline or shadow artefact
+    // from a modelling one.
+    pet.root.traverse((node) => {
+      const mesh = node as Mesh;
+      if (!mesh.isMesh) return;
+      if (debug.includes('no-ink') && isOutlineMesh(mesh)) mesh.visible = false;
+      if (debug.includes('no-shadow')) mesh.castShadow = false;
+    });
     scene.add(pet.root);
     pets.push(pet);
   });

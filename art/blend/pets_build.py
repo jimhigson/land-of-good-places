@@ -539,7 +539,7 @@ def leaf_half_width(t: float, e) -> float:
 
 
 def build_leaf_ears(coll, name: str, e):
-    """A pair of cupped leaf ears, fur outside, a pink panel recessed into the dish."""
+    """A pair of cupped leaf ears, fur outside, a pink panel cut into the dish."""
     across, along = e["segments"]
     L = e["length"]
     inner_s, t0, t1 = e["inner"]
@@ -581,20 +581,24 @@ def build_leaf_ears(coll, name: str, e):
     def thickness(s, t):
         lens = math.sqrt(max(0.0, 1.0 - s * s))
         taper = 0.55 + 0.45 * (1.0 - t)
-        return e["thick"] / 2.0 * lens * taper
+        # …and rounded off over the top, as across: a blunt cap at the tip is a
+        # hard edge whose ink hull shows through the front.
+        cap = math.sqrt(max(0.0, 1.0 - t**8))
+        return e["thick"] / 2.0 * lens * taper * cap
 
     def dish(s, t):
-        return e["cup"] * (1.0 - s * s) * math.sin(math.pi * min(1.0, t * 1.08)) ** 0.6
+        # Gentle walls all round: where a wall of the dish turns away from the
+        # camera, the ink hull behind it shows through as a hairline just
+        # inside the rim. (A `sin^0.6` profile, steep at the top, did exactly
+        # that on the mouse.)
+        return e["cup"] * (1.0 - s * s) * math.sin(math.pi * t)
 
     in_panel_t = lambda t: t0 - 1e-9 <= t <= t1 + 1e-9  # noqa: E731
 
     def front_point(sigma, t):
         s = front_s(sigma, t)
         w = leaf_half_width(t, e)
-        z = thickness(s, t) - dish(s, t)
-        if in_panel_t(t) and abs(sigma) <= inner_s + 1e-9:
-            z -= e["inner_recess"]
-        return Vector((s * w, t * L, z))
+        return Vector((s * w, t * L, thickness(s, t) - dish(s, t)))
 
     def back_point(sigma, t):
         w = leaf_half_width(t, e)
@@ -687,8 +691,8 @@ def build_leaf_ears(coll, name: str, e):
     fv, ff, fmap = subset(all_verts, fur_faces + pink_faces, range(len(fur_faces)))
     emit(coll, f"{name}-ears", fv, ff, normals_g=[normals[o] for o in sorted(fmap, key=fmap.get)], pivot_g=pivot)
     pv, pf, pmap = subset(all_verts, fur_faces + pink_faces, range(len(fur_faces), len(fur_faces) + len(pink_faces)))
-    # The panel is a crease, not a continuation: its own normals.
-    emit(coll, f"{name}-ears-inner", pv, pf, normals_g=vertex_normals(pv, pf), pivot_g=pivot)
+    # The panel is the same surface as the fur round it: the same normals.
+    emit(coll, f"{name}-ears-inner", pv, pf, normals_g=[normals[o] for o in sorted(pmap, key=pmap.get)], pivot_g=pivot)
 
 
 # =============================================================================

@@ -1,5 +1,5 @@
-import { Mesh, type BufferGeometry, type Material } from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { BufferGeometry, Mesh, type Material } from 'three';
+import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PETS_GLB_BASE64 } from '../assets/petsGlb';
 import { base64ToArrayBuffer, readGlbParts, type GlbPart } from '../style/glb';
 import { markShared } from '../style/materials';
@@ -63,22 +63,38 @@ export function petMesh(name: string, material: Material): Mesh {
   return mesh;
 }
 
-const wholes = new Map<string, BufferGeometry>();
+const hulls = new Map<string, BufferGeometry>();
 
 /**
- * Several parts **as one surface** — for an outline hull round a surface the
- * file cuts into pieces edge to edge (the critter's fur and belly). Their
- * shared edge has the same positions and normals in both pieces, so the hull
- * closes over it. Merged once and shared, like the parts themselves.
+ * **The ink outline's source for several parts as one surface**: the parts
+ * merged, welded on position alone and given smooth normals, made once and
+ * shared by every pet of the kind (`addOutlineOf`).
+ *
+ * Two jobs. A surface the file cuts into pieces edge to edge — the critter's
+ * fur and belly, an ear and its pink — must be outlined as the whole, or each
+ * piece's hull stands proud along the cut and is drawn as a ragged line
+ * across her. And a thin part with a hard rim (an ear) needs welded normals,
+ * or its hull, pushed out along split ones, pokes through its own front as
+ * hairlines. Welding here rather than per pet (`addSmoothOutline`) keeps one
+ * copy for the whole park.
  */
-export function petWholeGeometry(...names: string[]): BufferGeometry {
+export function petOutlineGeometry(...names: string[]): BufferGeometry {
   const key = names.join('+');
-  let whole = wholes.get(key);
-  if (!whole) {
-    const merged = mergeGeometries(names.map((name) => petGeometry(name)));
-    if (!merged) throw new Error(`petAsset: ${key} could not be merged — the parts' attributes differ.`);
-    whole = markShared(merged);
-    wholes.set(key, whole);
+  let hull = hulls.get(key);
+  if (!hull) {
+    const sources = names.map((name) => {
+      const source = new BufferGeometry();
+      source.setAttribute('position', petGeometry(name).getAttribute('position'));
+      const index = petGeometry(name).getIndex();
+      if (index) source.setIndex(index);
+      return source;
+    });
+    const merged = mergeGeometries(sources);
+    if (!merged) throw new Error(`petAsset: ${key} could not be merged.`);
+    hull = mergeVertices(merged);
+    hull.computeVertexNormals();
+    markShared(hull);
+    hulls.set(key, hull);
   }
-  return whole;
+  return hull;
 }

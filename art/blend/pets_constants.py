@@ -114,7 +114,9 @@ KITTEN_EAR_SKULL_R = 0.155
 
 # A bunny's long ears and a mouse's round ones: a cupped, rounded leaf. Each is
 # a 2-D outline (half-width along its length) with thickness, its front face
-# dished, and an inner panel recessed into the dish in pink.
+# dished, and a pink panel cut into the dish — the same surface, edge to edge,
+# like the belly: a recessed panel's step showed its ink hull through as a
+# hairline wherever the step turned away from the camera.
 #   length     base to tip
 #   width      widest, across
 #   widest     where along the length it is widest (0 base … 1 tip)
@@ -133,13 +135,12 @@ BUNNY_EAR = {
     "widest": 0.55,
     "base_w": 0.62,
     "thick": 0.034,
-    "cup": 0.012,
+    "cup": 0.006,
     "around": 0.40,
     "tilt": 0.20,
     "lean_back": 0.16,
     "sink": 0.04,
     "inner": (0.62, 0.10, 0.86),
-    "inner_recess": 0.004,
     "droop": 0.55,
     "droop_from": 0.62,
     "segments": (8, 12),  # across, along
@@ -150,13 +151,12 @@ MOUSE_EAR = {
     "widest": 0.55,
     "base_w": 0.55,
     "thick": 0.028,
-    "cup": 0.016,
+    "cup": 0.006,
     "around": 0.78,
     "tilt": 0.42,
     "lean_back": 0.10,
     "sink": 0.05,
     "inner": (0.70, 0.12, 0.84),
-    "inner_recess": 0.004,
     "droop": 0.0,
     "droop_from": 1.0,
     "segments": (10, 16),

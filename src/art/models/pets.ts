@@ -10,9 +10,9 @@ import {
 import { PALETTE, Rng } from '../style/bridge';
 import { ART } from '../style/artPalette';
 import { visibleBounds, visiblePoints, visibleTop } from '../style/measure';
-import { addOutline, addOutlineOf, addSmoothOutline, decal, disposeTree, inkTint, markShared, showMap, solid, toonMaterial } from '../style/materials';
+import { addOutline, addOutlineOf, decal, disposeTree, inkTint, markShared, showMap, solid, toonMaterial } from '../style/materials';
 import { sharedBakedFace, sharedFacePatch } from '../style/sharedFace';
-import { petMesh, petPart, petWholeGeometry } from './petAsset';
+import { petMesh, petOutlineGeometry, petPart } from './petAsset';
 import { paintFace, type Expression, type FacePaintOptions } from '../style/faces';
 import { applyWalk, blob, type CreatureHandle } from '../style/asset';
 import { createPuffNotes, createSongScheduler, playPuffMelody } from '../effects/puffSong';
@@ -85,9 +85,9 @@ interface PetRecipe {
   readonly tail: number;
   /**
    * Whether the ears are faceted (the kitten's flat-faced triangles, #988)
-   * rather than smooth: a faceted mesh stores each corner once per face, so
-   * its outline must be welded first (`addSmoothOutline`) or the hull tears at
-   * the tip.
+   * rather than cupped leaves with a pink panel cut into them: the kitten's
+   * hull is of the fur alone, as approved; a leaf ear's is of fur and pink
+   * together (`petOutlineGeometry`).
    */
   readonly facetedEars: boolean;
   readonly displayName: string;
@@ -292,7 +292,7 @@ function createCritter(kind: RecipeKind, recipe: PetRecipe): PetHandle {
   // The belly is cut into the same surface as the fur, edge to edge, so the
   // ink goes round the whole of it: a hull of the fur alone would show its cut
   // edge as a ragged line under her tummy.
-  addOutlineOf(torso, petWholeGeometry('critter-body', 'critter-belly'), CRITTER_OUTLINE.body);
+  addOutlineOf(torso, petOutlineGeometry('critter-body', 'critter-belly'), CRITTER_OUTLINE.body);
   body.add(petMesh('critter-belly', toonMaterial(recipe.belly)));
 
   const tail = petMesh(`${kind}-tail`, toonMaterial(recipe.tail));
@@ -311,11 +311,18 @@ function createCritter(kind: RecipeKind, recipe: PetRecipe): PetHandle {
   // The face material is white under its texture, so the ink is the fur's.
   addOutline(skull, CRITTER_OUTLINE.head, inkTint(recipe.fur));
 
+  // Ears catch shadow but cast none, as the primitive ears did: a thin cupped
+  // ear shadowing itself streaks with acne under the soft shadow map.
   const ears = petMesh(`${kind}-ears`, furMat);
-  head.add(ears);
-  if (recipe.facetedEars) addSmoothOutline(ears, CRITTER_OUTLINE.ears, inkTint(recipe.fur));
-  else addOutline(ears, CRITTER_OUTLINE.ears);
-  head.add(petMesh(`${kind}-ears-inner`, toonMaterial(recipe.ear)));
+  const inner = petMesh(`${kind}-ears-inner`, toonMaterial(recipe.ear));
+  ears.castShadow = false;
+  inner.castShadow = false;
+  head.add(ears, inner);
+  // One hull round the fur and its pink, welded (petOutlineGeometry). The
+  // kitten's flat-faced ears keep the hull of the fur alone, exactly as
+  // approved (#988).
+  const earHull = recipe.facetedEars ? petOutlineGeometry(`${kind}-ears`) : petOutlineGeometry(`${kind}-ears`, `${kind}-ears-inner`);
+  addOutlineOf(ears, earHull, CRITTER_OUTLINE.ears, inkTint(recipe.fur));
 
   // Ears and all, now that they are on.
   sizeToStandard(sizer, body);
