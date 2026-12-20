@@ -6,6 +6,7 @@ import { EXIT_INSIDE_EDGE, PARK_BOUNDARY } from '../boundary';
 import { isOnPath } from '../pathGraph';
 import { terrainHeight } from '../terrain';
 import type { Bridge } from '../train/bridges';
+import { cruiserClearanceForPoints } from './clearance';
 import type { CoasterRoute } from './route';
 import type { StationRoute, StationWorld } from './cruiserStation';
 
@@ -46,5 +47,6 @@ export function stationRoute(route: CoasterRoute): StationRoute {
     pointAt: (distance) => route.pointAt(distance, new Vector3()),
     tangentAt: (distance) => route.tangentAt(distance),
     clearanceAt: (distance) => route.clearanceAt(distance),
+    envelopeGap: (points, radius) => cruiserClearanceForPoints(route, points, radius),
   };
 }
