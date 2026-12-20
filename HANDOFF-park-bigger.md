@@ -137,3 +137,22 @@ validate:parks all 16 and re-solve only what it rejects.
   r4/r6 still in layout solves (started ~08:10/08:16, 3 h probe cap). A probe killed with SIGTERM
   (not SIGKILL) is "rejected by build" rather than a hang, so if r7 is accepted, SIGTERM r4 and r6's
   solve probes to let the in-order loop reach r7.
+
+## Run 5, 20 Dec 10:50 (coordinator: stop solving on known-rejected source, fix, restart)
+Run 4 stopped (whole tree killed; scratch files kept in scratchpad/pbig-files/run4/). On the branch now:
+21477b8c5 welcome sign (cherry-pick of 5603dbc66), 450919715 wooden posts open-ended (top cap is inside
+the ball), f60ec1f65 cruiser station railing posts lose their sunk bottoms (cs-railings), cd65c3623 ride
+lift jambs lose their undersides. Proven on the run-4 scratch parks with scratchpad/pbig-copl-at.mts:
+s5 r0 3 NEW -> 1 (hopper only), s3 r1 1 -> 0, s0 r0 1 -> 0, s5 r7 (shipped) 0 -> 0.
+NOT fixed, PR follow-ups: railRace cart hopper | neighbour lane's sleeper ends (s4 r2, s5 r0): hopper
+half-width 0.57 vs lane spacing 1.10 - sleeper half-length 0.51 = 0.59, so 2 cm by design, and lanes
+undulate up to 4.4 m apart in height, so a neighbour's sleepers pass at hopper height. Every fix moves
+SLEEPER_OVERHANG (feeds barReach -> railRaceBars solve -> every park file incl. seed 5) or the authored
+hopper. One-off layout luck, not fixed: reptile tongue | path-surface (path climbs over the tongue),
+bushes | bushes, fairy-string-50 | -51 (0.000 m2).
+Run 5 (scratchpad/pbig-run5.sh, source 37482cc08373): 10 lanes, queue 2 3 0 1 4 6..15, one
+`build:parks -- --force --recorded-only` per restart (pbig-seed5.sh points the manifest's restart first,
+under lockf), continuing past run 4's rejections: s0 from 3, s1 from 4, s4 from 3, s3 tries 1 (rescue)
+then 3. Seed 5 validated in parallel (scratchpad/pbig-validate5.log). Logs scratchpad/pbig-seeds5/.
+parks/manifest.json is dirty during the run by design (restart pointers); every line is rewritten on
+acceptance; check all 16 at the end. Lock still held by pbig-chain3.sh until pbig-seeds.done.
