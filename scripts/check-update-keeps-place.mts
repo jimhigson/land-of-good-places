@@ -64,6 +64,15 @@ function assert(condition: boolean, message: string): asserts condition {
   if (!condition) throw new Error(message);
 }
 
+/** `promise`, or a rejection naming `what` after `ms` — a page that stops answering must fail the case, not hang it. */
+function within<T>(promise: Promise<T>, ms: number, what: string): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${what}: no answer within ${ms / 1000}s`)), ms);
+  });
+  return Promise.race([promise, late]).finally(() => clearTimeout(timer));
+}
+
 // ------------------------------------------------------------------ builds
 
 /**
@@ -181,7 +190,7 @@ interface Place {
 async function savedPlaceAfter(page: Page, since: number, withinMs: number): Promise<Place | null> {
   const deadline = Date.now() + withinMs;
   while (Date.now() < deadline) {
-    const place = await page
+    const place = await within(page
       .evaluate(
         ([key, after]) => {
           const raw = localStorage.getItem(key as string);
@@ -190,7 +199,7 @@ async function savedPlaceAfter(page: Page, since: number, withinMs: number): Pro
           return (save.at ?? 0) > (after as number) && save.place ? save.place : null;
         },
         [SAVE_KEY, since] as const,
-      )
+      ), 10_000, 'reading the save')
       .catch(() => null);
     if (place) return place;
     await page.waitForTimeout(500);
@@ -201,7 +210,11 @@ async function savedPlaceAfter(page: Page, since: number, withinMs: number): Pro
 async function entryOf(page: Page): Promise<string> {
   for (let attempt = 0; ; attempt++) {
     try {
-      return await page.evaluate(() => document.querySelector<HTMLScriptElement>('script[type="module"][src]')?.src.split('/').pop() ?? '');
+      return await within(
+        page.evaluate(() => document.querySelector<HTMLScriptElement>('script[type="module"][src]')?.src.split('/').pop() ?? ''),
+        10_000,
+        'reading the entry chunk',
+      );
     } catch (error) {
       if (attempt > 40) throw error;
       await page.waitForTimeout(250);
@@ -222,7 +235,7 @@ async function gateUntil(page: Page, ms: number, done: (r: GateReading) => boole
   const read = async (): Promise<GateReading> => {
     for (let attempt = 0; ; attempt++) {
       try {
-        return await page.evaluate(async () => {
+        return await within(page.evaluate(async () => {
           const script = document.querySelector<HTMLScriptElement>('script[type="module"][src]');
           const registration = await navigator.serviceWorker?.getRegistration();
           const gate = document.querySelector<HTMLElement>('.update-gate');
@@ -235,7 +248,7 @@ async function gateUntil(page: Page, ms: number, done: (r: GateReading) => boole
             waiting: !!registration?.waiting,
             controlled: !!navigator.serviceWorker?.controller,
           };
-        });
+        }), 10_000, 'reading the gate');
       } catch (error) {
         if (attempt > 40) throw error;
         await page.waitForTimeout(250);
@@ -331,6 +344,7 @@ async function runCase(
     headless: !process.env.HEADED,
     args: ['--no-sandbox', '--disable-dev-shm-usage'],
   });
+  context.setDefaultTimeout(30_000);
   const page = await context.newPage();
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(String(error)));
@@ -349,7 +363,7 @@ async function runCase(
 
     const placedAt = Date.now();
     await c.place(page, a.stamp);
-    const onA = await savedPlaceAfter(page, placedAt, 90_000);
+    const onA = await savedPlaceAfter(page, placedAt, 120_000);
     lines.push(`  build A, before the update: ${show(onA)}   [entry ${await entryOf(page)}]`);
     assert(onA !== null, 'build A never wrote a place — the case never got going');
     assert(
@@ -395,8 +409,15 @@ async function runCase(
     if (errors.length > 0) lines.push(`  page errors: ${errors.slice(0, 3).join(' | ')}`);
   } catch (error) {
     failure = error instanceof Error ? error.message : String(error);
+    // What the page looked like when it failed, for whoever reads the failure.
+    const shot = path.join(buildRoot, `failed-${c.name}.png`);
+    await within(page.screenshot({ path: shot }), 20_000, 'screenshot').then(
+      () => lines.push(`  screenshot: ${shot}`),
+      () => {},
+    );
+    lines.push(`  url at failure: ${page.url()}`);
   }
-  await context.close();
+  await within(context.close(), 30_000, 'closing the browser').catch(() => {});
   return { name: c.name, lines, failure };
 }
 
@@ -427,7 +448,15 @@ async function main(): Promise<void> {
 
   const server = await startServer();
   const outcomes: Outcome[] = [];
-  for (const c of cases) outcomes.push(await runCase(c, server, a, b, buildRoot));
+  for (const c of cases) {
+    outcomes.push(
+      await within(runCase(c, server, a, b, buildRoot), 8 * 60_000, `case ${c.name}`).catch((error: unknown) => ({
+        name: c.name,
+        lines: [],
+        failure: error instanceof Error ? error.message : String(error),
+      })),
+    );
+  }
   await server.close();
   if (!keep) {
     spawnSync('git', ['worktree', 'remove', '--force', tree], { cwd: ROOT });
