@@ -327,3 +327,6 @@ the zenith); fixed in 40f46413b, all three green, sky check proved red by mutati
 two taps before it never had a route land in their 2.5 s windows at load 200, so where she stood was clock-
 dependent). Re-running head and a control at b0d8774b0 (worktree park-bigger-navctl): job b320319b0, logs
 scratchpad/pbig-navframe-{head,ctl}.log.
+17:38: coordinator: max 3 solve lanes, checks under check.lock. Run 8 lanes 2,3,4 killed at restart 0 (1.5 h lost);
+5,0,1 run on; scratchpad/pbig-run8-queue.sh (job bmj4wkygh) starts 2,3,4 as lanes free, touches
+pbig-run8.all-done at the end. Lane starts in pbig-seeds8/queue.txt.
