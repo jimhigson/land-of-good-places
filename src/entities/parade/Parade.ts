@@ -902,7 +902,21 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
       if (member.onSlide || member.onSeat) {
         // nothing to aim
       } else if (bed) this.aimAtBed(member, bed, dt);
-      else if (place) member.target.set(place.x, place.y, place.z);
+      else if (place) {
+        member.target.set(place.x, place.y, place.z);
+        // **In her backpack, sent to a place: out at its place.** A teleport
+        // forms her line up behind her, and a pet with no room there waits in
+        // her backpack to pop out where its place in the line is walked out —
+        // which never happens while she sits. Seen on the hotel telly's deep
+        // link (20 Dec 2026): her pet never came out to its row. So its place
+        // is where it pops out, the moment there is room there.
+        if (member.waiting) {
+          member.placeWalkedOut = true;
+          member.popBehind.x = her.x;
+          member.popBehind.z = her.z;
+          member.popBehind.distance = 0;
+        }
+      }
       // In her backpack for want of room: where its place is, to pop out
       // onto — no walk to plan for a body that is not in the world.
       else if (member.waiting) {

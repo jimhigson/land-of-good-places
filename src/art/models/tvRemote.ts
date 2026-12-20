@@ -104,7 +104,8 @@ export function createTvRemote(): TvRemoteHandle {
     const width = widths[i] ?? KEY;
     const centre = x + width / 2;
     x += width + GAP;
-    const texture = pictureTexture(slot.picture, slot.colour);
+    // A cylinder's cap runs its picture's up along the remote (+X), a box's top away from her (−Z): turned to suit.
+    const texture = pictureTexture(slot.picture, slot.colour, slot.round ? -Math.PI / 2 : 0);
     textures.push(texture);
     const side = toonMaterial(slot.colour);
     const top = toonMaterial(0xffffff, { map: texture });
@@ -148,8 +149,8 @@ function hexCss(hex: number): string {
   return `#${hex.toString(16).padStart(6, '0')}`;
 }
 
-/** A button's top: its colour, and its picture drawn on it. */
-function pictureTexture(draw: (c: CanvasRenderingContext2D, size: number) => void, colour: number): CanvasTexture {
+/** A button's top: its colour, and its picture drawn on it, turned by `turn` (radians, clockwise) on the canvas. */
+function pictureTexture(draw: (c: CanvasRenderingContext2D, size: number) => void, colour: number, turn: number): CanvasTexture {
   const size = 256;
   const canvas = document.createElement('canvas');
   canvas.width = size;
@@ -160,6 +161,9 @@ function pictureTexture(draw: (c: CanvasRenderingContext2D, size: number) => voi
     c.fillRect(0, 0, size, size);
     c.lineJoin = 'round';
     c.lineCap = 'round';
+    c.translate(size / 2, size / 2);
+    c.rotate(turn);
+    c.translate(-size / 2, -size / 2);
     draw(c, size);
   }
   const texture = new CanvasTexture(canvas);

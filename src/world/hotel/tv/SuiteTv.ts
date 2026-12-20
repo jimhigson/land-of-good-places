@@ -178,6 +178,15 @@ const PET_SPACING = 0.6;
 const PET_ROW_WIDTH = 2.4;
 /** Places for this many: the parade's whole visible line. */
 const PET_ROW_MAX = 8;
+/**
+ * Seconds after she sits before her pets are sent to their row. The deep link
+ * puts her on the sofa the moment it teleports her into the suite, and the
+ * parade brings her line after her on its next frame
+ * (`Parade.catchUpAfterTeleport`) — skipping any pet already sent to a place,
+ * which would then be left behind in the park walking to it. A moment's wait
+ * lets her line arrive first; in play it is the pets noticing she has sat down.
+ */
+const PETS_COME_AFTER = 0.3;
 /** A sitting pet's size, round its place and up from the floor, metres: what of the row is framed. */
 const PET_RADIUS = 0.25;
 const PET_HEIGHT = 0.55;
@@ -200,7 +209,7 @@ const ONE = new Vector3(1, 1, 1);
 const REFIT_MOVE = 0.005;
 
 /** The rainbow on the buttons: the shells' thickness scale (`buildHighlightShell`), thin for a thing this small. */
-const OUTLINE_SCALE = 3.5;
+const OUTLINE_SCALE = 2;
 /** A press: down in this long, back up in this long, and the rainbow's flash this long (the HIGHLIGHT RULE's half second). */
 const PRESS_DOWN = 0.08;
 const PRESS_UP = 0.22;
@@ -297,6 +306,8 @@ export class SuiteTv {
   /** And all of it — the telly, her pets and the remote: the subtitles go under this where there is room. */
   private contentBox: ScreenBox | null = null;
 
+  /** Seconds she has been sat: her pets are sent to their row only after {@link PETS_COME_AFTER}. */
+  private seatedFor = 0;
   /** How many of her pets are in the row in front of the telly ({@link petRow}). */
   private petCount = 0;
   private readonly petRows = new Map<number, readonly PetTablePlace[]>();
@@ -437,6 +448,7 @@ export class SuiteTv {
     this.glow = 0;
     this.sincePicture = Infinity;
     this.offIn = Number.NaN;
+    this.seatedFor = 0;
     this.pressed.clear();
     this.show(this.channel).rewind();
     this.setOn(true);
@@ -542,9 +554,10 @@ export class SuiteTv {
     this.screenMaterial.uniforms.glow!.value = this.glow;
 
     // Her pets, in their row, every frame (`petRow`), and cheering the show's big moments.
+    this.seatedFor += dt;
     const cue = show.takeCue();
     const pets = this.pets();
-    if (pets) {
+    if (pets && this.seatedFor >= PETS_COME_AFTER) {
       const sent = pets.sendPetsToTable(this.petRow(this.petCount));
       if (sent !== this.petCount) {
         this.petCount = sent;
