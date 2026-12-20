@@ -1,4 +1,6 @@
 import { DOOR_PAVING_OVERLAP } from '../core/constants';
+import { Vector3 } from 'three';
+import { SphereFrame, terrainHeight } from './terrain';
 import { type ManifestEntry } from './parkManifest';
 import { BUILDING_CENTRE_NUDGE } from '../core/constants';
 
@@ -500,17 +502,25 @@ export function doorApronOf(entry: PlacedEntry): {
   const door = manifest?.door;
   if (!manifest || !door) return null;
   const [fx, fz] = entranceFacing(entry);
-  let front: readonly [number, number];
+  const [cx, cz] = drawnCentreOf(manifest, entry.x, entry.z);
+  // The door's front as authored round the plot's centre, flat...
+  let authored: readonly [number, number];
   let walkable: boolean;
   if ('reach' in door) {
     const back = door.pavedTo === undefined ? 0 : Math.max(0, door.reach - door.pavedTo);
-    front = [entry.entranceX - fx * back, entry.entranceZ - fz * back];
+    authored = [entry.entranceX - fx * back, entry.entranceZ - fz * back];
     walkable = back === 0 || door.apronWalked === true;
   } else {
-    const [cx, cz] = drawnCentreOf(manifest, entry.x, entry.z);
-    front = [cx + door.local[0], cz + door.local[1]];
+    authored = [cx + door.local[0], cz + door.local[1]];
     walkable = true;
   }
+  // ...and where the building draws it: bent onto the planet about that centre
+  // (`terrain.ts`'s `SphereFrame`), its foot on the ground. The paving is laid
+  // at plan columns, so it is laid to the drawn front's column — the flat one
+  // stood 0.2-0.3 m out from it on the bigger park, short of the overlap.
+  const ground = terrainHeight(cx, cz);
+  const drawn = new SphereFrame(cx, ground, cz).drawn({ x: authored[0], y: ground, z: authored[1] }, _drawnFront);
+  const front: readonly [number, number] = [drawn.x, drawn.z];
   return {
     front,
     to: [front[0] - fx * DOOR_PAVING_OVERLAP, front[1] - fz * DOOR_PAVING_OVERLAP],
@@ -519,6 +529,8 @@ export function doorApronOf(entry: PlacedEntry): {
   };
 }
 
+
+const _drawnFront = new Vector3();
 
 /** Does this plot declare a door of its own (`ManifestEntry.door`)? */
 export function hasOwnDoor(id: string): boolean {

@@ -1,8 +1,7 @@
-import { Quaternion, Vector3 } from 'three';
+import { Vector3 } from 'three';
 import { BUILDING_STEP_UP } from '../../core/constants';
-import { tiltToSphere } from '../terrain';
+import { SphereFrame } from '../terrain';
 import { upFor } from '../up';
-import { unwarpFromSphere, warpToSphere } from '../geo/warp';
 import {
   FLIGHTS_Z0,
   LOWER_FLIGHT_X1,
@@ -37,36 +36,12 @@ import { STATION_PLATFORM_OUTER_X, STATION_STAIR_TREAD } from './cruiserStationD
  * first tread is a step from the ground — asks here, and gets the drawing.
  *
  * The warp is symmetric about the origin's own vertical, so the yaw drops out:
- * drawn = origin + tilt · warp(flat − origin).
+ * drawn = origin + tilt · warp(flat − origin) — `terrain.ts`'s
+ * {@link SphereFrame}, the one map every bent thing is drawn by, at the
+ * station's origin `(x, base, z)`: the stop's spot, the deck's height less the
+ * deck.
  */
-export class StationFrame {
-  private readonly origin: Vector3;
-  private readonly tilt: Quaternion;
-  private readonly untilt: Quaternion;
-  private readonly scratch = new Vector3();
-
-  /** For a station whose model origin is at `(x, base, z)` — the stop's spot, the deck's height less the deck. */
-  constructor(x: number, base: number, z: number) {
-    this.origin = new Vector3(x, base, z);
-    this.tilt = tiltToSphere(x, base, z, new Quaternion());
-    this.untilt = this.tilt.clone().invert();
-  }
-
-  /** Where a point authored in the flat placement is drawn. */
-  drawn(flat: { readonly x: number; readonly y: number; readonly z: number }, into: Vector3): Vector3 {
-    // flat-ok: an offset in the station's own flat frame, which warpToSphere then bends onto the planet
-    this.scratch.set(flat.x - this.origin.x, flat.y - this.origin.y, flat.z - this.origin.z);
-    warpToSphere(this.scratch, into);
-    return into.applyQuaternion(this.tilt).add(this.origin);
-  }
-
-  /** The flat placement's point that is drawn at `drawn` — the exact inverse of {@link drawn}. */
-  flat(drawn: { readonly x: number; readonly y: number; readonly z: number }, into: Vector3): Vector3 {
-    // flat-ok: the drawn offset from the origin, untilted and unwarped on the next line
-    this.scratch.set(drawn.x - this.origin.x, drawn.y - this.origin.y, drawn.z - this.origin.z).applyQuaternion(this.untilt);
-    return unwarpFromSphere(this.scratch, into).add(this.origin);
-  }
-}
+export class StationFrame extends SphereFrame {}
 
 /**
  * **The ground at the foot of both staircases, against the base the station

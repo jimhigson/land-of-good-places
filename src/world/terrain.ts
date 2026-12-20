@@ -1,6 +1,6 @@
 import { Quaternion, Vector3, type Object3D } from 'three';
 import { GROUND_SPHERE_RADIUS, TERRAIN_HEIGHT_SCALE } from '../core/constants';
-import { bendOntoSphere } from './geo/warp';
+import { bendOntoSphere, unwarpFromSphere, warpToSphere } from './geo/warp';
 
 /**
  * The shape of the ground, as a pure function.
@@ -522,6 +522,52 @@ export function unplaceFromSphere(
   const footX = dx * ground;
   const footZ = dz * ground;
   return target.set(footX, terrainHeight(footX, footZ) + (radius - ground), footZ);
+}
+
+/**
+ * **Where a thing stood on the sphere at its own origin draws a point authored
+ * round that origin, and back** — the one map behind `standOnSphere` and
+ * `standInPlot`: the whole thing leans to the local up at its origin, and every
+ * vertex is bent about that origin onto the planet (`geo/warp.ts`'s
+ * `warpToSphere`). So `drawn = origin + tilt · warp(flat − origin)`, the yaw
+ * dropping out because the warp is symmetric about the origin's vertical.
+ *
+ * **Why it matters to anything measured in plan.** The park's flat frame puts a
+ * point at the plan column it names (`placeOnSphere`), but a building authored
+ * round its plot's centre is bent: its local metres run *along the sphere*,
+ * which leans away under the plot, so a point 9 m out on the plot's downhill
+ * side is drawn 9·cos(lean) out in plan — 0.3-0.4 m short at the bigger park's
+ * 17-20 deg. Paving laid to a door's flat front stopped that much short of the
+ * 1 m in under the drawn door (`drawnPavingReachesEveryDoor`, seeds 0, 4, 10 of
+ * 20 Dec: castle, library, hotel). Ask here, and get the drawing.
+ */
+export class SphereFrame {
+  private readonly origin: Vector3;
+  private readonly tilt: Quaternion;
+  private readonly untilt: Quaternion;
+  private readonly scratch = new Vector3();
+
+  /** For a thing whose origin is drawn at `(x, y, z)` — its foot, or its base over it. */
+  constructor(x: number, y: number, z: number) {
+    this.origin = new Vector3(x, y, z);
+    this.tilt = tiltToSphere(x, y, z, new Quaternion());
+    this.untilt = this.tilt.clone().invert();
+  }
+
+  /** Where a point authored in the flat placement is drawn. */
+  drawn(flat: { readonly x: number; readonly y: number; readonly z: number }, into: Vector3): Vector3 {
+    // flat-ok: an offset in the thing's own flat frame, which warpToSphere then bends onto the planet
+    this.scratch.set(flat.x - this.origin.x, flat.y - this.origin.y, flat.z - this.origin.z);
+    warpToSphere(this.scratch, into);
+    return into.applyQuaternion(this.tilt).add(this.origin);
+  }
+
+  /** The flat placement's point that is drawn at `drawn` — the exact inverse of {@link drawn}. */
+  flat(drawn: { readonly x: number; readonly y: number; readonly z: number }, into: Vector3): Vector3 {
+    // flat-ok: the drawn offset from the origin, untilted and unwarped on the next line
+    this.scratch.set(drawn.x - this.origin.x, drawn.y - this.origin.y, drawn.z - this.origin.z).applyQuaternion(this.untilt);
+    return unwarpFromSphere(this.scratch, into).add(this.origin);
+  }
 }
 
 const _frameTilt = /* @__PURE__ */ new Quaternion();
