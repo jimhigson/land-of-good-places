@@ -15,11 +15,15 @@ const byGroup = new WeakMap<Object3D, TiledInstances>();
  * submitted — measured, 10,771 off-screen instances and 2.2 M triangles in the
  * park view. Two helpers, one for each way an instanced mesh goes wrong:
  *
- * - {@link TiledInstances} — **static** scatter (bushes, bulbs, trees). The
- *   instances are split into square ground tiles, one `InstancedMesh` per
- *   occupied tile, each with a bound that contains exactly what it draws. The
- *   camera's frustum *and the shadow camera's* then skip whole tiles for free:
- *   no per-frame code runs here at all.
+ * - {@link TiledInstances} — **static** scatter (bushes, bulbs, trees). It
+ *   used to split the instances into square ground tiles, one `InstancedMesh`
+ *   each, so three's frustum test could skip a tile. **Tiles are retired**
+ *   (Jim, December 2026: *"throw batches in the bin completely and treat
+ *   everything as an individual item"*): `world/itemCull.ts` now tests every
+ *   instance on its own against the frustum and the horizon each frame and
+ *   draws only the survivors, so a tile bought no culling and cost a draw
+ *   call. There is one mesh per kind; the class keeps its name and its
+ *   index-stable API for the callers that address instances.
  * - {@link refreshInstanceBounds} / {@link LiveInstanceBounds} — **dynamic**
  *   meshes with few members (a crowd part, a flock). They opted out with
  *   `frustumCulled = false` because the sphere three caches goes stale the
@@ -46,25 +50,6 @@ const byGroup = new WeakMap<Object3D, TiledInstances>();
  * is a lookup that can be cached, and `setMatrixAt` / `setColorAt` here take the
  * original index.
  */
-
-/**
- * Tile edge, metres. The plan measured 24 m; at the iso camera's footprint
- * (about 60 × 40 m of ground) that is 6–12 tiles on screen out of a park
- * ~190 m across, and a tile's sphere (~17 m + the geometry) stays well under
- * the audit's 40 m "one sphere for most of the park" line.
- */
-export const DEFAULT_TILE_SIZE_M = 24;
-
-/**
- * For scatter whose instances are **cheap** (a trunk, a wall finial, the
- * treeline): a tile is a draw call, and the ride cameras look right across the
- * park, where every tile is on screen. Measured on seed 5 with everything at
- * 24 m: the park view kept its 248 draws and lost 275 k triangles, but the Rail
- * Race went 1,917 → 2,116 draws for 14 k triangles. So only the meshes that
- * carry the triangles (bushes 169 k off-screen in the park view, fairy bulbs
- * 55 k, tree canopies 19 k) get the fine tile; the rest get this one.
- */
-export const COARSE_TILE_SIZE_M = 48;
 
 const scratchSphere = new Sphere();
 const scratchBox = new Box3();
@@ -209,7 +194,6 @@ export interface TiledInstancesOptions {
   readonly matrices: readonly Matrix4[];
   /** Per-instance colours, same order. Omit for none (no `instanceColor` is made). */
   readonly colors?: readonly Color[];
-  readonly tileSize?: number;
   readonly castShadow?: boolean;
   readonly receiveShadow?: boolean;
   /** See {@link InstanceBoundsOptions.margin}. */
@@ -246,29 +230,15 @@ export class TiledInstances {
 
   constructor(options: TiledInstancesOptions) {
     const { name, geometry, material, matrices, colors } = options;
-    const tileSize = options.tileSize ?? DEFAULT_TILE_SIZE_M;
     this.group.name = `${name}:tiles`;
     this.count = matrices.length;
     this.boundsMargin = options.boundsMargin ?? 0;
     this.slotTile = new Uint16Array(matrices.length);
     this.slotRow = new Uint32Array(matrices.length);
 
-    // Bucket by the instance's own origin on the ground plane. Insertion order
-    // of the map is the order tiles are first met, so the build is deterministic.
-    const buckets = new Map<string, { tileX: number; tileZ: number; members: number[] }>();
-    for (let i = 0; i < matrices.length; i += 1) {
-      const e = (matrices[i] as Matrix4).elements;
-      const tileX = Math.floor((e[12] ?? 0) / tileSize);
-      const tileZ = Math.floor((e[14] ?? 0) / tileSize);
-      const key = `${tileX},${tileZ}`;
-      let bucket = buckets.get(key);
-      if (!bucket) {
-        bucket = { tileX, tileZ, members: [] };
-        buckets.set(key, bucket);
-      }
-      bucket.members.push(i);
-    }
-
+    // One tile: every instance is its own item to `world/itemCull.ts`, so a
+    // tile would only be another draw call (see the note on the class).
+    const buckets = new Map<string, { members: number[] }>([['all', { members: matrices.map((_, i) => i) }]]);
     const tiles: InstancedMesh[] = [];
     for (const [key, bucket] of buckets) {
       const mesh = new InstancedMesh(geometry, material, bucket.members.length);
@@ -301,7 +271,7 @@ export class TiledInstances {
    * same matrices, same per-instance colours, same name and shadow flags, read
    * back off the mesh. The source's instance buffers are released.
    */
-  static fromInstancedMesh(source: InstancedMesh, options: { readonly tileSize?: number; readonly boundsMargin?: number } = {}): TiledInstances {
+  static fromInstancedMesh(source: InstancedMesh, options: { readonly boundsMargin?: number } = {}): TiledInstances {
     const matrices: Matrix4[] = [];
     const colors: Color[] = [];
     const tint = source.instanceColor ? new ThreeColor() : null;
@@ -322,7 +292,6 @@ export class TiledInstances {
       ...(tint ? { colors } : {}),
       castShadow: source.castShadow,
       receiveShadow: source.receiveShadow,
-      ...(options.tileSize === undefined ? {} : { tileSize: options.tileSize }),
       ...(options.boundsMargin === undefined ? {} : { boundsMargin: options.boundsMargin }),
     });
     source.dispose();

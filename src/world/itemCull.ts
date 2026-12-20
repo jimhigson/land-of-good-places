@@ -81,10 +81,22 @@ import { HORIZON_ITEM_STRIDE, HorizonEye, writeHorizonItem } from './horizon';
  * `?itemCull=0` turns it off, for a before-and-after.
  */
 
+/**
+ * The layer a mesh is moved to for a frame in which none of its items is on
+ * the screen but some throw a shadow onto it: the main pass skips it entirely
+ * (not even an empty draw), and the shadow pass, which tests layers against
+ * the same camera, is let see it ({@link ItemCull}'s shadow-map wrap). Not 0,
+ * 1 (`VIEWMODEL_LAYER`), 30 (`BATCHED_AWAY_LAYER`) or 31 (`check:cull-audit`).
+ */
+export const SHADOW_ONLY_LAYER = 29;
+
 /** Edge of a piece a big merged mesh is cut into, metres: a path tile, a length of rail. */
 export const PIECE_SIZE_M = 6;
 
-/** A mesh this wide (bounding radius, metres) and with this many triangles is cut into pieces. */
+/**
+ * A mesh this wide (bounding radius, metres) and with this many triangles is
+ * cut into pieces; a batch with declared items always is.
+ */
 const PIECE_ABOVE_RADIUS_M = 8;
 const PIECE_ABOVE_TRIANGLES = 64;
 
@@ -335,6 +347,7 @@ class InstancedItems {
     // cache a bound computed from the compact buffer if it had none.
     mesh.frustumCulled = false;
     if (shadow === 0) mesh.layers.mask = 0;
+    else if (main === 0) mesh.layers.mask = 1 << SHADOW_ONLY_LAYER;
     if (shadow > main) {
       mesh.onBeforeShadow = this.widen;
       mesh.onAfterShadow = this.narrow;
@@ -617,6 +630,7 @@ class PieceItems {
     geometry.index = this.compact;
     geometry.drawRange.count = mainEntries;
     if (shadowEntries === 0) mesh.layers.mask = 0;
+    else if (mainEntries === 0) mesh.layers.mask = 1 << SHADOW_ONLY_LAYER;
     if (shadowEntries > mainEntries) {
       mesh.onBeforeShadow = this.widen;
       mesh.onAfterShadow = this.narrow;
@@ -644,12 +658,16 @@ const materialsOf = (mesh: Mesh): Material[] => (Array.isArray(mesh.material) ? 
 function pieceable(mesh: Mesh, shared: boolean): boolean {
   if (shared || Array.isArray(mesh.material)) return false;
   const material = mesh.material;
-  if (material.transparent || (material as Material & { wireframe?: boolean }).wireframe) return false;
   const geometry = mesh.geometry;
+  if ((material as Material & { wireframe?: boolean }).wireframe) return false;
+  // Pieces cut from space reorder triangles, which blending would show; a
+  // batch's declared items keep their order (the survivors are drawn in it).
+  if (material.transparent && !declared.has(geometry)) return false;
   const position = geometry.getAttribute('position') as BufferAttribute | undefined;
   if (!position || (position as unknown as { isInterleavedBufferAttribute?: boolean }).isInterleavedBufferAttribute) return false;
   if (geometry.drawRange.start !== 0 || geometry.drawRange.count !== Infinity) return false;
   if (Object.keys(geometry.morphAttributes).length > 0) return false;
+  if (declared.has(geometry)) return true;
   const corners = geometry.index ? geometry.index.count : position.count;
   if (corners / 3 < PIECE_ABOVE_TRIANGLES) return false;
   if (geometry.boundingSphere === null) geometry.computeBoundingSphere();
@@ -683,6 +701,8 @@ export class ItemCull {
   apply(scene: Scene, camera: Camera, renderer: WebGLRenderer): void {
     if (!this.enabled) return;
     const t0 = performance.now();
+    this.letShadowsSeeTheirLayer(renderer);
+    this.applying = true;
     // The matrices this frame will draw with — render would compute the same,
     // and is told not to do it twice.
     scene.updateMatrixWorld();
@@ -789,7 +809,37 @@ export class ItemCull {
     this.last.ms = performance.now() - t0;
   }
 
+  /** Between {@link apply} and {@link restore}: the shadow pass may see {@link SHADOW_ONLY_LAYER}. */
+  private applying = false;
+  private readonly wrappedShadowMaps = new WeakSet<object>();
+
+  /**
+   * three's shadow pass tests each caster's layers against the *main* camera's,
+   * so while a frame is applied the camera is let see {@link SHADOW_ONLY_LAYER}
+   * for the shadow pass alone.
+   */
+  private letShadowsSeeTheirLayer(renderer: WebGLRenderer): void {
+    const map = renderer.shadowMap;
+    if (this.wrappedShadowMaps.has(map)) return;
+    this.wrappedShadowMaps.add(map);
+    const original = map.render;
+    map.render = (lights, scene, camera) => {
+      if (!this.applying) {
+        original.call(map, lights, scene, camera);
+        return;
+      }
+      const had = camera.layers.isEnabled(SHADOW_ONLY_LAYER);
+      camera.layers.enable(SHADOW_ONLY_LAYER);
+      try {
+        original.call(map, lights, scene, camera);
+      } finally {
+        if (!had) camera.layers.disable(SHADOW_ONLY_LAYER);
+      }
+    };
+  }
+
   restore(): void {
+    this.applying = false;
     for (const items of this.applied) items.restore();
     this.applied.length = 0;
     for (const { mesh, mask } of this.hidden) mesh.layers.mask = mask;

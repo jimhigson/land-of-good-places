@@ -1802,6 +1802,8 @@ export class Game {
       // (`check:served-no-midwalk-links`), and on a phone a number here that
       // grows mid-walk is a frame that waited for a link.
       programs: renderer.info.programs?.length ?? null,
+      // What the last main pass's item culling did, and what it cost (`world/itemCull.ts`).
+      itemCull: this.itemCull.enabled ? { ...this.itemCull.last } : 'off',
       parkWarmup: this.parkWarmup.phase,
       gpu: this.perfGpuName,
       userAgent: navigator.userAgent,
