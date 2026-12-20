@@ -219,6 +219,25 @@ export function isEdible(kind: InventoryKind): boolean {
 }
 
 /**
+ * Whether a thing is opened where it is bought rather than kept — an egg.
+ *
+ * Jim, 20 Dec 2026: *"When getting a surprise egg, the egg doesn't need to be
+ * counted in the cute o dex or have a space on the shelf. Just the thing
+ * inside the egg."* So an egg is a wrapper, not a possession: it is paid for,
+ * it hatches, and what she keeps is what came out of it. No inventory entry,
+ * no `collection` line and no shelf space — the Cute-o-dex's own list leaves
+ * every such kind out (`DEX_ITEMS` in `world/building/shops/catalogue.ts`).
+ *
+ * {@link isEdible}'s twin and here for the same reason: one question, asked
+ * of the {@link InventoryKind}, answered once — by {@link GameStore.buy}, by
+ * the load of an older save that still has eggs on the shelf, and by the
+ * book's list.
+ */
+export function opensWhenBought(kind: InventoryKind): boolean {
+  return kind === 'egg';
+}
+
+/**
  * What became of a thing taken from a shop.
  *
  * {@link GameStore.buy} used to answer with `InventoryItem | null`, which had
@@ -234,7 +253,13 @@ export type Acquisition =
   /** Kept. It is in the inventory now, in the hands / parade / on her shelf. */
   | { readonly outcome: 'kept'; readonly item: InventoryItem }
   /** Eaten on the spot: recorded in the book, never owned. `id` is the catalogue id. */
-  | { readonly outcome: 'eaten'; readonly id: string };
+  | { readonly outcome: 'eaten'; readonly id: string }
+  /**
+   * Paid for and opened on the spot — an egg ({@link opensWhenBought}). Neither
+   * owned nor in the book: the caller hatches it, and what comes out is the
+   * thing she keeps. `id` is the catalogue id.
+   */
+  | { readonly outcome: 'opened'; readonly id: string };
 
 /**
  * A tiny observable store — the single source of truth for money, the
@@ -508,6 +533,13 @@ class GameStore {
       this.collect(spec.id, spec.displayName, spec.category, 'eaten');
       this.notify();
       return { outcome: 'eaten', id: spec.id };
+    }
+
+    if (opensWhenBought(spec.kind)) {
+      // An egg is only the wrapping: nothing owns it and the book has no line
+      // for it. The caller hatches it and buys what was inside.
+      this.notify();
+      return { outcome: 'opened', id: spec.id };
     }
 
     this.purchaseCount += 1;
@@ -1076,6 +1108,19 @@ class GameStore {
         if (entry) entry.placement = 'eaten';
       }
       next.inventory = next.inventory.filter((item) => !isEdible(item.kind));
+    }
+
+    // Eggs used to be kept too (until 20 Dec 2026), each on her shelf beside
+    // what hatched out of it. The hatchling is already its own entry, so the
+    // shell is simply let go of — from the bag and from the book alike, or the
+    // "everything she owns is filed" pass below would put it straight back.
+    // Same place in the order as the food, for the same reason.
+    const eggIds = new Set(next.inventory.filter((item) => opensWhenBought(item.kind)).map((item) => item.id));
+    if (eggIds.size > 0) {
+      next.inventory = next.inventory.filter((item) => !opensWhenBought(item.kind));
+      // A copy, so the save file this was read from is left as it was.
+      next.collection = { ...next.collection };
+      for (const id of eggIds) delete next.collection[id];
     }
 
     // A uid that names nothing owned is worse than nothing: `WornHat` and
