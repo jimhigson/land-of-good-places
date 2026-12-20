@@ -63,6 +63,14 @@ the meshes `staticBatch` merged away (proxies; nothing live changes). First comm
       scripts/check-rail-race.mts; check:boot-chunk 5297 KB > 5120 KB, the
       `kid` chunk 205 -> 391 KB. Parks rejected means ci.yml skips the PR
       preview, so no PR has a preview until that is fixed on main.
+- [x] origin/main d4da4ec94 (#968, which landed modelIcon.ts with its own
+      flat-ok markers) merged at e17bfc4df, main's renderer taken whole. Not
+      rebased: a force-push was refused earlier, so merging is how this
+      branch keeps up. modelIcon.ts is no longer in the three-dot diff.
+- [ ] Not done, out of scope: ride and stall action chips showing the
+      building pictures. That needs a 'place' kind in thingIcon.ts (#968's
+      module), the live world handed to it, and every ride and stall zone's
+      action tagged with its feature, so it is not a quick add.
 
 Scratch: `/private/tmp/claude-501/s/721454580087/scratchpad/map-icons/`
 (`run.sh <tag>` does everything under one lock; `before-*` are production
