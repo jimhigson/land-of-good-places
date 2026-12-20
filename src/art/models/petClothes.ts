@@ -393,6 +393,35 @@ export function wearOutfit(fit: PetFit, outfit: PetOutfit): WornOutfit {
 }
 
 /**
+ * **One garment on its own**, the way it hangs in the pets' wardrobe — the
+ * critter's own (the body most of her pets have), at a critter's size, so the
+ * rail shows exactly what a pet comes away wearing. An authored critter mesh,
+ * once registered, is what hangs here too. Its origin is the attach point: a
+ * hat's band, a coat's collar, a shoe's sole.
+ */
+export function displayGarment(id: string): Object3D | null {
+  const garment = petGarment(id);
+  if (!garment) return null;
+  const built = authored.get(`${garment.id}|critter`)?.() ?? buildStandIn(garment, DISPLAY_FIT, 1);
+  built.name = `petGarment:${garment.id}`;
+  return built;
+}
+
+/** A critter's measurements, for {@link displayGarment} — the kitten's, rounded. */
+const DISPLAY_FIT: PetFit = {
+  shape: 'critter',
+  hat: { parent: new Group(), local: new Matrix4() },
+  torso: { parent: new Group(), local: new Matrix4() },
+  feet: [
+    { parent: new Group(), local: new Matrix4() },
+    { parent: new Group(), local: new Matrix4() },
+  ],
+  headWidth: 0.8,
+  torsoDrop: 0.48,
+  torsoRadius: 0.29,
+};
+
+/**
  * **A stand-in** — the garment roughed out from primitives at the pet's
  * measured size, so the wardrobe can be built, saved and seen working before
  * the Artist's real ones exist. Never shown to a player (`petClothesLive`).
