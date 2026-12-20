@@ -292,7 +292,7 @@ function measureInPage(opts: Any): Any {
   const zeroInstance = (e: Any): boolean => e[0] === 0 && e[1] === 0 && e[2] === 0 && e[4] === 0 && e[5] === 0 && e[6] === 0 && e[8] === 0 && e[9] === 0 && e[10] === 0;
 
   // Result accumulators per sphere.
-  const blank = () => ({ itemA: 0, itemAnaive: 0, triB: 0, triBnaive: 0, byCatA: {} as Any, byCatB: {} as Any, items: 0, itemsHidden: 0 });
+  const blank = () => ({ itemAon: 0, itemsHiddenOn: 0, itemOnTris: 0, triBon: 0, triOn: 0, itemA: 0, itemAnaive: 0, triB: 0, triBnaive: 0, byCatA: {} as Any, byCatB: {} as Any, items: 0, itemsHidden: 0 });
   const acc = spheres.map(blank);
   const drawnByCat: Any = {};
   let drawnTris = 0;
@@ -318,7 +318,8 @@ function measureInPage(opts: Any): Any {
     drawnTris += total;
     add(drawnByCat, cat, total);
     const crowd = o.isInstancedMesh && isCrowd(path);
-    perObject.push({ path, cat, type: o.type, tris: triPer, instances: nInst, total, crowd });
+    const rec0: Any = { path, cat, type: o.type, tris: triPer, instances: nInst, total, crowd, hidA: 0, hidB: 0 };
+    perObject.push(rec0);
     if (o.isSprite) {
       // Two triangles round its centre: tested by its centre and its four corners (scale only, no rotation).
       const c = new Vector3().setFromMatrixPosition(o.matrixWorld);
@@ -339,6 +340,7 @@ function measureInPage(opts: Any): Any {
     const index = g.index ? g.index.array : null;
     const vCount = local.length / 3;
     const flags = new Uint8Array(vCount);
+    const outcode = new Uint8Array(vCount);
     const world = new Float32Array(vCount * 3);
     for (let i = 0; i < nInst; i += 1) {
       if (o.isInstancedMesh) {
@@ -367,19 +369,34 @@ function measureInPage(opts: Any): Any {
           world[k * 3 + 2] = e[2] * x + e[6] * y + e[10] * z + e[14];
         }
       }
+      // Which frustum planes each vertex is outside of: a triangle (or item) is off the screen iff all its vertices share one.
+      let itemOut = 63;
+      for (let k = 0; k < vCount; k += 1) {
+        let oc = 0;
+        const x = world[k * 3]!, y = world[k * 3 + 1]!, z = world[k * 3 + 2]!;
+        for (let pi = 0; pi < 6; pi += 1) {
+          const pl = planes[pi]!;
+          if (pl[0] * x + pl[1] * y + pl[2] * z + pl[3] < 0) oc |= 1 << pi;
+        }
+        outcode[k] = oc;
+      }
       // Item-level geometry for the probes and the crowd's grouping: centroid, top altitude, distance.
       let cxs = 0, cys = 0, czs = 0, n = 0, maxAlt = -Infinity, minDist = Infinity;
       for (let si = 0; si < tests.length; si += 1) {
         const test = tests[si]!;
         for (let k = 0; k < vCount; k += 1) flags[k] = test(world[k * 3]!, world[k * 3 + 1]!, world[k * 3 + 2]!);
         let itemAll = 3;
-        let triHidden = 0, triHiddenNaive = 0;
+        let triHidden = 0, triHiddenNaive = 0, triHiddenOn = 0, triOn = 0;
         for (const [a, b] of ranges) {
           for (let t = a; t < b; t += 3) {
             const i0 = index ? index[t] : t, i1 = index ? index[t + 1] : t + 1, i2 = index ? index[t + 2] : t + 2;
             const f = flags[i0] & flags[i1] & flags[i2];
+            const off = outcode[i0] & outcode[i1] & outcode[i2];
+            if (si === 0) itemOut &= outcode[i0] & outcode[i1] & outcode[i2];
             itemAll &= f;
             if (f & 1) triHidden += 1;
+            if (f & 1 && !off) triHiddenOn += 1;
+            if (!off) triOn += 1;
             if (f & 2) triHiddenNaive += 1;
             if (si === 0) {
               for (const vi of [i0, i1, i2]) {
@@ -394,14 +411,21 @@ function measureInPage(opts: Any): Any {
           }
         }
         const A = acc[si]!;
+        if (si === 0) {
+          rec0.hidB += triHidden;
+          if (!crowd && itemAll & 1) rec0.hidA += triPer;
+        }
         A.triB += triHidden;
+        A.triBon += triHiddenOn;
+        A.triOn += triOn;
         A.triBnaive += triHiddenNaive;
         add(A.byCatB, cat, triHidden);
         if (crowd) {
           // grouped into children below
         } else {
           A.items += 1;
-          if (itemAll & 1) { A.itemA += triPer; A.itemsHidden += 1; add(A.byCatA, cat, triPer); }
+          if (itemAll & 1) { A.itemA += triPer; A.itemsHidden += 1; add(A.byCatA, cat, triPer); if (itemOut === 0) { A.itemAon += triPer; A.itemsHiddenOn += 1; } }
+          if (itemOut === 0) A.itemOnTris += triPer;
           if (itemAll & 2) A.itemAnaive += triPer;
         }
         if (crowd) {
@@ -494,6 +518,7 @@ function measureInPage(opts: Any): Any {
     crowdChildren: children.size,
     spheres: spheres.map((S, si) => ({ ...S, ...acc[si] })),
     top: opts.dumpTop ? perObject.slice(0, opts.dumpTop) : undefined,
+    topHidden: [...perObject].sort((a: Any, b: Any) => b.hidB - a.hidB).filter((x: Any) => x.hidB > 0).slice(0, 15).map((x: Any) => ({ path: x.path, cat: x.cat, instances: x.instances, total: x.total, hidA: x.hidA, hidB: x.hidB })),
     probes: {
       nearest: near,
       hiddenLowest: hiddenLow.slice(0, 3),
@@ -525,50 +550,40 @@ function measureInPage(opts: Any): Any {
  * the ground should cover it. `lift` raises the camera that many metres along
  * the local up and turns it to face the hidden items' centroid.
  */
-function overlayInPage(opts: { xray: boolean; lift: number; cy: number }): Any {
+function overlayInPage(opts: { xray: boolean; lift: number; cy: number; none?: boolean; turn?: boolean; fov?: number }): Any {
   const w = window as Any;
   const hz = w.__hz;
   const { scene, camera, renderer, before } = hz.main;
   const render = (s: Any, c: Any) => renderer.__hzOriginalRender.call(renderer, s, c);
-  let MeshCtor: Any = null, InstancedCtor: Any = null, BasicCtor: Any = null;
+  // The plain Mesh class: the commonest constructor among non-instanced, non-skinned meshes.
+  let BasicCtor: Any = null;
+  const ctorCount = new Map<Any, number>();
   scene.traverse((o: Any) => {
-    if (o.type === 'Mesh' && !MeshCtor) MeshCtor = o.constructor;
-    if (o.type === 'InstancedMesh' && !InstancedCtor) InstancedCtor = o.constructor;
+    if (o.isMesh && !o.isInstancedMesh && !o.isSkinnedMesh) ctorCount.set(o.constructor, (ctorCount.get(o.constructor) ?? 0) + 1);
     const mats = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : [];
     for (const mat of mats) if (mat.type === 'MeshBasicMaterial' && !BasicCtor) BasicCtor = mat.constructor;
   });
+  const MeshCtor = [...ctorCount.entries()].sort((x, y) => y[1] - x[1])[0]![0];
   const red = new BasicCtor({ color: 0xff0000, fog: false, depthTest: !opts.xray, depthWrite: !opts.xray, side: 2 });
   red.depthFunc = 3; // LessEqualDepth: a red copy at the same depth as the original still wins.
   const overlayScene = new scene.constructor();
-  const byMesh = new Map<Any, number[]>();
-  for (const item of hz.overlay) {
-    if (item.i < 0) {
-      const mesh = new MeshCtor(item.o.geometry, red);
-      mesh.matrixAutoUpdate = false;
-      mesh.matrix.copy(item.o.matrixWorld);
-      mesh.frustumCulled = false;
-      overlayScene.add(mesh);
-    } else {
-      if (!byMesh.has(item.o)) byMesh.set(item.o, []);
-      byMesh.get(item.o)!.push(item.i);
-    }
-  }
   const M = camera.matrixWorld.constructor;
   const tmp = new M();
-  for (const [o, ids] of byMesh) {
-    const im = new InstancedCtor(o.geometry, red, ids.length);
-    ids.forEach((id, j) => {
-      tmp.fromArray(o.instanceMatrix.array, id * 16);
-      im.setMatrixAt(j, tmp);
-    });
-    im.matrixAutoUpdate = false;
-    im.matrix.copy(o.matrixWorld);
-    im.frustumCulled = false;
-    overlayScene.add(im);
+  // One plain mesh per hidden item, at the item's world matrix (instance matrices folded in).
+  for (const item of opts.none ? [] : hz.overlay) {
+    const mesh = new MeshCtor(item.o.geometry, red);
+    mesh.matrixAutoUpdate = false;
+    if (item.i < 0) mesh.matrix.copy(item.o.matrixWorld);
+    else {
+      tmp.fromArray(item.o.instanceMatrix.array, item.i * 16);
+      mesh.matrix.multiplyMatrices(item.o.matrixWorld, tmp);
+    }
+    mesh.frustumCulled = false;
+    overlayScene.add(mesh);
   }
   let cam = camera;
-  if (opts.lift) {
-    cam = camera.clone();
+  if (opts.lift || opts.turn) {
+    cam = new camera.constructor(opts.fov ?? camera.fov, camera.aspect, camera.near, camera.far);
     const V = camera.position.constructor;
     const p = new V().setFromMatrixPosition(camera.matrixWorld);
     const up = new V(p.x, p.y - opts.cy, p.z).normalize();
@@ -588,8 +603,6 @@ function overlayInPage(opts: { xray: boolean; lift: number; cy: number }): Any {
     }
     c.divideScalar(Math.max(1, n));
     const lifted = p.clone().addScaledVector(up, opts.lift);
-    cam.matrixAutoUpdate = true;
-    if (cam.parent) cam.parent = null;
     cam.position.copy(lifted);
     cam.up.copy(up);
     cam.lookAt(c);
@@ -665,17 +678,15 @@ for (const spot of SPOTS) {
   r.bootMs = Date.now() - t0;
   r.errors = errors;
   // The screenshot of the game's own frame, for the record.
-  const shot = await page.evaluate(() => {
-    const hz = (window as Any).__hz;
-    const { renderer } = hz.main;
-    return renderer.domElement.toDataURL('image/png');
-  });
+  const shot = (await page.evaluate(overlayInPage, { xray: false, lift: 0, cy: -RADIUS, none: true })).png;
   writeFileSync(`${OUT}/${spot.name}-frame.png`, Buffer.from(shot.split(',')[1]!, 'base64'));
   if (spot.overlay) {
     for (const [tag, o] of [
       ['red-depth', { xray: false, lift: 0, cy: -RADIUS }],
       ['red-xray', { xray: true, lift: 0, cy: -RADIUS }],
-      ['red-lift200', { xray: false, lift: 200, cy: -RADIUS }],
+      ['red-lift200', { xray: false, lift: 200, cy: -RADIUS, fov: 50 }],
+      ['red-turned-depth', { xray: false, lift: 0, cy: -RADIUS, turn: true, fov: 50 }],
+      ['red-turned-xray', { xray: true, lift: 0, cy: -RADIUS, turn: true, fov: 50 }],
     ] as const) {
       const ov = await page.evaluate(overlayInPage, o);
       writeFileSync(`${OUT}/${spot.name}-${tag}.png`, Buffer.from(ov.png.split(',')[1]!, 'base64'));
@@ -716,8 +727,10 @@ for (const r of results) {
     const limit = Math.acos(R / (R + h)) + Math.acos(R / (R + Math.max(0, it.topAltitude)));
     return `${it.path}#${it.instance} top ${it.topAltitude.toFixed(2)} m, ${it.nearest.toFixed(1)} m away, arc ${(ang * R).toFixed(1)} m vs analytic horizon-plus-top ${(limit * R).toFixed(1)} m -> analytic ${ang > limit ? 'HIDDEN' : 'visible'}, instrument ${it.hidden & 1 ? 'HIDDEN' : 'visible'}`;
   };
+  console.log(`  on screen (per-item frustum test): ${s0.itemOnTris} tris in items touching the view; hidden AND on screen per-item ${s0.itemAon} (${pct(s0.itemAon, r.drawnTris)}) [${s0.itemsHiddenOn} items]; per-tri: ${s0.triOn} tris touch the view, hidden AND on screen ${s0.triBon} (${pct(s0.triBon, r.drawnTris)})`);
   console.log(`  probe near: ${probe(r.probes.nearest)}`);
   for (const it of r.probes.hiddenLowest) console.log(`  probe hidden-low: ${probe(it)}`);
+  for (const t of r.topHidden ?? []) console.log(`    hidden ${String(t.hidA).padStart(7)} item / ${String(t.hidB).padStart(7)} tri of ${String(t.total).padStart(7)}  ${t.cat.padEnd(14)} x${t.instances} ${t.path}`);
   if (r.boundary && Object.keys(r.boundary).length) console.log('  boundary inner reach by bearing: ' + Object.entries(r.boundary).map(([b, d]: Any) => `${b}:${d.toFixed(0)}`).join(' '));
   if (r.top) for (const t of r.top) console.log(`    ${String(t.total).padStart(8)}  ${t.cat.padEnd(9)} ${t.type} x${t.instances}  ${t.path}`);
 }
