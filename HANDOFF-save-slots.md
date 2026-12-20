@@ -23,7 +23,13 @@ Branch `feat/save-slots`, worktree `.claude/worktrees/save-slots`.
 - [x] test/store/save-slots.test.ts (13 tests, real save captured from live
       site; proved red by changing slot 1's key)
 - [x] screenshots via a scratch playwright script against `vite preview`
-- [ ] flows D/E/F (resume other slot reloads; + goes to creator; /spawn plays
-      last slot) — verifying
+- [x] flows D/E/F pass headless (resume other slot reloads into it; + goes to
+      creator; /spawn plays last slot). Screenshots on qa-screenshots branch
+      `1005-save-slots/`, posted on the PR.
+- [x] `lgp:slot` written by every autosave too, so ▶ = newest save always.
+- PR #1005 marked ready. Waiting on CI + preview comment.
+- Scratch harness (not committed): scratchpad/slots-shots.mjs drives
+  `vite preview`; production builds have no `window.game`, so "game running"
+  is detected by the slot's save `at` changing.
 - Not done on purpose: wheelchair in the card portrait (needs the async
   wheelchair glb); no in-game "switch game" menu entry (not asked).
