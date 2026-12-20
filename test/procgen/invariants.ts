@@ -5652,8 +5652,15 @@ const skyCruiserBoardsFromItsStation: Invariant = (facts) => {
   if (!door) {
     complaints.push('the Sky Cruiser has a station but no door on its deck');
   } else {
-    const deck = facts.world.physics.groundBelow(door.x, door.y + 0.5, door.z, 1)?.y ?? null;
-    deckUnderDoor = deck === null ? null : deck - door.y;
+    // Asked along the local up, from half a metre up it, and measured along it:
+    // the deck leans with the planet, and a ray started half a metre up world
+    // `y` and cast down the up lands `0.5·sin²(lean)` up the deck's slope from
+    // the door — 0.10 m at 89 m out, which read a door 0.04 m *over* its deck
+    // as 0.06 m *under* it (seed 6 restart 1, 20 Dec; seed 2 restart 0 read
+    // 0.055 for the same 0.040).
+    const up = upAt(door.x, door.y, door.z);
+    const hit = facts.world.physics.groundBelow(door.x + up.x * 0.5, door.y + up.y * 0.5, door.z + up.z * 0.5, 1);
+    deckUnderDoor = hit === null ? null : (hit.x - door.x) * up.x + (hit.y - door.y) * up.y + (hit.z - door.z) * up.z;
     if (deckUnderDoor === null || Math.abs(deckUnderDoor) > 0.05) {
       complaints.push(
         `the Sky Cruiser's door at ${fmt([door.x, door.z])} is not on its deck: ` +
