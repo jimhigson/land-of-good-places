@@ -2043,6 +2043,9 @@ export function petBedSlots(
  */
 export const SUITE_PARTITION_HEIGHT = 2.2;
 
+/** **How tall the suite's outer walls stand** — `SUITE.wallHeight`, and the most anything in it may. */
+export const SUITE_WALL_HEIGHT = 3.0;
+
 /**
  * **Her walk-in wardrobe** — Jim, 16 December 2026: *"I want the 'look' menu
  * item removing from the menu, and instead should be a walk-in-wardrobe in the
@@ -2067,9 +2070,11 @@ export const SUITE_PARTITION_HEIGHT = 2.2;
  * the suite grew 1.5× (19 Dec 2026) it is 4.2 m off.
  *
  * **Twice the size it was built at** — Jim, 20 December 2026: *"The
- * wardrobe should be twice its current size in the hotel room."* Every
- * dimension doubled ({@link SUITE_WARDROBE}`.scale`), its back still against
- * the north wall and its middle where it was.
+ * wardrobe should be twice its current size in the hotel room."* Doubled
+ * across and deep ({@link SUITE_WARDROBE}`.scale`), its back still against
+ * the north wall and its middle where it was; and as tall as the room allows,
+ * not twice: 4.4 m would stand 1.4 m over the suite's 3.0 m walls, a pillar
+ * out of a room with no ceiling (`check:hotel`, "No prop is a pillar").
  *
  * **What it cost: both east columns of pet beds.** {@link petBedSlots} keeps
  * every bed a walkway ({@link PET_BED_WALKWAY}) clear of
@@ -2083,12 +2088,15 @@ export const SUITE_PARTITION_HEIGHT = 2.2;
  */
 export const SUITE_WARDROBE = {
   /**
-   * **How much bigger than its first design it stands** (Jim, 20 Dec 2026).
-   * Every size below is the one it stands at; the model (`dressing.ts`'s
-   * `walkInWardrobe`) draws the first design and is scaled by this, so its
-   * clothes, mirror and knobs grow with it.
+   * **How much bigger than its first design it stands, across and deep**
+   * (Jim, 20 Dec 2026). Every size below is the one it stands at; the model
+   * (`dressing.ts`'s `walkInWardrobe`) draws the first design and is scaled
+   * by this across and deep, and up from {@link firstHeight} to
+   * {@link height}, so its clothes, mirror and knobs grow with it.
    */
   scale: 2,
+  /** How tall its first design was drawn: the suite's partitions', as it was built at theirs. */
+  firstHeight: SUITE_PARTITION_HEIGHT,
   /**
    * The middle of it, across: a walkway east of the bedside table (1.92 m to
    * its west side), and the east of the bedroom open floor to the partition.
@@ -2107,8 +2115,12 @@ export const SUITE_WARDROBE = {
    */
   width: 4.4,
   depth: 4.0,
-  /** How tall its walls are: twice the suite's partitions', as it was built at theirs. */
-  height: 2 * SUITE_PARTITION_HEIGHT,
+  /**
+   * How tall its walls are: up to the room's own and a hand short of them —
+   * never over (`check:hotel`'s "No prop is a pillar"; twice its first design
+   * would have been 4.4 m in a 3.0 m room).
+   */
+  height: SUITE_WALL_HEIGHT - 0.1,
   /** Every panel's thickness: back and sides. */
   panel: 0.2,
   /** The doors' thickness. They stand open square to the front, one each side. */
@@ -2266,7 +2278,7 @@ export const SUITE: HotelRoom = {
   // (`check:exits`, "off the lattice": five exits round the pan, a trap).
   halfX: 22.2,
   halfZ: 11.15,
-  wallHeight: 3.0,
+  wallHeight: SUITE_WALL_HEIGHT,
   // West: back out to the corridor.
   gaps: { west: [-1.1, 1.1] },
   // Three bedrooms across the north half, the lounge and the bathroom across

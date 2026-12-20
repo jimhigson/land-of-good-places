@@ -1633,9 +1633,10 @@ export function bedsideTable(): { readonly model: Group; readonly solids: readon
  * `wardrobeFootprint()` (doors included), which is where `dressSuite` stands
  * it, so the footprint it is placed with is the one it is drawn in.
  *
- * **Drawn at its first design's size and scaled up** by `SUITE_WARDROBE.scale`
- * — the numbers below are that design's, so the clothes, the mirror and the
- * knobs grow with the walls. Its solids come out the size it stands at: a
+ * **Drawn at its first design's size and scaled up** — by `SUITE_WARDROBE.scale`
+ * across and deep, and up from its first height to the one it stands at
+ * (as tall as the room allows, not twice) — the numbers below are that
+ * design's, so the clothes, the mirror and the knobs grow with the walls. Its solids come out the size it stands at: a
  * solid is built through the matrix it is drawn with (`drawnPieces`). Its ink
  * is drawn at the scale's inverse, so its outlines stay the game's weight.
  *
@@ -1652,11 +1653,14 @@ export function bedsideTable(): { readonly model: Group; readonly solids: readon
 export function walkInWardrobe(): { readonly model: Group; readonly solids: readonly Mesh[]; readonly top: number } {
   const stands = SUITE_WARDROBE;
   const scale = stands.scale;
+  // How much taller than its first design it stands: less than `scale`, as
+  // the room's walls are only so tall.
+  const rise = stands.height / stands.firstHeight;
   // Its first design's sizes: the ones it stands at, over the scale.
   const w = {
     width: stands.width / scale,
     depth: stands.depth / scale,
-    height: stands.height / scale,
+    height: stands.firstHeight,
     panel: stands.panel / scale,
     door: stands.door / scale,
     rail: stands.rail / scale,
@@ -1764,6 +1768,6 @@ export function walkInWardrobe(): { readonly model: Group; readonly solids: read
     }
   }
 
-  group.scale.setScalar(scale);
+  group.scale.set(scale, rise, scale);
   return { model: group, solids, top: stands.height };
 }
