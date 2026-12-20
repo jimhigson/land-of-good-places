@@ -177,3 +177,18 @@ Root causes found so far:
 Probing: cruiser door 0.05-0.06 m off its deck (invariant starts its ray 0.5 m up world y, then casts
 along -up: reads 0.5 sin^2(lean) on a level deck; scratchpad/pbig-door-probe.mts), Rail Race claim
 decode 1.4 mm (stationOf 3 steps? scratchpad/pbig-rr-probe.mts), gate-to-every-door (pbig-inv5b-*.log).
+More root causes, 20 Dec 12:50 (all measured on run 5's rejected scratch parks):
+- gate-to-every-door: buildings are bent about their plot centre (local metres run along the sphere),
+  so a door is drawn ~l(1-cos lean) short of its flat front's plan column; paving stopped 0.70-0.80 m in
+  under the drawn door (castle s0 r3, library s4 r3, hotel s10 r0). FIXED cccd8e308: StationFrame's map
+  moved to terrain.ts as SphereFrame (StationFrame extends it, same bits); doorApronOf lays to the drawn
+  front. Castle caveat: its frame is lifted by the base, SphereFrame here is at the ground: ~0.08 m.
+- Rail Race claims: stationOf's 3 refinements left 5 mm of arc 126 m out -> 1.4 mm decode error (s2 r0
+  tree 7; 40 steps -> 2e-6). FIXED ccea8b015: refine until the step < 1e-9 (max 60).
+- cruiser door off deck: instrument. Along the up the door is 0.040 m over its deck everywhere (s6 r1,
+  s2 r0); the clause's world-y start read 0.5 sin^2(lean) - 0.04 = 0.063/0.055. FIXED eda7f0e42 (test).
+Run 6 (scratchpad/pbig-run6.sh): all 16 seeds (slide change moves every digest, seed 5 too), restarts
+from 0, 10 lanes, queue 2 13 6 1 0 5 11 9 10 14 3 7 8 4 12 15 (main's slowest first); when the queue is
+empty an idle lane helps the unfinished seed with fewest lanes (per-seed restart counter
+pbig-seeds6/next-N, manifest lock held until the build has read its restart, losing attempts killed on
+acceptance). Logs scratchpad/pbig-seeds6/, monitor pbig-mon6.sh. Touches pbig-seeds.done at the end.
