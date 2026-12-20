@@ -3,6 +3,7 @@ import { loadPhysics } from './physics/rapier';
 import { CRUISER_CAR_MODEL } from './world/coaster/cruiserCarModel';
 import { WHEELCHAIR_GLB } from './art/models/wheelchair';
 import { ARCADE_EXTERIOR_GLB } from './world/arcade/exteriorModel';
+import { REPTILE_HOUSE_EXTERIOR_GLB } from './world/reptileHouse/exteriorModel';
 import { CRUISER_STATION_MODEL } from './world/coaster/cruiserStationModel';
 import './core/installDeterministicMath';
 import './style.css';
@@ -1086,7 +1087,8 @@ async function loadGame(): Promise<typeof import('./Game').Game> {
   // `minigames/ferrisWheel/kioskModel.ts`, `world/spookyHouse/model.ts`,
   // `world/entrance/welcomeSignModel.ts`). And the wheelchair, which a park's
   // crowd has in it from the first frame (`art/models/wheelchair.ts`), and the
-  // arcade's outside (`world/arcade/exteriorModel.ts`).
+  // arcade's and the Reptile House's outsides (`world/arcade/exteriorModel.ts`,
+  // `world/reptileHouse/exteriorModel.ts`).
   const [module] = await Promise.all([
     import('./Game'),
     loadPhysics(),
@@ -1097,6 +1099,7 @@ async function loadGame(): Promise<typeof import('./Game').Game> {
     WELCOME_SIGN_MODEL.load(),
     WHEELCHAIR_GLB.load(),
     ARCADE_EXTERIOR_GLB.load(),
+    REPTILE_HOUSE_EXTERIOR_GLB.load(),
   ]);
   return module.Game;
 }
