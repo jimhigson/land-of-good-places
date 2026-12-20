@@ -1,7 +1,7 @@
 import { DOORMAT_LEAD, SPUR_PAVED_REACH } from '../../src/core/constants';
 import { BOUNDARY_WALL_COLLISION_HALF } from '../../src/world/boundary';
 import { entranceFacing } from '../../src/world/parkLayout';
-import { drawnCentreOf } from '../../src/world/parkLayout';
+import { doorDirectionOf, plotFrameAt } from '../../src/world/parkLayout';
 import { ENTRANCE_GATE_X, ENTRANCE_PLAYER_X, ENTRANCE_PLAYER_Z } from '../../src/world/entrance/layout';
 import { BOUNDARY_CLEARANCE, GATE_CORRIDOR_HALF_WIDTH, PARK_MANIFEST, PARK_SEED, type ManifestEntry } from '../../src/world/parkManifest';
 import { type AnchorFootprint } from '../../src/world/anchors';
@@ -11,13 +11,13 @@ import { NAV_CELL, NavGrid, STAND_SEARCH_REACH, type ReachSet } from '../../src/
 import { ARRIVAL_EXEMPT_NEAR } from '../../src/world/streetRules';
 import { Quaternion, Vector3 } from 'three';
 import { Physics, type BodyShape } from '../../src/physics/Physics';
-import { capHeight, capMesh, lawnOffLevel, tiltToSphere, upAt } from '../../src/world/terrain';
+import { SphereFrame, capHeight, capMesh, lawnOffLevel, tiltToSphere, upAt } from '../../src/world/terrain';
 import { KID_HEIGHT } from '../../src/art/models/kidHeight';
 import { railRaceSiteRefusal } from './railRace/plan';
 import { RAIL_RACE_STATION_PLOT_ID } from '../../src/world/railRace/stationPlot';
 import { PARK_BOUNDARY } from '../../src/world/boundary';
 import { Rng, TAU, candidateRng, hashString } from '../../src/core/mathUtils';
-import { RING_PLOT_CLEARANCE, RING_RADIUS, columnsOf, counterFacing, exceptIndices, ignoredRefusals, plots, shortlistFor, traceLine, type LayoutRefusal, type LayoutRestartOutcome, type ParkLayout, type PlacedEntry, type PlotColumns } from '../../src/world/parkLayout';
+import { RING_PLOT_CLEARANCE, RING_RADIUS, columnsOf, exceptIndices, ignoredRefusals, plots, shortlistFor, traceLine, type LayoutRefusal, type LayoutRestartOutcome, type ParkLayout, type PlacedEntry, type PlotColumns } from '../../src/world/parkLayout';
 /**
  * **The park layout's search** — the plot placer with its restarts, doormat
  * rung and validation. Moved verbatim from `src/world/parkLayout.ts`, which
@@ -110,34 +110,33 @@ export function edgeDistanceAlong(footprint: AnchorFootprint, dirX: number, dirZ
  * by the placement and by {@link validate} alike. On the plot's edge, facing
  * the camera (a counter, GAME_DESIGN #16) or the park middle, plus the
  * stand-off; or at the plot's own door, where the manifest declares one.
+ *
+ * **Where it is drawn**: the stand-off and the door's reach are the plot's own
+ * metres, which run along the planet, so the doormat is the point the plot's
+ * one drawn frame puts there (`plotFrameAt`) — not centre plus metres in plan,
+ * which stood it 0.07-0.17 of the reach further out than the drawing on the
+ * bigger park (1-2.5 m at a 15 m plot's edge).
  */
 function doormatFor(entry: ManifestEntry, x: number, z: number): readonly [number, number] {
-  let dirX: number;
-  let dirZ: number;
-  if (entry.cameraFacing) {
-    const facing = counterFacing(CAMERA_FACING_YAW);
-    dirX = Math.sin(facing);
-    dirZ = Math.cos(facing);
-  } else {
-    const length = Math.hypot(x, z);
-    dirX = length > 1e-6 ? -x / length : 0;
-    dirZ = length > 1e-6 ? -z / length : 1;
-  }
+  const [dirX, dirZ] = doorDirectionOf(entry, x, z);
   // The placed footprint, not the authored one: for the castle it carries the
   // corner turrets, nudged to where they are actually drawn. Asking the
   // authored rectangle here is what put three seeds' doormats inside a tower.
   const placedFootprint = footprintAsPlaced(entry, x, z);
-  const edge = edgeDistanceAlong(placedFootprint, dirX, dirZ);
   const standOff = 1.4; // the sign and the doormat, just clear of the plot
   // …unless the plot has a door of its own somewhere else: then the doormat
   // is at that door (`ManifestEntry.door`).
   const door = entry.door;
-  return !door
-    ? [x + dirX * (edge + standOff), z + dirZ * (edge + standOff)]
-    : 'reach' in door
-      ? [x + dirX * door.reach, z + dirZ * door.reach]
-      : doormatClearOfThePlot(entry, placedFootprint, x, z, door, standOff);
+  const frame = plotFrameAt(entry, x, z);
+  if (door && 'local' in door) return doormatClearOfThePlot(frame, placedFootprint, x, z, door, standOff);
+  const reach = door ? door.reach : edgeDistanceAlong(placedFootprint, dirX, dirZ) + standOff;
+  // The frame's origin is the drawn centre, which is the plot's centre for
+  // every plot without a `local` door.
+  const mat = frame.groundAt(dirX * reach, dirZ * reach, _doormat);
+  return [mat.x, mat.z];
 }
+
+const _doormat = new Vector3();
 
 /** The head-on lead every spur arrives through — owned by `src/core/constants.ts`. */
 export { DOORMAT_LEAD };
@@ -211,20 +210,22 @@ const DOOR_FACES_IN_COS = 0.5;
  * ({@link doorApronOf}).
  */
 function doormatClearOfThePlot(
-  entry: ManifestEntry,
+  frame: SphereFrame,
   footprint: AnchorFootprint,
   x: number,
   z: number,
   door: { readonly local: readonly [number, number]; readonly facing: readonly [number, number] },
   standOff: number,
 ): readonly [number, number] {
-  const [cx, cz] = drawnCentreOf(entry, x, z);
-  const frontX = cx + door.local[0];
-  const frontZ = cz + door.local[1];
+  // In the plot's own metres, round the plot's centre (where the footprint is
+  // authored): the door's front, and how far along `facing` it already is.
+  const frontX = frame.x - x + door.local[0];
+  const frontZ = frame.z - z + door.local[1];
   const [fx, fz] = door.facing;
-  const along = (frontX - x) * fx + (frontZ - z) * fz;
+  const along = frontX * fx + frontZ * fz;
   const push = Math.max(0, edgeDistanceAlong(footprint, fx, fz) + standOff - along);
-  return [frontX + fx * push, frontZ + fz * push];
+  const mat = frame.groundAt(door.local[0] + fx * push, door.local[1] + fz * push, _doormat);
+  return [mat.x, mat.z];
 }
 
 function footprintAsPlaced(entry: ManifestEntry, x: number, z: number): AnchorFootprint {

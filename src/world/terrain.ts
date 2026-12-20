@@ -546,12 +546,62 @@ export class SphereFrame {
   private readonly tilt: Quaternion;
   private readonly untilt: Quaternion;
   private readonly scratch = new Vector3();
+  private readonly ground = new Vector3();
+  /** How far below the origin, in the thing's own up, its ground level is authored — 0 for a thing stood on its foot. */
+  private readonly groundBelow: number;
 
-  /** For a thing whose origin is drawn at `(x, y, z)` — its foot, or its base over it. */
-  constructor(x: number, y: number, z: number) {
+  /**
+   * For a thing whose origin is drawn at `(x, y, z)` — its foot, or its base
+   * over it, in which case `groundBelow` is how far under the origin its own
+   * ground level is authored (the castle's base stands on a plinth).
+   */
+  constructor(x: number, y: number, z: number, groundBelow = 0) {
     this.origin = new Vector3(x, y, z);
     this.tilt = tiltToSphere(x, y, z, new Quaternion());
     this.untilt = this.tilt.clone().invert();
+    this.groundBelow = groundBelow;
+  }
+
+  /** A thing stood on its foot on the ground at plan column `(x, z)` — a plot, a booth, a station. */
+  static onGround(x: number, z: number): SphereFrame {
+    return new SphereFrame(x, terrainHeight(x, z), z);
+  }
+
+  /** Where the thing is stood: the origin's plan column. */
+  get x(): number {
+    return this.origin.x;
+  }
+  get z(): number {
+    return this.origin.z;
+  }
+
+  /**
+   * **Where the thing's own ground at offset `(dx, dz)` from its origin is
+   * drawn** — a door's front, a doormat, a footprint's edge, given in the
+   * thing's own metres (which run along the planet: `geo/warp.ts`), returned as
+   * the drawn point, whose `x`/`z` are the plan column a path or a check asks.
+   */
+  groundAt(dx: number, dz: number, into: Vector3): Vector3 {
+    this.drawn({ x: this.origin.x + dx, y: this.origin.y - this.groundBelow, z: this.origin.z + dz }, this.ground);
+    // Down its own radial onto the ground as it is (the waves included): the
+    // thing's level is a sphere through its origin, and the ground under that
+    // point is along the local up from it, not along world y — so the column
+    // returned is the one whose ground {@link offsetOf} maps straight back.
+    const foot = unplaceFromSphere(this.ground, into);
+    return foot.set(foot.x, terrainHeight(foot.x, foot.z), foot.z);
+  }
+
+  /**
+   * **Where in the thing's own metres the ground drawn at plan column
+   * `(x, z)` lies**: `into.x`/`into.z` are its offset from the origin, so any
+   * footprint authored round the origin is asked of the drawing, not of the
+   * plan; `into.y` is how far that ground stands over the thing's own ground
+   * level (the planet's sag, and the waves). The exact inverse of
+   * {@link groundAt} on the ground.
+   */
+  offsetOf(x: number, z: number, into: Vector3): Vector3 {
+    this.flat(this.ground.set(x, terrainHeight(x, z), z), into);
+    return into.set(into.x - this.origin.x, into.y - this.origin.y + this.groundBelow, into.z - this.origin.z);
   }
 
   /** Where a point authored in the flat placement is drawn. */

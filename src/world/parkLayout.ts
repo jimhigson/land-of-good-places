@@ -1,6 +1,6 @@
-import { DOOR_PAVING_OVERLAP } from '../core/constants';
+import { CAMERA_FACING_YAW, DOOR_PAVING_OVERLAP } from '../core/constants';
 import { Vector3 } from 'three';
-import { SphereFrame, terrainHeight } from './terrain';
+import { SphereFrame } from './terrain';
 import { type ManifestEntry } from './parkManifest';
 import { BUILDING_CENTRE_NUDGE } from '../core/constants';
 
@@ -501,36 +501,76 @@ export function doorApronOf(entry: PlacedEntry): {
   const manifest = PARK_MANIFEST.find((candidate) => candidate.id === entry.id);
   const door = manifest?.door;
   if (!manifest || !door) return null;
-  const [fx, fz] = entranceFacing(entry);
-  const [cx, cz] = drawnCentreOf(manifest, entry.x, entry.z);
-  // The door's front as authored round the plot's centre, flat...
-  let authored: readonly [number, number];
+  // The door, its front and the overlap in under it are all points of the
+  // building's own metres, drawn by the one frame the building is drawn in
+  // (`plotFrameAt`) — so the paving's front, its end and the doormat it starts
+  // from are the drawing's, as the doormat is (`doormatFor`).
+  const frame = plotFrameAt(manifest, entry.x, entry.z);
+  let front: Vector3;
+  let to: Vector3;
   let walkable: boolean;
   if ('reach' in door) {
-    const back = door.pavedTo === undefined ? 0 : Math.max(0, door.reach - door.pavedTo);
-    authored = [entry.entranceX - fx * back, entry.entranceZ - fz * back];
-    walkable = back === 0 || door.apronWalked === true;
+    const [dx, dz] = doorDirectionOf(manifest, entry.x, entry.z);
+    const pavedTo = door.pavedTo ?? door.reach;
+    front = frame.groundAt(dx * pavedTo, dz * pavedTo, _drawnFront);
+    to = frame.groundAt(dx * (pavedTo - DOOR_PAVING_OVERLAP), dz * (pavedTo - DOOR_PAVING_OVERLAP), _drawnEnd);
+    walkable = pavedTo >= door.reach || door.apronWalked === true;
   } else {
-    authored = [cx + door.local[0], cz + door.local[1]];
+    const [lx, lz] = door.local;
+    const [fx, fz] = door.facing;
+    front = frame.groundAt(lx, lz, _drawnFront);
+    to = frame.groundAt(lx - fx * DOOR_PAVING_OVERLAP, lz - fz * DOOR_PAVING_OVERLAP, _drawnEnd);
     walkable = true;
   }
-  // ...and where the building draws it: bent onto the planet about that centre
-  // (`terrain.ts`'s `SphereFrame`), its foot on the ground. The paving is laid
-  // at plan columns, so it is laid to the drawn front's column — the flat one
-  // stood 0.2-0.3 m out from it on the bigger park, short of the overlap.
-  const ground = terrainHeight(cx, cz);
-  const drawn = new SphereFrame(cx, ground, cz).drawn({ x: authored[0], y: ground, z: authored[1] }, _drawnFront);
-  const front: readonly [number, number] = [drawn.x, drawn.z];
   return {
-    front,
-    to: [front[0] - fx * DOOR_PAVING_OVERLAP, front[1] - fz * DOOR_PAVING_OVERLAP],
-    facing: [fx, fz],
+    front: [front.x, front.z],
+    to: [to.x, to.z],
+    facing: entranceFacing(entry),
     walkable,
   };
 }
 
+/**
+ * **The one drawn frame of a plot**: its building stood on its foot at its
+ * drawn centre ({@link drawnCentreOf}) and bent onto the planet about it
+ * (`terrain.ts`'s `SphereFrame`, `geo/warp.ts`) — every plot body is, since
+ * the only part anything keeps rigid is the hotel's sliding door leaves. Ask
+ * it where a point of the building's own metres is drawn (`groundAt`), or
+ * where a plan column falls in those metres (`offsetOf`), and the answer is
+ * the drawing's, not the plan's: a building's metres run along the sphere,
+ * and in plan a point 15 m out on its downhill side is drawn 1-2.5 m short of
+ * centre + 15 m on the bigger park.
+ *
+ * The castle's real frame stands on its plinth (`building/layout.ts`'s
+ * `CASTLE_FRAME`, lifted by its base); this one is at the ground under the
+ * same centre, because the base is decided only after the layout is. At the
+ * ground the two differ by the base times the bend — a few centimetres.
+ */
+export function plotFrameAt(entry: { readonly id: string }, x: number, z: number): SphereFrame {
+  const [cx, cz] = drawnCentreOf(entry, x, z);
+  return SphereFrame.onGround(cx, cz);
+}
+
+/**
+ * **Which way a plot's doormat stands from its centre, in the plot's own
+ * frame** — the one owner, asked by the layout's doormat and by the door's
+ * apron alike: square to the camera for a counter (GAME_DESIGN #16), else
+ * towards the park's middle. A door declared with its own `facing` faces that
+ * way instead.
+ */
+export function doorDirectionOf(entry: ManifestEntry, x: number, z: number): readonly [number, number] {
+  const door = entry.door;
+  if (door && 'facing' in door) return door.facing;
+  if (entry.cameraFacing) {
+    const facing = counterFacing(CAMERA_FACING_YAW);
+    return [Math.sin(facing), Math.cos(facing)];
+  }
+  const length = Math.hypot(x, z);
+  return length > 1e-6 ? [-x / length, -z / length] : [0, 1];
+}
 
 const _drawnFront = new Vector3();
+const _drawnEnd = new Vector3();
 
 /** Does this plot declare a door of its own (`ManifestEntry.door`)? */
 export function hasOwnDoor(id: string): boolean {
@@ -585,7 +625,7 @@ export function entranceFacing(entry: PlacedEntry): readonly [number, number] {
  * which `building/layout.ts` nudges {@link BUILDING_CENTRE_NUDGE} towards the
  * park middle — the same nudge {@link footprintAsPlaced} applies.
  */
-export function drawnCentreOf(entry: ManifestEntry, x: number, z: number): readonly [number, number] {
+export function drawnCentreOf(entry: { readonly id: string }, x: number, z: number): readonly [number, number] {
   if (entry.id !== 'building') return [x, z];
   const length = Math.hypot(x, z) || 1;
   return [x - (x / length) * BUILDING_CENTRE_NUDGE, z - (z / length) * BUILDING_CENTRE_NUDGE];
