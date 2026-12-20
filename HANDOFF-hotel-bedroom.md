@@ -32,6 +32,13 @@ off the furniture, not the walls.
   OUT_OF_BED_SECONDS = 10 after getOutOfBed, distance alone does not leash
   (stuck rule still does). Probe restored to main's (counts every step);
   only the CHECK_HOTEL_PETS knob remains in check-hotel.mts.
+- ...but #605 still red after that: instrumented (DEBUG_PET, temp, not
+  committed) — the STUCK rule, not the leash: the pet out of bed aimed at its
+  route's first waypoint (nearest open lattice cell, round the bed's SW
+  corner), walked 0 against the rim 0.5 s, backpack, popped out drawn.
+  Fix 5da84c59e: hopOutOfBed hops EVERY waking pet out onto its run-up
+  (walled-off beds: hopSpot as before). Both fixes needed.
+- Rebased onto origin/main ce219d26a (clean) at 5da84c59e.
 - BATHROOM KEEPS ITS OLD 6.8 × 6.3 m (z-run x −15.4 from 1.7 to 8.0, x-run z 8.0
   from −22.2 to −15.4; lounge alcove behind it). Grown 1.5× it failed
   check:exits (5 "off the lattice … a trap" round the pan): the privacy roof
@@ -49,7 +56,8 @@ off the furniture, not the walls.
       UNREACHABLE … centred on local (−4.45, −6.31)" = behind the middle bed.
 - [x] after bathroom change: check:exits exit 0; CHECK_HOTEL_PETS=12 probe 31
       suite 0 unreachable (main: 66); check:hotel only red = #605 leash (above)
-- [ ] after leash fix (ae017416d): check:hotel + check:exits (hotel-4/exits-4.log)
+- [x] after leash fix: check:exits exit 0; check:hotel #605 still red (stuck rule)
+- [ ] after hop-out + rebase: tsc, check:hotel, check:exits (tsc-5/hotel-5/exits-5.log)
 - [x] issue #971 filed (put-down under low ceilings)
 - [ ] vite build, preview :5874, boot /hotel-wardrobe?pets=6, PR
 - [ ] delete scripts/_tmp-*.mts (untracked), remove both worktrees
