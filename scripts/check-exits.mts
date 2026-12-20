@@ -2860,7 +2860,7 @@ const NOT_DRIVEN: Readonly<Record<string, string>> = {
   'src/Game.ts: player.teleportTo(at.x, at.y, at.z, facing);':
     'restoring a save into its space (Game.restorePlace): Game is not constructible headless — the same Player.teleportTo, and (4) drives the hotel restore it pairs with; check:update-keeps-place drives it in a browser',
   'src/Game.ts: player.teleportTo(at.x, at.y, at.z, facing, RESTORE_SEARCH_REACH);':
-    "restoring a save whose spot the new build buried (Game.restorePlace, step 2): Game is not constructible headless — the same Player.teleportTo with a wider search; check:update-keeps-place's hotel case drives it in a browser",
+    "restoring a save whose spot the new build buried (Game.restorePlace, step 2): Game is not constructible headless — the same Player.teleportTo with a wider search",
   'src/Game.ts: player.teleport(point.x, point.z, facing);':
     "restoring a save onto its space's own stand points (Game.restorePlace, step 3): Game is not constructible headless — the same Player.teleport, onto World.openAreaAt's points",
   'src/Game.ts: player.teleportTo(at.x, at.y, at.z, facing); #2':
