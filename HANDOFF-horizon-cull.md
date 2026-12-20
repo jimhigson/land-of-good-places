@@ -41,10 +41,28 @@ with one shared helper; horizon-cull moving characters too.
   The wins from the ordinary camera are the sections' frustum culling
   (−125…−175 k triangles, +35…+50 draws). The horizon pays from low cameras:
   Skyride (4.8 m), Ferris boarding (3 m), low /view.
-- Pop-in sweep (`sweep.mjs`, 260 poses): self-diff control 0 on every pose,
-  sections alone 0 px everywhere, horizon cull changed 1–9 px on 24 poses —
-  being run down by `culprit.mjs` (which hidden object, and why its sphere
-  lied). Must be zero before the PR.
+- Pop-in sweep (`sweep.mjs`, 260 poses, ~29k objects hidden): self-diff 0
+  everywhere; sections alone 0 px. Horizon changed 1–9 px on 24 poses — every
+  one a pose where crowd children were hidden, and `culprit.mjs` showed the
+  frustum-hook cull alone changes 0 px (control = total). The pixels sit on
+  *visible* children (one was a collar pixel). With `renderer.sortObjects =
+  false` (SORT=0) the horizon changes **0 px on all 260 poses** — so they are
+  draw-order tie-breaks on coplanar faces: hiding a far child changes a crowd
+  mesh's bounds, so three's sort order. The same happens on main whenever a
+  child leaves the frame. Not a horizon pop.
+- **Soundness fix**: the drawn terrain is a disc (`terrainEdgeRadius()`), sky
+  beyond. The cull now hides only when the camera's foot and the whole sphere
+  are over the disc (less 2 m) and the camera is above the ground's top
+  (planet + 0.69 m). Proof: the sightline enters the ball on the arc between
+  the two feet; the cap is convex. Unit test checks every hidden sample's
+  sightline enters the ball under drawn ground; ball pit floor (0.55 m) still
+  above the ball (218.975 vs 218.5).
+- Wall and track (`groups.mjs`, analytic): from the ordinary camera, no part
+  of the wall or the track is past the horizon at any walking spot, and even
+  8 m sections hide nothing there. From low cameras (Skyride 8 m, /view 15 m)
+  8 m wall sections would hide 5–24 of ~95 but add draws (4 → 13–27 for the
+  wall) to save ≤ 1.4k triangles: not worth it. The park track is already in
+  24 m sections; finer ones would hide 6 more on the Skyride for 2 more draws.
 - Boot bug fixed: a module const read SECTION_MIN_TRIANGLES before its
   declaration (TDZ) and the game never booted.
 
