@@ -14,9 +14,16 @@ Branch `feat/save-slots`, worktree `.claude/worktrees/save-slots`.
   (`lgp:slotIntent`) so the reloaded page resumes / starts creation directly.
 - Deep links play the last-played slot. `/slots` opens the picker.
 
-## State
+## State (PR #1005, draft)
 - [x] slots.ts, save.ts per slot, parkSeedPool per slot
-- [ ] main.ts boot + picker UI + portrait icon + delete hold-confirm
-- [ ] unit test on a real captured pre-slots save (captured from live site,
-      scratchpad real-save.json — copy into the test as a literal)
-- [ ] screenshots, PR
+- [x] main.ts boot + `ui/SlotPicker.ts` (replaces ContinueOrRestart; the
+      last-played card's button keeps class `welcome-keep` so the browser
+      checks that click it still work) + `kid` picture in thingIcon +
+      `entities/kidLook.ts` (moved from library reader) + `stateFromSave`
+- [x] test/store/save-slots.test.ts (13 tests, real save captured from live
+      site; proved red by changing slot 1's key)
+- [x] screenshots via a scratch playwright script against `vite preview`
+- [ ] flows D/E/F (resume other slot reloads; + goes to creator; /spawn plays
+      last slot) — verifying
+- Not done on purpose: wheelchair in the card portrait (needs the async
+  wheelchair glb); no in-game "switch game" menu entry (not asked).

@@ -250,7 +250,7 @@ export class SlotPicker {
     heading.className = 'shop-title';
     heading.textContent = `Delete ${facts.name}’s game?`;
     const warning = document.createElement('p');
-    warning.textContent = 'Her pets and her Cute-o-dex go too, for ever.';
+    warning.textContent = `${facts.name}’s pets and Cute-o-dex go too, for ever.`;
     words.append(heading, warning);
 
     const keep = document.createElement('button');
