@@ -149,6 +149,7 @@ export class RideLift extends Lift<RideLiftStop> {
   isAtDoors(index: 0 | 1, x: number, y: number, z: number): boolean {
     const local = this.root.worldToLocal(_local.set(x, y, z));
     const out = index === 1 ? local.z - RIDE_LIFT_HALF_DEPTH : -local.z - RIDE_LIFT_HALF_DEPTH;
+    // flat-ok: the lift's own frame (stood on the sphere at its site), so local y is height up its shaft
     return out >= 0 && out <= DOOR_REACH_OUT && Math.abs(local.x) <= DOOR_REACH_ACROSS && Math.abs(local.y - this.stops[index]!.y) <= DOOR_REACH_UP;
   }
 
@@ -240,6 +241,7 @@ export class RideLift extends Lift<RideLiftStop> {
 
   /** The doors sliding shut, the climb, and the doors at the other end sliding open. */
   protected override travelSeconds(from: RideLiftStop, to: RideLiftStop): number {
+    // flat-ok: stop heights in the lift's own frame, up its shaft
     return 2 * DOORS_SLIDE_SECONDS + Math.abs(to.y - from.y) / RIDE_LIFT_SPEED;
   }
 
@@ -291,6 +293,7 @@ export class RideLift extends Lift<RideLiftStop> {
     // Still while the doors slide shut, then up (or down), then still while the far doors open.
     const seconds = this.travelSeconds(this.from, this.to);
     const t = smoothstep01((this.phaseT - DOORS_SLIDE_SECONDS) / (seconds - 2 * DOORS_SLIDE_SECONDS));
+    // flat-ok: stop heights in the lift's own frame, up its shaft
     this.carY = this.from.y + (this.to.y - this.from.y) * t;
     const at = this.toWorld(0, this.carY, 0, _world);
     player.setRidePose(at.x, at.y, at.z, this.worldYaw(this.to.index > this.from.index ? 1 : -1));
