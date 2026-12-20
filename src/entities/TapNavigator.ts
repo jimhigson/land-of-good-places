@@ -5,6 +5,7 @@ import type { TapPoint } from '../core/input/PointerControls';
 import type { IsoCamera } from '../core/IsoCamera';
 import { pickWalkablePoint } from '../world/pickWalkable';
 import { MAX_LEVEL_GAP, MAX_ROUTE_WAYPOINTS, type NavGrid } from '../world/NavGrid';
+import { heightAlongUp } from '../world/up';
 import { ROUTE_PRIORITY, RouteRequest, type RouteScheduler } from '../world/routeScheduler';
 import { TapMarker } from '../art/models/tapMarker';
 import type { Player } from './Player';
@@ -628,7 +629,7 @@ export class TapNavigator implements GameSystem {
     // the pre-routing fallback) keeps the old planar-only rule, because its
     // target's level is wherever she already is. A walk whose route has not
     // been answered yet is a routed walk, so it is held to the level too.
-    const levelGap = Math.abs(this.player.position.y - this.target.y);
+    const levelGap = this.levelGapTo(this.target.x, this.target.y, this.target.z);
     if (distance <= ARRIVE_RADIUS && ((this.routeLength === 0 && !this.request.pending) || levelGap <= MAX_LEVEL_GAP)) {
       this.arrive();
       this.drawMarker(dt, elapsed, false);
@@ -914,7 +915,17 @@ export class TapNavigator implements GameSystem {
    */
   private landed(): boolean {
     if (!this.hopLeg()) return true;
-    return !this.player.isAirborne && Math.abs(this.player.position.y - (this.routeHeights[this.routeIndex] ?? 0)) <= MAX_LEVEL_GAP;
+    return !this.player.isAirborne && this.levelGapTo(this.legX(), this.routeHeights[this.routeIndex] ?? 0, this.legZ()) <= MAX_LEVEL_GAP;
+  }
+
+  /**
+   * How far above or below her a point's level is, as the route map measures
+   * a level: along up ({@link heightAlongUp}). A world `y` difference read the
+   * ground's lean between her and the point as a level of its own.
+   */
+  private levelGapTo(x: number, y: number, z: number): number {
+    const p = this.player.position;
+    return Math.abs(heightAlongUp(p.x, p.y, p.z) - heightAlongUp(x, y, z));
   }
 
   /**

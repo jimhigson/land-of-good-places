@@ -168,7 +168,6 @@ export const FLAT_PRIMITIVE_BASELINE: Readonly<Record<string, BaselineEntry>> = 
   "src/core/IsoCamera.ts::Y_DIFFERENCE::eye.y - this.offset.y": { count: 1, rule: 'Y_DIFFERENCE' },
   "src/core/deviceOrientationLook.ts::HARD_UP::up.set(0, 1, 0)": { count: 1, rule: 'HARD_UP' },
   "src/core/input/PointerControls.ts::Y_DIFFERENCE::first.y - second.y": { count: 1, rule: 'Y_DIFFERENCE' },
-  "src/entities/TapNavigator.ts::Y_DIFFERENCE::this.player.position.y - this.target.y": { count: 1, rule: 'Y_DIFFERENCE' },
   "src/entities/WornKeychain.ts::Y_DIFFERENCE::this.worldPos.y - this.previousPos.y": { count: 1, rule: 'Y_DIFFERENCE' },
   "src/entities/balloonString.ts::HARD_UP::new Vector3(0, 1, 0)": { count: 1, rule: 'HARD_UP' },
   "src/entities/balloonString.ts::Y_DIFFERENCE::point.y - prev.y": { count: 1, rule: 'Y_DIFFERENCE' },

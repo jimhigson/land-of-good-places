@@ -929,7 +929,7 @@ export class NavGrid {
     // ride — or on a level that is not a node: route from the nearest place
     // she could stand at her own height instead; the walk out of the overlap
     // is the character controller's job and it is already doing it.
-    const startNode = this.startNodeNear(startCell, startY, search.free);
+    const startNode = this.startNodeNear(startCell, heightAlongUp(startX, startY, startZ), search.free);
     if (startNode < 0) return false;
 
     const goalCell = this.cellAt(goalX, goalZ);
@@ -946,8 +946,9 @@ export class NavGrid {
   }
 
   /**
-   * The node a walker at `(cell, y)` starts from: a level of her own cell
-   * within {@link MAX_LEVEL_GAP} of her, or failing that the nearest cell
+   * The node a walker at `(cell, up)` starts from — `up` her height along up
+   * ({@link heightAlongUp}), the measure every level here is compared in: a
+   * level of her own cell within {@link MAX_LEVEL_GAP} of her, or failing that the nearest cell
    * that has one; failing that (she is somewhere the map has no floor at her
    * height), the nearest level of the nearest cell anyone can stand in.
    *
@@ -957,7 +958,7 @@ export class NavGrid {
    * nowhere to start a walk from (`check:tap-dash`'s park 5 pin, which
    * starts on the track side of the fence, began on one and went nowhere).
    */
-  private startNodeNear(cell: number, y: number, free = false): number {
+  private startNodeNear(cell: number, up: number, free = false): number {
     const cx = cell % this.cells;
     const cz = (cell - cx) / this.cells;
     for (let ring = 0; ring <= START_SEARCH_RINGS; ring += 1) {
@@ -972,10 +973,10 @@ export class NavGrid {
           if (x < 0 || x >= this.cells) continue;
           const candidate = z * this.cells + x;
           if (this.blocked[candidate] === 1) continue;
-          const node = this.nodeNearest(candidate, y);
+          const node = this.nodeNearest(candidate, up);
           if (node < 0) continue;
           // A dead end ranks behind every node with a way out of it.
-          const gap = Math.abs((this.nodeHeight[node] ?? 0) - y) + (ring > 0 && !this.hasStep(node, free) ? DEAD_END_RANK : 0);
+          const gap = Math.abs((this.nodeUp[node] ?? 0) - up) + (ring > 0 && !this.hasStep(node, free) ? DEAD_END_RANK : 0);
           if (gap - (gap >= DEAD_END_RANK ? DEAD_END_RANK : 0) <= MAX_LEVEL_GAP && gap < bestGap) {
             bestGap = gap;
             best = node;
@@ -985,7 +986,7 @@ export class NavGrid {
       if (best >= 0) return best;
     }
     const open = this.blocked[cell] === 1 ? this.nearestFreeCell(cell) : cell;
-    return open < 0 ? -1 : this.nodeNearest(open, y);
+    return open < 0 ? -1 : this.nodeNearest(open, up);
   }
 
   private finishRoute(
@@ -1071,8 +1072,9 @@ export class NavGrid {
     if (!this.ensureLattice()) return false;
     const cell = this.cellAt(x, z);
     if (cell < 0) return false;
-    const node = this.standableNodeIn(cell, y);
-    return node >= 0 && Math.abs((this.nodeHeight[node] ?? 0) - y) <= MAX_LEVEL_GAP;
+    const up = heightAlongUp(x, y, z);
+    const node = this.standableNodeIn(cell, up);
+    return node >= 0 && Math.abs((this.nodeUp[node] ?? 0) - up) <= MAX_LEVEL_GAP;
   }
 
   /**
@@ -1108,7 +1110,7 @@ export class NavGrid {
     const cell = this.cellAt(x, z);
     if (cell < 0) return false;
     const node = this.goalNodeFor(cell, x, z, y, true);
-    if (node < 0 || Math.abs((this.nodeHeight[node] ?? 0) - y) > MAX_LEVEL_GAP) return false;
+    if (node < 0 || Math.abs((this.nodeUp[node] ?? 0) - heightAlongUp(x, y, z)) > MAX_LEVEL_GAP) return false;
     const flood = this.advanceReach(fromX, fromZ, fromY, Infinity);
     return flood !== null && flood.reached[node] === 1;
   }
@@ -1136,8 +1138,9 @@ export class NavGrid {
    * beside is not the spot: a route to it ends there, short ({@link finishRoute}).
    */
   private goalNodeFor(cell: number, x: number, z: number, y: number, free = false): number {
-    const own = this.standableNodeIn(cell, y);
-    if (own >= 0 && Math.abs((this.nodeHeight[own] ?? 0) - y) <= MAX_LEVEL_GAP && this.hasStep(own, free)) return own;
+    const up = heightAlongUp(x, y, z);
+    const own = this.standableNodeIn(cell, up);
+    if (own >= 0 && Math.abs((this.nodeUp[own] ?? 0) - up) <= MAX_LEVEL_GAP && this.hasStep(own, free)) return own;
     const beside = this.standPointBeside(cell, x, z, y, free);
     return beside >= 0 ? beside : own;
   }
@@ -1158,6 +1161,7 @@ export class NavGrid {
     const rings = Math.ceil(reach * INVERSE_CELL);
     let best = -1;
     let bestDistance = reach;
+    const up = heightAlongUp(x, y, z);
     for (let dz = -rings; dz <= rings; dz += 1) {
       const rz = cz + dz;
       if (rz < 0 || rz >= this.cells) continue;
@@ -1168,7 +1172,7 @@ export class NavGrid {
         if (this.blocked[candidate] === 1) continue;
         for (let node = this.levelStart[candidate] ?? 0; node < (this.levelStart[candidate + 1] ?? 0); node += 1) {
           const height = this.nodeHeight[node] ?? 0;
-          if (Math.abs(height - y) > MAX_LEVEL_GAP) continue;
+          if (Math.abs((this.nodeUp[node] ?? 0) - up) > MAX_LEVEL_GAP) continue;
           const standX = this.nodeX(node);
           const standZ = this.nodeZ(node);
           const distance = Math.hypot(standX - x, standZ - z);
@@ -1248,7 +1252,7 @@ export class NavGrid {
   private advanceReach(fromX: number, fromZ: number, fromY: number, deadline: number): ReachFlood | null {
     const fromCell = this.cellAt(fromX, fromZ);
     if (fromCell < 0) return null;
-    const start = this.startNodeNear(fromCell, fromY, true);
+    const start = this.startNodeNear(fromCell, heightAlongUp(fromX, fromY, fromZ), true);
     if (start < 0) return null;
     let flood = this.reach;
     const leaves = this.isClosed(start);
@@ -1301,9 +1305,9 @@ export class NavGrid {
   /** {@link canReach}'s flood of the lattice of {@link ReachFlood.generation}. */
   private reach: ReachFlood | null = null;
 
-  private standableNodeIn(cell: number, y: number): number {
+  private standableNodeIn(cell: number, up: number): number {
     if (this.blocked[cell] === 1) return -1;
-    return this.nodeNearest(cell, y);
+    return this.nodeNearest(cell, up);
   }
 
   // ------------------------------------------------------------- the lattice
@@ -2500,7 +2504,7 @@ export class NavGrid {
         if (column < 0 || column >= this.cells) continue;
         const candidate = row * this.cells + column;
         if (this.blocked[candidate] === 1) continue;
-        const node = this.nodeNearest(candidate, y);
+        const node = this.nodeNearest(candidate, up);
         if (node < 0 || Math.abs((this.nodeUp[node] ?? 0) - up) > MAX_LEVEL_GAP) continue;
         const distance = Math.hypot(this.nodeX(node) - x, this.nodeZ(node) - z);
         if (distance > CONNECTOR_END_REACH || distance >= bestDistance) continue;
@@ -2523,13 +2527,19 @@ export class NavGrid {
     return this.originZ + Math.floor(cell / this.cells) * CELL + (SAMPLE_Z[(this.nodeSample[node] ?? 0) & STAND_MASK] ?? 0);
   }
 
-  private nodeNearest(cell: number, y: number): number {
+  /**
+   * The level of `cell` nearest `up` — a height along up ({@link heightAlongUp}),
+   * the measure the levels were merged in. A world `y` read the ground's own
+   * lean as a height across cells: 0.36 m a metre at the walkable boundary, so
+   * a start four metres down the slope from a deck read the deck as her level.
+   */
+  private nodeNearest(cell: number, up: number): number {
     const from = this.levelStart[cell] ?? 0;
     const to = this.levelStart[cell + 1] ?? 0;
     let best = -1;
     let bestGap = Infinity;
     for (let node = from; node < to; node += 1) {
-      const gap = Math.abs((this.nodeHeight[node] ?? 0) - y);
+      const gap = Math.abs((this.nodeUp[node] ?? 0) - up);
       if (gap < bestGap) {
         bestGap = gap;
         best = node;
@@ -2679,7 +2689,7 @@ export class NavGrid {
     yield 0;
     const startCell = this.cellAt(startX, startZ);
     if (startCell < 0) return null;
-    const startNode = this.startNodeNear(startCell, startY);
+    const startNode = this.startNodeNear(startCell, heightAlongUp(startX, startY, startZ));
     if (startNode < 0) return null;
 
     const reached = new Uint8Array(this.nodeCount);
@@ -2712,7 +2722,7 @@ export class NavGrid {
         fresh();
         const cell = this.cellAt(x, z);
         if (cell < 0 || this.blocked[cell] === 1) return false;
-        const node = this.nodeNearest(cell, y);
+        const node = this.nodeNearest(cell, heightAlongUp(x, y, z));
         return node >= 0 && reached[node] === 1;
       },
       forEachCell: (visitCell) => {
@@ -3522,7 +3532,6 @@ export class NavGrid {
     const distance = Math.hypot(bx - ax, bz - az);
     const steps = Math.max(1, Math.ceil(distance / (CELL * 0.5)));
     const slice = distance / steps / CELL;
-    let previousHeight = aHeight;
     let previousUp = heightAlongUp(ax, aHeight, az);
     let cost = 0;
 
@@ -3532,13 +3541,12 @@ export class NavGrid {
       const z = az + (bz - az) * t;
       const cell = this.cellAt(x, z);
       if (cell < 0 || this.blocked[cell] === 1) return -1;
-      const node = this.nodeNearest(cell, previousHeight);
+      const node = this.nodeNearest(cell, previousUp);
       if (node < 0) return -1;
       const sample = this.nodeSample[node] ?? 0;
       if ((sample & STAND_MASK) !== 0 && !this.fitsAt(x, z, this.nodeHeight[node] ?? 0)) return -1;
       const up = this.nodeUp[node] ?? 0;
       if (Math.abs(up - previousUp) > MAX_STEP) return -1;
-      previousHeight = this.nodeHeight[node] ?? 0;
       previousUp = up;
       cost += slice * this.costOf(cell) * (sample >= CLOSED_NODE ? CLOSED_COST : 1);
     }
@@ -3630,7 +3638,7 @@ export class NavGrid {
         if (column < 0 || column >= this.cells) continue;
         const cell = row * this.cells + column;
         if (this.blocked[cell] === 1) continue;
-        const node = this.nodeNearest(cell, y);
+        const node = this.nodeNearest(cell, askedUp);
         if (node < 0) continue;
         // Somewhere to stand at the height asked about, not the top of a box
         // or a deck over it: the same gap a walker's own level is found by.
