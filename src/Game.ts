@@ -929,6 +929,12 @@ export class Game {
       const occluder = buildingOccluder(part.root);
       if (occluder) this.foliageFade.addOccluder({ ...occluder, carries: part.carries });
     }
+    // And each railway station's badge, up on its canopy: seven metres up and
+    // turned to the camera, so she can walk behind it.
+    for (const station of this.world.train.stations) {
+      const occluder = buildingOccluder(station.sign);
+      if (occluder) this.foliageFade.addOccluder(occluder);
+    }
     this.engine.scene.add(this.foliageFade.group);
     this.addSystem(this.foliageFade);
 
