@@ -91,3 +91,21 @@ pink insides exactly.
   open right door is; pokes through it (also on #992's own preview).
 - Open: the snakes are still primitive beads (question for Jim: authored
   head + instanced beads?).
+
+## 20 Dec evening: #999 and #1000 merged; two reds on main were mine
+- #1000 was merged up to main as 19bee8b23 (main = puff branch + #995 exactly;
+  RiPika's 23 files on top), then merged. #1001 merged that (8a994f3bd).
+- **#1002** (fix/faces-on-heads-typecheck, worktree `faces-typecheck`):
+  typecheck:test red on main from my #999 test (`hit` not narrowed). 1 line.
+- **#1003** (fix/chase-eye-world-cap, worktree `chase-eye-cap`): pet-slide
+  "chase lens steady" Trilla 10.2. Measured at frame 511: anchor 3.96 + boom
+  6.00 (its cap) + frame turn 2.19 (boom 5.33 m), in phase. Fix:
+  `CHASE_EYE_MAX_ACCELERATION` (9 mm/frame² at 60 Hz) on the lens in the world,
+  taken last; boom hung at the capped point in eyeMount axes. Proof runs under
+  `lockf $SCRATCH/check.lock`: red on main in worktree `chase-eye-base`
+  (`$SCRATCH/pet-meshes/ps-main-red.log`), green on the fix
+  (`ps-fix-green.log`). The instrumented clause is kept at
+  `$SCRATCH/pet-meshes/petSlide-instrumented.mts`.
+- Open: `check:exits` balloon companion "1.89 m over her feet" red on #999's
+  CI (not on #1000's, whose base lacked #995): run on main to see if mine.
+
