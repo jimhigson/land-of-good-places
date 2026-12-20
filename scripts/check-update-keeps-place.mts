@@ -451,7 +451,7 @@ async function runCase(
     //
     // Not phase 3's "the gate asks mid-play and she presses it": on a page
     // whose park is running, that gate is not on screen at all (the HUD
-    // empties `#ui-root`, which the gate was mounted in), so today the way an
+    // empties `#ui-root`, which the gate was mounted in — #993), so today the way an
     // update reaches a playing child is exactly this reload.
     server.root = b.dir;
     step(`on A at ${show(onA)}; deployed B, reloading`);
