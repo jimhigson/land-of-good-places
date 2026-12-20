@@ -224,9 +224,18 @@ function pressAndWatch(zone: Pick<InteractZone, 'actions'> | undefined): { sent:
   pit.kick = (feet, forward) => (sent = kick(feet, forward));
   action?.run();
   pit.kick = kick;
+  const riseAt: number[] = before.map(() => -1);
+  const dbg = process.env['DBG'] === '1';
+  if (dbg) console.log(`   [dbg] at press: awake ${pit.ballsAwake}, away ${pit.ballsAway}`);
   for (let t = 0; t < WATCH; t += DT) {
     frame();
     frames += 1;
+    if (dbg) {
+      const nowP = lay();
+      let risen = 0;
+      for (let i = 0; i < BALL_PIT_COUNT; i += 1) { if (nowP[i]!.y - before[i]!.y >= ROSE) { risen += 1; if (riseAt[i] === -1) riseAt[i] = frames; } }
+      if (frames % 6 === 0 || frames < 6) console.log(`   [dbg] frame ${frames}: risen ${risen}, awake ${pit.ballsAwake}, away ${pit.ballsAway}`);
+    }
     swing = Math.max(swing, rest - player.model.rightLeg.rotation.x);
     let over = 0;
     for (let i = 0; i < BALL_PIT_COUNT; i += 1) {
@@ -242,6 +251,12 @@ function pressAndWatch(zone: Pick<InteractZone, 'actions'> | undefined): { sent:
   }
   for (let t = WATCH; t < LANDED; t += DT) frame();
   const after = lay();
+  if (dbg) {
+    const risers = riseAt.map((f, i) => [f, i] as const).filter(([f]) => f >= 0).sort((a, b) => a[0] - b[0]);
+    console.log(`   [dbg] risers: ${risers.length}; first 10: ` + risers.slice(0, 10).map(([f, i]) => `#${i}@f${f} lay(${before[i]!.x.toFixed(2)},${before[i]!.y.toFixed(2)},${before[i]!.z.toFixed(2)} r=${Math.hypot(before[i]!.x, before[i]!.z).toFixed(2)})`).join(' '));
+    const ys = risers.map(([, i]) => before[i]!.y);
+    console.log(`   [dbg] risers lay y from ${Math.min(...ys).toFixed(2)} to ${Math.max(...ys).toFixed(2)}; floorY ${floorY}`);
+  }
   let flew = 0;
   let furthest = 0;
   for (let i = 0; i < BALL_PIT_COUNT; i += 1) {
