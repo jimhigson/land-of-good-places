@@ -2019,12 +2019,17 @@ export function petBedSlots(
   const keepOut = humanFurnitureKeepOutX(bedIndex);
   const bedX = (SUITE_BED_SPOTS[bedIndex] ?? [0, 0])[0];
   const doors = doorwayClearanceZones(SUITE, PLAYER_RADIUS);
-  const clear = (x: number, z: number): boolean => clearsDoorways(x, z, doors) && clearsCrystals(x, z) && clearsWardrobe(x, z);
   const slots: { readonly x: number; readonly z: number }[] = [];
   for (const z of petBedRowsZ(bedIndex)) {
     const rect = clearFloorAround(SUITE, bedX, z);
-    const west = petBedColumns(keepOut.minX, rect.minX, -1).filter((x) => clear(x, z));
-    const east = petBedColumns(keepOut.maxX, rect.maxX, 1).filter((x) => clear(x, z));
+    // Her wardrobe only where it stands: in the corner of the middle bedroom
+    // its keep-clear reaches within a walkway of the east bedroom's beds, but
+    // with the partition between them (20 Dec 2026, it took all of them).
+    const wardrobeHere = SUITE_WARDROBE.x >= rect.minX && SUITE_WARDROBE.x <= rect.maxX;
+    const clear = (x: number): boolean =>
+      clearsDoorways(x, z, doors) && clearsCrystals(x, z) && (!wardrobeHere || clearsWardrobe(x, z));
+    const west = petBedColumns(keepOut.minX, rect.minX, -1).filter(clear);
+    const east = petBedColumns(keepOut.maxX, rect.maxX, 1).filter(clear);
     // Closest to the human furniture first, alternating west and east.
     const columns = Math.max(west.length, east.length);
     for (let i = 0; i < columns && slots.length < count; i += 1) {
