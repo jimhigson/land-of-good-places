@@ -25,8 +25,15 @@ The spec comes from the coordinator, 21 Dec, relaying Jim's 19 Dec ask:
   - Clearance to every part of the balloon is 0.48 m.
 - `diag-balloon`'s "eye left her" bound now comes from eye.ts. It was a hand-set 2.2 m, and the new eye is 2.15 m from her feet.
 
+## Open sides (Jim, 21 Dec: "make the sides more open, and only the woven latice on the floor")
+
+- The basket is now posts plus top rail, and a woven floor: a two-layer lattice inside an extruded frame.
+- The collider is unchanged: the hull of the basket, the same box.
+- The test's side-panel rays: 0/117 blocked on every side. Proved red on main's model: 47/117 on the front.
+- The eye's control is now her feet on the floor (54%). The old eye over the open sides measures only 15%.
+
 ## Still to do
 
 - Run diag-balloon (under the lock).
 - Screenshots of boarding, mid-climb and at height, in portrait and landscape: local build first, then the PR preview.
-- Open the PR and send the preview link on /balloon.
+- PR #1017 is open. Send screenshots from its preview at /balloon: `scratch/eyeshots.mjs <previewUrl> <out> portrait|landscape`.
