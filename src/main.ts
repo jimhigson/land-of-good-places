@@ -2,7 +2,8 @@
 import { loadPhysics } from './physics/rapier';
 import { CRUISER_CAR_MODEL } from './world/coaster/cruiserCarModel';
 import { WHEELCHAIR_GLB } from './art/models/wheelchair';
-import { setPetClothesLive } from './state/petClothesPreview';
+import { petClothesLive, setPetClothesLive } from './state/petClothesPreview';
+import { PET_CLOTHES } from './art/models/petClothes';
 import { ARCADE_EXTERIOR_GLB } from './world/arcade/exteriorModel';
 import { REPTILE_HOUSE_EXTERIOR_GLB } from './world/reptileHouse/exteriorModel';
 import { CRUISER_STATION_MODEL } from './world/coaster/cruiserStationModel';
@@ -1789,6 +1790,9 @@ async function finishLaunch(
   const preload = new Set([
     ...interiorsToPreload(gameOptions.startPlace?.space, location.pathname),
     ...ownedLazyBodies(gameStore.get()),
+    // The pets' clothes, while they are on: the hotel hangs them on its rail
+    // as it is built (`art/models/petClothes.ts`' `PET_CLOTHES`).
+    ...(petClothesLive() ? [PET_CLOTHES] : []),
   ]);
   const [GameClass] = await Promise.all([
     loadGame(),
