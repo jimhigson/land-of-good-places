@@ -674,12 +674,14 @@ export function applyListeningPose(model: RidePoseTarget, elapsed: number): void
 /**
  * Her left arm, held up and out in front of her with the telly's remote in
  * that hand: forward (negative `x` is forward, {@link LISTEN_ARM_X}'s sign) to
- * a little above level, and turned in (`z`) so the hand comes to the middle of
- * her, under her eyes. Tuned against the watching view itself (`SuiteTv`): the
- * remote has to land in the bottom of the frame, centred, below her pets.
+ * a little above level, and turned in (`z`) a little, so the hand is just to
+ * her side of her middle. Tuned against the watching view itself (`SuiteTv`):
+ * turned in further, the remote stood square in front of the middle of her
+ * pets' row and hid a small one; turned out, on a phone held upright, it went
+ * so far to the side the view had to widen to keep it.
  */
 export const WATCH_REMOTE_ARM_X = -2.2;
-export const WATCH_REMOTE_ARM_Z = 0.4;
+export const WATCH_REMOTE_ARM_Z = 0.2;
 
 /**
  * **Sat watching the hotel telly, the remote held up** — the listening pose,
@@ -689,7 +691,6 @@ export const WATCH_REMOTE_ARM_Z = 0.4;
  */
 export function applyWatchingPose(model: RidePoseTarget, elapsed: number): void {
   applyListeningPose(model, elapsed);
-  const tune = (globalThis as { __tvArm?: { x: number; z: number } }).__tvArm;
-  model.leftArm.rotation.x = tune?.x ?? WATCH_REMOTE_ARM_X;
-  model.leftArm.rotation.z = tune?.z ?? WATCH_REMOTE_ARM_Z;
+  model.leftArm.rotation.x = WATCH_REMOTE_ARM_X;
+  model.leftArm.rotation.z = WATCH_REMOTE_ARM_Z;
 }

@@ -127,27 +127,48 @@ const PICTURE_FPS = 24;
 const WARM_UP_SECONDS = 0.6;
 
 /**
- * Her comfy view is **from her eyes, set back behind them**, sat on the sofa:
- * the telly big in front of her, her pets in a row under it, and the remote
- * in her hand at the bottom of the frame. Over her shoulder was tried first
+ * Her comfy view is **from just over her head, set back behind it**, sat on
+ * the sofa: the telly big at the top, her pets sat in a row on the floor in
+ * front of it, and the remote in her hand. Over her shoulder was tried first
  * (screenshots, 20 Dec): a chibi head is half her height and her hat is a
  * metre across, so from anywhere behind her the hat took a third of the frame
  * and her name label sat on the picture. So the view goes in to her eyes the
  * way every first-person ride's does (`Game.sweepView`'s `'to'`), and she and
- * her balloons dissolve as it arrives (`watchFade.ts`) — all but the arm
+ * her balloons dissolve as it arrives (`watchFade.ts`) — all but the hand
  * holding the remote. You see her sit down, then you are watching.
  *
- * **Set back** ({@link VIEW_BACK}) because the telly is four metres away and
- * the remote half a metre: from her eyes themselves, a lens narrow enough for
- * the telly to fill the window makes a remote that close wider than the
- * window. A metre back, it is about a third of the picture's width, and sits
- * under her pets rather than on top of them. Her head is faded out, so the
+ * **Raised** ({@link VIEW_RISE}) because her pets are as tall as she is to the
+ * eyes — a pet's head is level with hers — so from her eyes any pet between
+ * her and the telly is in the middle of the picture. Jim, 21 Dec 2026: *"it is
+ * ok if the pets go in front of the tv a bit, don't shrink them, just don't
+ * make them completely obscure it, like 10% coverage is fine most of the time
+ * and 20% when they get excited"*. From this high the row's heads come to the
+ * bottom of the picture; the numbers are measured on screen (PR #1006).
+ *
+ * **Set back**, and further the wider the window ({@link viewBack}): the
+ * telly is four metres away and the remote half a metre, so on a window wider
+ * than tall — fitted by its height — a view near her head is mostly remote and
+ * floor; further back the telly, the row and the remote stack into a wide
+ * picture. On a phone held upright — fitted by its width — the telly fills
+ * the width from anywhere, and near her head the remote comes out big enough
+ * for a finger, with her pets between the two. Her head is faded out, so the
  * view still is hers.
  */
-/** TEMPORARY layout tunables (exploration, 20 Dec; see HANDOFF-hotel-tv-shows.md): fold into named constants before review. */
-export const TV_TUNE = { rise: 0.9, back: 1.0, ahead: 2.0, spacing: 0.95, hop: 0.25, framePets: 0, grip: 0.12, tilt: 0.95 };
-const VIEW_BACK = 1.0;
-const VIEW_FROM = new Vector3(SUITE_TV_SOFA_X, SEATED_ROOT_Y + KID_EYE_HEIGHT, SUITE_TV_SOFA_Z - SEAT_FORWARD + VIEW_BACK);
+const VIEW_RISE = 0.6;
+/** Set back this far on a window this tall (width over height) or taller… */
+const VIEW_BACK_TALL = 0.6;
+const TALL_ASPECT = 0.5;
+/** …and this far on one this wide or wider; in between, in between. */
+const VIEW_BACK_WIDE = 2.2;
+const WIDE_ASPECT = 1.6;
+/** Her eyes, raised: the view before it is set back. */
+const VIEW_FROM = new Vector3(SUITE_TV_SOFA_X, SEATED_ROOT_Y + KID_EYE_HEIGHT + VIEW_RISE, SUITE_TV_SOFA_Z - SEAT_FORWARD);
+
+/** How far behind her eyes the view stands, for a window of this shape (width over height). */
+function viewBack(aspect: number): number {
+  const wide = Math.min(1, Math.max(0, (aspect - TALL_ASPECT) / (WIDE_ASPECT - TALL_ASPECT)));
+  return VIEW_BACK_TALL + (VIEW_BACK_WIDE - VIEW_BACK_TALL) * wide;
+}
 /** The glass's four corners, the suite's local metres: what the view is fitted to. */
 const SCREEN_CORNERS: readonly Vector3[] = [-1, 1].flatMap((across) =>
   [-1, 1].map(
@@ -163,8 +184,8 @@ const SCREEN_CENTRE = new Vector3(SUITE_TV_X, TV_SCREEN_Y, SUITE_TV_Z + TV_SCREE
 /**
  * **How much of the window the telly, her pets and the remote fill** — Jim,
  * 20 Dec 2026, on a phone: the telly should take up most of the screen,
- * either way up. With her pets under it and the remote in her hand under
- * them, all three are fitted together to the part of the window the
+ * either way up. With her pets on the floor in front of it and the remote in
+ * her hand, all three are fitted together to the part of the window the
  * subtitles leave ({@link SuiteTv.frameIn}), filling this much of it across
  * or up-and-down, whichever runs out first, and centred in it. The telly is
  * still by far the biggest thing on the screen.
@@ -172,9 +193,32 @@ const SCREEN_CENTRE = new Vector3(SUITE_TV_X, TV_SCREEN_Y, SUITE_TV_Z + TV_SCREE
 const PICTURE_FILL = 0.94;
 /** Rounds of measure-and-correct in {@link SuiteTv.fit}. */
 const FIT_ROUNDS = 10;
+/**
+ * The lens the fit may choose, as tangents of half its upright angle: never
+ * narrower than 6° nor wider than 100°. A round that overshoots (a point of
+ * the frame far off to one side, near the lens) is held to these rather than
+ * flung out to a fish-eye the next round cannot climb back from.
+ */
+const MIN_TAN_HALF = Math.tan((6 * Math.PI) / 360);
+const MAX_TAN_HALF = Math.tan((100 * Math.PI) / 360);
 
+/**
+ * **Her pets' row**, on the floor between her and the telly, facing it — at
+ * their real size (Jim, 21 Dec 2026: *"don't shrink them"*). This far in front
+ * of her eyes, so from {@link VIEW_RISE} their heads come to the picture's
+ * bottom edge, and this far apart, centre to centre: a pet is up to 0.9 m
+ * across.
+ */
+const PET_ROW_AHEAD = 2.0;
+const PET_SPACING = 0.95;
 /** Places for this many: the parade's whole visible line. */
 const PET_ROW_MAX = 8;
+/**
+ * **How high they jump on a big moment**, metres: lower than her copycat hop
+ * (0.42), which at the top of the jump put a row of heads a fifth of the way
+ * up the picture. This is the 20% Jim allowed when they get excited.
+ */
+const CHEER_HOP = 0.22;
 /**
  * Seconds after she sits before her pets are sent to their row. The deep link
  * puts her on the sofa the moment it teleports her into the suite, and the
@@ -184,24 +228,32 @@ const PET_ROW_MAX = 8;
  * lets her line arrive first; in play it is the pets noticing she has sat down.
  */
 const PETS_COME_AFTER = 0.3;
-/** A pet's size, round its place and up from the floor, metres (one in her line, to its ears): what of a row is framed. */
-const PET_RADIUS = 0.45;
-const PET_HEIGHT = 1.15;
 
+/**
+ * **The remote is half as big again as a real one** — a chibi child's things
+ * are (her hat is a metre across), and from where the view stands it is then
+ * big enough on a phone for a finger: about 50 px a button held upright.
+ */
+const REMOTE_SCALE = 1.5;
+const REMOTE_SIZE = new Vector3(REMOTE_SCALE, REMOTE_SCALE, REMOTE_SCALE);
 /**
  * **The remote on her fist**: its button face this far above her hand's
  * middle — the fist's top, plus the remote's own thickness, less a little so
  * the fist closes round its underside.
  */
-const REMOTE_ON_FIST = new Vector3(0, KID_HAND_RADIUS * 0.8 + TV_REMOTE_THICK, 0); // flat-ok: up out of her fist, in the hotel's own flat space
+const REMOTE_ON_FIST = new Vector3(0, KID_HAND_RADIUS * 0.8 + TV_REMOTE_THICK * REMOTE_SCALE, 0); // flat-ok: up out of her fist, in the hotel's own flat space
 /**
  * And tipped up towards her — its face turned this far (radians) from flat
  * towards the view — so the pictures on its buttons are there to be seen and
  * pressed, not edge on. Her facing is −Z, so the tip is about +X.
  */
 const REMOTE_TILT = 0.95;
-void REMOTE_TILT;
-const ONE = new Vector3(1, 1, 1);
+const REMOTE_TURN = new Quaternion().setFromEuler(new Euler(REMOTE_TILT, 0, 0));
+/**
+ * And this far across her fist towards the middle of her (metres), so it is
+ * held by its end, the way a remote is, not balanced on its middle.
+ */
+const REMOTE_GRIP = 0.12;
 /** Her hand on the arm that holds the remote, by its part name (`art/models/kid.ts`'s `hand-` + side). */
 const HAND_NAME = 'hand-l';
 /** The remote moving further than this (metres) since the view was fitted fits the view again. */
@@ -291,7 +343,6 @@ function petRowOffset(slot: number, count: number): number {
 export class SuiteTv {
   /** Her comfy view of the screen. */
   readonly camera = new PerspectiveCamera(30, 16 / 9, 0.1, 200);
-  readonly tune = TV_TUNE;
   /** Set by the hotel from `Game`'s seam. */
   onWatch: ((watch: TvWatch | null) => void) | null = null;
   /** The real park, for the park tour — `Game`'s, through the hotel. */
@@ -582,7 +633,7 @@ export class SuiteTv {
         this.petCount = sent;
         this.fit();
       }
-      if (cue && this.glow >= 1) pets.cheerPetsAtPlaces(cue, TV_TUNE.hop);
+      if (cue && this.glow >= 1) pets.cheerPetsAtPlaces(cue, CHEER_HOP);
     }
 
     this.holdRemote(player);
@@ -625,18 +676,18 @@ export class SuiteTv {
   /**
    * **Her pets' row on the floor in front of the telly** — Jim, 20 Dec 2026:
    * *"the pets should sit in front of the TV, in view below the screen"*.
-   * Out from the bench's front, sat facing the screen, spaced along the bench
-   * and closer together the more there are, so the row stays under the
-   * picture. Places for the parade's whole visible line: the ones past
-   * `count` carry on outward, so a pet more than last frame's count is sent
-   * somewhere — and the count is corrected from what was sent.
+   * One row, {@link PET_ROW_AHEAD} in front of her and centred on the telly,
+   * sat facing the screen ({@link petRowOffset}). Places for the parade's
+   * whole visible line: the ones past `count` carry on outward, so a pet more
+   * than last frame's count is sent somewhere — and the count is corrected
+   * from what was sent.
    */
   private petRow(count: number): readonly PetTablePlace[] {
     let row = this.petRows.get(count);
     if (!row) {
-      const z = SUITE_TV_SOFA_Z - SEAT_FORWARD - TV_TUNE.ahead;
+      const z = SUITE_TV_SOFA_Z - SEAT_FORWARD - PET_ROW_AHEAD;
       row = Array.from({ length: PET_ROW_MAX }, (_, slot) => {
-        const x = SUITE_TV_SOFA_X + petRowOffset(slot, count) * TV_TUNE.spacing;
+        const x = SUITE_TV_SOFA_X + petRowOffset(slot, count) * PET_SPACING;
         return {
           x: SUITE.originX + x,
           y: 0,
@@ -683,9 +734,8 @@ export class SuiteTv {
     arm.updateWorldMatrix(true, false);
     arm.localToWorld(this.handAt.set(0, -KID_HAND_DROP, 0));
     this.remoteAt.copy(this.handAt).add(REMOTE_ON_FIST);
-    this.remoteAt.x -= TV_TUNE.grip;
-    const turn = new Quaternion().setFromEuler(new Euler(TV_TUNE.tilt, 0, 0));
-    this.remoteWorld.compose(this.remoteAt, turn, ONE);
+    this.remoteAt.x -= REMOTE_GRIP;
+    this.remoteWorld.compose(this.remoteAt, REMOTE_TURN, REMOTE_SIZE);
     this.remoteLocal.copy(arm.matrixWorld).invert().multiply(this.remoteWorld);
     this.remoteLocal.decompose(remote.root.position, remote.root.quaternion, remote.root.scale);
     remote.root.updateMatrixWorld(true);
@@ -759,13 +809,19 @@ export class SuiteTv {
     return best;
   }
 
-  /** Where her pets are to be framed: each one's sides at its middle. */
+  /**
+   * Where her pets are to be framed: the floor under each, so the whole of a
+   * small one is in the picture and not only the tops of the big ones' heads.
+   * Held within the telly's width, so a long row is framed up and down but
+   * never shrinks the telly to fit its ends in — on a phone held upright they
+   * run off the sides.
+   */
   private petCorners(): Vector3[] {
-    if (!TV_TUNE.framePets) return [];
     const corners: Vector3[] = [];
+    const left = SUITE.originX + SUITE_TV_X - TV_SCREEN_WIDTH / 2;
+    const right = SUITE.originX + SUITE_TV_X + TV_SCREEN_WIDTH / 2;
     for (const place of this.petRow(this.petCount).slice(0, this.petCount)) {
-      corners.push(new Vector3(place.x - PET_RADIUS, PET_HEIGHT, place.z));
-      corners.push(new Vector3(place.x + PET_RADIUS, PET_HEIGHT, place.z));
+      corners.push(new Vector3(Math.min(right, Math.max(left, place.x)), 0, place.z));
     }
     return corners;
   }
@@ -784,8 +840,7 @@ export class SuiteTv {
     const aspect = this.size.width / this.size.height;
     camera.aspect = aspect;
     camera.position.copy(VIEW_FROM).add(origin);
-    camera.position.y += TV_TUNE.rise;
-    camera.position.z += TV_TUNE.back - VIEW_BACK;
+    camera.position.z += viewBack(aspect);
     const centre = SCREEN_CENTRE.clone().add(origin);
     const glass = SCREEN_CORNERS.map((corner) => corner.clone().add(origin));
     const framed = [...glass, ...this.petCorners(), ...this.remoteCorners];
@@ -837,7 +892,7 @@ export class SuiteTv {
       const offY = growX < growY ? got.y1 - (want.y1 - marginY) : (got.y0 + got.y1) / 2 - (want.y0 + want.y1) / 2;
       aim.addScaledVector(right, offX * tanHalf * aspect * distance).addScaledVector(up, offY * tanHalf * distance);
       // And the lens: all of it to fill its share of the box, whichever way runs out first.
-      tanHalf /= Math.min(growX, growY);
+      tanHalf = Math.min(MAX_TAN_HALF, Math.max(MIN_TAN_HALF, tanHalf / Math.min(growX, growY)));
     }
     look();
     const toBox = (box: { x0: number; x1: number; y0: number; y1: number }): ScreenBox => ({
