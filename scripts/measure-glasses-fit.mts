@@ -271,6 +271,7 @@ class Cover {
     const cache = this.around.get(kind)!;
     if (cache[i]! >= 0) return cache[i]!;
     const dir = p.clone().sub(skullCentre).normalize();
+    // flat-ok: the kid's own head frame (`glassesAnchor`), where +y is her head's up, not the planet's
     const side = new Vector3(0, 1, 0).cross(dir).normalize();
     const up = dir.clone().cross(side).normalize();
     let mask = 0;
