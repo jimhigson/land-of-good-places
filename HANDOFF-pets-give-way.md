@@ -69,9 +69,21 @@ instrument's control run; remove when done). Scratch:
 - frames-main-c/ (main, :5994) vs frames-v2/ (branch, :5993):
   before-after-landscape.jpg, before-after-portrait.jpg, idle-*.jpg.
 - Dev servers: branch :5993 (vite.pid), main :5994 (vite-base.pid); kill by PID.
-## Next
+## Landed state (21 Dec, Jim: "all ongoing work comes to a conclusion now")
 
-1. Compare control vs branch; tune.
-2. Browser frames (landscape + portrait), deep link `/spawn?pos=..&facing=..&pets=3`.
-3. Targeted checks under the lock (hotel, library, nav-frame, tap-dash,
-   pet-slide, solids). Never check:exits locally.
+- Step-back (`ParadeMember.stepsBackTo`, `Parade.routing.steppedBack`): a pet
+  that has just stopped giving way or pottering walks straight back to its
+  place when it can, rather than waiting on a route plan (that wait stranded
+  pets: the tap-dash seed 9 "within 5 m" clause).
+- Numbers, 320 runs, main -> branch (control-main-2.json / branch-3.json):
+  held episodes 780 -> 52, held frames 2389 -> 66, touches 569 -> 111,
+  slowed 99.9 -> 5.8 s, lost 37.2 -> 11.7 m, idle stray max 5.7 -> 5.8 m,
+  backpack hops 42 -> 81 (in her path 2 -> 42, tap-walk 6 -> 28, keyboard
+  12 -> 9, idle 22 -> 2).
+- The extra hops are #1028: 40 are 'no floor of its own' from floorBeside.
+  Measuring from the floor under an airborne pet made it 82 (reverted,
+  663861284) — refusing pets are as often grounded, cause not found.
+- Shots on the qa-screenshots branch, pets-give-way/ (top row main, bottom
+  branch).
+- check:hotel red at acd44333b is hotel wardrobe prop heights + #605's waking
+  control — not parade code; compare with main if CI shows it.
