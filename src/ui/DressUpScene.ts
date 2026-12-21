@@ -55,11 +55,13 @@ const DRESSING_ROCK = 0.16;
 const COMPANION_SIDE = 1.1;
 
 /**
- * The least of the screen's height left for her above the tray. A tray that
- * has grown past this (a very short window) goes over her feet rather than
- * shrinking her to a speck.
+ * The least of the screen's height she is framed in, above the tray. Only a
+ * window too short for the tray ever reaches it; anything taller frames her
+ * wholly above the buttons (GAME_DESIGN.md's PLAYER RULE: no button covers
+ * her). At 0.4 a phone on its side, on a tab with two rows, had the buttons
+ * over her shoes.
  */
-const LEAST_SHARE = 0.4;
+const LEAST_SHARE = 0.2;
 
 /**
  * **Dressing her, with the camera** — Jim, 21 Dec 2026: *"the choosing outfits
@@ -124,9 +126,12 @@ export class DressUpScene {
     player.ridePosture = 'walking';
     player.setScriptedWalk(0);
     player.setRidePose(spot.x, spot.y, spot.z, spot.facing);
-    // The stage is her while she chooses: it is what every tap rebuilds.
+    // The stage is her while she chooses: it is what every tap rebuilds. Her
+    // name is taken off her for the while, not hidden: `Player.update` and the
+    // label manager set its visibility afresh every frame, and a pill sized
+    // for her own camera fills the top of this close one.
     player.model.root.visible = false;
-    player.label.sprite.visible = false;
+    player.label.sprite.removeFromParent();
 
     this.creation = new CharacterCreation(options.uiRoot, {
       mode: 'wardrobe',
@@ -185,7 +190,7 @@ export class DressUpScene {
     this.released = true;
     const { player, spot } = this.options;
     player.model.root.visible = true;
-    player.label.sprite.visible = true;
+    player.group.add(player.label.sprite);
     if (player.rideHolder === this.holder) {
       player.endRide({ x: spot.x, y: spot.y, z: spot.z, facing: spot.facing });
     }

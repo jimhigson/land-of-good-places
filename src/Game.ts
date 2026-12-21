@@ -134,6 +134,13 @@ const GLIDE_HOME_SECONDS = 1.2;
 const WARDROBE_SWEEP_SECONDS = 1.5;
 
 /**
+ * How far from her her own view may be looking, metres, for the sweep into her
+ * wardrobe to start from it; further (the `/wardrobe` link has just stood her
+ * there), it is put on her first. A walk in is well within it.
+ */
+const WARDROBE_SWEEP_FROM_REACH = 6;
+
+/**
  * The park's buildings big enough to hide her, which fade out of her way like
  * the trees and the fountain statue (`world/buildingOccluder.ts`). The ferris
  * wheel, dodgems and water fight are open frames she is seen through already,
@@ -2150,6 +2157,12 @@ export class Game {
     this.dressUp = scene;
     // Framed before the move reads where it is going.
     scene.update(0);
+    // From her own view of her. Stood here by `/wardrobe` this same frame, that
+    // view is still on wherever she was, and the move would fly the gap
+    // between (the hotel's floors are far from the park): put it on her first.
+    if (!this.cameraOverride && this.camera.focusPoint.distanceTo(this.player.position) > WARDROBE_SWEEP_FROM_REACH) {
+      this.camera.snapToPlayer(this.player.position);
+    }
     this.sweepView(scene.camera, null, WARDROBE_SWEEP_SECONDS);
   }
 

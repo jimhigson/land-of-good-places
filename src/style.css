@@ -4014,9 +4014,9 @@ body:has(.parkmap[data-open='true']) #app {
   min-height: 3.75rem;
 }
 
-/* Narrow: the tabs are their pictures, bigger, and say their names to a
-   screen reader only. */
-@media (max-width: 640px) {
+/* Narrow, or a phone on its side: the tabs are their pictures, bigger, and
+   say their names to a screen reader only. */
+@media (max-width: 640px), (max-height: 500px) {
   .charcreate--scene [role='tablist'] .charcreate-style-btn > span:not(.charcreate-style-glyph) {
     position: absolute;
     width: 1px;
@@ -4051,6 +4051,20 @@ body:has(.parkmap[data-open='true']) #app {
     width: auto;
     min-height: 3.5rem;
     padding: 0 1.25rem;
+  }
+
+  /* A tab with two rows (a style and its colour) has them side by side, each
+     scrolling sideways, so the tray stays two rows high and she keeps the
+     height of the screen above it. */
+  .charcreate--scene .charcreate-tabpanel {
+    flex-direction: row;
+    align-items: center;
+    gap: 0.75rem;
+  }
+
+  .charcreate--scene .charcreate-tabpanel > .charcreate-section {
+    flex: 1 1 0;
+    min-width: 0;
   }
 }
 
