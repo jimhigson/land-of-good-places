@@ -145,7 +145,7 @@ const WARM_UP_SECONDS = 0.6;
  * view still is hers.
  */
 /** TEMPORARY layout tunables (exploration, 20 Dec; see HANDOFF-hotel-tv-shows.md): fold into named constants before review. */
-export const TV_TUNE = { rise: 0.16, back: 1.0, petFwd: 3.3, petSide: 1.85, petSpacing: 0.9, grip: 0.12, tilt: 0.95, headTop: 1.41, headLow: 0.9 };
+export const TV_TUNE = { rise: 0.9, back: 1.0, ahead: 2.0, spacing: 0.95, hop: 0.25, framePets: 0, grip: 0.12, tilt: 0.95 };
 const VIEW_BACK = 1.0;
 const VIEW_FROM = new Vector3(SUITE_TV_SOFA_X, SEATED_ROOT_Y + KID_EYE_HEIGHT, SUITE_TV_SOFA_Z - SEAT_FORWARD + VIEW_BACK);
 /** The glass's four corners, the suite's local metres: what the view is fitted to. */
@@ -173,19 +173,6 @@ const PICTURE_FILL = 0.94;
 /** Rounds of measure-and-correct in {@link SuiteTv.fit}. */
 const FIT_ROUNDS = 10;
 
-/**
- * Her pets watch from rows on the floor in front of the bench, facing the
- * screen: the first this far out from the bench's front, each next one this
- * much nearer the sofa, like seats at the pictures. A pet is nearly a metre
- * across, so a row under the picture holds {@link PETS_PER_ROW}, this far
- * apart; a big family takes a second row, then a third. Nearer the sofa a
- * row is lower in her view, so each row's heads come below the one behind's.
- */
-const PET_ROW_OUT = 0.55;
-const PET_ROW_Z = SUITE_TV_Z + TV_HALF_Z + PET_ROW_OUT;
-const PET_ROW_GAP = 0.95;
-const PETS_PER_ROW = 3;
-const PET_SPACING = 0.85;
 /** Places for this many: the parade's whole visible line. */
 const PET_ROW_MAX = 8;
 /**
@@ -261,8 +248,8 @@ export interface TvPets {
   sendPetsToTable(places: readonly PetTablePlace[]): number;
   /** Everybody back into the line. */
   callPetsBackFromTable(): void;
-  /** The ones at their places react: a hop, or a happy face. */
-  cheerPetsAtPlaces(kind: TvCue): number;
+  /** The ones at their places react: a hop no higher than `hopHeight`, or a happy face. */
+  cheerPetsAtPlaces(kind: TvCue, hopHeight: number): number;
 }
 
 /** What `Game` is told when she sits down to watch, and `null` when she gets up. */
@@ -283,6 +270,22 @@ export interface TvWatch {
   pointing(): boolean;
   /** The parts of her kept whole while the rest of her dissolves: the hand holding the remote, and the remote. */
   keep(): readonly Object3D[];
+}
+
+/**
+ * Where in the row the pet in `slot` of her line sits, in spacings from the
+ * middle, for a row of `count`: the first in the middle, the next either side
+ * of it, outwards — so the row is always centred under the picture. Slots past
+ * `count` (a pet not yet counted in) carry on outwards.
+ */
+function petRowOffset(slot: number, count: number): number {
+  if (slot < count) {
+    const centred = Array.from({ length: count }, (_, i) => i - (count - 1) / 2);
+    centred.sort((a, b) => Math.abs(a) - Math.abs(b) || a - b);
+    return centred[slot] ?? 0;
+  }
+  const past = slot - count;
+  return (past % 2 === 0 ? -1 : 1) * ((count - 1) / 2 + 1 + Math.floor(past / 2));
 }
 
 export class SuiteTv {
@@ -579,7 +582,7 @@ export class SuiteTv {
         this.petCount = sent;
         this.fit();
       }
-      if (cue && this.glow >= 1) pets.cheerPetsAtPlaces(cue);
+      if (cue && this.glow >= 1) pets.cheerPetsAtPlaces(cue, TV_TUNE.hop);
     }
 
     this.holdRemote(player);
@@ -631,11 +634,9 @@ export class SuiteTv {
   private petRow(count: number): readonly PetTablePlace[] {
     let row = this.petRows.get(count);
     if (!row) {
-      row = Array.from({ length: PET_ROW_MAX }, (_, i) => {
-        const side = i % 2 === 0 ? -1 : 1;
-        const x = SUITE_TV_SOFA_X + side * (TV_TUNE.petSide + Math.floor(i / 2) * TV_TUNE.petSpacing);
-        const z = SUITE_TV_SOFA_Z - SEAT_FORWARD - TV_TUNE.petFwd;
-        void PET_ROW_Z; void PET_ROW_GAP; void PETS_PER_ROW; void PET_SPACING; void count;
+      const z = SUITE_TV_SOFA_Z - SEAT_FORWARD - TV_TUNE.ahead;
+      row = Array.from({ length: PET_ROW_MAX }, (_, slot) => {
+        const x = SUITE_TV_SOFA_X + petRowOffset(slot, count) * TV_TUNE.spacing;
         return {
           x: SUITE.originX + x,
           y: 0,
@@ -758,17 +759,14 @@ export class SuiteTv {
     return best;
   }
 
-  /** Where her pets' rows are to be framed: each pet's sides, the floor in front of it and the tips of its ears. */
+  /** Where her pets are to be framed: each one's sides at its middle. */
   private petCorners(): Vector3[] {
+    if (!TV_TUNE.framePets) return [];
     const corners: Vector3[] = [];
-    const middle = SUITE.originX + SUITE_TV_SOFA_X;
     for (const place of this.petRow(this.petCount).slice(0, this.petCount)) {
-      const inward = Math.sign(middle - place.x);
-      corners.push(new Vector3(place.x, TV_TUNE.headTop, place.z));
-      corners.push(new Vector3(place.x, TV_TUNE.headLow, place.z));
-      corners.push(new Vector3(place.x + inward * PET_RADIUS, TV_TUNE.headLow, place.z));
+      corners.push(new Vector3(place.x - PET_RADIUS, PET_HEIGHT, place.z));
+      corners.push(new Vector3(place.x + PET_RADIUS, PET_HEIGHT, place.z));
     }
-    void PET_HEIGHT;
     return corners;
   }
 

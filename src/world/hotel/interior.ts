@@ -1023,8 +1023,8 @@ export interface PetParadeLink {
   sendPetsToTable(places: readonly PetTablePlace[]): number;
   /** Everybody back into the line. Safe when nobody was sent. */
   callPetsBackFromTable(): void;
-  /** The ones at their places react: `'big'` a hop, `'small'` a happy face. */
-  cheerPetsAtPlaces(kind: 'big' | 'small'): number;
+  /** The ones at their places react: `'big'` a hop no higher than `hopHeight`, `'small'` a happy face. */
+  cheerPetsAtPlaces(kind: 'big' | 'small', hopHeight: number): number;
 }
 
 /**

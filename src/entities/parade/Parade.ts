@@ -624,13 +624,14 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
    * excitedly on punchlines etc"*) — `'big'` a hop, `'small'` a happy face.
    * Only the ones sent to a place (`sendPetsToTable`) react; the hops are
    * staggered down the row, with a little jitter, so it is never one
-   * synchronised bounce. Returns how many reacted.
+   * synchronised bounce, and no higher than `hopHeight`. Returns how many
+   * reacted.
    */
-  cheerPetsAtPlaces(kind: 'big' | 'small'): number {
+  cheerPetsAtPlaces(kind: 'big' | 'small', hopHeight: number): number {
     let cheered = 0;
     for (const member of this.members) {
       if (!member.tablePlace) continue;
-      if (kind === 'big') member.hop(cheered * CHEER_STAGGER + Math.random() * CHEER_JITTER);
+      if (kind === 'big') member.hop(cheered * CHEER_STAGGER + Math.random() * CHEER_JITTER, hopHeight);
       else member.rejoice();
       cheered += 1;
     }

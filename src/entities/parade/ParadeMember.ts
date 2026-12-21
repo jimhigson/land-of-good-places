@@ -323,6 +323,7 @@ export class ParadeMember {
 
   private hopTimer = -1;
   private hopDelay = 0;
+  private hopHeight = HOP_HEIGHT;
 
   private expression: Expression = 'neutral';
   private joyRemaining = 0;
@@ -1178,11 +1179,14 @@ export class ParadeMember {
    *
    * `delay` staggers the line so the hop travels down it like a Mexican wave —
    * far cuter than eight toys leaving the ground on the same frame, and it costs
-   * one number.
+   * one number. `height` is the top of it, metres: her copycat hop's own by
+   * default, lower where a hop has to stay out of something's way (the telly's
+   * picture, `SuiteTv`).
    */
-  hop(delay: number): void {
+  hop(delay: number, height = HOP_HEIGHT): void {
     if (this.hopTimer >= 0) return;
     this.hopDelay = delay;
+    this.hopHeight = height;
     this.hopTimer = 0;
     this.rejoice();
   }
@@ -1636,7 +1640,7 @@ export class ParadeMember {
       this.hopTimer = -1;
       return 0;
     }
-    return Math.sin(t * Math.PI) * HOP_HEIGHT;
+    return Math.sin(t * Math.PI) * this.hopHeight;
   }
 
   /** Poses the model for this frame and returns any extra height it wants. */
