@@ -707,9 +707,6 @@ export class Game {
           this.world.hotel.stopWatchingTv();
           return;
         }
-        // A tap where a wild pet's "Catch it!" was a moment ago is a press on
-        // it: the chip rides a running creature and can slip out from under a
-        // finger (`ActionChips.claimTap`).
         // Floating down under a parachute, a tap on the park is where to
         // steer for — a phone's way of steering, as the stick and the keys are.
         if (this.world.balloon?.parachuting) {
@@ -718,6 +715,9 @@ export class Game {
           if (this.tapNavigator.pick(this.parachuteRay.ray, this.parachuteAim)) this.world.balloon.steerParachuteTo(this.parachuteAim.x, this.parachuteAim.z);
           return;
         }
+        // A tap where a wild pet's "Catch it!" was a moment ago is a press on
+        // it: the chip rides a running creature and can slip out from under a
+        // finger (`ActionChips.claimTap`).
         if (this.actionChips.claimTap(point.ndcX, point.ndcY)) return;
         if (this.parade.handleTap(point)) return;
         // GAME_DESIGN.md's SELECTION RULE, step 1: a tap that lands on a thing
