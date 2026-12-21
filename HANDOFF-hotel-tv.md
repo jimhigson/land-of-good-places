@@ -98,7 +98,7 @@ Jim, 20 Dec 2026: sit on a sofa in the suite and watch a large TV; three shows
 - Preview a5f57c6 /hotel-tv: 200, sat + stood up, shots 07/08 on qa-screenshots.
 - [ ] when main is green: `git merge origin/main`, push, CI, fresh preview.
 
-## Round 3 — 3D remote + pets watching (branch feat/hotel-tv-shows, PR #1006) — PAUSED 20 Dec
+## Round 3 — 3D remote + pets watching (branch feat/hotel-tv-shows, PR #1006) — resumed 21 Dec
 
 Jim's asks (via coordinator): (1) the channel interface is a **3D remote in her
 hand**, three picture buttons (+ a red off button), tapped in the world, keys
@@ -148,40 +148,46 @@ or the pet is within ~1 m of her (then it fills the frame). Tried and seen
 partition (reverted); pets close + raised view → pet dominates the frame and
 the remote drops out of view (v2).
 
-### Current layout (in the working tree, pushed) — needs Jim's eye
-Pets **flank the telly**: pairs at x = ±`petSide` (1.85 m) from its middle,
-just past the bench's ends, 0.55 m out from its front, facing the screen's
-middle; further pets go further out in pairs. View: her eye +0.16 m, 1.0 m
-behind. Remote held at the bottom right (arm x -2.2, z 0.4). Result at
-1280×720: picture 800×447 px (62%×62%), nothing on the picture; the pet
-three-quarter-on at the left edge, hopping on cues. Fit includes the pets'
-middles/inner edges only, so extra pets may be cut by the frame edge.
-This is NOT "below the screen" — say so when sending.
+### Round 3b — Jim's two answers (21 Dec), RESUMED
+1. **Pets in front of the telly, real size, ≤ ~10% of the picture sitting and
+   ≤ ~20% at the top of a hop**, measured on screen.
+2. **"old tv: yes, remove it"** — done (3c18caba8): the cabinet set, the sofa
+   turned to face it, their solids/keep-outs, `createHotelTv` and
+   `paintTvScreen`. Rug, Game Boy table and planters stay. Nothing else was
+   placed relative to them (grep: pet beds are in the bedrooms; no sconce or
+   probe references; coplanar baseline has no `hotel.tv`/sofa entries).
 
-### TEMPORARY code to fold before review
-- `SuiteTv.ts`: `export const TV_TUNE = {...}` + `readonly tune = TV_TUNE`
-  (exploration hook used by `tune.mjs`); `void REMOTE_TILT`, `void PET_*`
-  placeholders; the PET_ROW_* / PETS_PER_ROW constants and their doc comments
-  describe the old rows layout — rewrite for the flanking layout.
-- `ridePose.ts` `applyWatchingPose` reads `globalThis.__tvArm` — delete.
-- Doc comments on `VIEW_BACK`, `PET_*`, `petRow`, `petCorners` are stale.
+### Layout now (folded into named constants in `SuiteTv.ts`)
+- View: her eyes + `VIEW_RISE` (1.1 m), set back `viewBack(aspect)` — 0.6 m on a
+  window ≤ 0.5 wide-over-tall, 2.2 m on one ≥ 1.6, lerp between. The fit's
+  lens is clamped to 6°..100° (`MIN/MAX_TAN_HALF`); without it a frame point
+  far to the side flung portrait to fov 140°+.
+- Row: `PET_ROW_AHEAD` 2.0 m in front of her eyes, centre-out in line order,
+  spaced by each pet's **solid radius** (`Parade.petBodyRadii`) + `PET_GAP`
+  0.1 (`petRowOffsets`); laid out again only when the line changes.
+  A fixed 0.95 m spacing let RiPika walk up onto the teddy (radii are
+  0.54–0.86 m) and stand 0.56 m up over a third of the picture.
+- Cheer hop `CHEER_HOP` 0.22 m (her copycat hop stays 0.42): `hop(delay,
+  height)` + `cheerPetsAtPlaces(kind, hopHeight)`.
+- Remote `REMOTE_SCALE` 1.5, `REMOTE_GRIP` 0.12, arm `WATCH_REMOTE_ARM_Z` 0.2
+  (was 0.4; 0.4 put it square over a small middle pet, ≤ 0 broke portrait).
+- Framing: glass + remote + the floor under each pet, clamped to the telly's
+  width (so a long row never shrinks the telly; on a phone upright the outer
+  pets run off the sides).
 
-### Next step
-1. Show the coordinator/Jim f1-style screenshots (flanking) and ask: pets
-   flanking the telly (nothing covers the picture), or a row in front that
-   covers part of the picture's bottom, or smaller pets while watching.
-2. Fold `TV_TUNE` into named constants; delete the two temp hooks; fix docs.
-3. Test 2+ pets (need a profile with several pets), portrait 390×844 and
-   844×390, a punchline with pets mid-hop (`/hotel-tv`, Keeb-Kerb "BOING."),
-   hover/tap/keys, the off button, stand up → pets rejoin the line.
-4. Under the lock (≤30 min each; never check:exits locally): check:hotel,
-   check:text, check:flat-primitives; then tsc, typecheck:test, build.
-5. Update PR #1006 body; push; send preview + screenshots.
+### Instrument (scratch, `live21/cover.mjs`)
+Renders the scene through the telly camera twice with an override white
+material and a private layer: the glass alone, then the parade members at
+their places alone; coverage = glass∩pets / glass, in drawing-buffer pixels.
+Control printed first: glass area > 0 and a pet-free pass covers 0. Hop: wraps
+`parade.cheerPetsAtPlaces`, waits for the **show's own** next 'big' cue, and
+samples every frame for 90 frames (max). `?pets=N` grants N companions.
 
-Scratch (may be wiped): `/private/tmp/claude-501/s/721454580087/scratchpad/hotel-tv-agent/`
-— `remote-shot.mjs`, `tune.mjs` (variants JSON), `pet-probe.mjs`,
-`pet-parts.mjs`, shots in `r3/` and `tune/`.
-
-## Jim's ruling, 21 Dec: remove the old small TV and sofa
-
-Jim, 21 Dec 2026: "old tv: yes, remove it". The old small TV and its sofa at the lounge's west end come out, in this PR (#1006). Take their colliders, keep-outs and any interact zone with them, and check nothing else (pet beds, sconces, check:hotel probes) was placed relative to them.
+### Next step (as of abe587ca0)
+1. Coverage batch (`live21/batch.sh`: 1/2/3/5 pets × 1280×720, 844×390,
+   390×844) → numbers into the PR body.
+2. Locked: check:hotel (16 'hotel wardrobe' pillar failures on 0b4ad9af4 —
+   the wardrobe is not this branch's; check whether main has them),
+   check:coplanar, check:solids. tsc, typecheck:test, build outside the lock.
+3. PR body; preview `/hotel-tv` portrait + landscape shots, sitting and
+   hopping, uploaded to `qa-screenshots` → coordinator.
