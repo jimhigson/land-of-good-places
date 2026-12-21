@@ -271,9 +271,10 @@ const REMOTE_TILT = 0.95;
 const REMOTE_TURN = new Quaternion().setFromEuler(new Euler(REMOTE_TILT, 0, 0));
 /**
  * **The remote in the screen's corner** ({@link SuiteTv.fitRemoteToCorner}):
- * stood up facing her, its top tipped back this far (radians) the way a
- * remote held up to a telly is, so it reads as a thing in a hand and not a
- * picture of one.
+ * stood up facing her — square on to her eye, not to the middle of the view,
+ * or out in the corner the lens shows its side and it comes out squat — with
+ * its top tipped back this far (radians), the way a remote held up to a
+ * telly is, so it reads as a thing in a hand and not a picture of one.
  */
 const CORNER_LEAN = 0.35;
 const CORNER_TURN = new Quaternion().setFromEuler(new Euler(Math.PI / 2 - CORNER_LEAN, 0, 0));
@@ -283,6 +284,8 @@ const CORNER_TURN = new Quaternion().setFromEuler(new Euler(Math.PI / 2 - CORNER
  * the air over the back of the sofa), so nothing is ever drawn over it.
  */
 const CORNER_DISTANCE = 0.6;
+/** The way a lens looks, in its own frame. */
+const LENS_FORWARD = new Vector3(0, 0, -1);
 /** Rounds of measure-and-correct to fit it in its box; it is near enough a straight line, so few. */
 const CORNER_ROUNDS = 8;
 /** Seconds for it to float from her hand to its corner as the view arrives. */
@@ -868,16 +871,18 @@ export class SuiteTv {
     const camera = this.camera;
     const want = { x0: box.left * 2 - 1, x1: box.right * 2 - 1, y0: 1 - box.bottom * 2, y1: 1 - box.top * 2 };
     const tanHalf = Math.tan((camera.fov * Math.PI) / 360);
-    this.cornerTurn.copy(camera.quaternion).multiply(CORNER_TURN);
     const world = new Matrix4();
     const at = new Vector3();
+    const ray = new Vector3();
+    const toEye = new Quaternion();
     let x = (want.x0 + want.x1) / 2;
     let y = (want.y0 + want.y1) / 2;
     let size = REMOTE_SCALE / 10;
     for (let round = 0; round < CORNER_ROUNDS; round += 1) {
-      this.cornerAt
-        .set(x * tanHalf * camera.aspect * CORNER_DISTANCE, y * tanHalf * CORNER_DISTANCE, -CORNER_DISTANCE)
-        .applyMatrix4(camera.matrixWorld);
+      ray.set(x * tanHalf * camera.aspect, y * tanHalf, -1);
+      this.cornerAt.copy(ray).multiplyScalar(CORNER_DISTANCE).applyMatrix4(camera.matrixWorld);
+      toEye.setFromUnitVectors(LENS_FORWARD, ray.normalize());
+      this.cornerTurn.copy(camera.quaternion).multiply(toEye).multiply(CORNER_TURN);
       world.compose(this.cornerAt, this.cornerTurn, this.cornerSize.setScalar(size));
       const got = { x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity };
       for (const corner of REMOTE_CORNERS) {
@@ -893,9 +898,10 @@ export class SuiteTv {
       x += want.x1 - ((got.x1 - got.x0) * grow) / 2 - (got.x0 + got.x1) / 2;
       y += want.y0 + ((got.y1 - got.y0) * grow) / 2 - (got.y0 + got.y1) / 2;
     }
-    this.cornerAt
-      .set(x * tanHalf * camera.aspect * CORNER_DISTANCE, y * tanHalf * CORNER_DISTANCE, -CORNER_DISTANCE)
-      .applyMatrix4(camera.matrixWorld);
+    ray.set(x * tanHalf * camera.aspect, y * tanHalf, -1);
+    this.cornerAt.copy(ray).multiplyScalar(CORNER_DISTANCE).applyMatrix4(camera.matrixWorld);
+    toEye.setFromUnitVectors(LENS_FORWARD, ray.normalize());
+    this.cornerTurn.copy(camera.quaternion).multiply(toEye).multiply(CORNER_TURN);
     this.cornerSize.setScalar(size);
   }
 

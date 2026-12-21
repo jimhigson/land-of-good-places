@@ -135,6 +135,8 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     // The 3D Cute-o-dex shelf's layout and its scrolling, pure arithmetic: milliseconds.
     'test/ui/dexShelfLayout.test.ts',
     'test/ui/dexShelfScroll.test.ts',
+    // Where the telly, its remote and its subtitles go on the screen, pure arithmetic: milliseconds.
+    'test/ui/tvLayout.test.ts',
     // Her wheelchair survives a save round trip, and an older save loads without one: milliseconds.
     'test/store/wheelchair-save.test.ts',
     // Five save slots, and a real pre-slots save is slot 1 with nothing lost: milliseconds.
