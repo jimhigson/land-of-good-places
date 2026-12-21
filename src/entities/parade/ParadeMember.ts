@@ -209,6 +209,12 @@ export interface PetTablePlace {
   /** Which way it turns once it is there, so it faces its own bowl. */
   readonly facing: number;
   /**
+   * `false` for a place with no bowl: it sits there, head up, rather than
+   * eating — the row in front of the hotel telly (`SuiteTv`), where her pets
+   * watch with her. Omitted, there is a bowl.
+   */
+  readonly bowl?: boolean;
+  /**
    * Walked to on a `NavGrid` route rather than in a straight line — for a
    * place in another room from where she is (the pets' wardrobe). The
    * banquet's table is in the room she sits in, and leaves this off.
@@ -339,6 +345,7 @@ export class ParadeMember {
 
   private hopTimer = -1;
   private hopDelay = 0;
+  private hopHeight = HOP_HEIGHT;
 
   private expression: Expression = 'neutral';
   private joyRemaining = 0;
@@ -1249,11 +1256,14 @@ export class ParadeMember {
    *
    * `delay` staggers the line so the hop travels down it like a Mexican wave —
    * far cuter than eight toys leaving the ground on the same frame, and it costs
-   * one number.
+   * one number. `height` is the top of it, metres: her copycat hop's own by
+   * default, lower where a hop has to stay out of something's way (the telly's
+   * picture, `SuiteTv`).
    */
-  hop(delay: number): void {
+  hop(delay: number, height = HOP_HEIGHT): void {
     if (this.hopTimer >= 0) return;
     this.hopDelay = delay;
+    this.hopHeight = height;
     this.hopTimer = 0;
     this.rejoice();
   }
@@ -1417,7 +1427,7 @@ export class ParadeMember {
     const arrived =
       place !== null &&
       Math.hypot(this.position.x - place.x, this.position.z - place.z) <= TABLE_ARRIVE_RADIUS;
-    this.eating = arrived;
+    this.eating = arrived && place?.bowl !== false;
 
     if (arrived && place) {
       this.facing = turnTowards(this.facing, place.facing, TURN_SPEED * dt);
@@ -1710,7 +1720,7 @@ export class ParadeMember {
       this.hopTimer = -1;
       return 0;
     }
-    return Math.sin(t * Math.PI) * HOP_HEIGHT;
+    return Math.sin(t * Math.PI) * this.hopHeight;
   }
 
   /** Poses the model for this frame and returns any extra height it wants. */

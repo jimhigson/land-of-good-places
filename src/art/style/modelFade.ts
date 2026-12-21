@@ -40,6 +40,12 @@ const drawsWithMaterial = (object: Object3D): object is Drawn => (object as Part
  * A material that is already see-through keeps its own blending and is only
  * thinned. The shadow is not faded (three's shadow pass ignores `alphaHash`):
  * it goes when the root is hidden.
+ *
+ * **Parts kept whole** (`keep`): the subtrees named are never faded — they keep
+ * their own materials throughout — and at 0 the root stays shown, everything
+ * else hidden by its clone's `visible` (which three's shadow pass reads too).
+ * The hotel telly keeps her arm and the remote in its hand while the rest of
+ * her dissolves (`world/hotel/tv/watchFade.ts`).
  */
 export class ModelFade {
   private readonly root: Object3D;
@@ -52,9 +58,14 @@ export class ModelFade {
   private readonly primed = new Map<Object3D, Object3D['onAfterRender']>();
   /** A primed clone has been drawn. */
   private primeDrawn = false;
+  /** The subtrees never faded, asked each time the clones go on: a model rebuilt meanwhile is the new one's. */
+  private readonly keep: () => readonly Object3D[];
+  /** What was kept whole when the clones went on: asked again each {@link set}, and the clones put on afresh if it changed. */
+  private kept: readonly Object3D[] = [];
 
-  constructor(root: Object3D) {
+  constructor(root: Object3D, keep: () => readonly Object3D[] = () => []) {
     this.root = root;
+    this.keep = keep;
   }
 
   /** How much of her is drawn: 1 all of her, 0 none. */
@@ -126,13 +137,25 @@ export class ModelFade {
       this.root.visible = true;
       return;
     }
-    if (next <= 0) {
+    const keep = this.keep();
+    if (next <= 0 && keep.length === 0) {
       this.root.visible = false;
       return;
     }
     this.root.visible = true;
+    // What is kept has changed mid-fade (she has got up, and the arm that held
+    // the remote fades back with the rest of her): the clones on afresh.
+    if (this.originals.size > 0 && (keep.length !== this.kept.length || keep.some((part, i) => part !== this.kept[i]))) this.unswap();
     if (this.originals.size === 0) this.swap();
-    for (const { material, base } of this.clones.values()) material.opacity = base * next;
+    for (const { material, base } of this.clones.values()) {
+      material.opacity = base * next;
+      material.visible = next > 0;
+    }
+  }
+
+  /** True if this fade would hide all of the root at 0: nothing of it is kept whole. */
+  get hidesAll(): boolean {
+    return this.keep().length === 0;
   }
 
   /** Her own materials back for good, and the clones let go. */
@@ -170,12 +193,19 @@ export class ModelFade {
         this.clones.set(material, clone);
       }
       clone.material.opacity = clone.base * this.amount;
+      clone.material.visible = this.amount > 0;
       return clone.material;
     };
-    this.root.traverse((object) => {
-      if (!drawsWithMaterial(object)) return;
-      this.originals.set(object, object.material);
-      object.material = Array.isArray(object.material) ? object.material.map(fading) : fading(object.material);
-    });
+    this.kept = [...this.keep()];
+    const kept = new Set(this.kept);
+    const visit = (object: Object3D): void => {
+      if (kept.has(object)) return;
+      if (drawsWithMaterial(object)) {
+        this.originals.set(object, object.material);
+        object.material = Array.isArray(object.material) ? object.material.map(fading) : fading(object.material);
+      }
+      for (const child of object.children) visit(child);
+    };
+    visit(this.root);
   }
 }

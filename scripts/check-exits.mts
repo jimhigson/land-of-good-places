@@ -648,6 +648,8 @@ const still = {
   manualMoveActive: false,
   isDown: () => false,
   justPressed: () => false,
+  // The hotel telly's channel keys, read while she sits at it (`SuiteTv`).
+  keyJustPressed: () => false,
   setMouseCaptureActive: (): void => {},
   setNavigationMove: (): void => {},
   setNavigationSprint: (): void => {},
