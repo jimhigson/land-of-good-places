@@ -1,4 +1,4 @@
-import { PerspectiveCamera, Vector3, type Camera } from 'three';
+import { Fog, PerspectiveCamera, Vector3, type Camera, type Scene } from 'three';
 import { doorwayTapTarget } from './entities/doorwayTap';
 import { lerp, smoothstep } from './core/mathUtils';
 import { FrameStrides } from './entities/frameStrides';
@@ -111,6 +111,7 @@ import { cullCrowdsFor } from './entities/npc/InstancedCrowd';
 import type { ItemCull } from './world/itemCull';
 import { chunkPart } from './world/lazyChunks';
 import { chooseBridgeLevels } from './world/train/bridgeLod';
+import { chooseFarScenery } from './world/farScenery';
 import { playBoundsAt } from './world/spaceBounds';
 import { noteNpcViewCamera } from './entities/npc/simLod';
 import { buildingOccluder } from './world/buildingOccluder';
@@ -1448,6 +1449,8 @@ export class Game {
         const scene = this.engine.scene;
         cullCrowdsFor(scene, camera);
         chooseBridgeLevels(scene, camera);
+        chooseFarScenery(scene, camera);
+        this.world.dayNight.fitFogTo(camera, false);
         this.sky.setView(skyViewFor(camera, this.camera.forward));
         renderer.setRenderTarget(target);
         renderer.clear(true, true, true);
@@ -1457,6 +1460,8 @@ export class Game {
         const own = this.cameraOverride ?? this.camera.camera;
         cullCrowdsFor(scene, own);
         chooseBridgeLevels(scene, own);
+        chooseFarScenery(scene, own);
+        this.world.dayNight.fitFogTo(own, own === this.camera.camera);
         this.sky.setView(skyViewFor(this.cameraOverride, this.camera.forward));
       },
       warm: (renderer, camera, target) => {
@@ -1854,6 +1859,12 @@ export class Game {
       // What the last main pass's item culling did, and what it cost (`world/itemCull.ts`).
       itemCull: this.itemCull === null ? 'loading' : this.itemCull.enabled ? { ...this.itemCull.last } : 'off',
       parkWarmup: this.parkWarmup.phase,
+      // The ground past the park: how often its cap has been chosen afresh, and
+      // what checking it has cost in all (`world/farGround.ts`).
+      farGround: this.world.farScenery.stats(),
+      // The haze the last frame was drawn in: the park's own for the follow
+      // camera, pushed out for one that has climbed (`world/heightFog.ts`).
+      fog: fogDistances(this.engine.scene),
       gpu: this.perfGpuName,
       userAgent: navigator.userAgent,
       pixelRatio: renderer.getPixelRatio(),
@@ -2340,7 +2351,11 @@ export class Game {
    * second way to swap what's on screen.
    */
   enterDebugView(position: Vector3, lookAt: Vector3, timeOfDay?: number, space?: number): void {
-    const camera = new PerspectiveCamera(50, window.innerWidth / Math.max(1, window.innerHeight), 0.1, 500);
+    // Far enough to reach the planet's horizon from anywhere a developer is
+    // likely to put it (`world/farGround.ts`): 500 m cut the ground off in a
+    // hard edge short of the horizon from a few hundred metres up. The follow
+    // camera's own figure.
+    const camera = new PerspectiveCamera(50, window.innerWidth / Math.max(1, window.innerHeight), 0.1, 6000);
     camera.position.copy(position);
     camera.lookAt(lookAt);
     this.cameraOverride = camera;
@@ -3262,6 +3277,8 @@ export class Game {
     const camera = this.cameraOverride ?? this.camera.camera;
     cullCrowdsFor(this.engine.scene, camera);
     chooseBridgeLevels(this.engine.scene, camera);
+    chooseFarScenery(this.engine.scene, camera);
+    this.world.dayNight.fitFogTo(camera, camera === this.camera.camera);
     noteNpcViewCamera(camera);
     return camera;
   }
@@ -3971,4 +3988,10 @@ interface MutableFrameContext {
   readonly input: InputSystem;
   readonly playerPosition: Vector3;
   readonly cameraForward: Readonly<Vector3>;
+}
+
+/** The scene's linear fog as `[near, far]`, metres, or null if it has none. */
+function fogDistances(scene: Scene): readonly [number, number] | null {
+  const fog = scene.fog;
+  return fog instanceof Fog ? [Math.round(fog.near * 10) / 10, Math.round(fog.far * 10) / 10] : null;
 }

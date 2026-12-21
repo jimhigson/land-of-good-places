@@ -85,6 +85,87 @@ export const FOLIAGE_GEOMETRY = {
 };
 
 /**
+ * **The treeline's tree** — the dense woodland outside the boundary wall
+ * (`Scenery.buildTreeline`) and the countryside past it, out to the horizon
+ * (`farTrees.ts`). Jim, 21 December 2026: the planet past the park gets trees,
+ * *"the same kinds as the park's outer trees"*. One owner of what such a tree
+ * is, so the far woods cannot drift from the near ones: a trunk and one
+ * facetted blob, the rolls below, and the two part shapes.
+ *
+ * The treeline reads its rolls from here in exactly the order it always drew
+ * them, so its woodland is the one it was.
+ */
+export const TREELINE_TREE = {
+  /** Bare trunk height, metres: `range(min, max)`, plus `rim` times how far out the tree stands in its band. */
+  height: { min: 2.8, max: 4.0, rim: 1.1 },
+  /** Canopy radius, metres, likewise. */
+  radius: { min: 1.7, max: 2.6, rim: 0.5 },
+  /** The canopy's centre stands this many of its radii above the trunk's top. */
+  canopyLift: 0.35,
+  /** The canopy's height as a share of its radius: `range(min, max)`. */
+  canopyStretch: { min: 0.85, max: 1.15 },
+  /** The trunk's width, on the unit part. */
+  trunkWidth: 1.1,
+  trunkColour: PALETTE.barkDark,
+  trunkShade: { min: 0.8, max: 1 },
+  canopyColours: [PALETTE.leafDeep, PALETTE.leafMid, PALETTE.leafBlue, PALETTE.leafLight] as const,
+  canopyShade: { min: 0.82, max: 1.02 },
+} as const;
+
+/**
+ * The tallest a {@link TREELINE_TREE} can stand above its ground, metres: the
+ * trunk's ceiling, the canopy lifted on it, and the canopy's own half-height
+ * at its most stretched — from the rolls above, never measured off one tree.
+ */
+export const TREELINE_TREE_TOP =
+  TREELINE_TREE.height.max + TREELINE_TREE.height.rim +
+  (TREELINE_TREE.radius.max + TREELINE_TREE.radius.rim) * (TREELINE_TREE.canopyLift + TREELINE_TREE.canopyStretch.max);
+
+/** The widest a {@link TREELINE_TREE}'s canopy can reach round its centre, metres, on any axis. */
+export const TREELINE_TREE_REACH =
+  (TREELINE_TREE.radius.max + TREELINE_TREE.radius.rim) * Math.max(1, TREELINE_TREE.canopyStretch.max);
+
+/**
+ * `geometry` unindexed, with its positions and normals only: one vertex layout
+ * for every part merged into one tree.
+ */
+export function bareGeometry(geometry: BufferGeometry): BufferGeometry {
+  const flat = geometry.index ? geometry.toNonIndexed() : geometry;
+  const bare = new BufferGeometry();
+  bare.setAttribute('position', flat.getAttribute('position'));
+  bare.setAttribute('normal', flat.getAttribute('normal'));
+  return bare;
+}
+
+/**
+ * Recomputes flat, per-face normals so a blob reads as hand-carved.
+ *
+ * `MeshToonMaterial` has no `flatShading` flag, so the facets have to come from
+ * the geometry. These are non-indexed polyhedra, which means
+ * `computeVertexNormals()` gives exactly the face normals we want — and it works
+ * for every material, not just the ones that happen to expose the flag.
+ */
+export function facetted<T extends BufferGeometry>(geometry: T): T {
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+let treelineParts: { readonly trunk: BufferGeometry; readonly canopy: BufferGeometry } | null = null;
+
+/**
+ * The two unit parts of a {@link TREELINE_TREE}: a six-sided trunk a metre
+ * tall about its centre, and a facetted blob a metre in radius. Shared, so the
+ * far woods draw the treeline's very shapes.
+ */
+export function treelineTreeParts(): { readonly trunk: BufferGeometry; readonly canopy: BufferGeometry } {
+  treelineParts ??= {
+    trunk: bareGeometry(new CylinderGeometry(0.2, 0.32, 1, 6)),
+    canopy: bareGeometry(facetted(new IcosahedronGeometry(1, 1))),
+  };
+  return treelineParts;
+}
+
+/**
  * **The top of one part**, as a `y` in the frame its tree was rolled in — read
  * off {@link FOLIAGE_GEOMETRY}'s own unit shapes: a trunk or a cone is one unit
  * tall about its centre, a ball one unit in radius. The highest of a tree's is

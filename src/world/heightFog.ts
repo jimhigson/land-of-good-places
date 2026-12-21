@@ -1,0 +1,55 @@
+import { FOG_FAR, FOG_NEAR } from '../core/constants';
+import { groundInSightDistance, inSightDistance } from './farGround';
+import { PLANET_RADIUS } from './geo';
+import { GROUND_WAVE_MAX_DIP } from './terrain';
+import { TREELINE_TREE_TOP } from './treeModel';
+
+/**
+ * **The haze follows the eye up.** How far the daytime fog must stand off for
+ * a camera this far from the planet's centre, so that what it can see — the
+ * park, and the countryside out to the horizon — stays clearly coloured and
+ * the haze only softens the last stretch.
+ *
+ * The park's own fog (`FOG_NEAR`, `FOG_FAR`) is set for the follow camera,
+ * and measured from it: it starts a little short of what that camera can see
+ * and is thick by the treetops just over its horizon. A camera that climbs —
+ * a `/view` high over the park, a ride's sweep — sees much further: from
+ * 185 m up the horizon is 365 m away, and the fixed fog turns the whole park
+ * to pale ghosts. So for such a camera both distances grow with its view:
+ *
+ * - the haze **begins** at {@link HAZE_BEGINS} of the way to the horizon, and
+ * - is **full** at {@link HAZE_FULL} of the way to the furthest treetop that
+ *   still shows over it,
+ *
+ * and never come nearer than the park's own. Below about 35 m — every ride
+ * that keeps near the ground, the balloon's whole cruise — that leaves the
+ * park's own fog exactly as it was; above, the haze moves out with the view.
+ *
+ * **The follow camera is not fitted** (`DayNight.fitFogTo`): it is the view
+ * from the ground, and the park's own fog is set for it. It also stands
+ * anywhere from 27 m to 88 m over the planet depending on where she is — it
+ * is 90 m back from her at a fixed 38°, and at the park's edge that leans it
+ * well off the planet's up — so its height would move the haze about under
+ * her as she walked.
+ *
+ * Daytime only: night fog is close on purpose — the distance falls away into
+ * the dark — and `DayNight` weights this by how much daylight there is.
+ */
+export const HAZE_BEGINS = 0.85;
+export const HAZE_FULL = 1.25;
+
+/** The tallest thing commonly standing over the horizon: a treeline tree on the highest grass. */
+const TREETOP_RADIUS = PLANET_RADIUS + GROUND_WAVE_MAX_DIP + TREELINE_TREE_TOP;
+
+export interface FogDistances {
+  readonly near: number;
+  readonly far: number;
+}
+
+/** The daytime fog for an eye `eyeRadius` from the planet's centre: never nearer than the park's own. */
+export function hazeForEye(eyeRadius: number): FogDistances {
+  return {
+    near: Math.max(FOG_NEAR, HAZE_BEGINS * groundInSightDistance(eyeRadius)),
+    far: Math.max(FOG_FAR, HAZE_FULL * inSightDistance(eyeRadius, TREETOP_RADIUS)),
+  };
+}

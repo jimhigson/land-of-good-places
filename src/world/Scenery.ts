@@ -38,7 +38,10 @@ import type { Collider, Physics, Solid } from '../physics/Physics';
 // **The trees are not this file's to define.** See `world/treeModel.ts`: the
 // lane the cat bus drives up plants the same trees from the same rolls, so
 // they live in a module neither scene owns and both ask.
-import { CANOPY_GREENS, FOLIAGE_GEOMETRY, fileTreeParts, foliageMaterial, makeInstanced, type InstanceItem, type RolledTree, type TreeKind, type TreePart } from './treeModel';
+import { CANOPY_GREENS, FOLIAGE_GEOMETRY, facetted, fileTreeParts, foliageMaterial, makeInstanced, TREELINE_TREE, treelineTreeParts, type InstanceItem, type RolledTree, type TreeKind, type TreePart } from './treeModel';
+import { distanceToFarRoad } from './farRoadRoute';
+import { PLANET_CENTRE_WORLD_Y } from './geo';
+import { ROAD_HALF_WIDTH } from './entrance/road';
 import { type Claim } from '../boot/groundClaims';
 
 /**
@@ -775,8 +778,7 @@ function buildTreeline(): Group {
   const rng = new Rng(0x7e3711);
   const trunks: InstanceItem[] = [];
   const canopies: InstanceItem[] = [];
-  const trunkPart = bareGeometry(new CylinderGeometry(0.2, 0.32, 1, 6));
-  const canopyPart = bareGeometry(facetted(new IcosahedronGeometry(1, 1)));
+  const { trunk: trunkPart, canopy: canopyPart } = treelineTreeParts();
   /** Every planted tree's faces, as drawn, for the next to be held against. */
   const plantedFaces: TreeFaces[] = [];
 
@@ -787,7 +789,8 @@ function buildTreeline(): Group {
   // 11.5 m outside the masonry and finish 22 m outside it.
   const bandInner = TREELINE_OUTSET_INNER;
   const bandOuter = TERRAIN_APRON - 1.5;
-  const colours = [PALETTE.leafDeep, PALETTE.leafMid, PALETTE.leafBlue, PALETTE.leafLight];
+  const colours = TREELINE_TREE.canopyColours;
+  const { height: heightRoll, radius: radiusRoll } = TREELINE_TREE;
 
   for (let i = 0; i < 540; i += 1) {
     const angle = rng.range(0, TAU);
@@ -800,8 +803,8 @@ function buildTreeline(): Group {
     // Slightly taller towards the rim so the band reads as depth, but kept low
     // enough that it screens the terrain edge without swallowing the sky.
     const rimness = (outset - bandInner) / (bandOuter - bandInner);
-    const height = rng.range(2.8, 4.0) + rimness * 1.1;
-    const radius = rng.range(1.7, 2.6) + rimness * 0.5;
+    const height = rng.range(heightRoll.min, heightRoll.max) + rimness * heightRoll.rim;
+    const radius = rng.range(radiusRoll.min, radiusRoll.max) + rimness * radiusRoll.rim;
 
     // **The band starts 11.5 m outside the park, and the cat bus stops 9 m
     // outside it.** So on the gate's bearing this woodland begins two and a half
@@ -864,7 +867,7 @@ function buildTreeline(): Group {
     // canopy itself six lines below — and two copies of one expression kept in
     // step by hand is this repo's commonest bug by a distance. It was two
     // copies in the very commit that fixed a variant of the same disease.
-    const canopyCentreY = ground + height + radius * 0.35;
+    const canopyCentreY = ground + height + radius * TREELINE_TREE.canopyLift;
 
     // **Tested where the canopy is DRAWN, not where its trunk stands.**
     //
@@ -891,17 +894,17 @@ function buildTreeline(): Group {
 
     const trunk: InstanceItem = {
       position: new Vector3(x, ground + height / 2, z),
-      scale: new Vector3(1.1, height, 1.1),
+      scale: new Vector3(TREELINE_TREE.trunkWidth, height, TREELINE_TREE.trunkWidth),
       rotationY: rng.range(0, TAU),
-      colour: PALETTE.barkDark,
-      shade: rng.range(0.8, 1),
+      colour: TREELINE_TREE.trunkColour,
+      shade: rng.range(TREELINE_TREE.trunkShade.min, TREELINE_TREE.trunkShade.max),
     };
     const canopy: InstanceItem = {
       position: new Vector3(x, canopyCentreY, z),
-      scale: new Vector3(radius, radius * rng.range(0.85, 1.15), radius),
+      scale: new Vector3(radius, radius * rng.range(TREELINE_TREE.canopyStretch.min, TREELINE_TREE.canopyStretch.max), radius),
       rotationY: rng.range(0, TAU),
       colour: rng.pick(colours),
-      shade: rng.range(0.82, 1.02),
+      shade: rng.range(TREELINE_TREE.canopyShade.min, TREELINE_TREE.canopyShade.max),
     };
 
     // **No face of this tree in another tree's plane.** Scattered at random,
@@ -922,6 +925,11 @@ function buildTreeline(): Group {
     // from its drawn vertices — its middle and its reach round that — and so
     // does this, after the draws, so a refusal moves no other tree.
     if (partInTheBusRoad(trunkPart, trunk) || partInTheBusRoad(canopyPart, canopy)) continue;
+    // **Nor on the road where it carries on past the tails** (`farRoadRoute.ts`):
+    // the same move for the same reason — the road round the planet is a pure
+    // plan, made before any tree exists, so the woodland gives way to it. Asked
+    // after every draw this tree takes, so a refusal moves no other tree.
+    if (partOnTheFarRoad(trunkPart, trunk) || partOnTheFarRoad(canopyPart, canopy)) continue;
 
     const faces = treeFaces([
       [trunkPart, trunk],
@@ -969,14 +977,6 @@ function buildTreeline(): Group {
   return group;
 }
 
-/** `geometry` unindexed, with its positions and normals only: one vertex layout for every part merged into one tree. */
-function bareGeometry(geometry: BufferGeometry): BufferGeometry {
-  const flat = geometry.index ? geometry.toNonIndexed() : geometry;
-  const bare = new BufferGeometry();
-  bare.setAttribute('position', flat.getAttribute('position'));
-  bare.setAttribute('normal', flat.getAttribute('normal'));
-  return bare;
-}
 
 const _partMatrix = new Matrix4();
 const _partPosition = new Vector3();
@@ -1087,6 +1087,38 @@ function partInTheBusRoad(part: BufferGeometry, item: InstanceItem): boolean {
   return distanceToEntranceCorridor(x, z) < reach;
 }
 
+/**
+ * Does `part`, drawn as {@link placedPart} draws `item`, reach over the road
+ * where it carries on round the planet: its middle, carried down its radial
+ * to the ground, nearer the road's centre line than half the road's width, a
+ * hand's breadth, and as far as the part spreads across the ground there —
+ * every drawn corner's distance from the middle, square to the planet's up.
+ * A footprint, not a corner at a time, so a wide canopy cannot straddle the
+ * road with its corners either side of it.
+ */
+function partOnTheFarRoad(part: BufferGeometry, item: InstanceItem): boolean {
+  const position = part.getAttribute('position');
+  placementOf(item, _partMatrix);
+  _partBox.makeEmpty();
+  for (let k = 0; k < position.count; k += 1) _partBox.expandByPoint(_drawn.fromBufferAttribute(position, k).applyMatrix4(_partMatrix));
+  const middle = _partBox.getCenter(_partMiddle);
+  const up = _partUp.set(middle.x, middle.y - PLANET_CENTRE_WORLD_Y, middle.z).normalize();
+  let reach = 0;
+  for (let k = 0; k < position.count; k += 1) {
+    const offset = _drawn.fromBufferAttribute(position, k).applyMatrix4(_partMatrix).sub(middle);
+    const along = offset.dot(up);
+    reach = Math.max(reach, Math.sqrt(Math.max(0, offset.lengthSq() - along * along)));
+  }
+  const keep = FAR_ROAD_KEEP_CLEAR + reach;
+  return distanceToFarRoad(middle.x, middle.y, middle.z, keep + 1) < keep;
+}
+
+const _partBox = new Box3();
+const _partMiddle = new Vector3();
+const _partUp = new Vector3();
+
+const FAR_ROAD_KEEP_CLEAR = ROAD_HALF_WIDTH + 0.5;
+
 const _reach = new Box3();
 const COS_SEAM_ANGLE = Math.cos(COPLANAR_SEAM_ANGLE);
 
@@ -1128,18 +1160,6 @@ function treeFacesSharePlane(one: TreeFaces, other: TreeFaces): boolean {
   return false;
 }
 
-/**
- * Recomputes flat, per-face normals so a blob reads as hand-carved.
- *
- * `MeshToonMaterial` has no `flatShading` flag, so the facets have to come from
- * the geometry. These are non-indexed polyhedra, which means
- * `computeVertexNormals()` gives exactly the face normals we want — and it works
- * for every material, not just the ones that happen to expose the flag.
- */
-function facetted<T extends BufferGeometry>(geometry: T): T {
-  geometry.computeVertexNormals();
-  return geometry;
-}
 
 /**
  * The rail corridor, the platforms, and every bridge's deck and ramps. The

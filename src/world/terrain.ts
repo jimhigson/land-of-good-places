@@ -1,5 +1,5 @@
 import { Quaternion, Vector3, type Object3D } from 'three';
-import { GROUND_SPHERE_RADIUS, TERRAIN_HEIGHT_SCALE } from '../core/constants';
+import { GROUND_SPHERE_RADIUS, TERRAIN_HEIGHT_SCALE, TERRAIN_SEGMENTS_AROUND } from '../core/constants';
 import { bendOntoSphere } from './geo/warp';
 
 /**
@@ -155,6 +155,25 @@ export function capMesh(
     }
   }
   return { vertices, indices };
+}
+
+/**
+ * **Where the `segment`th vertex round a ring of the terrain disc stands**, in
+ * plan, on a ring of plan radius `radius`. The one owner of those columns,
+ * shared by the disc (`Garden.buildTerrain`) and the far ground's inner edge
+ * (`farGround.ts`): the far ground's first ring *is* the disc's rim, so the
+ * two meshes meet vertex on vertex, to the last bit, with no crack between
+ * them and no overlap to flicker.
+ */
+export function terrainDiscColumn(
+  segment: number,
+  radius: number,
+  target: { x: number; z: number },
+): { x: number; z: number } {
+  const angle = (segment / TERRAIN_SEGMENTS_AROUND) * Math.PI * 2;
+  target.x = Math.cos(angle) * radius;
+  target.z = Math.sin(angle) * radius;
+  return target;
 }
 
 export function groundWaves(x: number, z: number): number {
