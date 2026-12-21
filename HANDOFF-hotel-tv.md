@@ -193,11 +193,18 @@ Jim's limits 10 / 20. Controls: glass 208259 / 61027 / 64469 px, pet-free 0.
 Remote driven (`live21/interact.mjs`): hover, tap, keys, miss, off, pets
 back — all ok at 1280×720 (3 pets), 844×390 (5), 390×844 (3).
 
-### Next step
-1. Locked checks on the clean tree (`live21/locked-r3.sh`, logs `r4-*`):
-   check:hotel had 16 'hotel wardrobe' pillar failures on 0b4ad9af4 — the
-   wardrobe is not this branch's; `locked-main.sh` runs check:hotel on
-   origin/main (worktree `hotel-tv-main-probe`, remove after) to tell.
-2. CI green on the head; preview `/hotel-tv` portrait + landscape shots,
-   sitting and hopping, to `qa-screenshots` → coordinator.
-3. PR body is updated (round 3 section + table); add the preview shots.
+### Main's check:hotel is red (not this branch)
+origin/main 32066a560 (#992) fails check:hotel with the same 16 'hotel
+wardrobe' pillar problems (4.38 m solids over 3.00 m walls) — run on a clean
+main worktree, log `live21/main-check-hotel.log`. #1004
+(fix/wardrobe-under-walls) is the fix in flight. This branch must not touch
+the wardrobe: CI's check:hotel here goes green only once #1004 is on main and
+merged in.
+
+### Next step (head 12233f01d = main 0d736a3b3 merged in; coverage re-measured, unchanged)
+1. Locked: `live21/locked-r5.sh` (check:hotel, coplanar, solids → `r5-*`).
+   Expect only the 16 wardrobe pillars in check:hotel.
+2. Preview `/hotel-tv` shots: `live21/preview-shots.mjs <url> w h pets prefix bandTop`
+   (0.3 upright, 0.52 sideways) → `qa-screenshots` → coordinator.
+3. Then remove worktree `hotel-tv-main-probe`, kill dev server (pids in
+   `live21/vite.pid`).
