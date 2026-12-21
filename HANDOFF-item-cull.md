@@ -142,3 +142,45 @@ Draw technique:
   for the pass. Three draws run 0; the rest in one `multiDrawElementsWEBGL`
   (WEBGL_multi_draw: iOS Safari 15+, Chrome; not Firefox), else a loop.
 - All of it inside a `renderBufferDirect` wrapper; nothing re-uploaded.
+
+### Built (21 Dec): what is on the branch now
+- `src/world/cullSquares.ts` (boot-safe leaf): 8 m squares over +-2048 m
+  (512x512, interiors included), Hilbert rank. `TiledInstances` sorts by it.
+- `src/world/horizon.ts`: `HorizonCap` (a square's cap: angle + top); the
+  sphere record is now built on the same `writeCap`.
+- `src/world/itemCull.ts` rewritten. Key pieces:
+  - `FiledTriangles` (plain mesh, per triangle; opaque+indexed get a sorted
+    index swapped in only for the draw), `FiledInstances` (per instance).
+  - Wrap round `renderer.renderBufferDirect`, armed between apply/restore.
+    First run drawn by three via drawRange (or `count`), rest by multi-draw /
+    loop; instanced runs by offsetting attribute pointers, then put back.
+  - Views: main (frustum + horizon) and any other camera (shadow: frustum
+    only). Square verdicts and runs cached until the camera's PV or the
+    content changes.
+  - Registry: one walk at adopt, then `childadded`/`childremoved` listeners on
+    every node. Filing is budgeted (8 ms/frame first build, then 1 ms).
+  - **Movement (coordinator condition 1)**: watched at *hinges* = lowest node
+    above a filed mesh that three recomposes each frame; ~300-400 hinges vs
+    ~600 filed meshes in the park, compared 12 floats each, inside
+    `last.watchMs`/`last.ms`. Instanced: `instanceMatrix.version`/count.
+    A moved mesh -> `moving:` (three draws it), refiled instanced > 3 times
+    -> `moving:changes`.
+  - `itemCullRoots(world, game)`: sweeps / roamers / leftToThree, found like
+    `parkStatics.ts` finds things (names can repeat: two `train-smoke`s!).
+  - `census(root)`, `plannedDraw(object)` for the audit.
+- `Game.draw` calls `scene.updateMatrixWorld()` before `apply` when culling.
+- `itemDeclarations.ts` deleted (per-triangle filing needs no declared items).
+
+### Verified so far
+- Pixel identity, ONE page, world held (`?clock=2`), `enabled` toggled in
+  place (`pixels.mjs` in scratch): centre, edge-45, mid-225: on-vs-off 0 px;
+  controls on-vs-on 0, off-vs-off 0; **positive control** (every 7th square
+  forced OUT) 48,539 px / 32,436 px -- the instrument can see a wrong cull.
+- renderer.info at centre: on 450 draws / 666k tris, off 469 / 1.57M
+  (main + shadow passes of one frame).
+- Census at every audit scene: no `undecided` after declarations; movers found
+  moving indoors (hotel/library kids, pets, reptiles) are `moving:`.
+
+### Load
+- A macOS VM (`com.apple.Virtualization.VirtualMachine`, up 2 days 22 h,
+  ~1000% CPU) keeps `uptime` load at ~19-21. Not ours.
