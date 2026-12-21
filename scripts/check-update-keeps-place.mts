@@ -85,8 +85,10 @@ function within<T>(promise: Promise<T>, ms: number, what: string): Promise<T> {
 const B_PATCH: readonly { file: string; from: string; to: string; why: string }[] = [
   {
     file: 'src/world/hotel/layout.ts',
-    // The partition's own line, not `SUITE_MIDDLE_EAST_PARTITION_X` itself: the
-    // wardrobe is laid out from that constant (#1013), and only the wall moves here.
+    // The partition alone, as it always was: since #1013 its place is named
+    // (`SUITE_MIDDLE_EAST_PARTITION_X`, which her wardrobe is also placed by),
+    // so the line is patched, not the constant — moving the constant would
+    // carry her wardrobe east with it and change what B is.
     from: "{ along: 'z', at: SUITE_MIDDLE_EAST_PARTITION_X, from: -11.15, to: -1.7, doors: [] }",
     to: "{ along: 'z', at: 12.0, from: -11.15, to: -1.7, doors: [] }",
     why: 'the moved interior: bedroom 2/3 partition 1.2 m east, onto the hotel case\'s saved spot',
