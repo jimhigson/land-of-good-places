@@ -80,13 +80,13 @@ def main() -> None:
 
     child = standin("child", (0.42, 0.42, KID_HEIGHT), g(0.0, BALLOON_FLOOR_TOP + KID_HEIGHT / 2, 0.0), values["PALETTE.markerSky"])
     # From the game's side, at its own elevation: the front (+Z) and the right (+X).
-    frame(basket + [child], -35.0, GAME_ELEVATION, cam, 1.2)
+    frame(basket + [child], -35.0, GAME_ELEVATION, cam, 1.75)
     shoot(scene, "iso")
     bpy.data.objects.remove(child, do_unlink=True)
 
-    frame(basket, -35.0, GAME_ELEVATION, cam, 1.15)
+    frame(basket, -35.0, GAME_ELEVATION, cam, 1.6)
     shoot(scene, "iso-empty")
-    frame(basket, 0.0, 4.0, cam, 1.15)
+    frame(basket, 0.0, 4.0, cam, 1.3)
     shoot(scene, "front")
 
     # Close: one corner, its post, its rope tie and the rail's pillows.
