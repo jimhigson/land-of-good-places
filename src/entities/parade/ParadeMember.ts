@@ -174,6 +174,15 @@ const POTTER_SNIFF_MORE = 2.6;
 const POTTER_EASE = 3.5;
 /** How far its nose goes down to sniff, radians (see `TABLE_HEAD_DIP`). */
 const SNIFF_DIP = 0.32;
+/**
+ * **Back in behind her**: for this long after it last stood aside for her or
+ * pottered off her line, seconds, it may walk straight back to its place in
+ * the line ({@link ParadeMember.stepsBackTo}) rather than wait for a planned
+ * route — the mirror of the step it took off her line, proven the same way.
+ */
+const BACK_IN_SECONDS = 2;
+/** …when its place is no further than this, metres: a step or two, never across the park. */
+const BACK_IN_MOST = 5;
 
 /** Seconds a joyful face is held before going back to neutral. */
 const JOY_SECONDS = 1.1;
@@ -459,6 +468,8 @@ export class ParadeMember {
    * tallies it whenever a pet has nowhere and hops into her backpack.
    */
   refused = '';
+  /** Seconds left in which it may step straight back in behind her ({@link BACK_IN_SECONDS}). */
+  private backIn = 0;
   /** Where it is keeping out of her way. */
   private readonly yieldSpot = new Vector3();
   /** Seconds left of this meeting at most ({@link YIELD_LONGEST}), and of lingering once she stops ({@link YIELD_LINGER}). */
@@ -1170,10 +1181,12 @@ export class ParadeMember {
     this.body?.setEnabled(false);
     this.stopYielding();
     this.stopPottering();
+    this.backIn = 0;
   }
 
   /** Following again: not keeping out of her way. */
   private stopYielding(): void {
+    if (this.yielding) this.backIn = BACK_IN_SECONDS;
     this.yielding = null;
     this.yieldFor = 0;
     this.yieldLinger = 0;
@@ -1181,6 +1194,7 @@ export class ParadeMember {
 
   /** Following again: not pottering about. */
   private stopPottering(): void {
+    if (this.pottering !== 'off') this.backIn = BACK_IN_SECONDS;
     this.pottering = 'off';
     this.sniffing = false;
     this.ease = 1;
@@ -1318,7 +1332,6 @@ export class ParadeMember {
    * from where it is, over nothing taller than a step? The spot, into `_fitAt`.
    */
   private fitsAt(body: CrowdBody, x: number, z: number, keepOff: KeepOff, keepClear: KeepClear, taken: Taken): boolean {
-    const me = body.feet;
     const feet = floorBeside(body, x, z);
     this.refused = 'no floor of its own';
     if (!feet) return false;
@@ -1332,21 +1345,38 @@ export class ParadeMember {
     this.refused = 'not clear';
     if (!body.physics.standsClear(body.shape, feet.x, feet.y, feet.z, { exclude: body.body.collider })) return false;
     this.refused = 'no straight walk';
-    const lift = radius + ASIDE_STEP;
-    const clear = body.physics.sweepClear(
-      radius,
-      me.x + _asideUp.x * lift,
-      me.y + _asideUp.y * lift,
-      me.z + _asideUp.z * lift,
-      feet.x + _asideUp.x * lift,
-      feet.y + _asideUp.y * lift,
-      feet.z + _asideUp.z * lift,
-      { exclude: body.body.collider, people: false },
-    );
-    if (!clear) return false;
+    if (!walksStraight(body, feet)) return false;
     this.refused = '';
     _fitAt.set(feet.x, feet.y, feet.z);
     return true;
+  }
+
+  /**
+   * **Walks straight back in behind her**, rather than waiting on a planned
+   * route — true when it may, and then `Parade` points it at `goal`, its place
+   * in her line, as it does a companion already on the line.
+   *
+   * Only for a short while after it stepped off her line itself, to get out of
+   * her way or to potter ({@link BACK_IN_SECONDS}), and only for a short walk
+   * ({@link BACK_IN_MOST}) to a spot on its own floor that its body sweeps to
+   * clear of every solid: the step aside, in reverse, proven the way the step
+   * aside was ({@link fitsAt}). Everywhere else it routes, as ever (#602/#605:
+   * no companion walks a straight line nobody has proven).
+   *
+   * Why it is needed: off her line by more than `ON_LINE_RADIUS`, a companion
+   * plans a route back, and while a plan is being answered it holds still. Her
+   * place in the line slides away as she walks, so the plan is asked again and
+   * again — measured 21 Dec 2026 on seed 9, a 172 m tap-walk: a pet that stood
+   * aside at the start held still for 1.25 s on end, fell 14 m behind and was
+   * popped into her backpack as lost, where on main it kept 4 m behind her.
+   */
+  stepsBackTo(goal: Readonly<Vector3>): boolean {
+    const body = this.body;
+    if (this.backIn <= 0 || !body || !this.followingFree) return false;
+    const me = body.feet;
+    if (Math.hypot(goal.x - me.x, goal.z - me.z) > BACK_IN_MOST) return false;
+    const feet = floorBeside(body, goal.x, goal.z);
+    return feet !== null && walksStraight(body, feet);
   }
 
   /**
@@ -1538,6 +1568,7 @@ export class ParadeMember {
     // Put somewhere new: whatever it was keeping out of, or pottering to, was somewhere else.
     this.stopYielding();
     this.stopPottering();
+    this.backIn = 0;
     this.position.set(x, y, z);
     if (this.body && !this.flying && !this.leaving) {
       this.body.setEnabled(true);
@@ -1620,6 +1651,7 @@ export class ParadeMember {
 
   /** Follows {@link target}, animates, and writes the result onto `root`. */
   update(dt: number, elapsed: number): void {
+    if (this.backIn > 0) this.backIn = Math.max(0, this.backIn - dt);
     // On the chute the ride owns this body outright, the same way the bedtime
     // climb below does: the seat is written straight on, and letting the spring
     // write `root` in the same frame is the two-owners bug this class is the
@@ -2165,9 +2197,37 @@ function floorBeside(body: CrowdBody, x: number, z: number): { x: number; y: num
   const up = upFor(me.x, me.y, me.z, _asideUp);
   // On the plane through its feet: (spot − feet) · up = 0.
   const y = me.y - (up.x * (x - me.x) + up.z * (z - me.z)) / up.y;
-  const feet = body.body.floorBelow(x + up.x * ASIDE_STEP, y + up.y * ASIDE_STEP, z + up.z * ASIDE_STEP, 2 * ASIDE_STEP);
+  // The floor is the world's, not whoever stands there: a spot in her line is
+  // spaced so its neighbours' bodies touch it, and a cast started inside one
+  // finds "nothing" (whether anybody is in the way is asked separately).
+  const feet = body.physics.floorBelow(body.shape, x + up.x * ASIDE_STEP, y + up.y * ASIDE_STEP, z + up.z * ASIDE_STEP, 2 * ASIDE_STEP, {
+    exclude: body.body.collider,
+    people: false,
+  });
   if (!feet || Math.abs(_asideRise.set(feet.x, feet.y, feet.z).sub(me).dot(up)) > ASIDE_STEP) return null;
   return feet;
+}
+
+/**
+ * **Can its body walk straight from its feet to `feet`**, over nothing taller
+ * than a step: its own width swept a step up, clear of every solid. People do
+ * not count (they move; the follow spring and the solid bodies settle that).
+ */
+function walksStraight(body: CrowdBody, feet: { x: number; y: number; z: number }): boolean {
+  const me = body.feet;
+  const up = upFor(me.x, me.y, me.z, _asideUp);
+  const radius = body.body.shape.radius;
+  const lift = radius + ASIDE_STEP;
+  return body.physics.sweepClear(
+    radius,
+    me.x + up.x * lift,
+    me.y + up.y * lift,
+    me.z + up.z * lift,
+    feet.x + up.x * lift,
+    feet.y + up.y * lift,
+    feet.z + up.z * lift,
+    { exclude: body.body.collider, people: false },
+  );
 }
 
 function segmentDistance(px: number, pz: number, ax: number, az: number, bx: number, bz: number): number {

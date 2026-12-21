@@ -443,11 +443,21 @@ function runScenario(scenario: Scenario, bearing: number, count: number, tally: 
   const fz = Math.cos(bearing);
   if (scenario.ahead) {
     const line = members();
+    // Each put down clear of those already down: two bodies set overlapping
+    // pop up onto each other and stand in the air, with no floor under them
+    // to step aside onto — a layout no line ever walks into (measured 21 Dec:
+    // a row 0.9 m apart of pets up to 0.6 m round, 56 hops "no floor").
+    // So a spot moves on along her heading until its body clears theirs.
+    const down: { x: number; z: number; r: number }[] = [];
     scenario.ahead.forEach((spot, i) => {
       const member = line[i];
       if (!member) return;
-      const x = player.position.x + fx * spot.along + fz * spot.across;
-      const z = player.position.z + fz * spot.along - fx * spot.across;
+      const r = Math.max(member.bodyRadius, PARADE_MEMBER_RADIUS);
+      let along = spot.along;
+      const at = (): { x: number; z: number } => ({ x: player.position.x + fx * along + fz * spot.across, z: player.position.z + fz * along - fx * spot.across });
+      while (down.some((d) => Math.hypot(at().x - d.x, at().z - d.z) < r + d.r + 0.15)) along += 0.05;
+      const { x, z } = at();
+      down.push({ x, z, r });
       member.placeAt(x, terrainHeight(x, z), z, bearing + Math.PI);
     });
     physics.step(0);

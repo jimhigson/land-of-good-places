@@ -305,7 +305,7 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
    *   is standing. **This is the one that hides the bug**, and it should be
    *   zero.
    */
-  private readonly routing = { onLine: 0, routed: 0, lastLeg: 0, noRoute: 0, worstLastLeg: 0 };
+  private readonly routing = { onLine: 0, routed: 0, lastLeg: 0, noRoute: 0, worstLastLeg: 0, steppedBack: 0 };
 
   private wasAirborne = false;
   private rotateTimer = 0;
@@ -603,7 +603,9 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
    * a straight line that fires routinely is how this bug hides. `noRoute`
    * being anything but zero means companions are moving with no router behind
    * them somewhere, which is the defect itself; the other three are all
-   * routed walks of one kind or another.
+   * routed walks of one kind or another. `steppedBack` is neither: a short
+   * walk straight back to her line, proven clear by a sweep of its own body
+   * before each frame of it (`ParadeMember.stepsBackTo`).
    */
   get routingStats(): {
     readonly onLine: number;
@@ -611,6 +613,7 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
     readonly lastLeg: number;
     readonly noRoute: number;
     readonly worstLastLeg: number;
+    readonly steppedBack: number;
     readonly plans: number;
   } {
     let plans = 0;
@@ -1189,6 +1192,14 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
     if (this.trail.distanceTo(member.root.position.x, member.root.position.z) <= ON_LINE_RADIUS) {
       this.routes.get(member.uid)?.clear();
       this.routing.onLine += 1;
+      return true;
+    }
+    // Off it, having just stepped off it itself (out of her way, or to potter),
+    // and its place a short, clear walk away: straight back in behind her, the
+    // step off in reverse (`ParadeMember.stepsBackTo`, which proves it).
+    if (member.stepsBackTo(member.target)) {
+      this.routes.get(member.uid)?.clear();
+      this.routing.steppedBack += 1;
       return true;
     }
     // Off it: walk back on, round whatever is in the way.
