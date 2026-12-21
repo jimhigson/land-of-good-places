@@ -15,6 +15,20 @@ agent's (DressUpScene.ts, CharacterCreation.ts) — only state fields here.
 5. Checks: `check:glasses-fit` grows hair/hat poke-through + eye cover; vitest for save migration.
 6. Renders under `art/renders/glasses/`; in-game shots in scratchpad `glasses/`.
 
+## Resume here (paused by Jim, 21 Dec ~15:00)
+- Draft PR #1027 is open. The models, the state fields, the save migration, the lazy chunk, check:glasses-fit and the vitest are all done and pushed.
+- **Not yet run on the final head, under the lock:** `pnpm run build`, `check:boot-chunk`,
+  `check:flat-primitives`, `check:assets`, and `pnpm exec vitest run test/store`.
+  `tsc` and `typecheck:test` passed after the last code change.
+  The batch I started never ran: `lockf` was handed the command as one quoted string.
+- **Next command**, from this worktree:
+  `L=/private/tmp/claude-501/s/721454580087/scratchpad/check.lock; for c in build check:boot-chunk check:flat-primitives check:assets check:glasses-fit; do lockf $L pnpm run $c || echo "FAIL $c"; done`
+- **Then:**
+  1. Take the preview URL from #1027's newest workers.dev comment and append `/wardrobe`.
+  2. Load it with `scratchpad/glasses/preview.mjs <url>`.
+  3. Send the Overseer the link plus these shots: `scratchpad/glasses/{sunglasses,star,heart}-{front,three-quarter}-{landscape,portrait}.png`.
+- **The open visual issue** (below) is the one thing left on the art itself.
+
 ## State (21 Dec, wound down on the Overseer's call — no new scope)
 - Steps 1–6 done and pushed. `pnpm run blend:glasses` rebuilds everything; `pnpm run render:glasses` the renders.
 - State fields: `PlayerState.glassesFrameColour` / `glassesLensColour` (names from
