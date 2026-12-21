@@ -907,7 +907,9 @@ export class Player implements GameSystem {
       },
     );
     if (playerState.glassesKind) {
-      model.glassesAnchor.add(createGlasses(playerState.glassesKind).root);
+      model.glassesAnchor.add(
+        createGlasses(playerState.glassesKind, playerState.glassesFrameColour, playerState.glassesLensColour).root,
+      );
     }
     return model;
   }

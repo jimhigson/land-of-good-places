@@ -3,7 +3,7 @@ import { attachFacePaint, type KidHandle } from '../art/models/kid';
 import { createGlasses } from '../art/models/glasses';
 import { KEYCHAIN_WORN_SCALE, keychainWornLift } from '../art/models/keychains';
 import { FACE_PAINT_DESIGNS, type FacePaintDesign } from '../art/style/faces';
-import type { FacePaintId, GlassesKind } from '../state';
+import type { FacePaintId, GlassesFrameColour, GlassesKind, GlassesLensColour } from '../state';
 import { shopItem } from '../world/building/shops/catalogue';
 
 /**
@@ -26,6 +26,9 @@ export interface KidDressing {
   /** A hat's catalogue id, or `''` for none — the creator's "nothing chosen" sentinel. */
   readonly hatId: string;
   readonly glasses: GlassesKind | null;
+  /** The glasses' frame and lens colours; left out, the kind's own (`createGlasses`). */
+  readonly glassesFrame?: GlassesFrameColour;
+  readonly glassesLens?: GlassesLensColour;
   /** A keyring's catalogue id, or `''` for none. */
   readonly keychainId: string;
 }
@@ -65,7 +68,9 @@ export function dressKid(kid: KidHandle, dressing: KidDressing, keychainPivot: G
   // kid.ts`'s `glassesAnchor` doc comment), so unlike the hat there is no
   // hiding check here, and no `setXWorn` remeasure call: glasses do not
   // change `height`. `null` ("None" in the creator) attaches nothing.
-  if (dressing.glasses) kid.glassesAnchor.add(createGlasses(dressing.glasses).root);
+  if (dressing.glasses) {
+    kid.glassesAnchor.add(createGlasses(dressing.glasses, dressing.glassesFrame, dressing.glassesLens).root);
+  }
 
   // The worn keychain, hung exactly the way `entities/WornKeychain.ts` hangs
   // the real one: the keyring models stand up from their own base (the asset

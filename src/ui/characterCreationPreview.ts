@@ -22,7 +22,7 @@ import { WHEELCHAIR_GLB } from '../art/models/wheelchair';
 import { TRAILING_HAIR_STYLES } from '../art/models/hair';
 import { FACE_FILL_INSET, isBakedFaceMesh, type Expression, type FacePaintDesign } from '../art/style/faces';
 import { createFaceLife } from '../art/style/faceLife';
-import type { BackpackKind, GlassesKind, HairStyle, ShoeKind } from '../state';
+import type { BackpackKind, GlassesFrameColour, GlassesKind, GlassesLensColour, HairStyle, ShoeKind } from '../state';
 import { pixelRatioCap } from '../core/device';
 import { shopItem } from '../world/building/shops/catalogue';
 import { dressKid } from '../entities/kidDressing';
@@ -89,6 +89,13 @@ export interface PreviewChoice {
   readonly keychainId: string;
   /** Which glasses she wears, or `null` for none. See `PlayerState.glassesKind`. */
   readonly glasses: GlassesKind | null;
+  /**
+   * Their frame and lens colours — see `PlayerState.glassesFrameColour`.
+   * Optional: a screen with no colour pickers leaves them out, and the pair
+   * wears its own kind's colours.
+   */
+  readonly glassesFrame?: GlassesFrameColour;
+  readonly glassesLens?: GlassesLensColour;
   /**
    * The face-paint design worn, `null` for a clean face — or **omitted** by a
    * screen that does not paint faces (the character creator), which is why it
@@ -583,6 +590,8 @@ export class PreviewStage {
         facePaint: choice.facePaint ?? null,
         hatId: choice.hatId,
         glasses: choice.glasses,
+        ...(choice.glassesFrame ? { glassesFrame: choice.glassesFrame } : {}),
+        ...(choice.glassesLens ? { glassesLens: choice.glassesLens } : {}),
         keychainId: choice.keychainId,
       },
       this.keychainPivot,
