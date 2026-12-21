@@ -130,6 +130,8 @@ export type CullClass =
   | `sweep:${string}`
   | `roamer:${string}`
   | `three:${string}`
+  /** Filed as static, then found moving (or its instances changing): handed back to three for good. */
+  | `moving:${string}`
   /** Not decided by anyone: a check failure. */
   | `undecided:${string}`;
 
@@ -857,10 +859,11 @@ function leftByRule(object: Object3D): string | null {
   if (mesh.isBatchedMesh) return 'batched mesh';
   if (mesh.isSkinnedMesh) return 'rigged';
   if (mesh.onBeforeShadow !== protoBeforeShadow || mesh.onAfterShadow !== protoAfterShadow) return 'draws itself';
+  // Groups matter only to an array of materials: with one, three draws the
+  // whole geometry in one go whatever groups it carries.
   if (Array.isArray(mesh.material)) return 'several materials';
   const geometry = mesh.geometry;
   if (!geometry || !geometry.attributes['position']) return 'no positions';
-  if (geometry.groups.length > 0) return 'several materials';
   if ((mesh.material as Material & { wireframe?: boolean }).wireframe) return 'wireframe';
   if (Object.keys(geometry.morphAttributes).length > 0 || mesh.morphTexture) return 'morphs';
   if (geometry.drawRange.start !== 0 || geometry.drawRange.count !== Infinity) return 'draw range in use';
@@ -1255,7 +1258,7 @@ export class ItemCull {
 
   private demote(record: Filed, why: string): void {
     record.dead = true;
-    (record.mesh as Recorded)[RECORD] = new Left(`undecided:${why}`);
+    (record.mesh as Recorded)[RECORD] = new Left(`moving:${why}`);
     this.forget(record);
     this.content += 1;
   }
@@ -1347,13 +1350,64 @@ export class ItemCull {
   }
 }
 
+/** Her, her parade and the rainbow outlines: Game's, not the world's. */
+export interface CullRootsOfGame {
+  readonly player: Object3D;
+  readonly parade: Object3D;
+  readonly highlights: Object3D;
+}
+
 /**
  * **What moves, and how** — the one list of the park's movers the culler is
- * told about. Everything else static is filed into squares; a filed mesh
+ * told about. Everything else static is filed into squares. A filed mesh
  * found moving is handed back to three and named by `check:cull-audit`,
- * which is how this list learns of a new one.
+ * which is how this list learns of a new one. Found the way
+ * `parkStatics.ts` finds them: through the world's own objects, and the names
+ * their builders give them.
  */
-export function itemCullRoots(world: World): CullRoots {
-  void world;
-  return { sweeps: [], roamers: [], leftToThree: [] };
+export function itemCullRoots(world: World, game: CullRootsOfGame): CullRoots {
+  const sweeps: { name: string; root: Object3D; within?: Object3D; reach?: number }[] = [];
+  const roamers: { name: string; root: Object3D; radius: number }[] = [];
+  const leftToThree: { name: string; root: Object3D }[] = [];
+  /** Every node under `root` with this name (a builder's name is not always unique: two trains, two smokes). */
+  const named = (root: Object3D, name: string | RegExp): Object3D[] => {
+    const found: Object3D[] = [];
+    root.traverse((node) => {
+      if (typeof name === 'string' ? node.name === name : name.test(node.name)) found.push(node);
+    });
+    return found;
+  };
+
+  // Fixed areas: everything that moves inside them stays inside them.
+  for (const ferris of named(world.anchorPlots.getGroup('ferrisWheel'), 'prop.ferrisWheel')) sweeps.push({ name: 'ferris wheel', root: ferris, reach: 2 });
+  const dodgemsPlot = world.anchorPlots.getGroup('dodgems');
+  for (const dodgems of named(dodgemsPlot, 'dodgems:ride')) sweeps.push({ name: 'dodgems', root: dodgems, within: dodgemsPlot, reach: 1 });
+  for (const ballPit of named(world.anchorPlots.getGroup('ballPit'), 'ball-pit')) sweeps.push({ name: 'ball pit', root: ballPit, reach: 1 });
+  for (const head of named(world.anchorPlots.getGroup('reptileHouse'), 'the-reptile-house-outside')) sweeps.push({ name: 'reptile house', root: head, reach: 2 });
+  sweeps.push({ name: 'fountain', root: world.fountain.group, reach: 1 });
+  sweeps.push({ name: 'face paint', root: world.facePaintStall.group, reach: 1 });
+  for (const sign of named(world.entrance.group, 'welcome-sign')) sweeps.push({ name: 'welcome sign', root: sign, reach: 1 });
+  // Each booth's flags flutter, and the spooky house's ghosts float, inside the booth.
+  for (const booth of world.stalls.group.children) if (booth.name.startsWith('stall:')) sweeps.push({ name: 'booth', root: booth, reach: 2 });
+
+  // Roamers: each car on its loop, the balloon, her, each animal of her parade.
+  for (const car of named(world.train.group, /^train-(locomotive|carriage-\d+)$/)) roamers.push({ name: 'train', root: car, radius: 8 });
+  for (const cart of named(world.railRace.group, 'railRace:cart')) roamers.push({ name: 'rail race cart', root: cart, radius: 4 });
+  for (const car of named(world.coaster.group, /^skyCruiser-cart/)) roamers.push({ name: 'sky cruiser car', root: car, radius: 4 });
+  if (world.balloon) roamers.push({ name: 'balloon', root: world.balloon.group, radius: 12 });
+  roamers.push({ name: 'her', root: game.player, radius: 3 });
+  for (const animal of game.parade.children) roamers.push({ name: 'parade', root: animal, radius: 2 });
+
+  // The crowd culls and packs its own children; the living flowers grow,
+  // and come back somewhere else when picked, keeping their own live bound;
+  // puffs and confetti are spawned, flown and dropped every frame, and so are
+  // the rainbow outlines round whatever she is near. The ferris ride flies a
+  // whole sky show of its own round her, built when she boards.
+  leftToThree.push({ name: 'crowd', root: world.npcs.group });
+  leftToThree.push({ name: 'flowers grow and move', root: world.flowers.group });
+  for (const smoke of named(world.train.group, 'train-smoke')) leftToThree.push({ name: 'particles', root: smoke });
+  for (const confetti of named(world.railRace.group, 'railracer:confetti')) leftToThree.push({ name: 'particles', root: confetti });
+  leftToThree.push({ name: 'highlights', root: game.highlights });
+  leftToThree.push({ name: 'ferris ride', root: world.ferrisWheel.group });
+  return { sweeps, roamers, leftToThree };
 }

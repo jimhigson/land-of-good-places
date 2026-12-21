@@ -3252,7 +3252,7 @@ export class Game {
   private loadItemCull(): void {
     ITEM_CULL.load().then(
       ({ ItemCull, itemCullRoots }) => {
-        this.itemCull = new ItemCull(undefined, () => itemCullRoots(this.world));
+        this.itemCull = new ItemCull(undefined, () => itemCullRoots(this.world, { player: this.player.group, parade: this.parade.group, highlights: this.highlights.group }));
         // The culler itself, for a harness to time in a loop on a held frame.
         if (perfRequested()) (window as unknown as { __itemCull?: ItemCull }).__itemCull = this.itemCull;
       },
