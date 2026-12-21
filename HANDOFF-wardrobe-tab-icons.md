@@ -1,0 +1,30 @@
+# Handoff — wardrobe tray: real pictures on tabs, looping carousels, no "Suggested"
+
+Branch `feat/wardrobe-tab-icons` (from main 51c44ef9f, after #1013 merged).
+Worktree `.claude/worktrees/tab-icons`.
+
+Jim on live /wardrobe, 21 Dec 2026:
+- *"'Hat' should be a rendering of your current hat, not a top hat that is
+  never in the game."* (rule: header of `src/ui/thingIcon.ts`)
+- *"it also can't scroll sideways when there are too many options - should be
+  an infinite carousel with currently chosen in the middle. We don't need
+  "Suggested" labels either, remove that label"*
+
+## Plan
+1. thingIcon: new kinds `kidHead` (her head as she looks: Me, bare head for no
+   hat, face for no glasses) and `outfit` (her body below the head); optional
+   `colour` on `shoe` and `backpack`. Hat tab = the worn hat's `item` picture.
+   Keys hold only the fields each picture shows.
+2. Tabs: picture of what she wears now, refreshed on every pick
+   (`refreshTabPictures`, from `refreshPreview`).
+3. `ui/OptionCarousel.ts`: every option row in the scene's tray loops
+   endlessly (clones either side), centred on the current choice. Drag or swipe
+   settles on an item and picks it; a tap picks and re-centres; arrows and the
+   pad step it. Model: the centred item *is* the choice.
+4. Remove "Suggested!" (span, param, CSS).
+5. Keys: arrows in the creator (window listener while open). Pad: Game reads
+   `input.gamepadFrame` edges while dressing → `DressUpScene.nav`.
+
+## Then
+Shots at /wardrobe, 390x844 and 844x390, outfit (longest list). Draft PR, then
+the preview link + shots to the coordinator.
