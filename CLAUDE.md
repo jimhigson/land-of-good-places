@@ -202,35 +202,50 @@ the earlier "default to Opus" standing rule the same day.
 - Need a 3D asset you cannot make from primitives? **Request it from the 3D
   Artist** rather than modelling it inline — see ART_DIRECTION.md for when
   something has to be authored geometry rather than procedural. **A character
-  or creature always is** — see "Characters are modelled in Blender".
+  or creature always is** — see "Characters are modelled in Sculta". The
+  Artist works in Sculta, never Blender.
 
 ### 3D Artist
 
-Produces assets for Engineers, in Blender. **Runs on Jim's Mac only** — both
-routes below need the Blender on that machine, so this role cannot run in a
-sandbox or a cloud session.
+Produces assets for Engineers, **in Sculta. Never in Blender:** not as a
+fallback, not for one small piece, and not because an older script, handoff,
+doc or section of this file says Blender.
 
-There are **two ways to drive Blender, and the difference decides how many
-Artists can run at once.**
+Jim, 17 December 2026: *"use sculta, not blender"*. Jim, 21 December, after
+finding four more assets made in Blender: *"write to use sculpta in
+claude.md, not blender, and don't fallback to blender"*. The first ruling
+lived only in a conversation. When that conversation was summarised, the rule
+was lost, and the next Artists were briefed from this file, which still said
+Blender. That is how the pets, their clothes, the glasses and the balloon
+basket were all built in Blender in the four days after he had asked for
+Sculta.
 
-- **Headless CLI — the default, and unlimited.**
-  `/Applications/Blender.app/Contents/MacOS/Blender --background --python <script>`
-  Each run is its own process, so **any number of Artists can work in
-  parallel**. This is how the bridge stone kit was actually built
-  (then `art/blend/bridge_stones_*.py`; today the railway bridge is
-  `art/blend/bridge_shell_*.py`, `pnpm run blend:bridge-shell`). Build,
-  export and render as committed scripts: reproducible, diffable, and
-  re-runnable by whoever comes next.
-- **The live MCP session — one at a time.** The `mcp__blender__*` tools drive
-  the single Blender window open on Jim's machine, so **only one Artist may
-  own it**, same rule as the browser, and the Overseer says who. Use it for
-  interactive inspection, not as the default way to build.
+- **The tool:** Sculta, the free and open-source modeller from
+  `wrong-nebula/sculta` (it was called Forma until it was renamed). Run it as
+  `pnpm dlx sculta-3d@0.4.7`. It is not in `package.json` and has no MCP.
+  **Never use sculta.org**, a paid site that the authors do not run.
+- **The pattern:**
+  - The source is `art/sculta/<asset>.sculta`.
+  - Its numbers are written from the game's own owners into
+    `art/sculta/<asset>_constants.sculta` by `scripts/build-<asset>.mts`.
+  - That same script runs Sculta, measures the GLB and packs it.
 
-We got this wrong on 29 August: this file said one Artist at a time because
-there is one Blender, which queued work for no reason. The live *session* is
-the scarce resource; Blender itself is not.
+  `scripts/build-cruiser-car.mts` is the worked example. The face paints, the
+  railway track, the welcome sign and the Ferris kiosk all follow it.
+- **Any number of Artists can work at once.** Each run is its own process.
+- **If Sculta cannot do something, stop and say so.** Report exactly what it
+  could not do, and let Jim decide. Do not reach for Blender, and do not fall
+  back to primitives in code for a character.
+- **The Blender assets that already exist stay exactly as they are.** Jim,
+  21 December: *"don't remake, keep the files as they are"*. This covers
+  `art/blend/*.py`, the `blend:*` and `render:*` scripts, and the GLBs they
+  built. Leave them alone, and never take them as the precedent for
+  something new. If an asset made in Blender needs to change, ask Jim; do
+  not open Blender.
+- **Do not use the `mcp__blender__*` tools or the Blender CLI** for anything
+  in this project.
 
-Two rules whichever route you use:
+Two more rules for every asset:
 
 - **Every script reads shared constants from one owner; never copy a number
   between scripts.** The bridge's build script read them properly while its
@@ -1095,15 +1110,16 @@ one's surface. Full account of the bug this came from, and why the obvious fix
 could not have worked, is in `src/art/models/CLAUDE.md`, which loads whenever
 you work in that directory.
 
-## Characters are modelled in Blender, never assembled from primitives
+## Characters are modelled in Sculta, never assembled from primitives
 
 Jim, 2 December 2026, looking at Keeb-Kerb: *"keeb-kirb's arms look like just
 rounded cylinders - are you modelling from primatives again instead of using
 blender?"* We were. The hero, the pet and the keychain charm had all been
 assembled in code from a checker sphere, capsules and discs, and on screen they
-looked like exactly that: geometric shapes.
+looked like exactly that: geometric shapes. (Blender was the modeller then.
+Since 17 December it is Sculta; see "3D Artist".)
 
-**Any character or creature is modelled in Blender by the 3D Artist and is
+**Any character or creature is modelled in Sculta by the 3D Artist and is
 never composed from primitives in code.** That means anything with a face, or
 anything a child is meant to love or read a feeling from. It covers **every
 variant** of that character too: a copy-ability form, a costume or a mood is the
@@ -1115,7 +1131,7 @@ never fine for a character, however clever the code.
   day one and build against a blockout `.glb`. Don't fill the gap with
   primitives "for now", because the for-now version is the one that ships.
 - **The Artist** exports named parts, pivots and morph targets to a contract
-  in `art/blend/<ASSET>_CONTRACT.md`, so code can still bring the character to
+  in `art/sculta/<ASSET>_CONTRACT.md`, so code can still bring the character to
   life: squash and stretch, ears, blinks, mouth shapes. One `.glb` is the one
   owner of what the character looks like, wherever the character itself
   appears (game, pet). A keychain charm is a toy *of* the character and may
