@@ -19,23 +19,27 @@ Jim, 21 Dec 2026: *"actually, being able to jump out with a parachute sounds fun
   - headless screenshots in portrait and landscape: the leap, the chutes open, mid-descent, the landing.
 - **Art:** follow ART_DIRECTION.md on primitives versus authored geometry. If it needs Blender, tell the coordinator, who will ask the Artist.
 
-## State (21 Dec, afternoon)
+## State (21 Dec ~15:00, paused by Jim)
 
-Built and committed (tsc clean):
-- `src/art/models/parachute.ts` — primitives (lathed gores like the balloon's envelope), `setOpen`, `KID_CHUTE`, `coloursOf(model)`.
-- `src/entities/ridePose.ts` — `'hanging'` posture.
-- `src/world/balloon/landing.ts` — **the one owner** of where a chute may land (`landingRefusal`, `nearestLanding`). `ObstacleTops.topUnder` added (ignores the park-edge leash).
-- `src/world/balloon/ParachuteJump.ts` — the descent (leap, chute, float, steer, guide to the nearest good spot, commit at 3.2 m, pets' slots and spots, fold, `endRide`).
-- `Player.ts` — `CompanionRide` `'every one carried by the ride'`.
-- `Parade.ts` — hand-off without disembark, `carryUnderChutes`, `landEveryone`. `ParadeMember.setParachute` (jet pack's sizing rule).
-- `BalloonRide.ts` — `canJumpOut` (≥ 5 m), jump input while flying, `jumpOut()`, flies on empty and parks, `attachParade`, `parachuting`, `steerParachuteTo`, `requestBoard({jumpWhenHigh})`.
-- `World.ts` — `attachParade` → balloon; stall ride `hotAirBalloonJump`. `main.ts` — `/parachute`.
-- `Game.ts` — `balloonJumped()` glides out of her eyes; hop button stays visible as a parachute (`ScreenControls.setParachuteAvailable`, `.screen-btn--parachute`); a tap steers the chute.
-- `scripts/check-parachute.mts` — the instrument (own measures: scene ray, physics ground, `train.onTheLine`; controls; a rule-off jump over a roof; 9 jumps × pets 0/1/3 + `/parachute`).
+Head: see `git log -1` on `feat/balloon-parachute` (draft PR #1018, base `fix/balloon-eye-above-rim` = #1017, which is being merged to main — retarget #1018 to `main` once it is).
 
-To do:
-- Run check-parachute on seeds 0, 3, 7; fix what it finds; add `check:parachute` to package.json (and a shard).
-- check-exits: new placement sites `BalloonRide.ts: player.beginRide(jump.holder);` and `ParachuteJump.ts: player.endRide(...)` must be driven or named in `NOT_DRIVEN` (reason: driven by check:parachute).
-- check-deep-links: add `/parachute`.
-- Screenshots (portrait + landscape): leap, chutes open, mid-descent, landing.
-- Merge #1017 (now carrying main) into this branch; PR body; report to the coordinator with the preview.
+**Done, committed, tsc clean, never yet run end to end:**
+- `src/art/models/parachute.ts` (primitives), `ridePose.ts` `'hanging'`.
+- `src/world/balloon/landing.ts` — the one owner of where a chute may land.
+- `src/world/balloon/ParachuteJump.ts` — leap, chute, float, steer (stick or tap), guide to the nearest good spot, pets' spots, fold, `endRide`.
+- `Player.ts` `CompanionRide` `'every one carried by the ride'`; `Parade.carryUnderChutes`/`landEveryone`; `ParadeMember.setParachute`.
+- `BalloonRide.ts` — `canJumpOut` (≥ 5 m), jump input while flying, `jumpOut()`, flies on empty and parks, `requestBoard({jumpWhenHigh})`.
+- `World.ts` stall ride `hotAirBalloonJump`; `/parachute` in `src/deepLinkPaths.ts` (moved there by #1014).
+- `Game.ts` — view glides out of her eyes on the jump; hop button is a parachute (`.screen-btn--parachute`) while she can jump; a tap steers the chute.
+- `scripts/check-parachute.mts` — the instrument (own measures, controls, a rule-off jump, 9 jumps × pets 0/1/3 + `/parachute`). Not in package.json yet.
+- `scripts/check-exits.mts` — the two new placement sites named in `NOT_DRIVEN` (driven by check:parachute); a judge branch for the new companion mode.
+- main and #1017 merged in.
+
+**Left, in order:**
+1. Run the instrument on one park and fix what it finds (never run yet — expect fixes):
+   `lockf <scratchpad>/check.lock nice -n 19 env LGP_SEED=0 node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-parachute.mts`
+2. Screenshots, portrait + landscape, from a production build: `vite build --outDir <dir>`, `vite preview --outDir <dir> --port <yours> --strictPort`, then `node chuteshots.mjs http://localhost:<port> <outPrefix> portrait|landscape` (script in the session scratchpad `chute/`; it reads the hop button's `screen-btn--parachute` class and `.ride-end`, since a production build has no `window.game`). Look at them: chute size/colour, pets' chutes, the landing.
+3. Add `check:parachute` (seeds 0, 3, 7) to package.json and a shard with room (not shard 3), once its run time is known; parse the scripts object to verify.
+4. Retarget #1018 to main, PR body, preview link at `/parachute?pets=3` with the shots to the coordinator; Jim decides.
+
+**Open question for Jim:** none yet; the first look at the screenshots may raise chute size/colour.
