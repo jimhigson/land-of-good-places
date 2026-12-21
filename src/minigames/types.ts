@@ -1,7 +1,9 @@
 import type { Camera, Scene, WebGLRenderer } from 'three';
 import type { GamepadFrame } from '../core/input/InputSystem';
 import type { StallProp } from './stallProp';
+import type { Object3D } from 'three';
 import type { IconThing } from '../ui/thingIcon';
+import type { AnchorId } from '../world/anchors';
 
 /**
  * The mini-game contract.
@@ -140,6 +142,9 @@ export type MiniGameFactory = () => Promise<MiniGame>;
  * manufactured verb. So `title` is what the chip shows; `glyph` and `accent`
  * still colour the awning.
  */
+/** The group the park built in an anchor plot, or `null` before the park is up. */
+export type LiveModels = (anchor: AnchorId) => Object3D | null;
+
 export interface StallDefinition {
   readonly id: string;
   /** The stall's name — and, since it names an obvious-purpose ride, its chip. */
@@ -152,9 +157,10 @@ export interface StallDefinition {
   /**
    * **What the chip is a picture of**: the ride's own car, or what the stall
    * gives her — drawn from its real model (`ui/thingIcon.ts`; Jim, 21 Dec
-   * 2026: *"all the stalls also do this"*). Asked each time the chip is built.
+   * 2026: *"all the stalls also do this"*). Asked each time the chip is built,
+   * with the park's own groups to hand for a ride too big to build twice.
    */
-  readonly thing: () => IconThing | null;
+  readonly thing: (live: LiveModels) => IconThing | null;
   /** Awning stripe + trim colour. From PALETTE. */
   readonly accent: number;
   /** The other stripe. From PALETTE. */

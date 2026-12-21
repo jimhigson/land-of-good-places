@@ -33,7 +33,7 @@ import {
 } from './layout';
 import { SHOP_STAND_Z } from './shops/Shops';
 import { SHOP_ITEMS } from './shops/catalogue';
-import type { IconThing } from '../../ui/thingIcon';
+import { catalogueThing, type IconThing } from '../../ui/thingIcon';
 import { BUILDING_HALF_Z } from '../../core/constants';
 import { CASTLE_FLOORS, CASTLE_HALL, CASTLE_ROOF, floorX, floorZ } from './floors';
 
@@ -246,7 +246,7 @@ export function buildingInteractZones(state: BuildingZoneState): InteractZone[] 
         unit.sells,
         // The chip shows what the shop sells, as itself: the Ice Cream
         // counter's chip is our ice cream (`ui/thingIcon.ts`).
-        () => firstOnSale(unit.id),
+        () => (unit.showcase ? catalogueThing(unit.showcase) : null) ?? firstOnSale(unit.id),
       ),
     );
   }

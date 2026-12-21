@@ -76,11 +76,18 @@ export interface ModelThing {
   readonly id: string;
   /**
    * A fresh model, to be pictured once and thrown away (its `dispose`, or
-   * every geometry and material under it). `null` when there is nothing to draw.
+   * every geometry and material under it) — or one already standing in the
+   * park, with a `dispose` that leaves it be. `null` when there is nothing to draw.
    */
-  readonly build: () => AssetHandle | null;
+  readonly build: () => PictureModel | null;
   /** How it is seen. Defaults to the three-quarter, a-little-from-above view a thing on sale gets. */
   readonly view?: ModelIconView;
+}
+
+/** What a {@link ModelThing} hands over to be pictured: an `AssetHandle` is one. */
+export interface PictureModel {
+  readonly root: Object3D;
+  dispose?(): void;
 }
 
 /** How big the picture is drawn. `small` for a row, a chip or a parade; `big` for a reveal. */
@@ -382,13 +389,13 @@ function viewFor(thing: IconThing): ModelIconView {
 
 /** A model built to be drawn once: the part to draw, and the whole to throw away after. */
 interface Model {
-  readonly handle: AssetHandle;
+  readonly handle: PictureModel;
   readonly drawn: Object3D;
 }
 
 /** A fresh model of `thing`, to draw once and throw away. */
 function modelFor(thing: Exclude<IconThing, { readonly kind: 'facePaint' }>): Model | null {
-  const whole = (handle: AssetHandle): Model => ({ handle, drawn: handle.root });
+  const whole = (handle: PictureModel): Model => ({ handle, drawn: handle.root });
   switch (thing.kind) {
     case 'item':
       return whole(itemModel(thing.item));
@@ -491,9 +498,9 @@ function renderFacePaintPictures(renderer: WebGLRenderer, size: IconSize): void 
   }
 }
 
-function dispose(handle: AssetHandle): void {
+function dispose(handle: PictureModel): void {
   if (handle.dispose) handle.dispose();
-  else disposeTree(handle.root as Object3D);
+  else disposeTree(handle.root);
 }
 
 function escapeHtml(text: string): string {

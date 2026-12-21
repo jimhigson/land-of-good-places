@@ -1,4 +1,4 @@
-import { Group } from 'three';
+import { Group, type Object3D } from 'three';
 import { lazyArrayView } from '../boot/lazyView';
 import { registerPlanCache } from '../boot/planCaches';
 import { PALETTE } from '../core/palette';
@@ -29,10 +29,10 @@ const DODGEMS = chunkPart<typeof DodgemsModule>('the dodgems', 'src/minigames/do
 const SPOOKY_HOUSE = chunkPart<typeof SpookyHouseModule>('the spooky house', 'src/minigames/spookyHouse/SpookyHouse.ts', () => import('./spookyHouse/SpookyHouse'));
 const WATER_FIGHT = chunkPart<typeof WaterFightModule>('the water fight', 'src/minigames/waterFight/WaterFight.ts', () => import('./waterFight/WaterFight'));
 import { STALL_PICK_RADIUS, STALL_PLACEMENTS, STALL_STANDS_BY_ID } from './stallPlacement';
-import type { StallDefinition } from './types';
+import type { LiveModels, StallDefinition } from './types';
 import type { AssetHandle } from '../art/style/asset';
-import { catalogueThing } from '../ui/thingIcon';
-import { createGondola } from './ferrisWheel/gondola';
+import { catalogueThing, type ModelThing } from '../ui/thingIcon';
+import type { ModelIconView } from '../ui/modelIcon';
 import { createCar, PARKED_CAR } from './dodgems/car';
 import { createWaterGun } from './waterFight/waterGun';
 
@@ -64,8 +64,16 @@ function handle(model: { readonly root: AssetHandle['root']; dispose(): void }):
   return { root: model.root, height: 1, dispose: () => model.dispose() };
 }
 
+/**
+ * A model the park has already built, pictured where it stands and left
+ * there: nothing is thrown away after (`ui/thingIcon.ts`).
+ */
+function liveModel(id: string, root: Object3D | null, view: ModelIconView): ModelThing | null {
+  return root ? { kind: 'model', id, build: () => ({ root, dispose: () => undefined }), view } : null;
+}
+
 /** A water gun seen side on and a little from above, so its tank and barrel both show. */
-const SIDE_ON = { yaw: Math.PI / 2 - 0.5, pitch: 0.35 } as const;
+const SIDE_ON = { yaw: Math.PI / 2, pitch: 0.25 } as const;
 
 function stallsNow(): readonly StallDefinition[] {
   return [
@@ -130,8 +138,13 @@ function stallsNow(): readonly StallDefinition[] {
     id: 'spaceFerrisWheel',
     title: 'Space Ferris Wheel',
     glyph: '🎡',
-    // A car off the wheel — the one she sits in (`ferrisWheel/gondola.ts`).
-    thing: () => ({ kind: 'model', id: 'stall:spaceFerrisWheel:gondola', build: () => handle(createGondola()) }),
+    // The wheel itself, as it stands in the park (`ferrisWheel/wheelProp.ts`),
+    // seen square to its face: a car on its own is a glass bubble that reads
+    // as nothing at the size of a chip.
+    thing: (live) => liveModel('stall:spaceFerrisWheel:wheel', live('ferrisWheel')?.getObjectByName('prop.ferrisWheel') ?? null, {
+      yaw: 0.3,
+      pitch: 0.1,
+    }),
     accent: PALETTE.markerLilac,
     stripe: PALETTE.markerSky,
     // The one stall that is not a stall: the ferris wheel's own ticket kiosk,
@@ -153,7 +166,13 @@ function stallsNow(): readonly StallDefinition[] {
     title: 'Dodgems!',
     glyph: '🚗',
     // The car parked by the rink, RiPika in it (`dodgems/car.ts`).
-    thing: () => ({ kind: 'model', id: 'stall:dodgems:car', build: () => handle(createCar(PARKED_CAR)) }),
+    thing: () => ({
+      kind: 'model',
+      id: 'stall:dodgems:car',
+      build: () => handle(createCar(PARKED_CAR)),
+      // From well above, so the tall pole on its back does not shrink the car to a dot.
+      view: { yaw: 0.5, pitch: 0.95 },
+    }),
     accent: PALETTE.markerPink,
     stripe: PALETTE.markerLemon,
     // The ticket kiosk for the ride standing in the `dodgems` anchor plot: just
@@ -223,6 +242,12 @@ export class MiniGameStalls implements GameSystem {
    * long before the mini-game framework that runs them exists.
    */
   onEnter: ((stallId: string) => void) | null = null;
+
+  /**
+   * The park's own groups, for a chip whose picture is of a ride too big to
+   * build twice (the ferris wheel) — `World`, once the anchor plots stand.
+   */
+  live: LiveModels = () => null;
 
   /** Who walks into a booth's door — `World.attachPlayer`. */
   private player: Player | null = null;
@@ -372,7 +397,7 @@ export class MiniGameStalls implements GameSystem {
         () => this.onEnter?.(stall.definition.id),
         stall.definition.glyph,
         stall.definition.title,
-        stall.definition.thing,
+        () => stall.definition.thing(this.live),
       );
     });
   }

@@ -338,6 +338,8 @@ export class World implements GameSystem {
     // `minigames/stalls.ts`). They stand on open lawn rather than in an anchor
     // plot, so they are built last and simply keep out of everyone's way.
     this.stalls = new MiniGameStalls(this.physics);
+    // A chip may be a picture of a ride standing in an anchor plot (`ui/thingIcon.ts`).
+    this.stalls.live = (anchor) => this.anchorPlots.getGroup(anchor);
 
     // The park train. Built after everything solid, because it does not have a
     // route until it has one: it solves its loop against the finished collision
