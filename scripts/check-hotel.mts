@@ -115,6 +115,7 @@ import {
   SUITE_WARDROBE,
   SUITE_WARDROBE_FRONT_Z,
   SUITE_WARDROBE_STAND,
+  SUITE_WARDROBE_DRESSING_SPOT,
   wardrobeFootprint,
   wardrobeKeepClear,
 } from '../src/world/hotel/layout.ts';
@@ -6637,10 +6638,15 @@ const peopleAway = (() => {
  *   rail's two ends and its west wall — and on every frame no point of it as
  *   drawn (every piece it is solid as; not the mirror or the rainbow, which
  *   are paint) is inside her body by more than 2 cm;
- * - **walks in, and out**: from where "All done!" leaves her
- *   (`SUITE_WARDROBE_STAND`) she walks north into it, and
+ * - **walks in, and out**: from in front of it, where `/hotel-wardrobe`
+ *   stands her (`SUITE_WARDROBE_STAND`), she walks north into it, and
  *   `walkedIntoWardrobe` — the game's own question — says so exactly once;
  *   then she walks south, out past its doors, and it does not say so again;
+ * - **dressed, and out**: where she is dressed, and where "All done!" leaves
+ *   her (`SUITE_WARDROBE_DRESSING_SPOT`, Jim's 21 Dec camera scene), stands
+ *   clear of it as drawn; from there she walks south out past its doors and
+ *   `walkedIntoWardrobe` never says she walked in; and its floor walks out to
+ *   the suite's way out;
  * - **its floor is her room's**: the floor between its walls walks out to
  *   the suite's way out (`walkableFloor`, probe 33's instrument). **Control**:
  *   a board across its mouth must make that same floor not walk out, or the
@@ -6803,6 +6809,34 @@ const peopleAway = (() => {
       problems.push(`probe 35: walking south out of her wardrobe for 1.5 s she ends at local z ${outZ.toFixed(2)}, not past its doors' tips (${foot.maxZ.toFixed(2)})`);
     }
 
+    // ---- dressed, and out: where "All done!" leaves her, inside it facing out.
+    const dressing = world2(SUITE_WARDROBE_DRESSING_SPOT.x, SUITE_WARDROBE_DRESSING_SPOT.z);
+    const dressingFeet = new Vector3(dressing.x, floorY, dressing.z);
+    let dressedInto = -Infinity;
+    for (const point of points) dressedInto = Math.max(dressedInto, into(point, dressingFeet));
+    if (dressedInto > GIVE) {
+      problems.push(
+        `probe 35: where she is dressed and "All done!" leaves her (${local(dressing.x, dressing.z)}), her wardrobe as drawn comes ` +
+          `${(dressedInto * 100).toFixed(1)} cm into her body`,
+      );
+    }
+    standBody(dressing.x, floorY, dressing.z);
+    let firedLeaving = 0;
+    driveBody(2.5, 0, 1, false, () => {
+      if (walkedIntoWardrobe(trapBody)) firedLeaving += 1;
+      return false;
+    }, 1);
+    const leftZ = trapBody.position.z - SUITE.originZ;
+    if (firedLeaving !== 0) {
+      problems.push(`probe 35: walking out of her wardrobe from where she is dressed, walkedIntoWardrobe said she walked in ${firedLeaving} time(s)`);
+    }
+    if (leftZ <= foot.maxZ) {
+      problems.push(
+        `probe 35: walking south for 2.5 s from where she is dressed (${local(dressing.x, dressing.z)}) she ends at local z ` +
+          `${leftZ.toFixed(2)}, not past its doors' tips (${foot.maxZ.toFixed(2)})`,
+      );
+    }
+
     // ---- walking into its doorway opens it, from any way in, at any stride.
     // Jim, 20 Dec 2026: *"more sensitive to walking into it so that it is
     // easier to trigger"*. A body is marched at the doorway (the line between
@@ -6945,8 +6979,10 @@ const peopleAway = (() => {
       const lost = lostFrom(without, withIt);
       const innerOut = withIt.walksOut(inner.x, floorY, inner.z);
       const standOut = withIt.walksOut(stand.x, floorY, stand.z);
+      const dressedOut = withIt.walksOut(dressing.x, floorY, dressing.z);
       if (!innerOut) problems.push(`probe 35: the floor inside her wardrobe at ${local(inner.x, inner.z)} does not walk out to the suite's way out — she cannot get in, or cannot get out`);
-      if (!standOut) problems.push(`probe 35: the floor in front of her wardrobe at ${local(stand.x, stand.z)}, where "All done!" leaves her, does not walk out to the suite's way out`);
+      if (!standOut) problems.push(`probe 35: the floor in front of her wardrobe at ${local(stand.x, stand.z)}, where /hotel-wardrobe stands her, does not walk out to the suite's way out`);
+      if (!dressedOut) problems.push(`probe 35: the floor where she is dressed, ${local(dressing.x, dressing.z)}, where "All done!" leaves her, does not walk out to the suite's way out`);
       if (lost.length > 0) {
         problems.push(
           `probe 35: her wardrobe cuts ${lost.length} cell(s) of her room's floor off from its way out, away from the wardrobe itself — e.g. ` +
@@ -6956,6 +6992,7 @@ const peopleAway = (() => {
       process.stderr.write(
         `probe 35 wardrobe — ${marched} marches at it (${skipped} skipped: start not clear), worst ${(worst * 100).toFixed(1)} cm into her: ${worstLine}; ` +
           `walked in: said ${firedIn}×, out: ${firedOut}×, ended at local z ${outZ.toFixed(2)}; ` +
+          `dressed at ${local(dressing.x, dressing.z)}: ${(Math.max(0, dressedInto) * 100).toFixed(1)} cm into her, walked out to local z ${leftZ.toFixed(2)} (said in ${firedLeaving}×), walks out: ${dressedOut ? 'yes' : 'NO'}; ` +
           `inside walks out: ${innerOut ? 'yes' : 'NO'} (control, mouth boarded: ${sealedWalksOut ? 'yes' : 'no'}); ` +
           `${without.out.length} → ${withIt.out.length} cells walk out without → with it, ${lost.length} lost away from it ` +
           `(control, bedroom doorway boarded: ${doorControlLost} lost)\n`,

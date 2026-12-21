@@ -2067,9 +2067,11 @@ export const SUITE_WALL_HEIGHT = 3.0;
 /**
  * **Her walk-in wardrobe** — Jim, 16 December 2026: *"I want the 'look' menu
  * item removing from the menu, and instead should be a walk-in-wardrobe in the
- * player's room where they can change their clothes."* Walking into it opens
- * the character creator cut down to her clothes (`Game.openWardrobe`); "All
- * done!" stands her back outside it, at {@link SUITE_WARDROBE_STAND}.
+ * player's room where they can change their clothes."* Walking into it stands
+ * her inside it facing out ({@link SUITE_WARDROBE_DRESSING_SPOT}), the camera
+ * sweeps in to her and the creator's clothes buttons come up along the bottom
+ * (`Game.openWardrobe`, `ui/DressUpScene.ts`); "All done!" leaves her there, to
+ * walk out.
  *
  * **Her room is the suite's middle bedroom** — the one "Next day" wakes her in
  * (`HotelInterior.wakeTomorrowBehindTheIris`, {@link MIDDLE_BEDROOM_INDEX}).
@@ -2193,11 +2195,12 @@ export function wardrobeFootprint(): ClearRect {
 export const SUITE_WARDROBE_APRON = PLAYER_RADIUS;
 
 /**
- * **Where "All done!" stands her: in front of its open doors, facing the
- * room** (`facing` 0 looks along +Z, `Player.facing`). Outside the walk-in
- * band by her radius and a little, so standing here does not walk her
- * straight back in; the deep link `/hotel-wardrobe` stands her here turned the
- * other way, facing it, a step from the band.
+ * **In front of its open doors**, `facing` the room (`facing` 0 looks along +Z,
+ * `Player.facing`): outside the walk-in band by her radius and a little. The
+ * deep link `/hotel-wardrobe` stands her here turned the other way, facing it,
+ * a step from the band. (It was where "All done!" left her, before her
+ * wardrobe became a camera scene that leaves her where she was dressed —
+ * {@link SUITE_WARDROBE_DRESSING_SPOT}.)
  */
 export const SUITE_WARDROBE_STAND = {
   x: SUITE_WARDROBE.x,
@@ -2233,8 +2236,8 @@ export const SUITE_WARDROBE_DRESSING_REACH = -SUITE_HALL_HALF_Z - SUITE_PARTITIO
 /**
  * **What the pet beds keep clear of**: its footprint, and the floor in front of
  * it that she walks up to it on — across its whole width, from its doors' ends
- * to her own width and a half-metre lane past them, and past where "All done!"
- * stands her ({@link SUITE_WARDROBE_STAND}), so the way in is never a squeeze
+ * to her own width and a half-metre lane past them, and past where
+ * `/hotel-wardrobe` stands her ({@link SUITE_WARDROBE_STAND}), so the way in is never a squeeze
  * between a pet bed and a door.
  */
 export function wardrobeKeepClear(): ClearRect {

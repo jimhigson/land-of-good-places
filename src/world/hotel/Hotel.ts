@@ -504,11 +504,6 @@ export class Hotel implements GameSystem {
     if (this.interior) this.interior.onWardrobe = seam;
   }
 
-  /** "All done!": out of the wardrobe, between its doors, facing the room — `HotelInterior.stepOutOfWardrobe`. */
-  stepOutOfWardrobe(): void {
-    this.interior?.stepOutOfWardrobe();
-  }
-
   get playerIsInside(): boolean {
     return this.interior?.playerIsInside ?? false;
   }
@@ -624,6 +619,25 @@ export class Hotel implements GameSystem {
   requestEnterSuite(): boolean {
     if (!this.canEnter()) return false;
     this.changeIn((interior) => interior.enterSuite());
+    return true;
+  }
+
+  /** Where she is dressed in her wardrobe, in the world — `HotelInterior.dressingSpot`. */
+  dressingSpot(): { readonly x: number; readonly y: number; readonly z: number; readonly facing: number; readonly reach: number } | null {
+    return this.interior?.dressingSpot() ?? null;
+  }
+
+  /**
+   * The `/wardrobe` deep link: stood in her wardrobe and dressed there at once
+   * — `HotelInterior.enterDressing`, then {@link onWardrobe} as if she had
+   * walked in.
+   */
+  requestEnterDressing(): boolean {
+    if (!this.canEnter()) return false;
+    this.changeIn((interior) => {
+      interior.enterDressing();
+      this.wardrobeSeam?.();
+    });
     return true;
   }
 

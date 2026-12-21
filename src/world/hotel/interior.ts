@@ -181,6 +181,8 @@ import {
   type SuitePartition,
   type WallSide,
   SUITE_WARDROBE_STAND,
+  SUITE_WARDROBE_DRESSING_SPOT,
+  SUITE_WARDROBE_DRESSING_REACH,
   suiteWardrobeBand,
   wardrobeFootprint,
 } from './layout';
@@ -2353,17 +2355,34 @@ export class HotelInterior {
   }
 
   /**
-   * **Out of the wardrobe, in her new clothes**: stood on the floor between
-   * its open doors, facing the room ({@link SUITE_WARDROBE_STAND}) — where
-   * `Game.openWardrobe`'s "All done!" leaves her. Does nothing unless she is in
-   * the suite.
+   * **Where she is dressed, in the world** — inside her wardrobe facing out
+   * ({@link SUITE_WARDROBE_DRESSING_SPOT}), and how far in front of her the
+   * camera may stand (`ui/DressUpScene.ts`). `null` unless she is in the suite.
    */
-  stepOutOfWardrobe(): void {
+  dressingSpot(): { readonly x: number; readonly y: number; readonly z: number; readonly facing: number; readonly reach: number } | null {
+    if (!this.player || !this.inside || this.currentRoom() !== SUITE) return null;
+    const spot = SUITE_WARDROBE_DRESSING_SPOT;
+    return {
+      x: SUITE.originX + spot.x,
+      y: 0,
+      z: SUITE.originZ + spot.z,
+      facing: spot.facing,
+      reach: SUITE_WARDROBE_DRESSING_REACH,
+    };
+  }
+
+  /**
+   * The `/wardrobe` deep link: in her bedroom, **already in her wardrobe**,
+   * where she is dressed ({@link SUITE_WARDROBE_DRESSING_SPOT}). `Hotel` then
+   * opens her clothes as if she had walked in.
+   */
+  enterDressing(): void {
     const player = this.player;
-    if (!player || !this.inside || this.currentRoom() !== SUITE) return;
-    const stand = SUITE_WARDROBE_STAND;
-    player.teleportTo(SUITE.originX + stand.x, 0, SUITE.originZ + stand.z, stand.facing);
-    this.controls.snapCamera();
+    if (!player) return;
+    this.inside = true;
+    this.hotelRoot.visible = true;
+    const spot = SUITE_WARDROBE_DRESSING_SPOT;
+    player.teleportTo(SUITE.originX + spot.x, 0, SUITE.originZ + spot.z, spot.facing);
   }
 
   /**
