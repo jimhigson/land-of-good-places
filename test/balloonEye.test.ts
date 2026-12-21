@@ -119,7 +119,10 @@ function clearance(eye: Eye): number {
 function throughTheFloor(window: Window, board: boolean): { rays: number; through: number } {
   const { balloon, camera } = look(NOW, BALLOON_LENS.pitchMin, window);
   if (board) {
-    const plank = new Mesh(new BoxGeometry(2 * BALLOON_WEAVE_HALF_WIDTH, 0.02, 2 * BALLOON_WEAVE_HALF_WIDTH), new MeshBasicMaterial());
+    // Under the whole basket, rim and all. Cut to the lattice's own width, the
+    // board left a sliver at its edge: a ray leaving the lattice's edge outwards
+    // goes under the modelled basket's rounded rim (3% of them, portrait).
+    const plank = new Mesh(new BoxGeometry(2 * BALLOON_BASKET_HALF_WIDTH, 0.02, 2 * BALLOON_BASKET_HALF_WIDTH), new MeshBasicMaterial());
     plank.position.y = BALLOON_FLOOR_TOP - 0.15;
     balloon.basket.add(plank);
     balloon.root.updateMatrixWorld(true);

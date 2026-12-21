@@ -2,95 +2,126 @@ import {
   BufferGeometry,
   ConeGeometry,
   CylinderGeometry,
-  ExtrudeGeometry,
   Group,
   LatheGeometry,
   Mesh,
-  Path,
   Quaternion,
-  Shape,
   Vector2,
   Vector3,
   type Material,
 } from 'three';
-import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { BALLOON_BASKET_GLB_Z85 } from '../assets/balloonBasketGlb';
 import { PALETTE } from '../style/bridge';
-import { addOutline, decal, solid, toonMaterial } from '../style/materials';
+import { expandQuantizedPart, readGlbEmpties, readGlbParts, z85ToArrayBuffer, type GlbPart } from '../style/glb';
+import { addOutline, decal, isShared, markShared, solid, toonMaterial } from '../style/materials';
 import type { AssetHandle } from '../style/asset';
+import {
+  BALLOON_ENVELOPE_HEIGHT,
+  BALLOON_ENVELOPE_RADIUS,
+  BALLOON_HEIGHT,
+  BALLOON_THROAT_Y,
+} from './hotAirBalloonDimensions';
+
+export {
+  BALLOON_BASKET_HALF_WIDTH,
+  BALLOON_COMPANION_SPOT,
+  BALLOON_ENVELOPE_RADIUS,
+  BALLOON_FLOOR_TOP,
+  BALLOON_HEIGHT,
+  BALLOON_HER_SPOT,
+  BALLOON_RIM_TOP,
+  BALLOON_THROAT_Y,
+  BALLOON_WEAVE_HALF_WIDTH,
+} from './hotAirBalloonDimensions';
 
 /**
  * **The hot air balloon** — Jim, 19 Dec 2026: *"the balloon should have a
  * loosely woven basket that can be seen through"*.
  *
- * Chunky primitives (ART_DIRECTION §7): a square basket that is all open
- * sides — Jim, 21 Dec 2026: *"make the sides more open, and only the woven
- * latice on the floor"* — so a light frame of four corner posts and a padded
- * top rail to lean on, with the park in the open air between them, and a
- * woven lattice floor she looks down through at the park going by; four ropes
- * up to a striped envelope; a burner with a flame that whooshes.
+ * **The basket is modelled in Blender** (`balloonBasket.glb`, built by
+ * `art/blend/balloon_basket_build.py`). Jim, 21 Dec 2026: *"the basket seems
+ * to be made from geometric primitives"*. It is the shape he asked for the
+ * same day — *"make the sides more open, and only the woven latice on the
+ * floor"* — so it is open on all four sides. It has:
+ *
+ * - a woven wicker floor, with strips going over and under each other and
+ *   real holes between them, so she sees the park go by under her feet;
+ * - a rolled cane rim round the floor, and four corner posts of twisted cane;
+ * - a padded leather rail round the top to lean on;
+ * - rope ties at the corners, where the four lines come down from the
+ *   envelope.
+ *
+ * The rest is drawn here: the lines, a striped envelope, and a burner with a
+ * flame that whooshes.
  *
  * Open, but never a way out: the basket's collider is the hull of all of it
- * (`BalloonRide`), the same box the posts and rail stand at, so nobody walks
- * in through a side from the deck; and she rides it carried, not walking.
+ * (`BalloonRide`). That is the same box the posts and the rail stand at,
+ * ±{@link BALLOON_BASKET_HALF_WIDTH} across and up to {@link BALLOON_RIM_TOP},
+ * and the Blender build asserts the model fills exactly that box. So nobody
+ * walks in through a side from the deck, and she rides it carried, not
+ * walking.
  *
- * Every number the ride and the colliders need is exported from here, the one
- * owner: the ride stands her on {@link BALLOON_FLOOR_TOP}, the launch deck is
- * sized round {@link BALLOON_BASKET_HALF_WIDTH}, and the flight keeps
- * {@link BALLOON_ENVELOPE_RADIUS} clear of everything it passes.
+ * Every number the ride and the colliders need is in
+ * `hotAirBalloonDimensions.ts`, the one owner, and is re-exported from here.
+ * The Blender scripts read the same file.
  *
  * Origin at the bottom of the basket, centred; forward +Z.
  */
 
-/** Half the basket's outside width, metres (it is square). */
-export const BALLOON_BASKET_HALF_WIDTH = 1.15;
-/** The floor's top, metres above the basket's bottom: where her feet go. */
-export const BALLOON_FLOOR_TOP = 0.14;
-/** The padded rim's top, metres above the basket's bottom. */
-export const BALLOON_RIM_TOP = 1.3;
-/** The envelope's widest radius, metres. */
-export const BALLOON_ENVELOPE_RADIUS = 4.6;
-/** The envelope's throat (its open bottom), metres above the basket's bottom. */
-export const BALLOON_THROAT_Y = BALLOON_RIM_TOP + 2.7;
-/** The envelope's height from throat to crown, metres. */
-const ENVELOPE_HEIGHT = BALLOON_ENVELOPE_RADIUS * 2.15;
-/** The whole balloon's height, basket bottom to crown, metres. */
-export const BALLOON_HEIGHT = BALLOON_THROAT_Y + ENVELOPE_HEIGHT;
-
-/** Where she stands in the basket, in its own frame: a little to the left of the middle. */
-export const BALLOON_HER_SPOT = { x: -0.42, z: 0.1 } as const;
-/** Where her companion stands beside her, in the basket's own frame. */
-export const BALLOON_COMPANION_SPOT = { x: 0.52, z: 0.05 } as const;
-
-/**
- * The woven floor: slats one way over slats the other, metres. Chunky, a
- * toy's, never thin; the gaps between are what she sees the park through —
- * Jim, 21 Dec 2026: *"still opaque floor"*. Six each way leaves a hand-wide
- * hole between slats, and about half of what she sees looking straight down
- * through the lattice is the park (`test/balloonEye.test.ts`). The floor's
- * collider is the basket's hull, solid whatever the gaps: she and her pets
- * stand on it.
- */
-const SLAT_WIDTH = 0.08;
-const SLAT_THICKNESS = 0.05;
-const SLATS_EACH_WAY = 6;
-/** How far each slat's ends run into the floor's frame, metres — buried, so no end face shows or meets another. */
-const SLAT_BURY = 0.05;
-/** The frame round the floor: its width in from the outside, and how far it stands proud of the slats. */
-const FLOOR_FRAME_WIDTH = 0.18;
-const FLOOR_FRAME_PROUD = 0.012;
-/**
- * Half the width of the woven lattice inside the floor's frame, metres — the
- * part of the floor she sees the park through (`test/balloonEye.test.ts`
- * measures how much of it she does).
- */
-export const BALLOON_WEAVE_HALF_WIDTH = BALLOON_BASKET_HALF_WIDTH - FLOOR_FRAME_WIDTH;
-/** The floor's frame stands this far inside the posts' outer faces, so no face of the one lies in a face of the other. */
-const FLOOR_FRAME_INSET = 0.012;
-const POST_HALF = 0.09;
-const RIM_THICKNESS = 0.16;
 const GORES = 12;
 const ROPE_RADIUS = 0.035;
+
+/** The basket's file, read once: each node's shape, its normals derived here, shared by every balloon. */
+const file = z85ToArrayBuffer(BALLOON_BASKET_GLB_Z85);
+const parts: Map<string, GlbPart> = new Map(
+  [...readGlbParts(file)].map(([name, part]) => {
+    const expanded = expandQuantizedPart(part);
+    if (!expanded.geometry.getAttribute('normal')) expanded.geometry.computeVertexNormals();
+    markShared(expanded.geometry);
+    return [name, expanded];
+  }),
+);
+
+/**
+ * Where the envelope's line comes down to the +X +Z corner: the knot on top of
+ * that corner's rope tie, as the model places it. The other three corners are
+ * its mirror images.
+ */
+const ropeAnchor = readGlbEmpties(file).get('bb-rope-anchor')?.position;
+if (!ropeAnchor) throw new Error("hotAirBalloon: balloonBasket.glb has no 'bb-rope-anchor'");
+
+interface PartStyle {
+  readonly colour: number;
+  /** Outline width; omitted, none. */
+  readonly outline?: number;
+}
+
+/**
+ * One row per node, both ways round (`balloon_basket_export.py` asserts it at
+ * export, and the loops below at load). Wicker in one colour, the rail in
+ * leather, and the ties in the lines' rope.
+ */
+const STYLES: Readonly<Record<string, PartStyle>> = {
+  // No outline on the weave: an ink line round every strip narrows every hole
+  // (12% of the view down, portrait, in `test/balloonEye.test.ts`), and the
+  // strips are inside the basket's silhouette, which ART_DIRECTION §2 leaves unlined.
+  'bb-weave': { colour: PALETTE.woodLight },
+  'bb-frame': { colour: PALETTE.woodLight, outline: 0.018 },
+  'bb-rail': { colour: PALETTE.bark, outline: 0.018 },
+  'bb-ties': { colour: PALETTE.signBoard, outline: 0.01 },
+};
+for (const name of parts.keys()) {
+  if (!STYLES[name]) throw new Error(`hotAirBalloon: '${name}' is in balloonBasket.glb but has no style here`);
+}
+for (const name of Object.keys(STYLES)) {
+  if (!parts.has(name)) throw new Error(`hotAirBalloon: '${name}' has a style here but is not in balloonBasket.glb`);
+}
+
+/** The basket: everything solid at her height, inside the hull. */
+const BASKET_NODES = ['bb-weave', 'bb-frame', 'bb-rail'] as const;
+/** The rope ties hang with the lines, outside the basket's hull: the knots stand proud of the rail. */
+const RIGGING_NODES = ['bb-ties'] as const;
 
 export interface HotAirBalloonHandle extends AssetHandle {
   /** The basket and everything in it — what she stands in, and what is solid at her height. */
@@ -106,7 +137,7 @@ export interface HotAirBalloonHandle extends AssetHandle {
 function envelopeProfile(): Vector2[] {
   const points: Vector2[] = [];
   const R = BALLOON_ENVELOPE_RADIUS;
-  const H = ENVELOPE_HEIGHT;
+  const H = BALLOON_ENVELOPE_HEIGHT;
   const widest = 0.6;
   const steps = 18;
   for (let i = 0; i <= steps; i += 1) {
@@ -147,11 +178,6 @@ function merged(parts: readonly BufferGeometry[], groups = false): BufferGeometr
   return geometry;
 }
 
-function turned(geometry: BufferGeometry, angle: number): BufferGeometry {
-  geometry.rotateY(angle);
-  return geometry;
-}
-
 export function createHotAirBalloon(): HotAirBalloonHandle {
   const root = new Group();
   root.name = 'prop.hotAirBalloon';
@@ -159,87 +185,46 @@ export function createHotAirBalloon(): HotAirBalloonHandle {
   basket.name = 'hotAirBalloon:basket';
   root.add(basket);
 
-  const half = BALLOON_BASKET_HALF_WIDTH;
-  const rimBottom = BALLOON_RIM_TOP - RIM_THICKNESS;
+  // One material per colour: the wicker's two nodes share one, and the rope
+  // ties share the lines'.
+  const materials: Material[] = [];
+  const paints = new Map<number, Material>();
+  const paint = (colour: number): Material => {
+    let material = paints.get(colour);
+    if (!material) {
+      material = toonMaterial(colour);
+      paints.set(colour, material);
+      materials.push(material);
+    }
+    return material;
+  };
+  const placed = (name: string): Mesh => {
+    const part = parts.get(name)!;
+    const style = STYLES[name]!;
+    const mesh = new Mesh(part.geometry, paint(style.colour));
+    mesh.name = `hotAirBalloon:${name}`;
+    mesh.position.copy(part.position);
+    if (style.outline !== undefined) addOutline(mesh, style.outline);
+    return mesh;
+  };
 
-  const wickerLight = toonMaterial(PALETTE.woodLight);
-  const wicker = toonMaterial(PALETTE.wood);
-  const frame = toonMaterial(PALETTE.woodDark);
-  const materials: Material[] = [wickerLight, wicker, frame];
+  // The basket: the woven floor, its rim and the posts, and the padded rail —
+  // and nothing else at the sides but open air.
+  for (const name of BASKET_NODES) basket.add(solid(placed(name)));
 
-  // The floor: a frame round the edge, one closed piece, and inside it the
-  // woven lattice — slats along X laid over slats along Z, their tops flush
-  // with where she stands, the two layers through each other where they
-  // cross so no face of one lies in a face of the other.
-  const frameOuter = half - FLOOR_FRAME_INSET;
-  const frameInner = BALLOON_WEAVE_HALF_WIDTH;
-  const ring = new Shape()
-    .moveTo(-frameOuter, -frameOuter)
-    .lineTo(frameOuter, -frameOuter)
-    .lineTo(frameOuter, frameOuter)
-    .lineTo(-frameOuter, frameOuter)
-    .lineTo(-frameOuter, -frameOuter);
-  ring.holes.push(
-    new Path()
-      .moveTo(-frameInner, -frameInner)
-      .lineTo(-frameInner, frameInner)
-      .lineTo(frameInner, frameInner)
-      .lineTo(frameInner, -frameInner)
-      .lineTo(-frameInner, -frameInner),
-  );
-  const floorFrame = new ExtrudeGeometry(ring, { depth: BALLOON_FLOOR_TOP + FLOOR_FRAME_PROUD, bevelEnabled: false });
-  // flat-ok: model-local, the extrusion's own axis stood upright
-  floorFrame.rotateX(-Math.PI / 2);
-  const over: BufferGeometry[] = [];
-  const under: BufferGeometry[] = [];
-  const reach = 2 * (frameInner + SLAT_BURY);
-  for (let i = 0; i < SLATS_EACH_WAY; i += 1) {
-    const across = -frameInner + ((i + 0.5) * (2 * frameInner)) / SLATS_EACH_WAY;
-    const top = new RoundedBoxGeometry(reach, SLAT_THICKNESS, SLAT_WIDTH, 2, 0.015);
-    top.translate(0, BALLOON_FLOOR_TOP - SLAT_THICKNESS / 2, across);
-    over.push(top);
-    const below = new RoundedBoxGeometry(SLAT_WIDTH, SLAT_THICKNESS, reach, 2, 0.015);
-    below.translate(across, BALLOON_FLOOR_TOP - SLAT_THICKNESS * 1.35, 0);
-    under.push(below);
-  }
-  const weave = new Mesh(merged([merged(over), merged(under)], true), [wickerLight, wicker]);
-  weave.name = 'hotAirBalloon:weave';
-  basket.add(solid(weave));
-
-  // The frame: the floor's frame, the corner posts and the padded rail round
-  // the top — and nothing else at the sides but open air.
-  const frameParts: BufferGeometry[] = [floorFrame];
-  for (const [sx, sz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]] as const) {
-    const post = new RoundedBoxGeometry(2 * POST_HALF, rimBottom - BALLOON_FLOOR_TOP + 0.02, 2 * POST_HALF, 2, 0.03);
-    post.translate(sx * (half - POST_HALF), (BALLOON_FLOOR_TOP + rimBottom) / 2, sz * (half - POST_HALF));
-    frameParts.push(post);
-  }
-  for (let side = 0; side < 4; side += 1) {
-    // Two sides run the whole width and the other two butt between them, so
-    // no two pieces of the rim share a face at the corners.
-    const length = side % 2 === 0 ? 2 * half : 2 * (half - RIM_THICKNESS);
-    const rim = new RoundedBoxGeometry(length, RIM_THICKNESS, RIM_THICKNESS, 3, 0.06);
-    rim.translate(0, BALLOON_RIM_TOP - RIM_THICKNESS / 2, half - RIM_THICKNESS / 2);
-    frameParts.push(turned(rim, (side * Math.PI) / 2));
-  }
-  const frameMesh = new Mesh(merged(frameParts), frame);
-  frameMesh.name = 'hotAirBalloon:frame';
-  addOutline(frameMesh, 0.02);
-  basket.add(solid(frameMesh));
-
-  // Four ropes from the rim's corners up to the envelope's throat.
+  // The four lines, from the knots on the corners' rope ties up to the envelope's throat.
   const throatRadius = envelopeProfile()[0]!.x;
   const ropeParts: BufferGeometry[] = [];
   for (const [sx, sz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]] as const) {
-    const corner = new Vector3(sx * (half - POST_HALF), BALLOON_RIM_TOP - 0.02, sz * (half - POST_HALF));
+    const corner = new Vector3(sx * ropeAnchor.x, ropeAnchor.y, sz * ropeAnchor.z);
     const top = new Vector3(sx, 0, sz).normalize().multiplyScalar(throatRadius * 0.92).setY(BALLOON_THROAT_Y + 0.05);
     ropeParts.push(rod(corner, top, ROPE_RADIUS));
   }
-  const rope = toonMaterial(PALETTE.signBoard);
-  materials.push(rope);
+  const rope = paint(STYLES['bb-ties']!.colour);
   const ropes = new Mesh(merged(ropeParts), rope);
   ropes.name = 'hotAirBalloon:ropes';
   root.add(decal(ropes));
+  for (const name of RIGGING_NODES) root.add(decal(placed(name)));
 
   // The burner, hung under the throat, and its flame.
   const burnerMaterial = toonMaterial(PALETTE.stoneGreyMid);
@@ -294,7 +279,7 @@ export function createHotAirBalloon(): HotAirBalloonHandle {
       flame.scale.set(1 / Math.sqrt(flicker), flicker, 1 / Math.sqrt(flicker));
     },
     dispose(): void {
-      for (const geometry of geometries) geometry.dispose();
+      for (const geometry of geometries) if (!isShared(geometry)) geometry.dispose();
       for (const material of materials) material.dispose();
     },
   };
