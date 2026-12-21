@@ -107,6 +107,7 @@ import { OwlLensFade } from './world/library/owlLensFade';
 import { LIBRARY_PLAYER_SEATS } from './world/library/layout';
 import { cullCrowdsFor } from './entities/npc/InstancedCrowd';
 import { chooseBridgeLevels } from './world/train/bridgeLod';
+import { chooseFarScenery } from './world/farScenery';
 import { playBoundsAt } from './world/spaceBounds';
 import { noteNpcViewCamera } from './entities/npc/simLod';
 import { buildingOccluder } from './world/buildingOccluder';
@@ -1401,6 +1402,7 @@ export class Game {
         const scene = this.engine.scene;
         cullCrowdsFor(scene, camera);
         chooseBridgeLevels(scene, camera);
+        chooseFarScenery(scene, camera);
         this.sky.setView(skyViewFor(camera, this.camera.forward));
         renderer.setRenderTarget(target);
         renderer.clear(true, true, true);
@@ -1410,6 +1412,7 @@ export class Game {
         const own = this.cameraOverride ?? this.camera.camera;
         cullCrowdsFor(scene, own);
         chooseBridgeLevels(scene, own);
+        chooseFarScenery(scene, own);
         this.sky.setView(skyViewFor(this.cameraOverride, this.camera.forward));
       },
       warm: (renderer, camera, target) => {
@@ -1804,7 +1807,7 @@ export class Game {
       parkWarmup: this.parkWarmup.phase,
       // The ground past the park: how often its cap has been chosen afresh, and
       // what checking it has cost in all (`world/farGround.ts`).
-      farGround: this.world.garden.farGround.stats(),
+      farGround: this.world.farScenery.stats(),
       gpu: this.perfGpuName,
       userAgent: navigator.userAgent,
       pixelRatio: renderer.getPixelRatio(),
@@ -3206,6 +3209,7 @@ export class Game {
     const camera = this.cameraOverride ?? this.camera.camera;
     cullCrowdsFor(this.engine.scene, camera);
     chooseBridgeLevels(this.engine.scene, camera);
+    chooseFarScenery(this.engine.scene, camera);
     noteNpcViewCamera(camera);
     return camera;
   }

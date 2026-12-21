@@ -1,4 +1,4 @@
-import type { Object3D, Scene } from 'three';
+import { Mesh, Sphere, type Material, type Object3D, type Scene } from 'three';
 import { GARDEN_PLAY_BOUNDARY, type ParkBoundary } from './boundary';
 import { playBoundsAt } from './spaceBounds';
 import type { WarmLighting } from '../boot/shaderWarmup';
@@ -12,6 +12,8 @@ import { LabelManager } from '../ui/LabelManager';
 import { Physics } from '../physics/Physics';
 import { Garden } from './Garden';
 import { Scenery } from './Scenery';
+import { FarScenery } from './farScenery';
+import type { TreeObstacle } from './farTrees';
 import { Flowers } from './Flowers';
 import { Fountain } from './Fountain';
 import { FairyLights } from './FairyLights';
@@ -213,6 +215,8 @@ export class World implements GameSystem {
   readonly keychainShop: KeychainShop;
   /** The park's front gate, its bus-stop shelter, and the cat bus arrival. */
   readonly entrance: Entrance;
+  /** The far ground, the road round the planet and the countryside's trees: see `farScenery.ts`. */
+  readonly farScenery: FarScenery;
   /** Every group that makes up the park itself. See {@link setParkVisible}. */
   private readonly parkGroups: readonly Object3D[];
   /**
@@ -657,6 +661,12 @@ export class World implements GameSystem {
     // `Flowers.settleAgainstTheFinishedPark`.
     this.flowers.settleAgainstTheFinishedPark();
 
+    // **The countryside past the park** (`farScenery.ts`): built last, from the
+    // park as it stands — its trees give way to the treeline as planted, and
+    // its road starts on the kerb ribbon's own corners, in the kerb's own
+    // material, so it is the same road.
+    this.farScenery = new FarScenery(this.garden.farGround, entranceRoadMaterial(this.entrance.group), treelineObstacles(this.scenery.group));
+
     // Everything the park *is*, as far as the scene is concerned. Kept as a
     // list rather than only spread into `scene.add` so {@link setParkVisible}
     // can take the whole park off screen in one go — see its own note. The
@@ -684,10 +694,12 @@ export class World implements GameSystem {
       this.railRace.group,
       this.entrance.group,
       ...(this.balloon ? [this.balloon.group] : []),
-      // The ground past the park, out to the horizon (`farGround.ts`): last,
-      // so every older root keeps its place in the scene, and a root of its
-      // own rather than under the garden's group — see `Garden.farGround`.
-      this.garden.farGround.mesh,
+      // Everything past the park, out to the horizon — the far ground, the
+      // road carrying on round the planet, the countryside's trees
+      // (`farScenery.ts`): last, so every older root keeps its place in the
+      // scene, and a root of its own rather than under the garden's group —
+      // see `Garden.farGround`.
+      this.farScenery.root,
     ];
     // **Each of these is a space of its own, and is in the graph only while it
     // is drawn** (120 fps plan, step 2). Registered rather than `scene.add`ed:
@@ -1373,6 +1385,7 @@ export class World implements GameSystem {
   }
 
   dispose(): void {
+    this.farScenery.dispose();
     this.reptileHouse.dispose();
     this.library.dispose();
     this.arcade.dispose();
@@ -1394,4 +1407,28 @@ export class World implements GameSystem {
     this.flowers.dispose();
     this.dodgems.dispose();
   }
+}
+
+/** The kerb ribbon's own material, so the road round the planet is drawn in it. */
+function entranceRoadMaterial(entrance: Object3D): Material {
+  const kerb = entrance.getObjectByName('entrance-road-kerb');
+  if (!(kerb instanceof Mesh) || Array.isArray(kerb.material)) throw new Error('World: the entrance has no kerb ribbon to carry the road on from');
+  return kerb.material;
+}
+
+/**
+ * Every treeline tree as built, each as the sphere round its drawn trunk and
+ * canopy in the world: what the far trees must not grow through.
+ */
+function treelineObstacles(scenery: Object3D): TreeObstacle[] {
+  scenery.updateMatrixWorld(true);
+  const obstacles: TreeObstacle[] = [];
+  const sphere = new Sphere();
+  scenery.traverse((object) => {
+    if (!(object instanceof Mesh) || object.name !== 'treeline-tree') return;
+    if (!object.geometry.boundingSphere) object.geometry.computeBoundingSphere();
+    sphere.copy(object.geometry.boundingSphere as Sphere).applyMatrix4(object.matrixWorld);
+    obstacles.push({ x: sphere.center.x, y: sphere.center.y, z: sphere.center.z, radius: sphere.radius });
+  });
+  return obstacles;
 }

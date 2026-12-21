@@ -436,6 +436,16 @@ export class FarGround {
     listener(this.capMiddle, this.capAngle);
   }
 
+  /** The cap as it stands: its middle (a unit direction from the planet's centre) and its angle. */
+  cap(): { readonly middle: Readonly<Vector3>; readonly angle: number } {
+    return { middle: this.capMiddle, angle: this.capAngle };
+  }
+
+  /** The terrain disc's rim, as an angle round the ball from the park's centre: where this mesh begins. */
+  rimAngle(): number {
+    return this.rings[0] as number;
+  }
+
   /** How many times the cap has been chosen: a follower compares this to know it is current. */
   get rebuilds(): number {
     return this.rebuildCount;

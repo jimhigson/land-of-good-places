@@ -417,20 +417,21 @@ function outsetOf(centres: Float64Array, k: number): number {
 const GRID_CELL = 25;
 
 interface RouteGrid {
-  readonly cells: Map<string, number[]>;
+  readonly cells: Map<number, number[]>;
 }
 
 let gridCache: RouteGrid | null = null;
 
-function cellKey(ix: number, iy: number, iz: number): string {
-  return `${ix},${iy},${iz}`;
+/** A cell's key: the planet is under 20 cells across each way, so 1024 a side is room to spare. */
+function cellKey(ix: number, iy: number, iz: number): number {
+  return ((ix + 512) * 1024 + (iy + 512)) * 1024 + (iz + 512);
 }
 
 function buildGrid(route: FarRoadRoute): RouteGrid {
-  const cells = new Map<string, number[]>();
+  const cells = new Map<number, number[]>();
   const { centres, rows } = route;
   for (let k = 0; k + 1 < rows; k += 1) {
-    const keys = new Set<string>();
+    const keys = new Set<number>();
     for (const r of [k, k + 1]) {
       keys.add(cellKey(
         Math.floor((centres[r * 3] as number) / GRID_CELL),
