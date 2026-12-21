@@ -822,8 +822,8 @@ export class SuiteTv {
 
   /**
    * The buttons: each pressed one dipping in and back, the one under the mouse
-   * found, and the rainbow on the channel that is on, the one under the mouse
-   * and any just pressed — swelling for a moment as it is (the HIGHLIGHT
+   * found, and the rainbow on the highlighted one (up and down's), the one
+   * under the mouse and any just pressed — swelling for a moment as it is (the HIGHLIGHT
    * RULE's flash on use).
    */
   private animateButtons(dt: number): void {
@@ -846,7 +846,10 @@ export class SuiteTv {
       const outline = this.outlines.get(button.id);
       if (!outline) continue;
       const flashing = since !== undefined;
-      outline.visible = flashing || button.id === this.hovered || button.id === this.channel || button.id === this.focused;
+      // One rainbow for where up and down have got to — the channel that is
+      // on until she moves it — so it is plain which button the action
+      // button will press; the mouse's own, wherever it is.
+      outline.visible = flashing || button.id === this.hovered || button.id === this.focused;
       outline.scale.setScalar(flashing ? 1 + FLASH_SWELL * Math.sin((Math.PI * (since ?? 0)) / FLASH_SECONDS) : 1);
     }
   }
