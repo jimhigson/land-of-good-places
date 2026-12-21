@@ -60,7 +60,21 @@ Built and pushed (head e3bd3bfa4):
   depending on where she is); night not pushed. Unchanged below ~35 m, so the
   balloon's cruise (top 35.8 m on seed 5) is unchanged by it.
 
-Measured (seed 5, M4 Pro, load ~20, desktop 1280x800 dpr 2):
+Balloon top, re-measured with the fixed bucket choice (dist-fog, seed 5,
+M4 Pro, 1280x800 dpr 2, load 35-50, so CPU p95s are noise):
+| mode | cpu p50/p95 | gpu p50/p95 | draws | tris | trees drawn |
+| default (LOD auto) | 6.2/9.5 | 2.35/3.78 | 718 | 1.44 M | 218 (216 far) |
+| treeLod=off | 5.7/10.1 | 2.05/3.62 | 723 | 1.46 M | 218 near |
+| farCull=0 | 5.6/8.3 | 2.36/3.81 | 724 | 1.97 M | 4456 near |
+Choosing: ~7 us a frame average, slowest 0.7 ms (a pack). No billboards needed.
+Fog shots (fogshots.mjs): /view 185 m fog 132/258 -> 310/514, park reads;
+on foot and balloon basket unchanged 132/258. Balloon basket: horizon dips 30
+deg below level from 35 m, under the rail top -> only sky over the rail.
+Coordinator: #1017 (eye above rail, look down to 89 deg) fixes that; do NOT
+change the balloon camera here. When #1017 merges: merge main, shots from the
+balloon top looking level / 30 deg down / straight down, portrait+landscape.
+
+Earlier (superseded) measurement (seed 5, M4 Pro, load ~20, desktop 1280x800 dpr 2):
 - balloon top buckets: treeLod=off cpu p50 5.6 / gpu 2.0 ms, 228 trees drawn;
   farCull=0 (everything) cpu 5.2 / gpu 2.2 ms, 2.48 M tris vs 1.67 M.
   Within budget, so no billboards. The default-mode run picked the landing
