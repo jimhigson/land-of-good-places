@@ -10,6 +10,7 @@
  * MUTATE=nudge pnpm run check:far-ground    # control: one rim vertex 1 mm out — must go red on (1)
  * MUTATE=trees-drop pnpm run check:far-ground   # control: half of every choice of trees not drawn — must go red on (3)
  * MUTATE=trees-all pnpm run check:far-ground    # control: every tree drawn, horizon or not — must go red on (3)
+ * MUTATE=trees-loose pnpm run check:far-ground  # control: each patch's cone from its bounding sphere, as it was before 21 Dec — must go red on (3)
  * ```
  *
  * 1. **The join is the disc's own rim.** The far ground's first ring and the
@@ -54,7 +55,7 @@ import { BufferAttribute, Frustum, Matrix4, Mesh, PerspectiveCamera, Sphere, Vec
 import { SUPPORTED_PARK_SEEDS } from '../src/world/parkSeedPool.ts';
 
 const MUTATE = process.env['MUTATE'] ?? '';
-if (MUTATE && !['exact', 'short', 'nudge', 'trees-drop', 'trees-all'].includes(MUTATE)) throw new Error(`check:far-ground: unknown MUTATE=${MUTATE}`);
+if (MUTATE && !['exact', 'short', 'nudge', 'trees-drop', 'trees-all', 'trees-loose'].includes(MUTATE)) throw new Error(`check:far-ground: unknown MUTATE=${MUTATE}`);
 /** At most one rebuild per this many metres of the eye's travel, on every path. */
 const METRES_PER_REBUILD = 150;
 
@@ -143,6 +144,19 @@ if (MUTATE === 'trees-drop') {
 
 const park = buildHeadlessPark();
 if (MUTATE === 'trees-all') park.world.farScenery.trees.stopCulling();
+if (MUTATE === 'trees-loose') {
+  // The cone as it was first written: the angle the patch's bounding sphere
+  // subtends from the planet's centre. The sphere is a tree's height deep, so
+  // this cone is about a degree too wide, and drew patches wholly over the
+  // horizon — what (3) must see.
+  const chooser = park.world.farScenery.trees as unknown as { patchSphere: Float32Array; patchAngle: Float32Array };
+  for (let p = 0; p < chooser.patchAngle.length; p += 1) {
+    const r = chooser.patchSphere[p * 4 + 3]!;
+    if (r === 0) continue;
+    const d = Math.hypot(chooser.patchSphere[p * 4]!, chooser.patchSphere[p * 4 + 1]! - PLANET_CENTRE_WORLD_Y, chooser.patchSphere[p * 4 + 2]!);
+    chooser.patchAngle[p] = Math.asin(Math.min(1, r / d));
+  }
+}
 const far = park.world.garden.farGround;
 const terrain = park.world.garden.group.getObjectByName('terrain') as Mesh | undefined;
 if (!terrain) throw new Error('no terrain mesh in the garden');
