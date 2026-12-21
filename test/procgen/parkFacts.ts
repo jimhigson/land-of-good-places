@@ -698,6 +698,17 @@ export interface DrawnReachFact {
   readonly vertices: number;
   readonly objects: number;
   readonly excludedRoots: readonly string[];
+  /**
+   * The countryside past the park (`farScenery.ts`), left out by root and
+   * named here so the clause can say so: it is the rest of the planet, and is
+   * drawn past the equator on purpose. It is not laid by `terrainHeight`'s
+   * column there — `farGround.ts`'s `groundY` eases the column's waves out by
+   * 88 deg and is the bare sphere beyond — so the formulation limit the clause
+   * polices is not one it can hit.
+   */
+  readonly countrysideRoot: string;
+  /** Vertices under {@link countrysideRoot}, which the sweep did not walk. */
+  readonly countrysideVertices: number;
 }
 
 /**
@@ -2264,6 +2275,18 @@ export async function buildParkFacts(seed: number, restart = 0): Promise<ParkFac
     // 907 m "past the equator": the 2 Oct trap a third time, for want of a
     // line nobody was told to write.
     const excluded: readonly import('three').Object3D[] = world.drawnSpaces.interiorRoots();
+    // The countryside past the park — the far ground, the road round the
+    // planet and its trees — is the rest of the planet, out to the antipode on
+    // purpose: see `DrawnReachFact.countrysideRoot` for why the equator is not
+    // a limit there. Counted rather than walked, so the clause can say what it
+    // did not cover.
+    const countryside = world.farScenery.root;
+    let countrysideVertices = 0;
+    countryside.traverse((node) => {
+      const position = (node as { geometry?: import('three').BufferGeometry }).geometry?.getAttribute('position');
+      if (!position) return;
+      countrysideVertices += position.count * (node instanceof ReachInstancedMesh ? node.count : 1);
+    });
     const instance = new reachThree.Matrix4();
     const toWorld = new reachThree.Matrix4();
     const vertex = new reachThree.Vector3();
@@ -2272,7 +2295,7 @@ export async function buildParkFacts(seed: number, restart = 0): Promise<ParkFac
     let vertices = 0;
     let objects = 0;
     const visit = (node: import('three').Object3D): void => {
-      if (excluded.includes(node as never)) return;
+      if (excluded.includes(node as never) || node === countryside) return;
       const geometry = (node as { geometry?: import('three').BufferGeometry }).geometry;
       const position = geometry?.getAttribute('position');
       if (position) {
@@ -2309,6 +2332,8 @@ export async function buildParkFacts(seed: number, restart = 0): Promise<ParkFac
       vertices,
       objects,
       excludedRoots: excluded.map((root) => root.name || root.type),
+      countrysideRoot: countryside.name || countryside.type,
+      countrysideVertices,
     };
   })();
 

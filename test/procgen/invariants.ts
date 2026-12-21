@@ -13724,7 +13724,10 @@ const theGroundIsTheSphereItClaimsToBe: Invariant = (facts) => {
   // this branch sizes that work. Until it lands, this bound is honest about
   // being the formulation's and not the sphere's.
   // Asked of what is DRAWN, not of the outline: the outline is the smallest
-  // thing out there. `reach` stays the radial sweep's extent above.
+  // thing out there. `reach` stays the radial sweep's extent above. The one
+  // drawn thing left out is the countryside past the park (`farScenery.ts`),
+  // which is the rest of the planet and does not use the column past the
+  // equator — see `DrawnReachFact.countrysideRoot`; the note below says so.
   const drawn = facts.drawnReach;
   if (drawn.vertices === 0) {
     fouls.push(
@@ -13862,7 +13865,10 @@ const theGroundIsTheSphereItClaimsToBe: Invariant = (facts) => {
       `before the equator, ${(Math.PI * GROUND_SPHERE_RADIUS - drawnWalk).toFixed(0)} m of walking ` +
       `before the antipode. Covers ${drawn.vertices} vertices of ${drawn.objects} objects in the ` +
       `built scene; does NOT cover ${drawn.excludedRoots.join(', ')} (interiors, excluded by root), ` +
-      "the bus journey's own lane scene, or anything only added once a frame runs.\n",
+      `the ${drawn.countrysideVertices} vertices under '${drawn.countrysideRoot}' (the countryside past ` +
+      "the park, drawn to the antipode on purpose and laid on the bare sphere past the equator rather " +
+      "than on terrainHeight's column — `farGround.ts`; the road round the planet is held to its " +
+      "grass by its own clause in this file), the bus journey's own lane scene, or anything only added once a frame runs.\n",
   );
   return fouls;
 };
