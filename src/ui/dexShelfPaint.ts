@@ -81,8 +81,15 @@ export interface PaintedSection {
   readonly width: number;
   readonly height: number;
   readonly quads: readonly PaintedQuad[];
-  /** What each plate was painted as — read back by the checks, never by the game. */
-  readonly plates: ReadonlyMap<string, { readonly alpha: number; readonly words: string }>;
+  /** Where each plate was painted, and its words — read back by the checks, never by the game. */
+  readonly plates: ReadonlyMap<string, PaintedPlate>;
+}
+
+export interface PaintedPlate {
+  readonly words: string;
+  readonly inUse: boolean;
+  /** Where on the canvas, CSS px. */
+  readonly from: Rect;
 }
 
 /** The plate font at the root scale. */
@@ -159,7 +166,7 @@ export function paintSection(layout: LayoutSection, section: PaintSection, style
   cursor = snap(cursor + heading.h);
 
   // The plates, a row at a time: a strip the bookcase's width per row.
-  const plates = new Map<string, { alpha: number; words: string }>();
+  const plates = new Map<string, PaintedPlate>();
   const rows = new Map<number, number>();
   for (const cubby of layout.cubbies) {
     let rowTop = rows.get(cubby.row);
@@ -171,12 +178,12 @@ export function paintSection(layout: LayoutSection, section: PaintSection, style
     const data = section.cubbies[cubby.index - (layout.cubbies[0]?.index ?? 0)];
     const found = data?.found ?? false;
     const inUse = data?.inUse ?? false;
-    const alpha = found ? 1 : MISSING_PLATE_ALPHA;
-    plates.set(cubby.id, { alpha, words: cubby.lines.join(' ') });
     const plate = cubby.plate;
+    const from: Rect = { x: plate.x - originX, y: rowTop, w: plate.w, h: plate.h };
+    plates.set(cubby.id, { words: cubby.lines.join(' '), inUse, from });
     jobs.push({
       at: plate,
-      from: { x: plate.x - originX, y: rowTop, w: plate.w, h: plate.h },
+      from,
       lift: 0,
       paint: (ctx, x, y) => paintPlate(ctx, x, y, plate, cubby.lines, found, inUse, style),
     });
@@ -372,6 +379,34 @@ export function paintEmoji(emoji: string, sizePx: number, dpr: number, hidden: b
     ctx.fillRect(0, 0, side, side);
   }
   return canvas;
+}
+
+/**
+ * **For the checks**: how strongly a plate was painted, read back off the
+ * painted pixels — 1 for a found thing's plate, {@link MISSING_PLATE_ALPHA}
+ * for a missing one's, faded towards the bookcase's wood. Read from the
+ * plate's own ground in its top-left corner, clear of its words. `null` for a
+ * plate this section did not paint.
+ */
+export function plateStrength(painted: PaintedSection, id: string): number | null {
+  const plate = painted.plates.get(id);
+  const ctx = painted.canvas.getContext('2d');
+  if (!plate || !ctx) return null;
+  const dpr = painted.canvas.width / painted.width;
+  const pixel = ctx.getImageData(Math.floor((plate.from.x + 1) * dpr), Math.floor((plate.from.y + 1) * dpr), 1, 1).data;
+  const ground = plate.inUse ? SHELF_COLOURS.plateInUse : SHELF_COLOURS.plate;
+  const wood = SHELF_COLOURS.caseWood;
+  // Along the channel the fade moves furthest: how far from the plate's own colour towards the wood.
+  let spread = 0;
+  let toward = 0;
+  [16, 8, 0].forEach((shift, channel) => {
+    const from = (ground >> shift) & 0xff;
+    const to = (wood >> shift) & 0xff;
+    if (Math.abs(to - from) <= spread) return;
+    spread = Math.abs(to - from);
+    toward = ((pixel[channel] ?? 0) - from) / (to - from);
+  });
+  return 1 - toward;
 }
 
 function css(hex: number): string {

@@ -48,7 +48,7 @@ import {
 } from './dexCubby';
 import type { ShelfThing } from './dexShelfModels';
 import { cubbyAbove, cubbyAt, layoutShelf, starAt, type LayoutCubby, type LayoutSection, type ShelfLayout } from './dexShelfLayout';
-import { MISSING_PLATE_ALPHA, SHELF_COLOURS, paintEmoji, paintSection, plateWrapper, type PaintedSection } from './dexShelfPaint';
+import { SHELF_COLOURS, paintEmoji, paintSection, plateStrength, plateWrapper, type PaintedSection } from './dexShelfPaint';
 import { ShelfScroll } from './dexShelfScroll';
 
 /**
@@ -474,16 +474,25 @@ export class DexShelfView {
       cubby: (id) => {
         const cubby = this.cubbies.get(id);
         const section = cubby ? this.sections[cubby.layout.section] : undefined;
-        const painted = section?.painted.plates.get(id);
-        if (!cubby || !painted) return null;
+        const plate = section?.painted.plates.get(id);
+        const strength = section ? plateStrength(section.painted, id) : null;
+        if (!cubby || !plate || strength === null) return null;
         return {
           found: cubby.spec.found,
-          words: painted.words,
-          plateAlpha: painted.alpha,
+          words: plate.words,
+          plateStrength: strength,
           shelf: this.specs[cubby.layout.section]?.title ?? '',
         };
       },
-      paintedAlpha: (found) => (found ? 1 : MISSING_PLATE_ALPHA),
+      plateStrengthIf: (id, found) => {
+        // The same section painted again with this one thing marked otherwise, read the same way.
+        const cubby = this.cubbies.get(id);
+        const section = cubby ? this.sections[cubby.layout.section] : undefined;
+        const spec = cubby ? this.specs[cubby.layout.section] : undefined;
+        if (!section || !spec) return null;
+        const marked = { ...spec, cubbies: spec.cubbies.map((each) => (each.id === id ? { ...each, found } : each)) };
+        return plateStrength(this.paint(section.layout, marked), id);
+      },
       openingRect: (id) => {
         const cubby = this.cubbies.get(id);
         if (!cubby || this.height <= 0) return null;
@@ -734,7 +743,7 @@ export class DexShelfView {
     layout.sections.forEach((laid, index) => {
       const spec = this.specs[index];
       if (!spec) return;
-      const section = this.buildSection(laid, spec, style);
+      const section = this.buildSection(laid, spec);
       this.sections.push(section);
       laid.cubbies.forEach((cell, at) => {
         const cubbySpec = spec.cubbies[at];
@@ -767,7 +776,23 @@ export class DexShelfView {
     if (this.instrument) this.applyInstrument();
   }
 
-  private buildSection(laid: LayoutSection, spec: ShelfSectionSpec, style: { unit: number; dpr: number; family: string }): BuiltSection {
+  /** A section's heading, plates and badges, painted at this screen's scale. */
+  private paint(laid: LayoutSection, spec: ShelfSectionSpec): PaintedSection {
+    const picture = spec.picture ? (this.pictures.get(spec.picture) ?? null) : null;
+    return paintSection(
+      laid,
+      {
+        title: spec.title,
+        picture,
+        glyph: spec.glyph,
+        tally: spec.tally,
+        cubbies: spec.cubbies.map(({ id, found, inUse, count }) => ({ id, found, inUse, count })),
+      },
+      { unit: this.unit, dpr: this.dpr, family: `${this.family}, ${SECRET_FAMILY}` },
+    );
+  }
+
+  private buildSection(laid: LayoutSection, spec: ShelfSectionSpec): BuiltSection {
     const group = new Group();
     const opening = this.layout?.opening ?? 1;
     const frame = this.layout?.frame ?? 1;
@@ -815,18 +840,7 @@ export class DexShelfView {
     const insideMesh = new Mesh(inside.geometry(), this.woodMaterial);
 
     // The words: the heading, the plates and the badges, painted.
-    const picture = spec.picture ? (this.pictures.get(spec.picture) ?? null) : null;
-    const painted = paintSection(
-      laid,
-      {
-        title: spec.title,
-        picture,
-        glyph: spec.glyph,
-        tally: spec.tally,
-        cubbies: spec.cubbies.map(({ id, found, inUse, count }) => ({ id, found, inUse, count })),
-      },
-      { ...style, family: `${style.family}, ${SECRET_FAMILY}` },
-    );
+    const painted = this.paint(laid, spec);
     const texture = new CanvasTexture(painted.canvas);
     texture.colorSpace = SRGBColorSpace;
     texture.generateMipmaps = false;
@@ -1045,9 +1059,14 @@ export class DexShelfView {
 /** What {@link DexShelfView.probe} hands the checks. */
 export interface ShelfProbe {
   ready(): boolean;
-  cubby(id: string): { found: boolean; words: string; plateAlpha: number; shelf: string } | null;
-  /** The alpha the painter gives a plate, found or not — the control for `cubby`'s reading. */
-  paintedAlpha(found: boolean): number;
+  /** Its plate's strength is read back off the painted pixels: 1 is full, a missing thing's is faded. */
+  cubby(id: string): { found: boolean; words: string; plateStrength: number; shelf: string } | null;
+  /**
+   * The same reading off the same section painted again with this thing
+   * marked found or not — the control that proves `cubby`'s reading can see a
+   * faded plate.
+   */
+  plateStrengthIf(id: string, found: boolean): number | null;
   /** The opening's rectangle on the page, as drawn this frame. */
   openingRect(id: string): ScreenRect | null;
   scrollTo(id: string): void;
