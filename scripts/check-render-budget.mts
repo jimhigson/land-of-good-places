@@ -146,11 +146,23 @@ interface Scene {
  * reptile house 371 / 473,082 -> 358 / 189,002; castle 332 / 185,674 -> 297 /
  * 119,246; hotel 272 / 154,488 -> 270 / 106,736; Rail Race 1142 / 1,986,952 ->
  * 951 / 1,564,021. The arcade, held exact, is re-measured beside its entry.
+ *
+ * **Re-measured for the grid of squares** (21 Dec 2026, `world/cullSquares.ts`):
+ * the world is filed once into 8 m squares and ranges of buffers already on the
+ * card are drawn, nothing re-uploaded per frame; a square the edge of the view
+ * crosses is drawn by cell, not item by item, and meshes whose instances are
+ * rewritten every frame (the reptiles) go back to three whole. Same method,
+ * every space settled only once the culler has filed the world. Per item ->
+ * squares: park 324 / 411,850 -> 342 / 447,443; library 245 / 277,632 -> 247 /
+ * 322,330; reptile house 358 / 189,002 -> 361 / 295,352; castle 297 / 119,246
+ * -> 281 / 106,208; hotel 270 / 106,736 -> 258 / 91,910; Rail Race 951 /
+ * 1,564,021 -> 997 / 1,559,658; the arcade beside its entry. Every one is under
+ * main's (the figures before item culling, above).
  */
 const BUDGETS: Readonly<Record<string, Scene>> = {
-  park: { path: '/spawn', space: 'garden', draws: 324, tris: 411_850 },
-  library: { path: '/library', space: 'library', draws: 245, tris: 277_632 },
-  'reptile house': { path: '/reptile-house', space: 'reptileHouse', draws: 358, tris: 189_002 },
+  park: { path: '/spawn', space: 'garden', draws: 342, tris: 447_443 },
+  library: { path: '/library', space: 'library', draws: 247, tris: 322_330 },
+  'reptile house': { path: '/reptile-house', space: 'reptileHouse', draws: 361, tris: 295_352 },
   // The arcade (#791) **with the claw machine in it** (#825): its room, entered
   // through `/arcade`. The empty room measured 93 / 62,980 on feat/arcade-791
   // (seed 5, Apple M4 Pro, three runs); this branch without the machine,
@@ -193,12 +205,13 @@ const BUDGETS: Readonly<Record<string, Scene>> = {
   // went), which took the room to 110,048 over the old ceiling; then RiPika,
   // modelled (#1000), who walks in her parade, came in 10,600 triangles
   // lighter than the procedural one. Main: 106 / 99,448 (`?itemCull=0` on
-  // this branch measures the same). Item culling: **106 / 99,244**.
-  arcade: { path: '/arcade', space: 'arcade', draws: 106, tris: 99_244, triHeadroom: 1 },
-  castle: { path: '/castle', space: 'castle.', draws: 297, tris: 119_246 },
-  hotel: { path: '/hotel', space: 'hotel.', draws: 270, tris: 106_736 },
+  // this branch measures the same). Item culling: **106 / 99,244**. The grid
+  // of squares (21 Dec): **106 / 99,444** — whole cells where items were.
+  arcade: { path: '/arcade', space: 'arcade', draws: 106, tris: 99_444, triHeadroom: 1 },
+  castle: { path: '/castle', space: 'castle.', draws: 281, tris: 106_208 },
+  hotel: { path: '/hotel', space: 'hotel.', draws: 258, tris: 91_910 },
   // Riding, so the space is whatever the track passes through; `riding` is the guard.
-  'rail race': { path: '/rail-race', space: '', riding: true, draws: 951, tris: 1_564_021 },
+  'rail race': { path: '/rail-race', space: '', riding: true, draws: 997, tris: 1_559_658 },
 };
 
 const at = (path: string): string => `${BASE}${path}${path.includes('?') ? '&' : '?'}seed=${SEED}&perf=1&clock=0`;
