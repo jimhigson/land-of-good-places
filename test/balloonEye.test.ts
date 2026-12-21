@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Group, PerspectiveCamera, Raycaster, Vector2, Vector3, type Object3D } from 'three';
-import { BALLOON_FLOOR_TOP, BALLOON_HER_SPOT, createHotAirBalloon } from '../src/art/models/hotAirBalloon.ts';
+import { BALLOON_BASKET_HALF_WIDTH, BALLOON_FLOOR_TOP, BALLOON_HER_SPOT, createHotAirBalloon } from '../src/art/models/hotAirBalloon.ts';
 import { KID_EYE_HEIGHT } from '../src/art/models/kid.ts';
 import { fitCameraToViewport } from '../src/core/RideCamera.ts';
 import { BALLOON_EYE, BALLOON_EYE_YAW, BALLOON_LENS } from '../src/world/balloon/eye.ts';
@@ -11,9 +11,10 @@ import { BALLOON_EYE, BALLOON_EYE_YAW, BALLOON_LENS } from '../src/world/balloon
  * window, portrait and landscape, and asking what each ray meets first.
  *
  * Jim, 19 Dec 2026, first person in a see-through basket; 21 Dec, the view
- * from it: the near rim and weave filled the bottom of a portrait phone. The
- * control is the eye as it was (her own eye height, pitched -0.16), which must
- * measure as the fault this was written for, or a pass here means nothing.
+ * from it: the near rim and the woven sides filled the bottom third of a
+ * portrait phone (33% of this grid, eye at her own height pitched -0.16), and
+ * then the sides were opened. The control is a view that must be mostly
+ * basket — her feet, on the woven floor — or a pass here means nothing.
  */
 
 const PORTRAIT = { width: 390, height: 844 } as const;
@@ -111,10 +112,15 @@ const report = (label: string, s: Record<Part, number>): void => {
 };
 
 describe('the eye in the balloon basket', () => {
-  it('control: the eye as it was had the basket across the bottom of a portrait phone', () => {
-    const before = shares(BEFORE, BEFORE_PITCH, PORTRAIT);
-    report('BEFORE, portrait, at rest', before);
-    expect(before.basket).toBeGreaterThan(0.3);
+  it('control: from her own eyes, looking straight at her feet, the grid sees the woven floor', () => {
+    // The instrument must be able to see basket, or "under 12%" below means
+    // nothing. Not the old eye against today's basket: with the sides opened
+    // (Jim, 21 Dec) that measures 15%, where the old eye over the old woven
+    // sides measured 33% — the reason this file exists.
+    const atHerFeet = shares(BEFORE, -1.45, PORTRAIT);
+    report('control, her eyes, looking at her feet', atHerFeet);
+    expect(atHerFeet.basket).toBeGreaterThan(0.3);
+    report('the eye as it was, portrait, at rest', shares(BEFORE, BEFORE_PITCH, PORTRAIT));
   });
 
   for (const [name, window] of [
@@ -139,6 +145,42 @@ describe('the eye in the balloon basket', () => {
       expect(up.envelope).toBeGreaterThan(0.25);
     });
   }
+
+  it('has open sides: level rays out through each side, between the floor and the rail, meet nothing', () => {
+    // Jim, 21 Dec 2026: "make the sides more open, and only the woven latice
+    // on the floor". Corner posts and the top rail, and open air between: a
+    // grid of level rays fired out through each side's panel — above the
+    // floor's frame, under the rail, between the posts — and the share that
+    // meets any part of the basket on its way out.
+    const balloon = createHotAirBalloon();
+    balloon.root.updateMatrixWorld(true);
+    const raycaster = new Raycaster();
+    const between = BALLOON_BASKET_HALF_WIDTH - 0.25;
+    for (const [name, out] of [
+      ['front', new Vector3(0, 0, 1)],
+      ['back', new Vector3(0, 0, -1)],
+      ['left', new Vector3(-1, 0, 0)],
+      ['right', new Vector3(1, 0, 0)],
+    ] as const) {
+      const along = new Vector3(out.z, 0, -out.x);
+      let blocked = 0;
+      let fired = 0;
+      for (let i = 0; i <= 12; i++) {
+        for (let j = 0; j <= 8; j++) {
+          const from = along
+            .clone()
+            .multiplyScalar(-between + (2 * between * i) / 12)
+            .setY(0.25 + ((1.05 - 0.25) * j) / 8);
+          raycaster.set(from, out);
+          raycaster.far = BALLOON_BASKET_HALF_WIDTH + 0.2;
+          fired += 1;
+          if (raycaster.intersectObject(balloon.basket, true).length > 0) blocked += 1;
+        }
+      }
+      process.stderr.write(`balloonEye: side ${name.padEnd(5)} ${blocked} of ${fired} level rays blocked on the way out\n`);
+      expect(blocked / fired, name).toBeLessThan(0.05);
+    }
+  });
 
   it('is clear of every part of the balloon, so nothing clips at the lens', () => {
     const near = clearance(NOW);
