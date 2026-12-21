@@ -92,9 +92,18 @@ export interface PaintedPlate {
   readonly from: Rect;
 }
 
+/**
+ * A painted font, `rem` times the root scale — and never under 1: the TEXT
+ * RULE's minimum, which `check:text` holds the stylesheet to and cannot see
+ * in a canvas. Every word on the shelf is sized through this.
+ */
+function textFont(style: Pick<PaintStyle, 'unit' | 'family'>, rem: number, weight = ''): string {
+  return `${weight ? `${weight} ` : ''}${Math.max(1, rem) * style.unit}px ${style.family}`;
+}
+
 /** The plate font at the root scale. */
 export function plateFont(style: Pick<PaintStyle, 'unit' | 'family'>): string {
-  return `800 ${style.unit}px ${style.family}`;
+  return textFont(style, 1, '800');
 }
 
 /**
@@ -273,7 +282,7 @@ function paintHeading(
     ctx.arc(cx, middle, r - unit * STAR_RING, 0, Math.PI * 2);
     ctx.fillStyle = fill;
     ctx.fill();
-    ctx.font = `${unit * 1.3}px ${style.family}`;
+    ctx.font = textFont(style, 1.3);
     ctx.textAlign = 'center';
     ctx.fillText('⭐', cx, middle);
     right = x + (star.x - rect.x) - unit * 0.5;
@@ -283,7 +292,7 @@ function paintHeading(
   if (section.picture) {
     ctx.drawImage(section.picture, left, middle - icon / 2, icon, icon);
   } else {
-    ctx.font = `${icon}px ${style.family}`;
+    ctx.font = textFont(style, icon / unit);
     ctx.fillStyle = css(SHELF_COLOURS.ink);
     ctx.textAlign = 'left';
     ctx.fillText(section.glyph, left, middle);
@@ -295,7 +304,7 @@ function paintHeading(
   ctx.fillText(section.title, left, middle);
   if (section.tally) {
     ctx.globalAlpha = TALLY_ALPHA;
-    ctx.font = `700 ${unit}px ${style.family}`;
+    ctx.font = textFont(style, 1, '700');
     ctx.textAlign = 'right';
     ctx.fillText(section.tally, right, middle);
     ctx.globalAlpha = 1;
