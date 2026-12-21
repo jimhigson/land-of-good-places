@@ -412,6 +412,8 @@ function modelFor(thing: Exclude<IconThing, { readonly kind: 'facePaint' }>): Mo
       // nor is the bag, which is a tab of its own.
       const kid = createKidWithLook({ ...thing.look, hatId: '', keychainId: '', glasses: null, facePaint: null });
       kid.backpackAnchor.visible = false;
+      // Her head hangs off her body: not drawn, or the picture is just her.
+      kid.head.visible = false;
       return { handle: kid, drawn: kid.body };
     }
     case 'hair': {

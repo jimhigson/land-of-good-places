@@ -424,10 +424,18 @@ function tabPicture(id: TabId, look: KidLook): IconThing | null {
     case 'hat':
       return (look.hatId ? catalogueThing(look.hatId) : null) ?? { kind: 'kidHead', look: { ...look, hatId: '' } };
     case 'glasses':
-      return look.glasses ? { kind: 'glasses', glasses: look.glasses } : { kind: 'kidHead', look: { ...look, glasses: null } };
+      return look.glasses ? { kind: 'glasses', glasses: look.glasses } : noGlassesPicture(look);
     default:
       return null;
   }
+}
+
+/**
+ * Her face without glasses — and without her hat, so it is not the very
+ * picture "Me" shows beside it whenever she has a hat on.
+ */
+function noGlassesPicture(look: KidLook): IconThing {
+  return { kind: 'kidHead', look: { ...look, glasses: null, hatId: '' } };
 }
 
 /**
@@ -821,7 +829,7 @@ export class CharacterCreation {
       this.pictures.set('none:glasses', {
         slot: noGlasses,
         fallback: GLASSES_OPTIONS.none.glyph,
-        picture: (look) => ({ kind: 'kidHead', look: { ...look, glasses: null } }),
+        picture: noGlassesPicture,
         key: '',
       });
     }
