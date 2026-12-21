@@ -1,4 +1,4 @@
-import { Fog, PerspectiveCamera, Vector3, type Camera, type Scene } from 'three';
+import { Fog, PerspectiveCamera, Raycaster, Vector2, Vector3, type Camera, type Scene } from 'three';
 import { doorwayTapTarget } from './entities/doorwayTap';
 import { lerp, smoothstep } from './core/mathUtils';
 import { FrameStrides } from './entities/frameStrides';
@@ -743,6 +743,14 @@ export class Game {
           this.tvWatch.tap(point.ndcX, point.ndcY);
           return;
         }
+        // Floating down under a parachute, a tap on the park is where to
+        // steer for — a phone's way of steering, as the stick and the keys are.
+        if (this.world.balloon?.parachuting) {
+          this.parachuteTap.set(point.ndcX, point.ndcY);
+          this.parachuteRay.setFromCamera(this.parachuteTap, this.cameraOverride ?? this.camera.camera);
+          if (this.tapNavigator.pick(this.parachuteRay.ray, this.parachuteAim)) this.world.balloon.steerParachuteTo(this.parachuteAim.x, this.parachuteAim.z);
+          return;
+        }
         // A tap where a wild pet's "Catch it!" was a moment ago is a press on
         // it: the chip rides a running creature and can slip out from under a
         // finger (`ActionChips.claimTap`).
@@ -1341,6 +1349,7 @@ export class Game {
     // mid-flight, she is put down on the deck behind the iris.
     const balloon = this.world.balloon;
     if (balloon) {
+      balloon.onJumpOut = () => this.balloonJumped();
       balloon.onRideChange = (riding, home) => {
         if (riding) {
           this.balloonZoom = this.camera.targetZoom;
@@ -3300,7 +3309,11 @@ export class Game {
     // Nothing to hop while a slide has hold of you or while a panel is up, and
     // the buttons sit right where the view of the ride — or the panel's own OK
     // button — is. See {@link screenIsBusy}.
-    this.screenControls.setVisible(!this.screenIsBusy());
+    // …except up in the hot air balloon, where the hop button is how she
+    // jumps out (Jim, 21 Dec 2026), and wears a parachute to say so.
+    const jumpOut = (this.world.balloon?.canJumpOut ?? false) && !gameStore.get().paused;
+    this.screenControls.setVisible(!this.screenIsBusy() || jumpOut);
+    this.screenControls.setParachuteAvailable(jumpOut);
     this.screenControls.setRideEndVisible(this.endableRide() !== null);
     // The subtitles only once the view has arrived at the telly, not on the way
     // in — and the remote out of her hand to its corner then too.
@@ -3734,6 +3747,10 @@ export class Game {
 
   /** The balloon's camera move under way: `'in'`, her getting in; `'out'`, getting out ({@link advanceBalloonShot}). */
   private balloonShot: 'in' | 'out' | null = null;
+  /** A tap while she floats down under a parachute, turned into the ground point she steers for. */
+  private readonly parachuteTap = new Vector2();
+  private readonly parachuteRay = new Raycaster();
+  private readonly parachuteAim = new Vector3();
   private readonly balloonGlide = new RideGlide();
   /** Seconds into the move home out of her eyes. */
   private balloonOutFor = 0;
@@ -3796,6 +3813,30 @@ export class Game {
       this.player.group.visible = true;
       this.camera.setZoomTarget(this.balloonZoom);
     }
+  }
+
+  /**
+   * **Out she jumps** (Jim, 21 Dec 2026): the view glides out of her eyes onto
+   * her own camera, which follows her and her pets down under their chutes —
+   * the way home's glide does ({@link balloonHome}), at the zoom she had before
+   * she got in.
+   */
+  private balloonJumped(): void {
+    const eye = this.world.balloon?.rideView?.camera ?? null;
+    this.camera.snapToPlayer(this.player.position);
+    this.camera.snapZoomTarget(this.balloonZoom);
+    if (!eye || this.cameraOverride !== eye) {
+      this.balloonShot = null;
+      this.cameraOverride = null;
+      this.player.group.visible = true;
+      return;
+    }
+    this.balloonGlide.start(eye, this.player.position);
+    eye.getWorldPosition(this.balloonEye);
+    this.balloonOutFor = 0;
+    this.balloonShot = 'out';
+    this.cameraOverride = this.balloonGlide.camera;
+    this.advanceBalloonShot(0);
   }
 
   /** Home on the deck: her own camera put close on her, and the view glides there from her eyes as she gets out. */

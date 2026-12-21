@@ -812,6 +812,9 @@ function companionsAboard(holder: RideHolder, before: number): void {
   } else if (ride === 'carried by the ride') {
     ok = before === 0 ? line.out === 0 : line.out === 1 && line.unseen === 0;
     wanted = 'one out, drawn, carried down the chute behind her, the rest in her backpack';
+  } else if (ride === 'every one carried by the ride') {
+    ok = line.out === before && line.seated === before && line.unseen === 0;
+    wanted = `all ${before} of her line out, each in a seat of its own under its own chute (jumping out of the hot air balloon)`;
   } else if (ride === 'drawn by the ride') {
     ok = line.out === 0 && world.ferrisWheel.companionsAboard === (before === 0 ? 0 : 1);
     wanted = `none of her line out, and ${before === 0 ? 'nobody' : 'her companion'} in the car's own chair (it seats ${world.ferrisWheel.companionsAboard})`;
@@ -2903,6 +2906,10 @@ const NOT_DRIVEN: Readonly<Record<string, string>> = {
     "/face-paint: FacePaintStall.requestOpen, reached only from Game's deep-link dispatch (Game is not constructible headless) — the same Player.teleport, onto the stall's own stand spot, the one its chip walks her to",
   'src/world/coaster/Coaster.ts: this.player.endRide({ x, y: terrainHeight(x, z), z, facing: 0 });':
     "the Sky Cruiser on a park with no station (one decided before the station existed): its rider put down at the plan's exit; this park has a station, and its deck's put-down is driven",
+  'src/world/balloon/BalloonRide.ts: player.beginRide(jump.holder);':
+    "jumping out of the hot air balloon (Jim, 21 Dec 2026): driven by check:parachute on three parks, which jumps her out by the jump button and `/parachute` and judges every landing by its own measures — kept out of here, which already runs to the edge of its shard's clock",
+  'src/world/balloon/ParachuteJump.ts: player.endRide({ x: _at.x, y: _at.y, z: _at.z, facing: this.facing });':
+    "the parachute's landing, through the put-down rule like every other: driven by check:parachute on three parks, which asserts the rule leaves her on her landing spot and every spot is walkable ground inside the park",
   'src/Game.ts: this.endableRide()?.endRide();':
     "Escape, Start, B or the touch End ride button on the Sky Cruiser or the train: Game is not constructible headless — Coaster.endRide is its letHerOff(), the deck put-down Player.letGo drives here; ParkTrain.endRide, the train's, is driven here itself (ended between platforms)",
 };

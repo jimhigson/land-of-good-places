@@ -1,6 +1,7 @@
 import { InstancedMesh, Matrix4, Mesh, Vector3, type BufferGeometry, type Object3D } from 'three';
 import { isOutlineMesh } from '../../art/style/materials';
 import type { Physics } from '../../physics/Physics';
+import { PARK_EDGE_SOLID } from '../parkEdgeLeash';
 import type { BoundaryExtent } from '../boundary';
 import { altitudeAt, liftFromGround, planetRadiusAt, terrainHeight, upAt } from '../terrain';
 import type { ObstacleTops } from './flight';
@@ -112,6 +113,15 @@ export class DrawnTops implements ObstacleTops {
   }
 
   topNear(x: number, z: number, radius: number): number {
+    return this.tallestNear(x, z, radius, false);
+  }
+
+  topUnder(x: number, z: number, radius: number): number {
+    return this.tallestNear(x, z, radius, true);
+  }
+
+  /** {@link topNear} and {@link topUnder}: `drawnOnly` leaves the park edge's undrawn leash out of the solid reading. */
+  private tallestNear(x: number, z: number, radius: number, drawnOnly: boolean): number {
     let top = Number.NEGATIVE_INFINITY;
     const reach = Math.ceil(radius / CELL);
     const cx = Math.round((x - this.minX) / CELL);
@@ -129,18 +139,18 @@ export class DrawnTops implements ObstacleTops {
     }
     if (this.physics) {
       // The middle and a ring round it at the radius: what is solid there.
-      top = Math.max(top, this.solidTop(x, z));
+      top = Math.max(top, this.solidTop(x, z, drawnOnly));
       for (let k = 0; k < 8; k += 1) {
         const a = (k / 8) * Math.PI * 2;
-        top = Math.max(top, this.solidTop(x + Math.sin(a) * radius, z + Math.cos(a) * radius));
-        top = Math.max(top, this.solidTop(x + Math.sin(a) * radius * 0.5, z + Math.cos(a) * radius * 0.5));
+        top = Math.max(top, this.solidTop(x + Math.sin(a) * radius, z + Math.cos(a) * radius, drawnOnly));
+        top = Math.max(top, this.solidTop(x + Math.sin(a) * radius * 0.5, z + Math.cos(a) * radius * 0.5, drawnOnly));
       }
     }
     return top;
   }
 
   /** The radius from the planet's centre of the top of whatever is solid straight down the planet's up at (x, z), or -Infinity. */
-  private solidTop(x: number, z: number): number {
+  private solidTop(x: number, z: number, drawnOnly: boolean): number {
     const physics = this.physics;
     if (!physics) return Number.NEGATIVE_INFINITY;
     const R = physics.R;
@@ -154,7 +164,10 @@ export class DrawnTops implements ObstacleTops {
       undefined,
       undefined,
       undefined,
-      (collider) => physics.infoOf(collider)?.what !== 'ground' && physics.moverOf(collider) === undefined,
+      (collider) => {
+        const what = physics.infoOf(collider)?.what;
+        return what !== 'ground' && physics.moverOf(collider) === undefined && !(drawnOnly && what === PARK_EDGE_SOLID);
+      },
     );
     if (!hit) return Number.NEGATIVE_INFINITY;
     return planetRadiusAt(_from.x - _up.x * hit.timeOfImpact, _from.y - _up.y * hit.timeOfImpact, _from.z - _up.z * hit.timeOfImpact);

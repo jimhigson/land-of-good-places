@@ -363,12 +363,25 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
   private rideChanged(holder: RideHolder | null): void {
     const was = this.aboard;
     if (was && was.holder === holder) return;
-    if (was) this.disembark();
+    // Handed straight on to a ride that carries every one of them (out of the
+    // hot air balloon under parachutes): nobody is put down in between — her
+    // companion goes from its seat in the basket to its own chute, and the
+    // rest come out of her backpack to theirs.
+    if (was && holder?.companion === 'every one carried by the ride') this.aboard = null;
+    else if (was) this.disembark();
     if (holder) this.embark(holder);
   }
 
   private embark(holder: RideHolder): void {
     const ride = holder.companion;
+    if (ride === 'every one carried by the ride') {
+      // Her whole line out, each in the seat the ride gives it every frame
+      // ({@link carryUnderChutes}).
+      this.aboard = { holder, ride, companion: null, stays: true };
+      this.signature = null;
+      this.sync(gameStore.get());
+      return;
+    }
     if (ride === 'not a ride') {
       // Nothing carries her anywhere, and the place looks after her line.
       this.aboard = { holder, ride, companion: null, stays: true };
@@ -392,6 +405,10 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
   private disembark(): void {
     const was = this.aboard;
     this.aboard = null;
+    if (was?.ride === 'every one carried by the ride') {
+      this.landEveryone();
+      return;
+    }
     if (!was || was.stays) return;
     const rode = this.members.find((member) => member.onSeat) ?? null;
     rode?.leaveSeat();
@@ -405,6 +422,49 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
       rode.hop(0);
     }
   }
+
+  /**
+   * **Every one of her line under its own parachute, this frame** — jumping out
+   * of the hot air balloon (`world/balloon/ParachuteJump.ts`, Jim 21 Dec 2026:
+   * *"Pets get them too (smaller ones)"*). Called every frame of the descent
+   * with the seat each one floats in by its place in her line, and how far the
+   * chutes are open; each member draws its own chute, in its own colours
+   * ({@link ParadeMember.setParachute}). The slide's way exactly
+   * ({@link ridePetsDownSlide}): the ride offers seats, the parade puts the
+   * animals in them, and nothing crosses back but the count.
+   */
+  carryUnderChutes(seatFor: (slot: number, seat: CompanionSeat) => void, open: number): number {
+    for (let slot = 0; slot < this.members.length; slot += 1) {
+      const member = this.members[slot]!;
+      seatFor(slot, this.chuteSeat);
+      member.rideSeat(this.chuteSeat);
+      member.setParachute(open);
+    }
+    return this.members.length;
+  }
+
+  /**
+   * **Down, round her** — the parachutes' landing: each of her line where it
+   * came down, its chute folded away, its body put on the ground it fits on
+   * there (`ParadeMember.placeAt`), and her line formed up behind her where
+   * there is room ({@link formUpBehind}), so they walk on with her.
+   */
+  private landEveryone(): void {
+    for (const member of this.members) {
+      member.setParachute(0);
+      if (!member.onSeat) continue;
+      member.leaveSeat();
+      const at = member.root.position;
+      member.placeAt(at.x, at.y, at.z, this.player.group.rotation.y);
+    }
+    this.formUpBehind();
+    this.signature = null;
+    this.sync(gameStore.get());
+    this.rippleHop();
+  }
+
+  /** The seat {@link carryUnderChutes} fills for each of her line in turn. */
+  private readonly chuteSeat: CompanionSeat = { x: 0, y: 0, z: 0, facing: 0, turn: new Quaternion() };
 
   /**
    * **Her companion steps down off its seat while she is still aboard** — the

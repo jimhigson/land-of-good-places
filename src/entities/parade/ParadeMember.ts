@@ -4,6 +4,8 @@ import { disposeTree } from '../../art/style/materials';
 import { hasWalk, type AssetHandle, type CreatureHandle } from '../../art/style/asset';
 import type { Expression } from '../../art/style/faces';
 import { createJetpack, type JetpackHandle } from '../../art/models/jetpack';
+import { coloursOf, createParachute, KID_CHUTE, type ParachuteHandle } from '../../art/models/parachute';
+import { PALETTE } from '../../art/style/bridge';
 import { PET_CLOTHES, loadPetClothes, measurePetFit, wearOutfit, type PetFit, type WornOutfit } from '../../art/models/petClothes';
 import { petClothesLive } from '../../state/petClothesPreview';
 import type { PetOutfit } from '../../state/types';
@@ -272,6 +274,10 @@ const X_AXIS = /* @__PURE__ */ new Vector3(1, 0, 0);
  * the toy's back. Better slightly too big and obviously a jet pack.
  */
 const MIN_JETPACK_SCALE = 0.28;
+/** A pet's parachute against hers, by its height against hers: never smaller than this, so a mouse's still reads… */
+const PET_CHUTE_SMALLEST = 0.38;
+/** …and never as big as hers, however big the pet: Jim's "smaller ones". */
+const PET_CHUTE_LARGEST = 0.72;
 
 export class ParadeMember {
   /** The purchase this member *is* — the key everything else identifies it by. */
@@ -401,6 +407,8 @@ export class ParadeMember {
    * this is a `new` per take-off otherwise.
    */
   private jetpack: JetpackHandle | null = null;
+  /** Its own parachute, built the first time it jumps out of the balloon with her ({@link setParachute}). */
+  private chute: ParachuteHandle | null = null;
   private flying = false;
 
   /**
@@ -1269,6 +1277,34 @@ export class ParadeMember {
   }
 
   /**
+   * **Its own parachute, open this much** — 0 packed away, 1 full (a little
+   * past for the pop as it fills). Jim, 21 Dec 2026, jumping out of the hot air
+   * balloon: *"Pets get them too (smaller ones)"*. The jet pack's rule, and
+   * built the jet pack's way ({@link buildJetpack}): sized from this one's own
+   * measured height and smaller than hers however big it is, in its own two
+   * colours read off it as drawn (`coloursOf`) with a cream gore between, and
+   * hung over its head, so a mouse and a teddy each get one that fits without a
+   * table of either. `Parade.carryUnderChutes` is the one caller.
+   */
+  setParachute(open: number): void {
+    if (open <= 0 && !this.chute) return;
+    if (!this.chute) {
+      const height = this.handle.height;
+      const scale = clamp(height / KID_HEIGHT, PET_CHUTE_SMALLEST, PET_CHUTE_LARGEST);
+      const [main, second] = coloursOf(this.handle.root);
+      this.chute = createParachute({
+        radius: KID_CHUTE.radius * scale,
+        lineLength: KID_CHUTE.lineLength * scale,
+        colours: [main, second, PALETTE.blossomWhite],
+        gores: 6,
+      });
+      this.chute.root.position.set(0, height, 0);
+      this.root.add(this.chute.root);
+    }
+    this.chute.setOpen(open);
+  }
+
+  /**
    * Straps a jet pack on this one, or takes it off.
    *
    * Eleri's rule: *"when you use it your pet gets one too."* The parade calls it
@@ -1482,6 +1518,11 @@ export class ParadeMember {
     // Explicitly, rather than trusting the sweep below: a handle with its own
     // `dispose` frees what *it* built, and the jet pack was added afterwards by
     // this class.
+    if (this.chute) {
+      this.chute.root.removeFromParent();
+      this.chute.dispose();
+      this.chute = null;
+    }
     if (this.jetpack) {
       this.jetpack.root.removeFromParent();
       disposeTree(this.jetpack.root);
