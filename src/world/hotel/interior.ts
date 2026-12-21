@@ -782,6 +782,9 @@ const DINER_HAIR_STYLES = ['bunches', 'bob', 'short', 'bowl'] as const;
 const DINER_BOB = 0.055;
 const DINER_BOB_RATE = 1.6;
 
+/** Seen from the front, a little to one side: a person, a door. */
+const FACE_ON_VIEW = { yaw: 0.3, pitch: 0.08 } as const;
+
 /** A chip's picture of a breakfast: the very bowl she is served (`ui/thingIcon.ts`). */
 function breakfastThing(kind: BreakfastKind): ModelThing {
   return { kind: 'model', id: `hotel:breakfast:${kind}`, build: () => createBreakfastBowl(kind), view: { yaw: 0.4, pitch: 0.55 } };
@@ -1315,6 +1318,8 @@ export class HotelInterior {
   private readonly cheerLights: MeshToonMaterial[] = [];
   /** The star over the "yours" door — it lights up once the suite is yours. */
   private yoursStar: Mesh | null = null;
+  /** The door that says "yours" — what the corridor's door chip is a picture of. */
+  private yoursDoor: Object3D | null = null;
   /**
    * Whether a nap is in progress. **Not a countdown any more** — issue #279's
    * follow-up, Jim 24 Aug 2026: *"make them stay in the bed until the player
@@ -1841,7 +1846,8 @@ export class HotelInterior {
         actions: () =>
           saveFlags.hasHotelKey()
             ? pressAction('Say hello!', () => this.wave(), '👋')
-            : pressAction('Check in here!', () => this.checkIn(), '🔑'),
+            // The receptionist who hands the key over (`ui/thingIcon.ts`) — the game draws no key.
+            : pressAction('Check in here!', () => this.checkIn(), '🔑', livePicture('hotel:receptionist', this.receptionist?.root, FACE_ON_VIEW)),
       });
     }
 
@@ -1870,8 +1876,9 @@ export class HotelInterior {
         verb: hasKey ? 'Go in' : 'Locked',
         actions: () =>
           hasKey
-            ? pressAction('Go in — this is yours!', () => this.enterSuiteThroughDoor(), '⭐')
-            : pressAction('Where is my key?', () => this.blinkYoursStar(), '🔑'),
+            // Her door, star and plaque, as it stands (`ui/thingIcon.ts`).
+            ? pressAction('Go in — this is yours!', () => this.enterSuiteThroughDoor(), '⭐', livePicture('hotel:yoursDoor', this.yoursDoor, FACE_ON_VIEW))
+            : pressAction('Where is my key?', () => this.blinkYoursStar(), '🔑', livePicture('hotel:yoursDoor', this.yoursDoor, FACE_ON_VIEW)),
       });
     }
 
@@ -4565,6 +4572,7 @@ export class HotelInterior {
     shell.add(door.root);
     if (!saveFlags.hasHotelKey()) this.suiteLockSolid = this.physics.solid(door.root, 'box', 'suite door (locked)');
     this.yoursStar = door.star;
+    this.yoursDoor = door.root;
     // A returning child's star is already lit — the door has been hers since
     // the moment reception handed the key over.
     this.lightYoursStar(saveFlags.hasHotelKey());
