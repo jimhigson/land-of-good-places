@@ -236,6 +236,30 @@ const treeUp = planted.map((tree) => new Vector3(tree.canopy.x, tree.canopy.y - 
 const treeTop = planted.map((tree, i) => new Vector3(tree.canopy.x, tree.canopy.y - PLANET_CENTRE_WORLD_Y, tree.canopy.z).addScaledVector(treeUp[i]!, tree.reach));
 const drawnKey = (x: number, y: number, z: number): string => `${Math.fround(x)},${Math.fround(y)},${Math.fround(z)}`;
 const plantedKey = planted.map((tree) => drawnKey(tree.canopy.x, tree.canopy.y, tree.canopy.z));
+// Each patch's cone, measured here from its own planted trees: the middle
+// (their canopies' mean, from the planet's centre) and how far round it any
+// part of a tree reaches — its canopy's reach at the canopy, its trunk's
+// radius at the foot, each tree on its own radial. A drawn patch whose cone
+// lies wholly past the horizon for the tallest far tree is one the choosing
+// should have left out: that is what (3) refuses. CONE_SLACK, 1e-5 rad (2 mm
+// on the ground), is float32's rounding, which the choosing stores in.
+const CONE_SLACK = 1e-5;
+const patchMiddle = new Map<number, Vector3>();
+planted.forEach((tree, i) => {
+  const sum = patchMiddle.get(treePatch[i]!) ?? new Vector3();
+  sum.add(new Vector3(tree.canopy.x, tree.canopy.y - PLANET_CENTRE_WORLD_Y, tree.canopy.z));
+  patchMiddle.set(treePatch[i]!, sum);
+});
+for (const middle of patchMiddle.values()) middle.normalize();
+const patchCone = new Map<number, number>();
+planted.forEach((tree, i) => {
+  const p = treePatch[i]!;
+  const canopyDistance = Math.hypot(tree.canopy.x, tree.canopy.y - PLANET_CENTRE_WORLD_Y, tree.canopy.z);
+  const footDistance = Math.hypot(tree.foot.x, tree.foot.y - PLANET_CENTRE_WORLD_Y, tree.foot.z);
+  const off = Math.acos(Math.min(1, Math.max(-1, patchMiddle.get(p)!.dot(treeUp[i]!))));
+  const spread = Math.max(Math.asin(Math.min(1, tree.reach / canopyDistance)), Math.asin(Math.min(1, tree.trunkRadius / footDistance)));
+  patchCone.set(p, Math.max(patchCone.get(p) ?? 0, off + spread));
+});
 const frustum = new Frustum();
 const viewProjection = new Matrix4();
 const canopySphere = new Sphere();
@@ -316,7 +340,6 @@ function coverage(x: number, y: number, z: number, label: string): void {
   const eyeRadius = eyeFromCentre.length();
   const tallestHorizon = inSightAngle(eyeRadius, FAR_TREE_TALLEST_RADIUS);
   const eyeUp = eyeFromCentre.clone().divideScalar(eyeRadius);
-  const patchReachesSight = new Map<number, boolean>();
   const patchDrawnCount = new Map<number, number>();
   for (let i = 0; i < planted.length; i += 1) {
     const tree = planted[i]!;
@@ -336,16 +359,16 @@ function coverage(x: number, y: number, z: number, label: string): void {
     if (!drawnHere) continue;
     treesDrawn += 1;
     if (!inView) treesDrawnPastHorizon += 1;
-    // Could this tree be in sight at the tallest a far tree can be?
-    const off = Math.acos(Math.min(1, Math.max(-1, eyeUp.dot(treeUp[i]!))));
     const p = treePatch[i]!;
-    patchReachesSight.set(p, (patchReachesSight.get(p) ?? false) || off <= tallestHorizon);
     patchDrawnCount.set(p, (patchDrawnCount.get(p) ?? 0) + 1);
   }
-  for (const [p, reaches] of patchReachesSight) {
-    if (reaches) continue;
+  // Could any part of the patch be in sight, at the tallest a far tree can be?
+  for (const [p, count] of patchDrawnCount) {
+    const off = Math.acos(Math.min(1, Math.max(-1, eyeUp.dot(patchMiddle.get(p)!))));
+    const past = off - patchCone.get(p)! - tallestHorizon;
+    if (past <= CONE_SLACK) continue;
     patchesDrawnPastHorizon += 1;
-    if (patchesDrawnPastHorizon <= 5) fail(`${label}: eye (${x.toFixed(1)}, ${y.toFixed(1)}, ${z.toFixed(1)}) has patch ${p} of far trees drawn (${patchDrawnCount.get(p)} trees) and every one is past the horizon`);
+    if (patchesDrawnPastHorizon <= 5) fail(`${label}: eye (${x.toFixed(1)}, ${y.toFixed(1)}, ${z.toFixed(1)}) has patch ${p} of far trees drawn (${count} trees) and the whole patch is ${(past * PLANET_RADIUS).toFixed(2)} m of ground past the horizon`);
   }
 }
 

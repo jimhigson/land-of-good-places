@@ -152,6 +152,7 @@ const _spin = new Quaternion();
 const _matrix = new Matrix4();
 const _scale = new Vector3();
 const _position = new Vector3();
+const _treeUp = new Vector3();
 const _colour = new Color();
 const _eye = new Vector3();
 const _frustum = new Frustum();
@@ -282,10 +283,30 @@ export class FarTrees {
       }
       patchSphere.set([middle.x, middle.y, middle.z, radius], p * 4);
       const fromCentre = _position.set(middle.x, middle.y - PLANET_CENTRE_WORLD_Y, middle.z);
-      const distance = fromCentre.length();
-      fromCentre.divideScalar(distance);
+      fromCentre.normalize();
       patchDirection.set([fromCentre.x, fromCentre.y, fromCentre.z], p * 3);
-      patchAngle[p] = Math.asin(Math.min(1, radius / distance));
+      // The angle round that middle the patch's trees reach, tree by tree:
+      // each stands on its own radial, and nothing of it strays further from
+      // that radial than its canopy's reach at the canopy, or its trunk's
+      // radius at the foot. Not the bounding sphere's angle — that sphere is
+      // a tree's height deep as well as a patch wide, and seen from the
+      // planet's centre the depth widened the cone by about a degree, so
+      // patches whose every tree was over the horizon were still drawn
+      // (`check:far-ground`, 323 such sightings across its eyes).
+      let angle = 0;
+      for (let k = start; k < start + n; k += 1) {
+        const fact = facts[k] as FarTreeFact;
+        const canopy = _treeUp.set(fact.canopy.x, fact.canopy.y - PLANET_CENTRE_WORLD_Y, fact.canopy.z);
+        const canopyDistance = canopy.length();
+        const footDistance = Math.hypot(fact.foot.x, fact.foot.y - PLANET_CENTRE_WORLD_Y, fact.foot.z);
+        const off = Math.acos(Math.min(1, Math.max(-1, canopy.divideScalar(canopyDistance).dot(fromCentre))));
+        const spread = Math.max(
+          Math.asin(Math.min(1, fact.reach / canopyDistance)),
+          Math.asin(Math.min(1, fact.trunkRadius / footDistance)),
+        );
+        angle = Math.max(angle, off + spread);
+      }
+      patchAngle[p] = angle;
     }
     this.patchStart = patchStart;
     this.patchCount = patchCount;
