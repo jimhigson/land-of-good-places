@@ -87,6 +87,9 @@ export interface CarModel {
  */
 export const PARKED_CAR: CarOptions = { body: PALETTE.markerLemon, driver: { kind: 'ripika' } };
 
+/** The name of the car's pole group: a chip's picture leaves it out, or the car is a dot under a two-metre stick. */
+export const DODGEM_POLE = 'dodgem-pole';
+
 export function createCar(options: CarOptions): CarModel {
   const root = new Group();
   root.name = 'dodgems:car';
@@ -171,6 +174,7 @@ export function createCar(options: CarOptions): CarModel {
 
   // --- pole and star --------------------------------------------------------
   const pole = new Group();
+  pole.name = DODGEM_POLE;
   pole.position.set(0, 1.2, -0.7);
   chassis.add(pole);
 

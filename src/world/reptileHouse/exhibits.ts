@@ -357,6 +357,8 @@ export class Exhibits {
     highlight: Object3D,
     run: () => void,
     extra?: () => ZoneAction[],
+    /** What the chip pictures, when the outline is round a whole enclosure rather than its animal. */
+    picture: Object3D = highlight,
   ): InteractZone {
     const copy = this.copy(id);
     const greetAndRun = (): void => {
@@ -380,7 +382,7 @@ export class Exhibits {
       verb: copy.verb,
       highlight: highlightObject(highlight),
       // The chip is a picture of the exhibit it outlines (`ui/thingIcon.ts`).
-      actions: () => [{ id: PRIMARY_ACTION, label: copy.chip, glyph: copy.glyph, ...pictureOf(`reptile:${id}`, highlight), run: greetAndRun }, ...(extra ? extra() : [])],
+      actions: () => [{ id: PRIMARY_ACTION, label: copy.chip, glyph: copy.glyph, ...pictureOf(`reptile:${id}`, picture), run: greetAndRun }, ...(extra ? extra() : [])],
     };
   }
 
@@ -525,7 +527,7 @@ export class Exhibits {
           nextEgg = (nextEgg + 2) % eggs.length;
         }
         this.ctx.say(`reptile:${placement.id}`, 'peep!', centre, 3.1);
-      }),
+      }, undefined, eggs[0]?.root ?? group),
       update: (dt, elapsed) => {
         for (const egg of eggs) egg.update(dt, elapsed);
         for (const baby of hatchlings) baby.update(dt, elapsed);
@@ -569,7 +571,7 @@ export class Exhibits {
       subjects: () => [...asCrowd(snakes.map((snake) => snake.head)), ...cornBodies],
       zone: this.zone(placement.id, centre, placement.stand, group, () => {
         for (const snake of snakes) snake.poke();
-      }),
+      }, undefined, snakes[0]?.root ?? group),
       update: (dt, elapsed) => {
         for (const snake of snakes) snake.update(dt, elapsed);
       },
@@ -630,7 +632,7 @@ export class Exhibits {
       subjects: () => asCrowd(geckos.map((gecko) => gecko.root)),
       zone: this.zone(placement.id, centre, placement.stand, group, () => {
         for (const gecko of geckos) gecko.poke();
-      }),
+      }, undefined, geckos[0]?.root ?? group),
       update: (dt, elapsed) => {
         geckos.forEach((gecko, index) => {
           gecko.update(dt, elapsed);
@@ -1003,7 +1005,7 @@ export class Exhibits {
       subjects: () => iguanas.map((iguana) => iguana.root),
       zone: this.zone(placement.id, centre, placement.stand, group, () => {
         for (const iguana of iguanas) iguana.poke();
-      }),
+      }, undefined, iguanas[0]?.root ?? group),
       update: (dt, elapsed) => {
         for (const iguana of iguanas) iguana.update(dt, elapsed);
       },
@@ -1097,6 +1099,7 @@ export class Exhibits {
         group,
         () => this.tickleTail(),
         () => [{ id: 'adopt', label: ADOPT_CHIP, glyph: '🏠', ...adoptable(), run: () => this.ctx.openShop('reptileNursery') }],
+        tail.root,
       ),
       update: (dt, elapsed) => {
         if (this.tailTickle > 0) this.tailTickle = Math.max(0, this.tailTickle - dt);

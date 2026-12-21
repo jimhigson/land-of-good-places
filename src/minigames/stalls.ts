@@ -32,7 +32,7 @@ import { STALL_PICK_RADIUS, STALL_PLACEMENTS, STALL_STANDS_BY_ID } from './stall
 import type { LiveModels, StallDefinition } from './types';
 import type { AssetHandle } from '../art/style/asset';
 import { catalogueThing, livePicture } from '../ui/thingIcon';
-import { createCar, PARKED_CAR } from './dodgems/car';
+import { createCar, PARKED_CAR, DODGEM_POLE } from './dodgems/car';
 import { createWaterGun } from './waterFight/waterGun';
 
 /**
@@ -160,9 +160,14 @@ function stallsNow(): readonly StallDefinition[] {
     thing: () => ({
       kind: 'model',
       id: 'stall:dodgems:car',
-      build: () => handle(createCar(PARKED_CAR)),
-      // From well above, so the tall pole on its back does not shrink the car to a dot.
-      view: { yaw: 0.5, pitch: 0.95 },
+      build: () => {
+        const car = createCar(PARKED_CAR);
+        // Without its two-metre pole, which would shrink the car to a dot under a stick.
+        const pole = car.root.getObjectByName(DODGEM_POLE);
+        if (pole) pole.visible = false;
+        return handle(car);
+      },
+      view: { yaw: 0.5, pitch: 0.4 },
     }),
     accent: PALETTE.markerPink,
     stripe: PALETTE.markerLemon,
