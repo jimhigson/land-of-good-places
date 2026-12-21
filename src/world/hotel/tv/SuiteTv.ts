@@ -18,6 +18,7 @@ import {
   type WebGLRenderer,
 } from 'three';
 import { PALETTE } from '../../../core/palette';
+import { smoothstep } from '../../../core/mathUtils';
 import { KID_HAND_DROP, KID_HAND_RADIUS, KID_HEAD_HEIGHT, KID_HIP_HEIGHT } from '../../../art/models/kid';
 import {
   createTvRemote,
@@ -36,7 +37,7 @@ import type { PetTablePlace } from '../../../entities/parade/ParadeMember';
 import type { InputSystem } from '../../../core/input/InputSystem';
 import { highlightObject } from '../../highlight';
 import type { InteractZone } from '../../interact';
-import type { ScreenBox, TvSubtitleModel } from '../../../ui/TvSubtitles';
+import type { ScreenBox, TvLayout, TvSubtitleModel } from '../../../ui/TvSubtitles';
 import { rug, sofa, sofaPlan, SOFA_SEAT_TOP } from '../dressing';
 import type { HotelProps } from '../place';
 import { SUITE, SUITE_PARTITION_HALF } from '../layout';
@@ -60,8 +61,12 @@ import { createBigTv, OFF_SCREEN, TV_HALF_X, TV_HALF_Z, TV_OUTLINE, TV_SCREEN_HE
  * sweeps in behind her eyes (`Game.sweepView`, the RideGlide), and the telly
  * comes on. The remote is a real one, in the world (Jim, 20 Dec 2026: *"a 3d
  * remote control held in the actual player's hand, with three buttons on
- * it"*): tap a picture button for its show, or the red one to get up — or
- * step, or hop. Her pets hop on the shows' punchlines (`TvShow.takeCue`).
+ * it"*): she holds it up as she sits, and as the view arrives it floats out
+ * of her hand to the bottom corner of the screen, out of the picture's way
+ * (Jim, 21 Dec 2026: *"move the remote to the side and put it at the bottom
+ * of the display"*). Tap a picture button for its show, or the red one to
+ * get up — or move the highlight with up and down and press it, or step
+ * aside. Her pets hop on the shows' punchlines (`TvShow.takeCue`).
  *
  * Everything here is one owner for one thing: where the telly and the sofa
  * stand (the constants below, which the solids, the zone, the seat and the
@@ -146,14 +151,13 @@ const WARM_UP_SECONDS = 0.6;
  * and 20% when they get excited"*. From this high the row's heads come to the
  * bottom of the picture; the numbers are measured on screen (PR #1006).
  *
- * **Set back**, and further the wider the window ({@link viewBack}): the
- * telly is four metres away and the remote half a metre, so on a window wider
- * than tall — fitted by its height — a view near her head is mostly remote and
- * floor; further back the telly, the row and the remote stack into a wide
- * picture. On a phone held upright — fitted by its width — the telly fills
- * the width from anywhere, and near her head the remote comes out big enough
- * for a finger, with her pets between the two. Her head is faded out, so the
- * view still is hers.
+ * **Set back**, and further the wider the window ({@link viewBack}): on a
+ * window wider than tall — fitted by its height — further back the telly and
+ * the row of pets in front of it stack into a wide picture. On a phone held
+ * upright — fitted by its width — the telly fills the width from anywhere.
+ * Her head is faded out, so the view still is hers. (Set when the remote was
+ * framed with them in her hand; it is in the screen's corner now, out of the
+ * fit — {@link SuiteTv.fitRemoteToCorner}.)
  */
 const VIEW_RISE = 1.1;
 /** Set back this far on a window this tall (width over height) or taller… */
@@ -183,13 +187,12 @@ const SCREEN_CORNERS: readonly Vector3[] = [-1, 1].flatMap((across) =>
 );
 const SCREEN_CENTRE = new Vector3(SUITE_TV_X, TV_SCREEN_Y, SUITE_TV_Z + TV_SCREEN_Z);
 /**
- * **How much of the window the telly, her pets and the remote fill** — Jim,
- * 20 Dec 2026, on a phone: the telly should take up most of the screen,
- * either way up. With her pets on the floor in front of it and the remote in
- * her hand, all three are fitted together to the part of the window the
- * subtitles leave ({@link SuiteTv.frameIn}), filling this much of it across
- * or up-and-down, whichever runs out first, and centred in it. The telly is
- * still by far the biggest thing on the screen.
+ * **How much of the window the telly and her pets fill** — Jim, 20 Dec 2026,
+ * on a phone: the telly should take up most of the screen, either way up.
+ * With her pets on the floor in front of it, the two are fitted together to
+ * the part of the window the subtitles and the remote leave
+ * ({@link SuiteTv.frameIn}), filling this much of it across or up-and-down,
+ * whichever runs out first, and centred in it.
  */
 const PICTURE_FILL = 0.94;
 /**
@@ -242,9 +245,9 @@ const PETS_COME_AFTER = 0.3;
 
 /**
  * **The remote is half as big again as a real one** — a chibi child's things
- * are (her hat is a metre across), and from where the view stands it is then
- * big enough on a phone for a finger: about 45 px a button held upright,
- * 35 px sideways, each with a tap band wider than the remote itself.
+ * are (her hat is a metre across). This is its size in her hand, as she sits
+ * and the view sweeps in; in the screen's corner it is the size the layout
+ * gives it (`TvSubtitles.tvLayout`).
  */
 const REMOTE_SCALE = 1.5;
 const REMOTE_SIZE = new Vector3(REMOTE_SCALE, REMOTE_SCALE, REMOTE_SCALE);
@@ -266,10 +269,30 @@ const REMOTE_HAND = new Vector3(
  */
 const REMOTE_TILT = 0.95;
 const REMOTE_TURN = new Quaternion().setFromEuler(new Euler(REMOTE_TILT, 0, 0));
-/** Her hand on the arm that holds the remote, by its part name (`art/models/kid.ts`'s `hand-` + side). */
-const HAND_NAME = 'hand-l';
-/** The remote moving further than this (metres) since the view was fitted fits the view again. */
-const REFIT_MOVE = 0.005;
+/**
+ * **The remote in the screen's corner** ({@link SuiteTv.fitRemoteToCorner}):
+ * stood up facing her, its top tipped back this far (radians) the way a
+ * remote held up to a telly is, so it reads as a thing in a hand and not a
+ * picture of one.
+ */
+const CORNER_LEAN = 0.35;
+const CORNER_TURN = new Quaternion().setFromEuler(new Euler(Math.PI / 2 - CORNER_LEAN, 0, 0));
+/**
+ * How far in front of the view it is put, metres, and sized down to suit:
+ * nearer than anything else in the room in that corner (the view stands in
+ * the air over the back of the sofa), so nothing is ever drawn over it.
+ */
+const CORNER_DISTANCE = 0.6;
+/** Rounds of measure-and-correct to fit it in its box; it is near enough a straight line, so few. */
+const CORNER_ROUNDS = 8;
+/** Seconds for it to float from her hand to its corner as the view arrives. */
+const REMOTE_TO_CORNER_SECONDS = 0.45;
+/** The remote's eight corners, its own metres (`tvRemote.ts`'s frame): what is fitted into the corner's box. */
+const REMOTE_CORNERS: readonly Vector3[] = [-TV_REMOTE_WIDTH / 2, TV_REMOTE_WIDTH / 2].flatMap((x) =>
+  [-TV_REMOTE_THICK, TV_REMOTE_KEY_PROUD].flatMap((y) =>
+    [-TV_REMOTE_LENGTH / 2, TV_REMOTE_LENGTH / 2].map((z) => new Vector3(x, y, z)),
+  ),
+);
 
 /** The rainbow on the buttons: the shells' thickness scale (`buildHighlightShell`), thin for a thing this small. */
 const OUTLINE_SCALE = 2;
@@ -281,7 +304,7 @@ const FLASH_SECONDS = 0.5;
 const FLASH_SWELL = 0.35;
 /** The telly-off button: seconds from its press to her getting up, so the press is seen. */
 const OFF_DELAY = 0.22;
-/** All of the window: before the remote has said where it is. */
+/** All of the window: before the subtitles have said where everything goes. */
 const WHOLE_WINDOW: ScreenBox = { left: 0, top: 0, right: 1, bottom: 1 };
 
 /** One show on the remote: what it is, and how it is made. */
@@ -339,12 +362,14 @@ export interface TvPets {
 export interface TvWatch {
   /** The view to sweep to. */
   readonly camera: PerspectiveCamera;
-  /** What is said on the telly, and where the picture is: for the subtitles. */
+  /** What is said on the telly: for the subtitles. */
   readonly subtitles: TvSubtitleModel;
   /** Cut straight to the view rather than sweeping — behind an iris already (the deep link). The view is her eyes: hide her. */
   readonly instant: boolean;
-  /** Fits the view so the telly, her pets and the remote fill `clear` of the window. */
-  frameIn(clear: ScreenBox): void;
+  /** Fits the view so the telly and her pets fill the layout's `clear` box, and the remote its corner. */
+  frameIn(layout: TvLayout): void;
+  /** Each frame: the view has arrived at the telly (true), or is still on its way — the remote goes to its corner once it has. */
+  viewArrived(arrived: boolean): void;
   /** A tap at this point of the window (−1..1 each way, up positive): true if it pressed one of the remote's buttons. */
   tap(ndcX: number, ndcY: number): boolean;
   /** The mouse is over this point of the window, or has gone (`null`). */
@@ -353,7 +378,7 @@ export interface TvWatch {
   pointing(): boolean;
   /** E, Enter or the pad's X (`InteractRouter`'s claim): presses the highlighted button, as A and Space do in {@link SuiteTv.update}. */
   pressFocused(): void;
-  /** The parts of her kept whole while the rest of her dissolves: the hand holding the remote, and the remote. */
+  /** The parts of her kept whole while the rest of her dissolves: the remote, while it is still in her hand. */
   keep(): readonly Object3D[];
 }
 
@@ -412,12 +437,10 @@ export class SuiteTv {
   private glow = 0;
   /** The window, CSS pixels, from {@link resize}. */
   private size = { width: 16, height: 9 };
-  /** Where in the window the telly, her pets and the remote may go ({@link frameIn}). */
+  /** Where in the window the telly and her pets may go ({@link frameIn}). */
   private clear: ScreenBox = WHOLE_WINDOW;
-  /** Where in the window the glass is, in the settled view: for the subtitles. */
-  private pictureBox: ScreenBox | null = null;
-  /** And all of it — the telly, her pets and the remote: the subtitles go under this where there is room. */
-  private contentBox: ScreenBox | null = null;
+  /** And the remote, once it is out of her hand: the bottom corner ({@link fitRemoteToCorner}). */
+  private remoteBox: ScreenBox | null = null;
 
   /** Seconds she has been sat: her pets are sent to their row only after {@link PETS_COME_AFTER}. */
   private seatedFor = 0;
@@ -425,8 +448,14 @@ export class SuiteTv {
   private row: readonly PetTablePlace[] = [];
   private rowFor = '';
 
-  /** The remote in her hand, made the first time she sits down. */
+  /** The remote, made the first time she sits down: in her hand, then in the screen's corner. */
   private remote: TvRemoteHandle | null = null;
+  /** The suite, which the remote is in once it has left her hand. */
+  private readonly room: Group;
+  /** The view has arrived at the telly (`Game`, {@link TvWatch.viewArrived}): the remote is on its way to its corner. */
+  private arrived = false;
+  /** 0 in her hand to 1 in its corner. */
+  private toCorner = 0;
   /** Made with the remote: a canvas texture, which a check run in Node, building the suite, has no document for. */
   private outlineMaterial: Material | null = null;
   /** Each button's rainbow shell (the HIGHLIGHT RULE), a child of the button so it dips with it. */
@@ -446,15 +475,17 @@ export class SuiteTv {
   /** Seconds the push has been held since its last step, for the repeat. */
   private steerHeld = 0;
   private readonly raycaster = new Raycaster();
-  /** The remote's eight corners, in the world, where it was last put: framed with the telly. */
-  private readonly remoteCorners: Vector3[] = [];
-  /** Where the remote was when the view was last fitted: it is fitted again if the remote has moved. */
-  private readonly fittedRemoteAt = new Vector3(Number.NaN, 0, 0);
   private readonly handAt = new Vector3();
   private readonly remoteAt = new Vector3();
   private readonly gripAt = new Vector3();
   private readonly remoteWorld = new Matrix4();
   private readonly remoteLocal = new Matrix4();
+  private readonly turnNow = new Quaternion();
+  private readonly sizeNow = new Vector3();
+  /** The remote in its corner, in the world, for the view as last fitted ({@link fitRemoteToCorner}). */
+  private readonly cornerAt = new Vector3();
+  private readonly cornerTurn = new Quaternion();
+  private readonly cornerSize = new Vector3(1, 1, 1);
 
   private readonly holder: RideHolder = {
     holding: 'the telly sofa',
@@ -467,11 +498,10 @@ export class SuiteTv {
 
   private readonly subtitles: TvSubtitleModel = {
     subtitle: () => (this.seated && this.glow >= 1 ? this.show(this.channel).subtitle() : null),
-    picture: () => this.pictureBox,
-    content: () => this.contentBox,
   };
 
   constructor(shell: Group, props: HotelProps) {
+    this.room = shell;
     // The rug the corner is arranged on, from in front of the bench to behind the sofa.
     const mat = rug(6.4, SUITE_TV_SOFA_Z - SUITE_TV_Z + 0.8, PALETTE.markerMint, PALETTE.blossomWhite);
     mat.position.set(SUITE_TV_X, 0, (SUITE_TV_Z + TV_HALF_Z + SUITE_TV_SOFA_Z + 0.9) / 2);
@@ -573,16 +603,19 @@ export class SuiteTv {
     this.focused = this.channel;
     this.steerArmed = true;
     this.steerHeld = 0;
+    this.arrived = false;
+    this.toCorner = 0;
     this.show(this.channel).rewind();
     this.setOn(true);
     player.model.leftArm.add(this.remoteHandle().root);
-    this.remoteCorners.length = 0;
-    this.fittedRemoteAt.set(Number.NaN, 0, 0);
     this.onWatch?.({
       camera: this.camera,
       subtitles: this.subtitles,
       instant,
-      frameIn: (clear) => this.frameIn(clear),
+      frameIn: (layout) => this.frameIn(layout),
+      viewArrived: (arrived) => {
+        this.arrived = arrived;
+      },
       tap: (ndcX, ndcY) => this.tap(ndcX, ndcY),
       hover: (point) => {
         this.hasPointer = point !== null;
@@ -594,9 +627,11 @@ export class SuiteTv {
     });
   }
 
-  /** The telly, her pets and the remote are fitted into `clear` of the window from now on — see {@link PICTURE_FILL}. */
-  frameIn(clear: ScreenBox): void {
+  /** The telly and her pets are fitted into the layout's clear box from now on ({@link PICTURE_FILL}), and the remote into its corner. */
+  frameIn(layout: TvLayout): void {
+    const { clear, remote } = layout;
     this.clear = clear.right > clear.left && clear.bottom > clear.top ? clear : WHOLE_WINDOW;
+    this.remoteBox = remote.right > remote.left && remote.bottom > remote.top ? remote : null;
     this.fit();
   }
 
@@ -703,6 +738,7 @@ export class SuiteTv {
       if (cue && this.glow >= 1) pets.cheerPetsAtPlaces(cue, CHEER_HOP);
     }
 
+    if (this.arrived) this.toCorner = Math.min(1, this.toCorner + dt / REMOTE_TO_CORNER_SECONDS);
     this.holdRemote(player);
     this.animateButtons(dt);
   }
@@ -714,17 +750,15 @@ export class SuiteTv {
   }
 
   /**
-   * Her hand holding the remote, and the remote: all of her that stays whole
-   * while the rest dissolves (`watchFade.ts`). The hand alone, not the arm:
-   * from behind her, a phone held upright framed her whole sleeve as a big
-   * pink shape across the bottom of the screen.
+   * The remote, while it is in her hand: all of her that stays whole while
+   * the rest dissolves (`watchFade.ts`) — her hand goes with the rest, and the
+   * remote floats out of it to its corner as the view arrives. Once it has
+   * left her hand it is not hers at all, but the room's, so nothing.
    */
   private kept(): readonly Object3D[] {
-    const player = this.player;
     const remote = this.remote;
-    if (!player || !remote || !this.seated) return [];
-    const hand = player.model.leftArm.getObjectByName(HAND_NAME);
-    return hand ? [hand, remote.root] : [remote.root];
+    if (!this.player || !remote || !this.seated || this.toCorner > 0) return [];
+    return [remote.root];
   }
 
   /** Off the sofa's state: the telly off, the remote out of her hand, her pets back in her line. */
@@ -788,36 +822,81 @@ export class SuiteTv {
   }
 
   /**
-   * **The remote in her hand** — on her fist, wherever the arm holding it has
+   * **The remote** — on her fist as she sits, wherever the arm holding it has
    * put it, turned to face her so its buttons are there to be read and
-   * pressed ({@link REMOTE_TILT}). A child of the arm, so it is hers; turned
-   * here each frame, against the arm's own turn, so it is always the right
-   * way up for her. If it has moved since the view was fitted, the view is
-   * fitted again, so it is always in the bottom of the frame.
+   * pressed ({@link REMOTE_TILT}): a child of the arm, so it is hers, turned
+   * here each frame against the arm's own turn. Then, as the view arrives,
+   * floating out of her hand to the screen's bottom corner
+   * ({@link fitRemoteToCorner}), where it is the room's and stays while she
+   * watches.
    */
   private holdRemote(player: Player): void {
     const remote = this.remoteHandle();
     const arm = player.model.leftArm;
-    if (remote.root.parent !== arm) arm.add(remote.root);
     arm.updateWorldMatrix(true, false);
     arm.localToWorld(this.handAt.set(0, -KID_HAND_DROP, 0));
     this.remoteAt.copy(this.handAt).sub(this.gripAt.copy(REMOTE_HAND).applyQuaternion(REMOTE_TURN));
-    this.remoteWorld.compose(this.remoteAt, REMOTE_TURN, REMOTE_SIZE);
-    this.remoteLocal.copy(arm.matrixWorld).invert().multiply(this.remoteWorld);
+    this.turnNow.copy(REMOTE_TURN);
+    this.sizeNow.copy(REMOTE_SIZE);
+    let holder: Object3D = arm;
+    if (this.toCorner > 0 && this.remoteBox) {
+      const k = smoothstep(0, 1, this.toCorner);
+      this.remoteAt.lerp(this.cornerAt, k);
+      this.turnNow.slerp(this.cornerTurn, k);
+      this.sizeNow.lerp(this.cornerSize, k);
+      holder = this.room;
+      holder.updateWorldMatrix(true, false);
+    }
+    if (remote.root.parent !== holder) holder.add(remote.root);
+    this.remoteWorld.compose(this.remoteAt, this.turnNow, this.sizeNow);
+    this.remoteLocal.copy(holder.matrixWorld).invert().multiply(this.remoteWorld);
     this.remoteLocal.decompose(remote.root.position, remote.root.quaternion, remote.root.scale);
     remote.root.updateMatrixWorld(true);
-    this.remoteCorners.length = 0;
-    for (const x of [-TV_REMOTE_WIDTH / 2, TV_REMOTE_WIDTH / 2]) {
-      for (const y of [-TV_REMOTE_THICK, TV_REMOTE_KEY_PROUD]) {
-        for (const z of [-TV_REMOTE_LENGTH / 2, TV_REMOTE_LENGTH / 2]) {
-          this.remoteCorners.push(new Vector3(x, y, z).applyMatrix4(this.remoteWorld));
-        }
+  }
+
+  /**
+   * **The remote's place in the screen's bottom corner** (`TvSubtitles.tvLayout`'s
+   * remote box): stood up facing the view, tipped back a little
+   * ({@link CORNER_LEAN}), {@link CORNER_DISTANCE} in front of it and sized
+   * to fill the box against its bottom right. Measure-and-correct on the real
+   * projection, as {@link fit} is, so the lens and the lean are in the answer.
+   * Run straight after every fit — the view it is placed in front of.
+   */
+  private fitRemoteToCorner(): void {
+    const box = this.remoteBox;
+    if (!box) return;
+    const camera = this.camera;
+    const want = { x0: box.left * 2 - 1, x1: box.right * 2 - 1, y0: 1 - box.bottom * 2, y1: 1 - box.top * 2 };
+    const tanHalf = Math.tan((camera.fov * Math.PI) / 360);
+    this.cornerTurn.copy(camera.quaternion).multiply(CORNER_TURN);
+    const world = new Matrix4();
+    const at = new Vector3();
+    let x = (want.x0 + want.x1) / 2;
+    let y = (want.y0 + want.y1) / 2;
+    let size = REMOTE_SCALE / 10;
+    for (let round = 0; round < CORNER_ROUNDS; round += 1) {
+      this.cornerAt
+        .set(x * tanHalf * camera.aspect * CORNER_DISTANCE, y * tanHalf * CORNER_DISTANCE, -CORNER_DISTANCE)
+        .applyMatrix4(camera.matrixWorld);
+      world.compose(this.cornerAt, this.cornerTurn, this.cornerSize.setScalar(size));
+      const got = { x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity };
+      for (const corner of REMOTE_CORNERS) {
+        at.copy(corner).applyMatrix4(world).project(camera);
+        got.x0 = Math.min(got.x0, at.x);
+        got.x1 = Math.max(got.x1, at.x);
+        got.y0 = Math.min(got.y0, at.y);
+        got.y1 = Math.max(got.y1, at.y);
       }
+      // As big as the box allows, whichever way runs out first, and across to its bottom right.
+      const grow = Math.min((want.x1 - want.x0) / Math.max(1e-6, got.x1 - got.x0), (want.y1 - want.y0) / Math.max(1e-6, got.y1 - got.y0));
+      size *= grow;
+      x += want.x1 - ((got.x1 - got.x0) * grow) / 2 - (got.x0 + got.x1) / 2;
+      y += want.y0 + ((got.y1 - got.y0) * grow) / 2 - (got.y0 + got.y1) / 2;
     }
-    if (!(this.fittedRemoteAt.distanceToSquared(this.remoteAt) < REFIT_MOVE * REFIT_MOVE)) {
-      this.fittedRemoteAt.copy(this.remoteAt);
-      this.fit();
-    }
+    this.cornerAt
+      .set(x * tanHalf * camera.aspect * CORNER_DISTANCE, y * tanHalf * CORNER_DISTANCE, -CORNER_DISTANCE)
+      .applyMatrix4(camera.matrixWorld);
+    this.cornerSize.setScalar(size);
   }
 
   /**
@@ -924,12 +1003,12 @@ export class SuiteTv {
   }
 
   /**
-   * **The telly, her pets and the remote fitted into the clear part of the
-   * window** ({@link PICTURE_FILL}): from behind her eyes, the lens widened
-   * or narrowed until all of it spans that much of the clear box, and turned
-   * until it sits in its middle. A few rounds of measure-and-correct on the
-   * real projection, rather than a formula, so the slight look down is in the
-   * answer too. The picture's own box comes out of it, for the subtitles.
+   * **The telly and her pets fitted into the clear part of the window**
+   * ({@link PICTURE_FILL}): from behind her eyes, the lens widened or
+   * narrowed until both span that much of the clear box, and turned until
+   * they sit in its middle. A few rounds of measure-and-correct on the real
+   * projection, rather than a formula, so the slight look down is in the
+   * answer too. Then the remote is put in its corner of the view this makes.
    */
   private fit(): void {
     const camera = this.camera;
@@ -940,7 +1019,7 @@ export class SuiteTv {
     camera.position.z += viewBack(aspect);
     const centre = SCREEN_CENTRE.clone().add(origin);
     const glass = SCREEN_CORNERS.map((corner) => corner.clone().add(origin));
-    const framed = [...glass, ...this.petCorners(), ...this.remoteCorners];
+    const framed = [...glass, ...this.petCorners()];
     const distance = camera.position.distanceTo(centre);
     // The clear box in the lens's own terms, −1..1 across and up.
     const want = {
@@ -992,14 +1071,7 @@ export class SuiteTv {
       tanHalf = Math.min(MAX_TAN_HALF, Math.max(MIN_TAN_HALF, tanHalf / Math.min(growX, growY)));
     }
     look();
-    const toBox = (box: { x0: number; x1: number; y0: number; y1: number }): ScreenBox => ({
-      left: (box.x0 + 1) / 2,
-      right: (box.x1 + 1) / 2,
-      top: (1 - box.y1) / 2,
-      bottom: (1 - box.y0) / 2,
-    });
-    this.contentBox = toBox(got);
-    this.pictureBox = toBox(span(glass));
+    this.fitRemoteToCorner();
   }
 
   /**

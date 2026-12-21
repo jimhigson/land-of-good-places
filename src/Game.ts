@@ -1246,8 +1246,8 @@ export class Game {
       this.world.balloon?.resize(width, height);
       this.world.building.resizeRideCameras(width, height);
       this.world.hotel.resizeCinematic(width, height);
-      // The subtitles' room changes as the phone turns: the telly and its audience follow it.
-      this.tvWatch?.frameIn(this.tvSubtitles.clearBox());
+      // Where the subtitles and the remote go changes as the phone turns: the telly and its audience follow them.
+      this.tvWatch?.frameIn(this.tvSubtitles.layout());
       this.sky.setAspect(width / Math.max(1, height));
       // **Drawn again at once, at the new size.** Resizing the drawing buffer
       // clears it, and this runs after the frame's own draw and before it is
@@ -1426,7 +1426,8 @@ export class Game {
     this.world.hotel.onWardrobe = () => this.openWardrobe();
     // The suite's telly (Jim, 20 Dec 2026): sat down, the view sweeps into
     // her eyes (the RideGlide every first-person way in uses, dissolving her
-    // as it arrives, all but the arm holding the remote); up again, it sweeps
+    // as it arrives, all but the remote in her hand, which then floats to the
+    // screen's bottom corner); up again, it sweeps
     // back out to her. Behind the deep link's iris it cuts instead — nothing
     // to sweep from.
     this.world.hotel.onTvWatch = (watch) => {
@@ -1434,9 +1435,10 @@ export class Game {
       if (watch) {
         this.tapNavigator.cancel();
         // The subtitles first, so the telly is framed in the part of the
-        // window they leave (`SuiteTv.frameIn`) before the view goes there.
+        // window they and the remote leave (`SuiteTv.frameIn`) before the
+        // view goes there.
         this.tvSubtitles.open(watch.subtitles);
-        watch.frameIn(this.tvSubtitles.clearBox());
+        watch.frameIn(this.tvSubtitles.layout());
         if (watch.instant) {
           this.cameraOverride = watch.camera;
           this.player.group.visible = false;
@@ -3300,8 +3302,11 @@ export class Game {
     // button — is. See {@link screenIsBusy}.
     this.screenControls.setVisible(!this.screenIsBusy());
     this.screenControls.setRideEndVisible(this.endableRide() !== null);
-    // The subtitles only once the view has arrived at the telly, not on the way in.
-    this.tvSubtitles.update(this.tvWatch !== null && this.cameraOverride === this.tvWatch.camera);
+    // The subtitles only once the view has arrived at the telly, not on the way
+    // in — and the remote out of her hand to its corner then too.
+    const tvArrived = this.tvWatch !== null && this.cameraOverride === this.tvWatch.camera;
+    this.tvWatch?.viewArrived(tvArrived);
+    this.tvSubtitles.update(tvArrived);
     // The hop button re-skins itself into the fly button on exactly the same
     // question the take-off itself asks — a pack on her back and room here to
     // use it — so a control that looks like it will fly and a take-off that is
