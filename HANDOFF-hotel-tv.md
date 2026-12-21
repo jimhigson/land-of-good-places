@@ -181,3 +181,7 @@ This is NOT "below the screen" — say so when sending.
 Scratch (may be wiped): `/private/tmp/claude-501/s/721454580087/scratchpad/hotel-tv-agent/`
 — `remote-shot.mjs`, `tune.mjs` (variants JSON), `pet-probe.mjs`,
 `pet-parts.mjs`, shots in `r3/` and `tune/`.
+
+## Jim's ruling, 21 Dec: remove the old small TV and sofa
+
+Jim, 21 Dec 2026: "old tv: yes, remove it". The old small TV and its sofa at the lounge's west end come out, in this PR (#1006). Take their colliders, keep-outs and any interact zone with them, and check nothing else (pet beds, sconces, check:hotel probes) was placed relative to them.
