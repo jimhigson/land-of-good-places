@@ -49,8 +49,18 @@ export type IconThing =
   /** A hair style, on a kid's head — the character creator's style buttons. */
   | { readonly kind: 'hair'; readonly style: HairStyle }
   | { readonly kind: 'glasses'; readonly glasses: GlassesKind }
-  | { readonly kind: 'shoe'; readonly shoe: ShoeKind }
-  | { readonly kind: 'backpack'; readonly backpack: BackpackKind }
+  /** A shoe; `colour` hers when it is a picture of the pair she has on (the wardrobe's tab). */
+  | { readonly kind: 'shoe'; readonly shoe: ShoeKind; readonly colour?: number }
+  /** A bag; `colour` hers when it is a picture of the one she has on (the wardrobe's tab). */
+  | { readonly kind: 'backpack'; readonly backpack: BackpackKind; readonly colour?: number }
+  /**
+   * Her head as she looks — skin, eyes, hair, and the hat, glasses and face
+   * paint in `look`. The wardrobe's "Me" tab, and the "none" of its Hat and
+   * Glasses tabs: her bare head, her face without glasses.
+   */
+  | { readonly kind: 'kidHead'; readonly look: KidLook }
+  /** Her clothes as she wears them: her body below the head — the wardrobe's Outfit tab. */
+  | { readonly kind: 'outfit'; readonly look: KidLook }
   /**
    * A whole character, dressed as she is — the save-slot picker's portrait of
    * each slot's girl (`ui/SlotPicker.ts`), built by the one builder every
@@ -81,6 +91,10 @@ const HAIR_VIEW: ModelIconView = { yaw: 0.6, pitch: 0.15 };
 const BACKPACK_VIEW: ModelIconView = { yaw: Math.PI - 0.6, pitch: 0.2 };
 /** A character is met face on, turned a touch so her bag and bunches show. */
 const KID_VIEW: ModelIconView = { yaw: 0.4, pitch: 0.1 };
+/** Her head is met face on, turned a touch: her eyes, her glasses, her hat. */
+const KID_HEAD_VIEW: ModelIconView = { yaw: 0.3, pitch: 0.08 };
+/** Her clothes are met face on, turned a touch so a sleeve shows. */
+const OUTFIT_VIEW: ModelIconView = { yaw: 0.35, pitch: 0.1 };
 
 /** The finished pictures, by {@link cacheKey}: a `data:` URL, or `null` when there is nothing to draw. */
 const pictures = new Map<string, string | null>();
@@ -238,7 +252,9 @@ function unloadedBodies(thing: IconThing): LazyPart<unknown>[] {
       ? [thing.item]
       : thing.kind === 'kid'
         ? [thing.look.hatId, thing.look.keychainId].map((id) => (id ? shopItem(id) : null))
-        : [];
+        : thing.kind === 'kidHead'
+          ? [thing.look.hatId ? shopItem(thing.look.hatId) : null]
+          : [];
   const bodies: LazyPart<unknown>[] = [];
   for (const item of items) if (item && !modelReady(item) && item.body) bodies.push(item.body);
   return bodies;
@@ -320,11 +336,20 @@ export function thingKey(thing: IconThing): string {
     case 'glasses':
       return `glasses:${thing.glasses}`;
     case 'shoe':
-      return `shoe:${thing.shoe}`;
+      return thing.colour === undefined ? `shoe:${thing.shoe}` : `shoe:${thing.shoe}:${thing.colour}`;
     case 'backpack':
-      return `backpack:${thing.backpack}`;
+      return thing.colour === undefined ? `backpack:${thing.backpack}` : `backpack:${thing.backpack}:${thing.colour}`;
     case 'kid':
       return `kid:${kidLookKey(thing.look)}`;
+    case 'kidHead': {
+      // Only what a head shows, so a new pair of shoes does not redraw it.
+      const { skin, hair, hairStyle, eye, glasses, facePaint, hatId } = thing.look;
+      return `kidHead:${[skin, hair, hairStyle, eye, glasses ?? '', facePaint ?? '', hatId].join(',')}`;
+    }
+    case 'outfit': {
+      const { skin, outfit, outfitArms } = thing.look;
+      return `outfit:${[skin, outfit, outfitArms].join(',')}`;
+    }
   }
 }
 
@@ -348,6 +373,10 @@ function viewFor(thing: IconThing): ModelIconView {
       return BACKPACK_VIEW;
     case 'kid':
       return KID_VIEW;
+    case 'kidHead':
+      return KID_HEAD_VIEW;
+    case 'outfit':
+      return OUTFIT_VIEW;
   }
 }
 
@@ -366,11 +395,25 @@ function modelFor(thing: Exclude<IconThing, { readonly kind: 'facePaint' }>): Mo
     case 'glasses':
       return whole(createGlasses(thing.glasses));
     case 'shoe':
-      return whole(createShoe(thing.shoe));
+      return whole(thing.colour === undefined ? createShoe(thing.shoe) : createShoe(thing.shoe, thing.colour));
     case 'backpack':
-      return whole(backpackModel(thing.backpack));
+      return whole(backpackModel(thing.backpack, thing.colour));
     case 'kid':
       return whole(createKidWithLook(thing.look));
+    case 'kidHead': {
+      // Her, built as she looks by the one builder every picture of her uses,
+      // and only her head drawn — with all of her hair and the hat on it.
+      const kid = createKidWithLook(thing.look);
+      kid.resetHair();
+      return { handle: kid, drawn: headAndHair(kid) };
+    }
+    case 'outfit': {
+      // Her, and only her body: the head and its hair are not drawn, and
+      // nor is the bag, which is a tab of its own.
+      const kid = createKidWithLook({ ...thing.look, hatId: '', keychainId: '', glasses: null, facePaint: null });
+      kid.backpackAnchor.visible = false;
+      return { handle: kid, drawn: kid.body };
+    }
     case 'hair': {
       // The style on a kid's head, and nothing below it: the very hair she
       // will wear, grown by the very builder that grows it on her.
@@ -405,16 +448,17 @@ function headAndHair(kid: KidHandle): Object3D {
 
 /**
  * A bag on its own: the very `buildBackpacks` a kid wears it from, hung on
- * an empty body instead of hers, in the creator's default bag colour — which
- * the RiPika and Trilla heads ignore for their own, as they do on her.
+ * an empty body instead of hers, in `colour` (the creator's default bag
+ * colour unless it is hers) — which the RiPika and Trilla heads ignore for
+ * their own, as they do on her.
  */
-function backpackModel(kind: BackpackKind): AssetHandle {
+function backpackModel(kind: BackpackKind, colour: number = ART.kidBackpack): AssetHandle {
   const body = new Group();
   body.name = `icon.backpack.${kind}`;
   buildBackpacks({
     body,
-    bagMaterial: toonMaterial(ART.kidBackpack),
-    bagDarkMaterial: toonMaterial(new Color(ART.kidBackpack).multiplyScalar(0.82).getHex()),
+    bagMaterial: toonMaterial(colour),
+    bagDarkMaterial: toonMaterial(new Color(colour).multiplyScalar(0.82).getHex()),
     kind,
   });
   return { root: body, height: 1 };
