@@ -18,23 +18,29 @@ import { addOutline, disposeTree, toonMaterial } from '../style/materials';
  * interface to change channels should be a 3d remote control held in the
  * actual player's hand, with three buttons on it, rendered into the world."*
  *
- * A chunky toy remote, held across in front of her: three big square buttons
- * in a row, one per channel, each with its show's picture on its top — an
- * axolotl, the ferris wheel, Keeb-Kerb's face — and a round red one at the end
- * that turns the telly off and gets her up, red because that is the button
- * that turns a telly off.
+ * **A real remote's shape**, so a child knows it for one — Jim, 21 Dec 2026,
+ * on the first one (sky blue, held across, buttons in a row): *"children
+ * won't recognise that as a tv remote - make it black pls, and in portrait
+ * mode"*. So: a black stick, long and narrow, held by its bottom end and
+ * pointed at the telly. The round red button that turns the telly off is at
+ * the top, where a remote's is; under it, one above another, three big square
+ * buttons, one per channel, each with its show's picture on its top — an
+ * axolotl, the ferris wheel, Keeb-Kerb's face — in channel order, 1 at the
+ * top. Below them, the bare end her fist closes round.
  *
  * Each picture is painted into its button's own texture, on the top face's
  * own UVs (the box's +Y face group), so it is part of the button and moves
  * with it when it is pressed — never a floating patch positioned to track a
  * surface (CLAUDE.md: a face on a thing goes in its own UV texture).
  *
- * Every button has a **hit box** much bigger than itself — its whole slot
- * across the remote, and well past the remote's edges — for small fingers on
- * a phone: `SuiteTv` raycasts a tap against those, never against the button.
+ * Every button has a **hit box** much bigger than itself — its whole band
+ * across the remote, half-way to its neighbours, and well past the remote's
+ * sides — for small fingers on a phone: `SuiteTv` raycasts a tap against
+ * those, never against the button.
  *
- * Its own frame: +X along it, to her right; +Y out of the button face; +Z its
- * near edge, towards her. Metres.
+ * Its own frame: +X across it, to her right; +Y out of the button face; −Z
+ * along it to its top, the end pointed at the telly; +Z to its bottom, in her
+ * hand. Metres.
  */
 
 export type TvRemoteButtonId = 'axolotls' | 'parkTour' | 'keebKerb' | 'off';
@@ -55,24 +61,31 @@ export interface TvRemoteHandle {
   dispose(): void;
 }
 
-/** The body: long, deep, thick. */
-export const TV_REMOTE_LENGTH = 0.34;
-export const TV_REMOTE_DEPTH = 0.115;
-export const TV_REMOTE_THICK = 0.06;
 /** A picture button's square top, and how proud of the body it stands. */
 const KEY = 0.072;
 export const TV_REMOTE_KEY_PROUD = 0.016;
 const KEY_HEIGHT = 0.03;
 const POWER_RADIUS = 0.026;
-/** Between buttons, and from the body's ends. */
-const GAP = 0.012;
-const END = 0.018;
+/** Between buttons, from the top end, and either side of the buttons. */
+const GAP = 0.014;
+const TOP_END = 0.022;
+const SIDE = 0.016;
+/** The bare bottom end, below the last button, that her fist holds. */
+const GRIP = 0.075;
+/** The body: narrow across, long, thin. */
+export const TV_REMOTE_WIDTH = KEY + SIDE * 2;
+export const TV_REMOTE_LENGTH = TOP_END + POWER_RADIUS * 2 + GAP + KEY * 3 + GAP * 2 + GAP + GRIP;
+export const TV_REMOTE_THICK = 0.05;
+/** The middle of the bottom end she holds, along it (+Z, from its middle). */
+export const TV_REMOTE_GRIP_Z = TV_REMOTE_LENGTH / 2 - GRIP / 2;
 /** How far a press pushes a button in. */
 export const TV_REMOTE_PRESS_DEPTH = 0.012;
-/** The hit boxes reach this far past the remote's edges, all round. */
+/** The hit boxes reach this far past the remote's sides and its top end. */
 const HIT_REACH = 0.07;
+/** And the bottom button's this far below it, into the end she holds. */
+const HIT_BELOW = 0.035;
 
-/** One button's slot along the remote: its id, picture and colour, square or round. */
+/** One button's slot along the remote, top first: its id, picture and colour, square or round. */
 interface Slot {
   readonly id: TvRemoteButtonId;
   readonly colour: number;
@@ -81,10 +94,10 @@ interface Slot {
 }
 
 const SLOTS: readonly Slot[] = [
+  { id: 'off', colour: PALETTE.flowerRed, round: true, picture: drawPower },
   { id: 'axolotls', colour: PALETTE.stonePink, round: false, picture: drawAxolotl },
   { id: 'parkTour', colour: PALETTE.markerMint, round: false, picture: drawFerrisWheel },
   { id: 'keebKerb', colour: PALETTE.markerLilac, round: false, picture: drawKeebKerb },
-  { id: 'off', colour: PALETTE.flowerRed, round: true, picture: drawPower },
 ];
 
 export function createTvRemote(): TvRemoteHandle {
@@ -93,18 +106,18 @@ export function createTvRemote(): TvRemoteHandle {
   const textures: CanvasTexture[] = [];
   const hitMaterial = new MeshBasicMaterial({ visible: false });
 
-  const body = new Mesh(new RoundedBoxGeometry(TV_REMOTE_LENGTH, TV_REMOTE_THICK, TV_REMOTE_DEPTH, 4, 0.024), toonMaterial(PALETTE.markerSky));
+  const body = new Mesh(new RoundedBoxGeometry(TV_REMOTE_WIDTH, TV_REMOTE_THICK, TV_REMOTE_LENGTH, 4, 0.022), toonMaterial(PALETTE.remoteBlack));
   body.position.y = -TV_REMOTE_THICK / 2;
   addOutline(body, 0.007);
   root.add(body);
 
-  const widths = SLOTS.map((slot) => (slot.round ? POWER_RADIUS * 2 : KEY));
-  let x = -TV_REMOTE_LENGTH / 2 + END;
+  const lengths = SLOTS.map((slot) => (slot.round ? POWER_RADIUS * 2 : KEY));
+  let z = -TV_REMOTE_LENGTH / 2 + TOP_END;
   const buttons: TvRemoteButton[] = SLOTS.map((slot, i) => {
-    const width = widths[i] ?? KEY;
-    const centre = x + width / 2;
-    x += width + GAP;
-    // A cylinder's cap runs its picture's up along the remote (+X), a box's top away from her (−Z): turned to suit.
+    const length = lengths[i] ?? KEY;
+    const centre = z + length / 2;
+    z += length + GAP;
+    // A cylinder's cap runs its picture's up along +X, a box's top along −Z (to the remote's top): turned to suit.
     const texture = pictureTexture(slot.picture, slot.colour, slot.round ? -Math.PI / 2 : 0);
     textures.push(texture);
     const side = toonMaterial(slot.colour);
@@ -119,16 +132,18 @@ export function createTvRemote(): TvRemoteHandle {
       mesh = new Mesh(new RoundedBoxGeometry(KEY, KEY_HEIGHT, KEY, 3, 0.012), faces);
     }
     const restY = TV_REMOTE_KEY_PROUD - KEY_HEIGHT / 2;
-    mesh.position.set(centre, restY, 0);
+    mesh.position.set(0, restY, centre);
     mesh.name = `tv-remote-${slot.id}`;
     addOutline(mesh, 0.005);
     root.add(mesh);
 
-    // Its slot across the remote, half-way to its neighbours, and on past the remote's edges.
-    const left = i === 0 ? -TV_REMOTE_LENGTH / 2 - HIT_REACH : centre - width / 2 - GAP / 2;
-    const right = i === SLOTS.length - 1 ? TV_REMOTE_LENGTH / 2 + HIT_REACH : centre + width / 2 + GAP / 2;
-    const hit = new Mesh(new BoxGeometry(right - left, TV_REMOTE_THICK + HIT_REACH * 2, TV_REMOTE_DEPTH + HIT_REACH * 2), hitMaterial);
-    hit.position.set((left + right) / 2, 0, 0);
+    // Its band along the remote, half-way to its neighbours; past the top end
+    // for the top one, a little into the grip for the bottom one; and on past
+    // the remote's sides.
+    const top0 = i === 0 ? -TV_REMOTE_LENGTH / 2 - HIT_REACH : centre - length / 2 - GAP / 2;
+    const bottom = i === SLOTS.length - 1 ? centre + length / 2 + HIT_BELOW : centre + length / 2 + GAP / 2;
+    const hit = new Mesh(new BoxGeometry(TV_REMOTE_WIDTH + HIT_REACH * 2, TV_REMOTE_THICK + HIT_REACH * 2, bottom - top0), hitMaterial);
+    hit.position.set(0, 0, (top0 + bottom) / 2);
     hit.name = `tv-remote-hit-${slot.id}`;
     root.add(hit);
     return { id: slot.id, mesh, hit, restY };

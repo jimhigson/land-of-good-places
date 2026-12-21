@@ -21,11 +21,12 @@ import { PALETTE } from '../../../core/palette';
 import { KID_HAND_DROP, KID_HAND_RADIUS, KID_HEAD_HEIGHT, KID_HIP_HEIGHT } from '../../../art/models/kid';
 import {
   createTvRemote,
-  TV_REMOTE_DEPTH,
+  TV_REMOTE_GRIP_Z,
   TV_REMOTE_KEY_PROUD,
   TV_REMOTE_LENGTH,
   TV_REMOTE_PRESS_DEPTH,
   TV_REMOTE_THICK,
+  TV_REMOTE_WIDTH,
   type TvRemoteButtonId,
   type TvRemoteHandle,
 } from '../../../art/models/tvRemote';
@@ -242,28 +243,29 @@ const PETS_COME_AFTER = 0.3;
 /**
  * **The remote is half as big again as a real one** — a chibi child's things
  * are (her hat is a metre across), and from where the view stands it is then
- * big enough on a phone for a finger: about 50 px a button held upright.
+ * big enough on a phone for a finger: about 45 px a button held upright,
+ * 35 px sideways, each with a tap band wider than the remote itself.
  */
 const REMOTE_SCALE = 1.5;
 const REMOTE_SIZE = new Vector3(REMOTE_SCALE, REMOTE_SCALE, REMOTE_SCALE);
 /**
- * **The remote on her fist**: its button face this far above her hand's
- * middle — the fist's top, plus the remote's own thickness, less a little so
- * the fist closes round its underside.
+ * **Her fist, in the remote's own frame** (scaled, metres): under its bottom
+ * end, the way a remote is held — the fist's top against the remote's back,
+ * less a little so the fist closes round it.
  */
-const REMOTE_ON_FIST = new Vector3(0, KID_HAND_RADIUS * 0.8 + TV_REMOTE_THICK * REMOTE_SCALE, 0); // flat-ok: up out of her fist, in the hotel's own flat space
+const REMOTE_HAND = new Vector3(
+  0,
+  -(TV_REMOTE_THICK * REMOTE_SCALE + KID_HAND_RADIUS * 0.8),
+  TV_REMOTE_GRIP_Z * REMOTE_SCALE,
+);
 /**
- * And tipped up towards her — its face turned this far (radians) from flat
- * towards the view — so the pictures on its buttons are there to be seen and
- * pressed, not edge on. Her facing is −Z, so the tip is about +X.
+ * And tipped up — its top end raised, pointed at the telly, its face turned
+ * this far (radians) from flat towards the view — so the pictures on its
+ * buttons are there to be seen and pressed, not edge on. Her facing is −Z, so
+ * the tip is about +X.
  */
 const REMOTE_TILT = 0.95;
 const REMOTE_TURN = new Quaternion().setFromEuler(new Euler(REMOTE_TILT, 0, 0));
-/**
- * And this far across her fist towards the middle of her (metres), so it is
- * held by its end, the way a remote is, not balanced on its middle.
- */
-const REMOTE_GRIP = 0.12;
 /** Her hand on the arm that holds the remote, by its part name (`art/models/kid.ts`'s `hand-` + side). */
 const HAND_NAME = 'hand-l';
 /** The remote moving further than this (metres) since the view was fitted fits the view again. */
@@ -425,6 +427,7 @@ export class SuiteTv {
   private readonly fittedRemoteAt = new Vector3(Number.NaN, 0, 0);
   private readonly handAt = new Vector3();
   private readonly remoteAt = new Vector3();
+  private readonly gripAt = new Vector3();
   private readonly remoteWorld = new Matrix4();
   private readonly remoteLocal = new Matrix4();
 
@@ -754,16 +757,15 @@ export class SuiteTv {
     if (remote.root.parent !== arm) arm.add(remote.root);
     arm.updateWorldMatrix(true, false);
     arm.localToWorld(this.handAt.set(0, -KID_HAND_DROP, 0));
-    this.remoteAt.copy(this.handAt).add(REMOTE_ON_FIST);
-    this.remoteAt.x -= REMOTE_GRIP;
+    this.remoteAt.copy(this.handAt).sub(this.gripAt.copy(REMOTE_HAND).applyQuaternion(REMOTE_TURN));
     this.remoteWorld.compose(this.remoteAt, REMOTE_TURN, REMOTE_SIZE);
     this.remoteLocal.copy(arm.matrixWorld).invert().multiply(this.remoteWorld);
     this.remoteLocal.decompose(remote.root.position, remote.root.quaternion, remote.root.scale);
     remote.root.updateMatrixWorld(true);
     this.remoteCorners.length = 0;
-    for (const x of [-TV_REMOTE_LENGTH / 2, TV_REMOTE_LENGTH / 2]) {
+    for (const x of [-TV_REMOTE_WIDTH / 2, TV_REMOTE_WIDTH / 2]) {
       for (const y of [-TV_REMOTE_THICK, TV_REMOTE_KEY_PROUD]) {
-        for (const z of [-TV_REMOTE_DEPTH / 2, TV_REMOTE_DEPTH / 2]) {
+        for (const z of [-TV_REMOTE_LENGTH / 2, TV_REMOTE_LENGTH / 2]) {
           this.remoteCorners.push(new Vector3(x, y, z).applyMatrix4(this.remoteWorld));
         }
       }
