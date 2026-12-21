@@ -684,6 +684,10 @@ export class World implements GameSystem {
       this.railRace.group,
       this.entrance.group,
       ...(this.balloon ? [this.balloon.group] : []),
+      // The ground past the park, out to the horizon (`farGround.ts`): last,
+      // so every older root keeps its place in the scene, and a root of its
+      // own rather than under the garden's group — see `Garden.farGround`.
+      this.garden.farGround.mesh,
     ];
     // **Each of these is a space of its own, and is in the graph only while it
     // is drawn** (120 fps plan, step 2). Registered rather than `scene.add`ed:

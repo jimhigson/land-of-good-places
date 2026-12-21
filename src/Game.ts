@@ -1802,6 +1802,9 @@ export class Game {
       // grows mid-walk is a frame that waited for a link.
       programs: renderer.info.programs?.length ?? null,
       parkWarmup: this.parkWarmup.phase,
+      // The ground past the park: how often its cap has been chosen afresh, and
+      // what checking it has cost in all (`world/farGround.ts`).
+      farGround: this.world.garden.farGround.stats(),
       gpu: this.perfGpuName,
       userAgent: navigator.userAgent,
       pixelRatio: renderer.getPixelRatio(),
@@ -2278,7 +2281,11 @@ export class Game {
    * second way to swap what's on screen.
    */
   enterDebugView(position: Vector3, lookAt: Vector3, timeOfDay?: number, space?: number): void {
-    const camera = new PerspectiveCamera(50, window.innerWidth / Math.max(1, window.innerHeight), 0.1, 500);
+    // Far enough to reach the planet's horizon from anywhere a developer is
+    // likely to put it (`world/farGround.ts`): 500 m cut the ground off in a
+    // hard edge short of the horizon from a few hundred metres up. The follow
+    // camera's own figure.
+    const camera = new PerspectiveCamera(50, window.innerWidth / Math.max(1, window.innerHeight), 0.1, 6000);
     camera.position.copy(position);
     camera.lookAt(lookAt);
     this.cameraOverride = camera;

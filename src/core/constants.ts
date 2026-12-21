@@ -345,6 +345,13 @@ export const TREELINE_INNER_RADIUS = 71.5;
 /** Rings on the terrain disc. Higher = smoother hills. */
 export const TERRAIN_SEGMENTS = 72;
 
+/**
+ * Vertices round every ring of the terrain disc — and round the far ground's
+ * inner edge (`world/farGround.ts`), which is the disc's rim and has to be the
+ * very same vertices, or the two meshes crack apart or overlap where they meet.
+ */
+export const TERRAIN_SEGMENTS_AROUND = 128;
+
 /** Vertical scale of the gentle rolling hills. Deliberately small — "flat-ish". */
 export const TERRAIN_HEIGHT_SCALE = 0.55;
 
