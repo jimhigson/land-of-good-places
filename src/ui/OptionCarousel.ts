@@ -14,11 +14,21 @@
  *   or d-pad ({@link step}) all move it, and the button it settles on is
  *   pressed — so what she sees in the middle is what she has on. A tap on any
  *   button presses it and slides it into the middle.
- * - **No ends.** Copies of the row stand either side, enough to fill the width
- *   twice over, and the position is folded back into the middle copy whenever
- *   it is at rest, so there is always more row in both directions. A copy is
- *   only a picture: it is hidden from screen readers and from Tab, and
- *   tapping one presses the button it is a copy of.
+ * - **Never twice on screen.** Jim, 21 Dec 2026, on a row reading "None,
+ *   Sunglasses, Star, Heart, None, Sunglasses, Star, Heart, None…":
+ *   *"infinite scroll doesn't mean repeat."* So:
+ *   - **When every choice fits, it is a plain row**: each once, centred, hers
+ *     highlighted where she is. Nothing slides; a swipe or an arrow steps
+ *     the choice along, and past the last comes round to the first.
+ *   - **When they do not fit, it goes round.** One copy of the row stands
+ *     either side and the position is folded back into the owner's own copy on
+ *     every move, so there is always more row both ways. A button and its copy
+ *     are a whole loop apart, and the loop is never shorter than the row is
+ *     wide plus its widest button (a gap is left at the seam where the
+ *     choices alone are shorter), so the two are never on screen together —
+ *     at rest, mid-swipe, anywhere. A copy is only a picture: it is hidden
+ *     from screen readers and from Tab, and tapping one presses the button it
+ *     is a copy of.
  * - **The buttons stay where their owner put them.** They move into a track
  *   inside the row, but keep every listener and every attribute their owner
  *   sets; the copies are rebuilt from them whenever one changes (a pick, a
@@ -44,6 +54,8 @@ const FLICK_SECONDS = 0.16;
 const WHEEL_SETTLE_MS = 140;
 
 const COPY_CLASS = 'option-carousel-copy';
+/** The gap at the loop's seam, where the choices alone are shorter than the row plus its widest button. */
+const SEAM_CLASS = 'option-carousel-seam';
 
 export class OptionCarousel {
   /** The row it was given, now the window the track slides behind. */
@@ -60,8 +72,12 @@ export class OptionCarousel {
   private target: number | null = null;
   /** Press whatever is in the middle when the glide ends. */
   private pickWhenSettled = false;
-  /** Width of one whole copy of the row, px; 0 while it cannot be measured. */
+  /** Width of one whole loop of the row, seam included, px; 0 when it does not loop. */
   private period = 0;
+  /** Every choice fits: one plain row, nothing slides (see the header). */
+  private fits = false;
+  /** In a row that {@link fits}, the button the arrows are on, if not hers. */
+  private cursor: HTMLElement | null = null;
   /** The track x where the owner's own buttons begin. */
   private blockStart = 0;
   private width = 0;
@@ -119,7 +135,19 @@ export class OptionCarousel {
    * when it gets to the middle. The arrow keys and a pad (`CharacterCreation.nav`).
    */
   step(delta: number): void {
-    if (this.period <= 0 || delta === 0) return;
+    if (delta === 0) return;
+    if (this.fits) {
+      // Nothing slides: the next button along is pressed where it stands, and
+      // past the last comes round to the first.
+      const shown = this.originals.filter((original) => !original.hidden);
+      if (shown.length < 2) return;
+      const from = shown.indexOf(this.cursor ?? this.selectedItem(shown));
+      const next = shown[(((from + delta) % shown.length) + shown.length) % shown.length]!;
+      this.cursor = next;
+      if (next.dataset.selected !== 'true' && next.dataset.carouselManual === undefined) next.click();
+      return;
+    }
+    if (this.period <= 0) return;
     // Back into the middle copy first (it looks the same), so a run of steps
     // never walks off the end of the copies.
     this.fold();
@@ -132,6 +160,10 @@ export class OptionCarousel {
 
   /** The button in the middle — what a pad's step would press next to. */
   get centred(): HTMLElement | null {
+    if (this.fits) {
+      const shown = this.originals.filter((original) => !original.hidden);
+      return shown.length > 0 ? (this.cursor ?? this.selectedItem(shown)) : null;
+    }
     const items = this.shownItems();
     const index = this.nearestTo(this.target ?? this.position, items);
     const item = items[index];
@@ -175,28 +207,67 @@ export class OptionCarousel {
     const firstSight = this.width === 0 || this.period === 0;
     this.width = width;
 
-    for (const copy of [...this.track.querySelectorAll(`:scope > .${COPY_CLASS}`)]) copy.remove();
+    for (const extra of [...this.track.querySelectorAll(`:scope > .${COPY_CLASS}, :scope > .${SEAM_CLASS}`)]) {
+      extra.remove();
+    }
     const shown = this.originals.filter((original) => !original.hidden);
     if (width === 0 || shown.length === 0) {
       this.period = 0;
+      this.fits = false;
       return;
     }
 
-    // One copy's worth, measured with no copies in: the owner's buttons and
-    // the gap after the last of them, so a copy butts up exactly.
+    // The owner's buttons alone, measured with nothing else in the track.
     const gap = parseFloat(getComputedStyle(this.track).columnGap) || 0;
     const first = shown[0]!;
     const last = shown[shown.length - 1]!;
-    const span = last.offsetLeft + last.offsetWidth - first.offsetLeft + gap;
+    const content = last.offsetLeft + last.offsetWidth - first.offsetLeft;
     const widest = Math.max(...shown.map((item) => item.offsetWidth));
-    // A single choice does not go round: there is nothing to go round to.
-    const copies = shown.length > 1 && span > 0 ? Math.ceil((width / 2 + widest) / span) : 0;
 
+    if (content <= width || shown.length < 2) {
+      // Every choice fits: one plain row, each once, centred. Nothing slides.
+      this.fits = true;
+      this.row.classList.add('option-carousel--fits');
+      this.period = 0;
+      this.target = null;
+      this.pickWhenSettled = false;
+      cancelAnimationFrame(this.frame);
+      this.frame = 0;
+      if (this.cursor && (this.cursor.hidden || !shown.includes(this.cursor))) this.cursor = null;
+      this.blockStart = first.offsetLeft;
+      this.position = first.offsetLeft + content / 2;
+      this.render();
+      return;
+    }
+    this.fits = false;
+    this.cursor = null;
+    this.row.classList.remove('option-carousel--fits');
+
+    // The loop. A button and its copy are one loop apart, and a window
+    // `width` wide can show any part of both only if the loop is shorter than
+    // `width` plus the button: so it is never shorter than `width` plus the
+    // widest, and a gap at the seam makes up the difference.
+    const least = width + widest + gap;
+    const natural = content + gap;
+    const seam = natural < least ? Math.max(0, least - natural - gap) : null;
+    const span = seam === null ? natural : natural + seam + gap;
+    const seamPiece = (): HTMLElement => {
+      const piece = document.createElement('div');
+      piece.className = SEAM_CLASS;
+      piece.setAttribute('aria-hidden', 'true');
+      piece.style.width = `${seam ?? 0}px`;
+      return piece;
+    };
+
+    // One copy each side is always enough: the loop is wider than the row.
     const before = document.createDocumentFragment();
     const after = document.createDocumentFragment();
-    for (let copy = 0; copy < copies; copy += 1) {
-      for (const original of this.originals) before.append(this.copyOf(original));
-      for (const original of this.originals) after.append(this.copyOf(original));
+    for (const original of this.originals) before.append(this.copyOf(original));
+    for (const original of this.originals) after.append(this.copyOf(original));
+    if (seam !== null) {
+      before.append(seamPiece());
+      this.originals[this.originals.length - 1]!.after(seamPiece());
+      after.append(seamPiece());
     }
     this.track.prepend(before);
     this.track.append(after);
@@ -205,7 +276,7 @@ export class OptionCarousel {
     // buttons along the track: move where the row stands with them.
     const moved = first.offsetLeft - this.blockStart;
     this.blockStart = first.offsetLeft;
-    this.period = copies > 0 ? span : 0;
+    this.period = span;
     if (!firstSight) {
       this.position += moved;
       if (this.target !== null) this.target += moved;
@@ -259,7 +330,8 @@ export class OptionCarousel {
   /** Everything in the track a person can see, in order: copies and buttons. */
   private shownItems(): HTMLElement[] {
     return [...this.track.children].filter(
-      (child): child is HTMLElement => child instanceof HTMLElement && !child.hidden,
+      (child): child is HTMLElement =>
+        child instanceof HTMLElement && !child.hidden && !child.classList.contains(SEAM_CLASS),
     );
   }
 
@@ -359,7 +431,7 @@ export class OptionCarousel {
   // ------------------------------------------------------------------ input
 
   private readonly onPointerDown = (event: PointerEvent): void => {
-    if (event.button !== 0 || this.period <= 0) return;
+    if (event.button !== 0 || (this.period <= 0 && !this.fits)) return;
     this.press = {
       id: event.pointerId,
       startX: event.clientX,
@@ -393,6 +465,8 @@ export class OptionCarousel {
     }
     press.lastX = event.clientX;
     press.lastTime = event.timeStamp;
+    // A row that fits does not slide: the swipe is one step, when it ends.
+    if (this.fits) return;
     this.position = press.startPosition - dx;
     this.render();
   };
@@ -408,6 +482,11 @@ export class OptionCarousel {
     window.setTimeout(() => {
       this.swallowClick = false;
     }, 0);
+    if (this.fits) {
+      // A swipe left brings the next one on, as it does when the row goes round.
+      this.step(press.lastX < press.startX ? 1 : -1);
+      return;
+    }
     // Still for a moment before letting go is not a flick.
     const flick = event.timeStamp - press.lastTime > 80 ? 0 : press.velocity * FLICK_SECONDS;
     const items = this.shownItems();
@@ -424,6 +503,11 @@ export class OptionCarousel {
     }
     const item = (event.target as Element | null)?.closest(`.option-carousel-track > *`);
     if (!(item instanceof HTMLElement) || item.parentElement !== this.track) return;
+    if (this.fits) {
+      // Pressed where it stands; the arrows go on from here.
+      this.cursor = item;
+      return;
+    }
     if (item.classList.contains(COPY_CLASS)) {
       // A copy is a picture of a button: press the button itself.
       event.stopPropagation();

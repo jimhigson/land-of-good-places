@@ -3865,6 +3865,14 @@ body:has(.parkmap[data-open='true']) #app {
   cursor: grabbing;
 }
 
+/* Every choice fits: a plain row, each once, centred — nothing goes on past
+   the ends, so nothing fades there. */
+.option-carousel--fits {
+  cursor: default;
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+
 .option-carousel-track {
   position: relative;
   display: flex;
