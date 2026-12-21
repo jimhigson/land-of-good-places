@@ -708,6 +708,12 @@ export const SUITE_PARTITION_HALF = 0.2;
  */
 export const SUITE_MIDDLE_EAST_PARTITION_X = 10.8;
 
+/**
+ * Half the suite's hall, north to south: the bedrooms' front wall stands at
+ * minus this, the lounge's at plus ({@link SUITE}`.partitions`).
+ */
+export const SUITE_HALL_HALF_Z = 1.7;
+
 /** A rectangle of a room's floor, local metres. */
 export interface ClearRect {
   readonly minX: number;
@@ -2200,6 +2206,31 @@ export const SUITE_WARDROBE_STAND = {
 } as const;
 
 /**
+ * **Where she is dressed: inside it, facing out** — Jim, 21 Dec 2026: *"the
+ * camera should sweep into the player standing in their wardrobe looking out
+ * to the camera"* (`ui/DressUpScene.ts`). In the middle of it across, clear of
+ * the clothes on the rail at its back by her radius and a little, so they hang
+ * behind her in the picture; as far back as that allows, so the camera has
+ * the whole room in front of her to stand in. Inside the walk-in band, so
+ * stood here when she is done she does not walk straight back in — she has to
+ * walk out first.
+ */
+export const SUITE_WARDROBE_DRESSING_SPOT = {
+  x: SUITE_WARDROBE.x,
+  z: SUITE_WARDROBE.backZ + SUITE_WARDROBE.panel + SUITE_WARDROBE.rail + PLAYER_RADIUS + 0.4,
+  facing: 0,
+} as const;
+
+/**
+ * **How far out in front of {@link SUITE_WARDROBE_DRESSING_SPOT} the camera may
+ * stand** while she is dressed: to half a metre short of the bedroom's front
+ * wall ({@link SUITE_HALL_HALF_Z}). Framing all of her on a phone held upright
+ * wants further than that; the camera opens its lens instead
+ * (`PreviewWindow.maxReach`).
+ */
+export const SUITE_WARDROBE_DRESSING_REACH = -SUITE_HALL_HALF_Z - SUITE_PARTITION_HALF - 0.5 - SUITE_WARDROBE_DRESSING_SPOT.z;
+
+/**
  * **What the pet beds keep clear of**: its footprint, and the floor in front of
  * it that she walks up to it on — across its whole width, from its doors' ends
  * to her own width and a half-metre lane past them, and past where "All done!"
@@ -2339,8 +2370,8 @@ export const SUITE: HotelRoom = {
   partitions: [
     // Each bedroom door scaled with its bedroom (±10.4 → ±15.6). The lounge's
     // stays at 4.4: the sofa, table and rug are laid out from it (`dressLounge`).
-    { along: 'x', at: -1.7, from: -22.2, to: 22.2, doors: [-15.6, 0, 15.6] },
-    { along: 'x', at: 1.7, from: -22.2, to: 22.2, doors: [4.4] },
+    { along: 'x', at: -SUITE_HALL_HALF_Z, from: -22.2, to: 22.2, doors: [-15.6, 0, 15.6] },
+    { along: 'x', at: SUITE_HALL_HALF_Z, from: -22.2, to: 22.2, doors: [4.4] },
     // Bedroom1/bedroom2 boundary — was x = −4.2, moved 3.8 m west so bedroom2
     // (east of here) gains that much extra width; −12.0 since the 1.5× growth.
     { along: 'z', at: -12.0, from: -11.15, to: -1.7, doors: [] },
