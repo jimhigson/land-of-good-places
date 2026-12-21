@@ -21,6 +21,8 @@ const PAD_X = 0.75;
 const PAD_BOTTOM = 0.75;
 /** A section's heading row, and the gap under it. */
 const HEADING_HEIGHT = 1.75;
+/** A heading with a ⭐ to press is as tall as the star — `.dex-star`'s size. */
+const STAR_SIZE = 2.75;
 const HEADING_GAP = 0.375;
 /** Between one bookcase and the next section's heading. */
 const SECTION_GAP = 0.875;
@@ -53,6 +55,8 @@ export interface LayoutCubbyInput {
 
 export interface LayoutSectionInput {
   readonly key: string;
+  /** The heading carries a ⭐ to press. */
+  readonly star: boolean;
   readonly cubbies: readonly LayoutCubbyInput[];
 }
 
@@ -89,6 +93,8 @@ export interface LayoutSection {
   readonly top: number;
   readonly bottom: number;
   readonly heading: Rect;
+  /** The heading's ⭐, at its right-hand end, or `null`. */
+  readonly star: Rect | null;
   /** The bookcase: its wooden edge and every cubby inside it. */
   readonly bookcase: Rect;
   readonly columns: number;
@@ -139,7 +145,8 @@ export function layoutShelf(sections: readonly LayoutSectionInput[], metrics: Sh
   sections.forEach((input, sectionIndex) => {
     if (sectionIndex > 0) y += snap(SECTION_GAP * unit);
     const top = y;
-    const heading: Rect = { x: caseX, y, w: caseWidth, h: snap(HEADING_HEIGHT * unit) };
+    const heading: Rect = { x: caseX, y, w: caseWidth, h: snap((input.star ? STAR_SIZE : HEADING_HEIGHT) * unit) };
+    const star: Rect | null = input.star ? { x: heading.x + heading.w - heading.h, y: heading.y, w: heading.h, h: heading.h } : null;
     y += heading.h + snap(HEADING_GAP * unit);
     const caseTop = y;
     y += edge;
@@ -187,6 +194,7 @@ export function layoutShelf(sections: readonly LayoutSectionInput[], metrics: Sh
       top,
       bottom: y,
       heading,
+      star,
       bookcase: { x: caseX, y: caseTop, w: caseWidth, h: y - caseTop },
       columns,
       cubbies,
@@ -195,6 +203,17 @@ export function layoutShelf(sections: readonly LayoutSectionInput[], metrics: Sh
   });
   y += snap(PAD_BOTTOM * unit);
   return { width, height: y, unit, dpr, opening, frame, caseEdge: edge, sections: out, cubbies: all };
+}
+
+/** The section whose heading ⭐ a point on the shelf's front is on, or `null`. */
+export function starAt(layout: ShelfLayout, x: number, y: number): LayoutSection | null {
+  for (const section of layout.sections) {
+    const star = section.star;
+    if (!star) continue;
+    const r = star.w / 2;
+    if (Math.hypot(x - (star.x + r), y - (star.y + r)) <= r) return section;
+  }
+  return null;
 }
 
 /**

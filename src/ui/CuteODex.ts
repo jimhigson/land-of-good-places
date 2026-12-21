@@ -201,8 +201,6 @@ export class CuteODex {
   private readonly pillCount: HTMLElement;
   private readonly root: HTMLElement;
   private readonly starButton: HTMLButtonElement;
-  /** Replays the library's every-picture-book celebration, once it has been earned. */
-  private readonly bookStarButton: HTMLButtonElement;
   /** Where the 3D shelf goes. */
   private readonly viewport: HTMLElement;
   private readonly countEl: HTMLElement;
@@ -324,20 +322,7 @@ export class CuteODex {
       this.close();
     });
 
-    // The books' own star (#717): replays the library's celebration, the way
-    // the ⭐ beside it replays the dex's. Shown once every picture book is read.
-    this.bookStarButton = document.createElement('button');
-    this.bookStarButton.type = 'button';
-    this.bookStarButton.className = 'dex-star';
-    this.bookStarButton.hidden = true;
-    this.bookStarButton.setAttribute('aria-label', 'Show the every-picture-book celebration again');
-    this.bookStarButton.textContent = '📚';
-    this.bookStarButton.addEventListener('click', () => {
-      this.bookStarButton.blur();
-      this.bookPrize.show(bookParade(), gameStore.get().player.name);
-    });
-
-    head.append(glyph, titles, this.bookStarButton, this.starButton, close);
+    head.append(glyph, titles, this.starButton, close);
 
     const progress = document.createElement('div');
     progress.className = 'dex-progress';
@@ -613,7 +598,14 @@ export class CuteODex {
       .then(({ DexShelfView }) => {
         this.shelfLoading = false;
         if (this.disposed) return;
-        const shelf = new DexShelfView(this.viewport, { pick: (id) => this.choose(id, true) });
+        const shelf = new DexShelfView(this.viewport, {
+          pick: (id) => this.choose(id, true),
+          // The books' heading ⭐ (#717) replays the library's celebration,
+          // the way the book's own ⭐ replays the dex's.
+          star: (key) => {
+            if (key === 'book') this.bookPrize.show(bookParade(), gameStore.get().player.name);
+          },
+        });
         this.shelf = shelf;
         shelf.setShelf(this.shelfSpecs);
         shelf.setChosen(this.selectedId);
@@ -711,7 +703,6 @@ export class CuteODex {
     const revealsDue = this.reveal.active || this.reveals.length > 0;
 
     this.starButton.hidden = !complete;
-    this.bookStarButton.hidden = !pictureBooksAllRead;
     if (complete && !this.prizeAutoShown && !bookOpen && !revealsDue) {
       this.prizeAutoShown = true;
       markDexPrizeSeen();
@@ -793,6 +784,8 @@ export class CuteODex {
       glyph,
       picture: typeof picture === 'string' ? picture : null,
       tally: tally ? `${owned}/${entries.length}` : null,
+      // Every picture book read: the books' heading grows a ⭐.
+      star: key === 'book' && everyPictureBookRead(state),
       wall,
       cubbies,
     };

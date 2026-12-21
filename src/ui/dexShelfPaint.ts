@@ -54,6 +54,11 @@ export interface PaintSection {
   readonly cubbies: readonly PaintCubby[];
 }
 
+/** `.dex-star`: a white-ringed button with a ⭐ on it. */
+const STAR_RING = 0.1875;
+const STAR_TOP = 0xffffff;
+const STAR_BOTTOM = 0xffe9a8;
+
 export interface PaintStyle {
   /** The root scale, CSS px: the size of a plate's words. */
   readonly unit: number;
@@ -149,7 +154,7 @@ export function paintSection(layout: LayoutSection, section: PaintSection, style
     at: heading,
     from: { x: heading.x - originX, y: cursor, w: heading.w, h: heading.h },
     lift: 0,
-    paint: (ctx, x, y) => paintHeading(ctx, x, y, heading, section, style),
+    paint: (ctx, x, y) => paintHeading(ctx, x, y, heading, layout.star, section, style),
   });
   cursor = snap(cursor + heading.h);
 
@@ -239,11 +244,33 @@ function paintHeading(
   x: number,
   y: number,
   rect: Rect,
+  star: Rect | null,
   section: PaintSection,
   style: PaintStyle,
 ): void {
   const { unit } = style;
   const middle = y + rect.h / 2;
+  let right = x + rect.w - unit * 0.125;
+  if (star) {
+    // Where it is on the canvas: the heading's own left edge is `x`.
+    const cx = x + (star.x - rect.x) + star.w / 2;
+    const r = star.w / 2;
+    ctx.beginPath();
+    ctx.arc(cx, middle, r, 0, Math.PI * 2);
+    ctx.fillStyle = '#fff';
+    ctx.fill();
+    const fill = ctx.createLinearGradient(0, middle - r, 0, middle + r * 2);
+    fill.addColorStop(0, css(STAR_TOP));
+    fill.addColorStop(1, css(STAR_BOTTOM));
+    ctx.beginPath();
+    ctx.arc(cx, middle, r - unit * STAR_RING, 0, Math.PI * 2);
+    ctx.fillStyle = fill;
+    ctx.fill();
+    ctx.font = `${unit * 1.3}px ${style.family}`;
+    ctx.textAlign = 'center';
+    ctx.fillText('⭐', cx, middle);
+    right = x + (star.x - rect.x) - unit * 0.5;
+  }
   const icon = unit * 1.3;
   let left = x + unit * 0.125;
   if (section.picture) {
@@ -263,7 +290,7 @@ function paintHeading(
     ctx.globalAlpha = TALLY_ALPHA;
     ctx.font = `700 ${unit}px ${style.family}`;
     ctx.textAlign = 'right';
-    ctx.fillText(section.tally, x + rect.w - unit * 0.125, middle);
+    ctx.fillText(section.tally, right, middle);
     ctx.globalAlpha = 1;
   }
 }

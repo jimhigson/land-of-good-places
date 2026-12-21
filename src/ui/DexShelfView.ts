@@ -47,7 +47,7 @@ import {
   type CubbyThing,
 } from './dexCubby';
 import type { ShelfThing } from './dexShelfModels';
-import { cubbyAbove, cubbyAt, layoutShelf, type LayoutCubby, type LayoutSection, type ShelfLayout } from './dexShelfLayout';
+import { cubbyAbove, cubbyAt, layoutShelf, starAt, type LayoutCubby, type LayoutSection, type ShelfLayout } from './dexShelfLayout';
 import { MISSING_PLATE_ALPHA, SHELF_COLOURS, paintEmoji, paintSection, plateWrapper, type PaintedSection } from './dexShelfPaint';
 import { ShelfScroll } from './dexShelfScroll';
 
@@ -119,6 +119,8 @@ export interface ShelfSectionSpec {
   readonly picture: string | null;
   /** "3/10", or `null` for a shelf that does not count (the keepsakes). */
   readonly tally: string | null;
+  /** Its heading carries a ⭐ to press — the books', once every picture book is read. */
+  readonly star: boolean;
   /** The back wall's colour — each bookcase has its own pastel. */
   readonly wall: number;
   readonly cubbies: readonly ShelfCubbySpec[];
@@ -127,7 +129,12 @@ export interface ShelfSectionSpec {
 export interface ShelfEvents {
   /** A cubby was tapped or clicked. */
   pick(id: string): void;
+  /** A section heading's ⭐ was. */
+  star(sectionKey: string): void;
 }
+
+/** What is under the pointer: a cubby's id, or a heading's ⭐ as this and the section's key. */
+const STAR = 'star:';
 
 /** A rectangle on the page, CSS pixels from its top left. */
 export interface ScreenRect {
@@ -142,7 +149,7 @@ export interface ScreenRect {
  * longer side. Further is flatter; nearer shows more of each cubby's inside,
  * and hides more of a thing near the top or bottom of the view behind its lip.
  */
-const CAMERA_DISTANCE = 1.35;
+const CAMERA_DISTANCE = 1.7;
 /** See {@link CUBBY_DEPTH}'s budget note in `DexShelfView`'s history: a few models a frame. */
 const BUILDS_PER_FRAME = 6;
 /** A finger that moves this far (in root-scale units) is dragging the shelf, and never taps. */
@@ -593,6 +600,17 @@ export class DexShelfView {
       if (!slot) return;
       slot.shell.visible = false;
       slot.ring.visible = false;
+      if (id?.startsWith(STAR) && !this.instrument) {
+        // A heading's ⭐ is painted, flat: the ring goes round it.
+        const section = this.sections.find((each) => `${STAR}${each.layout.key}` === id);
+        const star = section?.layout.star;
+        if (!section || !star || !section.group.visible) return;
+        if (slot.ring.parent !== section.group) section.group.add(slot.ring);
+        slot.ring.position.set(star.x + star.w / 2, -(star.y + star.h / 2), 1);
+        slot.ring.scale.setScalar(star.w / 2 + this.unit * 0.2);
+        slot.ring.visible = true;
+        return;
+      }
       const cubby = id === null || this.instrument ? undefined : this.cubbies.get(id);
       if (!cubby || !cubby.slot.visible || id === this.heldId) return;
       const placed = this.placed.get(cubby.modelKey);
@@ -619,10 +637,14 @@ export class DexShelfView {
   /** "You touched it": the park's activation flash, radiating off the cubby's front. */
   private flash(cubby: BuiltCubby): void {
     const opening = cubby.layout.opening;
-    const scale = opening.w * FLASH_SCALE;
-    this.flashSpace.scale.setScalar(scale);
+    this.flashAt(opening.x + opening.w / 2, opening.y + opening.h / 2, opening.w);
+  }
+
+  /** The flash, sized to a thing `size` px across, centred on a point of the shelf's front. */
+  private flashAt(x: number, y: number, size: number): void {
+    this.flashSpace.scale.setScalar(size * FLASH_SCALE);
     this.flashSpace.updateMatrixWorld(true);
-    const at = this.flashSpace.worldToLocal(new Vector3(opening.x + opening.w / 2, -(opening.y + opening.h / 2), 4));
+    const at = this.flashSpace.worldToLocal(new Vector3(x, -y, 4));
     this.rings.burst(at.x, at.y, at.z, 1);
     this.sparks.burst(at.x, at.y, at.z, 1.2);
   }
@@ -690,7 +712,7 @@ export class DexShelfView {
     this.specsChanged = false;
     const style = { unit: this.unit, dpr: this.dpr, family: this.family };
     const layout = layoutShelf(
-      this.specs.map((spec) => ({ key: spec.key, cubbies: spec.cubbies.map(({ id, label }) => ({ id, label })) })),
+      this.specs.map((spec) => ({ key: spec.key, star: spec.star, cubbies: spec.cubbies.map(({ id, label }) => ({ id, label })) })),
       { unit: this.unit, width: this.width, dpr: this.dpr, wrap: plateWrapper(style) },
     );
     this.layout = layout;
@@ -911,7 +933,14 @@ export class DexShelfView {
     this.dragging = false;
     if (tapped) {
       const id = this.pick(event.clientX, event.clientY);
-      if (id !== null) this.events.pick(id);
+      if (id?.startsWith(STAR)) {
+        const key = id.slice(STAR.length);
+        const star = this.sections.find((section) => section.layout.key === key)?.layout.star;
+        if (star) this.flashAt(star.x + star.w / 2, star.y + star.h / 2, star.w);
+        this.events.star(key);
+      } else if (id !== null) {
+        this.events.pick(id);
+      }
     }
     if (event.pointerType === 'mouse') this.hover(event);
   };
@@ -951,6 +980,8 @@ export class DexShelfView {
     this.raycaster.setFromCamera(ndc, this.camera);
     const hit = this.raycaster.ray.intersectPlane(this.front, new Vector3());
     if (!hit) return null;
+    const star = starAt(this.layout, hit.x, -hit.y);
+    if (star) return `${STAR}${star.key}`;
     return cubbyAt(this.layout, hit.x, -hit.y)?.id ?? null;
   }
 
@@ -1089,6 +1120,7 @@ function sameShelf(a: readonly ShelfSectionSpec[], b: readonly ShelfSectionSpec[
       section.glyph !== other.glyph ||
       section.picture !== other.picture ||
       section.tally !== other.tally ||
+      section.star !== other.star ||
       section.wall !== other.wall ||
       section.cubbies.length !== other.cubbies.length
     ) {
