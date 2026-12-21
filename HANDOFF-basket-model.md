@@ -30,5 +30,16 @@ Jim, 21 Dec 2026: *"the basket seems to be made from geometric primitives"*.
   - boot set 4863 of 5120 KB.
 - [x] In-game screenshots: `/private/tmp/claude-501/s/721454580087/scratchpad/basket-model/*.png`.
 - [x] Manifest entry #58.
-- [ ] Merge origin/main, which fixes `check:flat-primitives` (#1025). Re-run tsc, typecheck:test, the eye test, flat-primitives and boot-chunk under the lock.
-- [ ] Draft PR to main, saying it builds on #1017. Load the preview at `/balloon`, then hand back.
+- [x] Merged origin/main. All six exit 0 under the lock: tsc, typecheck:test, build, `test/balloonEye.test.ts` (11 of 11), check:flat-primitives, check:boot-chunk.
+- [x] Draft PR #1029 to main.
+
+## Paused 21 Dec ~15:00 (Jim stopped all work). To resume
+
+1. #1017 was being merged to main at the pause. Run `git fetch origin main && git merge origin/main`, keeping the basket side of any conflict in `hotAirBalloon.ts`.
+2. Re-run the six checks under the lock:
+   `lockf /private/tmp/claude-501/s/721454580087/scratchpad/check.lock ./scratch/checks.sh`
+   - `scratch/` is untracked. Its file list is in `scratch/checks.sh`.
+3. Wait for CI on #1029. Take the newest "Deploy PR preview" comment's workers.dev URL, add `/balloon`, and load it yourself.
+4. Send the Overseer the preview link, the screenshot paths and the numbers above. The change is visible, so Jim approves the merge.
+
+Screenshot script: `/private/tmp/claude-501/s/721454580087/scratchpad/basket-model/shots.mjs <base> <outDir> portrait|landscape`.
