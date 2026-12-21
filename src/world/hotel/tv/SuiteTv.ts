@@ -444,6 +444,8 @@ export class SuiteTv {
   private clear: ScreenBox = WHOLE_WINDOW;
   /** And the remote, once it is out of her hand: the bottom corner ({@link fitRemoteToCorner}). */
   private remoteBox: ScreenBox | null = null;
+  /** The least the picture may be drawn at ({@link fit}). */
+  private leastPicture: ScreenBox | null = null;
 
   /** Seconds she has been sat: her pets are sent to their row only after {@link PETS_COME_AFTER}. */
   private seatedFor = 0;
@@ -501,6 +503,7 @@ export class SuiteTv {
 
   private readonly subtitles: TvSubtitleModel = {
     subtitle: () => (this.seated && this.glow >= 1 ? this.show(this.channel).subtitle() : null),
+    pictureTallPerWide: TV_SCREEN_HEIGHT / TV_SCREEN_WIDTH,
   };
 
   constructor(shell: Group, props: HotelProps) {
@@ -632,7 +635,8 @@ export class SuiteTv {
 
   /** The telly and her pets are fitted into the layout's clear box from now on ({@link PICTURE_FILL}), and the remote into its corner. */
   frameIn(layout: TvLayout): void {
-    const { clear, remote } = layout;
+    const { clear, remote, picture } = layout;
+    this.leastPicture = picture.right > picture.left && picture.bottom > picture.top ? picture : null;
     this.clear = clear.right > clear.left && clear.bottom > clear.top ? clear : WHOLE_WINDOW;
     this.remoteBox = remote.right > remote.left && remote.bottom > remote.top ? remote : null;
     this.fit();
@@ -1012,7 +1016,8 @@ export class SuiteTv {
    * **The telly and her pets fitted into the clear part of the window**
    * ({@link PICTURE_FILL}): from behind her eyes, the lens widened or
    * narrowed until both span that much of the clear box, and turned until
-   * they sit in its middle. A few rounds of measure-and-correct on the real
+   * they sit in its middle — then narrowed further if the picture is still
+   * smaller than the layout's least (`TvLayout.picture`). A few rounds of measure-and-correct on the real
    * projection, rather than a formula, so the slight look down is in the
    * answer too. Then the remote is put in its corner of the view this makes.
    */
@@ -1025,15 +1030,17 @@ export class SuiteTv {
     camera.position.z += viewBack(aspect);
     const centre = SCREEN_CENTRE.clone().add(origin);
     const glass = SCREEN_CORNERS.map((corner) => corner.clone().add(origin));
-    const framed = [...glass, ...this.petCorners()];
     const distance = camera.position.distanceTo(centre);
-    // The clear box in the lens's own terms, −1..1 across and up.
-    const want = {
-      x0: this.clear.left * 2 - 1,
-      x1: this.clear.right * 2 - 1,
-      y0: 1 - this.clear.bottom * 2,
-      y1: 1 - this.clear.top * 2,
-    };
+    /** A box of the window in the lens's own terms, −1..1 across and up. */
+    const lensBox = (box: ScreenBox): { x0: number; x1: number; y0: number; y1: number } => ({
+      x0: box.left * 2 - 1,
+      x1: box.right * 2 - 1,
+      y0: 1 - box.bottom * 2,
+      y1: 1 - box.top * 2,
+    });
+    let framed: readonly Vector3[] = [...glass, ...this.petCorners()];
+    let want = lensBox(this.clear);
+    let fill = PICTURE_FILL;
     const aim = centre.clone();
     const right = new Vector3();
     const up = new Vector3();
@@ -1058,25 +1065,40 @@ export class SuiteTv {
       camera.updateMatrixWorld(true);
       got = span(framed);
     };
-    for (let round = 0; round < FIT_ROUNDS; round += 1) {
+    const settle = (): void => {
+      for (let round = 0; round < FIT_ROUNDS; round += 1) {
+        look();
+        // Off-centre by this much: turn towards it, in metres at the glass.
+        right.setFromMatrixColumn(camera.matrixWorld, 0);
+        up.setFromMatrixColumn(camera.matrixWorld, 1);
+        const growX = ((want.x1 - want.x0) * fill) / Math.max(1e-6, got.x1 - got.x0);
+        const growY = ((want.y1 - want.y0) * fill) / Math.max(1e-6, got.y1 - got.y0);
+        const offX = (got.x0 + got.x1) / 2 - (want.x0 + want.x1) / 2;
+        // Middle of the box up and down — unless it is the width that runs out
+        // (a phone held upright): then to its top, the side margin above it, and
+        // not the middle, which showed the open top of the room (the suite has
+        // no ceiling, for the park's camera) over the telly.
+        const marginY = (((want.x1 - want.x0) * (1 - fill)) / 2) * aspect;
+        const offY = growX < growY ? got.y1 - (want.y1 - marginY) : (got.y0 + got.y1) / 2 - (want.y0 + want.y1) / 2;
+        aim.addScaledVector(right, offX * tanHalf * aspect * distance).addScaledVector(up, offY * tanHalf * distance);
+        // And the lens: all of it to fill its share of the box, whichever way runs out first.
+        tanHalf = Math.min(MAX_TAN_HALF, Math.max(MIN_TAN_HALF, tanHalf / Math.min(growX, growY)));
+      }
       look();
-      // Off-centre by this much: turn towards it, in metres at the glass.
-      right.setFromMatrixColumn(camera.matrixWorld, 0);
-      up.setFromMatrixColumn(camera.matrixWorld, 1);
-      const growX = ((want.x1 - want.x0) * PICTURE_FILL) / Math.max(1e-6, got.x1 - got.x0);
-      const growY = ((want.y1 - want.y0) * PICTURE_FILL) / Math.max(1e-6, got.y1 - got.y0);
-      const offX = (got.x0 + got.x1) / 2 - (want.x0 + want.x1) / 2;
-      // Middle of the box up and down — unless it is the width that runs out
-      // (a phone held upright): then to its top, the side margin above it, and
-      // not the middle, which showed the open top of the room (the suite has
-      // no ceiling, for the park's camera) over the telly.
-      const marginY = (((want.x1 - want.x0) * (1 - PICTURE_FILL)) / 2) * aspect;
-      const offY = growX < growY ? got.y1 - (want.y1 - marginY) : (got.y0 + got.y1) / 2 - (want.y0 + want.y1) / 2;
-      aim.addScaledVector(right, offX * tanHalf * aspect * distance).addScaledVector(up, offY * tanHalf * distance);
-      // And the lens: all of it to fill its share of the box, whichever way runs out first.
-      tanHalf = Math.min(MAX_TAN_HALF, Math.max(MIN_TAN_HALF, tanHalf / Math.min(growX, growY)));
-    }
+    };
+    settle();
+    // Too small a picture that way (a window wider than tall, the telly and
+    // her pets fitted by its height): zoom in on the picture alone, to its
+    // least box — as wide, at its top — and her pets go down off the bottom
+    // of the screen as far as they must. The view stays where it is.
+    const least = this.leastPicture;
+    framed = glass;
     look();
+    if (least && got.x1 - got.x0 < (least.right - least.left) * 2) {
+      want = lensBox(least);
+      fill = 1;
+      settle();
+    }
     this.fitRemoteToCorner();
   }
 
