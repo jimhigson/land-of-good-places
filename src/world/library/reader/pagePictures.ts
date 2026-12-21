@@ -21,9 +21,8 @@ import { disposeTree, isShared, solid, toonMaterial } from '../../../art/style/m
 import { visibleBounds, visiblePoints } from '../../../art/style/measure';
 import { createPet } from '../../../art/models/pets';
 import { createBiscuit } from '../../../art/models/biscuit';
-import { createKid, type KidHandle } from '../../../art/models/kid';
-import type { FacePaintDesign } from '../../../art/style/faces';
-import { dressKid } from '../../../entities/kidDressing';
+import type { KidHandle } from '../../../art/models/kid';
+import { createKidWithLook, kidLookKey, type KidLook } from '../../../entities/kidLook';
 import { createRipikaStatue } from '../../../art/models/ripikaStatue';
 import { createBalloon, type BalloonKind } from '../../../art/models/balloons';
 import { createKeychain, KEYCHAIN_KINDS, type KeychainKind } from '../../../art/models/keychains';
@@ -79,7 +78,6 @@ import { createCart, SEAT_HEIGHT } from '../../railRace/cart';
 import { RIDE_SCALE } from '../../railRace/dimensions';
 import { poseRailRaceRider, riderLegsShow, SEATED, setRiderLegsVisible } from '../../railRace/duckPose';
 import { DUCK_CLEARANCE_AT_PARK_SCALE } from '../../railRace/hazards';
-import type { BackpackKind, GlassesKind, HairStyle, ShoeKind } from '../../../state';
 import { BOOKS, PICTURE_MODELS, type PagePicture, type PictureActor } from '../books';
 import { PICTURE_HEIGHT, PICTURE_WIDTH } from './pageGeometry';
 
@@ -140,48 +138,14 @@ import { PICTURE_HEIGHT, PICTURE_WIDTH } from './pageGeometry';
 export { PICTURE_HEIGHT, PICTURE_WIDTH };
 
 /**
- * How the reader's girl looks — `gameStore`'s player, reduced to what the kid
- * model needs, down to what she is wearing today: face paint, hat, glasses and
- * the keyring on her bag (`entities/kidDressing.ts`).
+ * How the reader's girl looks — her look in the store, down to what she is
+ * wearing today. Its owner is `entities/kidLook.ts`, which the save-slot
+ * picker draws her with too.
  */
-export interface ReaderLook {
-  readonly skin: number;
-  readonly hair: number;
-  readonly hairStyle: HairStyle;
-  readonly outfit: number;
-  readonly outfitArms: number;
-  readonly eye: number;
-  readonly backpackKind: BackpackKind;
-  readonly backpackColour: number;
-  readonly shoeKind: ShoeKind;
-  readonly shoe: number;
-  readonly glasses: GlassesKind | null;
-  readonly facePaint: FacePaintDesign | null;
-  /** The worn hat's catalogue id, or `''`. */
-  readonly hatId: string;
-  /** The worn keyring's catalogue id, or `''`. */
-  readonly keychainId: string;
-}
+export type ReaderLook = KidLook;
 
 /** A stable string for a look, so a cached picture of her is redrawn when she changes. */
-export function lookKey(look: ReaderLook): string {
-  return [
-    look.skin,
-    look.hair,
-    look.hairStyle,
-    look.outfit,
-    look.outfitArms,
-    look.eye,
-    look.backpackKind,
-    look.backpackColour,
-    look.shoeKind,
-    look.shoe,
-    look.glasses ?? '-',
-    look.facePaint ?? '-',
-    look.hatId || '-',
-    look.keychainId || '-',
-  ].join(':');
-}
+export const lookKey = kidLookKey;
 
 /** A rendered picture, and what the readback measured about it. */
 export interface RenderedPicture {
@@ -279,21 +243,8 @@ function createDuckBarGate(): AssetHandle {
 
 /** The reader herself, dressed as she is today: `kid` is whoever holds the book. */
 function buildReaderKid(look: ReaderLook, actor?: PictureActor): KidHandle {
-  const kid: KidHandle = createKid({
-    skin: look.skin,
-    hair: look.hair,
-    hairStyle: look.hairStyle,
-    outfit: look.outfit,
-    outfitArms: look.outfitArms,
-    eyeColour: look.eye,
-    backpackKind: look.backpackKind,
-    backpackColour: look.backpackColour,
-    shoeKind: look.shoeKind,
-    shoe: look.shoe,
-  });
   // A page may take the keyring off her bag (a story about a lost one).
-  const keychainId = actor?.keyring === false ? '' : look.keychainId;
-  dressKid(kid, { facePaint: look.facePaint, hatId: look.hatId, glasses: look.glasses, keychainId });
+  const kid: KidHandle = createKidWithLook(actor?.keyring === false ? { ...look, keychainId: '' } : look);
   if (actor?.jetpack) {
     // On her own anchor, the middle of her back, exactly as she wears one in
     // the park (`entities/WornJetpack.ts`).

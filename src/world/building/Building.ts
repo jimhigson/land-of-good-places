@@ -174,15 +174,45 @@ const RIDER_LIFT = 0.06;
 const CHASE_EASE_HALF_LIFE = 0.08;
 
 /**
- * **The most the chase lens's boom may accelerate, m/s²** — the easing's
- * guarantee, not its hope. Two easing stages smooth one 0.1 m flick of the
- * solve, but a bigger jump (several steps at once, when a companion crosses
- * its near bound) still kinked the lens: 11.0 mm/frame² on seed 5 restart 3
- * (#708), against `check:pet-slide`'s 10. Capped here, the boom's own second
- * difference is at most 21.6 m/s² x (1/60 s)² = 6 mm/frame² at 60 Hz on any
- * park, leaving the rest of the 10 for the rider's own path (3.5 mm worst).
+ * **The most the chase lens's boom may accelerate, m/s², in its own two
+ * numbers** (how far back, how high). Two easing stages smooth one 0.1 m flick
+ * of the solve, but a bigger jump (several steps at once, when a companion
+ * crosses its near bound) still kinked the lens: 11.0 mm/frame² on seed 5
+ * restart 3 (#708), against `check:pet-slide`'s 10. Capped here, those two
+ * numbers change by at most 21.6 m/s² x (1/60 s)² = 6 mm/frame² at 60 Hz.
+ *
+ * **That is not a bound on the lens**, and this comment once said it was,
+ * leaving "the rest of the 10 for the rider's own path (3.5 mm worst)". The
+ * lens is the anchor plus `behind`·back + `up`·high, and `behind` and `up` turn
+ * with the chute — and with the boom's own length, since the lying frame is laid
+ * along a chord that long. Measured on the canonical ride with Trilla in front
+ * (#999's puff), at the worst frame: the anchor 3.96 mm/frame², the boom's two
+ * numbers 6.00 (on this cap) and the frame turning under a 5.33 m boom 2.19,
+ * nearly in phase: 10.2. The guarantee is {@link CHASE_EYE_MAX_ACCELERATION}'s.
  */
 const CHASE_MAX_ACCELERATION = 21.6;
+
+/**
+ * **The most the chase lens itself may accelerate, m/s², in the world** — the
+ * one bound on what the child sees, taken last, after every stage above has had
+ * its say. Each of those caps acts in its own terms (the anchor along the chute,
+ * the boom in its two numbers), and the chute's curvature and the turning frame
+ * come on top of both; this caps the sum, where it lands.
+ *
+ * 9 mm/frame² at 60 Hz, under `check:pet-slide`'s 10. It is for one-frame
+ * kinks: everything she does for longer than a frame is well inside it (her
+ * steepest chute is about 5.6 m/s², and a bend at her speed a few times that),
+ * so a clipped kink is caught up within a frame or two.
+ *
+ * **Only while the chase is the shot on screen.** At the chute's end her anchor
+ * stops dead from about 6.5 m/s, during the last trackside shot; capped there,
+ * the lens coasted 0.75 m past where the boom put it (1.1 m with Trilla) and
+ * that was latent state nobody saw, but carried. Off the chase it tracks the
+ * boom exactly and keeps the boom's velocity, so a cut back to the chase
+ * starts from the true motion. `chaseLensWorstHoldMetres` reports the furthest
+ * it ever held the lens on screen, and `check:pet-slide` prints it.
+ */
+const CHASE_EYE_MAX_ACCELERATION = 0.009 * 60 * 60;
 
 /**
  * **How the chase lens's anchor follows her along the chute** (`check:pet-slide`,
@@ -201,9 +231,12 @@ const CHASE_MAX_ACCELERATION = 21.6;
  * The half-life is short on purpose — a lens that trails her costs the framing
  * of the pets behind her, which are 1.7% of the frame for the smallest rider at
  * seed 3's 1% floor — and 20 ms leaves it a mean of 0.19 m (0.29 at worst)
- * behind her. The cap is the guarantee: 14.4 m/s² is a 4 mm/frame² change at
- * 60 Hz whatever she hits, and her own acceleration down the steepest chute
- * (about 5.6 m/s²) is well inside it.
+ * behind her. The cap takes the knocks: 14.4 m/s² is a 4 mm/frame² change at
+ * 60 Hz *along the chute* whatever she hits, and her own acceleration down the
+ * steepest chute (about 5.6 m/s²) is well inside it. Along the chute only: the
+ * chute's curvature comes on top (the anchor measured 4 to 7 mm/frame² in the
+ * world on the canonical ride), so the lens's guarantee is
+ * {@link CHASE_EYE_MAX_ACCELERATION}'s, not this one's.
  */
 const LENS_ANCHOR_HALF_LIFE = 0.02;
 const LENS_ANCHOR_MAX_ACCELERATION = 14.4;
@@ -718,6 +751,20 @@ export class Building implements GameSystem {
   /** The boom's last velocity, m/s, for {@link CHASE_MAX_ACCELERATION}. */
   private chaseBackVelocity = 0;
   private chaseHighVelocity = 0;
+  /**
+   * The lens where {@link CHASE_EYE_MAX_ACCELERATION} lets it be — in the
+   * lens mount's parent's space, as `chaseEye` — and its velocity, m/s.
+   */
+  private readonly chaseEyeHeld = new Vector3();
+  private readonly chaseEyeVelocity = new Vector3();
+  /** Frames of this descent the held lens has seen: it needs two before it has a velocity to cap. */
+  private chaseEyeFrames = 0;
+  /** The furthest the cap has held the lens from where the boom put it, on screen, this descent, m. */
+  private chaseEyeWorstHold = 0;
+  /** Scratch: where the boom puts the lens this frame, the change of velocity, the mount's right. */
+  private readonly chaseEyeWant = new Vector3();
+  private readonly chaseEyeKick = new Vector3();
+  private readonly chaseRight = new Vector3();
   private readonly chaseAim = new Vector3();
   /** Scratch for {@link levelTheChaseLens}: where the lens is and what it looks at, in the world. */
   private readonly levelEye = new Vector3();
@@ -755,6 +802,16 @@ export class Building implements GameSystem {
    */
   chaseSolveGaveUpFrames(): number {
     return this.chaseGaveUp;
+  }
+
+  /**
+   * The furthest {@link CHASE_EYE_MAX_ACCELERATION} has held the chase lens
+   * from where the boom put it while the chase was on screen, this descent, in
+   * metres — what the steadiness cost. `check:pet-slide` prints it beside the
+   * steadiness it bought.
+   */
+  chaseLensWorstHoldMetres(): number {
+    return this.chaseEyeWorstHold;
   }
 
   /**
@@ -2358,6 +2415,9 @@ export class Building implements GameSystem {
     this.chaseHighEasing = Number.NaN;
     this.chaseBackVelocity = 0;
     this.chaseHighVelocity = 0;
+    this.chaseEyeFrames = 0;
+    this.chaseEyeVelocity.set(0, 0, 0);
+    this.chaseEyeWorstHold = 0;
     this.lensAnchor = Number.NaN;
     this.lensAnchorEasing = Number.NaN;
     this.lensAnchorVelocity = 0;
@@ -2632,7 +2692,24 @@ export class Building implements GameSystem {
           this.chaseHigh += this.chaseHighVelocity * dt;
         }
       }
-      this.eyeBoom.position.set(0, this.chaseHigh, this.chaseBack);
+      // **Where the boom puts the lens, then where the lens may go** — capped
+      // in the world, last (see {@link CHASE_EYE_MAX_ACCELERATION}), and the
+      // boom hung at the answer in the mount's own axes. Uncapped, that is
+      // exactly `(0, high, back)`.
+      this.chaseEyeWant
+        .copy(this.lensMount.position)
+        .addScaledVector(this.chaseBehind, this.chaseBack)
+        .addScaledVector(this.chaseUp, this.chaseHigh);
+      // On screen is last frame's shot: the cut is decided after this, so the
+      // frame that cuts *to* the chase is tracked exactly — a cut is a jump.
+      this.holdChaseEye(dt, this.slideShots.liveShot?.kind === 'chase');
+      this.chaseRight.set(basis[0] ?? 0, basis[1] ?? 0, basis[2] ?? 0).normalize();
+      this.chaseEyeKick.subVectors(this.chaseEye, this.lensMount.position);
+      this.eyeBoom.position.set(
+        this.chaseEyeKick.dot(this.chaseRight),
+        this.chaseEyeKick.dot(this.chaseUp),
+        this.chaseEyeKick.dot(this.chaseBehind),
+      );
 
       // **Aim by vectors, never by an angle in a guessed frame.** The lens's
       // unpitched forward is `-behind`; the wanted forward is the direction to
@@ -2641,10 +2718,6 @@ export class Building implements GameSystem {
       // sign of wrong — which is the trap `RideCamera`'s header records two
       // agents falling into. `startPitch` is subtracted because the camera
       // carries it on top of whatever the boom does.
-      this.chaseEye
-        .copy(this.lensMount.position)
-        .addScaledVector(this.chaseBehind, this.chaseBack)
-        .addScaledVector(this.chaseUp, this.chaseHigh);
       this.chaseAim.copy(solved.aimAt).sub(this.chaseEye).normalize();
       const forward = -this.chaseAim.dot(this.chaseBehind);
       const rise = this.chaseAim.dot(this.chaseUp);
@@ -2723,6 +2796,39 @@ export class Building implements GameSystem {
    * for the mounts' turn. `RideCamera.update` sets the lens's turn afresh
    * every frame, so this is undone and redone each frame, never compounded.
    */
+  /**
+   * **Move the chase lens towards where the boom puts it, never faster than
+   * {@link CHASE_EYE_MAX_ACCELERATION} lets its velocity change** — into
+   * `chaseEye`. The first frame of a descent takes the boom's answer outright,
+   * the second takes its velocity from the first two; from the third, while the
+   * chase is `onScreen`, the velocity that would land on the boom's answer is
+   * asked for and the change towards it capped as one vector. Off screen it
+   * tracks the boom exactly, keeping its velocity. A paused frame (`dt` 0)
+   * holds still.
+   */
+  private holdChaseEye(dt: number, onScreen: boolean): void {
+    const want = this.chaseEyeWant;
+    const held = this.chaseEyeHeld;
+    if (this.chaseEyeFrames === 0) {
+      held.copy(want);
+      this.chaseEyeVelocity.set(0, 0, 0);
+      this.chaseEyeFrames = 1;
+    } else if (dt > 0 && (this.chaseEyeFrames === 1 || !onScreen)) {
+      this.chaseEyeVelocity.subVectors(want, held).divideScalar(dt);
+      held.copy(want);
+      this.chaseEyeFrames = 2;
+    } else if (dt > 0) {
+      const kick = this.chaseEyeKick.subVectors(want, held).divideScalar(dt).sub(this.chaseEyeVelocity);
+      const limit = CHASE_EYE_MAX_ACCELERATION * dt;
+      const size = kick.length();
+      if (size > limit) kick.multiplyScalar(limit / size);
+      this.chaseEyeVelocity.add(kick);
+      held.addScaledVector(this.chaseEyeVelocity, dt);
+      this.chaseEyeWorstHold = Math.max(this.chaseEyeWorstHold, held.distanceTo(want));
+    }
+    this.chaseEye.copy(held);
+  }
+
   private levelTheChaseLens(): void {
     const camera = this.rideView?.camera;
     if (!camera) return;
