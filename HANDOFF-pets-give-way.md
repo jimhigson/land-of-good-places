@@ -38,7 +38,28 @@ instrument's control run; remove when done). Scratch:
 - Idle potter: she still >= ~1.2 s, followers wander within ~2.6 m of her,
   pause to sniff, never on a stand spot (interact zones, via Game).
 
+## Built (d1d858636, d2c6624dc) — PR #1016 (draft)
+
+- `Player.walkAsked`, `TapNavigator.wayAhead(out, reach)`, `parade/herWay.ts`.
+- `ParadeMember.giveWay` / `potter` / `fitsAt`, `GIVE_WAY` switch,
+  per-member seeded `choose` stream (uid hash).
+- `Parade.readHerWay`, `watchWayAhead`, `keepStandSpotsClear`, `taken`.
+- Game wires the tap route and stand spots (interact zones' standX/Z, and
+  `doorwayTapTarget` over `world.doorwayExits`).
+- `test/parade/herWay.test.ts` (shard 4), proved red by flipping beside()'s side.
+
+## Runs (scratch)
+
+- control-main.log/json: instrument on origin/main 32066a560 (base worktree).
+- branch-v1.log/json: first branch run.
+- Browser: dev server `vite --port 5993 --strictPort` (pid in scratch vite.pid;
+  kill that and its child node by PID). `shots.mjs <base> <out> x z facing pets`.
+  In-page arena search returned null (ground away from her not answered in
+  the browser?) — use the instrument's arena coordinates for /spawn.
+
 ## Next
 
-1. Control run on base worktree (must count held-up frames on main).
-2. Implement, run instrument, compare.
+1. Compare control vs branch; tune.
+2. Browser frames (landscape + portrait), deep link `/spawn?pos=..&facing=..&pets=3`.
+3. Targeted checks under the lock (hotel, library, nav-frame, tap-dash,
+   pet-slide, solids). Never check:exits locally.
