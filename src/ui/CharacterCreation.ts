@@ -389,13 +389,21 @@ const TAB_META: readonly { readonly id: TabId; readonly label: string; readonly 
  */
 const WARDROBE_TABS: readonly TabId[] = ['outfit', 'shoes', 'hat', 'glasses', 'backpack'];
 
-/**
- * **Her wardrobe, in the room** (`stage` — `ui/DressUpScene.ts`): the same
- * clothes, after "Me", the whole of her. The camera sweeps in to all of her,
- * and a tab glides it to what that tab is for — her head for a hat, her feet
- * for shoes (Jim, 21 Dec 2026: *"the camera should also move to show shoes,
- * hat, etc as those items are chosen"*) — and "Me" glides it back out.
- */
+/** A picture of her kept up to date as she changes (`CharacterCreation.refreshPictures`). */
+interface LivePicture {
+  /** Where the picture goes. */
+  readonly slot: HTMLElement;
+  /** Shown until the picture is drawn, and where no picture can be. */
+  readonly fallback: string;
+  /** What it is a picture of, for her as she looks now; `null` for no picture. */
+  readonly picture: (look: KidLook) => IconThing | null;
+  /** The picture's key (`thingKey`), so a slot is only redrawn when it changes. */
+  key: string;
+}
+
+/** Shown on "No hat" until her bare head is drawn. */
+const NO_HAT_GLYPH = '🙅';
+
 /** The tabs that show a picture of what she has on, rather than a symbol (so far). */
 const TAB_PICTURED: ReadonlySet<TabId> = new Set<TabId>(['look', 'outfit', 'shoes', 'hat', 'glasses', 'backpack']);
 
@@ -422,6 +430,13 @@ function tabPicture(id: TabId, look: KidLook): IconThing | null {
   }
 }
 
+/**
+ * **Her wardrobe, in the room** (`stage` — `ui/DressUpScene.ts`): the same
+ * clothes, after "Me", the whole of her. The camera sweeps in to all of her,
+ * and a tab glides it to what that tab is for — her head for a hat, her feet
+ * for shoes (Jim, 21 Dec 2026: *"the camera should also move to show shoes,
+ * hat, etc as those items are chosen"*) — and "Me" glides it back out.
+ */
 const SCENE_TABS: readonly TabId[] = ['look', ...WARDROBE_TABS];
 
 /** Tabs only her room has — see {@link SCENE_TABS}. */
@@ -596,11 +611,13 @@ export class CharacterCreation {
   // analysis for `strictPropertyInitialization` follows.
   private hatTabButton!: HTMLButtonElement;
   /**
-   * Each tab's picture of what she has on (Jim, 21 Dec 2026: *"'Hat' should be
-   * a rendering of your current hat, not a top hat that is never in the
-   * game"*), with the key of the picture it shows — see {@link refreshTabPictures}.
+   * Pictures of her as she is now, by name: each tab's picture of what she
+   * has on (Jim, 21 Dec 2026: *"'Hat' should be a rendering of your current
+   * hat, not a top hat that is never in the game"*), and the "No hat" and
+   * "None" glasses choices, which are her without them — see
+   * {@link refreshPictures}.
    */
-  private readonly tabPictures = new Map<TabId, { readonly glyph: HTMLElement; readonly fallback: string; key: string }>();
+  private readonly pictures = new Map<string, LivePicture>();
   /** Her rows of choices as loops, by the tab they are in — in the room only, so far ({@link loopRows}). */
   private readonly carousels = new Map<TabId, OptionCarousel[]>();
   /** The tab strip's tabs, in order, and how to open one — for {@link nav}. */
@@ -793,15 +810,21 @@ export class CharacterCreation {
     );
 
     // Glasses -------------------------------------------------------------
-    // "None" is her own face without glasses, as every other choice is a
-    // picture of the thing itself.
-    const glassesChoices = GLASSES_CHOICES.map((choice) =>
-      choice.value === 'none' ? { ...choice, thing: { kind: 'kidHead', look: { ...this.look(), glasses: null } } as const } : choice,
-    );
-    const glassesSection = this.buildChoiceSection('Glasses', glassesChoices, this.glassesKind, (value) => {
+    const glassesSection = this.buildChoiceSection('Glasses', GLASSES_CHOICES, this.glassesKind, (value) => {
       this.glassesKind = value;
       this.refreshPreview('face');
     });
+    // "None" is her own face without glasses, as every other choice is a
+    // picture of the thing itself — first in the row (`GLASSES_ORDER`).
+    const noGlasses = glassesSection.querySelector<HTMLElement>('.charcreate-style-btn .charcreate-style-glyph');
+    if (noGlasses) {
+      this.pictures.set('none:glasses', {
+        slot: noGlasses,
+        fallback: GLASSES_OPTIONS.none.glyph,
+        picture: (look) => ({ kind: 'kidHead', look: { ...look, glasses: null } }),
+        key: '',
+      });
+    }
 
     // Clothes colour ---------------------------------------------------------
     const outfitSection = this.buildSwatchSection(
@@ -980,7 +1003,9 @@ export class CharacterCreation {
       tabStrip.append(button);
       this.tabOrder.push({ id: tab.id, button, open: () => selectTab(handle) });
       const glyph = button.querySelector<HTMLElement>('.charcreate-style-glyph');
-      if (glyph && TAB_PICTURED.has(tab.id)) this.tabPictures.set(tab.id, { glyph, fallback: tab.glyph, key: '' });
+      if (glyph && TAB_PICTURED.has(tab.id)) {
+        this.pictures.set(`tab:${tab.id}`, { slot: glyph, fallback: tab.glyph, picture: (look) => tabPicture(tab.id, look), key: '' });
+      }
       // The two references `applyHairStyle` needs to hide/show this one tab
       // later — captured here rather than re-derived from `TAB_META`/`panels`
       // each time, since `Record` access by a literal key is the only other
@@ -1364,7 +1389,7 @@ export class CharacterCreation {
    * the Mohican case, this only adds a second, deliberate way to reach it.
    */
   private buildHatSection(): HTMLElement {
-    return this.buildCardSection(
+    const section = this.buildCardSection(
       // In the wardrobe it is simply the hat she puts on, not one to start with.
       this.wardrobe ? 'Hat' : 'Starting hat',
       HAT_OPTIONS,
@@ -1374,8 +1399,7 @@ export class CharacterCreation {
         this.refreshPreview('head');
       },
       {
-        // Her bare head: a picture of her with nothing on it, not a gesture.
-        icon: thingIconHtml({ kind: 'kidHead', look: { ...this.look(), hatId: '' } }, '🙅'),
+        icon: NO_HAT_GLYPH,
         label: 'No hat',
         selected: this.hatId === null,
         onPick: () => {
@@ -1384,6 +1408,18 @@ export class CharacterCreation {
         },
       },
     );
+    // "No hat" is her bare head, a picture of her with nothing on it rather
+    // than a gesture — the first card in the row (`buildCardSection`).
+    const noHat = section.querySelector<HTMLElement>('.charcreate-row .row-icon');
+    if (noHat) {
+      this.pictures.set('none:hat', {
+        slot: noHat,
+        fallback: NO_HAT_GLYPH,
+        picture: (look) => ({ kind: 'kidHead', look: { ...look, hatId: '' } }),
+        key: '',
+      });
+    }
+    return section;
   }
 
   /**
@@ -1500,7 +1536,7 @@ export class CharacterCreation {
       facePaint: isFacePaintDesign(paint) ? paint : null,
       wheelchair: this.wheelchair,
     }, focus);
-    this.refreshTabPictures();
+    this.refreshPictures();
   }
 
   /**
@@ -1533,19 +1569,20 @@ export class CharacterCreation {
   /**
    * Each pictured tab shows what she has on now — her hat, her shoes in their
    * colour, her bag, her clothes, her face — or, with none on, her bare head
-   * or her face without glasses. A picture is drawn once per page and kept
-   * (`thingIcon.ts`), and a tab is only touched when its picture changes.
+   * or her face without glasses; and "No hat" and "None" are her without
+   * them. A picture is drawn once per page and kept (`thingIcon.ts`), and a
+   * slot is only touched when its picture changes.
    */
-  private refreshTabPictures(): void {
-    if (this.tabPictures.size === 0) return;
+  private refreshPictures(): void {
+    if (this.pictures.size === 0) return;
     const look = this.look();
-    for (const [id, tab] of this.tabPictures) {
-      const thing = tabPicture(id, look);
+    for (const live of this.pictures.values()) {
+      const thing = live.picture(look);
       if (!thing) continue;
       const key = thingKey(thing);
-      if (key === tab.key) continue;
-      tab.key = key;
-      tab.glyph.replaceChildren(thingIcon(thing, tab.fallback));
+      if (key === live.key) continue;
+      live.key = key;
+      live.slot.replaceChildren(thingIcon(thing, live.fallback));
     }
   }
 

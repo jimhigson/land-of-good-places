@@ -230,7 +230,6 @@ export class OptionCarousel {
     const goal = this.nearestCopyOf(centreOf(chosen), this.target ?? this.position);
     if (this.target === null || Math.abs(goal - this.target) > 0.5) {
       if (this.target === null && Math.abs(goal - this.position) <= 0.5) {
-        this.fold();
         this.render();
         return;
       }
@@ -288,19 +287,27 @@ export class OptionCarousel {
     return x + turns * this.period;
   }
 
-  /** Back into the owner's own copy of the row, which looks exactly the same. */
+  /**
+   * Back into the owner's own copy of the row, which looks exactly the same —
+   * done on every move (`render`), mid-drag and mid-glide alike, with where
+   * the row is going and where the finger started moved by the same whole
+   * loop. So the row is never more than half a screen from the owner's own
+   * buttons, and the copies either side always reach the edges, however far
+   * and however often she swipes.
+   */
   private fold(): void {
     if (this.period <= 0) return;
-    const low = this.blockStart - this.period * 0.5;
-    const high = this.blockStart + this.period * 1.5;
     let shift = 0;
-    while (this.position + shift < low) shift += this.period;
-    while (this.position + shift >= high) shift -= this.period;
+    while (this.position + shift < this.blockStart) shift += this.period;
+    while (this.position + shift >= this.blockStart + this.period) shift -= this.period;
+    if (shift === 0) return;
     this.position += shift;
     if (this.target !== null) this.target += shift;
+    if (this.press) this.press.startPosition += shift;
   }
 
   private render(): void {
+    this.fold();
     this.track.style.transform = `translate3d(${(this.width / 2 - this.position).toFixed(2)}px, 0, 0)`;
   }
 
@@ -339,7 +346,6 @@ export class OptionCarousel {
   /** At rest: folded back into the middle copy, and what is in the middle pressed if a browse put it there. */
   private settle(): void {
     this.target = null;
-    this.fold();
     this.render();
     const pick = this.pickWhenSettled;
     this.pickWhenSettled = false;
