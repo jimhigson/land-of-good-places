@@ -6,6 +6,7 @@ import {
   Scene,
   Vector2,
   Vector3,
+  type Camera,
   type WebGLRenderer,
 } from 'three';
 import {
@@ -27,6 +28,8 @@ import { angleDelta, clamp, clamp01, lerp, smoothstep, TAU } from '../core/mathU
 import type { FrameContext, GameSystem } from '../core/types';
 import type { Sky } from './Sky';
 import { gameStore } from '../state';
+import { PLANET_CENTRE_WORLD_Y } from './geo';
+import { hazeForEye } from './heightFog';
 import { SunShadowCache, sunShadowCacheRequested, type SunShadowAudit, type SunShadowStats } from './sunShadowCache';
 
 /** How far she walks from the sun's shadow frustum's centre before it follows her (m). See `followPlayer`. */
@@ -372,6 +375,11 @@ export class DayNight implements GameSystem {
   /** World-space direction *towards* the moon — the sun's, reflected. */
   private readonly moonDirection = new Vector3(0, -1, 0);
   private readonly fogColour = new Color();
+  /** The fog as this last set it, before any camera's fitting, and how much a climb may push it out. */
+  private fogSet: Fog | null = null;
+  private fogBaseNear = FOG_NEAR;
+  private fogBaseFar = FOG_FAR;
+  private fogClimbWeight = 0;
   /**
    * Scratch sun direction for {@link applyWakeSky}, kept deliberately separate
    * from {@link sunDirection} — see that method's own doc comment.
@@ -686,11 +694,45 @@ export class DayNight implements GameSystem {
       if (fog instanceof Fog) {
         fog.near = FOG_NEAR;
         fog.far = FOG_FAR;
+        this.noteFog(fog, 0);
       }
     }
     this.sky.setTime(context.elapsed);
 
     gameStore.setTimeOfDay(this.time, this.days, this.lightsOnValue);
+  }
+
+  /**
+   * **Fits the haze to `camera`, immediately before the park is drawn through
+   * it** (`Game.noteView`, the hotel telly). A camera that has climbed sees
+   * much further than the follow camera the park's fog is set for, and gets
+   * the haze pushed out with its view (`heightFog.ts`); the follow camera —
+   * `onFoot` — and every camera near the ground get the fog exactly as the
+   * clock set it. Never nearer than that, and by night not pushed at all.
+   *
+   * Only ever writes the fog this set itself: a scene given a fog of its own
+   * (the bus journey's) is left alone.
+   */
+  fitFogTo(camera: Camera, onFoot: boolean): void {
+    const fog = this.scene.fog;
+    if (!(fog instanceof Fog) || fog !== this.fogSet) return;
+    let near = this.fogBaseNear;
+    let far = this.fogBaseFar;
+    if (!onFoot && this.fogClimbWeight > 0) {
+      const e = camera.matrixWorld.elements;
+      const haze = hazeForEye(Math.hypot(e[12] as number, (e[13] as number) - PLANET_CENTRE_WORLD_Y, e[14] as number));
+      near += Math.max(0, haze.near - near) * this.fogClimbWeight;
+      far += Math.max(0, haze.far - far) * this.fogClimbWeight;
+    }
+    fog.near = near;
+    fog.far = far;
+  }
+
+  private noteFog(fog: Fog, climbWeight: number): void {
+    this.fogSet = fog;
+    this.fogBaseNear = fog.near;
+    this.fogBaseFar = fog.far;
+    this.fogClimbWeight = climbWeight;
   }
 
   // ------------------------------------------------------------- internals
@@ -976,6 +1018,9 @@ export class DayNight implements GameSystem {
         SPACE_FOG_FAR,
         this.spaceFactorValue,
       );
+      // What a climbing camera may push it out to: all of it by day, none at
+      // night — see `fitFogTo`.
+      this.noteFog(fog, 1 - clockNight);
     }
   }
 

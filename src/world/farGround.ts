@@ -105,6 +105,23 @@ export function inSightAngle(eyeRadius: number, pointRadius: number): number {
 }
 
 /**
+ * **How far, in a straight line, an eye at `eyeRadius` from the planet's
+ * centre can see a point `pointRadius` from it** — the two tangents to the
+ * lowest the ground can be, the eye's and the point's, end to end. The same
+ * geometry as {@link inSightAngle}, as a distance: what the haze is fitted to
+ * (`heightFog.ts`).
+ */
+export function inSightDistance(eyeRadius: number, pointRadius: number): number {
+  const tangent = (radius: number): number => Math.sqrt(Math.max(0, radius * radius - OCCLUDER_RADIUS * OCCLUDER_RADIUS));
+  return tangent(eyeRadius) + tangent(pointRadius);
+}
+
+/** {@link inSightDistance} to the highest the grass can be: how far away the horizon is. */
+export function groundInSightDistance(eyeRadius: number): number {
+  return inSightDistance(eyeRadius, CREST_RADIUS);
+}
+
+/**
  * The item culler's opt-out (`perf/item-cull`, #991): a mesh carrying this
  * key in its `userData` is never filed in the culler's grid and is drawn by
  * three as with no culler. The string, not #991's `CULLS_ITSELF` constant, so
