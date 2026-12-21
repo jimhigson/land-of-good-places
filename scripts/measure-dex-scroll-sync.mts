@@ -10,14 +10,27 @@
  * late (shifted by d px): a d-px gap on one side, the other clipped.
  *   offset = (magentaTop - frameEdge) + (magentaBottom - plateEdge)
  *
- * usage: node measure-sync.mts <url> <main|branch> <outDir> [controlOffsetPx]
+ * On `main` (the DOM shelf over a canvas) the frame and plate are the DOM's,
+ * the inside the canvas's. On the 3D shelf all three are one render, and
+ * `controlOffsetPx` shifts the inside down by that much on purpose: the
+ * control that proves the instrument reads a drift when there is one.
+ *
+ * `perf` in place of the offset: no instrument — the same gesture at 4x CPU
+ * throttling, timing the shelf's own work each frame and the gaps between
+ * frames.
+ *
+ * Not in the check chain: a measurement for the PR that replaced the DOM
+ * shelf, kept so it can be run again.
+ *
+ * usage: node scripts/measure-dex-scroll-sync.mts <url> <main|branch> <outDir> [controlOffsetPx|perf]
  */
 import { chromium, type CDPSession } from 'playwright-core';
 import { mkdirSync, writeFileSync } from 'node:fs';
 
 const [url, mode, outDir, controlArg] = process.argv.slice(2);
-if (!url || (mode !== 'main' && mode !== 'branch') || !outDir) throw new Error('usage: <url> <main|branch> <outDir> [controlOffsetPx]');
-const control = Number(controlArg ?? 0);
+if (!url || (mode !== 'main' && mode !== 'branch') || !outDir) throw new Error('usage: <url> <main|branch> <outDir> [controlOffsetPx|perf]');
+const perf = controlArg === 'perf';
+const control = perf ? 0 : Number(controlArg ?? 0);
 mkdirSync(outDir, { recursive: true });
 
 const browser = await chromium.launch({ channel: 'chromium', headless: true });
@@ -43,8 +56,85 @@ try {
     const dex = (window as any).game.cuteODex;
     if (!dex.open) dex.openBook();
   });
+  async function measurePerf(): Promise<void> {
+    const cdp = await context.newCDPSession(page);
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+    const view = await page.evaluate((mode) => {
+      const w = window as any;
+      const dex = w.game.cuteODex;
+      w.__shelfMs = [];
+      w.__frames = [];
+      if (mode === 'main') {
+        const shelf = dex.shelf;
+        const draw = shelf.draw.bind(shelf);
+        shelf.draw = (dt: number) => {
+          const t = performance.now();
+          draw(dt);
+          w.__shelfMs.push(performance.now() - t);
+        };
+        const r = document.querySelector<HTMLElement>('.dex-pages')!.getBoundingClientRect();
+        return { cx: r.left + r.width / 2, cy: r.top + r.height / 2, height: r.height };
+      }
+      dex.shelfProbe().frameTimes();
+      return dex.shelfProbe().geometry();
+    }, mode);
+    // Every frame's timestamp, to count the ones that took too long.
+    await page.evaluate(() => {
+      const w = window as any;
+      const tick = (t: number): void => {
+        w.__frames.push(t);
+        if (w.__frames.length < 5000) requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    });
+    for (const distance of [-1400, 1400, -900]) {
+      await cdp.send('Input.synthesizeScrollGesture', {
+        x: Math.round(view.cx),
+        y: Math.round(view.cy + (distance < 0 ? view.height * 0.3 : -view.height * 0.3)),
+        yDistance: distance,
+        speed: 2200,
+        gestureSourceType: 'touch',
+        preventFling: false,
+      });
+      await page.waitForTimeout(700);
+    }
+    const out = await page.evaluate((mode) => {
+      const w = window as any;
+      const shelfMs: number[] = mode === 'main' ? w.__shelfMs : w.game.cuteODex.shelfProbe().frameTimes();
+      const frames: number[] = w.__frames;
+      const gaps = frames.slice(1).map((t, i) => t - frames[i]!);
+      const sorted = [...shelfMs].sort((a, b) => a - b);
+      const pct = (p: number): number => sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * p))] ?? NaN;
+      const mean = shelfMs.reduce((a, b) => a + b, 0) / Math.max(1, shelfMs.length);
+      return {
+        shelfFrames: shelfMs.length,
+        shelfMsMean: mean,
+        shelfMsP50: pct(0.5),
+        shelfMsP95: pct(0.95),
+        shelfMsMax: sorted[sorted.length - 1] ?? NaN,
+        frames: frames.length,
+        gapsOver20ms: gaps.filter((g) => g > 20).length,
+        gapsOver34ms: gaps.filter((g) => g > 34).length,
+        gapMsMax: Math.max(...gaps),
+      };
+    }, mode);
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+    const summary = { url, mode, cpuThrottle: 4, ...out };
+    writeFileSync(`${outDir}/perf.json`, JSON.stringify(summary, null, 1));
+    console.log(JSON.stringify(summary));
+  }
+
+  if (mode === 'branch') {
+    await page.waitForFunction(() => (window as any).game.cuteODex.shelfProbe()?.ready() === true, undefined, { timeout: 60_000 });
+  }
   // Let the shelf stock itself (a few models a frame).
   await page.waitForTimeout(4000);
+
+  if (perf) {
+    await measurePerf();
+    await browser.close();
+    process.exit(0);
+  }
 
   const geometry = await page.evaluate(
     ({ mode, control }) => {

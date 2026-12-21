@@ -191,7 +191,12 @@ interface BuiltSection {
   readonly inside: Mesh;
   readonly words: Mesh<BufferGeometry, MeshBasicMaterial>;
   readonly painted: PaintedSection;
+  /** Checks only: every opening as a flat block, built the first time the instrument is on. */
+  probeInside: Mesh | null;
 }
+
+/** How deep each cubby's frame is: a hair, so it never shares a plane with the insides behind it. */
+const lipDepth = (frame: number): number => -Math.max(1, frame * 0.25);
 
 interface BuiltCubby {
   readonly spec: ShelfCubbySpec;
@@ -782,8 +787,7 @@ export class DexShelfView {
       const f = laid.filler;
       face.box(f.x, f.y, back, f.x + f.w, f.y + f.h, 0, SHELF_COLOURS.caseWood);
     }
-    // Each frame is a hair deep, so it never shares a plane with the insides behind it.
-    const lip = -Math.max(1, frame * 0.25);
+    const lip = lipDepth(frame);
     laid.cubbies.forEach((cell, at) => {
       const colour = spec.cubbies[at]?.inUse ? SHELF_COLOURS.frameInUse : SHELF_COLOURS.frame;
       const c = cell.cell;
@@ -835,7 +839,7 @@ export class DexShelfView {
     words.renderOrder = 1;
     group.add(faceMesh, insideMesh, words);
     this.world.add(group);
-    return { layout: laid, group, face: faceMesh, inside: insideMesh, words, painted };
+    return { layout: laid, group, face: faceMesh, inside: insideMesh, words, painted, probeInside: null };
   }
 
   private emojiFor(cubby: BuiltCubby): Emoji {
@@ -878,6 +882,7 @@ export class DexShelfView {
     section.group.removeFromParent();
     section.face.geometry.dispose();
     section.inside.geometry.dispose();
+    section.probeInside?.geometry.dispose();
     section.words.geometry.dispose();
     section.words.material.map?.dispose();
     section.words.material.dispose();
@@ -1001,16 +1006,38 @@ export class DexShelfView {
   }
 
   /**
-   * Draws every cubby's inside flat magenta and the wood in its exact colours,
-   * the inside shifted down by the instrument's offset — the control that
-   * proves the measuring script sees a drift when there is one.
+   * Draws every cubby's opening as a flat magenta block and the wood in its
+   * exact colours, the blocks shifted down by the instrument's offset — the
+   * control that proves the measuring script sees a drift when there is one.
+   *
+   * A block exactly the opening — the rectangle the DOM shelf's canvas drew
+   * each inside into — and not the real insides: their walls run a frame's
+   * width on behind the frame, so a shift smaller than a frame hides behind
+   * it. Measured that way, a 6 px control read 1-2 px.
    */
   private applyInstrument(): void {
     const instrument = this.instrument;
+    const front = lipDepth(this.layout?.frame ?? 1) * 0.5;
     for (const section of this.sections) {
-      section.inside.material = instrument ? instrument.magenta : this.woodMaterial;
+      section.inside.visible = !instrument;
       section.face.material = instrument ? instrument.flat : this.woodMaterial;
-      section.inside.position.y = instrument ? -instrument.offset : 0;
+      if (instrument && !section.probeInside) {
+        const blocks = new Boxes();
+        for (const cubby of section.layout.cubbies) {
+          const o = cubby.opening;
+          // Thin, so a block shifted off its frame never shows its own top or bottom in the gap.
+          blocks.box(o.x, o.y, front - 0.5, o.x + o.w, o.y + o.h, front, 0xff00ff);
+        }
+        section.probeInside = new Mesh(blocks.geometry(), instrument.magenta);
+        section.group.add(section.probeInside);
+      }
+      const probe = section.probeInside;
+      if (!probe) continue;
+      probe.visible = instrument !== null;
+      if (instrument) {
+        probe.material = instrument.magenta;
+        probe.position.y = -instrument.offset;
+      }
     }
   }
 }
