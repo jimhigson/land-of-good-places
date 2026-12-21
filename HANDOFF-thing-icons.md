@@ -69,7 +69,14 @@ the prize, #825), lift floor discs 🛍️👑🌻 (floors are places).
 
 ## Done / next
 
-- [ ] model kind in thingIcon
-- [ ] wire park stalls → interiors → HUDs
-- [ ] check:thing-icons + red proof
-- [ ] after screenshots, draft PR, preview link
+- [x] `model` kind + `livePicture` (a chip about something standing in the park pictures that object) + `body` (a lazy chunk the build needs: emoji until it lands)
+- [x] park stalls, rides, face paint, keyrings, trees, shops (incl. pets showcase)
+- [x] Library, Reptile House (exhibit chips picture the animal, not the glass), arcade, castle (lift, toilets, feast, grown-up), hotel (breakfast, TV, paintings, toilet, receptionist, suite door)
+- [x] HUD pills: Keeb-Kerb berry, dodgems tree; jet-pack hop button; lift panel head
+- [x] `check:thing-icons` in `check:shard-1`; red proof: scratchpad `thing-icons/red.log`, `red2.log` (3 + 2 fouls), green after restore
+- [ ] targeted checks under lockf (tsc, typecheck:test, boot-chunk, cycle-tdz, hot-path-churn, test:procgen)
+- [ ] after screenshots portrait + landscape (facePaint, ferris, dodgems, waterFight) → scratchpad `thing-icons/after-*`
+- [ ] PR body, preview link loaded, Overseer message
+
+PENDING (printed by the check every run): creator 🦽 wheelchair choice, 🚌/👗 creator go button, hotel 🪟 "See the view".
+Not measured: creator `TAB_META` (other agent's).
