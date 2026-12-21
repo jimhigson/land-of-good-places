@@ -38,6 +38,7 @@ import { ART } from '../art/style/artPalette';
 import { addOutline, decal, solid, toonMaterial } from '../art/style/materials';
 import { KEYCHAIN_KINDS, createKeychain, type KeychainKind } from '../art/models/keychains';
 import { pressAction, type InteractZone, type ZoneAction } from './interact';
+import type { IconThing } from '../ui/thingIcon';
 import { highlightObject } from './highlight';
 import { standOnSphere, terrainHeight } from './terrain';
 import { screenBasis3DAt } from './up';
@@ -577,6 +578,16 @@ interface RackKeyring {
   readonly standZ: number;
 }
 
+
+/**
+ * **The rack's chip is a picture of a keyring on it** (`ui/thingIcon.ts`; Jim,
+ * 21 Dec 2026: *"all the stalls also do this"*): the first one hung there.
+ */
+function firstKeyring(): IconThing | null {
+  const item = keychainItems()[0];
+  return item ? { kind: 'item', item } : null;
+}
+
 export class KeychainShop implements GameSystem {
   readonly name = 'keychainShop';
   readonly group = new Group();
@@ -1076,7 +1087,7 @@ export class KeychainShop implements GameSystem {
       actions: () =>
         !this.player || this.player.riding
           ? []
-          : pressAction('See the keyrings!', () => this.beginView(), '🔑'),
+          : pressAction('See the keyrings!', () => this.beginView(), '🔑', firstKeyring()),
     };
   }
 
@@ -1139,7 +1150,7 @@ export class KeychainShop implements GameSystem {
     const state = gameStore.get();
     const wornId = state.inventory.find((entry) => entry.uid === state.wornKeychainUid)?.id;
     if (wornId === keyring.id) {
-      return pressAction(`Take off the ${shortName}!`, () => this.takeOff(), '🎒');
+      return pressAction(`Take off the ${shortName}!`, () => this.takeOff(), '🎒', { kind: 'item', item });
     }
 
     const owned = ownedKeychainIds(state.inventory).has(keyring.id);

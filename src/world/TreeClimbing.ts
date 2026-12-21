@@ -11,6 +11,8 @@ import type { Hud } from '../ui/Hud';
 import { pressZone, type InteractZone } from './interact';
 import type { ClimbableTreeSeed } from './Scenery';
 import { placeOnSphere, terrainHeight } from './terrain';
+import { createTreeModel } from './treeModel';
+import type { ModelThing } from '../ui/thingIcon';
 
 /**
  * Tree climbing (family design feedback: NPCs — and the player — climb trees,
@@ -76,6 +78,25 @@ import { placeOnSphere, terrainHeight } from './terrain';
  * character *out* of the normal move/collide/gravity loop for a few seconds,
  * not by changing the world.
  */
+
+/** Each climbable tree's picture, made once (`ui/thingIcon.ts`). */
+const treeThings = new WeakMap<ClimbableTreeSeed, ModelThing>();
+
+/** The chip's picture of `tree`: that tree, from its own parts. */
+function treeThing(tree: ClimbableTreeSeed): ModelThing {
+  let thing = treeThings.get(tree);
+  if (!thing) {
+    thing = {
+      kind: 'model',
+      id: `tree:${tree.x.toFixed(2)},${tree.z.toFixed(2)}`,
+      build: () => createTreeModel(tree.parts, tree.x, tree.z),
+      view: { yaw: 0.6, pitch: 0.2 },
+    };
+    treeThings.set(tree, thing);
+  }
+  return thing;
+}
+
 export class TreeClimbing implements GameSystem {
   readonly name = 'treeClimbing';
 
@@ -178,6 +199,8 @@ export class TreeClimbing implements GameSystem {
         () => this.requestClimb(tree),
         '🌳',
         'Climb the tree!',
+        // This very tree, drawn as the park draws it (`ui/thingIcon.ts`).
+        () => treeThing(tree),
       );
     });
   }

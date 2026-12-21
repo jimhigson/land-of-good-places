@@ -4,9 +4,11 @@ import {
   ConeGeometry,
   CylinderGeometry,
   IcosahedronGeometry,
+  Group,
   InstancedMesh,
   Material,
   Matrix4,
+  Mesh,
   MeshToonMaterial,
   Quaternion,
   Vector3,
@@ -15,6 +17,7 @@ import { PALETTE } from '../core/palette';
 import { Rng, TAU } from '../core/mathUtils';
 import { toonMaterial } from '../art/style/materials';
 import { placeOnSphere } from './terrain';
+import type { AssetHandle } from '../art/style/asset';
 
 /**
  * **What a tree in this game is.** One owner, for every tree anybody plants.
@@ -399,4 +402,35 @@ export function makeInstanced(
   mesh.instanceMatrix.needsUpdate = true;
   if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
   return mesh;
+}
+
+/**
+ * **One tree, as plain meshes, to be pictured** (`ui/thingIcon.ts`): a
+ * climbable tree's chip is a picture of that very tree. The same unit shapes
+ * ({@link FOLIAGE_GEOMETRY}, shared, so never disposed here), stretched and
+ * coloured exactly as {@link makeInstanced} composes them, with the tree's
+ * foot at the origin and standing straight up.
+ */
+export function createTreeModel(parts: readonly TreePart[], footX: number, footZ: number): AssetHandle {
+  const root = new Group();
+  root.name = 'tree';
+  const materials: Material[] = [];
+  let top = 0;
+  for (const part of parts) {
+    const material = toonMaterial(new Color(part.colour).multiplyScalar(part.shade).getHex());
+    materials.push(material);
+    const mesh = new Mesh(FOLIAGE_GEOMETRY[part.kind], material);
+    mesh.position.set(part.position.x - footX, part.position.y, part.position.z - footZ);
+    mesh.scale.copy(part.scale);
+    mesh.rotation.y = part.rotationY;
+    root.add(mesh);
+    top = Math.max(top, partTopY(part));
+  }
+  return {
+    root,
+    height: top,
+    dispose: () => {
+      for (const material of materials) material.dispose();
+    },
+  };
 }
