@@ -89,8 +89,19 @@ const CREST_RADIUS = PLANET_RADIUS + GROUND_WAVE_MAX_RISE;
  * pit) sees only what pokes up beside it.
  */
 export function groundInSightAngle(eyeRadius: number): number {
+  return inSightAngle(eyeRadius, CREST_RADIUS);
+}
+
+/**
+ * The same reach for a thing standing up off the ground: anything no further
+ * than `pointRadius` from the planet's centre is out of sight of an eye at
+ * `eyeRadius` once it is more than this angle round the ball from it. A tree's
+ * top pokes over the horizon further round than the grass at its foot, so the
+ * far trees (`farTrees.ts`) ask with their tallest top, not the crest.
+ */
+export function inSightAngle(eyeRadius: number, pointRadius: number): number {
   const eye = eyeRadius > OCCLUDER_RADIUS ? Math.acos(OCCLUDER_RADIUS / eyeRadius) : 0;
-  return eye + Math.acos(OCCLUDER_RADIUS / CREST_RADIUS);
+  return eye + Math.acos(OCCLUDER_RADIUS / Math.max(OCCLUDER_RADIUS, pointRadius));
 }
 
 /**
@@ -216,6 +227,12 @@ export class FarGround {
   private readonly allIndices: Uint16Array;
   private readonly index: BufferAttribute;
   private readonly cellCount: number;
+  /** Every vertex, as drawn, in world metres — what {@link groundRadiusAlong} intersects. */
+  private readonly positions: Float32Array;
+  /** Each ring's polar angle round the park's centre, ring 0 the disc's rim. */
+  private readonly rings: readonly number[];
+  /** Told every time the cap is chosen again — the far road and trees follow it. */
+  private readonly capListeners: ((middle: Readonly<Vector3>, angle: number) => void)[] = [];
 
   /** The cap now drawn: its middle's direction from the centre, and its half-angle. */
   private readonly capMiddle = new Vector3(0, 1, 0);
@@ -339,6 +356,8 @@ export class FarGround {
     this.allIndices = allIndices;
     this.index = index;
     this.cellCount = cellCount;
+    this.positions = positions;
+    this.rings = rings;
     this.drawn = cellCount;
   }
 
@@ -402,6 +421,71 @@ export class FarGround {
     this.index.addUpdateRange(0, written * 6);
     this.index.needsUpdate = true;
     this.rebuildCount += 1;
+    for (const listener of this.capListeners) listener(this.capMiddle, angle);
+  }
+
+  /**
+   * Calls `listener` with the cap's middle (a unit direction from the planet's
+   * centre) and its angle every time {@link choose} picks a new one, and once
+   * now with the cap as it stands — so the far road and trees are only ever
+   * re-chosen when the ground is, and never disagree with it about where the
+   * horizon is.
+   */
+  onCap(listener: (middle: Readonly<Vector3>, angle: number) => void): void {
+    this.capListeners.push(listener);
+    listener(this.capMiddle, this.capAngle);
+  }
+
+  /** How many times the cap has been chosen: a follower compares this to know it is current. */
+  get rebuilds(): number {
+    return this.rebuildCount;
+  }
+
+  /**
+   * **How far from the planet's centre the drawn far ground is, along `direction`**
+   * (a unit vector from the centre): where that ray meets this mesh's own
+   * triangles, so a thing stood on the result stands on the grass that is
+   * drawn, not on a formula the grass only approximates between its corners.
+   * The lattice's chords sit up to 0.9 m under the sphere where the rings are
+   * 40 m apart, and anything laid on the sphere there would float that far.
+   *
+   * `NaN` for a direction inside the terrain disc's rim, which this mesh does
+   * not cover — the disc's own ground is `terrainHeight`'s there.
+   */
+  groundRadiusAlong(direction: Readonly<Vector3>): number {
+    const rings = this.rings;
+    const around = TERRAIN_SEGMENTS_AROUND;
+    const polar = Math.acos(Math.min(1, Math.max(-1, direction.y)));
+    if (polar < (rings[0] as number) - RIM_SEARCH_SLACK) return Number.NaN;
+    // The ring at or below this angle, by bisection: rings are in order.
+    let low = 0;
+    let high = rings.length - 1;
+    while (high - low > 1) {
+      const mid = (low + high) >> 1;
+      if ((rings[mid] as number) <= polar) low = mid;
+      else high = mid;
+    }
+    let bearing = Math.atan2(direction.z, direction.x);
+    if (bearing < 0) bearing += Math.PI * 2;
+    const segment = Math.floor((bearing / (Math.PI * 2)) * around) % around;
+    // That cell first, then its neighbours: a vertex's waves nudge its own polar
+    // angle off its ring's by a few hundredths of a degree.
+    for (const dRing of CELL_SEARCH) {
+      const ring = low + dRing;
+      if (ring < 0 || ring + 1 >= rings.length) continue;
+      for (const dSegment of CELL_SEARCH) {
+        const s = (segment + dSegment + around) % around;
+        const a = ring * around + s;
+        const b = ring * around + ((s + 1) % around);
+        const c = a + around;
+        const d = b + around;
+        const hit = rayHitsTriangle(direction, this.positions, a, b, c);
+        if (hit > 0) return hit;
+        const other = rayHitsTriangle(direction, this.positions, b, d, c);
+        if (other > 0) return other;
+      }
+    }
+    return Number.NaN;
   }
 
   stats(): FarGroundStats {
@@ -425,6 +509,41 @@ export class FarGround {
  * {@link RING_GROWTH}, held to {@link NEAR_SIDE_MAX_STEP} short of the equator
  * and {@link FAR_SIDE_MAX_STEP} past it, ending on the far pole.
  */
+/** How far inside ring 0's angle {@link FarGround.groundRadiusAlong} still looks, radians: the waves' wobble on the rim. */
+const RIM_SEARCH_SLACK = 0.002;
+/** The cell under a direction, then its neighbours either side. */
+const CELL_SEARCH = [0, -1, 1] as const;
+
+const _v0 = /* @__PURE__ */ new Vector3();
+const _e1 = /* @__PURE__ */ new Vector3();
+const _e2 = /* @__PURE__ */ new Vector3();
+const _p = /* @__PURE__ */ new Vector3();
+const _q = /* @__PURE__ */ new Vector3();
+
+/**
+ * Where the ray from the planet's centre along `direction` meets the triangle
+ * `a b c` of `positions` (world metres), as a distance along it; `-1` if it
+ * misses. Möller–Trumbore, with the edges allowed a hair of slack so a ray
+ * down a shared edge is caught by one of the two triangles either side.
+ */
+function rayHitsTriangle(direction: Readonly<Vector3>, positions: Float32Array, a: number, b: number, c: number): number {
+  fromCentre(positions, a, _v0);
+  fromCentre(positions, b, _e1).sub(_v0);
+  fromCentre(positions, c, _e2).sub(_v0);
+  _p.crossVectors(direction, _e2);
+  const det = _e1.dot(_p);
+  if (Math.abs(det) < 1e-12) return -1;
+  const inverse = 1 / det;
+  // The ray starts at the centre, so the vector to the corner is minus it.
+  _q.copy(_v0).negate();
+  const u = _q.dot(_p) * inverse;
+  if (u < -1e-7 || u > 1 + 1e-7) return -1;
+  _q.cross(_e1);
+  const v = direction.dot(_q) * inverse;
+  if (v < -1e-7 || u + v > 1 + 1e-7) return -1;
+  return _e2.dot(_q) * inverse;
+}
+
 function ringAngles(rimRadius: number): number[] {
   const rings = [Math.asin(Math.min(1, rimRadius / PLANET_RADIUS))];
   let step = FIRST_RING_STEP;

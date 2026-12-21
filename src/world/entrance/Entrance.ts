@@ -966,7 +966,7 @@ function densify(
  * Raising the lift instead would be the stand-off §7 forbids, and it would go
  * stale the moment the terrain moved.
  */
-const ROAD_COLUMNS = 16;
+export const ROAD_COLUMNS = 16;
 
 /**
  * How far the curved road is laid above the terrain, metres. Its own number,
@@ -975,7 +975,7 @@ const ROAD_COLUMNS = 16;
  * was not. Nothing needs the two to agree now — the gateway path's road end
  * takes its height from {@link entranceRoadEdgeHeight}, which reads this.
  */
-const ROAD_LIFT = 0.06;
+export const ROAD_LIFT = 0.06;
 
 /**
  * **The height of the drawn road's inner edge, at a point on that edge.**
@@ -1014,6 +1014,33 @@ function entranceRoadEdgeHeight(x: number, z: number): number {
 }
 
 /**
+ * **One vertex of the drawn road, by station row and column** — the one owner
+ * of where the kerb's ribbon puts its corners.
+ *
+ * `curvedRoadRibbon` builds the whole road from this, and the road that carries
+ * on past the tails across the planet (`world/farRoad.ts`) starts and ends on
+ * the end rows it returns, so the two meshes share those corners exactly rather
+ * than two formulas agreeing to some number of places.
+ *
+ * **Column 0 is the road's own inner edge**, taken from `roadRoute.ts`'s ring
+ * rather than recomputed from the station's frame here. The path through the
+ * gate is built onto that same list, so the two meshes share a boundary by
+ * construction. While the ribbon worked the edge out for itself the agreement
+ * was a measurement — 0 of 143 stations disagreed on seed 326 — and a
+ * measurement is not a mechanism.
+ */
+export function entranceRoadRibbonVertex(row: number, column: number, target: Vector3): Vector3 {
+  const station = entranceRoadStations()[row] as RoadStation;
+  const inner = entranceRoadInnerEdgeRing()[row] as { x: number; z: number };
+  const normal = entranceRoadInnerNormal(station);
+  const offset = (column / ROAD_COLUMNS) * ROAD_HALF_WIDTH * 2;
+  const x = inner.x - normal.x * offset;
+  const z = inner.z - normal.z * offset;
+  // A hand's breadth up, so it never z-fights the lawn.
+  return target.set(x, terrainHeight(x, z) + ROAD_LIFT, z);
+}
+
+/**
  * **One curved ribbon of road, swept along the route's own stations.**
  *
  * The straight {@link roadRibbon} below cannot lay this: it builds an
@@ -1043,26 +1070,17 @@ function curvedRoadRibbon(
   const position = geometry.getAttribute('position') as BufferAttribute;
   const uv = geometry.getAttribute('uv') as BufferAttribute;
 
-  // **Column 0 is the road's own inner edge**, taken from `roadRoute.ts`'s ring
-  // rather than recomputed from the station's frame here. The path through the
-  // gate is built onto that same list, so the two meshes share a boundary by
-  // construction. While this loop worked the edge out for itself the agreement
-  // was a measurement — 0 of 143 stations disagreed on seed 326 — and a
-  // measurement is not a mechanism.
-  const innerRing = entranceRoadInnerEdgeRing();
+  // Every corner from `entranceRoadRibbonVertex`, which reads its row out of
+  // `entranceRoadStations()` itself — so this is only ever that list.
+  if (stations !== entranceRoadStations()) throw new Error('curvedRoadRibbon: the kerb is laid along entranceRoadStations() only');
+  const vertex = new Vector3();
   for (let row = 0; row < stations.length; row += 1) {
     const station = stations[row] as RoadStation;
-    const inner = innerRing[row] as { x: number; z: number };
-    const normal = entranceRoadInnerNormal(station);
     for (let column = 0; column <= across; column += 1) {
-      const t = column / across;
-      const offset = t * ROAD_HALF_WIDTH * 2;
-      const x = inner.x - normal.x * offset;
-      const z = inner.z - normal.z * offset;
       const index = row * (across + 1) + column;
-      // A hand's breadth up, so it never z-fights the lawn.
-      position.setXYZ(index, x, terrainHeight(x, z) + ROAD_LIFT, z);
-      uv.setXY(index, t, station.at / ROAD_TILE_METRES);
+      entranceRoadRibbonVertex(row, column, vertex);
+      position.setXYZ(index, vertex.x, vertex.y, vertex.z);
+      uv.setXY(index, column / across, station.at / ROAD_TILE_METRES);
     }
   }
   position.needsUpdate = true;
