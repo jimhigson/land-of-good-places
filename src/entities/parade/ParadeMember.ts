@@ -1310,9 +1310,8 @@ export class ParadeMember {
    */
   private fitsAt(body: CrowdBody, x: number, z: number, keepOff: KeepOff, keepClear: KeepClear, taken: Taken): boolean {
     const me = body.feet;
-    upFor(me.x, me.y, me.z, _asideUp);
-    const feet = body.body.floorBelow(x + _asideUp.x * ASIDE_STEP, me.y + _asideUp.y * ASIDE_STEP, z + _asideUp.z * ASIDE_STEP, 2 * ASIDE_STEP);
-    if (!feet || Math.abs(_asideRise.set(feet.x, feet.y, feet.z).sub(me).dot(_asideUp)) > ASIDE_STEP) return false;
+    const feet = floorBeside(body, x, z);
+    if (!feet) return false;
     const radius = body.body.shape.radius;
     if (keepOff?.(feet.x, feet.y, feet.z, radius)) return false;
     if (keepClear?.(feet.x, feet.z, radius)) return false;
@@ -1487,9 +1486,8 @@ export class ParadeMember {
     // anywhere her line may not stand (the railway: `Parade.keepOff`), and
     // clear of every solid. A step above and below it along its own up: out
     // on the planet that leans (16 degrees at the walkable boundary).
-    upFor(me.x, me.y, me.z, _asideUp);
-    const feet = body.body.floorBelow(x + _asideUp.x * ASIDE_STEP, me.y + _asideUp.y * ASIDE_STEP, z + _asideUp.z * ASIDE_STEP, 2 * ASIDE_STEP);
-    if (!feet || Math.abs(_asideRise.set(feet.x, feet.y, feet.z).sub(me).dot(_asideUp)) > ASIDE_STEP) return false;
+    const feet = floorBeside(body, x, z);
+    if (!feet) return false;
     if (keepOff?.(feet.x, feet.y, feet.z, body.body.shape.radius)) return false;
     if (!body.physics.standsClear(body.shape, feet.x, feet.y, feet.z, { exclude: body.body.collider })) return false;
     this.aside.set(feet.x, feet.y, feet.z);
@@ -2132,6 +2130,30 @@ function smoothDamp(
 }
 
 /** The distance in plan from `(px, pz)` to the segment from `(ax, az)` to `(bx, bz)`. */
+/**
+ * **Its own floor at `(x, z)`, a few strides from its feet**, or null: within
+ * {@link ASIDE_STEP} of its feet along its own up, so never off an edge or up
+ * onto the furniture.
+ *
+ * Asked from the plane through its feet square to its own up, not from its
+ * feet's height: the park is a planet, and off its middle the ground leans
+ * (21.5 degrees at (-67.7, 43.8), 80 m out), so a spot 1.3 m across a slope is 0.44 m above
+ * or below its feet in plain `y` while lying on that plane to within a few
+ * millimetres. Asked at its feet's `y` instead, every spot across a slope had
+ * "no floor" — measured 21 Dec 2026 at (-67.7, 43.8) on seed 5: all four
+ * spots of every pet refused, and each went into her backpack rather than
+ * stepping aside.
+ */
+function floorBeside(body: CrowdBody, x: number, z: number): { x: number; y: number; z: number } | null {
+  const me = body.feet;
+  const up = upFor(me.x, me.y, me.z, _asideUp);
+  // On the plane through its feet: (spot − feet) · up = 0.
+  const y = me.y - (up.x * (x - me.x) + up.z * (z - me.z)) / up.y;
+  const feet = body.body.floorBelow(x + up.x * ASIDE_STEP, y + up.y * ASIDE_STEP, z + up.z * ASIDE_STEP, 2 * ASIDE_STEP);
+  if (!feet || Math.abs(_asideRise.set(feet.x, feet.y, feet.z).sub(me).dot(up)) > ASIDE_STEP) return null;
+  return feet;
+}
+
 function segmentDistance(px: number, pz: number, ax: number, az: number, bx: number, bz: number): number {
   const dx = bx - ax;
   const dz = bz - az;
