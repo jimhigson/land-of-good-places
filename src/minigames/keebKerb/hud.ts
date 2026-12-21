@@ -1,5 +1,7 @@
 import type { KeebControls } from './controls';
 import { ABILITY, type Ability } from './abilities';
+import { thingIcon } from '../../ui/thingIcon';
+import { BERRY_THING } from './props';
 
 /**
  * Keeb-Kerb's screen layer: the level and berry pills, a leave button, the
@@ -48,6 +50,8 @@ const STYLES = `
 /* On a narrow phone the level's name gives way, with an ellipsis, before ✕
    is ever squeezed or pushed off the edge (check:keeb-kerb-browser, 320 wide). */
 .kk-top > .kk-pill:first-child { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.kk-berries { display: inline-flex; align-items: center; gap: 0.35rem; }
+.kk-berries .thing-icon { font-size: 1.25em; line-height: 1; }
 .kk-spacer { flex: 1 1 auto; }
 .kk-leave {
   flex: 0 0 auto;
@@ -375,7 +379,9 @@ export interface CardOptions {
 export class KeebHud {
   readonly root = element('div', 'kk-hud');
   private readonly levelPill = element('div', 'kk-pill');
-  private readonly berryPill = element('div', 'kk-pill');
+  private readonly berryPill = element('div', 'kk-pill kk-berries');
+  /** The count beside the berry's own picture (`props.ts` {@link BERRY_THING}). */
+  private readonly berryCount = element('span', 'kk-count');
   private readonly centre = element('div', 'kk-centre');
   /** The pad's pause menu while it is up. */
   private pause: HTMLElement | null = null;
@@ -412,6 +418,8 @@ export class KeebHud {
       event.stopPropagation();
       this.leaveRequested = true;
     });
+    // A berry as the levels draw it, the emoji only without WebGL.
+    this.berryPill.append(thingIcon(BERRY_THING, '🍓'), this.berryCount);
     top.append(this.levelPill, this.berryPill, element('div', 'kk-spacer'), leave);
 
     this.hint.textContent = '← → walk · Space jump, again to float · X inhale, then X spit or ↓ swallow · Q drop a power';
@@ -516,7 +524,8 @@ export class KeebHud {
   }
 
   setBerries(count: number): void {
-    this.berryPill.textContent = `🍓 ${count}`;
+    const text = String(count);
+    if (this.berryCount.textContent !== text) this.berryCount.textContent = text;
   }
 
   /** The action button says what it will do: inhale, or spit the star she is holding. */
