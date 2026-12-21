@@ -61,6 +61,14 @@ const LIFT_LEAST_SECONDS = 6;
  */
 export interface ObstacleTops {
   topNear(x: number, z: number, radius: number): number;
+  /**
+   * The same, for a body coming down through the air rather than a balloon
+   * flying along it: what she would come down on or into. Leaves out the one
+   * solid nobody can see — the park edge's leash (`parkEdgeLeash.ts`), a wall
+   * 30 m tall that keeps feet in the park and that a parachute floating in
+   * over the wall is not standing on (`parachute.ts`).
+   */
+  topUnder(x: number, z: number, radius: number): number;
 }
 
 /** Where the balloon is at a moment of its flight. */
