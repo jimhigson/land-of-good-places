@@ -74,9 +74,11 @@ the prize, #825), lift floor discs 🛍️👑🌻 (floors are places).
 - [x] Library, Reptile House (exhibit chips picture the animal, not the glass), arcade, castle (lift, toilets, feast, grown-up), hotel (breakfast, TV, paintings, toilet, receptionist, suite door)
 - [x] HUD pills: Keeb-Kerb berry, dodgems tree; jet-pack hop button; lift panel head
 - [x] `check:thing-icons` in `check:shard-1`; red proof: scratchpad `thing-icons/red.log`, `red2.log` (3 + 2 fouls), green after restore
-- [ ] targeted checks under lockf (tsc, typecheck:test, boot-chunk, cycle-tdz, hot-path-churn, test:procgen)
-- [ ] after screenshots portrait + landscape (facePaint, ferris, dodgems, waterFight) → scratchpad `thing-icons/after-*`
-- [ ] PR body, preview link loaded, Overseer message
+- [x] targeted checks under lockf, all exit 0: tsc, typecheck:test, thing-icons, cycle-tdz, boot-chunk, hot-path-churn, test:procgen (78 files, 2664 passed)
+- [x] after screenshots portrait + landscape (facePaint, ferris, dodgems, waterFight) → scratchpad `thing-icons/after-*`
+- [x] PR body (follow-ups listed); PR marked ready
+- [ ] preview: CI run for 6435c84dc queued since 14:21 with 0 runs in progress repo-wide; load the newest workers.dev comment + `/spawn?pos=76.3,43.5&seed=1` (dodgems) once it posts
+- Dev server 5937 killed.
 
 PENDING (printed by the check every run): creator 🦽 wheelchair choice, 🚌/👗 creator go button, hotel 🪟 "See the view".
 Not measured: creator `TAB_META` (other agent's).
