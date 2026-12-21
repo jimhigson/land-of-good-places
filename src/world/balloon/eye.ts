@@ -20,7 +20,7 @@ import { BALLOON_BASKET_HALF_WIDTH, BALLOON_HER_SPOT, BALLOON_RIM_TOP } from '..
  */
 
 /** How far above the rim's top the eye is, metres. */
-const EYE_ABOVE_RIM = 0.9;
+const EYE_ABOVE_RIM = 1.1;
 
 /** How far towards the front rim from where she stands the eye leans, metres. */
 const EYE_LEAN_FORWARD = 0.6;
@@ -53,7 +53,7 @@ export const BALLOON_FRONT_RIM_Z = BALLOON_BASKET_HALF_WIDTH;
  */
 export const BALLOON_LENS = {
   fov: 62,
-  startPitch: -0.36,
+  startPitch: -0.45,
   pitchMin: -0.95,
   pitchMax: 1.1,
 } as const;
