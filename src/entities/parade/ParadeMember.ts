@@ -2206,6 +2206,7 @@ function smoothDamp(
   position[axis] = target[axis] + (change + temp) * decay;
 }
 
+/** The distance in plan from `(px, pz)` to the segment from `(ax, az)` to `(bx, bz)`. */
 /**
  * **Its own floor at `(x, z)`, a few strides from its feet**, or null: within
  * {@link ASIDE_STEP} of its feet along its own up, so never off an edge or up
@@ -2221,10 +2222,9 @@ function smoothDamp(
  * stepping aside.
  */
 function floorBeside(body: CrowdBody, x: number, z: number): { x: number; y: number; z: number } | null {
-  const up = upFor(body.feet.x, body.feet.y, body.feet.z, _asideUp);
-  const me = ownFloor(body);
-  if (!me) return null;
-  // On the plane through its floor: (spot − floor) · up = 0.
+  const me = body.feet;
+  const up = upFor(me.x, me.y, me.z, _asideUp);
+  // On the plane through its feet: (spot − feet) · up = 0.
   const y = me.y - (up.x * (x - me.x) + up.z * (z - me.z)) / up.y;
   // The floor is the world's, not whoever stands there: a spot in her line is
   // spaced so its neighbours' bodies touch it, and a cast started inside one
@@ -2235,23 +2235,6 @@ function floorBeside(body: CrowdBody, x: number, z: number): { x: number; y: num
   });
   if (!feet || Math.abs(_asideRise.set(feet.x, feet.y, feet.z).sub(me).dot(up)) > ASIDE_STEP) return null;
   return feet;
-}
-
-/** How far under its feet a body in the air still has a floor of its own, metres: a hop, a kerb run off at a trot. */
-const OWN_FLOOR_BELOW = 1.2;
-
-/**
- * **The floor it stands on**: its feet, on the ground; in the air, the floor
- * under them, no more than {@link OWN_FLOOR_BELOW} down; else null. Its feet
- * are not its floor for a moment mid-stride: a trotting pet is off the ground
- * by up to 0.8 m running down the planet's curve or off a path's edge
- * (measured 21 Dec 2026, `measure:pets-give-way`), and measured from there
- * every spot beside it was "no floor" — 40 hops into her backpack in 320 runs.
- */
-function ownFloor(body: CrowdBody): { x: number; y: number; z: number } | null {
-  const me = body.feet;
-  if (body.body.ground) return me;
-  return body.physics.floorBelow(body.shape, me.x, me.y, me.z, OWN_FLOOR_BELOW, { exclude: body.body.collider, people: false });
 }
 
 /**
@@ -2276,7 +2259,6 @@ function walksStraight(body: CrowdBody, feet: { x: number; y: number; z: number 
   );
 }
 
-/** The distance in plan from `(px, pz)` to the segment from `(ax, az)` to `(bx, bz)`. */
 function segmentDistance(px: number, pz: number, ax: number, az: number, bx: number, bz: number): number {
   const dx = bx - ax;
   const dz = bz - az;
