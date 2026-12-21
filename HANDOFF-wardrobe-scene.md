@@ -38,10 +38,24 @@ chosen"*
 - style.css: the bottom tray (one-line sideways-scrolling rows, landscape puts
   "All done!" beside the tabs).
 
+## Shot rounds (headless, scratchpad/hb/scene-shots.mjs via shot-scene.sh, under the lock)
+
+- Round 1: tray filled the screen (creator card's fixed height) and her pet
+  stood between her and the camera. Fixed in c59eaf089 (tray height auto; front
+  pet seated 1.1 m to her side via `companion.beside`, the rest in her backpack).
+- Round 2: hat/shoes/me framing right in portrait. Faults: her "Eleri" pill at
+  the top (Player.update re-shows it every frame, so the sprite is now taken
+  out of her group while dressed); landscape shoes tab had buttons over her
+  feet (rows side by side in landscape, glyph-only tabs at max-height 500px,
+  LEAST_SHARE 0.2); /wardrobe swept in from the park through blank sky (her own
+  camera is snapped to her first if focused > 6 m away). Fixed in a5edde0c6.
+- Round 3: running.
+
 ## Next
 
-1. Headless shots (`scratchpad/hb/scene-shots.mjs` via `shot-scene.sh`, under
-   the check lock): /wardrobe at 390x844 and 844x390 phone, steps 1-sweep,
-   3-hat, 4-shoes. Post to PR #1013 (qa-screenshots branch) and to the coordinator.
-2. Fix whatever the shots show (framing above the tray, tray height, lens).
-3. Run check:hotel (probe 35) under the lock. check:exits is CI-only.
+1. Check round 3 frames; post sweep-in, hat and shoes (portrait + landscape)
+   to PR #1013 via the qa-screenshots branch (worktree
+   `.claude/worktrees/ws-qa-shots`, detached on origin/qa-screenshots; commit
+   under a `1013-wardrobe-scene/` folder, push to qa-screenshots, never force).
+   Send the same to the coordinator.
+2. Run check:hotel (probe 35) under the lock. check:exits is CI-only.
