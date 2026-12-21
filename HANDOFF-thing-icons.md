@@ -67,18 +67,40 @@ Kept (not a game thing): ✕ close, 🎮 controller, ◀▶⤴ arrows, ✨ spark
 icons (powers), ⚡ reflex, 💥 bumps, claw prize ⭐ (placeholder until Jim picks
 the prize, #825), lift floor discs 🛍️👑🌻 (floors are places).
 
-## Done / next
+## PAUSED 21 Dec ~15:00 (Jim: stop all work) — resume state
 
-- [x] `model` kind + `livePicture` (a chip about something standing in the park pictures that object) + `body` (a lazy chunk the build needs: emoji until it lands)
-- [x] park stalls, rides, face paint, keyrings, trees, shops (incl. pets showcase)
-- [x] Library, Reptile House (exhibit chips picture the animal, not the glass), arcade, castle (lift, toilets, feast, grown-up), hotel (breakfast, TV, paintings, toilet, receptionist, suite door)
-- [x] HUD pills: Keeb-Kerb berry, dodgems tree; jet-pack hop button; lift panel head
-- [x] `check:thing-icons` in `check:shard-1`; red proof: scratchpad `thing-icons/red.log`, `red2.log` (3 + 2 fouls), green after restore
-- [x] targeted checks under lockf, all exit 0: tsc, typecheck:test, thing-icons, cycle-tdz, boot-chunk, hot-path-churn, test:procgen (78 files, 2664 passed)
-- [x] after screenshots portrait + landscape (facePaint, ferris, dodgems, waterFight) → scratchpad `thing-icons/after-*`
-- [x] PR body (follow-ups listed); PR marked ready
-- [ ] preview: CI run for 6435c84dc queued since 14:21 with 0 runs in progress repo-wide; load the newest workers.dev comment + `/spawn?pos=76.3,43.5&seed=1` (dodgems) once it posts
-- Dev server 5937 killed.
+PR #1026, ready for review (not draft), visible → Jim approves the merge.
 
-PENDING (printed by the check every run): creator 🦽 wheelchair choice, 🚌/👗 creator go button, hotel 🪟 "See the view".
-Not measured: creator `TAB_META` (other agent's).
+**Converted (all wired, committed):** every row of the survey above except the
+four PENDING below — stalls/rides (ferris live wheel, dodgem car minus pole,
+water gun, rail-race cart, skyride car, balloon), face paint chip + hint,
+keyrings, trees, shop chips (pets showcase 🐰), Library (owl, cat, dragon,
+secret book, card, books), Reptile House (exhibits picture the animal, babies,
+Tock, meter, tail, adoptable), castle (lift doors chip + panel head, toilet,
+feast dishes via CASTLE_INTERIOR body, grown-up), hotel (breakfasts, TV,
+paintings, toilet, receptionist, suite door), arcade (Keeb-Kerb cabinet, claw
+machine), HUDs (Keeb-Kerb berry, dodgems tree, jet-pack hop button). Dead
+`AnchorDefinition.glyph` removed.
+
+**Left (PENDING in the check, listed in the PR body as follow-ups):**
+creator 🦽 wheelchair choice, creator 🚌/👗 go button, hotel 🪟 "See the view".
+Creator `TAB_META` not measured (wardrobe rework owns it).
+
+**Guard:** `scripts/check-thing-icons.mts`, `check:thing-icons` in
+`check:shard-1` (step sets vs main: only that added). Proved red: scratchpad
+`thing-icons/red.log` (3 fouls) and `red2.log` (2), exit 0 after restore.
+
+**Local gates at 6435c84dc, all exit 0:** tsc, typecheck:test, thing-icons,
+cycle-tdz, boot-chunk, hot-path-churn, test:procgen (78 files, 2664 passed).
+
+**Shots:** scratchpad `thing-icons/{before,after}-{facePaint,ferris,dodgems,waterFight}-{portrait,landscape}.png`
+(+ `-chip.png` crops); interior galleries `gal-*.png`.
+
+**Not done: the preview.** CI was queued since 14:21 with nothing running
+repo-wide. Next command on resume:
+
+    cd .claude/worktrees/thing-icons && git fetch origin main && git merge --no-edit origin/main && git push
+    gh pr checks 1026   # wait for CI; then take the newest workers.dev comment
+    # load <preview>/spawn?pos=76.3,43.5&seed=1 (dodgems) yourself, then send it with the shots
+
+Dev server killed; no jobs running; lock not held.
