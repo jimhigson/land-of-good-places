@@ -191,8 +191,13 @@ const SCREEN_CENTRE = new Vector3(SUITE_TV_X, TV_SCREEN_Y, SUITE_TV_Z + TV_SCREE
  * still by far the biggest thing on the screen.
  */
 const PICTURE_FILL = 0.94;
-/** Rounds of measure-and-correct in {@link SuiteTv.fit}. */
-const FIT_ROUNDS = 10;
+/**
+ * Rounds of measure-and-correct in {@link SuiteTv.fit}. Ten was not enough on
+ * a phone held upright, looking down from over her head at a remote close
+ * under the lens: it stopped with the picture short of the width and the
+ * open top of the room showing over it. Forty is still under a millisecond.
+ */
+const FIT_ROUNDS = 40;
 /**
  * The lens the fit may choose, as tangents of half its upright angle: never
  * narrower than 6° nor wider than 100°. A round that overshoots (a point of
