@@ -3252,7 +3252,13 @@ export class Game {
   private loadItemCull(): void {
     ITEM_CULL.load().then(
       ({ ItemCull, itemCullRoots }) => {
-        this.itemCull = new ItemCull(undefined, () => itemCullRoots(this.world, { player: this.player.group, parade: this.parade.group, highlights: this.highlights.group }));
+        // Under `?clock=` it files whole at the next draw, not within a
+        // wall-clock budget, so a check sees the same frame on every machine.
+        this.itemCull = new ItemCull(
+          undefined,
+          () => itemCullRoots(this.world, { player: this.player.group, parade: this.parade.group, highlights: this.highlights.group }),
+          this.checkClock !== null,
+        );
         // The culler itself, for a harness to time in a loop on a held frame.
         if (perfRequested()) (window as unknown as { __itemCull?: ItemCull }).__itemCull = this.itemCull;
       },

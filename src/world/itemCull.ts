@@ -767,10 +767,13 @@ class Sweep {
 
   constructor(name: string, box: Box3) {
     this.name = name;
+    // flat-ok: a world-axis box for a frustum test made in world axes; it bounds the swept volume however the ground leans
     this.box.set([box.min.x, box.min.y, box.min.z, box.max.x, box.max.y, box.max.z]);
     const c = new Vector3();
     box.getCenter(c);
+    // flat-ok: only an aim for the cap's direction from the planet's centre; the cap widens to take in all eight corners below
     const cap = new HorizonCap().reset(c.x, box.min.y, c.z);
+    // flat-ok: the box's eight corners, which bound the volume at any lean
     for (let k = 0; k < 8; k += 1) cap.addSphere(k & 1 ? box.max.x : box.min.x, k & 2 ? box.max.y : box.min.y, k & 4 ? box.max.z : box.min.z, 0);
     cap.write(this.cap, 0);
   }
@@ -938,9 +941,22 @@ export class ItemCull {
     heard: 0,
   };
 
-  constructor(enabled = itemCullRequested(), roots: () => CullRoots = () => NO_ROOTS) {
+  /**
+   * **Under `?clock=` (`core/checkClock.ts`), filing has no budget**: whatever
+   * is queued is filed whole at the next draw. A budget in wall-clock
+   * milliseconds makes *the world moment* a mesh is filed at depend on how
+   * fast the machine is — and with it whether a mover was seen moving before
+   * the clock stopped — so the frame a check audits would differ between a
+   * laptop and CI. It did, 21 Dec: the hotel's turning statue was found moving
+   * on the M4 and filed into the grid on CI, 2,640 off-screen triangles apart,
+   * and the reptile house's snakes the same.
+   */
+  private readonly fileAllAtOnce: boolean;
+
+  constructor(enabled = itemCullRequested(), roots: () => CullRoots = () => NO_ROOTS, fileAllAtOnce = false) {
     this.enabled = enabled;
     this.roots = roots;
+    this.fileAllAtOnce = fileAllAtOnce;
   }
 
   // --- the frame -----------------------------------------------------------
@@ -962,7 +978,7 @@ export class ItemCull {
 
     // Filing: the first build, then whatever arrived — within a budget.
     const f0 = performance.now();
-    this.fileQueued(this.built ? FILE_BUDGET_MS : 8);
+    this.fileQueued(this.fileAllAtOnce ? Infinity : this.built ? FILE_BUDGET_MS : 8);
     this.last.fileMs = performance.now() - f0;
 
     const w0 = performance.now();
