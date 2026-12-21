@@ -3,7 +3,7 @@ import { ART } from '../art/style/artPalette';
 import { PLAYER_DEFAULT_NAME } from '../core/constants';
 import { KID_EYE_COLOURS, KID_SKIN_TONES } from '../art/models/kid';
 import { itemsForShop, shopItem, type ShopItem } from '../world/building/shops/catalogue';
-import { gameStore } from '../state';
+import { defaultGlassesColours, gameStore } from '../state';
 import type { BackpackKind, CharacterCreationChoice, ClothesChoice, GlassesKind, HairStyle, PlayerState, ShoeKind } from '../state';
 import { saveFlags } from '../state/flags';
 import { CharacterPreview, type PreviewChoice, type PreviewFocus, type PreviewStage } from './characterCreationPreview';
@@ -1556,6 +1556,12 @@ export class CharacterCreation {
     const state = this.wardrobe ? gameStore.get() : null;
     const keychain = state?.inventory.find((item) => item.uid === state.wornKeychainUid);
     const paint = state?.player.facePaint ?? null;
+    // No colour pickers here yet: her own pair's colours while the kind is
+    // unchanged, else the kind's own — what `changeClothes` will give her.
+    const glassesColours =
+      state && state.player.glassesKind === this.glasses
+        ? { frame: state.player.glassesFrameColour, lens: state.player.glassesLensColour }
+        : defaultGlassesColours(this.glasses);
     return {
       skin: this.skinColour,
       hair: this.hairColour,
@@ -1568,6 +1574,8 @@ export class CharacterCreation {
       shoeKind: this.shoeKind,
       shoe: this.shoeColour,
       glasses: this.glasses,
+      glassesFrame: glassesColours.frame,
+      glassesLens: glassesColours.lens,
       facePaint: isFacePaintDesign(paint) ? paint : null,
       hatId: this.hatId ?? '',
       keychainId: keychain?.id ?? '',

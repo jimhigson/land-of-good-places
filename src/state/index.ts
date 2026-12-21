@@ -14,6 +14,13 @@ export {
   type PurchaseSpec,
 } from './store';
 export { shopWords, type ShopWords } from './wording';
+export {
+  GLASSES_DEFAULT_COLOURS,
+  GLASSES_FRAME_COLOURS,
+  GLASSES_KINDS,
+  GLASSES_LENS_COLOURS,
+  defaultGlassesColours,
+} from './types';
 export { SECRETS, discoverSecret, type Secret } from './secrets';
 export type {
   BackpackKind,
@@ -26,7 +33,10 @@ export type {
   GameMode,
   GameState,
   GameTime,
+  GlassesColours,
+  GlassesFrameColour,
   GlassesKind,
+  GlassesLensColour,
   HairStyle,
   InventoryItem,
   InventoryKind,

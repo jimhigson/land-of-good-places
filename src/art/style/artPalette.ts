@@ -170,18 +170,17 @@ export const ART = {
 
   // --- glasses ----------------------------------------------------------------
   /**
-   * Sunglasses, star glasses and heart glasses for the character creator
-   * (`art/models/glasses.ts`). Frames reuse an existing named colour wherever
-   * one already fits the shape (stars are yellow, hearts are `heartPink`); a
-   * lens tint is added fresh only where nothing already matches — a *tint*,
-   * because every lens is transparent (ART_DIRECTION.md — see that file's
-   * header for the transparency convention this follows).
+   * The paints of her glasses that are not already a named colour elsewhere
+   * (`art/models/glasses.ts`'s `GLASSES_FRAME_SWATCHES` and
+   * `GLASSES_LENS_SWATCHES` reuse a named colour wherever one fits). A lens is
+   * a *tint*, because every lens is see-through.
    */
-  glassesSunFrame: PALETTE.flowerRed,
-  glassesSunLens: 0xc98a52,
-  glassesStarFrame: PALETTE.flowerYellow,
-  glassesStarLens: 0xfff0a8,
-  glassesHeartLens: 0xffd6e8,
+  /** A dark plum frame — "black" sunglasses, in a game with no black in it. */
+  glassesMidnight: 0x5b4a66,
+  /** Smoked lens: a warm plum-grey, the classic sunglasses tint. */
+  glassesSmoke: 0x6e6074,
+  /** Amber lens — the sunglasses' own tint before they could be recoloured. */
+  glassesAmber: 0xc98a52,
 
   // --- props ----------------------------------------------------------------
   lollipopStick: PALETTE.bark,

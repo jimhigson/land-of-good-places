@@ -4,10 +4,10 @@ import { ART } from '../art/style/artPalette';
 import { disposeTree, toonMaterial } from '../art/style/materials';
 import { buildBackpacks } from '../art/models/backpacks';
 import { balloonKindFromItemId, createBalloon } from '../art/models/balloons';
-import { createGlasses } from '../art/models/glasses';
+import { createGlasses, GLASSES_GLB } from '../art/models/glasses';
 import { createKid, type KidHandle } from '../art/models/kid';
 import { createShoe } from '../art/models/shoes';
-import type { BackpackKind, GlassesKind, HairStyle, ShoeKind } from '../state';
+import type { BackpackKind, GlassesFrameColour, GlassesKind, GlassesLensColour, HairStyle, ShoeKind } from '../state';
 import { FACE_PAINT_DESIGNS, type FacePaintDesign } from '../art/style/faces';
 import { modelReady, shopItem, type ShopItem } from '../world/building/shops/catalogue';
 import { shelfModel, type ShelfThing } from './dexShelfModels';
@@ -48,7 +48,16 @@ export type IconThing =
   | { readonly kind: 'facePaint'; readonly design: FacePaintDesign }
   /** A hair style, on a kid's head — the character creator's style buttons. */
   | { readonly kind: 'hair'; readonly style: HairStyle }
-  | { readonly kind: 'glasses'; readonly glasses: GlassesKind }
+  /**
+   * A pair of glasses, in `frame` and `lens` colours — or, left out, the
+   * kind's own (`createGlasses`).
+   */
+  | {
+      readonly kind: 'glasses';
+      readonly glasses: GlassesKind;
+      readonly frame?: GlassesFrameColour;
+      readonly lens?: GlassesLensColour;
+    }
   /** A shoe; `colour` hers when it is a picture of the pair she has on (the wardrobe's tab). */
   | { readonly kind: 'shoe'; readonly shoe: ShoeKind; readonly colour?: number }
   /** A bag; `colour` hers when it is a picture of the one she has on (the wardrobe's tab). */
@@ -270,6 +279,11 @@ function unloadedBodies(thing: IconThing): LazyPart<unknown>[] {
           : [];
   const bodies: LazyPart<unknown>[] = [];
   for (const item of items) if (item && !modelReady(item) && item.body) bodies.push(item.body);
+  // Glasses are a chunk of their own (`GLASSES_GLB`): a picture drawn before
+  // it lands would show an empty face, and be kept.
+  const wearsGlasses =
+    thing.kind === 'glasses' || ((thing.kind === 'kid' || thing.kind === 'kidHead') && thing.look.glasses !== null);
+  if (wearsGlasses && GLASSES_GLB.loaded === null) bodies.push(GLASSES_GLB);
   return bodies;
 }
 
@@ -347,7 +361,7 @@ export function thingKey(thing: IconThing): string {
     case 'hair':
       return `hair:${thing.style}`;
     case 'glasses':
-      return `glasses:${thing.glasses}`;
+      return `glasses:${thing.glasses}:${thing.frame ?? '-'}:${thing.lens ?? '-'}`;
     case 'shoe':
       return thing.colour === undefined ? `shoe:${thing.shoe}` : `shoe:${thing.shoe}:${thing.colour}`;
     case 'backpack':
@@ -356,8 +370,8 @@ export function thingKey(thing: IconThing): string {
       return `kid:${kidLookKey(thing.look)}`;
     case 'kidHead': {
       // Only what a head shows, so a new pair of shoes does not redraw it.
-      const { skin, hair, hairStyle, eye, glasses, facePaint, hatId } = thing.look;
-      return `kidHead:${[skin, hair, hairStyle, eye, glasses ?? '', facePaint ?? '', hatId].join(',')}`;
+      const { skin, hair, hairStyle, eye, glasses, glassesFrame, glassesLens, facePaint, hatId } = thing.look;
+      return `kidHead:${[skin, hair, hairStyle, eye, glasses ?? '', glassesFrame, glassesLens, facePaint ?? '', hatId].join(',')}`;
     }
     case 'outfit': {
       const { skin, outfit, outfitArms } = thing.look;
@@ -406,7 +420,7 @@ function modelFor(thing: Exclude<IconThing, { readonly kind: 'facePaint' }>): Mo
     case 'item':
       return whole(itemModel(thing.item));
     case 'glasses':
-      return whole(createGlasses(thing.glasses));
+      return whole(createGlasses(thing.glasses, thing.frame, thing.lens));
     case 'shoe':
       return whole(thing.colour === undefined ? createShoe(thing.shoe) : createShoe(thing.shoe, thing.colour));
     case 'backpack':

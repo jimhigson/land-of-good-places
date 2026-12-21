@@ -1,0 +1,27 @@
+{
+  "_generated": "by art/blend/glasses_build.py — do not edit. Each pair's +x hinge (the -x one mirrors it) in kid.glassesAnchor's frame, and its frame's vertex count, which check:glasses-fit matches against the shipped GLB",
+  "sunglasses": {
+    "hinge": [
+      0.42328,
+      0.06704,
+      -0.08796
+    ],
+    "frameVertices": 2622
+  },
+  "star": {
+    "hinge": [
+      0.4443,
+      0.07318,
+      -0.09407
+    ],
+    "frameVertices": 3054
+  },
+  "heart": {
+    "hinge": [
+      0.45698,
+      0.02724,
+      -0.0934
+    ],
+    "frameVertices": 2622
+  }
+}
