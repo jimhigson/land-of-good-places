@@ -1,6 +1,6 @@
-import { Group, PerspectiveCamera, type Object3D } from 'three';
+import { Group, PerspectiveCamera, Vector3, type Object3D } from 'three';
 import type { ClothesChoice } from '../state';
-import type { Player, RideHolder } from '../entities/Player';
+import type { CompanionSeat, Player, RideHolder } from '../entities/Player';
 import { CharacterCreation } from './CharacterCreation';
 import { PreviewStage } from './characterCreationPreview';
 
@@ -42,6 +42,17 @@ const DRESSING_LENS = 40;
  * than turning on a plinth, a bigger swing reads as fidgeting.
  */
 const DRESSING_ROCK = 0.16;
+
+/**
+ * Where the pet at the front of her line stands while she is dressed: this far
+ * to her side, in metres, level with her — her radius (0.62 m), a pet's
+ * half-width and a hand's breadth between them, so it is in the picture of all
+ * of her and never in front of her. The rest of her line is in her backpack,
+ * as on a ride (Jim, 19 Oct 2026: on any ride all pets but one hop into her
+ * backpack, one sits beside her). Without it her line stood where it had
+ * walked to — in front of her, between her and the camera.
+ */
+const COMPANION_SIDE = 1.1;
 
 /**
  * The least of the screen's height left for her above the tray. A tray that
@@ -107,7 +118,7 @@ export class DressUpScene {
     this.holder = {
       holding: 'her wardrobe',
       letGo: () => this.finish(),
-      companion: 'not a ride',
+      companion: { beside: (seat) => this.companionSeat(seat) },
     };
     player.beginRide(this.holder);
     player.ridePosture = 'walking';
@@ -146,6 +157,19 @@ export class DressUpScene {
     }
   }
 
+  /** Her front pet's place beside her — {@link COMPANION_SIDE}. */
+  private companionSeat(seat: CompanionSeat): boolean {
+    if (this.released) return false;
+    this.anchor.updateMatrixWorld();
+    this.anchor.localToWorld(_side.set(COMPANION_SIDE, 0, 0));
+    seat.x = _side.x;
+    seat.y = _side.y;
+    seat.z = _side.z;
+    seat.facing = this.options.spot.facing;
+    this.anchor.getWorldQuaternion(seat.turn);
+    return true;
+  }
+
   /** "All done!", from a key: Escape, or a pad's B. */
   finish(): void {
     this.creation.finish();
@@ -176,3 +200,5 @@ export class DressUpScene {
     this.anchor.removeFromParent();
   }
 }
+
+const _side = /* @__PURE__ */ new Vector3();

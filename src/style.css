@@ -3874,6 +3874,7 @@ body:has(.parkmap[data-open='true']) #app {
    the choices on one taller than wide. */
 .charcreate--scene {
   position: absolute;
+  top: auto;
   left: 0;
   right: 0;
   bottom: 0;
@@ -3905,6 +3906,11 @@ body:has(.parkmap[data-open='true']) #app {
 .charcreate--scene .charcreate-tray {
   --shop-accent: var(--lgp-sky);
   pointer-events: auto;
+  /* The creator's card is a fixed height (`.charcreate-card`); the tray is
+     only as tall as its rows. */
+  height: auto;
+  max-height: none;
+  align-content: end;
   width: min(60rem, 100%);
   margin: 0 auto;
   display: grid;
@@ -4037,6 +4043,8 @@ body:has(.parkmap[data-open='true']) #app {
 
   .charcreate--scene .shop-foot {
     display: flex;
+    align-self: stretch;
+    align-items: stretch;
   }
 
   .charcreate--scene .charcreate-go {
