@@ -77,7 +77,7 @@ const { Player } = await import('../src/entities/Player.ts');
 const { TapNavigator } = await import('../src/entities/TapNavigator.ts');
 const { FrameStrides } = await import('../src/entities/frameStrides.ts');
 const { playerNavGrid } = await import('../src/world/playerLattice.ts');
-const { PLAYER_RADIUS, BUILDING_STEP_UP } = await import('../src/core/constants.ts');
+const { PLAYER_RADIUS } = await import('../src/core/constants.ts');
 const { KID_HEIGHT } = await import('../src/art/models/kidHeight.ts');
 const { gameStore } = await import('../src/state/index.ts');
 const { SAVE_VERSION } = await import('../src/state/save.ts');
@@ -85,7 +85,6 @@ const { shopItem } = await import('../src/world/building/shops/catalogue.ts');
 const { Parade } = await import('../src/entities/parade/Parade.ts');
 const { PARADE_MEMBER_RADIUS } = await import('../src/core/constants.ts');
 const { DEFAULT_RULES } = await import('../src/physics/CharacterBody.ts');
-const { ENTRANCE_PLAYER_X, ENTRANCE_PLAYER_Z } = await import('../src/world/entrance/layout.ts');
 const { terrainHeight } = await import('../src/world/terrain.ts');
 
 // `--off`: this build's give-way and pottering switched off (`GIVE_WAY`), a
@@ -221,36 +220,50 @@ physics.noteHeldUp = ((by, walker) => {
 
 // ---------------------------------------------------------------- the arena
 const HER = { radius: PLAYER_RADIUS, height: KID_HEIGHT };
-const ARENA = 9;
-/** An open, level patch: her body rests within a step of its middle's floor everywhere to {@link ARENA} m out, off the railway. */
-function findArena(): { x: number; y: number; z: number } {
-  const tries: { x: number; z: number }[] = [];
-  for (let ring = 0; ring < 40; ring += 1) {
-    for (let k = 0; k < 16; k += 1) {
-      const a = (k / 16) * Math.PI * 2 + ring * 0.37;
-      tries.push({ x: ENTRANCE_PLAYER_X + Math.sin(a) * (14 + ring * 4), z: ENTRANCE_PLAYER_Z + Math.cos(a) * (14 + ring * 4) });
-    }
-  }
-  for (const at of tries) {
-    const middle = physics.restsAt(HER, at.x, terrainHeight(at.x, at.z) + 1, at.z, 2, DEFAULT_RULES.maxClimbDeg, { people: false });
-    if (!middle || !physics.standsClear(HER, middle.x, middle.y, middle.z, { people: false })) continue;
-    let open = true;
-    for (let r = 1; r <= ARENA && open; r += 1) {
-      for (let k = 0; k < 24 && open; k += 1) {
-        const a = (k / 24) * Math.PI * 2;
-        const x = middle.x + Math.sin(a) * r;
-        const z = middle.z + Math.cos(a) * r;
-        const spot = physics.restsAt(HER, x, middle.y, z, BUILDING_STEP_UP, DEFAULT_RULES.maxClimbDeg, { people: false });
-        if (!spot || Math.abs(spot.y - middle.y) > 0.5 || !physics.standsClear(HER, spot.x, spot.y, spot.z, { people: false })) open = false;
-        else if (world.train.onTheLine(spot.x, spot.y, spot.z, PLAYER_RADIUS + 1)) open = false;
+/** The least open radius accepted, metres; the park is busy, and walks longer than this meet its furniture on every walk alike, with or without pets. */
+const ARENA_LEAST = 6;
+/** How far out an arena is asked to be open, metres: past this, a bigger one is no better. */
+const ARENA_MOST = 10;
+/**
+ * **The most open patch in the park**: her body stands on the ground (within a
+ * kerb of the terrain — the ground is a sphere, so never "level with its
+ * middle"), clear of everything, off the railway and on her tap-walk's map,
+ * at every bearing out to as far as it goes. A 4 m grid over the park's
+ * middle, the widest first found; refuses one under {@link ARENA_LEAST}.
+ */
+function findArena(): { x: number; y: number; z: number; r: number } {
+  const fits = (x: number, z: number): { x: number; y: number; z: number } | null => {
+    const ground = terrainHeight(x, z);
+    const spot = physics.restsAt(HER, x, ground + 1, z, 2, DEFAULT_RULES.maxClimbDeg, { people: false });
+    if (!spot || Math.abs(spot.y - ground) > 0.35) return null;
+    if (!physics.standsClear(HER, spot.x, spot.y, spot.z, { people: false })) return null;
+    if (world.train.onTheLine(spot.x, spot.y, spot.z, PLAYER_RADIUS + 1)) return null;
+    if (!navGrid.canStandAt(spot.x, spot.z, spot.y)) return null;
+    return spot;
+  };
+  let best: { x: number; y: number; z: number; r: number } | null = null;
+  for (let gx = -80; gx <= 80; gx += 4) {
+    for (let gz = -80; gz <= 80; gz += 4) {
+      const middle = fits(gx, gz);
+      if (!middle) continue;
+      let r = 0;
+      grow: for (let rr = 1; rr <= ARENA_MOST; rr += 1) {
+        for (let k = 0; k < 24; k += 1) {
+          const a = (k / 24) * Math.PI * 2;
+          if (!fits(middle.x + Math.sin(a) * rr, middle.z + Math.cos(a) * rr)) break grow;
+        }
+        r = rr;
       }
+      if (!best || r > best.r) best = { x: middle.x, y: middle.y, z: middle.z, r };
     }
-    if (open) return { x: middle.x, y: middle.y, z: middle.z };
   }
-  throw new Error('measure:pets-give-way: no open patch 9 m across near the gate');
+  if (!best || best.r < ARENA_LEAST) {
+    throw new Error(`measure:pets-give-way: the most open patch in the park is ${String(best?.r ?? 0)} m round; ${String(ARENA_LEAST)} m wanted`);
+  }
+  return best;
 }
 const arena = findArena();
-process.stderr.write(`measure:pets-give-way: arena at (${arena.x.toFixed(1)}, ${arena.y.toFixed(2)}, ${arena.z.toFixed(1)}), open ${ARENA} m round\n`);
+process.stderr.write(`measure:pets-give-way: arena at (${arena.x.toFixed(1)}, ${arena.y.toFixed(2)}, ${arena.z.toFixed(1)}), open ${String(arena.r)} m round\n`);
 
 // ---------------------------------------------------------------- one run
 const DT = 1 / 60;
@@ -396,7 +409,7 @@ function runScenario(scenario: Scenario, bearing: number, count: number, tally: 
       if (!member) return;
       const x = player.position.x + fx * spot.along + fz * spot.across;
       const z = player.position.z + fz * spot.along - fx * spot.across;
-      member.placeAt(x, player.position.y, z, bearing + Math.PI);
+      member.placeAt(x, terrainHeight(x, z), z, bearing + Math.PI);
     });
     physics.step(0);
   }
@@ -420,7 +433,7 @@ function runScenario(scenario: Scenario, bearing: number, count: number, tally: 
     if (phase.kind === 'tap') {
       const tx = player.position.x + hx * phase.metres;
       const tz = player.position.z + hz * phase.metres;
-      const ty = physics.restsAt(HER, tx, player.position.y, tz, BUILDING_STEP_UP, DEFAULT_RULES.maxClimbDeg, { people: false })?.y ?? player.position.y;
+      const ty = physics.restsAt(HER, tx, terrainHeight(tx, tz) + 1, tz, 2, DEFAULT_RULES.maxClimbDeg, { people: false })?.y ?? terrainHeight(tx, tz);
       navigator.navigateTo(tx, ty, tz);
     }
     const length = phase.kind === 'tap' ? phase.limit : phase.seconds;
