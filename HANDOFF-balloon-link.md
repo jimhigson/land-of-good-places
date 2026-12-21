@@ -22,9 +22,18 @@ Screenshot: `wkB-dl8.png`.
 - In `bootstrap.ts`, a path this build does not answer means a newer build's link. `setupUpdateGate(…, { linkUnanswered })` then waits 10 s for the server and 120 s for the download, where it normally waits 2 s and 20 s.
 - In `main.ts`, any path but `/` and `/slots` is a deep link. An unknown path becomes `{ kind: 'unanswered' }`, which goes straight into her game where she was and logs a warning. It never opens the picker, the welcome-back screen or the creator. If the last-played slot is empty but another slot has a game, that game is played, by a reload into the slot.
 
+## Proved
+
+- `test/deepLinkPaths.test.ts`: 2 tests pass.
+- check:update-adoption phase 6 (`UPDATE_ADOPTION_PHASES=6`), in Chromium and WebKit:
+  - **Red** on main c87167278 built twice (KEEP_BUILDS=scratch/adopt-main). At 25 s the gate is "down", one park has booted and the picker shows.
+  - **Green** on this branch.
+- WebKit, against /balloon:
+  - **Before**, `wkB-dl8.png`: the creator.
+  - **After**: the old build is this branch minus the `/balloon` route (`build-fixed-noballoon`) and the new one is this branch. The download was held 35 s and the gate showed "Getting it…" throughout (`wkFix-dl4.png`). Once released, it adopted in 0.2 s and boarded (`wkFix-dl7.png`, End ride). Log in `wkFix.log`.
+- Limitation: the build already cached on a device is unchanged. It only gets the new behaviour once it has updated.
+
 ## Still to do
 
-- Unit test for deepLinkPaths.
-- check:update-adoption phase 6 (a link the old build does not answer, download held > 20 s), in WebKit too.
-- Before/after WebKit screenshots for the coordinator.
 - PR. Then part 2, the camera: first person, eye above the rim, pitched down (coordinator, 21 Dec: keep first person).
+- CLAUDE.md still says RIDE_DEEP_LINKS lives in main.ts. It now lives in src/deepLinkPaths.ts. CLAUDE.md goes straight to main and only on Jim's ask, so this is noted in the PR.
