@@ -1222,6 +1222,9 @@ export class World implements GameSystem {
     ['spaceFerrisWheel', () => this.ferrisWheel.requestBoard()],
     // The hot air balloon has no booth; this id is its deep link's (`/balloon`).
     ['hotAirBalloon', () => this.balloon?.requestBoard() ?? false],
+    // The same balloon, jumping out under a parachute on its own once it is up
+    // over the park (`/parachute`; Jim, 21 Dec 2026).
+    ['hotAirBalloonJump', () => this.balloon?.requestBoard({ jumpWhenHigh: true }) ?? false],
   ]);
 
   /**
@@ -1364,6 +1367,7 @@ export class World implements GameSystem {
     this.ferrisWheel.attachParade(parade);
     this.coaster.attachParade(parade);
     this.library.attachParade(parade);
+    this.balloon?.attachParade(parade);
     this.arcade.attachCompanions(parade.group);
     parade.keepOff((x, y, z, radius) => this.train.onTheLine(x, y, z, radius));
   }

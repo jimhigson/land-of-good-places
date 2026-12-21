@@ -19,10 +19,12 @@ import type { Mover, Physics } from '../../physics/Physics';
 import { highlightObject, type HighlightTarget } from '../highlight';
 import { pressAction, type InteractZone } from '../interact';
 import { LIFT_COMPANION_BACK } from '../liftCompanion';
-import { liftFromGround, terrainHeight } from '../terrain';
+import { PARK_BOUNDARY } from '../boundary';
+import { altitudeAt, liftFromGround, terrainHeight } from '../terrain';
 import { faceOnGround } from '../up';
 import { BALLOON_EYE, BALLOON_EYE_YAW, BALLOON_LENS } from './eye';
-import { BalloonFlight, type ObstacleTops } from './flight';
+import { BalloonFlight, CRUISE_HEIGHT, type ObstacleTops } from './flight';
+import { ParachuteJump, type PetChuteLink } from './ParachuteJump';
 import { DECK_HEIGHT, DECK_RADIUS, type BalloonSite } from './site';
 
 /**
@@ -44,7 +46,20 @@ import { DECK_HEIGHT, DECK_RADIUS, type BalloonSite } from './site';
  *
  * "Let me off" (Escape, B, the End ride button) puts her down on the deck at
  * once, behind the iris, and the balloon is back on it.
+ *
+ * **Jump** (Space, A, the on-screen button, which turns into a parachute up
+ * here) once it is {@link JUMP_FROM_HEIGHT} up: she leaps out over the front
+ * and floats down under a parachute, her pets under theirs
+ * (`ParachuteJump.ts`; Jim, 21 Dec 2026). The balloon carries on round empty
+ * and comes back down onto its deck as it always does.
  */
+
+/** How high the basket must be before she may jump out, metres over the ground: room for the chute to open. */
+export const JUMP_FROM_HEIGHT = 5;
+/** `/parachute` jumps her out on its own once the basket is up at this share of its cruise height… */
+const AUTO_JUMP_HEIGHT = CRUISE_HEIGHT - 1;
+/** …and over the park this far in from its wall, metres, so she floats down over the park. */
+const AUTO_JUMP_INSIDE = 14;
 
 /** Her pace walking to the basket's side, metres a second, and the longest it takes. */
 const STEP_TO_THE_BASKET_SPEED = 3.2;
@@ -95,6 +110,8 @@ export class BalloonRide implements GameSystem {
    * glides out of her eyes); not when she is let go.
    */
   onRideChange: ((riding: boolean, home: boolean) => void) | null = null;
+  /** She has jumped out ({@link jumpOut}): `Game` takes the view out of her eyes onto her, floating down. */
+  onJumpOut: (() => void) | null = null;
 
   private readonly balloon: HotAirBalloonHandle;
   /** What a tap picks the balloon by: the basket and the envelope, each by its own box — not the air between and beside them. */
@@ -117,6 +134,14 @@ export class BalloonRide implements GameSystem {
   private readonly boardingNow: BalloonBoardingShot = { climb: 0, intoEyes: 0 };
   private move: { t: number; walk: number; readonly from: Vector3; readonly edge: Vector3; readonly to: Vector3 } | null = null;
   private viewSize: { width: number; height: number } | null = null;
+  /** Her line, for the parachutes ({@link attachParade}). */
+  private pets: PetChuteLink | null = null;
+  /** Her jump, from the leap until she is on her feet. */
+  private jump: ParachuteJump | null = null;
+  /** True once she has jumped out: the balloon flies on round empty. */
+  private empty = false;
+  /** Boarded by `/parachute`: jump out on her own, high over the park. */
+  private jumpWhenHigh = false;
 
   constructor(physics: Physics, site: BalloonSite, obstacles: ObstacleTops) {
     this.physics = physics;
@@ -156,15 +181,42 @@ export class BalloonRide implements GameSystem {
     this.player = player;
   }
 
+  /** Her line, which jumps out with her under parachutes of its own (`Parade.carryUnderChutes`). */
+  attachParade(pets: PetChuteLink): void {
+    this.pets = pets;
+  }
+
   /** The window's size, for the eye's lens — kept for when the eye is made. */
   resize(width: number, height: number): void {
     this.viewSize = { width, height };
     this.rideView?.resize(width, height);
   }
 
-  /** True from the moment she starts to get in until she is out. */
+  /** True from the moment she starts to get in until she is out — or has jumped out. */
   get isRiding(): boolean {
-    return this.phase !== 'parked';
+    return this.phase !== 'parked' && !this.empty;
+  }
+
+  /** May she jump out now? In the basket, flying, high enough up for the chute. */
+  get canJumpOut(): boolean {
+    if (this.phase !== 'flying' || this.empty || !this.player?.riding) return false;
+    const at = this.balloon.root.position;
+    return altitudeAt(at.x, at.y, at.z) >= JUMP_FROM_HEIGHT;
+  }
+
+  /** True from her leap until she is on her feet again. */
+  get parachuting(): boolean {
+    return this.jump?.active ?? false;
+  }
+
+  /** Her jump while it lasts, for an instrument; null otherwise. */
+  get parachute(): ParachuteJump | null {
+    return this.jump;
+  }
+
+  /** A tap on the park while she floats down: steer for there. */
+  steerParachuteTo(x: number, z: number): void {
+    this.jump?.steerTo(x, z);
   }
 
   /** How far through getting in she is, for the camera — null unless she is getting in. */
@@ -240,9 +292,11 @@ export class BalloonRide implements GameSystem {
    * (`World.boardStallRide`). From off the deck she is stood beside the basket
    * first, so she is seen getting in from it.
    */
-  requestBoard(): boolean {
+  requestBoard(options: { readonly jumpWhenHigh?: boolean } = {}): boolean {
     const player = this.player;
-    if (!player || player.riding || this.phase !== 'parked') return false;
+    if (!player || player.riding || this.phase !== 'parked' || this.jump) return false;
+    this.jumpWhenHigh = options.jumpWhenHigh === true;
+    this.empty = false;
     if (this.backOnTheDeckIn > 0) this.park();
     const stand = this.besideTheBasket(new Vector3());
     if (Math.hypot(player.position.x - this.site.x, player.position.z - this.site.z) > DECK_RADIUS + 2) {
@@ -275,6 +329,13 @@ export class BalloonRide implements GameSystem {
 
   update(context: FrameContext): void {
     const { dt, elapsed } = context;
+    if (this.jump) {
+      this.jump.update(context);
+      if (!this.jump.active) {
+        this.jump.dispose();
+        this.jump = null;
+      }
+    }
     if (this.backOnTheDeckIn > 0) {
       this.backOnTheDeckIn -= dt;
       if (this.backOnTheDeckIn <= 0) {
@@ -293,6 +354,7 @@ export class BalloonRide implements GameSystem {
         return;
       case 'flying':
         this.fly(dt, elapsed);
+        if (this.wantsToJump(context)) this.jumpOut();
         return;
       case 'out':
         this.balloon.setBurning(false, elapsed);
@@ -349,15 +411,63 @@ export class BalloonRide implements GameSystem {
     const lifted = smoothstep(0, 3, this.clock) * smoothstep(0, 3, flight.seconds - this.clock);
     this.placeBalloon(pose.at, this.yaw, Math.sin(elapsed * BOB_RATE) * BOB * lifted, elapsed);
     this.balloon.setBurning(pose.burning, elapsed);
-    this.standHerIn();
-    this.rideView?.update(dt, elapsed);
+    if (!this.empty) {
+      this.standHerIn();
+      this.rideView?.update(dt, elapsed);
+    }
     if (this.clock >= flight.seconds) this.homeHer();
+  }
+
+  /** Jump pressed (or `/parachute`'s moment come), high enough up, with her in the basket. */
+  private wantsToJump(context: FrameContext): boolean {
+    if (!this.canJumpOut) return false;
+    if (context.input.justPressed('jump')) return true;
+    if (!this.jumpWhenHigh) return false;
+    const at = this.balloon.root.position;
+    const high = altitudeAt(at.x, at.y, at.z) >= AUTO_JUMP_HEIGHT;
+    const flight = this.plannedFlight();
+    // High and well over the park; or, failing that, before the flight is two-thirds done.
+    return (high && PARK_BOUNDARY.distanceToEdge(at.x, at.z) >= AUTO_JUMP_INSIDE) || this.clock > flight.seconds * 0.66;
+  }
+
+  /**
+   * **Out she jumps**: off the basket's floor and out over its front, carried
+   * at the balloon's own pace, under a parachute a beat later
+   * (`ParachuteJump`), her whole line with her. The balloon flies on round
+   * empty and lands on its deck as it always does.
+   */
+  jumpOut(): boolean {
+    const player = this.player;
+    if (!player || !this.canJumpOut) return false;
+    const flight = this.plannedFlight();
+    const now = flight.poseAt(this.clock).at;
+    const soon = flight.poseAt(Math.min(flight.seconds, this.clock + 0.1)).at;
+    const feet = this.herFeet(new Vector3());
+    const jump = new ParachuteJump({ physics: this.physics, drawn: this.obstacles }, player, this.pets, {
+      feet,
+      facing: this.yaw,
+      carried: { x: (soon.x - now.x) / 0.1, z: (soon.z - now.z) / 0.1 },
+    });
+    this.jump = jump;
+    this.group.add(jump.group);
+    this.empty = true;
+    this.jumpWhenHigh = false;
+    // Handed straight on: the parachute has her now, and her line with her.
+    player.beginRide(jump.holder);
+    this.onJumpOut?.();
+    return true;
   }
 
   /** Down on the deck at the end of the flight: she stands on a moment while the view leaves her eyes, then hops out. */
   private homeHer(): void {
     const player = this.player;
     this.park();
+    if (this.empty) {
+      // Back from flying round on its own: down on the deck, ready for another.
+      this.empty = false;
+      this.phase = 'parked';
+      return;
+    }
     if (!player) {
       this.phase = 'parked';
       return;
@@ -391,7 +501,7 @@ export class BalloonRide implements GameSystem {
 
   /** Let go: down on the deck beside the basket at once; the balloon back on the deck once the iris has shut. */
   private letHerOff(): void {
-    if (this.phase === 'parked') return;
+    if (this.phase === 'parked' || this.empty) return;
     const out = this.phase === 'out';
     this.move = null;
     this.phase = 'parked';
@@ -462,6 +572,8 @@ export class BalloonRide implements GameSystem {
   }
 
   dispose(): void {
+    this.jump?.dispose();
+    this.jump = null;
     this.rideView?.dispose();
     this.rideView = null;
     for (const mover of this.movers) this.physics.removeMover(mover);

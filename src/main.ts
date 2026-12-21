@@ -260,6 +260,9 @@ const RIDE_DEEP_LINKS: Readonly<Record<string, string>> = {
   // The hot air balloon (Jim, 19 Dec 2026): stood beside its basket on the
   // launch deck and straight in — `BalloonRide.requestBoard`.
   '/balloon': 'hotAirBalloon',
+  // …and jumping out of it under a parachute (Jim, 21 Dec 2026): boarded the
+  // same way, then out she jumps on her own once it is up over the park.
+  '/parachute': 'hotAirBalloonJump',
   // The ginormous slide, whose entrance is on the castle roof — the one ride
   // you otherwise have to climb a building to reach. The second link brings the
   // grown-up along, so the "in front, lying down" half of it can be seen
