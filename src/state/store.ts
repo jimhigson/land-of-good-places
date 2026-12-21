@@ -17,6 +17,7 @@ import type {
   HairStyle,
   InventoryItem,
   InventoryKind,
+  PlayerState,
   ShoeKind,
   PetOutfit,
 } from './types';
@@ -105,8 +106,9 @@ export interface CharacterCreationChoice {
   readonly glassesKind: GlassesKind | null;
   /**
    * Her glasses' frame and lens colours — see `PlayerState.glassesFrameColour`.
-   * Optional: a creator with no colour pickers leaves them out, and her chosen
-   * kind's own colours are used ({@link resolveGlassesColours}).
+   * Optional: a screen with no colour pickers leaves them out, and she keeps
+   * the colours she has, or wears a newly chosen kind in its own
+   * ({@link resolveGlassesColours}).
    */
   readonly glassesFrameColour?: GlassesFrameColour;
   readonly glassesLensColour?: GlassesLensColour;
@@ -138,18 +140,25 @@ export type ClothesChoice = Pick<
 >;
 
 /**
- * The glasses colours a creator or wardrobe choice means: the ones it names, or
- * — for a choice that names none, from a screen with no colour pickers yet —
- * the chosen kind's own ({@link defaultGlassesColours}), so star glasses picked
- * there come out gold and heart glasses pink rather than in the last pair's paint.
+ * The glasses colours a creator or wardrobe choice means, worked out against
+ * what she wears `now`: the ones it names; or, for a choice that names none (a
+ * screen with no colour pickers), the colours she already has if the kind is
+ * unchanged — so passing through such a screen never repaints a pair she chose
+ * — and a newly chosen kind's own ({@link defaultGlassesColours}) otherwise, so
+ * star glasses picked there come out gold and heart glasses pink rather than
+ * in the last pair's paint.
  */
 function resolveGlassesColours(
   choice: Pick<CharacterCreationChoice, 'glassesKind' | 'glassesFrameColour' | 'glassesLensColour'>,
+  now: Pick<PlayerState, 'glassesKind' | 'glassesFrameColour' | 'glassesLensColour'>,
 ): { glassesFrameColour: GlassesFrameColour; glassesLensColour: GlassesLensColour } {
-  const defaults: GlassesColours = defaultGlassesColours(choice.glassesKind);
+  const fallback: GlassesColours =
+    choice.glassesKind === now.glassesKind
+      ? { frame: now.glassesFrameColour, lens: now.glassesLensColour }
+      : defaultGlassesColours(choice.glassesKind);
   return {
-    glassesFrameColour: choice.glassesFrameColour ?? defaults.frame,
-    glassesLensColour: choice.glassesLensColour ?? defaults.lens,
+    glassesFrameColour: choice.glassesFrameColour ?? fallback.frame,
+    glassesLensColour: choice.glassesLensColour ?? fallback.lens,
   };
 }
 
@@ -419,8 +428,8 @@ class GameStore {
     this.state.player.backpackColour = choice.backpackColour;
     this.state.player.shoeKind = choice.shoeKind;
     this.state.player.shoeColour = choice.shoeColour;
+    Object.assign(this.state.player, resolveGlassesColours(choice, this.state.player));
     this.state.player.glassesKind = choice.glassesKind;
-    Object.assign(this.state.player, resolveGlassesColours(choice));
     this.state.player.wheelchair = choice.wheelchair;
 
     // Quietly (`quietly`): she chose these, she did not find them, so the
@@ -457,8 +466,8 @@ class GameStore {
     player.outfitArmsColour = choice.outfitArmsColour;
     player.shoeKind = choice.shoeKind;
     player.shoeColour = choice.shoeColour;
+    Object.assign(player, resolveGlassesColours(choice, player));
     player.glassesKind = choice.glassesKind;
-    Object.assign(player, resolveGlassesColours(choice));
     player.backpackKind = choice.backpackKind;
     player.backpackColour = choice.backpackColour;
     if (choice.hat) this.setWornHat(this.grantFreeOnce(choice.hat, true).uid);
