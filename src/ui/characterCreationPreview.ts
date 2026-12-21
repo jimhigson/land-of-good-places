@@ -310,6 +310,7 @@ const SCRATCH_DESIRED = new Vector3();
  * in its plane with the vertical. What the camera looks *below* by to put the
  * subject in the top of the screen ({@link PreviewWindow.share}).
  */
+// flat-ok: the preview stage's own frame — a scene of its own with no planet under it, where up is +Y
 const VIEW_UP = new Vector3(0, 1, 0).addScaledVector(LOOK_DIRECTION, -LOOK_DIRECTION.y).normalize();
 
 /**
