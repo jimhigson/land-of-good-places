@@ -742,9 +742,10 @@ function auditInPage(oversizedRadius: number): Audit[] {
     const onScreen = new Map<Any, boolean | Uint8Array>();
     for (const object of drawnMeshes) {
       const name = nameOf(object);
-      const items = drawItems(object);
-      const boundRadius = object.frustumCulled ? cullSphere(object).radius : Infinity;
       const plan = plans.get(object);
+      // What the pass submits of it: the culler's ranges, or the whole of it.
+      const items = plan ? plannedItems(object, plan) : drawItems(object);
+      const boundRadius = object.frustumCulled ? cullSphere(object).radius : Infinity;
       const perItem = plan !== undefined;
       if (perItem) {
         // Drawn in ranges by square: three's whole-mesh bound decides
