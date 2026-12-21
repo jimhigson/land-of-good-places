@@ -4,6 +4,9 @@ import { disposeTree } from '../../art/style/materials';
 import { visiblePoints } from '../../art/style/measure';
 import type { AssetHandle, CreatureHandle } from '../../art/style/asset';
 import { modelReady, shopItem } from '../../world/building/shops/catalogue';
+import { measurePetFit, wearOutfit, type WornOutfit } from '../../art/models/petClothes';
+import { petClothesLive } from '../../state/petClothesPreview';
+import type { PetOutfit } from '../../state/types';
 
 /**
  * "They stick their heads out of the top from time to time." — GAME_DESIGN.md
@@ -79,6 +82,10 @@ export class BackpackPeek {
 
   /** Catalogue ids currently sitting in the bag. Refreshed by the parade. */
   private candidates: readonly string[] = [];
+  /** What the pets in the bag have on, by catalogue id — see {@link setCandidates}. */
+  private outfits: ReadonlyMap<string, PetOutfit> = new Map();
+  /** The peeker's clothes, to take off with it. */
+  private worn: WornOutfit | null = null;
 
   private handle: AssetHandle | null = null;
   private creature: CreatureHandle | null = null;
@@ -117,8 +124,9 @@ export class BackpackPeek {
    * Called by the parade whenever the inventory changes, because the parade is
    * the thing that knows who is *out* — everything else, by definition, is in.
    */
-  setCandidates(ids: readonly string[]): void {
+  setCandidates(ids: readonly string[], outfits: ReadonlyMap<string, PetOutfit> = new Map()): void {
     this.candidates = ids;
+    this.outfits = outfits;
     // The one on show is still at rest? Fine. But if it has just been brought
     // out to follow her, or worn, or picked up, duck it away at once.
     if (this.lastId && !ids.includes(this.lastId) && this.phase !== 'waiting') {
@@ -208,6 +216,12 @@ export class BackpackPeek {
     // size, overlapping the player, instead of coming out bag-sized. See
     // {@link footprint}.
     this.size = footprint(handle.root);
+    // In what it chose at its wardrobe, the same as it walks — measured on the
+    // bare model, before it is shrunk to the bag, and after its size is taken,
+    // so a hat does not make it come out of the bag smaller.
+    const outfit = petClothesLive() ? this.outfits.get(id) : undefined;
+    const fit = outfit ? measurePetFit(id, handle) : null;
+    this.worn = fit && outfit ? wearOutfit(fit, outfit) : null;
     handle.root.scale.setScalar(PEEK_HEIGHT / Math.max(0.12, this.size));
     this.lean = Math.random() < 0.5 ? -LEAN : LEAN;
     handle.root.position.set(0, DOWN_Y, 0);
@@ -267,6 +281,8 @@ export class BackpackPeek {
   private clear(): void {
     const handle = this.handle;
     if (!handle) return;
+    this.worn?.remove();
+    this.worn = null;
     handle.root.removeFromParent();
     if (handle.dispose) handle.dispose();
     else disposeTree(handle.root);
