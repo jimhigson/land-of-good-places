@@ -4,6 +4,7 @@ import './core/installDeterministicMath';
 // park-unavailable card are shown by this module when main never loads.
 import './style.css';
 import { setupUpdateGate } from './updateGateSetup';
+import { pathThisBuildAnswers } from './deepLinkPaths';
 import { loadPrebuiltPark } from './boot/prebuiltPark';
 import { showBootFailure } from './ui/bootFailure';
 import { parkFileMissingReason } from './world/prebuilt/parkFileStore';
@@ -35,7 +36,8 @@ import { parkSeedAsked } from './world/parkSeedPool';
  *    anything else she could put work into.
  */
 const uiRoot = document.getElementById('ui-root');
-const updates = uiRoot ? setupUpdateGate(uiRoot) : null;
+// A link this build does not answer is a newer build's: wait longer for it.
+const updates = uiRoot ? setupUpdateGate(uiRoot, { linkUnanswered: !pathThisBuildAnswers(location.pathname) }) : null;
 
 await Promise.all([loadPrebuiltPark(), updates?.readyToBoot]);
 // No usable park file: say so now, before the game loads. Loading it would put
