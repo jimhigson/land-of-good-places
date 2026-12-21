@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BoxGeometry, Group, InstancedMesh, Mesh, MeshBasicMaterial, Vector3 } from 'three';
+import { BoxGeometry, Group, InstancedMesh, Mesh, MeshBasicMaterial, Ray, Vector3 } from 'three';
 import { PickBoxes } from '../src/world/pickBox.ts';
 import { highlightInstance, highlightObject } from '../src/world/highlight.ts';
 
@@ -68,6 +68,41 @@ describe('PickBoxes', () => {
     own.updateMatrixWorld(true);
     const honest = new PickBoxes().boxFor(highlightObject(booth))!;
     expect(honest.max.x).toBe(1);
+  });
+
+  it('picks a thing by its parts, each its own box, and not the air one box round them all would hold', () => {
+    // The hot air balloon's shape: a 2.3 m basket on the ground under a 9.2 m
+    // envelope from 4 m up. One box round both is the envelope's width right
+    // down to the grass, so a ray through its lower corner — beside the basket,
+    // under the overhang, metres from anything drawn — hit it (park 3).
+    const balloon = new Group();
+    const basket = cube(2.3);
+    basket.position.set(0, 1.15, 0);
+    const envelope = cube(9.2);
+    envelope.position.set(0, 4 + 4.6, 0);
+    balloon.add(basket, envelope);
+    balloon.updateMatrixWorld(true);
+    const parts = [highlightObject(basket), highlightObject(envelope)];
+    // flat-ok: a bare test scene of boxes, with no planet under it — straight down its own -Y
+    const down = (x: number, z: number): Ray => new Ray(new Vector3(x, 30, z), new Vector3(0, -1, 0));
+    // Level, 2 m up and 4.4 m out: inside the one box, clear of both parts.
+    const corner = new Ray(new Vector3(4.4, 2, 20), new Vector3(0, 0, -1));
+    const boxes = new PickBoxes();
+    // The control: one box round the whole is hit by the corner ray.
+    expect(corner.intersectsBox(boxes.boxFor(highlightObject(balloon))!)).toBe(true);
+    expect(boxes.nearestHit(corner, parts)).toBeNull();
+    // The basket and the envelope are each still picked, nearest first.
+    expect(boxes.nearestHit(new Ray(new Vector3(0, 0.5, 20), new Vector3(0, 0, -1)), parts)).toBeCloseTo(20 - 1.15);
+    expect(boxes.nearestHit(down(3, 3), parts)).toBeCloseTo(30 - 13.2);
+    expect(boxes.nearestHit(down(0, 0), parts)).toBeCloseTo(30 - 13.2);
+    expect(boxes.nearestHit(down(6, 0), parts)).toBeNull();
+  });
+
+  it('has no box for a set of parts that are all empty: its zone sphere picks it', () => {
+    const empty = new Group();
+    empty.updateMatrixWorld(true);
+    // flat-ok: a bare test scene with no planet under it — straight down its own -Y
+    expect(new PickBoxes().nearestHit(new Ray(new Vector3(0, 10, 0), new Vector3(0, -1, 0)), [highlightObject(empty)])).toBeUndefined();
   });
 
   it('has no box for an instance: its zone sphere picks it', () => {

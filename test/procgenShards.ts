@@ -142,6 +142,10 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/library/big-reader.test.ts',
     'test/library/chapter-books.test.ts',
     'test/library/faces-on-heads.test.ts',
+    // Every path a build answers, the list the boot asks before it waits for a newer build: milliseconds.
+    'test/deepLinkPaths.test.ts',
+    // The pets' wardrobe keeps every authored garment it shows inside its own sides: under a second.
+    'test/hotel/pet-wardrobe-holds-its-clothes.test.ts',
   ],
 ];
 

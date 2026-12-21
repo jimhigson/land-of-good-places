@@ -59,6 +59,9 @@ const BOOT_DYNAMIC = ['src/main.ts', 'src/Game.ts', 'src/world/parkPlan.ts', 'sr
  * its dynamic `import()` points, or the heavy kit behind it.
  */
 const LAZY_MODULES = [
+  // The pets' clothes — the first time a pet has something on (`petClothes.ts`' `PET_CLOTHES`).
+  'src/art/models/petClothesKit.ts',
+  'src/art/assets/petClothesGlb.ts',
   // The book reader and its pictures — on opening a book (`LazyBookReader`).
   'src/world/library/reader/BookReader.ts',
   'src/world/library/reader/pagePictures.ts',

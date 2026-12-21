@@ -118,7 +118,7 @@ const mirrors = new Map<string, BufferGeometry>();
  * Artist models one side of a pair (RiPika's right arm and right leg) and
  * the other is this. Made once, shared like the original.
  */
-function mirrorX(source: BufferGeometry): BufferGeometry {
+export function mirrorX(source: BufferGeometry): BufferGeometry {
   const geometry = new BufferGeometry();
   for (const name of ['position', 'normal'] as const) {
     const attribute = source.getAttribute(name);
