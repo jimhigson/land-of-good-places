@@ -306,6 +306,23 @@ const CHANNEL_KEYS: readonly (readonly string[])[] = [
   ['Digit3', 'Numpad3'],
 ];
 
+/**
+ * **Up and down on the remote** — Jim, 21 Dec 2026: *"while watching tv, up
+ * and down controller/keyboard input should change the button on the
+ * remote, and hitting the action button should change channel"*. The
+ * movement input (stick, d-pad, arrow keys, W/S, merged by `InputSystem`)
+ * moves the highlighted button one step per push: a push past
+ * {@link STEER_FIRE} moves it, and it must come back inside
+ * {@link STEER_REARM} before the next push counts (the Cute-o-dex's and the
+ * book reader's numbers), so a stick never skips a button. Held, it steps on
+ * again after {@link STEER_REPEAT_AFTER} and then every
+ * {@link STEER_REPEAT_EVERY}.
+ */
+const STEER_FIRE = 0.6;
+const STEER_REARM = 0.3;
+const STEER_REPEAT_AFTER = 0.5;
+const STEER_REPEAT_EVERY = 0.3;
+
 /** Her pets, as the telly asks them to come and watch: the parade, through the hotel (`PetParadeLink`). */
 export interface TvPets {
   /** Her pets to these places, in line order; returns how many went. */
@@ -334,6 +351,8 @@ export interface TvWatch {
   hover(point: { readonly ndcX: number; readonly ndcY: number } | null): void;
   /** True while the mouse is over one of the remote's buttons: the cursor is a pointer (the HIGHLIGHT RULE). */
   pointing(): boolean;
+  /** E, Enter or the pad's X (`InteractRouter`'s claim): presses the highlighted button, as A and Space do in {@link SuiteTv.update}. */
+  pressFocused(): void;
   /** The parts of her kept whole while the rest of her dissolves: the hand holding the remote, and the remote. */
   keep(): readonly Object3D[];
 }
@@ -420,6 +439,12 @@ export class SuiteTv {
   private readonly pointer = new Vector2();
   private hasPointer = false;
   private hovered: TvRemoteButtonId | null = null;
+  /** The button up and down have moved to, which the action button presses: the channel that is on, until she moves it. */
+  private focused: TvRemoteButtonId = 'axolotls';
+  /** The movement input has come back to the middle since its last step ({@link STEER_REARM}). */
+  private steerArmed = true;
+  /** Seconds the push has been held since its last step, for the repeat. */
+  private steerHeld = 0;
   private readonly raycaster = new Raycaster();
   /** The remote's eight corners, in the world, where it was last put: framed with the telly. */
   private readonly remoteCorners: Vector3[] = [];
@@ -545,6 +570,9 @@ export class SuiteTv {
     this.offIn = Number.NaN;
     this.seatedFor = 0;
     this.pressed.clear();
+    this.focused = this.channel;
+    this.steerArmed = true;
+    this.steerHeld = 0;
     this.show(this.channel).rewind();
     this.setOn(true);
     player.model.leftArm.add(this.remoteHandle().root);
@@ -561,6 +589,7 @@ export class SuiteTv {
         if (point) this.pointer.set(point.ndcX, point.ndcY);
       },
       pointing: () => this.seated && this.hovered !== null,
+      pressFocused: () => this.pressFocused(),
       keep: () => this.kept(),
     });
   }
@@ -611,6 +640,7 @@ export class SuiteTv {
    */
   press(id: TvRemoteButtonId): void {
     if (!this.seated) return;
+    this.focused = id;
     this.pressed.set(id, 0);
     if (id === 'off') {
       if (Number.isNaN(this.offIn)) this.offIn = OFF_DELAY;
@@ -619,7 +649,17 @@ export class SuiteTv {
     this.pick(id);
   }
 
-  /** The frame's clock: a step or a hop gets her up; the show runs on, her pets watch, the remote is held. */
+  /** The highlighted button, pressed: by A or Space here, or E, Enter or X through `InteractRouter`. */
+  pressFocused(): void {
+    this.press(this.focused);
+  }
+
+  /**
+   * The frame's clock: up and down move the highlight on the remote, A or
+   * Space presses it (the Cute-o-dex's and the book reader's arrangement), a
+   * step sideways gets her up; the show runs on, her pets watch, the remote is
+   * held.
+   */
   update(dt: number, input: InputSystem): void {
     if (!this.seated) return;
     const player = this.player;
@@ -629,10 +669,14 @@ export class SuiteTv {
       this.onWatch?.(null);
       return;
     }
-    if (input.manualMoveActive || input.justPressed('jump')) {
+    const moveX = input.manualMoveActive ? input.moveX : 0;
+    const moveY = input.manualMoveActive ? input.moveY : 0;
+    if (Math.abs(moveX) >= STEER_FIRE && Math.abs(moveX) > Math.abs(moveY)) {
       this.standUp();
       return;
     }
+    this.steer(moveY, dt);
+    if (input.justPressed('jump')) this.pressFocused();
     CHANNELS.forEach((channel, i) => {
       if (CHANNEL_KEYS[i]?.some((code) => input.keyJustPressed(code))) this.press(channel.id);
     });
@@ -778,8 +822,8 @@ export class SuiteTv {
 
   /**
    * The buttons: each pressed one dipping in and back, the one under the mouse
-   * found, and the rainbow on the channel that is on, the one under the mouse
-   * and any just pressed — swelling for a moment as it is (the HIGHLIGHT
+   * found, and the rainbow on the highlighted one (up and down's), the one
+   * under the mouse and any just pressed — swelling for a moment as it is (the HIGHLIGHT
    * RULE's flash on use).
    */
   private animateButtons(dt: number): void {
@@ -802,12 +846,42 @@ export class SuiteTv {
       const outline = this.outlines.get(button.id);
       if (!outline) continue;
       const flashing = since !== undefined;
-      outline.visible = flashing || button.id === this.hovered || button.id === this.channel;
+      // One rainbow for where up and down have got to — the channel that is
+      // on until she moves it — so it is plain which button the action
+      // button will press; the mouse's own, wherever it is.
+      outline.visible = flashing || button.id === this.hovered || button.id === this.focused;
       outline.scale.setScalar(flashing ? 1 + FLASH_SWELL * Math.sin((Math.PI * (since ?? 0)) / FLASH_SECONDS) : 1);
     }
   }
 
-  /** The tap, on the remote: true if it pressed a button. Anywhere else does nothing — the red button, a step or a hop gets her up. */
+  /**
+   * Up and down, one button a push, held to step on: +Y is up the screen,
+   * which is up the remote, towards the red button at its top. It stops at
+   * either end rather than going round.
+   */
+  private steer(moveY: number, dt: number): void {
+    const push = Math.abs(moveY);
+    if (push < STEER_REARM) {
+      this.steerArmed = true;
+      this.steerHeld = 0;
+      return;
+    }
+    if (push < STEER_FIRE) return;
+    if (this.steerArmed) {
+      this.steerArmed = false;
+      this.steerHeld = 0;
+    } else {
+      this.steerHeld += dt;
+      if (this.steerHeld < STEER_REPEAT_AFTER) return;
+      this.steerHeld -= STEER_REPEAT_EVERY;
+    }
+    const order = this.remoteHandle().buttons.map((button) => button.id);
+    const at = Math.max(0, order.indexOf(this.focused));
+    const to = Math.min(order.length - 1, Math.max(0, at + (moveY > 0 ? -1 : 1)));
+    this.focused = order[to] ?? this.focused;
+  }
+
+  /** The tap, on the remote: true if it pressed a button. Anywhere else does nothing — the red button or a step sideways gets her up. */
   private tap(ndcX: number, ndcY: number): boolean {
     if (!this.seated || !this.remote) return false;
     this.raycaster.setFromCamera(this.pointer.set(ndcX, ndcY), this.camera);

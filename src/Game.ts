@@ -1155,6 +1155,15 @@ export class Game {
             run: () => this.bookReader.pressFocused(),
           },
           {
+            // Sat at the hotel telly, the view on its screen: E, Enter or X
+            // presses the remote's highlighted button, as A and Space do in
+            // `SuiteTv.update` (Jim, 21 Dec 2026: "hitting the action button
+            // should change channel"). Nothing is selectable while she sits.
+            name: 'tvRemote',
+            active: () => this.tvWatch !== null,
+            run: () => this.tvWatch?.pressFocused(),
+          },
+          {
             name: 'ferrisEndCard',
             active: () => this.world.ferrisWheel.cardDismissable,
             run: () => this.world.ferrisWheel.dismissCard(),
