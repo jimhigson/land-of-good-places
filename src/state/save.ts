@@ -43,7 +43,9 @@ import {
   CUTE_PLACEMENTS,
   FLOWER_COLOURS,
   GAME_MODES,
+  GLASSES_FRAME_COLOURS,
   GLASSES_KINDS,
+  GLASSES_LENS_COLOURS,
   HAIR_STYLES,
   INVENTORY_KINDS,
   PET_GARMENT_SLOTS,
@@ -54,7 +56,9 @@ import {
   type FacePaintId,
   type GameMode,
   type GameTime,
+  type GlassesFrameColour,
   type GlassesKind,
+  type GlassesLensColour,
   type HairStyle,
   type InventoryItem,
   type PetOutfit,
@@ -219,6 +223,13 @@ export interface SavedPlayer {
   readonly shoeColour?: number;
   /** `null` ("no glasses") is a real answer here too — read like `facePaint`. */
   readonly glassesKind?: GlassesKind | null;
+  /**
+   * Absent on every save written before the glasses could be recoloured (21 Dec
+   * 2026), and on any naming a colour since retired — read as her kind's own
+   * (`defaultGlassesColours`), so an old pair comes back looking as it did.
+   */
+  readonly glassesFrameColour?: GlassesFrameColour;
+  readonly glassesLensColour?: GlassesLensColour;
   /** Absent on every save written before wheelchairs — read as `false`. */
   readonly wheelchair?: boolean;
   readonly health?: number;
@@ -563,6 +574,8 @@ function readPlayer(value: unknown): SavedPlayer | undefined {
   put(player, 'shoeKind', readMember(value['shoeKind'], SHOE_KINDS));
   put(player, 'shoeColour', readColour(value['shoeColour']));
   put(player, 'glassesKind', readNullableMember(value['glassesKind'], GLASSES_KINDS));
+  put(player, 'glassesFrameColour', readMember(value['glassesFrameColour'], GLASSES_FRAME_COLOURS));
+  put(player, 'glassesLensColour', readMember(value['glassesLensColour'], GLASSES_LENS_COLOURS));
   put(player, 'wheelchair', readBoolean(value['wheelchair']));
   put(player, 'health', readNumber(value['health']));
   put(player, 'maxHealth', readNumber(value['maxHealth']));

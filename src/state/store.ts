@@ -10,13 +10,17 @@ import type {
   GameMode,
   GameState,
   GameTime,
+  GlassesColours,
+  GlassesFrameColour,
   GlassesKind,
+  GlassesLensColour,
   HairStyle,
   InventoryItem,
   InventoryKind,
   ShoeKind,
   PetOutfit,
 } from './types';
+import { defaultGlassesColours } from './types';
 
 /**
  * Every flower colour there is to find, in a fixed display order.
@@ -99,6 +103,13 @@ export interface CharacterCreationChoice {
    * store to file away beyond the bare kind — see `PlayerState.glassesKind`.
    */
   readonly glassesKind: GlassesKind | null;
+  /**
+   * Her glasses' frame and lens colours — see `PlayerState.glassesFrameColour`.
+   * Optional: a creator with no colour pickers leaves them out, and her chosen
+   * kind's own colours are used ({@link resolveGlassesColours}).
+   */
+  readonly glassesFrameColour?: GlassesFrameColour;
+  readonly glassesLensColour?: GlassesLensColour;
   /** Whether she uses a wheelchair. See `PlayerState.wheelchair`. */
   readonly wheelchair: boolean;
   /**
@@ -123,8 +134,24 @@ export interface CharacterCreationChoice {
  */
 export type ClothesChoice = Pick<
   CharacterCreationChoice,
-  'outfitColour' | 'outfitArmsColour' | 'shoeKind' | 'shoeColour' | 'glassesKind' | 'backpackKind' | 'backpackColour' | 'hat'
+  'outfitColour' | 'outfitArmsColour' | 'shoeKind' | 'shoeColour' | 'glassesKind' | 'glassesFrameColour' | 'glassesLensColour' | 'backpackKind' | 'backpackColour' | 'hat'
 >;
+
+/**
+ * The glasses colours a creator or wardrobe choice means: the ones it names, or
+ * — for a choice that names none, from a screen with no colour pickers yet —
+ * the chosen kind's own ({@link defaultGlassesColours}), so star glasses picked
+ * there come out gold and heart glasses pink rather than in the last pair's paint.
+ */
+function resolveGlassesColours(
+  choice: Pick<CharacterCreationChoice, 'glassesKind' | 'glassesFrameColour' | 'glassesLensColour'>,
+): { glassesFrameColour: GlassesFrameColour; glassesLensColour: GlassesLensColour } {
+  const defaults: GlassesColours = defaultGlassesColours(choice.glassesKind);
+  return {
+    glassesFrameColour: choice.glassesFrameColour ?? defaults.frame,
+    glassesLensColour: choice.glassesLensColour ?? defaults.lens,
+  };
+}
 
 type Listener = (state: GameState) => void;
 
@@ -393,6 +420,7 @@ class GameStore {
     this.state.player.shoeKind = choice.shoeKind;
     this.state.player.shoeColour = choice.shoeColour;
     this.state.player.glassesKind = choice.glassesKind;
+    Object.assign(this.state.player, resolveGlassesColours(choice));
     this.state.player.wheelchair = choice.wheelchair;
 
     // Quietly (`quietly`): she chose these, she did not find them, so the
@@ -430,6 +458,7 @@ class GameStore {
     player.shoeKind = choice.shoeKind;
     player.shoeColour = choice.shoeColour;
     player.glassesKind = choice.glassesKind;
+    Object.assign(player, resolveGlassesColours(choice));
     player.backpackKind = choice.backpackKind;
     player.backpackColour = choice.backpackColour;
     if (choice.hat) this.setWornHat(this.grantFreeOnce(choice.hat, true).uid);
@@ -1083,6 +1112,13 @@ class GameStore {
       if (p.shoeKind !== undefined) next.player.shoeKind = p.shoeKind;
       if (p.shoeColour !== undefined) next.player.shoeColour = p.shoeColour;
       if (p.glassesKind !== undefined) next.player.glassesKind = p.glassesKind;
+      // A save from before the glasses could be recoloured has no opinion on
+      // either colour: her kind's own (the colours it shipped in) keeps an old
+      // pair looking exactly as it did, rather than repainting it in whatever
+      // a brand-new character starts with.
+      const glassesDefaults = defaultGlassesColours(next.player.glassesKind);
+      next.player.glassesFrameColour = p.glassesFrameColour ?? glassesDefaults.frame;
+      next.player.glassesLensColour = p.glassesLensColour ?? glassesDefaults.lens;
       if (p.wheelchair !== undefined) next.player.wheelchair = p.wheelchair;
       if (p.maxHealth !== undefined) next.player.maxHealth = Math.max(1, p.maxHealth);
       if (p.health !== undefined) next.player.health = p.health;
@@ -1245,6 +1281,8 @@ function createInitialState(): GameState {
       shoeKind: 'plain',
       shoeColour: PALETTE.shoe,
       glassesKind: null,
+      glassesFrameColour: defaultGlassesColours(null).frame,
+      glassesLensColour: defaultGlassesColours(null).lens,
       wheelchair: false,
       health: 5,
       maxHealth: 5,

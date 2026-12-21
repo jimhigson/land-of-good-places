@@ -119,6 +119,55 @@ export type ShoeKind = (typeof SHOE_KINDS)[number];
 export const GLASSES_KINDS = ['sunglasses', 'star', 'heart'] as const;
 export type GlassesKind = (typeof GLASSES_KINDS)[number];
 
+/**
+ * **What colour her glasses' frame is painted** — a name out of a small
+ * palette, never a free RGB (Jim, 21 Dec 2026: *"all should have frame and lens
+ * colour choosable"*). A name, like {@link FlowerColour}, because `state/`
+ * never imports `art/`: the paint each name stands for lives in
+ * `art/models/glasses.ts` (`GLASSES_FRAME_SWATCHES`), which is a `Record` over
+ * this union, so a name added here and not painted there fails to compile.
+ */
+export const GLASSES_FRAME_COLOURS = ['cherry', 'coral', 'pink', 'sunshine', 'mint', 'sky', 'lilac', 'midnight'] as const;
+export type GlassesFrameColour = (typeof GLASSES_FRAME_COLOURS)[number];
+
+/**
+ * **What colour her lenses are tinted.** {@link GlassesFrameColour}'s twin: a
+ * name, painted — tint and see-through-ness both — by `art/models/glasses.ts`'s
+ * `GLASSES_LENS_SWATCHES`. Every one is see-through; `clear` is glass with
+ * hardly any tint, for a child who wears real glasses.
+ */
+export const GLASSES_LENS_COLOURS = ['smoke', 'amber', 'rose', 'lemon', 'sky', 'mint', 'lilac', 'clear'] as const;
+export type GlassesLensColour = (typeof GLASSES_LENS_COLOURS)[number];
+
+/** A frame colour and a lens colour — one pair of glasses' paint. */
+export interface GlassesColours {
+  readonly frame: GlassesFrameColour;
+  readonly lens: GlassesLensColour;
+}
+
+/**
+ * **Each kind's own colours**, until she picks others: what a pair is painted
+ * when nobody has said — a save from before the colours existed, or a choice
+ * from a creator with no colour pickers in it. They are the colours each kind
+ * shipped in before it could be recoloured (the stars yellow, the hearts pink),
+ * so an old save's glasses come back looking as they did; the sunglasses take
+ * a smoky lens, being normal sunglasses now rather than giant novelty ones.
+ */
+export const GLASSES_DEFAULT_COLOURS: Readonly<Record<GlassesKind, GlassesColours>> = {
+  sunglasses: { frame: 'cherry', lens: 'smoke' },
+  star: { frame: 'sunshine', lens: 'lemon' },
+  heart: { frame: 'pink', lens: 'rose' },
+};
+
+/**
+ * The colours a pair of `kind` is painted when nobody has picked any — its own
+ * {@link GLASSES_DEFAULT_COLOURS}, or the sunglasses' for "no glasses", which
+ * is what a brand-new character holds until she chooses a pair.
+ */
+export function defaultGlassesColours(kind: GlassesKind | null): GlassesColours {
+  return GLASSES_DEFAULT_COLOURS[kind ?? 'sunglasses'];
+}
+
 /** Which shop / activity a cute thing came from — drives Cute-o-dex grouping. */
 export const CUTE_CATEGORIES = [
   'toy',
@@ -347,6 +396,15 @@ export interface PlayerState {
    * Player.ts`), not just in the creator's own preview.
    */
   glassesKind: GlassesKind | null;
+  /**
+   * Her glasses' frame colour — see {@link GlassesFrameColour}. Kept while she
+   * wears none, so taking her glasses off and on again does not lose it. A save
+   * from before it existed reads it as her kind's own
+   * ({@link defaultGlassesColours}).
+   */
+  glassesFrameColour: GlassesFrameColour;
+  /** Her lenses' tint — see {@link GlassesLensColour}, and {@link glassesFrameColour} for the rest. */
+  glassesLensColour: GlassesLensColour;
   /**
    * **She uses a wheelchair** — chosen in the character creator (Jim, 19 Dec
    * 2026). Her bag hangs on the chair's back, and `Player.usesWheelchair` is
