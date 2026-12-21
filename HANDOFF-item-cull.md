@@ -216,3 +216,13 @@ Draw technique:
   - per-frame buffer KB is the same on and off;
   - CPU p50 is the same within noise, and the interval is 8.3 ms (120 Hz) both ways.
   - GPU timing failed (no `window.game` in production). Fixed by catching the renderer through `__THREE_DEVTOOLS__`, and each page now gets a fresh profile.
+
+### Final numbers and the CI determinism fix (21 Dec, 13:30)
+- **Timing, final** (`measure-main2.json`, minified build of f3694e102, whose culler is the head's; two rounds per number, on and off alternated, a fresh profile per page). Load 14.7-24.0 throughout: the lock never saw <15.
+  - Averaged over 8 spots, culling on vs off: CPU p50 5.79 vs 5.55 ms, p99 7.01 vs 6.71, interval 8.30 / 9.29 vs 8.30 / 9.24 (vsync-bound both ways), GPU 2.79 vs 3.19 ms, triangles 441k vs 1,369k, draws 289 vs 307, upload 167.3 vs 167.1 KB/frame.
+  - Culler `last.ms` mean 0.17 ms (0.13-0.21 per spot), p99 0.5 at every spot but one round at centre (0.6, load 19.6); the timer is 0.1 ms.
+  - Hinge watch 0.038 ms a frame in place; 6.6-7.7 us in the microbenchmark.
+- **CI on db9d1c3c7 found two of ours** (the rest of the reds were main's: shards 3, 6, 17, 19 and "An update keeps her place" fail identically on other branches):
+  - `check:flat-primitives` flagged the `Sweep` box's `min.y`/`max.y`. They are a world-axis box for a world-axis frustum test, so they are marked `flat-ok`.
+  - `check:cull-audit` hotel: 6,647 off-screen tris on CI against 4,007 here. **Cause: the filing budget is wall-clock**, so on a slow machine the lobby was filed after the clock had stopped, and the turning statue was filed into the grid instead of found moving (the reptile house's snakes the same way, still under its ceiling). **Fix:** under `?clock=` the culler files everything queued at the next draw, no budget (`fileAllAtOnce`, fdfc07a91). The proof is CI's numbers matching local ones on the next run.
+- Main merged in at d98647d44 (no conflicts; the scripts object is identical to main's).
