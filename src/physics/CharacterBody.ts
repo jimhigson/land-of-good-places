@@ -744,12 +744,21 @@ export class CharacterBody {
   }
 
   /**
-   * The person under her, if any: the one she stands on, or, in the air, the
-   * first thing straight down within {@link UNDER_REACH} when that is a person.
-   * People are everyone that walks (`PEOPLE_GROUPS`): her pets, the crowd.
+   * The person under her, if any: the one she stands on; in the air, one
+   * holding her up from below (on its back or its shoulder, wedged against a
+   * wall: the porch, the second time, at CI's pace); or the first thing
+   * straight down within {@link UNDER_REACH}, when that is a person. People
+   * are everyone that walks (`PEOPLE_GROUPS`): her pets, the crowd.
    */
   private personUnder(): RAPIER_NS.Collider | null {
     if (this.grounded) return this.ground && this.ground.collisionGroups() === PEOPLE_GROUPS ? this.ground : null;
+    const up = this.up;
+    for (let i = 0; i < this.controller.numComputedCollisions(); i += 1) {
+      const c = this.controller.computedCollision(i);
+      const other = c?.collider;
+      if (!c || !other || other.collisionGroups() !== PEOPLE_GROUPS) continue;
+      if (c.normal1.x * up.x + c.normal1.y * up.y + c.normal1.z * up.z > HELD_UP) return other;
+    }
     const hit = this.physics.groundBelow(this.feet.x, this.feet.y, this.feet.z, UNDER_REACH, { people: true, exclude: this.collider });
     return hit && hit.collider.collisionGroups() === PEOPLE_GROUPS ? hit.collider : null;
   }
