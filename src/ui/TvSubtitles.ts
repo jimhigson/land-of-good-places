@@ -18,6 +18,12 @@
  *   the part above the subtitles and clear of the remote's side; on a phone
  *   held upright, the top of it, the subtitles and the remote under them in
  *   the free space below.
+ * - **And the picture is never less than 60% of the window's width** — Jim,
+ *   the same day: *"I want the field of view narrower, so the tv takes up
+ *   more of the display - should not be below 60% of the device screen"*.
+ *   Where the telly and her pets together would come out smaller, the view
+ *   zooms in on the picture and her pets go down off the bottom of the
+ *   screen as far as they must ({@link TvLayout.picture}).
  */
 
 /** A box in the window, each edge a fraction of the window's width or height (0 left/top, 1 right/bottom). */
@@ -36,12 +42,21 @@ export interface TvLayout {
   readonly remote: ScreenBox;
   /** The subtitles: centred across this, sat on its bottom edge. */
   readonly subtitles: ScreenBox;
+  /**
+   * **The least the picture is drawn at**: the telly's shape, {@link PICTURE_LEAST_OF_WIDTH}
+   * of the window's width, centred across the clear box at its top. Inside the
+   * clear box, so the view zoomed in to it still has neither the subtitles
+   * nor the remote on the picture.
+   */
+  readonly picture: ScreenBox;
 }
 
 /** What the subtitles are the subtitles of. */
 export interface TvSubtitleModel {
   /** What is being said on the telly this moment, or null. */
   subtitle(): string | null;
+  /** The telly's picture: its height for its width. */
+  readonly pictureTallPerWide: number;
 }
 
 /** The sizes {@link tvLayout} lays out with, CSS pixels. */
@@ -53,6 +68,8 @@ export interface TvLayoutSizes {
   /** One line of subtitle, as drawn, and the pill's padding above and below it together. */
   readonly line: number;
   readonly pad: number;
+  /** The telly's picture: its height for its width. */
+  readonly pictureTallPerWide: number;
 }
 
 /**
@@ -106,7 +123,16 @@ export function tvLayout(sizes: TvLayoutSizes): TvLayout {
     right: box.right / width,
     bottom: Math.max(0, box.bottom) / height,
   });
-  return { clear: fraction(pick.clear), remote: fraction(remote), subtitles: fraction(pick.subtitles) };
+  // The picture at its least, at the top of the clear box and across its middle — never out of it.
+  const clear = pick.clear;
+  const top = clear.top + PICTURE_TOP_REM * rem;
+  const across = Math.max(
+    0,
+    Math.min(PICTURE_LEAST_OF_WIDTH * width, clear.right - clear.left, (clear.bottom - top) / Math.max(1e-6, sizes.pictureTallPerWide)),
+  );
+  const middle = (clear.left + clear.right) / 2;
+  const picture = { left: middle - across / 2, top, right: middle + across / 2, bottom: top + across * sizes.pictureTallPerWide };
+  return { clear: fraction(clear), remote: fraction(remote), subtitles: fraction(pick.subtitles), picture: fraction(picture) };
 }
 
 export class TvSubtitles {
@@ -130,7 +156,11 @@ export class TvSubtitles {
     container.append(this.subtitles);
   }
 
-  /** **Where everything goes in the window as it is now** ({@link tvLayout}), and the subtitles put in their place. */
+  /**
+   * **Where everything goes in the window as it is now** ({@link tvLayout}),
+   * and the subtitles put in their place. Asked while they are open: before,
+   * the picture is taken to be square, the most room it could want.
+   */
   layout(): TvLayout {
     const text = getComputedStyle(this.subtitleText);
     const rem = rootRem();
@@ -140,6 +170,7 @@ export class TvSubtitles {
       rem,
       line: Number.parseFloat(text.lineHeight) || rem * 1.4,
       pad: (Number.parseFloat(text.paddingTop) || 0) + (Number.parseFloat(text.paddingBottom) || 0),
+      pictureTallPerWide: this.model?.pictureTallPerWide ?? 1,
     });
     this.place(layout.subtitles);
     return layout;
@@ -186,6 +217,15 @@ export class TvSubtitles {
   }
 }
 
+/**
+ * **The picture is never narrower than this much of the window** (Jim, 21 Dec
+ * 2026: *"should not be below 60% of the device screen"*) — as long as it
+ * fits the clear box, which it does at every window size the game is tried
+ * at (`test/ui/tvLayout.test.ts`).
+ */
+const PICTURE_LEAST_OF_WIDTH = 0.6;
+/** Room over the picture's least box for the telly's own frame, rem. */
+const PICTURE_TOP_REM = 1.2;
 /** Clear of the window's edges, rem. */
 const EDGE_REM = 0.6;
 /** Between the remote, the subtitles and the telly, rem. */
