@@ -453,6 +453,12 @@ export class ParadeMember {
    * still off it while its place in her line is in it — or `null`, following.
    */
   private yielding: 'aside' | 'away' | 'wait' | null = null;
+  /**
+   * Why the last spot it weighed getting out of her way to, or pottering to,
+   * would not do (`''` when it would): for `measure:pets-give-way`, which
+   * tallies it whenever a pet has nowhere and hops into her backpack.
+   */
+  refused = '';
   /** Where it is keeping out of her way. */
   private readonly yieldSpot = new Vector3();
   /** Seconds left of this meeting at most ({@link YIELD_LONGEST}), and of lingering once she stops ({@link YIELD_LINGER}). */
@@ -1296,7 +1302,10 @@ export class ParadeMember {
     way.beside(along + ahead, across, side, _yieldAt);
     // Out of the whole of her way, a route's later corners and all.
     const at = way.project(_yieldAt.x, _yieldAt.z, _spotOnWay);
-    if (at.along > 0 && at.off < lane) return false;
+    if (at.along > 0 && at.off < lane) {
+      this.refused = 'in her way further on';
+      return false;
+    }
     if (!this.fitsAt(body, _yieldAt.x, _yieldAt.z, keepOff, keepClear, taken)) return false;
     this.yieldSpot.copy(_fitAt);
     return true;
@@ -1311,12 +1320,18 @@ export class ParadeMember {
   private fitsAt(body: CrowdBody, x: number, z: number, keepOff: KeepOff, keepClear: KeepClear, taken: Taken): boolean {
     const me = body.feet;
     const feet = floorBeside(body, x, z);
+    this.refused = 'no floor of its own';
     if (!feet) return false;
     const radius = body.body.shape.radius;
+    this.refused = 'off limits';
     if (keepOff?.(feet.x, feet.y, feet.z, radius)) return false;
+    this.refused = 'a stand spot';
     if (keepClear?.(feet.x, feet.z, radius)) return false;
+    this.refused = 'taken';
     if (taken?.(this, feet.x, feet.z, radius)) return false;
+    this.refused = 'not clear';
     if (!body.physics.standsClear(body.shape, feet.x, feet.y, feet.z, { exclude: body.body.collider })) return false;
+    this.refused = 'no straight walk';
     const lift = radius + ASIDE_STEP;
     const clear = body.physics.sweepClear(
       radius,
@@ -1329,6 +1344,7 @@ export class ParadeMember {
       { exclude: body.body.collider, people: false },
     );
     if (!clear) return false;
+    this.refused = '';
     _fitAt.set(feet.x, feet.y, feet.z);
     return true;
   }

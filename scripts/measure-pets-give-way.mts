@@ -195,7 +195,46 @@ interface MemberView {
   readonly linePlace: InstanceType<typeof Vector3>;
   placeAt(x: number, y: number, z: number, facing: number): void;
 }
-const members = (): readonly MemberView[] => (parade as unknown as { members: MemberView[] }).members;
+const members = (): readonly MemberView[] => {
+  const line = (parade as unknown as { members: MemberView[] }).members;
+  for (const m of line) watchHops(m);
+  return line;
+};
+
+/**
+ * **Why each hop into her backpack happened**: from giving way with nowhere
+ * to go (and the reason its last spot was refused — `ParadeMember.refused`,
+ * the member's own answer, never re-derived here), or from another rule
+ * (stepping aside with no room, stuck, lost). Wrapped onto each member once.
+ */
+const hopWhy = new Map<string, number>();
+const watched = new WeakSet<object>();
+function watchHops(m: MemberView): void {
+  if (watched.has(m)) return;
+  watched.add(m);
+  const raw = m as unknown as { giveWay?: (...a: unknown[]) => void; waitForRoom: (...a: unknown[]) => void; refused?: string };
+  let inGiveWay = false;
+  // A build without giving way (main, the control) has no such method.
+  if (raw.giveWay) {
+    const giveWay = raw.giveWay.bind(m);
+    raw.giveWay = (...a: unknown[]): void => {
+      inGiveWay = true;
+      try {
+        giveWay(...a);
+      } finally {
+        inGiveWay = false;
+      }
+    };
+  }
+  const waitForRoom = raw.waitForRoom.bind(m);
+  raw.waitForRoom = (...a: unknown[]): void => {
+    if (!m.waiting) {
+      const why = inGiveWay ? `giving way, nowhere: ${raw.refused ?? '?'}` : 'another rule';
+      hopWhy.set(why, (hopWhy.get(why) ?? 0) + 1);
+    }
+    waitForRoom(...a);
+  };
+}
 const desired = (player as unknown as { desiredVelocity: InstanceType<typeof Vector3> }).desiredVelocity;
 const herBody = (player as unknown as { body: { move: (...args: unknown[]) => void } }).body;
 const nav = navigator as unknown as { route: Float32Array; routeIndex: number; routeLength: number; target: InstanceType<typeof Vector3> };
@@ -601,6 +640,9 @@ for (const [name, t] of byFamily) process.stdout.write(`  ${name.padEnd(12)} ${t
 process.stdout.write('By pets out:\n');
 for (const [count, t] of byCount) process.stdout.write(`  ${String(count).padEnd(12)} ${t.runs} runs  ${describe(t)}\n`);
 process.stdout.write(`ALL         ${total.runs} runs, ${(total.frames * DT).toFixed(0)} s walked  ${describe(total)}\n`);
+process.stdout.write('Every hop into her backpack seen, and why:\n');
+if (hopWhy.size === 0) process.stdout.write('  none\n');
+for (const [why, n] of [...hopWhy].sort((a, b) => b[1] - a[1])) process.stdout.write(`  ${String(n).padStart(5)}  ${why}\n`);
 process.stderr.write(`measure:pets-give-way: ${((performance.now() - started) / 1000).toFixed(1)} s\n`);
-if (JSON_OUT) writeFileSync(JSON_OUT, JSON.stringify({ wired, arena, total, byFamily: Object.fromEntries(byFamily), byCount: Object.fromEntries(byCount) }, null, 2));
+if (JSON_OUT) writeFileSync(JSON_OUT, JSON.stringify({ wired, arena, total, byFamily: Object.fromEntries(byFamily), byCount: Object.fromEntries(byCount), hopWhy: Object.fromEntries(hopWhy) }, null, 2));
 process.exit(total.unfinished > 0 ? 1 : 0);
