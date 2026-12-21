@@ -176,6 +176,9 @@ const LAZY_MODULES = [
   // The arcade's outside: its bytes only, the code that reads them stays
   // (`world/arcade/exteriorModel.ts`).
   'src/art/assets/arcadeGlb.ts',
+  // The Reptile House's outside, the same way: its bytes only
+  // (`world/reptileHouse/exteriorModel.ts`).
+  'src/art/assets/reptileHouseGlb.ts',
   // Mini-games behind a stall's curtain (`MiniGameHost`).
   'src/minigames/dodgems/Dodgems.ts',
   'src/minigames/waterFight/WaterFight.ts',
