@@ -80,7 +80,24 @@ Earlier (superseded) measurement (seed 5, M4 Pro, load ~20, desktop 1280x800 dpr
   Within budget, so no billboards. The default-mode run picked the landing
   swoop bucket (56.6 m); measure.mjs fixed, needs re-running.
 
-To do: fog before/after shots (fogshots.mjs running), render-budget under the
-lock (locked-checks.sh queued, serves dist-after = current build), all-16-seed
-procgen, measure.mjs top re-run (default / treeLod=off / farCull=0), merge
-origin/main, PR body, preview link at /balloon to the coordinator.
+Locked checks (21 Dec, 14:00): coplanar 0, boundary-wall 0. Procgen (all 16)
+exit 1, two clauses, both now dealt with:
+- "the ground is the sphere it claims to be": its drawn-vertex sweep met the
+  far trees past the equator (228.9 m chart). The countryside is drawn to the
+  antipode on purpose and laid on the bare sphere there (farGround `groundY`),
+  so `drawnReach` now leaves out `world.farScenery.root`, counts its vertices
+  and names it in the coverage note (commit after e89b8950c).
+- "no bridge parapet can be seen through": timed out at 240 s on 9 seeds,
+  load 55-229 at nice 19. It raycasts only the bridge group (untouched here);
+  CI ran it in 31 s on 20 Dec. Load, not this branch: watch PR CI.
+check:far-ground's new "patch drawn wholly past the horizon" clause went red
+clean (5 eyes): the patch cone was the bounding sphere's angle, a tree's
+height deep, ~1 deg too wide. Now each patch's cone is from its own trees
+(off-axis + canopy reach / trunk radius); the check measures that cone itself
+from the planted trees; MUTATE=trees-loose replays the old cone.
+
+To do: render-budget result (locked-checks.sh, port 5997, dist-after -- note
+dist-after predates the cone fix), fg-trees2.log (clean green, trees-loose /
+trees-all / trees-drop red), procgen-sphere.log (seed 0 + 5), merge origin/main,
+PR body, preview link at /balloon to the coordinator; after #1017 merges, the
+balloon-top shots.
