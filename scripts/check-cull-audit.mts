@@ -1034,10 +1034,11 @@ function auditInPage(oversizedRadius: number): Audit[] {
       const savedBackground = scene.background;
       const savedFog = scene.fog;
       const restoreMatrices: (() => void)[] = [];
-      const renderOnly = (wantOn: boolean, only: Any = null): number => {
+      /** Draws `objects` (their parts of the wanted kind) alone, and marks the pixels they light in `lit`. */
+      const renderSet = (wantOn: boolean, objects: readonly Any[], lit: Uint8Array): void => {
         const enabled: Any[] = [];
-        for (const [object, flags] of onScreen) {
-          if (only !== null && object !== only) continue;
+        for (const object of objects) {
+          const flags = onScreen.get(object);
           if (flags instanceof Uint8Array) {
             const want = Array.from(flags).some((f) => f !== 2 && (f === 1) === wantOn);
             if (!want) continue;
@@ -1105,11 +1106,29 @@ function auditInPage(oversizedRadius: number): Audit[] {
         for (const [object, was] of culled) object.frustumCulled = was;
         for (const object of enabled) object.layers.disable(SPARE);
         for (const restore of restoreMatrices.splice(0)) restore();
-        let lit = 0;
-        for (let i = 0; i < pixels.length; i += 4) {
-          if (pixels[i]! | pixels[i + 1]! | pixels[i + 2]! | pixels[i + 3]!) lit += 1;
+        for (let i = 0, p = 0; i < pixels.length; i += 4, p += 1) {
+          if (pixels[i]! | pixels[i + 1]! | pixels[i + 2]! | pixels[i + 3]!) lit[p] = 1;
         }
-        return lit;
+      };
+      /**
+       * Pixels lit by the wanted kind (of `only`, or of everything). Meshes
+       * that share a geometry are drawn in separate renders: each is handed
+       * an index of its own for the render, and one geometry holds one index.
+       */
+      const renderOnly = (wantOn: boolean, only: Any = null): number => {
+        const sets: { geometries: Set<Any>; objects: Any[] }[] = [];
+        for (const object of onScreen.keys()) {
+          if (only !== null && object !== only) continue;
+          let set = sets.find((s) => !s.geometries.has(object.geometry));
+          if (!set) sets.push((set = { geometries: new Set(), objects: [] }));
+          set.geometries.add(object.geometry);
+          set.objects.push(object);
+        }
+        const lit = new Uint8Array(W * H);
+        for (const set of sets) renderSet(wantOn, set.objects, lit);
+        let n = 0;
+        for (let p = 0; p < lit.length; p += 1) n += lit[p]!;
+        return n;
       };
       const ColorCtor = game.engine.scene.fog.color.constructor;
       const clearColor = renderer.getClearColor(new ColorCtor());
