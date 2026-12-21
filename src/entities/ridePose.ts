@@ -57,8 +57,12 @@ import { KID_REST_GAZE_PITCH } from '../art/models/kid';
  * looking up at whoever is reading** — the library's rug (#718), worn by the
  * player on a cushion and by the library's children alike. The dining pose's
  * skeleton with the eating taken out; see {@link applyListeningPose}.
+ *
+ * `'hanging'` is **under a parachute**: both hands up on the lines, legs
+ * dangling and kicking a little, looking down at the park she is floating
+ * over — see {@link applyHangingPose}.
  */
-export type RidePosture = 'seated' | 'reclined' | 'walking' | 'sleeping' | 'dining' | 'listening';
+export type RidePosture = 'seated' | 'reclined' | 'walking' | 'sleeping' | 'dining' | 'listening' | 'hanging';
 
 /**
  * How far back a reclining rider lies, in radians about her own left-right axis.
@@ -289,6 +293,10 @@ export function applyRidePose(
   }
   if (posture === 'listening') {
     applyListeningPose(model, elapsed);
+    return;
+  }
+  if (posture === 'hanging') {
+    applyHangingPose(model, elapsed);
     return;
   }
   // Upright again, in case the last ride laid her down. The recline turns
@@ -661,3 +669,42 @@ export function applyListeningPose(model: RidePoseTarget, elapsed: number): void
   model.head.rotation.x = LISTEN_CHIN + Math.sin(elapsed * 1.3) * 0.03;
   model.head.rotation.z = 0;
 }
+
+/**
+ * **Under a parachute** (Jim, 21 Dec 2026: jump out of the hot air balloon,
+ * *"pets get them too"*): both hands up holding the lines where they meet
+ * above her head, legs hanging straight down and kicking a little, alternately,
+ * as a child dangling does, and her chin down at the park she is floating over.
+ *
+ * The chute's lines meet at her hands (`parachute.ts`'s origin), so the arms
+ * go straight up — further up than the seated "holding on" pose's — rather
+ * than out. The body is pinned to rest for the reason {@link
+ * applyListeningPose} pins it: nothing else here should breathe or squash her
+ * while she hangs.
+ */
+export function applyHangingPose(model: RidePoseTarget, elapsed: number): void {
+  model.root.rotation.x = 0;
+  model.body.rotation.x = 0.04;
+  model.body.rotation.z = Math.sin(elapsed * 1.1) * 0.03;
+  model.body.position.y = 0;
+  model.body.scale.set(1, 1, 1);
+  model.leftArm.rotation.x = HANG_ARM_X;
+  model.rightArm.rotation.x = HANG_ARM_X;
+  model.leftArm.rotation.z = HANG_ARM_IN;
+  model.rightArm.rotation.z = -HANG_ARM_IN;
+  const kick = Math.sin(elapsed * HANG_KICK_RATE) * HANG_KICK;
+  model.leftLeg.rotation.x = kick;
+  model.rightLeg.rotation.x = -kick;
+  model.head.rotation.x = HANG_CHIN;
+  model.head.rotation.z = 0;
+}
+
+/** Her arms straight up to the lines, radians about the shoulder (negative raises, as the seated pose's -2.5 does). */
+const HANG_ARM_X = -2.95;
+/** …and tipped in a touch towards each other, to her two hands' meeting points. */
+const HANG_ARM_IN = 0.18;
+/** The dangling kick: how far each leg swings, radians, and how fast, radians a second. */
+const HANG_KICK = 0.16;
+const HANG_KICK_RATE = 2.4;
+/** Chin down at the park below, radians (positive tips it up, as the flight pose's does). */
+const HANG_CHIN = -0.18;
