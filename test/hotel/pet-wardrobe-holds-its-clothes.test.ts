@@ -72,7 +72,9 @@ describe("the pets' wardrobe", () => {
       const over = [
         ['past its left side', room.minX - box.min.x],
         ['past its right side', box.max.x - room.maxX],
+        // flat-ok: the wardrobe's own frame — `petWardrobe()` is never placed in a suite here
         ['under the floor', room.minY - box.min.y],
+        // flat-ok: the wardrobe's own frame, as the line above
         ['over its top', box.max.y - room.maxY],
         ['into its back', room.minZ - box.min.z],
         ['past its doors', box.max.z - room.maxZ],
