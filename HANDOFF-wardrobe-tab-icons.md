@@ -28,3 +28,13 @@ Jim on live /wardrobe, 21 Dec 2026:
 ## Then
 Shots at /wardrobe, 390x844 and 844x390, outfit (longest list). Draft PR, then
 the preview link + shots to the coordinator.
+
+## State (21 Dec)
+- Draft PR #1024. Commits: thingIcon kinds (d73a765bf), OptionCarousel
+  (d45bfa8e8), wiring (bff4942dd). tsc and vite build pass.
+- Shots: driver `scratchpad/ti/shots.mjs` and `run.sh`, run under
+  `lockf scratchpad/check.lock`. They print each row's chosen and centred
+  item, how far it is off centre, and the tab pictures. They swipe with real
+  touch (CDP), tap, and press the arrows.
+- Pad: `Game` dressUp branch → `DressUpScene.steer(input.gamepadFrame, dt)`
+  → `CharacterCreation.nav`.
