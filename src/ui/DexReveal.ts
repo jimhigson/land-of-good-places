@@ -3,6 +3,7 @@ import { isTouchDevice, pixelRatioCap } from '../core/device';
 import {
   CUBBY_FOV,
   REST_YAW,
+  SECRET_EMOJI_SIZE,
   SWAY,
   SWAY_RATE,
   addCubbyLights,
@@ -79,8 +80,6 @@ const ARC = 0.06;
  */
 const MARGIN = 1.8;
 const WIDE_FOV = (2 * Math.atan(MARGIN * Math.tan(((CUBBY_FOV / 2) * Math.PI) / 180)) * 180) / Math.PI;
-/** A secret's emoji, as a fraction of its square — `.dex-cubby-emoji` in its window. */
-const EMOJI_SIZE = 0.4;
 
 /** A rectangle on the page, in CSS pixels from the page's top left. */
 export interface Rect {
@@ -339,7 +338,7 @@ export class DexReveal {
       style.top = `${rect.y - bounds.top}px`;
       style.width = `${rect.w}px`;
       style.height = `${rect.h}px`;
-      style.fontSize = `${rect.h * EMOJI_SIZE}px`;
+      style.fontSize = `${rect.h * SECRET_EMOJI_SIZE}px`;
     }
   }
 

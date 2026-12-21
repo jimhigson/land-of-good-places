@@ -36,6 +36,7 @@ import {
   HOP_HEIGHT,
   HOP_SECONDS,
   REST_YAW,
+  SECRET_EMOJI_SIZE,
   STAND_Z,
   SWAY,
   SWAY_RATE,
@@ -156,8 +157,6 @@ const BUILDS_PER_FRAME = 6;
 const TAP_SLOP = 0.45;
 /** Faster than this (px/s) when a finger lands, and the shelf was flying: the touch only stops it. */
 const STOP_TAP_SPEED = 40;
-/** A secret's emoji, as a fraction of its opening — `.dex-cubby-emoji` was 2.6rem in a 6.5rem space. */
-const EMOJI_SIZE = 0.4;
 /** The fallback ring round a secret's emoji, as a fraction of the opening. */
 const RING_RADIUS = 0.36;
 /** The highlight ring's rim, as a fraction of its radius — `Highlights`' `RING_INNER`. */
@@ -861,13 +860,13 @@ export class DexShelfView {
     if (existing) return existing;
     const thing = cubby.spec.thing;
     const icon = thing.kind === 'secret' ? thing.secret.icon : '';
-    const size = cubby.layout.opening.w * EMOJI_SIZE;
+    const size = cubby.layout.opening.w * SECRET_EMOJI_SIZE;
     const canvas = paintEmoji(icon, size, this.dpr, !cubby.spec.found, SECRET_FAMILY);
     const texture = new CanvasTexture(canvas);
     texture.colorSpace = SRGBColorSpace;
     // The painted square is 1.3 times the glyph, centred in the space.
     const mesh = new Mesh(
-      new PlaneGeometry(EMOJI_SIZE * 1.3, EMOJI_SIZE * 1.3),
+      new PlaneGeometry(SECRET_EMOJI_SIZE * 1.3, SECRET_EMOJI_SIZE * 1.3),
       new MeshBasicMaterial({ map: texture, transparent: true, toneMapped: false, depthWrite: false }),
     );
     mesh.position.set(0, 0.5, -0.04);

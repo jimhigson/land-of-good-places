@@ -54,6 +54,12 @@ export const SWAY_RATE = 0.7;
 /** A freshly chosen thing hops and spins round once, this long. */
 export const HOP_SECONDS = 0.8;
 export const HOP_HEIGHT = 0.12;
+/**
+ * A secret's emoji, as a fraction of its square — on the shelf and in the
+ * reveal alike, so it lands home the size it left (`.dex-cubby-emoji` was
+ * 2.6rem in a 6.5rem space).
+ */
+export const SECRET_EMOJI_SIZE = 0.4;
 
 /** A model built for one cubby, scaled and centred to stand in it — {@link buildCubbyThing}. */
 export interface CubbyThing {
