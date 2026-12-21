@@ -88,8 +88,11 @@ const parts: Map<string, GlbPart> = new Map(
  * that corner's rope tie, as the model places it. The other three corners are
  * its mirror images.
  */
-const ropeAnchor = readGlbEmpties(file).get('bb-rope-anchor')?.position;
-if (!ropeAnchor) throw new Error("hotAirBalloon: balloonBasket.glb has no 'bb-rope-anchor'");
+const ropeAnchor: Vector3 = ((): Vector3 => {
+  const anchor = readGlbEmpties(file).get('bb-rope-anchor');
+  if (!anchor) throw new Error("hotAirBalloon: balloonBasket.glb has no 'bb-rope-anchor'");
+  return anchor.position;
+})();
 
 interface PartStyle {
   readonly colour: number;

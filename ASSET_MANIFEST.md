@@ -1609,3 +1609,50 @@ each body it suits; `clothes-snakes.png`, the four hats on the snakes; `clothes-
 wardrobe (left) and then with RiPika in sun hats, cardigans and wellies
 (right), from the game; `clothes-wardrobe-rail.png`, the rail. The line-ups
 are `pet-samples.html?pets=…&wear=…` (dev server only).
+
+### 58 — The hot air balloon's basket (`src/art/models/hotAirBalloon.ts`, `art/blend/balloon_basket_*.py`)
+
+Jim, 21 Dec 2026: *"the basket seems to be made from geometric primitives"*.
+The basket keeps the shape #1017 gave it — *"make the sides more open, and
+only the woven latice on the floor"* — and is now modelled in Blender:
+
+- **`bb-weave`**: the floor. Five wide cane strips each way go over one and
+  under the next, with real holes between them. No outline: an ink line round
+  every strip narrowed every hole.
+- **`bb-frame`**: a rope-twisted rim round the floor (two canes twisted
+  together, the strips' ends tucked into it), and four corner posts of three
+  twisted canes each.
+- **`bb-rail`**: the padded leather rail. It is stitched into pillows, three
+  to a side, with one centred on each corner.
+- **`bb-ties`**: three turns of rope round the rail at each corner and a loop on
+  top. The envelope's lines start at that loop, which the empty
+  `bb-rope-anchor` marks (+X +Z corner; the game mirrors it to the other three).
+  The ties hang with the lines, outside the basket's hull.
+
+Colours are in `hotAirBalloon.ts`'s `STYLES`: the wicker is `PALETTE.woodLight`,
+the rail `PALETTE.bark` and the ties `PALETTE.signBoard`, which is the lines'
+own colour. That makes two new materials for the basket, plus the rope's.
+
+- **Same size, same collider.** `src/art/models/hotAirBalloonDimensions.ts`
+  owns the basket's numbers: half width 1.15, floor top 0.14, rail top 1.3, and
+  the floor rim's width. `balloon_basket_constants.py` reads them through
+  `ts_const`, and `hotAirBalloon.ts` re-exports them. The collider is still the
+  hull of the `basket` group (`BalloonRide`). The build asserts the basket
+  fills exactly ±1.15 × 0–1.3, so the hull is the same box. It also asserts the
+  weave's top is the floor's top, so she, her pets and the parachute jump stand
+  where they did.
+- **The view down.** The share of `test/balloonEye.test.ts`'s rays that go
+  through the floor, straight down from her eye, is 57% in portrait and 58% in
+  landscape. #1017's slats gave 49% and 54%. The test's control board now
+  spans the whole basket rather than just the lattice. A ray leaving the
+  lattice's edge outwards passes under the rounded rim, so a board cut to the
+  lattice let 3% through.
+- **Cost.** The basket is 6 880 triangles (#1017's boxes were 7 184) and the
+  ties are 1 280 (the build caps them at 7 184 and 1 300). That is 4 meshes
+  and 3 outlines. Quantized and derived-normal, the file is 54 KB, and 67 KB
+  as Z85 in `balloonBasketGlb.ts`. It is in the boot set: `check:boot-chunk`
+  measured it at 4 863 KB against a 5 120 KB budget.
+- **The pipeline.** `pnpm run blend:balloon-basket` runs the build, the export
+  and the pack. `pnpm run render:balloon-basket` writes `art/renders/balloon_basket/`
+  (iso, front, a corner, her eye level and straight down over a lawn),
+  coloured from `STYLES`.
