@@ -135,11 +135,34 @@ interface Scene {
  * triangle figures are the branch's own: batching draws the off-screen parts
  * of a batch that is partly on screen, so they do not fall with the draws
  * (park 888,502 -> 930,452; `check:cull-audit` counts those parts).
+ *
+ * **Every space lowered again by item culling**
+ * (`world/itemCull.ts`, `perf/item-cull`, December 2026): every instance, every
+ * few metres of a big mesh and every prop a batch merged is tested on its own
+ * against the frustum and the horizon, and only the survivors are drawn; tiles
+ * and per-area batch tiles are gone, so a kind is one draw call. Measured with
+ * `MEASURE=1` on park 5, Apple M4 Pro (Metal), draws / triangles:
+ * park 397 / 930,452 -> 324 / 411,850; library 257 / 464,190 -> 245 / 277,632;
+ * reptile house 371 / 473,082 -> 358 / 189,002; castle 332 / 185,674 -> 297 /
+ * 119,246; hotel 272 / 154,488 -> 270 / 106,736; Rail Race 1142 / 1,986,952 ->
+ * 951 / 1,564,021. The arcade, held exact, is re-measured beside its entry.
+ *
+ * **Re-measured for the grid of squares** (21 Dec 2026, `world/cullSquares.ts`):
+ * the world is filed once into 8 m squares and ranges of buffers already on the
+ * card are drawn, nothing re-uploaded per frame; a square the edge of the view
+ * crosses is drawn by cell, not item by item, and meshes whose instances are
+ * rewritten every frame (the reptiles) go back to three whole. Same method,
+ * every space settled only once the culler has filed the world. Per item ->
+ * squares: park 324 / 411,850 -> 342 / 447,443; library 245 / 277,632 -> 247 /
+ * 322,330; reptile house 358 / 189,002 -> 361 / 295,352; castle 297 / 119,246
+ * -> 281 / 106,208; hotel 270 / 106,736 -> 258 / 91,910; Rail Race 951 /
+ * 1,564,021 -> 997 / 1,559,658; the arcade beside its entry. Every one is under
+ * main's (the figures before item culling, above).
  */
 const BUDGETS: Readonly<Record<string, Scene>> = {
-  park: { path: '/spawn', space: 'garden', draws: 397, tris: 930_452 },
-  library: { path: '/library', space: 'library', draws: 257, tris: 464_190 },
-  'reptile house': { path: '/reptile-house', space: 'reptileHouse', draws: 371, tris: 473_082 },
+  park: { path: '/spawn', space: 'garden', draws: 342, tris: 447_443 },
+  library: { path: '/library', space: 'library', draws: 247, tris: 322_330 },
+  'reptile house': { path: '/reptile-house', space: 'reptileHouse', draws: 361, tris: 295_352 },
   // The arcade (#791) **with the claw machine in it** (#825): its room, entered
   // through `/arcade`. The empty room measured 93 / 62,980 on feat/arcade-791
   // (seed 5, Apple M4 Pro, three runs); this branch without the machine,
@@ -174,11 +197,21 @@ const BUDGETS: Readonly<Record<string, Scene>> = {
   // (one of them at CPU_THROTTLE=4) — exactly the machine's 95 / 103,620 plus
   // the pet's 19 / 3,216. The triangles held to that count, no headroom, by the
   // same ruling.
-  arcade: { path: '/arcade', space: 'arcade', draws: 114, tris: 106_836, triHeadroom: 1 },
-  castle: { path: '/castle', space: 'castle.', draws: 332, tris: 185_674 },
-  hotel: { path: '/hotel', space: 'hotel.', draws: 272, tris: 154_488 },
+  //
+  // **Re-measured on main c62e93208 (20 Dec 2026)**, the same 33 moments this
+  // check reads, per mesh, Metal and SwiftShader alike. Two changes since:
+  // Catch it! (#994) puts the rainbow outline on the wild Keeb-Kerb for
+  // t = 1-2.75 s, a 3,214-triangle hull (and its 2-triangle speech bubble
+  // went), which took the room to 110,048 over the old ceiling; then RiPika,
+  // modelled (#1000), who walks in her parade, came in 10,600 triangles
+  // lighter than the procedural one. Main: 106 / 99,448 (`?itemCull=0` on
+  // this branch measures the same). Item culling: **106 / 99,244**. The grid
+  // of squares (21 Dec): **106 / 99,444** — whole cells where items were.
+  arcade: { path: '/arcade', space: 'arcade', draws: 106, tris: 99_444, triHeadroom: 1 },
+  castle: { path: '/castle', space: 'castle.', draws: 281, tris: 106_208 },
+  hotel: { path: '/hotel', space: 'hotel.', draws: 258, tris: 91_910 },
   // Riding, so the space is whatever the track passes through; `riding` is the guard.
-  'rail race': { path: '/rail-race', space: '', riding: true, draws: 1142, tris: 1_986_952 },
+  'rail race': { path: '/rail-race', space: '', riding: true, draws: 997, tris: 1_559_658 },
 };
 
 const at = (path: string): string => `${BASE}${path}${path.includes('?') ? '&' : '?'}seed=${SEED}&perf=1&clock=0`;
@@ -267,7 +300,12 @@ async function measure(page: Page, scene: Scene): Promise<Measured> {
       if (!String(context['space']).startsWith(space)) return false;
       if (riding && context['riding'] !== true) return false;
       const recent = perf.frames().slice(-settle);
-      return recent.length === settle && recent.every((frame) => !frame.held);
+      if (!(recent.length === settle && recent.every((frame) => !frame.held))) return false;
+      // And the culler has filed the world: it is a lazy chunk, and builds its
+      // squares a few milliseconds a frame, drawing whole whatever it has not
+      // filed yet — a warm-up, like a held frame, not what she sees after it.
+      const cull = (window as unknown as { __itemCull?: { enabled: boolean; last: { filed: number; queued: number } } }).__itemCull;
+      return cull !== undefined && (!cull.enabled || (cull.last.filed > 0 && cull.last.queued === 0));
     },
     { until: from + SETTLE_FRAMES, settle: SETTLE_FRAMES, space: scene.space, riding: scene.riding === true },
     { timeout: BOOT_TIMEOUT_MS, polling: 200 },

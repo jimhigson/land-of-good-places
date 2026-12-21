@@ -1,4 +1,4 @@
-import { Group, type Mesh } from 'three';
+import { Color, Group, type Mesh, type Object3D } from 'three';
 import { PALETTE } from '../../core/palette';
 import { addOutline, decal, toonMaterial } from '../style/materials';
 import { blob, stub } from '../style/asset';
@@ -32,6 +32,8 @@ export interface AxolotlColours {
   readonly pale: number;
   /** The gills' frills: the deeper, brighter colour axolotls are known for. */
   readonly gills: number;
+  /** Little pale spots over its back and head, as the wild ones have. Omitted: none. */
+  readonly speckles?: number;
 }
 
 /** Pink — the leucistic axolotl everyone pictures. */
@@ -48,11 +50,24 @@ export const AXOLOTL_GOLD: AxolotlColours = {
   gills: PALETTE.slideChuteDeep,
 };
 
-/** Lavender — a softened take on the dark wild type, which no six-year-old's telly needs. */
+/** Lavender — a real morph, and the softest of them. */
 export const AXOLOTL_LILAC: AxolotlColours = {
   body: PALETTE.markerLilac,
   pale: PALETTE.flowerViolet,
   gills: PALETTE.slideRail,
+};
+
+/**
+ * **Wild** — the colour they are in their lake: a dark mossy olive, speckled
+ * gold. Jim, 20 Dec 2026, on the documentary: *"they come in pink, gold and
+ * wild colours"*. Softened to a warm moss rather than the real near-black, so
+ * it is still a friendly face on a child's telly.
+ */
+export const AXOLOTL_WILD: AxolotlColours = {
+  body: new Color(PALETTE.barkDark).lerp(new Color(PALETTE.leafDeep), 0.5).getHex(),
+  pale: new Color(PALETTE.bark).lerp(new Color(PALETTE.leafMid), 0.45).getHex(),
+  gills: PALETTE.markerPink,
+  speckles: PALETTE.markerLemon,
 };
 
 export interface AxolotlHandle {
@@ -65,8 +80,20 @@ export interface AxolotlHandle {
    */
   swim(dt: number, effort: number): void;
   setExpression(name: Expression): void;
+  /**
+   * Its back leg on its own left grown from a little bud (0) to whole (1) —
+   * the documentary's super power: an axolotl really can grow a new leg.
+   */
+  regrowLeg(amount: number): void;
+  /** That leg's shoulder, to sparkle round while it grows. */
+  readonly regrowingLeg: Object3D;
   dispose(): void;
 }
+
+/** How many speckles a speckled one has. */
+const SPECKLES = 16;
+/** A regrowing leg's size as a bud, of whole. */
+const REGROW_BUD = 0.3;
 
 /** Outline thickness, metres: a small creature's line at this model's 2 m size. */
 const LINE = 0.024;
@@ -84,6 +111,7 @@ export function createAxolotl(colours: AxolotlColours = AXOLOTL_PINK, phase = 0)
   const skin = toonMaterial(colours.body);
   const pale = toonMaterial(colours.pale);
   const frill = toonMaterial(colours.gills, { emissive: colours.gills, emissiveIntensity: 0.18 });
+  const spot = colours.speckles === undefined ? null : toonMaterial(colours.speckles);
 
   // ---------------------------------------------------------------- body
   const torso = blob(0.34, skin, [0.82, 0.7, 1.45]);
@@ -96,6 +124,23 @@ export function createAxolotl(colours: AxolotlColours = AXOLOTL_PINK, phase = 0)
   const ridge = decal(blob(0.22, pale, [0.12, 0.55, 2.0], 14));
   ridge.position.set(0, 0.2, -0.18);
   body.add(ridge);
+  // The wild one's speckles: little dots half sunk in the top of the torso,
+  // spread by a golden-angle spiral so none bunch up.
+  if (spot) {
+    const semi = [0.34 * 0.82, 0.34 * 0.7, 0.34 * 1.45] as const;
+    for (let i = 0; i < SPECKLES; i += 1) {
+      const along = (i + 0.5) / SPECKLES;
+      const tilt = Math.acos(1 - along * 1.1);
+      const turn = i * 2.39996;
+      const dot = decal(blob(0.028, spot, [1, 0.5, 1], 8));
+      dot.position.set(
+        semi[0] * Math.sin(tilt) * Math.cos(turn),
+        semi[1] * Math.cos(tilt),
+        semi[2] * Math.sin(tilt) * Math.sin(turn),
+      );
+      body.add(dot);
+    }
+  }
 
   // ---------------------------------------------------------------- head
   const head = new Group();
@@ -175,6 +220,8 @@ export function createAxolotl(colours: AxolotlColours = AXOLOTL_PINK, phase = 0)
       legs.push({ pivot, side, front });
     }
   }
+  // A back leg: a front one is under the gills, seen from the side.
+  const regrowing = legs.find((leg) => !leg.front && leg.side === 1)?.pivot ?? new Group();
 
   // ---------------------------------------------------------------- tail
   // Two joints, so the sway travels down it rather than swinging it like a
@@ -253,12 +300,17 @@ export function createAxolotl(colours: AxolotlColours = AXOLOTL_PINK, phase = 0)
       expression = name;
       if (blinking <= 0) face.setExpression(name);
     },
+    regrowLeg(amount: number): void {
+      regrowing.scale.setScalar(REGROW_BUD + (1 - REGROW_BUD) * Math.max(0, Math.min(1, amount)));
+    },
+    regrowingLeg: regrowing,
     dispose(): void {
       root.traverse((object) => {
         const mesh = object as Partial<Mesh>;
         if (mesh.geometry && object !== face.mesh) mesh.geometry.dispose();
       });
       for (const material of [skin, pale, frill]) material.dispose();
+      spot?.dispose();
       (face.mesh.material as { dispose(): void }).dispose();
     },
   };

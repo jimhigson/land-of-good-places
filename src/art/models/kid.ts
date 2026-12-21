@@ -92,6 +92,14 @@ export const KID_HEAD_HEIGHT = 1.36;
 export const KID_SHOULDER_HEIGHT = 0.99;
 
 /**
+ * Her hands: round, this radius, metres, hung this far down each arm from its
+ * shoulder pivot (the arm's own −Y). Exported for what is held in one — the
+ * hotel telly's remote sits on her left fist (`SuiteTv`).
+ */
+export const KID_HAND_RADIUS = 0.135;
+export const KID_HAND_DROP = 0.32;
+
+/**
  * **Height of the hip pivot above the feet, in metres** — and therefore the
  * height of a seat this rig can actually sit on.
  *
@@ -410,9 +418,29 @@ export function kidEyeTopAt(azimuth: number): number | null {
  * which needs the eyes' own spacing to centre a lens on each one.
  */
 export function kidEyeCentre(side: -1 | 1): Vector3 {
-  const theta =
+  return kidEyeOutline(side, 0, 0);
+}
+
+/**
+ * **A point on the rim of one painted eye**, in the same `crown` frame as
+ * {@link kidEyeCentre}: `t` radians round the eye's ellipse (0 is its outer
+ * corner on the right-hand eye, π/2 its top), and `scale` how far out from the
+ * eye's centre to its rim (1 the rim itself, 0 the centre).
+ *
+ * The same ellipse {@link kidEyeTopAt} reads its top edge off — in azimuth and
+ * polar angle on the skull, from the one set of `KID_FACE` numbers — so
+ * anything that has to cover an eye (a lens: `check:glasses-fit`, and the
+ * glasses' Blender build through `art/blend/glasses_fit.json`) is measured
+ * against the eye that is painted, not a circle somebody guessed at.
+ */
+export function kidEyeOutline(side: -1 | 1, t: number, scale = 1): Vector3 {
+  const band =
     Math.PI / 2 - KID_FACE.spreadY / 2 + KID_FACE.tilt + KID_FACE.eyeY * KID_FACE.spreadY;
-  const azimuth = side * (KID_FACE.eyeGap / 2) * KID_FACE.spreadX;
+  const centre = side * (KID_FACE.eyeGap / 2) * KID_FACE.spreadX;
+  const halfW = (KID_FACE.eyeW / 2) * KID_FACE.spreadX;
+  const halfH = (KID_FACE.eyeH / 2) * KID_FACE.spreadY;
+  const azimuth = centre + side * halfW * scale * Math.cos(t);
+  const theta = band - halfH * scale * Math.sin(t);
   const phi = Math.PI / 2 + azimuth;
   return new Vector3(
     -SKULL_RADIUS * Math.cos(phi) * Math.sin(theta) * FACE_SQUASH[0],
@@ -960,8 +988,8 @@ export function createKid(options: KidOptions = {}): KidHandle {
     // `check:hair` sweeps both, so it looks them up through `KID_BODY_PARTS`
     // rather than by a bare `'hand'` that used to match two meshes at once.
     const hand = part(`hand-${sideTag(side)}`, skinMat, solid, () => {
-      const mesh = blob(0.135, skinMat, [1, 1, 1], 18);
-      mesh.position.y = -0.32;
+      const mesh = blob(KID_HAND_RADIUS, skinMat, [1, 1, 1], 18);
+      mesh.position.y = -KID_HAND_DROP;
       return mesh;
     });
     pivot.add(hand);

@@ -648,6 +648,8 @@ const still = {
   manualMoveActive: false,
   isDown: () => false,
   justPressed: () => false,
+  // The hotel telly's channel keys, read while she sits at it (`SuiteTv`).
+  keyJustPressed: () => false,
   setMouseCaptureActive: (): void => {},
   setNavigationMove: (): void => {},
   setNavigationSprint: (): void => {},
@@ -2679,7 +2681,8 @@ for (const [label, go] of [
 
 // The /hotel-tv link: stood in front of the suite's telly sofa
 // (`SuiteTv.arriveAndSit`'s `teleportTo`) and sat straight down on it — and
-// getting up, the way a hop or a step does, puts her down where she walks out.
+// getting up, the way the red button or a step sideways does, puts her down
+// where she walks out.
 {
   settle();
   SPACES[0]!.enter();

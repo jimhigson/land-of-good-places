@@ -1,4 +1,4 @@
-import { PerspectiveCamera, Raycaster, Vector2, Vector3, type Camera } from 'three';
+import { Fog, PerspectiveCamera, Raycaster, Vector2, Vector3, type Camera, type Scene } from 'three';
 import { doorwayTapTarget } from './entities/doorwayTap';
 import { lerp, smoothstep } from './core/mathUtils';
 import { FrameStrides } from './entities/frameStrides';
@@ -58,7 +58,9 @@ import { catalogueThing, iconWarmPending, queueIconWarm, warmIcons } from './ui/
 import { ActionChips, chipThings } from './ui/ActionChips';
 import { ParkMap, type ParkStand } from './ui/ParkMap';
 import { RaceHud } from './ui/RaceHud';
-import { TvRemote } from './ui/TvRemote';
+import { TvSubtitles } from './ui/TvSubtitles';
+import type { TvWatch } from './world/hotel/tv/SuiteTv';
+import { WatchFade, watchShown, type WatchMove } from './world/hotel/tv/watchFade';
 import { Transitions } from './ui/Transitions';
 import { MiniGameHost } from './minigames';
 import { createRideHud, type RideHud } from './minigames/ferrisWheel/hud';
@@ -106,7 +108,10 @@ import { StoryCamera } from './world/library/storyCamera';
 import { OwlLensFade } from './world/library/owlLensFade';
 import { LIBRARY_PLAYER_SEATS } from './world/library/layout';
 import { cullCrowdsFor } from './entities/npc/InstancedCrowd';
+import type { ItemCull } from './world/itemCull';
+import { chunkPart } from './world/lazyChunks';
 import { chooseBridgeLevels } from './world/train/bridgeLod';
+import { chooseFarScenery } from './world/farScenery';
 import { playBoundsAt } from './world/spaceBounds';
 import { noteNpcViewCamera } from './entities/npc/simLod';
 import { buildingOccluder } from './world/buildingOccluder';
@@ -271,6 +276,14 @@ export interface GameOptions {
 }
 
 /**
+ * **The item culler, a lazy chunk of its own** (`world/itemCull.ts`): fetched
+ * as the game starts rather than carried in the boot set, which
+ * `check:boot-chunk` holds to its budget. Nothing waits on it — a frame drawn
+ * before it lands is drawn whole, exactly as `?itemCull=0` draws it.
+ */
+const ITEM_CULL = chunkPart<typeof import('./world/itemCull')>('item culling', 'src/world/itemCull.ts', () => import('./world/itemCull'));
+
+/**
  * Wires everything together and owns the frame.
  *
  * Frame order matters and is deliberate:
@@ -287,6 +300,13 @@ export interface GameOptions {
  */
 export class Game {
   readonly engine: Engine;
+  /**
+   * The world filed into squares, and only the visible squares' parts of each
+   * mesh drawn, in the main pass and the shadow pass (`world/itemCull.ts`). A
+   * lazy chunk ({@link ITEM_CULL}), so it is `null` for the boot's first
+   * frames, which are drawn whole, as `?itemCull=0` draws.
+   */
+  itemCull: ItemCull | null = null;
   readonly camera: IsoCamera;
   readonly input: InputSystem;
   readonly sky: Sky;
@@ -314,8 +334,12 @@ export class Game {
   readonly tapBurst: TapBurst;
   /** The Rail Race's countdown, lap and result card — and its hold pad. */
   readonly raceHud: RaceHud;
-  /** The suite telly's remote — its picture buttons and its × (`world/hotel/tv/SuiteTv.ts`). */
-  private readonly tvRemote: TvRemote;
+  /** The suite telly's subtitles (`world/hotel/tv/SuiteTv.ts`; the remote is in her hand, in the world). */
+  private readonly tvSubtitles: TvSubtitles;
+  /** The telly she is sat watching, while she is (`world.hotel.onTvWatch`). */
+  private tvWatch: TvWatch | null = null;
+  /** Her (all but the arm holding the remote) and her balloons, dissolved while she watches — made the first time it is wanted. */
+  private tvWatchFade: WatchFade | null = null;
   readonly transitions: Transitions;
   /**
    * The one owner of "may this frame draw yet?" while a cover is up — the
@@ -711,10 +735,12 @@ export class Game {
           this.world.library.standUp();
           return;
         }
-        // On the telly sofa, the same: a tap anywhere gets her up (the
-        // remote's own buttons are the DOM's, and never reach here).
-        if (this.world.hotel.watchingTv) {
-          this.world.hotel.stopWatchingTv();
+        // On the telly sofa, a tap is for the remote in her hand: on one of
+        // its buttons, it presses it; anywhere else it does nothing — its red
+        // button, a step or a hop gets her up, and a tap on the picture should
+        // not throw her off the sofa.
+        if (this.tvWatch) {
+          this.tvWatch.tap(point.ndcX, point.ndcY);
           return;
         }
         // Floating down under a parachute, a tap on the park is where to
@@ -810,6 +836,8 @@ export class Game {
       onHover: (point) => {
         if (point) this.selection.setCursor(point.ndcX, point.ndcY);
         else this.selection.clearCursor();
+        // And the telly remote's buttons, sat watching: they light up under it.
+        this.tvWatch?.hover(point);
       },
       // The map's own pan and pinch are the map's: see `onPinch` above.
       // `parkMap` is built further down; the closure only runs once play has
@@ -830,7 +858,7 @@ export class Game {
     // invisible and inert until the race raises its first moment (see the
     // wiring at the end of this constructor).
     this.raceHud = new RaceHud(uiRoot);
-    this.tvRemote = new TvRemote(uiRoot);
+    this.tvSubtitles = new TvSubtitles(uiRoot);
     // ...including the world's own HUD. The face-painting stall owns a picker
     // panel and a proximity hint, and `World` was built ~80 lines ago, so it
     // could not have mounted them itself without the line above deleting them.
@@ -1099,6 +1127,7 @@ export class Game {
       walkTo: (x, y, z) => this.tapNavigator.navigateTo(x, y, z),
       walking: () => this.tapNavigator.isNavigating,
       flash: (zone) => this.highlights.flashZone(zone),
+      pointsAtOther: () => this.tvWatch?.pointing() === true,
     });
     this.addSystem(this.selection);
 
@@ -1132,6 +1161,15 @@ export class Game {
             name: 'bookReader',
             active: () => this.bookReader.isOpen,
             run: () => this.bookReader.pressFocused(),
+          },
+          {
+            // Sat at the hotel telly, the view on its screen: E, Enter or X
+            // presses the remote's highlighted button, as A and Space do in
+            // `SuiteTv.update` (Jim, 21 Dec 2026: "hitting the action button
+            // should change channel"). Nothing is selectable while she sits.
+            name: 'tvRemote',
+            active: () => this.tvWatch !== null,
+            run: () => this.tvWatch?.pressFocused(),
           },
           {
             name: 'ferrisEndCard',
@@ -1216,6 +1254,8 @@ export class Game {
       this.world.balloon?.resize(width, height);
       this.world.building.resizeRideCameras(width, height);
       this.world.hotel.resizeCinematic(width, height);
+      // Where the subtitles and the remote go changes as the phone turns: the telly and its audience follow them.
+      this.tvWatch?.frameIn(this.tvSubtitles.layout());
       this.sky.setAspect(width / Math.max(1, height));
       // **Drawn again at once, at the new size.** Resizing the drawing buffer
       // clears it, and this runs after the frame's own draw and before it is
@@ -1394,20 +1434,29 @@ export class Game {
     // Her walk-in wardrobe: walking into it opens her clothes.
     this.world.hotel.onWardrobe = () => this.openWardrobe();
     // The suite's telly (Jim, 20 Dec 2026): sat down, the view sweeps into
-    // her eyes (the RideGlide every first-person way in uses, hiding her as it
-    // arrives) and the remote comes up; up again, it sweeps back out to her.
-    // Behind the deep link's iris it cuts instead — nothing to sweep from.
+    // her eyes (the RideGlide every first-person way in uses, dissolving her
+    // as it arrives, all but the remote in her hand, which then floats to the
+    // screen's bottom corner); up again, it sweeps
+    // back out to her. Behind the deep link's iris it cuts instead — nothing
+    // to sweep from.
     this.world.hotel.onTvWatch = (watch) => {
+      this.tvWatch = watch;
       if (watch) {
         this.tapNavigator.cancel();
+        // The subtitles first, so the telly is framed in the part of the
+        // window they and the remote leave (`SuiteTv.frameIn`) before the
+        // view goes there.
+        this.tvSubtitles.open(watch.subtitles);
+        watch.frameIn(this.tvSubtitles.layout());
         if (watch.instant) {
           this.cameraOverride = watch.camera;
           this.player.group.visible = false;
         } else this.sweepView(watch.camera, 'to', RIDE_SWEEP_SECONDS);
-        this.tvRemote.open(watch.remote);
+        this.advanceTvFade();
         return;
       }
-      this.tvRemote.close();
+      this.tvSubtitles.close();
+      this.selection.clearCursor();
       if (this.cameraOverride !== null) this.sweepView(null, 'from', RIDE_SWEEP_SECONDS);
       else this.player.group.visible = true;
     };
@@ -1420,6 +1469,8 @@ export class Game {
         const scene = this.engine.scene;
         cullCrowdsFor(scene, camera);
         chooseBridgeLevels(scene, camera);
+        chooseFarScenery(scene, camera);
+        this.world.dayNight.fitFogTo(camera, false);
         this.sky.setView(skyViewFor(camera, this.camera.forward));
         renderer.setRenderTarget(target);
         renderer.clear(true, true, true);
@@ -1429,6 +1480,8 @@ export class Game {
         const own = this.cameraOverride ?? this.camera.camera;
         cullCrowdsFor(scene, own);
         chooseBridgeLevels(scene, own);
+        chooseFarScenery(scene, own);
+        this.world.dayNight.fitFogTo(own, own === this.camera.camera);
         this.sky.setView(skyViewFor(this.cameraOverride, this.camera.forward));
       },
       warm: (renderer, camera, target) => {
@@ -1672,6 +1725,7 @@ export class Game {
     const clockStopAt = checkClockRequested();
     this.checkClock = clockStopAt === null ? null : new CheckClock(clockStopAt);
     const frame = this.checkClock ? (tick: LoopTick) => this.checkClockFrame(tick) : (tick: LoopTick) => this.tick(tick);
+    this.loadItemCull();
     if (perfRequested()) {
       const probe = new PerfProbe(this.engine.renderer, () => this.perfContext(), () => this.perfDetail());
       this.perfProbe = probe;
@@ -1822,7 +1876,15 @@ export class Game {
       // (`check:served-no-midwalk-links`), and on a phone a number here that
       // grows mid-walk is a frame that waited for a link.
       programs: renderer.info.programs?.length ?? null,
+      // What the last main pass's item culling did, and what it cost (`world/itemCull.ts`).
+      itemCull: this.itemCull === null ? 'loading' : this.itemCull.enabled ? { ...this.itemCull.last } : 'off',
       parkWarmup: this.parkWarmup.phase,
+      // The ground past the park: how often its cap has been chosen afresh, and
+      // what checking it has cost in all (`world/farGround.ts`).
+      farGround: this.world.farScenery.stats(),
+      // The haze the last frame was drawn in: the park's own for the follow
+      // camera, pushed out for one that has climbed (`world/heightFog.ts`).
+      fog: fogDistances(this.engine.scene),
       gpu: this.perfGpuName,
       userAgent: navigator.userAgent,
       pixelRatio: renderer.getPixelRatio(),
@@ -2309,7 +2371,11 @@ export class Game {
    * second way to swap what's on screen.
    */
   enterDebugView(position: Vector3, lookAt: Vector3, timeOfDay?: number, space?: number): void {
-    const camera = new PerspectiveCamera(50, window.innerWidth / Math.max(1, window.innerHeight), 0.1, 500);
+    // Far enough to reach the planet's horizon from anywhere a developer is
+    // likely to put it (`world/farGround.ts`): 500 m cut the ground off in a
+    // hard edge short of the horizon from a few hundred metres up. The follow
+    // camera's own figure.
+    const camera = new PerspectiveCamera(50, window.innerWidth / Math.max(1, window.innerHeight), 0.1, 6000);
     camera.position.copy(position);
     camera.lookAt(lookAt);
     this.cameraOverride = camera;
@@ -2756,6 +2822,7 @@ export class Game {
       // and the view sweeps back out. The park plays on round her, so nothing
       // here pauses it.
       if (this.input.justPressed('menu') || this.input.justPressed('cancel')) this.dressUp.finish();
+      else this.dressUp.steer(this.input.gamepadFrame, tick.dt);
     } else if (this.endableRide() && (this.input.justPressed('menu') || this.input.justPressed('cancel'))) {
       // On the Sky Cruiser or the park train, Escape, Start, B and Backspace
       // mean "let me off", and so does the touch screen's end-ride button,
@@ -3089,6 +3156,7 @@ export class Game {
       this.player.topHeight,
     );
     this.advanceSweep(this.frameContext.dt);
+    this.advanceTvFade();
     this.advanceCruiserShot(this.frameContext.dt);
     this.advanceBalloonShot(this.frameContext.dt);
     // Straight after the camera moves and before the sky is drawn: the stars,
@@ -3229,6 +3297,8 @@ export class Game {
     const camera = this.cameraOverride ?? this.camera.camera;
     cullCrowdsFor(this.engine.scene, camera);
     chooseBridgeLevels(this.engine.scene, camera);
+    chooseFarScenery(this.engine.scene, camera);
+    this.world.dayNight.fitFogTo(camera, camera === this.camera.camera);
     noteNpcViewCamera(camera);
     return camera;
   }
@@ -3245,7 +3315,11 @@ export class Game {
     this.screenControls.setVisible(!this.screenIsBusy() || jumpOut);
     this.screenControls.setParachuteAvailable(jumpOut);
     this.screenControls.setRideEndVisible(this.endableRide() !== null);
-    this.tvRemote.update();
+    // The subtitles only once the view has arrived at the telly, not on the way
+    // in — and the remote out of her hand to its corner then too.
+    const tvArrived = this.tvWatch !== null && this.cameraOverride === this.tvWatch.camera;
+    this.tvWatch?.viewArrived(tvArrived);
+    this.tvSubtitles.update(tvArrived);
     // The hop button re-skins itself into the fly button on exactly the same
     // question the take-off itself asks — a pack on her back and room here to
     // use it — so a control that looks like it will fly and a take-off that is
@@ -3262,6 +3336,24 @@ export class Game {
       `night ${this.world.dayNight.nightFactor.toFixed(2)}`,
       `colliders ${this.world.physics.colliderCount}`,
     ]);
+  }
+
+  /** Fetches the culler ({@link ITEM_CULL}) and starts using it from the next frame. */
+  private loadItemCull(): void {
+    ITEM_CULL.load().then(
+      ({ ItemCull, itemCullRoots }) => {
+        // Under `?clock=` it files whole at the next draw, not within a
+        // wall-clock budget, so a check sees the same frame on every machine.
+        this.itemCull = new ItemCull(
+          undefined,
+          () => itemCullRoots(this.world, { player: this.player.group, parade: this.parade.group, highlights: this.highlights.group }),
+          this.checkClock !== null,
+        );
+        // The culler itself, for a harness to time in a loop on a held frame.
+        if (perfRequested()) (window as unknown as { __itemCull?: ItemCull }).__itemCull = this.itemCull;
+      },
+      (error: unknown) => console.warn('item culling did not load; the park is drawn whole', error),
+    );
   }
 
   /**
@@ -3342,6 +3434,33 @@ export class Game {
     this.cameraOverride = this.sweepTo;
     // In her eyes at the end of a way in; drawn at the end of anything else.
     this.player.group.visible = this.sweepEyeLive === null;
+  }
+
+  /**
+   * **Her and her balloons out of the way of the telly** — dissolved as the
+   * view goes in to her eyes on the sofa, all but the arm holding the remote,
+   * and back as it comes out (`world/hotel/tv/watchFade.ts`). Her pets are
+   * not faded: they sit in front of the telly, watching with her. After
+   * {@link advanceSweep}, whose showing and hiding of her it has the last
+   * word over while it runs.
+   */
+  private advanceTvFade(): void {
+    const sweeping = !Number.isNaN(this.sweepFor);
+    const u = sweeping ? Math.min(1, this.sweepFor / this.sweepSeconds) : 1;
+    let move: WatchMove;
+    if (this.tvWatch) move = sweeping && this.sweepTo === this.tvWatch.camera ? { kind: 'in', k: u } : { kind: 'watching' };
+    else if (this.tvWatchFade?.active) move = sweeping && this.sweepTo === null ? { kind: 'out', k: u } : { kind: 'none' };
+    else return;
+    this.watchFade().set(watchShown(move));
+  }
+
+  /** {@link tvWatchFade}, made the first time it is asked for. */
+  private watchFade(): WatchFade {
+    this.tvWatchFade ??= new WatchFade([
+      { root: this.player.group, keep: () => this.tvWatch?.keep() ?? [] },
+      { root: this.heldBalloons.group },
+    ]);
+    return this.tvWatchFade;
   }
 
   /**
@@ -3798,6 +3917,11 @@ export class Game {
     // otherwise link on the frame the fade began (`art/style/modelFade.ts`).
     const herFade = this.world.arcade.herFadeVariant();
     if (herFade) herFade.during(() => warmup.addRoots(herFade.roots, this.engine.scene, camera));
+    // And her dissolve for the suite's telly, under the hotel's lights.
+    if (this.world.hotel.playerIsInside) {
+      const tvFade = this.watchFade().variant();
+      tvFade.during(() => warmup.addRoots(tvFade.roots, this.engine.scene, camera));
+    }
     if (this.world.ferrisWheel.drawsCarInFront && this.cameraOverride) {
       this.cameraOverride.layers.set(VIEWMODEL_LAYER);
       warmup.add(this.engine.scene, this.cameraOverride, reach);
@@ -3834,8 +3958,20 @@ export class Game {
     if (!this.miniGames.hidesPark) {
       this.sky.render(renderer);
       renderer.clearDepth();
-      // The crowd was culled for `camera` in `render`, before the hold.
-      renderer.render(this.engine.scene, camera);
+      // The crowd was culled for `camera` in `render`, before the hold; every
+      // other item is culled here, and put back the moment the pass is drawn.
+      const itemCull = this.itemCull?.enabled ? this.itemCull : null;
+      // The culler watches its hinges' world matrices for movement, so this
+      // frame's are computed first — here rather than inside render, which is
+      // told not to do it twice (`apply` turns the scene's auto-update off
+      // for the pass and `restore` puts it back): the same work, done once.
+      if (itemCull) this.engine.scene.updateMatrixWorld();
+      itemCull?.apply(this.engine.scene, camera, renderer);
+      try {
+        renderer.render(this.engine.scene, camera);
+      } finally {
+        itemCull?.restore();
+      }
       // The ferris wheel's car, drawn a second time over the finished frame.
       // The camera is bolted inside it, so nothing outside it should ever be in
       // front — but the ride flies through twelve-metre cloud puffs, and while
@@ -3907,4 +4043,10 @@ interface MutableFrameContext {
   readonly input: InputSystem;
   readonly playerPosition: Vector3;
   readonly cameraForward: Readonly<Vector3>;
+}
+
+/** The scene's linear fog as `[near, far]`, metres, or null if it has none. */
+function fogDistances(scene: Scene): readonly [number, number] | null {
+  const fog = scene.fog;
+  return fog instanceof Fog ? [Math.round(fog.near * 10) / 10, Math.round(fog.far * 10) / 10] : null;
 }

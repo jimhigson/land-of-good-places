@@ -1829,10 +1829,10 @@ const PET_BED_DOORWAY_MARGIN = 0.6;
 
 /**
  * **The floor she walks between two pet beds, and between a pet bed and the bed
- * she sleeps in** — three of her radius, the walkway the lounge sofa keeps
- * along its north side and for the same reason: a gap one body wide is a coin
- * toss for the router's half-metre lattice, and one a little over her width
- * hangs her.
+ * she sleeps in** — three of her radius, the walkway the lounge's old sofa
+ * kept along its north side (gone 21 Dec 2026) and for the same reason: a gap
+ * one body wide is a coin toss for the router's half-metre lattice, and one a
+ * little over her width hangs her.
  *
  * Jim, 19 Dec 2026: *"can get stuck in the hotel bedroom behind the beds."*
  * The pet beds stood 0.9 m off the human bed and 0.6 m off each other, gaps
@@ -2460,7 +2460,7 @@ export const SUITE: HotelRoom = {
   // partition end in the hotel against the built walls.
   partitions: [
     // Each bedroom door scaled with its bedroom (±10.4 → ±15.6). The lounge's
-    // stays at 4.4: the sofa, table and rug are laid out from it (`dressLounge`).
+    // stays at 4.4: the table and rug are laid out from it (`dressLounge`).
     { along: 'x', at: -SUITE_HALL_HALF_Z, from: -22.2, to: 22.2, doors: [-15.6, 0, 15.6] },
     { along: 'x', at: SUITE_HALL_HALF_Z, from: -22.2, to: 22.2, doors: [4.4] },
     // Bedroom1/bedroom2 boundary — was x = −4.2, moved 3.8 m west so bedroom2

@@ -2,6 +2,7 @@
 import { loadPhysics } from './physics/rapier';
 import { CRUISER_CAR_MODEL } from './world/coaster/cruiserCarModel';
 import { WHEELCHAIR_GLB } from './art/models/wheelchair';
+import { GLASSES_GLB } from './art/models/glasses';
 import { petClothesLive, setPetClothesLive } from './state/petClothesPreview';
 import { PET_CLOTHES } from './art/models/petClothes';
 import { ARCADE_EXTERIOR_GLB } from './world/arcade/exteriorModel';
@@ -858,17 +859,23 @@ function parseClockFraction(text: string | null): number | undefined {
 /**
  * Loads the park back exactly as it was left.
  *
- * A {@link DeepLink} — a ride, `/view` or `/spawn` — is applied the moment the
- * park exists, ahead of wherever `save.place` would otherwise have put her.
+ * **Any {@link DeepLink} drops `save.place`.** The link names where she is to
+ * be, so where she last stood is moot, and keeping it breaks the link:
  *
- * **`/spawn` drops `save.place` entirely**, which the other two do not need to.
- * A save written inside the hotel restores by *position plus adoption*
- * (`Hotel.adoptRestoredPlayer`): the room is entered and the play bounds are
- * bound to it. Teleporting out to a park coordinate afterwards moves the
- * character and leaves the binding, so she would stand in the park inside a
- * hotel room's walls. Starting the park at its ordinary spawn instead means
- * there is no room to be adopted into, and everything else the save carries —
- * her look, her name, her pets, her flags, her shopping — is untouched.
+ * - A save written inside the hotel restores by *position plus adoption*
+ *   (`Hotel.adoptRestoredPlayer`): the room is entered and the play bounds are
+ *   bound to it. Teleporting out to a park coordinate afterwards moves the
+ *   character and leaves the binding, so she would stand in the park inside a
+ *   hotel room's walls (`/spawn`, `/map`, `/arrive`).
+ * - Every hotel link goes through `Hotel.canEnter`, which refuses while she is
+ *   already inside. So a save left in the suite made `/wardrobe`, `/hotel-tv`
+ *   and the rest silently do nothing, and she opened wherever she had stopped.
+ *   Jim, 21 Dec 2026, on his own Chrome: *"it just loads wherever the player
+ *   was when they exited"*.
+ *
+ * Starting the park at its ordinary spawn instead means there is no room to be
+ * adopted into, and everything else the save carries — her look, her name, her
+ * pets, her flags, her shopping — is untouched.
  */
 function continueGame(
   canvas: HTMLCanvasElement,
@@ -882,13 +889,7 @@ function continueGame(
   if (deepLink?.kind === 'ride') grantRideCompanion();
   // Omitted rather than passed as undefined — `exactOptionalPropertyTypes`.
   const options: GameOptions =
-    save.place &&
-    placeIsInThisPark(save.place) &&
-    deepLink?.kind !== 'spawn' &&
-    deepLink?.kind !== 'map' &&
-    deepLink?.kind !== 'arrive'
-      ? { startPlace: save.place }
-      : {};
+    save.place && placeIsInThisPark(save.place) && deepLink === undefined ? { startPlace: save.place } : {};
   launchGame(canvas, uiRoot, splash, options, deepLink);
 }
 
@@ -1007,7 +1008,9 @@ async function loadGame(): Promise<typeof import('./Game').Game> {
   // `world/entrance/welcomeSignModel.ts`). And the wheelchair, which a park's
   // crowd has in it from the first frame (`art/models/wheelchair.ts`), and the
   // arcade's and the Reptile House's outsides (`world/arcade/exteriorModel.ts`,
-  // `world/reptileHouse/exteriorModel.ts`).
+  // `world/reptileHouse/exteriorModel.ts`). And her glasses
+  // (`art/models/glasses.ts`), so a pair she wears is on her face from the
+  // first frame rather than arriving a moment after.
   const [module] = await Promise.all([
     import('./Game'),
     loadPhysics(),
@@ -1019,6 +1022,7 @@ async function loadGame(): Promise<typeof import('./Game').Game> {
     WHEELCHAIR_GLB.load(),
     ARCADE_EXTERIOR_GLB.load(),
     REPTILE_HOUSE_EXTERIOR_GLB.load(),
+    GLASSES_GLB.load(),
   ]);
   return module.Game;
 }

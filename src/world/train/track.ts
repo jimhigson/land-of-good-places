@@ -17,7 +17,6 @@ import { ART } from '../../art/style/artPalette';
 import { markShared, toonMaterial } from '../../art/style/materials';
 import { base64ToArrayBuffer, readGlbParts } from '../../art/style/glb';
 import { RAILWAY_TRACK_GLB_BASE64 } from '../../art/assets/railwayTrackGlb';
-import { DEFAULT_TILE_SIZE_M } from '../../core/tiledInstances';
 import { rideFrame } from '../rail/sweptRail';
 import { markBentOntoSphere } from '../geo/warp';
 import { liftFromGround } from '../terrain';
@@ -78,11 +77,13 @@ const BALLAST_TILE = 0.9;
 const STONES_PER_BAY = 5;
 
 /**
- * About how long one section of track is: the ground tile the park's scattered
- * instances are cut into (`tiledInstances.ts`), so a section is culled as a
- * bush tile is.
+ * About how long one section of track is, metres. Sections were cut to the
+ * ground tile the park's scattered instances used to be cut into, so a section
+ * was culled as a bush tile was. Tiles are retired (`world/itemCull.ts` culls
+ * each stone, and each few metres of bed and rail, on its own), but the bed of
+ * each section is also a walkable solid (`ParkTrain`), so the sections stay.
  */
-const SECTION_LENGTH = DEFAULT_TILE_SIZE_M;
+const SECTION_LENGTH = 24;
 
 export interface Track {
   readonly group: Group;

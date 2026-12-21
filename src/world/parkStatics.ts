@@ -48,17 +48,16 @@ export function freezeParkStatics(world: World): FreezeCount {
 }
 
 /**
- * Ground tile for a batch, metres: `core/tiledInstances.ts`'s coarse tile,
- * and for the same reason — a tile is a draw call, and the ride cameras look
- * right across the park.
- */
-const BATCH_TILE_M = 48;
-
-/**
- * One tile for the whole area: for a thing a few metres across (a shop, a
- * building, a train car), which is culled as one object anyway.
+ * One tile for the whole area. Batches used to be cut into 48 m ground tiles
+ * so three's frustum test could skip a tile; now every prop a batch merged is
+ * an item of its own to `world/itemCull.ts` — tested against the frustum and
+ * the horizon each frame, its triangles drawn only if it survives — so a tile
+ * bought no culling and cost a draw call (Jim, December 2026: *"throw batches
+ * in the bin completely and treat everything as an individual item"*). A
+ * batch is now only a shared draw call.
  */
 const ONE_TILE = Number.POSITIVE_INFINITY;
+const BATCH_TILE_M = ONE_TILE;
 
 /**
  * **The park's static props, merged into one draw per material per tile**

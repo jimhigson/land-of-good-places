@@ -182,10 +182,20 @@ const LAZY_MODULES = [
   // The Reptile House's outside, the same way: its bytes only
   // (`world/reptileHouse/exteriorModel.ts`).
   'src/art/assets/reptileHouseGlb.ts',
+  // Her glasses' bytes: fetched with the game, and by the creator or an icon
+  // the first time a pair is drawn (`art/models/glasses.ts`' `GLASSES_GLB`).
+  'src/art/assets/glassesGlb.ts',
   // Mini-games behind a stall's curtain (`MiniGameHost`).
   'src/minigames/dodgems/Dodgems.ts',
   'src/minigames/waterFight/WaterFight.ts',
   'src/minigames/spookyHouse/SpookyHouse.ts',
+  // The Cute-o-dex's 3D shelf, fetched the first time the book opens
+  // (`CuteODex.ensureShelf`): its scene, its layout, its painting and its
+  // scrolling. The book itself — the pill, the count, the reveal — stays.
+  'src/ui/DexShelfView.ts',
+  'src/ui/dexShelfLayout.ts',
+  'src/ui/dexShelfPaint.ts',
+  'src/ui/dexShelfScroll.ts',
 ];
 
 const MiB = 1024 * 1024;

@@ -237,18 +237,63 @@ interface Scene {
  * the four the sweep then found beside them, the hotel's motes and the ball
  * pit's balls: no scene tolerates one any more (`knownStale` was 6, now unset).
  */
+/*
+ * **Re-measured for the grid of squares** (`world/cullSquares.ts`, 21 Dec
+ * 2026; Jim: *"Don't we have a spatial index in this game?"*). The culler now
+ * files the world once into 8 m squares and draws ranges of buffers already on
+ * the card, so a square the edge of the view passes through is drawn by cell
+ * (one bound per kind in it), not item by item: more of what it draws lies
+ * just off the screen than when every item was tested, and nothing is
+ * re-uploaded per frame (the coordinator accepted the trade). Meshes whose
+ * instances are rewritten every frame (the reptiles, the ferris ride's clouds,
+ * the castle roof's clouds) are handed back to three whole rather than culled
+ * by a per-frame copy. Measured with `MEASURE=1 OUT=` on park 5, Apple M4 Pro,
+ * every control passing, per-item culling -> squares (off-screen draws /
+ * triangles):
+ *
+ *   park 1 / 6,559 -> 2 / 47,581           rail race 0 / 14,186 -> 0 / 51,014
+ *   castle deck 0 0 / 10 -> 1 / 4,439      sky cruiser 29 / 18,482 -> 30 / 57,083
+ *   castle deck 1 0 / 63,180 -> 1 / 67,813   ferris 0 / 871 -> 1 / 159,617
+ *   castle deck 2 0 / 0 -> 0 / 33,579      slide 1 / 23,007 -> 2 / 90,801
+ *   hotel 13 / 2,510 -> 9 / 4,007          library 0 / 0 -> 1 / 62,190
+ *   reptile house 0 / 112 -> 2 / 122,477   arcade 0 / 1,821 -> 0 / 2,013
+ *
+ * Every one is still below main without culling (park 50 / 286,744, reptile
+ * house 18 / 297,312, ferris 24 / 302,884 — the table below).
+ */
+/*
+ * **Every figure re-measured for item culling** (`world/itemCull.ts`, branch
+ * `perf/item-cull`, December 2026; Jim: *"throw batches in the bin completely
+ * and treat everything as an individual item"*). The audit now measures the
+ * park's main pass through the culler, as `Game.draw` draws it: every instance,
+ * every piece of a big mesh and every prop a batch merged is tested on its
+ * own, so what is left off the screen is the edges of pieces and props that
+ * straddle the frustum (counted per drawn triangle, stricter than the culler),
+ * and the meshes left to three (the crowd's children, hooks, skinned).
+ * Measured with `MEASURE=1 OUT=` on park 5, Apple M4 Pro, every control
+ * passing, before -> after (off-screen draws / triangles):
+ *
+ *   park 50 / 286,744 -> 1 / 6,559         rail race 9 / 153,818 -> 0 / 14,186
+ *   castle deck 0 18 / 55,366 -> 0 / 10   sky cruiser 44 / 90,058 -> 29 / 18,482
+ *   castle deck 1 18 / 112,720 -> 0 / 63,180   ferris 24 / 302,884 -> 0 / 871
+ *   castle deck 2 17 / 120,438 -> 0 / 0   slide 21 / 170,562 -> 1 / 23,007
+ *   hotel 17 / 52,288 -> 13 / 2,510       library 18 / 211,256 -> 0 / 0
+ *   reptile house 18 / 297,312 -> 0 / 112   arcade 8 / 2,112 -> 0 / 1,821
+ *
+ * The notes below on each figure are its history before this.
+ */
 const BUDGETS: Readonly<Record<string, Scene>> = {
-  park: { path: '/spawn', clock: 1, space: 'garden', offDraws: 50, offTris: 286_744 },
-  'castle deck 0': { path: '/castle?deck=0', clock: 1, space: 'castle.', offDraws: 18, offTris: 55_366 },
-  'castle deck 1': { path: '/castle?deck=1', clock: 1, space: 'castle.', offDraws: 18, offTris: 112_720 },
-  'castle deck 2': { path: '/castle?deck=2', clock: 1, space: 'castle.', offDraws: 17, offTris: 120_438 },
-  hotel: { path: '/hotel', clock: 1, space: 'hotel.', offDraws: 17, offTris: 52_288 },
-  library: { path: '/library', clock: 1, space: 'library', offDraws: 18, offTris: 211_256 },
-  'reptile house': { path: '/reptile-house', clock: 1, space: 'reptileHouse', offDraws: 18, offTris: 297_312 },
+  park: { path: '/spawn', clock: 1, space: 'garden', offDraws: 2, offTris: 47_581 },
+  'castle deck 0': { path: '/castle?deck=0', clock: 1, space: 'castle.', offDraws: 1, offTris: 4_439 },
+  'castle deck 1': { path: '/castle?deck=1', clock: 1, space: 'castle.', offDraws: 1, offTris: 67_813 },
+  'castle deck 2': { path: '/castle?deck=2', clock: 1, space: 'castle.', offDraws: 0, offTris: 33_579 },
+  hotel: { path: '/hotel', clock: 1, space: 'hotel.', offDraws: 9, offTris: 4_007 },
+  library: { path: '/library', clock: 1, space: 'library', offDraws: 1, offTris: 62_190 },
+  'reptile house': { path: '/reptile-house', clock: 1, space: 'reptileHouse', offDraws: 2, offTris: 122_477 },
   // The arcade (#791), measured on feat/arcade-791, seed 5, Apple M4 Pro: all
   // eight off-screen draws are the room's children's ponytails
   // (`npcs/kid/hair.ponytail`, frustumCulled=false), none the arcade's own.
-  arcade: { path: '/arcade', clock: 1, space: 'arcade', offDraws: 8, offTris: 2_112 },
+  arcade: { path: '/arcade', clock: 1, space: 'arcade', offDraws: 0, offTris: 2_013 },
   // **The Rail Race and the slide, re-measured on #792's park, with no headroom.**
   // Their figures were measured on main's seed-5 park, and the arcade (#791,
   // PR #792) replaces that park: the arcade's plot moved the layout, and the
@@ -342,7 +387,7 @@ const BUDGETS: Readonly<Record<string, Scene>> = {
   // 53a51625: 4 / 135,144 and 14 / 157,656) is the park too — #909's head
   // code on that park measures those figures exactly. CI's SwiftShader
   // measured the same two figures (run 49263929633, Checks shard 11).
-  'rail race': { path: '/rail-race', clock: 2, space: '', riding: true, offDraws: 9, offTris: 153_818, headroom: 1 },
+  'rail race': { path: '/rail-race', clock: 2, space: '', riding: true, offDraws: 0, offTris: 51_014, headroom: 1 },
   // **Re-measured after #958 and #962, 14 / 184,936 -> 44 / 90,058.** The
   // Skyride's lens is now first person, and its bigger cars seat children
   // beside her: one of them, drawn in full detail, sits just off the edge of
@@ -353,8 +398,8 @@ const BUDGETS: Readonly<Record<string, Scene>> = {
   // park 5 on an M4 Pro and on CI's SwiftShader (run 50493750075, shard 11):
   // the same two figures. A child's bound cut to her own size would take the
   // 29 back.
-  'sky cruiser': { path: '/sky-cruiser', clock: 2, space: '', riding: true, offDraws: 44, offTris: 90_058 },
-  ferris: { path: '/ferris', clock: 2, space: '', riding: true, offDraws: 24, offTris: 302_884 },
+  'sky cruiser': { path: '/sky-cruiser', clock: 2, space: '', riding: true, offDraws: 30, offTris: 57_083 },
+  ferris: { path: '/ferris', clock: 2, space: '', riding: true, offDraws: 1, offTris: 159_617 },
   // Re-measured on #792's park, and again on #895's, with no headroom: see the
   // Rail Race's notes above. Then 19 / 215,980 -> 20 / 220,962 when her body
   // on the slide got its tumble damping 4 -> 10 (`slide/SlideBody.ts`, the
@@ -364,7 +409,7 @@ const BUDGETS: Readonly<Record<string, Scene>> = {
   // at its edge. Measured the same on SwiftShader here and in CI. Then 21 /
   // 170,562 on #909's park 5, where no ball batch is off the screen: see the
   // Rail Race's notes above.
-  slide: { path: '/slide', clock: 2, space: '', riding: true, offDraws: 21, offTris: 170_562, headroom: 1 },
+  slide: { path: '/slide', clock: 2, space: '', riding: true, offDraws: 2, offTris: 90_801, headroom: 1 },
 };
 
 const at = (scene: Scene): string =>
@@ -375,7 +420,7 @@ interface Offender {
   readonly name: string;
   readonly type: string;
   /** Why it is drawn although off-screen. */
-  readonly cause: 'frustumCulled=false' | 'oversized bound' | 'bound misses its contents' | 'partly visible';
+  readonly cause: 'frustumCulled=false' | 'oversized bound' | 'bound misses its contents' | 'partly visible' | 'a drawn square holds it';
   readonly offTris: number;
   readonly offDraws: number;
   readonly instances: number;
@@ -391,6 +436,8 @@ interface Audit {
     readonly infoDraws: number;
     readonly infoTris: number;
     readonly offPixels: number;
+    /** When {@link offPixels} is not 0: the meshes whose off-screen part lit pixels drawn alone, most first. */
+    readonly offLitBy: readonly string[];
     readonly onPixels: number;
     /** Objects three drew that the walk did not predict, and the reverse — both empty when the control holds. */
     readonly walkMissed: readonly string[];
@@ -403,6 +450,19 @@ interface Audit {
   readonly unculled: readonly string[];
   /** Drawn meshes whose bound is wider than {@link OVERSIZED_RADIUS_M}. */
   readonly oversized: readonly string[];
+  /**
+   * **The culler's registry, read back** (`ItemCull.census`): what every
+   * drawable mesh is to it — filed in the grid, a declared mover, found
+   * moving, left to three on purpose, or undecided. Null when nothing culls
+   * this pass.
+   */
+  readonly registry: {
+    readonly classes: Readonly<Record<string, { readonly meshes: number; readonly tris: number }>>;
+    /** Drawable meshes the culler never heard of: the registry has a hole. */
+    readonly undecided: readonly string[];
+    /** Filed as still, then found moving: handed to three, and worth declaring. */
+    readonly moving: readonly string[];
+  } | null;
 }
 
 /**
@@ -520,6 +580,18 @@ function auditInPage(oversizedRadius: number): Audit[] {
     const { scene, camera } = pass;
     scene.updateMatrixWorld();
     camera.updateMatrixWorld();
+    // **The frame as the game draws it.** The park's main pass is culled by
+    // square (`world/itemCull.ts`): of a filed mesh, only the ranges of its
+    // triangles or instances in squares the view can see are drawn, and a
+    // mover's whole sweep may be skipped. Applied here exactly as `Game.draw`
+    // applies it, so the walk and control 1 describe what that pass submits;
+    // put back before control 2, which draws chosen subsets itself.
+    const cull = scene === game.engine.scene && game.itemCull?.enabled ? game.itemCull : null;
+    if (cull) cull.apply(scene, camera, renderer);
+    /** What the culler draws of each mesh it does not draw whole (`ItemCull.plannedDraw`). */
+    const plans = new Map<Any, Any>();
+    /** Of a mesh drawn in ranges of corners: the index the ranges are of (null: vertices), and each drawn triangle's first corner. */
+    const triangleSets = new Map<Any, { index: Any; corners: Int32Array }>();
     const pv = camera.projectionMatrix.clone().multiply(camera.matrixWorldInverse).elements as number[];
     const me = pv;
     const raw = [
@@ -613,6 +685,22 @@ function auditInPage(oversizedRadius: number): Audit[] {
       if (t < 0) return { draws: 0, tris: 0, trisPerInstanceSet: 0 };
       return { draws: passes(material), tris: t * passes(material), trisPerInstanceSet: t * passes(material) };
     };
+    /** Draw items for a mesh the culler draws in ranges: one draw per run (or one multi-draw after the first), the runs' triangles. */
+    const plannedItems = (object: Any, plan: Any): { draws: number; tris: number; trisPerInstanceSet: number } => {
+      const material = object.material;
+      if (plan.kind === 'none' || !material || !material.visible) return { draws: 0, tris: 0, trisPerInstanceSet: 0 };
+      const p = passes(material);
+      let total = 0;
+      for (let i = 0; i < plan.n; i += 1) total += plan.count[i];
+      if (plan.kind === 'instances') {
+        const geometry = object.geometry;
+        const corners = geometry.index ? geometry.index.count : geometry.attributes.position.count;
+        const draws = plan.n === 1 && plan.start[0] === 0 ? 1 : plan.n;
+        return { draws: draws * p, tris: (corners / 3) * total * p, trisPerInstanceSet: (corners / 3) * total * p };
+      }
+      const draws = plan.n === 1 ? 1 : 1 + (cull.multiDraw ? 1 : plan.n - 1);
+      return { draws: draws * p, tris: (total / 3) * p, trisPerInstanceSet: (total / 3) * p };
+    };
     /** The sphere three culls this object by, in world space — `Frustum.intersectsObject`. */
     const cullSphere = (object: Any): Any => {
       if (object.boundingSphere !== undefined) {
@@ -653,7 +741,10 @@ function auditInPage(oversizedRadius: number): Audit[] {
             drawn = sphereIn(s.center.x, s.center.y, s.center.z, s.radius);
           }
           if (drawn) {
-            const items = drawItems(object);
+            // Three would draw it; the culler may draw only ranges of it, or nothing.
+            const plan = cull ? cull.plannedDraw(object) : null;
+            if (plan && plan.kind !== 'whole') plans.set(object, plan);
+            const items = plan && plan.kind !== 'whole' ? plannedItems(object, plan) : drawItems(object);
             if (items.draws > 0) {
               drawnMeshes.push(object);
               drawnDraws += items.draws;
@@ -677,19 +768,89 @@ function auditInPage(oversizedRadius: number): Audit[] {
     const onScreen = new Map<Any, boolean | Uint8Array>();
     for (const object of drawnMeshes) {
       const name = nameOf(object);
-      const items = drawItems(object);
+      const plan = plans.get(object);
+      // What the pass submits of it: the culler's ranges, or the whole of it.
+      const items = plan ? plannedItems(object, plan) : drawItems(object);
       const boundRadius = object.frustumCulled ? cullSphere(object).radius : Infinity;
-      if (!object.frustumCulled) unculled.push(name);
+      const perItem = plan !== undefined;
+      if (perItem) {
+        // Drawn in ranges by square: three's whole-mesh bound decides
+        // nothing past its first test, and no one bound is too big.
+      } else if (!object.frustumCulled) unculled.push(name);
       else if (boundRadius > oversizedRadius) oversized.push(`${name} (${boundRadius.toFixed(0)} m)`);
-      if (object.isInstancedMesh) {
+      if (plan && plan.kind === 'corners') {
+        // **Drawn in ranges of triangles**: each drawn triangle is tested by
+        // its own sphere, so a triangle of a square the edge of the screen
+        // passes through counts as off it — stricter than the square test that
+        // drew it, on purpose.
+        const geometry = object.geometry;
+        const index = plan.index;
+        const position = geometry.attributes.position;
+        const e = object.matrixWorld.elements as number[];
+        let n = 0;
+        for (let r = 0; r < plan.n; r += 1) n += Math.floor(plan.count[r] / 3);
+        const corners = new Int32Array(n);
+        const flags = new Uint8Array(n);
+        const xs = [0, 0, 0], ys = [0, 0, 0], zs = [0, 0, 0];
+        let off = 0;
+        let t = 0;
+        for (let r = 0; r < plan.n; r += 1) {
+          for (let c = plan.start[r]; c + 2 < plan.start[r] + plan.count[r]; c += 3) {
+            corners[t] = c;
+            for (let k = 0; k < 3; k += 1) {
+              const v = index ? index.getX(c + k) : c + k;
+              const x = position.getX(v), y = position.getY(v), z = position.getZ(v);
+              xs[k] = e[0]! * x + e[4]! * y + e[8]! * z + e[12]!;
+              ys[k] = e[1]! * x + e[5]! * y + e[9]! * z + e[13]!;
+              zs[k] = e[2]! * x + e[6]! * y + e[10]! * z + e[14]!;
+            }
+            const cx = (xs[0]! + xs[1]! + xs[2]!) / 3, cy = (ys[0]! + ys[1]! + ys[2]!) / 3, cz = (zs[0]! + zs[1]! + zs[2]!) / 3;
+            let rad = 0;
+            for (let k = 0; k < 3; k += 1) rad = Math.max(rad, Math.hypot(xs[k]! - cx, ys[k]! - cy, zs[k]! - cz));
+            if (sphereIn(cx, cy, cz, rad)) flags[t] = 1;
+            else off += 1;
+            t += 1;
+          }
+        }
+        onScreen.set(object, flags);
+        triangleSets.set(object, { index, corners });
+        if (off > 0) {
+          const whole = off === n;
+          const tris = off * passes(object.material);
+          offTris += tris;
+          if (whole) offDraws += items.draws;
+          offenders.push({
+            name,
+            type: 'ranges',
+            cause: whole ? 'a drawn square holds it' : 'partly visible',
+            offTris: tris,
+            offDraws: whole ? items.draws : 0,
+            instances: n,
+            offInstances: off,
+            boundRadius,
+          });
+        }
+      } else if (object.isInstancedMesh) {
         const geometry = object.geometry;
         if (geometry.boundingSphere === null) geometry.computeBoundingSphere();
         const n = object.count;
+        // Drawn in ranges by square: an instance outside every range is not
+        // drawn at all (2), neither on nor off the screen.
         const flags = new Uint8Array(n);
+        let drawnInstances = n;
+        if (plan && plan.kind === 'instances') {
+          flags.fill(2);
+          drawnInstances = 0;
+          for (let r = 0; r < plan.n; r += 1) {
+            flags.fill(0, plan.start[r], plan.start[r] + plan.count[r]);
+            drawnInstances += plan.count[r];
+          }
+        }
         let off = 0;
         let escaped = 0;
         const cached = object.frustumCulled && object.boundingSphere ? scratch.clone().copy(object.boundingSphere) : null;
         for (let i = 0; i < n; i += 1) {
+          if (flags[i] === 2) continue;
           object.getMatrixAt(i, instanceMatrix);
           const e = instanceMatrix.elements;
           const zero = e[0] === 0 && e[1] === 0 && e[2] === 0 && e[4] === 0 && e[5] === 0 && e[6] === 0 && e[8] === 0 && e[9] === 0 && e[10] === 0;
@@ -710,15 +871,17 @@ function auditInPage(oversizedRadius: number): Audit[] {
         if (escaped > 0) stale.push({ name, out: escaped, of: n });
         onScreen.set(object, flags);
         if (off > 0) {
-          const perInstance = n > 0 ? items.tris / n : 0;
-          const whole = off === n;
+          const perInstance = drawnInstances > 0 ? items.tris / drawnInstances : 0;
+          const whole = off === drawnInstances;
           const t = Math.round(perInstance * off);
           offTris += t;
           if (whole) offDraws += items.draws;
           offenders.push({
             name,
             type: object.type,
-            cause: !object.frustumCulled
+            cause: perItem
+              ? 'a drawn square holds it'
+              : !object.frustumCulled
               ? 'frustumCulled=false'
               : escaped > 0
                 ? 'bound misses its contents'
@@ -727,7 +890,7 @@ function auditInPage(oversizedRadius: number): Audit[] {
                   : 'partly visible',
             offTris: t,
             offDraws: whole ? items.draws : 0,
-            instances: n,
+            instances: drawnInstances,
             offInstances: off,
             boundRadius,
           });
@@ -843,8 +1006,11 @@ function auditInPage(oversizedRadius: number): Audit[] {
     const reallyDrawn = new Set<Any>();
     const renderBufferDirect = renderer.renderBufferDirect;
     renderer.renderBufferDirect = function (this: Any, ...args: Any[]): Any {
-      reallyDrawn.add(args[4]);
-      return renderBufferDirect.apply(this, args);
+      // Only a call that drew: the culler's wrap may be asked and draw nothing.
+      const before = renderer.info.render.calls;
+      const drew = renderBufferDirect.apply(this, args);
+      if (renderer.info.render.calls > before) reallyDrawn.add(args[4]);
+      return drew;
     };
     try {
       renderer.render(scene, camera);
@@ -858,8 +1024,31 @@ function auditInPage(oversizedRadius: number): Audit[] {
     const walkMissed = [...reallyDrawn].filter((o) => !predicted.has(o) && !(o.isInstancedMesh && o.count === 0)).map(describe);
     const walkInvented = drawnMeshes.filter((o: Any) => !reallyDrawn.has(o)).map(describe);
 
+    // ------------------------------------------------ the registry, read back
+    let registry: Audit['registry'] = null;
+    if (cull) {
+      const classes: Record<string, { meshes: number; tris: number }> = {};
+      const undecided: string[] = [];
+      const moving: string[] = [];
+      for (const [object, cls] of cull.census(scene) as Map<Any, string>) {
+        let shown = true;
+        for (let n = object; n; n = n.parent) if (!n.visible) shown = false;
+        if (!shown) continue;
+        const items = drawItems(object);
+        const entry = classes[cls] ?? (classes[cls] = { meshes: 0, tris: 0 });
+        entry.meshes += 1;
+        entry.tris += items.tris;
+        if (cls.startsWith('undecided:')) undecided.push(`${nameOf(object)} (${cls})`);
+        if (cls.startsWith('moving:')) moving.push(`${nameOf(object)} (${cls})`);
+      }
+      registry = { classes, undecided, moving };
+    }
+    // Control 2 draws subsets of its own choosing: the culler stands down.
+    cull?.restore();
+
     // ------------------------------------------------ control 2: off-screen draws nothing
     let offPixels = -1;
+    let offLitBy: string[] = [];
     let onPixels = -1;
     if (TargetCtor) {
       const target = new TargetCtor(W, H);
@@ -869,14 +1058,31 @@ function auditInPage(oversizedRadius: number): Audit[] {
       const savedBackground = scene.background;
       const savedFog = scene.fog;
       const restoreMatrices: (() => void)[] = [];
-      const renderOnly = (wantOn: boolean): number => {
+      /** Draws `objects` (their parts of the wanted kind) alone, and marks the pixels they light in `lit`. */
+      const renderSet = (wantOn: boolean, objects: readonly Any[], lit: Uint8Array): void => {
         const enabled: Any[] = [];
-        for (const [object, flags] of onScreen) {
+        for (const object of objects) {
+          const flags = onScreen.get(object);
           if (flags instanceof Uint8Array) {
-            const want = Array.from(flags).some((f) => (f === 1) === wantOn);
+            const want = Array.from(flags).some((f) => f !== 2 && (f === 1) === wantOn);
             if (!want) continue;
             const batch = object[Symbol.for('lgp.staticBatch')];
-            if (batch) {
+            const triangles = triangleSets.get(object);
+            if (triangles) {
+              // Drawn in ranges: only the drawn triangles of the wanted kind,
+              // read from the index the ranges were of.
+              const geometry = object.geometry;
+              const savedIndex = geometry.index;
+              const source = triangles.index ? triangles.index.array : null;
+              const subset: number[] = [];
+              for (let t = 0; t < flags.length; t += 1) {
+                if ((flags[t] === 1) !== wantOn) continue;
+                const c = triangles.corners[t]!;
+                for (let k = 0; k < 3; k += 1) subset.push(source ? source[c + k] : c + k);
+              }
+              geometry.setIndex(subset);
+              restoreMatrices.push(() => geometry.setIndex(savedIndex));
+            } else if (batch) {
               // A static batch: draw only the sources of the wanted kind, by
               // handing it an index of just their triangles for this render.
               const geometry = object.geometry;
@@ -899,7 +1105,7 @@ function auditInPage(oversizedRadius: number): Audit[] {
               });
               const arr = object.instanceMatrix.array;
               for (let i = 0; i < flags.length; i += 1) {
-                if ((flags[i] === 1) !== wantOn) for (let k = 0; k < 16; k += 1) arr[i * 16 + k] = 0;
+                if (flags[i] === 2 || (flags[i] === 1) !== wantOn) for (let k = 0; k < 16; k += 1) arr[i * 16 + k] = 0;
               }
               object.instanceMatrix.needsUpdate = true;
             }
@@ -924,19 +1130,53 @@ function auditInPage(oversizedRadius: number): Audit[] {
         for (const [object, was] of culled) object.frustumCulled = was;
         for (const object of enabled) object.layers.disable(SPARE);
         for (const restore of restoreMatrices.splice(0)) restore();
-        let lit = 0;
-        for (let i = 0; i < pixels.length; i += 4) {
-          if (pixels[i]! | pixels[i + 1]! | pixels[i + 2]! | pixels[i + 3]!) lit += 1;
+        for (let i = 0, p = 0; i < pixels.length; i += 4, p += 1) {
+          if (pixels[i]! | pixels[i + 1]! | pixels[i + 2]! | pixels[i + 3]!) lit[p] = 1;
         }
-        return lit;
+      };
+      /**
+       * Pixels lit by the wanted kind (of `only`, or of everything). Meshes
+       * that share a geometry are drawn in separate renders: each is handed
+       * an index of its own for the render, and one geometry holds one index.
+       */
+      const renderOnly = (wantOn: boolean, only: Any = null): number => {
+        const sets: { geometries: Set<Any>; objects: Any[] }[] = [];
+        for (const object of onScreen.keys()) {
+          if (only !== null && object !== only) continue;
+          let set = sets.find((s) => !s.geometries.has(object.geometry));
+          if (!set) sets.push((set = { geometries: new Set(), objects: [] }));
+          set.geometries.add(object.geometry);
+          set.objects.push(object);
+        }
+        const lit = new Uint8Array(W * H);
+        for (const set of sets) renderSet(wantOn, set.objects, lit);
+        let n = 0;
+        for (let p = 0; p < lit.length; p += 1) n += lit[p]!;
+        return n;
       };
       const ColorCtor = game.engine.scene.fog.color.constructor;
       const clearColor = renderer.getClearColor(new ColorCtor());
       const clearAlpha = renderer.getClearAlpha();
+      // The matrices the walk measured, not recomposed: an `onBeforeRender`
+      // that moves something during control 1 must not move it here.
+      const autoWorld = scene.matrixWorldAutoUpdate;
+      scene.matrixWorldAutoUpdate = false;
       try {
         offPixels = renderOnly(false);
+        if (offPixels > 0) {
+          // Name what lit them: each mesh's off-screen part drawn alone.
+          const lit: [string, number][] = [];
+          for (const [object, flags] of onScreen) {
+            const any = flags instanceof Uint8Array ? Array.from(flags).some((f) => f === 0) : flags === false;
+            if (!any) continue;
+            const n = renderOnly(false, object);
+            if (n > 0) lit.push([`${nameOf(object)} (${n} px)`, n]);
+          }
+          offLitBy = lit.sort((a, b) => b[1] - a[1]).slice(0, 8).map(([name]) => name);
+        }
         onPixels = renderOnly(true);
       } finally {
+        scene.matrixWorldAutoUpdate = autoWorld;
         camera.layers.mask = savedCameraLayers;
         scene.background = savedBackground;
         scene.fog = savedFog;
@@ -954,11 +1194,12 @@ function auditInPage(oversizedRadius: number): Audit[] {
       pass: pass.name,
       drawn: { meshes: drawnMeshes.length, draws: drawnDraws, tris: drawnTris },
       off: { draws: offDraws, tris: offTris },
-      control: { infoDraws, infoTris, offPixels, onPixels, walkMissed, walkInvented },
+      control: { infoDraws, infoTris, offPixels, offLitBy, onPixels, walkMissed, walkInvented },
       offenders,
       stale,
       unculled,
       oversized,
+      registry,
     });
   }
   return results;
@@ -1088,6 +1329,18 @@ async function runScene(
     const settled = await settle(page, scene, loads);
     const clock = settled.clock;
     loadsAtStop = settled.loadsAtStop;
+    // The culler is a lazy chunk that files the world over its first frames:
+    // the audit is of the frame it draws once that is done.
+    await page.waitForFunction(
+      () => {
+        const g = (window as unknown as { game?: { itemCull: { enabled: boolean; last: { filed: number; queued: number } } | null; miniGames: { hidesPark: boolean } } }).game;
+        const c = g?.itemCull;
+        if (!g || c === null || c === undefined) return false;
+        return !c.enabled || g.miniGames.hidesPark || (c.last.filed > 0 && c.last.queued === 0);
+      },
+      undefined,
+      { timeout: BOOT_TIMEOUT_MS, polling: 200 },
+    );
     const result = await page.evaluate(auditInPage, OVERSIZED_RADIUS_M);
     const facts = await page.evaluate(() => {
       const context = (window as unknown as { __perf: { context(): Record<string, unknown> } }).__perf.context();
@@ -1177,7 +1430,16 @@ for (const [name, scene] of Object.entries(BUDGETS)) {
           ` (three drew but the walk missed: ${c.walkMissed.slice(0, 5).join(', ') || 'nothing'}; the walk predicted but three skipped: ${c.walkInvented.slice(0, 5).join(', ') || 'nothing'})`,
       );
     }
-    if (c.offPixels !== 0) failures.push(`${name}: CONTROL — what the audit called off-screen lit ${c.offPixels} pixels; its "off-screen" is wrong`);
+    if (audit.registry) {
+      const r = audit.registry;
+      const classes = Object.entries(r.classes).sort((a, b) => b[1].tris - a[1].tris);
+      say(`  registry: ${classes.map(([cls, v]) => `${cls} ${v.meshes} (${v.tris} tris)`).join(', ')}`);
+      if (r.moving.length > 0) say(`  NOT COVERED by the grid: ${r.moving.length} mesh(es) found moving, drawn whole by three — declare them (itemCullRoots): ${r.moving.slice(0, 6).join(', ')}${r.moving.length > 6 ? ', …' : ''}`);
+      if (r.undecided.length > 0) failures.push(`${name}: the culler's registry has never heard of ${r.undecided.length} drawable mesh(es): ${r.undecided.slice(0, 6).join(', ')}`);
+    } else if (name !== 'mini-game scene') {
+      say(`  registry: NOT CHECKED — no culler on this pass`);
+    }
+    if (c.offPixels !== 0) failures.push(`${name}: CONTROL — what the audit called off-screen lit ${c.offPixels} pixels; its "off-screen" is wrong (lit by: ${c.offLitBy.join(', ') || 'no one mesh alone'})`);
     if (!(c.onPixels > 0)) failures.push(`${name}: CONTROL — what the audit called on-screen lit ${c.onPixels} pixels; the pixel read cannot see anything`);
   }
   // **Stale bounds**: at the audited moment, and over the sweep after it. One

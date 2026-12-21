@@ -96,6 +96,10 @@ const MEMBER_RADIUS = PARADE_MEMBER_RADIUS;
 
 /** Seconds of stagger per place in the line when the hop ripples down it. */
 const HOP_RIPPLE = 0.075;
+/** Seconds between one pet's hop and the next's when the telly makes them jump (`cheerPetsAtPlaces`). */
+const CHEER_STAGGER = 0.14;
+/** And up to this much more, at random, so the row never bounces like clockwork. */
+const CHEER_JITTER = 0.08;
 
 /**
  * How far a companion's body may be from the player's own trail and still
@@ -712,12 +716,40 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
   }
 
   /**
+   * How far each of her line reaches out from its middle, in line order — the
+   * radius of its solid body. Places laid out from these (the telly's row)
+   * leave every pet room to sit without standing on its neighbour.
+   */
+  petBodyRadii(): number[] {
+    return this.members.map(solidRadius);
+  }
+
+  /**
    * She has got up from the table: everybody back into the line, from wherever
    * they had got to. A no-op for a member that never went, so the hall may
    * call it whenever she stands up without tracking who it sent.
    */
   callPetsBackFromTable(): void {
     for (const member of this.members) member.leaveTable();
+  }
+
+  /**
+   * **Her pets at their places react to the telly** (Jim, 20 Dec 2026: *"jump
+   * excitedly on punchlines etc"*) — `'big'` a hop, `'small'` a happy face.
+   * Only the ones sent to a place (`sendPetsToTable`) react; the hops are
+   * staggered down the row, with a little jitter, so it is never one
+   * synchronised bounce, and no higher than `hopHeight`. Returns how many
+   * reacted.
+   */
+  cheerPetsAtPlaces(kind: 'big' | 'small', hopHeight: number): number {
+    let cheered = 0;
+    for (const member of this.members) {
+      if (!member.tablePlace) continue;
+      if (kind === 'big') member.hop(cheered * CHEER_STAGGER + Math.random() * CHEER_JITTER, hopHeight);
+      else member.rejoice();
+      cheered += 1;
+    }
+    return cheered;
   }
 
   /**
@@ -985,8 +1017,22 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
       if (member.onSlide || member.onSeat) {
         // nothing to aim
       } else if (bed) this.aimAtBed(member, bed, dt);
-      else if (place?.routed) this.routeTo(member, member.target.set(place.x, place.y, place.z), dt);
-      else if (place) member.target.set(place.x, place.y, place.z);
+      else if (place) {
+        if (place.routed) this.routeTo(member, member.target.set(place.x, place.y, place.z), dt);
+        else member.target.set(place.x, place.y, place.z);
+        // **In her backpack, sent to a place: out at its place.** A teleport
+        // forms her line up behind her, and a pet with no room there waits in
+        // her backpack to pop out where its place in the line is walked out —
+        // which never happens while she sits. Seen on the hotel telly's deep
+        // link (20 Dec 2026): her pet never came out to its row. So its place
+        // is where it pops out, the moment there is room there.
+        if (member.waiting) {
+          member.placeWalkedOut = true;
+          member.popBehind.x = her.x;
+          member.popBehind.z = her.z;
+          member.popBehind.distance = 0;
+        }
+      }
       // In her backpack for want of room: where its place is, to pop out
       // onto — no walk to plan for a body that is not in the world.
       else if (member.waiting) {

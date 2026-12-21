@@ -2168,157 +2168,20 @@ kbd {
   position: relative;
   flex: 1;
   min-height: 0;
+  overflow: hidden;
 }
 
-/* The 3D shelf (`ui/DexShelfView.ts`) is drawn on this canvas, behind the
-   scrolling cubbies: each cubby's window is see-through, and the canvas draws
-   the cubby's inside and the thing standing in it exactly there. Nothing that
-   is an ancestor of a window may paint a background, or it would cover the
-   canvas — which is why the shelf's wood is all borders and plaques. */
+/* The whole shelf — every bookcase, cubby, name plate and thing — is one 3D
+   scene on this canvas (`ui/DexShelfView.ts`), which scrolls and picks itself:
+   nothing here scrolls, so nothing on the shelf can be drawn out of step with
+   anything else. Sized by the view in whole CSS pixels and nudged onto the
+   device pixel grid, so the painted plates stay crisp; `touch-action` is set
+   there too, so a drag is the shelf's and not the page's. */
 .dex-shelf-canvas {
   position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
-}
-
-.dex-pages {
-  position: absolute;
-  inset: 0;
-  overflow-y: auto;
-  scrollbar-gutter: stable both-edges;
-  /* Room for the chosen cubby's rainbow ring, which sits just outside it. */
-  padding: 0.625rem 0.75rem 0.5rem;
-  -webkit-overflow-scrolling: touch;
-}
-
-.dex-section {
-  margin-bottom: 0.875rem;
-}
-
-.dex-heading {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  margin: 0 0 0.375rem;
-  font-size: var(--lgp-text-min);
-  font-weight: 800;
-  color: var(--lgp-ink);
-}
-
-.dex-heading .emoji,
-.dex-heading .thing-icon {
-  font-size: var(--lgp-text-lg);
-}
-
-.dex-tally {
-  margin-left: auto;
-  font-size: var(--lgp-text-min);
-  font-weight: 700;
-  opacity: 0.6;
-}
-
-/* One section's bookcase: a grid of square spaces with no gap, so the cubbies'
-   own wooden frames meet and read as one piece of furniture. */
-.dex-shelf {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(6.5rem, 1fr));
-  border: 0.25rem solid #b37f4f;
-  border-radius: 0.5rem;
-  overflow: hidden;
-  box-shadow: 0 0.3125rem 0 rgba(74, 58, 82, 0.16);
-}
-
-.dex-cubby {
-  appearance: none;
-  display: flex;
-  flex-direction: column;
-  margin: 0;
-  padding: 0;
-  /* The front edge of the shelf round this space. Transparent inside: see
-     `.dex-shelf-canvas`. */
-  border: 0.25rem solid #d2a06a;
-  border-radius: 0;
-  background: transparent;
-  color: var(--lgp-ink);
-  font-family: inherit;
-  text-align: center;
-  transition: border-color 120ms ease;
-}
-
-/* Overflow is clipped on `.dex-shelf` to round its corners, so the chosen
-   cubby's ring is drawn inside it instead of just outside. */
-.dex-cubby::after {
-  inset: 0 !important;
-}
-
-.dex-cubby[data-in-use='true'] {
-  border-color: var(--lgp-pink-deep);
-}
-
-.dex-cubby-window {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: 100%;
-  aspect-ratio: 1;
-}
-
-/* A secret's space holds its emoji rather than a model. */
-.dex-cubby-emoji {
-  font-size: 2.6rem;
-  line-height: 1;
-}
-
-/* The name plate along the shelf's lip. Fills whatever height its row has, so
-   a long name beside it leaves no gap under a short one. */
-.dex-cubby-label {
-  flex: 1;
-  display: grid;
-  place-items: center;
-  min-height: 2.5rem;
-  padding: 0.125rem 0.25rem 0.1875rem;
-  background: #e6bd8c;
-  font-size: var(--lgp-text-min);
-  font-weight: 800;
-  line-height: 1.1;
-  overflow-wrap: anywhere;
-}
-
-.dex-cubby[data-found='false'] .dex-cubby-label {
-  letter-spacing: 0.125rem;
-  opacity: 0.55;
-}
-
-.dex-cubby[data-in-use='true'] .dex-cubby-label {
-  background: #ffd3e7;
-}
-
-/* Its thing is out, being shown off by the reveal: a secret's emoji too. */
-.dex-cubby[data-held='true'] .dex-cubby-emoji {
-  visibility: hidden;
-}
-
-/* The silhouette: the real emoji with every colour crushed out of it, so the
-   shape is still a clue about what is missing. */
-.dex-icon--hidden {
-  filter: brightness(0) saturate(0);
-  opacity: 0.26;
-}
-
-.dex-badge {
-  position: absolute;
-  top: 0.25rem;
-  right: 0.25rem;
-  min-width: 1.7rem;
-  padding: 0.0625rem 0.3125rem;
-  border: 0.125rem solid #fff;
-  border-radius: 999px;
-  background: var(--lgp-pink-deep);
-  color: #fff;
-  font-size: var(--lgp-text-min);
-  font-weight: 800;
+  top: 0;
+  left: 0;
+  display: block;
 }
 
 /* What the chosen thing is, where it is, and what she can do with it. */
@@ -3845,21 +3708,6 @@ body:has(.parkmap[data-open='true']) #app {
   font-size: var(--lgp-text-min);
 }
 
-.charcreate-suggested {
-  position: absolute;
-  top: -0.5rem;
-  right: -0.375rem;
-  font-size: var(--lgp-text-min);
-  font-weight: 800;
-  color: var(--lgp-ink);
-  background: #ffe9a8;
-  border: 0.125rem solid #fff;
-  border-radius: 999px;
-  padding: 0.125rem 0.5rem;
-  box-shadow: 0 0.125rem 0 rgba(74, 58, 82, 0.14);
-  white-space: nowrap;
-}
-
 .charcreate-go {
   --shop-accent: var(--lgp-mint);
 }
@@ -4000,6 +3848,63 @@ body:has(.parkmap[data-open='true']) #app {
 .charcreate--scene .charcreate-tabpanel .charcreate-styles::-webkit-scrollbar,
 .charcreate--scene .charcreate-tabpanel .charcreate-grid::-webkit-scrollbar {
   display: none;
+}
+
+/* **A row of choices that goes round** (`ui/OptionCarousel.ts`; Jim, 21 Dec
+   2026: "should be an infinite carousel with currently chosen in the
+   middle"). The row is a window and the track slides behind it; the copies
+   either side are what make it endless. Vertical drags are left to the page,
+   sideways ones are the carousel's. It fades out at both ends, so a row that
+   goes on round reads as going on. */
+.option-carousel {
+  position: relative;
+  overflow: hidden;
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: grab;
+  -webkit-mask-image: linear-gradient(to right, transparent 0, #000 2rem, #000 calc(100% - 2rem), transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0, #000 2rem, #000 calc(100% - 2rem), transparent 100%);
+}
+
+.option-carousel--dragging {
+  cursor: grabbing;
+}
+
+/* Every choice fits: a plain row, each once, centred — nothing goes on past
+   the ends, so nothing fades there. */
+.option-carousel--fits {
+  cursor: default;
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+
+.option-carousel-track {
+  position: relative;
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 0.5rem;
+  width: max-content;
+  will-change: transform;
+}
+
+.option-carousel-track > * {
+  flex: none;
+}
+
+/* A picture in a button is part of the button: never dragged on its own. */
+.option-carousel img {
+  -webkit-user-drag: none;
+  pointer-events: none;
+}
+
+/* In the room's tray, room above and below for a selected button's ring and lift. */
+.charcreate--scene .charcreate-tabpanel .option-carousel {
+  display: block;
+  overflow: hidden;
+  padding: 0.5rem 0;
+  touch-action: pan-y;
 }
 
 .charcreate--scene .charcreate-swatch {
@@ -4164,12 +4069,12 @@ body:has(.parkmap[data-open='true']) #app {
     overflow-y: auto;
     scrollbar-gutter: stable both-edges;
     -webkit-overflow-scrolling: touch;
-    /* Inline padding because this is now the scroll box, and `.charcreate-row`
-       hangs its "Suggested!" badge 0.375rem outside its own right edge — with
-       nothing to hang into, `overflow-y: auto` (which forces `overflow-x` to
-       `auto` too) would find 0.375rem of horizontal scroll to offer. The top
-       padding is the seam under the preview band, so it reads as a band and it
-       is obvious the pane below is the thing that moves. */
+    /* Inline padding because this is now the scroll box, and a selected
+       card's ring and lift reach a little outside its own box — with nothing
+       to reach into, `overflow-y: auto` (which forces `overflow-x` to `auto`
+       too) would find a sliver of horizontal scroll to offer. The top padding
+       is the seam under the preview band, so it reads as a band and it is
+       obvious the pane below is the thing that moves. */
     padding: 0.5rem 0.5rem 0;
     border-top: 0.125rem solid rgba(74, 58, 82, 0.08);
   }
@@ -5926,109 +5831,39 @@ body:has(.parkmap[data-open='true']) #app {
   }
 }
 
-/* ============================================================ THE TELLY REMOTE
-   `ui/TvRemote.ts`: the big picture buttons she presses while she sits
-   watching the suite's telly, and the round × that gets her up. Down the
-   right on a wide screen, across the top on a tall one — never over her (the
-   PLAYER RULE; her comfy view has her in the bottom-left corner). */
-.tv-remote {
+/* ============================================================ THE TELLY'S SUBTITLES
+   `ui/TvSubtitles.ts`: never on the picture — along the bottom of the window,
+   centred, beside the remote in the corner (Jim, 21 Dec 2026: "just show them
+   in the huge amount of free space we have"). The box is placed by
+   `tvLayout`; the words sit on its bottom edge and a long line grows upwards.
+   Bold and plain, a size down from the biggest, on a dark pill that hugs
+   them. (The remote itself is in the world: `art/models/tvRemote.ts`.) */
+.tv-subtitles {
   position: absolute;
   z-index: 6;
   display: flex;
-  gap: 0.8rem;
-  align-items: flex-end;
-  flex-direction: column;
-  top: 1rem;
-  right: 1rem;
+  justify-content: center;
+  box-sizing: border-box;
   pointer-events: none;
   opacity: 0;
-  transform: translateX(1.5rem);
-  transition:
-    opacity 240ms ease,
-    transform 240ms ease;
+  transition: opacity 180ms ease;
 }
 
-.tv-remote[data-shown='true'] {
+.tv-subtitles[data-shown='true'] {
   opacity: 1;
-  transform: none;
 }
 
-.tv-remote[data-shown='true'] > * {
-  pointer-events: auto;
-}
-
-.tv-remote-shows {
-  display: flex;
-  flex-direction: column;
-  gap: 0.8rem;
-}
-
-/* Three high down the right, under the ×: on a short screen (a phone held
-   sideways) they shrink to fit the height rather than run off the bottom. */
-.tv-remote-show {
-  height: min(5.35rem, calc((100dvh - 7rem) / 3 - 0.8rem));
-  width: auto;
-  aspect-ratio: 16 / 9;
-  padding: 0;
-  border: 0.3rem solid var(--lgp-cream);
-  border-radius: 1rem;
-  background-size: cover;
-  background-position: center;
-  box-shadow: var(--lgp-shadow);
-  cursor: pointer;
-  opacity: 0.82;
-  transition:
-    transform 160ms ease,
-    opacity 160ms ease;
-}
-
-.tv-remote-show[data-on='true'] {
-  opacity: 1;
-  border-color: var(--lgp-pink-deep);
-  transform: scale(1.06);
-}
-
-.tv-remote-off {
-  flex: none;
-  width: 3.2rem;
-  height: 3.2rem;
-  border: 0.25rem solid var(--lgp-cream);
-  border-radius: 50%;
-  background: var(--lgp-pink);
-  color: var(--lgp-ink);
-  font-size: var(--lgp-text-xl);
+.tv-subtitles-text {
+  max-width: 100%;
+  padding: 0.15rem 0.8rem 0.25rem;
+  border-radius: 0.7rem;
+  background: rgba(46, 32, 56, 0.78);
+  color: var(--lgp-cream);
+  font-family: var(--lgp-font);
+  font-size: var(--lgp-text-md);
   font-weight: 800;
-  line-height: 1;
-  box-shadow: var(--lgp-shadow);
-  cursor: pointer;
+  line-height: 1.25;
+  text-align: center;
+  text-wrap: balance;
 }
 
-/* Across the top on a tall screen: the pictures share the width that is left
-   beside the ×, so three of them fit a phone (the first cut ran the third off
-   the edge and squeezed the × into an oval). */
-@media (orientation: portrait) {
-  .tv-remote {
-    flex-direction: row;
-    align-items: flex-start;
-    left: 1rem;
-    transform: translateY(-1.5rem);
-  }
-
-  .tv-remote-shows {
-    flex-direction: row;
-    flex: 1;
-    min-width: 0;
-    gap: 0.6rem;
-    justify-content: center;
-  }
-
-  .tv-remote-show {
-    flex: 1 1 0;
-    min-width: 0;
-    max-width: 9.5rem;
-    width: auto;
-    height: auto;
-    aspect-ratio: 16 / 9;
-    border-radius: 0.7rem;
-  }
-}

@@ -17,7 +17,7 @@ import {
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CAMERA_PITCH_DEGREES } from '../core/constants';
 import { PALETTE } from '../core/palette';
-import { COARSE_TILE_SIZE_M, TiledInstances } from '../core/tiledInstances';
+import { TiledInstances } from '../core/tiledInstances';
 import { glowTexture } from '../core/textures';
 import { clamp01, lerp, Rng, smoothstep } from '../core/mathUtils';
 import { placeOnSphere, terrainHeight, tiltToSphere } from './terrain';
@@ -431,7 +431,6 @@ export class TreeLights implements GameSystem {
       material: this.bulbMaterial,
       matrices: bulbMatrices,
       colors: bulbColours,
-      tileSize: COARSE_TILE_SIZE_M,
     });
     this.group.add(this.bulbs.group);
 

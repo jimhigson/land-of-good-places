@@ -61,8 +61,13 @@ import { KID_REST_GAZE_PITCH } from '../art/models/kid';
  * `'hanging'` is **under a parachute**: both hands up on the lines, legs
  * dangling and kicking a little, looking down at the park she is floating
  * over — see {@link applyHangingPose}.
+ *
+ * `'watching'` is **sat on the hotel suite's sofa with the telly's remote held
+ * up in her left hand** (Jim, 20 Dec 2026: a 3D remote *"held in the actual
+ * player's hand"*): the listening pose, her left arm raised out in front of
+ * her; see {@link applyWatchingPose}.
  */
-export type RidePosture = 'seated' | 'reclined' | 'walking' | 'sleeping' | 'dining' | 'listening' | 'hanging';
+export type RidePosture = 'seated' | 'reclined' | 'walking' | 'sleeping' | 'dining' | 'listening' | 'watching' | 'hanging';
 
 /**
  * How far back a reclining rider lies, in radians about her own left-right axis.
@@ -297,6 +302,10 @@ export function applyRidePose(
   }
   if (posture === 'hanging') {
     applyHangingPose(model, elapsed);
+    return;
+  }
+  if (posture === 'watching') {
+    applyWatchingPose(model, elapsed);
     return;
   }
   // Upright again, in case the last ride laid her down. The recline turns
@@ -708,3 +717,27 @@ const HANG_KICK = 0.16;
 const HANG_KICK_RATE = 2.4;
 /** Chin down at the park below, radians (positive tips it up, as the flight pose's does). */
 const HANG_CHIN = -0.18;
+
+/**
+ * Her left arm, held up and out in front of her with the telly's remote in
+ * that hand: forward (negative `x` is forward, {@link LISTEN_ARM_X}'s sign) to
+ * a little above level, and turned in (`z`) a little, so the hand is just to
+ * her side of her middle. Tuned against the watching view itself (`SuiteTv`):
+ * turned in further, the remote stood square in front of the middle of her
+ * pets' row and hid a small one; turned out, on a phone held upright, it went
+ * so far to the side the view had to widen to keep it.
+ */
+export const WATCH_REMOTE_ARM_X = -2.2;
+export const WATCH_REMOTE_ARM_Z = 0.2;
+
+/**
+ * **Sat watching the hotel telly, the remote held up** — the listening pose,
+ * with her left arm raised to hold it out in front of her where she, and the
+ * view from her eyes, can see its buttons. Still, not swaying: the remote is
+ * what she taps, and a target that drifts is harder for a small finger.
+ */
+export function applyWatchingPose(model: RidePoseTarget, elapsed: number): void {
+  applyListeningPose(model, elapsed);
+  model.leftArm.rotation.x = WATCH_REMOTE_ARM_X;
+  model.leftArm.rotation.z = WATCH_REMOTE_ARM_Z;
+}

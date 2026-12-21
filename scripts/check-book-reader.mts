@@ -1579,14 +1579,31 @@ try {
     `shown off: ${JSON.stringify(shownOff)}`,
   );
   await page.evaluate(() => (window as unknown as { game: any }).game.cuteODex.openBook());
-  const bookmark = `.dex-cubby[data-book="${READ_THROUGH}"]`;
-  const found = await page.waitForSelector(bookmark, { timeout: 10_000 }).then(() => true).catch(() => false);
-  assert(found, 'its bookmark is in the Cute-o-dex', found ? `${bookmark} is there` : `${bookmark} is missing`);
+  // The shelf is drawn in 3D, not built of buttons: where the bookmark's space
+  // is on the page is asked of the shelf itself, once it has scrolled to it.
+  const bookmark = bookCollectionId(READ_THROUGH);
+  const bookmarkAt = await page
+    .waitForFunction(
+      (id) => {
+        const probe = (window as unknown as { game: any }).game.cuteODex.shelfProbe();
+        if (!probe?.ready() || !probe.cubby(id)) return null;
+        probe.scrollTo(id);
+        return probe.openingRect(id) as { x: number; y: number; w: number; h: number } | null;
+      },
+      bookmark,
+      { timeout: 10_000 },
+    )
+    .then((handle) => handle.jsonValue())
+    .catch(() => null);
+  const found = bookmarkAt !== null;
+  assert(found, 'its bookmark is in the Cute-o-dex', found ? `${bookmark} is on the shelf` : `${bookmark} is missing`);
+  await nextFrames(page);
   await page.screenshot({ path: `${SHOTS}/cute-o-dex-books.png` });
-  if (found) {
+  if (bookmarkAt) {
     // Two presses, the SELECTION rule: the first chooses the book's space on
-    // the shelf, the second is the tray's "Read it again!".
-    await page.click(bookmark);
+    // the shelf — a real click, picked by the shelf's own ray — the second is
+    // the tray's "Read it again!".
+    await page.mouse.click(bookmarkAt.x + bookmarkAt.w / 2, bookmarkAt.y + bookmarkAt.h / 2);
     await page.click('.dex-tray .dex-use').catch(() => {});
     const again = await page
       .waitForFunction(
@@ -1813,31 +1830,32 @@ try {
     // Past any opening transition: what is read is the drawn space, settled.
     await shelfPage.waitForTimeout(600);
     await nextFrames(shelfPage);
+    // The shelf is fetched the first time the book opens: wait for it to be stocked.
+    await shelfPage
+      .waitForFunction(() => (window as unknown as { game: any }).game.cuteODex.shelfProbe()?.ready() === true, undefined, { timeout: 15_000 })
+      .catch(() => {});
     const cardSpace = await shelfPage.evaluate(() => {
-      const cubby = document.querySelector<HTMLElement>(".dex-cubby[data-id='card.library']");
-      const label = cubby?.querySelector<HTMLElement>('.dex-cubby-label');
-      if (!cubby || !label) return null;
-      cubby.scrollIntoView({ block: 'nearest' });
-      const drawn = Number(getComputedStyle(label).opacity);
-      // CONTROL: the shelf's own "not found yet" mark, by hand, must read as faded to this same instrument.
-      const had = cubby.dataset.found;
-      cubby.dataset.found = 'false';
-      const faded = Number(getComputedStyle(label).opacity);
-      if (had === undefined) delete cubby.dataset.found;
-      else cubby.dataset.found = had;
-      const shelf = cubby.closest('.dex-section')?.querySelector('.dex-heading')?.textContent ?? '';
-      return { drawn, faded, found: had ?? null, name: label.textContent ?? '', shelf };
+      const probe = (window as unknown as { game: any }).game.cuteODex.shelfProbe();
+      const cubby = probe?.cubby('card.library');
+      if (!probe || !cubby) return null;
+      probe.scrollTo('card.library');
+      // The plate's strength is read back off its painted pixels.
+      // CONTROL: the same section painted again with the card marked "not found
+      // yet" must read as faded to this same instrument.
+      const faded = probe.plateStrengthIf('card.library', false) as number | null;
+      return { drawn: cubby.plateStrength as number, faded, found: cubby.found as boolean, name: cubby.words as string, shelf: cubby.shelf as string };
     });
+    await nextFrames(shelfPage);
     await shelfPage.screenshot({ path: `${SHOTS}/cute-o-dex-library-card.png` });
     assert(
-      opened && !!cardSpace && cardSpace.found === 'true' && cardSpace.drawn === 1 && cardSpace.name === 'Library card',
+      opened && !!cardSpace && cardSpace.found && cardSpace.drawn >= 0.98 && cardSpace.name === 'Library card',
       'her library card on her Cute-o-dex shelf: there, found, and drawn at full strength',
-      `the owl's press said "${carded ?? ''}"; Cute-o-dex open: ${opened}; the card's space ${cardSpace ? `on the "${cardSpace.shelf}" shelf, named "${cardSpace.name}", data-found ${cardSpace.found}, label at opacity ${cardSpace.drawn}` : 'NOT FOUND'}`,
+      `the owl's press said "${carded ?? ''}"; Cute-o-dex open: ${opened}; the card's space ${cardSpace ? `on the "${cardSpace.shelf}" shelf, named "${cardSpace.name}", found ${cardSpace.found}, plate painted at strength ${cardSpace.drawn.toFixed(3)}` : 'NOT FOUND'}`,
     );
     assert(
-      !!cardSpace && cardSpace.faded < 1,
-      "CONTROL: the same space marked 'not found yet' by hand reads as faded to the same instrument",
-      `opacity ${cardSpace?.faded ?? '?'} with data-found='false' by hand`,
+      !!cardSpace && cardSpace.faded !== null && cardSpace.faded < 0.9,
+      "CONTROL: the same space painted as 'not found yet' reads as faded to the same instrument",
+      `strength ${cardSpace?.faded?.toFixed(3) ?? '?'} painted with found=false`,
     );
   } finally {
     await shelfContext.close();
