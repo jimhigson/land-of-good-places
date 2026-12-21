@@ -183,11 +183,21 @@ Control printed first: glass area > 0 and a pet-free pass covers 0. Hop: wraps
 `parade.cheerPetsAtPlaces`, waits for the **show's own** next 'big' cue, and
 samples every frame for 90 frames (max). `?pets=N` grants N companions.
 
-### Next step (as of abe587ca0)
-1. Coverage batch (`live21/batch.sh`: 1/2/3/5 pets × 1280×720, 844×390,
-   390×844) → numbers into the PR body.
-2. Locked: check:hotel (16 'hotel wardrobe' pillar failures on 0b4ad9af4 —
-   the wardrobe is not this branch's; check whether main has them),
-   check:coplanar, check:solids. tsc, typecheck:test, build outside the lock.
-3. PR body; preview `/hotel-tv` portrait + landscape shots, sitting and
-   hopping, uploaded to `qa-screenshots` → coordinator.
+### Measured (a8ef81b43, VIEW_RISE 1.1, FIT_ROUNDS 40) — sit max / hop peak, % of the picture
+| Window | 1 pet | 2 | 3 | 5 |
+|---|---|---|---|---|
+| 1280×720 | 3.2 / 11.4 | 3.2 / 15.1 | 1.7 / 8.5 | 3.9 / 12.3 |
+| 844×390 | 3.2 / 11.3 | 3.2 / 12.7 | 1.7 / 7.1 | 3.9 / 12.1 |
+| 390×844 | 0 / 2.8 | 0 / 2.4 | 0 / 0.4 | 0 / 2.7 |
+Jim's limits 10 / 20. Controls: glass 208259 / 61027 / 64469 px, pet-free 0.
+Remote driven (`live21/interact.mjs`): hover, tap, keys, miss, off, pets
+back — all ok at 1280×720 (3 pets), 844×390 (5), 390×844 (3).
+
+### Next step
+1. Locked checks on the clean tree (`live21/locked-r3.sh`, logs `r4-*`):
+   check:hotel had 16 'hotel wardrobe' pillar failures on 0b4ad9af4 — the
+   wardrobe is not this branch's; `locked-main.sh` runs check:hotel on
+   origin/main (worktree `hotel-tv-main-probe`, remove after) to tell.
+2. CI green on the head; preview `/hotel-tv` portrait + landscape shots,
+   sitting and hopping, to `qa-screenshots` → coordinator.
+3. PR body is updated (round 3 section + table); add the preview shots.
