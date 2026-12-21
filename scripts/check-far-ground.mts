@@ -8,6 +8,8 @@
  * MUTATE=exact pnpm run check:far-ground    # control: every cap exactly the eye's need, no slack — must pass (3)
  * MUTATE=short pnpm run check:far-ground    # control: every cap 2° short of the need — must go red on (3)
  * MUTATE=nudge pnpm run check:far-ground    # control: one rim vertex 1 mm out — must go red on (1)
+ * MUTATE=trees-drop pnpm run check:far-ground   # control: half of every choice of trees not drawn — must go red on (3)
+ * MUTATE=trees-all pnpm run check:far-ground    # control: every tree drawn, horizon or not — must go red on (3)
  * ```
  *
  * 1. **The join is the disc's own rim.** The far ground's first ring and the
@@ -25,6 +27,15 @@
  *    over the curve of the ball must be among the cells drawn. The sight test
  *    here is written from the geometry (a point is hidden when the straight
  *    line to it passes through the ball), not borrowed from the module.
+ *    **The road and the trees the same way** (`farScenery.ts`). Every stretch
+ *    of the road round the planet with a corner in sight is drawn — a stretch
+ *    missing would be an end to it, and the road has none. Every far tree
+ *    whose top is in sight and whose canopy is in the camera's view is drawn,
+ *    at one level or the other; and no patch of trees is drawn when every
+ *    tree in it is past the horizon even at the tallest a far tree can be —
+ *    what is over the horizon is never drawn. Trees are chosen by patch, so
+ *    a drawn patch may hold a tree or two just over the horizon; how many is
+ *    printed.
  * 4. **Rebuilds are rare.** Three synthetic camera paths — the follow camera
  *    on a walk across the park and round its edge, a balloon-like loop out
  *    past the wall and in towards the middle while climbing and sinking, and a
@@ -39,11 +50,11 @@
  */
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { BufferAttribute, Mesh, PerspectiveCamera, Vector3 } from 'three';
+import { BufferAttribute, Frustum, Matrix4, Mesh, PerspectiveCamera, Sphere, Vector3, type InstancedMesh } from 'three';
 import { SUPPORTED_PARK_SEEDS } from '../src/world/parkSeedPool.ts';
 
 const MUTATE = process.env['MUTATE'] ?? '';
-if (MUTATE && !['exact', 'short', 'nudge'].includes(MUTATE)) throw new Error(`check:far-ground: unknown MUTATE=${MUTATE}`);
+if (MUTATE && !['exact', 'short', 'nudge', 'trees-drop', 'trees-all'].includes(MUTATE)) throw new Error(`check:far-ground: unknown MUTATE=${MUTATE}`);
 /** At most one rebuild per this many metres of the eye's travel, on every path. */
 const METRES_PER_REBUILD = 150;
 
@@ -92,8 +103,11 @@ const { PLANET_CENTRE_WORLD_Y, PLANET_RADIUS } = await import('../src/world/geo/
 const { GROUND_WAVE_MAX_DIP, terrainHeight, upAt } = await import('../src/world/terrain.ts');
 const { TERRAIN_SEGMENTS, TERRAIN_SEGMENTS_AROUND } = await import('../src/core/constants.ts');
 const { terrainEdgeRadius } = await import('../src/world/boundary.ts');
-const { FarGround, groundInSightAngle } = await import('../src/world/farGround.ts');
+const { FarGround, groundInSightAngle, inSightAngle } = await import('../src/world/farGround.ts');
 type FarGround = InstanceType<typeof FarGround>;
+const { FarTrees, farTreePatch, FAR_TREE_TALLEST_RADIUS } = await import('../src/world/farTrees.ts');
+type FarTrees = InstanceType<typeof FarTrees>;
+const { ROAD_COLUMNS } = await import('../src/world/entrance/Entrance.ts');
 
 let failures = 0;
 const fail = (message: string): void => {
@@ -116,7 +130,19 @@ if (MUTATE === 'exact' || MUTATE === 'short') {
   };
 }
 
+// The controls on (3)'s trees: half of every choice left undrawn (the
+// instrument must see trees missing), or the choosing switched off so every
+// tree is drawn (it must see patches drawn wholly past the horizon).
+if (MUTATE === 'trees-drop') {
+  const choose = FarTrees.prototype.chooseFor;
+  FarTrees.prototype.chooseFor = function (this: FarTrees, camera) {
+    choose.call(this, camera);
+    for (const mesh of this.meshes) mesh.count = Math.floor(mesh.count / 2);
+  };
+}
+
 const park = buildHeadlessPark();
+if (MUTATE === 'trees-all') park.world.farScenery.trees.stopCulling();
 const far = park.world.garden.farGround;
 const terrain = park.world.garden.group.getObjectByName('terrain') as Mesh | undefined;
 if (!terrain) throw new Error('no terrain mesh in the garden');
@@ -191,6 +217,34 @@ function inSight(eye: Vector3, p: Vector3): boolean {
 let eyesChecked = 0;
 let cellsSeen = 0;
 let missing = 0;
+
+// The road round the planet: rows of ROAD_COLUMNS + 1 corners, a stretch between each two rows.
+const road = park.world.farScenery.road.mesh;
+const roadPosition = road.geometry.getAttribute('position') as BufferAttribute;
+const roadIndex = road.geometry.getIndex() as BufferAttribute;
+const roadRow = ROAD_COLUMNS + 1;
+const roadStretches = roadPosition.count / roadRow - 1;
+const roadDrawn = new Uint8Array(roadStretches);
+let roadSeen = 0;
+let roadMissing = 0;
+
+// The trees: every one as planted, and what each choice draws.
+const trees = park.world.farScenery.trees;
+const planted = trees.planted();
+const treePatch = planted.map((tree) => farTreePatch(new Vector3(tree.foot.x, tree.foot.y - PLANET_CENTRE_WORLD_Y, tree.foot.z).normalize()));
+const treeUp = planted.map((tree) => new Vector3(tree.canopy.x, tree.canopy.y - PLANET_CENTRE_WORLD_Y, tree.canopy.z).normalize());
+const treeTop = planted.map((tree, i) => new Vector3(tree.canopy.x, tree.canopy.y - PLANET_CENTRE_WORLD_Y, tree.canopy.z).addScaledVector(treeUp[i]!, tree.reach));
+const drawnKey = (x: number, y: number, z: number): string => `${Math.fround(x)},${Math.fround(y)},${Math.fround(z)}`;
+const plantedKey = planted.map((tree) => drawnKey(tree.canopy.x, tree.canopy.y, tree.canopy.z));
+const frustum = new Frustum();
+const viewProjection = new Matrix4();
+const canopySphere = new Sphere();
+const lookAt = new Vector3();
+let treesSeen = 0;
+let treesMissing = 0;
+let treesDrawn = 0;
+let treesDrawnPastHorizon = 0;
+let patchesDrawnPastHorizon = 0;
 function follow(x: number, y: number, z: number): void {
   camera.position.set(x, y, z);
   camera.updateMatrixWorld(true);
@@ -222,6 +276,76 @@ function coverage(x: number, y: number, z: number, label: string): void {
       missing += 1;
       if (missing <= 5) fail(`${label}: eye (${x.toFixed(1)}, ${y.toFixed(1)}, ${z.toFixed(1)}) sees cell ${cell} (ring ${ring}) and it is not drawn`);
     }
+  }
+
+  // The road: a stretch's first index is its first row's first corner.
+  roadDrawn.fill(0);
+  const roadCount = Math.min(road.geometry.drawRange.count, roadIndex.count);
+  for (let k = 0; k < roadCount; k += ROAD_COLUMNS * 6) roadDrawn[Math.floor(roadIndex.getX(k) / roadRow)] = 1;
+  for (let stretch = 0; stretch < roadStretches; stretch += 1) {
+    let seen = false;
+    for (const v of [stretch * roadRow, stretch * roadRow + ROAD_COLUMNS, (stretch + 1) * roadRow, (stretch + 1) * roadRow + ROAD_COLUMNS]) {
+      corner.set(roadPosition.getX(v), roadPosition.getY(v) - PLANET_CENTRE_WORLD_Y, roadPosition.getZ(v));
+      if (inSight(eyeFromCentre, corner)) {
+        seen = true;
+        break;
+      }
+    }
+    if (!seen) continue;
+    roadSeen += 1;
+    if (!roadDrawn[stretch]) {
+      roadMissing += 1;
+      if (roadMissing <= 5) fail(`${label}: eye (${x.toFixed(1)}, ${y.toFixed(1)}, ${z.toFixed(1)}) sees stretch ${stretch} of the road round the planet and it is not drawn — an end to the road`);
+    }
+  }
+
+  // The trees, through a camera turned a different way at every eye.
+  const turn = eyesChecked * 2.399963;
+  lookAt.set(x + Math.cos(turn), y - 0.3, z + Math.sin(turn));
+  camera.lookAt(lookAt);
+  camera.updateMatrixWorld(true);
+  camera.updateProjectionMatrix();
+  trees.chooseFor(camera);
+  viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+  frustum.setFromProjectionMatrix(viewProjection);
+  const drawnTrees = new Set<string>();
+  for (const mesh of [trees.meshes[1], trees.meshes[3]] as InstancedMesh[]) {
+    const array = mesh.instanceMatrix.array;
+    for (let i = 0; i < mesh.count; i += 1) drawnTrees.add(drawnKey(array[i * 16 + 12]!, array[i * 16 + 13]!, array[i * 16 + 14]!));
+  }
+  const eyeRadius = eyeFromCentre.length();
+  const tallestHorizon = inSightAngle(eyeRadius, FAR_TREE_TALLEST_RADIUS);
+  const eyeUp = eyeFromCentre.clone().divideScalar(eyeRadius);
+  const patchReachesSight = new Map<number, boolean>();
+  const patchDrawnCount = new Map<number, number>();
+  for (let i = 0; i < planted.length; i += 1) {
+    const tree = planted[i]!;
+    const inView = inSight(eyeFromCentre, treeTop[i]!);
+    const drawnHere = drawnTrees.has(plantedKey[i]!);
+    if (inView) {
+      canopySphere.center.copy(tree.canopy);
+      canopySphere.radius = tree.reach;
+      if (frustum.intersectsSphere(canopySphere)) {
+        treesSeen += 1;
+        if (!drawnHere) {
+          treesMissing += 1;
+          if (treesMissing <= 5) fail(`${label}: eye (${x.toFixed(1)}, ${y.toFixed(1)}, ${z.toFixed(1)}) sees the far tree at (${tree.canopy.x.toFixed(1)}, ${tree.canopy.y.toFixed(1)}, ${tree.canopy.z.toFixed(1)}) and it is not drawn`);
+        }
+      }
+    }
+    if (!drawnHere) continue;
+    treesDrawn += 1;
+    if (!inView) treesDrawnPastHorizon += 1;
+    // Could this tree be in sight at the tallest a far tree can be?
+    const off = Math.acos(Math.min(1, Math.max(-1, eyeUp.dot(treeUp[i]!))));
+    const p = treePatch[i]!;
+    patchReachesSight.set(p, (patchReachesSight.get(p) ?? false) || off <= tallestHorizon);
+    patchDrawnCount.set(p, (patchDrawnCount.get(p) ?? 0) + 1);
+  }
+  for (const [p, reaches] of patchReachesSight) {
+    if (reaches) continue;
+    patchesDrawnPastHorizon += 1;
+    if (patchesDrawnPastHorizon <= 5) fail(`${label}: eye (${x.toFixed(1)}, ${y.toFixed(1)}, ${z.toFixed(1)}) has patch ${p} of far trees drawn (${patchDrawnCount.get(p)} trees) and every one is past the horizon`);
   }
 }
 
@@ -314,6 +438,15 @@ console.log(
   `(3) horizon: ${eyesChecked} eyes, ${cellsSeen} cells in sight across them, ${missing} in sight and not drawn ` +
     `(the lattice has ${cells} cells; the cap now draws ${far.stats().cellsDrawn})`,
 );
+console.log(
+  `(3) road: ${roadSeen} stretch-sightings across the eyes, ${roadMissing} in sight and not drawn (${roadStretches} stretches in the loop)`,
+);
+console.log(
+  `(3) trees: ${planted.length} planted; ${treesSeen} tree-sightings in view across the eyes, ${treesMissing} not drawn; ` +
+    `${treesDrawn} drawn, ${treesDrawnPastHorizon} of them over the horizon in a patch that reaches into sight; ${patchesDrawnPastHorizon} patch(es) drawn wholly past it`,
+);
+if (planted.length === 0) fail('no far tree was planted — (3) asserted nothing about trees');
+if (roadSeen === 0) fail('no eye saw any of the road — (3) asserted nothing about it');
 
 if (failures > 0) {
   console.error(`check:far-ground: ${failures} failure(s)${MUTATE ? ` (MUTATE=${MUTATE})` : ''}`);

@@ -504,6 +504,14 @@ function farParts(): { readonly trunk: BufferGeometry; readonly canopy: BufferGe
   return farPartsCache;
 }
 
+/** Which patch of the far trees a unit direction from the planet's centre falls in: for a check grouping what is drawn. */
+export function farTreePatch(direction: Readonly<Vector3>): number {
+  return patchIndex(direction);
+}
+
+/** The furthest from the planet's centre any far tree can reach: what the horizon test is made against. */
+export const FAR_TREE_TALLEST_RADIUS = TALLEST_RADIUS;
+
 /** Which patch a unit direction falls in: the cube face it points through, then a cell of that face. */
 function patchIndex(direction: Readonly<Vector3>): number {
   const ax = Math.abs(direction.x);
