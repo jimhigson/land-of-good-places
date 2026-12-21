@@ -38,3 +38,14 @@ the preview link + shots to the coordinator.
   touch (CDP), tap, and press the arrows.
 - Pad: `Game` dressUp branch → `DressUpScene.steer(input.gamepadFrame, dt)`
   → `CharacterCreation.nav`.
+
+## 21 Dec, later
+- Coordinator: wrap up, no new scope; creator rework on hold until told.
+- PR #1024 marked ready at 5d2abb39f (main merged in, tsc and build pass,
+  script sets unchanged). Shots and measurements are in a PR comment
+  (qa-screenshots 24a5ff5da/1024-wardrobe-tab-icons).
+- Left: CI's preview comment → load /wardrobe on it
+  (`scratchpad/ti/run-preview.sh <origin>` under the lock) → send the link
+  and shots to the coordinator.
+- The adoption red on bcb13395d was main's (#1013 moved layout.ts; #1022
+  fixed the check's patch). Green on 9bd583c16.
