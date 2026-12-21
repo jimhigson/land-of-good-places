@@ -107,6 +107,10 @@ export const RIDE_DEEP_LINKS: Readonly<Record<string, string>> = {
   // stood a step in front of it, facing it, the room's bounds hers — one step
   // forward and her clothes open. See `Hotel.requestEnterWardrobe`.
   '/hotel-wardrobe': 'hotelWardrobe',
+  // …and already in it, being dressed (Jim, 21 Dec 2026): stood inside it
+  // facing out, the view sweeping in to her and her clothes' buttons along the
+  // bottom — see `Hotel.requestEnterDressing` and `ui/DressUpScene.ts`.
+  '/wardrobe': 'hotelDressing',
   // The suite's big telly (Jim, 20 Dec 2026): sat on its sofa in the lounge,
   // the telly on and the remote up — see `Hotel.requestEnterTv`.
   '/hotel-tv': 'hotelTv',
