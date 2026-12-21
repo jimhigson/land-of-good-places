@@ -945,6 +945,8 @@ async function child(seed: number): Promise<void> {
   const parade = quietly(() => new Parade(player as never, world, camera));
   park.scene.add(parade.group);
   parade.setNavGrid(navGrid);
+  // As `Game` wires it: her line keeps out of where her tap route goes.
+  parade.watchWayAhead((out, reach) => navigator.wayAhead(out, reach));
   const line: Line = { parade, followers: (parade as unknown as { members: Line['followers'] }).members };
   const pets: PetReport[] = petJourneys.map(({ pair, dt }) => {
     const { run, metres } = runJourney(pair, dt, 'dash', navigator, false, line);
