@@ -169,9 +169,10 @@ export interface ZoneAction {
    * The thing the chip is about, when it is a thing with a model — drawn as a
    * picture of that model in place of {@link glyph}, which stays as the
    * fallback (`ui/thingIcon.ts`). The ice cream counter's chip shows our ice
-   * cream, a flower's chip that flower.
+   * cream, a flower's chip that flower. `null` when the thing it would picture
+   * is not there to picture, which shows {@link glyph}.
    */
-  readonly thing?: IconThing;
+  readonly thing?: IconThing | null;
   run(): void;
 }
 

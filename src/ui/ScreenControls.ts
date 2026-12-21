@@ -1,6 +1,10 @@
 import { isTouchDevice } from '../core/device';
 import type { InputSystem } from '../core/input';
 import { setDataFlag } from './dataFlag';
+import { catalogueThing, thingIcon } from './thingIcon';
+
+/** The jet pack in the catalogue — the hop button's picture once she can fly. */
+const JETPACK_ID = 'gear.jetpack';
 
 /**
  * The on-screen **hop** button in the bottom-right corner — and, once there is
@@ -93,7 +97,11 @@ export class ScreenControls {
     this.jetpackAvailable = available;
     this.hop?.classList.toggle('screen-btn--jetpack', available);
     this.hop?.setAttribute('aria-label', available ? 'Hop, or hold to fly' : 'Hop');
-    if (this.hopGlyph) this.hopGlyph.textContent = available ? '🚀' : '⤴';
+    // The jet pack she is wearing, as the shop sells it (`ui/thingIcon.ts`); the arrow for a plain hop.
+    if (this.hopGlyph) {
+      if (available) this.hopGlyph.replaceChildren(thingIcon(catalogueThing(JETPACK_ID), '🚀'));
+      else this.hopGlyph.textContent = '⤴';
+    }
     if (this.hopLabel) this.hopLabel.textContent = available ? 'hold to fly' : 'hop';
   }
 
