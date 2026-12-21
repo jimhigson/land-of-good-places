@@ -909,6 +909,8 @@ export class ItemCull {
   private readonly roamers = new Map<Object3D, Roamer>();
   private readonly lefts = new Map<Object3D, string>();
   private built = false;
+  /** Something arrived since the declarations were last read. */
+  private rootsStale = false;
   private readonly listener = (event: { type: string; child?: Object3D | null; target?: unknown }): void => this.heard(event);
   private stampCounter = 1;
 
@@ -1147,7 +1149,9 @@ export class ItemCull {
       let top: Object3D = child;
       while (top.parent) top = top.parent;
       if (top !== this.scene) return;
-      this.readRoots();
+      // The declarations are read again before the next filing, once, not
+      // per child: a ride boarding adds a thousand at a time.
+      this.rootsStale = true;
       this.listenUnder(child);
     } else if (event.type === 'childremoved') {
       child.traverse((node) => this.unfile(node));
@@ -1158,6 +1162,10 @@ export class ItemCull {
   private fileQueued(budgetMs: number): void {
     const t0 = performance.now();
     let filed = false;
+    if (this.rootsStale && this.queue.length > 0) {
+      this.rootsStale = false;
+      this.readRoots();
+    }
     while (this.queue.length > 0 || this.refileQueue.size > 0) {
       if (performance.now() - t0 > budgetMs) break;
       const refile = this.refileQueue.values().next();
