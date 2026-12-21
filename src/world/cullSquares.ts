@@ -1,6 +1,6 @@
 /**
  * **The squares the item culler files the world into** (`world/itemCull.ts`).
- * A boot-safe leaf, like `itemDeclarations.ts`: the culler is a lazy chunk, but
+ * A boot-safe leaf: the culler is a lazy chunk, but
  * what it files has to be laid out by square *before* it arrives — instances
  * are sorted by square where they are made (`core/tiledInstances.ts`), so a
  * square's instances are one contiguous run of the buffer the graphics card
@@ -33,6 +33,24 @@
  * order at #991's eight spots: fewer draws at six of the eight with no gap
  * bridged, and fewer wasted triangles at all eight when short gaps are.
  */
+
+/**
+ * **The opt-out: "this culls itself, leave it out of the grid."** Put a reason
+ * under this key in the `userData` of a mesh, or of any node above it, *before*
+ * it is added to the scene:
+ *
+ * ```ts
+ * farGround.userData[CULLS_ITSELF] = 'far ground: rebuilt round the camera';
+ * ```
+ *
+ * The culler then never files it or anything under it: three draws it exactly
+ * as it would with no culler, and `check:cull-audit` lists it as
+ * `three:<reason>`. For anything that is built to be drawn whole, or whose
+ * geometry is rewritten as the camera moves — a filed mesh is held to the
+ * triangles it had when it was filed. Here, in a boot-safe leaf, so a marker
+ * does not pull the culler's lazy chunk into the boot.
+ */
+export const CULLS_ITSELF = 'cullsItself';
 
 /** The side of a square, in metres. */
 export const CULL_SQUARE_M = 8;

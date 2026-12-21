@@ -184,3 +184,13 @@ Draw technique:
 ### Load
 - A macOS VM (`com.apple.Virtualization.VirtualMachine`, up 2 days 22 h,
   ~1000% CPU) keeps `uptime` load at ~19-21. Not ours.
+
+### Opt-out for a mesh that culls itself (coordinator, 21 Dec)
+- `CULLS_ITSELF` (`src/world/cullSquares.ts`, boot-safe, key `'cullsItself'`):
+  `mesh.userData[CULLS_ITSELF] = '<reason>'` on the mesh or any node above it,
+  **before** it is added to the scene. The culler never files it or anything
+  under it; three draws it as with no culler; the audit's registry shows it as
+  `three:<reason>`. For feat/ground-to-horizon's far-ground cap (rebuilt round
+  the camera, always drawn).
+- Proved in node on a bare scene: unmarked mesh -> `grid` (control), marked
+  mesh, child of a marked group, and a marked mesh added later -> `three:<reason>`.

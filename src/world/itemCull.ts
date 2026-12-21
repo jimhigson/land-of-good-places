@@ -11,7 +11,7 @@ import {
   type Scene,
   type WebGLRenderer,
 } from 'three';
-import { CULL_SQUARE_M, squareMinX, squareMinZ, squareOf, squareRank } from './cullSquares';
+import { CULL_SQUARE_M, CULLS_ITSELF, squareMinX, squareMinZ, squareOf, squareRank } from './cullSquares';
 import { HORIZON_ITEM_STRIDE, HorizonCap, HorizonEye } from './horizon';
 import type { World } from './World';
 
@@ -80,7 +80,9 @@ import type { World } from './World';
  *   once a frame each; three asks them the frustum.
  * - **Anything that draws itself** (the crowd culls and packs its own
  *   children), anything rigged, morphing or drawn with several materials is
- *   left to three, on purpose. {@link ItemCull.census} says which is which for
+ *   left to three, on purpose. So is anything marked where it is made with
+ *   `userData[CULLS_ITSELF]` (`world/cullSquares.ts`): the opt-out for a mesh
+ *   built to be drawn whole. {@link ItemCull.census} says which is which for
  *   every drawn mesh, and `check:cull-audit` fails on a mesh nobody decided.
  *
  * ## The world is not walked per frame
@@ -1202,6 +1204,9 @@ export class ItemCull {
       if (roamer) return new RoamerMember(roamer);
       const left = this.lefts.get(at);
       if (left !== undefined) return new Left(`three:${left}`);
+      // Marked where it is made: see `CULLS_ITSELF`.
+      const marked: unknown = at.userData[CULLS_ITSELF];
+      if (typeof marked === 'string') return new Left(`three:${marked}`);
     }
     return null;
   }
