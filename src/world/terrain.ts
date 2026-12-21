@@ -75,6 +75,11 @@ export function terrainHeight(x: number, z: number): number {
   return base * (rise / GROUND_SPHERE_RADIUS) - fall;
 }
 
+/** The three waves' amplitudes, before {@link TERRAIN_HEIGHT_SCALE}; read by {@link GROUND_WAVE_MAX_DIP} too. */
+const WAVE_BROAD = 0.62;
+const WAVE_MEDIUM = 0.3;
+const WAVE_FINE = 0.34;
+
 /**
  * The rolling sine waves, in metres of displacement **along the local surface
  * normal** — not in metres of world Y.
@@ -153,11 +158,21 @@ export function capMesh(
 }
 
 export function groundWaves(x: number, z: number): number {
-  const broad = Math.sin(x * 0.055) * Math.cos(z * 0.048) * 0.62;
-  const medium = Math.sin(x * 0.108 + 1.7) * Math.sin(z * 0.094 - 0.6) * 0.3;
-  const fine = Math.cos((x + z) * 0.031) * 0.34;
+  const broad = Math.sin(x * 0.055) * Math.cos(z * 0.048) * WAVE_BROAD;
+  const medium = Math.sin(x * 0.108 + 1.7) * Math.sin(z * 0.094 - 0.6) * WAVE_MEDIUM;
+  const fine = Math.cos((x + z) * 0.031) * WAVE_FINE;
   return (broad + medium + fine) * TERRAIN_HEIGHT_SCALE;
 }
+
+/**
+ * **The deepest the ground can ever dip below the sphere**, in metres: every
+ * wave of {@link groundWaves} at its trough at once. A bound, not a measured
+ * low point — the three troughs need not coincide anywhere — so anything that
+ * must never be wrong about what the ground can hide (the horizon test,
+ * `world/horizon.ts`) can treat the planet as a sphere this much smaller and
+ * know the real grass is never lower than that.
+ */
+export const GROUND_WAVE_MAX_DIP = (WAVE_BROAD + WAVE_MEDIUM + WAVE_FINE) * TERRAIN_HEIGHT_SCALE;
 
 /**
  * **"Up", outdoors: away from the centre of the ground sphere.**

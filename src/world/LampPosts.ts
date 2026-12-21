@@ -8,7 +8,7 @@ import { placeOnSphere, terrainHeight } from './terrain';
 import { bendGeometryOntoSphere, sphereGridSegments } from './geo/warp';
 import type { FrameContext, GameSystem } from '../core/types';
 import type { Physics } from '../physics/Physics';
-import { COARSE_TILE_SIZE_M, TiledInstances } from '../core/tiledInstances';
+import { TiledInstances } from '../core/tiledInstances';
 import { PARK_LIGHTS_ON_ABOVE } from '../core/constants';
 
 /**
@@ -256,7 +256,6 @@ export class LampPosts implements GameSystem {
         geometry,
         material,
         matrices: lamps,
-        tileSize: COARSE_TILE_SIZE_M,
         castShadow: shadows,
         receiveShadow: shadows,
       });

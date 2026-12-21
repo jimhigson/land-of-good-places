@@ -17,7 +17,7 @@ import {
   Vector3,
 } from 'three';
 import { PALETTE } from '../../core/palette';
-import { COARSE_TILE_SIZE_M, TiledInstances } from '../../core/tiledInstances';
+import { TiledInstances } from '../../core/tiledInstances';
 import { clamp01, lerp } from '../../core/mathUtils';
 import { hazardTapeTexture } from '../../core/textures';
 import { addOutline, decal, solid, toonMaterial } from '../../art/style/materials';
@@ -550,7 +550,7 @@ export function buildRailRaceTrack(
   // instanced mesh round the whole ring, never culled: on the slide 1,806 of
   // the walk-past ring's 2,488 drawn off the screen, 21,672 triangles a frame
   // (`check:cull-audit`, #946).
-  group.add(TiledInstances.fromInstancedMesh(sleepers, { tileSize: COARSE_TILE_SIZE_M }).group);
+  group.add(TiledInstances.fromInstancedMesh(sleepers).group);
 
   // --- the black stretches ---------------------------------------------------
   //
