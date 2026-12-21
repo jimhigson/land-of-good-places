@@ -63,6 +63,8 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/railRaceRoadBounded.test.ts',
     'test/geo/core.test.ts',
     'test/geo/types.test.ts',
+    // The one outdoor park coordinate on the sphere (stage 0): pure maths, milliseconds.
+    'test/geo/parkPoint.test.ts',
     'test/groundClaims.test.ts',
     'test/input/sub-frame-tap.test.ts',
     'test/store/drawn-spaces.test.ts',
@@ -140,6 +142,8 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/library/faces-on-heads.test.ts',
     // Every path a build answers, the list the boot asks before it waits for a newer build: milliseconds.
     'test/deepLinkPaths.test.ts',
+    // The pets' wardrobe keeps every authored garment it shows inside its own sides: under a second.
+    'test/hotel/pet-wardrobe-holds-its-clothes.test.ts',
   ],
 ];
 

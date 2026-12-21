@@ -2,6 +2,8 @@
 import { loadPhysics } from './physics/rapier';
 import { CRUISER_CAR_MODEL } from './world/coaster/cruiserCarModel';
 import { WHEELCHAIR_GLB } from './art/models/wheelchair';
+import { petClothesLive, setPetClothesLive } from './state/petClothesPreview';
+import { PET_CLOTHES } from './art/models/petClothes';
 import { ARCADE_EXTERIOR_GLB } from './world/arcade/exteriorModel';
 import { REPTILE_HOUSE_EXTERIOR_GLB } from './world/reptileHouse/exteriorModel';
 import { CRUISER_STATION_MODEL } from './world/coaster/cruiserStationModel';
@@ -1311,6 +1313,11 @@ function launchGame(
   // ask. A URL a developer types, never a button a child presses, exactly as
   // `/view` and `/spawn` are.
   grantDebugPets(location.search);
+  // The pets' clothes, switched on for `/hotel-pet-wardrobe` alone — the same
+  // funnel, because the hotel decides whether to build the pets' wardrobe as
+  // it is built, in `new GameClass(...)`. Nowhere else turns them on until the
+  // Artist's real clothes replace the stand-ins (`state/petClothesPreview.ts`).
+  if (location.pathname === '/hotel-pet-wardrobe') setPetClothesLive(true);
   // `?pet=puff` — the same funnel, for one species in particular (#803).
   grantDebugPet(location.search);
   // `?wheelchair=1` (or `=0`) — the same funnel, for the same reason: her
@@ -1693,6 +1700,9 @@ async function finishLaunch(
   const preload = new Set([
     ...interiorsToPreload(gameOptions.startPlace?.space, location.pathname),
     ...ownedLazyBodies(gameStore.get()),
+    // The pets' clothes, while they are on: the hotel hangs them on its rail
+    // as it is built (`art/models/petClothes.ts`' `PET_CLOTHES`).
+    ...(petClothesLive() ? [PET_CLOTHES] : []),
   ]);
   const [GameClass] = await Promise.all([
     loadGame(),
