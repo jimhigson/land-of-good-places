@@ -238,6 +238,30 @@ interface Scene {
  * pit's balls: no scene tolerates one any more (`knownStale` was 6, now unset).
  */
 /*
+ * **Re-measured for the grid of squares** (`world/cullSquares.ts`, 21 Dec
+ * 2026; Jim: *"Don't we have a spatial index in this game?"*). The culler now
+ * files the world once into 8 m squares and draws ranges of buffers already on
+ * the card, so a square the edge of the view passes through is drawn by cell
+ * (one bound per kind in it), not item by item: more of what it draws lies
+ * just off the screen than when every item was tested, and nothing is
+ * re-uploaded per frame (the coordinator accepted the trade). Meshes whose
+ * instances are rewritten every frame (the reptiles, the ferris ride's clouds,
+ * the castle roof's clouds) are handed back to three whole rather than culled
+ * by a per-frame copy. Measured with `MEASURE=1 OUT=` on park 5, Apple M4 Pro,
+ * every control passing, per-item culling -> squares (off-screen draws /
+ * triangles):
+ *
+ *   park 1 / 6,559 -> 2 / 47,581           rail race 0 / 14,186 -> 0 / 51,014
+ *   castle deck 0 0 / 10 -> 1 / 4,439      sky cruiser 29 / 18,482 -> 30 / 57,083
+ *   castle deck 1 0 / 63,180 -> 1 / 67,813   ferris 0 / 871 -> 1 / 159,617
+ *   castle deck 2 0 / 0 -> 0 / 33,579      slide 1 / 23,007 -> 2 / 90,801
+ *   hotel 13 / 2,510 -> 9 / 4,007          library 0 / 0 -> 1 / 62,190
+ *   reptile house 0 / 112 -> 2 / 122,477   arcade 0 / 1,821 -> 0 / 2,013
+ *
+ * Every one is still below main without culling (park 50 / 286,744, reptile
+ * house 18 / 297,312, ferris 24 / 302,884 — the table below).
+ */
+/*
  * **Every figure re-measured for item culling** (`world/itemCull.ts`, branch
  * `perf/item-cull`, December 2026; Jim: *"throw batches in the bin completely
  * and treat everything as an individual item"*). The audit now measures the
@@ -259,17 +283,17 @@ interface Scene {
  * The notes below on each figure are its history before this.
  */
 const BUDGETS: Readonly<Record<string, Scene>> = {
-  park: { path: '/spawn', clock: 1, space: 'garden', offDraws: 1, offTris: 6_559 },
-  'castle deck 0': { path: '/castle?deck=0', clock: 1, space: 'castle.', offDraws: 0, offTris: 10 },
-  'castle deck 1': { path: '/castle?deck=1', clock: 1, space: 'castle.', offDraws: 0, offTris: 63_180 },
-  'castle deck 2': { path: '/castle?deck=2', clock: 1, space: 'castle.', offDraws: 0, offTris: 0 },
-  hotel: { path: '/hotel', clock: 1, space: 'hotel.', offDraws: 13, offTris: 2_510 },
-  library: { path: '/library', clock: 1, space: 'library', offDraws: 0, offTris: 0 },
-  'reptile house': { path: '/reptile-house', clock: 1, space: 'reptileHouse', offDraws: 0, offTris: 112 },
+  park: { path: '/spawn', clock: 1, space: 'garden', offDraws: 2, offTris: 47_581 },
+  'castle deck 0': { path: '/castle?deck=0', clock: 1, space: 'castle.', offDraws: 1, offTris: 4_439 },
+  'castle deck 1': { path: '/castle?deck=1', clock: 1, space: 'castle.', offDraws: 1, offTris: 67_813 },
+  'castle deck 2': { path: '/castle?deck=2', clock: 1, space: 'castle.', offDraws: 0, offTris: 33_579 },
+  hotel: { path: '/hotel', clock: 1, space: 'hotel.', offDraws: 9, offTris: 4_007 },
+  library: { path: '/library', clock: 1, space: 'library', offDraws: 1, offTris: 62_190 },
+  'reptile house': { path: '/reptile-house', clock: 1, space: 'reptileHouse', offDraws: 2, offTris: 122_477 },
   // The arcade (#791), measured on feat/arcade-791, seed 5, Apple M4 Pro: all
   // eight off-screen draws are the room's children's ponytails
   // (`npcs/kid/hair.ponytail`, frustumCulled=false), none the arcade's own.
-  arcade: { path: '/arcade', clock: 1, space: 'arcade', offDraws: 0, offTris: 1_821 },
+  arcade: { path: '/arcade', clock: 1, space: 'arcade', offDraws: 0, offTris: 2_013 },
   // **The Rail Race and the slide, re-measured on #792's park, with no headroom.**
   // Their figures were measured on main's seed-5 park, and the arcade (#791,
   // PR #792) replaces that park: the arcade's plot moved the layout, and the
@@ -363,7 +387,7 @@ const BUDGETS: Readonly<Record<string, Scene>> = {
   // 53a51625: 4 / 135,144 and 14 / 157,656) is the park too — #909's head
   // code on that park measures those figures exactly. CI's SwiftShader
   // measured the same two figures (run 49263929633, Checks shard 11).
-  'rail race': { path: '/rail-race', clock: 2, space: '', riding: true, offDraws: 0, offTris: 14_186, headroom: 1 },
+  'rail race': { path: '/rail-race', clock: 2, space: '', riding: true, offDraws: 0, offTris: 51_014, headroom: 1 },
   // **Re-measured after #958 and #962, 14 / 184,936 -> 44 / 90,058.** The
   // Skyride's lens is now first person, and its bigger cars seat children
   // beside her: one of them, drawn in full detail, sits just off the edge of
@@ -374,8 +398,8 @@ const BUDGETS: Readonly<Record<string, Scene>> = {
   // park 5 on an M4 Pro and on CI's SwiftShader (run 50493750075, shard 11):
   // the same two figures. A child's bound cut to her own size would take the
   // 29 back.
-  'sky cruiser': { path: '/sky-cruiser', clock: 2, space: '', riding: true, offDraws: 29, offTris: 18_482 },
-  ferris: { path: '/ferris', clock: 2, space: '', riding: true, offDraws: 0, offTris: 871 },
+  'sky cruiser': { path: '/sky-cruiser', clock: 2, space: '', riding: true, offDraws: 30, offTris: 57_083 },
+  ferris: { path: '/ferris', clock: 2, space: '', riding: true, offDraws: 1, offTris: 159_617 },
   // Re-measured on #792's park, and again on #895's, with no headroom: see the
   // Rail Race's notes above. Then 19 / 215,980 -> 20 / 220,962 when her body
   // on the slide got its tumble damping 4 -> 10 (`slide/SlideBody.ts`, the
@@ -385,7 +409,7 @@ const BUDGETS: Readonly<Record<string, Scene>> = {
   // at its edge. Measured the same on SwiftShader here and in CI. Then 21 /
   // 170,562 on #909's park 5, where no ball batch is off the screen: see the
   // Rail Race's notes above.
-  slide: { path: '/slide', clock: 2, space: '', riding: true, offDraws: 1, offTris: 23_007, headroom: 1 },
+  slide: { path: '/slide', clock: 2, space: '', riding: true, offDraws: 2, offTris: 90_801, headroom: 1 },
 };
 
 const at = (scene: Scene): string =>
