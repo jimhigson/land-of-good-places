@@ -351,18 +351,18 @@ export class FarTrees {
    * (`chooseFarScenery`), after the far ground has followed it.
    */
   chooseFor(camera: Camera): void {
+    const e = camera.matrixWorld.elements;
+    const eyeX = e[12] as number;
+    const eyeY = e[13] as number;
+    const eyeZ = e[14] as number;
+    this.eyeHeight = Math.hypot(eyeX, eyeY - PLANET_CENTRE_WORLD_Y, eyeZ) - PLANET_RADIUS;
     if (!this.culling) return;
     const started = performance.now();
     const ground = this.ground;
     if (ground.rebuilds !== this.candidatesFor) this.chooseCandidates();
 
-    const e = camera.matrixWorld.elements;
-    const eyeX = e[12] as number;
-    const eyeY = e[13] as number;
-    const eyeZ = e[14] as number;
     _eye.set(eyeX, eyeY - PLANET_CENTRE_WORLD_Y, eyeZ);
     const eyeRadius = _eye.length();
-    this.eyeHeight = eyeRadius - PLANET_RADIUS;
     _eye.divideScalar(eyeRadius || 1);
     const horizon = inSightAngle(eyeRadius, TALLEST_RADIUS);
     _viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
@@ -651,9 +651,11 @@ function plant(ground: FarGround, obstacles: readonly TreeObstacle[]): Planted[]
 function clearOfRoads(canopy: Vector3, foot: Vector3, reach: number, busRoadReach: number): boolean {
   const keep = ROAD_HALF_WIDTH + ROAD_MARGIN + reach;
   if (distanceToFarRoad(canopy.x, canopy.y, canopy.z, keep + 1) < keep) return false;
-  // The bus's road is a plan on the park's side of the ball, all near the park.
-  if (foot.y > PLANET_CENTRE_WORLD_Y && Math.hypot(canopy.x, canopy.z) - reach < busRoadReach &&
-    distanceToEntranceCorridor(canopy.x, canopy.z) < reach + ROAD_MARGIN) return false;
+  // The bus's road is a plan on the park's side of the ball, all near the
+  // park, laid on the ground: asked about the foot, the ground the canopy
+  // stands over (a canopy's own x, z lean off it with the planet's curve).
+  if (foot.y > PLANET_CENTRE_WORLD_Y && Math.hypot(foot.x, foot.z) - reach < busRoadReach &&
+    distanceToEntranceCorridor(foot.x, foot.z) < reach + ROAD_MARGIN) return false;
   return true;
 }
 

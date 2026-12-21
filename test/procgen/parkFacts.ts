@@ -2657,6 +2657,12 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
     const roots: import('three').Object3D[] = [];
     scene.traverse((object) => {
       if (object.name === 'foliage' || object.name === 'treeline') roots.push(object);
+      // The countryside's trees past the park (`farTrees.ts`), at the near
+      // level — which, in a park no camera has drawn, holds every one. Asked
+      // only whether they hide the arriving bus: whether they stand on a road
+      // is asked along the planet's up, not in plan, by "no far tree stands
+      // over a road" (`farSceneryFacts.ts`).
+      if (object.name === 'far-trees-trunks' || object.name === 'far-trees-canopies') roots.push(object);
     });
     const matrix = new Matrix4();
     const at = new Vector3();
@@ -2711,7 +2717,7 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
           // scale, read off the matrix that will be drawn, so a canopy is
           // measured by the canopy and a trunk by the trunk.
           const reach = Math.max(scale.x, scale.z) * Math.max(bounds.max.x, bounds.max.z);
-          const outside = distanceToEntranceCorridor(at.x, at.z);
+          const outside = object.name.startsWith('far-trees') ? Infinity : distanceToEntranceCorridor(at.x, at.z);
           if (outside < reach) {
             treesInTheBusRoad.push({
               x: at.x,

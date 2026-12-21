@@ -12,7 +12,6 @@ import {
   Quaternion,
   Mesh,
   Object3D,
-  Sphere,
   SphereGeometry,
   Vector3,
 } from 'three';
@@ -43,6 +42,7 @@ import type { Collider, Physics, Solid } from '../physics/Physics';
 // they live in a module neither scene owns and both ask.
 import { CANOPY_GREENS, FOLIAGE_GEOMETRY, facetted, fileTreeParts, foliageMaterial, makeInstanced, TREELINE_TREE, treelineTreeParts, type InstanceItem, type RolledTree, type TreeKind, type TreePart } from './treeModel';
 import { distanceToFarRoad } from './farRoadRoute';
+import { PLANET_CENTRE_WORLD_Y } from './geo';
 import { ROAD_HALF_WIDTH } from './entrance/road';
 import { type Claim } from '../boot/groundClaims';
 
@@ -1090,30 +1090,35 @@ function partInTheBusRoad(part: BufferGeometry, item: InstanceItem): boolean {
 }
 
 /**
- * Does `part`, drawn as {@link placedPart} draws `item`, reach onto the road
- * where it carries on round the planet: any corner, carried down its radial
- * to the ground, nearer the road's centre line than half its width and a
- * hand's breadth.
+ * Does `part`, drawn as {@link placedPart} draws `item`, reach over the road
+ * where it carries on round the planet: its middle, carried down its radial
+ * to the ground, nearer the road's centre line than half the road's width, a
+ * hand's breadth, and as far as the part spreads across the ground there —
+ * every drawn corner's distance from the middle, square to the planet's up.
+ * A footprint, not a corner at a time, so a wide canopy cannot straddle the
+ * road with its corners either side of it.
  */
 function partOnTheFarRoad(part: BufferGeometry, item: InstanceItem): boolean {
   const position = part.getAttribute('position');
   placementOf(item, _partMatrix);
-  // The part's own sphere first, as drawn: one question for the whole part
-  // when it is nowhere near, which is nearly every tree in the band.
-  if (!part.boundingSphere) part.computeBoundingSphere();
-  _partSphere.copy(part.boundingSphere as Sphere).applyMatrix4(_partMatrix);
-  const middle = _partSphere.center;
-  if (distanceToFarRoad(middle.x, middle.y, middle.z, FAR_ROAD_KEEP_CLEAR + _partSphere.radius + 1) >= FAR_ROAD_KEEP_CLEAR + _partSphere.radius) return false;
+  _partBox.makeEmpty();
+  for (let k = 0; k < position.count; k += 1) _partBox.expandByPoint(_drawn.fromBufferAttribute(position, k).applyMatrix4(_partMatrix));
+  const middle = _partBox.getCenter(_partMiddle);
+  const up = _partUp.set(middle.x, middle.y - PLANET_CENTRE_WORLD_Y, middle.z).normalize();
+  let reach = 0;
   for (let k = 0; k < position.count; k += 1) {
-    _drawn.fromBufferAttribute(position, k).applyMatrix4(_partMatrix);
-    if (distanceToFarRoad(_drawn.x, _drawn.y, _drawn.z) < FAR_ROAD_KEEP_CLEAR) return true;
+    const offset = _drawn.fromBufferAttribute(position, k).applyMatrix4(_partMatrix).sub(middle);
+    const along = offset.dot(up);
+    reach = Math.max(reach, Math.sqrt(Math.max(0, offset.lengthSq() - along * along)));
   }
-  return false;
+  const keep = FAR_ROAD_KEEP_CLEAR + reach;
+  return distanceToFarRoad(middle.x, middle.y, middle.z, keep + 1) < keep;
 }
 
-const _partSphere = new Sphere();
+const _partBox = new Box3();
+const _partMiddle = new Vector3();
+const _partUp = new Vector3();
 
-/** How near the far road's centre line a tree may not reach: half the road and a margin, metres. */
 const FAR_ROAD_KEEP_CLEAR = ROAD_HALF_WIDTH + 0.5;
 
 const _reach = new Box3();
