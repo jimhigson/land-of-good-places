@@ -208,6 +208,8 @@ const members = (): readonly MemberView[] => {
  * (stepping aside with no room, stuck, lost). Wrapped onto each member once.
  */
 const hopWhy = new Map<string, number>();
+/** Only hops during a scenario count: putting her line down round her at each start sends some in on purpose (`formUpAroundHer`). */
+let inRun = false;
 const watched = new WeakSet<object>();
 function watchHops(m: MemberView): void {
   if (watched.has(m)) return;
@@ -228,7 +230,7 @@ function watchHops(m: MemberView): void {
   }
   const waitForRoom = raw.waitForRoom.bind(m);
   raw.waitForRoom = (...a: unknown[]): void => {
-    if (!m.waiting) {
+    if (!m.waiting && inRun) {
       // Who asked, off the stack: the member's own method one frame up.
       const caller = /at (?:ParadeMember|Parade)\.(\w+)/.exec(new Error().stack?.split('\n').slice(2).join('\n') ?? '')?.[1] ?? '?';
       const why = inGiveWay ? `giving way, nowhere: ${raw.refused ?? '?'}` : `another rule: ${caller}`;
@@ -464,6 +466,7 @@ function runScenario(scenario: Scenario, bearing: number, count: number, tally: 
     });
     physics.step(0);
   }
+  inRun = true;
   let metres = 0;
   let seconds = 0;
   let unfinished = 0;
@@ -566,6 +569,7 @@ function runScenario(scenario: Scenario, bearing: number, count: number, tally: 
     }
   }
   letGo();
+  inRun = false;
   tally.runs += 1;
   tally.unfinished += unfinished;
   if (baseline) {
@@ -652,7 +656,7 @@ for (const [name, t] of byFamily) process.stdout.write(`  ${name.padEnd(12)} ${t
 process.stdout.write('By pets out:\n');
 for (const [count, t] of byCount) process.stdout.write(`  ${String(count).padEnd(12)} ${t.runs} runs  ${describe(t)}\n`);
 process.stdout.write(`ALL         ${total.runs} runs, ${(total.frames * DT).toFixed(0)} s walked  ${describe(total)}\n`);
-process.stdout.write('Every hop into her backpack seen, and why:\n');
+process.stdout.write('Every hop into her backpack during a scenario, and why:\n');
 if (hopWhy.size === 0) process.stdout.write('  none\n');
 for (const [why, n] of [...hopWhy].sort((a, b) => b[1] - a[1])) process.stdout.write(`  ${String(n).padStart(5)}  ${why}\n`);
 process.stderr.write(`measure:pets-give-way: ${((performance.now() - started) / 1000).toFixed(1)} s\n`);
