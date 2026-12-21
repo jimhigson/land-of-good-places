@@ -4031,6 +4031,21 @@ body:has(.parkmap[data-open='true']) #app {
   }
 }
 
+/* A phone on its side: an item card (a hat, a backpack) is its picture beside
+   its name on one line, the height of a tab, instead of a picture over a name
+   that wraps — two of those rows were half the screen, and her face got the
+   other half. */
+@media (max-height: 500px) {
+  .charcreate--scene .charcreate-tabpanel .charcreate-row {
+    flex-direction: row;
+    width: auto;
+    min-height: 3.5rem;
+    padding: 0.375rem 0.875rem 0.375rem 0.625rem;
+    white-space: nowrap;
+    gap: 0.375rem;
+  }
+}
+
 /* Wider than tall: "All done!" at the end of the tabs, so the tray is two
    rows and she has the height of the screen. */
 @media (orientation: landscape) {
