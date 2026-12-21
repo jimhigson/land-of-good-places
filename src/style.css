@@ -5826,18 +5826,18 @@ body:has(.parkmap[data-open='true']) #app {
 }
 
 /* ============================================================ THE TELLY'S SUBTITLES
-   `ui/TvSubtitles.ts`: as wide as the picture, under the telly, her pets and
-   the remote in her hand where there is room, and along the picture's bottom
-   edge where there is not. Big, bold and plain, on a dark band so they read
-   over any picture. (The remote itself is in the world, in her hand:
-   `art/models/tvRemote.ts`.) */
+   `ui/TvSubtitles.ts`: never on the picture — along the bottom of the window,
+   centred, beside the remote in the corner (Jim, 21 Dec 2026: "just show them
+   in the huge amount of free space we have"). The box is placed by
+   `tvLayout`; the words sit on its bottom edge and a long line grows upwards.
+   Bold and plain, a size down from the biggest, on a dark pill that hugs
+   them. (The remote itself is in the world: `art/models/tvRemote.ts`.) */
 .tv-subtitles {
   position: absolute;
   z-index: 6;
   display: flex;
   justify-content: center;
   box-sizing: border-box;
-  padding: 0.6rem 0.8rem;
   pointer-events: none;
   opacity: 0;
   transition: opacity 180ms ease;
@@ -5849,12 +5849,12 @@ body:has(.parkmap[data-open='true']) #app {
 
 .tv-subtitles-text {
   max-width: 100%;
-  padding: 0.2rem 0.9rem 0.3rem;
-  border-radius: 0.8rem;
+  padding: 0.15rem 0.8rem 0.25rem;
+  border-radius: 0.7rem;
   background: rgba(46, 32, 56, 0.78);
   color: var(--lgp-cream);
   font-family: var(--lgp-font);
-  font-size: var(--lgp-text-xl);
+  font-size: var(--lgp-text-md);
   font-weight: 800;
   line-height: 1.25;
   text-align: center;

@@ -1,20 +1,23 @@
 /**
- * **The hotel telly's subtitles** — what each show's narrator, host or
- * characters are saying while she sits watching the big telly in her suite
- * (`world/hotel/tv/SuiteTv.ts`). Jim, 20 Dec 2026: big and plain, sized from
- * the TEXT RULE's shared sizes, so they grow with the screen and are never
- * under the floor.
+ * **The hotel telly's subtitles, and where everything goes on the screen
+ * while she watches** — what each show's narrator, host or characters are
+ * saying while she sits watching the big telly in her suite
+ * (`world/hotel/tv/SuiteTv.ts`).
  *
- * Under everything — the telly, her pets in their row and the remote in her
- * hand — wherever the window has room below (a phone held upright: the
- * coordinator's review, 20 Dec, words on the picture with empty screen
- * beneath it are in the wrong place). Only where there is no room under it —
- * a window wider than tall, which the telly and its audience already fill top
- * to bottom — do they go along the picture's bottom edge, on it, as a real
- * telly's do. Always as wide as the picture, so they read as the telly's.
+ * Jim, 21 Dec 2026, looking at the telly on a laptop: *"the subtitles are
+ * taking up so much of the screen it is crazy, just show them in the huge
+ * amount of free space we have, move the remote to the side and put it at
+ * the bottom of the display"*. So ({@link tvLayout}, the one owner of it):
  *
- * The channels are changed on the remote itself, a real one in her hand in
- * the world (`art/models/tvRemote.ts`); nothing here is pressed.
+ * - **The subtitles are never on the picture.** They go along the bottom of
+ *   the window, centred, a size smaller than they were (still the TEXT RULE's
+ *   shared sizes), on a dark pill that hugs the words.
+ * - **The remote goes in the bottom corner**, beside them — still the real
+ *   remote, in the world, pressed by tap, key or pad (`art/models/tvRemote.ts`).
+ * - **The telly and her pets fill the rest**: on a window wider than tall,
+ *   the part above the subtitles and clear of the remote's side; on a phone
+ *   held upright, the top of it, the subtitles and the remote under them in
+ *   the free space below.
  */
 
 /** A box in the window, each edge a fraction of the window's width or height (0 left/top, 1 right/bottom). */
@@ -25,14 +28,85 @@ export interface ScreenBox {
   readonly bottom: number;
 }
 
+/** Where the three things on the screen go while she watches, each a box of the window. */
+export interface TvLayout {
+  /** The telly and her pets are fitted into this. Neither the subtitles nor the remote are ever in it. */
+  readonly clear: ScreenBox;
+  /** The remote, in the bottom corner: fitted into this, against its bottom right. */
+  readonly remote: ScreenBox;
+  /** The subtitles: centred across this, sat on its bottom edge. */
+  readonly subtitles: ScreenBox;
+}
+
 /** What the subtitles are the subtitles of. */
 export interface TvSubtitleModel {
   /** What is being said on the telly this moment, or null. */
   subtitle(): string | null;
-  /** Where the picture is in the window once the view has settled, or null before it is known. */
-  picture(): ScreenBox | null;
-  /** And all that is framed with it — the telly, her pets, the remote — or null. */
-  content(): ScreenBox | null;
+}
+
+/** The sizes {@link tvLayout} lays out with, CSS pixels. */
+export interface TvLayoutSizes {
+  readonly width: number;
+  readonly height: number;
+  /** The root UI scale (the TEXT RULE's one size), pixels to the rem. */
+  readonly rem: number;
+  /** One line of subtitle, as drawn, and the pill's padding above and below it together. */
+  readonly line: number;
+  readonly pad: number;
+}
+
+/**
+ * **Where everything goes** — see the header. Two ways of arranging it, and
+ * whichever lets the telly and her pets be bigger:
+ *
+ * - **Beside**: the remote in the bottom right corner and the subtitles along
+ *   the bottom, between it and its mirror on the left; the telly over the
+ *   subtitles, kept off the remote's side (and so the other side too, to
+ *   stay centred). A window wider than tall.
+ * - **Above**: the remote in the bottom right corner, the subtitles across
+ *   the window just over it, and the telly over them. A phone held upright,
+ *   where the strip beside the remote is too narrow to read.
+ */
+export function tvLayout(sizes: TvLayoutSizes): TvLayout {
+  const width = Math.max(1, sizes.width);
+  const height = Math.max(1, sizes.height);
+  const { rem, line, pad } = sizes;
+  const edge = EDGE_REM * rem;
+  const gap = GAP_REM * rem;
+  const remoteTall = Math.min(REMOTE_TALL_REM * rem, REMOTE_MOST_OF_HEIGHT * height);
+  const remote = {
+    left: width - edge - remoteTall * REMOTE_WIDE_PER_TALL,
+    top: height - edge - remoteTall,
+    right: width - edge,
+    bottom: height - edge,
+  };
+  /** The subtitles' height, for a strip this wide: one line where the longest line fits on one, else two. */
+  const band = (across: number): number => (across >= SUBTITLE_ONE_LINE_REM * rem ? 1 : 2) * line + pad;
+
+  const inset = width - remote.left + gap;
+  const besideBand = band(width - 2 * inset);
+  const beside = {
+    clear: { left: inset, top: 0, right: width - inset, bottom: height - edge - besideBand - gap },
+    subtitles: { left: inset, top: height - edge - besideBand, right: width - inset, bottom: height - edge },
+  };
+  const aboveBottom = remote.top - gap;
+  const aboveBand = band(width - 2 * edge);
+  const above = {
+    clear: { left: 0, top: 0, right: width, bottom: aboveBottom - aboveBand - gap },
+    subtitles: { left: edge, top: aboveBottom - aboveBand, right: width - edge, bottom: aboveBottom },
+  };
+  // How big the telly and her pets come out in a box: whichever way runs out first.
+  const room = (box: { left: number; top: number; right: number; bottom: number }): number =>
+    Math.min(box.right - box.left, (box.bottom - box.top) / CONTENT_TALL_PER_WIDE);
+  const besideReads = width - 2 * inset >= SUBTITLE_NARROWEST_REM * rem;
+  const pick = besideReads && room(beside.clear) >= room(above.clear) ? beside : above;
+  const fraction = (box: { left: number; top: number; right: number; bottom: number }): ScreenBox => ({
+    left: box.left / width,
+    top: Math.max(0, box.top) / height,
+    right: box.right / width,
+    bottom: Math.max(0, box.bottom) / height,
+  });
+  return { clear: fraction(pick.clear), remote: fraction(remote), subtitles: fraction(pick.subtitles) };
 }
 
 export class TvSubtitles {
@@ -56,21 +130,19 @@ export class TvSubtitles {
     container.append(this.subtitles);
   }
 
-  /**
-   * **The part of the window the telly and its audience may fill** — all of
-   * it, unless the window is so much taller than wide (a phone held upright)
-   * that there is room to spare under them: then the subtitles' band comes
-   * off the bottom, so the picture and its words sit in the middle together
-   * rather than the words hanging below a picture already in the middle. The
-   * telly, her pets and the remote together are about as tall as they are
-   * wide, so "room to spare" is height beyond the width.
-   */
-  clearBox(): ScreenBox {
-    const width = Math.max(1, this.container.clientWidth);
-    const height = Math.max(1, this.container.clientHeight);
-    const room = SUBTITLE_BAND_REM * rootRem();
-    const spare = height - width * CONTENT_HEIGHT_PER_WIDTH;
-    return { left: 0, top: 0, right: 1, bottom: spare >= room * 2 ? 1 - room / height : 1 };
+  /** **Where everything goes in the window as it is now** ({@link tvLayout}), and the subtitles put in their place. */
+  layout(): TvLayout {
+    const text = getComputedStyle(this.subtitleText);
+    const rem = rootRem();
+    const layout = tvLayout({
+      width: this.container.clientWidth,
+      height: this.container.clientHeight,
+      rem,
+      line: Number.parseFloat(text.lineHeight) || rem * 1.4,
+      pad: (Number.parseFloat(text.paddingTop) || 0) + (Number.parseFloat(text.paddingBottom) || 0),
+    });
+    this.place(layout.subtitles);
+    return layout;
   }
 
   get isOpen(): boolean {
@@ -91,9 +163,7 @@ export class TvSubtitles {
   update(framed = true): void {
     const model = this.model;
     if (!model) return;
-    const picture = framed ? model.picture() : null;
-    if (picture) this.place(picture, model.content() ?? picture);
-    this.say(picture ? model.subtitle() : null);
+    this.say(framed ? model.subtitle() : null);
   }
 
   /** The subtitles' words, or away. */
@@ -104,36 +174,48 @@ export class TvSubtitles {
     this.subtitles.dataset.shown = line === null ? 'false' : 'true';
   }
 
-  /** Under all of it where there is room, else on the picture's bottom edge — see the header. */
-  private place(picture: ScreenBox, content: ScreenBox): void {
-    const height = Math.max(1, this.container.clientHeight);
-    const below = (1 - content.bottom) * height;
-    const under = below >= SUBTITLE_BAND_REM * rootRem();
-    const key = `${picture.left.toFixed(4)},${picture.right.toFixed(4)},${picture.bottom.toFixed(4)},${content.bottom.toFixed(4)},${under}`;
+  /** Across `box`, sat on its bottom edge: a line too long for it grows upwards, never down off the window. */
+  private place(box: ScreenBox): void {
+    const key = `${box.left.toFixed(4)},${box.right.toFixed(4)},${box.bottom.toFixed(4)}`;
     if (key === this.placedAt) return;
     this.placedAt = key;
     const style = this.subtitles.style;
-    style.left = `${picture.left * 100}%`;
-    style.width = `${(picture.right - picture.left) * 100}%`;
-    if (under) {
-      style.top = `calc(${content.bottom * 100}% + ${SUBTITLE_UNDER_GAP_REM}rem)`;
-      style.bottom = '';
-    } else {
-      style.top = '';
-      style.bottom = `${(1 - picture.bottom) * 100}%`;
-    }
-    this.subtitles.dataset.place = under ? 'under' : 'on';
+    style.left = `${box.left * 100}%`;
+    style.width = `${(box.right - box.left) * 100}%`;
+    style.bottom = `${(1 - box.bottom) * 100}%`;
   }
 }
 
-/** Room for the subtitles themselves, in rem: three big lines and their padding. */
-const SUBTITLE_ROOM_REM = 8.5;
-/** How far under the remote they start when they go under it, in rem. */
-const SUBTITLE_UNDER_GAP_REM = 1.4;
-/** All the room under it all they need to go there rather than on the picture. */
-const SUBTITLE_BAND_REM = SUBTITLE_ROOM_REM + SUBTITLE_UNDER_GAP_REM;
-/** The telly, her pets and the remote, framed together: about this tall for their width. */
-const CONTENT_HEIGHT_PER_WIDTH = 1;
+/** Clear of the window's edges, rem. */
+const EDGE_REM = 0.6;
+/** Between the remote, the subtitles and the telly, rem. */
+const GAP_REM = 0.5;
+/**
+ * **The remote's height on the screen**, rem — a button about 40 px high on a
+ * phone either way up, each with a tap band wider than the remote itself
+ * (`tvRemote.ts`): what a finger wants. Never more than
+ * {@link REMOTE_MOST_OF_HEIGHT} of a short window's height.
+ */
+const REMOTE_TALL_REM = 11.5;
+const REMOTE_MOST_OF_HEIGHT = 0.6;
+/** Its width for that height, stood up facing her and tipped back a little: a shade wider than it comes out, so it is the height that fits. */
+const REMOTE_WIDE_PER_TALL = 0.3;
+/**
+ * A strip of the subtitles this wide (rem) holds the longest line any show
+ * says on one line — fifty letters, bold, at `--lgp-text-md` — so only one
+ * line is kept clear for them; narrower, two. A longer line still fits: the
+ * subtitles sit on the bottom and grow upwards, over her pets' feet, not the
+ * picture.
+ */
+const SUBTITLE_ONE_LINE_REM = 32;
+/** Narrower than this (rem) beside the remote and they go over it instead. */
+const SUBTITLE_NARROWEST_REM = 14;
+/**
+ * The telly and her pets sat in front of it, framed together: about this
+ * tall for their width. Only chooses between the two arrangements, so near
+ * enough is enough.
+ */
+const CONTENT_TALL_PER_WIDE = 0.9;
 
 /** The root UI scale, CSS pixels to the rem (the TEXT RULE's one size). */
 function rootRem(): number {
