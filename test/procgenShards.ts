@@ -132,6 +132,9 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/store/save-place-carries-forward.test.ts',
     // A backpack-days save loads with nothing lost and everything usable from the Cute-o-dex: milliseconds.
     'test/store/dex-shelf-migration.test.ts',
+    // The 3D Cute-o-dex shelf's layout and its scrolling, pure arithmetic: milliseconds.
+    'test/ui/dexShelfLayout.test.ts',
+    'test/ui/dexShelfScroll.test.ts',
     // Her wheelchair survives a save round trip, and an older save loads without one: milliseconds.
     'test/store/wheelchair-save.test.ts',
     // Five save slots, and a real pre-slots save is slot 1 with nothing lost: milliseconds.
@@ -144,6 +147,8 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/deepLinkPaths.test.ts',
     // The pets' wardrobe keeps every authored garment it shows inside its own sides: under a second.
     'test/hotel/pet-wardrobe-holds-its-clothes.test.ts',
+    // What the eye in the balloon basket sees, raycast on the model, portrait and landscape: about a second.
+    'test/balloonEye.test.ts',
   ],
 ];
 

@@ -31,7 +31,15 @@ import { Player } from '../src/entities/Player.ts';
 import { IsoCamera } from '../src/core/IsoCamera.ts';
 import { Parade } from '../src/entities/parade/Parade.ts';
 import { ENTRANCE_PLAYER_X, ENTRANCE_PLAYER_Z } from '../src/world/entrance/layout.ts';
-import { BALLOON_BASKET_HALF_WIDTH, BALLOON_ENVELOPE_RADIUS, BALLOON_RIM_TOP, BALLOON_THROAT_Y } from '../src/art/models/hotAirBalloon.ts';
+import {
+  BALLOON_BASKET_HALF_WIDTH,
+  BALLOON_ENVELOPE_RADIUS,
+  BALLOON_FLOOR_TOP,
+  BALLOON_HER_SPOT,
+  BALLOON_RIM_TOP,
+  BALLOON_THROAT_Y,
+} from '../src/art/models/hotAirBalloon.ts';
+import { BALLOON_EYE } from '../src/world/balloon/eye.ts';
 import { lastBalloonSearch } from '../src/world/balloon/placement.ts';
 import { CLEARANCE, SWEEP_RADIUS } from '../src/world/balloon/flight.ts';
 import { PARK_BOUNDARY } from '../src/world/boundary.ts';
@@ -184,6 +192,13 @@ else {
   tick(0.3);
   zone.actions?.()[0]?.run();
   if (!player.riding) fail('pressing "Ride Balloon" did not take her');
+  // How far the eye sits from her feet, from its one owner (`eye.ts`), and a
+  // little over: further than that, it has left her.
+  const EYE_FROM_HER_FEET = Math.hypot(
+    BALLOON_EYE.x - BALLOON_HER_SPOT.x,
+    BALLOON_EYE.y - BALLOON_FLOOR_TOP,
+    BALLOON_EYE.z - BALLOON_HER_SPOT.z,
+  );
   let eyeOff = 0;
   let highest = -Infinity;
   const eye = new Vector3();
@@ -191,7 +206,7 @@ else {
     if (!balloon.isRiding || !balloon.rideView || balloon.boardingShot) return;
     balloon.rideView.camera.getWorldPosition(eye);
     highest = Math.max(highest, eye.y);
-    if (eye.distanceTo(player.position) > 2.2) eyeOff += 1;
+    if (eye.distanceTo(player.position) > EYE_FROM_HER_FEET + 0.3) eyeOff += 1;
   });
   const onDeck = Math.hypot(player.position.x - site.x, player.position.z - site.z);
   say(`  ride: eye up to y=${highest.toFixed(1)}; eye away from her ${eyeOff} frame(s); after ${(flight.seconds + 6).toFixed(0)} s she is ${player.riding ? 'STILL RIDING' : 'off'}, ${onDeck.toFixed(2)} m from the deck's middle, feet at y=${player.position.y.toFixed(2)}`);

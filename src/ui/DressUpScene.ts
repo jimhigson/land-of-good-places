@@ -1,6 +1,7 @@
 import { Group, PerspectiveCamera, Vector3, type Object3D } from 'three';
 import type { ClothesChoice } from '../state';
 import type { CompanionSeat, Player, RideHolder } from '../entities/Player';
+import type { GamepadFrame } from '../core/input/InputSystem';
 import { CharacterCreation } from './CharacterCreation';
 import { PreviewStage } from './characterCreationPreview';
 
@@ -63,6 +64,13 @@ const COMPANION_SIDE = 1.1;
  */
 const LEAST_SHARE = 0.2;
 
+/** How far a stick must lean before it is a push through the tray. */
+const PAD_PUSH = 0.5;
+/** A push held this long steps again… */
+const PAD_FIRST_REPEAT_SECONDS = 0.45;
+/** …and then again every this long. */
+const PAD_REPEAT_SECONDS = 0.2;
+
 /**
  * **Dressing her, with the camera** — Jim, 21 Dec 2026: *"the choosing outfits
  * should be less dialog-based and the camera should sweep into the player
@@ -101,6 +109,9 @@ export class DressUpScene {
   private readonly holder: RideHolder;
   private released = false;
   private disposed = false;
+  /** The way a pad's stick or d-pad is pushed, as a step (-1, 0, 1 each way), and how long until it repeats. */
+  private padHeld: readonly [number, number] = [0, 0];
+  private padRepeatIn = 0;
 
   private readonly options: DressUpOptions;
 
@@ -178,6 +189,32 @@ export class DressUpScene {
   /** "All done!", from a key: Escape, or a pad's B. */
   finish(): void {
     this.creation.finish();
+  }
+
+  /**
+   * A pad's stick or d-pad, this frame: a push is one step through the tray
+   * (`CharacterCreation.nav` — left and right along the open line, up and
+   * down between the tabs and its rows), and a push held steps again every
+   * {@link PAD_REPEAT_SECONDS}. Read off the pad alone, as the arrow keys
+   * already reach the tray as keys and must not step it twice.
+   */
+  steer(pad: GamepadFrame | null, dt: number): void {
+    const dx = pad === null ? 0 : Math.abs(pad.x) >= PAD_PUSH ? Math.sign(pad.x) : 0;
+    // The pad's y is "forward"; the tray's down is the page's down.
+    const dy = pad === null ? 0 : Math.abs(pad.y) >= PAD_PUSH ? -Math.sign(pad.y) : 0;
+    const [heldX, heldY] = this.padHeld;
+    this.padHeld = [dx, dy];
+    if (dx === 0 && dy === 0) return;
+    if (dx !== heldX || dy !== heldY) {
+      this.padRepeatIn = PAD_FIRST_REPEAT_SECONDS;
+    } else {
+      this.padRepeatIn -= dt;
+      if (this.padRepeatIn > 0) return;
+      this.padRepeatIn = PAD_REPEAT_SECONDS;
+    }
+    // One way at a time: a diagonal push goes along the line, not off it.
+    if (dx !== 0) this.creation.nav(dx, 0);
+    else this.creation.nav(0, dy);
   }
 
   /**

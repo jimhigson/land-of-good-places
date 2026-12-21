@@ -21,7 +21,12 @@ import { addOutline, decal, solid, toonMaterial } from '../../../art/style/mater
  * side away from the lamp. `SuiteTv` hands it a show.
  */
 
-/** Bench: wide, low, a little deep. */
+/**
+ * Bench: wide, low, a little deep. A tall cabinet was tried (20 Dec 2026) to
+ * lift the picture over her pets' heads, and could not: a pet sat in front of
+ * it is as tall as she is to the eyes, so it still hid half the picture. The
+ * view is raised instead (`SuiteTv`'s `VIEW_RISE`).
+ */
 const BENCH_WIDTH = 3.5;
 const BENCH_HEIGHT = 0.3;
 const BENCH_DEPTH = 0.7;

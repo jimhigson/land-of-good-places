@@ -133,6 +133,8 @@ export class InputSystem {
   private readonly clickedMouseButtons = new Set<number>();
   /** Scratch for {@link update}: held plus tapped. Reused, not reallocated per frame. */
   private readonly keysThisFrame = new Set<string>();
+  /** Keys that went down since the frame before, by `KeyboardEvent.code` — {@link keyJustPressed}. */
+  private readonly keysWentDown = new Set<string>();
   private readonly buttonsThisFrame = new Set<number>();
   /**
    * While true, a right-click's context menu is swallowed rather than shown.
@@ -395,6 +397,17 @@ export class InputSystem {
     return true;
   }
 
+  /**
+   * **A key by its own name, on the frame it went down** — for the few places
+   * a key means something only there and is no game action anywhere else: the
+   * hotel telly's channel keys, 1, 2 and 3 (`SuiteTv`). `code` is a
+   * `KeyboardEvent.code` (`'Digit1'`). Unbound keys still arrive here, since
+   * every key down is recorded; they simply do nothing in the park.
+   */
+  keyJustPressed(code: string): boolean {
+    return this.keysWentDown.has(code);
+  }
+
   /** True only on the frame the action came back up. */
   justReleased(action: InteractFreeAction): boolean {
     return this.released.has(action);
@@ -425,8 +438,12 @@ export class InputSystem {
     // Held keys, plus any tapped since the last frame and already released —
     // see {@link tappedKeys}. A tap counts as down for exactly this one frame.
     this.keysThisFrame.clear();
+    this.keysWentDown.clear();
     for (const code of this.heldKeys) this.keysThisFrame.add(code);
-    for (const code of this.tappedKeys) this.keysThisFrame.add(code);
+    for (const code of this.tappedKeys) {
+      this.keysThisFrame.add(code);
+      this.keysWentDown.add(code);
+    }
     this.tappedKeys.clear();
     for (const code of this.keysThisFrame) {
       const axis = KEYBOARD_MOVE_BINDINGS[code];
