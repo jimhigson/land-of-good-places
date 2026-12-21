@@ -241,6 +241,8 @@ export class FarGround {
 
   private rebuildCount = 0;
   private checkCount = 0;
+  /** False under `?farCull=0`: the whole ball is drawn, for measuring what choosing saves. */
+  private culling = true;
   private slowestRebuildMs = 0;
   private checkMsTotal = 0;
   private neededAngle = 0;
@@ -370,6 +372,7 @@ export class FarGround {
    * balloon's, `/view`'s — so no owner has to remember to tell this which.
    */
   follow(camera: Camera): void {
+    if (!this.culling) return;
     const started = performance.now();
     const e = camera.matrixWorld.elements;
     _eye.set(e[12] as number, (e[13] as number) - PLANET_CENTRE_WORLD_Y, e[14] as number);
@@ -434,6 +437,14 @@ export class FarGround {
   onCap(listener: (middle: Readonly<Vector3>, angle: number) => void): void {
     this.capListeners.push(listener);
     listener(this.capMiddle, this.capAngle);
+  }
+
+  /**
+   * Stops choosing: the whole ball stays drawn, as it is when built. Only for
+   * `?farCull=0`, set before the first draw, to measure what the cap saves.
+   */
+  stopCulling(): void {
+    this.culling = false;
   }
 
   /** The cap as it stands: its middle (a unit direction from the planet's centre) and its angle. */

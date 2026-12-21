@@ -105,6 +105,8 @@ export interface FarTreesStats {
   readonly chooseMsTotal: number;
   readonly slowestChooseMs: number;
   readonly lod: LodMode;
+  /** The last choosing camera's height over the planet's mean surface, metres. */
+  readonly eyeHeight: number;
 }
 
 /** Candidates thrown over the whole ball: one per this many square metres. Woods fill to about one tree in 35 m². */
@@ -202,6 +204,9 @@ export class FarTrees {
   private chooseMsTotal = 0;
   private slowestChooseMs = 0;
   private last = { patchesNear: 0, patchesFar: 0, treesNear: 0, treesFar: 0 };
+  private eyeHeight = 0;
+  /** False under `?farCull=0`: every tree drawn at full detail, as built. */
+  private culling = true;
   private readonly trianglesPerTree: readonly [number, number];
 
   constructor(ground: FarGround, obstacles: readonly TreeObstacle[]) {
@@ -329,6 +334,11 @@ export class FarTrees {
     return this.facts;
   }
 
+  /** Stops choosing: every tree stays drawn up close, as built. Only for `?farCull=0`. */
+  stopCulling(): void {
+    this.culling = false;
+  }
+
   /** Sets the level-of-detail mode from the next frame (`?treeLod=`); for a harness comparing. */
   setLodMode(mode: LodMode): void {
     this.lod = mode;
@@ -341,6 +351,7 @@ export class FarTrees {
    * (`chooseFarScenery`), after the far ground has followed it.
    */
   chooseFor(camera: Camera): void {
+    if (!this.culling) return;
     const started = performance.now();
     const ground = this.ground;
     if (ground.rebuilds !== this.candidatesFor) this.chooseCandidates();
@@ -351,6 +362,7 @@ export class FarTrees {
     const eyeZ = e[14] as number;
     _eye.set(eyeX, eyeY - PLANET_CENTRE_WORLD_Y, eyeZ);
     const eyeRadius = _eye.length();
+    this.eyeHeight = eyeRadius - PLANET_RADIUS;
     _eye.divideScalar(eyeRadius || 1);
     const horizon = inSightAngle(eyeRadius, TALLEST_RADIUS);
     _viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
@@ -476,6 +488,7 @@ export class FarTrees {
       chooseMsTotal: Math.round(this.chooseMsTotal * 100) / 100,
       slowestChooseMs: Math.round(this.slowestChooseMs * 100) / 100,
       lod: this.lod,
+      eyeHeight: Math.round(this.eyeHeight * 10) / 10,
     };
   }
 }

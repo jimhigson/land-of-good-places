@@ -36,6 +36,10 @@ export class FarScenery {
     root.userData[CULLS_ITSELF_KEY] = 'far scenery: chosen round the camera';
     root.add(ground.mesh, this.road.mesh, ...this.trees.meshes);
     this.root = root;
+    if (farCullingOff()) {
+      ground.stopCulling();
+      this.trees.stopCulling();
+    }
     LIVE.add(this);
   }
 
@@ -56,6 +60,15 @@ export interface FarSceneryStats extends FarGroundStats {
 }
 
 const LIVE = new Set<FarScenery>();
+
+/**
+ * `?farCull=0`: draw the whole planet's ground, road and trees, every frame, at
+ * full detail — never a thing a child is sent, only the "off" side of a
+ * measurement of what choosing round the camera saves.
+ */
+function farCullingOff(): boolean {
+  return typeof location !== 'undefined' && new URLSearchParams(location.search).get('farCull') === '0';
+}
 
 /**
  * **Choose what of the far scenery `camera` can see**, immediately before
