@@ -123,6 +123,8 @@ const PAGE = `${ORIGIN}/?seed=${SUPPORTED_PARK_SEEDS[0]}`;
  * build, which does not know it either, must still put her in her game.
  */
 const NEWER_LINK = '/a-link-from-a-newer-build';
+/** Phase 6: how long her game may take to be saved, from opening `/spawn` — a bound on a condition, not a sleep. */
+const SAVED_WITHIN_MS = 120_000;
 /** Phase 6 holds the download past the ordinary bound by this much before it releases it. */
 const PAST_THE_ORDINARY_BOUND_MS = FETCH_NEW_BUILD_WITHIN_MS + 5_000;
 /**
@@ -745,15 +747,30 @@ async function runEngine(
       if (server.hold !== null) server.release();
       await page.goto(`${ORIGIN}/spawn?pos=0,0&seed=${seed}`, { waitUntil: 'load' });
       assert(await bootedSinceLastNavigation(), '6. the page never started her game, so she has none to come back to');
+      // Read through any navigation: phase 5 left a newer build waiting, so
+      // this load adopts it (a reload) before her game starts.
       const saved = async (): Promise<boolean> =>
-        page.evaluate(() => {
-          const raw = localStorage.getItem('lgp:save');
-          return raw !== null && (JSON.parse(raw) as { flags?: { createdCharacter?: boolean } }).flags?.createdCharacter === true;
-        });
-      const saveBy = Date.now() + 15_000;
-      while (!(await saved()) && Date.now() < saveBy) await page.waitForTimeout(250);
-      assert(await saved(), '6. her game was never saved, so a picker or creator below could not be told from a fresh profile');
+        page
+          .evaluate(() => {
+            const raw = localStorage.getItem('lgp:save');
+            return raw !== null && (JSON.parse(raw) as { flags?: { createdCharacter?: boolean } }).flags?.createdCharacter === true;
+          })
+          .catch(() => false);
+      // A condition, waited for, not a guess at how long it takes: on a CI
+      // runner this is an adoption, a park booted in software and the first
+      // autosave (`SaveSystem`, every 5 s). A fixed 15 s passed on a Mac and
+      // failed on both runners (PR #1014, first push).
+      const spawnedAt = Date.now();
+      const saveBy = spawnedAt + SAVED_WITHIN_MS;
+      while (!(await saved()) && Date.now() < saveBy) await page.waitForTimeout(500);
+      const savedAfter = Date.now() - spawnedAt;
+      assert(
+        await saved(),
+        `6. her game was never saved within ${SAVED_WITHIN_MS / 1000}s of opening /spawn, so a picker or creator below could ` +
+          'not be told from a fresh profile',
+      );
       current = (await read(page)).entry === a.entry ? a : b;
+      trace.push(`>>> 6. her game saved ${savedAfter} ms after /spawn, on ${current.entry}`);
 
       const to = deploy(true, '6. deploy, download held');
       const openedAt = Date.now();
