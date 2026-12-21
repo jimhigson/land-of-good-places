@@ -64,16 +64,27 @@ export const BALLOON_COMPANION_SPOT = { x: 0.52, z: 0.05 } as const;
 
 /**
  * The woven floor: slats one way over slats the other, metres. Chunky, a
- * toy's, never thin; the gaps between are what she sees the park through.
+ * toy's, never thin; the gaps between are what she sees the park through —
+ * Jim, 21 Dec 2026: *"still opaque floor"*. Six each way leaves a hand-wide
+ * hole between slats, and about half of what she sees looking straight down
+ * through the lattice is the park (`test/balloonEye.test.ts`). The floor's
+ * collider is the basket's hull, solid whatever the gaps: she and her pets
+ * stand on it.
  */
 const SLAT_WIDTH = 0.08;
 const SLAT_THICKNESS = 0.05;
-const SLATS_EACH_WAY = 8;
+const SLATS_EACH_WAY = 6;
 /** How far each slat's ends run into the floor's frame, metres — buried, so no end face shows or meets another. */
 const SLAT_BURY = 0.05;
 /** The frame round the floor: its width in from the outside, and how far it stands proud of the slats. */
 const FLOOR_FRAME_WIDTH = 0.18;
 const FLOOR_FRAME_PROUD = 0.012;
+/**
+ * Half the width of the woven lattice inside the floor's frame, metres — the
+ * part of the floor she sees the park through (`test/balloonEye.test.ts`
+ * measures how much of it she does).
+ */
+export const BALLOON_WEAVE_HALF_WIDTH = BALLOON_BASKET_HALF_WIDTH - FLOOR_FRAME_WIDTH;
 /** The floor's frame stands this far inside the posts' outer faces, so no face of the one lies in a face of the other. */
 const FLOOR_FRAME_INSET = 0.012;
 const POST_HALF = 0.09;
@@ -161,7 +172,7 @@ export function createHotAirBalloon(): HotAirBalloonHandle {
   // with where she stands, the two layers through each other where they
   // cross so no face of one lies in a face of the other.
   const frameOuter = half - FLOOR_FRAME_INSET;
-  const frameInner = half - FLOOR_FRAME_WIDTH;
+  const frameInner = BALLOON_WEAVE_HALF_WIDTH;
   const ring = new Shape()
     .moveTo(-frameOuter, -frameOuter)
     .lineTo(frameOuter, -frameOuter)

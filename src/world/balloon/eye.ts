@@ -46,14 +46,18 @@ export const BALLOON_FRONT_RIM_Z = BALLOON_BASKET_HALF_WIDTH;
  * same `fov` to a portrait and a landscape window with `fitCameraToViewport`.
  *
  * - `startPitch`: looking down at the park ahead, not level at the horizon.
- * - `pitchMin`: far enough down to look through the weave at the ground below
- *   the basket. `RideCamera`'s default stops at -0.33, which keeps a child
- *   off the floor of a car; here the floor is the point.
+ * - `pitchMin`: **straight down**, at her feet and the park through the woven
+ *   floor under them — Jim, 21 Dec 2026: *"can't even look down"*. A hair
+ *   short of a right angle, so the view never turns over the top. `RideCamera`'s
+ *   default stops at -0.33, which keeps a child off the floor of a car; here
+ *   the floor is the point.
+ * - Yaw is free all the way round (`RideCamera`'s `yawLimit` left `null`):
+ *   the basket is open on every side.
  * - `pitchMax`: up into the envelope.
  */
 export const BALLOON_LENS = {
   fov: 62,
   startPitch: -0.45,
-  pitchMin: -0.95,
+  pitchMin: -1.55,
   pitchMax: 1.1,
 } as const;

@@ -2627,6 +2627,7 @@ for (const [label, go] of [
   ['the /hotel-bathroom-ocean link', () => world.hotel.requestEnterBathroom(OCEAN_FLOOR)],
   ['the /hotel-suite link', () => world.hotel.requestEnterSuite()],
   ['the /hotel-wardrobe link', () => world.hotel.requestEnterWardrobe()],
+  ['the /wardrobe link', () => world.hotel.requestEnterDressing()],
   ['the /hotel-pet-wardrobe link', () => world.hotel.requestEnterPetWardrobe()],
   ['the /reptile-house-door link', () => world.reptileHouse.requestEnterDoor()],
   ['the /library-door link', () => world.library.requestEnterDoor()],
@@ -2697,22 +2698,24 @@ for (const [label, go] of [
   }
 }
 
-// Her wardrobe's "All done!": stood outside it, facing the room
-// (`Hotel.stepOutOfWardrobe`), from where the /hotel-wardrobe link puts her —
-// a step in front of it — and from there she walks out of the suite.
+// Her wardrobe's "All done!": she is given back where she was dressed, inside
+// it facing out (`ui/DressUpScene.ts`'s `release`, through `endRide`'s
+// put-down onto `Hotel.dressingSpot`) — the spot the /wardrobe link stands her
+// on through the same rule — and from there she walks out of the suite.
 {
   const label = 'her wardrobe\'s "All done!"';
   settle();
   SPACES[0]!.enter();
   tick(0.2);
-  if (!world.hotel.requestEnterWardrobe()) fail(`${label}: the /hotel-wardrobe link was refused from the park`);
+  const startedAt = player.putDowns;
+  if (!world.hotel.requestEnterDressing()) fail(`${label}: the /wardrobe link was refused from the park`);
   else {
     tick(0.3);
-    const startedAt = player.putDowns;
-    world.hotel.stepOutOfWardrobe();
-    tick(0.3);
-    if (player.putDowns === startedAt) fail(`${label}: stood her outside it without a put-down`);
-    else {
+    const spot = world.hotel.dressingSpot();
+    if (player.putDowns === startedAt) fail(`${label}: stood her where she is dressed without a put-down`);
+    else if (!spot || Math.hypot(player.position.x - spot.x, player.position.z - spot.z) > 0.05) {
+      fail(`${label}: the put-down moved her off where she is dressed (${spot ? `${spot.x.toFixed(2)}, ${spot.z.toFixed(2)}` : 'no spot'}) to ${player.position.x.toFixed(2)}, ${player.position.z.toFixed(2)}`);
+    } else {
       const out = walksOut();
       arrivals.push(`${label}: now in ${spaceAt(player.position.x, player.position.z)}, out=${out.out}`);
       if (!out.out) fail(`${label}: put her where she cannot walk out — ${out.why}`);
@@ -2868,6 +2871,8 @@ nextDayFrom('the Rail Race', () => {
  * elsewhere in the file leaves them standing; a changed line must be named again.
  */
 const NOT_DRIVEN: Readonly<Record<string, string>> = {
+  'src/ui/DressUpScene.ts: player.endRide({ x: spot.x, y: spot.y, z: spot.z, facing: spot.facing });':
+    "her wardrobe's \"All done!\" (DressUpScene.release): built over the game's UI, so not constructible headless — the same put-down onto Hotel.dressingSpot that the /wardrobe link drives, and her wardrobe's \"All done!\" case walks out from",
   'src/world/TreeClimbing.ts: else if (this.player.riding) this.player.endRide(this.startSpot());':
     'the tree holder let go with no tree in hand — defensive: a climb always has its tree; the same endRide as the driven letGo beside it',
   'src/world/TreeClimbing.ts: if (this.player.riding) this.player.endRide(this.startSpot());':

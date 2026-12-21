@@ -3864,6 +3864,241 @@ body:has(.parkmap[data-open='true']) #app {
   --shop-accent: var(--lgp-mint);
 }
 
+/* **Her wardrobe, in the room** (Jim, 21 Dec 2026: "less dialog-based … the
+   buttons for choosing clothes etc shown overlaid at the bottom"). The
+   creator with a `stage` (CharacterCreation.ts, `ui/DressUpScene.ts`): no
+   backdrop and no card, only its buttons, in a tray along the bottom of the
+   screen over the park, which is the picture. The camera frames her in the
+   part of the screen above the tray (`DressUpScene` reads its height), so the
+   tray is kept low: every row is one line that scrolls sideways rather than
+   wrapping, a section's label is left to the tab that names it, and the tabs
+   are their pictures alone where there is no room for their words.
+
+   `display: contents` on the body and the controls makes the tab strip, the
+   open tab's panel and the footer the tray's own grid items, so "All done!"
+   can sit at the end of the tabs on a screen wider than it is tall and under
+   the choices on one taller than wide. */
+.charcreate--scene {
+  position: absolute;
+  top: auto;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 0 calc(0.75rem + env(safe-area-inset-right)) calc(0.625rem + env(safe-area-inset-bottom))
+    calc(0.75rem + env(safe-area-inset-left));
+  pointer-events: none;
+  transition:
+    opacity 220ms ease,
+    transform 320ms cubic-bezier(0.22, 1.3, 0.4, 1);
+}
+
+/* A soft fade up from the bottom edge, so white buttons on a pale floor still
+   read — not a box: it has no edge, and it is drawn under the buttons only. */
+.charcreate--scene::before {
+  content: '';
+  position: absolute;
+  inset: -2.5rem 0 0;
+  z-index: -1;
+  background: linear-gradient(to top, rgba(255, 246, 234, 0.78), rgba(255, 246, 234, 0));
+  pointer-events: none;
+}
+
+.charcreate--scene[data-open='false'] {
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(1.5rem);
+}
+
+.charcreate--scene .charcreate-tray {
+  --shop-accent: var(--lgp-sky);
+  pointer-events: auto;
+  /* The creator's card is a fixed height (`.charcreate-card`); the tray is
+     only as tall as its rows. */
+  height: auto;
+  max-height: none;
+  align-content: end;
+  width: min(60rem, 100%);
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas:
+    'tabs'
+    'panel'
+    'done';
+  gap: 0.5rem;
+}
+
+.charcreate--scene .charcreate-body,
+.charcreate--scene .charcreate-controls {
+  display: contents;
+}
+
+.charcreate--scene .charcreate-controls > .charcreate-section {
+  grid-area: tabs;
+  margin: 0;
+}
+
+.charcreate--scene .charcreate-tabpanel {
+  grid-area: panel;
+  gap: 0.375rem;
+  min-width: 0;
+}
+
+/* "Me" has nothing to choose: no row, and no gap for one. */
+.charcreate--scene .charcreate-tabpanel:empty {
+  display: none;
+}
+
+.charcreate--scene .charcreate-tabpanel .charcreate-section {
+  margin: 0;
+}
+
+.charcreate--scene .charcreate-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.charcreate--scene .shop-foot {
+  grid-area: done;
+  padding: 0;
+  border-top: 0;
+}
+
+/* The tabs: one row, every tab the same width. */
+.charcreate--scene [role='tablist'] {
+  display: flex;
+  gap: 0.375rem;
+}
+
+.charcreate--scene [role='tablist'] .charcreate-style-btn {
+  flex: 1 1 0;
+  min-height: 3.5rem;
+}
+
+/* Every choice row: one line, scrolled sideways, with room round each
+   button for its selection ring and the rainbow outline. */
+.charcreate--scene .charcreate-tabpanel .charcreate-swatches,
+.charcreate--scene .charcreate-tabpanel .charcreate-styles,
+.charcreate--scene .charcreate-tabpanel .charcreate-grid {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 0.5rem;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 0.5rem 0.375rem;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-x;
+}
+
+.charcreate--scene .charcreate-tabpanel .charcreate-swatches::-webkit-scrollbar,
+.charcreate--scene .charcreate-tabpanel .charcreate-styles::-webkit-scrollbar,
+.charcreate--scene .charcreate-tabpanel .charcreate-grid::-webkit-scrollbar {
+  display: none;
+}
+
+.charcreate--scene .charcreate-swatch {
+  flex: none;
+  width: 3.25rem;
+  height: 3.25rem;
+}
+
+.charcreate--scene .charcreate-tabpanel .charcreate-style-btn {
+  flex: none;
+  min-width: 4.75rem;
+  min-height: 3.5rem;
+}
+
+.charcreate--scene .charcreate-tabpanel .charcreate-row {
+  flex: none;
+  width: 6.5rem;
+  min-height: 3.75rem;
+}
+
+/* Narrow, or a phone on its side: the tabs are their pictures, bigger, and
+   say their names to a screen reader only. */
+@media (max-width: 640px), (max-height: 500px) {
+  .charcreate--scene [role='tablist'] .charcreate-style-btn > span:not(.charcreate-style-glyph) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .charcreate--scene [role='tablist'] .charcreate-style-glyph {
+    font-size: 1.9rem;
+  }
+}
+
+/* A phone on its side: an item card (a hat, a backpack) is its picture beside
+   its name on one line, the height of a tab, instead of a picture over a name
+   that wraps — two of those rows were half the screen, and her face got the
+   other half. */
+@media (max-height: 500px) {
+  .charcreate--scene .charcreate-tabpanel .charcreate-row {
+    flex-direction: row;
+    width: auto;
+    min-height: 3.5rem;
+    padding: 0.375rem 0.875rem 0.375rem 0.625rem;
+    white-space: nowrap;
+    gap: 0.375rem;
+  }
+}
+
+/* Wider than tall: "All done!" at the end of the tabs, so the tray is two
+   rows and she has the height of the screen. */
+@media (orientation: landscape) {
+  .charcreate--scene .charcreate-tray {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      'tabs done'
+      'panel panel';
+  }
+
+  .charcreate--scene .shop-foot {
+    display: flex;
+    align-self: stretch;
+    align-items: stretch;
+  }
+
+  .charcreate--scene .charcreate-go {
+    width: auto;
+    min-height: 3.5rem;
+    padding: 0 1.25rem;
+  }
+
+  /* A tab with two rows (a style and its colour) has them side by side, each
+     scrolling sideways, so the tray stays two rows high and she keeps the
+     height of the screen above it. */
+  .charcreate--scene .charcreate-tabpanel {
+    flex-direction: row;
+    align-items: center;
+    gap: 0.75rem;
+  }
+
+  .charcreate--scene .charcreate-tabpanel > .charcreate-section {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .charcreate--scene {
+    transition: opacity 220ms ease;
+  }
+
+  .charcreate--scene[data-open='false'] {
+    transform: none;
+  }
+}
+
 /* ---- the phone layout: two regions, not one scroller ---------------------
 
    THE BUG (28 July 2026, from a photo of a real iPhone in portrait). Stacked,
