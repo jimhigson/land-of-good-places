@@ -9,7 +9,9 @@ import { saveFlags } from '../state/flags';
 import { CharacterPreview, type PreviewChoice, type PreviewFocus, type PreviewStage } from './characterCreationPreview';
 import { isFacePaintDesign } from '../entities/kidDressing';
 import { ColourWheelPicker } from './ColourWheelPicker';
-import { thingIconHtml, type IconThing } from './thingIcon';
+import { catalogueThing, thingIcon, thingIconHtml, thingKey, type IconThing } from './thingIcon';
+import { OptionCarousel } from './OptionCarousel';
+import type { KidLook } from '../entities/kidLook';
 
 /**
  * The character creator: name, skin tone, hair colour and style, eye colour,
@@ -394,6 +396,32 @@ const WARDROBE_TABS: readonly TabId[] = ['outfit', 'shoes', 'hat', 'glasses', 'b
  * for shoes (Jim, 21 Dec 2026: *"the camera should also move to show shoes,
  * hat, etc as those items are chosen"*) — and "Me" glides it back out.
  */
+/** The tabs that show a picture of what she has on, rather than a symbol (so far). */
+const TAB_PICTURED: ReadonlySet<TabId> = new Set<TabId>(['look', 'outfit', 'shoes', 'hat', 'glasses', 'backpack']);
+
+/**
+ * The picture on tab `id`, of `look`: what she has on there, or her bare head
+ * or face when it is nothing. `null` for a tab with no picture yet.
+ */
+function tabPicture(id: TabId, look: KidLook): IconThing | null {
+  switch (id) {
+    case 'look':
+      return { kind: 'kidHead', look };
+    case 'outfit':
+      return { kind: 'outfit', look };
+    case 'shoes':
+      return { kind: 'shoe', shoe: look.shoeKind, colour: look.shoe };
+    case 'backpack':
+      return { kind: 'backpack', backpack: look.backpackKind, colour: look.backpackColour };
+    case 'hat':
+      return (look.hatId ? catalogueThing(look.hatId) : null) ?? { kind: 'kidHead', look: { ...look, hatId: '' } };
+    case 'glasses':
+      return look.glasses ? { kind: 'glasses', glasses: look.glasses } : { kind: 'kidHead', look: { ...look, glasses: null } };
+    default:
+      return null;
+  }
+}
+
 const SCENE_TABS: readonly TabId[] = ['look', ...WARDROBE_TABS];
 
 /** Tabs only her room has — see {@link SCENE_TABS}. */
@@ -567,6 +595,19 @@ export class CharacterCreation {
   // otherwise), but is one conditional deeper than TS's control-flow
   // analysis for `strictPropertyInitialization` follows.
   private hatTabButton!: HTMLButtonElement;
+  /**
+   * Each tab's picture of what she has on (Jim, 21 Dec 2026: *"'Hat' should be
+   * a rendering of your current hat, not a top hat that is never in the
+   * game"*), with the key of the picture it shows — see {@link refreshTabPictures}.
+   */
+  private readonly tabPictures = new Map<TabId, { readonly glyph: HTMLElement; readonly fallback: string; key: string }>();
+  /** Her rows of choices as loops, by the tab they are in — in the room only, so far ({@link loopRows}). */
+  private readonly carousels = new Map<TabId, OptionCarousel[]>();
+  /** The tab strip's tabs, in order, and how to open one — for {@link nav}. */
+  private readonly tabOrder: { readonly id: TabId; readonly button: HTMLButtonElement; readonly open: () => void }[] = [];
+  private openTab: TabId | null = null;
+  /** Which line the arrows move along: 0 the tabs, 1… the open tab's rows. */
+  private navLine = 1;
 
   private closed = false;
   private closeTimer: number | null = null;
@@ -752,7 +793,12 @@ export class CharacterCreation {
     );
 
     // Glasses -------------------------------------------------------------
-    const glassesSection = this.buildChoiceSection('Glasses', GLASSES_CHOICES, this.glassesKind, (value) => {
+    // "None" is her own face without glasses, as every other choice is a
+    // picture of the thing itself.
+    const glassesChoices = GLASSES_CHOICES.map((choice) =>
+      choice.value === 'none' ? { ...choice, thing: { kind: 'kidHead', look: { ...this.look(), glasses: null } } as const } : choice,
+    );
+    const glassesSection = this.buildChoiceSection('Glasses', glassesChoices, this.glassesKind, (value) => {
       this.glassesKind = value;
       this.refreshPreview('face');
     });
@@ -847,7 +893,6 @@ export class CharacterCreation {
         this.petId = item.id;
         this.refreshPreview('pet');
       },
-      'pet.ripika',
     );
 
     // --- the tab strip ----------------------------------------------------
@@ -897,6 +942,8 @@ export class CharacterCreation {
         handle.button.dataset.selected = active ? 'true' : 'false';
         handle.button.setAttribute('aria-selected', active ? 'true' : 'false');
       }
+      this.openTab = target.meta.id;
+      this.navLine = (this.carousels.get(target.meta.id)?.length ?? 0) > 0 ? 1 : 0;
       // The whole point: the camera's resting place moves with the tab, not
       // just with the last thing tapped inside it. See `setResting`'s own
       // doc comment for why this — not another `refreshPreview` call — is
@@ -931,6 +978,9 @@ export class CharacterCreation {
       button.addEventListener('click', () => selectTab(handle));
       tabHandles.push(handle);
       tabStrip.append(button);
+      this.tabOrder.push({ id: tab.id, button, open: () => selectTab(handle) });
+      const glyph = button.querySelector<HTMLElement>('.charcreate-style-glyph');
+      if (glyph && TAB_PICTURED.has(tab.id)) this.tabPictures.set(tab.id, { glyph, fallback: tab.glyph, key: '' });
       // The two references `applyHairStyle` needs to hide/show this one tab
       // later — captured here rather than re-derived from `TAB_META`/`panels`
       // each time, since `Record` access by a literal key is the only other
@@ -964,6 +1014,7 @@ export class CharacterCreation {
     const firstTab = shownTabs[0];
     if (firstTab) {
       panels[firstTab.id].hidden = false;
+      this.openTab = firstTab.id;
       // The creator's first tab rests on the whole child, which is where the
       // preview starts anyway; the wardrobe's (her outfit) frames her body.
       if (firstTab.focus !== 'all') this.shown.setResting(firstTab.focus);
@@ -976,6 +1027,12 @@ export class CharacterCreation {
     );
     if (this.preview) body.append(previewWrap);
     body.append(controls);
+    // In the room, every row of choices goes round and round with hers in the
+    // middle (Jim, 21 Dec 2026: *"should be an infinite carousel with
+    // currently chosen in the middle"*). The creator's dialog keeps its rows
+    // until it becomes the room too.
+    if (this.inScene) for (const tab of shownTabs) this.loopRows(tab.id, panels[tab.id]);
+    if (firstTab) this.navLine = (this.carousels.get(firstTab.id)?.length ?? 0) > 0 ? 1 : 0;
 
     // --- footer ----------------------------------------------------------
     const footer = document.createElement('div');
@@ -1014,6 +1071,7 @@ export class CharacterCreation {
     }
 
     this.refreshPreview();
+    window.addEventListener('keydown', this.onKeyDown);
 
     // Pop in on the next frame — same one-shot `shop-pop` card animation
     // every other panel in the game gets, see style.css.
@@ -1028,6 +1086,8 @@ export class CharacterCreation {
 
   dispose(): void {
     if (this.closeTimer !== null) window.clearTimeout(this.closeTimer);
+    window.removeEventListener('keydown', this.onKeyDown);
+    for (const rows of this.carousels.values()) for (const row of rows) row.dispose();
     this.resizeObserver?.disconnect();
     this.preview?.dispose();
     this.root.remove();
@@ -1157,6 +1217,9 @@ export class CharacterCreation {
     // pick reopening the creator.
     picker.setSelected(!swatches.some((swatch) => swatch.colour === initial));
     row.append(picker.trigger);
+    // Settling a looping row on the "+" does not open the wheel: opening it
+    // is a decision, not a browse (`OptionCarousel.ts`).
+    picker.trigger.dataset.carouselManual = '';
     picker.trigger.addEventListener('click', () => picker.toggle(current));
 
     section.append(labelEl, row, picker.panel);
@@ -1221,7 +1284,6 @@ export class CharacterCreation {
     items: readonly ShopItem[],
     initialId: string,
     onPick: (item: ShopItem) => void,
-    suggestedId?: string,
     noneOption?: NoneCardOption,
   ): HTMLElement {
     const section = document.createElement('div');
@@ -1264,11 +1326,9 @@ export class CharacterCreation {
       button.className = 'shop-row charcreate-row';
       button.dataset.selected = item.id === initialId ? 'true' : 'false';
       button.setAttribute('aria-pressed', item.id === initialId ? 'true' : 'false');
-      const suggested = item.id === suggestedId;
       button.innerHTML =
         `<span class="row-icon">${thingIconHtml({ kind: 'item', item }, item.icon)}</span>` +
-        `<span class="row-name">${escapeHtml(item.displayName)}</span>` +
-        (suggested ? '<span class="charcreate-suggested">Suggested!</span>' : '');
+        `<span class="row-name">${escapeHtml(item.displayName)}</span>`;
       button.addEventListener('click', () => {
         onPick(item);
         for (const other of buttons) {
@@ -1313,9 +1373,9 @@ export class CharacterCreation {
         this.hatId = item.id;
         this.refreshPreview('head');
       },
-      DEFAULT_HAT_ID,
       {
-        icon: '🙅',
+        // Her bare head: a picture of her with nothing on it, not a gesture.
+        icon: thingIconHtml({ kind: 'kidHead', look: { ...this.look(), hatId: '' } }, '🙅'),
         label: 'No hat',
         selected: this.hatId === null,
         onPick: () => {
@@ -1394,6 +1454,7 @@ export class CharacterCreation {
         // when a panel is shown, the moment she actually taps its
         // now-visible button.
         this.hatPanel.replaceChildren(this.buildHatSection());
+        if (this.inScene) this.loopRows('hat', this.hatPanel);
       }
     }
 
@@ -1439,7 +1500,107 @@ export class CharacterCreation {
       facePaint: isFacePaintDesign(paint) ? paint : null,
       wheelchair: this.wheelchair,
     }, focus);
+    this.refreshTabPictures();
   }
+
+  /**
+   * Her as she looks right now, for a picture of her (`thingIcon.ts`): what
+   * this screen has chosen, and — in her wardrobe — the face paint and keyring
+   * it does not change, as {@link refreshPreview} shows them.
+   */
+  private look(): KidLook {
+    const state = this.wardrobe ? gameStore.get() : null;
+    const keychain = state?.inventory.find((item) => item.uid === state.wornKeychainUid);
+    const paint = state?.player.facePaint ?? null;
+    return {
+      skin: this.skinColour,
+      hair: this.hairColour,
+      hairStyle: this.hairStyle,
+      outfit: this.outfitColour,
+      outfitArms: this.outfitArmsColour,
+      eye: this.eyeColour,
+      backpackKind: this.backpackKind,
+      backpackColour: this.backpackColour,
+      shoeKind: this.shoeKind,
+      shoe: this.shoeColour,
+      glasses: this.glasses,
+      facePaint: isFacePaintDesign(paint) ? paint : null,
+      hatId: this.hatId ?? '',
+      keychainId: keychain?.id ?? '',
+    };
+  }
+
+  /**
+   * Each pictured tab shows what she has on now — her hat, her shoes in their
+   * colour, her bag, her clothes, her face — or, with none on, her bare head
+   * or her face without glasses. A picture is drawn once per page and kept
+   * (`thingIcon.ts`), and a tab is only touched when its picture changes.
+   */
+  private refreshTabPictures(): void {
+    if (this.tabPictures.size === 0) return;
+    const look = this.look();
+    for (const [id, tab] of this.tabPictures) {
+      const thing = tabPicture(id, look);
+      if (!thing) continue;
+      const key = thingKey(thing);
+      if (key === tab.key) continue;
+      tab.key = key;
+      tab.glyph.replaceChildren(thingIcon(thing, tab.fallback));
+    }
+  }
+
+  /** Turns every row of choices in `panel` into a loop — see `OptionCarousel.ts`. */
+  private loopRows(id: TabId, panel: HTMLElement): void {
+    for (const old of this.carousels.get(id) ?? []) old.dispose();
+    const rows = [...panel.querySelectorAll<HTMLElement>('.charcreate-swatches, .charcreate-styles, .charcreate-grid')];
+    this.carousels.set(id, rows.map((row) => new OptionCarousel(row)));
+  }
+
+  /**
+   * The arrows, and a pad's stick or d-pad (`DressUpScene.nav`): up and down
+   * between the tabs and the open tab's rows, left and right along the line —
+   * the next tab, or the next choice, which is put on at once.
+   */
+  nav(dx: number, dy: number): void {
+    const rows = (this.openTab && this.carousels.get(this.openTab)) || [];
+    if (dy !== 0) this.navLine = Math.max(0, Math.min(rows.length, this.navLine + Math.sign(dy)));
+    if (dx !== 0) {
+      if (this.navLine === 0) {
+        const shown = this.tabOrder.filter((tab) => !tab.button.hidden);
+        const at = shown.findIndex((tab) => tab.id === this.openTab);
+        const next = shown[(at + Math.sign(dx) + shown.length) % shown.length];
+        next?.open();
+        // Opening a tab moves the arrows down into its rows; stay on the tabs.
+        this.navLine = 0;
+      } else {
+        rows[this.navLine - 1]?.step(Math.sign(dx));
+      }
+    }
+    // Where the arrows are, outlined (GAME_DESIGN.md's HIGHLIGHT rule, by the
+    // focus ring): the open tab, or the choice in the middle of the row.
+    const focus =
+      this.navLine === 0
+        ? this.tabOrder.find((tab) => tab.id === this.openTab)?.button
+        : rows[this.navLine - 1]?.centred;
+    focus?.focus({ preventScroll: true });
+  }
+
+  private readonly onKeyDown = (event: KeyboardEvent): void => {
+    if (this.carousels.size === 0 || this.closed) return;
+    const target = event.target;
+    if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) return;
+    if (target instanceof Element && target.closest('.colourwheel-panel')) return;
+    const step: Record<string, readonly [number, number]> = {
+      ArrowLeft: [-1, 0],
+      ArrowRight: [1, 0],
+      ArrowUp: [0, -1],
+      ArrowDown: [0, 1],
+    };
+    const move = step[event.code];
+    if (!move) return;
+    event.preventDefault();
+    this.nav(move[0], move[1]);
+  };
 
   /**
    * How tall this screen stands up from the bottom of the window, in CSS

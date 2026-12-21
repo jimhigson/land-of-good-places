@@ -73,7 +73,7 @@ export class OptionCarousel {
   private press: {
     readonly id: number;
     readonly startX: number;
-    readonly startPosition: number;
+    startPosition: number;
     dragging: boolean;
     lastX: number;
     lastTime: number;
@@ -201,8 +201,16 @@ export class OptionCarousel {
     this.track.prepend(before);
     this.track.append(after);
 
+    // More or fewer copies in front (a phone turned) moves the owner's own
+    // buttons along the track: move where the row stands with them.
+    const moved = first.offsetLeft - this.blockStart;
     this.blockStart = first.offsetLeft;
     this.period = copies > 0 ? span : 0;
+    if (!firstSight) {
+      this.position += moved;
+      if (this.target !== null) this.target += moved;
+      if (this.press) this.press.startPosition += moved;
+    }
 
     const chosen = this.selectedItem(shown);
     if (this.press?.dragging) {
@@ -215,9 +223,11 @@ export class OptionCarousel {
       this.render();
       return;
     }
-    // At rest, or gliding somewhere else: her choice changed from outside the
-    // row (or a pick has just landed) — glide to it the short way round.
-    const goal = this.nearestCopyOf(centreOf(chosen));
+    // Her choice, as the copy nearest where the row is going: a tap on a copy
+    // is already gliding to that very copy, and keeps going there. Otherwise
+    // her choice changed from outside the row (the colour wheel) — glide to
+    // it the short way round.
+    const goal = this.nearestCopyOf(centreOf(chosen), this.target ?? this.position);
     if (this.target === null || Math.abs(goal - this.target) > 0.5) {
       if (this.target === null && Math.abs(goal - this.position) <= 0.5) {
         this.fold();
@@ -271,10 +281,10 @@ export class OptionCarousel {
     return best;
   }
 
-  /** Of `x` and its copies a whole loop either way, the one nearest where the row is now. */
-  private nearestCopyOf(x: number): number {
+  /** Of `x` and its copies a whole loop either way, the one nearest `near`. */
+  private nearestCopyOf(x: number, near: number): number {
     if (this.period <= 0) return x;
-    const turns = Math.round((this.position - x) / this.period);
+    const turns = Math.round((near - x) / this.period);
     return x + turns * this.period;
   }
 
@@ -347,7 +357,7 @@ export class OptionCarousel {
     this.press = {
       id: event.pointerId,
       startX: event.clientX,
-      startPosition: this.target ?? this.position,
+      startPosition: this.position,
       dragging: false,
       lastX: event.clientX,
       lastTime: event.timeStamp,

@@ -2747,6 +2747,7 @@ export class Game {
       // and the view sweeps back out. The park plays on round her, so nothing
       // here pauses it.
       if (this.input.justPressed('menu') || this.input.justPressed('cancel')) this.dressUp.finish();
+      else this.dressUp.steer(this.input.gamepadFrame, tick.dt);
     } else if (this.endableRide() && (this.input.justPressed('menu') || this.input.justPressed('cancel'))) {
       // On the Sky Cruiser or the park train, Escape, Start, B and Backspace
       // mean "let me off", and so does the touch screen's end-ride button,
