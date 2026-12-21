@@ -151,6 +151,19 @@ const YIELD_LONGEST = 2.5;
 /** After she stops, it stays where it stood aside this long before it falls back in: she may be setting straight off again, seconds. */
 const YIELD_LINGER = 0.35;
 /**
+ * Where else it tries, when the spot it wanted will not do: metres further
+ * along her way, and further out from it. The spot first; then on, back, out.
+ */
+const YIELD_NUDGES: readonly (readonly [number, number])[] = [
+  [0, 0],
+  [0.5, 0],
+  [-0.4, 0],
+  [0, 0.6],
+  [0.5, 0.6],
+];
+/** Having found nowhere at all, it looks again after this long rather than every frame, seconds. */
+const YIELD_ASK_AGAIN = 0.1;
+/**
  * **Pottering about while she stands still** — Jim, 21 Dec 2026: *"if the
  * player is not moving it is fine for them to wonder around a bit"*. See
  * {@link ParadeMember.potter}. She has stood this long before they start,
@@ -470,6 +483,8 @@ export class ParadeMember {
   refused = '';
   /** Seconds left in which it may step straight back in behind her ({@link BACK_IN_SECONDS}). */
   private backIn = 0;
+  /** Seconds before it looks again for somewhere out of her way, having found nowhere ({@link YIELD_ASK_AGAIN}). */
+  private yieldAskIn = 0;
   /** Where it is keeping out of her way. */
   private readonly yieldSpot = new Vector3();
   /** Seconds left of this meeting at most ({@link YIELD_LONGEST}), and of lingering once she stops ({@link YIELD_LINGER}). */
@@ -1284,6 +1299,7 @@ export class ParadeMember {
       this.stopYielding();
     }
     if (!bodyInWay) {
+      this.yieldAskIn = 0;
       if (!placeInWay) return;
       // Its place is in her way, and it is not: it holds where it stands.
       this.yielding = 'wait';
@@ -1293,14 +1309,20 @@ export class ParadeMember {
       return;
     }
     const time = Math.max(0, mine.along - PLAYER_RADIUS - radius) / Math.max(way.speed, 1);
-    const own = mine.off < 0.05 ? (this.choose() < 0.5 ? 1 : -1) : mine.side;
-    const away = time > YIELD_AWAY_NEEDS && this.choose() < YIELD_AWAY_SHARE;
-    for (const [kind, flip] of away ? AWAY_FIRST : ASIDE_FIRST) {
-      if (!this.yieldTo(body, way, mine.along, kind, own * flip, lane, keepOff, keepClear, taken)) continue;
-      this.yielding = kind;
-      this.yieldFor = YIELD_LONGEST;
-      this.target.copy(this.yieldSpot);
-      return;
+    // Looked a moment ago and found nowhere: not again every frame.
+    if (this.yieldAskIn > 0) {
+      this.yieldAskIn -= dt;
+    } else {
+      const own = mine.off < 0.05 ? (this.choose() < 0.5 ? 1 : -1) : mine.side;
+      const away = time > YIELD_AWAY_NEEDS && this.choose() < YIELD_AWAY_SHARE;
+      for (const [kind, flip] of away ? AWAY_FIRST : ASIDE_FIRST) {
+        if (!this.yieldTo(body, way, mine.along, kind, own * flip, lane, keepOff, keepClear, taken)) continue;
+        this.yielding = kind;
+        this.yieldFor = YIELD_LONGEST;
+        this.target.copy(this.yieldSpot);
+        return;
+      }
+      this.yieldAskIn = YIELD_ASK_AGAIN;
     }
     // Nowhere off her way, and she is all but on it: into her backpack.
     if (time < YIELD_BACKPACK_WITHIN) {
@@ -1313,16 +1335,23 @@ export class ParadeMember {
   private yieldTo(body: CrowdBody, way: HerWay, along: number, kind: 'aside' | 'away', side: number, lane: number, keepOff: KeepOff, keepClear: KeepClear, taken: Taken): boolean {
     const ahead = kind === 'away' ? YIELD_AWAY_AHEAD : 0;
     const across = lane + (kind === 'away' ? YIELD_AWAY_MARGIN : YIELD_ASIDE_MARGIN);
-    way.beside(along + ahead, across, side, _yieldAt);
-    // Out of the whole of her way, a route's later corners and all.
-    const at = way.project(_yieldAt.x, _yieldAt.z, _spotOnWay);
-    if (at.along > 0 && at.off < lane) {
-      this.refused = 'in her way further on';
-      return false;
+    // The spot itself first, then a little on, back or further out — a bench
+    // or another of her line where it wanted to stand is a reason to stand
+    // beside it, not to give up (the procgen's rule: on a collision, a
+    // different decision, until one works).
+    for (const [on, out] of YIELD_NUDGES) {
+      way.beside(along + ahead + on, across + out, side, _yieldAt);
+      // Out of the whole of her way, a route's later corners and all.
+      const at = way.project(_yieldAt.x, _yieldAt.z, _spotOnWay);
+      if (at.along > 0 && at.off < lane) {
+        this.refused = 'in her way further on';
+        continue;
+      }
+      if (!this.fitsAt(body, _yieldAt.x, _yieldAt.z, keepOff, keepClear, taken)) continue;
+      this.yieldSpot.copy(_fitAt);
+      return true;
     }
-    if (!this.fitsAt(body, _yieldAt.x, _yieldAt.z, keepOff, keepClear, taken)) return false;
-    this.yieldSpot.copy(_fitAt);
-    return true;
+    return false;
   }
 
   /**

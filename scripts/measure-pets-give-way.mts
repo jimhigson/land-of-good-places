@@ -229,7 +229,9 @@ function watchHops(m: MemberView): void {
   const waitForRoom = raw.waitForRoom.bind(m);
   raw.waitForRoom = (...a: unknown[]): void => {
     if (!m.waiting) {
-      const why = inGiveWay ? `giving way, nowhere: ${raw.refused ?? '?'}` : 'another rule';
+      // Who asked, off the stack: the member's own method one frame up.
+      const caller = /at (?:ParadeMember|Parade)\.(\w+)/.exec(new Error().stack?.split('\n').slice(2).join('\n') ?? '')?.[1] ?? '?';
+      const why = inGiveWay ? `giving way, nowhere: ${raw.refused ?? '?'}` : `another rule: ${caller}`;
       hopWhy.set(why, (hopWhy.get(why) ?? 0) + 1);
     }
     waitForRoom(...a);
