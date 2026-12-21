@@ -1,4 +1,5 @@
 import { Box3, Color as ThreeColor, Group, InstancedMesh, Matrix4, Sphere, Vector3, type BufferGeometry, type Color, type Material, type Object3D } from 'three';
+import { rankAt } from '../world/cullSquares';
 
 /** Every {@link TiledInstances} by its group: {@link TiledInstances.of}. */
 const byGroup = new WeakMap<Object3D, TiledInstances>();
@@ -236,9 +237,17 @@ export class TiledInstances {
     this.slotTile = new Uint16Array(matrices.length);
     this.slotRow = new Uint32Array(matrices.length);
 
-    // One tile: every instance is its own item to `world/itemCull.ts`, so a
-    // tile would only be another draw call (see the note on the class).
-    const buckets = new Map<string, { members: number[] }>([['all', { members: matrices.map((_, i) => i) }]]);
+    // One tile: the culler (`world/itemCull.ts`) draws a mesh a range of
+    // instances at a time, so a tile would only be another draw call (see the
+    // note on the class). The instances are laid out **by square**
+    // (`world/cullSquares.ts`), so a square's instances are one contiguous run
+    // of the buffer and the culler draws them by drawing that range — the
+    // buffer is uploaded once and never rewritten for culling. Stable within a
+    // square, so instances keep their order there; the caller's indices are
+    // unchanged either way (`locate`).
+    const ranks = matrices.map((m) => rankAt(m.elements[12] ?? 0, m.elements[14] ?? 0));
+    const order = matrices.map((_, i) => i).sort((a, b) => (ranks[a] as number) - (ranks[b] as number) || a - b);
+    const buckets = new Map<string, { members: number[] }>([['all', { members: order }]]);
     const tiles: InstancedMesh[] = [];
     for (const [key, bucket] of buckets) {
       const mesh = new InstancedMesh(geometry, material, bucket.members.length);

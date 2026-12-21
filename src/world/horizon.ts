@@ -62,22 +62,109 @@ export function writeHorizonItem(out: Float64Array, at: number, x: number, y: nu
   const dy = y - PLANET_CENTRE_WORLD_Y;
   const dz = z;
   const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
-  const R = HORIZON_OCCLUDER_RADIUS;
   if (d === 0 || !isOutdoors(x, z)) {
     out[at + 3] = NEVER;
     return;
   }
-  // The allowance β = asin(s) + acos(c), with s = r/|P| (the sphere's angular
-  // half-width from the centre) and c = R/(|P| + r) (its highest point's own
+  // The sphere's angular half-width from the centre is asin(r/|P|), and its
+  // highest point is |P| + r from the centre.
+  const s = Math.min(1, radius / d);
+  writeCap(out, at, dx / d, dy / d, dz / d, s, Math.sqrt(1 - s * s), d + radius);
+}
+
+/**
+ * **A cap: everything within an angle of one direction from the centre, and no
+ * farther from the centre than a top.** The item test above is the cap of one
+ * sphere; a square of the item culler (`world/itemCull.ts`) is the cap of
+ * everything filed in it, which is how it is skipped whole when all of it is
+ * below the horizon. Every point of a cap is at most `angle` from `direction`
+ * and at most `top` from the centre, so — exactly as for a sphere — the whole
+ * cap is hidden when the direction is more than `acos(R/ε) + angle + acos(R/top)`
+ * from the eye's, and nothing any part of which could be seen is ever hidden.
+ *
+ * Build one with {@link HorizonCap}: it takes the direction once and grows the
+ * angle and the top over every point and sphere it is given.
+ */
+export class HorizonCap {
+  /** The cap's direction from the centre, a unit vector. */
+  private ux = 0;
+  private uy = 1;
+  private uz = 0;
+  /** Cosine of the widest angle so far between the direction and anything added (1 = nothing yet). */
+  private cosAngle = 1;
+  /** Farthest anything added reaches from the centre. */
+  private top = 0;
+  private outdoors = true;
+  private empty = true;
+
+  /** Starts a cap pointing at world (x, y, z) from the centre: say, the middle of a square's footprint on the ground. */
+  reset(x: number, y: number, z: number): this {
+    const dx = x;
+    const dy = y - PLANET_CENTRE_WORLD_Y;
+    const dz = z;
+    const d = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1;
+    this.ux = dx / d;
+    this.uy = dy / d;
+    this.uz = dz / d;
+    this.cosAngle = 1;
+    this.top = 0;
+    this.outdoors = true;
+    this.empty = true;
+    return this;
+  }
+
+  /** Grows the cap to hold the sphere at world (x, y, z) of `radius` (0 for a point). */
+  addSphere(x: number, y: number, z: number, radius: number): this {
+    const dx = x;
+    const dy = y - PLANET_CENTRE_WORLD_Y;
+    const dz = z;
+    const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+    this.empty = false;
+    if (!isOutdoors(x, z)) this.outdoors = false;
+    if (d === 0 || radius >= d) {
+      this.cosAngle = -1;
+      this.top = Math.max(this.top, d + radius);
+      return this;
+    }
+    // Angle to the sphere's centre, plus its own half-width: as cosines, by
+    // the difference formula, so the widest is kept without a trig call.
+    const cosC = Math.max(-1, Math.min(1, (dx * this.ux + dy * this.uy + dz * this.uz) / d));
+    const sinC = Math.sqrt(Math.max(0, 1 - cosC * cosC));
+    const s = radius / d;
+    const cosS = Math.sqrt(1 - s * s);
+    const cosTotal = cosC * cosS - sinC * s;
+    // Past a half turn the cosine turns back up: such a cap reaches everywhere.
+    const reachesRound = sinC * cosS + cosC * s < 0 && cosTotal < 0;
+    this.cosAngle = reachesRound ? -1 : Math.min(this.cosAngle, cosTotal);
+    this.top = Math.max(this.top, d + radius);
+    return this;
+  }
+
+  /** Writes the cap as a record {@link HorizonEye.hides} reads; a cap with anything indoors in it is never hidden. */
+  write(out: Float64Array, at: number): void {
+    if (this.empty || !this.outdoors || this.cosAngle <= -1) {
+      out[at + 3] = NEVER;
+      return;
+    }
+    const cosA = this.cosAngle;
+    writeCap(out, at, this.ux, this.uy, this.uz, Math.sqrt(Math.max(0, 1 - cosA * cosA)), cosA, this.top);
+  }
+}
+
+/**
+ * The record of a cap of angular half-width (sine `s`, cosine `cosS`) round the
+ * unit direction `u`, reaching `top` from the centre.
+ */
+function writeCap(out: Float64Array, at: number, ux: number, uy: number, uz: number, s: number, cosS: number, top: number): void {
+  const R = HORIZON_OCCLUDER_RADIUS;
+  // The allowance β = angle + acos(c), with c = R/top (the highest point's own
   // horizon); written as its cosine and sine by the sum formulas, so no
   // trigonometric call is made per item.
-  const s = Math.min(1, radius / d);
-  const c = R / Math.max(R, d + radius);
-  const cosS = Math.sqrt(1 - s * s);
+  const c = R / Math.max(R, top);
   const sinC = Math.sqrt(1 - c * c);
-  out[at] = dx / d;
-  out[at + 1] = dy / d;
-  out[at + 2] = dz / d;
+  out[at] = ux;
+  out[at + 1] = uy;
+  out[at + 2] = uz;
   out[at + 3] = cosS * c - s * sinC;
   out[at + 4] = s * c + cosS * sinC;
 }
