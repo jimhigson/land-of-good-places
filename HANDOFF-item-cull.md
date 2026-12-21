@@ -194,3 +194,25 @@ Draw technique:
   the camera, always drawn).
 - Proved in node on a bare scene: unmarked mesh -> `grid` (control), marked
   mesh, child of a marked group, and a marked mesh added later -> `three:<reason>`.
+
+### Results so far (21 Dec, afternoon)
+- **Pixel identity, 14 spots** (`pixels.mjs`, minified build, `?clock=2`):
+  - 12 spots are 0 px. **mid-60 is 521 px** (max channel delta 26) and **ferris is 1 px**.
+  - Positive control: forcing every 7th square out changes 4.4k-149k px at every spot.
+  - Cause: the sorted index re-orders coplanar overlapping triangles inside one mesh, so a depth tie (LessEqual) picks the other face. Proven at mid-60:
+    - with every sorted mesh drawn whole, the difference is 0 px;
+    - with each mesh re-ordered alone, `path-surface` gives 520 px and `path-kerb` 1 px.
+  - Coordinator ruled: keep (a), the sorted index. Issue #1021 filed: `check:coplanar` never compares a mesh with itself.
+- **check:cull-audit**: all 12 scenes pass both controls. Three audit bugs were fixed on the way:
+  - offenders were counted from the whole mesh, not from what the culler submits;
+  - control 2 now holds the walk's matrices;
+  - control 2 now draws meshes that share a geometry apart (the slide lit 1,276 px that no single mesh lit alone).
+  - Budgets re-measured and committed.
+- **check:render-budget**: MEASURE=1 re-measured and committed. It now waits for the culler to finish filing before it settles.
+- **check:boot-chunk**: passes, boot set 4,785 KB of 5,120 KB.
+- **Timing, first pass**: measured at load 16.5-19.5 (a macOS VM holds about 10; other agents' jobs add the rest), so not reportable as quiet.
+  - culler `last.ms` mean 0.12-0.23 ms, p99 0.4-0.6 (0.1 ms timer);
+  - hinge watch microbenchmark 7-8 us per frame;
+  - per-frame buffer KB is the same on and off;
+  - CPU p50 is the same within noise, and the interval is 8.3 ms (120 Hz) both ways.
+  - GPU timing failed (no `window.game` in production). Fixed by catching the renderer through `__THREE_DEVTOOLS__`, and each page now gets a fresh profile.
