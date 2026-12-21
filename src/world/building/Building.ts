@@ -1406,6 +1406,7 @@ export class Building implements GameSystem {
 
   private buildingZones(): InteractZone[] {
     return buildingInteractZones({
+      grownUp: this.grownUp.root,
       inside: this.inside,
       trampolineSurfaceY: this.trampoline.surfaceY,
       // Asked from a metre over the leaning steps themselves, not over the

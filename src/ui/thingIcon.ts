@@ -82,6 +82,11 @@ export interface ModelThing {
   readonly build: () => PictureModel | null;
   /** How it is seen. Defaults to the three-quarter, a-little-from-above view a thing on sale gets. */
   readonly view?: ModelIconView;
+  /**
+   * The lazy chunk `build` needs (a room's, `world/LazyPart.ts`): until it is
+   * here the chip shows its emoji, and the picture is made once it lands.
+   */
+  readonly body?: LazyPart<unknown>;
 }
 
 /**
@@ -284,6 +289,7 @@ function picture(thing: IconThing, size: IconSize): string | null | 'wait' {
  * own, or the hat and keyring a character wears.
  */
 function unloadedBodies(thing: IconThing): LazyPart<unknown>[] {
+  if (thing.kind === 'model') return thing.body && thing.body.loaded === null ? [thing.body] : [];
   const items =
     thing.kind === 'item'
       ? [thing.item]

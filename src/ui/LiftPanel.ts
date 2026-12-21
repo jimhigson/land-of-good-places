@@ -1,6 +1,8 @@
 import type { FrameContext, GameSystem } from '../core/types';
 import type { FloorInfo, LiftPanelMode, LiftPanelSource } from '../world/building/liftRide';
 import { playLiftDing, playOpenChime } from './chime';
+import { thingIcon } from './thingIcon';
+import { LIFT_THING } from '../world/lift/LiftAlcove';
 
 /**
  * The lift's control panel — a lovely toy version of a real one.
@@ -66,7 +68,8 @@ export class LiftPanel implements GameSystem {
     head.className = 'lift-head';
     const glyph = document.createElement('span');
     glyph.className = 'lift-head-glyph';
-    glyph.textContent = '🛗';
+    // The lift's own doors (`ui/thingIcon.ts`), the emoji only without WebGL.
+    glyph.append(thingIcon(LIFT_THING, '🛗'));
     this.indicator = document.createElement('span');
     this.indicator.className = 'lift-indicator';
     head.append(glyph, this.indicator);

@@ -1,3 +1,4 @@
+import type { Object3D } from 'three';
 import {
   PRIMARY_ACTION,
   pressAction,
@@ -33,8 +34,10 @@ import {
 } from './layout';
 import { SHOP_STAND_Z } from './shops/Shops';
 import { SHOP_ITEMS } from './shops/catalogue';
-import { catalogueThing, type IconThing } from '../../ui/thingIcon';
+import { catalogueThing, livePicture, type IconThing, type ModelThing } from '../../ui/thingIcon';
+import { CASTLE_INTERIOR } from '../interiors';
 import { TOILET_THING } from './Toilets';
+import { LIFT_THING } from '../lift/LiftAlcove';
 import { BUILDING_HALF_Z } from '../../core/constants';
 import { CASTLE_FLOORS, CASTLE_HALL, CASTLE_ROOF, floorX, floorZ } from './floors';
 
@@ -63,13 +66,29 @@ import { CASTLE_FLOORS, CASTLE_HALL, CASTLE_ROOF, floorX, floorZ } from './floor
  * closed list of nameable things, each with its own glyph, offered as a row of
  * chips once she is sitting down.
  */
-const FEAST_FOODS: readonly { kind: FeastProp; label: string; glyph: string }[] = [
-  { kind: 'roast', label: 'Big roast dinner', glyph: '🍗' },
-  { kind: 'pie', label: 'A whole pie', glyph: '🥧' },
-  { kind: 'loaf', label: 'Warm bread', glyph: '🍞' },
+const FEAST_FOODS: readonly { kind: FeastProp; label: string; glyph: string; thing: ModelThing }[] = [
+  { kind: 'roast', label: 'Big roast dinner', glyph: '🍗', thing: feastThing('roast') },
+  { kind: 'pie', label: 'A whole pie', glyph: '🥧', thing: feastThing('pie') },
+  { kind: 'loaf', label: 'Warm bread', glyph: '🍞', thing: feastThing('loaf') },
 ];
 
+/**
+ * A feast chip's picture: the very dish on the table (`ui/thingIcon.ts`),
+ * from the castle's own chunk — so until the castle is furnished, the emoji.
+ */
+function feastThing(kind: FeastProp): ModelThing {
+  return {
+    kind: 'model',
+    id: `castle:feast:${kind}`,
+    body: CASTLE_INTERIOR,
+    build: () => CASTLE_INTERIOR.loaded?.createCastleFeastProp(kind) ?? null,
+    view: { yaw: 0.4, pitch: 0.5 },
+  };
+}
+
 export interface BuildingZoneState {
+  /** The grown-up on the roof, as he stands — the "Ask them along" chip's picture. */
+  readonly grownUp: Object3D;
   /**
    * She is inside, on some deck. The way in is then not offered: the hotel,
    * the library and the Reptile House all drop their door's zone while she is
@@ -124,7 +143,7 @@ export function buildingInteractZones(state: BuildingZoneState): InteractZone[] 
   // more — since issue #122 each deck's chip carries *which* stairwell it is,
   // rather than firing an unaddressed press for `Building` to work out.
   const callAction: readonly ZoneAction[] = [
-    { id: PRIMARY_ACTION, label: 'Call the lift', glyph: '🛗', run: () => state.callLift() },
+    { id: PRIMARY_ACTION, label: 'Call the lift', glyph: '🛗', thing: LIFT_THING, run: () => state.callLift() },
   ];
 
   // The way in, out in the garden. A tap on the tower walks a child to the top
@@ -299,11 +318,12 @@ export function buildingInteractZones(state: BuildingZoneState): InteractZone[] 
                 id: `feast-${food.kind}`,
                 label: food.label,
                 glyph: food.glyph,
+                thing: food.thing,
                 run: () => state.eatAtFeast(food.kind),
               })),
               { id: 'leave-feast', label: 'Leave the feast', run: () => state.leaveFeast() },
             ]
-          : pressAction('Sit down and eat', () => state.sitAtFeast(index), '🍽️'),
+          : pressAction('Sit down and eat', () => state.sitAtFeast(index), '🍽️', FEAST_FOODS[0]?.thing),
     });
   });
 
@@ -323,6 +343,8 @@ export function buildingInteractZones(state: BuildingZoneState): InteractZone[] 
       () => state.askGrownUp(),
       '🧑',
       'Ask them along',
+      // The grown-up himself, as he stands (`ui/thingIcon.ts`).
+      () => livePicture('castle:grownUp', state.grownUp, { yaw: 0.35, pitch: 0.1 }),
     ),
   );
 

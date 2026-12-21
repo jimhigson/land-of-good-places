@@ -5,6 +5,7 @@ import type { IsoCamera } from '../../core/IsoCamera';
 import type { FrameContext } from '../../core/types';
 import { screenBasis } from '../../core/screenBasis';
 import { pressAction, type InteractZone } from '../interact';
+import { livePicture } from '../../ui/thingIcon';
 import { ModelFade } from '../../art/style/modelFade';
 import type { WarmVariant } from '../../boot/shaderWarmup';
 import { highlightObject } from '../highlight';
@@ -398,7 +399,8 @@ export class ClawMachine {
       standRadius: CLAW_STAND_RADIUS,
       verb: 'Play',
       highlight: highlightObject(this.placed.placed),
-      actions: () => (this.playing ? [] : pressAction('Play', () => this.start(), '🕹️')),
+      // The machine itself, as it stands (`ui/thingIcon.ts`).
+      actions: () => (this.playing ? [] : pressAction('Play', () => this.start(), '🕹️', livePicture('arcade:claw', this.placed.placed, { yaw: 0.35, pitch: 0.1 }))),
     };
   }
 

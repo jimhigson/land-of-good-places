@@ -10,6 +10,7 @@ import {
 } from '../../art/models/hotelAssets';
 import { disposeTree } from '../../art/style/materials';
 import { glbCanvasTexture } from '../../art/style/glb';
+import type { ModelThing } from '../../ui/thingIcon';
 
 /**
  * **The lift you stand in** — car, architrave, sliding doors and pointer dial,
@@ -118,6 +119,27 @@ export interface LiftAlcoveOptions {
  * that wall; a castle floor group and a hotel room shell both work, because
  * everything here is in the parent's metres.
  */
+
+/**
+ * **"Call the lift" is a picture of the lift** (`ui/thingIcon.ts`): its
+ * architrave and its shut doors, as every alcove below hangs them — what she
+ * is standing in front of when she calls it.
+ */
+export const LIFT_THING: ModelThing = {
+  kind: 'model',
+  id: 'lift:doors',
+  build: () => {
+    const root = new Group();
+    root.name = 'lift-doors-picture';
+    root.add(createLiftFrame().root);
+    const doors = createLiftDoors();
+    doors.setOpen(0);
+    root.add(doors.root);
+    return { root, dispose: () => disposeTree(root) };
+  },
+  view: { yaw: 0.25, pitch: 0.08 },
+};
+
 export class LiftAlcove {
   readonly root = new Group();
 
