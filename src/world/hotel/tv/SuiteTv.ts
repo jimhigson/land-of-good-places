@@ -154,7 +154,7 @@ const WARM_UP_SECONDS = 0.6;
  * for a finger, with her pets between the two. Her head is faded out, so the
  * view still is hers.
  */
-const VIEW_RISE = 0.9;
+const VIEW_RISE = 1.1;
 /** Set back this far on a window this tall (width over height) or taller… */
 const VIEW_BACK_TALL = 0.6;
 const TALL_ASPECT = 0.5;
