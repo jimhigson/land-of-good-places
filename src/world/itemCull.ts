@@ -627,13 +627,10 @@ class FiledInstances extends Filed {
   private matrixVersion = -1;
   private filedCount = -1;
   private trianglesEach = 1;
-  /** Instances that may move this far from where they were filed (swaying flowers); their changes are not re-filed. */
-  readonly reach: number;
 
-  constructor(mesh: InstancedMesh, reach = -1) {
+  constructor(mesh: InstancedMesh) {
     super(mesh);
     this.instances = mesh;
-    this.reach = reach;
   }
 
   gap(): number {
@@ -644,7 +641,7 @@ class FiledInstances extends Filed {
   changed(): boolean {
     const mesh = this.instances;
     if (mesh.count !== this.filedCount) return true;
-    return this.reach < 0 && mesh.instanceMatrix.version !== this.matrixVersion;
+    return mesh.instanceMatrix.version !== this.matrixVersion;
   }
 
   file(squares: Squares): void {
@@ -661,7 +658,6 @@ class FiledInstances extends Filed {
     const meshScale = maxScaleOf(me);
     const a = mesh.instanceMatrix.array;
     const cx = sphere.center.x, cy = sphere.center.y, cz = sphere.center.z;
-    const reach = Math.max(0, this.reach);
     const cells = this.cells;
     cells.n = 0;
     const box = instanceScratch;
@@ -679,7 +675,7 @@ class FiledInstances extends Filed {
         wx = me[0]! * lx + me[4]! * ly + me[8]! * lz + me[12]!;
         wy = me[1]! * lx + me[5]! * ly + me[9]! * lz + me[13]!;
         wz = me[2]! * lx + me[6]! * ly + me[10]! * lz + me[14]!;
-        r = sphere.radius * maxScaleOf(a, o) * meshScale + reach;
+        r = sphere.radius * maxScaleOf(a, o) * meshScale;
         sq = squareOf(wx, wz);
       }
       // A hidden instance draws nothing: it joins whichever cell it is in the middle of.
@@ -912,7 +908,6 @@ export class ItemCull {
   private readonly sweeps = new Map<Object3D, Sweep>();
   private readonly roamers = new Map<Object3D, Roamer>();
   private readonly lefts = new Map<Object3D, string>();
-  private readonly swayReach = new Map<Object3D, number>();
   private built = false;
   private readonly listener = (event: { type: string; child?: Object3D | null; target?: unknown }): void => this.heard(event);
   private stampCounter = 1;
@@ -1214,7 +1209,7 @@ export class ItemCull {
       (mesh as Recorded)[RECORD] = new Left(`three:${rule}`);
       return;
     }
-    const record = (mesh as InstancedMesh).isInstancedMesh ? new FiledInstances(mesh as InstancedMesh, this.swayReach.get(mesh) ?? -1) : new FiledTriangles(mesh);
+    const record = (mesh as InstancedMesh).isInstancedMesh ? new FiledInstances(mesh as InstancedMesh) : new FiledTriangles(mesh);
     this.fileRecord(record);
   }
 
@@ -1342,11 +1337,6 @@ export class ItemCull {
     if (runs.n === 0) return { kind: 'none' };
     if (record instanceof FiledInstances) return { kind: 'instances', index: null, start: runs.start, count: runs.count, n: runs.n };
     return { kind: 'corners', index: (record as FiledTriangles).sorted ?? (record as FiledTriangles).original, start: runs.start, count: runs.count, n: runs.n };
-  }
-
-  /** Declares an instanced mesh's instances as moving at most `metres` from where they are filed (swaying in place). */
-  sways(mesh: InstancedMesh, metres: number): void {
-    this.swayReach.set(mesh, metres);
   }
 }
 
