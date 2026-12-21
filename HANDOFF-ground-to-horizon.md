@@ -33,20 +33,40 @@ ground)"
 `/private/tmp/claude-501/s/721454580087/scratchpad/ground-to-horizon/`:
 `shots.mjs <dist> <out> <port> <scenes> <viewports>`; `before/` = main.
 
-## State (21 Dec, ~12:00)
-- Draft PR #1019. First version reported to the coordinator with before/after
-  shots; coordinator OK'd park grass, /view far 6000, and leaving the cat-bus
-  road ending in the field (Jim's call).
-- Bug found and fixed: shrink rule compared against the eye's need, which the
-  build's own slack exceeded -> rebuilt every frame (693 in 25 s of balloon).
-  Now compares against the cap a fresh build would choose (SHRINK_AT 15 deg).
-- `check:far-ground` (shard 20): every shipped park, child process each.
-  Controls on seed 5 (`--one` path): exact passes, short red, nudge red.
-  Synthetic: walk 2 rebuilds / 769 m, balloon loop 4 / 1031 m, wheel 0.
-- Scratch scripts: `shots.mjs` (screens), `measure.mjs` (cost|rides, GPU timer
-  query per rAF), `sheet.mjs` (contact sheets), `locked-checks.sh`.
-- Balloon evidence: `sheet-balloon-edge.png` (frames 01/05 through the slats:
-  before = sky below the ground's edge, after = grass).
-- To do: locked checks (coplanar, boundary-wall, procgen, render-budget);
-  cost before/after with load < 15; real ride rebuild counts; portrait shots;
-  preview link at /balloon to the coordinator.
+## State (21 Dec, ~13:30)
+Scope grew (coordinator, Jim's answers 21 Dec): the road and the trees carry
+on round the planet; culling; procgen invariants; tree LOD if over budget;
+then (latest) the haze must follow a climbing camera.
+
+Built and pushed (head e3bd3bfa4):
+- `farRoadRoute.ts` + `farRoad.ts`: the bus road loops round the planet from
+  tail to tail (graph theta(bearing), so it cannot cross itself); end rows are
+  the kerb's own corners (`entranceRoadRibbonVertex`), so it is one closed
+  loop with no end anywhere. Drawn per far-ground cap.
+- `farTrees.ts`: treeline's tree (`TREELINE_TREE` in treeModel.ts) planted
+  over the ball, woods/meadow field, backtracks 3 moves then drops; patches on
+  a cube-sphere grid (8x8 a face), candidates per cap, horizon + frustum per
+  frame, near/far LOD past 90 m (`?treeLod=off|low`). Seed 5: 4456 trees.
+- `farScenery.ts`: root + `chooseFarScenery(scene, camera)` (Game.noteView and
+  the hotel telly). `?farCull=0` draws the whole planet (the measuring "off").
+- Treeline gives way to the far road by footprint (`partOnTheFarRoad`).
+- Six invariants (`farSceneryFacts.ts`, invariants.ts "the countryside");
+  all green on seed 5 and each proved red by mutation (logs procgen-mut1/2).
+  Planting with its bus-sightline check off stayed green: no far tree lands in
+  front of the arriving bus on seed 5 (the camera looks out over the bus).
+- `heightFog.ts` + `DayNight.fitFogTo(camera, onFoot)`: haze begins 0.85 of
+  the horizon distance, full 1.25 of the treetop distance, never nearer than
+  the park's own; follow camera exempt (it stands 27-88 m off the planet
+  depending on where she is); night not pushed. Unchanged below ~35 m, so the
+  balloon's cruise (top 35.8 m on seed 5) is unchanged by it.
+
+Measured (seed 5, M4 Pro, load ~20, desktop 1280x800 dpr 2):
+- balloon top buckets: treeLod=off cpu p50 5.6 / gpu 2.0 ms, 228 trees drawn;
+  farCull=0 (everything) cpu 5.2 / gpu 2.2 ms, 2.48 M tris vs 1.67 M.
+  Within budget, so no billboards. The default-mode run picked the landing
+  swoop bucket (56.6 m); measure.mjs fixed, needs re-running.
+
+To do: fog before/after shots (fogshots.mjs running), render-budget under the
+lock (locked-checks.sh queued, serves dist-after = current build), all-16-seed
+procgen, measure.mjs top re-run (default / treeLod=off / farCull=0), merge
+origin/main, PR body, preview link at /balloon to the coordinator.
