@@ -179,6 +179,19 @@ export function thingIconHtml(
   return `<span class="thing-icon thing-icon--emoji" aria-hidden="true">${escapeHtml(fallback)}</span>`;
 }
 
+/**
+ * The picture itself, as a `data:` URL, for a caller that paints it rather
+ * than putting it in the page — the Cute-o-dex shelf's headings, which are
+ * painted into the 3D shelf. `null` when there is nothing to draw (the caller
+ * keeps its emoji); `'wait'` while the model's body loads, which is fetched
+ * meanwhile so a later ask has it.
+ */
+export function thingIconPicture(thing: IconThing, size: IconSize = 'small'): string | null | 'wait' {
+  const url = picture(thing, size);
+  if (url === 'wait') loadBodies(thing)?.catch(() => undefined);
+  return url;
+}
+
 function fill(element: HTMLElement, thing: IconThing | null, fallback: string, size: IconSize): void {
   const url = thing ? picture(thing, size) : null;
   const loading = url === 'wait' && thing ? loadBodies(thing) : null;
