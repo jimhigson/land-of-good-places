@@ -2678,7 +2678,8 @@ for (const [label, go] of [
 
 // The /hotel-tv link: stood in front of the suite's telly sofa
 // (`SuiteTv.arriveAndSit`'s `teleportTo`) and sat straight down on it — and
-// getting up, the way a hop or a step does, puts her down where she walks out.
+// getting up, the way the red button or a step sideways does, puts her down
+// where she walks out.
 {
   settle();
   SPACES[0]!.enter();
