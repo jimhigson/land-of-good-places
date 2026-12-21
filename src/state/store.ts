@@ -15,6 +15,7 @@ import type {
   InventoryItem,
   InventoryKind,
   ShoeKind,
+  PetOutfit,
 } from './types';
 
 /**
@@ -880,6 +881,22 @@ class GameStore {
   }
 
   /**
+   * **A pet has chosen what to wear** at the pets' wardrobe in the suite, or
+   * `null` to take it all off. Per purchase: the uid is this one pet, and a
+   * second bunny keeps its own. Only a `pet` dresses; anything else is a no-op,
+   * so a stale uid cannot put a jacket on a lollipop.
+   */
+  setPetOutfit(uid: string, outfit: PetOutfit | null): void {
+    const item = this.state.inventory.find((entry) => entry.uid === uid);
+    if (!item || item.kind !== 'pet') return;
+    const next = outfit && Object.keys(outfit).length > 0 ? { ...outfit } : null;
+    if (JSON.stringify(item.outfit ?? null) === JSON.stringify(next)) return;
+    if (next) item.outfit = next;
+    else delete item.outfit;
+    this.notify();
+  }
+
+  /**
    * {@link setFollowing} for *every* copy of a catalogue id.
    *
    * The Cute-o-dex is a book of kinds, not of individual purchases: a child who
@@ -1252,3 +1269,18 @@ function createInitialState(): GameState {
 
 /** The one and only store instance. Import this, don't construct your own. */
 export const gameStore = new GameStore();
+
+/**
+ * **What a save would hydrate into, without hydrating anything** — for the
+ * save-slot picker, which shows five games before any of them is played and
+ * must leave `gameStore` untouched, since the one it opens may be a brand-new
+ * character. Read through {@link GameStore.hydrate} itself, on a store of its
+ * own, so a slot's card shows exactly the game that tapping it loads — one
+ * reading of a save, not a second one beside it. The file is copied first,
+ * because hydrating adopts (and tidies) the save's own objects.
+ */
+export function stateFromSave(file: SaveFile): Readonly<GameState> {
+  const peek = new GameStore();
+  peek.hydrate(structuredClone(file));
+  return peek.get();
+}

@@ -63,6 +63,8 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/railRaceRoadBounded.test.ts',
     'test/geo/core.test.ts',
     'test/geo/types.test.ts',
+    // The one outdoor park coordinate on the sphere (stage 0): pure maths, milliseconds.
+    'test/geo/parkPoint.test.ts',
     'test/groundClaims.test.ts',
     'test/input/sub-frame-tap.test.ts',
     'test/store/drawn-spaces.test.ts',
@@ -132,10 +134,14 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/store/dex-shelf-migration.test.ts',
     // Her wheelchair survives a save round trip, and an older save loads without one: milliseconds.
     'test/store/wheelchair-save.test.ts',
+    // Five save slots, and a real pre-slots save is slot 1 with nothing lost: milliseconds.
+    'test/store/save-slots.test.ts',
     'test/library/pageCurl.test.ts',
     'test/library/big-reader.test.ts',
     'test/library/chapter-books.test.ts',
     'test/library/faces-on-heads.test.ts',
+    // The pets' wardrobe keeps every authored garment it shows inside its own sides: under a second.
+    'test/hotel/pet-wardrobe-holds-its-clothes.test.ts',
   ],
 ];
 

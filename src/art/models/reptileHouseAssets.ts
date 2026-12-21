@@ -1,7 +1,7 @@
 import { Group, Mesh, MeshBasicMaterial, MeshToonMaterial, Raycaster, Vector3 } from 'three';
 import { PALETTE } from '../../core/palette';
 import { ART } from '../style/artPalette';
-import { REPTILE_HOUSE_GLB_BASE64 } from '../assets/reptileHouseGlb';
+import { REPTILE_HOUSE_EXTERIOR_GLB } from '../../world/reptileHouse/exteriorModel';
 import type { AssetHandle } from '../style/asset';
 import { showMap, withoutOutlineFloor } from '../style/materials';
 import { visibleTop } from '../style/measure';
@@ -58,7 +58,15 @@ let kit: ReturnType<typeof loadReptileKit> | null = null;
 
 function houseKit(): ReturnType<typeof loadReptileKit> {
   if (!kit) {
-    kit = loadReptileKit('reptileHouse.glb', REPTILE_HOUSE_GLB_BASE64, STYLES);
+    // The bytes are fetched with the game (`world/reptileHouse/exteriorModel.ts`).
+    const glb = REPTILE_HOUSE_EXTERIOR_GLB.loaded;
+    if (!glb) {
+      throw new Error(
+        `reptileHouseAssets: ${REPTILE_HOUSE_EXTERIOR_GLB.name} has not loaded — main.ts's loadGame() fetches it with the game, ` +
+          'and a Node check through scripts/lib/eagerInteriors.mts.',
+      );
+    }
+    kit = loadReptileKit('reptileHouse.glb', glb.REPTILE_HOUSE_GLB_BASE64, STYLES);
     // **The shipped mesh is held to the game's own numbers at load**, the way
     // `gateArch.ts` holds the arch to its gateway: the collision ring is a
     // 16-gon at `REPTILE_SHELL_RADIUS`, and a plinth built to anything else

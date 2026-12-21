@@ -2,7 +2,10 @@
 import { loadPhysics } from './physics/rapier';
 import { CRUISER_CAR_MODEL } from './world/coaster/cruiserCarModel';
 import { WHEELCHAIR_GLB } from './art/models/wheelchair';
+import { petClothesLive, setPetClothesLive } from './state/petClothesPreview';
+import { PET_CLOTHES } from './art/models/petClothes';
 import { ARCADE_EXTERIOR_GLB } from './world/arcade/exteriorModel';
+import { REPTILE_HOUSE_EXTERIOR_GLB } from './world/reptileHouse/exteriorModel';
 import { CRUISER_STATION_MODEL } from './world/coaster/cruiserStationModel';
 import './core/installDeterministicMath';
 import './style.css';
@@ -34,7 +37,7 @@ import { prepareAudio } from './core/audio';
 import { JourneySkip } from './ui/JourneySkip';
 import { JourneyTitle } from './ui/JourneyTitle';
 import { JourneyWait } from './ui/JourneyWait';
-import { CharacterCreation, ContinueOrRestart, DevBadge, defaultCharacterChoice } from './ui';
+import { CharacterCreation, DevBadge, SlotPicker, defaultCharacterChoice } from './ui';
 import { FLOWER_COLOURS, SECRETS, discoverSecret, gameStore, walksInParade } from './state';
 import { markBookRead } from './world/library/readBooks';
 import { giveLibraryCard } from './world/library/libraryCard';
@@ -44,9 +47,18 @@ import { iconWarmPending, useRendererForIcons, warmIcons } from './ui/thingIcon'
 // and this is the boot entry that lazy-loads `Game` on purpose.
 import { MAX_PARADE_VISIBLE } from './entities/parade/paradeCap';
 import { saveFlags } from './state/flags';
-import { clearSave, loadSave, makeSessionUnsavable, type SaveFile, type SavedPlace } from './state/save';
+import {
+  clearSave,
+  loadSave,
+  loadSlots,
+  makeSessionUnsavable,
+  playableSave,
+  type SaveFile,
+  type SavedPlace,
+} from './state/save';
+import { activeSlot, reloadIntoSlot, setActiveSlot, takeSlotIntent, type SaveSlot } from './state/slots';
 import { PARK_RESTART, PARK_SEED_ASKED } from './world/parkManifest';
-import { forgetParkSeed, parkChangedUnderSave, parkSeedSource } from './world/parkSeedPool';
+import { forgetParkSeed, parkChangedUnderSave, parkSeedSlot, parkSeedSource } from './world/parkSeedPool';
 import { SPACE_GARDEN } from './world/spaces';
 import { askForOrientationOnFirstGesture } from './core/deviceOrientationLook';
 import { BOOKS, bookById, bookCollectionId } from './world/library/books';
@@ -81,21 +93,28 @@ import { KEEB_KERB_ACCENT, KEEB_KERB_ID, KEEB_KERB_LEVEL_COUNT, loadKeebKerb } f
  * — see `Game.applyClothes`, which rebuilds `Player`'s own model in place
  * instead of coming back through boot.
  *
- * The three ways a load can go:
+ * **There are five saved games** (`state/slots.ts`), and the ways a load can
+ * go:
  *
- * - **A readable save**: the welcome-back screen (`ui/ContinueOrRestart.ts`)
- *   offers *keep playing* or *start a new game*.
- * - **No save**: straight into the character creator, exactly as before.
+ * - **Any slot has a game in it**: the welcome-back screen
+ *   (`ui/SlotPicker.ts`) shows all five as picture cards — tap one to carry
+ *   on, tap an empty one to start a new game there.
+ * - **No slot has a game**: straight into the character creator, exactly as
+ *   before slots.
  * - **An unreadable save** — corrupt, or a schema this build cannot migrate:
- *   `loadSave()` returns `null`, which is the same path as "no save". A
- *   fresh start is always offered rather than a crash or a half-loaded park;
- *   see `state/save.ts`.
+ *   `loadSave()` returns `null`, which is the same as an empty slot. A fresh
+ *   start is always offered rather than a crash or a half-loaded park; see
+ *   `state/save.ts`.
+ * - **The picker reloaded itself** to play a slot whose park is not the one
+ *   this page built: the note it left (`takeSlotIntent`) is carried out at
+ *   once, without asking again.
  *
- * {@link DeepLink} below is a fourth, developer-only path — `RIDE_DEEP_LINKS`,
- * `/view` and `/spawn`: a URL typed by hand, not a button a child presses, so
- * it also skips the welcome-back prompt straight into {@link continueGame} —
- * there being nobody to *ask* "keep playing?" is the entire point of pasting
- * the link in the first place.
+ * {@link DeepLink} below is a developer-only path — `RIDE_DEEP_LINKS`,
+ * `/view`, `/spawn` and the rest: a URL typed by hand, not a button a child
+ * presses, so it skips the welcome-back screen and plays the **last-played
+ * slot** ({@link continueGame}) — there being nobody to *ask* "which game?" is
+ * the entire point of pasting the link in the first place. `/slots` is the
+ * one that does the opposite: it opens the picker, whatever is saved.
  */
 function boot(): void {
   const canvas = document.getElementById('game-canvas');
@@ -120,38 +139,102 @@ function boot(): void {
   // URL; the run-time `import()` that does it lives here, outside the park's
   // source closure (`world/lazyChunks.ts`).
   installChunkImporter((url) => import(/* @vite-ignore */ url));
-  const save = loadSave();
+  const intent = takeSlotIntent();
+  const save = playableSave(loadSave());
   const deepLink = parseDeepLink(location.pathname, location.search) ?? undefined;
 
-  // A save from before the character creator existed, or one where "start
-  // again" was pressed and the tab was closed mid-creation, has everything
-  // except a character. There is nothing to offer to continue, so don't ask.
-  if (save && save.flags.createdCharacter) {
-    // Both branches supply their own full-screen backdrop immediately, so the
-    // generic "building the garden…" splash card would only be a flash behind
-    // them — hide it now rather than waiting for a first game frame that is
-    // still a button press away.
-    splash?.classList.add('hidden');
-    // Any developer deep link — a ride, `/view` or `/spawn` — goes straight
-    // past the welcome-back prompt into the saved park. One branch for all
-    // three, because the reason is the same for all three.
-    if (deepLink) {
-      continueGame(canvas, uiRoot, splash, save, deepLink);
-      return;
-    }
-    new ContinueOrRestart(uiRoot, save, {
-      onContinue: () => continueGame(canvas, uiRoot, splash, save),
-      // Provably `undefined` here — a deep link returned above — but passed
-      // rather than dropped so this stays one forwarding path, not two.
-      onStartAgain: () => startFresh(canvas, uiRoot, splash, deepLink),
-    });
+  // Every branch below supplies its own full-screen backdrop immediately (the
+  // picker, the creator, or the park's own load cover), so the generic
+  // "building the garden…" splash card would only be a flash behind them.
+  splash?.classList.add('hidden');
+
+  // The picker reloaded into this slot to play it, or to start a new game in
+  // it: do what was asked rather than asking again. A deep link still rides
+  // along — the reload keeps the URL.
+  if (intent?.action === 'new') {
+    startFresh(canvas, uiRoot, splash, deepLink);
+    return;
+  }
+  if (intent?.action === 'resume' && save) {
+    continueGame(canvas, uiRoot, splash, save, deepLink);
     return;
   }
 
-  // No save to skip past, but a deep link still boards the ride (or stands her
-  // on the spot) the instant the brand-new character exists.
-  splash?.classList.add('hidden');
-  startFresh(canvas, uiRoot, splash, deepLink);
+  // Any developer deep link — a ride, `/view`, `/spawn` and the rest — goes
+  // straight past the welcome-back screen into the last-played slot's game,
+  // or, when that slot is empty, a brand-new character's. One branch for all
+  // of them, because the reason is the same for all of them.
+  if (deepLink) {
+    if (save) continueGame(canvas, uiRoot, splash, save, deepLink);
+    else startFresh(canvas, uiRoot, splash, deepLink);
+    return;
+  }
+
+  const slots = loadSlots();
+  if (location.pathname === SLOTS_PATH || slots.some((entry) => entry.save !== null)) {
+    openSlotPicker(canvas, uiRoot, splash, slots);
+    return;
+  }
+
+  // Nothing saved anywhere: straight into the character creator.
+  startFresh(canvas, uiRoot, splash);
+}
+
+/**
+ * `/slots` — the save-slot picker, on any profile: all five games, or five
+ * empty "+" cards on a fresh one. The ordinary welcome-back screen opens by
+ * itself whenever there is a game to come back to; this is for reaching it on
+ * purpose — with nothing saved, or to look at it after a deep link has played
+ * the last slot. A developer's URL like the others, and like them it works
+ * against a production build too.
+ */
+const SLOTS_PATH = '/slots';
+
+/**
+ * The welcome-back screen (`ui/SlotPicker.ts`): carry on a slot, start a new
+ * game in an empty one, or delete one.
+ *
+ * **Carrying on in a different slot reloads.** Every generator read the park
+ * seed at module load, for the slot that was last played, so a game whose
+ * park is another seed cannot be built on this page — the same reason "start
+ * again" has always reloaded. The reload carries a note (`reloadIntoSlot`) so
+ * it goes straight into that game rather than asking again. A `?seed=` pin
+ * builds the pinned park whichever slot is chosen, so it never reloads.
+ */
+function openSlotPicker(
+  canvas: HTMLCanvasElement,
+  uiRoot: HTMLElement,
+  splash: HTMLElement | null,
+  slots: ReturnType<typeof loadSlots>,
+): void {
+  const here = activeSlot();
+  new SlotPicker(uiRoot, slots, slots.some((entry) => entry.slot === here && entry.save) ? here : null, {
+    onResume: (slot) => {
+      const save = playableSave(loadSave(slot));
+      if (!save) return;
+      if (slot !== here && parkSeedSource() !== 'pinned') {
+        reloadIntoSlot({ slot, action: 'resume' });
+        return;
+      }
+      setActiveSlot(slot);
+      continueGame(canvas, uiRoot, splash, save);
+    },
+    onNew: (slot) => {
+      setActiveSlot(slot);
+      startFresh(canvas, uiRoot, splash);
+    },
+    onDelete: (slot) => deleteSlot(slot),
+  });
+}
+
+/**
+ * Throws a slot's game away for good: its save, and the park it was played in,
+ * so a new game there is a new park — exactly what "start again" did to the
+ * single save before there were slots.
+ */
+function deleteSlot(slot: SaveSlot): void {
+  clearSave(slot);
+  forgetParkSeed(slot);
 }
 
 /**
@@ -239,6 +322,16 @@ const RIDE_DEEP_LINKS: Readonly<Record<string, string>> = {
   // facing out, the view sweeping in to her and her clothes' buttons along the
   // bottom — see `Hotel.requestEnterDressing` and `ui/DressUpScene.ts`.
   '/wardrobe': 'hotelDressing',
+  // The suite's big telly (Jim, 20 Dec 2026): sat on its sofa in the lounge,
+  // the telly on and the remote up — see `Hotel.requestEnterTv`.
+  '/hotel-tv': 'hotelTv',
+  // The pets' wardrobe (Jim, 20 Dec 2026), behind her bed in the same room:
+  // stood beside it, turned to it, and the first of her pets sent to choose
+  // its clothes the moment the line catches up. The **only** way to see the
+  // pets' clothes until the Artist's meshes land — this link switches them on
+  // (`petClothesLive`), below in `boot`. `?pet=kitten` or `?pets=4` for more
+  // than the one a fresh profile starts with.
+  '/hotel-pet-wardrobe': 'hotelPetWardrobe',
   // The Spooky House's jump-scare cycle (#293) — same QA problem as every
   // other deep link, and the stall QA had no way to reach without walking a
   // seed-different park first. `spookyHouse` is a curtain mini-game, not a
@@ -919,7 +1012,8 @@ function placeIsInThisPark(place: SavedPlace): boolean {
 }
 
 /**
- * Throws away whatever was saved and makes a brand-new character.
+ * Starts a new game in this page's slot (`activeSlot`) — throws away whatever
+ * was saved there and makes a brand-new character.
  *
  * The save is cleared *first*, before the creator opens, so that closing the
  * tab halfway through making a new character cannot leave the old park behind
@@ -953,10 +1047,17 @@ function startFresh(
   // Only a *remembered* seed is thrown away, and that is what stops this
   // looping: after the reload the seed is `drawn` (or, under `?seed=`,
   // `pinned`), and neither is redrawn. The reload keeps the URL, so a deep
-  // link survives it.
-  if (parkSeedSource() === 'remembered') {
+  // link survives it, and it carries a note so the page after it goes
+  // straight into the creator rather than back to the slot picker.
+  //
+  // A park *drawn* on this page is the new game's own — unless it was drawn
+  // for a different slot (the picker opened on an empty last-played slot, and
+  // the new game is in another one): then this slot draws its own, so two
+  // slots never share a park by accident.
+  const source = parkSeedSource();
+  if (source === 'remembered' || (source === 'drawn' && parkSeedSlot() !== activeSlot())) {
     forgetParkSeed();
-    location.reload();
+    reloadIntoSlot({ slot: activeSlot(), action: 'new' });
     return;
   }
   if (deepLink) {
@@ -999,7 +1100,8 @@ async function loadGame(): Promise<typeof import('./Game').Game> {
   // `minigames/ferrisWheel/kioskModel.ts`, `world/spookyHouse/model.ts`,
   // `world/entrance/welcomeSignModel.ts`). And the wheelchair, which a park's
   // crowd has in it from the first frame (`art/models/wheelchair.ts`), and the
-  // arcade's outside (`world/arcade/exteriorModel.ts`).
+  // arcade's and the Reptile House's outsides (`world/arcade/exteriorModel.ts`,
+  // `world/reptileHouse/exteriorModel.ts`).
   const [module] = await Promise.all([
     import('./Game'),
     loadPhysics(),
@@ -1010,6 +1112,7 @@ async function loadGame(): Promise<typeof import('./Game').Game> {
     WELCOME_SIGN_MODEL.load(),
     WHEELCHAIR_GLB.load(),
     ARCADE_EXTERIOR_GLB.load(),
+    REPTILE_HOUSE_EXTERIOR_GLB.load(),
   ]);
   return module.Game;
 }
@@ -1304,6 +1407,11 @@ function launchGame(
   // ask. A URL a developer types, never a button a child presses, exactly as
   // `/view` and `/spawn` are.
   grantDebugPets(location.search);
+  // The pets' clothes, switched on for `/hotel-pet-wardrobe` alone — the same
+  // funnel, because the hotel decides whether to build the pets' wardrobe as
+  // it is built, in `new GameClass(...)`. Nowhere else turns them on until the
+  // Artist's real clothes replace the stand-ins (`state/petClothesPreview.ts`).
+  if (location.pathname === '/hotel-pet-wardrobe') setPetClothesLive(true);
   // `?pet=puff` — the same funnel, for one species in particular (#803).
   grantDebugPet(location.search);
   // `?wheelchair=1` (or `=0`) — the same funnel, for the same reason: her
@@ -1686,6 +1794,9 @@ async function finishLaunch(
   const preload = new Set([
     ...interiorsToPreload(gameOptions.startPlace?.space, location.pathname),
     ...ownedLazyBodies(gameStore.get()),
+    // The pets' clothes, while they are on: the hotel hangs them on its rail
+    // as it is built (`art/models/petClothes.ts`' `PET_CLOTHES`).
+    ...(petClothesLive() ? [PET_CLOTHES] : []),
   ]);
   const [GameClass] = await Promise.all([
     loadGame(),

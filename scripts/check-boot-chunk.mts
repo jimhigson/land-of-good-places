@@ -59,6 +59,9 @@ const BOOT_DYNAMIC = ['src/main.ts', 'src/Game.ts', 'src/world/parkPlan.ts', 'sr
  * its dynamic `import()` points, or the heavy kit behind it.
  */
 const LAZY_MODULES = [
+  // The pets' clothes — the first time a pet has something on (`petClothes.ts`' `PET_CLOTHES`).
+  'src/art/models/petClothesKit.ts',
+  'src/art/assets/petClothesGlb.ts',
   // The book reader and its pictures — on opening a book (`LazyBookReader`).
   'src/world/library/reader/BookReader.ts',
   'src/world/library/reader/pagePictures.ts',
@@ -176,6 +179,9 @@ const LAZY_MODULES = [
   // The arcade's outside: its bytes only, the code that reads them stays
   // (`world/arcade/exteriorModel.ts`).
   'src/art/assets/arcadeGlb.ts',
+  // The Reptile House's outside, the same way: its bytes only
+  // (`world/reptileHouse/exteriorModel.ts`).
+  'src/art/assets/reptileHouseGlb.ts',
   // Mini-games behind a stall's curtain (`MiniGameHost`).
   'src/minigames/dodgems/Dodgems.ts',
   'src/minigames/waterFight/WaterFight.ts',

@@ -11,6 +11,8 @@ import { Physics } from '../../src/physics/Physics';
 import { IsoCamera } from '../../src/core/IsoCamera';
 import { Player } from '../../src/entities/Player';
 import { ReptileHouse } from '../../src/world/reptileHouse/ReptileHouse';
+import { REPTILE_HOUSE_EXTERIOR_GLB } from '../../src/world/reptileHouse/exteriorModel';
+import * as reptileHouseGlb from '../../src/art/assets/reptileHouseGlb';
 import { REPTILE_HOUSE_ORIGIN_X, REPTILE_HOUSE_ORIGIN_Z } from '../../src/world/reptileHouse/layout';
 import type { InteriorControls } from '../../src/world/building/Building';
 import type { FrameContext } from '../../src/core/types';
@@ -213,6 +215,10 @@ describe('a save restored inside the Reptile House hall before its floor is load
     };
     const physics = new Physics();
     const camera = new IsoCamera();
+    // The house's outside, as the browser has it: fetched with the game, before
+    // any park is built (`world/reptileHouse/exteriorModel.ts`). Only the hall
+    // is what this test holds back.
+    REPTILE_HOUSE_EXTERIOR_GLB.provide(reptileHouseGlb);
     const house = new ReptileHouse(physics, controls, { plot: null, anchorPlots: null, camera, nightFactor: () => 0 });
     expect(house.furnished).toBe(false);
 

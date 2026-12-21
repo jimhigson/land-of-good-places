@@ -2625,6 +2625,7 @@ for (const [label, go] of [
   ['the /hotel-suite link', () => world.hotel.requestEnterSuite()],
   ['the /hotel-wardrobe link', () => world.hotel.requestEnterWardrobe()],
   ['the /wardrobe link', () => world.hotel.requestEnterDressing()],
+  ['the /hotel-pet-wardrobe link', () => world.hotel.requestEnterPetWardrobe()],
   ['the /reptile-house-door link', () => world.reptileHouse.requestEnterDoor()],
   ['the /library-door link', () => world.library.requestEnterDoor()],
   ['the /arcade-door link', () => world.arcade.requestEnterDoor()],
@@ -2669,6 +2670,27 @@ for (const [label, go] of [
       const left = leave(seatZone, PRIMARY_ACTION);
       judge(`the /hotel-cafe link — ${seatZone} "Leave breakfast"`, startedAt, 'a breakfast chair', left, 0);
       arrivals.push(`the /hotel-cafe link: sat at ${seatZone}, left by ${left}`);
+    }
+  }
+}
+
+// The /hotel-tv link: stood in front of the suite's telly sofa
+// (`SuiteTv.arriveAndSit`'s `teleportTo`) and sat straight down on it — and
+// getting up, the way a hop or a step does, puts her down where she walks out.
+{
+  settle();
+  SPACES[0]!.enter();
+  tick(0.2);
+  const startedAt = player.putDowns;
+  if (!world.hotel.requestEnterTv()) fail('the /hotel-tv link: refused from the park');
+  else {
+    tick(0.3);
+    if (!player.riding || player.rideHolder?.holding !== 'the telly sofa') {
+      fail(`the /hotel-tv link: not sat on the telly sofa (riding=${player.riding}, holder ${player.rideHolder?.holding ?? 'none'})`);
+    } else {
+      const left = leave('hotel-tv-sofa', PRIMARY_ACTION);
+      judge('the /hotel-tv link — the telly sofa', startedAt, 'the telly sofa', left, 0);
+      arrivals.push(`the /hotel-tv link: sat on the telly sofa, left by ${left}`);
     }
   }
 }

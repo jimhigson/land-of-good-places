@@ -11,6 +11,7 @@ import {
   PlaneGeometry,
   SpotLight,
   Vector3,
+  type WebGLRenderer,
 } from 'three';
 import { glbCanvasTexture } from '../../art/style/glb';
 import { isDrawn } from '../../core/drawn';
@@ -130,7 +131,10 @@ import {
   trellisArch,
   trellisArchTimber,
   walkInWardrobe,
+  petWardrobe,
 } from './dressing';
+import { PetWardrobeErrands, type PetWardrobeParade } from './petWardrobe';
+import { petClothesLive } from '../../state/petClothesPreview';
 import { hotelResidents } from './HotelGuests';
 import { measureTop, type PropPart } from '../measuredTop';
 import { HotelProps, type PropSolid, type RoomKeepOut } from './place';
@@ -185,6 +189,8 @@ import {
   SUITE_WARDROBE_DRESSING_REACH,
   suiteWardrobeBand,
   wardrobeFootprint,
+  SUITE_PET_WARDROBE_STAND,
+  petWardrobeFootprint,
 } from './layout';
 import {
   bandContains,
@@ -199,6 +205,8 @@ import { spaceAt, SPACE_GARDEN } from '../spaces';
 import type { SpaceManager } from '../SpaceManager';
 import { AUTO_DOOR_REACH, AUTO_DOOR_SIDE, easeDoor } from './Hotel';
 import { loadHotelInsideKit } from '../../art/models/hotelInsideKit';
+import { SuiteTv, type TvWatch } from './tv/SuiteTv';
+import type { ParkView } from './tv/shows';
 
 /** What a bedside table's solids say they are (`Physics.infoOf`), so a measure reports the kind by name. */
 export const BEDSIDE_KIND = 'hotel bedside table';
@@ -996,7 +1004,7 @@ export interface PetBedSpot {
  * callback, no hand-off, no second model to keep in step — which is what
  * makes a flicker or a swapped animal impossible rather than merely fixed.
  */
-export interface PetParadeLink {
+export interface PetParadeLink extends PetWardrobeParade {
   /**
    * Sends the pet with this uid to `bed`. Returns `false`, and starts
    * nothing, when that uid is not a live pet in the line right now — on her shelf,
@@ -1237,6 +1245,8 @@ export class HotelInterior {
   onWardrobe: (() => void) | null = null;
   /** Whether the override is currently ours, so the seam is told only on a change. */
   private cineOn = false;
+  /** The lounge's big telly and its sofa — `tv/SuiteTv.ts`. Built with the suite. */
+  private suiteTv: SuiteTv | null = null;
   /**
    * Which of the three moments is running, because they end differently: a
    * picture eases back, a window view fades back, and breakfast ends on its own.
@@ -1456,6 +1466,46 @@ export class HotelInterior {
   /** The cinematic camera's aspect, from `Game`'s resize handler. */
   resizeCinematic(width: number, height: number): void {
     this.cine.resize(width, height);
+    this.suiteTv?.resize(width, height);
+  }
+
+  /** Set by `Game`: she has sat down to watch the telly, or got up — see `SuiteTv.onWatch`. */
+  set onTvWatch(seam: ((watch: TvWatch | null) => void) | null) {
+    if (this.suiteTv) this.suiteTv.onWatch = seam;
+  }
+
+  /** True while she is sat watching the telly. */
+  get watchingTv(): boolean {
+    return this.suiteTv?.watching ?? false;
+  }
+
+  /** True while the telly wants the park in the scene — `SuiteTv.showsPark`. */
+  get showsParkOnTv(): boolean {
+    return this.suiteTv?.showsPark ?? false;
+  }
+
+  /** Set by `Game`: the real park, for the park tour — `SuiteTv.parkView`. */
+  set tvParkView(view: ParkView | null) {
+    if (this.suiteTv) this.suiteTv.parkView = view;
+  }
+
+  /** Up off the telly sofa — the remote's ×, or a tap anywhere. A no-op when she is not sat. */
+  stopWatchingTv(): void {
+    this.suiteTv?.standUp();
+  }
+
+  /** The telly's picture, from `Game.draw` before the park is drawn. Nothing while nobody watches. */
+  renderTv(renderer: WebGLRenderer): void {
+    this.suiteTv?.render(renderer);
+  }
+
+  /** The `/hotel-tv` deep link's midpoint: in the suite, sat on the telly sofa, the telly on. */
+  enterTv(): void {
+    const player = this.player;
+    if (!player || !this.suiteTv) return;
+    this.inside = true;
+    this.hotelRoot.visible = true;
+    this.suiteTv.arriveAndSit();
   }
 
   /**
@@ -1654,6 +1704,7 @@ export class HotelInterior {
 
   attachPlayer(player: Player): void {
     this.player = player;
+    this.suiteTv?.attachPlayer(player);
   }
 
   /**
@@ -1993,6 +2044,8 @@ export class HotelInterior {
       });
     }
 
+    if (room === SUITE && this.suiteTv) zones.push(...this.suiteTv.zones());
+
     for (const bed of this.beds) {
       if (room !== SUITE) continue;
       zones.push({
@@ -2114,6 +2167,7 @@ export class HotelInterior {
   // ---------------------------------------------------------------- frame
 
   update(context: FrameContext): void {
+    this.suiteTv?.update(context.dt, context.input);
     // The key turning in the lock. Before the player-null return, so a
     // headless world (check:hotel) can watch the door open too — and before
     // the drawn gate below, because it is the collision world's, not a picture.
@@ -2137,6 +2191,10 @@ export class HotelInterior {
    */
   animate(context: FrameContext): void {
     const { dt, elapsed, input } = context;
+    if (this.petWardrobeErrands && this.player) {
+      const at = this.player.position;
+      this.petWardrobeErrands.update(dt, this.petParade, at.x, at.z);
+    }
     // `this.spaces` is stepped by `Hotel`, which shares it with the front door.
     this.updateOverhangCutaway(context);
     // The nap's own light and sleep glyphs — run unconditionally, like every
@@ -2390,6 +2448,64 @@ export class HotelInterior {
    * wardrobe, **facing it** — {@link SUITE_WARDROBE_STAND} turned round. One
    * step forward and she is in.
    */
+  /**
+   * **The pets' wardrobe and the pets choosing at it** — Jim, 20 Dec 2026. The
+   * cabinet stands behind her bed (`SUITE_PET_WARDROBE`); the pets' errands to
+   * it are `petWardrobe.ts`'s, ticked from {@link animate}. Built only while
+   * the clothes are live.
+   */
+  private petWardrobeErrands: PetWardrobeErrands | null = null;
+
+  private dressPetWardrobe(shell: Group): void {
+    const cabinet = petWardrobe();
+    const foot = petWardrobeFootprint();
+    this.props.place(shell, SUITE, cabinet.model, {
+      x: (foot.minX + foot.maxX) / 2,
+      z: (foot.minZ + foot.maxZ) / 2,
+      halfX: (foot.maxX - foot.minX) / 2,
+      halfZ: (foot.maxZ - foot.minZ) / 2,
+      top: cabinet.top,
+      drawn: cabinet.solids,
+      what: 'hotel pet wardrobe',
+    });
+    const stand = SUITE_PET_WARDROBE_STAND;
+    const [bedX, bedZ] = SUITE_BED_SPOTS[MIDDLE_BEDROOM_INDEX] ?? [0, 0];
+    const room = clearFloorAround(SUITE, bedX, bedZ);
+    this.petWardrobeErrands = new PetWardrobeErrands(
+      { x: SUITE.originX + stand.x, y: 0, z: SUITE.originZ + stand.z, facing: stand.facing, routed: true, browse: true },
+      {
+        minX: SUITE.originX + room.minX,
+        maxX: SUITE.originX + room.maxX,
+        minZ: SUITE.originZ + room.minZ,
+        maxZ: SUITE.originZ + room.maxZ,
+      },
+    );
+  }
+
+  /** The pets' errands to their wardrobe, for checks; `null` unless it is built. */
+  get petWardrobe(): PetWardrobeErrands | null {
+    return this.petWardrobeErrands;
+  }
+
+  /**
+   * The `/hotel-pet-wardrobe` deep link: in her bedroom a couple of strides
+   * **west** of the pets' wardrobe, turned to it, and the first pet sent to
+   * choose once the line has caught up with her. West, not east: the camera
+   * looks from the south-east, so standing east of it put her between the
+   * camera and the cabinet (seen in the first headless shot).
+   */
+  enterPetWardrobeFront(): void {
+    const player = this.player;
+    if (!player) return;
+    this.inside = true;
+    this.hotelRoot.visible = true;
+    const stand = SUITE_PET_WARDROBE_STAND;
+    const x = stand.x - 2.1;
+    const z = stand.z + 0.5;
+    player.teleportTo(SUITE.originX + x, 0, SUITE.originZ + z, Math.atan2(stand.x - x, stand.z - 0.8 - z));
+    this.petWardrobeErrands?.soon();
+  }
+
   enterWardrobeFront(): void {
     const player = this.player;
     if (!player) return;
@@ -4885,6 +5001,10 @@ export class HotelInterior {
       what: WARDROBE_KIND,
     });
 
+    // The pets' wardrobe, behind her bed — only behind its deep link until
+    // the Artist's clothes land (`petClothesLive`); see `petWardrobe.ts`.
+    if (petClothesLive()) this.dressPetWardrobe(shell);
+
     // **A pet bed for each pet she owns**, in the middle bedroom — Eleri's
     // own brief for the bed (one shared four-poster, occupied), grown by
     // issue #275 into one each. See `dressPetBeds`.
@@ -5645,6 +5765,10 @@ export class HotelInterior {
     this.props.place(shell, SUITE, westPlanter, { x: -21.3, z: 10.35, radius: 0.6, ...measureTop(westPlanter) });
     const eastPlanter = crystalPlanter(0x41a1, PALETTE.markerPink);
     this.props.place(shell, SUITE, eastPlanter, { x: 21.0, z: 10.35, radius: 0.6, ...measureTop(eastPlanter) });
+
+    // The big telly and its sofa, in the east half (Jim, 20 Dec 2026: *"sit
+    // down and watch a large TV"*) — `tv/SuiteTv.ts`.
+    this.suiteTv = new SuiteTv(shell, this.props);
   }
 
   /**
