@@ -671,17 +671,17 @@ export class Hotel implements GameSystem {
     return true;
   }
 
-  /** The `/hotel-pet-wardrobe` deep link — see `HotelInterior.enterPetWardrobeFront`. */
-  requestEnterPetWardrobe(): boolean {
-    if (!this.canEnter()) return false;
-    this.changeIn((interior) => interior.enterPetWardrobeFront());
-    return true;
-  }
-
   /** The `/hotel-tv` deep link — see `HotelInterior.enterTv`. */
   requestEnterTv(): boolean {
     if (!this.canEnter()) return false;
     this.changeIn((interior) => interior.enterTv());
+    return true;
+  }
+
+  /** The `/hotel-pet-wardrobe` deep link — see `HotelInterior.enterPetWardrobeFront`. */
+  requestEnterPetWardrobe(): boolean {
+    if (!this.canEnter()) return false;
+    this.changeIn((interior) => interior.enterPetWardrobeFront());
     return true;
   }
 

@@ -5,6 +5,7 @@ import { WHEELCHAIR_GLB } from './art/models/wheelchair';
 import { petClothesLive, setPetClothesLive } from './state/petClothesPreview';
 import { PET_CLOTHES } from './art/models/petClothes';
 import { ARCADE_EXTERIOR_GLB } from './world/arcade/exteriorModel';
+import { REPTILE_HOUSE_EXTERIOR_GLB } from './world/reptileHouse/exteriorModel';
 import { CRUISER_STATION_MODEL } from './world/coaster/cruiserStationModel';
 import './core/installDeterministicMath';
 import './style.css';
@@ -317,6 +318,9 @@ const RIDE_DEEP_LINKS: Readonly<Record<string, string>> = {
   // stood a step in front of it, facing it, the room's bounds hers — one step
   // forward and her clothes open. See `Hotel.requestEnterWardrobe`.
   '/hotel-wardrobe': 'hotelWardrobe',
+  // The suite's big telly (Jim, 20 Dec 2026): sat on its sofa in the lounge,
+  // the telly on and the remote up — see `Hotel.requestEnterTv`.
+  '/hotel-tv': 'hotelTv',
   // The pets' wardrobe (Jim, 20 Dec 2026), behind her bed in the same room:
   // stood beside it, turned to it, and the first of her pets sent to choose
   // its clothes the moment the line catches up. The **only** way to see the
@@ -324,9 +328,6 @@ const RIDE_DEEP_LINKS: Readonly<Record<string, string>> = {
   // (`petClothesLive`), below in `boot`. `?pet=kitten` or `?pets=4` for more
   // than the one a fresh profile starts with.
   '/hotel-pet-wardrobe': 'hotelPetWardrobe',
-  // The suite's big telly (Jim, 20 Dec 2026): sat on its sofa in the lounge,
-  // the telly on and the remote up — see `Hotel.requestEnterTv`.
-  '/hotel-tv': 'hotelTv',
   // The Spooky House's jump-scare cycle (#293) — same QA problem as every
   // other deep link, and the stall QA had no way to reach without walking a
   // seed-different park first. `spookyHouse` is a curtain mini-game, not a
@@ -1095,7 +1096,8 @@ async function loadGame(): Promise<typeof import('./Game').Game> {
   // `minigames/ferrisWheel/kioskModel.ts`, `world/spookyHouse/model.ts`,
   // `world/entrance/welcomeSignModel.ts`). And the wheelchair, which a park's
   // crowd has in it from the first frame (`art/models/wheelchair.ts`), and the
-  // arcade's outside (`world/arcade/exteriorModel.ts`).
+  // arcade's and the Reptile House's outsides (`world/arcade/exteriorModel.ts`,
+  // `world/reptileHouse/exteriorModel.ts`).
   const [module] = await Promise.all([
     import('./Game'),
     loadPhysics(),
@@ -1106,6 +1108,7 @@ async function loadGame(): Promise<typeof import('./Game').Game> {
     WELCOME_SIGN_MODEL.load(),
     WHEELCHAIR_GLB.load(),
     ARCADE_EXTERIOR_GLB.load(),
+    REPTILE_HOUSE_EXTERIOR_GLB.load(),
   ]);
   return module.Game;
 }

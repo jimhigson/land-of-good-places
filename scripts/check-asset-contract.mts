@@ -94,6 +94,8 @@ import {
   createTortoise,
 } from '../src/art/models/reptiles.ts';
 import { createReptileHouseExterior } from '../src/art/models/reptileHouseAssets.ts';
+import * as reptileHouseGlb from '../src/art/assets/reptileHouseGlb.ts';
+import { REPTILE_HOUSE_EXTERIOR_GLB } from '../src/world/reptileHouse/exteriorModel.ts';
 import { createNoodleRock, createNoodleTailMound } from '../src/art/models/reptileNoodleAssets.ts';
 import { createNoodleMeter, createReptileStallDressing } from '../src/art/models/reptileStallAssets.ts';
 import {
@@ -356,6 +358,8 @@ function collect(): Subject[] {
   // The exterior's origin is the ground under the plinth; the arch's legs run
   // 0.1 m down into the plinth by design (their outline to 0.12), so only the
   // height half of the contract applies.
+  // Its bytes are fetched with the game in the browser (`world/reptileHouse/exteriorModel.ts`).
+  REPTILE_HOUSE_EXTERIOR_GLB.provide(reptileHouseGlb);
   add('reptile.house', createReptileHouseExterior(), 'anchor');
   add('reptile.noodleRock', createNoodleRock(), 'anchor');
   add('reptile.noodleTailMound', createNoodleTailMound(), 'anchor');

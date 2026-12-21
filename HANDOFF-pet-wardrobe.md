@@ -59,3 +59,23 @@ save regardless (`InventoryItem.outfit`); old saves load with none.
   The kitten's "0.63 m in a frame on its way to bed" (check:hotel): the
   pet-bed slots are byte-identical to main's; a control run on main is
   pending.
+- Rebased onto main at b37a30690 (has the modelled critters #996, Trilla #999,
+  RiPika #1000 and the hotel TV). Game.ts/main.ts/Hotel.ts conflicts were the
+  two deep links side by side; I kept both. Re-measured the fit on all six new
+  bodies (hats on crowns, coats under the chin, shoes on the floor, remove
+  leaves nothing). Shot of RiPika dressed:
+  $SCRATCH/hb/pw-ripika-12s.png.
+- The big wardrobe moves to the NE corner in #1009, far from this one (x -1.0..0.4).
+  When #1009 lands, rebase: petBedSlots' `clear` became per-row there, so
+  `clearsPetWardrobe` goes into its new `clear(x)`.
+
+## Paused (Jim, 20 Dec 2026). Exact next step
+- #992 `feat/pet-wardrobe` @ (this commit), rebased on main b37a30690.
+  CI on 7516c0ac2: coplanar pass, shard 4 pending at pause. Expect only main's
+  pillar red there until #1004 merges. Earlier reds: render-budget arcade
+  110048 > 106836 on the old base, not seen on newer main; recheck it.
+- Next: when CI finishes, attribute any red (compare against #1004/#1009 on
+  the same base), then get the preview URL, load
+  `/hotel-pet-wardrobe?pet=ripika` and report. After #1009 lands, rebase and
+  fold `clearsPetWardrobe` into the per-row `clear(x)` in petBedSlots.
+
