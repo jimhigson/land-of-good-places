@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { Group, PerspectiveCamera, Raycaster, Vector2, Vector3, type Object3D } from 'three';
-import { BALLOON_BASKET_HALF_WIDTH, BALLOON_FLOOR_TOP, BALLOON_HER_SPOT, createHotAirBalloon } from '../src/art/models/hotAirBalloon.ts';
+import { BoxGeometry, Group, Mesh, MeshBasicMaterial, PerspectiveCamera, Raycaster, Vector2, Vector3, type Object3D } from 'three';
+import {
+  BALLOON_BASKET_HALF_WIDTH,
+  BALLOON_FLOOR_TOP,
+  BALLOON_HER_SPOT,
+  BALLOON_WEAVE_HALF_WIDTH,
+  createHotAirBalloon,
+} from '../src/art/models/hotAirBalloon.ts';
 import { KID_EYE_HEIGHT } from '../src/art/models/kid.ts';
 import { fitCameraToViewport } from '../src/core/RideCamera.ts';
 import { BALLOON_EYE, BALLOON_EYE_YAW, BALLOON_LENS } from '../src/world/balloon/eye.ts';
@@ -104,6 +110,48 @@ function clearance(eye: Eye): number {
   return nearest;
 }
 
+/**
+ * **How see-through the floor is, from her eye, looking all the way down**:
+ * of the grid's rays that cross the floor's top inside the lattice, the share
+ * that meet nothing of the basket before they are past the floor's underside.
+ * `board` lays a solid board under the weave, for the control.
+ */
+function throughTheFloor(window: Window, board: boolean): { rays: number; through: number } {
+  const { balloon, camera } = look(NOW, BALLOON_LENS.pitchMin, window);
+  if (board) {
+    const plank = new Mesh(new BoxGeometry(2 * BALLOON_WEAVE_HALF_WIDTH, 0.02, 2 * BALLOON_WEAVE_HALF_WIDTH), new MeshBasicMaterial());
+    plank.position.y = BALLOON_FLOOR_TOP - 0.15;
+    balloon.basket.add(plank);
+    balloon.root.updateMatrixWorld(true);
+  }
+  const raycaster = new Raycaster();
+  const from = camera.getWorldPosition(new Vector3());
+  const columns = 48;
+  const rows = Math.round((columns * window.height) / window.width);
+  const ndc = new Vector2();
+  let rays = 0;
+  let through = 0;
+  for (let row = 0; row < rows; row++) {
+    for (let column = 0; column < columns; column++) {
+      ndc.set(((column + 0.5) / columns) * 2 - 1, 1 - ((row + 0.5) / rows) * 2);
+      raycaster.setFromCamera(ndc, camera);
+      const direction = raycaster.ray.direction;
+      // flat-ok: the basket's own frame, unturned and unplaced here — its floor is the plane y = BALLOON_FLOOR_TOP
+      if (direction.y >= -1e-6) continue;
+      // flat-ok: the same model-local plane
+      const t = (BALLOON_FLOOR_TOP - from.y) / direction.y;
+      const x = from.x + direction.x * t;
+      const z = from.z + direction.z * t;
+      if (Math.abs(x) > BALLOON_WEAVE_HALF_WIDTH || Math.abs(z) > BALLOON_WEAVE_HALF_WIDTH) continue;
+      rays += 1;
+      // Past the floor's underside: the weave and anything under it.
+      raycaster.far = t + 0.4;
+      if (raycaster.intersectObject(balloon.basket, true).length === 0) through += 1;
+    }
+  }
+  return { rays, through: rays > 0 ? through / rays : 0 };
+}
+
 const pct = (share: number): string => `${(share * 100).toFixed(0)}%`;
 const report = (label: string, s: Record<Part, number>): void => {
   process.stderr.write(
@@ -143,6 +191,27 @@ describe('the eye in the balloon basket', () => {
       const up = shares(NOW, BALLOON_LENS.pitchMax, window);
       report(`now, ${name}, all the way up`, up);
       expect(up.envelope).toBeGreaterThan(0.25);
+    });
+  }
+
+  for (const [name, window] of [
+    ['portrait', PORTRAIT],
+    ['landscape', LANDSCAPE],
+  ] as const) {
+    it(`looking straight down, ${name}: the park shows through the woven floor`, () => {
+      // Jim, 21 Dec 2026, on the balloon: "still opaque floor". Of the rays
+      // from her eye, looking all the way down, that fall on the lattice
+      // inside the floor's frame, the share that go on through it to the park.
+      // Control first: the same floor with a board laid under the weave must
+      // show nothing through it, or a share below means nothing.
+      const board = throughTheFloor(window, true);
+      const weave = throughTheFloor(window, false);
+      process.stderr.write(
+        `balloonEye: straight down, ${name}: ${weave.rays} rays fall on the lattice, ${pct(weave.through)} go through it (with a board under it: ${pct(board.through)})\n`,
+      );
+      expect(board.rays).toBeGreaterThan(100);
+      expect(board.through).toBeLessThan(0.02);
+      expect(weave.through).toBeGreaterThan(0.4);
     });
   }
 
