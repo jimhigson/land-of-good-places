@@ -48,15 +48,27 @@ instrument's control run; remove when done). Scratch:
   `doorwayTapTarget` over `world.doorwayExits`).
 - `test/parade/herWay.test.ts` (shard 4), proved red by flipping beside()'s side.
 
+## Findings
+
+- **Slope bug (fixed acd44333b, affected main's stepAside too):** spots beside
+  a pet were floor-tested at the pet's own `y`; on the planet's lean (21.5 deg
+  at (-67.7, 43.8)) a spot 1.3 m across is 0.44 m off in plain y, so every
+  spot was "no floor" and pets hopped into the backpack. `floorBeside` casts
+  from the plane through its feet square to its up. Browser: 3 pets, tap back
+  through them: before 2 hops, after 3 step-asides, 0 hops.
+- Instrument arena search was never able to succeed on the sphere (8dde734c8):
+  now a 4 m grid scan of the park, widest open disc (seed 5: (-31.9, -55.8), 7 m).
+- Good camera spot for frames: `/spawn?pos=-67.7,43.8&facing=0&pets=3&seed=5`
+  (open lawn; (-31.9, -55.8) is under the castle roof from the camera).
+
 ## Runs (scratch)
 
-- control-main.log/json: instrument on origin/main 32066a560 (base worktree).
-- branch-v1.log/json: first branch run.
-- Browser: dev server `vite --port 5993 --strictPort` (pid in scratch vite.pid;
-  kill that and its child node by PID). `shots.mjs <base> <out> x z facing pets`.
-  In-page arena search returned null (ground away from her not answered in
-  the browser?) — use the instrument's arena coordinates for /spawn.
-
+- control-main.log/json (base worktree, origin/main 32066a560) then
+  branch-v1.log/json — queued under the lock together.
+- checks/ — targeted checks on the branch, each under the lock; summary.txt.
+- frames-main-c/ (main, :5994) vs frames-v2/ (branch, :5993):
+  before-after-landscape.jpg, before-after-portrait.jpg, idle-*.jpg.
+- Dev servers: branch :5993 (vite.pid), main :5994 (vite-base.pid); kill by PID.
 ## Next
 
 1. Compare control vs branch; tune.
