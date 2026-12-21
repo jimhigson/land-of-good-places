@@ -126,23 +126,22 @@ const mapPill = document.createElement('button') as any;
 mapPill.className = 'pill pill--icon pill--map';
 row.append(mapPill);
 
-const nextDay = root.querySelector('.pill--next-day');
-if (!nextDay) {
-  console.error('check:hud-during-rides: no `.pill--next-day` in the HUD — nothing of its own to measure.');
-  process.exit(1);
-}
+// The row itself is what the HUD hides. Its own "Next day" pill used to stand
+// in for it, and that pill is gone (Jim, 21 Dec 2026); the purse hides itself
+// while it is empty, so it cannot.
+const purse = row;
 
 console.log('\nwalking about the park (nothing has her):');
-assert(!hiddenByAnAncestor(nextDay), 'Next day button', 'visible, all the time');
+assert(!hiddenByAnAncestor(purse), 'top row', 'visible, all the time');
 assert(!hiddenByAnAncestor(mapPill), 'map button', 'visible in the row');
 
 // 3. On a ride. This is the assertion the issue asks for.
 hud.setMenuAvailable(false);
 console.log('\non a ride (an attraction has her):');
 assert(
-  hiddenByAnAncestor(nextDay),
-  'Next day button',
-  hiddenByAnAncestor(nextDay)
+  hiddenByAnAncestor(purse),
+  'top row',
+  hiddenByAnAncestor(purse)
     ? 'hidden by an ancestor, walking the real parent chain'
     : 'STILL VISIBLE mid-ride — nothing between it and the root is display:none',
 );
@@ -158,7 +157,7 @@ assert(
 //    the bug it was fixing.
 hud.setMenuAvailable(true);
 console.log('\nback on her own two feet:');
-assert(!hiddenByAnAncestor(nextDay), 'Next day button', 'visible again');
+assert(!hiddenByAnAncestor(purse), 'top row', 'visible again');
 assert(!hiddenByAnAncestor(mapPill), 'map button', 'visible again');
 
 // What this run did not look at — printed every time, pass or fail, and to
