@@ -155,10 +155,10 @@ const CLIMB_FACTOR = 1.5;
 const CLIMB_SLACK = 30;
 const ROAM_SLACK = (20 * Math.PI) / 180;
 /**
- * A cap this much wider than the camera needs is rebuilt smaller: a camera
- * that came down from the sky should not go on paying for the sky's view.
+ * A cap this much wider than one chosen afresh would be is rebuilt smaller: a
+ * camera that came down from the sky should not go on paying for the sky's view.
  */
-const SHRINK_AT = (35 * Math.PI) / 180;
+const SHRINK_AT = (15 * Math.PI) / 180;
 
 /** What the far ground needs from the park's own ground to join it without a seam. */
 export interface FarGroundSeam {
@@ -359,15 +359,22 @@ export class FarGround {
     _eye.divideScalar(eyeRadius);
     const needed = groundInSightAngle(eyeRadius);
     this.neededAngle = needed;
+    // What a cap chosen now would be: for an eye higher than this one, and wider.
+    const climbed = PLANET_RADIUS + Math.max(0, eyeRadius - PLANET_RADIUS) * CLIMB_FACTOR + CLIMB_SLACK;
+    const fresh = Math.min(Math.PI, groundInSightAngle(climbed) + ROAM_SLACK);
     const off = Math.acos(Math.min(1, Math.max(-1, _eye.dot(this.capMiddle))));
-    const spare = this.capAngle - (off + needed);
-    if (spare >= 0 && spare <= SHRINK_AT) {
+    const reaches = off + needed <= this.capAngle;
+    // Measured against the cap a rebuild would choose, never against what the
+    // eye needs: the slack is wider than any threshold on the latter, so a cap
+    // judged by it is rebuilt every frame (693 rebuilds in 25 s of balloon,
+    // the first time this ran).
+    const wasteful = this.capAngle - fresh > SHRINK_AT;
+    if (reaches && !wasteful) {
       this.checkCount += 1;
       this.checkMsTotal += performance.now() - started;
       return;
     }
-    const climbed = PLANET_RADIUS + Math.max(0, eyeRadius - PLANET_RADIUS) * CLIMB_FACTOR + CLIMB_SLACK;
-    this.choose(_eye, Math.min(Math.PI, groundInSightAngle(climbed) + ROAM_SLACK));
+    this.choose(_eye, fresh);
     const took = performance.now() - started;
     this.slowestRebuildMs = Math.max(this.slowestRebuildMs, took);
   }
