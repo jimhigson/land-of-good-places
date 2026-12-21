@@ -2624,6 +2624,7 @@ for (const [label, go] of [
   ['the /hotel-bathroom-ocean link', () => world.hotel.requestEnterBathroom(OCEAN_FLOOR)],
   ['the /hotel-suite link', () => world.hotel.requestEnterSuite()],
   ['the /hotel-wardrobe link', () => world.hotel.requestEnterWardrobe()],
+  ['the /hotel-pet-wardrobe link', () => world.hotel.requestEnterPetWardrobe()],
   ['the /reptile-house-door link', () => world.reptileHouse.requestEnterDoor()],
   ['the /library-door link', () => world.library.requestEnterDoor()],
   ['the /arcade-door link', () => world.arcade.requestEnterDoor()],

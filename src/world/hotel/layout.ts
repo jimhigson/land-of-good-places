@@ -2012,7 +2012,8 @@ export function petBedSlots(
   const keepOut = humanFurnitureKeepOutX(bedIndex);
   const bedX = (SUITE_BED_SPOTS[bedIndex] ?? [0, 0])[0];
   const doors = doorwayClearanceZones(SUITE, PLAYER_RADIUS);
-  const clear = (x: number, z: number): boolean => clearsDoorways(x, z, doors) && clearsCrystals(x, z) && clearsWardrobe(x, z);
+  const clear = (x: number, z: number): boolean =>
+    clearsDoorways(x, z, doors) && clearsCrystals(x, z) && clearsWardrobe(x, z) && clearsPetWardrobe(x, z);
   const slots: { readonly x: number; readonly z: number }[] = [];
   for (const z of petBedRowsZ(bedIndex)) {
     const rect = clearFloorAround(SUITE, bedX, z);
@@ -2207,6 +2208,91 @@ function clearsWardrobe(x: number, z: number): boolean {
     z + box.maxZ + PET_BED_WALKWAY <= rect.minZ ||
     z + box.minZ - PET_BED_WALKWAY >= rect.maxZ
   );
+}
+
+/**
+ * **The pets' wardrobe** — Jim, 20 Dec 2026: *"have a smaller [wardrobe] for
+ * the pets. The pets choose their own clothes themselves."* A pet-sized
+ * cabinet of little jackets, dresses, hats and shoes that her pets walk up to
+ * by themselves, now and then, and come away from dressed (`petWardrobe.ts`).
+ *
+ * **Behind her bed's head, against the north wall** of her (middle) bedroom,
+ * on the same wall line as her own wardrobe ({@link SUITE_WARDROBE}`.backZ`)
+ * and, like it, **open to the south**: the camera looks north-west, so it sees
+ * a south face square on. Not the room's east end, where her wardrobe's own
+ * doc found the east partition hides everything within a metre and a half of
+ * it from the camera. Her bed keeps 3.55 m clear behind its head; this takes
+ * its doors' reach out of that and leaves 2 m, more than a walkway.
+ *
+ * **Built only behind `/hotel-pet-wardrobe`** (`petClothesLive`) until the
+ * Artist's clothes land. The pet beds keep clear of it whether it is built or
+ * not ({@link petWardrobeKeepClear}), so switching it on moves nothing.
+ *
+ * Suite-local metres, like everything here.
+ */
+export const SUITE_PET_WARDROBE = {
+  /**
+   * The middle of it, across. East of the west pet beds' walkway (which ends
+   * at x −1.30) and west of her bedside table (from 0.62), so neither the beds
+   * nor the table are crowded by it.
+   */
+  x: -0.3,
+  /** Its back panel's outside face: the wall line her own wardrobe stands on. */
+  backZ: SUITE_WARDROBE.backZ,
+  /** Across and front to back: a pet's own size, not hers. */
+  width: 1.4,
+  depth: 0.55,
+  /** Taller than a pet (1.46 m) by a hat shelf, and a good deal shorter than her. */
+  height: 1.8,
+  panel: 0.06,
+  door: 0.05,
+} as const;
+
+/** The pets' wardrobe's front: the line its sides end on and its doors hinge from. */
+export const SUITE_PET_WARDROBE_FRONT_Z = SUITE_PET_WARDROBE.backZ + SUITE_PET_WARDROBE.depth;
+
+/** How far its open doors reach into the room past the front: each half the opening. */
+export const SUITE_PET_WARDROBE_DOOR_REACH = (SUITE_PET_WARDROBE.width - 2 * SUITE_PET_WARDROBE.panel) / 2;
+
+/** **The floor it stands on, doors included** — its collider box and keep-out. */
+export function petWardrobeFootprint(): ClearRect {
+  const w = SUITE_PET_WARDROBE;
+  return {
+    minX: w.x - w.width / 2,
+    maxX: w.x + w.width / 2,
+    minZ: w.backZ,
+    maxZ: SUITE_PET_WARDROBE_FRONT_Z + SUITE_PET_WARDROBE_DOOR_REACH,
+  };
+}
+
+/**
+ * **Where a pet stands to choose**: in front of the open doors, facing in
+ * (`facing` π looks along −Z, at the wall). Outside the doors' ends rather
+ * than between them, because the widest pet (the puff, 1.23 m across at full
+ * size) would only just fit between them.
+ */
+export const SUITE_PET_WARDROBE_STAND = {
+  x: SUITE_PET_WARDROBE.x,
+  z: SUITE_PET_WARDROBE_FRONT_Z + SUITE_PET_WARDROBE_DOOR_REACH + 0.6,
+  facing: Math.PI,
+} as const;
+
+/**
+ * **What the pet beds keep clear of**: its footprint, and the floor in front
+ * of it a pet stands on to choose, out to a walkway past that.
+ */
+export function petWardrobeKeepClear(): ClearRect {
+  const foot = petWardrobeFootprint();
+  return { ...foot, maxZ: SUITE_PET_WARDROBE_STAND.z + PET_BED_WALKWAY / 2 };
+}
+
+/** Does a pet bed centred at `(x, z)` stand clear of {@link petWardrobeKeepClear}? Footprint to rectangle. */
+function clearsPetWardrobe(x: number, z: number): boolean {
+  const radius = petBedFootprintRadius();
+  const rect = petWardrobeKeepClear();
+  const nearestX = Math.max(rect.minX, Math.min(x, rect.maxX));
+  const nearestZ = Math.max(rect.minZ, Math.min(z, rect.maxZ));
+  return Math.hypot(x - nearestX, z - nearestZ) >= radius;
 }
 
 export const SUITE: HotelRoom = {
