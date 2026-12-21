@@ -569,6 +569,12 @@ kbd {
   background: linear-gradient(180deg, #fff 0%, var(--lgp-sky) 150%);
 }
 
+/* Sunny yellow up in the hot air balloon, where the same button jumps her out
+   under a parachute — see `ui/ScreenControls.setParachuteAvailable`. */
+.screen-btn--hop.screen-btn--parachute {
+  background: linear-gradient(180deg, #fff 0%, #ffe066 150%);
+}
+
 /* Top right, touch only, while she rides the Sky Cruiser: the way off for a
    thumb, the same press as Escape and B. The HUD's top row is top left and hidden
    on a ride anyway, so nothing else is in this corner. See
