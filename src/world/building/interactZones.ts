@@ -34,6 +34,7 @@ import {
 import { SHOP_STAND_Z } from './shops/Shops';
 import { SHOP_ITEMS } from './shops/catalogue';
 import { catalogueThing, type IconThing } from '../../ui/thingIcon';
+import { TOILET_THING } from './Toilets';
 import { BUILDING_HALF_Z } from '../../core/constants';
 import { CASTLE_FLOORS, CASTLE_HALL, CASTLE_ROOF, floorX, floorZ } from './floors';
 
@@ -212,6 +213,7 @@ export function buildingInteractZones(state: BuildingZoneState): InteractZone[] 
       () => state.useToilets(),
       '🚽',
       'Use the toilet',
+      () => TOILET_THING,
     ),
   );
 

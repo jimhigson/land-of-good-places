@@ -43,8 +43,10 @@ import {
   panParts,
   panReachBehind,
   TOILET_APPROACH,
+  TOILET_THING,
   ToiletRoutine,
 } from '../building/Toilets';
+import { livePicture, type ModelThing } from '../../ui/thingIcon';
 import { cornerClosedSpans, segmentsMinusGaps } from '../wallRuns';
 import { toonMaterial, solid, decal, inkTint } from '../../art/style/materials';
 import {
@@ -780,11 +782,16 @@ const DINER_HAIR_STYLES = ['bunches', 'bob', 'short', 'bowl'] as const;
 const DINER_BOB = 0.055;
 const DINER_BOB_RATE = 1.6;
 
+/** A chip's picture of a breakfast: the very bowl she is served (`ui/thingIcon.ts`). */
+function breakfastThing(kind: BreakfastKind): ModelThing {
+  return { kind: 'model', id: `hotel:breakfast:${kind}`, build: () => createBreakfastBowl(kind), view: { yaw: 0.4, pitch: 0.55 } };
+}
+
 /** The three breakfasts, exactly as Eleri listed them. */
-const BREAKFASTS: readonly { kind: BreakfastKind; label: string; glyph: string }[] = [
-  { kind: 'cheerios', label: 'Heart cheerios', glyph: '🥣' },
-  { kind: 'shreddies', label: 'Shreddies', glyph: '🟫' },
-  { kind: 'yoghurt', label: 'Yoghurt + honey', glyph: '🍯' },
+const BREAKFASTS: readonly { kind: BreakfastKind; label: string; glyph: string; thing: ModelThing }[] = [
+  { kind: 'cheerios', label: 'Heart cheerios', glyph: '🥣', thing: breakfastThing('cheerios') },
+  { kind: 'shreddies', label: 'Shreddies', glyph: '🟫', thing: breakfastThing('shreddies') },
+  { kind: 'yoghurt', label: 'Yoghurt + honey', glyph: '🍯', thing: breakfastThing('yoghurt') },
 ];
 
 /**
@@ -1263,6 +1270,8 @@ export class HotelInterior {
     readonly normalX: number;
     readonly normalZ: number;
     readonly room: HotelRoom;
+    /** The picture on the wall — what its chip is a picture of. */
+    readonly painting: Object3D;
   }[] = [];
   /** Breakfast's own little scene: her bowl, the pet, and the pet's bowl. */
   private feast: {
@@ -1880,7 +1889,7 @@ export class HotelInterior {
         standZ: art.z + art.normalZ * 1.9,
         standRadius: 2.4,
         verb: 'Look',
-        actions: () => pressAction('See the painting', () => this.lookAtArt(art), '🖼️'),
+        actions: () => pressAction('See the painting', () => this.lookAtArt(art), '🖼️', livePicture(`hotel:art:${art.id}`, art.painting, { yaw: 0, pitch: 0 })),
       });
     }
 
@@ -2002,6 +2011,7 @@ export class HotelInterior {
                   id: `eat-${food.kind}`,
                   label: food.label,
                   glyph: food.glyph,
+                  thing: food.thing,
                   run: () => this.eat(food.kind),
                 })),
                 // "Leave breakfast", not "Hop down" (Jim, 7 August 2026): the
@@ -2010,7 +2020,7 @@ export class HotelInterior {
                 // table rather than as the way out of it.
                 { id: 'hop-down', label: 'Leave breakfast', run: () => this.standUp() },
               ]
-            : pressAction('Have breakfast', () => this.sitAt(chair), '🪑'),
+            : pressAction('Have breakfast', () => this.sitAt(chair), '🪑', BREAKFASTS[0]?.thing),
       });
     }
 
@@ -2040,7 +2050,7 @@ export class HotelInterior {
         actions: () =>
           bathroom.routine.busy
             ? []
-            : pressAction('Use the toilet!', () => bathroom.routine.use(), '🚽'),
+            : pressAction('Use the toilet!', () => bathroom.routine.use(), '🚽', TOILET_THING),
       });
     }
 
@@ -6300,6 +6310,7 @@ export class HotelInterior {
         normalX,
         normalZ,
         room,
+        painting,
       });
     });
   }

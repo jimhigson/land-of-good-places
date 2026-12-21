@@ -14,6 +14,7 @@ import { KID_HEAD_HEIGHT, KID_HIP_HEIGHT } from '../../../art/models/kid';
 import type { CompanionSeat, Player, RideHolder } from '../../../entities/Player';
 import type { InputSystem } from '../../../core/input/InputSystem';
 import { highlightObject } from '../../highlight';
+import type { ModelThing } from '../../../ui/thingIcon';
 import type { InteractZone } from '../../interact';
 import type { TvRemoteModel } from '../../../ui/TvRemote';
 import { rug, sofa, sofaPlan, SOFA_SEAT_TOP } from '../dressing';
@@ -150,6 +151,15 @@ export interface TvWatch {
   readonly instant: boolean;
 }
 
+
+/** The Watch TV chip is a picture of the telly itself (`ui/thingIcon.ts`), as `tvSet.ts` builds it. */
+const TV_THING: ModelThing = {
+  kind: 'model',
+  id: 'hotel:tv',
+  build: () => ({ root: createBigTv().root }),
+  view: { yaw: 0.3, pitch: 0.1 },
+};
+
 export class SuiteTv {
   /** Her comfy view of the screen. */
   readonly camera = new PerspectiveCamera(30, 16 / 9, 0.1, 200);
@@ -268,7 +278,7 @@ export class SuiteTv {
         actions: () =>
           this.seated || this.player?.riding
             ? []
-            : [{ id: 'primary', label: 'Watch TV', glyph: '📺', run: () => this.sitDown(false) }],
+            : [{ id: 'primary', label: 'Watch TV', glyph: '📺', thing: TV_THING, run: () => this.sitDown(false) }],
       },
     ];
   }
