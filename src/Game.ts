@@ -18,6 +18,7 @@ import {
   CAMERA_ZOOM_MAX,
   CAMERA_ZOOM_STEP,
   IRIS_CLOSE_SECONDS,
+  PLAYER_RADIUS,
   VIEWMODEL_LAYER,
 } from './core/constants';
 import type { FrameContext, GameSystem } from './core/types';
@@ -654,6 +655,18 @@ export class Game {
     this.engine.scene.add(this.tapNavigator.group);
     // A tap in an interior's way out walks her on through it (QA on #743).
     this.tapNavigator.throughDoorway = (x, y, z) => doorwayTapTarget(this.world.doorwayExits, x, y, z);
+    // Her line keeps out of where she is about to walk (Jim, 21 Dec 2026:
+    // *"they should actively move out of the player's way"*): her tap route,
+    // when she is walking one, is the way it looks along. And it never gets
+    // out of her way onto, or potters to, a spot she must be able to stand
+    // on: an interact zone's own stand spot (a door, a ride, a seat), or an
+    // interior's doorway.
+    this.parade.watchWayAhead((out, reach) => this.tapNavigator.wayAhead(out, reach));
+    this.parade.keepStandSpotsClear((x, z, radius) => {
+      const y = this.player.position.y;
+      if (doorwayTapTarget(this.world.doorwayExits, x, y, z)) return true;
+      return this.currentZones().some((zone) => Math.hypot(zone.standX - x, zone.standZ - z) < radius + PLAYER_RADIUS);
+    });
     // "Catch it!" runs her to the wild pet (Jim, 20 Dec 2026: *"your player
     // moves quickly towards it and catches it"*): her ordinary tap-walk at
     // full speed (7.4 m/s, a catch range in about a second), hands off until

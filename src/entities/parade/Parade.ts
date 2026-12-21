@@ -17,7 +17,8 @@ import type { PetOutfit } from '../../state/types';
 import type { CompanionRide, CompanionSeat, Player, RideHolder } from '../Player';
 import { BUILDING_STEP_UP, PLAYER_MAX_SPEED, PLAYER_RADIUS, PLAYER_SPRINT_MULTIPLIER } from '../../core/constants';
 import { PlayerTrail } from './trail';
-import { ParadeMember, type BedPhase, type PetTablePlace } from './ParadeMember';
+import { ParadeMember, type BedPhase, type PetTablePlace, type Taken } from './ParadeMember';
+import { HerWay } from './herWay';
 import { BackpackPeek } from './BackpackPeek';
 import { MAX_PARADE_VISIBLE } from './paradeCap';
 import { PetRoute } from './petRoute';
@@ -146,6 +147,9 @@ const FORM_UP_HEIGHT = 1.55;
  */
 const LINE_CLEARANCE = 0.1;
 
+/** Moving faster than this with nothing asked of her (coasting to a stop, a scripted step), her velocity is still a way ahead, m/s. */
+const COAST_SPEED = 0.5;
+
 /** How wide a member's solid body is: as wide as it is drawn, and never under {@link MEMBER_RADIUS}. The one owner. */
 const solidRadius = (member: ParadeMember): number => Math.max(member.bodyRadius, MEMBER_RADIUS);
 
@@ -177,6 +181,27 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
    */
   keepOff(test: (x: number, y: number, z: number, radius: number) => boolean): void {
     this.offLimits = test;
+  }
+
+  /**
+   * **Where she is about to walk, when it is a route** — `Game` hands over her
+   * tap-walk's own (`TapNavigator.wayAhead`): `x, z` pairs from her feet, out
+   * to `reach` metres, into `out`, returning how many. Her line keeps out of
+   * it ({@link ParadeMember.giveWay}); with none, or no route, it keeps out of
+   * the walk she is asked for ({@link Player.walkAsked}), straight on.
+   */
+  watchWayAhead(way: (out: number[], reach: number) => number): void {
+    this.routeAhead = way;
+  }
+
+  /**
+   * **Spots she must always be able to stand on** — `(x, z)` for a body of
+   * `radius` too near one: a doorway, a ride's stand spot, a seat she is
+   * invited to sit in. `Game` hands over the interact zones' own stand spots.
+   * A companion never gets out of her way onto one, nor potters to one.
+   */
+  keepStandSpotsClear(test: (x: number, z: number, radius: number) => boolean): void {
+    this.standSpots = test;
   }
 
   /**
@@ -322,6 +347,27 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
   private readonly companionSeat: CompanionSeat = { x: 0, y: 0, z: 0, facing: 0, turn: new Quaternion() };
   /** Ground her line must not form up on — see {@link keepOff}. */
   private offLimits: ((x: number, y: number, z: number, radius: number) => boolean) | null = null;
+  /** Her tap route ahead, from `Game` ({@link watchWayAhead}). */
+  private routeAhead: ((out: number[], reach: number) => number) | null = null;
+  /** Spots she must be able to stand on ({@link keepStandSpotsClear}). */
+  private standSpots: ((x: number, z: number, radius: number) => boolean) | null = null;
+  /** Where she is about to walk, this frame ({@link readHerWay}). */
+  private readonly herWay = new HerWay();
+  private readonly routeScratch: number[] = [];
+  /** How long she has stood still on her own feet, seconds: her line potters about once she has. */
+  private stillFor = 0;
+  /**
+   * **Another of her line is going to `(x, z)`** — its target, wherever it is
+   * aiming this frame (its place, a spot out of her way, a spot it potters
+   * to) — so two companions never pick the same spot.
+   */
+  private readonly taken: Taken = (self, x, z, radius) => {
+    for (const other of this.members) {
+      if (other === self || !other.placed || other.waiting || other.onSlide || other.onSeat) continue;
+      if (Math.hypot(other.target.x - x, other.target.z - z) < radius + solidRadius(other) + 0.1) return true;
+    }
+    return false;
+  };
 
   constructor(player: Player, world: { readonly physics: Physics }, camera: IsoCamera) {
     this.player = player;
@@ -891,7 +937,7 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
     const pace = Math.hypot(player.velocity.x, player.velocity.z);
     const sprint = PLAYER_MAX_SPEED * PLAYER_SPRINT_MULTIPLIER;
     const followPace = pace > sprint ? (sprint / pace) ** 2 : 1;
-
+    this.readHerWay(dt);
 
     // How far from her, in plan, the furthest of her line already out stands
     // — of the members before this one in the loop, which is slot order
@@ -946,7 +992,13 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
         // when she arrived.
         this.routes.get(member.uid)?.clear();
       }
-      else member.followsLine = this.aimAt(member, dt) && member.offset <= this.trail.length;
+      else {
+        member.followsLine = this.aimAt(member, dt) && member.offset <= this.trail.length;
+        // Standing still, she has her line potter about near her; walking,
+        // it keeps out of where she is about to go.
+        member.potter(dt, this.stillFor, her, this.offLimits, this.standSpots, this.taken);
+        member.giveWay(dt, this.herWay, this.offLimits, this.standSpots, this.taken);
+      }
       // Out of anybody's way first: where it stands aside is where it aims.
       // Going to its bed or its bowl, that is where it is going; otherwise its
       // place in her line, wherever a route back to it has its target.
@@ -967,6 +1019,34 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
     }
 
     this.peek.update(dt, elapsed);
+  }
+
+  /**
+   * **Where she is about to walk this frame** ({@link HerWay}): her tap route
+   * when she is walking one, or else the walk she is asked for, straight on —
+   * or, coasting with nothing asked (a scripted step, the last of a stop),
+   * her own velocity. Nothing while she rides or flies. And how long she has
+   * stood still, for her line's pottering.
+   */
+  private readHerWay(dt: number): void {
+    const player = this.player;
+    const way = this.herWay;
+    if (player.riding || player.isFlying) {
+      way.clear();
+      this.stillFor = 0;
+      return;
+    }
+    const her = player.position;
+    const asked = player.walkAsked;
+    const askedSpeed = Math.hypot(asked.x, asked.z);
+    const pace = Math.hypot(player.velocity.x, player.velocity.z);
+    const speed = Math.max(askedSpeed, pace);
+    const routed = this.routeAhead?.(this.routeScratch, HerWay.reachFor(speed)) ?? 0;
+    if (routed >= 2) way.setRoute(this.routeScratch, routed, Math.max(speed, PLAYER_MAX_SPEED));
+    else if (askedSpeed > 0.05) way.setStraight(her.x, her.z, asked.x, asked.z, askedSpeed);
+    else if (pace > COAST_SPEED) way.setStraight(her.x, her.z, player.velocity.x, player.velocity.z, pace);
+    else way.clear();
+    this.stillFor = player.isStandingStill && routed < 2 ? this.stillFor + dt : 0;
   }
 
   /**
