@@ -14,7 +14,6 @@ import {
   type Color,
   type Material,
 } from 'three';
-import { declareItems } from './itemDeclarations';
 import { isLeftLive } from './staticFreeze';
 
 /**
@@ -738,8 +737,6 @@ export function batchStatic(root: Object3D, options: BatchAreaOptions): BatchCou
     const folding = (bucket[0] as Candidate).fold && sources.some((source) => !(source.material as Coloured).color.equals(firstMaterial.color));
     const colours = folding ? sources.map((source) => { const c = (source.material as Coloured).color; return [c.r, c.g, c.b] as const; }) : null;
     const { geometry, triangles } = mergeInto(sources, frameInverse, attributeNames, colours);
-    // Each source stays an item of its own to item culling: a bench is culled as a bench.
-    declareItems(geometry, triangles);
     let batchMaterial: Material = firstMaterial;
     if (folding) {
       const white = firstMaterial.clone() as Coloured;

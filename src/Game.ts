@@ -284,9 +284,10 @@ const ITEM_CULL = chunkPart<typeof import('./world/itemCull')>('item culling', '
 export class Game {
   readonly engine: Engine;
   /**
-   * Every drawn thing tested as an item of its own, around the main pass only
-   * (`world/itemCull.ts`). A lazy chunk ({@link ITEM_CULL}), so it is `null`
-   * for the boot's first frames, which are drawn whole, as `?itemCull=0` draws.
+   * The world filed into squares, and only the visible squares' parts of each
+   * mesh drawn, in the main pass and the shadow pass (`world/itemCull.ts`). A
+   * lazy chunk ({@link ITEM_CULL}), so it is `null` for the boot's first
+   * frames, which are drawn whole, as `?itemCull=0` draws.
    */
   itemCull: ItemCull | null = null;
   readonly camera: IsoCamera;
@@ -3250,8 +3251,8 @@ export class Game {
   /** Fetches the culler ({@link ITEM_CULL}) and starts using it from the next frame. */
   private loadItemCull(): void {
     ITEM_CULL.load().then(
-      ({ ItemCull }) => {
-        this.itemCull = new ItemCull();
+      ({ ItemCull, itemCullRoots }) => {
+        this.itemCull = new ItemCull(undefined, () => itemCullRoots(this.world));
         // The culler itself, for a harness to time in a loop on a held frame.
         if (perfRequested()) (window as unknown as { __itemCull?: ItemCull }).__itemCull = this.itemCull;
       },
@@ -3803,7 +3804,12 @@ export class Game {
       renderer.clearDepth();
       // The crowd was culled for `camera` in `render`, before the hold; every
       // other item is culled here, and put back the moment the pass is drawn.
-      const itemCull = this.itemCull;
+      const itemCull = this.itemCull?.enabled ? this.itemCull : null;
+      // The culler watches its hinges' world matrices for movement, so this
+      // frame's are computed first — here rather than inside render, which is
+      // told not to do it twice (`apply` turns the scene's auto-update off
+      // for the pass and `restore` puts it back): the same work, done once.
+      if (itemCull) this.engine.scene.updateMatrixWorld();
       itemCull?.apply(this.engine.scene, camera, renderer);
       try {
         renderer.render(this.engine.scene, camera);
