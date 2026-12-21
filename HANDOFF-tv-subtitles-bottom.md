@@ -18,8 +18,18 @@ of free space we have, move the remote to the side and put it at the bottom".
   front of the camera, sized by measure-and-correct (`SuiteTv.fitRemoteToCorner`).
 - Remote no longer in the fit; `REFIT_MOVE`/`remoteCorners`/picture boxes removed.
 
+- Corner remote faces her eye (`setFromUnitVectors` of the corner ray), else the lens
+  shows its side and it fits its box by width at 2/3 height.
+
+## Measured (dev, 381abbab1)
+- Overlap picture/pill, picture/remote, remote/pill: 0 px at 1280x800, 844x390,
+  390x844 (control: picture with itself > 0). `layout.mjs` in the scratchpad.
+- Pet coverage worst: sit 3.7%, hop 12.2% (5 pets 844x390). Limits 10/20.
+- pad.mjs (18 checks) and interact-pad.mjs ALL OK at all three sizes.
+- `test/ui/tvLayout.test.ts` 18 pass; red with the clear box let over the subtitles (10 fail).
+- tsc, typecheck:test, build: exit 0.
+
 ## State
-- [x] code, tsc, typecheck:test
-- [ ] dev run at 1280x800, 844x390, 390x844: shots, coverage, pad/touch runs
-- [ ] check:hotel under the lock
+- [x] code, tsc, typecheck:test, build, dev runs
+- [ ] check:hotel under the lock (running)
 - [ ] PR, preview, preview shots, report
