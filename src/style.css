@@ -435,7 +435,9 @@ body {
   white-space: nowrap;
 }
 
-.pill .emoji {
+/* A picture of the thing (`ui/thingIcon.ts`) is the size the emoji was. */
+.pill .emoji,
+.pill .thing-icon {
   font-size: var(--lgp-text-md);
   line-height: 1;
 }

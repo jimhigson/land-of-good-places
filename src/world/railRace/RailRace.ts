@@ -44,6 +44,7 @@ import {
 } from './station';
 import { RAIL_RACE_STATION_FADE_GROUPS, RAIL_RACE_STATION_PLATFORM_NODES } from '../../art/models/railRaceStation';
 import { pressZone, type InteractZone } from '../interact';
+import type { ModelThing } from '../../ui/thingIcon';
 import type { RaceLevel } from './hazards';
 import {
   HAZARD_LAYOUT,
@@ -352,6 +353,20 @@ const PLATFORM_STAND_RADIUS = 2.6;
  * stands to be offered the ride: inside the platform's 3.8 m width.
  */
 const PLATFORM_RING_RADIUS = 1.2;
+
+
+/**
+ * **The Rail Race's chip is a picture of a cart** (`ui/thingIcon.ts`): her
+ * lane's colour, from the builder every cart on the track is built with.
+ */
+const RAIL_RACE_CART_THING: ModelThing = {
+  kind: 'model',
+  id: 'ride:railRace:cart',
+  build: () => {
+    const cart = createCart(LANE_COLOURS[PLAYER_LANE] ?? PALETTE.markerMint);
+    return { root: cart.root, height: 1, dispose: () => cart.dispose() };
+  },
+};
 
 export class RailRace implements GameSystem {
   readonly name = 'railRace';
@@ -792,6 +807,7 @@ export class RailRace implements GameSystem {
         () => this.onPlatformPress?.(),
         '🎢',
         RAIL_RACE_TITLE,
+        () => RAIL_RACE_CART_THING,
       ),
     ];
   }

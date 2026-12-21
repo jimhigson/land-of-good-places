@@ -19,6 +19,7 @@ import { companionBehind, type CompanionSeat, type Player, type RideHolder } fro
 import type { Mover, Physics } from '../../physics/Physics';
 import { highlightObject, type HighlightTarget } from '../highlight';
 import { pressAction, type InteractZone } from '../interact';
+import type { ModelThing } from '../../ui/thingIcon';
 import { LIFT_COMPANION_BACK } from '../liftCompanion';
 import { liftFromGround, terrainHeight } from '../terrain';
 import { faceOnGround } from '../up';
@@ -80,6 +81,18 @@ type Phase = 'parked' | 'in' | 'flying' | 'out';
 
 const _tmp = /* @__PURE__ */ new Vector3();
 const _turn = /* @__PURE__ */ new Quaternion();
+
+
+/**
+ * **The balloon's chip is a picture of the balloon** (`ui/thingIcon.ts`) —
+ * envelope, basket and all, from the builder the ride itself is built with.
+ */
+const BALLOON_THING: ModelThing = {
+  kind: 'model',
+  id: 'ride:hotAirBalloon',
+  build: createHotAirBalloon,
+  view: { yaw: 0.6, pitch: 0.15 },
+};
 
 export class BalloonRide implements GameSystem {
   readonly name = 'hotAirBalloon';
@@ -230,7 +243,7 @@ export class BalloonRide implements GameSystem {
         verb: 'Ride',
         highlight: highlightObject(this.balloon.root),
         pickParts: this.pickParts,
-        actions: () => pressAction('Ride Balloon', () => this.requestBoard(), '\u{1F388}'),
+        actions: () => pressAction('Ride Balloon', () => this.requestBoard(), '\u{1F388}', BALLOON_THING),
       },
     ];
   }
