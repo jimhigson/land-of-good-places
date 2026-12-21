@@ -206,11 +206,20 @@ interface BuiltCubby {
   readonly modelKey: string;
 }
 
-/** One highlight on screen: a shell or a ring, as `Highlights`' own slot. */
+/** One highlight on screen: a shell or a ring, as `Highlights`' own slot, and the rim round its cubby. */
 interface HighlightSlot {
   readonly shell: Mesh;
   readonly ring: Mesh;
+  readonly rim: Mesh;
 }
+
+/**
+ * The rainbow rim round a chosen or pointed-at cubby: the page's own
+ * HIGHLIGHT ring (`style.css`, `--lgp-highlight-width`), which every cubby
+ * wore when it was a button — drawn here in 3D, on the shelf's front, so it
+ * reads on any thing inside, a thin snake as well as a round bunny.
+ */
+const RIM_BAND_SLANT = Math.tan((25 * Math.PI) / 180);
 
 export class DexShelfView {
   readonly canvas: HTMLCanvasElement;
@@ -225,6 +234,10 @@ export class DexShelfView {
   /** One flat shadow colour for every silhouette; shared, so `disposeTree` leaves it. */
   private readonly shadow = markShared(new MeshBasicMaterial({ color: 0x8f7a86 }));
   private readonly highlightMaterial: MeshBasicMaterial;
+  /** The rim's: the same sweeping strip, flat on the front. */
+  private readonly rimMaterial: MeshBasicMaterial;
+  /** A rim for each cubby size, built when first worn. */
+  private readonly rims = new Map<string, BufferGeometry>();
   private readonly ringMaterial: MeshBasicMaterial;
   private readonly ringGeometry = rainbowRingGeometry(RING_INNER, 1);
   private readonly highlights: HighlightSlot[] = [];
@@ -299,6 +312,7 @@ export class DexShelfView {
     this.highlightMaterial = createRainbowOutlineMaterial();
     this.highlightMaterial.map = rainbowStripTexture().clone();
     this.ringMaterial = new MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, toneMapped: false });
+    this.rimMaterial = new MeshBasicMaterial({ map: this.highlightMaterial.map, toneMapped: false });
     for (let i = 0; i < 2; i += 1) {
       const shell = decal(new Mesh(new BufferGeometry(), this.highlightMaterial));
       shell.geometry.setAttribute('position', new BufferAttribute(new Float32Array(0), 3));
@@ -309,8 +323,11 @@ export class DexShelfView {
       const ring = decal(new Mesh(this.ringGeometry, this.ringMaterial));
       ring.renderOrder = 3;
       ring.visible = false;
+      const rim = decal(new Mesh(new BufferGeometry(), this.rimMaterial));
+      rim.renderOrder = 3;
+      rim.visible = false;
       this.scene.add(shell);
-      this.highlights.push({ shell, ring });
+      this.highlights.push({ shell, ring, rim });
     }
 
     // The flash faces the viewer: the hop ring lies on the ground, and here
@@ -366,6 +383,9 @@ export class DexShelfView {
    * `center` puts it in the middle. Smooth glides; otherwise it jumps.
    */
   reveal(id: string, block: 'nearest' | 'center', smooth: boolean): void {
+    // The card may have just changed round the shelf — choosing a thing fills
+    // the tray under it — and the observer that would say so has not run yet.
+    this.measure();
     const cubby = this.cubbies.get(id);
     if (!cubby || this.height <= 0) {
       this.pendingReveal = { id, block, smooth };
@@ -450,6 +470,8 @@ export class DexShelfView {
     for (const slot of this.highlights) slot.shell.geometry.dispose();
     this.ringGeometry.dispose();
     this.ringMaterial.dispose();
+    for (const rim of this.rims.values()) rim.dispose();
+    this.rimMaterial.dispose();
     this.highlightMaterial.map?.dispose();
     this.highlightMaterial.dispose();
     this.rings.dispose();
@@ -613,6 +635,7 @@ export class DexShelfView {
       if (!slot) return;
       slot.shell.visible = false;
       slot.ring.visible = false;
+      slot.rim.visible = false;
       if (id?.startsWith(STAR) && !this.instrument) {
         // A heading's ⭐ is painted, flat: the ring goes round it.
         const section = this.sections.find((each) => `${STAR}${each.layout.key}` === id);
@@ -625,7 +648,9 @@ export class DexShelfView {
         return;
       }
       const cubby = id === null || this.instrument ? undefined : this.cubbies.get(id);
-      if (!cubby || !cubby.slot.visible || id === this.heldId) return;
+      if (!cubby || !cubby.slot.visible) return;
+      this.wearRim(slot.rim, cubby);
+      if (id === this.heldId) return;
       const placed = this.placed.get(cubby.modelKey);
       if (placed) {
         placed.shell ??= buildHighlightShell(placed.pivot);
@@ -645,6 +670,33 @@ export class DexShelfView {
       slot.ring.scale.setScalar(RING_RADIUS);
       slot.ring.visible = true;
     });
+  }
+
+  /** Puts a highlight's rim round a cubby's whole space, just in front of its frame. */
+  private wearRim(rim: Mesh, cubby: BuiltCubby): void {
+    const section = this.sections[cubby.layout.section];
+    if (!section) return;
+    const cell = cubby.layout.cell;
+    const width = this.rimWidth();
+    const key = `${cell.w}x${cell.h}x${width}`;
+    let geometry = this.rims.get(key);
+    if (!geometry) {
+      geometry = rimGeometry(cell.w, cell.h, width);
+      this.rims.set(key, geometry);
+    }
+    rim.geometry = geometry;
+    if (rim.parent !== section.group) section.group.add(rim);
+    rim.position.set(cell.x, -cell.y, 1.5);
+    rim.visible = true;
+  }
+
+  /** `--lgp-highlight-width`, the page's own ring width, in CSS px. */
+  private rimWidth(): number {
+    const raw = getComputedStyle(this.host).getPropertyValue('--lgp-highlight-width').trim();
+    const value = Number.parseFloat(raw);
+    if (!Number.isFinite(value) || value <= 0) return this.unit * 0.14;
+    const px = raw.endsWith('rem') ? value * this.unit : value;
+    return Math.max(1 / this.dpr, Math.round(px * this.dpr) / this.dpr);
   }
 
   /** "You touched it": the park's activation flash, radiating off the cubby's front. */
@@ -1082,6 +1134,39 @@ export interface ShelfProbe {
  * wood is one draw call. Given in the shelf's layout (CSS px, y down the
  * shelf); built in the world, where y is up.
  */
+/**
+ * A rectangular rim `width` thick round a `w` x `h` space, its top left at the
+ * origin (layout px, y down), its rainbow running at the page ring's 115°:
+ * one rainbow across the space, as `background-size: 200%` with two copies.
+ */
+function rimGeometry(w: number, h: number, width: number): BufferGeometry {
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+  const quad = (x0: number, y0: number, x1: number, y1: number): void => {
+    const base = positions.length / 3;
+    for (const [x, y] of [
+      [x0, y0],
+      [x1, y0],
+      [x1, y1],
+      [x0, y1],
+    ] as const) {
+      positions.push(x, -y, 0);
+      uvs.push((x + y * RIM_BAND_SLANT) / w, 0.5);
+    }
+    indices.push(base, base + 2, base + 1, base, base + 3, base + 2);
+  };
+  quad(0, 0, w, width);
+  quad(0, h - width, w, h);
+  quad(0, width, width, h - width);
+  quad(w - width, width, w, h - width);
+  const geometry = new BufferGeometry();
+  geometry.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
+  geometry.setAttribute('uv', new BufferAttribute(new Float32Array(uvs), 2));
+  geometry.setIndex(indices);
+  return geometry;
+}
+
 class Boxes {
   private readonly positions: number[] = [];
   private readonly normals: number[] = [];
