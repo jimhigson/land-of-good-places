@@ -94,3 +94,51 @@ Run `node scripts/horizon-measure.mts --url ... --radius 198 --sample-ms 4000 --
 ## Still to do
 - Nothing on this branch beyond main's reds clearing. Do not merge; the
   coordinator merges.
+
+## Grid squares, 21 Dec (rework of this PR; see the brief in the coordinator's message)
+
+Scratch: `/private/tmp/claude-501/s/721454580087/scratchpad/grid-cull/` (prof.mjs,
+uploads.mjs, inventory.mjs, sim.mjs and their outputs). main merged in at fb9d3c072.
+
+### What the 1.8 ms `last.ms` really is (CPU profile, 50 us sampling, 400 frames)
+Unminified build, `/spawn?pos=0,0&facing=225&perf=1`, M4 Pro headless Metal.
+Shares of `ItemCull.apply` (908 ms over 399 frames standing; walking the same):
+- **53% `scene.updateMatrixWorld()`** -- three's own work, moved out of `render`
+  (the culler sets `matrixWorldAutoUpdate = false` for the pass). Not added work.
+- **25% the culler's walk and bookkeeping** over 841 meshes: the stack walk,
+  `records` WeakMap lookups, `fits()`, `ownsItsDraw`, layer masks.
+- **21% per-item tests and copies**: instanced 8%, pieces 7%, plain-mesh
+  horizon 3.5%, compact copies (`write`) 1.3%.
+- So of 1.8 ms: ~0.95 ms matrices (three's), ~0.45 ms walk, ~0.38 ms tests+copies.
+- Uploads are not in `last.ms` (they happen in `render`). Walking, the culler
+  marks ~32 buffers/frame, ~73 KB/frame of piece index buffers (60 KB) and
+  compact instance matrices (11 KB). Perf probe walking: on 104 KB / 100
+  uploads per frame; off 219 KB / 49 uploads (the rest is the game's own:
+  living flowers 2x25 KB, crowd, rail-race colours, confetti, fairy colours).
+
+### Square size and draw technique (simulation on the live scene, 8 spots, seed 5)
+`sim.mjs`: files the scene's static content into squares, tests against the
+real main and shadow cameras. Mean main-pass tris / draws:
+- off 685k / 137; #991-style per item 93k / 112.
+- squares only (one bound per square): 8 m 202k-213k, 16 m 303k. Most visible
+  squares are only partly in view, and one square's bound is inflated by
+  everything filed in it (a big mesh beside a bush makes the bush draw).
+- **squares + one bound per kind within a square ("cells"), tested only in
+  partly visible squares**: 6 m 109k/117, **8 m 115k/117**, 12 m 124k/119,
+  16 m 131k/120 (gap merge 500 tris, Hilbert order). Chosen: **8 m** (838
+  non-empty squares vs 1457 at 6 m, nearly as tight).
+- The horizon hides ~0 whole squares in view at R=220 at these spots.
+- Clipping a big mesh's box to square columns is wrong on a sphere: a
+  park-wide mesh's box is ~30 m tall. Big meshes are filed per triangle.
+
+Draw technique:
+- TiledInstances sorts its instances by square once, in its constructor
+  (callers cache `locate()` rows: physics, foliage hiding). Each frame three
+  sets up program + VAO with a zero-instance call (`renderInstances` returns on
+  primcount 0), then one `drawElementsInstanced` per run with the instance
+  attribute pointers offset to the run's start: base instance without any
+  extension (Safari has no base-instance extension).
+- Big static meshes: a second index sorted by square, uploaded once, swapped in
+  for the pass. Three draws run 0; the rest in one `multiDrawElementsWEBGL`
+  (WEBGL_multi_draw: iOS Safari 15+, Chrome; not Firefox), else a loop.
+- All of it inside a `renderBufferDirect` wrapper; nothing re-uploaded.
