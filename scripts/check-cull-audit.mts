@@ -412,6 +412,8 @@ interface Audit {
     readonly infoDraws: number;
     readonly infoTris: number;
     readonly offPixels: number;
+    /** When {@link offPixels} is not 0: the meshes whose off-screen part lit pixels drawn alone, most first. */
+    readonly offLitBy: readonly string[];
     readonly onPixels: number;
     /** Objects three drew that the walk did not predict, and the reverse — both empty when the control holds. */
     readonly walkMissed: readonly string[];
@@ -1022,6 +1024,7 @@ function auditInPage(oversizedRadius: number): Audit[] {
 
     // ------------------------------------------------ control 2: off-screen draws nothing
     let offPixels = -1;
+    let offLitBy: string[] = [];
     let onPixels = -1;
     if (TargetCtor) {
       const target = new TargetCtor(W, H);
@@ -1031,9 +1034,10 @@ function auditInPage(oversizedRadius: number): Audit[] {
       const savedBackground = scene.background;
       const savedFog = scene.fog;
       const restoreMatrices: (() => void)[] = [];
-      const renderOnly = (wantOn: boolean): number => {
+      const renderOnly = (wantOn: boolean, only: Any = null): number => {
         const enabled: Any[] = [];
         for (const [object, flags] of onScreen) {
+          if (only !== null && object !== only) continue;
           if (flags instanceof Uint8Array) {
             const want = Array.from(flags).some((f) => f !== 2 && (f === 1) === wantOn);
             if (!want) continue;
@@ -1110,10 +1114,26 @@ function auditInPage(oversizedRadius: number): Audit[] {
       const ColorCtor = game.engine.scene.fog.color.constructor;
       const clearColor = renderer.getClearColor(new ColorCtor());
       const clearAlpha = renderer.getClearAlpha();
+      // The matrices the walk measured, not recomposed: an `onBeforeRender`
+      // that moves something during control 1 must not move it here.
+      const autoWorld = scene.matrixWorldAutoUpdate;
+      scene.matrixWorldAutoUpdate = false;
       try {
         offPixels = renderOnly(false);
+        if (offPixels > 0) {
+          // Name what lit them: each mesh's off-screen part drawn alone.
+          const lit: [string, number][] = [];
+          for (const [object, flags] of onScreen) {
+            const any = flags instanceof Uint8Array ? Array.from(flags).some((f) => f === 0) : flags === false;
+            if (!any) continue;
+            const n = renderOnly(false, object);
+            if (n > 0) lit.push([`${nameOf(object)} (${n} px)`, n]);
+          }
+          offLitBy = lit.sort((a, b) => b[1] - a[1]).slice(0, 8).map(([name]) => name);
+        }
         onPixels = renderOnly(true);
       } finally {
+        scene.matrixWorldAutoUpdate = autoWorld;
         camera.layers.mask = savedCameraLayers;
         scene.background = savedBackground;
         scene.fog = savedFog;
@@ -1131,7 +1151,7 @@ function auditInPage(oversizedRadius: number): Audit[] {
       pass: pass.name,
       drawn: { meshes: drawnMeshes.length, draws: drawnDraws, tris: drawnTris },
       off: { draws: offDraws, tris: offTris },
-      control: { infoDraws, infoTris, offPixels, onPixels, walkMissed, walkInvented },
+      control: { infoDraws, infoTris, offPixels, offLitBy, onPixels, walkMissed, walkInvented },
       offenders,
       stale,
       unculled,
@@ -1376,7 +1396,7 @@ for (const [name, scene] of Object.entries(BUDGETS)) {
     } else if (name !== 'mini-game scene') {
       say(`  registry: NOT CHECKED — no culler on this pass`);
     }
-    if (c.offPixels !== 0) failures.push(`${name}: CONTROL — what the audit called off-screen lit ${c.offPixels} pixels; its "off-screen" is wrong`);
+    if (c.offPixels !== 0) failures.push(`${name}: CONTROL — what the audit called off-screen lit ${c.offPixels} pixels; its "off-screen" is wrong (lit by: ${c.offLitBy.join(', ') || 'no one mesh alone'})`);
     if (!(c.onPixels > 0)) failures.push(`${name}: CONTROL — what the audit called on-screen lit ${c.onPixels} pixels; the pixel read cannot see anything`);
   }
   // **Stale bounds**: at the audited moment, and over the sweep after it. One
