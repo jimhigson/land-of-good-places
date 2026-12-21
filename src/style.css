@@ -3839,21 +3839,6 @@ body:has(.parkmap[data-open='true']) #app {
   font-size: var(--lgp-text-min);
 }
 
-.charcreate-suggested {
-  position: absolute;
-  top: -0.5rem;
-  right: -0.375rem;
-  font-size: var(--lgp-text-min);
-  font-weight: 800;
-  color: var(--lgp-ink);
-  background: #ffe9a8;
-  border: 0.125rem solid #fff;
-  border-radius: 999px;
-  padding: 0.125rem 0.5rem;
-  box-shadow: 0 0.125rem 0 rgba(74, 58, 82, 0.14);
-  white-space: nowrap;
-}
-
 .charcreate-go {
   --shop-accent: var(--lgp-mint);
 }
@@ -3994,6 +3979,55 @@ body:has(.parkmap[data-open='true']) #app {
 .charcreate--scene .charcreate-tabpanel .charcreate-styles::-webkit-scrollbar,
 .charcreate--scene .charcreate-tabpanel .charcreate-grid::-webkit-scrollbar {
   display: none;
+}
+
+/* **A row of choices that goes round** (`ui/OptionCarousel.ts`; Jim, 21 Dec
+   2026: "should be an infinite carousel with currently chosen in the
+   middle"). The row is a window and the track slides behind it; the copies
+   either side are what make it endless. Vertical drags are left to the page,
+   sideways ones are the carousel's. It fades out at both ends, so a row that
+   goes on round reads as going on. */
+.option-carousel {
+  position: relative;
+  overflow: hidden;
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: grab;
+  -webkit-mask-image: linear-gradient(to right, transparent 0, #000 2rem, #000 calc(100% - 2rem), transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0, #000 2rem, #000 calc(100% - 2rem), transparent 100%);
+}
+
+.option-carousel--dragging {
+  cursor: grabbing;
+}
+
+.option-carousel-track {
+  position: relative;
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 0.5rem;
+  width: max-content;
+  will-change: transform;
+}
+
+.option-carousel-track > * {
+  flex: none;
+}
+
+/* A picture in a button is part of the button: never dragged on its own. */
+.option-carousel img {
+  -webkit-user-drag: none;
+  pointer-events: none;
+}
+
+/* In the room's tray, room above and below for a selected button's ring and lift. */
+.charcreate--scene .charcreate-tabpanel .option-carousel {
+  display: block;
+  overflow: hidden;
+  padding: 0.5rem 0;
+  touch-action: pan-y;
 }
 
 .charcreate--scene .charcreate-swatch {
@@ -4158,12 +4192,12 @@ body:has(.parkmap[data-open='true']) #app {
     overflow-y: auto;
     scrollbar-gutter: stable both-edges;
     -webkit-overflow-scrolling: touch;
-    /* Inline padding because this is now the scroll box, and `.charcreate-row`
-       hangs its "Suggested!" badge 0.375rem outside its own right edge — with
-       nothing to hang into, `overflow-y: auto` (which forces `overflow-x` to
-       `auto` too) would find 0.375rem of horizontal scroll to offer. The top
-       padding is the seam under the preview band, so it reads as a band and it
-       is obvious the pane below is the thing that moves. */
+    /* Inline padding because this is now the scroll box, and a selected
+       card's ring and lift reach a little outside its own box — with nothing
+       to reach into, `overflow-y: auto` (which forces `overflow-x` to `auto`
+       too) would find a sliver of horizontal scroll to offer. The top padding
+       is the seam under the preview band, so it reads as a band and it is
+       obvious the pane below is the thing that moves. */
     padding: 0.5rem 0.5rem 0;
     border-top: 0.125rem solid rgba(74, 58, 82, 0.08);
   }

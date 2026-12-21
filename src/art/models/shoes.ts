@@ -592,7 +592,7 @@ export function buildShoes(options: ShoeOptions): ShoeRig {
  * the foot blob, because three of the four kinds are mostly *the foot*: a
  * sandal without one is a sole and a strap floating in the air.
  */
-export function createShoe(kind: ShoeKind, colour = ART.kidShoe): AssetHandle {
+export function createShoe(kind: ShoeKind, colour: number = ART.kidShoe): AssetHandle {
   const root = new Group();
   root.name = `shoe.${kind}`;
 
