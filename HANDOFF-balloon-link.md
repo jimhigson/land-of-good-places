@@ -2,7 +2,20 @@
 
 Branch `fix/balloon-ride-camera`. Scratch folder: /private/tmp/claude-501/s/721454580087/scratchpad/balloon-cam/
 
-## Root cause (reproduced in WebKit, 21 Dec)
+## NOT a found cause: the WebKit repro below needed an ARTIFICIAL hold (coordinator, 21 Dec)
+
+Jim's fibre fetches the whole precache (5.7 MB compressed, 124 files) in about 1 s, so a download over 20 s is not what happened to him. **#1014 is on HOLD, unmerged**, until a cause reproduces at real speed.
+
+Merge order: gate #788 on 17 Nov, balloon #985 on 20 Dec 15:29, slots #1005 on 20 Dec 21:53. A pre-balloon build is therefore pre-slots: on such a device only `lgp:save` exists, and the slot-2 layout is impossible there.
+
+From the code: on main, /balloon never reaches CharacterCreation, because startFresh with a deep link launches straight away. His creator screen was therefore drawn by an old build's own UI.
+
+Real-speed WebKit matrix: `scratch/timeline.mjs` and `scratch/tl/run.sh`.
+- Old builds: O1 66e89d8b1 (20 Dec, post-gate), O2 d7c69130d (15 Nov, pre-gate), O3 ee1ad33ac (24 Oct).
+- Each against new main c87167278, in three layouts: save, nosave, indoor.
+- Controls: ctlA (new to new, must reach RIDE) and ctlB (O1 to O1, must reach WELCOME-BACK).
+
+## The artificial repro (WebKit, held download)
 
 Jim was on Mac Safari with an older build cached by the service worker, and his game was not in slot 1. Opening /balloon:
 1. The old build's boot asked version.txt, found a newer build and put the gate up ("Getting it…").
