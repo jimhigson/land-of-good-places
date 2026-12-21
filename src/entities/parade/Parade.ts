@@ -656,6 +656,15 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
   }
 
   /**
+   * How far each of her line reaches out from its middle, in line order — the
+   * radius of its solid body. Places laid out from these (the telly's row)
+   * leave every pet room to sit without standing on its neighbour.
+   */
+  petBodyRadii(): number[] {
+    return this.members.map(solidRadius);
+  }
+
+  /**
    * She has got up from the table: everybody back into the line, from wherever
    * they had got to. A no-op for a member that never went, so the hall may
    * call it whenever she stands up without tracking who it sent.

@@ -154,7 +154,7 @@ const WARM_UP_SECONDS = 0.6;
  * for a finger, with her pets between the two. Her head is faded out, so the
  * view still is hers.
  */
-const VIEW_RISE = 0.6;
+const VIEW_RISE = 0.9;
 /** Set back this far on a window this tall (width over height) or taller… */
 const VIEW_BACK_TALL = 0.6;
 const TALL_ASPECT = 0.5;
@@ -206,11 +206,16 @@ const MAX_TAN_HALF = Math.tan((100 * Math.PI) / 360);
  * **Her pets' row**, on the floor between her and the telly, facing it — at
  * their real size (Jim, 21 Dec 2026: *"don't shrink them"*). This far in front
  * of her eyes, so from {@link VIEW_RISE} their heads come to the picture's
- * bottom edge, and this far apart, centre to centre: a pet is up to 0.9 m
- * across.
+ * bottom edge.
  */
 const PET_ROW_AHEAD = 2.0;
-const PET_SPACING = 0.95;
+/**
+ * Clear floor between two pets in the row, metres, past their solid bodies
+ * (`Parade.petBodyRadii`). Pets are solid to each other: spaced closer, the
+ * second walks up onto the first (21 Dec: RiPika stood 0.56 m up on the
+ * teddy's body, its head over a third of the picture).
+ */
+const PET_GAP = 0.1;
 /** Places for this many: the parade's whole visible line. */
 const PET_ROW_MAX = 8;
 /**
@@ -298,6 +303,8 @@ const CHANNEL_KEYS: readonly (readonly string[])[] = [
 export interface TvPets {
   /** Her pets to these places, in line order; returns how many went. */
   sendPetsToTable(places: readonly PetTablePlace[]): number;
+  /** Each one's solid radius, in line order. */
+  petBodyRadii(): readonly number[];
   /** Everybody back into the line. */
   callPetsBackFromTable(): void;
   /** The ones at their places react: a hop no higher than `hopHeight`, or a happy face. */
@@ -325,19 +332,30 @@ export interface TvWatch {
 }
 
 /**
- * Where in the row the pet in `slot` of her line sits, in spacings from the
- * middle, for a row of `count`: the first in the middle, the next either side
- * of it, outwards — so the row is always centred under the picture. Slots past
- * `count` (a pet not yet counted in) carry on outwards.
+ * Where along the row each of her line sits, metres from the row's middle,
+ * from their solid radii in line order: the first in the middle, the next
+ * either side of it, outwards, each {@link PET_GAP} clear of its neighbour —
+ * and the whole row then centred under the picture.
  */
-function petRowOffset(slot: number, count: number): number {
-  if (slot < count) {
-    const centred = Array.from({ length: count }, (_, i) => i - (count - 1) / 2);
-    centred.sort((a, b) => Math.abs(a) - Math.abs(b) || a - b);
-    return centred[slot] ?? 0;
-  }
-  const past = slot - count;
-  return (past % 2 === 0 ? -1 : 1) * ((count - 1) / 2 + 1 + Math.floor(past / 2));
+export function petRowOffsets(radii: readonly number[]): number[] {
+  const offsets: number[] = [];
+  let left = 0;
+  let right = 0;
+  radii.forEach((radius, slot) => {
+    if (slot === 0) {
+      offsets.push(0);
+      left = -radius;
+      right = radius;
+    } else if (slot % 2 === 1) {
+      offsets.push(left - PET_GAP - radius);
+      left -= PET_GAP + 2 * radius;
+    } else {
+      offsets.push(right + PET_GAP + radius);
+      right += PET_GAP + 2 * radius;
+    }
+  });
+  const middle = (left + right) / 2;
+  return offsets.map((offset) => offset - middle);
 }
 
 export class SuiteTv {
@@ -377,9 +395,9 @@ export class SuiteTv {
 
   /** Seconds she has been sat: her pets are sent to their row only after {@link PETS_COME_AFTER}. */
   private seatedFor = 0;
-  /** How many of her pets are in the row in front of the telly ({@link petRow}). */
-  private petCount = 0;
-  private readonly petRows = new Map<number, readonly PetTablePlace[]>();
+  /** Her pets' places in the row in front of the telly ({@link petRow}), and what they were laid out for. */
+  private row: readonly PetTablePlace[] = [];
+  private rowFor = '';
 
   /** The remote in her hand, made the first time she sits down. */
   private remote: TvRemoteHandle | null = null;
@@ -409,7 +427,7 @@ export class SuiteTv {
     holding: 'the telly sofa',
     letGo: () => this.standUp(),
     // Her pets walk over and sit in a row in front of the telly to watch it
-    // with her (Jim, 20 Dec 2026) — `petRow`, sent every frame she is sat,
+    // with her (Jim, 20 Dec 2026) — `row`, sent every frame she is sat,
     // as the banquet sends them to their table. Nothing carries anyone.
     companion: 'not a ride',
   };
@@ -628,11 +646,8 @@ export class SuiteTv {
     const cue = show.takeCue();
     const pets = this.pets();
     if (pets && this.seatedFor >= PETS_COME_AFTER) {
-      const sent = pets.sendPetsToTable(this.petRow(this.petCount));
-      if (sent !== this.petCount) {
-        this.petCount = sent;
-        this.fit();
-      }
+      if (this.petRow(pets.petBodyRadii())) this.fit();
+      pets.sendPetsToTable(this.row);
       if (cue && this.glow >= 1) pets.cheerPetsAtPlaces(cue, CHEER_HOP);
     }
 
@@ -670,35 +685,36 @@ export class SuiteTv {
     this.hovered = null;
     this.remote?.root.removeFromParent();
     this.pets()?.callPetsBackFromTable();
-    this.petCount = 0;
+    this.row = [];
+    this.rowFor = '';
   }
 
   /**
    * **Her pets' row on the floor in front of the telly** — Jim, 20 Dec 2026:
    * *"the pets should sit in front of the TV, in view below the screen"*.
    * One row, {@link PET_ROW_AHEAD} in front of her and centred on the telly,
-   * sat facing the screen ({@link petRowOffset}). Places for the parade's
-   * whole visible line: the ones past `count` carry on outward, so a pet more
-   * than last frame's count is sent somewhere — and the count is corrected
-   * from what was sent.
+   * sat facing the screen, spaced by their own sizes ({@link petRowOffsets}).
+   * Laid out again only when her line changes (a pet put away, or a new one),
+   * so the places a pet is walking to stay the same objects from frame to
+   * frame. True when it was laid out again.
    */
-  private petRow(count: number): readonly PetTablePlace[] {
-    let row = this.petRows.get(count);
-    if (!row) {
-      const z = SUITE_TV_SOFA_Z - SEAT_FORWARD - PET_ROW_AHEAD;
-      row = Array.from({ length: PET_ROW_MAX }, (_, slot) => {
-        const x = SUITE_TV_SOFA_X + petRowOffset(slot, count) * PET_SPACING;
-        return {
-          x: SUITE.originX + x,
-          y: 0,
-          z: SUITE.originZ + z,
-          facing: Math.atan2(SUITE_TV_X - x, SUITE_TV_Z + TV_SCREEN_Z - z),
-          bowl: false,
-        };
-      });
-      this.petRows.set(count, row);
-    }
-    return row;
+  private petRow(radii: readonly number[]): boolean {
+    const line = radii.slice(0, PET_ROW_MAX);
+    const key = line.map((radius) => radius.toFixed(3)).join(',');
+    if (key === this.rowFor) return false;
+    this.rowFor = key;
+    const z = SUITE_TV_SOFA_Z - SEAT_FORWARD - PET_ROW_AHEAD;
+    this.row = petRowOffsets(line).map((offset) => {
+      const x = SUITE_TV_SOFA_X + offset;
+      return {
+        x: SUITE.originX + x,
+        y: 0,
+        z: SUITE.originZ + z,
+        facing: Math.atan2(SUITE_TV_X - x, SUITE_TV_Z + TV_SCREEN_Z - z),
+        bowl: false,
+      };
+    });
+    return true;
   }
 
   /** The remote, made once: its buttons' rainbow shells with it. */
@@ -820,7 +836,7 @@ export class SuiteTv {
     const corners: Vector3[] = [];
     const left = SUITE.originX + SUITE_TV_X - TV_SCREEN_WIDTH / 2;
     const right = SUITE.originX + SUITE_TV_X + TV_SCREEN_WIDTH / 2;
-    for (const place of this.petRow(this.petCount).slice(0, this.petCount)) {
+    for (const place of this.row) {
       corners.push(new Vector3(Math.min(right, Math.max(left, place.x)), 0, place.z));
     }
     return corners;

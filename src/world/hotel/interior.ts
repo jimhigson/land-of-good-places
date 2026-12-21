@@ -1026,6 +1026,8 @@ export interface PetParadeLink extends PetWardrobeParade {
   petBedPhase(uid: string, bed: PetBedSpot): 'walking' | 'climbing' | 'asleep' | null;
   /** Her pets to these places, in line order — the telly's row (`SuiteTv`). Returns how many went. */
   sendPetsToTable(places: readonly PetTablePlace[]): number;
+  /** Each of her line's solid radius, in line order: what the telly's row is spaced by. */
+  petBodyRadii(): readonly number[];
   /** Everybody back into the line. Safe when nobody was sent. */
   callPetsBackFromTable(): void;
   /** The ones at their places react: `'big'` a hop no higher than `hopHeight`, `'small'` a happy face. */
