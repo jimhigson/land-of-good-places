@@ -144,6 +144,8 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/deepLinkPaths.test.ts',
     // The pets' wardrobe keeps every authored garment it shows inside its own sides: under a second.
     'test/hotel/pet-wardrobe-holds-its-clothes.test.ts',
+    // What the eye in the balloon basket sees, raycast on the model, portrait and landscape: about a second.
+    'test/balloonEye.test.ts',
   ],
 ];
 

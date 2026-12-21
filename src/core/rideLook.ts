@@ -45,7 +45,17 @@
  * whether the finger has actually travelled past a small deadzone since it
  * touched down, and the ride only counts held time towards going home while
  * it has not — resting a thumb still leaves early; sliding it looks around.
+ *
+ * **And a gamepad's right stick**, the way a pad looks round in every
+ * first-person game (Jim, 21 Dec 2026, in the hot air balloon: *"can't even
+ * look down"*). The left stick and the d-pad are left alone: on a ride they
+ * already mean other things to other systems, and a right stick means nothing
+ * else anywhere in the park. Read the dodgems' way (`dodgems/steering.ts`),
+ * through the park's own radial dead-zone, so a gentle push is a gentle turn.
  */
+
+import { GAMEPAD_DEADZONE } from './constants';
+import { applyRadialDeadzone } from './input/InputSystem';
 
 /** Pixels of thumb travel that count as full turn rate. Small — this is a phone. */
 const STICK_RANGE = 70;
@@ -125,6 +135,16 @@ export function createLookControl(): LookControl {
       if (keys.has('ArrowRight') || keys.has('KeyD')) x += 1;
       if (keys.has('ArrowUp') || keys.has('KeyW')) y += 1;
       if (keys.has('ArrowDown') || keys.has('KeyS')) y -= 1;
+
+      // --- a gamepad's right stick ---------------------------------------------
+      const pads = typeof navigator !== 'undefined' && typeof navigator.getGamepads === 'function' ? navigator.getGamepads() : [];
+      for (const pad of pads) {
+        if (!pad) continue;
+        // Browsers report "stick up" as -1; flipped, so up looks up as a drag-up does.
+        const [rx, ry] = applyRadialDeadzone(pad.axes[2] ?? 0, -(pad.axes[3] ?? 0), GAMEPAD_DEADZONE);
+        x += rx;
+        y += ry;
+      }
 
       // --- thumb / mouse drag --------------------------------------------------
       let touch: LookReading['touch'] = null;
