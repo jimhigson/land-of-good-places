@@ -15,5 +15,19 @@ agent's (DressUpScene.ts, CharacterCreation.ts) — only state fields here.
 5. Checks: `check:glasses-fit` grows hair/hat poke-through + eye cover; vitest for save migration.
 6. Renders under `art/renders/glasses/`; in-game shots in scratchpad `glasses/`.
 
-## State
-- (fill in as it goes)
+## State (21 Dec, wound down on the Overseer's call — no new scope)
+- Steps 1–6 done and pushed. `pnpm run blend:glasses` rebuilds everything; `pnpm run render:glasses` the renders.
+- State fields: `PlayerState.glassesFrameColour` / `glassesLensColour` (names from
+  `GLASSES_FRAME_COLOURS` / `GLASSES_LENS_COLOURS`); optional `glassesFrameColour`/`glassesLensColour`
+  on `CharacterCreationChoice` and `ClothesChoice` (left out = keep hers if the kind is unchanged, else
+  the kind's defaults); `KidLook.glassesFrame`/`glassesLens`; hex in `glasses.ts`' `GLASSES_FRAME_SWATCHES`
+  / `GLASSES_LENS_SWATCHES`. Pickers are the UI agent's.
+- `check:glasses-fit` red-proved: arm standoff 0.028 → 0.1 m gave 212 poking combinations;
+  vitest `glasses-colours` red-proved by not reading the frame colour in save.ts (2 failed | 5 passed).
+- **Open visual issue:** the fringe (crop/bob/long/bowl shells, ~9–12 cm proud of the
+  skull just above the eyes) is in front of the frame's top rim, so the top of every pair is
+  under her fringe: star's top tips and the heart's lobes are hidden from the front. The fix is to
+  measure the hair's front surface into `glasses_fit.json` and have the build push the
+  lens plane forward, backtracking, until rim + lens clear it (about 0.16 m, against 0.05 m now),
+  then retune the lens sizes for the game-view eye cover, and add the matching front-occlusion
+  clause to `check:glasses-fit`. Not started: about an hour.
