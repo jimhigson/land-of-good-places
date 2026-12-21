@@ -8,7 +8,6 @@ import {
   createHotAirBalloon,
   type HotAirBalloonHandle,
 } from '../../art/models/hotAirBalloon';
-import { KID_EYE_HEIGHT } from '../../art/models/kid';
 import { addOutline, solid as castsShadow, toonMaterial } from '../../art/style/materials';
 import { PLAYER_RADIUS } from '../../core/constants';
 import { angleDelta, clamp01, lerp, smoothstep } from '../../core/mathUtils';
@@ -22,6 +21,7 @@ import { pressAction, type InteractZone } from '../interact';
 import { LIFT_COMPANION_BACK } from '../liftCompanion';
 import { liftFromGround, terrainHeight } from '../terrain';
 import { faceOnGround } from '../up';
+import { BALLOON_EYE, BALLOON_EYE_YAW, BALLOON_LENS } from './eye';
 import { BalloonFlight, type ObstacleTops } from './flight';
 import { DECK_HEIGHT, DECK_RADIUS, type BalloonSite } from './site';
 
@@ -100,7 +100,7 @@ export class BalloonRide implements GameSystem {
   private readonly physics: Physics;
   private readonly movers: Mover[] = [];
   private readonly obstacles: ObstacleTops;
-  /** The eye in the basket, turned to face the camera's convention (the Skyride's `buildCar`). */
+  /** The eye in the basket (`eye.ts`: above the rim and leant out), turned to face the camera's convention (the Skyride's `buildCar`). */
   private readonly eye = new Group();
   private readonly deckTop: Vector3;
   private player: Player | null = null;
@@ -139,8 +139,8 @@ export class BalloonRide implements GameSystem {
 
     this.balloon = createHotAirBalloon();
     this.group.add(this.balloon.root);
-    this.eye.rotation.y = Math.PI;
-    this.eye.position.set(BALLOON_HER_SPOT.x, BALLOON_FLOOR_TOP, BALLOON_HER_SPOT.z);
+    this.eye.rotation.y = BALLOON_EYE_YAW;
+    this.eye.position.set(BALLOON_EYE.x, BALLOON_EYE.y, BALLOON_EYE.z);
     this.balloon.basket.add(this.eye);
     this.park();
     // The basket and the envelope are each solid as drawn, and go where they go.
@@ -244,8 +244,8 @@ export class BalloonRide implements GameSystem {
     }
     this.plannedFlight();
     if (!this.rideView) {
-      this.rideView = new RideCamera({ startPitch: -0.16 });
-      this.rideView.mountOn(this.eye, { x: 0, y: KID_EYE_HEIGHT, z: 0 });
+      this.rideView = new RideCamera({ ...BALLOON_LENS });
+      this.rideView.mountOn(this.eye, { x: 0, y: 0, z: 0 });
       if (this.viewSize) this.rideView.resize(this.viewSize.width, this.viewSize.height);
     }
     const from = player.position.clone();
