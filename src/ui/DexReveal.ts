@@ -10,7 +10,7 @@ import {
   buildCubbyThing,
   disposeCubbyThing,
   type CubbyThing,
-} from './DexShelfView';
+} from './dexCubby';
 import type { ShelfThing } from './dexShelfModels';
 
 /**
@@ -26,14 +26,15 @@ import type { ShelfThing } from './dexShelfModels';
  * flies, shrinking, into its own space on the shelf, where the shelf takes it
  * back and it hops.
  *
- * It is drawn with **the cubby's own camera, lights and fit**
- * (`DexShelfView.buildCubbyThing`), only with the viewport moved and sized: so
- * at the end of the flight it is already exactly where, and exactly the size,
- * the cubby draws it, and the hand-over cannot jump. The cubby is drawn empty
- * while the thing is out of it (`DexShelfView.hold`).
+ * It is drawn with **the cubby's own lights and fit** (`dexCubby.ts`'s
+ * `buildCubbyThing`) and a camera square on to it, only with the viewport moved
+ * and sized: it flies to the square the shelf works out for it
+ * (`DexShelfView.homeRect`), so at the end of the flight it is already where,
+ * and the size, its cubby draws it, and the hand-over does not jump. The cubby
+ * is drawn empty while the thing is out of it (`DexShelfView.hold`).
  *
  * Its own renderer, on its own canvas over the card, because the shelf's canvas
- * sits *behind* the cubbies and is only the size of the shelf. Built on the
+ * is only the size of the shelf and the thing starts out over all of it. Built on the
  * first reveal and kept, like the shelf's — never one per reveal. A secret has
  * no model, so its emoji flies instead, along the same path.
  *
@@ -46,8 +47,12 @@ export interface RevealItem {
   readonly name: string;
   /** True when she already had one: the words say "Another one!" instead of "New!". */
   readonly again: boolean;
-  /** Its cubby's window, as it is now — asked every frame, because the shelf is rebuilt on any change. */
-  readonly home: () => HTMLElement | null;
+  /**
+   * Where it lands — the square the shelf (`DexShelfView.homeRect`) says puts
+   * it exactly where, and the size, its cubby draws it — asked every frame,
+   * because the shelf can scroll and is rebuilt on any change.
+   */
+  readonly home: () => Rect | null;
 }
 
 /** The thing pops up to full size over this long. */
@@ -78,7 +83,7 @@ const WIDE_FOV = (2 * Math.atan(MARGIN * Math.tan(((CUBBY_FOV / 2) * Math.PI) / 
 const EMOJI_SIZE = 0.4;
 
 /** A rectangle on the page, in CSS pixels from the page's top left. */
-interface Rect {
+export interface Rect {
   readonly x: number;
   readonly y: number;
   readonly w: number;
@@ -288,7 +293,7 @@ export class DexReveal {
       const home = item.home();
       // No space on screen for it (it should always have one): it shrinks
       // away where it is rather than flying at nothing.
-      const to = home ? rectOf(home.getBoundingClientRect()) : { ...centreOf(from), w: 0, h: 0 };
+      const to = home ?? { ...centreOf(from), w: 0, h: 0 };
       const at = lerpRect(from, to, eased);
       rect = { ...at, y: at.y - Math.sin(Math.PI * eased) * ARC * height };
       // One whole turn on the way, ending at the turn it rests at in its space.
@@ -348,10 +353,6 @@ export class DexReveal {
       h: side,
     };
   }
-}
-
-function rectOf(rect: DOMRect): Rect {
-  return { x: rect.left, y: rect.top, w: rect.width, h: rect.height };
 }
 
 function centreOf(rect: Rect): { x: number; y: number } {
