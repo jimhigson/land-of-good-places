@@ -287,7 +287,12 @@ async function measure(page: Page, scene: Scene): Promise<Measured> {
       if (!String(context['space']).startsWith(space)) return false;
       if (riding && context['riding'] !== true) return false;
       const recent = perf.frames().slice(-settle);
-      return recent.length === settle && recent.every((frame) => !frame.held);
+      if (!(recent.length === settle && recent.every((frame) => !frame.held))) return false;
+      // And the culler has filed the world: it is a lazy chunk, and builds its
+      // squares a few milliseconds a frame, drawing whole whatever it has not
+      // filed yet — a warm-up, like a held frame, not what she sees after it.
+      const cull = (window as unknown as { __itemCull?: { enabled: boolean; last: { filed: number; queued: number } } }).__itemCull;
+      return cull !== undefined && (!cull.enabled || (cull.last.filed > 0 && cull.last.queued === 0));
     },
     { until: from + SETTLE_FRAMES, settle: SETTLE_FRAMES, space: scene.space, riding: scene.riding === true },
     { timeout: BOOT_TIMEOUT_MS, polling: 200 },
