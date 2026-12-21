@@ -31,5 +31,8 @@ of free space we have, move the remote to the side and put it at the bottom".
 
 ## State
 - [x] code, tsc, typecheck:test, build, dev runs
-- [ ] check:hotel under the lock (running)
-- [ ] PR, preview, preview shots, report
+- [x] check:hotel under the lock: OK (381abbab1)
+- [x] PR #1033 open. Merged main (871a820d7); sharded glasses-colours test (5f0f4d09f).
+- CI reds from main, reported not fixed: flat-primitives farSceneryFacts.ts (#1019),
+  cull-audit far-trees stale bounds (#1019), map-indoors Reptile House (shared).
+- [ ] preview loaded, shots uploaded to qa-screenshots, report
