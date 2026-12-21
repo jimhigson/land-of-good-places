@@ -633,12 +633,21 @@ export class Selection implements GameSystem {
     return best;
   }
 
-  /** Distance along the ray to this zone, or null for a miss. */
+  /**
+   * Distance along the ray to this zone, or null for a miss: to the nearest of
+   * its {@link InteractZone.pickParts}' boxes where it names them, else to its
+   * highlight's box, else into its own sphere.
+   */
   private intersect(ray: Ray, zone: InteractZone): number | null {
-    const box = zone.highlight ? this.pickBoxes.boxFor(zone.highlight) : null;
-    if (box) {
-      const hit = ray.intersectBox(box, this.scratchPoint);
-      return hit ? ray.origin.distanceTo(hit) : null;
+    if (zone.pickParts) {
+      const hit = this.pickBoxes.nearestHit(ray, zone.pickParts);
+      if (hit !== undefined) return hit;
+    } else {
+      const box = zone.highlight ? this.pickBoxes.boxFor(zone.highlight) : null;
+      if (box) {
+        const hit = ray.intersectBox(box, this.scratchPoint);
+        return hit ? ray.origin.distanceTo(hit) : null;
+      }
     }
     this.scratchSphere.center.set(zone.x, zone.y + zone.pickRadius * 0.5, zone.z);
     this.scratchSphere.radius = zone.pickRadius;

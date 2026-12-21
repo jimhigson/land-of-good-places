@@ -19,6 +19,9 @@ import { ART } from '../../src/art/style/artPalette';
 import { isOutlineMesh, toonMaterial } from '../../src/art/style/materials';
 import type { Expression } from '../../src/art/style/faces';
 import { createPet, KEEB_KERB_PET_BODY, PET_KINDS, type PetHandle, type PetKind } from '../../src/art/models/pets';
+import { loadPetClothes, measurePetFit, petGarment, wearOutfit } from '../../src/art/models/petClothes';
+import { createPetSnake, type SnakeColourway } from '../../src/art/models/snake';
+import type { PetOutfit } from '../../src/state/types';
 
 /**
  * **The pet line-up** — every pet stood in a row on a plinth, lit as the game
@@ -32,26 +35,43 @@ import { createPet, KEEB_KERB_PET_BODY, PET_KINDS, type PetHandle, type PetKind 
  * renders were made.
  *
  * URL parameters:
- *   ?pets=bunny,kitten     which pets, in order (default: every `PET_KINDS`)
+ *   ?pets=bunny,kitten     which pets, in order (default: every `PET_KINDS`);
+ *                          `snake.mint` (any `SnakeColourway`) for a pet snake
  *   ?yaw=30&pitch=12       how far each pet is turned from facing the camera, and
  *                          the camera's drop, in degrees (default 28, 14);
  *                          `?view=iso` is the game's own 38° drop, `?view=front`
  *                          faces them square on
  *   ?expression=happy      every pet's face
+ *   ?wear=petHat.top,petJacket.rain;petDress.party
+ *                          what each pet has on, `;` between pets (cycled), `,`
+ *                          between garments — `PET_GARMENTS` ids; a garment its
+ *                          body does not suit is left off, as in the game
  *
  * `window.__petsReady` turns `true` once the frame is drawn.
  */
 
 const params = new URLSearchParams(location.search);
 const requested = (params.get('pets') ?? '').split(',').filter(Boolean);
-const kinds: PetKind[] = requested.length
-  ? requested.filter((k): k is PetKind => (PET_KINDS as readonly string[]).includes(k))
+type LineUpKind = PetKind | `snake.${SnakeColourway}`;
+const kinds: LineUpKind[] = requested.length
+  ? requested.filter((k): k is LineUpKind => (PET_KINDS as readonly string[]).includes(k) || k.startsWith('snake.'))
   : [...PET_KINDS];
 const view = params.get('view');
 const yaw = ((Number(params.get('yaw') ?? (view === 'front' ? 0 : 28)) || 0) * Math.PI) / 180;
 const pitch = ((Number(params.get('pitch') ?? (view === 'iso' ? 38 : view === 'front' ? 4 : 14)) || 0) * Math.PI) / 180;
 const expression = (params.get('expression') ?? 'neutral') as Expression;
 const debug = (params.get('debug') ?? '').split(',');
+const outfits: PetOutfit[] = (params.get('wear') ?? '')
+  .split(';')
+  .filter(Boolean)
+  .map((list) => {
+    const outfit: PetOutfit = {};
+    for (const id of list.split(',')) {
+      const garment = petGarment(id);
+      if (garment) outfit[garment.slot] = garment.id;
+    }
+    return outfit;
+  });
 
 const canvas = document.getElementById('pets-canvas') as HTMLCanvasElement;
 const renderer = new WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
@@ -94,6 +114,7 @@ const PLINTHS = [ART.stagePlinthA, ART.stagePlinthB, ART.stagePlinthC, ART.stage
 
 async function main(): Promise<void> {
   if (kinds.includes('keebKerb')) await KEEB_KERB_PET_BODY.load();
+  if (outfits.length > 0) await loadPetClothes();
   const pets: PetHandle[] = [];
   kinds.forEach((kind, index) => {
     const x = (index - (kinds.length - 1) / 2) * SPACING;
@@ -101,7 +122,12 @@ async function main(): Promise<void> {
     plinth.position.set(x, 0.08, 0);
     plinth.receiveShadow = true;
     scene.add(plinth);
-    const pet = createPet(kind);
+    const snake = kind.startsWith('snake.') ? (kind.slice('snake.'.length) as SnakeColourway) : null;
+    const pet: PetHandle = snake ? createPetSnake(snake) : createPet(kind as PetKind);
+    // Measured as the parade measures it: built, unposed, at full size.
+    const outfit = outfits[index % Math.max(1, outfits.length)];
+    const fit = outfit ? measurePetFit(snake ? `pet.snake${snake[0]!.toUpperCase()}${snake.slice(1)}` : `pet.${kind}`, pet) : null;
+    if (fit && outfit) wearOutfit(fit, outfit);
     pet.root.position.set(x, 0.16, 0);
     // Each pet turns, not the camera, so the row stays a row.
     pet.root.rotation.y = -yaw;

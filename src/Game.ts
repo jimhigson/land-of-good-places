@@ -50,7 +50,8 @@ import {
 import type { NavGrid } from './world/NavGrid';
 import { layHerLatticeNow, playerNavGrid } from './world/playerLattice';
 import { RouteScheduler } from './world/routeScheduler';
-import { CharacterCreation, CuteODex, Hud, LiftPanel, ScreenControls, TapBurst, WhatsNew } from './ui';
+import { CuteODex, Hud, LiftPanel, ScreenControls, TapBurst, WhatsNew } from './ui';
+import { DressUpScene } from './ui/DressUpScene';
 import { FastForwardOverlay } from './ui/FastForward';
 import type { PrizeParadeItem } from './ui/DexPrize';
 import { catalogueThing, iconWarmPending, queueIconWarm, warmIcons } from './ui/thingIcon';
@@ -82,7 +83,6 @@ import { batchParkStatics, freezeParkStatics } from './world/parkStatics';
 import { staticBatchRequested } from './world/staticBatch';
 import { PerfOverlay } from './ui/PerfOverlay';
 import { localToWorld } from './world/spaceOrigins';
-import { OverlayPause } from './core/overlayPause';
 import { attractionOwnsTheScreen } from './core/attraction';
 import { LazyBookReader } from './world/library/reader/LazyBookReader';
 // **In the boot on purpose, though nothing here calls them.** Each is shared
@@ -128,6 +128,20 @@ const HELD_WARMUP_BUDGET_MS = 30;
  * camera coming round to her, short enough that she is up by the time it has.
  */
 const GLIDE_HOME_SECONDS = 1.2;
+
+/**
+ * How long the view takes to sweep in to her in her wardrobe, and back out to
+ * her own camera when she is done, seconds ({@link Game.openWardrobe}). A touch
+ * longer than {@link GLIDE_HOME_SECONDS}: it is the moment, not a way home.
+ */
+const WARDROBE_SWEEP_SECONDS = 1.5;
+
+/**
+ * How far from her her own view may be looking, metres, for the sweep into her
+ * wardrobe to start from it; further (the `/wardrobe` link has just stood her
+ * there), it is put on her first. A walk in is well within it.
+ */
+const WARDROBE_SWEEP_FROM_REACH = 6;
 
 /**
  * The park's buildings big enough to hide her, which fade out of her way like
@@ -371,19 +385,15 @@ export class Game {
   private ferrisHud: RideHud | null = null;
   private readonly ferrisHudHost: HTMLElement;
   /**
-   * True while her wardrobe's clothes (`CharacterCreation` in its wardrobe
-   * mode) are mounted over the park — see {@link openWardrobe}.
-   *
-   * The dialog has no close button — "All done!" is the only way out — so
-   * this is the whole of "are her clothes up?", and both the pause
-   * ({@link syncWardrobePaused}) and Escape's ownership ({@link tick}) are
-   * derived from it rather than tracked separately.
+   * Her wardrobe while she is in it — her on the creator's stage, the park's
+   * camera on her and the buttons along the bottom (`ui/DressUpScene.ts`) — or
+   * `null`. See {@link openWardrobe}. The park plays on round her: nothing
+   * pauses it, she is held as a ride holds her, and Escape is "All done!"
+   * ({@link tick}).
    */
-  private wardrobeOpen = false;
+  private dressUp: DressUpScene | null = null;
   /** Whether a pad's Y was down last frame, so Y toggles the map once a press — see `tick`. */
   private padYHeld = false;
-  /** Freezes the park while {@link wardrobeOpen} — see `core/overlayPause.ts`. */
-  private readonly wardrobePause = new OverlayPause();
 
   /**
    * {@link IsoCamera.zoom} from just before the keychain rack's zoomed view
@@ -1572,8 +1582,12 @@ export class Game {
       if (stallId === 'hotelSuite') return this.world.hotel.requestEnterSuite();
       // …and her own bedroom in it, in front of her walk-in wardrobe.
       if (stallId === 'hotelWardrobe') return this.world.hotel.requestEnterWardrobe();
+      // …or already in it, being dressed: the view sweeps in to her there.
+      if (stallId === 'hotelDressing') return this.world.hotel.requestEnterDressing();
       // …and its lounge, sat on the telly sofa with the telly on.
       if (stallId === 'hotelTv') return this.world.hotel.requestEnterTv();
+      // …and the pets' wardrobe behind her bed, a pet sent to choose at once.
+      if (stallId === 'hotelPetWardrobe') return this.world.hotel.requestEnterPetWardrobe();
       // Not a ride either: the Reptile House's front door from outside
       // (`/reptile-house-door`) — on the forecourt while the park has no plot
       // for the building. The hall itself (`/reptile-house`) is its own
@@ -2190,57 +2204,66 @@ export class Game {
    * **Her walk-in wardrobe** (Jim, 16 Dec 2026: *"I want the 'look' menu item
    * removing from the menu, and instead should be a walk-in-wardrobe in the
    * player's room where they can change their clothes (but not skin colour,
-   * pet, etc) so it takes to a reduced character creation screen"*). The
-   * hotel calls this when she walks into it (`HotelInterior.checkWardrobe`).
+   * pet, etc)"*). The hotel calls this when she walks into it
+   * (`HotelInterior.checkWardrobe`), and `/wardrobe` once it has stood her in it.
    *
-   * Mounts `CharacterCreation` in its wardrobe mode straight over this running
-   * `Game`, the park frozen behind it ({@link syncWardrobePaused}). "All done!"
-   * is the only way out: it puts her new clothes on ({@link applyClothes}),
-   * stands her outside the wardrobe facing the room
-   * (`Hotel.stepOutOfWardrobe`), and writes the save there and then.
+   * **Not a dialog** (Jim, 21 Dec 2026: *"the choosing outfits should be less
+   * dialog-based and the camera should sweep into the player standing in their
+   * wardrobe looking out to the camera, with the buttons for choosing clothes
+   * etc shown overlaid at the bottom"*). She is stood inside it facing out and
+   * the view sweeps in to her ({@link sweepView}); the clothes buttons are the
+   * creator's, along the bottom, and every pick glides the camera to what it
+   * is for (`ui/DressUpScene.ts`). "All done!" — or Escape, or a pad's B —
+   * puts the clothes on her ({@link applyClothes}), writes the save and sweeps
+   * the view back out to her own camera. She is left where she stood, facing
+   * out, to walk out of it.
    */
   private openWardrobe(): void {
     // Belt and braces: she walked in, so she is on her feet — but the model
     // rebuild genuinely cannot be made safe on a ride or up a tree.
     if (this.player.riding || this.treeClimbing.playerClimbing) return;
-    if (this.wardrobeOpen) return;
-    // A tap that walked her in must not walk her back in after.
+    if (this.dressUp) return;
+    const spot = this.world.hotel.dressingSpot();
+    const world = this.player.group.parent;
+    if (!spot || !world) return;
+    // A tap that walked her in must not walk her on afterwards.
     this.tapNavigator.cancel();
 
-    // The pause itself is not taken here. {@link syncWardrobePaused}
-    // re-derives it from `wardrobeOpen` every frame instead — see its doc
-    // comment for why a one-shot toggle here was wrong.
-    this.wardrobeOpen = true;
-
-    new CharacterCreation(this.uiRoot, {
-      mode: 'wardrobe',
-      onComplete: (choice) => {
-        try {
-          this.applyClothes(choice);
-          this.world.hotel.stepOutOfWardrobe();
-          this.saveSystem.flush();
-        } finally {
-          // Cleared last, so nothing above runs against a park that has
-          // already started moving again — but cleared *unfailingly*, which is
-          // the point of the `finally`. `wardrobeOpen` is the one un-derived
-          // value the whole derivation hangs off: if it stayed true because
-          // `applyClothes` threw, `syncWardrobePaused` would freeze the park
-          // for ever and `tick`'s Escape branch — guarded on
-          // `!this.wardrobeOpen` — would leave no way to unfreeze it.
-          this.wardrobeOpen = false;
-        }
-      },
+    const scene = new DressUpScene({
+      uiRoot: this.uiRoot,
+      world,
+      player: this.player,
+      spot,
+      onDone: (choice) => this.closeWardrobe(choice),
     });
+    this.dressUp = scene;
+    // Framed before the move reads where it is going.
+    scene.update(0);
+    // From her own view of her. Stood here by `/wardrobe` this same frame, that
+    // view is still on wherever she was, and the move would fly the gap
+    // between (the hotel's floors are far from the park): put it on her first.
+    if (!this.cameraOverride && this.camera.focusPoint.distanceTo(this.player.position) > WARDROBE_SWEEP_FROM_REACH) {
+      this.camera.snapToPlayer(this.player.position);
+    }
+    this.sweepView(scene.camera, null, WARDROBE_SWEEP_SECONDS);
   }
 
-  /**
-   * Keeps the park's pause a mirror of {@link wardrobeOpen}, re-derived every
-   * frame — see `core/overlayPause.ts`, which owns the reasoning and the one
-   * bug that made it necessary. Escape is *also* excluded in {@link tick}, but
-   * that is the courtesy; this is the fix.
-   */
-  private syncWardrobePaused(): void {
-    this.wardrobePause.sync(this.wardrobeOpen);
+  /** "All done!" in her wardrobe — see {@link openWardrobe}. */
+  private closeWardrobe(choice: ClothesChoice): void {
+    const scene = this.dressUp;
+    if (!scene) return;
+    this.dressUp = null;
+    // Back on her own feet where she stands, drawn as herself — and then
+    // dressed for real: `applyClothes` will not change a model a ride has.
+    scene.release();
+    try {
+      this.applyClothes(choice);
+      this.saveSystem.flush();
+    } finally {
+      // Unfailingly, or the view stays on a wardrobe she has left.
+      scene.dispose();
+      this.sweepView(null, null, WARDROBE_SWEEP_SECONDS);
+    }
   }
 
   /**
@@ -2266,11 +2289,12 @@ export class Game {
    */
   private applyClothes(choice: ClothesChoice): void {
     // Riding and climbing are checked *again* here, not only when she walked
-    // in: the two are separated by however long she spends choosing. The park
-    // is frozen throughout (`syncWardrobePaused`), so this should be
-    // unreachable — it is here because the cost of being wrong is a model
-    // that a ride has already written state onto. Checked before the store is
-    // touched, so the operation stays all-or-nothing.
+    // in: the two are separated by however long she spends choosing. Her
+    // wardrobe holds her throughout and lets go before it calls this
+    // (`closeWardrobe`), so a refusal here should be unreachable — it is here
+    // because the cost of being wrong is a model that a ride has already
+    // written state onto. Checked before the store is touched, so the
+    // operation stays all-or-nothing.
     if (this.player.riding || this.treeClimbing.playerClimbing) return;
 
     gameStore.changeClothes(choice);
@@ -2675,8 +2699,6 @@ export class Game {
     const padY = this.input.gamepadFrame?.held.has('photo') ?? false;
     if (padY && !this.padYHeld) this.parkMap.toggle();
     this.padYHeld = padY;
-    // Re-derived every frame, like the shop's and the face-paint stall's.
-    this.syncWardrobePaused();
 
     if (this.input.justPressed('debug')) gameStore.toggleDebugOverlay();
     this.dexHadTheScreen = this.cuteODex.isOpen;
@@ -2740,6 +2762,11 @@ export class Game {
       if (this.input.justPressed('menu') || this.input.justPressed('cancel')) {
         this.parkMap.close();
       }
+    } else if (this.dressUp) {
+      // In her wardrobe, Escape, Start and B are "All done!": the clothes go on
+      // and the view sweeps back out. The park plays on round her, so nothing
+      // here pauses it.
+      if (this.input.justPressed('menu') || this.input.justPressed('cancel')) this.dressUp.finish();
     } else if (this.endableRide() && (this.input.justPressed('menu') || this.input.justPressed('cancel'))) {
       // On the Sky Cruiser or the park train, Escape, Start, B and Backspace
       // mean "let me off", and so does the touch screen's end-ride button,
@@ -2766,13 +2793,6 @@ export class Game {
       // The arcade's claw machine reads it the same way to stop playing
       // (`ClawMachine`'s steer, run later this frame via `world.update`).
       !this.world.arcade.clawPlaying &&
-      // The wardrobe's clothes own the screen the same way those two do.
-      // Without this, Escape — the one key anyone presses to back out of a
-      // modal — toggled the pause of the park *behind* the open dialog.
-      // `wardrobeOpen` has no close path of its own, so Escape here is simply
-      // ignored; `syncWardrobePaused` would put the pause back a frame later
-      // anyway, but ignoring it outright means the park never flickers.
-      !this.wardrobeOpen &&
       // A mini-game that owns the pad's Start (Keeb-Kerb's pause menu) has it;
       // the park must not pause underneath. The keyboard's Escape is unchanged.
       !(this.miniGames.ownsPadStartAndBack && (this.input.gamepadFrame?.held.has('menu') ?? false))
@@ -2783,6 +2803,9 @@ export class Game {
     // Mini-games run on the loop's real delta, not the frame context's: the
     // context's is about to be zeroed by the very freeze they ask for.
     this.miniGames.update(tick.dt);
+    // Her wardrobe, off the same real delta: her on the stage and the camera
+    // on her, ahead of the sweep that reads where that camera is.
+    this.dressUp?.update(tick.dt);
     // The Keeb-Kerb keychain's moment, once the game's curtain is open again
     // and nothing else has the screen.
     // `/keeb-kerb`: the game opens at the cabinet once the door's iris has cleared.

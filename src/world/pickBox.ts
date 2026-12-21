@@ -1,4 +1,4 @@
-import { Box3, Matrix4, type Object3D } from 'three';
+import { Box3, Matrix4, Vector3, type Object3D, type Ray } from 'three';
 import { highlightKey, type HighlightTarget } from './highlight';
 import { boxWithoutBatches } from './staticBatch';
 
@@ -58,6 +58,28 @@ interface Measured {
  */
 export class PickBoxes {
   private readonly measured = new Map<string, Measured>();
+  private readonly hitPoint = new Vector3();
+
+  /**
+   * **How far along `ray` it first meets any one of `parts`' boxes**, each
+   * measured on its own ({@link boxFor}) — null for a miss, `undefined` when
+   * not one of them has a box to meet. For a thing that one box round the
+   * whole would make mostly air (`InteractZone.pickParts`: the hot air
+   * balloon, a basket under an envelope four times as wide).
+   */
+  nearestHit(ray: Ray, parts: readonly HighlightTarget[]): number | null | undefined {
+    let boxed = false;
+    let nearest: number | null = null;
+    for (const part of parts) {
+      const box = this.boxFor(part);
+      if (!box) continue;
+      boxed = true;
+      if (!ray.intersectBox(box, this.hitPoint)) continue;
+      const distance = ray.origin.distanceTo(this.hitPoint);
+      if (nearest === null || distance < nearest) nearest = distance;
+    }
+    return boxed ? nearest : undefined;
+  }
 
   /**
    * The world box a ray must hit to pick this target, or `null` when it has

@@ -2,7 +2,7 @@
  * **`RIDE_DEEP_LINKS` had zero test coverage — #308.**
  *
  * `/keychain-stall` read as correctly wired on a static trace of every hop
- * (`main.ts`'s `RIDE_DEEP_LINKS` → `Game.ts`'s `boardRide` →
+ * (`deepLinkPaths.ts`'s `RIDE_DEEP_LINKS` → `Game.ts`'s `boardRide` →
  * `KeychainShop.requestOpen`) and still "just started the game normally" for
  * Jim. Nothing short of driving a real browser at a real dev server would
  * have caught that class of bug — a static read-through cannot see a runtime
@@ -90,7 +90,7 @@ type CheckResult = { ok: boolean; detail: string };
 
 /** One deep link, and what "it actually did the thing" means for it. */
 type DeepLinkCheck = {
-  /** The path, e.g. `/keychain-stall` — must match a `RIDE_DEEP_LINKS` key in `main.ts`. */
+  /** The path, e.g. `/keychain-stall` — must match a `RIDE_DEEP_LINKS` key in `deepLinkPaths.ts`. */
   path: string;
   /** Reads game state and reports whether the deep link's effect actually happened. */
   assert: (page: Page) => Promise<CheckResult>;

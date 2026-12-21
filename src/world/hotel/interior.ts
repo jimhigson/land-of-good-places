@@ -131,7 +131,10 @@ import {
   trellisArch,
   trellisArchTimber,
   walkInWardrobe,
+  petWardrobe,
 } from './dressing';
+import { PetWardrobeErrands, type PetWardrobeParade } from './petWardrobe';
+import { petClothesLive } from '../../state/petClothesPreview';
 import { hotelResidents } from './HotelGuests';
 import { measureTop, type PropPart } from '../measuredTop';
 import { HotelProps, type PropSolid, type RoomKeepOut } from './place';
@@ -182,8 +185,12 @@ import {
   type SuitePartition,
   type WallSide,
   SUITE_WARDROBE_STAND,
+  SUITE_WARDROBE_DRESSING_SPOT,
+  SUITE_WARDROBE_DRESSING_REACH,
   suiteWardrobeBand,
   wardrobeFootprint,
+  SUITE_PET_WARDROBE_STAND,
+  petWardrobeFootprint,
 } from './layout';
 import {
   bandContains,
@@ -997,7 +1004,7 @@ export interface PetBedSpot {
  * callback, no hand-off, no second model to keep in step — which is what
  * makes a flicker or a swapped animal impossible rather than merely fixed.
  */
-export interface PetParadeLink {
+export interface PetParadeLink extends PetWardrobeParade {
   /**
    * Sends the pet with this uid to `bed`. Returns `false`, and starts
    * nothing, when that uid is not a live pet in the line right now — on her shelf,
@@ -2184,6 +2191,10 @@ export class HotelInterior {
    */
   animate(context: FrameContext): void {
     const { dt, elapsed, input } = context;
+    if (this.petWardrobeErrands && this.player) {
+      const at = this.player.position;
+      this.petWardrobeErrands.update(dt, this.petParade, at.x, at.z);
+    }
     // `this.spaces` is stepped by `Hotel`, which shares it with the front door.
     this.updateOverhangCutaway(context);
     // The nap's own light and sleep glyphs — run unconditionally, like every
@@ -2402,17 +2413,34 @@ export class HotelInterior {
   }
 
   /**
-   * **Out of the wardrobe, in her new clothes**: stood on the floor between
-   * its open doors, facing the room ({@link SUITE_WARDROBE_STAND}) — where
-   * `Game.openWardrobe`'s "All done!" leaves her. Does nothing unless she is in
-   * the suite.
+   * **Where she is dressed, in the world** — inside her wardrobe facing out
+   * ({@link SUITE_WARDROBE_DRESSING_SPOT}), and how far in front of her the
+   * camera may stand (`ui/DressUpScene.ts`). `null` unless she is in the suite.
    */
-  stepOutOfWardrobe(): void {
+  dressingSpot(): { readonly x: number; readonly y: number; readonly z: number; readonly facing: number; readonly reach: number } | null {
+    if (!this.player || !this.inside || this.currentRoom() !== SUITE) return null;
+    const spot = SUITE_WARDROBE_DRESSING_SPOT;
+    return {
+      x: SUITE.originX + spot.x,
+      y: 0,
+      z: SUITE.originZ + spot.z,
+      facing: spot.facing,
+      reach: SUITE_WARDROBE_DRESSING_REACH,
+    };
+  }
+
+  /**
+   * The `/wardrobe` deep link: in her bedroom, **already in her wardrobe**,
+   * where she is dressed ({@link SUITE_WARDROBE_DRESSING_SPOT}). `Hotel` then
+   * opens her clothes as if she had walked in.
+   */
+  enterDressing(): void {
     const player = this.player;
-    if (!player || !this.inside || this.currentRoom() !== SUITE) return;
-    const stand = SUITE_WARDROBE_STAND;
-    player.teleportTo(SUITE.originX + stand.x, 0, SUITE.originZ + stand.z, stand.facing);
-    this.controls.snapCamera();
+    if (!player) return;
+    this.inside = true;
+    this.hotelRoot.visible = true;
+    const spot = SUITE_WARDROBE_DRESSING_SPOT;
+    player.teleportTo(SUITE.originX + spot.x, 0, SUITE.originZ + spot.z, spot.facing);
   }
 
   /**
@@ -2420,6 +2448,64 @@ export class HotelInterior {
    * wardrobe, **facing it** — {@link SUITE_WARDROBE_STAND} turned round. One
    * step forward and she is in.
    */
+  /**
+   * **The pets' wardrobe and the pets choosing at it** — Jim, 20 Dec 2026. The
+   * cabinet stands behind her bed (`SUITE_PET_WARDROBE`); the pets' errands to
+   * it are `petWardrobe.ts`'s, ticked from {@link animate}. Built only while
+   * the clothes are live.
+   */
+  private petWardrobeErrands: PetWardrobeErrands | null = null;
+
+  private dressPetWardrobe(shell: Group): void {
+    const cabinet = petWardrobe();
+    const foot = petWardrobeFootprint();
+    this.props.place(shell, SUITE, cabinet.model, {
+      x: (foot.minX + foot.maxX) / 2,
+      z: (foot.minZ + foot.maxZ) / 2,
+      halfX: (foot.maxX - foot.minX) / 2,
+      halfZ: (foot.maxZ - foot.minZ) / 2,
+      top: cabinet.top,
+      drawn: cabinet.solids,
+      what: 'hotel pet wardrobe',
+    });
+    const stand = SUITE_PET_WARDROBE_STAND;
+    const [bedX, bedZ] = SUITE_BED_SPOTS[MIDDLE_BEDROOM_INDEX] ?? [0, 0];
+    const room = clearFloorAround(SUITE, bedX, bedZ);
+    this.petWardrobeErrands = new PetWardrobeErrands(
+      { x: SUITE.originX + stand.x, y: 0, z: SUITE.originZ + stand.z, facing: stand.facing, routed: true, browse: true },
+      {
+        minX: SUITE.originX + room.minX,
+        maxX: SUITE.originX + room.maxX,
+        minZ: SUITE.originZ + room.minZ,
+        maxZ: SUITE.originZ + room.maxZ,
+      },
+    );
+  }
+
+  /** The pets' errands to their wardrobe, for checks; `null` unless it is built. */
+  get petWardrobe(): PetWardrobeErrands | null {
+    return this.petWardrobeErrands;
+  }
+
+  /**
+   * The `/hotel-pet-wardrobe` deep link: in her bedroom a couple of strides
+   * **west** of the pets' wardrobe, turned to it, and the first pet sent to
+   * choose once the line has caught up with her. West, not east: the camera
+   * looks from the south-east, so standing east of it put her between the
+   * camera and the cabinet (seen in the first headless shot).
+   */
+  enterPetWardrobeFront(): void {
+    const player = this.player;
+    if (!player) return;
+    this.inside = true;
+    this.hotelRoot.visible = true;
+    const stand = SUITE_PET_WARDROBE_STAND;
+    const x = stand.x - 2.1;
+    const z = stand.z + 0.5;
+    player.teleportTo(SUITE.originX + x, 0, SUITE.originZ + z, Math.atan2(stand.x - x, stand.z - 0.8 - z));
+    this.petWardrobeErrands?.soon();
+  }
+
   enterWardrobeFront(): void {
     const player = this.player;
     if (!player) return;
@@ -4915,6 +5001,10 @@ export class HotelInterior {
       what: WARDROBE_KIND,
     });
 
+    // The pets' wardrobe, behind her bed — only behind its deep link until
+    // the Artist's clothes land (`petClothesLive`); see `petWardrobe.ts`.
+    if (petClothesLive()) this.dressPetWardrobe(shell);
+
     // **A pet bed for each pet she owns**, in the middle bedroom — Eleri's
     // own brief for the bed (one shared four-poster, occupied), grown by
     // issue #275 into one each. See `dressPetBeds`.
@@ -4956,11 +5046,17 @@ export class HotelInterior {
       { prop: () => crystalCluster(0x40b2, crystals.eastCluster.scale, suiteCrystals), ...crystals.eastCluster },
       { prop: () => crystalPlanter(0x40b3, PALETTE.markerPink, suiteCrystals), ...crystals.bathroomPlanter },
     ]);
+    // The east one halfway between the middle bedroom's pane and her
+    // wardrobe, which stands in the room's north-east corner (20 Dec 2026)
+    // over where it used to hang (+8.4).
+    const northPanes = SUITE.windows.north;
+    const paneEast = northPanes
+      ? Math.max(...northPanes.at.filter((x) => x < wardrobeFoot.minX)) + northPanes.width / 2
+      : wardrobeFoot.minX - 4;
     this.hangOnWalls(shell, SUITE, {
       // Threaded between the three north windows, in the middle bedroom either
-      // side of its pane (−5.45…−3.25) and clear of the wardrobe (4.2…6.4)
-      // since the suite grew 1.5× (19 Dec 2026); ±3.6 before.
-      north: [-8.4, 8.4],
+      // side of its pane (−5.45…−3.25); ±3.6 before the suite grew 1.5×.
+      north: [-8.4, (paneEast + wardrobeFoot.minX) / 2],
       // The south sconce moved off z = 5.6 when the west pane did (the pane
       // now spans 5.15–6.65 there — see `SUITE.windows`); 3.6 lights the
       // bathroom from beside its own wall junction instead of from on the
