@@ -88,6 +88,16 @@ const { DEFAULT_RULES } = await import('../src/physics/CharacterBody.ts');
 const { ENTRANCE_PLAYER_X, ENTRANCE_PLAYER_Z } = await import('../src/world/entrance/layout.ts');
 const { terrainHeight } = await import('../src/world/terrain.ts');
 
+// `--off`: this build's give-way and pottering switched off (`GIVE_WAY`), a
+// control in the same build as the measurement; absent on a build without them.
+if (process.argv.includes('--off')) {
+  const member = (await import('../src/entities/parade/ParadeMember.ts')) as { GIVE_WAY?: { enabled: boolean; potter: boolean } };
+  if (!member.GIVE_WAY) throw new Error('measure:pets-give-way: --off asked of a build with no GIVE_WAY switch');
+  member.GIVE_WAY.enabled = false;
+  member.GIVE_WAY.potter = false;
+  process.stderr.write('measure:pets-give-way: --off: give-way and pottering switched OFF (control)\n');
+}
+
 const park = quietly(() => buildHeadlessPark());
 const world = park.world;
 const physics = world.physics;
