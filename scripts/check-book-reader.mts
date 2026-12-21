@@ -1581,7 +1581,7 @@ try {
   await page.evaluate(() => (window as unknown as { game: any }).game.cuteODex.openBook());
   // The shelf is drawn in 3D, not built of buttons: where the bookmark's space
   // is on the page is asked of the shelf itself, once it has scrolled to it.
-  const bookmark = `book.${READ_THROUGH}`;
+  const bookmark = bookCollectionId(READ_THROUGH);
   const bookmarkAt = await page
     .waitForFunction(
       (id) => {
