@@ -41,6 +41,7 @@ shipped file again, in the game, against every hair style and hat.
 running interactive Blender.
 """
 
+import json
 import math
 import os
 import sys
@@ -58,6 +59,14 @@ import glasses_constants as K  # noqa: E402
 from blendkit import REPO, collection, reset_scene, summarise, total_triangles  # noqa: E402
 
 BLEND = os.path.join(REPO, "art", "blend", "glasses.blend")
+# Where each pair's arm starts — the hinge, at the back of the end piece — for
+# `check:glasses-fit`, which judges everything behind it as arm. The +x hinge
+# (her left, the camera's right), in the glasses' frame; the -x one mirrors it.
+ARMS = os.path.join(REPO, "art", "blend", "glasses_arms.json")
+ARMS_NOTE = (
+    "by art/blend/glasses_build.py — do not edit. Each pair's +x hinge (the -x one mirrors it) "
+    "in kid.glassesAnchor's frame, and its frame's vertex count, which check:glasses-fit matches against the shipped GLB"
+)
 
 EXPECTED = {f"{kind}.{piece}" for kind in K.KINDS for piece in ("frame", "lens")}
 
@@ -518,7 +527,7 @@ class Built:
 
     def hinge(self):
         """The rim's outer edge where the end piece starts, a little above the lens's middle."""
-        index = self.nearest(K.ARM["hinge_up"])
+        index = self.nearest(SHAPES[self.kind]["hinge_up"])
         return index, self.rim_point(index, self.rim_out[index] * 0.6, -self.depth * 0.15)
 
     def end_piece_and_arm(self):
@@ -594,10 +603,10 @@ def prove(built, frame, lens):
         failures.append(f"{kind}: a lens comes {worst_lens:.4f} m off the skin (needs {K.SKIN_CLEARANCE})")
 
     # Every point of the right-hand painted eye, seen along a view, must land
-    # inside the lens's opening with room to spare. Front on, and from the
-    # game's camera: 38° down onto a head tipped back by its own tilt, i.e.
-    # about 28° above straight on.
-    views = {"front": -lf.f, "game": -(lf.f * math.cos(math.radians(28)) + UP * math.sin(math.radians(28))).normalized()}
+    # inside the lens's opening with room to spare. Straight at her face, and
+    # from the game's camera (`K.GAME_VIEW`, measured: its pitch less her
+    # head's tilt). Both in the glasses' (game-axis) frame, as everything here.
+    views = {"front": Vector((0.0, 0.0, -1.0)), "game": -Vector(K.GAME_VIEW).normalized()}
     margins = {}
     for name, view in views.items():
         worst = 1e9
@@ -672,12 +681,17 @@ def main() -> None:
     coll = collection("glasses")
     report = []
     failures = []
+    arms = {}
     for kind in K.KINDS:
         built = Built(kind)
         frame, lens = built.build()
         line, failed = prove(built, frame, lens)
         report.append(line)
         failures += failed
+        arms[kind] = {
+            "hinge": [round(c, 5) for c in built.arm_path[0]],
+            "frameVertices": len(frame[0]),
+        }
         emit(coll, f"{kind}.frame", frame[0], frame[1])
         # The lens is open, so its winding is set rather than recalculated:
         # every face looks forward, out of the eye.
@@ -697,6 +711,10 @@ def main() -> None:
     assert tris <= K.TRIANGLE_BUDGET, f"{tris} triangles is over the {K.TRIANGLE_BUDGET} budget"
     bpy.ops.wm.save_as_mainfile(filepath=BLEND)
     print("  wrote", BLEND)
+    with open(ARMS, "w", encoding="utf-8") as handle:
+        json.dump({"_generated": ARMS_NOTE, **arms}, handle, indent=2, ensure_ascii=False)
+        handle.write("\n")
+    print("  wrote", ARMS)
 
 
 if __name__ == "__main__":

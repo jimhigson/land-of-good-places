@@ -14,7 +14,8 @@
  * The palettes ride along for the same reason: the render script paints its
  * three colour combinations from them rather than from hex typed into Python.
  */
-import { Box3, Matrix4, Mesh, Vector3, type Object3D } from 'three';
+import { Box3, MathUtils, Matrix4, Mesh, Quaternion, Vector3, type Object3D } from 'three';
+import { CAMERA_PITCH_DEGREES } from '../../src/core/constants.ts';
 import { createKid, kidEyeOutline } from '../../src/art/models/kid.ts';
 import { GLASSES_FRAME_SWATCHES, GLASSES_LENS_SWATCHES } from '../../src/art/models/glasses.ts';
 import { GLASSES_DEFAULT_COLOURS } from '../../src/state/types.ts';
@@ -44,6 +45,8 @@ export interface GlassesFit {
   readonly skull: { readonly centre: number[]; readonly radii: number[] };
   readonly eyes: { readonly centres: number[][]; readonly outlines: number[][][] };
   readonly ears: { readonly min: number[]; readonly max: number[] }[];
+  /** Unit vector from her face towards the game's camera, when she faces it — in the glasses' frame. */
+  readonly gameView: number[];
   readonly frameColours: Record<string, { hex: string; label: string }>;
   readonly lensColours: Record<string, { hex: string; opacity: number; label: string }>;
   readonly defaults: Record<string, { frame: string; lens: string }>;
@@ -77,12 +80,20 @@ export function measureGlassesFit(): GlassesFit {
     Array.from({ length: EYE_OUTLINE_SAMPLES }, (_, k) => triple(kidEyeOutline(side, (k / EYE_OUTLINE_SAMPLES) * Math.PI * 2).add(shift))),
   );
 
+  // The game camera looks down at CAMERA_PITCH_DEGREES; with her facing it,
+  // the way back up to it from her face, turned into the (tilted) head's frame.
+  const pitch = MathUtils.degToRad(CAMERA_PITCH_DEGREES);
+  kid.root.updateMatrixWorld(true);
+  const headTurn = anchor.getWorldQuaternion(new Quaternion()).invert();
+  const gameView = new Vector3(0, Math.sin(pitch), Math.cos(pitch)).applyQuaternion(headTurn).normalize();
+
   return {
     _generated: 'by `pnpm run export:glasses-fit` (scripts/export-glasses-fit.mts) from the built kid — do not edit',
     frame: "kid.glassesAnchor: the crown's frame moved to the eyes' midpoint. Metres, +x her own left (the camera's right), y up, z forward",
     skull: { centre: triple(skullBox.getCenter(new Vector3())), radii: triple(skullBox.getSize(new Vector3()).multiplyScalar(0.5)) },
     eyes: { centres, outlines },
     ears,
+    gameView: triple(gameView),
     frameColours: Object.fromEntries(
       Object.entries(GLASSES_FRAME_SWATCHES).map(([name, swatch]) => [name, { hex: hex(swatch.colour), label: swatch.label }]),
     ),

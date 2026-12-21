@@ -539,6 +539,11 @@
       ]
     }
   ],
+  "gameView": [
+    0,
+    0.47347,
+    0.88081
+  ],
   "frameColours": {
     "cherry": {
       "hex": "#ef5a52",

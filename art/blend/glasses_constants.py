@@ -31,8 +31,12 @@ way real glasses do rather than standing off it like a visor.
 
 import json
 import os
+import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+
+from blendkit import ts_const  # noqa: E402
 
 with open(os.path.join(HERE, "glasses_fit.json"), encoding="utf-8") as _handle:
     FIT = json.load(_handle)
@@ -48,6 +52,9 @@ SKULL_RADII = tuple(FIT["skull"]["radii"])
 EYE_CENTRES = [tuple(c) for c in FIT["eyes"]["centres"]]
 EYE_OUTLINES = [[tuple(p) for p in outline] for outline in FIT["eyes"]["outlines"]]
 EARS = [(tuple(e["min"]), tuple(e["max"])) for e in FIT["ears"]]
+# From her face up to the game's camera, when she faces it: the camera's pitch
+# less her head's own tilt back.
+GAME_VIEW = tuple(FIT["gameView"])
 
 # =============================================================================
 # Where the front sits
@@ -91,33 +98,38 @@ SUNGLASSES = {
     # Wayfarer-ish: a flat brow, the outer top corner a little higher than the
     # inner, tapering to a rounded bottom.
     "half_width": 0.172,
-    "half_height": 0.136,
+    "half_height": 0.148,
     "taper": 0.22,  # how much narrower the bottom is than the top, as a fraction
     "lift": 0.034,  # how much higher the outer top corner sits than the inner
     "square_top": 4.0,  # superellipse power of the lens shape, top half
     "square_bottom": 2.6,  # … and bottom half, rounder
     "centre": (0.004, 0.014),
-    "rim_top": 0.07,
+    "rim_top": 0.062,
     "rim_bottom": 0.038,
     "depth": 0.044,
+    # Where on the rim the hinge is: the angle round the lens outline from
+    # dead outboard, upwards (0 is level with the lens's middle). Low enough
+    # that the arm starts under every hairline, ponytails' caps included.
+    "hinge_up": 0.35,
 }
 
 STAR = {
     "points": 5,
     "outer": 0.232,  # centre to tip, before the tips are rounded off
-    "inner": 0.142,  # centre to the notch between two tips
+    "inner": 0.152,  # centre to the notch between two tips
     # Corner radii: a tip rounded like a toy's, a notch rounded so the rim's
     # outer edge has room to turn it (it must be over half the rim's width).
     "tip_radius": 0.045,
     "notch_radius": 0.034,
-    "centre": (0.0, 0.0),
+    "centre": (0.0, 0.006),
     "rim": 0.04,
     "depth": 0.04,
+    "hinge_up": 0.35,
 }
 
 HEART = {
-    "half_width": 0.205,
-    "height": 0.37,  # from the bottom point to the top of the lobes
+    "half_width": 0.215,
+    "height": 0.39,  # from the bottom point to the top of the lobes
     "cleft": 0.06,  # how far the dip between the lobes comes down
     # Corner radii: the bottom point, and the dip (over half the rim's width).
     "point_radius": 0.05,
@@ -125,9 +137,11 @@ HEART = {
     # Where the lens's middle sits, as a fraction of the height up from the
     # bottom point — a heart's widest part is high, so its middle is too.
     "middle": 0.56,
-    "centre": (0.0, 0.026),
+    "centre": (0.0, 0.02),
     "rim": 0.042,
     "depth": 0.04,
+    # A heart is widest high up, so its hinge comes from lower on the rim.
+    "hinge_up": 0.05,
 }
 
 # =============================================================================
@@ -154,9 +168,6 @@ ARM = {
     "hook_back": 0.03,
     "hook_drop": 0.1,
     "samples": 28,
-    # Where on the rim the hinge is: the angle round the lens outline from
-    # dead outboard, upwards (0 is level with the lens's middle).
-    "hinge_up": 0.35,
 }
 
 # The end piece: a short chunky block from the rim's outer edge back to the
@@ -169,10 +180,16 @@ SECTION_SIDES_ARM = 8
 # centimetres on screen; this keeps the lazy chunk small.
 TRIANGLE_BUDGET = 24000
 
-# The least clearance, in metres, between anything of the pair and the skin,
-# and how much margin a lens edge must leave round a painted eye.
+# The least clearance, in metres, between anything of the pair and the skin.
 SKIN_CLEARANCE = 0.006
-EYE_MARGIN = 0.012
+
+# The frame's ink line, as the game draws it (``glasses.ts``): it eats into the
+# lens's opening, so the eye has to clear it too.
+FRAME_INK = ts_const("src/art/models/glasses.ts", "GLASSES_FRAME_INK")
+
+# How much clear glass a lens edge must leave round a painted eye, beyond the
+# ink line round the rim.
+EYE_MARGIN = FRAME_INK + 0.006
 
 # =============================================================================
 # Renders (glasses_render.py)

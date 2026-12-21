@@ -42,6 +42,8 @@ import * as arcadeGlb from '../../src/art/assets/arcadeGlb.ts';
 import { ARCADE_EXTERIOR_GLB } from '../../src/world/arcade/exteriorModel.ts';
 import * as reptileHouseGlb from '../../src/art/assets/reptileHouseGlb.ts';
 import { REPTILE_HOUSE_EXTERIOR_GLB } from '../../src/world/reptileHouse/exteriorModel.ts';
+import * as glassesGlb from '../../src/art/assets/glassesGlb.ts';
+import { GLASSES_GLB } from '../../src/art/models/glasses.ts';
 
 REPTILE_HALL.provide(reptileHall);
 FERRIS_SHOW.provide(ferrisShow);
@@ -61,8 +63,10 @@ WELCOME_SIGN_MODEL.provide(welcomeSign);
 WHEELCHAIR_GLB.provide(wheelchairGlb);
 ARCADE_EXTERIOR_GLB.provide(arcadeGlb);
 REPTILE_HOUSE_EXTERIOR_GLB.provide(reptileHouseGlb);
+// Her glasses' bytes: a kid in the park may be wearing a pair.
+GLASSES_GLB.provide(glassesGlb);
 
-const missing = [...LAZY_INTERIORS, ...LAZY_BODIES, CRUISER_CAR_MODEL, CRUISER_STATION_MODEL, FERRIS_KIOSK_MODEL, SPOOKY_HOUSE_MODEL, WELCOME_SIGN_MODEL, WHEELCHAIR_GLB, ARCADE_EXTERIOR_GLB, REPTILE_HOUSE_EXTERIOR_GLB].filter((part) => part.loaded === null).map((part) => part.name);
+const missing = [...LAZY_INTERIORS, ...LAZY_BODIES, CRUISER_CAR_MODEL, CRUISER_STATION_MODEL, FERRIS_KIOSK_MODEL, SPOOKY_HOUSE_MODEL, WELCOME_SIGN_MODEL, WHEELCHAIR_GLB, ARCADE_EXTERIOR_GLB, REPTILE_HOUSE_EXTERIOR_GLB, GLASSES_GLB].filter((part) => part.loaded === null).map((part) => part.name);
 if (missing.length > 0) {
   throw new Error(`eagerInteriors: ${missing.join(', ')} not provided — add it to scripts/lib/eagerInteriors.mts`);
 }
