@@ -287,6 +287,10 @@
     "blend:pets": "blender --background --factory-startup --python-exit-code 1 --python art/blend/pets_build.py && blender --background --factory-startup --python-exit-code 1 --python art/blend/pets_export.py && pnpm run pack:pets",
     "pack:pet-clothes": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/pack-pet-clothes-asset.mts",
     "blend:pet-clothes": "blender --background --factory-startup --python-exit-code 1 --python art/blend/pet_clothes_build.py && blender --background --factory-startup --python-exit-code 1 --python art/blend/pet_clothes_export.py && pnpm run pack:pet-clothes",
+    "export:glasses-fit": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/export-glasses-fit.mts",
+    "pack:glasses": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/pack-glasses-asset.mts",
+    "blend:glasses": "pnpm run export:glasses-fit && blender --background --factory-startup --python-exit-code 1 --python art/blend/glasses_build.py && blender --background --factory-startup --python-exit-code 1 --python art/blend/glasses_export.py && pnpm run pack:glasses",
+    "render:glasses": "blender --background --factory-startup --python-exit-code 1 --python art/blend/glasses_render.py",
     "blend:claw-machine": "blender --background --factory-startup --python-exit-code 1 --python art/blend/claw_machine_build.py && blender --background --factory-startup --python-exit-code 1 --python art/blend/claw_machine_export.py && pnpm run pack:claw-machine",
     "render:claw-machine": "blender --background --factory-startup --python-exit-code 1 --python art/blend/claw_machine_render.py"
   },
