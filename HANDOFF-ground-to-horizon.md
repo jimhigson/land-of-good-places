@@ -33,5 +33,20 @@ ground)"
 `/private/tmp/claude-501/s/721454580087/scratchpad/ground-to-horizon/`:
 `shots.mjs <dist> <out> <port> <scenes> <viewports>`; `before/` = main.
 
-## State
-- (update at checkpoints)
+## State (21 Dec, ~12:00)
+- Draft PR #1019. First version reported to the coordinator with before/after
+  shots; coordinator OK'd park grass, /view far 6000, and leaving the cat-bus
+  road ending in the field (Jim's call).
+- Bug found and fixed: shrink rule compared against the eye's need, which the
+  build's own slack exceeded -> rebuilt every frame (693 in 25 s of balloon).
+  Now compares against the cap a fresh build would choose (SHRINK_AT 15 deg).
+- `check:far-ground` (shard 20): every shipped park, child process each.
+  Controls on seed 5 (`--one` path): exact passes, short red, nudge red.
+  Synthetic: walk 2 rebuilds / 769 m, balloon loop 4 / 1031 m, wheel 0.
+- Scratch scripts: `shots.mjs` (screens), `measure.mjs` (cost|rides, GPU timer
+  query per rAF), `sheet.mjs` (contact sheets), `locked-checks.sh`.
+- Balloon evidence: `sheet-balloon-edge.png` (frames 01/05 through the slats:
+  before = sky below the ground's edge, after = grass).
+- To do: locked checks (coplanar, boundary-wall, procgen, render-budget);
+  cost before/after with load < 15; real ride rebuild counts; portrait shots;
+  preview link at /balloon to the coordinator.
