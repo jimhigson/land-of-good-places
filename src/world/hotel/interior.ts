@@ -60,7 +60,6 @@ import {
   createEntranceDoors,
   createGameBoy,
   createGrandStaircase,
-  createHotelTv,
   createHotelBed,
   createLandingNosing,
   createPetBed,
@@ -5449,22 +5448,10 @@ export class HotelInterior {
 
   /**
    * The suite's lounge — Jim, 7 August 2026: *"a lounge with sofa,
-   * `createHotelTv` facing sofa AND camera, Game Boy on a low table."*
-   *
-   * ## The one genuinely awkward constraint, and how it resolves
-   *
-   * A television has to face the sofa *and* the camera, and those are
-   * different directions: the camera looks from (+X, +Y, +Z) and the sofa
-   * faces whatever it is pointed at. If the telly faces the camera squarely
-   * its back is to the sofa; if it faces the sofa squarely you are looking at
-   * its back.
-   *
-   * The answer is that neither has to be square. The sofa sits at the room's
-   * **east** end facing −X, the telly stands at the **west** end turned about
-   * 40° off that axis — so it faces down the room at the sofa while its screen
-   * is still turned toward the lens. A real living room is arranged exactly
-   * like this and for exactly this reason: nobody puts a sofa dead square to a
-   * television either.
+   * `createHotelTv` facing sofa AND camera, Game Boy on a low table."* The
+   * sofa and telly are the big ones now (`tv/SuiteTv.ts`, Jim 20 Dec 2026);
+   * the small cabinet set and its sofa went on 21 Dec. This lays the rug, the
+   * Game Boy's table and the corner planters, then builds the big telly.
    */
   private dressLounge(shell: Group): void {
     const FLOOR_Z = 4.9;
@@ -5490,168 +5477,14 @@ export class HotelInterior {
     mat.position.set(RUG_X, 0, FLOOR_Z);
     shell.add(mat);
 
-    // The sofa, mid-room on the rug, turned partway between "facing the
-    // telly" (−X) and "facing the lens" (+Z) — the same both-at-once
-    // compromise the telly itself plays in the other direction (see the
-    // method header). A square −90° yaw showed the camera nothing but its
-    // back panel (QA, 7 Aug 2026); the east end at x = 8.2 stood it inside
-    // the low east wall's sight shadow, where the fixed lens sees only the
-    // sliver above the wall top — "a teal sliver, barely recognisable"
-    // (QA, 8 Aug 2026). Same rule as the lobby's crystal columns: the
-    // camera looks along (−X, −Z), so nothing worth seeing lives close
-    // behind a +X or +Z wall.
+    // The old small cabinet telly and the sofa turned to face it stood here,
+    // at the room's west end and mid-rug, until 21 Dec 2026 — Jim, once the
+    // big telly was in: *"old tv: yes, remove it"*. Their history (four sofa
+    // positions that each sealed or choked the lounge doorway, issues #273,
+    // #278 and #583) is in git; `check:hotel` probes 26 and 31 still own the
+    // questions they raised.
     //
-    // **z = 3.4 used to reach into the hall partition's own doorway** (the
-    // north wall of this room is that partition, run 2 of `SUITE.partitions`,
-    // whose one door sits at x = 4.4) — `HotelProps.assertDoorwaysClear`
-    // (issue #273) caught the sofa's north edge at z = 2.1 sitting inside the
-    // door's `PLAYER_RADIUS`-widened clearance zone.
-    //
-    // **z = 3.9 was the second miss, and the one Jim actually found live**
-    // (18 Aug 2026, `/hotel-suite`: *"dumb furniture clearly still in the
-    // way … non-functional by any degree"*). It cleared the doorway zone as
-    // it stood then by 0.28 m — but that zone only ever reached
-    // `PLAYER_RADIUS` past the wall, a band sized to keep the *opening*
-    // clear, not to promise any floor beyond it. A 2.6 m-deep sofa parked
-    // 0.28 m past that band still put its own front edge across most of the
-    // doorway's width, so a body who had just stepped through walked
-    // straight into it one stride later — confirmed on the real collision
-    // world: `scripts/check-hotel.mts`'s doorway-crossing probe stopped
-    // 0.42 m short of clearing this exact doorway. `doorwayClearanceZones`
-    // now reaches `DOORWAY_THROUGH_DEPTH` further into the room on top of
-    // that band (`layout.ts`).
-    //
-    // **z = 4.4 was the third miss, and it was never actually clear.** This
-    // sofa also carries a `spin` (below), and `place.ts`'s own footprint
-    // check used to measure the *unrotated* 2.2×2.6 m box — `place.ts`'s
-    // `effectiveHalfExtents` now measures the true, rotated box a −0.9 rad
-    // turn sweeps (3.40×3.34 m), which reaches 0.21 m further toward the
-    // doorway than the axis-aligned one ever admitted. 4.8 clears the
-    // strengthened zone against that honest, rotated footprint by 0.19 m and
-    // is still on the rug the sofa sits on.
-    //
-    // **x = 5.6 was the fourth miss, and it sealed the room** — issue #583,
-    // Jim playing on 6 September 2026: *"some of the bedroom isn't reachable
-    // by clicking on the floor — the near sub-room fails. The player simply
-    // does nothing in response to the click."* Clearing the doorway's own
-    // zone was never the same question as leaving a way *in*: the zone stops
-    // `DOORWAY_CLEARANCE + DOORWAY_THROUGH_DEPTH` (1.24 m) past the wall, and
-    // this sofa stood 1.63 m past it, straight across the only channel
-    // through. Measured on the built collision world: a `PLAYER_RADIUS` body
-    // needed its centre at `x >= 4.07` to pass the doorway's jambs and at
-    // `x <= 3.28` to round the sofa's west end — **impossible, short by
-    // 0.79 m**, so the lounge *and* the bathroom behind it (86.8 m², two of
-    // the suite's four sub-rooms) could not be entered at all. Each of the
-    // three earlier moves satisfied the doorway assertions and left the room
-    // sealed, which is why the number below is now **derived from the
-    // doorway** instead of nudged past whatever last complained, and why
-    // `check:hotel`'s probe 31 asks the whole-room question — is every
-    // standable patch of this room reachable from where she walks in? — that
-    // none of `assertDoorwaysClear`, `isClearOfDoorways` or probe 22's
-    // doorway marches was ever shaped to see.
-    //
-    // **The fix is in z, not x, and the reason is worth writing down.** Moving
-    // the sofa *east* of the doorway was tried first and it only moved the
-    // sealed room: the lounge is 22.8 m wide and the sofa then cut its east end
-    // off instead (measured, 85 cells / 21.3 m² marooned east of it). The real
-    // constraint is depth. The sofa's turned box sweeps **3.34 m** through a
-    // sub-room whose clear floor is only ~5.75 m deep, so wherever it stands
-    // mid-room it leaves ~1.2 m either side of it — and a child is **1.24 m**
-    // wide. It was not one bad number; the piece nearly spans the room.
-    //
-    // So it is pushed south until the gap along its **north** side is a proper
-    // walkway a body can use, rather than two gaps that are each just too
-    // narrow. That keeps everything QA chose about how it *looks* — mid-room,
-    // off both walls, turned −0.9 rad between "facing the telly" and "facing
-    // the lens" (see above) — and gives the lounge and the bathroom a way in.
-    //
-    // Every number below is **derived**: from the lounge's own clear floor
-    // (`clearFloorAround`, the same owner the rug reads), from the sofa's own
-    // turn, and from `PLAYER_RADIUS`. Nothing here is nudged past whatever last
-    // complained, which is what the previous four positions all were.
-    const sofaSpin = -0.9;
-    // **The sofa that is drawn**, 3.2 × 0.96 m (`sofaPlan`). The footprint here
-    // used to be a hand-typed 2.2 × 2.6 m that matched no sofa, swept to its
-    // axis-aligned box; with real tops she stood on that box's air corners,
-    // 0.5 m over the rug (check:solids, PR #722). The true sofa sweeps 3.10 m
-    // here, not 3.34, so it stands 0.12 m further north than it did with the
-    // walkway on its north side exactly as wide as it was.
-    const SUITE_SOFA_WIDTH = 3.2;
-    const sofaShape = sofaPlan(SUITE_SOFA_WIDTH);
-    // The turned box the sofa really sweeps — the same rotation `place.ts`'s
-    // `effectiveHalfExtents` measures it by.
-    const sofaSweptHalfZ =
-      sofaShape.halfX * Math.abs(Math.sin(sofaSpin)) + sofaShape.halfZ * Math.abs(Math.cos(sofaSpin));
-    const SOFA_X = 5.6;
-    const loungeFloor = clearFloorAround(SUITE, SOFA_X, FLOOR_Z);
-    /**
-     * Clear floor along the sofa's north side. A body is `2 * PLAYER_RADIUS`
-     * wide, and the lattice the router plans on classifies cells by their
-     * centres, so a channel exactly one body wide is a channel that may hold no
-     * cell centre at all. One more player-radius of slack is what makes it a
-     * walkway rather than a coin toss — the same reasoning
-     * `DOORWAY_THROUGH_DEPTH` is written down with.
-     */
-    const SOFA_NORTH_WALKWAY = PLAYER_RADIUS * 3;
-    this.props.place(shell, SUITE, sofa(SUITE_SOFA_WIDTH, PALETTE.markerSky, PALETTE.blossomWhite), {
-      x: SOFA_X,
-      z: loungeFloor.minZ + SOFA_NORTH_WALKWAY + sofaSweptHalfZ,
-      spin: sofaSpin,
-      ...sofaShape,
-    });
-
-    // The telly, at the west end. See this method's header for the angle.
-    const tv = createHotelTv();
-    paintTvScreen(tv.screen);
-    // **Pull the screen proud of the cabinet.** As authored, the screen panel
-    // sits ~7 cm behind the cabinet's front face — QA's raycast hit tv-body
-    // at 5.33 m before tv-screen at 5.40 m — so the set rendered as a blank
-    // wooden box with a perfectly good picture buried inside it. The set is
-    // authored facing +Z with nodes at identity, so one local-Z nudge stands
-    // the picture 2 cm in front of the wood.
-    tv.screen.position.z += 0.09;
-    // Backed against the bathroom wall, same as always — the wall itself
-    // moved (x = −4.2 → −8.0, face −4.0 → −7.8) when issue #274 widened the
-    // middle bedroom, and this shifted the same 3.8 m with it, so the set's
-    // 0.7 m footprint still stands off the face by the same 0.3 m it always
-    // has. **Deliberately not left at its old x = −3.0**: the lounge itself
-    // grew by that same 3.8 m on both walls (it is one rectangle with the
-    // bedroom row — see `SUITE.halfX`'s own comment), and a review of #279
-    // found the set sitting 3.8 m clear of a wall it was supposed to be
-    // backed against, with the whole west flank of the now much wider room
-    // bare behind it. Moving it back onto the wall is the fix, not a rug or
-    // a planter papering over the gap.
-    //
-    // **z stands off `FLOOR_Z` by 0.7** — that same bathroom wall carries its
-    // own doorway at z = 2.9 (`SUITE.partitions`'s z-run, now at x = −8.0
-    // after issue #274's widening — the door's own z-position and
-    // through-depth are unaffected by that x-shift, only its x is), and
-    // `HotelProps.assertDoorwaysClear` (issue #273) measured the set's
-    // 0.7 m radius at `FLOOR_Z` reaching 0.093 m into that door's old,
-    // wall-hugging clearance zone. Widening that zone's *depth*
-    // (`DOORWAY_THROUGH_DEPTH`, the 18 Aug 2026 fix alongside the sofa's
-    // above) pushed the set's own margin to −0.12 m — its footprint was
-    // already fully inside the zone's through-wall span, only barely outside
-    // the along-wall one, so a deeper zone reached it from the corner.
-    // `FLOOR_Z + 0.7` clears the strengthened zone by 0.18 m and keeps the
-    // set backed against the same stretch of wall, just further from the
-    // doorway along it. **x stays at −6.8** (not the doorway-clearance
-    // commit's −3.0): that commit was cut before issue #274 moved the
-    // bathroom wall itself 3.8 m west to −8.0, so its x is stale here — the
-    // set still needs to back onto the wall's *current* face, which #274's
-    // own fix already re-derived. **−14.2 since 19 Dec 2026**, when that wall
-    // moved again (−8.0 → −15.4) with the suite's 1.5× growth: the same 1.2 m
-    // off its line. The sofa, table and rug stay where they were — they are
-    // laid out from the lounge's own doorway, which did not move.
-    this.props.place(shell, SUITE, tv.root, {
-      x: -14.2,
-      z: FLOOR_Z + 0.7,
-      spin: Math.PI / 2 - 0.7,
-      radius: 0.7,
-      top: tv.height,
-    });
-
-    // The low table between them, with the Game Boy on it.
+    // The low table, with the Game Boy on it.
     const table = createBreakfastTable();
     this.props.place(shell, SUITE, table.root, { x: 3.4, z: FLOOR_Z, radius: 0.6, top: TABLE_TOP });
     const gameBoy = createGameBoy();
@@ -5662,11 +5495,10 @@ export class HotelInterior {
     gameBoy.root.rotation.y = 0.5;
     shell.add(gameBoy.root);
 
-    // A planter in each corner and a picture over the sofa, so the lounge is
-    // dressed to the same standard as the rest of the hotel. The east one's x
-    // shifted 3.8 m out with the outer wall it hugs when `SUITE.halfX` grew
+    // A planter in each corner, so the lounge is dressed to the same standard
+    // as the rest of the hotel. The east one's x shifted 3.8 m out with the outer wall it hugs when `SUITE.halfX` grew
     // for #274; its west mirror is new, at the same 7.2 m south depth,
-    // hugging the (also moved) bathroom wall the way the telly now does —
+    // hugging the (also moved) bathroom wall —
     // otherwise the whole west end of the room, past the telly, was bare
     // floor with nothing standing in it. Both moved into the lounge's grown
     // corners on 19 Dec 2026 (from x −7.1 and 13.6, z 7.2), the same distance
@@ -6644,78 +6476,6 @@ function clearOfGlass(
     if (fits(along - step)) return along - step;
   }
   return null;
-}
-
-/**
- * What is on the telly: the park, from the hotel, in four bands.
- *
- * Painted onto the set's **own** UV map via `glbCanvasTexture` — `flipY` off,
- * because these UVs came out of a `.glb` (see that helper). Not a decal mesh
- * floated in front of the cabinet: CLAUDE.md's hood-face rule, and the artist
- * authored `tv-screen` as an inset panel of the cabinet's front precisely so
- * there is nothing to keep in step.
- *
- * A picture rather than a pattern, because a child will look: it is the park
- * she is staying above — green below, a pink castle, the ferris wheel, sky.
- */
-function paintTvScreen(screen: Mesh): void {
-  const W = 512;
-  const H = 384;
-  const canvas = document.createElement('canvas');
-  canvas.width = W;
-  canvas.height = H;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return;
-
-  ctx.fillStyle = hexToCss(PALETTE.skyDayBottom);
-  ctx.fillRect(0, 0, W, H);
-  ctx.fillStyle = hexToCss(PALETTE.grass);
-  ctx.fillRect(0, H * 0.66, W, H * 0.34);
-
-  // The castle: a block with a pink roof and a flag.
-  ctx.fillStyle = hexToCss(PALETTE.buildingWall);
-  ctx.fillRect(W * 0.14, H * 0.34, W * 0.24, H * 0.32);
-  ctx.fillStyle = hexToCss(PALETTE.buildingTrim);
-  ctx.beginPath();
-  ctx.moveTo(W * 0.12, H * 0.34);
-  ctx.lineTo(W * 0.26, H * 0.16);
-  ctx.lineTo(W * 0.4, H * 0.34);
-  ctx.closePath();
-  ctx.fill();
-
-  // The ferris wheel: a rim, a hub and six spokes.
-  const cx = W * 0.68;
-  const cy = H * 0.4;
-  const r = H * 0.22;
-  ctx.strokeStyle = hexToCss(PALETTE.markerSky);
-  ctx.lineWidth = 10;
-  ctx.beginPath();
-  ctx.arc(cx, cy, r, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.lineWidth = 6;
-  for (let i = 0; i < 6; i += 1) {
-    const angle = (i / 6) * Math.PI * 2;
-    ctx.beginPath();
-    ctx.moveTo(cx, cy);
-    ctx.lineTo(cx + Math.cos(angle) * r, cy + Math.sin(angle) * r);
-    ctx.stroke();
-  }
-  ctx.fillStyle = hexToCss(PALETTE.markerLemon);
-  ctx.beginPath();
-  ctx.arc(cx, cy, 12, 0, Math.PI * 2);
-  ctx.fill();
-
-  // A sun, because every picture a six-year-old draws has one.
-  ctx.fillStyle = hexToCss(PALETTE.flowerYellow);
-  ctx.beginPath();
-  ctx.arc(W * 0.9, H * 0.13, H * 0.09, 0, Math.PI * 2);
-  ctx.fill();
-
-  screen.material = new MeshToonMaterial({
-    map: glbCanvasTexture(canvas),
-    emissive: PALETTE.blossomWhite,
-    emissiveIntensity: 0.45,
-  });
 }
 
 /** The Game Boy's little screen: a green field with a tiny RiPika on it. */
