@@ -1,4 +1,5 @@
 import {
+  Box3,
   BoxGeometry,
   CanvasTexture,
   Color,
@@ -23,7 +24,7 @@ import {
 import { hexToCss, PALETTE } from '../../core/palette';
 import { ART } from '../../art/style/artPalette';
 import { Rng, TAU } from '../../core/mathUtils';
-import { addOutline, decal, solid, toonMaterial } from '../../art/style/materials';
+import { addOutline, decal, isOutlineMesh, solid, toonMaterial } from '../../art/style/materials';
 import { BED_MATTRESS_TOP } from '../../art/models/hotelAssets';
 import {
   BEDSIDE_TABLE_HALF_X,
@@ -1783,6 +1784,26 @@ export function walkInWardrobe(): { readonly model: Group; readonly solids: read
 }
 
 /**
+ * **Where a garment is drawn**, in its parent's space: its meshes' own vertices,
+ * not the ink hulls round them (an outline is meant to stand proud), and not a
+ * bounding box turned with the mesh, which overstates a tilted one.
+ */
+function drawnExtent(root: Object3D): Box3 {
+  root.parent?.updateWorldMatrix(true, false);
+  root.updateWorldMatrix(false, true);
+  const box = new Box3();
+  const point = new Vector3();
+  const toParent = new Matrix4().copy(root.parent?.matrixWorld ?? new Matrix4()).invert();
+  root.traverse((object) => {
+    if (!(object instanceof Mesh) || isOutlineMesh(object)) return;
+    const position = object.geometry.getAttribute('position');
+    const toHere = new Matrix4().multiplyMatrices(toParent, object.matrixWorld);
+    for (let i = 0; i < position.count; i += 1) box.expandByPoint(point.fromBufferAttribute(position, i).applyMatrix4(toHere));
+  });
+  return box;
+}
+
+/**
  * **The pets' wardrobe** — a pet-sized cabinet with its doors standing open,
  * the little clothes inside: hats on a shelf along the top, jackets and dresses
  * on a rail under it, shoes in pairs along the bottom (Jim, 20 Dec 2026). Where
@@ -1847,12 +1868,30 @@ export function petWardrobe(): { readonly model: Group; readonly solids: readonl
   const railZ = inner + deep / 2;
   part('rail', new CylinderGeometry(0.018, 0.018, inside * 2 + 0.06, 8), toonMaterial(PALETTE.liftFrame), 0, railY, railZ).rotation.z = Math.PI / 2;
 
-  const hang = (id: string, x: number, y: number, z: number, scale: number): void => {
-    const garment = displayGarment(id);
+  // **Each garment is measured into the cabinet, not set at a point.** What
+  // hangs here is what a pet wears, sized to the pets and not to this, so a
+  // slot's middle is only where a garment starts: it is then measured (its
+  // drawn meshes, not the ink round them) and moved in off a side, out of the
+  // back, and — standing, a shoe — up onto the floor; shrunk only if it is
+  // wider than the whole inside. Set at fixed points, the authored clothes
+  // stood a sun dress 128 mm out through the right side, a raincoat 67 mm out
+  // through the left, and every shoe's sole 13-16 mm into the floor.
+  const clear = 0.01;
+  const hang = (id: string, x: number, y: number, z: number, scale: number, side: -1 | 1 = 1, standing = false): void => {
+    const garment = displayGarment(id, side);
     if (!garment) return;
     garment.scale.setScalar(scale);
     garment.position.set(centreX + x, y, z);
     group.add(garment);
+    let box = drawnExtent(garment);
+    const room = 2 * (inside - clear);
+    if (box.max.x - box.min.x > room) {
+      garment.scale.multiplyScalar(room / (box.max.x - box.min.x));
+      box = drawnExtent(garment);
+    }
+    garment.position.x += Math.max(0, centreX - inside + clear - box.min.x) - Math.max(0, box.max.x - (centreX + inside - clear));
+    garment.position.z += Math.max(0, inner + clear - box.min.z);
+    if (standing) garment.position.y -= box.min.y;
   };
   const across = (count: number, index: number): number => -inside + ((index + 0.5) * inside * 2) / count;
 
@@ -1863,7 +1902,7 @@ export function petWardrobe(): { readonly model: Group; readonly solids: readonl
   const shoes = garmentsIn('shoes');
   shoes.forEach((garment, index) => {
     for (const side of [-1, 1] as const) {
-      hang(garment.id, across(shoes.length, index) + side * 0.07, 0, railZ + 0.04, 0.55);
+      hang(garment.id, across(shoes.length, index) + side * 0.07, 0, railZ + 0.04, 0.55, side, true);
     }
   });
 
