@@ -277,8 +277,15 @@ FLOOR_RIM_Y = FLOOR_RIM_RADIUS
 FLOOR_RIM_CORNER = ((HALF - FLOOR_RIM_RADIUS) - POST_AT) / (1 - math.sqrt(0.5))
 
 
+#: Samples per pillow along the rail's straight runs. A multiple of two, so
+#: one lands on every seam and one on every pillow's fullest point. Eight,
+#: because at four a pillow's outline showed as straight lines meeting at kinks
+#: from her eye, a metre above the rail.
+RAIL_STEPS_PER_PILLOW = 8
+
+
 def rail_cuts():
-    """Where to cut the rail's straight runs: at every quarter of a pillow, counted from the corner's middle.
+    """Where to cut the rail's straight runs: every :data:`RAIL_STEPS_PER_PILLOW`-th of a pillow, from the corner's middle.
 
     So a sample lands on every seam and on every pillow's fullest point, and
     the rail reaches exactly :data:`RAIL_RADIUS` out and up there.
@@ -289,8 +296,8 @@ def rail_cuts():
     pillow = (straight + 2 * half_arc) / PILLOWS_PER_SIDE
     cuts = []
     k = 1
-    while k * pillow / 4 - half_arc < straight - 1e-9:
-        along = k * pillow / 4 - half_arc
+    while k * pillow / RAIL_STEPS_PER_PILLOW - half_arc < straight - 1e-9:
+        along = k * pillow / RAIL_STEPS_PER_PILLOW - half_arc
         if along > 1e-9:
             cuts.append(along / straight)
         k += 1
