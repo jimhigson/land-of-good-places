@@ -17,7 +17,7 @@ import { RideCamera } from '../../core/RideCamera';
 import type { FrameContext, GameSystem } from '../../core/types';
 import { companionBehind, type CompanionSeat, type Player, type RideHolder } from '../../entities/Player';
 import type { Mover, Physics } from '../../physics/Physics';
-import { highlightObject } from '../highlight';
+import { highlightObject, type HighlightTarget } from '../highlight';
 import { pressAction, type InteractZone } from '../interact';
 import { LIFT_COMPANION_BACK } from '../liftCompanion';
 import { liftFromGround, terrainHeight } from '../terrain';
@@ -97,6 +97,8 @@ export class BalloonRide implements GameSystem {
   onRideChange: ((riding: boolean, home: boolean) => void) | null = null;
 
   private readonly balloon: HotAirBalloonHandle;
+  /** What a tap picks the balloon by: the basket and the envelope, each by its own box — not the air between and beside them. */
+  private readonly pickParts: readonly HighlightTarget[];
   private readonly physics: Physics;
   private readonly movers: Mover[] = [];
   private readonly obstacles: ObstacleTops;
@@ -139,6 +141,7 @@ export class BalloonRide implements GameSystem {
 
     this.balloon = createHotAirBalloon();
     this.group.add(this.balloon.root);
+    this.pickParts = [highlightObject(this.balloon.basket), highlightObject(this.balloon.envelope)];
     this.eye.rotation.y = Math.PI;
     this.eye.position.set(BALLOON_HER_SPOT.x, BALLOON_FLOOR_TOP, BALLOON_HER_SPOT.z);
     this.balloon.basket.add(this.eye);
@@ -205,7 +208,9 @@ export class BalloonRide implements GameSystem {
 
   /**
    * **"Ride Balloon"** on the basket, while it stands on the deck — the rainbow
-   * round the whole balloon, the chip pressed as every other is.
+   * round the whole balloon, the chip pressed as every other is. A tap picks it
+   * on the basket or the envelope, never on the grass beside the basket under
+   * the envelope's overhang ({@link InteractZone.pickParts}).
    */
   interactZones(): InteractZone[] {
     if (this.phase !== 'parked' || this.backOnTheDeckIn > 0) return [];
@@ -224,6 +229,7 @@ export class BalloonRide implements GameSystem {
         standRadius: DECK_RADIUS + 1.5,
         verb: 'Ride',
         highlight: highlightObject(this.balloon.root),
+        pickParts: this.pickParts,
         actions: () => pressAction('Ride Balloon', () => this.requestBoard(), '\u{1F388}'),
       },
     ];

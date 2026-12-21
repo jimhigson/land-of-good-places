@@ -184,6 +184,8 @@ import {
   type SuitePartition,
   type WallSide,
   SUITE_WARDROBE_STAND,
+  SUITE_WARDROBE_DRESSING_SPOT,
+  SUITE_WARDROBE_DRESSING_REACH,
   suiteWardrobeBand,
   wardrobeFootprint,
   SUITE_PET_WARDROBE_STAND,
@@ -2419,17 +2421,34 @@ export class HotelInterior {
   }
 
   /**
-   * **Out of the wardrobe, in her new clothes**: stood on the floor between
-   * its open doors, facing the room ({@link SUITE_WARDROBE_STAND}) — where
-   * `Game.openWardrobe`'s "All done!" leaves her. Does nothing unless she is in
-   * the suite.
+   * **Where she is dressed, in the world** — inside her wardrobe facing out
+   * ({@link SUITE_WARDROBE_DRESSING_SPOT}), and how far in front of her the
+   * camera may stand (`ui/DressUpScene.ts`). `null` unless she is in the suite.
    */
-  stepOutOfWardrobe(): void {
+  dressingSpot(): { readonly x: number; readonly y: number; readonly z: number; readonly facing: number; readonly reach: number } | null {
+    if (!this.player || !this.inside || this.currentRoom() !== SUITE) return null;
+    const spot = SUITE_WARDROBE_DRESSING_SPOT;
+    return {
+      x: SUITE.originX + spot.x,
+      y: 0,
+      z: SUITE.originZ + spot.z,
+      facing: spot.facing,
+      reach: SUITE_WARDROBE_DRESSING_REACH,
+    };
+  }
+
+  /**
+   * The `/wardrobe` deep link: in her bedroom, **already in her wardrobe**,
+   * where she is dressed ({@link SUITE_WARDROBE_DRESSING_SPOT}). `Hotel` then
+   * opens her clothes as if she had walked in.
+   */
+  enterDressing(): void {
     const player = this.player;
-    if (!player || !this.inside || this.currentRoom() !== SUITE) return;
-    const stand = SUITE_WARDROBE_STAND;
-    player.teleportTo(SUITE.originX + stand.x, 0, SUITE.originZ + stand.z, stand.facing);
-    this.controls.snapCamera();
+    if (!player) return;
+    this.inside = true;
+    this.hotelRoot.visible = true;
+    const spot = SUITE_WARDROBE_DRESSING_SPOT;
+    player.teleportTo(SUITE.originX + spot.x, 0, SUITE.originZ + spot.z, spot.facing);
   }
 
   /**
@@ -2609,8 +2628,8 @@ export class HotelInterior {
    * walked in from `CORRIDOR` (line ~1589), reused rather than re-picked so
    * it is already known not to land inside a wall or a prop. From there the
    * three bedroom doors (and `SUITE_BED_SPOTS`' beds behind them) line the
-   * north wall ahead-left, and the lounge door — home to the sofa and TV
-   * #278 moved clear of it — sits ahead-right: a look down the hall shows
+   * north wall ahead-left, and the lounge door — home to the big telly and
+   * its sofa — sits ahead-right: a look down the hall shows
    * the whole doorway layout in one frame rather than one room jammed in a
    * corner.
    */
@@ -5035,11 +5054,17 @@ export class HotelInterior {
       { prop: () => crystalCluster(0x40b2, crystals.eastCluster.scale, suiteCrystals), ...crystals.eastCluster },
       { prop: () => crystalPlanter(0x40b3, PALETTE.markerPink, suiteCrystals), ...crystals.bathroomPlanter },
     ]);
+    // The east one halfway between the middle bedroom's pane and her
+    // wardrobe, which stands in the room's north-east corner (20 Dec 2026)
+    // over where it used to hang (+8.4).
+    const northPanes = SUITE.windows.north;
+    const paneEast = northPanes
+      ? Math.max(...northPanes.at.filter((x) => x < wardrobeFoot.minX)) + northPanes.width / 2
+      : wardrobeFoot.minX - 4;
     this.hangOnWalls(shell, SUITE, {
       // Threaded between the three north windows, in the middle bedroom either
-      // side of its pane (−5.45…−3.25) and clear of the wardrobe (4.2…6.4)
-      // since the suite grew 1.5× (19 Dec 2026); ±3.6 before.
-      north: [-8.4, 8.4],
+      // side of its pane (−5.45…−3.25); ±3.6 before the suite grew 1.5×.
+      north: [-8.4, (paneEast + wardrobeFoot.minX) / 2],
       // The south sconce moved off z = 5.6 when the west pane did (the pane
       // now spans 5.15–6.65 there — see `SUITE.windows`); 3.6 lights the
       // bathroom from beside its own wall junction instead of from on the

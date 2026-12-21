@@ -134,6 +134,20 @@ export interface InteractZone {
    * an object upgrades that ring to an outline of the real silhouette.
    */
   readonly highlight?: HighlightTarget;
+
+  /**
+   * **What a tap must hit to pick this zone, part by part**, when one box round
+   * the whole {@link highlight} would be mostly air: each part is picked by its
+   * own box (`world/pickBox.ts` measures each), the nearest hit wins, and the
+   * rainbow still hugs the whole highlight. Omitted, the highlight's one box
+   * picks it, as for every other zone.
+   *
+   * The hot air balloon is why: a basket 2.3 m across under an envelope 9.2 m
+   * across, so one box round both is the envelope's width all the way down to
+   * the deck, and a tap on the grass beside the basket — 4.5 m from anything
+   * drawn — boarded her (`check:tap-open-ground`, park 3).
+   */
+  readonly pickParts?: readonly HighlightTarget[];
 }
 
 /**
