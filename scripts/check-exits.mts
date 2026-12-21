@@ -810,6 +810,9 @@ function companionsAboard(holder: RideHolder, before: number): void {
   } else if (ride === 'carried by the ride') {
     ok = before === 0 ? line.out === 0 : line.out === 1 && line.unseen === 0;
     wanted = 'one out, drawn, carried down the chute behind her, the rest in her backpack';
+  } else if (ride === 'every one carried by the ride') {
+    ok = line.out === before && line.seated === before && line.unseen === 0;
+    wanted = `all ${before} of her line out, each in a seat of its own under its own chute (jumping out of the hot air balloon)`;
   } else if (ride === 'drawn by the ride') {
     ok = line.out === 0 && world.ferrisWheel.companionsAboard === (before === 0 ? 0 : 1);
     wanted = `none of her line out, and ${before === 0 ? 'nobody' : 'her companion'} in the car's own chair (it seats ${world.ferrisWheel.companionsAboard})`;
