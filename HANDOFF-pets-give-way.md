@@ -87,3 +87,46 @@ instrument's control run; remove when done). Scratch:
   branch).
 - check:hotel red at acd44333b is hotel wardrobe prop heights + #605's waking
   control — not parade code; compare with main if CI shows it.
+
+## PAUSED 21 Dec ~15:00 (Jim: stop all work) — resume state
+
+- **Do not merge.** #1016 stays open because the backpack-hop regression
+  (#1028) is unresolved. The PR body carries the before/after table, the
+  shots and the deep link `/spawn?pos=-67.7,43.8&facing=0&pets=3&seed=5`.
+- **Done:**
+  - Give-way, potter, step-back, the slope fix, the instrument and the
+    herWay test.
+  - origin/main merged at fff4bb04d. The check chain's step set is
+    identical to main's, plus `measure:pets-give-way`.
+  - tsc 0, build 0, herWay vitest 4/4.
+- **Hops (320 runs, main -> branch):**
+  - 42 -> 81 overall: in her path 2 -> 42, tap-walk 6 -> 28, keyboard
+    12 -> 9, idle 22 -> 2.
+  - Tally at head: 40 'giving way, nowhere: no floor of its own', 61
+    waitForItsPlace (the existing formation rule).
+  - Probe (debug-floor2.log in scratch): refusing pets are 1.3-4.5 m from
+    her. They are often airborne, 0.4-0.8 m up, but also grounded. The
+    terrain step over 1.5 m is about 0.2 m.
+  - Measuring from the floor under an airborne pet took 40 -> 82, so it was
+    reverted (663861284).
+- **Left:**
+  1. Root-cause the no-floor refusals (#1028). For each refused spot, log
+     the cast start, the hit (or none) and the rise against ASIDE_STEP.
+     Suspects: the rise test, or the cast starting inside the terrain on a
+     hump.
+  2. Re-measure the branch:
+     `lockf <scratch>/check.lock nice -n 19 pnpm run measure:pets-give-way -- --json=<scratch>/branch-5.json`
+     For the control, run the same in `.claude/worktrees/pets-give-way-base`
+     on a detached origin/main, with this script copied in. Then run
+     `node <scratch>/compare.mjs control-main-2.json branch-5.json`.
+  3. Run check:tap-dash on the head; it was stopped mid-run. Expect main's
+     11 failures, with seed 9's "pets within 5 m" clause gone.
+  4. CI on the PR was cancelled by the pause pushes. Re-run it, take the
+     preview URL from the "Deploy PR preview" comment, load it, then send
+     Jim the link with the deep link and the shots.
+- **Open question for Jim:** ship as is, or hold for #1028? Shipping means
+  more backpack hops when a pet starts directly in her path, but blocking in
+  those runs goes 216 -> 0.
+- Dev servers killed by PID, and no check job is running. The base worktree
+  `.claude/worktrees/pets-give-way-base` is kept for the control run; remove
+  it when the work is done.
