@@ -56,6 +56,14 @@
  *    `FETCH_NEW_BUILD_WITHIN_MS`, then stands down and the build she already
  *    has boots — bounded, not hung. When the download does finish, she has
  *    been playing, so the gate asks rather than reloading under her.
+ * 6. **A link the build she has does not answer.** She has a game; a deploy
+ *    lands with its download held, and she opens a link her build has no
+ *    route for (Jim, 21 Dec 2026, Mac Safari: `/balloon` on a build from
+ *    before the balloon opened the character creator). Past the ordinary
+ *    20 s the gate must still be getting the new build, with no park, picker
+ *    or creator started under it; released, the page must be on the new
+ *    build, on the same link, in her game — never "which game?" or the
+ *    creator.
  *
  * The measurement throughout is the same one #341 quotes: the `src` of the
  * module script the page is actually executing, read off the page — plus the
@@ -85,7 +93,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, webkit, type BrowserContext, type BrowserType, type Page } from 'playwright-core';
 import { SUPPORTED_PARK_SEEDS } from '../src/world/prebuilt/parkFileName.ts';
-import { ASK_SERVER_WITHIN_MS, FETCH_NEW_BUILD_WITHIN_MS } from '../src/update-adoption.ts';
+import { ASK_SERVER_WITHIN_MS, FETCH_NEW_BUILD_FOR_A_LINK_WITHIN_MS, FETCH_NEW_BUILD_WITHIN_MS } from '../src/update-adoption.ts';
+import { pathThisBuildAnswers } from '../src/deepLinkPaths.ts';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..');
@@ -106,6 +115,18 @@ const ORIGIN = `http://127.0.0.1:${PORT}`;
  * adoption's own.
  */
 const PAGE = `${ORIGIN}/?seed=${SUPPORTED_PARK_SEEDS[0]}`;
+/**
+ * Phase 6's link: a path **neither** build answers, standing in for a newer
+ * build's link (`/balloon` on a pre-balloon build) — both builds here are the
+ * same tree, so no real link can be new to one and known to the other. The
+ * build she has must treat it as a newer build's and wait for that; the new
+ * build, which does not know it either, must still put her in her game.
+ */
+const NEWER_LINK = '/a-link-from-a-newer-build';
+/** Phase 6: how long her game may take to be saved, from opening `/spawn` — a bound on a condition, not a sleep. */
+const SAVED_WITHIN_MS = 120_000;
+/** Phase 6 holds the download past the ordinary bound by this much before it releases it. */
+const PAST_THE_ORDINARY_BOUND_MS = FETCH_NEW_BUILD_WITHIN_MS + 5_000;
 /**
  * How long the page gets, after the download is released, to be executing the
  * new bundle. Generous on purpose: the honest answer is "a couple of seconds",
@@ -384,7 +405,7 @@ async function launch(engine: string, profile: string): Promise<BrowserContext> 
  * Phase 1 is the returning player every other phase stands on, so it always
  * runs.
  */
-const ALL_PHASES = [1, 2, 3, 4, 5] as const;
+const ALL_PHASES = [1, 2, 3, 4, 5, 6] as const;
 type Phase = (typeof ALL_PHASES)[number];
 function phasesAsked(): ReadonlySet<Phase> {
   const asked = process.env.UPDATE_ADOPTION_PHASES;
@@ -716,6 +737,83 @@ async function runEngine(
           `${since(seen.navigations, playingAt)} navigation(s)`,
       );
     }
+    // ---- 6. A link the build she has does not answer.
+    if (phases.has(6)) {
+      assert(!pathThisBuildAnswers(NEWER_LINK), `6. ${NEWER_LINK} is a path this tree answers, so it cannot stand in for a newer build's link`);
+      // Her game: a link from an empty slot makes a character and plays it,
+      // and the autosave writes it. The page is reloaded first only if a
+      // phase above left a gate up, so this starts from a quiet page.
+      const seed = SUPPORTED_PARK_SEEDS[0];
+      if (server.hold !== null) server.release();
+      await page.goto(`${ORIGIN}/spawn?pos=0,0&seed=${seed}`, { waitUntil: 'load' });
+      assert(await bootedSinceLastNavigation(), '6. the page never started her game, so she has none to come back to');
+      // Read through any navigation: phase 5 left a newer build waiting, so
+      // this load adopts it (a reload) before her game starts.
+      const saved = async (): Promise<boolean> =>
+        page
+          .evaluate(() => {
+            const raw = localStorage.getItem('lgp:save');
+            return raw !== null && (JSON.parse(raw) as { flags?: { createdCharacter?: boolean } }).flags?.createdCharacter === true;
+          })
+          .catch(() => false);
+      // A condition, waited for, not a guess at how long it takes: on a CI
+      // runner this is an adoption, a park booted in software and the first
+      // autosave (`SaveSystem`, every 5 s). A fixed 15 s passed on a Mac and
+      // failed on both runners (PR #1014, first push).
+      const spawnedAt = Date.now();
+      const saveBy = spawnedAt + SAVED_WITHIN_MS;
+      while (!(await saved()) && Date.now() < saveBy) await page.waitForTimeout(500);
+      const savedAfter = Date.now() - spawnedAt;
+      assert(
+        await saved(),
+        `6. her game was never saved within ${SAVED_WITHIN_MS / 1000}s of opening /spawn, so a picker or creator below could ` +
+          'not be told from a fresh profile',
+      );
+      current = (await read(page)).entry === a.entry ? a : b;
+      trace.push(`>>> 6. her game saved ${savedAfter} ms after /spawn, on ${current.entry}`);
+
+      const to = deploy(true, '6. deploy, download held');
+      const openedAt = Date.now();
+      await page.goto(`${ORIGIN}${NEWER_LINK}?seed=${seed}`, { waitUntil: 'load' });
+      const getting = await until(GATE_UP_WITHIN_MS, (r) => r.gate !== 'down');
+      line('6. a newer link, download held', getting);
+      assert(getting.gate === 'getting', `6. opened on ${NEWER_LINK} after a deploy and the gate is "${getting.gate}", not getting the new build`);
+      await page.waitForTimeout(Math.max(0, openedAt + PAST_THE_ORDINARY_BOUND_MS - Date.now()));
+      const past = await read(page);
+      const screens = (): Promise<{ picker: boolean; creator: boolean }> =>
+        page.evaluate(() => ({ picker: !!document.querySelector('.slot-picker'), creator: !!document.querySelector('.charcreate') }));
+      const pastScreens = await screens();
+      line(
+        `6. ${PAST_THE_ORDINARY_BOUND_MS / 1000}s on, still held`,
+        past,
+        `park booted=${since(seen.boots, openedAt)} picker=${pastScreens.picker} creator=${pastScreens.creator}`,
+      );
+      assert(
+        past.gate === 'getting' && past.entry === current.entry && since(seen.boots, openedAt) === 0 && !pastScreens.picker && !pastScreens.creator,
+        `6. ${PAST_THE_ORDINARY_BOUND_MS / 1000}s after opening a link her build cannot answer, the gate is "${past.gate}" and ` +
+          `${since(seen.boots, openedAt)} park(s) started (picker ${pastScreens.picker}, creator ${pastScreens.creator}). ` +
+          `A build that cannot answer the link must keep waiting for one that can (up to ` +
+          `${FETCH_NEW_BUILD_FOR_A_LINK_WITHIN_MS / 1000}s), not stand down at ${FETCH_NEW_BUILD_WITHIN_MS / 1000}s and ` +
+          'start a game that can only ask "which game?" — Jim\'s character creator on /balloon, 21 Dec 2026.',
+      );
+
+      server.release();
+      trace.push('>>> 6. download released');
+      const after = await until(ADOPT_TIMEOUT_MS, (r) => r.entry === to.entry);
+      assert(await bootedSinceLastNavigation(), `6. the page reached ${after.entry} but its park never started`);
+      await page.waitForTimeout(2_000);
+      const where = await page.evaluate(() => location.pathname);
+      const landed = await screens();
+      line('6. after the download', after, `path=${where} picker=${landed.picker} creator=${landed.creator}`);
+      assert(after.entry === to.entry, `6. the download finished and the page is still on ${after.entry}, not the deployed ${to.entry}`);
+      assert(where === NEWER_LINK, `6. the update lost the link: the page is on ${where}, not ${NEWER_LINK}`);
+      assert(
+        !landed.picker && !landed.creator,
+        `6. a link put ${landed.picker ? 'the slot picker' : 'the character creator'} in front of her game — a URL with a ` +
+          'path goes straight into her game (Jim, 21 Dec 2026: "seems like a mistake for a url with a path")',
+      );
+      current = to;
+    }
   } catch (error) {
     failure = error instanceof Error ? error : new Error(String(error));
   }
@@ -779,6 +877,7 @@ async function main(): Promise<void> {
     3: 'a deploy mid-play asked first and its button worked',
     4: 'a reload that landed mid-download reached the new build too',
     5: `a stalled download fell back to the build she had after ${FETCH_NEW_BUILD_WITHIN_MS / 1000}s, then asked`,
+    6: `a link her build could not answer waited past ${FETCH_NEW_BUILD_WITHIN_MS / 1000}s for the new build, kept the link, and opened her game with no picker or creator`,
   };
   process.stdout.write(
     `check:update-adoption OK in ${engines.join(' and ')} — ` +

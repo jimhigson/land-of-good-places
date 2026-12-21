@@ -91,6 +91,23 @@ export const ASK_SERVER_WITHIN_MS = 2_000;
 export const FETCH_NEW_BUILD_WITHIN_MS = 20_000;
 
 /**
+ * **The same two waits, when this build cannot answer the link it was opened
+ * on** (`deepLinkPaths.ts`'s `pathThisBuildAnswers`) — `/balloon` on a build
+ * from before the balloon. Started, that build has nothing to give her but
+ * "which game?", so the boot waits far longer for the build that can.
+ *
+ * Jim, 21 Dec 2026, Mac Safari, an older build cached: `/balloon` put the
+ * character creator in front of him. Reproduced in WebKit with the new
+ * build's download held: the pre-balloon build waited its 20 s, stood down,
+ * reloaded itself (a remembered seed with no game in slot 1) and waited 20 s
+ * more, then opened the creator. Still bounded, so a server that never
+ * answers cannot hold her for ever — past these she gets her game, where she
+ * was, from the build she has (`main.ts`'s `unanswered` link).
+ */
+export const ASK_SERVER_FOR_A_LINK_WITHIN_MS = 10_000;
+export const FETCH_NEW_BUILD_FOR_A_LINK_WITHIN_MS = 120_000;
+
+/**
  * Remembers the version we last swapped away from, so a swap that does not take
  * cannot become a reload loop. Per tab, cleared when the tab closes —
  * `sessionStorage`, not `localStorage`, because a stuck tab must not be able to

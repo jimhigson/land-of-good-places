@@ -1,7 +1,9 @@
 import { registerSW } from 'virtual:pwa-register';
 import { UpdateGate } from './ui/UpdateGate';
 import {
+  ASK_SERVER_FOR_A_LINK_WITHIN_MS,
   ASK_SERVER_WITHIN_MS,
+  FETCH_NEW_BUILD_FOR_A_LINK_WITHIN_MS,
   FETCH_NEW_BUILD_WITHIN_MS,
   canAdoptWithoutAsking,
   noteAdopting,
@@ -9,6 +11,17 @@ import {
 } from './update-adoption';
 import { startVersionCheck } from './version-check';
 import { writeBeforeUpdateReload } from './updateReload';
+
+/** How the page was opened, as far as updates care. */
+export interface UpdateGateOptions {
+  /**
+   * The page was opened on a link this build does not answer
+   * (`deepLinkPaths.ts`): a newer build is waited for far longer
+   * (`FETCH_NEW_BUILD_FOR_A_LINK_WITHIN_MS`), because this one has nothing to
+   * give her for it.
+   */
+  readonly linkUnanswered?: boolean;
+}
 
 /** What `bootstrap.ts` waits on before it starts a park. */
 export interface UpdateGateSetup {
@@ -125,8 +138,10 @@ function within(promise: Promise<unknown>, ms: number): Promise<boolean> {
  * able to refresh their way to a fix. `UpdateGate` touches nothing but the
  * DOM for the same reason.
  */
-export function setupUpdateGate(uiRoot: HTMLElement): UpdateGateSetup {
+export function setupUpdateGate(uiRoot: HTMLElement, options: UpdateGateOptions = {}): UpdateGateSetup {
   const gate = new UpdateGate(uiRoot);
+  const askWithin = options.linkUnanswered ? ASK_SERVER_FOR_A_LINK_WITHIN_MS : ASK_SERVER_WITHIN_MS;
+  const fetchWithin = options.linkUnanswered ? FETCH_NEW_BUILD_FOR_A_LINK_WITHIN_MS : FETCH_NEW_BUILD_WITHIN_MS;
 
   /** A newer build has finished downloading and is waiting to take over: {@link watchForArrival} has said so. */
   let downloaded = false;
@@ -187,7 +202,7 @@ export function setupUpdateGate(uiRoot: HTMLElement): UpdateGateSetup {
   const takeIt = (): Promise<boolean> => (adopting ??= adopt());
 
   const adopt = async (): Promise<boolean> => {
-    if (await within(whenDownloaded, FETCH_NEW_BUILD_WITHIN_MS)) {
+    if (await within(whenDownloaded, fetchWithin)) {
       noteAdopting();
       // Ours, not only the plugin's: the plugin listens for the takeover only
       // once workbox itself has reported the waiting worker, and the build
@@ -206,7 +221,7 @@ export function setupUpdateGate(uiRoot: HTMLElement): UpdateGateSetup {
     }
     console.warn(
       `Land of Good Places: a newer build is on the server but had not downloaded after ` +
-        `${FETCH_NEW_BUILD_WITHIN_MS / 1000}s — playing the build this device already has. ` +
+        `${fetchWithin / 1000}s — playing the build this device already has. ` +
         'It will be offered as soon as it arrives.',
     );
     await gate.standDown();
@@ -251,10 +266,10 @@ export function setupUpdateGate(uiRoot: HTMLElement): UpdateGateSetup {
   // nothing — dev already gets instant feedback from HMR.
   const readyToBoot = import.meta.env.PROD
     ? (async (): Promise<void> => {
-        if (!(await within(startVersionCheck(decide), ASK_SERVER_WITHIN_MS))) {
+        if (!(await within(startVersionCheck(decide), askWithin))) {
           console.info(
             `Land of Good Places: the server did not say which build is current within ` +
-              `${ASK_SERVER_WITHIN_MS / 1000}s — starting the build this device has, and asking again in the background.`,
+              `${askWithin / 1000}s — starting the build this device has, and asking again in the background.`,
           );
         }
         // Whichever trigger started a swap — that answer, or a build that had

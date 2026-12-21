@@ -1523,7 +1523,7 @@ export class CharacterCreation {
 /**
  * The exact same defaults this form itself starts on, packaged as a real
  * `CharacterCreationChoice` rather than left implicit in a constructor's
- * field initialisers — what a ride deep link (`main.ts`'s `RIDE_DEEP_LINKS`)
+ * field initialisers — what a ride deep link (`deepLinkPaths.ts`'s `RIDE_DEEP_LINKS`)
  * uses to skip this form entirely on a profile with no save yet, so "goes
  * straight into the ride" is true even from a completely empty profile, not
  * only a returning one. Kept here, next to the fields it mirrors, so the two
