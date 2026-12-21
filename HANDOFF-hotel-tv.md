@@ -193,18 +193,24 @@ Jim's limits 10 / 20. Controls: glass 208259 / 61027 / 64469 px, pet-free 0.
 Remote driven (`live21/interact.mjs`): hover, tap, keys, miss, off, pets
 back — all ok at 1280×720 (3 pets), 844×390 (5), 390×844 (3).
 
-### Main's check:hotel is red (not this branch)
-origin/main 32066a560 (#992) fails check:hotel with the same 16 'hotel
-wardrobe' pillar problems (4.38 m solids over 3.00 m walls) — run on a clean
-main worktree, log `live21/main-check-hotel.log`. #1004
-(fix/wardrobe-under-walls) is the fix in flight. This branch must not touch
-the wardrobe: CI's check:hotel here goes green only once #1004 is on main and
-merged in.
+### Round 3c — Jim on the preview (21 Dec): "make it black pls, and in portrait mode"
+- Remote rebuilt (`art/models/tvRemote.ts`, 5d787ee58): black
+  (`PALETTE.remoteBlack`), upright, held by its bottom end and tipped up at
+  the telly; red power at the top, then axolotls / park tour / Keeb-Kerb
+  stacked (channels 1-3), bare grip below. `SuiteTv.holdRemote` places it
+  from `REMOTE_HAND` (her fist in the remote's own frame).
+- Buttons on screen: ~45 px upright phone, ~35 px sideways; tap bands run
+  well past the remote's sides.
+- Coverage re-measured, all within 10/20: worst 3.9 sit / 13.0 hop
+  (table in the PR body). Remote drive all ok at three sizes.
+- Main merged (5ec853446: #1013, #1014, #1011, #1020).
+- check:update-keeps-place was red on main since #1013 (its B patch looked
+  for `at: 10.8`; the partition now reads `SUITE_MIDDLE_EAST_PARTITION_X`).
+  Fixed here (a0fc19a3e): the patch names the new line, moves only the wall.
 
-### Next step (head 12233f01d = main 0d736a3b3 merged in; coverage re-measured, unchanged)
-1. Locked: `live21/locked-r5.sh` (check:hotel, coplanar, solids → `r5-*`).
-   Expect only the 16 wardrobe pillars in check:hotel.
-2. Preview `/hotel-tv` shots: `live21/preview-shots.mjs <url> w h pets prefix bandTop`
-   (0.3 upright, 0.52 sideways) → `qa-screenshots` → coordinator.
-3. Then remove worktree `hotel-tv-main-probe`, kill dev server (pids in
-   `live21/vite.pid`).
+### Next step
+1. Locked check:hotel + check:update-keeps-place (`live21/locked-r6.log`,
+   `r6-*.log`) — expect the wardrobe pillars gone (#1004 via #1013).
+2. Preview `/hotel-tv?pets=3` → shots (`live21/preview-shots.mjs`) →
+   qa-screenshots 34-37 → PR body → coordinator.
+3. Kill dev server (pid in `live21/vite.pid`).
