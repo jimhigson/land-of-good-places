@@ -56,7 +56,32 @@ export type IconThing =
    * each slot's girl (`ui/SlotPicker.ts`), built by the one builder every
    * still picture of her uses (`entities/kidLook.ts`).
    */
-  | { readonly kind: 'kid'; readonly look: KidLook };
+  | { readonly kind: 'kid'; readonly look: KidLook }
+  | ModelThing;
+
+/**
+ * **Anything else in the park that is a model** — a ride's own car, an animal
+ * in its enclosure, a bowl of cereal, a tree — drawn by the very builder the
+ * park draws it with.
+ *
+ * The builder is handed over by whoever owns the chip (the ride, the room),
+ * which already imports it to build the thing in the park. So this file
+ * imports no model module for it, a picture of a ride's car costs the boot
+ * nothing the ride had not already cost it, and there is no second
+ * description of the car here to drift from the one she rides in.
+ */
+export interface ModelThing {
+  readonly kind: 'model';
+  /** Names the picture: two things with the same id are drawn once, as one picture. */
+  readonly id: string;
+  /**
+   * A fresh model, to be pictured once and thrown away (its `dispose`, or
+   * every geometry and material under it). `null` when there is nothing to draw.
+   */
+  readonly build: () => AssetHandle | null;
+  /** How it is seen. Defaults to the three-quarter, a-little-from-above view a thing on sale gets. */
+  readonly view?: ModelIconView;
+}
 
 /** How big the picture is drawn. `small` for a row, a chip or a parade; `big` for a reveal. */
 export type IconSize = 'small' | 'big';
@@ -325,6 +350,8 @@ export function thingKey(thing: IconThing): string {
       return `backpack:${thing.backpack}`;
     case 'kid':
       return `kid:${kidLookKey(thing.look)}`;
+    case 'model':
+      return `model:${thing.id}`;
   }
 }
 
@@ -348,6 +375,8 @@ function viewFor(thing: IconThing): ModelIconView {
       return BACKPACK_VIEW;
     case 'kid':
       return KID_VIEW;
+    case 'model':
+      return thing.view ?? ITEM_VIEW;
   }
 }
 
@@ -371,6 +400,10 @@ function modelFor(thing: Exclude<IconThing, { readonly kind: 'facePaint' }>): Mo
       return whole(backpackModel(thing.backpack));
     case 'kid':
       return whole(createKidWithLook(thing.look));
+    case 'model': {
+      const handle = thing.build();
+      return handle ? whole(handle) : null;
+    }
     case 'hair': {
       // The style on a kid's head, and nothing below it: the very hair she
       // will wear, grown by the very builder that grows it on her.

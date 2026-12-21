@@ -1,6 +1,7 @@
 import type { Camera, Scene, WebGLRenderer } from 'three';
 import type { GamepadFrame } from '../core/input/InputSystem';
 import type { StallProp } from './stallProp';
+import type { IconThing } from '../ui/thingIcon';
 
 /**
  * The mini-game contract.
@@ -143,8 +144,17 @@ export interface StallDefinition {
   readonly id: string;
   /** The stall's name — and, since it names an obvious-purpose ride, its chip. */
   readonly title: string;
-  /** One emoji, shown before the title. */
+  /**
+   * The emoji the chip falls back to where no picture can be drawn (no
+   * WebGL). Everywhere else the chip shows {@link thing}.
+   */
   readonly glyph: string;
+  /**
+   * **What the chip is a picture of**: the ride's own car, or what the stall
+   * gives her — drawn from its real model (`ui/thingIcon.ts`; Jim, 21 Dec
+   * 2026: *"all the stalls also do this"*). Asked each time the chip is built.
+   */
+  readonly thing: () => IconThing | null;
   /** Awning stripe + trim colour. From PALETTE. */
   readonly accent: number;
   /** The other stripe. From PALETTE. */

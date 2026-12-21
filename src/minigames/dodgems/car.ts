@@ -80,6 +80,13 @@ export interface CarModel {
   dispose(): void;
 }
 
+/**
+ * **The car parked by the rink, RiPika already in it** — the one in the park
+ * (`plot.ts`), and so the one the Dodgems stall's chip is a picture of
+ * (`minigames/stalls.ts`, `ui/thingIcon.ts`).
+ */
+export const PARKED_CAR: CarOptions = { body: PALETTE.markerLemon, driver: { kind: 'ripika' } };
+
 export function createCar(options: CarOptions): CarModel {
   const root = new Group();
   root.name = 'dodgems:car';
