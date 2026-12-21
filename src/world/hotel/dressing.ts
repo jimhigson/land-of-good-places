@@ -1891,6 +1891,7 @@ export function petWardrobe(): { readonly model: Group; readonly solids: readonl
     }
     garment.position.x += Math.max(0, centreX - inside + clear - box.min.x) - Math.max(0, box.max.x - (centreX + inside - clear));
     garment.position.z += Math.max(0, inner + clear - box.min.z);
+    // flat-ok: the wardrobe's own frame, before it is placed in a suite (indoors, where up is the model's +Y)
     if (standing) garment.position.y -= box.min.y;
   };
   const across = (count: number, index: number): number => -inside + ((index + 0.5) * inside * 2) / count;
