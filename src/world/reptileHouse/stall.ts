@@ -22,6 +22,7 @@ import { itemsForShop } from '../building/shops/catalogue';
 import type { ShopStand } from '../building/shops/Shops';
 import { highlightObject } from '../highlight';
 import { pressZone, type InteractZone } from '../interact';
+import { livePicture } from '../../ui/thingIcon';
 import type { HallContext } from './context';
 import {
   EXHIBIT_PLACEMENTS,
@@ -240,6 +241,8 @@ export class ReptileStall {
         () => this.ctx.say('reptile:meter', meterReading(this.ctx.playerHeight()), METER_POSITION, 3.3),
         '📏',
         'How tall?',
+        // The Noodle-o-meter itself, as it stands (`ui/thingIcon.ts`).
+        () => livePicture('reptile:meter', this.meterGroup, { yaw: 0.3, pitch: 0.1 }),
       ),
     ];
   }

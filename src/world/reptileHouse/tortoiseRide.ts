@@ -2,6 +2,7 @@ import { Box3, CatmullRomCurve3, Group, Matrix4, Raycaster, Vector3 } from 'thre
 import type { InteriorControls } from '../building/Building';
 import type { CompanionSeat, Player, RideHolder } from '../../entities/Player';
 import { pressZone, type InteractZone } from '../interact';
+import { livePicture } from '../../ui/thingIcon';
 import { highlightObject } from '../highlight';
 import { createTortoise, type TortoiseHandle } from '../../art/models/reptiles';
 import type { ReptileProps } from './props';
@@ -234,6 +235,8 @@ export class TortoiseRide {
         },
         '🐢',
         'Hop on!',
+        // Grandpa Tock himself (`ui/thingIcon.ts`).
+        () => livePicture('reptile:tortoise', this.tortoise.root),
       ),
     ];
   }

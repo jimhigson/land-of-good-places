@@ -7,6 +7,7 @@ import { SpaceManager, type SpaceChangeKind } from '../SpaceManager';
 import { bandWalkedThrough, type PortalBand } from '../tapSpacing';
 import { SPACE_LIBRARY, spaceAt } from '../spaces';
 import { pressAction, type InteractZone } from '../interact';
+import { livePicture, type IconThing } from '../../ui/thingIcon';
 import { highlightObject } from '../highlight';
 import type { PlacedEntry } from '../parkLayout';
 import { standInPlot, type AnchorPlots } from '../AnchorPlots';
@@ -37,7 +38,7 @@ import { LIBRARY_CHIPS } from './libraryLines';
 import { shelfBookZoneId } from './shelfBooks';
 import type { LibraryOwl, OwlBystander } from './LibraryOwl';
 import { CAT_ZONE_ID, DRAGON_STAND_RADIUS, DRAGON_ZONE_ID, OWL_ZONE_ID } from './roomIds';
-import { hasLibraryCard } from './libraryCard';
+import { hasLibraryCard, LIBRARY_CARD } from './libraryCard';
 import { gameStore } from '../../state';
 import { libraryResidents, type LibraryResident } from './LibraryKids';
 import { StoryTime, type StoryListenerView, type StoryPhase } from './storyTime';
@@ -291,6 +292,15 @@ export interface LibraryKid {
   readonly body: NpcCharacter;
   readonly model: CharacterModel;
 }
+
+
+/**
+ * **The library's chips are pictures of what they are about** (`ui/thingIcon.ts`):
+ * the owl, the cat and the dragon as they stand in the room, the gold book on
+ * the secret shelf, the card she is given, each book in its own cover.
+ */
+const FACE_ON = { yaw: 0.35, pitch: 0.12 } as const;
+const LIBRARY_CARD_THING: IconThing = { kind: 'card', id: LIBRARY_CARD.id };
 
 export class Library implements GameSystem {
   readonly name = 'library';
@@ -1535,6 +1545,8 @@ export class Library implements GameSystem {
             this.bookOpener?.open(book.id);
           },
           '📖',
+          // This book, in its own cover (`ui/thingIcon.ts`).
+          { kind: 'book', book },
         ),
     };
   }
@@ -1565,7 +1577,10 @@ export class Library implements GameSystem {
       standZ: LIBRARY_ORIGIN_Z + LIBRARY_DESK_STAND.z,
       verb: 'Talk',
       highlight: highlightObject(room.owl.handle.root),
-      actions: () => (hasLibraryCard(gameStore.get()) ? pressAction(LIBRARY_CHIPS.hello, talk, '🦉') : pressAction(LIBRARY_CHIPS.getCard, talk, '🪪')),
+      actions: () =>
+        hasLibraryCard(gameStore.get())
+          ? pressAction(LIBRARY_CHIPS.hello, talk, '🦉', livePicture('library:owl', room.owl.handle.root, FACE_ON))
+          : pressAction(LIBRARY_CHIPS.getCard, talk, '🪪', LIBRARY_CARD_THING),
     };
   }
 
@@ -1593,7 +1608,7 @@ export class Library implements GameSystem {
       standRadius: PULL_STAND_RADIUS,
       verb: 'Pull',
       highlight: highlightObject(leaf.pullBook),
-      actions: () => (leaf.open || leaf.swinging ? [] : pressAction(LIBRARY_CHIPS.pull, () => this.pullSecretBook(), '📕')),
+      actions: () => (leaf.open || leaf.swinging ? [] : pressAction(LIBRARY_CHIPS.pull, () => this.pullSecretBook(), '📕', livePicture('library:secretBook', leaf.pullBook, FACE_ON))),
     };
   }
 
@@ -1618,7 +1633,7 @@ export class Library implements GameSystem {
       standRadius: CAT_STAND_RADIUS,
       verb: 'Pet',
       highlight: highlightObject(room.cat.group),
-      actions: () => pressAction(LIBRARY_CHIPS.pet, () => room.cat.pet(), '🐈'),
+      actions: () => pressAction(LIBRARY_CHIPS.pet, () => room.cat.pet(), '🐈', livePicture('library:cat', room.cat.group, FACE_ON)),
     };
   }
 
@@ -1645,7 +1660,7 @@ export class Library implements GameSystem {
       reachZ: LIBRARY_ORIGIN_Z + LIBRARY_DRAGON_NEST.z,
       verb: 'Say hi',
       highlight: highlightObject(room.den.dragon.root),
-      actions: () => pressAction(LIBRARY_CHIPS.sayHi, () => room.den.sayHi(), '🐉'),
+      actions: () => pressAction(LIBRARY_CHIPS.sayHi, () => room.den.sayHi(), '🐉', livePicture('library:dragon', room.den.dragon.root, FACE_ON)),
     };
   }
 

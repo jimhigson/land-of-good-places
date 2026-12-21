@@ -1,4 +1,4 @@
-import { Group, type Object3D } from 'three';
+import { Group } from 'three';
 import { lazyArrayView } from '../boot/lazyView';
 import { registerPlanCache } from '../boot/planCaches';
 import { PALETTE } from '../core/palette';
@@ -31,8 +31,7 @@ const WATER_FIGHT = chunkPart<typeof WaterFightModule>('the water fight', 'src/m
 import { STALL_PICK_RADIUS, STALL_PLACEMENTS, STALL_STANDS_BY_ID } from './stallPlacement';
 import type { LiveModels, StallDefinition } from './types';
 import type { AssetHandle } from '../art/style/asset';
-import { catalogueThing, type ModelThing } from '../ui/thingIcon';
-import type { ModelIconView } from '../ui/modelIcon';
+import { catalogueThing, livePicture } from '../ui/thingIcon';
 import { createCar, PARKED_CAR } from './dodgems/car';
 import { createWaterGun } from './waterFight/waterGun';
 
@@ -62,14 +61,6 @@ import { createWaterGun } from './waterFight/waterGun';
 /** A built model with its own `dispose`, as a picture's {@link AssetHandle}. */
 function handle(model: { readonly root: AssetHandle['root']; dispose(): void }): AssetHandle {
   return { root: model.root, height: 1, dispose: () => model.dispose() };
-}
-
-/**
- * A model the park has already built, pictured where it stands and left
- * there: nothing is thrown away after (`ui/thingIcon.ts`).
- */
-function liveModel(id: string, root: Object3D | null, view: ModelIconView): ModelThing | null {
-  return root ? { kind: 'model', id, build: () => ({ root, dispose: () => undefined }), view } : null;
 }
 
 /** A water gun seen side on and a little from above, so its tank and barrel both show. */
@@ -141,7 +132,7 @@ function stallsNow(): readonly StallDefinition[] {
     // The wheel itself, as it stands in the park (`ferrisWheel/wheelProp.ts`),
     // seen square to its face: a car on its own is a glass bubble that reads
     // as nothing at the size of a chip.
-    thing: (live) => liveModel('stall:spaceFerrisWheel:wheel', live('ferrisWheel')?.getObjectByName('prop.ferrisWheel') ?? null, {
+    thing: (live) => livePicture('stall:spaceFerrisWheel:wheel', live('ferrisWheel')?.getObjectByName('prop.ferrisWheel') ?? null, {
       yaw: 0.3,
       pitch: 0.1,
     }),

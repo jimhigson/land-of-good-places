@@ -21,6 +21,8 @@ import { decal, markShared, solid, toonMaterial } from '../../art/style/material
 import { glassMaterial } from '../building/parts';
 import { highlightObject } from '../highlight';
 import { PRIMARY_ACTION, type InteractZone, type ZoneAction } from '../interact';
+import { livePicture } from '../../ui/thingIcon';
+import { itemsForShop } from '../building/shops/catalogue';
 import { createSnake, type SnakeHandle } from '../../art/models/snake';
 import {
   createChameleon,
@@ -206,6 +208,19 @@ interface HiddenBaby {
   found: boolean;
 }
 
+
+/** `{ thing }` for a chip about `root` as it stands in the hall (`ui/thingIcon.ts`), or nothing. */
+function pictureOf(id: string, root: Object3D | null | undefined): Pick<ZoneAction, 'thing'> {
+  const thing = livePicture(id, root);
+  return thing ? { thing } : {};
+}
+
+/** The Adopt chip's picture: the first little one the nursery has to give a home. */
+function adoptable(): Pick<ZoneAction, 'thing'> {
+  const item = itemsForShop('reptileNursery')[0];
+  return item ? { thing: { kind: 'item', item } } : {};
+}
+
 export class Exhibits {
   private readonly ctx: HallContext;
   private readonly exhibits: Exhibit[] = [];
@@ -364,7 +379,8 @@ export class Exhibits {
       standZ: REPTILE_HOUSE_ORIGIN_Z + stand.z,
       verb: copy.verb,
       highlight: highlightObject(highlight),
-      actions: () => [{ id: PRIMARY_ACTION, label: copy.chip, glyph: copy.glyph, run: greetAndRun }, ...(extra ? extra() : [])],
+      // The chip is a picture of the exhibit it outlines (`ui/thingIcon.ts`).
+      actions: () => [{ id: PRIMARY_ACTION, label: copy.chip, glyph: copy.glyph, ...pictureOf(`reptile:${id}`, highlight), run: greetAndRun }, ...(extra ? extra() : [])],
     };
   }
 
@@ -876,7 +892,7 @@ export class Exhibits {
         placement.stand,
         tock.root,
         () => tock.poke(),
-        () => (baby.found ? [] : [{ id: 'found', label: FOUND_YOU_CHIP, glyph: '🐍', run: () => this.found(baby) }]),
+        () => (baby.found ? [] : [{ id: 'found', label: FOUND_YOU_CHIP, glyph: '🐍', ...pictureOf(`reptile:baby:${baby.index}`, baby.snake.root), run: () => this.found(baby) }]),
       ),
       update: (dt, elapsed) => {
         along = (along + speed * dt) % length;
@@ -1080,7 +1096,7 @@ export class Exhibits {
         placement.stand,
         group,
         () => this.tickleTail(),
-        () => [{ id: 'adopt', label: ADOPT_CHIP, glyph: '🏠', run: () => this.ctx.openShop('reptileNursery') }],
+        () => [{ id: 'adopt', label: ADOPT_CHIP, glyph: '🏠', ...adoptable(), run: () => this.ctx.openShop('reptileNursery') }],
       ),
       update: (dt, elapsed) => {
         if (this.tailTickle > 0) this.tailTickle = Math.max(0, this.tailTickle - dt);
@@ -1161,7 +1177,7 @@ export class Exhibits {
           chorus = 1;
           this.ctx.say(`reptile:${placement.id}`, 'ribbit!', centre, 3.2);
         },
-        () => (hidden.found ? [] : [{ id: 'found', label: FOUND_YOU_CHIP, glyph: '🐍', run: () => this.found(hidden) }]),
+        () => (hidden.found ? [] : [{ id: 'found', label: FOUND_YOU_CHIP, glyph: '🐍', ...pictureOf(`reptile:baby:${hidden.index}`, hidden.snake.root), run: () => this.found(hidden) }]),
       ),
       update: (dt, elapsed) => {
         if (chorus > 0) chorus = Math.max(0, chorus - dt);
@@ -1374,7 +1390,7 @@ export class Exhibits {
       standZ: REPTILE_HOUSE_ORIGIN_Z + stand.z,
       verb: 'Found you',
       highlight: highlightObject(snake.head),
-      actions: () => (baby.found ? [] : [{ id: PRIMARY_ACTION, label: FOUND_YOU_CHIP, glyph: '🐍', run: () => this.found(baby) }]),
+      actions: () => (baby.found ? [] : [{ id: PRIMARY_ACTION, label: FOUND_YOU_CHIP, glyph: '🐍', ...pictureOf(`reptile:baby:${baby.index}`, baby.snake.root), run: () => this.found(baby) }]),
     });
   }
 

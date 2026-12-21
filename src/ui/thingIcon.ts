@@ -84,6 +84,25 @@ export interface ModelThing {
   readonly view?: ModelIconView;
 }
 
+/**
+ * **A picture of something already standing in the park** — the owl at her
+ * desk, the wheel on its plot — drawn where it stands and left there. Most
+ * chips are about the very object they rainbow-outline, so this is usually
+ * that object. Remembered per root, so asking every frame makes nothing new.
+ */
+export function livePicture(id: string, root: Object3D | null | undefined, view?: ModelIconView): ModelThing | null {
+  if (!root) return null;
+  let thing = livePictures.get(root);
+  if (!thing || thing.id !== id) {
+    thing = { kind: 'model', id, build: () => ({ root, dispose: leaveBe }), ...(view ? { view } : {}) };
+    livePictures.set(root, thing);
+  }
+  return thing;
+}
+
+const livePictures = new WeakMap<Object3D, ModelThing>();
+const leaveBe = (): void => undefined;
+
 /** What a {@link ModelThing} hands over to be pictured: an `AssetHandle` is one. */
 export interface PictureModel {
   readonly root: Object3D;
