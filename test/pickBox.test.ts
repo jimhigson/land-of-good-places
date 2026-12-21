@@ -83,6 +83,7 @@ describe('PickBoxes', () => {
     balloon.add(basket, envelope);
     balloon.updateMatrixWorld(true);
     const parts = [highlightObject(basket), highlightObject(envelope)];
+    // flat-ok: a bare test scene of boxes, with no planet under it — straight down its own -Y
     const down = (x: number, z: number): Ray => new Ray(new Vector3(x, 30, z), new Vector3(0, -1, 0));
     // Level, 2 m up and 4.4 m out: inside the one box, clear of both parts.
     const corner = new Ray(new Vector3(4.4, 2, 20), new Vector3(0, 0, -1));
@@ -100,6 +101,7 @@ describe('PickBoxes', () => {
   it('has no box for a set of parts that are all empty: its zone sphere picks it', () => {
     const empty = new Group();
     empty.updateMatrixWorld(true);
+    // flat-ok: a bare test scene with no planet under it — straight down its own -Y
     expect(new PickBoxes().nearestHit(new Ray(new Vector3(0, 10, 0), new Vector3(0, -1, 0)), [highlightObject(empty)])).toBeUndefined();
   });
 
