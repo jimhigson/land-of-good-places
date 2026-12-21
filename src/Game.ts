@@ -918,7 +918,13 @@ export class Game {
     // the first frame a child sees of a room or a ride is an ordinary one
     // (`core/viewWarmup.ts`, 120 fps plan steps 8 and 9).
     this.revealHold = new RevealHold(this.engine.renderer);
-    this.transitions.setHoldOpen(() => this.revealHold.request('iris'));
+    this.transitions.setHoldOpen(() => {
+      // A room's chips can be pictures too (`ui/thingIcon.ts`), and a room
+      // built behind this iris has chips the boot never saw: they are queued
+      // now, and the hold's work makes them before it opens.
+      queueIconWarm(chipThings(this.world.interactZones()));
+      return this.revealHold.request('iris');
+    });
 
     // The fairground stalls. Walking up to one and pressing interact hands the
     // frame over to the mini-game host: it freezes the park (exactly as the
