@@ -21,7 +21,7 @@ export {
   GLASSES_LENS_COLOURS,
   defaultGlassesColours,
 } from './types';
-export { SECRETS, discoverSecret, type Secret } from './secrets';
+export { SECRETS, HIDDEN_BABY_COUNT, discoverSecret, secretProgressLabel, type Secret } from './secrets';
 export type {
   BackpackKind,
   CharacterKind,

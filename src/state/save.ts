@@ -170,6 +170,12 @@ export interface SavedFlags {
    * 0-based index — `saveFlags.keebKerbReached`. Absent means the first level.
    */
   readonly keebKerbReached?: number;
+  /**
+   * The Reptile House's hidden babies she has found, by index (0–4) —
+   * `saveFlags.reptileBabiesFound`. Absent means none. Saved because a find
+   * that a reload forgets is a find that "didn't count" (Jim, 24 Dec 2026).
+   */
+  readonly reptileBabiesFound?: readonly number[];
 }
 
 /**
@@ -759,6 +765,7 @@ function readFlags(value: unknown): SavedFlags {
   put(flags, 'bookPrizeSeen', readBoolean(value['bookPrizeSeen']));
   put(flags, 'whatsNewSeenId', readNumber(value['whatsNewSeenId']));
   put(flags, 'keebKerbReached', readNumber(value['keebKerbReached']));
+  put(flags, 'reptileBabiesFound', readIndexList(value['reptileBabiesFound']));
   return flags;
 }
 
@@ -804,6 +811,12 @@ function readColour(value: unknown): number | undefined {
   const n = readNumber(value);
   if (n === undefined || !Number.isInteger(n) || n < 0 || n > 0xffffff) return undefined;
   return n;
+}
+
+/** A list of small whole numbers (indices), or nothing: anything else in it is dropped. */
+function readIndexList(value: unknown): readonly number[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  return value.filter((entry): entry is number => typeof entry === 'number' && Number.isInteger(entry) && entry >= 0);
 }
 
 function readBoolean(value: unknown): boolean | undefined {
