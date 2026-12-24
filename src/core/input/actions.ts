@@ -15,6 +15,7 @@ export type GameAction =
   | 'cancel' // back out of a menu
   | 'menu' // open the pause / park menu
   | 'inventory' // open the Cute-o-dex, where her things are
+  | 'map' // open and shut the park map (M on a keyboard, Select on a pad)
   | 'photo' // photo mode shutter
   | 'sprint' // run faster
   | 'zoomIn'
@@ -57,6 +58,7 @@ export const GAME_ACTIONS: readonly GameAction[] = [
   'cancel',
   'menu',
   'inventory',
+  'map',
   'photo',
   'sprint',
   'zoomIn',
@@ -149,13 +151,13 @@ export const KEYBOARD_MOVE_BINDINGS: Readonly<Record<string, readonly [number, n
  */
 export const GAMEPAD_ACTION_BINDINGS: Readonly<Record<number, GameAction>> = {
   0: 'jump',
-  2: 'interact',
   1: 'cancel',
   3: 'interact', // Y uses it, as E does (Jim, 24 Dec 2026)
-  4: 'photo', // LB: was Y. Opens the map (`Game`) and drops a power in Keeb-Kerb
+  4: 'photo', // LB: drops a power in Keeb-Kerb
+  5: 'inventory', // RB: opens the Cute-o-dex (was Select, which now opens the map)
   6: 'zoomOut',
   7: 'zoomIn',
-  8: 'inventory',
+  8: 'map', // Select / Back / View: the park map (Jim, 24 Dec 2026)
   9: 'menu',
   10: 'sprint',
   13: 'duck',

@@ -119,8 +119,10 @@ not count.
 Once she has found one, the Snake spotter card in the Cute-o-dex shows how many
 she has so far (**1/5**, **2/5** …) instead of `???`. Finds are saved, so they
 still count after leaving the house or reloading. At the Frog Jar and on Tock,
-**Found you!** is the first button (E, or Y on a controller) until that baby
-is found.
+**Found you!** is the only button (E, or Y on a controller) until that baby
+is found; after that it is gone for good and the exhibit's own hello is the
+button instead. The "N of 5 babies found!" bubble draws over any foliage or
+glass in the way.
 
 ## 📖 Story listener
 

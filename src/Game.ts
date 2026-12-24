@@ -401,7 +401,7 @@ export class Game {
    */
   private dressUp: DressUpScene | null = null;
   /** Whether a pad's Y was down last frame, so Y toggles the map once a press — see `tick`. */
-  private padYHeld = false;
+  private padMapHeld = false;
 
   /**
    * {@link IsoCamera.zoom} from just before the keychain rack's zoomed view
@@ -2710,18 +2710,14 @@ export class Game {
     // The map beside the park shuts itself the frame anything else takes the
     // park, and follows her about while nothing does — see `ParkMap.update`.
     this.parkMap.update();
-    // **LB on a pad opens and shuts the map** (was Y, 16 Dec 2026; Y became "use it" on 24 Dec), as `M` does on
-    // a keyboard and the ☰ menu's Map pill does by touch: the same `toggle`,
-    // so the same refusals and the same split. LB is button 4, which
-    // `GAMEPAD_ACTION_BINDINGS` names `photo`: the park has no photo mode, and
-    // the one thing that does read it, Keeb-Kerb's "drop a power", is a curtain
-    // game the map is refused over anyway — so LB keeps that meaning there.
-    // Read off the pad alone (`gamepadFrame`), not as `justPressed('photo')`,
-    // which the keyboard's P would also answer; an edge, so a Y still held as a
-    // curtain game ends does not open the map on the way out.
-    const padY = this.input.gamepadFrame?.held.has('photo') ?? false;
-    if (padY && !this.padYHeld) this.parkMap.toggle();
-    this.padYHeld = padY;
+    // **Select (Back/View, button 8) on a pad opens and shuts the map** (was Y,
+    // then LB; Jim, 24 Dec 2026), as `M` does on a keyboard (ParkMap's own key
+    // listener) and the menu's Map pill does by touch: the same `toggle`, so the
+    // same refusals. Read off the pad alone (`gamepadFrame`) as an edge, so a
+    // press still held as a curtain game ends does not open the map.
+    const padMap = this.input.gamepadFrame?.held.has('map') ?? false;
+    if (padMap && !this.padMapHeld) this.parkMap.toggle();
+    this.padMapHeld = padMap;
 
     if (this.input.justPressed('debug')) gameStore.toggleDebugOverlay();
     this.dexHadTheScreen = this.cuteODex.isOpen;
