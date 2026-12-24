@@ -116,6 +116,12 @@ The Reptile House: https://landofgoodplaces.blockstack.ing/reptile-house
 These babies are not the twelve in the Nursery, which are in plain sight and do
 not count.
 
+Once she has found one, the Snake spotter card in the Cute-o-dex shows how many
+she has so far (**1/5**, **2/5** …) instead of `???`. Finds are saved, so they
+still count after leaving the house or reloading. At the Frog Jar and on Tock,
+**Found you!** is the first button (E, or Y on a controller) until that baby
+is found.
+
 ## 📖 Story listener
 
 **Sit through a whole story time in the Library.**
