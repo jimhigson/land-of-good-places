@@ -151,7 +151,7 @@ import { ANCHORS_BY_ID, anchorGroupName, type AnchorId } from '../src/world/anch
 import { Vector3 } from 'three';
 import { BUILDING_CENTRE_X, BUILDING_CENTRE_Z } from '../src/world/building/layout.ts';
 import { STALL_PLACEMENTS } from '../src/minigames/stallPlacement.ts';
-import { parkMapFeatures, type MapFeature } from '../src/ui/parkMapContent.ts';
+import { BOOTHLESS_RIDES, parkMapFeatures, type MapFeature } from '../src/ui/parkMapContent.ts';
 import {
   MAP_EDGE_MARGIN_M,
   MAP_MAX_ZOOM,
@@ -560,6 +560,8 @@ const features = (() => {
     stations,
     fountain: { x: fountain.centre.x, z: fountain.centre.z },
     cruiserStation: park.world.coaster.stationAt(),
+    railRaceStation: park.world.railRace.stationAt(),
+    balloonDeck: park.world.balloon ? { x: park.world.balloon.site.x, z: park.world.balloon.site.z } : null,
   });
   if (mutation !== 'position') return list;
   // Nudge exactly one attraction 3 m east — a plausible-looking map with one
@@ -654,6 +656,8 @@ function truePosition(feature: MapFeature): readonly [number, number] | null {
   if (feature.kind === 'ride') {
     // The station model as it stands in the finished scene graph
     // (`coaster/stationBuild.ts` names it), not the pose the map was handed.
+    if (feature.id === 'railRace') return scenePosition('railRace:station');
+    if (feature.id === 'hotAirBalloon') return scenePosition('hotAirBalloon:deck');
     return scenePosition('skyCruiser:station');
   }
   if (feature.kind === 'fountain') return [fountain.centre.x, fountain.centre.z];
@@ -753,6 +757,22 @@ notes.push(
 );
 
 // --- 2. every attraction is where the park put it ---------------------------
+
+// Every boothless ride the park built is on the map. They have no booth for the
+// stall list to bring in, so each one is on the map only because it is passed
+// in by hand — and the Rail Race and the balloon were on no map at all until
+// 24 Dec 2026 for exactly that reason. Asked of the scene, not of the facts.
+const RIDE_SCENE_NAMES: Record<(typeof BOOTHLESS_RIDES)[number], string> = {
+  skyCruiser: 'skyCruiser:station',
+  railRace: 'railRace:station',
+  hotAirBalloon: 'hotAirBalloon:deck',
+};
+for (const id of BOOTHLESS_RIDES) {
+  const built = park.scene.getObjectByName(RIDE_SCENE_NAMES[id]) !== undefined;
+  const drawn = features.some((feature) => feature.kind === 'ride' && feature.id === id);
+  if (built && !drawn) failures.push(`RIDE MISSING FROM THE MAP: the park built "${id}" (${RIDE_SCENE_NAMES[id]}) but the map draws no picture of it.`);
+  if (!built) process.stderr.write(`  note: this park has no ${id}, so its place on the map is not measured\n`);
+}
 
 let worstPositionM = 0;
 let worstPositionId = '';

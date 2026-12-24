@@ -370,6 +370,11 @@ export class RailRace implements GameSystem {
   /** How the platform was fitted to the track on this park (`station.ts`'s `railRaceStationPier`). */
   readonly pier: StationPier;
 
+  /** The middle of the station's tower on the ground, as built — where the park map draws the ride. */
+  stationAt(): { readonly x: number; readonly z: number } {
+    return { x: this.station.position.x, z: this.station.position.z };
+  }
+
   /**
    * **The station's parts that fade out of the camera's way apart** (`Game`
    * registers each with `FoliageFade`), each with whether she is standing on
