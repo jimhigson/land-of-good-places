@@ -3,6 +3,7 @@ import {
   FLOWER_ICON,
   SECRETS,
   gameStore,
+  secretProgressLabel,
   type CuteCategory,
   type FlowerColour,
   type GameState,
@@ -772,7 +773,7 @@ export class CuteODex {
       this.cubbies.push({ entry });
       return {
         id: entry.id,
-        label: entry.found ? entry.name : '???',
+        label: entry.found ? entry.name : (secretProgressLabel(entry.id) ?? '???'),
         thing: entry.thing,
         found: entry.found,
         inUse: entry.found && dexInUse(entry.id, state),
@@ -829,7 +830,7 @@ export class CuteODex {
     words.className = 'dex-tray-words';
     const name = document.createElement('span');
     name.className = 'dex-tray-name';
-    name.textContent = entry.found ? entry.name : '???';
+    name.textContent = entry.found ? entry.name : (secretProgressLabel(entry.id) ?? '???');
     const where = document.createElement('span');
     where.className = 'dex-tray-where';
     words.append(name, where);

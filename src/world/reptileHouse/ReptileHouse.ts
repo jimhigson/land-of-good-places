@@ -25,7 +25,7 @@ import { PALETTE } from '../../core/palette';
 import { SpeechBubble } from '../../ui/SpeechBubble';
 import { SpritePuffs } from '../../art/effects/spritePuffs';
 import type { ManagedLabel } from '../../ui/LabelManager';
-import { discoverSecret } from '../../state/secrets';
+import { discoverSecret, HIDDEN_BABY_COUNT } from '../../state/secrets';
 import { JUMP_APEX_HEIGHT } from '../../entities/Player';
 import { SnakeSegmentPool } from '../../art/models/snake';
 import {
@@ -904,7 +904,7 @@ export class ReptileHouse implements GameSystem {
   }
 
   private onBabyFound(): void {
-    if (this.babiesFound >= 5) discoverSecret('secret.snakeSpotter');
+    if (this.babiesFound >= HIDDEN_BABY_COUNT) discoverSecret('secret.snakeSpotter');
   }
 
   /** Builds the hall's floor if its chunk is here and nobody has yet. */
