@@ -404,6 +404,18 @@ export class Selection implements GameSystem {
     if (primary) this.commit(primary);
   }
 
+  /**
+   * Pad X: runs the **second** chip, only when two or more are showing — the
+   * same path as a press on that chip, so keyboard and touch are untouched.
+   */
+  handleInteractSecondPress(): void {
+    if (this.deps.blocked() || !this.current) return;
+    const primary =
+      this.currentActions.find((action) => action.id === PRIMARY_ACTION) ?? this.currentActions[0];
+    const second = this.currentActions.find((action) => action !== primary);
+    if (second) this.commit(second);
+  }
+
   // -------------------------------------------------------------- internals
 
   /** Runs a walked-to action once the walk lands, and gives up when it plainly has not. */

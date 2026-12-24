@@ -89,6 +89,13 @@ export class InteractRouter implements GameSystem {
   }
 
   update(context: FrameContext): void {
+    // Pad X: the second chip. Taken every frame so a press never goes stale;
+    // a modal claim swallows it (it has the player exclusively).
+    const second = context.input.takeInteractSecondPress();
+    if (second && !this.claims.some((claim) => claim.active())) {
+      this.selection.handleInteractSecondPress();
+    }
+
     if (!context.input.takeInteractPress()) return;
 
     for (const claim of this.claims) {
