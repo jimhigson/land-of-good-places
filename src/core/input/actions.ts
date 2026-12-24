@@ -158,11 +158,11 @@ export const GAMEPAD_ACTION_BINDINGS: Readonly<Record<number, GameAction>> = {
   2: 'interactSecond', // X presses the second chip when two show (Jim, 24 Dec 2026)
   3: 'interact', // Y uses it, as E does (Jim, 24 Dec 2026)
   4: 'photo', // LB: drops a power in Keeb-Kerb
-  5: 'inventory', // RB: opens the Cute-o-dex (was Select, which now opens the map)
+  5: 'menu', // RB: the pause menu / "all done" (was Start, which now opens the Cute-o-dex)
   6: 'zoomOut',
   7: 'zoomIn',
   8: 'map', // Select / Back / View: the park map (Jim, 24 Dec 2026)
-  9: 'menu',
+  9: 'inventory', // Start: opens the Cute-o-dex, and closes it again (Jim, 24 Dec 2026)
   10: 'sprint',
   13: 'duck',
 };

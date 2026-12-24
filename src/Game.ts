@@ -2734,6 +2734,11 @@ export class Game {
     // belongs to it — see `Shopping.uiOpen`. And when the Cute-o-dex has the
     // screen, Escape belongs to the book. Otherwise Escape would close the
     // panel *and* pause the park behind it.
+    // Pad Start is 'inventory' and RB is 'menu'; Keeb-Kerb pauses on either.
+    const padStartOwnedByMiniGame =
+      this.miniGames.ownsPadStartAndBack &&
+      ((this.input.gamepadFrame?.held.has('menu') ?? false) ||
+        (this.input.gamepadFrame?.held.has('inventory') ?? false));
     if (this.whatsNew.isOpen) {
       // Esc and B here; E/Enter arrives a few lines later, through
       // `InteractRouter`'s first claim, because the interact key now has exactly
@@ -2796,8 +2801,8 @@ export class Game {
       // game froze up - it should end the ride", and for the train "the same
       // ... (train goes instantly to the next station)".
       this.endableRide()?.endRide();
-    } else if (this.input.justPressed('inventory')) {
-      // `I` and the pad's back button opened the backpack; the Cute-o-dex has
+    } else if (this.input.justPressed('inventory') && !padStartOwnedByMiniGame) {
+      // `I` and the pad's Start opened the backpack; the Cute-o-dex has
       // taken its place, so they open the book (which refuses over a shop).
       this.cuteODex.openBook();
     } else if (
@@ -2815,7 +2820,7 @@ export class Game {
       !this.world.arcade.clawPlaying &&
       // A mini-game that owns the pad's Start (Keeb-Kerb's pause menu) has it;
       // the park must not pause underneath. The keyboard's Escape is unchanged.
-      !(this.miniGames.ownsPadStartAndBack && (this.input.gamepadFrame?.held.has('menu') ?? false))
+      !padStartOwnedByMiniGame
     ) {
       gameStore.setPaused(!gameStore.get().paused);
     }

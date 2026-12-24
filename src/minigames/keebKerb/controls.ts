@@ -6,7 +6,7 @@ import type { KeebInput } from './sim';
  * every mini-game as `frame.input.pad`): the stick or d-pad walks and, held
  * down, swallows; A (the park's 'jump') jumps, floats and answers a card; X
  * (its 'interact') inhales, spits and uses a power; LB (its 'photo', formerly Y) drops one.
- * Start (its 'menu') pauses, and in the pause menu A or Start resumes and B
+ * Start (its 'inventory') and RB (its 'menu') pause, and in the pause menu A or Start resumes and B
  * (its 'cancel') quits: the game owns the pad's Start and B
  * (`MiniGame.ownsPadStartAndBack`), so B never leaves from play.
  */
@@ -229,7 +229,8 @@ export function createControls(touch: boolean): KeebControls {
         action: frame.held.has('interact'),
         drop: frame.held.has('photo'),
         down: frame.y <= -PAD_TILT,
-        start: frame.held.has('menu'),
+        // Start (the park's 'inventory') and RB (its 'menu') both pause.
+        start: frame.held.has('menu') || frame.held.has('inventory'),
         back: frame.held.has('cancel'),
       };
       if (now.start && !padPrevious.start) startQueued = true;

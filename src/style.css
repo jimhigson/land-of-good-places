@@ -5878,6 +5878,15 @@ html[data-input='gamepad'] .use-key__pad--x {
   color: #fff;
   border-color: #2f64b4;
 }
+/* Start is a word, not a letter: a pill rather than a circle. */
+html[data-input='gamepad'] .use-key__pad--start {
+  width: auto;
+  padding: 0 0.6em;
+  border-radius: 999px;
+  background: #8a7a9a;
+  color: #fff;
+  border-color: #5e4f70;
+}
 html[data-input='gamepad'] kbd.use-key {
   background: transparent;
   border: 0;
