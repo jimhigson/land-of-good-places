@@ -223,7 +223,12 @@ export class ReptileHouse implements GameSystem {
   private readonly exterior: ReptileHouseExterior;
   private readonly frame: FacadeFrame;
   /** Every line the hall says — an answer to a press, so `actionFeedback`. Its item is set per line. */
-  private readonly bubble = new SpeechBubble({ id: 'reptile-house-say', item: '', kind: 'actionFeedback' }, PALETTE.markerMint);
+  private readonly bubble = new SpeechBubble({ id: 'reptile-house-say', item: '', kind: 'actionFeedback' }, PALETTE.markerMint, {
+    // Drawn over the scenery: "N of 5 babies found!" floats over a baby tucked in
+    // foliage, glass or an enclosure, and must never be hidden behind them
+    // (Jim, 24 Dec 2026).
+    overScenery: true,
+  });
   /**
    * The door's one line, when the hall could not be fetched (`refuseDoor`).
    * Its own bubble, drawn over the scenery, because its quad faces the camera

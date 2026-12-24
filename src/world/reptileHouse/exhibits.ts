@@ -381,18 +381,14 @@ export class Exhibits {
       verb: copy.verb,
       highlight: highlightObject(highlight),
       // A baby hiding in this exhibit (on Tock's shell, in the Frog Jar) is
-      // found by **the press itself** — E, or X on a pad — until it is found:
-      // "Found you!" comes first, and the exhibit's own hello is the second
-      // chip. With the hello first, pressing E said "Ribbit!" and the baby was
+      // found by **the press itself** — E, or Y on a pad — until it is found:
+      // "Found you!" is the ONLY chip (Jim, 24 Dec 2026: one key at a time),
+      // and once found the exhibit's own hello takes over. With the hello first, pressing E said "Ribbit!" and the baby was
       // never found (Jim, 24 Dec 2026: *"when we go up to the snake hiding with
       // the 5 leaf frogs and press F, it seems not to count"*).
       actions: () =>
         hidden && !isFound(hidden)
-          ? [
-              { id: PRIMARY_ACTION, label: FOUND_YOU_CHIP, glyph: '🐍', run: () => this.found(hidden) },
-              { id: 'greet', label: copy.chip, glyph: copy.glyph, run: greetAndRun },
-              ...(extra ? extra() : []),
-            ]
+          ? [{ id: PRIMARY_ACTION, label: FOUND_YOU_CHIP, glyph: '🐍', run: () => this.found(hidden) }]
           : [{ id: PRIMARY_ACTION, label: copy.chip, glyph: copy.glyph, run: greetAndRun }, ...(extra ? extra() : [])],
     };
   }
