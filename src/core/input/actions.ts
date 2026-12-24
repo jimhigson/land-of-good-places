@@ -7,6 +7,8 @@
  */
 export type GameAction =
   | 'interact' // talk to things, ride rides, toss a coin in the fountain
+  // The second chip over the same thing. Pad only (X): E and F stay `interact`.
+  | 'interactSecond'
   // Hop on a tap. With a jet pack worn and room to fly, held past a beat it
   // becomes the jet pack too — hold to climb, let go for gravity to take
   // over. One button, so there is nothing extra to learn: see `Player.ts`'s
@@ -50,10 +52,11 @@ export type GameAction =
  * its own proximity radius whether the press was theirs; a flower 1.2 m away
  * stole the press from the station chip a child was actually looking at.
  */
-export type InteractFreeAction = Exclude<GameAction, 'interact'>;
+export type InteractFreeAction = Exclude<GameAction, 'interact' | 'interactSecond'>;
 
 export const GAME_ACTIONS: readonly GameAction[] = [
   'interact',
+  'interactSecond',
   'jump',
   'cancel',
   'menu',
@@ -152,6 +155,7 @@ export const KEYBOARD_MOVE_BINDINGS: Readonly<Record<string, readonly [number, n
 export const GAMEPAD_ACTION_BINDINGS: Readonly<Record<number, GameAction>> = {
   0: 'jump',
   1: 'cancel',
+  2: 'interactSecond', // X presses the second chip when two show (Jim, 24 Dec 2026)
   3: 'interact', // Y uses it, as E does (Jim, 24 Dec 2026)
   4: 'photo', // LB: drops a power in Keeb-Kerb
   5: 'inventory', // RB: opens the Cute-o-dex (was Select, which now opens the map)

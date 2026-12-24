@@ -373,6 +373,17 @@ export class InputSystem {
   }
 
   /**
+   * The second-chip edge (pad X), taken once — {@link takeInteractPress}'s twin,
+   * and excluded from {@link justPressed} for the same reason: which chip it
+   * means is only known to `world/Selection.ts`.
+   */
+  takeInteractSecondPress(): boolean {
+    if (!this.pressed.has('interactSecond')) return false;
+    this.pressed.delete('interactSecond');
+    return true;
+  }
+
+  /**
    * The interact edge, taken once.
    *
    * Every other action may be read by anyone, any number of times, because

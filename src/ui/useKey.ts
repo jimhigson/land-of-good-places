@@ -28,3 +28,18 @@ export function useKeyHtml(): string {
     `<span class="use-key__pad" aria-hidden="true">${USE_PAD_BUTTON_LABEL}</span></kbd>`
   );
 }
+
+/** The pad button for the second chip over a thing. See `GAMEPAD_ACTION_BINDINGS`. */
+export const SECOND_PAD_BUTTON_LABEL = 'X';
+
+/**
+ * A chip's keycap for a key other than E: the key on a keyboard, and on a pad
+ * either its own circled button (`padLabel`, the second chip's X) or nothing —
+ * the third chip has no pad button, so a pad shows no key rather than a wrong one.
+ */
+export function chipKeyHtml(key: string, padLabel: string | null): string {
+  const pad = padLabel
+    ? `<span class="use-key__pad use-key__pad--x" aria-hidden="true">${padLabel}</span>`
+    : '';
+  return `<kbd class="use-key"><span class="use-key__kb">${key}</span>${pad}</kbd>`;
+}
