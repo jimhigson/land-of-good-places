@@ -151,7 +151,8 @@ export const GAMEPAD_ACTION_BINDINGS: Readonly<Record<number, GameAction>> = {
   0: 'jump',
   2: 'interact',
   1: 'cancel',
-  3: 'photo',
+  3: 'interact', // Y uses it, as E does (Jim, 24 Dec 2026)
+  4: 'photo', // LB: was Y. Opens the map (`Game`) and drops a power in Keeb-Kerb
   6: 'zoomOut',
   7: 'zoomIn',
   8: 'inventory',

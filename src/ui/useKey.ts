@@ -1,0 +1,30 @@
+/**
+ * **The "use it" key as a hint: E on a keyboard, a circled Y on a controller.**
+ *
+ * Jim, 24 Dec 2026: with a pad the hint must show Y in a circle instead of E.
+ * `InputSystem.lastDevice` is the one owner of which device she is using, and
+ * `Game` copies it to `<html data-input>` each frame ({@link setHintDevice});
+ * both letters are in the markup and CSS shows the right one, so a hint never
+ * needs rebuilding when she picks up the pad. Touch shows what it always did.
+ */
+export type HintDevice = 'keyboard' | 'gamepad';
+
+/** The controller button that does what E does. See `GAMEPAD_ACTION_BINDINGS`. */
+export const USE_PAD_BUTTON_LABEL = 'Y';
+
+let current: HintDevice | null = null;
+
+/** Called every frame; writes only on a change. */
+export function setHintDevice(device: HintDevice): void {
+  if (device === current) return;
+  current = device;
+  document.documentElement.dataset.input = device;
+}
+
+/** The keycap for the main "use it" key: `E`, or a circled `Y` while a pad is in use. */
+export function useKeyHtml(): string {
+  return (
+    '<kbd class="use-key"><span class="use-key__kb">E</span>' +
+    `<span class="use-key__pad" aria-hidden="true">${USE_PAD_BUTTON_LABEL}</span></kbd>`
+  );
+}

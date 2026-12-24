@@ -5850,3 +5850,30 @@ body:has(.parkmap[data-open='true']) #app {
   text-wrap: balance;
 }
 
+
+/* The "use it" keycap: E on a keyboard, a circled yellow Y on a controller
+   (`ui/useKey.ts`; `Game` keeps `<html data-input>` current). */
+.use-key__pad {
+  display: none;
+}
+html[data-input='gamepad'] .use-key__kb {
+  display: none;
+}
+html[data-input='gamepad'] .use-key__pad {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.5em;
+  height: 1.5em;
+  border-radius: 50%;
+  background: #f7c82e;
+  color: #4a3a52;
+  border: 0.125rem solid #c99a10;
+  font-weight: 900;
+  line-height: 1;
+}
+html[data-input='gamepad'] kbd.use-key {
+  background: transparent;
+  border: 0;
+  padding: 0;
+}

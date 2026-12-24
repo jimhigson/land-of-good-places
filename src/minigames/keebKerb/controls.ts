@@ -5,7 +5,7 @@ import type { KeebInput } from './sim';
  * A gamepad, as the park's `InputSystem` reads it (its one reader, handed to
  * every mini-game as `frame.input.pad`): the stick or d-pad walks and, held
  * down, swallows; A (the park's 'jump') jumps, floats and answers a card; X
- * (its 'interact') inhales, spits and uses a power; Y (its 'photo') drops one.
+ * (its 'interact') inhales, spits and uses a power; LB (its 'photo', formerly Y) drops one.
  * Start (its 'menu') pauses, and in the pause menu A or Start resumes and B
  * (its 'cancel') quits: the game owns the pad's Start and B
  * (`MiniGame.ownsPadStartAndBack`), so B never leaves from play.
