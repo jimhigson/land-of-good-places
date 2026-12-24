@@ -541,6 +541,9 @@ export class InputSystem {
       this.moveYValue = moveY;
       if (keyboardActive) this.lastDeviceUsed = 'keyboard';
     }
+    // A pad button held is a pad in use too, not only its stick: the on-screen
+    // key hints (`ui/useKey.ts`) show Y rather than E from the first press.
+    if (this.padHeld.size > 0) this.lastDeviceUsed = 'gamepad';
     this.moveAmountValue = clamp(Math.hypot(this.moveXValue, this.moveYValue), 0, 1);
     // Recorded before tap-to-move gets a look in, so it means "hands on the
     // controls", not "the character is moving".

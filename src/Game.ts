@@ -9,6 +9,7 @@ import { Engine } from './core/Engine';
 import { Loop, type LoopTick } from './core/Loop';
 import { IsoCamera } from './core/IsoCamera';
 import { InputSystem, PointerControls } from './core/input';
+import { setHintDevice } from './ui/useKey';
 import { GAMEPAD_ACTION_BINDINGS, type InteractFreeAction } from './core/input/actions';
 import { isTouchDevice } from './core/device';
 import {
@@ -2709,12 +2710,12 @@ export class Game {
     // The map beside the park shuts itself the frame anything else takes the
     // park, and follows her about while nothing does — see `ParkMap.update`.
     this.parkMap.update();
-    // **Y on a pad opens and shuts the map** (Jim, 16 Dec 2026), as `M` does on
+    // **LB on a pad opens and shuts the map** (was Y, 16 Dec 2026; Y became "use it" on 24 Dec), as `M` does on
     // a keyboard and the ☰ menu's Map pill does by touch: the same `toggle`,
-    // so the same refusals and the same split. Y is button 3, which
+    // so the same refusals and the same split. LB is button 4, which
     // `GAMEPAD_ACTION_BINDINGS` names `photo`: the park has no photo mode, and
     // the one thing that does read it, Keeb-Kerb's "drop a power", is a curtain
-    // game the map is refused over anyway — so Y keeps that meaning there.
+    // game the map is refused over anyway — so LB keeps that meaning there.
     // Read off the pad alone (`gamepadFrame`), not as `justPressed('photo')`,
     // which the keyboard's P would also answer; an edge, so a Y still held as a
     // curtain game ends does not open the map on the way out.
@@ -3273,6 +3274,7 @@ export class Game {
   private updateHud(tick: LoopTick): void {
     this.hud.setFps(tick.fps);
     this.hud.setGamepadConnected(this.input.gamepadConnected);
+    setHintDevice(this.input.lastDevice);
     // Nothing to hop while a slide has hold of you or while a panel is up, and
     // the buttons sit right where the view of the ride — or the panel's own OK
     // button — is. See {@link screenIsBusy}.
