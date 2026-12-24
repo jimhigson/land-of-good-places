@@ -9,6 +9,7 @@ import {
 } from '../state';
 import { DEX_ITEMS } from '../world/building/shops/catalogue';
 import { isTouchDevice } from '../core/device';
+import { useKeyHtml } from './useKey';
 import { ART } from '../art/style/artPalette';
 import { saveFlags } from '../state/flags';
 import { BOOKS, PICTURE_BOOKS, bookCollectionId } from '../world/library/books';
@@ -818,7 +819,7 @@ export class CuteODex {
       hint.className = 'shop-hint dex-tray-hint';
       hint.innerHTML = isTouchDevice()
         ? '<span>Tap a cute thing to use it!</span>'
-        : '<kbd>C</kbd> open &amp; close · arrows choose · <kbd>E</kbd> use it';
+        : '<kbd>C</kbd> open &amp; close · arrows choose · ' + useKeyHtml() + ' use it';
       this.tray.append(hint);
       return;
     }
