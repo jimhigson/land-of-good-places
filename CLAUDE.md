@@ -1259,6 +1259,20 @@ The same holds for anything else Jim assigns per-task — a role, a constraint, 
 tool. When he chooses for a piece of work, that choice belongs in the handoff
 and travels with the work, not with the agent that happened to be holding it.
 
+## Secrets
+
+**`secrets.md` lists every secret in the game and exactly how to find it** —
+the Cute-o-dex's Secrets page, the things she *does* rather than buys. Jim, 24
+December 2026: *"write all secrets into a markdown file in the repo, with
+detailed instructions where to find them … update this as we make new ones"*.
+
+**Keep it current in the same PR as the change.** Adding a secret to
+`src/state/secrets.ts`, removing one, or changing how one is earned means
+updating its entry in `secrets.md`. So does moving anything an entry tells
+you to look for: a hiding place, a button's words, a bookcase, a timing, or a
+deep link. The file is the one owner of the list, and the page is how a grown-up
+finds them. A PR that changes a secret and not the page is not finished.
+
 ## Before you design anything
 
 - **GAME_DESIGN.md** is the canonical record of what the family asked for. Its
