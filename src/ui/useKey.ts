@@ -43,3 +43,16 @@ export function chipKeyHtml(key: string, padLabel: string | null): string {
     : '';
   return `<kbd class="use-key"><span class="use-key__kb">${key}</span>${pad}</kbd>`;
 }
+
+/**
+ * The Cute-o-dex's key: C on a keyboard, a "Start" pill on a controller
+ * (`GAMEPAD_ACTION_BINDINGS` button 9). Same two-spans-and-CSS trick as the use key.
+ */
+export const DEX_PAD_BUTTON_LABEL = 'Start';
+
+export function dexKeyHtml(): string {
+  return (
+    '<kbd class="use-key"><span class="use-key__kb">C</span>' +
+    `<span class="use-key__pad use-key__pad--start" aria-hidden="true">${DEX_PAD_BUTTON_LABEL}</span></kbd>`
+  );
+}
