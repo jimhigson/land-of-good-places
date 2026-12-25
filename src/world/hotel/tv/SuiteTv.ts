@@ -685,7 +685,6 @@ export class SuiteTv {
     if (id === this.channel) return;
     this.channel = id;
     this.show(id).rewind();
-    this.seekForTesting();
     this.glow = 0;
     this.sincePicture = Infinity;
   }

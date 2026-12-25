@@ -12,7 +12,7 @@ Cute-o-dex total and its completion prize, and they are saved with her game.
 disagree, the file is right, and this page needs fixing (see CLAUDE.md,
 "Secrets").
 
-There are **8** secrets.
+There are **9** secrets.
 
 | | Secret | Card says, once found | Where |
 |---|---|---|---|
@@ -24,6 +24,7 @@ There are **8** secrets.
 | 📖 | Story listener | You sat and listened to a whole story! | The Library |
 | 📚 | Big reader | You read every chapter book! | The Library |
 | 🐉 | Dragon friend | You found the baby dragon in the den! | The Library's secret den |
+| 🦎 | Axolotl fan | You watched the whole axolotl film! | The hotel suite's telly |
 
 Links below go to the live park, `https://landofgoodplaces.blockstack.ing`.
 
@@ -187,6 +188,39 @@ https://landofgoodplaces.blockstack.ing/library-den goes straight into the den
 with the shelf open. It's a developer link, so it skips the finding and **does
 not** award the card.
 
+## 🦎 Axolotl fan
+
+**Watch the axolotl documentary, "Axolotls!", from its first shot to its last.**
+
+1. Go up to the hotel's guest suite and sit on the sofa in front of the big
+   telly. The documentary is the first channel, and it is the one that comes on
+   by itself:
+   https://landofgoodplaces.blockstack.ing/hotel-tv
+2. Stay sat and let it play. It lasts **about 1 minute 43 seconds** (102.75
+   seconds), and ends on the shot of all four axolotls with the words
+   *"Goodbye, axolotls!"*.
+3. The card comes the moment that last line finishes. It shows up when she
+   stands from the sofa.
+
+The film **loops**, so "the end" is the end of one showing that she watched
+from the start:
+
+- Sitting down, and switching to a channel, always start the film from its
+  first shot, so a showing cannot be joined in the middle.
+- Changing channel partway (and coming back) starts it again from the top.
+- Turning the telly off, or standing up partway, also starts it again from the
+  top next time. Neither counts.
+- Only the axolotl channel can earn it. The park tour and Keeb-Kerb cannot.
+
+On the card, the picture is the **pink axolotl from the film**: a silhouette
+until she has watched it, then in full colour.
+
+To see the ending without sitting through the whole film:
+https://landofgoodplaces.blockstack.ing/hotel-tv?filmEnd=8
+starts the film 8 seconds before its end (change the number to taste, or leave
+`filmEnd` empty for 8). It plays out for real from there, so the card comes
+after those 8 seconds.
+
 ---
 
 ## For testing
@@ -195,6 +229,8 @@ These developer links mark secrets as found without doing them:
 
 - `/cute-o-dex?collect=secret.dust`: any secret's id, from
   `src/state/secrets.ts`. Comma-separate several.
+- `/hotel-tv?filmEnd=8`: the axolotl film starts 8 seconds from its end, for the
+  Axolotl fan card (see above).
 - `/cute-o-dex?all`: everything in the Cute-o-dex, every secret included.
 
 They change the save on whatever browser opens them. Don't open them on
