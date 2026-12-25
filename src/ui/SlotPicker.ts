@@ -1,3 +1,4 @@
+import { screens, workedBy } from '../core/input/Screens';
 import { hexToCss } from '../core/palette';
 import { kidLookOf } from '../entities/kidLook';
 import { stateFromSave, walksInParade, type GameState, type InventoryItem } from '../state';
@@ -88,6 +89,7 @@ export class SlotPicker {
   /** The picture-filling chain — see {@link fillPictures}. */
   private fillHandle = 0;
   private hold: HoldButton | null = null;
+  private readonly leaveScreens: () => void;
 
   constructor(
     container: HTMLElement,
@@ -103,6 +105,14 @@ export class SlotPicker {
     this.root.className = 'shop-panel slot-picker';
     this.root.dataset.open = 'true';
     container.append(this.root);
+    this.leaveScreens = screens.add({
+      name: 'slotPicker',
+      root: this.root,
+      isOpen: () => !this.closed,
+      back: () => {
+        if (this.hold) this.showBoard();
+      },
+    });
 
     this.showBoard();
   }
@@ -311,6 +321,7 @@ export class SlotPicker {
     window.clearTimeout(this.closeTimer);
     cancelAnimationFrame(this.fillHandle);
     this.cancelHold();
+    this.leaveScreens();
     this.root.remove();
   }
 
@@ -344,8 +355,7 @@ class HoldButton {
     button.addEventListener('pointerup', this.release);
     button.addEventListener('pointercancel', this.release);
     button.addEventListener('pointerleave', this.release);
-    button.addEventListener('keydown', this.onKeyDown);
-    button.addEventListener('keyup', this.onKeyUp);
+    workedBy(button, { press: () => this.press(), release: this.release });
     button.addEventListener('blur', this.release);
     // A long press is a context menu on some phones; this one is ours.
     button.addEventListener('contextmenu', this.swallow);
@@ -358,18 +368,6 @@ class HoldButton {
     event.preventDefault();
     this.button.setPointerCapture?.(event.pointerId);
     this.press();
-  };
-
-  private readonly onKeyDown = (event: KeyboardEvent): void => {
-    if (event.key !== ' ' && event.key !== 'Enter') return;
-    event.preventDefault();
-    if (!event.repeat) this.press();
-  };
-
-  private readonly onKeyUp = (event: KeyboardEvent): void => {
-    if (event.key !== ' ' && event.key !== 'Enter') return;
-    event.preventDefault();
-    this.release();
   };
 
   private readonly swallow = (event: Event): void => {

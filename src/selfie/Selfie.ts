@@ -188,15 +188,11 @@ export class Selfie {
     return this.lens;
   }
 
-  /** The keys and the pad: nothing until there is a photo to choose about, but Escape and B, which call it off. */
-  control(): void {
-    if (this.print) this.print.control(this.host.input);
-    else if (this.phase === 'pose' && (this.host.input.justPressed('menu') || this.host.input.justPressed('cancel'))) this.goHome();
-  }
-
-  /** The use button: presses the lit one of Save and Skip. */
-  pressChosen(): void {
-    this.print?.pressChosen();
+  /** The keys and the pad: nothing but Escape and B, which call it off, and then the photo's own buttons (false: they are `Screens`'). */
+  control(): boolean {
+    if (this.print) return false;
+    if (this.phase === 'pose' && (this.host.input.justPressed('menu') || this.host.input.justPressed('cancel'))) this.goHome();
+    return true;
   }
 
   /** One frame, wall-clock seconds: the park's own clock is stopped. After the park's frame, before it is drawn. */

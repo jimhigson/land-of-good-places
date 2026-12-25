@@ -15,10 +15,14 @@
  *    name, that is a picture (not one flat colour) with her face in the middle;
  * 3. afterwards she, her pets, the camera and the park are as they were, and
  *    nothing of it is left on screen;
- * 4. Skip saves nothing, by keys and by pad too.
+ * 4. Skip saves nothing, by keys and by pad too, and Enter alone saves;
+ * 5. with no pets it is a photo of her alone;
+ * 6. where a press would take none (asleep), there is no button, and in
+ *    Keeb-Kerb, where LB is the game's own, LB takes none.
  *
  * `SELFIE_BREAK=crowd` puts every pet in the middle, `SELFIE_BREAK=leave` leaves
- * them where the photo had them; each must turn this red.
+ * them where the photo had them, `SELFIE_BREAK=anywhere` lets one start
+ * wherever she is; each must turn this red.
  */
 import { mkdirSync, readFileSync } from 'node:fs';
 import { chromium, type Page } from 'playwright-core';
@@ -116,6 +120,30 @@ const watchPets = (page: Page): Promise<void> =>
     };
     look();
   });
+
+type Pad = { timestamp: number; buttons: unknown[] };
+const plugPad = (page: Page): Promise<void> =>
+  page.evaluate(() => {
+    const pad = { index: 0, id: 'check', connected: true, mapping: 'standard', timestamp: 1, axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, touched: false, value: 0 })) };
+    (window as unknown as { checkPad: typeof pad }).checkPad = pad;
+    navigator.getGamepads = () => [pad as unknown as Gamepad];
+    window.dispatchEvent(Object.assign(new Event('gamepadconnected'), { gamepad: pad }));
+  });
+const pressPad = async (page: Page, index: number): Promise<void> => {
+  for (const down of [true, false]) {
+    await page.evaluate(([at, on]) => {
+      const { checkPad } = window as unknown as { checkPad: Pad };
+      checkPad.buttons[at as number] = { pressed: on, touched: on, value: on ? 1 : 0 };
+      checkPad.timestamp += 1;
+    }, [index, down] as const);
+    await page.waitForTimeout(150);
+  }
+};
+const taking = (page: Page): Promise<boolean> => page.evaluate(() => (window as unknown as { game: any }).game.selfie !== null);
+/** `SELFIE_BREAK=anywhere`: nothing refuses her one. */
+const letAnywhere = async (page: Page): Promise<void> => {
+  if (BREAK === 'anywhere') await page.evaluate(() => void ((window as unknown as { game: any }).game.selfieMayStart = () => true));
+};
 
 const photo = (page: Page): Promise<unknown> => page.waitForSelector('.selfie-photo img', { timeout: WAIT_MS });
 const over = async (page: Page, how: string): Promise<void> => {
@@ -237,31 +265,60 @@ try {
       await page.keyboard.press('ArrowRight', { delay: 150 });
       await page.keyboard.press('Space', { delay: 150 });
       await over(page, 'P, right, Space');
-      await page.evaluate(() => {
-        const pad = { index: 0, id: 'check', connected: true, mapping: 'standard', timestamp: 1, axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, touched: false, value: 0 })) };
-        (window as unknown as { checkPad: typeof pad }).checkPad = pad;
-        navigator.getGamepads = () => [pad as unknown as Gamepad];
-        window.dispatchEvent(Object.assign(new Event('gamepadconnected'), { gamepad: pad }));
-      });
-      const press = async (index: number): Promise<void> => {
-        for (const down of [true, false]) {
-          await page.evaluate(([at, on]) => {
-            const { checkPad } = window as unknown as { checkPad: { timestamp: number; buttons: unknown[] } };
-            checkPad.buttons[at as number] = { pressed: on, touched: on, value: on ? 1 : 0 };
-            checkPad.timestamp += 1;
-          }, [index, down] as const);
-          await page.waitForTimeout(150);
-        }
-      };
-      await press(4); // LB
+      await plugPad(page);
+      await pressPad(page, 4); // LB
       await photo(page);
-      await press(1); // B
+      await pressPad(page, 1); // B
       await over(page, 'LB, B');
       expect(saves === 1, `${name}: skipping saved ${saves - 1} files`);
+
+      // No pets with her at all, and kept with one press.
+      await page.evaluate(async () => {
+        const state = '/src/state/index.ts';
+        const { gameStore } = await import(state);
+        for (const pet of gameStore.get().inventory.filter((item: { following: boolean }) => item.following)) gameStore.setFollowing(pet.uid, false);
+      });
+      await page.waitForFunction(() => (window as unknown as { game: any }).game.parade.companions.length === 0, null, { timeout: WAIT_MS });
+      await page.keyboard.press('KeyP');
+      await photo(page);
+      const alone = await measure(page);
+      expect(alone.pets.length === 0 && Math.abs(alone.face.x) < 0.2 && Math.abs(alone.face.y) < 0.4, `${name}: with no pets, ${alone.pets.length} pets, her face at ${alone.face.x.toFixed(2)}, ${alone.face.y.toFixed(2)}`);
+      const kept = page.waitForEvent('download', { timeout: WAIT_MS });
+      await page.keyboard.press('Enter', { delay: 150 });
+      await kept;
+      await over(page, 'P, Enter');
+      expect(saves === 2, `${name}: Enter saved ${saves - 1} files`);
     }
     console.log(`check:selfie — ${name}: ${seen.pets.length} pets in the photo, ${picture.width} by ${picture.height}, ${picture.colours} colours, ${Math.round(bytes.length / 1024)} KB, "${file.suggestedFilename()}"`);
     await context.close();
   }
+
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const page = await context.newPage();
+  page.on('pageerror', (error) => failures.push(`elsewhere: the page threw — ${String(error)}`));
+  await page.goto(`${BASE}/hotel-suite?seed=${CANONICAL_PARK_SEED}`);
+  const button = page.locator('#hud-menu .pill--selfie');
+  await button.waitFor({ state: 'visible', timeout: BOOT_MS });
+  await letAnywhere(page);
+  await page.evaluate(() => {
+    const { hotel } = (window as unknown as { game: any }).game.world;
+    hotel.interactZones().find((zone: { id: string }) => zone.id.startsWith('hotel-bed-')).actions()[0].run();
+  });
+  await page.waitForFunction(() => (window as unknown as { game: any }).game.world.hotel.isNapping, null, { timeout: WAIT_MS });
+  await page.waitForTimeout(300);
+  expect(!(await button.isVisible()), 'asleep: the button is there');
+  await page.keyboard.press('KeyP');
+  await page.waitForTimeout(300);
+  expect(!(await taking(page)), 'asleep: P took a selfie');
+
+  await page.goto(`${BASE}/keeb-kerb?level=1&seed=${CANONICAL_PARK_SEED}`);
+  await page.waitForFunction(() => (window as unknown as { game?: any }).game?.miniGames.phase === 'play', null, { timeout: BOOT_MS });
+  await letAnywhere(page);
+  await plugPad(page);
+  await pressPad(page, 4); // LB
+  expect(!(await taking(page)), 'Keeb-Kerb: LB took a selfie');
+  await context.close();
+  console.log('check:selfie — asleep there is no button, and LB in Keeb-Kerb is its own');
 } finally {
   await browser.close().catch(() => {});
 }
