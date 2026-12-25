@@ -12,11 +12,11 @@ import type { Chute, ChuteWearer } from './Chute';
 
 /** Her body as the canopy lies on it, metres up from her feet and across: her middle and her big round head. */
 const BODY = { up: 0.55, r: 0.36 } as const;
-const HEAD = { up: 1.4, r: 0.8 } as const;
+const HEAD = { up: 1.42, r: 0.86 } as const;
 /** A hat standing this far over that is lain on too: a ball under its tip, wide enough that the cloth's grid cannot pass it by, and one halfway down. */
 const HAT_OVER = 0.05;
-const HAT_R = 0.24;
-const HAT_FOOT_R = 0.42;
+const HAT_R = 0.36;
+const HAT_FOOT_R = 0.5;
 
 const _at = /* @__PURE__ */ new Vector3();
 
@@ -39,7 +39,7 @@ export class HerPack implements ChuteWearer {
     // Her own bag, away under it: hidden, never lost (`backpacks.ts`'s `setHidden`).
     player.model.setJetpackWorn(on || (player.wornJetpack?.isWorn ?? false));
     const top = player.topHeight;
-    this.hat = top > HEAD.up + HEAD.r + HAT_OVER ? top - HAT_R : 0;
+    this.hat = top > HEAD.up + HEAD.r + HAT_OVER ? top - HAT_R + 0.05 : 0;
   }
 
   straps(left: Vector3, right: Vector3): void {

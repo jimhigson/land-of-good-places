@@ -22,8 +22,9 @@ import { TREELINE_TREE_TOP } from './treeModel';
  *   still shows over it,
  *
  * and never come nearer than the park's own. Below about 35 m — every ride
- * that keeps near the ground, the balloon's whole cruise — that leaves the
- * park's own fog exactly as it was; above, the haze moves out with the view.
+ * that keeps near the ground — that leaves the park's own fog exactly as it
+ * was; above, the haze moves out with the view: the balloon's cruise
+ * (`balloon/flight.ts`'s `CRUISE_HEIGHT`) is just over that line.
  *
  * **The follow camera is not fitted** (`DayNight.fitFogTo`): it is the view
  * from the ground, and the park's own fog is set for it. It also stands

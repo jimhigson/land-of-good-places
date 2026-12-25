@@ -49,6 +49,9 @@ import { altitudeAt, groundRadiusAt, liftFromGround, upAt } from '../src/world/t
 import { PARK_SEED } from '../src/world/parkManifest.ts';
 import { gameStore } from '../src/state/index.ts';
 import { shopItem } from '../src/world/building/shops/catalogue.ts';
+import { Chute, HER_CHUTE } from '../src/world/balloon/Chute.ts';
+import { ChuteCloth, type ClothBall } from '../src/world/balloon/chuteCloth.ts';
+import { HerPack } from '../src/world/balloon/herPack.ts';
 import { ParachuteJump } from '../src/world/balloon/ParachuteJump.ts';
 import { LANDING_ROOM, PET_LANDING_ROOM } from '../src/world/balloon/landing.ts';
 import { PARK_EDGE_SOLID } from '../src/world/parkEdgeLeash.ts';
@@ -306,6 +309,10 @@ controls.push(`open ground near the gate: ${lawn ? `(${lawn.x.toFixed(1)}, ${law
 if (!lawn) fail('control: not one spot near the gate passes the measures — they refuse everything, so a refusal below means nothing');
 for (const line of controls) say(`  control: ${line}`);
 
+/** Her chute and her pack, as `BalloonRide` keeps them, for the jumps below made without a balloon. */
+const herChute = new Chute(HER_CHUTE);
+const herPack = new HerPack(player as never);
+
 // ------------------------------------------------------------------ 2. a control jump: the rule switched off, over that roof
 
 if (roof) {
@@ -318,6 +325,8 @@ if (roof) {
       drawn: { topUnder: () => -Infinity, topNear: () => -Infinity } as never,
     },
     player as never,
+    herChute,
+    herPack,
     null,
     { feet: liftFromGround(roof.x, roof.z, 25, new Vector3()), facing: 0, carried: { x: 0, z: 0 } },
   );
@@ -329,7 +338,8 @@ if (roof) {
     blind.update({ dt: 1 / 30, elapsed, frame: 0, input, playerPosition: player.position, cameraForward: camera.forward } as never);
     spot = blind.landingSpot ? { ...blind.landingSpot } : spot;
   }
-  blind.dispose();
+  blind.group.removeFromParent();
+  for (const fallen of blind.fallen()) if (fallen.chute !== herChute) fallen.chute.dispose();
   const fault = spot ? landingFault(spot.x, spot.z, LANDING_ROOM) : 'never landed';
   say(`  control: a jump with the landing rule off, over ${roof.what}, came down at ${spot ? `(${spot.x.toFixed(1)}, ${spot.z.toFixed(1)})` : '?'}: ${fault ?? 'ACCEPTED'}`);
   if (fault === null) fail('control: a jump with the landing rule switched off, over a roof, was not caught — the jumps below mean nothing');
@@ -561,7 +571,7 @@ for (const kind of OVER) {
   for (const [pushX, pushY] of PUSHES) {
     settle();
     const top = Math.max(0, drawnOn(spot.x, spot.z).over);
-    const drop = new ParachuteJump({ physics, drawn: obstacles }, player as never, parade as never, {
+    const drop = new ParachuteJump({ physics, drawn: obstacles }, player as never, herChute, herPack, parade as never, {
       feet: liftFromGround(spot.x, spot.z, top + 8, new Vector3()),
       facing: 0.4,
       carried: { x: 0, z: 0 },
@@ -582,7 +592,11 @@ for (const kind of OVER) {
     input.moveY = 0;
     const faults: string[] = [];
     if (drop.active) faults.push(`never landed: ${drop.heightNow.toFixed(2)} m over the ground ${seconds.toFixed(0)} s on`);
-    drop.dispose();
+    drop.group.removeFromParent();
+    for (const fallen of drop.fallen()) {
+      if (fallen.chute !== herChute) fallen.chute.dispose();
+      fallen.wearer.wearPack('off');
+    }
     const at = landed as { x: number; z: number } | null;
     if (at && !player.riding) {
       const fault = landingFault(at.x, at.z, LANDING_ROOM);
@@ -599,6 +613,127 @@ for (const kind of OVER) {
   }
 }
 for (const drop of drops) say(`  ${drop.ok ? 'ok  ' : 'FAIL'} ${drop.label}`);
+
+// ------------------------------------------------------------------ 3aa. the canopy: cloth that comes down over her, and goes
+
+/** The cloth may dip this far into her between its grid points, metres: under a finger's width in the picture. */
+const DIPS = 0.06;
+/** It must all be gone this long after her feet touch, seconds. */
+const GONE_BY = 4.5;
+/** The strings are tied no higher than this over her feet, metres: the shoulders of the pack, never the top of her 2.12 m head. */
+const TIED_UNDER = 1.75;
+
+/** What she has on, drawn: every shown mesh of hers. */
+function shownOnHer(): Set<string> {
+  const shown = new Set<string>();
+  player.group.traverse((node) => {
+    if (!(node instanceof Mesh)) return;
+    for (let up: Object3D | null = node; up; up = up === player.group ? null : up.parent) if (!up.visible) return;
+    shown.add(node.uuid);
+  });
+  return shown;
+}
+
+/**
+ * Her chute let go over her as she stands on the lawn: how it did, and every
+ * fault. `lain` false drops it as if nobody were under it — the control.
+ */
+function drape(fps: number, lain: boolean): { faults: string[]; report: string } {
+  const faults: string[] = [];
+  const spot = lawn!;
+  settle();
+  player.teleport(spot.x, spot.z, 0.7);
+  tick(0.3);
+  const dt = 1 / fps;
+  const before = shownOnHer();
+  herPack.wearPack('flying');
+  player.group.updateMatrixWorld(true);
+  const flying = shownOnHer();
+  if (![...flying].some((id) => !before.has(id))) faults.push('no pack on her back while she flies');
+  if (![...before].some((id) => !flying.has(id))) faults.push('her own bag is still showing under the parachute pack');
+  const left = new Vector3();
+  const right = new Vector3();
+  herPack.straps(left, right);
+  for (const tied of [left, right]) {
+    const up = player.group.worldToLocal(tied.clone()).y; // flat-ok: up her own body
+    if (up > TIED_UNDER) faults.push(`a string is tied ${up.toFixed(2)} m up her: over her shoulders`);
+  }
+  herChute.pack();
+  scene.add(herChute.root);
+  const at = left.clone().add(right).multiplyScalar(0.5);
+  for (let t = 0; t < 2; t += dt) herChute.hang(dt, at, player.group.quaternion, 1, left, right);
+  herChute.letGo();
+  herPack.wearPack('landed');
+
+  const balls: { at: Vector3; r: number }[] = [];
+  herPack.lieOn({ ball: (x: number, y: number, z: number, r: number) => balls.push({ at: new Vector3(x, y, z), r }) } as never);
+  const { cloth, root } = herChute;
+  const p = new Vector3();
+  const world3 = (k: number, into: Vector3): Vector3 => root.localToWorld(into.set(cloth.at[k * 3]!, cloth.at[k * 3 + 1]!, cloth.at[k * 3 + 2]!));
+  let deepest = 0;
+  let under = 0;
+  let seconds = 0;
+  let covered = 0;
+  const corners = [new Vector3(), new Vector3(), new Vector3()] as const;
+  for (; seconds < GONE_BY + 2; ) {
+    seconds += dt;
+    if (!herChute.fall(dt, lain ? herPack : null)) break;
+    for (let k = 0; k < cloth.count; k += 1) {
+      world3(k, p);
+      under = Math.max(under, -altitudeAt(p.x, p.y, p.z));
+    }
+    // The middle of every triangle, where the cloth between its points sags in.
+    for (let k = 0; k < cloth.triangles.length; k += 3) {
+      for (let c = 0; c < 3; c += 1) world3(cloth.triangles[k + c]!, corners[c]!);
+      p.copy(corners[0]).add(corners[1]).add(corners[2]).divideScalar(3);
+      for (const ball of balls) deepest = Math.max(deepest, ball.r - p.distanceTo(ball.at));
+    }
+    // Lying there, just before it starts to go: how much of the way round her it hangs.
+    if (Math.abs(seconds - 2.5) <= dt / 2) {
+      const sides = new Set<number>();
+      for (let k = 0; k < cloth.count; k += 1) {
+        const mine = player.group.worldToLocal(world3(k, p));
+        if (Math.hypot(mine.x, mine.z) < 1.6 && mine.y > 0.2 && mine.y < 2) sides.add(Math.floor(((Math.atan2(mine.x, mine.z) + Math.PI) / (2 * Math.PI)) * 7.999)); // flat-ok: her own body's frame
+      }
+      covered = sides.size;
+    }
+  }
+  herPack.wearPack('off');
+  herChute.root.removeFromParent();
+  const after = shownOnHer();
+  if (after.size !== before.size || [...before].some((id) => !after.has(id))) faults.push('she is not wearing what she wore before the jump: her own bag did not come back');
+  if (deepest > DIPS) faults.push(`the canopy went ${deepest.toFixed(2)} m into her`);
+  if (under > 0.005) faults.push(`the canopy went ${under.toFixed(3)} m into the ground`);
+  if (covered < 6) faults.push(`the canopy hangs round only ${covered} eighths of her`);
+  if (seconds > GONE_BY) faults.push(`the canopy was still there ${seconds.toFixed(1)} s after she landed`);
+  return { faults, report: `at ${fps} fps: ${(deepest * 1000).toFixed(0)} mm into her at worst, ${(under * 1000).toFixed(0)} mm into the ground, round ${covered} eighths of her, gone after ${seconds.toFixed(1)} s` };
+}
+
+if (lawn) {
+  const through = drape(60, false);
+  say(`  control: the canopy dropped as if nobody were under it: ${through.faults.join('; ') || 'ACCEPTED'}`);
+  if (!through.faults.some((fault) => fault.includes('into her'))) fail('control: a canopy dropped straight through her was not caught — the drapes below mean nothing');
+  for (const fps of [30, 60, 120]) {
+    const { faults, report } = drape(fps, true);
+    say(`  ${faults.length === 0 ? 'ok  ' : 'FAIL'} the canopy, ${report}${faults.length ? ` — ${faults.join('; ')}` : ''}`);
+    for (const fault of faults) fail(`the canopy at ${fps} fps: ${fault}`);
+  }
+}
+{
+  // The same fall at any frame rate: the cloth has one step of its own.
+  const lie: ClothBall[] = [{ x: 0.2, y: -0.7, z: 0, r: 0.8 }];
+  const ends = [30, 60, 120].map((fps) => {
+    const cloth = new ChuteCloth({ radius: 1.75, lineLength: 2.3, segments: 24, rings: 8 }, [0]);
+    cloth.ground.fill(-2);
+    for (let i = 0; i < 2 * fps; i += 1) cloth.step(1 / fps, 1, []);
+    for (let i = 0; i < 2 * fps; i += 1) cloth.step(1 / fps, null, lie);
+    return cloth.at;
+  });
+  let apart = 0;
+  for (const end of ends) for (let i = 0; i < end.length; i += 1) apart = Math.max(apart, Math.abs(end[i]! - ends[0]![i]!));
+  say(`  ${apart < 1e-3 ? 'ok  ' : 'FAIL'} the canopy falls the same at 30, 60 and 120 fps: ${(apart * 1000).toFixed(3)} mm apart`);
+  if (!(apart < 1e-3)) fail(`the canopy falls differently at different frame rates: ${apart.toFixed(3)} m apart`);
+}
 
 // ------------------------------------------------------------------ 3b. out of the balloon
 

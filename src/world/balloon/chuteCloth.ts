@@ -157,10 +157,13 @@ export class ChuteCloth {
       this.spare -= CLOTH_STEP;
       this.clock += CLOTH_STEP;
       this.move(open);
-      if (open === null) this.hold(balls);
       moved = true;
+      if (open !== null) continue;
+      this.hold(balls);
+      // Every step, not once a frame: the air's hold on it is by the way it faces.
+      this.face();
     }
-    if (moved) this.face();
+    if (moved && open !== null) this.face();
   }
 
   private move(open: number | null): void {
