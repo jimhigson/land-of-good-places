@@ -57,7 +57,15 @@ import { promisify } from 'node:util';
 import { SUPPORTED_PARK_SEEDS } from '../src/world/prebuilt/parkFileName.ts';
 
 /**
- * Jim's park, and the canonical one.
+ * The canonical park, and the kept one whose control is thrown hardest.
+ *
+ * **Park 11 since 25 Dec 2026**, when park 2 (Jim's, the pin until then) was
+ * retired with the cut to eight parks. This ride measured that day on the
+ * other seven, control against the game as it is, in J (thrown past 52): park 0
+ * 422 / 5, 1 461 / 3, 6 1 / 2 (not thrown, so it would assert nothing), 10
+ * 469 / 1, 11 479 / 4, 13 364 / 14, 15 460 / 2.
+ *
+ * Before that:
  *
  * **Park 8 stood in for park 2 for a day**, the swap the seed's, not the
  * assertion's. When the chute was first run out onto the pit's floor
@@ -72,7 +80,7 @@ import { SUPPORTED_PARK_SEEDS } from '../src/world/prebuilt/parkFileName.ts';
  * the sixteen that day, in J: 463, 93, 241, 478, 543, 417 (park 5), 477, 440,
  * 2, 10, 64, 0, 413, 419, 4, and park 15 never pressed.
  */
-const PARKS = [2, 5] as const;
+const PARKS = [11, 5] as const;
 
 /**
  * **The steady frame rate she rides at**: Jim's 120 Hz Mac. Slower, the same
