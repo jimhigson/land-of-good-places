@@ -356,9 +356,14 @@ export class RideLift extends Lift<RideLiftStop> {
     this.toWorld(x, stop.y, z, guest.at);
   }
 
+  /** A lift that only brings people down (`RideLiftSite.boardAt`): the Skyride's way out is not called from the ground. */
+  get downOnly(): boolean {
+    return this.site.boardAt !== undefined;
+  }
+
   /** The 'Lift' tap target at each door: a tap walks her there and calls it, as the castle's does. */
   interactZones(): InteractZone[] {
-    return this.stops.map((stop) => {
+    return this.stops.filter((stop) => stop.index === 1 || !this.downOnly).map((stop) => {
       const at = this.toWorld(0, stop.y, (stop.index === 1 ? 1 : -1) * (RIDE_LIFT_HALF_DEPTH + 0.2), new Vector3());
       const stand = this.standAt(stop.index, new Vector3());
       return {
@@ -415,7 +420,7 @@ export class RideLift extends Lift<RideLiftStop> {
     const player = this.deps.player();
     if (!player) return null;
     const { x, y, z } = player.position;
-    return this.stops.find((stop) => this.isAtDoors(stop.index, x, y, z)) ?? null;
+    return this.stops.find((stop) => (stop.index === 1 || !this.downOnly) && this.isAtDoors(stop.index, x, y, z)) ?? null;
   }
 
   protected override atDoors(player: Player, here: RideLiftStop): boolean {
