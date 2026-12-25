@@ -1,4 +1,6 @@
 import type { GamepadFrame } from '../../core/input/InputSystem';
+import { createHeldKeys } from '../../core/input/heldKeys';
+import { createHeldPointer } from '../../core/input/heldPointer';
 import type { KeebInput } from './sim';
 
 /**
@@ -24,8 +26,8 @@ const MOUSE_HOP_HELD = 0.3;
  * The mini-game framework hands every game one button, which is the right
  * answer for a fairground stall and not enough for a platformer: she has to
  * walk, jump and inhale. So, as the water fight does (`waterFight/controls.ts`),
- * this reads its own keys on `window` in the capture phase, and its own touch
- * buttons, and ignores the framework's hold.
+ * this reads its own keys, and its own touch buttons, and ignores the
+ * framework's hold.
  *
  * Keys: ← → or A D walk; Space, ↑, W or Z jump (press again in the air to
  * puff up and float); X, J or Shift inhale, and spit a star when full — or,
@@ -45,6 +47,7 @@ const DOWN_KEYS = new Set(['ArrowDown', 'KeyS']);
 const DROP_KEYS = new Set(['KeyQ']);
 /** Keys that also say "yes, go on" on a card. */
 const CONFIRM_KEYS = new Set(['Enter', ...JUMP_KEYS]);
+const OUR_KEYS = [LEFT_KEYS, RIGHT_KEYS, ACTION_KEYS, DOWN_KEYS, DROP_KEYS, CONFIRM_KEYS];
 
 export type ButtonRole = 'jump' | 'action' | 'drop';
 
@@ -80,7 +83,6 @@ export interface KeebControls {
 }
 
 export function createControls(touch: boolean): KeebControls {
-  const keys = new Set<string>();
   let confirmQueued = false;
   let stepQueued = 0;
   let touchSeen = touch;
@@ -112,69 +114,34 @@ export function createControls(touch: boolean): KeebControls {
   const padPointers = new Map<number, number>();
   const buttonPointers: Record<ButtonRole, Set<number>> = { jump: new Set(), action: new Set(), drop: new Set() };
   const cleanups: (() => void)[] = [];
-  /** The mouse, held down over the game rather than on a button. */
-  let mouseHeld = false;
-  let mouseX = 0;
-  let mouseY = 0;
   let mouseMove = 0;
   let mouseJump = false;
   let mouseHopFor = 0;
 
-  const onKeyDown = (event: KeyboardEvent): void => {
-    const code = event.code;
-    const ours =
-      LEFT_KEYS.has(code) ||
-      RIGHT_KEYS.has(code) ||
-      JUMP_KEYS.has(code) ||
-      ACTION_KEYS.has(code) ||
-      DOWN_KEYS.has(code) ||
-      DROP_KEYS.has(code) ||
-      code === 'Enter';
-    if (!ours) return;
+  const keys = createHeldKeys({
     // Arrows and Space scroll the page; nothing scrolls under a game.
-    event.preventDefault();
-    if (event.repeat) return;
-    keys.add(code);
-    if (JUMP_KEYS.has(code)) jumpLatch = true;
-    if (ACTION_KEYS.has(code)) actionLatch = true;
-    if (DROP_KEYS.has(code)) dropLatch = true;
-    if (DOWN_KEYS.has(code)) downLatch = true;
-    if (CONFIRM_KEYS.has(code)) confirmQueued = true;
-    if (LEFT_KEYS.has(code)) stepQueued = -1;
-    if (RIGHT_KEYS.has(code)) stepQueued = 1;
-  };
-  const onKeyUp = (event: KeyboardEvent): void => {
-    keys.delete(event.code);
-  };
-  /** A lost focus lets go of everything: a child must not be left walking. */
-  const onBlur = (): void => {
-    keys.clear();
-    padPointers.clear();
-    buttonPointers.jump.clear();
-    buttonPointers.action.clear();
-    buttonPointers.drop.clear();
-    mouseHeld = false;
-  };
-  // Not in the capture phase: a press on a button or a card stops before it gets here.
-  const onMouse = (event: PointerEvent): void => {
-    if (event.pointerType !== 'mouse') return;
-    mouseX = event.clientX;
-    mouseY = event.clientY;
-    if (event.type === 'pointerdown' && event.button === 0) mouseHeld = true;
-    else if (event.type !== 'pointermove') mouseHeld = false;
-  };
-  const MOUSE_EVENTS = ['pointerdown', 'pointermove', 'pointerup', 'pointercancel'] as const;
-  for (const type of MOUSE_EVENTS) window.addEventListener(type, onMouse);
-  cleanups.push(() => {
-    for (const type of MOUSE_EVENTS) window.removeEventListener(type, onMouse);
+    keeps: (code) => OUR_KEYS.some((set) => set.has(code)),
+    pressed: (code) => {
+      if (JUMP_KEYS.has(code)) jumpLatch = true;
+      if (ACTION_KEYS.has(code)) actionLatch = true;
+      if (DROP_KEYS.has(code)) dropLatch = true;
+      if (DOWN_KEYS.has(code)) downLatch = true;
+      if (CONFIRM_KEYS.has(code)) confirmQueued = true;
+      if (LEFT_KEYS.has(code)) stepQueued = -1;
+      if (RIGHT_KEYS.has(code)) stepQueued = 1;
+    },
+    letGo: () => {
+      padPointers.clear();
+      buttonPointers.jump.clear();
+      buttonPointers.action.clear();
+      buttonPointers.drop.clear();
+    },
   });
-  window.addEventListener('keydown', onKeyDown, { capture: true });
-  window.addEventListener('keyup', onKeyUp, { capture: true });
-  window.addEventListener('blur', onBlur);
+  /** The mouse, held down over the game rather than on a button. */
+  const mouse = createHeldPointer('mouse');
   cleanups.push(() => {
-    window.removeEventListener('keydown', onKeyDown, { capture: true });
-    window.removeEventListener('keyup', onKeyUp, { capture: true });
-    window.removeEventListener('blur', onBlur);
+    keys.dispose();
+    mouse.dispose();
   });
 
   /**
@@ -200,10 +167,8 @@ export function createControls(touch: boolean): KeebControls {
 
   function axis(): number {
     let move = 0;
-    for (const code of keys) {
-      if (LEFT_KEYS.has(code)) move -= 1;
-      if (RIGHT_KEYS.has(code)) move += 1;
-    }
+    if (keys.any(LEFT_KEYS)) move -= 1;
+    if (keys.any(RIGHT_KEYS)) move += 1;
     for (const direction of padPointers.values()) move += direction;
     if (pad) move += pad.move;
     move += mouseMove;
@@ -215,19 +180,14 @@ export function createControls(touch: boolean): KeebControls {
     return false;
   }
 
-  function anyKey(set: ReadonlySet<string>): boolean {
-    for (const code of keys) if (set.has(code)) return true;
-    return false;
-  }
-
   return {
     read(): KeebInput {
       const input = {
         move: axis(),
-        jump: jumpLatch || anyKey(JUMP_KEYS) || buttonPointers.jump.size > 0 || (pad?.jump ?? false) || mouseJump,
-        action: actionLatch || anyKey(ACTION_KEYS) || buttonPointers.action.size > 0 || (pad?.action ?? false),
-        drop: dropLatch || anyKey(DROP_KEYS) || buttonPointers.drop.size > 0 || (pad?.drop ?? false),
-        down: downLatch || anyKey(DOWN_KEYS) || padDown() || (pad?.down ?? false),
+        jump: jumpLatch || keys.any(JUMP_KEYS) || buttonPointers.jump.size > 0 || (pad?.jump ?? false) || mouseJump,
+        action: actionLatch || keys.any(ACTION_KEYS) || buttonPointers.action.size > 0 || (pad?.action ?? false),
+        drop: dropLatch || keys.any(DROP_KEYS) || buttonPointers.drop.size > 0 || (pad?.drop ?? false),
+        down: downLatch || keys.any(DOWN_KEYS) || padDown() || (pad?.down ?? false),
       };
       jumpLatch = false;
       actionLatch = false;
@@ -284,9 +244,9 @@ export function createControls(touch: boolean): KeebControls {
     },
 
     comeToMouse(feetX: number, feetY: number, above: number, dt: number): void {
-      const dx = mouseX - feetX;
-      mouseMove = mouseHeld && Math.abs(dx) > MOUSE_NEAR ? Math.sign(dx) : 0;
-      if (mouseHeld && feetY - mouseY > above) {
+      const dx = mouse.x - feetX;
+      mouseMove = mouse.down && Math.abs(dx) > MOUSE_NEAR ? Math.sign(dx) : 0;
+      if (mouse.down && feetY - mouse.y > above) {
         mouseJump = mouseHopFor < MOUSE_HOP_HELD;
         mouseHopFor = (mouseHopFor + dt) % MOUSE_HOP_EVERY;
       } else {
@@ -398,7 +358,6 @@ export function createControls(touch: boolean): KeebControls {
     dispose(): void {
       for (const cleanup of cleanups) cleanup();
       cleanups.length = 0;
-      keys.clear();
     },
   };
 }

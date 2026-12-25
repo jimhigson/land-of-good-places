@@ -1,4 +1,5 @@
 import { GAMEPAD_DEADZONE } from '../constants';
+import { createHeldKeys } from './heldKeys';
 import { applyRadialDeadzone } from './InputSystem';
 
 /** Where to draw the on-screen stick: where the finger went down, and where it is. */
@@ -49,26 +50,18 @@ const NOTHING: StickReading = { x: 0, y: 0, wants: false, dragging: false, touch
  */
 export function createHeldStick(options: HeldStickOptions): HeldStick {
   const { pad, range, deadzone, ignore } = options;
-  const keys = new Set<string>();
   let pointerId: number | null = null;
+  // Alt-tabbing away with a key down must not leave it turning for ever.
+  const keys = createHeldKeys({
+    letGo: () => {
+      pointerId = null;
+    },
+  });
   let originX = 0;
   let originY = 0;
   let currentX = 0;
   let currentY = 0;
 
-  const onKeyDown = (event: KeyboardEvent): void => {
-    keys.add(event.code);
-    // The arrows scroll the page on a laptop otherwise.
-    if (event.code.startsWith('Arrow')) event.preventDefault();
-  };
-  const onKeyUp = (event: KeyboardEvent): void => {
-    keys.delete(event.code);
-  };
-  const onBlur = (): void => {
-    // Alt-tabbing away with a key down must not leave it turning for ever.
-    keys.clear();
-    pointerId = null;
-  };
   const onPointerDown = (event: PointerEvent): void => {
     if (pointerId !== null || ignore?.(event)) return;
     pointerId = event.pointerId;
@@ -87,9 +80,6 @@ export function createHeldStick(options: HeldStickOptions): HeldStick {
     pointerId = null;
   };
 
-  window.addEventListener('keydown', onKeyDown);
-  window.addEventListener('keyup', onKeyUp);
-  window.addEventListener('blur', onBlur);
   window.addEventListener('pointerdown', onPointerDown, true);
   window.addEventListener('pointermove', onPointerMove, true);
   window.addEventListener('pointerup', onPointerUp, true);
@@ -100,10 +90,10 @@ export function createHeldStick(options: HeldStickOptions): HeldStick {
       let x = 0;
       let y = 0;
 
-      if (keys.has('ArrowLeft') || keys.has('KeyA')) x -= 1;
-      if (keys.has('ArrowRight') || keys.has('KeyD')) x += 1;
-      if (keys.has('ArrowUp') || keys.has('KeyW')) y += 1;
-      if (keys.has('ArrowDown') || keys.has('KeyS')) y -= 1;
+      if (keys.held.has('ArrowLeft') || keys.held.has('KeyA')) x -= 1;
+      if (keys.held.has('ArrowRight') || keys.held.has('KeyD')) x += 1;
+      if (keys.held.has('ArrowUp') || keys.held.has('KeyW')) y += 1;
+      if (keys.held.has('ArrowDown') || keys.held.has('KeyS')) y -= 1;
       let wants = x !== 0 || y !== 0;
 
       const pads = typeof navigator !== 'undefined' && typeof navigator.getGamepads === 'function' ? navigator.getGamepads() : [];
@@ -154,10 +144,7 @@ export function createHeldStick(options: HeldStickOptions): HeldStick {
     },
 
     dispose(): void {
-      keys.clear();
-      window.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('keyup', onKeyUp);
-      window.removeEventListener('blur', onBlur);
+      keys.dispose();
       window.removeEventListener('pointerdown', onPointerDown, true);
       window.removeEventListener('pointermove', onPointerMove, true);
       window.removeEventListener('pointerup', onPointerUp, true);

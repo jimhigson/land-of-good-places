@@ -480,7 +480,7 @@ class WaterFight implements MiniGame {
         }
         if (
           this.resultTime > RESULT_LOCKOUT &&
-          (controls.pointerReleased || (input.hold && !this.holdPrevious) || input.quit ||
+          (controls.pointer.released || (input.hold && !this.holdPrevious) || input.quit ||
             this.resultTime > RESULT_TIMEOUT)
         ) {
           this.reportResult();
@@ -524,7 +524,7 @@ class WaterFight implements MiniGame {
       this.addPoints(POINTS_RAINBOW);
     }
 
-    controls.endFrame();
+    controls.pointer.endFrame();
   }
 
   // ------------------------------------------------------------------- player
@@ -542,8 +542,8 @@ class WaterFight implements MiniGame {
     // The pointer takes precedence over `input.hold`, and has to: the framework
     // merges "a finger is down anywhere" into `hold` as well, so reading both
     // would charge twice and fire twice from one tap.
-    if (controls.pointerPressed) {
-      const tapped = this.childAtScreen(controls.pointerX, controls.pointerY);
+    if (controls.pointer.pressed) {
+      const tapped = this.childAtScreen(controls.pointer.x, controls.pointer.y);
       if (tapped >= 0 && tapped !== this.playerIndex) {
         this.beginCharge(player, tapped);
         this.pointerCharging = true;
@@ -551,23 +551,23 @@ class WaterFight implements MiniGame {
       } else {
         // Grass: walk there. Tap-to-move, exactly as in the park, so the one
         // control a child already knows carries into the garden.
-        this.setWalkGoalFromScreen(controls.pointerX, controls.pointerY);
+        this.setWalkGoalFromScreen(controls.pointer.x, controls.pointer.y);
       }
     }
 
-    if (this.pointerCharging && controls.pointerDown) {
+    if (this.pointerCharging && controls.pointer.down) {
       player.charge = clamp01(player.charge + dt / CHARGE_SECONDS);
     }
 
-    if (this.pointerCharging && controls.pointerReleased) {
+    if (this.pointerCharging && controls.pointer.released) {
       this.fire(this.playerIndex);
       this.pointerCharging = false;
     }
 
     // Dragging on the grass keeps re-aiming the walk, which is what a finger
     // sliding across a screen obviously means.
-    if (!this.pointerCharging && controls.pointerDown && controls.dragged) {
-      this.setWalkGoalFromScreen(controls.pointerX, controls.pointerY);
+    if (!this.pointerCharging && controls.pointer.down && controls.pointer.dragged) {
+      this.setWalkGoalFromScreen(controls.pointer.x, controls.pointer.y);
     }
 
     // --- and the keyboard? ----------------------------------------------------
