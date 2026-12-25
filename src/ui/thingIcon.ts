@@ -369,7 +369,7 @@ function loadBodies(thing: IconThing): Promise<unknown> | null {
  * share at a time behind the bus, or behind the first cover over the park
  * (`Game.parkWarmup`'s hold), alongside the park's own warm-up.
  */
-const warmQueue: IconThing[] = [];
+const warmQueue: (IconThing | (() => void))[] = [];
 const warmQueued = new Set<string>();
 
 /** Queues pictures to be made behind a cover — see {@link warmQueue}. */
@@ -380,6 +380,11 @@ export function queueIconWarm(things: Iterable<IconThing>): void {
     warmQueued.add(key);
     warmQueue.push(thing);
   }
+}
+
+/** Queues pictures somebody else keeps — the park map's faces — to be made behind the same covers. */
+export function queuePictureWarm(jobs: Iterable<() => void>): void {
+  warmQueue.push(...jobs);
 }
 
 /** True once `thing`'s picture is made (or known to be nothing) — a chip asks, so it redraws when one arrives. */
@@ -400,8 +405,9 @@ export function iconWarmPending(): number {
 export function warmIcons(budgetMs: number): boolean {
   const started = performance.now();
   while (warmQueue.length > 0 && performance.now() - started < budgetMs) {
-    const thing = warmQueue.shift();
-    if (thing) picture(thing, 'small');
+    const next = warmQueue.shift();
+    if (typeof next === 'function') next();
+    else if (next) picture(next, 'small');
   }
   return warmQueue.length > 0;
 }

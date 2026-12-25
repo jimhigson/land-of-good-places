@@ -63,6 +63,12 @@ export interface NpcAvatar {
    */
   drawnParts?(visit: (node: Object3D, geometry: BufferGeometry) => void): void;
   /**
+   * **Her head as a real model**, for a still picture of her own face — see
+   * {@link headPortrait}, which is how to ask. Set by the instanced crowd,
+   * whose rig is empty stand-ins; absent for a real model, whose `head` is it.
+   */
+  portrait?(): Object3D;
+  /**
    * Set only by the instanced crowd — `NpcSystem` reads this to know whether
    * a character needs `KidCrowd.crowd.commit()` each frame. A one-off
    * `CharacterModel`-backed avatar is a real scene-graph object with no
@@ -146,6 +152,16 @@ export function creatureAvatar(handle: CreatureHandle): NpcAvatar {
     height: handle.height,
     setExpression: (expression) => handle.setExpression(expression),
   };
+}
+
+/**
+ * **Her own head, to take a picture of**: skin, hair, eyes and hat as the park
+ * draws her, facing down its own +Z, with her resting expression. The one way
+ * to ask an {@link NpcAvatar} for it, whichever kind it is. Hers to keep:
+ * draw it, never change it.
+ */
+export function headPortrait(avatar: NpcAvatar): Object3D {
+  return avatar.portrait?.() ?? avatar.rig.head;
 }
 
 /**
