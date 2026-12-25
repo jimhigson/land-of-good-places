@@ -246,6 +246,8 @@ export class CuteODex {
   private cubbies: Cubby[] = [];
   /** The chosen cubby's id, kept across redraws. */
   private selectedId: string | null = null;
+  /** The thing up front to be looked at, when it is not a fresh collection. */
+  private viewingId: string | null = null;
   /** False after a steer has moved the choice, until the stick comes back towards the middle. */
   private steerArmed = true;
 
@@ -513,6 +515,7 @@ export class CuteODex {
       if (this.reveal.waiting && this.current) this.reveals.unshift(this.current);
       this.reveal.cancel();
       this.current = null;
+      this.viewingId = null;
       this.heldId = null;
       this.shelf?.hold(null);
     }
@@ -553,7 +556,9 @@ export class CuteODex {
   pressChosen(): void {
     if (!this.open || this.prizeShowing()) return;
     if (this.reveal.active) {
-      this.revealPress();
+      // Up front for a look: pressing again uses it. A fresh collection just goes home.
+      if (this.viewingOnly) this.reveal.usePress();
+      else this.revealPress();
       return;
     }
     if (this.selectedId === null) {
@@ -561,7 +566,10 @@ export class CuteODex {
       if (first) this.choose(first.entry.id);
       return;
     }
-    this.tray.querySelector<HTMLButtonElement>('.dex-use')?.click();
+    // Chosen and found: bring it up front, with its use offered there.
+    const chosen = this.cubbies.find((cubby) => cubby.entry.id === this.selectedId);
+    if (chosen?.entry.found) this.view(chosen.entry.id);
+    else this.tray.querySelector<HTMLButtonElement>('.dex-use')?.click();
   }
 
   dispose(): void {
@@ -601,7 +609,10 @@ export class CuteODex {
         this.shelfLoading = false;
         if (this.disposed) return;
         const shelf = new DexShelfView(this.viewport, {
-          pick: (id) => this.choose(id, true),
+          pick: (id) => {
+            this.choose(id, true);
+            this.view(id);
+          },
           // The books' heading ⭐ (#717) replays the library's celebration,
           // the way the book's own ⭐ replays the dex's.
           star: (key) => {
@@ -631,6 +642,7 @@ export class CuteODex {
   /** The thing has flown into its space: the shelf has it back, and it is the one chosen. */
   private landed(id: string): void {
     this.current = null;
+    this.viewingId = null;
     this.heldId = null;
     this.shelf?.hold(null);
     this.nextRevealAt = performance.now() + NEXT_REVEAL_MS;
@@ -661,7 +673,10 @@ export class CuteODex {
     // A new thing on screen: any key at all sends it home.
     if (this.reveal.active) {
       event.preventDefault();
-      this.revealPress();
+      // Up front for a look, the use keys use it; any other key puts it back.
+      if (this.viewingOnly && (event.code === 'Enter' || event.code === 'Space' || event.code === 'KeyE')) {
+        this.reveal.usePress();
+      } else this.revealPress();
       return;
     }
     // The page keys scroll the shelf a screenful, as they would a page.
@@ -793,6 +808,66 @@ export class CuteODex {
     };
   }
 
+  /** What the chosen thing can do: nothing until it is found. */
+  private usesFor(cubby: Cubby, state: GameState): DexUse[] {
+    const { entry } = cubby;
+    if (!entry.found || entry.thing.kind === 'secret') return [];
+    if (entry.thing.kind === 'book') {
+      const bookId = entry.thing.book.id;
+      return [
+        {
+          label: 'Read it again!',
+          run: () => {
+            // Close first: the book pauses the park itself, and must not open on
+            // top of the Cute-o-dex's own pause.
+            this.close();
+            this.reader?.open(bookId);
+          },
+        },
+      ];
+    }
+    return dexUses(entry.id, state);
+  }
+
+  /**
+   * Brings a thing she has found up to the camera — the same moment as when
+   * she first collects it (`DexReveal`), with its first use offered on a
+   * button there. Jim, 25 Dec 2026: *"selecting any item in the cute-o-dex
+   * should bring it up front to the camera, like when first collected."* A
+   * thing not found stays a mystery and is never shown.
+   */
+  private view(id: string): void {
+    if (this.reveal.active || this.prizeShowing()) return;
+    const cubby = this.cubbies.find((candidate) => candidate.entry.id === id);
+    if (!cubby || !cubby.entry.found) return;
+    const use = this.usesFor(cubby, gameStore.get())[0] ?? null;
+    this.current = null;
+    this.viewingId = id;
+    this.heldId = id;
+    this.shelf?.hold(id);
+    this.bringIntoView(id, 'center', false);
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    this.reveal.show(
+      {
+        thing: cubby.entry.thing,
+        name: cubby.entry.name,
+        again: false,
+        home: () => this.shelf?.homeRect(id) ?? null,
+        view: { use },
+      },
+      () => this.landed(id),
+    );
+  }
+
+  /** A thing is up front just to be looked at (and maybe used), not newly collected. */
+  get viewing(): boolean {
+    return this.viewingOnly;
+  }
+
+  private get viewingOnly(): boolean {
+    return this.reveal.active && this.viewingId !== null;
+  }
+
   /**
    * Chooses a cubby: it is ringed, its thing hops round, and the tray says
    * what it can do. `tapped`: a finger or a click chose it, so it also gets the
@@ -835,25 +910,11 @@ export class CuteODex {
     where.className = 'dex-tray-where';
     words.append(name, where);
 
-    const uses: DexUse[] = [];
+    const uses = this.usesFor(cubby, state);
     if (!entry.found) where.textContent = 'Not found yet';
     else if (entry.thing.kind === 'secret') where.textContent = entry.thing.secret.done;
-    else if (entry.thing.kind === 'book') {
-      where.textContent = 'Read it!';
-      const bookId = entry.thing.book.id;
-      uses.push({
-        label: 'Read it again!',
-        run: () => {
-          // Close first: the book pauses the park itself, and must not open on
-          // top of the Cute-o-dex's own pause.
-          this.close();
-          this.reader?.open(bookId);
-        },
-      });
-    } else {
-      where.textContent = dexWhere(entry.id, state);
-      uses.push(...dexUses(entry.id, state));
-    }
+    else if (entry.thing.kind === 'book') where.textContent = 'Read it!';
+    else where.textContent = dexWhere(entry.id, state);
 
     const actions = document.createElement('div');
     actions.className = 'dex-tray-uses';

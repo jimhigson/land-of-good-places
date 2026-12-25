@@ -2356,6 +2356,27 @@ kbd {
   text-shadow: 0 0.1875rem 0 rgba(74, 58, 82, 0.45);
 }
 
+.dex-reveal-use {
+  pointer-events: auto;
+  padding: 0.375rem 1.25rem 0.5rem;
+  border: 0.1875rem solid #fff;
+  border-radius: 999px;
+  background: var(--lgp-pink-deep);
+  color: #fff;
+  font: inherit;
+  font-size: var(--lgp-text-md);
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.dex-reveal-use[hidden] {
+  display: none;
+}
+
+.dex-reveal-tag[hidden] {
+  display: none;
+}
+
 .dex-reveal-hint {
   margin: 0;
   font-size: var(--lgp-text-md);
