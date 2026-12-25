@@ -44,6 +44,51 @@ function cached<T extends Texture>(key: string, build: () => T): T {
   return texture;
 }
 
+/**
+ * The lawn under a fall of snow: soft white drifts, with a few blades of the
+ * grass still poking through so it reads as a snowy lawn and not as a blank.
+ */
+export function snowyGrassTexture(repeat = 26): CanvasTexture {
+  return cached(`snow:${repeat}`, () => {
+    const size = 512;
+    const { canvas, ctx } = createCanvas(size);
+    const rng = new Rng(0x5a0e1);
+    ctx.fillStyle = hexToCss(PALETTE.snow);
+    ctx.fillRect(0, 0, size, size);
+    for (let i = 0; i < 70; i += 1) {
+      const x = rng.range(0, size);
+      const y = rng.range(0, size);
+      const r = rng.range(28, 92);
+      const gradient = ctx.createRadialGradient(x, y, 0, x, y, r);
+      const tone = rng.chance(0.5) ? PALETTE.blossomWhite : PALETTE.snowShade;
+      gradient.addColorStop(0, `${hexToCss(tone)}66`);
+      gradient.addColorStop(1, `${hexToCss(tone)}00`);
+      ctx.fillStyle = gradient;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.lineCap = 'round';
+    for (let tuft = 0; tuft < 34; tuft += 1) {
+      const tx = rng.range(16, size - 16);
+      const ty = rng.range(16, size - 16);
+      ctx.strokeStyle = hexToCss(rng.chance(0.5) ? PALETTE.grass : PALETTE.grassDark);
+      ctx.globalAlpha = rng.range(0.35, 0.7);
+      for (let blade = 0; blade < 3; blade += 1) {
+        const x = tx + rng.range(-5, 5);
+        const lean = rng.range(-3, 3);
+        ctx.lineWidth = rng.range(1, 2);
+        ctx.beginPath();
+        ctx.moveTo(x, ty);
+        ctx.lineTo(x + lean, ty - rng.range(4, 9));
+        ctx.stroke();
+      }
+    }
+    ctx.globalAlpha = 1;
+    return finish(canvas, repeat);
+  });
+}
+
 /** Soft blotchy grass with little blades and the odd daisy. */
 export function grassTexture(repeat = 26): CanvasTexture {
   return cached(`grass:${repeat}`, () => {
