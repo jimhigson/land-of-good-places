@@ -170,6 +170,8 @@ function drawnOn(x: number, z: number): { over: number; what: string } {
   raycaster.far = 80;
   for (const hit of raycaster.intersectObjects(drawnRoots, true)) {
     if (!(hit.object instanceof Mesh) || !hit.object.visible || moving(hit.object)) continue;
+    // The pool of light under a lamp: drawn over the ground, nothing to stand on or in.
+    if (hit.object.name === 'lamp-ground-glow' || hit.object.parent?.name.startsWith('lamp-ground-glow')) continue;
     let shown = true;
     for (let node: Object3D | null = hit.object; node; node = node.parent) if (!node.visible) shown = false;
     if (!shown) continue;
