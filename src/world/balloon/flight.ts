@@ -33,7 +33,7 @@ import { groundRadiusAt, liftFromGround } from '../terrain';
  */
 export const CRUISE_HEIGHT = 36;
 /** How high it goes straight up off the deck, metres, before it sets off, still climbing: over the trees. */
-const SETS_OFF_AT = 14;
+export const SETS_OFF_AT = 14;
 /** How steadily it climbs from there to its cruise, and comes down from it at the end, metres up per metre along. */
 const CLIMB = 0.32;
 /** The least air between the basket's bottom and anything under or beside it, metres. */

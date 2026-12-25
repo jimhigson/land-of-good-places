@@ -1710,3 +1710,20 @@ builds, checks and packs it into `src/art/assets/santaHat.glb` (21 KB) and
 It is made for a head **one unit wide**, its origin in the middle of the band, so
 `createSantaHat(headWidth)` in `src/art/models/santaHat.ts` fits her, the crowd,
 the pets and the RiPika statues with one shared geometry.
+
+## Parachute pack (#1046)
+
+Jim, 25 December 2026: *"they should be wearing a parachute normally and the
+strings come from a pack on their back"*.
+
+**Sculta.** `art/sculta/parachute_pack.sculta` is the source and
+`art/sculta/parachute_pack_constants.sculta` is generated from
+`src/art/models/parachutePackDimensions.ts`.
+`node --import ./scripts/ts-extension-resolver-register.mjs scripts/build-parachute-pack.mts`
+builds it, measures that the risers clear her head and end where the strings
+are tied, and packs it into `src/art/assets/parachutePack.glb` and
+`parachutePackGlb.ts`. Nodes: `pack`, `flap`, `straps`, `buckle`, `risers`.
+
+`createParachutePack(scale, colour)` in `src/art/models/parachutePack.ts` puts it
+on her back at `jetpackAnchor`, and on each pet smaller in its own colour. The
+canopy is no model: it is a cloth (`src/world/balloon/chuteCloth.ts`).

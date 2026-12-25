@@ -5,7 +5,7 @@ import type { Physics } from '../../physics/Physics';
 import { edgeRadiusAt, PARK_BOUNDARY } from '../boundary';
 import { distanceToPath } from '../pathGraph';
 import { groundRadiusAt } from '../terrain';
-import { CRUISE_HEIGHT } from './flight';
+import { SETS_OFF_AT } from './flight';
 import type { ObstacleTops } from './flight';
 
 /**
@@ -47,8 +47,8 @@ const OFF_THE_PATH = 0.6;
 const FROM_OTHER_TARGETS = 3;
 /** How far the rails of anything overhead stay from the balloon's middle, metres. */
 const FROM_RAILS = BALLOON_ENVELOPE_RADIUS + 3;
-/** The column over the deck that must be clear, metres: the balloon, risen to its cruise height. */
-const COLUMN = BALLOON_HEIGHT + CRUISE_HEIGHT;
+/** The column over the deck that must be clear, metres: the balloon, risen to where it sets off along its loop (`flight.ts`, which clears everything from there on). */
+const COLUMN = BALLOON_HEIGHT + SETS_OFF_AT;
 /** Room to walk round the deck's edge with nothing solid in it, metres: her width and a little. */
 const ROOM_ROUND_IT = 2 * PLAYER_RADIUS + 0.2;
 /** The most the lawn may rise or fall across the deck, metres. */
