@@ -12,7 +12,7 @@ import { ColourWheelPicker } from './ColourWheelPicker';
 import { catalogueThing, thingIcon, thingIconHtml, thingKey, type IconThing } from './thingIcon';
 import { OptionCarousel } from './OptionCarousel';
 import type { KidLook } from '../entities/kidLook';
-import type { IconName } from '../core/icons';
+import { iconSvg, type IconName } from '../core/icons';
 
 /**
  * The character creator: name, skin tone, hair colour and style, eye colour,
@@ -1075,8 +1075,8 @@ export class CharacterCreation {
     goButton.type = 'submit';
     goButton.className = 'shop-buy charcreate-go';
     goButton.innerHTML = this.wardrobe
-      ? '<span class="emoji">👗</span><span>All done!</span>'
-      : '<span class="emoji">🚌</span><span>Let’s go!</span>';
+      ? `<span class="emoji">${iconSvg('shirt')}</span><span>All done!</span>`
+      : `<span class="emoji">${iconSvg('bus')}</span><span>Let’s go!</span>`;
     footer.append(goButton);
 
     form.append(body, footer);

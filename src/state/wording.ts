@@ -40,9 +40,9 @@ export interface ShopWords {
    * other is exactly the failure this file exists to prevent.
    */
   readonly pastLower: string;
-  /** The button's emoji — a basket you fill, or a shopping bag you pay for. */
+  /** The button's drawing — a basket you fill, or a shopping bag you pay for. */
   readonly glyph: IconName;
-  /** The whole button label, glyph and all. */
+  /** The button's word; the button draws {@link glyph} before it. */
   readonly buttonLabel: string;
   /** What a row says when a thing is not out today. */
   readonly unavailable: string;
@@ -69,7 +69,7 @@ const COLLECT: ShopWords = {
   verbLower: 'collect',
   pastLower: 'collected',
   glyph: 'basket',
-  buttonLabel: '🧺 Collect',
+  buttonLabel: 'Collect',
   unavailable: 'not out today',
   showPrice: false,
 };
@@ -79,7 +79,7 @@ const BUY: ShopWords = {
   verbLower: 'buy',
   pastLower: 'bought',
   glyph: 'bag',
-  buttonLabel: '🛍️ Buy',
+  buttonLabel: 'Buy',
   unavailable: 'not for sale today',
   showPrice: true,
 };

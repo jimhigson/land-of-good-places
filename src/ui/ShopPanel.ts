@@ -2,6 +2,7 @@ import { hexToCss } from '../core/palette';
 import { shopWords } from '../state/wording';
 import { catalogueThing, thingIcon } from './thingIcon';
 import type { IconName } from '../core/icons';
+import { iconSvg } from '../core/icons';
 
 /**
  * The purchase panel.
@@ -443,7 +444,12 @@ function setBuyLabel(row: Row, justBought: boolean): void {
     row.label.textContent = 'Not today…';
     return;
   }
-  row.label.textContent = justBought ? '✓ Yours!' : shopWords().buttonLabel;
+  if (justBought) {
+    row.label.textContent = '✓ Yours!';
+  } else {
+    const words = shopWords();
+    row.label.innerHTML = `${iconSvg(words.glyph)} ${words.buttonLabel}`;
+  }
   row.buy.dataset.bought = justBought ? 'true' : 'false';
 }
 

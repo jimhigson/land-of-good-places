@@ -13,6 +13,7 @@ import {
   type CubbyThing,
 } from './dexCubby';
 import type { ShelfThing } from './dexShelfModels';
+import { iconSvg } from '../core/icons';
 
 /**
  * **The moment she collects something** (Jim, 16 Dec 2026: *"every time you
@@ -182,7 +183,7 @@ export class DexReveal {
     this.tag.textContent = item.again ? 'Another one!' : 'New!';
     this.nameEl.textContent = item.name;
     const secret = item.thing.kind === 'secret' ? item.thing.secret.icon : null;
-    this.emoji.textContent = secret ?? '';
+    this.emoji.innerHTML = secret === null ? '' : iconSvg(secret);
     this.emoji.hidden = secret === null;
     this.renderer ??= this.createRenderer();
     this.start();

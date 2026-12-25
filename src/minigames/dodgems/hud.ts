@@ -30,6 +30,7 @@
 
 import { thingIcon } from '../../ui/thingIcon';
 import { WOBBLY_TREE_THING } from './tree';
+import { iconSvg } from '../../core/icons';
 
 const STYLE_ID = 'lgp-dodgems-styles';
 
@@ -120,11 +121,11 @@ export function createDodgemsHud(container: HTMLElement): DodgemsHud {
 
   const bumpPill = document.createElement('div');
   bumpPill.className = 'mg-pill';
-  bumpPill.innerHTML = '💥 <b>0</b> bumps';
+  bumpPill.innerHTML = `${iconSvg('burst')} <b>0</b> bumps`;
 
   const treePill = document.createElement('div');
   treePill.className = 'mg-pill dg-tree';
-  // The arena's own tree (`tree.ts`), the emoji only without WebGL.
+  // The arena's own tree (`tree.ts`), the drawn tree only without WebGL.
   const treeCount = document.createElement('span');
   treeCount.innerHTML = '<b>0</b> tree bonks';
   treePill.append(thingIcon(WOBBLY_TREE_THING, 'tree'), ' ', treeCount);
@@ -157,7 +158,7 @@ export function createDodgemsHud(container: HTMLElement): DodgemsHud {
     },
 
     setBumps(bumps: number): void {
-      bumpPill.innerHTML = `💥 <b>${bumps}</b> bump${bumps === 1 ? '' : 's'}`;
+      bumpPill.innerHTML = `${iconSvg('burst')} <b>${bumps}</b> bump${bumps === 1 ? '' : 's'}`;
     },
 
     setTreeBonks(bonks: number): void {

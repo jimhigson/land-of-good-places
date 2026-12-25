@@ -1,3 +1,4 @@
+import { iconSvg, type IconName } from '../core/icons';
 import { isTouchDevice } from '../core/device';
 import type { InputSystem } from '../core/input';
 import { setDataFlag } from './dataFlag';
@@ -120,7 +121,7 @@ export class ScreenControls {
     if (this.hopGlyph) {
       // The jet pack she is wearing, as the shop sells it (`ui/thingIcon.ts`).
       if (jetpack) this.hopGlyph.replaceChildren(thingIcon(catalogueThing(JETPACK_ID), 'rocket'));
-      else this.hopGlyph.textContent = parachute ? '\u{1FA82}' : 'hop';
+      else this.hopGlyph.innerHTML = iconSvg(parachute ? 'parachute' : 'hop');
     }
     if (this.hopLabel) this.hopLabel.textContent = parachute ? 'jump out!' : jetpack ? 'hold to fly' : 'hop';
   }
@@ -144,7 +145,8 @@ export class ScreenControls {
    * `hold` latches `jump` for as long as the thumb is down (the hop button);
    * `tap` sends one `cancel` press (the end-ride button).
    */
-  private button(className: string, glyph: string, ariaLabel: string, kind: 'hold' | 'tap' = 'hold'): HTMLButtonElement {
+  /** `glyph` is one of the game's drawings, or the plain text ✕ — a flat mark every font draws the same. */
+  private button(className: string, glyph: IconName | '✕', ariaLabel: string, kind: 'hold' | 'tap' = 'hold'): HTMLButtonElement {
     const element = document.createElement('button');
     element.type = 'button';
     element.className = className;
@@ -152,7 +154,8 @@ export class ScreenControls {
 
     const face = document.createElement('span');
     face.className = 'screen-glyph';
-    face.textContent = glyph;
+    if (glyph === '✕') face.textContent = glyph;
+    else face.innerHTML = iconSvg(glyph);
     element.append(face);
 
     // pointerdown, not click: a game button must answer on the way down, and

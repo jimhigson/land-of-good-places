@@ -1,3 +1,4 @@
+import { iconSvg } from '../core/icons';
 /**
  * "A new park is ready" — the full-screen, unskippable update notice.
  *
@@ -53,7 +54,7 @@
 export type TakeIt = () => Promise<boolean>;
 
 const LINE = 'There is a newer Land of Good Places ready for you, with new things in it.';
-const GO_LABEL = '<span class="emoji">✨</span><span>Take me there!</span>';
+const GO_LABEL = `<span class="emoji">${iconSvg('sparkle')}</span><span>Take me there!</span>`;
 
 /**
  * How long the gate says "it is still on its way" before getting out of the
@@ -108,7 +109,7 @@ export class UpdateGate {
     const card = document.createElement('div');
     card.className = 'update-gate-card';
     card.innerHTML =
-      '<div class="update-gate-glyph">🎈</div>' + '<h1 class="update-gate-title">A brand new park!</h1>';
+      `<div class="update-gate-glyph">${iconSvg('balloon')}</div>` + '<h1 class="update-gate-title">A brand new park!</h1>';
 
     this.line = document.createElement('p');
     this.line.className = 'update-gate-line';
@@ -215,7 +216,7 @@ export class UpdateGate {
   private async go(): Promise<void> {
     if (this.button.disabled) return;
     this.button.disabled = true;
-    this.button.innerHTML = '<span class="emoji">🌀</span><span>Getting it…</span>';
+    this.button.innerHTML = `<span class="emoji">${iconSvg('swirl')}</span><span>Getting it…</span>`;
     // Waits for the new build to finish downloading, if it has not yet, and
     // then asks it to take over. `false`: it never came, and the gate has
     // been stood down — there is no handover to watch.

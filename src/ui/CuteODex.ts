@@ -22,7 +22,8 @@ import { DEX_PRIZE_COPY, DexPrize, hasSeenDexPrize, markDexPrizeSeen, type Prize
 import { DexReveal } from './DexReveal';
 import { thingIconPicture } from './thingIcon';
 import { iconLabel } from './Hud';
-import type { IconName } from '../core/icons';
+import { iconSvg, warmIcons, type IconName } from '../core/icons';
+import { SHELF_ICON_PX } from './dexShelfPaint';
 
 /**
  * The Cute-o-dex — the collection book, and the shelf her things live on.
@@ -84,10 +85,10 @@ import type { IconName } from '../core/icons';
  */
 const BOOK_PRIZE_COPY: PrizeCopy = {
   label: 'You read every picture book!',
-  title: '📚 YOU READ EVERY PICTURE BOOK! 📚',
+  title: 'YOU READ EVERY PICTURE BOOK!',
   note: (name) =>
     `Dear Mummy or Daddy: <strong>${name}</strong> read every picture book in the ` +
-    'library. Please award one extra bedtime story. 📖<br>' +
+    'library. Please award one extra bedtime story.<br>' +
     '<span class="dexprize-sign">— The Library</span>',
 };
 
@@ -261,12 +262,14 @@ export class CuteODex {
   private readonly stopListening: () => void;
 
   constructor(container: HTMLElement) {
+    // The headings' and secrets' drawings, decoded now, behind the loading cover, so the shelf has them the moment it paints.
+    warmIcons([...SECTIONS.map((section) => section.glyph), KEEPSAKES.glyph, 'star', ...SECRETS.map((secret) => secret.icon)], SHELF_ICON_PX);
     // --- the menu pill ----------------------------------------------------
     this.pill = document.createElement('button');
     this.pill.type = 'button';
     this.pill.className = 'pill pill--icon pill--dex';
     iconLabel(this.pill, 'Open my Cute-o-dex');
-    this.pill.innerHTML = '<span class="emoji" aria-hidden="true">📖</span>';
+    this.pill.innerHTML = `<span class="emoji" aria-hidden="true">${iconSvg('book')}</span>`;
     // Spoken already by the pill's label, so hidden from a screen reader.
     this.pillCount = document.createElement('span');
     this.pillCount.className = 'pill-count';
@@ -290,7 +293,7 @@ export class CuteODex {
 
     const glyph = document.createElement('span');
     glyph.className = 'shop-glyph';
-    glyph.textContent = 'book';
+    glyph.innerHTML = iconSvg('book');
 
     const titles = document.createElement('div');
     titles.className = 'shop-titles';
@@ -309,7 +312,7 @@ export class CuteODex {
     this.starButton.className = 'dex-star';
     this.starButton.hidden = true;
     this.starButton.setAttribute('aria-label', 'Show the completion celebration again');
-    this.starButton.textContent = 'star';
+    this.starButton.innerHTML = iconSvg('star');
     this.starButton.addEventListener('click', () => {
       this.starButton.blur();
       this.prize.show(this.paradeItems(gameStore.get()), gameStore.get().player.name);

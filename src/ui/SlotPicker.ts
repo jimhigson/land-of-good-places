@@ -6,7 +6,7 @@ import type { SaveSlot } from '../state/slots';
 import { dexEntries } from './CuteODex';
 import { iconLabel } from './Hud';
 import { catalogueThing, thingIcon } from './thingIcon';
-import type { IconName } from '../core/icons';
+import { iconSvg, type IconName } from '../core/icons';
 
 /**
  * **"Who's playing?"** — the five saved games, as five big picture cards.
@@ -116,7 +116,7 @@ export class SlotPicker {
 
     const title = document.createElement('h2');
     title.className = 'slot-title';
-    title.innerHTML = '<span class="emoji" aria-hidden="true">🌈</span><span>Who’s playing?</span>';
+    title.innerHTML = `<span class="emoji" aria-hidden="true">${iconSvg('rainbow')}</span><span>Who’s playing?</span>`;
 
     const grid = document.createElement('div');
     grid.className = 'slot-grid';
@@ -185,7 +185,7 @@ export class SlotPicker {
     // The Cute-o-dex count, on the corner of her picture like the menu pill's.
     const dex = document.createElement('span');
     dex.className = 'slot-dex';
-    dex.innerHTML = `<span class="emoji" aria-hidden="true">📖</span><span>${facts.found}</span>`;
+    dex.innerHTML = `<span class="emoji" aria-hidden="true">${iconSvg('book')}</span><span>${facts.found}</span>`;
     portrait.append(dex);
 
     play.append(portrait, name);
@@ -193,14 +193,14 @@ export class SlotPicker {
     if (facts.when) {
       const when = document.createElement('span');
       when.className = 'slot-when';
-      when.innerHTML = `<span class="emoji" aria-hidden="true">${facts.when.glyph}</span><span>${facts.when.words}</span>`;
+      when.innerHTML = `<span class="emoji" aria-hidden="true">${iconSvg(facts.when.glyph)}</span><span>${facts.when.words}</span>`;
       play.append(when);
     }
     if (isLast) {
       const badge = document.createElement('span');
       badge.className = 'slot-badge';
       badge.setAttribute('aria-hidden', 'true');
-      badge.textContent = 'right';
+      badge.innerHTML = iconSvg('right');
       play.append(badge);
     }
     play.addEventListener('click', () => this.answer(() => this.handlers.onResume(entry.slot)));
@@ -209,7 +209,7 @@ export class SlotPicker {
     remove.type = 'button';
     remove.className = 'slot-delete';
     iconLabel(remove, `Delete ${facts.name}’s game`);
-    remove.innerHTML = '<span class="emoji" aria-hidden="true">🗑️</span>';
+    remove.innerHTML = `<span class="emoji" aria-hidden="true">${iconSvg('bin')}</span>`;
     remove.addEventListener('click', () => this.showConfirm(entry, facts));
 
     card.append(play, remove);
@@ -257,7 +257,7 @@ export class SlotPicker {
     const keep = document.createElement('button');
     keep.type = 'button';
     keep.className = 'shop-buy slot-keep';
-    keep.innerHTML = '<span class="emoji" aria-hidden="true">💖</span><span>Keep it!</span>';
+    keep.innerHTML = `<span class="emoji" aria-hidden="true">${iconSvg('heart')}</span><span>Keep it!</span>`;
     keep.addEventListener('click', () => this.showBoard());
 
     const remove = document.createElement('button');
@@ -265,7 +265,7 @@ export class SlotPicker {
     remove.className = 'slot-hold';
     remove.innerHTML =
       '<span class="slot-hold-fill" aria-hidden="true"></span>' +
-      '<span class="emoji" aria-hidden="true">🗑️</span><span>Hold to delete</span>';
+      `<span class="emoji" aria-hidden="true">${iconSvg('bin')}</span><span>Hold to delete</span>`;
     iconLabel(remove, `Hold to delete ${facts.name}’s game`);
     this.hold = new HoldButton(remove, () => this.deleted(entry.slot));
 

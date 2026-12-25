@@ -38,6 +38,7 @@ import { smootherstep, TURN_SECONDS, writeLeaf, type LeafGrid } from './pageCurl
 import { bookFaces, chapterBookFits, PAGE_CANVAS_HEIGHT, PageArtist, type PageFace, type PaintedFace } from './pageFaces';
 import { pictureWarmSteps, pinPrograms, type ReaderLook } from './pagePictures';
 import { READER_WORDS } from './readerWords';
+import { iconSvg } from '../../../core/icons';
 
 /**
  * **The library's book reader: a real book, open in front of you** (#717).
@@ -356,7 +357,7 @@ export class BookReader {
     const phone = document.createElement('span');
     phone.className = 'book-upright-phone';
     phone.setAttribute('aria-hidden', 'true');
-    phone.textContent = 'phone';
+    phone.innerHTML = iconSvg('phone');
     const words = document.createElement('span');
     words.className = 'book-upright-words';
     words.textContent = READER_WORDS.turnUpright;

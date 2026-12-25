@@ -1,5 +1,6 @@
 import type { KeebControls } from './controls';
 import { ABILITY, type Ability } from './abilities';
+import { iconSvg, type IconName } from '../../core/icons';
 import { thingIcon } from '../../ui/thingIcon';
 import { BERRY_THING } from './props';
 
@@ -213,7 +214,7 @@ const STYLES = `
      of the Inhale button in the other corner (check:keeb-kerb-browser). */
   width: min(8.6rem, 40vw);
   height: 6.9rem;
-  /* ◀ ▶ on top, and ▼ across the bottom: Down swallows what she holds. */
+  /* Left and right on top, and down across the bottom: Down swallows what she holds. */
   display: grid;
   grid-template-columns: 1fr 1fr;
   grid-template-rows: 4.2rem 2.3rem;
@@ -359,6 +360,14 @@ function ensureStyles(): void {
   document.head.append(style);
 }
 
+/** An element holding one of the game's drawings (`core/icons.ts`), sized by its font-size. */
+function drawn<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, icon: IconName): HTMLElementTagNameMap[K] {
+  const made = document.createElement(tag);
+  made.className = className;
+  made.innerHTML = iconSvg(icon);
+  return made;
+}
+
 function element<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, text?: string): HTMLElementTagNameMap[K] {
   const made = document.createElement(tag);
   made.className = className;
@@ -430,13 +439,13 @@ export class KeebHud {
     const down = element('div', 'kk-arrow kk-arrow-down');
     down.dataset.dir = 'down';
     down.append(element('span', '', '▼'), element('span', 'kk-gulp-word', 'Gulp!'));
-    pad.append(element('div', 'kk-arrow kk-arrow-left', 'left'), element('div', 'kk-arrow kk-arrow-right', 'right'), down);
+    pad.append(drawn('div', 'kk-arrow kk-arrow-left', 'left'), drawn('div', 'kk-arrow kk-arrow-right', 'right'), down);
     const jump = element('div', 'kk-button kk-jump');
     jump.dataset.role = 'jump';
-    jump.append(element('span', 'kk-icon', 'hop'), element('span', '', 'Jump'));
+    jump.append(drawn('span', 'kk-icon', 'hop'), element('span', '', 'Jump'));
     const action = element('div', 'kk-button kk-action');
     action.dataset.role = 'action';
-    action.append(element('span', 'kk-icon', 'swirl'), element('span', '', 'Inhale'));
+    action.append(drawn('span', 'kk-icon', 'swirl'), element('span', '', 'Inhale'));
     thumbs.append(pad, action, jump);
     controls.attachPad(pad);
     controls.attachButton(jump, 'jump');
@@ -464,7 +473,7 @@ export class KeebHud {
     this.power.dataset.ability = ability ?? 'none';
     if (ability) {
       const info = ABILITY[ability];
-      this.powerIcon.textContent = info.icon;
+      this.powerIcon.innerHTML = iconSvg(info.icon);
       this.power.style.setProperty('--kk-power', `#${info.colour.toString(16).padStart(6, '0')}`);
       this.power.style.setProperty('--kk-power-soft', `#${info.accent.toString(16).padStart(6, '0')}`);
       this.powerName.textContent = info.name;
@@ -541,10 +550,10 @@ export class KeebHud {
     for (const line of options.lines) card.append(element('p', '', line));
     if (options.picker) {
       const picker = element('div', 'kk-picker');
-      const back = element('button', '', 'left');
+      const back = drawn('button', '', 'left');
       back.type = 'button';
       back.disabled = !options.picker.canBack;
-      const forward = element('button', '', 'right');
+      const forward = drawn('button', '', 'right');
       forward.type = 'button';
       forward.disabled = !options.picker.canForward;
       for (const [button, step] of [

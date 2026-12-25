@@ -157,6 +157,14 @@ const DRAWINGS = {
     box(20, 13, 1.500, 2.200, 0.600, YELLOW),
 
   // ---- animals and plants
+  parachute:
+    line('M5 10 11 20.500M19 10 13 20.500M12 10v10.500', INK, 1.200) +
+    shape('M2.500 10.500a9.500 8 0 0 1 19 0c-1-1.500-2.500-1.500-3.500 0-1-1.500-2.500-1.500-3.300 0-.8-1.500-2.700-1.500-3.400 0-1-1.500-2.500-1.500-3.500 0-.9-1.500-2.500-1.500-3.800 0z', RED) +
+    shape('M12 3c-2.500 1.500-3.800 4-3.800 7.500M12 3c2.500 1.500 3.800 4 3.800 7.500', PINK) +
+    disc(12, 21, 1.800, SKIN),
+  cloud:
+    shape('M6.500 19a4.500 4.500 0 0 1-.5-9 6 6 0 0 1 11.500-1A5 5 0 0 1 17.500 19z', SHINE) +
+    line('M8 15.500c1-1 2-1.300 3.500-1.200', SKY, 1.300),
   paw:
     shape('M12 11c3 0 5.500 3 5.500 6 0 2-1.500 3-3 3-1 0-1.800-.5-2.500-.5s-1.500.5-2.500.5c-1.500 0-3-1-3-3 0-3 2.500-6 5.500-6z', BARK) +
     oval(5.500, 10, 2, 2.800, BARK) +
@@ -441,11 +449,22 @@ export function iconDataUrl(name: IconName, pixels = 96): string {
 const images = new Map<string, HTMLImageElement>();
 
 /**
+ * Starts decoding pictures a canvas will want, so they are ready to draw by the
+ * time it paints. A screen paints from behind the loading cover or on opening;
+ * either way a picture first asked for at that moment would be blank.
+ */
+export function warmIcons(names: Iterable<IconName>, pixels: number): void {
+  for (const name of names) iconImage(name, pixels);
+}
+
+/**
  * The picture as a loaded image to `drawImage` with — `null` the first time it
  * is asked for (an SVG data URL decodes a frame later), by which point `onReady`
  * has been told to draw again. Kept, so each picture is decoded once.
  */
 export function iconImage(name: IconName, pixels: number, onReady?: () => void): HTMLImageElement | null {
+  // No images where there is no DOM (the checks run the game's modules on Node).
+  if (typeof Image === 'undefined') return null;
   const key = `${name}@${pixels}`;
   let image = images.get(key);
   if (!image) {
