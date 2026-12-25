@@ -8,7 +8,9 @@ import { RideGlide } from './core/rideGlide';
 import { Engine } from './core/Engine';
 import { Loop, type LoopTick } from './core/Loop';
 import { IsoCamera } from './core/IsoCamera';
-import { InputSystem, PointerControls } from './core/input';
+import { Controls, InputSystem, PointerControls, type ControlOwner } from './core/input';
+import { screens } from './core/input/Screens';
+import { stopScreenLoop } from './core/input/screenLoop';
 import { setHintDevice } from './ui/useKey';
 import { GAMEPAD_ACTION_BINDINGS, type InteractFreeAction } from './core/input/actions';
 import { isTouchDevice } from './core/device';
@@ -35,6 +37,7 @@ import { arrivalOwnsTheSpawn } from './world/entrance/arrivalSpawn';
 import { ARRIVAL_BEATS, arrivalShot, isArrivalBeat } from './world/entrance/ArrivalSequence';
 import { Highlights } from './world/Highlights';
 import { Selection } from './world/Selection';
+import { liftPressClaim } from './world/lift/liftPress';
 import { pickInteractZone, PRIMARY_ACTION, standYOf, type InteractZone } from './world/interact';
 import { companionThings, PetPrompt } from './world/PetPrompt';
 import { InteractRouter, type InteractClaim } from './world/InteractRouter';
@@ -379,6 +382,8 @@ export class Game {
   readonly parade: Parade;
   /** The pets in her backpack, at the top left. */
   private readonly petMenu: PetMenu;
+  /** Who has her controls this frame — see {@link controlOwners}. */
+  private readonly controls: Controls;
   /** Which of her companions the action button offers to put in her backpack. */
   private readonly petPrompt: PetPrompt;
   readonly wornFlower: WornFlower;
@@ -425,7 +430,6 @@ export class Game {
    */
   private dressUp: DressUpScene | null = null;
   /** Whether a pad's Y was down last frame, so Y toggles the map once a press — see `tick`. */
-  private padMapHeld = false;
 
   /**
    * {@link IsoCamera.zoom} from just before the keychain rack's zoomed view
@@ -784,6 +788,11 @@ export class Game {
           this.world.hotel.wakeNap();
           return;
         }
+        // A baby snake's close-up: a tap anywhere skips it.
+        if (this.world.reptileHouse.babyCloseup.active) {
+          this.world.reptileHouse.babyCloseup.skip();
+          return;
+        }
         // Up a tree, a tap anywhere means "come down" — it is not a place to
         // walk to, and the character cannot walk while riding the climb
         // anyway (see `Player.riding`).
@@ -907,6 +916,9 @@ export class Game {
         // And the telly remote's buttons, sat watching: they light up under it.
         this.tvWatch?.hover(point);
       },
+      // While the map is open, pressing either half of the screen hands it the
+      // controls. The closure only runs once play has started, as below.
+      onPress: (target) => this.parkMap.pressedOn(target),
       // The map's own pan and pinch are the map's: see `onPinch` above.
       // `parkMap` is built further down; the closure only runs once play has
       // started.
@@ -1007,6 +1019,7 @@ export class Game {
       mayOpen: () => this.petMenuMayOpen(),
     });
     this.hud.mountPetMenu(this.petMenu.root);
+    this.controls = new Controls(this.controlOwners());
     this.screenControls = new ScreenControls(uiRoot, this.input);
     // A DOM layer of its own for the ferris wheel's HUD, so `RideHud` — written
     // for a mini-game's overlay — can be reused unchanged. Hidden except during
@@ -1233,6 +1246,7 @@ export class Game {
     this.addSystem(
       new InteractRouter(
         [
+          { name: 'urgentScreen', active: () => screens.urgentOpen, run: () => screens.press() },
           {
             // The welcome panel is over everything, including itself.
             name: 'whatsNew',
@@ -1253,12 +1267,20 @@ export class Game {
             run: () => this.cuteODex.pressChosen(),
           },
           {
+            // The park map has the controls: E, F, Enter or Y walks her to what
+            // its pointer is on, as A and Space do.
+            name: 'parkMap',
+            active: () => this.parkMap.focused,
+            run: () => this.parkMap.pickPointed(),
+          },
+          {
             // The menu of pets in her backpack: E, F, Enter or Y brings out
             // the one that is lit, as A and Space do in `tick`.
             name: 'petMenu',
             active: () => this.petMenu.isOpen,
             run: () => this.petMenu.pressChosen(),
           },
+          { name: 'screen', active: () => screens.anyOpen, run: () => screens.press() },
           {
             // An open library book has the screen: E, Enter or X presses the
             // page the controller points at, as A and Space do in `tick`.
@@ -1292,11 +1314,11 @@ export class Game {
             active: () => this.hotelLiftPanel.awaitingPress,
             run: () => this.hotelLiftPanel.pressFocused(),
           },
-          ...this.rideLiftPanels.map((panel, i) => ({
-            name: `rideLiftPanel:${i}`,
-            active: () => panel.awaitingPress,
-            run: () => panel.pressFocused(),
-          })),
+          // On a ride's platform its chip can be up as well, and then E is the chip's.
+          ...this.rideLiftPanels.map((panel, i) => {
+            const lift = this.world.rideLifts.all[i]!;
+            return liftPressClaim(`rideLiftPanel:${i}`, panel, (id) => lift.ownsZone(id), this.selection, () => this.player.riding);
+          }),
           {
             // Up a tree: `player.riding` is true, so nothing is selectable and
             // there is no chip for this to disagree with. This is the
@@ -2166,7 +2188,122 @@ export class Game {
 
   /** The pets menu opens whenever its button is there to press and nothing is over the park. */
   private petMenuMayOpen(): boolean {
-    return !this.uiOwnsTheScreen() && !this.dressUp && !gameStore.get().paused;
+    return !this.uiOwnsTheScreen() && !this.dressUp && !this.parkMap.focused && !gameStore.get().paused;
+  }
+
+  /**
+   * **Who can take her controls from the park, most modal first**
+   * (`core/input/Controls.ts`). Each owner's use button arrives separately,
+   * through its claim in {@link InteractRouter}'s list.
+   */
+  private controlOwners(): readonly ControlOwner[] {
+    const leaves = (input: InputSystem): boolean => input.justPressed('menu') || input.justPressed('cancel');
+    return [
+      screens.owner(true),
+      {
+        // Only ever open in the first moment of a session; first, so that it
+        // is a guarantee rather than an accident.
+        name: 'whatsNew',
+        control: (input) => {
+          if (!this.whatsNew.isOpen) return false;
+          if (leaves(input)) this.whatsNew.close();
+          return true;
+        },
+      },
+      {
+        // Something just collected is on screen, big: **any** button sends it
+        // into its space, and never closes the book under it. Up front for a
+        // look, A uses it (the others, B included, put it back).
+        name: 'dexReveal',
+        control: (input) => {
+          if (!this.cuteODex.revealing) return false;
+          // Perhaps a new companion: its picture for the action button is made
+          // now, with the park held still, never as she walks.
+          queueIconWarm(companionThings());
+          warmIcons(4);
+          if (this.cuteODex.viewing && input.justPressed('jump')) this.cuteODex.pressChosen();
+          else if (REVEAL_PRESSES.some((action) => input.justPressed(action))) this.cuteODex.revealPress();
+          return true;
+        },
+      },
+      {
+        name: 'cuteODex',
+        control: (input) => {
+          if (!this.cuteODex.isOpen) return false;
+          if (leaves(input) || input.justPressed('inventory')) this.cuteODex.close();
+          else {
+            this.cuteODex.steer(input.moveX, input.moveY);
+            if (input.justPressed('jump')) this.cuteODex.pressChosen();
+          }
+          return true;
+        },
+      },
+      {
+        // The movement input turns its pages, and A or Space presses the page
+        // the controller points at. See `BookReader`'s "every way to turn a page".
+        name: 'bookReader',
+        control: (input) => {
+          if (!this.bookReader.isOpen) return false;
+          if (leaves(input)) this.bookReader.close();
+          else {
+            this.bookReader.steer(input.moveX);
+            if (input.justPressed('jump')) this.bookReader.pressFocused();
+          }
+          return true;
+        },
+      },
+      this.parkMap,
+      this.petMenu,
+      // Every panel made of buttons, her wardrobe among them.
+      screens.owner(false),
+    ];
+  }
+
+  /** The park's own buttons, on a frame it has the controls: zoom, leave, pause, the Cute-o-dex. */
+  private parkControls(dt: number): void {
+    const { input } = this;
+    // Not behind a ride's own camera, a curtain game or a pause: the zoom would
+    // move unseen, and jump when the park came back.
+    if (!this.cameraOverride && !this.miniGames.active && !gameStore.get().paused) {
+      this.camera.zoomBy(input.zoomStep(dt));
+    }
+
+    const leave = input.justPressed('menu') || input.justPressed('cancel');
+    if (this.parkMap.isOpen && leave) {
+      this.parkMap.close();
+      return;
+    }
+    const ride = leave ? this.endableRide() : null;
+    if (ride) {
+      // "Let me off", as the touch screen's end-ride button says too. Jim, 17
+      // Dec 2026: "I hit Esc while on the cruiser and the game froze up - it
+      // should end the ride", and for the train "the same ... (train goes
+      // instantly to the next station)".
+      ride.endRide();
+      return;
+    }
+    // Pad Start is 'inventory' and RB is 'menu'; Keeb-Kerb pauses on either,
+    // and the park must not pause underneath. The keyboard's Escape is not its.
+    const pad = input.gamepadFrame?.held;
+    const padStartOwnedByMiniGame =
+      this.miniGames.ownsPadStartAndBack && ((pad?.has('menu') ?? false) || (pad?.has('inventory') ?? false));
+    if (padStartOwnedByMiniGame) return;
+    if (input.justPressed('inventory')) {
+      // Refuses over a shop.
+      this.cuteODex.openBook();
+      return;
+    }
+    // Escape belongs to whichever of these is up, which reads it later this
+    // frame to close itself; the park must not pause behind it as well.
+    if (
+      input.justPressed('menu') &&
+      !this.shopping.uiOpen &&
+      !this.world.facePaintStall.uiOpen &&
+      !this.world.keychainShop.viewOpen &&
+      !this.world.arcade.clawPlaying
+    ) {
+      gameStore.setPaused(!gameStore.get().paused);
+    }
   }
 
   /**
@@ -2199,6 +2336,7 @@ export class Game {
       this.bookReader.isOpen ||
       this.parkMap.isOpen ||
       this.bookGlance.active ||
+      this.world.reptileHouse.babyCloseup.active ||
       this.miniGames.active ||
       this.transitions.wiping ||
       this.player.riding ||
@@ -2264,6 +2402,7 @@ export class Game {
       this.player.riding ||
       this.treeClimbing.playerClimbing ||
       this.miniGames.hidesPark ||
+      this.world.reptileHouse.babyCloseup.active ||
       this.screenIsBusy()
     );
   }
@@ -2282,6 +2421,7 @@ export class Game {
       // offer a press that does nothing, and the camera may be looking at a shelf she is out of shot of.
       this.bookGlance.active ||
       this.invites.active ||
+      this.world.reptileHouse.babyCloseup.active ||
       this.shopping.uiOpen ||
       this.world.facePaintStall.uiOpen ||
       this.cuteODex.isOpen ||
@@ -2795,6 +2935,7 @@ export class Game {
   start(): void {
     if (this.started) return;
     this.started = true;
+    stopScreenLoop();
     this.input.attach();
     this.pointer.attach();
     this.tapBurst.attach();
@@ -2886,10 +3027,18 @@ export class Game {
   private tick(tick: LoopTick, draw = true): void {
     this.input.update();
     // A pet is being asked to join her: nothing she presses is for anything.
-    if (this.invites.holds) this.input.silence();
+    if (this.invites.holds) this.input.swallow();
     // …nor are the buttons on the screen, by a tap or by the keyboard.
     if (this.uiRoot.inert !== this.invites.holds) this.uiRoot.inert = this.invites.holds;
     this.warmNavigation();
+    // A found baby snake is having its close-up: it has her, and any press
+    // sends the camera home (`reptileHouse/babyCloseup.ts`).
+    const babyCloseup = this.world.reptileHouse.babyCloseup.active;
+    if (babyCloseup && !gameStore.get().paused) {
+      this.tapNavigator.cancel();
+      if (this.input.anyPress) this.world.reptileHouse.babyCloseup.skip();
+      this.input.swallow();
+    }
 
     // "The menu button should only show during normal gameplay. It should hide
     // during attractions" (#404). Re-derived every frame from the ride's own
@@ -2898,134 +3047,17 @@ export class Game {
     // `core/attraction.ts`. The setter short-circuits when nothing changed.
     // The book reader is not an attraction, but it owns the screen the same
     // way: while a book is open, the menu (and the map pill in it) goes too.
-    this.hud.setMenuAvailable(!this.attractionHasHer() && !this.bookReader.isOpen && !this.invites.active);
+    this.hud.setMenuAvailable(!this.attractionHasHer() && !this.bookReader.isOpen && !babyCloseup && !this.invites.active);
     // The map beside the park shuts itself the frame anything else takes the
     // park, and follows her about while nothing does — see `ParkMap.update`.
     this.parkMap.update();
     this.petMenu.update();
-    // **Select (Back/View, button 8) on a pad opens and shuts the map** (was Y,
-    // then LB; Jim, 24 Dec 2026), as `M` does on a keyboard (ParkMap's own key
-    // listener) and the menu's Map pill does by touch: the same `toggle`, so the
-    // same refusals. Read off the pad alone (`gamepadFrame`) as an edge, so a
-    // press still held as a curtain game ends does not open the map.
-    const padMap = this.input.gamepadFrame?.held.has('map') ?? false;
-    if (padMap && !this.padMapHeld && !this.invites.active) this.parkMap.toggle();
-    this.padMapHeld = padMap;
-
+    // Select on a pad and M on a keyboard work the map from anywhere, whoever
+    // has the controls: `ParkMap.press`, which refuses what the pill refuses.
+    if (this.input.justPressed('map')) this.parkMap.press();
     if (this.input.justPressed('debug')) gameStore.toggleDebugOverlay();
     this.dexHadTheScreen = this.cuteODex.isOpen;
-    // The what's-new welcome takes priority over everything else. It can only
-    // ever be open in the first moment of a session — before a shop or the
-    // Cute-o-dex could plausibly be open too — but checking it first keeps
-    // that a guarantee rather than an accident. Esc, E/Enter or B on a pad all
-    // say "got it" (E/Enter via `InteractRouter`); there is no key-handling in
-    // `WhatsNew` itself, unlike
-    // `CuteODex`, because none of its keys need anything beyond the ordinary
-    // action vocabulary already read here.
-    //
-    // Below it: while a shop, the backpack or the stairs menu is open, Escape
-    // belongs to it — see `Shopping.uiOpen`. And when the Cute-o-dex has the
-    // screen, Escape belongs to the book. Otherwise Escape would close the
-    // panel *and* pause the park behind it.
-    // Pad Start is 'inventory' and RB is 'menu'; Keeb-Kerb pauses on either.
-    const padStartOwnedByMiniGame =
-      this.miniGames.ownsPadStartAndBack &&
-      ((this.input.gamepadFrame?.held.has('menu') ?? false) ||
-        (this.input.gamepadFrame?.held.has('inventory') ?? false));
-    if (this.whatsNew.isOpen) {
-      // Esc and B here; E/Enter arrives a few lines later, through
-      // `InteractRouter`'s first claim, because the interact key now has exactly
-      // one reader in the whole game (issue #122).
-      if (this.input.justPressed('menu') || this.input.justPressed('cancel')) {
-        this.whatsNew.close();
-      }
-    } else if (this.cuteODex.revealing) {
-      // Perhaps a new companion: its picture for the action button is made
-      // now, with the park held still, never as she walks.
-      queueIconWarm(companionThings());
-      warmIcons(4);
-      // Something just collected is on screen, big: **any** button sends it
-      // into its space — never closes the book under it. Keys and clicks reach
-      // `CuteODex` itself; E/Enter and the pad's X through `InteractRouter`'s
-      // claim; this is every other pad button.
-      // Up front for a look: A uses it (the others, B included, put it back).
-      if (this.cuteODex.viewing && this.input.justPressed('jump')) this.cuteODex.pressChosen();
-      else if (REVEAL_PRESSES.some((action) => this.input.justPressed(action))) this.cuteODex.revealPress();
-    } else if (this.cuteODex.isOpen) {
-      // The book has the screen: Escape, B and I close it; the movement input
-      // walks the choice along the shelf, and A or Space uses the chosen thing
-      // (E/Enter arrive through `InteractRouter`'s claim) — the book reader's
-      // own arrangement, below.
-      if (
-        this.input.justPressed('menu') ||
-        this.input.justPressed('cancel') ||
-        this.input.justPressed('inventory')
-      ) {
-        this.cuteODex.close();
-      } else {
-        this.cuteODex.steer(this.input.moveX, this.input.moveY);
-        if (this.input.justPressed('jump')) this.cuteODex.pressChosen();
-      }
-    } else if (this.bookReader.isOpen) {
-      // A library book has the screen, the same way: Escape and B close it,
-      // and never pause the park underneath (it already did that itself). The
-      // movement input turns its pages — stick, d-pad, arrow keys and A/D, all
-      // one value, so each reaches the book by one road — and A or Space
-      // presses the page the controller points at (E/Enter arrive through
-      // `InteractRouter`'s claim). See `BookReader`'s "every way to turn a page".
-      if (this.input.justPressed('menu') || this.input.justPressed('cancel')) {
-        this.bookReader.close();
-      } else {
-        this.bookReader.steer(this.input.moveX);
-        if (this.input.justPressed('jump')) this.bookReader.pressFocused();
-      }
-    } else if (this.petMenu.control(this.input, tick.dt)) {
-      // The pets in her backpack had this frame's controls: `PetMenu.control`.
-      // The park plays on behind it, but nothing after this hears them.
-    } else if (this.parkMap.isOpen) {
-      // Escape and B close the map, same as every overlay. `M` is handled
-      // inside `ParkMap` itself, and Y above. The park beside it plays on.
-      if (this.input.justPressed('menu') || this.input.justPressed('cancel')) {
-        this.parkMap.close();
-      }
-    } else if (this.dressUp) {
-      // In her wardrobe, Escape, Start and B are "All done!": the clothes go on
-      // and the view sweeps back out. The park plays on round her, so nothing
-      // here pauses it.
-      if (this.input.justPressed('menu') || this.input.justPressed('cancel')) this.dressUp.finish();
-      else this.dressUp.steer(this.input.gamepadFrame, tick.dt);
-    } else if (this.endableRide() && (this.input.justPressed('menu') || this.input.justPressed('cancel'))) {
-      // On the Sky Cruiser or the park train, Escape, Start, B and Backspace
-      // mean "let me off", and so does the touch screen's end-ride button,
-      // which presses `cancel` (`ScreenControls`). They used to fall through
-      // to the pause toggle below, which froze the ride with nothing on screen
-      // to say why. Jim, 17 Dec 2026: "I hit Esc while on the cruiser and the
-      // game froze up - it should end the ride", and for the train "the same
-      // ... (train goes instantly to the next station)".
-      this.endableRide()?.endRide();
-    } else if (this.input.justPressed('inventory') && !padStartOwnedByMiniGame) {
-      // `I` and the pad's Start opened the backpack; the Cute-o-dex has
-      // taken its place, so they open the book (which refuses over a shop).
-      this.cuteODex.openBook();
-    } else if (
-      this.input.justPressed('menu') &&
-      !this.shopping.uiOpen &&
-      !this.world.facePaintStall.uiOpen &&
-      // The keychain rack's zoomed view reads this same key to close itself
-      // (`KeychainShop.update`, run later this frame via `world.update`) —
-      // without this exclusion Escape would also pause the park behind it,
-      // exactly the bug the two exclusions above this one already guard
-      // against.
-      !this.world.keychainShop.viewOpen &&
-      // The arcade's claw machine reads it the same way to stop playing
-      // (`ClawMachine`'s steer, run later this frame via `world.update`).
-      !this.world.arcade.clawPlaying &&
-      // A mini-game that owns the pad's Start (Keeb-Kerb's pause menu) has it;
-      // the park must not pause underneath. The keyboard's Escape is unchanged.
-      !padStartOwnedByMiniGame
-    ) {
-      gameStore.setPaused(!gameStore.get().paused);
-    }
+    if (this.controls.give(this.input, tick.dt)) this.parkControls(tick.dt);
 
     // Mini-games run on the loop's real delta, not the frame context's: the
     // context's is about to be zeroed by the very freeze they ask for.
@@ -3503,7 +3535,7 @@ export class Game {
     // …except up in the hot air balloon, where the hop button is how she
     // jumps out (Jim, 21 Dec 2026), and wears a parachute to say so.
     const jumpOut = (this.world.balloon?.canJumpOut ?? false) && !gameStore.get().paused;
-    this.screenControls.setVisible(!this.screenIsBusy() || jumpOut);
+    this.screenControls.setVisible((!this.screenIsBusy() && !this.world.reptileHouse.babyCloseup.active) || jumpOut);
     this.screenControls.setParachuteAvailable(jumpOut);
     this.screenControls.setRideEndVisible(this.endableRide() !== null);
     // The subtitles only once the view has arrived at the telly, not on the way
@@ -4112,7 +4144,7 @@ export class Game {
     // Her dissolve for the claw machine's close-up (#825): a dithered clone of
     // every material of hers and her pets', other programs, which would
     // otherwise link on the frame the fade began (`art/style/modelFade.ts`).
-    const herFade = this.world.arcade.herFadeVariant();
+    const herFade = this.world.arcade.herFadeVariant() ?? this.world.reptileHouse.herFadeVariant();
     if (herFade) herFade.during(() => warmup.addRoots(herFade.roots, this.engine.scene, camera));
     // And her dissolve for the suite's telly, under the hotel's lights.
     if (this.world.hotel.playerIsInside) {

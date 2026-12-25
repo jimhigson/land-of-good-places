@@ -99,7 +99,8 @@ The card comes with the fifteenth greeting.
 
 **Find the five baby snakes hiding in the Reptile House.** When she gets close
 to a hidden baby, it bobs up and down a little. Then a **Found you!** button
-appears.
+appears. The camera
+zooms right in on each one as she finds it; any press skips that.
 
 The Reptile House: https://landofgoodplaces.blockstack.ing/reptile-house
 

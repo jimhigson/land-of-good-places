@@ -1138,6 +1138,12 @@ export const CAMERA_ZOOM_MAX = 5.5;
  * is turned down, never clamped short.
  */
 export const CAMERA_SHOT_ZOOM_MAX = 10;
+/**
+ * And for a shot of something tiny that says so itself (`ShotRules.zoomMax`):
+ * a found baby snake (#1071) is 0.36 m tall, and at the ceiling above it was a
+ * quarter of the frame. Its shot asks 15 to 30.
+ */
+export const CAMERA_TINY_SHOT_ZOOM_MAX = 36;
 export const CAMERA_ZOOM_STEP = 0.16;
 
 /** Distance the camera sits back from its target (affects clipping only). */
@@ -1369,6 +1375,9 @@ export const GAMEPAD_DEADZONE = 0.22;
 
 /** Threshold above which a trigger/analogue button counts as pressed. */
 export const GAMEPAD_BUTTON_THRESHOLD = 0.5;
+
+/** A trigger resting under this much of its travel is not being pulled. */
+export const GAMEPAD_TRIGGER_DEADZONE = 0.06;
 
 // ------------------------------------------------------------------- loop
 

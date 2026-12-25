@@ -23,7 +23,7 @@
  * pet, which hatches into her hands and is not asked.
  *
  * Proved red on seed 5, 25 Dec 2026, a mutation at a time:
- * - `input.silence()` out of `Game.tick`: she walks 15.05 m, and the park pauses;
+ * - `input.swallow()` out of `Game.tick`: she walks 15.05 m, and the park pauses;
  * - `uiRoot.inert` out of it: the C key opens the Cute-o-dex over the scene;
  * - `PITCHES = [62]` in `shot.ts`: the camera looks 62 degrees down;
  * - `GRASS_LYING = 1.6` in `scene.ts`: 37% of the bunny is seen;

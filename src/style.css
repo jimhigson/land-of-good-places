@@ -3141,6 +3141,107 @@ body:has(.parkmap[data-open='true']) #app {
   }
 }
 
+/* **Which half has the controls**, outlined while the map is open: the
+   HIGHLIGHT RULE's rainbow, its bands and its speed. Four strips along the
+   edges, each sliding a rainbow twice its length by `transform`, so it costs
+   the compositor a little and the page's own thread nothing; the button ring's
+   mask and `background-position` would repaint half the screen every frame. */
+.focus-ring {
+  position: absolute;
+  inset: 0;
+  z-index: 100;
+  overflow: hidden;
+  pointer-events: none;
+  display: none;
+}
+
+.parkmap[data-open='true'][data-focus='map'] .focus-ring,
+body:has(.parkmap[data-open='true'][data-focus='game']) #app > .focus-ring {
+  display: block;
+}
+
+.focus-ring span {
+  --ring-width: calc(var(--lgp-highlight-width) * 2.6);
+  position: absolute;
+  overflow: hidden;
+}
+
+.focus-ring span:nth-child(-n + 2) {
+  left: 0;
+  right: 0;
+  height: var(--ring-width);
+}
+
+.focus-ring span:nth-child(n + 3) {
+  top: 0;
+  bottom: 0;
+  width: var(--ring-width);
+}
+
+.focus-ring span:nth-child(1) {
+  top: 0;
+}
+
+.focus-ring span:nth-child(2) {
+  bottom: 0;
+}
+
+.focus-ring span:nth-child(3) {
+  left: 0;
+}
+
+.focus-ring span:nth-child(4) {
+  right: 0;
+}
+
+.focus-ring span::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 0 -100%;
+  background: linear-gradient(90deg, var(--lgp-rainbow), var(--lgp-rainbow), var(--lgp-rainbow-1));
+  animation: focus-ring-along var(--lgp-highlight-sweep) linear infinite;
+}
+
+.focus-ring span:nth-child(n + 3)::before {
+  inset: -100% 0 0 0;
+  background: linear-gradient(180deg, var(--lgp-rainbow), var(--lgp-rainbow), var(--lgp-rainbow-1));
+  animation-name: focus-ring-down;
+}
+
+@keyframes focus-ring-along {
+  to {
+    transform: translateX(50%);
+  }
+}
+
+@keyframes focus-ring-down {
+  to {
+    transform: translateY(50%);
+  }
+}
+
+/* The use button is the map's while the map has the controls, so no chip in
+   the game's half may claim it. */
+body:has(.parkmap[data-open='true'][data-focus='map']) .action-chip .use-key {
+  display: none;
+}
+
+/* What the stick or the arrows are pointing at. Placed by `ParkMap.point`. */
+.parkmap-pointer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  will-change: transform;
+}
+
+.parkmap-pointer .lgp-icon {
+  display: block;
+  width: 2.75rem;
+  height: 2.75rem;
+  margin: -1.375rem 0 0 -1.375rem;
+}
+
 /* Edge to edge: no card, no border, no margin. The paper the map draws on runs
    to every edge of its half. */
 .parkmap-canvas-wrap {
@@ -3227,6 +3328,10 @@ body:has(.parkmap[data-open='true']) #app {
   .parkmap[data-open='true'],
   #app {
     transition: none;
+  }
+
+  .focus-ring span::before {
+    animation: none;
   }
 }
 
@@ -3553,6 +3658,99 @@ body:has(.parkmap[data-open='true']) #app {
   border-color: var(--shop-accent);
 }
 
+/* No room for the rainbow ring of the HIGHLIGHT RULE on these: a plain one. */
+:is(input, [role='slider'])[data-pad-focus='true'],
+[role='slider']:focus-visible {
+  outline: var(--lgp-highlight-width) solid var(--lgp-pink-deep);
+  outline-offset: 0.125rem;
+}
+
+.charcreate-name-row {
+  display: flex;
+  gap: 0.625rem;
+}
+
+/* Spelling her name with a controller or a mouse (`ui/NameKeyboard.ts`). */
+.name-letters {
+  flex: none;
+  min-width: 4.5rem;
+  border: 0.1875rem solid rgba(74, 58, 82, 0.14);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--lgp-ink);
+  font: inherit;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+/* A finger gets the phone's own keyboard. */
+@media (hover: none) and (pointer: coarse) {
+  .name-letters {
+    display: none;
+  }
+}
+
+.name-keyboard {
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+  display: grid;
+  place-items: center;
+  background: rgba(74, 58, 82, 0.45);
+}
+
+.name-keyboard-card {
+  display: grid;
+  gap: 0.5rem;
+  padding: 1rem;
+  border-radius: 1.5rem;
+  background: #fffaf2;
+}
+
+.name-keyboard-name {
+  min-height: 3rem;
+  text-align: center;
+  font-size: 2rem;
+  font-weight: 800;
+  white-space: pre;
+}
+
+.name-keyboard-row {
+  display: flex;
+  justify-content: center;
+  gap: 0.5rem;
+}
+
+.name-key {
+  appearance: none;
+  width: min(3.5rem, 11.5vw);
+  height: 3.25rem;
+  padding: 0;
+  border: 0;
+  border-radius: 1rem;
+  background: #fff;
+  box-shadow: 0 0.1875rem 0 rgba(74, 58, 82, 0.2);
+  color: var(--lgp-ink);
+  font: inherit;
+  font-size: 1.5rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.name-key:focus-visible {
+  outline: none;
+}
+
+.name-key--wide {
+  flex: 1;
+  width: auto;
+  font-size: 1.125rem;
+}
+
+.name-key--done {
+  background: #ffd84d;
+}
+
 .charcreate-swatches {
   display: flex;
   flex-wrap: wrap;
@@ -3692,10 +3890,6 @@ body:has(.parkmap[data-open='true']) #app {
     );
   border: 0.1875rem solid #fff;
   box-shadow: 0 0.1875rem 0 rgba(74, 58, 82, 0.14);
-}
-
-.colourwheel-wheel:focus-visible {
-  outline: none; /* the shared rainbow focus ring (see near the top of this file) covers it */
 }
 
 .colourwheel-cursor {

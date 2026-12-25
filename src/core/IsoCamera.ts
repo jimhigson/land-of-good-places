@@ -10,10 +10,9 @@ import {
   CAMERA_LOOK_RETURN_HALF_LIFE,
   CAMERA_PITCH_DEGREES,
   CAMERA_YAW_DEGREES,
-  CAMERA_SHOT_ZOOM_MAX,
+  CAMERA_TINY_SHOT_ZOOM_MAX,
   CAMERA_ZOOM_MAX,
   CAMERA_ZOOM_MIN,
-  CAMERA_ZOOM_STEP,
   CAMERA_FOLLOW_BAND,
   CAMERA_LOOK_BAND,
   cameraViewHalfHeight,
@@ -638,18 +637,27 @@ export class IsoCamera {
 
   /**
    * {@link snapZoomTarget} for a composed shot, which may frame tighter than
-   * the pinch can (`CAMERA_SHOT_ZOOM_MAX`): the zoom already arrived, this
+   * the pinch can (`CAMERA_TINY_SHOT_ZOOM_MAX`; each shot's solver holds it to its own ceiling): the zoom already arrived, this
    * frame. A shot that asks for no more than `CAMERA_ZOOM_MAX` gets exactly
    * what {@link snapZoomTarget} would give it.
    */
   snapShotZoom(zoom: number): void {
-    this.zoomTarget = clamp(zoom, this.zoomMin, CAMERA_SHOT_ZOOM_MAX);
+    this.zoomTarget = clamp(zoom, this.zoomMin, CAMERA_TINY_SHOT_ZOOM_MAX);
     this.zoomValue = this.zoomTarget;
     this.applyFrustum();
   }
 
   nudgeZoom(delta: number): void {
     this.zoomTarget = clamp(this.zoomTarget + delta, this.zoomMin, Math.min(CAMERA_ZOOM_MAX, this.closestFramingZoom()));
+  }
+
+  /**
+   * Zooms by a natural-log amount: `InputSystem.zoomStep`, a zoom button held.
+   * Not while a shot holds its own framing, which it would only fight.
+   */
+  zoomBy(amount: number): void {
+    if (amount === 0 || this.focusOverrideActive) return;
+    this.nudgeZoom(this.zoomTarget * (Math.exp(amount) - 1));
   }
 
   /**
@@ -1104,19 +1112,10 @@ export class IsoCamera {
    * framing (#745). Ignored unless it is this frame's path, ending at `target`.
    */
   update(context: FrameContext, target: Vector3, velocity: Vector3, path?: FramePath, height = KID_HEIGHT): void {
-    const { dt, input } = context;
+    const { dt } = context;
 
     if (!this.focusOverrideActive) this.subjectHeight = height;
     this.capPlayerZoom();
-
-    // Manual pinch/scroll zoom is ignored while a shot is holding its own
-    // framing — it would only be overwritten by the next re-asserted
-    // `setZoomTarget` a moment later anyway, but reading it here too would
-    // mean the frustum visibly jitters for that one frame first.
-    if (!this.focusOverrideActive) {
-      if (input.justPressed('zoomIn')) this.nudgeZoom(CAMERA_ZOOM_STEP);
-      if (input.justPressed('zoomOut')) this.nudgeZoom(-CAMERA_ZOOM_STEP);
-    }
 
     const previousZoom = this.zoomValue;
     this.zoomValue = damp(this.zoomValue, this.zoomTarget, 0.12, dt);

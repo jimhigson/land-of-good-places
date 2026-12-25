@@ -1,4 +1,5 @@
 import { isTouchDevice } from '../core/device';
+import type { ControlOwner } from '../core/input/Controls';
 import type { InputSystem } from '../core/input/InputSystem';
 import { companionsInBackpack, gameStore } from '../state';
 import { shopItem } from '../world/building/shops/catalogue';
@@ -18,8 +19,7 @@ import { petKeyHtml } from './useKey';
  *
  * The list stays open after a choice, so she can call out several, and closes
  * itself when the backpack is empty. The park plays on behind it, so she sees
- * each one hop out; `Game` gives this menu her controls while it is open
- * (`InputSystem.silence`).
+ * each one hop out; `Controls` gives this menu her controls while it is open.
  */
 
 /** Seconds a held stick or arrow waits before it steps again, first and then after. */
@@ -40,7 +40,8 @@ export interface PetMenuDeps {
   mayOpen(): boolean;
 }
 
-export class PetMenu {
+export class PetMenu implements ControlOwner {
+  readonly name = 'petMenu';
   /** Everything of it, for `Hud.mountPetMenu`: the button, the list under it, and what catches a press elsewhere. */
   readonly root: HTMLElement;
   private readonly button: HTMLButtonElement;
@@ -122,8 +123,8 @@ export class PetMenu {
    * pressed in) opens and shuts it. Open, the movement input goes up and down
    * the list, A or Space brings the lit one out (E, Enter and Y come through
    * `InteractRouter`'s claim, to {@link pressChosen}), and Escape or the pad's
-   * B shuts it. True when it had the controls, which are then silenced: not
-   * one press of it may walk her or make her hop.
+   * B shuts it. True when it had the controls, which `Controls` then silences:
+   * not one press of it may walk her or make her hop.
    */
   control(input: InputSystem, dt: number): boolean {
     if (!this.open) {
@@ -136,7 +137,6 @@ export class PetMenu {
       this.steer(input.moveY, dt);
       if (input.justPressed('jump')) this.pressChosen();
     }
-    input.silence();
     return true;
   }
 

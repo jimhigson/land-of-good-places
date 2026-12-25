@@ -1,4 +1,4 @@
-import { GAMEPAD_BUTTON_THRESHOLD, GAMEPAD_DEADZONE } from '../constants';
+import { GAMEPAD_BUTTON_THRESHOLD, GAMEPAD_DEADZONE, GAMEPAD_TRIGGER_DEADZONE } from '../constants';
 import { clamp } from '../mathUtils';
 import {
   GAMEPAD_ACTION_BINDINGS,
@@ -10,6 +10,11 @@ import {
   type GameAction,
   type InteractFreeAction,
 } from './actions';
+import { HoldZoom, zoomRate } from './HoldZoom';
+
+/** The binding tables as lists: walked every frame, so never rebuilt in one. */
+const PAD_BUTTONS = Object.entries(GAMEPAD_ACTION_BINDINGS).map(([index, action]) => ({ index: Number(index), action }));
+const PAD_DPAD = Object.entries(GAMEPAD_DPAD_BINDINGS).map(([index, axis]) => ({ index: Number(index), axis }));
 
 /**
  * What the gamepad alone is doing this frame: its stick and d-pad merged (x
@@ -46,6 +51,12 @@ export interface InputSnapshot {
  */
 const VIRTUAL_PRESS_FRAMES = 2;
 
+/**
+ * Sent on `window` when a controller button goes down, which the browser never
+ * says itself: for what waits on a first touch (the sound, an update).
+ */
+export const PAD_PRESS = 'lgp-pad-press';
+
 /** Tags that own their keystrokes outright — see {@link isTextEntryTarget}. */
 const TEXT_ENTRY_TAGS = new Set(['INPUT', 'TEXTAREA', 'SELECT']);
 
@@ -80,6 +91,11 @@ export function isTextEntryTarget(target: EventTarget | null): boolean {
   if (!element) return false;
   if (element.isContentEditable === true) return true;
   return typeof element.tagName === 'string' && TEXT_ENTRY_TAGS.has(element.tagName);
+}
+
+function leavesTextBox(event: KeyboardEvent): boolean {
+  if ((event.target as { tagName?: unknown }).tagName !== 'INPUT') return false;
+  return event.code === 'ArrowUp' || event.code === 'ArrowDown' || event.code === 'Escape';
 }
 
 /**
@@ -153,6 +169,9 @@ export class InputSystem {
   /** Actions an on-screen button is *holding* down — see {@link holdVirtual}. */
   private readonly virtualHolds = new Set<GameAction>();
   private manualMoveActiveValue = false;
+  /** See {@link anyPress}. */
+  private anyPressValue = false;
+  private wasPushing = false;
   private navigationSprintValue = false;
   /** See {@link holdMovement}. */
   private movementHeld = false;
@@ -163,6 +182,10 @@ export class InputSystem {
   private readonly released = new Set<GameAction>();
   private readonly downPrevious = new Set<GameAction>();
 
+  /** How far the pad's button for an action is pulled, 0..1, where it is at all — see {@link value}. */
+  private readonly padPull = new Map<GameAction, number>();
+  private readonly holdZoom = new HoldZoom();
+
   /** The gamepad's own part of this frame; null with no pad. See {@link GamepadFrame}. */
   private readonly padHeld = new Set<GameAction>();
   private padFrameValue: GamepadFrame | null = null;
@@ -170,6 +193,8 @@ export class InputSystem {
   private moveXValue = 0;
   private moveYValue = 0;
   private moveAmountValue = 0;
+  private padWasHeld = false;
+  private target: Window | null = null;
   private lastDeviceUsed: 'keyboard' | 'gamepad' = 'keyboard';
 
   private attached = false;
@@ -184,6 +209,7 @@ export class InputSystem {
   attach(target: Window = window): void {
     if (this.attached) return;
     this.attached = true;
+    this.target = target;
     target.addEventListener('keydown', this.onKeyDown);
     target.addEventListener('keyup', this.onKeyUp);
     target.addEventListener('blur', this.onBlur);
@@ -363,6 +389,8 @@ export class InputSystem {
    */
   silence(): void {
     this.silenced = true;
+    // Nor is a stick on that menu her hands on a walk the game is making for her.
+    this.manualMoveActiveValue = false;
     this.moveXValue = 0;
     this.moveYValue = 0;
     this.moveAmountValue = 0;
@@ -372,12 +400,45 @@ export class InputSystem {
   }
 
   private silenced = false;
+  /** Counts {@link update}s. */
+  private frame = 0;
 
   /** True for every frame the action is held. */
   isDown(action: GameAction): boolean {
-    if (this.silenced) return false;
+    // First, and even when silenced: it is the game's own run, not her hands'.
     if (action === 'sprint' && this.navigationSprintValue) return true;
+    if (this.silenced) return false;
     return this.down.has(action);
+  }
+
+  /**
+   * **How hard the action is pressed, 0..1.** A trigger keeps its travel, past a
+   * small dead-zone; a key, a digital button or an on-screen button is 1. A
+   * light pull has a value before it counts as {@link isDown}.
+   */
+  value(action: GameAction): number {
+    if (this.silenced) return 0;
+    return this.heldOffPad(action) ? 1 : (this.padPull.get(action) ?? 0);
+  }
+
+  /** Held by something with no travel: a key, a mouse button, an on-screen button. */
+  private heldOffPad(action: GameAction): boolean {
+    return this.down.has(action) && !this.padHeld.has(action);
+  }
+
+  /**
+   * **How far to zoom this frame**, from `zoomIn` and `zoomOut` on any device:
+   * a natural-log amount, so whoever has the controls multiplies its zoom by
+   * `Math.exp` of it. The one owner of the speed ({@link HoldZoom}), so the
+   * park and the map zoom alike. `dt` is real seconds. Ask once a frame.
+   */
+  zoomStep(dt: number): number {
+    const rate = this.silenced ? 0 : this.rateOf('zoomIn') - this.rateOf('zoomOut');
+    return this.holdZoom.step(rate, this.frame, dt);
+  }
+
+  private rateOf(action: 'zoomIn' | 'zoomOut'): number {
+    return zoomRate(this.padPull.get(action) ?? 0, this.heldOffPad(action));
   }
 
   /**
@@ -390,6 +451,28 @@ export class InputSystem {
    */
   justPressed(action: InteractFreeAction): boolean {
     return this.pressed.has(action);
+  }
+
+  /**
+   * **Anything at all was pressed this frame**: a key going down, bound or
+   * not, a button on the pad or the screen, or the stick or d-pad pushed from
+   * rest. For "any press skips it". A tap on the park is a pointer's, and
+   * arrives through `PointerControls`.
+   */
+  get anyPress(): boolean {
+    return this.anyPressValue;
+  }
+
+  /**
+   * **This frame's presses and pushes mean nothing further**: nobody
+   * downstream sees them, `InteractRouter` included. For a moment that has her and reads
+   * {@link anyPress} itself; called straight after {@link update}.
+   */
+  swallow(): void {
+    this.silence();
+    this.pressed.clear();
+    this.keysWentDown.clear();
+    this.manualMoveActiveValue = false;
   }
 
   /**
@@ -459,6 +542,8 @@ export class InputSystem {
    */
   update(): void {
     this.silenced = false;
+    this.frame += 1;
+    this.padPull.clear();
     this.downPrevious.clear();
     for (const action of this.down) this.downPrevious.add(action);
     this.down.clear();
@@ -506,14 +591,16 @@ export class InputSystem {
       const rawY = -(pad.axes[1] ?? 0);
       [padX, padY] = applyRadialDeadzone(rawX, rawY, GAMEPAD_DEADZONE);
 
-      for (const [indexText, action] of Object.entries(GAMEPAD_ACTION_BINDINGS)) {
-        if (isButtonPressed(pad, Number(indexText))) {
+      for (const { index, action } of PAD_BUTTONS) {
+        const pull = buttonPull(pad, index);
+        if (pull > 0) this.padPull.set(action, pull);
+        if (isButtonPressed(pad, index)) {
           this.down.add(action);
           this.padHeld.add(action);
         }
       }
-      for (const [indexText, axis] of Object.entries(GAMEPAD_DPAD_BINDINGS)) {
-        if (isButtonPressed(pad, Number(indexText))) {
+      for (const { index, axis } of PAD_DPAD) {
+        if (isButtonPressed(pad, index)) {
           padX += axis[0];
           padY += axis[1];
         }
@@ -553,6 +640,10 @@ export class InputSystem {
     // it. See `holdVirtual`.
     for (const action of this.virtualHolds) this.down.add(action);
 
+    const pushing = Math.hypot(moveX, moveY) > 0 || Math.hypot(padX, padY) > 0;
+    const pushed = pushing && !this.wasPushing;
+    this.wasPushing = pushing;
+
     // A walk the game is making for her: her hands move nothing (`holdMovement`).
     if (this.movementHeld) {
       moveX = 0;
@@ -575,7 +666,11 @@ export class InputSystem {
     }
     // A pad button held is a pad in use too, not only its stick: the on-screen
     // key hints (`ui/useKey.ts`) show Y rather than E from the first press.
-    if (this.padHeld.size > 0) this.lastDeviceUsed = 'gamepad';
+    if (this.padHeld.size > 0) {
+      this.lastDeviceUsed = 'gamepad';
+      if (!this.padWasHeld) this.target?.dispatchEvent(new Event(PAD_PRESS));
+    }
+    this.padWasHeld = this.padHeld.size > 0;
     this.moveAmountValue = clamp(Math.hypot(this.moveXValue, this.moveYValue), 0, 1);
     // Recorded before tap-to-move gets a look in, so it means "hands on the
     // controls", not "the character is moving".
@@ -590,6 +685,7 @@ export class InputSystem {
       if (isDown && !wasDown) this.pressed.add(action);
       else if (!isDown && wasDown) this.released.add(action);
     }
+    this.anyPressValue = pushed || this.pressed.size > 0 || this.keysWentDown.size > 0;
   }
 
   // ------------------------------------------------------------- internal
@@ -617,7 +713,10 @@ export class InputSystem {
     // She is typing, not playing — see {@link isTextEntryTarget}. Bail before
     // both the `preventDefault` (which would eat the character) and the
     // `heldKeys.add` (which would walk her off while she types).
-    if (isTextEntryTarget(event.target)) return;
+    // Up, down and Escape spell nothing in a one-line box: they leave it.
+    if (isTextEntryTarget(event.target) && !leavesTextBox(event)) return;
+    // The browser's own shortcuts are the browser's: Cmd+M is not the map.
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
     if (KEYBOARD_MOVE_BINDINGS[event.code] || KEYBOARD_ACTION_BINDINGS[event.code]) {
       // Stop the page scrolling / F3 opening browser search while playing.
       event.preventDefault();
@@ -714,6 +813,14 @@ function isButtonPressed(pad: Gamepad, index: number): boolean {
   const button = pad.buttons[index];
   if (!button) return false;
   return button.pressed || button.value > GAMEPAD_BUTTON_THRESHOLD;
+}
+
+/** How far a button is pulled, 0..1: past the dead-zone for one that says, all the way for one that only clicks. */
+function buttonPull(pad: Gamepad, index: number): number {
+  const button = pad.buttons[index];
+  if (!button) return 0;
+  if (button.value > 0) return clamp((button.value - GAMEPAD_TRIGGER_DEADZONE) / (1 - GAMEPAD_TRIGGER_DEADZONE), 0, 1);
+  return button.pressed ? 1 : 0;
 }
 
 /**

@@ -1,6 +1,6 @@
 import { Box3, InstancedMesh, Line3, Matrix4, Mesh, PerspectiveCamera, Ray, Raycaster, Sphere, Vector3, type BufferAttribute, type BufferGeometry, type InterleavedBufferAttribute, type Intersection, type Material, type Object3D } from 'three';
 import { cutPieces, piecesOf, worthCutting } from './occluderPieces';
-import { CAMERA_DISTANCE, CAMERA_PITCH_DEGREES, CAMERA_SHOT_ZOOM_MAX, CAMERA_YAW_DEGREES, CAMERA_ZOOM_MAX, CAMERA_ZOOM_MIN, PLAYER_RADIUS, cameraViewHalfHeight } from '../../core/constants';
+import { CAMERA_DISTANCE, CAMERA_PITCH_DEGREES, CAMERA_SHOT_ZOOM_MAX, CAMERA_TINY_SHOT_ZOOM_MAX, CAMERA_YAW_DEGREES, CAMERA_ZOOM_MAX, CAMERA_ZOOM_MIN, PLAYER_RADIUS, cameraViewHalfHeight } from '../../core/constants';
 import { cameraFocusLift, type IsoCamera } from '../../core/IsoCamera';
 import type { Physics } from '../../physics/Physics';
 import { REPTILE_HOUSE_FLOOR_Y, REPTILE_HOUSE_ORIGIN_X, REPTILE_HOUSE_ORIGIN_Z, REPTILE_WALL_HEIGHT } from './layout';
@@ -288,6 +288,20 @@ export interface ShotRules {
    * them would change the eye it chooses (see {@link solveExhibitShotSteps}).
    */
   readonly stepwise?: boolean;
+  /**
+   * **A fan of eyes close round the subject itself**, for something too small
+   * to be seen from the exhibits' distances: this far out from the focus and
+   * this far above it, on the same bearings. Such an eye hangs over beds,
+   * pools and pots, so it asks for no open floor under it — only the clear air
+   * round it every eye asks for.
+   */
+  readonly near?: { readonly backs: readonly number[]; readonly heights: readonly number[] };
+  /** How tight this shot may frame, where `CAMERA_SHOT_ZOOM_MAX` is not tight enough. */
+  readonly zoomMax?: number;
+  /** Seconds of the way in, the hold and the way home, where they are not an exhibit's. */
+  readonly timing?: { readonly in: number; readonly hold: number; readonly out: number };
+  /** The caller holds her where she is: a step she was already taking as it began is not her walking off. */
+  readonly holdsHer?: boolean;
 }
 
 /**
@@ -1209,7 +1223,7 @@ export function screenShare(camera: IsoCamera, eye: Vector3, focus: Vector3, zoo
  */
 export function screenExtent(camera: IsoCamera, eye: Vector3, focus: Vector3, zoom: number, box: Box3): { share: number; span: number } {
   const aspect = camera.camera.aspect;
-  const halfHeight = cameraViewHalfHeight(aspect) / Math.min(CAMERA_SHOT_ZOOM_MAX, Math.max(CAMERA_ZOOM_MIN, zoom));
+  const halfHeight = cameraViewHalfHeight(aspect) / Math.min(CAMERA_TINY_SHOT_ZOOM_MAX, Math.max(CAMERA_ZOOM_MIN, zoom));
   const lens = SCRATCH_LENS;
   lens.fov = (2 * Math.atan(halfHeight / eye.distanceTo(focus)) * 180) / Math.PI;
   lens.aspect = aspect;
@@ -1440,8 +1454,9 @@ export function* solveExhibitShotSteps(
   const zoomFrom = (eye: Vector3): number | null => {
     if (!contain) return framing;
     const fit = containZoom(world.camera, eye, focus, drawn, contain.points, contain.margin);
-    if (rules.fill && fit > CAMERA_SHOT_ZOOM_MAX) return null;
-    return fit < CAMERA_ZOOM_MIN ? null : Math.min(rules.fill ? CAMERA_SHOT_ZOOM_MAX : CAMERA_ZOOM_MAX, fit);
+    const tightest = rules.zoomMax ?? CAMERA_SHOT_ZOOM_MAX;
+    if (rules.fill && fit > tightest) return null;
+    return fit < CAMERA_ZOOM_MIN ? null : Math.min(rules.fill ? tightest : CAMERA_ZOOM_MAX, fit);
   };
   const herBox = rules.herHidden ? null : (her ?? (herBody ? bodyBoxOf(herBody) : null));
 
@@ -1460,7 +1475,9 @@ export function* solveExhibitShotSteps(
   }
   const behind = Math.atan2(behindX, behindZ);
   const origin = rules.overHerShoulder ? feet : focus;
-  const start = rules.overHerShoulder ? 0 : Math.max(reach, 0.5);
+  const start = rules.overHerShoulder || rules.near ? 0 : Math.max(reach, 0.5);
+  const heights = rules.near?.heights ?? EYE_HEIGHTS;
+  const eyesOver = rules.near ? focus.y : room.floorY; // flat-ok: a shot's room is its own flat space off the sphere
 
   // Every candidate, cheapest-to-reject tests first, then in order of how
   // close each is to the shot we would draw by hand: the first that passes
@@ -1470,7 +1487,7 @@ export function* solveExhibitShotSteps(
     let built = 0;
     for (const swing of EYE_SWINGS) {
       const bearing = behind + (swing * Math.PI) / 180;
-      for (const back of EYE_BACKS) {
+      for (const back of rules.near?.backs ?? EYE_BACKS) {
         /**
          * Whether the floor under this bearing and distance is open — the same
          * answer at every height, so asked once rather than once a height:
@@ -1481,7 +1498,7 @@ export function* solveExhibitShotSteps(
          * and asked again after a pause, when the world may have moved on.
          */
         let floorClear: boolean | null = null;
-        for (const height of EYE_HEIGHTS) {
+        for (const height of heights) {
           // A step at a time: each eye is framed through a lens or three, and there are hundreds.
           built += 1;
           if (stepwise && built % (finely ? FINE_CANDIDATES_PER_STEP : CANDIDATES_PER_STEP) === 0) {
@@ -1489,11 +1506,12 @@ export function* solveExhibitShotSteps(
             floorClear = null;
           }
           const out = start + back;
-          const eye = new Vector3(origin.x + Math.sin(bearing) * out, room.floorY + height, origin.z + Math.cos(bearing) * out);
+          const eye = new Vector3(origin.x + Math.sin(bearing) * out, eyesOver + height, origin.z + Math.cos(bearing) * out);
           if (!insideHall(eye, room)) {
             if (report) report.outside += 1;
             continue;
           }
+          if (rules.near) floorClear = true;
           floorClear ??= world.physics.standsClear(EYE_FLOOR_COLUMN, eye.x, room.floorY + 0.1, eye.z, { people: false });
           if (!floorClear) {
             if (report) report.overSolid += 1;
@@ -1851,6 +1869,9 @@ export class ExhibitCamera {
   private engaged = false;
   /** The shot asked for her to be hidden ({@link ShotRules.herHidden}). */
   private hideHer = false;
+  /** The shot's own timing and whether she is held for it ({@link ShotRules.timing}, {@link ShotRules.holdsHer}). */
+  private timing: ShotRules['timing'] | null = null;
+  private holdsHer = false;
   private zoomBefore = 1;
   private readonly anchor = new Vector3();
   private readonly blended = { focus: new Vector3() };
@@ -1951,9 +1972,12 @@ export class ExhibitCamera {
     const report: SolveReport = { outside: 0, overSolid: 0, tooClose: 0, blocked: 0, approach: 0, herTooBig: 0, tooSmall: 0, uncontained: 0, unconfirmed: 0, blockers: {} };
     this.lastReport = report;
     const remembered = this.memory.get(id);
-    const preferred = remembered && Math.hypot(remembered.at.x - player.position.x, remembered.at.z - player.position.z) < REMEMBER_WITHIN ? remembered.eye : undefined;
+    // A shot from close round the subject is the same shot wherever she stands.
+    const preferred = remembered && (rules.near || Math.hypot(remembered.at.x - player.position.x, remembered.at.z - player.position.z) < REMEMBER_WITHIN) ? remembered.eye : undefined;
     const read = (): unknown[] | null => judgedReading(this.world, subjects, cast, player.position, rules);
     this.hideHer = rules.herHidden === true;
+    this.timing = rules.timing ?? null;
+    this.holdsHer = rules.holdsHer === true;
     this.anchor.copy(player.position);
     this.lastPlayer = player;
     // **The remembered eye, taken as judged** — for a shot whose scene stands still, when what it
@@ -2117,7 +2141,7 @@ export class ExhibitCamera {
     this.anchor.copy(player.position);
     this.phase = 'in';
     this.t = 0;
-    this.duration = EXHIBIT_SHOT_EASE_IN;
+    this.duration = this.timing?.in ?? EXHIBIT_SHOT_EASE_IN;
     this.held = 0;
   }
 
@@ -2136,14 +2160,14 @@ export class ExhibitCamera {
     this.lastDt = dt;
     if (this.phase !== 'idle') this.breathAt += dt;
     if (this.pending) {
-      const moved = Math.hypot(player.position.x - this.anchor.x, player.position.z - this.anchor.z) > EXHIBIT_SHOT_MOVE_CANCEL;
+      const moved = !this.holdsHer && Math.hypot(player.position.x - this.anchor.x, player.position.z - this.anchor.z) > EXHIBIT_SHOT_MOVE_CANCEL;
       if (!inside || player.riding || moved || input.manualMoveActive || input.justPressed('jump')) this.pending = null;
       else this.advanceSolve(player);
     }
     if (!this.pending && this.phase === 'idle') this.advanceWarm();
     if (this.phase === 'idle') return;
     if (this.phase === 'in' || this.phase === 'hold') {
-      const moved = Math.hypot(player.position.x - this.anchor.x, player.position.z - this.anchor.z) > EXHIBIT_SHOT_MOVE_CANCEL;
+      const moved = !this.holdsHer && Math.hypot(player.position.x - this.anchor.x, player.position.z - this.anchor.z) > EXHIBIT_SHOT_MOVE_CANCEL;
       if (!inside || player.riding || moved || input.manualMoveActive || input.justPressed('jump')) {
         this.beginOut(EXHIBIT_SHOT_EASE_CANCEL);
       }
@@ -2155,7 +2179,7 @@ export class ExhibitCamera {
     }
     if (this.phase === 'hold') {
       this.held += dt;
-      if (this.held >= EXHIBIT_SHOT_HOLD && bubbleLeft <= 0) this.beginOut(EXHIBIT_SHOT_EASE_OUT);
+      if (this.held >= (this.timing?.hold ?? EXHIBIT_SHOT_HOLD) && bubbleLeft <= 0) this.beginOut(this.timing?.out ?? EXHIBIT_SHOT_EASE_OUT);
     }
     if (this.phase === 'out' && this.t >= this.duration) this.phase = 'idle';
   }

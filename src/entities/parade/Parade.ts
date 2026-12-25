@@ -1825,12 +1825,6 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
     return null;
   }
 
-  /**
-   * Brings the parade into line with what the player owns.
-   *
-   * Runs on every store notification, so it bails out the moment the answer has
-   * not changed — buying an ice cream must not rebuild eight models.
-   */
   /** The pet that has just said yes joins her line from where it stands (`world/petInvite/`). */
   welcome(uid: string, at: Readonly<Vector3>, facing: number): void {
     // The newest is the front of a line too long to be all out at once.
@@ -1840,6 +1834,12 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
     this.members.find((member) => member.uid === uid)?.welcomeAt(at.x, at.y, at.z, facing);
   }
 
+  /**
+   * Brings the parade into line with what the player owns.
+   *
+   * Runs on every store notification, so it bails out the moment the answer has
+   * not changed — buying an ice cream must not rebuild eight models.
+   */
   private sync(state: GameState): void {
     const out = state.inventory.filter((item) => isOut(item, state.carriedUid) && item.uid !== gameStore.arriving);
     // Newest first: the thing you just bought walks right behind you, which is

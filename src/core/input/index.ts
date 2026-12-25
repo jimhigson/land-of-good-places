@@ -1,3 +1,4 @@
+export { Controls, type ControlOwner } from './Controls';
 export { InputSystem, applyRadialDeadzone, type InputSnapshot } from './InputSystem';
 export {
   PointerControls,

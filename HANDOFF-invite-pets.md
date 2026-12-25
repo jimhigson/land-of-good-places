@@ -5,7 +5,7 @@
 - The pet is hers from the press (`gameStore.invitePet`), so a reload halfway keeps it; `arriving` stops the
   line drawing a second one until the scene is over (`Parade.welcome`).
 - Her pets and the crowd are kept off by `Parade.keepOffStage` / `NpcSystem.keepOffStage`.
-- Controls: `input.silence()`, `uiRoot.inert`, and the first InteractRouter claim while `invites.holds`.
+- Controls: `input.swallow()`, `uiRoot.inert`, and the first InteractRouter claim while `invites.holds`.
 - Deep link: `/invite?ask=bunny|kitten|mouse|puff|ripika|keebKerb|axolotl|stall|toys|nursery`.
 - Checks: `check:invite-pets` (browser; `CHECK_INVITE_PETS_ANGLE=metal` on a Mac) and
   `theAxolotlIsAskedInPlainView` in `test:procgen`.

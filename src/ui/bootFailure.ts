@@ -1,6 +1,8 @@
 import { parkUnavailableIn } from '../world/prebuilt/parkUnavailable';
 import { showParkUnavailable } from './ParkUnavailableScreen';
 import { iconSvg } from '../core/icons';
+import { screens } from '../core/input/Screens';
+import { startScreenLoop } from '../core/input/screenLoop';
 
 /**
  * The apology card, for when the park cannot be opened at all.
@@ -29,6 +31,8 @@ import { iconSvg } from '../core/icons';
 export function showBootFailure(error: unknown): void {
   console.error(error);
   const splash = document.getElementById('boot-splash');
+  screens.add({ name: 'bootFailure', root: splash ?? document.body, isOpen: () => true });
+  startScreenLoop();
   // A park with no usable park file (`docs/design/PREBUILT-PARKS.md`): an
   // error with its own screen, naming the seed and why, and a retry.
   const unavailable = parkUnavailableIn(error);
