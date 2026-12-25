@@ -47,8 +47,6 @@ import { iconSvg } from '../core/icons';
 export interface RevealItem {
   readonly thing: ShelfThing;
   readonly name: string;
-  /** True when she already had one: the words say "Another one!" instead of "New!". */
-  readonly again: boolean;
   /**
    * Where it lands — the square the shelf (`DexShelfView.homeRect`) says puts
    * it exactly where, and the size, its cubby draws it — asked every frame,
@@ -152,6 +150,7 @@ export class DexReveal {
     words.className = 'dex-reveal-words';
     this.tag = document.createElement('span');
     this.tag.className = 'dex-reveal-tag';
+    this.tag.textContent = 'New!';
     this.nameEl = document.createElement('h2');
     this.nameEl.className = 'dex-reveal-name';
     this.hint = document.createElement('p');
@@ -199,7 +198,6 @@ export class DexReveal {
     this.root.dataset.phase = 'big';
     const view = item.view;
     this.tag.hidden = view !== undefined;
-    this.tag.textContent = item.again ? 'Another one!' : 'New!';
     const use = view?.use ?? null;
     this.useButton.hidden = use === null;
     this.useButton.textContent = use?.label ?? '';

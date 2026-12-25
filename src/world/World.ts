@@ -35,6 +35,9 @@ import { Coaster } from './coaster/Coaster';
 import { FerrisWheelRide } from './ferrisWheel/FerrisWheelRide';
 import { COASTER_PLANS } from './coaster/plan';
 import { RailRace } from './railRace/RailRace';
+import { RideLifts } from './lift/RideLifts';
+import type { RideLift } from './lift/RideLift';
+import { railRaceLiftSite } from './railRace/station';
 import { Hotel } from './hotel/Hotel';
 import { ReptileHouse } from './reptileHouse/ReptileHouse';
 import { Library } from './library/Library';
@@ -216,6 +219,14 @@ export class World implements GameSystem {
   readonly train: ParkTrain;
   readonly coaster: Coaster;
   readonly railRace: RailRace;
+  /**
+   * **Every ride's lift**, beside the stairs up to it (Jim, 19 Dec 2026):
+   * built by each ride with its station, kept here for the frame, the tap
+   * targets and `Game`'s panels.
+   */
+  readonly rideLifts: RideLifts;
+  /** The Rail Race's, among them (the Skyride's two are `coaster.lifts`). */
+  readonly railRaceLift: RideLift;
   readonly dodgems: DodgemsPlot;
   /** The Space Ferris Wheel, ridden in the park itself. See its own header. */
   readonly ferrisWheel: FerrisWheelRide;
@@ -414,10 +425,12 @@ export class World implements GameSystem {
     // hanging in mid-air over a stump nobody can see. Building the coaster
     // first means every garland below is generated from the trees the park
     // actually keeps.
+    this.rideLifts = new RideLifts(() => interiorControls.cancelWalk());
     this.coaster = new Coaster(this.physics, this.train, {
       plan: COASTER_PLANS.cruiser,
       camera: 'firstPerson',
       clearTreesNear: () => 0,
+      lifts: this.rideLifts,
     });
     // Her "Waiting for the next car…" on the deck, until there is one to choose (Jim, 17-18 Dec 2026).
     if (this.coaster.stationPose) {
@@ -588,13 +601,15 @@ export class World implements GameSystem {
     this.scenery = new Scenery(this.physics, phase.scenery);
     this.fountain = new Fountain(this.physics, PLAZA.x, PLAZA.z);
     this.fountainAxolotl = new FountainAxolotlHome(this.fountain, camera);
-    this.fairyLights = new FairyLights(this.physics, phase.fairyPoles);
+    this.fairyLights = new FairyLights(this.physics, phase.fairyPoles, (point) => this.rideLifts.all.some((lift) => lift.encloses(point, 0.3)));
     this.lampPosts = new LampPosts(this.physics, phase.lamps);
     this.railRace = phase.railRace;
+    // The Rail Race's lift, beside its tower's top landing (Jim, 19 Dec 2026).
+    this.railRaceLift = this.physics.ownedBy('rail race', () => this.rideLifts.build(this.physics, railRaceLiftSite()));
     // Living, pickable flowers — no collision, and they re-seat themselves
     // against the finished park below, so they come after everything solid.
     this.flowers = new Flowers(this.physics);
-    this.flowers.keepClearOfTapZones(tapZones);
+    this.flowers.keepClearOfTapZones([...tapZones, ...this.rideLifts.interactZones()]);
     this.treeLights = new TreeLights(this.scenery.foliageOccluders, this.train.route);
 
     // The hot air balloon's launch deck, on open lawn in the park as it now
@@ -740,6 +755,7 @@ export class World implements GameSystem {
       this.train.group,
       this.coaster.group,
       this.railRace.group,
+      this.rideLifts.group,
       this.entrance.group,
       ...(this.balloon ? [this.balloon.group] : []),
       ...(this.fireworks ? [this.fireworks.group] : []),
@@ -1064,6 +1080,7 @@ export class World implements GameSystem {
     if (parkDrawn) {
       this.coaster.update(context);
       this.railRace.update(context);
+      this.rideLifts.update(context.dt);
       this.ferrisWheel.update(context);
       this.balloon?.update(context);
       this.fireworks?.update(context);
@@ -1287,6 +1304,12 @@ export class World implements GameSystem {
     return board ? board() : null;
   }
 
+  /** Where she stands to board a ride that is boarded from a deck up its stairs or its lift, by its id on the park map; null for any other. */
+  rideDeck(id: string): { readonly x: number; readonly y: number; readonly z: number } | null {
+    if (id === 'railRace') return this.railRace.platform;
+    return id === 'skyCruiser' ? this.coaster.boardingSpot() : null;
+  }
+
   /** Whether `stallId` is a world ride ({@link boardStallRide}) rather than a curtain game. */
   sellsARide(stallId: string): boolean {
     return this.stallRides.has(stallId);
@@ -1351,6 +1374,8 @@ export class World implements GameSystem {
       ...this.train.interactZones(),
       // The Sky Cruiser's "Ride Skyride", on its entry platform: the car there for her.
       ...this.coaster.interactZones(),
+      // Each ride's lift, at both its doors: a tap walks her there and calls it.
+      ...this.rideLifts.interactZones(),
       // "Ride Balloon", on the basket standing on its deck.
       ...(this.balloon?.interactZones() ?? []),
       // "Watch Fireworks", anywhere in the picnic area.
@@ -1404,6 +1429,7 @@ export class World implements GameSystem {
     this.train.attachPlayer(player);
     this.train.platformWait?.attachPlayer(player);
     this.coaster.attachPlayer(player);
+    this.rideLifts.attachPlayer(player);
     this.coaster.platformWait?.attachPlayer(player);
     this.railRace.attachPlayer(player);
     this.ferrisWheel.attachPlayer(player);

@@ -116,14 +116,14 @@ import {
   dashSubsteps,
   DASH_MAX_STRIDES,
 } from '../src/entities/tapDash.ts';
-import { MAX_FRAME_DELTA, PLAYER_LONGEST_STEP, PLAYER_MAX_SPEED, PLAYER_SPRINT_MULTIPLIER } from '../src/core/constants.ts';
+import { GRAVITY, JUMP_SPEED, MAX_FRAME_DELTA, PLAYER_LONGEST_STEP, PLAYER_MAX_SPEED, PLAYER_SPRINT_MULTIPLIER } from '../src/core/constants.ts';
 import { TimeWarp, WARP_STEADY_MAX } from '../src/entities/timeWarp.ts';
 import { ARRIVE_RADIUS, WAYPOINT_RADIUS } from '../src/entities/TapNavigator.ts';
 import { bandWalkedThrough, type PortalBand } from '../src/world/tapSpacing.ts';
 import { offeredParkFile } from '../src/world/prebuilt/parkFileStore.ts';
 
 /** The seeds walked: the canonical park and three more from the pool. */
-const SEEDS = [5, 0, 11, 13];
+const SEEDS = [5, 0, 6, 13];
 
 /**
  * **Journeys walked whatever the seeded stream draws**: routes that once
@@ -196,7 +196,7 @@ const SEEDS = [5, 0, 11, 13];
  *
  * **Park 9 was retired on 25 Dec 2026** (eight parks, not sixteen) and its pin
  * went with it: it never bit under the hop, only under the clear-dash fix that
- * went with the dash, so it guarded nothing the others do not. Park 11 is
+ * went with the dash, so it guarded nothing the others do not. Park 6 is
  * walked in its place.
  */
 const PINNED_JOURNEYS: readonly { readonly seed: number; readonly from: { x: number; z: number }; readonly to: { x: number; z: number }; readonly why: string }[] = [
@@ -256,6 +256,12 @@ const FRAME_STEPS = [1 / 60, 1 / 30];
  * the budget, I don't care"*.
  */
 const ARRIVE_BY = DASH_MAX_SECONDS + 0.5;
+/**
+ * And this much more for each hop on the route it was planned: a jump is taken
+ * in real time, never fast-forwarded (`TapNavigator.toNextHop`, #979), so it
+ * costs the time she is in the air. Her own numbers.
+ */
+const HOP_ALLOWANCE = (2 * JUMP_SPEED) / GRAVITY;
 /** The longest route on a seed must take at least this: the cap is reached. */
 const LONGEST_AT_LEAST = 3.6;
 /** How much further from the marker than the walk a dash may come to rest. */
@@ -342,6 +348,10 @@ interface JourneyReport {
   readonly metres: number;
   readonly cruise: number;
   readonly dt: number;
+  /** Hops on the route as planned. */
+  readonly hops: number;
+  /** One of {@link PINNED_JOURNEYS}. */
+  readonly pinned: boolean;
   readonly dash: JourneyRun;
   readonly walk: JourneyRun;
 }
@@ -360,6 +370,9 @@ interface PetReport {
 interface SeedReport {
   readonly seed: number;
   readonly longestRoute: number;
+  /** Pairs drawn whose route may hop, and the hops among them on or off the railway. */
+  readonly freeRoutes: number;
+  readonly overTheFence: readonly string[];
   readonly journeys: readonly JourneyReport[];
   readonly controlTunnels: number;
   readonly controlSamples: number;
@@ -401,6 +414,8 @@ async function child(seed: number): Promise<void> {
   const { TapNavigator } = await import('../src/entities/TapNavigator.ts');
   const { FrameStrides } = await import('../src/entities/frameStrides.ts');
   const { TimeWarp } = await import('../src/entities/timeWarp.ts');
+  const { distanceToRailCorridor } = await import('../src/world/train/plan.ts');
+  const { FENCE_OFFSET } = await import('../src/world/train/clearance.ts');
   const { substepsFor } = await import('../src/physics/Physics.ts');
   const { playerNavGrid } = await import('../src/world/playerLattice.ts');
   const { MAX_ROUTE_WAYPOINTS } = await import('../src/world/NavGrid.ts');
@@ -543,6 +558,7 @@ async function child(seed: number): Promise<void> {
     target: { x: number; y: number; z: number };
     route: Float32Array;
     routeLength: number;
+    routeJumps: Uint8Array;
   };
   // The hotel tower door's own band: the size every check below stands across a route.
   const doorBand = world.hotel.towerDoorBand();
@@ -572,12 +588,35 @@ async function child(seed: number): Promise<void> {
     metres: number;
   }
   const pairs: Pair[] = [];
+  // **No route across the park hops onto the railway or off it.** Her own
+  // routes hop (`findRoute`'s `free`), and the fence is low enough: a route
+  // over it at a station put her down between the fence and the train, where
+  // she stuck (#979 to 25 Dec 2026). Asked of every pair drawn that neither
+  // starts nor ends on the line.
+  const ofRail = (x: number, z: number): boolean => distanceToRailCorridor(x, z) < FENCE_OFFSET;
+  const overTheFence: string[] = [];
+  let freeRoutes = 0;
   for (let attempt = 0; attempt < 500; attempt += 1) {
     const from = spot();
     const to = spot();
     if (!from || !to) continue;
     const fy = terrainHeight(from.x, from.z);
     const ty = terrainHeight(to.x, to.z);
+    const freeCount = navGrid.findRoute(from.x, from.z, fy, to.x, to.z, ty, out, true);
+    if (freeCount > 0 && !ofRail(from.x, from.z) && !ofRail(to.x, to.z)) {
+      freeRoutes += 1;
+      for (let i = 0; i < freeCount; i += 1) {
+        if (navGrid.lastRouteJumps[i] !== 1) continue;
+        const ax = i === 0 ? from.x : (out[i * 2 - 2] ?? 0);
+        const az = i === 0 ? from.z : (out[i * 2 - 1] ?? 0);
+        const bx = out[i * 2] ?? 0;
+        const bz = out[i * 2 + 1] ?? 0;
+        if (ofRail(ax, az) || ofRail(bx, bz)) {
+          overTheFence.push(`(${ax.toFixed(2)}, ${az.toFixed(2)}) to (${bx.toFixed(2)}, ${bz.toFixed(2)}) on the way ${from.x.toFixed(1)}, ${from.z.toFixed(1)} to ${to.x.toFixed(1)}, ${to.z.toFixed(1)}`);
+          break;
+        }
+      }
+    }
     const count = navGrid.findRoute(from.x, from.z, fy, to.x, to.z, ty, out);
     if (count === 0 || !navGrid.lastRouteReachedGoal) continue;
     let metres = Math.hypot((out[0] ?? 0) - from.x, (out[1] ?? 0) - from.z);
@@ -696,6 +735,7 @@ async function child(seed: number): Promise<void> {
     const steerState = steer as unknown as typeof nav;
     const metres = steerState.remainingRoute();
     const cruise = steerState.cruiseBoost;
+    const hops = steerState.routeJumps.subarray(0, steerState.routeLength).reduce((sum, jump) => sum + jump, 0);
     const target = { x: steerState.target.x, z: steerState.target.z };
 
     // **A door across her route, at full speed** — the band the hotel's own
@@ -902,7 +942,7 @@ async function child(seed: number): Promise<void> {
       hitchDone,
       maxScale,
     };
-    return { run, metres, cruise, samples: trace.length };
+    return { run, metres, cruise, hops, samples: trace.length };
   };
 
   const journeys: JourneyReport[] = [];
@@ -919,6 +959,8 @@ async function child(seed: number): Promise<void> {
         metres: dash.metres,
         cruise: dash.cruise,
         dt,
+        hops: dash.hops,
+        pinned: PINNED_JOURNEYS.some((pin) => pin.seed === seed && pin.from.x === pair.from.x && pin.from.z === pair.from.z),
         dash: dash.run,
         walk: walk.run,
       });
@@ -967,7 +1009,7 @@ async function child(seed: number): Promise<void> {
     for (const dt of FRAME_STEPS) {
       const dash = runJourney(trip, dt, 'dash', indoors);
       const walk = runJourney(trip, dt, 'walk', indoors);
-      interior.push({ from: [trip.from.x, trip.from.z], to: [trip.to.x, trip.to.z], metres: dash.metres, cruise: dash.cruise, dt, dash: dash.run, walk: walk.run });
+      interior.push({ from: [trip.from.x, trip.from.z], to: [trip.to.x, trip.to.z], metres: dash.metres, cruise: dash.cruise, dt, hops: dash.hops, pinned: false, dash: dash.run, walk: walk.run });
     }
   }
 
@@ -994,6 +1036,8 @@ async function child(seed: number): Promise<void> {
   const report: SeedReport = {
     seed,
     longestRoute: pairs[0]?.metres ?? 0,
+    freeRoutes,
+    overTheFence,
     journeys,
     controlTunnels: control.run.tunnels,
     controlSamples: control.samples,
@@ -1222,6 +1266,8 @@ async function parent(): Promise<void> {
     let longestSeconds = Infinity;
     let longestMetres = 0;
     let longestAt = '';
+    let longestBy = ARRIVE_BY;
+    const pinsLost: string[] = [];
     let slowest = 0;
     for (const journey of report.journeys) {
       const { dash, walk } = journey;
@@ -1246,6 +1292,8 @@ async function parent(): Promise<void> {
         warpedCount += 1;
         if (!(dash.maxScale > 1.5)) unwarped.push(`${label}: cruise ${journey.cruise.toFixed(2)}x asked, the world reached ${dash.maxScale.toFixed(2)}x ${at}`);
       }
+      const by = ARRIVE_BY + journey.hops * HOP_ALLOWANCE;
+      if (journey.pinned && !walk.arrived) pinsLost.push(`${label}: rests ${walk.restDistance.toFixed(2)} m from the marker, at ${walk.stoppedAt} ${at}`);
       if (walk.arrived) {
         comparable += 1;
         if (!dash.arrived) gaveUp.push(`${label}: the walk arrives, the dash gave up ${dash.restDistance.toFixed(2)} m out, at ${dash.stoppedAt} ${at}`);
@@ -1256,11 +1304,12 @@ async function parent(): Promise<void> {
       if (dash.arrived) {
         arrivedCount += 1;
         slowest = Math.max(slowest, dash.seconds);
-        if (dash.seconds > ARRIVE_BY) late.push(`${label}: ${dash.seconds.toFixed(2)} s ${at}`);
+        if (dash.seconds > by) late.push(`${label}, ${journey.hops} hop(s): ${dash.seconds.toFixed(2)} s, over ${by.toFixed(2)} s ${at}`);
         if (journey.metres > longestMetres + 1e-6) {
           longestMetres = journey.metres;
           longestSeconds = dash.seconds;
           longestAt = at;
+          longestBy = by;
         } else if (Math.abs(journey.metres - longestMetres) <= 1e-6) {
           longestSeconds = Math.min(longestSeconds, dash.seconds);
         }
@@ -1273,11 +1322,16 @@ async function parent(): Promise<void> {
     check(ran.length === 0, `seed ${seed}: on all ${report.journeys.length} journeys she walks — never faster than ${PLAYER_MAX_SPEED} m/s in game time (fastest ${fastestFeet.toFixed(2)} m/s)${listed(ran)}`);
     check(warpedCount > 0 && unwarped.length === 0, `seed ${seed}: all ${warpedCount} long journeys fast-forward the world instead${listed(unwarped)}`);
     check(comparable > 0 && gaveUp.length === 0, `seed ${seed}: the dash arrives on all ${comparable} runs the walk completes${listed(gaveUp)}`);
-    check(restWorse.length === 0, `seed ${seed}: the dash comes to rest no further from the marker than the walk (+${REST_SLACK} m)${listed(restWorse)}`);
-    check(arrivedCount > 0 && late.length === 0, `seed ${seed}: every dash arrives within ${ARRIVE_BY} s door to door (slowest ${slowest.toFixed(2)} s)${listed(late)}`);
+    check(pinsLost.length === 0, `seed ${seed}: the walk finishes every pinned journey${listed(pinsLost)}`);
     check(
-      longestSeconds >= LONGEST_AT_LEAST && longestSeconds <= ARRIVE_BY,
-      `seed ${seed}: the longest route walked (${longestMetres.toFixed(1)} m) takes ${longestSeconds.toFixed(2)} s — "about 4 s" (${LONGEST_AT_LEAST}-${ARRIVE_BY} s)${longestSeconds >= LONGEST_AT_LEAST && longestSeconds <= ARRIVE_BY ? '' : ` ${longestAt}`}`,
+      report.freeRoutes > 0 && report.overTheFence.length === 0,
+      `seed ${seed}: of ${report.freeRoutes} routes drawn across the park, ${report.overTheFence.length} hop onto the railway or off it${listed(report.overTheFence)}`,
+    );
+    check(restWorse.length === 0, `seed ${seed}: the dash comes to rest no further from the marker than the walk (+${REST_SLACK} m)${listed(restWorse)}`);
+    check(arrivedCount > 0 && late.length === 0, `seed ${seed}: every dash arrives within ${ARRIVE_BY} s door to door, and ${HOP_ALLOWANCE.toFixed(2)} s more for each hop on its route (slowest ${slowest.toFixed(2)} s)${listed(late)}`);
+    check(
+      longestSeconds >= LONGEST_AT_LEAST && longestSeconds <= longestBy,
+      `seed ${seed}: the longest route walked (${longestMetres.toFixed(1)} m) takes ${longestSeconds.toFixed(2)} s — "about 4 s" (${LONGEST_AT_LEAST}-${longestBy.toFixed(2)} s)${longestSeconds >= LONGEST_AT_LEAST && longestSeconds <= longestBy ? '' : ` ${longestAt}`}`,
     );
     check(tunnelled.length === 0, `seed ${seed}: no tunnelling on any of ${report.journeys.length} dashes${listed(tunnelled)}`);
     check(longStride.length === 0, `seed ${seed}: no stride longer than PLAYER_LONGEST_STEP (${PLAYER_LONGEST_STEP.toFixed(3)} m)${listed(longStride)}`);

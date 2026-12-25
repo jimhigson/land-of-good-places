@@ -14,8 +14,9 @@ import {
   STEPS_TREAD_RISE,
   STEPS_TREAD_THICK,
 } from '../../world/slide/stepsSize';
-import { SLIDE_STEPS_GLB_BASE64 } from '../assets/slideStepsGlb';
-import { base64ToArrayBuffer, readGlbParts } from '../style/glb';
+import type * as SlideStepsGlbModule from '../assets/slideStepsGlb';
+import { chunkPart } from '../../world/lazyChunks';
+import { base64ToArrayBuffer, readGlbParts, type GlbPart } from '../style/glb';
 import { solid, toonMaterial } from '../style/materials';
 
 /**
@@ -30,11 +31,33 @@ import { solid, toonMaterial } from '../style/materials';
  * slope along the stringers from the floor to the platform. Jim's rule for
  * every staircase is steps to look at and a slope to walk on.
  */
-const parts = /* @__PURE__ */ readGlbParts(/* @__PURE__ */ base64ToArrayBuffer(SLIDE_STEPS_GLB_BASE64));
+let parts: Map<string, GlbPart> | null = null;
+
+/**
+ * The kit's bytes: a chunk of their own, fetched with the game by `main.ts`'s
+ * `loadGame()` (`check:boot-chunk`'s budget), as the picnic area's are.
+ */
+export const SLIDE_STEPS_GLB = chunkPart<typeof SlideStepsGlbModule>(
+  "the slide's steps",
+  'src/art/assets/slideStepsGlb.ts',
+  () => import('../assets/slideStepsGlb'),
+);
+
+function stepsParts(): Map<string, GlbPart> {
+  if (parts) return parts;
+  const glb = SLIDE_STEPS_GLB.loaded;
+  if (!glb) {
+    throw new Error(
+      `slideSteps: ${SLIDE_STEPS_GLB.name} have not loaded. main.ts's loadGame() fetches them with the game, and a Node ` +
+        'check through scripts/lib/eagerInteriors.mts.',
+    );
+  }
+  return (parts = readGlbParts(base64ToArrayBuffer(glb.SLIDE_STEPS_GLB_BASE64)));
+}
 
 /** A copy of a part, as positions and normals through `matrix`. */
 function piece(name: string, matrix?: Matrix4): BufferGeometry {
-  const found = parts.get(name);
+  const found = stepsParts().get(name);
   if (!found) throw new Error(`slideSteps: '${name}' is not in slideSteps.glb — run \`pnpm run sculpt:slide-steps\``);
   const source = found.geometry.index ? found.geometry.toNonIndexed() : found.geometry;
   const out = new BufferGeometry();

@@ -354,8 +354,28 @@ export class InputSystem {
     this.movementHeld = held;
   }
 
+  /**
+   * **A menu over the running park has had this frame's controls**, so nothing
+   * after it hears them: she does not walk, hop or fly with the presses that
+   * moved about the menu (`ui/PetMenu.ts`). For this frame only — call it every
+   * frame the menu is up, once it has read what it wants. The interact edge is
+   * left for `InteractRouter`, which gives it to the menu's own claim.
+   */
+  silence(): void {
+    this.silenced = true;
+    this.moveXValue = 0;
+    this.moveYValue = 0;
+    this.moveAmountValue = 0;
+    for (const action of this.pressed) {
+      if (action !== 'interact' && action !== 'interactSecond') this.pressed.delete(action);
+    }
+  }
+
+  private silenced = false;
+
   /** True for every frame the action is held. */
   isDown(action: GameAction): boolean {
+    if (this.silenced) return false;
     if (action === 'sprint' && this.navigationSprintValue) return true;
     return this.down.has(action);
   }
@@ -438,6 +458,7 @@ export class InputSystem {
    * Recomputes the merged state. Call once per frame, before anything reads it.
    */
   update(): void {
+    this.silenced = false;
     this.downPrevious.clear();
     for (const action of this.down) this.downPrevious.add(action);
     this.down.clear();

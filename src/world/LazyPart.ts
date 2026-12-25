@@ -179,6 +179,11 @@ export class LazyPart<T> {
     return this.value;
   }
 
+  /** Is it on its way, or lately failed and not to be asked for again yet? For a caller that asks every frame. */
+  get fetching(): boolean {
+    return this.pending !== null || (this.failures > 0 && Date.now() < this.retryAt);
+  }
+
   /**
    * Fetches the module, once: every caller while it is on its way gets the
    * same promise. A failed fetch is first tried again a couple of times, at

@@ -6,6 +6,7 @@ import { HOTEL_ROOM_Z, SPACE_ARCADE, SPACE_LIBRARY, SPACE_REPTILE_HOUSE, type Sp
 import { castleFloorFor } from './building/floors';
 import type * as ReptileHallModule from './reptileHouse/hall';
 import type * as FerrisShowModule from './ferrisWheel/show';
+import type * as FireworksShowModule from './fireworks/show';
 import type * as LibraryRoomModule from './library/room';
 import type * as ArcadeRoomModule from './arcade/room';
 import type * as HotelInteriorModule from './hotel/interior';
@@ -33,6 +34,9 @@ export const REPTILE_HALL = chunkPart<typeof ReptileHallModule>('the Reptile Hou
 /** The Space Ferris Wheel's sky show: clouds, space, the four friends and the sparks — built on boarding. */
 export const FERRIS_SHOW = chunkPart<typeof FerrisShowModule>('the ferris wheel sky show', 'src/world/ferrisWheel/show.ts', () => import('./ferrisWheel/show'));
 
+/** The fireworks show: sparks, sounds, shots and the watching children — fetched as she nears the picnic area. */
+export const FIREWORKS_SHOW = chunkPart<typeof FireworksShowModule>('the fireworks show', 'src/world/fireworks/show.ts', () => import('./fireworks/show'));
+
 /** The Library's reading room and secret den: shell, furniture, books, the owl, the dragon, the cat. */
 export const LIBRARY_ROOM = chunkPart<typeof LibraryRoomModule>('the Library reading room', 'src/world/library/room.ts', () => import('./library/room'));
 
@@ -52,7 +56,7 @@ export const CASTLE_INTERIOR = chunkPart<typeof CastleInteriorModule>('the castl
 export const FOUNTAIN_AXOLOTL = chunkPart<typeof FountainAxolotlModule>('the axolotl in the fountain', 'src/world/fountainAxolotl.ts', () => import('./fountainAxolotl'));
 
 /** Every lazy room, for the boot's preloading and Node's providing. */
-export const LAZY_INTERIORS: readonly LazyPart<unknown>[] = [REPTILE_HALL, FERRIS_SHOW, LIBRARY_ROOM, ARCADE_ROOM, HOTEL_INTERIOR, CASTLE_INTERIOR];
+export const LAZY_INTERIORS: readonly LazyPart<unknown>[] = [REPTILE_HALL, FERRIS_SHOW, FIREWORKS_SHOW, LIBRARY_ROOM, ARCADE_ROOM, HOTEL_INTERIOR, CASTLE_INTERIOR];
 
 /**
  * The rooms a boot must load before the game is built: the one a restored save
@@ -67,6 +71,7 @@ export function interiorsToPreload(space: SpaceId | undefined, pathname: string)
   if (space === SPACE_REPTILE_HOUSE) parts.add(REPTILE_HALL);
   if (pathname === '/reptile-house' || pathname === '/tortoise-ride') parts.add(REPTILE_HALL);
   if (pathname === '/ferris') parts.add(FERRIS_SHOW);
+  if (pathname === '/fireworks') parts.add(FIREWORKS_SHOW);
   if (space === SPACE_LIBRARY) parts.add(LIBRARY_ROOM);
   // `/book?id=` too: a page that pictures the library draws the room's own
   // owl and shelves (`LazyBookReader` loads the room with the reader).

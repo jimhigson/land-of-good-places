@@ -38,6 +38,8 @@ import {
 } from '../src/core/constants.ts';
 import { castleCoursingTexture, castleFlagstoneTexture } from '../src/core/textures.ts';
 import { BuildingShell } from '../src/world/building/Shell.ts';
+import * as slideStepsGlb from '../src/art/assets/slideStepsGlb.ts';
+import { SLIDE_STEPS_GLB } from '../src/art/models/slideSteps.ts';
 import {
   insideInterior,
   regionContains,
@@ -90,6 +92,9 @@ import {
 import { dressCastle } from '../src/world/building/castleDecor.ts';
 import { keepOutsFor } from '../src/world/building/dressing.ts';
 import { FLOOR_TOLERANCE, SEAT_TOLERANCE } from './lib/seatedPose.mts';
+
+// The steps up to the slide, which the shell stands on its roof: fetched with the game in the browser.
+SLIDE_STEPS_GLB.provide(slideStepsGlb);
 
 const failures: string[] = [];
 
