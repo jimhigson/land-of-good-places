@@ -2244,6 +2244,10 @@ export class Game {
       this.parkMap.close();
       return;
     }
+    if (leave && this.tvWatch) {
+      this.world.hotel.stopWatchingTv();
+      return;
+    }
     const ride = leave ? this.endableRide() : null;
     if (ride) {
       // "Let me off", as the touch screen's end-ride button says too. Jim, 17
