@@ -191,6 +191,7 @@ export class InputSystem {
   private moveYValue = 0;
   private moveAmountValue = 0;
   private padWasHeld = false;
+  private target: Window | null = null;
   private lastDeviceUsed: 'keyboard' | 'gamepad' = 'keyboard';
 
   private attached = false;
@@ -205,6 +206,7 @@ export class InputSystem {
   attach(target: Window = window): void {
     if (this.attached) return;
     this.attached = true;
+    this.target = target;
     target.addEventListener('keydown', this.onKeyDown);
     target.addEventListener('keyup', this.onKeyUp);
     target.addEventListener('blur', this.onBlur);
@@ -637,7 +639,7 @@ export class InputSystem {
     // key hints (`ui/useKey.ts`) show Y rather than E from the first press.
     if (this.padHeld.size > 0) {
       this.lastDeviceUsed = 'gamepad';
-      if (!this.padWasHeld) window.dispatchEvent(new Event(PAD_PRESS));
+      if (!this.padWasHeld) this.target?.dispatchEvent(new Event(PAD_PRESS));
     }
     this.padWasHeld = this.padHeld.size > 0;
     this.moveAmountValue = clamp(Math.hypot(this.moveXValue, this.moveYValue), 0, 1);

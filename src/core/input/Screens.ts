@@ -233,12 +233,13 @@ export class Screens {
     for (const each of this.things()) {
       if (each === from) continue;
       const b = each.getBoundingClientRect();
-      // Edge to edge the way she pushed, and how far it misses to the side.
+      // Edge to edge the way she pushed, and how far it misses to the side. A
+      // bin on a card's corner is mostly over the card, so some overlap is fine.
       const ahead = dx !== 0 ? (dx > 0 ? b.left - a.right : a.left - b.right) : dy > 0 ? b.top - a.bottom : a.top - b.bottom;
       // Sideways stays in its row; up and down may go to a row that is not in line.
       if (dx !== 0 && (b.top >= a.bottom || b.bottom <= a.top)) continue;
       const middle = dx !== 0 ? (b.left + b.right - a.left - a.right) * dx : (b.top + b.bottom - a.top - a.bottom) * dy;
-      if (middle <= 1 || ahead < -Math.min(dx !== 0 ? a.width : a.height, dx !== 0 ? b.width : b.height) / 2) continue;
+      if (middle <= 1 || ahead <= -Math.min(dx !== 0 ? a.width : a.height, dx !== 0 ? b.width : b.height)) continue;
       const miss =
         dx !== 0
           ? Math.max(0, b.top - a.bottom, a.top - b.bottom) + Math.abs(b.top + b.bottom - a.top - a.bottom) / 40
