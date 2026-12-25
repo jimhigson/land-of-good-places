@@ -22,9 +22,8 @@ import {
   STATION_STAIR_RISERS,
   STATION_STAIR_TREAD,
 } from './cruiserStationDimensions';
-import type { Vector3 } from 'three';
 import { BUILDING_STEP_UP } from '../../core/constants';
-import { RIDE_LIFT_CAR_HEIGHT, RIDE_LIFT_HALF_DEPTH, RIDE_LIFT_HALF_WIDTH, RIDE_LIFT_STAND_OUT } from '../lift/rideLiftDimensions';
+import { RIDE_LIFT_HALF_DEPTH, RIDE_LIFT_HALF_WIDTH } from '../lift/rideLiftDimensions';
 import type { StationWalks } from './stationWalks';
 
 /**
@@ -445,19 +444,6 @@ export const STATION_AREAS: readonly StationArea[] = STATION_SIDES.flatMap((side
       height: STATION_HEIGHT,
       overPaths: false,
     },
-    // The lift's shaft (Jim, 19 Dec 2026: a lift where there are stairs), as
-    // tall as it is drawn: the deck's height, a car over it, and its roof.
-    { ...STATION_LIFT_SHAFT, height: STATION_HEIGHT + RIDE_LIFT_CAR_HEIGHT + 1.1, overPaths: false },
-    // The patch at its bottom door where she calls it, and is stepped out to:
-    // her height, and on a path as happily as off one.
-    {
-      x0: STATION_LIFT.x - RIDE_LIFT_HALF_WIDTH,
-      x1: STATION_LIFT.x + RIDE_LIFT_HALF_WIDTH,
-      z0: STATION_LIFT_SHAFT.z0 - RIDE_LIFT_STAND_OUT - 0.6,
-      z1: STATION_LIFT_SHAFT.z0,
-      height: STATION_HEIGHT,
-      overPaths: true,
-    },
   ].map((area) => areaOn(side, area));
 });
 
@@ -554,12 +540,11 @@ export function stationPoseAt(
   const clear = cartHalfWidth + STATION_CART_GAP;
   let least = -Infinity;
   let most = Infinity;
-  for (let along = STATION_LIFT_SHAFT.z0; along <= LANDING_Z1; along += 0.25) {
+  for (let along = -STATION_PLATFORM_HALF_LENGTH; along <= LANDING_Z1; along += 0.25) {
     const q = pointAt(at + along * end);
     const lateral = (q.x - px) * xx + (q.z - pz) * xz;
     const onPlatforms = along <= STATION_PLATFORM_HALF_LENGTH;
-    // Off the platforms' far end, the lifts' shafts stand beside the track.
-    const edge = along < -STATION_PLATFORM_HALF_LENGTH ? STATION_LIFT_SHAFT.x0 : onPlatforms ? STATION_PLATFORM_INNER_X : FLIGHTS.upperX0;
+    const edge = onPlatforms ? STATION_PLATFORM_INNER_X : FLIGHTS.upperX0;
     least = Math.max(least, lateral + clear - edge);
     most = Math.min(most, lateral - clear + edge);
   }
@@ -579,13 +564,6 @@ export interface StationRoute {
   tangentAt(distance: number): { readonly x: number; readonly z: number };
   /** Height of the track above the ground under it. */
   clearanceAt(distance: number): number;
-  /**
-   * The gap between the car's envelope, swept round the whole loop, and
-   * these drawn points `radius` round, metres (`clearance.ts`'s
-   * `cruiserClearanceForPoints`, which the built park is held to): negative
-   * where the car would go through them.
-   */
-  envelopeGap(points: readonly Vector3[], radius: number): number;
 }
 
 export interface StationWorld {

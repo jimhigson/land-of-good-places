@@ -67,6 +67,8 @@ const PILLAR_SINK = 0.06;
  * other's end (at 2 cm it stood 8 mm off it).
  */
 const LEAF_GAP = 0.04;
+/** How much of a leaf's width is left showing, folded back against its jamb. */
+const LEAF_FOLDED = 0.12;
 /** How far in from the car's slab edges its pillars stand, so a pillar's face and ink are clear of the slabs'. */
 const PILLAR_IN = 0.03;
 const ROOF = RIDE_LIFT_ROOF;
@@ -131,7 +133,7 @@ function pane(x0: number, x1: number, y0: number, y1: number, z0: number, z1: nu
   return mesh;
 }
 
-/** One stop's sliding doors: two leaves, shut in the middle, each sliding behind its own jamb. */
+/** One stop's doors: two leaves, shut in the middle, each folding back against its own jamb. */
 export interface RideLiftDoors {
   /** 0 shut, 1 wide open — `lift/phases.ts`'s `liftDoorOpenness`. */
   setOpen(open01: number): void;
@@ -241,12 +243,13 @@ export function createRideLift(rise: number): RideLiftModel {
   const shaft = [baked(frame, 'ride-lift-shaft'), glassOf(panes)];
   root.add(...shaft);
 
-  // The doors: two leaves at each stop, sliding inside the jambs. **All four
+  // The doors: two leaves at each stop, folding away against the jambs (the
+  // shaft has no room beside its doorway for a leaf to slide into). **All four
   // drawn as one instanced leaf and its ink**: each leaf drawn alone cost two
   // draws, eight a lift — over half the lift's draws, and the park's ceiling
   // (`check:render-budget`, seed 5: 443 against 437 with them so).
   const leafZ = hd - FRAME_IN - FRAME - LEAF_IN + LEAF / 2;
-  // Each leaf runs from the gap in the middle to a couple of centimetres behind its jamb.
+  // Each leaf runs from the gap in the middle to a couple of centimetres behind its jamb, and folds back to that edge.
   const leafHalf = (door - LEAF_GAP / 2 + 0.02) / 2;
   const leafTall = RIDE_LIFT_DOOR_HEIGHT - 0.02;
   const leafParts = new Group();
@@ -270,11 +273,15 @@ export function createRideLift(rise: number): RideLiftModel {
     root.add(mesh);
   }
   const placed = new Matrix4();
+  const folded = new Matrix4();
   const doorsAt = (stop: 0 | 1, sz: number, sill: number): RideLiftDoors => {
     const set = (open01: number): void => {
       const open = Math.min(1, Math.max(0, open01));
       for (const [i, sx] of [-1, 1].entries()) {
-        placed.makeTranslation(sx * (leafHalf + LEAF_GAP / 2 + open * (2 * leafHalf - 0.02)), sill + 0.01 + leafTall / 2, sz * leafZ);
+        const width = 1 - open * (1 - LEAF_FOLDED);
+        placed
+          .makeTranslation(sx * (LEAF_GAP / 2 + leafHalf * (2 - width)), sill + 0.01 + leafTall / 2, sz * leafZ)
+          .multiply(folded.makeScale(width, 1, 1));
         leaves.setMatrixAt(stop * 2 + i, placed);
         leafInk?.setMatrixAt(stop * 2 + i, placed);
       }

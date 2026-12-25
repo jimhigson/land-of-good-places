@@ -15,8 +15,14 @@
  * Every number is a plain literal so `ts_const` can read it.
  */
 
-/** Half the shaft across the doors, metres (x): 3 m, as wide as a flight of the Skyride's stairs is, less a little. */
-export const RIDE_LIFT_HALF_WIDTH = 1.5;
+/**
+ * **Half the shaft across the doors**, metres (x): the doorway, a jamb and a
+ * post each side, and no more. The Skyride's track bends towards its entry
+ * lift on some parks: 3 m wide, the shaft stood in the car's way on seeds 3, 6
+ * and 10. At this the least gap to the car on the sixteen checked-in parks is
+ * 0.27 m (seed 3), over the 0.2 m the deck itself keeps (`STATION_CART_GAP`).
+ */
+export const RIDE_LIFT_HALF_WIDTH = 1.1;
 
 /** Half the shaft from door to door, metres (z). */
 export const RIDE_LIFT_HALF_DEPTH = 1.3;
@@ -56,7 +62,7 @@ export const RIDE_LIFT_CROWN_OVER_TOP =
   RIDE_LIFT_CAR_HEIGHT + RIDE_LIFT_CAR_SLAB + RIDE_LIFT_HEADROOM + RIDE_LIFT_ROOF + RIDE_LIFT_FINIAL_RISE + RIDE_LIFT_FINIAL_RADIUS;
 
 /** Half the car across (x), inside its glass sides. */
-export const RIDE_LIFT_CAR_HALF_WIDTH = 1.25;
+export const RIDE_LIFT_CAR_HALF_WIDTH = 0.85;
 
 /** Half the car door to door (z): its open ends stop just inside the shaft's leaves. */
 export const RIDE_LIFT_CAR_HALF_DEPTH = 1.1;
