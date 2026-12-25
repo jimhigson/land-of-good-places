@@ -130,6 +130,7 @@ FAST_SHOTS.forEach((shot, i) => {
     } else {
       eye.fromArray(FAST_HER_EYE).applyQuaternion(car.turn).add(car.position);
       aim.set(0, 1.2, 0).applyQuaternion(car.turn).add(car.position);
+      // flat-ok: the car's own up, in the ride's flat design.
       tilt = Math.min(tilt, q.set(0, 1, 0).applyQuaternion(car.turn).y);
       for (const c of FAST_CIRCUIT) clear = Math.min(clear, q.fromArray(c.p).distanceTo(eye) - 0.4);
     }

@@ -49,6 +49,7 @@ export class RideMoods {
       return this.feel();
     }
     const down = this.way.set(0, 0, 1).applyQuaternion(turn).y < STEEP;
+    // flat-ok: the car's own up, in the ride's flat design.
     const over = this.way.set(0, 1, 0).applyQuaternion(turn).y < OVER;
     this.since = moving && (down || over) ? 0 : this.since + dt;
     return this.feel();

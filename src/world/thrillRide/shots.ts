@@ -113,6 +113,7 @@ export class RideShots {
       subject.car.updateWorldMatrix(true, false);
       subject.car.localToWorld(camera.position.fromArray(subject.herEye));
       subject.car.localToWorld(this.aim.fromArray(subject.herAim));
+      // flat-ok: the car's own up, turned with the car as it is drawn.
       this.up.set(0, 1, 0).applyQuaternion(subject.car.getWorldQuaternion(this.turn));
       camera.up.copy(this.up);
       camera.lookAt(this.aim);

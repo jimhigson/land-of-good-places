@@ -54,6 +54,7 @@ function tube(across: number, rise: number, radius: number): BufferGeometry {
   for (let i = 0; i < rings; i += 1) {
     FAST_COURSE.poseAt((i / rings) * FAST_LENGTH, pose);
     _side.set(1, 0, 0).applyQuaternion(pose.turn);
+    // flat-ok: the track's own up, turned with it; the ride is designed flat and RidePlace curves it.
     _up.set(0, 1, 0).applyQuaternion(pose.turn);
     for (let k = 0; k < SIDES; k += 1) {
       const a = (2 * Math.PI * k) / SIDES;
@@ -96,8 +97,10 @@ function ties(): BufferGeometry {
   for (let i = 0; i < count; i += 1) {
     FAST_COURSE.poseAt((i / count) * FAST_LENGTH, pose);
     m.compose(pose.position, pose.turn, one);
-    const bar = new BoxGeometry(FAST_GAUGE, 0.08, 0.16);
-    bar.translate(0, -0.06, 0).applyMatrix4(m);
+    const bar = new BoxGeometry(FAST_GAUGE, 0.06, 0.16);
+    // Level with the rails' middle: its faces keep 3 cm inside the rails' own,
+    // more than a rail's straight lengths stray from the curve the ties stand on.
+    bar.translate(0, -FAST_RAIL_RADIUS, 0).applyMatrix4(m);
     const web = new BoxGeometry(0.3, FAST_SPINE_DROP, 0.1);
     web.translate(0, -FAST_SPINE_DROP / 2 - 0.05, 0).applyMatrix4(m);
     parts.push(bar, web);
@@ -182,6 +185,7 @@ export function planSupports(ground: (x: number, z: number) => number): readonly
   const out: FastSupport[] = [];
   const spineAt = (s: number): { spine: Vector3; up: Vector3; side: Vector3 } => {
     FAST_COURSE.poseAt(s, pose);
+    // flat-ok: the track's own up; the ride is designed flat, and RidePlace curves it.
     const up = new Vector3(0, 1, 0).applyQuaternion(pose.turn);
     const side = new Vector3(1, 0, 0).applyQuaternion(pose.turn);
     return { spine: pose.position.clone().addScaledVector(up, -FAST_SPINE_DROP), up, side };
@@ -190,10 +194,12 @@ export function planSupports(ground: (x: number, z: number) => number): readonly
     const { spine, up, side } = spineAt(s);
     for (const [under, beside] of HOLDS) {
       const straight = under === 0;
+      // flat-ok: how far the track is on its side; the ride is designed flat, and RidePlace curves it.
       if (straight && up.y < 0.55) continue;
       const head = spine.clone().addScaledVector(up, -under).addScaledVector(side, beside);
       const foot = new Vector3(head.x, 0, head.z);
       foot.y = ground(foot.x, foot.z);
+      // flat-ok: a post's length; the ride is designed flat, and RidePlace curves it.
       if (head.y - foot.y < 0.5 || inTheStation(foot.x, foot.z)) continue;
       if (!clearBar(foot, head, POST, spine)) continue;
       if (!straight && !clearBar(head, spine, POST * 0.7, spine)) continue;
@@ -214,6 +220,7 @@ export function planSupports(ground: (x: number, z: number) => number): readonly
   return out;
 }
 
+// flat-ok: a cylinder's own axis, turned to lie along each bar.
 const UP = new Vector3(0, 1, 0);
 
 function bar(a: Vector3, b: Vector3, top: number, foot: number): BufferGeometry {
