@@ -50,7 +50,7 @@ import { DECK_HEIGHT, DECK_RADIUS, type BalloonSite } from './site';
  * once, behind the iris, and the balloon is back on it.
  *
  * **Jump** (Space, A, the on-screen button, which turns into a parachute up
- * here) once it is {@link JUMP_FROM_HEIGHT} up: she leaps out over the front
+ * here — or E, Y or a tap on the "Use parachute" chip) once it is {@link JUMP_FROM_HEIGHT} up: she leaps out over the front
  * and floats down under a parachute, her pets under theirs
  * (`ParachuteJump.ts`; Jim, 21 Dec 2026). The balloon carries on round empty
  * and comes back down onto its deck as it always does.
@@ -274,6 +274,7 @@ export class BalloonRide implements GameSystem {
    * the envelope's overhang ({@link InteractZone.pickParts}).
    */
   interactZones(): InteractZone[] {
+    if (this.canJumpOut) return [this.jumpZone()];
     if (this.phase !== 'parked' || this.backOnTheDeckIn > 0) return [];
     const stand = this.besideTheBasket(_tmp);
     return [
@@ -294,6 +295,32 @@ export class BalloonRide implements GameSystem {
         actions: () => pressAction('Ride Balloon', () => this.requestBoard(), '\u{1F388}'),
       },
     ];
+  }
+
+  /**
+   * **"Use parachute"**, up in the basket, exactly while she can jump — Jim,
+   * 25 Dec 2026: *"show a hint like 'e' to use parachute (or buttons etc) when
+   * in the hot-air balloon"*. A chip like every other: it names E on a
+   * keyboard and Y on a controller (`ui/useKey.ts`), and on a phone it is
+   * itself the button. Jump goes on doing it too.
+   */
+  private jumpZone(): InteractZone {
+    const { x, y, z } = this.player!.position;
+    return {
+      id: 'hotAirBalloon-jump',
+      label: 'Parachute',
+      x,
+      y,
+      z,
+      pickRadius: 0.1,
+      standX: x,
+      standY: y,
+      standZ: z,
+      selectRank: 1,
+      selectableWhileRiding: true,
+      highlight: highlightObject(this.balloon.basket),
+      actions: () => (this.canJumpOut ? pressAction('Use parachute', () => this.jumpOut()) : []),
+    };
   }
 
   /**

@@ -12,10 +12,11 @@ import type { Chute, ChuteWearer } from './Chute';
 
 /** Her body as the canopy lies on it, metres up from her feet and across: her middle and her big round head. */
 const BODY = { up: 0.55, r: 0.36 } as const;
-const HEAD = { up: 1.37, r: 0.72 } as const;
-/** A hat or hair standing this far over her head is lain on too, by a ball this big. */
-const HAT_OVER = 0.12;
-const HAT_R = 0.16;
+const HEAD = { up: 1.4, r: 0.8 } as const;
+/** A hat standing this far over that is lain on too: a ball under its tip, wide enough that the cloth's grid cannot pass it by, and one halfway down. */
+const HAT_OVER = 0.05;
+const HAT_R = 0.24;
+const HAT_FOOT_R = 0.42;
 
 const _at = /* @__PURE__ */ new Vector3();
 
@@ -49,7 +50,9 @@ export class HerPack implements ChuteWearer {
   lieOn(chute: Chute): void {
     this.ball(chute, BODY.up, BODY.r);
     this.ball(chute, HEAD.up, HEAD.r);
-    if (this.hat > 0) this.ball(chute, this.hat, HAT_R);
+    if (this.hat === 0) return;
+    this.ball(chute, this.hat, HAT_R);
+    this.ball(chute, (this.hat + HEAD.up + HEAD.r) / 2 - HAT_R, HAT_FOOT_R);
   }
 
   private ball(chute: Chute, up: number, r: number): void {

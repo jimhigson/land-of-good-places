@@ -80,7 +80,7 @@ export function petChute(scale: number, colours: readonly [number, number]): Chu
 export const LIES_FOR = 2.6;
 export const VANISHES_IN = 1.1;
 /** The squares it breaks into, metres across on her canopy. */
-const SQUARE = 0.2;
+const SQUARE = 0.3;
 
 const OUTLINE = 0.02;
 
