@@ -1207,8 +1207,7 @@ kbd {
 /* The design on a painted face (`ui/thingIcon.ts`): paint on a face the size
    of an emoji cannot be seen, so the picture fills the button. */
 .facepaint-row .row-icon .thing-icon:not(.thing-icon--drawn) {
-  width: 2.25rem;
-  height: 2.25rem;
+  font-size: 1.8rem;
 }
 
 .facepaint-close,
