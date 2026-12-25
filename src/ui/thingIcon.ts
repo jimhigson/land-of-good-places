@@ -38,9 +38,10 @@ import type { LazyPart } from '../world/LazyPart';
  * offscreen one is made and dropped again when the game's arrives, so the page
  * never holds an extra WebGL context for longer than it must.
  *
- * Anything with no model — a secret is a deed, not a thing — or anywhere WebGL
- * is not available keeps its emoji: every caller hands over the glyph it used
- * to show as the fallback.
+ * Anything with no model, or anywhere WebGL is not available, shows one of the
+ * game's own drawings (`core/icons.ts`) instead: every caller hands over the
+ * drawing to show as the fallback. **Never an emoji** (Jim, 25 December 2026):
+ * `pnpm run check:thing-icons` fails on any emoji in any string the game ships.
  */
 
 /** Something an icon can be a picture of. */
@@ -104,7 +105,7 @@ export interface ModelThing {
   readonly view?: ModelIconView;
   /**
    * The lazy chunk `build` needs (a room's, `world/LazyPart.ts`): until it is
-   * here the chip shows its emoji, and the picture is made once it lands.
+   * here the chip shows its drawing, and the picture is made once it lands.
    */
   readonly body?: LazyPart<unknown>;
 }
@@ -207,9 +208,9 @@ export function catalogueThing(id: string): IconThing | null {
 
 /**
  * **The icon element for `thing`**: a picture of its model, or `fallback` (the
- * emoji it used to be) when it has no model or none can be drawn here.
+ * drawing it used to be) when it has no model or none can be drawn here.
  *
- * Sized by the surrounding `font-size`, exactly as the emoji it replaces was,
+ * Sized by the surrounding `font-size`, exactly as the character it replaces was,
  * so it drops into every existing row, chip and pill without a layout change.
  * A model still loading (Keeb-Kerb's glb, `ShopItem.body`) shows nothing for a
  * moment and fills in when it lands.
@@ -249,7 +250,7 @@ export function thingIconHtml(
  * The picture itself, as a `data:` URL, for a caller that paints it rather
  * than putting it in the page — the Cute-o-dex shelf's headings, which are
  * painted into the 3D shelf. `null` when there is nothing to draw (the caller
- * keeps its emoji); `'wait'` while the model's body loads, which is fetched
+ * keeps its drawing); `'wait'` while the model's body loads, which is fetched
  * meanwhile so a later ask has it.
  */
 export function thingIconPicture(thing: IconThing, size: IconSize = 'small'): string | null | 'wait' {
@@ -388,7 +389,7 @@ export function iconWarmPending(): number {
 /**
  * Makes queued pictures, whole ones, until `budgetMs` is spent; true while any
  * are left. A model whose body is still loading is dropped from the queue — its
- * chip keeps its emoji — rather than waited on.
+ * chip keeps its drawing — rather than waited on.
  */
 export function warmIcons(budgetMs: number): boolean {
   const started = performance.now();

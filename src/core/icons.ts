@@ -19,7 +19,7 @@ import { PALETTE } from './palette';
  *
  * Add a picture here by adding a key; {@link IconName} follows, and so does
  * every place that is typed by it (an unknown name will not compile).
- * `pnpm run check:no-emoji` fails on any emoji anywhere in the source, so a new
+ * `pnpm run check:thing-icons` fails on any emoji anywhere in the source, so a new
  * icon is the only way to draw something small.
  */
 

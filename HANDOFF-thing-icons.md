@@ -104,3 +104,11 @@ repo-wide. Next command on resume:
     # load <preview>/spawn?pos=76.3,43.5&seed=1 (dodgems) yourself, then send it with the shots
 
 Dev server killed; no jobs running; lock not held.
+
+## 25 Dec: no emoji anywhere (this supersedes the PENDING/allowlist design above)
+
+- `src/core/icons.ts`: one SVG icon set (78 drawings, palette + ink). `IconName` types every glyph/icon/fallback.
+- `check:thing-icons` rewritten: any `\p{Extended_Pictographic}`/FE0F in any string, template, regex, CSS, JSON,
+  index.html, whatsnew.json, vite.config.ts fails. No lists. Proved red with a `\u{1F4B0}` escape in Hud.ts.
+- Saves keep `InventoryItem.icon` as stored (lossless test); `iconNameOr` maps old emoji when shown.
+- Not run: no-WebGL screenshot (stopped on request), full `check`, `test:procgen`, check:brevity/castle (left to CI).
