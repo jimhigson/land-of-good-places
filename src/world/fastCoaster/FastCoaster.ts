@@ -34,6 +34,9 @@ export const FAST_SHOTS: readonly RideShot[] = [
   { from: 281, view: 'eyes' },
 ];
 
+/** Where the camera that looks back at her is bolted, in the first car's frame. */
+export const FAST_HER_EYE = [0.15, 2.05, 3.3] as const;
+
 /** The fast coaster, standing on its plot. */
 export function createFastCoaster(physics: Physics, lifts: RideLifts): ThrillRideSystem {
   return physics.ownedBy('fast coaster', () => {
@@ -65,7 +68,7 @@ export function createFastCoaster(physics: Physics, lifts: RideLifts): ThrillRid
       station: station.spots,
       lift,
       shots: FAST_SHOTS,
-      herEye: [0.15, 2.05, 3.3],
+      herEye: FAST_HER_EYE,
       sound: new RideWind(),
     });
   });

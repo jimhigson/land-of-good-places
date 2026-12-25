@@ -4,13 +4,14 @@
  * and the supports as they are planned.
  * One design in every park, so this is every park's.
  */
-import { Vector3 } from 'three';
+import { Quaternion, Vector3 } from 'three';
 import { FAST_CIRCUIT, FAST_CREST, FAST_LENGTH } from '../src/world/fastCoaster/circuit.ts';
 import { FAST_COURSE } from '../src/world/fastCoaster/course.ts';
 import { FAST_CAR_PITCH, FAST_CARS, FAST_ENVELOPE, FAST_NOSE } from '../src/world/fastCoaster/dimensions.ts';
 import { FAST_FOOTPRINT_RADIUS, FAST_PLOT_CENTRE } from '../src/world/fastCoaster/plot.ts';
 import { FAST_STATION, outsideTheTrain, planSupports } from '../src/world/fastCoaster/track.ts';
 import { RIDE_LIFT_CROWN_OVER_TOP, RIDE_LIFT_HALF_DEPTH, RIDE_LIFT_HALF_WIDTH } from '../src/world/lift/rideLiftDimensions.ts';
+import { FAST_HER_EYE, FAST_SHOTS } from '../src/world/fastCoaster/FastCoaster.ts';
 import { stationLift } from '../src/world/thrillRide/station.ts';
 
 const problems: string[] = [];
@@ -95,6 +96,54 @@ for (const { foot, head, spine } of supports) {
   }
 }
 say(tight > 0.3, `the train passes every post by at least ${tight.toFixed(2)} m`);
+// The views: every camera in clear air, the train in plain sight, and only her own eyes ever upside down.
+const car = { position: new Vector3(), turn: new Quaternion() };
+const eye = new Vector3();
+const aim = new Vector3();
+/** The shortest way between the segment p–q and the segment a–b. */
+function between(p: Vector3, q2: Vector3, a: Vector3, b: Vector3): number {
+  let best = Infinity;
+  const on = new Vector3();
+  const near = new Vector3();
+  const line = new Vector3().subVectors(b, a);
+  for (let k = 0; k <= 60; k += 1) {
+    on.lerpVectors(p, q2, k / 60);
+    const u = Math.min(1, Math.max(0, near.subVectors(on, a).dot(line) / line.lengthSq()));
+    best = Math.min(best, near.copy(a).addScaledVector(line, u).distanceTo(on));
+  }
+  return best;
+}
+const POST = 0.3;
+const lead = ((FAST_CARS - 1) * FAST_CAR_PITCH) / 2;
+FAST_SHOTS.forEach((shot, i) => {
+  const to = FAST_SHOTS[i + 1]?.from ?? FAST_LENGTH;
+  let hidden = 0;
+  let seen = 0;
+  let tilt = 1;
+  let clear = Infinity;
+  for (let s = shot.from; s < to; s += 0.5) {
+    FAST_COURSE.poseAt(s + lead, car);
+    if (shot.view === 'eyes') continue;
+    if (shot.view === 'outside') {
+      eye.fromArray(shot.eye!);
+      aim.set(0, 0.8, -1.5).applyQuaternion(car.turn).add(car.position);
+    } else {
+      eye.fromArray(FAST_HER_EYE).applyQuaternion(car.turn).add(car.position);
+      aim.set(0, 1.2, 0).applyQuaternion(car.turn).add(car.position);
+      tilt = Math.min(tilt, q.set(0, 1, 0).applyQuaternion(car.turn).y);
+      for (const c of FAST_CIRCUIT) clear = Math.min(clear, q.fromArray(c.p).distanceTo(eye) - 0.4);
+    }
+    for (const { foot, head } of supports) clear = Math.min(clear, between(eye, eye, foot, head) - POST);
+    if (supports.some(({ foot, head }) => between(eye, aim, foot, head) < POST)) hidden += 1;
+    seen += 1;
+  }
+  if (shot.view === 'eyes') return;
+  if (shot.view === 'outside') clear = Math.min(clear, outsideTheTrain(eye));
+  say(clear > 0.3, `view ${i + 1} (${shot.view}, ${shot.from} to ${to.toFixed(0)} m): its camera is ${clear.toFixed(2)} m clear of everything`);
+  say(hidden / seen <= 0.2, `view ${i + 1}: a post is in front of her for ${((100 * hidden) / seen).toFixed(0)}% of it`);
+  if (shot.view === 'her') say(tilt > 0, `view ${i + 1}: never upside down (up is ${tilt.toFixed(2)} at least)`);
+});
+for (const view of ['eyes', 'her', 'outside'] as const) say(FAST_SHOTS.filter((shot) => shot.view === view).length >= 2, `the ride comes back to the '${view}' view`);
 const lift = stationLift(FAST_STATION);
 let byLift = Infinity;
 for (let x = -1; x <= 1; x += 0.25) for (let z = -1; z <= 1; z += 0.25) for (let y = 0; y <= FAST_STATION.deckY + RIDE_LIFT_CROWN_OVER_TOP; y += 0.25) {
