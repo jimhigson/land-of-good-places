@@ -139,6 +139,10 @@ export function snakeFaceTextures(): Record<SnakeExpression, CanvasTexture> {
  * on a snout.
  */
 function paintOnFill(options: FacePaintOptions, width = WIDTH, height = HEIGHT): CanvasTexture {
+  return planarUvCanvasTexture(() => paintCanvas(options, width, height));
+}
+
+function paintCanvas(options: FacePaintOptions, width: number, height: number): HTMLCanvasElement {
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
@@ -150,5 +154,5 @@ function paintOnFill(options: FacePaintOptions, width = WIDTH, height = HEIGHT):
   const image = patch.image as CanvasImageSource;
   ctx.drawImage(image, 0, 0, width, height);
   patch.dispose();
-  return planarUvCanvasTexture(canvas);
+  return canvas;
 }

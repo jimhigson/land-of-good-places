@@ -1,13 +1,14 @@
 import {
-  CanvasTexture,
   Mesh,
   SphereGeometry,
   SRGBColorSpace,
   type BufferAttribute,
   type BufferGeometry,
+  type CanvasTexture,
   type MeshToonMaterial,
 } from 'three';
 import { PALETTE } from '../../core/palette';
+import { paintedTexture } from '../../core/paintedTexture';
 import { FACE_PAINT_ART } from '../assets/facePaintArt';
 import { ART } from './artPalette';
 import { decal, isShared, markShared, ownTextures, showMap, toonMaterial } from './materials';
@@ -117,11 +118,15 @@ function newCanvas(size: number): { canvas: HTMLCanvasElement; ctx: CanvasRender
   return { canvas, ctx };
 }
 
-function finish(canvas: HTMLCanvasElement): CanvasTexture {
-  const texture = new CanvasTexture(canvas);
+/** A face as a texture: painted when it is first shown, and again only if asked (`core/paintedTexture.ts`). */
+function painted(size: number, draw: (ctx: CanvasRenderingContext2D) => void): CanvasTexture {
+  const texture = paintedTexture(() => {
+    const { canvas, ctx } = newCanvas(size);
+    draw(ctx);
+    return canvas;
+  });
   texture.colorSpace = SRGBColorSpace;
   texture.anisotropy = 4;
-  texture.needsUpdate = true;
   return texture;
 }
 
@@ -329,11 +334,15 @@ function drawBlush(
   ctx.fill();
 }
 
-/** Paints one face onto a transparent canvas and returns it as a texture. */
+/** One face on a transparent canvas, as a texture. */
 export function paintFace(options: FacePaintOptions = {}): CanvasTexture {
+  return painted(options.size ?? DEFAULTS.size, (ctx) => drawFace(ctx, options));
+}
+
+/** Draws one face onto a clear canvas of `options.size`. */
+function drawFace(ctx: CanvasRenderingContext2D, options: FacePaintOptions): void {
   const o = { ...DEFAULTS, ...options };
   const s = o.size;
-  const { canvas, ctx } = newCanvas(s);
 
   const eyeY = o.eyeY * s;
   const gap = (o.eyeGap * s) / 2;
@@ -383,8 +392,20 @@ export function paintFace(options: FacePaintOptions = {}): CanvasTexture {
   }
 
   drawMouth(ctx, s, cx, eyeY + o.mouthDrop * s, o.mouth, o.mouthW);
+}
 
-  return finish(canvas);
+/**
+ * The clear canvases {@link drawFaceOnFill} paints a face on before blitting it
+ * onto its fill, one per size and used again for every face: a fresh one each
+ * was 320 canvases thrown away in a boot.
+ */
+const scratches = new Map<number, { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D }>();
+
+function clearScratch(size: number): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } {
+  let scratch = scratches.get(size);
+  if (!scratch) scratches.set(size, (scratch = newCanvas(size)));
+  scratch.ctx.clearRect(0, 0, size, size);
+  return scratch;
 }
 
 // =============================================================================
@@ -480,12 +501,14 @@ function drawFaceOnFill(
 
   if (layers.under) inWindow(layers.under);
 
-  // `paintFace` owns its own transparent canvas; this composites that canvas in
-  // rather than re-implementing the drawing, so a change to how an eye is
-  // painted reaches a baked face and a worn one alike.
-  const face = paintFace({ ...options, size: box });
-  ctx.drawImage(face.image as CanvasImageSource, at, at);
-  face.dispose();
+  // The face on a clear canvas of its own, composited in rather than
+  // re-implemented, so a change to how an eye is painted reaches a baked face
+  // and a worn one alike.
+  const face = clearScratch(box);
+  face.ctx.save(); // what it sets (line joins, clips) is not the next face's
+  drawFace(face.ctx, { ...options, size: box });
+  face.ctx.restore();
+  ctx.drawImage(face.canvas, at, at);
 
   if (layers.over) inWindow(layers.over);
 }
@@ -504,12 +527,12 @@ export function paintFaceOnFill(
   over?: (ctx: CanvasRenderingContext2D, size: number) => void,
 ): CanvasTexture {
   const s = options.size ?? DEFAULTS.size;
-  const { canvas, ctx } = newCanvas(s);
-  drawFaceOnFill(ctx, s, fill, options, {
-    ...(under ? { under } : {}),
-    ...(over ? { over } : {}),
-  });
-  return finish(canvas);
+  return painted(s, (ctx) =>
+    drawFaceOnFill(ctx, s, fill, options, {
+      ...(under ? { under } : {}),
+      ...(over ? { over } : {}),
+    }),
+  );
 }
 
 export const EXPRESSIONS: readonly Expression[] = [
@@ -759,38 +782,33 @@ export function createBakedFace(options: BakedFaceOptions): BakedFace {
   let colour = fill;
   let design: FacePaintDesign | null = null;
 
-  const canvases = {} as Record<Expression, { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D }>;
+  /** One expression as she is now: her skin, or the design she is wearing. */
+  const draw = (ctx: CanvasRenderingContext2D, name: Expression): void => {
+    if (design) {
+      // Painted: the design's base is the whole head's colour, its artwork
+      // goes *under* her face so her eyes and mouth stay on top, and her own
+      // blush is off because every design paints its own cheeks.
+      const worn = design;
+      drawFaceOnFill(ctx, size, facePaintBase(worn), { ...paints[name], blush: null }, {
+        under: (into, s) => drawFacePaint(into, s, worn, host),
+      });
+    } else {
+      drawFaceOnFill(ctx, size, colour, paints[name]);
+    }
+  };
+
   const expressions = {} as Record<Expression, CanvasTexture>;
-  for (const name of EXPRESSIONS) {
-    const target = newCanvas(size);
-    canvases[name] = target;
-    drawFaceOnFill(target.ctx, size, colour, paints[name]);
-    expressions[name] = finish(target.canvas);
-  }
+  for (const name of EXPRESSIONS) expressions[name] = painted(size, (ctx) => draw(ctx, name));
 
   /**
-   * Redraws all of `EXPRESSIONS`' canvases in place and re-uploads them.
+   * Has all of `EXPRESSIONS` painted again, each when it is next shown.
    *
-   * In place, rather than painting a new set: the character creator rebuilds on
+   * The same textures, rather than a new set: the character creator rebuilds on
    * every tap and the face stall repaints on every design, and allocating five
    * fresh 512² textures per tap is the exact leak `ownTextures` was added for.
    */
   const repaint = (): void => {
-    for (const name of EXPRESSIONS) {
-      const target = canvases[name];
-      if (design) {
-        // Painted: the design's base is the whole head's colour, its artwork
-        // goes *under* her face so her eyes and mouth stay on top, and her own
-        // blush is off because every design paints its own cheeks.
-        const worn = design;
-        drawFaceOnFill(target.ctx, size, facePaintBase(worn), { ...paints[name], blush: null }, {
-          under: (ctx, s) => drawFacePaint(ctx, s, worn, host),
-        });
-      } else {
-        drawFaceOnFill(target.ctx, size, colour, paints[name]);
-      }
-      expressions[name].needsUpdate = true;
-    }
+    for (const name of EXPRESSIONS) expressions[name].needsUpdate = true;
   };
 
   const material = toonMaterial(0xffffff, { map: expressions.neutral });
@@ -1177,28 +1195,28 @@ export interface FaceLayout {
  * the artwork, at `eyes`, their own face's layout.
  */
 export function paintFacePaintOverlay(design: FacePaintDesign, size = 512, eyes?: FaceLayout): CanvasTexture {
-  const { canvas, ctx } = newCanvas(size);
-  drawFacePaint(ctx, size, design);
-  if (eyes) {
-    ctx.save();
-    ctx.globalCompositeOperation = 'destination-out';
-    ctx.fillStyle = '#000';
-    for (const side of [-1, 1] as const) {
-      ctx.beginPath();
-      ctx.ellipse(
-        size * (0.5 + (side * eyes.eyeGap) / 2),
-        size * eyes.eyeY,
-        size * eyes.eyeW * 1.12,
-        size * eyes.eyeH * 1.1,
-        0,
-        0,
-        Math.PI * 2,
-      );
-      ctx.fill();
+  return painted(size, (ctx) => {
+    drawFacePaint(ctx, size, design);
+    if (eyes) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'destination-out';
+      ctx.fillStyle = '#000';
+      for (const side of [-1, 1] as const) {
+        ctx.beginPath();
+        ctx.ellipse(
+          size * (0.5 + (side * eyes.eyeGap) / 2),
+          size * eyes.eyeY,
+          size * eyes.eyeW * 1.12,
+          size * eyes.eyeH * 1.1,
+          0,
+          0,
+          Math.PI * 2,
+        );
+        ctx.fill();
+      }
+      ctx.restore();
     }
-    ctx.restore();
-  }
-  return finish(canvas);
+  });
 }
 
 /** Every design's overlay texture, painted once and cached. */

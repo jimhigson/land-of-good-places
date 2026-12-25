@@ -1,4 +1,5 @@
 import { BufferAttribute, BufferGeometry, CanvasTexture, Matrix4, Quaternion, SRGBColorSpace, Vector3 } from 'three';
+import { paintedTexture } from '../../core/paintedTexture';
 
 /**
  * A **synchronous** reader for the `.glb` files this repo authors.
@@ -449,7 +450,8 @@ export function z85ToArrayBuffer(text: string): ArrayBuffer {
 }
 
 /**
- * A canvas texture for a mesh whose UVs came out of a **glTF file**.
+ * A canvas texture for a mesh whose UVs came out of a **glTF file**. Given the
+ * canvas, or the painter of one that need not be kept (`core/paintedTexture.ts`).
  *
  * three.js defaults `Texture.flipY` to `true`, which is right for the whole
  * rest of this game: a `CanvasTexture` is painted with y running *down* the
@@ -468,8 +470,8 @@ export function z85ToArrayBuffer(text: string): ArrayBuffer {
  * the castle now shares needs it too, and a second copy of a one-line texture
  * setting is exactly the kind of duplication that comes apart quietly.
  */
-export function glbCanvasTexture(canvas: HTMLCanvasElement): CanvasTexture {
-  const texture = new CanvasTexture(canvas);
+export function glbCanvasTexture(canvas: HTMLCanvasElement | (() => HTMLCanvasElement)): CanvasTexture {
+  const texture = typeof canvas === 'function' ? paintedTexture(canvas) : new CanvasTexture(canvas);
   texture.colorSpace = SRGBColorSpace;
   texture.flipY = false;
   texture.needsUpdate = true;
@@ -501,8 +503,8 @@ export function glbCanvasTexture(canvas: HTMLCanvasElement): CanvasTexture {
  * UVs and the texture's `flipY` together and fails if the eyes land below
  * the smile.
  */
-export function planarUvCanvasTexture(canvas: HTMLCanvasElement): CanvasTexture {
-  const texture = new CanvasTexture(canvas);
+export function planarUvCanvasTexture(canvas: HTMLCanvasElement | (() => HTMLCanvasElement)): CanvasTexture {
+  const texture = typeof canvas === 'function' ? paintedTexture(canvas) : new CanvasTexture(canvas);
   texture.colorSpace = SRGBColorSpace;
   texture.flipY = true;
   texture.needsUpdate = true;
