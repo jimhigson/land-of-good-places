@@ -247,8 +247,10 @@ import { BALL_PIT_DEPTH, BALL_PIT_WALL_FOOT_RADIUS, ballPitInsideAt } from '../.
 import { SUPPORT_REACH_TOLERANCE as CRUISER_SUPPORT_REACH_TOLERANCE } from '../../src/world/coaster/cruiserDimensions.ts';
 import { CRUISER_MAX_UNSUPPORTED_SPAN } from '../../src/world/coaster/pylons.ts';
 import { FLIGHTS_Z0, SIDE_SIGN, STATION_RISER, STATION_SIDES, STATION_WAY_UP, stationToWorld } from '../../src/world/coaster/cruiserStation.ts';
+import { cruiserClearanceForPoints } from '../../src/world/coaster/clearance.ts';
+import { RIDE_LIFT_HALF_DEPTH, RIDE_LIFT_HALF_WIDTH } from '../../src/world/lift/rideLiftDimensions.ts';
 import { StationFrame, firstStepOnto } from '../../src/world/coaster/stationFrame.ts';
-import { STATION_HEIGHT as CRUISER_STATION_HEIGHT, STATION_FLIGHT_WIDTH, STATION_PLATFORM_HALF_LENGTH } from '../../src/world/coaster/cruiserStationDimensions.ts';
+import { STATION_CART_GAP, STATION_HEIGHT as CRUISER_STATION_HEIGHT, STATION_FLIGHT_WIDTH, STATION_PLATFORM_HALF_LENGTH } from '../../src/world/coaster/cruiserStationDimensions.ts';
 import { CRUISER_STATION_PLOT_ID, STATION_EXTENT_RADIUS, STATION_PLOT_CENTRE } from '../../src/world/coaster/stationPlot.ts';
 import {
   BAR_HALF_SPAN_AT_PARK_SCALE,
@@ -5681,6 +5683,52 @@ const skyCruiserBoardsFromItsStation: Invariant = (facts) => {
       `paved ${pavedTo.join('; ')}, ` +
       `door ${deckUnderDoor === null ? 'not on the deck' : `${deckUnderDoor.toFixed(3)} m off the deck`}\n`,
   );
+  return complaints;
+};
+
+/**
+ * **Each ride's lift stands clear of everything, with room at its door** (Jim,
+ * 25 Dec 2026: *"the sky ride and rail race both need a lift up"*). The
+ * Skyride has one to each platform and the Rail Race one. As built: no other
+ * solid is inside a shaft, a child fits at the bottom door's stand spot, and
+ * no part of a shaft is nearer the Skyride's cars than the deck beside it.
+ */
+const rideLiftsStandClear: Invariant = (facts) => {
+  const { physics, rideLifts, coaster } = facts.world;
+  const complaints: string[] = [];
+  const gaps: string[] = [];
+  if (rideLifts.all.length !== 3) complaints.push(`the park has ${rideLifts.all.length} ride lifts, not one to each of the Skyride's platforms and one to the Rail Race's`);
+  for (const lift of rideLifts.all) {
+    const what = lift.site.what;
+    const inside = new Set<string>();
+    let shafts = 0;
+    physics.world.forEachCollider((shaft: Collider) => {
+      if (physics.infoOf(shaft)?.what !== what) return;
+      shafts += 1;
+      physics.world.intersectionsWithShape(shaft.translation(), shaft.rotation(), shaft.shape, (other: Collider) => {
+        const name = physics.infoOf(other)?.what ?? 'an unnamed solid';
+        if (name !== what && name !== 'ground' && !other.isSensor()) inside.add(name);
+        return true;
+      });
+    });
+    if (shafts === 0) complaints.push(`${what} has no solid shaft`);
+    if (inside.size > 0) complaints.push(`${what} stands in ${[...inside].join(', ')}`);
+    const stand = lift.standAt(0);
+    const blockers = physics.groundBlockers(stand.x, stand.z, PLAYER_RADIUS, KID_HEIGHT);
+    if (!blockers || blockers.length > 0) {
+      complaints.push(`no room at ${what}'s bottom door at ${fmt([stand.x, stand.z])}: ${blockers ? blockers.map((c) => physics.infoOf(c)?.what ?? 'an unnamed solid').join(', ') : 'no ground'}`);
+    }
+    const points: Vector3[] = [];
+    for (let y = 0; y <= lift.top + 1e-6; y += 0.25) {
+      for (const x of [-1, -0.5, 0, 0.5, 1]) for (const z of [-1, -0.5, 0, 0.5, 1]) {
+        points.push(lift.root.localToWorld(new Vector3(x * RIDE_LIFT_HALF_WIDTH, y, z * RIDE_LIFT_HALF_DEPTH)));
+      }
+    }
+    const gap = cruiserClearanceForPoints(coaster.route, points, 0);
+    gaps.push(`${what} ${gap.toFixed(2)} m`);
+    if (gap < STATION_CART_GAP) complaints.push(`${what} is ${gap.toFixed(2)} m from the Skyride's cars going by, nearer than the deck's ${STATION_CART_GAP} m`);
+  }
+  process.stderr.write(`  rideLiftsStandClear: seed ${facts.seed}, the cars pass ${gaps.join(', ')}\n`);
   return complaints;
 };
 
@@ -16247,6 +16295,7 @@ const INVARIANTS: readonly (readonly [string, Invariant])[] = [
   ['the Sky Cruiser flies clear of the whole park', skyCruiserFliesClearOfThePark],
   ['the Sky Cruiser goes round the big wheel', skyCruiserGoesRoundTheBigWheel],
   ['the Sky Cruiser boards from its station', skyCruiserBoardsFromItsStation],
+  ["each ride's lift stands clear, with room at its door", rideLiftsStandClear],
   ['the Sky Cruiser built track turns as gently as it promises', skyCruiserTurnsGently],
   [
     'the ginormous slide goes downhill all the way, lands in the ball pit, ' +

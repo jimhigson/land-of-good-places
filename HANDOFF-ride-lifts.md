@@ -39,12 +39,22 @@ take the lift; anyone may.
   the footprint, along the up. Corner world-y max floated the Skyride's lifts
   0.56 m on the default park.
 
-## Placement commits (need a re-solve; combined re-solve is feat/park-bigger's)
-- `543b0dba9` Skyride: STATION_AREAS + bend loop + walks keep off the lifts.
-- `eb3d059ad` Rail Race: plot radius includes the lift (8.92 vs 6.57 m), so
-  STATION_EDGE_REACH 12.3 -> 15.1 (band 2.79-3.29 m). Bridge 2.8 m longer.
-  Existing park files place the tower 2.8 m further in than their plot until
-  re-solved.
+## Fitted to the parks as they stand (25 Dec 2026)
+- Placement rules are main's again: the Rail Race's bridge is drawn 15.1 m by its
+  GLB and scaled to the parks' 12.3 m (`stationFitMatrix`); the shaft is 1.1 m
+  half-wide so the Skyride's cars pass it (>= 0.26 m, deck keeps 0.2).
+- One new rule: `walkOffTheStation` keeps the Skyride's paved walks off its lifts.
+- Validated on all 16 files: **3, 8, 9, 14 must be re-solved** (their paved walk
+  to the exit stairs runs through the exit lift; no clear re-route in the park as
+  it stands). The other 12 are accepted, or were after code-only fixes (flowers
+  keep off lift doors, jamb feet vs kerb, exit lift down-only).
+
+## Who takes them
+- `RideLifts.byLift`: tap on a deck, a car, the stairs, or the map's ride picture.
+  `RideLifts.onTrip` keeps `Selection`'s pending press through the lift.
+- The crowd: `RideLift.takeGuest`, driven by `CruiserRiders` ('inLift'). Nobody in
+  the crowd goes up to the Rail Race's platform.
+- Links: `/skyride-lift`, `/rail-race-lift`, with `?wheelchair=1`.
 
 ## Status
 - [x] shared Lift; hotel + castle on it

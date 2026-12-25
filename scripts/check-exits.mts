@@ -2559,6 +2559,21 @@ for (const floor of CASTLE_FLOORS) {
       }
       judge(label, startedAt, holding, how === 'button' ? 'a floor button' : 'Player.letGo', 0);
     };
+    // The Skyride's way out only brings people down: it must not take her up.
+    if (lift.downOnly) {
+      settle();
+      garden.enter();
+      tick(0.2);
+      const at = lift.standAt(0);
+      player.teleportTo(at.x, at.y, at.z, lift.facingOutAt(0) + Math.PI);
+      tick(0.3);
+      lift.call();
+      tick(3);
+      if (player.riding) fail(`${what}: it took her up from the ground, onto the way out`);
+      ride(1, 'button');
+      ride(1, 'letGo');
+      continue;
+    }
     ride(0, 'button');
     ride(1, 'button');
     ride(0, 'letGo');

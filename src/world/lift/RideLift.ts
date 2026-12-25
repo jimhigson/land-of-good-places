@@ -356,6 +356,11 @@ export class RideLift extends Lift<RideLiftStop> {
     this.toWorld(x, stop.y, z, guest.at);
   }
 
+  /** The top of the shaft's posts, over the bottom stop's floor. */
+  get top(): number {
+    return this.model.top;
+  }
+
   /** Is a world point inside the shaft, or within `margin` of it? */
   encloses(point: Vector3, margin: number): boolean {
     const at = this.root.worldToLocal(_local.copy(point));

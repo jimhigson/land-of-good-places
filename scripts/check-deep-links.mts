@@ -595,6 +595,44 @@ const CHECKS: DeepLinkCheck[] = [
     },
   },
   {
+    // Stood at the bottom door of the lift up to the Skyride's platform, on foot or in her wheelchair.
+    path: '/skyride-lift',
+    assert: async (page) => {
+      const read = () =>
+        page.evaluate(() => {
+          const g = (window as unknown as { game?: any }).game;
+          const lift = g?.world?.coaster?.lifts?.entry;
+          const at = g?.player?.position;
+          return { hasGame: !!g, atDoor: !!lift && !!at && lift.isAtDoors(0, at.x, at.y, at.z), phase: lift?.phase ?? null };
+        });
+      let s = await read();
+      for (let i = 0; i < 40 && !(s.atDoor && s.phase === 'waiting'); i += 1) {
+        await page.waitForTimeout(250);
+        s = await read();
+      }
+      return { ok: s.hasGame && s.atDoor && s.phase === 'waiting', detail: JSON.stringify(s) };
+    },
+  },
+  {
+    // Stood at the bottom door of the lift up to the Rail Race's, on foot or in her wheelchair.
+    path: '/rail-race-lift',
+    assert: async (page) => {
+      const read = () =>
+        page.evaluate(() => {
+          const g = (window as unknown as { game?: any }).game;
+          const lift = g?.world?.railRaceLift;
+          const at = g?.player?.position;
+          return { hasGame: !!g, atDoor: !!lift && !!at && lift.isAtDoors(0, at.x, at.y, at.z), phase: lift?.phase ?? null };
+        });
+      let s = await read();
+      for (let i = 0; i < 40 && !(s.atDoor && s.phase === 'waiting'); i += 1) {
+        await page.waitForTimeout(250);
+        s = await read();
+      }
+      return { ok: s.hasGame && s.atDoor && s.phase === 'waiting', detail: JSON.stringify(s) };
+    },
+  },
+  {
     // Outside the Reptile House's door, in the park: not inside, standing on
     // the plot's own doormat (`ReptileHouse.doormat`, the spot the paths reach).
     path: '/reptile-house-door',
