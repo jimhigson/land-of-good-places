@@ -42,6 +42,10 @@ export interface SlideStepsPlace {
 
 /** The platform's top is this far under the chute's floor: a lip she never feels, and no shared plane. */
 const UNDER_THE_CHUTE = 0.02;
+/** The chute's middle line over the roof's floor, where it starts at the platform's front. */
+export function slideTopOver(place: SlideStepsPlace): number {
+  return place.rise + UNDER_THE_CHUTE + CHUTE_ENVELOPE.below;
+}
 /** Where the poles stand when nothing is in their way: just under the platform's back edge. */
 const POLES_UNDER = STEPS_PLATFORM_LENGTH - 0.15;
 /** The steps keep this clear of the castle's corner towers, metres. */
