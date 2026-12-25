@@ -119,6 +119,7 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     // A backpack-days save loads with nothing lost and everything usable from the Cute-o-dex: milliseconds.
     'test/store/dex-shelf-migration.test.ts',
     // The 3D Cute-o-dex shelf's layout and its scrolling, pure arithmetic: milliseconds.
+    'test/ui/dexHints.test.ts',
     'test/ui/dexShelfLayout.test.ts',
     'test/ui/dexShelfScroll.test.ts',
     // Where the telly, its remote and its subtitles go on the screen, pure arithmetic: milliseconds.

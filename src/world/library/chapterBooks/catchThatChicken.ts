@@ -47,6 +47,7 @@ export const catchThatChicken: LibraryBook = {
   id: 'catchThatChicken',
   kind: 'chapter',
   title: 'Catch That Chicken!',
+  hint: "A chicken is loose on the big readers' shelf.",
   cover: 'trampolinePad',
   titlePicture: {
     cast: [

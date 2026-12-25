@@ -32,6 +32,7 @@ const { FIXTURES } = vi.hoisted(() => {
     id,
     kind: 'chapter' as const,
     title,
+    hint: 'A fixture.',
     cover: 'markerSky' as const,
     titlePicture: { cast: [{ model: 'biscuit' as const }], sky: 'skyDayBottom' as const },
     pages: Array.from({ length: 8 }, (_, index) =>

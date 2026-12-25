@@ -1,5 +1,6 @@
 import {
   FLOWER_COLOURS,
+  FLOWER_HINT,
   FLOWER_ICON,
   SECRETS,
   gameStore,
@@ -136,6 +137,8 @@ export interface DexEntry {
   readonly id: string;
   readonly name: string;
   readonly category: CuteCategory;
+  /** Where to look for it, shown until she has it. */
+  readonly hint: string;
 }
 
 /**
@@ -152,7 +155,7 @@ export interface DexEntry {
  */
 export function dexEntries(): readonly DexEntry[] {
   return SECTIONS.flatMap(({ category }) =>
-    sectionThings(category).map(({ id, name }) => ({ id, name, category })),
+    sectionThings(category).map(({ id, name, hint }) => ({ id, name, category, hint })),
   );
 }
 
@@ -184,6 +187,8 @@ interface ShelfEntry {
   readonly name: string;
   readonly thing: ShelfThing;
   readonly found: boolean;
+  /** Where to look for it. `null` only for a keepsake, which has no space until it is hers. */
+  readonly hint: string | null;
 }
 
 /** One cubby on the shelf, in shelf order. */
@@ -456,6 +461,15 @@ export class CuteODex {
     this.render(gameStore.get());
   }
 
+  /** Opens the book with one thing up front — `/cute-o-dex?show=`. False if it has no space. */
+  showThing(id: string): boolean {
+    this.openBook();
+    if (!this.open || !this.cubbies.some((cubby) => cubby.entry.id === id)) return false;
+    this.choose(id);
+    this.view(id);
+    return true;
+  }
+
   toggle(): void {
     if (this.open) this.close();
     else this.openBook();
@@ -562,10 +576,8 @@ export class CuteODex {
       if (first) this.choose(first.entry.id);
       return;
     }
-    // Chosen and found: bring it up front, with its use offered there.
-    const chosen = this.cubbies.find((cubby) => cubby.entry.id === this.selectedId);
-    if (chosen?.entry.found) this.view(chosen.entry.id);
-    else this.tray.querySelector<HTMLButtonElement>('.dex-use')?.click();
+    // Chosen: bring it up front, with its use — or its hint — offered there.
+    this.view(this.selectedId);
   }
 
   dispose(): void {
@@ -622,6 +634,7 @@ export class CuteODex {
         if (this.wantInView) shelf.reveal(this.wantInView.id, this.wantInView.block, false);
         this.wantInView = null;
         shelf.setRunning(this.open);
+        this.reveal.warm();
       })
       .catch((error: unknown) => {
         this.shelfLoading = false;
@@ -784,7 +797,7 @@ export class CuteODex {
       this.cubbies.push({ entry });
       return {
         id: entry.id,
-        label: entry.found ? entry.name : (secretProgressLabel(entry.id) ?? '???'),
+        label: shownName(entry),
         thing: entry.thing,
         found: entry.found,
         inUse: entry.found && dexInUse(entry.id, state),
@@ -825,16 +838,18 @@ export class CuteODex {
   }
 
   /**
-   * Brings a thing she has found up to the camera — the same moment as when
+   * Brings a thing up to the camera — the same moment as when
    * she first collects it (`DexReveal`), with its first use offered on a
    * button there. Jim, 25 Dec 2026: *"selecting any item in the cute-o-dex
-   * should bring it up front to the camera, like when first collected."* A
-   * thing not found stays a mystery and is never shown.
+   * should bring it up front to the camera, like when first collected."* One
+   * not found yet comes up greyed out, still "???", with a hint of where to
+   * look over it (Jim, the same day).
    */
   private view(id: string): void {
     if (this.reveal.active || this.prizeShowing()) return;
     const cubby = this.cubbies.find((candidate) => candidate.entry.id === id);
-    if (!cubby || !cubby.entry.found) return;
+    if (!cubby) return;
+    const { entry } = cubby;
     const use = this.usesFor(cubby, gameStore.get())[0] ?? null;
     this.current = null;
     this.viewingId = id;
@@ -844,10 +859,11 @@ export class CuteODex {
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     this.reveal.show(
       {
-        thing: cubby.entry.thing,
-        name: cubby.entry.name,
+        thing: entry.thing,
+        name: shownName(entry),
         home: () => this.shelf?.homeRect(id) ?? null,
         view: { use },
+        ...(entry.found || entry.hint === null ? {} : { hint: entry.hint }),
       },
       () => this.landed(id),
     );
@@ -899,7 +915,7 @@ export class CuteODex {
     words.className = 'dex-tray-words';
     const name = document.createElement('span');
     name.className = 'dex-tray-name';
-    name.textContent = entry.found ? entry.name : (secretProgressLabel(entry.id) ?? '???');
+    name.textContent = shownName(entry);
     const where = document.createElement('span');
     where.className = 'dex-tray-where';
     words.append(name, where);
@@ -975,23 +991,25 @@ export class CuteODex {
  * {@link sectionEntries} draws. Flowers, books and secrets are not sold, so
  * they are read off their own lists rather than `DEX_ITEMS`.
  */
-function sectionThings(category: CuteCategory): Omit<ShelfEntry, 'found'>[] {
+function sectionThings(category: CuteCategory): (Omit<ShelfEntry, 'found'> & { readonly hint: string })[] {
   switch (category) {
     case 'flower':
       return FLOWER_COLOURS.map((colour) => ({
         id: `flower.${colour}`,
         name: flowerName(colour),
         thing: { kind: 'flower', colour },
+        hint: FLOWER_HINT[colour],
       }));
     case 'book':
-      return BOOKS.map((book) => ({ id: bookCollectionId(book.id), name: book.title, thing: { kind: 'book', book } }));
+      return BOOKS.map((book) => ({ id: bookCollectionId(book.id), name: book.title, thing: { kind: 'book', book }, hint: book.hint }));
     case 'secret':
-      return SECRETS.map((secret) => ({ id: secret.id, name: secret.name, thing: { kind: 'secret', secret } }));
+      return SECRETS.map((secret) => ({ id: secret.id, name: secret.name, thing: { kind: 'secret', secret }, hint: secret.hint }));
     default:
       return DEX_ITEMS.filter((item) => item.category === category).map((item) => ({
         id: item.id,
         name: item.displayName,
         thing: { kind: 'item', item },
+        hint: item.hint,
       }));
   }
 }
@@ -1021,9 +1039,14 @@ function keepsakeEntries(state: GameState): ShelfEntry[] {
   for (const item of state.inventory) {
     if (item.kind !== 'card' || seen.has(item.id)) continue;
     seen.add(item.id);
-    entries.push({ id: item.id, name: item.displayName, thing: { kind: 'card', id: item.id }, found: true });
+    entries.push({ id: item.id, name: item.displayName, thing: { kind: 'card', id: item.id }, found: true, hint: null });
   }
   return entries;
+}
+
+/** What a thing is called: its name once found, `???` until then — or how far along a secret is. */
+function shownName(entry: ShelfEntry): string {
+  return entry.found ? entry.name : (secretProgressLabel(entry.id) ?? '???');
 }
 
 function flowerName(colour: FlowerColour): string {

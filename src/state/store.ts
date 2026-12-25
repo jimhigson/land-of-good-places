@@ -53,6 +53,16 @@ export const FLOWER_ICON: Readonly<Record<FlowerColour, IconName>> = {
   white: 'flower',
 };
 
+/** What the Cute-o-dex says about each colour until she has picked one — `ShopItem.hint`'s rules. */
+export const FLOWER_HINT: Readonly<Record<FlowerColour, string>> = {
+  yellow: 'Big sunny flowers in the park grass are for you.',
+  red: 'A big red flower is somewhere in the park grass.',
+  blue: 'Pick big flowers until you find a blue one.',
+  violet: 'A purple one may grow if you keep picking.',
+  pink: 'Look in the park grass for big pink petals.',
+  white: 'A big snowy flower hides in the park grass.',
+};
+
 function flowerDisplayName(colour: FlowerColour): string {
   return `${colour[0]?.toUpperCase()}${colour.slice(1)} flower`;
 }
