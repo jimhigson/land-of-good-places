@@ -1,6 +1,7 @@
 import type { Group } from 'three';
 import type { Rng } from '../../core/mathUtils';
 import type { SnakeSegmentPool } from '../../art/models/snake';
+import type { HiddenBaby } from './exhibits';
 import type { LocalPoint } from './layout';
 import type { ReptileProps } from './props';
 import type { SignAtlas } from './signs';
@@ -33,8 +34,8 @@ export interface HallContext {
   hearts(at: LocalPoint, y: number): void;
   /** An exhibit was greeted — towards the "Reptile friend" deed. */
   greet(exhibitId: string): void;
-  /** A hidden baby was found — towards the "Snake spotter" secret. */
-  findBaby(index: number): void;
+  /** A hidden baby was just found: its close-up, `words` over it, and one more towards the "Snake spotter" secret. */
+  findBaby(baby: HiddenBaby, words: string): void;
   /** Open a shop panel — the stall's, the nursery's. */
   openShop(shopId: string): void;
   /** How tall she is right now, hat and all, in metres. */

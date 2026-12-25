@@ -1758,3 +1758,19 @@ are tied, and packs it into `src/art/assets/parachutePack.glb` and
 `createParachutePack(scale, colour)` in `src/art/models/parachutePack.ts` puts it
 on her back at `jetpackAnchor`, and on each pet smaller in its own colour. The
 canopy is no model: it is a cloth (`src/world/balloon/chuteCloth.ts`).
+
+## Baby snake (#1071)
+
+Jim, 25 December 2026: *"on finding baby snakes, make the camera zoom right into
+show them up close"*. The five hidden babies were four spheres in a row, which
+did not stand up to that.
+
+**Sculta.** `art/sculta/baby_snake.sculta` is the source.
+`node --import ./scripts/ts-extension-resolver-register.mjs scripts/build-baby-snake.mts`
+builds, checks and packs it into `src/art/assets/babySnake.glb` (63 KB) and
+`babySnakeGlb.ts`. 3028 triangles, four nodes: `coil`, `coil_bands`, `neck` and
+`neck_bands`; the neck's origin is its foot, so the game folds it down into the
+coil and rears it up.
+
+`createBabySnake(colourway)` in `src/art/models/babySnake.ts` paints it in the
+snakes' own colourways and gives it the head, face and tongue every snake has.
