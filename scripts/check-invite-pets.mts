@@ -236,7 +236,8 @@ async function watch(page: Page): Promise<void> {
       note.herFace = Math.min(note.herFace, faceSeen(her, g.player.model.head, all, [0.25, 0.4, 0.55]));
       note.petFace = Math.min(note.petFace, faceSeen(pet, petHead, all, [0.35, 0.45, 0.55].map((share) => Math.max(0.05, share * tall - from0 * 0.6))));
       const { eye, pitchDegrees } = playing.picture;
-      note.over = eye.y - g.player.position.y - g.player.topHeight;
+      // Along her own up, which leans with the ground.
+      note.over = eye.clone().sub(g.player.position).dot(new V().setFromMatrixColumn(g.player.group.matrixWorld, 1).normalize()) - g.player.topHeight;
       note.pitch = pitchDegrees;
       const line = from.setFromMatrixPosition(playing.pet.matrixWorld).sub(g.player.position);
       const out = eye.clone().sub(g.player.position).addScaledVector(line, -0.5);
