@@ -92,11 +92,29 @@ const park = (page: Page): Promise<string> =>
       `left on screen ${document.querySelectorAll('.selfie-flash, .selfie-print').length}`,
     ].join('; ');
   });
-/** Each pet's distance from her, metres, and size: they breathe and shuffle, so near is as it was. */
-const petsBy = (page: Page): Promise<{ uid: string; away: number; scale: number }[]> =>
+interface Stood {
+  readonly uid: string;
+  readonly at: readonly number[];
+  readonly scale: number;
+}
+/** Notes where each pet stands on the last frame before a selfie and the first one after: they wander, so no other frames compare. */
+const watchPets = (page: Page): Promise<void> =>
   page.evaluate(() => {
-    const { game } = window as unknown as { game: any };
-    return game.parade.companions.filter((pet: any) => !pet.waiting).map((pet: any) => ({ uid: pet.uid, away: pet.root.position.distanceTo(game.player.position), scale: pet.root.scale.y }));
+    const seen = window as unknown as { game: any; petsBefore: Stood[]; petsAfter: Stood[] | null };
+    let during = false;
+    const look = (): void => {
+      if (seen.game.selfie) during = true;
+      else {
+        const now = seen.game.parade.companions.filter((pet: any) => !pet.waiting).map((pet: any) => ({ uid: pet.uid, at: pet.root.position.toArray(), scale: pet.root.scale.y }));
+        if (!during) seen.petsBefore = now;
+        else {
+          seen.petsAfter = now;
+          return;
+        }
+      }
+      requestAnimationFrame(look);
+    };
+    look();
   });
 
 const photo = (page: Page): Promise<unknown> => page.waitForSelector('.selfie-photo img', { timeout: WAIT_MS });
@@ -129,7 +147,7 @@ try {
     await page.waitForFunction((count) => (window as unknown as { game: any }).game.parade.companions.length >= count, pets, { timeout: WAIT_MS });
     await page.waitForTimeout(3000);
     const before = await park(page);
-    const stood = await petsBy(page);
+    await watchPets(page);
 
     const button = page.locator('#hud-menu .pill--selfie');
     if (touch) await button.tap();
@@ -201,10 +219,15 @@ try {
     await page.waitForTimeout(100);
     const after = await park(page);
     expect(after === before, `${name}: not as it was — before "${before}", after "${after}"`);
-    const now = await petsBy(page);
+    const { stood, now } = await page.evaluate(() => {
+      const seen = window as unknown as { petsBefore: Stood[]; petsAfter: Stood[] };
+      return { stood: seen.petsBefore, now: seen.petsAfter };
+    });
+    expect(stood.length > 0, `${name}: no pet was standing anywhere before it, so this proves nothing about where they are after`);
     for (const pet of stood) {
       const is = now.find((one) => one.uid === pet.uid);
-      expect(!!is && Math.abs(is.away - pet.away) < 0.6 && Math.abs(is.scale - pet.scale) < 0.1, `${name}: ${pet.uid} stood ${pet.away.toFixed(2)} m from her, and after it ${is ? `${is.away.toFixed(2)} m at ${is.scale.toFixed(2)} its size` : 'is gone'}`);
+      const moved = is ? Math.hypot(...pet.at.map((value, index) => value - is.at[index]!)) : Infinity;
+      expect(!!is && moved < 0.3 && Math.abs(is.scale - pet.scale) < 0.1, `${name}: ${pet.uid} is ${moved.toFixed(2)} m from where it stood before the selfie, at ${is?.scale.toFixed(2)} its size`);
     }
     expect(saves === 1, `${name}: ${saves} files saved by one Save`);
 
