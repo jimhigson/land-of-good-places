@@ -44,10 +44,9 @@ take the lift; anyone may.
   GLB and scaled to the parks' 12.3 m (`stationFitMatrix`); the shaft is 1.1 m
   half-wide so the Skyride's cars pass it (>= 0.26 m, deck keeps 0.2).
 - One new rule: `walkOffTheStation` keeps the Skyride's paved walks off its lifts.
-- Validated on all 16 files: **3, 8, 9, 14 must be re-solved** (their paved walk
-  to the exit stairs runs through the exit lift; no clear re-route in the park as
-  it stands). The other 12 are accepted, or were after code-only fixes (flowers
-  keep off lift doors, jamb feet vs kerb, exit lift down-only).
+- In 3, 8, 9 and 14 the paved walk to the exit stairs runs through the exit lift.
+  Not solved again: Jim is cutting the parks from 16 to 8 and those four go (a
+  separate PR). The other 12 keep their files as they are.
 
 ## Who takes them
 - `RideLifts.byLift`: tap on a deck, a car, the stairs, or the map's ride picture.
