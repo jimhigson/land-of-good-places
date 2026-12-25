@@ -312,7 +312,7 @@ export function railRaceLiftSite(placement: StationPlacement = railRaceStationPl
       const plan = RAIL_RACE_STATION_TOWER_PLAN;
       // flat-ok: the station's own unbent frame, where its up is y
       // A tap on a rail or a tread's end is just outside the plan; that high up it is no lawn.
-      const over = local.y > 1 ? 1 : 0;
+      const over = local.y > 1 ? 1 : 0; // flat-ok: the station's own unbent frame, where its up is y
       return local.y > STATION_RISER / 2 && local.y <= TOP_LANDING_Y - 1.2 && Math.abs(local.x) <= plan.halfX + over && local.z >= plan.minZ - over && local.z <= plan.maxZ + over;
     },
   };
