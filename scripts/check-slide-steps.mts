@@ -29,6 +29,18 @@
  * (`Building.slideTopTapped`, asked of the drawn chute through the game's own
  * camera), and by a stick held straight up the steps from their foot. And
  * walked under the platform she must not be.
+ *
+ * ## Proved red: park 15 (`parks/15.json`), 25 Dec 2026, steps 5.61 m high
+ *
+ * ```
+ * SLIDE_STEPS_MUTATE=low
+ *   castle: the slide starts 0.42 m over the top of the steps (at most 0.12 m)
+ *   castle: the foot of the steps is -0.36 m over the roof's floor (at most 0.12 m)
+ *   (and the same two in the roof garden)
+ * SLIDE_STEPS_MUTATE=wall
+ *   a tap on the slide from the lift did not get her down it: she ended at (19.92, 0.01 up, 7.05) on the roof garden
+ *   walked straight up the steps from their foot she did not get down the slide: she ended at (19.79, 0.72 up, 8.65)
+ * ```
  */
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
