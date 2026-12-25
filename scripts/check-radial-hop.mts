@@ -57,7 +57,7 @@
 import { Physics } from '../src/physics/Physics.ts';
 import { GARDEN_PLAY_BOUNDARY, edgeRadiusAt } from '../src/world/boundary.ts';
 import { planetRadiusAt } from '../src/world/terrain.ts';
-import { GROUND_SPHERE_RADIUS } from '../src/core/constants.ts';
+import { GROUND_SPHERE_RADIUS } from '../src/world/parkSize.ts';
 import { DEFAULT_RULES } from '../src/physics/CharacterBody.ts';
 import { RealPlayer, layTerrainGround } from './realPlayer.mts';
 import { altitudeOverTerrain, fromBoxFrame, inBoxFrame, plantBox } from './lib/plantedBox.mts';

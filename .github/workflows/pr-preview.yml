@@ -61,8 +61,8 @@ jobs:
       # The parks are checked in (`parks/`): `vite build` below ships them
       # from this checkout and fails if one is missing or is not the file its
       # manifest line records. Nothing is solved or restored in this job, and
-      # it only runs once `parks.yml` has shown this commit still accepts them
-      # (`ci.yml`).
+      # for a PR that is not a draft it only runs once `parks.yml` has shown this
+      # commit still accepts them (`ci.yml`).
 
       # Client bundle only — see the on: comment above for why the check
       # suite is deliberately not run here.

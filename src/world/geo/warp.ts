@@ -11,7 +11,7 @@ import {
   Vector3,
   type Object3D,
 } from 'three';
-import { GROUND_SPHERE_RADIUS } from '../../core/constants';
+import { GROUND_SPHERE_RADIUS } from '../parkSize';
 
 /**
  * **The one warp from a thing's flat local metres onto the planet** — and the

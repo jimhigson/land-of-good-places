@@ -20,7 +20,7 @@ import './headless-canvas.mjs';
 import { buildHeadlessPark } from './park-harness.mts';
 import { MAX_ROUTE_WAYPOINTS, NavGrid } from '../src/world/NavGrid.ts';
 import { distanceToPath, pathCentreline } from '../src/world/pathGraph.ts';
-import { GARDEN_PLAY_RADIUS } from '../src/core/constants.ts';
+import { GARDEN_PLAY_RADIUS } from '../src/world/parkSize.ts';
 import { GARDEN_PLAY_BOUNDARY } from '../src/world/boundary.ts';
 import { PLAYER_PUT_DOWN } from '../src/entities/Player.ts';
 import { PARK_SEED } from '../src/world/parkManifest.ts';

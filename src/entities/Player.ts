@@ -32,6 +32,7 @@ import { createGlasses } from '../art/models/glasses';
 import { poseInWheelchair, tipWheelie } from '../art/models/wheelchair';
 import { KID_HEIGHT } from '../art/models/kidHeight';
 import { createFaceLife, type FaceLife } from '../art/style/faceLife';
+import type { Expression } from '../art/style/faces';
 import { keepInWheelchair, poseRailRaceRider, type RiderPose } from '../world/railRace/duckPose';
 import { createRainbowRings, type RainbowRings } from '../art/effects/rainbowRing';
 import { createDustPuffs, type DustPuffs } from '../art/effects/dustPuff';
@@ -475,6 +476,8 @@ export interface CompanionSeat {
   /** Yaw, radians, as `Player.facing` — the rest of the game's word for its heading. */
   facing: number;
   readonly turn: Quaternion;
+  /** The face the ride has it wearing, if it has a say. */
+  mood?: Expression;
 }
 
 /**
@@ -799,6 +802,9 @@ export class Player implements GameSystem {
    * round the park asleep on her feet.
    */
   sleeping = false;
+
+  /** The face a ride has her wearing (a big ride's drop), or null for her own. Written each frame; reset as {@link ridePosture} is. */
+  rideFace: Expression | null = null;
 
   /**
    * `null` when she is not on the Rail Race; otherwise everything the ride
@@ -1299,6 +1305,7 @@ export class Player implements GameSystem {
     this.ridePosture = 'seated';
     // …and nobody boards anything asleep. Same reasoning, same line.
     this.sleeping = false;
+    this.rideFace = null;
     this.scriptedWalkSpeed = 0;
     this.velocity.set(0, 0, 0);
     this.verticalVelocity = 0;
@@ -1494,6 +1501,7 @@ export class Player implements GameSystem {
     this.ridePosture = 'seated';
     // …and wake her up, or she walks away with her eyes shut.
     this.sleeping = false;
+    this.rideFace = null;
     this.scriptedWalkSpeed = 0;
     this.model.root.rotation.x = 0;
     this.model.head.rotation.x = 0;
@@ -2282,9 +2290,7 @@ export class Player implements GameSystem {
         ? 'blink'
         : this.railRaceFrown
           ? 'frown'
-          : this.waterHappy || this.beaming || this.smelling
-            ? 'happy'
-            : 'neutral',
+          : (this.rideFace ?? (this.waterHappy || this.beaming || this.smelling ? 'happy' : 'neutral')),
     );
 
     // The pose worn on any ride — "holding on, delighted", with the tree-climb

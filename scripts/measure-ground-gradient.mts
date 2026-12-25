@@ -1,5 +1,6 @@
 import { terrainHeight } from '../src/world/terrain.ts';
-import { GROUND_SPHERE_RADIUS, TERRAIN_HEIGHT_SCALE } from '../src/core/constants.ts';
+import { TERRAIN_HEIGHT_SCALE } from '../src/core/constants.ts';
+import { GROUND_SPHERE_RADIUS } from '../src/world/parkSize.ts';
 
 // ---- CONTROL: the instrument must report a known slope ----------------
 function gradOf(f: (x: number, z: number) => number, x: number, z: number, e: number) {

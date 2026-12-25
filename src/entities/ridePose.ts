@@ -67,6 +67,9 @@ import { KID_REST_GAZE_PITCH } from '../art/models/kid';
  * player's hand"*): the listening pose, her left arm raised out in front of
  * her; see {@link applyWatchingPose}.
  *
+ * `'braced'` and `'thrilled'` are **the big rides** (#1073): sat back holding
+ * on to the bar, and both arms thrown up over a drop or upside down.
+ *
  * The five {@link FireworksPosture}s are **watching the fireworks** (issue
  * #1043), on a picnic bench or on her feet: see {@link applyFireworksPose}.
  */
@@ -79,6 +82,8 @@ export type RidePosture =
   | 'listening'
   | 'watching'
   | 'hanging'
+  | 'braced'
+  | 'thrilled'
   | FireworksPosture;
 
 /** What a child watching fireworks does: look up, point one out, clap, gasp, or throw both arms up. */
@@ -325,6 +330,10 @@ export function applyRidePose(
   }
   if (posture === 'gazing' || posture === 'pointing' || posture === 'clapping' || posture === 'gasping' || posture === 'cheering') {
     applyFireworksPose(model, elapsed, posture);
+    return;
+  }
+  if (posture === 'braced' || posture === 'thrilled') {
+    applyThrillPose(model, elapsed, posture === 'thrilled');
     return;
   }
   // Upright again, in case the last ride laid her down. The recline turns
@@ -759,6 +768,22 @@ export function applyWatchingPose(model: RidePoseTarget, elapsed: number): void 
   applyListeningPose(model, elapsed);
   model.leftArm.rotation.x = WATCH_REMOTE_ARM_X;
   model.leftArm.rotation.z = WATCH_REMOTE_ARM_Z;
+}
+
+/** Sat in a big ride's car (#1073): hands on the bar, or both arms up and out where they show past her head. */
+function applyThrillPose(model: RidePoseTarget, elapsed: number, up: boolean): void {
+  const shake = up ? Math.sin(elapsed * 14) * 0.16 : 0;
+  model.root.rotation.x = 0;
+  model.body.rotation.x = up ? -0.08 : 0.12;
+  model.body.rotation.z = up ? Math.sin(elapsed * 7) * 0.05 : 0;
+  model.head.rotation.x = up ? -0.16 : 0;
+  model.head.rotation.z = 0;
+  model.leftArm.rotation.x = up ? -2.75 : -1.25;
+  model.rightArm.rotation.x = up ? -2.75 : -1.25;
+  model.leftArm.rotation.z = up ? -0.95 + shake : 0.12;
+  model.rightArm.rotation.z = up ? 0.95 + shake : -0.12;
+  model.leftLeg.rotation.x = up ? -1.0 : -0.7;
+  model.rightLeg.rotation.x = up ? -0.85 : -0.55;
 }
 
 /** Her chin, up at the sky, radians. */

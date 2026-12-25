@@ -105,7 +105,9 @@ seeds not downloadable is an error"*, and *"we only support seeds 0..15, no
 others."* So there is **no client fallback**: the game carries no solver at
 all, and seeds 0..15 were the only parks. **Since 25 December 2026 there are
 eight**: 0, 1, 5, 6, 10, 11, 13 and 15 (Jim: *"Let's reduce down to 8 parks to
-make the build faster"*; the list is `SUPPORTED_PARK_SEEDS`). The eight kept
+make the build faster"*; the list is `SUPPORTED_PARK_SEEDS`). **Later that day, one**: 5,
+while the other seven are solved again for the bigger park (Jim: *"Ok launch
+with just one park then. We will restore to multiple later."*). The eight kept
 their numbers and their files byte for byte, and a save on a retired seed moves
 to park 5. Measurements below that say sixteen were taken before that. What
 shipped:

@@ -15,6 +15,7 @@ import { clamp01, Rng, TAU } from '../core/mathUtils';
 import { glowTexture } from '../core/textures';
 import { placeOnSphere, terrainHeight } from './terrain';
 import { ANCHORS } from './anchors';
+import { PARK_EXTENT_SCALE } from './parkSize';
 import type { FrameContext, GameSystem } from '../core/types';
 
 /**
@@ -58,7 +59,7 @@ const SWARM_SPREAD = 2.4;
 
 /** Fireflies live in this ring of lawn — outside the plaza, inside the park. */
 const MIN_RADIUS = 13;
-const MAX_RADIUS = 42;
+const MAX_RADIUS = 40.32 * PARK_EXTENT_SCALE;
 /** Clear of every reserved ride plot by this much, so none hovers inside a ride. */
 const ANCHOR_MARGIN = 2;
 

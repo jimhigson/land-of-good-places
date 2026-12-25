@@ -1410,6 +1410,7 @@ export class Game {
       this.world.ferrisWheel.rideView?.resize(width, height);
       this.world.balloon?.resize(width, height);
       this.world.fireworks?.resize(width, height);
+      for (const ride of this.world.thrillRides) ride.resize(width, height);
       this.world.building.resizeRideCameras(width, height);
       this.world.hotel.resizeCinematic(width, height);
       // Where the subtitles and the remote go changes as the phone turns: the telly and its audience follow them.
@@ -1426,6 +1427,7 @@ export class Game {
     this.world.train.rideView?.resize(window.innerWidth, window.innerHeight);
     this.world.balloon?.resize(window.innerWidth, window.innerHeight);
     this.world.fireworks?.resize(window.innerWidth, window.innerHeight);
+    for (const ride of this.world.thrillRides) ride.resize(window.innerWidth, window.innerHeight);
     // The slide's two cameras, fitted once at boot as well as on every resize.
     // Its **trackside** camera is built in `Building`'s constructor rather than
     // on boarding, so on a window that never resizes it would otherwise render
@@ -1544,6 +1546,19 @@ export class Game {
           this.foliageFade.resting = this.cameraOverride !== null;
           if (!on) this.camera.snapToPlayer(this.player.position);
         });
+      };
+    }
+    // The rollercoaster and the log flume (#1073): the view glides into her
+    // eyes in the seat and out again, and between the two the ride cuts it
+    // itself, all through its one camera — so a cut only says whether she is
+    // to be drawn in the new shot.
+    for (const ride of this.world.thrillRides) {
+      ride.onRideChange = (riding) => {
+        this.tapNavigator.cancel();
+        rideSweep(riding ? ride.camera : null);
+      };
+      ride.onCut = (showsHer) => {
+        if (this.cameraOverride === ride.camera) this.player.group.visible = showsHer;
       };
     }
     // The ginormous slide, ridden **chase** since 5 August 2026 (REQUIREMENTS
@@ -2451,6 +2466,8 @@ export class Game {
     if (this.world.coaster.isRiding) return this.world.coaster;
     if (this.world.balloon?.isRiding) return this.world.balloon;
     if (this.world.fireworks?.isRiding) return this.world.fireworks;
+    const thrill = this.world.thrillRides.find((ride) => ride.isRiding);
+    if (thrill) return thrill;
     if (this.world.train.isRiding) return this.world.train;
     if (this.world.ferrisWheel.isRiding) return this.world.ferrisWheel;
     return null;
@@ -3815,8 +3832,10 @@ export class Game {
     if (k < 1) return;
     this.sweepFor = Number.NaN;
     this.cameraOverride = this.sweepTo;
-    // In her eyes at the end of a way in; drawn at the end of anything else.
-    this.player.group.visible = this.sweepEyeLive === null;
+    // In her eyes at the end of a way in; drawn at the end of anything else, and
+    // on a big ride whose view has cut to her while this one was held or moving.
+    const shown = this.world.thrillRides.some((ride) => ride.camera === this.sweepTo && ride.showsHer);
+    this.player.group.visible = shown || this.sweepEyeLive === null;
   }
 
   /**

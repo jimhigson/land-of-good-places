@@ -187,6 +187,8 @@ question asked is whether the bytes still match.
 | `arcade.glb` | `pnpm run blend:arcade` | 167 KB | the video game arcade's exterior (#791), a giant walk-in arcade cabinet — 28 nodes, 6 026 triangles |
 | `arcadeRoom.glb` | `pnpm run blend:arcade` | 256 KB | the arcade's room and its four cabinet models, Keeb-Kerb's included (#791) — 55 nodes, 7 488 triangles |
 | `cruiserCar.glb` | `node … scripts/build-cruiser-car.mts` (Sculta, not Blender) | 78 KB | the Sky Cruiser's car (#49) — 4 nodes, 3 274 triangles |
+| `fastCar.glb` | `node … scripts/build-fast-car.mts` (Sculta, not Blender) | 81 KB | the fast rollercoaster's train (#61) — 10 nodes, 2 414 triangles |
+| `logFlume.glb` | `pnpm run sculpt:log-flume` (Sculta, not Blender) | 211 KB | the log flume's kit (#62): the log, its duck, a length of channel, the lift's belt, the winding house, the beaver and its post — 22 nodes |
 | `railwayTrack.glb` | `node … scripts/build-railway-track.mts` (Sculta) | 11 KB (packed 5.6 KB) | the park railway's track pieces (#51): rail head and foot, a length of the stone bed, a sleeper, a stone — 5 nodes, 116 triangles |
 | `slideSteps.glb` | `pnpm run sculpt:slide-steps` (Sculta) | 44 KB | the steps up to the ginormous slide's start (#59): stringers, platform, rails, a tread, a baluster, a pole and its foot — 7 nodes |
 | `railRaceStation.glb` | `pnpm run blend:rail-race-station` | 143 KB | the Rail Race station: five back-and-forth flights up a tower, a bridge over the boundary wall, the platform at the park's edge; a node per flight, landing and level of railings, so each can fade and be solid on its own; each flight one solid, treads on top and a smooth soffit under — 22 nodes, 2 844 triangles |
@@ -1759,6 +1761,33 @@ are tied, and packs it into `src/art/assets/parachutePack.glb` and
 `createParachutePack(scale, colour)` in `src/art/models/parachutePack.ts` puts it
 on her back at `jetpackAnchor`, and on each pet smaller in its own colour. The
 canopy is no model: it is a cloth (`src/world/balloon/chuteCloth.ts`).
+
+### 61 — The fast rollercoaster's train, modelled in Sculta (`src/art/models/fastCar.ts`)
+
+Issue #1073. Jim: *"Make the car more streamlined for this one."* One car's
+parts, then the first car's long nose and low screen, and the last car's
+tapered tail and fins.
+
+- `art/sculta/fast_car.sculta` is the source; `fast_car_constants.sculta` is
+  **generated** by `scripts/build-fast-car.mts` from
+  `src/world/fastCoaster/dimensions.ts` and `PALETTE`.
+- The script measures the `.glb` it wrote (envelope, nose, both cushions)
+  and only then packs `src/art/assets/fastCarGlb.ts`.
+- In the game each car is one mesh, its parts' colours on its corners.
+
+### 62 — The log flume, modelled in Sculta (`src/world/flume/kit.ts`)
+
+Issue #1073. The log and its seats, the duck that has a log to itself, one bay
+of the wooden channel, the lift's strap and cleat, the winding house, and the
+beaver with the post it is gnawing through.
+
+- `art/sculta/log_flume.sculta` is the source; `pnpm run sculpt:log-flume`
+  hands it the sizes in `src/world/flume/dimensions.ts`, checks what it wrote
+  against the budget and packs `src/art/assets/logFlumeGlb.ts`.
+- The `.glb` is shape only: `kitStyles.ts` gives each node its `PALETTE` colour,
+  painted on its corners, so everything that stands still is one mesh.
+- The trestles, the pool, the water and the splash are built in code beside it.
+- Picture: `art/renders/log-flume.png`.
 
 ## Baby snake (#1071)
 

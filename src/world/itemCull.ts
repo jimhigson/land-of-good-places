@@ -1490,6 +1490,13 @@ export function itemCullRoots(world: World, game: CullRootsOfGame): CullRoots {
   for (const car of named(world.train.group, /^train-(locomotive|carriage-\d+)$/)) roamers.push({ name: 'train', root: car, radius: 8 });
   for (const cart of named(world.railRace.group, 'railRace:cart')) roamers.push({ name: 'rail race cart', root: cart, radius: 4 });
   for (const car of named(world.coaster.group, /^skyCruiser-cart/)) roamers.push({ name: 'sky cruiser car', root: car, radius: 4 });
+  // A coaster car or a log, with her and the crowd sitting in it.
+  for (const ride of world.thrillRides) for (const car of ride.cars) roamers.push({ name: ride.name, root: car, radius: 4 });
+  // The beaver gnaws where it sits; the flume's spray is thrown about, and packs itself.
+  for (const ride of world.thrillRides) {
+    for (const beaver of named(ride.group, 'logFlume:beaver')) sweeps.push({ name: 'flume beaver', root: beaver, reach: 0.5 });
+    for (const splash of named(ride.group, 'logFlume:splash')) leftToThree.push({ name: 'particles', root: splash });
+  }
   if (world.balloon) roamers.push({ name: 'balloon', root: world.balloon.group, radius: 12 });
   roamers.push({ name: 'her', root: game.player, radius: 3 });
   for (const animal of game.parade.children) roamers.push({ name: 'parade', root: animal, radius: 2 });

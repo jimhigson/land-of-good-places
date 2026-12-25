@@ -1,5 +1,6 @@
 import { Quaternion, Vector3, type Object3D } from 'three';
-import { GROUND_SPHERE_RADIUS, TERRAIN_HEIGHT_SCALE, TERRAIN_SEGMENTS_AROUND } from '../core/constants';
+import { TERRAIN_HEIGHT_SCALE, TERRAIN_SEGMENTS_AROUND } from '../core/constants';
+import { GROUND_SPHERE_RADIUS } from './parkSize';
 import { bendOntoSphere } from './geo/warp';
 
 /**

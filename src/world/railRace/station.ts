@@ -1,5 +1,6 @@
 import { Mesh, Quaternion, Vector3, type Group, type Object3D } from 'three';
-import { CAMERA_FACING_YAW, GROUND_SPHERE_RADIUS } from '../../core/constants';
+import { CAMERA_FACING_YAW } from '../../core/constants';
+import { GROUND_SPHERE_RADIUS } from '../parkSize';
 import { unwarpFromSphere, warpToSphere } from '../geo/warp';
 import {
   RAIL_RACE_STATION_DECK,

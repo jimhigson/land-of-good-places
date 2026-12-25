@@ -13,7 +13,7 @@
  * comes in through the `World` it is handed.
  */
 import { Box3, InstancedMesh, Matrix4, Mesh, Quaternion, Vector3, type BufferGeometry, type Object3D } from 'three';
-import { GROUND_SPHERE_RADIUS } from '../../src/core/constants.ts';
+import { GROUND_SPHERE_RADIUS } from '../../src/world/parkSize.ts';
 import { PLANET_CENTRE_WORLD_Y } from '../../src/world/geo/Geo.ts';
 import type { World } from '../../src/world/World.ts';
 

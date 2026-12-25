@@ -120,7 +120,8 @@ import { CARRIAGE_BODY_HALF_WIDTH, CAR_FLOOR_Y } from '../src/world/train/trainD
 import { CAR_GAP, CARRIAGE_LENGTH, LOCO_LENGTH } from '../src/world/train/trainModel.ts';
 import { DWELL_SECONDS, TRAIN_STOPS_SHORT } from '../src/world/train/ParkTrain.ts';
 import { Physics, SLIDER_GROUPS, type Collider } from '../src/physics/Physics.ts';
-import { BUILDING_STEP_UP, GROUND_SPHERE_RADIUS, HOTEL_PLAY_RADIUS, JUMP_SPEED, MAX_FRAME_DELTA, NPC_RADIUS, PARADE_MEMBER_RADIUS, PLAYER_LONGEST_STEP, PLAYER_MAX_SPEED, PLAYER_RADIUS } from '../src/core/constants.ts';
+import { BUILDING_STEP_UP, HOTEL_PLAY_RADIUS, JUMP_SPEED, MAX_FRAME_DELTA, NPC_RADIUS, PARADE_MEMBER_RADIUS, PLAYER_LONGEST_STEP, PLAYER_MAX_SPEED, PLAYER_RADIUS } from '../src/core/constants.ts';
+import { GROUND_SPHERE_RADIUS } from '../src/world/parkSize.ts';
 import { KID_HEIGHT } from '../src/art/models/kidHeight.ts';
 import { TALLEST_CHILD_HEIGHT } from '../src/art/models/kid.ts';
 import { SPACE_GARDEN, spaceAt } from '../src/world/spaces.ts';

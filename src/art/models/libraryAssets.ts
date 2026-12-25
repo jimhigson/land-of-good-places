@@ -437,8 +437,8 @@ export interface LibraryExterior {
  */
 export function createLibraryExterior(): LibraryExterior {
   const root = assemble('library.exterior', LIBRARY_SHELL_NODES);
-  // The plinth and its steps stand in the ground: their outlines' floors are underground or under them.
-  for (const name of ['shell-plinth', 'shell-steps']) {
+  // The plinth and its steps stand in the ground, and the columns on the plinth: their outlines' floors are never seen.
+  for (const name of ['shell-plinth', 'shell-steps', 'shell-columns']) {
     const slab = root.getObjectByName(name);
     if (!(slab instanceof Mesh)) throw new Error(`libraryAssets: the shell has no ${name} node`);
     withoutOutlineFloor(slab);

@@ -171,7 +171,7 @@ import {
   CAT_BUS_TRACK_WIDTH,
 } from '../src/world/entrance/catBus.ts';
 import { terrainHeight } from '../src/world/terrain.ts';
-import { GROUND_SPHERE_RADIUS } from '../src/core/constants.ts';
+import { GROUND_SPHERE_RADIUS } from '../src/world/parkSize.ts';
 
 /**
  * **How far the door shot's focus may sit above its nominal eye height.**

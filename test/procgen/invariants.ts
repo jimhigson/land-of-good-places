@@ -121,6 +121,7 @@ import { frameFor } from '../../src/world/train/bridgeSpine.ts';
 import { STATION_PART } from '../../src/world/train/station.ts';
 import { ASK, PEOPLE_GROUPS, type SolidInfo } from '../../src/physics/Physics.ts';
 import { CharacterBody } from '../../src/physics/CharacterBody.ts';
+import { rapier } from '../../src/physics/rapier.ts';
 import { TiledInstances } from '../../src/core/tiledInstances.ts';
 import type { StandingCarCase } from './standingCars.ts';
 import type { Collider } from '@dimforge/rapier3d-compat';
@@ -154,14 +155,12 @@ import {
   PLAYER_RADIUS,
   WALKABLE_GAP,
   RIM_OUTSET_START,
-  GROUND_SPHERE_RADIUS,
   BUS_MAX_GRADE,
-  gradientAtParkRadius,
-  parkRadiusForGradient,
   TERRAIN_HEIGHT_SCALE,
   BALL_PIT_COUNT,
   JUMP_SPEED,
 } from '../../src/core/constants.ts';
+import { GROUND_SPHERE_RADIUS, gradientAtParkRadius, parkRadiusForGradient } from '../../src/world/parkSize.ts';
 import {
   ENTRANCE_GATE_HALF_WIDTH,
   ENTRANCE_GATE_X,
@@ -5689,7 +5688,7 @@ const skyCruiserBoardsFromItsStation: Invariant = (facts) => {
 /**
  * **Each ride's lift stands clear of everything, with room at its door** (Jim,
  * 25 Dec 2026: *"the sky ride and rail race both need a lift up"*). The
- * Skyride has one to each platform and the Rail Race one. As built: no other
+ * Skyride has one to each platform, the Rail Race one and each big ride one. As built: no other
  * solid is inside a shaft, a child fits at the bottom door's stand spot, and
  * no part of a shaft is nearer the Skyride's cars than the deck beside it.
  */
@@ -5697,7 +5696,8 @@ const rideLiftsStandClear: Invariant = (facts) => {
   const { physics, rideLifts, coaster } = facts.world;
   const complaints: string[] = [];
   const gaps: string[] = [];
-  if (rideLifts.all.length !== 3) complaints.push(`the park has ${rideLifts.all.length} ride lifts, not one to each of the Skyride's platforms and one to the Rail Race's`);
+  const wanted = 3 + facts.world.thrillRides.length;
+  if (rideLifts.all.length !== wanted) complaints.push(`the park has ${rideLifts.all.length} ride lifts, not ${wanted}: one to each of the Skyride's platforms, one to the Rail Race's and one to each big ride's`);
   for (const lift of rideLifts.all) {
     const what = lift.site.what;
     const inside = new Set<string>();
@@ -5729,6 +5729,64 @@ const rideLiftsStandClear: Invariant = (facts) => {
     if (gap < STATION_CART_GAP) complaints.push(`${what} is ${gap.toFixed(2)} m from the Skyride's cars going by, nearer than the deck's ${STATION_CART_GAP} m`);
   }
   process.stderr.write(`  rideLiftsStandClear: seed ${facts.seed}, the cars pass ${gaps.join(', ')}\n`);
+  return complaints;
+};
+
+/**
+ * **Each big ride (#1073) has its air to itself.** Its shape is the same in
+ * every park and `check:fast-coaster` proves that; this is where the park put
+ * it. All the way round, a full car meets nobody else's solid, no drawn tree
+ * and not the Skyride; nothing stands where a view is filmed from; and there
+ * is room to stand at the foot of its stairs.
+ */
+const bigRidesHaveTheirAir: Invariant = (facts) => {
+  const { physics, thrillRides, coaster, scenery } = facts.world;
+  const complaints: string[] = [];
+  const { Cuboid, Ball } = rapier();
+  const at = new Vector3();
+  const strangers = (ride: string, spot: Vector3, turn: Quaternion, shape: Collider['shape'], found: Set<string>): void => {
+    physics.world.intersectionsWithShape(spot, turn, shape, (other: Collider) => {
+      const info = physics.infoOf(other);
+      if (!other.isSensor() && info?.owner !== ride) found.add(info?.what ?? 'an unnamed solid');
+      return true;
+    });
+  };
+  for (const ride of thrillRides) {
+    const { halfWidth, above, below } = ride.envelope;
+    const found = new Set<string>();
+    const poses = ride.sweep(1);
+    const box = new Cuboid(halfWidth, (above + below) / 2, 0.6);
+    const upright = new Quaternion();
+    let nearestTree = Infinity;
+    const trees = scenery.foliageOccluders;
+    for (const { position, turn } of poses) {
+      strangers(ride.name, at.set(0, (above - below) / 2, 0).applyQuaternion(turn).add(position), turn, box, found);
+      const back = turn.clone().invert();
+      for (const tree of trees) {
+        at.set(tree.x, tree.centreY, tree.z).sub(position).applyQuaternion(back);
+        const gap = Math.hypot(Math.max(0, Math.abs(at.x) - halfWidth), Math.max(0, at.y - above, -below - at.y), at.z) - tree.radius;
+        nearestTree = Math.min(nearestTree, gap);
+      }
+    }
+    if (found.size > 0) complaints.push(`a full car on ${ride.name} goes through ${[...found].join(', ')}`);
+    if (nearestTree < 0.3) complaints.push(`a tree is ${nearestTree.toFixed(2)} m from the riders on ${ride.name}`);
+    const cars = cruiserClearanceForPoints(coaster.route, [...ride.tops(), ...poses.map((pose) => pose.position)], halfWidth);
+    if (cars < 0.5) complaints.push(`the Skyride's cars pass ${cars.toFixed(2)} m from ${ride.name}`);
+    let clearest = Infinity;
+    for (const eye of ride.cameraStands()) {
+      const inside = new Set<string>();
+      strangers('nobody', eye, upright, new Ball(0.4), inside);
+      if (inside.size > 0) complaints.push(`a view of ${ride.name} is filmed from inside ${[...inside].join(', ')}`);
+      for (const tree of trees) clearest = Math.min(clearest, Math.hypot(tree.x - eye.x, tree.centreY - eye.y, tree.z - eye.z) - tree.radius);
+    }
+    if (clearest < 0.4) complaints.push(`a view of ${ride.name} is filmed ${clearest.toFixed(2)} m from a tree's leaves`);
+    const foot = ride.stationAt();
+    const blockers = physics.groundBlockers(foot.x, foot.z, PLAYER_RADIUS, KID_HEIGHT);
+    if (!blockers || blockers.length > 0) complaints.push(`no room to stand at the foot of ${ride.name}'s stairs at ${fmt([foot.x, foot.z])}`);
+    process.stderr.write(
+      `  bigRidesHaveTheirAir: seed ${facts.seed}, ${ride.name}: ${poses.length} places round it, nearest tree ${nearestTree.toFixed(2)} m, Skyride's cars ${cars.toFixed(2)} m, nearest leaves to a view ${clearest.toFixed(2)} m\n`,
+    );
+  }
   return complaints;
 };
 
@@ -16382,6 +16440,7 @@ const INVARIANTS: readonly (readonly [string, Invariant])[] = [
   ['the Sky Cruiser goes round the big wheel', skyCruiserGoesRoundTheBigWheel],
   ['the Sky Cruiser boards from its station', skyCruiserBoardsFromItsStation],
   ["each ride's lift stands clear, with room at its door", rideLiftsStandClear],
+  ['each big ride has its air to itself, and its views', bigRidesHaveTheirAir],
   ['the Sky Cruiser built track turns as gently as it promises', skyCruiserTurnsGently],
   [
     'the ginormous slide goes downhill all the way, lands in the ball pit, ' +

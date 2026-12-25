@@ -1,8 +1,6 @@
 import { Quaternion, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
-import {
-  GROUND_SPHERE_RADIUS,
-} from '../../src/core/constants';
+import { GROUND_SPHERE_RADIUS } from '../../src/world/parkSize';
 import {
   Anchor,
   Frame,

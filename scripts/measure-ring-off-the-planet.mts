@@ -12,7 +12,7 @@
  * themselves rather than taking the conclusion on trust.
  */
 import './headless-canvas.mjs';
-import { GROUND_SPHERE_RADIUS } from '../src/core/constants.ts';
+import { GROUND_SPHERE_RADIUS } from '../src/world/parkSize.ts';
 import { capHeight } from '../src/world/terrain.ts';
 import { PARK_BOUNDARY } from '../src/world/boundary.ts';
 import { RAIL_RACE_PLAN } from '../src/world/railRace/plan.ts';

@@ -56,6 +56,10 @@ export const RIDE_DEEP_LINKS: Readonly<Record<string, string>> = {
   // picnic area it is watched from — `FireworksShow.requestWatch`, `requestStand`.
   '/fireworks': 'fireworks',
   '/picnic': 'fireworksPicnic',
+  // The rollercoaster (#1073): stood on its platform and straight into the train.
+  '/rollercoaster': 'fastCoaster',
+  // The log flume, the same way.
+  '/log-flume': 'logFlume',
   // The fountain, with the axolotl swimming in it to be asked home (#1070): stood
   // beside it — `FountainAxolotlHome.requestStand`.
   '/axolotl': 'fountainAxolotl',

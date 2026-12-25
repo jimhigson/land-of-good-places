@@ -1,5 +1,7 @@
 /**
- * Prints the seed a check script's park would be built from, and nothing else.
+ * Prints the seed a check script's park would be built from and where it came
+ * from: with one park in the pool a draw gives the right seed too, and only the
+ * source tells it from the canonical one.
  *
  * Booted as a child process by `check:seed-pool`'s end-to-end clause, six times
  * over, to answer the question issue #496 turned out to be: **does a freshly
@@ -18,4 +20,6 @@ import './headless-dom.mjs';
 // recorded restart derives from it (`parkRestart.ts`).
 const { PARK_SEED_ASKED } = await import('../src/world/parkManifest.ts');
 
-process.stdout.write(String(PARK_SEED_ASKED));
+const { parkSeedSource } = await import('../src/world/parkSeedPool.ts');
+
+process.stdout.write(`${PARK_SEED_ASKED} ${parkSeedSource()}`);

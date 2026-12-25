@@ -909,6 +909,11 @@ export function distanceToBuiltSolids(x: number, z: number): number {
     const outside = Math.hypot(Math.max(along, 0), Math.max(across, 0));
     best = Math.min(best, outside > 0 ? outside : Math.max(along, across));
   }
+  // The two big rides (#1073): track, channel and supports all through their plots.
+  for (const id of ['fastCoaster', 'logFlume'] as const) {
+    const ride = PARK_LAYOUT.entries.get(id);
+    if (ride && ride.footprint.kind === 'circle') best = Math.min(best, Math.hypot(x - ride.x, z - ride.z) - ride.footprint.radius);
+  }
   // The ball pit: no collider a path runs under, but a hole in the lawn with a
   // rim round it, and paving drawn across it is a sandy band through the balls
   // (12 Dec 2026, with the rim coming down to a kerb). All sixteen parks laid

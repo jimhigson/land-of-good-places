@@ -17,7 +17,7 @@
  * known in advance from a different route, because a projection error is
  * exactly the kind of thing that produces clean, decisive, wrong numbers.
  */
-import { GROUND_SPHERE_RADIUS } from '../src/core/constants.ts';
+import { GROUND_SPHERE_RADIUS } from '../src/world/parkSize.ts';
 
 const R = GROUND_SPHERE_RADIUS;
 

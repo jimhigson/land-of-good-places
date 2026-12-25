@@ -1,4 +1,5 @@
 import { PALETTE } from '../../core/palette';
+import { PARK_EXTENT_SCALE } from '../parkSize';
 
 /**
  * **Where the park's two stations want to be, before any loop exists.**
@@ -33,4 +34,4 @@ export const STATION_SEEDS: readonly StationSeed[] = [
  * the radius the target distance is taken at, before the placer's own
  * `STATION_SEARCH_WINDOW` slide either way from it.
  */
-export const STATION_SEED_RADIUS = 60;
+export const STATION_SEED_RADIUS = 57.6 * PARK_EXTENT_SCALE;

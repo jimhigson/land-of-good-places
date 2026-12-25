@@ -490,6 +490,8 @@ export class ParadeMember {
   private hopHeight = HOP_HEIGHT;
 
   private expression: Expression = 'neutral';
+  /** The face the ride beside her has it wearing, or null for its own. */
+  private seatMood: Expression | null = null;
   private joyRemaining = 0;
   private joyCountdown: number;
 
@@ -967,6 +969,7 @@ export class ParadeMember {
     this.seat.facing = seat.facing;
     this.seat.turn.copy(seat.turn);
     this.seat.recline = 0;
+    this.seatMood = seat.mood ?? null;
   }
 
   /**
@@ -2566,7 +2569,7 @@ export class ParadeMember {
     // `Player.sleeping` uses for the child in the bed next to it, rather than a
     // second eye-closing idea.
     const wanted: Expression =
-      this.bedPhase === 'asleep' ? 'blink' : this.joyRemaining > 0 ? 'happy' : 'neutral';
+      this.bedPhase === 'asleep' ? 'blink' : this.riding === 'seat' && this.seatMood ? this.seatMood : this.joyRemaining > 0 ? 'happy' : 'neutral';
     if (wanted === this.expression) return;
     this.expression = wanted;
     this.expressive.setExpression(wanted);

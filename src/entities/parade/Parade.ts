@@ -1108,6 +1108,7 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
     if (ride !== null && typeof ride === 'object') {
       const companion = this.members.find((member) => member.uid === this.aboard?.companion);
       if (companion) {
+        delete this.companionSeat.mood;
         if (ride.beside(this.companionSeat)) companion.rideSeat(this.companionSeat);
         else if (companion.onSeat) this.stepOffSeat(companion);
       }

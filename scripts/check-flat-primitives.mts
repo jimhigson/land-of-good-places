@@ -119,7 +119,7 @@ import { readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { forEachNode, lineIndex, parseTypeScript, textOf, unchain, type Node, type Program } from './ts-ast.mts';
-import { GARDEN_PLAY_RADIUS, GROUND_SPHERE_RADIUS } from '../src/core/constants.ts';
+import { GARDEN_PLAY_RADIUS, GROUND_SPHERE_RADIUS } from '../src/world/parkSize.ts';
 import { terrainHeight } from '../src/world/terrain.ts';
 import { FLAT_PRIMITIVE_BASELINE } from './flat-primitives-baseline.mts';
 

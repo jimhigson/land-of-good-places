@@ -2777,7 +2777,7 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
   const { isOutdoors: outdoorsForThings } = await import('../../src/world/up.ts');
   const thingsOnThePlanet = measureThingsOnThePlanet(scene, outdoorsForThings);
   const { altitudeAt: towerAltitudeAt } = await import('../../src/world/terrain.ts');
-  const { GROUND_SPHERE_RADIUS: towerPlanetRadius } = await import('../../src/core/constants.ts');
+  const { GROUND_SPHERE_RADIUS: towerPlanetRadius } = await import('../../src/world/parkSize.ts');
   scene.traverse((object) => {
     if (!(object instanceof InstancedMeshClass)) return;
     if (!/^tower-(bodies|roofs)$/.test(object.name)) return;

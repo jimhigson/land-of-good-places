@@ -85,7 +85,7 @@
  * ground's own shape rather than re-deriving a second wave field.
  */
 import { Vector3 } from 'three';
-import { GROUND_SPHERE_RADIUS } from '../core/constants';
+import { GROUND_SPHERE_RADIUS } from '../world/parkSize';
 
 /** The planet the claims lie on. One owner; `terrain.ts` uses the same number. */
 export const CLAIM_SURFACE_RADIUS = GROUND_SPHERE_RADIUS;

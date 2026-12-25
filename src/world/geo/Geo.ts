@@ -1,5 +1,5 @@
 import { Vector3 } from 'three';
-import { GROUND_SPHERE_RADIUS } from '../../core/constants';
+import { GROUND_SPHERE_RADIUS } from '../parkSize';
 import { asUp, type Up } from './Up';
 
 /**

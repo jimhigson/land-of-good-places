@@ -23,12 +23,5 @@ export const UNBUILT_BASELINE: Readonly<Record<number, string>> = {};
  * too, until re-taken.
  */
 export const DECISION_ZERO_BASELINE: Readonly<Record<number, number>> = {
-  0: 1,
-  1: 0,
   5: 0,
-  6: 0,
-  10: 0,
-  11: 0,
-  13: 0,
-  15: 0,
 };

@@ -44,6 +44,7 @@
  * (announced on stderr). Chromium only: the browser engine is not what this
  * is about — `check:update-adoption` owns that.
  */
+import { CANONICAL_PARK_SEED } from '../src/world/parkSeedPool.ts';
 import { spawnSync } from 'node:child_process';
 import http from 'node:http';
 import fs from 'node:fs';
@@ -55,7 +56,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..');
 const PORT = Number(process.env.PORT ?? 5487);
 const ORIGIN = `http://127.0.0.1:${PORT}`;
-const SEED = 0;
+const SEED = CANONICAL_PARK_SEED;
 const SAVE_KEY = 'lgp:save';
 
 /** Unmoved geometry: the restore must put her back where she was, to within this (metres). */

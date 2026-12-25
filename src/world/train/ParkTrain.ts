@@ -1,5 +1,6 @@
 import { Group, PointLight, Vector3 } from 'three';
-import { GROUND_SPHERE_RADIUS, PARADE_MEMBER_RADIUS, PLAYER_RADIUS } from '../../core/constants';
+import { PARADE_MEMBER_RADIUS, PLAYER_RADIUS } from '../../core/constants';
+import { GROUND_SPHERE_RADIUS } from '../parkSize';
 import { KID_HEIGHT } from '../../art/models/kidHeight';
 import { clamp01 } from '../../core/mathUtils';
 import { PALETTE } from '../../core/palette';

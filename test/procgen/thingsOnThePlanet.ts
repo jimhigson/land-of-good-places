@@ -23,7 +23,7 @@
  * static import from a test cannot load a seeded module early.
  */
 import { BufferGeometry, InstancedMesh, Line, Matrix4, Mesh, Object3D, Points, Quaternion, Vector3 } from 'three';
-import { GROUND_SPHERE_RADIUS } from '../../src/core/constants.ts';
+import { GROUND_SPHERE_RADIUS } from '../../src/world/parkSize.ts';
 import { isKeptRigidOnSphere, SPHERE_WARP_MAX_SEGMENT, unwarpFromSphere } from '../../src/world/geo/warp.ts';
 
 const R = GROUND_SPHERE_RADIUS;

@@ -34,7 +34,8 @@ const seed = process.env['LGP_SEED'] ?? 'default(canonical)';
 const park = buildHeadlessPark();
 
 const { TRAIN_CLEARANCE_Y } = await import('../src/world/train/clearance.ts');
-const { TRACK_CLEARANCE, GROUND_SPHERE_RADIUS } = await import('../src/core/constants.ts');
+const { TRACK_CLEARANCE } = await import('../src/core/constants.ts');
+const { GROUND_SPHERE_RADIUS } = await import('../src/world/parkSize.ts');
 const { upAt } = await import('../src/world/terrain.ts');
 const { TRAIN_PLAN } = await import('../src/world/train/plan.ts');
 

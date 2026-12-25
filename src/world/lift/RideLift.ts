@@ -1,5 +1,5 @@
 import { Group, Quaternion, Vector3 } from 'three';
-import { GROUND_SPHERE_RADIUS } from '../../core/constants';
+import { GROUND_SPHERE_RADIUS } from '../parkSize';
 import type { Player, RideExit } from '../../entities/Player';
 import type { Physics } from '../../physics/Physics';
 import { createRideLift, type RideLiftModel } from '../../art/models/rideLift';

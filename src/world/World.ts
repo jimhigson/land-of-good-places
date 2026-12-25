@@ -84,13 +84,17 @@ import { ARRIVAL_KID_COUNT } from './entrance/ArrivalSequence';
 import { terrainHeight } from './terrain';
 import { bridgePavingHeightAt } from './train/bridges';
 import { drapePathsOverBridges, layStationApproaches } from './pathGraph';
-import type { GroundClaims } from '../boot/groundClaims';
+import type { Claim, GroundClaims } from '../boot/groundClaims';
+import { PARK_LAYOUT } from './parkLayout';
 import { worldPlanClaims } from './parkPlan';
 import { decideDesirePaths, decideWorldPhase } from './worldPhase';
 import { ROAD_FEATURE, entranceRoadClaims } from './entrance/roadCorridor';
 import { CRUISER_WALK_FEATURE } from './coaster/stationPlot';
 import { BalloonRide } from './balloon/BalloonRide';
 import { lateTapTargets, placeBalloon, readDrawnPark } from './balloon/placement';
+import { FAST_COASTER_PART } from './fastCoaster/part';
+import { LOG_FLUME_PART } from './flume/part';
+import type { ThrillRideSystem } from './thrillRide/types';
 import { FireworksShow } from './fireworks/FireworksShow';
 import { findPicnicSite } from './fireworks/site';
 
@@ -220,6 +224,8 @@ export class World implements GameSystem {
   readonly stalls: MiniGameStalls;
   readonly train: ParkTrain;
   readonly coaster: Coaster;
+  /** The two big rides (#1073): the rollercoaster and, on its own plot, the log flume. */
+  readonly thrillRides: readonly ThrillRideSystem[];
   readonly railRace: RailRace;
   /**
    * **Every ride's lift**, beside the stairs up to it (Jim, 19 Dec 2026):
@@ -428,6 +434,7 @@ export class World implements GameSystem {
     // first means every garland below is generated from the trees the park
     // actually keeps.
     this.rideLifts = new RideLifts(() => interiorControls.cancelWalk());
+    this.thrillRides = this.buildThrillRides();
     this.coaster = new Coaster(this.physics, this.train, {
       plan: COASTER_PLANS.cruiser,
       camera: 'firstPerson',
@@ -593,6 +600,13 @@ export class World implements GameSystem {
         this.garden.redrawPaths();
         drapePathsOverBridges((x, z) => bridgePavingHeightAt(this.train.bridges, x, z));
       },
+    });
+    // The big rides' ground, before anything asks where it may stand.
+    this.groundClaims.commit('thrillRides', {
+      claims: (['fastCoaster', 'logFlume'] as const).flatMap((id): Claim[] => {
+        const plot = PARK_LAYOUT.entries.get(id);
+        return plot ? [{ kind: 'footprint', shape: { shape: 'disc', x: plot.x, z: plot.z, radius: plot.boundingRadius } }] : [];
+      }),
     });
     const phase = decideWorldPhase(
       this.physics,
@@ -761,6 +775,7 @@ export class World implements GameSystem {
       this.entrance.group,
       ...(this.balloon ? [this.balloon.group] : []),
       ...(this.fireworks ? [this.fireworks.group] : []),
+      ...this.thrillRides.map((ride) => ride.group),
       ...(this.snowfall ? [this.snowfall.group] : []),
       ...(this.footprints ? [this.footprints.mesh] : []),
       // Everything past the park, out to the horizon — the far ground, the
@@ -1085,12 +1100,14 @@ export class World implements GameSystem {
       this.ferrisWheel.update(context);
       this.balloon?.update(context);
       this.fireworks?.update(context);
+      for (const ride of this.thrillRides) ride.update(context);
     } else {
       this.balloon?.passUnseen();
     }
     if (crowdLive) this.train.carryPassengers(this.npcs.riders);
     // The Sky Cruiser's riders likewise, after its cars have moved and she has had first go at one.
     if (parkDrawn) this.coaster.carryRiders(this.npcs.riders, context.dt);
+    if (parkDrawn) for (const ride of this.thrillRides) ride.carryRiders(this.npcs.riders, context.dt);
     // The castle roof's, and the ginormous slide's (`slide/roofRiders.ts`).
     if (parkDrawn) this.building.carryRoofRiders(this.npcs.riders, context.dt);
 
@@ -1129,7 +1146,8 @@ export class World implements GameSystem {
     // While the fireworks are on, the children watching them are the crowd.
     const fireworksOn = this.fireworks?.showing ?? false;
     this.npcs.group.visible = !hideBehindKeychainView && !fireworksOn;
-    this.labels.quiet = fireworksOn;
+    // Nor over a big ride's own shots: a name on the child behind her covers her pet.
+    this.labels.quiet = fireworksOn || this.thrillRides.some((ride) => ride.isRiding);
     // Its posts, not its lights: see `LampPosts.setHiddenBehindView`.
     this.lampPosts.setHiddenBehindView(hideBehindKeychainView);
     // Last: the arrival moves the player, and everything above has already had
@@ -1316,6 +1334,34 @@ export class World implements GameSystem {
     return this.stallRides.has(stallId);
   }
 
+  private buildThrillRides(): readonly ThrillRideSystem[] {
+    const coaster = FAST_COASTER_PART.loaded;
+    const flume = LOG_FLUME_PART.loaded;
+    if (!coaster || !flume) {
+      const missing = [FAST_COASTER_PART, LOG_FLUME_PART].filter((part) => !part.loaded).map((part) => part.name);
+      throw new Error(
+        `World: ${missing.join(' and ')} not loaded — main.ts's loadGame() fetches them with the game, ` +
+          'and a headless build provides them (scripts/lib/eagerInteriors.mts)',
+      );
+    }
+    const built = {
+      fastCoaster: coaster.createFastCoaster(this.physics, this.rideLifts),
+      logFlume: flume.createLogFlume(this.physics, this.rideLifts),
+    } as const;
+    const rides: ThrillRideSystem[] = [];
+    for (const id of ['fastCoaster', 'logFlume'] as const) {
+      const ride = built[id];
+      if (!ride) continue;
+      this.anchorPlots.setPlaceholderVisible(id, false);
+      rides.push(ride);
+    }
+    return rides;
+  }
+
+  private thrillRide(name: string): ThrillRideSystem | undefined {
+    return this.thrillRides.find((ride) => ride.name === name);
+  }
+
   /** {@link boardStallRide}'s rides, by id. */
   private readonly stallRides: ReadonlyMap<string, () => boolean> = new Map([
     ['railRacer', () => this.railRace.requestBoard()],
@@ -1328,6 +1374,9 @@ export class World implements GameSystem {
     ['hotAirBalloonJump', () => this.balloon?.requestBoard({ jumpWhenHigh: true }) ?? false],
     // The fireworks have no booth either: `/fireworks`, and `/picnic` beside the bench they are watched from.
     ['fireworks', () => this.fireworks?.requestWatch() ?? false],
+    // The rollercoaster's and the log flume's deep links, `/rollercoaster` and `/log-flume`.
+    ['logFlume', () => this.thrillRide('logFlume')?.requestBoard() ?? false],
+    ['fastCoaster', () => this.thrillRide('fastCoaster')?.requestBoard() ?? false],
     ['fireworksPicnic', () => this.fireworks?.requestStand() ?? false],
     // Beside the fountain, where the axolotl lives (`/axolotl`, #1070).
     ['fountainAxolotl', () => this.fountainAxolotl.requestStand()],
@@ -1381,6 +1430,8 @@ export class World implements GameSystem {
       ...(this.balloon?.interactZones() ?? []),
       // "Watch Fireworks", anywhere in the picnic area.
       ...(this.fireworks?.interactZones() ?? []),
+      // "Ride Rollercoaster", on its platform with the train in.
+      ...this.thrillRides.flatMap((ride) => ride.interactZones()),
       ...(this.parkDrawn ? this.fountainAxolotl.interactZones() : []),
       ...this.flowers.interactZones(),
       ...this.entrance.interactZones(),
@@ -1436,6 +1487,7 @@ export class World implements GameSystem {
     this.ferrisWheel.attachPlayer(player);
     this.balloon?.attachPlayer(player);
     this.fireworks?.attachPlayer(player);
+    for (const ride of this.thrillRides) ride.attachPlayer(player);
     // Lets the crowd push gently apart from the player instead of walking
     // through them (design feedback #31d) — see `NpcSystem.attachPlayer`.
     this.npcs.attachPlayer(player);
@@ -1514,6 +1566,7 @@ export class World implements GameSystem {
     this.ferrisWheel.dispose();
     this.balloon?.dispose();
     this.fireworks?.dispose();
+    for (const ride of this.thrillRides) ride.dispose();
     this.flowers.dispose();
     this.dodgems.dispose();
   }

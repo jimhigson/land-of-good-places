@@ -15,7 +15,7 @@ import { placedEntry } from './parkLayout';
  * network routes spurs to `entrance`, and scenery scattering avoids
  * `boundingRadius` so nobody plants a tree inside the ferris wheel.
  */
-export type AnchorId = 'building' | 'ballPit' | 'ferrisWheel' | 'dodgems' | 'waterFight' | 'hotel' | 'reptileHouse' | 'library' | 'arcade';
+export type AnchorId = 'building' | 'ballPit' | 'ferrisWheel' | 'dodgems' | 'waterFight' | 'hotel' | 'reptileHouse' | 'library' | 'arcade' | 'fastCoaster' | 'logFlume';
 
 /**
  * A plot's shape on the ground.
@@ -181,6 +181,22 @@ function anchorsNow(): readonly AnchorDefinition[] {
     notes:
       'Splash points, giggling kids who splash back, drippy soaked hair and a ' +
       'little rainbow when lots of water is in the air.',
+  }),
+    placed('fastCoaster', {
+    signTitle: 'The Rollercoaster',
+    signSubtitle: 'fast, with a loop the loop!',
+    accent: PALETTE.markerPink,
+    notes:
+      'Jim, 25 Dec 2026 (#1073): a genuinely fast rollercoaster with drops, ' +
+      'banked corners and a loop (world/fastCoaster/).',
+  }),
+    placed('logFlume', {
+    signTitle: 'The Log Flume',
+    signSubtitle: 'you will get splashed!',
+    accent: PALETTE.markerSky,
+    notes:
+      'Jim, 25 Dec 2026 (#1073): log boats round a closed channel with a big ' +
+      'drop (world/flume/).',
   }),
   ];
 }

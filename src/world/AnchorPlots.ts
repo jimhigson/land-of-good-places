@@ -1,7 +1,6 @@
 import {
   BoxGeometry,
   ConeGeometry,
-  CylinderGeometry,
   Group,
   InstancedMesh,
   Matrix4,
@@ -9,6 +8,7 @@ import {
   MeshBasicMaterial,
   MeshStandardMaterial,
   Quaternion,
+  RingGeometry,
   TorusGeometry,
   Vector3,
   type Object3D,
@@ -16,7 +16,7 @@ import {
 import { TAU } from '../core/mathUtils';
 import type { Frame } from './geo';
 import { placeOnSphere, standOnSphere, terrainHeight, tiltToSphere, upAt } from './terrain';
-import { bendOntoSphere, unwarpFromSphere } from './geo/warp';
+import { bendOntoSphere, sphereGridSegments, unwarpFromSphere } from './geo/warp';
 import { ANCHORS, anchorGroupName, type AnchorDefinition, type AnchorId } from './anchors';
 import { createFerrisWheelProp, type FerrisWheelProp } from '../minigames/ferrisWheel/wheelProp';
 import type { FrameContext, GameSystem } from '../core/types';
@@ -188,6 +188,8 @@ export class AnchorPlots implements GameSystem {
       // The temporary decoration, kept separate so it can be hidden in one call.
       const placeholder = buildPlaceholder(anchor);
       content.add(placeholder);
+      placeholder.updateWorldMatrix(true, true);
+      bendOntoSphere(placeholder);
       this.placeholders.set(anchor.id, placeholder);
 
       // The Space Ferris Wheel is built. The wheel goes up on its plot, the
@@ -255,7 +257,8 @@ function buildPlaceholder(anchor: AnchorDefinition): Group {
 
   const patch =
     anchor.footprint.kind === 'circle'
-      ? new Mesh(new CylinderGeometry(anchor.footprint.radius, anchor.footprint.radius, 0.02, 44), patchMaterial)
+      // flat-ok: bent onto the planet with the rest of the placeholder, by its caller.
+      ? new Mesh(new RingGeometry(0, anchor.footprint.radius, 44, sphereGridSegments(anchor.footprint.radius)).rotateX(-Math.PI / 2), patchMaterial)
       : new Mesh(
           new BoxGeometry(anchor.footprint.halfX * 2, 0.02, anchor.footprint.halfZ * 2),
           patchMaterial,

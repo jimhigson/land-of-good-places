@@ -1,4 +1,4 @@
-import { GARDEN_HALF_SIZE } from '../../core/constants';
+import { GARDEN_HALF_SIZE } from '../parkSize';
 
 /**
  * Where the park entrance sits, geometrically.
@@ -178,10 +178,12 @@ export const ENTRANCE_WALK_DEPTH = 12;
 
 /**
  * Where the bus stop itself stands — a little inside the wall, well inside
- * `GARDEN_PLAY_RADIUS` (58) so the player is standing on solid, ordinary park
- * ground the instant they step off the bus.
+ * `GARDEN_PLAY_RADIUS` so the player is standing on solid, ordinary park
+ * ground the instant they step off the bus. Metres in from the gate, never
+ * from the park's middle: the gate moves out as the park grows (#1073).
  */
-export const ENTRANCE_STOP_RADIUS = 52;
+const ENTRANCE_STOP_INSIDE = 10.5792;
+export const ENTRANCE_STOP_RADIUS = ENTRANCE_WALL_RADIUS - ENTRANCE_STOP_INSIDE;
 export const ENTRANCE_STOP_X = Math.cos(ENTRANCE_ANGLE) * ENTRANCE_STOP_RADIUS;
 export const ENTRANCE_STOP_Z = Math.sin(ENTRANCE_ANGLE) * ENTRANCE_STOP_RADIUS;
 
