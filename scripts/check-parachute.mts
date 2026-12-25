@@ -172,6 +172,8 @@ function drawnOn(x: number, z: number): { over: number; what: string } {
     if (!(hit.object instanceof Mesh) || !hit.object.visible || moving(hit.object)) continue;
     // The pool of light under a lamp: drawn over the ground, nothing to stand on or in.
     if (hit.object.name === 'lamp-ground-glow' || hit.object.parent?.name.startsWith('lamp-ground-glow')) continue;
+    // A flower: she walks through them, and the landing rule lets her stand among them (`KNEE_HIGH`).
+    if (FLOWERS.test(lineage(hit.object))) continue;
     let shown = true;
     for (let node: Object3D | null = hit.object; node; node = node.parent) if (!node.visible) shown = false;
     if (!shown) continue;
@@ -180,6 +182,7 @@ function drawnOn(x: number, z: number): { over: number; what: string } {
   }
   return { over: -Infinity, what: 'nothing' };
 }
+const FLOWERS = /^flowers\//;
 const WATER = /water|pond|pool/i;
 const TRACK = /railRace|parkTrain|train|coaster|skyCruiser|skyride|rail|track|sleeper/i;
 /**
