@@ -20,7 +20,7 @@ import { ANCHORS_BY_ID } from '../../world/anchors';
 import type { AnchorPlots } from '../../world/AnchorPlots';
 import type { Physics } from '../../physics/Physics';
 import type { FrameContext, GameSystem } from '../../core/types';
-import { createCar } from './car';
+import { createCar, PARKED_CAR } from './car';
 
 /**
  * The dodgems as they stand **in the park**: the ride you walk up to, before
@@ -261,7 +261,7 @@ export function buildDodgemsPlot(
   // --- a parked car ---------------------------------------------------------
   // RiPika is already sitting in one, waiting. It is the single strongest hint
   // that the thing in the middle of the garden is a ride you can get into.
-  const parked = createCar({ body: PALETTE.markerLemon, driver: { kind: 'ripika' } });
+  const parked = createCar(PARKED_CAR);
   parked.root.position.set(
     Math.cos(gapAngle + 1.1) * 4.6,
     deck,

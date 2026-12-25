@@ -46,6 +46,15 @@ export interface TvShow {
    * crossed since the last ask, the bigger.
    */
   takeCue(): TvCue | null;
+  /**
+   * **Played to its end** — true once, the first time the film runs out since
+   * it was last {@link rewind}ed. Only a show that has a deed for watching it
+   * through provides this (`axolotlShow.ts`); changing channel, standing up
+   * and sitting down all rewind, so only one unbroken showing counts.
+   */
+  takeFinished?(): boolean;
+  /** Testing only (`/hotel-tv?filmEnd`): jump the film to `secondsLeft` before its end. */
+  seekToEnd?(secondsLeft: number): void;
   dispose(): void;
 }
 

@@ -28,6 +28,10 @@
  * cars.
  */
 
+import { thingIcon } from '../../ui/thingIcon';
+import { WOBBLY_TREE_THING } from './tree';
+import { iconSvg } from '../../core/icons';
+
 const STYLE_ID = 'lgp-dodgems-styles';
 
 const STYLES = `
@@ -59,7 +63,8 @@ const STYLES = `
   box-shadow: 0 0.1875rem 0 rgba(74, 58, 82, 0.25);
 }
 .dg-counts { display: flex; gap: 0.5rem; flex-wrap: wrap; }
-.dg-tree { background: #d9f7c8e6 !important; }
+.dg-tree { background: #d9f7c8e6 !important; display: inline-flex; align-items: center; }
+.dg-tree .thing-icon { font-size: 1.25em; line-height: 1; }
 .dg-time { min-width: 4.625rem; text-align: center; }
 
 /* Under the counters, not over the rink. Sized to sit inside the portrait
@@ -116,11 +121,14 @@ export function createDodgemsHud(container: HTMLElement): DodgemsHud {
 
   const bumpPill = document.createElement('div');
   bumpPill.className = 'mg-pill';
-  bumpPill.innerHTML = '💥 <b>0</b> bumps';
+  bumpPill.innerHTML = `${iconSvg('burst')} <b>0</b> bumps`;
 
   const treePill = document.createElement('div');
   treePill.className = 'mg-pill dg-tree';
-  treePill.innerHTML = '🌳 <b>0</b> tree bonks';
+  // The arena's own tree (`tree.ts`), the drawn tree only without WebGL.
+  const treeCount = document.createElement('span');
+  treeCount.innerHTML = '<b>0</b> tree bonks';
+  treePill.append(thingIcon(WOBBLY_TREE_THING, 'tree'), ' ', treeCount);
 
   topRow.append(timePill, bumpPill, treePill);
 
@@ -150,11 +158,11 @@ export function createDodgemsHud(container: HTMLElement): DodgemsHud {
     },
 
     setBumps(bumps: number): void {
-      bumpPill.innerHTML = `💥 <b>${bumps}</b> bump${bumps === 1 ? '' : 's'}`;
+      bumpPill.innerHTML = `${iconSvg('burst')} <b>${bumps}</b> bump${bumps === 1 ? '' : 's'}`;
     },
 
     setTreeBonks(bonks: number): void {
-      treePill.innerHTML = `🌳 <b>${bonks}</b> tree bonk${bonks === 1 ? '' : 's'}`;
+      treeCount.innerHTML = `<b>${bonks}</b> tree bonk${bonks === 1 ? '' : 's'}`;
     },
 
     setCount(text: string | null): void {

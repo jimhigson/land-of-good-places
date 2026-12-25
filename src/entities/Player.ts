@@ -905,6 +905,7 @@ export class Player implements GameSystem {
         shoe: playerState.shoeColour,
       },
       {
+        seasonalHat: false,
         hairStyle: playerState.hairStyle,
         eyeColour: playerState.eyeColour,
         backpackKind: playerState.backpackKind,

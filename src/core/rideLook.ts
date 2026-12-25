@@ -48,10 +48,14 @@
  *
  * **And a gamepad's right stick**, the way a pad looks round in every
  * first-person game (Jim, 21 Dec 2026, in the hot air balloon: *"can't even
- * look down"*). The left stick and the d-pad are left alone: on a ride they
- * already mean other things to other systems, and a right stick means nothing
- * else anywhere in the park. Read the dodgems' way (`dodgems/steering.ts`),
+ * look down"*). A right stick means nothing else anywhere in the park. The
+ * d-pad is left alone. Read the dodgems' way (`dodgems/steering.ts`),
  * through the park's own radial dead-zone, so a gentle push is a gentle turn.
+ *
+ * **The left stick looks too** (Jim, 25 Dec 2026), because it is the one a
+ * child reaches for first. It stays free on every ride that reads this file:
+ * these are first-person or chase views, where nothing steers with it — and
+ * the keyboard's A/D and W/S, which the left stick stands in for, already look.
  */
 
 import { GAMEPAD_DEADZONE } from './constants';
@@ -136,14 +140,19 @@ export function createLookControl(): LookControl {
       if (keys.has('ArrowUp') || keys.has('KeyW')) y += 1;
       if (keys.has('ArrowDown') || keys.has('KeyS')) y -= 1;
 
-      // --- a gamepad's right stick ---------------------------------------------
+      // --- a gamepad's sticks: the right one, and the left ----------------------
+      // The left is the one she reaches for first (Jim, 25 Dec 2026: looking
+      // round on a ride *"should support joypad movement to look"*). It is
+      // free here: a first-person ride never walks her, and the left stick is
+      // the very input A/D and W/S above come from, so it does what they do.
       const pads = typeof navigator !== 'undefined' && typeof navigator.getGamepads === 'function' ? navigator.getGamepads() : [];
       for (const pad of pads) {
         if (!pad) continue;
         // Browsers report "stick up" as -1; flipped, so up looks up as a drag-up does.
         const [rx, ry] = applyRadialDeadzone(pad.axes[2] ?? 0, -(pad.axes[3] ?? 0), GAMEPAD_DEADZONE);
-        x += rx;
-        y += ry;
+        const [lx, ly] = applyRadialDeadzone(pad.axes[0] ?? 0, -(pad.axes[1] ?? 0), GAMEPAD_DEADZONE);
+        x += rx + lx;
+        y += ry + ly;
       }
 
       // --- thumb / mouse drag --------------------------------------------------

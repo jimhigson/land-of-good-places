@@ -26,7 +26,8 @@ import {
   TERRAIN_SEGMENTS_AROUND,
 } from '../core/constants';
 import { PALETTE } from '../core/palette';
-import { grassTexture, pinkStoneTexture } from '../core/textures';
+import { isChristmas } from '../core/season';
+import { grassTexture, pinkStoneTexture, snowyGrassTexture } from '../core/textures';
 import { placeOnSphere, terrainDiscColumn, terrainHeight, tiltToSphere, upAt } from './terrain';
 import { FarGround } from './farGround';
 import { cutRoundHole, type GroundMesh } from './groundHole';
@@ -207,7 +208,7 @@ function buildTerrain(): { readonly mesh: Mesh; readonly rimNormals: Float32Arra
   }
 
   const material = new MeshStandardMaterial({
-    map: grassTexture(1),
+    map: isChristmas() ? snowyGrassTexture(1) : grassTexture(1),
     vertexColors: true,
     roughness: 1,
     metalness: 0,
@@ -222,6 +223,9 @@ function buildTerrain(): { readonly mesh: Mesh; readonly rimNormals: Float32Arra
 const GRASS = /* @__PURE__ */ new Color(PALETTE.grass);
 const GRASS_LIGHT = /* @__PURE__ */ new Color(PALETTE.grassLight);
 const GRASS_DARK = /* @__PURE__ */ new Color(PALETTE.grassDark);
+const SNOW = /* @__PURE__ */ new Color(PALETTE.snow);
+const SNOW_LIGHT = /* @__PURE__ */ new Color(PALETTE.blossomWhite);
+const SNOW_SHADE = /* @__PURE__ */ new Color(PALETTE.snowShade);
 
 /**
  * **The lawn's vertex colour at a point** — the one owner of it, for the
@@ -233,12 +237,15 @@ const GRASS_DARK = /* @__PURE__ */ new Color(PALETTE.grassDark);
 function grassColour(x: number, height: number, z: number, wobble: number, out: Color): void {
   // High ground catches more light, hollows read cooler and darker.
   const t = height / (TERRAIN_HEIGHT_SCALE * 1.3);
-  if (t >= 0) out.copy(GRASS).lerp(GRASS_LIGHT, Math.min(1, t));
-  else out.copy(GRASS).lerp(GRASS_DARK, Math.min(1, -t));
+  const snowy = isChristmas();
+  out.copy(snowy ? SNOW : GRASS);
+  if (t >= 0) out.lerp(snowy ? SNOW_LIGHT : GRASS_LIGHT, Math.min(1, t));
+  else out.lerp(snowy ? SNOW_SHADE : GRASS_DARK, Math.min(1, -t));
 
   // A slow wobble breaks up the regularity of the sine hills.
   const brightness = 0.94 + wobble * 0.12 * Math.sin(x * 0.31 + z * 0.27);
-  out.multiplyScalar(brightness);
+  // Snow throws back nearly all the light there is.
+  out.multiplyScalar(snowy ? brightness * 1.15 : brightness);
 }
 
 /** The park's edge leash lives in `parkEdgeLeash.ts`; its name is asked for here by older readers. */

@@ -5,6 +5,7 @@ import {
   type PortraitInfo,
   type PortraitStrip,
 } from '../minigames/portraitStrip';
+import { iconEl } from '../core/icons';
 
 /** Spelled out rather than computed: four racers, four words, no arithmetic. */
 const PLACE_NAMES: readonly string[] = ['1st', '2nd', '3rd', '4th'];
@@ -326,10 +327,10 @@ export class RaceHud {
     const title = document.createElement('strong');
     const line = document.createElement('span');
     if (result === 'won') {
-      title.textContent = '🏆 You won!';
+      title.replaceChildren(iconEl('trophy'), ' You won!');
       line.textContent = 'First past the bunting!';
     } else {
-      title.textContent = '💛 So close!';
+      title.replaceChildren(iconEl('heart'), ' So close!');
       line.textContent = 'Again? You nearly had them!';
     }
     this.banner.replaceChildren(title, line);

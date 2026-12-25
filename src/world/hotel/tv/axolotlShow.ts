@@ -354,6 +354,8 @@ export function createAxolotlShow(): TvShow {
   // Swimmers run on their own clock from the first frame; only the film loops.
   let clock = 0;
   let filmStart = 0;
+  /** The film has run out since it was last rewound, and nobody has been told. */
+  let finished = false;
   const eye = new Vector3();
   const aim = new Vector3();
 
@@ -424,6 +426,10 @@ export function createAxolotlShow(): TvShow {
   };
 
   const advance = (dt: number): void => {
+    // The end of the film — "Goodbye, axolotls!" is over — reached by playing
+    // it: every start (sitting down, picking the channel) rewinds it, so no
+    // showing can be joined in the middle.
+    if (clock + dt - filmStart >= loop) finished = true;
     cues.pass(clock - filmStart, clock + dt - filmStart);
     clock += dt;
     // Holding still for its leg, the gold one hovers, its legs out, paddling.
@@ -475,6 +481,16 @@ export function createAxolotlShow(): TvShow {
     },
     rewind(): void {
       filmStart = clock;
+      finished = false;
+    },
+    takeFinished(): boolean {
+      const was = finished;
+      finished = false;
+      return was;
+    },
+    seekToEnd(secondsLeft: number): void {
+      filmStart = clock - Math.max(0, loop - secondsLeft);
+      finished = false;
     },
     subtitle(): string | null {
       const { shot, into } = now();

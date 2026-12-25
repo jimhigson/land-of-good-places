@@ -1,6 +1,11 @@
+import { iconSvg, type IconName } from '../core/icons';
 import { isTouchDevice } from '../core/device';
 import type { InputSystem } from '../core/input';
 import { setDataFlag } from './dataFlag';
+import { catalogueThing, thingIcon } from './thingIcon';
+
+/** The jet pack in the catalogue — the hop button's picture once she can fly. */
+const JETPACK_ID = 'gear.jetpack';
 
 /**
  * The on-screen **hop** button in the bottom-right corner — and, once there is
@@ -57,7 +62,7 @@ export class ScreenControls {
     // Touch only — see the header. Held, not tapped, so it can also carry the
     // jet pack's hold-to-fly: see the class doc comment.
     if (isTouchDevice()) {
-      const hop = this.button('screen-btn screen-btn--hop', '⤴', 'Hop');
+      const hop = this.button('screen-btn screen-btn--hop', 'hop', 'Hop');
       const hopLabel = label('hop');
       hop.append(hopLabel);
       this.root.append(hop);
@@ -113,7 +118,11 @@ export class ScreenControls {
     this.hop?.classList.toggle('screen-btn--jetpack', jetpack);
     this.hop?.classList.toggle('screen-btn--parachute', parachute);
     this.hop?.setAttribute('aria-label', parachute ? 'Jump out' : jetpack ? 'Hop, or hold to fly' : 'Hop');
-    if (this.hopGlyph) this.hopGlyph.textContent = parachute ? '\u{1FA82}' : jetpack ? '🚀' : '⤴';
+    if (this.hopGlyph) {
+      // The jet pack she is wearing, as the shop sells it (`ui/thingIcon.ts`).
+      if (jetpack) this.hopGlyph.replaceChildren(thingIcon(catalogueThing(JETPACK_ID), 'rocket'));
+      else this.hopGlyph.innerHTML = iconSvg(parachute ? 'parachute' : 'hop');
+    }
     if (this.hopLabel) this.hopLabel.textContent = parachute ? 'jump out!' : jetpack ? 'hold to fly' : 'hop';
   }
 
@@ -136,7 +145,8 @@ export class ScreenControls {
    * `hold` latches `jump` for as long as the thumb is down (the hop button);
    * `tap` sends one `cancel` press (the end-ride button).
    */
-  private button(className: string, glyph: string, ariaLabel: string, kind: 'hold' | 'tap' = 'hold'): HTMLButtonElement {
+  /** `glyph` is one of the game's drawings, or the plain text ✕ — a flat mark every font draws the same. */
+  private button(className: string, glyph: IconName | '✕', ariaLabel: string, kind: 'hold' | 'tap' = 'hold'): HTMLButtonElement {
     const element = document.createElement('button');
     element.type = 'button';
     element.className = className;
@@ -144,7 +154,8 @@ export class ScreenControls {
 
     const face = document.createElement('span');
     face.className = 'screen-glyph';
-    face.textContent = glyph;
+    if (glyph === '✕') face.textContent = glyph;
+    else face.innerHTML = iconSvg(glyph);
     element.append(face);
 
     // pointerdown, not click: a game button must answer on the way down, and

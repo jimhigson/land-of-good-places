@@ -199,7 +199,7 @@ function savedItem(
     id,
     kind,
     displayName: id,
-    icon: '✨',
+    icon: 'sparkle',
     category,
     shopId: 'test',
     acquiredAt: { day: 0, timeOfDay: 0.4 },

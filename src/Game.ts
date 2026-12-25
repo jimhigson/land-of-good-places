@@ -117,6 +117,7 @@ import { playBoundsAt } from './world/spaceBounds';
 import { noteNpcViewCamera } from './entities/npc/simLod';
 import { buildingOccluder } from './world/buildingOccluder';
 import type { AnchorId } from './world/anchors';
+import { iconNameOr } from './core/icons';
 
 /**
  * Milliseconds a held frame — a cover up over the park — may give the park's
@@ -958,7 +959,13 @@ export class Game {
     // the first frame a child sees of a room or a ride is an ordinary one
     // (`core/viewWarmup.ts`, 120 fps plan steps 8 and 9).
     this.revealHold = new RevealHold(this.engine.renderer);
-    this.transitions.setHoldOpen(() => this.revealHold.request('iris'));
+    this.transitions.setHoldOpen(() => {
+      // A room's chips can be pictures too (`ui/thingIcon.ts`), and a room
+      // built behind this iris has chips the boot never saw: they are queued
+      // now, and the hold's work makes them before it opens.
+      queueIconWarm(chipThings(this.world.interactZones()));
+      return this.revealHold.request('iris');
+    });
 
     // The fairground stalls. Walking up to one and pressing interact hands the
     // frame over to the mini-game host: it freezes the park (exactly as the
@@ -2603,7 +2610,7 @@ export class Game {
             const award = awardKeebKerbKeychain();
             if (award.first) {
               const thing = catalogueThing(award.item.id);
-              this.keebKerbPrizeWaiting = { icon: award.item.icon, displayName: award.item.displayName, ...(thing ? { thing } : {}) };
+              this.keebKerbPrizeWaiting = { icon: iconNameOr(award.item.icon), displayName: award.item.displayName, ...(thing ? { thing } : {}) };
             }
           },
         }),
@@ -2756,7 +2763,9 @@ export class Game {
       // into its space — never closes the book under it. Keys and clicks reach
       // `CuteODex` itself; E/Enter and the pad's X through `InteractRouter`'s
       // claim; this is every other pad button.
-      if (REVEAL_PRESSES.some((action) => this.input.justPressed(action))) this.cuteODex.revealPress();
+      // Up front for a look: A uses it (the others, B included, put it back).
+      if (this.cuteODex.viewing && this.input.justPressed('jump')) this.cuteODex.pressChosen();
+      else if (REVEAL_PRESSES.some((action) => this.input.justPressed(action))) this.cuteODex.revealPress();
     } else if (this.cuteODex.isOpen) {
       // The book has the screen: Escape, B and I close it; the movement input
       // walks the choice along the shelf, and A or Space uses the chosen thing

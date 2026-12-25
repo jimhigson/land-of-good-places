@@ -85,6 +85,7 @@ import {
 } from './ballPitSize';
 import { Frame, Geo } from '../geo';
 import { sphereTurnAt, unwarpFromSphere, warpToSphere } from '../geo/warp';
+import type { IconName } from '../../core/icons';
 
 /**
  * The floor plan of the big building, as data.
@@ -1307,7 +1308,15 @@ export interface ShopUnitDefinition {
    * with — and far enough apart that one string cannot serve both.
    */
   readonly sells: string;
-  readonly glyph: string;
+  /**
+   * **What its chip is a picture of**, by catalogue id, when that is not the
+   * first thing on its shelf — the stall whose word is "Pets" and whose shelf
+   * starts with stickers. Without one, the first thing it sells
+   * (`ui/thingIcon.ts`).
+   */
+  readonly showcase?: string;
+  /** The emoji its chip and panel fall back to where no picture can be drawn (no WebGL). */
+  readonly glyph: IconName;
   readonly accent: number;
 }
 
@@ -1661,17 +1670,17 @@ function stall(index: number): { x: number; z: number; yaw: number } {
  * market moves floor in one edit if it ever should.
  */
 export const SHOP_UNITS: readonly ShopUnitDefinition[] = [
-  { id: 'toy', deck: MALL_DECK, ...stall(0), title: 'Toy Shop', sells: 'Toys', glyph: '🧸', accent: PALETTE.markerPink },
-  { id: 'balloon', deck: MALL_DECK, ...stall(1), title: 'Balloon Shop', sells: 'Balloons', glyph: '🎈', accent: PALETTE.markerSky },
-  { id: 'candyFloss', deck: MALL_DECK, ...stall(2), title: 'Candy Floss', sells: 'Candy Floss', glyph: '🍬', accent: PALETTE.blossomPink },
-  { id: 'iceCream', deck: MALL_DECK, ...stall(3), title: 'Ice Cream', sells: 'Ice Cream', glyph: '🍦', accent: PALETTE.markerMint },
-  { id: 'hat', deck: MALL_DECK, ...stall(4), title: 'Hat Shop', sells: 'Hats', glyph: '🎩', accent: PALETTE.markerLilac },
+  { id: 'toy', deck: MALL_DECK, ...stall(0), title: 'Toy Shop', sells: 'Toys', glyph: 'teddy', accent: PALETTE.markerPink },
+  { id: 'balloon', deck: MALL_DECK, ...stall(1), title: 'Balloon Shop', sells: 'Balloons', glyph: 'balloon', accent: PALETTE.markerSky },
+  { id: 'candyFloss', deck: MALL_DECK, ...stall(2), title: 'Candy Floss', sells: 'Candy Floss', glyph: 'candy', accent: PALETTE.blossomPink },
+  { id: 'iceCream', deck: MALL_DECK, ...stall(3), title: 'Ice Cream', sells: 'Ice Cream', glyph: 'iceCream', accent: PALETTE.markerMint },
+  { id: 'hat', deck: MALL_DECK, ...stall(4), title: 'Hat Shop', sells: 'Hats', glyph: 'hat', accent: PALETTE.markerLilac },
   // "Pets", not the awning's full "Stickers & Pets": Jim named this one himself
   // — *"such as 'Pets' or 'Toys'"* — and it is the half of the stall a
   // six-year-old is walking towards. The stickers are still on the shelves and
   // still in the panel `title` heads; the chip is the short word.
-  { id: 'stickerPet', deck: MALL_DECK, ...stall(5), title: 'Stickers & Pets', sells: 'Pets', glyph: '🐹', accent: PALETTE.markerLemon },
-  { id: 'surpriseEgg', deck: MALL_DECK, ...stall(6), title: 'Surprise Eggs', sells: 'Surprise Eggs', glyph: '🥚', accent: PALETTE.flowerViolet },
+  { id: 'stickerPet', deck: MALL_DECK, ...stall(5), title: 'Stickers & Pets', sells: 'Pets', showcase: 'pet.bunny', glyph: 'paw', accent: PALETTE.markerLemon },
+  { id: 'surpriseEgg', deck: MALL_DECK, ...stall(6), title: 'Surprise Eggs', sells: 'Surprise Eggs', glyph: 'egg', accent: PALETTE.flowerViolet },
 ];
 
 /** Scene-graph name for a shop unit's anchor group. */

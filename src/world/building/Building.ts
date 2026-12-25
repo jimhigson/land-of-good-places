@@ -1041,7 +1041,7 @@ export class Building implements GameSystem {
         // Three floors, so every one of them is labelled — and with the glyph
         // off its own button, so the dial and the button she just pressed
         // cannot say different things about the same floor.
-        labels: CASTLE_FLOORS.map((floor) => ({ at: floor.index, text: floor.glyph })),
+        labels: CASTLE_FLOORS.map((floor) => ({ at: floor.index, icon: floor.glyph })),
       });
       group.add(alcove.root);
       this.liftAlcoves[index] = alcove;
@@ -1386,7 +1386,7 @@ export class Building implements GameSystem {
         standX: player.position.x,
         standZ: player.position.z,
         selectRank: -1,
-        actions: () => pressAction('Kick balls', () => this.kickBalls(), '🦶'),
+        actions: () => pressAction('Kick balls', () => this.kickBalls(), 'foot'),
       },
     ];
   }
@@ -1406,6 +1406,7 @@ export class Building implements GameSystem {
 
   private buildingZones(): InteractZone[] {
     return buildingInteractZones({
+      grownUp: this.grownUp.root,
       inside: this.inside,
       trampolineSurfaceY: this.trampoline.surfaceY,
       // Asked from a metre over the leaning steps themselves, not over the

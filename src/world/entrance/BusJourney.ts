@@ -18,6 +18,7 @@ import {
   type WebGLRenderer,
 } from 'three';
 import { PALETTE } from '../../core/palette';
+import { isChristmas } from '../../core/season';
 import { CAMERA_PITCH_DEGREES, CAMERA_YAW_DEGREES } from '../../core/constants';
 // The declared one owner of "what a camera does in a portrait window". A leaf
 // module — three, mathUtils and the look controls — so the ride can reach it
@@ -1150,6 +1151,7 @@ export class BusJourney {
         outfit: look.outfit,
         hairStyle: look.hairStyle,
         backpack: false,
+        ...(isPlayer ? { seasonalHat: false as const } : {}),
       });
       kid.setExpression('happy');
       // **Turned in towards the gangway**, which is where the excitement is.
@@ -1224,7 +1226,7 @@ export class BusJourney {
     position.needsUpdate = true;
     geometry.computeVertexNormals();
 
-    const ground = new Mesh(geometry, toonMaterial(PALETTE.grass));
+    const ground = new Mesh(geometry, toonMaterial(isChristmas() ? PALETTE.snow : PALETTE.grass));
     ground.name = 'journey-ground';
     ground.receiveShadow = true;
     this.lane.add(ground);

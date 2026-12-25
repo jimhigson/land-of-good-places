@@ -1,5 +1,8 @@
 import type { KeebControls } from './controls';
 import { ABILITY, type Ability } from './abilities';
+import { iconSvg, type IconName } from '../../core/icons';
+import { thingIcon } from '../../ui/thingIcon';
+import { BERRY_THING } from './props';
 
 /**
  * Keeb-Kerb's screen layer: the level and berry pills, a leave button, the
@@ -48,6 +51,8 @@ const STYLES = `
 /* On a narrow phone the level's name gives way, with an ellipsis, before ✕
    is ever squeezed or pushed off the edge (check:keeb-kerb-browser, 320 wide). */
 .kk-top > .kk-pill:first-child { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.kk-berries { display: inline-flex; align-items: center; gap: 0.35rem; }
+.kk-berries .thing-icon { font-size: 1.25em; line-height: 1; }
 .kk-spacer { flex: 1 1 auto; }
 .kk-leave {
   flex: 0 0 auto;
@@ -209,7 +214,7 @@ const STYLES = `
      of the Inhale button in the other corner (check:keeb-kerb-browser). */
   width: min(8.6rem, 40vw);
   height: 6.9rem;
-  /* ◀ ▶ on top, and ▼ across the bottom: Down swallows what she holds. */
+  /* Left and right on top, and down across the bottom: Down swallows what she holds. */
   display: grid;
   grid-template-columns: 1fr 1fr;
   grid-template-rows: 4.2rem 2.3rem;
@@ -355,6 +360,14 @@ function ensureStyles(): void {
   document.head.append(style);
 }
 
+/** An element holding one of the game's drawings (`core/icons.ts`), sized by its font-size. */
+function drawn<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, icon: IconName): HTMLElementTagNameMap[K] {
+  const made = document.createElement(tag);
+  made.className = className;
+  made.innerHTML = iconSvg(icon);
+  return made;
+}
+
 function element<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, text?: string): HTMLElementTagNameMap[K] {
   const made = document.createElement(tag);
   made.className = className;
@@ -375,7 +388,9 @@ export interface CardOptions {
 export class KeebHud {
   readonly root = element('div', 'kk-hud');
   private readonly levelPill = element('div', 'kk-pill');
-  private readonly berryPill = element('div', 'kk-pill');
+  private readonly berryPill = element('div', 'kk-pill kk-berries');
+  /** The count beside the berry's own picture (`props.ts` {@link BERRY_THING}). */
+  private readonly berryCount = element('span', 'kk-count');
   private readonly centre = element('div', 'kk-centre');
   /** The pad's pause menu while it is up. */
   private pause: HTMLElement | null = null;
@@ -412,6 +427,8 @@ export class KeebHud {
       event.stopPropagation();
       this.leaveRequested = true;
     });
+    // A berry as the levels draw it, the emoji only without WebGL.
+    this.berryPill.append(thingIcon(BERRY_THING, 'berry'), this.berryCount);
     top.append(this.levelPill, this.berryPill, element('div', 'kk-spacer'), leave);
 
     this.hint.textContent = '← → walk · Space jump, again to float · X inhale, then X spit or ↓ swallow · Q drop a power';
@@ -422,13 +439,13 @@ export class KeebHud {
     const down = element('div', 'kk-arrow kk-arrow-down');
     down.dataset.dir = 'down';
     down.append(element('span', '', '▼'), element('span', 'kk-gulp-word', 'Gulp!'));
-    pad.append(element('div', 'kk-arrow kk-arrow-left', '◀'), element('div', 'kk-arrow kk-arrow-right', '▶'), down);
+    pad.append(drawn('div', 'kk-arrow kk-arrow-left', 'left'), drawn('div', 'kk-arrow kk-arrow-right', 'right'), down);
     const jump = element('div', 'kk-button kk-jump');
     jump.dataset.role = 'jump';
-    jump.append(element('span', 'kk-icon', '⤴'), element('span', '', 'Jump'));
+    jump.append(drawn('span', 'kk-icon', 'hop'), element('span', '', 'Jump'));
     const action = element('div', 'kk-button kk-action');
     action.dataset.role = 'action';
-    action.append(element('span', 'kk-icon', '🌀'), element('span', '', 'Inhale'));
+    action.append(drawn('span', 'kk-icon', 'swirl'), element('span', '', 'Inhale'));
     thumbs.append(pad, action, jump);
     controls.attachPad(pad);
     controls.attachButton(jump, 'jump');
@@ -456,7 +473,7 @@ export class KeebHud {
     this.power.dataset.ability = ability ?? 'none';
     if (ability) {
       const info = ABILITY[ability];
-      this.powerIcon.textContent = info.icon;
+      this.powerIcon.innerHTML = iconSvg(info.icon);
       this.power.style.setProperty('--kk-power', `#${info.colour.toString(16).padStart(6, '0')}`);
       this.power.style.setProperty('--kk-power-soft', `#${info.accent.toString(16).padStart(6, '0')}`);
       this.powerName.textContent = info.name;
@@ -516,7 +533,8 @@ export class KeebHud {
   }
 
   setBerries(count: number): void {
-    this.berryPill.textContent = `🍓 ${count}`;
+    const text = String(count);
+    if (this.berryCount.textContent !== text) this.berryCount.textContent = text;
   }
 
   /** The action button says what it will do: inhale, or spit the star she is holding. */
@@ -532,10 +550,10 @@ export class KeebHud {
     for (const line of options.lines) card.append(element('p', '', line));
     if (options.picker) {
       const picker = element('div', 'kk-picker');
-      const back = element('button', '', '◀');
+      const back = drawn('button', '', 'left');
       back.type = 'button';
       back.disabled = !options.picker.canBack;
-      const forward = element('button', '', '▶');
+      const forward = drawn('button', '', 'right');
       forward.type = 'button';
       forward.disabled = !options.picker.canForward;
       for (const [button, step] of [
