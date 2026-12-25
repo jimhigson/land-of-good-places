@@ -36,6 +36,7 @@ import { ARRIVAL_BEATS, arrivalShot, isArrivalBeat } from './world/entrance/Arri
 import { Highlights } from './world/Highlights';
 import { Selection } from './world/Selection';
 import { pickInteractZone, PRIMARY_ACTION, standYOf, type InteractZone } from './world/interact';
+import { companionThings, PetPrompt } from './world/PetPrompt';
 import { InteractRouter, type InteractClaim } from './world/InteractRouter';
 import type { InteriorControls } from './world/building';
 import { GARDEN_FLOOR, LOBBY, OCEAN_FLOOR } from './world/hotel/layout';
@@ -366,6 +367,8 @@ export class Game {
   readonly liftPanel: LiftPanel;
   readonly hotelLiftPanel: LiftPanel;
   readonly parade: Parade;
+  /** Which of her companions the action button offers to put in her backpack. */
+  private readonly petPrompt: PetPrompt;
   readonly wornFlower: WornFlower;
   readonly wornHat: WornHat;
   readonly wornJetpack: WornJetpack;
@@ -640,6 +643,7 @@ export class Game {
     // after `attachPlayer` installed the building's ground sampler.
     this.parade = new Parade(this.player, this.world, this.camera);
     this.engine.scene.add(this.parade.group);
+    this.petPrompt = new PetPrompt({ player: this.player, parade: this.parade });
     this.addSystem(this.parade);
     // Introduced to the park in one call: the hotel's beds, the castle's
     // banquet and slide, the train that stops for her line and the ferris
@@ -986,7 +990,7 @@ export class Game {
       // A room's chips can be pictures too (`ui/thingIcon.ts`), and a room
       // built behind this iris has chips the boot never saw: they are queued
       // now, and the hold's work makes them before it opens.
-      queueIconWarm(chipThings(this.world.interactZones()));
+      queueIconWarm([...chipThings(this.world.interactZones()), ...companionThings()]);
       return this.revealHold.request('iris');
     });
 
@@ -1089,7 +1093,7 @@ export class Game {
     // is drawn under its own lights into a render target, so made mid-walk it
     // would link programs the park's warm-up never did. Made here instead,
     // behind the same covers, after the park's own warm-up.
-    queueIconWarm(chipThings(this.world.interactZones()));
+    queueIconWarm([...chipThings(this.world.interactZones()), ...companionThings()]);
     let iconsMade = 0;
     this.revealHold.setWork({
       get pending() {
@@ -1968,6 +1972,7 @@ export class Game {
       this.zoneCache = [
         ...this.world.interactZones(),
         ...this.treeClimbing.interactZones(),
+        ...this.petPrompt.zones(this.frameContext.dt),
       ];
     }
     return this.zoneCache;
@@ -2800,6 +2805,10 @@ export class Game {
         this.whatsNew.close();
       }
     } else if (this.cuteODex.revealing) {
+      // Perhaps a new companion: its picture for the action button is made
+      // now, with the park held still, never as she walks.
+      queueIconWarm(companionThings());
+      warmIcons(4);
       // Something just collected is on screen, big: **any** button sends it
       // into its space — never closes the book under it. Keys and clicks reach
       // `CuteODex` itself; E/Enter and the pad's X through `InteractRouter`'s

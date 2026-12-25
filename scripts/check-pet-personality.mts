@@ -42,7 +42,11 @@ if (process.argv.includes('--off')) {
   (await import('../src/entities/parade/ParadeMember.ts')).GIVE_WAY.enabled = false;
   process.stderr.write('check:pet-personality: --off: give-way switched OFF (control)\n');
 }
-const { PLAYER_RADIUS, KID_HEIGHT, PARADE_MEMBER_RADIUS, DEFAULT_RULES, world, physics, player, navGrid, navigator, parade, step, thumb, letGo, held, letOut } = await import('./pet-rig.mts');
+const { Vector3, camera, PLAYER_RADIUS, KID_HEIGHT, PARADE_MEMBER_RADIUS, DEFAULT_RULES, world, physics, player, navGrid, navigator, parade, step, thumb, letGo, held, letOut } = await import('./pet-rig.mts');
+const { PetPrompt } = await import('../src/world/PetPrompt.ts');
+const prompt = new PetPrompt({ player, parade } as never);
+/** Which pet the action button offers to call back, now. */
+let offered: string | null = null;
 const { LOBBY } = await import('../src/world/hotel/layout.ts');
 const { terrainHeight } = await import('../src/world/terrain.ts');
 
@@ -58,6 +62,9 @@ const STRAY_USUAL = 10;
 const STRAY_MOST = 14;
 /** Of those out, the share in her line: some fall in sooner than others, and one may wander off again to look at something. */
 const LINE_POTTERING = 0.5;
+/** Facing one within reach of its button: long enough to press, seconds, of the two she looks; and for how many of them. */
+const CALL_SECONDS = 1;
+const CALLABLE = 0.7;
 const LINE_WALKED = 0.5;
 /** Slower than this it is standing still, metres a second. */
 const STILL = 0.2;
@@ -99,13 +106,20 @@ interface Tally {
   fellIn: Map<string, number[]>;
   backpack: number;
   leaps: number;
+  /** Pets near her that she turned to face, and those the button still offered long enough to press. */
+  faced: number;
+  callable: number;
+  /** …and those where another pet, standing the same way, was offered instead. */
+  otherCallable: number;
+  /** Into the backpack where she could see it. */
+  seenBagged: number;
   /** Things stopped at and looked at. */
   looks: number;
   furthestOnWalk: number;
   /** The longest a pet moved in one frame, metres, while on screen: a jump she could see. */
   jump: number;
 }
-const tally = (): Tally => ({ frontLongest: 0, frontSeconds: 0, frontTimes: 0, standSeconds: 0, walkSeconds: 0, heldSeconds: 0, heldTimes: 0, heldLongest: 0, strays: [], idle: new Map(), lineAfterPotter: [], lineAfterWalk: [], fellIn: new Map(), backpack: 0, leaps: 0, looks: 0, furthestOnWalk: 0, jump: 0 });
+const tally = (): Tally => ({ frontLongest: 0, frontSeconds: 0, frontTimes: 0, standSeconds: 0, walkSeconds: 0, heldSeconds: 0, heldTimes: 0, heldLongest: 0, strays: [], idle: new Map(), lineAfterPotter: [], lineAfterWalk: [], fellIn: new Map(), backpack: 0, leaps: 0, faced: 0, callable: 0, otherCallable: 0, seenBagged: 0, looks: 0, furthestOnWalk: 0, jump: 0 });
 
 let t = tally();
 let heldFor = 0;
@@ -115,6 +129,11 @@ const wasWaiting = new Map<string, boolean>();
 const leaps = new Map<string, number>();
 const looks = new Map<string, number>();
 
+const eye = new Vector3();
+const onScreen = (at: { x: number; y: number; z: number }): boolean => {
+  eye.set(at.x, at.y, at.z).project(camera.camera);
+  return Math.abs(eye.x) <= 1 && Math.abs(eye.y) <= 1 && eye.z <= 1;
+};
 /** One frame, watched. */
 function frame(walking: boolean): void {
   held.now = false;
@@ -127,6 +146,7 @@ function frame(walking: boolean): void {
     t.heldSeconds += DT;
     t.heldLongest = Math.max(t.heldLongest, heldFor);
   } else heldFor = 0;
+  offered = prompt.zones(DT)[0]?.id ?? null;
   const p = player.position;
   const fx = Math.sin(player.facing);
   const fz = Math.cos(player.facing);
@@ -140,7 +160,10 @@ function frame(walking: boolean): void {
     const at = m.root.position;
     const was = last.get(m.uid);
     const moved = was ? Math.hypot(at.x - was.x, at.z - was.z) : 0;
-    if (m.waiting && wasWaiting.get(m.uid) === false) t.backpack += 1;
+    if (m.waiting && wasWaiting.get(m.uid) === false) {
+      t.backpack += 1;
+      if (onScreen(at)) t.seenBagged += 1;
+    }
     if (out(m) && wasWaiting.get(m.uid) === false) t.jump = Math.max(t.jump, moved);
     wasWaiting.set(m.uid, m.waiting);
     last.set(m.uid, { x: at.x, z: at.z });
@@ -249,8 +272,25 @@ function turnToEach(): void {
   for (const uid of members().map((m) => m.uid)) {
     const m = members().find((other) => other.uid === uid);
     if (!m) continue;
+    const near = out(m) && Math.hypot(m.root.position.x - player.position.x, m.root.position.z - player.position.z) < 3.5;
     face(Math.atan2(m.root.position.x - player.position.x, m.root.position.z - player.position.z));
-    run(2, false);
+    let shown = 0;
+    let other = 0;
+    run(2, false, () => {
+      if (offered !== null && offered !== `pet:${m.uid}`) other += DT;
+      if (offered === `pet:${m.uid}`) shown += DT;
+    });
+    if (near) {
+      t.faced += 1;
+      if (shown >= CALL_SECONDS) t.callable += 1;
+      else if (other >= CALL_SECONDS) t.otherCallable += 1;
+      if (TRACE) {
+        const dx = m.root.position.x - player.position.x;
+        const dz = m.root.position.z - player.position.z;
+        const off = Math.atan2(dx, dz) - player.facing;
+        process.stderr.write(`turned to ${m.itemId}: offered ${shown.toFixed(2)} s, another ${other.toFixed(2)} s; ends ${Math.hypot(dx, dz).toFixed(1)} m off, ${((Math.atan2(Math.sin(off), Math.cos(off)) * 180) / Math.PI).toFixed(0)} degrees, leaps ${String(m.leaps ?? 0)}\n`);
+      }
+    }
   }
 }
 function walkAtEach(place: Place): void {
@@ -383,7 +423,7 @@ function describe(place: string, count: number, r: Tally): string {
     `  held up ${String(r.heldTimes)} times, ${r.heldSeconds.toFixed(2)} s in ${r.walkSeconds.toFixed(0)} s of her walking, longest ${r.heldLongest.toFixed(2)} s`,
     `  from her while she stands: median ${percentile(r.strays, 0.5).toFixed(1)} m, 95% ${percentile(r.strays, 0.95).toFixed(1)} m, most ${percentile(r.strays, 1).toFixed(1)} m`,
     `  in line: ${(100 * mean(r.lineAfterPotter)).toFixed(0)}% after pottering, ${(100 * mean(r.lineAfterWalk)).toFixed(0)}% after a long walk; furthest behind on it ${r.furthestOnWalk.toFixed(1)} m`,
-    `  into her backpack ${String(r.backpack)} times, over her head ${String(r.leaps)}, stopped to look at ${String(r.looks)} things; biggest jump in a frame ${r.jump.toFixed(2)} m`,
+    `  into her backpack ${String(r.backpack)} times (${String(r.seenBagged)} in view), callable ${String(r.callable)} of ${String(r.faced)} she turned to (another instead ${String(r.otherCallable)}), over her head ${String(r.leaps)}, stopped to look at ${String(r.looks)} things; biggest jump in a frame ${r.jump.toFixed(2)} m`,
     ...[...r.idle].map(([id, k]) => `    ${id.padEnd(18)} strolls ${((60 * k.walked) / k.seconds).toFixed(0).padStart(3)} m/min, usually ${mean(k.away).toFixed(1)} m from her (most ${percentile(k.away, 1).toFixed(1)}), falls in after ${(r.fellIn.get(id) ?? []).map((m) => m.toFixed(0)).join('/') || '-'} m`),
   ].join('\n');
 }
@@ -407,6 +447,10 @@ for (const { place, count, tally: r } of results) {
   must(percentile(r.strays, 1) <= STRAY_MOST, `${where}: a pet got ${percentile(r.strays, 1).toFixed(1)} m from her while she stood, ${String(STRAY_MOST)} at most`);
   must(mean(r.lineAfterPotter) <= LINE_POTTERING, `${where}: ${(100 * mean(r.lineAfterPotter)).toFixed(0)}% in her line after only pottering, ${(100 * LINE_POTTERING).toFixed(0)}% at most`);
   must(mean(r.lineAfterWalk) >= LINE_WALKED, `${where}: ${(100 * mean(r.lineAfterWalk)).toFixed(0)}% in her line after a long walk, ${(100 * LINE_WALKED).toFixed(0)}% at least`);
+  must(r.seenBagged === 0, `${where}: a pet shrank into her backpack in view ${String(r.seenBagged)} times`);
+  // With eight in a knot the button may pick the one next to it; with a few, it is the one she turned to.
+  const could = count < 8 ? r.callable : r.callable + r.otherCallable;
+  if (r.faced > 0) must(could >= (count < 8 ? 1 : CALLABLE) * r.faced, `${where}: of ${String(r.faced)} pets she turned to face, only ${String(could)} left her one to call back`);
   must(r.looks > 0, `${where}: nobody stopped to look at anything`);
   for (const [id, k] of r.idle) must(k.walked > 1, `${where}: ${id} walked only ${k.walked.toFixed(1)} m in ${k.seconds.toFixed(0)} s of her standing about`);
 }

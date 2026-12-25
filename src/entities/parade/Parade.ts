@@ -421,7 +421,7 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
     this.camera = camera;
     this.group.name = 'parade';
     this.her = { id: 'her', kind: 'her', at: player.position, radius: PLAYER_RADIUS };
-    this.around = { her: player.position, way: this.herWay, stillFor: 0, walked: 0, nearby: this.nearby, keepOff: null, keepClear: null, fallenIn: 0, turn: false };
+    this.around = { herself: this.her, her: player.position, way: this.herWay, stillFor: 0, walked: 0, nearby: this.nearby, keepOff: null, keepClear: null, fallenIn: 0, turn: false };
 
     // The anchor is a closure, not a captured `Group` — see `WornHat.ts`'s
     // doc comment on the same pattern. It reads `player.model.backpackAnchor`
@@ -1304,9 +1304,36 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
     const member = this.memberOf(hits[0]!.object);
     if (!member) return false;
 
-    // Back to her shelf in the Cute-o-dex — the one place her things wait.
-    gameStore.setFollowing(member.uid, false);
+    this.putInBackpack(member.uid);
     return true;
+  }
+
+  /**
+   * **Puts one companion away**: it hops into her backpack, and waits on her
+   * shelf in the Cute-o-dex — the one place her things wait — until she brings
+   * it out again. A tap on it and the action button both come here.
+   */
+  putInBackpack(uid: string): void {
+    // Remembered, because the store tells {@link sync} a moment later.
+    this.hopsIntoBag.add(uid);
+    gameStore.setFollowing(uid, false);
+  }
+
+  /** Who {@link putInBackpack} is putting away: {@link sync} sends that one hopping, not poofing. */
+  private readonly hopsIntoBag = new Set<string>();
+  private readonly bagMouth = (): Object3D => this.player.model.backpackAnchor;
+
+  /**
+   * Each companion she could put away without spoiling anything: standing in
+   * the park with her, not in bed, at a table or on an errand, on a ride, or
+   * already in her backpack. For the action button (`world/PetPrompt.ts`).
+   */
+  eachHandy(visit: (pet: ParadeMember) => void): void {
+    for (const member of this.members) {
+      if (!member.placed || !member.drawn || member.waiting) continue;
+      if (member.onSlide || member.onSeat || member.bedSpot || member.tablePlace) continue;
+      visit(member);
+    }
   }
 
   dispose(): void {
@@ -1732,7 +1759,7 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
     for (let index = this.members.length - 1; index >= 0; index -= 1) {
       const member = this.members[index]!;
       if (keep.has(member.uid)) continue;
-      member.beginExit();
+      member.beginExit(this.hopsIntoBag.has(member.uid) ? this.bagMouth : null);
       this.leaving.push(member);
       this.members.splice(index, 1);
       // Nothing walks anywhere while it is poofing out of existence, so the
@@ -1741,6 +1768,7 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
       this.routes.delete(member.uid);
       this.asInterest.delete(member.uid);
     }
+    this.hopsIntoBag.clear();
 
     // --- joiners ------------------------------------------------------------
     const byUid = new Map(this.members.map((member) => [member.uid, member]));

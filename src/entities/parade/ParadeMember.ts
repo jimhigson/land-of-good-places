@@ -1,4 +1,4 @@
-import { Group, Quaternion, Vector3 } from 'three';
+import { Group, Quaternion, Vector3, type Object3D } from 'three';
 import { clamp, clamp01, TAU, turnTowards } from '../../core/mathUtils';
 import { disposeTree } from '../../art/style/materials';
 import { hasWalk, type AssetHandle, type CreatureHandle } from '../../art/style/asset';
@@ -71,6 +71,9 @@ const HOP_SECONDS = 0.44;
 
 /** Seconds the pop-in / poof-out takes. */
 const POP_SECONDS = 0.34;
+/** Seconds a hop into her backpack takes, and how far over the bag's mouth it is steered, metres. */
+const BAG_HOP_SECONDS = 0.65;
+const BAG_HOP_RISE = 2.2;
 /** How often a companion waiting in her backpack for room asks again, seconds. */
 const ROOM_ASK_SECONDS = 0.25;
 /** How long a companion that stepped aside keeps out of the way after the walker it held up was last held, seconds. */
@@ -150,6 +153,10 @@ const YIELD_AWAY_SHARE = 0.4;
 const YIELD_AWAY_NEEDS = 0.45;
 /** With no room to either side, it leaps over her once she is this close to reaching it, seconds. */
 const YIELD_LEAP_WITHIN = 0.3;
+/** She stands facing it: how far along in front of her it steps aside to, metres — in reach of its button (`PetPrompt`'s `PICK_REACH`) — and how long it stays there, seconds. */
+const FACED_NEAREST = 1.4;
+const FACED_FURTHEST = 2.8;
+const HER_TURN_SECONDS = 3;
 /** Getting out of her way and getting nowhere for this long, it leaps over her instead, seconds. */
 const YIELD_STUCK = 0.25;
 /** The longest it keeps out of her way for one meeting, seconds: then it rejoins her line, and looks again. */
@@ -257,6 +264,8 @@ const BED_HOP_CLEARANCE = 0.15;
 const BED_HOP_ASK_SECONDS = 0.2;
 
 const _chuteBall = /* @__PURE__ */ new Vector3();
+const _bagMouth = /* @__PURE__ */ new Vector3();
+const _bagOver = /* @__PURE__ */ new Vector3();
 const _approach = /* @__PURE__ */ new Vector3();
 const _leapUp = /* @__PURE__ */ new Vector3();
 const _walkerWay = /* @__PURE__ */ new HerWay();
@@ -269,6 +278,9 @@ const _fitAt = /* @__PURE__ */ new Vector3();
 /** The order it tries ways out of hers: the soonest out first, and its own side before crossing her way to the far one. */
 const ASIDE_FIRST: readonly (readonly ['aside' | 'away', 1 | -1])[] = [['aside', 1], ['away', 1], ['aside', -1], ['away', -1]];
 const AWAY_FIRST: readonly (readonly ['aside' | 'away', 1 | -1])[] = [['away', 1], ['aside', 1], ['away', -1], ['aside', -1]];
+
+const NEAR_THEN_ANY: readonly boolean[] = [true, false];
+const ANYWHERE: readonly boolean[] = [false];
 
 /** Where a companion may not go, by its feet and width: the railway (`Parade.keepOff`), or a spot she must be able to stand on (`Parade.keepStandSpotsClear`). */
 export type KeepOff = ((x: number, y: number, z: number, radius: number) => boolean) | null;
@@ -1356,6 +1368,8 @@ export class ParadeMember {
       // About its own business, and out of the space in front of her: it goes on with that from here.
       if (way.facingOnly && !this.wander.inLine && !bodyInWay && Math.hypot(this.yieldSpot.x - me.x, this.yieldSpot.z - me.z) < 0.2) {
         this.stopYielding();
+        // She turned to it: it stays by a moment, looking back at her, still easy to call (`PetPrompt`).
+        this.wander.attend(me, HER_TURN_SECONDS);
         return;
       }
       // Somebody is in its way there, and she is on it: over her head instead.
@@ -1386,12 +1400,15 @@ export class ParadeMember {
     } else {
       const own = mine.off < 0.05 ? (this.choose() < 0.5 ? 1 : -1) : mine.side;
       const away = time > YIELD_AWAY_NEEDS && this.choose() < YIELD_AWAY_SHARE;
-      for (const [kind, flip] of away ? AWAY_FIRST : ASIDE_FIRST) {
-        if (!this.yieldTo(body, way, mine.along, kind, own * flip, lane, keepOff, keepClear, taken)) continue;
-        this.yielding = kind;
-        this.yieldFor = YIELD_LONGEST;
-        this.target.copy(this.yieldSpot);
-        return;
+      // As she stands there facing it: where she could still call it, if there is room, before anywhere else.
+      for (const near of way.facingOnly ? NEAR_THEN_ANY : ANYWHERE) {
+        for (const [kind, flip] of away ? AWAY_FIRST : ASIDE_FIRST) {
+          if (!this.yieldTo(body, way, mine.along, kind, own * flip, lane, keepOff, keepClear, taken, near)) continue;
+          this.yielding = kind;
+          this.yieldFor = YIELD_LONGEST;
+          this.target.copy(this.yieldSpot);
+          return;
+        }
       }
       this.yieldAskIn = YIELD_ASK_AGAIN;
     }
@@ -1480,8 +1497,9 @@ export class ParadeMember {
   }
 
   /** A spot `kind` of her way, on `side` of it, where its body fits: into {@link yieldSpot}. */
-  private yieldTo(body: CrowdBody, way: HerWay, along: number, kind: 'aside' | 'away', side: number, lane: number, keepOff: KeepOff, keepClear: KeepClear, taken: Taken): boolean {
-    const ahead = kind === 'away' ? YIELD_AWAY_AHEAD : 0;
+  private yieldTo(body: CrowdBody, way: HerWay, along: number, kind: 'aside' | 'away', side: number, lane: number, keepOff: KeepOff, keepClear: KeepClear, taken: Taken, near = false): boolean {
+    // As she stands facing it, never so far on that she could not still call it, nor back past her shoulder.
+    const ahead = way.facingOnly && near ? Math.max(FACED_NEAREST, Math.min(FACED_FURTHEST, along + (kind === 'away' ? YIELD_AWAY_AHEAD : 0))) - along : kind === 'away' ? YIELD_AWAY_AHEAD : 0;
     const across = lane + (kind === 'away' ? YIELD_AWAY_MARGIN : YIELD_ASIDE_MARGIN);
     // The spot itself first, then a little on, back or further out — a bench
     // or another of her line where it wanted to stand is a reason to stand
@@ -1658,6 +1676,13 @@ export class ParadeMember {
           this.asideFor = 0;
           _walkerWay.setStraight(walker.x, walker.z, walker.dirX, walker.dirZ, 1);
           if (this.leapOver(body, _walkerWay, keepOff, null)) return;
+          // Never shrinking away where she can see it (Jim, 21 Dec 2026): it
+          // runs on ahead of the walker, or looks again in a moment.
+          if (!this.unseen()) {
+            const mine = _walkerWay.project(body.feet.x, body.feet.z, _meOnWay);
+            this.runsAhead(body, _walkerWay, mine.along, keepOff);
+            return;
+          }
           this.waitForRoom();
           this.roomAskIn = GAVE_WAY_SECONDS;
           return;
@@ -1763,9 +1788,39 @@ export class ParadeMember {
     faceOnGround(this.root, facing);
   }
 
-  /** Starts the poof-out. The member keeps updating until {@link gone}. */
-  beginExit(): void {
+  /**
+   * Starts the poof-out. The member keeps updating until {@link gone}. Given
+   * the mouth of her backpack (read live: she may walk on), it hops up and
+   * into it instead of shrinking where it stands — {@link hopIntoBag}.
+   */
+  beginExit(bag: (() => Object3D) | null = null): void {
     this.leaving = true;
+    this.bag = bag;
+    this.bagTimer = 0;
+    this.bagFrom.copy(this.root.position);
+    if (bag) this.rejoice();
+  }
+
+  private bag: (() => Object3D) | null = null;
+  private bagTimer = 0;
+  private readonly bagFrom = new Vector3();
+
+  /** One frame of the hop into her backpack: up and over, dropping into it from above as it shrinks. */
+  private hopIntoBag(bag: () => Object3D, dt: number, elapsed: number): void {
+    this.body?.setEnabled(false);
+    this.bagTimer += dt;
+    const t = clamp01(this.bagTimer / BAG_HOP_SECONDS);
+    const mouth = bag().getWorldPosition(_bagMouth);
+    const over = upFor(mouth.x, mouth.y, mouth.z, _bagOver).multiplyScalar(BAG_HOP_RISE).add(mouth);
+    this.root.position
+      .copy(this.bagFrom)
+      .multiplyScalar((1 - t) * (1 - t))
+      .addScaledVector(over, 2 * t * (1 - t))
+      .addScaledVector(mouth, t * t);
+    this.facing = turnTowards(this.facing, Math.atan2(mouth.x - this.bagFrom.x, mouth.z - this.bagFrom.z), TURN_SPEED * dt);
+    faceOnGround(this.root, this.facing);
+    this.handle.update?.(dt, elapsed);
+    if (this.bagTimer >= BAG_HOP_SECONDS - POP_SECONDS) this.updatePop(dt);
   }
 
   /**
@@ -1778,6 +1833,7 @@ export class ParadeMember {
    */
   cancelExit(): void {
     this.leaving = false;
+    this.bag = null;
     this.rejoice();
   }
 
@@ -1878,6 +1934,10 @@ export class ParadeMember {
 
   /** Follows {@link target}, animates, and writes the result onto `root`. */
   update(dt: number, elapsed: number): void {
+    if (this.bag) {
+      this.hopIntoBag(this.bag, dt, elapsed);
+      return;
+    }
     if (this.backIn > 0) this.backIn = Math.max(0, this.backIn - dt);
     // On the chute the ride owns this body outright, the same way the bedtime
     // climb below does: the seat is written straight on, and letting the spring
@@ -2095,6 +2155,7 @@ export class ParadeMember {
     if (this.unseen()) {
       this.closingFor = 0;
       this.waitForItsPlace();
+      this.pop = 0;
     } else this.replan = true;
   }
 

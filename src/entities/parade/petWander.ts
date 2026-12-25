@@ -62,6 +62,8 @@ export interface Surroundings {
   /** How long she has stood still, seconds, and how far she has walked since she last did, metres. */
   stillFor: number;
   walked: number;
+  /** Her, to look at. */
+  herself: Interest;
   /** What there is to look at near her. */
   nearby: readonly Interest[];
   /** Ground it may not go on, and spots it may not stop on: see `Parade`. */
@@ -94,6 +96,8 @@ export class PetWander {
   looks = 0;
 
   private readonly uid: string;
+  /** Her, as something to look at: from the parade's list. */
+  private herself: Interest | null = null;
   private readonly choose: () => number;
   private wait = 0;
   private going: Interest | null = null;
@@ -117,6 +121,7 @@ export class PetWander {
    * out when she has stood a moment, or to look at something by the way.
    */
   follows(dt: number, feet: Readonly<Vector3>, around: Surroundings): boolean {
+    this.herself ??= around.herself;
     const p = this.personality;
     const away = Math.hypot(feet.x - around.her.x, feet.z - around.her.z);
     const leash = Math.max(LEASH_LEAST, p.roams * LEASH);
@@ -172,6 +177,12 @@ export class PetWander {
     this.wait = wait;
     this.looking = null;
     this.going = null;
+  }
+
+  /** Stops here for `wait` seconds and looks at her. */
+  attend(feet: Readonly<Vector3>, wait: number): void {
+    this.settle(feet, wait);
+    this.looking = this.herself;
   }
 
   private leaveLine(feet: Readonly<Vector3>, wait: number): void {

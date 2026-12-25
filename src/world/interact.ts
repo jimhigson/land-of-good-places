@@ -87,7 +87,8 @@ export interface InteractZone {
   readonly reachZ?: number;
 
   /**
-   * Ranking when two zones both hold the player. Higher wins outright; equal
+   * Ranking when two zones both hold the player and offer actions of the same
+   * {@link ACTION_PRIORITY}. Higher wins outright; equal
    * ranks are settled by distance. Defaults to 0.
    *
    * This is the old "an interactable you can act on beats a sign you can read"
@@ -174,7 +175,47 @@ export interface ZoneAction {
    * is not there to picture, which shows {@link glyph}.
    */
   readonly thing?: IconThing | null;
+  /**
+   * **How much this action matters against everything else on offer** — see
+   * {@link ACTION_PRIORITY}. Omitted: ordinary.
+   */
+  readonly priority?: number;
   run(): void;
+}
+
+/**
+ * **The action button's priorities** (Jim, 25 Dec 2026: *"low priority actions
+ * can be shown, which don't override higher priority ones"*). Higher wins, and
+ * wins outright: only the actions of the highest priority on offer are shown,
+ * whatever is nearer, and whatever {@link InteractZone.selectRank} says —
+ * that settles between things of the *same* priority.
+ *
+ * `low` is something nice to offer when there is nothing else to do. It is
+ * offered only by where she stands and looks, never by pointing at it, so it
+ * cannot swallow a tap or a hover meant for something else; and it waits for
+ * her to have finished with the button (`Selection`'s `LOW_PRIORITY_WAIT`).
+ * `world/Selection.ts` applies all of it, for every action there is.
+ */
+export const ACTION_PRIORITY = { ordinary: 0, low: -1 } as const;
+
+/** The highest priority among `actions`; `-Infinity` for none. */
+export function topPriority(actions: readonly ZoneAction[]): number {
+  let top = -Infinity;
+  for (const action of actions) top = Math.max(top, action.priority ?? ACTION_PRIORITY.ordinary);
+  return top;
+}
+
+/** Those of a zone's `actions` that show: the ones of its highest priority. */
+export function actionsOnShow(actions: readonly ZoneAction[]): readonly ZoneAction[] {
+  const top = topPriority(actions);
+  const shows = (action: ZoneAction): boolean => (action.priority ?? ACTION_PRIORITY.ordinary) === top;
+  return actions.every(shows) ? actions : actions.filter(shows);
+}
+
+/** Has this zone nothing better than a low priority action to offer? Such a zone cannot be pointed at. */
+export function onlyLowPriority(zone: InteractZone): boolean {
+  const actions = zone.actions?.() ?? [];
+  return actions.length > 0 && topPriority(actions) < ACTION_PRIORITY.ordinary;
 }
 
 /** Standing this close to a zone's stand point selects it. */
@@ -318,6 +359,7 @@ export function pickInteractZone(
     const dz = z - zone.z;
     const distance = Math.hypot(dx, dz);
     if (distance > zone.pickRadius || distance >= bestDistance) continue;
+    if (onlyLowPriority(zone)) continue;
     best = zone;
     bestDistance = distance;
   }
