@@ -78,6 +78,7 @@ const DRAWINGS = {
   // ---- controls and marks
   left: shape('M16.500 4.500 6.500 12l10 7.500z', YELLOW),
   right: shape('M7.500 4.500 17.500 12l-10 7.500z', YELLOW),
+  pause: box(5, 4, 5.500, 16, 1.800, PINK) + box(13.500, 4, 5.500, 16, 1.800, PINK),
   hop: shape('M12 3 4.500 11.500H9V20h6v-8.500h4.500z', YELLOW),
   down: shape('M12 21 4.500 12.500H9V4h6v8.500h4.500z', YELLOW),
   ok: disc(12, 12, 9, GREEN) + line('M7.500 12.500l3 3 6-7', SHINE, 2.600),

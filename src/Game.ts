@@ -2142,14 +2142,17 @@ export class Game {
    * being played right now, and used to say it three times over.
    */
   private uiOwnsTheScreen(): boolean {
+    return this.panelIsOpen() || this.player.riding;
+  }
+
+  private panelIsOpen(): boolean {
     return (
       this.shopping.uiOpen ||
       this.world.facePaintStall.uiOpen ||
       this.cuteODex.isOpen ||
       this.bookReader.isOpen ||
       this.whatsNew.isOpen ||
-      this.miniGames.frozen ||
-      this.player.riding
+      this.miniGames.frozen
     );
   }
 
@@ -3430,7 +3433,17 @@ export class Game {
     const jumpOut = (this.world.balloon?.canJumpOut ?? false) && !gameStore.get().paused;
     this.screenControls.setVisible(!this.screenIsBusy() || jumpOut);
     this.screenControls.setParachuteAvailable(jumpOut);
-    this.screenControls.setRideEndVisible(this.endableRide() !== null);
+    const onRide = this.endableRide() !== null;
+    this.screenControls.setRideEndVisible(onRide, this.miniGames.active);
+    // Where Escape pauses, or has: not on a ride it ends, nor over a panel.
+    const pausable =
+      !onRide &&
+      !this.panelIsOpen() &&
+      !this.miniGames.active &&
+      !this.dressUp &&
+      !this.world.arcade.clawPlaying &&
+      !this.world.keychainShop.viewOpen;
+    this.screenControls.setPause(pausable ? gameStore.get().paused : null);
     // The subtitles only once the view has arrived at the telly, not on the way
     // in — and the remote out of her hand to its corner then too.
     const tvArrived = this.tvWatch !== null && this.cameraOverride === this.tvWatch.camera;

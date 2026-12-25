@@ -504,8 +504,8 @@ kbd {
 
 /* -------------------------------------------------------- screen controls */
 
-/* Bottom-right and thumb-sized, touch-only: a keyboard has the space bar and
-   walking is a tap on the park itself either way. One button — hop, and once
+/* Bottom-right and thumb-sized, for a finger or a mouse: a keyboard has the
+   space bar and walking is a tap on the park itself either way. One button — hop, and once
    a jet pack is worn and there is room to fly, the same button climbs on a
    hold too. See `ui/ScreenControls.ts`. */
 .screen-controls {
@@ -591,6 +591,24 @@ kbd {
   padding: 0 1.25rem;
   font-weight: 800;
   background: linear-gradient(180deg, #fff 0%, var(--lgp-pink) 150%);
+}
+
+/* Over a mini-game's own layer (z-index 40), where a mouse needs it. */
+.ride-end {
+  z-index: 45;
+}
+
+.park-pause {
+  position: absolute;
+  top: calc(0.875rem + env(safe-area-inset-top));
+  right: calc(0.875rem + env(safe-area-inset-right));
+  width: 3.5rem;
+  height: 3.5rem;
+}
+
+.park-pause .screen-glyph {
+  font-size: 1.75rem;
+  line-height: 1;
 }
 
 .ride-end .screen-glyph {
