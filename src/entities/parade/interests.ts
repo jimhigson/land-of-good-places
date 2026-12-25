@@ -6,7 +6,7 @@
  * Nothing here is a list of places. {@link parkInterests} joins what the park
  * already knows is there: everything that can be tapped or used, indoors and
  * out (`InteractZone`: the rides, stalls, shops, stations, reptiles, beds),
- * every flower the meadow is growing, every tree standing, the fountain, and
+ * every flower the meadow is growing, every tree standing, the fountain, the paddling pools, and
  * the other children. Her pets add each other and her (`Parade`).
  */
 
@@ -26,6 +26,7 @@ export interface InterestingPark {
   readonly flowers: { forEachBloom(visit: (index: number, x: number, y: number, z: number) => void): void };
   readonly scenery: { readonly foliageOccluders: readonly { readonly footX: number; readonly footZ: number }[] };
   readonly fountain: { readonly centre: Readonly<{ x: number; y: number; z: number }>; readonly rimRadius: number };
+  readonly pools: readonly { readonly x: number; readonly z: number; readonly radius: number }[];
   readonly npcs: { readonly all: readonly { readonly name: string; readonly position: Readonly<{ x: number; y: number; z: number }> }[] };
 }
 /** The part of an `InteractZone` this reads. */
@@ -76,6 +77,9 @@ export function parkInterests(park: InterestingPark, zones: readonly Zone[], gro
   }
   const { centre, rimRadius } = park.fountain;
   if (near(centre.x, centre.z, rimRadius)) add('fountain', 'water', centre.x, centre.y, centre.z, rimRadius);
+  for (const pool of park.pools) {
+    if (near(pool.x, pool.z, pool.radius)) add(`paddling-pool:${pool.x.toFixed(1)},${pool.z.toFixed(1)}`, 'water', pool.x, groundAt(pool.x, pool.z), pool.z, pool.radius);
+  }
   for (const child of park.npcs.all) {
     if (!near(child.position.x, child.position.z, 0)) continue;
     let interest = known.get(`child:${child.name}`);
