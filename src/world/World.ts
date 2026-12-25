@@ -19,6 +19,8 @@ import { Fountain } from './Fountain';
 import { FairyLights } from './FairyLights';
 import { LampPosts } from './LampPosts';
 import { TreeLights } from './TreeLights';
+import { Snowfall } from './Snowfall';
+import { isChristmas } from '../core/season';
 import { Fireflies } from './Fireflies';
 import { AnchorPlots } from './AnchorPlots';
 import { placedEntry } from './parkLayout';
@@ -142,6 +144,8 @@ export class World implements GameSystem {
   readonly lampPosts: LampPosts;
   readonly treeLights: TreeLights;
   readonly fireflies: Fireflies;
+  /** The Christmas snow, or `null` for the rest of the year. */
+  readonly snowfall: Snowfall | null = isChristmas() ? new Snowfall() : null;
   readonly anchorPlots: AnchorPlots;
   readonly building: Building;
   readonly hotel: Hotel;
@@ -696,6 +700,7 @@ export class World implements GameSystem {
       this.railRace.group,
       this.entrance.group,
       ...(this.balloon ? [this.balloon.group] : []),
+      ...(this.snowfall ? [this.snowfall.group] : []),
       // Everything past the park, out to the horizon — the far ground, the
       // road carrying on round the planet, the countryside's trees
       // (`farScenery.ts`): last, so every older root keeps its place in the
@@ -987,6 +992,7 @@ export class World implements GameSystem {
       this.lampPosts.update(context);
       this.treeLights.update(context);
       this.fireflies.update(context);
+      this.snowfall?.update(context.elapsed, night, this.dayNight.spaceFactor);
       this.anchorPlots.update(context);
     } else {
       this.fountain.wade(context.dt);
@@ -1401,6 +1407,7 @@ export class World implements GameSystem {
     this.lampPosts.dispose();
     this.treeLights.dispose();
     this.fireflies.dispose();
+    this.snowfall?.dispose();
     this.stalls.dispose();
     this.facePaintStall.dispose();
     this.keychainShop.dispose();

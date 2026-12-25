@@ -122,6 +122,15 @@ export const CROWD_HAIR_STYLES: readonly HairStyle[] = HAIR_STYLES.filter(
 );
 
 /**
+ * What a child whose hat is not her own choice has under it: her own style,
+ * unless it is one no hat fits over (`HairPart.hideUnderHat`: the Mohican),
+ * and then short hair. For the December crowd, who are all in Santa hats.
+ */
+export function styleUnderHat(style: HairStyle): HairStyle {
+  return style === 'mohican' ? 'short' : style;
+}
+
+/**
  * The styles whose hair hangs down the **back** — everything authored inside
  * {@link HairRig}'s `fall` group, plus the simulated tail.
  *

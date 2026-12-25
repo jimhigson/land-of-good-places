@@ -12,6 +12,7 @@ import { PALETTE } from '../../core/palette';
 import { clamp01, damp, lerp } from '../../core/mathUtils';
 import { addOutline, decal, solid, toonMaterial } from '../../art/style/materials';
 import { createKid } from '../../art/models/kid';
+import { dressForSeason } from '../../art/models/petClothes';
 import { createRipika } from '../../art/models/ripika';
 import type { Expression } from '../../art/style/faces';
 import type { CreatureHandle } from '../../art/style/asset';
@@ -206,6 +207,7 @@ export function createCar(options: CarOptions): CarModel {
           hairStyle: options.driver.hairStyle,
           backpack: false,
         });
+  if (options.driver.kind === 'ripika') dressForSeason('pet.ripika', driver);
   driverWrapper.scale.setScalar(
     options.driver.kind === 'ripika' ? RIPIKA_DRIVER_SCALE : KID_DRIVER_SCALE,
   );

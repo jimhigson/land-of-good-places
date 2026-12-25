@@ -513,7 +513,7 @@ function modelFor(thing: Exclude<IconThing, { readonly kind: 'facePaint' }>): Mo
     case 'hair': {
       // The style on a kid's head, and nothing below it: the very hair she
       // will wear, grown by the very builder that grows it on her.
-      const kid = createKid({ hairStyle: thing.style });
+      const kid = createKid({ hairStyle: thing.style, seasonalHat: false });
       kid.resetHair();
       return { handle: kid, drawn: headAndHair(kid) };
     }
@@ -579,7 +579,7 @@ function itemModel(item: ShopItem): AssetHandle {
 function renderFacePaintPictures(renderer: WebGLRenderer, size: IconSize): void {
   // Her resting face, eyes open: the happy one shuts them, and the star-eye
   // design is painted round an eye.
-  const kid = createKid({});
+  const kid = createKid({ seasonalHat: false });
   try {
     for (const design of FACE_PAINT_DESIGNS) {
       const key = cacheKey({ kind: 'facePaint', design }, size);

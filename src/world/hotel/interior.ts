@@ -88,6 +88,7 @@ import {
 } from '../../art/models/hotelAssets';
 import { petBedFit } from './petBedFit';
 import { createRipikaStatue, type RipikaStatueHandle } from '../../art/models/ripikaStatue';
+import { dressForSeason } from '../../art/models/petClothes';
 import { createPet, PET_KINDS, type PetKind } from '../../art/models/pets';
 import { visibleReachXZ } from '../../art/style/measure';
 import { shopItem } from '../building/shops/catalogue';
@@ -301,6 +302,8 @@ function petStatue(kind: PetKind): { model: Group; top: number; footprint: numbe
   // Measured in the pet's own frame, stood on the floor, then lifted.
   const figure = measureTop(pet.root);
   const reach = visibleReachXZ(pet.root);
+  // Jim, 25 Dec 2026: "the ripika statues should also have santa hats". Only worn: her solid is measured without it.
+  if (kind === 'ripika') dressForSeason('pet.ripika', pet);
   pet.root.position.y = STATUE_PLINTH_TOP;
   const top = STATUE_PLINTH_TOP + figure.top;
   return {

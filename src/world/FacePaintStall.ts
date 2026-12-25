@@ -12,6 +12,7 @@ import {
 import { lazyView } from '../boot/lazyView';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { PALETTE } from '../core/palette';
+import { isChristmas } from '../core/season';
 import { STALL_PLACEMENTS, STALL_STANDS_BY_ID } from '../minigames/stallPlacement';
 import {
   FACE_PAINT_AWNING_TILT,
@@ -37,6 +38,7 @@ import {
   type FacePaintOverlayHandle,
 } from '../art/style/faces';
 import { attachFacePaint, KID_FACE } from '../art/models/kid';
+import { createSantaHat } from '../art/models/santaHat';
 import { isFacePaintDesign } from '../entities/kidDressing';
 import { pressZone, type InteractZone } from './interact';
 import { highlightObject } from './highlight';
@@ -740,6 +742,13 @@ export class FacePaintStall implements GameSystem {
     const beretBobble = solid(new Mesh(new SphereGeometry(0.03, 8, 6), beretMat));
     beretBobble.position.set(0.06, 0.74, -0.05);
     upper.add(beretBobble);
+    if (isChristmas()) {
+      beret.visible = false;
+      beretBobble.visible = false;
+      const santa = createSantaHat(0.38);
+      santa.position.y = 0.52 + 0.12;
+      upper.add(santa);
+    }
 
     for (const side of [-1, 1] as const) {
       const arm = stub(0.07, 0.22, skinMat);
