@@ -68,13 +68,11 @@ export { SUPPORTED_PARK_SEEDS };
 export const CANONICAL_PARK_SEED = 5;
 
 /**
- * **The parks this game has: the eight in `SUPPORTED_PARK_SEEDS`, exactly.**
- * Jim, 25 December 2026: *"Let's reduce down to 8 parks to make the build
- * faster"*; before that, 24 September 2026: *"we only support seeds 0..15, no
- * others."* Every one of them ships as a
+ * **The parks this game has: those in `SUPPORTED_PARK_SEEDS`, exactly** — one
+ * for now, see there. Every one of them ships as a
  * prebuilt park file (`pnpm run build:parks`, `docs/design/PREBUILT-PARKS.md`),
- * and any other seed — a `?seed=` off this list included — is an error in the
- * game, never a park solved on the device. Each is built at the restart the
+ * and any other seed is an error in the game, never a park solved on the
+ * device; a `?seed=` off this list opens the default park ({@link urlPin}). Each is built at the restart the
  * root acceptance loop accepted for it (`acceptedRestarts.ts`): the first
  * start-again of the seed whose finished park passed every acceptance measure
  * (`parkRestart.ts`). Its park file carries that restart, and the boot applies
@@ -322,7 +320,9 @@ function urlPin(): number | null {
   try {
     const search = (globalThis as { location?: { search?: string } }).location?.search;
     if (!search) return null;
-    return readSeed(new URLSearchParams(search).get('seed'));
+    const seed = readSeed(new URLSearchParams(search).get('seed'));
+    // An older link to a park the game does not have (now, or any more) opens the default one.
+    return seed === null || PARK_SEED_POOL.includes(seed) ? seed : CANONICAL_PARK_SEED;
   } catch {
     return null;
   }
@@ -464,8 +464,8 @@ export function parkSeedFor(store: Storage | null, slot: SaveSlot = readActiveSl
 
   // **A profile whose park has been retired** — a remembered seed that has
   // left the pool, or a save from before the pool existed (whose park was
-  // 20260728, retired on 24 September 2026; half of 0..15 went on 25 December
-  // 2026, see `SUPPORTED_PARK_SEEDS`). Neither park can be built any more. Both move to the
+  // 20260728, retired on 24 September 2026; most of 0..15 went on 25 December
+  // 2026, see `SUPPORTED_PARK_SEEDS`). Neither park can be built now. Both move to the
   // default park — the same one on every device she plays on, rather than a
   // fresh random draw each — and keep everything in the save except the spot
   // she was standing on, which was measured in a park that no longer exists

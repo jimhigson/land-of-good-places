@@ -9,6 +9,8 @@ import { Engine } from './core/Engine';
 import { Loop, type LoopTick } from './core/Loop';
 import { IsoCamera } from './core/IsoCamera';
 import { Controls, InputSystem, PointerControls, type ControlOwner } from './core/input';
+import { screens } from './core/input/Screens';
+import { stopScreenLoop } from './core/input/screenLoop';
 import { setHintDevice } from './ui/useKey';
 import { GAMEPAD_ACTION_BINDINGS, type InteractFreeAction } from './core/input/actions';
 import { isTouchDevice } from './core/device';
@@ -35,6 +37,7 @@ import { arrivalOwnsTheSpawn } from './world/entrance/arrivalSpawn';
 import { ARRIVAL_BEATS, arrivalShot, isArrivalBeat } from './world/entrance/ArrivalSequence';
 import { Highlights } from './world/Highlights';
 import { Selection } from './world/Selection';
+import { liftPressClaim } from './world/lift/liftPress';
 import { pickInteractZone, PRIMARY_ACTION, standYOf, type InteractZone } from './world/interact';
 import { companionThings, PetPrompt } from './world/PetPrompt';
 import { InteractRouter, type InteractClaim } from './world/InteractRouter';
@@ -755,6 +758,11 @@ export class Game {
           this.world.hotel.wakeNap();
           return;
         }
+        // A baby snake's close-up: a tap anywhere skips it.
+        if (this.world.reptileHouse.babyCloseup.active) {
+          this.world.reptileHouse.babyCloseup.skip();
+          return;
+        }
         // Up a tree, a tap anywhere means "come down" — it is not a place to
         // walk to, and the character cannot walk while riding the climb
         // anyway (see `Player.riding`).
@@ -1212,6 +1220,7 @@ export class Game {
     this.addSystem(
       new InteractRouter(
         [
+          { name: 'urgentScreen', active: () => screens.urgentOpen, run: () => screens.press() },
           {
             // The welcome panel is over everything, including itself.
             name: 'whatsNew',
@@ -1239,6 +1248,7 @@ export class Game {
             active: () => this.petMenu.isOpen,
             run: () => this.petMenu.pressChosen(),
           },
+          { name: 'screen', active: () => screens.anyOpen, run: () => screens.press() },
           {
             // An open library book has the screen: E, Enter or X presses the
             // page the controller points at, as A and Space do in `tick`.
@@ -1272,13 +1282,11 @@ export class Game {
             active: () => this.hotelLiftPanel.awaitingPress,
             run: () => this.hotelLiftPanel.pressFocused(),
           },
-          ...this.rideLiftPanels.map((panel, i) => ({
-            name: `rideLiftPanel:${i}`,
-            // On a platform the lift's top door is where she waits for the ride:
-            // while its chip is up, E is the chip's. Aboard, it is the lift's.
-            active: () => panel.awaitingPress && (this.player.riding || this.selection.selected === null),
-            run: () => panel.pressFocused(),
-          })),
+          // On a ride's platform its chip can be up as well, and then E is the chip's.
+          ...this.rideLiftPanels.map((panel, i) => {
+            const lift = this.world.rideLifts.all[i]!;
+            return liftPressClaim(`rideLiftPanel:${i}`, panel, (id) => lift.ownsZone(id), this.selection, () => this.player.riding);
+          }),
           {
             // Up a tree: `player.riding` is true, so nothing is selectable and
             // there is no chip for this to disagree with. This is the
@@ -2173,6 +2181,7 @@ export class Game {
   private controlOwners(): readonly ControlOwner[] {
     const leaves = (input: InputSystem): boolean => input.justPressed('menu') || input.justPressed('cancel');
     return [
+      screens.owner(true),
       {
         // Only ever open in the first moment of a session; first, so that it
         // is a guarantee rather than an accident.
@@ -2227,17 +2236,8 @@ export class Game {
       },
       this.parkMap,
       this.petMenu,
-      {
-        // Escape, RB and B are "All done!": the clothes go on and the view
-        // sweeps back out. The park plays on round her, so nothing pauses it.
-        name: 'wardrobe',
-        control: (input, dt) => {
-          if (!this.dressUp) return false;
-          if (leaves(input)) this.dressUp.finish();
-          else this.dressUp.steer(input.gamepadFrame, dt);
-          return true;
-        },
-      },
+      // Every panel made of buttons, her wardrobe among them.
+      screens.owner(false),
     ];
   }
 
@@ -2318,6 +2318,7 @@ export class Game {
       this.bookReader.isOpen ||
       this.parkMap.isOpen ||
       this.bookGlance.active ||
+      this.world.reptileHouse.babyCloseup.active ||
       this.miniGames.active ||
       this.transitions.wiping ||
       this.player.riding ||
@@ -2383,6 +2384,7 @@ export class Game {
       this.player.riding ||
       this.treeClimbing.playerClimbing ||
       this.miniGames.hidesPark ||
+      this.world.reptileHouse.babyCloseup.active ||
       this.screenIsBusy()
     );
   }
@@ -2400,6 +2402,7 @@ export class Game {
       // The owl is showing her the book she recommends (`bookGlance.ts`): mid-script, so her chip would
       // offer a press that does nothing, and the camera may be looking at a shelf she is out of shot of.
       this.bookGlance.active ||
+      this.world.reptileHouse.babyCloseup.active ||
       this.shopping.uiOpen ||
       this.world.facePaintStall.uiOpen ||
       this.cuteODex.isOpen ||
@@ -2870,6 +2873,7 @@ export class Game {
   start(): void {
     if (this.started) return;
     this.started = true;
+    stopScreenLoop();
     this.input.attach();
     this.pointer.attach();
     this.tapBurst.attach();
@@ -2961,6 +2965,14 @@ export class Game {
   private tick(tick: LoopTick, draw = true): void {
     this.input.update();
     this.warmNavigation();
+    // A found baby snake is having its close-up: it has her, and any press
+    // sends the camera home (`reptileHouse/babyCloseup.ts`).
+    const babyCloseup = this.world.reptileHouse.babyCloseup.active;
+    if (babyCloseup && !gameStore.get().paused) {
+      this.tapNavigator.cancel();
+      if (this.input.anyPress) this.world.reptileHouse.babyCloseup.skip();
+      this.input.swallow();
+    }
 
     // "The menu button should only show during normal gameplay. It should hide
     // during attractions" (#404). Re-derived every frame from the ride's own
@@ -2969,7 +2981,7 @@ export class Game {
     // `core/attraction.ts`. The setter short-circuits when nothing changed.
     // The book reader is not an attraction, but it owns the screen the same
     // way: while a book is open, the menu (and the map pill in it) goes too.
-    this.hud.setMenuAvailable(!this.attractionHasHer() && !this.bookReader.isOpen);
+    this.hud.setMenuAvailable(!this.attractionHasHer() && !this.bookReader.isOpen && !babyCloseup);
     // The map beside the park shuts itself the frame anything else takes the
     // park, and follows her about while nothing does — see `ParkMap.update`.
     this.parkMap.update();
@@ -3449,7 +3461,7 @@ export class Game {
     // …except up in the hot air balloon, where the hop button is how she
     // jumps out (Jim, 21 Dec 2026), and wears a parachute to say so.
     const jumpOut = (this.world.balloon?.canJumpOut ?? false) && !gameStore.get().paused;
-    this.screenControls.setVisible(!this.screenIsBusy() || jumpOut);
+    this.screenControls.setVisible((!this.screenIsBusy() && !this.world.reptileHouse.babyCloseup.active) || jumpOut);
     this.screenControls.setParachuteAvailable(jumpOut);
     this.screenControls.setRideEndVisible(this.endableRide() !== null);
     // The subtitles only once the view has arrived at the telly, not on the way
@@ -4060,7 +4072,7 @@ export class Game {
     // Her dissolve for the claw machine's close-up (#825): a dithered clone of
     // every material of hers and her pets', other programs, which would
     // otherwise link on the frame the fade began (`art/style/modelFade.ts`).
-    const herFade = this.world.arcade.herFadeVariant();
+    const herFade = this.world.arcade.herFadeVariant() ?? this.world.reptileHouse.herFadeVariant();
     if (herFade) herFade.during(() => warmup.addRoots(herFade.roots, this.engine.scene, camera));
     // And her dissolve for the suite's telly, under the hotel's lights.
     if (this.world.hotel.playerIsInside) {

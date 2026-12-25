@@ -50,7 +50,7 @@ log_ring = along(extrude2d(disc(0.45, 0), HL - 0.1, HL, holes=[disc(0.35, 0)])) 
 _leaf = icosphere(1, subdiv=1) | scale(0.12, 0.2, 0.035)
 log_leaf = _leaf | rot(20, 20, 30) | move(HW + 0.17, 0.76, SIDE + 0.08) | add(_leaf | rot(-15, 25, 140) | move(HW + 0.15, 0.48, SIDE + 0.08))
 SEAT = FEET + HIP
-def cushion(f) = box(1.5, 0.46, SEAT - FEET + 0.04, at=(0, -f + 0.02, (SEAT + FEET - 0.04) / 2)) | bevel(top_rim, 0.06, segs=2)
+def cushion(f) = box(1.5, 0.51, SEAT - FEET + 0.04, at=(0, -f + 0.045, (SEAT + FEET - 0.04) / 2)) | bevel(top_rim, 0.06, segs=2)
 def rest(f) = box(1.44, 0.13, 0.62, at=(0, -f + 0.33, SEAT + 0.16)) | bevel(top_rim, 0.05, segs=2)
 log_seat = cushion(ROW0) | add(cushion(ROW1)) | add(rest(ROW0)) | add(rest(ROW1))
 _grip = tube([(-0.62, -0.95, 0.42), (-0.62, -0.95, 0.6), (0.62, -0.95, 0.6), (0.62, -0.95, 0.42)], r=0.04)

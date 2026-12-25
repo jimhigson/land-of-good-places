@@ -1,4 +1,4 @@
-import { BoxGeometry, CylinderGeometry, Matrix4, Mesh, Quaternion, Shape, ShapeGeometry, Vector2, Vector3, type BufferGeometry } from 'three';
+import { BoxGeometry, CylinderGeometry, Matrix4, Mesh, Quaternion, Vector3, type BufferGeometry } from 'three';
 import { PALETTE } from '../../core/palette';
 import type { Physics } from '../../physics/Physics';
 import type { RidePlace } from '../thrillRide/frame';
@@ -23,6 +23,7 @@ import {
 } from './dimensions';
 import { flumeNode, flumePiece, joined, painted, paintedMaterial } from './kit';
 import { POOL_EDGE, POOL_INLET_X, POOL_OUTLET_X, poolMouth } from './pool';
+import { poolSurface } from './poolSurface';
 
 /** The platform beside the channel. */
 export const FLUME_STATION: StationPlan = {
@@ -193,9 +194,7 @@ function pool(ground: (x: number, z: number) => number): BufferGeometry[] {
   const top = FLUME_WATER + FLUME_POOL_RIM;
   const floor = FLUME_WATER + FLUME_FLOOR;
   const lowest = Math.min(...POOL_EDGE.map(([x, z]) => ground(x, z))) - 0.4;
-  const bed = new ShapeGeometry(new Shape(POOL_EDGE.map(([x, z]) => new Vector2(x, -z))));
-  // flat-ok: the ride is drawn flat in its own design frame, which RidePlace.curve lays on the sphere
-  bed.rotateX(-Math.PI / 2).translate(0, floor, 0);
+  const bed = poolSurface(floor);
   out.push(painted(bed, PALETTE.waterDeep));
   const wall = (ax: number, az: number, bx: number, bz: number): void => {
     const length = Math.hypot(bx - ax, bz - az);

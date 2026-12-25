@@ -1,4 +1,4 @@
-import { BufferAttribute, BufferGeometry, CanvasTexture, Mesh, Quaternion, RepeatWrapping, Shape, ShapeGeometry, SRGBColorSpace, Vector2, Vector3 } from 'three';
+import { BufferAttribute, BufferGeometry, CanvasTexture, Mesh, Quaternion, RepeatWrapping, SRGBColorSpace, Vector3 } from 'three';
 import { PALETTE, hexToCss } from '../../core/palette';
 import { Rng } from '../../core/mathUtils';
 import { ownTextures, toonMaterial } from '../../art/style/materials';
@@ -8,7 +8,7 @@ import { FLUME_LENGTH, FLUME_MARKS, FLUME_TOP, FLUME_WATER, flumePartAt } from '
 import { FLUME_CHANNEL_FROM, FLUME_CHANNEL_TO } from './channel';
 import { FLUME_WAY } from './course';
 import { FLUME_CHANNEL_HALF, FLUME_FLOOR } from './dimensions';
-import { POOL_EDGE } from './pool';
+import { poolSurface } from './poolSurface';
 
 /**
  * **The flume's water**: painted, not see-through, so it costs what any solid
@@ -38,9 +38,7 @@ export function buildWater(place: RidePlace): FlumeWater {
 
   const channel = new Mesh(ribbon(), material);
   channel.name = 'logFlume:water';
-  const surface = new ShapeGeometry(new Shape(POOL_EDGE.map(([x, z]) => new Vector2(x, -z))));
-  // flat-ok: the ride is drawn flat in its own design frame, which RidePlace.curve lays on the sphere
-  surface.rotateX(-Math.PI / 2).translate(0, FLUME_WATER, 0);
+  const surface = poolSurface(FLUME_WATER);
   const uv = surface.getAttribute('uv');
   const position = surface.getAttribute('position');
   for (let i = 0; i < uv.count; i += 1) uv.setXY(i, position.getX(i) / POOL_TILE, position.getZ(i) / POOL_TILE);

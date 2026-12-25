@@ -47,7 +47,7 @@ import { ARCADE_ROOM } from './interiors';
 import { WildPets } from './building/WildPets';
 import type { ShopStand } from './building/shops/Shops';
 import { MiniGameStalls } from '../minigames';
-import { dressWaterFightPlot } from '../minigames/waterFight/plot';
+import { dressWaterFightPlot, paddlingPools } from '../minigames/waterFight/plot';
 import { buildDodgemsPlot, type DodgemsPlot } from '../minigames/dodgems/plot';
 import type { InteractZone } from './interact';
 import { PLAZA } from './paths';
@@ -162,6 +162,8 @@ export class World implements GameSystem {
   readonly fountain: Fountain;
   /** The axolotl living in it, until she catches it (#1070). */
   readonly fountainAxolotl: FountainAxolotlHome;
+  /** The paddling pools on the water fight's lawn. */
+  readonly pools = paddlingPools();
   readonly fairyLights: FairyLights;
   readonly lampPosts: LampPosts;
   readonly treeLights: TreeLights;
@@ -599,6 +601,13 @@ export class World implements GameSystem {
         drapePathsOverBridges((x, z) => bridgePavingHeightAt(this.train.bridges, x, z));
       },
     });
+    // The big rides' ground, before anything asks where it may stand.
+    this.groundClaims.commit('thrillRides', {
+      claims: (['fastCoaster', 'logFlume'] as const).flatMap((id): Claim[] => {
+        const plot = PARK_LAYOUT.entries.get(id);
+        return plot ? [{ kind: 'footprint', shape: { shape: 'disc', x: plot.x, z: plot.z, radius: plot.boundingRadius } }] : [];
+      }),
+    });
     const phase = decideWorldPhase(
       this.physics,
       this.groundClaims,
@@ -623,12 +632,6 @@ export class World implements GameSystem {
     // stands — everything solid and everything drawn is here but the crowd,
     // who are built after it and walk round the deck like anything else.
     // Chosen, not solved: see `balloon/placement.ts`.
-    this.groundClaims.commit('thrillRides', {
-      claims: (['fastCoaster', 'logFlume'] as const).flatMap((id): Claim[] => {
-        const plot = PARK_LAYOUT.entries.get(id);
-        return plot ? [{ kind: 'footprint', shape: { shape: 'disc', x: plot.x, z: plot.z, radius: plot.boundingRadius } }] : [];
-      }),
-    });
     const drawnPark = readDrawnPark(this);
     this.balloon = placeBalloon(this, tapZones, drawnPark);
     if (this.balloon) {
@@ -1522,7 +1525,8 @@ export class World implements GameSystem {
    *   out, keeps that seat for a child of the crowd to ride with her;
    * - the library's owl, who waits for any of them in her way as she does for
    *   her: never flown into, never landed on (#718);
-   * - the arcade's claw machine, whose close-up fades them out with her (#825).
+   * - the arcade's claw machine, whose close-up fades them out with her (#825);
+   * - the Reptile House's, of a baby snake just found (#1071).
    */
   attachParade(parade: Parade): void {
     if (this.footprints) this.footprints.parade = parade;
@@ -1535,6 +1539,7 @@ export class World implements GameSystem {
     this.balloon?.attachParade(parade);
     this.fireworks?.attachParade(parade);
     this.arcade.attachCompanions(parade.group);
+    this.reptileHouse.attachCompanions(parade.group);
     parade.keepOff((x, y, z, radius) => this.train.onTheLine(x, y, z, radius));
   }
 

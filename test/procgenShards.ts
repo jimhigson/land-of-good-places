@@ -23,47 +23,44 @@
  *   four seeds and every small file took 4m50s-7m50s;
  * - `scatterDecoupling-canonical` beside two seeds: 5m20s-6m50s for the shard;
  * - `scatterDecoupling-seed15` beside two seeds: 4m13s-5m13s for the shard;
- * - `railRaceRoadBounded`, `railRaceRefusals` 35-70 s each; the rest 11 s or
- *   less (`store/wild-pets-catch`, once ~11 min, is under 2 s now).
+ * - `railRaceRoadBounded`, `railRaceRefusals` 35-70 s each, and under 10 s
+ *   together since they read a shipped park (25 Dec); the rest 11 s or less
+ *   (`store/wild-pets-catch`, once ~11 min, is under 2 s now).
  *
- * Eight seeds since 25 Dec 2026, so three shards of those same shapes, all far
- * inside the job's 25 minutes. **When a file gets slow, move it here and say
+ * One park since 25 Dec 2026, until the others are solved again
+ * (`SUPPORTED_PARK_SEEDS`), so two shards. **Nothing here shows that the
+ * scatter's digest can tell two parks apart meanwhile**: that control is
+ * `scatterDecoupling-seed15`'s, which needs park 15 and park 10. It and each
+ * `seed-N.test.ts` come back from git with their parks. **When a file gets slow, move it here and say
  * what you measured** — the shard job's log prints each file's time.
  */
 export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
-  // 1 — the canonical park, built twice at once, and two seeds
+  // 1 — the canonical park, built twice at once
   [
     'test/procgen/scatterDecoupling-canonical.test.ts',
-    'test/procgen/seed-6.test.ts',
-    'test/procgen/seed-11.test.ts',
     'test/railRaceRoadBounded.test.ts',
     'test/railRaceRefusals.test.ts',
   ],
-  // 2 — seed 15 built twice and the control park, at once, and two seeds
-  [
-    'test/procgen/scatterDecoupling-seed15.test.ts',
-    'test/procgen/seed-0.test.ts',
-    'test/procgen/seed-1.test.ts',
-    'test/store/wild-pets-catch.test.ts',
-  ],
-  // 3 — four seeds, and everything that takes seconds or less
+  // 2 — the park, and everything that takes seconds or less
   [
     'test/procgen/seed-5.test.ts',
-    'test/procgen/seed-10.test.ts',
-    'test/procgen/seed-13.test.ts',
-    'test/procgen/seed-15.test.ts',
+    'test/store/wild-pets-catch.test.ts',
     'test/attemptError.test.ts',
     'test/attemptStages.test.ts',
     'test/coplanar/sweepControls.test.ts',
     'test/coSolve.test.ts',
     'test/deterministicMath.test.ts',
     'test/geo/claimSurface.test.ts',
+    'test/input/held-zoom.test.ts',
+    'test/parade/personality.test.ts',
     'test/geo/core.test.ts',
     'test/geo/types.test.ts',
     // The one outdoor park coordinate on the sphere (stage 0): pure maths, milliseconds.
     'test/geo/parkPoint.test.ts',
     'test/groundClaims.test.ts',
     'test/input/sub-frame-tap.test.ts',
+    // Any press skips a found baby snake's close-up, and none of it reaches her: milliseconds.
+    'test/input/any-press.test.ts',
     'test/store/drawn-spaces.test.ts',
     // Her way ahead as her line reads it (pets give way): pure geometry, milliseconds.
     'test/parade/herWay.test.ts',

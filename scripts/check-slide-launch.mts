@@ -80,7 +80,7 @@ import { SUPPORTED_PARK_SEEDS } from '../src/world/prebuilt/parkFileName.ts';
  * the sixteen that day, in J: 463, 93, 241, 478, 543, 417 (park 5), 477, 440,
  * 2, 10, 64, 0, 413, 419, 4, and park 15 never pressed.
  */
-const PARKS = [11, 5] as const;
+const PARKS = [11, 5].filter((seed) => SUPPORTED_PARK_SEEDS.includes(seed));
 
 /**
  * **The steady frame rate she rides at**: Jim's 120 Hz Mac. Slower, the same

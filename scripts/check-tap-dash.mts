@@ -120,10 +120,11 @@ import { GRAVITY, JUMP_SPEED, MAX_FRAME_DELTA, PLAYER_LONGEST_STEP, PLAYER_MAX_S
 import { TimeWarp, WARP_STEADY_MAX } from '../src/entities/timeWarp.ts';
 import { ARRIVE_RADIUS, WAYPOINT_RADIUS } from '../src/entities/TapNavigator.ts';
 import { bandWalkedThrough, type PortalBand } from '../src/world/tapSpacing.ts';
+import { SUPPORTED_PARK_SEEDS } from '../src/world/prebuilt/parkFileName.ts';
 import { offeredParkFile } from '../src/world/prebuilt/parkFileStore.ts';
 
-/** The seeds walked: the canonical park and three more from the pool. */
-const SEEDS = [5, 0, 6, 13];
+/** The seeds walked: the canonical park, and 0, 6 and 13 once they are in the game again. */
+const SEEDS = [5, 0, 6, 13].filter((seed) => SUPPORTED_PARK_SEEDS.includes(seed));
 
 /**
  * **Journeys walked whatever the seeded stream draws**: routes that once

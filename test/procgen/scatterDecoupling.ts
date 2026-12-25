@@ -162,7 +162,7 @@ function positionOf(label: string): readonly [number, number] {
 
 /**
  * A park the property is proved on. Two are, each by its own test file
- * (`scatterDecoupling-canonical.test.ts`, `scatterDecoupling-seed15.test.ts`). The canonical seed, because it is the
+ * (`scatterDecoupling-canonical.test.ts`, and `scatterDecoupling-seed15.test.ts` until park 15 left on 25 Dec 2026, to come back with it). The canonical seed, because it is the
  * park everyone looks at; and a second, because a property proved on one seed
  * is a property of that seed.
  *

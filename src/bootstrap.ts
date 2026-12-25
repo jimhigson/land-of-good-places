@@ -3,6 +3,7 @@ import './core/installDeterministicMath';
 // The game's styles, here and not only in main.ts: the update gate and the
 // park-unavailable card are shown by this module when main never loads.
 import './style.css';
+import { startScreenLoop } from './core/input/screenLoop';
 import { setupUpdateGate } from './updateGateSetup';
 import { pathThisBuildAnswers } from './deepLinkPaths';
 import { loadPrebuiltPark } from './boot/prebuiltPark';
@@ -35,6 +36,7 @@ import { parkSeedAsked } from './world/parkSeedPool';
  *    `ParkUnavailable` card is shown instead, before the character creator or
  *    anything else she could put work into.
  */
+startScreenLoop();
 const uiRoot = document.getElementById('ui-root');
 // A link this build does not answer is a newer build's: wait longer for it.
 const updates = uiRoot ? setupUpdateGate(uiRoot, { linkUnanswered: !pathThisBuildAnswers(location.pathname) }) : null;

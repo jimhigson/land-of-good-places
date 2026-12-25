@@ -89,9 +89,10 @@ function onGesture(): void {
  * Every event either browser counts as user activation, in capture so nothing
  * can swallow it. `pointerdown`/`mousedown` count in Chrome (and are where a
  * desktop click first lands); `pointerup`/`touchend`/`click` are the ones iOS
- * counts; `keydown` is every keyboard player's first gesture.
+ * counts; `keydown` is every keyboard player's first gesture, and
+ * `lgp-pad-press` (`InputSystem`'s `PAD_PRESS`) every controller player's.
  */
-const GESTURES = ['pointerdown', 'mousedown', 'pointerup', 'touchend', 'click', 'keydown'] as const;
+const GESTURES = ['pointerdown', 'mousedown', 'pointerup', 'touchend', 'click', 'keydown', 'lgp-pad-press'] as const;
 
 /**
  * Build the context now and arm the gesture unlock. Call once, at boot, before

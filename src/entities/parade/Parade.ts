@@ -23,7 +23,8 @@ import { PlayerTrail } from './trail';
 import { ParadeMember, type BedPhase, type PetTablePlace, type Taken } from './ParadeMember';
 import { HerWay } from './herWay';
 import type { Interest } from './interests';
-import type { Surroundings } from './petWander';
+import { segmentDistance } from './petFooting';
+import { OFF_STAGE_BY, type Surroundings } from './petWander';
 import { BackpackPeek } from './BackpackPeek';
 import { MAX_PARADE_VISIBLE } from './paradeCap';
 import { PetRoute } from './petRoute';
@@ -233,6 +234,37 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
   }
 
   /**
+   * **A scene's own floor**: while one is set, none of her pets is on it, nor
+   * strolls across it, and none stands in line. Those on it walk off the
+   * nearest way, in a second or two; {@link stageClear} says when. `points`
+   * are `x, z` pairs along a strip `radius` metres wide either side — the
+   * camera, her, and whoever she is with. `null` when the scene is over.
+   */
+  keepOffStage(stage: { readonly points: readonly number[]; readonly radius: number } | null): void {
+    this.stage = stage;
+  }
+
+  /** Nobody of hers is on the scene's floor ({@link keepOffStage}). */
+  get stageClear(): boolean {
+    return this.members.every((m) => m.waiting || !m.placed || !this.onStage(m.root.position.x, m.root.position.z, PARADE_MEMBER_RADIUS));
+  }
+
+  private stage: { readonly points: readonly number[]; readonly radius: number } | null = null;
+  private readonly onStage = (x: number, z: number, radius: number): boolean => {
+    if (!this.stage) return false;
+    const { points, radius: wide } = this.stage;
+    for (let i = 0; i + 1 < points.length; i += 2) {
+      const next = i + 3 < points.length ? i + 2 : i;
+      if (segmentDistance(x, z, points[i]!, points[i + 1]!, points[next]!, points[next + 1]!) < wide + radius) return true;
+    }
+    return false;
+  };
+  /** Nor does one making way for somebody step onto it. */
+  private readonly offStageToo = (x: number, y: number, z: number, radius: number): boolean => this.onStage(x, z, radius) || (this.offLimits?.(x, y, z, radius) ?? false);
+  /** Where none of them may stop: her own stand spots, and a scene's floor. */
+  private readonly notHere = (x: number, z: number, radius: number): boolean => this.onStage(x, z, radius + OFF_STAGE_BY) || (this.standSpots?.(x, z, radius) ?? false);
+
+  /**
    * **What there is to look at near her** — `Game` hands over the park's own
    * answer (`interests.ts`'s `parkInterests`): everything within `reach`
    * metres of `(x, z)`, into `out`. Asked every second or two.
@@ -432,7 +464,7 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
     this.camera = camera;
     this.group.name = 'parade';
     this.her = { id: 'her', kind: 'her', at: player.position, radius: PLAYER_RADIUS };
-    this.around = { herself: this.her, her: player.position, way: this.herWay, stillFor: 0, walked: 0, nearby: this.nearby, keepOff: null, keepClear: null, fallenIn: 0, turn: false };
+    this.around = { herself: this.her, her: player.position, way: this.herWay, stillFor: 0, walked: 0, nearby: this.nearby, keepOff: null, keepClear: null, onStage: null, fallenIn: 0, turn: false };
 
     // The anchor is a closure, not a captured `Group` — see `WornHat.ts`'s
     // doc comment on the same pattern. It reads `player.model.backpackAnchor`
@@ -1172,12 +1204,14 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
           this.routes.get(member.uid)?.clear();
           member.stroll(dt, this.around, this.taken);
         }
-        member.giveWay(dt, this.herWay, this.offLimits, this.standSpots, this.taken);
+        // A scene's floor has her on it: they are off that already.
+        if (this.stage) member.stopYielding();
+        else member.giveWay(dt, this.herWay, this.offLimits, this.notHere, this.taken);
       }
       // Out of anybody's way first: where it stands aside is where it aims.
       // Going to its bed or its bowl, that is where it is going; otherwise its
       // place in her line, wherever a route back to it has its target.
-      member.stepAside(dt, this.offLimits, bed || place ? member.target : member.linePlace);
+      member.stepAside(dt, this.stage ? this.offStageToo : this.offLimits, bed || place ? member.target : member.linePlace);
       member.update(dt, elapsed);
       if (!bed && !place && !member.onSlide && !member.onSeat && !member.waiting && member.placed) {
         const at = member.root.position;
@@ -1253,7 +1287,8 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
     around.stillFor = this.stillFor;
     around.walked = this.walked;
     around.keepOff = this.offLimits;
-    around.keepClear = this.standSpots;
+    around.keepClear = this.notHere;
+    around.onStage = this.stage ? this.onStage : null;
     this.turn = (this.turn + 1) % Math.max(1, this.members.length);
     this.closeUp();
     this.noticeIn -= dt;

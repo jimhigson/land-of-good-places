@@ -57,6 +57,8 @@ const FRONT_LONGEST = 1;
 /** A brush in passing, not a stop: a child notices about a quarter of a second. */
 const HELD_LONGEST = 0.25;
 const HELD_SHARE = 0.02;
+/** A scene waits this long at most for its floor, seconds. */
+const SCENE_CLEAR = 3;
 /** Jim's "maybe 10 metres", and "occasionally they go a little further, that is fine". */
 const STRAY_USUAL = 10;
 const STRAY_MOST = 14;
@@ -428,6 +430,33 @@ function describe(place: string, count: number, r: Tally): string {
   ].join('\n');
 }
 process.stdout.write(`the parade with 8 out: ${(costSeconds / Math.max(1, costFrames)).toFixed(3)} ms a frame, mean of ${String(costFrames)}\n`);
+// A scene with her in it (`Parade.keepOffStage`): she faces somebody, the camera off to one side.
+const scenes: { place: string; onIt: number; clearIn: number; backOn: number; cameBack: boolean }[] = [];
+if (typeof (parade as { keepOffStage?: unknown }).keepOffStage === 'function') {
+  for (const place of [lawn, lobby]) {
+    t = tally();
+    await start(place, 0.3, 8);
+    run(2, false);
+    const { x, z } = player.position;
+    const f = player.facing;
+    const points = [x + Math.sin(f) * 2.5, z + Math.cos(f) * 2.5, x, z, x + Math.sin(f + 1.2) * 4, z + Math.cos(f + 1.2) * 4];
+    const stage = parade as unknown as { keepOffStage(stage: { points: number[]; radius: number } | null): void; stageClear: boolean };
+    stage.keepOffStage({ points, radius: 1.2 });
+    const onIt = stage.stageClear ? 0 : 1;
+    let clearIn = Infinity;
+    let backOn = 0;
+    run(20, false, (at) => {
+      if (clearIn === Infinity) {
+        if (stage.stageClear) clearIn = at;
+      } else if (!stage.stageClear) backOn += DT;
+    });
+    stage.keepOffStage(null);
+    longWalk(place, 24, 0.3);
+    const joined = members().filter((m) => m.wander?.inLine).length / Math.max(1, members().length);
+    scenes.push({ place: place.name, onIt, clearIn, backOn, cameBack: joined >= 0.5 });
+    process.stdout.write(`${place.name}: a scene's floor with 8 out is clear in ${clearIn.toFixed(2)} s, then stood on for ${backOn.toFixed(2)} s of the rest of 20; ${(100 * joined).toFixed(0)}% following her on a walk afterwards\n`);
+  }
+}
 if (JSON_OUT) {
   writeFileSync(JSON_OUT, JSON.stringify(results.map(({ place, count, tally: r }) => ({ place, count, ...r, strays: undefined, idle: [...r.idle].map(([id, k]) => ({ id, walked: k.walked, seconds: k.seconds, usual: mean(k.away) })), fellIn: [...r.fellIn] })), null, 2));
 }
@@ -467,6 +496,13 @@ for (const { place, count, tally: r } of results) {
   must(Math.max(...usual) >= 1.4 * Math.min(...usual), `${place}: the furthest-off pet keeps ${Math.max(...usual).toFixed(1)} m away and the nearest ${Math.min(...usual).toFixed(1)}: no telling them apart`);
 }
 if (QUICK) process.stderr.write('check:pet-personality: --quick: 3 pets, one bearing; personalities not compared\n');
+must(scenes.length === 2, `${String(scenes.length)} scenes were asked to be clear, 2 wanted`);
+for (const scene of scenes) {
+  must(scene.onIt > 0, `${scene.place}: nobody was on the scene's floor to begin with, so the clause asks nothing`);
+  must(scene.clearIn <= SCENE_CLEAR, `${scene.place}: a scene's floor took ${scene.clearIn.toFixed(2)} s to clear, ${String(SCENE_CLEAR)} at most`);
+  must(scene.backOn === 0, `${scene.place}: a pet was back on a scene's floor for ${scene.backOn.toFixed(2)} s`);
+  must(scene.cameBack, `${scene.place}: her pets did not fall in again once the scene was over`);
+}
 if (failures.length > 0) {
   process.stderr.write(`check:pet-personality: ${String(failures.length)} FAILED\n${failures.map((f) => `  ${f}`).join('\n')}\n`);
   process.exit(1);
