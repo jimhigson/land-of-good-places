@@ -717,7 +717,7 @@ export class Game {
       start: (x, z, done) => this.tapNavigator.walkFor([{ x, y: this.player.position.y, z }], () => done(), true),
       stop: () => this.tapNavigator.cancel(),
     };
-    for (const wild of this.world.wildPets) wild.catchRun = catchRun;
+    for (const wild of [...this.world.wildPets, this.world.fountainAxolotl]) wild.catchRun = catchRun;
 
     this.pointer = new PointerControls(canvas, {
       onTap: (point) => {

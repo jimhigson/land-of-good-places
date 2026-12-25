@@ -18,7 +18,7 @@ import { PALETTE } from '../../src/art/style/bridge';
 import { ART } from '../../src/art/style/artPalette';
 import { isOutlineMesh, toonMaterial } from '../../src/art/style/materials';
 import type { Expression } from '../../src/art/style/faces';
-import { createPet, KEEB_KERB_PET_BODY, PET_KINDS, type PetHandle, type PetKind } from '../../src/art/models/pets';
+import { createPet, AXOLOTL_PET_BODY, KEEB_KERB_PET_BODY, PET_KINDS, type PetHandle, type PetKind } from '../../src/art/models/pets';
 import { loadPetClothes, measurePetFit, petGarment, wearOutfit } from '../../src/art/models/petClothes';
 import { createPetSnake, type SnakeColourway } from '../../src/art/models/snake';
 import type { PetOutfit } from '../../src/state/types';
@@ -114,6 +114,7 @@ const PLINTHS = [ART.stagePlinthA, ART.stagePlinthB, ART.stagePlinthC, ART.stage
 
 async function main(): Promise<void> {
   if (kinds.includes('keebKerb')) await KEEB_KERB_PET_BODY.load();
+  if (kinds.includes('axolotl')) await AXOLOTL_PET_BODY.load();
   if (outfits.length > 0) await loadPetClothes();
   const pets: PetHandle[] = [];
   kinds.forEach((kind, index) => {

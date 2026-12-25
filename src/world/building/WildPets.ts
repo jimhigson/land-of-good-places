@@ -13,6 +13,7 @@ import type { IsoCamera } from '../../core/IsoCamera';
 import type { FrameContext } from '../../core/types';
 import { pressZone, type InteractZone } from '../interact';
 import { shopItem } from './shops/catalogue';
+import { AXOLOTL_PET } from './shops/axolotlPet';
 import { KEEB_KERB_PET } from './shops/keebKerbPet';
 import { gameStore } from '../../state';
 import type { Burrow } from './roofMeadow';
@@ -158,13 +159,13 @@ const GRAB_RADIUS = 1.3;
  * backstop for a run that something knee-high has slowed, so a press near
  * one never ends in nothing.
  */
-const CHASE_SECONDS = 2;
+export const CHASE_SECONDS = 2;
 
 /**
  * Seconds a "Catch it!" that has just gone still catches the creature it was
  * showing for — the tap that was already on its way down when it faded.
  */
-const LATE_TAP_SECONDS = 0.5;
+export const LATE_TAP_SECONDS = 0.5;
 
 /**
  * Top speed of a bolt, in m/s, against the player's {@link PLAYER_MAX_SPEED}
@@ -211,7 +212,7 @@ const EMERGE_SECONDS = 0.55;
 const DIVE_SECONDS = 0.45;
 
 /** How long the "a wild X appears!" line stays up. */
-const ANNOUNCE_SECONDS = 4;
+export const ANNOUNCE_SECONDS = 4;
 
 /** How far it may be from its destination and count as arrived. */
 const ARRIVE_RADIUS = 0.8;
@@ -254,6 +255,7 @@ const CATALOGUE_FOR_KIND: Readonly<Record<PetKind, string>> = {
   // parade.
   ripika: 'pet.ripikaWild',
   keebKerb: KEEB_KERB_PET.id,
+  axolotl: AXOLOTL_PET.id,
 };
 
 /**

@@ -1127,6 +1127,14 @@ Every cute thing you buy or find:
 - Can be displayed in **your own bedroom** in the building, arranged on shelves
 - You can **carry your favourite** in your hands as you walk
 
+### The axolotl in the fountain (25 December 2026, #1070)
+
+Jim: *"Let's put an axolotl that lives in the fountain in the middle of the lake
+and be captured as your pet!"* It swims round the plaza fountain, comes to the
+side she is on and peeps over the edge at her. "Catch it!" is offered and always
+works, as for the wild pets on the castle roof. There is only one, so once it is
+hers the fountain is empty.
+
 ### Other cute features
 
 - **RiPika roams the park** — spot it running around; wave and it bursts into
