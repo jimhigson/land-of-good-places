@@ -175,7 +175,7 @@ function sparksOf(shell: Shell, rng: Rng, out: Spark[]): void {
   out.push({ origin: burst, velocity: way.clone(), birth: shell.at - 0.02, life: 0.7, drag: 1, gravity: 0, colour: colour.clone().multiplyScalar(0.32), second: colour.clone().multiplyScalar(0.2), width: shell.size * 0.42, tail: 0, twinkle: 0 });
 
   const spark = (velocity: Vector3, given: Partial<Spark> = {}): void => {
-    out.push({ origin: burst, velocity, birth: shell.at, life: rng.range(1.5, 2.1), drag: 1.7, gravity: 4.2, colour, second, width: 0.3, tail: 0.13, twinkle: 0, ...given });
+    out.push({ origin: burst, velocity, birth: shell.at, life: rng.range(1.5, 2.1), drag: 1.7, gravity: 4.2, colour, second, width: 0.4, tail: 0.15, twinkle: 0, ...given });
   };
   const flying = (reach: number, k: number): number => reach * k;
 
@@ -250,7 +250,7 @@ export interface Sparks {
   readonly count: number;
   /** The show's clock, seconds: every spark is where it is at that moment. */
   setTime(seconds: number): void;
-  /** The finest a spark may be drawn, as a share of its distance: about a pixel and a half. */
+  /** The finest a spark may be drawn, as a share of its distance: about two pixels and a half. */
   setLens(fovRadians: number, heightPixels: number): void;
   dispose(): void;
 }
@@ -298,7 +298,7 @@ export function buildSparks(shells: readonly Shell[]): Sparks {
       uniforms.uTime.value = seconds;
     },
     setLens(fovRadians: number, heightPixels: number): void {
-      uniforms.uThinnest.value = (1.5 * Math.tan(fovRadians / 2)) / Math.max(1, heightPixels);
+      uniforms.uThinnest.value = (2.4 * Math.tan(fovRadians / 2)) / Math.max(1, heightPixels);
     },
     dispose(): void {
       geometry.dispose();

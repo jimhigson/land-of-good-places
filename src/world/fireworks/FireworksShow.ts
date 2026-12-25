@@ -12,7 +12,7 @@ import { highlightObject } from '../highlight';
 import { groundPoint } from '../terrain';
 import { pressAction, type InteractZone } from '../interact';
 import { PicnicArea } from './PicnicArea';
-import { LAST_BURST_AT, SHELLS, SHOTS, SHOW_SECONDS, shotStart } from './programme';
+import { LAST_BURST_AT, SHELLS, SHOTS, SHOW_SECONDS, SKY_MIDDLE, shotStart } from './programme';
 import { frameShot } from './shots';
 import type { PicnicSite } from './site';
 import { FireworksSounds } from './sounds';
@@ -45,11 +45,11 @@ const EVENING = 0.71;
 /** Under a night sky the park's haze closes at fifty metres; the show's cameras are further off than that. */
 const FOG_NEAR = 130;
 const FOG_FAR = 520;
-/** The bursts' light on the park: the most of it, and how slowly it comes and goes, seconds. */
-const GLOW_MOST = 0.85;
-const GLOW_SLOWNESS = 0.55;
-/** …and how much light there always is once it is dark, so the children's faces are never lost. */
-const GLOW_LEAST = 0.62;
+/** How fast the light of a burst comes, and how slowly it goes, seconds: soft, and in the finale's rush one steady glow rather than flashes. */
+const GLOW_COMES = 0.14;
+const GLOW_GOES = 0.6;
+/** Light there always is once it is dark, so the children's faces are never lost. */
+const FACES = 0.3;
 /** How long one shell lights the park, seconds. */
 const SHELL_LIGHT = 1.6;
 
@@ -93,7 +93,7 @@ export class FireworksShow implements GameSystem {
   /** The next shell to go up, and to burst. */
   private nextUp = 0;
   private nextBurst = 0;
-  private readonly look: ShowLook = { time: 0, fogNear: FOG_NEAR, fogFar: FOG_FAR, glow: 0, glowColour: new Color(0xffffff) };
+  private readonly look: ShowLook = { time: 0, fogNear: FOG_NEAR, fogFar: FOG_FAR, dark: 0, fill: 0, glow: 0, glowColour: new Color(0xffffff), from: new Vector3() };
   private nightFrom = 0;
   private readonly frame: Matrix4;
   /** The middle of the park, in the area's own frame: what the drones fly over. */
@@ -113,6 +113,7 @@ export class FireworksShow implements GameSystem {
     this.stage.visible = false;
     this.group.add(this.area.group, this.stage);
     this.frame = this.area.frame();
+    this.look.from.set(SKY_MIDDLE.x, SKY_MIDDLE.y, SKY_MIDDLE.z).transformDirection(this.frame);
     this.park = groundPoint(0, 0).applyMatrix4(this.frame.clone().invert());
     this.camera.name = 'fireworks:camera';
     this.camera.up.setFromMatrixColumn(this.frame, 1);
@@ -304,6 +305,8 @@ export class FireworksShow implements GameSystem {
     crowd.update(shot, this.clock);
 
     this.look.time = (this.nightFrom + Math.max(0, SHOW_TIME - this.nightFrom) * smoothstep(0, 1, this.clock / NIGHTFALL)) % 1;
+    this.look.dark = smoothstep(0, 1, this.clock / NIGHTFALL);
+    this.look.fill = this.look.dark * FACES;
     this.glow(dt);
 
     const u = clamp01((this.clock - shotStart(index)) / shot.seconds);
@@ -338,9 +341,9 @@ export class FireworksShow implements GameSystem {
       if (latest < 0) latest = i;
       wanted += 1 - (this.clock - SHELLS[i]!.at) / SHELL_LIGHT;
     }
-    const step = 1 - Math.exp(-dt / GLOW_SLOWNESS);
-    const most = this.clock > LAST_BURST_AT + SHELL_LIGHT ? 0 : GLOW_MOST;
-    this.look.glow += (Math.max(GLOW_LEAST, Math.min(1, wanted * 0.6) * most) - this.look.glow) * step;
+    const target = this.clock > LAST_BURST_AT + SHELL_LIGHT ? 0 : Math.min(1, wanted);
+    const step = 1 - Math.exp(-dt / (target > this.look.glow ? GLOW_COMES : GLOW_GOES));
+    this.look.glow += (target - this.look.glow) * step;
     if (latest >= 0) this.look.glowColour.lerp(this.shellColour.setHex(SHELLS[latest]!.colour), step);
   }
 
