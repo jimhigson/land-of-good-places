@@ -36,7 +36,7 @@
  *      destinations spread over the whole park — grass, meadow, the gaps
  *      between attractions;
  *    - **nothing may become eccentric**: no weighted route may be longer than
- *      {@link OFF_PATH_COST_MULTIPLIER} (plus the smoother's own 8% allowance)
+ *      {@link OFF_PATH_COST_MULTIPLIER} (plus the smoother's own allowance)
  *      times the unweighted one. That bound is not a tuning knob, it is
  *      arithmetic — paving costs exactly the distance walked, so an optimal
  *      weighted route can never exceed the multiplier times the direct one —
@@ -50,6 +50,12 @@
  *    paving fraction. Two routers that ever stopped sharing the constant — the
  *    bug class CLAUDE.md names as this repo's most-cited — would part company
  *    here, on a number, rather than in somebody's play session.
+ *
+ * 4. **The middle of a path before its edge** (#1090, Jim, 25 December 2026:
+ *    *"weight the central 50% of the path higher than the edges, but edges
+ *    still higher than the grass"*): at least half the walks' length is in the
+ *    middle half, the same walks with the edge at the middle's price fail that
+ *    bar in the same run, and they are neither longer nor more on the grass.
  *
  * "On the paving" is asked of `pathGraph.ts`'s own `isOnPath`, the same
  * function the scenery placer uses, so this check cannot invent a second idea

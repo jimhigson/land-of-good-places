@@ -1,11 +1,11 @@
 import { Vector3 } from 'three';
 import type { ParkBoundary } from './boundary';
 import { DEFAULT_RULES } from '../physics/CharacterBody';
-import { GRAVITY, JUMP_SPEED } from '../core/constants';
+import { GRAVITY, JUMP_SPEED, MAIN_LOOP_WIDTH } from '../core/constants';
 import type { BodyShape, Physics } from '../physics/Physics';
 import { PIECE_CLOSURE, PIECE_SHEET, RouteShapes, distanceToOutline } from '../physics/shapes';
 import { heightAlongUp, upFor } from './up';
-import { forEachPavedDisc, OFF_PATH_COST_MULTIPLIER } from './paving';
+import { forEachPavedDisc, OFF_PATH_COST_MULTIPLIER, PATH_MIDDLE_SHARE, pathEdgeCost } from './paving';
 import type { RouteRequest } from './routeScheduler';
 
 /**
@@ -167,6 +167,9 @@ import type { RouteRequest } from './routeScheduler';
  * plainly see and walks her the long way about.
  */
 export const NAV_CELL = 0.5;
+/** Ground a path's edge covers, and ground its middle does ({@link NavGrid}'s `stampPaving`); 0 is off the paving. */
+const EDGE = 1;
+const MIDDLE = 2;
 /**
  * **How every lattice in the process has been built** — for the checks, which
  * count rather than time (`check:library`'s NAV REBUILDS). `full` is a whole
@@ -513,10 +516,14 @@ export const STAND_SEARCH_REACH = 2.2;
  * curve is a polygon on a lattice and refusing a chord for a few centimetres
  * of grass would emit a waypoint every half metre round the ring road.
  * Because each emitted segment is bounded against the legs beneath it, the
- * smoothed walk is never more than 8% dearer than the weighted route it
+ * smoothed walk is never more than 3% dearer than the weighted route it
  * smooths.
+ *
+ * It was 8% until a path's middle was priced apart from its edge (#1090): a
+ * chord half along an edge is only 10% dearer than the middle it left, so 8%
+ * pulled most walks straight back to the edge.
  */
-const SMOOTH_CORNER_TOLERANCE = 0.08;
+export const SMOOTH_CORNER_TOLERANCE = 0.03;
 
 /**
  * **A declared way between two levels** — a walk path, first point on one
@@ -691,7 +698,10 @@ export class NavGrid {
   private blocked = new Uint8Array(0);
   /** Per cell, while a whole lattice is laid: 1 where the space's edge takes the ground off the map (`stampBoundary`). */
   private edged = new Uint8Array(0);
+  /** What each cell's ground is: 0, {@link EDGE} or {@link MIDDLE}. */
   private paved = new Uint8Array(0);
+  /** What a metre of each costs, by that number. */
+  private readonly prices = [OFF_PATH_COST_MULTIPLIER, pathEdgeCost(), 1];
   private flatCost: number = OFF_PATH_COST_MULTIPLIER;
   private levelStart = new Int32Array(0);
   private nodeHeight = new Float32Array(0);
@@ -1515,8 +1525,7 @@ export class NavGrid {
         }
         if (this.layStep(lay, shapes, deadline)) pending.phase = 2;
       } else if (pending.phase === 2) {
-        forEachPavedDisc((x, z, radius) => this.stampCircle(x, z, radius, this.paved));
-        this.flatCost = this.paved.includes(1) ? 1 : OFF_PATH_COST_MULTIPLIER;
+        this.flatCost = this.stampPaving() ? 1 : OFF_PATH_COST_MULTIPLIER;
         pending.phase = 3;
       } else if (pending.phase === 3) {
         const lay = pending.lay;
@@ -2559,27 +2568,76 @@ export class NavGrid {
     this.pointJump = new Uint8Array(size);
   }
 
-  private stampCircle(x: number, z: number, radius: number, into: Uint8Array): void {
-    const minX = this.columnOf(x - radius);
-    const maxX = this.columnOf(x + radius);
-    const minZ = this.rowOf(z - radius);
-    const maxZ = this.rowOf(z + radius);
-    if (maxX < 0 || maxZ < 0 || minX >= this.cells || minZ >= this.cells) return;
+  /**
+   * **Which cells are a path's middle and which its edge** (#1090), into
+   * {@link paved}. True when there is any paving here.
+   *
+   * A cell is middle when it is at least {@link PATH_MIDDLE_SHARE} of its
+   * path's half width from the nearest ground that is **not paved** — not from
+   * the edge of its own ribbon, so where paths cross, run into each other or
+   * meet the plaza the whole patch is one paved area and no strip of "edge"
+   * runs across it. That distance is the greater of two that never overstate
+   * it: how deep the cell lies in the deepest of its discs (exact on a lone
+   * path, however it lies across the lattice), and a sweep over the lattice
+   * from the unpaved cells (what sees two ribbons as one).
+   */
+  private stampPaving(): boolean {
+    const side = this.cells;
+    const total = side * side;
+    // How far each cell is from unpaved ground, metres; 0 where unpaved.
+    const depth = new Float32Array(total);
+    // How far from it the middle begins, by the narrowest path over the cell.
+    const wanted = new Float32Array(total).fill(Infinity);
+    let any = false;
+    forEachPavedDisc((x, z, radius) => {
+      const fromX = Math.max(0, this.columnOf(x - radius));
+      const toX = Math.min(side - 1, this.columnOf(x + radius));
+      const fromZ = Math.max(0, this.rowOf(z - radius));
+      const toZ = Math.min(side - 1, this.rowOf(z + radius));
+      // The plaza is no path: its middle begins where the widest path's would.
+      const half = Math.min(radius, MAIN_LOOP_WIDTH / 2);
+      // Never a band too thin to hold a line of cell centres.
+      const begins = Math.min(half * PATH_MIDDLE_SHARE, Math.max(0, half - CELL / 2));
+      for (let cz = fromZ; cz <= toZ; cz += 1) {
+        const dz = this.originZ + cz * CELL - z;
+        for (let cx = fromX; cx <= toX; cx += 1) {
+          const dx = this.originX + cx * CELL - x;
+          const squared = dx * dx + dz * dz;
+          if (squared > radius * radius) continue;
+          const cell = cz * side + cx;
+          any = true;
+          this.paved[cell] = EDGE;
+          const deep = radius - Math.sqrt(squared);
+          if (deep > (depth[cell] ?? 0)) depth[cell] = deep;
+          if (begins < (wanted[cell] ?? 0)) wanted[cell] = begins;
+        }
+      }
+    });
+    if (!any) return false;
 
-    const fromX = minX < 0 ? 0 : minX;
-    const toX = maxX >= this.cells ? this.cells - 1 : maxX;
-    const fromZ = minZ < 0 ? 0 : minZ;
-    const toZ = maxZ >= this.cells ? this.cells - 1 : maxZ;
-    const radiusSquared = radius * radius;
-
-    for (let cz = fromZ; cz <= toZ; cz += 1) {
-      const dz = this.originZ + cz * CELL - z;
-      const row = cz * this.cells;
-      for (let cx = fromX; cx <= toX; cx += 1) {
-        const dx = this.originX + cx * CELL - x;
-        if (dx * dx + dz * dz <= radiusSquared) into[row + cx] = 1;
+    // The sweep: down the lattice and back up it, each paved cell a step
+    // further from the unpaved ground than its nearest neighbour towards it.
+    const steps = new Float32Array(total);
+    for (let cell = 0; cell < total; cell += 1) if (this.paved[cell] !== 0) steps[cell] = Infinity;
+    const D = CELL * Math.SQRT2;
+    const off = (cx: number, cz: number): number => (cx < 0 || cz < 0 || cx >= side || cz >= side ? Infinity : (steps[cz * side + cx] ?? 0));
+    for (let pass = 0; pass < 2; pass += 1) {
+      const back = pass === 0 ? -1 : 1;
+      for (let i = 0; i < total; i += 1) {
+        const cell = pass === 0 ? i : total - 1 - i;
+        if (steps[cell] === 0) continue;
+        const cx = cell % side;
+        const cz = (cell - cx) / side;
+        steps[cell] = Math.min(steps[cell] ?? 0, off(cx + back, cz) + CELL, off(cx, cz + back) + CELL, off(cx - 1, cz + back) + D, off(cx + 1, cz + back) + D);
       }
     }
+    for (let cell = 0; cell < total; cell += 1) {
+      if (this.paved[cell] === 0) continue;
+      // The unpaved cell's centre may lie up to a whole cell past the edge.
+      if (Math.max(depth[cell] ?? 0, (steps[cell] ?? 0) - CELL) >= (wanted[cell] ?? 0)) this.paved[cell] = MIDDLE;
+    }
+    this.prices[EDGE] = pathEdgeCost();
+    return true;
   }
 
   /** Marks every cell of `fromX..toX`, `fromZ..toZ` within `radius` of the segment. */
@@ -3278,11 +3336,11 @@ export class NavGrid {
   }
 
   /**
-   * What a metre of this cell costs, relative to a metre of paving
-   * (issue #416). One number, from `world/paving.ts`, for both movers.
+   * What a metre of this cell costs, relative to a metre down the middle of a
+   * path (issues #416, #1090). One number, from `world/paving.ts`, for both movers.
    */
   private costOf(cell: number): number {
-    return this.paved[cell] === 1 ? 1 : OFF_PATH_COST_MULTIPLIER;
+    return this.prices[this.paved[cell] ?? 0] ?? OFF_PATH_COST_MULTIPLIER;
   }
 
   /** Octile distance, in cells: exact for an eight-connected lattice. */

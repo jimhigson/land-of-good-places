@@ -9,19 +9,21 @@
  * before returning, so the park it was handed is the park the caller had.
  */
 import type { HeadlessPark } from '../park-harness.mts';
-import { MAX_ROUTE_WAYPOINTS, type NavGrid } from '../../src/world/NavGrid.ts';
+import { MAX_ROUTE_WAYPOINTS, SMOOTH_CORNER_TOLERANCE, type NavGrid } from '../../src/world/NavGrid.ts';
 import {
   OFF_PATH_COST_MULTIPLIER,
   forgetPavingForTesting,
   pavingSourceForTesting,
   publishPaving,
   pavingIsKnown,
+  setPathEdgeCostForTesting,
 } from '../../src/world/paving.ts';
 import { distanceToPath, pathCentreline } from '../../src/world/pathGraph.ts';
 import { JourneyPlanner } from '../../src/entities/npc/journey.ts';
 import { gardenAttractions } from '../../src/entities/npc/attractions.ts';
 import { SPACE_GARDEN } from '../../src/world/spaces.ts';
 import type { ClauseKind } from './checkScope.mts';
+import { pathZones, zoneShares } from './pathZones.mts';
 import { floorViewOf, standingLevel } from './floorUnderfoot.mts';
 // The probes, the routing, the paved-only lattice, the population and the bar
 // are the measure's own, moved out so the solver's desire paving asks exactly
@@ -44,6 +46,13 @@ import {
   type WalkView,
 } from '../../procgen/world/pavedRoutes.ts';
 
+
+/** How much of the walks' length must be in the middle half of a path (#1090): 56-64% over the 8 parks, 30-37% with the edge at the middle's price. */
+const MIDDLE_FLOOR = 0.5;
+/** How much longer, all told, keeping to the middle may make them: -0.7 to 0.6% over the 8 parks. */
+const MIDDLE_GROWTH = 0.03;
+/** How much more of the way may be grass: 0.2 points at most over the 8 parks (18.4% against 18.2%, park 10), and up to 2.2 less. */
+const MIDDLE_GRASS = 0.01;
 
 export interface PathPreferenceResult {
   /** The instrument could not measure (too few probes, no paving) — never a restart. */
@@ -321,6 +330,14 @@ export async function pathPreference(
     }
 
     const weightedHops = hops.map((hop) => trace(weighted, hop.fromX, hop.fromZ, hop.toX, hop.toZ));
+
+    // The same walks with a path's edge at the price of its middle: the router
+    // as it was before #1090, in this same park.
+    const zones = all ? pathZones() : null;
+    setPathEdgeCostForTesting(1);
+    const flat = all ? playerGrid() : null;
+    const flatRuns = flat ? probes.map((probe) => trace(flat, probe.ax, probe.az, probe.bx, probe.bz)) : [];
+    setPathEdgeCostForTesting();
 
     // Destinations for the reachability sweep are chosen *before* the paving is
     // forgotten, because they are chosen from the park, not from the router.
@@ -677,13 +694,10 @@ export async function pathPreference(
     );
 
     /**
-     * The arithmetic bound on eccentricity — see this file's header. `1.08` is
-     * `SMOOTH_CORNER_TOLERANCE` from `NavGrid`, the only slack the smoother is
-     * allowed, and it is written as a product rather than as a single number so
-     * that changing either constant moves this bar with it instead of leaving a
-     * stale one behind.
+     * The arithmetic bound on eccentricity — see this file's header:
+     * the grass's price, and the only slack the smoother is allowed.
      */
-    const DETOUR_CEILING = OFF_PATH_COST_MULTIPLIER * 1.08;
+    const DETOUR_CEILING = OFF_PATH_COST_MULTIPLIER * (1 + SMOOTH_CORNER_TOLERANCE);
     let longest = 0;
     let longestLabel = '';
     for (let i = 0; i < probes.length; i += 1) {
@@ -727,6 +741,22 @@ export async function pathPreference(
           `${((DETOUR_CEILING - 1) * 100).toFixed(0)}%`,
         'code',
       );
+
+      // The middle of a path before its edge (#1090), on the walk she is given,
+      // smoothed; where the middle is, asked of `pathZones.mts` and not of the
+      // router. The same bar must fail with the edge at the middle's price.
+      if (zones) {
+        const now = zoneShares(zones, weightedRuns.map((r) => r.path));
+        const was = zoneShares(zones, flatRuns.map((r) => r.path));
+        const pc = (v: number): string => `${(v * 100).toFixed(1)}%`;
+        const said = (s: typeof now): string => `${pc(s.middle)} middle, ${pc(s.edge)} edge, ${pc(s.grass)} grass, ${(s.metres / probes.length).toFixed(1)} m a walk`;
+        log(`  the ground walked on: ${said(now)}; with a path's edge at its middle's price: ${said(was)}`);
+        check(now.middle >= MIDDLE_FLOOR, `walks keep to the middle of the path: ${pc(now.middle)} of their length (at least ${pc(MIDDLE_FLOOR)})`, 'code');
+        check(was.middle < MIDDLE_FLOOR, `that is a real bar: with the edge at the middle's price they manage ${pc(was.middle)}`, 'code');
+        check(now.grass <= was.grass + MIDDLE_GRASS, `keeping to the middle takes nobody onto the grass: ${pc(now.grass)} of the way, against ${pc(was.grass)} (at most ${pc(MIDDLE_GRASS)} more)`, 'code');
+        const growth = now.metres / was.metres - 1;
+        check(growth <= MIDDLE_GROWTH, `and it is not a longer way round: the walks grew ${pc(growth)} (at most ${pc(MIDDLE_GROWTH)})`, 'code');
+      }
 
       // Reachability: a preference, not a wall.
       let lost = 0;

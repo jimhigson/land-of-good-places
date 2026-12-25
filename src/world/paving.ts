@@ -90,11 +90,38 @@
  */
 export const OFF_PATH_COST_MULTIPLIER = 1.6;
 
-// There is deliberately no `ON_PATH_COST_MULTIPLIER` beside it. Paving is not
-// priced, it *is* the unit — one cost unit per cell walked — and that is load
+/**
+ * **What a metre along a path's edge costs, as a multiple of a metre down its
+ * middle.** Jim, 25 December 2026 (#1090): *"weight the central 50% of the
+ * path higher than the edges, but edges still higher than the grass"*. The
+ * middle is the unit, 1. A small step, where grass is a big one: she keeps to
+ * the middle of the path she is on and does not go a longer way round for it.
+ * Measured over the 8 parks' junction-to-junction walks
+ * (`check:path-preference`), 25 Dec 2026: 27-35% of the way in the middle
+ * before, 56-64% at 1.2, for walks 0.1-1.5% longer.
+ */
+export const PATH_EDGE_COST_MULTIPLIER = 1.2;
+
+/** How much of a path's width is its middle: Jim's central 50%. */
+export const PATH_MIDDLE_SHARE = 0.5;
+
+let edgeCost = PATH_EDGE_COST_MULTIPLIER;
+
+/** What a lattice laid now prices a path's edge at ({@link PATH_EDGE_COST_MULTIPLIER}). */
+export function pathEdgeCost(): number {
+  return edgeCost;
+}
+
+/** **For checks only**: price the edge of a path for lattices laid from now on; 1 is the router as it was before #1090. */
+export function setPathEdgeCostForTesting(cost: number = PATH_EDGE_COST_MULTIPLIER): void {
+  edgeCost = cost;
+}
+
+// There is deliberately no `ON_PATH_COST_MULTIPLIER` beside it. The middle of
+// a path is not priced, it *is* the unit — one cost unit per cell walked — and that is load
 // bearing rather than tidy: `NavGrid`'s octile heuristic measures in cell units
 // at cost 1, so it only stays admissible (and A* only stays optimal) while
-// nothing is cheaper than paving. A constant here would invite someone to set
+// nothing is cheaper than that. A constant here would invite someone to set
 // it to 0.8 and quietly break the search.
 
 /** A round patch of paving, in world metres. */
