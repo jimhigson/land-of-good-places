@@ -108,7 +108,7 @@ export async function petSlide(
    * The companions she takes down with her: three out, and three different
    * species — one would not prove they do not pile up, and two of a kind would
    * not prove the spacing works for models of different heights. Granted the
-   * way the park grants them — `catchWildPet`, the roof garden's own route into
+   * way the park grants them — `invitePet`, the roof garden's own route into
    * the parade — rather than by building `ParadeMember`s here, so what rides
    * the slide is what a child who caught three animals has.
    *
@@ -1712,7 +1712,8 @@ export async function petSlide(
   for (const id of BEHIND) {
     const spec = shopItem(id);
     if (!spec) throw new Error(`check:pet-slide — no catalogue entry for ${id}`);
-    gameStore.catchWildPet(spec);
+    gameStore.invitePet(spec);
+    gameStore.petArrived();
   }
 
   log(
@@ -1732,7 +1733,8 @@ export async function petSlide(
     // Newest is the front of her line, so the one just caught is the one that
     // rides; the one before it goes into her backpack below, so the line out is
     // always {@link BEHIND} and this.
-    const caught = gameStore.catchWildPet(spec);
+    const caught = gameStore.invitePet(spec);
+    gameStore.petArrived();
     log(`  ${spec.displayName} (${id}) at the front of her line:`);
     descents.push({ id, name: spec.displayName, run: await ride(true) });
     // The control is the instrument's own proof, not a question about this park

@@ -6,16 +6,16 @@ import { gameStore } from '../../state';
 import { ARCADE_FLOOR_Y, ARCADE_ORIGIN_X, ARCADE_ORIGIN_Z, ARCADE_ROOM_INNER_X, ARCADE_ROOM_INNER_Z, arcadeFloorClear } from './layout';
 
 /**
- * **The wild Keeb-Kerb that wanders the arcade (#799).**
+ * **The Keeb-Kerb that wanders the arcade (#799).**
  *
  * Jim, 2 Dec 2026: *"The pet can be collected by catching it walking around
  * inside the arcade."* So this is a habitat for `WildPets`, the same class that
- * keeps the roof garden's bunnies: the same bursts, the same 80% flee, the same
- * tap and *"Catch it!"*, and catching it grants the same catalogue entry the
+ * keeps the roof garden's bunnies: the same pottering, the same
+ * tap and "Invite to join" (#1085), and it is the same catalogue entry the
  * parade and the beds build (`keebKerbPet.ts`). What is the arcade's own:
  *
  * - **No burrows.** It is simply in the room, standing, and never leaves.
- * - **One, and none once she has it** ({@link ownsKeebKerb}): caught, the room
+ * - **One, and none once she has it** ({@link ownsKeebKerb}): once it is hers, the room
  *   never grows another — nor if she came by one another way.
  * - **It keeps off everything solid and everywhere she must stand**: every run
  *   it considers is asked of the room's plan ({@link arcadeFloorClear}: the
@@ -67,7 +67,7 @@ function floorCells(): { x: number; z: number }[] {
 let reportedFailure: unknown = null;
 
 /**
- * **Asks for the wild Keeb-Kerb's body** — the Artist's file, a lazy part
+ * **Asks for the Keeb-Kerb's body** — the Artist's file, a lazy part
  * (`KEEB_KERB_PET_BODY`, `art/models/pets.ts`) — unless she has her Keeb-Kerb
  * already. The world asks once the arcade's room has loaded (she has come near
  * its door), so it is usually there before the iris opens; the room asks again
@@ -78,7 +78,7 @@ export function askForWildKeebKerb(): void {
   KEEB_KERB_PET_BODY.load().catch((error: unknown) => {
     if (error === reportedFailure) return;
     reportedFailure = error;
-    console.error('Land of Good Places: no wild Keeb-Kerb in the arcade yet — its body did not load; asked for again while she is in there', error);
+    console.error('Land of Good Places: no Keeb-Kerb in the arcade yet — its body did not load; asked for again while she is in there', error);
   });
 }
 

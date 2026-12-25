@@ -376,6 +376,11 @@ export class CuteODex {
     return this.reveals.length > 0 && !this.reveal.active && performance.now() >= this.nextRevealAt;
   }
 
+  /** {@link revealWaiting}, or will be in a moment: there is something still to show. */
+  get revealsLeft(): boolean {
+    return this.reveals.length > 0;
+  }
+
   /** A new thing is on screen — big, or flying home. Every press is for it. */
   get revealing(): boolean {
     return this.reveal.active;
@@ -679,6 +684,8 @@ export class CuteODex {
     if (event.repeat || event.metaKey || event.ctrlKey || event.altKey) return;
     const target = event.target as HTMLElement | null;
     if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return;
+    // The screen's buttons are off while a pet is being asked (`Game.tick`), and so is this one's key.
+    if (this.root.closest('[inert]')) return;
     // A new thing on screen: any key at all sends it home.
     if (this.reveal.active) {
       event.preventDefault();

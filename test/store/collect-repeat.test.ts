@@ -31,10 +31,11 @@ describe('collecting a thing', () => {
     expect(dexWhere(COOKIE.id, gameStore.get()), 'the tray shows no count').not.toMatch(/\d/);
   });
 
-  it('is told once for a pet bought and then caught, and she still gets both', () => {
+  it('is told once for two of one pet, and she still gets both', () => {
     listen();
     gameStore.buy(BUNNY);
-    gameStore.catchWildPet(BUNNY);
+    gameStore.invitePet(BUNNY);
+    gameStore.petArrived();
     expect(told).toEqual([BUNNY.id]);
     expect(gameStore.get().inventory.filter((item) => item.id === BUNNY.id)).toHaveLength(2);
   });

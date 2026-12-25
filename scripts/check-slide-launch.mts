@@ -168,7 +168,8 @@ async function ride(control: boolean, fps: number): Promise<ArmResult> {
   for (const id of ['pet.kitten', 'pet.bunny', 'pet.mouse']) {
     const spec = shopItem(id);
     if (!spec) throw new Error(`check:slide-launch — no catalogue entry for ${id}`);
-    gameStore.catchWildPet(spec);
+    gameStore.invitePet(spec);
+    gameStore.petArrived();
   }
   const parade = new Parade(player, world as never, camera);
   scene.add(parade.group);

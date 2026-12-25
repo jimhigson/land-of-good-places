@@ -472,6 +472,14 @@ type DeepLink =
    */
   | { readonly kind: 'cuteODex'; readonly all: boolean; readonly collect: readonly string[]; readonly show: string | null }
   /**
+   * `/invite` — in front of a pet, ready to be asked to join her (#1085).
+   * `?ask=` says which: `bunny`, `kitten`, `mouse`, `puff` or `ripika` on the
+   * castle's roof (a bunny if it is left out), `keebKerb` in the arcade,
+   * `axolotl` in the fountain, or `stall`, `toys` and `nursery` for the
+   * counters that have pets.
+   */
+  | { readonly kind: 'invite'; readonly ask: string }
+  /**
    * **A path this build does not answer** — a link from a newer build than
    * this one, or a typo. The boot has already waited for any newer build and
    * taken it (`bootstrap.ts`, `updateGateSetup.ts`), so this is the build the
@@ -503,6 +511,7 @@ const OTHER_DEEP_LINKS: { readonly [P in OtherDeepLinkPath]: (search: string) =>
   '/keeb-kerb': parseKeebKerbLink,
   // No `pos` is the ordinary `/map`, not a mistake to warn about.
   '/map': (search) => ({ kind: 'map', spawn: new URLSearchParams(search).has('pos') ? parseDebugSpawn(search) : null }),
+  '/invite': (search) => ({ kind: 'invite', ask: new URLSearchParams(search).get('ask') ?? 'bunny' }),
   '/selfie': (search) => ({ kind: 'selfie', spawn: new URLSearchParams(search).has('pos') ? parseDebugSpawn(search) : null }),
   '/cute-o-dex': (search) => {
     const params = new URLSearchParams(search);
@@ -1088,22 +1097,22 @@ function grantDebugPets(search: string): void {
   // the first grant, not after, so an exception midway cannot leave granted
   // pets in a still-savable session. See `makeSessionUnsavable` for why this
   // link needs it when `/spawn` does not: `continueGame` hydrates the **real
-  // profile** before `launchGame` runs, `catchWildPetOnce` bumps the revision
+  // profile** before `launchGame` runs, `givePetOnce` bumps the revision
   // the autosave is gated on, and the inventory is part of `SaveFile` — so
   // without this, `…/hotel-suite?pets=12` typed against production on the
   // machine holding Eleri's save would give her twelve companions for ever,
   // with no inverse.
   makeSessionUnsavable();
-  // `catchWildPetOnce` is what `/slide-with-pets` grants through — the store's
+  // `givePetOnce` is what `/slide-with-pets` grants through — the store's
   // own "already got one" test, so pasting the link twice does not double the
   // line. Past the catalogue's length that stops adding, which is the honest
   // answer: there are only so many different companions to own. Quietly, as
   // the showcase stocks: a link that hands her pets is setting a scene, not
-  // her catching them, so no Cute-o-dex reveal is queued for each.
+  // her asking them, so no Cute-o-dex reveal is queued for each.
   gameStore.quietly(() => {
     for (let i = 0; i < wanted; i += 1) {
       const spec = companions[i % companions.length];
-      if (spec !== undefined) gameStore.catchWildPetOnce(spec);
+      if (spec !== undefined) gameStore.givePetOnce(spec);
     }
   });
   gameStore.setCarried(null);
@@ -1162,7 +1171,7 @@ const MAX_DEBUG_PETS = 40;
  * the front of her line is the one that rides, and a puff frames nothing like
  * a mouse. `/slide?seed=1&pet=puff` puts the biggest companion there is on
  * park 1's slide, straight away. Granted the same way as `?pets=` (the store's
- * own `catchWildPetOnce`, newest at the front of the line), and the session is
+ * own `givePetOnce`, newest at the front of the line), and the session is
  * made unsavable for the same reason: a link typed on the machine holding
  * Eleri's save must not hand her a pet for ever.
  *
@@ -1188,9 +1197,9 @@ function grantDebugPet(search: string): void {
   const found = specs.flatMap(({ spec }) => (spec === null ? [] : [spec]));
   if (found.length === 0) return;
   makeSessionUnsavable();
-  // Quietly, like `?pets=`: setting a scene, not a catch to reveal.
+  // Quietly, like `?pets=`: setting a scene, not a find to reveal.
   gameStore.quietly(() => {
-    for (const spec of found) gameStore.catchWildPetOnce(spec);
+    for (const spec of found) gameStore.givePetOnce(spec);
   });
   gameStore.setCarried(null);
 }
@@ -1965,6 +1974,11 @@ async function finishLaunch(
         if (!queued) console.error('Land of Good Places: /keeb-kerb did not enter the arcade — see Arcade.requestEnter (she may be riding, or a change of space is already running).');
         break;
       }
+      case 'invite':
+        if (!game.enterInviteSpawn(deepLink.ask)) {
+          console.error(`Land of Good Places: /invite?ask=${deepLink.ask} put her nowhere: there is no such pet to ask, or she could not be taken there. See Game.enterInviteSpawn.`);
+        }
+        break;
       case 'cuteODex':
         if (deepLink.collect.length > 0) collectForDeepLink(deepLink.collect);
         else if (deepLink.show === null) game.cuteODex.openBook();
