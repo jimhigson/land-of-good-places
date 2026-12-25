@@ -157,6 +157,12 @@ hand-kept table. So `build:parks` owns it.
   are aborted unseen. So the answer is the sequential one. Measured on seeds
   2 and 13, sequential against 3 lanes: the same restarts (0 and 3), digests,
   files and attempt logs. Seed 13 went from 378 s to 224 s.
+- **Many parks at once.** On GitHub, `solve-parks.yml` (started by hand)
+  solves a branch's parks one runner per seed and hands back one artifact. On a
+  Mac, `pnpm run solve:parks` runs `LGP_PROCS` solves in all (3 by default),
+  shared by every seed. Measured on 25 December: 6 at once used 5.8 GB, about
+  2.2 GB for the largest, and ran a solve about 1.7 times slower on a busy
+  14-core Mac.
 - **The file is then proven**: its hydrate digest must equal the solve's,
   with nothing searched. A perturbed-file control runs once per build.
 - **What the file and the manifest carry.** The file carries `restart` and
