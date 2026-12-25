@@ -556,6 +556,7 @@ export class PreviewStage {
     const group = new Group();
 
     const kid = createKid({
+      seasonalHat: false,
       skin: choice.skin,
       hair: choice.hair,
       hairStyle: choice.hairStyle,

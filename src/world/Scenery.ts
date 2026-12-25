@@ -96,6 +96,8 @@ export interface ClimbableTreeSeed {
   readonly canopyTopY: number;
   /** The trunk's radius at its foot, so a caller can stand a character just outside it. */
   readonly trunkRadius: number;
+  /** What it is drawn from, in the flat frame `x`/`z` are in — for its chip's picture (`createTreeModel`). */
+  readonly parts: readonly TreePart[];
 }
 
 /**
@@ -620,7 +622,7 @@ function buildFoliage(
     const parts = tree.parts;
     const refs = fileTreeParts(parts, { trunk: trunks, round: roundCanopies, cone: coneCanopies });
     if (tree.topBallRadius >= CLIMBABLE_MIN_CANOPY_RADIUS) {
-      climbableTrees.push({ x, z, canopyTopY: tree.topBallTopY, trunkRadius: 0.55 * lean });
+      climbableTrees.push({ x, z, canopyTopY: tree.topBallTopY, trunkRadius: 0.55 * lean, parts });
     }
     occluderFlat.set(x, tree.wideCentreY, z);
     placeOnSphere(occluderFlat, 0, occluderCentre, occluderSpin);

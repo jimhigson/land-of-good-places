@@ -6,8 +6,7 @@ import type { Expression } from '../../art/style/faces';
 import { createJetpack, type JetpackHandle } from '../../art/models/jetpack';
 import { coloursOf } from '../../art/models/parachute';
 import { createParachutePack, type ParachutePackHandle } from '../../art/models/parachutePack';
-import { PET_CLOTHES, loadPetClothes, measurePetFit, wearOutfit, type PetFit, type WornOutfit } from '../../art/models/petClothes';
-import { petClothesLive } from '../../state/petClothesPreview';
+import { PET_CLOTHES, loadPetClothes, measurePetFit, needsPetClothes, outfitToDraw, wearOutfit, type PetFit, type WornOutfit } from '../../art/models/petClothes';
 import type { PetOutfit } from '../../state/types';
 import { KID_HEIGHT } from '../../art/models/kid';
 import { BUILDING_STEP_UP } from '../../core/constants';
@@ -569,6 +568,9 @@ export class ParadeMember {
     // same reason. `null` for anything that is not a pet with a body to dress.
     this.fit = measurePetFit(item.id, this.handle);
 
+    // Bare-headed in December it has a Santa hat, whoever's pet it is.
+    this.wear(undefined);
+
     // Stagger the first joyful face so eight toys do not all beam at once.
     this.joyCountdown = 2 + Math.random() * 7;
     this.root.scale.setScalar(0.001);
@@ -579,17 +581,18 @@ export class ParadeMember {
    * `Parade` hands every member its saved outfit on each store change, so a
    * pet that has just chosen comes away from the wardrobe wearing it, and one
    * loaded from a save walks out dressed. A no-op when nothing has changed,
-   * and nothing at all is drawn while the clothes are not live
-   * (`petClothesLive`): the outfit is saved, not shown.
+   * and what it chose is not drawn while the clothes are not live: the outfit
+   * is saved, not shown (`outfitToDraw`, which also gives the December hat).
    */
-  wear(outfit: PetOutfit | undefined): void {
-    const key = petClothesLive() && outfit && this.fit ? JSON.stringify(outfit) : '';
+  wear(chosen: PetOutfit | undefined): void {
+    const outfit = outfitToDraw(chosen);
+    const key = outfit && this.fit ? JSON.stringify(outfit) : '';
     if (key === this.wornKey) return;
     // The real clothes are a chunk of their own (`PET_CLOTHES`): until they
     // are here she wears nothing rather than a stand-in, and puts on the
     // newest outfit she was handed the moment they arrive.
-    this.waitingFor = outfit;
-    if (key && !PET_CLOTHES.loaded) {
+    this.waitingFor = chosen;
+    if (key && outfit && needsPetClothes(outfit) && !PET_CLOTHES.loaded) {
       loadPetClothes().then(
         () => {
           // Gone from the parade while they were on their way: nothing to dress.

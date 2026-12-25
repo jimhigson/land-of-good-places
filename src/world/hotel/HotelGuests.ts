@@ -2,6 +2,7 @@ import type { Object3D } from 'three';
 import { NPC_RADIUS } from '../../core/constants';
 import { Rng } from '../../core/mathUtils';
 import { createPet, type PetKind } from '../../art/models/pets';
+import { dressForSeason } from '../../art/models/petClothes';
 import { CharacterModel } from '../../entities/CharacterModel';
 import {
   characterModelAvatar,
@@ -163,6 +164,7 @@ export function hotelResidents(
       const seed = 0x6035 + index * 977;
       const rng = new Rng(seed);
       const pet = createPet(kind);
+      dressForSeason(`pet.${kind}`, pet);
       parent.add(pet.root);
       residents.push({
         name: GUEST_NAMES[(index - 1) % GUEST_NAMES.length] ?? 'Pet',

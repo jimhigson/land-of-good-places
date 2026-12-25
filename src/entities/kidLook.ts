@@ -87,6 +87,7 @@ export function kidLookOf(state: Readonly<GameState>): KidLook {
 /** A fresh kid built and dressed as `look`, standing still. */
 export function createKidWithLook(look: KidLook): KidHandle {
   const kid = createKid({
+    seasonalHat: false,
     skin: look.skin,
     hair: look.hair,
     hairStyle: look.hairStyle,

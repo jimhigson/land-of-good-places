@@ -1665,7 +1665,7 @@ let worstFloor = 0;
     wallZ: LIFT_DOOR_Z,
     yaw: LIFT_OUT_YAW,
     topOfScale: CASTLE_FLOORS.length - 1,
-    labels: CASTLE_FLOORS.map((floor) => ({ at: floor.index, text: floor.glyph })),
+    labels: CASTLE_FLOORS.map((floor) => ({ at: floor.index, icon: floor.glyph })),
   });
   alcove.root.updateMatrixWorld(true);
 

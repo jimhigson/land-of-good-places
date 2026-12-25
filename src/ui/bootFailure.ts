@@ -1,5 +1,6 @@
 import { parkUnavailableIn } from '../world/prebuilt/parkUnavailable';
 import { showParkUnavailable } from './ParkUnavailableScreen';
+import { iconSvg } from '../core/icons';
 
 /**
  * The apology card, for when the park cannot be opened at all.
@@ -41,7 +42,7 @@ export function showBootFailure(error: unknown): void {
       '<div class="boot-card" role="alert"><h1>Oh no!</h1>' +
       '<p class="boot-sub">The park could not open.</p>' +
       '<button type="button" class="shop-buy park-unavailable-go boot-again">' +
-      '<span class="emoji">🔄</span><span>Try again</span></button>' +
+      `<span class="emoji">${iconSvg('retry')}</span><span>Try again</span></button>` +
       '<p class="boot-hint">It tries again by itself when the internet is back.</p></div>';
     splash.querySelector('.boot-again')?.addEventListener('click', () => location.reload());
   }

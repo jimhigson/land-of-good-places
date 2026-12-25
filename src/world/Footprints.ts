@@ -1,0 +1,129 @@
+import { CircleGeometry, DynamicDrawUsage, InstancedMesh, Matrix4, MeshStandardMaterial, Vector3 } from 'three';
+import { PALETTE } from '../core/palette';
+import type { Parade } from '../entities/parade/Parade';
+import { CULLS_ITSELF } from './cullSquares';
+import { pointIsOnDrawnPath } from './paving';
+import { altitudeAt, terrainHeight, terrainNormal } from './terrain';
+
+/**
+ * **Footprints in the Christmas snow**, behind her and behind her pets (Jim,
+ * 25 Dec 2026: *"should leave footprints up to a certain max number"*).
+ *
+ * One instanced mesh of {@link MAX_PRINTS}, allocated once and written round
+ * and round: when it is full, the oldest print goes as a new one arrives. A
+ * print is made for every step's worth of ground somebody covers, left foot
+ * then right, and only on bare lawn: never on the paving, nor in the air, nor on
+ * anything stood on above the ground. It lies in the plane of the ground there.
+ */
+
+const MAX_PRINTS = 400;
+/** How far off the ground a foot may be and still be standing on the lawn, metres: the drawn lawn is a mesh, and its hills cut corners. */
+const ON_THE_GROUND = 0.16;
+/** Further than this in one frame is a teleport, not a step, metres. */
+const TOO_FAR = 3;
+/** Clear of the lawn, metres; the material's offset does the rest at a distance. */
+const LIFT = 0.012;
+
+/** A pair of feet: how far apart its prints are, how far each is to its side, and how big. Metres. */
+interface Feet {
+  readonly step: number;
+  readonly stance: number;
+  readonly length: number;
+  readonly width: number;
+}
+const HERS: Feet = { step: 0.62, stance: 0.17, length: 0.36, width: 0.22 };
+const A_PETS: Feet = { step: 0.4, stance: 0.11, length: 0.17, width: 0.15 };
+
+/** Where somebody's last print was, and which foot made it. */
+interface Trail {
+  x: number;
+  z: number;
+  side: 1 | -1;
+}
+
+const _up = /* @__PURE__ */ new Vector3();
+const _ahead = /* @__PURE__ */ new Vector3();
+const _right = /* @__PURE__ */ new Vector3();
+const _matrix = /* @__PURE__ */ new Matrix4();
+
+export class Footprints {
+  readonly mesh: InstancedMesh;
+  /** Her line, once there is one (`World.attachParade`). */
+  parade: Parade | null = null;
+
+  private readonly trails = new WeakMap<Readonly<Vector3>, Trail>();
+  private next = 0;
+
+  constructor() {
+    // Lying in its own x/z plane, a metre long and wide, facing +y.
+    const print = new CircleGeometry(0.5, 12).rotateX(-Math.PI / 2); // flat-ok: the print's own frame, laid along the ground's normal by `press`
+    const material = new MeshStandardMaterial({
+      color: PALETTE.snowPrint,
+      roughness: 1,
+      metalness: 0,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    });
+    this.mesh = new InstancedMesh(print, material, MAX_PRINTS);
+    this.mesh.name = 'footprints';
+    this.mesh.userData[CULLS_ITSELF] = 'footprints: rewritten as she walks';
+    this.mesh.count = 0;
+    this.mesh.instanceMatrix.setUsage(DynamicDrawUsage);
+    this.mesh.receiveShadow = true;
+    // They are wherever she has been; a box round them would have to be remade with every step.
+    this.mesh.frustumCulled = false;
+  }
+
+  update(player: Readonly<Vector3>): void {
+    this.follow(player, HERS);
+    if (this.parade) for (const pet of this.parade.standing()) this.follow(pet, A_PETS);
+  }
+
+  private follow(who: Readonly<Vector3>, feet: Feet): void {
+    const trail = this.trails.get(who);
+    if (!trail) {
+      this.trails.set(who, { x: who.x, z: who.z, side: 1 });
+      return;
+    }
+    const dx = who.x - trail.x;
+    const dz = who.z - trail.z;
+    const walked = Math.hypot(dx, dz);
+    if (walked < feet.step) return;
+    trail.x = who.x;
+    trail.z = who.z;
+    if (walked > TOO_FAR) return;
+    trail.side = trail.side === 1 ? -1 : 1;
+    this.press(who, dx / walked, dz / walked, trail.side, feet);
+  }
+
+  private press(who: Readonly<Vector3>, aheadX: number, aheadZ: number, side: number, feet: Feet): void {
+    const x = who.x - aheadZ * feet.stance * side;
+    const z = who.z + aheadX * feet.stance * side;
+    const offTheGround = altitudeAt(who.x, who.y, who.z) - altitudeAt(who.x, terrainHeight(who.x, who.z), who.z);
+    if (Math.abs(offTheGround) > ON_THE_GROUND) return;
+    if (pointIsOnDrawnPath(x, z, 'kerb') || pointIsOnDrawnPath(x, z, 'surface')) return;
+
+    terrainNormal(x, z, _up);
+    // Which way she is going, along the slope of the ground.
+    _ahead.set(aheadX, 0, aheadZ);
+    _ahead.addScaledVector(_up, -_ahead.dot(_up)).normalize();
+    _right.crossVectors(_up, _ahead);
+    // The plane she is stood on, carried across to the foot.
+    const y = who.y - (_up.x * (x - who.x) + _up.z * (z - who.z)) / _up.y;
+    _matrix.makeBasis(_right.multiplyScalar(feet.width), _up, _ahead.multiplyScalar(feet.length));
+    _matrix.setPosition(x + _up.x * LIFT, y + _up.y * LIFT, z + _up.z * LIFT);
+
+    this.mesh.setMatrixAt(this.next, _matrix);
+    this.mesh.instanceMatrix.addUpdateRange(this.next * 16, 16);
+    this.mesh.instanceMatrix.needsUpdate = true;
+    this.next = (this.next + 1) % MAX_PRINTS;
+    if (this.mesh.count < MAX_PRINTS) this.mesh.count += 1;
+  }
+
+  dispose(): void {
+    this.mesh.geometry.dispose();
+    (this.mesh.material as MeshStandardMaterial).dispose();
+    this.mesh.dispose();
+  }
+}

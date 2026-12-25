@@ -1,6 +1,9 @@
 import type { FrameContext, GameSystem } from '../core/types';
 import type { FloorInfo, LiftPanelMode, LiftPanelSource } from '../world/building/liftRide';
 import { playLiftDing, playOpenChime } from './chime';
+import { iconSvg } from '../core/icons';
+import { thingIcon } from './thingIcon';
+import { LIFT_THING } from '../world/lift/LiftAlcove';
 
 /**
  * The lift's control panel — a lovely toy version of a real one.
@@ -66,7 +69,8 @@ export class LiftPanel implements GameSystem {
     head.className = 'lift-head';
     const glyph = document.createElement('span');
     glyph.className = 'lift-head-glyph';
-    glyph.textContent = '🛗';
+    // The lift's own doors (`ui/thingIcon.ts`), the emoji only without WebGL.
+    glyph.append(thingIcon(LIFT_THING, 'lift'));
     this.indicator = document.createElement('span');
     this.indicator.className = 'lift-indicator';
     head.append(glyph, this.indicator);
@@ -193,7 +197,7 @@ export class LiftPanel implements GameSystem {
     button.dataset.here = 'false';
     button.setAttribute('aria-label', `Go to ${floor.name}`);
     button.innerHTML =
-      `<span class="lift-floor-disc">${floor.glyph}</span>` +
+      `<span class="lift-floor-disc">${floor.icon ? iconSvg(floor.icon) : floor.glyph}</span>` +
       `<span class="lift-floor-name">${floor.name}</span>` +
       '<span class="lift-floor-here">you are here</span>';
     button.addEventListener('click', () => {

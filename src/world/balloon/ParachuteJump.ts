@@ -245,6 +245,11 @@ export class ParachuteJump {
     return this.spot;
   }
 
+  /** Where each of her line is coming down, once she has picked her spot — for an instrument. */
+  get petLandingSpots(): { x: number; z: number }[] {
+    return this.drops.flatMap((drop) => (drop.spot ? [{ x: drop.spot.x, z: drop.spot.z }] : []));
+  }
+
   /** Her height over the ground under her, metres. */
   get heightNow(): number {
     return this.height;
