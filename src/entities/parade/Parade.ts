@@ -427,31 +427,28 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
    * **Every one of her line under its own parachute, this frame** — jumping out
    * of the hot air balloon (`world/balloon/ParachuteJump.ts`, Jim 21 Dec 2026:
    * *"Pets get them too (smaller ones)"*). Called every frame of the descent
-   * with the seat each one floats in by its place in her line, and how far the
-   * chutes are open; each member draws its own chute, in its own colours
-   * ({@link ParadeMember.setParachute}). The slide's way exactly
-   * ({@link ridePetsDownSlide}): the ride offers seats, the parade puts the
-   * animals in them, and nothing crosses back but the count.
+   * with the seat each one floats in by its place in her line. The slide's way
+   * exactly ({@link ridePetsDownSlide}): the ride offers seats, the parade puts
+   * the animals in them. The ride draws the chutes, each hung from the pack its
+   * wearer has on ({@link chuteWearer}).
    */
-  carryUnderChutes(seatFor: (slot: number, seat: CompanionSeat) => void, open: number): number {
+  carryUnderChutes(seatFor: (slot: number, seat: CompanionSeat) => void): number {
     for (let slot = 0; slot < this.members.length; slot += 1) {
       const member = this.members[slot]!;
       seatFor(slot, this.chuteSeat);
       member.rideSeat(this.chuteSeat);
-      member.setParachute(open);
     }
     return this.members.length;
   }
 
   /**
    * **Down, round her** — the parachutes' landing: each of her line where it
-   * came down, its chute folded away, its body put on the ground it fits on
+   * came down, its body put on the ground it fits on
    * there (`ParadeMember.placeAt`), and her line formed up behind her where
    * there is room ({@link formUpBehind}), so they walk on with her.
    */
   private landEveryone(): void {
     for (const member of this.members) {
-      member.setParachute(0);
       if (!member.onSeat) continue;
       member.leaveSeat();
       const at = member.root.position;
@@ -461,6 +458,11 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
     this.signature = null;
     this.sync(gameStore.get());
     this.rippleHop();
+  }
+
+  /** The `slot`-th of her line, to hang under a parachute of its own. */
+  chuteWearer(slot: number): ParadeMember | null {
+    return this.members[slot] ?? null;
   }
 
   /** The seat {@link carryUnderChutes} fills for each of her line in turn. */

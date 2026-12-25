@@ -58,7 +58,7 @@ import { KID_REST_GAZE_PITCH } from '../art/models/kid';
  * player on a cushion and by the library's children alike. The dining pose's
  * skeleton with the eating taken out; see {@link applyListeningPose}.
  *
- * `'hanging'` is **under a parachute**: both hands up on the lines, legs
+ * `'hanging'` is **under a parachute**: both hands out on its straps, legs
  * dangling and kicking a little, looking down at the park she is floating
  * over — see {@link applyHangingPose}.
  *
@@ -681,13 +681,13 @@ export function applyListeningPose(model: RidePoseTarget, elapsed: number): void
 
 /**
  * **Under a parachute** (Jim, 21 Dec 2026: jump out of the hot air balloon,
- * *"pets get them too"*): both hands up holding the lines where they meet
- * above her head, legs hanging straight down and kicking a little, alternately,
+ * *"pets get them too"*): both hands out holding the straps that
+ * run from the pack on her back up past her head, legs hanging straight down and kicking a little, alternately,
  * as a child dangling does, and her chin down at the park she is floating over.
  *
- * The chute's lines meet at her hands (`parachute.ts`'s origin), so the arms
- * go straight up — further up than the seated "holding on" pose's — rather
- * than out. The body is pinned to rest for the reason {@link
+ * Her arms are short and her head is big: her hands reach the straps out
+ * beside her cheeks (`parachutePackDimensions.ts`'s `PACK_RISER`), not over
+ * her head. The body is pinned to rest for the reason {@link
  * applyListeningPose} pins it: nothing else here should breathe or squash her
  * while she hangs.
  */
@@ -699,8 +699,8 @@ export function applyHangingPose(model: RidePoseTarget, elapsed: number): void {
   model.body.scale.set(1, 1, 1);
   model.leftArm.rotation.x = HANG_ARM_X;
   model.rightArm.rotation.x = HANG_ARM_X;
-  model.leftArm.rotation.z = HANG_ARM_IN;
-  model.rightArm.rotation.z = -HANG_ARM_IN;
+  model.leftArm.rotation.z = -HANG_ARM_OUT;
+  model.rightArm.rotation.z = HANG_ARM_OUT;
   const kick = Math.sin(elapsed * HANG_KICK_RATE) * HANG_KICK;
   model.leftLeg.rotation.x = kick;
   model.rightLeg.rotation.x = -kick;
@@ -708,10 +708,10 @@ export function applyHangingPose(model: RidePoseTarget, elapsed: number): void {
   model.head.rotation.z = 0;
 }
 
-/** Her arms straight up to the lines, radians about the shoulder (negative raises, as the seated pose's -2.5 does). */
-const HANG_ARM_X = -2.95;
-/** …and tipped in a touch towards each other, to her two hands' meeting points. */
-const HANG_ARM_IN = 0.18;
+/** Her arms out to the sides and up to the straps, radians about the shoulder… */
+const HANG_ARM_OUT = 2.1;
+/** …and back a little, where the straps run. */
+const HANG_ARM_X = 0.35;
 /** The dangling kick: how far each leg swings, radians, and how fast, radians a second. */
 const HANG_KICK = 0.16;
 const HANG_KICK_RATE = 2.4;

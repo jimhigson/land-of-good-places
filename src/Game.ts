@@ -170,6 +170,9 @@ const CRUISER_CLOSE_IN_BY = 0.6;
 const CRUISER_OUT_OF_HER_EYES_SECONDS = 1.2;
 /** Her model is not drawn while the moving view is this near her eyes, metres: it would be inside her head. */
 const CRUISER_HIDE_HER_WITHIN = 0.9;
+/** Under her parachute the haze is pushed all the way out from this high up, metres ({@link Game.aloft}). */
+const PARACHUTE_HAZE_HEIGHT = 20;
+
 /**
  * The hot air balloon's close shot as she gets in and out: half-width and
  * half-height round her, metres — her and the basket beside her.
@@ -1481,7 +1484,7 @@ export class Game {
         cullCrowdsFor(scene, camera);
         chooseBridgeLevels(scene, camera);
         chooseFarScenery(scene, camera);
-        this.world.dayNight.fitFogTo(camera, false);
+        this.world.dayNight.fitFogTo(camera, 1);
         this.sky.setView(skyViewFor(camera, this.camera.forward));
         renderer.setRenderTarget(target);
         renderer.clear(true, true, true);
@@ -1492,7 +1495,7 @@ export class Game {
         cullCrowdsFor(scene, own);
         chooseBridgeLevels(scene, own);
         chooseFarScenery(scene, own);
-        this.world.dayNight.fitFogTo(own, own === this.camera.camera);
+        this.world.dayNight.fitFogTo(own, this.aloft(own));
         this.sky.setView(skyViewFor(this.cameraOverride, this.camera.forward));
       },
       warm: (renderer, camera, target) => {
@@ -3265,6 +3268,17 @@ export class Game {
   }
 
   /**
+   * How far the haze is pushed out for `camera` (`DayNight.fitFogTo`): all the
+   * way for a ride's own; not at all for the follow camera, whose view is from
+   * the ground — except while it follows her down under her parachute, when it
+   * is as high as she is and eases back to the ground's own as she lands.
+   */
+  private aloft(camera: PerspectiveCamera): number {
+    if (camera !== this.camera.camera) return 1;
+    return smoothstep(0, PARACHUTE_HAZE_HEIGHT, this.world.balloon?.parachute?.heightNow ?? 0);
+  }
+
+  /**
    * What drawing the park tells the simulation about the camera, before the
    * draw: only the children this camera can see are drawn (step 4 of
    * docs/perf/FRAME-DROPS-2026-11.md; `check:crowd-cull`) — the same call picks
@@ -3281,7 +3295,7 @@ export class Game {
     cullCrowdsFor(this.engine.scene, camera);
     chooseBridgeLevels(this.engine.scene, camera);
     chooseFarScenery(this.engine.scene, camera);
-    this.world.dayNight.fitFogTo(camera, camera === this.camera.camera);
+    this.world.dayNight.fitFogTo(camera, this.aloft(camera));
     noteNpcViewCamera(camera);
     return camera;
   }
