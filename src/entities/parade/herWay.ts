@@ -7,7 +7,8 @@
  * tap-walk's own route (`TapNavigator.wayAhead`) when she is walking to a
  * tapped spot, or else the walk she is asked for this frame
  * (`Player.walkAsked`) — the stick or the keys, straight on. A polyline in
- * plan, from her feet, and nothing at all while she is not going anywhere.
+ * plan, from her feet. While she stands, it is the space in front of her
+ * ({@link HerWay.setFacing}): she may set off into it, and nobody stands there.
  *
  * A pet asks it two things: how far along her way and how far off it a point
  * is ({@link HerWay.project}), and where a point along it, set out to one side,
@@ -15,6 +16,7 @@
  * {@link HerWay.lane}.
  */
 import { PLAYER_RADIUS } from '../../core/constants';
+import { segmentDistance } from './petFooting';
 
 /** Seconds of her walk looked ahead: enough for a pet to trot a body's width aside before she arrives. */
 export const LOOK_AHEAD_SECONDS = 0.9;
@@ -28,6 +30,12 @@ const LOOK_AHEAD_MOST = 7;
  * by her shoulder is a pet in her way.
  */
 export const LANE_SLACK = 0.25;
+/**
+ * **The space in front of her while she stands**, metres from her middle: her
+ * next couple of strides. Jim, 25 Dec 2026: *"when the player turns around,
+ * they should never occupy a space in front of the player while stationary"*.
+ */
+const IN_FRONT = 3.2;
 /** The most points her way is cut into: a tap route's corners, and the stick's one straight. */
 const MOST_POINTS = 24;
 
@@ -38,6 +46,9 @@ export class HerWay {
   private readonly lengths: number[] = [];
   /** How fast she will cover it, m/s: never under a stroll, so a turn from standing still counts. */
   speed = 0;
+
+  /** She is standing, and this is only the space she faces ({@link setFacing}). */
+  facingOnly = false;
 
   /** True while she is about to walk somewhere: there is a way to keep out of. */
   get moving(): boolean {
@@ -67,6 +78,26 @@ export class HerWay {
     this.points.length = 0;
     this.lengths.length = 0;
     this.speed = 0;
+    this.facingOnly = false;
+  }
+
+  /** The space in front of her as she stands at `(x, z)` facing `facing`: where she goes if she sets off. */
+  setFacing(x: number, z: number, facing: number, speed: number): void {
+    this.setStraight(x, z, Math.sin(facing), Math.cos(facing), speed, IN_FRONT);
+    this.facingOnly = true;
+  }
+
+  /** Would a straight walk from `(ax, az)` to `(bx, bz)` go through her, for a body of `radius`? She stands at the start of her way. */
+  crossesHer(ax: number, az: number, bx: number, bz: number, radius: number): boolean {
+    const x = this.points[0]!;
+    const z = this.points[1]!;
+    return segmentDistance(x, z, ax, az, bx, bz) < Math.min(Math.hypot(ax - x, az - z), PLAYER_RADIUS + radius + 0.1) - 0.05;
+  }
+
+  /** Is a body of `radius` at `(x, z)` in her way? Where it is against it, into `at`. */
+  blocks(x: number, z: number, radius: number, at: WayPoint): boolean {
+    this.project(x, z, at);
+    return at.along > 0 && at.along < this.length && at.off < HerWay.lane(radius);
   }
 
   /** Her way along a route already laid out from her feet (`x, z` pairs). */
@@ -78,11 +109,10 @@ export class HerWay {
   }
 
   /** Her way straight on from `(x, z)` along `(dirX, dirZ)` (any length), at `speed` m/s. */
-  setStraight(x: number, z: number, dirX: number, dirZ: number, speed: number): void {
+  setStraight(x: number, z: number, dirX: number, dirZ: number, speed: number, reach = HerWay.reachFor(speed)): void {
     this.clear();
     const length = Math.hypot(dirX, dirZ);
     if (length < 1e-9) return;
-    const reach = HerWay.reachFor(speed);
     this.add(x, z);
     this.add(x + (dirX / length) * reach, z + (dirZ / length) * reach);
     this.speed = speed;

@@ -54,136 +54,20 @@
 import './headless-canvas.mjs';
 import { writeFileSync } from 'node:fs';
 
-function seededStream(start: number): () => number {
-  let state = start >>> 0;
-  return () => {
-    state = (state + 0x6d2b79f5) >>> 0;
-    let t = state;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-// Deterministic: the park build spends Math.random on every UUID.
-Math.random = seededStream(0x51ed);
-
 const QUICK = process.argv.includes('--quick');
 const JSON_OUT = process.argv.find((a) => a.startsWith('--json='))?.slice('--json='.length) ?? null;
 const ONLY = process.argv.find((a) => a.startsWith('--only='))?.slice('--only='.length) ?? null;
 
-const { Vector3 } = await import('three');
-const { buildHeadlessPark, quietly } = await import('./park-harness.mts');
-const { Player } = await import('../src/entities/Player.ts');
-const { TapNavigator } = await import('../src/entities/TapNavigator.ts');
-const { FrameStrides } = await import('../src/entities/frameStrides.ts');
-const { playerNavGrid } = await import('../src/world/playerLattice.ts');
-const { PLAYER_RADIUS } = await import('../src/core/constants.ts');
-const { KID_HEIGHT } = await import('../src/art/models/kidHeight.ts');
-const { gameStore } = await import('../src/state/index.ts');
-const { SAVE_VERSION } = await import('../src/state/save.ts');
-const { shopItem } = await import('../src/world/building/shops/catalogue.ts');
-const { Parade } = await import('../src/entities/parade/Parade.ts');
-const { PARADE_MEMBER_RADIUS } = await import('../src/core/constants.ts');
-const { DEFAULT_RULES } = await import('../src/physics/CharacterBody.ts');
-const { terrainHeight } = await import('../src/world/terrain.ts');
+const { Vector3, PLAYER_RADIUS, KID_HEIGHT, PARADE_MEMBER_RADIUS, DEFAULT_RULES, terrainHeight, world, physics, player, navGrid, navigator, parade, wired, step, thumb, letGo, held, letOut } = await import('./pet-rig.mts');
 
-// `--off`: this build's give-way and pottering switched off (`GIVE_WAY`), a
+// `--off`: this build's give-way switched off (`GIVE_WAY`), a
 // control in the same build as the measurement; absent on a build without them.
 if (process.argv.includes('--off')) {
-  const member = (await import('../src/entities/parade/ParadeMember.ts')) as { GIVE_WAY?: { enabled: boolean; potter: boolean } };
+  const member = (await import('../src/entities/parade/ParadeMember.ts')) as { GIVE_WAY?: { enabled: boolean } };
   if (!member.GIVE_WAY) throw new Error('measure:pets-give-way: --off asked of a build with no GIVE_WAY switch');
   member.GIVE_WAY.enabled = false;
-  member.GIVE_WAY.potter = false;
-  process.stderr.write('measure:pets-give-way: --off: give-way and pottering switched OFF (control)\n');
+  process.stderr.write('measure:pets-give-way: --off: give-way switched OFF (control)\n');
 }
-
-const park = quietly(() => buildHeadlessPark());
-const world = park.world;
-const physics = world.physics;
-const camera = park.camera;
-const player = quietly(() => new Player(physics, camera, new Vector3(0, 0, 0)));
-park.scene.add(player.group);
-quietly(() => world.attachPlayer(player));
-if (player.riding) quietly(() => player.endRide({ x: 0, y: terrainHeight(0, 0), z: 0 } as never));
-if (player.riding) throw new Error('measure:pets-give-way: she is still riding after endRide — nothing below could move her');
-const navGrid = quietly(() => playerNavGrid(world));
-
-/** The input surface `Player` and `TapNavigator` use: a thumb on the stick, or the navigator's own move. */
-const input = {
-  thumbX: 0,
-  thumbY: 0,
-  navX: 0,
-  navY: 0,
-  manualMoveActive: false,
-  sprint: false,
-  jumpAsked: false,
-  jumpNow: false,
-  get moveX(): number {
-    return this.manualMoveActive ? this.thumbX : this.navX;
-  },
-  get moveY(): number {
-    return this.manualMoveActive ? this.thumbY : this.navY;
-  },
-  pressVirtual(action: string): void {
-    if (action === 'jump') this.jumpAsked = true;
-  },
-  beginFrame(): void {
-    this.jumpNow = this.jumpAsked;
-    this.jumpAsked = false;
-  },
-  setNavigationMove(x: number, y: number): void {
-    const length = Math.hypot(x, y);
-    this.navX = length > 1 ? x / length : x;
-    this.navY = length > 1 ? y / length : y;
-  },
-  setNavigationSprint(active: boolean): void {
-    this.sprint = active;
-  },
-  holdMovement(): void {},
-  isDown(action: string): boolean {
-    return action === 'sprint' && this.sprint;
-  },
-  justPressed(action: string): boolean {
-    return action === 'jump' && this.jumpNow;
-  },
-};
-const navigator = quietly(() => new TapNavigator(player, camera, input as never, navGrid));
-const strides = new FrameStrides();
-
-// Nobody else in the park: every child of the crowd and their pets out of the world.
-let outOfThePark = 0;
-physics.flush();
-physics.world.forEachCollider((collider) => {
-  const what = physics.infoOf(collider)?.what ?? '';
-  if (what.startsWith('child: ') || what.startsWith('pet of ')) {
-    collider.setEnabled(false);
-    outOfThePark += 1;
-  }
-});
-if (outOfThePark === 0) throw new Error('measure:pets-give-way: found no crowd to take out of the park — has its naming changed?');
-
-// Her four pets, bought as a child buys them.
-gameStore.hydrate({ v: SAVE_VERSION, at: 0, purchases: 0, game: {}, flags: {} });
-gameStore.earn(10000);
-const PET_IDS = ['pet.bunny', 'pet.kitten', 'pet.mouse', 'pet.puff'];
-for (const id of PET_IDS) {
-  const spec = shopItem(id);
-  if (!spec || gameStore.buy(spec).outcome !== 'kept') throw new Error(`measure:pets-give-way: could not buy ${id}`);
-}
-gameStore.setCarried(null);
-const petUids = gameStore.get().inventory.filter((item) => PET_IDS.includes(item.id)).map((item) => item.uid);
-if (petUids.length !== PET_IDS.length) throw new Error(`measure:pets-give-way: bought ${petUids.length} pets of ${PET_IDS.length}`);
-
-const parade = quietly(() => new Parade(player, world, camera));
-park.scene.add(parade.group);
-parade.setNavGrid(navGrid);
-world.attachParade(parade);
-// Wired as `Game` wires it, where the build has the wiring.
-const wiring = parade as unknown as { watchWayAhead?: (way: (out: number[], reach: number) => number) => void };
-const navWay = navigator as unknown as { wayAhead?: (out: number[], reach: number) => number };
-const wired = typeof wiring.watchWayAhead === 'function' && typeof navWay.wayAhead === 'function';
-if (wired) wiring.watchWayAhead!((out, reach) => navWay.wayAhead!(out, reach));
-process.stderr.write(`measure:pets-give-way: ${outOfThePark} of the crowd out of the park; her tap route ${wired ? 'IS' : 'is NOT'} handed to her line (Game's wiring ${wired ? 'present' : 'absent on this build'})\n`);
 
 // ---------------------------------------------------------------- private reads
 interface MemberView {
@@ -240,26 +124,9 @@ function watchHops(m: MemberView): void {
   };
 }
 const desired = (player as unknown as { desiredVelocity: InstanceType<typeof Vector3> }).desiredVelocity;
-const herBody = (player as unknown as { body: { move: (...args: unknown[]) => void } }).body;
 const nav = navigator as unknown as { route: Float32Array; routeIndex: number; routeLength: number; target: InstanceType<typeof Vector3> };
 
-/** Held up by a pet: her own move told the world somebody took most of her walk. */
-let inHerMove = false;
 let heldThisFrame = false;
-const realMove = herBody.move.bind(herBody);
-herBody.move = (...args: unknown[]): void => {
-  inHerMove = true;
-  try {
-    realMove(...args);
-  } finally {
-    inHerMove = false;
-  }
-};
-const realNote = physics.noteHeldUp.bind(physics);
-physics.noteHeldUp = ((by, walker) => {
-  if (inHerMove) heldThisFrame = true;
-  realNote(by, walker);
-}) as typeof physics.noteHeldUp;
 
 // ---------------------------------------------------------------- the arena
 const HER = { radius: PLAYER_RADIUS, height: KID_HEIGHT };
@@ -310,7 +177,6 @@ process.stderr.write(`measure:pets-give-way: arena at (${arena.x.toFixed(1)}, ${
 
 // ---------------------------------------------------------------- one run
 const DT = 1 / 60;
-const context = { dt: DT, timeScale: 1, elapsed: 0, input: input as never, playerPosition: player.position, cameraForward: camera.forward, frame: 0 };
 
 type Phase =
   | { readonly kind: 'walk'; readonly turn: number; readonly seconds: number }
@@ -342,24 +208,6 @@ interface Tally {
   unfinished: number;
 }
 const newTally = (): Tally => ({ runs: 0, frames: 0, heldFrames: 0, heldEpisodes: 0, touchFrames: 0, touchEpisodes: 0, slowedSeconds: 0, lostMetres: 0, lostSeconds: 0, closestAhead: Infinity, meetings: 0, strayMax: 0, idleSeconds: 0, intoBackpack: 0, unfinished: 0 });
-
-/** The stick held along world `(dx, dz)`, solved against the camera's ground basis. */
-function thumb(dx: number, dz: number): void {
-  const r = camera.right;
-  const f = camera.forward;
-  const length = Math.hypot(dx, dz) || 1;
-  const ux = dx / length;
-  const uz = dz / length;
-  const det = r.x * f.z - f.x * r.z;
-  input.thumbX = (ux * f.z - f.x * uz) / det;
-  input.thumbY = (r.x * uz - ux * r.z) / det;
-  input.manualMoveActive = true;
-}
-function letGo(): void {
-  input.thumbX = 0;
-  input.thumbY = 0;
-  input.manualMoveActive = false;
-}
 
 /** Her way ahead, as x,z pairs from her feet: along her stick, or her tap route, out to `reach` metres. */
 function wayAhead(reach: number, out: number[]): void {
@@ -417,23 +265,16 @@ const MEET_AHEAD = 1.2;
 const TOUCH = 0.03;
 
 function frame(): void {
-  context.dt = DT;
-  context.elapsed += DT;
-  context.frame += 1;
-  input.beginFrame();
-  heldThisFrame = false;
-  strides.step(context as never, navigator, player, parade);
-  parade.update(context as never);
-  physics.step(DT);
+  held.now = false;
+  step(DT);
+  heldThisFrame = held.now;
 }
 
 /** Puts her at the arena's middle facing `facing`, her line formed up behind her (or out of the park with `count` 0). */
-function startAt(facing: number, count: number): void {
+async function startAt(facing: number, count: number): Promise<void> {
   navigator.cancel();
   letGo();
-  for (let i = 0; i < petUids.length; i += 1) gameStore.setFollowing(petUids[i]!, i < count);
-  // The poof of any that went in: never part of a run.
-  for (let i = 0; i < 30; i += 1) frame();
+  await letOut(count);
   player.teleportTo(arena.x, arena.y, arena.z, facing);
   physics.step(0);
   parade.formUpAroundHer();
@@ -441,8 +282,8 @@ function startAt(facing: number, count: number): void {
   for (let i = 0; i < 6; i += 1) frame();
 }
 
-function runScenario(scenario: Scenario, bearing: number, count: number, tally: Tally, baseline: { metres: number; seconds: number } | null): { metres: number; seconds: number } {
-  startAt(bearing, count);
+async function runScenario(scenario: Scenario, bearing: number, count: number, tally: Tally, baseline: { metres: number; seconds: number } | null): Promise<{ metres: number; seconds: number }> {
+  await startAt(bearing, count);
   const fx = Math.sin(bearing);
   const fz = Math.cos(bearing);
   if (scenario.ahead) {
@@ -619,10 +460,10 @@ for (const scenario of SCENARIOS) {
   const family = newTally();
   for (const bearing of BEARINGS) {
     // The same walk with nobody out: what she would have covered, and when she would have arrived.
-    const alone = runScenario(scenario, bearing, 0, newTally(), null);
+    const alone = await runScenario(scenario, bearing, 0, newTally(), null);
     for (const count of COUNTS) {
       const tally = newTally();
-      runScenario(scenario, bearing, count, tally, alone);
+      await runScenario(scenario, bearing, count, tally, alone);
       merge(family, tally);
       let perCount = byCount.get(count);
       if (!perCount) byCount.set(count, (perCount = newTally()));

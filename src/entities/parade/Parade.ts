@@ -8,6 +8,9 @@ import { DEFAULT_RULES } from '../../physics/CharacterBody';
 import type { PetBedSpot, PetParadeLink } from '../../world/hotel/Hotel';
 import type { PetSlideLink, RiderBody, SlideSeat, SlideSeatFor } from '../../world/slide/petRiders';
 
+/** Scratch for `Parade.offScreen` and for falling in. */
+const _screen = new Vector3();
+const _join = new Vector3();
 /** Scratch for {@link Parade.nearestRiderBody}, so a per-frame call allocates nothing. */
 const SLIDE_BODY_BOX = new Box3();
 import { modelReady, shopItem, type ShopItem } from '../../world/building/shops/catalogue';
@@ -19,6 +22,8 @@ import { BUILDING_STEP_UP, PLAYER_MAX_SPEED, PLAYER_RADIUS, PLAYER_SPRINT_MULTIP
 import { PlayerTrail } from './trail';
 import { ParadeMember, type BedPhase, type PetTablePlace, type Taken } from './ParadeMember';
 import { HerWay } from './herWay';
+import type { Interest } from './interests';
+import type { Surroundings } from './petWander';
 import { BackpackPeek } from './BackpackPeek';
 import { MAX_PARADE_VISIBLE } from './paradeCap';
 import { PetRoute } from './petRoute';
@@ -154,6 +159,17 @@ const LINE_CLEARANCE = 0.1;
 /** Moving faster than this with nothing asked of her (coasting to a stop, a scripted step), her velocity is still a way ahead, m/s. */
 const COAST_SPEED = 0.5;
 
+/** She has stopped, not paused, after this long: the next walk is counted from there, seconds. */
+const STOPPED_SECONDS = 0.9;
+/** Going round and round, this share of the ground she covers counts as distance walked. */
+const ROUND_AND_ROUND = 1 / 3;
+/** How often the park is asked what there is to look at near her, seconds, and how far out, metres. */
+const NOTICE_SECONDS = 1.5;
+const NOTICE_REACH = 16;
+/** Further back along her line than this from its place, a pet runs along the line, not straight at it, metres; and how far on along it. */
+const RUN_ALONG = 3.5;
+const RUN_ALONG_AIM = 3;
+
 /** How wide a member's solid body is: as wide as it is drawn, and never under {@link MEMBER_RADIUS}. The one owner. */
 const solidRadius = (member: ParadeMember): number => Math.max(member.bodyRadius, MEMBER_RADIUS);
 
@@ -206,6 +222,15 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
    */
   keepStandSpotsClear(test: (x: number, z: number, radius: number) => boolean): void {
     this.standSpots = test;
+  }
+
+  /**
+   * **What there is to look at near her** — `Game` hands over the park's own
+   * answer (`interests.ts`'s `parkInterests`): everything within `reach`
+   * metres of `(x, z)`, into `out`. Asked every second or two.
+   */
+  lookOutFor(notice: (x: number, z: number, reach: number, out: Interest[]) => void): void {
+    this.notice = notice;
   }
 
   /**
@@ -358,8 +383,25 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
   /** Where she is about to walk, this frame ({@link readHerWay}). */
   private readonly herWay = new HerWay();
   private readonly routeScratch: number[] = [];
-  /** How long she has stood still on her own feet, seconds: her line potters about once she has. */
+  /** How long she has stood still on her own feet, seconds: her pets go about their own business once she has. */
   private stillFor = 0;
+  /** Where she last stood, how much ground she has covered since, and how far that is as a walk, metres ({@link readHerWay}). */
+  private readonly setOffFrom = new Vector3();
+  private readonly herLast = new Vector3();
+  private covered = 0;
+  private walked = 0;
+  /** What there is to look at near her ({@link lookOutFor}), the others and her last: refilled every {@link NOTICE_SECONDS}. */
+  private notice: ((x: number, z: number, reach: number, out: Interest[]) => void) | null = null;
+  private readonly nearby: Interest[] = [];
+  private noticeIn = 0;
+  private readonly her: Interest;
+  /** Each pet as something for the others to look at, by uid. */
+  private readonly asInterest = new Map<string, Interest>();
+  /** Everybody out, in the order the line stands ({@link closeUp}). */
+  private readonly lining: ParadeMember[] = [];
+  /** Whose turn it is to look for somewhere to go: one a frame. */
+  private turn = 0;
+  private readonly around: Surroundings;
   /**
    * **Another of her line is going to `(x, z)`** — its target, wherever it is
    * aiming this frame (its place, a spot out of her way, a spot it potters
@@ -378,6 +420,8 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
     this.world = world;
     this.camera = camera;
     this.group.name = 'parade';
+    this.her = { id: 'her', kind: 'her', at: player.position, radius: PLAYER_RADIUS };
+    this.around = { her: player.position, way: this.herWay, stillFor: 0, walked: 0, nearby: this.nearby, keepOff: null, keepClear: null, fallenIn: 0, turn: false };
 
     // The anchor is a closure, not a captured `Group` — see `WornHat.ts`'s
     // doc comment on the same pattern. It reads `player.model.backpackAnchor`
@@ -1035,6 +1079,7 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
     const sprint = PLAYER_MAX_SPEED * PLAYER_SPRINT_MULTIPLIER;
     const followPace = pace > sprint ? (sprint / pace) ** 2 : 1;
     this.readHerWay(dt);
+    this.lookAbout(dt);
 
     // How far from her, in plan, the furthest of her line already out stands
     // — of the members before this one in the loop, which is slot order
@@ -1060,6 +1105,7 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
       const bed = member.bedSpot;
       const place = member.tablePlace;
       member.followsLine = false;
+      member.anyPace();
       // **A companion on the ginormous slide (#468) is aimed at nothing at
       // all.** The ride has already written its seat on the chute and the
       // member ignores {@link ParadeMember.target} while it is riding, so
@@ -1104,10 +1150,18 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
         this.routes.get(member.uid)?.clear();
       }
       else {
-        member.followsLine = this.aimAt(member, dt) && member.offset <= this.trail.length;
-        // Standing still, she has her line potter about near her; walking,
-        // it keeps out of where she is about to go.
-        member.potter(dt, this.stillFor, her, this.offLimits, this.standSpots, this.taken);
+        // Falling in behind her, or off about its own business near her
+        // (`petWander.ts`) — and out of where she is about to go either way.
+        this.around.turn = member.slot === this.turn;
+        if (member.wander.follows(dt, member.root.position, this.around) || member.wander.coming) {
+          if (member.replan) this.routes.get(member.uid)?.clear();
+          member.replan = false;
+          member.catchUp(pace);
+          member.followsLine = this.aimAt(member, dt) && member.offset <= this.trail.length;
+        } else {
+          this.routes.get(member.uid)?.clear();
+          member.stroll(dt, this.around, this.taken);
+        }
         member.giveWay(dt, this.herWay, this.offLimits, this.standSpots, this.taken);
       }
       // Out of anybody's way first: where it stands aside is where it aims.
@@ -1145,6 +1199,7 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
     if (player.riding || player.isFlying) {
       way.clear();
       this.stillFor = 0;
+      this.setOff();
       return;
     }
     const her = player.position;
@@ -1156,8 +1211,81 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
     if (routed >= 2) way.setRoute(this.routeScratch, routed, Math.max(speed, PLAYER_MAX_SPEED));
     else if (askedSpeed > 0.05) way.setStraight(her.x, her.z, asked.x, asked.z, askedSpeed);
     else if (pace > COAST_SPEED) way.setStraight(her.x, her.z, player.velocity.x, player.velocity.z, pace);
-    else way.clear();
+    else way.setFacing(her.x, her.z, player.facing, PLAYER_MAX_SPEED);
     this.stillFor = player.isStandingStill && routed < 2 ? this.stillFor + dt : 0;
+    // How far she has walked since she last stood: as the crow flies, so
+    // stepping this way and that on the spot is not a walk — or a share of the
+    // ground covered, so round and round the fountain is one in the end.
+    this.covered += Math.hypot(her.x - this.herLast.x, her.z - this.herLast.z);
+    this.herLast.copy(her);
+    if (this.stillFor > STOPPED_SECONDS) this.setOff();
+    this.walked = Math.max(Math.hypot(her.x - this.setOffFrom.x, her.z - this.setOffFrom.z), this.covered * ROUND_AND_ROUND);
+  }
+
+  /** Any walk of hers is counted from here. */
+  private setOff(): void {
+    this.setOffFrom.copy(this.player.position);
+    this.herLast.copy(this.player.position);
+    this.covered = 0;
+    this.walked = 0;
+  }
+
+  /** What each pet has round it this frame: whose turn it is to think, and what there is to look at. */
+  private lookAbout(dt: number): void {
+    const around = this.around;
+    around.stillFor = this.stillFor;
+    around.walked = this.walked;
+    around.keepOff = this.offLimits;
+    around.keepClear = this.standSpots;
+    this.turn = (this.turn + 1) % Math.max(1, this.members.length);
+    this.closeUp();
+    this.noticeIn -= dt;
+    if (this.noticeIn > 0 || this.members.length === 0) return;
+    this.noticeIn = NOTICE_SECONDS;
+    this.nearby.length = 0;
+    const her = this.player.position;
+    this.notice?.(her.x, her.z, NOTICE_REACH, this.nearby);
+    for (const member of this.members) {
+      if (!member.placed || member.waiting || member.onSeat || member.onSlide) continue;
+      let interest = this.asInterest.get(member.uid);
+      if (!interest || interest.at !== member.root.position) this.asInterest.set(member.uid, (interest = { id: `pet:${member.uid}`, kind: 'pet', at: member.root.position, radius: solidRadius(member) }));
+      this.nearby.push(interest);
+    }
+    this.nearby.push(this.her);
+  }
+
+  /**
+   * **The line closes up** whenever anybody falls in or drops out of it: in
+   * the order they fell in, so whoever is with her walks right behind her and
+   * whoever comes running joins the end. Places kept by who was bought first
+   * had late ones stuck behind the pets walking in front of their gap.
+   */
+  private closeUp(): void {
+    let changed = this.lining.length !== this.members.length;
+    for (const member of this.members) if (member.lineKey !== this.lineKey(member)) changed = true;
+    // Somebody running up behind another who is ahead of it on the ground she
+    // walked, and after it in the line: they change places, never push past.
+    for (let i = 1; i < this.lining.length && !changed; i += 1) {
+      const a = this.lining[i - 1]!;
+      const b = this.lining[i]!;
+      if (!b.wander.inLine || a.alongTrail <= b.alongTrail + 0.5) continue;
+      const was = a.wander.fellIn;
+      a.wander.fellIn = b.wander.fellIn;
+      b.wander.fellIn = was;
+      changed = true;
+    }
+    if (changed) this.layOutLine();
+  }
+
+  /** In line in the order they fell in; everybody else after them. */
+  private lineKey(member: ParadeMember): number {
+    return member.wander.inLine ? member.wander.fellIn : Number.MAX_SAFE_INTEGER;
+  }
+
+  /** Is this spot off her screen — where a pet may be brought along without her seeing it go? */
+  private offScreen(at: Readonly<Vector3>): boolean {
+    const p = _screen.copy(at).project(this.camera.camera);
+    return Math.abs(p.x) > 1.1 || Math.abs(p.y) > 1.1 || p.z > 1;
   }
 
   /**
@@ -1297,7 +1425,12 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
     }
 
     // On the line: the trail is this animal's route, and it is already on it.
-    if (this.trail.distanceTo(member.root.position.x, member.root.position.z) <= ON_LINE_RADIUS) {
+    const onLine = this.trail.distanceTo(member.root.position.x, member.root.position.z) <= ON_LINE_RADIUS;
+    member.alongTrail = onLine ? this.trail.nearestBehind : Number.POSITIVE_INFINITY;
+    if (onLine) {
+      // Well back along it, having fallen in late: along the ground she
+      // covered, bend by bend, never straight across to its place.
+      if (this.trail.nearestBehind - member.offset > RUN_ALONG) this.trail.sample(this.trail.nearestBehind - RUN_ALONG_AIM, member.target);
       this.routes.get(member.uid)?.clear();
       this.routing.onLine += 1;
       return true;
@@ -1310,7 +1443,19 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
       this.routing.steppedBack += 1;
       return true;
     }
-    // Off it: walk back on, round whatever is in the way.
+    // Off it, with clear ground to the line she walked: straight across to
+    // that, a little further on, and along it from there. Her line passes
+    // near wherever it was wandering, so this is how it nearly always falls in.
+    const nearest = Math.max(member.offset, this.trail.nearestBehind);
+    if (this.trail.sample(Math.max(member.offset, nearest - member.cutAhead(RUN_ALONG_AIM)), _join) && member.cutsAcross(_join, dt)) {
+      this.routes.get(member.uid)?.clear();
+      this.routing.steppedBack += 1;
+      return true;
+    }
+    // Off it: walk back on, round whatever is in the way — to the nearest of
+    // the ground she walked when it has fallen in, not to a place in her line
+    // that slides away as fast as the route to it is found.
+    if (member.wander.inLine) this.trail.sample(nearest, member.target);
     this.routeTo(member, member.target, dt);
     return true;
   }
@@ -1418,6 +1563,8 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
   }
 
   private catchUpAfterTeleport(): void {
+    this.setOff();
+    this.noticeIn = 0;
     this.formUpBehind();
     for (const member of this.members) {
       if (member.onSlide || member.onSeat || member.bedSpot || member.tablePlace) continue;
@@ -1592,6 +1739,7 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
       // route it was walking goes with it rather than waiting in the map for a
       // body that is not coming back.
       this.routes.delete(member.uid);
+      this.asInterest.delete(member.uid);
     }
 
     // --- joiners ------------------------------------------------------------
@@ -1627,6 +1775,7 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
       const member = new ParadeMember(item.uid, catalogue);
       // Never put down on the railway: asked as it stands when it is put down,
       // so a `keepOff` given after it joined holds too.
+      member.unseen = () => this.offScreen(member.root.position);
       member.keepOff = (x, y, z, radius) => this.offLimits?.(x, y, z, radius) ?? false;
       // Solid, as everybody is: as wide as it is drawn, as tall as it stands.
       const radius = solidRadius(member);
@@ -1694,21 +1843,11 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
    * hole in the line and the other gets walked through.
    */
   private spaceOut(): void {
-    // Along her trail: never nearer her, or the one ahead, than their two
-    // bodies and {@link LINE_CLEARANCE}, so nobody starts touching.
-    let offset = 0;
-    let ahead = PLAYER_RADIUS;
-    let gap = LEAD_GAP;
-    this.members.forEach((member, index) => {
-      const radius = solidRadius(member);
-      offset += Math.max(gap, ahead + radius + LINE_CLEARANCE);
-      ahead = radius;
-      gap = BASE_GAP + member.height * 0.5;
-      member.slot = index;
-      member.offset = offset;
+    this.layOutLine();
+    for (const member of this.members) {
       // A brand new member has never been positioned. Drop it straight onto its
       // spot so it pops into the line rather than flying in from the origin.
-      if (member.placed) return;
+      if (member.placed) continue;
       // Placing a brand-new member: the trail point itself, never a route.
       // There is no body to route *from* yet — `placeAt` is what first gives
       // it one — and a member dropped onto the line is by construction on it.
@@ -1723,6 +1862,29 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink {
         member.target.z,
         this.player.group.rotation.y,
       );
+    }
+  }
+
+  /** Every member's place along her trail, from the order the line stands in. */
+  private layOutLine(): void {
+    this.lining.length = 0;
+    this.lining.push(...this.members);
+    // Newest first among those that fell in together (`sort` keeps their order).
+    this.lining.sort((a, b) => this.lineKey(a) - this.lineKey(b));
+    // Along her trail: never nearer her, or the one ahead, than their two
+    // bodies and {@link LINE_CLEARANCE}, so nobody starts touching.
+    let offset = 0;
+    let ahead = PLAYER_RADIUS;
+    let gap = LEAD_GAP;
+    this.lining.forEach((member, index) => {
+      const radius = solidRadius(member);
+      offset += Math.max(gap, ahead + radius + LINE_CLEARANCE);
+      ahead = radius;
+      gap = BASE_GAP + member.height * 0.5;
+      member.slot = index;
+      member.offset = offset;
+      if (member.wander.inLine) this.around.fallenIn = member.wander.fellIn = index + 1;
+      member.lineKey = this.lineKey(member);
     });
   }
 }

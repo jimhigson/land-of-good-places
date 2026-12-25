@@ -56,6 +56,8 @@ import { CuteODex, Hud, LiftPanel, ScreenControls, TapBurst, WhatsNew } from './
 import { DressUpScene } from './ui/DressUpScene';
 import { FastForwardOverlay } from './ui/FastForward';
 import type { PrizeParadeItem } from './ui/DexPrize';
+import { parkInterests, type Interest } from './entities/parade/interests';
+import { terrainHeight } from './world/terrain';
 import { catalogueThing, iconWarmPending, queueIconWarm, warmIcons } from './ui/thingIcon';
 import { ActionChips, chipThings } from './ui/ActionChips';
 import { ParkMap, type ParkStand } from './ui/ParkMap';
@@ -704,8 +706,13 @@ export class Game {
     this.parade.keepStandSpotsClear((x, z, radius) => {
       const y = this.player.position.y;
       if (doorwayTapTarget(this.world.doorwayExits, x, y, z)) return true;
-      return this.currentZones().some((zone) => Math.hypot(zone.standX - x, zone.standZ - z) < radius + PLAYER_RADIUS);
+      // A flower she could pick is stood at anywhere round it: a pet sniffing it is in nobody's place.
+      return this.currentZones().some((zone) => !zone.id.startsWith('flower:') && Math.hypot(zone.standX - x, zone.standZ - z) < radius + PLAYER_RADIUS);
     });
+    // And what there is for them to go and look at (Jim, 25 Dec 2026): what
+    // the park already knows is there.
+    const known = new Map<string, Interest>();
+    this.parade.lookOutFor((x, z, reach, out) => parkInterests(this.world, this.currentZones(), terrainHeight, known, x, z, reach, out));
     // "Catch it!" runs her to the wild pet (Jim, 20 Dec 2026: *"your player
     // moves quickly towards it and catches it"*): her ordinary tap-walk at
     // full speed (7.4 m/s, a catch range in about a second), hands off until
