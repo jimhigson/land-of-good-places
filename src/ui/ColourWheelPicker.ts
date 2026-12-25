@@ -1,4 +1,5 @@
 import { hexToCss } from '../core/palette';
+import { screens, workedBy } from '../core/input/Screens';
 import { hexToHsv, hsvToHex } from './colour';
 
 /**
@@ -36,21 +37,9 @@ import { hexToHsv, hsvToHex } from './colour';
  * <hue at V=1>)` is not an approximation of the value ramp, it *is* the value
  * ramp — every stop along it is a real, reachable HSV colour.
  *
- * **Keyboard fallback (documented tradeoff).** The rest of the game's
- * pickers (face paint, hair style) use arrow-keys-move-the-selection + E-to-
- * pick, because they choose among a short discrete list. A colour wheel has
- * no such list — there is nothing to "move a cursor onto and then commit",
- * because dragging already commits continuously, the same way clicking a
- * curated swatch commits immediately with no separate confirm step. So here
- * the arrows drive the value directly, in coarse fixed steps, rather than
- * moving between discrete options:
- *   - **wheel focused:** ← / → step hue by 15°, ↑ / ↓ step richness
- *     (saturation) by 10%, Home goes fully pale, End goes fully rich.
- *   - **brightness bar focused:** ← / ↓ darker, → / ↑ brighter, by 10% a
- *     step, Home/End to the ends.
- * Every step fires the same live `onChange` a drag does, so a keyboard-only
- * child sees the result exactly as it happens, with no separate step to
- * confirm it.
+ * **A stick or the arrows** slide over the wheel and along the bar just as a
+ * finger does, changing the colour as they go. The use button goes on from the
+ * wheel to the bar to Done, and B or Escape shuts it (`core/input/Screens.ts`).
  */
 export interface ColourWheelPickerHandlers {
   /** Fires continuously — on every drag step and every coarse key step. */
@@ -66,10 +55,10 @@ export interface ColourWheelPickerHandlers {
   onOpenChange?(open: boolean): void;
 }
 
-/** Hue steps left/right on the wheel move by, in degrees. */
-const HUE_STEP = 15;
-/** Saturation/value steps a key press moves by. */
-const AXIS_STEP = 0.1;
+/** How far a stick or an arrow slides over the wheel in a second, in its radii. */
+const WHEEL_SPEED = 0.9;
+/** ...and along the brightness bar, in its lengths. */
+const BAR_SPEED = 0.6;
 
 export class ColourWheelPicker {
   /** The swatch-styled button that opens the panel. Append beside the curated swatches. */
@@ -86,6 +75,7 @@ export class ColourWheelPicker {
 
   private readonly handlers: ColourWheelPickerHandlers;
   private open = false;
+  private leaveScreens: (() => void) | null = null;
   private h = 0;
   private s = 0;
   private v = 1;
@@ -164,14 +154,7 @@ export class ColourWheelPicker {
     // `toggle`) — it, not this class, knows the field's *current* colour to
     // seed the wheel from, since a curated swatch may have been picked since
     // the panel last closed.
-    this.doneButton.addEventListener('click', () => this.close());
-    this.panel.addEventListener('keydown', (event) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        this.close();
-        this.trigger.focus();
-      }
-    });
+    this.doneButton.addEventListener('click', () => this.closeAndReturn());
 
     this.bindWheel();
     this.bindBar();
@@ -203,6 +186,13 @@ export class ColourWheelPicker {
     this.setColour(hex);
     this.open = true;
     this.panel.hidden = false;
+    this.leaveScreens ??= screens.add({
+      name: 'colourWheel',
+      root: this.panel,
+      isOpen: () => this.open,
+      back: () => this.closeAndReturn(),
+      start: () => this.wheel,
+    });
     this.panel.dataset.open = 'true';
     this.trigger.setAttribute('aria-expanded', 'true');
     this.handlers.onOpenChange?.(true);
@@ -226,9 +216,16 @@ export class ColourWheelPicker {
     });
   }
 
+  private closeAndReturn(): void {
+    this.close();
+    this.trigger.focus();
+  }
+
   close(): void {
     if (!this.open) return;
     this.open = false;
+    this.leaveScreens?.();
+    this.leaveScreens = null;
     this.panel.dataset.open = 'false';
     this.trigger.setAttribute('aria-expanded', 'false');
     this.handlers.onOpenChange?.(false);
@@ -283,32 +280,18 @@ export class ColourWheelPicker {
     this.wheel.addEventListener('pointerup', stop);
     this.wheel.addEventListener('pointercancel', stop);
 
-    // Coarse keyboard fallback — see this class's doc comment.
-    this.wheel.addEventListener('keydown', (event) => {
-      switch (event.key) {
-        case 'ArrowRight':
-          this.h = (this.h + HUE_STEP) % 360;
-          break;
-        case 'ArrowLeft':
-          this.h = (this.h - HUE_STEP + 360) % 360;
-          break;
-        case 'ArrowUp':
-          this.s = Math.min(1, this.s + AXIS_STEP);
-          break;
-        case 'ArrowDown':
-          this.s = Math.max(0, this.s - AXIS_STEP);
-          break;
-        case 'Home':
-          this.s = 0;
-          break;
-        case 'End':
-          this.s = 1;
-          break;
-        default:
-          return;
-      }
-      event.preventDefault();
-      this.commit();
+    // Pushed any way, it slides that way over the wheel; pressed, on to the bar.
+    workedBy(this.wheel, {
+      press: () => this.bar.focus(),
+      steer: (dx, dy, dt) => {
+        const angle = (this.h * Math.PI) / 180;
+        const x = Math.cos(angle) * this.s + dx * WHEEL_SPEED * dt;
+        const y = Math.sin(angle) * this.s + dy * WHEEL_SPEED * dt;
+        this.s = Math.min(1, Math.hypot(x, y));
+        if (this.s > 0.001) this.h = ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
+        this.commit();
+        return true;
+      },
     });
   }
 
@@ -340,27 +323,15 @@ export class ColourWheelPicker {
     this.bar.addEventListener('pointerup', stop);
     this.bar.addEventListener('pointercancel', stop);
 
-    this.bar.addEventListener('keydown', (event) => {
-      switch (event.key) {
-        case 'ArrowRight':
-        case 'ArrowUp':
-          this.v = Math.min(1, this.v + AXIS_STEP);
-          break;
-        case 'ArrowLeft':
-        case 'ArrowDown':
-          this.v = Math.max(0, this.v - AXIS_STEP);
-          break;
-        case 'Home':
-          this.v = 0;
-          break;
-        case 'End':
-          this.v = 1;
-          break;
-        default:
-          return;
-      }
-      event.preventDefault();
-      this.commit();
+    // Along it for darker and brighter; up and down leave it.
+    workedBy(this.bar, {
+      press: () => this.doneButton.focus(),
+      steer: (dx, dy, dt) => {
+        if (Math.abs(dy) > Math.abs(dx)) return false;
+        this.v = Math.max(0, Math.min(1, this.v + dx * BAR_SPEED * dt));
+        this.commit();
+        return true;
+      },
     });
   }
 

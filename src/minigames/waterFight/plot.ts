@@ -88,6 +88,26 @@ const LAWN_MID = 0.12;
 /** Top of the mown lawn, in plot-local metres. */
 const LAWN_TOP = LAWN_MID + LAWN_THICKNESS / 2;
 
+/** The paddling pools, plot-local: `x`, `z`, radius, rim colour. Placed by hand rather than scattered: clear of the path spur and the stall counter. */
+const POOLS: readonly (readonly [number, number, number, number])[] = [
+  [-6.5, -4.2, 2.3, PALETTE.markerLemon],
+  [-7.5, 3.4, 1.9, PALETTE.markerSky],
+  [1.2, 5.4, 2.1, PALETTE.markerLilac],
+  [5.4, -5.6, 1.7, PALETTE.markerMint],
+];
+
+/** Keeps a prop off the arrival path and out of the stall's way. */
+function clearOfDoor(x: number, z: number, extent: number): boolean {
+  const { position, entrance } = ANCHORS_BY_ID.waterFight;
+  return Math.hypot(x - (entrance[0] - position[0]), z - (entrance[1] - position[1])) > STALL_CLEARANCE + extent;
+}
+
+/** The paddling pools that are there, in the park: her pets go and look at them (`entities/parade/interests.ts`). */
+export function paddlingPools(): { x: number; z: number; radius: number }[] {
+  const [x, z] = ANCHORS_BY_ID.waterFight.position;
+  return POOLS.filter(([px, pz, radius]) => clearOfDoor(px, pz, radius)).map(([px, pz, radius]) => ({ x: x + px, z: z + pz, radius: radius + POOL_RIM_TUBE }));
+}
+
 export function dressWaterFightPlot(plots: AnchorPlots, physics: Physics): void {
   const anchor = ANCHORS_BY_ID.waterFight;
   const [centreX, centreZ] = anchor.position;
@@ -155,9 +175,6 @@ export function dressWaterFightPlot(plots: AnchorPlots, physics: Physics): void 
   const [entranceX, entranceZ] = anchor.entrance;
   const doorX = entranceX - centreX;
   const doorZ = entranceZ - centreZ;
-  /** Keeps a prop off the arrival path and out of the stall's way. */
-  const clearOfDoor = (x: number, z: number, extent: number): boolean =>
-    Math.hypot(x - doorX, z - doorZ) > STALL_CLEARANCE + extent;
 
   // --- a mown lawn where the plot markings used to be --------------------------
   const halfX = anchor.footprint.kind === 'rect' ? anchor.footprint.halfX : 10;
@@ -173,16 +190,7 @@ export function dressWaterFightPlot(plots: AnchorPlots, physics: Physics): void 
   physics.solid(lawn, 'mesh', 'water fight lawn');
 
   // --- paddling pools ------------------------------------------------------------
-  // Placed by hand rather than scattered: they have to stay off the path spur
-  // arriving at the anchor entrance and clear of the stall counter.
-  const pools: readonly (readonly [number, number, number, number])[] = [
-    [-6.5, -4.2, 2.3, PALETTE.markerLemon],
-    [-7.5, 3.4, 1.9, PALETTE.markerSky],
-    [1.2, 5.4, 2.1, PALETTE.markerLilac],
-    [5.4, -5.6, 1.7, PALETTE.markerMint],
-  ];
-
-  for (const [x, z, radius, rimColour] of pools) {
+  for (const [x, z, radius, rimColour] of POOLS) {
     if (!clearOfDoor(x, z, radius)) continue;
     const y = poolGround(x, z);
 

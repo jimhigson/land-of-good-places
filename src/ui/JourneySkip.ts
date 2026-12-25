@@ -1,3 +1,5 @@
+import { screens } from '../core/input/Screens';
+
 /**
  * **"Go to the park!" — the button that lets her out of the ride.**
  *
@@ -32,6 +34,7 @@ export class JourneySkip {
   private readonly button: HTMLButtonElement;
   private handler: (() => void) | null = null;
   private shown = false;
+  private readonly leaveScreens: () => void;
 
   /**
    * Mounted on `document.body`, **not** on `#ui-root`, and that is not a
@@ -57,6 +60,7 @@ export class JourneySkip {
     this.button.addEventListener('click', () => this.handler?.());
     this.root.append(this.button);
     document.body.append(this.root);
+    this.leaveScreens = screens.add({ name: 'journeySkip', root: this.root, isOpen: () => this.shown });
   }
 
   /** True once the park exists and the button is really on screen. */
@@ -78,6 +82,7 @@ export class JourneySkip {
 
   dispose(): void {
     this.handler = null;
+    this.leaveScreens();
     this.root.remove();
   }
 }

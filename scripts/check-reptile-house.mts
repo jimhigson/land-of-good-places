@@ -759,6 +759,7 @@ console.log('\nDOORS — both ways, on the real building:');
     position: new Vector3(0, 0, 0),
     previousPosition: new Vector3(0, 0, 0),
     riding: false,
+    group: new Group(),
     model: { height: 2.12 },
     // What the real Player answers hat and all; the bare rig's height is
     // `model.height` above and never moves. The meter clause moves this one.

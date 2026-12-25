@@ -45,7 +45,7 @@
  */
 
 import './headless-canvas.mjs';
-import { Vector3 } from 'three';
+import { Group, Vector3 } from 'three';
 import { buildHeadlessPark, quietly } from './park-harness.mts';
 import {
   differentActions,
@@ -86,6 +86,7 @@ const spaces: SpaceUnderTest[] = [];
 // hotel's rooms contributing nothing while the player is outside.
 const outsidePlayer = {
   position: new Vector3(0, 0, 0),
+  group: new Group(),
   riding: false,
   model: { setExpression: () => {} },
   teleportTo(x: number, y: number, z: number) {

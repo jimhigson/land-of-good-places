@@ -6,3 +6,4 @@ Includes all of #1016 (`feat/pets-give-way`), so it replaces that PR.
 - `ParadeMember.giveWay`: aside, away, on ahead, or over her head. Backpack only when off screen (`minds`), never in view.
 - Falling in: `Parade.aimAt` / `cutsAcross` (straight to the line she walked), `closeUp` (line order is the order they fell in).
 - `check:pet-personality` (`--off` is the control, `--trace` the long walk, `--measure` asserts nothing). Rig: `scripts/pet-rig.mts`.
+- A scene asks them to keep clear with `Parade.keepOffStage({ points, radius } | null)`; `stageClear` says when they are off it (about 1 to 2.5 s).
