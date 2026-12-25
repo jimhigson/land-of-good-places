@@ -4,6 +4,7 @@ import type { StallProp } from './stallProp';
 import type { Object3D } from 'three';
 import type { IconThing } from '../ui/thingIcon';
 import type { AnchorId } from '../world/anchors';
+import type { IconName } from '../core/icons';
 
 /**
  * The mini-game contract.
@@ -153,7 +154,7 @@ export interface StallDefinition {
    * The emoji the chip falls back to where no picture can be drawn (no
    * WebGL). Everywhere else the chip shows {@link thing}.
    */
-  readonly glyph: string;
+  readonly glyph: IconName;
   /**
    * **What the chip is a picture of**: the ride's own car, or what the stall
    * gives her — drawn from its real model (`ui/thingIcon.ts`; Jim, 21 Dec

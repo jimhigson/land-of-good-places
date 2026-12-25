@@ -588,7 +588,7 @@ export class SuiteTv {
         actions: () =>
           this.seated || this.player?.riding
             ? []
-            : [{ id: 'primary', label: 'Watch TV', glyph: '📺', thing: TV_THING, run: () => this.sitDown(false) }],
+            : [{ id: 'primary', label: 'Watch TV', glyph: 'tv', thing: TV_THING, run: () => this.sitDown(false) }],
       },
     ];
   }

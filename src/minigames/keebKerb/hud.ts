@@ -419,7 +419,7 @@ export class KeebHud {
       this.leaveRequested = true;
     });
     // A berry as the levels draw it, the emoji only without WebGL.
-    this.berryPill.append(thingIcon(BERRY_THING, '🍓'), this.berryCount);
+    this.berryPill.append(thingIcon(BERRY_THING, 'berry'), this.berryCount);
     top.append(this.levelPill, this.berryPill, element('div', 'kk-spacer'), leave);
 
     this.hint.textContent = '← → walk · Space jump, again to float · X inhale, then X spit or ↓ swallow · Q drop a power';
@@ -430,13 +430,13 @@ export class KeebHud {
     const down = element('div', 'kk-arrow kk-arrow-down');
     down.dataset.dir = 'down';
     down.append(element('span', '', '▼'), element('span', 'kk-gulp-word', 'Gulp!'));
-    pad.append(element('div', 'kk-arrow kk-arrow-left', '◀'), element('div', 'kk-arrow kk-arrow-right', '▶'), down);
+    pad.append(element('div', 'kk-arrow kk-arrow-left', 'left'), element('div', 'kk-arrow kk-arrow-right', 'right'), down);
     const jump = element('div', 'kk-button kk-jump');
     jump.dataset.role = 'jump';
-    jump.append(element('span', 'kk-icon', '⤴'), element('span', '', 'Jump'));
+    jump.append(element('span', 'kk-icon', 'hop'), element('span', '', 'Jump'));
     const action = element('div', 'kk-button kk-action');
     action.dataset.role = 'action';
-    action.append(element('span', 'kk-icon', '🌀'), element('span', '', 'Inhale'));
+    action.append(element('span', 'kk-icon', 'swirl'), element('span', '', 'Inhale'));
     thumbs.append(pad, action, jump);
     controls.attachPad(pad);
     controls.attachButton(jump, 'jump');
@@ -541,10 +541,10 @@ export class KeebHud {
     for (const line of options.lines) card.append(element('p', '', line));
     if (options.picker) {
       const picker = element('div', 'kk-picker');
-      const back = element('button', '', '◀');
+      const back = element('button', '', 'left');
       back.type = 'button';
       back.disabled = !options.picker.canBack;
-      const forward = element('button', '', '▶');
+      const forward = element('button', '', 'right');
       forward.type = 'button';
       forward.disabled = !options.picker.canForward;
       for (const [button, step] of [

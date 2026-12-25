@@ -197,7 +197,7 @@ export class TreeClimbing implements GameSystem {
         // of it, so there is no `nearestClimbableTree` search here to come to a
         // different answer than the chip did (issue #122).
         () => this.requestClimb(tree),
-        '🌳',
+        'tree',
         'Climb the tree!',
         // This very tree, drawn as the park draws it (`ui/thingIcon.ts`).
         () => treeThing(tree),

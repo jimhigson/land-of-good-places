@@ -889,7 +889,7 @@ export class ReptileHouse implements GameSystem {
       () => {
         this.tickle = 2;
       },
-      '🐍',
+      'snake',
       'Tickle tail!',
       // Sunny's tail, the one she tickles (`ui/thingIcon.ts`).
       () => livePicture('reptile:tail', this.exterior.tail),

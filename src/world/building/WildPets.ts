@@ -614,7 +614,7 @@ export class WildPets {
             highlight: { object: one.handle.root },
           },
           () => this.beginCatch(one),
-          '🫳',
+          'hand',
           'Catch it!',
         ),
       );

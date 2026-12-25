@@ -6,6 +6,7 @@ import type { SaveSlot } from '../state/slots';
 import { dexEntries } from './CuteODex';
 import { iconLabel } from './Hud';
 import { catalogueThing, thingIcon } from './thingIcon';
+import type { IconName } from '../core/icons';
 
 /**
  * **"Who's playing?"** — the five saved games, as five big picture cards.
@@ -161,7 +162,7 @@ export class SlotPicker {
 
     const portrait = document.createElement('span');
     portrait.className = 'slot-portrait';
-    pictures.push(() => portrait.append(thingIcon({ kind: 'kid', look }, '🧒', 'big')));
+    pictures.push(() => portrait.append(thingIcon({ kind: 'kid', look }, 'kid', 'big')));
 
     const name = document.createElement('span');
     name.className = 'slot-name';
@@ -199,7 +200,7 @@ export class SlotPicker {
       const badge = document.createElement('span');
       badge.className = 'slot-badge';
       badge.setAttribute('aria-hidden', 'true');
-      badge.textContent = '▶';
+      badge.textContent = 'right';
       play.append(badge);
     }
     play.addEventListener('click', () => this.answer(() => this.handlers.onResume(entry.slot)));
@@ -242,7 +243,7 @@ export class SlotPicker {
 
     const portrait = document.createElement('div');
     portrait.className = 'slot-portrait slot-confirm-portrait';
-    portrait.append(thingIcon({ kind: 'kid', look: kidLookOf(facts.state) }, '🧒', 'big'));
+    portrait.append(thingIcon({ kind: 'kid', look: kidLookOf(facts.state) }, 'kid', 'big'));
 
     const words = document.createElement('div');
     words.className = 'slot-confirm-words';
@@ -434,7 +435,7 @@ function cardFacts(save: SaveFile): CardFacts {
 
 /** When a game was last played, as a picture and a couple of words. */
 export interface LastPlayed {
-  readonly glyph: string;
+  readonly glyph: IconName;
   readonly words: string;
 }
 
@@ -448,7 +449,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  */
 export function lastPlayed(at: number, now: number): LastPlayed | null {
   if (!(at > 0)) return null;
-  if (now - at < 5 * 60 * 1000) return { glyph: '⭐', words: 'Just now' };
+  if (now - at < 5 * 60 * 1000) return { glyph: 'star', words: 'Just now' };
   const startOfDay = (time: number): number => {
     const date = new Date(time);
     date.setHours(0, 0, 0, 0);
@@ -456,10 +457,10 @@ export function lastPlayed(at: number, now: number): LastPlayed | null {
   };
   // Rounded, so a day with a clock change in it still counts as one.
   const nights = Math.max(0, Math.round((startOfDay(now) - startOfDay(at)) / DAY_MS));
-  if (nights === 0) return { glyph: '☀️', words: 'Today' };
-  if (nights === 1) return { glyph: '🌙', words: 'Yesterday' };
-  if (nights < 7) return { glyph: '🌙', words: `${nights} days ago` };
-  if (nights < 14) return { glyph: '📅', words: 'Last week' };
-  if (nights < 60) return { glyph: '📅', words: `${Math.floor(nights / 7)} weeks ago` };
-  return { glyph: '🕰️', words: 'Ages ago' };
+  if (nights === 0) return { glyph: 'sun', words: 'Today' };
+  if (nights === 1) return { glyph: 'moon', words: 'Yesterday' };
+  if (nights < 7) return { glyph: 'moon', words: `${nights} days ago` };
+  if (nights < 14) return { glyph: 'calendar', words: 'Last week' };
+  if (nights < 60) return { glyph: 'calendar', words: `${Math.floor(nights / 7)} weeks ago` };
+  return { glyph: 'clock', words: 'Ages ago' };
 }

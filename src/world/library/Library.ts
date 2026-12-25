@@ -1149,7 +1149,7 @@ export class Library implements GameSystem {
       actions: () => {
         if (this.seatedOn === seat.id) return [{ id: 'get-up', label: LIBRARY_CHIPS.getUp, run: () => this.standUp() }];
         if (this.player?.riding) return [];
-        return pressAction(LIBRARY_CHIPS.sit, () => this.sit(seat.id), '🧘');
+        return pressAction(LIBRARY_CHIPS.sit, () => this.sit(seat.id), 'seat');
       },
     }));
   }
@@ -1544,7 +1544,7 @@ export class Library implements GameSystem {
           () => {
             this.bookOpener?.open(book.id);
           },
-          '📖',
+          'book',
           // This book, in its own cover (`ui/thingIcon.ts`).
           { kind: 'book', book },
         ),
@@ -1579,8 +1579,8 @@ export class Library implements GameSystem {
       highlight: highlightObject(room.owl.handle.root),
       actions: () =>
         hasLibraryCard(gameStore.get())
-          ? pressAction(LIBRARY_CHIPS.hello, talk, '🦉', livePicture('library:owl', room.owl.handle.root, FACE_ON))
-          : pressAction(LIBRARY_CHIPS.getCard, talk, '🪪', LIBRARY_CARD_THING),
+          ? pressAction(LIBRARY_CHIPS.hello, talk, 'book', livePicture('library:owl', room.owl.handle.root, FACE_ON))
+          : pressAction(LIBRARY_CHIPS.getCard, talk, 'book', LIBRARY_CARD_THING),
     };
   }
 
@@ -1608,7 +1608,7 @@ export class Library implements GameSystem {
       standRadius: PULL_STAND_RADIUS,
       verb: 'Pull',
       highlight: highlightObject(leaf.pullBook),
-      actions: () => (leaf.open || leaf.swinging ? [] : pressAction(LIBRARY_CHIPS.pull, () => this.pullSecretBook(), '📕', livePicture('library:secretBook', leaf.pullBook, FACE_ON))),
+      actions: () => (leaf.open || leaf.swinging ? [] : pressAction(LIBRARY_CHIPS.pull, () => this.pullSecretBook(), 'book', livePicture('library:secretBook', leaf.pullBook, FACE_ON))),
     };
   }
 
@@ -1633,7 +1633,7 @@ export class Library implements GameSystem {
       standRadius: CAT_STAND_RADIUS,
       verb: 'Pet',
       highlight: highlightObject(room.cat.group),
-      actions: () => pressAction(LIBRARY_CHIPS.pet, () => room.cat.pet(), '🐈', livePicture('library:cat', room.cat.group, FACE_ON)),
+      actions: () => pressAction(LIBRARY_CHIPS.pet, () => room.cat.pet(), 'paw', livePicture('library:cat', room.cat.group, FACE_ON)),
     };
   }
 
@@ -1660,7 +1660,7 @@ export class Library implements GameSystem {
       reachZ: LIBRARY_ORIGIN_Z + LIBRARY_DRAGON_NEST.z,
       verb: 'Say hi',
       highlight: highlightObject(room.den.dragon.root),
-      actions: () => pressAction(LIBRARY_CHIPS.sayHi, () => room.den.sayHi(), '🐉', livePicture('library:dragon', room.den.dragon.root, FACE_ON)),
+      actions: () => pressAction(LIBRARY_CHIPS.sayHi, () => room.den.sayHi(), 'star', livePicture('library:dragon', room.den.dragon.root, FACE_ON)),
     };
   }
 

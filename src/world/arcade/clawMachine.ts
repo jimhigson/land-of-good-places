@@ -400,7 +400,7 @@ export class ClawMachine {
       verb: 'Play',
       highlight: highlightObject(this.placed.placed),
       // The machine itself, as it stands (`ui/thingIcon.ts`).
-      actions: () => (this.playing ? [] : pressAction('Play', () => this.start(), '🕹️', livePicture('arcade:claw', this.placed.placed, { yaw: 0.35, pitch: 0.1 }))),
+      actions: () => (this.playing ? [] : pressAction('Play', () => this.start(), 'pad', livePicture('arcade:claw', this.placed.placed, { yaw: 0.35, pitch: 0.1 }))),
     };
   }
 
@@ -413,7 +413,7 @@ export class ClawMachine {
       // She is held at the controls, as on a ride: this is the one thing she can press.
       selectableWhileRiding: true,
       highlight: highlightObject(this.placed.model.dropButton),
-      actions: () => (this.playing && this.game.canDrop && !this.finishing ? pressAction('Drop!', () => this.drop(), '⬇️') : []),
+      actions: () => (this.playing && this.game.canDrop && !this.finishing ? pressAction('Drop!', () => this.drop(), 'down') : []),
     };
   }
 

@@ -35,7 +35,7 @@ export const KEEB_KERB_PET: ShopItem = {
   shopId: 'arcade',
   displayName: KEEB_KERB_DISPLAY_NAME,
   blurb: 'The puffy hero of the arcade game!',
-  icon: '🌱',
+  icon: 'leaf',
   price: 40,
   kind: 'pet',
   category: 'pet',

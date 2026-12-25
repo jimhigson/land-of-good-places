@@ -1,5 +1,6 @@
 import type { HighlightTarget } from './highlight';
 import type { IconThing } from '../ui/thingIcon';
+import type { IconName } from '../core/icons';
 
 /**
  * The tap-target registry, and the SELECTION RULE's vocabulary.
@@ -163,8 +164,8 @@ export interface InteractZone {
 export interface ZoneAction {
   readonly id: string;
   readonly label: string;
-  /** An emoji for the chip. Optional; a chip without one is just the word. */
-  readonly glyph?: string;
+  /** A drawing for the chip (`core/icons.ts`). Optional; a chip without one is just the word. */
+  readonly glyph?: IconName;
   /**
    * The thing the chip is about, when it is a thing with a model — drawn as a
    * picture of that model in place of {@link glyph}, which stays as the
@@ -219,7 +220,7 @@ export function reachDistance(zone: InteractZone, x: number, z: number): number 
  * `world/InteractRouter.ts`, and `InputSystem.takeInteractPress`, which is now
  * the only reader of the key at all.
  */
-export function pressAction(label: string, run: () => void, glyph?: string, thing?: IconThing | null): readonly ZoneAction[] {
+export function pressAction(label: string, run: () => void, glyph?: IconName, thing?: IconThing | null): readonly ZoneAction[] {
   return [
     {
       id: PRIMARY_ACTION,
@@ -250,7 +251,7 @@ export const PRIMARY_ACTION = 'primary';
 export function pressZone(
   zone: Omit<InteractZone, 'actions'>,
   run: () => void,
-  glyph?: string,
+  glyph?: IconName,
   label?: string,
   /** The thing the chip is about — see {@link ZoneAction.thing}. Asked each time the chip is built. */
   thing?: () => IconThing | null,

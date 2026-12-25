@@ -810,7 +810,7 @@ export class RailRace implements GameSystem {
           // 2026: "the whole thing getting outlines is too much").
         },
         () => this.onPlatformPress?.(),
-        '🎢',
+        'cart',
         RAIL_RACE_TITLE,
         () => RAIL_RACE_CART_THING,
       ),

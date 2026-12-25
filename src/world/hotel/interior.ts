@@ -209,6 +209,7 @@ import { loadHotelInsideKit } from '../../art/models/hotelInsideKit';
 import { SuiteTv, type TvWatch } from './tv/SuiteTv';
 import type { ParkView } from './tv/shows';
 import type { PetTablePlace } from '../../entities/parade/ParadeMember';
+import type { IconName } from '../../core/icons';
 
 /** What a bedside table's solids say they are (`Physics.infoOf`), so a measure reports the kind by name. */
 export const BEDSIDE_KIND = 'hotel bedside table';
@@ -791,10 +792,10 @@ function breakfastThing(kind: BreakfastKind): ModelThing {
 }
 
 /** The three breakfasts, exactly as Eleri listed them. */
-const BREAKFASTS: readonly { kind: BreakfastKind; label: string; glyph: string; thing: ModelThing }[] = [
-  { kind: 'cheerios', label: 'Heart cheerios', glyph: '🥣', thing: breakfastThing('cheerios') },
-  { kind: 'shreddies', label: 'Shreddies', glyph: '🟫', thing: breakfastThing('shreddies') },
-  { kind: 'yoghurt', label: 'Yoghurt + honey', glyph: '🍯', thing: breakfastThing('yoghurt') },
+const BREAKFASTS: readonly { kind: BreakfastKind; label: string; glyph: IconName; thing: ModelThing }[] = [
+  { kind: 'cheerios', label: 'Heart cheerios', glyph: 'bowl', thing: breakfastThing('cheerios') },
+  { kind: 'shreddies', label: 'Shreddies', glyph: 'bowl', thing: breakfastThing('shreddies') },
+  { kind: 'yoghurt', label: 'Yoghurt + honey', glyph: 'bowl', thing: breakfastThing('yoghurt') },
 ];
 
 /**
@@ -1853,9 +1854,9 @@ export class HotelInterior {
         verb: 'Check in',
         actions: () =>
           saveFlags.hasHotelKey()
-            ? pressAction('Say hello!', () => this.wave(), '👋')
+            ? pressAction('Say hello!', () => this.wave(), 'hand')
             // The receptionist who hands the key over (`ui/thingIcon.ts`) — the game draws no key.
-            : pressAction('Check in here!', () => this.checkIn(), '🔑', livePicture('hotel:receptionist', this.receptionist?.root, FACE_ON_VIEW)),
+            : pressAction('Check in here!', () => this.checkIn(), 'key', livePicture('hotel:receptionist', this.receptionist?.root, FACE_ON_VIEW)),
       });
     }
 
@@ -1885,8 +1886,8 @@ export class HotelInterior {
         actions: () =>
           hasKey
             // Her door, star and plaque, as it stands (`ui/thingIcon.ts`).
-            ? pressAction('Go in — this is yours!', () => this.enterSuiteThroughDoor(), '⭐', livePicture('hotel:yoursDoor', this.yoursDoor, FACE_ON_VIEW))
-            : pressAction('Where is my key?', () => this.blinkYoursStar(), '🔑', livePicture('hotel:yoursDoor', this.yoursDoor, FACE_ON_VIEW)),
+            ? pressAction('Go in — this is yours!', () => this.enterSuiteThroughDoor(), 'star', livePicture('hotel:yoursDoor', this.yoursDoor, FACE_ON_VIEW))
+            : pressAction('Where is my key?', () => this.blinkYoursStar(), 'key', livePicture('hotel:yoursDoor', this.yoursDoor, FACE_ON_VIEW)),
       });
     }
 
@@ -1904,7 +1905,7 @@ export class HotelInterior {
         standZ: art.z + art.normalZ * 1.9,
         standRadius: 2.4,
         verb: 'Look',
-        actions: () => pressAction('See the painting', () => this.lookAtArt(art), '🖼️', livePicture(`hotel:art:${art.id}`, art.painting, { yaw: 0, pitch: 0 })),
+        actions: () => pressAction('See the painting', () => this.lookAtArt(art), 'frame', livePicture(`hotel:art:${art.id}`, art.painting, { yaw: 0, pitch: 0 })),
       });
     }
 
@@ -1995,7 +1996,7 @@ export class HotelInterior {
         standZ: spot ? spot.z : side === 'north' ? z + stand : z,
         standRadius: 2.6,
         verb: 'Look out',
-        actions: () => pressAction('See the view', () => this.lookOutside(room), '🪟'),
+        actions: () => pressAction('See the view', () => this.lookOutside(room), 'window'),
       });
     }
 
@@ -2035,7 +2036,7 @@ export class HotelInterior {
                 // table rather than as the way out of it.
                 { id: 'hop-down', label: 'Leave breakfast', run: () => this.standUp() },
               ]
-            : pressAction('Have breakfast', () => this.sitAt(chair), '🪑', BREAKFASTS[0]?.thing),
+            : pressAction('Have breakfast', () => this.sitAt(chair), 'seat', BREAKFASTS[0]?.thing),
       });
     }
 
@@ -2065,7 +2066,7 @@ export class HotelInterior {
         actions: () =>
           bathroom.routine.busy
             ? []
-            : pressAction('Use the toilet!', () => bathroom.routine.use(), '🚽', TOILET_THING),
+            : pressAction('Use the toilet!', () => bathroom.routine.use(), 'toilet', TOILET_THING),
       });
     }
 
@@ -2085,7 +2086,7 @@ export class HotelInterior {
         standRadius: 2.4,
         verb: 'Sleep',
         actions: () =>
-          this.napping ? [] : pressAction('Have a sleep', () => this.nap(bed), '💤'),
+          this.napping ? [] : pressAction('Have a sleep', () => this.nap(bed), 'zzz'),
       });
     }
 

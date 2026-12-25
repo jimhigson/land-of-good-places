@@ -27,7 +27,7 @@ export function showParkUnavailable(error: ParkUnavailable, splash: HTMLElement 
 
   const glyph = document.createElement('div');
   glyph.className = 'park-unavailable-glyph';
-  glyph.textContent = '🗺️';
+  glyph.textContent = 'map';
 
   const title = document.createElement('h1');
   title.textContent = "We can't find this park";

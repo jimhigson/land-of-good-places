@@ -11,6 +11,7 @@ import {
 import { disposeTree } from '../../art/style/materials';
 import { glbCanvasTexture } from '../../art/style/glb';
 import type { ModelThing } from '../../ui/thingIcon';
+import { iconImage, type IconName } from '../../core/icons';
 
 /**
  * **The lift you stand in** — car, architrave, sliding doors and pointer dial,
@@ -88,13 +89,13 @@ export function liftCarFloorFootprint(
  */
 export const DIAL_PIVOT_Y = 2.46;
 
-/** One number written on the dial's face, at the point the needle reaches it. */
-export interface LiftDialLabel {
-  /** In the dial's own units — a hotel storey, or a castle floor index. */
-  readonly at: number;
-  /** What to write there. One or two characters; a child has to read it. */
-  readonly text: string;
-}
+/**
+ * What is written on the dial's face at the point the needle reaches it (`at`,
+ * in the dial's own units — a hotel storey, or a castle floor index): a number (one or two characters — a child
+ * has to read it), or one of the game's own drawings (`core/icons.ts`) — never
+ * an emoji, which a canvas would hand to the device's font to draw.
+ */
+export type LiftDialLabel = { readonly at: number } & ({ readonly text: string } | { readonly icon: IconName });
 
 export interface LiftAlcoveOptions {
   /**
@@ -274,15 +275,30 @@ function paintDialFace(
   // Radius the labels sit at, as a fraction of the face — inside the ticks,
   // which are geometry and stand at about 0.85 of it.
   const LABEL_RADIUS = 0.64;
-  for (const { at, text } of labels) {
-    // Left-hand end of the arc is the ground floor, right-hand end the top.
-    const phi = Math.PI * (1 - at / topOfScale);
-    ctx.fillText(
-      text,
-      SIZE / 2 + Math.cos(phi) * LABEL_RADIUS * (SIZE / 2),
-      SIZE / 2 - Math.sin(phi) * LABEL_RADIUS * (SIZE / 2),
-    );
-  }
-
-  face.material = new MeshToonMaterial({ map: glbCanvasTexture(canvas) });
+  const ICON_PX = 76;
+  const paint = (): void => {
+    for (const label of labels) {
+      // Left-hand end of the arc is the ground floor, right-hand end the top.
+      const phi = Math.PI * (1 - label.at / topOfScale);
+      const x = SIZE / 2 + Math.cos(phi) * LABEL_RADIUS * (SIZE / 2);
+      const y = SIZE / 2 - Math.sin(phi) * LABEL_RADIUS * (SIZE / 2);
+      if ('text' in label) {
+        ctx.fillText(label.text, x, y);
+        continue;
+      }
+      // A drawing decodes a frame after it is asked for; `paint` runs again then.
+      const image = iconImage(label.icon, ICON_PX * 2, paint);
+      if (!image) continue;
+      // Drawn upright: the canvas is mirrored for dial coordinates (above).
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.scale(1, -1);
+      ctx.drawImage(image, -ICON_PX / 2, -ICON_PX / 2, ICON_PX, ICON_PX);
+      ctx.restore();
+    }
+    texture.needsUpdate = true;
+  };
+  const texture = glbCanvasTexture(canvas);
+  paint();
+  face.material = new MeshToonMaterial({ map: texture });
 }

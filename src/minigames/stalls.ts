@@ -71,7 +71,7 @@ function stallsNow(): readonly StallDefinition[] {
   {
     id: 'spookyHouse',
     title: 'The Spooky House',
-    glyph: '👻',
+    glyph: 'ghost',
     // Door-only, so no chip today; were it ever to get one, the sweets the
     // house showers her with.
     thing: () => catalogueThing('candy.spookyHouse'),
@@ -100,7 +100,7 @@ function stallsNow(): readonly StallDefinition[] {
   {
     id: 'waterFight',
     title: 'Water Fight!',
-    glyph: '💦',
+    glyph: 'drop',
     // A very big water gun off the rack by its door (`waterFight/waterGun.ts`).
     thing: () => ({ kind: 'model', id: 'stall:waterFight:gun', build: createWaterGun, view: SIDE_ON }),
     accent: PALETTE.markerMint,
@@ -128,7 +128,7 @@ function stallsNow(): readonly StallDefinition[] {
   {
     id: 'spaceFerrisWheel',
     title: 'Space Ferris Wheel',
-    glyph: '🎡',
+    glyph: 'ferris',
     // The wheel itself, as it stands in the park (`ferrisWheel/wheelProp.ts`),
     // seen square to its face: a car on its own is a glass bubble that reads
     // as nothing at the size of a chip.
@@ -155,7 +155,7 @@ function stallsNow(): readonly StallDefinition[] {
   {
     id: 'dodgems',
     title: 'Dodgems!',
-    glyph: '🚗',
+    glyph: 'car',
     // The car parked by the rink, RiPika in it (`dodgems/car.ts`).
     thing: () => ({
       kind: 'model',

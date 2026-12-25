@@ -356,7 +356,7 @@ export class BookReader {
     const phone = document.createElement('span');
     phone.className = 'book-upright-phone';
     phone.setAttribute('aria-hidden', 'true');
-    phone.textContent = '📱';
+    phone.textContent = 'phone';
     const words = document.createElement('span');
     words.className = 'book-upright-words';
     words.textContent = READER_WORDS.turnUpright;

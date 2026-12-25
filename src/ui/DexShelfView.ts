@@ -51,6 +51,7 @@ import type { ShelfThing } from './dexShelfModels';
 import { cubbyAbove, cubbyAt, layoutShelf, starAt, type LayoutCubby, type LayoutSection, type ShelfLayout } from './dexShelfLayout';
 import { SHELF_COLOURS, paintEmoji, paintSection, plateStrength, plateWrapper, type PaintedSection } from './dexShelfPaint';
 import { ShelfScroll } from './dexShelfScroll';
+import type { IconName } from '../core/icons';
 
 /**
  * **The Cute-o-dex's shelf, all of it in 3D** (Jim, 16 Dec 2026: *"a 3d display
@@ -115,7 +116,7 @@ export interface ShelfSectionSpec {
   readonly key: string;
   readonly title: string;
   /** Shown before the title when there is no picture yet. */
-  readonly glyph: string;
+  readonly glyph: IconName;
   /** A `data:` URL of the heading's picture — the first thing found in it — or `null`. */
   readonly picture: string | null;
   /** "3/10", or `null` for a shelf that does not count (the keepsakes). */

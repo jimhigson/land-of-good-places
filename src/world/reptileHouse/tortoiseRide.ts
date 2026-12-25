@@ -233,7 +233,7 @@ export class TortoiseRide {
         () => {
           this.requestBoard();
         },
-        '🐢',
+        'turtle',
         'Hop on!',
         // Grandpa Tock himself (`ui/thingIcon.ts`).
         () => livePicture('reptile:tortoise', this.tortoise.root),

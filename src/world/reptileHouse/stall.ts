@@ -177,7 +177,7 @@ export class ReptileStall {
       {
         id: REPTILE_STALL_SHOP,
         title: 'Scales & Tails',
-        glyph: '🐍',
+        glyph: 'snake',
         greeting: 'Hisss! Something snakey for you?',
         accent: ART.snakeMint,
         deck: 0,
@@ -188,7 +188,7 @@ export class ReptileStall {
       {
         id: REPTILE_NURSERY_SHOP,
         title: 'The Nursery',
-        glyph: '🐍',
+        glyph: 'snake',
         greeting: 'Who wants to come home with you?',
         accent: ART.snakeCoral,
         deck: 0,
@@ -217,7 +217,7 @@ export class ReptileStall {
           highlight: highlightObject(this.stallGroup),
         },
         () => this.ctx.openShop(REPTILE_STALL_SHOP),
-        '🛍️',
+        'bag',
         'Snake toys',
         // What it sells, as itself (`ui/thingIcon.ts`).
         () => {
@@ -239,7 +239,7 @@ export class ReptileStall {
           highlight: highlightObject(this.meterGroup),
         },
         () => this.ctx.say('reptile:meter', meterReading(this.ctx.playerHeight()), METER_POSITION, 3.3),
-        '📏',
+        'snake',
         'How tall?',
         // The Noodle-o-meter itself, as it stands (`ui/thingIcon.ts`).
         () => livePicture('reptile:meter', this.meterGroup, { yaw: 0.3, pitch: 0.1 }),

@@ -294,7 +294,7 @@ export class FacePaintStall implements GameSystem {
           highlight: highlightObject(this.group),
         },
         () => this.requestPaint(),
-        '🎨',
+        'brush',
         'Face Painting!',
         stallFacePaint,
       ),
@@ -844,7 +844,7 @@ function buildHint(uiRoot: HTMLElement): HTMLElement {
   const words = document.createElement('span');
   words.textContent = 'Tap for face painting!';
   const paint = stallFacePaint();
-  const icon = thingIcon(paint, '🎨');
+  const icon = thingIcon(paint, 'brush');
   icon.dataset.thing = paint.design;
   hint.append(icon, words);
   uiRoot.append(hint);
@@ -859,7 +859,7 @@ function setHintVisible(hint: HTMLElement | null, visible: boolean): void {
     const design = stallFacePaint();
     const icon = hint.firstElementChild;
     if (icon instanceof HTMLElement && icon.dataset.thing !== design.design) {
-      const fresh = thingIcon(design, '🎨');
+      const fresh = thingIcon(design, 'brush');
       fresh.dataset.thing = design.design;
       icon.replaceWith(fresh);
     }

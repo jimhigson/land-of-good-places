@@ -77,6 +77,7 @@ import {
   type LocalPoint,
   type StandSpot,
 } from './layout';
+import type { IconName } from '../../core/icons';
 
 /**
  * **The fifteen exhibits, and what each one says and does.**
@@ -108,27 +109,27 @@ export interface ExhibitCopy {
   readonly blurb: string;
   /** The chip — a short call to action. */
   readonly chip: string;
-  readonly glyph: string;
+  readonly glyph: IconName;
   /** The zone's verb, for the tap-spacing rule's "different actions". */
   readonly verb: string;
 }
 
 export const EXHIBITS: readonly ExhibitCopy[] = [
-  { id: 'noodle', title: 'Noodle', blurb: 'The biggest, kindest python in the whole park.', chip: 'Say hi!', glyph: '👋', verb: 'Say hi' },
-  { id: 'rainbowBoa', title: 'Ribbon the Rainbow Boa', blurb: 'She shimmers every colour when she moves.', chip: 'Shimmer!', glyph: '🌈', verb: 'Shimmer' },
-  { id: 'hatchery', title: 'The Hatchery', blurb: 'Something wriggly is about to hatch.', chip: 'Shh!', glyph: '🥚', verb: 'Shh' },
-  { id: 'cornSnakes', title: 'The Stripeys', blurb: 'Three corn snakes who love climbing.', chip: 'Wiggle!', glyph: '🐍', verb: 'Wiggle' },
-  { id: 'chameleon', title: 'Cammy the Chameleon', blurb: 'Say peekaboo and watch her change colour.', chip: 'Peekaboo!', glyph: '🦎', verb: 'Peekaboo' },
-  { id: 'geckoWall', title: 'Gecko Wall', blurb: 'Five geckos who can walk upside down.', chip: 'Hello geckos!', glyph: '🦎', verb: 'Hello geckos' },
-  { id: 'treeSnake', title: 'Emmy the Tree Snake', blurb: 'She loves to dangle, so say hi and she drops by.', chip: 'Say hi!', glyph: '👋', verb: 'Say hi' },
-  { id: 'milkSnake', title: 'Minty the Milk Snake', blurb: 'Minty hides in her log, can you spot her?', chip: 'Peekaboo!', glyph: '🪵', verb: 'Peekaboo' },
-  { id: 'skink', title: 'Smudge the Skink', blurb: 'Smudge has a big blue tongue, say hi!', chip: 'Say hi!', glyph: '👋', verb: 'Say hi' },
-  { id: 'snakeGrove', title: 'Snake Grove', blurb: 'Six green snakes who sway in the banyan.', chip: 'Hiss hello!', glyph: '🌳', verb: 'Hiss hello' },
-  { id: 'tortoiseGarden', title: 'Tortoise Garden', blurb: 'Grandpa Tock is 102 and in no hurry.', chip: 'Say hi!', glyph: '🐢', verb: 'Say hi' },
-  { id: 'lagoon', title: "Snappy's Lagoon", blurb: 'A crocodile with the friendliest yawn.', chip: 'Wave!', glyph: '🐊', verb: 'Wave' },
-  { id: 'iguanaRocks', title: 'Iguana Rocks', blurb: 'Two iguanas doing push-ups in the sun.', chip: 'Say hi!', glyph: '🦎', verb: 'Say hi' },
-  { id: 'nursery', title: 'The Nursery', blurb: "Twelve baby snakes, snoozing on mum's tail.", chip: 'Tickle tail!', glyph: '🐍', verb: 'Tickle tail' },
-  { id: 'frogJar', title: 'Frog Jar', blurb: 'Five leaf frogs who sing when you ask.', chip: 'Ribbit!', glyph: '🐸', verb: 'Ribbit' },
+  { id: 'noodle', title: 'Noodle', blurb: 'The biggest, kindest python in the whole park.', chip: 'Say hi!', glyph: 'hand', verb: 'Say hi' },
+  { id: 'rainbowBoa', title: 'Ribbon the Rainbow Boa', blurb: 'She shimmers every colour when she moves.', chip: 'Shimmer!', glyph: 'rainbow', verb: 'Shimmer' },
+  { id: 'hatchery', title: 'The Hatchery', blurb: 'Something wriggly is about to hatch.', chip: 'Shh!', glyph: 'egg', verb: 'Shh' },
+  { id: 'cornSnakes', title: 'The Stripeys', blurb: 'Three corn snakes who love climbing.', chip: 'Wiggle!', glyph: 'snake', verb: 'Wiggle' },
+  { id: 'chameleon', title: 'Cammy the Chameleon', blurb: 'Say peekaboo and watch her change colour.', chip: 'Peekaboo!', glyph: 'lizard', verb: 'Peekaboo' },
+  { id: 'geckoWall', title: 'Gecko Wall', blurb: 'Five geckos who can walk upside down.', chip: 'Hello geckos!', glyph: 'lizard', verb: 'Hello geckos' },
+  { id: 'treeSnake', title: 'Emmy the Tree Snake', blurb: 'She loves to dangle, so say hi and she drops by.', chip: 'Say hi!', glyph: 'hand', verb: 'Say hi' },
+  { id: 'milkSnake', title: 'Minty the Milk Snake', blurb: 'Minty hides in her log, can you spot her?', chip: 'Peekaboo!', glyph: 'leaf', verb: 'Peekaboo' },
+  { id: 'skink', title: 'Smudge the Skink', blurb: 'Smudge has a big blue tongue, say hi!', chip: 'Say hi!', glyph: 'hand', verb: 'Say hi' },
+  { id: 'snakeGrove', title: 'Snake Grove', blurb: 'Six green snakes who sway in the banyan.', chip: 'Hiss hello!', glyph: 'tree', verb: 'Hiss hello' },
+  { id: 'tortoiseGarden', title: 'Tortoise Garden', blurb: 'Grandpa Tock is 102 and in no hurry.', chip: 'Say hi!', glyph: 'turtle', verb: 'Say hi' },
+  { id: 'lagoon', title: "Snappy's Lagoon", blurb: 'A crocodile with the friendliest yawn.', chip: 'Wave!', glyph: 'lizard', verb: 'Wave' },
+  { id: 'iguanaRocks', title: 'Iguana Rocks', blurb: 'Two iguanas doing push-ups in the sun.', chip: 'Say hi!', glyph: 'lizard', verb: 'Say hi' },
+  { id: 'nursery', title: 'The Nursery', blurb: "Twelve baby snakes, snoozing on mum's tail.", chip: 'Tickle tail!', glyph: 'snake', verb: 'Tickle tail' },
+  { id: 'frogJar', title: 'Frog Jar', blurb: 'Five leaf frogs who sing when you ask.', chip: 'Ribbit!', glyph: 'frog', verb: 'Ribbit' },
 ];
 
 /** The chip over a hidden baby, until it is found. */
@@ -394,7 +395,7 @@ export class Exhibits {
       // The chip is a picture of the exhibit it outlines (`ui/thingIcon.ts`); a hiding baby is found by the press itself.
       actions: () =>
         hidden && !isFound(hidden)
-          ? [{ id: PRIMARY_ACTION, label: FOUND_YOU_CHIP, glyph: '🐍', thing: livePicture(`reptile:baby:${hidden.index}`, hidden.snake.root), run: () => this.found(hidden) }]
+          ? [{ id: PRIMARY_ACTION, label: FOUND_YOU_CHIP, glyph: 'snake', thing: livePicture(`reptile:baby:${hidden.index}`, hidden.snake.root), run: () => this.found(hidden) }]
           : [{ id: PRIMARY_ACTION, label: copy.chip, glyph: copy.glyph, thing: livePicture(`reptile:${id}`, picture), run: greetAndRun }, ...(extra ? extra() : [])],
     };
   }
@@ -1113,7 +1114,7 @@ export class Exhibits {
         placement.stand,
         group,
         () => this.tickleTail(),
-        () => [{ id: 'adopt', label: ADOPT_CHIP, glyph: '🏠', thing: adoptable(), run: () => this.ctx.openShop('reptileNursery') }],
+        () => [{ id: 'adopt', label: ADOPT_CHIP, glyph: 'house', thing: adoptable(), run: () => this.ctx.openShop('reptileNursery') }],
         tail.root,
       ),
       update: (dt, elapsed) => {
@@ -1410,7 +1411,7 @@ export class Exhibits {
       standZ: REPTILE_HOUSE_ORIGIN_Z + stand.z,
       verb: 'Found you',
       highlight: highlightObject(snake.head),
-      actions: () => (isFound(baby) ? [] : [{ id: PRIMARY_ACTION, label: FOUND_YOU_CHIP, glyph: '🐍', thing: livePicture(`reptile:baby:${baby.index}`, baby.snake.root), run: () => this.found(baby) }]),
+      actions: () => (isFound(baby) ? [] : [{ id: PRIMARY_ACTION, label: FOUND_YOU_CHIP, glyph: 'snake', thing: livePicture(`reptile:baby:${baby.index}`, baby.snake.root), run: () => this.found(baby) }]),
     });
   }
 

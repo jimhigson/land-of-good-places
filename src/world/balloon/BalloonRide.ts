@@ -295,7 +295,7 @@ export class BalloonRide implements GameSystem {
         verb: 'Ride',
         highlight: highlightObject(this.balloon.root),
         pickParts: this.pickParts,
-        actions: () => pressAction('Ride Balloon', () => this.requestBoard(), '\u{1F388}', BALLOON_THING),
+        actions: () => pressAction('Ride Balloon', () => this.requestBoard(), 'balloon', BALLOON_THING),
       },
     ];
   }

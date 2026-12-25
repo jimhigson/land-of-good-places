@@ -127,7 +127,7 @@ export function createDodgemsHud(container: HTMLElement): DodgemsHud {
   // The arena's own tree (`tree.ts`), the emoji only without WebGL.
   const treeCount = document.createElement('span');
   treeCount.innerHTML = '<b>0</b> tree bonks';
-  treePill.append(thingIcon(WOBBLY_TREE_THING, '🌳'), ' ', treeCount);
+  treePill.append(thingIcon(WOBBLY_TREE_THING, 'tree'), ' ', treeCount);
 
   topRow.append(timePill, bumpPill, treePill);
 

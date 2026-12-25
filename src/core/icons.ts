@@ -40,14 +40,12 @@ const BLUE = hex(PALETTE.flowerBlue);
 const VIOLET = hex(PALETTE.flowerViolet);
 const GREEN = hex(PALETTE.leafMid);
 const GREEN_LIGHT = hex(PALETTE.leafLight);
-const GREEN_DEEP = hex(PALETTE.leafDeep);
 const BARK = hex(PALETTE.bark);
 const WOOD = hex(PALETTE.wood);
 const WOOD_LIGHT = hex(PALETTE.woodLight);
 const SKIN = hex(PALETTE.skin);
 const HAIR = hex(PALETTE.hair);
 const ORANGE = hex(PALETTE.slideChuteDeep);
-const WATER = hex(PALETTE.waterTop);
 const GLASS = hex(PALETTE.glassTint);
 const STONE = hex(PALETTE.stoneGrey);
 const ROOF = hex(PALETTE.buildingRoofDeep);
@@ -266,6 +264,12 @@ const DRAWINGS = {
     dot(9, 13, 1) +
     dot(15, 13, 1) +
     line('M9.500 16.500c1.500 1.200 3.500 1.200 5 0', INK, 1.200),
+  kid:
+    shape('M4.500 22a7.500 7 0 0 1 15 0z', PINK) +
+    disc(12, 9.500, 6, SKIN) +
+    shape('M6 9.500a6 6.500 0 0 1 12 0c-2.500-.5-4.500-1.800-5.500-3.800-1 2-3.500 3.300-6.500 3.800z', HAIR) +
+    dot(10, 10.500, 0.9) +
+    dot(14, 10.500, 0.9),
   hair:
     disc(12, 13.500, 6.500, SKIN) +
     shape('M4.500 13.500a7.500 8 0 0 1 15 0c-3.500-.5-6-2.500-7.500-5.500-1.500 3-4 5-7.500 5.500z', HAIR) +

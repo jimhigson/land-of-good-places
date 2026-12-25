@@ -987,7 +987,7 @@ export class Coaster implements GameSystem {
         selectRank: 1,
         verb: 'Ride',
         highlight: highlightObject(car.train),
-        actions: () => pressAction('Ride Skyride', () => this.boardOffered(), '\u{1F6A0}', SKYRIDE_CAR_THING),
+        actions: () => pressAction('Ride Skyride', () => this.boardOffered(), 'lift', SKYRIDE_CAR_THING),
       },
     ];
   }

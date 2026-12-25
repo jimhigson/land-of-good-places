@@ -292,7 +292,7 @@ export interface InventoryItem {
   readonly kind: InventoryKind;
   readonly displayName: string;
   /** One emoji, for the HUD list. The 3D model comes from the shop catalogue. */
-  readonly icon: string;
+  readonly icon: IconName;
   readonly category: CuteCategory;
   /** Which shop unit sold it. */
   readonly shopId: string;
@@ -484,4 +484,5 @@ export interface GameState {
   paused: boolean;
   /** Developer overlay visibility. */
   debugOverlay: boolean;
-}
+}import type { IconName } from '../core/icons';
+

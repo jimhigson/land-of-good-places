@@ -61,7 +61,7 @@ export class ScreenControls {
     // Touch only — see the header. Held, not tapped, so it can also carry the
     // jet pack's hold-to-fly: see the class doc comment.
     if (isTouchDevice()) {
-      const hop = this.button('screen-btn screen-btn--hop', '⤴', 'Hop');
+      const hop = this.button('screen-btn screen-btn--hop', 'hop', 'Hop');
       const hopLabel = label('hop');
       hop.append(hopLabel);
       this.root.append(hop);
@@ -119,8 +119,8 @@ export class ScreenControls {
     this.hop?.setAttribute('aria-label', parachute ? 'Jump out' : jetpack ? 'Hop, or hold to fly' : 'Hop');
     if (this.hopGlyph) {
       // The jet pack she is wearing, as the shop sells it (`ui/thingIcon.ts`).
-      if (jetpack) this.hopGlyph.replaceChildren(thingIcon(catalogueThing(JETPACK_ID), '🚀'));
-      else this.hopGlyph.textContent = parachute ? '\u{1FA82}' : '⤴';
+      if (jetpack) this.hopGlyph.replaceChildren(thingIcon(catalogueThing(JETPACK_ID), 'rocket'));
+      else this.hopGlyph.textContent = parachute ? '\u{1FA82}' : 'hop';
     }
     if (this.hopLabel) this.hopLabel.textContent = parachute ? 'jump out!' : jetpack ? 'hold to fly' : 'hop';
   }

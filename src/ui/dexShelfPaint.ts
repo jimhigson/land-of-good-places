@@ -1,5 +1,6 @@
 import type { LayoutSection, Rect } from './dexShelfLayout';
 import { PLATE_LINE } from './dexShelfLayout';
+import type { IconName } from '../core/icons';
 
 /**
  * **The Cute-o-dex shelf's words, painted** — each section's heading, every
@@ -49,7 +50,7 @@ export interface PaintSection {
   readonly title: string;
   /** The heading's picture, drawn (a thing's own icon) — or `null` for {@link glyph}. */
   readonly picture: CanvasImageSource | null;
-  readonly glyph: string;
+  readonly glyph: IconName;
   readonly tally: string | null;
   readonly cubbies: readonly PaintCubby[];
 }
@@ -284,7 +285,7 @@ function paintHeading(
     ctx.fill();
     ctx.font = textFont(style, 1.3);
     ctx.textAlign = 'center';
-    ctx.fillText('⭐', cx, middle);
+    ctx.fillText('star', cx, middle);
     right = x + (star.x - rect.x) - unit * 0.5;
   }
   const icon = unit * 1.3;

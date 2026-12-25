@@ -42,7 +42,7 @@ export function createSpookyHud(container: HTMLElement): SpookyHud {
   // only the count is rewritten as it climbs, so the picture is made once.
   const candyCount = document.createElement('b');
   candyCount.textContent = '0';
-  candyPill.append(thingIcon(catalogueThing(SPOOKY_CANDY_ID), '🍬'), ' ', candyCount);
+  candyPill.append(thingIcon(catalogueThing(SPOOKY_CANDY_ID), 'candy'), ' ', candyCount);
 
   const reflexPill = document.createElement('div');
   reflexPill.className = 'mg-pill';

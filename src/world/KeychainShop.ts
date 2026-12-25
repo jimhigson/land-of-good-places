@@ -1087,7 +1087,7 @@ export class KeychainShop implements GameSystem {
       actions: () =>
         !this.player || this.player.riding
           ? []
-          : pressAction('See the keyrings!', () => this.beginView(), '🔑', firstKeyring()),
+          : pressAction('See the keyrings!', () => this.beginView(), 'key', firstKeyring()),
     };
   }
 
@@ -1150,7 +1150,7 @@ export class KeychainShop implements GameSystem {
     const state = gameStore.get();
     const wornId = state.inventory.find((entry) => entry.uid === state.wornKeychainUid)?.id;
     if (wornId === keyring.id) {
-      return pressAction(`Take off the ${shortName}!`, () => this.takeOff(), '🎒', { kind: 'item', item });
+      return pressAction(`Take off the ${shortName}!`, () => this.takeOff(), 'bag', { kind: 'item', item });
     }
 
     const owned = ownedKeychainIds(state.inventory).has(keyring.id);

@@ -506,7 +506,7 @@ export class Arcade implements GameSystem {
       verb: 'Play',
       highlight: highlightObject(content.keebCabinet),
       // The cabinet itself, as it stands (`ui/thingIcon.ts`).
-      actions: () => pressAction('Play', () => this.playKeebKerb?.(), '🕹️', livePicture('arcade:keebKerb', content.keebCabinet, { yaw: 0.35, pitch: 0.1 })),
+      actions: () => pressAction('Play', () => this.playKeebKerb?.(), 'pad', livePicture('arcade:keebKerb', content.keebCabinet, { yaw: 0.35, pitch: 0.1 })),
     };
   }
 }

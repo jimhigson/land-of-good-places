@@ -1,4 +1,5 @@
 import { gameStore } from './store';
+import type { IconName } from '../core/icons';
 
 /**
  * What the game calls getting a thing from a shop.
@@ -40,7 +41,7 @@ export interface ShopWords {
    */
   readonly pastLower: string;
   /** The button's emoji — a basket you fill, or a shopping bag you pay for. */
-  readonly glyph: string;
+  readonly glyph: IconName;
   /** The whole button label, glyph and all. */
   readonly buttonLabel: string;
   /** What a row says when a thing is not out today. */
@@ -67,7 +68,7 @@ const COLLECT: ShopWords = {
   verb: 'Collect',
   verbLower: 'collect',
   pastLower: 'collected',
-  glyph: '🧺',
+  glyph: 'basket',
   buttonLabel: '🧺 Collect',
   unavailable: 'not out today',
   showPrice: false,
@@ -77,7 +78,7 @@ const BUY: ShopWords = {
   verb: 'Buy',
   verbLower: 'buy',
   pastLower: 'bought',
-  glyph: '🛍️',
+  glyph: 'bag',
   buttonLabel: '🛍️ Buy',
   unavailable: 'not for sale today',
   showPrice: true,

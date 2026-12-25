@@ -1,3 +1,4 @@
+import { iconEl, iconSvg, type IconName } from '../core/icons';
 import { Color, Group, WebGLRenderer, type Object3D } from 'three';
 import type { AssetHandle } from '../art/style/asset';
 import { ART } from '../art/style/artPalette';
@@ -166,7 +167,7 @@ const pictures = new Map<string, string | null>();
 
 let gameRenderer: WebGLRenderer | null = null;
 let ownRenderer: WebGLRenderer | null = null;
-/** True once making a renderer of our own has failed — no WebGL here, so emoji from now on. */
+/** True once making a renderer of our own has failed — no WebGL here, so the stylised drawing from now on. */
 let noWebGl = false;
 
 /**
@@ -186,7 +187,7 @@ export function useRendererForIcons(renderer: WebGLRenderer): void {
 function iconRenderer(): WebGLRenderer | null {
   if (gameRenderer) return gameRenderer;
   if (ownRenderer) return ownRenderer;
-  // No WebGL 2 at all (the headless checks' DOM): emoji, and not a word
+  // No WebGL 2 at all (the headless checks' DOM): the drawing, and not a word
   // about it — three.js logs an error for every context it fails to make.
   if (noWebGl || typeof document === 'undefined' || typeof WebGL2RenderingContext === 'undefined') return null;
   try {
@@ -213,7 +214,7 @@ export function catalogueThing(id: string): IconThing | null {
  * A model still loading (Keeb-Kerb's glb, `ShopItem.body`) shows nothing for a
  * moment and fills in when it lands.
  */
-export function thingIcon(thing: IconThing | null, fallback: string, size: IconSize = 'small'): HTMLElement {
+export function thingIcon(thing: IconThing | null, fallback: IconName, size: IconSize = 'small'): HTMLElement {
   const element = document.createElement('span');
   element.className = 'thing-icon';
   element.setAttribute('aria-hidden', 'true');
@@ -223,25 +224,25 @@ export function thingIcon(thing: IconThing | null, fallback: string, size: IconS
 
 /**
  * As {@link thingIcon}, as an HTML string, for a caller that builds its markup
- * as text. `cachedOnly`: a picture not already made is the emoji this time,
+ * as text. `cachedOnly`: a picture not already made is the drawn stand-in this time,
  * rather than made now — for a chip in a frame she is walking in (see
  * {@link warmIcons}).
  */
 export function thingIconHtml(
   thing: IconThing | null,
-  fallback: string,
+  fallback: IconName,
   size: IconSize = 'small',
   cachedOnly = false,
 ): string {
   const url = thing ? (cachedOnly ? (pictures.get(cacheKey(thing, size)) ?? null) : picture(thing, size)) : null;
   if (url === 'wait') {
-    // Text cannot fill itself in later: the emoji this time, and the body is
+    // Text cannot fill itself in later: the drawn stand-in this time, and the body is
     // fetched so the next time this is drawn it is the picture.
     if (thing) loadBodies(thing)?.catch(() => undefined);
   } else if (url !== null) {
     return `<span class="thing-icon" aria-hidden="true"><img alt="" src="${url}"></span>`;
   }
-  return `<span class="thing-icon thing-icon--emoji" aria-hidden="true">${escapeHtml(fallback)}</span>`;
+  return `<span class="thing-icon thing-icon--drawn" aria-hidden="true">${iconSvg(fallback)}</span>`;
 }
 
 /**
@@ -257,7 +258,7 @@ export function thingIconPicture(thing: IconThing, size: IconSize = 'small'): st
   return url;
 }
 
-function fill(element: HTMLElement, thing: IconThing | null, fallback: string, size: IconSize): void {
+function fill(element: HTMLElement, thing: IconThing | null, fallback: IconName, size: IconSize): void {
   const url = thing ? picture(thing, size) : null;
   const loading = url === 'wait' && thing ? loadBodies(thing) : null;
   if (loading) {
@@ -275,15 +276,15 @@ function fill(element: HTMLElement, thing: IconThing | null, fallback: string, s
   }
   element.replaceChildren();
   if (url !== null && url !== 'wait') {
-    element.classList.remove('thing-icon--emoji');
+    element.classList.remove('thing-icon--drawn');
     const image = document.createElement('img');
     image.alt = '';
     image.src = url;
     element.append(image);
     return;
   }
-  element.classList.add('thing-icon--emoji');
-  element.textContent = fallback;
+  element.classList.add('thing-icon--drawn');
+  element.replaceChildren(iconEl(fallback));
 }
 
 /**
@@ -599,12 +600,4 @@ function renderFacePaintPictures(renderer: WebGLRenderer, size: IconSize): void 
 function dispose(handle: PictureModel): void {
   if (handle.dispose) handle.dispose();
   else disposeTree(handle.root);
-}
-
-function escapeHtml(text: string): string {
-  return text.replace(
-    /[&<>"']/g,
-    (character) =>
-      ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character] ?? character,
-  );
 }

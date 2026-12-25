@@ -40,6 +40,7 @@ import { TOILET_THING } from './Toilets';
 import { LIFT_THING } from '../lift/LiftAlcove';
 import { BUILDING_HALF_Z } from '../../core/constants';
 import { CASTLE_FLOORS, CASTLE_HALL, CASTLE_ROOF, floorX, floorZ } from './floors';
+import type { IconName } from '../../core/icons';
 
 /**
  * Everything in the building a finger can point at.
@@ -66,10 +67,10 @@ import { CASTLE_FLOORS, CASTLE_HALL, CASTLE_ROOF, floorX, floorZ } from './floor
  * closed list of nameable things, each with its own glyph, offered as a row of
  * chips once she is sitting down.
  */
-const FEAST_FOODS: readonly { kind: FeastProp; label: string; glyph: string; thing: ModelThing }[] = [
-  { kind: 'roast', label: 'Big roast dinner', glyph: '🍗', thing: feastThing('roast') },
-  { kind: 'pie', label: 'A whole pie', glyph: '🥧', thing: feastThing('pie') },
-  { kind: 'loaf', label: 'Warm bread', glyph: '🍞', thing: feastThing('loaf') },
+const FEAST_FOODS: readonly { kind: FeastProp; label: string; glyph: IconName; thing: ModelThing }[] = [
+  { kind: 'roast', label: 'Big roast dinner', glyph: 'bowl', thing: feastThing('roast') },
+  { kind: 'pie', label: 'A whole pie', glyph: 'bowl', thing: feastThing('pie') },
+  { kind: 'loaf', label: 'Warm bread', glyph: 'bowl', thing: feastThing('loaf') },
 ];
 
 /**
@@ -143,7 +144,7 @@ export function buildingInteractZones(state: BuildingZoneState): InteractZone[] 
   // more — since issue #122 each deck's chip carries *which* stairwell it is,
   // rather than firing an unaddressed press for `Building` to work out.
   const callAction: readonly ZoneAction[] = [
-    { id: PRIMARY_ACTION, label: 'Call the lift', glyph: '🛗', thing: LIFT_THING, run: () => state.callLift() },
+    { id: PRIMARY_ACTION, label: 'Call the lift', glyph: 'lift', thing: LIFT_THING, run: () => state.callLift() },
   ];
 
   // The way in, out in the garden. A tap on the tower walks a child to the top
@@ -230,7 +231,7 @@ export function buildingInteractZones(state: BuildingZoneState): InteractZone[] 
         standZ: worldZ(TOILET_STAND_Z),
       },
       () => state.useToilets(),
-      '🚽',
+      'toilet',
       'Use the toilet',
       () => TOILET_THING,
     ),
@@ -263,7 +264,7 @@ export function buildingInteractZones(state: BuildingZoneState): InteractZone[] 
           standZ: worldZ(standZ),
         },
         () => state.openShop(unit.id),
-        '🛍️',
+        'bag',
         unit.sells,
         // The chip shows what the shop sells, as itself: the Ice Cream
         // counter's chip is our ice cream (`ui/thingIcon.ts`).
@@ -323,7 +324,7 @@ export function buildingInteractZones(state: BuildingZoneState): InteractZone[] 
               })),
               { id: 'leave-feast', label: 'Leave the feast', run: () => state.leaveFeast() },
             ]
-          : pressAction('Sit down and eat', () => state.sitAtFeast(index), '🍽️', FEAST_FOODS[0]?.thing),
+          : pressAction('Sit down and eat', () => state.sitAtFeast(index), 'bowl', FEAST_FOODS[0]?.thing),
     });
   });
 
@@ -341,7 +342,7 @@ export function buildingInteractZones(state: BuildingZoneState): InteractZone[] 
         standZ: worldZ(GROWN_UP_Z + 1.4),
       },
       () => state.askGrownUp(),
-      '🧑',
+      'kid',
       'Ask them along',
       // The grown-up himself, as he stands (`ui/thingIcon.ts`).
       () => livePicture('castle:grownUp', state.grownUp, { yaw: 0.35, pitch: 0.1 }),

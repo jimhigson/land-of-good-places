@@ -65,7 +65,7 @@ export class WhatsNew {
 
     const glyph = document.createElement('span');
     glyph.className = 'shop-glyph';
-    glyph.textContent = '✨';
+    glyph.textContent = 'sparkle';
 
     const titles = document.createElement('div');
     titles.className = 'shop-titles';

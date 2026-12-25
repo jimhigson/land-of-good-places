@@ -64,6 +64,7 @@ import {
   type PetOutfit,
   type ShoeKind,
 } from './types';
+import { iconNameOr } from '../core/icons';
 import { ACTIVE_SLOT_KEY, SAVE_SLOTS, activeSlot, saveKeyFor, type SaveSlot } from './slots';
 
 /**
@@ -663,7 +664,8 @@ function readInventoryItem(value: unknown): InventoryItem | null {
     id,
     kind,
     displayName: readString(value['displayName']) ?? id,
-    icon: readString(value['icon']) ?? '✨',
+    // A save from before the drawn icons holds an emoji here: a sparkle for it, the picture is the item's own.
+    icon: iconNameOr(readString(value['icon'])),
     category,
     shopId: readString(value['shopId']) ?? '',
     acquiredAt: readGameTime(value['acquiredAt']),

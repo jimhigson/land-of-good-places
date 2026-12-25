@@ -1,6 +1,7 @@
 import { hexToCss } from '../core/palette';
 import { shopWords } from '../state/wording';
 import { catalogueThing, thingIcon } from './thingIcon';
+import type { IconName } from '../core/icons';
 
 /**
  * The purchase panel.
@@ -43,7 +44,7 @@ export interface ShopPanelItem {
   readonly id: string;
   readonly displayName: string;
   readonly blurb: string;
-  readonly icon: string;
+  readonly icon: IconName;
   readonly price: number;
   /** False for the rainbow floss when it is not being spun today. */
   readonly available: boolean;
@@ -54,14 +55,14 @@ export interface SurpriseThing {
   /** Catalogue id: the picture is of this thing's own model. */
   readonly id: string;
   /** The emoji, for anything with no model to draw. */
-  readonly icon: string;
+  readonly icon: IconName;
   readonly displayName: string;
   readonly blurb: string;
 }
 
 export interface ShopPanelContent {
   readonly title: string;
-  readonly glyph: string;
+  readonly glyph: IconName;
   readonly greeting: string;
   /** Shop accent colour, as a hex number from the palette. */
   readonly accent: number;
