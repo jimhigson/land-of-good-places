@@ -373,12 +373,21 @@ export class RideLift extends Lift<RideLiftStop> {
   }
 
   /** The 'Lift' tap target at each door: a tap walks her there and calls it, as the castle's does. */
+  private get zonePrefix(): string {
+    return `${this.site.what}:`;
+  }
+
+  /** Is this one of {@link interactZones}' ids? */
+  ownsZone(id: string): boolean {
+    return id.startsWith(this.zonePrefix);
+  }
+
   interactZones(): InteractZone[] {
     return this.stops.filter((stop) => stop.index === 1 || !this.downOnly).map((stop) => {
       const at = this.toWorld(0, stop.y, (stop.index === 1 ? 1 : -1) * (RIDE_LIFT_HALF_DEPTH + 0.2), new Vector3());
       const stand = this.standAt(stop.index, new Vector3());
       return {
-        id: `${this.site.what}:${stop.index === 1 ? 'top' : 'bottom'}`,
+        id: `${this.zonePrefix}${stop.index === 1 ? 'top' : 'bottom'}`,
         label: 'Lift',
         x: at.x,
         y: at.y,

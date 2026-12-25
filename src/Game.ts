@@ -35,6 +35,7 @@ import { arrivalOwnsTheSpawn } from './world/entrance/arrivalSpawn';
 import { ARRIVAL_BEATS, arrivalShot, isArrivalBeat } from './world/entrance/ArrivalSequence';
 import { Highlights } from './world/Highlights';
 import { Selection } from './world/Selection';
+import { liftPressClaim } from './world/lift/liftPress';
 import { pickInteractZone, PRIMARY_ACTION, standYOf, type InteractZone } from './world/interact';
 import { companionThings, PetPrompt } from './world/PetPrompt';
 import { InteractRouter, type InteractClaim } from './world/InteractRouter';
@@ -1272,11 +1273,11 @@ export class Game {
             active: () => this.hotelLiftPanel.awaitingPress,
             run: () => this.hotelLiftPanel.pressFocused(),
           },
-          ...this.rideLiftPanels.map((panel, i) => ({
-            name: `rideLiftPanel:${i}`,
-            active: () => panel.awaitingPress,
-            run: () => panel.pressFocused(),
-          })),
+          // On a ride's platform its chip can be up as well, and then E is the chip's.
+          ...this.rideLiftPanels.map((panel, i) => {
+            const lift = this.world.rideLifts.all[i]!;
+            return liftPressClaim(`rideLiftPanel:${i}`, panel, (id) => lift.ownsZone(id), this.selection, () => this.player.riding);
+          }),
           {
             // Up a tree: `player.riding` is true, so nothing is selectable and
             // there is no chip for this to disagree with. This is the
