@@ -8,4 +8,5 @@ Agent: Opus 5.6 (chosen by the Overseer; Jim asked for Opus). Branch `feat/input
 - `core/input/Screens.ts`: everything made of buttons; a panel does `screens.add({...})` once. `screenLoop.ts` reads the controls until `Game.start`. `ui/NameKeyboard.ts` spells a name.
 - `InputSystem.mouseInUse`: a mouse was the last thing used; on-screen buttons only a mouse needs show then (`ScreenControls.setRideEndVisible`).
 - F is the second chip, R the third (`takeOtherChipPress`).
-- Next: 2c, mouse-only hop, pause and leaving mini-games, and the raw listeners (`rideLook`, dodgems, water fight, Keeb-Kerb); then the rest of the audit, 3 (looking around), 4 (the check). The brief is in the issue's comments.
+- 2c, `feat/input-layer-4`: hop, pause and leave buttons for a mouse (`ScreenControls`), Keeb-Kerb by mouse (`comeToMouse`), waving on the Ferris Wheel by Space or A, Escape at the telly. Part 3, `feat/input-layer-5`: `core/input/mouseLook.ts` (pointer lock), `heldStick.ts` (one stick for looking and dodgems), `ui/TiltQuestion.ts`, right stick or J L U K in the park.
+- Next: 4, the check; Water Fight and Keeb-Kerb still listen for themselves. The brief is in the issue's comments.

@@ -756,6 +756,11 @@ export class Game {
           this.world.hotel.wakeNap();
           return;
         }
+        // A baby snake's close-up: a tap anywhere skips it.
+        if (this.world.reptileHouse.babyCloseup.active) {
+          this.world.reptileHouse.babyCloseup.skip();
+          return;
+        }
         // Up a tree, a tap anywhere means "come down" — it is not a place to
         // walk to, and the character cannot walk while riding the climb
         // anyway (see `Player.riding`).
@@ -2254,6 +2259,10 @@ export class Game {
       this.parkMap.close();
       return;
     }
+    if (leave && this.tvWatch) {
+      this.world.hotel.stopWatchingTv();
+      return;
+    }
     const ride = leave ? this.endableRide() : null;
     if (ride) {
       // "Let me off", as the touch screen's end-ride button says too. Jim, 17
@@ -2311,6 +2320,7 @@ export class Game {
       this.bookReader.isOpen ||
       this.parkMap.isOpen ||
       this.bookGlance.active ||
+      this.world.reptileHouse.babyCloseup.active ||
       this.miniGames.active ||
       this.transitions.wiping ||
       this.player.riding ||
@@ -2376,6 +2386,7 @@ export class Game {
       this.player.riding ||
       this.treeClimbing.playerClimbing ||
       this.miniGames.hidesPark ||
+      this.world.reptileHouse.babyCloseup.active ||
       this.screenIsBusy()
     );
   }
@@ -2393,6 +2404,7 @@ export class Game {
       // The owl is showing her the book she recommends (`bookGlance.ts`): mid-script, so her chip would
       // offer a press that does nothing, and the camera may be looking at a shelf she is out of shot of.
       this.bookGlance.active ||
+      this.world.reptileHouse.babyCloseup.active ||
       this.shopping.uiOpen ||
       this.world.facePaintStall.uiOpen ||
       this.cuteODex.isOpen ||
@@ -2955,6 +2967,14 @@ export class Game {
   private tick(tick: LoopTick, draw = true): void {
     this.input.update();
     this.warmNavigation();
+    // A found baby snake is having its close-up: it has her, and any press
+    // sends the camera home (`reptileHouse/babyCloseup.ts`).
+    const babyCloseup = this.world.reptileHouse.babyCloseup.active;
+    if (babyCloseup && !gameStore.get().paused) {
+      this.tapNavigator.cancel();
+      if (this.input.anyPress) this.world.reptileHouse.babyCloseup.skip();
+      this.input.swallow();
+    }
 
     // "The menu button should only show during normal gameplay. It should hide
     // during attractions" (#404). Re-derived every frame from the ride's own
@@ -2963,7 +2983,7 @@ export class Game {
     // `core/attraction.ts`. The setter short-circuits when nothing changed.
     // The book reader is not an attraction, but it owns the screen the same
     // way: while a book is open, the menu (and the map pill in it) goes too.
-    this.hud.setMenuAvailable(!this.attractionHasHer() && !this.bookReader.isOpen);
+    this.hud.setMenuAvailable(!this.attractionHasHer() && !this.bookReader.isOpen && !babyCloseup);
     // The map beside the park shuts itself the frame anything else takes the
     // park, and follows her about while nothing does — see `ParkMap.update`.
     this.parkMap.update();
@@ -3442,7 +3462,7 @@ export class Game {
     // …except up in the hot air balloon, where the hop button is how she
     // jumps out (Jim, 21 Dec 2026), and wears a parachute to say so.
     const jumpOut = (this.world.balloon?.canJumpOut ?? false) && !gameStore.get().paused;
-    this.screenControls.setVisible(!this.screenIsBusy() || jumpOut);
+    this.screenControls.setVisible((!this.screenIsBusy() && !this.world.reptileHouse.babyCloseup.active) || jumpOut);
     this.screenControls.setParachuteAvailable(jumpOut);
     const onRide = this.endableRide() !== null;
     this.screenControls.setRideEndVisible(onRide, this.miniGames.hidesPark && !this.miniGames.ownsPadStartAndBack); // Keeb-Kerb has a ✕ of its own
@@ -4065,7 +4085,7 @@ export class Game {
     // Her dissolve for the claw machine's close-up (#825): a dithered clone of
     // every material of hers and her pets', other programs, which would
     // otherwise link on the frame the fade began (`art/style/modelFade.ts`).
-    const herFade = this.world.arcade.herFadeVariant();
+    const herFade = this.world.arcade.herFadeVariant() ?? this.world.reptileHouse.herFadeVariant();
     if (herFade) herFade.during(() => warmup.addRoots(herFade.roots, this.engine.scene, camera));
     // And her dissolve for the suite's telly, under the hotel's lights.
     if (this.world.hotel.playerIsInside) {

@@ -171,6 +171,9 @@ export class InputSystem {
   /** Actions an on-screen button is *holding* down — see {@link holdVirtual}. */
   private readonly virtualHolds = new Set<GameAction>();
   private manualMoveActiveValue = false;
+  /** See {@link anyPress}. */
+  private anyPressValue = false;
+  private wasPushing = false;
   private navigationSprintValue = false;
   /** See {@link holdMovement}. */
   private movementHeld = false;
@@ -278,11 +281,6 @@ export class InputSystem {
   /** {@link pointerPress} pressed something. While the mouse is looking, one that did not gives the pointer back. */
   takePointerPress(): void {
     this.pointerPressed = false;
-  }
-
-  /** Did she press anything at all this frame: a key, a button, a finger, the mouse? */
-  get anyPress(): boolean {
-    return this.pointerPressed || this.keysWentDown.size > 0 || this.pressed.size > 0;
   }
 
   /** Which way to look about without walking: the right stick, or J, L, U and K. Right and up are positive. */
@@ -502,6 +500,27 @@ export class InputSystem {
   }
 
   /**
+   * **Anything at all was pressed this frame**: a key going down, bound or
+   * not, a button on the pad or the screen, or the stick or d-pad pushed from
+   * rest. For "any press skips it". A finger or the mouse is {@link pointerPress}.
+   */
+  get anyPress(): boolean {
+    return this.anyPressValue;
+  }
+
+  /**
+   * **This frame's presses and pushes mean nothing further**: nobody
+   * downstream sees them, `InteractRouter` included. For a moment that has her and reads
+   * {@link anyPress} itself; called straight after {@link update}.
+   */
+  swallow(): void {
+    this.silence();
+    this.pressed.clear();
+    this.keysWentDown.clear();
+    this.manualMoveActiveValue = false;
+  }
+
+  /**
    * Which of the other chips was pressed for: 1 the second (F, pad X), 2 the
    * third (R), 0 neither. Taken once — {@link takeInteractPress}'s twin, and
    * excluded from {@link justPressed} for the same reason: which chip it means
@@ -688,6 +707,10 @@ export class InputSystem {
     // it. See `holdVirtual`.
     for (const action of this.virtualHolds) this.down.add(action);
 
+    const pushing = Math.hypot(moveX, moveY) > 0 || Math.hypot(padX, padY) > 0;
+    const pushed = pushing && !this.wasPushing;
+    this.wasPushing = pushing;
+
     // A walk the game is making for her: her hands move nothing (`holdMovement`).
     if (this.movementHeld) {
       moveX = 0;
@@ -731,6 +754,7 @@ export class InputSystem {
       if (isDown && !wasDown) this.pressed.add(action);
       else if (!isDown && wasDown) this.released.add(action);
     }
+    this.anyPressValue = pushed || this.pressed.size > 0 || this.keysWentDown.size > 0;
   }
 
   // ------------------------------------------------------------- internal

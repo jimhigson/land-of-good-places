@@ -1619,7 +1619,7 @@ export class HotelInterior {
    * A press, while a held shot is up — the way out of a picture or a window.
    *
    * Jim asked for *"any-press exit"*, and any press genuinely means any: a tap,
-   * a click, a key, a controller button (`InputSystem.anyPress`).
+   * a click, a key, a controller button (`InputSystem.anyPress`, `pointerPress`).
    */
   private dismissView(): void {
     if (!this.cine.dismissible) return;
@@ -2220,7 +2220,7 @@ export class HotelInterior {
    */
   animate(context: FrameContext): void {
     const { dt, elapsed, input } = context;
-    if (input.anyPress) this.dismissView();
+    if (input.anyPress || input.pointerPress) this.dismissView();
     if (this.petWardrobeErrands && this.player) {
       const at = this.player.position;
       this.petWardrobeErrands.update(dt, this.petParade, at.x, at.z);
