@@ -285,6 +285,17 @@ apply to every splash, confetti burst and sparkle that follows:
 
 ---
 
+### Icons
+
+Jim, 25 December 2026: *"That icon family looks good, let's use this style
+throughout"*. The approved family is `src/core/icons.ts`: a thick ink outline,
+rounded shapes, flat palette colours. It is the style for every icon in the game.
+
+- **A game item is shown as a picture of its own model** (`src/ui/thingIcon.ts`).
+- **Everything else uses `src/core/icons.ts`.** If the picture you need is not
+  there, draw it there in the same style.
+- **Never an emoji.** `pnpm run check:thing-icons` fails on one.
+
 ## 6. Lighting the art is authored under
 
 Copied from `src/core/Engine.ts` so a sample that looks great in the gallery

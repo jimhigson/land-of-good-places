@@ -1711,3 +1711,19 @@ the **food** on it (a jug, two cups, a plate of melon), the **lantern**, the
   rug: a rug is cloth on the grass, and she stands on it.
 - Normals are split at hard edges, so each mesh asks for a joined rainbow outline
   (`userData.smoothShell`).
+---
+
+## Santa hat (#1042)
+
+Jim, 25 December 2026: *"a santa hat should be available, and also the NPCs
+should all be wearing santa hats, and also the pets by default"*.
+
+**Sculta.** `art/sculta/santa_hat.sculta` is the source and
+`art/sculta/santa_hat_constants.sculta` is generated from the game's palette.
+`node --import ./scripts/ts-extension-resolver-register.mjs scripts/build-santa-hat.mts`
+builds, checks and packs it into `src/art/assets/santaHat.glb` (21 KB) and
+`santaHatGlb.ts`. 1052 triangles, two nodes: `felt` and `fur`.
+
+It is made for a head **one unit wide**, its origin in the middle of the band, so
+`createSantaHat(headWidth)` in `src/art/models/santaHat.ts` fits her, the crowd,
+the pets and the RiPika statues with one shared geometry.

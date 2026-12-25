@@ -13,6 +13,10 @@ export const PALETTE = {
   grass: 0x86d36a,
   grassDark: 0x63bb52,
   grassLight: 0xa8e57f,
+  // The same lawn under snow, at Christmas (`core/season.ts`).
+  snow: 0xfffefc,
+  snowShade: 0xe9eff8,
+  snowPrint: 0xaebfdb,
   pathSand: 0xf3ddb2,
   pathSandDark: 0xe3c691,
   pathEdge: 0xffeecb,
