@@ -4,10 +4,14 @@ import type { IsoCamera } from '../core/IsoCamera';
 import type { Player } from '../entities/Player';
 import { PickBoxes } from './pickBox';
 import {
+  ACTION_PRIORITY,
+  actionsOnShow,
+  onlyLowPriority,
   PRIMARY_ACTION,
   reachDistance,
   standRadiusOf,
   standYOf,
+  topPriority,
   ZONE_HEIGHT_TOLERANCE,
   type InteractZone,
   type ZoneAction,
@@ -51,6 +55,15 @@ import {
  * walks there first (the ordinary routed walk — no second movement path) and it
  * runs on arrival, re-read from the zone's live action list so that a train
  * which has pulled out in the meantime simply does nothing.
+ *
+ * ### Priorities
+ *
+ * Every action has one (`ACTION_PRIORITY`), and only the highest on offer
+ * shows: between zones in {@link pickNearby}, within one in
+ * {@link actionsOnShow}. A low priority action additionally never beats a
+ * tapped or hovered pick, cannot itself be pointed at, and shows only once she
+ * has been left with nothing better, and has not pressed anything, for
+ * {@link LOW_PRIORITY_WAIT} — see {@link quietFor}.
  *
  * While riding, "standing at the thing" is judged differently — see
  * {@link ridingInReach}: a `selectableWhileRiding` zone always runs *now*,
@@ -108,6 +121,21 @@ export const MAX_PICK_DISTANCE = 90;
  * longer than 12 s before the stairs even start.
  */
 const COMMIT_TIMEOUT = 60;
+
+/**
+ * **How long the button must have been left alone, with nothing better on
+ * offer, before a low priority action takes it**, seconds. A small child
+ * presses E again and again: the presses after the one that picked the flower
+ * must not land on a prompt that has just slid in under her finger. Every
+ * press starts the wait again, so it cannot appear while she is still at it.
+ */
+export const LOW_PRIORITY_WAIT = 1.2;
+
+/**
+ * And for this long after it does appear a press does nothing, seconds: a
+ * finger already on its way down was not answering a prompt she had not seen.
+ */
+export const LOW_PRIORITY_GUARD = 0.35;
 
 export interface SelectionDeps {
   /** Every interactable in the park this frame. */
@@ -170,6 +198,10 @@ export class Selection implements GameSystem {
    */
   private lastSelected: InteractZone | null = null;
   private pending: PendingCommit | null = null;
+  /** Seconds since anything better than a low priority action was on offer, or she pressed anything. */
+  private quietFor = 0;
+  /** Seconds the low priority action on show has been up; 0 when none is. */
+  private lowShownFor = 0;
 
   private readonly player: Player;
   private readonly camera: IsoCamera;
@@ -280,7 +312,22 @@ export class Selection implements GameSystem {
   commit(action: ZoneAction): void {
     const zone = this.current;
     if (!zone) return;
+    if (this.lowShowing && this.lowShownFor < LOW_PRIORITY_GUARD) return;
     this.commitZone(zone, action);
+  }
+
+  /** Is what is on show a low priority action? */
+  private get lowShowing(): boolean {
+    return this.current !== null && topPriority(this.currentActions) < ACTION_PRIORITY.ordinary;
+  }
+
+  /**
+   * She has pressed something — anything, a chip, the key, a card the router
+   * gave the key to: a low priority action waits {@link LOW_PRIORITY_WAIT}
+   * from now.
+   */
+  notePress(): void {
+    this.quietFor = 0;
   }
 
   /**
@@ -299,6 +346,7 @@ export class Selection implements GameSystem {
    * doesn't invent one either.
    */
   commitZone(zone: InteractZone, action: ZoneAction): void {
+    this.notePress();
     if (this.withinReach(zone) || this.ridingInReach(zone)) {
       this.pending = null;
       action.run();
@@ -318,6 +366,7 @@ export class Selection implements GameSystem {
    */
   commitLate(zone: InteractZone, action: ZoneAction): void {
     if (this.deps.blocked()) return;
+    this.notePress();
     this.pending = null;
     action.run();
     this.deps.flash(zone);
@@ -337,6 +386,7 @@ export class Selection implements GameSystem {
       // the press that opened the panel over it, and `handleInteractPress` —
       // which runs after this, from `InteractRouter` — is where that press gets
       // its confirmation flash.
+      this.quietFor = 0;
       return;
     }
 
@@ -347,9 +397,19 @@ export class Selection implements GameSystem {
     this.proximity = this.pickNearby(zones);
     this.refreshSticky(zones, hovered);
 
-    const chosen = this.sticky ?? this.proximity;
+    let chosen = this.sticky ?? this.proximity;
+    let actions = chosen ? actionsOnShow(chosen.actions?.() ?? []) : [];
+    const low = chosen !== null && topPriority(actions) < ACTION_PRIORITY.ordinary;
+    // On a ride, or with anything better to offer, the wait has not begun.
+    // Walking to a chip she pressed is still using it.
+    this.quietFor = (chosen && !low) || this.pending || this.player.riding ? 0 : this.quietFor + context.dt;
+    if (low && this.quietFor < LOW_PRIORITY_WAIT) {
+      chosen = null;
+      actions = [];
+    }
+    this.lowShownFor = low && chosen && chosen.id === this.current?.id ? this.lowShownFor + context.dt : 0;
     this.current = chosen;
-    this.currentActions = chosen ? (chosen.actions?.() ?? []) : [];
+    this.currentActions = actions;
     this.lastSelected = chosen;
 
     this.setPointerCursor(hovered !== null || this.deps.pointsAtOther?.() === true);
@@ -382,6 +442,7 @@ export class Selection implements GameSystem {
    * with, and the special case that worked around them goes with them.
    */
   handleInteractPress(): void {
+    if (!this.lowShowing) this.notePress();
     if (this.deps.blocked()) {
       // A panel already had the screen when this press arrived, so there is
       // nothing in the park to run. Flashing whatever was selected last is the
@@ -409,6 +470,7 @@ export class Selection implements GameSystem {
    * same path as a press on that chip, so keyboard and touch are untouched.
    */
   handleInteractSecondPress(): void {
+    if (!this.lowShowing) this.notePress();
     if (this.deps.blocked() || !this.current) return;
     const primary =
       this.currentActions.find((action) => action.id === PRIMARY_ACTION) ?? this.currentActions[0];
@@ -458,15 +520,16 @@ export class Selection implements GameSystem {
 
     // Zones are rebuilt every frame, so hold the id rather than the object.
     const live = zones.find((zone) => zone.id === sticky.id);
-    if (!live || !this.selectable(live)) {
+    if (!live || !this.selectable(live) || onlyLowPriority(live)) {
       this.dropSticky();
       return;
     }
     // Walking up to something else is a choice, and it wins over whatever was
     // tapped a moment ago. A hovered pick never outranks a different proximity
     // pick; a tapped one does, for as long as proximity still holds what it
-    // held when she tapped — see `tapOutlives`.
-    if (this.proximity && this.proximity.id !== live.id && !this.tapOutlives(this.proximity)) {
+    // held when she tapped — see `tapOutlives`. A low priority one never does:
+    // it is not something she walked up to.
+    if (this.proximity && this.proximity.id !== live.id && !onlyLowPriority(this.proximity) && !this.tapOutlives(this.proximity)) {
       this.dropSticky();
       return;
     }
@@ -557,7 +620,8 @@ export class Selection implements GameSystem {
   /**
    * The nearest selectable zone the player is standing at, or null.
    *
-   * Higher {@link InteractZone.selectRank} wins outright — the old "an
+   * Higher priority ({@link ACTION_PRIORITY}) wins before anything else. Then
+   * higher {@link InteractZone.selectRank} wins outright — the old "an
    * interactable you can act on beats a sign you can read" precedence — and
    * equal ranks are settled by distance, with the current pick kept unless a
    * rival beats it by more than the {@link hysteresisBand} between the two.
@@ -565,6 +629,7 @@ export class Selection implements GameSystem {
   private pickNearby(zones: readonly InteractZone[]): InteractZone | null {
     const { position } = this.player;
     let best: InteractZone | null = null;
+    let bestPriority = -Infinity;
     let bestRank = -Infinity;
     let bestDistance = Infinity;
     /** The held zone as this frame rebuilt it (stands move: the lift doors follow the car), if still in reach. */
@@ -577,13 +642,16 @@ export class Selection implements GameSystem {
       const distance = reachDistance(zone, position.x, position.z);
       if (distance > standRadiusOf(zone)) continue;
 
+      const priority = topPriority(zone.actions?.() ?? []);
       const rank = zone.selectRank ?? 0;
       if (zone.id === this.proximity?.id) {
         held = zone;
         heldDistance = distance;
       }
-      if (rank > bestRank || (rank === bestRank && distance < bestDistance)) {
+      const same = priority === bestPriority;
+      if (priority > bestPriority || (same && (rank > bestRank || (rank === bestRank && distance < bestDistance)))) {
         best = zone;
+        bestPriority = priority;
         bestRank = rank;
         bestDistance = distance;
       }
@@ -591,7 +659,8 @@ export class Selection implements GameSystem {
 
     if (held && best && best.id !== held.id) {
       const heldRank = held.selectRank ?? 0;
-      if (bestRank <= heldRank && bestDistance >= heldDistance - this.hysteresisBand(held, best)) return held;
+      const heldPriority = topPriority(held.actions?.() ?? []);
+      if (bestPriority <= heldPriority && bestRank <= heldRank && bestDistance >= heldDistance - this.hysteresisBand(held, best)) return held;
     }
     return best;
   }
@@ -645,7 +714,7 @@ export class Selection implements GameSystem {
       if (dx * dx + dz * dz > MAX_PICK_DISTANCE * MAX_PICK_DISTANCE) continue;
 
       const hit = this.intersect(ray, zone);
-      if (hit === null || hit >= bestDistance) continue;
+      if (hit === null || hit >= bestDistance || onlyLowPriority(zone)) continue;
       best = zone;
       bestDistance = hit;
     }

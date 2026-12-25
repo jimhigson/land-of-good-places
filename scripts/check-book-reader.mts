@@ -115,8 +115,9 @@
  *    brings up none, and nothing but the heading and the name plates is
  *    painted on its shelf (no "x2").
  * 13. **Something she has not found comes up grey, with its hint** (Jim, 25 Dec
- *    2026). A real click on an unfound space, and each use key, brings the thing up greyed out: every pixel read back off the
- *    reveal's canvas is near grey, its name still "???", its own hint over it
+ *    2026). A real click on an unfound space, and each use key, brings the
+ *    thing up greyed out: every pixel read back off the reveal's canvas is near
+ *    grey, its name still "???", its own hint over it
  *    at the TEXT RULE's size and on the screen, and nothing to use; a press
  *    puts it back. CONTROL: a found thing up front reads as coloured to the
  *    same instrument, and shows no hint. Then every unfound space in turn:
