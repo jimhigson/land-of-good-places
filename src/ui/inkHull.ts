@@ -8,6 +8,7 @@ import {
   ShaderMaterial,
   SkinnedMesh,
   Vector3,
+  type InterleavedBufferAttribute,
   type Material,
   type Object3D,
 } from 'three';
@@ -51,9 +52,10 @@ export function inkHullMaterial(): ShaderMaterial {
           #include <morphtarget_vertex>
           #include <skinning_vertex>
           #include <project_vertex>
-          // The normal's length says how far a corner must go for its sides to clear by the line.
-          float away = length(objectNormal) / max(length(transformedNormal), 1e-6);
-          mvPosition.xyz += transformedNormal * away * line * -mvPosition.z / projectionMatrix[1][1];
+          // Across the view only: an edge's own direction may lean towards the eye, and the line would be thin there.
+          // Its length says how much further than the line a corner goes.
+          float away = length(objectNormal) / max(length(transformedNormal.xy), 1e-6);
+          mvPosition.xy += transformedNormal.xy * away * line * -mvPosition.z / projectionMatrix[1][1];
           gl_Position = projectionMatrix * mvPosition;
         }`,
       fragmentShader: /* glsl */ `
@@ -119,8 +121,33 @@ function hullMesh(mesh: Mesh, geometry: BufferGeometry, material: ShaderMaterial
   return hull;
 }
 
-/** How much further than its sides a sharp corner may be pushed. */
+/** How much further than its sides a sharp corner may be pushed: past this it would be a spike. */
 const LONGEST_CORNER = 2;
+
+/**
+ * How far out a point goes for the sides that meet there to clear by one line:
+ * one, on a curve or along an edge, which the shader pushes square on; more at
+ * a corner, where three sides or more meet. `least` is how nearly the furthest
+ * of them agrees with their middle direction.
+ */
+function cornerReach(at: readonly number[], normal: BufferAttribute | InterleavedBufferAttribute, least: number): number {
+  if (least > 0.95) return 1;
+  const first = new Vector3().fromBufferAttribute(normal, at[0]!).normalize();
+  const other = new Vector3();
+  const axis = new Vector3();
+  const one = new Vector3();
+  for (const i of at) {
+    one.fromBufferAttribute(normal, i).normalize().cross(first);
+    if (one.lengthSq() > axis.lengthSq()) axis.copy(one);
+  }
+  if (axis.lengthSq() < 1e-3) return 1;
+  axis.normalize();
+  let third = 0;
+  for (const i of at) third = Math.max(third, Math.abs(other.fromBufferAttribute(normal, i).normalize().dot(axis)));
+  // Seen square on, one of a box corner's three sides faces the eye: only the other two need clearing.
+  const reach = Math.min(LONGEST_CORNER, Math.max(1, 1 / Math.max(least, 1e-3) / Math.sqrt(1.5)));
+  return 1 + (reach - 1) * Math.min(1, third);
+}
 
 /**
  * `source`'s shape, with one direction for each point rather than one a side:
@@ -147,7 +174,7 @@ function hullGeometry(source: BufferGeometry): BufferGeometry | null {
     sum.normalize();
     let least = 1;
     for (const i of at) least = Math.min(least, one.fromBufferAttribute(normal, i).normalize().dot(sum));
-    sum.multiplyScalar(Math.min(LONGEST_CORNER, 1 / Math.max(least, 1e-3)));
+    sum.multiplyScalar(cornerReach(at, normal, least));
     for (const i of at) sum.toArray(directions, i * 3);
   }
   const hull = new BufferGeometry();
