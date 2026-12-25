@@ -20,8 +20,10 @@ import { PATH_SURFACE_LIFT } from '../../core/constants';
 import { PALETTE } from '../../core/palette';
 import { inkTint, solid, toonMaterial } from '../../art/style/materials';
 import { clamp01 } from '../../core/mathUtils';
+import type { Physics } from '../../physics/Physics';
 import { altitudeAt } from '../terrain';
 import { ChuteCloth, type ClothBall } from './chuteCloth';
+import { KNEE_HIGH } from './landing';
 
 /**
  * **One parachute, drawn**: its cloth canopy (`chuteCloth.ts`), the strings
@@ -53,6 +55,12 @@ export interface ChuteLook {
 const RADIUS = 1.75;
 const LINE_LENGTH = 2.3;
 const LINE_RADIUS = 0.013;
+
+/** Points of a fallen canopy asked what is under them each frame: every one several times on the way down, for little a frame. */
+const ASKED_A_FRAME = 8;
+/** How far over a point it is asked from, and how far down, metres: what it is over, never a roof over it. */
+const ASK_FROM = 0.5;
+const ASK_REACH = 4;
 
 /** Whoever a parachute carries: her, or one of her line. */
 export interface ChuteWearer {
@@ -139,6 +147,9 @@ export class Chute {
   private readonly balls: ClothBall[] = [];
   /** Balls already made, kept to be used again: none is made while it falls. */
   private readonly ballPool: ClothBall[] = Array.from({ length: 4 }, () => ({ x: 0, y: 0, z: 0, r: 0 }));
+  /** How high what is solid under each point stands over the terrain, metres, as last asked; 0 on open ground. */
+  private readonly solidUnder: Float32Array;
+  private askNext = 0;
   /** Seconds since it was let go; null while she hangs from it. */
   private fallen: number | null = null;
 
@@ -148,6 +159,7 @@ export class Chute {
     const segments = gores * perGore;
     const seams = Array.from({ length: gores }, (_, g) => g * perGore);
     this.cloth = new ChuteCloth({ radius: RADIUS * scale, lineLength: LINE_LENGTH * scale, segments, rings }, seams);
+    this.solidUnder = new Float32Array(this.cloth.count);
 
     // Drawn gore by gore, so each stripe has a clean edge: the points along a
     // seam are drawn twice, once in each colour.
@@ -213,6 +225,7 @@ export class Chute {
   /** Bundled up again, for another jump. */
   pack(): void {
     this.cloth.pack();
+    this.solidUnder.fill(0);
     this.fallen = null;
     this.vanished.value = 0;
     this.canopy.castShadow = true;
@@ -247,7 +260,7 @@ export class Chute {
    * lies on ({@link ball}) in world metres: whoever is under it, wherever she
    * has walked to. False once it is gone.
    */
-  fall(dt: number, under: ChuteWearer | null): boolean {
+  fall(dt: number, under: ChuteWearer | null, physics: Physics): boolean {
     if (this.fallen === null || !this.root.visible) return false;
     this.fallen += dt;
     this.vanished.value = clamp01((this.fallen - LIES_FOR) / VANISHES_IN);
@@ -258,17 +271,35 @@ export class Chute {
     this.canopy.castShadow = this.vanished.value < 0.4;
     this.balls.length = 0;
     under?.lieOn(this);
-    // The ground under each point, on the planet as it is there — or a path laid on it.
+    this.askUnder(physics);
+    // What is under each point: the ground on the planet as it is there, a
+    // bridge or a lawn's edge standing on it, or a path laid on either.
     const { at, ground, count } = this.cloth;
     for (let p = 0; p < count; p += 1) {
       this.root.localToWorld(_a.set(at[p * 3]!, at[p * 3 + 1]!, at[p * 3 + 2]!));
-      ground[p] = at[p * 3 + 1]! - altitudeAt(_a.x, _a.y, _a.z) + PATH_SURFACE_LIFT;
+      ground[p] = at[p * 3 + 1]! - altitudeAt(_a.x, _a.y, _a.z) + this.solidUnder[p]! + PATH_SURFACE_LIFT;
     }
     this.cloth.step(dt, null, this.balls);
     // The strings are let go too, and drop out of sight under it.
     this.strings.visible = false;
     this.write();
     return true;
+  }
+
+  /** The next few points' {@link solidUnder}, round and round. */
+  private askUnder(physics: Physics): void {
+    const { at, count } = this.cloth;
+    for (let k = 0; k < ASKED_A_FRAME; k += 1) {
+      const p = this.askNext;
+      this.askNext = (p + 1) % count;
+      this.root.localToWorld(_a.set(at[p * 3]!, at[p * 3 + 1]! + ASK_FROM, at[p * 3 + 2]!));
+      const below = physics.groundBelow(_a.x, _a.y, _a.z, ASK_REACH);
+      const over = below ? altitudeAt(below.x, below.y, below.z) : 0;
+      // A surface it can lie on, no taller than she may land among: hung over
+      // a lamp post it was a tent. Whoever is under it is its balls' business
+      // ({@link ball}).
+      this.solidUnder[p] = below && over > 0 && over <= KNEE_HIGH && physics.moverOf(below.collider) === undefined ? over : 0;
+    }
   }
 
   /** Something under it that it lies on, world metres. */

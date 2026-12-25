@@ -38,7 +38,7 @@
  * back to its deck on its own.
  */
 import './headless-canvas.mjs';
-import { Mesh, Raycaster, Vector3, type Object3D } from 'three';
+import { Mesh, Quaternion, Raycaster, Vector3, type Object3D } from 'three';
 import { buildHeadlessPark, quietly } from './park-harness.mts';
 import { Player } from '../src/entities/Player.ts';
 import { IsoCamera } from '../src/core/IsoCamera.ts';
@@ -688,7 +688,7 @@ function drape(fps: number, lain: boolean): { faults: string[]; report: string }
   const corners = [new Vector3(), new Vector3(), new Vector3()] as const;
   for (; seconds < GONE_BY + 2; ) {
     seconds += dt;
-    if (!herChute.fall(dt, lain ? herPack : null)) break;
+    if (!herChute.fall(dt, lain ? herPack : null, physics)) break;
     for (let k = 0; k < cloth.count; k += 1) {
       world3(k, p);
       under = Math.max(under, -altitudeAt(p.x, p.y, p.z));
@@ -728,6 +728,46 @@ if (lawn) {
     const { faults, report } = drape(fps, true);
     say(`  ${faults.length === 0 ? 'ok  ' : 'FAIL'} the canopy, ${report}${faults.length ? ` — ${faults.join('; ')}` : ''}`);
     for (const fault of faults) fail(`the canopy at ${fps} fps: ${fault}`);
+  }
+}
+/**
+ * A canopy let go with nobody under it, over a path: it must lie on what is
+ * drawn there, not on the terrain under it — a path is laid a little over the
+ * ground, and a canopy that lay on the ground showed only its rim.
+ */
+function liesOn(x: number, z: number): { sunk: number; points: number; onPath: number } {
+  const at = liftFromGround(x, z, 1.6, new Vector3());
+  const turn = new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), upAt(at.x, at.y, at.z, new Vector3())); // flat-ok: the canopy's own up, turned onto the planet's
+  herChute.pack();
+  scene.add(herChute.root);
+  for (let t = 0; t < 2; t += 1 / 60) herChute.hang(1 / 60, at, turn, 1, at, at);
+  herChute.letGo();
+  for (let t = 0; t < 2.5; t += 1 / 60) herChute.fall(1 / 60, null, physics);
+  const p = new Vector3();
+  let sunk = 0;
+  let points = 0;
+  let onPath = 0;
+  for (let k = 0; k < herChute.cloth.count; k += 1) {
+    herChute.root.localToWorld(p.set(herChute.cloth.at[k * 3]!, herChute.cloth.at[k * 3 + 1]!, herChute.cloth.at[k * 3 + 2]!));
+    const drawn = drawnOn(p.x, p.z);
+    // Something standing over it (a lamp's arm, a garland) is not what it lies on.
+    if (drawn.over > GROUND_TOLERANCE) continue;
+    points += 1;
+    if (/path/i.test(drawn.what)) onPath += 1;
+    sunk = Math.max(sunk, drawn.over - altitudeAt(p.x, p.y, p.z));
+  }
+  herChute.root.removeFromParent();
+  return { sunk, points, onPath };
+}
+{
+  const path = overSpots.get('a path');
+  if (!path) fail('no path to let a canopy fall on: whether it lies on one is not checked');
+  else {
+    const { sunk, points, onPath } = liesOn(path.x, path.z);
+    const well = sunk <= 0 && onPath >= 30;
+    say(`  ${well ? 'ok  ' : 'FAIL'} the canopy on a path (${path.x.toFixed(1)}, ${path.z.toFixed(1)}): ${onPath} of its ${points} points over the path, the deepest ${sunk > 0 ? `${(sunk * 1000).toFixed(0)} mm under what is drawn` : 'on top of it'}`);
+    if (sunk > 0) fail(`the canopy on a path: ${(sunk * 1000).toFixed(0)} mm under what is drawn there`);
+    if (onPath < 30) fail(`the canopy on a path: only ${onPath} of its points came down on the path, so this checks nothing`);
   }
 }
 {
