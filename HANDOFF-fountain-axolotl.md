@@ -7,4 +7,4 @@ Branch `feat/fountain-axolotl`. See it at `/axolotl`.
 - One only, and the fountain is empty once she owns it (Keeb-Kerb's rule, not the roof's).
 - No statue in the hotel's top corridor: a seventh blocks the doorways (`STATUE_KINDS`).
 - Checks: `theAxolotlStaysInTheWater` (every park, `test:procgen`), `test/store/fountain-axolotl.test.ts`.
-- When they land: `feat/pet-personality` needs a water-loving character for `/axolotl/i`; `feat/dex-hints` needs a hint.
+- When they land: `feat/pet-personality` needs a water-loving character for `/axolotl/i`.

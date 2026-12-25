@@ -16,6 +16,7 @@ export const AXOLOTL_PET: ShopItem = {
   shopId: 'fountain',
   displayName: AXOLOTL_DISPLAY_NAME,
   blurb: 'A splashy friend, straight from the fountain!',
+  hint: 'Something pink splashes under the big statue.',
   icon: 'paw',
   price: 0,
   kind: 'pet',
